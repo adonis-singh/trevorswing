@@ -38,6 +38,15 @@ static const uint32_t kTonemapFrag[] = {
 static const uint32_t kExposureComp[] = {
 #include "exposure.comp.inc"
 };
+static const uint32_t kShadowVert[] = {
+#include "shadow.vert.inc"
+};
+static const uint32_t kShadowFrag[] = {
+#include "shadow.frag.inc"
+};
+static const uint32_t kShadowResolveFrag[] = {
+#include "shadow_resolve.frag.inc"
+};
 
 static uint32_t joaat(const char* s) {
     uint32_t h = 0;
@@ -91,13 +100,33 @@ struct Globals {
     Vec4f VignettingParams, VignettingColor, ColorCorrectHighLum, ColorShiftLowLum;
     Vec4f DesaturateGamma;
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
+    float shadowMat[4][16];
+    float shadowParams[4];
 };
 
-enum class MatClass : uint8_t { Opaque, Decal, Alpha, Skip };
+// Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
+enum class MatClass : uint8_t { Opaque, Decal, Alpha, ShadowProxy, Skip };
+
+constexpr int kCascades = 4;
+constexpr uint32_t kShadowRes = 2048;  // per cascade; the atlas is kShadowRes x 4 kShadowRes
+
+// Orthographic sun cascades. Light space: lx, ly across the light, lz towards the sun.
+struct Cascades {
+    Vec3 lx, ly, lz;
+    float cx[kCascades], cy[kCascades], cz[kCascades], radius[kCascades];
+    float casterExtent;  // distance towards the sun beyond each cascade sphere that still casts into it
+    // Sphere against the cascade box, extended towards the sun.
+    bool touches(int i, Vec3 c, float r) const {
+        float x = c.x * lx.x + c.y * lx.y + c.z * lx.z - cx[i], y = c.x * ly.x + c.y * ly.y + c.z * ly.z - cy[i];
+        float z = c.x * lz.x + c.y * lz.y + c.z * lz.z - cz[i];
+        return std::abs(x) <= radius[i] + r && std::abs(y) <= radius[i] + r && z >= -radius[i] - r && z <= radius[i] + casterExtent + r;
+    }
+};
 
 // Per material: textures.tsc indices (kNoTex when absent) and the DrawData fields that do not depend on the entity.
 struct MatInfo {
     uint32_t diffuse = kNoTex, bump = kNoTex, spec = kNoTex, palette = kNoTex;
+    bool castsShadow = false;
     uint32_t flags = 0;
     float alphaRef = 0.5f;
     float specParams[4] = {0, 0, 0.98f, 0};
@@ -132,13 +161,14 @@ struct Renderer::Impl {
 
     vk::Context ctx;
     Streamer streamer;
-    VkSampler sampler = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE, shadowSampler = VK_NULL_HANDLE;
     VkDescriptorSetLayout frameLayout = VK_NULL_HANDLE, targetLayout = VK_NULL_HANDLE;
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkDescriptorSet frameSet = VK_NULL_HANDLE, targetSet = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
-               pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE;
+               pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE;
+    vk::Image shadowAtlas;
     vk::Buffer globalsBuf, exposureBuf;
 
     Impl(const Cache& c, const std::unordered_set<std::string>& ipl)
@@ -157,13 +187,17 @@ struct Renderer::Impl {
                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         exposureBuf = ctx.buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+        shadowAtlas = ctx.image(kDepth, kShadowRes, kShadowRes * kCascades, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                VK_IMAGE_ASPECT_DEPTH_BIT);
         createLayouts();
         createPipelines();
     }
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure}) vkDestroyPipeline(ctx.dev, p, nullptr);
+        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve}) vkDestroyPipeline(ctx.dev, p, nullptr);
+        ctx.destroy(shadowAtlas);
+        vkDestroySampler(ctx.dev, shadowSampler, nullptr);
         vkDestroyPipelineLayout(ctx.dev, layout, nullptr);
         vkDestroyDescriptorPool(ctx.dev, descPool, nullptr);
         vkDestroyDescriptorSetLayout(ctx.dev, frameLayout, nullptr);
@@ -229,6 +263,8 @@ struct Renderer::Impl {
                 default: mi.cls = MatClass::Alpha; mi.flags |= DF::Decal; break;
             }
             if (skip.count(shader)) mi.cls = MatClass::Skip;
+            if (shader == "trees_shadow_proxy") mi.cls = MatClass::ShadowProxy;
+            mi.castsShadow = mi.cls == MatClass::Opaque || mi.cls == MatClass::ShadowProxy;
         }
     }
 
@@ -241,26 +277,33 @@ struct Renderer::Impl {
         sci.maxAnisotropy = 16;
         sci.maxLod = VK_LOD_CLAMP_NONE;
         VK(vkCreateSampler(ctx.dev, &sci, nullptr, &sampler));
+        VkSamplerCreateInfo ssi{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        ssi.magFilter = ssi.minFilter = VK_FILTER_LINEAR;
+        ssi.addressModeU = ssi.addressModeV = ssi.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        ssi.compareEnable = VK_TRUE;
+        ssi.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;  // lit when the receiver is not farther from the sun than the map
+        VK(vkCreateSampler(ctx.dev, &ssi, nullptr, &shadowSampler));
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[4] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[5] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
-                                              {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};
+                                              {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
+                                              {4, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr}};
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 4;
+        lci.bindingCount = 5;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
-        VkDescriptorSetLayoutBinding tb[6];
-        for (uint32_t i = 0; i < 6; i++) tb[i] = {i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, all, nullptr};
-        lci.bindingCount = 6;
+        VkDescriptorSetLayoutBinding tb[7];
+        for (uint32_t i = 0; i < 7; i++) tb[i] = {i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, all, nullptr};
+        lci.bindingCount = 7;
         lci.pBindings = tb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
 
         VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 1},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 6}};
+                                         {VK_DESCRIPTOR_TYPE_SAMPLER, 2},
+                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.maxSets = 2;
         dpi.poolSizeCount = 4;
@@ -277,17 +320,22 @@ struct Renderer::Impl {
         targetSet = sets[1];
 
         VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE};
-        VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        VkWriteDescriptorSet w[3]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, ssi2{shadowSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+        VkWriteDescriptorSet w[4]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         w[0].dstSet = frameSet, w[0].dstBinding = 0, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w[0].pBufferInfo = &gi;
         w[1].dstSet = frameSet, w[1].dstBinding = 2, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[1].pImageInfo = &si;
         w[2].dstSet = frameSet, w[2].dstBinding = 3, w[2].descriptorCount = 1, w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[2].pBufferInfo = &ei;
-        vkUpdateDescriptorSets(ctx.dev, 3, w, 0, nullptr);
+        w[3].dstSet = frameSet, w[3].dstBinding = 4, w[3].descriptorCount = 1, w[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[3].pImageInfo = &ssi2;
+        vkUpdateDescriptorSets(ctx.dev, 4, w, 0, nullptr);
 
         VkDescriptorSetLayout all3[3] = {frameLayout, streamer.textureSetLayout(), targetLayout};
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         pli.setLayoutCount = 3;
         pli.pSetLayouts = all3;
+        VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT, 0, 4};  // shadow cascade index
+        pli.pushConstantRangeCount = 1;
+        pli.pPushConstantRanges = &pcr;
         VK(vkCreatePipelineLayout(ctx.dev, &pli, nullptr, &layout));
     }
 
@@ -297,6 +345,7 @@ struct Renderer::Impl {
         bool vertexInput, depthTest, depthWrite, depthBias;
         std::vector<VkFormat> colors;
         std::vector<VkPipelineColorBlendAttachmentState> blend;
+        bool shadowDepth = false;  // standard depth (0 at the sun end), slope-scaled bias
     };
 
     VkPipeline graphics(const PipeDesc& d) {
@@ -329,15 +378,15 @@ struct Renderer::Impl {
         rs.lineWidth = 1.0f;
         if (d.depthBias) {
             rs.depthBiasEnable = VK_TRUE;
-            rs.depthBiasConstantFactor = 2.0f;
-            rs.depthBiasSlopeFactor = 1.0f;
+            rs.depthBiasConstantFactor = d.shadowDepth ? 1000.0f : 2.0f;
+            rs.depthBiasSlopeFactor = d.shadowDepth ? 2.0f : 1.0f;
         }
         VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
         ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
         VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         ds.depthTestEnable = d.depthTest;
         ds.depthWriteEnable = d.depthWrite;
-        ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;  // reversed Z
+        ds.depthCompareOp = d.shadowDepth ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;  // scene: reversed Z
         VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
         cb.attachmentCount = static_cast<uint32_t>(d.blend.size());
         cb.pAttachments = d.blend.data();
@@ -404,6 +453,14 @@ struct Renderer::Impl {
         cpi.layout = layout;
         VK(vkCreateComputePipelines(ctx.dev, VK_NULL_HANDLE, 1, &cpi, nullptr, &pExposure));
         vkDestroyShaderModule(ctx.dev, cs, nullptr);
+
+        PipeDesc sd{kShadowVert, kShadowFrag, sizeof(kShadowVert), sizeof(kShadowFrag), true, true, true, true, {}, {}};
+        sd.shadowDepth = true;
+        pShadow = graphics(sd);
+        VkPipelineColorBlendAttachmentState alphaOnly{};
+        alphaOnly.colorWriteMask = VK_COLOR_COMPONENT_A_BIT;
+        pShadowResolve = graphics({kFullscreenVert, kShadowResolveFrag, sizeof(kFullscreenVert), sizeof(kShadowResolveFrag), false, false, false, false,
+                                   {kGbufFormats[2]}, {alphaOnly}});
     }
 
     Globals globals(const Camera& cam, const LightingConstants& L, uint32_t W, uint32_t H) {
@@ -448,6 +505,62 @@ struct Renderer::Impl {
         return g;
     }
 
+    // Cascade fit: split distances blend logarithmic and uniform splits up to kShadowFar, each cascade is the bounding
+    // sphere of its frustum slice as an orthographic box snapped to whole texels, depth covering the sphere plus
+    // casterExtent towards the sun. Writes shadowMat / shadowParams into g. (inferred; to be replaced by the game's
+    // cascade setup from docs/engine/SHADOWS.md)
+    static Cascades fitCascades(Globals& g, const Vec4f& lightDir) {
+        constexpr float kShadowFar = 800.0f, kLambda = 0.9f;
+        Cascades cs{};
+        cs.casterExtent = 600.0f;
+        auto norm = [](Vec3 v) {
+            float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            return Vec3{v.x / l, v.y / l, v.z / l};
+        };
+        auto cross = [](Vec3 a, Vec3 b) { return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+        cs.lz = norm({-lightDir[0], -lightDir[1], -lightDir[2]});
+        cs.lx = norm(cross(std::abs(cs.lz.z) > 0.99f ? Vec3{0, 1, 0} : Vec3{0, 0, 1}, cs.lz));
+        cs.ly = cross(cs.lz, cs.lx);
+        Vec3 e{g.camPos[0], g.camPos[1], g.camPos[2]}, f{g.camForward[0], g.camForward[1], g.camForward[2]};
+        Vec3 r{g.camRight[0], g.camRight[1], g.camRight[2]}, u{g.camUp[0], g.camUp[1], g.camUp[2]};  // scaled by tan(fov/2)
+        float split[kCascades + 1];
+        for (int i = 0; i <= kCascades; i++) {
+            float t = static_cast<float>(i) / kCascades;
+            split[i] = kLambda * kNear * std::pow(kShadowFar / kNear, t) + (1 - kLambda) * (kNear + (kShadowFar - kNear) * t);
+        }
+        auto dot = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+        for (int i = 0; i < kCascades; i++) {
+            Vec3 corners[8];
+            int k = 0;
+            for (float d : {split[i], split[i + 1]})
+                for (float sx : {-1.0f, 1.0f})
+                    for (float sy : {-1.0f, 1.0f})
+                        corners[k++] = {e.x + d * (f.x + sx * r.x + sy * u.x), e.y + d * (f.y + sx * r.y + sy * u.y), e.z + d * (f.z + sx * r.z + sy * u.z)};
+            Vec3 c{0, 0, 0};
+            for (auto& p : corners) c = {c.x + p.x / 8, c.y + p.y / 8, c.z + p.z / 8};
+            float rad = 0;
+            for (auto& p : corners) rad = std::max(rad, std::sqrt((p.x - c.x) * (p.x - c.x) + (p.y - c.y) * (p.y - c.y) + (p.z - c.z) * (p.z - c.z)));
+            float texel = 2 * rad / kShadowRes;
+            cs.radius[i] = rad;
+            cs.cx[i] = std::floor(dot(c, cs.lx) / texel) * texel;
+            cs.cy[i] = std::floor(dot(c, cs.ly) / texel) * texel;
+            cs.cz[i] = dot(c, cs.lz);
+            // rows: x' = (p.lx - cx) / rad, y' = (p.ly - cy) / rad, z' = (cz + rad + extent - p.lz) / (2 rad + extent)
+            float depthRange = 2 * rad + cs.casterExtent;
+            float rows[4][4] = {{cs.lx.x / rad, cs.lx.y / rad, cs.lx.z / rad, -cs.cx[i] / rad},
+                                {cs.ly.x / rad, cs.ly.y / rad, cs.ly.z / rad, -cs.cy[i] / rad},
+                                {-cs.lz.x / depthRange, -cs.lz.y / depthRange, -cs.lz.z / depthRange, (cs.cz[i] + rad + cs.casterExtent) / depthRange},
+                                {0, 0, 0, 1}};
+            for (int a = 0; a < 4; a++)
+                for (int b = 0; b < 4; b++) g.shadowMat[i][b * 4 + a] = rows[a][b];
+        }
+        g.shadowParams[0] = 1.0f / kShadowRes;
+        g.shadowParams[1] = 1.4f;
+        g.shadowParams[2] = kShadowFar * 0.8f;
+        g.shadowParams[3] = kShadowFar;
+        return cs;
+    }
+
     // Sphere against the four side planes of the view frustum (no far plane: the projection is infinite).
     static bool inFrustum(const Globals& g, Vec3 c, float radius) {
         float p[3] = {c.x - g.camPos[0], c.y - g.camPos[1], c.z - g.camPos[2]};
@@ -481,6 +594,7 @@ struct Renderer::Impl {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         LightingConstants L = lightingConstants(timecycle, cond);
         Globals g = globals(cam, L, W, H);
+        Cascades cs = fitCascades(g, L.lightDirection);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
 
@@ -488,6 +602,7 @@ struct Renderer::Impl {
         std::vector<DrawData> draws;
         std::vector<VkDrawIndexedIndirectCommand> opaque, decal;
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
+        std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
         auto visible = world.visibleEntities(cam.eye);
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
@@ -498,13 +613,18 @@ struct Renderer::Impl {
             if (a.drawable == fmt::kNone) continue;
             Mat34 em = entityMatrix(e, true);
             Vec3 c = em.apply({a.bsCentre[0], a.bsCentre[1], a.bsCentre[2]});
-            if (!inFrustum(g, c, a.bsRadius * std::max(e.scaleXY, e.scaleZ))) continue;
+            float rad = a.bsRadius * std::max(e.scaleXY, e.scaleZ);
+            bool inView = inFrustum(g, c, rad);
+            bool inCascade[kCascades];
+            bool anyCascade = false;
+            for (int i = 0; i < kCascades; i++) anyCascade |= inCascade[i] = cs.touches(i, c, rad);
+            if (!inView && !anyCascade) continue;
             const auto& d = drawables[a.drawable];
             float dx = e.pos[0] - cam.eye.x, dy = e.pos[1] - cam.eye.y, dz = e.pos[2] - cam.eye.z;
             float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
             int lod = drawableLod(d, dist);
             if (lod < 0) continue;
-            drawnEntities++;
+            drawnEntities += inView;
             const std::vector<GeomPlace>& places = streamer.drawable(a.drawable, lod);
             size_t k = 0;
             for (uint32_t mi = d.modelStart[lod]; mi < d.modelStart[lod] + d.modelCount[lod]; mi++) {
@@ -514,6 +634,8 @@ struct Renderer::Impl {
                     const auto& geo = geoms[gi];
                     const MatInfo& mat = mats[geo.material];
                     if (mat.cls == MatClass::Skip) continue;
+                    bool drawView = inView && mat.cls != MatClass::ShadowProxy, drawShadow = anyCascade && mat.castsShadow;
+                    if (!drawView && !drawShadow) continue;
                     DrawData dd{};
                     std::memcpy(dd.row, m.m.data(), sizeof(dd.row));
                     auto slot = [&](uint32_t t) { return t == kNoTex ? kNoTex : streamer.texture(t); };
@@ -526,10 +648,15 @@ struct Renderer::Impl {
                     std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));
                     std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
                     VkDrawIndexedIndirectCommand cmd{geo.indexCount, 1, places[k].firstIndex, places[k].vertexOffset, static_cast<uint32_t>(draws.size())};
-                    if (mat.cls == MatClass::Alpha) alpha.push_back({dist, cmd});
-                    else (mat.cls == MatClass::Decal ? decal : opaque).push_back(cmd);
+                    if (drawView) {
+                        if (mat.cls == MatClass::Alpha) alpha.push_back({dist, cmd});
+                        else (mat.cls == MatClass::Decal ? decal : opaque).push_back(cmd);
+                        tris += geo.indexCount / 3;
+                    }
+                    if (drawShadow)
+                        for (int i = 0; i < kCascades; i++)
+                            if (inCascade[i]) shadow[i].push_back(cmd);
                     draws.push_back(dd);
-                    tris += geo.indexCount / 3;
                 }
             }
         }
@@ -541,10 +668,16 @@ struct Renderer::Impl {
                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(drawBuf.mapped, draws.data(), draws.size() * sizeof(DrawData));
         const size_t cmdSize = sizeof(VkDrawIndexedIndirectCommand);
-        vk::Buffer cmdBuf = ctx.buffer(std::max<size_t>(cmdSize, (opaque.size() + decal.size()) * cmdSize), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+        std::vector<VkDrawIndexedIndirectCommand> allCmds = opaque;
+        allCmds.insert(allCmds.end(), decal.begin(), decal.end());
+        size_t shadowFirst[kCascades];
+        for (int i = 0; i < kCascades; i++) {
+            shadowFirst[i] = allCmds.size();
+            allCmds.insert(allCmds.end(), shadow[i].begin(), shadow[i].end());
+        }
+        vk::Buffer cmdBuf = ctx.buffer(std::max<size_t>(cmdSize, allCmds.size() * cmdSize), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(cmdBuf.mapped, opaque.data(), opaque.size() * cmdSize);
-        std::memcpy(static_cast<uint8_t*>(cmdBuf.mapped) + opaque.size() * cmdSize, decal.data(), decal.size() * cmdSize);
+        std::memcpy(cmdBuf.mapped, allCmds.data(), allCmds.size() * cmdSize);
         VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE};
         VkWriteDescriptorSet wd{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         wd.dstSet = frameSet, wd.dstBinding = 1, wd.descriptorCount = 1, wd.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd.pBufferInfo = &dbi;
@@ -557,12 +690,13 @@ struct Renderer::Impl {
         depth.img = ctx.image(kDepth, W, H, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
         hdr.img = ctx.image(kHdr, W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
         ldr.img = ctx.image(kLdr, W, H, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        VkDescriptorImageInfo ti[6];
+        VkDescriptorImageInfo ti[7];
         for (int i = 0; i < 4; i++) ti[i] = {VK_NULL_HANDLE, gbuf[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         ti[4] = {VK_NULL_HANDLE, depth.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         ti[5] = {VK_NULL_HANDLE, hdr.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        ti[6] = {VK_NULL_HANDLE, shadowAtlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet wt{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        wt.dstSet = targetSet, wt.dstBinding = 0, wt.descriptorCount = 6, wt.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, wt.pImageInfo = ti;
+        wt.dstSet = targetSet, wt.dstBinding = 0, wt.descriptorCount = 7, wt.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, wt.pImageInfo = ti;
         vkUpdateDescriptorSets(ctx.dev, 1, &wt, 0, nullptr);
 
         vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -582,6 +716,36 @@ struct Renderer::Impl {
         const auto FRAG = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, COMPUTE = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         const auto SAMPLED = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
 
+        VkDeviceSize zero = 0;
+        VkBuffer vb = streamer.vertexBuffer();
+        vkCmdBindVertexBuffers(cb, 0, 1, &vb, &zero);
+        vkCmdBindIndexBuffer(cb, streamer.indexBuffer(), 0, VK_INDEX_TYPE_UINT16);
+
+        // sun shadow atlas: one viewport per cascade
+        Target atlas{shadowAtlas, VK_IMAGE_LAYOUT_UNDEFINED};
+        layoutTo(cb, atlas, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, DEPTH_STAGES, DEPTH_RW);
+        VkClearValue one{};
+        one.depthStencil = {1.0f, 0};
+        VkRenderingAttachmentInfo sa = attach(atlas, VK_ATTACHMENT_LOAD_OP_CLEAR, one);
+        VkRenderingInfo sri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        sri.renderArea = {{0, 0}, {kShadowRes, kShadowRes * kCascades}};
+        sri.layerCount = 1;
+        sri.pDepthAttachment = &sa;
+        vkCmdBeginRendering(cb, &sri);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pShadow);
+        for (uint32_t i = 0; i < kCascades; i++) {
+            VkViewport svp{0, static_cast<float>(i * kShadowRes), static_cast<float>(kShadowRes), static_cast<float>(kShadowRes), 0, 1};
+            VkRect2D ssc{{0, static_cast<int32_t>(i * kShadowRes)}, {kShadowRes, kShadowRes}};
+            vkCmdSetViewport(cb, 0, 1, &svp);
+            vkCmdSetScissor(cb, 0, 1, &ssc);
+            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &i);
+            if (!shadow[i].empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, shadowFirst[i] * cmdSize, static_cast<uint32_t>(shadow[i].size()), cmdSize);
+        }
+        vkCmdEndRendering(cb);
+        layoutTo(cb, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
+        vkCmdSetViewport(cb, 0, 1, &vpt);
+        vkCmdSetScissor(cb, 0, 1, &sc);
+
         // G-buffer: opaque, then decals and alpha
         for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
         layoutTo(cb, depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, DEPTH_STAGES, DEPTH_RW);
@@ -599,24 +763,29 @@ struct Renderer::Impl {
         ri.pColorAttachments = ga;
         ri.pDepthAttachment = &da;
         vkCmdBeginRendering(cb, &ri);
-        VkDeviceSize zero = 0;
-        VkBuffer vb = streamer.vertexBuffer();
-        vkCmdBindVertexBuffers(cb, 0, 1, &vb, &zero);
-        vkCmdBindIndexBuffer(cb, streamer.indexBuffer(), 0, VK_INDEX_TYPE_UINT16);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbuffer);
         if (!opaque.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, 0, static_cast<uint32_t>(opaque.size()), cmdSize);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDecal);
         if (!decal.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, opaque.size() * cmdSize, static_cast<uint32_t>(decal.size()), cmdSize);
         vkCmdEndRendering(cb);
 
+        // shadow resolve into GBuffer2.a
+        layoutTo(cb, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
+        layoutTo(cb, gbuf[2], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, COLOR_OUT, COLOR_W, COLOR_OUT, COLOR_W);
+        VkRenderingAttachmentInfo g2a = attach(gbuf[2], VK_ATTACHMENT_LOAD_OP_LOAD);
+        ri.colorAttachmentCount = 1;
+        ri.pColorAttachments = &g2a;
+        ri.pDepthAttachment = nullptr;
+        vkCmdBeginRendering(cb, &ri);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pShadowResolve);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+        vkCmdEndRendering(cb);
+
         // lighting, sky and fog into the HDR target
         for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
-        layoutTo(cb, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
         layoutTo(cb, hdr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
         VkRenderingAttachmentInfo ha = attach(hdr, VK_ATTACHMENT_LOAD_OP_CLEAR);
-        ri.colorAttachmentCount = 1;
         ri.pColorAttachments = &ha;
-        ri.pDepthAttachment = nullptr;
         vkCmdBeginRendering(cb, &ri);
         for (VkPipeline p : {pLighting, pSky, pFog}) {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);

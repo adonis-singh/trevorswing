@@ -26,6 +26,9 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 VignettingParams, VignettingColor, ColorCorrectHighLum, ColorShiftLowLum;
     vec4 DesaturateGamma;       // x Desaturate, y Gamma
     vec4 ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
+    // cascaded sun shadows: world -> cascade clip (x, y in -1..1 with y down as in the atlas, z 0 at the sun end)
+    mat4 shadowMat[4];
+    vec4 shadowParams;          // x 1 / cascade resolution, y filter radius in texels, z fade start, w fade end (m from eye)
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.
