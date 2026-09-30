@@ -20,8 +20,19 @@ LOCK = ROOT / "data" / "locks" / "gta5"
 STALE_S = 45 * 60
 
 
+GTA_PREFIX = f"WINEPREFIX={Path.home() / 'Games' / 'prefixes' / 'gta5'}".encode()
+
+
 def game_running() -> bool:
-    return subprocess.run(["pgrep", "-f", "GTA5_Enhanced.exe"], capture_output=True).returncode == 0
+    """Any process of this user running in the GTA Wine prefix (umu, Proton, wineserver, the game itself; under
+    Wine the game's process name is `-nobattleye`, so names and command lines are no use)."""
+    for env in Path("/proc").glob("[0-9]*/environ"):
+        try:
+            if any(v.startswith(GTA_PREFIX) for v in env.read_bytes().split(b"\0")):
+                return True
+        except (PermissionError, FileNotFoundError, ProcessLookupError):
+            continue
+    return False
 
 
 def holder() -> tuple[str, float]:

@@ -36,7 +36,7 @@ case "${1:-}" in
     tmux new-session -d -s "$SESSION" -x 200 -y 50 \
       "TREVORSWING_CTL='$ROOT/data/gta/ctl' TREVORSWING_CORE='$ROOT/gta/plugin/build/TrevorSwingCore.dll' \
        TREVORSWING_VOLUMES='$ROOT/data/gta/volumes/gta_swing_volumes_v1.tsvol' \
-       $HOME/Games/run-gta5.sh 2>&1 | tee '$STATE/console.log'"
+       '$ROOT/gta/harness/run-gta5.sh' 2>&1 | tee '$STATE/console.log'"
     # The pane runs a pipeline; the gamescope process is the pane shell's child.
     for _ in $(seq 50); do
       pid=$(pgrep -u "$USER" -f '^gamescope --backend headless' -P "$(tmux display -p -t "$SESSION" '#{pane_pid}')" || true)
