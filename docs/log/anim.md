@@ -12,8 +12,9 @@ Owner: `anim`. Code in `anim/` and `gta/ycdtool/`; docs `docs/anim.md`; outputs 
   workstreams boot the stock install). The gta5 lock is not held.
 - Retargeting works offline: `anim/retarget.py` -> 6 dictionaries / 11 clips in `data/anim/ycd/`, renders
   `anim/render_retarget.sh` -> `data/anim/renders/<clip>.png`. Runtime blending plan in `docs/anim.md` section 5.
-- Half done: in-game screenshots of the retargeted clips (`anim/ingame_shots.py`, waiting for the gta5 lock);
-  baked twist/bend/lean variants (additive composition order unconfirmed).
+- Verified in game: all 11 clips play on Trevor and match the renders (`data/screenshots/anim/<clip>_ingame.png`).
+  Custom clips need BoneIds sorted by (track, bone id), otherwise the game drops tracks silently.
+- Not done: baked twist/bend/lean variants (additive composition order unconfirmed).
 - Session recipe: `python3 gta/harness/gtalock.py lock anim; export GTA_OWNER=anim;
   python3 anim/pack.py install data/anim/ycd/*.ycd; python3 gta/harness/boot.py; ...;
   gta/harness/gta.sh stop; python3 anim/pack.py remove; python3 gta/harness/gtalock.py unlock`.
@@ -69,3 +70,16 @@ Owner: `anim`. Code in `anim/` and `gta/ycdtool/`; docs `docs/anim.md`; outputs 
   Direction_*, Lean), fn_132d160/fn_132daf0 (Twist, SpringStep), fn_132d7d0 (Bend); `Web_Swing_RH_A` graph
   root declares Twist, Swing_Angle2, Bend, Swing_Time, Lean. Plan in docs/anim.md section 5.
 - ycdtool: `xml` command (loose .ycd -> XML).
+
+## 2026-09-30 22:30 — Retargeted clips verified in game
+
+- First in-game session: clips played (`anim_playing` 1) but the web arm stayed down and the body stood on the
+  ground, unlike the prediction (FK of the round-tripped clip drawn from the in-game camera positions). Switching
+  all rotations to `QuatIndex` 3 changed nothing. Cause: our BoneIds were in skeleton order; every stock clip
+  sorts them by (track, bone id) and the game drops tracks otherwise. `anim/ycdxml.py` now sorts (commit dbb0e8b).
+- Rebuilt (round trip max 0.018 deg, direction error max 0.003 deg, 5/5 `anim/test_retarget.py`), one boot,
+  `anim/ingame_shots.py 5` for all 6 dictionaries: 109/110 shots `playing=1` (one side shot of web_swing_rh_a at
+  phase 0.97 caught idle; the front shot at that phase played). Sheets `data/screenshots/anim/<clip>_ingame.png`.
+- Reviewed: web_swing_rh_a phase 0.48 right arm straight up, left arm out and down, knees bent back, body raised,
+  as predicted; LH is the mirror; kicks keep the web arm up; land_tocrouch feet on the ground. Game stopped, pack
+  removed, lock released.

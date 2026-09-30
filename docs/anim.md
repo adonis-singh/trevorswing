@@ -50,8 +50,11 @@ phases 0 / 0.5 / 1), `DOES_ANIM_DICT_EXIST` 1, `HAS_ANIM_DICT_LOADED` 1, `IS_ENT
   `Unk0` in BoneIds is the value type (0 vector, 1 quaternion). Only `SKEL_ROOT` and IK/PH helpers carry
   translation tracks; `SKEL_Pelvis` and `SKEL_Spine_Root` stay at bind.
 - Sequences split the frames every `SequenceFrameLimit` frames and overlap by one frame. Rotations: three float
-  channels plus `CachedQuaternion1`/`2` with `QuatIndex` = the component rebuilt as +sqrt(1 - others^2); we
-  choose, per bone and sequence, the component farthest from zero and flip the quaternion so it is positive.
+  channels plus `CachedQuaternion1`/`2` with `QuatIndex` = the component rebuilt as +sqrt(1 - others^2). We
+  write x, y, z as RawFloat channels and rebuild w (`QuatIndex` 3, quaternion flipped so w >= 0).
+- **BoneIds must be sorted by (track, bone id)**, as in every stock clip. With bones in skeleton order the game
+  loads and plays the clip but silently drops some tracks (the web arm stayed down and `SKEL_ROOT` translation
+  was ignored); CodeWalker accepts either order. `anim/ycdxml.py` sorts them.
 
 ## 2. Trevor's skeleton
 
@@ -104,8 +107,8 @@ expressions, so the clips do not touch them.
 6. Each dictionary is written as XML, imported with ycdtool, exported back with `ycdtool xml` and re-read; the
    target pose used for checks and renders is rebuilt from that round-tripped data.
 
-Checks printed per clip: round trip max 0.0000 degrees on every bone; max direction error between each aimed
-target bone and its source bone 0.000 degrees on all 11 clips. Foot heights over the ground match the scaled
+Checks printed per clip: round trip max 0.02 degrees on every bone (rebuilding w from float x, y, z); max
+direction error between each aimed target bone and its source bone 0.003 degrees on all 11 clips. Foot heights over the ground match the scaled
 source within 3 cm on the landing clips, so no foot IK is applied. Hand positions follow the arm directions
 (Trevor's arms are proportionally shorter).
 
@@ -132,6 +135,25 @@ Files: `data/anim/ycd/<dict>.ycd` (+ `.ycd.xml`, `.roundtrip.xml`).
 `anim/render_retarget.sh [frames]` runs headless Blender (`anim/render_retarget.py`) and writes one contact sheet
 per clip, `data/anim/renders/<clip>.png`: 5 frames x (front, side) views, MSM2 source left, GTA retarget right,
 left side blue, right side red.
+
+`web_swing_release_mid` and `web_zip_fwd` look alike: the two MSM2 source clips are identical from frame 20 on
+(same flip), and differ only in the first 20 frames.
+
+### In game
+
+`data/venv/bin/python anim/ingame_shots.py 5` plays every clip on Trevor (flag 1, looped), holds it at phases
+0, 0.24, 0.48, 0.73, 0.97 with `anim_hold` and shoots from a script camera 4.5 m in front of and beside the ped.
+Sheets: `data/screenshots/anim/<clip>_ingame.png` (single shots `<clip>_p<phase%>_{front,side}.png`).
+All 11 clips play (`anim_playing` 1 on 109 of 110 shots; the one miss is the last side shot of
+`web_swing_rh_a`, which caught the ped back in idle, while the front shot at the same phase played).
+
+Reviewed against the Blender renders and an FK prediction from the same camera positions:
+- `web_swing_rh_a` at phase 0.48: right arm straight up the web line, left arm out and down, knees bent back,
+  body about 0.4 m above the ped origin, the same as predicted. The body goes from horizontal (phase 0) through
+  vertical (0.48) to past vertical (0.73) as in the source. `web_swing_lh_a` is the exact mirror.
+- Kicks: web arm stays up while the legs kick forward; `kick_lh` mirrors `kick_rh`.
+- Release/zip/handspring: tuck and flip poses and the inverted phase match the renders.
+- `land_tocrouch`: feet on the ground, hand plant and crouch as in the source.
 
 ## 5. Runtime selection and blending
 
