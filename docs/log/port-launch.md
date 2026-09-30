@@ -6,24 +6,29 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- State (20:25): ported and exact on `dev/launch-1` (2 launches): launch velocity + obstacle adjust
-  (`launch_velocity` 52 checks), UpdateMotion exit direction (`launch_motion` 816), zip speed setup + flight
-  step (`launch_flight` 684), all 0 mismatches. TM_TransitionPointLaunch 0x111cb10 with the transition data
-  builders ported (`port/launch/tm.cpp`, `launch_tm` test written, not yet run on a session with the TM
-  hooks). Not yet on a test set session: `point_launch` is recorded with `launch.spec` in the next
-  `record_testset.py` run.
-- Recording `dev/launch-3` is queued (background loop `data/tmp/rec_launch2.sh`, pad `data/tmp/launch_dirs.pad`,
-  specs frame.spec + `data/tmp/launch.spec` which adds the TM hooks). `dev/launch-2` had no launches
-  (no launch point targeted after the pad ran Miles off the start spot) and was deleted.
-- Lock: queued behind other workstreams; the loop releases it after recording.
+- State (20:45): all ported functions exact on the dev sessions, 0 mismatches:
+  `launch_velocity` (launch jump + obstacle adjust; dev/launch-1: 52 checks), `launch_motion` (UpdateMotion
+  exit direction; launch-1 816, launch-3 282), `launch_flight` (zip speed setup + flight step; launch-1 684,
+  launch-3 189), `launch_tm` (TM_TransitionPointLaunch 0x111cb10 + transition data builders; launch-3:
+  3187 calls, 15941 checks, one launch request whose transition data matches OnEnter's argument byte for
+  byte). Not yet run on a test set session: the running test set froze its spec union before the TM hooks
+  were committed (5cba009); `point_launch` there has the earlier launch.spec, so `launch_tm` will skip it
+  and the other three run.
+- Recording `dev/launch-4` queued (`data/tmp/rec_launch4.sh`, pad `data/tmp/launch_steer.pad` = the
+  point_launch test set pad with varied steering at each launch press) for clamp/back-exit coverage.
+- Lock: queued; the loop releases it after recording.
 - Harness issue: `msm2.py start` asserts the tmux pane process is gamescope right after `tmux new-session`
   (fails: "pane pid N is tmux: server"). I record through `data/tmp/record_wait.py` (retries 5 s).
   Owner: msm2-harness.
 - Build: the shared msm2port target does not build while `port/include/msm2/zip.h` (port-zip) has an
   invalid offsetof; `data/tmp/build_launch.sh` builds the launch tests directly into
   `data/build-launch/direct/` (`launch_{velocity,motion,flight,tm} data/recordings data/tmp/launch_dev.txt`).
-- Next: run `launch_tm` on `dev/launch-3`, fix mismatches, move the TM hooks into the testset spec;
-  OnEnter 0x13a5300; perch targeting scoring (0x10c0f70) is not started.
+- Not ported: OnEnter 0x13a5300 (needs ~10 more query hooks: 0x13abe50 path builder, 0x1136cd0 entry
+  velocity, handle compares, CustomPointLaunch getters); CheckTransitions exits other than the launch jump
+  (documented order, they call other states' TM transitions); HeroPerchTargeting scoring 0x10c0f70 /
+  0x10c4190 (the TM test replays its record); TM vf+0x460 (record type 0x14).
+- Coverage gaps: steering clamp/back branches, custom/special launch sets, speed perk, hang/ledge TM
+  branches, CustomPointLaunch.
 
 ## Log
 
@@ -66,3 +71,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   transforms 0x3535fd0 / 0x3536b80, second handle 0x13a0700, custom launch getters). New dev pad
   `data/tmp/launch_dirs.pad`: 22 attempts of camera turn, LT+RT, neutral zip, steer direction around A,
   no swings between attempts.
+- 20:35 `dev/launch-3` (pad `data/tmp/launch_dirs.pad`, specs frame + dev launch.spec, 3262 frames, 115 MB):
+  one zip-to-point (normal TM path), no launch jump. `launch_tm`: 3187 calls, 15941 checks, 0 mismatches
+  (1 transition data compare, 25 button checks). Mutation: one bit of the default +0x78 anim hash gives 1
+  mismatch; doubling the 1e-4 moving threshold gives none (tracker speeds are far from it). The launch went
+  through the gate 0x1139300; 0x1048c50 was false on all 25 calls, so 0x1056720 was never called from the
+  TM. 0x1056720 is ~43 calls per frame (65 MB of the 115), so it stays out of the test set spec.
+- 20:40 `launch_velocity` skips sessions without launches (0 checks is not a failure there). TM hooks
+  (with the input dump fixed to 0x320 and entity handles) committed to `testset/launch.spec`; union with
+  the other testset specs validated by `msm2.merge_specs`.
