@@ -29,6 +29,14 @@ inline float len_xz(float x, float z) {
   return 0.0f < m ? r : 0.0f;
 }
 
+// Inline ramp with a degenerate-range case: Sat((x - lo) / (hi - lo)), or 0 / 0.5 / 1 when hi ~= lo.
+float ramp_eps(float x, float lo, float hi) {
+  float r = hi - lo;
+  if (fabs_bits(r) > F(0x38d1b717)) return Sat((x - lo) / r);
+  if (!(x >= lo)) return 0.0f;
+  return lo < x ? 1.0f : 0.5f;
+}
+
 }  // namespace
 
 // ---- 0xf75120 FOV -----------------------------------------------------------------------------------
@@ -406,14 +414,7 @@ void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraCon
       gain = P.DownPitchGain, damp = P.DownPitchDamp, speed = P.DownPitchSpeed;
       m.pitch_target = tgt * sw;
     } else {
-      float lo = P.UpAngleMin, range = P.UpAngleMax - lo;
-      float ael = fabs_bits(el);
-      float t = 0.0f;
-      if (fabs_bits(range) > F(0x38d1b717)) {
-        t = Sat((ael - lo) / range);
-      } else if (ael >= lo) {
-        t = lo < ael ? 1.0f : 0.5f;
-      }
+      float t = ramp_eps(fabs_bits(el), P.UpAngleMin, P.UpAngleMax);
       tgt = -(crt_powf(t, P.UpAngleBias) * P.UpPitchMax);
       gain = P.UpPitchGain, damp = P.UpPitchDamp, speed = P.UpPitchSpeed;
       m.pitch_target = tgt * sw;
@@ -454,4 +455,34 @@ void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraCon
   m.pitch = snap ? m.pitch_target : out;
 }
 
+// ---- 0xf75c60 Roll ----------------------------------------------------------------------------------
+void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w) {
+  const SwingCameraRollData& R = m.wingsuit ? cfg.WingsuitData.RollData : cfg.RollData;
+  if (!active || (!m.swinging && !m.wingsuit)) {
+    m.roll = 0.0f;
+    m.roll_f2c4 = 0.0f;
+    m.roll_gain = R.SettleRollGain;
+    m.roll_damp = R.SettleRollDamp;
+    m.roll_speed = R.SettleRollSpeed;
+    return;
+  }
+  if (!m.swinging) {
+    std::fprintf(stderr, "SwingCam_Roll: wingsuit branch (HeroStateWingsuitGlideLocal 0x143cd00) not ported\n");
+    std::abort();
+  }
+  float turn = w.has_swing ? w.swing_turn_rate : 0.0f;
+  float f = MoveTowards(m.roll_f2c4, turn, R.TurnSpeedAccel, dt);
+  m.roll_f2c4 = f;
+  float e0 = m.swing_e0;
+  float sf = 0.0f <= f ? 1.0f : -1.0f;
+  float se = 0.0f <= e0 ? 1.0f : -1.0f;
+  float tt = ramp_eps(fabs_bits(f), R.TurnSpeedMin, R.TurnSpeedMax);
+  float at = ramp_eps(fabs_bits(90.0f - m.swing_angle), R.SwingAngleMin, R.SwingAngleMax);
+  float scale = sf != se ? 1.0f : R.CounterPlaneScale;
+  float k = (1.0f - at) * scale * tt;
+  m.roll = fmin_sse(fabs_bits(e0), R.RollMax) * sf * k;
+  m.roll_gain = R.ActiveRollGain;
+  m.roll_damp = R.ActiveRollDamp;
+  m.roll_speed = R.ActiveRollSpeed;
+}
 }  // namespace msm2::camera

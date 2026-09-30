@@ -33,5 +33,8 @@ void SwingCam_ZOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraC
 // 0xf75470: pitch (m.pitch, degrees) toward m.pitch_target. Wingsuit branch uses 0x3114970 (aborts).
 void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, bool snap,
                     const SwingCamWorld& w);
+// 0xf75c60: roll target (m.roll, degrees) and its spring triple (m.roll_gain/damp/speed). Wingsuit
+// glide branch not ported (aborts).
+void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w);
 
 }  // namespace msm2::camera

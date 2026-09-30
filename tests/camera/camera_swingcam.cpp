@@ -125,6 +125,9 @@ int main(int argc, char** argv) {
       bool snap = ts::at<uint8_t>(c.pre_dump("snap"), 0) != 0;
       SwingCam_Pitch(m, dt, act, f.cfg, snap, w);
     });
+    run("swingcam_roll", [](SwingCam& m, const ts::Call&, float dt, bool act, FrameCtx& f) {
+      SwingCam_Roll(m, dt, act, f.cfg, f.world);
+    });
     for (auto& n : order) {
       ts::Checker& chk = per.at(n);
       std::printf("  ");
