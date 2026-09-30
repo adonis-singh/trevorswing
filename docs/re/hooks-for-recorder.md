@@ -131,6 +131,12 @@ HeroStateSwingLocal fields (this = `rcx`), sizes in bytes:
 | +0x628 | 12 | release velocity handed to HeroStateSwingJump | medium |
 | +0x60c, +0x610 | 4 each | release blend times | medium |
 
+Differential tests of the physics need its full input state: `re/specs/swing-physics-inputs.spec`
+dumps the driver (0x730 bytes), the tracker config block, both `HeroSwingConfig` candidates
+(`[[[[cache+0x80]+0x48]+0x5f8]]`, or `+0x618` when byte `img+0xb220200` is set), MoverStandard,
+the clock, and the three external calls Physics makes (floor point 0xf0baa0, ground height 0x145eda0,
+HeroCameraManager vf20 0x10595b0).
+
 Release: hook `0x111a4b0 TransitionSwingJump(tm, Vec3* vel /*rdx*/, ReleaseData* /*r8*/, ...)` and
 dump `@rdx 12` pre; it runs once per release.
 
