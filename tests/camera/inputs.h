@@ -3,7 +3,10 @@
 // (mover_step) with the ported Follower / TargetSettle modifiers on their recorded pre state.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <memory>
+#include <string>
+#include <tuple>
 
 #include "camera_common.h"
 
@@ -353,6 +356,88 @@ struct SwingInputs {
     g.h120 = h120.in(rec, top)->pre_regs().rax != 0;
     if (act) g.cam_q = camq.in(rec, top)->pre_regs().xmm_f(0);
     return State::Ok;
+  }
+};
+
+// FollowController::Update 0xf7ee30 inputs of one fc_update call: mode / override selection results
+// (fc_cd10 / fc_d710 after the call), fc_load / fc_pos / fc_b170 / fc_dc8 / cam_q1ac, SwingCam inputs, the
+// pivot inputs (fc_f790_in) and the blend queries.
+struct CtrlInputs {
+  const ts::Recording& rec;
+  std::vector<ts::Call> q1 = calls_if(rec, "cam_q1a8"), q2 = calls_if(rec, "cam_q1ac"), pin = calls_if(rec, "fc_f790_in");
+  Nested n_q1 = nested(rec, q1), n_q2 = nested(rec, q2), n_pin = nested(rec, pin);
+  Hook ld_h{rec, "fc_load"}, pos{rec, "fc_pos"}, cd{rec, "fc_cd10"}, b170{rec, "fc_b170"}, dc8{rec, "fc_dc8"};
+  Hook d7{rec, "fc_d710"}, sc{rec, "swingcam"}, pv{rec, "fc_f790"}, bl{rec, "fc_blend"};
+  SwingInputs sin{rec};
+  FollowControllerGame g;
+  bool present = false;  // sessions recorded before the update input hooks (or the fc_load clock dump) lack it
+
+  explicit CtrlInputs(const ts::Recording& r) : rec(r) {
+    if (auto* h = rec.hook_by_name("fc_load"))
+      for (auto& l : h->dumps) present |= l.label == "clock";
+  }
+
+  // Blend queries (0x105e270 || 0x105e100 per blend, short-circuit) nested in one fc_blend call.
+  std::array<bool, 2> blend_queries(const ts::Call& c, bool snap) const {
+    std::vector<std::tuple<size_t, bool, bool>> all;  // (index, 0x105e100 call, result) in call order
+    for (auto& [i, k] : n_q1.all_inside(rec, c)) all.push_back({i, false, (k->post_regs().rax & 0xff) != 0});
+    for (auto& [i, k] : n_q2.all_inside(rec, c)) all.push_back({i, true, (k->post_regs().rax & 0xff) != 0});
+    std::sort(all.begin(), all.end());
+    std::array<bool, 2> q{false, false};
+    size_t p = 0;
+    for (int e = 0; e < 2 && !snap; e++) {
+      if (std::get<2>(all.at(p++))) {
+        q[e] = true;
+        continue;
+      }
+      q[e] = std::get<2>(all.at(p++));
+    }
+    return q;
+  }
+
+  // Fills g for the call; returns the reason when the call takes a path that is not ported, else "".
+  std::string build(const ts::Call& c, const FollowController& ctrl) {
+    static const HeroSwingCameraConfig no_cfg{};
+    g = FollowControllerGame{};
+    const ts::Call* ld = ld_h.in(rec, c);
+    g.clock_dt = ts::at<double>(ld->pre_dump("clock"), 0);
+    g.time_scale = ts::at<float>(ld->pre_dump("scale"), 0);
+    g.loading = (ld->pre_regs().rax & 0xff) != 0;
+    if (const ts::Call* p = pos.in(rec, c)) g.pos = load<Vec3>(p->pre_dump("p"));
+    const ts::Call* k = cd.in(rec, c);
+    auto cdp = load<FollowController>(k->post_dump("ctrl"));
+    g.sel = {(k->post_regs().rax & 0xff) != 0, cdp.cfg, cdp.h_28, cdp.mode, cdp.z_scale, cdp.height_add, cdp.eb0,
+             cdp.pos_on, cdp.eb9, cdp.ebb, cdp.ebd};
+    if (g.sel.changed) {
+      g.b170 = load<CamBlock>(b170.in(rec, c)->pre_dump("b"));
+      g.dc8_live = dc8.in(rec, c)->pre_regs().rax != 0;
+    }
+    const ts::Call* o = d7.in(rec, c);
+    auto d7p = load<FollowController>(o->post_dump("ctrl"));
+    g.ovr = {(o->post_regs().rax & 0xff) != 0, d7p.out_hold, d7p.override, d7p.h_override};
+    size_t after = post_index(rec, *o);
+    for (auto& [i, q] : n_q2.all_inside(rec, c))
+      if (i > after) {
+        g.q1ac = (q->post_regs().rax & 0xff) != 0;
+        break;
+      }
+    bool idle = g.q1ac && !g.loading;
+    int32_t mode = g.sel.mode;
+    if (ctrl.need_handles) return "need_handles";
+    if (mode == 0xf || (!idle && mode != 8 && module_mode(mode))) return "module of mode " + std::to_string(mode);
+    auto st = sin.build(*sc.in(rec, c));
+    if (st == SwingInputs::State::Air) return "SwingCam airborne without airborne hooks";
+    g.swing_cfg = st == SwingInputs::State::Ok ? &sin.cfg : &no_cfg;
+    g.swing = sin.g;
+    g.swing_world = sin.w;
+    const ts::Call* pin_c = n_pin.inside(rec, *pv.in(rec, c));
+    g.pivot_q = load<Quat>(pin_c->pre_dump("q"));
+    g.pivot_target = load<Vec3>(pin_c->pre_dump("tgt"));
+    const ts::Call* b = bl.in(rec, c);
+    auto q = blend_queries(*b, (b->pre_regs().r8 & 0xff) != 0);
+    g.query_blend = q[0];
+    g.query_out = q[1];
+    return "";
   }
 };
 
