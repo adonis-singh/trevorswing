@@ -103,7 +103,8 @@ Scripts: `gta/harness/demo_vehicles.py` (log `data/gta/vehicles_demo.log`), `gta
   - In 13 of 32 trials the change was exactly half (2.500 instead of 5.000, Mule 0.909 instead of 1.818), still half
     0.1 s later, so the impulse itself was halved. The reported frame time does not predict it (half at dt 0.0167
     to 0.0169, full at 0.0161 to 0.0171). For a deterministic web-yank set the velocity directly
-    (`GET_ENTITY_VELOCITY` + dv -> `SET_ENTITY_VELOCITY`) or check the result the next frame.
+    (`GET_ENTITY_VELOCITY` + dv -> `SET_ENTITY_VELOCITY`) or check the result the next frame. The time-warp flag
+    (last argument) does not change it: 7/20 halved with it, 8/20 without (`impulse_halving.py`, session halve1).
 - An impulse on a ragdolled ped works the same way: mass-relative (8 toward Trevor, 4 up) gave dv
   (+0.5, -9.7, +5.3) and pulled the ped 5.3 m to Trevor's feet (`data/screenshots/gta/peds_yank.png`).
 

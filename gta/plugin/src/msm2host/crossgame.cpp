@@ -12,10 +12,10 @@ constexpr int kApplyTypeImpulse = 1;  // APPLY_FORCE_TYPE: FORCE 0, IMPULSE 1, E
 constexpr float kMinDv = 1.0f;         // m/s lost to a collision in one frame before it counts
 constexpr float kContactGap = 0.6f;    // m from the ped origin to the vehicle box: the ped capsule touches it
 constexpr int kEpisodeGap = 10;        // frames without touching that end a contact episode
-// The impulse is split over the impact frame and the next. A whole impulse on either frame reached the Mule at 0.45
-// of its full effect in about a third of the runs, and which frame lost it depended on the flight's frame phase
-// (visible in J's vertical part: -32..-37 against -20..-23 kg m/s): cal7 and cal8 on the impact frame, cal9 on the
-// next (peaks 0.32-0.50 against 0.82-1.22 m/s for the same J and point).
+// GTA applies about a third of APPLY_FORCE_TO_ENTITY impulses at exactly half (free-fall Mule: 7/20 with time-warp
+// scaling, 8/20 without, session halve1; gta/NOTES.md). A whole impulse on the Mule gave 0.32-0.50 or 0.82-1.22
+// m/s for the same J and point (cal6-cal9). Split over the impact frame and the next, a halved frame costs a
+// quarter of the jolt instead of half.
 constexpr int kImpulseFrames = 2;
 }  // namespace
 

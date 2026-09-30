@@ -89,9 +89,12 @@ How the rule got there:
   comes one or two frames after the stop starts (cal1, cal2). J from the approach momentum on the first loss
   frame is 1037-1111 (cal5 on).
 - The same impulse at the same point moved the Mule in two regimes, about 0.19 and 0.08 m/s per unit of gain
-  (cal6, cal7). Which runs are low follows the frame phase of the flight, visible in J's vertical part, and it
-  flips when the impulse moves one frame later (cal8, cal9). ACTIVATE_PHYSICS on the vehicle changed nothing.
-  Splitting the impulse over two frames raises the low/high ratio from 0.45 to about 0.6 (cal10). The remaining
+  (cal6, cal7). GTA applies about a third of impulses at exactly half: a Mule in free fall got 2.5 instead of
+  5 m/s in 7 of 20 trials with time-warp scaling and 8 of 20 without (halve1, `impulse_halving.py`). Which runs
+  are halved follows the frame phase of the flight (visible in J's vertical part) and flips when the impulse
+  moves one frame later (cal8, cal9). ACTIVATE_PHYSICS on the vehicle changed nothing. GTA exposes no vehicle mass
+  to set the velocity instead. Splitting the impulse over two frames raises the low/high ratio from 0.45 to about
+  0.6 (cal10). The remaining
   spread, about +-25% around the mean, is the rule's run-to-run variation. The native reference varies by 9%
   (standard deviation over 15 runs).
 - At lever 1 the gain that matches the peak speed overshoots angular speed and displacement (cal10, gain 8:
