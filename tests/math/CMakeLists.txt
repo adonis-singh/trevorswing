@@ -6,6 +6,7 @@ if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 endif()
 add_executable(math_oracle oracle.cpp pe.cpp site.cpp)
 target_link_libraries(math_oracle PRIVATE msm2port pthread)
+target_include_directories(math_oracle PRIVATE ${PROJECT_SOURCE_DIR}/port/math)
 add_test(NAME math_oracle COMMAND math_oracle)
 
 # Recorded check: calls captured with harness/hook/specs/testset/math.spec replayed through the port.

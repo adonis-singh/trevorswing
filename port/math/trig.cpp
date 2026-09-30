@@ -1,8 +1,8 @@
 // Engine trigonometry (0x3126590..0x3127160): double-precision polynomials, rounded to float.
-#include <cstdio>
-#include <cstdlib>
+#include <cmath>
 
 #include "msm2/math.h"
+#include "sincosf_tables.h"
 #include "sse.h"
 
 namespace msm2 {
@@ -121,9 +121,127 @@ float Acos(float x) {
   return float(narrow(q + (xpos ? sd(0.0) : PI)));
 }
 
+namespace detail {
+
+// 1/(2*pi), fraction bits 1..256.
+constexpr uint32_t kInv2Pi[8] = {0x28be60db, 0x9391054a, 0x7f09d5f4, 0x7d4d3770,
+                                 0x36d8a566, 0x4f10e410, 0x7f9458ea, 0xf7aef158};
+
+uint32_t sincosf_red_word(uint32_t e, int k) {
+  int p = (int)e - 149 + 32 * k;  // first fraction bit of the word; bits before bit 1 are 0
+  uint32_t r = 0;
+  for (int i = 0; i < 32; ++i) {
+    int q = p + i - 1;
+    if (q >= 0) r |= ((kInv2Pi[q >> 5] >> (31 - (q & 31))) & 1u) << (31 - i);
+  }
+  return r;
+}
+
 namespace {
+struct SinCosTable {
+  SinCosEntry e[256];
+  SinCosTable() {
+    const long double pi = 3.14159265358979323846264338327950288L;
+    for (uint32_t j = 0; j < 256; ++j) {
+      // Quadrant symmetry keeps sin/cos exactly 0 and ±1 at multiples of pi/2; negation as 0 - x keeps
+      // the zeros +0 like the binary's table.
+      long double t = pi * (long double)(j & 63) / 128.0L, st = sinl(t), ct = cosl(t), s, c;
+      switch (j >> 6) {
+        case 0: s = st, c = ct; break;
+        case 1: s = ct, c = 0.0L - st; break;
+        case 2: s = 0.0L - st, c = 0.0L - ct; break;
+        default: s = 0.0L - ct, c = st; break;
+      }
+      // cos_int = sign(c) * 2^round(log2|c|); the tie |c| = 1/sqrt(2) (j = 32, 96, 160, 224) takes the
+      // larger power. The margin only decides that tie: other entries are > 0.03 from a half-integer.
+      long double ci = 0.0L;
+      if (c != 0.0L) ci = copysignl(ldexpl(1.0L, (int)floorl(log2l(fabsl(c)) + 0.5L + 1e-12L)), c);
+      float sh = (float)s;
+      e[j] = {(float)(c - ci), sh, (float)(s - sh), (float)ci};
+    }
+  }
+};
+}  // namespace
+
+const SinCosEntry& sincosf_entry(uint32_t j) {
+  static const SinCosTable t;
+  return t.e[j];
+}
+
+}  // namespace detail
+
+namespace {
+// Lane handler 0x506d930 for inf/NaN lanes of the large-argument path: inf*0 (default NaN) or x*x.
+sf vsinf_special(sf v) {
+  return (__builtin_bit_cast(uint32_t, v.v) & 0x7fffffffu) == 0x7f800000u ? v * sf(0.0f) : v * v;
+}
+
+// Large-argument path of 0x5069580 for one finite lane, |v| > 10000: Payne-Hanek reduction of v/(2*pi)
+// with 16-bit limb products against 96 bits of 1/(2*pi), then sin(2*pi*j/256 + r) from a 256-entry table.
+sf vsinf_large(sf v) {
+  uint32_t u = __builtin_bit_cast(uint32_t, v.v);
+  uint32_t e = (u & 0x7f800000u) >> 23;
+  uint32_t T0 = sincosf_red_word(e, 0), T1 = sincosf_red_word(e, 1), T2 = sincosf_red_word(e, 2);
+  uint32_t M = (u & 0x7fffffu) + 0x800000u, Mh = M >> 16, Ml = M & 0xffffu;
+  uint32_t T0h = T0 >> 16, T0l = T0 & 0xffffu, T1h = T1 >> 16, T1l = T1 & 0xffffu, T2h = T2 >> 16,
+           T2l = T2 & 0xffffu;
+  uint32_t a = Mh * T2h + ((T2h * Ml) >> 16);
+  uint32_t b = ((Ml * T1l) & 0xffffu) + a;
+  uint32_t c = ((T2l * Mh) >> 16) + b;
+  uint32_t d = T1l * Mh + ((Ml * T1l) >> 16);
+  uint32_t f = ((Ml * T1h) & 0xffffu) + d;
+  uint32_t g = (c >> 16) + f;
+  uint32_t h = T1h * Mh + ((Ml * T1h) >> 16);
+  uint32_t i = ((Ml * T0l) & 0xffffu) + h;
+  uint32_t k = (g >> 16) + i;
+  uint32_t l = Mh * T0l + ((Ml * T0l) >> 16);
+  uint32_t n = ((Ml * T0h) & 0xffffu) + l;
+  uint32_t P0 = (((k >> 16) + n) << 16) + (k & 0xffffu);
+  uint32_t P1 = (g << 16) + (c & 0xffffu);
+
+  uint32_t S = u & 0x80000000u;
+  const sf RND = F(0x47400000);
+  sf F1 = F((P0 >> 9) | (0x3f800000u ^ S));
+  sf F1r = F1 + RND;
+  sf F3 = sf(F(((P1 & 0x3ffffu) << 5) | (0x28800000u ^ S))) - sf(F(0x28800000u ^ S));
+  sf F2 = sf(F(((P0 & 0x1ffu) << 14) | (P1 >> 18) | (0x34000000u ^ S))) - sf(F(0x34000000u ^ S));
+  sf N = F1r - RND;
+  sf fr = F1 - N;
+  sf s = fr + F2;
+  sf sh = F(__builtin_bit_cast(uint32_t, s.v) & 0xfffff000u);
+  sf dm = fr - s;
+  sf sl = s - sh;
+  sf tail = F3 + (F2 + dm);
+  const sf CH = F(0x40c91000), C = F(0x40c90fdb), CL = F(0xb795777a);
+  sf p1 = sh * CH;
+  sf q = (CH * sl + sh * CL) + (C * tail + CL * sl);
+  sf yh = q + p1;
+  sf yl = q + (p1 - yh);
+  // The original selects v instead of yh/yl when |v| <= 2^-20; never the case here.
+  sf r = yh;
+
+  const SinCosEntry& E = sincosf_entry(__builtin_bit_cast(uint32_t, F1r.v) & 0xffu);
+  sf e0 = E.cos_rest, e1 = E.sin_hi, e2 = E.sin_lo, e3 = E.cos_int;
+  sf r2 = r * r;
+  sf cp = sf(F(0x3d2aaa7c)) * r2 + F(0xbf000000);
+  sf re3 = r * e3;
+  sf A = e1 + re3;
+  sf errA = re3 + (e1 - A);
+  sf sp = (sf(F(0x3c08885c)) * r2 + F(0xbe2aaaab)) * r2;
+  sf re0 = r * e0;
+  sf ca = e0 + e3;
+  sf B = A + re0;
+  sf pc = r2 * cp;
+  sf errB = re0 + (A - B);
+  sp = sp * r;
+  sf cr = ca - r * e1;
+  sf err = errA + errB;
+  sp = sp * cr;
+  return B + (((e2 + yl * cr) + e1 * pc) + (err + sp));
+}
+
 // One lane of the vector sinf at 0x5069580 (the __isa_available >= 2 path), |v| <= 10000.
-float vsinf_lane(float v) {
+float vsinf_small(float v) {
   sf ax = fabs_bits(sf(v));
   uint32_t sgn = __builtin_bit_cast(uint32_t, v) & 0x80000000u;
   sf t = ax * F(0x3ea2f983) + F(0x4b400000);
@@ -136,6 +254,15 @@ float vsinf_lane(float v) {
   sf y = rs + (r2 * p) * rs;
   return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, y.v) ^ sgn);
 }
+
+// Lanes with !(|v| <= 10000) take the large-argument path; lanes with exponent 0xff are then
+// overwritten by the handler. Other lanes of the vector do not change a lane's result.
+float vsinf_lane(float v) {
+  sf ax = fabs_bits(sf(v));
+  if (ax <= F(0x461c4000)) return vsinf_small(v);
+  if ((__builtin_bit_cast(uint32_t, v) & 0x7f800000u) == 0x7f800000u) return float(vsinf_special(v));
+  return float(vsinf_large(v));
+}
 }  // namespace
 
 void SinCosF(float* s, float* c, float x) {
@@ -146,10 +273,6 @@ void SinCosF(float* s, float* c, float x) {
     return;
   }
   float cv = float(ax + F(0x3fc90fdb));
-  if (!(cv <= F(0x461c4000))) {
-    std::fprintf(stderr, "SinCosF: |x| + pi/2 > 10000 takes the unported large-argument path (x=%a)\n", x);
-    std::abort();
-  }
   *s = vsinf_lane(x);
   *c = vsinf_lane(cv);
 }

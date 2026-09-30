@@ -152,9 +152,29 @@ the vector sinf dispatcher 0x5067a60: `cmp __isa_available (0xaabb8b0), 2; jge 0
 `__isa_available` ≥ 2 means SSE4.2, so the game takes 0x5069580 (non-VEX SSE4.1 code, no FMA). Its fast
 path (all four lanes ≤ 10000): n = (|v|·(1/π) + 1.5·2^23) − 1.5·2^23, parity from the low mantissa bit,
 r = |v| − n·C1 − n·C2 − n·C3 − n·C4 (Cody–Waite, 0x40490000, 0x3a7da000, 0x34222000, 0x2cb4611a),
-sin = ±(r' + (r²·P(r²))·r') with P = ((S4·r² + S3)·r² + S2)·r² + S1. Any lane > 10000 or NaN switches
-all lanes to a Payne–Hanek path; with a caller lane of 1e6 the results for in-range x were identical
-(oracle), so only |x| > 9998.43 is unported (the port aborts).
+sin = ±(r' + (r²·P(r²))·r') with P = ((S4·r² + S3)·r² + S2)·r² + S1. Any lane with !(|v| ≤ 10000)
+sends the vector to the large-argument path, which computes every lane with !(|v| ≤ 10000) and keeps
+the fast result for the others, so each lane depends only on its own input (oracle: caller lane 1e6 and
+random caller lanes change nothing). The cos lane |x| + π/2 exceeds 10000 from |x| > 9998.43.
+
+Large-argument lane (port `vsinf_large`):
+- Reduction: M = mantissa with the hidden bit, e = biased exponent. Three 32-bit words T0..T2 of 1/(2π) from
+  the table at 0xc95e300 (12 bytes per exponent e), word k = fraction bits p .. p+31 of 1/(2π) with p = e−149+32k
+  (bits numbered from 1 after the binary point, zero for positions < 1), i.e. the 96 bits of floor(2^(e−54)/(2π)) mod 2^96. M·T is formed with pmulld on
+  16-bit limbs into two words P0, P1 (fixed carry chain, see code).
+- Float reconstruction with the sign of x: F1 = 1.P0[31:9] (exponent 0x3f8), F2 = next 23 bits scaled
+  2^-23 (built on 0x34000000 and subtracted), F3 = next 18 bits (on 0x28800000). F1r = F1 + 49152
+  (0x47400000) rounds to 1/256 turns; N = F1r − 49152, table index j = low byte of F1r's bits.
+- Fraction s = (F1 − N) + F2, split sh = s & 0xfffff000, sl; tail = F3 + (F2 + dm). Multiply by 2π in
+  pieces CH 0x40c91000, C 0x40c90fdb, CL 0xb795777a: yh + yl = sh·CH + (CH·sl + sh·CL) + (C·tail + CL·sl).
+- sin(2πj/256 + r) from the table at 0xc95ef00, 256 × {e0, e1, e2, e3}: e1 = float(sin a), e2 =
+  float(sin a − e1), e3 = sign(cos a)·2^round(log2|cos a|) (the tie |cos a| = 1/√2 at j = 32, 96, 160, 224
+  takes the larger power; e3 = 0 at cos a = 0), e0 = float(cos a − e3), a = 2πj/256, all zeros +0. The
+  port builds it at startup in long double; `SinCosF_tables` compares all 256 entries and all exponents
+  of the reduction table against the exe. Polynomials C4 0x3d2aaa7c, −0.5; S2 0x3c08885c, S1 0xbe2aaaab;
+  the result is a compensated sum (order in the code).
+- Lanes with exponent 0xff are overwritten afterwards by the handler 0x506d930: inf → x·0 (default NaN),
+  NaN → x·x.
 
 Inline idioms without a function (`Sat`, `WrapPi`, `SetLen`, `Proj`) are provided with the order
 documented in the header; inline copies in callers can use other sum orders, check per site.
@@ -306,12 +326,15 @@ The test must be built with clang (`tests/math/CMakeLists.txt` stops with a fata
 compiler the port ships with. An earlier gcc build of the test hid the basis_core store-through-member
 UB, which clang -O2 miscompiles (see `docs/log/math.md`, 2026-09-30).
 
-Full run (`math_oracle --full`, clang Release, 2026-09-30, `data/math/oracle_full_strict.txt`):
+Full run (`math_oracle --full`, clang Release, 2026-09-30, `data/math/oracle_full_strict.txt`; the
+SinCosF rows from `data/math/oracle_full_sincosf.txt` after the large-argument port, where SinCosF
+compares all 2^32 inputs; earlier runs skipped inputs with |x| + π/2 > 10000):
 
 | test | inputs | mismatches (bits, NaN included) |
 |---|---|---|
 | Sin, Cos, SinCos, SinCosF, Acos, Asin | 4294967296 each | 0 |
-| SinCosF_lane1_1e6 | 268435456 | 0 |
+| SinCosF_lane1_1e6, SinCosF_large | 268435456 each | 0 |
+| SinCosF_tables (reduction words for all 256 exponents, 256 table entries) | 256 | 0 |
 | Atan2 | 1073741824 | 0 |
 | crt_expf, crt_cosf, crt_sinf, crt_tanf | 4294967296 each | 0 |
 | crt_powf | 2147483648 | 0 |

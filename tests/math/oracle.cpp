@@ -22,6 +22,7 @@
 
 #include "msm2/math.h"
 #include "pe.h"
+#include "sincosf_tables.h"
 #include "site.h"
 
 using namespace msm2;
@@ -367,7 +368,6 @@ std::vector<Test> tests() {
   // 0x5067a80 over every float with |x| + pi/2 <= 10000 (the ported range); caller lane 1 = 0 or small.
   t.push_back({"SinCosF", [] {
     sweep_f32("SinCosF", [&](float x, auto& rep) {
-      if (!(std::fabs(x) + 1.57079637f <= 10000.0f) && x == x) return;
       float lane1 = (B(x) & 3) == 0 ? 0.0f : (float)(int)(B(x) % 20001) - 10000.0f;
       __m128 o = call_xmm0(RVA(0x5067a80), _mm_setr_ps(x, lane1, 0.0f, 0.0f));
       float s0 = _mm_cvtss_f32(o), c0 = _mm_cvtss_f32(_mm_shuffle_ps(o, o, 1)), s1, c1;
@@ -386,6 +386,42 @@ std::vector<Test> tests() {
       if (!same(s0, s1) || !same(c0, c1))
         rep("x=" + hx(x) + " orig " + hx(s0) + "," + hx(c0) + " port " + hx(s1) + "," + hx(c1));
     });
+  }});
+  // Large-argument path: arguments around the 10000 switch, huge and special values, arbitrary other
+  // lanes (their own path choice must not change lanes 0 and 1).
+  t.push_back({"SinCosF_large", [] {
+    sweep("SinCosF_large", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      float x;
+      switch (r.next() % 4) {
+        case 0: x = r.uni(9990.0f, 10010.0f); break;
+        case 1: x = r.uni(1e4f, 1e6f); break;
+        case 2: x = FloatFromBits((r.u32() & 0x7fffffu) | (uint32_t)(140 + r.next() % 115) << 23); break;
+        default: x = r.next() % 2 ? r.special() : r.bits(); break;
+      }
+      if (r.next() % 2) x = float(FlipSign(x));
+      __m128 o = call_xmm0(RVA(0x5067a80), _mm_setr_ps(x, r.f(), 0.0f, 0.0f));
+      float s0 = _mm_cvtss_f32(o), c0 = _mm_cvtss_f32(_mm_shuffle_ps(o, o, 1)), s1, c1;
+      SinCosF(&s1, &c1, x);
+      if (!same(s0, s1) || !same(c0, c1))
+        rep("x=" + hx(x) + " orig " + hx(s0) + "," + hx(c0) + " port " + hx(s1) + "," + hx(c1));
+    });
+  }});
+  // Generated tables vs the binary's 0xc95e300 (reduction words) and 0xc95ef00 (sin/cos entries).
+  t.push_back({"SinCosF_tables", [] {
+    sweep("SinCosF_tables", 256, [&](uint64_t e, Rng&, auto& rep) {
+      uint32_t w[3];
+      std::memcpy(w, (const void*)RVA(0xc95e300 + 12 * e), sizeof w);
+      for (int k = 0; k < 3; ++k)
+        if (w[k] != detail::sincosf_red_word((uint32_t)e, k))
+          rep("red e=" + std::to_string(e) + " k=" + std::to_string(k));
+      float t[4];
+      std::memcpy(t, (const void*)RVA(0xc95ef00 + 16 * e), sizeof t);
+      const detail::SinCosEntry& E = detail::sincosf_entry((uint32_t)e);
+      float p[4] = {E.cos_rest, E.sin_hi, E.sin_lo, E.cos_int};
+      for (int k = 0; k < 4; ++k)
+        if (B(t[k]) != B(p[k]))
+          rep("entry j=" + std::to_string(e) + " k=" + std::to_string(k) + " orig " + hx(t[k]) + " port " + hx(p[k]));
+    }, 1);
   }});
   t.push_back({"Acos", [] {
     auto o = fn<F_f>(0x3126590);

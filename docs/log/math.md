@@ -5,18 +5,22 @@
 - Owns: `port/include/msm2/math.h`, `port/math/`, `tests/math/`, `docs/re/math.md`, this log.
 - Every function in `math.h` is ported from the disassembly and checked by `tests/math/oracle.cpp`
   (`math_oracle`, registered in ctest in sampled mode). Sampled and full runs (`math_oracle --full`,
-  exhaustive 2^32 for 1-argument float functions, 67M to 4.3G inputs for the rest): 0 mismatches in all 59
-  tests. Full output in `data/math/oracle_full.txt`, table in `docs/re/math.md`.
+  exhaustive 2^32 for 1-argument float functions, 67M to 4.3G inputs for the rest): 0 mismatches in all 73
+  tests. Table in `docs/re/math.md`.
 - Ported: engine vector helpers (`vec.cpp`), engine trig incl. Asin and SinCosF (`trig.cpp`), Slerp,
   SlerpDir and the three BasisFromDir variants (`slerp.cpp`), quaternion/matrix helpers (`mat.cpp`), CRT
   `expf exp pow powf cosf sinf tanf` from Wine's ucrtbase musl sources (`crt.cpp`, `wine/`).
 - RE notes: `docs/re/math.md` (conventions, per-function formulas, Wine provenance, limitations).
 - Camera helpers ported: `Ease` 0x3114970 (with `EaseOut` 0x3114cf0, `EaseInOut` 0x3114710; used by camera
   0xf75470, 0xf76cf0, which port-camera currently stubs with an abort) and `ProfileStep` 0x31126d0 (camera
-  0xf71740, 0xf71e50). Not ported: SinCosF large-argument path (|x| > 9998, aborts).
+  0xf71740, 0xf71e50). SinCosF includes the large-argument path (|x| + π/2 > 10000, Payne–Hanek with
+  both tables generated in code).
+- Named inline idioms (`FloatFromBits`, `SqrtSS`, `FlipSign`, `Len_*`, `LenXZ_*`, `NormXZ_*`,
+  `LenDiv_MaxYZX`, `Norm_MaxYZX`) in math.h / `idiom.cpp`, each tested by executing its real site in place
+  (`tests/math/site.cpp`). Replaceable local copies in other ports are listed in docs/re/math.md.
 - Bit-exact includes NaN sign and payload: all port/math code uses `sf`/`sd` strict arithmetic (math.h).
-  Full run `data/math/oracle_full_strict.txt`: 59 tests, 0 mismatches. Tests must be built with clang
-  (`data/build-math-clang`).
+  Full runs `data/math/oracle_full_strict.txt`, `oracle_full_idiom.txt`, `oracle_full_sincosf.txt`: all
+  73 tests 0 mismatches. Tests must be built with clang (`data/build-math-clang`).
 - Limitations: errno and user matherr not modelled.
 - Recorded difftest (task 4b): `harness/hook/specs/testset/math.spec` (19 hooks, 4 calls/frame, Ease 16)
   and `tests/math/math_rec.cpp` (ctest `math_rec`; sessions from tests/testset.txt, or `MATH_SESSIONS=a,b`).
@@ -83,7 +87,7 @@
   QuatToMat). Oracle Rng gained signalling and payload NaNs of both signs. Full run
   (`data/math/oracle_full_strict.txt`, 2m20 wall): 59 tests, 0 mismatches including NaN bits. `math_rec` on
   dev/math-1, dev/math-2: PASS (481cec1).
-- 22:20 named inline-idiom helpers (e90f47c): `FloatFromBits`, `SqrtSS`, `FlipSign` (math.h) and
+- 21:54 named inline-idiom helpers (e90f47c): `FloatFromBits`, `SqrtSS`, `FlipSign` (math.h) and
   `Len_MaxYZX`, `LenDiv_MaxYZX`, `Norm_MaxYZX`, `LenXZ_MaxZX`, `LenXZ_MaxZ0X`, `LenXZ_MaxXZ`,
   `NormXZ_MaxZX`, `NormXZ_MaxZ0X` (idiom.cpp). `Len2` and the BasisFromDir 2D normalize now call them.
   New test runner `tests/math/site.cpp` executes a real site's instructions in place (register context
@@ -95,3 +99,13 @@
 - 21:40 ctest in data/build-math-clang: 24 of 39 fail, all with "0 checks" or "hook not in session"; no test
   reports a value mismatch. The test set was re-recorded 19:57-21:03 with a spec (`sph_*` hooks) that lacks
   most workstreams' hooks, including math.spec.
+- 22:10 SinCosF large-argument path (|x| + π/2 > 10000) ported: Payne–Hanek reduction against the 1/(2π)
+  word table 0xc95e300, 256-entry sin/cos table 0xc95ef00, inf/NaN lane handler 0x506d930; the abort is
+  gone. Both tables are generated in `trig.cpp` (formulas in docs/re/math.md); the table-2 cos entry is
+  sign(cos)·2^round(log2|cos|), found by dumping all 256 entries. New tests `SinCosF_large` (9990-10010,
+  1e4-1e6, exponents 140-254, specials; random caller lane) and `SinCosF_tables` (all 256 exponents of the
+  reduction table, all 256 entries of table 2); the SinCosF test no longer skips large inputs. Full run
+  (`data/math/oracle_full_sincosf.txt`, 27 s wall): SinCosF 2^32, SinCosF_large and SinCosF_lane1_1e6
+  268M each, tables 256: 0 mismatches. Earlier SinCosF "2^32, 0 mismatches" figures compared only
+  inputs below the large-path threshold. Sampled oracle all 73 tests 0; `math_rec` dev/math-1, dev/math-2
+  PASS.
