@@ -98,3 +98,33 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
   air-tricks,web-wings,wall-run,wall-crawl,pole-swing,swing-kick,skill-tree}.md`,
   `re/specs/abilities/*.spec` (11), `re/statedump.py`, `re/hashname.py`, appends to `re/names.tsv`,
   `docs/re/functions.md`.
+
+## 2026-09-30 22:15 — port-abilities: swing corner, slingshot, charge jump ported and verified on dev sessions
+
+- Swing corner (`port/abilities/swing_corner.cpp`, header `abilities_swing_corner.h`): OnEnter 0x1384bb0,
+  update 0x1385fa0 (speed 0x1385d50, target speed 0x1385530, SwingCornerCollision path queries 0x10062e0 /
+  0x10060f0 / 0x10057f0 / 0x1005fc0 / 0x10058e0 replayed), motion 0x1386420, CheckTransitions 0x1384e80 with
+  the exit jump (RequestTransition HeroStateJump). Driver compared byte for byte except the four fields
+  written by unported effect/anim/audio/timescale code. Entry TM 0x111a870 not ported.
+- Slingshot (`slingshot.cpp`): charge 0x13129f0 (perk modifier 0x1585840 ported), CheckTransitions 0x1311540,
+  launch 0x1311f20 (calls port-zip's `zip::LaunchVelocity` for 0x1396590). Buttons: 0x1056910 answered from a
+  dump of the input object (slot records at +0xa40, stride 0x78, action hash at +0x30; web zip slot 0, aim
+  slot 28); checked against the hooked 0x1056910 results in dev recordings (`re/specs/abilities/input_probe.spec`).
+- Charge jump (`charge_jump.cpp`): tracker charge update 0xf34cb0 (TM input bits, IsA on the current state's
+  ClassInfo, timers, ramp, events, HUD bits) and IsChargeReady 0xf30f00. Launch (TransitionGroundJump
+  0x110f620) not ported yet.
+- Tests (`tests/abilities/`, shared replay helper `kids.h`), all 0 mismatches:
+
+  | session | swing corner | slingshot | charge jump |
+  |---|---|---|---|
+  | dev/port-abilities-explore1 | 128 checks (1 corner) | – | – |
+  | dev/port-abilities-ground1 | 1610 (10 corners, 9 exits) | 3000 (354 charge frames, 4 launches) | – |
+  | dev/port-abilities-tsground1 (test-set pad) | 1139 (8 corners) | 2786 (266 frames, 3 launches) | 25425 (5013 updates, 180 charging, 360 ready) |
+
+- Test set: specs `harness/hook/specs/testset/abilities_{swing_corner,slingshot,charge_jump}.spec` and
+  session `harness/testset/abilities_ground.json` (pad `harness/pads/abilities/abilities_ground.pad`, 4950
+  frames) committed 22:14. Each merges with every other test-set spec; the committed union itself does not
+  merge at the moment (anim.spec `anim_tolocal` vs launch.spec `ent_to_local` on 0x3535fd0).
+- Pads: `harness/pads/abilities/make_pads.py`. Swing corner needs a wall 4-20 m ahead along the velocity:
+  holding B with the stick sideways while swinging along a street hits it on most cycles; the midtown
+  rooftop start (a perch) does not work for ground abilities, the street does.
