@@ -284,7 +284,11 @@ struct FollowCameraMover {  // 0x3d8 bytes
   uint8_t pad_258[0x4];
   uint32_t basis_frame;  // +0x25c frame counter (global 0x14c10e708) of the last basis update (0x3347190)
   float speed_scale;  // +0x260 stick speed scale (0x3343200)
-  uint8_t pad_264[0x10];
+  uint8_t pad_264[0x4];
+  uint32_t clock;  // +0x268 frame counter copy: global 0x14c10e708 when clock_b, else 0x14c10e6f4 (0x3345320)
+  uint8_t pad_26c[0x4];
+  uint8_t clock_b;  // +0x270
+  uint8_t pad_271[0x3];
   float mod_vx;  // +0x274 turn speed requested by the FollowModifiers
   float mod_vy;  // +0x278
   float mod_w;  // +0x27c FollowModifier weight (vf 0xe8): 1 while a modifier drives the camera
@@ -316,7 +320,8 @@ struct FollowCameraMover {  // 0x3d8 bytes
   uint8_t pad_2f0[0x8];
   float turn_acc;  // +0x2f8 current turn acceleration (deg/s^2)
   uint8_t moved;  // +0x2fc set once stick_mag > 0.1
-  uint8_t pad_2fd[0x3];
+  uint8_t pos_snap;  // +0x2fd snap argument of the position chain vf 0xb8
+  uint8_t pad_2fe[0x2];
   Vec3 pivot_off;  // +0x300 pivot offset in the camera object frame (vf 0xd8)
   Vec3 off_level;  // +0x30c local camera offset when the view is level with the basis (vf 0xc0)
   Vec3 off_neg;  // +0x318 local offset blended in as dot(view z, basis y) goes to -1
@@ -338,14 +343,20 @@ struct FollowCameraMover {  // 0x3d8 bytes
   uint8_t invert_on;  // +0x398 apply the invert settings
   uint8_t f399;  // +0x399 with stick_mag < 0.07: clear f39a and call vf 0x88
   uint8_t f39a;  // +0x39a copy of global 0x14bb50cf8: invert through 0x3489aa0
-  uint8_t pad_39b[0x1d];
+  uint8_t pad_39b[0x5];
+  Vec3 up;  // +0x3a0 camera object up (vf 0x60) of the last basis change (0x99ab50)
+  uint8_t pad_3ac[0xc];
   float extra_dist;  // +0x3b8 added to |off_local.z| (0x99a0d0)
   float dist_min;  // +0x3bc
   float dist_max;  // +0x3c0
-  uint8_t pad_3c4[0x4];
+  float fov_add;  // +0x3c4 added to the camera FOV each vf 0x68 (0x9999c0)
   float mod_time;  // +0x3c8 max FollowModifier vf 0x60 (+0x168) of the last active frame: fade-out time
   float mod_fade;  // +0x3cc 1 while a modifier is active, then MoveTowards 0 at 1/mod_time; mod_w = mod_fade^1.25
-  uint8_t pad_3d0[0x8];
+  uint8_t pad_3d0[0x1];
+  uint8_t up_custom;  // +0x3d1 0x99ab50 runs when set or when up_default is clear
+  uint8_t up_default;  // +0x3d2 set once the camera object up is (0, 1, 0) within 0.001
+  uint8_t pad_3d3[0x1];
+  uint32_t fov_comp;  // +0x3d4 handle of a component adding +0xe0 to the FOV (0x9d3df0) and adjusting the snapped matrix (0x9d3e00)
 };
 static_assert(sizeof(FollowCameraMover) == 0x3d8);
 static_assert(offsetof(FollowCameraMover, vt) == 0x0);
@@ -356,6 +367,8 @@ static_assert(offsetof(FollowCameraMover, basis) == 0x210);
 static_assert(offsetof(FollowCameraMover, recenter) == 0x24c);
 static_assert(offsetof(FollowCameraMover, basis_frame) == 0x25c);
 static_assert(offsetof(FollowCameraMover, speed_scale) == 0x260);
+static_assert(offsetof(FollowCameraMover, clock) == 0x268);
+static_assert(offsetof(FollowCameraMover, clock_b) == 0x270);
 static_assert(offsetof(FollowCameraMover, mod_vx) == 0x274);
 static_assert(offsetof(FollowCameraMover, mod_vy) == 0x278);
 static_assert(offsetof(FollowCameraMover, mod_w) == 0x27c);
@@ -383,6 +396,7 @@ static_assert(offsetof(FollowCameraMover, yaw_max) == 0x2e8);
 static_assert(offsetof(FollowCameraMover, mix_base) == 0x2ec);
 static_assert(offsetof(FollowCameraMover, turn_acc) == 0x2f8);
 static_assert(offsetof(FollowCameraMover, moved) == 0x2fc);
+static_assert(offsetof(FollowCameraMover, pos_snap) == 0x2fd);
 static_assert(offsetof(FollowCameraMover, pivot_off) == 0x300);
 static_assert(offsetof(FollowCameraMover, off_level) == 0x30c);
 static_assert(offsetof(FollowCameraMover, off_neg) == 0x318);
@@ -402,11 +416,16 @@ static_assert(offsetof(FollowCameraMover, look_w) == 0x394);
 static_assert(offsetof(FollowCameraMover, invert_on) == 0x398);
 static_assert(offsetof(FollowCameraMover, f399) == 0x399);
 static_assert(offsetof(FollowCameraMover, f39a) == 0x39a);
+static_assert(offsetof(FollowCameraMover, up) == 0x3a0);
 static_assert(offsetof(FollowCameraMover, extra_dist) == 0x3b8);
 static_assert(offsetof(FollowCameraMover, dist_min) == 0x3bc);
 static_assert(offsetof(FollowCameraMover, dist_max) == 0x3c0);
+static_assert(offsetof(FollowCameraMover, fov_add) == 0x3c4);
 static_assert(offsetof(FollowCameraMover, mod_time) == 0x3c8);
 static_assert(offsetof(FollowCameraMover, mod_fade) == 0x3cc);
+static_assert(offsetof(FollowCameraMover, up_custom) == 0x3d1);
+static_assert(offsetof(FollowCameraMover, up_default) == 0x3d2);
+static_assert(offsetof(FollowCameraMover, fov_comp) == 0x3d4);
 
 struct FollowModView {  // 0x64 bytes
   Mat3 basis;  // +0x0 mover basis

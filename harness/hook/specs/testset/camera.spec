@@ -109,6 +109,33 @@ hook mover_upd_b 33454b0
   pre  regs
   pre  mv rcx 0x3d8
   post mv @rcx 0x3d8
+# Concrete FollowCameraMover vf 0x68 0x9999c0 (0x99ab50 up change, 0x3345320, camera FOV) and vf 0x70 0x999a50
+# (0x33454b0, snapped matrix adjust). cam = camera transform object [[mv+0x10]]: matrix at +0, scale at +0x70.
+hook mover_frame_a 9999c0
+  pre  regs
+  pre  mv rcx 0x3d8
+  pre  cam [[rcx+0x10]] 0x80
+  pre  clk img+0xc10e6f4 4
+  pre  clkb img+0xc10e708 4
+  post mv @rcx 0x3d8
+  post cam [[@rcx+0x10]] 0x80
+hook mover_frame_b 999a50
+  pre  regs
+  pre  mv rcx 0x3d8
+  pre  cam [[rcx+0x10]] 0x80
+  post mv @rcx 0x3d8
+  post cam [[@rcx+0x10]] 0x80
+# 0x3345320 after camera object vf 0xa0: the quaternion the basis (+0x210) is multiplied by.
+hook upd_q 33453a0
+  pre  q rax 16
+# Gyro input vf 0x90 0x3342920 (only reached with setting 0x26 or global 0x14c200750).
+hook mover_gyro_in 3342920
+  pre  regs
+# Camera FOV setter 0x2983b20(lens rcx, fov xmm1): lens+0x74 = max(fov, 0.001) when finite and in (1e-4, pi).
+hook fov_set 2983b20
+  pre  regs
+  pre  lens rcx 0x80
+  post lens @rcx 0x80
 # FollowCameraMover vf 0x98: turn speed (+0x2d4/+0x2d8) toward the target speed (xmm2, xmm3); dt comes from
 # the enclosing mover_upd_b.
 hook mover_turn 3342c50

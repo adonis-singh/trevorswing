@@ -147,6 +147,8 @@ FOLLOWMOVER = (0x3d8, [
     (0x24c, "Vec3", "recenter", "recenter request of 0x3347250 (zero = none)"),
     (0x25c, "u32", "basis_frame", "frame counter (global 0x14c10e708) of the last basis update (0x3347190)"),
     (0x260, "f32", "speed_scale", "stick speed scale (0x3343200)"),
+    (0x268, "u32", "clock", "frame counter copy: global 0x14c10e708 when clock_b, else 0x14c10e6f4 (0x3345320)"),
+    (0x270, "u8", "clock_b", ""),
     (0x274, "f32", "mod_vx", "turn speed requested by the FollowModifiers"),
     (0x278, "f32", "mod_vy", ""),
     (0x27c, "f32", "mod_w", "FollowModifier weight (vf 0xe8): 1 while a modifier drives the camera"),
@@ -174,6 +176,7 @@ FOLLOWMOVER = (0x3d8, [
     (0x2ec, "f32", "mix_base", "floor of the stick mix factor (0x3345550)"),
     (0x2f8, "f32", "turn_acc", "current turn acceleration (deg/s^2)"),
     (0x2fc, "u8", "moved", "set once stick_mag > 0.1"),
+    (0x2fd, "u8", "pos_snap", "snap argument of the position chain vf 0xb8"),
     (0x300, "Vec3", "pivot_off", "pivot offset in the camera object frame (vf 0xd8)"),
     (0x30c, "Vec3", "off_level", "local camera offset when the view is level with the basis (vf 0xc0)"),
     (0x318, "Vec3", "off_neg", "local offset blended in as dot(view z, basis y) goes to -1"),
@@ -193,11 +196,16 @@ FOLLOWMOVER = (0x3d8, [
     (0x398, "u8", "invert_on", "apply the invert settings"),
     (0x399, "u8", "f399", "with stick_mag < 0.07: clear f39a and call vf 0x88"),
     (0x39a, "u8", "f39a", "copy of global 0x14bb50cf8: invert through 0x3489aa0"),
+    (0x3a0, "Vec3", "up", "camera object up (vf 0x60) of the last basis change (0x99ab50)"),
     (0x3b8, "f32", "extra_dist", "added to |off_local.z| (0x99a0d0)"),
     (0x3bc, "f32", "dist_min", ""),
     (0x3c0, "f32", "dist_max", ""),
+    (0x3c4, "f32", "fov_add", "added to the camera FOV each vf 0x68 (0x9999c0)"),
     (0x3c8, "f32", "mod_time", "max FollowModifier vf 0x60 (+0x168) of the last active frame: fade-out time"),
     (0x3cc, "f32", "mod_fade", "1 while a modifier is active, then MoveTowards 0 at 1/mod_time; mod_w = mod_fade^1.25"),
+    (0x3d1, "u8", "up_custom", "0x99ab50 runs when set or when up_default is clear"),
+    (0x3d2, "u8", "up_default", "set once the camera object up is (0, 1, 0) within 0.001"),
+    (0x3d4, "u32", "fov_comp", "handle of a component adding +0xe0 to the FOV (0x9d3df0) and adjusting the snapped matrix (0x9d3e00)"),
 ])
 
 # Camera2::CameraCollisionBase (component, vf 0x50 0x3349f90): scales the camera offset by a world query.
