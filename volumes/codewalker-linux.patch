@@ -1,0 +1,13 @@
+diff --git a/CodeWalker.Core/GameFiles/RpfManager.cs b/CodeWalker.Core/GameFiles/RpfManager.cs
+index 461a97a..b3b1c5c 100644
+--- a/CodeWalker.Core/GameFiles/RpfManager.cs
++++ b/CodeWalker.Core/GameFiles/RpfManager.cs
+@@ -59,7 +59,7 @@ namespace CodeWalker.GameFiles
+             {
+                 try
+                 {
+-                    RpfFile rf = new RpfFile(rpfpath, rpfpath.Replace(replpath, ""));
++                    RpfFile rf = new RpfFile(rpfpath, rpfpath.Substring(folder.TrimEnd('/', '\\').Length + 1).Replace('/', '\\'));
+ 
+                     if (ExcludePaths != null)
+                     {
