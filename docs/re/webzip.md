@@ -32,7 +32,28 @@ the transition data (td; the builders take td' = td+0x23):
   the world point; flags `|= 0x1000` (left) / `0x2000` (right).
 - Requests ClassInfo 0xb2550a0.
 
-Processor and driver OnEnter read this td (section 2). Not ported: the td build.
+Processor and driver OnEnter read this td (section 2).
+
+### 1.1 Transition data build (high; port `BuildWebZipTD`, `port/zip/webzip_td.cpp`, test `zip_td`)
+
+Arguments: rcx HTM, edx flags, r8d, r9 anim id pair (nullable). Before the web-zip branch, 0x111b85e..0x111b999
+builds td' (ZipTarget, 0x64 bytes, 0x13932f0: handle 0, +0x0c -1, +0x4c 1.0, rest 0) that the other
+transitions (vf +0x430/+0x440/+0x3e8) also receive. td' flags (+0x60): bit3 edx bit1, bit5/7/4/6/8/9/10 HTM
++0x7d0 bits 14/16/19/2/18/20/11, bit11 `HTM+0x801 & 4`; with bit6, td'+0x50 = `[[HTM+0x658]+0xf0]+0xd24`.
+The web-zip branch (0x111bac8) needs edx bits 1 and 3 clear, re-zip tracker `[cache+0x260]+0x54 < 1e-4`
+(0x1161f70) and an entry; after the builders above, `|= 0x800000` when `!(tracker+0x76f & 0x20)`,
+`1 > HTM+0xa8c` and `LenXZ_MaxXZ(HTM+0x7b4, +0x7bc) < 12` (not `>=`, NaN sets it). 0x1056b90(input, 0xd69724b0)
+when `sm+0xe38 == 0` (input side effect, not ported).
+td (0x1392790 init, 0x1393610 copies td' to +0x23): `+0` type id `.data 0xb25511c`, `+4` 0xac, `+0x2f` -1,
+`+0x87/+0x8b` anim ids from r9, `+0x93` kind (`HTM+0xa7c`; 4 with edx bit15; 5 with `+0x7d0` bit8), `+0x9b`
+re-zip count 0x1161fe0 (`s = c50+c4c+c48; s < 2 ? s : max(c48, 2)`), rest 0. With `cache+0x1c0`: kind 0, anim
+0x78a6128 / 0xe51aa00c. Request: SyncStateMachine_RequestState 0x3676d30 from 0x111bd30.
+Stack garbage in the request (not written): `+0x1d..+0x20`, and a side's attach point when its builder did not
+run (td +0x3b..+0x46 left, +0x4f..+0x5a right); the test masks them.
+Attach builders: `0x34d2ea0(td'+off, slot)` handle, `0x34d2c40` valid ? local `((dy*r0.y + dx*r0.x) + dz*r0.z, ...)`
+with rows of 0x3967b0 (`abilities::WorldMatrix`) : world point and handle 0. Zip point (0x1393920): world =
+`((py*m10 + px*m00) + (pz*m20 + m30), (px*m01 + py*m11) + (pz*m21 + m31), ...)` with the object's raw matrix and
+the local point 0x310f440 (curve on obj+0x80, parameter Sat'd; not ported, behind the interface).
 
 ## 2. Motion and exit
 
@@ -57,8 +78,16 @@ hold; the exact operation order is in `port/zip/webzip_motion.cpp`.
 `+0x306` bit10, `+0x307` td'[0x63]&1, `+0x308` bit11, `+0x316` bit13, `+0x315` bit12, `+0x302 = (f & 0x30) != 0`,
 `+0x309 = bit15 && td'+8 != 0`, `+0x30a = mover+0x744`, `+0x30d = td+0xa8 bit2`. Target `+0x2a4 = td'+0x38`,
 `+0x2bc = +0x2c8 = Norm(target - hero)` (y zeroed unless `+0x30d`), `+0x2d4` mover velocity (no platform),
-probes 1e30, handles 0xffff, `+0x2f4 = 1`. `+0x28c, +0x2e0, +0x313, +0x314` are written by vf19 0x1394c10
-(entry effects: web line visuals), read only by the visual timers 0x13959f0, 0x1397370, 0x1397b90.
+probes 1e30, handles 0xffff, `+0x2f4 = 1`. `+0x28c, +0x2e0, +0x313, +0x314` are written by vf19 0x1394c10,
+read only by the visual timers 0x13959f0, 0x1397370, 0x1397b90.
+
+**vf19 0x1394c10** (entry effects on HeroCameraManager `cache+0x108`; port `EntryEffects`, test in `zip_driver`):
+f7df50(cam+0x3a8, cam+0x788, 1); with `+0x304` 105f970(cam, 0, 1, 0). Once per zip (`!+0x313`): read cam+0xd4,
+then 0x105cfe0(cam, 0) (always called); if either is 3: cam+0x80 = 3, +0x84 = 2, 0x1061090(cam, 0, hero pos, 0),
+`+0x314 = 1`; `+0x313 = 1`. If `+0x305` and `+0x2e0 == -1e30` (ucomiss: unordered is equal): `+0x2e0 = 0.15`,
+return. Else `+0x2e0 = -1`; `+0x28c` = camera modifier handle: 0x1060330 with `+0x309`, else when 0x105e270(cam,
+0) and `!+0x30d` a modifier from the zip direction/target via 0x105fce0 (then f745e0(cam+0xc98), 105f7f0(cam) when
+the handle is nonzero). The modifier parameters are camera workstream code.
 
 **CheckTransitions 0x1394750**:
 1. if none of `+0x307, +0x306, +0x308`: `[+0x110] vf+0x700(0x7855324c)` true -> return true.
@@ -82,7 +111,33 @@ probes 1e30, handles 0xffff, `+0x2f4 = 1`. `+0x28c, +0x2e0, +0x313, +0x314` are 
 - the re-zip drop (`R` present and entry vy < 0) reads `R+0x8` (ZipLockoutTime), not DropSpeedKept `+0x20`:
   `vel.y = vin.y * R[+0x8] + vel.y`; if > 0: `TTP *= new/old`, `rise = new / TTP`.
 
-Probes 0x1396a30 / 0x1397510 / 0x1396d00: `webzip-pointlaunch.md` 2.3 (medium, not ported).
+**Probes** (high; port `UpdateProbes`, `port/zip/webzip_probes.cpp`, test `zip_probes`); none with `+0x2fc`
+or `+0x2fd`:
+- 0x1396a30: two 0.25 m sweeps from hero y+1 and y+1.75, 30 m along `+0x2bc`; `+0x168/+0x16c` = distance along
+  the direction of each hit, else 1e30.
+- 0x1397510: `lim = min(+0x16c, +0x168) - 2`; hits of the 8 vertical sweeps (0.25 m, from `2i*dir + (px, 1+py,
+  pz)` up to y `(11+py) + 2i*dy`) count when `!(2i + 4*TimeInState > lim)`: `+0x170 = min(+0x170, hit.y)`,
+  with mover `+0x2a8` also `min(+0x170, mover+0x288)`; `+0x174 = +0x170 - 2.5` (1e30 if `+0x170` is 1e30),
+  then `min` with the height of the volume containing the hero (0x1007ee0 / 0x1007ff0).
+- 0x1396d00 fan: once per zip, `+0x289 = !(camXZ . dir0 >= 0.5)` (camera row 2, robust XZ normalize with
+  `vmaxss(|x|, vmaxss(|z|, 0))`); when on: 17 distances of last frame's 0.6 m sweeps; if 4 < centre < 20,
+  outward pairs `8 +- k` pick the farther one while `best + 4 < d` (steering `+0x2bc` to that direction); then
+  17 new sweeps rotated from AxisAngle(Y, 0.349) by AxisAngle(Y, -0.0388) steps.
+
+**Launch solver 0x1396590** (exit with `+0x30d`, also slingshot; high; port `LaunchVelocity`, test
+`zip_launchvel`): HeroSlingshotConfig 0x107dc30, zero/full SlingshotData by the charge weight w (standard
++0x40/+0x68, super +0x108/+0x130 with the TraversalChargeBoostPerk component): lerps `(b-a)*w + a` (ttp up lerps
+toward full ttp_level); `pitch = Atan2(y, LenXZ_MaxZX) * -57.2958`, for 0 < pitch < 10 the direction is
+flattened and pitch recomputed; `k = sinf(|pitch * 0.0174533|)` (Wine CRT); T and speed lerp from level to the
+Down (pitch >= 0 ... down) or Up fields by k; `vel = (speed*x, y*speed + h, z*speed)`,
+`h = (((w+w)*dh + jh) + jh) * (1/T)`; rise = `(1/T) * (down ? h : vel.y)`, fall 22, lockout 1, ttp T.
+The web-zip exit never set `+0x30d` in recordings; the three recorded calls are slingshot launches.
+
+**AutoLaunchSling 0x1380170** (driver subclass 0x320 bytes, `+0x318` td+0xac, `+0x31c` td+0xb0; port
+`SlingCheckTransitions`, test `zip_check`): the same CheckTransitions with SlingExitVelocity (`k = Sat((hd-1) *
+0.142857)`, `S = max(max(min(20 - along, 2), 0) + along, 14)`, `H = (ty - py) + 5`, `T = min(((5 - 5k) + hd + 3) / S,
+0.75)`, `vy = 2H/T`, rise vy/T, fall 24, ttp `(1-k)*0.2 + 0.1`), anim 0xc3e028a unless both `+0x315/+0x316`,
+0xf329f0 always, blend `+0x24` = ttp, flags 0, one air-time call, no lockout. Not reached in recordings.
 
 ## 3. Target selection (HeroTraversalTargeting)
 
@@ -140,7 +195,16 @@ Collision API: 0x2c00900 sweep / 0x2c006d0 ray `(mgr, u32* out handle, params, f
 radius [rsp+0x30])`; 0x2beea10(handle*) -> result (consumes the handle); hit i at `[res] + i*0x40`: `+0x4`
 flags (0x2bf1880), `+0x8` entity (24 bits + table tag), `+0x18` position (0x2bf1a40); 0x2bf17e0 -> entity id.
 
-Not resolved: how 0x11512e0/0x114df80 rank the zip point list against HeroWebZipTargetSelection.
+Aim with `+0x1503f` (= 0xf310d0(tracker, 0): `tracker+0x770 & 0x18`, or `1e-4 < tracker+0x314`): 0x1457950
+(port `StickCone`, oracle-tested on 4M inputs): forward = NormXZ_MaxZ0X(camera row 2); `a =
+AngleBetween(forward, Norm(stick dir))` (0 if either is the zero vector, NaN compares equal); fold `a > pi/2 ? pi
+- a : a`; `r = Sat(fold * 2/pi) * lim`, lim 10 deg when `(+0x234 && +0x245) || (+0x241 && +0x244)`, else 45
+deg; result `Rotate(forward, AxisAngle(BasisFromDir(forward, up).r1, side <= 0 ? -r : r))`, side = row 0 . dir.
+Not set in any recording.
+
+Not resolved: how 0x11512e0/0x114df80 rank the zip point list against HeroWebZipTargetSelection. In every
+recorded query (dev sessions 3-5, test set) the returned entry is the fallback `+0x14a30` or null, never the
+list `+0x13410`.
 
 ## 4. Config
 
@@ -149,6 +213,7 @@ WebZipSetupConfig, WebZipReZipData, HeroSlingData: `webzip-pointlaunch.md` secti
 
 ## 5. Unresolved
 
-- td build (section 1) and 0x1457950 (aim with `+0x1503f`).
-- 0x1396590 (exit with `+0x30d`), probes 0x1396a30 / 0x1397510 / 0x1396d00, vf19 entry effects.
-- Ranking of the zip point list; the perch zip point path of the fan (world lookups).
+- Ranking of the zip point list (0x11512e0, 0x114df80, 0x1457670, 0x14582a0); not used in free roam.
+- Zip point curve 0x310f440 and the fan's perch-entity lookup (0x1433dda50, 0x28a8970, 0x378800): behind
+  interfaces, 0 recorded occurrences.
+- vf+0xb0 0x13954d0 entity dispatch as a decision function (`+0x2fc` never set).
