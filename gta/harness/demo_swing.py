@@ -7,7 +7,7 @@ Sequence (Legion Square, along the east face of the 133 m tower, then onto the 8
   2. at the apex a ray from Trevor to the tower face gives the attach point; `rope` constrains him to it.
   3. `release` at the simulated release point; ballistic flight into the square until he lands (ragdoll on).
   4. `arc`: scripted kinematic parabola onto the brick roof, with the smallest apex whose path raycasts clear.
-Writes data/gta/ctl/swing_demo.csv (per-frame log) and data/gta/swing_demo.log; screenshots in
+Writes data/gta/ctl/swing_demo.csv (per-frame log) and data/gta/<prefix>_demo.log; screenshots in
 data/screenshots/gta/swing_*.png taken in a background thread while the game runs at reduced time scale.
 """
 import argparse
@@ -23,7 +23,6 @@ import gtactl as g
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOTS = ROOT / "data/screenshots/gta"
-LOG = ROOT / "data/gta/swing_demo.log"
 
 # Parameters chosen with swing_sim.py against the recorded height map (clear for release +-20 frames).
 START = (170.0, -835.0, 30.5, 180.0)
@@ -190,7 +189,7 @@ def main():
     if args.shots:
         log(lines, f"screenshots: {shooter.n} x {SHOTS}/{args.prefix}_NN.png + {args.prefix}_roof.png")
     check_log(lines, pivot, rope_len)
-    LOG.write_text("\n".join(lines) + "\n")
+    (ROOT / f"data/gta/{args.prefix}_demo.log").write_text("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

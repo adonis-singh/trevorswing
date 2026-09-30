@@ -1,0 +1,128 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Xml;
+using CodeWalker.GameFiles;
+
+// Clip dictionary (.ycd) and RPF tool for GTA V Enhanced, on CodeWalker.Core (the build in ~/Games/tools/CodeWalker).
+//   ycdtool list   <gta_dir> <dict>                 clips of <dict>.ycd from the game RPFs
+//   ycdtool export <gta_dir> <dict> <out_dir>       <dict>.ycd (re-saved RSC7 resource) + <dict>.ycd.xml
+//   ycdtool import <in.ycd.xml> <out.ycd>           XML -> resource
+//   ycdtool info   <file.ycd>                       clips of a loose .ycd
+//   ycdtool rpf    <out.rpf> <OPEN|NONE|NG> <archive_path>=<file> ...   new RPF; archive_path may contain '/'
+//   ycdtool add    <gta_dir> <rpf rel. to gta_dir> <nested rpf inside it | .> <file>...   writes into the game RPF
+static class Program
+{
+    static RpfManager Rpfs(string gta)
+    {
+        GTA5Keys.GenerateV2(File.ReadAllBytes(Path.Combine(gta, "GTA5_Enhanced.exe")), null);
+        GTA5Keys.LoadFromPath(gta, true, Convert.ToBase64String(GTA5Keys.PC_AES_KEY));
+        var m = new RpfManager();
+        m.Init(gta, true, _ => { }, e => Console.Error.WriteLine("rpf error: " + e));
+        return m;
+    }
+
+    static RpfFileEntry Find(RpfManager m, string dict)
+    {
+        string name = dict.ToLowerInvariant() + ".ycd";
+        var hits = m.AllRpfs.SelectMany(r => r.AllEntries ?? new()).OfType<RpfFileEntry>().Where(e => e.NameLower == name).ToList();
+        if (hits.Count == 0) throw new Exception("not found: " + name);
+        foreach (var h in hits) Console.WriteLine("found " + h.Path);
+        return hits.Last();
+    }
+
+    static void Print(YcdFile y)
+    {
+        Console.WriteLine($"clips={y.ClipMapEntries.Length} anims={y.AnimMapEntries.Length}");
+        foreach (var c in y.ClipMapEntries.OrderBy(c => c.Clip?.ShortName))
+        {
+            string extra = c.Clip is ClipAnimation ca
+                ? $" start={ca.StartTime:0.###} end={ca.EndTime:0.###} frames={ca.Animation?.Frames} dur={ca.Animation?.Duration:0.###}"
+                : " " + c.Clip?.GetType().Name;
+            Console.WriteLine($"  {c.Clip?.ShortName}{extra}");
+        }
+    }
+
+    static int Main(string[] a)
+    {
+        switch (a[0])
+        {
+            case "list":
+            {
+                var m = Rpfs(a[1]);
+                Print(m.GetFile<YcdFile>(Find(m, a[2])));
+                return 0;
+            }
+            case "export":
+            {
+                var m = Rpfs(a[1]);
+                var e = Find(m, a[2]);
+                Directory.CreateDirectory(a[3]);
+                var y = m.GetFile<YcdFile>(e);
+                File.WriteAllBytes(Path.Combine(a[3], e.Name), y.Save());
+                File.WriteAllText(Path.Combine(a[3], e.Name + ".xml"), YcdXml.GetXml(y));
+                Print(y);
+                return 0;
+            }
+            case "import":
+            {
+                var doc = new XmlDocument();
+                doc.Load(a[1]);
+                var y = XmlYcd.GetYcd(doc);
+                File.WriteAllBytes(a[2], y.Save());
+                Console.WriteLine($"wrote {a[2]} {new FileInfo(a[2]).Length} bytes");
+                return 0;
+            }
+            case "info":
+            {
+                var data = File.ReadAllBytes(a[1]);
+                var entry = RpfFile.CreateResourceFileEntry(ref data, 0);
+                var y = new YcdFile();
+                y.Load(ResourceBuilder.Decompress(data), entry);
+                Console.WriteLine($"version={entry.Version}");
+                Print(y);
+                return 0;
+            }
+            case "add":
+            {
+                // add <gta_dir> <rpf path relative to gta_dir> <nested rpf path inside it, or .> <file>...
+                var m = Rpfs(a[1]);
+                RpfManager.IsGen9 = true;
+                var outer = m.AllRpfs.First(r => r.Path.Equals(a[2].Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));
+                var target = a[3] == "." ? outer
+                    : m.AllRpfs.First(r => r.Path.Equals(outer.Path + "\\" + a[3].Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));
+                foreach (var src in a.Skip(4))
+                {
+                    RpfFile.CreateFile(target.Root, Path.GetFileName(src), File.ReadAllBytes(src));
+                    Console.WriteLine($"added {target.Path}\\{Path.GetFileName(src)} <- {src}");
+                }
+                return 0;
+            }
+            case "rpf":
+            {
+                string path = Path.GetFullPath(a[1]);
+                var enc = Enum.Parse<RpfEncryption>(a[2]);
+                if (File.Exists(path)) File.Delete(path);
+                File.Create(path).Dispose();
+                var rpf = new RpfFile(path, Path.GetFileName(path));
+                using (var fs = File.Open(path, FileMode.Open, FileAccess.ReadWrite))
+                using (var bw = new BinaryWriter(fs))
+                    typeof(RpfFile).GetMethod("WriteNewArchive", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(rpf, new object[] { bw, enc });
+                foreach (var spec in a.Skip(3))
+                {
+                    var (inner, src) = (spec.Split('=')[0], spec.Split('=')[1]);
+                    var dir = rpf.Root;
+                    var parts = inner.Split('/');
+                    foreach (var d in parts.Take(parts.Length - 1))
+                        dir = dir.Directories.FirstOrDefault(x => x.NameLower == d.ToLowerInvariant()) ?? RpfFile.CreateDirectory(dir, d);
+                    RpfFile.CreateFile(dir, parts.Last(), File.ReadAllBytes(src));
+                    Console.WriteLine($"added {inner} <- {src}");
+                }
+                Console.WriteLine($"wrote {path} {new FileInfo(path).Length} bytes encryption={enc}");
+                return 0;
+            }
+        }
+        throw new Exception("unknown command " + a[0]);
+    }
+}
