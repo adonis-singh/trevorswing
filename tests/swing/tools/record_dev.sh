@@ -2,12 +2,13 @@
 # Records port-swing dev sessions under the MSM2 lock. Waits for the lock, never touches a game or lock it
 # does not own: a game session that already exists when the lock is taken belongs to someone else, so the
 # lock is released again and the script waits. Only sessions created after taking the lock are stopped.
+# Uses only the swing specs so conflicts in other workstreams' specs do not block dev recordings.
 # Usage: tests/swing/tools/record_dev.sh NAME SAVE PAD HERO [NAME SAVE PAD HERO]...
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 OWNER=port-swing
 SPECS=()
-for s in harness/hook/specs/testset/*.spec; do SPECS+=(--spec "$s"); done
+for s in harness/hook/specs/testset/swing*.spec; do SPECS+=(--spec "$s"); done
 while true; do
   until python3 harness/msm2.py lock "$OWNER"; do sleep 60; done
   LOCK_T=$(date +%s)
