@@ -5,9 +5,19 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, this log. A
 
 ## Handoff
 
-- State: started 2026-09-30 19:20. No game lock held (static work only).
-- Done: `re/statedump.py` (HTM slot table `data/re/htm_slots.tsv`, per-state survey, closure size).
-- Next: per-ability docs in `docs/re/abilities/`, recorder specs in `re/specs/abilities/`.
+- State: static pass complete 2026-09-30 22:30. No game lock held (static work only).
+- Done: 14 ability docs in `docs/re/abilities/` (index with per-ability table: `README.md`), 11 recorder
+  specs in `re/specs/abilities/` (merge cleanly with the test-set specs: 156 hooks), names appended to
+  `re/names.tsv` and `docs/re/functions.md`. Tools: `re/statedump.py` (htm, state, into, scopes, tree,
+  slotcallers, ability, size), `re/hashname.py` (name-hash lookup, `-f <rva>` lists named immediates).
+- Open: pole-swing requester (record with `ground_entry.spec` + `pole_swing.spec`; `ge_request_state`
+  logs every RequestState caller); swing kick hand-off (combat); web wings sub-steps 0x143b1f0 /
+  0x14395e0 / 0x1441c70 not decompiled; C++ defaults of HeroSwingCornerConfig / ChargeJump MinCharge /
+  SwingFailDiveData.FailTime (read them from the config dumps in the specs).
+- For port-swing / port-state: swing `+0x674` is set from TransitionData flag 0x200 (SwingLoopPerk loop),
+  not a pole-swing flag as `docs/re/swing-physics.md` names it. No ground state calls TransitionSwing;
+  the GTA entry should go through HeroStateJump/Fall (`abilities/ground-entry.md`).
+- None of the specs has been recorded yet; everything is "located", nothing "verified".
 
 ## 2026-09-30 19:40 — Tooling
 
@@ -31,3 +41,38 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, this log. A
   for control descriptions.
 - Swing corner: `TransitionSwingCorner` 0x111a870 requires `CornerTetherPerk` (ClassInfo 0xb6b0be0) unless the
   debug byte 0xb223c44 is set; 0x107dd20 = GetHeroSwingCornerConfig (fields +0x38..+0xc8 match reflection).
+
+## 2026-09-30 22:30 — Ability docs and recorder specs
+
+- New `statedump.py` modes: `slotcallers <off>` (all callers of an HTM slot: byte pattern `FF 9x disp32`
+  confirmed by register tracking, 3 s over .text), `ability <classes/rvas> [-x ...]` (union closure minus
+  code reachable from the -x set). `hashname.py -f` now handles leaf functions without .pdata.
+- Findings with evidence:
+  - `slotcallers 3b8`: TransitionSwing is called only from air states (shared 0x12e8950), SwingCorner,
+    WingsuitGlide and a few others, never from Idle/Run; HeroStateSwingIntroJump is never requested
+    (`into` finds only registration). Ground → Jump via slot 85 0x110f620 (`kJump`), → Fall via slot 22.
+  - Player dive: `kFallDive` (0xce39bb4c) only in FallLocal vf45 0x12d3750, which sets jump type 0xc;
+    0x12e8950 passes `p+0x32 = (type == 0xc)` to TransitionSwing (loop perk condition).
+  - Loop flag: swing OnEnter 0x132f260 at 0x132f56f copies TransitionData bit 9 (0x200) into `+0x674`;
+    `Swing_ModeAndDamping` 0x1332c90 clears it and sets `+0x675`.
+  - HeroStateAirDive is the swing-fail dive (SwingFailDiveData FailTime / MinGroundHeight 40).
+  - Charge jump: tracker 0xf34cb0 builds `+0x2fc` in Idle/Run/Roll/BeamBase/SprintMount/VaultDismount;
+    0xf30f00 compares with ChargeJump*.MinCharge (+0x1cf4 / +0x1d94); launch in 0x110f620
+    (`HeroChargeJumpTriggered`).
+  - Air trick input: `kTrickMode` 0xf73d4998 in HTM input update 0x113d250 → `+0xb02` after 0.07 s.
+  - Web wings input 0x1138ee0 (`kSwing` + `kWingsuit`, height > 12 m / 24 m); glide integrator 0x143fbe0
+    runs 4 unrolled sub-steps (disassembly 0x1440022..0x14401ea).
+  - Wall run entry 0x1127070: engage config by context, `ImmediateWallRunAttachTest` 3 m,
+    `WallRunHorizontalLane` markup optional, requests WallRunMove or WallCrawlToWallRun.
+  - Pole swing: no requester found (no HTM slot, no code or data reference to the ClassInfo, no name-hash
+    use). Marked partial.
+  - Swing kick: combat (WAM graph, `MeleeSwingPointHunter::IssueSwingKickAsync` 0xf3de10,
+    `HeroMeleeConfig.SwingKickMeleeRange`). Marked partial.
+  - `skill_perk_swingloop` also lists `CornerTetherPerkPrius` in PerkLevels[0].
+- Specs: `python3 -c "import msm2; msm2.merge_specs(testset + re/specs/abilities/*)"` → 156 hooks, no
+  conflicts. Config reads go through pointer chains (`[[[[cache+0x80]+0x48]+off]`), not by hooking the
+  12-byte getters.
+- Files: `docs/re/abilities/{README,swing-corner,slingshot,loop-de-loop,dive,charge-jump,ground-entry,
+  air-tricks,web-wings,wall-run,wall-crawl,pole-swing,swing-kick,skill-tree}.md`,
+  `re/specs/abilities/*.spec` (11), `re/statedump.py`, `re/hashname.py`, appends to `re/names.tsv`,
+  `docs/re/functions.md`.

@@ -233,3 +233,21 @@ notes file named in each heading.
 | 0x3118e10 | Mat4_InverseRigid | transpose + translation | high |
 | 0x5067a80 | sincosf_vec | MSVC static CRT sincosf, (sin, cos) in xmm0 lanes 0/1 | high |
 | 0x5069580 | vsinf_sse41 | vector sinf, __isa_available >= 2 path | high |
+
+## Traversal abilities (`abilities/*.md`)
+
+Main entry points only; each ability file has the full list. All names are in `re/names.tsv`.
+
+| RVA | Name | Role | Confidence |
+|---|---|---|---|
+| 0x111a870 / 0x1385fa0 | TM_TransitionSwingCorner / SwingCornerLocal_Update | corner tether entry / per-frame | high |
+| 0x111bd60 / 0x1311f20 | TM_TransitionSlingshot / SlingshotLocal_Launch | slingshot entry / launch | high |
+| 0x12d3750 | FallLocal_DiveInput | player dive (jump type 0xc) | high |
+| 0x111c4e0 | TM_TransitionAirDive | swing-fail dive | high |
+| 0xf34cb0 / 0x110f620 | Tracker_UpdateChargeJump / TM_TransitionGroundJump | charge jump build-up / ground jump and charge launch | high |
+| 0x12e8950 | JumpLocal_CheckTransitions | shared air CheckTransitions, only path from ground to TransitionSwing | high |
+| 0x1133780 | TM_TransitionAirTrick | air trick entry | high |
+| 0x1120960 / 0x143fbe0 | TM_TransitionWingsuitGlide / WingsuitGlideLocal_Update | web wings entry / flight integrator | high / medium |
+| 0x1127070 / 0x1428000 | TM_TransitionWallRun / WallRunMoveLocal_Update | wall run entry / per-frame | high / medium |
+| 0x1122ad0 / 0x13eb1f0 | TM_TransitionWallCrawlEnter / WallCrawlMoveLocal_Move | wall crawl entry / per-frame | high / medium |
+| 0xf00f60 | HeroLocal_RequestState | every state request (ClassInfo in rdx) | high |

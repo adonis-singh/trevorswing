@@ -178,3 +178,34 @@ f2ef00	HeroTraversalTracker_Construct	lays out the swing config block +0x370..+0
 3118e10	Mat4_InverseRigid	transpose + translation
 5067a80	sincosf_vec	MSVC static CRT sincosf, (sin, cos) in xmm0 lanes 0/1
 5069580	vsinf_sse41	vector sinf, __isa_available >= 2 path
+1384bb0	SwingCornerLocal_OnEnter	pivot +0x144, vel +0x150, radius +0x174, SwingCornerMarkup flag +0x1a5 (abilities/swing-corner.md)
+1385fa0	SwingCornerLocal_Update	per-frame; speed 0x1385d50, collision, motion 0x1386420, anim 0x1385730
+1386420	SwingCornerLocal_Motion	rotate around pivot, MoveTowards speed, mover set 0x3514920
+1384e80	SwingCornerLocal_CheckTransitions	wall run, swing, jump, exit launch to HeroStateJump (id 0x17)
+1138bb0	TM_CornerTetherInputTest	CornerTetherPerk + kRoll, used by UI prompts
+111bd60	TM_TransitionSlingshot	HTM slot 125 +0x3e8; kAimMode + kJump, SlingshotLaunchPerk
+1311f20	SlingshotLocal_Launch	velocity 0x1396590, momentum reward, HTM +0x3c0 SwingJump id 0x12
+13129f0	SlingshotLocal_Charge	charge timer, SlingshotLaunchFastChargePerk
+1396590	Traversal_LaunchVelocity	shared launch solver (slingshot, point launch), TraversalChargeBoostPerk
+12d3750	FallLocal_DiveInput	kFallDive -> jump type +0x354 = 0xc, fall caps +5/s to 30
+111c4e0	TM_TransitionAirDive	HTM slot 126 +0x3f0; SwingFailDiveData, anim Air_ToDive
+f34cb0	Tracker_UpdateChargeJump	charge +0x2fc; ChargeJumpFastChargePerk
+f30f00	Tracker_IsChargeReady	+0x2fc > ChargeJump{Standard,Indoors}.MinCharge
+1103080	TM_TransitionIdle	HTM slot 13 +0x68; IdleChargeJump when charging
+110f620	TM_TransitionGroundJump	HTM slot 85 +0x2a8; kJump release, HeroChargeJumpTriggered
+12e8950	JumpLocal_CheckTransitions	shared air CheckTransitions (Jump, Fall, AirTrick...); calls TransitionSwing
+12db620	HeroStateJump_OnEnter	jump data from TransitionData, jump type +0x354
+1133780	TM_TransitionAirTrick	HTM slot 257 +0x808; jump type 0x38
+113d250	TM_UpdateInput	HTM per-frame input flags (kTrickMode +0xb02, kWallRun, kWingsuit, ...)
+1138ee0	TM_WingsuitInputTest	kSwing + kWingsuit (or toggle 0x5a), height gate 12/24 m
+1120960	TM_TransitionWingsuitGlide	HTM slot 141 +0x468
+143fbe0	WingsuitGlideLocal_Update	4 sub-steps: 0x143a690 dive boost, 0x14395e0 aero, 0x143b1f0, 0x1441c70 steer, 0x143a9e0
+14378d0	WingsuitGlideLocal_CheckTransitions	swing, stop, zip, corner, air trick, wall run
+1428000	WallRunMoveLocal_Update	per-frame, WallRunSteeringAssistant
+1422150	WallRunMoveLocal_CheckTransitions	wall-run jump/leap, corner hook, idle
+1122ad0	TM_TransitionWallCrawlEnter	HTM slot 160 +0x500
+13eb1f0	WallCrawlMoveLocal_Move	vf19, main per-frame surface move
+f00f60	HeroLocal_RequestState	HeroCharacter vtable +0x50 (ClassInfo* rdx, TransitionData* r8)
+121acb0	PoleSwing_Update	processor per-frame; requester of HeroStatePoleSwing unknown
+121b4e0	PoleSwingLocal_CheckTransitions	kJump release -> HeroStateJump (PoleSwing_*_Release*)
+f3de10	MeleeSwingPointHunter_IssueSwingKickAsync	swing kick target sweep
