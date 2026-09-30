@@ -2,20 +2,20 @@
 
 ## Handoff
 
-- Works: hook DLL + recorder, `msm2.py record [--video]`, `record_testset.py` (full set, `--dev NAME`,
-  `--check`), video capture (`harness/capture.py`, `harness/video.py`), lock ownership checks in
-  `stop`/`unlock` (commit 0ad913a).
-- Works too: `harness/sidebyside.py` + `harness/SIDEBYSIDE.md` (port CSV format), tested on
-  dev/high_swings with a perturbed copy of the game track (`/tmp` output, not kept).
-- In progress: full test set recording in tmux session `harness-rec`
-  (`python3 -u harness/record_testset.py`, log `data/scratch/harness/testset.log`), started 19:55 with the
-  8 committed specs (attach, camera, frame, launch, state, swing-physics, swing, zip).
-- Lock: msm2-harness holds no lock unless `data/locks/msm2/owner` says so; `record_testset.py` takes and
-  releases it per session. If interrupted: check `data/locks/msm2/owner`; if it names msm2-harness, run
-  `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop; ... unlock`.
-- Next: when the run ends, `python3 harness/evidence.py data/recordings/testset/*`, look at the montages,
-  `video.py calibrate` on each session with an initial camera turn (refine `LATENCY_MS`, then `video.py
-  map` all), build + ctest. Re-record whenever `record_testset.py --check` exits 1.
+- Test set: 9 sessions in `data/recordings/testset/` (recorded 19:55-21:10 with the 8 spec files committed
+  at 19:55, 35790 frames, 6.51 GB + video), `tests/testset.txt` lists them (commit 84bd340). Every session
+  has `video.mp4` + `video_map.csv`; evidence montages in `data/screenshots/testset/<session>.jpg`.
+- Re-record loop: tmux session `harness-rec` runs `python3 -u harness/record_testset.py --loop` (log
+  `data/scratch/harness/testset.log`): every 5 min, if the committed specs differ from
+  `data/recordings/testset/summary.json`, it records the full set into `testset.new` and swaps it in.
+  `data/recordings/testset.run/pid` marks the active run; a second full run refuses to start.
+- Works: hook DLL + recorder, `msm2.py record [--video]`, lock ownership checks and FIFO lock queue,
+  video capture (`capture.py`, `video.py`, latency 18.4 ms median), `sidebyside.py` + `SIDEBYSIDE.md`.
+- Lock: msm2-harness holds the MSM2 lock only while the loop records a session. If interrupted with
+  `data/locks/msm2/owner` = msm2-harness: `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop` then
+  `... unlock`, and restart the loop in tmux `harness-rec`.
+- Next: after each loop run, check `summary.json` problems and sizes (293 hooks in the union at 21:17),
+  run ctest; the loop process runs code from 21:17, restart it (while it sleeps) to pick up harness changes.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
@@ -227,3 +227,41 @@
   refreshed for 3 minutes are dropped; the lock is only granted to the oldest live ticket. Waiters must
   retry at least every 3 minutes. Also fixed a race where `try_lock` crashed reading the owner file of a
   lock being taken.
+
+## 2026-09-30 21:20 — Test set recorded, ctest, re-record loop
+
+- `record_testset.py` 19:55-21:10 (queue waits included), specs committed at 19:55 (attach, camera, frame,
+  launch, state, swing-physics, swing, zip). All 9 sessions passed their state minimums and the swim check:
+
+  | session | frames | rec MB | video frames / fps | covers (state entries, non-Local) |
+  |---|---|---|---|---|
+  | corners_turns | 4792 | 904 | 4803 / 59.1 | Swing 20, SwingJump 19, WallRunMove 18 |
+  | falls_landings | 4591 | 802 | 4603 | Run 20, Jump 18, JumpLand 15, Fall 13 |
+  | high_swings | 3531 | 643 | 3542 | Fall 13, Swing 11, SwingJump 11 |
+  | hitches | 3181 | 586 | 3188 | SwingJump 18, Swing 15; 366 frames with dt > 20 ms (max 26.2) vs 0 in high_swings |
+  | low_swings | 4820 | 883 | 4829 | Jump 25, JumpLand 21, Swing 16 (street level) |
+  | peter_zip_wings | 4165 | | 4177 | SwingJump 10, Swing 8, WingsuitGlide 6, WebZip 4 |
+  | point_launch | 3502 | | 3512 | ZipToPointLaunch 5, Swing 8; pl_enter 5, pl_motion 451, pl_flight 299 calls |
+  | swing_jump_chain | 3940 | | 3950 | |
+  | web_zip | 3266 | | 3278 | |
+
+  Total 35790 frames, 6.51 GB (`data/recordings/testset/summary.json`). Montages
+  `data/screenshots/testset/*.jpg` show what the names say (Peter between towers with turns and wall runs,
+  Miles dropping into an alley and running the streets, street-level swings, web wings).
+  Problems (summary.json): never called sph_hunt, pl_set_3a5, pl_set_3a9, pl_speedperk, zip_cfg_340/390/3e0;
+  `sph_query pre v528` never readable.
+- Latency calibration on every session that starts with a still camera turn: 22.4, 18.6, 29.8, 18.1,
+  16.1, 14.1, 20.3 ms (+13.3 on dev/high_swings); low_swings rejected (image not still before its first
+  turn). `LATENCY_MS = 18.4` (median); all maps rewritten. The spread is one frame: the headless
+  compositor is not synchronised with the game, so a video frame's recording frame is exact to +-1.
+  Map check: monotonic, 97-99% of recording frames appear (high_swings 3470 of 3531, 60 shown twice).
+- Build: `cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build build` OK (38 tests).
+  `ctest -j6`: 12 passed, 26 failed, 325 s. smoke_dt: 35787 checks, 0 mismatches -> PASS. Most failures
+  report hooks missing from the sessions ("no mover_stick hook in this session", "no TM hooks in spec",
+  "m_quatslerp: not called in any session", "no collider hooks"): their spec hooks were committed after
+  19:55 (36 spec commits between 20:04 and 21:14). Hence the loop.
+- 21:15: a full test set run under owner msm2-harness that I did not start (capture of
+  `testset.new/high_swings`) was running when I started `--loop`; the loop's cleanup deleted its
+  `testset.new`, that run failed and left its `capture.py` orphaned (stopped it, PID 507632). Fixes:
+  `data/recordings/testset.run` run lock (one full run at a time, holder PID), and `record` stops the
+  video capture when a recording fails.
