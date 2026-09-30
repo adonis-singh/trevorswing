@@ -157,12 +157,36 @@ the order and the conditions above.
 
 ## 4. Other driver functions
 
-**OnEnter 0x13a5300** `(this, TransitionData* td)` (medium): copies `td+0x81..0x85` into the flag
-bytes; `td+0x38` nonzero sets `+0x3aa` bit 0; `+0x2e8 = td+0x50`; `+0x1d4` = target handle from
-`td+0x24`; `+0x25c = td+0x48`; `+0x334 = td+0x5c`; `+0x338` = hero position; zeroes `+0x30c..+0x323`;
-`+0x324 = 1.0`; `+0x388 = 1e30`; `+0x394 = P.MaxExitAngle (+0xc0)`, replaced by the CustomPointLaunch
-value (ClassInfo 0xb1f88f0, via 0xf98180) when >= 0; `+0x32c = HeroMoverManager vf26(0.2, 1, 0)`;
-`+0x2f4` = entry velocity from `0x1136cd0(TM)`.
+**OnEnter 0x13a5300** `(this, TransitionData* td)` (high, ported in `port/launch/enter.cpp`, test
+`launch_enter`). In order:
+1. StateDriverBase::vf11 0x3678b70. `+0x3a0 = td+0x7c`. Flag bytes from td: `+0x3a9` bits 0-6 from
+   `td+0x82` (bit 0 = bit 0, 1 = bit 2, 2 = bit 1, 3 = bit 4, 4 = bit 3, 5 = 5, 6 = 6), bit 7 = `td+0x83`
+   bit 3; `+0x3a5` bit 7 = `td+0x84` bit 2, bit 6 = `td+0x84` bit 1, bit 3 = `td+0x83` bit 2, bits 0-1
+   cleared; `+0x3a7` bits 3-4 cleared, bit 1 = `td+0x84` bit 3 or `td+0x85` bit 1, bit 2 = `td+0x84` bit 3,
+   bit 7 = `td+0x85` bit 0, bit 6 = `td+0x84` bit 6 (then `+0x3a8` bit 6 cleared, bit 5 set);
+   `+0x3aa` bit 0 = `td+0x38` vector nonzero (ucomiss: NaN counts as zero); `+0x3a8` bit 4 kept only
+   if `+0x3a9` bit 5 is clear. `+0x384 = td+0x81`, `+0x371 = td+0x80`, `+0x390 = 1e30`, `+0x36c = -1`,
+   `+0x37c` (8 bytes) = 0, `+0x184..+0x1ac` = 1e30, `+0x1b0` (byte), `+0x1bc`, `+0x3a4` = 0,
+   `+0x334 = td+0x5c`, `+0x2e0 = td+0x50` (8 bytes), `+0x1d4` = id of the handle `td+0x24` (0x34d2e50),
+   `+0x1d8 = td+0x58`, `+0x25c` = id of `td+0x48`.
+2. 0x13abe50: `+0x1dc` = world matrix without scale of entity `+0x1d4` (0x28a8970 + 0x3967b0; identity
+   when missing), `+0x21c` = Inverse (0x3118560); the same for `+0x25c` at `+0x260` / `+0x2a0`. Also
+   called every frame by the driver update (0x13a8b30, 0x13a9610, 0x13abc20).
+3. `+0x3aa` bit 2 = the two entities share a nonzero root (0x35357e0). With the target's LedgePath
+   component: `+0x3a5` bit 4 = Flags bit 16, or `+0x3a9` bit 0, or `td+0x83` bit 7; `+0x3a6` bit 1 =
+   Kind != 0, bit 2 = Flags bit 7. The launch sound 0xe0be6e9d plays when
+   `(!(TM+0x7ff bit 2) || TM+0x7ff bit 4) && !(TM+0x7c4 bit 2)` and (`+0x3a6` bit 0 or Flags bit 15);
+   otherwise `+0x3a5` bit 5 = !`+0x3a5` bit 4 && !`td+0x84` bit 4.
+4. `+0x338` = hero position, `+0x30c..+0x323` = 0, `+0x370 = 0`, `+0x324 = 1`, `+0x388 = 1e30`,
+   `+0x39c = 0`, `+0x394 = P.MaxExitAngle (+0xc0)`, `+0x372 = +0x3a5 bit 5 ? 2 : 0`. With a
+   CustomPointLaunch component (ClassInfo 0xb1f88f0): `+0x1b8 = c+0x1c`, `+0x394 = c+0x94` when >= 0,
+   `+0x3aa` bit 0 |= 0xf98190(c) != 0, `+0x372 = 1` when `c+0xa0 == 1`.
+5. `+0x3a8` bit 6: 0xf32fd0(tracker, 1) and tracker `+0x76e |= 0x10`. vf28 0x13a8aa0
+   (`!(+0x3a5 bit 5) && td+0x81 == 0`) sets `+0x3a8` bit 7. Hero `+0x60` vf+0x50(0x26, 2, 0).
+   `+0x32c` = HeroMoverManager vf26 0x350bac0(0.2, 1, 0) (0 without a mover), `+0x2f4 = TM+0x7a8`
+   (0x1136cd0), `+0x300..+0x30b = 0`.
+6. `+0x3a7` bit 4: after 0x144c390(owner) when `+0x3a7` bit 2 is still set; else when `td+0x81` is 1 or 2,
+   `TM+0x7ff` bit 2, or `TM+0x801` bit 6.
 
 **Batch B 0x13a8b30** (medium): IssueDodgeClearTest (sphere radius 0x3f733333 at hero + (0,1,0),
 handle `+0x1c4`), Update 0x13aa320 (not read), 0x13abe50.
