@@ -61,7 +61,7 @@ void AnimDriver::play(int ped, const char* dict, const char* clip, float blend, 
 void AnimDriver::update(int ped, const AnimState& a, float dt) {
     bool entered = a.move != move_;
     move_ = a.move;
-    oneShotLeft_ -= dt;
+    oneShotLeft_ = entered ? 0 : oneShotLeft_ - dt;
     if (a.move == Move::Swing) {
         if (a.kick) {
             play(ped, "trevorswing@kick", a.rightHand ? "web_swing_kick_rh" : "web_swing_kick_lh", kBlendKick, 0);

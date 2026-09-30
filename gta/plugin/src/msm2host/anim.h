@@ -28,7 +28,7 @@ private:
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
     Move move_ = Move::Fall;
-    float oneShotLeft_ = 0;  // seconds until the current kick ends
+    float oneShotLeft_ = 0;  // seconds until the current kick ends; a state change ends it
     int plays_ = 0;
 };
 
