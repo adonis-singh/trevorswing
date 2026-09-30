@@ -21,6 +21,24 @@ inline uint32_t bits(float f) {
   return b;
 }
 
+// Counts of recorded calls per input case, printed after the run so a pass shows which branches it exercised.
+struct Coverage {
+  std::vector<std::pair<std::string, long>> counts;
+  void add(const std::string& k) {
+    for (auto& [name, n] : counts)
+      if (name == k) {
+        n++;
+        return;
+      }
+    counts.push_back({k, 1});
+  }
+  void print() const {
+    std::printf("coverage:");
+    for (auto& [name, n] : counts) std::printf(" %s=%ld", name.c_str(), n);
+    std::printf("\n");
+  }
+};
+
 // Runs `per_session(rec, chk)` on every session of the test set that has `hook`; returns the exit code.
 template <class F>
 int run(const char* name, const char* hook, int argc, char** argv, F per_session) {

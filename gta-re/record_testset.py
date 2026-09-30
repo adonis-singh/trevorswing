@@ -18,9 +18,9 @@ sys.path.insert(0, str(REPO / "gta-re"))
 import ctl  # noqa: E402
 
 PADS = REPO / "gta-re/pads/testset"
-SPECS = ["frame", "loco", "mbr", "phys"]
+SPECS = ["frame", "loco", "mbr", "phys", "mover"]
 HOOKED = {"io_norm": "0x6d7ee0", "mbr_set": "0xd692d0", "phys_entities": "0x1047ef0", "phys_sim": "0x1049a80",
-          "phys_post": "0x1049b30"}
+          "phys_post": "0x1049b30", "mover_extract": "0x15c7340"}
 LOG = REPO / "data/gta-re/hooktest.log"
 
 

@@ -1,0 +1,17 @@
+# Jumps: X from standstill (refused, forward MBR 0), X after 6 frames of stick (jumps), walking jump,
+# running jump (A held), sprinting jump (A tapped).
+# <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>. Start from gta-re/session.py reset (Legion Square, camera behind).
+60 - 0 0 0 0 0 0
+2 X 0 0 0 0 0 0
+90 - 0 0 0 0 0 0
+6 - 0 0 0 32767 0 0
+2 X 0 0 0 32767 0 0
+90 - 0 0 0 0 0 0
+90 - 0 0 0 32767 0 0
+2 X 0 0 0 32767 0 0
+90 - 0 0 0 32767 0 0
+60 - 0 0 0 0 0 0
+60 A 0 0 0 32767 0 0
+2 0x5000 0 0 0 32767 0 0
+90 A 0 0 0 32767 0 0
+90 - 0 0 0 0 0 0

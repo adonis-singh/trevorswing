@@ -23,6 +23,8 @@ def rows(rec):
     dts = {f.index: struct.unpack("<f", f.dt)[0] for f in rec.frames}
     out = []
     for c in rec.calls:
+        if c.hook != hook.id:
+            continue
         w = {label[d.id]: d.data for d in c.dumps if d.ok}
         m = f32s(w["ped_matrix"], 16)
         v = f32s(w["ped_velocity"], 8)
