@@ -17,6 +17,8 @@
 //   crc <rva> <size>                      -> ok <fnv1a64>    (checksum of mapped bytes)
 //   peek <expr> <size>                    -> ok <addr> <hex>  (expression syntax as in specs, no spaces)
 //   base                                  -> ok <image base> <image size>
+//   watchw|watchrw <expr> <len> <ms>      -> ok addr= threads= hits=rva <rip>:<count>:t<tid>:<value>,...
+//                                            (DR0 write / read-write breakpoint on all threads for <ms>)
 //   stats                                 -> pad status and per-hook call counts
 //   calls                                 -> ok <hook>=<calls since install> ...
 #include <winsock2.h>
@@ -107,6 +109,11 @@ static std::string handle(const std::string& line) {
         std::string expr, size;
         if (!(ls >> expr >> size)) return "err usage: peek <expr without spaces> <size>";
         return peek(expr, (uint32_t)strtoul(size.c_str(), nullptr, 0));
+    }
+    if (cmd == "watchw" || cmd == "watchrw") {
+        std::string expr, len, ms;
+        if (!(ls >> expr >> len >> ms)) return "err usage: watchw|watchrw <expr> <len 1|2|4|8> <ms>";
+        return watch_writes(expr, (uint32_t)atoi(len.c_str()), (uint32_t)atoi(ms.c_str()), cmd == "watchrw");
     }
     if (cmd == "base") {
         char buf[64];

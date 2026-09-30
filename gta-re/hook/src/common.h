@@ -91,6 +91,8 @@ std::string dump_image(const std::string& path);  // writes the mapped image, re
 std::string init_natives(uint64_t rva, const std::string& in, const std::string& out);
 std::string crc_range(uint64_t rva, uint64_t size);
 std::string peek(const std::string& expr, uint32_t size);
+// DR0 data breakpoint on all threads for ms; returns the trapping instruction addresses with counts.
+std::string watch_writes(const std::string& expr, uint32_t len, uint32_t ms, bool reads);
 
 // ---- ctl.cpp
 void ctl_start(int port);

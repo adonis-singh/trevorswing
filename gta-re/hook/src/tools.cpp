@@ -1,4 +1,7 @@
 // In-process helpers for static analysis: image dump, native handler resolution, code checksums, memory peeks.
+#include <windows.h>
+#include <tlhelp32.h>
+
 #include <cstdio>
 #include <fstream>
 
@@ -70,6 +73,93 @@ std::string init_natives(uint64_t rva, const std::string& in, const std::string&
     fclose(o);
     log("natives resolved: %zu of %zu inside the image", in_image, hashes.size());
     return "ok " + std::to_string(in_image) + "/" + std::to_string(hashes.size());
+}
+
+// ---- data watchpoint: debug register 0 on every thread of the process, VEH counts the trapping instructions.
+// A data breakpoint traps after the access; ExceptionAddress is the instruction following the access.
+struct WatchHit {
+    uint64_t rip;
+    uint64_t count;
+    DWORD tid;
+    uint64_t value;  // 8 bytes at the watched address after the last hit
+};
+static WatchHit g_hits[64];
+static LONG g_nhits;  // guarded by g_watch_cs
+static volatile uint64_t g_watch_addr;
+static CRITICAL_SECTION g_watch_cs;
+
+static LONG CALLBACK watch_veh(EXCEPTION_POINTERS* ep) {
+    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(ep->ContextRecord->Dr6 & 1))
+        return EXCEPTION_CONTINUE_SEARCH;
+    uint64_t rip = (uint64_t)ep->ExceptionRecord->ExceptionAddress;
+    EnterCriticalSection(&g_watch_cs);
+    int i = 0;
+    while (i < g_nhits && g_hits[i].rip != rip) i++;
+    if (i == g_nhits && i < 64) g_hits[g_nhits++] = {rip, 0, GetCurrentThreadId(), 0};
+    if (i < 64) {
+        g_hits[i].count++;
+        g_hits[i].value = *(volatile uint64_t*)g_watch_addr;
+    }
+    LeaveCriticalSection(&g_watch_cs);
+    ep->ContextRecord->Dr6 = 0;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+// Sets (dr7 != 0) or clears (dr7 == 0) DR0 on every other thread; returns the number of threads changed.
+static int set_dr0_all(uint64_t addr, uint64_t dr7) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 te{sizeof te};
+    int n = 0;
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != GetCurrentProcessId() || te.th32ThreadID == GetCurrentThreadId()) continue;
+        HANDLE t = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, te.th32ThreadID);
+        if (!t) continue;
+        SuspendThread(t);
+        CONTEXT c{};
+        c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+        if (GetThreadContext(t, &c)) {
+            c.Dr0 = addr;
+            c.Dr7 = dr7;
+            c.Dr6 = 0;
+            n += SetThreadContext(t, &c) != 0;
+        }
+        ResumeThread(t);
+        CloseHandle(t);
+    }
+    CloseHandle(snap);
+    return n;
+}
+
+std::string watch_writes(const std::string& expr, uint32_t len, uint32_t ms, bool reads) {
+    static bool inited = false;
+    if (!inited) {
+        InitializeCriticalSection(&g_watch_cs);
+        AddVectoredExceptionHandler(1, watch_veh);
+        inited = true;
+    }
+    static const Ctx zero{};
+    uint64_t a;
+    if (!eval_expr(*parse_expr(expr), zero, zero, &a)) return "err unreadable expression";
+    uint64_t lenbits = len == 1 ? 0 : len == 2 ? 1 : len == 8 ? 2 : len == 4 ? 3 : 4;
+    if (lenbits == 4 || a % len) return "err len must be 1/2/4/8 and the address aligned to it";
+    g_nhits = 0;
+    g_watch_addr = a;
+    uint64_t dr7 = 1 | (uint64_t)(reads ? 3 : 1) << 16 | lenbits << 18;
+    int n = set_dr0_all(a, dr7);
+    Sleep(ms);
+    set_dr0_all(0, 0);
+    std::string r = "ok addr=" + std::to_string(a) + " threads=" + std::to_string(n) + " hits=";
+    char buf[96];
+    for (int i = 0; i < g_nhits; i++) {
+        uint64_t rip = g_hits[i].rip;
+        bool img = rip >= g_image_base && rip < g_image_base + g_image_size;
+        snprintf(buf, sizeof buf, "%s%s%llx:%llu:t%lu:%016llx", i ? "," : "", img ? "rva " : "abs ",
+                 (unsigned long long)(img ? rip - g_image_base : rip), (unsigned long long)g_hits[i].count,
+                 g_hits[i].tid, (unsigned long long)g_hits[i].value);
+        r += buf;
+    }
+    log("watch %s len %u %u ms: %s", expr.c_str(), len, ms, r.c_str());
+    return r;
 }
 
 std::string crc_range(uint64_t rva, uint64_t size) {

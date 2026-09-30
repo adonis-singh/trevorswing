@@ -1,0 +1,15 @@
+# Player locomotion probe: idle, walk, run, sprint, stop, standing jump, running jump, turn.
+# <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>; GTA gamepad: left stick move (light push walks, full push runs),
+# A sprint (held), X jump. Camera stick untouched so the move direction stays camera-relative and constant.
+90  -   0 0 0 0      0 0
+150 -   0 0 0 9000   0 0
+180 -   0 0 0 32767  0 0
+180 A   0 0 0 32767  0 0
+120 -   0 0 0 0      0 0
+6   X   0 0 0 0      0 0
+120 -   0 0 0 0      0 0
+90  -   0 0 0 32767  0 0
+6   X   0 0 0 32767  0 0
+120 -   0 0 0 32767  0 0
+90  -   0 0 32767 0  0 0
+120 -   0 0 0 0      0 0
