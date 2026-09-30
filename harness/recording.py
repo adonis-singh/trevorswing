@@ -92,7 +92,8 @@ def _str(b, o):
     return b[o + 2:o + 2 + n].decode(), o + 2 + n
 
 
-def load(path):
+def load(path, hooks=None):
+    """hooks: optional set of hook names; CALL records of other hooks are skipped."""
     path = Path(path)
     b = (path / "rec.bin" if path.is_dir() else path).read_bytes()
     assert b[:8] == b"TSREC001", b[:8]
@@ -124,6 +125,8 @@ def load(path):
             rec.frames.append(Frame(idx, qpc, p[20:20 + dtl]))
         elif typ == CALL:
             hid, phase, _, _, tid, seq, frame, qpc, nd = struct.unpack_from("<IBBHIQQQH", p, 0)
+            if hooks is not None and rec.hooks[hid].name not in hooks:
+                continue
             q = 38
             dumps = []
             for _ in range(nd):
