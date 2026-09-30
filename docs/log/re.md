@@ -14,3 +14,25 @@ marked VA (VA = 0x140000000 + RVA).
 - Check: `python3 re/xref.py refs 'SwingCollider::Issue'` returns
   `lea rax, [rip+...]` at 0x146720a in fn 0x1467160 (IssueSwingLineTest), consistent with a profiler
   scope marker at function entry.
+
+## 2026-09-30 16:05 — Swing state, physics loop, attach scoring, recorder hooks
+
+- Tools added: `re/decomp.sh` + `re/ghidra/Decompile.java` (Ghidra 11 headless, project imported once
+  without auto-analysis into `data/re/ghidra`, ~3 s per batch, output `data/re/decomp/<rva>.c`),
+  `re/classinfo.py` (parses a class's registration function, prints ClassInfo update slots),
+  `re/fieldrefs.py` (instructions using `[reg+disp]` in a range), `re/disasm.py -a` (all chunks).
+- Swing: `HeroStateSwingLocal` ClassInfo 0xb24b850: +0x00 batch 0x13310f0 -> UpdateMotion 0x133b2b0,
+  +0x18 batch 0x1331160 -> Update 0x133bf70. Physics 0x1334640 loops 4 times with `h = dt * 0.25`
+  (constant 0.25 multiply read in the disassembly), matching the GDC 2019 statement of 4 iterations.
+- Attach points: `SwingPointHunter::ScoreCandidate` 0xf46860 returns the sum of five terms and writes each
+  term to the debug candidate record (+0x9af4..+0x9b08 relative to the hunter); rejects return -1.
+  Candidate generation 0xf43170 keeps at most 16 records (+0xfc30, 100 bytes, count +0x10270).
+  SelectBest 0xf4a540 = argmax of score over records with a clear line test.
+- Object graph: `HeroPointerCache` (ClassInfo 0xb1f26d0) slot map obtained by scanning all 100+ callers of
+  0xf230a0 for `mov [rax+disp], reg` right after the call and resolving the calling function's vtable.
+  Hero velocity = MoverStandard vf16 0x350f0e0 `(pos@+0x2d4 - prev@+0x3c4) / dt@+0x44c`.
+- Every state OnEnter chain reaches leaf `State::vf11` 0x3673ab0 (checked for HeroStateSwing,
+  HeroStateSwingLocal, HeroStateWebZipLocal).
+- Known tool gap: `xref.py callers` only indexes calls to .pdata starts, so callers of leaf functions
+  (e.g. 0x3673ab0) show as 0.
+- Wrote `docs/re/hooks-for-recorder.md`.
