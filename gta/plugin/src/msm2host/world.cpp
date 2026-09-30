@@ -1,5 +1,6 @@
 #include "world.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -76,6 +77,7 @@ void GtaWorld::load(const std::string& path) {
     cellStart_ = reinterpret_cast<const uint32_t*>(file_.data() + hdr_->cell_start_offset);
     cellItems_ = reinterpret_cast<const uint32_t*>(file_.data() + hdr_->cell_items_offset);
     stamp_.assign(hdr_->volume_count, 0);
+    for (uint32_t i = 0; i < hdr_->volume_count; ++i) maxRadius_ = std::max(maxRadius_, recs_[i].radius);
     path_ = path;
 }
 
@@ -151,6 +153,46 @@ void GtaWorld::gather(Vec3 center, float radius, std::vector<Volume>& out) {
         float dx = r.center[0] - center.x, dz = r.center[2] - center.z;
         if (std::sqrt(dx * dx + dz * dz) <= radius + r.radius) out.push_back({&r, vehEntities_[i]});
     }
+}
+
+void GtaWorld::spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) {
+    out.clear();
+    // A touching volume's center is within r + radius <= r + maxRadius_ in XZ, and every volume is listed in
+    // the cell of its center, so visiting that square finds all of them.
+    ++stampNow_;
+    float cell = hdr_->grid_cell, reach = r + maxRadius_;
+    int ix0 = std::max(static_cast<int>(std::floor((c.x - reach - hdr_->grid_origin_x) / cell)), 0);
+    int ix1 = std::min(static_cast<int>(std::floor((c.x + reach - hdr_->grid_origin_x) / cell)), static_cast<int>(hdr_->grid_nx) - 1);
+    int iz0 = std::max(static_cast<int>(std::floor((c.z - reach - hdr_->grid_origin_z) / cell)), 0);
+    int iz1 = std::min(static_cast<int>(std::floor((c.z + reach - hdr_->grid_origin_z) / cell)), static_cast<int>(hdr_->grid_nz) - 1);
+    auto touches = [&](const tsvol::Record& v) {
+        Vec3 d{v.center[0] - c.x, v.center[1] - c.y, v.center[2] - c.z};
+        return length(d) <= r + v.radius;
+    };
+    for (int iz = iz0; iz <= iz1; ++iz)
+        for (int ix = ix0; ix <= ix1; ++ix) {
+            uint32_t k = iz * hdr_->grid_nx + ix;
+            for (uint32_t j = cellStart_[k]; j < cellStart_[k + 1]; ++j) {
+                uint32_t v = cellItems_[j];
+                if (stamp_[v] == stampNow_) continue;
+                stamp_[v] = stampNow_;
+                if (touches(recs_[v])) out.push_back(&recs_[v]);
+            }
+        }
+    std::sort(out.begin(), out.end());
+    for (const tsvol::Record& v : vehRecs_)
+        if (touches(v)) out.push_back(&v);
+}
+
+size_t GtaWorld::spheresBrute(Vec3 c, float r) const {
+    size_t n = 0;
+    for (uint32_t i = 0; i < hdr_->volume_count; ++i) {
+        const tsvol::Record& v = recs_[i];
+        n += length(Vec3{v.center[0] - c.x, v.center[1] - c.y, v.center[2] - c.z}) <= r + v.radius;
+    }
+    for (const tsvol::Record& v : vehRecs_)
+        n += length(Vec3{v.center[0] - c.x, v.center[1] - c.y, v.center[2] - c.z}) <= r + v.radius;
+    return n;
 }
 
 bool GtaWorld::ray(Vec3 a, Vec3 b, RayHit& hit) {

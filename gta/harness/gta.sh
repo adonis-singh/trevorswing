@@ -66,6 +66,8 @@ case "${1:-}" in
     ;;
   reload)
     # Rebuild the plugin and hot-swap TrevorSwingCore.dll inside the running game.
+    # Re-configure first: port/ subdirectories gain CMakeLists.txt files, which the directory glob misses.
+    cmake -S "$ROOT" -B "$ROOT/gta/plugin/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/mingw.cmake" >/dev/null
     cmake --build "$ROOT/gta/plugin/build"
     python3 "$ROOT/gta/harness/gtactl.py" reload
     ;;

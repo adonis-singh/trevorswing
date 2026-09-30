@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "msm2host/attach_world.h"
 #include "msm2host/coords.h"
 #include "msm2host/host.h"
 #include "msm2host/input.h"
@@ -722,6 +723,17 @@ void handle(long id, const std::vector<std::string>& a) {
         msm2host::Pad pad = msm2host::readPad();
         reply(id, "ok", fmt("rt=%.3f lt=%.3f lx=%.3f ly=%.3f rx=%.3f ry=%.3f buttons=0x%04X", pad.rt, pad.lt, pad.lx,
                             pad.ly, pad.rx, pad.ry, pad.buttons));
+    } else if (c == "attachdb") {
+        // attachdb x y z r: port/attach VolumeDatabase query (cap 0x600) vs a brute-force scan
+        using namespace msm2host;
+        Vec3 q = toMsm2({f(a, 1), f(a, 2), f(a, 3)});
+        g_host.world().beginFrame(q, 150.0f, p);
+        GtaVolumeDatabase db(g_host.world());
+        std::vector<const msm2::attach::SwingVolume*> out(0x600);
+        float qc[3] = {q.x, q.y, q.z};
+        int cnt = db.query(qc, f(a, 4), out.data(), 0x600);
+        bool ordered = std::is_sorted(out.begin(), out.begin() + cnt);
+        reply(id, "ok", fmt("query=%d brute=%zu ordered=%d", cnt, g_host.world().spheresBrute(q, f(a, 4)), ordered));
     } else if (c == "hostray" || c == "gather") {
         // hostray x1 y1 z1 x2 y2 z2 | gather x y z r (GTA coordinates): the host World's queries
         using namespace msm2host;

@@ -74,11 +74,10 @@ def main() -> None:
     runs.append(cur)
     name = a.name or Path(runs[0][0]).stem
     sdir = ROOT / "data" / "gta" / "sessions" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
-    sdir.mkdir(parents=True)
-
     held_before = gtalock.LOCK.is_dir() and gtalock.holder()[0] == a.owner
     if not held_before and not gtalock.try_lock(a.owner):
         sys.exit(3)
+    sdir.mkdir(parents=True)
     os.environ["GTA_OWNER"] = a.owner
     t0 = time.time()
     info = {"runs": runs, "owner": a.owner, "location": a.location,

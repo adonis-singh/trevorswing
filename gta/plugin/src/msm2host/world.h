@@ -19,7 +19,12 @@ public:
     void gather(Vec3 center, float radius, std::vector<Volume>& out) override;
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override;
     Mat4 entityTransform(int entity) override;
+    // Volumes whose bounding sphere (center, radius) touches the sphere (c, r), static ones in file order, then
+    // vehicle boxes (the query port/attach's VolumeDatabase makes).
+    void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out);
 
+    // Brute-force version of spheres() over every record (check of the grid path).
+    size_t spheresBrute(Vec3 c, float r) const;
     size_t staticCount() const { return hdr_ ? hdr_->volume_count : 0; }
     size_t vehicleCount() const { return vehRecs_.size(); }
     const std::string& path() const { return path_; }
@@ -32,6 +37,7 @@ private:
     const uint32_t* cellStart_ = nullptr;
     const uint32_t* cellItems_ = nullptr;
     std::vector<uint32_t> stamp_;
+    float maxRadius_ = 0;  // largest static volume sphere radius
     uint32_t stampNow_ = 0;
     std::vector<tsvol::Record> vehRecs_;
     std::vector<int> vehEntities_;
