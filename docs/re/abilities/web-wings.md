@@ -1,7 +1,7 @@
 # Web wings (wingsuit), wind tunnels, slipstreams, updrafts
 
-Status: located (states, entry, per-frame integrator and its sub-steps, configs); the individual
-sub-step functions are not decompiled yet. Spec: `re/specs/abilities/web_wings.spec`.
+Status: located and decompiled (states, entry, per-frame integrator, every sub-step, configs). Not
+ported. Spec: `re/specs/abilities/web_wings.spec`.
 
 Player text: Web Strike in the air toggles web wings, or hold Swing and tap Web Strike (hold mode).
 
@@ -37,12 +37,150 @@ Glide driver:
 | RVA | role |
 |---|---|
 | 0x14370c0 | OnEnter (2 KB): deploy drag transfer, CameraTargetBlender |
-| 0x143fbe0 | phaseA per-frame (2.1 KB). Four unrolled sub-steps of: 0x143a690 (WingsuitDiveBoostPerk dive boost), 0x1439110, 0x14395e0 (aero drag and lift; WingsuitDragPerk / WingsuitLiftPerk), 0x143b1f0 (4.5 KB, largest; not decompiled, probably the velocity/gravity integration), 0x1441c70 (steering; WingsuitSteeringPerk), 0x143a9e0. Then 0x14387d0 (2.3 KB), 0x143ed00, 0x1442920, 0x143e620 (animation: `Wingsuit_Stall`, `Wingsuit_Slipstream_Intro/Idle`), 0x143c3a0, 0x14414f0 (wind/slipstream sampling, calls 0x102c870 in the slipstream generator code). Also camera leveling 0x143dd00, deploy shake 0x143dec0, glide shake 0x1440c10, audio 0x143f280, WingsuitDiveIntensity 0x1440430. |
+| 0x143fbe0 | phaseA per-frame (2.1 KB), see "Per-frame integrator" below. Also camera leveling 0x143dd00, deploy shake 0x143dec0, glide shake 0x1440c10, audio 0x143f280, WingsuitDiveIntensity 0x1440430. |
 | 0x14378d0 | CheckTransitions: +0x7a0, Swing +0x3b8, WingsuitStop +0x470, WebZip +0x3e0, web line +0x260, SwingCorner +0x3c8, AirTrick +0x808, drag +0x490, WallRun +0x5c8, … |
 | 0x1437f10 | OnExit (WingsuitTunnelLocal clean-up, `kRoll`) |
 
 Collision look-ahead: `WingsuitCollider::IssueLookAheadTests` 0x146ca60 (async line tests ahead of the
 flight path).
+
+## Per-frame integrator 0x143fbe0
+
+`this` is HeroStateWingsuitGlideLocal. `S` = WingsuitSetupConfig at `[this+0x510]`, `H` =
+HeroWingsuitConfig at `[this+0x508]` (offsets of both in `data/msm2/configs/core/wallrun_wings.txt`).
+Every "Ramp(x, a, b)" below is the engine's LinearStep: `Sat((x−a)/(b−a))`, and when `|b−a| ≤ 1e-4` it is
+0 below `a`, 1 above, 0.5 at `a`.
+
+Driver fields used by the flight code (floats unless noted):
+
+| offset | meaning |
+|---|---|
+| 0x518 / 0x51c / 0x520 | carried velocity (deploy-transfer copy of the velocity; its direction at 0x53c..0x544) |
+| 0x524 / 0x52c | velocity x / z at the start of the sub-step |
+| 0x530 / 0x534 / 0x538 | velocity |
+| 0x548 / 0x54c / 0x550 | velocity direction (renormalised after every force step) |
+| 0x560 | turn rate (deg/s) |
+| 0x564 | strafe speed |
+| 0x56c / 0x570 | pitch rate diving / rising |
+| 0x574 | pitch input (stick y after deadzone; < 0 means rising) |
+| 0x578 | gravity (set each frame, below) |
+| 0x57c / 0x580 | lift / drag force magnitudes of the last sub-step |
+| 0x584 | high-altitude factor Sat((y − 400)·0.01) |
+| 0x588 | time since deploy (sub-stepped) |
+| 0x58c | penalty timer (reset to 0 inside an updraft) |
+| 0x590 | time rising (reset when not rising) |
+| 0x594 | ground-lift timer |
+| 0x598 | glide start offset for TimeInState |
+| 0x5c0 / 0x5c4 | dive momentum / its drag adjustment |
+| 0x5c8 | aero drag scale |
+| 0x5d8 | updraft state (0 none, 1 near, 2 inside; 0x1441a30 switches it and sends audio events) |
+| 0x5f0 | time inside an updraft |
+| 0x604..0x674 | view basis and angle limits, built by 0x1442590 (yaw limits 0x654/0x658, pitch limits 0x65c/0x660) |
+| 0x678..0x6a0 | updraft push: direction 0x678, accel 0x684, target speed 0x688, timers 0x68c/0x690, drag scale 0x694, gravity bump 0x698, bump times 0x69c/0x6a0 (filled by 0x1442b80 from `H.UpdraftData`) |
+| 0x700 (byte) | mode; 3 = stall |
+| 0x7a4..0x7ac | facing, used when speed ≤ 0.03 |
+| 0x7b4..0x7bc | hero position (0x7b8 = height) |
+| 0x7dc / 0x7e0 | stick x / y (blended in by 0x1440cd0 with `S.PitchInputData.BlendInTime*`) |
+| 0x800 | ground height under the hero |
+| 0x830 / 0x831 (bytes) | flags; 0x830 bit 5 = ground lift allowed, bit 6 = deploy shake pending |
+
+Order of one frame (`dt` = frame time):
+
+1. 0x143f7d0: reloads `H` (0x107dd80) and `S` (0x107e260) from the hero context, then the aero drag
+   scale 0x5c8 from an aero value `x` (passed in xmm1): `x ≤ AeroValueMid`: `lerp(1, DragScaleMid,
+   Ramp(x, AeroValueMin, AeroValueMid))`, else `lerp(DragScaleMid, DragScaleMax, Ramp(x, AeroValueMid,
+   AeroValueMax))`. With perk 0xb6b9ef0 it is multiplied by `lerp(1, perk+0x24, k)`, where `k` comes from
+   0x824 and the perk's ramp (+0x8, +0xc, +0x10, +0x14).
+2. After 0.2 s in state, if flag 0x830 bit 6: deploy camera shake (0x143dec0), clear the bit.
+3. 0x143f3b0 (service lookup into `+0x81c`).
+4. Gravity: `g = lerp(S.GravityInit, S.GravityFull, Ramp(TimeInState − 0x598, 0, S.GravityFullTime))`;
+   in stall mode (0x700 == 3 and 0x7f8 < 0x778) `g = S.GravityStall`; when 0x14c9f50 is true, `g −= 20·a`
+   with `a = Sat((y − 400)·0.01)` stored at 0x584.
+5. Pre-steps: collider update 0x146d3b0 (`this+0x140`, line-test results), input 0x1440cd0 (stick
+   blend-in, barrel-roll trigger), updraft push setup 0x1442b80, impact response 0x143a340 (velocity
+   against `H.ImpactResponseData` after collider hits), view basis 0x1442590.
+6. Copy velocity to the carried velocity (0x518 = 0x530, 0x53c = 0x548); count down 0x780 (on reaching 0
+   calls 0x113a530 on the TM) and 0x82c.
+7. Four sub-steps with `h = 0.25·dt`. Each sub-step: 0x524/0x52c = velocity x/z, 0x588 += h,
+   0x58c += h, then
+   dive boost 0x143a690 → deploy drag 0x1439110 → aero 0x14395e0 → updraft 0x143b1f0 → steering 0x1441c70
+   → pitch 0x143a9e0.
+8. Post-steps (full `dt`): look-ahead avoidance 0x14387d0 (writes 0x5a4..0x5bc from the collider's line
+   tests), body pose springs and animation parameters 0x143ed00 (0x718..0x740), strafe 0x1442920, animation
+   0x143e620 (barrel roll: `S.BarrelRollData.SpeedStart/FullTime`, stall and slipstream clips), wind
+   0x143c3a0 (HeroWindManager, 0x6ac..0x6ec), slipstream sampling 0x14414f0 (0x102c870), swing-exit
+   prediction 0x1441160 (HeroSwingConfig), 0x1440a10, dive intensity 0x1440430, dive momentum 0x143f9c0,
+   then two animation variables (0x652cd104, 0xd28c9b42) from the pose springs and the camera heading
+   (0x810/0x814, MoveTowards).
+
+### Sub-steps
+
+**Dive boost 0x143a690.** Values `S.InitBoostData` (Accel, Duration, SpeedCap); with
+WingsuitDiveBoostPerk (0xb6b9ef0) each is lerped toward the perk's own values (perk data +0x18/+0x1c/+0x20)
+by a factor from 0x824. While `0x588 ≤ Duration`: `dv = min((0x59c·0.75 + 0.25)·Accel·h,
+max(SpeedCap − |v|, 0))` along the velocity direction (along the facing 0x7a4 if `|v| ≤ 0.03`), added
+to the velocity, the carried velocity and 0x524/0x528/0x52c.
+
+**Deploy drag 0x1439110.** `c = lerp(H.DeployDragData.CoefSlow, CoefFast, Ramp(|vy|, CoefSpeedSlow,
+CoefSpeedFast))`, `f = 1 − Bias(Ramp(0x588, TimeMin, TimeMax), TimeBias)` (bias 0x506fc8f). Vertical drag
+`−0.5·c·f·vy²` on vy and on the carried vy when they are negative; then 0x1439410 moves the loss into
+horizontal speed with `TransferPercent = lerp(Slow, Fast, Ramp(|vy|, TransferSpeedSlow, TransferSpeedFast))`
+(carried velocity) and with the unclamped ramp (velocity), using gravity 0x578. Velocity direction
+renormalised.
+
+**Aero 0x14395e0** (the main lift/drag model):
+1. `vy += g·h`; updraft push: along 0x678, add `min(max(0x688 − proj, 0), 0x684·h)`; in the first
+   0x6a0 s of an updraft `vy −= (1 − Ramp(0x690 − 0x68c, 0x69c, 0x6a0))·0x698·h`.
+2. Lift direction = velocity direction crossed with its horizontal side (0x784 if `|dir.y| > 0.998`),
+   reduced by `0.15·Sat((dir.y − 0.3)·1.6667)` when climbing and faded in with the updraft timers.
+3. `tb = Ramp(0x588, S.CoefBaseTimeMin, Max)²`, `tz = Ramp(horizontal speed, S.CoefZeroSpeedSlow, Fast)`;
+   `liftZero = lerp(lerp(LiftCoefZeroStartSlow, FinalSlow, tb), lerp(StartFast, FinalFast, tb), tz)`, same
+   for `dragZero` with DragCoefZero*.
+4. Pitch `p = NegElevation(dir)` in degrees; a cosine blend with `S.RiseDownAngle` gives the rise amount.
+   Rising: drag from `DragCoefRiseTimeMin/Mid/Max` and `DragCoefRiseMid/Max` over 0x590; diving:
+   `(DragCoefDiveMax − dragZero)·dive`. When `0x574 < −1e-4` the lift comes from the LiftCoefRamp
+   table over 0x590 and `LiftCoefRiseDown`.
+5. `drag += Ramp(speed, DragCoefSpeedMin, Max)·DragCoefSpeedTweak·(1 − dive)`, floored at 0.
+6. Perks: `liftF = H.PerkData.LiftData.LiftFactor[perk]` if `S.PerkOptionData.ApplyLiftPerk`
+   (WingsuitLiftPerk 0xb6ba1f0), `dragF = H.PerkData.DragData.DragFactor[perk]` if ApplyDragPerk
+   (WingsuitDragPerk 0xb6b9ff0), else 1.
+7. Penalty: `tp = Ramp(0x58c, S.CoefPenaltyTimeMin, Max)`, `m = 1 − 0x5c0`;
+   `lift = lift·liftF + (tp·LiftCoefPenaltyMax/liftF)·m`,
+   `drag = max((tp·DragCoefPenaltyMax/dragF)·m + dragF·drag·0x5c8·0x694 − 0x5c4, 0)`.
+8. Ground lift (not rising more than 0.1 and 0x830 bit 5): `k = 1 − Ramp(y − ground, GroundLiftHeightMin,
+   Max)`; 0x594 accumulates `k·h`; `lift += (1 − Ramp(0x594, GroundLiftBonusTimeMin, Max))·GroundLiftBonusFull
+   ·Sat(2·0x59c)·k`. Stall mode with 0x7f8 < 0x778: lift = 0.
+9. Before 0x598 s in state both coefficients ×0.1. Forces `L = v²·lift·0.005` (0x57c),
+   `D = v²·drag·0.005` (0x580). Horizontal: `a = L·liftDir − D·dir`; if it opposes the horizontal velocity
+   the horizontal speed is reduced by `|a|·h` but not below min(speed, 0.01), else integrated.
+   `vy += (L·liftDir.y − D·dir.y)·h`. Direction renormalised.
+
+**Updraft 0x143b1f0.** Looks up a WingsuitUpdraftVolume near the hero (0x1024da0 at 0x7b4, radius from the
+updraft tuning +0x54 plus 1). Without one: clears tracker `+0x771` bit 3, 0x1441a30(state 0), clears
+0x830 bit 0 and 0x5f0, returns. Inside one it raises vy toward the volume's lift profile (volume data
++0x24..+0x3c: lift min/max over height and over 0x5f0, accel), sets 0x5f0, 0x5f8..0x600, zeroes 0x58c.
+
+**Steering 0x1441c70.** Steer perk (0xb6ba2f0, `S.PerkOptionData.ApplySteerPerk`) scales the turn speeds.
+Target turn rate from stick x: `TurnSpeedMid` up to `TurnMidStickT`, then toward `TurnSpeedMax`;
+accelerations `TurnAccelMin/Mid/Max`; deceleration `TurnDecel` (same direction), `CounterDecel`
+(reversing), `ZeroDecel` (no stick). The barrel roll scales it by
+`lerp(S.BarrelRollData.TurnScaleMax, 1, Ramp(0x774, TurnScaleHoldTime, TurnScaleRampTime))`. Yaw is
+limited by 0x654/0x658 relative to the view basis. 0x560 moves toward the target (MoveTowards / ProfileStep);
+the velocity is rotated about +Y by `0x560·h` degrees.
+
+**Pitch 0x143a9e0.** `0x574 = stick y` after `S.PitchInputData.InputDeadzone`; 0x590 accumulates while
+rising. Rising (stick back) uses `RiseInputData` (PitchMin/Max/Bias, SpeedMin/Max, AccelMin/Max,
+StickMidInput/StickMidRemap) to move 0x570; diving uses `DiveInputData` for 0x56c. Pitch limits 0x65c/0x660
+and ±85°. The velocity is rotated about its side axis (0x784 when `|dir.y| > 0.995`).
+
+**Dive momentum 0x143f9c0** (post-step): `t = Ramp(|v|, S.DiveMomentumData.SpeedMin, SpeedMax)·
+Ramp(pitch°, PitchMin, PitchMax)`; 0x5c0 moves toward 1 at `t/BuildSpeed` (toward 0 at DecaySpeed when
+`t < 1e-4`); `0x5c4 = 0x5c0·DragAdjustMax`.
+
+**Strafe 0x1442920** (post-step): 0x564 from stick x with `S.StrafeInputData` (TimeToMax, TimeToZero,
+SpeedMin/Max over InSpeedMin/Max, InputDeadzone) and the offset 0x568, scaled by
+`Ramp(horizontal speed, InSpeedMin, InSpeedMax)`; both are read by 0x14414f0, and are zero without stick
+input.
 
 ## Config
 
@@ -75,8 +213,18 @@ Web wings themselves (glide, dive, steer, stall) need none of these.
 
 ## What Los Santos must provide
 
-- Plain gliding: nothing beyond ground height and look-ahead collision (async line tests against the
-  world).
+- Plain gliding: nothing beyond ground height (0x800) and look-ahead collision (async line tests against
+  the world). With no updraft volume, 0x143b1f0 takes its early-out branch and 0x1442b80 leaves the push
+  fields at zero; wind (0x143c3a0) and slipstreams (0x14414f0) likewise find nothing.
+
+## Porting order
+
+1. Integrator 0x143fbe0 with the sub-steps above: gravity, dive boost, deploy drag, aero, steering,
+   pitch, dive momentum, strafe. Pure math on the driver fields and the two configs; difftest each by
+   hooking it with pre/post dumps of `this+0x500 0x340` and the two configs.
+2. Updraft early-out, wind and slipstream no-ops (no content in LS).
+3. Look-ahead avoidance 0x14387d0 and impact response 0x143a340 against the GTA line tests.
+4. Pose and animation parameters 0x143ed00 / 0x143e620 (feed the retargeted animation).
 - Slipstreams / updrafts / wind: have to be authored for Los Santos (spline paths along avenues, updraft
   volumes over rooftops) in the MSM2 formats, or dropped. Recommended: port plain web wings first, leave
   the three wind systems out.
