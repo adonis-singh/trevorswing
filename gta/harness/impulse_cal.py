@@ -86,6 +86,15 @@ def rule_run(gain: float, back: float, delay: int, lever: float) -> tuple[list[d
                 "impulse": st["impulse"]}
 
 
+SCORED = ("peak_speed", "peak_ang", "disp_final", "disp_max")
+
+
+def score(m: dict, ref: dict) -> float:
+    """Sum of |log ratio| to the native mean over SCORED, plus the pulse width error in units of the native width."""
+    return (sum(abs(math.log(m[k] / ref[k])) for k in SCORED)
+            + abs(m["frames_above_half"] - ref["frames_above_half"]) / ref["frames_above_half"])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--native", type=int, default=2)
@@ -106,13 +115,20 @@ def main() -> None:
                      "lever": float(lever), "host": host,
                      "metrics": metrics(tr), "trace": tr})
         print("rule", spec, json.dumps(host), json.dumps(runs[-1]["metrics"]), flush=True)
-    (SDIR / "impulse_cal.json").write_text(json.dumps(runs, indent=1))
-    print(f"{'run':22s} {'peak m/s':>9s} {'peak rad/s':>10s} {'disp_fin':>9s} {'disp_max':>9s} {'>half':>6s} {'roll':>6s}")
+    nat = [r["metrics"] for r in runs if r["kind"] == "native"]
+    ref = {k: sum(m[k] for m in nat) / len(nat) for k in SCORED + ("frames_above_half",)}
+    for r in runs:
+        r["score"] = score(r["metrics"], ref)
+    (SDIR / "impulse_cal.json").write_text(json.dumps({"reference": ref, "runs": runs}, indent=1))
+    print(f"{'run':22s} {'peak m/s':>9s} {'peak rad/s':>10s} {'disp_fin':>9s} {'disp_max':>9s} {'>half':>6s} {'roll':>6s} "
+          f"{'score':>6s}")
     for r in runs:
         m = r["metrics"]
         name = "native" if r["kind"] == "native" else f"rule {r['gain']:g}:{r['back']:g}:{r['delay']}:{r['lever']:g}"
         print(f"{name:22s} {m['peak_speed']:9.3f} {m['peak_ang']:10.3f} {m['disp_final']:9.4f} {m['disp_max']:9.4f} "
-              f"{m['frames_above_half']:6d} {m['roll_range']:6.2f}")
+              f"{m['frames_above_half']:6d} {m['roll_range']:6.2f} {r['score']:6.2f}")
+    best = min((r for r in runs if r["kind"] == "rule"), key=lambda r: r["score"])
+    print(f"best rule {best['gain']:g}:{best['back']:g}:{best['delay']}:{best['lever']:g} score {best['score']:.2f}")
 
 
 if __name__ == "__main__":
