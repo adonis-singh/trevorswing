@@ -33,7 +33,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   - Whether inline hooks trip the tamper checks (untested).
 - **Lock.** Held by gta-re while a session runs; `session.py stop` releases it.
 - **Next.**
-  - Record the motion subtask vtable and type while moving.
+  - Find CTaskMotionPed's FSM state field and its anim-network parameters. It has no subtask while moving; the
+    motion tree is root (type 0x108) → CTaskMotionPed.
   - Read 0x18eff30 past line 180 (ground and slope handling).
   - Locate CTaskHumanLocomotion's clip blend.
   - Test inline hooks with `crc`.
@@ -89,3 +90,5 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Files:** `gta-re/hook/src/tools.cpp`, `gta-re/hook/README.md`, `gta-re/hook/specs/loco.spec`,
   `gta-re/loco_rec.py`, `gta-re/session.py` (reset), `gta-re/pads/loco_basic.pad`, `gta-re/pads/jump_probe.pad`,
   `docs/re-gta/*.md`.
+- **Motion tree, live while sprinting.** Root task (type 0x108, vtable 0x26da780) → +0x20 CTaskMotionPed (0x10c) →
+  +0x20 null; +0x18 is the parent link. The type-0x108 task seen during the climb is this root, not a climb task.

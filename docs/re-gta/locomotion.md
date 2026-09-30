@@ -90,8 +90,9 @@ order, 0xc50bf0 runs:
   - X while standing in the open did nothing, in two recordings and in a live test.
   - X while walking gave a short animation-driven hop. The motion task stayed CTaskMotionPed; the animated velocity
     carried z (+1.99 down to -1.0 m/s); z rose 0.19 m.
-  - X held 30 frames next to an obstacle (`jump_probe_001`) gave a climb. The motion task switched to type 0x108
-    (vtable 0x26da780), and z rose 0.73 m, again driven by the animated velocity's z.
+  - X held 30 frames next to an obstacle (`jump_probe_001`) gave a climb. The primary-motion-task cache switched from
+    CTaskMotionPed to its parent, the motion-tree root (type 0x108, vtable 0x26da780), and z rose 0.73 m, again
+    driven by the animated velocity's z.
 - **Turning.** With lx = 32767 and ly = 0, heading went from 2.638 to 0.603 rad over 90 frames while walking. That
   is the camera-relative move direction being approached through the desired angular velocity.
 
@@ -107,8 +108,10 @@ order, 0xc50bf0 runs:
 
 ## Open
 
-- The locomotion substate machine under CTaskMotionPed. The subtask at task+0x20 was null at idle; record its
-  vtable and type while moving.
+- The locomotion substate machine. CTaskMotionPed has no subtask (+0x20 is null) at idle, walking, running and
+  sprinting. Walk, run and sprint must therefore be internal FSM states of CTaskMotionPed or of its anim (MoVE)
+  network. Next: record CTaskMotionPed's state field (in the recorded 0x180 bytes) and find the network parameter
+  writes (MBR → clip weights).
 - Where the anim system produces the animated velocity (0xc15d50 and 0x15c7340 internals).
 - The physics step between the pre-step and the post-physics pass.
 - Why X never triggers a standing jump (control mapping or a GTA rule).

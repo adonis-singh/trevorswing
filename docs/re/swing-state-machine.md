@@ -24,9 +24,12 @@ RVAs throughout (VA = 0x140000000 + RVA). Decompilations referenced here are reg
   `python3 re/classinfo.py -r <rva>` names any ClassInfo address (index of 6,916 classes).
 - Transitions are requested by `HeroTransitionManager` (vtable 0x542ebe0, 0xbc0 bytes; one per hero,
   `HeroPointerCache+0xb8`; its `+0x658` = HeroPointerCache). Each `Transition*` virtual checks its
-  conditions, fills a TransitionData and calls `HeroCharacter` (cache+0x50) vtable +0x50
-  `RequestState(ClassInfo*, TransitionData*)`. From inside a driver the call is
-  `0x119fac0 HeroStateBaseLocal::RequestTransition(this, ClassInfo*, data)`.
+  conditions, fills a TransitionData and calls `tm+0x50` vtable +0x50 `RequestState(ClassInfo*,
+  TransitionData*)`. `tm+0x50` is the hero's `SyncStateMachine` (the same object as driver `+0x48`), so
+  the call is 0x3676d30 `SyncStateMachine::RequestState` (checks its `+0xe38`; recorded as
+  `SSM_RequestState`). It was earlier taken to be HeroLocal 0xf00f60; a dev session with 11 swing entries
+  recorded 0 calls of 0xf00f60. The request is deferred: no OnEnter runs inside a Transition* call. From
+  inside a driver the call is `0x119fac0 HeroStateBaseLocal::RequestTransition(this, ClassInfo*, data)`.
 
 ## Per-frame order inside the swing driver
 
@@ -70,8 +73,24 @@ UpdateMotion 0x133b2b0: world attach points from the local points and the attach
    copy `p` fields; flags |= 0x20/0x40/0x80/0x400/0x2 from p bytes +0x31/+0x32/+0x33/+0x35/+0x30;
    |= 0x200 with a velocity override `v * this+0x79c..0x7a4` when `p->+0x32` and hunter+0xfbc9;
    |= 0x100 when `0xf310d0(tracker, 0)`. Three bytes from HeroTraversalTracker 0xf2fcd0/0xf2fcb0/0xf2fcc0.
-9. `HeroCharacter->RequestState(ClassInfo HeroStateSwing 0xb24b740, data)`. On success
+9. `SyncStateMachine->RequestState(ClassInfo HeroStateSwing 0xb24b740, data)`. On success
    `0xf4a070(hunter)` (commit to history) and `+0xb58 = 0.001f` (0x3a83126f).
+
+Exact details from the port (`port/state/swing_start.cpp`, verified against the disassembly and the
+recording):
+
+- Pressed is `trigger > 0.12` (ordered, `seta`). With assist setting 0x59 the pressed bit is tm+0x802
+  bit 5; then `p->+0x20 >= 0` and `(float)(now - tm+0xa0) > p->+0x20` cancel the press (a max age of the
+  press relative to the state start), and the force flag is `p->+0x34`.
+- The analog value for the "no swing point" event is `0x29de5d0` (a second input read); the event fires
+  when it is `< 0.15` (or unordered) and `now - tm+0xb20 > 0.5`. The binary then stores
+  `now - tm+0xb20` (not `now`) into +0xb20.
+- Dive minimum height: `8 - ramp(GetGameSetting(0x5b), 0.1, 0.5) * 4`.
+- Rising gate runs when horizontal speed > 0.5 and `!(0.1 >= tm+0x7d4)`; the assist limit is
+  `4 - ramp(|mover+0x440|, 0.5, 8) * 14`.
+- Swing data (constructor 0x13296d0): +0x2c..+0x63 = 0, +0x64 = 0.2, +0x7c dword 0xff0000;
+  `p` words are copied to +0x44.. in the order 2,3,0,1,4,5,6,7; the direction at +0x6c; flags word +0x7c;
+  tracker bytes +0x7e/+0x7f/+0x80.
 
 ### Scripted starts — 0x113f010, 0x113f490 (medium)
 
@@ -130,6 +149,70 @@ release). Steps 5 and 6 are one short-circuit condition; when any call in it ret
 function skips to its final `return 1`. It returns 0 only when the jump check (17) fails. The table
 order is exact; the target-state names are the ClassInfos each function references
 (`python3 re/vtslots.py 'HeroTransitionManager$' <offsets>`), so they are medium confidence.
+
+### Inputs of CheckTransitions found while porting (`port/state/swing_exit.cpp`)
+
+- Per frame the state machine runs CheckTransitions before Update (ClassInfo +0x18 phase).
+- The swing trigger read through 0x29de7d0 equals `pad.rt / 255` on all 1421 calls of dev session
+  `dev/port-state-dev1`; the test takes it from the pad record, so 0x29de7d0 (hot) is not hooked.
+- HeroStateSwing processor: `0x119f3f0(drv) = 0x3674340([drv+0x48])`. Its bytes +0x2e1/+0x2e2 and float
+  +0x210 (step 15) are read from the processor found through the actor's component hash table
+  0x29bd860: table `[actor+0x80]`, 1024 slots of {ClassInfo*, component*}, index
+  `(ClassInfo >> 4) & 1023`, linear probing. HeroStateSwing lands in slot byte offset 0x3740.
+- `0x1468470(drv+0x140)` runs the collider update 0x14678c0 with the frame dt, so collider bytes
+  drv+0x1a0..0x1a3 and +0x1c8..+0x1d7 change inside CheckTransitions. `0x1339930` (AutoRelease) writes
+  +0x3d0 and calls ComputeRelease(1, 0, 1). Both are effects of other workstreams' code; the test applies
+  their recorded post-states.
+- The random choice uses xorshift128 0x307ec20 over the 16-byte state at 0xc149df8.
+- TransitionSwingJump data (constructor 0xf3b840, 0x58 bytes): +0x08 0xeef2044b, +0x0c 0x3e,
+  +0x10..+0x1c and +0x30 = 1e30 (unset), +0x20/+0x24/+0x2c/+0x34 = -1, rest 0; the swing driver sets
+  +0x00 anim, +0x18 gravity, +0x1c jump gravity, +0x3d (facing mode 4). Byte +0x3f is not initialised.
+
+## Release: TransitionSwingJump 0x111a4b0 (high)
+
+`bool (tm, Vec3* vel, SwingJumpData* d, uint8 type /*0xff -> 0x11*/, uint32 flags)`; port
+`port/state/swing_jump.cpp`. Builds the HeroStateSwingJump TransitionData (0x1387960 on the jump base
+0x12dec80, 0xa4 bytes) and requests ClassInfo 0xb2544a0:
+
+- dir = normalised horizontal velocity (max-component prescale); `tm+0x700` (facing) when every
+  component is <= 0.01. `0x12ded50` removes the component along the mover normal `mover+0x60c` and
+  normalises (unless ~0) into +0x34.
+- +0x2c anim (`d.anim`, or 0x2d8ca290 when 0), +0x30 0x25270fc4, +0x58 vel.y, +0x5c horizontal speed,
+  +0x60/+0x64 `d` gravity/jump gravity, +0x74 `tm+0x7d4`, +0x7c/+0x80/+0x84 `d` +0x20/+0x2c/+0x30.
+- +0x78 blend: `d+0x24` if >= 0, else for types 0x12/0x3b 0.1 (tm+0x7ff bit 2) or 0.25, else 0.
+- +0x91 type (0x12df2d0: type 0x2a becomes 3 with flag 0x100).
+- +0x94 flags: 0x200 (flags bit 13), 0x400 (`d+0x3c`), 0x800 (`d+0x3d`), 0x10 (bit 9), 0x1 (bit 3).
+  +0x97 = 0xf2fcd0(tracker). +0xa0 bits from tm+0x7d0: bit 19 -> 1, bit 13 -> 2, bit 12 -> 4.
+- On success: event 0x1056b90(0xd69724b0) unless `[tm+0x50]+0xe38`, and `tm+0xb48 = 0`.
+
+## State graph around the swing
+
+States are the processor ClassInfos. Triggers are the conditions above.
+
+```
+Idle/Run --kJump (TransitionGroundJump 0x110f620)--> Jump
+Idle/Run --ground lost (TransitionFall 0x1103dc0)--> Fall
+Jump/Fall/SwingJump --CheckTransitions 0x12e8950 ... last step +0x3b8 TransitionSwing--> Swing
+    (trigger held >= 0.05 s, height >= 0.5 above ground, a valid attach point, rising gate)
+Swing --CheckTransitions 0x1330070 step 10: release (trigger released / line broken / auto release),
+        t > +0x544--> SwingJump (TransitionSwingJump, type 0x11)
+Swing --step 8: moving down onto ground within 0.2--> JumpLandIdle / JumpLand
+Swing --steps 1-7, 9, 11-17--> WallRun, LedgeCrest, WallGrasp, AirDash, WebZip, Swim, ChaseZip,
+        WingsuitGlide, SwingCorner, PointLaunch, Jump
+SwingJump (a HeroStateJump child, shares CheckTransitions 0x12e8950) --TransitionSwing--> Swing (reswing)
+SwingJump/Fall --landing (Fall vf28 0x12d3d70)--> RollLand / JumpLand / JumpLandIdle
+```
+
+## Ground -> swing entry (for the GTA mode switch)
+
+No ground state calls TransitionSwing (`docs/re/abilities/ground-entry.md`, `re/statedump.py slotcallers
+3b8`). From the ground MSM2 always goes through an airborne state: Idle/Run leave the ground by jump
+(TransitionGroundJump 0x110f620 -> HeroStateJump) or by losing the ground (TransitionFall 0x1103dc0 ->
+HeroStateFall). The shared air CheckTransitions 0x12e8950 calls TransitionSwing as its last step (skipped
+when driver +0x36d), with `p` copied from driver +0x2b4 or the default block 0x14b247110 and
+`p+0x32 = (jump type == 0xc)`. TransitionSwing then also requires `|mover+0x440| >= 0.5` (8 - 4 *
+ramp for dives). The GTA mode switch must copy this: enter swing only from an airborne state, with the
+trigger held for 0.05 s and the TransitionSwing gates above.
 
 ## Clock globals
 

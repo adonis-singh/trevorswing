@@ -93,8 +93,8 @@ Common task layout (rage aiTask, confirmed on the live CTaskMotionPed):
 |---|---|
 | +0x00 | vtable |
 | +0x10 | owning ped |
-| +0x18 | parent task |
-| +0x20 | subtask |
+| +0x18 | parent task (confirmed live) |
+| +0x20 | subtask (confirmed live; CTaskMotionPed has none while walking, running or sprinting) |
 | +0x34 | task type (u16) |
 
 vtable slots:
@@ -111,7 +111,7 @@ Known tasks:
 | task | type | vtable | source |
 |---|---|---|---|
 | CTaskMotionPed | 0x10c (268) | 0x26da400 | [D][R]; the player's on-foot primary motion task |
-| climb task (first guess: CTaskMotionPed's climbing sibling) | 0x108 | 0x26da780 | [R], seen during an X-button climb |
+| motion-tree root task (parent of CTaskMotionPed; class not named yet) | 0x108 | 0x26da780 | [R]; its +0x20 is CTaskMotionPed, whose +0x18 points back to it. During an X-button climb the primary-motion-task cache at ped+0x1898 pointed to this root |
 | motion task tree root | | runtime vtable 0x26a9ce0 | [R] |
 
 The default motion-task implementations at +0x248 (0x18eff30) and +0x2c0 (0x18f2590) are shared by many motion
