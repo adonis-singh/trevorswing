@@ -6,6 +6,16 @@ used are in `data/re/decomp/<rva>.c` and `data/re/disasm/<rva>.txt` (gitignored)
 Confidence: **high** = checked against disassembly, **medium** = read from decompilation with call-site
 or constant spot checks, **low** = inferred.
 
+## Port and verification status
+
+Ported bit-exactly in `port/attach/` (API `port/include/msm2/attach.h`): GatherVolumes, GenerateCandidates
+and every callee (BuildFaces, ClampToFace, MinSlopeForDirection, RefineSide, RefineCeiling,
+BlendRayAndClosest, WithinReach, PointNearOtherVolume, CheckAttach, SegmentHitsOtherVolume + 0x30d54c0,
+SwingClearsFloor, Score, FacingIdeal, FacingSide, OffsetForNormal, LengthFit), IssueLineTests, SelectBest.
+Tests: `tests/attach/attach_rec.cpp` (recorded stages, spec `harness/hook/specs/testset/attach.spec`) and
+`tests/attach/attach_oracle.cpp` (original code in-process on recorded and mutated inputs). Results per
+session are in `docs/log/port-attach.md`.
+
 ## 0. Conventions
 
 - `S` = SwingPointHunter instance (size 0x10278). `cfg` = `*(S+0x48)`, which points at
@@ -33,6 +43,11 @@ if |d| > 0.0001: return sat((x - a) / d)
 if x < a: return 0
 return 1 if a < x else 0.5
 ```
+
+  NaN `x` with `|d| <= 0.0001`: 0x424bc0 and the copy in f41010 return 0.5. The inline copies that
+  branch `jae` on `x >= a` return 0 (`ramp_nan0` in port/attach/internal.h): RefineSide's ratio step,
+  Score's direction and elevation first branches and its distance `L3 < Lc` branch, LengthFit's lower
+  branches. Read from the disassembly; the tests do not reach NaN inputs there.
 
 ## 1. Where it runs
 
@@ -188,23 +203,26 @@ Setup: grid counts `S+0x9a60[16]` zeroed. X split planes `S+0x9aa0/a4/a8 = H.x -
 H.x + cfg8/2`, Z planes `S+0x9aac/b0/b4` same with H.z. Cells: 0 = (-inf, p0], 1 = (p0, p1],
 2 = (p1, p2], 3 = (p2, inf); cell index = xCell*4 + zCell.
 
-Per source volume (stop when 128 records):
+Per source volume (null pointers and every volume after the 128th are skipped; the loop does not stop).
+Verified bit-exact (`port/attach/pipeline.cpp`, tests/attach):
 
 ```
 C = src.T; (hx,hy,hz) = src.halfExt
-halfDiag = |(hx, hz)|
-dist = |(C - H).xz|;  dirXZ = normalize2(C - H)
+halfDiag = len_ab(hz, hx)                      # robust 2D length, max(|hz|,|hx|) scaling
+dist = len_ab(dz, dx);  dirXZ = dir_xz(dx, dz)  # (dx, dz) = (C - H).xz; unchanged if both 0
 if dist > halfDiag + cfg8: skip
-if min(|hx|,|hy|,|hz|) < 0.001: skip
-yrel = C.y - H.y;  topRel = yrel + hy
-if S.fbc4 and topRel > (-2 - sat((vy + 30) * 0.033333335) * 8)
-   and dist < max(dot(dirXZ, fb44), 0) * (cfgC - 28) + 33 + halfDiag:
+if !(min(min(|hz|,|hy|),|hx|) >= 0.001): skip   # NaN skips
+yrel = C.y - H.y;  topRel = hy + yrel
+if S.fbc4 and topRel > -2 - sat((vy - -30) * 0.033333335) * 8
+   and !(dist >= (max(dirXZ.z*fb44.z + dirXZ.x*fb44.x, 0) * (cfgC - 28) + 33) + halfDiag):
     S.fbc4 = 0                       # "something reachable is near" flag cleared
-if (dot(C + fb20*halfDiag - H, fb20) < 0 and dist > halfDiag + 5)     # behind ideal dir
-   or topRel < min(fb80 - 2, 4)                                        # top too low
-   or yrel - hy > 2*cfg10:                                             # bottom too high
-    skip
-append record (below), insert pointer into every grid cell overlapped by [C.x ± halfDiag] x [C.z ± halfDiag]
+ahead = (((I.y*hd + C.y) - H.y)*I.y + ((I.x*hd + C.x) - H.x)*I.x) + ((I.z*hd + C.z) - H.z)*I.z   # I = fb20
+if !(ahead >= 0) and dist > halfDiag + 5: skip              # behind the ideal direction
+if !(topRel >= min(fb80 - 2, 4)): skip                      # top too low
+if yrel - hy > cfg10 + cfg10: skip                          # bottom too high
+append record (below)
+for xCell 0..3, zCell 0..3 (bounds -1e30, planes, +1e30):
+    if C.x + hd > xlo and C.x - hd < xhi and C.z + hd > zlo and C.z - hd < zhi: grid[x*4+z].push(&rec)
 ```
 
 ### 4.1 Volume record (0xb4 bytes at `S+0x58 + i*0xb4`, count `S+0x5a58`, max 128) — medium
@@ -228,10 +246,11 @@ append record (below), insert pointer into every grid cell overlapped by [C.x ±
 | +0xb0 | +0x108 | flag `anchorMode` = bit3 |
 
 Record construction order:
-1. Copy matrix, half-extents (twice), id, index, flags.
-2. If `row1.y < 0`: negate row0 and row1.
-3. Anchor `+0xa0 = src.anchor * M` (uses the matrix after step 2, before row1 normalization).
-4. `s = len3(row1)`; `hy *= s` (both copies); `row1 /= s`. Rows 0 and 2 are not rescaled.
+1. Copy matrix, half-extents (twice), id, index, flags. Bytes +0xb1..+0xb3 are never written.
+2. If `0 > row1.y`: multiply all four lanes of row0 and row1 by -1 (vmulps).
+3. Anchor `+0xa0` from the source matrix (not the negated copy):
+   `w.y = (a.z*m21 + a.x*m01) + (a.y*m11 + T.y)`, same pattern for z and x.
+4. `s = Len(row1)`; `hy = s*hy` (both copies); `row1 = (1/s)*row1` (4 lanes). Rows 0 and 2 are not rescaled.
 5. If `hx < 0.002`: `row0 = normalize3(cross(row1, row2))`, w = 0.
    If `hz < 0.002`: `row2 = normalize3(cross(row0, row1))`, w = 0.
 6. Inverse matrix into `+0x48`.
@@ -760,7 +779,7 @@ kc = sat((dot(dirXZ, fb08) + 0.2) * 1.5384616)
 A5 = acos01(fb14, fb08) * 57.2958
 v5 = (sat((A5 - 10)*0.0285714) + 1)*0.5 if A5 >= 10 else sat((A5 - 3)*0.142857)*0.5
 sel = v5 if sideStick == sideCand else 0
-T5 = max(0.8*sel, W) * kv * kn * 0.4 * kc
+T5 = (max(sel*0.8, W) * kv) * ((kn*0.4) * kc)
 
 total = ((T4 + T5) + T3) + (T2 + T1)
 ```
@@ -860,7 +879,8 @@ FUN_142bd6b90(buf)
 
 ```
 zero S.selected (+0xfbcc .. +0xfc2f)
-for r in queue: r.clear(+0x60) = (FUN_142beea10(&r) == 0)       # no hit on the line test
+for r in queue: r.clear(+0x60) = (FUN_142beea10(&r) == 0)       # no hit on the line test; the getter
+                                                                # (0x2bf3110) always sets r.handle = 0xffff
 for r in queue (index order):
     if r.clear and r.score > S.selected.score (+0xfc28, starts 0) and r.reject(+0x62) == 0:
         copy r[0x00..0x5f] to S.selected; S.selected[+0x60..+0x63] = r[+0x60..+0x63]; S.valid(+0xfc2c) = 1
@@ -869,6 +889,12 @@ if S.valid and g_0x14b24b630: f475b0(...)                        # debug draw
 ```
 
 Ties keep the earlier record. Only records with `score > 0` can be selected.
+
+Line test result getter `0x2beea10(&handle)` -> `0x2bf3110(svc+0x90, &handle)`: handle = `(generation << 16)
+| slot`; slot >= 0x1000 gives null; otherwise the slot entry matches when its u16 generation equals the
+handle's; state byte 3 becomes 4 (consumed); returns `entry.result + 0x30` when the result has a nonzero
+hit count (u16 at +0x3a), else null. The handle is overwritten with 0xffff on every path. Records that got
+no test (non-finite target) keep handle 0 from the memset.
 
 ### 8.3 Queued / selected record (100 bytes; queue at `S+0xfc30 + j*100`, count `S+0x10270`; selected at `S+0xfbcc`)
 
@@ -1031,10 +1057,9 @@ Tracker fields: +0x37c `HeroMomentumStage.LineLengthTweak` → fbbc (length add)
   but not read by any function in this pipeline.
 - `fbc6` = FUN_1414543b0(actor): meaning unknown (switches base min height 12 vs 8 in f4ad80).
 - `fbc8` source component 0x14b244fa0 +0x3a8: assumed "falling / alternate config".
-- FUN_14132a410, FUN_1431235c0, FUN_1431297d0 in f4b830: assumed swing-plane solver, axis-angle
-  rotation, vector rotation (low).
-- FUN_1430d54c0 (segment vs oriented box) return and fraction convention assumed from use (medium).
-- FUN_142beea10: assumed "line test hit result pointer or null".
+- Resolved by the bit-exact port: 0x132a410 is `Swing_ArcAngles` (port/swing/arc.h), 0x31235c0 AxisAngle,
+  0x31297d0 Rotate, 0x30d54c0 segment vs unit box (port/attach/volumes.cpp), 0x2beea10 line test getter
+  (section 8.2).
 - Source volume type at registry 0x1499e9dc0 and meaning of flag bits 2 (rec+0xaf) and the id.
 - Queue record +0x62 (reject) is never set in this pipeline.
 - f4a1f0: which inputs `fbc5` switches inside f41830 was not traced.
