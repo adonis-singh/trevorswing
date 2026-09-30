@@ -146,6 +146,9 @@ def main() -> None:
     print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
     # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
     gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
+    # After the teleport the gameplay camera keeps a stale orbit; snap it behind Trevor.
+    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
     gtactl.send("time 12 0 freeze")
     gtactl.send("weather EXTRASUNNY")
     boot = time.time() - t0

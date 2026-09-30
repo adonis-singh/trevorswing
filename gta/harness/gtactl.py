@@ -3,6 +3,7 @@
 
 CLI: gtactl.py <command> [args...]      prints the reply payload, exit 1 on "err"
      gtactl.py --timeout 60 <command>   custom reply timeout in seconds
+     gtactl.py reload                   hot-swap the core DLL and wait for its "started" event
 """
 import itertools
 import os
@@ -80,6 +81,11 @@ def main() -> None:
         timeout = float(args[1])
         args = args[2:]
     try:
+        if args == ["reload"]:
+            pos = out_size()
+            print(send("reload", timeout))
+            print(wait_event("started", pos, timeout))
+            return
         print(send(" ".join(args), timeout))
     except GtaError as e:
         print(e, file=sys.stderr)

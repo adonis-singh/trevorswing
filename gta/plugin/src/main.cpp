@@ -100,6 +100,7 @@ struct {
 Hash g_trevor, g_michael, g_franklin;
 Cam g_cam = 0;
 bool g_hud = true;
+bool g_reload = false;
 
 Ped player() { return PLAYER::PLAYER_PED_ID(); }
 
@@ -186,25 +187,52 @@ void logTick() {
 
 // ---------------------------------------------------------------- raycast
 
+// Shape tests return a handle for map buildings too; those have entity type 0 and GET_ENTITY_MODEL crashes on
+// them inside the game, so only peds (1), vehicles (2) and objects (3) are queried further.
 std::string entityDesc(Entity e) {
-    if (e == 0 || !ENTITY::DOES_ENTITY_EXIST(e)) return "entity=0 type=0";
+    if (e == 0 || !ENTITY::DOES_ENTITY_EXIST(e)) return "entity=0 type=none";
     int type = ENTITY::GET_ENTITY_TYPE(e);
+    if (type == 0) return fmt("entity=%d type=0 kind=building", e);
     Hash model = ENTITY::GET_ENTITY_MODEL(e);
-    std::string s = fmt("entity=%d type=%d model=0x%08X", e, type, model);
+    static const char* kinds[] = {"building", "ped", "vehicle", "object"};
+    std::string s = fmt("entity=%d type=%d kind=%s model=0x%08X", e, type, kinds[type], model);
     if (type == 2) s += fmt(" name=%s", VEHICLE::GET_DISPLAY_NAME_FROM_VEHICLE_MODEL(model));
     return s;
 }
 
-std::string raycast(V3 a, V3 b, int flags) {
-    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(a.x, a.y, a.z, b.x, b.y, b.z, flags, player(), 7);
+struct DebugLine {
+    V3 a, b;
+    int r, g, bl, until;
+};
+std::vector<DebugLine> g_lines;
+
+void addLine(V3 a, V3 b, int r, int g, int bl) {
+    g_lines.push_back({a, b, r, g, bl, MISC::GET_FRAME_COUNT() + 600});
+}
+
+void drawTick() {
+    int now = MISC::GET_FRAME_COUNT();
+    std::erase_if(g_lines, [now](const DebugLine& l) { return l.until < now; });
+    for (const DebugLine& l : g_lines) GRAPHICS::DRAW_LINE(l.a.x, l.a.y, l.a.z, l.b.x, l.b.y, l.b.z, l.r, l.g, l.bl, 255);
+}
+
+// Each ray is drawn for 600 frames: red to the hit plus a 1 m blue normal, or green when nothing was hit.
+// flags: shape-test include mask (-1 = everything); opts: 1 ignore glass, 2 ignore see-through, 4 ignore no-collision.
+std::string raycast(V3 a, V3 b, int flags, int opts) {
+    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(a.x, a.y, a.z, b.x, b.y, b.z, flags, player(), opts);
     BOOL hit = 0;
     Vector3 end{}, normal{};
     Hash material = 0;
     Entity ent = 0;
     int status = SHAPETEST::GET_SHAPE_TEST_RESULT_INCLUDING_MATERIAL(h, &hit, &end, &normal, &material, &ent);
     if (status != 2) throw std::runtime_error(fmt("shape test status %d", status));
-    if (!hit) return fmt("hit=0 from=%s to=%s", fmtv(a).c_str(), fmtv(b).c_str());
+    if (!hit) {
+        addLine(a, b, 0, 255, 0);
+        return fmt("hit=0 from=%s to=%s", fmtv(a).c_str(), fmtv(b).c_str());
+    }
     V3 e = v3(end);
+    addLine(a, e, 255, 0, 0);
+    addLine(e, e + v3(normal), 0, 0, 255);
     return fmt("hit=1 pos=%s normal=%s dist=%.3f material=0x%08X ", fmtv(e).c_str(), fmtv(v3(normal)).c_str(),
                len(e - a), material) +
            entityDesc(ent);
@@ -238,12 +266,19 @@ std::string stateString() {
                PLAYER::IS_PLAYER_CONTROL_ON(pl), MISC::GET_FRAME_COUNT());
 }
 
-// Generic native call by NativeDB name: native <NAME> <ret v|i|f|s|b|x|v3> [i:INT u:UINT f:FLOAT s:STR b:0/1 ...]
+uint64_t g_lastNative = 0;
+
+// Generic native call by NativeDB name:
+//   native <NAME> <ret v|i|f|s|b|x|v3> [i:INT u:UINT f:FLOAT s:STR b:0/1 o:BYTES l: ...]
+// o:N passes a pointer to an N-byte zeroed buffer; its contents are appended to the reply as hex words.
+// l: passes the raw return value of the previous native command (chain calls within one frame).
 std::string callNative(const std::vector<std::string>& a) {
     uint64_t hash = nativeHashByName(a.at(1));
     const std::string& ret = a.at(2);
     std::vector<std::string> strs;
     strs.reserve(a.size());
+    std::vector<std::vector<uint64_t>> outs;
+    outs.reserve(a.size());
     shv::nativeInit(hash);
     for (size_t i = 3; i < a.size(); ++i) {
         const std::string& arg = a[i];
@@ -254,18 +289,27 @@ std::string callNative(const std::vector<std::string>& a) {
             case 'f': nativePush(std::stof(v)); break;
             case 'b': nativePush(static_cast<BOOL>(std::stoi(v))); break;
             case 's': strs.push_back(v); nativePush(strs.back().c_str()); break;
+            case 'o': outs.emplace_back((std::stoul(v) + 7) / 8, 0); nativePush(outs.back().data()); break;
+            case 'l': nativePush(g_lastNative); break;
             default: throw std::runtime_error("bad arg " + arg);
         }
     }
     uint64_t* r = shv::nativeCall();
-    if (ret == "v") return "void";
-    if (ret == "i") return fmt("%d", *reinterpret_cast<int*>(r));
-    if (ret == "x") return fmt("0x%llX", static_cast<unsigned long long>(*r));
-    if (ret == "b") return fmt("%d", *reinterpret_cast<int*>(r) != 0);
-    if (ret == "f") return fmt("%.6f", *reinterpret_cast<float*>(r));
-    if (ret == "s") return *reinterpret_cast<const char**>(r) ? *reinterpret_cast<const char**>(r) : "(null)";
-    if (ret == "v3") return fmtv(v3(*reinterpret_cast<Vector3*>(r)));
-    throw std::runtime_error("bad ret " + ret);
+    g_lastNative = *r;
+    std::string s;
+    if (ret == "v") s = "void";
+    else if (ret == "i") s = fmt("%d", *reinterpret_cast<int*>(r));
+    else if (ret == "x") s = fmt("0x%llX", static_cast<unsigned long long>(*r));
+    else if (ret == "b") s = fmt("%d", *reinterpret_cast<int*>(r) != 0);
+    else if (ret == "f") s = fmt("%.6f", *reinterpret_cast<float*>(r));
+    else if (ret == "s") s = *reinterpret_cast<const char**>(r) ? *reinterpret_cast<const char**>(r) : "(null)";
+    else if (ret == "v3") s = fmtv(v3(*reinterpret_cast<Vector3*>(r)));
+    else throw std::runtime_error("bad ret " + ret);
+    for (const auto& o : outs) {
+        s += " out=";
+        for (uint64_t w : o) s += fmt("%016llX,", static_cast<unsigned long long>(w));
+    }
+    return s;
 }
 
 void handle(long id, const std::vector<std::string>& a) {
@@ -367,16 +411,28 @@ void handle(long id, const std::vector<std::string>& a) {
                                reply(id, "ok", stateString());
                                return true;
                            }});
+    } else if (c == "clear_lines") {
+        g_lines.clear();
+        reply(id, "ok", "");
     } else if (c == "drive_off") {
         g_drive.mode = Mode::None;
         setRagdoll(true);
         reply(id, "ok", "");
     } else if (c == "ray") {
-        reply(id, "ok", raycast({f(a, 1), f(a, 2), f(a, 3)}, {f(a, 4), f(a, 5), f(a, 6)}, a.size() > 7 ? n(a, 7) : -1));
+        reply(id, "ok", raycast({f(a, 1), f(a, 2), f(a, 3)}, {f(a, 4), f(a, 5), f(a, 6)}, a.size() > 7 ? n(a, 7) : -1,
+                                a.size() > 8 ? n(a, 8) : 7));
+    } else if (c == "ray_to_entity") {
+        // ray_to_entity <entity> [dx dy dz [flags opts]]: from Trevor's chest, or from the entity's current origin + (dx,dy,dz),
+        // to 2 m past the entity's current origin, in the same frame.
+        Entity e = n(a, 1);
+        V3 t = v3(ENTITY::GET_ENTITY_COORDS(e, true)) + V3{0, 0, 0.3f};
+        V3 o = a.size() > 4 ? t + V3{f(a, 2), f(a, 3), f(a, 4)} : v3(ENTITY::GET_ENTITY_COORDS(p, true)) + V3{0, 0, 0.5f};
+        V3 d = t - o;
+        reply(id, "ok", raycast(o, t + d * (2.0f / len(d)), a.size() > 5 ? n(a, 5) : -1, a.size() > 6 ? n(a, 6) : 7));
     } else if (c == "ray_cam") {
         V3 o = v3(CAMERA::GET_GAMEPLAY_CAM_COORD());
         V3 d = dirFromRot(v3(CAMERA::GET_GAMEPLAY_CAM_ROT(2)));
-        reply(id, "ok", raycast(o, o + d * f(a, 1), a.size() > 2 ? n(a, 2) : -1));
+        reply(id, "ok", raycast(o, o + d * f(a, 1), a.size() > 2 ? n(a, 2) : -1, 7));
     } else if (c == "vehicles") {
         float r = f(a, 1);
         V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
@@ -407,6 +463,11 @@ void handle(long id, const std::vector<std::string>& a) {
         ENTITY::APPLY_FORCE_TO_ENTITY(e, a.size() > 5 ? n(a, 5) : 1, f(a, 2), f(a, 3), f(a, 4), 0, 0, 0, 0, false, true,
                                       true, false, true);
         reply(id, "ok", "vel=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(e))));
+    } else if (c == "delete") {
+        Entity e = n(a, 1);
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, true, true);
+        ENTITY::DELETE_ENTITY(&e);
+        reply(id, "ok", "");
     } else if (c == "entity") {
         Entity e = n(a, 1);
         reply(id, "ok", entityDesc(e) + " pos=" + fmtv(v3(ENTITY::GET_ENTITY_COORDS(e, true))) +
@@ -449,6 +510,9 @@ void handle(long id, const std::vector<std::string>& a) {
         reply(id, "ok", fmt("playing=%d", ENTITY::IS_ENTITY_PLAYING_ANIM(p, a.at(1).c_str(), a.at(2).c_str(), 3)));
     } else if (c == "native") {
         reply(id, "ok", callNative(a));
+    } else if (c == "reload") {
+        g_reload = true;
+        reply(id, "ok", "reloading");
     } else {
         reply(id, "err", "unknown command " + c);
     }
@@ -486,26 +550,6 @@ void pollCommands() {
     }
 }
 
-void scriptMain() {
-    g_trevor = MISC::GET_HASH_KEY("player_two");
-    g_michael = MISC::GET_HASH_KEY("player_zero");
-    g_franklin = MISC::GET_HASH_KEY("player_one");
-    reply(0, "evt", fmt("started frame=%d version=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion()));
-    for (;;) {
-        pollCommands();
-        for (size_t i = 0; i < g_tasks.size();) {
-            if (g_tasks[i].poll())
-                g_tasks.erase(g_tasks.begin() + static_cast<long>(i));
-            else
-                ++i;
-        }
-        driveTick();
-        if (!g_hud) HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
-        logTick();
-        WAIT(0);
-    }
-}
-
 void initChannel() {
     const char* dir = getenv("TREVORSWING_CTL");
     if (!dir) {
@@ -528,13 +572,37 @@ void initChannel() {
 
 }  // namespace
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) {
-        shv::load();
-        initChannel();
-        shv::scriptRegister(module, scriptMain);
-    } else if (reason == DLL_PROCESS_DETACH) {
-        shv::scriptUnregister(module);
+// Called by the TrevorSwing.asi stub from its script fiber.
+extern "C" __declspec(dllexport) void core_init() {
+    shv::load();
+    initChannel();
+    g_trevor = MISC::GET_HASH_KEY("player_two");
+    g_michael = MISC::GET_HASH_KEY("player_zero");
+    g_franklin = MISC::GET_HASH_KEY("player_one");
+    reply(0, "evt", fmt("started frame=%d version=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion()));
+}
+
+extern "C" __declspec(dllexport) int core_tick() {
+    pollCommands();
+    for (size_t i = 0; i < g_tasks.size();) {
+        if (g_tasks[i].poll())
+            g_tasks.erase(g_tasks.begin() + static_cast<long>(i));
+        else
+            ++i;
     }
-    return TRUE;
+    driveTick();
+    drawTick();
+    if (!g_hud) HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
+    logTick();
+    return g_reload;
+}
+
+extern "C" __declspec(dllexport) void core_shutdown() {
+    if (g_drive.mode != Mode::None) setRagdoll(true);
+    if (g_cam) {
+        CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
+        CAMERA::DESTROY_CAM(g_cam, false);
+    }
+    if (g_csv) fclose(g_csv);
+    fclose(g_out);
 }

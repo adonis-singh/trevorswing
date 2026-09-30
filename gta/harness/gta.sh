@@ -32,7 +32,8 @@ case "${1:-}" in
     : > "$ROOT/data/gta/ctl/out.txt"
     date +%s.%N > "$STATE/start_time"
     tmux new-session -d -s "$SESSION" -x 200 -y 50 \
-      "TREVORSWING_CTL='$ROOT/data/gta/ctl' $HOME/Games/run-gta5.sh 2>&1 | tee '$STATE/console.log'"
+      "TREVORSWING_CTL='$ROOT/data/gta/ctl' TREVORSWING_CORE='$ROOT/gta/plugin/build/TrevorSwingCore.dll' \
+       $HOME/Games/run-gta5.sh 2>&1 | tee '$STATE/console.log'"
     # The pane runs a pipeline; the gamescope process is the pane shell's child.
     for _ in $(seq 50); do
       pid=$(pgrep -u "$USER" -f '^gamescope --backend headless' -P "$(tmux display -p -t "$SESSION" '#{pane_pid}')" || true)
@@ -59,6 +60,11 @@ case "${1:-}" in
     ;;
   status)
     pid=$(gs_pid); kill -0 "$pid" && echo "running pid=$pid display=$(cat "$STATE/display") socket=$(cat "$STATE/socket")"
+    ;;
+  reload)
+    # Rebuild the plugin and hot-swap TrevorSwingCore.dll inside the running game.
+    make -s -C "$ROOT/gta/plugin"
+    python3 "$ROOT/gta/harness/gtactl.py" reload
     ;;
   pid) gs_pid ;;
   display) cat "$STATE/display" ;;
