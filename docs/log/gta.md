@@ -38,6 +38,29 @@
   held by gta-re at 21:35-21:50.
 - Lock: none held by gta.
 
+## 2026-10-01 00:30: voice4 and cal2; attach-cut restart, jolt J clusters (sessions voice4-20260930-234458, cal2-20260930-234204)
+
+- voice4 fall_swing (build with the hold lead, fall-task clear, rope contact):
+  - gta_drop_45m (mod on, no press): GTA ragdolls at 6.70 m, 22 m/s, and speaks the next frame (native voice2:
+    6.72 m). The impact ragdoll is back.
+  - legion_short: no launch. The web attach at frame 39 stops HIGH_FALL the same frame; the flag comes back at
+    frame 40 for 1.7 s. The host said one line only (lines counter), and the second window fingerprints as
+    HIGH_FALL (0.69; the host's own window 0.74), clips in `speech_clips/legion_short_*.wav`. The standing stop
+    test (voice2) stays silent after the stop, so this is GTA's restarted fall task queueing its own scream. Fix:
+    GTA's pain audio is off while the traversal drives Trevor (`Voice::entered/exited`); the traversal landing
+    grunt lifts the block first.
+  - legion_short and the demo_host ground swing drag Trevor along the ground (59 and 14 frames, in_air 0): the
+    stand-in swing has no ground exit. Left for port-swing (MSM2's rule is not recovered yet).
+  - The other runs as in voice3: all `fall swing swing_release gta`, 0 ragdoll frames while driven.
+- voice4 demo_host: the kick fix holds (no release clip in a swing). The phase check failed at 0.0227 on one frame
+  where the swing phase stepped 0.023. The status reads the clip time before this frame's set applies: on all
+  254 frames it equals last frame's swing_time exactly (error 0.0). The check now compares with last frame's
+  value at 0.001 (voice4 passes with 0.0; voice3's kick bug still fails with 0.1185).
+- cal2 impulse_cal: native 0.942 / 0.919 m/s (cal1 1.009 / 1.003). The cal1 best shape 8:0.9:1:0.3 gave
+  0.423 / 0.408 (cal1: 1.529). The host's J falls in two clusters, 680 and 1080 kg m/s, for the same flight, and
+  the peak follows J (680: 0.26-0.63 m/s, 1080: 1.1-3.1 m/s). GTA stops the ped over about two frames and the
+  touch is reported after one or two. Fix: the impulse waits until the loss stops. cal3 reruns the grid.
+
 ## 2026-10-01 00:05: voice3 fall runs, fixes; impulse calibration (sessions voice3-20260930-233147, cal1-20260930-233505)
 
 - voice3 fall_swing (`fall_voice.json` has the per-run timeline):
