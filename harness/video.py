@@ -24,7 +24,7 @@ from pathlib import Path
 
 import recording
 
-LATENCY_MS = 13.3  # dev/high_swings, calibrate(); see docs/log/msm2-harness.md
+LATENCY_MS = 18.4  # median of calibrate() over 8 sessions (13.3..29.8 ms); see docs/log/msm2-harness.md
 
 
 def clock_sync(ctl, n=9):

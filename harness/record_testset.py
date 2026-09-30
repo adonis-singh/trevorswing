@@ -5,6 +5,8 @@
                                  then swap it with data/recordings/testset/ and rewrite tests/testset.txt
   record_testset.py --dev NAME   record one session into data/recordings/dev/NAME (no swap), for tuning
   record_testset.py --check      exit 1 if the committed specs differ from those the current test set used
+  record_testset.py --loop       every 5 min: re-record the whole set if --check would exit 1 (runs in tmux
+                                 session harness-rec; log data/scratch/harness/testset.log)
 
 Every session is recorded with the union of the harness/hook/specs/testset/*.spec files committed at HEAD
 (msm2.merge_specs), merged once at the start of the run into testset.new/union.spec so every session has the
@@ -129,6 +131,31 @@ def main():
         write_union(union, sources)
         record_one(name, f"dev/{name}", union, sources)
         return
+    if sys.argv[1:2] == ["--loop"]:
+        loop()
+        return
+    record_set(sources)
+
+
+def loop(period=300):
+    """Re-record the whole set whenever the committed specs differ from the current set's. After a failed
+    run, wait until the committed specs change again before retrying."""
+    failed = None
+    while True:
+        sources = spec_sources()
+        if committed_specs_changed() and sources != failed:
+            print(f"{time.strftime('%H:%M:%S')} committed specs changed, recording the test set", flush=True)
+            try:
+                record_set(sources)
+                failed = None
+            except Exception as e:
+                failed = sources
+                print(f"{time.strftime('%H:%M:%S')} TEST SET RUN FAILED: {e!r}", flush=True)
+        time.sleep(period)
+
+
+def record_set(sources):
+    import evidence
     names = sorted(p.stem for p in SESSIONS.glob("*.json"))
     new, cur = REC / "testset.new", REC / "testset"
     shutil.rmtree(new, ignore_errors=True)
@@ -165,6 +192,8 @@ def main():
     for k, v in problems.items():
         if v:
             print(f"WARNING {k}: {v}")
+    for n in names:
+        evidence.evidence(cur / n)
 
 
 if __name__ == "__main__":
