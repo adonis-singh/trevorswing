@@ -303,8 +303,11 @@ struct MoverStepGame {
   bool gyro_setting;                 // game setting 0x26 or global 0x14c200750
 };
 
-// 0x3347250: false when mv.recenter is zero or the mover has no source config; aborts otherwise (unported).
-bool FollowCameraMover_Recenter(const FollowCameraMover& mv);
+// 0x3347250: false when mv.recenter is zero or the mover has no source config. Otherwise turns yaw / pitch
+// toward the recenter direction (in basis space) with AngleProfileStep at the source config's
+// ForceLookSettings rates, clears the request once both arrive, and returns true: Step then does nothing
+// else and the camera rotation is FollowCameraMover_Rotation (vf 0xb0).
+bool FollowCameraMover_Recenter(FollowCameraMover& mv, float dt, const CameraStickConfig* src_cfg);
 // vf 0x78 0x3345550: stick config refresh, stick sign/hold, stick speed (deg/s, FOV scaled) in rad/s,
 // FollowModifiers, the axis/mix blend toward mix_x/mix_y, TurnVel, Integrate; returns the rotation of vf 0xb0.
 Mat3 FollowCameraMover_Step(FollowCameraMover& mv, float dt, float fov, const MoverStepGame& g);

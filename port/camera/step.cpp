@@ -1,4 +1,5 @@
 // FollowCameraMover per-frame step pieces: stick config refresh (vf 0xa0 0x3343200).
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,20 +49,38 @@ void FollowCameraMover_RefreshStickConfig(FollowCameraMover& mv, const CameraSti
 namespace msm2::camera {
 using namespace detail;
 
-bool FollowCameraMover_Recenter(const FollowCameraMover& mv) {
+bool FollowCameraMover_Recenter(FollowCameraMover& mv, float dt, const CameraStickConfig* src_cfg) {
   const float zero = 0.0f;
+  const Vec3 r = mv.recenter;
   auto set = [&](float v) { return v < zero || v > zero; };
-  if (!set(mv.recenter.x) && !set(mv.recenter.y) && !set(mv.recenter.z)) return false;
-  if (!mv.src_cfg) return false;
-  std::fprintf(stderr, "FollowCameraMover_Recenter: recenter request (0x3347250) not ported\n");
-  std::abort();
+  if (!set(r.x) && !set(r.y) && !set(r.z)) return false;
+  if (!src_cfg) return false;
+  const float d2r = F(0x3c8efa35);
+  const float dec = d2r * src_cfg->ForceLookSettings.SpeedDecel;
+  const float vmax = d2r * src_cfg->ForceLookSettings.SpeedMax;
+  const float acc = d2r * src_cfg->ForceLookSettings.SpeedAccel;
+  const Mat3& b = mv.basis;
+  const float lx = (r.y * b.r[0].y + r.x * b.r[0].x) + r.z * b.r[0].z;
+  const float ly = (r.y * b.r[1].y + r.x * b.r[1].x) + r.z * b.r[1].z;
+  const float lz = (r.y * b.r[2].y + r.x * b.r[2].x) + r.z * b.r[2].z;
+  const float yaw_t = Atan2(lx, lz);
+  const float m = fmax_sse(fabs_bits(lz), fabs_bits(lx));
+  const float s = F(0x3f800000) / m;
+  const float a = lx * s, c = lz * s;
+  const float h = zero < m ? sqrt_ss(c * c + a * a) * m : zero;
+  const float pitch_t = -Atan2(ly, h);
+  mv.yaw = AngleProfileStep(mv.yaw, yaw_t, &mv.turn_vx, acc, dec, vmax, dt, zero, nullptr);
+  mv.pitch = AngleProfileStep(mv.pitch, pitch_t, &mv.turn_vy, acc, dec, vmax, dt, zero, nullptr);
+  auto wrapped = [](float d) {
+    const float k = std::floor(d * F(0x3e22f983) + F(0x3f000000));
+    return fabs_bits(d - k * F(0x40c90fdb));
+  };
+  if (!(wrapped(yaw_t - mv.yaw) > F(0x34000000)) && !(wrapped(pitch_t - mv.pitch) > F(0x34000000))) mv.recenter = Vec3{};
+  return true;
 }
 
 Mat3 FollowCameraMover_Step(FollowCameraMover& mv, float dt, float fov, const MoverStepGame& g) {
-  if (FollowCameraMover_Recenter(mv)) {
-    std::fprintf(stderr, "FollowCameraMover_Step: recenter path not ported\n");
-    std::abort();
-  }
+  if (FollowCameraMover_Recenter(mv, dt, g.src_cfg)) return FollowCameraMover_Rotation(mv);
   const float zero = 0.0f, one = F(0x3f800000);
   FollowCameraMover_RefreshStickConfig(mv, g.cfg);
   auto sign = [&](float v, uint8_t keep) -> uint8_t {

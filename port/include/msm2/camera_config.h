@@ -167,9 +167,13 @@ struct CameraStickConfig {
   uint8_t padaa[2];
   float MouseHorizontalSensitivityScale, MouseVerticalSensitivityScale;                         // +0xac
   uint8_t pad_b4[4];
-  uint8_t ForceLookSettings[0x18];  // +0xb8
+  struct {                          // +0xb8 ForceLookSettings (deg, deg/s): the recenter 0x3347250
+    uint8_t hdr[8];
+    float SpeedMax, SpeedAccel, SpeedDecel;
+    uint8_t pad[4];
+  } ForceLookSettings;
 };
-static_assert(sizeof(CameraStickConfig) == 0xd0);
+static_assert(sizeof(CameraStickConfig) == 0xd0 && offsetof(CameraStickConfig, ForceLookSettings.SpeedMax) == 0xc0);
 static_assert(offsetof(CameraStickConfig, MaxHorizontalSpeed) == 0x30 && offsetof(CameraStickConfig, AccelTime) == 0x40 &&
               offsetof(CameraStickConfig, HorizontalSpeedCurve) == 0x48 && offsetof(CameraStickConfig, TurnAccel) == 0x90 &&
               offsetof(CameraStickConfig, CardinalBias) == 0xa0 && offsetof(CameraStickConfig, RelativeToFOV) == 0xa8 &&
