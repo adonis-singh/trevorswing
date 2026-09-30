@@ -6,7 +6,8 @@ and airtime, the ported Fall CheckTransitions starts the swing. Runs:
   legion_drop  teleported 31 m above Legion Square, RT 0.8 s into the fall (side camera on Trevor)
   legion_high  59 m above, RT 1.6 s into the fall (GTA's own scream is adopted and cut at the web attach)
   roof_jump    runs off a Legion rooftop (found by a ray grid), RT 0.6 s after leaving the roof
-  heli_bail    jumps out of a hovering Maverick 69 m up, RT 1.0 s after leaving it
+  gta_drop_*   12 m and 45 m falls under GTA without a press (ragdoll hold, the voice driver's GTA-mode lines)
+  heli_bail    jumps out of a hovering Maverick 69 m up with a parachute (skydive), RT 1.0 s after leaving it
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV (fall_swing.csv,
 qpc_us per frame) are aligned through clock pairs; fall_compare.py builds the MSM2 side-by-side from them.
 """
@@ -162,7 +163,21 @@ def main() -> None:
         wait_airtime(0.6)
         runs["roof_jump"] = hold_rt("roof_jump", 2.0, False)
 
+        # GTA's own falls with the mod enabled and no press: the ragdoll hold and the voice driver's GTA-mode lines
+        for h in (12, 45):
+            send(f"tp {LX} {LY} {LZ + h} 200", 60)
+            mark(f"gta_drop_{h}m")
+            t = time.time()
+            while time.time() - t < 15:
+                s = parse(send("state"))
+                if s["in_air"] == "0" and s["falling"] == "0" and time.time() - t > 1:
+                    break
+                time.sleep(0.05)
+            frames(150)
+            mark(f"gta_drop_{h}m_end", status=parse(send("swing")))
+
         p = ped()
+        native("GIVE_WEAPON_TO_PED", "v", f"i:{p}", "u:4222310262", "i:1", "b:0", "b:1")  # GADGET_PARACHUTE
         send(f"tp {LX} {LY} {LZ + 69} 200", 60)
         veh = int(parse(send(f"spawn_vehicle maverick {LX} {LY} {LZ + 69} 200", 30))["vehicle"])
         native("SET_PED_INTO_VEHICLE", "v", f"i:{p}", f"i:{veh}", "i:-1")

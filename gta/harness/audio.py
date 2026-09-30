@@ -59,7 +59,8 @@ class Recorder:
 
     def __enter__(self):
         self.index = gta_sink_input()
-        self.proc = subprocess.Popen(["parecord", f"--monitor-stream={self.index}", "--file-format=wav",
+        # Without --latency-msec pulse delivers record data in ~2 s fragments and sample 0 cannot be timed.
+        self.proc = subprocess.Popen(["parecord", f"--monitor-stream={self.index}", "--file-format=wav", "--latency-msec=20",
                                       f"--rate={RATE}", f"--channels={CHANNELS}", "--format=s16le", str(self.path)])
         starts = []
         deadline = time.time() + 3

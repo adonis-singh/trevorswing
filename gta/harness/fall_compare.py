@@ -142,7 +142,7 @@ def main() -> None:
     ap.add_argument("session")
     ap.add_argument("--msm2", default=str(ROOT / "data/recordings/testset/high_swings"))
     a = ap.parse_args()
-    sdir = Path(a.session)
+    sdir = Path(a.session).resolve()
     m = msm2_side(Path(a.msm2), sdir / "msm2_high_swings.csv")
     g = gta_runs(sdir)
     res = {"msm2_high_swings": m["summary"], **{k: v["summary"] for k, v in g.items()}}

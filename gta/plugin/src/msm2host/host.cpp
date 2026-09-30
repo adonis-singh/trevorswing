@@ -71,7 +71,9 @@ void Host::enter(const float* velGta) {
     s.airTime = airTime_;
     fallHold_ = false;
     setRagdoll(p, false);
-    voice_.enter(p, s.pos);
+    // GTA's skydive task would keep driving the ped; its end hands the pose to GTA's fall task, the clips blend
+    // over that like any other fall.
+    if (PED::IS_PED_IN_PARACHUTE_FREE_FALL(p)) TASK::CLEAR_PED_TASKS(p);
     world_.beginFrame(s.pos, 150.0f, p);
     {
         GameMxcsr game;
@@ -99,7 +101,6 @@ void Host::exit(const char* why) {
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(headingOf(camF) - ENTITY::GET_ENTITY_HEADING(p));
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0, 1);
     cross_.reset();
-    voice_.exit();
     if (std::string(why) == "grounded") anim_.land(p);
     else anim_.stop(p);
     active_ = false;
@@ -114,7 +115,9 @@ void Host::tick(bool canEnter) {
     Ped p = player();
     Player pl = PLAYER::PLAYER_ID();
     float dt = MISC::GET_FRAME_TIME();
-    bool onFoot = PED::IS_PED_ON_FOOT(p) && !ENTITY::IS_ENTITY_DEAD(p, false);
+    bool dead = ENTITY::IS_ENTITY_DEAD(p, false);
+    bool freefall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
+    bool onFoot = (PED::IS_PED_ON_FOOT(p) || freefall) && !dead;
     bool aiming = PLAYER::IS_PLAYER_FREE_AIMING(pl);
     if (enabled && onFoot && !aiming) {
         PAD::DISABLE_CONTROL_ACTION(0, kInputAttack, true);
@@ -125,18 +128,27 @@ void Host::tick(bool canEnter) {
     last_.dt = dt;
 
     if (!active_) {
-        bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
+        bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || freefall;
         airTime_ = airborne ? airTime_ + dt : 0;
-        bool hold = enabled && canEnter && airborne && ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p) > kFallHoldFloor;
+        float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
+        bool hold = enabled && canEnter && airborne && height > kFallHoldFloor;
         if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
+        if (fallHold_ && !hold && airborne) voice_.holdReleased(p);
         fallHold_ = hold;
+        if (enabled && canEnter) {
+            GVec pos = g(ENTITY::GET_ENTITY_COORDS(p, true)), vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
+            voice_.frame(p, {pos.z, vel.z, height, airborne, false, airPrev_ && !airborne, false}, dt);
+        } else {
+            voice_.idle(p, dt);
+        }
+        airPrev_ = airborne;
         bool ready = enabled && canEnter && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
         if (ready && press) enter(nullptr);
         if (!active_) return;
     }
-    if (!onFoot) {
+    if (dead || PED::IS_PED_IN_ANY_VEHICLE(p, true)) {
         exit("not_on_foot");
         return;
     }
@@ -152,7 +164,12 @@ void Host::tick(bool canEnter) {
     }
     last_.out = o;
     if (anim_.load()) anim_.update(p, o.anim, dt);
-    voice_.frame(p, o, obs.pos, dt, world_.vehicles());
+    {
+        GVec pos = toGta(obs.pos), vel = toGta(o.vel);
+        float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
+        voice_.frame(p, {pos.z, vel.z, height, !o.grounded, o.line, o.grounded, true}, dt);
+        voice_.nearMiss(p, &pos.x, &vel.x, dt, world_.vehicles());
+    }
 
     GVec v = toGta((o.pos - obs.pos) * (1.0f / dt));
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
@@ -170,6 +187,7 @@ void Host::tick(bool canEnter) {
         GVec a = toGta(o.lineAnchor);
         GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, a.x, a.y, a.z, 255, 255, 255, 255);
     }
+    airPrev_ = !o.grounded;
     if (o.grounded) exit("grounded");
     else if (o.cancelled) exit("cancelled");
 }

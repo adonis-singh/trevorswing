@@ -25,6 +25,10 @@ namespace msm2host {
 namespace {
 
 constexpr float kRopeGravity = 9.81f;
+// The line catches over this time after the attach: the outward radial velocity removed per frame ramps from 0
+// to all of it, the line pays out meanwhile and the speed is kept (MSM2's swing start changes the velocity by
+// ~0.24 m/s per frame, a hard rope by the whole radial speed at once).
+constexpr float kCatchTime = 0.3f;
 constexpr float kFallGravity = 27.0f;      // HeroTraversalConfig StandardFallGravity
 constexpr float kTerminal = 55.0f;         // StandardFallTerminalVelocity
 constexpr float kJumpSpeed = 10.648f;      // sqrt(2 * 27 * 2.1): SingleJumpConfig HeightMax 2.1
@@ -158,6 +162,7 @@ private:
         swingTime_ = sat(msm2::Swing_ArcAngles(a, pos_, vel_, false).arc / 180.0f);
         lastArc_ = swingTime_ * 180.0f;
         kicked_ = false;
+        swingAge_ = 0;
         move_ = Move::Swing;
         air_.stateChanged(now_);
     }
@@ -217,10 +222,18 @@ private:
         Vec3 r = pos_ - a;
         float l = length(r);
         Vec3 n = r * (1.0f / l);
+        swingAge_ += dt;
+        float catchK = std::fmin(1.0f, swingAge_ / kCatchTime);
         if (l >= ropeLen_) {
             float radial = dot(vel_, n);
-            if (radial > 0) vel_ = vel_ - n * radial;
-            vel_ = vel_ - n * ((l - ropeLen_) / (5.0f * dt));
+            if (catchK < 1.0f) {
+                float speed = length(vel_);
+                if (radial > 0) vel_ = normalized(vel_ - n * (radial * catchK)) * speed;
+                ropeLen_ = l;
+            } else {
+                if (radial > 0) vel_ = vel_ - n * radial;
+                vel_ = vel_ - n * ((l - ropeLen_) / (5.0f * dt));
+            }
         }
         float arc = msm2::Swing_ArcAngles(a, pos_, vel_, false).arc;
         swingTime_ = std::fmin(1.0f, std::fmax(swingTime_ + 0.002f, sat(arc / 180.0f)));
@@ -333,7 +346,7 @@ private:
     int steps_ = 0;
     uint32_t buttons_ = 0;
     bool line_ = false, landed_ = false, kick_ = false, kicked_ = false, rightHand_ = true;
-    float ropeLen_ = 0, camYaw_ = 0, swingTime_ = 0, lastArc_ = 0, pullTime_ = 0;
+    float ropeLen_ = 0, camYaw_ = 0, swingTime_ = 0, lastArc_ = 0, pullTime_ = 0, swingAge_ = 0;
     int anchorEntity_ = 0;
     Vec3 anchorLocal_{};  // entity-local for vehicle anchors, world for static
     Cand pick_{};

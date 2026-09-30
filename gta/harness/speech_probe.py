@@ -4,7 +4,7 @@
 GTA's audio stream is recorded to $TS_SESSION_DIR/speech_probe.wav (audio.py) while:
 1. renders: each candidate line alone on Trevor standing: PLAY_PAIN ids, the WAVELOAD_PAIN_TREVOR fall contexts
    and TREVOR_NORMAL contexts (DurtyFree speeches.json); DOES_CONTEXT_EXIST_FOR_THIS_PED for each context
-2. native falls: GTA's own fall from 4-60 m above the LSIA tarmac, a 400 m skydive with a parachute, a heli bail
+2. native falls: GTA's own fall from 2-100 m above the LSIA tarmac (voice1 also had a 400 m skydive and a heli bail)
 3. near misses: Trevor driving past a parked car at 0.5 / 1 / 2 m gaps
 Every event is marked with the plugin's frame and qpc_us; the plugin CSV (speech_probe.csv) has the speech and
 fall flags per frame. speech_analyze.py turns the three into onsets and fingerprints.
@@ -24,10 +24,14 @@ send, parse = gtactl.send, gtactl.parse
 
 X, Y = -1336.0, -2434.0  # LSIA tarmac
 PARACHUTE = 0xFBAB5776
-PAINS = list(range(0, 13))
-PAIN_CONTEXTS = ["HIGH_FALL", "SUPER_HIGH_FALL", "DEATH_HIGH_LONG", "DEATH_HIGH_MEDIUM"]
+# Session voice1: PLAY_PAIN 0-2, 4-7, 11, 12 are silent on Trevor. Each render picks a random variation, so each
+# candidate is rendered about twice as often as it has variations (speeches.json counts).
+PAINS = [3, 8, 9, 10] * 4
+PAIN_CONTEXTS = ["HIGH_FALL"] * 10 + ["SUPER_HIGH_FALL"] * 7 + ["DEATH_HIGH_MEDIUM"] * 10 + ["DEATH_HIGH_LONG"] * 12
 TREVOR_CONTEXTS = ["NEAR_MISS_VEHICLE", "GET_UP_FROM_FALL", "GENERIC_SHOCKED_HIGH", "GENERIC_FRIGHTENED_HIGH",
-                   "GENERIC_CURSE_HIGH", "CRASH_GENERIC"]
+                   "GENERIC_CURSE_HIGH", "CRASH_GENERIC"] + ["GET_UP_FROM_FALL"] * 8
+DROPS = [(2, False), (3, False), (5, False), (6, False), (10, True), (12, True), (20, True), (25, True), (45, True),
+         (100, True)]
 events: list[dict] = []
 
 
@@ -99,7 +103,7 @@ def main() -> None:
     frames(60)
     p = ped()
     exists = {}
-    for c in PAIN_CONTEXTS + TREVOR_CONTEXTS:
+    for c in dict.fromkeys(PAIN_CONTEXTS + TREVOR_CONTEXTS):
         exists[c] = native("DOES_CONTEXT_EXIST_FOR_THIS_PED", "b", f"i:{p}", f"s:{c}", "b:0")
     print("context exists", exists)
     voice = native("GET_AMBIENT_VOICE_NAME_HASH", "x", f"i:{p}")
@@ -110,17 +114,17 @@ def main() -> None:
         mark("silence")
         frames(120)
         # 1. renders
-        for i in PAINS:
-            mark(f"pain_{i}", kind="pain", id=i)
+        for k, i in enumerate(PAINS):
+            mark(f"pain_{i}_{k}", kind="pain", id=i)
             native("PLAY_PAIN", "v", f"i:{p}", f"i:{i}", "i:0", "i:0")
             frames(210)
-        for c in PAIN_CONTEXTS:
-            mark(f"voice_{c}", kind="speech_with_voice", context=c, voice="WAVELOAD_PAIN_TREVOR")
+        for k, c in enumerate(PAIN_CONTEXTS):
+            mark(f"voice_{c}_{k}", kind="speech_with_voice", context=c, voice="WAVELOAD_PAIN_TREVOR")
             native("PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE", "v", f"i:{p}", f"s:{c}", "s:WAVELOAD_PAIN_TREVOR",
                    "s:SPEECH_PARAMS_FORCE", "b:0")
-            frames(270)
-        for c in TREVOR_CONTEXTS:
-            mark(f"speech_{c}", kind="speech", context=c)
+            frames(300 if c == "SUPER_HIGH_FALL" else 240)
+        for k, c in enumerate(TREVOR_CONTEXTS):
+            mark(f"speech_{c}_{k}", kind="speech", context=c)
             native("PLAY_PED_AMBIENT_SPEECH_NATIVE", "v", f"i:{p}", f"s:{c}", "s:SPEECH_PARAMS_FORCE_SHOUTED", "i:0")
             frames(240)
         # interruption: STOP_CURRENT_PLAYING_SPEECH 0.3 s into a long render
@@ -133,32 +137,14 @@ def main() -> None:
         native("STOP_CURRENT_PLAYING_AMBIENT_SPEECH", "v", f"i:{p}")
         frames(180)
 
-        # 2. native falls under GTA
-        for h, god in [(4, False), (8, False), (15, True), (30, True), (60, True)]:
+        # 2. native falls under GTA (no parachute)
+        for h, god in DROPS:
             drop(f"drop_{h}m", z0, h, god)
-        p = ped()
-        native("GIVE_WEAPON_TO_PED", "v", f"i:{p}", f"u:{PARACHUTE}", "i:1", "b:0", "b:1")
-        drop("skydive_400m", z0, 400, True, 60)
-        # heli bail at 250 m: Trevor in a hovering Maverick leaves it with the jump-out flag
-        p = ped()
-        native("GIVE_WEAPON_TO_PED", "v", f"i:{p}", f"u:{PARACHUTE}", "i:1", "b:0", "b:1")
-        send(f"tp {X} {Y} {z0 + 250} 90", 60)
-        veh = int(parse(send(f"spawn_vehicle maverick {X} {Y} {z0 + 250} 90", 30))["vehicle"])
-        native("SET_PED_INTO_VEHICLE", "v", f"i:{p}", f"i:{veh}", "i:-1")
-        native("SET_VEHICLE_ENGINE_ON", "v", f"i:{veh}", "b:1", "b:1", "b:0")
-        native("SET_HELI_BLADES_FULL_SPEED", "v", f"i:{veh}")
-        frames(60)
-        mark("heli_bail", height=250)
-        native("TASK_LEAVE_VEHICLE", "v", f"i:{p}", f"i:{veh}", "i:4160")
-        s = settle(60)
-        mark("heli_bail_settled", state=s)
-        send(f"delete {veh}")
-        frames(90)
 
         # 3. near misses: Trevor drives a Sultan at 25 m/s along +x past a parked Sultan
         send("god 1")
         for gap in (0.5, 1.0, 2.0):
-            parked = int(parse(send(f"spawn_vehicle sultan {X + 60} {Y + 2.0 + gap} {z0 + 0.5} 270", 30))["vehicle"])
+            parked = int(parse(send(f"spawn_vehicle sultan {X + 30} {Y + 2.0 + gap} {z0 + 0.5} 270", 30))["vehicle"])
             car = int(parse(send(f"spawn_vehicle sultan {X} {Y} {z0 + 0.5} 270", 30))["vehicle"])
             p = ped()
             native("SET_PED_INTO_VEHICLE", "v", f"i:{p}", f"i:{car}", "i:-1")

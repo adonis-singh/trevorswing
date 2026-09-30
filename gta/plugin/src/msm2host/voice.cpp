@@ -1,34 +1,37 @@
 #include "voice.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
-#include "coords.h"
 #include "natives.h"
 
 namespace msm2host {
 
 namespace {
 
-// PLAY_PAIN ids (audio damage reasons): 6 falling -> Trevor's HIGH_FALL, 7 super falling -> SUPER_HIGH_FALL
-// (WAVELOAD_PAIN_TREVOR), 5 post-fall grunt. Thresholds: GTA's fall task values (gta/NOTES.md "Trevor's voice").
-constexpr int kPainFalling = 6, kPainSuperFalling = 7, kPainLand = 5;
-constexpr float kScreamAirTime = 0.5f;  // s
-constexpr float kScreamDrop = 5.0f;     // m
-constexpr float kSuperDrop = 30.0f;     // m
-constexpr float kGruntDrop = 3.0f;      // m
-constexpr float kNearMissRange = 8.0f;  // m, vehicles tracked for a pass
-constexpr float kNearMissGap = 1.0f;    // m, closest distance from Trevor's origin to the vehicle's box
-constexpr float kNearMissSpeed = 8.0f;  // m/s relative
-constexpr float kNearMissCooldown = 5.0f;  // s
+// GTA's native falls, session voice1 (gta/NOTES.md "Trevor's voice"): ragdoll + line 12 frames into 8 m and 15 m
+// drops, none for 4 m; for 30-400 m drops 0.25-0.33 s before impact (6.4-8.4 m up at 20-34 m/s); the line ends
+// 22 frames after impact for the short drops; a 24-frame line 3 frames after a 4 m landing.
+constexpr float kShortDelay = 0.2f;
+constexpr float kShortMin = 6.0f, kShortMax = 20.0f;
+constexpr float kImpactLead = 0.3f;
+constexpr float kLandCut = 0.37f;
+constexpr float kGruntMin = 3.0f;
+constexpr float kPainUnblock = 1.0f;  // s after landing
+// PLAY_PAIN 6 and 7 are silent on Trevor; the WAVELOAD_PAIN_TREVOR contexts play (speech_probe renders).
+constexpr const char* kPainVoice = "WAVELOAD_PAIN_TREVOR";
+constexpr const char* kShortLine = "HIGH_FALL";
+constexpr const char* kLongLine = "SUPER_HIGH_FALL";
+constexpr int kGruntPain = 10;
+constexpr float kNearMissRange = 8.0f;
+constexpr float kNearMissGap = 1.0f;
+constexpr float kNearMissSpeed = 8.0f;
+constexpr float kNearMissCooldown = 5.0f;
 
-GVec g(const Vector3& v) { return {v.x, v.y, v.z}; }
-
-float boxGap(int veh, GVec p) {
+float boxGap(int veh, const float* p) {
     Vector3 mn{}, mx{};
     MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(veh), &mn, &mx);
-    GVec l = g(ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(veh, p.x, p.y, p.z));
+    Vector3 l = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(veh, p[0], p[1], p[2]);
     float dx = std::fmax(0.0f, std::fmax(mn.x - l.x, l.x - mx.x));
     float dy = std::fmax(0.0f, std::fmax(mn.y - l.y, l.y - mx.y));
     float dz = std::fmax(0.0f, std::fmax(mn.z - l.z, l.z - mx.z));
@@ -37,66 +40,84 @@ float boxGap(int veh, GVec p) {
 
 }  // namespace
 
-void Voice::enter(int ped, Vec3 pos) {
-    screaming_ = AUDIO::IS_ANY_SPEECH_PLAYING(ped);
-    topY_ = pos.y;
-    fallTime_ = 0;
-    passes_.clear();
-    if (screaming_) last_ = "adopted";
+void Voice::say(int ped, const char* context, const char* why) {
+    AUDIO::PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE(ped, context, kPainVoice, "SPEECH_PARAMS_FORCE", false);
+    speaking_ = fired_ = true;
+    ++lines;
+    last_ = why;
 }
 
-void Voice::stop(int ped) {
+void Voice::stop(int ped, const char* why) {
     AUDIO::STOP_CURRENT_PLAYING_SPEECH(ped);
     AUDIO::STOP_CURRENT_PLAYING_AMBIENT_SPEECH(ped);
-    screaming_ = false;
+    speaking_ = false;
+    cutIn_ = -1;
     ++stops;
+    last_ = why;
 }
 
-void Voice::frame(int ped, const Output& o, Vec3 pos, float dt, const std::vector<int>& vehicles) {
-    bool supported = o.line || o.vel.y >= 0;
-    float drop = topY_ - pos.y;
-    if (!supported) fallTime_ += dt;
-    if (screaming_ && (o.line || o.grounded)) {
-        stop(ped);
-        last_ = o.line ? "stop_attach" : "stop_land";
-    }
-    if (!screaming_ && !supported && !o.grounded && fallTime_ >= kScreamAirTime && drop >= kScreamDrop) {
-        float below = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(ped);
-        bool super = drop + below >= kSuperDrop;
-        AUDIO::PLAY_PAIN(ped, super ? kPainSuperFalling : kPainFalling, 0, 0);
-        screaming_ = true;
-        ++screams;
-        last_ = super ? "super_high_fall" : "high_fall";
-    }
-    if (o.grounded && drop >= kGruntDrop) {
-        AUDIO::PLAY_PAIN(ped, kPainLand, 0, 0);
-        ++grunts;
-        last_ = "land";
-    }
-    if (supported) {
-        topY_ = pos.y;
+void Voice::frame(int ped, const VoiceFrame& f, float dt) {
+    bool fall = f.airborne && !f.line && f.vz < 0;
+    if (!falling_ && fall) {
+        falling_ = true;
         fallTime_ = 0;
+        fired_ = false;
     }
-    nearMiss(ped, pos, o.vel, dt, vehicles);
+    if (!fall && !f.landed) {
+        falling_ = false;
+        startZ_ = f.z;  // support or rise: the next fall starts from here at the earliest
+    }
+    if (speaking_ && f.line) stop(ped, "stop_attach");
+    if (falling_) {
+        fallTime_ += dt;
+        float drop = startZ_ - (f.z - f.heightAbove);
+        if (!fired_ && drop >= kShortMin && drop <= kShortMax && fallTime_ >= kShortDelay) say(ped, kShortLine, "short_drop");
+        if (!fired_ && drop > kShortMax && f.heightAbove <= -f.vz * kImpactLead) say(ped, kLongLine, "long_drop");
+    }
+    if (f.landed) {
+        float drop = startZ_ - f.z;
+        if (speaking_) cutIn_ = kLandCut;
+        else if (f.hostLanding && !fired_ && drop >= kGruntMin && drop < kShortMin) {
+            AUDIO::PLAY_PAIN(ped, kGruntPain, 0, 0);
+            ++grunts;
+            last_ = "grunt";
+        }
+        if (painBlocked_) unblockIn_ = kPainUnblock;
+        falling_ = false;
+        startZ_ = f.z;
+    }
+    idle(ped, dt);
 }
 
-void Voice::nearMiss(int ped, Vec3 pos, Vec3 vel, float dt, const std::vector<int>& vehicles) {
+void Voice::idle(int ped, float dt) {
+    if (cutIn_ >= 0 && (cutIn_ -= dt) < 0) stop(ped, "stop_land");
+    if (unblockIn_ >= 0 && (unblockIn_ -= dt) < 0) {
+        AUDIO::DISABLE_PED_PAIN_AUDIO(ped, false);
+        painBlocked_ = false;
+    }
     sinceNearMiss_ += dt;
-    GVec p = toGta(pos), v = toGta(vel);
+}
+
+void Voice::holdReleased(int ped) {
+    if (!fired_) return;
+    AUDIO::DISABLE_PED_PAIN_AUDIO(ped, true);
+    painBlocked_ = true;
+}
+
+void Voice::nearMiss(int ped, const float* p, const float* v, float, const std::vector<int>& vehicles) {
     std::map<int, Pass> now;
     for (int veh : vehicles) {
         float gap = boxGap(veh, p);
         if (gap > kNearMissRange) continue;
-        GVec vv = g(ENTITY::GET_ENTITY_VELOCITY(veh));
-        float rel = std::hypot(v.x - vv.x, v.y - vv.y, v.z - vv.z);
+        Vector3 vv = ENTITY::GET_ENTITY_VELOCITY(veh);
+        float rel = std::sqrt((v[0] - vv.x) * (v[0] - vv.x) + (v[1] - vv.y) * (v[1] - vv.y) + (v[2] - vv.z) * (v[2] - vv.z));
         Pass pass = passes_.count(veh) ? passes_[veh] : Pass{};
         pass.touched = pass.touched || ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, veh);
         if (gap < pass.minGap) {
             pass.minGap = gap;
             pass.relSpeed = rel;
         }
-        // Closest approach passed: the gap grew again.
-        bool passed = gap > pass.minGap + 0.5f;
+        bool passed = gap > pass.minGap + 0.5f;  // closest approach is behind
         if (passed && !pass.touched && pass.minGap < kNearMissGap && pass.relSpeed >= kNearMissSpeed &&
             sinceNearMiss_ >= kNearMissCooldown && !AUDIO::IS_ANY_SPEECH_PLAYING(ped)) {
             AUDIO::PLAY_PED_AMBIENT_SPEECH_NATIVE(ped, "NEAR_MISS_VEHICLE", "SPEECH_PARAMS_FORCE_SHOUTED", 0);
@@ -110,14 +131,9 @@ void Voice::nearMiss(int ped, Vec3 pos, Vec3 vel, float dt, const std::vector<in
     passes_.swap(now);
 }
 
-void Voice::exit() {
-    screaming_ = false;
-    passes_.clear();
-}
-
 std::string Voice::status() const {
     char buf[160];
-    snprintf(buf, sizeof buf, "voice=%s screams=%d stops=%d grunts=%d near_misses=%d", last_.c_str(), screams, stops,
+    snprintf(buf, sizeof buf, "voice=%s lines=%d stops=%d grunts=%d near_misses=%d", last_.c_str(), lines, stops,
              grunts, nearMisses);
     return buf;
 }

@@ -59,6 +59,7 @@ private:
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
     float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)
     bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp kFallHoldFloor)
+    bool airPrev_ = false;  // airborne last frame (GTA's fall or the traversal)
     int cam_ = 0;
     int enters_ = 0, exits_ = 0;
     std::string lastExit_ = "none";
