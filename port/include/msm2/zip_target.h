@@ -138,8 +138,13 @@ struct StickQuery {
   float ang;   // angle of the stick from the camera forward (radians, signed)
 };
 
+// 0x1457950 (out, dir, cam, lim): dir turned into the cone of half-angle lim around the camera's XZ forward:
+// the forward rotated about row 1 of BasisFromDir(forward, up) by Sat(angle folded to 90 degrees * 2/pi) * lim,
+// signed by the side of dir.
+Vec3 StickCone(const Vec3& dir, const Mat4& cam, float lim);
+
 // 0x1148b20: web-zip aim direction. cam: camera matrix (camera vf16; the port uses ctx.cam), f1503f:
-// targeting +0x1503f. The +0x1503f branch (0x1457950) is not ported and traps.
+// targeting +0x1503f (branch 0x1457950: the stick direction clamped to 10 or 45 degrees around the camera).
 Vec3 Aim(const TargetingCtx& t, const Mat4& cam, const Mat4& hero, const StickQuery& stick, bool f1503f);
 
 }  // namespace msm2::zip

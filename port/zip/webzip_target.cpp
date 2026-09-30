@@ -2,6 +2,21 @@
 #include "msm2/zip_target.h"
 
 namespace msm2::zip {
+
+Vec3 StickCone(const Vec3& sd, const Mat4& cam, float lim) {
+  const XZ n = NormXZ_MaxZ0X(cam.r[2].x, cam.r[2].z);
+  const Vec3 f{float(n.x), 0.0f, float(n.z)};
+  const Mat3 fb = BasisFromDir(f, Vec3{0.0f, 1.0f, 0.0f});
+  auto eq = [](float x) { return !(x < 0.0f || x > 0.0f); };  // ucomiss + jne: unordered is equal
+  const bool fz = eq(f.x) && eq(f.y) && eq(f.z), dz = eq(sd.x) && eq(sd.y) && eq(sd.z);
+  float a = 0.0f;
+  if (!fz && !dz) a = AngleBetween(f, Norm(sd));
+  const sf fold = FloatFromBits(0x3fc90fdb) < a ? sf(FloatFromBits(0x40490fdb)) - a : sf(a);
+  const sf r = Sat(fold * FloatFromBits(0x3f22f983)) * lim;
+  const sf side = (sf(fb.r[0].y) * sd.y + sf(fb.r[0].x) * sd.x) + sf(fb.r[0].z) * sd.z;
+  return Rotate(f, AxisAngle(fb.r[1], float(side <= sf(0.0f) ? -r : r)));
+}
+
 Vec3 Aim(const TargetingCtx& t, const Mat4& cam, const Mat4& hero, const StickQuery& stick, bool f1503f) {
   const Vec3 fwd{cam.r[2].x, cam.r[2].y, cam.r[2].z};
   Mat3 B = BasisFromDirY(Vec3{0.0f, 1.0f, 0.0f}, fwd);
@@ -26,7 +41,10 @@ Vec3 Aim(const TargetingCtx& t, const Mat4& cam, const Mat4& hero, const StickQu
       ang = 0.0f < h ? 0.0f : FloatFromBits(0x40490fdb);
     }
   }
-  if (f1503f) __builtin_trap();
+  if (f1503f) {
+    const bool narrow = (t.f234 && t.f245) || (t.f241 && t.f244);
+    return StickCone(sd, cam, narrow ? FloatFromBits(0x3e32b8c2) : FloatFromBits(0x3f490fdb));
+  }
   float sign = 0.0f <= ang ? 1.0f : -1.0f;
   float deg = fabs_bits(ang) * FloatFromBits(0x42652ee0);
   float a = 0.0f;
