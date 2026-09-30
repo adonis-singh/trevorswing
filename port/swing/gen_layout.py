@@ -25,6 +25,7 @@ DRIVER = ("SwingDriver", 0x730, "Hero::HeroStateSwingLocal (vtable 0x545b290)", 
     (0x3b0, "SwingMotionGravityParams*", "gravity", "trk+0x4e8"),
     (0x3b8, "SwingAutoBreakParams*", "autobreak", "trk+0x548"),
     (0x3c0, "f32", "floor_offset", "trk FloorOffset scaled by assist"),
+    (0x3c8, "u64", "volume_obj", "0x1007ee0(actor position): volume object under the hero"),
     (0x3d4, "Mat4", "actor_xf", "actor transform copy; +0x3f4 forward row, +0x404 position P0"),
     (0x414, "Mat4", "cam_xf", "camera transform copy"),
     (0x454, "Vec3", "stick_dir", "world stick direction (horizontal)"),
@@ -47,7 +48,7 @@ DRIVER = ("SwingDriver", 0x730, "Hero::HeroStateSwingLocal (vtable 0x545b290)", 
     (0x510, "Vec3", "attach_b_prev", "world attach B, previous frame"),
     (0x51c, "Vec3", "pivot", "simulation pivot (world)"),
     (0x528, "Vec3", "pivot_local", "simulation pivot (local)"),
-    (0x534, "Vec3", "locked_pivot", "pivot locked for a pole swing"),
+    (0x534, "Vec3", "locked_pivot", "pivot locked during a loop-de-loop"),
     (0x540, "u8", "upswing_reached", ""),
     (0x548, "f32", "boost_speed", "engage boost target speed"),
     (0x54c, "f32", "boost_accel_tgt", ""),
@@ -91,9 +92,9 @@ DRIVER = ("SwingDriver", 0x730, "Hero::HeroStateSwingLocal (vtable 0x545b290)", 
     (0x650, "f32", "prev_arc", ""),
     (0x654, "f32", "tilt", ""),
     (0x658, "f32", "first_tilt", ""),
-    (0x65c, "Vec3", "pole_stick_ref", ""),
-    (0x668, "Vec3", "pole_stick", ""),
-    (0x674, "u8", "pole", "pole/loop swing active"),
+    (0x65c, "Vec3", "loop_stick_ref", ""),
+    (0x668, "Vec3", "loop_stick", ""),
+    (0x674, "u8", "loop", "loop-de-loop active (TransitionData flag 0x200, SwingLoopPerk)"),
     (0x675, "u8", "loop_done", ""),
     (0x678, "Vec3", "steer_base", "steering target base direction"),
     (0x684, "f32", "stick_ref", "stick reference angle"),
@@ -105,12 +106,25 @@ DRIVER = ("SwingDriver", 0x730, "Hero::HeroStateSwingLocal (vtable 0x545b290)", 
     (0x69c, "f32", "mode3_timer", ""),
     (0x6a0, "f32", "pull_back", "pull-back damping"),
     (0x6a4, "u8", "facing_mode", ""),
+    (0x6a5, "u8", "facing_mode_prev", "state value (0x3676910): previous value"),
+    (0x6a6, "u8", "facing_mode_flags", "state value time source: 2 0x34588b0, 4 [0xc10e6f8], 8 entity clock, else g_now"),
+    (0x6a8, "f32", "facing_mode_time", "time of the last set"),
+    (0x6ac, "u32", "facing_mode_handle", "entity handle for time source 8"),
+    (0x6b0, "u8", "anim_stage", "swing animation stage (state value): 0, 1 after 0x132c260, 2 after 0x132c230"),
+    (0x6b1, "u8", "anim_stage_prev", ""),
+    (0x6b2, "u8", "anim_stage_flags", ""),
+    (0x6b4, "f32", "anim_stage_time", ""),
+    (0x6b8, "u32", "anim_stage_handle", ""),
+    (0x6bc, "u32", "anim_hash", "animation request hash passed to 0x132c160"),
+    (0x6c0, "Mat4", "anim_xf", "actor_xf at the last animation request"),
     (0x70c, "u32", "stick_obj", "handle of an object that redirects the stick (0x29bd7b0, 0x145d140)"),
+    (0x71c, "f32", "volume_grav", "0x1468b90: max over the volumes the actor is in"),
     (0x720, "f32", "up_grav_scale", "upswing gravity scale"),
     (0x725, "u8", "first_step", "first sub-step flag"),
     (0x726, "u8", "impact_sent", ""),
     (0x72a, "u8", "far_below", "hero far below the ground under A"),
     (0x72c, "u8", "stick_turn", "stick turned relative to the camera (0x1457950) until the stick drops"),
+    (0x72f, "u8", "pitch_cat", "tangent pitch category 0..3 (0x133c7e0), 0xff before the first"),
 ])
 
 # Tuning blocks inside HeroTraversalTracker (docs/re/config.md). Each starts with an 8-byte vtable.
@@ -207,6 +221,9 @@ TRACKER = ("TraversalTracker", 0x780, "Hero::HeroTraversalTracker, bytes 0..0x78
     (0x76e, "u8", "flags76e", "bit 0x10 cleared when the swing enters mode 3"),
 ])
 SWINGCFG = ("HeroSwingConfig", 0x10a0, "0x107dd00(player): [[player+0x48] + (flag ? 0x618 : 0x5f8)]", [
+    (0x128, "f32", "PitchCat1", "tangent pitch (deg) thresholds of 0x133c7e0"),
+    (0x12c, "f32", "PitchCat2", ""),
+    (0x130, "f32", "PitchCat3", ""),
     (0x140, "f32", "SpeedInputMin", ""),
     (0x144, "f32", "SpeedInputMid", ""),
     (0x148, "f32", "SpeedInputMax", ""),
@@ -218,6 +235,10 @@ SWINGCFG = ("HeroSwingConfig", 0x10a0, "0x107dd00(player): [[player+0x48] + (fla
 MOVER = ("MoverStandard", 0x460, "HeroPointerCache+0xf8", [
     (0x16c, "Vec3", "contact_normal", ""),
     (0x1a8, "u8", "contact", ""),
+    (0x2d4, "Vec3", "pos", "0x350f0e0 GetVelocity: (pos - prev_pos - offset) / step_dt"),
+    (0x304, "Vec3", "offset", ""),
+    (0x3c4, "Vec3", "prev_pos", ""),
+    (0x44c, "f32", "step_dt", ""),
 ])
 CAMHINT = ("SwingCameraHint", 0x10, "HeroCameraManager+0x14c, written by Physics after 0.2 s in state", [
     (0x0, "Vec3", "dir", ""),
@@ -225,14 +246,25 @@ CAMHINT = ("SwingCameraHint", 0x10, "HeroCameraManager+0x14c, written by Physics
 ])
 
 PROC = ("SwingProcessor", 0x2f0, "0x119f3f0(driver): the state's processor", [
-    (0x2ed, "u8", "f2ed", "cleared by 0x1329790 when a pole swing ends"),
+    (0x1ac, "Vec3", "attach_local", "0x132a8c0 RefreshAttach: local attach point A"),
+    (0x204, "u32", "anim_req", "0x132c260: 0xd82aaf8c, 0x132c230: 0x9413ffd2"),
+    (0x208, "u32", "anim_req_arg", ""),
+    (0x244, "u8", "anim_req_set", ""),
+    (0x245, "u8", "anim_req_set2", ""),
+    (0x258, "u32", "anim_hash", "0x132c160(proc, hash, flags)"),
+    (0x2e1, "u8", "f2e1", ""),
+    (0x2e2, "u8", "f2e2", ""),
+    (0x2e5, "u8", "anim_flag0", "flags bit 0 (also set by 0x132c260/0x132c230)"),
+    (0x2e6, "u8", "anim_flag1", "flags bit 1"),
+    (0x2e7, "u8", "anim_flag2", "flags bit 2"),
+    (0x2ed, "u8", "f2ed", "cleared by 0x1329790 when a loop-de-loop ends"),
     (0x2ee, "u8", "f2ee", "set by 0x132c190 when a loop ends"),
 ])
 
 STRUCTS = [MOMENTUM, SPEED, TURN, GRAVITY, AUTOBREAK, DRAG, TRACKER, SWINGCFG, MOVER, CAMHINT, PROC, DRIVER]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
-          "i32": ("int32_t", 4), "ptr": ("void*", 8), "Vec3": ("Vec3", 12), "Vec4": ("Vec4", 16),
+          "i32": ("int32_t", 4), "u64": ("uint64_t", 8), "ptr": ("void*", 8), "Vec3": ("Vec3", 12), "Vec4": ("Vec4", 16),
           "Mat3": ("Mat3", 36), "Mat4": ("Mat4", 64)}
 
 

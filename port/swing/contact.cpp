@@ -42,7 +42,7 @@ Vec3 Swing_TangentVel(const SwingDriver& d, const SwingEnv& e, const Vec3& V, co
   Vec3 tgt = Swing_WorldAttachA(d);
   if (pivot)
     tgt = *pivot;
-  else if (d.pole && !d.loop_done && TimeInState(d, e) > 0.1f)
+  else if (d.loop && !d.loop_done && TimeInState(d, e) > 0.1f)
     tgt = d.locked_pivot;
   Vec3 draw = tgt - P;
   Vec3 dn = Norm(draw);
@@ -112,15 +112,15 @@ Vec3 Swing_ModeAndDamping(SwingDriver& d, SwingEnv& e, const Vec3& V, const Vec3
     bool timeUp = TimeInState(d, e) > 0.3f;
     bool late = arc > 190.0f;
     bool falling = 0.0f > V.y && arc > 105.0f;
-    if (d.pole && !d.loop_done) {
+    if (d.loop && !d.loop_done) {
       float sp = Len(V);
       float circ = Dist(A, ActorPosition(d)) * 6.2831855f;
       if (!(sp >= 0.1f) || (sp < 33.0f && circ / sp > 8.0f)) {
         e.proc->f2ed = 0;
-        d.pole = 0;
+        d.loop = 0;
       }
     }
-    if (arc > 179.5f && d.pole) {
+    if (arc > 179.5f && d.loop) {
       float cap = fmin_sse(fmax_sse(d.hspeed_cap + 5.0f, 70.0f), fmax_sse(d.hspeed_cap, 80.0f));
       d.hspeed_cap = cap;
       d.hspeed_cap_full = cap;
@@ -136,7 +136,7 @@ Vec3 Swing_ModeAndDamping(SwingDriver& d, SwingEnv& e, const Vec3& V, const Vec3
       e.proc->f2ee = 1;
     }
   }
-  if (d.pole && !d.loop_done) return V;
+  if (d.loop && !d.loop_done) return V;
 
   float tgt = 0.0f;
   if (d.stick_mag > 0.01f && !(0.99f >= d.steer_enable)) {

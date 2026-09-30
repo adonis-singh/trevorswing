@@ -63,16 +63,16 @@ void Swing_UpdateInputAndConfig(SwingDriver& d, SwingEnv& e, SwingInputWorld& w,
     TrackerStick(trk, w, &d.stick_dir);
   }
 
-  if (d.pole && !d.loop_done) {
-    const Vec3& ref = d.pole_stick_ref;
-    d.pole_stick = ref;
+  if (d.loop && !d.loop_done) {
+    const Vec3& ref = d.loop_stick_ref;
+    d.loop_stick = ref;
     float ang = AngleBetween(d.stick_dir, ref) * 57.295776f;
     if (ang > 0.5f) {
       float c = ref.z * d.stick_dir.x - d.stick_dir.z * ref.x;
       float sign = 0.0f <= c ? 0.017453292f : -0.017453292f;
       float rad = sign * fmin_sse(fmax_sse(ang, 0.0f), 12.0f);
-      d.pole_stick = Rotate(ref, AxisAngle(Vec3{0.0f, 1.0f, 0.0f}, rad));
-      d.stick_dir = d.pole_stick;
+      d.loop_stick = Rotate(ref, AxisAngle(Vec3{0.0f, 1.0f, 0.0f}, rad));
+      d.stick_dir = d.loop_stick;
     }
     d.stick_mag = 1.0f;
   }

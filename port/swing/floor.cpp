@@ -142,7 +142,7 @@ Vec3 Swing_SwingFloor(SwingDriver& d, const Vec3& V, const Vec3& P, const Vec3& 
   float F = d.floor_h == -1e30f ? bot : d.floor_h;
   float w = 1.0f - Sat((arc - 150.0f) * 0.05f);
   d.floor_h = F;
-  if (d.pole) {
+  if (d.loop) {
     bool reset;
     if (d.mode == 2) {
       w = 0.0f;

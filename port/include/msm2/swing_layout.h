@@ -130,7 +130,11 @@ struct TraversalTracker {  // 0x780 bytes, Hero::HeroTraversalTracker, bytes 0..
   uint8_t pad_76f[0x11];
 };
 struct HeroSwingConfig {  // 0x10a0 bytes, 0x107dd00(player): [[player+0x48] + (flag ? 0x618 : 0x5f8)]
-  uint8_t pad_0[0x140];
+  uint8_t pad_0[0x128];
+  float PitchCat1;  // +0x128 tangent pitch (deg) thresholds of 0x133c7e0
+  float PitchCat2;  // +0x12c
+  float PitchCat3;  // +0x130
+  uint8_t pad_134[0xc];
   float SpeedInputMin;  // +0x140
   float SpeedInputMid;  // +0x144
   float SpeedInputMax;  // +0x148
@@ -145,7 +149,15 @@ struct MoverStandard {  // 0x460 bytes, HeroPointerCache+0xf8
   Vec3 contact_normal;  // +0x16c
   uint8_t pad_178[0x30];
   uint8_t contact;  // +0x1a8
-  uint8_t pad_1a9[0x2b7];
+  uint8_t pad_1a9[0x12b];
+  Vec3 pos;  // +0x2d4 0x350f0e0 GetVelocity: (pos - prev_pos - offset) / step_dt
+  uint8_t pad_2e0[0x24];
+  Vec3 offset;  // +0x304
+  uint8_t pad_310[0xb4];
+  Vec3 prev_pos;  // +0x3c4
+  uint8_t pad_3d0[0x7c];
+  float step_dt;  // +0x44c
+  uint8_t pad_450[0x10];
 };
 struct SwingCameraHint {  // 0x10 bytes, HeroCameraManager+0x14c, written by Physics after 0.2 s in state
   Vec3 dir;  // +0x0
@@ -153,8 +165,25 @@ struct SwingCameraHint {  // 0x10 bytes, HeroCameraManager+0x14c, written by Phy
   uint8_t pad_d[0x3];
 };
 struct SwingProcessor {  // 0x2f0 bytes, 0x119f3f0(driver): the state's processor
-  uint8_t pad_0[0x2ed];
-  uint8_t f2ed;  // +0x2ed cleared by 0x1329790 when a pole swing ends
+  uint8_t pad_0[0x1ac];
+  Vec3 attach_local;  // +0x1ac 0x132a8c0 RefreshAttach: local attach point A
+  uint8_t pad_1b8[0x4c];
+  uint32_t anim_req;  // +0x204 0x132c260: 0xd82aaf8c, 0x132c230: 0x9413ffd2
+  uint32_t anim_req_arg;  // +0x208
+  uint8_t pad_20c[0x38];
+  uint8_t anim_req_set;  // +0x244
+  uint8_t anim_req_set2;  // +0x245
+  uint8_t pad_246[0x12];
+  uint32_t anim_hash;  // +0x258 0x132c160(proc, hash, flags)
+  uint8_t pad_25c[0x85];
+  uint8_t f2e1;  // +0x2e1
+  uint8_t f2e2;  // +0x2e2
+  uint8_t pad_2e3[0x2];
+  uint8_t anim_flag0;  // +0x2e5 flags bit 0 (also set by 0x132c260/0x132c230)
+  uint8_t anim_flag1;  // +0x2e6 flags bit 1
+  uint8_t anim_flag2;  // +0x2e7 flags bit 2
+  uint8_t pad_2e8[0x5];
+  uint8_t f2ed;  // +0x2ed cleared by 0x1329790 when a loop-de-loop ends
   uint8_t f2ee;  // +0x2ee set by 0x132c190 when a loop ends
   uint8_t pad_2ef[0x1];
 };
@@ -176,7 +205,9 @@ struct SwingDriver {  // 0x730 bytes, Hero::HeroStateSwingLocal (vtable 0x545b29
   SwingMotionGravityParams* gravity;  // +0x3b0 trk+0x4e8
   SwingAutoBreakParams* autobreak;  // +0x3b8 trk+0x548
   float floor_offset;  // +0x3c0 trk FloorOffset scaled by assist
-  uint8_t pad_3c4[0x10];
+  uint8_t pad_3c4[0x4];
+  uint64_t volume_obj;  // +0x3c8 0x1007ee0(actor position): volume object under the hero
+  uint8_t pad_3d0[0x4];
   Mat4 actor_xf;  // +0x3d4 actor transform copy; +0x3f4 forward row, +0x404 position P0
   Mat4 cam_xf;  // +0x414 camera transform copy
   Vec3 stick_dir;  // +0x454 world stick direction (horizontal)
@@ -200,7 +231,7 @@ struct SwingDriver {  // 0x730 bytes, Hero::HeroStateSwingLocal (vtable 0x545b29
   Vec3 attach_b_prev;  // +0x510 world attach B, previous frame
   Vec3 pivot;  // +0x51c simulation pivot (world)
   Vec3 pivot_local;  // +0x528 simulation pivot (local)
-  Vec3 locked_pivot;  // +0x534 pivot locked for a pole swing
+  Vec3 locked_pivot;  // +0x534 pivot locked during a loop-de-loop
   uint8_t upswing_reached;  // +0x540
   uint8_t pad_541[0x7];
   float boost_speed;  // +0x548 engage boost target speed
@@ -251,9 +282,9 @@ struct SwingDriver {  // 0x730 bytes, Hero::HeroStateSwingLocal (vtable 0x545b29
   float prev_arc;  // +0x650
   float tilt;  // +0x654
   float first_tilt;  // +0x658
-  Vec3 pole_stick_ref;  // +0x65c
-  Vec3 pole_stick;  // +0x668
-  uint8_t pole;  // +0x674 pole/loop swing active
+  Vec3 loop_stick_ref;  // +0x65c
+  Vec3 loop_stick;  // +0x668
+  uint8_t loop;  // +0x674 loop-de-loop active (TransitionData flag 0x200, SwingLoopPerk)
   uint8_t loop_done;  // +0x675
   uint8_t pad_676[0x2];
   Vec3 steer_base;  // +0x678 steering target base direction
@@ -266,9 +297,23 @@ struct SwingDriver {  // 0x730 bytes, Hero::HeroStateSwingLocal (vtable 0x545b29
   float mode3_timer;  // +0x69c
   float pull_back;  // +0x6a0 pull-back damping
   uint8_t facing_mode;  // +0x6a4
-  uint8_t pad_6a5[0x67];
+  uint8_t facing_mode_prev;  // +0x6a5 state value (0x3676910): previous value
+  uint8_t facing_mode_flags;  // +0x6a6 state value time source: 2 0x34588b0, 4 [0xc10e6f8], 8 entity clock, else g_now
+  uint8_t pad_6a7[0x1];
+  float facing_mode_time;  // +0x6a8 time of the last set
+  uint32_t facing_mode_handle;  // +0x6ac entity handle for time source 8
+  uint8_t anim_stage;  // +0x6b0 swing animation stage (state value): 0, 1 after 0x132c260, 2 after 0x132c230
+  uint8_t anim_stage_prev;  // +0x6b1
+  uint8_t anim_stage_flags;  // +0x6b2
+  uint8_t pad_6b3[0x1];
+  float anim_stage_time;  // +0x6b4
+  uint32_t anim_stage_handle;  // +0x6b8
+  uint32_t anim_hash;  // +0x6bc animation request hash passed to 0x132c160
+  Mat4 anim_xf;  // +0x6c0 actor_xf at the last animation request
+  uint8_t pad_700[0xc];
   uint32_t stick_obj;  // +0x70c handle of an object that redirects the stick (0x29bd7b0, 0x145d140)
-  uint8_t pad_710[0x10];
+  uint8_t pad_710[0xc];
+  float volume_grav;  // +0x71c 0x1468b90: max over the volumes the actor is in
   float up_grav_scale;  // +0x720 upswing gravity scale
   uint8_t pad_724[0x1];
   uint8_t first_step;  // +0x725 first sub-step flag
@@ -277,7 +322,8 @@ struct SwingDriver {  // 0x730 bytes, Hero::HeroStateSwingLocal (vtable 0x545b29
   uint8_t far_below;  // +0x72a hero far below the ground under A
   uint8_t pad_72b[0x1];
   uint8_t stick_turn;  // +0x72c stick turned relative to the camera (0x1457950) until the stick drops
-  uint8_t pad_72d[0x3];
+  uint8_t pad_72d[0x2];
+  uint8_t pitch_cat;  // +0x72f tangent pitch category 0..3 (0x133c7e0), 0xff before the first
 };
 #pragma pack(pop)
 
@@ -366,6 +412,9 @@ static_assert(offsetof(TraversalTracker, MomentumScale) == 0x574);
 static_assert(offsetof(TraversalTracker, drag) == 0x708);
 static_assert(offsetof(TraversalTracker, flags76e) == 0x76e);
 static_assert(sizeof(TraversalTracker) == 0x780);
+static_assert(offsetof(HeroSwingConfig, PitchCat1) == 0x128);
+static_assert(offsetof(HeroSwingConfig, PitchCat2) == 0x12c);
+static_assert(offsetof(HeroSwingConfig, PitchCat3) == 0x130);
 static_assert(offsetof(HeroSwingConfig, SpeedInputMin) == 0x140);
 static_assert(offsetof(HeroSwingConfig, SpeedInputMid) == 0x144);
 static_assert(offsetof(HeroSwingConfig, SpeedInputMax) == 0x148);
@@ -376,10 +425,25 @@ static_assert(offsetof(HeroSwingConfig, ZeroInputPivotScaleFinal) == 0x158);
 static_assert(sizeof(HeroSwingConfig) == 0x10a0);
 static_assert(offsetof(MoverStandard, contact_normal) == 0x16c);
 static_assert(offsetof(MoverStandard, contact) == 0x1a8);
+static_assert(offsetof(MoverStandard, pos) == 0x2d4);
+static_assert(offsetof(MoverStandard, offset) == 0x304);
+static_assert(offsetof(MoverStandard, prev_pos) == 0x3c4);
+static_assert(offsetof(MoverStandard, step_dt) == 0x44c);
 static_assert(sizeof(MoverStandard) == 0x460);
 static_assert(offsetof(SwingCameraHint, dir) == 0x0);
 static_assert(offsetof(SwingCameraHint, set) == 0xc);
 static_assert(sizeof(SwingCameraHint) == 0x10);
+static_assert(offsetof(SwingProcessor, attach_local) == 0x1ac);
+static_assert(offsetof(SwingProcessor, anim_req) == 0x204);
+static_assert(offsetof(SwingProcessor, anim_req_arg) == 0x208);
+static_assert(offsetof(SwingProcessor, anim_req_set) == 0x244);
+static_assert(offsetof(SwingProcessor, anim_req_set2) == 0x245);
+static_assert(offsetof(SwingProcessor, anim_hash) == 0x258);
+static_assert(offsetof(SwingProcessor, f2e1) == 0x2e1);
+static_assert(offsetof(SwingProcessor, f2e2) == 0x2e2);
+static_assert(offsetof(SwingProcessor, anim_flag0) == 0x2e5);
+static_assert(offsetof(SwingProcessor, anim_flag1) == 0x2e6);
+static_assert(offsetof(SwingProcessor, anim_flag2) == 0x2e7);
 static_assert(offsetof(SwingProcessor, f2ed) == 0x2ed);
 static_assert(offsetof(SwingProcessor, f2ee) == 0x2ee);
 static_assert(sizeof(SwingProcessor) == 0x2f0);
@@ -394,6 +458,7 @@ static_assert(offsetof(SwingDriver, drag) == 0x3a8);
 static_assert(offsetof(SwingDriver, gravity) == 0x3b0);
 static_assert(offsetof(SwingDriver, autobreak) == 0x3b8);
 static_assert(offsetof(SwingDriver, floor_offset) == 0x3c0);
+static_assert(offsetof(SwingDriver, volume_obj) == 0x3c8);
 static_assert(offsetof(SwingDriver, actor_xf) == 0x3d4);
 static_assert(offsetof(SwingDriver, cam_xf) == 0x414);
 static_assert(offsetof(SwingDriver, stick_dir) == 0x454);
@@ -460,9 +525,9 @@ static_assert(offsetof(SwingDriver, arc) == 0x64c);
 static_assert(offsetof(SwingDriver, prev_arc) == 0x650);
 static_assert(offsetof(SwingDriver, tilt) == 0x654);
 static_assert(offsetof(SwingDriver, first_tilt) == 0x658);
-static_assert(offsetof(SwingDriver, pole_stick_ref) == 0x65c);
-static_assert(offsetof(SwingDriver, pole_stick) == 0x668);
-static_assert(offsetof(SwingDriver, pole) == 0x674);
+static_assert(offsetof(SwingDriver, loop_stick_ref) == 0x65c);
+static_assert(offsetof(SwingDriver, loop_stick) == 0x668);
+static_assert(offsetof(SwingDriver, loop) == 0x674);
 static_assert(offsetof(SwingDriver, loop_done) == 0x675);
 static_assert(offsetof(SwingDriver, steer_base) == 0x678);
 static_assert(offsetof(SwingDriver, stick_ref) == 0x684);
@@ -474,12 +539,25 @@ static_assert(offsetof(SwingDriver, mode) == 0x698);
 static_assert(offsetof(SwingDriver, mode3_timer) == 0x69c);
 static_assert(offsetof(SwingDriver, pull_back) == 0x6a0);
 static_assert(offsetof(SwingDriver, facing_mode) == 0x6a4);
+static_assert(offsetof(SwingDriver, facing_mode_prev) == 0x6a5);
+static_assert(offsetof(SwingDriver, facing_mode_flags) == 0x6a6);
+static_assert(offsetof(SwingDriver, facing_mode_time) == 0x6a8);
+static_assert(offsetof(SwingDriver, facing_mode_handle) == 0x6ac);
+static_assert(offsetof(SwingDriver, anim_stage) == 0x6b0);
+static_assert(offsetof(SwingDriver, anim_stage_prev) == 0x6b1);
+static_assert(offsetof(SwingDriver, anim_stage_flags) == 0x6b2);
+static_assert(offsetof(SwingDriver, anim_stage_time) == 0x6b4);
+static_assert(offsetof(SwingDriver, anim_stage_handle) == 0x6b8);
+static_assert(offsetof(SwingDriver, anim_hash) == 0x6bc);
+static_assert(offsetof(SwingDriver, anim_xf) == 0x6c0);
 static_assert(offsetof(SwingDriver, stick_obj) == 0x70c);
+static_assert(offsetof(SwingDriver, volume_grav) == 0x71c);
 static_assert(offsetof(SwingDriver, up_grav_scale) == 0x720);
 static_assert(offsetof(SwingDriver, first_step) == 0x725);
 static_assert(offsetof(SwingDriver, impact_sent) == 0x726);
 static_assert(offsetof(SwingDriver, far_below) == 0x72a);
 static_assert(offsetof(SwingDriver, stick_turn) == 0x72c);
+static_assert(offsetof(SwingDriver, pitch_cat) == 0x72f);
 static_assert(sizeof(SwingDriver) == 0x730);
 
 }  // namespace msm2

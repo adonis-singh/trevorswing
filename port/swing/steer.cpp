@@ -133,7 +133,7 @@ Vec3 Swing_PivotShift(SwingDriver& d, SwingEnv& e, const Vec3& A, const Vec3& P,
   Vec3 D = A - P;
   float c = (D.y * N.y + D.x * N.x) + D.z * N.z;
   Vec3 proj = {(D.x - c * N.x) + P.x, (D.y - c * N.y) + P.y, (D.z - c * N.z) + P.z};
-  if (d.pole != 0 && d.loop_done == 0) {
+  if (d.loop != 0 && d.loop_done == 0) {
     const Vec3& L = d.locked_pivot;
     bool zero = eq_zf(0.0f, L.x) && eq_zf(0.0f, L.y) && eq_zf(0.0f, L.z);
     if (d.upswing_reached == 0 || zero) d.locked_pivot = proj;
@@ -143,7 +143,7 @@ Vec3 Swing_PivotShift(SwingDriver& d, SwingEnv& e, const Vec3& A, const Vec3& P,
   }
   Vec3 out = {(proj.x - A.x) * w + A.x, (proj.y - A.y) * w + A.y, (proj.z - A.z) * w + A.z};
   d.pivot_timer = d.pivot_timer + h;
-  if (d.pole != 0 && d.loop_done != 0) {
+  if (d.loop != 0 && d.loop_done != 0) {
     float k = Sat((d.pivot_timer - 0.05f) * 0.6896551f);
     const Vec3& L = d.locked_pivot;
     out = {(out.x - L.x) * k + L.x, (out.y - L.y) * k + L.y, (out.z - L.z) * k + L.z};
@@ -185,9 +185,9 @@ void Swing_Steering(SwingDriver& d, SwingEnv& e, Vec3& V, const Vec3& P, float h
     float k = 1.0f / sqrt_ss(z * z + x * x);
     Vh = {k * x, 0.0f, k * z};
   }
-  if (d.pole != 0 && !(S.z * Vh.z + S.x * Vh.x >= 0.0f)) S = -S;
+  if (d.loop != 0 && !(S.z * Vh.z + S.x * Vh.x >= 0.0f)) S = -S;
   bool right = S.x * Vh.z - S.z * Vh.x > 0.0f;
-  if (!(0.99f >= d.steer_enable) && !(Vh.z * d.stick_dir.z + Vh.x * d.stick_dir.x >= -0.707f) && d.pole == 0)
+  if (!(0.99f >= d.steer_enable) && !(Vh.z * d.stick_dir.z + Vh.x * d.stick_dir.x >= -0.707f) && d.loop == 0)
     return;
   if (d.mode == 3 && 0.02f > d.stick_mag) return;
   float ang = AngleBetween(Vh, S);

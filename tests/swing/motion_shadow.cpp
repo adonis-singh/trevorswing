@@ -161,7 +161,7 @@ MS void shadow_input(uint8_t* drv, float dt) {
   ts::MotionReplay r0 = ts::motion_replay();
   auto& trk = *env.trk;
   g_cover["input: stick_turn set"] += d.stick_turn != 0;
-  g_cover["input: pole && !loop_done"] += d.pole && !d.loop_done;
+  g_cover["input: loop && !loop_done"] += d.loop && !d.loop_done;
   g_cover["input: trk+0x76e & 0x20"] += (trk.flags76e & 0x20) != 0;
   g_cover["input: stick_obj != 0"] += d.stick_obj != 0;
   ReplayInputWorld world;

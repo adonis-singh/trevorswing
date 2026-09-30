@@ -14,7 +14,7 @@ Vec3 Swing_EngageBoost(SwingDriver& d, SwingEnv& e, const Vec3& V, const Vec3& T
 Vec3 Swing_SteerToTangent(SwingDriver& d, const Vec3& V, const Vec3& T, const Vec3& A, float h);
 
 // 0x1335f80 PivotShift(this, out, &A, &P, &U, &N, h): simulation pivot, A moved toward the plane through P
-// normal to N. Writes pivot_w, pivot_timer and, in a pole swing, locked_pivot.
+// normal to N. Writes pivot_w, pivot_timer and, in a loop-de-loop, locked_pivot.
 Vec3 Swing_PivotShift(SwingDriver& d, SwingEnv& e, const Vec3& A, const Vec3& P, const Vec3& U, const Vec3& N,
                       float h);
 

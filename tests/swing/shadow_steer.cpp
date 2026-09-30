@@ -128,15 +128,15 @@ MS float* shadow_pivot_shift(uint8_t* drv, float* out, const float* a, const flo
   };
   Vec3 near = {A0.x + 1.0f, A0.y + 1.0f, A0.z + 1.0f};
   variant("PivotShift/var", pre, 0, [](SwingDriver& d) { d.mode = 3; }, run(U0));
-  variant("PivotShift/var", pre, 0, [](SwingDriver& d) { d.pole = 1, d.loop_done = 0, d.upswing_reached = 0; }, run(U0));
+  variant("PivotShift/var", pre, 0, [](SwingDriver& d) { d.loop = 1, d.loop_done = 0, d.upswing_reached = 0; }, run(U0));
   variant("PivotShift/var", pre, 0,
-          [](SwingDriver& d) { d.pole = 1, d.loop_done = 0, d.upswing_reached = 1, d.locked_pivot = {0, 0, 0}; },
+          [](SwingDriver& d) { d.loop = 1, d.loop_done = 0, d.upswing_reached = 1, d.locked_pivot = {0, 0, 0}; },
           run(U0));
   variant("PivotShift/var", pre, 0,
-          [&](SwingDriver& d) { d.pole = 1, d.loop_done = 0, d.upswing_reached = 1, d.locked_pivot = near; },
+          [&](SwingDriver& d) { d.loop = 1, d.loop_done = 0, d.upswing_reached = 1, d.locked_pivot = near; },
           run(U0));
   variant("PivotShift/var", pre, 0,
-          [&](SwingDriver& d) { d.pole = 1, d.loop_done = 1, d.pivot_timer = 0.3f, d.locked_pivot = near; },
+          [&](SwingDriver& d) { d.loop = 1, d.loop_done = 1, d.pivot_timer = 0.3f, d.locked_pivot = near; },
           run(U0));
   variant("PivotShift/var", pre, 0, [](SwingDriver& d) { d.pivot_timer = 1.0f, d.turn_ang_vel = 1.5f; }, run(U0));
   variant("PivotShift/var", pre, 0, [](SwingDriver& d) { d.assist = 0.0f; }, run(U0));
@@ -185,9 +185,9 @@ MS void shadow_steering(uint8_t* drv, float* v, float* p, float h) {
   variant(n, pre, 0, flick(0.3f, 0.0f, 1.0f), run(V0));
   variant(n, pre, 0, [](SwingDriver& d) { d.tan_dir = -d.tan_dir; }, run(V0));
   variant(n, pre, 0, [](SwingDriver& d) { d.stick_ref = d.stick_angle - 1.5f; }, run(V0));
-  variant(n, pre, 0, [](SwingDriver& d) { d.pole = 1; }, run(V0));
+  variant(n, pre, 0, [](SwingDriver& d) { d.loop = 1; }, run(V0));
   variant(n, pre, 0, [&](SwingDriver& d) { d.stick_dir = back; }, run(V0));
-  variant(n, pre, 0, [&](SwingDriver& d) { d.stick_dir = back, d.steer_base = back, d.pole = 1; }, run(V0));
+  variant(n, pre, 0, [&](SwingDriver& d) { d.stick_dir = back, d.steer_base = back, d.loop = 1; }, run(V0));
   variant(n, pre, 0, [](SwingDriver& d) { d.mode = 3, d.stick_mag = 0.01f; }, run(V0));
   variant(n, pre, 0, [](SwingDriver& d) { d.mode = 3, d.stick_mag = 0.5f; }, run(V0));
   variant(n, pre, 0, [](SwingDriver& d) { d.stick_mag = 0.005f; }, run(V0));

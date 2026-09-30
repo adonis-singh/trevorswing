@@ -148,7 +148,7 @@ Vec3 Swing_Physics(SwingDriver& d, SwingEnv& e, float dt) {
     Q = Rotate(Q, q);
     T = Rotate(T, q);
     float reel = 0.0f;
-    if (d.pole != 0 && (d.loop_done != 0 || d.mode == 2)) reel = d.loop_done == 0 ? 10.0f : 5.0f;
+    if (d.loop != 0 && (d.loop_done != 0 || d.mode == 2)) reel = d.loop_done == 0 ? 10.0f : 5.0f;
     Vec3 R2 = {R.x - (Ln.x * reel) * h, R.y - (Ln.y * reel) * h, R.z - (reel * Ln.z) * h};
     Vec3 rl = Rotate({-L.x, -L.y, -L.z}, q);
     Vec3 Prot = {piv.x + rl.x, piv.y + rl.y, piv.z + rl.z};
@@ -196,7 +196,7 @@ Vec3 Swing_Physics(SwingDriver& d, SwingEnv& e, float dt) {
 
   if (TimeInState(d, e) > 0.2f) {
     float a = d.vel.x, b = d.vel.z;
-    if (d.pole != 0 && (!(d.arc >= 0.5f) || d.arc > 179.5f)) {
+    if (d.loop != 0 && (!(d.arc >= 0.5f) || d.arc > 179.5f)) {
       if (!(b * d.actor_xf.r[2].z + a * d.actor_xf.r[2].x >= -0.707f)) a = -a, b = -b;
     }
     float el = NegElev(disp);
