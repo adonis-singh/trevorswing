@@ -84,7 +84,8 @@ int main(int argc, char** argv) {
       camtest::eq_words(chk, ctx, want_ctx, "ctx", c.frame);
       check_result(chk, got, c);
     }
-    auto n_tf = camtest::nested(rec, rec.calls("mod_tfacing"));
+    auto tf_calls = rec.calls("mod_tfacing");
+    auto n_tf = camtest::nested(rec, tf_calls);
     for (auto& c : rec.calls("mod_tsettle")) {
       auto m = camtest::load<FollowModSettle>(c.pre_dump("mod"));
       auto ctx = camtest::load<FollowModCtx>(c.pre_dump("ctx"));
