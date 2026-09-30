@@ -9,6 +9,7 @@
 #include <string>
 
 #include "../math/pe.h"
+#include "msm2/zip.h"
 #include "msm2/zip_target.h"
 
 using namespace msm2;
@@ -34,6 +35,7 @@ struct Gen {
 };
 
 bool same(const Vec3& a, const Vec3& b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
 
 }  // namespace
 
@@ -68,5 +70,58 @@ int main() {
   }
   std::printf("zip_oracle_cone: %llu checks, %llu mismatches -> %s\n", (unsigned long long)N, (unsigned long long)bad,
               bad ? "FAIL" : "PASS");
-  return bad ? 1 : 0;
+  uint64_t fails = bad;
+
+  // 0x1380750(driver, Vec3* vel, float* rise, float* fall, float* ttp): hero position [[driver+0x10]]+0x30.
+  using Sling = MSABI void (*)(const zip::WebZipDrv*, Vec3*, float*, float*, float*);
+  const Sling sling = (Sling)exe.va(0x1380750);
+  const float scales[3] = {1.0f, 8.0f, 40.0f};
+  bad = 0;
+  for (uint64_t i = 0; i < N; i++) {
+    const float s = scales[i % 3];
+    alignas(16) float hero[16] = {};
+    const Vec3 pos = g.v();
+    hero[12] = pos.x * s, hero[13] = pos.y * s, hero[14] = pos.z * s;
+    const float* actor = hero;
+    zip::WebZipDrv d{};
+    const float** pa = &actor;
+    std::memcpy((uint8_t*)&d + 0x10, &pa, 8);
+    const Vec3 t = g.v(), vin = g.v();
+    d.target = {t.x * s, t.y * s, t.z * s};
+    d.dir = g.v();
+    d.vin = {vin.x * 30.0f, vin.y * 30.0f, vin.z * 30.0f};
+    Vec3 vel;
+    float rise, fall, ttp;
+    sling(&d, &vel, &rise, &fall, &ttp);
+    const zip::ExitResult r = zip::SlingExitVelocity(d, {hero[12], hero[13], hero[14]});
+    const bool ok = same(r.vel, vel) && bits(r.rise_gravity) == bits(rise) && bits(r.fall_gravity) == bits(fall) &&
+                    bits(r.ttp) == bits(ttp);
+    if (!ok && bad++ < 10)
+      std::printf("SlingExitVelocity mismatch %llu: got %08x %08x %08x %08x %08x %08x want %08x %08x %08x %08x %08x %08x\n",
+                  (unsigned long long)i, bits(r.vel.x), bits(r.vel.y), bits(r.vel.z), bits(r.rise_gravity),
+                  bits(r.fall_gravity), bits(r.ttp), bits(vel.x), bits(vel.y), bits(vel.z), bits(rise), bits(fall),
+                  bits(ttp));
+  }
+  std::printf("zip_oracle_sling: %llu checks, %llu mismatches -> %s\n", (unsigned long long)N, (unsigned long long)bad,
+              bad ? "FAIL" : "PASS");
+  fails += bad;
+
+  // 0x1392d20(zip type, tracker state, +0x315, +0x315 && +0x316), all small values and the wrap-around edges.
+  using Anim = MSABI uint32_t (*)(uint32_t, uint32_t, bool, bool);
+  const Anim anim = (Anim)exe.va(0x1392d20);
+  const uint32_t vals[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff};
+  uint64_t n = 0;
+  bad = 0;
+  for (uint32_t type : vals)
+    for (uint32_t st : vals)
+      for (int ab = 0; ab < 4; ab++) {
+        const uint32_t want = anim(type, st, ab & 1, ab >> 1), got = zip::JumpAnimId(type, st, ab & 1, ab >> 1);
+        n++;
+        if (got != want && bad++ < 10)
+          std::printf("JumpAnimId(%u, %u, %d, %d): got %08x want %08x\n", type, st, ab & 1, ab >> 1, got, want);
+      }
+  std::printf("zip_oracle_anim: %llu checks, %llu mismatches -> %s\n", (unsigned long long)n, (unsigned long long)bad,
+              bad ? "FAIL" : "PASS");
+  fails += bad;
+  return fails ? 1 : 0;
 }

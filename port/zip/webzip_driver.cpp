@@ -155,24 +155,26 @@ bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w)
 }
 
 ExitResult SlingExitVelocity(const WebZipDrv& d, const Vec3& p) {
-  const float dz = d.target.z - p.z, dx = d.target.x - p.x;
-  const float hd = float(LenXZ_MaxZX(dx, dz));
-  const float along = (d.dir.y * d.vin.y + d.dir.x * d.vin.x) + d.vin.z * d.dir.z;
-  const float S = fmax_sse(fmax_sse(fmin_sse(20.0f - along, 2.0f), 0.0f) + along, 14.0f);
-  const float H = (d.target.y - p.y) + 5.0f;
-  const float k = fmin_sse(fmax_sse((hd - 1.0f) * FloatFromBits(0x3e124925u), 0.0f), 1.0f);
-  const float T = fmin_sse(((5.0f - k * 5.0f) + hd + 3.0f) / S, 0.75f);
-  const float it = 1.0f / T;
+  const sf dz = sf(d.target.z) - p.z, dx = sf(d.target.x) - p.x;
+  const sf hd = LenXZ_MaxZX(dx, dz);
+  const sf dirx = d.dir.x, diry = d.dir.y, dirz = d.dir.z;
+  const sf along = (diry * d.vin.y + dirx * d.vin.x) + sf(d.vin.z) * dirz;
+  const sf S = fmax_sse(fmax_sse(fmin_sse(sf(20.0f) - along, sf(2.0f)), sf(0.0f)) + along, sf(14.0f));
+  const sf H = (sf(d.target.y) - p.y) + 5.0f;
+  const sf k = Sat((hd - 1.0f) * FloatFromBits(0x3e124925u));
+  const sf T = fmin_sse((((sf(5.0f) - k * 5.0f) + hd) + 3.0f) / S, sf(0.75f));
+  const sf it = sf(1.0f) / T;
+  const sf vy = (H + H) * it;
   ExitResult r{};
-  r.vel.y = (H + H) * it;
-  r.rise_gravity = r.vel.y * it;
+  r.vel.y = float(vy);
+  r.rise_gravity = float(vy * it);
   r.fall_gravity = 24.0f;
-  r.ttp = (1.0f - k) * FloatFromBits(0x3e4cccceu) + 0.1f;
-  const float q = d.dir.z * d.dir.z + d.dir.x * d.dir.x;
-  const bool small = q < FloatFromBits(0x26901d7du);
-  const float f = S / float(SqrtSS(q));
-  r.vel.x = small ? S : f * d.dir.x;
-  r.vel.z = small ? 0.0f : f * d.dir.z;
+  r.ttp = float((sf(1.0f) - k) * FloatFromBits(0x3e4cccceu) + 0.1f);
+  const sf q = dirz * dirz + dirx * dirx;
+  const bool small = q < sf(FloatFromBits(0x26901d7du));
+  const sf f = S / SqrtSS(q);
+  r.vel.x = float(small ? S : f * dirx);
+  r.vel.z = small ? 0.0f : float(f * dirz);
   r.lockout_set = true;
   return r;
 }
