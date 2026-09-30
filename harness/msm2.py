@@ -163,7 +163,8 @@ def start(extra=()):
     cmd = " ".join(["exec", str(REPO / "harness/run-msm2.sh"), *extra])
     sh("tmux", "new-session", "-d", "-s", SESSION, "-x", "200", "-y", "50", cmd)
     t = time.time()
-    (LOCK / "gamescope").write_text(f"{gamescope_pid()}\n")
+    # The pane process execs into gamescope, so its PID is our gamescope's PID from the start.
+    (LOCK / "gamescope").write_text(sh("tmux", "display", "-p", "-t", SESSION, "#{pane_pid}"))
     i = wait_info()
     print(f"started at {time.strftime('%H:%M:%S', time.localtime(t))}: {i}")
     return t
