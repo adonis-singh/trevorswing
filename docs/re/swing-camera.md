@@ -409,6 +409,45 @@ functions and their verification are listed in `docs/log/port-camera.md`.
   standard/wingsuit target `(0, 0, StandardFollowDistance)`. The frame's change of the base (minus the
   target's own change) is also subtracted from X, Y and Z so the total offset does not jump.
 
+### Airborne sub-state (sub-state 1): 0xf78a50, 0xf785d0, 0xf77ad0
+
+BaseOffset calls 0xf78a50(m, changed, dt) every time (no-op unless `m+0x41`), then 0xf77400 (in state 1
+the target comes from 0xf785d0(m, cam = m+0x8c, changed, dt)), then 0xf77ad0(m, changed, cam, dt) in
+state 1 unless wall-run idle (`m+0x42`); otherwise 0xf73890 releases the aim context handle `m+0x120` and,
+when wall-run idle with `m+0x1cf` set, 0x105f7f0(cm) is called; `m+0x1cf` is cleared on that path only.
+
+- **0xf78a50 directions.** snap = changed || `!m+0x300`. Target `+0x174` = component (handle `+0x114`)
+  `+0x104` (snap) or `+0x11c`, kept when any component is Inf/NaN; up `+0x15c` = component `+0x110` (same
+  rule). Query 0x9bf480 at the actor position: hit -> `+0x15c = (0,1,0)`, `+0x1c4 = d >= 0 ? max(d, 2) :
+  -1`; miss -> `+0x1c4 = -1`. `+0x1c8` = `+0x1c4` if > 0, else `+0x1c0` if > 0, else -1. When `+0x19c <
+  1e-4`: `+0x18c = target`, `+0x198 = 0`, and in state 1 the StateValue change time restarts (0x3676990).
+  `+0x1a0 = 10`. Unless snap: `+0x19c = MoveTowards(+0x19c, 1, 10, dt)`; then in state 1 with `!m+0x44`:
+  `+0x18c` and `+0x168` rotated by the velocity quaternion (0x35137d0 of handle `+0x10c`), `+0x18c =
+  RotateToward(+0x18c, target, &+0x198, -2, -30, pi/4, dt)`, `+0x180 = SlerpDir(+0x168, +0x18c, (1 -
+  cos(pi * +0x19c)) / 2)`. All other cases: `+0x168 = +0x18c = +0x180 = target`, `+0x198 = 0`, `+0x19c = 1`.
+- **0xf785d0 target.** Camera forward (row 2, or ∓row 1 when |y| > 0.98) and right (row 0) flattened to
+  XZ. `neg = !(fwd.z*dir.x - fwd.x*dir.z >= 0)` with dir = `+0x180`; angle = AngleBetween(fwd, dir) in
+  degrees; `side = Sat((right·dir + 1) / 2)`. Below 90 degrees `s = ease(Sat(±angle/180 + 0.5))` (minus
+  when neg); from 90: `t = max((angle - 90)/70, 0)`, `s = 0.075 ease(min(t, 1))` when neg, else `1 - 0.425
+  ease(powf(min(t, 1), 0.9))`, ease(x) = (1 - cos(pi x)) / 2. `+0x1a8` moves toward `max(up.y, 0)` at 2/s
+  (set on a change); weight = `ease(+0x1a8) * (s - side) + side`. `base_to = Slerp(A, cam[9] < 0 ? B : C,
+  Sat(|cam[9]|))` with A, B, C the air camera config vectors (0x107d200 of handle `+0x14`, +0x40 / +0x70 /
+  +0xa0); `base_to.x` = lerp(-x, x, weight).
+- **0xf77ad0 wall-run aim context.** Handle `+0x118` (looked up by type 0xb1f48c0 when stale): height
+  `+0x1a4` = its 0xf50bd0 when its `+0x88` is clear, state 1 and state time > 1.1 dt, else 1e30; `b0 =
+  Sat((max(height - actor.y, 0) - 4) / 8)`, 1 unless `+0x1ce` or when `+0x44`. Axis = XZ-normal of
+  `-dir.z, dir.x`; elevation e = -NegElev(up) degrees; distance = `+0x1c8` (20 when negative). Two
+  rotations of up (about the axis by 15 e/45 deg or toward the distance above 45 deg, then about Y) give a
+  direction, flattened and slerped by b0; a second direction from Y rotated by the distance about the axis
+  slerped with -dir tilted 5 deg. `+0x1ac` = ExpDecay toward `Sat((e - 30)/45)` at -0.6 (rising) or -1.3
+  (`+0x1bc` while `+0x1cd`); aim dir = SlerpDir of the two by `+0x1ac`. Gate `+0x1cf`: set when up.y > 0.5,
+  or when the yaw between up and the camera forward exceeds 45 degrees; otherwise return. Then with wt =
+  `m+0x44 ? 0 : Sat((state time - 0.25) / 0.41)`: a/b/c = `((K - K b0) Sat((e-30)/45) - L) wt + M` with
+  (K, L, M) = (770, 670, 800), (330, 270, 300), (840, 340, 400) (`+0x1b0` triple while `+0x1cd`). Unless
+  `+0x1cc`: the live aim context (handle `+0x120`, class 0xae74760) gets 0x9ad7c0(dir) and vf 0x80(a, b,
+  c); otherwise 0x105fce0(cm, &wt, 0, {dir, a, b, c, 0.5, 0, 0, 0, -1, 0.5, up.y > 0.7 ? 0.5 : -1, 0x6a,
+  "Aim Context Wall Run", 2}) creates one and its handle goes to `+0x120`.
+
 ### SwingCam::Update 0xf74650 itself (`SwingCam_Update`)
 
 - Returns at once when `!m+0x300 && !active`. Hero state classes: the state from 0x36742d0 (hero +0x50)
@@ -473,8 +512,9 @@ functions and their verification are listed in `docs/log/port-camera.md`.
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,
   section 5).
 - Mode selection 0xf7cd10 and override selection 0xf7d710 (replayed in the port).
-- 0xf785d0 / 0xf78a50 / 0xf77ad0 (airborne base offset), wingsuit branches (glide component queries),
-  easing 0x3114970, pitch clamp volume query 0x145e410.
+- Wingsuit branches (glide component queries), easing 0x3114970, pitch clamp volume query 0x145e410.
+- Airborne queries replayed in the port: 0x9bf480 (distance query at the actor position), 0xf50bd0,
+  0x35137d0 (velocity quaternion).
 - Deadzone / response processing that produces the right stick binding values.
 - Meaning of the three values sent through 0x1061260.
 - Where `FollowCameraUserSwing` (SharedHeroConfig `+0x168`) is selected and read.
