@@ -72,7 +72,7 @@ void Fan(TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, const Vec3& o, FanWor
     fl.zip_comp = t.f23c && w.HasZipComponent();
     return;
   }
-  const float len = t.f246 ? 128.0f : 150.0f;
+  const float len = t.f246 ? 150.0f : 128.0f;
   const Vec3& aim = t.aim;
   t.probe_ray = w.Ray(o, {len * aim.x + o.x, len * aim.y + o.y, len * aim.z + o.z});
   const Vec3 side = Norm({aim.z, 0.0f, neg(aim.x)});

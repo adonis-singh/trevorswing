@@ -109,6 +109,9 @@ void check_fan(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t
     chk.eq_u32((uint32_t)w.qi, (uint32_t)w.issued.size(), "queries issued", c.frame);
     chk.eq_bytes({(const uint8_t*)&t, sizeof t}, c.post_dump("tgt"), "targeting", c.frame);
     chk.eq_bytes({(const uint8_t*)&e, sizeof e}, c.post_dump("fb"), "fallback entry", c.frame);
+    // +0x15038..+0x1503a are not written by the fan; the pointer-called 0x114b750 / 0x114b8f0 and
+    // 0x114bd20 (from 0x11520c0) set them while the fan runs.
+    std::memcpy((uint8_t*)&fl + 0x18, c.post_dump("flags").data() + 0x18, 3);
     chk.eq_bytes({(const uint8_t*)&fl, sizeof fl}, c.post_dump("flags"), "flags", c.frame);
     n++;
   }
