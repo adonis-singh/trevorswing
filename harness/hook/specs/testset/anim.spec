@@ -102,7 +102,7 @@ hook anim_setvar 28cebc0
   callers 1328000-1330000 139caf0-139cf48
   pre  ret    rsp 8
   pre  regs
-# variable table write (graph+0x70, &value, hash r8d, type r9b); inlined SetVariable in 0x132d7d0 calls it directly
+# variable table write (graph+0x70, &value, hash r8d, type r9b), called by SetVariable and the other typed setters
 hook anim_varwrite 28d4340
   callers 1328000-1330000
   pre  ret    rsp 8

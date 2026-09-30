@@ -19,9 +19,10 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
   `jmp SetVariable`, returning to the hook's `ts_exit`) is dropped. Fix in `harness/hook/src/hooks.cpp`
   `ts_on_pre`: if `*ret == &ts_exit`, filter with the top shadow entry's `ret`. Until then the test skips the
   Bend SetVariable in sessions whose spec filters anim_setvar (reads the session's spec.spec).
-- `port/anim/vars.cpp` (graph variable table 0x28cebc0/0x28d4340/0x308def0) compiles but is not tested; the
-  caller filter now drops the SetVariable -> VarWrite calls, so its test needs a session without the filter
-  on anim_varwrite.
+- `port/anim/vars.cpp` (graph variable table 0x28cebc0/0x28d4340/0x308def0): test `anim_vars`
+  (tests/anim/vars_test.cpp) 287040 checks, 0 mismatches on `dev/anim2-swing_jump_chain` (1323 swing updates,
+  the last session recorded without `callers` on the table hooks). Entry flag bits 0/2 and byte 6 are shared
+  with the graph evaluator; only bit 1 is compared.
 - Blend rule checked: `anim/blend_rule_check.py` 0 mismatches over 140 swing requests (docs/anim.md 8.1/8.2).
 - Web-zip driver 0x139caf0 (vf35 of ZipToPointLaunch/Ground/Wall/WallCrack/Vent) and AirDive's DivePitch
   0x12d2800 ported (`port/anim/zip_anim.cpp`, `port/include/msm2/anim_zip.h`), hooks `anim_zip_vars` /
@@ -38,7 +39,7 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
   bakes `trevorswing@swingvar` (30 clips), `@intro` (85), `@flop` (40) into `data/anim/ycd/`; not yet in game.
 - Fall-to-swing handover: docs/anim.md section 8 (blend rule 8.1, entry sequence and trees 8.2, host needs
   8.3), blend times of the entry classes and the transitions into them from both animsets.
-- Part 3: body origin + web arm IK spec in docs/anim.md section 7. In game 23:20: baked swingvar/intro/flop
+- Part 3: body origin + web arm IK spec in docs/anim.md section 7. In game 23:15: baked swingvar/intro/flop
   clips play (48/48 shots), SET_IK_TARGET arm IK works on a held custom clip (`anim/ingame_ik.py`). The gta5
   lock is released and RageOpenV/newmods are removed.
 - Tools: `anim/tools/symx.py <start> <end> --reg rcx=p --take rva=1` symbolic executor for float code paths.
@@ -156,10 +157,17 @@ Earlier (clips route, done):
   timings, host rule for the GTA fall pose (previous instance without transitions -> word 14).
 - All test set sessions are Miles; the clips are Peter's. Harness `callers` tail-call issue in the Handoff.
 
-## 2026-09-30 23:25 — Zip and dive drivers ported, variants and arm IK checked in game
+## 2026-09-30 23:19 — Zip and dive drivers ported, variants and arm IK checked in game
 
 - `port/anim/zip_anim.cpp`: ZipAnimVars (0x139caf0) and DivePitch (0x12d2800); test `anim_zip` builds, waits
   for anim3 (queued). anim.spec: hooks anim_zip_vars (proc 0x580, actor, post regs) and anim_dive_pitch.
 - GTA session (gta5 lock, pack swing + swingvar + intro + flop): `anim/ingame_shots.py 3 <dict>/<clip>...` on 8
   baked clips, `anim_playing` 1 on 48/48 shots, sheets `data/screenshots/anim/<clip>_ingame.png`;
   `anim/ingame_ik.py` right arm IK to a 25 m target on a held clip, `data/screenshots/anim/ik_web_swing_rh_t50_l50.png`.
+
+## 2026-09-30 23:24 — Graph variable table verified
+
+- `anim_vars` (tests/anim/vars_test.cpp): replays each swing update's SetVariable / VarWrite calls on the
+  recorded hero table; 287040 checks, 0 mismatches (`dev/anim2-swing_jump_chain`). Fan-out: SetVar calls
+  SubGraphs::SetVar per subMask bit; the original resolves each handle (graph+0xcd4+4*slot, 0x29bd7b0) and calls
+  vf 0x70 only when it resolves (1 of 9 slots in the recording).

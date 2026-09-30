@@ -59,7 +59,8 @@ struct GraphVars {
   uint32_t subMask;    // graph+0xcd0; sub-graphs that receive the same write (vf 0x70)
 };
 
-// Sub-graph fan-out of SetVar (vf 0x70 on each sub-graph in subMask, lowest bit first).
+// Sub-graph fan-out of SetVar, called for each bit of subMask, lowest first. The original resolves the handle at
+// graph+0xcd4+4*slot (0x29bd7b0) and calls the sub-graph's vf 0x70 only when it resolves.
 struct SubGraphs {
   virtual void SetVar(int slot, uint32_t hash, float v) = 0;
 };
@@ -71,7 +72,7 @@ bool SetVar(GraphVars& g, SubGraphs& sub, uint32_t hash, float v);
 
 // Calls a driver makes on the hero graph (graph = [cache+0x50]) and the engine. Layer 0 is the base layer.
 struct AnimGraph {
-  virtual void SetVar(uint32_t hash, float v) = 0;        // 0x28cebc0 (also the inlined form in 0x132d7d0)
+  virtual void SetVar(uint32_t hash, float v) = 0;        // 0x28cebc0
   virtual float LayerTime(int layer) = 0;                 // 0x28cc750 phase*duration
   virtual float LayerDuration(int layer) = 0;             // 0x28cc330
   virtual float LayerPhase(int layer) = 0;                // 0x28cc7a0
