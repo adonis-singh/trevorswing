@@ -114,12 +114,45 @@ def lock_owner():
     return owner, float(t.split()[0])
 
 
+QUEUE = REPO / "data/locks/msm2.queue"
+QUEUE_STALE_S = 180
+
+
+def queue_ahead(owner):
+    """FIFO among waiters: refresh owner's ticket (data/locks/msm2.queue/<owner>: first-attempt time; its mtime
+    is the heartbeat), drop tickets not refreshed for QUEUE_STALE_S, return the owners queued before us."""
+    QUEUE.mkdir(parents=True, exist_ok=True)
+    me = QUEUE / owner
+    now = time.time()
+    first = float(me.read_text()) if me.exists() else now
+    tmp = QUEUE / f".{owner}.{os.getpid()}"
+    tmp.write_text(f"{first}\n")
+    os.replace(tmp, me)
+    ahead = []
+    for t in QUEUE.iterdir():
+        if t.name.startswith("."):
+            continue
+        if now - t.stat().st_mtime > QUEUE_STALE_S:
+            t.unlink(missing_ok=True)
+        elif (float(t.read_text()), t.name) < (first, owner):
+            ahead.append(t.name)
+    return ahead
+
+
 def try_lock(owner):
-    """Take the lock; False (with a message) if another owner holds a fresh one."""
+    """Take the lock; False (with a message) if another owner holds a fresh one or waited longer (FIFO:
+    every attempt keeps the owner's place in data/locks/msm2.queue; retry at least every 3 minutes)."""
     LOCK.parent.mkdir(parents=True, exist_ok=True)
+    ahead = queue_ahead(owner)
+    if ahead:
+        print(f"msm2 lock: waiting behind {ahead}")
+        return False
     try:
         LOCK.mkdir()
     except FileExistsError:
+        if not (LOCK / "owner").exists():  # another owner between mkdir and writing its owner file
+            print("msm2 lock is being taken")
+            return False
         age = time.time() - (LOCK / "owner").stat().st_mtime
         if age < STALE_S or game_running():
             print(f"msm2 lock held by {lock_owner()[0]} for {age / 60:.0f} min")
@@ -129,6 +162,7 @@ def try_lock(owner):
         LOCK.mkdir()
     now = time.time()
     (LOCK / "owner").write_text(f"{owner}\n{now:.0f} {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}\n")
+    (QUEUE / owner).unlink()
     print(f"msm2 lock taken by {owner}")
     return True
 
