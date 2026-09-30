@@ -32,9 +32,10 @@ class _Bin:
         return len(self.accessors) - 1
 
 
-def write_glb(path, skeleton, clip_name, fps, scale, rot, trans, joint_map, extras):
+def write_glb(path, skeleton, clip_name, fps, scale, rot, trans, joint_map, root_rot, root_trans, extras):
     """skeleton: model.Skeleton; scale/rot/trans: (F, Jc, 3|4) clip-local transforms; joint_map[c] = skeleton
-    index for clip joint c or -1 (unmapped joints are skipped)."""
+    index for clip joint c or -1 (unmapped joints are skipped); root_rot/root_trans: (F, 4|3) root motion,
+    animated on node "root_motion" (the last node), the parent of the skeleton roots."""
     b = _Bin()
     n = len(skeleton.names)
     nodes = []
@@ -45,10 +46,14 @@ def write_glb(path, skeleton, clip_name, fps, scale, rot, trans, joint_map, extr
         if p >= 0:
             nodes[p].setdefault("children", []).append(i)
     roots = [i for i, p in enumerate(skeleton.parents) if p < 0]
+    nodes.append({"name": "root_motion", "children": roots})
     ibm = b.add(skeleton.inv_bind.reshape(n, 16), "MAT4")
     frames = scale.shape[0]
     times = b.add(np.arange(frames, dtype=np.float32) / fps, "SCALAR", minmax=True)
     samplers, channels = [], []
+    for path_, data, t in (("translation", root_trans, "VEC3"), ("rotation", root_rot, "VEC4")):
+        samplers.append({"input": times, "output": b.add(data, t), "interpolation": "LINEAR"})
+        channels.append({"sampler": len(samplers) - 1, "target": {"node": n, "path": path_}})
     for c, j in enumerate(joint_map):
         if j < 0:
             continue
@@ -60,7 +65,7 @@ def write_glb(path, skeleton, clip_name, fps, scale, rot, trans, joint_map, extr
         b.blob.append(0)
     doc = {
         "asset": {"version": "2.0", "generator": "trevorswing assets/msm2lib/gltf.py"},
-        "scene": 0, "scenes": [{"nodes": roots}], "nodes": nodes,
+        "scene": 0, "scenes": [{"nodes": [n]}], "nodes": nodes,
         "skins": [{"joints": list(range(n)), "inverseBindMatrices": ibm, "skeleton": roots[0]}],
         "animations": [{"name": clip_name, "samplers": samplers, "channels": channels, "extras": extras}],
         "buffers": [{"byteLength": len(b.blob)}], "bufferViews": b.views, "accessors": b.accessors,

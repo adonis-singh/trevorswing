@@ -30,6 +30,7 @@ S_ELEMENTS = 0xD070D358
 S_HASHES = 0xA3B26640
 S_RESIDENT = 0x8A9598E1
 S_BULK = 0x02EA708A
+S_MOTION = 0xE08AA35F
 
 F_CODEC_BITPACK = 0x2011
 F_LOOP_FRAME = 0x20        # stream holds frame_count + 1 frames (wrap frame)
@@ -44,6 +45,7 @@ class AnimClip:
         dat1_size = struct.unpack_from("<I", body, 8)[0]
         d = body[:dat1_size]
         _, secs = read_dat1_sections(d)
+        self._dat1, self._secs = d, secs
         o, _ = secs[S_BUILT]
         h = struct.unpack_from("<24I", d, o)
         self.flags = h[2]
@@ -127,6 +129,31 @@ class AnimClip:
         np.add.at(poses, (slice(None), (self.offsets // 4).astype(np.int64)), vals)
         poses = (poses.astype(np.int64) & 0xFFFFFFFF).astype(np.uint32).view(np.int32).astype(np.int64)
         return poses.reshape(self.stream_frames, self.joint_count, 12)
+
+    def root_motion(self):
+        """Root (entity) motion track from section 0xE08AA35F, relative to the clip start, or None for
+        in-place clips (record count 0). Port of 0x28b9150 (16-byte record variant, one track).
+        Header: u8 packing (0 = 16-byte records), u8 track flags (1 = scalar channel, 4 = second track),
+        u16 record count (frame_count, +1 for loop clips), i32 at +0x3c = extra offset; records at
+        0x7c + offset: i16 quat xyzw * 2^-15, i16 translation * 2^-byte14, i8 scalar at byte 15
+        (value * 2/255 + 1/255). Returns rot (N,4) xyzw, trans (N,3), scalar (N,) or None."""
+        o = self._secs.get(S_MOTION)
+        if o is None:
+            return None
+        o = o[0]
+        d = self._dat1
+        packing, tflags, n = struct.unpack_from("<BBH", d, o)
+        if n == 0:
+            return None
+        assert packing == 0, "32-byte float motion records not ported"
+        assert not tflags & 4, "second motion track not ported"
+        start = o + 0x7c + struct.unpack_from("<i", d, o + 0x3c)[0]
+        rec = np.frombuffer(d, np.uint8, n * 16, start).reshape(n, 16)
+        v = rec[:, :14].copy().view("<i2").astype(np.float64)
+        rot = v[:, 0:4] / 32768.0
+        trans = v[:, 4:7] * np.exp2(-rec[:, 14:15].astype(np.float64))
+        scalar = rec[:, 15].view(np.int8) * (2.0 / 255.0) + (1.0 / 255.0) if tflags & 1 else None
+        return rot, trans, scalar
 
     def local_transforms(self):
         """scale (F,J,3), quat xyzw (F,J,4), translation (F,J,3) as float64 local joint transforms."""

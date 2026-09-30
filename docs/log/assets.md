@@ -77,5 +77,19 @@ Python venv: `data/venv` (lz4, numpy, matplotlib, pygltflib). Community tools cl
   webzip_tohandplant_fwd_short, handplant_kong_tocrouch_fwd_1m_land, air_toland (Peter); web_swing_rh_a,
   web_swing_release_mid, web_zip_fwd (Miles). Poses read correctly (arms up the web line in zip, body along
   the arc in swing).
-- Not decoded: root motion (clip section 0xE08AA35F; clip joint `a_body` translation is constant), frame
-  remap codec (flag 0x10000, not used by any traversal clip).
+- Not decoded: frame remap codec (flag 0x10000, not used by any traversal clip).
+- Root motion: `AnimClip.root_motion()` ports 0x28b9150 (reader of clip section 0xE08AA35F, pointer at
+  clip+0x68 set in 0x28b6a50; caller 0x28b7920). 0x7c-byte header (u8 packing, u8 track flags, u16 count,
+  end transforms), then per frame 16 bytes: i16 quat xyzw * 2^-15, i16 translation * 2^-byte14, i8 scalar.
+  All traversal clips use the 16-byte single-track variant; record count is 0 (in place), frame_count,
+  or frame_count+1 for loop clips (asserted equal to the pose stream length in the export; no failures).
+  Peter: 254 of 727 exported clips move. Authored travel (+Z forward, Y up): web_swing_rh_a 60 m forward
+  in 6 s along an exact 30 m radius semicircle (web length 30 m, 180 deg), web_swing_fwd 60 m with an
+  asymmetric arc, web_zip_fwd 34.7 m forward / 17.1 m down, web_swing_release_mid 27 m down in 2.67 s,
+  web_swing_kick_rh 20.5 m in 0.57 s, webzip_tohandplant_fwd_short 10 m in 0.33 s, air_toland 2.77 m down.
+  (Correction to the earlier note: clip joint order is not skeleton order; `a_body` carries the in-place
+  body offset, 1.1-1.9 m high, and moves.)
+- Exports now include root motion: .glb node `root_motion` (parent of the skeleton roots), npz
+  `root_rot`/`root_trans`, JSON `root_motion`, index.tsv end displacement. `verify_glb.py` compares
+  world-space heads: Peter 7 clips max 4.4e-05 m (root travel up to 60 m), Miles 3 clips max 9.2e-06 m.
+  Renders gained a root path panel (e.g. `anim_peter_web_swing_rh_a_spiderman.png` shows the semicircle).

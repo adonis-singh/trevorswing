@@ -2,13 +2,15 @@
 
 Usage: python assets/extract_anims.py
 Outputs (gitignored):
-  data/msm2/anim/<hero>/<category>/<clip>.glb   skeleton + skin + animation at the clip's native fps
+  data/msm2/anim/<hero>/<category>/<clip>.glb   skeleton + skin + animation at the clip's native fps; node
+                                               "root_motion" (parent of the skeleton) carries root motion
   data/msm2/anim/<hero>/<category>/<clip>.npz   scale (F,J,3), rot xyzw (F,J,4), trans (F,J,3), joint_hashes,
-                                               joint_names, fps, flags
+                                               joint_names, fps, flags, root_rot (F,4), root_trans (F,3)
   data/msm2/anim/<hero>/key/<clip>.json         per-bone local transforms per frame for KEY clips
-  data/msm2/anim/<hero>/index.tsv               clip, category, frames, fps, joints, mapped, additive
-  data/msm2/renders/anim_<hero>_<clip>.png      filmstrip of world-space joint positions for KEY clips
-Local transforms are parent-relative (Y-up, meters, quaternion xyzw). Clips with flag 0x40 are additive
+  data/msm2/anim/<hero>/index.tsv               clip, category, frames, fps, joints, mapped, additive, root end
+  data/msm2/renders/anim_<hero>_<clip>.png      filmstrip of skeleton-space joint positions + root path for KEY clips
+Local transforms are parent-relative (Y-up, meters, quaternion xyzw). Root motion is the entity transform
+relative to the clip start (+Z forward); in-place clips get identity. Clips with flag 0x40 are additive
 (delta rotations/translations on top of another pose); they are exported raw with extras.additive = true.
 """
 import json
@@ -85,15 +87,23 @@ CHAINS = [("k", ["pelvis", "spine", "spine_B", "chest", "neck", "head", "head_en
           ("b", ["pelvis", "LF_upleg", "LF_loleg", "LF_foot", "LF_ball", "LF_ball_end"])]
 
 
-def render(sk, joint_map, s, q, t, fps, title, path):
+def render(sk, joint_map, s, q, t, root_trans, fps, title, path):
     frames = np.linspace(0, s.shape[0] - 1, 6).round().astype(int)
     idx = {n: i for i, n in enumerate(sk.names)}
     pelvis = idx["pelvis"]
-    fig, axes = plt.subplots(2, len(frames), figsize=(3 * len(frames), 7))
+    fig = plt.figure(figsize=(3 * len(frames), 10))
+    gs = fig.add_gridspec(3, len(frames))
+    ax = fig.add_subplot(gs[2, :])
+    ax.plot(root_trans[:, 2], root_trans[:, 1], "g-")
+    ax.plot(root_trans[frames, 2], root_trans[frames, 1], "ko")
+    ax.set_aspect("equal")
+    ax.set_xlabel("root motion z (m, forward)")
+    ax.set_ylabel("y (m)")
+    ax.set_title("root motion (side view), dots = frames above", fontsize=8)
     for col, f in enumerate(frames):
         pos = world_positions(sk, joint_map, s, q, t, f)
         for row, (a, b, lab) in enumerate(((0, 1, "front x/y"), (2, 1, "side z/y"))):
-            ax = axes[row, col]
+            ax = fig.add_subplot(gs[row, col])
             for color, chain in CHAINS:
                 ch = [idx[n] for n in chain]
                 ax.plot(pos[ch, a], pos[ch, b], color + "-o", lw=1.5, ms=2)
@@ -128,31 +138,41 @@ def main():
             s, q, t = c.local_transforms()
             additive = bool(c.flags & F_ADDITIVE)
             names = [sk.names[j] if j >= 0 else f"0x{int(h):08X}" for j, h in zip(jm, c.joint_hashes)]
+            motion = c.root_motion()
+            if motion is None:
+                rr, rt = np.tile([0.0, 0.0, 0.0, 1.0], (s.shape[0], 1)), np.zeros((s.shape[0], 3))
+            else:
+                rr, rt = motion[0], motion[1]
+                assert len(rt) == s.shape[0], (name, len(rt), s.shape[0])
             os.makedirs(os.path.join(out, cat), exist_ok=True)
             extras = {"source": name, "fps": c.fps, "frames": int(s.shape[0]), "flags": f"{c.flags:#x}",
-                      "additive": additive}
-            write_glb(os.path.join(out, cat, base + ".glb"), sk, base, c.fps, s, q, t, jm, extras)
+                      "additive": additive, "root_motion": motion is not None}
+            write_glb(os.path.join(out, cat, base + ".glb"), sk, base, c.fps, s, q, t, jm, rr, rt, extras)
             np.savez_compressed(os.path.join(out, cat, base + ".npz"), scale=s.astype(np.float32),
                                 rot=q.astype(np.float32), trans=t.astype(np.float32), joint_hashes=c.joint_hashes,
-                                joint_names=np.array(names), fps=c.fps, flags=c.flags)
-            index.append((base, cat, s.shape[0], c.fps, c.joint_count, int((jm >= 0).sum()), additive))
+                                joint_names=np.array(names), fps=c.fps, flags=c.flags,
+                                root_rot=rr.astype(np.float32), root_trans=rt.astype(np.float32))
+            index.append((base, cat, s.shape[0], c.fps, c.joint_count, int((jm >= 0).sum()), additive,
+                          *np.round(rt[-1], 3)))
             if base in KEY[hero]:
                 os.makedirs(os.path.join(out, "key"), exist_ok=True)
                 with open(os.path.join(out, "key", base + ".json"), "w") as f:
                     json.dump({"clip": name, "fps": c.fps, "frame_count": int(s.shape[0]), "flags": f"{c.flags:#x}",
                                "additive": additive,
                                "convention": "local parent-relative; Y-up meters; rotation quaternion xyzw; "
-                                             "frame k at time k/fps",
+                                             "frame k at time k/fps; root_motion is the entity transform "
+                                             "relative to the clip start (+Z forward), parent of the skeleton",
+                               "root_motion": {"rotation": rr.round(6).tolist(), "translation": rt.round(4).tolist()},
                                "joints": [{"name": nm, "crc32": f"0x{int(h):08X}",
                                            "skeleton_index": int(j),
                                            "parent": (sk.names[sk.parents[j]] if j >= 0 and sk.parents[j] >= 0 else None),
                                            "scale": s[:, ci].round(6).tolist(), "rotation": q[:, ci].round(6).tolist(),
                                            "translation": t[:, ci].round(6).tolist()}
                                           for ci, (nm, h, j) in enumerate(zip(names, c.joint_hashes, jm))]}, f)
-                render(sk, jm, s, q, t, c.fps, f"{hero}: {base} ({s.shape[0]} frames @ {c.fps:g} fps)",
+                render(sk, jm, s, q, t, rt, c.fps, f"{hero}: {base} ({s.shape[0]} frames @ {c.fps:g} fps)",
                        os.path.join(ROOT, "renders", f"anim_{hero}_{base}.png"))
         with open(os.path.join(out, "index.tsv"), "w") as f:
-            f.write("clip\tcategory\tframes\tfps\tjoints\tmapped\tadditive\n")
+            f.write("clip\tcategory\tframes\tfps\tjoints\tmapped\tadditive\troot_dx\troot_dy\troot_dz\n")
             for r in index:
                 f.write("\t".join(str(x) for x in r) + "\n")
         cats = {}

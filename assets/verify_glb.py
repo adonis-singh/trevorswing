@@ -1,5 +1,5 @@
-"""Check exported .glb clips against the decoder: import them in headless Blender and compare evaluated bone
-heads with numpy forward kinematics of the same clip frames.
+"""Check exported .glb clips against the decoder: import them in headless Blender and compare evaluated
+world-space bone heads with numpy forward kinematics (plus root motion) of the same clip frames.
 
 Usage: python assets/verify_glb.py <hero> <clip.glb> [...]
 Blender converts glTF Y-up to Z-up: blender (x, y, z) = glTF (x, -z, y).
@@ -14,7 +14,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 from extract_anims import HEROES, world_positions
 from msm2lib.core import extract_by_name
-from msm2lib.model import Skeleton
+from msm2lib.model import Skeleton, quat_to_mat
 
 hero, clips = sys.argv[1], sys.argv[2:]
 sk = Skeleton(extract_by_name(HEROES[hero][1]))
@@ -33,8 +33,11 @@ for path in clips:
     frames = z["scale"].shape[0]
     errs = []
     for f, heads in r["samples"].items():
-        pos = world_positions(sk, jm, z["scale"], z["rot"], z["trans"], int(f))
+        f = int(f)
+        pos = world_positions(sk, jm, z["scale"], z["rot"], z["trans"], f)
+        pos = pos @ quat_to_mat(z["root_rot"][f]) + z["root_trans"][f]
         b = np.array([heads[n] for n in sk.names])
         errs.append(np.abs(np.stack([b[:, 0], b[:, 2], -b[:, 1]], 1) - pos).max())
     print(f"{os.path.basename(path)}: bones={r['bones']}/{len(sk.names)} blender frames={r['frame_range']} "
-          f"clip frames={frames} max_head_err={max(errs):.2e} m over {len(errs)} frames")
+          f"clip frames={frames} root end={z['root_trans'][-1].round(2)} max_head_err={max(errs):.2e} m "
+          f"over {len(errs)} frames; objects {r['objects']}")
