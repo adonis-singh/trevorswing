@@ -25,11 +25,12 @@ public:
     // One traversal frame, GTA space: `cmdPrev` the velocity the host set last frame, `obs` the ped's velocity
     // after GTA's collision this frame, `vehicles` the vehicles near the ped.
     void tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& vehicles);
-    // Every host frame, traversal active or not: the counter-impulse of the jolt.
+    // Every host frame, traversal active or not: applies the jolt's impulses that are due.
     void frame();
     void reset() { episode_ = 0; }
 
-    // Jolt shape: impulse gain * J at the touch, then -back * gain * J `delay` frames later at the same point;
+    // Jolt shape: impulse gain * J kImpulseLag frames after the impact, then -back * gain * J `delay` frames later
+    // at the same point;
     // the point is the ped's position in the vehicle frame times `lever` (0 = the vehicle origin).
     float gain = kImpulseGain, back = 0, lever = 1;
     int delay = 0;
@@ -40,8 +41,12 @@ public:
     GVec lastOffset{};  // ped position in the vehicle frame at the impulse (before `lever`)
 
 private:
-    GVec counter_{}, counterOffset_{};
-    int counterVehicle_ = 0, counterIn_ = -1;
+    struct Kick {
+        int vehicle;
+        GVec impulse, offset;
+        int in;  // frame() calls to skip; frame() runs at the start of the host frame after the impact
+    };
+    std::vector<Kick> kicks_;
     int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)
 };
 
