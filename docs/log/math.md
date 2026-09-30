@@ -14,7 +14,10 @@
 - Camera helpers ported: `Ease` 0x3114970 (with `EaseOut` 0x3114cf0, `EaseInOut` 0x3114710; used by camera
   0xf75470, 0xf76cf0, which port-camera currently stubs with an abort) and `ProfileStep` 0x31126d0 (camera
   0xf71740, 0xf71e50). Not ported: SinCosF large-argument path (|x| > 9998, aborts).
-- Limitations: NaN sign/payload not pinned (counted as nan-payload-only); errno and user matherr not modelled.
+- Bit-exact includes NaN sign and payload: all port/math code uses `sf`/`sd` strict arithmetic (math.h).
+  Full run `data/math/oracle_full_strict.txt`: 59 tests, 0 mismatches. Tests must be built with clang
+  (`data/build-math-clang`).
+- Limitations: errno and user matherr not modelled.
 - Recorded difftest (task 4b): `harness/hook/specs/testset/math.spec` (19 hooks, 4 calls/frame, Ease 16)
   and `tests/math/math_rec.cpp` (ctest `math_rec`; sessions from tests/testset.txt, or `MATH_SESSIONS=a,b`).
   PASS on dev sessions `dev/math-1` (midtown, high_swings.pad, spec caps 16) and `dev/math-2` (peter_tower,
@@ -60,3 +63,26 @@
   committed (30d8c86).
 - 20:12 dev/math-2 recorded (peter_tower, peter_zip_wings.pad; 4163 frames, 180 MB). `MATH_SESSIONS=dev/math-1,
   dev/math-2 math_rec`: PASS, all 19 hooks, 0 mismatches (m_ease 651 calls, others 7.8k-16.7k per session).
+- 21:24 basis_core bug (reported by port-swing, port-launch): `(&e.x)[SmallestAxis(d)] = 1.0f` indexes past
+  member `x`, which is UB; clang -O2 drops the store for index 1 and 2. The oracle missed it because
+  `data/build-math` was configured with gcc, which keeps the store; the input distribution was fine (the
+  smallest axis is 0, 1 and 2 about equally often). The project builds with clang (docs/AGENT_BRIEF.md).
+  Fix: `float ea[3]` array (8f002e6); `tests/math/CMakeLists.txt` now stops with a fatal error unless the
+  compiler is Clang. New build dir `data/build-math-clang`. Full sweeps BasisFromDir, BasisFromDirPos,
+  BasisFromDirY: 134M inputs each, 0 mismatches. Check that the test now catches it (21:45): with the old
+  `(&ev.x)[i] = 1` store put back, the clang-built sampled oracle reports 5333501 / 5354312 / 5333501
+  mismatches of 8388608 inputs for BasisFromDir / BasisFromDirPos / BasisFromDirY; restored: 0.
+- 21:26 same idiom in my own `mat.cpp` inverses (writing a Mat through `&m.r[0].x` as float[16]),
+  `math_rec.cpp` eq() and `oracle.cpp` same(Mat4): replaced with memcpy (b048819).
+- 21:41 NaN policy: comparisons are now on raw bits, a NaN-only difference is a mismatch. The pre-strict
+  clang full run had NaN-only differences in 34 of 59 tests (`data/math/oracle_full_clang.txt`). Causes:
+  the compiler commutes `+`/`*` operands, folds negations into subtracts/multiplies, and rewrites sign flips;
+  x86 propagates the first operand's NaN, so all of these change NaN bits. Added `msm2::sf`/`sd` (math.h):
+  each operator is one inline-asm AVX instruction in source operand order, unary minus is an xor. All of
+  `port/math/` rewritten on them; QuatToMat4 re-ported from its own disassembly (its order differs from
+  QuatToMat). Oracle Rng gained signalling and payload NaNs of both signs. Full run
+  (`data/math/oracle_full_strict.txt`, 2m20 wall): 59 tests, 0 mismatches including NaN bits. `math_rec` on
+  dev/math-1, dev/math-2: PASS (481cec1).
+- 21:40 ctest in data/build-math-clang: 24 of 39 fail, all with "0 checks" or "hook not in session"; no test
+  reports a value mismatch. The test set was re-recorded 19:57-21:03 with a spec (`sph_*` hooks) that lacks
+  most workstreams' hooks, including math.spec.

@@ -16,6 +16,47 @@ Binary: `Spider-Man2.exe` v1.131.0.0, RVAs. Disassembly of every function below:
 - Constants are read from the binary and written as bit patterns (e.g. the double 0.033333333 in
   SpringStep is `0x3fa111110e340f15`, not 1/30).
 
+### Strict arithmetic (`msm2::sf`, `msm2::sd` in math.h)
+
+With two NaN operands, `vaddss dst, a, b` returns `a`'s NaN (quieted); with one NaN operand it returns
+that one. So the NaN sign and payload of a result depend on the operand order of every `+`/`*`, on
+whether a negation was a separate xor or was folded into a subtraction, and on which operand a
+`max`/`min`/blend passes through. Plain C++ does not keep any of that: clang's InstCombine
+canonicalises commutative operands, folds `(-m) + a` into `a - m`, and folds `-(a - b)` into `b - a`,
+even under `-ffp-model=strict`. Plain C++ ports were therefore bit-exact for every non-NaN result but
+had NaN-sign/payload differences in 34 of 59 tests (clang build, before the change).
+
+All code in `port/math/` (except the vendored Wine C code, which is compiled as the C that Wine
+compiled) now uses `sf`/`sd`:
+
+- `a op b` for `+ - * /` is one inline-asm `v{add,sub,mul,div}{ss,sd} dst, a, b`; source order is
+  operand order, and the compiler cannot reorder, fuse or fold it.
+- unary `-` is `vxorps` with the sign bit (never folded into a subtraction);
+- `widen`/`narrow` are `vcvtss2sd`/`vcvtsd2ss`, `sqrt_ss`/`sqrt_sd` are `vsqrtss`/`vsqrtsd`,
+  `floor_ss`/`floor_sd` are `vroundss/sd $1`;
+- `fmax_sse(a, b)`/`fmin_sse(a, b)` keep the `vmaxss`/`vminss` rule (`b` on NaN or equal),
+  `fabs_bits` clears the sign bit, comparisons go through `.v` with the original predicate.
+
+`float → sf` is implicit and `sf → float` explicit, so a port written on `sf` cannot silently fall back to
+plain float arithmetic. The `Vec3` operators in math.h are strict as well. Other ports get the same
+guarantee by writing their arithmetic on `sf`, in the operand order of the disassembly.
+
+Causes of the NaN differences found and fixed while converting (all counts are from the pre-strict clang
+full run):
+
+- operand commutation of `+`/`*` by the compiler (most functions: Len, Dist, Norm, NegElev, Rotate,
+  Slerp, SlerpDir, the Basis/QuatToMat family, Inverse*, MatSlerp, QuatSlerp, ...);
+- explicit negations folded by the compiler into the neighbouring subtract or multiply: MoveTowards
+  (`(-m) + a` became `a - m`); the same pattern exists in ProfileStep (signed `±m`), InverseAffine
+  (`-t` times the rows), FromYawNegPitch and RotToward, all of which pass since the conversion;
+- sign of a propagated NaN: Asin (16777214 = every NaN input differed in sign; `±π/2 − q` rewritten by
+  the compiler) and the SinCosF small path (8388607 = every NaN input of one sign);
+- QuatToMat4 (0x311e5a0) had been written with the QuatToMat formulas; its own order is
+  `(xy − wz) + (xy − wz)`, `((yy − xx) − zz) + ww`, `(zz − (yy + xx)) + ww` etc., now ported from its
+  disassembly.
+
+No difference was inherent; none remains.
+
 ## Engine helpers (port/math/vec.cpp, slerp.cpp)
 
 | RVA | Port | Signature (original) | Notes |
@@ -155,70 +196,38 @@ Win32 imports on Wine's error path (GetLastError/SetLastError inlines need a fak
 returns a per-thread buffer; the `msvcrt` debug channel is switched off), sets FTZ|DAZ, and compares
 original and port. 1-argument float functions are swept over all 2^32 inputs with `--full`.
 
-NaN results: when both results are NaN but sign/payload differ, the case is counted as
-`nan-payload-only`, not as a mismatch. x86 propagates the first operand's NaN and the port does not pin
-the operand order of commutative operations. Every non-NaN result is bit-exact.
+Comparison is on raw bits: a result counts as a match only if every output float/double is bit-identical,
+NaN sign and payload included. The report also counts "NaN-only components" (both NaN, bits differ);
+they are mismatches, the column only says why. The random generators mix in ±0, ±inf, denormals,
+quiet and signalling NaNs of both signs with several payloads (`0x7fc00000`, `0xffc00000`, `0x7f800001`,
+`0xff812345`, `0x7fd00abc`, `0xffe55555`), so two-NaN operand pairs are exercised.
 
-Full run (`math_oracle --full`, 2026-09-30), inputs tested and mismatches:
+The test must be built with clang (`tests/math/CMakeLists.txt` stops with a fatal error otherwise), the
+compiler the port ships with. An earlier gcc build of the test hid the basis_core store-through-member
+UB, which clang -O2 miscompiles (see `docs/log/math.md`, 2026-09-30).
 
-| test | inputs | mismatches | nan-payload-only |
-|---|---|---|---|
-| Sin | 4294967296 | 0 | 0 |
-| Cos | 4294967296 | 0 | 0 |
-| SinCos | 4294967296 | 0 | 0 |
-| SinCosF | 4294967296 | 0 | 0 |
-| SinCosF_lane1_1e6 | 268435456 | 0 | 0 |
-| Acos | 4294967296 | 0 | 0 |
-| Atan2 | 1073741824 | 0 | 21520314 |
-| crt_expf | 4294967296 | 0 | 0 |
-| crt_cosf | 4294967296 | 0 | 0 |
-| crt_sinf | 4294967296 | 0 | 0 |
-| crt_tanf | 4294967296 | 0 | 0 |
-| crt_powf | 2147483648 | 0 | 0 |
-| crt_exp | 1073741824 | 0 | 0 |
-| crt_pow | 1073741824 | 0 | 0 |
-| Len | 268435456 | 0 | 0 |
-| Dist | 268435456 | 0 | 0 |
-| Norm | 268435456 | 0 | 416946 |
-| NegElev | 268435456 | 0 | 14610433 |
-| AngleBetween | 268435456 | 0 | 0 |
-| SmallestAxis | 268435456 | 0 | 0 |
-| Ramp | 1073741824 | 0 | 0 |
-| MoveTowards | 1073741824 | 0 | 0 |
-| MoveTowardsV | 268435456 | 0 | 834527 |
-| ExpDecay | 268435456 | 0 | 0 |
-| SpringStep | 134217728 | 0 | 536777 |
-| QuatToMat | 268435456 | 0 | 224146 |
-| AxisAngle | 268435456 | 0 | 0 |
-| Rotate | 268435456 | 0 | 499657 |
-| RotToward | 67108864 | 0 | 26052 |
-| Slerp | 134217728 | 0 | 324480 |
-| SlerpDir | 134217728 | 0 | 494071 |
-| FromYawPitch | 268435456 | 0 | 0 |
-| FromLenYawPitch | 268435456 | 0 | 0 |
-| BasisFromDir | 134217728 | 0 | 2532685 |
-| BasisFromDirPos | 134217728 | 0 | 2548890 |
-| BasisFromDirY | 134217728 | 0 | 2532685 |
-| FromYawNegPitch | 268435456 | 0 | 0 |
-| RotateAxisAngle | 268435456 | 0 | 449414 |
-| AxisAngleToMat | 268435456 | 0 | 2997766 |
-| ExpLerpV | 268435456 | 0 | 0 |
-| AngleBetweenUnnorm | 268435456 | 0 | 0 |
-| Asin | 4294967296 | 0 | 0 |
-| QuatToMat_3114f10 | 268435456 | 0 | 2808820 |
-| QuatToMat4 | 268435456 | 0 | 5060282 |
-| MatToQuat | 268435456 | 0 | 13259 |
-| QuatSlerp | 134217728 | 0 | 3208018 |
-| MatSlerp | 67108864 | 0 | 64245966 |
-| QuatNormalize | 268435456 | 0 | 0 |
-| QuatFromTo | 268435456 | 0 | 0 |
-| QuatToAxisAngle | 268435456 | 0 | 0 |
-| Mul | 134217728 | 0 | 11816520 |
-| Inverse4 | 134217728 | 0 | 0 |
-| Inverse3 | 134217728 | 0 | 0 |
-| InverseAffine | 134217728 | 0 | 4512 |
-| InverseRigid | 134217728 | 0 | 262866 |
-| EaseOut | 1073741824 | 0 | 0 |
-| EaseInOut | 1073741824 | 0 | 0 |
-| Ease | 1073741824 | 0 | 0 |
-| ProfileStep | 268435456 | 0 | 1728 |
+Full run (`math_oracle --full`, clang Release, 2026-09-30, `data/math/oracle_full_strict.txt`):
+
+| test | inputs | mismatches (bits, NaN included) |
+|---|---|---|
+| Sin, Cos, SinCos, SinCosF, Acos, Asin | 4294967296 each | 0 |
+| SinCosF_lane1_1e6 | 268435456 | 0 |
+| Atan2 | 1073741824 | 0 |
+| crt_expf, crt_cosf, crt_sinf, crt_tanf | 4294967296 each | 0 |
+| crt_powf | 2147483648 | 0 |
+| crt_exp, crt_pow | 1073741824 each | 0 |
+| Len, Dist, Norm, NegElev, AngleBetween, SmallestAxis | 268435456 each | 0 |
+| Ramp, MoveTowards, EaseOut, EaseInOut, Ease | 1073741824 each | 0 |
+| ProfileStep, MoveTowardsV, ExpDecay | 268435456 each | 0 |
+| SpringStep | 134217728 | 0 |
+| QuatToMat, QuatToMat_3114f10, QuatToMat4, MatToQuat, AxisAngle, Rotate | 268435456 each | 0 |
+| RotToward, MatSlerp | 67108864 each | 0 |
+| Slerp, SlerpDir, QuatSlerp | 134217728 each | 0 |
+| FromYawPitch, FromLenYawPitch, FromYawNegPitch | 268435456 each | 0 |
+| BasisFromDir, BasisFromDirPos, BasisFromDirY | 134217728 each | 0 |
+| RotateAxisAngle, AxisAngleToMat, ExpLerpV, AngleBetweenUnnorm | 268435456 each | 0 |
+| QuatNormalize, QuatFromTo, QuatToAxisAngle | 268435456 each | 0 |
+| Mul, Inverse4, Inverse3, InverseAffine, InverseRigid | 134217728 each | 0 |
+
+The `crt_*` ports are the vendored Wine C code, not written on `sf`; their NaN outputs still match
+bit for bit (every 1-argument function over all 2^32 inputs, NaNs included).
