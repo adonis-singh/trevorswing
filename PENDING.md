@@ -31,8 +31,8 @@ recorded session in the test set).
 | Differential test runner | not started | |
 | GTA harness (boot to story free roam as Trevor, screenshots) | not started | |
 | ScriptHookV plugin skeleton driving Trevor | not started | |
-| GTA collision extraction (downtown Los Santos) | not started | |
-| Attach-volume generation from GTA collision | not started | |
+| GTA collision extraction (downtown Los Santos) | done | `volumes/run.sh`, landmarks checked |
+| Attach-volume generation from GTA collision | v0 generated | MSM2 record layout; not yet calibrated to MSM2 designer conventions or tested with ported scoring |
 | MSM2 asset extraction (skeleton, swing animations, tuning configs, attach volumes) | not started | |
 | Animation retargeting onto GTA ped skeleton | not started | |
 | Cross-game interactions (`docs/cross-game.md`) | not started | |
