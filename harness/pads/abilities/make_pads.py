@@ -43,6 +43,22 @@ def explore():
     p.write("explore")
 
 
+def dives():
+    p = Pad("Miles (save midtown, rooftop): swings; after each release LS (kFallDive) while falling: tapped right\n"
+            "away, held 45 frames, or tapped late in the fall.")
+    p.hold(30).tap("A").air(30)
+    for i in range(12):
+        p.swing(90, lx=(F if i % 2 == 0 else -F) // 4).air(15)
+        if i % 3 == 0:
+            p.hold(8, "LS").air(80)
+        elif i % 3 == 1:
+            p.hold(45, "LS").air(50)
+        else:
+            p.air(40).hold(8, "LS").air(40)
+    p.hold(30)
+    p.write("dives")
+
+
 def street(p):  # midtown save: down to the street at y~1 near x=205 (as in the test set's low_swings)
     p.hold(10).tap("A").air(200).hold(60)
     p.hold(180, lx=F).tap("A", lx=F, ly=0).hold(150, lx=F).hold(40)
@@ -108,3 +124,4 @@ if __name__ == "__main__":
     ground()
     testset_ground()
     corners()
+    dives()

@@ -92,7 +92,7 @@ struct AirDiveTmEnv final : AirDiveEnv {
   }
   bool Ready258() override { return k.al("dv_ready258"); }
   bool Request(const AirDiveRequest& r) override {
-    auto* c = k.take("hero_request_transition");
+    auto* c = k.take("SSM_RequestState");
     if (!c) return false;
     auto d = c->pre_dump("data");
     k.u32(c, (uint32_t)(c->pre_regs().rdx - img), kClassHeroStateAirDive, "ClassInfo");
@@ -150,7 +150,7 @@ struct AirDiveCheckReplay final : AirDiveCheckEnv {
 };
 
 const std::set<std::string> kFallKids = {"in_pressed", "in_held", "in_holdtime"};
-const std::set<std::string> kTmKids = {"fn_1138d30", "dv_volume", "dv_ready258", "hero_request_transition"};
+const std::set<std::string> kTmKids = {"fn_1138d30", "dv_volume", "dv_ready258", "SSM_RequestState"};
 const std::set<std::string> kCheckKids = {"anim_ltime", "fn_f2fcf0", "TM_TransitionFall"};
 
 }  // namespace

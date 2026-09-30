@@ -268,4 +268,94 @@ bool SwingCornerCheckTransitions(const SwingCornerLocal& d, const SwingCornerCon
   return env.RequestJump(e);
 }
 
+namespace {
+// 0x3129720: v times the transpose of QuatToMat(q), i.e. the inverse rotation of 0x31297d0.
+Vec3 RotateInv(const Vec3& v, const Quat& q) {
+  const Mat3 m = QuatToMat(q);
+  const sf x(v.x), y(v.y), z(v.z);
+  Vec3 o;
+  float* out = &o.x;
+  for (int i = 0; i < 3; i++)
+    out[i] = float(x * sf(m.r[i].x) + y * sf(m.r[i].y) + z * sf(m.r[i].z));
+  return o;
+}
+}  // namespace
+
+bool TransitionSwingCorner(const SwingCornerTmView& tm, uint32_t flags, uint32_t arg, bool assist,
+                           SwingCornerEntryEnv& env) {
+  if (tm.fb1c || (tm.f7d0 >> 8 & 1)) return false;
+  if (!env.Perk()) return false;
+  const bool pressed = env.RollPressed();
+  const bool gate = assist || (tm.f802 >> 5 & 1);
+  if (!pressed || !gate || !(tm.f802 & 8) || (tm.f7ff & 4)) return false;
+  bool roll;
+  if (flags & 2)
+    roll = env.RollHeld(F(0x3e4ccccd));
+  else if (flags & 1)
+    roll = env.RollHeld(F(0x3d4ccccd));
+  else
+    roll = env.RollPressed();
+  if (!roll) return false;
+  if (0.5f > tm.f7d4) return false;
+
+  const sf limit = (tm.f7d0 >> 12 & 1) ? sf(25.0f) : sf(15.0f);
+  const sf vx(tm.vel.x), vy(tm.vel.y), vz(tm.vel.z);
+  const sf m = fmax_sse(fabs_bits(vx), fabs_bits(vz));
+  const sf s = sf(1.0f) / m;
+  const sf a = s * vz, b = s * vx;
+  const sf h = sf(0.0f) < m ? sqrt_ss(b * b + a * a) * m : sf(0.0f);
+  if (!(h >= sf(12.0f))) return false;
+  if (!(vy >= sf(-25.0f))) return false;
+  if (vy > limit) return false;
+
+  const Vec3 dir = Norm({tm.vel.x, 0.0f, tm.vel.z});
+  const sf dot = sf(dir.x) * sf(tm.stick.x) + sf(dir.y) * sf(tm.stick.y) + sf(dir.z) * sf(tm.stick.z);
+  if (fabs_bits(dot) > F(0x3f333333)) return false;
+
+  bool enabled;
+  if (env.Targeting(&enabled)) {
+    if (!enabled) return false;
+    Vec3 p;
+    uint64_t entity;
+    if (env.TargetingTarget(&p, &entity)) return env.Request(p, entity, arg);
+  }
+
+  const Vec3 side{dir.z, 0.0f, float(-sf(dir.x))};
+  const Vec3 n = Norm({tm.camX, 0.0f, tm.camZ});
+  const Vec3 camSide{n.z, 0.0f, float(-sf(n.x))};
+  const sf c = sf(n.x) * sf(dir.x) + sf(dir.y) * sf(n.y) + sf(n.z) * sf(dir.z);
+  const Vec3 r = SlerpDir(side, camSide, Ramp(float(c), 0.5f, F(0x3f4ccccd)));
+  const sf toward = sf(side.y) * sf(tm.stick.y) + sf(side.x) * sf(tm.stick.x) + sf(side.z) * sf(tm.stick.z);
+  const bool pos = toward > sf(0.0f);
+  Vec3 ray{float(sf(20.0f) * sf(r.x)), float(sf(20.0f) * sf(r.y)), float(sf(20.0f) * sf(r.z))};
+  if (!pos) ray = {float(-sf(ray.x)), float(-sf(ray.y)), float(-sf(ray.z))};
+
+  env.BeginCasts();
+  const Quat q = AxisAngle({0.0f, 1.0f, 0.0f}, pos ? F(0x3e32b8c2) : F(0xbe32b8c2));
+  ray = RotateInv(ray, q);
+  const Vec3 o{tm.pos.x, float(sf(1.0f) + sf(tm.pos.y)), tm.pos.z};
+  bool found = false;
+  Vec3 pivot{};
+  for (int i = 0; i < 5; i++) {
+    const Vec3 end{float(sf(o.x) + sf(ray.x)), float(sf(o.y) + sf(ray.y)), float(sf(o.z) + sf(ray.z))};
+    Vec3 hit;
+    if (env.Cast(o, end, &hit)) {
+      const sf dx = sf(o.x) - sf(hit.x), dy = sf(o.y) - sf(hit.y), dz = sf(o.z) - sf(hit.z);
+      const sf dm = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), fabs_bits(dy)));
+      const sf ds = sf(1.0f) / dm;
+      const sf sx = ds * dx, sy = ds * dy, sz = ds * dz;
+      const sf dist = sf(0.0f) < dm ? sqrt_ss(sx * sx + sy * sy + sz * sz) * dm : sf(0.0f);
+      if (dist > sf(4.0f)) {
+        found = true;
+        pivot = hit;
+        break;
+      }
+    }
+    ray = Rotate(ray, q);
+  }
+  env.EndCasts();
+  if (!found) return false;
+  return env.Request(pivot, 0, arg);
+}
+
 }  // namespace msm2::abilities

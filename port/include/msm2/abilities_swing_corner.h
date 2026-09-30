@@ -183,4 +183,60 @@ struct SwingCornerCheckEnv {
 bool SwingCornerCheckTransitions(const SwingCornerLocal& d, const SwingCornerConfig& cfg, float t,
                                  SwingCornerCheckEnv& env);
 
+// ---- entry: HTM slot 121 TransitionSwingCorner 0x111a870 ---------------------------------------------
+
+constexpr uint32_t kActionRoll = 0x5f911068;
+constexpr uint32_t kClassHeroStateSwingCorner = 0xb253fa0;  // image offset of the ClassInfo
+
+// HeroTransitionManager fields read by the entry (TM +0x700 .. +0xb20).
+struct SwingCornerTmView {
+  uint8_t pad700[0x710 - 0x700];
+  Vec3 pos;         // +0x710 hero position
+  uint8_t pad71c[0x740 - 0x71c];
+  float camX;       // +0x740 horizontal reference direction (x, z)
+  float pad744;
+  float camZ;       // +0x748
+  uint8_t pad74c[0x76c - 0x74c];
+  Vec3 stick;       // +0x76c stick direction in world space
+  uint8_t pad778[0x7a8 - 0x778];
+  Vec3 vel;         // +0x7a8 hero velocity
+  uint8_t pad7b4[0x7d0 - 0x7b4];
+  uint32_t f7d0;    // +0x7d0 bit 8: no entry; bit 12: vertical speed limit 25 instead of 15
+  float f7d4;       // +0x7d4 >= 0.5 required
+  uint8_t pad7d8[0x7ff - 0x7d8];
+  uint8_t f7ff;     // +0x7ff bit 2: no entry
+  uint8_t pad800[2];
+  uint8_t f802;     // +0x802 bit 3 required; bit 5 required unless global 0x99e7a04
+  uint8_t pad803[0xb1c - 0x803];
+  uint8_t fb1c;     // +0xb1c nonzero: no entry
+  uint8_t padb1d[0xb20 - 0xb1d];
+};
+static_assert(sizeof(SwingCornerTmView) == 0x420 && offsetof(SwingCornerTmView, pos) == 0x10 &&
+              offsetof(SwingCornerTmView, camX) == 0x40 && offsetof(SwingCornerTmView, camZ) == 0x48 &&
+              offsetof(SwingCornerTmView, stick) == 0x6c && offsetof(SwingCornerTmView, vel) == 0xa8 &&
+              offsetof(SwingCornerTmView, f7d0) == 0xd0 && offsetof(SwingCornerTmView, f7ff) == 0xff &&
+              offsetof(SwingCornerTmView, f802) == 0x102 && offsetof(SwingCornerTmView, fb1c) == 0x41c);
+
+struct SwingCornerEntryEnv {
+  virtual bool Perk() = 0;                   // CornerTetherPerk component 0xb6b0be0 on the actor, or byte 0xb223c44
+  virtual bool RollPressed() = 0;            // 0x1056910([TM+0x60], kActionRoll, 1)
+  virtual bool RollHeld(float minHold) = 0;  // 0x1056430([TM+0x60], kActionRoll, minHold, -1.0f, 0, 0)
+  // HeroSwingCornerTargeting component 0xb223940: false without one; enabled = its +0x68.
+  virtual bool Targeting(bool* enabled) = 0;
+  // 0x10ff020(component): false when it has no target; else the target position (+4) and entity (0x28a8970).
+  virtual bool TargetingTarget(Vec3* pos, uint64_t* entity) = 0;
+  virtual void BeginCasts() = 0;  // query 0x2bcdee0(q, 1), 0x2be4170 / 0x2bd6cd0 / 0x2bd6bc0 (ignore the hero)
+  // 0x2c00950(world 0x9f57530, q, from, to, 0.5f): the hit position (0x2bf1a40(hit, 0)), false without a hit.
+  virtual bool Cast(const Vec3& from, const Vec3& to, Vec3* hit) = 0;
+  virtual void EndCasts() = 0;    // 0x2bd6b90
+  // [TM+0x50] vf +0x50 (HeroStateSwingCorner, data): data from 0x1384af0, +0x24 = 0x34d2ea0(entity),
+  // +0x2c = pivot, +0x38 = arg.
+  virtual bool Request(const Vec3& pivot, uint64_t entity, uint32_t arg) = 0;
+};
+
+// 0x111a870(tm, flags, arg). flags bit 1: Roll held 0.2 s, bit 0: held 0.05 s, neither: Roll pressed.
+// assist = global byte 0x99e7a04.
+bool TransitionSwingCorner(const SwingCornerTmView& tm, uint32_t flags, uint32_t arg, bool assist,
+                           SwingCornerEntryEnv& env);
+
 }  // namespace msm2::abilities
