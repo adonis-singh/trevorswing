@@ -1014,5 +1014,5 @@ and the anim variables listed above, and read the transition data fields in `Fal
 
 Unrecorded branches (the port aborts or the env call has no recorded answer): config resource
 subscription when `[cfg+8]` resolves (0x29d8a00), the release above, the web line in vf35 (0x3093c20,
-0xaac7a0, vf36), the 0x12deef0 start in OnEnter, vf43's camera call (0x105c6b0), 0x10b4640 and 0x29ba570 in
-OnExit.
+0xaac7a0, vf36), the 0x12deef0 start and the weapon manager vf 0xd8 (0x115a8f0) in OnEnter, vf43's camera
+call (0x105c6b0), 0x10b4640 and 0x29ba570 in OnExit.
