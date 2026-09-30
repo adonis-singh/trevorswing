@@ -79,78 +79,101 @@ hook anim_swing_web 132ee00
   pre  web    [rcx+0xf0]+0x2e8 8
   post proc   @rcx 0x2f0
 #
-# Graph API (rcx = graph component [cache+0x50] unless noted).
+# Graph API (rcx = graph component [cache+0x50] unless noted). `ret` (the return address) lets the tests keep
+# only the calls made directly by the driver functions.
 # SetVariable(graph, hash edx, float xmm2)
 hook anim_setvar 28cebc0
+  pre  ret    rsp 8
   pre  regs
 # variable table write (graph+0x70, &value, hash r8d, type r9b); inlined SetVariable in 0x132d7d0 calls it directly
 hook anim_varwrite 28d4340
+  pre  ret    rsp 8
   pre  regs
   pre  val    rdx 8
 # GetVariable(graph+0x70, &out, hash r8d, type r9b)
 hook anim_getvar 28d2a10
+  pre  ret    rsp 8
   pre  regs
   post val    @rdx 8
 # SetVariableInt(graph, hash edx, value r8d)
 hook anim_setvari 28ce990
+  pre  ret    rsp 8
   pre  regs
 # layer queries (graph, layer edx) -> xmm0: time, duration, phase
 hook anim_ltime 28cc750
+  pre  ret    rsp 8
   pre  regs
   post regs
 hook anim_ldur 28cc330
+  pre  ret    rsp 8
   pre  regs
   post regs
 hook anim_lphase 28cc7a0
+  pre  ret    rsp 8
   pre  regs
   post regs
 # NearEnd(graph, seconds xmm1, layer r8d) -> al
 hook anim_nearend 28cb900
+  pre  ret    rsp 8
   pre  regs
   post regs
 # (graph, layer edx) -> al
 hook anim_q28cb8c0 28cb8c0
+  pre  ret    rsp 8
   pre  regs
   post regs
 # (graph, hash edx) -> eax
 hook anim_q28cc260 28cc260
+  pre  ret    rsp 8
   pre  regs
   post regs
 # Restart(graph, layer dl)
 hook anim_restart 28cb150
+  pre  ret    rsp 8
   pre  regs
 # SetRate(graph, rate xmm1, layer r8d)
 hook anim_setrate 28ce590
+  pre  ret    rsp 8
   pre  regs
 # Request(graph, &out, hash r8d, r9d, blend [rsp+0x28] (< 0: graph default), [rsp+0x30]) -> handle at out
 hook anim_request 28c7080
+  pre  ret    rsp 8
   pre  regs
   pre  stk    rsp+0x28 16
   post out    @rdx 4
 # instance bool parameters (instance, hash edx, bool r8b)
 hook anim_iflag 28db0d0
+  pre  ret    rsp 8
   pre  regs
 hook anim_iflag2 28daca0
+  pre  ret    rsp 8
   pre  regs
 # handle -> instance (registry, handle edx); the address of the dump is the instance (0: none)
 hook anim_instance 28b6720
+  pre  ret    rsp 8
   post inst   rax 0x20
 # joint transforms (entity, &out Mat4, hash r8d) and the animated joint (instance, &out, entity, 0, hash, ...)
 hook anim_joint_a 2b15dc0
+  pre  ret    rsp 8
   pre  regs
   post m      @rdx 64
 hook anim_joint_b 2b15fe0
+  pre  ret    rsp 8
   pre  regs
   post m      @rdx 64
 hook anim_joint_anim 28da620
+  pre  ret    rsp 8
   pre  regs
   post m      @rdx 64
 # ToLocal(&out, world, entity) of the web attach object
 hook anim_tolocal 3535fd0
+  pre  ret    rsp 8
   pre  regs
   pre  pt     rdx 12
   post out    @rcx 12
 # web line visual: (web, &handle, 2, hand, 0, 0, 0) -> al
 hook anim_webline 0aac7a0
+  pre  ret    rsp 8
   pre  regs
   post regs
+  post line   @rdx 4

@@ -107,7 +107,7 @@ struct SwingAnimProc {
   uint64_t cache;  // +0xf0
   uint8_t padf8[0x100 - 0xf8];
   PhaseState phase;  // +0x100
-  uint8_t pad108[4];
+  uint32_t phaseActorHandle;  // +0x108 entity handle (gen << 20 | slot) of the phase time source, flag 8
   uint32_t webLine;   // +0x10c web line handle
   float webTimer;     // +0x110 countdown to the web-line attach, < 0 idle
   uint32_t hand;      // +0x114 1 selects the right-hand grip overlay
@@ -214,6 +214,7 @@ struct SwingAnimIn {
   double gameTime2;         // 0xc10e6f8
   uint8_t graphA0, graphA8; // [graph+0xa0], [graph+0xa8]
   bool webObj;              // [cache+0x2e8] != 0
+  bool phaseActor;          // the actor handle at proc+0x108 resolves (0x28a8970)
   uint8_t leanDirect;       // 0x99e81d8: the lean follows its target directly in phases 1-2
   float leanPow;            // 0x99e81dc
   float leanRampA;          // 0x99e81e0
@@ -224,14 +225,14 @@ struct SwingAnimEngine {
   // 0x34d2ae0 + 0x3535fd0: world point to the attach entity's local space.
   virtual Vec3 ToLocal(uint32_t attach, const Vec3& world) = 0;
   // Joint world matrices: 0x2b15dc0(entity, &m, hash) (chest), 0x2b15fe0(entity, &m, hash), and in phase 1
-  // 0x28da620(base layer instance, &m, entity, 0, hash, 0x2af4760()).
+  // 0x28da620(instance of the last LayerInstance, &m, entity, 0, hash, 0x2af4760()).
   virtual Mat4 JointA(uint32_t hash) = 0;
   virtual Mat4 JointB(uint32_t hash) = 0;
   virtual Mat4 JointAnim(uint32_t hash) = 0;
   // 0x1461840(0x28a42c0(actor, 0xb262790, 0), &m, 4.0, 0): chest offset while looping.
   virtual void ChestOffset(const Mat4& m) = 0;
   // Web line object [cache+0x2e8] (visual): 0xaac7a0(web, &line, 2, hand, 0, 0, 0) attaches the line.
-  virtual bool WebAttach(uint32_t line, uint32_t hand) = 0;
+  virtual bool WebAttach(uint32_t& line, uint32_t hand) = 0;
   virtual void WebSetEnd(uint32_t line, uint32_t attach, const Vec3& p) = 0;  // 0xab5290
   virtual void WebSetHand(uint32_t line, uint32_t hand) = 0;                  // 0xab5170
   virtual void WebHandChanged(uint32_t line) = 0;                             // 0x10ebd00

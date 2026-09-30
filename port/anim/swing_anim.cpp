@@ -58,13 +58,17 @@ void NormXZ(sf& x, sf& z) {
   z = k * zs;
 }
 
-// 0x3676910 SetState(state, mode).
+// 0x3676910 SetState(state, mode). Time source: flag 4 gameTime2, flag 8 the clock of the actor whose handle
+// follows the state (the hero), else gameTime.
 void SetPhase(PhaseState& s, int8_t mode, const SwingAnimIn& in) {
-  if (s.flags & 0xa) {
-    std::fprintf(stderr, "SetPhase: time source flags 0x%x not ported\n", s.flags);
+  if (s.flags & 2) {
+    std::fprintf(stderr, "SetPhase: time source flag 2 (0x34588b0) not ported\n");
     std::abort();
   }
-  float t = (s.flags & 4) ? (float)in.gameTime2 : (float)in.gameTime;
+  float t;
+  if (s.flags & 4) t = (float)in.gameTime2;
+  else if ((s.flags & 8) && in.phaseActor) t = (float)state::ActorTime(in.clock, in.gameTime);
+  else t = (float)in.gameTime;
   if (s.cur != mode) s.prev = (uint8_t)s.cur;
   s.flags |= 1;
   s.time = t;
@@ -322,7 +326,10 @@ void SwingVars(SwingAnimProc& p, float dt, const SwingAnimIn& in, AnimGraph& g, 
   constexpr uint32_t kJoint = 0xe3a5e47f;
   sf chestY = e.JointA(kChest).r[3].y;
   Vec3 jp = Pos(e.JointB(kJoint));
-  if (p.phase.cur == 1) jp = Pos(e.JointAnim(kJoint));
+  if (p.phase.cur == 1) {
+    g.LayerInstance(0);
+    jp = Pos(e.JointAnim(kJoint));
+  }
 
   Mat3 chestRot;
   if (p.loop) {
