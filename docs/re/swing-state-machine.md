@@ -676,3 +676,203 @@ Writes the processor (SwingAnimProc, 0x2f0 bytes), the mover and the swing globa
   ForceReturn, else 0xab25e0(&+0x10c, 0, 0). 0xab2710 and 0xab25e0 write +0x10c.
 - Anim handles +0x2c0, +0x2b0, +0x2cc: released (0x28cae60) and zeroed when set. HeroMacroState clear
   0x1000. The attach event 0x29ba890 when +0x15c resolves.
+
+## Air motion vf41 0x12eb300
+
+Port: `port/state/air_motion.cpp` (`AirMotion`), header `port/include/msm2/state_air_motion.h`, test
+`state_air_motion`. HeroStateJumpLocal_Motion 0x12f0380 calls `d->vf41(dt)` (+0x148) every frame for all six
+HeroStateJumpLocal children. The Fall driver overrides vf49 (0x12d36b0), vf54 (0x12d3710), vf55
+(0x12d3730), vf56 (0x12d3330) and vf60 (0x12d34a0), and adds vf70 (0x12d3550). JumpOverLedge and
+WallRunTopCrest override vf56 and vf57 (0x12f3ab0, 0x12f4030). These two are not ported, and the test skips
+those classes. Jump, SwingJump and JumpDismount use the base functions.
+
+Notation as in "Fall driver per-frame". `X` = `[actor]` transform (0xa019980 when null) with rows R0..R3,
+`M` = mover `[cache+0xf8]`, `tm` = `d+0x110`, `trk` = `[cache+0x250]`, `g` = air time 0xb24710c. `Sat(x)` is
+`min(max(x, 0), 1)`. `Ramp` is LinearStep 0x424bc0. `Len`, `Norm`, `SetLen` and the XZ forms are the idioms
+of `port/include/msm2/math.h`, with the max order given where it matters. `a*b` products are
+commutative; the sum grouping shown is the binary's.
+
+Inputs: `d`, `dt` (xmm1), `X`, `M`, `g`, 0x99c181c (stick minimum, vf52), 0x99c1824 (stick deadzone),
+0x99e81d0 (ceiling margin), 0xc10e6e8 (frame dt, double), 0xb247134 (facing blend), TM +0x7c0 bit 4 (stick
+input off). The debug byte 0xb24b630 only adds an unused mover velocity call.
+
+Outputs: the driver fields below, HeroCameraManager `[cache+0x108]+0x15c = d+0x180` (after the platform
+step), global 0xb247134 (vf57), and a message sent by `0x3678bf0(d, &msg)`. The message holds
+0xcb86ef8f = displacement `res` (12 bytes), 0xb37847ee = facing (12), 0x71e819a6 = `d+0x390` (4),
+0x5bf7469f = `d+0x24c` gravity (4) and 0x7a248ff0 = turn flag (1). It is built by `0x3505730(&msg, index,
+&v, size)`. vf41 writes nothing in the mover; the engine moves the hero by the message's displacement.
+0x3512df0 (platform update) changes the mover during the call.
+
+Driver fields written: +0x15c air velocity (vf56), +0x180/+0x18c extra velocity and its pre-decay copy
+(vf40, platform step), +0x1a4 correction, +0x1b0 horizontal velocity, +0x1bc correction count, +0x1cc,
++0x1dc, +0x1ec anim root rotation (current, previous, delta), +0x24c/+0x250 gravity and target, +0x254
+descend time, +0x258 previous vy, +0x25c vy, +0x260 drag (vf53), +0x264 terminal speed (vf60), +0x290
+tracker gravity latch, +0x2e4/+0x2e8/+0x2ec lift, lift gravity, lift time (vf24, vf60), +0x2f0 speed
+(vf53), +0x2f8/+0x2fc speed limit and its rate (vf22), +0x300 highest y, +0x363 air control, +0x369 lift
+done, +0x37c lift clock, +0x380/+0x384/+0x388 boost distance, time and rate (vf56), +0x38c stick time,
++0x390 stick magnitude sent, +0x394 jump held, +0x395 turn side, +0x398 facing blend, and in Fall +0x3aa.
+
+Mover fields read: +0x1cc (Fall vf56), +0x2bc/+0x450 (vf56), +0x2d4 pos, +0x2ec up, +0x2f8 (vf57), +0x304
+platform displacement, +0x398 ceiling y, +0x3c4 previous pos, +0x3f4 contact normal, +0x44c dt, +0x45d
+contact, +0x460 ceiling hit, +0x680 last facing. GetVelocity `v(sub)` (mover vf16 0x350f0e0) is `((pos -
+prev) - (sub ? plat : 0)) * (0 < dt ? 1/dt : 0)`.
+
+### vf41, in order
+
+Root-motion branch, when `!(0 > d+0x274)`: `r = 0x425ee0([cache+0x50])` (rotation `q` at +4, displacement
+`t` at +0x14); `fac = Rotate(R2, q)`; `res.i = (t.x*R0.i + t.y*R1.i) + R2.i*t.z`;
+`0xf31e30(actor, &res, &fac, 0, 0, 0, 0, 0.7, 0)`; the message with `res`, `fac` and flag 1; return, with no
++0x363 update.
+
+Main path:
+1. `d+0x300 = max(d+0x300, R3.y)`. `disp = vf49()`.
+2. If `M+0x45d && d+0x363`: when `n = d+0x1bc < 2`, `c = d+0x1b0 - disp`, times 0.7 when `n == 0`,
+   `d+0x1a4 = c`, `d+0x1bc = n + 1`; otherwise `d+0x1a4 = MoveTowardsV(d+0x1a4, 0, 16, dt)`. Else
+   `d+0x1a4 = 0`, `d+0x1bc = 0`.
+3. `disp += d+0x1a4`; `vf40(dt)`; `disp -= d+0x18c`.
+4. Platform: `p = 0x35135e0(M)`, `q = 0x28a8970(M+0x1b0)`. If `!p || q != p`: `a = 0x3535590(p)`,
+   `0x3512df0(M)`, `b = 0x3535590(0x35135e0(M))`. If `a && a != b`: `d+0x180 = (v(0) - v(1)) + d+0x180` per
+   component. If `(!a || a != b) && b`: `d+0x180 -= 0x352f6f0(b)`.
+5. Camera +0x15c = `d+0x180`. `vf24(dt)`. `d+0x258 = d+0x25c`. `(a, b, c, dd) = vf22(dt)`. `dir = d+0x150`,
+   `mag = d+0x248`.
+6. `s = 0x144da50(actor, 0, 0x4453c00, 0x73420c96, 0)`, 0 when TM +0x7c0 bit 4. `d+0x38c = s >= 0.01 ?
+   (d+0x38c >= 0 ? d+0x38c + dt : 5) : 0`.
+7. Anim `A = [cache+0x50]`: if `!d+0x363`, `d+0x1dc = 0x28cbd60(A, 0, 0x28cc330(A))+4`. Then `dur =
+   0x28cc330(A)`, `t = 0x28cc750(A)`, `d+0x1cc = 0x28cbd60(A, t, dur)+4`.
+8. `d+0x1ec` from `q = d+0x1cc`, `p = d+0x1dc`, `n = -q.xyz`: `k = 1/((n.z^2 + q.w^2) + (n.y^2 + n.x^2))`,
+   `u = k*n`, `w = k*q.w`: `x = ((p.x*w + p.w*u.x) - p.z*u.y) + p.y*u.z`, `y = ((p.y*w + p.z*u.x) + p.w*u.y) -
+   p.x*u.z`, `z = ((p.z*w - p.y*u.x) + p.x*u.y) + p.w*u.z`, `w' = ((p.w*w - p.x*u.x) - p.y*u.y) - p.z*u.z`.
+9. `gate = d+0x363 || (d+0x354 - 0xb <= 1 unsigned && d+0x358 != 0x3e)`. vf46 is always called. If vf46 and
+   `gate`: `dir = 0x144e060(&o, actor, 0, 0, 1, 0.02, 0x99c1824, 0, 0x4453c00, 0x73420c96, 0, 1, 0)`. If
+   every component is 0 or NaN (ucomiss), `mag = 0`. Otherwise, if `d+0x291`,
+   `dir = 0x1457950(&o, &dir, cam, 0.785398)` with `cam` = HeroCameraManager vf16 0x1059030, and `mag = s`.
+   Both cases then call `0x145e9d0(actor, &dir)`.
+10. `L = Len_MaxYZX(disp)`. If `!(mag >= 0.01)`: `dir` = the (x, 0, z) normalize of `disp` with `m =
+    max(max(0, |z|), |x|)`, `k = 1/sqrt(((s*0)^2 + (s*x)^2) + (s*z)^2)` (unchanged when `!(m > 0)`) if
+    `LenXZ_MaxZX(disp) > 0.01`, else R2; then `dir = Rotate(dir, d+0x1dc)`.
+11. `0xf31190(trk, &R3, &dir, &mag, 0, 0.7, 0, 0)` (may change `dir`, `mag`). `spd = vf52(mag, a, b, c,
+    dd)`. `o = 0`; `r = vf53(&dir, mag, spd, &disp, dt, &o)`; `c' = max(max(max(o, c), b), c)`.
+12. `res = vf56(&dir, mag, &disp, r, c', dt)`. If `d+0x367` and `0x29bd7b0(d+0x30c)`: `0xf14c70(t, &res)`.
+13. `fac = vf58() ? d+0x144 : vf57(&flag, &dir, mag, (1/dt)*res)`. If `fac.x^2 + fac.z^2 > 0.001`: `fac =
+    NormXZ_MaxZ0X(fac)` with y 0; else `fac = Rotate(R2, d+0x1dc)`. `flag |= vf48(&fac)`.
+14. If `0 > d+0x25c`: `d+0x254 = (float)frameDt + d+0x254`; if `TimeInState(d) > d+0x26c`: `d+0x24c =
+    d+0x250`, and if `0xf30e80(trk) || d+0x290`: `d+0x250 = d+0x24c = 0xf2fce0(trk)`, `d+0x290 = 1`.
+15. `d+0x390 = L > b ? mag : s`. `f = fac`; `0xf31e30(actor, &res, &f, 0, 0, 0, 1, 0.7, 0)`; `fac = f` if
+    `0xf31080(trk)`. Message fields in the order listed above.
+16. `k = 1/dt`, `d+0x1b0 = (k*res.x, 0, k*res.z)`. If `!(0.01 >= d+0x390)`: `q = (dir.y^2 + dir.x^2) +
+    dir.z^2`, `s = (v.z*dir.z + v.x*dir.x)/q` (0 unless `1e-15 < |q|`) with `v = d+0x1b0`; `h =
+    LenXZ_MaxXZ(v)`; `d+0x1a4 *= h >= 0.01 ? Sat(LenXZ_MaxZX(s*dir.x, s*dir.z)/h) : 0`.
+17. vf63 (no-op). Send the message. If `d+0x354 != 0x38`: `d+0x363 = !d+0x361`.
+
+### Driver virtuals
+
+vf49 0x12ed340: `Rotate(0x1137960(M+0x2bc, &o, 0, 1), 0x3534300(0x35139d0(M)))`. Fall 0x12d36b0: the base,
+then `Norm` of it when `d+0x3aa`.
+
+vf40 0x12eb0e0: `v = d+0x180`; if `Len(v) > 0.001 && M+0x45d`: `v -= n*((v.y*n.y + v.x*n.x) + v.z*n.z)` with
+`n = M+0x3f4`. `d+0x18c = v`; `d+0x180 = ExpLerpV(v, 0, d+0x280, dt)`.
+
+vf24 0x12e9c30 (held-jump lift): `d+0x2e4 = d+0x2e8 = d+0x2ec = 0`. Return if `d+0x369 || d+0x361`. If
+`-0.0001 > vy`: `d+0x369 = 1`, return. Return unless `type <= 0x3d` and bit `type` of 0x2001e00717000009.
+`d+0x394` = jump input (`0x29df9b0(in, 0x29e1050(in, &key), 0)` with `in = [d+0x130]+0x50`; 0 when either
+is null). If neither `d+0x394` nor `d+0x370`: `d+0x369 = 1`. Else with `cfg = vf20()` and `x = d+0x37c`:
+`d+0x2e4 = cfg+0x2c`, `d+0x2e8 = cfg+0x30`, `d+0x2ec = max(dt - max(x - cfg+0x34, 0), 0)`, `d+0x37c = x +
+dt`, `d+0x369 = x + dt >= cfg+0x34`.
+
+vf22 0x12e9b10, with `k = vf21()`: `v = max(k+0x18, d+0x2f8)` stored in `d+0x2f8`. If `v >= k+0xc`: `v =
+min(v, k+0x10)` stored. Else, if `g > k+0x20`: when `k+0x1c > 0`, `r = k+0x24 > 0 ? min(k+0x24*dt + d+0x2fc,
+k+0x1c) : k+0x1c`, `v = min(r*dt + v, k+0xc)`, `d+0x2fc = r`, `d+0x2f8 = v`; otherwise `d+0x2f8 = v =
+k+0xc`. Outputs `c = v`, `b = min(k+0x8, d+0x2f8)`, `a = min(b*0.25, 0.25)`, `dd = k+0x14`.
+
+vf46 0x12ed210: `g >= vf20()+0x68 && 0 >= d+0x284`. vf58 0x12ee9f0: `!vf46() || some |d+0x198.i| > 0.0001`.
+
+vf52 0x12ed4c0 `(mag, a, b, c, dd)`: 0 unless `mag > 0x99c181c`. If `!(mag >= dd)`: `Sat(mag/dd)*(b - a) +
+a`. Else `t = dd >= 1 ? 1 : (mag - dd)/(1 - dd)`; `Sat(t)*(c - b) + b`.
+
+vf53 0x12ed550 `(&dir, mag, spd, &disp, dt, &o)`: when `!d+0x363`, `d+0x384 > 0.0001`, `d+0x361` or `d+0x284 >
+0.0001` (NaN included): `o = d+0x2f0`, return it. Else `k = 0xf3c540(actor, vf20())`, `L = Len(disp)`,
+`d+0x260 = k+0x58`.
+`x = powf(Ramp(L, k+0x18, k+0x1c), k+0x28)*(k+0x24 - k+0x20) + k+0x20`; if `L > k+0x1c`: `x = (((x + x)/(k+0x1c
+* k+0x1c))*L)*(L*0.5)`. `x7 = (1 - 0xf2f5e0(trk)*0.8)*x`. `t = Ramp(g, k+0x44, k+0x48)`; `a6 = max((k+0x34
+- x7)*t + x7, x7)`, `a9 = max((k+0x2c - x7)*t + x7, x7)`, `a10 = max((k+0x30 - x7)*t + x7, a9)`. If
+`0x1138620(tm) && (d+0x375 || d+0x376)`: `a6 = a9 = x7`, `a10 = min(a10, x7)`. `r = a6`. If `mag > 0.05`:
+`mn = min(dir . Norm(disp), dir . Norm(d+0x15c))` (each `(x*x + y*y) + z*z`), `th = max(k+0x50, 0)`: `r =
+mn > th ? Ramp(mn, th, k+0x4c)*(x7 - a9) + a9 : Ramp(mn, min(k+0x54, k+0x50), k+0x50)*(a9 - a10) + a10`.
+`t3 = Ramp((float)0x1161fd0([cache+0x260]), 1, 3)`; `r = (Ramp(g, k+0x38, k+0x3c)*(1 - k+0x40) + k+0x40)*((t3
+>= 0.0001 ? (t3 + 1)*3 : 0) + r)`. vf54: Fall with `d+0x3a9` sets `r = 15`. `d+0x2f0 = min(d+0x2f0, L)`; `o =
+d+0x2f0 = max(MoveTowards(d+0x2f0, spd, r, dt), spd)`, returned.
+
+vf56 0x12ed990 `(&dir, mag, &disp, spd, c', dt)`:
+1. `0x107ddd0([cache+0x80])`. `tv = SetLen(dir, spd)`; `base = (disp.x, 0, disp.z)`.
+2. If `d+0x361`: if `d+0x371`, root motion `t = 0x425ee0(...)+0x14` gives `out.i = (t.y*R1.i + t.x*R0.i) +
+   (t.z*R2.i + dt*d+0x180.i)`; else if `type != 0x38`: `out = ((disp.x + v.x)*dt, dt*v.y, (disp.z + v.z)*dt)`
+   with `v = d+0x180`. Either returns without vf60.
+3. If `!d+0x363`: `v = 0xf3caa0(type) ? SetLen(dir, c') : SetLen(some |d+0x198.i| > 0.0001 ? d+0x198 :
+   d+0x144, d+0x308)`; `d+0x15c = tv = v`. If `d+0x384 >= 0.0001`: `n = Norm(d+0x15c)`, `p = n*((n.z*disp.z
+   + disp.x*n.x)/((n.x^2 + n.y^2) + n.z^2))` (0 unless `1e-15 < |q|`), `p = 0` unless `(p.y*n.y + p.x*n.x) +
+   p.z*n.z >= 0`, `d+0x388 = max(d+0x380 - LenXZ_MaxXZ(p), 0)/d+0x384`, `base = p`. Else `base = v`.
+4. If `d+0x384 > 0.0001 && M+0x45d && d+0x363`: `w = M+0x2bc * (M+0x450 > 0 ? 1/M+0x450 : 0)`, `w = Norm(w -
+   u*((u.x*w.x + u.y*w.y) + u.z*w.z))` with `u = M+0x2ec`, `e = expf((-5 - Ramp((w.y*n.y + w.x*n.x) +
+   w.z*n.z, -0.65, -0.8)*15)*dt)` with `n = M+0x3f4`; `d+0x384`, `d+0x380`, `d+0x388` are multiplied by `e`.
+5. If vf46 (via vf47): `base = d+0x375 || (0x12efda0() && d+0x376) ? vf62(&dir, &disp, mag, spd, c', dt) :
+   vf61(base, tv, dt, mag, c')`. Else if `0.0001 > d+0x384`: `base = SetLen(d+0x15c, min(Len(d+0x15c), c'))`.
+6. If `d+0x384 > 0.0001`: `rem = max(d+0x380 - Len_MaxYZX(base), 0)`, `x = min(d+0x384, dt)`; if `rem >
+   0.0001`, `base += SetLen(d+0x15c, min(x*d+0x388, rem))`; `d+0x384 -= x`.
+7. `f = base + d+0x180`. If `[cache+0x2f8]` (environment): `t = 0x145d7f0(&o, env, &R3, &f)`, `f = (dt*t +
+   f)*dt`, `f = 0x145e2e0(&o, env, &R3, &f)`; else `f *= dt`. Return `vf60(&f, dt)`.
+
+Fall vf56 0x12d3330: the base; if `M->vf18() == 1`, `r -= n*((n.x*r.x + r.y*n.y) + n.z*r.z)` with `n =
+M+0x1cc`; then `vf70(&r, dt)`.
+
+Fall vf70 0x12d3550: `p = 0x119f3f0(d)`, `d+0x3aa = 0`. If `p+0x4d9` and entity `E` (0x28d2480 +
+0x28b6720): `c = GetHeroTraversalConfig+0x1fe0`, `k = (c/E+0x400)*(2/E+0x400)`, `x5 = E+0x3f4*E+0x400`, `x =
+E+0x3f4 > 0.4 ? (E+0x400 - x5)*k : x5*k`; `r += (x*p+0x4dc)*dt` per component (z as `p+0x4e4*x`);
+`d+0x3aa = E+0x3f4 > 0.9 or NaN`.
+
+vf57 0x12ee4e0 `(&flag, &dir, mag, &v)` (flag untouched):
+1. `a = mag > 0.01 ? dir : Rotate(M+0x680, d+0x1dc)`. If `0xf30e90(trk)`: return `0xf30380(trk)`. If
+   `type - 0xb <= 1 && d+0x358 != 0x3e`: return `a`.
+2. If `d+0x375 || (0x12efda0() && d+0x376)`: `w = v - n*((v.x*n.x + v.y*n.y) + v.z*n.z)` with `n = M+0x2f8`;
+   return `Len(w) >= 0.1 ? Norm(w) : R2`.
+3. `t = Ramp(g, vf20()+0x4c, +0x50)`; `h = NormXZ_MaxZ0X(v.x - d+0x180.x, v.z - d+0x188)`. If `!(mag >= 0.01)`
+   and `!(LenXZ_MaxZX(v) >= 0.25)`: return `M+0x680` (nothing stored).
+4. If `t > 0.9999`: `a`. Else if `t > 0.0001`: `m = M+0x680`, `r = Sat((t - d+0x398)/(1 - d+0x398))`, `sg =
+   0 <= m.z*a.x - m.x*a.z ? 1 : -1`, `ang = AngleBetween(m, a)`. If `d+0x395 && ang >= 2.98451`: when
+   `d+0x395 != (sg > 0)`, `sg = -sg` and `ang = 6.28319 - ang`. Otherwise `d+0x395 = sg > 0`. Result
+   `Rotate(m, AxisAngle((0, sg, 0), ang*r))`. Else `d+0x379 ? d+0x174 : (h.x, 0, h.z)`.
+5. `d+0x398 = 0xb247134 = t`.
+
+vf48 0x12ed250 `(&fac, &flag)`: `QuatToAxisAngle(d+0x1dc)`; if the angle is `> 0.0174533`: `fac = Rotate(R2,
+d+0x1ec)`, `flag = 1`. Always `d+0x1dc = d+0x1cc`.
+
+vf60 0x12eea60 `(&f, dt)`:
+1. `ceil = !0x1138880(tm) && M+0x460 ? M+0x398 - 0x99e81d0 : -1e30` (0x1138880 always called).
+2. If `M+0x45d && vy > 0 && d+0x363`: `m = ((pos - prev) - plat)`, `k = 0 < M+0x44c ? 1/M+0x44c : 0`, `q =
+   (u.x^2 + u.y^2) + u.z^2`, `py = |(((m.y*k)*u.y + (m.x*k)*u.x) + (m.z*k)*u.z)/q * u.y|` (0 unless `1e-15 <
+   |q|`). If `!(py >= max(|vy| - 0.5, 0))`: `x = |vy| >= 0.001 ? 1 - Sat((py/|vy| - 0.25)*1.53846) : 1`, `e =
+   expf((-3 - x*9)*dt)`, `d+0x37c = x*dt + d+0x37c`, `d+0x2e4 = e*d+0x2e4`, `vy = vy*e`.
+3. `lt = d+0x2ec`, `x4 = lt*d+0x2e8`, `x15 = lt*d+0x2e4`, `w = ((1 - Sat(lt/dt)) + 1)*0.5`, `g0 = d+0x24c`,
+   `x3 = g0 + x4` (+ `dt*35` when `d+0x374`), `x7 = ((x3 - g0)*w + g0)*dt`. `d+0x250 = x4 + d+0x250`,
+   `d+0x24c = x3`.
+4. `T = d+0x264 = 0xf2fd50(actor)`. `x5 = (vy - x7) + x15`; `dr = (x5*x5)*(d+0x260*-0.5)`, negated unless `0
+   <= x5`; `vy' = max(dr*dt + x5, -T)`; `dy = max((vy - x7*0.5) + w*x15, -T)*dt`. If `!((R3.y + f.y) + dy >=
+   ceil)`: `dy = ceil - R3.y`. `f.y += dy`; `d+0x25c = vy'`.
+
+Fall vf60 0x12d34a0: the base; then if `!d+0x374 && d+0x3bc` and `o = 0x29bd7b0(d+0x3bc)`: `h = 0`; if
+`0xfaa7b0(o, &h, d+0x24c, vy, dt)`: `f.y = h` and, if `dt > 0`, `vy = h/dt`.
+
+vf61 0x12eee70 `(&base, &v, dt, mag, c')`: `x8 = mag > 0.1 && min(Len_MaxYZX(v), Len_MaxYZX(base)) > 0.1 &&
+b.z*w.z + w.x*b.x < -0.5 ? mag : 0` with `b`, `w` the NormXZ_MaxZ0X of base and v. `t = Ramp(g, cfg+0x40,
+cfg+0x44)`, `x6 = ((1 - t)*x8 + t)*(cfg+0x3c - cfg+0x38) + cfg+0x38`, `x1 = (Sat(mag*1.33333)*0.75 +
+0.25)*max(Sat(d+0x38c*3.0303), 0.2)` (vf55: Fall with `d+0x3a8` halves it). `r = MoveTowardsV(base, v,
+x6*x1 + x8, dt)`; `base = SetLen(r, min(Len(r), c'))`.
+
+vf62 0x12ef300 `(&base, &dir, &disp, mag, spd, c', dt)`: `x9 = (cfg+0x3c - cfg+0x38)*Ramp(g, cfg+0x40,
+cfg+0x44) + cfg+0x38`; `h = LenXZ_MaxXZ(disp)`; `s = min(MoveTowards(h, spd, ((Sat(mag*1.33333)*0.75 +
+0.25)*max(Sat(d+0x38c*3.0303), 0.2))*x9, dt), c')`. `fwd = h > 0.1 ? NormXZ_MaxZ0X(disp) (y 0) : R2`; `e =
+dir` unless `!((dir.x*f.x + dir.y*f.y) + dir.z*f.z >= -0.7)`, then `fwd`. `k = Sat((0x1136980(tm) -
+0.5)*0.666667)`; `ang = AngleBetween(fwd, e)*57.2958`; `lim = ((Sat((ang - 30)*0.0111111)*15 + 10)*dt)*k`.
+`res = ang >= lim ? Rotate(fwd, AxisAngle(Norm(fwd x e), lim*0.0174533)) : e`; `base = res*s`.
+
+0x12efda0: false if `d+0x375` or `!0x1138620(tm)`; true if `-1 >= d+0x2a4`; else `(E ? E+0x400*E+0x3f4 :
+-1e30) - 0.2 >= d+0x2a4`.

@@ -358,3 +358,25 @@ f2d780	HTT_LoopBonus	void(trk): +0x398 toward min(cfg +0x1028, +0x1054) by at mo
 132c020	SwingProc_AttachTransform	void(proc): attach object matrix +0x160
 132b040	SwingProc_InitAnim	void(proc): anim fields at processor entry
 3514e50	Mover_SetF5c8	void(mover, a, b, c): +0x5c8..+0x5d3
+12eb300	HeroStateJumpLocal_AirMotion	vf41: void(drv, float dt): gravity, air control, displacement message (docs/re/swing-state-machine.md "Air motion vf41")
+12ed340	HeroStateJumpLocal_PlatformDisp	vf49: Vec3*(drv, out): mover 0x1137960 rotated by the platform rotation
+12d36b0	HeroStateFallLocal_PlatformDisp	vf49: base, normalized when +0x3aa
+12eb0e0	HeroStateJumpLocal_DecayExtraVel	vf40: void(drv, dt): +0x180 contact projection and ExpLerp to 0 (+0x18c = before)
+12e9c30	HeroStateJumpLocal_JumpLift	vf24: void(drv, dt): held-jump lift +0x2e4/+0x2e8/+0x2ec
+12e9b10	HeroStateJumpLocal_SpeedLimits	vf22: void(drv, a*, b*, c*, d*, dt): speed limit +0x2f8 and the vf52 speed range
+12ed210	HeroStateJumpLocal_AirControl	vf46: bool(drv): air time >= cfg +0x68 && 0 >= +0x284
+12ed4c0	HeroStateJumpLocal_StickSpeed	vf52: float(drv, mag, a, b, c, d): target speed for the stick magnitude
+12ed550	HeroStateJumpLocal_AirSpeed	vf53: float(drv, dir*, mag, spd, disp*, dt, out*): +0x2f0 toward spd
+12ed990	HeroStateJumpLocal_AirDisplacement	vf56: Vec3*(drv, out, dir*, mag, disp*, spd, max, dt): frame displacement incl. boost and vf60
+12d3330	HeroStateFallLocal_AirDisplacement	vf56: base, mover vf18 == 1 plane projection, then vf70
+12d3550	HeroStateFallLocal_ProcPush	vf70: void(drv, Vec3* res, dt): processor +0x4d9 push along +0x4dc
+12ee4e0	HeroStateJumpLocal_AirFacing	vf57: Vec3*(drv, out, flag*, dir*, mag, v*): facing blend 0xb247134
+12ee9f0	HeroStateJumpLocal_KeepFacing	vf58: bool(drv): !vf46 || +0x198 nonzero
+12ed250	HeroStateJumpLocal_AnimFacing	vf48: void(drv, Vec3* fac, bool* flag): facing from the anim root rotation delta; +0x1dc = +0x1cc
+12eea60	HeroStateJumpLocal_Gravity	vf60: void(drv, Vec3* fin, dt): lift, gravity, drag, ceiling on fin.y and +0x25c
+12d34a0	HeroStateFallLocal_Gravity	vf60: base, then the 0xfaa7b0 vertical override
+12eee70	HeroStateJumpLocal_TurnToward	vf61: void(drv, Vec3* base, Vec3* v, dt, mag, max)
+12ef300	HeroStateJumpLocal_TurnLimited	vf62: void(drv, Vec3* base, dir*, disp*, mag, spd, max, dt): angle-limited turn
+12efda0	HeroStateJumpLocal_EntitySteer	bool(drv): vf62 steering gate with +0x376 (TM 0x1138620, entity speed vs +0x2a4)
+12d3710	HeroStateFallLocal_AirSpeedRate	vf54: rate 15 when +0x3a9
+12d3730	HeroStateFallLocal_TurnRate	vf55: halve the vf61 rate when +0x3a8
