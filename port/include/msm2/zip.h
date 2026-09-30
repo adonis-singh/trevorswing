@@ -119,6 +119,9 @@ constexpr float kGroundClampDepth = 1.4f;
 
 // vf22 0x1391640: duration from the sling data (capped at 0.1 s when +0x1b5).
 void SetDuration(WebZipProc& p, const HeroSlingData& s);
+// HeroStateAutoLaunchSling (subclass, vtable 0x5461e70) vf22 0x137ff10: T = 0.2.
+inline void SetDurationAutoLaunchSling(WebZipProc& p) { p.T = 0.2f; }
+constexpr uint32_t kVtWebZip = 0x5461d88, kVtAutoLaunchSling = 0x5461e70;
 // vf23 0x1391670: motion setup. hero_pos is only read when +0x1b6.
 void SetupMotion(WebZipProc& p, const HeroSlingData& s, const Vec3& hero_pos);
 // vf25 0x1391b30: per-frame motion, returns the world displacement. root_motion (the animation's

@@ -39,7 +39,10 @@ int main(int argc, char** argv) {
       }
       s.FallDataReZip = arr.data();
       WebZipProc d = p;
-      SetDuration(d, s);
+      uint64_t vt = ts::at<uint64_t>(c.pre_dump("proc"), 0) - rec.image_base;
+      if (vt == kVtAutoLaunchSling) SetDurationAutoLaunchSling(d);
+      else if (vt == kVtWebZip) SetDuration(d, s);
+      else __builtin_trap();
       dur.eq_f32(d.T, p.T, "T", c.frame);
       SetupMotion(p, s, zt::vec(c.pre_dump("pos")));
       check_proc(setup, p, c.post_dump("proc"), c.frame);
