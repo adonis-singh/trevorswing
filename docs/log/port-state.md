@@ -182,3 +182,27 @@ and global 0xb247134 are checked. JumpOverLedge and WallRunTopCrest (vf56/vf57 o
   (`+0x291`: camera 0x1059030, 0x1457950), platform velocity 0x352f6f0, the Fall vertical override
   0xfaa7b0, tracker facing 0xf30380, tracker gravity 0xf2fce0, the Fall vf70 push (processor +0x4d9), and
   no environment (`[cache+0x2f8]` null).
+
+## 2026-10-01 00:40 — new test set sessions, air_exit keep-set, dive1
+
+- `testset.new` (harness re-record with state-machine.spec as of ~23:15, before the helpers' later hooks),
+  9 sessions (abilities_ground, corners_turns, fall_rt100, fall_rt130, fall_rt170, falls_landings,
+  high_swings, hitches, low_swings), 0 mismatches for: state_release 31465 checks, state_swing_exit
+  167784, state_swing_start 14356, state_swing_jump 1428, state_swing_update 18080, state_swing_enter
+  1950, state_fall_enter 6057, state_transition_fall 30974, state_init_vel 75, state_swing_proc 4141,
+  state_air_exit 790456. state_air_motion, state_fall_update, state_fall_proc and state_swing_onexit need
+  dumps added after that snapshot (missing-dump abort) and wait for the next re-record.
+- state_air_exit first failed there: the test built its call tree without a keep-set (the foreign hook
+  `state_proc` 0x3674340 appeared before 0x113df90), and HeroStateJumpWallGraspLocal (vtable 0x5457d18,
+  0x3a0 bytes, overrides only OnEnter; processor HeroStateJumpWallGrasp 0x5457b70) was not in its class
+  lists. Fixed in 58d0857.
+- Free fall into swing: only `fall_rt170` swings straight out of HeroStateFall (8 frames after the press);
+  in `fall_rt100/130` the attach query 0xf47550 finds nothing during the fall. Written up in
+  docs/re/swing-state-machine.md "Free fall into swing, as recorded".
+- `dev/port-state-dive1` (harness/pads/swing/swing_dive.pad, all current hooks, 3496 frames): swing OnEnter
+  flags 0x0 x4, 0x240 x2 (dive + dive perk), 0x80 x1. 0 mismatches: state_release 2366, state_swing_exit
+  12678, state_swing_start 2148, state_swing_jump 147, state_swing_update 1368, state_swing_enter 182,
+  state_air_exit 118169, state_air_motion 150978, state_fall_update 31947 + 12108 + 7789,
+  state_fall_enter 819, state_transition_fall 2419, state_init_vel 7, state_swing_onexit 165,
+  state_swing_proc 395, state_fall_proc 13 of 14 parts. HeroStateFall_OnEnter: 3 mismatches (frames 6235,
+  6367, 6500, graph +0x74 flag 0x20 on dive entries), open.
