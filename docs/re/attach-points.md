@@ -11,8 +11,9 @@ or constant spot checks, **low** = inferred.
 Ported bit-exactly in `port/attach/` (API `port/include/msm2/attach.h`): GatherVolumes, GenerateCandidates
 and every callee (BuildFaces, ClampToFace, MinSlopeForDirection, RefineSide, RefineCeiling,
 BlendRayAndClosest, WithinReach, PointNearOtherVolume, CheckAttach, SegmentHitsOtherVolume + 0x30d54c0,
-SwingClearsFloor, Score, FacingIdeal, FacingSide, OffsetForNormal, LengthFit), IssueLineTests, SelectBest.
-Tests: `tests/attach/attach_rec.cpp` (recorded stages, spec `harness/hook/specs/testset/attach.spec`) and
+SwingClearsFloor, Score, FacingIdeal, FacingSide, OffsetForNormal, LengthFit), IssueLineTests, SelectBest,
+UpdateInputState (+ StickTurnDirection, VelocityDirections), SlopeBounds, CommitHistory, HuntNow, and the
+SwingCollider (section 13; API `port/include/msm2/attach_collider.h`). Tests: `tests/attach/attach_rec.cpp` (recorded stages, spec `harness/hook/specs/testset/attach.spec`) and
 `tests/attach/attach_oracle.cpp` (original code in-process on recorded and mutated inputs). Results per
 session are in `docs/log/port-attach.md`.
 
@@ -85,9 +86,25 @@ at least one update.
 
 ## 3. Input state
 
-### 3.1 0xf41830 UpdateInputState(S, dt) — medium
+### 3.1 0xf41830 UpdateInputState(S, dt) — high (ported, `port/attach/input.cpp`, oracle-verified)
 
-Writes the hero, camera, stick and velocity fields used by everything below. Steps in order:
+Writes the hero, camera, stick and velocity fields used by everything below. The port is the reference;
+the steps below are an outline, with these corrections found while porting:
+
+- `fbc5` (set by HuntNow) skips the camera read, the stick read, the hero matrix and the mover read; the
+  supplied matrix values stay.
+- The ring entry is `|turnRate * dt|`, 0 when there is no camera, when `fbc5` is set or when virtual 0xa0
+  is not above 0.01. It is written every frame before the stick is read.
+- Stick: 0x144e060 (world direction, magnitude into `fb68`) unless `fbc5`; if 0xf310d0(tracker, 0) then
+  0x1457950 rotates it toward the camera; if `0.05 > fb68`, `fb14` = flattened camera forward and
+  0xf30200(tracker, &fb14) is called; then 0x145e9d0(actor, &fb14) may replace it.
+- Velocity override: when `fa84` is set on entry, `fa78` is zeroed and `fa84` cleared. `fa78` replaces the
+  velocity whenever it is nonzero.
+- `w4 = sat(acos01(fb08, fb14)*2.8647888 - 0.5)` (camera forward against stick).
+- Floor probes: a probe that returns the zero vector counts as the current `fb74`;
+  `fb74 = max(max(probe16.y, fb74), probe8.y)`, then the ground height step.
+
+Outline:
 
 1. Camera matrix: from camera manager virtual 0x88 into `S+0xfac8`; if none, copy of hero matrix.
    Camera turn rate: virtual 0x90 if virtual 0xa0 > 0.01. The turn rate goes into a 60-entry ring
@@ -244,6 +261,27 @@ for xCell 0..3, zCell 0..3 (bounds -1e30, planes, +1e30):
 | +0xae | +0x106 | flag `onlyFace1` = bit1 |
 | +0xaf | +0x107 | bit2 (not read by this pipeline) |
 | +0xb0 | +0x108 | flag `anchorMode` = bit3 |
+
+Source flag bits (src+0x70), confirmed in the code that builds volumes from `SwingHintVolumePrius`
+(0x42ee3c0, called by the SwingHintVolume component init 0x1007460) — high:
+
+| bit | Prius field | effect in this pipeline |
+|---|---|---|
+| 0x01 | +0x08 AttachToBottom | bottom face (face 4) gets candidates, unless 0x02 |
+| 0x02 | +0x0a ZFaceAttachOnly | only face 1 (the +Z face) |
+| 0x04 | set for every component-owned volume by 0x1007460 | not read |
+| 0x08 | set when the CustomLineAttach actor reference (+0x10) is set; 0x42ee450 stores that actor's position in volume-local coordinates at src+0x60 | anchor mode: candidates use the anchor point |
+| 0x10 | +0x09 AttachToInterior | two-sided side faces and face 5, unless 0x02 |
+
+DynamicMotion (Prius+0x0b) is not stored in the flags.
+
+Handedness (high): world Y is up; the box axes are the rows of the source matrix, and the frame is
+right-handed with the standard cross product (`row0 = cross(row1, row2)`, `row2 = cross(row0, row1)`):
+that is how step 5 rebuilds a degenerate X or Z axis. A negative `row1.y` negates rows 0 and 1 (step 2),
+which keeps the handedness and makes the Y axis point up. Faces 0..3 are ±row0 and ±row2, so they
+face outward in either handedness; only the face tangents depend on it. In the recordings, 66 of
+840830 gathered records are left-handed (all in the hitches session), and the rest are right-handed
+(`attach_rec` prints this count). A generator should emit right-handed frames with row1 pointing up.
 
 Record construction order:
 1. Copy matrix, half-extents (twice), id, index, flags. Bytes +0xb1..+0xb3 are never written.
@@ -1048,11 +1086,78 @@ Tracker fields: +0x37c `HeroMomentumStage.LineLengthTweak` → fbbc (length add)
 | 0x1499e9dc0 | object | volume spatial registry queried by f423e0 |
 | 0x149f57530 | object | async raycast service used by f49a60 |
 
-## 13. Unresolved
+## 13. SwingCollider — high (ported, `port/attach/collider.cpp`, oracle-verified, disassembly read in full)
 
-- f41830: first operand of the acos that feeds `w4` (decompilation garbled; likely `src`).
-- f41830 helpers FUN_14144e060 (stick read), 0xf310d0, FUN_141457950, 0xf30200: exact semantics not
-  documented here.
+Lives at `C = HeroStateSwingLocal + 0x140`, size 0x258. It uses the same async collision service as the
+hunter: issue now, read the result on a later frame. The result getter 0x2beea10 consumes the handle
+(writes 0xffff). Layout (`port/include/msm2/attach_collider.h`):
+
+| off | field |
+|---|---|
+| +0x00 | wall ray handles [9] (u32) |
+| +0x24 | look-ahead sweep handles [7] |
+| +0x40, +0x50 | side sweep handles A[4], B[4] |
+| +0x60 | swing line ray handle |
+| +0x68 | owner (HeroStateSwingLocal's actor; position at owner+0x404, velocity at owner+0x598) |
+| +0x70, +0x7c, +0x88 | line from, line to, line hit position |
+| +0x94 | line fraction (-1 = pending) |
+| +0x98 | line blocked time |
+| +0x9c, +0xb8, +0x10c | look-ahead distance [7], hit [7], normal [7] |
+| +0x160, +0x170 | side distance A[4], B[4] |
+| +0x180, +0x1b0, +0x1e0, +0x210 | side hit A, hit B, normal A, normal B [4] |
+| +0x240 | side vector |
+| +0x24c | stuck time |
+| +0x250 | wall ray pending (byte) |
+
+Call graph: HeroStateSwingLocal_Update 0x133bf70 calls 0x14686c0 (Issue: wall plant 0x1467270, swing
+line ray inline, tail jump to IssueLookAheadTests 0x1466cd0). UpdateMotion 0x133b2b0 calls
+SwingCollider_Update 0x14684c0 (stuck timer, then line result 0x14678c0 and sweep results 0x1467590).
+0x1330070 calls the line check 0x1468470 with `dt = (float)` of the double at 0xc10e6e8. 0x1466b70 is
+a jump to WallHit 0x1467aa0.
+
+Issue (H = hero position, the hero matrix translation from 0x29ba760; v = owner velocity):
+
+```
+if wallPlant (component 0xc22b320 +0x1a8):          # 0x1467270; wallPending = wallPlant
+    n = Norm(v); u = -n.x; w = n.z (normalized as a 2D pair when nonzero)
+    for i in 0..2: a = i*0.35 - 0.35; (x0, z0) = (w*a + H.x, u*a + H.z)
+      for j in 0..2: y = (j*0.65 - 0.65) + (H.y + 1.25)
+        handle[3i+j] = ray((x0, y, z0), (x0 + n.x, y + n.y, z0 + n.z))
+line: from = H + (0,2,0); to = attach point (0x1339540); fraction = -1; lineHandle = ray(from, to)
+look-ahead (0x1466cd0): d = flat v, normalized when nonzero; O = H + (0,1.2,0)
+    r = Rotate(d, AxisAngle(up, 0.27925)); step = AxisAngle(up, -0.09308)
+    for i in 0..6: sweep(O, O + 40*r, radius 0.65 if i == 3 else 0.2); r = Rotate(r, step)
+    side = normalized (d.z, 0, -d.x)
+    for i in 1..4: k = 2i; P = O + k*d
+        sweepA[i-1] = sweep(P, P + 40*side, 0.2); sweepB[i-1] = sweep(P, P - 40*side, 0.2)
+```
+
+Results:
+
+```
+line read (0x14678c0): only if 0 > fraction and ready(lineHandle)
+    hit: fraction, lineHit = result; miss: fraction = 1, lineHit = 0
+    len = Len(from - to); k = sat((len - 5) * 0.0909)
+    if !(fraction >= 0.1) or !(fraction*len >= 2k + 2): blocked += dt else blocked = 0
+sweep reads (0x1467590): all 15 read every call, look-ahead first, then A0, B0, A1, B1, ...
+    miss: dist 40, hit and normal 0; hit: dist = |hit.xz - owner.xz| (robust 2D length)
+update (0x14684c0): stuck += dt if !(|mover| >= 2) and !(|mover| >= 0.25|v|) and |v| > 2 and
+    TimeInState > 0.5, else stuck = 0; then the line read and the sweep reads
+line check (0x1468470): line read, then broken = !(0.05 >= stuck) or !(0.1 >= blocked)
+wall hit (0x1467aa0): false unless wallPending; clears it; reads the 9 wall rays in order and
+    returns false at the first miss (later handles stay unconsumed). Per grid point k = 3r + c, sums
+    the unit normals of the triangles to its grid neighbours (up to four, each
+    Norm(cross(Norm(P[a]-P[k]), Norm(P[b]-P[k])))), averages by count, accumulates all nine and returns
+    Norm(sum / 9).
+```
+
+`|mover|` is the mover component's velocity (vtable 0x80); TimeInState is 0x3673d70. Exact constant
+bits are in the port.
+
+## 14. Unresolved
+
+- f41830 helpers 0x144e060 (stick read), 0xf310d0, 0x1457950, 0xf30200, 0x145e9d0: ported as host
+  calls (`InputHost`), their internals are not.
 - `fb88` (game setting 0x5b via 0x3603c70, the same value the swing driver stores in `+0x474`) is written
   but not read by any function in this pipeline.
 - `fbc6` = FUN_1414543b0(actor): meaning unknown (switches base min height 12 vs 8 in f4ad80).
@@ -1060,9 +1165,8 @@ Tracker fields: +0x37c `HeroMomentumStage.LineLengthTweak` → fbbc (length add)
 - Resolved by the bit-exact port: 0x132a410 is `Swing_ArcAngles` (port/swing/arc.h), 0x31235c0 AxisAngle,
   0x31297d0 Rotate, 0x30d54c0 segment vs unit box (port/attach/volumes.cpp), 0x2beea10 line test getter
   (section 8.2).
-- Source volume type at registry 0x1499e9dc0 and meaning of flag bits 2 (rec+0xaf) and the id.
+- Meaning of the volume id (src+0x6c).
 - Queue record +0x62 (reject) is never set in this pipeline.
-- f4a1f0: which inputs `fbc5` switches inside f41830 was not traced.
 - f475b0 (debug draw) not read.
 - Ceiling candidates whose slope branch in f46370 is not taken keep `slope = 0` (observed from
   code; not confirmed at runtime).

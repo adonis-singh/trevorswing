@@ -108,13 +108,15 @@ struct RecordedLines : LineTestService {
 
 // What the replayed frames exercised (counted from the recorded outputs).
 struct Coverage {
-  uint64_t volumes = 0, bottom = 0, interior = 0, anchored = 0, candidateFrames = 0, logRecords = 0, blocked = 0,
-           fullQueue = 0, rays = 0, selected = 0;
+  uint64_t volumes = 0, bottom = 0, interior = 0, anchored = 0, leftHanded = 0, candidateFrames = 0, logRecords = 0,
+           blocked = 0, fullQueue = 0, rays = 0, selected = 0;
   void print(const std::string& s) const {
-    std::printf("%s coverage: %llu volumes (%llu bottom face, %llu interior, %llu custom anchor), %llu frames with "
-                "candidates, %llu log records (%llu blocked), %llu full queues, %llu rays, %llu selections\n",
+    std::printf("%s coverage: %llu volumes (%llu bottom face, %llu interior, %llu custom anchor, %llu left-handed), "
+                "%llu frames with candidates, %llu log records (%llu blocked), %llu full queues, %llu rays, %llu "
+                "selections\n",
                 s.c_str(), (unsigned long long)volumes, (unsigned long long)bottom, (unsigned long long)interior,
-                (unsigned long long)anchored, (unsigned long long)candidateFrames, (unsigned long long)logRecords,
+                (unsigned long long)anchored, (unsigned long long)leftHanded, (unsigned long long)candidateFrames,
+                (unsigned long long)logRecords,
                 (unsigned long long)blocked, (unsigned long long)fullQueue, (unsigned long long)rays,
                 (unsigned long long)selected);
   }
@@ -171,6 +173,11 @@ void test_gather(const ts::Recording& rec, ts::Checker& k, uint64_t& skipped, Co
       cov.bottom += want->vol[i].bottomFace;
       cov.interior += want->vol[i].sixFaces;
       cov.anchored += want->vol[i].anchorMode;
+      const auto& m = want->vol[i].m;
+      const double det = double(m[0][0]) * (double(m[1][1]) * m[2][2] - double(m[1][2]) * m[2][1]) -
+                         double(m[0][1]) * (double(m[1][0]) * m[2][2] - double(m[1][2]) * m[2][0]) +
+                         double(m[0][2]) * (double(m[1][0]) * m[2][1] - double(m[1][1]) * m[2][0]);
+      cov.leftHanded += det < 0.0;
     }
     // The 3 padding bytes after anchorMode are never written and hold stale game memory.
     for (uint32_t i = 0; i < want->volCount && i < 128; i++)
