@@ -357,12 +357,12 @@ struct ColliderCoverage {
            stuck = 0, blocked = 0, checks = 0, broken = 0, wallCalls = 0, wallNormals = 0;
   void print(const std::string& s) const {
     std::printf("%s collider coverage: %llu issues (%llu with wall plant rays, %llu sweeps), %llu updates (%llu "
-                "sweep hits, %llu line reads, %llu line hits, %llu stuck, %llu blocked), %llu line checks (%llu "
-                "broken), %llu wall hit calls (%llu normals)\n",
+                "sweep hits, %llu stuck, %llu blocked), %llu line checks (%llu broken), %llu line results read "
+                "(%llu hits), %llu wall hit calls (%llu normals)\n",
                 s.c_str(), (unsigned long long)issues, (unsigned long long)wallPlants, (unsigned long long)sweeps,
-                (unsigned long long)updates, (unsigned long long)sweepHits, (unsigned long long)lineReads,
-                (unsigned long long)lineHits, (unsigned long long)stuck, (unsigned long long)blocked,
-                (unsigned long long)checks, (unsigned long long)broken, (unsigned long long)wallCalls,
+                (unsigned long long)updates, (unsigned long long)sweepHits, (unsigned long long)stuck,
+                (unsigned long long)blocked, (unsigned long long)checks, (unsigned long long)broken,
+                (unsigned long long)lineReads, (unsigned long long)lineHits, (unsigned long long)wallCalls,
                 (unsigned long long)wallNormals);
   }
 };
@@ -470,6 +470,9 @@ void test_collider_checks(const ts::Recording& rec, ts::Checker& k, ColliderCove
     k.eq_bytes(span_of(&col, 0x250), span_of(&post, 0x250), "collider after line check", c.frame);
     cov.checks++;
     cov.broken += broken;
+    const bool lineRead = !q.readies.empty() && q.readies[0];
+    cov.lineReads += lineRead;
+    cov.lineHits += lineRead && q.results[0].has_value();
   }
   auto hits = rec.calls("col_wallhit");
   for (auto& c : rec.calls("fn_1466b70")) {
