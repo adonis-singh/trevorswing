@@ -103,14 +103,16 @@ hook zip_fan 114c900
   pre  regs
   pre  tgt    rcx+0x40 0x2c0
   pre  origin rdx 12
+  pre  fb     rcx+0x14a30 0x130
+  pre  flags  rcx+0x15020 0x24
   post tgt    @rcx+0x40 0x2c0
   post fb     @rcx+0x14a30 0x130
-  post flags  @rcx+0x15030 0x14
+  post flags  @rcx+0x15020 0x24
 # Web-zip aim direction (targeting, Vec3* out); reads the camera through cam_matrix.
 hook zip_aim 1148b20
   pre  regs
   pre  tgt    rcx+0x40 0x2c0
-  pre  flags  rcx+0x15030 0x14
+  pre  flags  rcx+0x15020 0x24
   pre  hero   [[rcx+0x10]] 64
   post aim    @rdx 12
 # HeroCameraManager vf16 (this, Mat4* out): the current camera matrix read by the aim.
@@ -128,9 +130,17 @@ hook zip_fallback 114e8b0
   pre  regs
   pre  tgt    rcx+0x40 0x2c0
   pre  fb     rcx+0x14a30 0x130
-  pre  flags  rcx+0x15030 0x14
+  pre  flags  rcx+0x15020 0x24
   pre  rng    img+0xc149df8 16
   post tgt    @rcx+0x40 0x2c0
   post fb     @rcx+0x14a30 0x130
-  post flags  @rcx+0x15030 0x14
+  post flags  @rcx+0x15020 0x24
   post rng    img+0xc149df8 16
+# Closest registered zip object inside a cone around the aim (origin*, dir*, len xmm2, deg xmm3, Vec3* out
+# [rsp+0x28]) -> bool; only caller is the fan.
+hook zip_cone 146c570
+  post regs
+  post out    [@rsp+0x28] 12
+# Hero's perch entity ([[actor+0x48]+0x2f8]) has the zip point component (targeting) -> bool.
+hook zip_zc 114f680
+  post regs

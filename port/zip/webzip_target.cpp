@@ -63,6 +63,88 @@ Vec3 Aim(const TargetingCtx& t, const Mat4& cam, const Mat4& hero, const StickQu
   return {s * B.r[0].x + c * B.r[2].x, s * B.r[0].y + c * B.r[2].y, s * B.r[0].z + c * B.r[2].z};
 }
 
+void Fan(TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, const Vec3& o, FanWorld& w) {
+  e.has_l = 0;
+  e.has_r = 0;
+  e.valid = 0;
+  e.type = 0;
+  if (((t.f23c || t.f23b || t.f23a) && !t.f246) || t.f237 || t.f235 || t.f238 || t.f23e) {
+    fl.zip_comp = t.f23c && w.HasZipComponent();
+    return;
+  }
+  const float len = t.f246 ? 128.0f : 150.0f;
+  const Vec3& aim = t.aim;
+  t.probe_ray = w.Ray(o, {len * aim.x + o.x, len * aim.y + o.y, len * aim.z + o.z});
+  const Vec3 side = Norm({aim.z, 0.0f, neg(aim.x)});
+  Vec3 cone;
+  if (w.ConeTarget(o, aim, len, 35.0f, cone)) t.probe_sweep = w.Sweep(o, cone, 0.5f);
+  float pitch[6] = {0.0f, 11.0f, 22.0f, 0.0f, 0.0f, 0.0f};
+  float radius[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  float yaw_l, yaw_r;
+  if (t.f246) {
+    fl.perch_handle = 0;
+    PerchTarget p{};
+    if (w.Perch(p) && (p.has_r || p.has_l)) {
+      if (p.has_r) {
+        e.has_r = 1;
+        e.right = p.right;
+        e.id_r = p.id_r;
+      }
+      if (p.has_l) {
+        e.has_l = 1;
+        e.left = p.left;
+        e.id_l = p.id_l;
+      }
+      const Vec4& pos = t.hero.r[3];
+      e.valid = 1;
+      e.target = {100.0f * p.fwd.x + pos.x, 100.0f * p.fwd.y + pos.y, 100.0f * p.fwd.z + pos.z};
+      e.normal = {neg(p.fwd.x), neg(p.fwd.y), neg(p.fwd.z)};
+      e.u9c = p.h14acc;
+      e.type = 0x12;
+      fl.perch_handle = p.perch_handle;
+      fl.zip_comp = 1;
+      return;
+    }
+    float el = NegElev(aim) * F(0x42652ee0);
+    pitch[1] = -11.0f;
+    pitch[2] = 11.0f;
+    pitch[3] = 5.0f - el;
+    pitch[4] = 15.0f - el;
+    pitch[5] = 25.0f - el;
+    radius[3] = radius[4] = radius[5] = 0.25f;
+    yaw_l = F(0x3e26ce93);
+    yaw_r = F(0xbe26ce93);
+  } else {
+    fl.zip_comp = w.HasZipComponent();
+    fl.perch_handle = 0;
+    yaw_l = F(0x3e508238);
+    yaw_r = F(0xbe508238);
+  }
+  const int rows = t.f246 ? 6 : 3;
+  for (int r = 0; r < rows; r++) {
+    Vec3 v = Rotate(aim, AxisAngle(side, F(0x3c8efa35) * pitch[r]));
+    Quat ql = AxisAngle({0.0f, 1.0f, 0.0f}, yaw_l);
+    Quat qr = AxisAngle({0.0f, 1.0f, 0.0f}, yaw_r);
+    const float rad = radius[r];
+    Vec3 a = v, b = v;
+    for (int c = 0; c < 5; c += 2) {
+      a = Rotate(a, ql);
+      b = Rotate(b, qr);
+      Vec3 ta{len * a.x + o.x, len * a.y + o.y, len * a.z + o.z};
+      Vec3 tb{len * b.x + o.x, len * b.y + o.y, b.z * len + o.z};
+      if (rad >= F(0x38d1b717)) {
+        t.fan[r][c] = w.Sweep(o, ta, rad);
+        t.fan[r][c + 1] = w.Sweep(o, tb, rad);
+      } else {
+        t.fan[r][c] = w.Ray(o, ta);
+        t.fan[r][c + 1] = w.Ray(o, tb);
+      }
+    }
+  }
+  fl.fan_mode = t.f246;
+  fl.fan_pending = 1;
+}
+
 uint32_t Rand(uint32_t s[4]) {
   uint32_t w = s[3];
   uint32_t t = (s[0] << 11) ^ s[0];

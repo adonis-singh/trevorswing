@@ -45,6 +45,75 @@ struct Replay : FanQueries {
   }
 };
 
+// Queries issued inside one fan call, in order; each is checked against the port's arguments.
+struct FanReplay : FanWorld {
+  std::vector<const ts::Call*> issued;  // zip_cq_ray and zip_cq_sweep calls
+  size_t qi = 0;
+  const ts::Call* cone;
+  const ts::Call* zc;
+  uint8_t zip_comp_post;
+  ts::Checker& chk;
+  uint64_t frame;
+  FanReplay(ts::Checker& c, uint64_t f) : chk(c), frame(f) {}
+
+  uint32_t issue(const Vec3& from, const Vec3& to, float radius, bool sweep) {
+    if (qi >= issued.size()) {
+      std::fprintf(stderr, "frame %llu: port issues more queries than the game\n", (unsigned long long)frame);
+      __builtin_trap();
+    }
+    const ts::Call* c = issued[qi++];
+    chk.eq_u32(sweep, c->hook->name == "zip_cq_sweep", "query kind", frame);
+    zt::eq_vec(chk, from, zt::vec(c->pre_dump("from")), "query from", frame);
+    zt::eq_vec(chk, to, zt::vec(c->pre_dump("to")), "query to", frame);
+    if (sweep) chk.eq_f32(radius, ts::at<float>(c->pre_dump("rad"), 0), "query radius", frame);
+    return ts::at<uint32_t>(c->post_dump("h"), 0);
+  }
+  uint32_t Ray(const Vec3& from, const Vec3& to) override { return issue(from, to, 0.0f, false); }
+  uint32_t Sweep(const Vec3& from, const Vec3& to, float r) override { return issue(from, to, r, true); }
+  bool ConeTarget(const Vec3&, const Vec3&, float, float, Vec3& out) override {
+    if (!cone) {
+      std::fprintf(stderr, "frame %llu: no cone query inside the fan call\n", (unsigned long long)frame);
+      __builtin_trap();
+    }
+    out = zt::vec(cone->post_dump("out"));
+    return (cone->post_regs().rax & 0xff) != 0;
+  }
+  bool HasZipComponent() override { return zc ? (zc->post_regs().rax & 0xff) != 0 : zip_comp_post != 0; }
+  bool Perch(PerchTarget&) override { return false; }
+};
+
+void check_fan(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t& nperch) {
+  auto rays = rec.calls("zip_cq_ray");
+  auto sweeps = rec.calls("zip_cq_sweep");
+  auto cones = rec.calls("zip_cone");
+  auto zcs = rec.calls("zip_zc");
+  for (auto& c : rec.calls("zip_fan")) {
+    ZipEntry want_e = zt::load<ZipEntry>(c.post_dump("fb"));
+    if (want_e.type == 0x12) {
+      nperch++;
+      continue;
+    }
+    TargetingCtx t = zt::load<TargetingCtx>(c.pre_dump("tgt"));
+    ZipEntry e = zt::load<ZipEntry>(c.pre_dump("fb"));
+    TargetingFlags fl = zt::load<TargetingFlags>(c.pre_dump("flags"));
+    FanReplay w(chk, c.frame);
+    w.issued = zt::inner_all(rec, rays, c);
+    auto s = zt::inner_all(rec, sweeps, c);
+    w.issued.insert(w.issued.end(), s.begin(), s.end());
+    std::sort(w.issued.begin(), w.issued.end(),
+              [&](const ts::Call* x, const ts::Call* y) { return zt::idx(rec, x->pre) < zt::idx(rec, y->pre); });
+    w.cone = zt::inner(rec, cones, c);
+    w.zc = zt::inner(rec, zcs, c);
+    w.zip_comp_post = zt::load<TargetingFlags>(c.post_dump("flags")).zip_comp;
+    Fan(t, e, fl, zt::vec(c.pre_dump("origin")), w);
+    chk.eq_u32((uint32_t)w.qi, (uint32_t)w.issued.size(), "queries issued", c.frame);
+    chk.eq_bytes({(const uint8_t*)&t, sizeof t}, c.post_dump("tgt"), "targeting", c.frame);
+    chk.eq_bytes({(const uint8_t*)&e, sizeof e}, c.post_dump("fb"), "fallback entry", c.frame);
+    chk.eq_bytes({(const uint8_t*)&fl, sizeof fl}, c.post_dump("flags"), "flags", c.frame);
+    n++;
+  }
+}
+
 void check_aim(const ts::Recording& rec, ts::Checker& aim, uint64_t& n, uint64_t& n246) {
   auto sticks = rec.calls("stick_world_dir");
   auto cams = rec.calls("cam_matrix");
@@ -95,14 +164,19 @@ void check_fallback(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uin
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
-  ts::Checker aim{"zip_aim"}, fb{"zip_fallback"};
-  uint64_t na = 0, n246 = 0, nf = 0, nvalid = 0;
+  ts::Checker aim{"zip_aim"}, fan{"zip_fan"}, fb{"zip_fallback"};
+  uint64_t na = 0, n246 = 0, nfan = 0, nperch = 0, nf = 0, nvalid = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     if (rec.hook_by_name("cam_matrix")) check_aim(rec, aim, na, n246);
-    if (rec.hook_by_name("zip_cq_id")) check_fallback(rec, fb, nf, nvalid);
+    if (rec.hook_by_name("zip_cq_id")) {
+      check_fan(rec, fan, nfan, nperch);
+      check_fallback(rec, fb, nf, nvalid);
+    }
   }
-  std::printf("zip aim calls: %llu (%llu with +0x246); fallback calls: %llu (%llu with a target)\n",
-              (unsigned long long)na, (unsigned long long)n246, (unsigned long long)nf, (unsigned long long)nvalid);
-  return aim.report() | fb.report();
+  std::printf("zip aim calls: %llu (%llu with +0x246); fan calls: %llu (+%llu perch, not checked); "
+              "fallback calls: %llu (%llu with a target)\n",
+              (unsigned long long)na, (unsigned long long)n246, (unsigned long long)nfan, (unsigned long long)nperch,
+              (unsigned long long)nf, (unsigned long long)nvalid);
+  return aim.report() | fan.report() | fb.report();
 }

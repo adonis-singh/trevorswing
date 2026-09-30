@@ -69,17 +69,20 @@ static_assert(offsetof(ZipEntry, id_l) == 0xbc && offsetof(ZipEntry, target) == 
               offsetof(ZipEntry, normal) == 0xdc && offsetof(ZipEntry, left) == 0xf4 &&
               offsetof(ZipEntry, has_l) == 0x120 && offsetof(ZipEntry, valid) == 0x123 && sizeof(ZipEntry) == 0x130);
 
-// Targeting +0x15030..+0x15044.
+// Targeting +0x15020..+0x15044.
 struct TargetingFlags {
-  uint8_t u0, u1;
+  uint32_t perch_handle;  // +0x15020
+  uint8_t u04[0x12 - 0x04];
   uint8_t fan_pending;    // +0x15032 fan issued, results not read yet
   uint8_t fan_mode;       // +0x15033 +0x246 at issue time
-  uint8_t u4[0xf - 0x4];
+  uint8_t u14[0x1f - 0x14];
   uint8_t f1503f;         // +0x1503f
-  uint32_t u10;           // +0x15040
+  uint8_t u20;
+  uint8_t zip_comp;       // +0x15041 perch entity has the zip point component
+  uint8_t u22, u23;
 };
-static_assert(offsetof(TargetingFlags, fan_pending) == 2 && offsetof(TargetingFlags, f1503f) == 0xf &&
-              sizeof(TargetingFlags) == 0x14);
+static_assert(offsetof(TargetingFlags, fan_pending) == 0x12 && offsetof(TargetingFlags, f1503f) == 0x1f &&
+              offsetof(TargetingFlags, zip_comp) == 0x21 && sizeof(TargetingFlags) == 0x24);
 
 // First hit record of a collision query result (the game's result holds an array; only hit 0 is read).
 struct HitRecord {
@@ -101,6 +104,31 @@ struct FanQueries {
   // 0x2bf17e0: entity id of a hit (0 when none or excluded).
   virtual uint32_t HitId(const HitRecord& h) = 0;
 };
+
+// Zip point on the hero's perch entity (+0x246 mode): its attach points and orientation.
+struct PerchTarget {
+  uint8_t has_r, has_l;
+  Vec3 right, left;
+  uint32_t id_r, id_l;
+  Vec3 fwd;               // row 2 of the perch entity's world matrix (0x3967b0)
+  uint32_t h14acc, perch_handle;  // 0x29ba730 handles of the zip point and the perch component
+};
+
+// World queries made by the fan.
+struct FanWorld {
+  virtual uint32_t Ray(const Vec3& from, const Vec3& to) = 0;                  // 0x2c006d0 -> handle
+  virtual uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) = 0;  // 0x2c00900 -> handle
+  // 0x14146c570: closest registered zip object point inside a cone of `deg` around dir within len.
+  virtual bool ConeTarget(const Vec3& origin, const Vec3& dir, float len, float deg, Vec3& out) = 0;
+  // 0x114f680 (also inlined at the fan's early out): [[actor+0x48]+0x2f8] has component 0xb2188d0.
+  virtual bool HasZipComponent() = 0;
+  // +0x246 mode: the perch entity's zip point (0x1433dda50, 0x28a8970, 0x378800); false when none.
+  virtual bool Perch(PerchTarget& p) = 0;
+};
+
+// 0x114c900: issues the forward probes and the web-zip fan queries from origin (handles in t), or takes the
+// perch zip point. Sets fan_pending when the fan was issued.
+void Fan(TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, const Vec3& origin, FanWorld& w);
 
 // 0x307ec20: the engine's global xorshift RNG (state at .data 0xc149df8).
 uint32_t Rand(uint32_t s[4]);
