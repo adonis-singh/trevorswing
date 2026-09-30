@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "harness"))
 import msm2  # noqa: E402
 
-OWNER = "port-state"
+OWNER = os.environ.get("DEVREC_OWNER", "port-state")
 
 
 def locked(fn):
