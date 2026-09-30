@@ -1,9 +1,9 @@
 {
-  "save": "miles_street",
+  "save": "midtown",
   "pad": "harness/pads/testset/low_swings.pad",
   "hero": "miles",
   "expect_states": {
     "HeroStateSwing": 10
   },
-  "covers": "Miles: swings started from street level, released and regrabbed near the ground without swing jumps."
+  "covers": "Miles: dives from a rooftop towards the street, then short swings with releases near street level."
 }

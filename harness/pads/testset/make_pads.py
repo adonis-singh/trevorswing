@@ -65,12 +65,12 @@ def high_swings():
 
 
 def low_swings():
-    p = Pad("Miles from a low Midtown roof, y=21 (save miles_street): jump, short swing, let go and drop,\n"
-            "repeat; no swing jumps and no RT on the ground (that would sprint up walls), so he stays low.",
-            bias=-12000)
-    p.turn_around()
-    for i in range(24):
-        p.tap("A").air(12).swing(60).air(30)
+    p = Pad("Miles (save midtown): jump off to the west, dive (LS) down towards the street, then short swings\n"
+            "with releases and no A presses (no swing jumps or zips), so the swings stay close to the street.",
+            bias=-6000)
+    p.turn_around().tap("A").air(20).tap("LS").air(130)
+    for i in range(26):
+        p.swing(55).air(35)
     p.hold(30)
     p.write("low_swings")
 
