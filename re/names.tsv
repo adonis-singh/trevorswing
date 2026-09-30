@@ -272,7 +272,7 @@ f3c5c0	HeroState_MinAirTime	float (cache, jump type): 0.2, or config +0x1098 for
 1380170	AutoLaunchSling_CheckTransitions	AutoLaunchSling driver CheckTransitions
 1392790	WebZipTD_Init	HeroStateWebZip transition data ctor (0xac bytes)
 13932f0	ZipTarget_Init	td' (0x64 bytes) ctor
-1393610	WebZipTD_SetTarget0x23	copies td' to td+0x23
+1393610	WebZipTD_CopyTarget	copies td' to td+0x23
 1161fe0	ReZipTracker_Count	re-zip count from three counters
 1161f70	ReZipTracker_Idle	+0x54 < 1e-4
 f310d0	Tracker_AimAssistActive	(tracker, b): +0x770 & 0x18, or 1e-4 < +0x314/+0x318
