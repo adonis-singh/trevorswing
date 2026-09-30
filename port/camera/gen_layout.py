@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Generates port/include/msm2/camera_layout.h: in-memory layouts of the camera state structs, with
+padding for unknown bytes and a static_assert per field, so recorded dumps load directly.
+
+  python3 port/camera/gen_layout.py
+"""
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parents[1] / "include/msm2/camera_layout.h"
+
+# SwingCam module (FollowController +0x8f0 = HeroCameraManager +0xc98), 0x308 bytes. docs/re/swing-camera.md.
+# (offset, type, name, comment). Types: f32 u8 u32 i32 u64 Vec3 Mat4 or 'u8[N]'.
+SWINGCAM = (0x308, [
+    (0x00, "u8[0xc]", "hdr", "vtable, owner"),
+    (0x0c, "u32", "h_actor", "handle: actor whose matrix is copied to +0x4c"),
+    (0x10, "u32", "h_cam", "handle: HeroCameraManager"),
+    (0x14, "u32", "h_cfg", "handle: HeroConfigManager (GetSwingCameraConfig)"),
+    (0x20, "u8", "sub", "sub-state: 0 standard, 1 airborne, 2 wingsuit (StateValue, setter 0x3676910)"),
+    (0x21, "u8", "sub_prev", ""),
+    (0x22, "u8", "sub_flags", "bit0 set on change; bits 1-3 select the clock"),
+    (0x24, "f32", "sub_time", "clock at the last sub-state change"),
+    (0x28, "u32", "sub_h", "StateValue clock handle (flags bit 3)"),
+    (0x30, "u64", "block", "float[13] result block pointer"),
+    (0x38, "u8", "swinging", "time in HeroStateSwingLocal > 0.2"),
+    (0x39, "u8", "from_dive", "swing entered from a dive"),
+    (0x3a, "u8", "swing_start", "rising edge of swinging"),
+    (0x3b, "u8", "mode1", "swing mode (+0x698) == 1"),
+    (0x3c, "u8", "mode3", "swing mode == 3"),
+    (0x3d, "u8", "mode2", "swing mode == 2"),
+    (0x3e, "u8", "dive", ""),
+    (0x3f, "u8", "dive_prev", ""),
+    (0x40, "u8", "dive_req", "external dive request"),
+    (0x41, "u8", "air", "hero flags bit 2 (selects sub-state 1)"),
+    (0x42, "u8", "wallrun_idle", "in HeroStateWallRunIdle"),
+    (0x43, "u8", "jumping", "jump-derived / wall-run corner / short swing"),
+    (0x44, "u8", "f44", ""),
+    (0x45, "u8", "wingsuit", ""),
+    (0x46, "u8", "ws_flag", "0x1442db0(wingsuit state)"),
+    (0x47, "u8", "f47", ""),
+    (0x48, "u8", "wingsuit_req", ""),
+    (0x4c, "Mat4", "actor_mat", "matrix of h_actor"),
+    (0x8c, "Mat4", "cam_mat", "camera matrix (HeroCameraManager vf16); +0xac forward, +0xbc position"),
+    (0xcc, "f32", "active_time", ""),
+    (0xd0, "f32", "swing_time", "signed: >0 swinging, <0 not"),
+    (0xd4, "f32", "swing_state_time", "time in HeroStateSwingLocal"),
+    (0xd8, "f32", "swing_angle", "clamp(swing_angle_raw, 0, 180)"),
+    (0xdc, "f32", "swing_angle_raw", "0x1339460 out (degrees)"),
+    (0xe0, "f32", "swing_e0", "0x1339460 out"),
+    (0xe4, "Vec3", "swing_vel", "HeroStateSwingLocal +0x598"),
+    (0xf0, "Vec3", "swing_dir", "HeroStateSwingLocal +0x5bc"),
+    (0xfc, "Vec3", "vel", "hero velocity"),
+    (0x108, "u32", "ovr_flags", "overrides: 1 Z target, 4 FOV boost, 8 FOV triple, 0x10 ..."),
+    (0x10c, "u32", "h_vel", "handle: velocity object (vf16)"),
+    (0x110, "u32", "h_hero", "handle: HeroCharacter"),
+    (0x120, "u32", "h_120", ""),
+    (0x124, "Vec3", "base", "base offset (x, y, z = follow distance)"),
+    (0x130, "Vec3", "base_from", ""),
+    (0x13c, "Vec3", "base_to", ""),
+    (0x148, "f32", "base_w", ""),
+    (0x14c, "f32", "base_w_vel", ""),
+    (0x150, "f32", "base_gain", ""),
+    (0x154, "f32", "base_damp", ""),
+    (0x158, "f32", "base_speed", ""),
+    (0x15c, "u8[0x74]", "air_state", "airborne sub-state (0xf785d0, 0xf78a50, 0xf77ad0)"),
+    (0x1d0, "f32", "fov_out", ""),
+    (0x1d4, "f32", "fov", ""),
+    (0x1d8, "f32", "fov_vel", ""),
+    (0x1dc, "f32", "fov_boost_ovr", ""),
+    (0x1e0, "f32", "fov_gain_ovr", ""),
+    (0x1e4, "f32", "fov_damp_ovr", ""),
+    (0x1e8, "f32", "fov_speed_ovr", ""),
+    (0x1ec, "f32", "fov_dive_scale", "1e30 = off"),
+    (0x1f0, "f32", "fov_dive_t0", ""),
+    (0x1f4, "f32", "fov_dive_len", ""),
+    (0x1f8, "f32", "fov_dive_time", ""),
+    (0x1fc, "f32", "z", "Z offset (speed bonus)"),
+    (0x200, "f32", "z_vel", ""),
+    (0x204, "f32", "z_ovr", ""),
+    (0x208, "u8[0xc]", "f208", ""),
+    (0x214, "f32", "tweak", ""),
+    (0x218, "f32", "tweak_z", ""),
+    (0x21c, "f32", "tweak_fov", ""),
+    (0x220, "Vec3", "vel_ovr", ""),
+    (0x22c, "u8", "vel_ovr_on", ""),
+    (0x230, "u8[0x28]", "f230", ""),
+    (0x258, "f32", "y_raw", ""),
+    (0x25c, "f32", "y", "Y offset"),
+    (0x260, "f32", "y_vel", ""),
+    (0x264, "f32", "y_cos_start", "cos(swing angle) at swing start"),
+    (0x268, "f32", "y_start", "y_raw at swing start"),
+    (0x26c, "u8", "y_rising", "swing started moving up"),
+    (0x26d, "u8", "y_first_half", "first half of the swing"),
+    (0x270, "f32", "ws_ramp", "wingsuit deploy ramp 0..1"),
+    (0x274, "f32", "ws_ramp_amp", ""),
+    (0x278, "f32", "f278", ""),
+    (0x27c, "f32", "bump_t", ""),
+    (0x280, "f32", "bump", ""),
+    (0x284, "f32", "slip_w", "external camera blend weight (0xf73510)"),
+    (0x288, "u8[0x14]", "f288", ""),
+    (0x29c, "u32", "ws_29c", "wingsuit state +0x5e8"),
+    (0x2a0, "f32", "resp0", "pitch response values sent through 0x1061260"),
+    (0x2a4, "f32", "resp1", ""),
+    (0x2a8, "f32", "resp2", ""),
+    (0x2ac, "f32", "jump_hold_time", ""),
+    (0x2b0, "f32", "jump_hold_y", ""),
+    (0x2b4, "f32", "x", "X offset"),
+    (0x2b8, "f32", "x_vel", ""),
+    (0x2bc, "f32", "f2bc", ""),
+    (0x2c0, "f32", "roll", "roll target"),
+    (0x2c4, "f32", "roll_f2c4", ""),
+    (0x2c8, "f32", "roll_gain", ""),
+    (0x2cc, "f32", "roll_damp", ""),
+    (0x2d0, "f32", "roll_speed", ""),
+    (0x2d4, "f32", "dive_y", ""),
+    (0x2d8, "f32", "dive_time", ""),
+    (0x2dc, "f32", "f2dc", ""),
+    (0x2e0, "f32", "f2e0", ""),
+    (0x2e4, "u8[8]", "f2e4", ""),
+    (0x2ec, "f32", "wingsuit_time", ""),
+    (0x2f0, "f32", "jump_time", ""),
+    (0x2f4, "f32", "pitch", "degrees"),
+    (0x2f8, "f32", "pitch_target", ""),
+    (0x2fc, "f32", "pitch_vel", ""),
+    (0x300, "u8", "was_active", ""),
+    (0x301, "u8[7]", "tail", ""),
+])
+
+STRUCTS = {"SwingCam": SWINGCAM}
+SIZES = {"f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat4": 64}
+CTYPES = {"f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t",
+          "Vec3": "Vec3", "Mat4": "Mat4"}
+
+
+def emit(name, size, fields):
+    out = [f"struct {name} {{  // 0x{size:x} bytes"]
+    asserts = []
+    pos = 0
+    for off, ty, fname, comment in fields:
+        assert off >= pos, f"{name}.{fname} at 0x{off:x} overlaps (pos 0x{pos:x})"
+        if off > pos:
+            out.append(f"  uint8_t pad_{pos:x}[0x{off - pos:x}];")
+        if ty.startswith("u8["):
+            n = int(ty[3:-1], 0)
+            decl, sz = f"uint8_t {fname}[0x{n:x}];", n
+        else:
+            decl, sz = f"{CTYPES[ty]} {fname};", SIZES[ty]
+        out.append(f"  {decl}" + (f"  // +0x{off:x} {comment}" if comment else f"  // +0x{off:x}"))
+        asserts.append(f"static_assert(offsetof({name}, {fname}) == 0x{off:x});")
+        pos = off + sz
+    assert pos <= size
+    if pos < size:
+        out.append(f"  uint8_t pad_{pos:x}[0x{size - pos:x}];")
+    out.append("};")
+    out.append(f"static_assert(sizeof({name}) == 0x{size:x});")
+    return "\n".join(out + asserts)
+
+
+def main():
+    body = "\n\n".join(emit(n, s, f) for n, (s, f) in STRUCTS.items())
+    OUT.write_text(f"""// Generated by port/camera/gen_layout.py; edit the tables there.
+// In-memory layouts of MSM2 camera state (Spider-Man2.exe v1.131.0.0), loadable from recorded dumps.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::camera {{
+
+#pragma pack(push, 1)
+{body}
+#pragma pack(pop)
+
+}}  // namespace msm2::camera
+""")
+
+
+if __name__ == "__main__":
+    main()

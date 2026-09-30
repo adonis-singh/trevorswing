@@ -1,0 +1,151 @@
+// HeroSwingCameraConfig (reflection descriptor 0x9c455b0, 0x3f8 bytes) in its in-memory layout, so a dump
+// of the live config loads directly. Field names and offsets from the reflection data
+// (python3 re/reflect.py '^HeroSwingCameraConfig$' -f). Every nested config struct starts with an
+// 8-byte header. docs/re/swing-camera.md section 4.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+namespace msm2::camera {
+
+struct SwingCameraFOVData {  // 0x38
+  uint8_t hdr[8];
+  float FOVBase, FOVBoostMin, FOVBoostMax, FOVBoostSpeedMin, FOVBoostSpeedMax;
+  float BlendUpGain, BlendUpDamp, BlendUpSpeed;
+  float BlendDownGain, BlendDownDamp, BlendDownSpeed;
+  uint8_t pad[4];
+};
+static_assert(sizeof(SwingCameraFOVData) == 0x38 && offsetof(SwingCameraFOVData, BlendDownSpeed) == 0x30);
+
+struct SwingCameraZOffsetData {  // 0x30
+  uint8_t hdr[8];
+  float ZOffsetBonusMax, ZOffsetSpeedMin, ZOffsetSpeedMax, ZOffsetSpeedBias;
+  float BlendOutGain, BlendOutDamp, BlendOutSpeed;
+  float BlendInGain, BlendInDamp, BlendInSpeed;
+};
+static_assert(sizeof(SwingCameraZOffsetData) == 0x30 && offsetof(SwingCameraZOffsetData, BlendInSpeed) == 0x2c);
+
+struct SwingCameraYOffsetData {  // 0x30
+  uint8_t hdr[8];
+  float YOffsetStart, YOffsetTrough, YOffsetPeak;
+  float DownSwingGain, DownSwingDamp, DownSwingSpeed;
+  float UpSwingGain, UpSwingDamp, UpSwingSpeed;
+  uint8_t pad[4];
+};
+static_assert(sizeof(SwingCameraYOffsetData) == 0x30 && offsetof(SwingCameraYOffsetData, UpSwingSpeed) == 0x28);
+
+struct SwingCameraXOffsetData {  // 0x28
+  uint8_t hdr[8];
+  float XOffsetBase, XOffsetMax, TurnSpeedMin, TurnSpeedMax, Gain, Damp, Speed;
+  uint8_t pad[4];
+};
+static_assert(sizeof(SwingCameraXOffsetData) == 0x28 && offsetof(SwingCameraXOffsetData, Speed) == 0x20);
+
+struct SwingCameraDiveData {  // 0xb0
+  uint8_t hdr[8];
+  float TimeMin, TimeMax;                             // +0x08
+  float YOffsetMax, YOffsetInSpeed, YOffsetOutSpeed;  // +0x10
+  float ZOffsetMin, ZOffsetMax, ZOffsetGain, ZOffsetDamp, ZOffsetSpeedIn, ZOffsetSpeedOut;  // +0x1c
+  float PitchTargetMin, PitchTargetMax, PitchTargetTimeDelay, PitchTargetTimeMin, PitchTargetTimeMax;  // +0x34
+  float PitchGain, PitchDamp, PitchSpeed;             // +0x48
+  float FOVBoost, FOVSpeed;                           // +0x54
+  uint8_t pad5c[4];
+  uint8_t ShakeConfig[0x18], ShakeSwingConfig[0x18];  // +0x60, +0x78 asset refs
+  float ShakeTimeMin, ShakeTimeMax, ShakeMagScaleMin, ShakeMagScaleMax, ShakeFreqScaleMin, ShakeFreqScaleMax;
+  uint8_t pad[8];
+};
+static_assert(sizeof(SwingCameraDiveData) == 0xb0 && offsetof(SwingCameraDiveData, FOVSpeed) == 0x58 &&
+              offsetof(SwingCameraDiveData, ShakeTimeMin) == 0x90);
+
+struct SwingCameraSwingTweakData {  // 0x28
+  uint8_t hdr[8];
+  float OffsetZMax, OffsetZMaxDiveScale, FOVMax, OffsetBaseMin, OffsetBaseMax, OffsetOnSpeed, OffsetOffSpeed;
+  uint8_t pad[4];
+};
+static_assert(sizeof(SwingCameraSwingTweakData) == 0x28 && offsetof(SwingCameraSwingTweakData, OffsetOffSpeed) == 0x20);
+
+struct SwingCameraSwingJumpData {  // 0x28
+  uint8_t hdr[8];
+  float YOffsetMax, YHoldPercent, VertSpeedMin, VertSpeedMax, BlendGain, BlendDamp, BlendSpeed;
+  uint8_t pad[4];
+};
+static_assert(sizeof(SwingCameraSwingJumpData) == 0x28 && offsetof(SwingCameraSwingJumpData, BlendSpeed) == 0x20);
+
+struct SwingCameraPitchData {  // 0x80
+  uint8_t hdr[8];
+  float DownPitchMax, DownAngleMin, DownAngleMax, DownAngleBias, DownPitchGain, DownPitchDamp, DownPitchSpeed;
+  float UpPitchMax, UpAngleMin, UpAngleMax, UpAngleBias, UpPitchGain, UpPitchDamp, UpPitchSpeed;  // +0x24
+  float PostDiveAngleMin, PostDiveAngleMax, PostDiveAngleBias, PostDivePitchDownMax, PostDivePitchUpMax;  // +0x40
+  float PostDivePitchGain, PostDivePitchDamp, PostDivePitchSpeed, PostDivePitchDelay;
+  float SettlePitchGain, SettlePitchDamp, SettlePitchSpeed;  // +0x64
+  float AirbornDefaultPitch, AirbornMaxPitch, AirbornMaxVelPitch;  // +0x70
+  uint8_t pad[4];
+};
+static_assert(sizeof(SwingCameraPitchData) == 0x80 && offsetof(SwingCameraPitchData, UpPitchMax) == 0x24 &&
+              offsetof(SwingCameraPitchData, SettlePitchGain) == 0x64 &&
+              offsetof(SwingCameraPitchData, AirbornMaxVelPitch) == 0x78);
+
+struct SwingCameraRollData {  // 0x40
+  uint8_t hdr[8];
+  float RollMax, SwingAngleMin, SwingAngleMax, CounterPlaneScale, TurnSpeedMin, TurnSpeedMax, TurnSpeedAccel;
+  float ActiveRollGain, ActiveRollDamp, ActiveRollSpeed, SettleRollGain, SettleRollDamp, SettleRollSpeed;
+  uint8_t pad[4];
+};
+static_assert(sizeof(SwingCameraRollData) == 0x40 && offsetof(SwingCameraRollData, SettleRollSpeed) == 0x38);
+
+struct SlipstreamCameraTweak {  // 0x40
+  uint8_t hdr[8];
+  uint8_t TargetContext[0x18];  // asset ref, id at +0xc
+  float BlendInGain, BlendInDamp, BlendInSpeed, BlendOutGain, BlendOutDamp, BlendOutSpeed;
+  uint8_t pad[8];
+};
+static_assert(sizeof(SlipstreamCameraTweak) == 0x40 && offsetof(SlipstreamCameraTweak, BlendInGain) == 0x20);
+
+struct WingsuitCameraData {  // 0x130
+  uint8_t hdr[8];
+  float BaseZOffsetTweak, WingsuitFollowHeight;  // +0x08
+  SwingCameraXOffsetData XOffsetData;            // +0x10
+  SwingCameraZOffsetData ZOffsetData;            // +0x38
+  SwingCameraRollData RollData;                  // +0x68
+  SlipstreamCameraTweak SlipstreamData;          // +0xa8
+  uint8_t CustomizeFOVData;                      // +0xe8 (bool)
+  uint8_t padE9[7];
+  SwingCameraFOVData WingsuitFOVData;            // +0xf0
+  uint8_t pad[8];
+};
+static_assert(sizeof(WingsuitCameraData) == 0x130 && offsetof(WingsuitCameraData, RollData) == 0x68 &&
+              offsetof(WingsuitCameraData, SlipstreamData) == 0xa8 &&
+              offsetof(WingsuitCameraData, CustomizeFOVData) == 0xe8 &&
+              offsetof(WingsuitCameraData, WingsuitFOVData) == 0xf0);
+
+struct HeroSwingCameraConfig {  // 0x3f8
+  uint8_t hdr[0x30];                       // header, ID (+0x8), Comment (+0x10)
+  float StandardPivotHeight;               // +0x30
+  float StandardFollowDistance;            // +0x34
+  float StandardFollowHeight;              // +0x38
+  float PostSwingDelay, PostSwingRampTime; // +0x3c
+  uint8_t pad44[4];
+  SwingCameraFOVData FOVData;              // +0x48
+  SwingCameraZOffsetData ZOffsetData;      // +0x80
+  SwingCameraYOffsetData YOffsetData;      // +0xb0
+  SwingCameraXOffsetData XOffsetData;      // +0xe0
+  SwingCameraDiveData DiveData;            // +0x108
+  SwingCameraSwingTweakData SwingTweakData;// +0x1b8
+  SwingCameraSwingJumpData SwingJumpData;  // +0x1e0
+  SwingCameraPitchData PitchData;          // +0x208
+  SwingCameraRollData RollData;            // +0x288
+  WingsuitCameraData WingsuitData;         // +0x2c8
+};
+static_assert(sizeof(HeroSwingCameraConfig) == 0x3f8);
+static_assert(offsetof(HeroSwingCameraConfig, FOVData) == 0x48 && offsetof(HeroSwingCameraConfig, ZOffsetData) == 0x80 &&
+              offsetof(HeroSwingCameraConfig, YOffsetData) == 0xb0 && offsetof(HeroSwingCameraConfig, XOffsetData) == 0xe0 &&
+              offsetof(HeroSwingCameraConfig, DiveData) == 0x108 &&
+              offsetof(HeroSwingCameraConfig, SwingTweakData) == 0x1b8 &&
+              offsetof(HeroSwingCameraConfig, SwingJumpData) == 0x1e0 &&
+              offsetof(HeroSwingCameraConfig, PitchData) == 0x208 && offsetof(HeroSwingCameraConfig, RollData) == 0x288 &&
+              offsetof(HeroSwingCameraConfig, WingsuitData) == 0x2c8);
+static_assert(offsetof(HeroSwingCameraConfig, WingsuitData.WingsuitFOVData) == 0x3b8 &&
+              offsetof(HeroSwingCameraConfig, WingsuitData.SlipstreamData.BlendInGain) == 0x390 &&
+              offsetof(HeroSwingCameraConfig, DiveData.FOVBoost) == 0x15c);
+
+}  // namespace msm2::camera
