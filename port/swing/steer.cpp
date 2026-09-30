@@ -9,7 +9,7 @@ using detail::sqrt_ss;
 
 namespace {
 
-const Vec3& P0(const SwingDriver& d) { return reinterpret_cast<const Vec3&>(d.actor_xf.r[3]); }
+Vec3 P0(const SwingDriver& d) { return {d.actor_xf.r[3].x, d.actor_xf.r[3].y, d.actor_xf.r[3].z}; }
 
 // ucomiss followed by jne: unordered compares as equal.
 bool eq_zf(float a, float b) { return !(a < b || a > b); }
