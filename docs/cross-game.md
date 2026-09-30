@@ -14,6 +14,30 @@ each has `crossgame.log` (the numbers below), per-frame CSVs and the screenshots
 Measured with the stand-in traversal (`msm2host/standin.cpp`); the rules depend only on the ped state above,
 not on which traversal drives it.
 
+## Handover: GTA ped -> MSM2 Jump/Fall, never directly Swing
+
+In MSM2 no ground state calls TransitionSwing. The hero always leaves the ground into HeroStateJump
+(TransitionGroundJump) or HeroStateFall (TransitionFall). The shared airborne CheckTransitions 0x12e8950 then
+starts the swing (docs/re/abilities/ground-entry.md). The mode switch hands over the same way (details in
+`gta/NOTES.md` "Mode switch entry"):
+
+| GTA ped at the RT press | MSM2 state seeded | seed |
+|---|---|---|
+| on foot, ground within 1.3 m below the ped origin | HeroStateJump, type 0 | position, velocity with v.y = max(v.y, 10.65 m/s) (SingleJumpConfig 2.1 m at gravity 27), facing |
+| on foot, airborne (falling, jumping, dropped) | HeroStateFall | position, GTA velocity, facing |
+
+From there the ported `AirCheckTransitions` / `FallCheckTransitions` run every frame on the host's `JumpLocal`
+and `TransitionManager`. Their swing step calls the ported `TransitionSwing`, so the swing starts only once
+MSM2's own gates pass: settled 0.2 s, RT held 0.05 s, at least 0.5 m above the ground, an attach point, and the
+rising-speed limit. Their landing step hands the ped back to GTA. Swing releases and reswings go through the same
+check. For the rules below this means:
+
+- Any contact between the RT press and the swing start happens in the MSM2 Jump or Fall state. The traversal ped
+  state GTA sees is the same (no ragdoll, velocity set per frame), so every rule applies unchanged.
+- A contact test that starts airborne now runs in MSM2 Fall at gravity 27 instead of the old stand-in's 9.81.
+  The contact flights in `demo_crossgame.py` therefore enter with +4 m/s vertical speed, so the traversal ped
+  reaches the target at about the old height instead of landing first.
+
 ## Rule table
 
 | Contact | GTA reaction | Mechanism | Status | Evidence |

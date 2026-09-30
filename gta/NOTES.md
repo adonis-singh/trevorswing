@@ -45,7 +45,48 @@ under `data/` (gitignored) and dated entries are in `docs/log/gta.md`.
 
 ### Custom clips (.ycd)
 
-CUSTOM_YCD_SECTION
+Proven by the anim workstream (docs/anim.md sections 1 and 4): generated `.ycd` files load in Enhanced
+1.0.1158.13 and play on Trevor with `TASK_PLAY_ANIM` without modifying any game file.
+
+- Loader: RageOpenV, built locally with our mingw patch (`anim/loader/build_rageopenv.sh`, the Enhanced
+  `fiDevice` vtable has 48 slots; the resources are served by the game's own `fiDeviceRelative`). It mounts
+  `~/Games/GTAV/newmods/` over `platform:/`, `common:/`, `dlcpacks:/` and allows OPEN (unencrypted) RPFs.
+- Pack: `anim/pack.py install data/anim/ycd/trevorswing@*.ycd` writes `newmods/common/data/dlclist.xml` (the
+  game's list plus `dlcpacks:/trevorswing/`), `newmods/dlcpacks/trevorswing/dlc.rpf` (setup2.xml, content.xml,
+  `x64/anim/ingame/clip_trevorswing.rpf` with the ycds) and copies `RageOpenV.asi` + `.ini` next to the exe.
+  `anim/pack.py remove` undoes it. **`gta/harness/boot.py` installs the pack on every boot**, so the host always
+  has the clips (decision: RageOpenV and the pack stay installed whenever the host is used).
+- Format: YCD resource version 46, written by `gta/ycdtool` (CodeWalker.Core). Tracks: 0 bone translation,
+  1 bone rotation (x, y, z raw floats, w rebuilt, `QuatIndex` 3), 5/6 mover translation/rotation on bone 0 (our
+  clips have none: the traversal moves the ped). Only `SKEL_ROOT` and IK/PH helpers carry translation.
+- **Track-ordering rule: `BoneIds` must be sorted by (track, bone id)**, as in every stock clip. In skeleton order
+  the game loads and plays the clip but silently drops some tracks (the web arm stayed down and the `SKEL_ROOT`
+  translation was ignored); CodeWalker accepts either order. `anim/ycdxml.py` sorts them.
+- Dictionaries (all 30 fps): `trevorswing@swing` web_swing_rh_a / web_swing_lh_a (181 frames),
+  `trevorswing@release` web_swing_release_mid (81) / web_swing_jump_mid (93), `trevorswing@kick`
+  web_swing_kick_rh / _lh (18), `trevorswing@zip` web_zip_fwd (81), `trevorswing@launch`
+  webzip_tohandplant_fwd_short (11) / handspring_fwd (34), `trevorswing@land` air_toland (14) / land_tocrouch (17).
+- The clips keep the body offset relative to the MSM2 entity: the MSM2 origin is at the feet, the GTA ped origin
+  about 1 m above them, so a swing pose shows the body up to about 1 m above the ped origin.
+
+Runtime in the host (`gta/plugin/src/msm2host/anim.cpp`, docs/anim.md section 5):
+
+- The dictionaries are requested at host init and every traversal frame until resident.
+- Swing: `web_swing_rh_a` or `_lh_a` (web line to the right or left of the facing when the line attaches),
+  looped, `SET_ENTITY_ANIM_SPEED` 0 and `SET_ENTITY_ANIM_CURRENT_TIME` = Swing_Time every frame.
+  Swing_Time = sat(arc angle / 180), kept monotonic with a 0.002 minimum step as MSM2's fn_132c290. The arc angle
+  comes from the ported `msm2::Swing_ArcAngles` (0x132a410) on the stand-in rope.
+- One-shots on state changes, blended in over 0.25 s and holding their last frame while airborne:
+  - SwingRelease: web_swing_release_mid
+  - SwingJump: web_swing_jump_mid
+  - Zip: web_zip_fwd
+  - LaunchPull: webzip_tohandplant_fwd_short
+  - LaunchAir: handspring_fwd
+- Kick: web_swing_kick_rh/_lh blended in over 0.15 s. The stand-in fires it when the swing passes the bottom
+  (arc 90) with the stick pushed, once per line.
+- air_toland: when falling and the ground is less than the clip length (0.47 s) away at the current speed.
+  land_tocrouch: at the grounded handback. GTA locomotion takes over when it ends.
+- Jump and Fall have no retargeted clip. The last one-shot holds, or GTA's own pose shows if none played.
 
 ## (b) Vehicles, attachment, ped reactions
 
@@ -91,6 +132,51 @@ Scripts: `gta/harness/demo_vehicles.py` (log `data/gta/vehicles_demo.log`), `gta
 `IS_PED_FLEEING`=1 and the peds were 16 m and 9 m away after 2.5 s. `SET_PED_TO_RAGDOLL(ped, 4000, 4000, 0, ...)`
 gives `IS_PED_RAGDOLL`=1. `TASK_PLAY_ANIM` on NPCs works (`IS_ENTITY_PLAYING_ANIM`=1). Screenshots
 `data/screenshots/gta/peds_tasks.png`, `peds_yank.png`, `peds_flee.png`.
+
+## Mode switch entry: GTA ped -> MSM2 Jump/Fall -> Swing
+
+MSM2 has no ground-to-swing transition. No ground state calls TransitionSwing (HTM +0x3b8, 0x1119d70). Idle and
+Run leave the ground through TransitionGroundJump into HeroStateJump, or through TransitionFall into
+HeroStateFall. The shared airborne CheckTransitions 0x12e8950 then starts the swing (docs/re/abilities/
+ground-entry.md, docs/re/swing-state-machine.md "Airborne CheckTransitions"). The host follows the same path
+(`msm2host/air.h`, `air.cpp`, `standin.cpp`):
+
+1. GTA mode. A fresh RT press (> 0.12) on foot, not aiming and not ragdolled switches modes. The ped's position,
+   velocity and facing seed the MSM2 side:
+   - Ground within 1.3 m below the ped origin: **HeroStateJump**, jump type 0. The vertical speed becomes
+     max(v.y, 10.65 m/s), which is SingleJumpConfig HeightMax 2.1 m at StandardFallGravity 27.
+   - Otherwise: **HeroStateFall** with the GTA velocity unchanged.
+2. Every airborne frame runs the ported CheckTransitions on a host `JumpLocal` (0x3a0) and the hero's
+   `TransitionManager` (0xbc0): `AirCheckTransitions` 0x12e8950 for Jump, `FallCheckTransitions` 0x12d3260 for
+   Fall. Its step 19b calls the ported `TransitionSwing` with the host `SwingStartEnv`, so the swing starts only
+   when all of MSM2's own gates pass:
+   - the state has settled (time in state > 0.2 s)
+   - RT has been held > 0.12 for 0.05 s
+   - the hero is at least 0.5 m above the ground (MoverStandard +0x440 = ground ray distance minus the 1 m ped
+     origin offset)
+   - the attach pick has a point
+   - the rising-speed limit passes
+3. The ported check also decides the landing: driver vf26 is the stand-in's ground probe (falling, ground within
+   1.3 m) and vf28 Landing hands back to GTA.
+4. A swing release or a swing jump goes back into an airborne state with jump type 0x11, and a point launch with
+   type 0x12. A reswing goes through the same ported check.
+
+Host choices (not MSM2 data):
+
+- **swingHeld (+0x36d) = 0 at entry.** In MSM2 a swing trigger held from before the air state blocks
+  TransitionSwing until it is released. Here the RT press is itself the mode-switch command, so the host clears the
+  flag. Otherwise the player would have to press RT twice.
+- TM +0x7d4 (the rising-speed limit is enabled above 0.1) is fed the left-stick magnitude. The field's meaning is
+  unresolved; its other readers are the swing corner (needs >= 0.5) and the swing-jump data.
+- Slots of abilities that are not ported return false: wall run, wall vault, wingsuit, web zip and yank,
+  combat, pickup, ground jump, re-jump. The driver virtuals use the documented air-driver stubs (vf25 false,
+  vf38 4, vf64/66/67/68 true).
+- Air motion (HeroStateJumpLocal_Motion 0x12f0380) is not ported. The stand-in integrates gravity 27, terminal
+  velocity 55 and stick air control.
+
+Native check: `gta/plugin/tools/airtest.sh` (the host `air.cpp` plus the committed port, built for Linux). A ground
+jump with RT held starts the swing after 14 frames (0.233 s) at 1.70 m. A fall without an attach point lands.
+With RT released nothing starts.
 
 ## (c) Findings from the host adapter sessions (2026-09-30)
 
