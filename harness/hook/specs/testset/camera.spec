@@ -138,6 +138,10 @@ hook fc_f790 f7f790
   pre  regs
   pre  ctrl rcx 0xed0
   post ctrl @rcx 0xed0
+# 0xf7f790 after Normalize(component+0x60c): q = component 0x35137d0 quaternion, tgt = the normalized vector.
+hook fc_f790_in f7f807
+  pre  q rbp-0x10 16
+  pre  tgt rsp+0x40 12
 # 0xf7c1c0 after camera object vf 0x120: the matrix whose inverse rotates the pivot vector.
 hook fc_pivot_m f7c1fa
   pre  m rbp-0x29 0x40
