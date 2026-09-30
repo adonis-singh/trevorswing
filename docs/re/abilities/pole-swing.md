@@ -29,6 +29,10 @@ The hero grabs a horizontal pole (flag pole, scaffold bar), swings around it and
 - No pointer to the ClassInfo in .data/.rdata, and no code uses the name hashes of
   "HeroStatePoleSwing" (0x9c50bf96) or "Hero::HeroStatePoleSwing" (0xcc0c1629).
 - `HeroPoleSwingConfig` is referenced only by reflection registration.
+- Recordings (2026-09-30 23:04): HeroStatePoleSwing was never entered in the 63 readable sessions in
+  `data/recordings` (test set and dev, 11792 hero state entries over 118 distinct states; scan
+  `data/scratch/port-abilities/polescan.py`). `re/specs/abilities/pole_swing.spec` hooks SSM_RequestState
+  with the return address, so any recording in which it happens names the requester.
 - So the state is either requested from data (a LedgePath asset naming the state class, resolved at
   runtime) or unused in MSM2. The swing physics doc (`docs/re/swing-physics.md`) calls swing field
   `+0x674` "pole-swing active", but that byte is set from TransitionData flag 0x200, which is the
