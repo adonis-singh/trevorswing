@@ -70,8 +70,9 @@ void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Ve
   d.f309 = bit(f, 15) && d.td_2b != 0;
   d.f30a = mover_744;
   d.u28c = 0;
-  d.u288 = 0;
-  std::memset(d.probes, 0, sizeof d.probes);
+  d.fan_checked = 0;
+  d.fan_on = 0;
+  std::memset(d.fan_h, 0, sizeof d.fan_h);
 }
 
 float ExitAirTime(float vy, float rise_gravity, float fall_gravity) {

@@ -81,12 +81,21 @@ hook zip_cfg_3e0 107d3e0
 hook zip_cfg_430 107d430
   post regs
   post cfg    rax 0xf0
-# Driver collision probes (this) and batch A (timer + probes).
+# Driver collision probes (this): UpdateCollProbes, UpdateVertProbes 0x1397510, UpdateFanProbes 0x1396d00.
+# Their collision queries are the zip_cq_* hooks, the camera read is cam_matrix, the volume height zip_vol*.
 hook zip_probes 1396a30
   pre  regs
   pre  drv    rcx 0x318
   pre  xform  [[rcx+0x10]] 64
+  pre  gtime  img+0xc10e6e0 8
+  pre  aclock [rcx+0x10]+0x90 0x18
+  pre  mover  [[rcx+0x128]+0xf8]+0x288 0x24
   post drv    @rcx 0x318
+# Volume containing a position (Vec3*) -> volume or null, and its height limit (volume) -> xmm0.
+hook zip_vol 1007ee0
+  post regs
+hook zip_volh 1007ff0
+  post regs
 # Transition into web zip from air/swing states (tm, flags, ...) and the targeting query it uses.
 hook zip_tm_webzip 111b670
   pre  regs

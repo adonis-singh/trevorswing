@@ -170,15 +170,16 @@ ExitResult ExitVelocity(const WebZipSetupConfig& c, const ExitParams& p, const V
 
 struct WebZipDrv {
   uint8_t base[0x140];         // +0x10 actor, +0x128 cache
-  uint32_t h140, h144;         // +0x140, +0x144 handles (0xffff)
-  uint8_t u148[0x168 - 0x148];
+  uint32_t h140, h144;         // +0x140, +0x144 forward probe handles (0xffff)
+  uint32_t vert_h[8];          // +0x148 upward probe handles
   float probe_low;             // +0x168
   float wall_dist;             // +0x16c
   float probe_170;             // +0x170
   float ceiling;               // +0x174
-  uint8_t probes[0x1bc - 0x178];  // +0x178 probe results, zeroed on entry
-  uint8_t u1bc[0x288 - 0x1bc];
-  uint16_t u288;               // +0x288
+  uint32_t fan_h[17];          // +0x178 fan probe handles, zeroed on entry
+  Vec3 fan_dir[17];            // +0x1bc fan probe directions
+  uint8_t fan_checked;         // +0x288 the camera test below ran (once per zip)
+  uint8_t fan_on;              // +0x289 camera forward within 60 deg of the zip direction: use the fan
   uint16_t u28a;
   uint32_t u28c;               // +0x28c
   uint64_t td_hdl;             // +0x290 td+0x23
@@ -200,7 +201,8 @@ struct WebZipDrv {
   uint8_t f310, f311, f312, f313;  // +0x310 (one dword store 0x10000 on entry)
   uint8_t f314, f315, f316, f317;
 };
-static_assert(offsetof(WebZipDrv, probe_low) == 0x168 && offsetof(WebZipDrv, u288) == 0x288 &&
+static_assert(offsetof(WebZipDrv, probe_low) == 0x168 && offsetof(WebZipDrv, fan_checked) == 0x288 &&
+              offsetof(WebZipDrv, vert_h) == 0x148 && offsetof(WebZipDrv, fan_dir) == 0x1bc &&
               offsetof(WebZipDrv, target) == 0x2a4 && offsetof(WebZipDrv, dir) == 0x2bc &&
               offsetof(WebZipDrv, vin) == 0x2d4 && offsetof(WebZipDrv, rezip_count) == 0x2e4 &&
               offsetof(WebZipDrv, f2fc) == 0x2fc && offsetof(WebZipDrv, full_dir) == 0x30d &&
@@ -208,7 +210,7 @@ static_assert(offsetof(WebZipDrv, probe_low) == 0x168 && offsetof(WebZipDrv, u28
 
 // Driver OnEnter 0x1394260, the part that depends only on the transition data (0x100 bytes as passed),
 // hero position, the mover velocity (MoverStandard vf16 with platform excluded) and MoverStandard +0x744.
-// Leaves base, u148, u1bc and the fields written by the driver vf +0x98 untouched.
+// Leaves base, vert_h, fan_dir and the fields written by the driver vf +0x98 untouched.
 void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Vec3& mover_vel, uint8_t mover_744);
 
 // CheckTransitions 0x1394750: the zip can end (vf+0xb0/+0xb8 or the exit jump) only once the time in state
