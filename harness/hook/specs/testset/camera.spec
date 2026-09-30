@@ -225,6 +225,21 @@ hook fc_b170 f7f1f9
   pre  b rdi+0x170 0x34
 hook fc_dc8 f7f1fe
   pre  regs
+# Mode 1 module 0xf72ea0 (ctrl+0x878, active only): rcx = the resolved component (or 0; v = +0x2fc used when
+# fl & 1), h = module+0x28 after the handle refresh; rax = the config block given to 0xf7b8b0.
+hook m1_comp f72f3f
+  pre  regs
+  pre  v rcx+0x2fc 4
+  pre  fl rcx+0x76e 1
+  pre  h rbx+0x28 4
+hook m1_cfg f7306b
+  pre  cfg rax 0xe0
+# Camera block from config 0xf7b8b0(block, cfg a /*rdx*/, cfg b /*r8, may be 0*/, t /*xmm3*/).
+hook fc_blockcfg f7b8b0
+  pre  regs
+  pre  a rdx 0xe0
+  pre  b r8 0xe0
+  post blk @rcx 0x34
 # HeroCameraManager queries 0x105e020 on the camera handles cm+0x1a8 / cm+0x1ac (al = result); they gate the
 # FollowController blend springs.
 hook cam_q1a8 105e270
