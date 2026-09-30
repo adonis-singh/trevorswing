@@ -19,9 +19,10 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   the chained frame stage). Run `build/tests/attach/attach_rec data/recordings tests/testset.txt` (same
   arguments for `attach_oracle`; `ATTACH_SESSIONS=a,b` selects sessions). 0 mismatches on every stage of
   all 9 test set sessions and dev/attach-2 (entry 22:50).
-- Verified on the 18-session test set (recorded 00:50-01:36 with attach.spec incl. collider hooks): every
+- Difftests pass on the 18-session test set (recorded 00:50-01:36 with attach.spec incl. collider hooks): every
   recorded and oracle stage 0 mismatches, 274,118,732 checks (entry 10-01 01:55). Now works as swarm
-  agent `attach-port` (swarm/board.md).
+  agent `attach-port` (swarm/board.md). PENDING row: ported (lead rule: no traversal row above ported before
+  the MSM2-vs-host side-by-side). HuntNow (sph_hunt) is only reached by scripted swing starts; oracle covers it.
 - The mover velocity and TimeInState behind the stuck timer can't be recorded at the non-VEX sites
   available; the recorded update stage derives them from the recorded outcome, and the oracle covers the
   condition fully.
