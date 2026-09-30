@@ -2,52 +2,43 @@
 
 ## Handoff
 
-State (2026-09-30, 22:20). Per-frame camera pipeline and where each piece stands. Results are on
-`dev/camera-dev5` (camera_stick.pad, Miles, midtown) unless noted.
+State (2026-09-30, 22:40). Per-frame camera pipeline and where each piece stands.
 
-1. SwingCam::Update 0xf74650 (FollowController+0x8f0) fills the mode 8 camera block.
-   - Ported and bit-exact: update 4661 checks, FOV / X / Y / Z / pitch / roll 1279 each, blend 2558,
-     BaseOffset 2558 (standard, wingsuit and the StateValue actor clock 0x28a5340, hooks sv_clk_*).
-   - Not ported: the airborne base offset 0xf78a50 / 0xf785d0 / 0xf77ad0 (not reached on dev5), wingsuit
-     X / roll branches, active slipstream blend.
-2. FollowController (HeroCameraManager+0x3a8) update 0xf7ee30, `FollowController_Update`.
-   - Ported: timers, mode change (block 0x170, blend restart, blend spring constants from the mode
-     selection), override change, the inactive paths of every module, SwingCam (mode 8), the mode 1
-     module 0xf72ea0 (`Mode1_Update`, uses `CamBlock_FromConfig` 0xf7b8b0), PivotVec 0xf7f790 modes 0 to
-     3, Blend 0xf7e8c0 + 0xf7fe80, Output 0xf7be60 + 0xf7c1c0.
-   - The mode selection 0xf7cd10 and the override selection 0xf7d710 are host results
-     (`FollowModeSelect`, `FollowOverrideSelect`).
-   - Aborting: the mode 2 module 0xf7a640 (wall crawl), the mode 6 / 7 module 0xf71640 (spawn /
-     standing), modules 3, 0xb, 0xf, 0x18 to 0x1b while active, pivot mode 5, the override path of
-     0xf7fe80.
-   - dev5: ctrl_blend 2103 / 0, ctrl_fov 2103 / 0, ctrl_mover 2097 / 0, ctrl_update 2103 / 916 and
-     ctrl_pivot 2103 / 195. All mismatches are unported calls: 224 mode 1 and 87 pivot mode 1 calls without
-     the hooks added after dev5, 282 mode 2, 323 mode 6. camera_chain (port state carried frame to frame)
-     has the same 916; chain FOV 1187 / 0, chain mover 1182 / 0.
-3. FollowCameraMover (vtable 0x537ff18), FrameA 0x9999c0 and FrameB 0x999a50, fully ported for the
-   recorded paths; all mover tests 0 mismatches on dev4 / dev5 (stick, turn, integrate, rot, cfg, step,
-   frame_a / frame_b, follower, mods, tfacing 2934, tsettle 870, position with collision replayed).
-   Aborting: recenter 0x3347250 with a request, up change 0x99ab50, gyro vf 0x90, the FOV component at
-   mv+0x3d4, the rotation limiter, TargetFacing target types other than 0 / 1.
-4. HeroCameraManager copies the camera matrix to cm+0x1c0.
+1. SwingCam::Update 0xf74650 (FollowController+0x8f0) fills the mode 8 camera block. Ported: update, FOV,
+   X (incl. wingsuit glide 0xf763c8 branch, hook swx_glide), Y, Z, pitch, roll (incl. wingsuit glide branch),
+   blend, BaseOffset (standard, wingsuit, airborne 0xf78a50 / 0xf785d0 / 0xf77ad0, StateValue actor clock).
+   Not ported: active slipstream blend.
+2. FollowController (HeroCameraManager+0x3a8) update 0xf7ee30, `FollowController_Update`. Ported: timers,
+   mode change, override change, all modules' inactive paths, SwingCam (mode 8), mode 1 0xf72ea0, mode 2
+   0xf7a640 (wall crawl), modes 6 / 7 0xf71640, PivotVec 0xf7f790 modes 0 to 3 and 5, Blend, Output (pivot
+   0xf7c1c0 incl. mode 5). Host results: mode selection 0xf7cd10 and override selection 0xf7d710
+   (`FollowModeSelect`, `FollowOverrideSelect`), world queries of the modules (Mode2Game, Mode6Game).
+   Aborting: modules 3, 0xb, 0xf, 0x18 to 0x1b while active; the override path of 0xf7fe80.
+3. FollowCameraMover FrameA 0x9999c0 / FrameB 0x999a50, ported for the recorded paths. Aborting: recenter
+   0x3347250 with a request, up change 0x99ab50, gyro vf 0x90, the FOV component at mv+0x3d4, the rotation
+   limiter, TargetFacing target types other than 0 / 1.
 
-Recording: `dev/camera-dev6` started 22:10 (lock taken by port-camera, log /tmp/camrec-dev6.log). It adds
-the hooks m1_comp, m1_cfg, fc_blockcfg, sv_clk_*, pv_cam1 / pv_cam2 / pv_comp / pv_xf_in / pv_xf. camrec.sh
-stops the game and removes the lock itself.
+Results, `dev/camera-dev7` (1976 frames, Miles, midtown, camera_stick.pad): every camera test 0
+mismatches: ctrl_update 1982, ctrl_pivot 1982, ctrl_blend / fov 1982, ctrl_mover 1976, ctrl_blockcfg 690,
+chain_update 1982 (port state carried over the whole session), chain_fov 1982, chain_mover 1976, all
+swingcam / mover / frame / modifier tests. dev7 has 324 mode 6 calls and no wall crawl; mode 2 is only
+checked on dev6 without its hooks, so it is untested until the test set arrives. Pivot mode 5 and the
+wingsuit glide branches are untested for the same reason.
 
-Test set: data/recordings/testset.new is being recorded by the harness with an older camera.spec, so
-ctrl tests there report the missing hooks as unported calls. The test set needs modes 1, 2, 6 and 8 and
-pivot modes 0 to 3 and 5 (frame counts per mode are in the transcript of this workstream; mode 2 and 6
-are about 10% of frames).
+Old test set (data/recordings/testset, 19:54 spec, lacks most camera hooks): camera_swingcam no longer
+aborts; all its mismatches are calls counted as unported for missing hooks (4657 airborne base calls,
+566 glide X / roll calls). The other tests report "no ... hooks in this session" there.
+
+Test set: the harness started re-recording at 22:34 (data/recordings/testset.new/union.spec) with the
+current camera.spec (all hooks incl. m2_*, m6_*, pv_e18, swx_glide). Do not edit camera.spec while it
+runs. When it is done, run every camera test on it (default session list tests/testset.txt).
+
+Lock: none held by port-camera.
 
 Next steps:
-1. Run all tests on dev6; expect ctrl_update and ctrl_pivot to drop to the mode 2 / mode 6 counts.
-2. Port the mode 2 module 0xf7a640: positions via 0x3533c10 / 0x3533ae0, async collision probe
-   (Coll_GetResult, 0xf7a420 issues the next one), pitch of the vf 0x78 matrix via Atan2 / crt_acosf, two
-   SpringSteps, CamBlock_FromConfig, and the controller position request 0xf7cac0.
-3. Port the mode 6 / 7 module 0xf71640 (0xf71740 queries, 0xf71e50 springs, FromConfig with scaling).
-4. Pivot mode 5 (0xf7fcb5, and FollowController_Pivot mode 5).
-5. Run the test set once it is recorded with the current camera.spec.
+1. Run all camera tests on the new test set; fix mismatches; port whatever aborts there.
+2. The math helpers still local to the camera port: crt_atan2f / crt_acosf (wine_*.c), MulMat3 0x8a2460
+   (turn.cpp), AngleProfileStep 0x3112b60 / AngleSpringStep 0x3113380 (targetfacing.cpp).
 
 ## Build and test
 
@@ -160,3 +151,7 @@ It compares the whole mover (0x3d8 bytes) after the call.
   (`FollowController_Update`, mode / override selection as host results). Tests `swingcam_update`
   (camera_swingcam) and `ctrl_update` (camera_ctrl). Hooks added for their engine reads: swingcam_states,
   swingcam_vel, swingcam_h120, swingcam_camq, fc_load, fc_pos, fc_b170, fc_dc8.
+- 22:40: ported mode 1 / 2 / 6-7 modules, pivot modes 1, 2, 5, blend spring constants from the mode
+  selection, wingsuit glide X / roll. dev6 (1998 frames): all tests 0 mismatches except the calls without
+  hooks recorded later. dev7 (1976 frames): every camera test 0 mismatches (see Handoff). Tests fail fast
+  with the hook name when a nested call that the ported path needs is missing (`Hook::need`).
