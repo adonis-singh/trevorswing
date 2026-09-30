@@ -11,6 +11,8 @@ and airtime, the ported Fall CheckTransitions starts the swing. Runs:
   trav_drop_*  6, 14 and 30 m drops in traversal mode from rest (swing_enter, no RT): the host's scream (none,
                HIGH_FALL, SUPER_HIGH_FALL) and landing grunt
   heli_bail    jumps out of a hovering Maverick 69 m up with a parachute (skydive), RT 1.0 s after leaving it
+  terminal     300 m above Legion Square, RT 60 m above the ground, at GTA's terminal fall speed (MSM2 fall_rt170
+               presses at 42.5 m/s, faster than GTA falls)
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV (fall_swing.csv,
 qpc_us per frame) are aligned through clock pairs; fall_compare.py builds the MSM2 side-by-side from them.
 """
@@ -126,6 +128,11 @@ def wait_airtime(secs: float) -> None:
         time.sleep(0.01)
 
 
+def wait_below(z: float) -> None:
+    while float(parse(send("state"))["pos"].split(",")[2]) > z:
+        time.sleep(0.005)
+
+
 def main() -> None:
     send("swing 1")
     send("god 1")
@@ -215,6 +222,11 @@ def main() -> None:
         wait_airtime(1.0)
         runs["heli_bail"] = hold_rt("heli_bail", 2.0, False)
         send(f"delete {veh}")
+
+        send(f"tp {LX} {LY} {LZ + 300} 200", 60)
+        mark("terminal_fall")
+        wait_below(LZ + 60)
+        runs["terminal"] = hold_rt("terminal", 2.0, False)
         mark("end")
     send("log off")
     clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))

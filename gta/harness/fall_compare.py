@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Free fall into swing: GTA host runs (fall_swing.py session) against MSM2's rooftop drop (msm2-harness test set
-session high_swings: HeroStateJump -> HeroStateFall -> RT -> HeroStateSwing, recording frames 93/120/130).
+"""Free fall into swing: GTA host runs (fall_swing.py session) against MSM2's falls into swing (msm2-harness test set:
+fall_rt170, Miles' rooftop drop with RT pressed at 42.5 m/s down, swing 8 frames later; high_swings, Peter's
+jump -> fall -> RT at 8.9 m/s, swing 3 frames later). fall_rt100 and fall_rt130 (RT at 8.2 and 22 m/s) are not
+references: MSM2 air-dives and wall-runs there instead of swinging.
 
-  fall_compare.py <gta session dir> [--msm2 data/recordings/testset/high_swings]
+  fall_compare.py <gta session dir> [--msm2 <recording dir>...]
 
 For each GTA run and for MSM2: frames from the RT press to the mode switch and to the swing, the speed change
 across the handover frames (largest frame-to-frame |dv| within 5 frames of the switch and of the attach, next to
-the fall's own gravity step), ragdoll frames and the clip playing. Writes fall_compare.json, a speed plot
-(fall_speed.png, both games aligned at the attach) and one side-by-side video per run
-(fall_<run>.mp4: MSM2 left, GTA right, 1.0 s before to 1.5 s after the attach).
+the fall's own gravity step), ragdoll frames, the clip playing and the fall speed at the press. Writes
+fall_compare.json, a speed plot (fall_speed.png, both games aligned at the attach) and one side-by-side video per
+run (fall_<run>.mp4: the MSM2 reference with the nearest fall speed at the press left, GTA right, 1.0 s before to
+1.5 s after the attach). Export row i is pad frame i (sidebyside.py --export starts at the pad's first frame).
 """
 import argparse
 import csv
@@ -38,22 +41,24 @@ def msm2_side(sdir: Path, export: Path) -> dict:
         subprocess.run(["python3", str(ROOT / "harness/sidebyside.py"), "--export", str(sdir), str(export)], check=True,
                        cwd=ROOT / "harness")
     rows = list(csv.DictReader(open(export)))
-    fall = next(i for i, r in enumerate(rows) if r["state"] == "HeroStateFall")
-    sw = next(i for i in range(fall, len(rows)) if rows[i]["state"] == "HeroStateSwing")
-    pad = [l.split() for l in open(ROOT / "harness/pads/testset/high_swings.pad") if l.strip() and not l.startswith("#")]
+    session = json.loads((sdir / "session.json").read_text())
+    pad = [l.split() for l in open(ROOT / session["pad"]) if l.strip() and not l.startswith("#")]
     t = 0
     press = None
     for f, _, _, rt, *_ in pad:
         if int(rt) > 30 and press is None:
             press = t
         t += int(f)
+    sw = next(i for i in range(press, len(rows)) if rows[i]["state"] == "HeroStateSwing")
+    fall = max(i for i in range(1, sw) if rows[i]["state"] == "HeroStateFall" and rows[i - 1]["state"] != "HeroStateFall")
     vmap = {}
     for r in csv.DictReader(open(sdir / "video_map.csv")):
         if r["frame"]:
             vmap.setdefault(int(r["frame"]), int(r["video_frame"]))
     keys = ("vx", "vy", "vz")
-    return {"rows": rows, "attach": sw, "keys": keys, "dt": 1 / 60,
-            "summary": {"fall_frame": fall, "swing_frame": sw, "press_pad_frame": press,
+    return {"rows": rows, "attach": sw, "keys": keys, "dt": 1 / 60, "fall_speed": -float(rows[press]["vy"]),
+            "summary": {"fall_speed_at_press": round(-float(rows[press]["vy"]), 2),
+                        "fall_frame": fall, "swing_frame": sw, "press_pad_frame": press,
                         "press_to_swing_frames": sw - press, "fall_to_swing_frames": sw - fall,
                         "speed_before": round(speed(rows[sw - 1], keys), 3), "speed_at": round(speed(rows[sw], keys), 3),
                         "max_dv_attach": round(max_dv(rows, sw, keys), 3),
@@ -83,7 +88,9 @@ def gta_runs(sdir: Path) -> dict:
         pre = rows[enter - 1]
         left = max(i for i in range(press) if rows[i]["in_air"] == "0" and rows[i]["falling"] == "0")
         out[run] = {"rows": rows, "attach": attach, "keys": keys, "video": sdir / "fall_swing.mkv", "video_frame": vframe,
+                    "fall_speed": -float(rows[press]["vz"]),
                     "summary": {
+                        "fall_speed_at_press": round(-float(rows[press]["vz"]), 2),
                         "airtime_at_press": round((int(rows[press]["game_ms"]) - int(rows[left]["game_ms"])) / 1000, 3),
                         "press_to_enter_frames": enter - press, "press_to_swing_frames": attach - press,
                         "enter_to_swing_frames": attach - enter,
@@ -105,14 +112,14 @@ def plot(series: dict, path: Path) -> None:
     W, H, pad = 1100, 520, 60
     img = Image.new("RGB", (W, H), (255, 255, 255))
     d = ImageDraw.Draw(img)
-    vmax = 40.0
+    vmax = 50.0
     tx = lambda t: pad + (t + BEFORE) / (BEFORE + AFTER) * (W - 2 * pad)
     ty = lambda v: H - pad - v / vmax * (H - 2 * pad)
     d.line([(tx(0), pad), (tx(0), H - pad)], fill=(160, 160, 160))
-    for v in range(0, 41, 10):
+    for v in range(0, 51, 10):
         d.line([(pad, ty(v)), (W - pad, ty(v))], fill=(230, 230, 230))
         d.text((10, ty(v) - 6), f"{v} m/s", fill=(0, 0, 0))
-    colors = [(0, 0, 0), (220, 60, 30), (30, 120, 220), (40, 160, 60), (160, 60, 200), (230, 150, 0), (0, 170, 170)]
+    colors = [(0, 0, 0), (220, 60, 30), (30, 120, 220), (40, 160, 60), (160, 60, 200), (230, 150, 0), (0, 170, 170), (120, 120, 120)]
     for k, (name, s) in enumerate(series.items()):
         rows, a, keys = s["rows"], s["attach"], s["keys"]
         dt = 1 / 60
@@ -126,13 +133,14 @@ def plot(series: dict, path: Path) -> None:
     img.save(path)
 
 
-def video(msm2: dict, gta: dict, run: str, out: Path) -> None:
+def video(name: str, msm2: dict, gta: dict, run: str, out: Path) -> None:
     def trim(s, fps):
         v0 = max(0, s["video_frame"] - int(BEFORE * fps))
         return f"trim=start_frame={v0}:end_frame={v0 + int((BEFORE + AFTER) * fps)},setpts=PTS-STARTPTS,fps=60,scale=960:540"
     font = "fontcolor=white:fontsize=28:box=1:boxcolor=black@0.5:x=16:y=16"
-    fc = (f"[0:v]{trim(msm2, 60)},drawtext=text='MSM2 high_swings Fall->Swing':{font}[l];"
-          f"[1:v]{trim(gta, 60)},drawtext=text='GTA {run} fall->swing':{font}[r];[l][r]hstack=inputs=2[v]")
+    fc = (f"[0:v]{trim(msm2, 60)},drawtext=text='MSM2 {name} RT at {msm2['fall_speed']:.1f} m/s':{font}[l];"
+          f"[1:v]{trim(gta, 60)},drawtext=text='GTA {run} RT at {gta['fall_speed']:.1f} m/s':{font}[r];"
+          f"[l][r]hstack=inputs=2[v]")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(msm2["video"]), "-i", str(gta["video"]),
                     "-filter_complex", fc, "-map", "[v]", "-c:v", "libx264", "-crf", "20", str(out)], check=True)
 
@@ -140,17 +148,20 @@ def video(msm2: dict, gta: dict, run: str, out: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("session")
-    ap.add_argument("--msm2", default=str(ROOT / "data/recordings/testset/high_swings"))
+    ap.add_argument("--msm2", nargs="+", default=[str(ROOT / "data/recordings/testset" / n) for n in ("fall_rt170", "high_swings")])
     a = ap.parse_args()
     sdir = Path(a.session).resolve()
-    m = msm2_side(Path(a.msm2), sdir / "msm2_high_swings.csv")
+    ms = {Path(d).name: msm2_side(Path(d), sdir / f"msm2_{Path(d).name}.csv") for d in a.msm2}
     g = gta_runs(sdir)
-    res = {"msm2_high_swings": m["summary"], **{k: v["summary"] for k, v in g.items()}}
+    for s in g.values():
+        s["summary"]["msm2_reference"] = min(ms, key=lambda n: abs(ms[n]["fall_speed"] - s["fall_speed"]))
+    res = {**{f"msm2_{n}": m["summary"] for n, m in ms.items()}, **{k: v["summary"] for k, v in g.items()}}
     (sdir / "fall_compare.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
-    plot({"MSM2 high_swings": m, **{f"GTA {k}": v for k, v in g.items()}}, sdir / "fall_speed.png")
+    plot({**{f"MSM2 {n}": m for n, m in ms.items()}, **{f"GTA {k}": v for k, v in g.items()}}, sdir / "fall_speed.png")
     for run, s in g.items():
-        video(m, s, run, sdir / f"fall_{run}.mp4")
+        n = s["summary"]["msm2_reference"]
+        video(n, ms[n], s, run, sdir / f"fall_{run}.mp4")
 
 
 if __name__ == "__main__":
