@@ -5,7 +5,20 @@ Owner: GTA collision / attach-volume workstream. Code in `volumes/` (see `volume
 
 ## Handoff
 
-Updated 2026-09-30 20:10. No locks held, nothing running.
+Updated 2026-09-30 22:30. No locks held. Running (detached, started by this workstream):
+`measure_ledgepaths.py midtown/{0..3}of4` (logs `/tmp/mlp_*.log`), then `merge midtown 4`.
+
+Current task (session 2): decode MSM2 LedgePaths, generate LS ledge paths, v1 fixes.
+- Done: LedgePaths layout decoded (entry header, curve blob, flag bits, CustomPointLaunch block), decoder
+  `volumes/msm2/ledgepaths.py` (all 1,797 tiles, 670,159 paths -> `data/msm2/ledgepaths/ledgepaths.npz`),
+  encoder + DAT1 writer `volumes/lpformat.py` (`check` re-encodes MSM2 linear paths: 2,755/2,755 match, floats
+  within 2e-6), Midtown geometry measurement `volumes/msm2/measure_ledgepaths.py`.
+- v1 fixes coded, not yet regenerated/compared: rooftop stages (tier on a roof, <= 37 m above it, not boxed) get
+  panels from the roof instead of the street (the stray interior panels at GTA (0, -690) were a 7 m ridge on a
+  249 m tower); podium fill counts enclosed tower holes (more street boxes); `compare_stats.py` adds panels vs
+  local street (same probe as MSM2's measure_panels).
+- Next: merge Midtown measurement, write `volumes/MSM2_LEDGEPATHS.md`; `volumes/gen_ledgepaths.py` (candidates ->
+  MSM2 records + `.tslp` runtime + C++ check); regenerate v1 + compare; renders; README; log entry.
 
 - Works: v1 volumes (`volumes/gen_volumes_v1.py` on `volumes/tiers.py`), 10,547 volumes, calibrated per
   `volumes/MSM2_CONVENTIONS.md`; runtime file `.tsvol` with Python writer/validator (`runtime.py`) and C++ reader
