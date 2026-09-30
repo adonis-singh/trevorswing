@@ -84,6 +84,14 @@ hook state_drv 36742d0
 hook mover_input 3345800
   pre  mv rcx 0x3d8
   post mv @rcx 0x3d8
+# Mid-function (pre only) inside 0x3345800: xmm0 = right stick X action value (0x5404c1eb) or 0;
+# xmm0 = -(right stick Y action 0x2303f17d) or +-0; mover+0x284/+0x288 after the invert settings.
+hook mover_act_x 33458e9
+  pre  regs
+hook mover_act_y 334594b
+  pre  regs
+hook mover_inv 33459c9
+  pre  xy rbx+0x284 8
 hook mover_upd_a 3345320
   pre  regs
   pre  mv rcx 0x3d8
