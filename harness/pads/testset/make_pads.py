@@ -66,12 +66,15 @@ def high_swings():
 
 def low_swings():
     p = Pad("Miles (save midtown): get down to the street the way falls_landings does (off the roof to the east,\n"
-            "then run right off the lower roof, street at y~1 near x=206), then jump + short swing + release\n"
-            "cycles from street level, circling left.", bias=-8000)
-    p.hold(10).tap("A", lx=0).air(200, lx=0).hold(60)
+            "then run right off the lower roof, street at y~1 near x=205; the street runs along x from ~151 to a\n"
+            "T junction at ~268), then jump + short swing + release cycles from street level, shuttling: two\n"
+            "cycles, stop, turn the camera 180 degrees (alternating right/left so turn errors cancel), repeat.")
+    p.hold(10).tap("A").air(200).hold(60)
     p.hold(180, lx=F).tap("A", lx=F, ly=0).hold(150, lx=F).hold(40)
-    for i in range(24):
-        p.tap("A").air(10).swing(55).air(35)
+    for i in range(12):
+        for _ in range(2):
+            p.tap("A").air(10).swing(55).air(35)
+        p.hold(40).hold(72, rx=F if i % 2 == 0 else -F).hold(10)
     p.hold(30)
     p.write("low_swings")
 
