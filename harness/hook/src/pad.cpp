@@ -1,0 +1,156 @@
+// Controller injection: the game loads xinput1_4.dll with LoadLibrary and polls XInputGetState through
+// GetProcAddress pointers (nx::Input::GamepadXInput). We hook the export itself and own pad index 0.
+//
+// Script file: one line per step, '#' comments:
+//   <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
+// buttons: '-' | hex (0x1000) | names joined with '+': UP DOWN LEFT RIGHT START BACK LS RS LB RB A B X Y
+// A script starts on the frame tick after it is loaded and holds each line's state for <frames> frames.
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+#include "MinHook.h"
+#include "common.h"
+
+struct XState {
+    DWORD packet;
+    PadState pad;
+};
+using GetStateFn = DWORD(WINAPI*)(DWORD, XState*);
+
+static GetStateFn g_real;
+static CRITICAL_SECTION g_cs;
+static bool g_enabled;
+static PadState g_live, g_cur, g_last_returned;
+static uint32_t g_source;  // 0 live, 1 script
+static DWORD g_packet;
+static std::vector<PadState> g_script;
+static uint64_t g_script_start, g_script_end;  // frames [start, end)
+static bool g_script_on;
+static uint32_t g_polls;
+static uint64_t g_total_polls;
+
+static uint16_t parse_buttons(const std::string& s) {
+    if (s == "-") return 0;
+    if (s.rfind("0x", 0) == 0) return (uint16_t)strtoul(s.c_str(), nullptr, 16);
+    static const struct { const char* n; uint16_t v; } kNames[] = {
+        {"UP", 0x0001}, {"DOWN", 0x0002}, {"LEFT", 0x0004}, {"RIGHT", 0x0008}, {"START", 0x0010},
+        {"BACK", 0x0020}, {"LS", 0x0040}, {"RS", 0x0080}, {"LB", 0x0100}, {"RB", 0x0200},
+        {"A", 0x1000}, {"B", 0x2000}, {"X", 0x4000}, {"Y", 0x8000}};
+    uint16_t v = 0;
+    std::stringstream ss(s);
+    for (std::string part; std::getline(ss, part, '+');) {
+        bool found = false;
+        for (auto& k : kNames)
+            if (part == k.n) { v |= k.v; found = true; }
+        if (!found) fatal("unknown button name %s", part.c_str());
+    }
+    return v;
+}
+
+static DWORD WINAPI hk_get_state(DWORD idx, XState* st) {
+    if (idx != 0 || !g_enabled) return g_real(idx, st);
+    if (g_frame_from_xinput) on_frame_tick(nullptr, 0);
+    EnterCriticalSection(&g_cs);
+    g_polls++;
+    g_total_polls++;
+    if (memcmp(&g_cur, &g_last_returned, sizeof(PadState)) != 0) {
+        g_packet++;
+        g_last_returned = g_cur;
+    }
+    st->packet = g_packet;
+    st->pad = g_cur;
+    LeaveCriticalSection(&g_cs);
+    return ERROR_SUCCESS;
+}
+
+void pad_on_frame(uint64_t frame) {
+    EnterCriticalSection(&g_cs);
+    uint32_t polls = g_polls;
+    g_polls = 0;
+    if (g_script_on && frame >= g_script_end) {
+        g_script_on = false;
+        log("pad script finished at frame %llu", frame);
+    }
+    if (g_script_on && frame >= g_script_start) {
+        g_cur = g_script[frame - g_script_start];
+        g_source = 1;
+    } else {
+        g_cur = g_live;
+        g_source = 0;
+    }
+    PadState cur = g_cur;
+    uint32_t src = g_source;
+    LeaveCriticalSection(&g_cs);
+    if (rec_active()) rec_pad(frame, src, cur, polls);
+}
+
+void pad_install() {
+    InitializeCriticalSection(&g_cs);
+    g_enabled = env("TS_PAD") == "on";
+    HMODULE x = LoadLibraryW(L"xinput1_4.dll");
+    if (!x) fatal("cannot load xinput1_4.dll");
+    void* target = (void*)GetProcAddress(x, "XInputGetState");
+    if (!target) fatal("xinput1_4.dll lacks XInputGetState");
+    if (MH_CreateHook(target, (void*)&hk_get_state, (void**)&g_real) != MH_OK ||
+        MH_EnableHook(target) != MH_OK)
+        fatal("cannot hook XInputGetState");
+    log("hooked xinput1_4!XInputGetState at %p, pad injection %s", target, g_enabled ? "on" : "off");
+}
+
+void pad_set_live(const PadState& p) {
+    EnterCriticalSection(&g_cs);
+    g_live = p;
+    LeaveCriticalSection(&g_cs);
+}
+
+void pad_set_enabled(bool on) {
+    g_enabled = on;
+    log("pad injection %s", on ? "on" : "off");
+}
+
+int pad_load_script(const std::string& path) {
+    std::ifstream f(path);
+    if (!f) fatal("cannot open pad script %s", path.c_str());
+    std::vector<PadState> s;
+    std::string line;
+    int lineno = 0;
+    while (std::getline(f, line)) {
+        lineno++;
+        if (auto k = line.find('#'); k != std::string::npos) line.resize(k);
+        std::istringstream ls(line);
+        long n, lt, rt, lx, ly, rx, ry;
+        std::string b;
+        if (!(ls >> n)) continue;
+        if (!(ls >> b >> lt >> rt >> lx >> ly >> rx >> ry)) fatal("%s:%d: bad pad line", path.c_str(), lineno);
+        PadState p{parse_buttons(b), (uint8_t)lt, (uint8_t)rt, (int16_t)lx, (int16_t)ly, (int16_t)rx, (int16_t)ry};
+        s.insert(s.end(), (size_t)n, p);
+    }
+    EnterCriticalSection(&g_cs);
+    g_script = std::move(s);
+    g_script_start = (uint64_t)g_frame + 1;
+    g_script_end = g_script_start + g_script.size();
+    g_script_on = true;
+    int n = (int)g_script.size();
+    LeaveCriticalSection(&g_cs);
+    log("pad script %s: %d frames, frames [%llu, %llu)", path.c_str(), n, g_script_start, g_script_end);
+    return n;
+}
+
+bool pad_script_running(uint64_t* end_frame) {
+    EnterCriticalSection(&g_cs);
+    bool on = g_script_on;
+    *end_frame = g_script_end;
+    LeaveCriticalSection(&g_cs);
+    return on;
+}
+
+std::string pad_status() {
+    EnterCriticalSection(&g_cs);
+    char buf[256];
+    snprintf(buf, sizeof buf, "enabled=%d source=%s frame=%lld total_polls=%llu cur=%04x,%u,%u,%d,%d,%d,%d",
+             g_enabled, g_source ? "script" : "live", (long long)g_frame, g_total_polls, g_cur.buttons, g_cur.lt,
+             g_cur.rt, g_cur.lx, g_cur.ly, g_cur.rx, g_cur.ry);
+    LeaveCriticalSection(&g_cs);
+    return buf;
+}

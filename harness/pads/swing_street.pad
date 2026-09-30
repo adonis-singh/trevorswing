@@ -1,0 +1,13 @@
+# From standing on a Manhattan street: jump, then swing forward holding RT, release and re-grab.
+# frames buttons lt rt lx ly rx ry   (60 frames ~ 1 s)
+10  -  0 0   0 0     0 0
+8   A  0 0   0 32767 0 0
+12  -  0 0   0 32767 0 0
+180 -  0 255 0 32767 0 0
+12  -  0 0   0 32767 0 0
+180 -  0 255 0 32767 0 0
+12  -  0 0   0 32767 0 0
+180 -  0 255 0 32767 0 0
+12  -  0 0   0 32767 0 0
+180 -  0 255 0 32767 0 0
+30  -  0 0   0 0     0 0

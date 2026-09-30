@@ -1,0 +1,34 @@
+CXX = x86_64-w64-mingw32-g++
+CC = x86_64-w64-mingw32-gcc
+MH = third_party/minhook
+CFLAGS = -O2 -I$(MH)/include -Isrc
+CXXFLAGS = $(CFLAGS) -std=c++20 -Wall -Wno-unused-function
+LDFLAGS = -shared -static -static-libgcc -static-libstdc++ -s
+OUT = ../../build/hook
+
+SRCS = src/main.cpp src/hooks.cpp src/recorder.cpp src/pad.cpp src/ctl.cpp
+MHSRCS = $(MH)/src/buffer.c $(MH)/src/hook.c $(MH)/src/trampoline.c $(MH)/src/hde/hde64.c
+OBJS = $(SRCS:src/%.cpp=$(OUT)/%.o) $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o) $(OUT)/stubs.o
+
+$(OUT)/version.dll: $(OBJS) src/version.def
+	$(CXX) $(LDFLAGS) -o $@ $(OBJS) src/version.def -lws2_32
+
+$(OUT)/%.o: src/%.cpp src/common.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(OUT)/stubs.o: src/stubs.S
+	@mkdir -p $(dir $@)
+	$(CC) -c $< -o $@
+
+$(OUT)/mh/%.o: $(MH)/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+install: $(OUT)/version.dll
+	cp $(OUT)/version.dll $(HOME)/Games/MSM2/version.dll
+
+clean:
+	rm -rf $(OUT)
+
+.PHONY: install clean

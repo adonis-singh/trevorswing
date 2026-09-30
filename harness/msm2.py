@@ -6,6 +6,7 @@
   msm2.py shot FILE        screenshot of our gamescope
   msm2.py key KEY...       xdotool key presses (e.g. Return, Escape, Down)
   msm2.py hold KEY SECS    hold a key down for SECS seconds
+  msm2.py press BTN...     tap pad buttons through the hook (A, B, BACK, UP, ...; 'wait:<s>' sleeps)
   msm2.py stop             kill our gamescope by PID and wineserver -k the msm2 prefix
 """
 import os
@@ -21,6 +22,10 @@ PREFIX = Path.home() / "Games/prefixes/msm2"
 GAME_DIR = Path.home() / "Games/MSM2"
 DOCS = PREFIX / "pfx/drive_c/users/steamuser/Documents/Marvel's Spider-Man 2"
 GAME_LOG = DOCS / "Marvel's Spider-Man 2.log"
+WINESERVER = Path.home() / ".local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver"
+BUTTONS = {"UP": 0x0001, "DOWN": 0x0002, "LEFT": 0x0004, "RIGHT": 0x0008, "START": 0x0010,
+           "BACK": 0x0020, "LS": 0x0040, "RS": 0x0080, "LB": 0x0100, "RB": 0x0200,
+           "A": 0x1000, "B": 0x2000, "X": 0x4000, "Y": 0x8000}
 
 
 def sh(*args, check=True, **kw):
@@ -54,6 +59,10 @@ def gamescope_pid():
     return pid
 
 
+def session_exists():
+    return subprocess.run(["tmux", "has-session", "-t", SESSION], capture_output=True).returncode == 0
+
+
 def info():
     """Our gamescope's PID, Wayland socket name and Xwayland display, read from a child's environment."""
     gs = gamescope_pid()
@@ -79,8 +88,7 @@ def wait_info(timeout=60):
 
 
 def start(extra=()):
-    assert subprocess.run(["tmux", "has-session", "-t", SESSION], capture_output=True).returncode != 0, \
-        "tmux session msm2 already exists"
+    assert not session_exists(), "tmux session msm2 already exists"
     cmd = " ".join(["exec", str(REPO / "harness/run-msm2.sh"), *extra])
     sh("tmux", "new-session", "-d", "-s", SESSION, "-x", "200", "-y", "50", cmd)
     t = time.time()
@@ -126,6 +134,40 @@ def hold(k, secs):
     xdo("keyup", k, i=i)
 
 
+def press(*buttons, hold_frames=6, gap_frames=12):
+    """Tap pad buttons through the hook's live state (frame-counted, so independent of wall-clock)."""
+    sys.path.insert(0, str(REPO / "harness"))
+    from ctl import Ctl
+    c = Ctl()
+    for b in buttons:
+        if b.startswith("wait:"):
+            time.sleep(float(b[5:]))
+            continue
+        mask = 0
+        for part in b.split("+"):
+            mask |= BUTTONS[part]
+        c.cmd(f"live {mask:#x} 0 0 0 0 0 0")
+        c.cmd(f"wait_frames {hold_frames}")
+        c.cmd("live 0 0 0 0 0 0 0")
+        c.cmd(f"wait_frames {gap_frames}")
+
+
+def log_lines():
+    return GAME_LOG.read_text(errors="replace").splitlines() if GAME_LOG.exists() else []
+
+
+def wait_log(pattern, timeout, after=0):
+    """Wait until a game-log line (index >= after) contains pattern; return its index."""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        lines = log_lines()
+        for n in range(after, len(lines)):
+            if pattern in lines[n]:
+                return n
+        time.sleep(0.5)
+    raise TimeoutError(f"'{pattern}' not in game log after {timeout}s")
+
+
 def stop():
     gs = gamescope_pid()
     subprocess.run(["kill", str(gs)])
@@ -133,9 +175,7 @@ def stop():
         if not Path(f"/proc/{gs}").exists():
             break
         time.sleep(0.5)
-    env = dict(os.environ, WINEPREFIX=str(PREFIX / "pfx"))
-    wineserver = Path.home() / ".local/share/Steam/compatibilitytools.d/GE-Proton11-3/files/bin/wineserver"
-    subprocess.run([str(wineserver), "-k"], env=env)
+    subprocess.run([str(WINESERVER), "-k"], env=dict(os.environ, WINEPREFIX=str(PREFIX / "pfx")))
     subprocess.run(["tmux", "kill-session", "-t", SESSION], capture_output=True)
     print(f"stopped gamescope {gs}")
 
@@ -152,6 +192,8 @@ def main():
         key(*args)
     elif cmd == "hold":
         hold(args[0], float(args[1]))
+    elif cmd == "press":
+        press(*args)
     elif cmd == "stop":
         stop()
     else:
