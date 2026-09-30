@@ -132,6 +132,83 @@ hook mover_rot 33433e0
   pre  mv rcx 0x3d8
 hook mover_rot_out 33434eb
   pre  rot rbp-0x49 0x24
+# FollowCameraMover vf 0xe8 0x999ae0: FollowModifier driver (sorts the camera's modifiers, runs vf 0x50 on each,
+# turns their target yaw/pitch into mod_vx/mod_vy/mod_w). fc = frame counter, t = game time.
+hook mover_mods 999ae0
+  pre  regs
+  pre  mv rcx 0x3d8
+  pre  fc img+0xc10e708 4
+  pre  t img+0xc10e6e0 8
+  post mv @rcx 0x3d8
+# 0x3347190: once per frame basis *= QuatToMat(camera object vf 0xa0); q is that quaternion.
+hook mover_basis_q 33471ca
+  pre  q rax 16
+# vf 0xd8 0x3343c00: pivot point (followed position 0x3333780 + offset 0x300 in the camera object's matrix).
+hook mover_pivot 3343c00
+  pre  regs
+  pre  mv rcx 0x3d8
+  post p @rdx 12
+hook mover_pivot_in 3343c42
+  pre  tp rsp+0x20 12
+  pre  m rsp+0x40 0x40
+# FollowModifierFollower vf 0x50 0x9aa660 (ctx = rdx, 0xd0 bytes) and the values it reads from the game:
+# state (al after 0x3603d40), hero velocity (camera object vf 0x68), up vector, target object and matrix,
+# the component check in 0x9abdf0 (reached when its vf 0x60 returned true).
+hook mod_follower 9aa660
+  pre  regs
+  pre  mod rcx 0x510
+  pre  ctx rdx 0xd0
+  post mod @rcx 0x510
+  post ctx @rdx 0xd0
+hook fol_state 9aa7a6
+  pre  regs
+hook fol_vel 9aa87f
+  pre  vel rax 12
+hook fol_up 9aa9cd
+  pre  up rax 12
+hook fol_tgt 9aaeba
+  pre  tgt rbx+0x20 0x20
+  pre  m rbp-0x60 0x40
+hook fol_cmp_on 9abe6f
+  pre  regs
+# FollowModifierTargetFacing vf 0x50 0x9ad3c0 (called by the Follower and TargetSettle); tf_gls = al stored to
+# +0x1bf (GameLoadSystem vf17 result).
+hook mod_tfacing 9ad3c0
+  pre  regs
+  pre  mod rcx 0x2e0
+  pre  ctx rdx 0xd0
+  post mod @rcx 0x2e0
+  post ctx @rdx 0xd0
+hook tf_gls 9ad444
+  pre  regs
+hook mod_tf_target 9ae260
+  pre  regs
+  pre  mod rcx 0x2e0
+  pre  ctx rdx 0xd0
+  post mod @rcx 0x2e0
+  post ctx @rdx 0xd0
+  post regs
+hook mod_tf_move 9af8d0
+  pre  regs
+  pre  mod rcx 0x2e0
+  pre  ctx rdx 0xd0
+  post mod @rcx 0x2e0
+  post ctx @rdx 0xd0
+  post regs
+hook mod_tf_move2 9b0010
+  pre  regs
+  pre  mod rcx 0x2e0
+  pre  ctx rdx 0xd0
+  post mod @rcx 0x2e0
+  post ctx @rdx 0xd0
+  post regs
+# FollowModifierTargetSettle vf 0x50 0x9b0430.
+hook mod_tsettle 9b0430
+  pre  regs
+  pre  mod rcx 0x2e0
+  pre  ctx rdx 0xd0
+  post mod @rcx 0x2e0
+  post ctx @rdx 0xd0
 # HeroCameraManager batch C: copies the camera component's world matrix into cm+0x1c0 (final pose).
 hook cam_final 105a760
   post mat [@rcx]+0x1c0 64
