@@ -227,3 +227,6 @@ WebZipSetupConfig, WebZipReZipData, HeroSlingData: `webzip-pointlaunch.md` secti
 - Zip point curve 0x310f440 and the fan's perch-entity lookup (0x1433dda50, 0x28a8970, 0x378800): behind
   interfaces, 0 recorded occurrences.
 - vf+0xb0 0x13954d0 entity dispatch as a decision function (`+0x2fc` never set).
+- Config getters 0x107d340 (TargetData targets, HeroConfigManager +0x58 clear) and 0x107d3e0 (0x14543b0): never
+  called in free roam. 0x107d430 (air zips) and 0x107d390 (td bit 23, zips just after a street jump) are recorded.
+- Force return (`+0x2fd`) is ported and replayed against hero_request_transition, but never set in recordings.
