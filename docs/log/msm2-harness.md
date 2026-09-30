@@ -2,22 +2,22 @@
 
 ## Handoff
 
-- Test set: 9 sessions in `data/recordings/testset/` (recorded 19:55-21:10 with the 8 spec files committed
-  at 19:55, 35790 frames, 6.51 GB + video), `tests/testset.txt` lists them (commit 84bd340). Every session
-  has `video.mp4` + `video_map.csv`; evidence montages in `data/screenshots/testset/<session>.jpg`.
-- Re-record loop: tmux session `harness-rec` runs `python3 -u harness/record_testset.py --loop` (log
-  `data/scratch/harness/testset.log`): every 5 min, if the committed specs differ from
-  `data/recordings/testset/summary.json`, it records the full set into `testset.new` and swaps it in.
-  `data/recordings/testset.run/pid` marks the active run; a second full run refuses to start.
-- Works: hook DLL + recorder, `msm2.py record [--video]`, lock ownership checks and FIFO lock queue,
-  video capture (`capture.py`, `video.py`, latency 18.4 ms median), `sidebyside.py` + `SIDEBYSIDE.md`.
-- Lock: msm2-harness holds the MSM2 lock only while the loop records a session. If interrupted with
-  `data/locks/msm2/owner` = msm2-harness: `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop` then
-  `... unlock`, and restart the loop in tmux `harness-rec`.
-- Blocked since 22:04: committed specs conflict at 0x3535fd0 (anim.spec `anim_tolocal` vs launch.spec
-  `ent_to_local`); the loop retries on the next spec commit.
-- Next: after each loop run, check `summary.json` problems and sizes (293 hooks in the union at 21:17),
-  run ctest; the loop process runs code from 21:17, restart it (while it sleeps) to pick up harness changes.
+- Test set in use: `data/recordings/testset/` = 9 sessions recorded 19:55-21:10 (specs of 19:55); `tests/testset.txt`
+  lists them. A full re-record of the 17 sessions in `harness/testset/` (incl. new abilities_ground, swing_dive,
+  swing_hang, swing_walls, zip_wall and my fall_rt100/130/170) was started by port-attach at 22:34 (PID 728181,
+  log `data/scratch/port-attach/testset-rerecord2.log`, owner name msm2-harness); its union predates the zip
+  caller filter. When it finishes: check `testset/summary.json`, run `python3 harness/ctest_table.py`
+  (table + `data/scratch/harness/ctest.json`), then start the loop to re-record with the filter:
+  `tmux new-session -d -s harness-rec -c ~/Projects/trevorswing "python3 -u harness/record_testset.py --loop > data/scratch/harness/testset.log 2>&1"`.
+- Works: hook DLL (installed) with `callers` filter and up to 4 hooks per address; `msm2.py record [--video]`;
+  lock ownership + FIFO queue; `record_testset.py` (run lock `data/recordings/testset.run`, `--check`
+  validates the union, `--loop`); video capture + map; `sidebyside.py` (+ `--seed`, `--export`);
+  `ctest_table.py`.
+- Lock: I hold no lock. If `data/locks/msm2/owner` says msm2-harness and no record_testset/msm2.py process
+  runs: `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop`, then `... unlock`.
+- Next: fall side-by-side once fall_rt* are recorded (`sidebyside.py --seed`, render with the exported game
+  track); report per-session sizes/calls and the ctest table; make zero-check tests non-zero (missing
+  hooks or sessions).
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
