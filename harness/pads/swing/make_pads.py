@@ -63,12 +63,14 @@ def swing_hang():
 
 
 def swing_dive():
-    p = Pad("Dives from height into a held swing (loop-de-loop), swing jumps back up between dives.")
+    p = Pad("Dives from height into a held swing (loop-de-loop), swing jumps back up between dives. The camera\n"
+            "turns ~90 degrees after each cycle so the route circles the start instead of reaching the river.")
     p.off_roof()
     for _ in range(4):
         p.dive(150).hold(4, "LS", rt=255, ly=F).swing(300)
-        for _ in range(3):
+        for _ in range(2):
             p.swing(90).swing_jump().hold(30, ly=F)
+        p.swing(90).swing_jump().hold(36, ly=F, rx=F)
     p.write("swing_dive")
 
 

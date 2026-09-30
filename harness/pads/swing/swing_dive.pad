@@ -1,4 +1,5 @@
-# Dives from height into a held swing (loop-de-loop), swing jumps back up between dives.
+# Dives from height into a held swing (loop-de-loop), swing jumps back up between dives. The camera
+# turns ~90 degrees after each cycle so the route circles the start instead of reaching the river.
 # frames buttons lt rt lx ly rx ry
 20 - 0 0 0 0 0 0
 8 A 0 0 0 32767 0 0
@@ -17,7 +18,7 @@
 90 - 0 255 0 32767 0 0
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
-30 - 0 0 0 32767 0 0
+36 - 0 0 0 32767 32767 0
 150 LS 0 0 0 32767 0 0
 4 LS 0 255 0 32767 0 0
 300 - 0 255 0 32767 0 0
@@ -32,7 +33,7 @@
 90 - 0 255 0 32767 0 0
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
-30 - 0 0 0 32767 0 0
+36 - 0 0 0 32767 32767 0
 150 LS 0 0 0 32767 0 0
 4 LS 0 255 0 32767 0 0
 300 - 0 255 0 32767 0 0
@@ -47,7 +48,7 @@
 90 - 0 255 0 32767 0 0
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
-30 - 0 0 0 32767 0 0
+36 - 0 0 0 32767 32767 0
 150 LS 0 0 0 32767 0 0
 4 LS 0 255 0 32767 0 0
 300 - 0 255 0 32767 0 0
@@ -62,5 +63,5 @@
 90 - 0 255 0 32767 0 0
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
-30 - 0 0 0 32767 0 0
-# total 3468 frames (~58 s at 60 fps)
+36 - 0 0 0 32767 32767 0
+# total 3492 frames (~58 s at 60 fps)
