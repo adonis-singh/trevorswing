@@ -256,3 +256,10 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x1127070 / 0x1428000 | TM_TransitionWallRun / WallRunMoveLocal_Update | wall run entry / per-frame | high / medium |
 | 0x1122ad0 / 0x13eb1f0 | TM_TransitionWallCrawlEnter / WallCrawlMoveLocal_Move | wall crawl entry / per-frame | high / medium |
 | 0xf00f60 | HeroLocal_RequestState | every state request (ClassInfo in rdx) | high |
+| 0x1148b20 | Targeting_WebZipAim | Vec3 aim (targeting, out); camera row 2 from 0x1059030; docs/re/webzip.md 3 | high |
+| 0x114e8b0 | Targeting_BuildWebZipFallback | fallback zip entry +0x14a30 from the fan results; webzip.md 3 | high |
+| 0x114d3c0 | Targeting_WebZipProbeToSide | bool (targeting, entry, handle*): forward probe hit -> one attach side | high |
+| 0x1059030 | HeroCameraManager_GetCurrentMatrix | vf16 (this, Mat4* out); current frame camera matrix | high |
+| 0x2beea10 | Coll_GetResult | result* (u32* handle); consumes the handle | high |
+| 0x2c00900 | Coll_IssueSweep | u32* (mgr, u32* out, params, from*, to*, radius, ...) | high |
+| 0x2c006d0 | Coll_IssueRay | u32* (mgr, u32* out, params, from*, to*, ...) | high |

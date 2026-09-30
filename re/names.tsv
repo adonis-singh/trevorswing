@@ -225,3 +225,21 @@ f3b840	SwingJumpData_Ctor	TransitionSwingJump parameter block, 0x58 bytes
 1339930	Swing_AutoRelease	writes drv+0x3d0, calls ComputeRelease(1,0,1); 0/1/2 for CheckTransitions
 307ec20	Xorshift128	over the u32[4] state at 0xc149df8
 29bd860	Actor_FindComponent	hash table [actor+0x80], 1024 slots {ClassInfo, component}, index (ClassInfo>>4)&1023
+1148b20	Targeting_WebZipAim	Vec3 aim (targeting, out); camera row 2 from 0x1059030; docs/re/webzip.md 3
+114e8b0	Targeting_BuildWebZipFallback	fallback zip entry +0x14a30 from the fan results; webzip.md 3
+114d3c0	Targeting_WebZipProbeToSide	bool (targeting, entry, handle*): forward probe hit -> one attach side
+146c570	FindZipObjectInCone	bool (origin*, dir*, len, deg, Vec3* out): registered zip objects (.data 0xb262fa0)
+114f680	Targeting_PerchHasZipComponent	bool: [[actor+0x48]+0x2f8] has component 0xb2188d0
+1393a40	WebZipTD_SetTarget	(td', actor, point*, normal*): td'+0x38/+0x44, flags &= ~6
+1393920	WebZipTD_SetZipPoint	(td', actor, handle, float, flag): zip point target in world space
+1393380	WebZipTD_SetAttachLeft	(td', entity, point*): local-space attach point, flags |= 0x1000
+13934e0	WebZipTD_SetAttachRight	(td', entity, point*): local-space attach point, flags |= 0x2000
+13928e0	WebZip_StoreAttachPoints	processor attach points +0x168/+0x174 from td
+1391640	WebZip_Duration	processor vf22: T = Duration, min(T, 0.1) when +0x1b5
+1059030	HeroCameraManager_GetCurrentMatrix	vf16 (this, Mat4* out); current frame camera matrix
+2beea10	Coll_GetResult	result* (u32* handle); consumes the handle
+2c00900	Coll_IssueSweep	u32* (mgr, u32* out, params, from*, to*, radius, ...)
+2c006d0	Coll_IssueRay	u32* (mgr, u32* out, params, from*, to*, ...)
+2bf17e0	CollResult_HitEntityId	u32* (result, u32* out, i)
+2bf1880	CollResult_HitFlags	u32 (result, i): hit record +0x4
+2bf1a40	CollResult_HitPosition	Vec3* (result, i): hit record +0x18
