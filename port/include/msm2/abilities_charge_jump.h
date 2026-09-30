@@ -63,4 +63,40 @@ void ChargeJumpUpdate(ChargeJumpTimers& t, uint8_t& ready, uint8_t& hud, uint8_t
 bool ChargeJumpReady(float charge, const ChargeJumpTmBits& tm, const ChargeJumpSetupHead& standard,
                      const ChargeJumpSetupHead& indoors);
 
+// ---- launch: 0x1135770, called by TransitionGroundJump 0x110f620 ------------------------------------
+
+struct ChargeJumpVertData {
+  uint8_t hdr[8];
+  float JumpHeight, TimeToPeak, TimeToFall;
+  uint8_t pad14[4];
+};
+struct ChargeJumpHorzData {
+  uint8_t hdr[8];
+  float JumpHeight, TimeToPeak, TimeToFall, HorzSpeed;
+};
+static_assert(sizeof(ChargeJumpVertData) == 0x18 && sizeof(ChargeJumpHorzData) == 0x18);
+
+// HeroChargeJumpSetup (0xa0).
+struct ChargeJumpSetup {
+  ChargeJumpSetupHead head;
+  ChargeJumpVertData VertZero, VertFull, VertFullBoosted;  // +0x10, +0x28, +0x40
+  ChargeJumpHorzData HorzZero, HorzFull, HorzFullBoosted;  // +0x58, +0x70, +0x88
+};
+static_assert(sizeof(ChargeJumpSetup) == 0xa0 && offsetof(ChargeJumpSetup, VertZero) == 0x10 &&
+              offsetof(ChargeJumpSetup, HorzZero) == 0x58 && offsetof(ChargeJumpSetup, HorzFullBoosted) == 0x88);
+
+constexpr uint32_t kAnimChargeJumpStanding = 0x2fa5421b;  // horizontal blend < 0.1
+constexpr uint32_t kAnimChargeJump = 0x240d9376;
+
+struct ChargeJumpLaunchEnv {
+  virtual bool DebugFullCharge() = 0;  // 0x381260(0xac3d400, 0xb) bound and 0x1056910([TM+0x60], it, 1)
+  virtual bool BoostPerk() = 0;        // component 0xb6b8510 on the actor: the FullBoosted blocks
+};
+
+// 0x1135770(tm, data, force). charge: tracker +0x2fc; blend: TM +0x7d4; force: 1.0f when TransitionGroundJump
+// has flag 0x4000, else -1.0f. Writes data anim, f10 (horizontal speed), f14 (launch speed), gravity and
+// jumpGravity; false (data untouched) when the charge is below MinCharge.
+bool ChargeJumpLaunch(state::SwingJumpData& d, float charge, float blend, float force, const ChargeJumpTmBits& tm,
+                      const ChargeJumpSetup& standard, const ChargeJumpSetup& indoors, ChargeJumpLaunchEnv& env);
+
 }  // namespace msm2::abilities

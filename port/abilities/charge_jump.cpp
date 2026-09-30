@@ -88,3 +88,49 @@ bool ChargeJumpReady(float charge, const ChargeJumpTmBits& tm, const ChargeJumpS
 }
 
 }  // namespace msm2::abilities
+
+namespace msm2::abilities {
+
+bool ChargeJumpLaunch(state::SwingJumpData& d, float charge, float blend, float force, const ChargeJumpTmBits& tm,
+                      const ChargeJumpSetup& standard, const ChargeJumpSetup& indoors, ChargeJumpLaunchEnv& env) {
+  const ChargeJumpSetup& s = (tm.f7ff & 4) ? indoors : standard;
+  sf t;
+  if (env.DebugFullCharge()) {
+    t = sf(1.0f);
+  } else {
+    const sf min(s.head.MinCharge);
+    const sf range = sf(1.0f) - min;
+    const sf c = fmax_sse(sf(charge), sf(force));
+    if (fabs_bits(range) > kEps) {
+      t = fmin_sse(fmax_sse((c - min) / range, sf(0.0f)), sf(1.0f));
+      if (!(t >= kEps)) return false;
+    } else {
+      if (!(c >= min)) return false;
+      t = c <= min ? sf(0.5f) : sf(1.0f);
+    }
+  }
+  const bool boost = env.BoostPerk();
+  const ChargeJumpVertData& vf = boost ? s.VertFullBoosted : s.VertFull;
+  const ChargeJumpHorzData& hf = boost ? s.HorzFullBoosted : s.HorzFull;
+  const ChargeJumpVertData& vz = s.VertZero;
+  const ChargeJumpHorzData& hz = s.HorzZero;
+  const sf f(blend);
+  auto lerp = [&](float z, float full) { return (sf(full) - sf(z)) * t + sf(z); };
+  const sf vH = lerp(vz.JumpHeight, vf.JumpHeight);
+  const sf vTp = lerp(vz.TimeToPeak, vf.TimeToPeak);
+  const sf vTf = lerp(vz.TimeToFall, vf.TimeToFall);
+  const sf tp = (lerp(hz.TimeToPeak, hf.TimeToPeak) - vTp) * f + vTp;
+  const sf inv = sf(1.0f) / tp;
+  const sf v0 = ((lerp(hz.JumpHeight, hf.JumpHeight) - vH) * (f + f) + vH + vH) * inv;
+  d.f14 = float(v0);
+  d.f10 = float(lerp(hz.HorzSpeed, hf.HorzSpeed) * sf(blend));
+  const sf tf = (lerp(hz.TimeToFall, hf.TimeToFall) - vTf) * f + vTf;
+  const sf ratio = tp / tf;
+  const sf g = v0 * inv;
+  d.jumpGravity = float(ratio * g);
+  d.gravity = float(g);
+  d.anim = F(0x3dcccccd) > f ? kAnimChargeJumpStanding : kAnimChargeJump;
+  return true;
+}
+
+}  // namespace msm2::abilities

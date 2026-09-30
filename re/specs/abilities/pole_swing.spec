@@ -17,3 +17,10 @@ hook ps_update 121acb0
 # Driver CheckTransitions (release on kJump).
 hook ps_check 121b4e0
   post regs
+
+# Every state request with its caller; HeroStatePoleSwing requests have rdx = image + 0xb238be0.
+hook SSM_RequestState 3676d30
+  pre  regs
+  pre  ret    rsp 8
+  pre  data   r8 0x100
+  post regs

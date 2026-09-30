@@ -34,9 +34,9 @@ hook dv_volume 1453e60
 hook dv_ready258 11491b0
   pre  regs
   post regs
-hook hero_request_transition 119fac0
+hook SSM_RequestState 3676d30
   pre  regs
-  pre  data  r8 0x100
+  pre  data   r8 0x100
   post regs
 
 # HeroStateAirDiveLocal OnEnter / CheckTransitions.

@@ -82,3 +82,40 @@ hook hero_request_transition 119fac0
   pre  regs
   pre  data  r8 0x100
   post regs
+
+# Entry: HTM slot 121 TransitionSwingCorner 0x111a870(tm, flags, arg). Component table probe windows for
+# CornerTetherPerk 0xb6b0be0 (slot 190 of 1024) and HeroSwingCornerTargeting 0xb223940 (slot 916), image
+# base aligned to 64 KB. The Roll queries are recorded: several actions can share one input slot through
+# heap bindings the input object dump cannot resolve.
+hook TM_TransitionSwingCorner 111a870
+  pre  regs
+  pre  sctm    rcx+0x700 0x420
+  pre  scglob  img+0x99e7a04 1
+  pre  scdbg   img+0xb223c44 1
+  pre  scncomp [rcx+0x10]+0x88 2
+  pre  scperk  [[rcx+0x10]+0x80]+0xbe0 0x100
+  pre  sctgt   [[rcx+0x10]+0x80]+0x3940 0x100
+  post regs
+hook in_down 1056910
+  callers 111a870-111affe
+  pre  regs
+  post regs
+hook in_held 1056430
+  callers 111a870-111affe
+  pre  regs
+  post regs
+hook sc_target 10ff020
+  callers 111a870-111affe
+  pre  comp    rcx+0x68 1
+  post regs
+hook sc_cast 2c00950
+  callers 111a870-111affe
+  pre  from    r8 12
+  pre  to      r9 12
+hook sc_hitpos 2bf1a40
+  callers 111a870-111affe
+  post pos     rax 12
+hook SSM_RequestState 3676d30
+  pre  regs
+  pre  data   r8 0x100
+  post regs

@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "input_model.h"
 #include "kids.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/state.h"
@@ -149,55 +148,35 @@ const std::set<std::string> kCheckKids = {"TM_TransitionWallRun", "TM_Transition
 
 }  // namespace
 
-// Component lookup 0x29bd860 on a 16-slot window of the actor's 1024-slot table starting at the ClassInfo's
-// home slot ((ClassInfo >> 4) & 1023).
-bool component_in_window(std::span<const uint8_t> w, uint64_t classinfo) {
-  for (uint32_t i = 0; i < 16; i++) {
-    const uint64_t key = st::load<uint64_t>(w, i * 16u);
-    if (key == classinfo) return st::load<uint64_t>(w, i * 16u + 8) != 0;
-    if (key == 0) return false;
-  }
-  std::fprintf(stderr, "component probe ran past the dumped window\n");
-  std::abort();
-}
-
 struct EntryEnv final : SwingCornerEntryEnv {
   Kids& k;
   const st::Node& c;
   uint64_t img;
-  std::span<const uint8_t> in;
-  double now;
-  bool probe;
   int casts = 0;
-  EntryEnv(Kids& k, const st::Node& c, uint64_t img, bool probe)
-      : k(k), c(c), img(img), in(c.pre_dump("scin")), now(st::load<double>(c.pre_dump("clock"), 0x18)), probe(probe) {}
+  EntryEnv(Kids& k, const st::Node& c, uint64_t img) : k(k), c(c), img(img) {}
   bool Perk() override {
-    if (st::load<uint16_t>(c.pre_dump("scncomp")) != 1024 || img != 0x140000000) {
-      std::fprintf(stderr, "component table or image base differs from the dumped probe windows\n");
+    if (st::load<uint16_t>(c.pre_dump("scncomp")) != 1024) {
+      std::fprintf(stderr, "component table size differs from the dumped probe windows\n");
       std::abort();
     }
-    return component_in_window(c.pre_dump("scperk"), img + 0xb6b0be0) || c.pre_dump("scdbg")[0];
+    return ab::component_in_window(c.pre_dump("scperk"), img + 0xb6b0be0) || c.pre_dump("scdbg")[0];
   }
   bool RollPressed() override {
-    const bool r = ab::action_down(in, kActionRoll, true);
-    if (probe)
-      if (auto* q = k.take("in_down")) {
-        k.u32(q, (uint32_t)q->pre_regs().rdx, kActionRoll, "action");
-        k.u32(q, r, q->post_regs().rax & 0xff, "input model");
-      }
-    return r;
+    auto* q = k.take("in_down");
+    if (!q) return false;
+    k.u32(q, (uint32_t)q->pre_regs().rdx, kActionRoll, "action");
+    k.u32(q, q->pre_regs().r8 & 0xff, 1, "pressed only");
+    return q->post_regs().rax & 0xff;
   }
   bool RollHeld(float minHold) override {
-    const bool r = ab::action_held(in, now, kActionRoll, minHold, -1.0f, false, false);
-    if (probe)
-      if (auto* q = k.take("in_held")) {
-        k.f32(q, minHold, q->pre_regs().xmm_f(2), "min hold");
-        k.u32(q, r, q->post_regs().rax & 0xff, "input model");
-      }
-    return r;
+    auto* q = k.take("in_held");
+    if (!q) return false;
+    k.u32(q, (uint32_t)q->pre_regs().rdx, kActionRoll, "action");
+    k.f32(q, minHold, q->pre_regs().xmm_f(2), "min hold");
+    return q->post_regs().rax & 0xff;
   }
   bool Targeting(bool* enabled) override {
-    if (!component_in_window(c.pre_dump("sctgt"), img + 0xb223940)) return false;
+    if (!ab::component_in_window(c.pre_dump("sctgt"), img + 0xb223940)) return false;
     *enabled = k.cur < k.list.size() && k.list[k.cur]->name() == "sc_target";
     return true;
   }
@@ -303,11 +282,10 @@ int main(int argc, char** argv) {
       nExit += env.requested;
     }
     if (has_dump(rec, "TM_TransitionSwingCorner", "sctm")) {
-      const bool probe = rec.hook_by_name("in_down") != nullptr;
       int nEntry = 0, nCasting = 0, nCasts = 0, nTaken = 0;
       for (auto* c : tree.calls("TM_TransitionSwingCorner")) {
         Kids k(*c, kEntryKids, chk);
-        EntryEnv env(k, *c, rec.image_base, probe);
+        EntryEnv env(k, *c, rec.image_base);
         const auto& r = c->pre_regs();
         const bool ok = TransitionSwingCorner(st::load<SwingCornerTmView>(c->pre_dump("sctm")), (uint32_t)r.rdx,
                                               (uint32_t)r.r8, c->pre_dump("scglob")[0], env);

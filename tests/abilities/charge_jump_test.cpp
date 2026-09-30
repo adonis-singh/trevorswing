@@ -111,6 +111,50 @@ int main(int argc, char** argv) {
     std::printf("%s: %d charge updates (%d charging, %d full, %d events, %d with the fast charge perk), "
                 "%d IsChargeReady (%d true)\n",
                 st::session_name(dir).c_str(), nUpd, nCharging, nFull, nEvents, nPerk, nReady, nReadyTrue);
+
+    if (rec.hook_by_name("cj_launch")) {
+      int nLaunch = 0, nApplied = 0, nBoost = 0;
+      for (auto* c : tree.calls("cj_launch")) {
+        struct Env final : ChargeJumpLaunchEnv {
+          Kids& k;
+          const st::Node& c;
+          uint64_t img;
+          bool boost = false;
+          Env(Kids& k, const st::Node& c, uint64_t img) : k(k), c(c), img(img) {}
+          bool DebugFullCharge() override {
+            auto* q = k.take("cj_dbgbind");
+            if (q && (uint32_t)q->post_regs().rax != 0) {
+              std::fprintf(stderr, "debug charge binding is bound: record 0x1056910 for it\n");
+              std::abort();
+            }
+            return false;
+          }
+          bool BoostPerk() override {
+            if (st::load<uint16_t>(c.pre_dump("ncomp")) != 1024) {
+              std::fprintf(stderr, "component table size differs from the dumped probe window\n");
+              std::abort();
+            }
+            return boost = ab::component_in_window(c.pre_dump("boost"), img + 0xb6b8510);
+          }
+        };
+        Kids k(*c, {"cj_dbgbind"}, chk);
+        Env env(k, *c, rec.image_base);
+        auto d = st::load<state::SwingJumpData>(c->pre_dump("data"));
+        auto setups = c->pre_dump("setups");
+        const bool r = ChargeJumpLaunch(d, st::load<float>(c->pre_dump("charge")), st::load<float>(c->pre_dump("blend")),
+                                        c->pre_regs().xmm_f(2), st::load<ChargeJumpTmBits>(c->pre_dump("tmbits")),
+                                        st::load<ChargeJumpSetup>(setups), st::load<ChargeJumpSetup>(setups, 0xa0), env);
+        k.done();
+        chk.eq_u32(r, c->post_regs().rax & 0xff, "launch result", c->frame);
+        auto want = c->post_dump("data");
+        chk.eq_bytes({(const uint8_t*)&d, sizeof d}, want.subspan(0, sizeof d), "launch SwingJumpData", c->frame);
+        nLaunch++;
+        nApplied += r;
+        nBoost += env.boost;
+      }
+      std::printf("%s: %d charged-jump launches (%d applied, %d with the boost perk)\n", st::session_name(dir).c_str(),
+                  nLaunch, nApplied, nBoost);
+    }
     all.add(chk, st::session_name(dir));
   }
   return all.report();

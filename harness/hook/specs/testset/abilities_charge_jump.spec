@@ -34,3 +34,19 @@ hook cj_ready f30f00
   pre  cjstd  [[[[rcx+0x48]+0x80]+0x48]+0x40]+0x1ce8 0x10
   pre  cjin   [[[[rcx+0x48]+0x80]+0x48]+0x40]+0x1d88 0x10
   post regs
+# Launch 0x1135770(TM, SwingJumpData*, force xmm2), called by TransitionGroundJump 0x110f620. Component probe
+# window for the boost perk 0xb6b8510 (slot 81 of 1024, image base 0x140000000).
+hook cj_launch 1135770
+  pre  regs
+  pre  data   rdx 0x58
+  pre  tmbits rcx+0x7c0 0x44
+  pre  blend  rcx+0x7d4 4
+  pre  charge [[rcx+0x658]+0x250]+0x2fc 4
+  pre  setups [[[[rcx+0x658]+0x80]+0x48]+0x40]+0x1ce8 0x140
+  pre  ncomp  [rcx+0x10]+0x88 2
+  pre  boost  [[rcx+0x10]+0x80]+0x510 0x100
+  post regs
+  post data   @rdx 0x58
+hook cj_dbgbind 381260
+  callers 1135770-1135b90
+  post regs
