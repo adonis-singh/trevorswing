@@ -122,6 +122,9 @@ hook fc_blend f7e8c0
   post ctrl @rcx 0xed0
 hook fc_out f7be60
   pre  ctrl rcx 0xed0
+# 0xf7c1c0 after camera object vf 0x120: the matrix whose inverse rotates the pivot vector.
+hook fc_pivot_m f7c1fa
+  pre  m rbp-0x29 0x40
 # HeroCameraManager queries 0x105e020 on the camera handles cm+0x1a8 / cm+0x1ac (al = result); they gate the
 # FollowController blend springs.
 hook cam_q1a8 105e270

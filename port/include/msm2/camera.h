@@ -256,6 +256,18 @@ void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov,
 void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float lens_fov,
                               const MoverFrameBGame& g);
 
+// FollowController blocks. query_* are the HeroCameraManager camera queries of each blend
+// (0x105e270 || 0x105e100); both blends snap their weight to 1 when the query is false or snap is set.
+// 0xf7e8c0: blend = from -> mode block (by mode) at blend_w, offsets scaled; then the output blend.
+void FollowController_Blend(FollowController& c, float dt, bool snap, bool query_blend, bool query_out);
+// 0xf7fe80 (without override): out = out_from -> blend at out_w, offsets scaled.
+void FollowController_OutBlend(FollowController& c, float dt, bool snap, bool query);
+// 0xf7c1c0: mover pivot offset from pivot_vec by pivot_mode; cam = camera object vf 0x120 matrix.
+Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam);
+// 0xf7be60: lens FOV = out FOV in radians (Camera_SetFov), mover off_level / off_neg / off_pos and pivot_off;
+// returns out.v[3], stored at camera object component +0x4c by 0x9bd8a0 (with -1 at +0x54/+0x58/+0x5c).
+float FollowController_Output(const FollowController& c, const Mat4& cam, float& lens_fov, FollowCameraMover& mv);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }

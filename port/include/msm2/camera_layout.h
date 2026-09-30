@@ -753,6 +753,77 @@ static_assert(offsetof(CameraCollision, rate_slow) == 0x64);
 static_assert(offsetof(CameraCollision, lim_a) == 0x68);
 static_assert(offsetof(CameraCollision, lim_b) == 0x6c);
 static_assert(offsetof(CameraCollision, dt) == 0x70);
+
+struct FollowController {  // 0xed0 bytes
+  uint64_t cm;  // +0x0 HeroCameraManager
+  uint8_t pad_8[0x24];
+  uint32_t h_override;  // +0x2c component handle of the override path of 0xf7fe80 (with override)
+  uint64_t src;  // +0x30 source block of the blend; the game stores its address, the port its offset (0xf7e8c0)
+  CamBlock blend;  // +0x38 from -> mode block by blend_w, offsets scaled by off_scale
+  CamBlock blend_raw;  // +0x6c blend before the offset scale
+  CamBlock from;  // +0xa0 start of the mode blend
+  CamBlock out;  // +0xd4 output to the camera (0xf7be60): out_from -> out_to by out_w, scaled
+  CamBlock out_from;  // +0x108 start of the output blend (follows blend unless out_hold)
+  CamBlock out_to;  // +0x13c copy of blend
+  CamBlock mode_blocks[0xc];  // +0x170 per-mode blocks, chosen by mode (0xf7e8c0)
+  int32_t mode;  // +0x3e0 camera mode
+  uint8_t pad_3e4[0x9cc];
+  uint64_t module;  // +0xdb0 module of the current mode
+  uint8_t pad_db8[0x1c];
+  uint32_t h_dd4;  // +0xdd4 component handle released (0x29bd730) once blend_w is 1
+  uint8_t pad_dd8[0x8];
+  Vec3 off_scale;  // +0xde0 per-axis scale of the three block offsets
+  uint8_t pad_dec[0x10];
+  int32_t pivot_mode;  // +0xdfc 0xf7c1c0: 0/3 pivot_vec * inverse(camera object) * height + side, 4 * height, 5 not ported, 6 * inverse, else pivot_vec
+  Vec3 pivot_vec;  // +0xe00
+  uint8_t pad_e0c[0x7c];
+  float blend_w;  // +0xe88 SpringStep toward 1 (0xf7e8c0)
+  float blend_gain;  // +0xe8c
+  float blend_damp;  // +0xe90
+  float blend_speed;  // +0xe94
+  float blend_vel;  // +0xe98
+  float out_w;  // +0xe9c SpringStep toward 1 (0xf7fe80)
+  float out_gain;  // +0xea0
+  float out_damp;  // +0xea4
+  float out_speed;  // +0xea8
+  float out_vel;  // +0xeac
+  uint8_t pad_eb0[0x5];
+  uint8_t out_hold;  // +0xeb5 keep out_from
+  uint8_t override;  // +0xeb6 override block path of 0xf7fe80 (not ported)
+  uint8_t pad_eb7[0xa];
+  uint8_t frozen;  // +0xec1 0xf7e8c0 does nothing
+  uint8_t pad_ec2[0xe];
+};
+static_assert(sizeof(FollowController) == 0xed0);
+static_assert(offsetof(FollowController, cm) == 0x0);
+static_assert(offsetof(FollowController, h_override) == 0x2c);
+static_assert(offsetof(FollowController, src) == 0x30);
+static_assert(offsetof(FollowController, blend) == 0x38);
+static_assert(offsetof(FollowController, blend_raw) == 0x6c);
+static_assert(offsetof(FollowController, from) == 0xa0);
+static_assert(offsetof(FollowController, out) == 0xd4);
+static_assert(offsetof(FollowController, out_from) == 0x108);
+static_assert(offsetof(FollowController, out_to) == 0x13c);
+static_assert(offsetof(FollowController, mode_blocks) == 0x170);
+static_assert(offsetof(FollowController, mode) == 0x3e0);
+static_assert(offsetof(FollowController, module) == 0xdb0);
+static_assert(offsetof(FollowController, h_dd4) == 0xdd4);
+static_assert(offsetof(FollowController, off_scale) == 0xde0);
+static_assert(offsetof(FollowController, pivot_mode) == 0xdfc);
+static_assert(offsetof(FollowController, pivot_vec) == 0xe00);
+static_assert(offsetof(FollowController, blend_w) == 0xe88);
+static_assert(offsetof(FollowController, blend_gain) == 0xe8c);
+static_assert(offsetof(FollowController, blend_damp) == 0xe90);
+static_assert(offsetof(FollowController, blend_speed) == 0xe94);
+static_assert(offsetof(FollowController, blend_vel) == 0xe98);
+static_assert(offsetof(FollowController, out_w) == 0xe9c);
+static_assert(offsetof(FollowController, out_gain) == 0xea0);
+static_assert(offsetof(FollowController, out_damp) == 0xea4);
+static_assert(offsetof(FollowController, out_speed) == 0xea8);
+static_assert(offsetof(FollowController, out_vel) == 0xeac);
+static_assert(offsetof(FollowController, out_hold) == 0xeb5);
+static_assert(offsetof(FollowController, override) == 0xeb6);
+static_assert(offsetof(FollowController, frozen) == 0xec1);
 #pragma pack(pop)
 
 }  // namespace msm2::camera

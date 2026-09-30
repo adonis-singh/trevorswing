@@ -369,12 +369,45 @@ FOLLOWMODSETTLE = (0x2e0, [
     (0x2d8, "f32", "moving_time", ""),
 ])
 
+# FollowController (HeroCameraManager +0x3a8). Camera blocks: 13 floats (CamBlock, camera.h).
+FOLLOWCTRL = (0xed0, [
+    (0x00, "u64", "cm", "HeroCameraManager"),
+    (0x2c, "u32", "h_override", "component handle of the override path of 0xf7fe80 (with override)"),
+    (0x30, "u64", "src", "source block of the blend; the game stores its address, the port its offset (0xf7e8c0)"),
+    (0x38, "CamBlock", "blend", "from -> mode block by blend_w, offsets scaled by off_scale"),
+    (0x6c, "CamBlock", "blend_raw", "blend before the offset scale"),
+    (0xa0, "CamBlock", "from", "start of the mode blend"),
+    (0xd4, "CamBlock", "out", "output to the camera (0xf7be60): out_from -> out_to by out_w, scaled"),
+    (0x108, "CamBlock", "out_from", "start of the output blend (follows blend unless out_hold)"),
+    (0x13c, "CamBlock", "out_to", "copy of blend"),
+    (0x170, "CamBlock[12]", "mode_blocks", "per-mode blocks, chosen by mode (0xf7e8c0)"),
+    (0x3e0, "i32", "mode", "camera mode"),
+    (0xdb0, "u64", "module", "module of the current mode"),
+    (0xdd4, "u32", "h_dd4", "component handle released (0x29bd730) once blend_w is 1"),
+    (0xde0, "Vec3", "off_scale", "per-axis scale of the three block offsets"),
+    (0xdfc, "i32", "pivot_mode", "0xf7c1c0: 0/3 pivot_vec * inverse(camera object) * height + side, 4 * height, 5 not ported, 6 * inverse, else pivot_vec"),
+    (0xe00, "Vec3", "pivot_vec", ""),
+    (0xe88, "f32", "blend_w", "SpringStep toward 1 (0xf7e8c0)"),
+    (0xe8c, "f32", "blend_gain", ""),
+    (0xe90, "f32", "blend_damp", ""),
+    (0xe94, "f32", "blend_speed", ""),
+    (0xe98, "f32", "blend_vel", ""),
+    (0xe9c, "f32", "out_w", "SpringStep toward 1 (0xf7fe80)"),
+    (0xea0, "f32", "out_gain", ""),
+    (0xea4, "f32", "out_damp", ""),
+    (0xea8, "f32", "out_speed", ""),
+    (0xeac, "f32", "out_vel", ""),
+    (0xeb5, "u8", "out_hold", "keep out_from"),
+    (0xeb6, "u8", "override", "override block path of 0xf7fe80 (not ported)"),
+    (0xec1, "u8", "frozen", "0xf7e8c0 does nothing"),
+])
+
 STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER, "FollowModView": FOLLOWMODVIEW,
            "FollowModCtx": FOLLOWMODCTX, "FollowModTF": FOLLOWMODTF,
            "FollowModFollower": FOLLOWMODFOLLOWER, "FollowModSettle": FOLLOWMODSETTLE,
-           "CameraCollision": CAMCOLLISION}
-SIZES = {"CameraStickConfig": 0xd0, "FollowModView": 0x64, "FollowModTF": 0x2c8, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
-CTYPES = {"CameraStickConfig": "CameraStickConfig", "FollowModView": "FollowModView", "FollowModTF": "FollowModTF", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
+           "CameraCollision": CAMCOLLISION, "FollowController": FOLLOWCTRL}
+SIZES = {"CamBlock": 0x34, "CameraStickConfig": 0xd0, "FollowModView": 0x64, "FollowModTF": 0x2c8, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
+CTYPES = {"CamBlock": "CamBlock", "CameraStickConfig": "CameraStickConfig", "FollowModView": "FollowModView", "FollowModTF": "FollowModTF", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
           "Vec3": "Vec3", "Mat4": "Mat4"}
 
 

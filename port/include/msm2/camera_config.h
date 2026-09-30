@@ -190,4 +190,11 @@ struct CameraStickCurves {
   const CameraCurve* diagonal = nullptr;    // DiagonalSpeedCurve
 };
 
+// FollowController camera block (13 floats): 0 FOV (degrees), 1 pivot height, 2 pivot side, 3 value for the
+// camera object component +0x4c (0x9bd8a0), 4-6 / 7-9 / 10-12 the mover offsets off_level / off_neg / off_pos.
+struct CamBlock {
+  float v[13];
+};
+static_assert(sizeof(CamBlock) == 0x34);
+
 }  // namespace msm2::camera
