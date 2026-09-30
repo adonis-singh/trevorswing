@@ -1,5 +1,6 @@
 // Shared helpers for the camera differential tests.
 #pragma once
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -42,6 +43,27 @@ T load(std::span<const uint8_t> d) {
 // Position of a call's pre record in the recording's record list (file order).
 inline size_t pre_index(const ts::Recording& rec, const ts::Call& c) { return c.pre - rec.records.data(); }
 inline size_t post_index(const ts::Recording& rec, const ts::Call& c) { return c.post - rec.records.data(); }
+
+// Calls of a hook the session may predate (empty then).
+inline std::vector<ts::Call> calls_if(const ts::Recording& rec, const char* name) {
+  return rec.hook_by_name(name) ? rec.calls(name) : std::vector<ts::Call>{};
+}
+
+// Calls of one hook indexed by pre record, to find the call nested inside an outer call (mid hooks).
+struct Nested {
+  std::vector<std::pair<size_t, const ts::Call*>> calls;
+  const ts::Call* inside(const ts::Recording& rec, const ts::Call& outer) const {
+    size_t a = pre_index(rec, outer), b = post_index(rec, outer);
+    auto it = std::upper_bound(calls.begin(), calls.end(), a, [](size_t v, auto& e) { return v < e.first; });
+    return it != calls.end() && it->first < b ? it->second : nullptr;
+  }
+};
+
+inline Nested nested(const ts::Recording& rec, const std::vector<ts::Call>& calls) {
+  Nested n;
+  for (auto& c : calls) n.calls.push_back({pre_index(rec, c), &c});
+  return n;
+}
 
 // Compares two structs as 32-bit words; prints the byte offset of the first few mismatches.
 template <class T>

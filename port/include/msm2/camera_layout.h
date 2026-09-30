@@ -273,11 +273,18 @@ struct FollowCameraMover {  // 0x3d8 bytes
   uint64_t vt;  // +0x0 vtable
   uint8_t pad_8[0x68];
   CameraStickConfig stick_cfg;  // +0x70 copy of the stick config (mover+0x50), speeds scaled by 0x3343200
-  uint8_t pad_140[0x120];
+  uint8_t pad_140[0xd0];
+  Mat3 basis;  // +0x210 reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)
+  uint8_t pad_234[0x2c];
   float speed_scale;  // +0x260 stick speed scale (0x3343200)
-  uint8_t pad_264[0x18];
+  uint8_t pad_264[0x10];
+  float mod_vx;  // +0x274 turn speed requested by the FollowModifiers
+  float mod_vy;  // +0x278
   float mod_w;  // +0x27c FollowModifier weight (vf 0xe8): 1 while a modifier drives the camera
-  uint8_t pad_280[0x4];
+  uint8_t mod_keep;  // +0x280 keeps the turn speed when mod_w reaches 1 (cleared by 0x3345fc0)
+  uint8_t pad_281[0x1];
+  uint8_t gyro_on;  // +0x282 enables the gyro/mouse delta path in 0x3345fc0
+  uint8_t pad_283[0x1];
   float stick_x;  // +0x284 camera stick X (HeroCameraManager vf20 of the active camera)
   float stick_y;  // +0x288 camera stick Y (negated action value)
   uint8_t pad_28c[0xc];
@@ -294,7 +301,11 @@ struct FollowCameraMover {  // 0x3d8 bytes
   float pitch;  // +0x2d0 camera pitch (rad) about +0x210
   float turn_vx;  // +0x2d4 turn speed (rad/s) yaw
   float turn_vy;  // +0x2d8 turn speed pitch
-  uint8_t pad_2dc[0x1c];
+  float pitch_min;  // +0x2dc
+  float pitch_max;  // +0x2e0
+  float yaw_min;  // +0x2e4
+  float yaw_max;  // +0x2e8
+  uint8_t pad_2ec[0xc];
   float turn_acc;  // +0x2f8 current turn acceleration (deg/s^2)
   uint8_t moved;  // +0x2fc set once stick_mag > 0.1
   uint8_t pad_2fd[0x7f];
@@ -311,8 +322,13 @@ struct FollowCameraMover {  // 0x3d8 bytes
 static_assert(sizeof(FollowCameraMover) == 0x3d8);
 static_assert(offsetof(FollowCameraMover, vt) == 0x0);
 static_assert(offsetof(FollowCameraMover, stick_cfg) == 0x70);
+static_assert(offsetof(FollowCameraMover, basis) == 0x210);
 static_assert(offsetof(FollowCameraMover, speed_scale) == 0x260);
+static_assert(offsetof(FollowCameraMover, mod_vx) == 0x274);
+static_assert(offsetof(FollowCameraMover, mod_vy) == 0x278);
 static_assert(offsetof(FollowCameraMover, mod_w) == 0x27c);
+static_assert(offsetof(FollowCameraMover, mod_keep) == 0x280);
+static_assert(offsetof(FollowCameraMover, gyro_on) == 0x282);
 static_assert(offsetof(FollowCameraMover, stick_x) == 0x284);
 static_assert(offsetof(FollowCameraMover, stick_y) == 0x288);
 static_assert(offsetof(FollowCameraMover, stick_mag) == 0x298);
@@ -327,6 +343,10 @@ static_assert(offsetof(FollowCameraMover, yaw) == 0x2cc);
 static_assert(offsetof(FollowCameraMover, pitch) == 0x2d0);
 static_assert(offsetof(FollowCameraMover, turn_vx) == 0x2d4);
 static_assert(offsetof(FollowCameraMover, turn_vy) == 0x2d8);
+static_assert(offsetof(FollowCameraMover, pitch_min) == 0x2dc);
+static_assert(offsetof(FollowCameraMover, pitch_max) == 0x2e0);
+static_assert(offsetof(FollowCameraMover, yaw_min) == 0x2e4);
+static_assert(offsetof(FollowCameraMover, yaw_max) == 0x2e8);
 static_assert(offsetof(FollowCameraMover, turn_acc) == 0x2f8);
 static_assert(offsetof(FollowCameraMover, moved) == 0x2fc);
 static_assert(offsetof(FollowCameraMover, look_pt) == 0x37c);

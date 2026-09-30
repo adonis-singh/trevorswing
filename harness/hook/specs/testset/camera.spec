@@ -115,6 +115,23 @@ hook mover_turn 3342c50
   pre  regs
   pre  mv rcx 0x3d8
   post mv @rcx 0x3d8
+# FollowCameraMover 0x3345fc0: integrates the turn speed into yaw/pitch (+0x2cc/+0x2d0), dt in xmm2.
+hook mover_integrate 3345fc0
+  pre  regs
+  pre  mv rcx 0x3d8
+  post mv @rcx 0x3d8
+# Mid hooks in 0x3345fc0/0x3346710: gyro gate reached when setting 0x26 or global 0x14c200750 is on;
+# rax at 0x3346754 = CameraRotationLimiterBase component of the camera (0 when absent).
+hook mover_gyro 334619f
+  pre  regs
+hook mover_limiter 3346754
+  pre  regs
+# vf 0xb0 0x33433e0: rotation from yaw/pitch; the mid hook reads the matrix passed to 0x2cf64f0.
+hook mover_rot 33433e0
+  pre  regs
+  pre  mv rcx 0x3d8
+hook mover_rot_out 33434eb
+  pre  rot rbp-0x49 0x24
 # HeroCameraManager batch C: copies the camera component's world matrix into cm+0x1c0 (final pose).
 hook cam_final 105a760
   post mat [@rcx]+0x1c0 64

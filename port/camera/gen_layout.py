@@ -141,8 +141,13 @@ SWINGCAM = (0x308, [
 FOLLOWMOVER = (0x3d8, [
     (0x00, "u64", "vt", "vtable"),
     (0x70, "CameraStickConfig", "stick_cfg", "copy of the stick config (mover+0x50), speeds scaled by 0x3343200"),
+    (0x210, "Mat3", "basis", "reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)"),
     (0x260, "f32", "speed_scale", "stick speed scale (0x3343200)"),
+    (0x274, "f32", "mod_vx", "turn speed requested by the FollowModifiers"),
+    (0x278, "f32", "mod_vy", ""),
     (0x27c, "f32", "mod_w", "FollowModifier weight (vf 0xe8): 1 while a modifier drives the camera"),
+    (0x280, "u8", "mod_keep", "keeps the turn speed when mod_w reaches 1 (cleared by 0x3345fc0)"),
+    (0x282, "u8", "gyro_on", "enables the gyro/mouse delta path in 0x3345fc0"),
     (0x284, "f32", "stick_x", "camera stick X (HeroCameraManager vf20 of the active camera)"),
     (0x288, "f32", "stick_y", "camera stick Y (negated action value)"),
     (0x298, "f32", "stick_mag", "sqrt(x*x + y*y), clamped to 1 unless global 0x14bb50cf8"),
@@ -157,6 +162,10 @@ FOLLOWMOVER = (0x3d8, [
     (0x2d0, "f32", "pitch", "camera pitch (rad) about +0x210"),
     (0x2d4, "f32", "turn_vx", "turn speed (rad/s) yaw"),
     (0x2d8, "f32", "turn_vy", "turn speed pitch"),
+    (0x2dc, "f32", "pitch_min", ""),
+    (0x2e0, "f32", "pitch_max", ""),
+    (0x2e4, "f32", "yaw_min", ""),
+    (0x2e8, "f32", "yaw_max", ""),
     (0x2f8, "f32", "turn_acc", "current turn acceleration (deg/s^2)"),
     (0x2fc, "u8", "moved", "set once stick_mag > 0.1"),
     (0x37c, "Vec3", "look_pt", "look-at point (0x33462d0)"),
@@ -169,8 +178,8 @@ FOLLOWMOVER = (0x3d8, [
 ])
 
 STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER}
-SIZES = {"CameraStickConfig": 0xd0, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat4": 64}
-CTYPES = {"CameraStickConfig": "CameraStickConfig", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t",
+SIZES = {"CameraStickConfig": 0xd0, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
+CTYPES = {"CameraStickConfig": "CameraStickConfig", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
           "Vec3": "Vec3", "Mat4": "Mat4"}
 
 

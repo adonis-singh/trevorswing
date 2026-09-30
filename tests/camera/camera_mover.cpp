@@ -19,22 +19,6 @@ uint32_t bits(float f) {
   return b;
 }
 
-// Pre-only calls of one hook by pre record index.
-struct Nested {
-  std::vector<std::pair<size_t, const ts::Call*>> calls;
-  const ts::Call* inside(const ts::Recording& rec, const ts::Call& outer) const {
-    size_t a = camtest::pre_index(rec, outer), b = camtest::post_index(rec, outer);
-    auto it = std::upper_bound(calls.begin(), calls.end(), a, [](size_t v, auto& e) { return v < e.first; });
-    return it != calls.end() && it->first < b ? it->second : nullptr;
-  }
-};
-
-Nested nested(const ts::Recording& rec, const std::vector<ts::Call>& calls) {
-  Nested n;
-  for (auto& c : calls) n.calls.push_back({camtest::pre_index(rec, c), &c});
-  return n;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -55,7 +39,8 @@ int main(int argc, char** argv) {
     auto top = rec.calls("mover_input");
     auto gate = rec.calls("mover_gate"), ax = rec.calls("mover_act_x"), ay = rec.calls("mover_act_y"),
          inv = rec.calls("mover_inv");
-    Nested n_gate = nested(rec, gate), n_ax = nested(rec, ax), n_ay = nested(rec, ay), n_inv = nested(rec, inv);
+    auto n_gate = camtest::nested(rec, gate), n_ax = camtest::nested(rec, ax), n_ay = camtest::nested(rec, ay),
+         n_inv = camtest::nested(rec, inv);
     ts::Checker chk{"mover_input"};
     for (auto& c : top) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));

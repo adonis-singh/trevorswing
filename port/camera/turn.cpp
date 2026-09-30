@@ -152,4 +152,53 @@ void FollowCameraMover_TurnVel(FollowCameraMover& mv, float tx, float ty, float 
   if (!keep) mv.turn_acc = 0.0f;
 }
 
+namespace {
+
+float WrapAngle(float a) { return a - floor_ss(a * F(0x3e22f983) + F(0x3f000000)) * F(0x40c90fdb); }
+
+// 0x8a2460: row-vector product a*b, out[i][j] = (a[i].x*b[0][j] + a[i].y*b[1][j]) + a[i].z*b[2][j].
+Mat3 MulMat3(const Mat3& a, const Mat3& b) {
+  Mat3 o;
+  for (int i = 0; i < 3; i++) {
+    const Vec3& r = a.r[i];
+    o.r[i].x = (r.x * b.r[0].x + r.y * b.r[1].x) + r.z * b.r[2].x;
+    o.r[i].y = (r.x * b.r[0].y + r.y * b.r[1].y) + r.z * b.r[2].y;
+    o.r[i].z = (r.x * b.r[0].z + r.y * b.r[1].z) + r.z * b.r[2].z;
+  }
+  return o;
+}
+
+}  // namespace
+
+void FollowCameraMover_Integrate(FollowCameraMover& mv, float dt, bool gyro_setting) {
+  const float one = F(0x3f800000);
+  if (mv.f39a && one > mv.mod_w) {
+    mv.yaw = WrapAngle(mv.turn_vx + mv.yaw);
+    mv.pitch = WrapAngle(mv.turn_vy + mv.pitch);
+  } else {
+    float w = mv.mod_w;
+    if (!(w < one) && !mv.mod_keep) {
+      mv.turn_vx = mv.mod_vx;
+      mv.turn_vy = mv.mod_vy;
+    }
+    float vx = (mv.mod_vx - mv.turn_vx) * w + mv.turn_vx;
+    mv.mod_keep = 0;
+    mv.yaw = WrapAngle(vx * dt + mv.yaw);
+    float vy = (mv.mod_vy - mv.turn_vy) * w + mv.turn_vy;
+    mv.pitch = WrapAngle(vy * dt + mv.pitch);
+  }
+  mv.yaw = fmin_sse(fmax_sse(mv.yaw_min, mv.yaw), mv.yaw_max);
+  mv.pitch = fmin_sse(fmax_sse(mv.pitch_min, mv.pitch), mv.pitch_max);
+  if (gyro_setting && mv.gyro_on) {
+    std::fprintf(stderr, "FollowCameraMover_Integrate: gyro path (0x33461ac) not ported\n");
+    std::abort();
+  }
+}
+
+Mat3 FollowCameraMover_Rotation(const FollowCameraMover& mv) {
+  Quat qy = AxisAngle(mv.basis.r[1], mv.yaw);
+  Quat qp = AxisAngle(mv.basis.r[0], mv.pitch);
+  return MulMat3(MulMat3(mv.basis, QuatToMat(qp)), QuatToMat(qy));
+}
+
 }  // namespace msm2::camera

@@ -87,6 +87,14 @@ void FollowCameraMover_TurnVel(FollowCameraMover& mv, float tx, float ty, float 
 // 0x33462d0: deceleration rate (deg/s^2), TurnDecel unless a look-at point is set (that branch aborts).
 float FollowCameraMover_TurnDecel(const FollowCameraMover& mv, float decel, const Vec3& vel, const Vec3& target);
 
+// 0x3345fc0 with 0x3346710: integrates the turn speed (blended toward mod_vx/vy by mod_w) into yaw/pitch,
+// wraps to [-pi, pi) and clamps to the yaw/pitch limits. Assumes the camera has no
+// CameraRotationLimiterBase component. gyro_setting = game setting 0x26 or global 0x14c200750.
+void FollowCameraMover_Integrate(FollowCameraMover& mv, float dt, bool gyro_setting);
+// vf 0xb0 0x33433e0: basis * R(pitch about basis row 0) * R(yaw about basis row 1); the result is written
+// to the camera transform (0x2cf64f0).
+Mat3 FollowCameraMover_Rotation(const FollowCameraMover& mv);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }
