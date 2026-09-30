@@ -144,7 +144,7 @@ post vel    @rcx+0x598 12
 
 | RVA | Signature | Notes | Conf |
 |---|---|---|---|
-| 0x3673ab0 | `void State::OnEnter(State* this, TransitionData* rdx)` | 18-byte leaf; every state's OnEnter chain reaches it (checked for HeroStateSwing, HeroStateSwingLocal and HeroStateWebZipLocal). Sets `this+0xe8 |= 4`, `this+0xe9 = data+0x21`. | high |
+| 0x3673ab0 | `void State::OnEnter(State* this, TransitionData* rdx)` | 18-byte leaf with 136 direct call sites (`re/rawcalls.py 3673ab0`); every state's OnEnter chain reaches it (checked for HeroStateSwing, HeroStateSwingLocal and HeroStateWebZipLocal). Sets `this+0xe8 |= 4`, `this+0xe9 = data+0x21`. | high |
 
 Record `pre vt [rcx] 8` and `pre actor rcx+0x10 8`. Map the vtable RVA to a class with
 `python3 re/rtti.py` (`data/re/vtables.tsv`, slot 0 rows). Filter to the hero's actor. The

@@ -6,6 +6,8 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$REPO/data/re/decomp"
 mkdir -p "$OUT"
+exec 9>"$REPO/data/re/ghidra.lock"
+flock 9
 GHIDRA_HEADLESS_MAXMEM=16G /opt/ghidra/support/analyzeHeadless "$REPO/data/re/ghidra" msm2 \
   -process Spider-Man2.exe -noanalysis \
   -scriptPath "$REPO/re/ghidra" -postScript Decompile.java "$OUT" "$REPO/re/names.tsv" "$@" \

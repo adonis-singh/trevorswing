@@ -33,6 +33,20 @@ marked VA (VA = 0x140000000 + RVA).
   Hero velocity = MoverStandard vf16 0x350f0e0 `(pos@+0x2d4 - prev@+0x3c4) / dt@+0x44c`.
 - Every state OnEnter chain reaches leaf `State::vf11` 0x3673ab0 (checked for HeroStateSwing,
   HeroStateSwingLocal, HeroStateWebZipLocal).
-- Known tool gap: `xref.py callers` only indexes calls to .pdata starts, so callers of leaf functions
+- Tool gap: `xref.py callers` only indexes calls to .pdata starts, so callers of leaf functions
   (e.g. 0x3673ab0) show as 0.
 - Wrote `docs/re/hooks-for-recorder.md`.
+
+## 2026-09-30 16:40 — Float codegen
+
+- `re/insnstats.py` over the swing, hunter and zip ranges: 0 FMA, 0 rsqrt/rcp; AVX scalar only (counts in
+  `docs/re/codegen.md`). Whole binary: 4,602 FMA/rsqrt/rcp sites (`data/re/fma_sites.txt`), so FMA is
+  allowed by the compiler target but absent from traversal code.
+- 206 functions reachable by direct calls (depth 4) from the swing/hunter entry points: only 0x2bec040
+  (vrcpps, collision line tests) uses an approximation.
+- `re/rawcalls.py` (raw E8/E9 scan, covers leaf functions and import thunks). UCRT math thunks found;
+  traversal code calls powf, expf, cosf, sinf, tanf directly (sites in codegen.md).
+- Engine acos 0x3126590: double-precision Abramowitz-Stegun polynomial with 2 Newton steps on
+  1/sqrt(1-|x|). AngleBetween 0x31272c0 sums the dot product as (y*y' + x*x') + z*z'.
+- MXCSR: engine thread starts OR in 0x8040 (FTZ|DAZ) at 0x2a6d4bf, 0x2af679a, 0x2b3ca23, 0x2bf96b0,
+  0x2decdeb.
