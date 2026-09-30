@@ -137,13 +137,17 @@ def main() -> None:
     # clips: swing phase = Swing_Time on the frames the swing clip plays; one-shots on their states
     sw = [r for r in rows if r["host"] == "swing" and r["anim_clip"].startswith("web_swing_") and "kick" not in r["anim_clip"]]
     playing = [r for r in sw if r["anim_playing"] == "1"]
-    # The first frame of each swing clip reads time -1: the task starts at the next animation update.
+    # The first frame of each swing clip reads time -1: the task starts at the next animation update. After that the
+    # status reads the clip time before this frame's SET_ENTITY_ANIM_CURRENT_TIME applies: last frame's swing_time.
     starts = [r for r in playing if float(r["anim_time"]) < 0]
-    err = [abs(float(r["anim_time"]) - float(r["swing_time"])) for r in playing if float(r["anim_time"]) >= 0]
+    prev = {id(r): rows[i - 1] for i, r in enumerate(rows)}
+    held = [r for r in playing if float(r["anim_time"]) >= 0 and prev[id(r)]["anim_clip"] == r["anim_clip"]
+            and prev[id(r)]["host"] == "swing"]
+    err = [abs(float(r["anim_time"]) - float(prev[id(r)]["swing_time"])) for r in held]
     clips = sorted({r["anim_clip"] for r in rows if r["anim_clip"] != "-"})
     print(f"swing_clip_frames={len(sw)} playing={len(playing)} clip_start_frames={len(starts)} "
-          f"phase_err_max={max(err):.4f} clips={','.join(clips)}")
-    assert len(playing) >= 0.8 * len(sw) and max(err) < 0.02
+          f"phase_frames={len(err)} phase_err_max={max(err):.5f} clips={','.join(clips)}")
+    assert len(playing) >= 0.8 * len(sw) and len(err) >= 0.8 * len(playing) and max(err) < 0.001
     for c in ("web_swing_release_mid", "web_swing_jump_mid", "web_zip_fwd", "land_tocrouch"):
         assert c in clips, (c, clips)
 

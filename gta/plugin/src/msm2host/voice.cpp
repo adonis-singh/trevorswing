@@ -83,6 +83,8 @@ void Voice::frame(int ped, const VoiceFrame& f, float dt) {
         float drop = startZ_ - f.z;
         if (speaking_ && cuttable_) cutIn_ = kLandCut;
         else if (f.traversal && !fired_ && drop >= kGruntMin && drop < kShortMin) {
+            AUDIO::DISABLE_PED_PAIN_AUDIO(ped, false);
+            painBlocked_ = false;
             AUDIO::PLAY_PAIN(ped, kGruntPain, 0, 0);
             ++grunts;
             last_ = "grunt";
@@ -107,6 +109,18 @@ void Voice::holdReleased(int ped) {
     if (!fired_) return;
     AUDIO::DISABLE_PED_PAIN_AUDIO(ped, true);
     painBlocked_ = true;
+}
+
+void Voice::entered(int ped) {
+    AUDIO::DISABLE_PED_PAIN_AUDIO(ped, true);
+    painBlocked_ = true;
+    unblockIn_ = -1;
+}
+
+void Voice::exited(int ped) {
+    if (fired_ || unblockIn_ >= 0) return;
+    AUDIO::DISABLE_PED_PAIN_AUDIO(ped, false);
+    painBlocked_ = false;
 }
 
 void Voice::nearMiss(int ped, const float* p, const float* v, float, const std::vector<int>& vehicles) {

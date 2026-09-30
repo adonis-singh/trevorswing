@@ -76,6 +76,7 @@ void Host::enter(const float* velGta) {
     // GTA's skydive task, and its fall task once it has taken the high-fall branch (drops of 8-15 m, 0.2 s in),
     // keep driving the ped and ignore SET_ENTITY_VELOCITY (voice3 legion_short). The clips blend over the pose.
     if (airTime_ > 0) TASK::CLEAR_PED_TASKS(p);
+    voice_.entered(p);
     world_.beginFrame(s.pos, 150.0f, p);
     {
         GameMxcsr game;
@@ -94,6 +95,7 @@ void Host::enter(const float* velGta) {
 void Host::exit(const char* why) {
     Ped p = player();
     setRagdoll(p, true);
+    voice_.exited(p);
     GVec v = toGta(last_.out.vel);
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
     GVec camF = toGta(row(last_.out.camera, 2));

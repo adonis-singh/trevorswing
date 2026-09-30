@@ -9,7 +9,7 @@
 //   the fall, kShortLine; landing cuts it kLandCut later;
 // - long drop (more than kShortMax), traversal only: at gtaImpactHeight, kLongLine, played out (in GTA mode the
 //   hold ends at that height and GTA's own ragdoll speaks);
-// - web attach stops a line at once;
+// - web attach stops a line at once; GTA's own pain audio is off while the traversal drives Trevor;
 // - a traversal landing from [kGruntMin, kShortMin) (GTA lands those without ragdoll and says a short line):
 //   kGruntPain;
 // - near miss: a vehicle passes within kNearMissGap of Trevor at kNearMissSpeed relative speed without
@@ -42,6 +42,11 @@ public:
     void idle(int ped, float dt);
     // GTA's ragdoll hold ends near the ground: GTA's own impact ragdoll will speak unless a line already did.
     void holdReleased(int ped);
+    // Traversal start and end. While it drives Trevor, GTA's pain audio is off: its restarted fall task queues a
+    // HIGH_FALL that plays the moment a web attach stops the host's line (voice4 legion_short). After the end, the
+    // block lasts until 1 s after landing if a line fired (GTA's impact ragdoll would speak again), else it ends.
+    void entered(int ped);
+    void exited(int ped);
     void nearMiss(int ped, const float* posGta, const float* velGta, float dt, const std::vector<int>& vehicles);
     std::string status() const;
     const std::string& last() const { return last_; }
