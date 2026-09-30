@@ -17,6 +17,7 @@ Confidence: **high** = read in disassembly and consistent across several callers
 |---|---|---|---|
 | 0xc10e6e8 | double | frame delta time in seconds (436 reader functions; hero timers add it each frame) | high |
 | 0xc10e6e0 | double | current game time | medium |
+| 0xc10e708 | int32 | frame counter (periodic code tests `& 0x7f`); a direct frame index for records | medium |
 
 Per-component dt = `global dt * component+0x18 (float time scale)`. Every batch updater passes
 `dt * inst->timeScale` to the instance function.
@@ -47,6 +48,7 @@ every caller of 0xf230a0):
 | +0xf8 | MoverStandard (character mover, see below) | high |
 | +0x108 | Hero::HeroCameraManager | high |
 | +0x250 | Hero::HeroTraversalTracker (SwingPointHunter config at +0x418) | high |
+| +0x280 | SwingPointHunter (read by TransitionSwing 0x1119d70) | high |
 | +0x2e8 | Hero::HeroRopeManager | high |
 | +0x2f8 | Hero::HeroEnvironmentManager | high |
 
