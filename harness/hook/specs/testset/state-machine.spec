@@ -750,12 +750,14 @@ hook fn_10ebd00 10ebd00
 hook fn_ab2710 ab2710
   callers 1328fd0-1329307
   pre  regs
+  post id     @rdx 4
 hook fn_10ebbc0 10ebbc0
   callers 1328fd0-1329307
   pre  regs
 hook fn_ab25e0 ab25e0
   callers 1328fd0-1329307
   pre  regs
+  post id     @rdx 4
 hook fn_28cae60 28cae60
   callers 1328fd0-1329307
   pre  regs
