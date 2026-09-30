@@ -1,0 +1,9 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/testset/zip_wall.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateWebZip": 1
+  },
+  "covers": "Miles in Midtown: low swings into web zips at walls with targeting +0x246, zip exits into swing jumps, three charged slingshot launches (launch solver 0x1396590) (port-zip)."
+}
