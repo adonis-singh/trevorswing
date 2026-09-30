@@ -1094,6 +1094,7 @@ hook HeroStateFall_OnEnter 12d1540
   pre  c1d8   [rcx+0xf0]+0x1d8 8
   pre  gc520  img+0x9f0c520 0x50
   pre  cache  [rcx+0xf0] 0x330
+  pre  g3a5ec img+0x993a5ec 4
   post proc   @rcx 0x4e8
   post mover  [[@rcx+0xf0]+0xf8] 0x780
   post g74    [[@rcx+0xf0]+0x50]+0x74 4
