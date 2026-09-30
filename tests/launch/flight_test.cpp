@@ -114,6 +114,7 @@ int main(int argc, char** argv) {
       chk.eq_f32(s.Facing.z, ts::at<float>(fac, 8), "facing.z", f);
     }
     std::printf("%s: %zu ZipSpeedSetup calls, %zu flight steps\n", dir.c_str(), nSetup, flights.size());
+    if (nSetup == 0 && flights.empty()) continue;
     total += chk.checked;
     rc |= chk.report();
   }

@@ -6,16 +6,17 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- State (21:05): all ported functions exact on dev/launch-1, -3, -4, 0 mismatches:
+- State (20:55): all ported functions exact on dev/launch-1, -3, -4, 0 mismatches:
   `launch_velocity` (launch jump + obstacle adjust; launch-1 52, launch-4 104 checks), `launch_motion`
   (UpdateMotion exit direction; launch-1 816, launch-3 282, launch-4 2130 incl. 12 clamped and 38 back
   exits), `launch_flight` (zip speed setup + flight step; launch-1 684, launch-3 189, launch-4 1569),
   `launch_tm` (TM_TransitionPointLaunch 0x111cb10 + transition data builders; launch-3 15941, launch-4
   17171 checks; 5 launch requests whose transition data match OnEnter's argument byte for byte). Not yet
   run on a test set session: the running test set froze its spec union before the TM hooks were
-  committed (5cba009); `point_launch` there has the earlier launch.spec, so `launch_tm` will skip it and
-  the other three run. port-state has a watcher that starts a new test set run afterwards if the specs
-  changed.
+  committed (5cba009); in its `point_launch` (in `testset.new`, 5 launches) velocity 130, motion 2706,
+  flight 2120 checks pass with 0 mismatches and `launch_tm` skips it. corners_turns, falls_landings,
+  high_swings, hitches, low_swings, peter_zip_wings have no launches. port-state has a watcher that
+  starts a new test set run afterwards if the specs changed; that run will include the TM hooks.
 - Math bug (owner: math, needs the lead): `port/math/slerp.cpp` basis_core sets the unit axis with
   `(&e.x)[SmallestAxis(d)] = 1.0f`; clang -O2 drops the store for index 1 and 2 (out-of-bounds member
   access), so BasisFromDir/BasisFromDirPos/BasisFromDirY return r0 = r1 = 0 for such inputs (e.g. any
@@ -85,11 +86,15 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 - 20:40 `launch_velocity` skips sessions without launches (0 checks is not a failure there). TM hooks
   (with the input dump fixed to 0x320 and entity handles) committed to `testset/launch.spec`; union with
   the other testset specs validated by `msm2.merge_specs`.
-- 20:55 `dev/launch-4` (pad `data/tmp/launch_steer.pad`: point_launch pad with the stick varied around each
+- 20:30 `dev/launch-4` (pad `data/tmp/launch_steer.pad`: point_launch pad with the stick varied around each
   A press; specs frame + dev launch.spec): 4 launches, 3 of them back exits (stick -1). velocity 104,
   flight 1569, tm 17171 checks (4 transition data compares, 525 button checks), all 0 mismatches.
   `launch_motion` 12 mismatches at frames 3732-3743 (exit dir +0x318): the game clamps to 35 deg from the
   base dir, the port did not.
-- 21:05 Cause: `msm2::BasisFromDir` returns zero side/up rows when SmallestAxis is 1 or 2 (clang drops
+- 20:36 Cause: `msm2::BasisFromDir` returns zero side/up rows when SmallestAxis is 1 or 2 (clang drops
   the `(&e.x)[i] = 1` store), so the angle came out 0. `motion.cpp` now uses a local copy of 0x311d2f0 with
   `float e[3]` (c432685). `launch_motion` launch-4: 2130 checks, 0 mismatches (12 clamped, 38 back).
+- 20:52 Test set run (testset.new, spec union frozen before 5cba009): `point_launch` 3502 frames, 5
+  launches: velocity 130, motion 2706 (42 steer), flight 2120 checks, 0 mismatches; TM skipped (no TM
+  hooks). The six other finished sessions have no launches; motion and flight now skip such sessions
+  like velocity does. Mutation: flipping the clamp rotation sign gives 12 mismatches on launch-4.

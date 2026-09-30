@@ -107,6 +107,7 @@ int main(int argc, char** argv) {
     std::printf("%s: %zu UpdateMotion calls, %d with the window open, %d stick queries (%d steer, %d clamped, "
                 "%d back), %d presses\n",
                 dir.c_str(), motions.size(), nWindow, nStick, nSteer, nClamp, nBack, nPress);
+    if (motions.empty()) continue;
     total += chk.checked;
     rc |= chk.report();
   }
