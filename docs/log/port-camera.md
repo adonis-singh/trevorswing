@@ -2,57 +2,52 @@
 
 ## Handoff
 
-State (2026-09-30, 21:25). Per-frame camera pipeline and where each piece stands:
+State (2026-09-30, 22:20). Per-frame camera pipeline and where each piece stands. Results are on
+`dev/camera-dev5` (camera_stick.pad, Miles, midtown) unless noted.
 
-1. SwingCam::Update 0xf74650 (FollowController+0x8f0) fills the mode 8 camera block (ctrl+0x1d8).
-   - Ported and bit-exact on dev3: FOV 0xf75120, X 0xf76160, Y 0xf76630, Z 0xf76cf0, Pitch 0xf75470,
-     Roll 0xf75c60, blend 0xf73510 (inactive slipstream only), BaseOffset 0xf77810 (standard and wingsuit).
-   - Ported, test `swingcam_update` needs dev4: the update itself (`SwingCam_Update`: hero state flags and
-     timers, wingsuit deploy ramp, block assembly, pitch response values, deactivation). The HeroCameraManager
-     calls it makes (pitch 0x10611f0 / 0x1061260, roll 0x9be2c0, dive start 0x1061950, deactivation
-     0x105c440 / 0x105f7f0) are returned in `SwingCamUpdateOut` for the host.
-   - Not ported: the airborne base offset 0xf78a50 / 0xf785d0 / 0xf77ad0 (the 67 swingcam_base mismatches
-     on dev3), wingsuit X / roll branches, active slipstream blend, pitch clamp world query 0xf739a0
-     (replayed).
-2. FollowController (HeroCameraManager+0x3a8) update 0xf7ee30.
-   - Ported, test `ctrl_update` needs dev4: `FollowController_Update` (timers e58 / e7c, mode change with
-     block 0x170 and blend restart, override change, module pointer, SwingCam module, PivotVec, Blend,
-     tail 0xf80600). The mode selection 0xf7cd10 and the override selection 0xf7d710 are host results
-     (`FollowModeSelect`, `FollowOverrideSelect`); both are hero-state / component query code.
-   - Ported: `FollowController_Blend` (0xf7e8c0 + 0xf7fe80), `FollowController_PivotVec` (0xf7f790 mode
-     0), `FollowController_Output` (0xf7be60 + pivot 0xf7c1c0). Tests in `camera_ctrl`, need dev4.
-   - Aborting: modules other than SwingCam while their mode is active (modes 1, 2, 3, 6, 7, 0xb, 0xf,
-     0x18 to 0x1b), need_handles, the override path of 0xf7fe80, pivot modes 1 / 2 / 5. The test counts
-     such calls as mismatches without running them. It also compares the other modules' memory, so an
-     inactive module that changes its state shows up as a mismatch.
-3. FollowCameraMover (concrete vtable 0x537ff18), two passes per frame, both ported:
-   - `FollowCameraMover_FrameA` (vf 0x68 0x9999c0): clock, basis update, stick input 0x3345800,
-     rotation 0x33433e0, position chain without collision, lens FOV += mv.fov_add.
-   - `FollowCameraMover_FrameB` (vf 0x70 0x999a50): `FollowCameraMover_Step` (vf 0x78 0x3345550:
-     stick config refresh, stick speed, FOV scaling, FollowModifiers, mix, TurnVel, Integrate,
-     rotation), then the position chain with collision (0x3349f90, world query replayed).
-   - Output: camera transform [[mv+0x10]] (rows 0-2 rotation, row 3 position) and lens FOV.
-   - FollowModifiers ported: driver 0x999ae0, Follower vf50, TargetFacing, TargetSettle.
-   - Aborting (fail fast): recenter 0x3347250 with a nonzero request, up change 0x99ab50, gyro vf 0x90,
-     the FOV component at mv+0x3d4, the rotation limiter, TargetFacing target types other than 0/1.
-4. HeroCameraManager copies the camera matrix to cm+0x1c0 (batch 0x105a760).
+1. SwingCam::Update 0xf74650 (FollowController+0x8f0) fills the mode 8 camera block.
+   - Ported and bit-exact: update 4661 checks, FOV / X / Y / Z / pitch / roll 1279 each, blend 2558,
+     BaseOffset 2558 (standard, wingsuit and the StateValue actor clock 0x28a5340, hooks sv_clk_*).
+   - Not ported: the airborne base offset 0xf78a50 / 0xf785d0 / 0xf77ad0 (not reached on dev5), wingsuit
+     X / roll branches, active slipstream blend.
+2. FollowController (HeroCameraManager+0x3a8) update 0xf7ee30, `FollowController_Update`.
+   - Ported: timers, mode change (block 0x170, blend restart, blend spring constants from the mode
+     selection), override change, the inactive paths of every module, SwingCam (mode 8), the mode 1
+     module 0xf72ea0 (`Mode1_Update`, uses `CamBlock_FromConfig` 0xf7b8b0), PivotVec 0xf7f790 modes 0 to
+     3, Blend 0xf7e8c0 + 0xf7fe80, Output 0xf7be60 + 0xf7c1c0.
+   - The mode selection 0xf7cd10 and the override selection 0xf7d710 are host results
+     (`FollowModeSelect`, `FollowOverrideSelect`).
+   - Aborting: the mode 2 module 0xf7a640 (wall crawl), the mode 6 / 7 module 0xf71640 (spawn /
+     standing), modules 3, 0xb, 0xf, 0x18 to 0x1b while active, pivot mode 5, the override path of
+     0xf7fe80.
+   - dev5: ctrl_blend 2103 / 0, ctrl_fov 2103 / 0, ctrl_mover 2097 / 0, ctrl_update 2103 / 916 and
+     ctrl_pivot 2103 / 195. All mismatches are unported calls: 224 mode 1 and 87 pivot mode 1 calls without
+     the hooks added after dev5, 282 mode 2, 323 mode 6. camera_chain (port state carried frame to frame)
+     has the same 916; chain FOV 1187 / 0, chain mover 1182 / 0.
+3. FollowCameraMover (vtable 0x537ff18), FrameA 0x9999c0 and FrameB 0x999a50, fully ported for the
+   recorded paths; all mover tests 0 mismatches on dev4 / dev5 (stick, turn, integrate, rot, cfg, step,
+   frame_a / frame_b, follower, mods, tfacing 2934, tsettle 870, position with collision replayed).
+   Aborting: recenter 0x3347250 with a request, up change 0x99ab50, gyro vf 0x90, the FOV component at
+   mv+0x3d4, the rotation limiter, TargetFacing target types other than 0 / 1.
+4. HeroCameraManager copies the camera matrix to cm+0x1c0.
 
-Tests on dev/camera-dev3 (1969 frames): swingcam (all sub-updates 0 mismatches except base 67 airborne),
-mover_input, mover_stick, mover_turn, mover_integrate + mover_rot, mover_cfg, follower: all 0 mismatches.
-camera_mods, tfacing, position, step, frame, ctrl and swingcam_update need hooks first recorded in
-dev/camera-dev4.
+Recording: `dev/camera-dev6` started 22:10 (lock taken by port-camera, log /tmp/camrec-dev6.log). It adds
+the hooks m1_comp, m1_cfg, fc_blockcfg, sv_clk_*, pv_cam1 / pv_cam2 / pv_comp / pv_xf_in / pv_xf. camrec.sh
+stops the game and removes the lock itself.
 
-- Lock: none held by port-camera. dev4 is queued (restarted 21:19 detached with setsid, first in the
-  queue): `EXTRA_SPEC=data/tools/camera_dev.spec data/tools/camrec.sh camera-dev4 midtown miles
-  tests/camera/camera_stick.pad` (log /tmp/camrec-dev4.log). camrec.sh waits for the lock, records with
-  frame/state/swing/camera specs, stops the game and unlocks.
+Test set: data/recordings/testset.new is being recorded by the harness with an older camera.spec, so
+ctrl tests there report the missing hooks as unported calls. The test set needs modes 1, 2, 6 and 8 and
+pivot modes 0 to 3 and 5 (frame counts per mode are in the transcript of this workstream; mode 2 and 6
+are about 10% of frames).
 
 Next steps:
-1. When dev4 exists: run all tests with `CAMERA_SESSIONS=dev/camera-dev4`, fix mismatches.
-2. A chained per-frame test: SwingCam -> FollowController_Update -> Output -> mover passes, carrying the
-   port's state from frame to frame over whole sessions.
-3. The airborne base offset; the mode selection 0xf7cd10 if the host cannot pick the mode itself.
-4. Test-set run (python3 harness/record_testset.py records camera.spec as part of the union).
+1. Run all tests on dev6; expect ctrl_update and ctrl_pivot to drop to the mode 2 / mode 6 counts.
+2. Port the mode 2 module 0xf7a640: positions via 0x3533c10 / 0x3533ae0, async collision probe
+   (Coll_GetResult, 0xf7a420 issues the next one), pitch of the vf 0x78 matrix via Atan2 / crt_acosf, two
+   SpringSteps, CamBlock_FromConfig, and the controller position request 0xf7cac0.
+3. Port the mode 6 / 7 module 0xf71640 (0xf71740 queries, 0xf71e50 springs, FromConfig with scaling).
+4. Pivot mode 5 (0xf7fcb5, and FollowController_Pivot mode 5).
+5. Run the test set once it is recorded with the current camera.spec.
 
 ## Build and test
 
