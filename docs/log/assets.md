@@ -37,3 +37,21 @@ Python venv: `data/venv` (lz4, numpy, matplotlib, pygltflib). Community tools cl
   `miles_spiderman: 235 joints, 1.39e-06`, `spiderman_base_rig: 234 joints, 1.01e-06`.
 - Renders: `data/msm2/renders/skeleton_{peter_spiderman,miles_spiderman,spiderman_base_rig}_bind.png`
   (A-pose, 1.79 m, Y up).
+
+### Attach data (2026-09-30)
+- `assets/msm2lib/zone.py`: zone inner assets (section 0x4D7BC1C7) and the baked `SwingVolumes` asset
+  (kind 0xBDC5D54A, DAT1 type 0x08BEED8C): u32 count + 116-byte records (world 4x4, half extents, center,
+  radius, u32 u0, 4 x u32 zero, u32 flags). Format in `assets/ATTACH_DATA.md`.
+- `python assets/scan_swing_volumes.py` (4 s) -> `tiles_scanned 1797, tiles_with_volumes 1385,
+  total_volumes 100280`, Midtown 13,913. Checks over all records: center == transform row 3 (max diff 0),
+  radius == |half_extents| (max diff 3e-5), transform column 3 == (0,0,0,1), u1 always 0,
+  99.84% orthonormal (158 skewed/degenerate prop records).
+- Flags: SwingHintVolumePrius bool table in the exe (.rdata 0x86a80a0: AttachToBottom, AttachToInterior,
+  ZFaceAttachOnly, DynamicMotion, CustomLineAttach). Values seen {0,1,2,3,16,17}; bit order inferred from
+  the table, matches geometry (flags 1 on bridges/viaducts, 2 on 0.4 m facade panels with outward +Z, 16/17
+  on tree markup). Needs confirmation in code by RE.
+- `python assets/render_swing_volumes.py tile_i22 1` and `tile_l24 4` -> `data/msm2/renders/attach_tile_i22_{top,3d}.png`
+  (2343 volumes), `attach_tile_l24_{top,3d}.png` (11,093 volumes, Midtown h20..p28), JSON samples in
+  `data/msm2/attach/sample_*.json`. Visual check: city blocks, facade rings, Park Ave viaduct (flags 1), park trees.
+- Placed markup actors located via dag dependencies (SwingCornerMarkup 310 zones, SwingUnderVolume 74,
+  HeroSwingSetupVolume 18, dynamic SwingHintVolume 386); their instance transforms are not decoded yet.
