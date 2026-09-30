@@ -5,36 +5,6 @@ namespace {
 
 float blend0(float m, float r) { return 0.0f < m ? r : 0.0f; }
 
-// Unit (x, z) direction as in the hunter: m = max(max(|z|, 0), |x|), unnormalized when m <= 0.
-void dir_xz(float dx, float dz, float* ox, float* oz) {
-  float m = fmax_sse(fmax_sse(fabs_bits(dz), 0.0f), fabs_bits(dx));
-  if (m > 0.0f) {
-    float s = 1.0f / m;
-    float x = dx * s, z = dz * s;
-    float k = 1.0f / sqrt_ss(z * z + x * x);
-    dx = k * x, dz = k * z;
-  }
-  *ox = dx, *oz = dz;
-}
-
-// Robust (x, z) length, m = max(|a|, |b|), sum (s*a)^2 + (s*b)^2.
-float len_ab(float a, float b) {
-  float m = fmax_sse(fabs_bits(a), fabs_bits(b));
-  float s = 1.0f / m;
-  float x = a * s, y = b * s;
-  return blend0(m, sqrt_ss(x * x + y * y) * m);
-}
-
-// Inline LinearStep in RefineSide: 0 (not 0.5) for NaN x when |b-a| <= 1e-4.
-float ramp_ge(float x, float a, float b) {
-  float d = b - a;
-  if (fabs_bits(d) > F(0x38d1b717)) return Sat((x - a) / d);
-  if (!(x >= a)) return 0.0f;
-  return a < x ? 1.0f : 0.5f;
-}
-
-bool zeroish(float x) { return x == 0.0f || x != x; }
-
 }  // namespace
 
 // MinSlopeForDirection 0xf490b0.
@@ -86,7 +56,7 @@ void refine_side(Hunter& h, const Box& b, Candidate& c) {
   c.slope = slope;
   c.Lc = L;
   float sn, cn;
-  crt_sincosf(rad, &sn, &cn);
+  SinCosF(&sn, &cn, rad);
   float hor = cn * L;
   float ver = sn * L;
   if (!(hor >= fwd)) {
@@ -124,7 +94,7 @@ void refine_side(Hunter& h, const Box& b, Candidate& c) {
     float r0 = fwd / hor * ver;
     float vl = sqrt_ss(fmax_sse(L2 - fwd * fwd, 0.0f));
     float lo = fmin_sse(fmax_sse(hor * 0.5f, 8.0f), hi - 2.0f);
-    float r = ramp_ge(fwd, lo, hi);
+    float r = ramp_nan0(fwd, lo, hi);
     ver = (sqrt_ss(r) * r) * (r0 - vl) + vl;
   }
   float vdef = ver - dy;
@@ -240,7 +210,7 @@ void blend_ray_and_closest(Hunter& h, const float E[3], const Candidate& close, 
     const float* n = ray.n[i];
     if (F(0xbf666666) > n[1]) {
       minAng = 0.0f;
-    } else if (!(zeroish(n[0]) && zeroish(n[1]) && zeroish(n[2]))) {
+    } else if (!zero3(n)) {
       minAng = fmin_sse(AngleBetween({n[0], n[1], n[2]}, nideal) * F(0x42652ee0), minAng);
     }
   }

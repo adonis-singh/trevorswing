@@ -6,21 +6,6 @@
 namespace msm2::attach {
 using namespace detail;
 
-namespace {
-
-bool zeroish(float x) { return x == 0.0f || x != x; }
-bool zero3(const float n[3]) { return zeroish(n[0]) && zeroish(n[1]) && zeroish(n[2]); }
-
-// Robust (x, z) length with the operand order max(|a|, |b|), sum (s*a)^2 + (s*b)^2.
-float len_ab(float a, float b) {
-  float m = fmax_sse(fabs_bits(a), fabs_bits(b));
-  float s = 1.0f / m;
-  float x = a * s, y = s * b;
-  float r = sqrt_ss(x * x + y * y) * m;
-  return 0.0f < m ? r : 0.0f;
-}
-
-}  // namespace
 
 // GenerateCandidates 0xf43170.
 void generate_candidates(Hunter& h) {
@@ -70,7 +55,7 @@ void generate_candidates(Hunter& h) {
   h.idealLen = len;
   h.idealSlope = slope;
   float sn, cs;
-  crt_sincosf(slope * F(0x3c8efa35), &sn, &cs);
+  SinCosF(&sn, &cs, slope * F(0x3c8efa35));
   h.idealH = cs * len;
   h.idealV = sn * len;
   const float H[3] = {h.hero[3][0], h.hero[3][1], h.hero[3][2]};
