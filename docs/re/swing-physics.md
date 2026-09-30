@@ -51,61 +51,140 @@ These occur inline dozens of times. A port must use exactly these forms (no FMA 
 
 `WrapPi(a) = a - floor(a*0.15915494 + 0.5)*6.2831855` (vroundss mode 1 = floor).
 
-## 2. Frame order (UpdateMotion 0x133b2b0, medium)
+## 2. Frame order (UpdateMotion 0x133b2b0) — verified
 
-1. Reads actor transform, calls `0x132a8c0` on the processor (`0x119f3f0(this)`) to refresh local attach A
-   `+0x4f8`. Stores world B into `+0x510` (previous value used to compute attach speed `+0x4f4 =
-   Len(Bnew - Bold)/dt`, only if dt ≥ 1e-4).
-2. Angle trackers: `0x132a410(B, P0, +0x5c8)` -> tilt, arc. `+0x650` = previous arc (`+0x64c` if `+0x650`
-   was set, else arc), `+0x658` = first tilt (set once from 1e30), `+0x654` = tilt, `+0x64c` = arc, `+0x63c`
-   = `WrapPi((arc - prevArc) in rad) * 57.295776 / dt` (arc rate deg/s), `+0x640` = previous rate. `+0x644
-   = 57.295776 / Dist(A, actorPos) * Len(+0x5c8)` (angular speed deg/s).
-3. `0x14684c0(this+0x140, dt)` SwingCollider update (not covered).
-4. `0x1333910(this, dt)` input and config (section 3.1).
-5. `0x1334640(this, &disp, dt)` Physics (section 4).
-6. `0x1334140(this, &facing, dt, &flag)` facing (section 3.2).
-7. If `+0x5f8 < 1`: `mv` = MoverStandard vf+0x80 velocity; `old = +0x5f8`; `+0x5f8 = MoveTowards(old, 1, 2,
-   dt)`; `k = Sat((new-old)/(1-old))`; `disp.x = lerp(dt*mv.x, disp.x, k)`, `disp.z` likewise (y untouched).
-8. `0x133b020`, `+0x57c` ramp from `V.y` (`Sat((V.y+5)*0.11111111)` while `+0x57c < 0`), camera update,
-   `0x133a500`, message HeroStateSwingAction with fields: hash `0xcb86ef8f` = disp (12 B), `0xb37847ee` =
-   facing, `0x44d96bd9` = `+0x598` velocity, `0x25f068d0` = `+0x5bc`, `0x5becae87` = `+0x634`, `0x7a248ff0`
-   = flag (1 B). `+0x614 = dt`. `0x133c7e0`.
+Ported in `port/swing/motion.cpp`; `swing_motion` (port vs recording) and `swing_motion_oracle` pass with
+0 mismatches. Where sections 2 and 3 differed from the asm, the text below is the corrected version.
+
+1. Upright actor transform (0x133b374): `M = 0x311dad0 BasisFromDirPos(xf.pos, xf.row2, (0,1,0))` on a copy
+   of the actor transform (`[[this+0x10]]`; the output aliases the inputs, the function reads them before
+   writing), written back with `Transform::SetMatrix 0x2cf66b0`. Then `+0x3c8 =
+   0x1007ee0(&position)` (volume object), `0x1468b90(actor, &+0x71c, &+0x720)`.
+2. Attach points (0x133b3c8): `A0 = World(+0x4f8)` with the old local A. `Bw = World(+0x504)` computed with
+   `x = (b.x*R0.x + b.y*R1.x) + (b.z*R2.x + T.x)` (y and z in the usual order). `+0x4f8 = proc+0x1ac`
+   (0x132a8c0 RefreshAttach, `proc = 0x119f3f0(this)`). `+0x510 = Bw`; `+0x4f4 = dt >= 1e-4 ? Len(Bw - old
+   +0x510) * (1/dt) : 0` (reciprocal multiply 0x133b5db; 0, not unchanged, for small dt).
+3. Angle trackers: `ArcAngles(Bw, +0x404, +0x5c8, keepSign 0)` -> tilt, arc. `prevArc = (+0x650 == 1e30 or
+   NaN) ? arc : +0x64c` (vucomiss). `+0x658 = (+0x658 == 1e30) ? tilt : +0x658`; `+0x654 = tilt`; `+0x650 =
+   prevArc`; `rate = (WrapPi(arc*0.017453292 - prevArc*0.017453292) * 57.295776) * (1/dt)` (0x133b783,
+   reciprocal); `+0x64c = arc`; `+0x640 = (+0x640 == 1e30 or NaN) ? rate : old +0x63c`; `+0x63c = rate`.
+   `+0x644 = (57.295776 / Len(A0 - M.pos)) * Len(+0x5c8)` (A from the old +0x4f8, position of the upright M).
+4. `0x14684c0(this+0x140, dt)` SwingCollider update (port-attach: `msm2::attach::collider_update`).
+5. `0x1333910(this, dt)` (3.1), `flag = 0`, `0x1334640(this, &disp, dt)` (section 4), `0x1334140(this,
+   &facing, dt, &flag)` (3.2).
+6. Entry blend, if `1 > +0x5f8`: `mv = mover vf16 0x350f0e0(mover, out, 1) = ((+0x2d4 - +0x3c4) - +0x304) *
+   (0 < +0x44c ? 1/+0x44c : 0)`; `b = +0x5f8`; `nb = MoveTowards(b, 1, 2, dt)`; `+0x5f8 = nb`; `k = Sat((nb -
+   b)/(1 - b))`; `disp.x = (disp.x - dt*mv.x)*k + dt*mv.x`, `disp.z` likewise.
+7. `0x133b020(this)` (3.3).
+8. If `0 > +0x57c`: `+0x57c = Sat((V.y - -5) * 0.11111111)`.
+9. Camera (no driver writes): component of handle `[cache+0x108]+0x1a8` (0x28a8970, then 0x29bd860 or
+   0x29bea20 by word +0x88); if there is one: `(t0, t1) = 0x33339b0`, `(c0, c1) = 0x33339a0`, `k =
+   TimeInState < 0.33 ? +0x57c : 0`, `0x3333e10(comp, MoveTowards(c0, t0 - (t0+50)*k, 100, dt),
+   MoveTowards(c1, t1 - (t1+50)*k, 100, dt), 1)`.
+10. `0x113a4e0([+0x110], on)` stores `on` at +0xa54: `on = byte 0xc279a63 == 0 && +0x698 == 1 &&
+    NegElev(+0x5bc) * -57.295776 > 45`.
+11. `0x133a500(this)` (3.4).
+12. HeroStateSwingAction message (descriptor `+0xf8`, field slots by 0x3093b20, writes by 0x3505730, posted
+    by 0x3678bf0): `0xcb86ef8f` = disp (12 B), `0xb37847ee` = facing, `0x44d96bd9` = `+0x598`,
+    `0x25f068d0` = `+0x5bc`, `0x5becae87` = `+0x634` (4 B), `0x7a248ff0` = flag (1 B). `+0x614 = dt`.
+13. `0x133c7e0(this)` (3.5).
 
 ## 3. Non-physics helpers called by UpdateMotion
 
-### 3.1 0x1333910 UpdateInputAndConfig(this, float dt) — medium
+### 3.1 0x1333910 UpdateInputAndConfig(this, float dt) — verified (`port/swing/input.cpp`)
 
-- Copies camera matrix (HeroCameraManager `+0x108` vf+0x80) to `+0x414..+0x453` and actor matrix to
-  `+0x3d4..+0x413` (so `+0x3f4` = actor forward row, `+0x404` = position).
-- `0x144e060` computes world stick direction `+0x454` (vec3, horizontal), magnitude `+0x460`, stick angle
-  `+0x464` (rad). Optional turn-around smoothing via `+0x72c` and `+0x684`.
-- If `+0x674 && !+0x675` (pole/loop swing): stick dir is limited to rotate at most 12° per frame from `+0x65c`
-  (stored `+0x668`); `+0x460 = 1`.
-- `+0x46c` (signed input strength): `vdir = Norm(V.x,0,V.z)`, `c = dot(vdir, stick)`. If `c < -0.707`:
-  `+0x468 = -(+0x460)`, `+0x46c = -(+0x460)` (pull back). Else a remap of `+0x460` by per-player settings
-  `S = 0x107dd00(cache+0x80)` (`S+0x140..+0x14c`), with a 0.2 s hold (`+0x470`) before `+0x468` may decrease
-  (MoveTowards rate 2), then `+0x46c = (max(c,0)*0.25 + 0.75) * +0x468`.
-- **Config pointers** (all into HeroTraversalTracker `trk = *(cache+0x128... +0x250)`):
-  `+0x398 = trk+0x4a8`, `+0x3a0 = trk+0x480`, `+0x3b0 = trk+0x4e8`, `+0x3b8 = trk+0x548`, `+0x3a8 =
-  trk+0x708`, `+0x3c0 = *(float*)(trk+0x570)` (writes at 0x1333f85..0x1333fd7, high).
-- `+0x474 = 0x3603c70(0x14b6c9270, id 0x5b)` (a game setting value, meaning unknown), `+0x478 = trk+0x400`.
-- `+0x47c = 1 - f` where, if `+0x474 ≥ 1e-4`, `f = (1 - Sat((+0x474-0.1)*2.5)) * Sat((+0x478-1)*0.5) *
-  0.100000024`, else `f = Sat((+0x478-1)*0.5)*0.5`.
-- `+0x3c0 *= (Sat(2*+0x474) + 1) * 0.5`.
-- If `+0x474 < 0.71`: `k = 1 - Sat((+0x474-0.4)*2.5)`; `+0x480 = k*0.25`, `+0x484 = k*0.4`, `+0x488 = 0`
-  (engage blend ramp start/end times). OnEnter (0x132f260) defaults: `+0x480 = -1`, `+0x484 = 0`, `+0x488 =
-  1`, `+0x474 = 1`, `+0x46c = -1`, `+0x720 = 1`, `+0x558 = 1`.
+- `+0x414 = camera matrix` (HeroCameraManager vf16 0x1059030), `+0x3d4 = actor matrix` (`+0x3f4` forward row,
+  `+0x404` position). `+0x460 = 0`, then `+0x454 = 0x144e060(out, actor, &+0x460, &+0x464, ...)` (world stick
+  direction, magnitude, angle in rad).
+- If `+0x72c`: `n = Norm2(camera row 2)`; if `0.05 > +0x460` or `n·stick > 0.5`: `+0x72c = 0`; else `stick =
+  0x1457950(stick, camxf, 0.7853982)` and `+0x464 = +0x684 = Atan2(l.x, l.z)` with `l` = stick in camera
+  coordinates (`Inverse` 0x3b4cd0 of the 3x3 camera rows). The BasisFromDirection call at 0x1333b17 is dead.
+- If `0.05 > +0x460`: `stick = Norm2(camera row 2)`, then 0xf30200: when tracker `+0x76e & 0x20`, `stick =
+  trk+0x3a0 * BasisFromDirY((0,1,0), camera row 2)` (second camera matrix read).
+- Loop-de-loop (`+0x674 && !+0x675`): `+0x668 = +0x65c`; `ang = AngleBetween(stick, +0x65c) * 57.295776`; if
+  `ang > 0.5`: rotate `+0x65c` about +Y by `sign * min(max(ang,0),12) deg` (sign from `ref.z*s.x - s.z*ref.x
+  >= 0`) into `+0x668` and the stick. `+0x460 = 1`.
+- `0x29bd7b0(&+0x70c)` object -> `stick = 0x145d140(object, out, &stick)`; `if 0x145e9d0(actor, &stick):
+  0x145f1f0(actor, &stick, 500, 1)`.
+- `+0x46c`: `n = Norm(V.x,0,V.z)`, `c = (n.y*s.y + n.x*s.x) + n.z*s.z`. If `!(c >= -0.707)`: `+0x468 = +0x46c =
+  -+0x460`. Else target = `Ramp(+0x460, Mid, Max)*(1-MidValue) + MidValue` above `S+0x144` (Mid), else
+  `Ramp(+0x460, Min, Mid)*MidValue` (`S = 0x107dd00`, `+0x140..+0x14c`); a rising target sets `+0x468` and
+  `+0x470 = 0.2`; a falling one waits for `+0x470` (decremented by dt) to drop below 1e-4, then `MoveTowards(+0x468,
+  target, 2, dt)`; `+0x46c = (max(c,0)*0.25 + 0.75) * +0x468`.
+- Config pointers into the tracker: `+0x398 = trk+0x4a8`, `+0x3a0 = trk+0x480`, `+0x3b0 = trk+0x4e8`,
+  `+0x3b8 = trk+0x548`, `+0x3c0 = trk+0x570`, `+0x3a8 = trk+0x708`.
+- `+0x474 = 0x3603c70(0x14b6c9270, &0x5b)`, `+0x478 = trk+0x400`. `+0x47c = 1 - Sat((+0x478-1)*0.5)*0.5` if
+  `!(+0x474 >= 1e-4)`, else `1 - ((1 - Sat((+0x474-0.1)*2.5)) * Sat((+0x478-1)*0.5)) * 0.100000024`.
+  `+0x3c0 = ((Sat(+0x474 + +0x474) + 1) * 0.5) * +0x3c0`.
+- If `!(+0x474 >= 0.71)`: `k = 1 - Sat((+0x474-0.4)*2.5)`; `+0x480 = k*0.25`, `+0x484 = k*0.4`, `+0x488 = 0`.
+  OnEnter (0x132f260) defaults: `+0x480 = -1`, `+0x484 = 0`, `+0x488 = 1`, `+0x474 = 1`, `+0x46c = -1`,
+  `+0x720 = 1`, `+0x558 = 1`.
 
-### 3.2 0x1334140 Facing(this, vec3* out, dt, bool* flag) — medium
+### 3.2 0x1334140 Facing(this, vec3* out, dt, bool* flag) — verified (`port/swing/facing.cpp`)
 
-`out = Norm(V.x, 0, V.z)`; branch on `+0x6a4`: 1 = target-facing request to HeroCharacter (`0x28c8f30`,
-toward A when arc `+0x64c` < 0.5 or > 179.5); 2 = rotate actor forward `+0x3f4` by a stored matrix; 3 =
-actor forward. Mode 0/4: if `Len2(V) ≥ 1` and arc outside [0.5, 179.5] and `out·fwd < -0.707`, flip out.
-If `Len2(V) < 1`, use actor forward. Then roll/yaw offset `+0x5f4 = SpringStep(+0x5f4, +0x634*0.15,
-&+0x5f0, -1, -16, 12, dt)` and `out = Rotate(out, AxisAngle((0,1,0), +0x5f4 deg->rad))`. Not part of
-position integration.
+`out = Norm(V.x, 0, V.z)`, `*flag = 0`; switch on the state value `+0x6a4` (3.4):
+- 1: `dir = out`, or `Norm2(A - P0)` when arc `+0x64c` < 0.5 or > 179.5; `*flag = 0x28c8f30(hchar, &out,
+  &{dir, 100000, 0, 1e30, 0x100, 1})`; return (no spring).
+- 2: rotate actor forward `+0x3f4` by the HeroCharacter quaternion at hchar+0x53c; `*flag = 1`; no spring.
+- 3: actor forward, no spring. Other values except 0 and 4: `Norm(V.x,0,V.z)`, no spring.
+- 0, 4: if `Len2(V) < 1`: `Norm2(forward)`; else flip `out` when the arc is at a limit and `out·fwd < -0.707`.
+  Then `+0x5f4 = SpringStep(+0x5f4, +0x634*0.15, &+0x5f0, -1, -16, 12, dt)`, `out = Rotate(out,
+  AxisAngle((0,1,0), +0x5f4 deg->rad))`.
+
+### 3.3 0x133b020 yaw rate — verified
+
+`r = (WrapPi(Atan2(V.x, V.z) - Atan2(Vprev.x, Vprev.z)) * 57.295776) / +0x614` (previous frame's dt,
+division); `+0x634 = r`; if `!(Len2(+0x5a4) >= 0.01)`: `+0x634 = r = 0`. `h = Norm2(V)`; `w = +0x460`; if
+`+0x460 > 0.1`: `w = 0` when `(h.z*s.x - h.x*s.z > 0) != (r > 0)`, else `w = Sat(AngleBetween(stick, h) *
+1.9098593 - 0.6666667)`. `0x1060cd0(camMgr, +0x634 * Sat((|+0x634| - 14) * 0.04761905), w)`.
+
+### 3.4 0x133a500 facing mode and swing animation stage — verified
+
+State values (`+0x6a4` facing mode, `+0x6b0` animation stage): byte value, previous value +1, time source
+flags +2, time +4, handle +8. Set 0x3676910 stamps the time on every call (previous value only kept on a
+change); age 0x3676890 = `max(now - time, 0)`; the time is g_now 0xc10e6e0 as float unless flags 2/4/8.
+
+`Bw = World(+0x504)` (x order as in 2.2), `ArcAngles(Bw, P0, +0x5bc)` -> arc, `Aw = World(+0x4f8)` (same x
+order), `B = World(+0x504)` (usual order). `hanging = !(hchar+0xa0 & 1) || (hchar+0xa8 & 1)`.
+Request(hash, f) = `+0x6c0..+0x6ff = +0x3d4..` (actor matrix), `0x132c160(proc, hash, f)` (proc +0x258 =
+hash, +0x2e5..+0x2e7 = bits of f). 0x132c260 / 0x132c230: proc +0x204 = 0xd82aaf8c / 0x9413ffd2, +0x208 = 0,
++0x2e5 = 1, +0x244 = 0x101.
+
+- facing mode 1: if hanging: set 0, `+0x6bc = 0`, Request(0, 0). Return. Facing mode 2: if hanging: set 3, `+0x6bc =
+  0x72d1384e`, Request(0x72d1384e, 1). Return. Other values except 0: return.
+- facing mode 0 and swing mode `+0x698 != 0`:
+  - if `0 > +0x5c0 && !(0 > +0x5d8)` (tangent turned downward this frame): `n = Norm(t.x,0,t.z)`; if `(n.y*f.y +
+    n.x*f.x) + n.z*f.z >= 0.3` and `Len2(V) >= 1`: stage 0 -> 0x132c260, 1; stage 1 and `NegElev(Norm(P0 -
+    B))*57.295776 > 70` -> 0x132c230, 2; set the stage (always). Otherwise: stage 0 -> 0x132c260, `+0x6bc =
+    0xbd08b51b` if proc+0x2e2 else (proc+0x2e1 ? 0xfc3030fa : 0x19190e18), new stage 1; stage 1 above 70 deg
+    -> 0x132c230, `+0x6bc = 0xa5f21c32`, 2; else `+0x6bc = stage 2 ? 0x5740ae03 : 0xf70f28b4`; set facing mode 1,
+    set the stage, Request(+0x6bc, 7).
+  - else if stage 0: `nd = Norm(P0 - Aw)`, `hz = Norm(nd.x,0,nd.z)`, `k = V.z*hz.z + V.x*hz.x`, `R = (V.x -
+    k*hz.x, -(k*hz.y), V.z - k*hz.z)`; if `!(NegElev(nd)*57.295776 >= 50)`, `!(|NegElev(+0x5bc)*57.295776| >=
+    20)` and `Len(R) > 4`: 0x132c260, set stage 1.
+- Then (facing mode 0): if `!(|90 - arc| >= 5)`, `!(Len(V) >= 3)`, `!(hd >= 3)` with `hd` the (x,z) distance P0 - Aw
+  (`m = max(|dz|, |dx|)`), and the facing mode's age > 0.5: set facing mode 2, `+0x6bc = 0x1289f384`,
+  Request(0x1289f384, 1).
+
+### 3.5 0x133c7e0 pitch category — verified
+
+`el = NegElev(+0x5bc) * -57.295776`; with the swing config `S` (0x107dd00): category 0 if `!(el >= S+0x128)`,
+1 if `!(el >= S+0x12c)`, else `el > S+0x130 ? 3 : 2`. When `+0x72f != 0xff` and it changes, message
+0x2a3eea0(0xbb51c20, hash, actor id) with hash 0xb0a6aa82 / 0xf0651261 / 0x1dfd3d84 / 0x32177c49 for 0..3.
+`+0x72f = category`.
 
 ## 4. Physics 0x1334640(this, vec3* outDisp, float dt) — 6461 bytes
+
+Sections 4 and 5 are ported in `port/swing/physics.cpp`, `arc.cpp`, `contact.cpp`, `steer.cpp`, `floor.cpp`
+(`swing_physics` end-to-end and `swing_shadow` at 0 mismatches). The function comments in `port/swing/*.h`
+are the checked summaries. Corrections to the text below, found while porting:
+
+- ContactDamp: with a contact the result is computed from `+0x598`, not from the `V` argument.
+- ModeAndDamping: the pull-back test uses the heading of `+0x598`; the rest reads `V`.
+- SteerToTangent: the `tilt` stack argument (`[rsp+0x30]`) is not read. Gravity: `h` is not read.
+- SwingFloor reads `P` after writing `out` (no aliasing at the Physics call site).
+- `Len2` is the scaled horizontal length (`m = max(|x|,|z|)`, `sqrt(z'^2 + x'^2) * m`), not a squared length;
+  the Physics test `Len2(TV) > 20` (0x1334e4b) uses it.
 
 ### 4.1 Before the loop (high unless noted)
 
@@ -372,7 +451,7 @@ Pull-back damping (only if `!+0x674 || +0x675`): `d = 0`; if `+0x460 > 0.01 && +
 +0x460`. `+0x6a0 = MoveTowards(+0x6a0, d, 5, dt)`. `base = (mode == 3) ? 0.02 : 0`; `k = (+0x6a0 ≥ 1e-4) ?
 (0.15 - base)*+0x6a0 + base : 0`. If mode == 3: `+0x69c += dt; c = Sat(+0x69c*0.1); e = sqrt(c)*c*0.12`
 else `e = 0`. `r = min(e + k, 1)`; if `r > 1e-4`: `V = SetLen(V, max(Len(V) - Len(V)*r*dt, 0))`.
-Mode meanings (low): 0 downswing, 1 upswing, 2 loop over the top (pole swing), 3 past the apex / release
+Mode meanings (low): 0 downswing, 1 upswing, 2 loop over the top (loop-de-loop, `+0x674`), 3 past the apex / release
 pending.
 
 ### 0x13374e0 TangentVel(this, out, &V, &P, bool clampDown, vec3* prevDir, vec3* pivot) — medium
@@ -673,7 +752,7 @@ interpretation.
 | +0x510 | vec3 | W | world attach B (previous frame) | 0x133b2b0 |
 | +0x51c | vec3 | W/R | simulation pivot (world) | loop step 10 |
 | +0x528 | vec3 | W | simulation pivot (local) | after loop |
-| +0x534 | vec3 | R/W | locked pivot for pole swing | 0x1335f80, 0x13374e0 |
+| +0x534 | vec3 | R/W | locked pivot during a loop-de-loop | 0x1335f80, 0x13374e0 |
 | +0x540 | u8 | W/R | "upswing reached" flag | 0x1332c90, 0x1335f80 |
 | +0x548, +0x54c, +0x550, +0x554, +0x558 | f32/u8 | R/W | engage boost target speed, target accel, current accel, accel rate, active | 0x13327d0 |
 | +0x55c | vec3 | R/W | look-ahead nudge velocity | 0x1331320 |
@@ -698,7 +777,7 @@ interpretation.
 | +0x634 | f32 | R | facing offset input (sent in message) | 0x1334140 |
 | +0x638 | f32 | W | camera turn factor (smoothed) | 0x1331c40 |
 | +0x63c/+0x640/+0x644/+0x64c/+0x650/+0x654/+0x658 | f32 | W | arc rate, prev rate, angular speed, arc, prev arc, tilt, first tilt | 0x133b2b0 |
-| +0x674, +0x675 | u8 | R/W | pole-swing active, loop completed | many |
+| +0x674, +0x675 | u8 | R/W | loop-de-loop active (TransitionData flag 0x200, SwingLoopPerk; `docs/re/abilities/loop-de-loop.md`), loop completed | many |
 | +0x678, +0x684, +0x688, +0x68c, +0x690, +0x694 | | R/W | steering target base dir, stick reference angle, stick-change metric, steer enable ramp, flick amount, delay | 0x1331c40 |
 | +0x698 | i32 | R/W | swing mode 0..3 | 0x1332c90 |
 | +0x69c, +0x6a0 | f32 | R/W | mode-3 timer, pull-back damping | 0x1332c90 |

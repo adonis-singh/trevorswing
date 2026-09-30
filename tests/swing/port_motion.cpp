@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <string>
 
 #include "compare.h"
 #include "motion.h"
@@ -156,11 +158,36 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker chk{"swing_motion"};
   ts::FieldStats st;
+  std::map<std::string, uint64_t> cover;
   for (auto& dir : ts::sessions(argc, argv)) {
     auto rec = ts::Recording::load(dir);
     auto cases = ts::motion_cases(rec);
     uint64_t before = chk.failed, n0 = chk.checked;
     for (auto& c : cases) {
+      {
+        const auto& a = *reinterpret_cast<const msm2::SwingDriver*>(c.drv.data());
+        const auto& b = *reinterpret_cast<const msm2::SwingDriver*>(c.drv_post.data());
+        auto tr = [&](const char* n, int x, int y) { cover[std::string(n) + " " + std::to_string(x) + "->" + std::to_string(y)]++; };
+        tr("mode", a.mode, b.mode);
+        tr("facing_mode", (int8_t)a.facing_mode.value, (int8_t)b.facing_mode.value);
+        tr("anim_stage", (int8_t)a.anim_stage.value, (int8_t)b.anim_stage.value);
+        tr("loop/loop_done", a.loop * 2 + a.loop_done, b.loop * 2 + b.loop_done);
+        cover["entry_blend < 1"] += 1.0f > a.entry_blend;
+        cover["f57c < 0"] += 0.0f > a.f57c;
+        cover["steep upswing flag"] += c.f110_post != 0;
+        cover["pitch_cat change"] += a.pitch_cat != 0xff && a.pitch_cat != b.pitch_cat;
+        cover["impact sent"] += !a.impact_sent && b.impact_sent;
+        cover["mover contact"] += reinterpret_cast<const msm2::MoverStandard*>(c.phys.mover.data())->contact != 0;
+        cover["platforms"] += c.phys.plat != 0;
+        cover["stick_turn"] += a.stick_turn != 0;
+        cover["pull back (input < 0)"] += b.input < 0.0f;
+        cover["far_below"] += b.far_below != 0;
+        if (a.anim_hash != b.anim_hash) {
+          char h[48];
+          std::snprintf(h, sizeof h, "anim_hash -> 0x%08x", b.anim_hash);
+          cover[h]++;
+        }
+      }
       ts::load_motion(c);
       auto& w = ts::physics_world();
       auto& mw = ts::motion_world();
@@ -210,5 +237,7 @@ int main(int argc, char** argv) {
                 (unsigned long long)(chk.checked - n0), (unsigned long long)(chk.failed - before));
   }
   st.print("swing_motion");
+  std::printf("coverage (calls):\n");
+  for (auto& [what, n] : cover) std::printf("  %-36s %llu\n", what.c_str(), (unsigned long long)n);
   return chk.report();
 }
