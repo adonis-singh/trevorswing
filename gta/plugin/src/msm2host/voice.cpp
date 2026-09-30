@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "natives.h"
+#include "world.h"
 
 namespace msm2host {
 
@@ -29,16 +30,6 @@ constexpr float kNearMissRange = 8.0f;
 constexpr float kNearMissGap = 1.0f;
 constexpr float kNearMissSpeed = 8.0f;
 constexpr float kNearMissCooldown = 5.0f;
-
-float boxGap(int veh, const float* p) {
-    Vector3 mn{}, mx{};
-    MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(veh), &mn, &mx);
-    Vector3 l = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(veh, p[0], p[1], p[2]);
-    float dx = std::fmax(0.0f, std::fmax(mn.x - l.x, l.x - mx.x));
-    float dy = std::fmax(0.0f, std::fmax(mn.y - l.y, l.y - mx.y));
-    float dz = std::fmax(0.0f, std::fmax(mn.z - l.z, l.z - mx.z));
-    return std::sqrt(dx * dx + dy * dy + dz * dz);
-}
 
 }  // namespace
 
@@ -126,7 +117,7 @@ void Voice::exited(int ped) {
 void Voice::nearMiss(int ped, const float* p, const float* v, float, const std::vector<int>& vehicles) {
     std::map<int, Pass> now;
     for (int veh : vehicles) {
-        float gap = boxGap(veh, p);
+        float gap = vehicleBoxGap(veh, p);
         if (gap > kNearMissRange) continue;
         Vector3 vv = ENTITY::GET_ENTITY_VELOCITY(veh);
         float rel = std::sqrt((v[0] - vv.x) * (v[0] - vv.x) + (v[1] - vv.y) * (v[1] - vv.y) + (v[2] - vv.z) * (v[2] - vv.z));

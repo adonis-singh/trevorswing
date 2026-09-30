@@ -8,6 +8,9 @@
 
 namespace msm2host {
 
+// Distance (m) from a GTA-space point to a vehicle's model bounding box, 0 inside it.
+float vehicleBoxGap(int vehicle, const float* pointGta);
+
 class GtaWorld final : public World {
 public:
     // Loads a .tsvol file (Windows path). Aborts through std::runtime_error on a malformed file or a

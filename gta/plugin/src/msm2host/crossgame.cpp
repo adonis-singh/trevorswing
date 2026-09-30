@@ -3,61 +3,54 @@
 #include <algorithm>
 
 #include "natives.h"
+#include "world.h"
 
 namespace msm2host {
 
 namespace {
 constexpr int kApplyTypeImpulse = 1;  // APPLY_FORCE_TYPE: FORCE 0, IMPULSE 1, EXTERNAL_FORCE 2, EXTERNAL_IMPULSE 3
 constexpr float kMinDv = 1.0f;         // m/s lost to a collision in one frame before it counts
-constexpr int kPendingFrames = 6;      // GTA reports the touch a few frames after the velocity drop
+constexpr float kContactGap = 0.6f;    // m from the ped origin to the vehicle box: the ped capsule touches it
 constexpr int kEpisodeGap = 10;        // frames without touching that end a contact episode
-// GTA stops the ped over two frames (about 8.5 then 5 m/s at 20 m/s) and then the traversal keeps pressing into
-// the vehicle, losing speed every frame. J is the loss of the first two frames, applied once GTA reports the touch
-// (it reports after the first or the second: J clustered at 680 and 1080 kg m/s, sessions cal1/cal2).
-constexpr int kImpactFrames = 2;
 }  // namespace
 
+// The impact is the first frame the ped loses kMinDv. J is the ped's momentum along the lost direction before it:
+// GTA stops the ped over one to three frames, reports the touch one or two frames late, and the loss summed up to
+// the report clustered at 680 and 1080 kg m/s for the same flight (sessions cal1/cal2; cal4 with two frames:
+// 505-970). The vehicle is the one the ped touches or is within kContactGap of on that frame.
 void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& vehicles) {
+    Vector3 pp = ENTITY::GET_ENTITY_COORDS(ped, true);
+    float pos[3] = {pp.x, pp.y, pp.z};
     if (episode_) {
-        if (ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, episode_)) episodeGap_ = 0;
-        else if (++episodeGap_ > kEpisodeGap) episode_ = 0;
+        if (ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, episode_) || vehicleBoxGap(episode_, pos) < kContactGap)
+            episodeGap_ = 0;
+        else if (++episodeGap_ > kEpisodeGap)
+            episode_ = 0;
     }
     GVec lost{cmdPrev.x - obs.x, cmdPrev.y - obs.y, cmdPrev.z - obs.z};
-    bool losing = length(toMsm2(lost)) >= kMinDv;
-    if (losing && lossFrames_ < kImpactFrames) {
-        pending_ = {pending_.x + lost.x * kHeroMass, pending_.y + lost.y * kHeroMass, pending_.z + lost.z * kHeroMass};
-        ++lossFrames_;
-        pendingAge_ = 0;
-    } else if (++pendingAge_ > kPendingFrames) {
-        pending_ = {};
-        target_ = 0;
-        lossFrames_ = 0;
-    }
-    if (pending_.x == 0 && pending_.y == 0 && pending_.z == 0) return;
-    if (!target_) {
-        for (int v : vehicles) {
-            if (!ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, v)) continue;
-            if (v == episode_) {  // one impulse per impact: resting or sliding against it afterwards adds none
-                pending_ = {};
-                lossFrames_ = 0;
-                return;
-            }
-            target_ = v;
+    float lostLen = length(toMsm2(lost));
+    if (lostLen < kMinDv) return;
+    GVec n{lost.x / lostLen, lost.y / lostLen, lost.z / lostLen};
+    float approach = cmdPrev.x * n.x + cmdPrev.y * n.y + cmdPrev.z * n.z;
+    if (approach <= 0) return;
+    int v = 0;
+    for (int veh : vehicles) {
+        if (ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, veh) || vehicleBoxGap(veh, pos) < kContactGap) {
+            v = veh;
             break;
         }
     }
-    if (!target_ || (losing && lossFrames_ < kImpactFrames)) return;
-    int v = target_;
-    Vector3 pp = ENTITY::GET_ENTITY_COORDS(ped, true);
+    if (!v || v == episode_) return;  // one impulse per impact: resting or sliding against it afterwards adds none
+    GVec j{n.x * approach * kHeroMass, n.y * approach * kHeroMass, n.z * approach * kHeroMass};
     Vector3 off = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, pp.x, pp.y, pp.z);
     off.x *= lever;
     off.y *= lever;
     off.z *= lever;
     // component 0, world-space impulse, entity-local offset, not scaled by mass, no audio, time-warp scaled
-    ENTITY::APPLY_FORCE_TO_ENTITY(v, kApplyTypeImpulse, pending_.x * gain, pending_.y * gain, pending_.z * gain,
-                                  off.x, off.y, off.z, 0, false, true, false, false, true);
+    ENTITY::APPLY_FORCE_TO_ENTITY(v, kApplyTypeImpulse, j.x * gain, j.y * gain, j.z * gain, off.x, off.y, off.z, 0,
+                                  false, true, false, false, true);
     if (back > 0) {
-        counter_ = {-pending_.x * gain * back, -pending_.y * gain * back, -pending_.z * gain * back};
+        counter_ = {-j.x * gain * back, -j.y * gain * back, -j.z * gain * back};
         counterOffset_ = {off.x, off.y, off.z};
         counterVehicle_ = v;
         counterIn_ = delay;
@@ -66,10 +59,7 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
     episode_ = v;
     episodeGap_ = 0;
     lastVehicle = v;
-    lastImpulse = pending_;
-    pending_ = {};
-    target_ = 0;
-    lossFrames_ = 0;
+    lastImpulse = j;
 }
 
 void CrossGame::frame() {

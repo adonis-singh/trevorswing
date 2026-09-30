@@ -1,11 +1,11 @@
 // Cross-game contact rules (docs/cross-game.md) that need host code.
 //
 // GTA's physics does not pass momentum from the velocity-driven traversal ped to a vehicle it hits (measured:
-// the ped stops, the car stays at rest). So the momentum the ped loses to GTA's collisions,
-// kHeroMass * (velocity set last frame - velocity after collision), summed over the first two frames of the
-// impact, goes to the vehicle GTA reports touching as a GTA physics impulse at the ped's position (times
-// kImpulseGain), once per contact episode; GTA's vehicle physics does the rest. Peds (GTA ragdolls them itself),
-// attachments, shocking events and the wanted level need no host code.
+// the ped stops, the car stays at rest). So on the first frame of an impact, the ped's momentum along the velocity
+// it lost, kHeroMass * (velocity set last frame . lost direction), goes to the vehicle it touches as a GTA physics
+// impulse at the ped's position (times kImpulseGain, shaped below), once per contact episode; GTA's vehicle
+// physics does the rest. Peds (GTA ragdolls them itself), attachments, shocking events and the wanted level need
+// no host code.
 #pragma once
 #include <vector>
 
@@ -27,13 +27,7 @@ public:
     void tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& vehicles);
     // Every host frame, traversal active or not: the counter-impulse of the jolt.
     void frame();
-    void reset() {
-        pending_ = {};
-        pendingAge_ = 0;
-        episode_ = 0;
-        target_ = 0;
-        lossFrames_ = 0;
-    }
+    void reset() { episode_ = 0; }
 
     // Jolt shape: impulse gain * J at the touch, then -back * gain * J `delay` frames later at the same point;
     // the point is the ped's position in the vehicle frame times `lever` (0 = the vehicle origin).
@@ -45,13 +39,9 @@ public:
     GVec lastImpulse{};
 
 private:
-    GVec pending_{};  // momentum lost to collisions, not yet handed to a vehicle
-    int pendingAge_ = 0;
     GVec counter_{}, counterOffset_{};
     int counterVehicle_ = 0, counterIn_ = -1;
     int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)
-    int target_ = 0;                    // vehicle touched during the current impact
-    int lossFrames_ = 0;                // frames of the current impact summed into pending_
 };
 
 }  // namespace msm2host

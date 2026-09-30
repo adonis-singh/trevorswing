@@ -13,6 +13,16 @@
 
 namespace msm2host {
 
+float vehicleBoxGap(int veh, const float* p) {
+    Vector3 mn{}, mx{};
+    MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(veh), &mn, &mx);
+    Vector3 l = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(veh, p[0], p[1], p[2]);
+    float dx = std::fmax(0.0f, std::fmax(mn.x - l.x, l.x - mx.x));
+    float dy = std::fmax(0.0f, std::fmax(mn.y - l.y, l.y - mx.y));
+    float dz = std::fmax(0.0f, std::fmax(mn.z - l.z, l.z - mx.z));
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
 namespace {
 
 GVec g(const Vector3& v) { return {v.x, v.y, v.z}; }
