@@ -148,3 +148,12 @@
   wall-crawled (78 swing frames). The hang pad now starts like swing_jump_chain (camera turn, short swings
   with swing jumps for height) before three 20 s released-stick swings; recording dev/port-swing-hang3
   (data/scratch/rec10.log).
+
+## 2026-10-01 00:05 — New test set (testset.new, union spec), first 9 sessions
+
+- All 0 mismatches. swing_physics / swing_motion: abilities_ground 136052 / 137858 checks (301 calls),
+  corners_turns 633704 / 642141 (1402), fall_rt100 9492 / 9618 (21), fall_rt130 18984 / 19236 (42),
+  fall_rt170 43844 / 44428 (97), falls_landings 48816 / 49464 (108), high_swings 373804 / 378782 (827),
+  hitches 421264 / 426868 (932), low_swings 357080 / 361821 (790).
+- swing_motion_oracle, swing_motion_shadow, swing_motion_variants, swing_physics_oracle also 0 mismatches on
+  all 9 (e.g. corners_turns 663146, 1323488, 10054670, 633704 checks).
