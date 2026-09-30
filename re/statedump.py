@@ -7,6 +7,7 @@
   python3 re/statedump.py scopes <regex>          # functions referencing matching strings (profiler scopes)
   python3 re/statedump.py tree <rva> [...]        # direct-call tree of own code, shared functions not expanded
   python3 re/statedump.py slotcallers <off> [...]  # functions calling HeroTransitionManager slot at byte offset
+  python3 re/statedump.py ability <HeroStateX|rva>... [-x <HeroStateY|rva>...]  # union closure, minus code reachable from -x
 
 For each class of a state: ClassInfo (update phases +0x00/+0x10/+0x18/+0x20/+0x28, instance size +0x78,
 parent +0x80), the instance functions called by each batch updater, every vtable slot that differs from
@@ -328,6 +329,43 @@ def cmd_state(names):
         print()
 
 
+def state_roots(name):
+    """Phase-batch instance functions and overridden vtable slots of one state class."""
+    _, fields = classinfo_fields(name)
+    roots = []
+    for off in PHASES:
+        v = fields.get(off)
+        if isinstance(v, int):
+            roots += [t for t in dict.fromkeys(all_callees(v)) if fanin().get(t, 0) < LIB_FANIN]
+    r = rt().get(name)
+    if r:
+        pr = parent_vt(r)
+        pslots = rtti.vtable(pr["vt"], pr["nslots"]) if pr else []
+        for s, fn in enumerate(rtti.vtable(r["vt"], r["nslots"])):
+            if (s < len(pslots) and pslots[s] == fn) or s in (0, 1, 2, 5, 9, 10):
+                continue
+            roots.append(fn)
+    return roots
+
+
+def ability_roots(items):
+    roots = []
+    for it in items:
+        if it.startswith("HeroState"):
+            roots += state_roots(it) + state_roots(it + "Local")
+        else:
+            roots.append(int(it, 16))
+    return roots
+
+
+def cmd_ability(argv):
+    """ability <item>... [-x <item>...]: union closure of state classes (processor + Local) and RVAs,
+    not entering code reachable from the -x items."""
+    inc, exc = (argv[:argv.index("-x")], argv[argv.index("-x") + 1:]) if "-x" in argv else (argv, [])
+    stop, _ = closure(ability_roots(exc)) if exc else (set(), set())
+    print(size_line(ability_roots(inc), stop))
+
+
 def cmd_into(name):
     ci, _ = classinfo_fields(name)
     print(f"{name} ClassInfo 0x{ci:x}")
@@ -395,7 +433,9 @@ def cmd_slotcallers(off):
 
 
 def main(argv):
-    if argv[0] == "slotcallers":
+    if argv[0] == "ability":
+        cmd_ability(argv[1:])
+    elif argv[0] == "slotcallers":
         for a in argv[1:]:
             off = int(a, 16)
             r = htm_rows()[off]
