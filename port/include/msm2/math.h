@@ -1,0 +1,131 @@
+// Shared math for the MSM2 traversal port. Every function reproduces the original bit for bit:
+// same float/double precision, same operation order, same select/blend semantics, true divisions,
+// no FMA. RVAs refer to Spider-Man2.exe v1.131.0.0 (image base 0x140000000). Notes: docs/re/math.md.
+//
+// The game runs these with MXCSR FTZ|DAZ (ts::set_game_mxcsr()); results depend on it.
+//
+// Pointer arguments of the original (out pointer first, then inputs) become return values and const
+// references here; argument order is otherwise the original's. Vec3 is 12 bytes (x, y, z), Y up.
+#pragma once
+#include <cstdint>
+
+namespace msm2 {
+
+struct Vec3 {
+  float x, y, z;
+};
+struct Vec4 {
+  float x, y, z, w;
+};
+struct Quat {
+  float x, y, z, w;
+};
+// 3x3 rotation, three rows of 3 floats (36 bytes, 12-byte row stride). Row vectors: v' = v*M.
+struct Mat3 {
+  Vec3 r[3];
+};
+// World transform: row-major 4x4 floats, rows X/Y/Z basis then translation at +0x30.
+struct Mat4 {
+  Vec4 r[4];
+};
+static_assert(sizeof(Vec3) == 12 && sizeof(Quat) == 16 && sizeof(Mat3) == 36 && sizeof(Mat4) == 64);
+
+// Component-wise ops (each a single rounded float op, so order-independent).
+inline Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline Vec3 operator-(Vec3 a) { return {-a.x, -a.y, -a.z}; }  // vxorps sign flip
+inline Vec3 operator*(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+inline Vec3 operator*(float s, Vec3 a) { return {s * a.x, s * a.y, s * a.z}; }
+
+// ---- SSE primitive semantics ----------------------------------------------------------------------
+// vmaxss a,b / vminss a,b: returns b when either is NaN or both are zero.
+inline float fmax_sse(float a, float b) { return a > b ? a : b; }
+inline float fmin_sse(float a, float b) { return a < b ? a : b; }
+inline double dmax_sse(double a, double b) { return a > b ? a : b; }
+inline double dmin_sse(double a, double b) { return a < b ? a : b; }
+// vandps with 0x7fffffff.
+inline float fabs_bits(float x) {
+  uint32_t u = __builtin_bit_cast(uint32_t, x) & 0x7fffffffu;
+  return __builtin_bit_cast(float, u);
+}
+
+// Sat(x) = vminss(vmaxss(x, 0), 1). Inline idiom (no function in the binary).
+inline float Sat(float x) { return fmin_sse(fmax_sse(x, 0.0f), 1.0f); }
+
+// WrapPi(a) = a - floor(a*0.15915494 + 0.5)*6.2831855 (vroundss mode 1). Inline idiom (0x1331ccc, ...).
+float WrapPi(float a);
+
+// ---- lengths and normalisation --------------------------------------------------------------------
+// 0x4c1700 RobustLength: m = max(max(|z|,|y|),|x|); s = 1/m; r = sqrt(((s*y)^2 + (s*x)^2) + (s*z)^2)*m;
+// returns 0 < m ? r : 0.
+float Len(const Vec3& v);
+// Inline (x,z) robust length as in 0x4c15d0: m = max(|x|,|z|); sqrt((s*z)^2 + (s*x)^2)*m; 0 < m ? r : 0.
+float Len2(const Vec3& v);
+// 0x42a120 Distance: Len(a - b), same order as Len.
+float Dist(const Vec3& a, const Vec3& b);
+// 0x38a3d0 Normalize: if max abs component > 0: v *= 1/m; v *= 1/sqrt((y^2 + x^2) + z^2); else v unchanged.
+Vec3 Norm(const Vec3& v);
+// Inline SetLen idiom: q = (x*x + y*y) + z*z; q < 1e-15 ? (L,0,0) : v*(L/sqrt(q)). Inline sites may use a
+// different sum order; check per site.
+Vec3 SetLen(const Vec3& v, float L);
+// Inline Proj idiom: q = (d.x*d.x + d.y*d.y) + d.z*d.z; s = |q| > 1e-15 ? ((v.x*d.x + v.y*d.y) + v.z*d.z)/q : 0;
+// returns d*s. Inline sites may use a different sum order or multiply by 1/q; check per site.
+Vec3 Proj(const Vec3& v, const Vec3& d);
+// 0x3128bc0: index of the smallest |component| (0 x, 1 y, 2 z) with the original's tie/NaN behaviour.
+int SmallestAxis(const Vec3& v);
+
+// ---- scalar helpers -------------------------------------------------------------------------------
+// 0x424bc0 LinearStep(x, a, b): |b-a| > 1e-4 ? Sat((x-a)/(b-a)) : (x < a ? 0 : (a < x ? 1 : 0.5)).
+float Ramp(float x, float a, float b);
+// 0x3113c10: d = b-a; a + sign(d)*min(|d|, rate*dt), sign/abs by blend on 0 <= d.
+float MoveTowards(float a, float b, float rate, float dt);
+// 0x3113f10: d = b-a; l = Len(d); k = (l != 0) ? min(rate*dt, l)/l : 0; returns d*k + a.
+Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt);
+// 0x3113120: f = crt_expf(c*dt); returns (1-f)*tgt + f*cur.
+float ExpDecay(float cur, float tgt, float c, float dt);
+// 0x3113210 critically-damped style spring (see docs/re/math.md). Updates *vel.
+float SpringStep(float cur, float tgt, float* vel, float c1, float c2, float maxRate, float dt);
+
+// ---- rotations ------------------------------------------------------------------------------------
+// 0x311e450 QuatToMatrix.
+Mat3 QuatToMat(const Quat& q);
+// 0x31235c0: (s,c) = SinCos(ang*0.5); l = Len(axis); k = 0 < l ? s/l : 0; quat (axis*k, c).
+Quat AxisAngle(const Vec3& axis, float ang);
+// 0x31297d0: v*QuatToMat(q) as row vector: out.x = (v.x*R0 + v.y*R3) + v.z*R6, ...
+Vec3 Rotate(const Vec3& v, const Quat& q);
+// 0x3113520 RotateToward: rotates unit `from` toward unit `to` with SpringStep on the angle. Updates *angVel.
+Vec3 RotToward(const Vec3& from, const Vec3& to, float* angVel, float c1, float c2, float maxRate, float dt);
+// 0x3129a20: slerp with length interpolation.
+Vec3 Slerp(const Vec3& a, const Vec3& b, float t);
+// 0x3129880: slerp of directions.
+Vec3 SlerpDir(const Vec3& a, const Vec3& b, float t);
+// 0x3128980: L*(sin(yaw)cos(pitch), sin(pitch), cos(yaw)cos(pitch)) via SinCos.
+Vec3 FromYawPitch(float yaw, float pitch, float L);
+// 0x3128d00: same as FromYawPitch with the length first.
+Vec3 FromLenYawPitch(float L, float yaw, float pitch);
+// 0x311d2f0 BasisFromDirection(dir, up): rows r0 side, r1 up, r2 = Norm(dir).
+Mat3 BasisFromDir(const Vec3& dir, const Vec3& up);
+
+// ---- angles ---------------------------------------------------------------------------------------
+// 0x4c15d0: -Atan2(v.y, Len2(v)) (radians, positive when v points down).
+float NegElev(const Vec3& v);
+// 0x31272c0: Acos(vminss(vmaxss((a.y*b.y + a.x*b.x) + a.z*b.z, -1), 1)).
+float AngleBetween(const Vec3& a, const Vec3& b);
+
+// ---- engine trig (double-precision polynomials, results rounded to float) -------------------------
+float Atan2(float y, float x);             // 0x3126910
+float Acos(float x);                       // 0x3126590
+void SinCos(float* s, float* c, float x);  // 0x3126ed0 (sine to the first pointer)
+float Sin(float x);                        // 0x3127090
+float Cos(float x);                        // 0x3126af0
+
+// ---- CRT math: Wine builtin ucrtbase.dll (GE-Proton 11-3), src-wine/dlls/msvcrt/math.c ------------
+float crt_expf(float x);
+double crt_exp(double x);
+double crt_pow(double x, double y);
+float crt_powf(float x, float y);
+float crt_cosf(float x);
+float crt_sinf(float x);
+float crt_tanf(float x);
+
+}  // namespace msm2
