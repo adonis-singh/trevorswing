@@ -415,6 +415,193 @@ static_assert(sizeof(FollowModCtx) == 0xd0);
 static_assert(offsetof(FollowModCtx, camobj) == 0x0);
 static_assert(offsetof(FollowModCtx, out) == 0x8);
 static_assert(offsetof(FollowModCtx, in) == 0x6c);
+
+struct FollowModTF {  // 0x2c8 bytes
+  uint64_t vt;  // +0x0 vtable
+  uint8_t pad_8[0x8];
+  uint64_t target_ref;  // +0x10 holder of the target object (Follower reads [[+0x10]]+0x20)
+  uint8_t pad_18[0x30];
+  int32_t priority;  // +0x48 sort key of 0x999ae0
+  uint8_t pad_4c[0x14];
+  Vec3 vel_dir;  // +0x60 Follower: Normalize(average hero velocity)
+  uint8_t pad_6c[0x88];
+  float yaw_target;  // +0xf4 rad; 1e30 = none
+  float pitch_target;  // +0xf8 rad
+  uint8_t pad_fc[0x8];
+  float speed;  // +0x104 turn speed toward the target
+  float accel;  // +0x108
+  float decel;  // +0x10c
+  float speed_cur;  // +0x110 copies used by 0x9af8d0
+  float accel_cur;  // +0x114
+  float decel_cur;  // +0x118
+  float vel_yaw;  // +0x11c angular speed toward the target
+  float vel_pitch;  // +0x120
+  float f124;  // +0x124 reset to 1e30 by vf 0x98
+  float f128;  // +0x128
+  uint8_t pad_12c[0x34];
+  float min_active;  // +0x160 game time since +0x164 needed before acting
+  float start_time;  // +0x164 game time
+  float fade_time;  // +0x168 vf 0x60
+  uint8_t pad_16c[0x8];
+  float timer;  // +0x174
+  uint8_t pad_178[0x8];
+  float f180;  // +0x180 chooses 0x9b0010 (> 0.0001) or 0x9af8d0
+  uint8_t pad_184[0x24];
+  float input_time;  // +0x1a8 time the stick has been held
+  float breakout_time;  // +0x1ac
+  float complete_time;  // +0x1b0
+  float complete_acc;  // +0x1b4
+  uint8_t pad_1b8[0x1];
+  uint8_t destroy_on_input;  // +0x1b9
+  uint8_t f1ba;  // +0x1ba
+  uint8_t destroy_on_complete;  // +0x1bb
+  uint8_t f1bc;  // +0x1bc
+  uint8_t pad_1bd[0x2];
+  uint8_t loading;  // +0x1bf GameLoadSystem vf17 result, sets ctx flag bit 0
+  uint8_t complete;  // +0x1c0
+  uint8_t pad_1c1[0x1];
+  uint8_t moved;  // +0x1c2 result of 0x9af8d0/0x9b0010
+  uint8_t pad_1c3[0x105];
+};
+static_assert(sizeof(FollowModTF) == 0x2c8);
+static_assert(offsetof(FollowModTF, vt) == 0x0);
+static_assert(offsetof(FollowModTF, target_ref) == 0x10);
+static_assert(offsetof(FollowModTF, priority) == 0x48);
+static_assert(offsetof(FollowModTF, vel_dir) == 0x60);
+static_assert(offsetof(FollowModTF, yaw_target) == 0xf4);
+static_assert(offsetof(FollowModTF, pitch_target) == 0xf8);
+static_assert(offsetof(FollowModTF, speed) == 0x104);
+static_assert(offsetof(FollowModTF, accel) == 0x108);
+static_assert(offsetof(FollowModTF, decel) == 0x10c);
+static_assert(offsetof(FollowModTF, speed_cur) == 0x110);
+static_assert(offsetof(FollowModTF, accel_cur) == 0x114);
+static_assert(offsetof(FollowModTF, decel_cur) == 0x118);
+static_assert(offsetof(FollowModTF, vel_yaw) == 0x11c);
+static_assert(offsetof(FollowModTF, vel_pitch) == 0x120);
+static_assert(offsetof(FollowModTF, f124) == 0x124);
+static_assert(offsetof(FollowModTF, f128) == 0x128);
+static_assert(offsetof(FollowModTF, min_active) == 0x160);
+static_assert(offsetof(FollowModTF, start_time) == 0x164);
+static_assert(offsetof(FollowModTF, fade_time) == 0x168);
+static_assert(offsetof(FollowModTF, timer) == 0x174);
+static_assert(offsetof(FollowModTF, f180) == 0x180);
+static_assert(offsetof(FollowModTF, input_time) == 0x1a8);
+static_assert(offsetof(FollowModTF, breakout_time) == 0x1ac);
+static_assert(offsetof(FollowModTF, complete_time) == 0x1b0);
+static_assert(offsetof(FollowModTF, complete_acc) == 0x1b4);
+static_assert(offsetof(FollowModTF, destroy_on_input) == 0x1b9);
+static_assert(offsetof(FollowModTF, f1ba) == 0x1ba);
+static_assert(offsetof(FollowModTF, destroy_on_complete) == 0x1bb);
+static_assert(offsetof(FollowModTF, f1bc) == 0x1bc);
+static_assert(offsetof(FollowModTF, loading) == 0x1bf);
+static_assert(offsetof(FollowModTF, complete) == 0x1c0);
+static_assert(offsetof(FollowModTF, moved) == 0x1c2);
+
+struct FollowModFollower {  // 0x510 bytes
+  FollowModTF tf;  // +0x0
+  Vec3 vel_ring[0x20];  // +0x2c8 hero velocity history (0x9ac0d0)
+  int32_t vel_idx;  // +0x448
+  float roll_src;  // +0x44c 0x9abdf0
+  float yaw_offset;  // +0x450 deg, added to the target yaw
+  float yaw_offset_vel;  // +0x454
+  float roll_gain;  // +0x458
+  float roll_time;  // +0x45c
+  float follow_t;  // +0x460 0..1 follow strength
+  float follow_time;  // +0x464
+  float pitch_override;  // +0x468 deg; 1e30 = none
+  float speed_override;  // +0x46c 1e30 = none
+  float accel_override;  // +0x470
+  float decel_override;  // +0x474
+  uint8_t pad_478[0x4];
+  float default_pitch;  // +0x47c deg
+  float post_input_delay;  // +0x480
+  float post_input_ramp;  // +0x484
+  float speed_trigger;  // +0x488
+  float lookahead_linear;  // +0x48c
+  float lookahead_angular;  // +0x490
+  float lookahead_blend;  // +0x494
+  float angle_min;  // +0x498 deg
+  float angle_mid;  // +0x49c
+  float angle_max;  // +0x4a0
+  float speed_tab[0x3];  // +0x4a4
+  float rate;  // +0x4b0
+  float rate_tab[0x3];  // +0x4b4
+  float accel_tab[0x3];  // +0x4c0
+  float decel_tab[0x3];  // +0x4cc
+  float max_turn_speed;  // +0x4d8
+  float min_reverse_angle;  // +0x4dc
+  float min_yaw_diff;  // +0x4e0
+  float pitch_window_up;  // +0x4e4 deg
+  float pitch_window_down;  // +0x4e8 deg
+  uint8_t pad_4ec[0x4];
+  float pitch_hi;  // +0x4f0 rad
+  float pitch_lo;  // +0x4f4 rad
+  float input_time;  // +0x4f8 game time of the last stick input
+  float block_until;  // +0x4fc
+  float resume_time;  // +0x500
+  uint8_t use_ctx_up;  // +0x504 up vector from ctx basis row 1 instead of the camera object
+  uint8_t enabled;  // +0x505
+  uint8_t pad_506[0xa];
+};
+static_assert(sizeof(FollowModFollower) == 0x510);
+static_assert(offsetof(FollowModFollower, tf) == 0x0);
+static_assert(offsetof(FollowModFollower, vel_ring) == 0x2c8);
+static_assert(offsetof(FollowModFollower, vel_idx) == 0x448);
+static_assert(offsetof(FollowModFollower, roll_src) == 0x44c);
+static_assert(offsetof(FollowModFollower, yaw_offset) == 0x450);
+static_assert(offsetof(FollowModFollower, yaw_offset_vel) == 0x454);
+static_assert(offsetof(FollowModFollower, roll_gain) == 0x458);
+static_assert(offsetof(FollowModFollower, roll_time) == 0x45c);
+static_assert(offsetof(FollowModFollower, follow_t) == 0x460);
+static_assert(offsetof(FollowModFollower, follow_time) == 0x464);
+static_assert(offsetof(FollowModFollower, pitch_override) == 0x468);
+static_assert(offsetof(FollowModFollower, speed_override) == 0x46c);
+static_assert(offsetof(FollowModFollower, accel_override) == 0x470);
+static_assert(offsetof(FollowModFollower, decel_override) == 0x474);
+static_assert(offsetof(FollowModFollower, default_pitch) == 0x47c);
+static_assert(offsetof(FollowModFollower, post_input_delay) == 0x480);
+static_assert(offsetof(FollowModFollower, post_input_ramp) == 0x484);
+static_assert(offsetof(FollowModFollower, speed_trigger) == 0x488);
+static_assert(offsetof(FollowModFollower, lookahead_linear) == 0x48c);
+static_assert(offsetof(FollowModFollower, lookahead_angular) == 0x490);
+static_assert(offsetof(FollowModFollower, lookahead_blend) == 0x494);
+static_assert(offsetof(FollowModFollower, angle_min) == 0x498);
+static_assert(offsetof(FollowModFollower, angle_mid) == 0x49c);
+static_assert(offsetof(FollowModFollower, angle_max) == 0x4a0);
+static_assert(offsetof(FollowModFollower, speed_tab) == 0x4a4);
+static_assert(offsetof(FollowModFollower, rate) == 0x4b0);
+static_assert(offsetof(FollowModFollower, rate_tab) == 0x4b4);
+static_assert(offsetof(FollowModFollower, accel_tab) == 0x4c0);
+static_assert(offsetof(FollowModFollower, decel_tab) == 0x4cc);
+static_assert(offsetof(FollowModFollower, max_turn_speed) == 0x4d8);
+static_assert(offsetof(FollowModFollower, min_reverse_angle) == 0x4dc);
+static_assert(offsetof(FollowModFollower, min_yaw_diff) == 0x4e0);
+static_assert(offsetof(FollowModFollower, pitch_window_up) == 0x4e4);
+static_assert(offsetof(FollowModFollower, pitch_window_down) == 0x4e8);
+static_assert(offsetof(FollowModFollower, pitch_hi) == 0x4f0);
+static_assert(offsetof(FollowModFollower, pitch_lo) == 0x4f4);
+static_assert(offsetof(FollowModFollower, input_time) == 0x4f8);
+static_assert(offsetof(FollowModFollower, block_until) == 0x4fc);
+static_assert(offsetof(FollowModFollower, resume_time) == 0x500);
+static_assert(offsetof(FollowModFollower, use_ctx_up) == 0x504);
+static_assert(offsetof(FollowModFollower, enabled) == 0x505);
+
+struct FollowModSettle {  // 0x2e0 bytes
+  FollowModTF tf;  // +0x0
+  int32_t mode;  // +0x2c8
+  float start;  // +0x2cc game time
+  float block_until;  // +0x2d0
+  float delay;  // +0x2d4
+  float moving_time;  // +0x2d8
+  uint8_t pad_2dc[0x4];
+};
+static_assert(sizeof(FollowModSettle) == 0x2e0);
+static_assert(offsetof(FollowModSettle, tf) == 0x0);
+static_assert(offsetof(FollowModSettle, mode) == 0x2c8);
+static_assert(offsetof(FollowModSettle, start) == 0x2cc);
+static_assert(offsetof(FollowModSettle, block_until) == 0x2d0);
+static_assert(offsetof(FollowModSettle, delay) == 0x2d4);
+static_assert(offsetof(FollowModSettle, moving_time) == 0x2d8);
 #pragma pack(pop)
 
 }  // namespace msm2::camera

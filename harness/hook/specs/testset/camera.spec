@@ -176,6 +176,7 @@ hook mod_follower 9aa660
   pre  ctx rdx 0xd0
   post mod @rcx 0x510
   post ctx @rdx 0xd0
+  post regs
 hook fol_state 9aa7a6
   pre  regs
 hook fol_vel 9aa87f
@@ -195,6 +196,7 @@ hook mod_tfacing 9ad3c0
   pre  ctx rdx 0xd0
   post mod @rcx 0x2e0
   post ctx @rdx 0xd0
+  post regs
 hook tf_gls 9ad444
   pre  regs
 hook mod_tf_target 9ae260
@@ -225,6 +227,7 @@ hook mod_tsettle 9b0430
   pre  ctx rdx 0xd0
   post mod @rcx 0x2e0
   post ctx @rdx 0xd0
+  post regs
 # HeroCameraManager batch C: copies the camera component's world matrix into cm+0x1c0 (final pose).
 hook cam_final 105a760
   post mat [@rcx]+0x1c0 64

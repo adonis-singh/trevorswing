@@ -207,10 +207,100 @@ FOLLOWMODCTX = (0xd0, [
     (0x6c, "FollowModView", "in", "input copy"),
 ])
 
+# Camera2::FollowModifierTargetFacing (vf 0x50 0x9ad3c0), the base of the Follower and TargetSettle modifiers.
+FOLLOWMODTF = (0x2c8, [
+    (0x00, "u64", "vt", "vtable"),
+    (0x10, "u64", "target_ref", "holder of the target object (Follower reads [[+0x10]]+0x20)"),
+    (0x48, "i32", "priority", "sort key of 0x999ae0"),
+    (0x60, "Vec3", "vel_dir", "Follower: Normalize(average hero velocity)"),
+    (0xf4, "f32", "yaw_target", "rad; 1e30 = none"),
+    (0xf8, "f32", "pitch_target", "rad"),
+    (0x104, "f32", "speed", "turn speed toward the target"),
+    (0x108, "f32", "accel", ""),
+    (0x10c, "f32", "decel", ""),
+    (0x110, "f32", "speed_cur", "copies used by 0x9af8d0"),
+    (0x114, "f32", "accel_cur", ""),
+    (0x118, "f32", "decel_cur", ""),
+    (0x11c, "f32", "vel_yaw", "angular speed toward the target"),
+    (0x120, "f32", "vel_pitch", ""),
+    (0x124, "f32", "f124", "reset to 1e30 by vf 0x98"),
+    (0x128, "f32", "f128", ""),
+    (0x160, "f32", "min_active", "game time since +0x164 needed before acting"),
+    (0x164, "f32", "start_time", "game time"),
+    (0x168, "f32", "fade_time", "vf 0x60"),
+    (0x174, "f32", "timer", ""),
+    (0x180, "f32", "f180", "chooses 0x9b0010 (> 0.0001) or 0x9af8d0"),
+    (0x1a8, "f32", "input_time", "time the stick has been held"),
+    (0x1ac, "f32", "breakout_time", ""),
+    (0x1b0, "f32", "complete_time", ""),
+    (0x1b4, "f32", "complete_acc", ""),
+    (0x1b9, "u8", "destroy_on_input", ""),
+    (0x1ba, "u8", "f1ba", ""),
+    (0x1bb, "u8", "destroy_on_complete", ""),
+    (0x1bc, "u8", "f1bc", ""),
+    (0x1bf, "u8", "loading", "GameLoadSystem vf17 result, sets ctx flag bit 0"),
+    (0x1c0, "u8", "complete", ""),
+    (0x1c2, "u8", "moved", "result of 0x9af8d0/0x9b0010"),
+])
+# Camera2::FollowModifierFollower (vf 0x50 0x9aa660): velocity follow.
+FOLLOWMODFOLLOWER = (0x510, [
+    (0x000, "FollowModTF", "tf", ""),
+    (0x2c8, "Vec3[32]", "vel_ring", "hero velocity history (0x9ac0d0)"),
+    (0x448, "i32", "vel_idx", ""),
+    (0x44c, "f32", "roll_src", "0x9abdf0"),
+    (0x450, "f32", "yaw_offset", "deg, added to the target yaw"),
+    (0x454, "f32", "yaw_offset_vel", ""),
+    (0x458, "f32", "roll_gain", ""),
+    (0x45c, "f32", "roll_time", ""),
+    (0x460, "f32", "follow_t", "0..1 follow strength"),
+    (0x464, "f32", "follow_time", ""),
+    (0x468, "f32", "pitch_override", "deg; 1e30 = none"),
+    (0x46c, "f32", "speed_override", "1e30 = none"),
+    (0x470, "f32", "accel_override", ""),
+    (0x474, "f32", "decel_override", ""),
+    (0x47c, "f32", "default_pitch", "deg"),
+    (0x480, "f32", "post_input_delay", ""),
+    (0x484, "f32", "post_input_ramp", ""),
+    (0x488, "f32", "speed_trigger", ""),
+    (0x48c, "f32", "lookahead_linear", ""),
+    (0x490, "f32", "lookahead_angular", ""),
+    (0x494, "f32", "lookahead_blend", ""),
+    (0x498, "f32", "angle_min", "deg"),
+    (0x49c, "f32", "angle_mid", ""),
+    (0x4a0, "f32", "angle_max", ""),
+    (0x4a4, "f32[3]", "speed_tab", ""),
+    (0x4b0, "f32", "rate", ""),
+    (0x4b4, "f32[3]", "rate_tab", ""),
+    (0x4c0, "f32[3]", "accel_tab", ""),
+    (0x4cc, "f32[3]", "decel_tab", ""),
+    (0x4d8, "f32", "max_turn_speed", ""),
+    (0x4dc, "f32", "min_reverse_angle", ""),
+    (0x4e0, "f32", "min_yaw_diff", ""),
+    (0x4e4, "f32", "pitch_window_up", "deg"),
+    (0x4e8, "f32", "pitch_window_down", "deg"),
+    (0x4f0, "f32", "pitch_hi", "rad"),
+    (0x4f4, "f32", "pitch_lo", "rad"),
+    (0x4f8, "f32", "input_time", "game time of the last stick input"),
+    (0x4fc, "f32", "block_until", ""),
+    (0x500, "f32", "resume_time", ""),
+    (0x504, "u8", "use_ctx_up", "up vector from ctx basis row 1 instead of the camera object"),
+    (0x505, "u8", "enabled", ""),
+])
+# Camera2::FollowModifierTargetSettle (vf 0x50 0x9b0430).
+FOLLOWMODSETTLE = (0x2e0, [
+    (0x000, "FollowModTF", "tf", ""),
+    (0x2c8, "i32", "mode", ""),
+    (0x2cc, "f32", "start", "game time"),
+    (0x2d0, "f32", "block_until", ""),
+    (0x2d4, "f32", "delay", ""),
+    (0x2d8, "f32", "moving_time", ""),
+])
+
 STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER, "FollowModView": FOLLOWMODVIEW,
-           "FollowModCtx": FOLLOWMODCTX}
-SIZES = {"CameraStickConfig": 0xd0, "FollowModView": 0x64, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
-CTYPES = {"CameraStickConfig": "CameraStickConfig", "FollowModView": "FollowModView", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
+           "FollowModCtx": FOLLOWMODCTX, "FollowModTF": FOLLOWMODTF,
+           "FollowModFollower": FOLLOWMODFOLLOWER, "FollowModSettle": FOLLOWMODSETTLE}
+SIZES = {"CameraStickConfig": 0xd0, "FollowModView": 0x64, "FollowModTF": 0x2c8, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
+CTYPES = {"CameraStickConfig": "CameraStickConfig", "FollowModView": "FollowModView", "FollowModTF": "FollowModTF", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
           "Vec3": "Vec3", "Mat4": "Mat4"}
 
 

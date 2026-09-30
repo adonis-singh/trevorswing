@@ -131,6 +131,24 @@ FollowModView FollowCameraMover_ModView(const FollowCameraMover& mv, const Vec3&
 void FollowCameraMover_Modifiers(FollowCameraMover& mv, float tx, float ty, float dt, const FollowModsGame& g,
                                  FollowModifier* const* mods, int n);
 
+// Game queries made by FollowModifierFollower vf 0x50 (0x9aa660).
+struct FollowerGame {
+  uint8_t state;  // 0x3603d40 (2 disables the modifier)
+  bool cmp_on;    // component vf 0x60 in 0x9abdf0, only queried while roll_src != 0
+  double time;    // game time 0x14c10e6e0
+  Vec3 vel;       // camera object vf 0x68 (target velocity)
+  Vec3 up;        // row 1 of camera object vf 0x58, read when !use_ctx_up
+  Mat4 cam;       // camera object vf 0x58, read on the look-ahead path
+  Vec4 tgt[2];    // target object +0x20 (facing) and +0x30 (position), look-ahead path only
+};
+
+enum class FollowerStep { Inactive, TargetFacing };
+
+// 0x9aa660 up to the FollowModifierTargetFacing call: returns TargetFacing when the original goes on to call
+// 0x9ad3c0 on the same context (and returns true), Inactive when it returns false.
+FollowerStep FollowModifierFollower_Prepare(FollowModFollower& m, FollowModCtx& ctx, bool last,
+                                            const FollowerGame& g);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }
