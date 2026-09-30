@@ -108,6 +108,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--shots", action="store_true")
     ap.add_argument("--timescale", type=float, default=1.0)
+    ap.add_argument("--ik", action="store_true", help="right-arm IK (SET_IK_TARGET part 4) to the pivot while on the rope")
+    ap.add_argument("--prefix", default="swing")
     args = ap.parse_args()
 
     lines = []
@@ -122,9 +124,9 @@ def main():
     g.send("hud 0")
     g.send(f"native SET_TIME_SCALE v f:{args.timescale}")
     g.send("log swing_demo")
-    shooter = Shooter("swing")
+    shooter = Shooter(args.prefix)
     if args.shots:
-        for p in SHOTS.glob("swing_*.png"):
+        for p in SHOTS.glob(f"{args.prefix}_*.png"):
             p.unlink()
         shooter.start()
     time.sleep(0.5)
@@ -138,6 +140,8 @@ def main():
     assert hit["hit"] == "1" and hit["kind"] == "building", hit
     pivot = g.vec(hit["pos"])
     log(lines, f"attach pos={hit['pos']} normal={hit['normal']} dist={hit['dist']} {hit['kind']}")
+    if args.ik:
+        g.send(f"ik 4 {pivot[0]} {pivot[1]} {pivot[2]}")
     rope = g.send(f"rope {pivot[0]} {pivot[1]} {pivot[2]}")
     rope_len = float(g.parse(rope)["len"])
     log(lines, "rope " + rope)
@@ -150,6 +154,8 @@ def main():
             break
         assert time.time() < deadline, "swing did not reach the release point"
     rel = g.parse(g.send("release"))
+    if args.ik:
+        g.send("ik 0")
     log(lines, f"release pos={rel['pos']} vel={rel['vel']}")
     landed = g.parse(g.send("wait_landed", 60))
     log(lines, f"landed pos={landed['pos']} ragdoll_enabled_again mode={landed['mode']}")
@@ -176,13 +182,13 @@ def main():
         shooter.join()
         g.send(f"cam {roof[0] + 16} {roof[1] - 14} {roof[2] + 7} player 50")
         time.sleep(1.5)
-        subprocess.run([str(ROOT / "gta/harness/gta.sh"), "shot", str(SHOTS / "swing_roof.png")], check=True)
+        subprocess.run([str(ROOT / "gta/harness/gta.sh"), "shot", str(SHOTS / f"{args.prefix}_roof.png")], check=True)
     g.send("log off")
     g.send("native SET_TIME_SCALE v f:1")
     g.send("hud 1")
     g.send("cam off")
     if args.shots:
-        log(lines, f"screenshots: {shooter.n} x {SHOTS}/swing_NN.png + swing_roof.png")
+        log(lines, f"screenshots: {shooter.n} x {SHOTS}/{args.prefix}_NN.png + {args.prefix}_roof.png")
     check_log(lines, pivot, rope_len)
     LOG.write_text("\n".join(lines) + "\n")
 

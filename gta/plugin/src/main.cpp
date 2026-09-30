@@ -90,6 +90,8 @@ struct {
     // rope and free flight (physical): GTA's in-air controller brakes a non-ragdoll ped's horizontal velocity
     // at ~31.6 m/s^2, so the velocity is integrated here and set every frame; GTA resolves collisions.
     V3 pivot{};
+    Entity pivotEntity = 0;  // rope_entity: pivot follows this entity at pivotOffset (entity frame)
+    V3 pivotOffset{};
     float ropeLen = 0;
     V3 vel{};
     V3 prevPos{};
@@ -162,6 +164,9 @@ void driveTick() {
             break;
         }
         case Mode::Rope: {
+            if (g_drive.pivotEntity)
+                g_drive.pivot = v3(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+                    g_drive.pivotEntity, g_drive.pivotOffset.x, g_drive.pivotOffset.y, g_drive.pivotOffset.z));
             V3 pos = physicalStep(p, dt);
             V3 r = pos - g_drive.pivot;
             float l = len(r);
@@ -230,6 +235,8 @@ struct DebugLine {
     int r, g, bl, until;
 };
 std::vector<DebugLine> g_lines;
+int g_ikIndex = 0;  // SET_IK_TARGET part, re-applied every frame; 0 = off
+V3 g_ikTarget{};
 
 void addLine(V3 a, V3 b, int r, int g, int bl) {
     g_lines.push_back({a, b, r, g, bl, MISC::GET_FRAME_COUNT() + 600});
@@ -239,6 +246,7 @@ void drawTick() {
     int now = MISC::GET_FRAME_COUNT();
     std::erase_if(g_lines, [now](const DebugLine& l) { return l.until < now; });
     for (const DebugLine& l : g_lines) GRAPHICS::DRAW_LINE(l.a.x, l.a.y, l.a.z, l.b.x, l.b.y, l.b.z, l.r, l.g, l.bl, 255);
+    if (g_ikIndex) PED::SET_IK_TARGET(player(), g_ikIndex, 0, 0, g_ikTarget.x, g_ikTarget.y, g_ikTarget.z, 0, 100, 100);
     if (g_drive.mode == Mode::Rope) {
         V3 hand = v3(PED::GET_PED_BONE_COORDS(player(), 57005, 0, 0, 0));  // SKEL_R_Hand
         GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, g_drive.pivot.x, g_drive.pivot.y, g_drive.pivot.z, 255, 255, 255, 255);
@@ -422,11 +430,22 @@ void handle(long id, const std::vector<std::string>& a) {
         g_drive.t = 0;
         g_drive.arcId = id;
         g_drive.mode = Mode::Arc;
-    } else if (c == "rope") {
+    } else if (c == "rope" || c == "rope_entity") {
+        // rope px py pz [len] | rope_entity e ox oy oz [len]
         setRagdoll(false);
-        g_drive.pivot = {f(a, 1), f(a, 2), f(a, 3)};
+        size_t lenArg = 4;
+        g_drive.pivotEntity = 0;
+        if (c == "rope_entity") {
+            g_drive.pivotEntity = n(a, 1);
+            g_drive.pivotOffset = {f(a, 2), f(a, 3), f(a, 4)};
+            g_drive.pivot = v3(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
+                g_drive.pivotEntity, g_drive.pivotOffset.x, g_drive.pivotOffset.y, g_drive.pivotOffset.z));
+            lenArg = 5;
+        } else {
+            g_drive.pivot = {f(a, 1), f(a, 2), f(a, 3)};
+        }
         V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
-        g_drive.ropeLen = a.size() > 4 ? f(a, 4) : len(pos - g_drive.pivot);
+        g_drive.ropeLen = a.size() > lenArg ? f(a, lenArg) : len(pos - g_drive.pivot);
         bool flying = g_drive.mode == Mode::Free || g_drive.mode == Mode::Rope;
         startPhysical(Mode::Rope, flying ? g_drive.vel : v3(ENTITY::GET_ENTITY_VELOCITY(p)));
         reply(id, "ok", fmt("rope len=%.3f vel=", g_drive.ropeLen) + fmtv(g_drive.vel));
@@ -446,6 +465,11 @@ void handle(long id, const std::vector<std::string>& a) {
                                reply(id, "ok", stateString());
                                return true;
                            }});
+    } else if (c == "ik") {
+        // ik index x y z | ik 0
+        g_ikIndex = n(a, 1);
+        if (g_ikIndex) g_ikTarget = {f(a, 2), f(a, 3), f(a, 4)};
+        reply(id, "ok", "");
     } else if (c == "clear_lines") {
         g_lines.clear();
         reply(id, "ok", "");
@@ -493,11 +517,35 @@ void handle(long id, const std::vector<std::string>& a) {
                                reply(id, "ok", fmt("vehicle=%d", v));
                                return true;
                            }});
+    } else if (c == "spawn_ped" || c == "spawn_ped_in_vehicle") {
+        // spawn_ped model x y z h | spawn_ped_in_vehicle model vehicle seat (-1 = driver)
+        Hash model = MISC::GET_HASH_KEY(a.at(1).c_str());
+        STREAMING::REQUEST_MODEL(model);
+        bool inVehicle = c == "spawn_ped_in_vehicle";
+        V3 t = inVehicle ? V3{} : V3{f(a, 2), f(a, 3), f(a, 4)};
+        float h = inVehicle ? 0 : f(a, 5);
+        int veh = inVehicle ? n(a, 2) : 0, seat = inVehicle ? n(a, 3) : 0;
+        g_tasks.push_back({id, [id, model, t, h, inVehicle, veh, seat]() {
+                               if (!STREAMING::HAS_MODEL_LOADED(model)) return false;
+                               Ped ped = inVehicle ? PED::CREATE_PED_INSIDE_VEHICLE(veh, 26, model, seat, false, false)
+                                                   : PED::CREATE_PED(26, model, t.x, t.y, t.z, h, false, false);
+                               STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(model);
+                               reply(id, "ok", fmt("ped=%d", ped));
+                               return true;
+                           }});
     } else if (c == "force") {
+        // force e fx fy fz [type [mass_relative]]: replies the velocity before and one frame after
         Entity e = n(a, 1);
+        V3 before = v3(ENTITY::GET_ENTITY_VELOCITY(e));
         ENTITY::APPLY_FORCE_TO_ENTITY(e, a.size() > 5 ? n(a, 5) : 1, f(a, 2), f(a, 3), f(a, 4), 0, 0, 0, 0, false, true,
-                                      true, false, true);
-        reply(id, "ok", "vel=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(e))));
+                                      a.size() > 6 ? n(a, 6) != 0 : true, false, true);
+        int frame = MISC::GET_FRAME_COUNT();
+        g_tasks.push_back({id, [id, e, before, frame]() {
+                               if (MISC::GET_FRAME_COUNT() == frame) return false;
+                               reply(id, "ok", "before=" + fmtv(before) + " after=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(e))) +
+                                                   fmt(" dt=%.4f", MISC::GET_FRAME_TIME()));
+                               return true;
+                           }});
     } else if (c == "delete") {
         Entity e = n(a, 1);
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, true, true);
@@ -514,35 +562,45 @@ void handle(long id, const std::vector<std::string>& a) {
             g_cam = 0;
         } else {
             if (!g_cam) g_cam = CAMERA::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", 0, 0, 0, 0, 0, 0, 60, true, 2);
-            CAMERA::SET_CAM_COORD(g_cam, f(a, 1), f(a, 2), f(a, 3));
-            if (a.at(4) == "player")
+            CAMERA::DETACH_CAM(g_cam);
+            if (a.at(1) == "rel") {
+                // cam rel dx dy dz fov: attached to the player, offset in the player's frame
+                CAMERA::ATTACH_CAM_TO_ENTITY(g_cam, p, f(a, 2), f(a, 3), f(a, 4), true);
                 CAMERA::POINT_CAM_AT_ENTITY(g_cam, p, 0, 0, 0, true);
-            else
-                CAMERA::POINT_CAM_AT_COORD(g_cam, f(a, 4), f(a, 5), f(a, 6));
+            } else {
+                CAMERA::SET_CAM_COORD(g_cam, f(a, 1), f(a, 2), f(a, 3));
+                if (a.at(4) == "player")
+                    CAMERA::POINT_CAM_AT_ENTITY(g_cam, p, 0, 0, 0, true);
+                else
+                    CAMERA::POINT_CAM_AT_COORD(g_cam, f(a, 4), f(a, 5), f(a, 6));
+            }
             CAMERA::SET_CAM_FOV(g_cam, f(a, a.size() - 1));
             CAMERA::SET_CAM_ACTIVE(g_cam, true);
             CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
         }
         reply(id, "ok", "");
     } else if (c == "anim") {
+        // anim dict name [flags [ped]]
         std::string dict = a.at(1), name = a.at(2);
         int flags = a.size() > 3 ? n(a, 3) : 0;
+        Ped target = a.size() > 4 ? n(a, 4) : p;
         STREAMING::REQUEST_ANIM_DICT(dict.c_str());
         int start = MISC::GET_FRAME_COUNT();
-        g_tasks.push_back({id, [id, dict, name, flags, start]() {
+        g_tasks.push_back({id, [id, dict, name, flags, start, target]() {
                                bool loaded = STREAMING::HAS_ANIM_DICT_LOADED(dict.c_str());
                                if (!loaded && MISC::GET_FRAME_COUNT() - start < 300) return false;
                                if (!loaded) {
                                    reply(id, "err", "dict_not_loaded " + dict);
                                    return true;
                                }
-                               TASK::TASK_PLAY_ANIM(player(), dict.c_str(), name.c_str(), 8.0f, -8.0f, -1, flags, 0.0f,
+                               TASK::TASK_PLAY_ANIM(target, dict.c_str(), name.c_str(), 8.0f, -8.0f, -1, flags, 0.0f,
                                                     false, false, false);
                                reply(id, "ok", "dict_loaded " + dict);
                                return true;
                            }});
     } else if (c == "anim_playing") {
-        reply(id, "ok", fmt("playing=%d", ENTITY::IS_ENTITY_PLAYING_ANIM(p, a.at(1).c_str(), a.at(2).c_str(), 3)));
+        Ped target = a.size() > 3 ? n(a, 3) : p;
+        reply(id, "ok", fmt("playing=%d", ENTITY::IS_ENTITY_PLAYING_ANIM(target, a.at(1).c_str(), a.at(2).c_str(), 3)));
     } else if (c == "native") {
         reply(id, "ok", callNative(a));
     } else if (c == "reload") {
