@@ -61,7 +61,8 @@ class Geo:
         if tile in self.cache:
             self.cache.move_to_end(tile)
             return self.cache[tile]
-        mids, inst = g.zone_instances(g.tile_zone(tile))
+        z = g.tile_zone(tile)
+        mids, inst = g.zone_instances(z) if z is not None else (None, [])
         if not inst:
             V, T, I, info = np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), np.zeros(0, np.int32), []
         else:
@@ -104,6 +105,8 @@ def build_scene(geo, tile):
             n += len(V)
             if dc == 0 and dr == 0:
                 names, boxes = nm, bx
+    if not Vs:
+        return None
     V = np.concatenate(Vs)
     T = np.concatenate(Ts)
     sc = o3d.t.geometry.RaycastingScene()
@@ -359,7 +362,11 @@ def main():
         idx = np.nonzero(sv["tile_index"] == tnames.index(tile))[0]
         vols = [{"transform": sv["transform"][i].astype(np.float64), "half_extents": sv["half_extents"][i].astype(np.float64),
                  "flags": int(sv["kind"][i]), "index": int(i)} for i in idx]
-        sc, ntri, names, inst_boxes = build_scene(geo, tile)
+        built = build_scene(geo, tile)
+        if built is None:
+            print(f"{ti + 1}/{len(sel_tiles)} {tile} no ground-zone geometry in the 3x3 neighbourhood, skipped", flush=True)
+            continue
+        sc, ntri, names, inst_boxes = built
         x0, z0 = tile_origin(tile)
         # street level: low percentile of a coarse heightmap
         gx = np.linspace(x0 + 4, x0 + TILE - 4, 24)

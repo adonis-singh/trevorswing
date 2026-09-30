@@ -46,9 +46,11 @@ def asset_dat1(asset):
 
 
 def tile_zone(tile):
+    """Ground zone of a tile, or None for grid cells outside the shipped world."""
     name = rf"levels\i20_city\openarea\open_world\{tile}\{tile}_ground.zone"
     t = toc()
-    return zone_dat1(t.extract(t.find(crc64_path(name))[0]))
+    idx = t.find(crc64_path(name))
+    return zone_dat1(t.extract(idx[0])) if idx else None
 
 
 def zone_instances(z):
@@ -88,6 +90,35 @@ def model_name(asset_id):
     return model_name._ids.get(asset_id, f"0x{asset_id:016x}")
 
 
+@lru_cache(maxsize=None)
+def model_aabb(asset_id):
+    """Built local AABB of a model: (center (3,), half (3,))."""
+    t = toc()
+    dat = asset_dat1(t.extract(t.find(asset_id)[0]))
+    _, secs = read_dat1_sections(dat)
+    b = struct.unpack_from("<7f", dat, secs[S_BUILT][0] + 32)
+    return np.array(b[:3]), np.array(b[4:7])
+
+
+def tile_instance_boxes(tile):
+    """World AABBs of a tile's shipped ground-zone model instances: (names, (n, 6) lo/hi)."""
+    z = tile_zone(tile)
+    mids, inst = zone_instances(z)
+    t = toc()
+    names, boxes = [], []
+    corners = np.array([[sx, sy, sz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)], np.float64)
+    for mi, m, _ in inst:
+        aid = int(mids[mi])
+        name = model_name(aid)
+        if name.endswith(DECAL_MODELS) or not t.find(aid):
+            continue
+        c, h = model_aabb(aid)
+        W = np.c_[c + corners * h, np.ones(8)] @ m
+        names.append(name.split("\\")[-1])
+        boxes.append(np.r_[W[:, :3].min(0), W[:, :3].max(0)])
+    return names, np.array(boxes).reshape(-1, 6)
+
+
 @lru_cache(maxsize=4096)
 def model_mesh(asset_id):
     """LOD0 triangles of a model in its local space: (V (n,3) f64, T (m,3) i64), plus built AABB (center, half)."""
@@ -97,6 +128,8 @@ def model_mesh(asset_id):
     bo, _ = secs[S_BUILT]
     b = struct.unpack_from("<7f", dat, bo + 32)
     center, half = np.array(b[:3]), np.array(b[4:7])
+    if S_GEOMETRY not in secs:  # models with only physics/locator data
+        return np.zeros((0, 3)), np.zeros((0, 3), np.int64), center, half
     go, gs = secs[S_GEOMETRY]
     mo, ms = secs[S_MESHES]
     Vs, Ts, nv = [], [], 0
