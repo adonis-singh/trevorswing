@@ -3,7 +3,9 @@
 #pragma once
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -50,6 +52,39 @@ struct Kids {
     return c && (c->post_regs().rax & 0xff);
   }
 };
+
+// Whether the spec a session was recorded with (<dir>/spec.spec) has hook `name` seeing calls returning into
+// [lo, hi): the hook exists and has no `callers` line or a range containing [lo, hi).
+inline bool hook_covers(const std::string& dir, const std::string& name, uint64_t lo, uint64_t hi) {
+  std::ifstream f(dir + "/spec.spec");
+  if (!f) {
+    std::fprintf(stderr, "%s/spec.spec missing\n", dir.c_str());
+    std::abort();
+  }
+  std::string line;
+  bool in = false, found = false;
+  while (std::getline(f, line)) {
+    std::istringstream ss(line);
+    std::string w;
+    ss >> w;
+    if (w == "hook") {
+      std::string n;
+      ss >> n;
+      if (in) return true;
+      in = n == name;
+      found |= in;
+    } else if (in && w == "callers") {
+      std::string r;
+      while (ss >> r) {
+        const size_t dash = r.find('-');
+        if (std::stoull(r.substr(0, dash), nullptr, 16) <= lo && hi <= std::stoull(r.substr(dash + 1), nullptr, 16))
+          return true;
+      }
+      return false;
+    }
+  }
+  return found;
+}
 
 // Component lookup 0x29bd860 on a 16-slot window of the actor's 1024-slot table starting at the ClassInfo's
 // home slot ((ClassInfo >> 4) & 1023).

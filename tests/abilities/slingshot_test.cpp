@@ -34,7 +34,7 @@ bool has_component(std::span<const uint8_t> comps, uint16_t n, uint64_t classinf
 struct ChargeEnv final : SlingshotChargeEnv {
   Kids& k;
   std::span<const uint8_t> input;
-  bool probe;  // dev recordings hook 0x1056910 itself (in_down): check the input model against it
+  bool probe;  // in_down records the charge's own 0x1056910 calls: check the input model against them
   PerkModifier perk{};
   ChargeEnv(Kids& k, std::span<const uint8_t> input, bool probe) : k(k), input(input), probe(probe) {}
   bool ActionDown(uint32_t action) override {
@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
     st::Tree tree(rec);
     ts::Checker chk{"abilities_slingshot " + st::session_name(dir)};
     int nCharge = 0, nPerk = 0, nCheck = 0, nLaunch = 0, nLaunched = 0;
-    const bool probe = rec.hook_by_name("in_down") != nullptr;
+    const bool probe = ab::hook_covers(dir, "in_down", 0x13129f0, 0x1312bdf);
 
     for (auto* c : tree.calls("sl_charge")) {
       auto d = st::load<SlingshotLocal>(c->pre_dump("drv"));

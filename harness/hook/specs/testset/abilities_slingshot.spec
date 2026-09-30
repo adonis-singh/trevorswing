@@ -9,6 +9,11 @@ hook sl_charge 13129f0
   pre  drv    rcx 0x190
   pre  input  [[rcx+0x110]+0x60] 0x2840
   post drv    @rcx 0x190
+# Action queries from the charge (0x13129f0..0x1312bdf); abilities_swing_corner.spec adds its own callers.
+hook in_down 1056910
+  callers 13129f0-1312bdf
+  pre  regs
+  post regs
 hook zip_slingcfg 107dc30
   post regs
   post cfg    rax 0x200
