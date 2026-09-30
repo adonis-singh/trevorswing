@@ -1,4 +1,6 @@
 // Quaternion, matrix and axis-angle helpers used by traversal code (see docs/re/math.md).
+#include <cstring>
+
 #include "msm2/math.h"
 #include "sse.h"
 
@@ -154,7 +156,8 @@ Mat4 Mul(const Mat4& a, const Mat4& b) {
 }
 
 Mat4 Inverse(const Mat4& M) {
-  const float* m = &M.r[0].x;
+  float m[16];
+  std::memcpy(m, &M, sizeof m);
   auto P = [m](int a, int b, int c) { return (m[a] * m[b]) * m[c]; };
   float inv[16];
   inv[0] = ((((P(5, 10, 15) - P(5, 11, 14)) - P(9, 6, 15)) + P(9, 7, 14)) + P(13, 6, 11)) - P(13, 7, 10);
@@ -174,26 +177,28 @@ Mat4 Inverse(const Mat4& M) {
   inv[11] = ((((P(0, 7, 9) - P(0, 5, 11)) + P(4, 1, 11)) - P(4, 3, 9)) - P(8, 1, 7)) + P(8, 3, 5);
   inv[15] = ((((P(0, 5, 10) - P(0, 6, 9)) - P(4, 1, 10)) + P(4, 2, 9)) + P(8, 1, 6)) - P(8, 2, 5);
   float det = (inv[0] * m[0] + inv[4] * m[1]) + (inv[12] * m[3] + inv[8] * m[2]);
-  Mat4 o;
-  float* out = &o.r[0].x;
+  float out[16];
   if (det == 0.0f || det != det) {
     for (int i = 0; i < 16; ++i) out[i] = 0.0f;
-    return o;
+  } else {
+    float k = 1.0f / det;
+    for (int i = 0; i < 16; ++i) out[i] = k * inv[i];
   }
-  float k = 1.0f / det;
-  for (int i = 0; i < 16; ++i) out[i] = k * inv[i];
+  Mat4 o;
+  std::memcpy(&o, out, sizeof o);
   return o;
 }
 
 Mat3 Inverse(const Mat3& M) {
-  const float* m = &M.r[0].x;
+  float m[9];
+  std::memcpy(m, &M, sizeof m);
   float det = (((((m[4] * m[0]) * m[8] + (m[5] * m[1]) * m[6]) + (m[3] * m[2]) * m[7]) - (m[5] * m[0]) * m[7]) -
                (m[3] * m[1]) * m[8]) -
               (m[4] * m[2]) * m[6];
+  float out[9] = {};
   Mat3 o;
-  float* out = &o.r[0].x;
   if (det == 0.0f || det != det) {
-    for (int i = 0; i < 9; ++i) out[i] = 0.0f;
+    std::memcpy(&o, out, sizeof o);
     return o;
   }
   float k = 1.0f / det;
@@ -206,6 +211,7 @@ Mat3 Inverse(const Mat3& M) {
   out[6] = (m[7] * m[3] - m[6] * m[4]) * k;
   out[7] = (m[6] * m[1] - m[7] * m[0]) * k;
   out[8] = (m[4] * m[0] - m[3] * m[1]) * k;
+  std::memcpy(&o, out, sizeof o);
   return o;
 }
 

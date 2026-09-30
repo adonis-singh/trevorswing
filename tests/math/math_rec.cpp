@@ -45,8 +45,11 @@ void eq(ts::Checker& k, const float* got, const float* want, int n, const char* 
 }
 template <class T>
 void eq(ts::Checker& k, const T& got, std::span<const uint8_t> want, const char* what, uint64_t frame) {
-  T w = load<T>(want);
-  eq(k, (const float*)&got, (const float*)&w, sizeof(T) / 4, what, frame);
+  float g[sizeof(T) / 4], w[sizeof(T) / 4];
+  if (want.size() != sizeof w) std::abort();
+  std::memcpy(g, &got, sizeof g);
+  std::memcpy(w, want.data(), sizeof w);
+  eq(k, g, w, sizeof(T) / 4, what, frame);
 }
 
 using Body = std::function<void(const ts::Call&, ts::Checker&)>;
