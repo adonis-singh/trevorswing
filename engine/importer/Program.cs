@@ -77,6 +77,36 @@ static class Program
                         Console.WriteLine($"{e.NameLower}\t{e.Path}\tactive_ytd={(Gfc.YtdDict.TryGetValue(fe.ShortNameHash, out var a) && a == fe)}");
             return 0;
         }
+        if (args[0] == "--list")
+        {
+            // Diagnostic: every archive entry whose path contains the substring, with its size.
+            Init(args[1]);
+            var sub = args[2].ToLowerInvariant();
+            foreach (var r in Rpf.AllRpfs)
+                foreach (var e in r.AllEntries)
+                    if (e is RpfFileEntry fe && e.Path.ToLowerInvariant().Contains(sub))
+                        Console.WriteLine($"{e.Path}\t{fe.FileSize}\t{fe.GetType().Name}");
+            return 0;
+        }
+        if (args[0] == "--extract")
+        {
+            // Diagnostic: writes the (decrypted, decompressed) bytes of the entries whose path contains the substring.
+            Init(args[1]);
+            var sub = args[2].ToLowerInvariant();
+            var dst = args[3];
+            foreach (var r in Rpf.AllRpfs)
+                foreach (var e in r.AllEntries)
+                    if (e is RpfFileEntry fe && e.Path.ToLowerInvariant().Contains(sub))
+                    {
+                        var data = r.ExtractFile(fe);
+                        if (data == null) { Console.WriteLine($"FAILED {e.Path}"); continue; }
+                        var p = Path.Combine(dst, e.Path.Replace('\\', '/'));
+                        Directory.CreateDirectory(Path.GetDirectoryName(p));
+                        File.WriteAllBytes(p, data);
+                        Console.WriteLine($"{e.Path}\t{data.Length}");
+                    }
+            return 0;
+        }
         var gta = args[0]; var outDir = args[1];
         var region = new Region(float.Parse(args[2]), float.Parse(args[3]), float.Parse(args[4]), float.Parse(args[5]));
         Directory.CreateDirectory(outDir);
