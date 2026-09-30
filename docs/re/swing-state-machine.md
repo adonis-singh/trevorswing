@@ -452,8 +452,10 @@ Port: `port/state/fall_enter.cpp` (`TransitionFall` 0x1103dc0, `JumpOnEnter` 0x1
 0x12d2db0), tests `state_transition_fall` and `state_fall_enter`. Reference: MSM2's own ground-loss falls in
 `dev/port-state-fproc1`. Frames 3176 and 4174 are HeroStateRunLocal vf27 0x1304320 running off an edge
 (return 0x1304454). Frames 2903 and 6816 are HeroStateJumpLandLocal vf12 0x12e61d0 losing the ground during
-a landing (return 0x12e64a9). In every case TransitionFall is not forced, the HeroStateFall request is
-applied and Fall OnEnter runs in the same frame. The values quoted are from frame 3176 unless stated.
+a landing (return 0x12e64a9). `dev/port-state-fent1` (same pad) repeats them: Run at frames 3210 and 4216,
+JumpLand at 2938, with the same values in every field except the velocity-derived ones. In every case
+TransitionFall is not forced, the HeroStateFall request is applied and Fall OnEnter runs in the same frame.
+The values quoted are from fproc1 frame 3176 unless stated.
 
 ### How MSM2 enters Fall from the ground
 
