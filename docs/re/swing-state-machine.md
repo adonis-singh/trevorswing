@@ -264,14 +264,16 @@ trigger held for 0.05 s and the TransitionSwing gates above.
 HeroStateJumpLocal (vtable 0x5446e00, 0x3a0 bytes), HeroStateFallLocal (0x5454e08, 0x3c0; its vf12
 0x12d3260 first returns 1 if `0x113af90(tm)` requests ClassInfo 0xb256be0, then tail-calls 0x12e8950),
 HeroStateSwingJumpLocal (0x5462ca8, the state after a swing release), HeroStateJumpOverLedgeLocal
-(0x5457808), HeroStateWallRunTopCrestLocal (0x546db90). Port `port/state/air_exit.cpp`
+(0x5457808), HeroStateWallRunTopCrestLocal (0x546db90), HeroStateJumpDismountLocal (0x5455e50, 0x3a8
+bytes). Port `port/state/air_exit.cpp`
 (`AirCheckTransitions`, `FallCheckTransitions`), test `state_air_exit`.
 
 Driver fields: +0x18 dt scale, +0x24c gravity, +0x25c vertical velocity (vy), +0x354 jump type,
 +0x36c no wall run, +0x36d swing held since before the state, +0x375 swing auto start, +0x377 landed.
-Driver virtuals shared by all five classes are stubs: +0xc8 (vf25) false, +0xf8 (vf31) no-op, +0x130
+Driver virtuals shared by all six classes are stubs: +0xc8 (vf25) false, +0xf8 (vf31) no-op, +0x130
 (vf38) 4, +0x200/+0x210/+0x218/+0x220 true. Fall overrides +0xe0 (landing 0x12d3d70), +0x100, +0x110,
-+0x128.
++0x128. JumpDismount overrides +0x130 (0x12e0470: 12) and +0x200 (vf64 0x12e03e0: true when
+`0x10b7f30([cache+0x178])`, else time in state > 0.35 and processor vf28 > 0.1).
 
 Prologue (every call): stick direction `0x144e060(&dir, actor, &mag, 0, 1, 0.02, g 0x99c1824)`, replaced
 by the actor forward (transform row 2) when `mag < 0.0001`; `0xf31670(actor, &dir, &mag, 0, 0.7, 0, 0)`;
@@ -298,11 +300,11 @@ In this order, the first call that returns true makes the function return 1:
 | 5 | driver vf25 +0xc8 (false for all air drivers): skip to 22 | | |
 | 6 | settled | +0x308 0x1112f90 (0, &forward, 0.785398, 1, apex) with apex = vy > -2, or vy/gravity < 0.15 when vy > 0; calls +0x300 | sprint mount / vault (free run) |
 | 7 | settled | +0x4a0 0x1121400 (0, t < 0.5 and type in {0x11, 0x12, 0x3b}, 0) | WallVaultable, ZipToPointLaunch |
-| 8 | settled | +0x2b0 0x1110150 TransitionLedgeGrab (4, anim) | LedgePath, ScaledAnimToLedge |
+| 8 | settled | +0x2b0 0x1110150 TransitionLedgeGrab (vf38: 4, JumpDismount 12, anim) | LedgePath, ScaledAnimToLedge |
 | 9 | type != 0x27 | +0xe0 TransitionJump (0.2, 0, 0, 0, &SwingJumpData{+0x0c = type}, 0, -1.0, -1) | Jump, JumpOffTarget, AirDodge |
 | 10 | settled, or dive and vy < 0 (else skip to 20) | +0x6d0 0x112e110 (0) unless tm+0x802 bit 6 | beam, perch enter |
 | 11 | | +0x1c0 0x110aa60, +0xf8 0x11064e0 (0) unless type 0xc/0x38, +0x1f8 0x110af30 | rage, parry |
-| 12 | | +0x170 0x1108b50 (0.2) (calls +0x168), +0x270 0x110dd50, +0x130 0x1107910 | air melee / ground pound, web yank, power jump |
+| 12 | | +0x170 0x1108b50 (0.2) (calls +0x168) when driver vf64 +0x200, +0x270 0x110dd50, +0x130 0x1107910 | air melee / ground pound, web yank, power jump |
 | 13 | | +0x688 0x112d0b0 (2, 0, 0), +0x140 0x1108130 (0, 0, 0), driver vf36 +0x120 (-> +0x3e0 web zip; sets +0x37a) | stationary fire / beam, JumpOffTarget, WebZip |
 | 14 | | +0x490 0x11210b0 (0, 0, 0, 1, 0, 0), +0x128 0x11076e0, +0x260 0x110c8a0 (0, 1) unless type 0x27 | drag, venom dash, web line fire |
 | 15 | eSpeed >= +0x2a8 | +0x468 TransitionWingsuitGlide (flags, 0, 0, +0x2b0): flags 2, 3 when +0x2ac == 1 and tm+0xae0 != 0, \|4 for type 0xc | WingsuitGlide |
