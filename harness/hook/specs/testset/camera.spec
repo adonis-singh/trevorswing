@@ -122,6 +122,14 @@ hook fc_blend f7e8c0
   post ctrl @rcx 0xed0
 hook fc_out f7be60
   pre  ctrl rcx 0xed0
+# HeroCameraManager queries 0x105e020 on the camera handles cm+0x1a8 / cm+0x1ac (al = result); they gate the
+# FollowController blend springs.
+hook cam_q1a8 105e270
+  pre  regs
+  post regs
+hook cam_q1ac 105e100
+  pre  regs
+  post regs
 # Concrete FollowCameraMover vf 0x68 0x9999c0 (0x99ab50 up change, 0x3345320, camera FOV) and vf 0x70 0x999a50
 # (0x33454b0, snapped matrix adjust). cam = camera transform object [[mv+0x10]]: matrix at +0, scale at +0x70.
 hook mover_frame_a 9999c0
