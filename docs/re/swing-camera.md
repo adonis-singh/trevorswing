@@ -549,6 +549,33 @@ by Ramp(`+0x774`, 0.25, 0.6) and scales the spring by s = 5 - 4l. Roll: MoveTowa
 TurnSpeedAccel), roll = ±RollMax * ramp; with `+0x774 < 0.8` in states 1 / 2, r = 1 - Ramp(`+0x774`,
 0.3, 0.8) replaces the ramp when larger (sign + in state 1).
 
+### TargetFacing target type 8 (0x9ae260 case 0x9aedc1, direction 0x9ad8a0)
+
+Plain FollowModifierTargetFacing components (vtable 0x5380c48) aim at a bone of an entity. The handle
+`+0x54` resolves through 0x28a8970; with no entity or bone `+0x5c` < 0 the component sets `+0x1bc`
+(removed after the move step) and the weight stays 1. Otherwise, with P = bone position (0x36b0b70) and O
+= matrix of the object `[[+0x10]]` (0xa019980 when null):
+- offset = `+0x60`; when `+0xd8` > 0 and `+0xd4` > 0 it is lerped toward `+0x6c` by
+  1 - LinearStep(|O.r3 - P|, `+0xd4`, `+0xd8`) (written as `(near - far) * t + far`).
+- with `+0x1be` the offset is rotated by BasisFromDirPos(P, Normalize(P.x - C.x, 0, P.z - C.z), up), C =
+  the context pivot (ctx+0x38); O.r2 (x, z) replaces the horizontal direction when it is shorter than 0.001.
+- target `+0xc8` = offset + P; direction `+0xbc` = 0x9ad8a0(target); weight = LinearStep(|C - target|,
+  `+0xdc`, `+0xe0`) when `+0xe0` > 0.
+
+0x9ad8a0: D = target - C with D.y scaled by LinearStep(|D.y|, `+0x1a0`, `+0x1a4`). The camera offset
+(ctx+0x2c) is taken into O's frame (inverse of O's 3x3), u = its (x, y), L = |u|. W = u rescaled to length
+L * LinearStep(|D|, max(L - 0.25, 0), L + 0.25) (0 when L < 1e-4). Yaw = asinf(-W.x / |D.xz|), pitch =
+asinf(W.y / |D - axis * dot|) about the horizontal axis normalize(D.z, 0, -D.x) (each 0 below 0.001, the
+ratio clamped to ±1 by min with the length); result = D rotated by the pitch quaternion, then by the yaw
+quaternion about (0, 1, 0). With `+0x1c3` the result is used only if it points along D and D minus its
+component along the context up (ctx+0x14) is longer than L + 1e-4; else D. asinf is the CRT import
+0x506fcb3 (Wine: musl).
+
+The move step 0x9af8d0 gives the types 3-5 and 8 a ProfileStep end speed, once per frame (`+0x134` vs the
+frame counter 0xc10e6f4): v = wrap(target - ((off - off_prev) + prev)) / (float)dt (dt = f64 0xc10e6e8, v
+= 0 below 1e-4; prev = the target when `+0x124` / `+0x128` is 1e30), stored in `+0x12c` / `+0x130` when
+`+0x138` is set (else 0); prev = target.
+
 ## 6. Unresolved
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,

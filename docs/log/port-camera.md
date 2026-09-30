@@ -2,7 +2,7 @@
 
 ## Handoff
 
-State (2026-09-30, 23:20). Per-frame camera pipeline and where each piece stands.
+State (2026-09-30, 23:50). Per-frame camera pipeline and where each piece stands.
 
 1. SwingCam::Update 0xf74650 (FollowController+0x8f0) fills the mode 8 camera block. Ported: update, FOV,
    X (incl. wingsuit glide 0xf763c8 branch, hook swx_glide), Y, Z, pitch, roll (incl. wingsuit glide branch),
@@ -10,39 +10,41 @@ State (2026-09-30, 23:20). Per-frame camera pipeline and where each piece stands
    Not ported: active slipstream blend.
 2. FollowController (HeroCameraManager+0x3a8) update 0xf7ee30, `FollowController_Update`. Ported: timers,
    mode change, override change, all modules' inactive paths, SwingCam (mode 8), mode 1 0xf72ea0, mode 2
-   0xf7a640 (wall crawl), mode 3 0xf7b800 (perch), modes 6 / 7 0xf71640, PivotVec 0xf7f790 modes 0 to 3 and 5, Blend, Output (pivot
-   0xf7c1c0 incl. mode 5). Host results: mode selection 0xf7cd10 and override selection 0xf7d710
-   (`FollowModeSelect`, `FollowOverrideSelect`), world queries of the modules (Mode2Game, Mode3Game, Mode6Game).
-   Aborting: modules 0xb, 0xf, 0x18 to 0x1b while active; the override path of 0xf7fe80.
-3. FollowCameraMover FrameA 0x9999c0 / FrameB 0x999a50, ported for the recorded paths, incl. the recenter
-   0x3347250 (untested: no recorded request yet). Aborting: up change 0x99ab50, gyro vf 0x90, the FOV component at mv+0x3d4, the rotation
-   limiter, TargetFacing target types other than 0 / 1.
+   0xf7a640 (wall crawl), mode 3 0xf7b800 (perch), modes 6 / 7 0xf71640, mode 0xf 0xf71040 (AimMode block
+   blend, UI clock dt), PivotVec 0xf7f790 modes 0 to 3 and 5, Blend (frozen blends skip their query), Output
+   (pivot 0xf7c1c0 incl. mode 5). Host results: mode selection 0xf7cd10 and override selection 0xf7d710
+   (`FollowModeSelect`, `FollowOverrideSelect`), world queries of the modules (Mode2Game, Mode3Game,
+   Mode6Game), the AimMode config choice (ModeFGame). Aborting: modules 0xb, 0x18 to 0x1b while active; the
+   AimMode 0x100000 path 0xf70d40; the override path of 0xf7fe80.
+3. FollowCameraMover FrameA 0x9999c0 / FrameB 0x999a50, ported for the recorded paths: stick config curve
+   refresh, recenter 0x3347250 (untested: no recorded request yet), collision distance with the probe line
+   clamp (`CollisionLine_Clamp`, CameraCollisionLine vf 0x68 0x334c4c0), TargetFacing modifier types 0, 1 and 8 (entity bone target,
+   direction 0x9ad8a0 with Wine asinf) and the ProfileStep end speed of types 3-5 / 8. Aborting: up change
+   0x99ab50, gyro vf 0x90, the FOV component at mv+0x3d4, the rotation limiter, TargetFacing types 2-7, the
+   component weight ramp, 0x9b0010.
 
-Results, `dev/camera-dev7` (1976 frames, Miles, midtown, camera_stick.pad): every camera test 0
-mismatches: ctrl_update 1982, ctrl_pivot 1982, ctrl_blend / fov 1982, ctrl_mover 1976, ctrl_blockcfg 690,
-chain_update 1982 (port state carried over the whole session), chain_fov 1982, chain_mover 1976, all
-swingcam / mover / frame / modifier tests. dev7 has 324 mode 6 calls and no wall crawl; mode 2 is only
-checked on dev6 without its hooks, so it is untested until the test set arrives. Pivot mode 5, mode 3 and the
-wingsuit glide branches are untested for the same reason.
+Results:
+- dev7 (1976 frames) and dev8 (3483 frames): every camera test 0 mismatches (dev7 lacks the `line` dump,
+  so camera_position / camera_frame die there now).
+- Test set run of 22:58 (data/recordings/testset.new, before the line / clock_ui / aim_sel / tf8_pos / gdt
+  hooks): corners_turns, fall_rt100 and hitches pass every test except camera_position and camera_frame,
+  which die on the missing `line` dump. abilities_ground: before the fixes of 23:00-23:50 it had 75 mode 0xf
+  mismatches (ctrl_update, chain_update), 46 collision-line mismatches (mover_pos, frame_b) and 23 TargetFacing
+  type 8 calls; all three are ported now and need the next test set run to be checked.
+- The tsettle checker reports FAIL with 0 checks on sessions without TargetSettle calls (fall_rt100).
 
-Old test set (data/recordings/testset, 19:54 spec, lacks most camera hooks): camera_swingcam no longer
-aborts; all its mismatches are calls counted as unported for missing hooks (4657 airborne base calls,
-566 glide X / roll calls). The other tests report "no ... hooks in this session" there.
+Hooks committed after the 22:58 run started (go into the next run): m3_ok / m3_pos, coll_query `line`,
+fc_load `clock_ui`, aim_sel, mod_tfacing `gdt`, tf8_pos. `record_testset.py --loop` re-records when the
+committed spec differs from the one in testset/summary.json.
 
-Test set: the run of 22:34 failed (abilities_ground, another workstream's session); the harness loop
-(`record_testset.py --loop`) started a new run at 22:58 (data/recordings/testset.new) with every camera hook
-except m3_ok / m3_pos, which were committed to camera.spec at 23:20 and go into the next run. When it is
-done, run every camera test on it (default session list tests/testset.txt).
-dev8 (peter_tower, high_swings.pad, 3483 frames): every camera test 0 mismatches, no wall crawl / perch.
-Queued: dev/camera-dev9 (peter_tower, peter_zip_wings.pad) with camera_dev.spec, to check modes 2 / 3,
-pivot 5 and the glide branches (log /tmp/camrec-dev9.log).
-
-Lock: port-camera is queued for dev9 (data/tools/camrec.sh).
+Lock: port-camera is queued for dev9 (peter_tower, peter_zip_wings.pad, camera_dev.spec; log
+/tmp/camrec-dev9.log) to check modes 2 / 3, pivot 5 and the glide branches.
 
 Next steps:
-1. Run all camera tests on the new test set; fix mismatches; port whatever aborts there.
-2. The math helpers still local to the camera port: crt_atan2f / crt_acosf (wine_*.c), MulMat3 0x8a2460
-   (turn.cpp), AngleProfileStep 0x3112b60 / AngleSpringStep 0x3113380 (targetfacing.cpp).
+1. Run every camera test on the next test set run (default session list tests/testset.txt) and on dev9;
+   fix mismatches; port whatever aborts there.
+2. The math helpers still local to the camera port: crt_atan2f / crt_acosf / asinf (wine_*.c), MulMat3
+   0x8a2460 (turn.cpp), AngleProfileStep 0x3112b60 / AngleSpringStep 0x3113380 (targetfacing.cpp).
 
 ## Build and test
 
@@ -165,3 +167,11 @@ It compares the whole mover (0x3d8 bytes) after the call.
   dev6-dev8, so the recenter port is untested. m3_ok / m3_pos moved into camera.spec (ab51ad4). The test
   set run of 22:34 failed (abilities_ground: no SwingCorner); the harness loop restarted it at 22:58 with
   the camera hooks except m3_*. Queued dev9 (peter_zip_wings.pad: wall crawl, perch, beams, wingsuit).
+- 23:10-23:40: abilities_ground (test set 22:58) fixes: stick config curve refresh copies the curve string
+  pointers (host input `curve_str`); ForceLookSettings rates as a struct; frozen blends skip their query;
+  pre-state ctrl.src / module normalized in the ctrl tests; plain FollowModifierTargetFacing components
+  (vtable 0x5380c48) in the modifier list; mode 0xf ported (0xf71040 block blend with the AimMode config,
+  dt from the UI clock 0xc10e700); collision probe line clamp ported (coll_query `line` dump, 0x210 bytes).
+- 23:45: TargetFacing type 8 (0x9ae260 case 0x9aedc1, 0x9ad8a0) and the end speed of 0x9af8d0 ported;
+  Wine/musl asinf in port/camera/wine_asinf.c. Hooks tf8_pos (0x9aedf6: bone position, object matrix) and
+  mod_tfacing `gdt`. No regressions on dev8 / corners_turns (tfacing 9381 / 8370 checks, 0 mismatches).
