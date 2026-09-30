@@ -2,21 +2,24 @@
 
 ## Handoff
 
-(updated 2026-09-30 20:10)
+(updated 2026-09-30 21:05)
 
-- Works: headless boot to Trevor downtown (~75 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, `GTA_OWNER`
-  required by `gta.sh start` and `boot.py`); one-shot `gta/harness/session.py`; plugin built with CMake/mingw
-  (`cmake/mingw.cmake`, `gta/plugin/CMakeLists.txt`, top-level `if(WIN32) add_subdirectory(gta/plugin)`), linking
-  all of `msm2port`; host adapter `gta/plugin/src/msm2host/` with a stand-in traversal; volumes load in game
-  (10,547); MXCSR guard verified in game; `portcheck` bit-identical across Linux, mingw under Wine and GTA's MXCSR.
-- `gta/plugin/tools/wintests.sh [session-list]`: port difftests as Windows exes under Wine vs native, identical.
+- Works: headless boot to Trevor downtown (~76 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, `GTA_OWNER`
+  required by `gta.sh start` and `boot.py`); one-shot `gta/harness/session.py --owner O [--name N] script.py
+  [args] [:: script2 ...]`; plugin built with CMake/mingw (`cmake/mingw.cmake`, `gta/plugin/CMakeLists.txt`)
+  linking all of `msm2port`; `gta/plugin/tools/wintests.sh` runs the port difftests as Windows exes under Wine,
+  output identical to native.
+- Host adapter verified in game (`host2-20260930-203427`, `demo_host.py` passes): 10,547 volumes, MXCSR guard,
+  portcheck bit-identical to Linux, pad injection + dead-zone inversion, attachdb = brute force in storage order,
+  RT mode switch GTA -> traversal -> GTA (521 driven frames, ragdoll off while driven, back on after), host rays
+  hit 11/11 traffic cars (plain shape test 0/11). Traversal is still the stand-in.
+- Cross-game: table filled in `docs/cross-game.md`; everything verified except the vehicle impulse, which
+  matches GTA's displacement but not its peak rocking speed.
 - IPL state done: `data/gta/ipl_state.json`, note for volumes in the 19:45 entry below.
-- Not yet verified in game: pad stick curve (GTA dead zone on injected sticks, `padsweep.py`), RT mode switch,
-  attachdb, host rays on traffic, cross-game cases. Queued: `session.py --owner gta --name host padsweep.py ::
-  demo_crossgame.py :: demo_host.py` (retrying while gta-re holds the lock).
-- Next: fill `docs/cross-game.md` from the session, implement needed rules in `msm2host/crossgame.cpp`, invert the
-  stick dead zone in `input.cpp` if it is a plain rescale; replace the stand-in once the port has a hero-level
-  entry point (today: leaf functions only; attach lacks the input-state update).
+- Lock: none held by gta.
+- Next: replace the stand-in once the port has hero-level entry points (today leaf functions only; attach lacks
+  the input-state update); vehicle impulse shape (spread over contact frames); film/flee reactions are not
+  produced by GTA for this event type.
 
 ## 2026-09-30 16:00 — Headless boot to story free roam as Trevor
 
@@ -141,3 +144,21 @@ scripted ymaps), in story mode with the 100% save lJ9Ss0, as Trevor at Legion Sq
 - For `default_mask()`: include the 8 active groups above; everything else in region stays out. Caveat: this is
   one save at one position; some groups are toggled by mission scripts, so the state holds for free roam with
   this save, which is what the demo uses.
+
+## 2026-09-30 20:10-21:05 — Host adapter verified in game, cross-game rules
+
+- Sessions (all `data/gta/sessions/`): `host-20260930-201444` (padsweep, crossgame, demo_host until the attachdb
+  order check), `host2-20260930-203427` (all three scripts pass), `cross3` to `cross10` (car/truck/ped cases).
+- Pad: injected sticks/triggers read back as (|v| - 0.25) / 0.75; `input.cpp` inverts it; after the fix lx=0.5
+  reads 0.500, -0.3 reads -0.300, 0.2 reads 0 (inside the dead zone).
+- attachdb: the ordered check compared pointers across the static file and the per-frame vehicle array; now
+  `GtaWorld::storageIndex` (static in file order, then vehicles). 12/57/94/267 volumes, equal to brute force,
+  ordered.
+- Mode switch: CSV `host_swing.csv` host column gta -> standin_swing -> standin_fall -> gta, 521 driven frames,
+  365 with a line, `can_ragdoll` 0 in all driven frames and 1 after.
+- Cross-game: GTA passes no momentum from the velocity-driven ped to a vehicle -> `msm2host/crossgame.cpp`
+  (impulse from the momentum lost over the contact frames, `kImpulseGain` 4 set against a ragdolled-ped
+  reference). Truck ride, heli attach, ped ragdoll, shocking reactions, wanted: GTA's own, no host code.
+  Details and numbers in `docs/cross-game.md`.
+- Test fixes on the way: the stand-in leaps (12 m/s up) when entered within 1.3 m of ground and reports grounded
+  when its probe finds a vehicle roof, so contact tests start 1.8-2.2 m above ground and use a box truck.

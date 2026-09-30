@@ -91,3 +91,19 @@ Scripts: `gta/harness/demo_vehicles.py` (log `data/gta/vehicles_demo.log`), `gta
 `IS_PED_FLEEING`=1 and the peds were 16 m and 9 m away after 2.5 s. `SET_PED_TO_RAGDOLL(ped, 4000, 4000, 0, ...)`
 gives `IS_PED_RAGDOLL`=1. `TASK_PLAY_ANIM` on NPCs works (`IS_ENTITY_PLAYING_ANIM`=1). Screenshots
 `data/screenshots/gta/peds_tasks.png`, `peds_yank.png`, `peds_flee.png`.
+
+## (c) Findings from the host adapter sessions (2026-09-30)
+
+- Pad: GTA reports stick and trigger axes as (|raw| - 0.25) / 0.75 (0.25 dead zone, linear rescale), the same
+  for `GET_*_CONTROL_NORMAL` and `GET_*_CONTROL_UNBOUND_NORMAL`, measured on values injected with
+  `SET_CONTROL_VALUE_NEXT_FRAME` (`gta/harness/padsweep.py`, session `host-20260930-201444/padsweep.csv`).
+  `msm2host/input.cpp` inverts it.
+- A velocity-driven non-ragdoll ped that hits a parked car at 20 m/s is stopped by GTA's collision but passes
+  no momentum to the car (car stays at rest). A ragdolled ped thrown the same way rocks the car. A standing ped
+  hit at 15 m/s is ragdolled by GTA itself.
+- `APPLY_FORCE_TO_ENTITY` impulses on a parked vehicle are mostly absorbed by the tyres and the response is not
+  linear in the impulse (Mule: 1000 kg m/s -> 0.02 m/s, 12000 -> 1.7 m/s); see docs/cross-game.md.
+- During a traversal leap GTA registers `EVENT_SHOCKING_SEEN_WEIRD_PED` (eEventType 119) for the ped by itself;
+  ambient peds watch (`TASK_SHOCKING_EVENT_WATCH`, task 80). Script-spawned peds did not react.
+- Task ids (alloc8or eTaskType.txt): 80 shocking watch, 83 hurry away, 88 stop and stare, 89 nice-car picture
+  (phone filming), 126 cower, 218 smart flee, 445 react and flee, 255/331/427 phone.

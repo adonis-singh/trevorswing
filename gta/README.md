@@ -62,7 +62,10 @@ scripted camera. Grounded or cancelled hands back with the velocity carried over
 (`$TREVORSWING_VOLUMES`, .tsvol), vehicle model boxes as volumes, shape tests plus analytic ray/box tests (dummy
 traffic has no collision). `coords.h`: GTA (x, y, z) -> MSM2 (x, z, -y). `mxcsr.h`: FTZ|DAZ around port calls.
 `traversal.h` is the port/host interface; `standin.cpp` is a stand-in rope integrator (not MSM2 code) until the
-ported hero states exist.
+ported hero states exist. `input.cpp` undoes GTA's 0.25 stick/trigger dead zone (GTA reports
+(|raw| - 0.25) / 0.75, measured with `padsweep.py`), so the port gets raw values; raw values under 0.25 read 0.
+`crossgame.cpp`: the one cross-game rule that needs host code, the vehicle impulse on traversal contact
+(`docs/cross-game.md`).
 
 ## Control channel
 

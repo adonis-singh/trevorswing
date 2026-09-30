@@ -18,7 +18,7 @@ not on which traversal drives it.
 
 | Contact | GTA reaction | Mechanism | Status | Evidence |
 |---|---|---|---|---|
-| Swing into a vehicle | vehicle gets the momentum the ped lost, GTA vehicle physics moves it | host: `APPLY_FORCE_TO_ENTITY` impulse (`msm2host/crossgame.cpp`); GTA alone does not move it | see below | `cross6-*`: `cross_car_impact.png`, `cross_car_native_impact.png` |
+| Swing into a vehicle | vehicle gets the momentum the ped lost, GTA vehicle physics moves it | host: `APPLY_FORCE_TO_ENTITY` impulse (`msm2host/crossgame.cpp`); GTA alone does not move it | partly verified: displacement matches GTA's ragdoll impact, peak rocking speed 10x lower | `cross10-20260930-205847/cross_car_impact.png`, `cross_car_native_impact.png` |
 | Land on a car roof | grounded handback; GTA's ped stands on / slides off the car | GTA ped physics | verified | `cross4-20260930-204505/cross_car.csv` frames 3140-3160 |
 | Land on a moving truck | ped rides the truck on GTA physics after the grounded handback | GTA ped physics (no host code) | verified | `cross3-20260930-204121/cross_truck_ride_25.png`, `cross_truck_native_ride_25.png` |
 | Zip to a helicopter | heli keeps flying on GTA heli physics and AI with the ped attached; detach hands back to traversal with the heli's velocity | `ATTACH_ENTITY_TO_ENTITY` / `DETACH_ENTITY` | verified | `host2-20260930-203427/cross_heli_attached.png`, `cross_heli_landed.png` |
@@ -37,7 +37,26 @@ Hence the host rule: the momentum the ped loses to GTA's collisions, 80 kg x (ve
 velocity after collision), summed over the frames until GTA reports the touch, is applied to the touched
 vehicle as a GTA physics impulse at the ped's position. In `cross4` the Sultan impact came after a grounded
 handback (the stand-in's ground probe found the roof one frame before contact, see the roof row), so the
-vehicle test uses a Mule box truck hit 1.8 m above the road.
+vehicle test uses a Mule box truck hit 1.8 m above the road, where the impact happens in traversal mode
+(`cross7` frame 3169: 20 -> 0.8 m/s, traversal still active).
+
+Rule result, parked Mule hit at 20 m/s (host impulse |J| = 993-1049 kg m/s before the gain, one impulse per
+impact). `APPLY_FORCE_TO_ENTITY` impulses are kg m/s on a vehicle in free fall (`gta/NOTES.md`), but a parked
+vehicle's tyres absorb most of a small one and the response is not linear, so `kImpulseGain` was set against
+the native reference:
+
+| | peak vehicle speed (0.1 s samples) | displacement | session |
+|---|---|---|---|
+| GTA ragdoll reference (`car_native`) | 0.60, 0.65, 0.62, 0.55 m/s | 0.015, 0.015, 0.016, 0.014 m | cross7, cross8, cross9, cross10 |
+| traversal, no rule | 0.014 m/s (Sultan) | 0.000 m | host2 |
+| gain 1 | 0.020 m/s | 0.004 m | cross7 |
+| gain 4 (current) | 0.062 m/s | 0.017 m | cross10 |
+| gain 12 | 1.71 m/s | 0.074 m | cross9 |
+| gain 30 | 2.05 m/s | 0.135 m | cross8 |
+
+Gain 4 matches GTA's displacement; GTA's ragdoll impact is a short, sharper jolt (peak rocking ~0.6 m/s) that a
+single impulse does not reproduce without also sliding the vehicle (gain 12+). Open: spread the impulse over
+the contact frames, or apply it at the ped's bone contact points, to match the jolt as well.
 
 **Truck** (`host-20260930-201444`, `host2-20260930-203427`, `cross3-20260930-204121`). Flatbed driven by a
 trucker AI, traversal ped dropped 4 m above the bed with the truck's velocity, falls in traversal mode,

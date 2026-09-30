@@ -14,10 +14,11 @@
 namespace msm2host {
 
 inline constexpr float kHeroMass = 80.0f;  // kg; chosen, GTA exposes no ped mass
-// APPLY_FORCE_TO_ENTITY's impulse moves a vehicle 1/30 as much as GTA's own collision with a ragdolled ped of
-// the same momentum (Mule at 20 m/s, peak 0.020 vs 0.60 m/s, session cross7-20260930-205222); the gain makes
-// the traversal ped's impact match GTA's.
-inline constexpr float kImpulseGain = 30.0f;
+// Gain on APPLY_FORCE_TO_ENTITY's impulse (kg m/s in free fall, gta/NOTES.md; a parked vehicle's tyres absorb
+// most of it) so a traversal impact displaces a vehicle as much as GTA's own collision with a ragdolled ped
+// thrown the same way. Parked Mule at 20 m/s, peak speed / displacement: native 0.55-0.65 m/s / 0.014-0.016 m;
+// gain 1 -> 0.020 / 0.004, 4 -> 0.062 / 0.017, 12 -> 1.71 / 0.074, 30 -> 2.05 / 0.135 (sessions cross7-cross10).
+inline constexpr float kImpulseGain = 4.0f;
 
 class CrossGame {
 public:
