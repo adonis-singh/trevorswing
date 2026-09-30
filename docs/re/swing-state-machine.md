@@ -249,6 +249,29 @@ TransitionSwing then also requires `|mover+0x440| >= 0.5` (8 - 4 *
 ramp for dives). The GTA mode switch must copy this: enter swing only from an airborne state, with the
 trigger held for 0.05 s and the TransitionSwing gates above.
 
+### Free fall into swing, as recorded (test set `fall_rt100/130/170`)
+
+The three pads step off the same ledge (HeroStateFall at script frame ~84) and press RT at script frame
+100, 130 or 170 while falling. Every call on the way is covered by the state tests at 0 mismatches
+(state_transition_fall, state_fall_enter, state_air_exit, state_swing_start, state_swing_enter,
+state_init_vel, state_swing_proc on `testset.new/fall_rt*`, 2026-10-01).
+
+- `fall_rt170`: the Fall's CheckTransitions (0x12d3260 -> 0x12e8950, step 19b) calls TransitionSwing
+  every frame. The first calls after the press stop after the hold gate; from the frame where the hold
+  reaches 0.05 s they query the attach point (0xf47550) and the press (0x29de5d0). At script frame 178
+  (8 frames after the press) the attach query hits and the request goes through (0x1138d30, tracker
+  bytes, 0xf310d0, SSM_RequestState, SPH_CommitHistory): HeroStateSwing is entered straight from Fall.
+- `fall_rt130` and `fall_rt100`: the same path runs, but 0xf47550 returns no attach point on every frame
+  (e.g. frames 3309..3320 of `testset.new/fall_rt130`). With no hit TransitionSwing returns 0 after the
+  no-hit bookkeeping (fail event when the press is short, `tm+0xb58 = max(.., 2)`, `tm+0xba0` = now +
+  0.35 s, `tm+0xb9c = 1`). The hero lands on a lower roof, walks off (a new Fall), jumps, and swings from HeroStateJump
+  (script frames 261 / 270).
+
+So after the Fall is seeded, the swing start depends on the TransitionSwing gates above and on the
+attach-point query, which reads the scene around the hero. The handover also depends on driver `+0x36d`:
+the Jump/Fall OnEnter 0x12e82d0 sets it from bits 5 and 6 of transition data `+0x94`, and while it is set
+step 19b never calls TransitionSwing, so a Fall seeded with those bits waits for an RT release.
+
 ## Clock globals
 
 | RVA | Type | Meaning | Conf |
