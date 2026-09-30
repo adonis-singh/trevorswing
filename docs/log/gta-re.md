@@ -7,37 +7,38 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 
 - **Works.**
   - `gta-re/hook` builds `TrevorSwingRE.asi`: specs, the TSREC001 recorder, pad injection, per-frame `watch` reads,
-    and the commands `dump`, `natives`, `crc`, `peek`, `polls` and `watchw`/`watchrw` (hardware watchpoints with
-    caller unwind). Control goes through files (`gta-re/ctl.py`) because GTA closes sockets.
-  - `gta-re/session.py start|reset|stop` wraps `gta/harness` under the gta5 lock and installs and removes the .asi.
-  - Static tools run on the runtime dump `data/gta-re/GTA5_Enhanced.dump.exe`: `gta5.py`, `xref.py`, `disasm.py`,
-    `trace.py` (deobfuscating), `natives.py`, `loco_rec.py` (recording decoder).
-- **Docs.** `docs/re-gta/protection.md`, `structures.md`, `locomotion.md`.
-- **Recordings** (all under `data/recordings/gta/`):
-  - `loco_basic_002`: 1,228 frames, Legion Square, the pad script `gta-re/pads/loco_basic.pad`. This is the reference
-    session.
-  - `loco_basic_001`: an older start position.
-  - `jump_probe_001`: a climb.
-- **Located.** The per-frame locomotion chain:
-  - stick to move-blend ratio: 0x18c1b90 → 0xd692d0;
-  - animated velocity: 0xc15d50 and 0x15c7340;
-  - desired velocity: CPed vf +0x3b8 0x1b67620 → 0x1b62070 → CTaskMotionPed vf +0x248 0x18eff30 and +0x2c0
-    0x18f2590;
-  - post-physics: CPed vf +0x370 0x1b42d00 → SetMatrix 0xc435e0.
-
-  On-foot velocity is the anim mover velocity rotated by heading.
+    **inline call hooks on game code** (`hook <name> <rva>` with `pre|post regs` / dumps, the MSM2 spec language),
+    and the commands `dump`, `natives`, `crc`, `peek`, `polls`, `stats` and `watchw`/`watchrw`. Control goes through
+    files (`gta-re/ctl.py`) because GTA closes sockets. `script`/`wait_script`/`wait_frames` need a spec with
+    `frame_source xinput` (frame.spec) loaded and return an error otherwise.
+  - Inline hooks are safe: 7 hooks ran 17 minutes with stable prologue CRCs and no tamper response
+    (`docs/re-gta/protection.md`).
+  - `gta-re/session.py start|reset|stop` wraps `gta/harness` under the gta5 lock. `gta-re/record_testset.py [names]`
+    loads frame/loco/mbr/phys/mover specs and records `gta-re/pads/testset/<name>.pad` as `ts_<name>`, logging hook
+    health to `data/gta-re/hooktest.log`.
+  - Static tools on the runtime dump: `gta5.py`, `xref.py`, `disasm.py`, `trace.py`, `fieldrefs.py`, `natives.py`,
+    `loco_rec.py`. Ghidra (`decomp.sh`) needs `--import` first (not done).
+- **Port and tests.** `port-gta/` (`gta/input.h`: `IoValue_GetNorm` = 0x6d7ee0, `SetMoveBlendRatio` = 0xd692d0),
+  tests `tests/gta/gta_io_norm` and `gta_mbr_set` on `tests/gta/testset.txt` (8 sessions `ts_*`): both pass bit
+  for bit (158,400 and 258,992 checks). Build: `CC=clang CXX=clang++ cmake -S . -B data/build-gtare -G Ninja`
+  (tests/math requires clang), `cmake --build data/build-gtare --target gta_io_norm gta_mbr_set`, `ctest -R ^gta_`.
+- **Docs.** `docs/re-gta/protection.md`, `structures.md`, `locomotion.md` (stick → MBR, motion-task states,
+  physics slicing, mover extraction, jump rule).
+- **Recordings** (`data/recordings/gta/`): test set `ts_run_stop`, `ts_sprint_stop`, `ts_stick_sweep`,
+  `ts_terrain`, `ts_turns`, `ts_walk_stop`, `ts_jump`, `ts_strafe`; jump-check probes `jump_tap_idle`,
+  `jump_tap_walk`; older `loco_basic_002` (reference), `loco_basic_001`, `jump_probe_001`.
 - **Open.**
-  - The locomotion substate machine under CTaskMotionPed.
-  - The physics step.
-  - The standing jump never triggers with X.
-  - Whether inline hooks trip the tamper checks (untested).
-- **Lock.** Held by gta-re while a session runs; `session.py stop` releases it.
+  - Move-network MBR → clip weights and phases (input of the mover blend); clip data via CodeWalker.
+  - 0x1b610b0 (desired velocity → collider) and the simulator internals.
+  - `SetMoveBlendRatio` vector mode, keep-forward flag and clamps are not covered (needs an armed strafe session).
+  - A port of 0x15c7340 mover extraction needs AMD `rcpps` emulation to be bit exact.
+- **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
+  quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - Find CTaskMotionPed's FSM state field and its anim-network parameters. It has no subtask while moving; the
-    motion tree is root (type 0x108) → CTaskMotionPed.
-  - Read 0x18eff30 past line 180 (ground and slope handling).
-  - Locate CTaskHumanLocomotion's clip blend.
-  - Test inline hooks with `crc`.
+  - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
+    (add a dump of the two DOF values at buffer+offset).
+  - Port the stick → MBR driver 0x18c1b90 (needs CControl and CPlayerInfo inputs in a spec).
+  - Record an armed strafe session for the vector branch.
 
 ## 2026-09-30 19:40 — Protection survey of the on-disk exe
 
@@ -92,3 +93,29 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `docs/re-gta/*.md`.
 - **Motion tree, live while sprinting.** Root task (type 0x108, vtable 0x26da780) → +0x20 CTaskMotionPed (0x10c) →
   +0x20 null; +0x18 is the parent link. The type-0x108 task seen during the climb is this root, not a climb task.
+
+## 2026-09-30 22:15 — Phase 2 part 3: locomotion findings, hook safety, test set, first port
+
+- Physics timeslicing explains the ~1.5 position/heading writes per frame: 0x1049720 runs one slice when the frame
+  time is below 1/60 s, else two slices of half the frame time. Per slice: 0x1047ef0 (ProcessPhysics for all
+  entities → CPed::ProcessPhysics 0x1b67620 → desired velocity), 0x1049a80 (phSimulator vf +8), 0x1049b30
+  (post-physics write-back). Measured with `phys.spec`: slice dts sum to the frame time in 1,922 of 1,924 frames;
+  walk_stop had 372 one-slice and 380 two-slice frames.
+- CTaskMotionPed FSM state at +0x36: 1 idle, 3 start, 4 moving (walk/run/sprint are all state 4, differing only in
+  MBR), 6 stopping. Current MBR follows desired at 4.0/s.
+- Stick → MBR (0x18c1b90) read in full; the deadzone (0.33) plus the 0.35 start threshold means a raw stick
+  deflection under 0.565 does not start moving from standstill.
+- Standing X does not jump: INPUT_JUMP (control+0xa610, X) is accepted by 0x18be520 (returns 1 when standing), but
+  the caller 0x18bb7d0 requires forward MBR > 0 (threshold -1.5 only in special cases) unless the climb probe
+  0x19dbdd0 finds an obstacle. X after 6 frames of stick jumps (0.248 m); X standing 0.000 m.
+- Mover extraction 0x15c7340: velocity = blended mover translation DOF (track 5, id 0) × 1/dt, angular velocity =
+  yaw of mover rotation DOF (track 6, id 0) × 1/dt, with 1/dt from `rcpps` + one Newton step. Confirmed on 17,344
+  recorded calls.
+- Hook safety: seven inline hooks from 21:58:13 to 22:15:14 (25 health checks, 61,106 GTA frames at 59.85 fps); prologue CRCs
+  constant after install. Safe. Two GTA deaths earlier were ours: an rw watchpoint on hot data (VEH re-trigger) and
+  `stats` before any `load` (uninitialised critical section, fixed with `hooks_init`).
+- Test set: 8 sessions (`tests/gta/testset.txt`). Ported `ioValue::GetNorm` and `SetDesiredMoveBlendRatio` to
+  `port-gta/`; `gta_io_norm` 158,400 checks 0 mismatches, `gta_mbr_set` 258,992 checks 0 mismatches (scalar mode).
+- Files: `gta-re/hook/src/{hooks,ctl,main,tools}.cpp`, `common.h`; specs `mbr`, `phys`, `mover`, `jump`;
+  `gta-re/record_testset.py`, `gta-re/loco_rec.py`; pads `gta-re/pads/testset/`; `port-gta/`; `tests/gta/`;
+  docs above.

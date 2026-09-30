@@ -9,6 +9,7 @@ Sources:
 - **[D]** our disassembly of the runtime dump (`gta-re/disasm.py`, `gta-re/trace.py`).
 - **[W]** our hardware watchpoint hits (TrevorSwingRE `watchw`).
 - **[R]** live values and recordings (`peek`, `data/recordings/gta/loco_basic_002`).
+- **[T]** bit-exact differential tests of a port against recorded calls (`tests/gta/`).
 
 Where [L] and our findings agree, the legacy PC layout of CPed carried over unchanged into Enhanced.
 
@@ -18,6 +19,10 @@ Where [L] and our findings agree, the legacy PC layout of CPed carried over unch
 |---|---|---|---|
 | 0x434a958 | CPedFactory* | `[+8]` = local player CPed | [Y] pattern, [R] |
 | 0x2e97274 | f32 | frame time step (GET_FRAME_TIME handler 0x1d5f970 reads it) | [D] |
+| 0x2e97234 | f32 | frame time used by the physics slicing decision (one slice below 1/60 s, else two) | [D] [R] |
+| 0x2e97420 | f32 | physics slice dt | [D] |
+| 0x28d4b5c / 0x28d4b60 | s32 / s32 | current physics slice index / default slice count (2) | [D] |
+| 0x44696c0 | phSimulator* | vf +8 = per-slice simulator update; its +8 = phLevel (inst table at +0x70) | [D] |
 | 0x2e9726c | u32 | frame count, incremented once per frame at 0x15917b | [D] [W] |
 | 0x2e97268 | u32 | probably the game timer in ms (0x18f030d subtracts a task timestamp from it and divides by 100); not checked against GET_GAME_TIMER | [D] |
 | 0x3ed4c20 | 256 buckets | native registration table (nodes XOR-obfuscated) | [D] |
@@ -57,7 +62,7 @@ CPed vtable: 0x2703400 [D][R].
 |---|---|---|---|
 | +0x20 | CPedModelInfo* | model info (vtable 0x26723b0 at runtime) | [L] [R] |
 | +0x28 | u8 | entity type, 3 = vehicle, 4 = ped, 5 = object | [D] (SetMatrix 0xc435e0 branches on it) |
-| +0x50 | fwDynamicEntityComponent* | 0x70-byte component allocated in 0xc435e0. +0x00 vec3 = **animated velocity** (local space, m/s, from the anim mover track). +0x10 = position copy | [D] [W] [R] |
+| +0x50 | fwDynamicEntityComponent* | 0x70-byte component allocated in 0xc435e0. +0x00 vec3 = **animated velocity** (local space, m/s; mover translation delta / dt, 0x15c7340). +0x10 = position copy. +0x40 = fwAnimDirector (its +8 = owner entity). +0x60 f32 = **animated angular velocity** about z (mover rotation yaw / dt) | [D] [W] [R] |
 | +0x60 | Mat34 (4 x vec4) | rows right +0x60, forward +0x70, up +0x80, position +0x90 | [D] [R] |
 | +0x6c | u32 | written 0x30003 by SetMatrix | [D] |
 | +0x280 | f32 | health (Trevor: 200.0); +0x284 = max health | [L] [R] |
@@ -67,9 +72,11 @@ CPed vtable: 0x2703400 [D][R].
 | +0x4f0 | vec3 | angular velocity of the ground/attachment, added when +0x1578 is set | [D] |
 | +0x560 | f32 | current heading, radians, wrapped to [-pi, pi] (matches GET_ENTITY_HEADING in degrees) | [D] [W] [R] |
 | +0x564 | f32 | desired heading, radians | [D] [R] |
-| +0x588..+0x59f | f32[6] | move-blend-ratio block. +0x590 = desired forward MBR (GET_PED_DESIRED_MOVE_BLEND_RATIO; 0 still, 1 walk, 2 run, 3 sprint); +0x58c = its x part; +0x594 = 3.0 (maximum MBR); +0x598 = -1.0 | [D] [W] [R] |
+| +0x530 | MBR setter object | `this` of 0xd692d0 SetDesiredMoveBlendRatio (out = +0x58c). this+0x64 = max, this+0x68 = min (the +0x594/+0x598 values), this+0xb0 bit 6 = 2D (vector) mode | [D] [T] |
+| +0x584..+0x59f | f32[7] | move-blend-ratio block. +0x584/+0x588 = current x / forward MBR (follows desired at 4.0 per second); +0x58c/+0x590 = desired x / forward MBR (GET_PED_DESIRED_MOVE_BLEND_RATIO; 0 still, 1 walk, 2 run, 3 sprint); +0x594 = 3.0 (maximum MBR); +0x598 = -1.0 (minimum) | [D] [W] [R] [T] |
 | +0x5e0 | u8 flags | bit 0: desired velocity keeps its z component | [D] |
 | +0x1090 | flags | +0x1092 bit 2 means the motion-task cache at +0x1898 is stale | [D] |
+| +0x10a8 | CPlayerInfo* | player info (null for NPCs); +0x270 u32 flags read by the jump and sprint checks | [D] |
 | +0x10a0 | CPedIntelligence* | ped intelligence; +0x368 = task manager, +0x388 = motion task tree root (its +0x20 chain = subtasks) | [L] [D] [R] |
 | +0x1128 | u32 flags | bit 2 selects +0x300 in CPed::GetVelocity | [D] |
 | +0x144b | u8 | legacy `m_ped_task_flag`; bit 0x40 means in a vehicle | [L] [D] |
@@ -96,6 +103,8 @@ Common task layout (rage aiTask, confirmed on the live CTaskMotionPed):
 | +0x18 | parent task (confirmed live) |
 | +0x20 | subtask (confirmed live; CTaskMotionPed has none while walking, running or sprinting) |
 | +0x34 | task type (u16) |
+| +0x36 / +0x37 | u8 FSM state, current / previous. CTaskMotionPed: 1 idle, 2 (briefly after idle), 3 start moving, 4 moving (walk, run and sprint), 6 stopping | 
+| +0x38 | f32 time in the current state |
 
 vtable slots:
 

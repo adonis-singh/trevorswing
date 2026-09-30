@@ -29,8 +29,14 @@ Binary: `~/Games/GTAV/GTA5_Enhanced.exe`, preferred base 0x140000000. Addresses 
 
   `gta-re/trace.py` follows both patterns. Not yet handled: `push; lea; xchg` without a following `ret`, which is
   a pushed return address (call emulation).
-- **Runtime layout under Proton/Wine.** Image base is 0x6ffff6ca0000, the same in every session so far. The Linux
-  process name is `-nobattleye` (argv[0]), so `pgrep -f GTA5_Enhanced.exe` does not find the game.
+- **Runtime layout under Proton/Wine.** Image base is usually 0x6ffff6ca0000, but it varies: one session on
+  2026-09-30 loaded at 0x6ffff6c60000. Always use RVAs (`img+` in specs). The Linux process name is
+  `-nobattleye` (argv[0]), so `pgrep -f GTA5_Enhanced.exe` does not find the game; use the frame counter
+  (`peek img+0x2e9726c 4`) for liveness.
+- **Arxan modifies dead code bytes at runtime.** During free roam about 94 small runs of 4-6 bytes change in the
+  first `.text`, all in the padding after a `ret` or `jmp` (not inside function bodies). The second `.text` does
+  not change. A CRC over the whole first `.text` therefore changes on its own; CRCs over individual function
+  prologues are stable.
 
 ## What works without triggering anything (measured)
 
@@ -47,9 +53,31 @@ Binary: `~/Games/GTAV/GTA5_Enhanced.exe`, preferred base 0x140000000. Addresses 
     watch is armed, plus 100 ms after disarming.
 - **Calling game functions from our thread**: `InitNativeTables` (0x91bf20) with a fake program to resolve native
   handlers.
+- **Inline MinHook hooks on decrypted game code (tested 2026-09-30, 21:58-22:15).**
+  - Setup: six hooks installed at 21:58:13 and a seventh at 22:02:
+    - 0x6d7ee0 ioValue::GetNorm, about 100 calls per frame;
+    - 0xd692d0 SetDesiredMoveBlendRatio, about 20 per frame;
+    - 0x1047ef0, 0x1049a80 and 0x1049b30, the physics slices;
+    - 0x15c7340 mover extraction, about 200 per frame;
+    - at 22:02, 0x18be520, the jump check.
+  - The game was driven with pad scripts (8 recording sessions, teleports, jump tests) and then left running.
+  - Every minute `gta-re/record_testset.py`'s health line logged GTA's own frame counter, the hook call counts
+    and a CRC of the first 16 bytes of each hooked function (`data/gta-re/hooktest.log`).
+  - Result:
+    - The frame counter advanced at 60 per second throughout.
+    - The call counts kept rising.
+    - The prologue CRCs changed once at install (our jumps) and then stayed identical at every check. Nothing
+      restored the bytes and nothing responded to them.
+    - No crash, freeze or tamper message.
+  - Conclusion: inline hooks on these game functions are safe for at least 17 minutes (61,106 frames at 59.85 fps, 25 checks). Arxan's runtime writes are
+    confined to dead code (see Findings), and its integrity checks did not visibly react to patched prologues.
+- **Pitfalls found on the way.**
+  - A read/write watchpoint (`watchrw`) on hot data (ped+0x300) killed GTA three seconds later. The VEH read the
+    watched value, which re-triggered the watchpoint (fixed: rw watches no longer read the value). Keep rw
+    watches off hot data.
+  - Calling `stats` before any spec was loaded crashed GTA twice: the hook table lock was only initialised by the
+    first `load`. Fixed: `hooks_init()` at DLL start.
 
 ## Not yet tested
 
-- **Inline MinHook hooks on decrypted game code.** The spec `hook` directive supports them, but the Arxan checks
-  may hash that code. Test with `crc` over the hooked function plus a multi-minute run before relying on them.
 - **Long-running debug registers.** The GetThreadContext checks may notice them. Windows up to 500 ms have been fine.

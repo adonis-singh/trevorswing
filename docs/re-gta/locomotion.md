@@ -1,4 +1,4 @@
-# GTA V Enhanced player locomotion: per-frame update (located, not yet ported)
+# GTA V Enhanced player locomotion: per-frame update (located; stick input and MBR setter ported and verified)
 
 RVAs are in `GTA5_Enhanced.exe` 1.0.1158.13; structure offsets are in `structures.md`.
 
@@ -61,7 +61,12 @@ order, 0xc50bf0 runs:
         keep-forward flag). With `this+0xb0` bit 6 clear it stores {0, clamp(forward, min +0x68, max +0x64)}; with
         the bit set it clamps the 2D vector length into [min, max]. Ported as `gta::SetMoveBlendRatio`.
    - **Current MBR** (ped+0x584/+0x588) follows the desired MBR at 4.0 per second (linear), written through the
-     same 0xd692d0 from callers 0x19064a2 and 0x1908c95 (the motion task's update). The animated speed lags
+     same 0xd692d0 from callers 0x19064a2 and 0x1908c95 (the motion task's update).
+   - Stick sweep (ts_stick_sweep, forward deflection held 90 frames from standstill): 0.3, 0.4 and 0.5 never
+     start moving (0.5 remaps to 0.254 < 0.35). 0.6 gives desired MBR 0.401, 0.7 gives 0.553, 0.8 gives 0.706,
+     0.9 gives 0.859 and 1.0 gives 1.0. The current MBR still rises to 1.0 in every moving case, and the speed is
+     the walk speed (1.8-1.9 m/s). A partial stick therefore walks at full walk speed; the motion task raises
+     the current MBR to at least walk. The animated speed lags
      further behind because the anim network blends clips: walking reaches 1.85 m/s about 150 frames after the
      stick goes to full.
 2. **Animation update (call at 0xc50d48, return address 0xc50d4d).** Through 0xfed6e0 it reaches 0xc15d50, which
@@ -99,7 +104,9 @@ order, 0xc50bf0 runs:
      (MBR → walk/run/sprint weights and start/stop/turn clips); the mover delta is the weighted blend of each
      clip's mover(phase after) − mover(phase before);
    - the division by dt with the `rcpps`-based reciprocal above.
-   The recorder can capture the extraction input and output per call with `gta-re/hook/specs/mover.spec`.
+   The recorder captures the extraction input and output per call with `gta-re/hook/specs/mover.spec`. In
+   ts_run_stop (17,344 calls, all peds) every call's descriptors are **translation = track 5, DOF id 0** and
+   **rotation = track 6, DOF id 0** (the rage mover tracks), and dt is the frame time.
 3. **Physics pre-step, per ped.** The path is 0x1047ef0 → 0xfed6e0 → 0xc7f7e0 → CPed vf +0x3b8 (0x1b67620) →
    0x1b62070, which:
    - builds the updated ped matrix from heading +0x560 and pitch +0x56c;
@@ -123,6 +130,10 @@ order, 0xc50bf0 runs:
      with flag 0x44696b7) or below 1/60 (other path, gated by `[0x4b9000(0x29c8818)]+0x184 == 0`). The frame dt
      hovers around 1/60, so frames alternate between one and two slices, which is the ~1.5 position and heading
      writes per frame.
+   - Measured with `phys.spec` (ts_walk_stop, ts_terrain): a frame runs **one slice when its frame time is below
+     1/60 s and two slices of half the frame time otherwise** (1-slice frame times 0.0045..0.01667, 2-slice
+     0.01667..0.034). The slice dts sum to the frame time in 1922 of 1924 frames. walk_stop had 372 one-slice and
+     380 two-slice frames (1.5 per frame on average).
    - The current slice index is global 0x28d4b5c.
    - Per slice, in order:
      1. **0x1047ef0(xmm0 = slice dt, edx = slice)**: ProcessPhysics for every entity. It iterates the process
@@ -160,8 +171,27 @@ order, 0xc50bf0 runs:
   - Releasing the stick drops MBR to 0 at once. The animated velocity falls from 6.4 m/s to 0 over about 70 frames.
     The decay rate is not constant (6.2 → 3.1 m/s in 15 frames, then a plateau near 2.8), so this is a stop clip,
     not a fixed deceleration.
+- **CTaskMotionPed state** (task+0x36 current, +0x37 previous, +0x38 f32 time in state), from the test set:
+  - 1 idle → 3 start moving (2 frames after the stick) → 4 moving (77 frames later from standstill, 37 frames
+    when restarting from state 6) → 6 stopping (3 frames after release) → 1 idle (~140 frames later), then 2
+    briefly.
+  - Walk, run and sprint are all state 4. They differ only in the MBR the anim network receives (current MBR 1, 2
+    or 3), so there is no separate walk/run/sprint state; the gait is the network's MBR → clip blend.
 - **Jump / vault.**
   - X while standing in the open did nothing, in two recordings and in a live test.
+  - **Why (read from 0x18bb7d0 and confirmed live):**
+    - The jump input is INPUT_JUMP, the ioValue at control+0xa610, mapped to X. It is read by 0x18be520 (hook
+      `jump.spec`), which returned 1 on the X frame both standing and walking.
+    - Its caller 0x18bb7d0 then runs the climb/vault probe 0x19dbdd0. A climbable obstacle gives a vault or climb
+      (the `jump_probe_001` case).
+    - With no obstacle it starts a jump only if the forward MBR exceeds a threshold. The MBR is the current one
+      (ped+0x588), or the desired one (+0x590) when 0x1b5f3d0(ped, 0, 0, 0, 1, 1) is true. The threshold is 0,
+      lowered to -1.5 only when 0x1b5f3d0 and 0x1b4f570 both hold and the player has no task of type 3 or 0x110.
+    - With MBR 0 (standing still), 0 > 0 fails, bit 1 of ped+0x1450 is cleared and there is no jump. So in this
+      build a jump from standstill is refused. This is a GTA rule, not the control mapping.
+  - Live check (height rise within 90 frames of a 2-frame X tap): standing 0.000 m; X on the same frame as full
+    stick 0.002 m (current MBR still 0); X after 6 frames of stick (current MBR 0.4) 0.248 m; walking 0.251 m;
+    running 0.190 m (`ts_jump`).
   - X while walking gave a short animation-driven hop. The motion task stayed CTaskMotionPed; the animated velocity
     carried z (+1.99 down to -1.0 m/s); z rose 0.19 m.
   - X held 30 frames next to an obstacle (`jump_probe_001`) gave a climb. The primary-motion-task cache switched from
@@ -175,18 +205,27 @@ order, 0xc50bf0 runs:
 - **Anim data is required.** GTA on-foot locomotion is root-motion driven. The ped's velocity each frame is the
   mover-track velocity of the blended locomotion clips, not a speed constant. A port needs:
   - the clip set's mover velocities (anim retargeting workstream);
-  - the MBR → clip blend logic (CTaskHumanLocomotion / CTaskMotionPed substates, not yet located);
+  - the MBR → clip blend logic (the move network driven while CTaskMotionPed is in state 4; not read yet);
   - the desired-velocity post-processing in 0x18eff30.
 - **Recording is enough for comparison.** The oracle can already compare a port against GTA per frame using the
   `loco.spec` fields: position, velocity, heading, MBR, animated velocity, and the motion task's first 0x180 bytes.
 
 ## Open
 
-- The locomotion substate machine. CTaskMotionPed has no subtask (+0x20 is null) at idle, walking, running and
-  sprinting. Walk, run and sprint must therefore be internal FSM states of CTaskMotionPed or of its anim (MoVE)
-  network. Next: record CTaskMotionPed's state field (in the recorded 0x180 bytes) and find the network parameter
-  writes (MBR → clip weights).
-- Where the anim system produces the animated velocity (0xc15d50 and 0x15c7340 internals).
-- The physics step between the pre-step and the post-physics pass.
-- Why X never triggers a standing jump (control mapping or a GTA rule).
+- The move network's MBR → clip weights and clip phases (the input to the mover blend). The network parameter
+  writes from CTaskMotionPed state 4 have not been found yet.
+- 0x1b610b0 (how the desired velocity ped+0x300 reaches the physics collider) and the simulator internals.
+- `SetMoveBlendRatio` vector mode (this+0xb0 bit 6), the keep-forward flag and the clamps are ported but not
+  exercised by the test set; unarmed strafing (ts_strafe) stays in scalar mode. An armed strafe session would
+  cover them.
 - The player-move task that owns 0x18bf6e0 (not a vtable entry; reached through a vf +0x98 FSM dispatcher).
+
+## Port and differential tests
+
+- `port-gta/` holds the ported functions; `tests/gta/` the tests (`tests/gta/testset.txt`, 8 sessions,
+  `data/recordings/gta/ts_*`, recorded by `gta-re/record_testset.py` from `gta-re/pads/testset/*.pad`).
+- `gta_io_norm` (0x6d7ee0 `ioValue::GetNorm` → `gta::IoValue_GetNorm`): 158,400 calls, 0 mismatches, bit for bit.
+  Coverage: 9,340 deadzone remaps, 9,976 results at ±1, 29,200 non-zero inputs zeroed by the deadzone, 109,884 zero.
+- `gta_mbr_set` (0xd692d0 `SetDesiredMoveBlendRatio` → `gta::SetMoveBlendRatio`): 258,992 checks (x and y of
+  129,496 calls), 0 mismatches. Coverage: scalar mode only (91,797 zero, 3,644 partial walk, 34,055 at or above
+  1).
