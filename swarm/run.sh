@@ -20,6 +20,7 @@ while true; do
   [ "$(date +%s)" -ge "$DEADLINE" ] && exit 0
   run=$((run + 1))
   prompt=$NEXT; [ "$run" -eq 1 ] && [ ! -f "$D/started" ] && { prompt=$FIRST; touch "$D/started"; }
+  if [ -f "$D/first_prompt" ]; then prompt=$(cat "$D/first_prompt"); rm -f "$D/first_prompt"; touch "$D/started"; fi
   log="$D/logs/run-$(date +%Y%m%d-%H%M%S).jsonl"
   echo "$(date -Is) $NAME run $run chat $(cat "$D/chat_id")" >> "$D/supervisor.log"
   if cursor-agent -p --force --trust --model "$MODEL" --resume "$(cat "$D/chat_id")" --output-format stream-json "$prompt" > "$log" 2>&1; then

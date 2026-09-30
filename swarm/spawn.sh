@@ -3,7 +3,7 @@
 # claimed. Refuses above MAX running agents. Names: short, lowercase, unique (e.g. swing-2, engine-light).
 set -u
 NAME=${1:?usage: swarm/spawn.sh <name>}
-MAX=${SWARM_MAX:-16}
+MAX=${SWARM_MAX:-20}
 cd "$HOME/Projects/trevorswing"
 running=$(tmux ls 2>/dev/null | grep -c '^swarm-')
 if [ "$running" -ge "$MAX" ]; then echo "refused: $running swarm agents already running (max $MAX)"; exit 1; fi
