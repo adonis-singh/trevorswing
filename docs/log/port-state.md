@@ -77,3 +77,16 @@
 | state_swing_start | 2204 | 0 |
 | state_swing_jump | 441 | 0 |
 | state_swing_update | 5552 | 0 |
+
+## 2026-09-30 22:10 — first test-set sessions with state-machine.spec
+
+- The harness run with specs merged at 21:04 recorded 7 of 9 sessions into `testset.new` (it failed on
+  point_launch coverage and was restarted, so the sessions were deleted). Results on those 7:
+  state_swing_jump 1554 checks, 0 mismatches; state_swing_start 14997 checks, 5 mismatches;
+  state_swing_exit 123053 checks, 4790 mismatches (about one per call in every session).
+- Cause: in the union of all specs, other workstreams hook functions my ports compute inline (math spec
+  `m_norm` 0x38a3d0 in TransitionSwing, `m_rotate` 0x31297d0 in Update, and hooks under unhooked callees
+  such as camera's `state_proc` 0x3674340 under 0x119f3f0), which the call tree listed as callees.
+  Fix: `st::Tree(rec, keep)` builds the tree from the hooks a test models only (commit ee5eb21). dev3
+  still 0 mismatches; the test set must be re-run to confirm.
+- `data/state/build.sh` now compiles every `port/math/*.cpp` (the math library gained files).
