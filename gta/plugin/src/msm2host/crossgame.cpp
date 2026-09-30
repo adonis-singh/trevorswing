@@ -47,6 +47,9 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
     off.x *= lever;
     off.y *= lever;
     off.z *= lever;
+    // A parked vehicle's physics sleeps. An impulse on the frame it would wake moved the Mule 0.41 as fast as one a
+    // frame after the ped's own contact woke it (cal7: 0.50 against 1.22 m/s at gain 6, same J and point).
+    PHYSICS::ACTIVATE_PHYSICS(v);
     // component 0, world-space impulse, entity-local offset, not scaled by mass, no audio, time-warp scaled
     ENTITY::APPLY_FORCE_TO_ENTITY(v, kApplyTypeImpulse, j.x * gain, j.y * gain, j.z * gain, off.x, off.y, off.z, 0,
                                   false, true, false, false, true);
