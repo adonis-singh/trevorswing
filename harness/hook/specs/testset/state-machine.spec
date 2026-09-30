@@ -557,6 +557,7 @@ hook fn_fa9d80 fa9d80
   callers 12e82d0-12e8944
   pre  regs
   post regs
+  post obj    @rcx 0x90
 hook HeroWeaponManager_vf25 115a910
   callers 12e82d0-12e8944
   pre  regs
