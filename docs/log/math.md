@@ -5,7 +5,7 @@
 - Owns: `port/include/msm2/math.h`, `port/math/`, `tests/math/`, `docs/re/math.md`, this log.
 - Every function in `math.h` is ported from the disassembly and checked by `tests/math/oracle.cpp`
   (`math_oracle`, registered in ctest in sampled mode). Sampled and full runs (`math_oracle --full`,
-  exhaustive 2^32 for 1-argument float functions, 67M to 4.3G inputs for the rest): 0 mismatches in all 55
+  exhaustive 2^32 for 1-argument float functions, 67M to 4.3G inputs for the rest): 0 mismatches in all 59
   tests. Full output in `data/math/oracle_full.txt`, table in `docs/re/math.md`.
 - Ported: engine vector helpers (`vec.cpp`), engine trig incl. Asin and SinCosF (`trig.cpp`), Slerp,
   SlerpDir and the three BasisFromDir variants (`slerp.cpp`), quaternion/matrix helpers (`mat.cpp`), CRT
@@ -15,11 +15,13 @@
   0xf75470, 0xf76cf0, which port-camera currently stubs with an abort) and `ProfileStep` 0x31126d0 (camera
   0xf71740, 0xf71e50). Not ported: SinCosF large-argument path (|x| > 9998, aborts).
 - Limitations: NaN sign/payload not pinned (counted as nan-payload-only); errno and user matherr not modelled.
-- Recorded difftest (task 4b): `harness/hook/specs/testset/math.spec` (19 hooks, max 8-16 calls/frame) and
-  `tests/math/math_rec.cpp` (`difftest(math_rec ...)`; sessions from tests/testset.txt or
-  `MATH_SESSIONS=dev/math-1`) written, not yet committed: waiting to record `data/recordings/dev/math-1`
-  via `data/math/record.sh` (queues for the MSM2 lock, records midtown + high_swings.pad with frame.spec and
-  math.spec, stops, unlocks; log in `data/math/record.log`). Commit spec + test once the dev session passes.
+- Recorded difftest (task 4b): `harness/hook/specs/testset/math.spec` (19 hooks, 4 calls/frame, Ease 16)
+  and `tests/math/math_rec.cpp` (ctest `math_rec`; sessions from tests/testset.txt, or `MATH_SESSIONS=a,b`).
+  PASS on dev sessions `dev/math-1` (midtown, high_swings.pad, spec caps 16) and `dev/math-2` (peter_tower,
+  peter_zip_wings.pad): 0 mismatches over all hooks. A hook may be uncalled in a session but must be called
+  in at least one. ctest `math_rec` fails on the current test set until the harness re-records it with
+  math.spec in the union (committed 30d8c86).
+- No lock held.
 
 ## Log
 
@@ -50,3 +52,11 @@
   (6a960aa). Full oracle: EaseOut, EaseInOut, Ease 1.07G inputs each, 0 mismatches.
 - 19:58 ProfileStep 0x31126d0 in `port/math/profile.cpp` (b597b33). Full oracle 268M inputs, 0 mismatches
   (1728 nan-payload-only).
+- 20:03 dev/math-1 recorded (midtown, high_swings.pad, frame.spec + math.spec with caps 16; 3498 frames).
+  `math_rec` PASS for 18 hooks (~56k calls each, m_rottoward 8.9k); m_ease never called (needs wingsuit).
+  `msm2.py stop` failed afterwards (no data/locks/msm2/gamescope; record had already stopped the game);
+  unlock succeeded.
+- 20:05 spec caps lowered to 4 calls/frame (Ease 16) to keep test-set recordings small; spec and difftest
+  committed (30d8c86).
+- 20:12 dev/math-2 recorded (peter_tower, peter_zip_wings.pad; 4163 frames, 180 MB). `MATH_SESSIONS=dev/math-1,
+  dev/math-2 math_rec`: PASS, all 19 hooks, 0 mismatches (m_ease 651 calls, others 7.8k-16.7k per session).

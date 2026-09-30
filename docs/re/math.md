@@ -218,3 +218,7 @@ Full run (`math_oracle --full`, 2026-09-30), inputs tested and mismatches:
 | Inverse3 | 134217728 | 0 | 0 |
 | InverseAffine | 134217728 | 0 | 4512 |
 | InverseRigid | 134217728 | 0 | 262866 |
+| EaseOut | 1073741824 | 0 | 0 |
+| EaseInOut | 1073741824 | 0 | 0 |
+| Ease | 1073741824 | 0 | 0 |
+| ProfileStep | 268435456 | 0 | 1728 |
