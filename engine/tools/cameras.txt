@@ -1,0 +1,17 @@
+# name  eye(x y z)  target(x y z)  vfov  width height  reference
+# Collision renders of the Phase 1 extraction (volumes/render.py main(), vertical fov 55, 1920x1080)
+persp_from_south        -150 -1900 450   -60 -800 150    55 1920 1080  data/gta/renders/persp_from_south.png
+persp_from_southwest   -1300 -1700 500  -100 -800 120    55 1920 1080  data/gta/renders/persp_from_southwest.png
+persp_from_east          900  -800 350     0 -800 130    55 1920 1080  data/gta/renders/persp_from_east.png
+persp_mazebank_close    -300 -1050 260   -75 -818 220    55 1920 1080  data/gta/renders/persp_mazebank_close.png
+persp_fib_iaa_close      350  -900 230   120 -690 180    55 1920 1080  data/gta/renders/persp_fib_iaa_close.png
+persp_milehigh_close    -400 -1150 250  -150 -950 190    55 1920 1080  data/gta/renders/persp_milehigh_close.png
+persp_street_level      -250 -1000  45     0 -700  80    55 1920 1080  data/gta/renders/persp_street_level.png
+# Real GTA screenshots with scripted cameras (gta/harness, plugin "cam" = SET_CAM_COORD + POINT_CAM_AT_COORD + SET_CAM_FOV).
+# Trevor at 195,-933,31.696 heading 0 (data/gta/raycast_demo.log); raycast_car looks at the point 10 m ahead of him.
+gta_raycast_overview     195  -963 56.696  195 -933 31.696  70 1920 1080  data/screenshots/gta/raycast_overview.png
+gta_raycast_car          189  -945 38.696  195 -923 31.696  60 1920 1080  data/screenshots/gta/raycast_car.png
+# raycast_traffic: Trevor teleported to 128,-930 (ped origin ~1 m above the 29.2 m pavement); cam x+10 y-14 z+14 looking at x y+4 z
+gta_raycast_traffic      138  -944 44.2    128 -926 30.2    70 1920 1080  data/screenshots/gta/raycast_traffic.png
+# swing_roof: roof target 100,-928,84.289; cam roof+(16,-14,7) pointed at Trevor after landing at 99.30,-927.99,85.05 (swing_demo.log)
+gta_swing_roof           116  -942 91.289  99.30 -927.99 85.05  50 1920 1080  data/screenshots/gta/swing_roof.png

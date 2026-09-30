@@ -1,0 +1,180 @@
+// Engine cache format, written by engine/importer (C#, CodeWalker.Core) and read by the runtime.
+// Container: "TSECACHE" u32 version u32 sectionCount, sectionCount x SectionEntry, payloads aligned to 64.
+// All fields little-endian; every struct below is a section element and must stay in sync with the importer.
+// Strings are u32 byte offsets into the "strings" section (NUL-terminated UTF-8). See docs/engine/CACHE_FORMAT.md.
+#pragma once
+#include <cstdint>
+
+namespace tse::fmt {
+
+constexpr uint32_t kVersion = 1;
+constexpr uint32_t kNone = 0xFFFFFFFFu;
+
+struct SectionEntry {
+    char name[24];
+    uint64_t offset, size, count, elemSize;
+};
+static_assert(sizeof(SectionEntry) == 56);
+
+// ---------------- world.tsc ----------------
+
+enum YmapFlags : uint32_t {
+    YmapScripted = 1,      // the ymap or an ancestor is flagged scripted (loaded by script, not by default)
+    YmapMapGroup = 2,      // listed in a manifest map-data group (IPL), toggled by script
+    YmapInCacheDat = 4,    // has a static map node in the cache.dat files
+};
+
+struct Ymap {
+    uint32_t name, hash, parent /* ymap index or kNone */, flags, group /* string */, source /* rpf path */;
+    uint32_t entityStart, entityCount, tcmodStart, tcmodCount;
+    float entMin[3], entMax[3];
+};
+static_assert(sizeof(Ymap) == 64);
+
+enum ArchetypeKind : uint32_t { ArchBase = 0, ArchTime = 1 };
+
+struct Archetype {
+    uint32_t hash, name, kind, drawable /* drawables.tsc index or kNone */, txdHash, txd /* string */;
+    uint32_t physDictHash, flags, assetType, timeFlags, specialAttribute, collision /* collision.tsc bound or kNone */;
+    float lodDist, hdTextureDist;
+    float bbMin[3], bbMax[3], bsCentre[3], bsRadius;
+};
+static_assert(sizeof(Archetype) == 96);
+
+enum EntityFlags2 : uint32_t {
+    EntInRegion = 1,       // position inside the import region (+margin); otherwise imported as a LOD ancestor
+};
+
+struct Entity {
+    uint32_t archetype, ymap;
+    int32_t parent;        // entity index of the LOD parent, -1 if none or not imported
+    uint32_t numChildren;
+    float pos[3], rot[4];  // rot: object-to-world quaternion xyzw (CodeWalker YmapEntityDef.Orientation)
+    float scaleXY, scaleZ, lodDist, childLodDist;
+    uint32_t flags /* CEntityDef.flags */, lodLevel /* rage::eLodType */, priority;
+    int32_t ao, artificialAo;
+    uint32_t tint, guid, flags2;
+};
+static_assert(sizeof(Entity) == 92);
+
+struct TcModBox {  // CTimeCycleModifier boxes placed in ymaps
+    uint32_t name, hash, ymap;
+    float min[3], max[3], percentage, range;
+    uint32_t startHour, endHour;
+};
+static_assert(sizeof(TcModBox) == 52);
+
+// ---------------- drawables.tsc ----------------
+
+enum DrawableKind : uint32_t { DrwYdr = 0, DrwYdd = 1, DrwYft = 2 };
+
+struct Drawable {
+    uint32_t hash, name, source, kind;
+    float lodDist[4];                       // high, med, low, vlow
+    uint32_t modelStart[4], modelCount[4];  // per LOD into "models"
+    uint32_t materialStart, materialCount;
+    float bbMin[3], bbMax[3];
+};
+static_assert(sizeof(Drawable) == 96);
+
+enum ModelFlags : uint32_t { ModelSkinned = 1 };
+
+struct Model {
+    float xform[12];  // model-to-drawable, row-major 3x4 (bone pose for fragments / skeletons, identity otherwise)
+    uint32_t geomStart, geomCount, renderMask, flags;
+};
+static_assert(sizeof(Model) == 64);
+
+struct Geom {
+    uint32_t material;              // index into "materials"
+    uint32_t vertexStart, vertexCount, indexStart, indexCount;  // "vertices" / "indices" (u16, local to the geom)
+    uint32_t srcVertexType;         // CodeWalker VertexType (declaration flags)
+    float bbMin[3], bbMax[3];
+};
+static_assert(sizeof(Geom) == 48);
+
+struct Material {
+    uint32_t shaderHash, shaderName, fileHash, fileName, renderBucket, paramStart, paramCount, drawable;
+};
+static_assert(sizeof(Material) == 32);
+
+constexpr uint32_t kTexUnresolved = 0xFFFFFFFFu;  // named texture that no dictionary in the lookup chain provides
+constexpr uint32_t kTexNull = 0xFFFFFFFEu;        // texture slot left empty by the asset
+
+enum ParamType : uint32_t { ParamTexture = 0, ParamVector = 1 };
+
+struct Param {
+    uint32_t hash, name, type;
+    uint32_t texture /* textures.tsc index, kTexUnresolved or kTexNull */, texName;
+    uint32_t valueStart, valueCount;  // float4s in "values"
+};
+static_assert(sizeof(Param) == 28);
+
+struct Vertex {
+    float pos[3];
+    int16_t nrm[4];   // snorm16 xyz, w = 0
+    float uv0[2], uv1[2];
+    uint8_t col0[4], col1[4];  // as stored (R8G8B8A8 order of the D3D declaration)
+    int8_t tan[4];    // snorm8 xyz + handedness
+};
+static_assert(sizeof(Vertex) == 48);
+
+// ---------------- textures.tsc ----------------
+
+struct Texture {
+    uint32_t nameHash, name, txdHash, txd /* string: rpf path of the dictionary or drawable */;
+    uint32_t vkFormat, srcFormat /* rage::sga::BufferFormat */, swizzle /* 4 x VkComponentSwizzle bytes, 0 = identity */;
+    uint32_t width, height, mips, usage, pad;
+    uint64_t offset, size;  // into "texdata"; mips consecutive, D3D/DDS pitch (BC: 4x4 blocks)
+};
+static_assert(sizeof(Texture) == 64);
+
+// ---------------- collision.tsc ----------------
+
+enum BoundKind : uint32_t { BoundStatic = 0 /* ybn, world space */, BoundArchetype = 1 /* prop, local space */ };
+enum BoundFlags : uint32_t { BoundInterior = 1, BoundMapGroup = 2, BoundHiDetail = 4 /* hi@ */, BoundMa = 8 /* ma@ */ };
+
+struct Bound {
+    uint32_t hash, name, source, kind, layer, flags, group, partStart, partCount;
+    float bbMin[3], bbMax[3];
+};
+static_assert(sizeof(Bound) == 60);
+
+enum PartType : uint32_t { PartGeometry = 0, PartBox = 1, PartSphere = 2, PartCapsule = 3, PartCylinder = 4, PartDisc = 5 };
+
+// Leaf of a flattened bound composite. xform: part-to-bound, row-major 3x4.
+// p: box = min xyz, max xyz; sphere = centre xyz, radius; capsule = centre xyz, half length along local Y, radius;
+//    cylinder = centre xyz, half height along local Y, radius; disc = centre xyz, half width along local X, radius.
+struct BoundPart {
+    float xform[12];
+    uint32_t type, typeFlags, includeFlags, material;
+    uint32_t vertStart, vertCount, polyStart, polyCount;
+    float p[8];
+};
+static_assert(sizeof(BoundPart) == 112);
+
+enum PolyType : uint32_t { PolyTri = 0, PolyBox = 1, PolySphere = 2, PolyCapsule = 3, PolyCylinder = 4 };
+
+// v: vertex indices local to the part (tri: 3, box: 4 corners, sphere: 1, capsule/cylinder: 2).
+struct BoundPoly {
+    uint32_t type, material, matFlags, v[4];
+    float radius;
+};
+static_assert(sizeof(BoundPoly) == 32);
+
+// ---------------- timecycle.tsc ----------------
+
+struct TcSample { uint32_t name; float hour, duration; uint32_t uwTcMod; };
+struct TcWeather {
+    uint32_t name, hash, file;
+    uint32_t fieldStart, fieldCount;  // "weatherfields": named floats from weather.xml
+    uint32_t valueStart;              // "tcvalues": [region][var][sample] floats
+};
+struct TcField { uint32_t name; float value; };
+struct TcMod { uint32_t name, hash, numMods, userFlags, valueStart, valueCount; };
+struct TcModValue { uint32_t var; float v1, v2; };
+struct TcVisual { uint32_t key; uint32_t valueStart, valueCount; };  // visualsettings.dat, floats in "visualvalues"
+static_assert(sizeof(TcSample) == 16 && sizeof(TcWeather) == 24 && sizeof(TcField) == 8);
+static_assert(sizeof(TcMod) == 24 && sizeof(TcModValue) == 12 && sizeof(TcVisual) == 12);
+
+}  // namespace tse::fmt

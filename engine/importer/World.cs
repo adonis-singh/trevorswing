@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using CodeWalker.GameFiles;
+using SharpDX;
+
+sealed class ImpYmap
+{
+    public uint Hash; public YmapFile File; public int Index; public uint Flags; public string Group;
+    public int EntityStart, EntityCount, TcStart, TcCount;
+}
+
+sealed class ImpEntity
+{
+    public ImpYmap Ymap; public YmapEntityDef Def; public int Archetype; public int Parent = -1; public bool InRegion;
+}
+
+sealed class ImpArchetype
+{
+    public Archetype Arch; public uint Drawable = uint.MaxValue; public uint Collision = uint.MaxValue;
+    public List<int> Users = new List<int>();
+}
+
+sealed class WorldImport
+{
+    readonly Region region;
+    public readonly List<ImpYmap> Ymaps = new List<ImpYmap>();
+    public readonly List<ImpEntity> Entities = new List<ImpEntity>();
+    public readonly List<ImpArchetype> Archetypes = new List<ImpArchetype>();
+    readonly Dictionary<uint, int> archIndex = new Dictionary<uint, int>();
+    readonly List<(ImpYmap y, CTimeCycleModifier m)> tcmods = new List<(ImpYmap, CTimeCycleModifier)>();
+    public readonly Dictionary<uint, string> GroupOfYmap = new Dictionary<uint, string>();
+    public readonly Dictionary<uint, string> GroupOfBound = new Dictionary<uint, string>();
+    public readonly HashSet<uint> InteriorBounds = new HashSet<uint>();
+    public readonly Dictionary<uint, BoundsStoreItem> BoundsItems = new Dictionary<uint, BoundsStoreItem>();
+    readonly HashSet<uint> cacheNodes = new HashSet<uint>();
+
+    public WorldImport(Region r) { region = r; }
+
+    public void Run()
+    {
+        var gfc = Program.Gfc; var rep = Program.Rep;
+        foreach (var man in gfc.AllManifests)
+        {
+            if (man.Interiors != null)
+                foreach (var it in man.Interiors)
+                    if (it.Bounds != null) foreach (var b in it.Bounds) InteriorBounds.Add(b);
+            if (man.MapDataGroups != null)
+                foreach (var g in man.MapDataGroups)
+                {
+                    GroupOfYmap[g.Name] = Program.Name(g.Name);
+                    if (g.Bounds != null) foreach (var b in g.Bounds) GroupOfBound[b] = Program.Name(g.Name);
+                }
+        }
+        foreach (var cf in gfc.AllCacheFiles)
+        {
+            foreach (var it in cf.AllBoundsStoreItems) BoundsItems[it.Name] = it;
+            foreach (var n in cf.AllMapNodes) cacheNodes.Add(n.Name);
+        }
+
+        // Every active ymap (CodeWalker's YmapDict already resolves DLC overlays).
+        var files = new Dictionary<uint, YmapFile>();
+        foreach (var kv in Program.Gfc.YmapDict.OrderBy(k => k.Key))
+        {
+            var y = Program.Rpf.GetFile<YmapFile>(kv.Value);
+            if (y == null) { rep.Fail("ymap_load", kv.Value.Path); continue; }
+            files[kv.Key] = y;
+        }
+        Program.Log($"loaded {files.Count} ymaps");
+        rep.Count("world", "ymaps_active", files.Count);
+
+        (uint, int)? ParentOf(uint yh, int i)
+        {
+            var y = files[yh];
+            var d = y.AllEntities[i];
+            int pind = d._CEntityDef.parentIndex;
+            if (pind < 0) return null;
+            bool isroot = pind >= y.AllEntities.Length || d.LodInParentYmap;
+            if (!isroot)
+            {
+                var p = y.AllEntities[pind];
+                if (p._CEntityDef.lodLevel <= d._CEntityDef.lodLevel ||
+                    (p._CEntityDef.lodLevel == rage__eLodType.LODTYPES_DEPTH_ORPHANHD && d._CEntityDef.lodLevel != rage__eLodType.LODTYPES_DEPTH_ORPHANHD))
+                    isroot = true;
+                else return (yh, pind);
+            }
+            uint ph = y._CMapData.parent;
+            if (ph == 0 || !files.TryGetValue(ph, out var py) || py.AllEntities == null || pind >= py.AllEntities.Length)
+            {
+                rep.Fail("entity_parent_missing", $"{Program.Name(yh)}[{i}] {d.Name} parent ymap {Program.Name(ph)} index {pind}");
+                return null;
+            }
+            return (ph, pind);
+        }
+
+        // Entities in region (+margin) and their LOD ancestor chains. MLO instances (interiors) are out of scope.
+        var include = new HashSet<(uint, int)>();
+        var inRegion = new HashSet<(uint, int)>();
+        foreach (var (yh, y) in files)
+        {
+            if (y.AllEntities == null) continue;
+            for (int i = 0; i < y.AllEntities.Length; i++)
+            {
+                var e = y.AllEntities[i];
+                if (!region.ContainsWithMargin(e.Position)) continue;
+                if (e.IsMlo) { rep.Count("world", "mlo_instances_skipped"); continue; }
+                inRegion.Add((yh, i));
+                (uint, int)? k = (yh, i);
+                while (k != null && include.Add(k.Value)) k = ParentOf(k.Value.Item1, k.Value.Item2);
+            }
+        }
+
+        bool Scripted(uint h)
+        {
+            for (int depth = 0; h != 0 && depth < 16; depth++)
+            {
+                if (!files.TryGetValue(h, out var y)) return false;
+                if (y.IsScripted) return true;
+                h = y._CMapData.parent;
+            }
+            return false;
+        }
+
+        var ymapOf = new Dictionary<uint, ImpYmap>();
+        ImpYmap GetYmap(uint h)
+        {
+            if (ymapOf.TryGetValue(h, out var iy)) return iy;
+            iy = new ImpYmap { Hash = h, File = files[h] };
+            if (Scripted(h)) iy.Flags |= fmtYmapScripted;
+            if (GroupOfYmap.TryGetValue(h, out var g)) { iy.Flags |= fmtYmapMapGroup; iy.Group = g; }
+            if (cacheNodes.Contains(h)) iy.Flags |= fmtYmapInCacheDat;
+            ymapOf[h] = iy;
+            return iy;
+        }
+
+        foreach (var (yh, y) in files)
+        {
+            if (y.CTimeCycleModifiers == null) continue;
+            foreach (var m in y.CTimeCycleModifiers)
+                if (region.Overlaps(m.minExtents, m.maxExtents)) tcmods.Add((GetYmap(yh), m));
+        }
+
+        foreach (var g in include.GroupBy(k => k.Item1).OrderBy(g => g.Key))
+        {
+            var iy = GetYmap(g.Key);
+            foreach (var (_, i) in g.OrderBy(k => k.Item2))
+            {
+                var d = iy.File.AllEntities[i];
+                var ie = new ImpEntity { Ymap = iy, Def = d, InRegion = inRegion.Contains((g.Key, i)) };
+                var arch = Program.Gfc.GetArchetype(d._CEntityDef.archetypeName);
+                if (arch == null)
+                {
+                    rep.Fail("entity_no_archetype", $"{Program.Name(g.Key)}[{i}] {Program.Name(d._CEntityDef.archetypeName)}");
+                    continue;
+                }
+                if (!archIndex.TryGetValue(arch.Hash, out var ai))
+                {
+                    ai = Archetypes.Count; archIndex[arch.Hash] = ai;
+                    Archetypes.Add(new ImpArchetype { Arch = arch });
+                }
+                ie.Archetype = ai;
+                Archetypes[ai].Users.Add(Entities.Count);
+                Entities.Add(ie);
+                rep.Count("entities_by_lod", d._CEntityDef.lodLevel.ToString());
+            }
+        }
+        rep.Count("world", "entities_in_region_margin", inRegion.Count);
+        rep.Count("world", "entities_imported", Entities.Count);
+        rep.Count("world", "archetypes", Archetypes.Count);
+        rep.Count("world", "tc_modifier_boxes", tcmods.Count);
+
+        // Order ymaps by hash, entities grouped per ymap; resolve LOD parents to entity indices.
+        var ordered = ymapOf.Values.OrderBy(y => y.Hash).ToList();
+        for (int i = 0; i < ordered.Count; i++) { ordered[i].Index = i; Ymaps.Add(ordered[i]); }
+        Entities.Sort((a, b) => a.Ymap.Index != b.Ymap.Index ? a.Ymap.Index.CompareTo(b.Ymap.Index) : a.Def.Index.CompareTo(b.Def.Index));
+        var entIndex = new Dictionary<(uint, int), int>();
+        for (int i = 0; i < Entities.Count; i++) entIndex[(Entities[i].Ymap.Hash, Entities[i].Def.Index)] = i;
+        foreach (var a in Archetypes) a.Users.Clear();
+        for (int i = 0; i < Entities.Count; i++)
+        {
+            var e = Entities[i];
+            Archetypes[e.Archetype].Users.Add(i);
+            var p = ParentOf(e.Ymap.Hash, e.Def.Index);
+            if (p != null) e.Parent = entIndex[p.Value];
+        }
+        foreach (var y in Ymaps) { y.EntityStart = Entities.FindIndex(e => e.Ymap == y); y.EntityCount = Entities.Count(e => e.Ymap == y); if (y.EntityStart < 0) y.EntityStart = 0; }
+        tcmods.Sort((a, b) => a.y.Index.CompareTo(b.y.Index));
+        foreach (var y in Ymaps) { y.TcStart = tcmods.FindIndex(t => t.y == y); y.TcCount = tcmods.Count(t => t.y == y); if (y.TcStart < 0) y.TcStart = 0; }
+
+        // Diagnostic: the same archetype at the same position from two ymaps would mean an overlay was loaded twice.
+        var dup = Entities.Where(e => e.InRegion).GroupBy(e => (e.Def._CEntityDef.archetypeName.Hash, e.Def.Position)).Count(g => g.Select(e => e.Ymap).Distinct().Count() > 1);
+        rep.Count("world", "duplicate_placements_across_ymaps", dup);
+    }
+
+    const uint fmtYmapScripted = 1, fmtYmapMapGroup = 2, fmtYmapInCacheDat = 4;
+
+    public void Write(string path)
+    {
+        var f = new CacheFile(path);
+        var S = f.Str;
+        var ys = f.Add("ymaps", 64);
+        foreach (var y in Ymaps)
+        {
+            var md = y.File._CMapData;
+            ys.U(S.Get(Program.Name(y.Hash))); ys.U(y.Hash);
+            ys.U(md.parent != 0 && Ymaps.Any(o => o.Hash == md.parent) ? (uint)Ymaps.First(o => o.Hash == md.parent).Index : uint.MaxValue);
+            ys.U(y.Flags); ys.U(S.Get(y.Group)); ys.U(S.Get(y.File.RpfFileEntry?.Path));
+            ys.U((uint)y.EntityStart); ys.U((uint)y.EntityCount); ys.U((uint)y.TcStart); ys.U((uint)y.TcCount);
+            ys.F3(md.entitiesExtentsMin); ys.F3(md.entitiesExtentsMax);
+            ys.End();
+        }
+        var ar = f.Add("archetypes", 96);
+        foreach (var a in Archetypes)
+        {
+            var bd = a.Arch._BaseArchetypeDef;
+            ar.U(a.Arch.Hash); ar.U(S.Get(a.Arch.Name)); ar.U(a.Arch is TimeArchetype ? 1u : 0u); ar.U(a.Drawable);
+            ar.U(bd.textureDictionary); ar.U(S.Get(bd.textureDictionary != 0 ? Program.Name(bd.textureDictionary) : ""));
+            ar.U(bd.physicsDictionary); ar.U(bd.flags); ar.U((uint)bd.assetType);
+            ar.U(a.Arch is TimeArchetype ta ? ta.TimeFlags : 0u); ar.U(bd.specialAttribute); ar.U(a.Collision);
+            ar.F(bd.lodDist); ar.F(bd.hdTextureDist);
+            ar.F3(bd.bbMin); ar.F3(bd.bbMax); ar.F3(bd.bsCentre); ar.F(bd.bsRadius);
+            ar.End();
+        }
+        var es = f.Add("entities", 92);
+        foreach (var e in Entities)
+        {
+            var cd = e.Def._CEntityDef; var o = e.Def.Orientation;
+            es.U((uint)e.Archetype); es.U((uint)e.Ymap.Index); es.I(e.Parent); es.U(cd.numChildren);
+            es.F3(e.Def.Position); es.F(o.X); es.F(o.Y); es.F(o.Z); es.F(o.W);
+            es.F(cd.scaleXY); es.F(cd.scaleZ); es.F(cd.lodDist); es.F(cd.childLodDist);
+            es.U(cd.flags); es.U((uint)cd.lodLevel); es.U((uint)cd.priorityLevel);
+            es.I(cd.ambientOcclusionMultiplier); es.I(cd.artificialAmbientOcclusion); es.U(cd.tintValue); es.U(cd.guid);
+            es.U(e.InRegion ? 1u : 0u);
+            es.End();
+        }
+        var tc = f.Add("tcmods", 52);
+        foreach (var (y, m) in tcmods)
+        {
+            tc.U(S.Get(Program.Name(m.name))); tc.U(m.name); tc.U((uint)y.Index);
+            tc.F3(m.minExtents); tc.F3(m.maxExtents); tc.F(m.percentage); tc.F(m.range); tc.U(m.startHour); tc.U(m.endHour);
+            tc.End();
+        }
+        f.Finish();
+    }
+}

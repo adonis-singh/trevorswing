@@ -1,0 +1,34 @@
+# Standalone engine (Phase 2). Runtime reads the cache written by engine/importer (see docs/engine/ARCHITECTURE.md).
+find_package(Vulkan REQUIRED)
+find_program(GLSLC glslc REQUIRED)
+
+add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp)
+target_include_directories(tse_core PUBLIC include)
+
+set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
+set(TSE_SHADER_INCS)
+foreach(s world.vert world.frag)
+  add_custom_command(
+    OUTPUT ${TSE_SHADER_DIR}/${s}.inc
+    COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${TSE_SHADER_DIR}/${s}.inc ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}
+    COMMENT "glslc ${s}")
+  list(APPEND TSE_SHADER_INCS ${TSE_SHADER_DIR}/${s}.inc)
+endforeach()
+add_custom_target(tse_shaders DEPENDS ${TSE_SHADER_INCS})
+
+add_library(tse_render STATIC src/render/renderer.cpp)
+add_dependencies(tse_render tse_shaders)
+target_include_directories(tse_render PRIVATE ${TSE_SHADER_DIR})
+# Vulkan create-info structs are initialised with only their sType.
+target_compile_options(tse_render PRIVATE -Wno-missing-field-initializers)
+target_include_directories(tse_render SYSTEM PRIVATE third_party)
+target_link_libraries(tse_render PUBLIC tse_core Vulkan::Vulkan)
+
+add_executable(tse_verify tools/verify.cpp)
+target_link_libraries(tse_verify tse_core)
+add_executable(tse_collision_dump tools/collision_dump.cpp)
+target_link_libraries(tse_collision_dump tse_core)
+add_executable(tse_render_views tools/render_views.cpp)
+target_link_libraries(tse_render_views tse_render)

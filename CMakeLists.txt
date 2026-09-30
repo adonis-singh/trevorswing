@@ -18,6 +18,10 @@ option(TS_WINDOWS_TESTS "Build tests when cross compiling" OFF)
 if(NOT CMAKE_CROSSCOMPILING OR TS_WINDOWS_TESTS)
   add_subdirectory(tests)
 endif()
+# Standalone engine (Phase 2), Linux only.
+if(NOT CMAKE_CROSSCOMPILING)
+  add_subdirectory(engine)
+endif()
 # GTA plugin: cmake -S . -B gta/plugin/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake
 if(WIN32)
   add_subdirectory(gta/plugin)
