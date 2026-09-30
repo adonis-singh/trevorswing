@@ -1,3 +1,4 @@
+#include "../swing/arc.h"
 #include "internal.h"
 
 namespace msm2::attach::detail {
@@ -148,6 +149,40 @@ int check_attach(Hunter& h, Candidate& c, bool ceiling) {
   if (!(elev >= h.workMinSlope)) return 0;
   if (elev > h.slopeMax) return 0;
   return 3;
+}
+
+// SwingClearsFloor 0xf4b830: would a swing from this point (hero falling along velDir) stay above the floor?
+bool swing_clears_floor(Hunter& h, const Candidate& c, bool ceiling) {
+  const float dx = c.p[0] - h.hero[3][0];
+  const float dy = c.p[1] - h.hero[3][1];
+  const float dz = c.p[2] - h.hero[3][2];
+  const float m = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), fabs_bits(dy)));
+  const float x = dx / m, y = dy / m, z = dz / m;
+  const float r = sqrt_ss((y * y + x * x) + z * z);
+  const float len = 0.0f < m ? r * m : 0.0f;
+  Vec3 u{dx, dy, dz};
+  if (m > 0.0f) {
+    const float k = 1.0f / r;
+    u = {k * x, k * y, k * z};
+  }
+  float hl;
+  {
+    float mh = fmax_sse(fabs_bits(u.z), fabs_bits(u.x));
+    float s = 1.0f / mh;
+    float a = s * u.x, b = s * u.z;
+    hl = scaled(b * b + a * a, mh);
+  }
+  if (Atan2(u.y, hl) * F(0x42652ee0) > 55.0f) return true;
+  const Vec3 fall{h.velDir.x, fmin_sse(h.velDir.y, F(0xbc23d70a)), h.velDir.z};
+  const Vec3 H{h.hero[3][0], h.hero[3][1], h.hero[3][2]};
+  const SwingArc arc = Swing_ArcAngles({c.p[0], c.p[1], c.p[2]}, H, fall, false);
+  if (h.hero[3][1] - len >= h.floorY) return true;
+  const Quat q = AxisAngle(arc.axis, (90.0f - arc.arc) * F(0x3c8efa35));
+  const Vec3 low = Rotate({fneg_bits(dx), fneg_bits(dy), fneg_bits(dz)}, q);
+  const float py = c.p[1];
+  const float under = (py + low.y) - h.floorY;
+  if (!(under >= 0.0f) && fabs_bits(under) > len * F(0x3f0ccccd)) return false;
+  return !((ceiling ? 6.0f : 8.0f) + h.floorY > py);
 }
 
 }  // namespace msm2::attach::detail
