@@ -52,7 +52,7 @@ struct SwingCam {  // 0x308 bytes
   Vec3 swing_vel;  // +0xe4 HeroStateSwingLocal +0x598
   Vec3 swing_dir;  // +0xf0 HeroStateSwingLocal +0x5bc
   Vec3 vel;  // +0xfc hero velocity
-  uint32_t ovr_flags;  // +0x108 overrides: 1 Z target, 4 FOV boost, 8 FOV triple, 0x10 ...
+  uint32_t ovr_flags;  // +0x108 overrides: 1 Z target, 2 Z triple, 4 FOV boost, 8 FOV triple, 0x10 ...
   uint32_t h_vel;  // +0x10c handle: velocity object (vf16)
   uint32_t h_hero;  // +0x110 handle: HeroCharacter
   uint8_t pad_114[0xc];
@@ -80,7 +80,9 @@ struct SwingCam {  // 0x308 bytes
   float z;  // +0x1fc Z offset (speed bonus)
   float z_vel;  // +0x200
   float z_ovr;  // +0x204
-  uint8_t f208[0xc];  // +0x208
+  float z_gain_ovr;  // +0x208
+  float z_damp_ovr;  // +0x20c
+  float z_speed_ovr;  // +0x210
   float tweak;  // +0x214
   float tweak_z;  // +0x218
   float tweak_fov;  // +0x21c
@@ -100,7 +102,7 @@ struct SwingCam {  // 0x308 bytes
   float ws_ramp_amp;  // +0x274
   float f278;  // +0x278
   float bump_t;  // +0x27c
-  float bump;  // +0x280
+  float bump;  // +0x280 Z bump: -0.75 * ease(bump_t), 0 once bump_t reaches 1
   float slip_w;  // +0x284 external camera blend weight (0xf73510)
   uint8_t f288[0x14];  // +0x288
   uint32_t ws_29c;  // +0x29c wingsuit state +0x5e8
@@ -196,7 +198,9 @@ static_assert(offsetof(SwingCam, fov_dive_time) == 0x1f8);
 static_assert(offsetof(SwingCam, z) == 0x1fc);
 static_assert(offsetof(SwingCam, z_vel) == 0x200);
 static_assert(offsetof(SwingCam, z_ovr) == 0x204);
-static_assert(offsetof(SwingCam, f208) == 0x208);
+static_assert(offsetof(SwingCam, z_gain_ovr) == 0x208);
+static_assert(offsetof(SwingCam, z_damp_ovr) == 0x20c);
+static_assert(offsetof(SwingCam, z_speed_ovr) == 0x210);
 static_assert(offsetof(SwingCam, tweak) == 0x214);
 static_assert(offsetof(SwingCam, tweak_z) == 0x218);
 static_assert(offsetof(SwingCam, tweak_fov) == 0x21c);

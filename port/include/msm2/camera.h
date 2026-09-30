@@ -21,5 +21,6 @@ void SwingCam_Fov(SwingCam& m, float dt, bool active, const HeroSwingCameraConfi
 void SwingCam_XOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w);
 // 0xf76630: Y offset (m.y_raw, m.y) and dive Y blend (m.dive_y).
 void SwingCam_YOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg);
+void SwingCam_ZOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg);
 
 }  // namespace msm2::camera

@@ -87,6 +87,9 @@ int main(int argc, char** argv) {
     run("swingcam_y", [](SwingCam& m, const ts::Regs& r, FrameCtx& f) {
       SwingCam_YOffset(m, r.xmm_f(1), r.r8 & 0xff, f.cfg);
     });
+    run("swingcam_z", [](SwingCam& m, const ts::Regs& r, FrameCtx& f) {
+      SwingCam_ZOffset(m, r.xmm_f(1), r.r8 & 0xff, f.cfg);
+    });
     for (auto& [n, chk] : per) {
       std::printf("  ");
       if (chk.report()) rc = 1;

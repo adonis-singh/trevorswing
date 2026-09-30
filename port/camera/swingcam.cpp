@@ -2,6 +2,7 @@
 // Spider-Man2.exe v1.131.0.0; docs/re/swing-camera.md section 3.
 #include <immintrin.h>
 
+#include <cstdio>
 #include <cstdlib>
 
 #include "msm2/camera.h"
@@ -205,6 +206,131 @@ void SwingCam_YOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraC
   float wgt = crt_powf(Sat(NegElev(Vec3{m.cam_mat.r[2].x, m.cam_mat.r[2].y, m.cam_mat.r[2].z}) * F(0x3f3758b3) - 0.125f),
                        F(0x3f666666));
   m.y = wgt * (ydive - m.y_raw) + m.y_raw;
+}
+
+// ---- 0xf76cf0 Z offset ------------------------------------------------------------------------------
+// 0x3114970: easing curve with two shape parameters (Sin/Cos families, 0x3114cf0, 0x3114710). Not ported.
+static float EaseShape(float, float, float) {
+  std::fprintf(stderr, "SwingCam_ZOffset: 0x3114970 (Z bump easing) not ported\n");
+  std::abort();
+}
+
+void SwingCam_ZOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg) {
+  if (!active) return;
+  uint32_t flags = m.ovr_flags;
+  bool ws = m.wingsuit;
+  const SwingCameraZOffsetData& Z = ws ? cfg.WingsuitData.ZOffsetData : cfg.ZOffsetData;
+  const SwingCameraDiveData& D = cfg.DiveData;
+  float tgt;
+  if (m.dive) {
+    float t = Ramp(m.dive_time, D.TimeMin, D.TimeMax);
+    tgt = t * (D.ZOffsetMax - D.ZOffsetMin) + D.ZOffsetMin;
+  } else {
+    float sp;
+    if (ws) {
+      float ax = fabs_bits(m.vel.x), ay = fabs_bits(m.vel.y), az = fabs_bits(m.vel.z);
+      float mx = fmax_sse(fmax_sse(az, ay), ax);
+      float s = 1.0f / mx;
+      float a = s * m.vel.x, b = s * m.vel.y, c = s * m.vel.z;
+      float r = sqrt_ss(b * b + a * a + c * c) * mx;
+      sp = 0.0f < mx ? r : 0.0f;
+    } else {
+      sp = len_xz(m.vel.x, m.vel.z);
+    }
+    float t = Ramp(sp, Z.ZOffsetSpeedMin, Z.ZOffsetSpeedMax);
+    tgt = crt_powf(t, Z.ZOffsetSpeedBias) * Z.ZOffsetBonusMax;
+    if (ws) tgt = tgt + cfg.WingsuitData.BaseZOffsetTweak;
+  }
+  if (flags & 1) tgt = m.z_ovr;
+  float cur = m.z;
+  float gain, damp, speed;
+  if (tgt > cur) {
+    gain = Z.BlendOutGain, damp = Z.BlendOutDamp, speed = Z.BlendOutSpeed;
+  } else {
+    gain = Z.BlendInGain, damp = Z.BlendInDamp, speed = Z.BlendInSpeed;
+  }
+  if (m.dive) {
+    gain = D.ZOffsetGain, damp = D.ZOffsetDamp;
+    speed = tgt > cur ? D.ZOffsetSpeedOut : D.ZOffsetSpeedIn;
+  }
+  if (flags & 2) gain = m.z_gain_ovr, damp = m.z_damp_ovr, speed = m.z_speed_ovr;
+
+  // Speed along the camera's horizontal forward.
+  float vx = m.vel.x, vz = m.vel.z;
+  float avz = fabs_bits(vz), avx = fabs_bits(vx);
+  float hm = fmax_sse(avz, avx);
+  float hs;
+  {
+    float s = 1.0f / hm;
+    float a = vx * s, b = vz * s;
+    float r = sqrt_ss(b * b + a * a) * hm;
+    hs = 0.0f < hm ? r : 0.0f;
+  }
+  float w_fwd = 1.0f, w_side = 0.0f;
+  if (hs > 12.0f && (m.swinging || m.jumping)) {
+    float fz = m.cam_mat.r[2].z, fx = m.cam_mat.r[2].x;
+    float fm = fmax_sse(fmax_sse(fabs_bits(fz), 0.0f), fabs_bits(fx));
+    if (fm > 0.0f) {
+      float s = 1.0f / fm;
+      float a = s * fz, b = s * fx;
+      float inv = 1.0f / sqrt_ss(a * a + b * b);
+      fx = inv * b;
+      fz = inv * a;
+    }
+    float nx = vx, nz = vz;
+    float vm = fmax_sse(fmax_sse(avz, 0.0f), avx);
+    if (vm > 0.0f) {
+      float s = 1.0f / vm;
+      float a = s * vz, b = s * vx;
+      float inv = 1.0f / sqrt_ss(a * a + b * b);
+      nx = inv * b;
+      nz = inv * a;
+    }
+    float dot = nz * fz + nx * fx;
+    float back = Sat((dot - -0.8f) * 1.25f);
+    float fast = Sat((hs - 12.0f) * F(0x3d924925));  // 1/14
+    w_side = (1.0f - back) * fast;
+    w_fwd = Sat((dot - -0.7f) * F(0x3f8e38e4));  // 1/0.9
+  }
+  float tz = tgt + w_side * 0.3f;
+  float out = SpringStep(cur, tz, &m.z_vel, gain, damp, speed, dt);
+  m.z = sel(m.was_active, out, tz);
+
+  if (m.bump_t >= 1.0f) {
+    m.bump = 0.0f;
+  } else {
+    float r = fmin_sse(dt * 0.25f + m.bump_t, 1.0f);
+    m.bump_t = r;
+    float x4 = r * 4.0f;
+    float e = 1.0f;
+    if (!(x4 >= 0.5f)) {
+      e = EaseShape(Ramp(x4, 0.0f, 0.5f), 0.0f, 1.0f);
+    } else if (x4 > 1.0f) {
+      e = EaseShape(1.0f - Ramp(x4, 1.0f, 4.0f), 1.0f, 1.0f);
+    }
+    m.bump = e * -0.75f;
+  }
+
+  const SwingCameraSwingTweakData& T = cfg.SwingTweakData;
+  float rate = T.OffsetOffSpeed, twt = 0.0f;
+  if (m.swinging) {
+    if (!m.from_dive) {
+      twt = Ramp(tz, T.OffsetBaseMin, T.OffsetBaseMax) * w_fwd;
+      rate = T.OffsetOnSpeed;
+    } else if (!(0.35f >= m.swing_time)) {
+      float a = m.swing_angle_raw;
+      float a360 = a < 0.0f ? a + 360.0f : a;
+      float t = Ramp(a360, 145.0f, 225.0f);
+      twt = -t;
+      if (F(0x38d1b717) < t) rate = 6.0f;
+    }
+  }
+  float tw = m.was_active ? m.tweak : 0.0f;
+  m.tweak = tw;
+  tw = MoveTowards(tw, twt, rate, dt);
+  m.tweak = tw;
+  m.tweak_z = tw * T.OffsetZMax;
+  m.tweak_fov = tw * T.FOVMax;
 }
 
 }  // namespace msm2::camera
