@@ -24,6 +24,10 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   (tests/math requires clang), `cmake --build data/build-gtare --target gta_io_norm gta_mbr_set`, `ctest -R ^gta_`.
 - **Docs.** `docs/re-gta/protection.md`, `structures.md`, `locomotion.md` (stick → MBR, motion-task states,
   physics slicing, mover extraction, jump rule).
+- **Speech.** `docs/re-gta/speech.md`: fall scream trigger and line choice, landing grunt and interrupt, get-up and
+  near-miss lines, and the verified native calls for the host.
+  - Tools: specs `speech`/`fall`/`nearmiss`; `fall_rec.py`, `speech_rec.py` (decoder), `speech_native.py`.
+  - `peek` needs `img±offset` or register expressions; a bare number kills the game (parser `fatal()`).
 - **Recordings** (`data/recordings/gta/`): test set `ts_run_stop`, `ts_sprint_stop`, `ts_stick_sweep`,
   `ts_terrain`, `ts_turns`, `ts_walk_stop`, `ts_jump`, `ts_strafe`; jump-check probes `jump_tap_idle`,
   `jump_tap_walk`; older `loco_basic_002` (reference), `loco_basic_001`, `jump_probe_001`.
@@ -119,3 +123,31 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - Files: `gta-re/hook/src/{hooks,ctl,main,tools}.cpp`, `common.h`; specs `mbr`, `phys`, `mover`, `jump`;
   `gta-re/record_testset.py`, `gta-re/loco_rec.py`; pads `gta-re/pads/testset/`; `port-gta/`; `tests/gta/`;
   docs above.
+
+## 2026-09-30 23:05 — Fall speech, landing sounds, near-miss lines (`docs/re-gta/speech.md`)
+
+- The fall scream is pain, not ambient speech:
+  - the fall task (type 0x1a7) requests pain type 1 every frame while its high-fall check 0x1944d80 holds (root more
+    than 8.0 m above the ground; the player value comes from 0xd7e240);
+  - the check first holds 11 frames after vz passes -1 m/s;
+  - 0x971930 probes the drop: under 3 m no line, 3-15 m HIGH_FALL, 15 m or more SUPER_HIGH_FALL, from
+    WAVELOAD_PAIN_TREVOR with SPEECH_PARAMS_FORCE; only the first request plays.
+- Drops at Legion Square (fall_rec): scream from a 7.8 m root drop up (none at 7.3 m); SUPER_HIGH_FALL at 15.9 m;
+  skydive with no scream from 18 m up.
+- The landing grunt (pain 31 with an interrupt flag, from 0x981ff0) ends the scream 1 frame later in every run.
+  PLAY_PAIN cannot set that flag.
+- Host path verified in `speech_native`:
+  - PLAY_PAIN(ped, 1) gives the same line choice;
+  - STOP_CURRENT_PLAYING_SPEECH cuts the scream (STOP_PED_SPEAKING does not);
+  - PLAY_PAIN(ped, 31) gives the grunt;
+  - PLAY_PED_AMBIENT_SPEECH_NATIVE plays NEAR_MISS_VEHICLE, DODGE, GET_UP_FROM_FALL and GENERIC_SHOCKED_HIGH for
+    Trevor.
+- Near miss: NEAR_MISS_VEHICLE is driving-only (0x13bb6c0: player driver, 20 m/s, p = 0.15). DODGE/BUMP come from an
+  AI task (type 0x89). 30 s standing in traffic (`traffic_stand`) gave no line from Trevor.
+- Sessions:
+  - `fall_{6.5,7,7.5,10,12,15,20}m`, `fall_10m_mortal`, `speech_native`, `traffic_stand`, `nearmiss_{1.8,3}m`;
+  - earlier `fall_{1,2,3,4,5,6,8,25,50}m`.
+- Files: specs `speech`, `fall`, `nearmiss`; `gta-re/{fall_rec,speech_rec,speech_native,nearmiss_rec}.py`;
+  `docs/re-gta/speech.md`.
+- A `peek` with a bare numeric address kills the game: the expression parser calls `fatal()`. Write addresses as
+  `img±offset`.
