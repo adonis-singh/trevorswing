@@ -109,3 +109,35 @@
   399, state_swing_update 3636, state_swing_enter 400, state_air_exit 116586; 0 mismatches in all.
 - `record_testset.py --check` no longer fails on the launch/anim spec conflict; it reports the committed
   spec change, so the harness loop will re-record the test set with state-machine.spec.
+
+## 2026-09-30 23:30 — swing InitVelocity, driver OnExit, processor OnEnter/OnExit (port-state-sexit)
+
+- Ported: 0x13371b0 Swing_InitVelocity (`port/state/swing_init_vel.cpp`; `swing_enter.cpp` now calls it
+  instead of applying the recorded effect), 0x1330b80 HeroStateSwingLocal::OnExit
+  (`port/state/swing_onexit.cpp`), 0x1328600 / 0x1328fd0 HeroStateSwing processor OnEnter / OnExit and
+  0x1329d70 (`port/state/swing_proc.cpp`), header `port/include/msm2/state_swing_proc.h`.
+- Tests (full post-state: driver 0x730; tracker 0x780 and the other objects OnExit writes; processor 0x2f0,
+  mover 0x780 and the swing counters for the processor):
+
+| Session (pad) | state_init_vel | state_swing_enter | state_swing_onexit | state_swing_proc |
+|---|---|---|---|---|
+| dev/port-state-sexit1 (swing_jump_chain) | 17 calls, 17 checks, 0 | 17 calls, 442, 0 | 17 calls, 423, 0 | 17 + 17 calls, 950, 0 |
+| dev/port-state-fent1 (falls_landings) | 2, 2, 0 | 2, 52, 0 | 2, 48, 0 | 2 + 2, 112, 0 |
+
+  InitVelocity also 0 mismatches on 66 calls of port-swing-motion-miles1/2/3 and -peter1/2 with a probe
+  (hunter from sph_gather, mover velocity from the processor's +0x26c), before the new dumps existed.
+- Hooks added to `state-machine.spec` (section "Swing entry/exit"): fn_13371b0 mover/hunter dumps; OnExit
+  object dumps and callees fn_1338550, fn_f33650 (tracker pre/post), fn_10f1ed0, fn_10ece70, fn_f74360,
+  swing_camturn, fn_2a3eea0; processor OnEnter callees fn_34d2e50, fn_132c020, fn_132b040, anim_swing_vars
+  (processor pre/post), Swing_ArcAngles tilt, macro_set, anim_restart, anim_setvari, zip_trk_329f0,
+  fn_35206b0, fn_3534390, fn_3533c80, fn_3533cd0, fn_418b20, fn_29ba890; processor OnExit callees
+  anim_chestoff, fn_1461890, fn_28ce180, fn_3257000, fn_28cc150, fn_351fc80, fn_3533ce0, fn_ab5170,
+  fn_10ebd00, fn_ab2710, fn_10ebbc0, fn_ab25e0, fn_28cae60, macro_clear.
+- Not recorded yet: OnExit rumble A (0x10f1ed0: strength <= 1e-4 in every call), the loop bonus 0xf2d780
+  (+0x675), +0x729 = 1 (no 0xf33650); processor OnEnter platform attach 0x3534390, attach event 0x29ba890,
+  loop flag 0x200, global 0xb24b632 set, data flag 2; processor OnExit chest offset component, next =
+  HeroStateForceReturn (0x10ebbc0); InitVelocity with +0x729 = 1 or a hunter velocity override.
+- Incident: a script of mine truncated the working copy of `state-machine.spec` for about a minute (my
+  commits were built from HEAD and were not affected). I restored HEAD plus the uncommitted air-motion
+  section (vf41 0x12eb300 hooks) from that helper's edit, and checked it against the merged spec of
+  `dev/port-state-fdrv1` (recorded at 22:58): every hook line matches.
