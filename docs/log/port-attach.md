@@ -15,11 +15,13 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   input/slope/commit, collider). Run: `build/tests/attach/attach_rec <recordings dir> tests/testset.txt`,
   optionally `ATTACH_SESSIONS=a,b`; same arguments for `attach_oracle`. 0 mismatches on all 7
   `testset.new` sessions and dev/attach-1 (entry 21:00).
-- Open: the collider hooks in attach.spec (committed f85b892) are newer than the test-set run in progress,
-  so no test-set session has them yet and `attach_rec` fails with "no collider hooks". The recorded
-  collider stage needs one test-set re-record (`harness/record_testset.py`) after the current one swaps;
-  port-attach queued it (log `data/scratch/port-attach/testset-rerecord.log`). The recorded collider
-  stage already passes on dev/attach-2 (0 mismatches, entry 21:10).
+- On the current test set (`tests/testset.txt`, 9 sessions, recorded 21:03): every recorded and oracle
+  stage 0 mismatches; `attach_rec` still exits 1 because those sessions predate the collider hooks
+  (committed f85b892) and print "no collider hooks". The harness `record_testset.py --loop` will record
+  them; at 22:13 its run stopped on a hook conflict between launch.spec and anim.spec (ent_to_local vs
+  anim_tolocal at 0x3535fd0), not attach.spec. The union spec it built before that has all 9 collider
+  hooks. After the swap, run `build/tests/attach/attach_rec data/recordings tests/testset.txt`. The
+  recorded collider stage already passes on dev/attach-2 (0 mismatches, entry 21:10).
 - Not recordable at non-VEX sites: the mover velocity and TimeInState behind the stuck timer; the recorded
   update stage derives them from the recorded outcome, and the oracle covers the condition fully.
 - Lock: port-attach holds `data/locks/msm2` only while recording; released after each session.
@@ -115,3 +117,15 @@ Log: `data/scratch/port-attach/tests-all.log`.
   2 wall normals. Stuck and broken lines are only reached by the oracle so far.
 - Test-set re-record with the collider hooks queued behind the harness run in progress
   (`harness/record_testset.py`, log `data/scratch/port-attach/testset-rerecord.log`).
+
+## 2026-09-30 22:20 — Current 9-session test set: 0 mismatches, collider hooks still missing
+
+- My re-record (started 21:15 after the harness run swapped) recorded 2 sessions and then failed when the
+  harness started `record_testset.py --loop` and cleared `testset.new`. The loop now owns re-recording.
+- `attach_rec` + `attach_oracle` on `tests/testset.txt` (corners_turns, falls_landings, high_swings,
+  hitches, low_swings, peter_zip_wings, point_launch, swing_jump_chain, web_zip): 81 stage results, all
+  0 mismatches. The recorded collider stage is not run because the sessions have no collider hooks
+  (`attach_rec` exit 1). New sessions: swing_jump_chain slope 3942, gather 423209, generate 193409,
+  issue 66676, select 7884, oracle gather 1146589, generate 3178890, input 47304, collider 11021984;
+  web_zip slope 3266, gather 269991, generate 112258, issue 19828, select 6532, oracle gather 725392,
+  generate 2611440, input 39192, collider 9132947. Log `data/scratch/port-attach/tests-testset-2103.log`.
