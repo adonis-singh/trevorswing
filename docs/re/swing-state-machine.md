@@ -876,3 +876,113 @@ dir` unless `!((dir.x*f.x + dir.y*f.y) + dir.z*f.z >= -0.7)`, then `fwd`. `k = S
 
 0x12efda0: false if `d+0x375` or `!0x1138620(tm)`; true if `-1 >= d+0x2a4`; else `(E ? E+0x400*E+0x3f4 :
 -1e30) - 0.2 >= d+0x2a4`.
+
+## HeroStateFall processor
+
+Ports `port/state/fall_proc.cpp` (batches and virtuals) and `port/state/fall_proc_enter.cpp` (`FallActivate`,
+`FallOnEnter`, `FallOnExit`), header `port/include/msm2/state_fall_proc.h`, test `state_fall_proc`. The
+processor is the HeroStateFall object at driver `+0x128` (ClassInfo 0xb244ea0, vtable 0x5454c48, 0x4e8
+bytes; HeroStateJump is its parent with 0x498 bytes). It persists across Fall entries: fields that nothing
+below writes keep what the previous Fall run (or another code path) left.
+
+Order: the state machine calls vf10 (activation, 0x12dc8b0), then OnEnter 0x12d1540 in the same frame; per
+frame the Fall driver batch runs batch A 0x12df410 (dt already multiplied by `+0x18`), then batch B 0x12df970;
+on leaving, OnExit 0x12d1740 (vtable slot +0x68).
+
+### Activation vf10 0x12dc8b0
+
+HeroStateJumpBase vf10 0x12dfad0: HeroState_InitProcessor 0x119deb0 (State vf10: `+0xe8 |= 2`; `+0xf8 = 0`;
+`+0xf0 = GetHeroPointerCache(actor)`; subscription 0x29b9ef0 with message key [0xba45e08], flags 0x10101),
+HeroMacroState vf10 0xf1b350(`[cache+0xa8]`, 0x20), mover `+0x154 |= 0x10`. Then anim variable 0x4548da6 =
+0xfc9d388b (0x28ce990), `+0xf8 |= 0x41`, `+0x474 = (+0x474 & ~4) | 3`, `+0x3b8 = 0`, `+0x450 = 0`, `+0x475 =
+(+0x475 & 0xe0) | 0x20`, `+0x3bc = -1`, `+0x46c = 0`.
+
+### OnEnter 0x12d1540
+
+1. With data `+0x97 != -1`: tracker 0xf329f0(`[cache+0x250]`, +0x97, +0x98, +0x94 bit 3). `+0x49c` = tracker
+   handle (+0x1c). Fall fields: `+0x4b4 = 0`, `+0x4b8 = +0x4bc = 0`, `+0x4d0..+0x4d3 = 0`, `+0x4a8 = -1`,
+   `+0x4c0 = 1e30`, `+0x4ac = data +0x9c`, `+0x4b0 = data +0xa4`, `+0x4d4 = data +0x9c != 0`, `+0x4d5..+0x4d9
+   = 0`, `+0x4c4 = 0.1`, `+0x4cc = 1e30`, `+0x4dc = 0`; `+0x4a0` = handle of component 0xb215ce0 when present.
+2. HeroStateJump_OnEnter 0x12db620:
+   - State::OnEnter (`+0xe8 |= 4`, `+0xe9 = data +0x21`), mover `+0x77c |= 0xa0`, `+0x154 |= 0x1000000`.
+   - `+0x43c = data +0x91` (type), `+0x440 = data +0x92`; `+0x474` bit 4 cleared, bit 5 = 0xf3c960(type);
+     `+0x475` bit 0 |= data +0x9a bit 0, bits 1 and 2 = data +0x94 bits 9 and 10. With bit 10: `+0x475` bit 3
+     = 0x10b5220([cache+0x1d8]) and two subscriptions (keys [0xba7e748], [0xba7e750]).
+   - Event 0x2903bc21 with type, subtype and three type flags; stats component 0xb1f3cd0 created when
+     missing; data +0x94 bit 1: TM vf 0x828 and weapon manager vf 0xc8; TM vf 0x810 true: weapon vf 0xd8.
+   - Anim: iflags on the layer entity, variables 0x6db5aa73 (table `[[0x9e9ba70]+0x20]+0x88` at data +0x98),
+     0xe205dc76/0xe2320803 (data +0x94 bits 3, 4), 0xe2e03384 = data +0x30 when nonzero.
+   - `+0x3b8, +0x3bc, +0x3dc, +0x3e0 = data +0x60, +0x7c, +0x58, +0x6c`; `+0x430 = data +0x34` (actor
+     forward when every |component| <= 1e-4 and data +0x5c < 1e-4; normalised when |1 - len^2| > 0.002);
+     `+0x40c = (0, data +0x58, 0)`; `+0x444 = +0x3e4 = max(actor y, data +0x70)`; `+0x454` = vf40(data +0x2c).
+   - Entry anim request when `+0x454 != 0` and (`+0x475` bit 0 or the layer does not play it): data +0x84
+     (unless 1e30) restarts layer 0 and sets variable 0x9d1aea3d; request time 1 when data +0x99 == 0 and a
+     layer entity exists, else 0; `+0x450 = +0x454` when the request resolves.
+   - Anim config reader 0x3256630 on the entity: `+0x3e8` = frame time, `+0x448`, `+0x44c` and `+0x46c`
+     (StartWebLineEvent), `+0x3c0` (JumpPeakEvent, `+0x474` bit 6), `+0x3c4`, `+0x3ec`, `+0x3cc` (`+0x474`
+     bit 7 = `+0x3cc > 0`), `+0x3c8`, `+0x3d0`, `+0x3d4`, `+0x3d8`; graph `+0x74 = (+0x74 & ~0x100) | 4`.
+   - Lean: `+0x45c` = crc "Air_HeadAim" 0xc10f3dee, `+0x458` = "Air_Lean" 0x28d7c72d, `+0x3f0 = 0.5`, `+0x3f4
+     = 0`, `+0x3f8 = 0`, `+0x3fc = 6`, `+0x400 = 1`, `+0x460 = -1`, `+0x464 = 0`; for type 0xb/0xc with
+     subtype != 0x3e the lean continues from anim variable 0xf8d44865 and global 0xb245df8, and `+0x460`,
+     `+0x464` take the tracker state; AnimStartLeansEvent sets `+0x3f8`, `+0x3fc`, `+0x400 = 0`.
+   - Rate 0.001 when the entity's flags bit 2 is clear, vy >= 1e-4 and type != 0xb. Variables 0x1f45b9f2 =
+     0, 0xebc4cc9b = 0; `[cache+0x2d8]+0x240 = 2`.
+   - vf37 (dodge start), vf42 (camera, `+0x468`), landing predictor reset 0x1456130(`+0x108`), vf20
+     (landing type 0 to `[cache+0x320]` when mover +0x460 and +0x444 <= 0x993a5ec).
+   - `+0x478` = GetHeroTraversalConfig +0x1e28, `+0x488 = -1`; `+0x480 = 0` when the config handle
+     does not resolve; subscription key [0xc2750c8], flags 0x10101.
+3. `+0x498 = data +0x92`, `+0x4a4 = 0`, `+0x3cc = -1`; event 0xeb5bbab when data +0xa8; `+0x4c8` =
+   0x3256ed0(actor, 0xde88296f); anim select 0x12d2a70(force 0, state -1); `+0xf8 |= 0x20`.
+
+### OnExit 0x12d1740
+
+HeroStateJump_OnExit 0x12dc930 (`next` = next ClassInfo or 0, `nd` = next TransitionData):
+1. HeroStateJumpBase vf13: `[cache+0xa8]` vf 0x58 (0xf1b620)(0x20). Mover `+0x77c &= 0xefffff5f`. With
+   `+0x475` bit 1: platform release 0x3533ce0 and the bit cleared.
+2. Graph `+0x74 |= 0x104`. With the graph and `next`: when `next` is not a HeroStateJump 0xb245e90, is a
+   0xb2464b0, or is one of 0xb2429f0, 0xb23ada0, 0xb242c00, 0xb2392e0, 0xb242f10, 0xb2547a0, the layers of
+   `+0x458` and `+0x45c` are restarted (0x28cb150) and removed (0x28cae60; its listeners set graph `+0x74`
+   bit 5). With `+0x475` bit 5 and `next` a HeroStateFall 0xb244ea0 whose `nd +0x2c != +0x450`: rate 0.01.
+3. Sound 0x2d38590(component 0xc0db720, id of "VerticalSpeed", "Hero Jump Deinit"). `+0x475` bit 4:
+   event 0x37356b17, bit cleared. vf21(`+0x3dc`, force = `next` IsA 0xb24b330). vf43: 0x105c6b0(camera,
+   `+0x468`, 0.4, 3, 0) when `!(0 > +0x3d4) && 0 < +0x3d8`. 0x29ba570 on components 0xb1f3dd0, 0xb1f3ec0.
+   Rope `[cache+0x2e8]`: 0x10ebec0. `+0x475` bit 3 with `next`: unless `next` IsA 0xb244ea0 with `nd +0x94`
+   bit 10, 0x10b4640([cache+0x1d8]) and the bit cleared.
+4. vf38 (tail call): 0x1089220([cache+0x168]) unless `next` is 0xb244c70.
+
+Then event 0x54595073 when `+0x4d5`.
+
+### Per frame
+
+Batch A 0x12df410: `+0x444 = max(y, +0x444)`; `+0x3e0` fall time (0 while vy > 0); `+0x474` bit 0 clears
+mover `+0x77c` bit 7 once falling; landing predictor 0x1455380 from (x, y + 0.05, z) with `+0x40c` (ground
+normal part removed on the ground); `+0x3e4 = max(y - +0x354.y, 0)`; landing event 0x6bf1eef2 (`+0x474` bit
+2) when falling and `+0x3a4 < 0.5`; mover `+0x77c |= 0x10000000` when falling; vf29 (anim state), vf31 (air
+lean), vf30 (rate), vf33 (sound parameters), the fall-distance event 0x41cf6cbf (`+0x478` +0x30/+0x34,
+`+0x475` bit 4), vf21, vf34, vf35; `+0xf8` bit 3 by type and time; `+0x474` bit 7 = phase time < `+0x3cc`.
+Batch B 0x12df970: platform release with `+0x475` bit 1, vf47.
+
+### Seeding a Fall entry: processor fields
+
+A host that runs `FallActivate` and `FallOnEnter` on a processor must provide, before activation:
+
+| Field | Value | Why |
+|---|---|---|
+| +0x0 vtable, +0x10 actor, +0x18 dt scale | 0x5454c48, the actor, 1 | constructor; +0x18 multiplies dt |
+| +0x474 bit 3, +0x418 | 0 (vf34 off) | set by the message handler vf15 0x12dc5e0; nothing below clears them; vf34 reads +0x418 every frame while the bit is set |
+| +0x100 | 0 to allow vf21's landing type; MSM2 leaves arbitrary bytes (0, 0x40, 0x50, 0xd0, 0xf0 at the fproc2 entries) | only vf21 writes it (1) |
+| +0x475 bits 6, 7 | 0 | kept by activation and OnEnter; unused here |
+| +0x480, +0x490 | 0 | both set would release a config resource (0x29d8ab0/0x29618e0, not ported: the port aborts) |
+| +0x4a0 | 0 | kept when component 0xb215ce0 is missing |
+| +0x474 bits 0, 1 | activation sets them | bit 0 holds mover +0x77c bit 7 until falling |
+
+Everything else in the 0x4e8 bytes is written by activation, OnEnter or the per-frame functions before it
+is read: +0xe8/+0xe9, +0xf0, +0xf8, +0x108..+0x3b7 (landing predictor, 0x1456130 then 0x1455380 each frame),
++0x3b8..+0x46b, +0x46c, +0x474 bits 2 and 4..7, +0x475 bits 0..5, +0x478, +0x488, +0x498..+0x4e7. Outside
+the processor, activation and OnEnter also write mover +0x77c, +0x154, graph +0x74, `[cache+0x2d8]+0x240`
+and the anim variables listed above, and read the transition data fields in `FallEnterData`.
+
+Unrecorded branches (the port aborts or the env call has no recorded answer): config resource
+subscription when `[cfg+8]` resolves (0x29d8a00), the release above, the web line in vf35 (0x3093c20,
+0xaac7a0, vf36), the 0x12deef0 start in OnEnter, vf43's camera call (0x105c6b0), 0x10b4640 and 0x29ba570 in
+OnExit.
