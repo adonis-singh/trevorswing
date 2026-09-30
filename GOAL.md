@@ -1,0 +1,56 @@
+# Goal: Trevor swings through Los Santos with Marvel's Spider-Man 2's real traversal
+
+Trevor Philips, in the real GTA V (Enhanced, story mode, offline), swings through Los Santos using the
+traversal of **Marvel's Spider-Man 2** (Insomniac / Nixxes, PC). Not a lookalike: MSM2's own swing code
+and tuning, reimplemented in C++ and verified against the original game running on this machine.
+GTA stays the real game, so its cars, traffic, pedestrians, police, physics, weather and day/night are
+exactly GTA's without any porting.
+
+## What "exact" means
+
+The reference is the real MSM2 running here. For every ported function or state machine:
+
+1. Record, from the real game via in-process hooks, the inputs, the relevant state before the call, and
+   the outputs and state after it, every frame, during real play sessions.
+2. Feed the same inputs and starting state to the port and compare the outputs and state exactly
+   (integers bit for bit; floats bit for bit, which means matching the original's operation order,
+   SIMD and FMA use).
+3. A system is **done** only when its differential tests pass on every recorded session in the test set.
+   "Close enough" is not done.
+
+Attach points are the one part that cannot be copied: Insomniac's designers wrapped every Manhattan
+building in hand-placed volumes and swings choose points on them. Los Santos has none, so generate
+equivalent volumes from GTA's map collision. That generated data is new and documented as such. The
+code that scores and selects attach points on those volumes is ported exactly and tested exactly against
+recorded MSM2 cases.
+
+## Build order (core first)
+
+1. **Harness.** Run MSM2 without a monitor (gamescope headless), drive it with a virtual gamepad, take
+   screenshots, load a hook DLL into it under Proton, and record traversal state every frame.
+2. **Find the traversal code** in the MSM2 binary: swing controller and its state machine, attach-point
+   query and scoring, web-zip, point launch, swing camera, and the tuning data they read. Use Insomniac's
+   GDC 2019 talk "Concrete Jungle Gym: Building Traversal in Marvel's Spider-Man" (Doug Sheahan) and the
+   Game Developer interviews as the map. Document every function you identify (address in this build,
+   what it does, how you know) in `docs/`.
+3. **Port and verify** the core: swing physics and state machine, attach-point scoring, web-zip, point
+   launch, swing camera. Each with differential tests against recordings.
+4. **GTA side.** A C++ ScriptHookV plugin (ScriptHookV 1158.13 matches this GTA build). Trevor is the
+   player. Each frame, the ported controller drives Trevor's ped; attach queries use the generated volumes
+   plus GTA raycasts, so webs can also attach to moving vehicles and helicopters.
+5. **Animation.** Retarget MSM2's swing animations (downswing, upswing, kick, zip, launch) from
+   Insomniac's skeleton onto GTA's ped skeleton and play them through GTA's animation system on Trevor.
+6. **Cross-game interactions**, following one rule: when MSM2 traversal touches something from GTA, GTA
+   reacts the way GTA natively would. Swinging into a car gives GTA's vehicle physics impulse; landing on
+   a moving truck rides it on GTA physics; zipping to a helicopter attaches to GTA's helicopter physics;
+   pedestrians react with GTA's own panic, ragdoll and phone-filming; the wanted system keeps working.
+   Keep these rules in a table in `docs/cross-game.md`.
+7. **Later, after the core passes:** wall crawling and wall running, air tricks, web wings.
+8. **Demo video**, captured headless, of Trevor swinging through downtown Los Santos (swing, zip, point
+   launch, landing on traffic).
+
+Success after one week looks like steps 1 to 6 passing with evidence, plus the demo. Step 7 is a bonus.
+
+## Environment (verified before handoff)
+
+See `docs/ENVIRONMENT.md` for paths, versions and the exact commands that were tested.

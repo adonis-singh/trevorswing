@@ -1,0 +1,63 @@
+# Environment (set up and tested on 2026-09-30 before handoff)
+
+Machine: `adi-pc-cachy` (CachyOS). RTX 5090 32 GB + RTX 3060 12 GB, 32 threads, 62 GB RAM, ~2.2 TB free on
+`/home`. Nobody is logged in to a desktop (the machine sits at the SDDM greeter), so every game runs headless.
+
+## Games
+
+| | Path | Version | Notes |
+|---|---|---|---|
+| Marvel's Spider-Man 2 | `~/Games/MSM2`, exe `Spider-Man2.exe` | v1.131.0.0 (FitGirl repack of RUNE; crack included) | All 240 files verified by MD5 after install |
+| GTA V Enhanced | `~/Games/GTAV`, launch `PlayGTAV.exe` (starts `GTA5_Enhanced.exe`) | 1.0.1158.13 (RUNE + RUNE crackfix) | Story mode only, offline |
+| ScriptHookV | in `~/Games/GTAV` (`ScriptHookV.dll`, `dinput8.dll`, `xinput1_4.dll`, `args.txt`, `NativeTrainer.asi`) | 3889.0 / 1158.13 | Loads: `~/Games/GTAV/ScriptHookV.log` shows scripts registering |
+| ScriptHookV SDK | `~/Games/tools/scripthookv/sdk` (`inc/`, `lib/ScriptHookV.lib`) | 1.0.617.1a | For the C++ plugin |
+
+`NativeTrainer.asi` is ScriptHookV's sample trainer; remove it once your own plugin works.
+
+## Running a game headless (both tested)
+
+- `~/Games/run-msm2.sh` and `~/Games/run-gta5.sh` start the game under `gamescope --backend headless`
+  (1920x1080, 60 Hz) with GE-Proton 11-3 through `umu-run`. Prefixes: `~/Games/prefixes/msm2`,
+  `~/Games/prefixes/gta5`. Proton logs: `~/Games/logs/steam-<appid>.log`.
+- GTA needs `WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"` (in the script) so ScriptHookV's
+  loaders and the crack's `version.dll` load. The same mechanism works for your own hook DLL in MSM2
+  (a proxy DLL next to `Spider-Man2.exe` plus an override).
+- Run them in tmux sessions. Stop a game with `tmux kill-session`, then
+  `WINEPREFIX=<prefix>/pfx wineserver -k` and `pkill -f "gamescope --backend headless"`.
+- First-run screens seen: MSM2 shows the Nixxes launcher (Play highlighted), then the Insomniac logo, then
+  a "Game Data" consent screen (choose LIMITED). GTA shows "Display Calibration" (Enter to confirm).
+
+## Seeing and controlling the game
+
+- Screenshot: `XDG_RUNTIME_DIR=/run/user/1000 GAMESCOPE_WAYLAND_DISPLAY=gamescope-0 gamescopectl screenshot out.png`
+  (the socket name is the `gamescope-N` entry in `/run/user/1000`). Read the PNG to see the screen.
+- Keyboard input works with xdotool against gamescope's Xwayland display (find it with
+  `ps -eo args | grep '^Xwayland'`, usually `:0`): `DISPLAY=:0 xdotool key Return` pressed Play in the MSM2
+  launcher. Mouse input should work the same way.
+- A virtual gamepad is possible: the user is in the `input` group, `/dev/uinput` is group-writable, and
+  `python-evdev` is installed. Test whether gamescope's headless backend picks it up before relying on it;
+  if not, feed controller state from inside the game via your hook DLL.
+
+## Tools installed
+
+wine, winetricks, umu-launcher, gamescope, GE-Proton 11-3 (`~/.local/share/Steam/compatibilitytools.d`),
+Ghidra (`ghidra`, headless analyzer included), dotnet, cmake, clang, g++, `x86_64-w64-mingw32-g++`
+(for building Windows DLLs), ffmpeg, xdotool, imagemagick, python3 with evdev, innoextract, clamav,
+xvfb-run. More via `sudo pacman -S` is allowed.
+
+Community tools for Insomniac's formats, not installed: Overstrike and its Modding Tool
+(github.com/Tkachov/Overstrike), ALERT (github.com/Tkachov/ALERT, Python, reads models, animation and
+node graphs), WebWorks (github.com/okangel12345/InsomniacToolbox).
+
+## Network
+
+NordVPN is connected (Netherlands P2P server) and must stay connected. The user reaches this machine over
+Tailscale; NordVPN's allowlist already has Tailscale's subnet and port. qBittorrent-nox runs in tmux
+session `qbt` (WebUI `127.0.0.1:8089`, no auth from localhost) bound to the `nordlynx` interface, so
+nothing it downloads can leak outside the VPN.
+
+## Cursor agents
+
+`cursor-agent` is the Cursor CLI (note: `agent` on this machine is a different tool, the Grok CLI). Lead and
+subagents use Claude Opus 5.5 (`claude-opus-5-5-high`). The supervisor is `tools/supervise.sh` running in
+tmux session `trevorswing`.
