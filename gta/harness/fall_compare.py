@@ -112,7 +112,7 @@ def plot(series: dict, path: Path) -> None:
     for v in range(0, 41, 10):
         d.line([(pad, ty(v)), (W - pad, ty(v))], fill=(230, 230, 230))
         d.text((10, ty(v) - 6), f"{v} m/s", fill=(0, 0, 0))
-    colors = [(0, 0, 0), (220, 60, 30), (30, 120, 220), (40, 160, 60), (160, 60, 200)]
+    colors = [(0, 0, 0), (220, 60, 30), (30, 120, 220), (40, 160, 60), (160, 60, 200), (230, 150, 0), (0, 170, 170)]
     for k, (name, s) in enumerate(series.items()):
         rows, a, keys = s["rows"], s["attach"], s["keys"]
         dt = 1 / 60

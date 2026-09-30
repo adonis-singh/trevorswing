@@ -128,6 +128,7 @@ def main() -> None:
     send("swing 1")
     send("god 1")
     send("wanted 0")
+    send("hud 0")
     send("maxwanted 0")
     send(f"tp {LX} {LY} {LZ + 1} 200", 60)
     roof = find_roof(LX + 20, LY - 40, 60, 4)
