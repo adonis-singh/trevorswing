@@ -41,9 +41,9 @@ void SwingCam_Fov(SwingCam& m, float dt, bool active, const HeroSwingCameraConfi
 void SwingCam_XOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w);
 // 0xf76630: Y offset (m.y_raw, m.y) and dive Y blend (m.dive_y).
 void SwingCam_YOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg);
-// 0xf76cf0: Z offset (m.z), Z bump (m.bump; easing 0x3114970 not ported, aborts) and swing tweak (m.tweak*).
+// 0xf76cf0: Z offset (m.z), Z bump (m.bump) and swing tweak (m.tweak*).
 void SwingCam_ZOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg);
-// 0xf75470: pitch (m.pitch, degrees) toward m.pitch_target. Wingsuit branch uses 0x3114970 (aborts).
+// 0xf75470: pitch (m.pitch, degrees) toward m.pitch_target.
 void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, bool snap,
                     const SwingCamWorld& w);
 // 0xf75c60: roll target (m.roll, degrees) and its spring triple (m.roll_gain/damp/speed). Wingsuit

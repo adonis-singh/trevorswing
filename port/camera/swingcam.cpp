@@ -221,12 +221,6 @@ void SwingCam_YOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraC
 }
 
 // ---- 0xf76cf0 Z offset ------------------------------------------------------------------------------
-// 0x3114970: easing curve with two shape parameters (Sin/Cos families, 0x3114cf0, 0x3114710). Not ported.
-static float EaseShape(float, float, float) {
-  std::fprintf(stderr, "SwingCam_ZOffset: 0x3114970 (Z bump easing) not ported\n");
-  std::abort();
-}
-
 void SwingCam_ZOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg) {
   if (!active) return;
   uint32_t flags = m.ovr_flags;
@@ -316,9 +310,9 @@ void SwingCam_ZOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraC
     float x4 = r * 4.0f;
     float e = 1.0f;
     if (!(x4 >= 0.5f)) {
-      e = EaseShape(Ramp(x4, 0.0f, 0.5f), 0.0f, 1.0f);
+      e = Ease(Ramp(x4, 0.0f, 0.5f), 0.0f, 1.0f);
     } else if (x4 > 1.0f) {
-      e = EaseShape(1.0f - Ramp(x4, 1.0f, 4.0f), 1.0f, 1.0f);
+      e = Ease(1.0f - Ramp(x4, 1.0f, 4.0f), 1.0f, 1.0f);
     }
     m.bump = e * -0.75f;
   }
@@ -426,9 +420,9 @@ void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraCon
     m.pitch_target = e;
     float tgt;
     if (e >= 0.0f) {
-      tgt = EaseShape(Ramp(e, 0.0f, 70.0f), 0.66f, 0.0f) * 62.0f + 8.0f;
+      tgt = Ease(Ramp(e, 0.0f, 70.0f), 0.66f, 0.0f) * 62.0f + 8.0f;
     } else {
-      tgt = EaseShape(Ramp(e, -70.0f, 0.0f), 0.0f, 0.66f) * 78.0f - 70.0f;
+      tgt = Ease(Ramp(e, -70.0f, 0.0f), 0.0f, 0.66f) * 78.0f - 70.0f;
     }
     m.pitch_target = tgt;
     float g0 = m.ws_boost ? -0.5f : gain;
