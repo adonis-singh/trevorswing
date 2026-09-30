@@ -227,3 +227,34 @@ hook td_anim70 13a0740
   pre  regs
   pre  td    rcx 0x88
   post td    @rcx 0x88
+# HeroPerchTargeting resolve 0x10c4190 and its collision result queries (0x14582a0 and 0x10c4190 call sites).
+# It does work at most once per frame, in the first call (the rest return at once).
+hook sel_resolve 10c4190
+  max_calls_per_frame 1
+  pre  ret    rsp 8
+  pre  regs
+  pre  t      rcx 0xfc0
+  pre  frame  img+0xc10e708 4
+  pre  dbg    img+0xb223da3 1
+  post t      @rcx 0xfc0
+hook sel_ready 2beead0
+  callers 145832a-145832b
+  pre  h      rcx 4
+  post regs
+hook sel_result 2beea10
+  callers 1458337-1458338 10c4389-10c438a
+  pre  h      rcx 4
+  post regs
+hook sel_kind 2bf1920
+  callers 1458358-1458359
+  pre  regs
+  post regs
+hook sel_hit 2bf1720
+  callers 145847b-145847c
+  pre  regs
+  post regs
+  post info   rax 0x10
+hook sel_hitpos 2bf1a40
+  callers 14584de-14584df 10c439c-10c439d
+  pre  regs
+  post pos    rax 12

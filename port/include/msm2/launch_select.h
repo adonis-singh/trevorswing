@@ -37,7 +37,8 @@ struct CollHitInfo {
 // Collision query results, in call order. Results are opaque nonzero tokens.
 struct SweepQueries {
   virtual bool Ready(uint32_t sweep) = 0;               // 0x2beead0
-  virtual uint64_t Result(uint32_t sweep) = 0;          // Coll_GetResult 0x2beea10, 0 = none
+  virtual uint64_t Result(uint32_t sweep) = 0;          // Coll_GetResult 0x2beea10, 0 = none; the caller's
+                                                        // handle becomes 0xffff (released)
   virtual uint32_t HitKind(uint64_t result) = 0;        // 0x2bf1920(result, 0)
   virtual const CollHitInfo* Hit(uint64_t result) = 0;  // 0x2bf1720(result, 0), null = none
   virtual Vec3 HitPos(uint64_t result) = 0;             // CollResult_HitPosition 0x2bf1a40(result, 0)

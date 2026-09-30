@@ -15,6 +15,7 @@ uint32_t CollectSwept(PerchRecord* const* ranked, uint32_t n, PerchRecord* out, 
     for (int i = 0; i < 16 && ok; i++) {
       if (!q.Ready(r.Sweeps[i])) continue;
       uint64_t res = q.Result(r.Sweeps[i]);
+      r.Sweeps[i] = 0xffff;
       any = true;
       uint8_t f = r.SweepFlags[i];
       if (f & 8) {
@@ -49,6 +50,7 @@ void Resolve(PerchTargeting& t, uint32_t frame, bool debugHits, SweepQueries& q)
   uint32_t count = CollectSwept(t.Ranked, n, out, 10, debugHits, q);
   for (uint32_t i = 0; i < count; i++) {
     uint64_t res = q.Result(out[i].AimSweep);
+    out[i].AimSweep = 0xffff;
     if (!res) continue;
     Vec3 p = q.HitPos(res);
     float dx = p.x - out[i].Target.x, dz = p.z - out[i].Target.z;
