@@ -216,27 +216,37 @@ Tools: `gta/harness/speech_probe.py` (renders plus native falls, GTA's audio str
   - PLAY_PAIN 0-2, 4-7, 11 and 12 are silent. 8 (on fire) and 10 play and set the speech flag. 3 and 9 are audible
     without the flag.
   - STOP_CURRENT_PLAYING_SPEECH at 0.35 s clears the flag at once.
-- **When GTA speaks (voice1 native falls on the LSIA tarmac, no mod).** The speech flag comes on exactly one frame
-  after GTA ragdolls Trevor:
-  - 4 m drop: no ragdoll. A 24-frame line starts 3 frames after landing.
-  - 8 m and 15 m drops: ragdoll and line 12 frames (0.2 s) into the fall. The line ends about 22 frames after
-    impact, while the renders of these lines run 3.4-4.5 s, so GTA stops it.
-  - 30 m, 60 m, 250 m heli bail and 400 m skydive: nothing in the air. Ragdoll and line come 16-19 frames before
-    impact, 6.4-8.4 m up at 20-34 m/s (the ground is 0.25-0.33 s away). The line runs 28-45 frames past impact.
-  - Driving near misses (voice1): the test cars stopped short of the parked car, so voice2 repeats it.
-  - The exact trigger (GTA's high-fall NM condition) and the line chosen are for gta-re to confirm from the code.
-- **Host (`msm2host/voice.cpp`).** One fall tracker covers GTA's fall under the ragdoll hold, the mode switch and
-  the traversal's fall:
-  - short drop (6-20 m to the ground): line 0.2 s into the fall;
-  - long drop: line when the ground is 0.3 s away;
-  - web attach stops the line at once (STOP_CURRENT_PLAYING_SPEECH); landing stops it 0.37 s later;
-  - a traversal landing from 3-6 m plays a grunt;
-  - when the hold ends near the ground after a line, pain audio is blocked until 1 s after landing, so GTA's own
-    impact ragdoll does not speak a second time;
-  - near miss: Trevor's NEAR_MISS_VEHICLE after a vehicle passes within 1 m at 8 m/s or more without touching.
+- **When GTA speaks (native falls on the LSIA tarmac, no mod; sessions voice1 and voice2).** The speech flag
+  comes on exactly one frame after GTA ragdolls Trevor. Audio lag after the fix: 0.18 s.
 
-  Lines: HIGH_FALL for short drops and SUPER_HIGH_FALL for long ones through the pain voice; grunt PLAY_PAIN 10.
-  Both are provisional until the voice2 fingerprints or gta-re settle them.
+  | drop | GTA | line (length; fingerprint) |
+  |---|---|---|
+  | 2 m | nothing | none |
+  | 3, 4, 5, 6 m | no ragdoll | 23-24 frames, starting 2-4 frames after landing; matches no render |
+  | 8, 10, 12, 15 m | ragdoll and line 12 frames (0.2 s) into the fall | ends 25-35 frames after impact, while the renders run 2.6-3.4 s; best matches HIGH_FALL (10 m, 12 m) |
+  | 20, 25, 30, 45, 60, 100 m, 250 m heli bail, 400 m skydive | nothing in the air; ragdoll and line 15-22 frames before impact | 0.8-1.2 s (2.5 s at 100 m), plays past impact; best match DEATH_HIGH_MEDIUM (100 m), whose renders run 0.5-1.2 s |
+
+  The height above the ground at the pre-impact ragdoll fits h = 4.86 m + 0.093 s x fall speed (8 falls, 18-34
+  m/s, residuals within 0.6 m). That fits better than a fixed time to impact (0.25-0.37 s). The exact trigger,
+  the line chosen and the cut are for gta-re to confirm from the code.
+- **Host (`msm2host/voice.cpp`).** One fall tracker covers GTA's fall (mod enabled), the mode switch and the
+  traversal's fall. Bounds are midpoints between tested heights:
+  - short drop, 7-17.5 m to the ground: HIGH_FALL 0.2 s into the fall, in both modes. In GTA mode this replaces
+    the line of the early ragdoll that the hold removes. Landing cuts it 0.5 s later.
+  - long drop: DEATH_HIGH_MEDIUM at h = 4.86 + 0.093 v, played out. Traversal only: in GTA mode the hold ends at
+    that height, and GTA's own impact ragdoll speaks.
+  - web attach stops a line at once (STOP_CURRENT_PLAYING_SPEECH).
+  - a traversal landing from 2.5-7 m plays PLAY_PAIN 3. GTA's own landing line is unidentified; 3 is the closest
+    length.
+  - when the hold ends after a host line, pain audio is blocked until 1 s after landing, so a GTA impact ragdoll
+    does not speak twice.
+  - near miss: Trevor's NEAR_MISS_VEHICLE after a vehicle passes within 1 m at 8 m/s or more without touching.
+    The trigger values are a host choice: GTA's own near-miss line is for the player driving, and the voice2
+    driving passes played none.
+- **In game (voice2, mod enabled, no press).**
+  - 12 m drop: the host line at fall frame 11 (GTA native: frame 13); no ragdoll; cut 23 frames after landing.
+  - 45 m drop: the long line at 7.07 m up (GTA native: 6.37 m, frame 169; here frame 170). The hold then still
+    ran to 3 m and GTA's impact ragdoll was lost. The hold now ends at GTA's impact height.
 
 ## (c) Findings from the host adapter sessions (2026-09-30)
 
