@@ -168,6 +168,27 @@ order is exact; the target-state names are the ClassInfos each function referenc
   +0x10..+0x1c and +0x30 = 1e30 (unset), +0x20/+0x24/+0x2c/+0x34 = -1, rest 0; the swing driver sets
   +0x00 anim, +0x18 gravity, +0x1c jump gravity, +0x3d (facing mode 4). Byte +0x3f is not initialised.
 
+## Update 0x133bf70 bookkeeping (high; port `port/state/swing_update.cpp`)
+
+Runs after CheckTransitions each frame.
+
+1. `+0x719 = 0x1056720([cache+0x68], 0xd69724b0, 0.05, 0, 0)`: the jump event (0xd69724b0 is also the
+   event TransitionSwingJump fires) happened in the last 0.05 s.
+2. World attach point A = attachM (+0x490 rows, +0x4c0 translation) * localA (+0x504); arc angle =
+   Swing_ArcAngles(A, +0x404, +0x5bc) (6th output).
+3. Buffered jump. If `+0x718` (pending): `+0x714 -= dt`; `+0x719 = !(+0x714 > 0 && arc < +0x710)`,
+   i.e. the release becomes due when the window time runs out or the arc angle reaches the window end.
+   Else if `+0x719`: for every HeroSwingConfig +0xba8 window (0x18-byte elements, count +0xbe8) with
+   `lo <= arc <= hi`: `+0x710 = hi`, `+0x718 = 1`, `+0x719 = 0`, `+0x714 = time` (the last match wins).
+   CheckTransitions treats `+0x718` as "released" and `+0x719` as a release reason.
+4. Collider update 0x14686c0(+0x140, dt); attach transform 0x1339720 (+0x490..+0x4f3 from the attach
+   object's matrix, identity for the world).
+5. Platform yaw q = 0x3534300(0x35139d0(mover)); +0x678, +0x598 (velocity), +0x5a4, +0x55c, +0x5bc,
+   +0x5c8, +0x5d4 are rotated by q (0x31297d0).
+6. +0x51c = attachM * localB (+0x528) (different add order from step 2: `(x*m00 + z*m20) + (y*m10 + t.x)`).
+7. HeroStateSwingUpdate message (velocity 0x44d96bd9, +0x634 0x5becae87) when more than 0.1 s since
+   the last one (`+0x108`, -1 = never) or time in state is 0; `+0x724 = 0`.
+
 ## Release: TransitionSwingJump 0x111a4b0 (high)
 
 `bool (tm, Vec3* vel, SwingJumpData* d, uint8 type /*0xff -> 0x11*/, uint32 flags)`; port
