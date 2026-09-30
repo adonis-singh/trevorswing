@@ -25,10 +25,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 - ZipSpeedSetup +0x4fc path 0x139f5f0 ported (`ZipSpeedSetupAlt`), hook `pl_zipvel`; hit once in
   testset.new/low_swings (recorded without the hook, so launch_flight aborts there). dev/launch-7
   (low_swings pad, `data/tmp/rec_launch7.sh`) is recording to verify it.
-- Test set run of 00:00 (testset.new, 11 sessions so far): point_launch velocity 104 / motion 2112 /
-  flight 1572 / tm 15316; peter_zip_wings velocity 26 / motion 84 / flight 101 / tm 17446; low_swings
-  velocity 26 / motion 114 / tm 22380 (flight: see above); hitches tm 13120; all 0 mismatches.
-- Lock: dev/launch-7 queued.
+- Test set promoted 00:42 (`tests/testset.txt`, 17 sessions; recorded without pl_zipvel, sel_* and OnEnter
+  hooks): launch_tm PASS on all 17 (0 mismatches); sessions with launches: point_launch velocity 104 /
+  motion 2112 / flight 1572 / tm 15316; swing_jump_chain 52 / 174 / 209 / 18807; peter_zip_wings 26 / 84 /
+  101 / 17446; low_swings velocity 26 / motion 114 / tm 22380, flight aborts at its +0x4fc setup (no
+  pl_zipvel in that recording). launch_enter and launch_select fail under ctest ("no ... calls").
+  dev/launch-7 (low_swings pad) had no launch this time (select 4984680 checks, 0 mismatches with
+  max_calls_per_frame 1). The run started 00:50 has all current hooks.
+- Lock: not held, nothing queued.
 - Harness issue: `msm2.py start` asserts the tmux pane process is gamescope right after `tmux new-session`
   (fails: "pane pid N is tmux: server"). I record through `data/tmp/record_wait.py` (retries 5 s).
   Owner: msm2-harness.
