@@ -72,7 +72,10 @@ handback (the stand-in's ground probe found the roof one frame before contact, s
 vehicle test uses a Mule box truck hit 1.8 m above the road, where the impact happens in traversal mode
 (`cross7` frame 3169: 20 -> 0.8 m/s, traversal still active).
 
-Calibration (`gta/harness/impulse_cal.py`, sessions cal1-cal11). Reference: a plain GTA ped, ragdolled and
+With the defaults, `demo_crossgame.py car` (cross11, 0.1 s samples): Mule peak 0.53 and 0.27 m/s, moved 0.016
+and 0.013 m; `car_native` 0.50 m/s, 0.014 m.
+
+Calibration (`gta/harness/impulse_cal.py`, sessions cal1-cal11, cross11). Reference: a plain GTA ped, ragdolled and
 thrown at 20 m/s into a parked Mule 1.8 m above the road. Rule: the traversal ped flown into the same Mule the
 same way. The Mule is traced every frame for 90 frames. Metrics: peak linear and angular speed, final and
 maximum displacement, frames above half the peak speed. Score: the sum of |log ratio| to the native mean plus
@@ -82,7 +85,7 @@ the width error.
 |---|---|---|---|---|---|---|
 | GTA ragdoll reference | 0.73-1.02 (mean 0.93) | 0.17-0.21 | 0.014-0.030 | 0.068-0.086 | 3-4 | 15 (cal5-cal11) |
 | traversal, no rule | 0.014 (Sultan) | | 0.000 | | | host2 |
-| rule, gain 9, lever 0.5 (default) | 0.70, 1.20 | 0.18, 0.27 | 0.028, 0.045 | 0.065, 0.11 | 3-5 | cal11 |
+| rule, gain 9, lever 0.5 (default) | 0.68-1.20 (mean 0.88) | 0.18-0.27 | 0.028-0.045 | 0.065-0.11 | 3-5 | 5 (cal11, cross11) |
 
 How the rule got there:
 - J summed until GTA reported the touch clustered at 680 and 1080 kg m/s for the same flight, because the touch
