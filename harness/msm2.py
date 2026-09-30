@@ -485,13 +485,17 @@ def own_gamescope():
 
 
 def stop():
-    """Stop the game started under the lock held by MSM2_OWNER; never anyone else's."""
-    gs = own_gamescope()
-    subprocess.run(["kill", str(gs)])
-    for _ in range(30):
-        if not Path(f"/proc/{gs}").exists():
-            break
-        time.sleep(0.5)
+    """Stop the game started under the lock held by MSM2_OWNER; never anyone else's. If our gamescope already
+    exited (the game crashed or the hook DLL exited it), only the prefix's wineserver is cleaned up."""
+    require_lock()
+    gs = int((LOCK / "gamescope").read_text())
+    if session_exists():
+        gs = own_gamescope()
+        subprocess.run(["kill", str(gs)])
+        for _ in range(30):
+            if not Path(f"/proc/{gs}").exists():
+                break
+            time.sleep(0.5)
     subprocess.run([str(WINESERVER), "-k"], env=dict(os.environ, WINEPREFIX=str(PREFIX / "pfx")))
     subprocess.run(["tmux", "kill-session", "-t", SESSION], capture_output=True)
     (LOCK / "gamescope").unlink()
