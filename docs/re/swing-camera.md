@@ -409,6 +409,50 @@ functions and their verification are listed in `docs/log/port-camera.md`.
   standard/wingsuit target `(0, 0, StandardFollowDistance)`. The frame's change of the base (minus the
   target's own change) is also subtracted from X, Y and Z so the total offset does not jump.
 
+### SwingCam::Update 0xf74650 itself (`SwingCam_Update`)
+
+- Returns at once when `!m+0x300 && !active`. Hero state classes: the state from 0x36742d0 (hero +0x50)
+  is tested for HeroStateSwingLocal (0xb24b850), WingsuitGlideLocal (0xb2600d0), FallLocal (0xb244fa0, dive
+  byte +0x3a8); the state from 0x3674340 for HeroStateJump-derived (0xb245e90, isa 0x29ba530),
+  WallRunIdle (0xb25df00) and the corner states WallRunCornerHook (0xb25d9a0) / 0xb24c040.
+- Timers: `+0xd4` time in the swing state; swinging (`+0x38`) = that time > 0.2 s; `+0x3a` rising edge;
+  `+0x39` (entered from a dive) latched on the rising edge from `+0x3e`. Jumping (`+0x43`, timer `+0x2f0`)
+  = jump state, or not swinging with a swing time > 1e-4 (the first 0.2 s of a swing count as a jump).
+  Dive (`+0x3e`, timer `+0x2d8`) = fall dive byte, external request `+0x40`, or a swing state before
+  0.2 s while the previous frame was a dive. `+0xd0` signed swing time (grows while swinging, falls below
+  zero after). Air flag `+0x41` = hero `+0x7d0` bit 2; wingsuit `+0x45` = request `+0x48` or bit 28.
+- Wingsuit deploy (rising edge of `+0x45`): `+0x27c = prev dive ? 0 : 1`, `+0x274 = 1 - Ramp(vel.y,
+  prevdive ? -30 : -40, prevdive ? -10 : -20)`, times 0.8 when not from a dive.
+- While swinging: swing component +0x598 / +0x5bc, modes 0x13396f0 / 0x1339710 / 0x1339700, 0x1339460
+  outputs, `+0xd8 = clamp(+0xdc, 0, 180)`. `+0x4c` actor matrix, `+0x8c` camera matrix (vf 0x80).
+- Block: `[FOV, StandardPivotHeight, 0, 0, three offsets]`, each offset = base + (X, Y, -(tweak_z + Z)),
+  FOV = `+0x1d0` (fov_out, the previous frame's FOV while active) + tweak FOV. It goes through the blend
+  0xf73510 and is copied to `*(m+0x30)` = FollowController+0x1d8, the mode 8 block.
+- Active: pitch hand-off `0x10611f0(cam, pitch)` and `0x1061260(cam, r0, r1, r2)` with (r0, r1, r2) =
+  dive: blends from `(-3.75 b, -30 / b, 120 b)` to `(-3.5, -40, 90)` over `Sat((dive_time - 0.33) *
+  3.03)`, b = `clamp(+0x2e0 * 0.02, 0.33, 1)`, `+0x2e0` = pitch above the camera's elevation at the dive
+  start; after a dive swing (not mode 3): `(-7, -30, 120)`; otherwise with u = `Sat(min(0x105d280(cam),
+  active_time) / 2)`: `(-0.3 - 5.7u, 10u - 70, 85u + 5)`. Roll hand-off 0x9be2c0(roll, gain, damp, speed)
+  every call.
+
+### FollowController::Update 0xf7ee30 (`FollowController_Update`)
+
+- dt = (f64 img+0xc10e6e8) / (f32 img+0x9f97430) when the latter is > 0, else 0. `+0xebf` (snap) =
+  argument r8b or GameLoadSystem vf17.
+- Mode change (0xf7cd10 returns true): `blend_w = +0xeb4 ? 0 : 1`; block 0x170 = config (`[c+8]` +0x30,
+  +0x34, +0x38, +0xd0, three 0x2ffe460 vectors at +0x40 / +0x70 / +0xa0), Z offsets times `+0xdf0` when
+  handle `+0xdc8` resolves, pivot height `+= +0xdf8`; `from = +0xeb4 ? blend_raw : block 0x170`.
+- Override change (0xf7d710 returns true): `out_w = 0`, `out_from = out` (had an override) or `blend`
+  (new override).
+- Module updates, each `(module, dt, mode == its mode && !(0x105e100(cm, 0) && !snap), snap)`; the
+  module pointer `+0xdb0` comes from a 27-entry table (mode 8 -> +0x8f0). Mode 0xf uses dt = f64
+  img+0xc10e700 for the rest of the update.
+- Then 0xf7f790 (pivot vector, snap = `+0xebf && !+0xec0`), 0xf7e8c0 (blend), 0xf7be60 (output to the
+  camera), clear `+0xebf` / `+0xec0`, tail 0xf80600 (release handle `+0xdd8` unless `+0xddc`).
+- The SwingCam block therefore reaches the camera as: mode 8 block -> blend -> out (`+0xd4`) ->
+  0xf7be60: `out[0]` degrees -> lens FOV, `out[1]` pivot height, `out[3]` -> camera component +0x4c,
+  `out[4..12]` -> mover `off_level` / `off_neg` / `off_pos`.
+
 ### Camera stick input (FollowCameraMover 0x3345800) and HeroCameraManager vf20
 
 - `mover+0x284` = input action 0x5404c1eb (right stick X) value, `mover+0x288` = -(action 0x2303f17d,
@@ -426,8 +470,9 @@ functions and their verification are listed in `docs/log/port-camera.md`.
 
 ## 6. Unresolved
 
-- Consumer of the 13-float block at `*(m+0x30)` and the sign convention of its Z offset (whether a
-  larger `m+0x218 + m+0x1fc` means closer or farther).
+- Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,
+  section 5).
+- Mode selection 0xf7cd10 and override selection 0xf7d710 (replayed in the port).
 - 0xf785d0 / 0xf78a50 / 0xf77ad0 (airborne base offset), wingsuit branches (glide component queries),
   easing 0x3114970, pitch clamp volume query 0x145e410.
 - Deadzone / response processing that produces the right stick binding values.
