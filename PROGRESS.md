@@ -16,3 +16,9 @@ Entries are dated and list evidence: test names and pass counts, recording sessi
   `Hero::SwingCornerCollision::StartPathCollision`, and state names `HeroStateSwing`, `HeroStateSwingJump`,
   `HeroStateSwingCorner`, `HeroStatePoleSwing`. Locating the traversal code by string and RTTI xrefs is viable.
 - Created `PENDING.md` and the repo layout. Launched parallel workstreams (see `PENDING.md`, "Workstreams").
+- MSM2 imports `VERSION.dll`: the hook DLL will be a `version.dll` proxy loaded with `WINEDLLOVERRIDES=version=n,b`.
+- Wrote `docs/AGENT_BRIEF.md` (hard rules, machine sharing: each agent stops only its own gamescope by PID,
+  in-process input injection preferred over a global uinput pad).
+- Five Opus 5.5 subagents started: MSM2 harness + hook DLL (`harness/`), MSM2 static RE (`re/`, `docs/re/`),
+  GTA harness + ScriptHookV plugin (`gta/`), GTA collision extraction (`volumes/`), MSM2 asset extraction
+  (`assets/`). Each keeps an evidence log in `docs/log/`.
