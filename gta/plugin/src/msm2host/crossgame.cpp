@@ -12,10 +12,11 @@ constexpr int kApplyTypeImpulse = 1;  // APPLY_FORCE_TYPE: FORCE 0, IMPULSE 1, E
 constexpr float kMinDv = 1.0f;         // m/s lost to a collision in one frame before it counts
 constexpr float kContactGap = 0.6f;    // m from the ped origin to the vehicle box: the ped capsule touches it
 constexpr int kEpisodeGap = 10;        // frames without touching that end a contact episode
-// Frames from the impact frame to the impulse. An impulse on the impact frame reached the Mule on its first frame
-// of motion and moved it 0.4 as fast as one landing a frame after the ped's own contact had moved it (cal7, cal8:
-// 0.32-0.50 against 0.82-1.22 m/s for the same J and point).
-constexpr int kImpulseLag = 1;
+// The impulse is split over the impact frame and the next. A whole impulse on either frame reached the Mule at 0.45
+// of its full effect in about a third of the runs, and which frame lost it depended on the flight's frame phase
+// (visible in J's vertical part: -32..-37 against -20..-23 kg m/s): cal7 and cal8 on the impact frame, cal9 on the
+// next (peaks 0.32-0.50 against 0.82-1.22 m/s for the same J and point).
+constexpr int kImpulseFrames = 2;
 }  // namespace
 
 // The impact is the first frame the ped loses kMinDv. J is the ped's momentum along the lost direction before it:
@@ -51,10 +52,11 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
     off.x *= lever;
     off.y *= lever;
     off.z *= lever;
-    kicks_.push_back({v, {j.x * gain, j.y * gain, j.z * gain}, {off.x, off.y, off.z}, kImpulseLag - 1});
-    if (back > 0)
-        kicks_.push_back({v, {-j.x * gain * back, -j.y * gain * back, -j.z * gain * back}, {off.x, off.y, off.z},
-                          kImpulseLag - 1 + delay});
+    GVec part{j.x * gain / kImpulseFrames, j.y * gain / kImpulseFrames, j.z * gain / kImpulseFrames};
+    GVec at{off.x, off.y, off.z};
+    apply({v, part, at, 0});
+    for (int k = 1; k < kImpulseFrames; ++k) kicks_.push_back({v, part, at, k - 1});
+    if (back > 0) kicks_.push_back({v, {-j.x * gain * back, -j.y * gain * back, -j.z * gain * back}, at, delay - 1});
     ++impulses;
     episode_ = v;
     episodeGap_ = 0;
@@ -62,13 +64,15 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
     lastImpulse = j;
 }
 
+void CrossGame::apply(const Kick& k) {
+    // component 0, world-space impulse, entity-local offset, not scaled by mass, no audio, time-warp scaled
+    ENTITY::APPLY_FORCE_TO_ENTITY(k.vehicle, kApplyTypeImpulse, k.impulse.x, k.impulse.y, k.impulse.z, k.offset.x,
+                                  k.offset.y, k.offset.z, 0, false, true, false, false, true);
+}
+
 void CrossGame::frame() {
-    for (Kick& k : kicks_) {
-        if (k.in-- > 0) continue;
-        // component 0, world-space impulse, entity-local offset, not scaled by mass, no audio, time-warp scaled
-        ENTITY::APPLY_FORCE_TO_ENTITY(k.vehicle, kApplyTypeImpulse, k.impulse.x, k.impulse.y, k.impulse.z,
-                                      k.offset.x, k.offset.y, k.offset.z, 0, false, true, false, false, true);
-    }
+    for (Kick& k : kicks_)
+        if (k.in-- <= 0) apply(k);
     kicks_.erase(std::remove_if(kicks_.begin(), kicks_.end(), [](const Kick& k) { return k.in < 0; }), kicks_.end());
 }
 

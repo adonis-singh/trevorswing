@@ -29,8 +29,8 @@ public:
     void frame();
     void reset() { episode_ = 0; }
 
-    // Jolt shape: impulse gain * J kImpulseLag frames after the impact, then -back * gain * J `delay` frames later
-    // at the same point;
+    // Jolt shape: impulse gain * J, split over the impact frame and the next, then -back * gain * J `delay` frames
+    // after the impact frame at the same point;
     // the point is the ped's position in the vehicle frame times `lever` (0 = the vehicle origin).
     float gain = kImpulseGain, back = 0, lever = 1;
     int delay = 0;
@@ -47,6 +47,7 @@ private:
         int in;  // frame() calls to skip; frame() runs at the start of the host frame after the impact
     };
     std::vector<Kick> kicks_;
+    static void apply(const Kick& k);
     int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)
 };
 
