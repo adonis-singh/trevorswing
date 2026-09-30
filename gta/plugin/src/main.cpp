@@ -237,6 +237,8 @@ struct DebugLine {
 std::vector<DebugLine> g_lines;
 int g_ikIndex = 0;  // SET_IK_TARGET part, re-applied every frame; 0 = off
 V3 g_ikTarget{};
+std::string g_holdDict, g_holdClip;  // anim_hold: phase re-applied every frame; empty = off
+float g_holdPhase = 0;
 
 void addLine(V3 a, V3 b, int r, int g, int bl) {
     g_lines.push_back({a, b, r, g, bl, MISC::GET_FRAME_COUNT() + 600});
@@ -246,6 +248,8 @@ void drawTick() {
     int now = MISC::GET_FRAME_COUNT();
     std::erase_if(g_lines, [now](const DebugLine& l) { return l.until < now; });
     for (const DebugLine& l : g_lines) GRAPHICS::DRAW_LINE(l.a.x, l.a.y, l.a.z, l.b.x, l.b.y, l.b.z, l.r, l.g, l.bl, 255);
+    if (!g_holdDict.empty())
+        ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player(), g_holdDict.c_str(), g_holdClip.c_str(), g_holdPhase);
     if (g_ikIndex) PED::SET_IK_TARGET(player(), g_ikIndex, 0, 0, g_ikTarget.x, g_ikTarget.y, g_ikTarget.z, 0, 100, 100);
     if (g_drive.mode == Mode::Rope) {
         V3 hand = v3(PED::GET_PED_BONE_COORDS(player(), 57005, 0, 0, 0));  // SKEL_R_Hand
@@ -465,6 +469,16 @@ void handle(long id, const std::vector<std::string>& a) {
                                reply(id, "ok", stateString());
                                return true;
                            }});
+    } else if (c == "anim_hold") {
+        // anim_hold dict clip phase | anim_hold off: the clip must already be playing (anim ...)
+        if (a.at(1) == "off") {
+            g_holdDict.clear();
+        } else {
+            g_holdDict = a.at(1);
+            g_holdClip = a.at(2);
+            g_holdPhase = f(a, 3);
+        }
+        reply(id, "ok", "");
     } else if (c == "ik") {
         // ik index x y z | ik 0
         g_ikIndex = n(a, 1);
