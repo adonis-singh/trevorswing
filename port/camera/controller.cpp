@@ -88,6 +88,21 @@ void FollowController_Blend(FollowController& c, float dt, bool snap, bool query
   FollowController_OutBlend(c, dt, snap, query_out);
 }
 
+void FollowController_PivotVec(FollowController& c, float dt, bool snap, const Quat& q, const Vec3& target) {
+  if (c.pivot_mode != 0) {
+    std::fprintf(stderr, "FollowController_PivotVec: pivot mode %d (0xf7f85c) not ported\n", c.pivot_mode);
+    std::abort();
+  }
+  if (!snap && !c.pivot_reset) {
+    Vec3 v = Norm(Rotate(c.pivot_vec, q));
+    c.pivot_vec = RotToward(v, target, &c.pivot_vel, c.pivot_gain, c.pivot_damp, c.pivot_rate * F(0x3c8efa35), dt);
+  } else {
+    c.pivot_vel = 0.0f;
+    c.pivot_vec = target;
+  }
+  c.pivot_reset = 0;
+}
+
 Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam) {
   const Vec3& v = c.pivot_vec;
   switch (c.pivot_mode) {

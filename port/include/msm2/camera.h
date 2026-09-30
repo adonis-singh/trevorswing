@@ -262,6 +262,9 @@ void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat
 void FollowController_Blend(FollowController& c, float dt, bool snap, bool query_blend, bool query_out);
 // 0xf7fe80 (without override): out = out_from -> blend at out_w, offsets scaled.
 void FollowController_OutBlend(FollowController& c, float dt, bool snap, bool query);
+// 0xf7f790 in pivot mode 0: pivot_vec = RotateToward(Norm(Rotate(pivot_vec, q)), target) or target when snap /
+// pivot_reset. q = component 0x35137d0 quaternion, target = Norm(component +0x60c). Other modes abort.
+void FollowController_PivotVec(FollowController& c, float dt, bool snap, const Quat& q, const Vec3& target);
 // 0xf7c1c0: mover pivot offset from pivot_vec by pivot_mode; cam = camera object vf 0x120 matrix.
 Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam);
 // 0xf7be60: lens FOV = out FOV in radians (Camera_SetFov), mover off_level / off_neg / off_pos and pivot_off;

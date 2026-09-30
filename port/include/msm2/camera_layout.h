@@ -775,8 +775,15 @@ struct FollowController {  // 0xed0 bytes
   Vec3 off_scale;  // +0xde0 per-axis scale of the three block offsets
   uint8_t pad_dec[0x10];
   int32_t pivot_mode;  // +0xdfc 0xf7c1c0: 0/3 pivot_vec * inverse(camera object) * height + side, 4 * height, 5 not ported, 6 * inverse, else pivot_vec
-  Vec3 pivot_vec;  // +0xe00
-  uint8_t pad_e0c[0x7c];
+  Vec3 pivot_vec;  // +0xe00 turned toward the component vector +0x60c in pivot mode 0 (0xf7f790)
+  uint8_t pad_e0c[0x24];
+  float pivot_gain;  // +0xe30
+  float pivot_damp;  // +0xe34
+  float pivot_rate;  // +0xe38 max turn rate, deg/s
+  uint8_t pivot_reset;  // +0xe3c pivot_vec snaps to the target once
+  uint8_t pad_e3d[0x17];
+  float pivot_vel;  // +0xe54 RotateToward angular velocity
+  uint8_t pad_e58[0x30];
   float blend_w;  // +0xe88 SpringStep toward 1 (0xf7e8c0)
   float blend_gain;  // +0xe8c
   float blend_damp;  // +0xe90
@@ -811,6 +818,11 @@ static_assert(offsetof(FollowController, h_dd4) == 0xdd4);
 static_assert(offsetof(FollowController, off_scale) == 0xde0);
 static_assert(offsetof(FollowController, pivot_mode) == 0xdfc);
 static_assert(offsetof(FollowController, pivot_vec) == 0xe00);
+static_assert(offsetof(FollowController, pivot_gain) == 0xe30);
+static_assert(offsetof(FollowController, pivot_damp) == 0xe34);
+static_assert(offsetof(FollowController, pivot_rate) == 0xe38);
+static_assert(offsetof(FollowController, pivot_reset) == 0xe3c);
+static_assert(offsetof(FollowController, pivot_vel) == 0xe54);
 static_assert(offsetof(FollowController, blend_w) == 0xe88);
 static_assert(offsetof(FollowController, blend_gain) == 0xe8c);
 static_assert(offsetof(FollowController, blend_damp) == 0xe90);

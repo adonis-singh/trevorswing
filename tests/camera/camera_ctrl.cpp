@@ -1,4 +1,4 @@
-// FollowController camera blocks: blend 0xf7e8c0 with the output blend 0xf7fe80 (fc_blend) from the recorded
+// FollowController: pivot vector 0xf7f790 (fc_f790, inputs from fc_f790_in). Camera blocks: blend 0xf7e8c0 with the output blend 0xf7fe80 (fc_blend) from the recorded
 // controller, dt, snap and the camera query results nested in the call (cam_q1a8 / cam_q1ac, short-circuit
 // order); the controller after the call compared bit for bit (src as an offset). Output 0xf7be60 (fc_out):
 // lens FOV against the nested fov_set, mover offsets and pivot against the next mover_frame_a mover.
@@ -12,7 +12,7 @@ using namespace msm2::camera;
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
-  ts::Checker total_b{"ctrl_blend"}, total_f{"ctrl_fov"}, total_m{"ctrl_mover"};
+  ts::Checker total_p{"ctrl_pivot"}, total_b{"ctrl_blend"}, total_f{"ctrl_fov"}, total_m{"ctrl_mover"};
   int rc = 0;
   for (auto& dir : camtest::sessions(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
@@ -26,7 +26,17 @@ int main(int argc, char** argv) {
          pm = rec.calls("fc_pivot_m"), fa = rec.calls("mover_frame_a");
     auto n_q1 = camtest::nested(rec, q1), n_q2 = camtest::nested(rec, q2), n_fov = camtest::nested(rec, fov),
          n_pm = camtest::nested(rec, pm);
-    ts::Checker cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"};
+    ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"};
+    auto pin = rec.calls("fc_f790_in");
+    auto n_pin = camtest::nested(rec, pin);
+    for (auto& c : rec.calls("fc_f790")) {
+      auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));
+      const ts::Regs& r = c.pre_regs();
+      const ts::Call* k = n_pin.inside(rec, c);
+      FollowController_PivotVec(ctrl, r.xmm_f(1), (r.r8 & 0xff) != 0, camtest::load<Quat>(k->pre_dump("q")),
+                                camtest::load<Vec3>(k->pre_dump("tgt")));
+      camtest::eq_words(cp, ctrl, camtest::load<FollowController>(c.post_dump("ctrl")), "ctrl", c.frame);
+    }
     for (auto& c : rec.calls("fc_blend")) {
       auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));
       const ts::Regs& r = c.pre_regs();
@@ -71,7 +81,7 @@ int main(int argc, char** argv) {
           want{next.pivot_off, next.off_level, next.off_neg, next.off_pos};
       camtest::eq_words(cmv, got, want, "mover", c.frame);
     }
-    for (auto [tot, one] : {std::pair{&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}}) {
+    for (auto [tot, one] : {std::pair{&total_p, &cp}, {&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}}) {
       one->report();
       tot->checked += one->checked;
       tot->failed += one->failed;
@@ -79,6 +89,7 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("== total\n");
+  total_p.report();
   total_b.report();
   total_f.report();
   total_m.report();
