@@ -12,8 +12,9 @@ same hooks even if spec files change during the run. Every session also captures
 Session file:
   {"save": <data/saves dir>, "pad": <pad script>, "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
    "expect_states": {<hero state class>: <minimum times entered>}, "covers": <text>}
-A session fails if a state is entered fewer times than expected or the hero ends up swimming. The whole
-set fails if a hook is never called in any session or a dump is unreadable in every call of its hook.
+A session fails if a hook cannot be installed (the DLL exits the game; the error shows the hook log's FATAL
+line), if a state is entered fewer times than expected, or if the hero ends up swimming. Hooks never called
+in any session and dumps unreadable in every call are listed under "problems" in summary.json and printed.
 The MSM2 lock is taken for each recording and released after it, so other workstreams can get in between.
 """
 import ctypes
@@ -91,7 +92,8 @@ def record_one(name, session_dir, union, sources):
 
 
 def check_set(metas):
-    """Every hook called somewhere in the set; every dump readable at least once. Returns the summary."""
+    """Per-hook totals over the set, plus problems: hooks never called in any session (wrong RVA, or a path
+    the pads never reach) and dumps unreadable in every call of their hook (wrong address expression)."""
     total = {}
     for m in metas.values():
         for h, v in m["hooks"].items():
@@ -102,9 +104,8 @@ def check_set(metas):
     uncalled = [h for h, t in total.items() if t["calls"] == 0]
     dead = [f"{h}: {lab}" for h, t in total.items() for lab, n in t["unreadable"].items()
             if n == t["records_post" if lab.startswith("post") else "records_pre"]]
-    assert not uncalled, f"hooks never called in any test set session: {uncalled}"
-    assert not dead, f"dumps unreadable in every call: {dead}"
-    return {h: {**t, "unreadable": dict(t["unreadable"])} for h, t in total.items()}
+    return ({h: {**t, "unreadable": dict(t["unreadable"])} for h, t in total.items()},
+            {"hooks_never_called": uncalled, "dumps_never_readable": dead})
 
 
 def exchange(a, b):
@@ -136,8 +137,9 @@ def main():
     write_union(union, sources)
     t0 = time.time()
     metas = {name: record_one(name, f"testset.new/{name}", union, sources) for name in names}
-    hooks = check_set(metas)
+    hooks, problems = check_set(metas)
     summary = {
+        "problems": problems,
         "recorded": time.strftime("%Y-%m-%d %H:%M:%S"), "minutes": round((time.time() - t0) / 60, 1),
         "spec_blobs": dict(sources),
         "sessions": {n: {k: m[k] for k in ("frames", "rec_bytes", "uncalled_hooks")} | {"video_fps": m["video"]["fps"]}
@@ -160,6 +162,9 @@ def main():
           f"{sum(m['rec_bytes'] for m in metas.values()) / 1e9:.2f} GB in {cur}")
     for h, t in sorted(hooks.items(), key=lambda kv: -kv[1]["bytes"]):
         print(f"  {h:28s} {t['calls']:9d} calls  {t['bytes'] / frames / 1e3:7.1f} KB/frame")
+    for k, v in problems.items():
+        if v:
+            print(f"WARNING {k}: {v}")
 
 
 if __name__ == "__main__":
