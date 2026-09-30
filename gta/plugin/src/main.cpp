@@ -681,11 +681,11 @@ void handle(long id, const std::vector<std::string>& a) {
                                return true;
                            }});
     } else if (c == "force") {
-        // force e fx fy fz [type [mass_relative]]: replies the velocity before and one frame after
+        // force e fx fy fz [type [mass_relative [time_warp]]]: replies the velocity before and one frame after
         Entity e = n(a, 1);
         V3 before = v3(ENTITY::GET_ENTITY_VELOCITY(e));
         ENTITY::APPLY_FORCE_TO_ENTITY(e, a.size() > 5 ? n(a, 5) : 1, f(a, 2), f(a, 3), f(a, 4), 0, 0, 0, 0, false, true,
-                                      a.size() > 6 ? n(a, 6) != 0 : true, false, true);
+                                      a.size() > 6 ? n(a, 6) != 0 : true, false, a.size() > 7 ? n(a, 7) != 0 : true);
         int frame = MISC::GET_FRAME_COUNT();
         g_tasks.push_back({id, [id, e, before, frame]() {
                                if (MISC::GET_FRAME_COUNT() == frame) return false;
