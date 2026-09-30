@@ -3,9 +3,11 @@
 
   sidebyside.py <session> <port.csv> [--out FILE] [--from F] [--to F]
   sidebyside.py --export <session> <game.csv>
+  sidebyside.py --seed <session>        RT press frame and hero position/velocity/state there
 """
 import argparse
 import csv
+import json
 import math
 import struct
 import subprocess
@@ -292,16 +294,31 @@ def render(sdir, port_csv, out, f_from=None, f_to=None):
     print(f"{out}: {n_out} frames")
 
 
+def rt_seed(sdir):
+    """The first scripted frame with RT pressed and the recorded hero state around it (fall handover seed)."""
+    pads = recording.load(sdir, hooks=set()).pads
+    f = next(p.frame for p in pads if p.source == 1 and p.rt)
+    tr = game_track(sdir)
+    rows = {o: tr[f + o] for o in (0, 1, 2) if f + o in tr}
+    return {"rt_frame": f, "script_frame": f - json.loads((sdir / "session.json").read_text())["script_start_frame"],
+            "rows": {o: {"frame": r["frame"], "state": r["state"], "p": [float(x) for x in r["p"]],
+                         "v": [float(x) for x in r["v"]]} for o, r in rows.items()}}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--export", action="store_true")
+    ap.add_argument("--seed", action="store_true", help="print the RT press frame and hero state (no csv)")
     ap.add_argument("session")
-    ap.add_argument("csv")
+    ap.add_argument("csv", nargs="?")
     ap.add_argument("--out")
     ap.add_argument("--from", dest="f_from", type=int)
     ap.add_argument("--to", dest="f_to", type=int)
     a = ap.parse_args()
     sdir = session_dir(a.session)
+    if a.seed:
+        print(json.dumps(rt_seed(sdir), indent=1))
+        return
     if a.export:
         write_csv(a.csv, game_track(sdir))
         return
