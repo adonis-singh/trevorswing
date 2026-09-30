@@ -907,7 +907,7 @@ hook fd_350d190 350d190
   callers 12f0380-12f0742
   pre  regs
   pre  v      rdx 12
-  pre  stk    rsp 0x30
+  pre  stk    rsp 0x38
   post regs
 hook fd_f308e0 f308e0
   callers 12f0380-12f0742
