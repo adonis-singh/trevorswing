@@ -41,9 +41,9 @@ A row's status must match the evidence in `docs/`.
 |---|---|---|
 | GTA headless harness (boot to Trevor downtown ~74 s) | done | `docs/log/gta.md`, `gta/harness/` |
 | ScriptHookV plugin (hot reload, control channel, raycasts, ped driving) | done | `gta/plugin/`, `gta/README.md` |
-| GTA lock + one-shot scripted sessions | not started | mirror `msm2.py` |
-| Port library linked into plugin; mode switch (RT hands ped to port, grounded → GTA) | not started | |
-| Attach queries on generated volumes + GTA raycasts (incl. vehicles, helis) | not started | dummy traffic has no collision: analytic box test needed |
+| GTA lock + one-shot scripted sessions | done | `gta/harness/gtalock.py`, `gta/harness/session.py` (sessions in `data/gta/sessions/`) |
+| Port library linked into plugin; mode switch (RT hands ped to port, grounded → GTA) | in progress | RT → ported Jump/Fall CheckTransitions → swing, grounded handback, free fall into swing (`docs/log/gta.md`, voice7); motion still the stand-in until swing-host lands the ported swing |
+| Attach queries on generated volumes + GTA raycasts (incl. vehicles, helis) | in progress | `msm2host/world.cpp`: `.tsvol` query = brute force (demo_host attachdb), analytic vehicle boxes (traffic 10/10 host hits) |
 | GTA collision extraction (downtown) | done | `volumes/run.sh`, landmark check |
 | Attach volumes from GTA collision | in progress | v0 done; v1 draft, calibration to MSM2 conventions, runtime `.tsvol` |
 
@@ -61,12 +61,12 @@ A row's status must match the evidence in `docs/`.
 
 | Item | Status | Notes |
 |---|---|---|
-| `docs/cross-game.md` rule table | not started | |
-| Swing into car → GTA vehicle impulse | not started | demo of forces exists in `gta/harness/demo_vehicles.py` |
-| Land on moving truck → ride on GTA physics | not started | |
-| Zip to helicopter → GTA heli physics | not started | |
-| Peds panic / ragdoll / film | not started | `gta/harness/demo_peds.py` |
-| Wanted system keeps working | not started | |
+| `docs/cross-game.md` rule table | done | 7 rows with evidence |
+| Swing into car → GTA vehicle impulse | calibrated | peak rocking 0.68-1.20 m/s against GTA ragdoll impact 0.73-1.02 (cal11, cross11; `docs/cross-game.md`) |
+| Land on moving truck → ride on GTA physics | shown in game | `cross3-20260930-204121` (no host code) |
+| Zip to helicopter → GTA heli physics | shown in game | `host2-20260930-203427` (attach/detach) |
+| Peds panic / ragdoll / film | in progress | ragdoll on impact and watching shown (host2, cross5); film/flee: gta-host claim |
+| Wanted system keeps working | shown in game | `host2-20260930-203427/cross_wanted.png` |
 
 ### Step 7: full traversal set (each ported and verified like the core)
 
