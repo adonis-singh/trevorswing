@@ -149,7 +149,11 @@ bool SwingCheckTransitions(SwingLocal& s, const TransitionManager& tm, SwingExit
     } else {
       jumpGravity = r.jumpGravity;
     }
-    SwingJumpData d{anim, s.releaseGravity, jumpGravity, s.facingMode == 4};
+    SwingJumpData d;
+    d.anim = anim;
+    d.gravity = s.releaseGravity;
+    d.jumpGravity = jumpGravity;
+    d.facingMode4 = s.facingMode == 4;
     if (env.SwingJump(&s.releaseVel, d, s.releaseAlt ? 0x2200u : 0x2000u)) return true;
   }
   // 11.

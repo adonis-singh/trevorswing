@@ -226,10 +226,8 @@ struct RecordedEnv final : SwingExitEnv {
     auto v = k->pre_dump("vel");
     chk.eq_bytes({(const uint8_t*)vel, 12}, v, "swing jump vel", c.frame);
     auto m = k->pre_dump("data");
-    chk.eq_u32(d.anim, st::load<uint32_t>(m, 0), "swing jump anim", c.frame);
-    chk.eq_f32(d.gravity, st::load<float>(m, 0x18), "swing jump gravity", c.frame);
-    chk.eq_f32(d.jumpGravity, st::load<float>(m, 0x1c), "swing jump jump gravity", c.frame);
-    chk.eq_u32(d.facingMode4, st::load<uint8_t>(m, 0x3d), "swing jump +0x3d", c.frame);
+    chk.eq_bytes({(const uint8_t*)&d, 0x3f}, m.subspan(0, 0x3f), "swing jump data +0x00..+0x3f", c.frame);
+    chk.eq_bytes({(const uint8_t*)&d.f40, 0x18}, m.subspan(0x40, 0x18), "swing jump data +0x40..+0x58", c.frame);
     return al(k);
   }
   bool ChaseZip(const Vec3* vel, float g) override {

@@ -2,3 +2,4 @@
 difftest(state_release release_test.cpp)
 difftest(state_swing_exit exit_test.cpp)
 difftest(state_swing_start start_test.cpp)
+difftest(state_swing_jump jump_test.cpp)

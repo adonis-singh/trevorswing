@@ -1,0 +1,51 @@
+# port-state log
+
+## Handoff
+
+- Workstream: the MSM2 traversal state machine around swinging. Owns `port/state/`,
+  `port/include/msm2/state*.h`, `tests/state/`, `harness/hook/specs/testset/state-machine.spec`,
+  `docs/re/swing-state-machine.md`, `docs/re/swing-release.md`, this log.
+- Ported (bit-exact, `msm2::state`):
+  - ComputeRelease 0x1338830 (`port/state/release.cpp`), test `state_release`.
+  - HeroStateSwingLocal::CheckTransitions 0x1330070 with its 17 steps (`port/state/swing_exit.cpp`), test
+    `state_swing_exit`. Other workstreams' functions (TM transition slots, collider, AutoRelease, landing
+    requests) are behind `SwingExitEnv`.
+  - TM_TransitionSwing 0x1119d70 (`port/state/swing_start.cpp`), test `state_swing_start`.
+  - TM_TransitionSwingJump 0x111a4b0 (`port/state/swing_jump.cpp`), test `state_swing_jump`.
+- Not ported: HeroStateSwing/HeroStateSwingLocal OnEnter/OnExit (0x1328600, 0x1328fd0, 0x132f260,
+  0x1330b80; 25 to 38 callees each, mostly tracker/anim/camera), HeroStateSwingLocal_Update 0x133bf70
+  (needs `Swing_ArcAngles` from port-swing, collider update 0x14686c0, platform rotation), the Jump/Fall
+  drivers (CheckTransitions 0x12e8950, motion 0x12f0380, update 0x12f08d0, landing 0x12d3d70).
+- Build: the shared `msm2port` target does not build while `port/camera/swingcam.cpp` uses
+  `std::fprintf` without `<cstdio>`; `data/state/build.sh <test>...` (not committed, in gitignored
+  `data/`) builds the state tests alone into `data/state/<test>`. Run:
+  `./data/state/<test> data/recordings <list>` where `<list>` holds session names (e.g.
+  `tests/testset.txt`).
+- Recording: `MSM2_OWNER=port-state python3 tests/state/devrec.py record <name> <pad> <spec>...` waits for
+  the MSM2 lock and records `dev/port-state-<name>`. Dev sessions used: `dev/port-state-dev1` (old spec),
+  `dev/port-state-dev2`, `dev/port-state-dev3` (current spec).
+- The test set (`tests/testset.txt`) was recorded before `state-machine.spec` existed; it must be
+  re-recorded with `python3 harness/record_testset.py` before these tests can run on it.
+
+## 2026-09-30 — ComputeRelease and CheckTransitions
+
+- Recorded `dev/port-state-dev1` (swing_jump_chain pad, 3759 frames; CheckTransitions 1421 calls,
+  ComputeRelease 1414, TransitionSwing 851, TransitionSwingJump 25).
+- `state_release` on dev1: 9898 checks, 0 mismatches.
+- `state_swing_exit` on dev1: 51435 checks, 1421 mismatches, all in driver bytes +0x1a0.. (collider
+  state written by 0x1468470 -> 0x14678c0 inside CheckTransitions). The spec now dumps the collider after
+  0x1468470/0x1466b70 and the driver after AutoRelease 0x1339930; the test applies those as callee effects.
+- Commit efdbcce.
+
+## 2026-09-30 — TransitionSwing, TransitionSwingJump, dev2
+
+- New `harness/hook/specs/testset/state-machine.spec` (merges with all test-set specs, no hot hooks).
+- Recorded `dev/port-state-dev2` (swing_jump_chain, 3961 frames; CheckTransitions 657, ComputeRelease
+  656, TransitionSwing 1315, TransitionSwingJump 11).
+- `state_release` dev2: 4592 checks, 0 mismatches.
+- `state_swing_exit` dev2: 24443 checks, 0 mismatches (includes the full 0x58-byte SwingJump data
+  passed to TransitionSwingJump).
+- `state_swing_start` dev2: 2619 checks, 11 mismatches. All 11 are the successful requests: the spec
+  hooked HeroLocal 0xf00f60, which is never called; the request goes to `tm+0x50` =
+  SyncStateMachine::RequestState 0x3676d30. Spec fixed (`SSM_RequestState`), dev3 re-records it.
+- Commit cc98ac1.

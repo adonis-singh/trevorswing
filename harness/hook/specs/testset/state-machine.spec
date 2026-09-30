@@ -63,7 +63,7 @@ hook TM_TransitionSwingJump 111a4b0
   pre  mover  [[rcx+0x658]+0xf8] 0x6e0
   post regs
   post tm     @rcx 0xbc0
-hook HeroLocal_RequestState f00f60
+hook SSM_RequestState 3676d30
   pre  regs
   pre  data   r8 0x100
   post regs

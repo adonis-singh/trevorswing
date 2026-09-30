@@ -277,12 +277,32 @@ Release ComputeRelease(SwingLocal& s, const HeroSwingConfig& tun, const SwingRel
 // ---- HeroStateSwingLocal::CheckTransitions 0x1330070 ------------------------------------------------
 
 // Fields the swing driver writes into the TransitionSwingJump data (constructor 0xf3b840).
+// TransitionSwingJump parameters; constructor 0xf3b840 defaults (1e30 = unset). The swing driver sets
+// anim, gravity, jumpGravity and facingMode4.
 struct SwingJumpData {
-  uint32_t anim;       // +0x00 release animation (0x1338120, or 0xaa782917 for the straight-down release)
-  float gravity;       // +0x18
-  float jumpGravity;   // +0x1c
-  bool facingMode4;    // +0x3d
+  uint32_t anim = 0;                // +0x00 release animation (0x1338120, or 0xaa782917 for the straight-down release)
+  uint32_t f04 = 0;                 // +0x04
+  uint32_t hash08 = 0xeef2044b;     // +0x08
+  uint32_t f0c = 0x3e;              // +0x0c
+  float f10 = 1e30f, f14 = 1e30f;   // +0x10
+  float gravity = 1e30f;            // +0x18
+  float jumpGravity = 1e30f;        // +0x1c
+  float f20 = -1.0f;                // +0x20
+  float blend = -1.0f;              // +0x24 < 0: 0.1/0.25 for types 0x12/0x3b, else 0
+  uint32_t f28 = 0;                 // +0x28
+  float f2c = -1.0f;                // +0x2c
+  float f30 = 1e30f;                // +0x30
+  float f34 = -1.0f;                // +0x34
+  uint32_t f38 = 0;                 // +0x38
+  uint8_t flag400 = 0;              // +0x3c
+  uint8_t facingMode4 = 0;          // +0x3d
+  uint8_t f3e = 0;                  // +0x3e
+  uint8_t pad3f = 0;                // +0x3f not initialised by the game
+  uint64_t f40 = 0, f48 = 0, f50 = 0;  // +0x40
 };
+static_assert(offsetof(SwingJumpData, gravity) == 0x18 && offsetof(SwingJumpData, blend) == 0x24 &&
+              offsetof(SwingJumpData, f30) == 0x30 && offsetof(SwingJumpData, flag400) == 0x3c &&
+              offsetof(SwingJumpData, f40) == 0x40 && sizeof(SwingJumpData) == 0x58);
 
 // HeroState_RequestTransition 0x119fac0 targets used by the swing driver (ClassInfo addresses).
 enum class LandState : uint32_t { JumpLandIdle = 0xb250bc0, JumpLand = 0xb246af0 };
@@ -423,5 +443,40 @@ struct SwingStartEnv {
 
 // 0x1119d70. p may be null. Returns true when the swing state was requested.
 bool TransitionSwing(TransitionManager& tm, const FrameClock& clk, const SwingRequest* p, SwingStartEnv& env);
+
+// ---- HeroTransitionManager::TransitionSwingJump 0x111a4b0 --------------------------------------------
+
+// Fields TransitionSwingJump writes into the HeroStateSwingJump request data (0xa4 bytes, constructor
+// 0x1387960 on the jump data base 0x12dec80). Offsets are into that data.
+struct SwingJumpRequest {
+  uint32_t anim;        // +0x2c SwingJumpData.anim, 0x2d8ca290 when 0
+  uint32_t hash30;      // +0x30 0x25270fc4
+  Vec3 dir;             // +0x34 horizontal release direction projected off the mover plane normal (0x12ded50)
+  float vy;             // +0x58 release velocity y
+  float hspeed;         // +0x5c release horizontal speed
+  float gravity;        // +0x60
+  float jumpGravity;    // +0x64
+  float f74;            // +0x74 tm +0x7d4
+  float blend;          // +0x78
+  float f7c;            // +0x7c SwingJumpData +0x20
+  float f80;            // +0x80 SwingJumpData +0x2c
+  float f84;            // +0x84 SwingJumpData +0x30
+  uint8_t type;         // +0x91 (0x12df2d0)
+  uint16_t flags;       // +0x94
+  uint8_t trk97;        // +0x97 0xf2fcd0(tracker)
+  uint8_t fa0;          // +0xa0 tm +0x7d0 bits 19 -> 1, 13 -> 2, 12 -> 4
+};
+
+struct SwingJumpEnv {
+  virtual uint8_t TrackerFcd0() = 0;   // 0xf2fcd0(tracker)
+  virtual void TrackerF32fc0() = 0;    // 0xf32fc0(tracker), result unused
+  virtual bool RequestSwingJump(const SwingJumpRequest& r) = 0;  // [tm+0x50] vf+0x50 (HeroStateSwingJump 0xb2544a0)
+  virtual bool HeroE38() = 0;          // byte [[tm+0x50]+0xe38]
+  virtual void JumpEvent() = 0;        // 0x1056b90([tm+0x60], 0xd69724b0, 0, 0, 0) when HeroE38 is 0
+};
+
+// 0x111a4b0(tm, vel, d, type, flags). type 0xff means 0x11. planeN is the mover +0x60c normal.
+bool TransitionSwingJump(TransitionManager& tm, const Vec3& vel, const SwingJumpData& d, uint8_t type, uint32_t flags,
+                         const Vec3& planeN, SwingJumpEnv& env);
 
 }  // namespace msm2::state

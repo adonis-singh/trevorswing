@@ -111,7 +111,7 @@ struct RecordedEnv final : SwingStartEnv {
   uint8_t TrackerFcc0() override { auto k = take("fn_f2fcc0"); return k ? (uint8_t)k->post_regs().rax : 0; }
   bool TrackerF310d0() override { auto k = take("fn_f310d0"); return k && al(k); }
   bool RequestSwing(uint32_t, const SwingStartData& d) override {
-    auto k = take("HeroLocal_RequestState");
+    auto k = take("SSM_RequestState");
     if (!k) return false;
     chk.eq_u32((uint32_t)(k->pre_regs().rdx - img), 0xb24b740, "RequestState class", c.frame);
     auto m = k->pre_dump("data");

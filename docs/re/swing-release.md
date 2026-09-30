@@ -2,6 +2,20 @@
 
 RVAs throughout. Decompilations: `re/decomp.sh 1338830 1338120 111a4b0 1330070`.
 
+Status: ComputeRelease is ported bit-exact in `port/state/release.cpp` (test `state_release`, 0
+mismatches on the dev sessions, see `docs/log/port-state.md`); the port is the reference where it differs
+from the pseudo-code below. Corrections found while porting:
+
+- The third output is the jump gravity, not an id: `0xf2fcf0(actor)`, the hero gravity from the
+  traversal tracker, written in both the weak and the full branch.
+- Pitch-dependent jump boost: `f = angle < JumpBoostPitchLowMax (or unordered) ? LinearStep(angle,
+  LowMin, LowMax) : angle > HighMin ? 1 - LinearStep(angle, HighMin, HighMax) : 1`.
+- The minimum vertical speed is `VertFloorJump` for automatic releases and `VertFloorRelease` otherwise,
+  in both the steep and non-steep paths.
+- -57.2958 is 0xc2652ee0.
+- TransitionSwingJump is ported in `port/state/swing_jump.cpp`; its data layout is in
+  `swing-state-machine.md`.
+
 ## Flow
 
 1. `HeroStateSwingLocal::CheckTransitions` 0x1330070 decides to release (conditions in
