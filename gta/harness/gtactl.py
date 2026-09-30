@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Client for the TrevorSwing plugin control channel (data/gta/ctl/in.txt -> out.txt).
+
+CLI: gtactl.py <command> [args...]      prints the reply payload, exit 1 on "err"
+     gtactl.py --timeout 60 <command>   custom reply timeout in seconds
+"""
+import itertools
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CTL = ROOT / "data" / "gta" / "ctl"
+_ids = itertools.count(int(time.time() * 1000) % 1_000_000_000)
+
+
+class GtaError(RuntimeError):
+    pass
+
+
+def out_lines(start: int = 0) -> tuple[list[str], int]:
+    with open(CTL / "out.txt", "rb") as f:
+        f.seek(start)
+        data = f.read()
+    end = data.rfind(b"\n") + 1
+    return data[:end].decode(errors="replace").splitlines(), start + end
+
+
+def out_size() -> int:
+    return os.path.getsize(CTL / "out.txt")
+
+
+def send(command: str, timeout: float = 30.0) -> str:
+    """Send one command and block until the plugin replies to it. Returns the payload."""
+    cid = next(_ids)
+    pos = out_size()
+    with open(CTL / "in.txt", "a") as f:
+        f.write(f"{cid} {command}\n")
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        lines, pos = out_lines(pos)
+        for line in lines:
+            rid, status, *rest = line.split(" ", 2)
+            if int(rid) == cid:
+                payload = rest[0] if rest else ""
+                if status == "err":
+                    raise GtaError(f"{command!r}: {payload}")
+                return payload
+        time.sleep(0.02)
+    raise TimeoutError(f"no reply to {command!r} within {timeout}s")
+
+
+def wait_event(prefix: str, since: int, timeout: float) -> str:
+    """Wait for an unsolicited '0 evt <prefix>...' line written after byte offset `since`."""
+    deadline = time.time() + timeout
+    pos = since
+    while time.time() < deadline:
+        lines, pos = out_lines(pos)
+        for line in lines:
+            if line.startswith(f"0 evt {prefix}"):
+                return line[6:]
+        time.sleep(0.1)
+    raise TimeoutError(f"no event {prefix!r} within {timeout}s")
+
+
+def parse(payload: str) -> dict[str, str]:
+    return dict(kv.split("=", 1) for kv in payload.split() if "=" in kv)
+
+
+def vec(s: str) -> tuple[float, float, float]:
+    x, y, z = (float(v) for v in s.split(","))
+    return x, y, z
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    timeout = 30.0
+    if args[:1] == ["--timeout"]:
+        timeout = float(args[1])
+        args = args[2:]
+    try:
+        print(send(" ".join(args), timeout))
+    except GtaError as e:
+        print(e, file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

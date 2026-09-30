@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# GTA V headless harness primitives. Only this workstream runs GTA (tmux session gta5).
+# Usage: gta.sh start|stop|status|pid|display|socket|shot <out.png>|key <xdotool keys...>|keydown <k>|keyup <k>
+set -euo pipefail
+
+SESSION=gta5
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+STATE="$ROOT/data/gta/run"
+PREFIX="$HOME/Games/prefixes/gta5/pfx"
+export XDG_RUNTIME_DIR=/run/user/1000
+mkdir -p "$STATE"
+
+gs_pid() { cat "$STATE/gamescope.pid"; }
+
+# X display of our gamescope's Xwayland (Xwayland is reparented to init, so match the X11 socket gamescope holds).
+gs_display() {
+  local pid; pid=$(gs_pid)
+  ss -xlpn | awk -v p="pid=$pid," '$0 ~ p && $5 ~ /^\/tmp\/.X11-unix\/X/ {sub(/.*X/, ":", $5); print $5; exit}'
+}
+
+# Wayland socket our gamescope listens on (gamescope-N, not the -ei one).
+gs_socket() {
+  local pid; pid=$(gs_pid)
+  ss -xlpn | awk -v p="pid=$pid," '$0 ~ p {print $5}' | grep -oE 'gamescope-[0-9]+$' | head -n1
+}
+
+case "${1:-}" in
+  start)
+    tmux has-session -t "$SESSION" 2>/dev/null && { echo "session $SESSION already exists" >&2; exit 1; }
+    mkdir -p "$ROOT/data/gta/ctl"
+    : > "$ROOT/data/gta/ctl/in.txt"
+    : > "$ROOT/data/gta/ctl/out.txt"
+    date +%s.%N > "$STATE/start_time"
+    tmux new-session -d -s "$SESSION" -x 200 -y 50 \
+      "TREVORSWING_CTL='$ROOT/data/gta/ctl' $HOME/Games/run-gta5.sh 2>&1 | tee '$STATE/console.log'"
+    # The pane runs a pipeline; the gamescope process is the pane shell's child.
+    for _ in $(seq 50); do
+      pid=$(pgrep -u "$USER" -f '^gamescope --backend headless' -P "$(tmux display -p -t "$SESSION" '#{pane_pid}')" || true)
+      [ -n "$pid" ] && break; sleep 0.2
+    done
+    [ -n "$pid" ] || { echo "gamescope did not start" >&2; exit 1; }
+    echo "$pid" > "$STATE/gamescope.pid"
+    for _ in $(seq 100); do
+      d=$(gs_display || true); s=$(gs_socket || true)
+      [ -n "$d" ] && [ -n "$s" ] && break; sleep 0.2
+    done
+    [ -n "$d" ] && [ -n "$s" ] || { echo "gamescope display/socket not found" >&2; exit 1; }
+    echo "$d" > "$STATE/display"; echo "$s" > "$STATE/socket"
+    echo "gamescope pid=$pid display=$d socket=$s"
+    ;;
+  stop)
+    pid=$(gs_pid)
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+    WINEPREFIX="$PREFIX" wineserver -k 2>/dev/null || true
+    tmux kill-session -t "$SESSION" 2>/dev/null || true
+    rm -f "$STATE/gamescope.pid" "$STATE/display" "$STATE/socket"
+    echo stopped
+    ;;
+  status)
+    pid=$(gs_pid); kill -0 "$pid" && echo "running pid=$pid display=$(cat "$STATE/display") socket=$(cat "$STATE/socket")"
+    ;;
+  pid) gs_pid ;;
+  display) cat "$STATE/display" ;;
+  socket) cat "$STATE/socket" ;;
+  shot)
+    # gamescope resolves the path against its own working directory.
+    set -- "$1" "$(realpath -m "$2")"
+    rm -f "$2"
+    # gamescope writes the PNG asynchronously on a later commit and sometimes drops the request while the
+    # game is not presenting; re-request until the file exists and its size is stable.
+    for _ in 1 2 3 4 5; do
+      GAMESCOPE_WAYLAND_DISPLAY="$(cat "$STATE/socket")" gamescopectl screenshot "$2" >/dev/null
+      prev=-1
+      for _ in $(seq 40); do
+        cur=$(stat -c %s "$2" 2>/dev/null || echo -1)
+        [ "$cur" -gt 0 ] && [ "$cur" = "$prev" ] && break 2
+        prev=$cur; sleep 0.1
+      done
+    done
+    [ -s "$2" ]
+    ;;
+  key) shift; DISPLAY="$(cat "$STATE/display")" xdotool key --delay 80 "$@" ;;
+  keydown) DISPLAY="$(cat "$STATE/display")" xdotool keydown "$2" ;;
+  keyup) DISPLAY="$(cat "$STATE/display")" xdotool keyup "$2" ;;
+  *) echo "usage: $0 start|stop|status|pid|display|socket|shot <png>|key <keys>|keydown <k>|keyup <k>" >&2; exit 2 ;;
+esac

@@ -1,0 +1,540 @@
+// TrevorSwing ScriptHookV plugin: control channel, per-frame state log, kinematic/physical ped driving,
+// shape-test raycasts. Protocol: see gta/README.md.
+#include <windows.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "native_table.h"
+#include "natives.h"
+
+namespace {
+
+// ---------------------------------------------------------------- math
+
+struct V3 {
+    float x, y, z;
+};
+V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+V3 operator*(V3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+float len(V3 a) { return std::sqrt(dot(a, a)); }
+V3 v3(const Vector3& a) { return {a.x, a.y, a.z}; }
+constexpr float kDeg = 3.14159265358979f / 180.0f;
+
+// GTA heading: degrees, 0 = +Y (north), counter-clockwise.
+float headingOf(float dx, float dy) {
+    float h = std::atan2(-dx, dy) / kDeg;
+    return h < 0 ? h + 360.0f : h;
+}
+
+V3 dirFromRot(V3 rotDeg) {
+    float p = rotDeg.x * kDeg, yaw = rotDeg.z * kDeg;
+    return {-std::sin(yaw) * std::cos(p), std::cos(yaw) * std::cos(p), std::sin(p)};
+}
+
+std::string fmt(const char* f, ...) {
+    char buf[1024];
+    va_list ap;
+    va_start(ap, f);
+    vsnprintf(buf, sizeof buf, f, ap);
+    va_end(ap);
+    return buf;
+}
+std::string fmtv(V3 a) { return fmt("%.4f,%.4f,%.4f", a.x, a.y, a.z); }
+
+// ---------------------------------------------------------------- control channel
+
+std::string g_dir;  // Windows path of the control directory
+FILE* g_out = nullptr;
+long g_inOffset = 0;
+FILE* g_csv = nullptr;
+
+void reply(long id, const char* status, const std::string& payload) {
+    fprintf(g_out, "%ld %s %s\n", id, status, payload.c_str());
+    fflush(g_out);
+}
+
+struct Task {
+    long id;
+    std::function<bool()> poll;  // returns true when finished (and has replied)
+};
+std::vector<Task> g_tasks;
+
+// ---------------------------------------------------------------- driving
+
+enum class Mode { None, Arc, Rope, Free };
+const char* modeName(Mode m) {
+    switch (m) {
+        case Mode::None: return "none";
+        case Mode::Arc: return "arc";
+        case Mode::Rope: return "rope";
+        case Mode::Free: return "free";
+    }
+    return "?";
+}
+
+struct {
+    Mode mode = Mode::None;
+    // arc (kinematic)
+    V3 a{}, b{};
+    float apex = 0, dur = 1, t = 0;
+    long arcId = 0;
+    // rope (physical)
+    V3 pivot{};
+    float ropeLen = 0;
+    // launch: velocity re-applied for a few frames so ground contact cannot eat it
+    V3 launchVel{};
+    int launchFrames = 0;
+    int freeFrames = 0;
+    bool ragdollEnabled = true;
+} g_drive;
+
+Hash g_trevor, g_michael, g_franklin;
+Cam g_cam = 0;
+bool g_hud = true;
+
+Ped player() { return PLAYER::PLAYER_PED_ID(); }
+
+void setRagdoll(bool on) {
+    Ped p = player();
+    PED::SET_PED_CAN_RAGDOLL(p, on);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, on);
+    PED::SET_PED_RAGDOLL_ON_COLLISION(p, false);
+    g_drive.ragdollEnabled = on;
+}
+
+void enterFree() {
+    g_drive.mode = Mode::Free;
+    g_drive.freeFrames = 0;
+}
+
+void driveTick() {
+    Ped p = player();
+    float dt = MISC::GET_FRAME_TIME();
+    switch (g_drive.mode) {
+        case Mode::None: break;
+        case Mode::Arc: {
+            g_drive.t += dt;
+            float s = std::fmin(g_drive.t / g_drive.dur, 1.0f);
+            V3 d = g_drive.b - g_drive.a;
+            V3 pos = g_drive.a + d * s;
+            pos.z += 4.0f * g_drive.apex * s * (1.0f - s);
+            V3 vel = d * (1.0f / g_drive.dur);
+            vel.z += 4.0f * g_drive.apex * (1.0f - 2.0f * s) / g_drive.dur;
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, pos.x, pos.y, pos.z, false, false, false);
+            ENTITY::SET_ENTITY_VELOCITY(p, vel.x, vel.y, vel.z);
+            ENTITY::SET_ENTITY_HEADING(p, headingOf(d.x, d.y));
+            if (s >= 1.0f) {
+                reply(g_drive.arcId, "ok", "arc_done pos=" + fmtv(pos) + " vel=" + fmtv(vel));
+                enterFree();
+            }
+            break;
+        }
+        case Mode::Rope: {
+            V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+            V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
+            V3 r = pos - g_drive.pivot;
+            float l = len(r);
+            V3 n = r * (1.0f / l);
+            if (l >= g_drive.ropeLen) {
+                float radial = dot(vel, n);
+                if (radial > 0) vel = vel - n * radial;
+                // Baumgarte term pulls the ped back onto the rope length over ~5 frames.
+                vel = vel - n * ((l - g_drive.ropeLen) / (5.0f * dt));
+            }
+            ENTITY::SET_ENTITY_VELOCITY(p, vel.x, vel.y, vel.z);
+            if (vel.x * vel.x + vel.y * vel.y > 0.01f) ENTITY::SET_ENTITY_HEADING(p, headingOf(vel.x, vel.y));
+            break;
+        }
+        case Mode::Free: {
+            if (g_drive.launchFrames > 0) {
+                ENTITY::SET_ENTITY_VELOCITY(p, g_drive.launchVel.x, g_drive.launchVel.y, g_drive.launchVel.z);
+                --g_drive.launchFrames;
+            }
+            ++g_drive.freeFrames;
+            if (g_drive.freeFrames > 10 && !ENTITY::IS_ENTITY_IN_AIR(p) && g_drive.launchFrames == 0) {
+                setRagdoll(true);
+                g_drive.mode = Mode::None;
+                V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+                reply(0, "evt", "landed pos=" + fmtv(pos) + fmt(" frame=%d", MISC::GET_FRAME_COUNT()));
+            }
+            break;
+        }
+    }
+}
+
+void logTick() {
+    if (!g_csv) return;
+    Ped p = player();
+    V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+    V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
+    V3 rot = v3(ENTITY::GET_ENTITY_ROTATION(p, 2));
+    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%s\n",
+            MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
+            vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
+            PED::IS_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p), modeName(g_drive.mode));
+    fflush(g_csv);
+}
+
+// ---------------------------------------------------------------- raycast
+
+std::string entityDesc(Entity e) {
+    if (e == 0 || !ENTITY::DOES_ENTITY_EXIST(e)) return "entity=0 type=0";
+    int type = ENTITY::GET_ENTITY_TYPE(e);
+    Hash model = ENTITY::GET_ENTITY_MODEL(e);
+    std::string s = fmt("entity=%d type=%d model=0x%08X", e, type, model);
+    if (type == 2) s += fmt(" name=%s", VEHICLE::GET_DISPLAY_NAME_FROM_VEHICLE_MODEL(model));
+    return s;
+}
+
+std::string raycast(V3 a, V3 b, int flags) {
+    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(a.x, a.y, a.z, b.x, b.y, b.z, flags, player(), 7);
+    BOOL hit = 0;
+    Vector3 end{}, normal{};
+    Hash material = 0;
+    Entity ent = 0;
+    int status = SHAPETEST::GET_SHAPE_TEST_RESULT_INCLUDING_MATERIAL(h, &hit, &end, &normal, &material, &ent);
+    if (status != 2) throw std::runtime_error(fmt("shape test status %d", status));
+    if (!hit) return fmt("hit=0 from=%s to=%s", fmtv(a).c_str(), fmtv(b).c_str());
+    V3 e = v3(end);
+    return fmt("hit=1 pos=%s normal=%s dist=%.3f material=0x%08X ", fmtv(e).c_str(), fmtv(v3(normal)).c_str(),
+               len(e - a), material) +
+           entityDesc(ent);
+}
+
+// ---------------------------------------------------------------- commands
+
+float f(const std::vector<std::string>& a, size_t i) { return std::stof(a.at(i)); }
+int n(const std::vector<std::string>& a, size_t i) { return std::stoi(a.at(i), nullptr, 0); }
+
+std::string charName(Hash m) {
+    if (m == g_trevor) return "trevor";
+    if (m == g_michael) return "michael";
+    if (m == g_franklin) return "franklin";
+    return "other";
+}
+
+std::string stateString() {
+    Ped p = player();
+    Player pl = PLAYER::PLAYER_ID();
+    V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+    V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
+    Hash model = ENTITY::GET_ENTITY_MODEL(p);
+    return fmt("pos=%s vel=%s heading=%.3f model=0x%08X char=%s health=%d in_vehicle=%d in_air=%d ragdoll=%d "
+               "mode=%s wanted=%d clock=%02d:%02d:%02d weather=0x%08X switching=%d control=%d frame=%d",
+               fmtv(pos).c_str(), fmtv(vel).c_str(), ENTITY::GET_ENTITY_HEADING(p), model, charName(model).c_str(),
+               ENTITY::GET_ENTITY_HEALTH(p), PED::IS_PED_IN_ANY_VEHICLE(p, false), ENTITY::IS_ENTITY_IN_AIR(p),
+               PED::IS_PED_RAGDOLL(p), modeName(g_drive.mode), PLAYER::GET_PLAYER_WANTED_LEVEL(pl),
+               CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), CLOCK::GET_CLOCK_SECONDS(),
+               MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS(),
+               PLAYER::IS_PLAYER_CONTROL_ON(pl), MISC::GET_FRAME_COUNT());
+}
+
+// Generic native call by NativeDB name: native <NAME> <ret v|i|f|s|b|x|v3> [i:INT u:UINT f:FLOAT s:STR b:0/1 ...]
+std::string callNative(const std::vector<std::string>& a) {
+    uint64_t hash = nativeHashByName(a.at(1));
+    const std::string& ret = a.at(2);
+    std::vector<std::string> strs;
+    strs.reserve(a.size());
+    shv::nativeInit(hash);
+    for (size_t i = 3; i < a.size(); ++i) {
+        const std::string& arg = a[i];
+        std::string v = arg.substr(2);
+        switch (arg.at(0)) {
+            case 'i': nativePush(std::stoi(v, nullptr, 0)); break;
+            case 'u': nativePush(static_cast<uint32_t>(std::stoul(v, nullptr, 0))); break;
+            case 'f': nativePush(std::stof(v)); break;
+            case 'b': nativePush(static_cast<BOOL>(std::stoi(v))); break;
+            case 's': strs.push_back(v); nativePush(strs.back().c_str()); break;
+            default: throw std::runtime_error("bad arg " + arg);
+        }
+    }
+    uint64_t* r = shv::nativeCall();
+    if (ret == "v") return "void";
+    if (ret == "i") return fmt("%d", *reinterpret_cast<int*>(r));
+    if (ret == "x") return fmt("0x%llX", static_cast<unsigned long long>(*r));
+    if (ret == "b") return fmt("%d", *reinterpret_cast<int*>(r) != 0);
+    if (ret == "f") return fmt("%.6f", *reinterpret_cast<float*>(r));
+    if (ret == "s") return *reinterpret_cast<const char**>(r) ? *reinterpret_cast<const char**>(r) : "(null)";
+    if (ret == "v3") return fmtv(v3(*reinterpret_cast<Vector3*>(r)));
+    throw std::runtime_error("bad ret " + ret);
+}
+
+void handle(long id, const std::vector<std::string>& a) {
+    const std::string& c = a.at(0);
+    Ped p = player();
+    if (c == "ping") {
+        reply(id, "ok", fmt("pong frame=%d version=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion()));
+    } else if (c == "state") {
+        reply(id, "ok", stateString());
+    } else if (c == "tp") {
+        V3 t{f(a, 1), f(a, 2), f(a, 3)};
+        ENTITY::FREEZE_ENTITY_POSITION(p, true);
+        ENTITY::SET_ENTITY_COORDS(p, t.x, t.y, t.z, false, false, false, false);
+        if (a.size() > 4) ENTITY::SET_ENTITY_HEADING(p, f(a, 4));
+        STREAMING::NEW_LOAD_SCENE_START_SPHERE(t.x, t.y, t.z, 200.0f, 0);
+        int start = MISC::GET_FRAME_COUNT();
+        g_tasks.push_back({id, [id, start]() {
+                               bool loaded = STREAMING::IS_NEW_LOAD_SCENE_LOADED();
+                               int waited = MISC::GET_FRAME_COUNT() - start;
+                               if (!loaded && waited < 900) return false;
+                               STREAMING::NEW_LOAD_SCENE_STOP();
+                               ENTITY::FREEZE_ENTITY_POSITION(player(), false);
+                               reply(id, loaded ? "ok" : "err", fmt("loaded=%d frames=%d ", loaded, waited) + stateString());
+                               return true;
+                           }});
+    } else if (c == "time") {
+        CLOCK::SET_CLOCK_TIME(n(a, 1), n(a, 2), 0);
+        CLOCK::PAUSE_CLOCK(a.size() > 3 && a[3] == "freeze");
+        reply(id, "ok", fmt("clock=%02d:%02d paused=%d", CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(),
+                            a.size() > 3 && a[3] == "freeze"));
+    } else if (c == "weather") {
+        if (a.at(1) == "clear") {
+            MISC::CLEAR_OVERRIDE_WEATHER();
+        } else {
+            MISC::SET_OVERRIDE_WEATHER(a[1].c_str());
+            MISC::SET_WEATHER_TYPE_NOW_PERSIST(a[1].c_str());
+        }
+        reply(id, "ok", fmt("weather=0x%08X", MISC::GET_PREV_WEATHER_TYPE_HASH_NAME()));
+    } else if (c == "god") {
+        PLAYER::SET_PLAYER_INVINCIBLE(PLAYER::PLAYER_ID(), n(a, 1));
+        reply(id, "ok", "");
+    } else if (c == "wanted") {
+        PLAYER::SET_PLAYER_WANTED_LEVEL(PLAYER::PLAYER_ID(), n(a, 1), false);
+        PLAYER::SET_PLAYER_WANTED_LEVEL_NOW(PLAYER::PLAYER_ID(), false);
+        reply(id, "ok", fmt("wanted=%d", PLAYER::GET_PLAYER_WANTED_LEVEL(PLAYER::PLAYER_ID())));
+    } else if (c == "maxwanted") {
+        PLAYER::SET_MAX_WANTED_LEVEL(n(a, 1));
+        reply(id, "ok", "");
+    } else if (c == "hud") {
+        g_hud = n(a, 1);
+        HUD::DISPLAY_HUD(g_hud);
+        HUD::DISPLAY_RADAR(g_hud);
+        reply(id, "ok", "");
+    } else if (c == "ragdoll") {
+        setRagdoll(n(a, 1));
+        reply(id, "ok", "");
+    } else if (c == "log") {
+        if (g_csv) fclose(g_csv);
+        g_csv = nullptr;
+        if (a.at(1) != "off") {
+            std::string path = g_dir + "\\" + a[1] + ".csv";
+            g_csv = fopen(path.c_str(), "wb");
+            if (!g_csv) throw std::runtime_error("cannot open " + path);
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,height,mode\n");
+        }
+        reply(id, "ok", a[1]);
+    } else if (c == "launch") {
+        setRagdoll(false);
+        V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, pos.x, pos.y, pos.z + 0.5f, false, false, false);
+        g_drive.launchVel = {f(a, 1), f(a, 2), f(a, 3)};
+        g_drive.launchFrames = 3;
+        enterFree();
+        reply(id, "ok", "launch vel=" + fmtv(g_drive.launchVel));
+    } else if (c == "arc") {
+        setRagdoll(false);
+        g_drive.a = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+        g_drive.b = {f(a, 1), f(a, 2), f(a, 3)};
+        g_drive.apex = f(a, 4);
+        g_drive.dur = f(a, 5);
+        g_drive.t = 0;
+        g_drive.arcId = id;
+        g_drive.launchFrames = 0;
+        g_drive.mode = Mode::Arc;
+    } else if (c == "rope") {
+        setRagdoll(false);
+        g_drive.pivot = {f(a, 1), f(a, 2), f(a, 3)};
+        V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+        g_drive.ropeLen = a.size() > 4 ? f(a, 4) : len(pos - g_drive.pivot);
+        g_drive.launchFrames = 0;
+        g_drive.mode = Mode::Rope;
+        reply(id, "ok", fmt("rope len=%.3f", g_drive.ropeLen));
+    } else if (c == "release") {
+        enterFree();
+        reply(id, "ok", stateString());
+    } else if (c == "wait_landed") {
+        g_tasks.push_back({id, [id]() {
+                               if (g_drive.mode != Mode::None) return false;
+                               reply(id, "ok", stateString());
+                               return true;
+                           }});
+    } else if (c == "drive_off") {
+        g_drive.mode = Mode::None;
+        setRagdoll(true);
+        reply(id, "ok", "");
+    } else if (c == "ray") {
+        reply(id, "ok", raycast({f(a, 1), f(a, 2), f(a, 3)}, {f(a, 4), f(a, 5), f(a, 6)}, a.size() > 7 ? n(a, 7) : -1));
+    } else if (c == "ray_cam") {
+        V3 o = v3(CAMERA::GET_GAMEPLAY_CAM_COORD());
+        V3 d = dirFromRot(v3(CAMERA::GET_GAMEPLAY_CAM_ROT(2)));
+        reply(id, "ok", raycast(o, o + d * f(a, 1), a.size() > 2 ? n(a, 2) : -1));
+    } else if (c == "vehicles") {
+        float r = f(a, 1);
+        V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+        int arr[1024];
+        int cnt = shv::worldGetAllVehicles(arr, 1024);
+        std::string s = "";
+        for (int i = 0; i < cnt; ++i) {
+            V3 vp = v3(ENTITY::GET_ENTITY_COORDS(arr[i], true));
+            if (len(vp - pos) > r) continue;
+            s += fmt("%d:%s:%s;", arr[i], VEHICLE::GET_DISPLAY_NAME_FROM_VEHICLE_MODEL(ENTITY::GET_ENTITY_MODEL(arr[i])),
+                     fmtv(vp).c_str());
+        }
+        reply(id, "ok", s);
+    } else if (c == "spawn_vehicle") {
+        Hash model = MISC::GET_HASH_KEY(a.at(1).c_str());
+        STREAMING::REQUEST_MODEL(model);
+        V3 t{f(a, 2), f(a, 3), f(a, 4)};
+        float h = f(a, 5);
+        g_tasks.push_back({id, [id, model, t, h]() {
+                               if (!STREAMING::HAS_MODEL_LOADED(model)) return false;
+                               Vehicle v = VEHICLE::CREATE_VEHICLE(model, t.x, t.y, t.z, h, false, false, false);
+                               STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(model);
+                               reply(id, "ok", fmt("vehicle=%d", v));
+                               return true;
+                           }});
+    } else if (c == "force") {
+        Entity e = n(a, 1);
+        ENTITY::APPLY_FORCE_TO_ENTITY(e, a.size() > 5 ? n(a, 5) : 1, f(a, 2), f(a, 3), f(a, 4), 0, 0, 0, 0, false, true,
+                                      true, false, true);
+        reply(id, "ok", "vel=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(e))));
+    } else if (c == "entity") {
+        Entity e = n(a, 1);
+        reply(id, "ok", entityDesc(e) + " pos=" + fmtv(v3(ENTITY::GET_ENTITY_COORDS(e, true))) +
+                            " vel=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(e))));
+    } else if (c == "cam") {
+        if (a.at(1) == "off") {
+            CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
+            if (g_cam) CAMERA::DESTROY_CAM(g_cam, false);
+            g_cam = 0;
+        } else {
+            if (!g_cam) g_cam = CAMERA::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", 0, 0, 0, 0, 0, 0, 60, true, 2);
+            CAMERA::SET_CAM_COORD(g_cam, f(a, 1), f(a, 2), f(a, 3));
+            if (a.at(4) == "player")
+                CAMERA::POINT_CAM_AT_ENTITY(g_cam, p, 0, 0, 0, true);
+            else
+                CAMERA::POINT_CAM_AT_COORD(g_cam, f(a, 4), f(a, 5), f(a, 6));
+            CAMERA::SET_CAM_FOV(g_cam, f(a, a.size() - 1));
+            CAMERA::SET_CAM_ACTIVE(g_cam, true);
+            CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
+        }
+        reply(id, "ok", "");
+    } else if (c == "anim") {
+        std::string dict = a.at(1), name = a.at(2);
+        int flags = a.size() > 3 ? n(a, 3) : 0;
+        STREAMING::REQUEST_ANIM_DICT(dict.c_str());
+        int start = MISC::GET_FRAME_COUNT();
+        g_tasks.push_back({id, [id, dict, name, flags, start]() {
+                               bool loaded = STREAMING::HAS_ANIM_DICT_LOADED(dict.c_str());
+                               if (!loaded && MISC::GET_FRAME_COUNT() - start < 300) return false;
+                               if (!loaded) {
+                                   reply(id, "err", "dict_not_loaded " + dict);
+                                   return true;
+                               }
+                               TASK::TASK_PLAY_ANIM(player(), dict.c_str(), name.c_str(), 8.0f, -8.0f, -1, flags, 0.0f,
+                                                    false, false, false);
+                               reply(id, "ok", "dict_loaded " + dict);
+                               return true;
+                           }});
+    } else if (c == "anim_playing") {
+        reply(id, "ok", fmt("playing=%d", ENTITY::IS_ENTITY_PLAYING_ANIM(p, a.at(1).c_str(), a.at(2).c_str(), 3)));
+    } else if (c == "native") {
+        reply(id, "ok", callNative(a));
+    } else {
+        reply(id, "err", "unknown command " + c);
+    }
+}
+
+void pollCommands() {
+    FILE* in = fopen((g_dir + "\\in.txt").c_str(), "rb");
+    fseek(in, 0, SEEK_END);
+    long size = ftell(in);
+    if (size <= g_inOffset) {
+        fclose(in);
+        return;
+    }
+    std::string buf(size - g_inOffset, '\0');
+    fseek(in, g_inOffset, SEEK_SET);
+    buf.resize(fread(buf.data(), 1, buf.size(), in));
+    fclose(in);
+    size_t last = buf.rfind('\n');
+    if (last == std::string::npos) return;
+    g_inOffset += static_cast<long>(last + 1);
+    std::istringstream lines(buf.substr(0, last));
+    std::string line;
+    while (std::getline(lines, line)) {
+        std::istringstream ts(line);
+        long id = 0;
+        ts >> id;
+        std::vector<std::string> args;
+        for (std::string t; ts >> t;) args.push_back(t);
+        if (args.empty()) continue;
+        try {
+            handle(id, args);
+        } catch (const std::exception& e) {
+            reply(id, "err", std::string("exception ") + e.what());
+        }
+    }
+}
+
+void scriptMain() {
+    g_trevor = MISC::GET_HASH_KEY("player_two");
+    g_michael = MISC::GET_HASH_KEY("player_zero");
+    g_franklin = MISC::GET_HASH_KEY("player_one");
+    reply(0, "evt", fmt("started frame=%d version=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion()));
+    for (;;) {
+        pollCommands();
+        for (size_t i = 0; i < g_tasks.size();) {
+            if (g_tasks[i].poll())
+                g_tasks.erase(g_tasks.begin() + static_cast<long>(i));
+            else
+                ++i;
+        }
+        driveTick();
+        if (!g_hud) HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
+        logTick();
+        WAIT(0);
+    }
+}
+
+void initChannel() {
+    const char* dir = getenv("TREVORSWING_CTL");
+    if (!dir) {
+        FILE* e = fopen("TrevorSwing.error.txt", "wb");
+        fprintf(e, "TREVORSWING_CTL not set\n");
+        fclose(e);
+        std::abort();
+    }
+    g_dir = std::string("Z:") + dir;
+    for (char& ch : g_dir)
+        if (ch == '/') ch = '\\';
+    g_out = fopen((g_dir + "\\out.txt").c_str(), "ab");
+    if (!g_out) std::abort();
+    // Commands written before this plugin loaded belong to a previous run.
+    FILE* in = fopen((g_dir + "\\in.txt").c_str(), "rb");
+    fseek(in, 0, SEEK_END);
+    g_inOffset = ftell(in);
+    fclose(in);
+}
+
+}  // namespace
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        shv::load();
+        initChannel();
+        shv::scriptRegister(module, scriptMain);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        shv::scriptUnregister(module);
+    }
+    return TRUE;
+}

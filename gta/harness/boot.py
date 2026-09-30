@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Boot GTA V Enhanced headless into story-mode free roam as Trevor in downtown Los Santos.
+
+Steps: reset the story save, install the plugin, start the game (tmux gta5), confirm Display Calibration,
+select the STORY tab on the landing page (Enter is only pressed after STORY is verified selected, so Online can
+never be entered), wait for the plugin, switch to Trevor with the character wheel, teleport downtown, set time
+and weather, screenshot. Prints the boot-to-free-roam time.
+
+Usage: boot.py [--location legion] [--shot data/screenshots/gta/boot.png]
+"""
+import argparse
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+import gtactl
+
+ROOT = Path(__file__).resolve().parents[2]
+GTA = Path.home() / "Games" / "GTAV"
+HARNESS = ROOT / "gta" / "harness" / "gta.sh"
+PROFILE = (Path.home() / "Games/prefixes/gta5/pfx/drive_c/users/Public/Documents/Socialclub/RUNE/GTAV Enhanced"
+           / "101001101010")
+# 100% completion story save "Uncalculated Risk" from https://gtasnp.com/lJ9Ss0 (legacy 2015 PC save; loads in
+# Enhanced). Kept outside the repo.
+SAVE = Path.home() / "Games" / "gta5-saves" / "lJ9Ss0" / "SGTA50000"
+PLUGIN = ROOT / "gta" / "plugin" / "build" / "TrevorSwing.asi"
+
+LOCATIONS = {
+    # Legion Square, Pillbox Hill, between downtown towers.
+    "legion": (195.0, -933.0, 30.7, 150.0),
+    # Plaza at the foot of Maze Bank Tower.
+    "mazebank": (-66.0, -802.0, 44.2, 330.0),
+}
+
+
+def sh(*args: str) -> str:
+    return subprocess.run([str(HARNESS), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def shot(path: Path) -> np.ndarray:
+    sh("shot", str(path))
+    return np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
+
+
+def mean(a: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> float:
+    return float(a[y0:y1, x0:x1].mean())
+
+
+def classify(a: np.ndarray) -> str:
+    # The X cursor sits in the top-left corner; skip it.
+    top = a[0:40, 60:]
+    if abs(top.mean() - 69) < 3 and top.std() < 2 and a[200:400, 0:300].std() < 2:
+        return "calibration"
+    if top.max() < 8:
+        online, gtaplus, story = mean(a, 100, 60, 230, 86), mean(a, 250, 60, 320, 86), mean(a, 345, 60, 460, 86)
+        if story > 150 and online < 80 and gtaplus < 80:
+            return "landing_story"
+        if max(online, gtaplus) > 150:
+            return "landing_other"
+    return "other"
+
+
+def install() -> None:
+    for f in PROFILE.glob("SGTA5*"):
+        f.unlink()
+    shutil.copy2(SAVE, PROFILE / "SGTA50000")
+    shutil.copy2(PLUGIN, GTA / "TrevorSwing.asi")
+    trainer = GTA / "NativeTrainer.asi"
+    if trainer.exists():
+        trainer.rename(Path.home() / "Games" / "tools" / "scripthookv" / "NativeTrainer.asi.disabled")
+    (GTA / "ScriptHookV.dev").touch()
+
+
+def wait_state(pred, timeout: float, what: str) -> dict[str, str]:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        st = gtactl.parse(gtactl.send("state"))
+        if pred(st):
+            return st
+        time.sleep(0.5)
+    raise TimeoutError(f"{what} not reached within {timeout}s: {st}")
+
+
+def switch_to_trevor() -> None:
+    disp = sh("display")
+    env = {"DISPLAY": disp}
+    run = lambda *a: subprocess.run(["xdotool", *a], check=True, env=env)  # noqa: E731
+    run("keydown", "alt")
+    time.sleep(1.0)
+    # Trevor is the bottom-right slot of the character wheel.
+    for _ in range(10):
+        run("mousemove_relative", "--", "30", "30")
+        time.sleep(0.05)
+    time.sleep(0.4)
+    run("keyup", "alt")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--location", default="legion", choices=LOCATIONS)
+    ap.add_argument("--shot", default=str(ROOT / "data/screenshots/gta/boot_freeroam.png"))
+    args = ap.parse_args()
+
+    install()
+    t0 = time.time()
+    print(sh("start"), flush=True)
+    tmp = ROOT / "data" / "gta" / "run" / "boot_probe.png"
+
+    # Menus. The plugin's "started" event only means scripts run; the world is up once state answers with control.
+    since = 0
+    entered = False
+    deadline = t0 + 300
+    while not entered:
+        if time.time() > deadline:
+            raise TimeoutError("did not reach story mode")
+        time.sleep(1.5)
+        kind = classify(shot(tmp))
+        if kind == "calibration":
+            print(f"{time.time() - t0:6.1f}s calibration -> Enter", flush=True)
+            sh("key", "Return")
+            time.sleep(3)
+        elif kind == "landing_other":
+            print(f"{time.time() - t0:6.1f}s landing page -> next tab", flush=True)
+            sh("key", "e")
+        elif kind == "landing_story":
+            print(f"{time.time() - t0:6.1f}s landing page STORY selected -> Enter", flush=True)
+            sh("key", "Return")
+            entered = True
+    gtactl.wait_event("started", since, 300)
+    print(f"{time.time() - t0:6.1f}s plugin started", flush=True)
+    st = wait_state(lambda s: s["control"] == "1" and s["switching"] == "0", 300, "player control")
+    print(f"{time.time() - t0:6.1f}s in free roam as {st['char']} at {st['pos']}", flush=True)
+
+    if st["char"] != "trevor":
+        switch_to_trevor()
+        wait_state(lambda s: s["switching"] == "1", 20, "switch start")
+        st = wait_state(lambda s: s["char"] == "trevor" and s["switching"] == "0" and s["control"] == "1", 120,
+                        "switch to Trevor")
+        print(f"{time.time() - t0:6.1f}s switched to Trevor at {st['pos']}", flush=True)
+
+    x, y, z, h = LOCATIONS[args.location]
+    print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
+    # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
+    gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
+    gtactl.send("time 12 0 freeze")
+    gtactl.send("weather EXTRASUNNY")
+    boot = time.time() - t0
+    (ROOT / "data" / "gta" / "run" / "boot_time").write_text(f"{boot:.1f}\n")
+    time.sleep(2)
+    sh("shot", args.shot)
+    print(f"boot to free roam as Trevor in downtown: {boot:.1f}s; screenshot {args.shot}")
+    print(gtactl.send("state"))
+
+
+if __name__ == "__main__":
+    main()
