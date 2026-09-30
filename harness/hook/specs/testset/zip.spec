@@ -101,18 +101,21 @@ hook zip_target_query 1148ac0
 # +0x15032 fan pending, +0x15033 fan mode.
 hook zip_fan 114c900
   pre  regs
-  pre  tgt    rcx+0x80 0x280
+  pre  tgt    rcx+0x40 0x2c0
   pre  origin rdx 12
-  post tgt    @rcx+0x80 0x280
+  post tgt    @rcx+0x40 0x2c0
   post fb     @rcx+0x14a30 0x130
   post flags  @rcx+0x15030 0x14
-# Web-zip aim direction (targeting, Vec3* out). Camera forward assumed = targeting +0xb4 (camera matrix
-# copy at +0x94).
+# Web-zip aim direction (targeting, Vec3* out); reads the camera through cam_matrix.
 hook zip_aim 1148b20
   pre  regs
-  pre  tgt    rcx+0x40 0x220
+  pre  tgt    rcx+0x40 0x2c0
+  pre  flags  rcx+0x15030 0x14
   pre  hero   [[rcx+0x10]] 64
   post aim    @rdx 12
+# HeroCameraManager vf16 (this, Mat4* out): the current camera matrix read by the aim.
+hook cam_matrix 1059030
+  post m      @rdx 64
 # World queries inside the targeting functions, matched to their caller by return address and record order.
 # StickWorldDirection(out, actor, float* mag, float* angle, ...) is shared with launch.spec.
 hook stick_world_dir 144e060
@@ -120,12 +123,14 @@ hook stick_world_dir 144e060
   post dir   @rcx 12
   post mag   @r8 4
   post ang   @r9 4
+# Web-zip fallback target from the fan results (targeting). Replayed with zip_queries.spec.
 hook zip_fallback 114e8b0
   pre  regs
-  pre  tgt    rcx+0x80 0x280
+  pre  tgt    rcx+0x40 0x2c0
   pre  fb     rcx+0x14a30 0x130
   pre  flags  rcx+0x15030 0x14
   pre  rng    img+0xc149df8 16
-  post tgt    @rcx+0x80 0x280
+  post tgt    @rcx+0x40 0x2c0
   post fb     @rcx+0x14a30 0x130
   post flags  @rcx+0x15030 0x14
+  post rng    img+0xc149df8 16

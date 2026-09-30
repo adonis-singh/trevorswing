@@ -4,6 +4,7 @@
 # Collision result lookup (handle*) -> result (first hit record: +0x8 id, +0x18 position).
 hook zip_cq_result 2beea10
   pre  ret    rsp 8
+  pre  h      rcx 4
   post hit    [rax] 0x40
 # Collision sweep / ray issue (mgr, u32* handle, params, from* r9, to* [rsp+0x28], radius [rsp+0x30]).
 hook zip_cq_sweep 2c00900
@@ -17,3 +18,7 @@ hook zip_cq_ray 2c006d0
   pre  from   r9 12
   pre  to     [rsp+0x28] 12
   post h      rax 4
+# Hit entity id (result, u32* out, hit index).
+hook zip_cq_id 2bf17e0
+  pre  ret    rsp 8
+  post id     @rdx 4

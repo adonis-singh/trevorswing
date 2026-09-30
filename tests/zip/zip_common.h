@@ -1,5 +1,6 @@
 // Shared helpers for the web-zip differential tests (spec: harness/hook/specs/testset/zip.spec).
 #pragma once
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -37,13 +38,14 @@ inline const ts::Dump* raw(const ts::Recording& rec, const ts::CallRecord* r, co
 // Index of a record in the recording (records are in write order).
 inline size_t idx(const ts::Recording& rec, const ts::CallRecord* r) { return (size_t)(r - rec.records.data()); }
 
-// The single complete call of `hook` whose post record lies strictly inside the call `outer`, or nullptr.
+// The single complete call of `hook` on outer's thread whose post record lies strictly inside the call `outer`,
+// or nullptr.
 inline const ts::Call* inner(const ts::Recording& rec, const std::vector<ts::Call>& calls, const ts::Call& outer) {
   const ts::Call* found = nullptr;
   size_t a = idx(rec, outer.pre), b = idx(rec, outer.post);
   for (auto& c : calls) {
     size_t i = idx(rec, c.post);
-    if (i > a && i < b) {
+    if (i > a && i < b && c.post->tid == outer.pre->tid) {
       if (found) {
         std::fprintf(stderr, "two inner calls of %s in one call\n", c.hook->name.c_str());
         __builtin_trap();
@@ -52,6 +54,19 @@ inline const ts::Call* inner(const ts::Recording& rec, const std::vector<ts::Cal
     }
   }
   return found;
+}
+
+// All complete calls of `hook` on outer's thread made inside the call `outer`, in call order.
+inline std::vector<const ts::Call*> inner_all(const ts::Recording& rec, const std::vector<ts::Call>& calls,
+                                              const ts::Call& outer) {
+  std::vector<const ts::Call*> v;
+  size_t a = idx(rec, outer.pre), b = idx(rec, outer.post);
+  for (auto& c : calls) {
+    size_t i = idx(rec, c.pre);
+    if (i > a && i < b && c.pre->tid == outer.pre->tid) v.push_back(&c);
+  }
+  std::sort(v.begin(), v.end(), [&](const ts::Call* x, const ts::Call* y) { return idx(rec, x->pre) < idx(rec, y->pre); });
+  return v;
 }
 
 // MoverStandard kinematics from a dump that starts at mover+0x2d0.
