@@ -35,15 +35,6 @@ hook zip_facing 1391ee0
   pre  regs
   pre  proc   rcx 0x1c0
   post out    @rdx 12
-# after the mover step (this, dt /*xmm1*/) and vf27 (this, dt /*xmm1*/)
-hook zip_after_move 1393a70
-  pre  regs
-  pre  proc   rcx 0x1c0
-  post proc   @rcx 0x1c0
-hook zip_vf27 1392010
-  pre  regs
-  pre  proc   rcx 0x1c0
-  post proc   @rcx 0x1c0
 # Driver OnEnter(this, TransitionData* rdx)
 hook zip_d_enter 1394260
   pre  regs

@@ -1,0 +1,160 @@
+// MSM2 web-zip (Hero::HeroStateWebZip / HeroStateWebZipLocal). RE notes: docs/re/webzip.md.
+// Structs mirror the game's memory layout (offsets static_asserted) so recorded dumps load directly.
+// Pointers inside mirrored structs are game addresses and are never dereferenced by the port.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::zip {
+
+// ---- config (reflection layouts; offsets from the struct start, 0x20-byte reflected header) ----------
+
+struct HeroSlingFallData {  // 0x30
+  uint8_t hdr[0x20];
+  float InSpeedMin, InSpeedMax, MaxFallDeltaMin, MaxFallDeltaMax;
+};
+static_assert(sizeof(HeroSlingFallData) == 0x30);
+
+struct HeroSlingData {  // 0x78
+  uint8_t hdr[0x20];
+  float CarryRiseMax;                 // +0x20
+  uint32_t u24;
+  HeroSlingFallData FallDataBase;     // +0x28
+  const HeroSlingFallData* FallDataReZip;  // +0x58 (game: array pointer; port: element array)
+  uint32_t FallDataReZipCount;        // +0x60
+  uint32_t u64;
+  float Duration;                     // +0x68
+  uint8_t ScaleAnim;                  // +0x6c
+  uint8_t pad6d[0x78 - 0x6d];
+};
+static_assert(offsetof(HeroSlingData, FallDataBase) == 0x28 && offsetof(HeroSlingData, FallDataReZip) == 0x58 &&
+              offsetof(HeroSlingData, FallDataReZipCount) == 0x60 && offsetof(HeroSlingData, Duration) == 0x68 &&
+              sizeof(HeroSlingData) == 0x78);
+
+struct WebZipReZipData {  // 0x28
+  uint8_t hdr[8];
+  float ZipLockoutTime;   // +0x08
+  float BoostScale;       // +0x0c
+  float BoostCap;         // +0x10 (not read by the exit velocity)
+  float OutSpeedFloor;    // +0x14
+  float PeakScale;        // +0x18
+  float FallGravity;      // +0x1c
+  float DropSpeedKept;    // +0x20
+  uint32_t u24;
+};
+static_assert(sizeof(WebZipReZipData) == 0x28);
+
+struct WebZipSetupConfig {  // 0xf0
+  uint8_t hdr[0x30];
+  float SpeedBoostForwardMin, SpeedBoostForwardMax, SpeedBoostLeft;  // +0x30
+  float SpeedInMin, SpeedInMax;                                      // +0x3c
+  float BoostSpeedCap, OutSpeedFloor, OutSpeed180Max;                // +0x44
+  float OutHeightMin, OutHeightMax;                                  // +0x50
+  float TimeToPeakMin, TimeToPeakMax;                                // +0x58
+  float TTPOutSpeedMin, TTPOutSpeedMax;                              // +0x60
+  float GravityFall;                                                 // +0x68
+  float ReZipTime;                                                   // +0x6c
+  WebZipReZipData ReZip[3];                                          // +0x70 Bonus, +0x98 Two, +0xc0 Three
+  float SpeedScaleRange, SpeedScaleLimit;                            // +0xe8
+};
+static_assert(offsetof(WebZipSetupConfig, SpeedBoostForwardMin) == 0x30 &&
+              offsetof(WebZipSetupConfig, GravityFall) == 0x68 && offsetof(WebZipSetupConfig, ReZip) == 0x70 &&
+              offsetof(WebZipSetupConfig, SpeedScaleRange) == 0xe8 && sizeof(WebZipSetupConfig) == 0xf0);
+
+// ---- processor state (HeroStateWebZip, 0x1c0) ---------------------------------------------------------
+
+struct WebZipProc {
+  uint8_t state_base[0x100];   // engine State/HeroStateBase: +0x10 actor, +0xe0 enter time (f64), +0xf0 cache
+  uint8_t u100[0x118 - 0x100]; // handles, anim ids
+  uint32_t td_2b;              // +0x118
+  uint32_t td_8b;              // +0x11c
+  uint32_t td_8f;              // +0x120
+  uint32_t macro_id;           // +0x124
+  uint64_t u128;               // +0x128
+  uint32_t rezip_count;        // +0x130 (td+0x9b)
+  uint32_t sling_kind;         // +0x134 (td+0x97): 0 air, 1 ground, 2 fast, 3 from perch
+  Vec3 up0;                    // +0x138 mover up at entry
+  Vec3 target;                 // +0x144
+  Vec3 dir;                    // +0x150 normalized XZ direction to the target
+  Vec3 vin;                    // +0x15c entry velocity
+  Vec3 p168, p174;             // +0x168, +0x174 attach points (td)
+  float anim_time;             // +0x180
+  uint32_t u184;               // +0x184
+  Vec3 vel;                    // +0x188
+  float g;                     // +0x194 vertical acceleration
+  float a;                     // +0x198 horizontal acceleration
+  float floor;                 // +0x19c horizontal speed floor
+  float T;                     // +0x1a0 duration
+  float max_drop;              // +0x1a4 (negative)
+  float max_rise;              // +0x1a8
+  float rise;                  // +0x1ac total vertical displacement since entry
+  uint8_t b1b0, b1b1, b1b2, b1b3, b1b4, b1b5, b1b6, b1b7, has168, has174, b1ba, b1bb;
+  uint8_t anim_align;          // +0x1bc
+  uint8_t root_motion;         // +0x1bd
+  uint8_t b1be, b1bf;
+};
+static_assert(offsetof(WebZipProc, rezip_count) == 0x130 && offsetof(WebZipProc, up0) == 0x138 &&
+              offsetof(WebZipProc, target) == 0x144 && offsetof(WebZipProc, vin) == 0x15c &&
+              offsetof(WebZipProc, anim_time) == 0x180 && offsetof(WebZipProc, vel) == 0x188 &&
+              offsetof(WebZipProc, rise) == 0x1ac && offsetof(WebZipProc, b1b0) == 0x1b0 &&
+              offsetof(WebZipProc, anim_align) == 0x1bc && sizeof(WebZipProc) == 0x1c0);
+
+// Ground clamp inputs of the per-frame motion: MoverStandard +0x460 (flag) and +0x398 (height), hero
+// position y. Absent when the hero has no MoverStandard.
+struct GroundClamp {
+  bool active;      // MoverStandard +0x460
+  float height;     // MoverStandard +0x398
+  float hero_y;     // hero world position y
+};
+// .data 0x99e7a98: minimum depth below `height` at which the motion stops falling.
+constexpr float kGroundClampDepth = 1.4f;
+
+// vf22 0x1391640: duration from the sling data (capped at 0.1 s when +0x1b5).
+void SetDuration(WebZipProc& p, const HeroSlingData& s);
+// vf23 0x1391670: motion setup. hero_pos is only read when +0x1b6.
+void SetupMotion(WebZipProc& p, const HeroSlingData& s, const Vec3& hero_pos);
+// vf25 0x1391b30: per-frame motion, returns the world displacement. root_motion (the animation's
+// root displacement, local space) and hero_xform (rows 0..2 used) are only read when +0x1bd.
+Vec3 Motion(WebZipProc& p, float dt, const GroundClamp* ground, const Vec3& root_motion, const Mat4& hero_xform);
+
+// MoverStandard vf16 0x350f0e0 GetVelocity: (pos - prev [- platform]) * (dt > 0 ? 1/dt : 0).
+struct MoverKinematics {
+  Vec3 pos;       // +0x2d4
+  Vec3 platform;  // +0x304
+  Vec3 prev;      // +0x3c4
+  float dt;       // +0x44c
+};
+Vec3 MoverVelocity(const MoverKinematics& m, bool exclude_platform);
+
+// ---- exit velocity (WebZipExitVelocity 0x1395cd0) ----------------------------------------------------
+
+struct ExitParams {           // built by CheckTransitions 0x1394750 (0x34 bytes)
+  Vec3 target;                // +0x00 driver +0x2a4
+  uint32_t u0c;
+  const Vec3* dir;            // +0x10 driver +0x2bc or null (game pointer; port: any non-null)
+  Vec3 vin;                   // +0x18 driver +0x2d4
+  float wall_dist;            // +0x24 driver +0x16c (high probe)
+  float ceiling;              // +0x28 driver +0x174 (1e30 = none)
+  uint32_t rezip_count;       // +0x2c driver +0x2e4
+  uint8_t aimed;              // +0x30 driver +0x2ff
+  uint8_t b31;                // +0x31 driver +0x301
+  uint8_t ground_cfg;         // +0x32 driver +0x30f
+  uint8_t pad33;
+};
+static_assert(offsetof(ExitParams, dir) == 0x10 && offsetof(ExitParams, vin) == 0x18 &&
+              offsetof(ExitParams, rezip_count) == 0x2c && offsetof(ExitParams, aimed) == 0x30 &&
+              sizeof(ExitParams) == 0x38);
+
+struct ExitResult {
+  Vec3 vel;
+  float rise_gravity, fall_gravity, lockout, ttp;
+  bool lockout_set;  // false when rezip_count is not 0..3 (the original leaves *outLockout/*outFallG alone)
+};
+// hero_pos: hero world position; hvel: mover velocity without platform motion, y replaced by y - y.
+// dir: *p.dir when p.dir is non-null (the original reads through the pointer).
+ExitResult ExitVelocity(const WebZipSetupConfig& c, const ExitParams& p, const Vec3& dir, const Vec3& hero_pos,
+                        const Vec3& hvel);
+
+}  // namespace msm2::zip
