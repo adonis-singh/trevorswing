@@ -49,6 +49,7 @@ hook zip_d_enter 1394260
 hook zip_check 1394750
   pre  regs
   pre  drv    rcx 0x318
+  pre  frtype img+0xb25749c 4
   pre  gtime  img+0xc10e6e0 8
   pre  aclock [rcx+0x10]+0x90 0x18
   pre  xform  [[rcx+0x10]] 64
@@ -62,6 +63,7 @@ hook zip_sling_enter 1380140
 hook zip_sling_check 1380170
   pre  regs
   pre  drv    rcx 0x320
+  pre  lctype img+0xb23845c 4
   pre  gtime  img+0xc10e6e0 8
   pre  aclock [rcx+0x10]+0x90 0x18
   pre  xform  [[rcx+0x10]] 64
@@ -293,6 +295,25 @@ hook zip_lockout4 1162120
   callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
+# HeroState_RequestTransition (state, ClassInfo rdx, td r8), shared with state-machine.spec: here the requests of
+# vf+0xb8 0x1395940 (HeroStateForceReturnWebDodge) and AutoLaunchSling CheckTransitions (HeroStateLedgeCrest), and
+# the target entity lookup for the latter: 0x34d2d20(&+0x290) -> entity, 0x34d2ea0(&out, entity) -> handle.
+hook hero_request_transition 119fac0
+  callers 1380170-1380400 1395940-139598e
+  pre  regs
+  pre  data  r8 0x100
+  pre  ret   rsp 8
+  post regs
+hook zip_lc_entity 34d2d20
+  callers 1380170-1380400
+  pre  ret    rsp 8
+  pre  h      rcx 8
+  post regs
+hook zip_lc_handle 34d2ea0
+  callers 1380170-1380400
+  pre  ret    rsp 8
+  pre  regs
+  post h      @rcx 8
 # Driver vf19 entry effects (this): HeroCameraManager mode reads and the camera modifier handles it stores at
 # +0x28c (0x1060330 / 0x105fce0 -> handle*).
 hook zip_effects 1394c10

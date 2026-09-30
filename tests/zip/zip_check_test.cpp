@@ -13,7 +13,8 @@ using namespace msm2::zip;
 namespace {
 
 bool own_call(uint64_t r) {
-  return (r >= 0x1394750 && r < 0x1394ae3) || (r >= 0x1395990 && r < 0x13959e8) || (r >= 0x1380170 && r < 0x1380400);
+  return (r >= 0x1394750 && r < 0x1394ae3) || (r >= 0x1395990 && r < 0x13959e8) || (r >= 0x1380170 && r < 0x1380400) ||
+         (r >= 0x1395940 && r < 0x139598e);
 }
 
 struct Calls {
@@ -32,8 +33,8 @@ struct Replay : SlingCheckWorld {
   const ts::Recording& rec;
   ts::Checker& chk;
   uint64_t frame;
-  Calls swim, state, r329f0, momentum, lockout, lockout4, jump, airtime;
-  const ts::Call *exitvel = nullptr, *cfg = nullptr, *launch = nullptr, *slingcfg = nullptr;
+  Calls swim, state, r329f0, momentum, lockout, lockout4, jump, airtime, request, entity, handle;
+  const ts::Call *check = nullptr, *exitvel = nullptr, *cfg = nullptr, *launch = nullptr, *slingcfg = nullptr;
   Replay(const ts::Recording& r, ts::Checker& c, uint64_t f) : rec(r), chk(c), frame(f) {}
 
   [[noreturn]] void fail(const char* what) {
@@ -42,9 +43,32 @@ struct Replay : SlingCheckWorld {
   }
   bool TransitionSwim() override { return (swim.next(frame, "TransitionSwim")->post_regs().rax & 0xff) != 0; }
   bool EntityExit() override { fail("entity exit (+0x2fc) is not recorded"); }
-  uint32_t ForceReturnTypeId() override { fail("force return (+0x2fd) is not recorded"); }
-  bool RequestForceReturn(const uint8_t (&)[0x33]) override { fail("force return (+0x2fd) is not recorded"); }
-  bool LedgeCrest() override { fail("ledge crest (+0x31c) is not recorded"); }
+  uint32_t ForceReturnTypeId() override { return ts::at<uint32_t>(check->pre_dump("frtype"), 0); }
+  // The request's td compared outside the bytes the game leaves unwritten (`holes`, [lo, hi) pairs).
+  bool Request(uint32_t class_rva, std::span<const uint8_t> td, std::initializer_list<size_t> holes) {
+    const ts::Call* c = request.next(frame, "state request");
+    chk.eq_u32(1, c->pre_regs().rdx == rec.image_base + class_rva, "request class", frame);
+    auto want = c->pre_dump("data");
+    size_t lo = 0;
+    for (auto it = holes.begin(); it != holes.end(); it += 2) {
+      chk.eq_bytes(td.subspan(lo, it[0] - lo), want.subspan(lo, it[0] - lo), "request td", frame);
+      lo = it[1];
+    }
+    chk.eq_bytes(td.subspan(lo), want.subspan(lo, td.size() - lo), "request td", frame);
+    return (c->post_regs().rax & 0xff) != 0;
+  }
+  bool RequestForceReturn(const uint8_t (&td)[0x33]) override { return Request(0xb257420, td, {0x1d, 0x21}); }
+  uint32_t LedgeCrestTypeId() override { return ts::at<uint32_t>(check->pre_dump("lctype"), 0); }
+  uint64_t TargetEntityHandle(uint64_t h) override {
+    const ts::Call* e = entity.next(frame, "0x34d2d20");
+    chk.eq_bytes({(const uint8_t*)&h, 8}, e->pre_dump("h"), "target handle", frame);
+    const ts::Call* k = handle.next(frame, "0x34d2ea0");
+    chk.eq_u32(1, e->post_regs().rax == k->pre_regs().rdx, "target entity", frame);
+    return ts::at<uint64_t>(k->post_dump("h"), 0);
+  }
+  bool RequestLedgeCrest(const uint8_t (&td)[0x54]) override {
+    return Request(0xb2383e0, td, {0x1d, 0x21, 0x23, 0x24, 0x31, 0x34});
+  }
   ExitResult ExitVelocity(const ExitParams& p) override {
     if (!exitvel || !cfg) fail("no exit velocity call with its config getter inside CheckTransitions");
     auto want = exitvel->pre_dump("params");
@@ -99,7 +123,7 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker chk{"zip_ct"};
-  uint64_t n = 0, njump = 0, nswim = 0, nsling = 0;
+  uint64_t n = 0, njump = 0, nswim = 0, nsling = 0, nreq = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_momentum") || !rec.hook_by_name("zip_sling_check")) continue;
@@ -108,6 +132,9 @@ int main(int argc, char** argv) {
     for (auto h : {"fn_112ede0", "fn_f2fcd0", "zip_trk_329f0", "zip_momentum", "zip_lockout", "zip_lockout4",
                    "TM_TransitionSwingJump", "zip_airtime"})
       world[h] = rec.calls(h);
+    // Recorded since port-zip-10; sessions without them have no ledge crest or force return request.
+    for (auto h : {"hero_request_transition", "zip_lc_entity", "zip_lc_handle"})
+      world[h] = rec.hook_by_name(h) ? rec.calls(h) : std::vector<ts::Call>{};
     auto own = [&](const char* hook, const ts::Call& c) {
       Calls k;
       for (auto* x : zt::inner_all(rec, world.at(hook), c))
@@ -137,6 +164,10 @@ int main(int argc, char** argv) {
       w.lockout4 = own("zip_lockout4", c);
       w.jump = own("TM_TransitionSwingJump", c);
       w.airtime = own("zip_airtime", c);
+      w.request = own("hero_request_transition", c);
+      w.entity = own("zip_lc_entity", c);
+      w.handle = own("zip_lc_handle", c);
+      w.check = &c;
       w.exitvel = zt::inner(rec, exits, c);
       if (w.exitvel)
         for (auto& v : cfgs)
@@ -146,19 +177,23 @@ int main(int argc, char** argv) {
       bool got = sling ? SlingCheckTransitions(d, tis, T, zt::vec(c.pre_dump("xform"), 0x30), w)
                        : CheckTransitions(d.z, tis, T, w);
       chk.eq_u32(got, (uint32_t)(c.post_regs().rax & 0xff), "result", c.frame);
-      for (auto* k : {&w.swim, &w.state, &w.r329f0, &w.momentum, &w.lockout, &w.lockout4, &w.jump, &w.airtime})
+      for (auto* k : {&w.swim, &w.state, &w.r329f0, &w.momentum, &w.lockout, &w.lockout4, &w.jump, &w.airtime,
+                      &w.request, &w.entity, &w.handle})
         chk.eq_u32((uint32_t)k->i, (uint32_t)k->v.size(), "world calls made", c.frame);
       size_t len = (sling ? sizeof(AutoLaunchSlingDrv) : sizeof(WebZipDrv)) - 0x140;
       chk.eq_bytes({(const uint8_t*)&d + 0x140, len}, c.post_dump("drv").subspan(0x140, len), "driver", c.frame);
       n++;
       if (sling) nsling++;
       if (w.jump.i) njump++;
+      if (w.request.i) nreq++;
       if (w.swim.i && got && !w.jump.i) nswim++;
     };
     for (auto& c : rec.calls("zip_check")) run(c, false);
     for (auto& c : rec.calls("zip_sling_check")) run(c, true);
   }
-  std::printf("CheckTransitions calls: %llu (%llu AutoLaunchSling; %llu swing-jump requests, %llu swim exits)\n",
-              (unsigned long long)n, (unsigned long long)nsling, (unsigned long long)njump, (unsigned long long)nswim);
+  std::printf("CheckTransitions calls: %llu (%llu AutoLaunchSling; %llu swing-jump requests, %llu swim exits, %llu ledge "
+              "crest / force return requests)\n",
+              (unsigned long long)n, (unsigned long long)nsling, (unsigned long long)njump, (unsigned long long)nswim,
+              (unsigned long long)nreq);
   return chk.report();
 }
