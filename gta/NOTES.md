@@ -190,8 +190,8 @@ With RT released nothing starts. A Fall entered after 1 s of GTA fall starts the
   falls higher above the ground than GTA's own pre-impact ragdoll height (h = 4.86 + 0.093 v, see "Trevor's
   voice") plus 0.1 s of fall (`kHoldLead`). GTA ragdolls a falling Trevor on its own: 0.2 s into an 8-15 m drop,
   and at that height before impact on longer drops. Without the hold, a press would find a ragdoll instead of the
-  animated fall pose the clips blend from. The hold removes only the early ragdoll of 8-15 m drops, whose line
-  the voice driver speaks instead. GTA decides the impact ragdoll once: in voice3 the hold ended on GTA's trigger
+  animated fall pose the clips blend from. The hold removes only the early ragdoll of 8-15 m drops; GTA's fall
+  task still screams (its trigger does not depend on the ragdoll). GTA decides the impact ragdoll once: in voice3 the hold ended on GTA's trigger
   frame (6.67 m, trigger 7.07 m), and the 45 m drop landed at 24 m/s with no ragdoll. Hence the lead.
 - **GTA's fall task at entry.** At every entry from the air the host clears the ped's tasks (`CLEAR_PED_TASKS`).
   After the early ragdoll is refused (8-15 m drops), GTA's fall task keeps moving the ped and ignores
@@ -238,25 +238,64 @@ Tools: `gta/harness/speech_probe.py` (renders plus native falls, GTA's audio str
 
   The height above the ground at the pre-impact ragdoll fits h = 4.86 m + 0.093 s x fall speed (8 falls, 18-34
   m/s, residuals within 0.6 m). That fits better than a fixed time to impact (0.25-0.37 s). The exact trigger,
-  the line chosen and the cut are for gta-re to confirm from the code.
+  the line chosen and the cut: see gta-re's rules below.
+- **GTA's rules (gta-re, `docs/re-gta/speech.md`, from the code).** These replace the rules above, which were
+  measured from the outside:
+  - The fall scream is a pain sound, not ambient speech. GTA's fall task requests pain type 1 11 frames after vz
+    passes -1 m/s while the root is more than 8.0 m above the ground. Inside the pain code GTA picks HIGH_FALL
+    (drop 3-15 m) or SUPER_HIGH_FALL (15 m or more, or no ground). This does not depend on the ragdoll.
+  - Landing from 2.7 m or more: pain type 31 (MELEE_SMALL_GRUNT) 2-9 frames after touchdown, with an interrupt flag
+    that ends the scream within a frame.
+  - Screams leave the speech slots empty, so IS_ANY_SPEECH_PLAYING (the `speech_any` column) does not see them.
+    The lines it saw in voice1/voice2 were GTA's ragdoll code, not the fall task. The plugin CSV now has a `pain`
+    column: a pain sound slot on the speech entity is in use ([ped+0x10e0]+0x240..0x270).
+  - PLAY_PAIN 1 on the ground is silent because GTA finds a drop under 3 m; in the air it screams. So the silent
+    PLAY_PAIN results above say nothing about falls.
+  - Drops from rest of about 18 m and more go into skydive: no scream, no landing grunt.
+  - GTA has no on-foot near-miss line for the player. The driving one: NEAR_MISS_VEHICLE at 20 m/s or more, said
+    with probability 0.15.
+- **GTA's skydive state cuts PLAY_PAIN screams (voice6, pain1).** Dropped from rest above about 18 m, GTA puts
+  Trevor in skydive (GET_PED_PARACHUTE_STATE 0, IS_PED_FALLING 0). It does so even while the traversal drives
+  him (trav_drop_30m: 3 frames after entry), and the state stays through swings and releases. In that state a
+  `PLAY_PAIN(ped, 1)` scream plays for 1 frame. pain1 (`pain_skydive.py`, 60 m drops): 1 frame with nothing
+  else, after CLEAR_PED_TASKS and after CLEAR_PED_TASKS_IMMEDIATELY (the parachute state stays 0); the same call
+  during a 14 m fall task (parachute state -1, falling 1) runs 113 frames. So the host does not go through the
+  pain request. It makes the call GTA's pain code ends in: Say(HIGH_FALL or SUPER_HIGH_FALL,
+  SPEECH_PARAMS_FORCE, WAVELOAD_PAIN_TREVOR) = `PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE`, with GTA's line choice.
+  In voice6 the `pain` and `speech_any` columns switched on the same frames for every pain sound.
 - **Host (`msm2host/voice.cpp`).** One fall tracker covers GTA's fall (mod enabled), the mode switch and the
-  traversal's fall. Bounds are midpoints between tested heights:
-  - short drop, 7-17.5 m to the ground: HIGH_FALL 0.2 s into the fall, in both modes. In GTA mode this replaces
-    the line of the early ragdoll that the hold removes. Landing cuts it 0.5 s later.
-  - long drop: DEATH_HIGH_MEDIUM at h = 4.86 + 0.093 v, played out. Traversal only: in GTA mode the hold ends at
-    that height, and GTA's own impact ragdoll speaks.
-  - web attach stops a line at once (STOP_CURRENT_PLAYING_SPEECH). GTA's pain audio is off while the traversal
-    drives Trevor: GTA's fall task, restarted by the task clear at entry, queues its own HIGH_FALL behind the
-    host's line, and it played the frame after the attach cut (voice4 legion_short: 1.7 s, fingerprint HIGH_FALL
-    0.69). With the block (voice5) the cut is final.
-  - a traversal landing from 2.5-7 m plays PLAY_PAIN 3. GTA's own landing line is unidentified; 3 is the closest
-    length.
-  - when the hold ends after a host line, pain audio is blocked until 1 s after landing, so a GTA impact ragdoll
-    does not speak twice.
-  - near miss: Trevor's NEAR_MISS_VEHICLE after a vehicle passes within 1 m at 8 m/s or more without touching.
-    The trigger values are a host choice: GTA's own near-miss line is for the player driving, and the voice2
-    driving passes played none.
-- **In game (voice5, `fall_voice.py`, clips in `<session>/speech_clips/`).**
+  traversal's fall. The host speaks only while the traversal drives Trevor; in GTA mode GTA's fall task screams
+  itself and the tracker only notes that it did, so an entry mid-fall does not scream twice. After GTA's skydive,
+  which has no scream, the traversal screams on its first frame.
+  - scream: 11 frames after vz passes -1 m/s when more than 8 m above the ground, once per fall: HIGH_FALL, or
+    SUPER_HIGH_FALL when 15 m or more above the ground, through
+    `PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE(ped, line, "WAVELOAD_PAIN_TREVOR", "SPEECH_PARAMS_FORCE", 0)`. A web
+    release starts a new fall.
+  - web attach: STOP_CURRENT_PLAYING_SPEECH if GTA or the host screamed in this fall (GTA's landing interrupt is
+    the nearest GTA behaviour).
+  - landing from 2.7 m or more: 2 frames later STOP_CURRENT_PLAYING_SPEECH and `PLAY_PAIN(ped, 31)`.
+  - GTA's pain audio is off from entry (or from the end of a GTA scream playing then) to exit. GTA's fall task keeps requesting
+    its scream during traversal (in voice4 it replayed the frame after the attach cut), and its impact watcher
+    says DEATH_HIGH_SHORT about 1 s after a scream if Trevor stops falling without landing.
+  - near miss: NEAR_MISS_VEHICLE with GTA's driving rule (20 m/s relative speed, p = 0.15) for a vehicle passing
+    within 1 m of the traversal without touching.
+- **In game (voice7, `fall_voice.py`, clips in `<session>/speech_clips/`, levels against the -31 dBFS street
+  background).**
+  - Every host scream plays until the web attach (stopped on the attach frame) or the landing grunt (2 frames
+    after touchdown; the grunt starts the next frame). Scream clips -22 to -27 dBFS for 1.0-1.5 s.
+  - legion_short (14 m, RT 0.52 s in): GTA's own fall-task scream from fall frame 20, stopped on the attach
+    frame 39, silent after.
+  - legion_drop, legion_high, roof_jump, heli_bail (GTA in skydive before the press, so no GTA scream): host
+    SUPER_HIGH_FALL on the first traversal frame, stopped by the attach 3 frames later (17 on roof_jump); after
+    the release a new SUPER_HIGH_FALL 11 frames into the descent, cut by the landing grunt.
+  - trav_drop_6m: no scream (7.8 m up at the check), grunt. trav_drop_14m: SUPER_HIGH_FALL (15.3 m up at the
+    check, 86 frames), grunt. trav_drop_30m: SUPER_HIGH_FALL (79 frames), grunt, and a second 22-frame pain sound
+    100 frames after landing from GTA (also in voice6).
+  - gta_drop_12m (mod on, no press): GTA's scream 79 frames, to landing; gta_drop_45m: GTA's impact ragdoll line
+    at 6.32 m. The host says nothing in GTA mode.
+  - fall_compare: press to swing 2-3 frames (roof_jump 17: the run-off takes that long to fall below the roof
+    edge), 0 ragdoll frames, max_dv_attach 0.79-1.51 m/s against MSM2's 0.51.
+- **In game with the earlier measured rules (voice5, `fall_voice.py`, clips in `<session>/speech_clips/`).**
   - legion_short (14 m, RT 0.45 s in): HIGH_FALL 12 frames after takeoff, cut by the web attach on frame 41, silent
     after that.
   - legion_drop: HIGH_FALL 25 frames after the swing release, at 13.8 m (the release apex starts a new fall).

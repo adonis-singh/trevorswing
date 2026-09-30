@@ -2,43 +2,54 @@
 
 ## Handoff
 
-(updated 2026-10-01 00:05)
+(updated 2026-10-01 00:55; recent log header times corrected, they ran about an hour ahead)
 
-- Batch 3 (voice, free fall into swing), state of the code:
-  - Free-fall entry: GTA's airtime counts as time in the MSM2 Fall state. At every entry from the air the host
-    clears GTA's fall task (it ignores SET_ENTITY_VELOCITY after a refused early ragdoll).
-  - Ragdoll hold: ends 0.1 s of fall before GTA's impact-ragdoll height h = 4.86 + 0.093 v (host.cpp kHoldLead,
-    voice.h gtaImpactHeight).
-  - Voice driver `msm2host/voice.cpp`: HIGH_FALL 0.2 s into 7-17.5 m drops (both modes), DEATH_HIGH_MEDIUM at the
-    impact height (traversal), stop on web attach, cut 0.5 s after landing, PLAY_PAIN 3 on 2.5-7 m traversal
-    landings, NEAR_MISS_VEHICLE. Values from sessions voice1/voice2 (gta/NOTES.md "Trevor's voice"); gta-re has
-    not yet confirmed the code paths.
-  - Stand-in rope: 0.3 s catch at the attach; lengthens on GTA contact.
-  - Scripts: `fall_swing.py` (6 fall runs + 2 GTA-only drops), `fall_voice.py` (per-run timeline),
-    `fall_compare.py` (side-by-side against MSM2 high_swings), `speech_probe.py`, `speech_analyze.py`, `audio.py`.
-- Sessions queued: voice4 (fall_swing :: demo_host, checks the fixes below), then cal2 (second jolt grid).
-- Impulse: best shape so far 8:0.9:1:0.3 (cal1); crossgame.h default still gain 4, no back impulse.
-- Lock: gta sessions via the queue loops only.
+- Works: headless boot to Trevor downtown (~75 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`); one-shot
+  `gta/harness/session.py --owner O [--name N] script.py [args] [:: script2 ...]` (no Proton log). Build
+  `gta/plugin/tools/build.sh`, offline check `gta/plugin/tools/airtest.sh` (ALL PASS).
+- Handover: RT press -> MSM2 Jump (ground) or Fall (airborne, GTA's airtime counts as Fall time) -> ported air
+  CheckTransitions -> swing (stand-in motion until port-swing lands). Entry from the air clears GTA's tasks.
+  Ragdoll hold in GTA mode until 0.1 s before GTA's impact-ragdoll height (host.cpp gtaImpactHeight).
+- Voice (`msm2host/voice.cpp`) follows gta-re's code-level rules (`docs/re-gta/speech.md`): scream 11 frames after
+  vz < -1 m/s when more than 8 m up (HIGH_FALL, SUPER_HIGH_FALL from 15 m) through GTA's final Say call (GTA's
+  skydive state cuts PLAY_PAIN screams, pain1); stop on web attach; landing from 2.7 m: stop + PLAY_PAIN 31 after
+  2 frames; GTA's pain audio off during traversal; host silent in GTA mode; near miss with GTA's driving rule
+  (20 m/s, p 0.15). CSV column `pain` (pain sound slot in use). Evidence voice7 (all screams play until attach or
+  landing, clips -22 to -27 dBFS).
+- Jolt (`msm2host/crossgame.cpp`): J = 80 kg x approach speed along the lost-velocity direction on the first
+  impact frame, gain 9, lever 0.5, split over two frames. Peak 0.68-1.20 m/s against GTA's ragdoll reference
+  0.73-1.02 (cal11, cross11). GTA halves about a third of impulses at random (halve1), hence the spread.
+- Oracle shots: `gta/harness/oracle_shots.py`, 132 PNGs in `data/gta/oracle_shots/` (cal1).
+- Known limits: the stand-in swing drags Trevor along the ground (no ground exit; port-swing); a 22-frame GTA pain
+  sound 100 frames after skydive landings (not ours); jolt spread about +-25%.
+- Sessions queued: none. Lock: free.
 
-(previous handoff, 21:50)
+## 2026-10-01 00:55: voice on gta-re's rules; skydive cuts PLAY_PAIN (sessions voice6-20261001-004132, pain1-20261001-004729, voice7-20261001-005037); jolt defaults (cal11-20261001-002646, cross11-20261001-003018, halve1-20261001-003245)
 
-- Works: headless boot to Trevor downtown (~76 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, running
-  game detected by any process in the GTA Wine prefix); one-shot `gta/harness/session.py --owner O [--name N]
-  script.py [args] [:: script2 ...]`; GTA launched by `gta/harness/run-gta5.sh` (no Proton log); boot installs
-  RageOpenV + the trevorswing clip pack.
-- Build: `gta/plugin/tools/build.sh` (also used by `gta.sh reload`) builds from the committed tree plus the working
-  copy of gta/plugin, because the porters' uncommitted port/ edits often do not compile. Outputs go to
-  gta/plugin/build/.
-- Host: RT press -> MSM2 Jump (ground) or Fall (airborne) -> the ported air CheckTransitions and TransitionSwing
-  start the swing (`msm2host/air.cpp`, native check `gta/plugin/tools/airtest.sh` passes). Motion is still the
-  stand-in. Clip driver `msm2host/anim.cpp` plays the 11 retargeted clips by state.
-- New plugin commands: `oracle_cam look|rot|off`, `freeze 0|1`, `time h m [s] [freeze]`, `jolt gain back
-  delay`, `trace e n`. Scripts: `oracle_shots.py`, `impulse_cal.py`.
-- Pending in game: demo_host with the new handover and clips, impulse calibration, oracle shot set. The lock was
-  held by gta-re at 21:35-21:50.
-- Lock: none held by gta.
+- Jolt defaults gain 9, lever 0.5, split: cal11 peaks 0.70 and 1.20 m/s, cross11 impulse_cal 1.105, 0.695, 0.685
+  against the native 0.924 +- 0.079 (16 runs); demo_crossgame car 0.53 and 0.27 m/s (0.1 s samples) against
+  car_native 0.50, displacement 0.016/0.013 against 0.014 m. halve1: GTA applies 7/20 and 8/20 impulses at half,
+  with and without the time-warp flag. docs/cross-game.md table updated (vehicle row now "calibrated").
+- Voice rewritten on gta-re's `docs/re-gta/speech.md` (the earlier values were measured from outside): fall-task
+  scream rule, landing grunt with interrupt, host silent in GTA mode, GTA's pain audio off during traversal,
+  near miss on GTA's driving rule. Plugin CSV column `pain`: [ped+0x10e0]+0x240..0x270 in use.
+- voice6 (PLAY_PAIN 1 for the host scream): the scream lasted 1 frame in every run where GTA had Trevor in
+  skydive (parachute state 0, falling 0; GTA starts it 3 frames into a 30 m traversal drop and keeps it through
+  swings), 85 frames in trav_drop_14m (fall task). pain1 (`pain_skydive.py`, 60 m drops): 1 frame with nothing,
+  after CLEAR_PED_TASKS, after CLEAR_PED_TASKS_IMMEDIATELY; 113 frames in a 14 m fall task.
+- The host now calls what GTA's pain code ends in: `PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE(ped, HIGH_FALL or
+  SUPER_HIGH_FALL, "WAVELOAD_PAIN_TREVOR", "SPEECH_PARAMS_FORCE")`.
+- voice7: every scream plays until the attach (stop on the attach frame) or the landing grunt (2 frames after
+  touchdown); legion_short GTA's own scream stopped on the attach frame, silent after; trav_drop_6m no scream +
+  grunt; gta drops: GTA speaks, the host does not; 45 m impact line at 6.32 m. Clips -22 to -27 dBFS against a
+  -31 dBFS background. fall_compare: press to swing 2-3 frames (roof_jump 17), 0 ragdoll frames, max_dv_attach
+  0.79-1.51 against MSM2 0.51; fall_<run>.mp4, fall_speed.png. demo_host all pass (jump->swing 0.250 s, phase
+  error 0 over 249 frames, 10 clips, traffic 10/10).
+- Files: gta/plugin/src/msm2host/{voice.h,voice.cpp,host.cpp,host.h}, gta/plugin/src/main.cpp,
+  gta/harness/{fall_swing.py,fall_voice.py,pain_skydive.py}, gta/NOTES.md, docs/cross-game.md.
+- For gta-re: which code cuts a pain sound in the skydive state; the pain sound 100 frames after a skydive landing.
 
-## 2026-10-01 01:30: jolt calibration cal5-cal10 (sessions cal5-20261001-000521 ... cal10-20261001-002353)
+## 2026-10-01 00:25: jolt calibration cal5-cal10 (sessions cal5-20261001-000521 ... cal10-20261001-002353)
 
 Native reference every session: parked Mule hit by the ragdolled GTA ped at 20 m/s, peak 0.77-1.02 m/s,
 0.17-0.21 rad/s, final displacement 0.014-0.028 m, max 0.068-0.086 m, 3-4 frames above half peak (13 runs).
@@ -56,7 +67,7 @@ Native reference every session: parked Mule hit by the ragdolled GTA ped at 20 m
 - Where the peak matches (gain 8), angular speed (0.31-0.41 rad/s) and displacement overshoot the native jolt;
   cal11 tries lever 0.5 and 0.3.
 
-## 2026-10-01 01:05: voice5 passes; impulse rule rework (sessions voice5-20260930-235257, cal3-20260930-235621, cal4-20261001-000034)
+## 2026-10-01 00:05: voice5 passes; impulse rule rework (sessions voice5-20260930-235257, cal3-20260930-235621, cal4-20261001-000034)
 
 - voice5 (fall_swing :: demo_host, rc 0):
   - fall_swing: all five traversal runs swing 2-3 frames after the press (roof_jump 18), 0 ragdoll frames.
@@ -76,7 +87,7 @@ Native reference every session: parked Mule hit by the ragdolled GTA ped at 20 m
   applied at once to the vehicle the ped touches or is within 0.6 m of (box gap). No dependence on when GTA
   reports the touch. cal5 queued.
 
-## 2026-10-01 00:30: voice4 and cal2; attach-cut restart, jolt J clusters (sessions voice4-20260930-234458, cal2-20260930-234204)
+## 2026-09-30 23:55: voice4 and cal2; attach-cut restart, jolt J clusters (sessions voice4-20260930-234458, cal2-20260930-234204)
 
 - voice4 fall_swing (build with the hold lead, fall-task clear, rope contact):
   - gta_drop_45m (mod on, no press): GTA ragdolls at 6.70 m, 22 m/s, and speaks the next frame (native voice2:
@@ -99,7 +110,7 @@ Native reference every session: parked Mule hit by the ragdolled GTA ped at 20 m
   the peak follows J (680: 0.26-0.63 m/s, 1080: 1.1-3.1 m/s). GTA stops the ped over about two frames and the
   touch is reported after one or two. Fix: the impulse waits until the loss stops. cal3 reruns the grid.
 
-## 2026-10-01 00:05: voice3 fall runs, fixes; impulse calibration (sessions voice3-20260930-233147, cal1-20260930-233505)
+## 2026-09-30 23:40: voice3 fall runs, fixes; impulse calibration (sessions voice3-20260930-233147, cal1-20260930-233505)
 
 - voice3 fall_swing (`fall_voice.json` has the per-run timeline):
   - All five traversal runs `fall swing swing_release gta`; no ragdoll while driven.

@@ -49,7 +49,7 @@ check. For the rules below this means:
 
 | Contact | GTA reaction | Mechanism | Status | Evidence |
 |---|---|---|---|---|
-| Swing into a vehicle | vehicle gets the momentum the ped lost, GTA vehicle physics moves it | host: `APPLY_FORCE_TO_ENTITY` impulse (`msm2host/crossgame.cpp`); GTA alone does not move it | partly verified: displacement matches GTA's ragdoll impact, peak rocking speed 10x lower | `cross10-20260930-205847/cross_car_impact.png`, `cross_car_native_impact.png` |
+| Swing into a vehicle | vehicle gets the momentum the ped lost, GTA vehicle physics moves it | host: `APPLY_FORCE_TO_ENTITY` impulse (`msm2host/crossgame.cpp`); GTA alone does not move it | calibrated against GTA's ragdoll impact: peak rocking speed 0.68-1.20 m/s against 0.73-1.02, displacement 0.028-0.045 m against 0.014-0.030 (table below) | `cal11-20261001-002646/impulse_cal.json`, `cross11-20261001-003018/cross_car_impact.png`, `cross_car_native_impact.png` |
 | Land on a car roof | grounded handback; GTA's ped stands on / slides off the car | GTA ped physics | verified | `cross4-20260930-204505/cross_car.csv` frames 3140-3160 |
 | Land on a moving truck | ped rides the truck on GTA physics after the grounded handback | GTA ped physics (no host code) | verified | `cross3-20260930-204121/cross_truck_ride_25.png`, `cross_truck_native_ride_25.png` |
 | Zip to a helicopter | heli keeps flying on GTA heli physics and AI with the ped attached; detach hands back to traversal with the heli's velocity | `ATTACH_ENTITY_TO_ENTITY` / `DETACH_ENTITY` | verified | `host2-20260930-203427/cross_heli_attached.png`, `cross_heli_landed.png` |
