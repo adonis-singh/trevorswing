@@ -15,8 +15,11 @@
   0xf75470, 0xf76cf0, which port-camera currently stubs with an abort) and `ProfileStep` 0x31126d0 (camera
   0xf71740, 0xf71e50). Not ported: SinCosF large-argument path (|x| > 9998, aborts).
 - Limitations: NaN sign/payload not pinned (counted as nan-payload-only); errno and user matherr not modelled.
-- Recorded difftest (task 4b): not started.
-- No lock held.
+- Recorded difftest (task 4b): `harness/hook/specs/testset/math.spec` (19 hooks, max 8-16 calls/frame) and
+  `tests/math/math_rec.cpp` (`difftest(math_rec ...)`; sessions from tests/testset.txt or
+  `MATH_SESSIONS=dev/math-1`) written, not yet committed: waiting to record `data/recordings/dev/math-1`
+  via `data/math/record.sh` (queues for the MSM2 lock, records midtown + high_swings.pad with frame.spec and
+  math.spec, stops, unlocks; log in `data/math/record.log`). Commit spec + test once the dev session passes.
 
 ## Log
 
