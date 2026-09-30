@@ -81,6 +81,9 @@ void CameraStick_Speed(const CameraStickConfig& cfg, const CameraStickCurves& cv
 // mover's source config at mover+0x50, may be null).
 void CameraStick_FovScale(const CameraStickConfig* cfg, float fov, float* x, float* y);
 
+// vf 0xa0 0x3343200: refreshes the stick config copy mv.stick_cfg from cfg (mover vf 0x58 config or mv+0x50):
+// speeds scaled by speed_scale and h_scale, turn accelerations by max(speed_scale, 0.1).
+void FollowCameraMover_RefreshStickConfig(FollowCameraMover& mv, const CameraStickConfig& cfg);
 // vf 0x98 0x3342c50: moves the turn speed (mv.turn_vx/vy, rad/s) toward the target (tx, ty) with TurnAccel
 // (accelerating, mv.turn_acc ramps by TurnAccelAccel) or the rate from 0x33462d0 (slowing down).
 void FollowCameraMover_TurnVel(FollowCameraMover& mv, float tx, float ty, float dt);
