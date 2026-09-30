@@ -1,0 +1,63 @@
+# MSM2 hero skeleton (peter_spiderman, 233 joints, Y up) -> GTA V ped skeleton (player_two, Z up).
+# gta: target bone; msm2: source joint whose world-space rotation change (relative to its bind) the target copies.
+# gta_aim / msm2_aim: joints the bone points at; at rest the target is rotated so that gta->gta_aim is parallel to
+#   msm2->msm2_aim (rest-pose alignment). "-" = no aim; the bone inherits its parent's rest correction.
+# gta_side / msm2_side: optional "a:b" pair giving a second rest-alignment vector (b - a), used for hands and feet.
+# GTA fingers X0..X2 have one segment less than MSM2's A..D: A (metacarpal) is folded into the hand.
+# MSM2 fingers: A = index, B = middle, C = ring, D = pinky. GTA: 0 = thumb, 1 = index, 2 = middle, 3 = ring, 4 = pinky.
+gta	msm2	gta_aim	msm2_aim	gta_side	msm2_side
+SKEL_ROOT	a_body	-	-	-	-
+SKEL_Pelvis	pelvis	-	-	-	-
+SKEL_L_Thigh	LF_upleg	SKEL_L_Calf	LF_loleg	-	-
+SKEL_L_Calf	LF_loleg	SKEL_L_Foot	LF_foot	-	-
+SKEL_L_Foot	LF_foot	SKEL_L_Toe0	LF_ball	-	-
+SKEL_L_Toe0	LF_ball	-	-	-	-
+SKEL_R_Thigh	RT_upleg	SKEL_R_Calf	RT_loleg	-	-
+SKEL_R_Calf	RT_loleg	SKEL_R_Foot	RT_foot	-	-
+SKEL_R_Foot	RT_foot	SKEL_R_Toe0	RT_ball	-	-
+SKEL_R_Toe0	RT_ball	-	-	-	-
+SKEL_Spine_Root	spine	SKEL_Spine0	spine_helper1	-	-
+SKEL_Spine0	spine_helper1	SKEL_Spine1	spine_helper2	-	-
+SKEL_Spine1	spine_helper2	SKEL_Spine2	spine_B_helper1	-	-
+SKEL_Spine2	spine_B_helper1	SKEL_Spine3	chest	-	-
+SKEL_Spine3	chest	SKEL_Neck_1	neck	-	-
+SKEL_Neck_1	neck	SKEL_Head	head	-	-
+SKEL_Head	head	-	-	-	-
+SKEL_L_Clavicle	LF_clavicle	SKEL_L_UpperArm	LF_uparm	-	-
+SKEL_L_UpperArm	LF_uparm	SKEL_L_Forearm	LF_loarm	-	-
+SKEL_L_Forearm	LF_loarm	SKEL_L_Hand	LF_wrist	-	-
+SKEL_L_Hand	LF_wrist	SKEL_L_Finger20	LF_finger_B_B	SKEL_L_Finger10:SKEL_L_Finger40	LF_finger_A_B:LF_finger_D_B
+SKEL_L_Finger00	LF_thumb_A	SKEL_L_Finger01	LF_thumb_B	-	-
+SKEL_L_Finger01	LF_thumb_B	SKEL_L_Finger02	LF_thumb_C	-	-
+SKEL_L_Finger02	LF_thumb_C	-	-	-	-
+SKEL_L_Finger10	LF_finger_A_B	SKEL_L_Finger11	LF_finger_A_C	-	-
+SKEL_L_Finger11	LF_finger_A_C	SKEL_L_Finger12	LF_finger_A_D	-	-
+SKEL_L_Finger12	LF_finger_A_D	-	-	-	-
+SKEL_L_Finger20	LF_finger_B_B	SKEL_L_Finger21	LF_finger_B_C	-	-
+SKEL_L_Finger21	LF_finger_B_C	SKEL_L_Finger22	LF_finger_B_D	-	-
+SKEL_L_Finger22	LF_finger_B_D	-	-	-	-
+SKEL_L_Finger30	LF_finger_C_B	SKEL_L_Finger31	LF_finger_C_C	-	-
+SKEL_L_Finger31	LF_finger_C_C	SKEL_L_Finger32	LF_finger_C_D	-	-
+SKEL_L_Finger32	LF_finger_C_D	-	-	-	-
+SKEL_L_Finger40	LF_finger_D_B	SKEL_L_Finger41	LF_finger_D_C	-	-
+SKEL_L_Finger41	LF_finger_D_C	SKEL_L_Finger42	LF_finger_D_D	-	-
+SKEL_L_Finger42	LF_finger_D_D	-	-	-	-
+SKEL_R_Clavicle	RT_clavicle	SKEL_R_UpperArm	RT_uparm	-	-
+SKEL_R_UpperArm	RT_uparm	SKEL_R_Forearm	RT_loarm	-	-
+SKEL_R_Forearm	RT_loarm	SKEL_R_Hand	RT_wrist	-	-
+SKEL_R_Hand	RT_wrist	SKEL_R_Finger20	RT_finger_B_B	SKEL_R_Finger10:SKEL_R_Finger40	RT_finger_A_B:RT_finger_D_B
+SKEL_R_Finger00	RT_thumb_A	SKEL_R_Finger01	RT_thumb_B	-	-
+SKEL_R_Finger01	RT_thumb_B	SKEL_R_Finger02	RT_thumb_C	-	-
+SKEL_R_Finger02	RT_thumb_C	-	-	-	-
+SKEL_R_Finger10	RT_finger_A_B	SKEL_R_Finger11	RT_finger_A_C	-	-
+SKEL_R_Finger11	RT_finger_A_C	SKEL_R_Finger12	RT_finger_A_D	-	-
+SKEL_R_Finger12	RT_finger_A_D	-	-	-	-
+SKEL_R_Finger20	RT_finger_B_B	SKEL_R_Finger21	RT_finger_B_C	-	-
+SKEL_R_Finger21	RT_finger_B_C	SKEL_R_Finger22	RT_finger_B_D	-	-
+SKEL_R_Finger22	RT_finger_B_D	-	-	-	-
+SKEL_R_Finger30	RT_finger_C_B	SKEL_R_Finger31	RT_finger_C_C	-	-
+SKEL_R_Finger31	RT_finger_C_C	SKEL_R_Finger32	RT_finger_C_D	-	-
+SKEL_R_Finger32	RT_finger_C_D	-	-	-	-
+SKEL_R_Finger40	RT_finger_D_B	SKEL_R_Finger41	RT_finger_D_C	-	-
+SKEL_R_Finger41	RT_finger_D_C	SKEL_R_Finger42	RT_finger_D_D	-	-
+SKEL_R_Finger42	RT_finger_D_D	-	-	-	-

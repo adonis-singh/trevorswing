@@ -10,6 +10,8 @@ using CodeWalker.GameFiles;
 //   ycdtool export <gta_dir> <dict> <out_dir>       <dict>.ycd (re-saved RSC7 resource) + <dict>.ycd.xml
 //   ycdtool import <in.ycd.xml> <out.ycd>           XML -> resource
 //   ycdtool info   <file.ycd>                       clips of a loose .ycd
+//   ycdtool xml    <file.ycd> <out.xml>             loose .ycd -> XML
+//   ycdtool find / extract / skeleton               see Main
 //   ycdtool rpf    <out.rpf> <OPEN|NONE|NG> <archive_path>=<file> ...   new RPF; archive_path may contain '/'
 //   ycdtool add    <gta_dir> <rpf rel. to gta_dir> <nested rpf inside it | .> <file>...   writes into the game RPF
 static class Program
@@ -109,6 +111,16 @@ static class Program
                 y.Load(ResourceBuilder.Decompress(data), entry);
                 Console.WriteLine($"version={entry.Version}");
                 Print(y);
+                return 0;
+            }
+            case "xml":
+            {
+                var data = File.ReadAllBytes(a[1]);
+                var entry = RpfFile.CreateResourceFileEntry(ref data, 0);
+                var y = new YcdFile();
+                y.Load(ResourceBuilder.Decompress(data), entry);
+                File.WriteAllText(a[2], YcdXml.GetXml(y));
+                Console.WriteLine($"wrote {a[2]}");
                 return 0;
             }
             case "find":
