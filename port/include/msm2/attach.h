@@ -176,7 +176,7 @@ struct Hunter {
   uint8_t syncHunt;                       // +0xfbc5
   uint8_t flagC6;                         // +0xfbc6
   uint8_t stickReversed;                  // +0xfbc7
-  uint8_t falling;                        // +0xfbc8
+  uint8_t dive;                           // +0xfbc8 selects the Dive angle and line-length parameters
   uint8_t fastFall;                       // +0xfbc9
   uint8_t disabled;                       // +0xfbca
   uint8_t _fbcb;
