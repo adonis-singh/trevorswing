@@ -15,12 +15,15 @@ namespace {
 constexpr float kFallVz = -1.0f;
 constexpr int kScreamFrames = 11;
 constexpr float kScreamHeight = 8.0f;  // Trevor's player threshold (CPlayerInfo, measured 8.0 in every run)
-constexpr int kPainFalling = 1;
+// GTA's pain code turns pain type 1 into Say(context, "SPEECH_PARAMS_FORCE", Trevor's pain voice) with the context
+// picked from the drop below the root. The host makes that call itself: GTA's skydive state (parachute state 0,
+// from drops of about 18 m and more, kept through the traversal) cuts a PLAY_PAIN(ped, 1) scream after one frame
+// and neither CLEAR_PED_TASKS nor CLEAR_PED_TASKS_IMMEDIATELY leaves it (pain1, gta/NOTES.md).
+constexpr const char* kPainVoice = "WAVELOAD_PAIN_TREVOR";
+constexpr float kSuperDrop = 15.0f;
 constexpr float kGruntDrop = 2.7f;
 constexpr int kGruntFrames = 2;
 constexpr int kPainLanding = 31;
-// GTA's speech entity processes a pain request one frame after it is queued; the block waits that long.
-constexpr int kRequestFrames = 2;
 constexpr float kNearMissRange = 8.0f;
 constexpr float kNearMissGap = 1.0f;
 constexpr float kNearMissSpeed = 20.0f;
@@ -41,7 +44,15 @@ void Voice::blockPain(int ped, bool block) {
 }
 
 void Voice::frame(int ped, const VoiceFrame& f) {
-    ++requestAge_;
+    if (f.line && !onLine_ && f.traversal) {
+        if (fired_) {
+            AUDIO::STOP_CURRENT_PLAYING_SPEECH(ped);
+            ++stops;
+            last_ = "stop_attach";
+        }
+        blockPain(ped, true);
+    }
+    onLine_ = f.line;
     if (f.landed && f.traversal && startZ_ - f.z >= kGruntDrop) gruntIn_ = kGruntFrames;
     bool fall = f.airborne && !f.line;
     if (!fall) {
@@ -56,40 +67,29 @@ void Voice::frame(int ped, const VoiceFrame& f) {
         startZ_ = f.z;  // rising or at the top: the drop counts from here
     }
     if (fall && !fired_ && fallFrames_ >= kScreamFrames && f.heightAbove > kScreamHeight) {
-        if (f.traversal) {
-            blockPain(ped, false);
-            AUDIO::PLAY_PAIN(ped, kPainFalling, 0, 0);
-            requestAge_ = 0;
-            ++screams;
-            last_ = "scream";
-            fired_ = true;
-        } else {
+        if (!f.traversal) {
             fired_ = !f.skydive;
+        } else {
+            const char* line = f.heightAbove >= kSuperDrop ? "SUPER_HIGH_FALL" : "HIGH_FALL";
+            AUDIO::PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE(ped, line, kPainVoice, "SPEECH_PARAMS_FORCE", false);
+            ++screams;
+            last_ = line;
+            fired_ = true;
         }
     }
-    if (f.line && !onLine_ && f.traversal) {
-        if (painPlaying(ped)) {
-            AUDIO::STOP_CURRENT_PLAYING_SPEECH(ped);
-            ++stops;
-            last_ = "stop_attach";
-        }
-        blockPain(ped, true);
-    }
-    onLine_ = f.line;
-    if (f.traversal && !painBlocked_ && requestAge_ > kRequestFrames && !painPlaying(ped)) blockPain(ped, true);
+    if (f.traversal && !painBlocked_ && !painPlaying(ped)) blockPain(ped, true);
     idle(ped);
 }
 
 void Voice::idle(int ped) {
     if (gruntIn_ < 0 || gruntIn_-- > 0) return;
-    if (painPlaying(ped)) AUDIO::STOP_CURRENT_PLAYING_SPEECH(ped);
+    AUDIO::STOP_CURRENT_PLAYING_SPEECH(ped);
     AUDIO::PLAY_PAIN(ped, kPainLanding, 0, 0);
     ++grunts;
     last_ = "grunt";
 }
 
 void Voice::entered(int ped) {
-    requestAge_ = kRequestFrames + 1;
     if (!painPlaying(ped)) blockPain(ped, true);
 }
 

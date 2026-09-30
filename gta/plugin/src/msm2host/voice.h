@@ -2,8 +2,8 @@
 // triggered under the conditions GTA triggers them and cut the way GTA cuts them. The rules are GTA's code paths
 // (docs/re-gta/speech.md, gta-re):
 // - scream: GTA's fall task requests pain type 1 kScreamFrames frames after vz passes -1 m/s while the root is more
-//   than kScreamHeight above the ground; GTA picks HIGH_FALL (drop 3-15 m) or SUPER_HIGH_FALL (15 m or more, or no
-//   ground) itself; one scream per fall;
+//   than kScreamHeight above the ground; the pain code says HIGH_FALL (drop 3-15 m) or SUPER_HIGH_FALL (15 m or
+//   more) in Trevor's pain voice; one scream per fall;
 // - landing from kGruntDrop or more: pain type 31 (MELEE_SMALL_GRUNT) 2-9 frames after touchdown, with an interrupt
 //   flag that ends the scream (PLAY_PAIN leaves it at 0, so the host stops the scream first);
 // - web attach: GTA has no such event; the host stops the scream as the landing interrupt does;
@@ -12,9 +12,10 @@
 // One fall tracker spans GTA's fall, the mode switch and the traversal's fall. In GTA mode GTA speaks itself (the
 // ragdoll hold does not touch the fall task) and the tracker only follows, so a traversal entered mid-fall does not
 // scream twice. GTA's skydive (drops from rest of about 18 m and more) has no scream.
-// GTA's pain audio is off from traversal entry to exit except while the host's scream plays: GTA's fall task keeps
-// re-requesting the scream after a web attach stops it (voice4 legion_short), and once a scream started its impact
-// watcher says DEATH_HIGH_SHORT about 1 s after Trevor stops falling without a landing.
+// GTA's pain audio is off from traversal entry (or the end of a GTA scream playing then) to exit: GTA's fall task
+// keeps requesting its own scream during traversal (voice4 legion_short replayed it after the attach cut), and
+// once a scream started its impact watcher says DEATH_HIGH_SHORT about 1 s after Trevor stops falling without a
+// landing.
 #pragma once
 #include <map>
 #include <string>
@@ -53,7 +54,7 @@ public:
 private:
     void blockPain(int ped, bool block);
 
-    int fallFrames_ = -1, gruntIn_ = -1, requestAge_ = 0;
+    int fallFrames_ = -1, gruntIn_ = -1;
     bool fired_ = false, onLine_ = false, painBlocked_ = false;
     float startZ_ = 0;
     struct Pass {
