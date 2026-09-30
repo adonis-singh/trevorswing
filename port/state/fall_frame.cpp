@@ -98,7 +98,7 @@ void FallFrameA(AirDriver& d, float dt, const float& airTime, uint8_t& camFlag, 
     env.CameraPitchLimits(block);
     d.pitchSet = 1;
   }
-  sf v = FallProcessorVf28(p);
+  sf v = env.ProcessorVf28();
   if (d.diveEntered || (env.TimeInState() > 1.0f && v > sf(1.0f))) {
     if (!d.f3b5) camFlag = 1;
   }

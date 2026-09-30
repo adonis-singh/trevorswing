@@ -245,6 +245,7 @@ struct FallFrameEnv {
   virtual bool HasSlotted() = 0;                 // [cache+0x180]
   virtual void Slotted(float amount) = 0;        // 0x10ece70([cache+0x180], amount, 10, "Dive")
   virtual void CameraPitchLimits(const uint8_t block[0x38]) = 0;  // 0x10616d0([cache+0x108], block, 1)
+  virtual float ProcessorVf28() = 0;             // processor vtable +0xe0 (Fall: FallProcessorVf28)
 };
 
 // Batches A (0x12d4640) and B (0x12d48a0, body JumpLocalUpdate) run an instance when BatchRuns, with
