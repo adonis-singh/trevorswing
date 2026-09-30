@@ -20,12 +20,14 @@ float F(uint32_t b) { return __builtin_bit_cast(float, b); }
 uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
 
 constexpr uint32_t kFallVt = 0x5454e08;
-// HeroStateJumpLocal children seen in the air: Jump, Fall, JumpOverLedge, SwingJump, WallRunTopCrest. All
-// share the stub slots +0xc8 (0x1221520: false), +0xf8 (0x1221540: no-op), +0x130 (0x12eac10: 4),
-// +0x200/+0x210/+0x218/+0x220 (true); Fall overrides +0xe0, +0x100, +0x110, +0x128.
-const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90};
+constexpr uint32_t kDismountVt = 0x5455e50;
+// HeroStateJumpLocal children seen in the air: Jump, Fall, JumpOverLedge, SwingJump, WallRunTopCrest,
+// JumpDismount. All share the stub slots +0xc8 (0x1221520: false), +0xf8 (0x1221540: no-op), +0x130
+// (0x12eac10: 4), +0x200/+0x210/+0x218/+0x220 (true); Fall overrides +0xe0, +0x100, +0x110, +0x128;
+// JumpDismount (0x3a8 bytes) overrides +0x130 (0x12e0470: 12) and +0x200 (0x12e03e0, hooked).
+const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt};
 // Their processors share vf28 0x12dce10.
-const std::set<uint32_t> kProcVts = {0x5446ac8, 0x5454c48, 0x5457660, 0x5462b00, 0x546d9e0};
+const std::set<uint32_t> kProcVts = {0x5446ac8, 0x5454c48, 0x5457660, 0x5462b00, 0x546d9e0, 0x5455ca8};
 
 struct Driver {
   JumpLocal d;
@@ -38,7 +40,7 @@ struct RecordedEnv final : AirExitEnv {
   ts::Checker& chk;
   Driver& drv;
   uint64_t img, drvAddr, actorAddr, tmAddr;
-  bool fall;
+  bool fall, dismount;
   size_t size;  // driver class size
   size_t cur = 0;
   bool desync = false;
@@ -66,7 +68,8 @@ struct RecordedEnv final : AirExitEnv {
       std::abort();
     }
     fall = vt == kFallVt;
-    size = fall ? 0x3c0 : 0x3a0;
+    dismount = vt == kDismountVt;
+    size = fall ? 0x3c0 : dismount ? 0x3a8 : 0x3a0;
     clk = st::load<ActorClock>(c.pre_dump("actor"), 0x90);
     gtime = st::load<double>(c.pre_dump("clock"));
     xf = st::load<Mat4>(c.pre_dump("xform"));
@@ -230,8 +233,14 @@ struct RecordedEnv final : AirExitEnv {
   bool Vf34() override { return vfb(34, true); }
   bool Vf35() override { return vfb(35); }
   bool Vf36() override { return vfb(36); }
-  uint32_t Vf38() override { return 4; }
-  bool Vf64() override { return true; }
+  uint32_t Vf38() override { return dismount ? 12 : 4; }
+  bool Vf64() override {
+    if (!dismount) return true;
+    auto k = take("JumpDismountLocal_vf64");
+    if (!k) return false;
+    arg(k, k->pre_regs().rcx, drvAddr, "this");
+    return al(k);
+  }
   bool Vf66() override { return true; }
   bool Vf67() override { return true; }
   bool Vf68() override { return true; }
