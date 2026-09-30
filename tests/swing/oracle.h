@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "msm2/swing.h"
 #include "pe.h"
 #include "physics_case.h"
 
@@ -49,5 +50,25 @@ QueryReplay& query_replay();
 
 // Rebases a game pointer stored in a dump: a pointer into the game's tracker becomes the same offset in ours.
 uint64_t rebase_trk(const PhysicsCase& c, uint64_t game_ptr, const PhysicsWorld& w);
+
+// Impact messages (ContactDamp) posted by the original since the last run_original_physics: {value, +0x138}.
+std::vector<std::array<float, 2>> original_impacts();
+
+// World for the port: answers from the same replay queues as the original's stubs; impacts are logged.
+struct ReplayWorld : msm2::SwingWorld {
+  std::vector<std::array<float, 2>> impacts;
+  bool FloorPoint(const msm2::Vec3& a, msm2::Vec3* hit) override;
+  float GroundHeight(const msm2::Vec3& p) override;
+  msm2::Vec3 PlatformVelocity(const msm2::Vec3& p0, const msm2::Vec3& v) override;
+  msm2::Vec3 PlatformDisplacement(const msm2::Vec3& p0, const msm2::Vec3& disp) override;
+  float CameraTurn() override;
+  void Impact(float value, float f138) override { impacts.push_back({value, f138}); }
+};
+
+// 0x29ba810 / 0x28a5340 actor clock of a recorded case.
+double actor_clock(const PhysicsCase& c);
+
+// Port environment over the fake game objects of the loaded case.
+msm2::SwingEnv physics_env(const PhysicsCase& c, PhysicsWorld& w, msm2::SwingWorld* world);
 
 }  // namespace ts

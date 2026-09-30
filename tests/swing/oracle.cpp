@@ -19,7 +19,14 @@ constexpr uint64_t kPhysics = 0x1334640, kFloorPoint = 0xf0baa0, kGroundHeight =
                    kProcessor = 0x119f3f0, kNow = 0xc10e6e0;
 
 QueryReplay g_replay;
-uint8_t g_msg[0x400];
+
+// Messages handed out by stub_sendmsg since the last run_original_physics, with the value argument.
+struct Msg {
+  alignas(16) uint8_t buf[0x400];
+  float value;
+};
+std::vector<Msg> g_msgs(64);
+size_t g_nmsg = 0;
 
 #define MS __attribute__((ms_abi))
 
@@ -58,7 +65,18 @@ MS float stub_cam(void*) {
   return r.c->cam[r.cam++];
 }
 
-MS void* stub_sendmsg(void*, uint32_t, uint32_t, void*) { std::memset(g_msg, 0, sizeof g_msg); return g_msg; }
+// 0x2a3eea0(queue, hash, actor id, 0, 0, 0, 0, 0, 1, value, value, 0, 0) -> message
+MS void* stub_sendmsg(void*, uint32_t hash, uint32_t, uint32_t, uint32_t, uint8_t, uint64_t, uint32_t, uint8_t,
+                      float value, float value2, uint64_t, uint64_t) {
+  if (hash != 0xb63ed3a3u || std::memcmp(&value, &value2, 4) != 0 || g_nmsg == g_msgs.size()) {
+    std::fprintf(stderr, "oracle: unexpected message 0x%08x\n", hash);
+    std::abort();
+  }
+  Msg& m = g_msgs[g_nmsg++];
+  std::memset(m.buf, 0, sizeof m.buf);
+  m.value = value;
+  return m.buf;
+}
 MS uint32_t* stub_actorid(void*, uint32_t* out) { *out = 0; return out; }
 MS void* stub_processor(void*) { return physics_world().proc; }
 
@@ -163,6 +181,7 @@ PhysicsResult run_original_physics(const PhysicsCase& c) {
   o.exe.ref<double>(kNow) = c.now;
   o.exe.ref<uint8_t>(0xb220200) = c.swflag;
   g_replay.reset(&c);
+  g_nmsg = 0;
   alignas(16) float disp[4] = {};
   o.fn<void(MS*)(void*, float*, float)>(kPhysics)(w.drv, disp, c.dt);
   PhysicsResult r;
@@ -172,6 +191,45 @@ PhysicsResult run_original_physics(const PhysicsCase& c) {
   std::memcpy(&r.trk76c, w.trk + 0x76c, 4);
   r.query_errors = g_replay.errors + g_replay.leftover();
   return r;
+}
+
+std::vector<std::array<float, 2>> original_impacts() {
+  std::vector<std::array<float, 2>> v;
+  for (size_t i = 0; i < g_nmsg; ++i) {
+    float f138;
+    std::memcpy(&f138, g_msgs[i].buf + 0x138, 4);
+    v.push_back({g_msgs[i].value, f138});
+  }
+  return v;
+}
+
+bool ReplayWorld::FloorPoint(const msm2::Vec3& a, msm2::Vec3* hit) { return stub_floorpoint(&a.x, &hit->x, 1, nullptr); }
+float ReplayWorld::GroundHeight(const msm2::Vec3& p) { return stub_groundheight(&p.x); }
+msm2::Vec3 ReplayWorld::PlatformVelocity(const msm2::Vec3& p0, const msm2::Vec3& v) {
+  msm2::Vec3 out;
+  stub_platvel(&out.x, nullptr, &p0.x, &v.x);
+  return out;
+}
+msm2::Vec3 ReplayWorld::PlatformDisplacement(const msm2::Vec3& p0, const msm2::Vec3& disp) {
+  msm2::Vec3 out;
+  stub_platdisp(&out.x, nullptr, &p0.x, &disp.x);
+  return out;
+}
+float ReplayWorld::CameraTurn() { return stub_cam(nullptr); }
+
+double actor_clock(const PhysicsCase& c) {
+  return (c.now - at<double>(c.actor, 0x98)) * (double)at<float>(c.actor, 0x90) + at<double>(c.actor, 0xa0);
+}
+
+msm2::SwingEnv physics_env(const PhysicsCase& c, PhysicsWorld& w, msm2::SwingWorld* world) {
+  return {world,
+          reinterpret_cast<msm2::TraversalTracker*>(w.trk),
+          reinterpret_cast<const msm2::HeroSwingConfig*>(c.swflag ? w.swcfg1 : w.swcfg0),
+          reinterpret_cast<const msm2::MoverStandard*>(w.mover),
+          reinterpret_cast<msm2::SwingCameraHint*>(w.camera + 0x14c),
+          reinterpret_cast<msm2::SwingProcessor*>(w.proc),
+          c.plat != 0,
+          actor_clock(c)};
 }
 
 }  // namespace ts
