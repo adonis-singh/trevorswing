@@ -101,6 +101,12 @@ static_assert(offsetof(WebZipProc, rezip_count) == 0x130 && offsetof(WebZipProc,
               offsetof(WebZipProc, rise) == 0x1ac && offsetof(WebZipProc, b1b0) == 0x1b0 &&
               offsetof(WebZipProc, anim_align) == 0x1bc && sizeof(WebZipProc) == 0x1c0);
 
+// Processor OnEnter 0x1390520, the part that feeds the motion: flags and fields from the transition data
+// (0x100 bytes as passed), the XZ direction to the target, attach points (0x13928e0), the mover up vector
+// (MoverStandard +0x600) and the entry velocity (MoverStandard vf16 with platform excluded). Animation
+// selection (vf20), anim_time and the input lock are not ported; SetDuration and SetupMotion follow.
+void ProcEnter(WebZipProc& p, const uint8_t* td, const Mat4& hero, const Vec3& mover_up, const Vec3& mover_vel);
+
 // Ground clamp inputs of the per-frame motion: MoverStandard +0x460 (flag) and +0x398 (height), hero
 // position y. Absent when the hero has no MoverStandard.
 struct GroundClamp {
