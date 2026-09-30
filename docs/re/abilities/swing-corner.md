@@ -1,6 +1,8 @@
 # Swing corner (corner tether)
 
-Status: located. Static only; no recording yet. Spec: `re/specs/abilities/swing_corner.spec`.
+Status: driver ported (`port/abilities/swing_corner.cpp`: OnEnter, update with the SwingCornerCollision path
+queries, motion, CheckTransitions and the exit jump), difftest `abilities_swing_corner`; entry 0x111a870 not
+ported. Spec: `harness/hook/specs/testset/abilities_swing_corner.spec`. Log: `docs/log/re-traversal.md`.
 
 "Swing corner" and "corner tether" are the same ability: the hero webs a building corner and pivots
 around it at speed. Player text (localization): hold Dodge and push the stick toward the building while

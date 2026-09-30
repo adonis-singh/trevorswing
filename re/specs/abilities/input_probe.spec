@@ -1,7 +1,7 @@
 # Dev-only: action button queries, to map action hashes to input slot indices.
 # 0x1056910(input, hash, pressedOnly): blocked list input+0x27ec (count +0x27fc), hash map input+0x48
 # (keys [map], capacity +0x14, values [map+8] stride +0x1c, value -> u32 slot), flags input+0xa40+slot*0x78.
-# Merge with slingshot.spec (sl_charge is the parent of the two queries per charge frame).
+# Merge with harness/hook/specs/testset/abilities_slingshot.spec (sl_charge is the parent of the two queries).
 
 hook in_down 1056910
   pre  regs

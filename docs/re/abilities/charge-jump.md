@@ -1,7 +1,8 @@
 # Charged jump
 
-Status: located (charge build-up, full test, launch transition); the per-charge launch arc is the normal
-HeroStateJump motion with ChargeJump data. Spec: `re/specs/abilities/charge_jump.spec`.
+Status: charge build-up 0xf34cb0 and IsChargeReady 0xf30f00 ported (`port/abilities/charge_jump.cpp`), difftest
+`abilities_charge_jump`; the launch (TransitionGroundJump 0x110f620) not ported yet. The per-charge launch arc
+is the normal HeroStateJump motion with ChargeJump data. Spec: `harness/hook/specs/testset/abilities_charge_jump.spec`.
 
 Player text: hold Swing + Jump and release (standing), or hold and release Jump while sprinting.
 

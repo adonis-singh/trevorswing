@@ -18,7 +18,7 @@ hook ge_air_motion 12f0380
   post mover  [[@rcx+0x128]+0xf8] 0x460
 
 # Shared air CheckTransitions; rax = transitioned.
-hook ge_air_check 12e8950
+hook HeroStateJumpLocal_CheckTransitions 12e8950
   pre  this   rcx 0x3c0
   post regs
 

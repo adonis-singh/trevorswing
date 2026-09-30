@@ -2,7 +2,7 @@
 # Drive: sprint at a building and hold the wall-run input; also swing into a wall.
 
 # TransitionWallRun(HTM, flags edx, ...).
-hook wr_tm 1127070
+hook TM_TransitionWallRun 1127070
   pre  regs
   pre  tm     rcx+0x780 0x3a0
   pre  mover  [[rcx+0x658]+0xf8] 0x460

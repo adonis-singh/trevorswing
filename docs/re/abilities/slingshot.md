@@ -1,6 +1,8 @@
 # Slingshot (charged web catapult)
 
-Status: located. Static only. Spec: `re/specs/abilities/slingshot.spec`.
+Status: charge, CheckTransitions and launch ported (`port/abilities/slingshot.cpp`), difftest
+`abilities_slingshot`; aim steering 0x1312420, OnEnter and the entry TM not ported. Spec:
+`harness/hook/specs/testset/abilities_slingshot.spec`. Log: `docs/log/re-traversal.md`.
 
 The hero plants two web lines on the ground, pulls back while charging, and is launched forward. Player
 text: hold Aim + Jump on the ground, release to launch. Gated by the SlingshotLaunch skill.

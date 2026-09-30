@@ -6,7 +6,7 @@ hook ww_input 1138ee0
   pre  regs
   post regs
   max_calls_per_frame 4
-hook ww_tm 1120960
+hook fn_1120960 1120960
   pre  regs
   pre  tm     rcx+0xae0 0x10
   post regs

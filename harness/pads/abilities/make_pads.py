@@ -68,6 +68,26 @@ def ground():
     p.write("ground")
 
 
+def testset_ground():
+    p = street(Pad("Test set session abilities_ground. Miles (save midtown): down to the street (as low_swings),\n"
+                   "two standing charge jumps (hold RT, add A, release), three slingshots (hold LT, add A, release A)\n"
+                   "with camera turns between them, then six street swing cycles with corner attempts (B held\n"
+                   "with the stick sideways while swinging).", bias=0))
+    for _ in range(2):
+        p.hold(20, rt=255).hold(90, "A", rt=255).hold(4, rt=255).hold(260)
+    for i in range(3):
+        p.hold(30, lt=255).hold(90, "A", lt=255).hold(10, lt=255).hold(300)
+        p.hold(72, rx=F if i % 2 == 0 else -F).hold(10)
+    for i in range(6):
+        side = F if i % 2 == 0 else -F
+        p.tap("A", ly=0).air(10).swing(30)
+        for _ in range(3):
+            p.hold(30, "B", rt=255, lx=side, ly=F // 3).swing(10)
+        p.air(40).hold(40).hold(72, rx=F if i % 2 == 0 else -F).hold(10)
+    p.hold(30)
+    p.write("abilities_ground")
+
+
 def corners():
     p = Pad("Peter (save peter_tower): the test set's corners_turns route (hard left/right steering), with\n"
             "corner attempts (B held with the stick sideways, swing trigger still held) at the end of each\n"
@@ -86,4 +106,5 @@ def corners():
 if __name__ == "__main__":
     explore()
     ground()
+    testset_ground()
     corners()
