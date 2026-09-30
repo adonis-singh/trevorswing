@@ -81,21 +81,44 @@ struct WatchHit {
     uint64_t rip;
     uint64_t count;
     DWORD tid;
-    uint64_t value;  // 8 bytes at the watched address after the last hit
+    uint64_t value;      // 8 bytes at the watched address after the last hit
+    uint64_t callers[4];  // return addresses of the first hit, unwound from the exception context
 };
 static WatchHit g_hits[64];
 static LONG g_nhits;  // guarded by g_watch_cs
 static volatile uint64_t g_watch_addr;
+static volatile LONG g_armed;
+
+static void unwind_callers(const CONTEXT* c, uint64_t out[4]) {
+    CONTEXT ctx = *c;
+    for (int i = 0; i < 4; i++) {
+        uint64_t base;
+        RUNTIME_FUNCTION* f = RtlLookupFunctionEntry(ctx.Rip, &base, nullptr);
+        if (!f) {
+            ctx.Rip = *(uint64_t*)ctx.Rsp;
+            ctx.Rsp += 8;
+        } else {
+            void* handler_data;
+            uint64_t frame;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, ctx.Rip, f, &ctx, &handler_data, &frame, nullptr);
+        }
+        out[i] = ctx.Rip;
+    }
+}
 static CRITICAL_SECTION g_watch_cs;
 
 static LONG CALLBACK watch_veh(EXCEPTION_POINTERS* ep) {
-    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(ep->ContextRecord->Dr6 & 1))
-        return EXCEPTION_CONTINUE_SEARCH;
+    // Wine does not always report Dr6, so every single-step while a watch is armed counts as a hit.
+    if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !g_armed) return EXCEPTION_CONTINUE_SEARCH;
     uint64_t rip = (uint64_t)ep->ExceptionRecord->ExceptionAddress;
     EnterCriticalSection(&g_watch_cs);
     int i = 0;
     while (i < g_nhits && g_hits[i].rip != rip) i++;
-    if (i == g_nhits && i < 64) g_hits[g_nhits++] = {rip, 0, GetCurrentThreadId(), 0};
+    if (i == g_nhits && i < 64) {
+        g_hits[i] = {rip, 0, GetCurrentThreadId(), 0, {}};
+        unwind_callers(ep->ContextRecord, g_hits[i].callers);
+        g_nhits++;
+    }
     if (i < 64) {
         g_hits[i].count++;
         g_hits[i].value = *(volatile uint64_t*)g_watch_addr;
@@ -145,18 +168,25 @@ std::string watch_writes(const std::string& expr, uint32_t len, uint32_t ms, boo
     g_nhits = 0;
     g_watch_addr = a;
     uint64_t dr7 = 1 | (uint64_t)(reads ? 3 : 1) << 16 | lenbits << 18;
+    g_armed = 1;
     int n = set_dr0_all(a, dr7);
     Sleep(ms);
     set_dr0_all(0, 0);
+    Sleep(100);  // traps already raised on other threads are still dispatched to watch_veh
+    g_armed = 0;
     std::string r = "ok addr=" + std::to_string(a) + " threads=" + std::to_string(n) + " hits=";
     char buf[96];
+    auto fmt = [&](uint64_t a) {
+        bool img = a >= g_image_base && a < g_image_base + g_image_size;
+        snprintf(buf, sizeof buf, "%s%llx", img ? "" : "abs:", (unsigned long long)(img ? a - g_image_base : a));
+        return std::string(buf);
+    };
     for (int i = 0; i < g_nhits; i++) {
-        uint64_t rip = g_hits[i].rip;
-        bool img = rip >= g_image_base && rip < g_image_base + g_image_size;
-        snprintf(buf, sizeof buf, "%s%s%llx:%llu:t%lu:%016llx", i ? "," : "", img ? "rva " : "abs ",
-                 (unsigned long long)(img ? rip - g_image_base : rip), (unsigned long long)g_hits[i].count,
-                 g_hits[i].tid, (unsigned long long)g_hits[i].value);
+        const WatchHit& h = g_hits[i];
+        r += (i ? "," : "") + fmt(h.rip) + ":" + std::to_string(h.count) + ":t" + std::to_string(h.tid) + ":";
+        snprintf(buf, sizeof buf, "%016llx", (unsigned long long)h.value);
         r += buf;
+        r += ":<" + fmt(h.callers[0]) + "<" + fmt(h.callers[1]) + "<" + fmt(h.callers[2]) + "<" + fmt(h.callers[3]);
     }
     log("watch %s len %u %u ms: %s", expr.c_str(), len, ms, r.c_str());
     return r;

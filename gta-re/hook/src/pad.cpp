@@ -119,6 +119,9 @@ void pad_on_frame(uint64_t frame) {
 
 void pad_install() {
     InitializeCriticalSection(&g_cs);
+    // GTA stops polling a pad index that reported "not connected" at startup, so pad 0 is ours (neutral) from the
+    // first poll; 'pad off' passes through to Wine's XInput.
+    g_enabled = true;
     HMODULE x = GetModuleHandleW(L"C:\\windows\\system32\\xinput1_4.dll");
     if (!x) fatal("system xinput1_4.dll is not loaded");
     void* target = (void*)GetProcAddress(x, "XInputGetState");
