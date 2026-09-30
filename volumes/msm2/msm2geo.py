@@ -7,11 +7,11 @@ Zone (DAT1 inside a .zone asset):
   0x06ABCAB2  instance records, variable size, walked by the size at +124 (low 24 bits; bit 31 = flag). Records of type 0, 4, 5
               start 8-byte aligned (relative to the section), types 1..3 are packed (type 1 has odd sizes):
                 +0   f32[4][4] row-vector world matrix (rows 0..2 carry scale), Y up
-                +92  u32: top byte = record type, low 16 bits = model table index
-                +64  (type 0) f32 local AABB center[3], radius, half_extents[3]
+                +92  u32: top byte = record type; type 5: low 16 bits = model table index
+                +64  (type 0) f32 model AABB center[3], radius, half_extents[3] (equals the model's built AABB)
+                +272 (type 0) u16 model table index
               types 0 and 5 are model instances; 1 = lights, 2 = decal/volume boxes, 3 = decals with material paths,
-              4 = vehicles. Some type-0 records index past the model table (zone-built pieces, e.g. glass panes);
-              their geometry is taken as the record's local AABB
+              4 = vehicles
 Model (.model, DAT1):
   0x78D9CBDE  mesh entries, 128 bytes: +0 index count, +4 vertex count, +12 index byte offset in the mesh block,
               +24 f32 position scale, +84 global vertex base, +88 mesh block byte offset in 0xF4EA9E18,
@@ -52,7 +52,7 @@ def tile_zone(tile):
 
 
 def zone_instances(z):
-    """(model_ids (M,), instances: list of (model index, 4x4 row-vector matrix, record type, local AABB or None))."""
+    """(model_ids (M,), instances: list of (model index, 4x4 row-vector matrix, record type))."""
     _, secs = read_dat1_sections(z)
     if S_INSTANCES not in secs:
         return np.zeros(0, np.uint64), []
@@ -69,8 +69,9 @@ def zone_instances(z):
         assert size > 0 and struct.unpack_from("<f", z, p + 60)[0] == 1.0, (p - o, hex(size))
         if typ in (0, 5):
             m = np.frombuffer(z, "<f4", 16, p).reshape(4, 4).astype(np.float64)
-            box = np.frombuffer(z, "<f4", 7, p + 64).astype(np.float64) if typ == 0 else None
-            out.append((ref & 0xFFFF, m, typ, box))
+            mi = struct.unpack_from("<H", z, p + 272)[0] if typ == 0 else ref & 0xFFFF
+            assert mi < len(model_ids), (p - o, mi)
+            out.append((mi, m, typ))
         p += size
         if p < o + s and (p - o) % 8 and not (p + 128 <= o + s and struct.unpack_from("<f", z, p + 60)[0] == 1.0
                                 and struct.unpack_from("<I", z, p + 92)[0] >> 24 in (1, 2, 3)):
@@ -84,7 +85,7 @@ def model_name(asset_id):
     d = dag()
     if not hasattr(model_name, "_ids"):
         model_name._ids = {crc64_path(n): n for n in d.names if n.endswith(".model")}
-    return model_name._ids[asset_id]
+    return model_name._ids.get(asset_id, f"0x{asset_id:016x}")
 
 
 @lru_cache(maxsize=4096)
@@ -118,34 +119,22 @@ def model_mesh(asset_id):
     return V, T, center, half
 
 
-BOX_T = np.array([[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4],
-                  [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]])
-
-
-def box_mesh(center, half):
-    s = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], np.float64)
-    return center + s * half, BOX_T.copy()
-
-
 def tile_geometry(tile):
-    """World-space LOD0 triangles of all model instances in a tile's ground zone: V, T, per-triangle instance id,
+    """World-space LOD0 triangles of all shipped model instances in a tile's ground zone: V, T, per-triangle instance id,
     and the instance list [(model name, matrix)]."""
     z = tile_zone(tile)
     mids, inst = zone_instances(z)
     Vs, Ts, Is, info, n = [], [], [], [], 0
-    for k, (mi, m, typ, box) in enumerate(inst):
-        if mi < len(mids):
-            name = model_name(int(mids[mi]))
-            if name.endswith(DECAL_MODELS):
-                continue
-            V, T, _, _ = model_mesh(int(mids[mi]))
-        else:
-            V, T = box_mesh(box[:3], box[4:7])
-            name = f"<zone-built {mi}>"
+    t = toc()
+    for mi, m, typ in inst:
+        name = model_name(int(mids[mi]))
+        if name.endswith(DECAL_MODELS) or not t.find(int(mids[mi])):  # a few referenced models are not shipped
+            continue
+        V, T, _, _ = model_mesh(int(mids[mi]))
         W = np.c_[V, np.ones(len(V))] @ m
         Vs.append(W[:, :3])
         Ts.append(T + n)
-        Is.append(np.full(len(T), k, np.int32))
+        Is.append(np.full(len(T), len(info), np.int32))
         info.append((name, m))
         n += len(V)
     return np.concatenate(Vs), np.concatenate(Ts), np.concatenate(Is), info
