@@ -2,44 +2,48 @@
 
 ## Handoff
 
-State (2026-09-30, 20:10):
-- Ported and bit-exact (see the results tables below):
-  - SwingCam FOV 0xf75120, X 0xf76160, Y 0xf76630, Z 0xf76cf0, Pitch 0xf75470, Roll 0xf75c60.
-  - Blend 0xf73510 (inactive slipstream case only).
-  - BaseOffset 0xf77810 with 0xf77400 and the StateValue setter 0x3676910, for the standard and wingsuit
-    sub-states. The airborne sub-state aborts.
-  - FollowCameraMover stick input 0x3345800, including the angle snap 0x3489b70.
-  - HeroCameraManager vf20 as `HeroCameraManager_vf20(mover)` in `port/include/msm2/camera.h`.
-- Aborting (not ported, fail fast):
-  - wingsuit branches of X (0xf76160) and Roll (glide component 0x143cd00)
-  - the easing curve 0x3114970 (Z bump and wingsuit pitch)
-  - airborne base offset 0xf78a50 / 0xf785d0 / 0xf77ad0
-  - active slipstream blend
-  - 0x3345800's invert path through 0x3489aa0 and its vf 0x88 call
-  - the pitch clamp 0xf739a0, which is replayed from the `swingcam_pclamp` hook (its world query 0x145e410
-    is not ported)
-- Not started:
-  - top-level SwingCam::Update 0xf74650 (state gather)
-  - HeroCameraManager pitch/roll 0x10611f0 / 0x1061260 / 0x9be2c0
-  - FollowController 0xf7ee30
-  - FollowCameraMover rotation: 0x3345320 / 0x33454b0 and their virtual functions. The chain is
-    0x3345550 (stick to yaw/pitch rates through the CameraStickConfig at mover+0x70, 0x3361230, 0x33611f0),
-    then vf 0xe8, vf 0x98, 0x3345fc0, vf 0xa8, and 0x33433e0 (builds the rotation from the axis angles
-    +0x2cc / +0x2d0).
-  - final transform (cm+0x1c0) and FOV
-  - pad to action value. The device stage is 0x321fbd0 for the right stick of this pad type. It applies a
-    radial deadzone of 0.265175 (8689/32767), rescales by 1.36087 and writes to +0xc8/+0xcc. A second stage
-    matches InnerDeadZone 0.24 / OuterDeadZone 0.88 of the CameraStickConfig on single axes to about 1e-7,
-    but not on the diagonal. Where that stage is applied has not been found.
-- Lock: none held by port-camera. `data/tools/camrec.sh SESSION SAVE HERO PAD` waits for the lock (5 s
-  poll), records with frame/state/swing/camera specs, stops the game and unlocks. Run it with the Shell
-  tool in the background. A plain `nohup ... &` is killed when the shell call returns.
+State (2026-09-30, 21:10). Per-frame camera pipeline and where each piece stands:
+
+1. SwingCam::Update 0xf74650 (HeroCameraManager+0xc98) fills a 13-float camera block.
+   - Ported and bit-exact: FOV 0xf75120, X 0xf76160, Y 0xf76630, Z 0xf76cf0, Pitch 0xf75470, Roll
+     0xf75c60, blend 0xf73510 (inactive slipstream only), BaseOffset 0xf77810 (standard and wingsuit).
+   - Not ported: the top-level gather 0xf74650 itself, the airborne base offset 0xf78a50 / 0xf785d0 /
+     0xf77ad0 (the 67 swingcam_base mismatches on dev3), wingsuit X / roll branches, active slipstream
+     blend, pitch clamp world query 0xf739a0 (replayed).
+2. FollowController (HeroCameraManager+0x3a8) update 0xf7ee30 runs the mode modules, then:
+   - `FollowController_Blend` (0xf7e8c0 + 0xf7fe80): from -> mode block by a spring weight, then the
+     output blend into ctrl+0xd4. Ported; test `camera_ctrl` written, needs dev4.
+   - `FollowController_Output` (0xf7be60 + pivot 0xf7c1c0): lens FOV (radians), mover off_level /
+     off_neg / off_pos, mover pivot_off. Ported; checked in `camera_ctrl` against the next mover pass.
+   - Not ported: 0xf7ee30 itself (mode selection, per-mode block fill 0xf7f790, 0xf7cd10, 0xf7d710),
+     the override path of 0xf7fe80, pivot mode 5.
+3. FollowCameraMover (concrete vtable 0x537ff18), two passes per frame, both ported:
+   - `FollowCameraMover_FrameA` (vf 0x68 0x9999c0): clock, basis update, stick input 0x3345800,
+     rotation 0x33433e0, position chain without collision, lens FOV += mv.fov_add.
+   - `FollowCameraMover_FrameB` (vf 0x70 0x999a50): `FollowCameraMover_Step` (vf 0x78 0x3345550:
+     stick config refresh, stick speed, FOV scaling, FollowModifiers, mix, TurnVel, Integrate,
+     rotation), then the position chain with collision (0x3349f90, world query replayed).
+   - Output: camera transform [[mv+0x10]] (rows 0-2 rotation, row 3 position) and lens FOV.
+   - FollowModifiers ported: driver 0x999ae0, Follower vf50, TargetFacing, TargetSettle.
+   - Aborting (fail fast): recenter 0x3347250 with a nonzero request, up change 0x99ab50, gyro vf 0x90,
+     the FOV component at mv+0x3d4, the rotation limiter, TargetFacing target types other than 0/1.
+4. HeroCameraManager copies the camera matrix to cm+0x1c0 (batch 0x105a760). Not ported: pitch / roll
+   hand-off 0x10611f0 / 0x1061260 / 0x9be2c0.
+
+Tests on dev/camera-dev3 (1969 frames): swingcam (all sub-updates 0 mismatches except base 67 airborne),
+mover_input, mover_stick, mover_turn, mover_integrate + mover_rot, mover_cfg, follower: all 0 mismatches.
+camera_mods, tfacing, position, step, frame and ctrl need hooks first recorded in dev/camera-dev4.
+
+- Lock: none held by port-camera. dev4 is queued: `EXTRA_SPEC=data/tools/camera_dev.spec
+  data/tools/camrec.sh camera-dev4 midtown miles tests/camera/camera_stick.pad` (log /tmp/camrec-dev4.log).
+  camrec.sh waits for the lock, records with frame/state/swing/camera specs, stops the game and unlocks.
 
 Next steps:
-1. Re-record a stick session so it has the `g` dump (globals 0xbb50cf8/cf9) of `mover_input`.
-2. FollowCameraMover rotation chain (above). It gives camera yaw/pitch from the stick.
-3. Top-level gather 0xf74650, HeroCameraManager pitch/roll, final transform and FOV.
-4. Airborne base offset, wingsuit branches, easing 0x3114970.
+1. When dev4 exists: run all tests with `CAMERA_SESSIONS=dev/camera-dev4`, fix mismatches.
+2. FollowController update 0xf7ee30: mode selection and the per-mode blocks (0xf7f790), so SwingCam's
+   block reaches the mover through the ported blend and output.
+3. SwingCam gather 0xf74650 and the airborne base offset; HeroCameraManager pitch / roll hand-off.
+4. A chained per-frame test (SwingCam -> controller -> mover passes) over whole sessions.
 
 ## Build and test
 
@@ -68,6 +72,10 @@ It runs the port and compares the whole module after the call word by word.
 It compares the whole mover (0x3d8 bytes) after the call.
 
 ## Interface for other workstreams
+
+- Camera output per frame: `FollowCameraMover_FrameA` then `FollowCameraMover_FrameB` update the camera
+  matrix (`Mat4`, row-major, rows 0-2 rotation, row 3 position) and the lens FOV (radians);
+  `FollowController_Output` sets the FOV and the mover offsets from the controller block before them.
 
 - `msm2::camera::HeroCameraManager_vf20(const FollowCameraMover&)`: the value Swing_Steering 0x1331c40 reads
   through HeroCameraManager vf20. The host calls `FollowCameraMover_Input(mover, CameraStickInput{...})`
@@ -137,3 +145,10 @@ It compares the whole mover (0x3d8 bytes) after the call.
   | (20000, 20000) | 0.577029 each |
 
   X is negated. The single-axis values fit the radial deadzone 8689/32767 followed by (v - 0.24) / 0.64.
+
+- 21:10: ported the mover step 0x3345550 (`FollowCameraMover_Step`), the concrete mover passes 0x9999c0 /
+  0x999a50 (`FollowCameraMover_FrameA/B`, camera matrix and lens FOV), the FollowController blends
+  0xf7e8c0 / 0xf7fe80 and output 0xf7be60 / 0xf7c1c0. Tests camera_step, camera_frame and camera_ctrl
+  written; shared input builders in tests/camera/inputs.h. Spec hooks added for the mover passes, the basis
+  quaternion, the gyro gate, the FOV setter, the FollowController and the camera queries 0x105e270 /
+  0x105e100; all go into dev4.
