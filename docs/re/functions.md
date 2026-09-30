@@ -263,3 +263,10 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x2beea10 | Coll_GetResult | result* (u32* handle); consumes the handle | high |
 | 0x2c00900 | Coll_IssueSweep | u32* (mgr, u32* out, params, from*, to*, radius, ...) | high |
 | 0x2c006d0 | Coll_IssueRay | u32* (mgr, u32* out, params, from*, to*, ...) | high |
+| 0x14686c0 | SwingCollider_Issue | (collider): wall plant rays, swing line ray, look-ahead sweeps; ported port/attach/collider.cpp | high |
+| 0x1467270 | SwingCollider_IssueWallPlantRays | 3x3 rays along velocity when the wall plant component flag is set | high |
+| 0x1466cd0 | SwingCollider_IssueLookAheadTests | 7 forward sweeps + 4x2 side sweeps, 40 m | high |
+| 0x14678c0 | SwingCollider_ReadLineTest | swing line fraction/hit, blocked time | high |
+| 0x1467590 | SwingCollider_ReadSweeps | 15 sweep results: distance, hit, normal | high |
+| 0x1468470 | SwingCollider_LineBroken | bool (collider): stuck > 0.05 or blocked > 0.1 | high |
+| 0x1467aa0 | SwingCollider_WallHit | bool (collider, Vec3* normal): averaged normal of the 3x3 wall ray hits (0x1466b70 jumps here) | high |

@@ -243,3 +243,10 @@ f3b840	SwingJumpData_Ctor	TransitionSwingJump parameter block, 0x58 bytes
 2bf17e0	CollResult_HitEntityId	u32* (result, u32* out, i)
 2bf1880	CollResult_HitFlags	u32 (result, i): hit record +0x4
 2bf1a40	CollResult_HitPosition	Vec3* (result, i): hit record +0x18
+14686c0	SwingCollider_Issue	(collider): wall plant rays, swing line ray, look-ahead sweeps
+1467270	SwingCollider_IssueWallPlantRays	3x3 rays along velocity when the wall plant component flag is set
+1466cd0	SwingCollider_IssueLookAheadTests	7 forward sweeps + 4x2 side sweeps, 40 m
+14678c0	SwingCollider_ReadLineTest	swing line fraction/hit, blocked time
+1467590	SwingCollider_ReadSweeps	15 sweep results: distance, hit, normal
+1468470	SwingCollider_LineBroken	bool (collider): stuck > 0.05 or blocked > 0.1
+1467aa0	SwingCollider_WallHit	bool (collider, Vec3* normal): averaged normal of the 3x3 wall ray hits
