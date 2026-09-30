@@ -346,13 +346,40 @@ def tile_metrics(sc, tile, vols, street):
     return res
 
 
+def merge(district, nparts):
+    """Concatenate the outputs of `<district>/<i>of<n>` runs into the district's files."""
+    parts = [f"{district}_part{i}" for i in range(nparts)]
+    for k in ("panel", "box", "cube", "slab"):
+        fs = [OUT / f"{p}_{k}.npz" for p in parts if (OUT / f"{p}_{k}.npz").exists()]
+        if fs:
+            ds = [dict(np.load(f)) for f in fs]
+            np.savez(OUT / f"{district}_{k}.npz", **{kk: np.concatenate([d[kk] for d in ds]) for kk in ds[0]})
+    for k in ("box_contents", "cube_instances"):
+        (OUT / f"{district}_{k}.json").write_text(json.dumps(sum((json.loads((OUT / f"{p}_{k}.json").read_text()) for p in parts), [])))
+    tiles = {}
+    for p in parts:
+        tiles.update(json.loads((OUT / f"{p}_tiles.json").read_text()))
+    (OUT / f"{district}_tiles.json").write_text(json.dumps(tiles, indent=1))
+
+
 def main():
-    district = sys.argv[1] if len(sys.argv) > 1 else "midtown"
+    """argv: <district> [tile ...] | <district>/<i>of<n> (every n-th district tile from i, output <district>_part<i>)
+    | merge <district> <n>."""
+    if sys.argv[1] == "merge":
+        return merge(sys.argv[2], int(sys.argv[3]))
+    district = sys.argv[1]
     OUT.mkdir(parents=True, exist_ok=True)
     tiles = json.loads((ATTACH / "tiles.json").read_text())
     sv = np.load(ATTACH / "swing_volumes.npz")
     tnames = list(sv["tile_names"])
+    part = None
+    if "/" in district:
+        district, spec = district.split("/")
+        part = tuple(int(x) for x in spec.split("of"))
     sel_tiles = sys.argv[2:] or sorted(k for k, v in tiles.items() if v["district"] == district and v["count"])
+    if part:
+        sel_tiles = sel_tiles[part[0]::part[1]]
+        district = f"{district}_part{part[0]}"
     geo = Geo()
     acc = {"panel": collections.defaultdict(list), "box": collections.defaultdict(list),
            "cube": collections.defaultdict(list), "slab": collections.defaultdict(list)}

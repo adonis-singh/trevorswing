@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Full pipeline: extract downtown collision, verification renders + landmark report, features, feature renders.
+# Full pipeline: extract downtown collision, verification renders + landmark report, features, feature renders,
+# v1 swing volumes + runtime file, MSM2 comparison statistics.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$HERE")"
@@ -12,4 +13,5 @@ cd "$HERE"
 .venv/bin/python render.py
 .venv/bin/python features.py
 .venv/bin/python render_features.py
-.venv/bin/python gen_volumes_v0.py
+.venv/bin/python gen_volumes_v1.py
+.venv/bin/python compare_stats.py

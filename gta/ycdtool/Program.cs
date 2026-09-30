@@ -89,6 +89,14 @@ static class Program
                 // add <gta_dir> <rpf path relative to gta_dir> <nested rpf path inside it, or .> <file>...
                 var m = Rpfs(a[1]);
                 RpfManager.IsGen9 = true;
+                // Writing NG-encrypted TOCs needs the encryption tables, derived from the decryption tables.
+                var dec = GTA5Keys.PC_NG_DECRYPT_TABLES;
+                GTA5Keys.PC_NG_ENCRYPT_TABLES = new uint[17][][];
+                GTA5Keys.PC_NG_ENCRYPT_LUTs = new GTA5NGLUT[17][];
+                GTA5Keys.PC_NG_ENCRYPT_TABLES[0] = RandomGauss.Solve(dec[0]);
+                GTA5Keys.PC_NG_ENCRYPT_TABLES[1] = RandomGauss.Solve(dec[1]);
+                for (int k = 2; k <= 15; k++) GTA5Keys.PC_NG_ENCRYPT_LUTs[k] = LookUpTableGenerator.BuildLUTs2(dec[k]);
+                GTA5Keys.PC_NG_ENCRYPT_TABLES[16] = RandomGauss.Solve(dec[16]);
                 var outer = m.AllRpfs.First(r => r.Path.Equals(a[2].Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));
                 var target = a[3] == "." ? outer
                     : m.AllRpfs.First(r => r.Path.Equals(outer.Path + "\\" + a[3].Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));

@@ -2,15 +2,16 @@
 
 Generates, from GTA V Enhanced game files on disk, the static collision of downtown Los Santos and a
 first set of format-neutral attach-candidate features (ledge/roof edges, vertical corners, pole tops,
-building-tier boxes), and a first-pass (v0) generated swing-volume set in MSM2's `SwingVolumes` record
-layout (`assets/ATTACH_DATA.md`). All outputs contain
-game-derived data and go to `data/gta/` (gitignored). No game process is run.
+building-tier boxes), and generated swing volumes in MSM2's `SwingVolumes` record layout
+(`assets/ATTACH_DATA.md`) calibrated on MSM2's own Manhattan volumes (`MSM2_CONVENTIONS.md`), plus a runtime
+file for the GTA plugin. All outputs contain game-derived data and go to `data/gta/` (gitignored). No game
+process is run.
 
 ## Commands
 
 ```sh
 volumes/setup.sh   # once: CodeWalker.Core at a pinned commit + Linux patch, build cwextract, Python venv
-volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders -> v0 volumes (about 2.5 min)
+volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders -> v1 volumes + .tsvol -> comparison (about 5 min)
 ```
 
 `run.sh` steps, which can also be run on their own:
@@ -21,9 +22,22 @@ volumes/run.sh     # extract -> renders + landmark report -> features -> feature
 | Renders, heightmap, landmarks | `volumes/.venv/bin/python volumes/render.py` | `data/gta/renders/*.png`, `data/gta/renders/landmarks.json`, `data/gta/collision/heightmap_1m.npz` |
 | Features | `volumes/.venv/bin/python volumes/features.py` | `data/gta/features/{edges.npz,corners.npz,poles.json,boxes.json,summary.json}` |
 | Feature renders | `volumes/.venv/bin/python volumes/render_features.py` | `data/gta/renders/features_*.png` |
-| v0 swing volumes | `volumes/.venv/bin/python volumes/gen_volumes_v0.py` | `data/gta/volumes/gta_swing_volumes_v0{.npz,_stats.json}`, `data/gta/renders/volumes_v0_*_3d.png` |
+| v1 swing volumes + runtime file | `volumes/.venv/bin/python volumes/gen_volumes_v1.py` | `data/gta/volumes/gta_swing_volumes_v1{.npz,.tsvol,_stats.json}` |
+| MSM2 vs GTA statistics | `volumes/.venv/bin/python volumes/compare_stats.py` | `data/gta/volumes/compare_v1_stats.json`, `volumes/compare_v1_stats.md` |
+| Side-by-side render | `volumes/.venv/bin/python volumes/render_compare.py tile_l24 <gta x0> <gta y0> <out.png>` | PNG in `data/gta/renders/` |
 
-Extractor arguments: `<gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <min_prop_height>`.
+Extractor arguments: `<gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <min_prop_height>`. The extractor also
+writes `entities.json`: every default-state HD/orphan-HD placement in the region with its archetype bounding box,
+bounding sphere, LOD distance and flags (used for tree canopies and deck street lights).
+
+MSM2 measurement (`volumes/msm2/`, reads MSM2 game files through `assets/msm2lib`, read-only):
+
+| Step | Command | Output (`data/gta/msm2_conventions/`) |
+|---|---|---|
+| Geometry vs volume measurements | `cd volumes/msm2 && ../.venv/bin/python measure_conventions.py midtown/<i>of4` for i = 0..3, then `measure_conventions.py merge midtown 4` | `midtown_{panel,box,cube,slab}.npz`, `midtown_tiles.json`, `midtown_box_contents.json` |
+| Point volumes vs model instances | `../.venv/bin/python point_volumes.py midtown midtown` | `points_midtown.json` |
+| Summary numbers | `../.venv/bin/python analyze_conventions.py midtown` | `midtown_summary.json` |
+| MSM2 render | `../.venv/bin/python render_msm2.py <tile> <out.png>` | PNG |
 
 ## Tools and why
 
@@ -128,37 +142,94 @@ excluded here (list of groups in `docs/log/volumes.md`).
 Round primitives (sphere/capsule/cylinder/disc) are excluded from edge/corner detection since their
 facets come from tessellation; boxes and triangles are used.
 
-### `data/gta/volumes/gta_swing_volumes_v0.npz` (MSM2 record layout, GTA world space)
+### `data/gta/volumes/gta_swing_volumes_v1.npz` (MSM2 record layout, GTA world space)
 
-Same fields as MSM2's baked `SwingVolumes` records (`assets/ATTACH_DATA.md`, 116-byte record), one row per volume:
+Written by `gen_volumes_v1.py` from the rules measured on MSM2's baked Manhattan volumes
+(`volumes/MSM2_CONVENTIONS.md`). One row per volume, same fields as MSM2's baked `SwingVolumes` records
+(`assets/ATTACH_DATA.md`, 116-byte record):
 
 | Array | Shape, dtype | Meaning |
 |---|---|---|
-| `transform` | (N,4,4) f4 | row-vector matrix: rows 0..2 = local X, Y, Z unit axes, row 3 = center |
+| `transform` | (N,4,4) f4 | row-vector matrix: rows 0..2 = local X, Y, Z unit axes, row 3 = center (GTA world) |
 | `half_extents` | (N,3) f4 | half size along local X, Y, Z |
 | `center` | (N,3) f4 | = `transform[:,3,:3]` |
 | `radius` | (N,) f4 | `|half_extents|` |
-| `u0` | (N,) u4 | 1 (the common MSM2 value) |
-| `flags` | (N,) u4 | MSM2 flag bits: 0x02 AttachToInterior, 0x10 CustomLineAttach (0 = solid box) |
-| `kind`, `kind_names` | (N,) u1 | generator label: facade_panel, solid_box, pole_top, tree_top |
-| `source_index` | (N,) i4 | index into `boxes.json` (panels, solid boxes) or `poles.json` (cubes) |
+| `u0` | (N,) u4 | 1 (MSM2's common value) |
+| `flags` | (N,) u4 | MSM2 flag bits (docs/re/attach-points.md): bit0 bottom face, bit1 +Z face only, bit4 two-sided sides + top face; 0 = four side faces |
+| `label`, `label_names` | (N,) u1 | generator: facade_panel, roof_box, tower_box, tree_point, deck_box, deck_light, canopy_box |
 
-Generated from the features, following MSM2's conventions:
+Every generated volume is upright (local Y = world up). Generators (see the module docstring for the rules):
 
-- **facade_panel** (flags 0x02): one 0.4 m panel per side face of each `boxes.json` tier box, outer face
-  on the wall plane, local X along the face, local Y = world up, local +Z = outward normal, faces wider
-  than 43 m split evenly (MSM2 max about 43 m). A panel starts at the roof of a lower tier of the same
-  building that its face rises out of, else at street level.
-- **solid_box** (flags 0): tier boxes with max half extent <= 12 m (rooftop structures, spires, kiosks),
-  starting on the tier below.
-- **pole_top / tree_top** (flags 0x10): 1 m cubes centred on pole tops (prop poles and non-tree ybn
-  primitive poles) and tree-trunk tops (trunks >= 6 m).
-- Not generated yet: bridge/overpass slabs (flags 0x01) and canopy slabs.
+- **facade_panel** (flags 2): `facades.py` finds building outlines on a map-only 1 m heightmap (roof patches,
+  simplified outlines, runs where the roof is > 3 m above the outside surface), measures each run's wall plane
+  with horizontal rays, and places a 0.4 m panel with its outer face on the wall, local +Z outward. The bottom
+  goes 1 m below the outside ground when the facade reaches the street, else it sits on the lower roof (setback);
+  the top is the roof edge; runs wider than 43 m are split evenly.
+- **roof_box / tower_box** (flags 0): heightmap tiers (`features.py` boxes): small tiers on a roof, and stacked
+  boxes for every tier of small-footprint towers.
+- **tree_point** (flags 16): 1 m cubes in the canopy of trees >= 8 m (entity archetype bounding boxes from
+  `entities.json`): 4 per tree for canopies >= 8 m wide, 1 otherwise, tallest-first with 12 m spacing.
+- **deck_box / canopy_box** (flags 1): thin slabs (<= 4 m) with >= 4.5 m of open space below; decks have a road
+  top, canopies are street level; cut into 16 m pieces along the slab.
+- **deck_light** (flags 1): 0.95 m cubes 0.2 m below the top of street lights standing on decks.
+
+### `data/gta/volumes/gta_swing_volumes_v1.tsvol` (runtime file for the GTA plugin)
+
+Written and checked by `runtime.py` (C view: `volumes/runtime/tsvol.h`). Little endian; offsets are from the
+start of the file.
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | char[8] | magic `TSVOL\0\0\1` |
+| 8 | u32 | version = 1 |
+| 12 | u32 | record_size = 116 |
+| 16 | u32 | volume_count |
+| 20 | u32 | grid_nx |
+| 24 | u32 | grid_nz |
+| 28 | u32 | grid_item_count |
+| 32 | f32[12] | `gta_to_msm2`, 3x4 row-major `[R | t]`: `p_msm2 = R p_gta + t`, R rows (1,0,0), (0,0,1), (0,-1,0), t = 0 |
+| 80 | f32 | grid_origin_x (MSM2 x of the low edge of cell column 0) |
+| 84 | f32 | grid_origin_z (MSM2 z of the low edge of cell row 0) |
+| 88 | f32 | grid_cell (metres, 32) |
+| 92 | u32 | records_offset (128) |
+| 96 | u32 | cell_start_offset: `grid_nx * grid_nz + 1` u32 prefix sums; cell (ix, iz) = `iz * grid_nx + ix` |
+| 100 | u32 | cell_items_offset: `grid_item_count` u32 volume indices |
+| 104 | u32 | labels_offset: `volume_count` u8 generator labels (order of `label_names` above) |
+| 108 | u32[5] | reserved, 0 |
+
+Records are MSM2's baked 116-byte `SwingVolumes` record, **already in MSM2 space** (Y up, metres):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | f32[4][4] | row-vector transform: rows 0..2 = local X, Y, Z unit axes, row 3 = center; column 3 = (0,0,0,1) |
+| 64 | f32[3] | half_extents |
+| 76 | f32[3] | center (= row 3) |
+| 88 | f32 | radius = `|half_extents|` |
+| 92 | u32 | u0 = 1 |
+| 96 | f32[3] | local anchor point (0,0,0), the runtime field at +0x60 (docs/re/attach-points.md) |
+| 108 | u32 | id = 0 (as in MSM2's baked data) |
+| 112 | u32 | flags (as above) |
+
+The plugin converts a GTA position to MSM2 space with `gta_to_msm2` (`(x, y, z) -> (x, z, -y)`), queries, and
+converts attach points back with the transpose of R. The transform applies to every row of a GTA-space record
+(axes and center); local axes stay as they are, so half extents and flags carry over unchanged.
+
+Spatial index (ours). The RE docs describe MSM2's gather as a sphere query on an undocumented registry
+(`docs/re/attach-points.md` section 4, registry at 0x1499e9dc0, radius cfg+0x08 + 3 with BroadSearchRadius 62,
+at most 0x600 candidates, 128 kept). The registry's layout is not documented, so this file uses a **uniform XZ
+grid of our own**: each 32 m cell lists every volume whose XZ disc (center, radius `|(hx, hz)|`, exact because
+volumes are upright) overlaps the cell. A query visits the cells overlapping the query square, de-duplicates, and
+keeps volumes whose disc is within the radius. `runtime.validate` checks the round trip against the npz and
+200 random 65 m queries against brute force.
 
 Axis mapping. GTA is z-up, MSM2 is y-up. Both are treated as right-handed, and the proper rotation
-`(x, y, z)_gta -> (x, z, -y)_msm2` maps GTA world into MSM2 world: apply it to each of the 4 transform
-rows (axes and center). Local axes are unchanged (local Y stays "up"), so `half_extents` and `flags`
-carry over as they are. MSM2's handedness is inferred from its data, not confirmed in code.
+`(x, y, z)_gta -> (x, z, -y)_msm2` maps GTA world into MSM2 world. MSM2's handedness is inferred from its data,
+not confirmed in code.
+
+### `data/gta/volumes/gta_swing_volumes_v0.npz`
+
+First pass (tier boxes wrapped with panels, pole and trunk-top cubes); superseded by v1. Same fields, with
+`kind` labels facade_panel, solid_box, pole_top, tree_top.
 
 ## Verification
 
