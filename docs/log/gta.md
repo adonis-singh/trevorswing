@@ -2,7 +2,24 @@
 
 ## Handoff
 
-(updated 2026-09-30 21:50)
+(updated 2026-09-30 22:50)
+
+- Batch 3 in progress (voice, free fall into swing):
+  - Free-fall entry: the host counts GTA's airtime, and the MSM2 Fall state starts with that time. A press
+    mid-fall therefore swings after the 0.05 s hold only (airtest case 4: 3 frames; MSM2 high_swings: RT ->
+    Swing about 2 frames).
+  - Fall ragdoll hold: `kFallHoldFloor` 3 m in host.cpp.
+  - Voice driver `msm2host/voice.cpp`: fall scream, stop on attach or landing, landing grunt, near miss. Its
+    constants are provisional until speech_probe and gta-re give the real values.
+  - New scripts: `audio.py` (PipeWire recording of GTA's stream), `speech_probe.py` + `speech_analyze.py`,
+    `fall_swing.py` + `fall_compare.py` (side-by-side against MSM2's high_swings Jump -> Fall -> Swing).
+  - Session `voice1` (speech_probe :: fall_swing :: demo_host) is queued behind the gta-re lock. Still to run:
+    impulse_cal and oracle_shots.
+- Trevor's lines (DurtyFree speeches.json, in ~/Games/tools/gta-data):
+  - WAVELOAD_PAIN_TREVOR: HIGH_FALL x5, SUPER_HIGH_FALL x3, DEATH_HIGH_LONG x7, DEATH_HIGH_MEDIUM x5.
+  - TREVOR_NORMAL: NEAR_MISS_VEHICLE x5, GET_UP_FROM_FALL x6, GENERIC_SHOCKED_HIGH, GENERIC_FRIGHTENED_HIGH.
+
+(previous handoff, 21:50)
 
 - Works: headless boot to Trevor downtown (~76 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, running
   game detected by any process in the GTA Wine prefix); one-shot `gta/harness/session.py --owner O [--name N]
