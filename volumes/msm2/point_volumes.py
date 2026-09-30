@@ -73,7 +73,7 @@ def main():
     (OUT / f"points_{label}.json").write_text(json.dumps({"points": rows, "family_instances": fam_count}))
     for f in sorted({r["flags"] for r in rows}):
         rs = [r for r in rows if r["flags"] == f]
-        fam = collections.Counter(r.get("family", "<none>") for r in rs)
+        fam = collections.Counter(r["family"] for r in rs if "family" in r)
         print(f"flags {f}: {len(rs)} points, matched {sum('name' in r for r in rs)}")
         for name, n in fam.most_common(15):
             sel_r = [r for r in rs if r.get("family") == name]

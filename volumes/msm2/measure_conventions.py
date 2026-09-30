@@ -372,6 +372,9 @@ def main():
         gx = np.linspace(x0 + 4, x0 + TILE - 4, 24)
         GX, GZ = np.meshgrid(gx, np.linspace(z0 + 4, z0 + TILE - 4, 24))
         tt, _ = cast(sc, np.stack([GX.ravel(), np.full(GX.size, 1000.0), GZ.ravel()], 1), -UP)
+        if not np.isfinite(tt).any():
+            print(f"{ti + 1}/{len(sel_tiles)} {tile} no geometry inside the tile, skipped", flush=True)
+            continue
         street = float(np.percentile(1000 - tt[np.isfinite(tt)], 10))
         groups = {"panel": [v for v in vols if v["flags"] & 2], "box": [v for v in vols if v["flags"] == 0],
                   "cube": [v for v in vols if v["flags"] & 16], "slab": [v for v in vols if v["flags"] == 1]}
