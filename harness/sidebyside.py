@@ -152,7 +152,29 @@ class Renderer:
         h = h / (np.linalg.norm(h) or 1)
         self.heading = h if self.heading is None else self.heading * 0.96 + h * 0.04
         hd = self.heading / (np.linalg.norm(self.heading) or 1)
-        return Cam(g["p"] - 16 * hd + np.array([0, 6.0, 0]), g["p"] + np.array([0, 1.0, 0]))
+        return Cam(g["p"] - 24 * hd + np.array([0, 7.0, 0]), g["p"] + np.array([0, 4.0, 0]))
+
+    def strip(self, dr, f):
+        """Last 8 s: height of both tracks (auto-scaled) and log10 |dp| from 1 um to 10 m (red)."""
+        x0, x1, y0, y1 = 400, W - 12, 10, 150
+        dr.rectangle([x0, y0, x1, y1], fill=(15, 15, 20), outline=(80, 80, 90))
+        ks = [k for k in range(f - 480, f + 1) if k in self.game]
+        ys = [self.game[k]["p"][1] for k in ks] + [self.port[k]["p"][1] for k in ks
+                                                   if k in self.port and self.port[k]["p"] is not None]
+        lo, hi = min(ys), max(ys) + 1e-3
+        X = lambda k: x0 + (k - (f - 480)) / 480 * (x1 - x0)
+        Y = lambda y: y1 - 6 - (y - lo) / (hi - lo) * (y1 - y0 - 12)
+        E = lambda e: y1 - 6 - (math.log10(max(e, 1e-6)) + 6) / 7 * (y1 - y0 - 12)
+        for track, col in ((self.game, GAME), (self.port, PORT)):
+            pts = [(X(k), Y(track[k]["p"][1])) for k in ks if k in track and track[k]["p"] is not None]
+            if len(pts) > 1:
+                dr.line(pts, fill=col, width=1)
+        err = [(X(k), E(np.linalg.norm(self.port[k]["p"] - self.game[k]["p"]))) for k in ks
+               if k in self.port and self.port[k]["p"] is not None]
+        if len(err) > 1:
+            dr.line(err, fill=(255, 60, 60), width=1)
+        dr.text((x0 + 4, y0 + 2), f"height {lo:.0f}..{hi:.0f} m, last 8 s; red: log |dp| 1 um..10 m",
+                fill=(150, 150, 150), font=self.small)
 
     def trail(self, track, f):
         n = int(TRAIL_S * 60)
@@ -202,6 +224,7 @@ class Renderer:
             polyline(dr, cam, [p["c"], p["c"] + 3 * p["cf"]], PORT, 3)
             dot(dr, cam, p["c"], PORT, 3)
         self.minimap(dr, f)
+        self.strip(dr, f)
         lines = [(f"frame {f}  (script {script_f}, {t:6.2f} s)", (200, 200, 200)),
                  (f"game  {g['state']}", GAME)]
         if p is None:
@@ -233,7 +256,7 @@ def render(sdir, port_csv, out, f_from=None, f_to=None):
     rnd = Renderer(game, port, frames)
     fnt = font(20)
     out.parent.mkdir(parents=True, exist_ok=True)
-    dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(sdir / "video.mp4"), "-fps_mode", "passthrough",
+    dec = subprocess.Popen(["ffmpeg", "-v", "fatal", "-i", str(sdir / "video.mp4"), "-fps_mode", "passthrough",
                             "-vf", f"scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                            stdout=subprocess.PIPE)
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{2 * W}x{H}",
@@ -262,7 +285,8 @@ def render(sdir, port_csv, out, f_from=None, f_to=None):
         both.paste(right, (W, 0))
         enc.stdin.write(both.tobytes())
         n_out += 1
-    dec.wait()
+    assert dec.wait() == 0 and v == len(video.video_frames(sdir)), \
+        f"decoded {v} video frames, {len(video.video_frames(sdir))} timestamps"
     enc.stdin.close()
     assert enc.wait() == 0, "encoder failed"
     print(f"{out}: {n_out} frames")

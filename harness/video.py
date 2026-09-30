@@ -24,7 +24,7 @@ from pathlib import Path
 
 import recording
 
-LATENCY_MS = None  # set from `calibrate` measurements; see docs/log/msm2-harness.md
+LATENCY_MS = 13.3  # dev/high_swings, calibrate(); see docs/log/msm2-harness.md
 
 
 def clock_sync(ctl, n=9):
@@ -118,7 +118,9 @@ def calibrate(sdir):
         k += int(n)
     else:
         raise ValueError("pad script has no camera turn")
-    turn_frame = meta["script_start_frame"] + k
+    # The camera consumes the stick one frame late: in dev/high_swings the pad record has rx on frame N, but
+    # HeroCameraManager (cam_update post) first changes on N+1. So the first turned image is frame N+1's.
+    turn_frame = meta["script_start_frame"] + k + 1
     fq = dict(recording.scan(sdir)["frames"])
     t_turn = fq[turn_frame]
     vq = [to_qpc(m) for _, m in video_frames(sdir)]
