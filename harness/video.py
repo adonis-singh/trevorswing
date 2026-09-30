@@ -129,6 +129,7 @@ def calibrate(sdir):
     diff = np.abs(np.diff(g, axis=0)).mean(axis=(1, 2))  # diff[i]: frame i+1 vs i
     before = [i for i, q in enumerate(vq[1:]) if t_turn - 4e6 < q < t_turn]
     base = np.median(diff[before])
+    assert base < 1.0, f"{sdir.name}: the image is not still before the turn (median difference {base:.2f})"
     after = [i for i, q in enumerate(vq[1:]) if t_turn <= q < t_turn + 3e6]
     onset = next(i for i in after if diff[i] > max(4 * base, base + 2))
     lat = (vq[onset + 1] - t_turn) / 1e4
