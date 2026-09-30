@@ -6,7 +6,12 @@
 //   gb1 rgb world normal * 0.5 + 0.5
 //   gb2 r sqrt(specular intensity), g sqrt(specular exponent / 512), b fresnel, a shadow (1; cascades not yet)
 //   gb3 r sqrt(natural ambient scale / 2), g sqrt(artificial ambient scale / 2), b emissive / 16, a 1
-// Not reproduced: wetness (rain), parallax, detail maps, tessellation, the GBuffer0 alpha flag bits.
+// Trees follow PS_PropFoliageDeferredNC (06105 trees, 06143 trees_normal_spec) and PS_PropFoliageDeferredLod (06122):
+// alpha test on 2 * alpha * AlphaScale, normal blended towards +z by UseTreeNormals, spec intensity not squared,
+// gb2.a SelfShadowing (the shadow resolve multiplies into it), gb3.a ShadowFalloff * 0.496 (< 0.5 selects the
+// foliage lighting branch).
+// Not reproduced: wetness (rain), parallax, detail maps, tessellation, the GBuffer0 alpha flag bits, the +1 that
+// PS_PropFoliageDeferredLod adds to albedo r and b.
 #include "globals.glsl"
 #include "draw.glsl"
 
@@ -33,6 +38,26 @@ void main() {
     vec4 diffuse = d.diffuse != NO_TEX ? tex(d.diffuse) : vec4(1);
     if ((d.flags & DF_ALPHA_TEST) != 0u && diffuse.a * G.globalScalars.x <= d.alphaRef) discard;  // gAlphaRefVec0.x
     vec3 albedo = (d.flags & DF_CPV) != 0u ? vCol.rgb : diffuse.rgb * vTint;
+    if ((d.flags & DF_TREE) != 0u) {
+        if (diffuse.a * 2.0 * G.globalScalars.x * d.tree.z <= d.tree.w) discard;
+        vec3 tn = normalize(vNormal);
+        if (d.bump != NO_TEX) {
+            vec2 b = tex(d.bump).xy * 2.0 - 1.0;
+            vec2 bb = max(0.001, d.specParams.w) * b;
+            tn = normalize(bb.y * vBinormal + sqrt(abs(1.0 - dot(b, b))) * vNormal + bb.x * vTangent);
+        }
+        gb0 = vec4(albedo, 1.0);
+        gb1 = vec4(mix(vec3(0, 0, 1), tn, d.tree.y) * 0.5 + 0.5, 0.0);
+        gb2 = vec4(0.0, 0.0, 0.0, d.tree.x);
+        if (d.spec != NO_TEX) {
+            vec4 s = tex(d.spec);
+            gb2.xyz = vec3(dot(s.rgb, d.specMask.xyz) * 4.0 * d.specParams.x, sqrt(s.a * 0.001953125 * d.specParams.y), d.specParams.z);
+        }
+        gb3 = vec4(sqrt(vCol.r * 0.5 * G.globalScalars.z),
+                   sqrt(vCol.g * 0.5 * G.globalScalars.y * clamp(G.globalScalars2.z + G.gDirectionalAmbientColour.w, 0.0, 1.0)), 0.0,
+                   d.shadowFalloff * 0.496078431);
+        return;
+    }
 
     vec3 n;
     if (d.bump != NO_TEX) {

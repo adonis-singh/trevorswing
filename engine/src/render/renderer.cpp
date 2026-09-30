@@ -71,14 +71,16 @@ struct DrawData {
     uint32_t diffuse, bump, spec, palette;
     uint32_t flags;
     float alphaRef;
-    uint32_t pad0, pad1;
+    float shadowFalloff;
+    uint32_t pad1;
     float specParams[4];
     float specMask[4];
+    float tree[4];
 };
-static_assert(sizeof(DrawData) == 112);
+static_assert(sizeof(DrawData) == 128);
 
 namespace DF {
-constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256;
+constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024;
 }
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
 
@@ -131,6 +133,8 @@ struct MatInfo {
     float alphaRef = 0.5f;
     float specParams[4] = {0, 0, 0.98f, 0};
     float specMask[4] = {0, 0, 0, 0};
+    float shadowFalloff = 0;
+    float tree[4] = {0, 0, 0, 0};
     MatClass cls = MatClass::Opaque;
 };
 
@@ -211,15 +215,18 @@ struct Renderer::Impl {
     // Textures and parameters are the effect's own (see the deferred pixel shaders listed in gbuffer.frag): diffuse
     // (first terrain layer for terrain effects), bump, spec, tint palette; specularIntensityMult, specularFalloffMult,
     // specularFresnel, specMapIntMask, Bumpiness, emissiveMultiplier. Effects that write no albedo (shadow proxies,
-    // normal/spec/ambient/emissive-only decals), cables, distance maps and water are not drawn.
+    // normal/spec/ambient/emissive-only decals), cables, distance maps, water and trees_lod2 billboards (built from
+    // TEXCOORD2/3, which the cache does not keep) are not drawn.
     void classifyMaterials() {
         static const std::unordered_set<std::string> skip = {"trees_shadow_proxy", "decal_shadow_only", "decal_normal_only", "decal_spec_only",
                                                              "decal_amb_only", "spec_decal", "decal_emissive_only", "decal_emissivenight_only",
-                                                             "distance_map", "cable"};
+                                                             "distance_map", "cable", "trees_lod2"};
         const uint32_t hDiffuse = joaat("diffusesampler"), hLayer0 = joaat("texturesampler_layer0"), hBump = joaat("bumpsampler"),
                        hSpec = joaat("specsampler"), hPalette = joaat("tintpalettesampler"), hSpecInt = joaat("specularintensitymult"),
                        hFalloff = joaat("specularfalloffmult"), hFresnel = joaat("specularfresnel"), hMask = joaat("specmapintmask"),
-                       hBumpiness = joaat("bumpiness"), hEmissive = joaat("emissivemultiplier");
+                       hBumpiness = joaat("bumpiness"), hEmissive = joaat("emissivemultiplier"), hSelfShadow = joaat("selfshadowing"),
+                       hTreeNormals = joaat("usetreenormals"), hAlphaScale = joaat("alphascale"), hAlphaTest = joaat("alphatest"),
+                       hShadowFalloff = joaat("shadowfalloff");
         mats.resize(materials.size());
         auto texOf = [](uint32_t t) { return (t == fmt::kTexNull || t == fmt::kTexUnresolved) ? kNoTex : t; };
         for (size_t m = 0; m < materials.size(); m++) {
@@ -246,6 +253,11 @@ struct Renderer::Impl {
                 else if (pa.hash == hBumpiness) mi.specParams[3] = v[0];
                 else if (pa.hash == hMask) std::copy(v, v + 3, mi.specMask), hasMask = true;
                 else if (pa.hash == hEmissive) mi.specMask[3] = v[0];
+                else if (pa.hash == hSelfShadow) mi.tree[0] = v[0];
+                else if (pa.hash == hTreeNormals) mi.tree[1] = v[0];
+                else if (pa.hash == hAlphaScale) mi.tree[2] = v[0];
+                else if (pa.hash == hAlphaTest) mi.tree[3] = v[0];
+                else if (pa.hash == hShadowFalloff) mi.shadowFalloff = v[0];
             }
             if (mi.diffuse == kNoTex) mi.diffuse = layer0;
             // terrain_cb_* and normal_diffspec* carry only part of the set; their own pixel programs are not ported yet
@@ -253,6 +265,7 @@ struct Renderer::Impl {
             if (mi.spec != kNoTex && !hasMask) fatal("material of " + shader + " has a spec map without specMapIntMask");
             if (mi.palette != kNoTex) mi.flags |= shader.starts_with("trees") ? DF::Tint1 : DF::Tint0;
             if (shader == "cpv_only") mi.flags |= DF::Cpv;
+            if (shader.starts_with("trees")) mi.flags |= shader.starts_with("trees_lod") ? DF::Tree | DF::TreeLod : DF::Tree;
             if (shader.starts_with("emissive") || shader.find("_emissive") != std::string::npos) mi.flags |= DF::Emissive;
             if (shader.find("emissivenight") != std::string::npos) mi.flags |= DF::EmissiveNight;
             switch (ma.renderBucket) {
@@ -457,7 +470,13 @@ struct Renderer::Impl {
         PipeDesc sd{kShadowVert, kShadowFrag, sizeof(kShadowVert), sizeof(kShadowFrag), true, true, true, true, {}, {}};
         sd.shadowDepth = true;
         pShadow = graphics(sd);
+        // the resolve multiplies into GB2.a, which holds the material's self-shadowing (1, trees SelfShadowing); inferred
         VkPipelineColorBlendAttachmentState alphaOnly{};
+        alphaOnly.blendEnable = VK_TRUE;
+        alphaOnly.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+        alphaOnly.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        alphaOnly.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        alphaOnly.dstAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
         alphaOnly.colorWriteMask = VK_COLOR_COMPONENT_A_BIT;
         pShadowResolve = graphics({kFullscreenVert, kShadowResolveFrag, sizeof(kFullscreenVert), sizeof(kShadowResolveFrag), false, false, false, false,
                                    {kGbufFormats[2]}, {alphaOnly}});
@@ -647,6 +666,8 @@ struct Renderer::Impl {
                     dd.alphaRef = mat.alphaRef;
                     std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));
                     std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
+                    std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
+                    dd.shadowFalloff = mat.shadowFalloff;
                     VkDrawIndexedIndirectCommand cmd{geo.indexCount, 1, places[k].firstIndex, places[k].vertexOffset, static_cast<uint32_t>(draws.size())};
                     if (drawView) {
                         if (mat.cls == MatClass::Alpha) alpha.push_back({dist, cmd});

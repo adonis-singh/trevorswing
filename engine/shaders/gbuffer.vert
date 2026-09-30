@@ -3,6 +3,8 @@
 #extension GL_EXT_samplerless_texture_functions : require
 // G-buffer vertex shader, ported from GTA V Enhanced VS_TransformD (e.g. fxdb container 00419, normal_spec):
 // world normal/tangent/binormal, and vertex colour R/G (natural/artificial ambient occlusion) scaled with distance.
+// Trees follow VS_PropFoliageDeferred (01151) and VS_PropFoliageDeferredLod (01252): ambient occlusion from vertex
+// colour A (LOD: R natural, G artificial) without the distance scale; wind and micro-movement are not reproduced.
 #include "globals.glsl"
 #include "draw.glsl"
 
@@ -46,6 +48,7 @@ void main() {
     vCol.g = clamp((k * clamp((1.0 - fade) - G.globalScalars2.z, 0.0, 1.0) + 1.0) * inCol0.g, 0.0, 1.0);
     vCol.b = inCol0.b;
     vCol.a = inCol0.a;
+    if ((d.flags & DF_TREE) != 0u) vCol.rg = (d.flags & DF_TREE_LOD) != 0u ? inCol0.rg : inCol0.aa;
     vUv = inUv0;
 
     vTint = vec3(1);
