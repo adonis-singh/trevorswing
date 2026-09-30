@@ -492,6 +492,8 @@ void SwingCam_Blend(SwingCam&, CamBlock&, const HeroSwingCameraConfig& cfg, floa
 }
 
 // ---- 0xf77810 BaseOffset ----------------------------------------------------------------------------
+double ActorTime(const ActorClock& a, double clock) { return (clock - a.start) * (double)a.rate + a.base; }
+
 // Clock of the StateValue m.sub, selected by its flags (0x3676910, 0x3676890, 0x3676990).
 static float StateValue_Clock(const SwingCam& m, const SwingCamWorld& w) {
   uint8_t fl = m.sub_flags;
@@ -499,7 +501,9 @@ static float StateValue_Clock(const SwingCam& m, const SwingCamWorld& w) {
     std::fprintf(stderr, "StateValue: clock source 0x34588b0 not ported\n");
     std::abort();
   }
-  return (float)((fl & 4) ? w.clock_6f8 : (fl & 8) ? w.actor_clock : w.clock);
+  if (fl & 4) return (float)w.clock_6f8;
+  if ((fl & 8) && w.actor_live) return (float)ActorTime(w.actor, w.clock);
+  return (float)w.clock;
 }
 
 // 0x3676910: StateValue set (value, previous value, change flag, clock at the change).

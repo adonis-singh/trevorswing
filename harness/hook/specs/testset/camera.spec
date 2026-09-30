@@ -112,6 +112,14 @@ hook swingcam_pitch f75470
   pre  m rcx 0x308
   pre  snap rsp+0x28 8
   post m @rcx 0x308
+# Actor local clock 0x28a5340 at its calls in the StateValue elapsed / set / restart functions 0x3676890 /
+# 0x3676910 / 0x3676990 (rax = the actor of handle sv+8): a = actor +0x90 (rate f32, start f64, base f64).
+hook sv_clk_e 36768cc
+  pre  a rax+0x90 0x18
+hook sv_clk_s 367694f
+  pre  a rax+0x90 0x18
+hook sv_clk_r 36769d2
+  pre  a rax+0x90 0x18
 # StateValue set 0x3676910(sv, u8 value): the change time written to sv+4 comes from a clock chosen by
 # sv+2 (game clock, or an actor's local clock 0x28a5340 via the handle at sv+8).
 hook statevalue_set 3676910

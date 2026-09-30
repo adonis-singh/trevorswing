@@ -127,8 +127,6 @@ int main(int argc, char** argv) {
       order.push_back("swingcam_base");
       ts::Checker& chk = per.emplace("swingcam_base", ts::Checker{"swingcam_base"}).first->second;
       uint64_t air = 0;
-      auto svs = rec.hook_by_name("statevalue_set") ? rec.calls("statevalue_set") : std::vector<ts::Call>{};
-      camtest::Nested n_sv = camtest::nested(rec, svs);
       for (auto& c : base) {
         FrameCtx& f = ctx_of(c);
         auto m = camtest::load<SwingCam>(c.pre_dump("m"));
@@ -140,9 +138,12 @@ int main(int argc, char** argv) {
           continue;
         }
         SwingCamWorld w = f.world;
-        const ts::Call* sv = n_sv.inside(rec, c);
-        if (sv) w.actor_clock = ts::at<float>(sv->post_dump("sv"), 4);
-        if (!has_time) w.clock = w.clock_6f8 = w.actor_clock = want.sub_time;
+        in.clk.fill(w, c);
+        if (!has_time) {
+          w.clock = w.clock_6f8 = want.sub_time;
+          w.actor = ActorClock{0.0f, 0, 0.0, want.sub_time};
+          w.actor_live = true;
+        }
         in.air.fill(w, c);
         SwingCamAimOut out;
         SwingCam_BaseOffset(m, f.cfg, c.pre_regs().xmm_f(3), w, out);

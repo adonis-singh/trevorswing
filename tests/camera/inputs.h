@@ -215,6 +215,32 @@ inline bool module_mode(int32_t mode) {
 // engine objects (swing component values, matrices, wingsuit state) come from the module after the call.
 // Airborne sub-state reads of one BaseOffset call (hooks nested in it) and its host calls (0xf77ad0 aim
 // context update or creation, 0x105f7f0). Sessions recorded before these hooks have no aim_new hook.
+// Actor clock of the SwingCam StateValue m+0x20 in one BaseOffset call: the actor fields read by a nested
+// sv_clk_* call (none: the handle did not resolve, or no clock was read). Sessions recorded before those
+// hooks give the change time of a nested statevalue_set instead (rate 0, base = the time).
+struct ActorClockInputs {
+  const ts::Recording& rec;
+  bool present = rec.hook_by_name("sv_clk_e") != nullptr;
+  Hook e{rec, "sv_clk_e"}, s{rec, "sv_clk_s"}, r{rec, "sv_clk_r"}, set{rec, "statevalue_set"};
+
+  void fill(SwingCamWorld& w, const ts::Call& base) const {
+    w.actor_live = false;
+    if (!present) {
+      if (const ts::Call* k = set.in(rec, base)) {
+        w.actor = ActorClock{0.0f, 0, 0.0, ts::at<float>(k->post_dump("sv"), 4)};
+        w.actor_live = true;
+      }
+      return;
+    }
+    for (const Hook* h : {&e, &s, &r})
+      if (const ts::Call* k = h->in(rec, base)) {
+        w.actor = load<ActorClock>(k->pre_dump("a"));
+        w.actor_live = true;
+        return;
+      }
+  }
+};
+
 struct AirInputs {
   const ts::Recording& rec;
   bool present;
@@ -277,8 +303,9 @@ struct SwingInputs {
   const ts::Recording& rec;
   Hook base{rec, "swingcam_base"}, swing{rec, "swingcam_swing"}, st{rec, "swingcam_states"}, vel{rec, "swingcam_vel"};
   Hook h120{rec, "swingcam_h120"}, camq{rec, "swingcam_camq"}, pitch{rec, "swingcam_pitch"};
-  Hook follow{rec, "cam_follow_active"}, pclamp{rec, "swingcam_pclamp"}, sv{rec, "statevalue_set"};
+  Hook follow{rec, "cam_follow_active"}, pclamp{rec, "swingcam_pclamp"};
   AirInputs air{rec};
+  ActorClockInputs clk{rec};
   const ts::Call* base_call = nullptr;
   bool has_time = false, has_pitch_queries = false;
 
@@ -329,8 +356,13 @@ struct SwingInputs {
       w.has_swing = true;
       w.swing_turn_rate = ts::at<float>(sw->pre_dump("swing"), 0x634);
     }
-    if (const ts::Call* v = sv.in(rec, *b)) w.actor_clock = ts::at<float>(v->post_dump("sv"), 4);
-    if (!has_time) w.clock = w.clock_6f8 = w.actor_clock = load<SwingCam>(b->post_dump("m")).sub_time;
+    clk.fill(w, *b);
+    if (!has_time) {
+      float t = load<SwingCam>(b->post_dump("m")).sub_time;
+      w.clock = w.clock_6f8 = t;
+      w.actor = ActorClock{0.0f, 0, 0.0, t};
+      w.actor_live = true;
+    }
     pitch_world(w, pc, *pitch.in(rec, top), act);
 
     const ts::Regs& sr = s->pre_regs();

@@ -8,6 +8,15 @@
 
 namespace msm2::camera {
 
+// Actor local clock fields (actor +0x90): 0x28a5340 gives (clock - start) * (double)rate + base.
+struct ActorClock {  // 0x18
+  float rate;
+  uint32_t pad;
+  double start, base;
+};
+static_assert(sizeof(ActorClock) == 0x18);
+double ActorTime(const ActorClock& a, double clock);
+
 // Engine query results read by the SwingCam module during one update.
 struct SwingCamWorld {
   // HeroStateSwingLocal component of the hero, when it exists (looked up by 0xf76160 / 0xf75c60).
@@ -22,9 +31,12 @@ struct SwingCamWorld {
   const PitchClamp* pclamp = nullptr;
   // 0xf73510: the slipstream target context (asset cfg+0x384, lookup 0x3093c20) exists and is current.
   bool slipstream_active = false;
-  // Clocks for StateValue change times (0x3676910): game clocks (f64 at img+0xc10e6e0, img+0xc10e6f8) and
-  // the actor's local clock (0x28a5340: (clock - a+0x98) * a+0x90 + a+0xa0) for values bound to an actor.
-  double clock = 0, clock_6f8 = 0, actor_clock = 0;
+  // Clocks of the StateValue m+0x20 (0x3676890 / 0x3676910 / 0x3676990): game clocks (f64 at img+0xc10e6e0,
+  // img+0xc10e6f8), and for a value bound to an actor (flag 8) the actor's clock fields when its handle
+  // resolves (actor_live; else the game clock).
+  double clock = 0, clock_6f8 = 0;
+  ActorClock actor{};
+  bool actor_live = false;
 
   // Airborne sub-state (0xf78a50, 0xf785d0, 0xf77ad0).
   Vec3 air_104, air_110, air_11c;  // vectors of the m.h_air component
