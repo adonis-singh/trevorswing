@@ -1,45 +1,147 @@
-# Web wings (docs/re/abilities/web-wings.md).
-# Drive: jump off a tall building, hold RT and tap the web-wings button (hold mode), glide, dive, steer.
+# Web wings (docs/re/abilities/web-wings.md, port/abilities/web_wings.cpp, tests/abilities/web_wings_test.cpp).
+# Glide driver HeroStateWingsuitGlideLocal (rcx, 0x838): H = HeroWingsuitConfig [rcx+0x508] (0x160),
+# S = WingsuitSetupConfig [rcx+0x510] (0x2a0), both reloaded by 0x143f7d0 at the start of the update.
+# Perk component windows: 16 slots of the actor's table [actor+0x80] from the ClassInfo's home slot
+# (DiveBoost 0xb6b9ef0, Drag 0xb6b9ff0, Lift 0xb6ba1f0, Steer 0xb6ba2f0).
+# Drive: pad harness/pads/testset/peter_zip_wings.pad, save peter_tower, hero peter.
 
-# Input test (kSwing + kWingsuit, height gate) and TransitionWingsuitGlide.
-hook ww_input 1138ee0
-  pre  regs
-  post regs
-  max_calls_per_frame 4
-hook fn_1120960 1120960
-  pre  regs
-  pre  tm     rcx+0xae0 0x10
-  post regs
-  max_calls_per_frame 4
-
-# Glide driver (this, size 0x838).
-hook ww_enter 14370c0
-  pre  regs
-  pre  td     rdx 0x100
-  post this   @rcx 0x838
-
-# Per-frame: 4 sub-steps of dive boost / aero / integrate / steer, then wind sampling.
+# Per-frame update (dt in xmm1).
 hook ww_update 143fbe0
   pre  regs
   pre  this   rcx 0x838
-  pre  mover  [[rcx+0x128]+0xf8] 0x460
+  pre  actor  [rcx+0x10] 0xb0
+  pre  clock  img+0xc10e6e0 0x30
+  pre  ncomp  [rcx+0x10]+0x88 2
+  pre  pdive  [[rcx+0x10]+0x80]+0x1ef0 0x100
+  pre  pdrag  [[rcx+0x10]+0x80]+0x1ff0 0x100
+  pre  plift  [[rcx+0x10]+0x80]+0x21f0 0x100
+  pre  psteer [[rcx+0x10]+0x80]+0x22f0 0x100
+  pre  mover  [[rcx+0x128]+0xf8] 0x6e0
   post this   @rcx 0x838
-  post mover  [[@rcx+0x128]+0xf8] 0x460
+  post H      [@rcx+0x508] 0x160
+  post S      [@rcx+0x510] 0x2a0
+
+# Config reload and aero drag scale (aero value in xmm1).
+hook ww_cfg 143f7d0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Pre-steps.
+hook ww_coll 146d3b0
+  pre  regs
+  pre  coll   rcx 0x400
+  post coll   @rcx 0x400
+hook ww_input 1440cd0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_updpush 1442b80
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_impact 143a340
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_view 1442590
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Sub-steps (4 per frame, h = dt/4 in xmm1).
+hook ww_boost 143a690
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_ddrag 1439110
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
 hook ww_aero 14395e0
   pre  regs
-  post regs
-  max_calls_per_frame 4
-hook ww_integrate 143b1f0
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_updraft 143b1f0
   pre  regs
-  post regs
-  max_calls_per_frame 4
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
 hook ww_steer 1441c70
   pre  regs
-  post regs
-  max_calls_per_frame 4
-hook ww_wind 14414f0
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_pitch 143a9e0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Post-steps.
+hook ww_look 14387d0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_pose 143ed00
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_strafe 1442920
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_anim 143e620
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_wind 143c3a0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_slip 14414f0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_swexit 1441160
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_1440a10 1440a10
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_intens 1440430
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_divemom 143f9c0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Updraft volume lookup (0 without a volume nearby).
+hook ww_updvol 1024da0
   pre  regs
   post regs
 
-hook ww_check 14378d0
+# Entry: input test 0x1138ee0 (TM in rcx), TransitionWingsuitGlide 0x1120960 (TM in rcx), OnEnter, exits.
+hook ww_intest 1138ee0
+  pre  regs
+  pre  tm     rcx 0xc00
   post regs
+  max_calls_per_frame 4
+hook ww_transition 1120960
+  pre  regs
+  pre  tm     rcx 0xc00
+  post regs
+  post tm     @rcx 0xc00
+  max_calls_per_frame 4
+hook ww_enter 14370c0
+  pre  regs
+  pre  td     rdx 0x100
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_check 14378d0
+  pre  this   rcx 0x838
+  post regs
+hook ww_exit 1437f10
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
