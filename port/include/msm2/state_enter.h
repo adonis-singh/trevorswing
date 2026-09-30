@@ -18,15 +18,16 @@ struct SwingEnterData {
 static_assert(sizeof(SwingEnterData) == 0x84 && offsetof(SwingEnterData, localP) == 0x2c &&
               offsetof(SwingEnterData, start) == 0x44);
 
-// SwingStartData.flags bits read by OnEnter.
+// SwingStartData.flags bits read by OnEnter. TransitionSwing sets 2, 0x40, 0x100 and 0x200; 1, 4 and 8 come
+// from other requesters.
 enum SwingEnterFlag : uint16_t {
   kEnterStickAngle = 0x1,    // driver +0x684 = start.f68
-  kEnterVel = 0x2,           // velocity = start.dir
+  kEnterVel = 0x2,           // velocity = start.dir (TransitionSwing: request direction)
   kEnterBlend = 0x4,         // driver +0x5f8 = start.f78
   kEnterUpswing = 0x8,       // mode 1 when the velocity points up
-  kEnterHighBonus = 0x40,    // driver +0x72b
-  kEnterCurStick = 0x100,    // driver +0x684 = stick angle +0x464; driver +0x72c
-  kEnterPole = 0x200,        // driver +0x674 pole swing
+  kEnterDive = 0x40,         // driver +0x72b (TransitionSwing: dive request)
+  kEnterCurStick = 0x100,    // driver +0x684 = stick angle +0x464; driver +0x72c (TransitionSwing: 0xf310d0(trk))
+  kEnterDivePerk = 0x200,    // driver +0x674 (TransitionSwing: dive with the perk, dir = dive direction)
 };
 
 // HeroTraversalTracker +0x480 SwingMotionSpeedParams (driver +0x3a0).
@@ -67,10 +68,10 @@ struct SwingEnterEnv {
   virtual const SwingDragItem& DragItem() = 0;               // *(drv+0x3a8)
   // 0x348a6b0([[cache+0xa0]+0x50], 0x4453c00, 0x73420c96, &mag, angle): stick magnitude; writes the angle.
   virtual float StickPolar(float* angle) = 0;
-  virtual void CameraNotify() = 0;                // [cache+0xa8] vf+0x50(0x1000)
+  virtual void MacroState() = 0;                  // [cache+0xa8] HeroMacroState vf+0x50 0xf1b350(0x1000)
   virtual uint32_t TmF7d0() = 0;                  // [drv+0x110] HeroTransitionManager +0x7d0
   virtual void CacheD0Flag() = 0;                 // [cache+0xd0]+0x744 |= 1
-  virtual void CameraEnter() = 0;                 // 0x105ea30([cache+0x108])
+  virtual void CameraEnter() = 0;                 // 0x105ea30([cache+0x108] HeroCameraManager)
   virtual void Cache2d8Mode() = 0;                // [cache+0x2d8]+0x240 = 2
   virtual uint32_t ComponentF1c() = 0;            // actor component ClassInfo 0xb2621c0 +0x1c (0 without)
   virtual uint32_t ActorHandle() = 0;             // 0x29ba730(drv)

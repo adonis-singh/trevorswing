@@ -56,7 +56,7 @@ void SwingOnEnter(SwingLocal& s, const SwingEnterData& d, SwingEnterEnv& env) {
   s.releaseMinTime = d.start.f64;
   uint16_t fl = d.start.flags;
   s.highBonus = (fl >> 6) & 1;
-  s.pole = (fl >> 9) & 1;
+  s.f674 = (fl >> 9) & 1;
   s.f72c = (fl >> 8) & 1;
 
   Vec3 pos = env.Position();
@@ -126,7 +126,7 @@ void SwingOnEnter(SwingLocal& s, const SwingEnterData& d, SwingEnterEnv& env) {
   s.apexBonus = 0.0f;
   s.f720 = 1.0f;
   s.enterXform = env.Transform();
-  env.SetStateValue(&s.facingMode, s.pole ? 4 : 0);
+  env.SetStateValue(&s.facingMode, s.f674 ? 4 : 0);
   env.SetStateValue(&s.f6b0, 0);
   s.f57c = -1.0f;
   env.UpdateInputAndConfig();
@@ -139,7 +139,7 @@ void SwingOnEnter(SwingLocal& s, const SwingEnterData& d, SwingEnterEnv& env) {
   s.landVy = s.vel.y;
   s.f5b8 = s.vel.z;
   if (!(0.0f >= s.vel.y) && (fl & kEnterUpswing)) s.mode = 1;  // jae: skip when 0 >= vy (ordered)
-  if (s.pole) {
+  if (s.f674) {
     Vec3 h = HorizDir(s.vel);
     s.f65c = h;
     s.f668 = h;
@@ -183,7 +183,7 @@ void SwingOnEnter(SwingLocal& s, const SwingEnterData& d, SwingEnterEnv& env) {
   s.f688 = AngleBetween(s.stickDir, HorizDir(s.vel)) * F(0x42652ee0);  // 57.29578
   s.f694 = F(0x3e99999a);  // 0.3
   s.f690 = 0.0f;
-  env.CameraNotify();
+  env.MacroState();
   s.tmBit8 = (env.TmF7d0() >> 8) & 1;
   env.CacheD0Flag();
   env.CameraEnter();

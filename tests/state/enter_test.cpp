@@ -151,22 +151,38 @@ struct RecordedEnv final : SwingEnterEnv {
     *angle = st::load<float>(k->post_dump("ang"));
     return st::load<float>(k->post_dump("mag"));
   }
-  void CameraNotify() override {}
+  void MacroState() override {}
   uint32_t TmF7d0() override { return st::load<uint32_t>(c.pre_dump("tm7d0")); }
   void CacheD0Flag() override {}
   void CameraEnter() override { take("fn_105ea30"); }
   void Cache2d8Mode() override {}
-  // Actor_FindComponent on [actor+0x80] (table, u16 count at +0x88); the component must sit in its home slot.
+  // Actor_FindComponent 0x29bd860 on [actor+0x80] (table of {key, value}, u16 count at +0x88): linear probe
+  // from the home slot, stopping at an empty key. The spec dumps the home slot and the next three.
   uint32_t ComponentF1c() override {
     auto a = c.pre_dump("actor");
     uint16_t n = st::load<uint16_t>(a, 0x88);
     uint64_t key = img + 0xb2621c0;
-    if (n == 0 || ((key >> 4) & (n - 1u)) * 16 != 0x21c0 || st::load<uint64_t>(c.pre_dump("cslot")) != key) {
-      std::fprintf(stderr, "component 0xb2621c0 not in slot +0x21c0 (table size %u) at frame %llu\n", n,
+    auto slots = c.pre_dump("cslot");
+    uint32_t home = (uint32_t)(key >> 4) & (n - 1u);
+    if (n == 0 || home * 16 != 0x21c0) {
+      std::fprintf(stderr, "component 0xb2621c0 home slot is not +0x21c0 (table size %u) at frame %llu\n", n,
                    (unsigned long long)c.frame);
       std::abort();
     }
-    return st::load<uint32_t>(c.pre_dump("comp"));
+    for (uint32_t i = 0; i < 4; i++) {
+      uint64_t k = st::load<uint64_t>(slots, i * 16);
+      if (k == key) {
+        if (i != 0) {
+          std::fprintf(stderr, "component 0xb2621c0 in probe slot %u, value not dumped at frame %llu\n", i,
+                       (unsigned long long)c.frame);
+          std::abort();
+        }
+        return st::load<uint32_t>(c.pre_dump("comp"));
+      }
+      if (k == 0) return 0;
+    }
+    std::fprintf(stderr, "component probe beyond the dumped slots at frame %llu\n", (unsigned long long)c.frame);
+    std::abort();
   }
   uint32_t ActorHandle() override {
     auto a = c.pre_dump("actor");

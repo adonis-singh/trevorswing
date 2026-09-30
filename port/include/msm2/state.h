@@ -216,7 +216,7 @@ struct SwingLocal {
   float f64c, f650, f654, f658;  // +0x64c arc, previous arc, tilt, first tilt
   Vec3 f65c;               // +0x65c pole swing: horizontal velocity direction
   Vec3 f668;               // +0x668
-  uint8_t pole;            // +0x674 pole swing active (TransitionData flag 0x200)
+  uint8_t f674;            // +0x674 TransitionData flag 0x200 (port-swing: pole swing active)
   uint8_t f675;            // +0x675 loop completed
   uint8_t pad676[2];
   Vec3 f678;               // +0x678 rotated by the platform yaw
@@ -284,7 +284,7 @@ static_assert(offsetof(SwingLocal, stateFlags) == 0xe8 && offsetof(SwingLocal, m
               offsetof(SwingLocal, f608) == 0x608 && offsetof(SwingLocal, enterDt) == 0x614 &&
               offsetof(SwingLocal, tmBit8) == 0x61f && offsetof(SwingLocal, f634) == 0x634 &&
               offsetof(SwingLocal, f648) == 0x648 && offsetof(SwingLocal, f65c) == 0x65c &&
-              offsetof(SwingLocal, f668) == 0x668 && offsetof(SwingLocal, pole) == 0x674 &&
+              offsetof(SwingLocal, f668) == 0x668 && offsetof(SwingLocal, f674) == 0x674 &&
               offsetof(SwingLocal, f684) == 0x684 && offsetof(SwingLocal, f69c) == 0x69c &&
               offsetof(SwingLocal, f6b0) == 0x6b0 && offsetof(SwingLocal, f6bc) == 0x6bc &&
               offsetof(SwingLocal, enterXform) == 0x6c0 && offsetof(SwingLocal, f700) == 0x700 &&
