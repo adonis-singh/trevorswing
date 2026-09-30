@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -24,14 +25,27 @@ const std::set<std::string> kApi = {
     "anim_request",  "anim_iflag",    "anim_iflag2",   "anim_instance",   "anim_joint_a", "anim_joint_b",
     "anim_joint_anim", "anim_tolocal", "anim_webline", "anim_chestoff"};
 
-// Return addresses of calls made by the HeroStateSwing processor code.
-constexpr uint64_t kProcLo = 0x1328000, kProcHi = 0x1330000;
+// Return addresses of calls made by the HeroStateSwing processor code. A tail call from a hooked driver
+// (0x132d7d0 ends in `jmp SetVariable`) returns to the hook's post trampoline, outside the image.
+constexpr uint64_t kProcLo = 0x1328000, kProcHi = 0x1330000, kImageEnd = 0x10000000;
 
 bool is_driver(const ts::HookDef& h) { return h.name.rfind("anim_swing_", 0) == 0; }
 
 bool has_phase(const ts::HookDef& h, int phase) {
   for (auto& d : h.dumps)
     if (d.phase == phase) return true;
+  return false;
+}
+
+// Whether the session's spec gives `hook <name>` a `callers` filter. The filter sees a tail call from a hooked
+// driver as coming from the hook's exit stub, so such calls are not recorded.
+bool caller_filtered(const std::string& dir, const std::string& name) {
+  std::ifstream f(dir + "/spec.spec");
+  std::string w, hook;
+  while (f >> w) {
+    if (w == "hook") f >> hook;
+    else if (w == "callers" && hook == name) return true;
+  }
   return false;
 }
 
@@ -75,7 +89,6 @@ struct Ev {
 struct Session {
   const ts::Recording& rec;
   std::map<std::pair<uint32_t, uint64_t>, const ts::CallRecord*> post_of;  // (hook, seq) -> post record
-  std::set<uint64_t> graphs;                                                // hero graphs (r8 of the parts)
   bool has_ret = false;
 
   explicit Session(const ts::Recording& r) : rec(r) {
@@ -112,22 +125,10 @@ struct Session {
     }
     std::vector<Ev> kept;
     for (auto& e : out) {
-      if (has_ret) {
-        uint64_t ret = get<uint64_t>(dump(rec, e.pre, "ret")) - rec.image_base;
-        if (ret < kProcLo || ret >= kProcHi) continue;
-      } else {
-        // Without return addresses: SetVariable, SetRate and Restart fan out to sub-graphs, and SetVariable's table
-        // write follows it.
-        if ((e.h->name == "anim_setvar" || e.h->name == "anim_setrate" || e.h->name == "anim_restart") &&
-            !graphs.count(regs(rec, e.pre).rcx))
-          continue;
-        if (e.h->name == "anim_varwrite" && !kept.empty() && kept.back().h->name == "anim_setvar" &&
-            (uint32_t)regs(rec, kept.back().pre).rdx == (uint32_t)regs(rec, e.pre).r8)
-          continue;
-        // Restart and SetRate look up the layer instance themselves.
-        if (e.h->name == "anim_instance" && !kept.empty() &&
-            (kept.back().h->name == "anim_restart" || kept.back().h->name == "anim_setrate"))
-          continue;
+      // anim_chestoff got its ret dump after anim2-swing_dive was recorded.
+      if (const ts::Dump* rd = dump(rec, e.pre, "ret")) {
+        uint64_t ret = get<uint64_t>(rd) - rec.image_base;
+        if ((ret < kProcLo || ret >= kProcHi) && ret < kImageEnd) continue;
       }
       kept.push_back(e);
     }
@@ -142,7 +143,7 @@ struct Replay final : AnimGraph, SwingAnimEngine {
   std::string err;
   uint64_t lastInst = 0;
   bool chestHooked;
-  uint32_t lineAfter = 0;  // recordings without the webline `line` dump: the driver's post proc +0x10c
+  bool bendLost = false;   // 0x132d7d0's tail-called SetVariable is not in caller-filtered sessions
 
   Replay(const ts::Recording& r, std::vector<Ev> e) : rec(r), ev(std::move(e)) {
     chestHooked = rec.hook_by_name("anim_chestoff") != nullptr;
@@ -178,6 +179,7 @@ struct Replay final : AnimGraph, SwingAnimEngine {
 
   void SetVar(uint32_t hash, float v) override {
     if (!err.empty()) return;
+    if (bendLost && hash == kVarBend) return;
     if (i < ev.size() && ev[i].h->name == "anim_varwrite") {
       const Ev* e = next("anim_varwrite");
       arg(hash, (uint32_t)R(e).r8, "varwrite hash");
@@ -277,7 +279,7 @@ struct Replay final : AnimGraph, SwingAnimEngine {
     if (!e) return false;
     arg(hand, (uint32_t)R(e).r9, "webline hand");
     const ts::Dump* d = dump(rec, e->post, "line");
-    line = d ? get<uint32_t>(d) : lineAfter;
+    line = get<uint32_t>(d);
     return (Rpost(e).rax & 0xff) != 0;
   }
   void WebSetEnd(uint32_t, uint32_t, const Vec3&) override {}
@@ -364,11 +366,13 @@ int main(int, char** argv) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
     ts::Recording rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("anim_swing_update")) continue;
-    std::printf("%s\n", dir.c_str());
     Session s(rec);
-    for (auto* h : kHooks)
-      if (h != std::string("anim_swing_update") && h != std::string("anim_swing_hand"))
-        for (auto& c : rec.calls(h)) s.graphs.insert(c.pre_regs().r8);
+    if (!s.has_ret) {
+      std::printf("%s: API hooks without return addresses, skipped\n", dir.c_str());
+      continue;
+    }
+    bool bendLost = caller_filtered(dir, "anim_setvar");
+    std::printf("%s\n", dir.c_str());
 
     auto updates = rec.calls("anim_swing_update");
     std::vector<std::vector<const ts::CallRecord*>> drivers_in(updates.size());
@@ -398,7 +402,7 @@ int main(int, char** argv) {
         std::memcpy(&p, c.pre_dump("proc").data(), sizeof p);
         Inputs x = inputs(s, p, srcs);
         Replay env(rec, s.children(c.pre, c.post));
-        env.lineAfter = ts::at<uint32_t>(c.post_dump("proc"), 0x10c);
+        env.bendLost = bendLost;
         std::string h = hname;
         float dt = h == "anim_swing_hand" ? 0.0f : c.pre_regs().xmm_f(1);
         if (h == "anim_swing_update") SwingAnimUpdate(p, dt, x.in, env, env);

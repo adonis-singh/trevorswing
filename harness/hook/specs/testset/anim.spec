@@ -73,6 +73,7 @@ hook anim_swing_ropehand 132aaf0
 # chest offset matrix pushed to an actor component at the end of 0x132c290 when +0x2ed is set
 hook anim_chestoff 1461840
   pre  regs
+  pre  ret    rsp 8
   pre  m      rdx 64
 hook anim_swing_web 132ee00
   pre  regs
