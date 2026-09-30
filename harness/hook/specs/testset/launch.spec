@@ -125,6 +125,10 @@ hook pl_speedsetup 139f910
   pre  proc  rcx 0x540
   pre  xform [[rcx+0x10]] 64
   post proc  @rcx 0x540
+# MoverStandard GetVelocity(excludePlatform 0) in ZipSpeedSetup's +0x4fc path 0x139f5f0.
+hook pl_zipvel 350f0e0
+  callers 139f747-139f748
+  post v     @rdx 12
 # Intercept extra speed for a moving target (only caller: ZipSpeedSetup), xmm1 = speed.
 hook pl_intercept 139e910
   pre  regs

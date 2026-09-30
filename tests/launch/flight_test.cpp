@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
 
     // HeroPointLaunchConfig is static data; its dump comes with the first launch of the session.
     auto obst = rec.calls("pl_obstacle");
-    size_t nSetup = 0;
+    size_t nSetup = 0, nAlt = 0;
     if (obst.empty()) {
       std::printf("%s: no launch, ZipSpeedSetup not checked (no HeroPointLaunchConfig dump)\n", dir.c_str());
     } else {
@@ -62,19 +62,36 @@ int main(int argc, char** argv) {
       bool hasIntercept = rec.hook_by_name("pl_intercept") != nullptr;
       std::vector<ts::Call> intercepts;
       if (hasIntercept) intercepts = rec.calls("pl_intercept");
+      bool hasZipVel = rec.hook_by_name("pl_zipvel") != nullptr;
+      std::vector<ts::Call> zipVels;
+      if (hasZipVel) zipVels = rec.calls("pl_zipvel");
       for (auto& c : rec.calls("pl_speedsetup")) {
         auto pre = c.pre_dump("proc");
         auto p0 = load<ZipToPointLaunch>(pre);
         auto p1 = load<ZipToPointLaunch>(c.post_dump("proc"));
-        uint8_t done = ts::at<uint8_t>(pre, 0x4e8), alt = ts::at<uint8_t>(pre, 0x4fc);
-        if (alt) {
-          std::fprintf(stderr, "frame %llu: ZipSpeedSetup with +0x4fc (0x139f5f0, not ported)\n",
-                       (unsigned long long)c.frame);
-          std::abort();
-        }
+        uint8_t done = ts::at<uint8_t>(pre, 0x4e8);
         ZipToPointLaunch p = p0;
         const ts::Call* ic = hasIntercept ? first_inside(intercepts, c) : nullptr;
-        if (!done) {
+        if (!done && p0.AltSetup) {
+          if (!hasZipVel) {
+            std::fprintf(stderr, "frame %llu: ZipSpeedSetup with +0x4fc, recording has no pl_zipvel hook\n",
+                         (unsigned long long)c.frame);
+            std::abort();
+          }
+          const ts::Call* vc = first_inside(zipVels, c);
+          if (!vc) {
+            std::fprintf(stderr, "frame %llu: no GetVelocity call in ZipSpeedSetup\n", (unsigned long long)c.frame);
+            std::abort();
+          }
+          auto xf = c.pre_dump("xform");
+          auto v = vc->post_dump("v");
+          ZipSpeedSetupAlt(p, {ts::at<float>(xf, 0x30), ts::at<float>(xf, 0x34), ts::at<float>(xf, 0x38)},
+                           {ts::at<float>(v, 0), ts::at<float>(v, 4), ts::at<float>(v, 8)});
+          chk.eq_f32(p.EntryVel.x, p1.EntryVel.x, "alt setup +0x404", c.frame);
+          chk.eq_f32(p.EntryVel.y, p1.EntryVel.y, "alt setup +0x408", c.frame);
+          chk.eq_f32(p.EntryVel.z, p1.EntryVel.z, "alt setup +0x40c", c.frame);
+          nAlt++;
+        } else if (!done) {
           auto xf = c.pre_dump("xform");
           ZipSpeedSetup(p, P, {ts::at<float>(xf, 0x30), ts::at<float>(xf, 0x34), ts::at<float>(xf, 0x38)},
                         ic ? ic->post_regs().xmm_f(0) : p1.Intercept);
@@ -113,7 +130,7 @@ int main(int argc, char** argv) {
       chk.eq_f32(s.Facing.y, ts::at<float>(fac, 4), "facing.y", f);
       chk.eq_f32(s.Facing.z, ts::at<float>(fac, 8), "facing.z", f);
     }
-    std::printf("%s: %zu ZipSpeedSetup calls, %zu flight steps\n", dir.c_str(), nSetup, flights.size());
+    std::printf("%s: %zu ZipSpeedSetup calls (%zu +0x4fc), %zu flight steps\n", dir.c_str(), nSetup, nAlt, flights.size());
     if (nSetup == 0 && flights.empty()) continue;
     total += chk.checked;
     rc |= chk.report();

@@ -70,6 +70,38 @@ void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Ve
   if (!(intercept >= 0.0f)) p.Intercept = fneg_bits(fmin_sse(fabs_bits(intercept), 0.5f * p.Drag));
 }
 
+void ZipSpeedSetupAlt(ZipToPointLaunch& p, const Vec3& h, const Vec3& v) {
+  float dx = p.Target[3][0] - h.x, dy = p.Target[3][1] - h.y, dz = p.Target[3][2] - h.z;
+  float ax = fabs_bits(dx), ay = fabs_bits(dy), az = fabs_bits(dz);
+  float m = fmax_sse(fmax_sse(ay, az), ax);
+  float s = 1.0f / m;
+  float ys = s * dy, zs = s * dz, xs = s * dx;
+  float len = sqrt_ss((ys * ys + xs * xs) + zs * zs) * m;
+  float dist = 0.0f < m ? len : 0.0f;
+  float fx = dx, fz = dz;
+  float mxz = fmax_sse(fmax_sse(az, 0.0f), ax);
+  if (mxz > 0.0f) {
+    float i = 1.0f / mxz;
+    float zz = i * dz, xx = i * dx;
+    float k = 1.0f / sqrt_ss(zz * zz + xx * xx);
+    fx = k * xx, fz = k * zz;
+  }
+  float proj = fz * v.z + fx * v.x;
+  p.Speed = dist / p.ZipTime;
+  float m2 = fmax_sse(az, ax);
+  float i2 = 1.0f / m2;
+  float x2 = i2 * dx, z2 = i2 * dz;
+  float hl = sqrt_ss(z2 * z2 + x2 * x2) * m2;
+  float a = fabs_bits(Atan2(dy, 0.0f < m2 ? hl : 0.0f) * F(0xc2652ee0)) * F(0x3cb60b61);
+  a = fmin_sse(fmax_sse(a, 0.0f), 1.0f);
+  float speed = fmax_sse((proj * F(0x3faa3d71) - proj) * a + proj, p.Speed);
+  float l2 = (dx * dx + dy * dy) + dz * dz;
+  float k = speed / sqrt_ss(l2);
+  bool tiny = l2 < F(0x26901d7d);
+  p.Speed = speed;
+  p.EntryVel = {tiny ? speed : k * dx, tiny ? 0.0f : k * dy, tiny ? 0.0f : k * dz};
+}
+
 FlightStep FlightUpdate(ZipToPointLaunch& p, const float (&H)[4][4], float dt) {
   p.Speed = fmax_sse(p.Speed - dt * p.Drag, p.SpeedFloor);
   const float(*T)[4] = p.Target;

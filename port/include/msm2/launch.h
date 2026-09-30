@@ -156,16 +156,21 @@ struct ZipToPointLaunch {
   Vec3 ExitDirLocal;         // +0x470 ExitDir * WorldToLocal
   uint8_t pad47c[4];
   uint32_t Phase;            // +0x480 offset of the current phase record
-  uint8_t pad484[0x4c4 - 0x484];
+  uint8_t pad484[0x4a4 - 0x484];
+  float ZipTime;             // +0x4a4 (0x139f5f0: speed = distance / ZipTime)
+  uint8_t pad4a8[0x4c4 - 0x4a8];
   uint32_t PhasePlanted;     // +0x4c4
   uint8_t pad4c8[0x4d8 - 0x4c8];
   uint32_t PhaseWindow;      // +0x4d8
-  uint8_t pad4dc[0x510 - 0x4dc];
+  uint8_t pad4dc[0x4fc - 0x4dc];
+  uint8_t AltSetup;          // +0x4fc ZipSpeedSetup uses 0x139f5f0
+  uint8_t pad4fd[0x510 - 0x4fd];
   uint8_t FaceTargetForward;  // +0x510 flight facing from target row 2 instead of the target direction
   uint8_t pad511[0x540 - 0x511];
 };
 static_assert(sizeof(ZipToPointLaunch) == 0x540 && offsetof(ZipToPointLaunch, Target) == 0x1f4 &&
               offsetof(ZipToPointLaunch, UseTargetForward) == 0x454 && offsetof(ZipToPointLaunch, ExitDirLocal) == 0x470);
+static_assert(offsetof(ZipToPointLaunch, ZipTime) == 0x4a4 && offsetof(ZipToPointLaunch, AltSetup) == 0x4fc);
 static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPointLaunch, Intercept) == 0x434 &&
               offsetof(ZipToPointLaunch, LocalOffset) == 0x448 && offsetof(ZipToPointLaunch, Phase) == 0x480 &&
               offsetof(ZipToPointLaunch, PhaseWindow) == 0x4d8 && offsetof(ZipToPointLaunch, FaceTargetForward) == 0x510);
@@ -175,6 +180,10 @@ static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPoi
 // ZipSpeedSetup 0x139f910, main path (+0x4fc clear): writes Speed, Drag, SpeedFloor and Intercept from
 // `intercept` = 0x139e910(p, Speed). The moving-target TargetSlow part is not ported.
 void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Vec3& heroPos, float intercept);
+
+// ZipSpeedSetup with +0x4fc set, 0x139f5f0: writes Speed and EntryVel. `heroVel` = MoverStandard
+// GetVelocity 0x350f0e0(excludePlatform 0).
+void ZipSpeedSetupAlt(ZipToPointLaunch& p, const Vec3& heroPos, const Vec3& heroVel);
 
 struct FlightStep {
   Vec3 Disp, Facing;  // arguments of Move 0x119e880

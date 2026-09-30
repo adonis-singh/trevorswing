@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
                        set.MomentumCount);
           std::abort();
         }
-        std::memcpy(mom, sc[0]->post_dump("mom").data(), sizeof(mom));
+        if (set.MomentumCount) std::memcpy(mom, sc[0]->post_dump("mom").data(), sizeof(mom));
         in.Set = &set;
         in.Momentum = mom;
         in.BoostPerk = sc[0]->post_regs().r12 != 0;
