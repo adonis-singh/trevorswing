@@ -1,0 +1,3 @@
+# Recording sessions (directories under data/recordings/) that every differential test runs on.
+# A system is verified only when its test passes on every session listed here.
+swing_from_midtown_save
