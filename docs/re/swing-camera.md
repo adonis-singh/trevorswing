@@ -551,7 +551,12 @@ TurnSpeedAccel), roll = ±RollMax * ramp; with `+0x774 < 0.8` in states 1 / 2, r
 
 ### TargetFacing target type 8 (0x9ae260 case 0x9aedc1, direction 0x9ad8a0)
 
-Plain FollowModifierTargetFacing components (vtable 0x5380c48) aim at a bone of an entity. The handle
+Plain FollowModifierTargetFacing components (vtable 0x5380c48) come from level actors
+(FollowModifierTargetFacingPrius: VectorMode, TargetVector, TargetActorHandle, TargetLocationIndex, ...;
+VectorMode names kWorld, kTargetRelative, kActorPos, kActorBSphere, kActorRelative, kActorLocationIndex).
+Type 8 reads the location index as a bone, so it is kActorLocationIndex; types 4 / 5 share the actor path
+(5 = bounding sphere) and 7 rotates `+0x60` by the actor matrix (kActorRelative). Type 8 aims at a bone of
+an entity. The handle
 `+0x54` resolves through 0x28a8970; with no entity or bone `+0x5c` < 0 the component sets `+0x1bc`
 (removed after the move step) and the weight stays 1. Otherwise, with P = bone position (0x36b0b70) and O
 = matrix of the object `[[+0x10]]` (0xa019980 when null):
