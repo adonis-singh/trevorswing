@@ -547,7 +547,7 @@ TM fields. TransitionFall and the OnEnters do not write any of these on a walk-o
 | +0xb98 swing hold timer | 0 | TransitionSwing 0x1119d70 and TM vf0; host writes 0 |
 | +0x7c0 | 0 | negative blocks transitions; host writes 0 |
 | +0x7d4 stick magnitude | 1 | TM_UpdateInput; host writes the stick magnitude |
-| +0x802 | 0 | TM vf12 0x1102720 input bits (bit 5 swing held in assist mode); host writes 0 |
+| +0x802 | 0 | 0x1102720 input bits (bit 5 swing held in assist mode); host writes 0 |
 | +0x803 | 0 | bit 0 blocks the swing start; a dive entry clears bit 2; host writes 0 |
 
 Derived only (a host never writes them): the whole transition data except `vel`, `force` and `p`; driver
