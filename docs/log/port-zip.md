@@ -28,6 +28,33 @@
   CheckTransitions world calls, SSM_RequestState and the camera mode hooks. Merged with specs that hook the
   same function unfiltered, the merged hook records every call (harness/hook/README.md).
 
+## 2026-09-30 23:15 — Caller filters, fan probes reached, ledge crest request, sling oracle
+
+Commits 1806d96 .. c9f69f6.
+
+- Caller filters in zip.spec (collision queries widened to the whole fallback builder 0x114e8b0..0x114f310, camera
+  matrix, stick direction, CheckTransitions world calls, SSM_RequestState, camera mode hooks; ranges from the
+  exe's chained .pdata entries and the call sites). Kept call counts in port-zip-7 with the new filters:
+  fn_f2fcd0 8155 -> 22, zip_cam_mode 1536 -> 22, SSM_RequestState 104 -> 22, fn_112ede0 1183 -> 338.
+- `port-zip-7` (web_zip.pad, frame+state+zip specs, 106 MB, 3069 frames, 22 zips), all 0 mismatches:
+  zip_p_enter 578; zip_d_enter 330; zip_check (gate) 698; zip_effects 44 (22 camera modifier handles, the fixed
+  dump); zip_ct 3798 (338 calls, 22 swing-jump requests); zip_exitvel 176; zip_setup 308; zip_duration 22;
+  zip_motion 6084; zip_probes 28730; zip_aim 9207; zip_fan 294768; zip_fallback 109517; zip_td 114 (35 builds,
+  22 requests, 24 attach points).
+- `port-zip-9` (new `zip_fan.pad`, filtered spec, 56 MB, 23 zips): zip_probes 69734 checks, 0 mismatches, with
+  the fan on in 299 of 342 probe calls and 17 steered by it (first coverage of 0x1396d00); zip_p_enter 598,
+  zip_d_enter 345, zip_check 682, zip_effects 46, zip_exitvel 176, zip_setup 322, zip_duration 23, zip_motion 6156,
+  zip_aim 9192, zip_fan 292088, zip_fallback 95786, zip_td 88, all 0 mismatches. zip_ct stopped at frame 3261:
+  AutoLaunchSling with `+0x31c` (ledge crest), not recorded then.
+- Ported the ledge crest request (`LedgeCrestTD`, 0x54-byte td, request 0x119fac0 with 0xb2383e0) and the force
+  return request replay; zip.spec records hero_request_transition (filtered to 0x1380170 and 0x1395940), the
+  entity handle round trip 0x34d2d20/0x34d2ea0 and the td type ids. Needs `port-zip-10` (queued).
+- zip_oracle: SlingExitVelocity 0x1380750 against the port, 4,000,000 inputs: 989 NaN payload mismatches in
+  vel.x with plain float code (operand order of f * dir.x), 0 after the rewrite with sf arithmetic;
+  JumpAnimId 0x1392d20, 900 inputs (types/states 0..9, 16 and the wrap edges, all flag pairs), 0 mismatches;
+  StickCone 4,000,000, 0 mismatches.
+- Ground config (td bit 23, 0x107d390): 0 calls in port-zip-7/9; only 0x107d430 is used in free roam so far.
+
 ## 2026-09-30 22:25 — Probes, launch solver, CheckTransitions, sling, vf19, td build, +0x1503f cone
 
 Commits bcd9165 .. cb72f90. Dev sessions (Miles, midtown, `zip_wall.pad`): `port-zip-4` (433 MB, 2857
