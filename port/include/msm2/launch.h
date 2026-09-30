@@ -1,0 +1,138 @@
+// Point launch: Hero::HeroStateZipToPointLaunch (processor) and HeroStateZipToPointLaunchLocal (driver).
+// Structs use the in-memory layout of MSM2 v1.131.0.0, so recorded dumps load directly. RVAs and field
+// meanings: docs/re/pointlaunch.md.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::launch {
+
+// ---- config (reflection layout: every struct starts with an 8-byte header) ------------------------
+
+struct PointLaunchExitData {  // 0x58
+  uint8_t hdr[0x20];
+  float ExitSpeedMin, ExitSpeedMax, InSpeedMin, InSpeedMax;  // +0x20
+  float BaseBoost, BaseBoostMax, BaseBoostCap;               // +0x30
+  float InputBoost, InputBoostMax, InputBoostCap;            // +0x3c
+  float TimeToPeak, JumpHeight, TimeToPeakBonus, JumpHeightBonus;  // +0x48
+};
+static_assert(sizeof(PointLaunchExitData) == 0x58 && offsetof(PointLaunchExitData, JumpHeightBonus) == 0x54);
+
+struct PointLaunchMomentumExitBoostData {  // 0x30
+  uint8_t hdr[0x20];
+  float Momentum, BaseBoostBump, InputBoostBump, CapBump;
+};
+static_assert(sizeof(PointLaunchMomentumExitBoostData) == 0x30);
+
+struct PointLaunchExitDataSet {  // 0x130
+  uint8_t hdr[8];
+  uint32_t ApplyMode;  // +0x08
+  uint8_t AllowAnalog, AllowBoost, pad0e[2];
+  PointLaunchExitData ExitDataFull;  // +0x10
+  PointLaunchExitData ExitDataZero;  // +0x68
+  PointLaunchExitData ExitDataBack;  // +0xc0
+  uint64_t MomentumData;             // +0x118 pointer (not dereferenced by the port)
+  uint32_t MomentumCount;            // +0x120
+  uint8_t pad124[0xc];
+};
+static_assert(sizeof(PointLaunchExitDataSet) == 0x130 && offsetof(PointLaunchExitDataSet, MomentumCount) == 0x120);
+
+struct HeroPointLaunchConfig {  // 0xf8
+  uint8_t hdr[0x30];
+  float YankRangeNear, YankRangeFar;                                // +0x30
+  float YankBonusNear, YankBonusCapNear, YankSpeedMinNear;          // +0x38
+  float YankBonusFar, YankBonusCapFar, YankSpeedMinFar;             // +0x44
+  float YankSpeedVertScale;                                         // +0x50
+  float YankDragMin, YankDragMax, YankDragInMin, YankDragInMax;     // +0x54
+  uint8_t pad64[4];
+  uint8_t StandardSetup[0x40];                                      // +0x68 PointLaunchSetupConfig ref
+  float SpeedCarryPitch;                                            // +0xa8
+  float BoostWindowMin, BoostWindowMax, BoostMinApply, BoostMaxFXPerc, BoostFocusPerc;  // +0xac
+  float MaxExitAngle, GravityFall;                                  // +0xc0
+  uint8_t ExitCameraShake[0x18], ExitCameraShakeMax[0x18];          // +0xc8
+};
+static_assert(sizeof(HeroPointLaunchConfig) == 0xf8 && offsetof(HeroPointLaunchConfig, SpeedCarryPitch) == 0xa8 &&
+              offsetof(HeroPointLaunchConfig, GravityFall) == 0xc4);
+
+// PointLaunchExitSpeedPerk data (0x1585f90 result): +8 BaseSpeedBump, +0xc InputSpeedBump, +0x10 CapBump.
+struct PointLaunchExitSpeedPerkData {
+  uint8_t hdr[8];
+  float BaseSpeedBump, InputSpeedBump, CapBump;
+};
+static_assert(offsetof(PointLaunchExitSpeedPerkData, CapBump) == 0x10);
+
+// ---- driver: HeroStateZipToPointLaunchLocal (vtable 0x5464838, 0x3b0 bytes) ------------------------
+
+struct ZipToPointLaunchLocal {
+  uint8_t base[0x184];
+  float PathDist[8];   // +0x184 path-probe distances, 1e30-terminated
+  float WallDist;      // +0x1a4 XZ distance to a wall ahead
+  float LedgeHeight;   // +0x1a8 0 = no ledge (wall), else ledge height above the hero
+  uint8_t pad1ac[8];
+  uint32_t ProcHandle;      // +0x1b4 handle of the processor (resolved by 0x29bd7b0)
+  uint32_t ObstacleHandle;  // +0x1b8 CustomPointLaunch actor; when live the obstacle adjust is skipped
+  uint8_t pad1bc[0x2f4 - 0x1bc];
+  Vec3 EntryVel;       // +0x2f4
+  Vec3 DirToTarget;    // +0x300 normalized 3D, set on the first UpdateMotion
+  Vec3 BaseExitDir;    // +0x30c XZ direction to the target
+  Vec3 ExitDir;        // +0x318 chosen exit direction
+  float Stick;         // +0x324 stick magnitude; negated for a back exit
+  float Power;         // +0x328 boost power
+  float SpeedSample;   // +0x32c
+  float SlowTime;      // +0x330
+  uint8_t pad334[0x388 - 0x334];
+  float PressTimer;    // +0x388 time since the jump press, 1e30 = not pressed
+  float RiseTime;      // +0x38c vy / g of the launch
+  float TargetDistXZ;  // +0x390
+  float MaxExitAngle;  // +0x394 degrees
+  float Time;          // +0x398
+  uint32_t BoostFx;    // +0x39c 0 none, 1 boost, 2 max boost
+  uint32_t Anim;       // +0x3a0 launch anim hash
+  uint8_t pad3a4;
+  uint8_t Flags3a5, Flags3a6, Flags3a7, Flags3a8, Flags3a9, Flags3aa;  // +0x3a5..+0x3aa
+  uint8_t pad3ab[5];
+};
+static_assert(sizeof(ZipToPointLaunchLocal) == 0x3b0);
+static_assert(offsetof(ZipToPointLaunchLocal, WallDist) == 0x1a4 && offsetof(ZipToPointLaunchLocal, ObstacleHandle) == 0x1b8);
+static_assert(offsetof(ZipToPointLaunchLocal, EntryVel) == 0x2f4 && offsetof(ZipToPointLaunchLocal, Stick) == 0x324);
+static_assert(offsetof(ZipToPointLaunchLocal, PressTimer) == 0x388 && offsetof(ZipToPointLaunchLocal, Anim) == 0x3a0);
+static_assert(offsetof(ZipToPointLaunchLocal, Flags3a5) == 0x3a5 && offsetof(ZipToPointLaunchLocal, Flags3aa) == 0x3aa);
+
+// ---- launch velocity (CheckTransitions 0x13a5ae0, block 0x13a6149-0x13a6b4e) ----------------------
+
+// World and config inputs the launch block reads outside the driver.
+struct LaunchInputs {
+  const HeroPointLaunchConfig* P;              // 0x107dec0
+  const PointLaunchExitDataSet* Set;           // 0x107ddf0 / 0x107d6a0 / 0x107c920 by driver flags; null if Custom
+  const PointLaunchMomentumExitBoostData* Momentum;  // Set->MomentumData array (Set->MomentumCount entries)
+  const PointLaunchExitData* Custom;           // CustomPointLaunch exit data (0xf980e0), or null
+  const PointLaunchExitSpeedPerkData* SpeedPerk;  // or null when the perk is absent
+  bool BoostPerk;                              // PointLaunchBoostPerk (ClassInfo 0xb6b48c0) present
+  float TrackerMomentum;                       // 0xf2f7b0: max(tracker+0x338, tracker+0x334)
+  bool ObstacleEnabled;                        // global byte 0x9e8329
+  bool ObstacleHandleLive;                     // 0x29bd7b0(driver+0x1b8) != null
+};
+
+struct LaunchOut {
+  Vec3 Vel;          // after the obstacle adjust
+  float RiseGravity;
+  float FallGravity;
+  uint32_t Anim;
+  Vec3 PreVel;       // before the obstacle adjust (0x13a9170 inputs)
+  float PreGravity;
+  float HorzSpeed;   // jump data |vel.xz|
+  Vec3 Facing;       // jump data facing = Norm(vel.x, 0, vel.z)
+  bool FlagF4;       // jump data +0x94 |= 8 (driver +0x3a9 sign bit)
+};
+
+// Computes the launch jump and writes driver Power (+0x328), BoostFx (+0x39c), Flags3aa bit 1, RiseTime
+// (+0x38c) as the original does.
+LaunchOut LaunchVelocity(ZipToPointLaunchLocal& d, const LaunchInputs& in);
+
+// 0x13a9170: reshapes the arc for a wall or ledge ahead. `enabled` = global byte 0x9e8329 set, the handle at
+// +0x1b8 not live and !(+0x3a9 & 1).
+void ObstacleAdjust(const ZipToPointLaunchLocal& d, bool enabled, uint32_t* anim, Vec3* vel, float* g);
+
+}  // namespace msm2::launch
