@@ -54,8 +54,9 @@ struct Basis {
 // Shared body of 0x311d2f0 / 0x311dad0 / 0x311e700: side vector r0 is the unit vector perpendicular to
 // d closest to w, r2 = Norm(d).
 Basis basis_core(const Vec3& d, const Vec3& w) {
-  Vec3 e = {0.0f, 0.0f, 0.0f};
-  (&e.x)[SmallestAxis(d)] = 1.0f;
+  float ea[3] = {0.0f, 0.0f, 0.0f};
+  ea[SmallestAxis(d)] = 1.0f;
+  Vec3 e = {ea[0], ea[1], ea[2]};
   Vec3 b1 = {d.z * e.y - d.y * e.z, d.x * e.z - d.z * e.x, d.y * e.x - d.x * e.y};
   Vec3 b2 = {d.y * b1.z - d.z * b1.y, d.z * b1.x - d.x * b1.z, d.x * b1.y - d.y * b1.x};
   Vec3 r2 = Norm(d);

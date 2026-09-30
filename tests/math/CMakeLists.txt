@@ -1,4 +1,9 @@
 # Oracle test: original machine code (Spider-Man2.exe, Wine ucrtbase.dll) vs port. Needs the game files.
+# Results only hold for the compiler that builds the port: a gcc build hid the basis_core UB that clang
+# miscompiles.
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  message(FATAL_ERROR "tests/math: configure with -DCMAKE_CXX_COMPILER=clang++ (docs/AGENT_BRIEF.md)")
+endif()
 add_executable(math_oracle oracle.cpp pe.cpp)
 target_link_libraries(math_oracle PRIVATE msm2port pthread)
 add_test(NAME math_oracle COMMAND math_oracle)
