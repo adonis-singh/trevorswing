@@ -12,32 +12,42 @@
 
 namespace {
 
-struct Variant {
-  const char* name;
-  void (*apply)(msm2::SwingDriver& d, uint8_t* hc_a0);
-};
+msm2::SwingDriver& drv(ts::MotionCase& m) { return *reinterpret_cast<msm2::SwingDriver*>(m.drv.data()); }
+void set_hanging(ts::MotionCase& m) { m.hc_a0[0] &= ~1; }  // HeroCharacter +0xa0 bit 0 clear
 
-void set_hanging(uint8_t* hc_a0) {
-  hc_a0[0] &= ~1;  // HeroCharacter +0xa0 bit 0 clear
+// Mover contact with the normal against the swing velocity: ContactDamp's impact message.
+void wall_contact(ts::MotionCase& m) {
+  auto& d = drv(m);
+  auto& mv = *reinterpret_cast<msm2::MoverStandard*>(m.phys.mover.data());
+  const msm2::Vec3 n = msm2::Norm(d.vel);
+  mv.contact = 1;
+  mv.contact_normal = {-n.x, -n.y, -n.z};
+  d.impact_sent = 0;
 }
 
+struct Variant {
+  const char* name;
+  void (*apply)(ts::MotionCase& m);
+};
+
 constexpr Variant kVariants[] = {
-    {"hanging", [](msm2::SwingDriver&, uint8_t* h) { set_hanging(h); }},
-    {"facing 1", [](msm2::SwingDriver& d, uint8_t*) { d.facing_mode.value = 1; }},
-    {"facing 1 hanging", [](msm2::SwingDriver& d, uint8_t* h) { d.facing_mode.value = 1; set_hanging(h); }},
-    {"facing 2", [](msm2::SwingDriver& d, uint8_t*) { d.facing_mode.value = 2; }},
-    {"facing 2 hanging", [](msm2::SwingDriver& d, uint8_t* h) { d.facing_mode.value = 2; set_hanging(h); }},
-    {"facing 3", [](msm2::SwingDriver& d, uint8_t*) { d.facing_mode.value = 3; }},
-    {"facing 4", [](msm2::SwingDriver& d, uint8_t*) { d.facing_mode.value = 4; }},
-    {"facing 0 stage 0", [](msm2::SwingDriver& d, uint8_t*) { d.facing_mode.value = 0; d.anim_stage.value = 0; }},
-    {"facing 0 stage 1", [](msm2::SwingDriver& d, uint8_t*) { d.facing_mode.value = 0; d.anim_stage.value = 1; }},
-    {"facing 0 stage 2", [](msm2::SwingDriver& d, uint8_t*) { d.facing_mode.value = 0; d.anim_stage.value = 2; }},
-    {"mode 1", [](msm2::SwingDriver& d, uint8_t*) { d.mode = 1; }},
-    {"mode 2", [](msm2::SwingDriver& d, uint8_t*) { d.mode = 2; }},
-    {"mode 3", [](msm2::SwingDriver& d, uint8_t*) { d.mode = 3; }},
-    {"loop", [](msm2::SwingDriver& d, uint8_t*) { d.loop = 1; d.loop_done = 0; }},
-    {"loop done", [](msm2::SwingDriver& d, uint8_t*) { d.loop = 1; d.loop_done = 1; }},
-    {"stick turn", [](msm2::SwingDriver& d, uint8_t*) { d.stick_turn = 1; }},
+    {"hanging", [](ts::MotionCase& m) { set_hanging(m); }},
+    {"facing 1", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 1; }},
+    {"facing 1 hanging", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 1; set_hanging(m); }},
+    {"facing 2", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 2; }},
+    {"facing 2 hanging", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 2; set_hanging(m); }},
+    {"facing 3", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 3; }},
+    {"facing 4", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 4; }},
+    {"facing 0 stage 0", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 0; d.anim_stage.value = 0; }},
+    {"facing 0 stage 1", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 0; d.anim_stage.value = 1; }},
+    {"facing 0 stage 2", [](ts::MotionCase& m) { auto& d = drv(m); d.facing_mode.value = 0; d.anim_stage.value = 2; }},
+    {"mode 1", [](ts::MotionCase& m) { auto& d = drv(m); d.mode = 1; }},
+    {"mode 2", [](ts::MotionCase& m) { auto& d = drv(m); d.mode = 2; }},
+    {"mode 3", [](ts::MotionCase& m) { auto& d = drv(m); d.mode = 3; }},
+    {"loop", [](ts::MotionCase& m) { auto& d = drv(m); d.loop = 1; d.loop_done = 0; }},
+    {"loop done", [](ts::MotionCase& m) { auto& d = drv(m); d.loop = 1; d.loop_done = 1; }},
+    {"wall contact", wall_contact},
+    {"stick turn", [](ts::MotionCase& m) { auto& d = drv(m); d.stick_turn = 1; }},
 };
 
 }  // namespace
@@ -55,8 +65,9 @@ int main(int argc, char** argv) {
     for (auto& c : cases) {
       for (auto& v : kVariants) {
         ts::MotionCase m = c;
-        v.apply(*reinterpret_cast<msm2::SwingDriver*>(m.drv.data()), m.hc_a0.data());
+        v.apply(m);
         auto r = ts::run_original_motion(m);
+        const auto impacts = ts::original_impacts();
         auto& mr = ts::motion_replay();
         if (r.query_errors || r.call_errors || mr.posted != 1) {
           used[v.name].second++;
@@ -71,7 +82,8 @@ int main(int argc, char** argv) {
         m.has_msg = true;
         m.msgf.assign(mr.msg + 0x10, mr.msg + 0x10 + m.msgf.size());
         chk.eq_bytes({r.xform.data(), 64}, m.phys.actorxf, "original actor xform", m.frame);
-        swingtest::run_port_case(m, chk, st);
+        swingtest::run_port_case(m, chk, st, &impacts);
+        if (!impacts.empty()) used[std::string(v.name) + " (impact)"].first++;
       }
     }
     std::printf("%s: %zu UpdateMotion calls, %llu checks, %llu mismatches\n", dir.c_str(), cases.size(),

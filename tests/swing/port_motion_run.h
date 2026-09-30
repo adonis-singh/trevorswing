@@ -214,7 +214,9 @@ struct ReplayMotionWorld : msm2::SwingMotionWorld {
 
 // Expected outputs: c.drv_post, c.phys (actor xform, camera hint, trk+0x76c), c.f110_post, c.has_msg,
 // c.proc_post, c.msgf; the pitch message follows from c.drv / c.drv_post +0x72f.
-inline void run_port_case(const ts::MotionCase& c, ts::Checker& chk, ts::FieldStats& st) {
+// impacts: when given, the ContactDamp impact messages the port must post ({value, +0x138}).
+inline void run_port_case(const ts::MotionCase& c, ts::Checker& chk, ts::FieldStats& st,
+                          const std::vector<std::array<float, 2>>* impacts = nullptr) {
   ts::load_motion(c);
   auto& w = ts::physics_world();
   auto& mw = ts::motion_world();
@@ -228,6 +230,12 @@ inline void run_port_case(const ts::MotionCase& c, ts::Checker& chk, ts::FieldSt
   chk.eq_u32((uint32_t)(q.errors + q.leftover()), 0, "world query count", c.frame);
   chk.eq_u32((uint32_t)(mr.errors + mr.leftover()), 0, "stubbed call count", c.frame);
   chk.eq_u32(world.collisions.consumed(), 1, "collision results read", c.frame);
+  if (impacts) {
+    chk.eq_u32((uint32_t)world.phys.impacts.size(), (uint32_t)impacts->size(), "impact messages", c.frame);
+    for (size_t i = 0; i < impacts->size() && i < world.phys.impacts.size(); ++i)
+      chk.eq_bytes({reinterpret_cast<const uint8_t*>(world.phys.impacts[i].data()), 8},
+                   {reinterpret_cast<const uint8_t*>((*impacts)[i].data()), 8}, "impact message", c.frame);
+  }
   for (size_t off = 0; off + 4 <= c.drv_post.size(); off += 4) {
     if (motion_pointer_word(off)) continue;
     char label[32];
