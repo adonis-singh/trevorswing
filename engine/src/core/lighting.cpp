@@ -1,27 +1,110 @@
 #include "tse/lighting.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
+
+// Float32 port of engine/tools/tc_constants.py; every expression keeps the reference's operation order so that the
+// two agree bit for bit (the build disables FMA contraction). Section numbers refer to docs/engine/LIGHTING_CONSTANTS.md.
 
 namespace tse {
 
-Timecycle::Timecycle(const CacheFile& tc)
-    : tc_(tc),
-      samples_(tc.get<fmt::TcSample>("samples")),
-      weathers_(tc.get<fmt::TcWeather>("weathers")),
-      values_(tc.get<float>("tcvalues")) {
-    struct VarName { uint32_t name; };
-    auto vars = tc.get<VarName>("tcvars");
-    for (uint32_t i = 0; i < vars.size(); i++) vars_[tc.str(vars[i].name)] = i;
-    auto vis = tc.get<fmt::TcVisual>("visual");
-    auto vv = tc.get<float>("visualvalues");
-    for (const auto& v : vis)
-        if (v.valueCount == 1) visual_[tc.str(v.key)] = vv[v.valueStart];
+namespace {
+
+constexpr int kKfFloats = 432;  // keyframe row padded to a multiple of 8 (fn_cf41d0)
+constexpr float kPi = 3.1415927f, kHalfPi = 1.5707964f, kThreeHalfPi = 4.712389f, kDeg2Rad = 0.017453292f;
+using V3 = std::array<float, 3>;
+
+// float16 storage, section 2: fn_cf4480 (XML values, lower bound 0x38000001) and fn_118f00 (defaults, 0x38000000)
+uint16_t f16Encode(float x, uint32_t smallLimit) {
+    uint32_t b = std::bit_cast<uint32_t>(x), a = b & 0x7FFFFFFFu, mag;
+    if (a >= 0x48000000u) mag = 0x7FFF;
+    else if (a >= smallLimit) mag = ((b + 0x08000000u) >> 13) & 0x7FFF;
+    else mag = 0;
+    return static_cast<uint16_t>(((b >> 16) & 0x8000u) | mag);
+}
+
+float f16Decode(uint16_t h) {  // fn_118be0
+    int32_t hs = static_cast<int16_t>(h);
+    uint32_t lo = (static_cast<uint32_t>(h) << 13) & 0xFFFFu;
+    uint32_t hi = static_cast<uint32_t>((hs >> 3) & 0x8FFF) + ((h & 0x7FFF) ? 0x3800u : 0u);
+    return std::bit_cast<float>((hi << 16) | lo);
+}
+
+float sinF(float x) { return static_cast<float>(std::sin(static_cast<double>(x))); }
+float cosF(float x) { return static_cast<float>(std::cos(static_cast<double>(x))); }
+float expF(float x) { return static_cast<float>(std::exp(static_cast<double>(x))); }
+float lerp(float a, float b, float t) { return (b - a) * t + a; }
+float clamp01(float x) { return x < 0.0f ? 0.0f : std::min(1.0f, x); }
+
+V3 norm3(V3 v) {
+    float d = (v[0] * v[0] + v[1] * v[1]) + v[2] * v[2];
+    float r = static_cast<float>(1.0 / std::sqrt(static_cast<double>(d)));
+    return {v[0] * r, v[1] * r, v[2] * r};
+}
+
+V3 lerp3(V3 a, V3 b, float t) { return {lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)}; }
+
+}  // namespace
+
+Timecycle::Timecycle(const CacheFile& tc) : tc_(tc) {
+    auto defs = tc.get<fmt::TcVarDef>("tcvartable");
+    for (uint32_t i = 0; i < defs.size(); i++) {
+        names_.emplace_back(tc.str(defs[i].name));
+        blendType_.push_back(defs[i].blend);
+        index_[names_.back()] = i;
+    }
+    for (const auto& s : tc.get<fmt::TcSample>("samples")) samples_.emplace_back(s.hour, s.duration);
+    for (const auto& v : tc.get<fmt::TcVisual>("visual"))
+        if (v.valueCount == 1) visual_[tc.str(v.key)] = tc.get<float>("visualvalues")[v.valueStart];
+    for (const auto& kv : tc.get<std::array<uint32_t, 2>>("xmlkv")) {
+        std::string k = tc.str(kv[0]);
+        if (k.starts_with("time.xml:")) timeXml_[k] = tc.str(kv[1]);
+    }
+    auto modValues = tc.get<fmt::TcModValue>("modvalues");
+    for (const auto& m : tc.get<fmt::TcMod>("mods")) {
+        std::string name = tc.str(m.name);
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return std::tolower(ch); });
+        mods_[name] = modValues.subspan(m.valueStart, m.valueCount);
+    }
+
+    // keyframes, section 2: table defaults, then the weather file's values by variable name
+    auto regions = tc.get<uint32_t>("regions");
+    if (regions.size() != 2 || std::string_view(tc.str(regions[0])) != "GLOBAL" || std::string_view(tc.str(regions[1])) != "URBAN")
+        fatal("timecycle regions are not GLOBAL, URBAN");
+    std::vector<int> fileToCode;
+    for (uint32_t n : tc.get<uint32_t>("tcvars")) {
+        auto it = index_.find(tc.str(n));
+        fileToCode.push_back(it == index_.end() ? -1 : static_cast<int>(it->second));
+    }
+    auto values = tc.get<float>("tcvalues");
+    size_t ns = samples_.size(), nf = fileToCode.size();
+    std::vector<uint16_t> defaultRow(kKfFloats, 0);
+    for (size_t i = 0; i < defs.size(); i++) defaultRow[i] = f16Encode(defs[i].defaultValue, 0x38000000u);
+    auto weathers = tc.get<fmt::TcWeather>("weathers");
+    keyframes_.resize(weathers.size() * 2 * ns * kKfFloats);
+    for (size_t w = 0; w < weathers.size(); w++) {
+        std::string name = tc.str(weathers[w].name);
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return std::toupper(ch); });
+        weatherNames_.push_back(name);
+        for (int r = 0; r < 2; r++)
+            for (size_t s = 0; s < ns; s++) {
+                std::vector<uint16_t> row = defaultRow;
+                for (size_t fi = 0; fi < nf; fi++) {
+                    const float* v = &values[weathers[w].valueStart + (r * nf + fi) * ns];
+                    if (fileToCode[fi] < 0 || std::isnan(v[0])) continue;
+                    row[fileToCode[fi]] = f16Encode(v[s], 0x38000001u);
+                }
+                float* out = &keyframes_[((w * 2 + r) * ns + s) * kKfFloats];
+                for (int i = 0; i < kKfFloats; i++) out[i] = f16Decode(row[i]);
+            }
+    }
 }
 
 uint32_t Timecycle::var(std::string_view name) const {
-    auto it = vars_.find(std::string(name));
-    if (it == vars_.end()) fatal("unknown timecycle variable " + std::string(name));
+    auto it = index_.find(std::string(name));
+    if (it == index_.end()) fatal("unknown timecycle variable " + std::string(name));
     return it->second;
 }
 
@@ -31,125 +114,270 @@ float Timecycle::visual(std::string_view key) const {
     return it->second;
 }
 
-std::vector<float> Timecycle::keyframe(std::string_view weather, int region, int sample) const {
-    auto w = std::find_if(weathers_.begin(), weathers_.end(), [&](const fmt::TcWeather& x) { return weather == tc_.str(x.name); });
-    if (w == weathers_.end()) fatal("unknown weather " + std::string(weather));
-    size_t nv = vars_.size(), ns = samples_.size();
-    std::vector<float> out(nv);
-    for (size_t v = 0; v < nv; v++) out[v] = values_[w->valueStart + (region * nv + v) * ns + sample];
-    return out;
+uint32_t Timecycle::weather(std::string_view name) const {
+    std::string up(name);
+    std::transform(up.begin(), up.end(), up.begin(), [](unsigned char ch) { return std::toupper(ch); });
+    auto it = std::find(weatherNames_.begin(), weatherNames_.end(), up);
+    if (it == weatherNames_.end()) fatal("unknown weather " + std::string(name));
+    return static_cast<uint32_t>(it - weatherNames_.begin());
 }
 
-std::vector<float> Timecycle::sample(const Conditions& c) const {
-    // keyframes k0 <= hour < k1, wrapping from the last keyframe to the first of the next day
-    int n = static_cast<int>(samples_.size()), k0 = n - 1;
-    for (int i = 0; i < n; i++)
-        if (samples_[i].hour <= c.hour) k0 = i;
-    int k1 = (k0 + 1) % n;
-    float h0 = samples_[k0].hour, h1 = samples_[k1].hour + (k1 == 0 ? 24.0f : 0.0f), h = c.hour < h0 ? c.hour + 24.0f : c.hour;
-    float tT = (h - h0) / (h1 - h0);
-    std::string next = c.nextWeather.empty() ? c.weather : c.nextWeather;
-    std::vector<float> out(vars_.size());
-    std::vector<float> r[2][2][2];  // [region][keyframe][weather]
-    for (int reg = 0; reg < 2; reg++)
-        for (int k = 0; k < 2; k++) {
-            r[reg][k][0] = keyframe(c.weather, reg, k ? k1 : k0);
-            r[reg][k][1] = keyframe(next, reg, k ? k1 : k0);
-        }
-    auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
-    for (size_t v = 0; v < out.size(); v++) {
-        float reg[2];
-        for (int g = 0; g < 2; g++) {
-            float a = lerp(r[g][0][0][v], r[g][0][1][v], c.weatherBlend);
-            float b = lerp(r[g][1][0][v], r[g][1][1][v], c.weatherBlend);
-            reg[g] = lerp(a, b, tT);
-        }
-        out[v] = lerp(reg[0], reg[1], c.region);
-    }
-    return out;
+const float* Timecycle::keyframe(uint32_t w, int region, int sample) const {
+    return &keyframes_[((w * 2 + region) * samples_.size() + sample) * kKfFloats];
 }
 
-LightingConstants lightingConstants(const Timecycle& tc, const Conditions& c) {
-    std::vector<float> s = tc.sample(c);
-    auto v = [&](std::string_view n) { return s[tc.var(n)]; };
-    auto col = [&](const std::string& p, float mult) {
-        return Vec4f{v(p + "_r") * mult, v(p + "_g") * mult, v(p + "_b") * mult, 0.0f};
+// Section 3: fn_cf60f0 (time pair), fn_cf4910 / fn_cf4a00 (weather), fn_cf4870 (region)
+std::vector<float> Timecycle::blend(const Conditions& c) const {
+    int n = static_cast<int>(samples_.size());
+    float t = ((static_cast<float>(c.second) / 3600.0f) + static_cast<float>(c.hour)) + (static_cast<float>(c.minute) / 60.0f);
+    t = std::min(t, 23.999f);
+    std::vector<float> a{samples_[n - 1].first + -24.0f}, dur{samples_[n - 1].second};
+    for (const auto& [h, d] : samples_) a.push_back(h), dur.push_back(d);
+    a.push_back(samples_[0].first + 24.0f), dur.push_back(samples_[0].second);
+    int j = n + 1;
+    while (t < a[j]) j--;
+    int sa = j == 0 ? n - 1 : j - 1, sb = j == n ? 0 : j;
+    float start = a[j] + dur[j];
+    float tt = clamp01((t - start) / (a[j + 1] - start));
+
+    uint32_t w1 = weather(c.weather), w2 = weather(c.nextWeather.empty() ? c.weather : c.nextWeather);
+    auto region = [&](int r) {
+        std::vector<float> out(kKfFloats);
+        const float *k1a = keyframe(w1, r, sa), *k1b = keyframe(w1, r, sb), *k2a = keyframe(w2, r, sa), *k2b = keyframe(w2, r, sb);
+        for (int i = 0; i < kKfFloats; i++)
+            out[i] = w1 == w2 ? lerp(k1a[i], k1b[i], tt) : lerp(lerp(k1a[i], k2a[i], c.weatherBlend), lerp(k1b[i], k2b[i], c.weatherBlend), tt);
+        return out;
     };
+    std::vector<float> out;
+    if (c.region == 1.0f) {
+        out = region(1);
+    } else {
+        out = region(0);
+        if (c.region > 0.0f) {
+            std::vector<float> r1 = region(1);
+            for (int i = 0; i < kKfFloats; i++) out[i] = lerp(out[i], r1[i], c.region);
+        }
+    }
+    out.resize(names_.size());
+    return out;
+}
+
+// fn_cf88c0
+void Timecycle::applyMod(std::vector<float>& kf, std::string_view name, float st) const {
+    auto it = mods_.find(std::string(name));
+    if (it == mods_.end()) fatal("unknown timecycle modifier " + std::string(name));
+    if (!(st > 0.0f)) return;
+    float inv = 1.0f - st;
+    for (const auto& e : it->second) {
+        uint32_t i = var(tc_.str(e.var));
+        float x = kf[i], v1 = e.v1, v2 = e.v2;
+        switch (blendType_[i]) {
+            case 1: kf[i] = x * inv + v1 * st; break;
+            case 2: {
+                float w = v2 * st;
+                kf[i] = (1.0f - w) * x + w * v1;
+                break;
+            }
+            case 3:
+                if (x < v1) kf[i] = inv * x + v1 * st;
+                if (x > v2) kf[i] = x * inv + v2 * st;
+                break;
+            case 4: kf[i] = std::max(x * inv, v1 * st); break;
+            default: break;
+        }
+    }
+}
+
+// Section 5: fn_1c2b4a0
+SunMoon Timecycle::sunMoon(const std::vector<float>& kf, const Conditions& c) const {
+    auto txt = [&](const char* k) {
+        auto it = timeXml_.find(std::string("time.xml:") + k);
+        if (it == timeXml_.end()) fatal(std::string("time.xml has no ") + k);
+        return static_cast<float>(std::stod(it->second));
+    };
+    float sunRoll = txt("/suninfo[0]@sun_roll") * kDeg2Rad, sunYaw = txt("/suninfo[0]@sun_yaw") * kDeg2Rad;
+    float moonRoll = txt("/mooninfo[0]@moon_roll") * kDeg2Rad;
+    float wobFreq = txt("/mooninfo[0]@moon_wobble_freq"), wobAmp = txt("/mooninfo[0]@moon_wobble_amp"), wobOff = txt("/mooninfo[0]@moon_wobble_offset");
+    float moonDim = visual("misc.MoonDimMult");
+    float h = static_cast<float>(c.hour), m = static_cast<float>(c.minute), s = static_cast<float>(c.second);
+    float t = ((((s / 3600.0f) + h) + (m / 60.0f)) / 24.0f) * 24.0f;
+    double days = static_cast<double>((((s / 3600.0f) + (m / 60.0f)) + h) / 24.0f) + c.daysSince2000;
+
+    float alpha;
+    if (t < 6.0f) alpha = (t / 6.0f) * kHalfPi;
+    else if (t < 20.0f) alpha = ((t + -6.0f) / 14.0f) * kPi + kHalfPi;
+    else alpha = ((t + -20.0f) * 0.25f) * kHalfPi + kThreeHalfPi;
+    V3 axisS{0.0f, cosF(sunRoll), sinF(sunRoll)};
+    float moonAx = moonRoll + sunRoll;
+    V3 axisM{0.0f, cosF(moonAx), sinF(moonAx)};
+
+    float theta = static_cast<float>((std::fmod(days, 55.0) + -27.0) / 27.0) * kPi + alpha;
+    float ct = cosF(theta);
+    V3 moon0{sinF(theta) - ct * axisM[0], 0.0f - ct * axisM[1], 0.0f - ct * axisM[2]};
+    float f27 = static_cast<float>(std::fmod(days, 27.0));
+    float wob = sinF(((f27 + f27) * kPi) * wobFreq) * wobAmp + wobOff;
+    V3 cross{0.0f, -axisM[2], axisM[1]};
+    V3 moon = norm3({wob * cross[0] + moon0[0], wob * cross[1] + moon0[1], wob * cross[2] + moon0[2]});
+
+    float ca = cosF(alpha);
+    V3 sun = norm3({sinF(alpha) - ca * axisS[0], 0.0f - ca * axisS[1], 0.0f - ca * axisS[2]});
+    float cy = cosF(sunYaw), sy = sinF(sunYaw);
+    V3 sunRot{cy * sun[0] + (-sy * sun[1]), cy * sun[1] + sy * sun[0], sun[2]};
+
+    float override_ = kf[var("light_direction_override")];
+    float ovSun = kf[var("light_direction_override_overrides_sun")] * override_;
+    V3 sunOv{kf[var("sun_direction_x")], kf[var("sun_direction_y")], kf[var("sun_direction_z")]};
+    V3 moonOv{kf[var("moon_direction_x")], kf[var("moon_direction_y")], kf[var("moon_direction_z")]};
+    SunMoon r{};
+    r.sunDir = norm3(lerp3(sunRot, sunOv, ovSun));
+    r.moonDir = norm3(lerp3(moon, moonOv, ovSun));
+
+    float sunW, moonW;
+    if (t > 20.0f) {
+        float x = (t + -21.5f) * 4.0f;
+        sunW = x < 0.0f ? 1.0f : 1.0f - std::min(1.0f, x);
+        moonW = clamp01(((t + -21.5f) + -0.25f) * 4.0f);
+    } else if (t < 6.0f) {
+        float x = (t + -4.5f) * 4.0f;
+        sunW = clamp01(((t + -4.5f) + -0.25f) * 4.0f);
+        moonW = x < 0.0f ? 1.0f : 1.0f - std::min(1.0f, x);
+    } else {
+        sunW = 1.0f, moonW = 0.0f;
+    }
+    moonW = clamp01(r.moonDir[2] / 0.1f) * moonW;
+
+    V3 light{0.0f, 0.0f, 0.0f};
+    float total = sunW * 100.0f + moonW;
+    if (total > 1.1920929e-07f) {
+        float ws = (sunW * 100.0f) / total, wm = moonW / total;
+        V3 base, over;
+        for (int i = 0; i < 3; i++) base[i] = moon[i] * wm + sunRot[i] * ws, over[i] = moonOv[i] * wm + sunOv[i] * ws;
+        light = norm3(lerp3(base, over, override_));
+    }
+    float inten = std::max(sunW, moonW);
+    float phase = f27 / 26.0f;
+    float tri = std::abs(phase + -0.5f) + std::abs(phase + -0.5f);
+    inten = (((moonDim * inten) - inten) * tri) * moonW + inten;
+    light[2] = std::max(c.lowSun ? 0.03f : 0.33f, light[2]);
+    r.lightDir = norm3(light);
+    r.lightIntensity = inten, r.sunWeight = sunW, r.moonWeight = moonW;
+    return r;
+}
+
+// Section 4: fn_1c25a80 in order (no box, interior, cutscene or script modifiers), then fn_1c28fd0
+TimecycleFrame Timecycle::update(const Conditions& c) const {
+    TimecycleFrame f;
+    f.kf = blend(c);
+    f.sm = sunMoon(f.kf, c);
+    applyMod(f.kf, "nextgen", visual("misc.NextGenModifier"));
+    auto& kf = f.kf;
+    auto K = [&](const char* n) -> float& { return kf[var(n)]; };
+    float hs = visual("misc.Multiplier.heightStart"), he = visual("misc.Multiplier.heightEnd");
+    float hf = clamp01((c.camZ - hs) * (1.0f / (he - hs)));
+    K("fog_near_col_a") = (((visual("misc.Multiplier.nearFogMultiplier") + -1.0f) * hf) + 1.0f) * K("fog_near_col_a");
+    K("far_clip") = (((visual("misc.Multiplier.farClipMultiplier") + -1.0f) * hf) + 1.0f) * K("far_clip");
+    float dof = visual("misc.DOFBlurMultiplier.HD");
+    K("dof_blur_mid") = (dof * K("dof_blur_mid")) * visual("misc.CrossPMultiplier.MidBlur");
+    K("dof_blur_far") = (dof * K("dof_blur_far")) * visual("misc.CrossPMultiplier.Farblur");
+    K("light_ped_rim_mult") = visual("misc.CrossPMultiplier.RimLight") * K("light_ped_rim_mult");
+    K("sky_hdr") = visual("misc.CrossPMultiplier.SkyMultiplier") * K("sky_hdr");
+    K("postfx_desaturation") = visual("misc.CrossPMultiplier.Desaturation") * K("postfx_desaturation");
+    return f;
+}
+
+LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f, const Conditions& c) {
+    auto k = [&](const std::string& n) { return f.kf[tc.var(n)]; };
+    auto rgb = [&](const std::string& p, float s, float w) { return Vec4f{s * k(p + "_r"), s * k(p + "_g"), s * k(p + "_b"), w}; };
+    const SunMoon& sm = f.sm;
     LightingConstants L{};
 
-    // inferred: sun path east (+x) to west through the south, rising 6:00, setting 20:00; to be replaced by the
-    // game's sun position (CTimeCycle update, see docs/engine/LIGHTING_CONSTANTS.md)
-    float a = (c.hour - 6.0f) / 14.0f * 3.14159265f;
-    float elev = std::sin(a) * 1.0f, horiz = std::cos(a);
-    float sx = horiz, sy = -0.35f * std::sqrt(std::max(0.0f, 1.0f - horiz * horiz)), sz = elev;
-    float len = std::sqrt(sx * sx + sy * sy + sz * sz);
-    L.lightDirection = {-sx / len, -sy / len, -sz / len, 0.0f};
-    L.lightColour = col("light_dir_col", v("light_dir_mult"));
+    // section 6: fn_3f3510, fn_3fd790, fn_3fe660, fn_3820e0
+    V3 v = sm.lightDir;
+    float I = sm.lightIntensity;
+    float natUp = k("light_natural_amb_up_intensity") * k("light_natural_amb_up_intensity_mult");
+    float wrap = k("light_amb_down_wrap"), bounce = k("light_directional_amb_bounce_enabled");
+    V3 d{v[0], v[1], v[2] + ((-2.0f * v[2]) * bounce)};
+    V3 col{k("light_dir_col_r"), k("light_dir_col_g"), k("light_dir_col_b")};
+    float dirI = k("light_dir_mult") * I;
+    if (dirI < 1e-6f || (col[0] < 1e-6f && col[1] < 1e-6f && col[2] < 1e-6f)) dirI = 0.0f;
+    float ambI = (k("light_directional_amb_intensity") * k("light_directional_amb_intensity_mult")) * I;
+    L.gDirectionalLight = {-v[0], -v[1], -v[2], k("reflection_tweak_directional")};
+    L.gDirectionalColour = {col[0] * dirI, col[1] * dirI, col[2] * dirI, 0.0f};
+    L.gLightNaturalAmbient0 = rgb("light_natural_amb_down_col", k("light_natural_amb_down_intensity"), wrap);
+    L.gLightNaturalAmbient1 = rgb("light_natural_amb_up_col", natUp, 1.0f / (1.0f + wrap));
+    L.gLightArtificialIntAmbient0 = rgb("light_artificial_int_down_col", k("light_artificial_int_down_intensity"), k("light_natural_push"));
+    L.gLightArtificialIntAmbient1 = rgb("light_artificial_int_up_col", k("light_artificial_int_up_intensity"), d[0]);
+    L.gLightArtificialExtAmbient0 = rgb("light_artificial_ext_down_col", k("light_artificial_ext_down_intensity"), d[1]);
+    L.gLightArtificialExtAmbient1 = rgb("light_artificial_ext_up_col", k("light_artificial_ext_up_intensity"), d[2]);
+    L.gDirectionalAmbientColour = rgb("light_directional_amb_col", ambI, k("light_ambient_bake_ramp"));
 
-    // inferred ambient ramps: t = (N.z + wrap) / (1 + wrap) between down and up colours
-    float wrap = v("light_amb_down_wrap");
-    Vec4f nDown = col("light_natural_amb_down_col", v("light_natural_amb_down_intensity"));
-    Vec4f nUp = col("light_natural_amb_up_col", v("light_natural_amb_up_intensity") * v("light_natural_amb_up_intensity_mult"));
-    Vec4f eDown = col("light_artificial_ext_down_col", v("light_artificial_ext_down_intensity"));
-    Vec4f eUp = col("light_artificial_ext_up_col", v("light_artificial_ext_up_intensity"));
-    Vec4f iDown = col("light_artificial_int_down_col", v("light_artificial_int_down_intensity"));
-    Vec4f iUp = col("light_artificial_int_up_col", v("light_artificial_int_up_intensity"));
-    for (int i = 0; i < 3; i++) {
-        L.gLightNaturalAmbient0[i] = nUp[i] - nDown[i];
-        L.gLightNaturalAmbient1[i] = nDown[i];
-        L.gLightArtificialExtAmbient0[i] = eUp[i] - eDown[i];
-        L.gLightArtificialExtAmbient1[i] = eDown[i];
-        L.gLightArtificialIntAmbient0[i] = iUp[i] - iDown[i];
-        L.gLightArtificialIntAmbient1[i] = iDown[i];
-    }
-    L.gLightNaturalAmbient0[3] = wrap;
-    L.gLightNaturalAmbient1[3] = 1.0f / (1.0f + wrap);
-    // inferred: directional (bounce) ambient from the side facing away from the sun, horizontal
-    L.gDirectionalAmbientColour = col("light_directional_amb_col", v("light_directional_amb_intensity") * v("light_directional_amb_intensity_mult"));
-    L.gDirectionalAmbientColour[3] = 1.0f;
-    float hx = L.lightDirection[0], hy = L.lightDirection[1], hl = std::max(1e-6f, std::sqrt(hx * hx + hy * hy));
-    L.gLightArtificialIntAmbient1[3] = hx / hl;
-    L.gLightArtificialExtAmbient0[3] = hy / hl;
-    L.gLightArtificialExtAmbient1[3] = 0.0f;
-    // inferred: vertex ambient occlusion fully applied
-    L.gLightArtificialIntAmbient0[3] = 1.0f - v("light_amb_occ_mult");
-    L.globalScalars = {1.0f, 1.0f, v("light_amb_occ_mult"), 1.0f};
-    float night = (c.hour < tc.visual("vehicle.lights.sunrise") || c.hour > tc.visual("vehicle.lights.sunset")) ? 1.0f : 0.0f;
-    L.globalScalars2 = {0.0f, night, 0.0f, 0.0f};
-    L.globalScalars3 = {0.0f, 0.0f, 1.0f, 1.0f};
+    // section 7
+    L.globalScalars2 = {0.0f, 0.0f, 0.0f, k("light_ped_rim_mult")};
+    L.globalScalars3 = {1.0f, 1.0f, 1.0f, 1.0f};
+    L.gGlobalFogIntensity = k("fogray_intensity");
+    float ao = k("light_amb_occ_mult");
+    L.gAmbientOcclusionEffect = {ao, ao * k("light_amb_occ_mult_ped"), k("light_amb_occ_mult_veh") * ao, k("light_amb_occ_mult_prop")};
 
-    // fog off until the game's mapping is ported
-    L.globalFogParams = {};
-    L.globalFogColor = col("fog_col", 1.0f);
-    L.globalFogColorE = col("fog_east_col", 1.0f);
-    L.globalFogColorN = col("fog_near_col", 1.0f);
-    L.globalFogColorMoon = col("fog_moon_col", 1.0f);
+    // section 8: fn_1c29910, fn_c05d90, fn_c06200. globalFogParams[0].zw (projection depth of fog_start, thread
+    // flag) are not determined; the fog shader port does not read them.
+    float fogStart = k("fog_start"), fogEnd = std::max(k("far_clip"), fogStart);
+    float falloff = k("fog_falloff") / 1000.0f;
+    float H = expF(std::min((c.camZ - k("fog_base_height")) * -falloff, 20.0f));
+    float hazeD = k("fog_haze_density") / 10000.0f, hazeA = k("fog_haze_alpha");
+    L.globalFogParams[0] = {fogStart, fogEnd, 0.0f, 0.0f};
+    L.globalFogParams[1] = {-hazeD, hazeA, k("fog_horizon_tint_scale") / fogEnd, -std::min(1.0f, (k("fog_density") / 10000.0f) * H)};
+    L.globalFogParams[2] = {k("fog_haze_start"), k("fog_alpha"), falloff, clamp01(1.0f - expF(hazeD * fogEnd)) * hazeA};
+    L.globalFogParams[3] = {sm.sunDir[0], sm.sunDir[1], sm.sunDir[2], k("fog_sun_lighting_calc_pow")};
+    L.globalFogParams[4] = {sm.moonDir[0], sm.moonDir[1], sm.moonDir[2], k("fog_moon_lighting_calc_pow")};
+    float hdr = k("fog_hdr");
+    auto c3 = [&](const std::string& p, float s) { return V3{k(p + "_r") * s, k(p + "_g") * s, k(p + "_b") * s}; };
+    V3 cSun = c3("fog_col", hdr), cMoon = c3("fog_moon_col", hdr), cEast = c3("fog_east_col", hdr), cNear = c3("fog_near_col", hdr);
+    V3 haze = c3("fog_haze_col", 1.0f * k("fog_haze_hdr"));
+    float p = static_cast<float>(std::pow(static_cast<double>(clamp01(H)), static_cast<double>(0.3f)));
+    V3 e2 = lerp3(cEast, cNear, p), s2 = lerp3(e2, cSun, std::max(sm.moonWeight, sm.sunWeight));
+    L.globalFogColor = {s2[0], s2[1], s2[2], haze[0]};
+    L.globalFogColorE = {e2[0], e2[1], e2[2], haze[1]};
+    L.globalFogColorN = {cNear[0], cNear[1], cNear[2], haze[2]};
+    L.globalFogColorMoon = {cMoon[0], cMoon[1], cMoon[2], 0.0f};
+    L.fogHeightFactor = H;
 
-    // exposure: visualsettings Exposure.curve (scale, power, offset) plus the timecycle exposure offset
-    L.ExposureParams0 = {tc.visual("Exposure.curve.scale"), tc.visual("Exposure.curve.power"), tc.visual("Exposure.curve.offset"), v("postfx_exposure")};
-    L.ExposureParams1 = {v("postfx_exposure_min"), v("postfx_exposure_max"), 0.0f, 0.0f};
-
-    // filmic curves: timecycle override when set, visualsettings otherwise
-    auto curve = [&](const char* which, const std::string& sfx, Vec4f& p0, Vec4f& p1) -> float {
-        bool ov = v(std::string("postfx_tonemap_filmic_override_") + which) > 0.5f;
-        auto get = [&](const char* k) {
-            return ov ? v(std::string("postfx_tonemap_filmic_") + k + sfx) : tc.visual(std::string("Tonemapping.") + which + ".filmic." + (char)std::toupper(k[0]));
-        };
-        p0 = {get("a"), get("b"), get("c"), get("d")};
-        p1 = {get("e"), get("f"), get("w"), 0.0f};
-        return ov ? v(std::string("postfx_tonemap_filmic_exposure_") + which) : tc.visual(std::string("Tonemapping.") + which + ".filmic.exposure");
+    // section 9: fn_2e06b0 tonemap source selection, fn_2c5b60
+    auto tcSet = [&](const std::string& sfx, Vec4f& p0, Vec4f& p1) {
+        auto g = [&](char ch) { return k(std::string("postfx_tonemap_filmic_") + ch + sfx); };
+        p0 = {g('a'), g('b'), g('c'), g('d')}, p1 = {g('e'), g('f'), g('w'), 0.0f};
+        return k(std::string("postfx_tonemap_filmic_exposure_") + (sfx.empty() ? "dark" : "bright"));
     };
-    float eBright = curve("bright", "_bright", L.BrightTonemapParams0, L.BrightTonemapParams1);
-    float eDark = curve("dark", "", L.DarkTonemapParams0, L.DarkTonemapParams1);
-    L.TonemapParams = {1.0f / (eDark - eBright), -eBright / (eDark - eBright), 0.0f, 0.0f};
+    auto visSet = [&](const std::string& which, Vec4f& p0, Vec4f& p1) {
+        auto g = [&](char ch) { return tc.visual("Tonemapping." + which + ".filmic." + ch); };
+        p0 = {g('A'), g('B'), g('C'), g('D')}, p1 = {g('E'), g('F'), g('W'), 0.0f};
+        return tc.visual("Tonemapping." + which + ".filmic.exposure");
+    };
+    float od = k("postfx_tonemap_filmic_override_dark"), ob = k("postfx_tonemap_filmic_override_bright");
+    float ed = visSet("dark", L.DarkTonemapParams0, L.DarkTonemapParams1);
+    float eb = visSet("bright", L.BrightTonemapParams0, L.BrightTonemapParams1);
+    if (od > 0.0f || ob > 0.0f) {
+        if (ob <= 0.0f && od > 0.0f) eb = tcSet("", L.BrightTonemapParams0, L.BrightTonemapParams1);
+        ed = tcSet("", L.DarkTonemapParams0, L.DarkTonemapParams1);
+        if (od > 0.0f && ob > 0.0f) eb = tcSet("_bright", L.BrightTonemapParams0, L.BrightTonemapParams1);
+    }
+    float delta = ed == eb ? 1.0f : ed - eb;
+    L.TonemapParams = {1.0f / delta, -eb / delta, 0.0f, 0.0f};
 
-    L.VignettingParams = {1.0f, 1.0f, 1.0f, 0.0f};  // inferred: vignette off
-    L.VignettingColor = col("postfx_vignetting_col", 1.0f);
-    L.ColorCorrectHighLum = col("postfx_correct_col", 1.0f);
-    L.ColorCorrectHighLum[3] = v("postfx_correct_cutoff");
-    L.ColorShiftLowLum = col("postfx_shift_col", 1.0f);
-    L.ColorShiftLowLum[3] = v("postfx_shift_cutoff");
-    L.DesaturateGamma = {v("postfx_desaturation"), 1.0f / 2.2f, 0.0f, 0.0f};
+    // Not traced (section 11); values chosen here are inferred:
+    // globalScalars: alpha, artificial ambient, natural ambient and emissive scales, 1 = unscaled.
+    L.globalScalars = {1.0f, 1.0f, 1.0f, 1.0f};
+    // globalScalars2.y: night emissive switch, from the vehicle light times in visualsettings.
+    float hour = static_cast<float>(c.hour) + static_cast<float>(c.minute) / 60.0f;
+    L.globalScalars2[1] = (hour < tc.visual("vehicle.lights.sunrise") || hour > tc.visual("vehicle.lights.sunset")) ? 1.0f : 0.0f;
+    // ExposureParams: visualsettings Exposure.curve (scale, power, offset) plus the timecycle exposure offset and range.
+    L.ExposureParams0 = {tc.visual("Exposure.curve.scale"), tc.visual("Exposure.curve.power"), tc.visual("Exposure.curve.offset"), k("postfx_exposure")};
+    L.ExposureParams1 = {k("postfx_exposure_min"), k("postfx_exposure_max"), 0.0f, 0.0f};
+    // postfx colour terms straight from the timecycle; vignette off.
+    L.VignettingParams = {1.0f, 1.0f, 1.0f, 0.0f};
+    L.VignettingColor = rgb("postfx_vignetting_col", 1.0f, 0.0f);
+    L.ColorCorrectHighLum = rgb("postfx_correct_col", 1.0f, k("postfx_correct_cutoff"));
+    L.ColorShiftLowLum = rgb("postfx_shift_col", 1.0f, k("postfx_shift_cutoff"));
+    L.DesaturateGamma = {k("postfx_desaturation"), 1.0f / 2.2f, 0.0f, 0.0f};
     return L;
 }
 

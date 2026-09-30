@@ -2,3 +2,4 @@
 difftest(abilities_swing_corner swing_corner_test.cpp)
 difftest(abilities_slingshot slingshot_test.cpp)
 difftest(abilities_charge_jump charge_jump_test.cpp)
+difftest(abilities_dive dive_test.cpp)

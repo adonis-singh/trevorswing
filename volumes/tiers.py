@@ -243,11 +243,13 @@ def snap_walls(sc, pieces):
                 q = pc["a"] + fu * (pc["b"] - pc["a"]) + 4.0 * pc["n"]
                 org.append([q[0], q[1], pc["outside"] + fz * (pc["top"] - pc["outside"])])
                 dirs.append([-pc["n"][0], -pc["n"][1], 0.0])
-    t, _ = cast(sc, np.array(org), np.array(dirs), 8.0)
+    t, nrm = cast(sc, np.array(org), np.array(dirs), 8.0)
     t = t.reshape(len(pieces), 9)
-    for pc, tt in zip(pieces, t):
+    nz = np.abs(nrm[:, 2]).reshape(len(pieces), 9)
+    for pc, tt, zz in zip(pieces, t, nz):
         hit = np.isfinite(tt)
         pc["wall_hits"] = int(hit.sum())
+        pc["wall_nz"] = float(np.median(zz[hit])) if hit.any() else 1.0
         pc["wall_offset"] = 4.0 - float(np.median(tt[hit])) if hit.sum() >= 5 else 0.0
         pc["a"] = pc["a"] + pc["wall_offset"] * pc["n"]
         pc["b"] = pc["b"] + pc["wall_offset"] * pc["n"]
@@ -276,7 +278,8 @@ def extract(col, sc, hm):
         t = {"id": tid, "cells": int(len(iy)), "top": float(np.percentile(hz, 90)), "ground": float(np.median(ground[iy, ix])),
              "rect_center": rect.mean(0), "rect_u": e1 / np.linalg.norm(e1), "rect_half": (float(np.linalg.norm(e1) / 2), float(np.linalg.norm(e2) / 2)),
              "rings": []}
-        t["fill"] = t["cells"] / (4 * t["rect_half"][0] * t["rect_half"][1])
+        # towers standing inside a podium are holes in the podium's mask; they count as filled footprint
+        t["fill"] = int(ndimage.binary_fill_holes(m).sum()) / (4 * t["rect_half"][0] * t["rect_half"][1])
         outs, ins = [], []
         for ri, ring in enumerate(rings(lab, tid, sl, xs, ys)):
             ring_runs = []

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Xml;
 using CodeWalker.GameFiles;
@@ -8,10 +9,40 @@ using CodeWalker.GameFiles;
 // Timecycle and weather data. Paths follow the game's "common:" resolution: update.rpf overrides common.rpf.
 // Parsed tables: time samples, per-weather keyframes [region][var][sample], timecycle modifiers, visualsettings.dat.
 // weather.xml and time.xml are also kept losslessly as flattened (path, text) pairs ("xmlkv") for later systems.
+// The game's own variable table ("tcvartable": code index order, default, modifier blend type) is read from a runtime
+// dump of GTA5_Enhanced.exe 1.0.1158.13, whose on-disk image is encrypted (docs/engine/LIGHTING_CONSTANTS.md).
 sealed class TimecycleImport
 {
+    const ulong ImageBase = 0x140000000;
+    const uint VarTableRva = 0x293E7A0, VarCount = 0x1AD;
     readonly CacheFile f;
-    public TimecycleImport(string path) { f = new CacheFile(path); }
+    readonly string exeDump;
+    public TimecycleImport(string path, string exeDump) { f = new CacheFile(path); this.exeDump = exeDump; }
+
+    void VarTable()
+    {
+        var b = File.ReadAllBytes(exeDump);
+        int pe = BitConverter.ToInt32(b, 0x3C), nsec = BitConverter.ToUInt16(b, pe + 6), opt = BitConverter.ToUInt16(b, pe + 20);
+        int Off(ulong rva)
+        {
+            for (int i = 0; i < nsec; i++)
+            {
+                int h = pe + 24 + opt + 40 * i;
+                uint vs = BitConverter.ToUInt32(b, h + 8), va = BitConverter.ToUInt32(b, h + 12), rs = BitConverter.ToUInt32(b, h + 16), rp = BitConverter.ToUInt32(b, h + 20);
+                if (rva >= va && rva < va + Math.Max(vs, rs)) return (int)(rp + (rva - va));
+            }
+            throw new Exception($"rva 0x{rva:X} outside the image");
+        }
+        var t = f.Add("tcvartable", 12);
+        for (uint i = 0; i < VarCount; i++)
+        {
+            int e = Off(VarTableRva + 32 * i);
+            if (BitConverter.ToUInt32(b, e) != i) throw new Exception($"timecycle var table entry {i} has index {BitConverter.ToUInt32(b, e)}");
+            int n = Off(BitConverter.ToUInt64(b, e + 8) - ImageBase);
+            string name = System.Text.Encoding.ASCII.GetString(b, n, Array.IndexOf(b, (byte)0, n) - n);
+            t.U(f.Str.Get(name)); t.F(BitConverter.ToSingle(b, e + 0x10)); t.U(BitConverter.ToUInt32(b, e + 0x1C)); t.End();
+        }
+    }
 
     static string Common(string rel)
     {
@@ -27,6 +58,7 @@ sealed class TimecycleImport
     public void Run()
     {
         var rep = Program.Rep; var S = f.Str;
+        VarTable();
         var kv = f.Add("xmlkv", 8);
         void Flatten(string file, XmlNode n, string path)
         {

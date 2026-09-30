@@ -8,7 +8,8 @@ using SharpDX;
 
 // First-launch importer: reads the player's GTA V Enhanced RPFs through CodeWalker.Core and writes the engine cache
 // (world.tsc, drawables.tsc, textures.tsc, collision.tsc, timecycle.tsc, import_report.json) for a world-space XY region.
-// Usage: tsimport <gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax>
+// Usage: tsimport <gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <exe_dump>
+//        tsimport --timecycle <gta_dir> <out_dir> <exe_dump>   (rewrites timecycle.tsc only)
 static class Program
 {
     public static GameFileCache Gfc;
@@ -107,6 +108,14 @@ static class Program
                     }
             return 0;
         }
+        if (args[0] == "--timecycle")
+        {
+            Init(args[1]);
+            new TimecycleImport(Path.Combine(args[2], "timecycle.tsc"), args[3]).Run();
+            Rep.Write(Path.Combine(args[2], "import_report_timecycle.json"));
+            Log($"timecycle written; failures {Rep.FailureCount}");
+            return 0;
+        }
         var gta = args[0]; var outDir = args[1];
         var region = new Region(float.Parse(args[2]), float.Parse(args[3]), float.Parse(args[4]), float.Parse(args[5]));
         Directory.CreateDirectory(outDir);
@@ -127,7 +136,7 @@ static class Program
         world.Write(Path.Combine(outDir, "world.tsc"));
         Log("world written");
 
-        new TimecycleImport(Path.Combine(outDir, "timecycle.tsc")).Run();
+        new TimecycleImport(Path.Combine(outDir, "timecycle.tsc"), args[6]).Run();
         Log("timecycle written");
 
         Rep.Set("region_xy", new[] { region.X0, region.X1, region.Y0, region.Y1 });

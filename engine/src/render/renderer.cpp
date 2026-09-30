@@ -507,7 +507,7 @@ struct Renderer::Impl {
         g.projParams[0] = kNear;
 
         g.globalScalars = L.globalScalars, g.globalScalars2 = L.globalScalars2, g.globalScalars3 = L.globalScalars3;
-        g.gDirectionalLight = L.lightDirection, g.gDirectionalColour = L.lightColour;
+        g.gDirectionalLight = L.gDirectionalLight, g.gDirectionalColour = L.gDirectionalColour;
         g.gLightNaturalAmbient0 = L.gLightNaturalAmbient0, g.gLightNaturalAmbient1 = L.gLightNaturalAmbient1;
         g.gLightArtificialIntAmbient0 = L.gLightArtificialIntAmbient0, g.gLightArtificialIntAmbient1 = L.gLightArtificialIntAmbient1;
         g.gLightArtificialExtAmbient0 = L.gLightArtificialExtAmbient0, g.gLightArtificialExtAmbient1 = L.gLightArtificialExtAmbient1;
@@ -515,7 +515,8 @@ struct Renderer::Impl {
         g.globalFogParams = L.globalFogParams;
         g.globalFogColor = L.globalFogColor, g.globalFogColorE = L.globalFogColorE, g.globalFogColorN = L.globalFogColorN, g.globalFogColorMoon = L.globalFogColorMoon;
         g.gDynamicBakesAndWetness = L.gDynamicBakesAndWetness;
-        g.deferredLightParams1 = L.lightDirection, g.deferredLightParams3 = L.lightColour;
+        g.deferredLightParams1 = {L.gDirectionalLight[0], L.gDirectionalLight[1], L.gDirectionalLight[2], 0.0f};
+        g.deferredLightParams3 = L.gDirectionalColour;
         g.TonemapParams = L.TonemapParams, g.BrightTonemapParams0 = L.BrightTonemapParams0, g.BrightTonemapParams1 = L.BrightTonemapParams1;
         g.DarkTonemapParams0 = L.DarkTonemapParams0, g.DarkTonemapParams1 = L.DarkTonemapParams1;
         g.VignettingParams = L.VignettingParams, g.VignettingColor = L.VignettingColor;
@@ -611,9 +612,11 @@ struct Renderer::Impl {
 
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png) {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
-        LightingConstants L = lightingConstants(timecycle, cond);
+        Conditions c = cond;
+        c.camZ = cam.eye.z;
+        LightingConstants L = lightingConstants(timecycle, timecycle.update(c), c);
         Globals g = globals(cam, L, W, H);
-        Cascades cs = fitCascades(g, L.lightDirection);
+        Cascades cs = fitCascades(g, L.gDirectionalLight);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
 

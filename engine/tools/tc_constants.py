@@ -418,22 +418,11 @@ def parse_mods(items):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("weather")
-    ap.add_argument("time", help="HH, HH:MM or HH:MM:SS")
-    ap.add_argument("--region", choices=["GLOBAL", "URBAN"], default="GLOBAL")
-    ap.add_argument("--next-weather")
-    ap.add_argument("--weather-blend", type=float, default=0.0)
-    ap.add_argument("--mod", action="append", default=[], help="script modifier name:strength (applied in fn_1c28610)")
-    ap.add_argument("--box-mod", action="append", default=[], help="world box modifier name:strength (applied before the sun)")
-    ap.add_argument("--date", default="2011-01-01", help="game clock date (default: value in the dumped exe)")
-    ap.add_argument("--cam-z", type=float, default=0.0, help="camera world z (fog height terms)")
-    ap.add_argument("--low-sun", action="store_true", help="byte 0x481c940 set: minimum light z 0.03 instead of 0.33")
-    ap.add_argument("--exposure", type=float, help="current adapted exposure (EV) for Filmic0/1")
-    a = ap.parse_args()
-
-    tc = Timecycle()
+def constants(tc, weather, time, region="GLOBAL", next_weather=None, weather_blend=0.0, mod=(), box_mod=(), date="2011-01-01",
+              cam_z=0.0, low_sun=False, exposure=None):
+    """Everything main() prints, for one set of conditions."""
+    a = argparse.Namespace(weather=weather, time=time, region=region, next_weather=next_weather, weather_blend=weather_blend,
+                           mod=list(mod), box_mod=list(box_mod), date=date, cam_z=cam_z, low_sun=low_sun, exposure=exposure)
     h, m, s = parse_time(a.time)
     nxt = a.next_weather or a.weather
     kf = tc.blend(a.weather, nxt, f32(a.weather_blend), h, m, s, f32(1.0 if a.region == "URBAN" else 0.0))
@@ -476,6 +465,26 @@ def main():
         },
         "timecycle": {tc.vars[i][0]: float(kf[i]) for i in range(NUM_VARS)},
     }
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("weather")
+    ap.add_argument("time", help="HH, HH:MM or HH:MM:SS")
+    ap.add_argument("--region", choices=["GLOBAL", "URBAN"], default="GLOBAL")
+    ap.add_argument("--next-weather")
+    ap.add_argument("--weather-blend", type=float, default=0.0)
+    ap.add_argument("--mod", action="append", default=[], help="script modifier name:strength (applied in fn_1c28610)")
+    ap.add_argument("--box-mod", action="append", default=[], help="world box modifier name:strength (applied before the sun)")
+    ap.add_argument("--date", default="2011-01-01", help="game clock date (default: value in the dumped exe)")
+    ap.add_argument("--cam-z", type=float, default=0.0, help="camera world z (fog height terms)")
+    ap.add_argument("--low-sun", action="store_true", help="byte 0x481c940 set: minimum light z 0.03 instead of 0.33")
+    ap.add_argument("--exposure", type=float, help="current adapted exposure (EV) for Filmic0/1")
+    a = ap.parse_args()
+
+    out = constants(Timecycle(), a.weather, a.time, a.region, a.next_weather, a.weather_blend, a.mod, a.box_mod, a.date, a.cam_z,
+                    a.low_sun, a.exposure)
     json.dump(out, sys.stdout, indent=1)
     print()
 

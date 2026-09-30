@@ -65,16 +65,28 @@ def gather(C, R, pts):
     return np.array(counts)
 
 
-def volume_block(M, H, flags, street):
-    """Shared per-volume metrics; M, H in MSM2 axes, street = street y of each volume's tile."""
+def local_street(sc, M, H):
+    """measure_conventions.measure_panels' street probe: first surface below a point 3 m above the panel bottom and
+    4 m out from the panel's outer face (local +Z). NaN when nothing is hit within 60 m."""
+    org = M[:, 3, :3] + (H[:, 2:3] + 4.0) * M[:, 2, :3] + (3.0 - H[:, 1:2]) * M[:, 1, :3]
+    t, _ = tr.cast(sc, org, np.array([0.0, -1.0, 0.0]), 60.0)
+    return org[:, 1] - t
+
+
+def volume_block(M, H, flags, street, local):
+    """Shared per-volume metrics; M, H in MSM2 axes, street = street y of each volume's tile, local = local street
+    below each panel (local_street, NaN for other volumes)."""
     cls = classes(flags, H)
     top, bot = M[:, 3, 1] + H[:, 1], M[:, 3, 1] - H[:, 1]
     box = cls["box_flags0"]
     on_street = box & (bot - street < 1.5)
+    lp = cls["panel"] & np.isfinite(local)
     return {"sizes": size_block(flags, H),
             "panel_top_above_street_m": q((top - street)[cls["panel"]], (1, 5, 10, 25, 50, 75, 95)),
             "panel_bottom_minus_street_m": q((bot - street)[cls["panel"]], (5, 25, 50, 75, 95)),
             "panel_reaches_street_frac": round(float(((bot - street)[cls["panel"]] <= 1.0).mean()), 3),
+            "panel_bottom_minus_local_street_m": q((bot - local)[lp], (5, 25, 50, 75, 95)),
+            "panel_reaches_local_street_frac": round(float(((bot - local)[lp] <= 1.0).mean()), 3),
             "boxes_street_standing": int(on_street.sum()), "boxes_elevated": int((box & ~on_street).sum()),
             "box_street_height_m": q((2 * H[:, 1])[on_street]), "box_elevated_height_m": q((2 * H[:, 1])[box & ~on_street])}
 
@@ -113,6 +125,10 @@ def msm2_side():
     flags, half = sv["kind"][sel].astype(np.uint32), sv["half_extents"][sel].astype(np.float64)
     M = sv["transform"][sel].astype(np.float64)
     street = np.array([tj[tnames[i]]["street_y"] for i in sv["tile_index"][sel]])
+    pn = np.load(CONV / "midtown_panel.npz")
+    local_all = np.full(len(sv["kind"]), np.nan)
+    local_all[pn["index"]] = pn["street_y"]
+    local = local_all[sel]
     C = sv["center"].astype(np.float64)
     R = sv["radius"].astype(np.float64)
     lo, hi = C[sel].min(0), C[sel].max(0)
@@ -122,7 +138,7 @@ def msm2_side():
     rows = [tile_row(tj[t], tj[t]["volumes"]) for t in names]
     return {"tiles": len(names), "volumes": int(sel.sum()),
             "flags": {str(int(f)): int((flags == f).sum()) for f in np.unique(flags)},
-            **tile_block(rows), **volume_block(M, half, flags, street),
+            **tile_block(rows), **volume_block(M, half, flags, street, local),
             "gather_count_30m": q(g, (5, 50, 95, 99)), "gather_frac_over_128": round(float((g > 128).mean()), 3)}
 
 
@@ -138,6 +154,9 @@ def gta_side(msm2):
     Mm = runtime.to_msm2(v["transform"])
     H = v["half_extents"].astype(np.float64)
     flags = v["flags"].astype(np.uint32)
+    local = np.full(len(flags), np.nan)
+    pm = (flags & 2) > 0
+    local[pm] = local_street(sc, Mm[pm], H[pm])
     c = v["center"]
     tiles = []
     for tx in np.arange(x0, x1 - TILE + 1, TILE):
@@ -169,7 +188,7 @@ def gta_side(msm2):
         res[name] = {"tiles": len(sub), "volumes": int(m.sum()),
                      "flags": {str(int(f)): int((flags[m] == f).sum()) for f in np.unique(flags[m])},
                      "labels": {k: int((v["label"][m] == i).sum()) for i, k in enumerate(labels)},
-                     **tile_block(sub), **volume_block(Mm[m], H[m], flags[m], street[m]),
+                     **tile_block(sub), **volume_block(Mm[m], H[m], flags[m], street[m], local[m]),
                      "gather_count_30m": q(g, (5, 50, 95, 99)), "gather_frac_over_128": round(float((g > 128).mean()), 3)}
     ref = np.array([msm2["footprint_frac"]["p50"], msm2["mean_building_height_m"]["p50"], msm2["facade_area_m2"]["p50"]])
     feat = np.array([[t["footprint_frac"], t["mean_building_height_m"], t["facade_area_m2"]] for t in high])
@@ -205,6 +224,9 @@ def md(ms, gu, gh):
                  *[fmt(c["panel_top_above_street_m"], ("p1", "p5", "p10", "p25", "p50")) for c in cols]))
     rows.append(("panel bottom minus street p5 / p50 / p95", *[fmt(c["panel_bottom_minus_street_m"]) for c in cols]))
     rows.append(("panels reaching the street (bottom <= street + 1)", *[c["panel_reaches_street_frac"] for c in cols]))
+    rows.append(("panel bottom minus local street p5 / p50 / p95", *[fmt(c["panel_bottom_minus_local_street_m"]) for c in cols]))
+    rows.append(("panels reaching the local street (bottom <= local street + 1)",
+                 *[c["panel_reaches_local_street_frac"] for c in cols]))
     rows.append(("flags-0 boxes standing on the street / elevated", *[f"{c['boxes_street_standing']} / {c['boxes_elevated']}" for c in cols]))
     rows.append(("street box height p5 / p50 / p95", *[fmt(c["box_street_height_m"]) for c in cols]))
     rows.append(("elevated box height p5 / p50 / p95", *[fmt(c["box_elevated_height_m"]) for c in cols]))

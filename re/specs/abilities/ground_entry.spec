@@ -23,10 +23,9 @@ hook HeroStateJumpLocal_CheckTransitions 12e8950
   post regs
 
 # TransitionFall (ground lost).
-hook ge_tm_fall 1103dc0
+hook TM_TransitionFall 1103dc0
   pre  regs
   post regs
-  max_calls_per_frame 4
 
 # HeroLocal RequestState(this, ClassInfo* rdx, TransitionData* r8): every state request with its caller
 # ([rsp] = return address). Finds the requester of states such as HeroStatePoleSwing.

@@ -7,9 +7,11 @@ GTA world space (z up, metres). Every volume is upright: row 0 = local X, row 1 
 
 Generators (label: flags), all from tiers.py (building tiers of the 1 m heightmap) or entities.json:
   facade_panel   2   one 0.4 m panel per facade run of a tier, outer face on the wall, bottom 1 m below the street
-                     for every tier (setback tiers included), top at the tier roof, split above PANEL_MAX_W (s1)
-  tier_box       0   a tier whose footprint is a filled rectangle within the street-box size range: one box from
-                     the street to the tier roof instead of panels (s2)
+                     for every tier (setback tiers included), top at the tier roof, split above PANEL_MAX_W (s1);
+                     a rooftop stage (tier standing on a roof, at most ROOF_BOX_MAX_H above it, not boxed) starts
+                     1 m below that roof instead
+  tier_box       0   a tier whose footprint (towers standing inside it count as filled) is a filled rectangle within
+                     the street-box size range: one box from the street to the tier roof instead of panels (s2)
   roof_box       0   a small tier standing on a roof (HVAC, bulkheads, water tanks, upper stages): box from the roof
                      around it to its top (s2)
   tree_point     16/0  1 m cubes in the crown of trees >= TREE_MIN_H (s3)
@@ -94,7 +96,8 @@ def panel(center, n, half, src, flags=2, label="facade_panel"):
 
 # ---------------------------------------------------------------------------------------------------------------
 def tier_volumes(T):
-    out, kinds = [], {"panels_tiers": 0, "tier_box": 0, "roof_box": 0, "skipped_low": 0, "skipped_roof_clutter": 0}
+    out, kinds = [], {"panels_tiers": 0, "roof_stage_tiers": 0, "tier_box": 0, "roof_box": 0, "skipped_low": 0,
+                      "skipped_roof_clutter": 0}
     runs_by_tier = {}
     for pc in T["pieces"]:
         runs_by_tier.setdefault(pc["tier"], []).append(pc)
@@ -116,20 +119,23 @@ def tier_volumes(T):
                                   [t["rect_half"][0], above / 2, t["rect_half"][1]], 0, "roof_box", {"tier": t["id"]}))
                 kinds["roof_box"] += 1
                 continue
-            if above < MIN_TIER_H:
-                kinds["skipped_roof_clutter"] += 1
-                continue
-        if t["fill"] >= BOX_FILL and long <= BOX_MAX_LONG and short <= BOX_MAX_SHORT and t["facade_frac"] > 0:
+        roof_stage = on_roof and above <= ROOF_BOX_MAX_H
+        if roof_stage and above < MIN_TIER_H:
+            kinds["skipped_roof_clutter"] += 1
+            continue
+        if not roof_stage and t["fill"] >= BOX_FILL and long <= BOX_MAX_LONG and short <= BOX_MAX_SHORT and t["facade_frac"] > 0:
             out.append(volume([*c2, 0.5 * (t["ground"] + t["top"])], [*t["rect_u"], 0.0],
                               [t["rect_half"][0], h / 2, t["rect_half"][1]], 0, "tier_box", {"tier": t["id"]}))
             kinds["tier_box"] += 1
             continue
         rs = runs_by_tier.get(t["id"], [])
         kinds["panels_tiers"] += bool(rs)
+        kinds["roof_stage_tiers"] += bool(rs) and roof_stage
         for pc in rs:
-            bottom = pc["ground"] - PANEL_BELOW_STREET
+            base = t["support"] if roof_stage else pc["ground"]
+            bottom = base - PANEL_BELOW_STREET
             top = pc["top"]
-            if top - pc["ground"] < MIN_TIER_H:
+            if top - base < MIN_TIER_H:
                 continue
             w = float(np.linalg.norm(pc["b"] - pc["a"]))
             k = int(np.ceil(w / PANEL_MAX_W))

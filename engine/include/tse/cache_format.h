@@ -174,7 +174,8 @@ struct TcField { uint32_t name; float value; };
 struct TcMod { uint32_t name, hash, numMods, userFlags, valueStart, valueCount; };
 struct TcModValue { uint32_t var; float v1, v2; };
 struct TcVisual { uint32_t key; uint32_t valueStart, valueCount; };  // visualsettings.dat, floats in "visualvalues"
+struct TcVarDef { uint32_t name; float defaultValue; uint32_t blend; };  // game variable table, code index order
 static_assert(sizeof(TcSample) == 16 && sizeof(TcWeather) == 24 && sizeof(TcField) == 8);
-static_assert(sizeof(TcMod) == 24 && sizeof(TcModValue) == 12 && sizeof(TcVisual) == 12);
+static_assert(sizeof(TcMod) == 24 && sizeof(TcModValue) == 12 && sizeof(TcVisual) == 12 && sizeof(TcVarDef) == 12);
 
 }  // namespace tse::fmt

@@ -1,6 +1,7 @@
-// Timecycle sampling and the shader constants GTA V derives from it (sun, ambient, fog, sky, exposure, tonemap).
-// The mapping from timecycle variables to shader constants follows the game's code; see
-// docs/engine/LIGHTING_CONSTANTS.md for the functions it was read from.
+// Timecycle sampling and the shader constants GTA V derives from it (sun, moon, ambient, fog, tonemap).
+// Port of the game's update (CTimeCycle, float16 keyframes, modifiers, sun/moon orbit) and constant setup, specified
+// with function addresses in docs/engine/LIGHTING_CONSTANTS.md. engine/tools/tc_constants.py is the reference
+// implementation; engine/tools/tc_check.py compares the two bit for bit.
 #pragma once
 #include <array>
 #include <string>
@@ -16,33 +17,57 @@ using Vec4f = std::array<float, 4>;
 
 // Scene conditions a frame is rendered under.
 struct Conditions {
-    float hour = 12.0f;               // 0..24, fractional
+    int hour = 12, minute = 0, second = 0;
     std::string weather = "EXTRASUNNY";
     std::string nextWeather;          // empty: no weather transition
     float weatherBlend = 0.0f;        // 0 = weather, 1 = nextWeather
-    float region = 0.0f;              // 0 GLOBAL, 1 URBAN
+    float region = 0.0f;              // urban blend: 0 GLOBAL, 1 URBAN
+    int daysSince2000 = 4018;         // game clock date, days since 2000-01-01 (2011-01-01 is the value in the dump)
+    float camZ = 0.0f;                // camera height: fog height terms and the visualsettings height multipliers
+    bool lowSun = false;              // settings byte 0x481c940: minimum light z 0.03 instead of 0.33
+};
+
+// State of fn_1c2b4a0 (sun and moon).
+struct SunMoon {
+    std::array<float, 3> sunDir, moonDir, lightDir;  // towards the sun / moon / the light used for shading
+    float lightIntensity, sunWeight, moonWeight;
+};
+
+struct TimecycleFrame {
+    std::vector<float> kf;  // the 429 variables in the game's code index order after the full update
+    SunMoon sm;
 };
 
 class Timecycle {
 public:
     explicit Timecycle(const CacheFile& tc);
-    // Values of every timecycle variable, interpolated between weathers then between keyframes.
-    std::vector<float> sample(const Conditions& c) const;
-    uint32_t var(std::string_view name) const;  // index into sample(); fatal if unknown
-    float visual(std::string_view key) const;   // visualsettings.dat scalar; fatal if unknown
+    TimecycleFrame update(const Conditions& c) const;  // fn_1c25a80 without box, interior and script modifiers
+    uint32_t var(std::string_view name) const;         // code index; fatal if unknown
+    float visual(std::string_view key) const;          // visualsettings.dat scalar; fatal if unknown
+    const std::string& varName(uint32_t i) const { return names_[i]; }
+    size_t varCount() const { return names_.size(); }
 
 private:
-    std::vector<float> keyframe(std::string_view weather, int region, int sample) const;
+    std::vector<float> blend(const Conditions& c) const;
+    SunMoon sunMoon(const std::vector<float>& kf, const Conditions& c) const;
+    void applyMod(std::vector<float>& kf, std::string_view name, float strength) const;
+    const float* keyframe(uint32_t weather, int region, int sample) const;
+    uint32_t weather(std::string_view name) const;
+
     const CacheFile& tc_;
-    std::span<const fmt::TcSample> samples_;
-    std::span<const fmt::TcWeather> weathers_;
-    std::span<const float> values_;
-    std::unordered_map<std::string, uint32_t> vars_;
+    std::vector<std::string> names_;
+    std::vector<uint32_t> blendType_;
+    std::unordered_map<std::string, uint32_t> index_;
+    std::vector<std::pair<float, float>> samples_;  // hour, duration
+    std::vector<std::string> weatherNames_;
+    std::vector<float> keyframes_;                  // [weather][region][sample][kKfFloats], decoded float16
     std::unordered_map<std::string, float> visual_;
+    std::unordered_map<std::string, std::string> timeXml_;
+    std::unordered_map<std::string, std::span<const fmt::TcModValue>> mods_;
 };
 
 // Shader constants, named after the game's shader variables (members of lighting_globals, misc_globals,
-// g_more_stuff, lighting_locals, postfx_cbuffer).
+// lighting_locals, postfx_cbuffer).
 struct LightingConstants {
     Vec4f globalScalars, globalScalars2, globalScalars3;
     Vec4f gLightNaturalAmbient0, gLightNaturalAmbient1;
@@ -52,14 +77,17 @@ struct LightingConstants {
     std::array<Vec4f, 5> globalFogParams;
     Vec4f globalFogColor, globalFogColorE, globalFogColorN, globalFogColorMoon;
     Vec4f gDynamicBakesAndWetness;
-    Vec4f lightDirection;  // direction the directional light travels (from sun or moon towards the ground)
-    Vec4f lightColour;     // colour * intensity
+    Vec4f gDirectionalLight;  // (-light direction, reflection_tweak_directional): the direction the light travels
+    Vec4f gDirectionalColour; // colour * intensity
     Vec4f TonemapParams, BrightTonemapParams0, BrightTonemapParams1, DarkTonemapParams0, DarkTonemapParams1;
     Vec4f VignettingParams, VignettingColor, ColorCorrectHighLum, ColorShiftLowLum;
     Vec4f DesaturateGamma;
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
+    Vec4f gAmbientOcclusionEffect;
+    float gGlobalFogIntensity;
+    float fogHeightFactor;
 };
 
-LightingConstants lightingConstants(const Timecycle& tc, const Conditions& c);
+LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f, const Conditions& c);
 
 }  // namespace tse

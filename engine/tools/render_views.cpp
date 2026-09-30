@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
     for (std::string tok; std::getline(cs, tok, ',');) {
         if (tok.size() < 6 || tok[4] != '_') tse::fatal("bad condition " + tok + " (want HHMM_WEATHER)");
         tse::Conditions c;
-        c.hour = std::stoi(tok.substr(0, 2)) + std::stoi(tok.substr(2, 2)) / 60.0f;
+        c.hour = std::stoi(tok.substr(0, 2)), c.minute = std::stoi(tok.substr(2, 2));
         c.weather = tok.substr(5);
         conds.push_back({tok, c});
     }

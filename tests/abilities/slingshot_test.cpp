@@ -6,11 +6,13 @@
 #include <cstring>
 #include <memory>
 
+#include "input_model.h"
 #include "kids.h"
 #include "msm2/abilities_slingshot.h"
 
 using namespace msm2;
 using namespace msm2::abilities;
+using ab::action_down;
 using ab::Kids;
 
 namespace {
@@ -27,21 +29,6 @@ bool has_component(std::span<const uint8_t> comps, uint16_t n, uint64_t classinf
     if (key == 0 || next == i) return false;
     i = next;
   }
-}
-
-// 0x1056910(input, action, pressedOnly) on the dumped input object: blocked actions at +0x27ec (count +0x27fc),
-// then the action's slot (< 64) flags at +0xa40 + slot*0x78. The action -> slot hash map at +0x48 lives on the
-// heap; each slot record holds its action hash at +0x30, which stands in for the map lookup.
-bool action_down(std::span<const uint8_t> in, uint32_t action, bool pressedOnly) {
-  if (!action) return false;
-  const uint32_t nBlocked = st::load<uint32_t>(in, 0x27fc);
-  for (uint32_t i = 0; i < nBlocked; i++)
-    if (st::load<uint32_t>(in, 0x27ec + 4 * i) == action) return false;
-  if (st::load<uint32_t>(in, 0x58) == 0) return false;
-  for (uint32_t s = 0; s < 64; s++)
-    if (st::load<uint32_t>(in, 0xa40 + s * 0x78 + 0x30) == action)
-      return st::load<uint32_t>(in, 0xa40 + s * 0x78) & (pressedOnly ? 2u : 6u);
-  return false;
 }
 
 struct ChargeEnv final : SlingshotChargeEnv {
