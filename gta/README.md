@@ -6,9 +6,10 @@ GTA V Enhanced 1.0.1158.13, story mode offline only, ScriptHookV 3889.0, headles
 ## Commands
 
 ```sh
-# Build (mingw cross build from the top-level CMake project; links msm2port from port/ into the core DLL)
-cmake -S . -B gta/plugin/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake   # once
-cmake --build gta/plugin/build          # gta/plugin/build/TrevorSwing.asi (stub) + TrevorSwingCore.dll (logic)
+# Build: mingw, committed tree (HEAD, incl. msm2port) + the working copy of gta/plugin, snapshot in
+# data/gta/buildsrc, build dir data/gta/buildsnap; copies TrevorSwing.asi + TrevorSwingCore.dll to gta/plugin/build/
+gta/plugin/tools/build.sh
+gta/plugin/tools/airtest.sh             # native check of the Jump/Fall -> Swing handover (msm2host/air.cpp + port)
 gta/plugin/tools/selftest.sh            # Linux side of the in-game `portcheck` (same msm2port bits expected)
 gta/plugin/tools/wintests.sh [list]     # port difftests built with mingw, run under Wine, compared with native
 
@@ -22,17 +23,20 @@ gta/harness/session.py --owner <workstream> [--name N] [--location legion|mazeba
 #   -> data/gta/sessions/<name>-<time>/ (session.json, script.log, ctl_out.txt, console.log, ScriptHookV.log,
 #      CSVs, boot.png, final.png, script screenshots via $TS_SESSION_DIR); scripts may also be .txt command lists
 
-python3 gta/harness/boot.py             # installs save + asi, starts GTA, story mode, Trevor downtown (~73 s)
+python3 gta/harness/boot.py             # installs save + asi + RageOpenV clip pack, starts GTA (gta/harness/run-gta5.sh,
+                                        # no Proton log), story mode, Trevor downtown (~73 s)
 gta/harness/gta.sh status|pid|display|socket
 gta/harness/gta.sh shot data/screenshots/gta/x.png
 gta/harness/gta.sh key Return | keydown alt | keyup alt
-gta/harness/gta.sh reload               # rebuild and hot-reload the core DLL (2 frames, game keeps running)
+gta/harness/gta.sh reload               # build.sh, then hot-reload the core DLL (2 frames, game keeps running)
 python3 gta/harness/gtactl.py state     # any control-channel command, see below
 python3 gta/harness/demo_raycast.py     # buildings, spawned car, live traffic
 python3 gta/harness/demo_swing.py --shots --timescale 0.35 [--ik]
 python3 gta/harness/demo_vehicles.py    # impulses, rope/attach to helicopter, rope to car
 python3 gta/harness/demo_peds.py        # ped reactions
-python3 gta/harness/demo_host.py        # host adapter: portcheck, pad injection, attachdb, RT mode switch, traffic rays
+python3 gta/harness/demo_host.py        # host adapter: portcheck, pad, attachdb, Jump/Fall -> swing handover + clips, traffic rays
+python3 gta/harness/impulse_cal.py [--native N] [--shapes g:b:d,...]   # vehicle jolt vs GTA ragdoll reference, per-frame traces
+python3 gta/harness/oracle_shots.py [--cameras ..] [--times 0800,..] [--weathers EXTRASUNNY,..]  # -> data/gta/oracle_shots/
 python3 gta/harness/padsweep.py         # injected stick/trigger value vs what GTA reports (dead zone)
 python3 gta/harness/demo_crossgame.py [car ped truck heli shock wanted]   # docs/cross-game.md evidence
 python3 gta/harness/ipl_state.py        # IS_IPL_ACTIVE for the volumes IPL groups -> data/gta/ipl_state.json
@@ -54,15 +58,17 @@ ends the game with "FATAL: Can't find native", so every native used without that
 
 ## Host adapter (`src/msm2host/`)
 
-GOAL.md's mode switch. `host.cpp`: on foot, not aiming, RT (INPUT_ATTACK) held 0.05 s hands the ped to a
-`Traversal` (seeded with position, velocity, facing, gameplay camera); each frame the traversal gets
+GOAL.md's mode switch. `host.cpp`: on foot, not aiming, a fresh RT (INPUT_ATTACK) press hands the ped to a
+`Traversal`, which starts in MSM2's HeroStateJump (ground) or HeroStateFall (airborne); `air.cpp` runs the ported
+airborne CheckTransitions and TransitionSwing on a host JumpLocal/TransitionManager (NOTES.md "Mode switch entry").
+The `Traversal` (seeded with position, velocity, facing, gameplay camera); each frame the traversal gets
 `GET_FRAME_TIME`, the pad (`input.cpp`, CONTROL natives) and the ped position after GTA's collision, and returns
 position/velocity/facing/camera, applied as `SET_ENTITY_VELOCITY` (GTA still collides), `SET_ENTITY_HEADING` and a
 scripted camera. Grounded or cancelled hands back with the velocity carried over. `world.cpp`: generated volumes
 (`$TREVORSWING_VOLUMES`, .tsvol), vehicle model boxes as volumes, shape tests plus analytic ray/box tests (dummy
 traffic has no collision). `coords.h`: GTA (x, y, z) -> MSM2 (x, z, -y). `mxcsr.h`: FTZ|DAZ around port calls.
-`traversal.h` is the port/host interface; `standin.cpp` is a stand-in rope integrator (not MSM2 code) until the
-ported hero states exist. `input.cpp` undoes GTA's 0.25 stick/trigger dead zone (GTA reports
+`traversal.h` is the port/host interface; `standin.cpp` is the stand-in motion (not MSM2 code) until the ported
+hero-state motion exists. `anim.cpp` plays the retargeted clips from the traversal state (NOTES.md "Custom clips"). `input.cpp` undoes GTA's 0.25 stick/trigger dead zone (GTA reports
 (|raw| - 0.25) / 0.75, measured with `padsweep.py`), so the port gets raw values; raw values under 0.25 read 0.
 `crossgame.cpp`: the one cross-game rule that needs host code, the vehicle impulse on traversal contact
 (`docs/cross-game.md`).
@@ -80,14 +86,19 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 - Payloads are `key=value` pairs separated by spaces; vectors are `x,y,z`. `gtactl.send(cmd)` returns the payload
   and raises on `err`; `gtactl.parse()` turns it into a dict.
 - Per-frame log: `log <name>` writes `data/gta/ctl/<name>.csv` with
-  `frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode` until `log off`.
+  `frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,
+  line,swing_time,anim_clip,anim_playing,anim_time` until `log off`.
 
 | command | effect / reply |
 |---|---|
 | `ping` | `pong frame= version=` |
 | `state` | `pos vel heading model char health in_vehicle in_air ragdoll mode wanted clock weather switching control frame` |
 | `tp x y z [h]` | freeze, teleport, load scene (r=200), unfreeze; replies when loaded |
-| `time h m [freeze]`, `weather NAME\|clear` | clock and weather override |
+| `time h m [s] [freeze]`, `weather NAME\|clear` | clock and weather override |
+| `freeze 0/1` | static world for oracle shots: no ambient peds/vehicles (cleared 3 km around player and camera), clock paused, no wind, player hidden and frozen |
+| `oracle_cam look ex ey ez tx ty tz vfov`, `oracle_cam rot x y z pitch roll yaw vfov`, `oracle_cam off` | exact scripted camera (rot order 2), streaming focus + load scene at the camera; replies `loaded frames coord rot fov near far` of the rendered camera |
+| `jolt gain back delay` | vehicle impulse shape of the cross-game rule |
+| `trace e n` | per frame for n frames: `frame:dpos:vel:rotvel:rot;...` of entity e |
 | `god 0/1`, `wanted n`, `maxwanted n`, `hud 0/1`, `ragdoll 0/1` | player flags |
 | `log name\|off` | per-frame CSV |
 | `launch vx vy vz` | ragdoll off, physical flight (plugin integrates gravity, GTA collides) until landing |
