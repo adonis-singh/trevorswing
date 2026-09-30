@@ -22,12 +22,12 @@ uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
 constexpr uint32_t kFallVt = 0x5454e08;
 constexpr uint32_t kDismountVt = 0x5455e50;
 // HeroStateJumpLocal children seen in the air: Jump, Fall, JumpOverLedge, SwingJump, WallRunTopCrest,
-// JumpDismount. All share the stub slots +0xc8 (0x1221520: false), +0xf8 (0x1221540: no-op), +0x130
+// JumpDismount, JumpWallGrasp (0x3a0 bytes, overrides only OnEnter). All share the stub slots +0xc8 (0x1221520: false), +0xf8 (0x1221540: no-op), +0x130
 // (0x12eac10: 4), +0x200/+0x210/+0x218/+0x220 (true); Fall overrides +0xe0, +0x100, +0x110, +0x128;
 // JumpDismount (0x3a8 bytes) overrides +0x130 (0x12e0470: 12) and +0x200 (0x12e03e0, hooked).
-const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt};
+const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt, 0x5457d18};
 // Their processors share vf28 0x12dce10.
-const std::set<uint32_t> kProcVts = {0x5446ac8, 0x5454c48, 0x5457660, 0x5462b00, 0x546d9e0, 0x5455ca8};
+const std::set<uint32_t> kProcVts = {0x5446ac8, 0x5454c48, 0x5457660, 0x5462b00, 0x546d9e0, 0x5455ca8, 0x5457b70};
 
 struct Driver {
   JumpLocal d;
@@ -169,7 +169,8 @@ struct RecordedEnv final : AirExitEnv {
   // 0x113df90 (TM +0xb68 store, ported inline).
   const JumpProcessor& Processor() override {
     if (desync || cur >= c.kids.size() || c.kids[cur]->name() != "fn_113df90") {
-      fail("expected fn_113df90 after the stick calls");
+      fail("expected fn_113df90 after the stick calls, recording has " +
+           (desync || cur >= c.kids.size() ? std::string("nothing") : c.kids[cur]->name()));
       return proc;
     }
     proc = st::load<JumpProcessor>(c.kids[cur]->pre_dump("proc"));
@@ -381,6 +382,18 @@ AirGlobals Globals(const st::Node& c) {
 
 }  // namespace
 
+static const std::set<std::string> kHooks = {
+    "HeroStateFallLocal_CheckTransitions", "HeroStateJumpLocal_CheckTransitions", "JumpDismountLocal_vf64",
+    "FallLocal_vf28", "FallLocal_vf32", "FallLocal_vf34", "FallLocal_vf37", "JumpLocal_vf20", "JumpLocal_vf21",
+    "JumpLocal_vf22", "JumpLocal_vf24", "JumpLocal_vf26", "JumpLocal_vf27", "JumpLocal_vf28", "JumpLocal_vf29",
+    "JumpLocal_vf32", "JumpLocal_vf33", "JumpLocal_vf34", "JumpLocal_vf35", "JumpLocal_vf36", "JumpLocal_vf37",
+    "TM_TransitionJump", "TM_TransitionSwing", "TM_TransitionSwingCorner", "TM_TransitionWallRun",
+    "cj_tm_groundjump", "cj_tm_idle", "fn_1103c90", "fn_11064e0", "fn_11076e0", "fn_1107910", "fn_1108130",
+    "fn_1108b50", "fn_110aa60", "fn_110af30", "fn_110c510", "fn_110c8a0", "fn_110dd50", "fn_1110150",
+    "fn_1112f90", "fn_111d9d0", "fn_111f910", "fn_1120960", "fn_1120f70", "fn_11210b0", "fn_1121400",
+    "fn_112bed0", "fn_112d0b0", "fn_112e110", "fn_1130c50", "fn_1138d30", "fn_113af90", "fn_113df90",
+    "fn_f31670", "fn_f3c5c0", "stick_world_dir", "tm_pointlaunch"};
+
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
@@ -388,7 +401,7 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_air_exit"};
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     // HeroStateFallLocal wrapper: 0x113af90(tm), then a tail call of 0x12e8950.
     std::set<const st::Node*> viaFall;
     std::map<std::string, int> exits, callees;
