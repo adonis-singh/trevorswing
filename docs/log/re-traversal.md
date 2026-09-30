@@ -5,7 +5,7 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, this log. A
 
 ## Handoff
 
-- State: static pass complete 2026-09-30 22:30. No game lock held (static work only).
+- State: static pass complete 2026-09-30 19:55 (first commit 19:22). No game lock held (static work only).
 - Done: 14 ability docs in `docs/re/abilities/` (index with per-ability table: `README.md`), 11 recorder
   specs in `re/specs/abilities/` (merge cleanly with the test-set specs: 156 hooks), names appended to
   `re/names.tsv` and `docs/re/functions.md`. Tools: `re/statedump.py` (htm, state, into, scopes, tree,
@@ -19,7 +19,7 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, this log. A
   the GTA entry should go through HeroStateJump/Fall (`abilities/ground-entry.md`).
 - None of the specs has been recorded yet; everything is "located", nothing "verified".
 
-## 2026-09-30 19:40 — Tooling
+## 2026-09-30 19:22 — Tooling
 
 - `re/statedump.py htm`: HeroTransitionManager vtable (0x542ebe0, 264 slots) -> function, profiler-string
   name where present (9 slots), HeroState ClassInfos referenced. Written to `data/re/htm_slots.tsv`.
@@ -27,7 +27,7 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, this log. A
   functions they call, vtable slots overridden relative to the parent class, per-function ClassInfo/string
   references, HTM virtual calls, RequestTransition targets, and a direct-call closure size.
 
-## 2026-09-30 20:10 — Skill tree, perks, swing corner
+## 2026-09-30 19:30 — Skill tree, perks, swing corner
 
 - `statedump.py` additions: HTM calls found by register tracking (`[x+0x110]`/`[x+0xb8]` -> TM, `[tm]` -> vtable),
   so low slots (Fall +0xb0, Jump +0xe0) are caught. Check: `state HeroStateSwing` reproduces the 17-step exit
@@ -42,7 +42,7 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, this log. A
 - Swing corner: `TransitionSwingCorner` 0x111a870 requires `CornerTetherPerk` (ClassInfo 0xb6b0be0) unless the
   debug byte 0xb223c44 is set; 0x107dd20 = GetHeroSwingCornerConfig (fields +0x38..+0xc8 match reflection).
 
-## 2026-09-30 22:30 — Ability docs and recorder specs
+## 2026-09-30 19:55 — Ability docs and recorder specs
 
 - New `statedump.py` modes: `slotcallers <off>` (all callers of an HTM slot: byte pattern `FF 9x disp32`
   confirmed by register tracking, 3 s over .text), `ability <classes/rvas> [-x ...]` (union closure minus
