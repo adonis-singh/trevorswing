@@ -27,14 +27,6 @@ struct SwingCamWorld {
   double clock = 0, clock_6f8 = 0, actor_clock = 0;
 };
 
-// SwingCam::Update result block (m+0x30 points to it): position offset, FOV, three direction vectors.
-struct SwingCamBlock {
-  Vec3 offset;  // +0x00
-  float fov;    // +0x0c
-  Vec3 v10, v1c, v28;
-};
-static_assert(sizeof(SwingCamBlock) == 0x34);
-
 // 0xf75120: FOV channel (m.fov, m.fov_vel).
 void SwingCam_Fov(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg);
 // 0xf76160: X offset (m.x). Wingsuit branch not ported (aborts).
@@ -54,7 +46,41 @@ void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConf
 void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
 // 0xf73510: blend of the result block toward the slipstream camera context (m.slip_w). No-op unless the
 // context is active; the active body is not ported (aborts).
-void SwingCam_Blend(SwingCam& m, SwingCamBlock& blk, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
+void SwingCam_Blend(SwingCam& m, CamBlock& blk, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
+
+// Engine query results read by SwingCam::Update 0xf74650 itself.
+struct SwingCamUpdateGame {
+  // Hero state classes: current state (0x36742d0) is HeroStateSwingLocal / WingsuitGlideLocal / FallLocal
+  // with +0x3a8 set; state 0x3674340 derives from HeroStateJump / is WallRunIdle / is a corner state
+  // (WallRunCornerHook or 0xb24c040).
+  bool swing = false, wsglide = false, fall_dive = false, jump = false, wallrun_idle = false, corner = false;
+  uint32_t hero_flags = 0;  // HeroCharacter +0x7d0: bit 2 air, bit 28 wingsuit
+  Vec3 vel;                 // velocity object vf 0x80
+  // HeroStateSwingLocal values, read while m.swinging: +0x598, +0x5bc, mode tests 0x13396f0 / 0x1339710 /
+  // 0x1339700, and the two outputs of 0x1339460.
+  Vec3 swing_vel, swing_dir;
+  bool mode1 = false, mode3 = false, mode2 = false;
+  float swing_e0 = 0, swing_angle_raw = 0;
+  bool ws_flag = false;  // 0x1442db0(wingsuit glide state)
+  float ws_29c = 0;      // wingsuit glide state +0x5e8
+  Mat4 actor_mat, cam_mat;  // h_actor transform (identity without it), HeroCameraManager vf 0x80
+  bool h120 = false;        // handle m.h_120 resolves
+  float cam_q = 0;          // HeroCameraManager 0x105d280
+};
+
+// HeroCameraManager calls made by SwingCam::Update, for the host to apply.
+struct SwingCamUpdateOut {
+  bool dive_start = false;   // 0x1061950 (active, dive began this frame)
+  bool pitch_set = false;    // active: 0x10611f0(pitch) and 0x1061260(m.resp0, m.resp1, m.resp2)
+  float pitch = 0;
+  bool deactivate = false;   // 0x105c440, 0x105f7f0 and the h_120 release in 0xf73890
+  float roll[4] = {};        // 0x9be2c0 on the camera +0x1a8 object: m.roll, m.roll_gain/damp/speed
+};
+
+// 0xf74650 SwingCam::Update(m, dt, active, snap): hero state flags and timers, the sub-updates above, the
+// result block (written to `blk`, the game's *(m+0x30)) and the pitch / roll hand-off to the camera.
+void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSwingCameraConfig& cfg, CamBlock& blk,
+                     const SwingCamUpdateGame& g, const SwingCamWorld& w, SwingCamUpdateOut& out);
 
 // Inputs read by the camera stick update 0x3345800.
 struct CameraStickInput {

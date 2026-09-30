@@ -481,7 +481,7 @@ void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConf
   m.roll_speed = R.ActiveRollSpeed;
 }
 // ---- 0xf73510 Blend toward the slipstream camera context --------------------------------------------
-void SwingCam_Blend(SwingCam&, SwingCamBlock&, const HeroSwingCameraConfig& cfg, float, const SwingCamWorld& w) {
+void SwingCam_Blend(SwingCam&, CamBlock&, const HeroSwingCameraConfig& cfg, float, const SwingCamWorld& w) {
   uint64_t ctx_id;
   std::memcpy(&ctx_id, cfg.WingsuitData.SlipstreamData.TargetContext + 0xc, 8);
   if (ctx_id == 0 || !w.slipstream_active) return;
@@ -568,6 +568,169 @@ void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt
     return;
   }
   if (!(fabs_bits(m.z) >= F(0x3a83126f))) m.ovr_flags = fl & ~0x12u;
+}
+
+void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSwingCameraConfig& cfg, CamBlock& blk,
+                     const SwingCamUpdateGame& g, const SwingCamWorld& w, SwingCamUpdateOut& out) {
+  if (!m.was_active && !active) return;
+  const float zero = 0.0f, one = 1.0f;
+
+  float st = g.swing ? dt + m.swing_state_time : zero;
+  bool swinging = st > F(0x3e4ccccd);
+  uint8_t was = m.swinging;
+  m.swing_state_time = st;
+  m.swing_start = swinging && !was;
+  m.swinging = swinging;
+  m.from_dive = was ? m.from_dive : (swinging && m.dive);
+
+  if (g.jump || (!swinging && st > F(0x38d1b717))) {
+    m.jumping = 1;
+    m.jump_time = dt + m.jump_time;
+  } else {
+    m.jumping = 0;
+    m.jump_time = zero;
+  }
+  uint8_t dive_prev = m.dive;
+  m.dive_prev = dive_prev;
+
+  if (g.fall_dive || m.dive_req || (g.swing && !swinging && dive_prev)) {
+    m.dive_time = dt + m.dive_time;
+    m.dive = 1;
+  } else {
+    m.dive = 0;
+    m.dive_time = zero;
+  }
+  m.air = (g.hero_flags >> 2) & 1;
+  m.swing_time = swinging ? fmax_sse(m.swing_time, zero) + dt : fmin_sse(m.swing_time, zero) - dt;
+  m.jump_hold_time = m.jump_hold_time - dt;
+  m.vel = g.vel;
+  m.active_time = (m.was_active && active) ? dt + m.active_time : zero;
+  m.dive_pitch = m.dive ? m.dive_pitch : F(0x7149f2ca);
+
+  uint8_t ws_old = m.wingsuit;
+  if (m.wingsuit_req || ((g.hero_flags >> 28) & 1)) {
+    m.wingsuit_time = dt + m.wingsuit_time;
+    m.wingsuit = 1;
+  } else {
+    m.wingsuit = 0;
+    m.wingsuit_time = zero;
+  }
+  if (g.wsglide) {
+    m.ws_flag = g.ws_flag;
+    m.ws_29c = __builtin_bit_cast(uint32_t, g.ws_29c);
+  } else {
+    m.ws_flag = 0;
+    m.ws_29c = 0;
+  }
+  if (m.wingsuit && !ws_old) {
+    uint8_t dp = m.dive_prev;
+    m.bump_t = sel(dp, zero, one);
+    m.ws_ramp = zero;
+    float x = Ramp(m.vel.y, sel(dp, F(0xc1f00000), F(0xc2200000)), sel(dp, F(0xc1200000), F(0xc1a00000)));
+    float amp = one - x;
+    if (!dp) amp = amp * F(0x3f4ccccd);
+    m.ws_pitch_time = zero;
+    m.ws_ramp_amp = amp;
+  }
+  if (g.corner) {
+    m.air = 0;
+    m.jumping = 1;
+  }
+  m.wallrun_idle = g.wallrun_idle;
+  if (m.swinging) {
+    m.swing_vel = g.swing_vel;
+    m.swing_dir = g.swing_dir;
+    m.mode1 = g.mode1;
+    m.mode3 = g.mode3;
+    m.mode2 = g.mode2;
+    m.swing_e0 = g.swing_e0;
+    m.swing_angle_raw = g.swing_angle_raw;
+    m.swing_angle = fmin_sse(fmax_sse(m.swing_angle_raw, zero), F(0x43340000));
+  }
+  if (m.vel_ovr_on) m.vel = m.vel_ovr;
+  m.actor_mat = g.actor_mat;
+  m.cam_mat = g.cam_mat;
+
+  SwingCam_BaseOffset(m, cfg, dt, w);
+  blk.v[1] = cfg.StandardPivotHeight;
+  blk.v[2] = zero;
+  blk.v[3] = zero;
+  for (int k = 0; k < 3; k++) {
+    blk.v[4 + 3 * k] = m.base.x;
+    blk.v[5 + 3 * k] = m.base.y;
+    blk.v[6 + 3 * k] = m.base.z;
+  }
+  SwingCam_Fov(m, dt, active, cfg);
+  SwingCam_XOffset(m, dt, active, cfg, w);
+  SwingCam_YOffset(m, dt, active, cfg);
+  SwingCam_ZOffset(m, dt, active, cfg);
+  SwingCam_Pitch(m, dt, active, cfg, snap, w);
+  SwingCam_Roll(m, dt, active, cfg, w);
+
+  float fo = m.was_active ? m.fov_out : m.fov;
+  m.fov_out = fo;
+  blk.v[0] = fo + m.tweak_fov;
+  float nz = -(m.tweak_z + m.z);
+  for (int k = 0; k < 3; k++) {
+    blk.v[4 + 3 * k] = m.x + blk.v[4 + 3 * k];
+    blk.v[5 + 3 * k] = m.y + blk.v[5 + 3 * k];
+    blk.v[6 + 3 * k] = nz + blk.v[6 + 3 * k];
+  }
+  SwingCam_Blend(m, blk, cfg, dt, w);
+
+  if (g.h120) {
+    m.pitch = m.pitch_target;
+    m.pitch_vel = zero;
+  }
+  if (active) {
+    out.dive_start = !m.dive_prev && m.dive;
+    float p;
+    if (!(g.cam_q >= F(0x38d1b717))) {
+      p = m.pitch_target;
+      m.pitch = p;
+      m.pitch_vel = zero;
+    } else {
+      p = m.pitch;
+    }
+    float r2;
+    if (m.dive) {
+      if (!m.dive_prev) {
+        float e = NegElev(Vec3{m.cam_mat.r[2].x, m.cam_mat.r[2].y, m.cam_mat.r[2].z}) * F(0x42652ee0);
+        p = m.pitch;
+        m.f2e0 = fmax_sse(p - e, zero);
+      }
+      float a = fmin_sse(fmax_sse((m.dive_time - F(0x3ea8f5c3)) * F(0x4041f07c), zero), one);
+      float b = fmin_sse(fmax_sse(m.f2e0 * F(0x3ca3d70a), F(0x3ea8f5c3)), one);
+      float c = b * F(0xc0700000);
+      m.resp0 = c - (c + F(0x40600000)) * a;
+      float d = F(0xc1f00000) / b;
+      m.resp1 = d - (d + F(0x42200000)) * a;
+      float e = b * F(0x42f00000);
+      r2 = (F(0x42b40000) - e) * a + e;
+    } else if (m.from_dive && !m.mode3) {
+      r2 = F(0x42f00000);
+      m.resp0 = F(0xc0e00000);
+      m.resp1 = F(0xc1f00000);
+    } else {
+      float u = fmin_sse(fmax_sse(fmin_sse(g.cam_q, m.active_time) * F(0x3f000000), zero), one);
+      m.resp0 = F(0xbe99999a) - u * F(0x40b66666);
+      m.resp1 = u * F(0x41200000) - F(0x428c0000);
+      r2 = u * F(0x42aa0000) + F(0x40a00000);
+    }
+    m.resp2 = r2;
+    out.pitch_set = true;
+    out.pitch = p;
+  } else if (m.was_active) {
+    out.deactivate = true;
+    m.pitch = m.pitch_target;
+    m.h_120 = 0;
+  }
+  m.was_active = active;
+  out.roll[0] = m.roll;
+  out.roll[1] = m.roll_gain;
+  out.roll[2] = m.roll_damp;
+  out.roll[3] = m.roll_speed;
+  m.fov_out = m.fov;
 }
 
 }  // namespace msm2::camera
