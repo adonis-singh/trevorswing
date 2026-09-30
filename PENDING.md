@@ -30,7 +30,7 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 
 | System | Status | Evidence / notes |
 |---|---|---|
-| Math: engine trig, Slerp/BasisFromDir, vec/mat helpers, named idioms, Wine ucrtbase CRT | ported | 73 oracle tests 0 mismatches incl. NaN payloads, exhaustive over 2^32 for 1-arg functions (`docs/re/math.md`); `math_rec` exact on dev/math-1, -2; test set run pending |
+| Math: engine trig, Slerp/BasisFromDir, vec/mat helpers, named idioms, Wine ucrtbase CRT | verified | 73 oracle tests 0 mismatches incl. NaN payloads, exhaustive over 2^32 for 1-arg functions (`docs/re/math.md`); `math_rec` on all 18 test-set sessions: 19 hooks, 4.30M calls, 19.7M checks, 0 mismatches (`data/math/math_rec_testset18.txt`, `docs/log/math.md` 10-01) |
 | Swing tick: UpdateMotion 0x133b2b0, Physics 0x1334640 + subfunctions, input/config, facing | ported | `swing_physics`, `swing_motion`, `swing_motion_variants` 0 mismatches on every dev session; test set run pending. Uncovered: collider stuck timer, facing mode 1 without recorded face request |
 | State machine: TransitionSwing, swing CheckTransitions, Update, OnEnter, release, TransitionSwingJump | ported | `state_*` tests dev exact (`dev/port-state-dev3`, `enter1/2`); OnEnter flag branches 1/2/4/8/0x40/0x100/0x200 not recorded |
 | Air entry: Jump CheckTransitions 0x12e8950, Fall CheckTransitions 0x12d3260 | ported | `state_air_exit` dev exact (air1, air3) |

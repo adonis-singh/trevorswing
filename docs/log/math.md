@@ -26,8 +26,7 @@
   and `tests/math/math_rec.cpp` (ctest `math_rec`; sessions from tests/testset.txt, or `MATH_SESSIONS=a,b`).
   PASS on dev sessions `dev/math-1` (midtown, high_swings.pad, spec caps 16) and `dev/math-2` (peter_tower,
   peter_zip_wings.pad): 0 mismatches over all hooks. A hook may be uncalled in a session but must be called
-  in at least one. ctest `math_rec` fails on the current test set until the harness re-records it with
-  math.spec in the union (committed 30d8c86).
+  in at least one. PASS on the full 18-session test set (2026-10-01, see log).
 - No lock held.
 
 ## Log
@@ -109,3 +108,10 @@
   268M each, tables 256: 0 mismatches. Earlier SinCosF "2^32, 0 mismatches" figures compared only
   inputs below the large-path threshold. Sampled oracle all 73 tests 0; `math_rec` dev/math-1, dev/math-2
   PASS.
+
+### 2026-10-01
+
+- 01:48 `math_rec` on the 18-session test set (tests/testset.txt, recorded 00:50-01:36 with math.spec in
+  the union): PASS, exit 0. 19 hooks, 4304684 calls, 19675226 checks, 0 mismatches; m_ease called in 6
+  sessions (4404 calls), the other hooks in all 18. Output `data/math/math_rec_testset18.txt`. PENDING row
+  set to verified.
