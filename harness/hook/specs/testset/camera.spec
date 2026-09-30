@@ -13,6 +13,8 @@ hook swingcam f74650
   pre  m rcx 0x308
   post m @rcx 0x308
   post blk [@rcx+0x30] 0x34
+# Game clocks read by StateValue setters (f64 at img+0xc10e6e0 and img+0xc10e6f8).
+  pre  time img+0xc10e6e0 0x20
 # Sub-updates, each (m, float dt /*xmm1*/, bool active /*r8b*/, cfg /*r9*/) unless noted.
 # BaseOffset(m, cfg /*rdx*/).
 hook swingcam_base f77810
@@ -42,6 +44,10 @@ hook swingcam_pitch f75470
   pre  m rcx 0x308
   pre  snap rsp+0x28 8
   post m @rcx 0x308
+# StateValue set 0x3676910(sv, u8 value): the change time written to sv+4 comes from a clock chosen by
+# sv+2 (game clock, or an actor's local clock 0x28a5340 via the handle at sv+8).
+hook statevalue_set 3676910
+  post sv @rcx 8
 # Pitch world queries. HeroCameraManager 0x105e120: follow camera is the active camera (al). Pitch clamp
 # 0xf739a0(m, pitch xmm1) against camera pitch-limit volumes: result in xmm0, weight/pitch at m+0x2e4.
 hook cam_follow_active 105e120

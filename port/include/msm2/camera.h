@@ -22,6 +22,9 @@ struct SwingCamWorld {
   const PitchClamp* pclamp = nullptr;
   // 0xf73510: the slipstream target context (asset cfg+0x384, lookup 0x3093c20) exists and is current.
   bool slipstream_active = false;
+  // Clocks for StateValue change times (0x3676910): game clocks (f64 at img+0xc10e6e0, img+0xc10e6f8) and
+  // the actor's local clock (0x28a5340: (clock - a+0x98) * a+0x90 + a+0xa0) for values bound to an actor.
+  double clock = 0, clock_6f8 = 0, actor_clock = 0;
 };
 
 // SwingCam::Update result block (m+0x30 points to it): position offset, FOV, three direction vectors.
@@ -46,6 +49,9 @@ void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraCon
 // 0xf75c60: roll target (m.roll, degrees) and its spring triple (m.roll_gain/damp/speed). Wingsuit
 // glide branch not ported (aborts).
 void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w);
+// 0xf77810: base offset (m.base toward m.base_to, sub-state StateValue m.sub) and the Z override timer.
+// The airborne sub-state (0xf78a50, 0xf785d0, 0xf77ad0) is not ported (aborts).
+void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
 // 0xf73510: blend of the result block toward the slipstream camera context (m.slip_w). No-op unless the
 // context is active; the active body is not ported (aborts).
 void SwingCam_Blend(SwingCam& m, SwingCamBlock& blk, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);

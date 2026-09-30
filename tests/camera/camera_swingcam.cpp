@@ -55,6 +55,8 @@ int main(int argc, char** argv) {
     auto base = rec.calls("swingcam_base");
     auto swing = rec.calls("swingcam_swing");
     Nested n_base = nested(rec, base), n_swing = nested(rec, swing);
+    bool has_time = false;
+    for (auto& l : rec.hook_by_name("swingcam")->dumps) has_time |= l.label == "time";
     // Frame context per SwingCam::Update call, keyed by its record span.
     std::vector<std::tuple<size_t, size_t, std::unique_ptr<FrameCtx>>> ctxs;
     for (auto& c : top) {
@@ -62,6 +64,10 @@ int main(int argc, char** argv) {
       if (!b) continue;  // module inactive this frame: no sub-updates
       auto f = std::make_unique<FrameCtx>();
       f->cfg = camtest::load<HeroSwingCameraConfig>(b->pre_dump("cfg"));
+      if (has_time) {
+        f->world.clock = ts::at<double>(c.pre_dump("time"), 0);
+        f->world.clock_6f8 = ts::at<double>(c.pre_dump("time"), 0x18);
+      }
       if (const ts::Call* s = n_swing.inside(rec, c)) {
         f->world.has_swing = true;
         f->world.swing_turn_rate = ts::at<float>(s->pre_dump("swing"), 0x634);
@@ -140,6 +146,34 @@ int main(int argc, char** argv) {
         camtest::eq_words(chk, m, camtest::load<SwingCam>(c.post_dump("m")), "m", c.frame);
         camtest::eq_words(chk, blk, camtest::load<SwingCamBlock>(c.post_dump("blk")), "blk", c.frame);
       }
+    }
+    // BaseOffset (m rcx, cfg rdx, &m.cam_mat r8, dt xmm3). Airborne frames are not ported: counted as
+    // failures without running.
+    {
+      if (!has_time) std::printf("  base: no clock dump, StateValue times taken from the recorded result\n");
+      order.push_back("swingcam_base");
+      ts::Checker& chk = per.emplace("swingcam_base", ts::Checker{"swingcam_base"}).first->second;
+      uint64_t air = 0;
+      auto svs = rec.hook_by_name("statevalue_set") ? rec.calls("statevalue_set") : std::vector<ts::Call>{};
+      Nested n_sv = nested(rec, svs);
+      for (auto& c : base) {
+        FrameCtx& f = ctx_of(c);
+        auto m = camtest::load<SwingCam>(c.pre_dump("m"));
+        auto want = camtest::load<SwingCam>(c.post_dump("m"));
+        if (m.air) {
+          air++;
+          chk.checked++;
+          chk.failed++;
+          continue;
+        }
+        SwingCamWorld w = f.world;
+        const ts::Call* sv = n_sv.inside(rec, c);
+        if (sv) w.actor_clock = ts::at<float>(sv->post_dump("sv"), 4);
+        if (!has_time) w.clock = w.clock_6f8 = w.actor_clock = want.sub_time;
+        SwingCam_BaseOffset(m, f.cfg, c.pre_regs().xmm_f(3), w);
+        camtest::eq_words(chk, m, want, "m", c.frame);
+      }
+      if (air) std::printf("  base: %llu airborne calls not ported (counted as mismatches)\n", (unsigned long long)air);
     }
     for (auto& n : order) {
       ts::Checker& chk = per.at(n);

@@ -495,4 +495,85 @@ void SwingCam_Blend(SwingCam&, SwingCamBlock&, const HeroSwingCameraConfig& cfg,
   std::abort();
 }
 
+// ---- 0xf77810 BaseOffset ----------------------------------------------------------------------------
+// 0x3676910: StateValue set (value, previous value, change flag, clock at the change).
+static void StateValue_Set(SwingCam& m, uint8_t v, const SwingCamWorld& w) {
+  uint8_t fl = m.sub_flags;
+  if (fl & 2) {
+    std::fprintf(stderr, "StateValue_Set: clock source 0x34588b0 not ported\n");
+    std::abort();
+  }
+  float t = (float)((fl & 4) ? w.clock_6f8 : (fl & 8) ? w.actor_clock : w.clock);
+  if (m.sub != v) m.sub_prev = m.sub;
+  m.sub_flags = fl | 1;
+  m.sub_time = t;
+  m.sub = v;
+}
+
+void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w) {
+  uint8_t sub = m.air ? 1 : (m.wingsuit ? 2 : 0);
+  bool changed = false;
+  if ((int)sub != (int)(int8_t)m.sub) {
+    m.base_from = m.base;
+    m.base_w = (int8_t)m.sub == -1 ? 1.0f : 0.0f;
+    m.base_w_vel = 0.0f;
+    StateValue_Set(m, sub, w);
+    if (sub == 1) {
+      m.base_gain = F(0xbf99999a), m.base_damp = -10.0f, m.base_speed = 2.25f;
+    } else {
+      m.base_gain = F(0xbf333333), m.base_damp = -16.0f, m.base_speed = 1.0f;
+    }
+    changed = true;
+  }
+  if (m.air) {
+    std::fprintf(stderr, "SwingCam_BaseOffset: airborne sub-state (0xf78a50, 0xf785d0, 0xf77ad0) not ported\n");
+    std::abort();
+  }
+  // 0xf77400
+  Vec3 old_to = m.base_to;
+  if ((m.sub & 0xfd) == 0) m.base_to = Vec3{0.0f, 0.0f, cfg.StandardFollowDistance};
+  Vec3 d = changed ? Vec3{0.0f, 0.0f, 0.0f}
+                   : Vec3{m.base_to.x - old_to.x, m.base_to.y - old_to.y, m.base_to.z - old_to.z};
+  Vec3 old = m.base;
+  float wt = SpringStep(m.base_w, 1.0f, &m.base_w_vel, m.base_gain, m.base_damp, m.base_speed, dt);
+  m.base_w = wt;
+  Vec3 f = m.base_from, t = m.base_to;
+  m.base = Vec3{(t.x - f.x) * wt + f.x, (t.y - f.y) * wt + f.y, (t.z - f.z) * wt + f.z};
+  float dx = (m.base.x - old.x) - wt * d.x;
+  float dy = (m.base.y - old.y) - wt * d.y;
+  float dz = (m.base.z - old.z) - wt * d.z;
+  float s = 0.0f <= dx ? 1.0f : -1.0f;
+  if (s != (0.0f <= m.x ? 1.0f : -1.0f)) m.x = fmin_sse(fabs_bits(m.x), fabs_bits(dx)) * s + m.x;
+  s = 0.0f <= dy ? 1.0f : -1.0f;
+  if (s != (0.0f <= m.y_raw ? 1.0f : -1.0f)) m.y_raw = fmin_sse(fabs_bits(m.y_raw), fabs_bits(dy)) * s + m.y_raw;
+  m.z = dz + m.z;
+
+  m.h_120 = 0;  // 0xf73890 releases the handle
+  m.wallrun_cam = 0;
+
+  uint32_t fl = m.ovr_flags;
+  if (!(fl & 0x10)) return;
+  if (m.swinging) {
+    fl &= ~0x12u;
+    m.ovr_flags = fl;
+    if (m.zo_state) return;
+    m.ovr_flags = fl & ~1u;
+    return;
+  }
+  if (m.zo_state == 0) {
+    float tm = dt + m.zo_timer;
+    m.zo_timer = tm;
+    if (!(tm >= m.zo_delay)) return;
+    m.z_gain_ovr = m.zo_gain;
+    m.z_damp_ovr = m.zo_damp;
+    fl = (fl | 0x12) & ~1u;
+    m.ovr_flags = fl;
+    m.z_speed_ovr = m.zo_speed;
+    m.zo_state = 1;
+  } else if (m.zo_state != 1) {
+    return;
+  }
+  if (!(fabs_bits(m.z) >= F(0x3a83126f))) m.ovr_flags = fl & ~0x12u;
+}
+
 }  // namespace msm2::camera

@@ -65,7 +65,8 @@ struct SwingCam {  // 0x308 bytes
   float base_gain;  // +0x150
   float base_damp;  // +0x154
   float base_speed;  // +0x158
-  uint8_t air_state[0x74];  // +0x15c airborne sub-state (0xf785d0, 0xf78a50, 0xf77ad0)
+  uint8_t air_state[0x73];  // +0x15c airborne sub-state (0xf785d0, 0xf78a50, 0xf77ad0)
+  uint8_t wallrun_cam;  // +0x1cf wall-run camera request, cleared by BaseOffset
   float fov_out;  // +0x1d0
   float fov;  // +0x1d4
   float fov_vel;  // +0x1d8
@@ -89,7 +90,15 @@ struct SwingCam {  // 0x308 bytes
   Vec3 vel_ovr;  // +0x220
   uint8_t vel_ovr_on;  // +0x22c
   uint8_t pad_22d[0x3];
-  uint8_t f230[0x28];  // +0x230
+  float f230;  // +0x230
+  float zo_delay;  // +0x234 Z override: delay before the triple override (flags 0x10)
+  float zo_gain;  // +0x238
+  float zo_damp;  // +0x23c
+  float zo_speed;  // +0x240
+  uint8_t f244[0xc];  // +0x244
+  float zo_timer;  // +0x250
+  uint8_t zo_state;  // +0x254 0 waiting, 1 triple applied
+  uint8_t f255[0x3];  // +0x255
   float y_raw;  // +0x258
   float y;  // +0x25c Y offset
   float y_vel;  // +0x260
@@ -185,6 +194,7 @@ static_assert(offsetof(SwingCam, base_gain) == 0x150);
 static_assert(offsetof(SwingCam, base_damp) == 0x154);
 static_assert(offsetof(SwingCam, base_speed) == 0x158);
 static_assert(offsetof(SwingCam, air_state) == 0x15c);
+static_assert(offsetof(SwingCam, wallrun_cam) == 0x1cf);
 static_assert(offsetof(SwingCam, fov_out) == 0x1d0);
 static_assert(offsetof(SwingCam, fov) == 0x1d4);
 static_assert(offsetof(SwingCam, fov_vel) == 0x1d8);
@@ -208,6 +218,14 @@ static_assert(offsetof(SwingCam, tweak_fov) == 0x21c);
 static_assert(offsetof(SwingCam, vel_ovr) == 0x220);
 static_assert(offsetof(SwingCam, vel_ovr_on) == 0x22c);
 static_assert(offsetof(SwingCam, f230) == 0x230);
+static_assert(offsetof(SwingCam, zo_delay) == 0x234);
+static_assert(offsetof(SwingCam, zo_gain) == 0x238);
+static_assert(offsetof(SwingCam, zo_damp) == 0x23c);
+static_assert(offsetof(SwingCam, zo_speed) == 0x240);
+static_assert(offsetof(SwingCam, f244) == 0x244);
+static_assert(offsetof(SwingCam, zo_timer) == 0x250);
+static_assert(offsetof(SwingCam, zo_state) == 0x254);
+static_assert(offsetof(SwingCam, f255) == 0x255);
 static_assert(offsetof(SwingCam, y_raw) == 0x258);
 static_assert(offsetof(SwingCam, y) == 0x25c);
 static_assert(offsetof(SwingCam, y_vel) == 0x260);
