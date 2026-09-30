@@ -160,6 +160,16 @@ hook fc_f790_in f7f807
 # 0xf7c1c0 after camera object vf 0x120: the matrix whose inverse rotates the pivot vector.
 hook fc_pivot_m f7c1fa
   pre  m rbp-0x29 0x40
+# 0xf7ee30 game reads: al = r8b || GameLoadSystem vf17; rax = position checked against ctrl+0xe6c (0x29ba760);
+# on a mode change the default block ctrl+0x170 filled from the config, then rax = handle ctrl+0xdc8 resolved.
+hook fc_load f7ee82
+  pre  regs
+hook fc_pos f7ef5a
+  pre  p rax 12
+hook fc_b170 f7f1f9
+  pre  b rdi+0x170 0x34
+hook fc_dc8 f7f1fe
+  pre  regs
 # HeroCameraManager queries 0x105e020 on the camera handles cm+0x1a8 / cm+0x1ac (al = result); they gate the
 # FollowController blend springs.
 hook cam_q1a8 105e270
