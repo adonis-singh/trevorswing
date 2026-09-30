@@ -102,8 +102,8 @@ FollowerStep FollowModifierFollower_Prepare(FollowModFollower& m, FollowModCtx& 
   if (stick > eps || !(t >= m.block_until)) {
     m.input_time = t;
     input = true;
-    m.tf.speed = zero;
-    m.tf.speed_cur = zero;
+    m.tf.yaw_acc = zero;
+    m.tf.pitch_acc = zero;
     m.tf.vel_yaw = m.tf.vel_pitch = zero;
   }
   m.input_time = fmax_sse(m.block_until, m.input_time);
@@ -148,30 +148,30 @@ FollowerStep FollowModifierFollower_Prepare(FollowModFollower& m, FollowModCtx& 
   float spd, rt, dcl;
   if (p >= mid) {
     float f = Ramp(p, mid, one);
-    m.tf.accel = ((m.accel_tab[2] - m.accel_tab[1]) * f + m.accel_tab[1]) * ramp;
+    m.tf.yaw_dec = ((m.accel_tab[2] - m.accel_tab[1]) * f + m.accel_tab[1]) * ramp;
     float r4 = (m.rate_tab[2] - m.rate_tab[1]) * f + m.rate_tab[1];
     spd = (m.speed_tab[2] - m.speed_tab[1]) * f + m.speed_tab[1];
     dcl = (m.decel_tab[2] - m.decel_tab[1]) * f + m.decel_tab[1];
     rt = r4 * ramp;
   } else {
     float f = Ramp(p, zero, mid);
-    m.tf.accel = ((m.accel_tab[1] - m.accel_tab[0]) * f + m.accel_tab[0]) * ramp;
+    m.tf.yaw_dec = ((m.accel_tab[1] - m.accel_tab[0]) * f + m.accel_tab[0]) * ramp;
     rt = ((m.rate_tab[1] - m.rate_tab[0]) * f + m.rate_tab[0]) * ramp;
     spd = (m.speed_tab[1] - m.speed_tab[0]) * f + m.speed_tab[0];
     dcl = (m.decel_tab[1] - m.decel_tab[0]) * f + m.decel_tab[0];
   }
   m.rate = rt;
-  m.tf.decel = dcl * ramp;
+  m.tf.yaw_vmax = dcl * ramp;
   spd = spd * ramp;
-  float mt = fmin_sse(MoveTowards(m.tf.speed, spd, rt, ctx.out.dt), spd);
+  float mt = fmin_sse(MoveTowards(m.tf.yaw_acc, spd, rt, ctx.out.dt), spd);
   const float lo = F(0x3c23d70a);
-  float s2 = fmax_sse(mt, lo), a3 = fmax_sse(m.tf.accel, lo), d3 = fmax_sse(m.tf.decel, lo);
-  m.tf.decel = d3;
-  m.tf.decel_cur = d3;
-  m.tf.speed = s2;
-  m.tf.speed_cur = s2;
-  m.tf.accel = a3;
-  m.tf.accel_cur = a3;
+  float s2 = fmax_sse(mt, lo), a3 = fmax_sse(m.tf.yaw_dec, lo), d3 = fmax_sse(m.tf.yaw_vmax, lo);
+  m.tf.yaw_vmax = d3;
+  m.tf.pitch_vmax = d3;
+  m.tf.yaw_acc = s2;
+  m.tf.pitch_acc = s2;
+  m.tf.yaw_dec = a3;
+  m.tf.pitch_dec = a3;
   m.tf.vel_dir = Norm(avg);
   float yaw_t = big;
   if (hlen >= m.speed_trigger * F(0x3f400000)) {
@@ -235,7 +235,7 @@ FollowerStep FollowModifierFollower_Prepare(FollowModFollower& m, FollowModCtx& 
   bool slow = !(fmax_sse(fabs_bits(m.tf.vel_yaw), fabs_bits(m.tf.vel_pitch)) >= m.max_turn_speed);
   bool settled = in_window && !override_pitch;
   if (reverse && settled && !override_pitch) {
-    m.tf.speed = fmin_sse(m.speed_tab[2] * F(0x3f266666), m.tf.speed);
+    m.tf.yaw_acc = fmin_sse(m.speed_tab[2] * F(0x3f266666), m.tf.yaw_acc);
     m.tf.vel_yaw = m.tf.vel_pitch = zero;
     return FollowerStep::Inactive;
   }
@@ -244,9 +244,9 @@ FollowerStep FollowModifierFollower_Prepare(FollowModFollower& m, FollowModCtx& 
     return FollowerStep::Inactive;
   }
   if (override_pitch) {
-    if (m.speed_override < big || m.speed_override > big) m.tf.speed_cur = m.speed_override;
-    if (m.accel_override < big || m.accel_override > big) m.tf.accel_cur = m.accel_override;
-    if (m.decel_override < big || m.decel_override > big) m.tf.decel_cur = m.decel_override;
+    if (m.speed_override < big || m.speed_override > big) m.tf.pitch_acc = m.speed_override;
+    if (m.accel_override < big || m.accel_override > big) m.tf.pitch_dec = m.accel_override;
+    if (m.decel_override < big || m.decel_override > big) m.tf.pitch_vmax = m.decel_override;
   }
   return FollowerStep::TargetFacing;
 }

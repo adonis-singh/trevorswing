@@ -149,6 +149,39 @@ enum class FollowerStep { Inactive, TargetFacing };
 FollowerStep FollowModifierFollower_Prepare(FollowModFollower& m, FollowModCtx& ctx, bool last,
                                             const FollowerGame& g);
 
+// 0x3112b60: ProfileStep on the wrapped difference: Wrap(ProfileStep(0, Wrap(x1 - x0), ...) + x0).
+float AngleProfileStep(float x0, float x1, float* vel, float acc, float dec, float vmax, float dt, float vEnd,
+                       float* outT);
+// 0x3113380: SpringStep on the wrapped difference: Wrap(SpringStep(0, Wrap(x1 - x0), ...) + x0).
+float AngleSpringStep(float x0, float x1, float* vel, float c1, float c2, float maxRate, float dt);
+
+// Which vf 0x98 (reset) the TargetFacing code dispatches to.
+enum class FollowModKind { TargetFacing, Follower, TargetSettle };
+
+// Game queries made by FollowModifierTargetFacing vf 0x50 (0x9ad3c0).
+struct TargetFacingGame {
+  bool loading;    // +0x1bf || GameLoadSystem vf17 (0x14cea00)
+  double time;     // game time 0x14c10e6e0
+  uint32_t frame;  // global 0x14c10e6f4
+  Quat cam_q;      // camera object vf 0xa0, read for target type 1 with rotate_dir
+};
+
+// 0x9ad3c0: stick breakout / min active time, target step 0x9ae260 (types 0 and 1), move step 0x9af8d0
+// writing ctx.out yaw/pitch and their speeds, completion. Returns the target step's result. Aborts on paths
+// the recordings never reach (other target types, component weight, 0x9b0010, end-speed types).
+bool FollowModifierTargetFacing_Update(FollowModTF& m, FollowModKind kind, FollowModCtx& ctx,
+                                       const TargetFacingGame& g);
+
+struct TargetSettleGame {
+  double time;  // game time 0x14c10e6e0
+  Vec3 vel;     // camera object vf 0x68
+  TargetFacingGame tf;
+};
+
+// FollowModifierTargetSettle vf 0x50 0x9b0430: restarts the settle delay while the target moves (mode 1),
+// also while turning (mode 2), or on stick input; after the delay runs TargetFacing and returns true.
+bool FollowModifierTargetSettle_Update(FollowModSettle& m, FollowModCtx& ctx, bool last, const TargetSettleGame& g);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }

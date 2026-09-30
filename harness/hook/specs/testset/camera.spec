@@ -155,6 +155,7 @@ hook mover_mods 999ae0
   pre  mv rcx 0x3d8
   pre  fc img+0xc10e708 4
   pre  t img+0xc10e6e0 8
+  pre  clk img+0xc10e6f4 4
   post mv @rcx 0x3d8
 # 0x3347190: once per frame basis *= QuatToMat(camera object vf 0xa0); q is that quaternion.
 hook mover_basis_q 33471ca
@@ -199,6 +200,9 @@ hook mod_tfacing 9ad3c0
   post regs
 hook tf_gls 9ad444
   pre  regs
+# 0x9ae260 target type 1 with +0x1c1: camera object vf 0xa0 quaternion rotating +0x60.
+hook tft_q 9ae366
+  pre  q rax 16
 hook mod_tf_target 9ae260
   pre  regs
   pre  mod rcx 0x2e0
@@ -228,6 +232,9 @@ hook mod_tsettle 9b0430
   post mod @rcx 0x2e0
   post ctx @rdx 0xd0
   post regs
+# TargetSettle: camera object vf 0x68 velocity.
+hook set_vel 9b0561
+  pre  vel rax 12
 # HeroCameraManager batch C: copies the camera component's world matrix into cm+0x1c0 (final pose).
 hook cam_final 105a760
   post mat [@rcx]+0x1c0 64

@@ -65,6 +65,24 @@ inline Nested nested(const ts::Recording& rec, const std::vector<ts::Call>& call
   return n;
 }
 
+// The call of an outer hook that encloses a given call (for inputs dumped once per outer call).
+struct Enclosing {
+  std::vector<std::pair<size_t, const ts::Call*>> calls;
+  const ts::Call* of(const ts::Recording& rec, const ts::Call& inner) const {
+    size_t a = pre_index(rec, inner);
+    auto it = std::upper_bound(calls.begin(), calls.end(), a, [](size_t v, auto& e) { return v < e.first; });
+    if (it == calls.begin()) return nullptr;
+    --it;
+    return post_index(rec, *it->second) > post_index(rec, inner) ? it->second : nullptr;
+  }
+};
+
+inline Enclosing enclosing(const ts::Recording& rec, const std::vector<ts::Call>& calls) {
+  Enclosing e;
+  for (auto& c : calls) e.calls.push_back({pre_index(rec, c), &c});
+  return e;
+}
+
 // Compares two structs as 32-bit words; prints the byte offset of the first few mismatches.
 template <class T>
 bool eq_words(ts::Checker& chk, const T& got, const T& want, const char* what, uint64_t frame) {
