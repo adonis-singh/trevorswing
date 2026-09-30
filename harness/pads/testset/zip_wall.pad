@@ -1,5 +1,6 @@
 # Miles (save midtown): low_swings up to its wall crawl (frame ~1350..1550), with LT (aim) held + A
-# after each of the two swing cycles: web zip from the wall (targeting +0x246). Then the street.
+# after each of the two swing cycles: web zip from the wall (targeting +0x246). Then slingshots and
+# jump + zip on the street.
 # frames buttons lt rt lx ly rx ry
 10 - 0 0 0 0 0 0
 8 A 0 0 0 32767 0 0
@@ -56,4 +57,20 @@
 150 - 0 0 0 0 0 0
 90 A 255 0 0 0 0 0
 150 - 0 0 0 0 0 0
-# total 2804 frames (~47 s at 60 fps)
+8 A 0 0 0 32767 0 0
+12 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+150 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+12 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+150 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+12 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+150 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+12 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+150 - 0 0 0 0 0 0
+# total 3516 frames (~59 s at 60 fps)

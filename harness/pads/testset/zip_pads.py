@@ -6,7 +6,8 @@ zip_wall: the low_swings prefix (identical inputs up to frame 1332), then its tw
 by a wait and aim (LT held) + A: Miles reaches a wall crawl in the first or the second cycle (frames 1350 or 1463
 in two runs), and LT + A on the wall is the web zip with targeting +0x246 (kAimMode held while perched / on a
 wall). Then three slingshots from
-the street (the launch solver 0x1396590 shared with the web zip).
+the street (the launch solver 0x1396590 shared with the web zip), and four jumps from the street with a web zip
+12 frames later (slow zip: td bit 23, ground config).
 """
 from make_pads import F, Pad
 
@@ -20,7 +21,8 @@ def low_swings_cycles(p, n):
 
 def zip_wall():
     p = Pad("Miles (save midtown): low_swings up to its wall crawl (frame ~1350..1550), with LT (aim) held + A\n"
-            "after each of the two swing cycles: web zip from the wall (targeting +0x246). Then the street.")
+            "after each of the two swing cycles: web zip from the wall (targeting +0x246). Then slingshots and\n"
+            "jump + zip on the street.")
     p.hold(10).tap("A").air(200).hold(60)
     p.hold(180, lx=F).tap("A", lx=F, ly=0).hold(150, lx=F).hold(40)
     low_swings_cycles(p, 2)
@@ -30,6 +32,8 @@ def zip_wall():
     p.hold(240)
     for _ in range(3):  # slingshot on the ground (LT + A held, release): the launch solver 0x1396590
         p.hold(90, "A", lt=255).hold(150)
+    for _ in range(4):  # slow zips just after a jump from the street: td bit 23 (ground WebZipSetupConfig 0x107d390)
+        p.tap("A").hold(12).tap("A").hold(150)
     p.write("zip_wall")
 
 
