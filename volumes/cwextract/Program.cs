@@ -443,6 +443,7 @@ static class Program
         var scaledEnts = 0;
         int nYmapsScripted = 0, nYmapsGroup = 0, nSuperseded = 0;
         var noColl = new Dictionary<string, int>();
+        var placements = new List<Dictionary<string, object>>();
         foreach (var node in mapNodes.Values.OrderBy(n => (uint)n.Name))
         {
             if (!Overlap2D(node.entitiesExtentsMin, node.entitiesExtentsMax, x0 - margin, x1 + margin, y0 - margin, y1 + margin)) continue;
@@ -464,9 +465,18 @@ static class Program
                 nEnt++;
                 var cd = ent._CEntityDef;
                 if (cd.lodLevel != rage__eLodType.LODTYPES_DEPTH_HD && cd.lodLevel != rage__eLodType.LODTYPES_DEPTH_ORPHANHD) { nLod++; continue; }
-                if ((cd.flags & 4) != 0) { nFlag4++; continue; }
                 var arch = gfc.GetArchetype(cd.archetypeName);
                 if (arch == null) { nNoArch++; continue; }
+                var bd = arch._BaseArchetypeDef;
+                placements.Add(new Dictionary<string, object>
+                {
+                    ["name"] = arch.Name, ["ymap"] = ymapName, ["scripted"] = scripted, ["map_group"] = ymapGroup,
+                    ["position"] = V3(p), ["rotation_xyzw"] = new[] { ent.Orientation.X, ent.Orientation.Y, ent.Orientation.Z, ent.Orientation.W },
+                    ["scale_xy_z"] = new[] { cd.scaleXY, cd.scaleZ }, ["entity_flags"] = cd.flags, ["archetype_flags"] = bd.flags,
+                    ["bb_min"] = V3(bd.bbMin), ["bb_max"] = V3(bd.bbMax), ["bs_centre"] = V3(bd.bsCentre), ["bs_radius"] = bd.bsRadius,
+                    ["lod_dist"] = cd.lodDist, ["asset_type"] = bd.assetType.ToString(),
+                });
+                if ((cd.flags & 4) != 0) { nFlag4++; continue; }
                 if (arch._BaseArchetypeDef.physicsDictionary != 0) nPhysDict++;
                 var (mesh, asset, source) = PropMesh(arch);
                 if (mesh.TriCount == 0)
@@ -507,6 +517,7 @@ static class Program
         Log($"ymaps scripted {nYmapsScripted}, in map groups {nYmapsGroup}, superseded cache nodes skipped {nSuperseded}");
         Log($"ymaps {nYmaps}, entities in region {nEnt}, kept {nEntKept}, lod-skipped {nLod}, flag4 {nFlag4}, no-archetype {nNoArch}, no-collision {nNoColl}, shorter-than-{minPropHeight} {nShort}, scaled {scaledEnts}, physdict {nPhysDict}, unhandled bound parts {BoundWalker.Unhandled}");
 
+        File.WriteAllText(Path.Combine(outDir, "entities.json"), JsonSerializer.Serialize(placements));
         File.WriteAllLines(Path.Combine(outDir, "no_collision_archetypes.txt"), noColl.OrderByDescending(k => k.Value).Select(k => $"{k.Value}\t{k.Key}"));
         Npz.Write(Path.Combine(outDir, "collision.npz"), new List<(string, string, int[], byte[])>
         {
