@@ -3,22 +3,45 @@
 ## Handoff
 
 - Workstream `port-zip`: MSM2 web-zip port. Owns `port/zip/`, `port/include/msm2/zip*.h`, `tests/zip/`,
-  `harness/hook/specs/testset/zip.spec`, `docs/re/webzip.md`, this log.
-- Lock: none held. Recording helper (waits for the lock, stop/unlock only after our own lock):
-  `data/scratch/port-zip/record_when_free.sh <session> <pad> <hero>`.
-- Verified, 0 mismatches (dev sessions, Miles, midtown, `web_zip.pad`):
-  - processor OnEnter + attach points (`zip_enter`), duration, motion setup, per-frame motion (`zip_motion`),
-    driver OnEnter and CheckTransitions gate + air time (`zip_driver`), exit velocity (`zip_exit`): sessions 1-3;
-  - aim 0x1148b20, fan 0x114c900, fallback target 0x114e8b0 with 0x114d3c0 and the RNG (`zip_target`): session 3
-    (the first with the camera, cone and collision query hooks).
-- Test set: all hooks are in `testset/zip.spec`, including the collision query hooks (`zip_cq_*`, ~300 MB per
-  session). The test-set run started 19:54 merged an older zip.spec; the next run gets all of it.
-- Not ported: transition data build in 0x111b670 (0x1393920/0x1393a40/0x1393380/0x13934e0 need entity handle
-  and matrix lookups), aim path with +0x1503f (0x1457950), fan perch path (+0x246 with a perch zip point), exit
-  variant 0x1396590 (+0x30d), probes 0x1396a30/0x1397510/0x1396d00, entry effects vf19, the vcall exits.
-- Untested branches: +0x246 targeting mode (0 calls in session 3), indoor/ground/combat configs, root motion.
-- Run: `build/zip/tests/zip/<test> data/recordings <testset file>` (build: `cmake --build build/zip --target
-  zip_enter zip_motion zip_driver zip_exit zip_target`); dev testset files `data/scratch/port-zip/ts{1,2,3}.txt`.
+  `harness/hook/specs/testset/zip.spec`, `harness/pads/testset/zip_*`, `harness/testset/zip_*.json`,
+  `docs/re/webzip.md`, this log.
+- Lock: none held. Recording: `data/scratch/port-zip/record_when_free.sh <session> <pad> <hero>` (waits for
+  the lock; run it with the shell in the background, a nohup'd copy dies). Pad: `harness/pads/testset/zip_wall.pad`
+  (generator `zip_pads.py`): wall zips, +0x246, slingshot launches.
+- Build privately (other workstreams' uncommitted files replaced by HEAD): `data/scratch/port-zip/mybuild.sh
+  <targets>`; binaries in `data/scratch/port-zip/build/tests/zip/`. All tests on a session list:
+  `data/scratch/port-zip/runall.sh <testset file>` (dev lists `data/scratch/port-zip/ts{3,4,5}.txt`).
+- Tests: zip_enter, zip_driver (OnEnter, gate, air time, entry effects vf19), zip_check (CheckTransitions end
+  to end), zip_exit (exit velocity, launch solver 0x1396590), zip_motion, zip_probes (0x1396a30/0x1397510/
+  0x1396d00), zip_target (aim incl. 0x1457950, fan, fallback), zip_td (td build 0x111b670), zip_oracle
+  (0x1457950 original machine code vs port, 4M inputs).
+- Ported: everything in the task list except the zip-point list ranking (0x11512e0/0x114df80/0x1457670/0x14582a0:
+  never used in free-roam recordings, the query always returns the fallback entry +0x14a30), the zip point
+  curve 0x310f440 and the perch-entity lookup of the fan (interfaces; 0 recorded occurrences), the vf+0xb0
+  entity dispatch 0x13954d0 (+0x2fc never set).
+- In progress: `port-zip-6` (queued) records the td hooks (zip_td_left/right/point, SSM_RequestState ret) and
+  the fixed camera handle dumps (`post h rax 4`). Then run `zip_td` and `zip_driver` on it (ts file
+  `data/scratch/port-zip/ts6.txt`): expect zip_td requests == zips, zip_effects 0 mismatches.
+- Waiting on others: the harness caller filter (not in `harness/RECORDING_FORMAT.md` yet) to cut the
+  collision-query hooks (~480 MB/session).
+
+## 2026-09-30 22:25 — Probes, launch solver, CheckTransitions, sling, vf19, td build, +0x1503f cone
+
+Commits bcd9165 .. cb72f90. Dev sessions (Miles, midtown, `zip_wall.pad`): `port-zip-4` (433 MB, 2857
+frames, no zip), `port-zip-5` (483 MB, 2983 frames, 2 zips, 3 slingshot launches).
+
+- port-zip-5, all 0 mismatches: zip_p_enter 52; zip_d_enter 30; zip_check (gate) 62; zip_ct 338 (30 calls, 2
+  swing-jump requests); zip_exitvel 16; zip_launchvel 21 (3 calls, all with the charge-boost perk); zip_setup
+  28, zip_duration 2, zip_motion 540; zip_probes 2550 (30 calls; the fan was not active); zip_aim 8946 (321 with
+  +0x246); zip_fan 213509; zip_fallback 70629. zip_effects 4 checks, 1 mismatch: the camera modifier handle,
+  from a spec bug (`[rax]` dereferences); fixed in the spec, needs port-zip-6.
+- port-zip-4: zip_launchvel 21, zip_aim 8571 (298 with +0x246), zip_fan 235619, zip_fallback 72832, 0 mismatches.
+- Dev session 3 and the 9-session test set rerun after replacing the local F/sqrt/neg/HLen copies and inline
+  normalize idioms with the math.h helpers (docs/re/math.md): unchanged counts, 0 mismatches.
+- zip_oracle: 0x1457950 vs StickCone, 4,000,000 generated inputs (NaN, denormal, zero, axis, large mixed in),
+  0 mismatches; negative control (one-bit change of the 2/pi constant) 1,658,517 mismatches.
+- Fixed in tests: zip_check kept pointers into temporaries (segfault); zip_probes looked for the old hook
+  name zip_vol.
 
 ## 2026-09-30 20:25 — Targeting (aim, fan, fallback) and exit timing verified
 
