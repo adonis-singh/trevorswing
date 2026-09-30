@@ -1,1 +1,152 @@
 # rva	name	note
+f230a0	GetHeroPointerCache	HeroPointerCache* (Actor*); slot map in hooks-for-recorder.md
+f013a0	HeroLocal_BatchUpdateA	void(Component** list, int n, float dt); ClassInfo 0xb1eff90 +0x00
+f02130	HeroLocal_UpdateA	void(HeroLocal*, float dt); one call per frame for the player (frame hook)
+f01410	HeroLocal_BatchUpdateB	second hero phase batch (ClassInfo +0x18)
+f02480	HeroLocal_UpdateB	void(HeroLocal*, float dt, bool)
+350f0e0	MoverStandard_GetVelocity	vf16: void(this, Vec3* out, bool excludePlatform)
+35145b0	MoverStandard_Move	void(this, Vec3* disp, Vec3* facing, flag, 0); every mover step
+119e880	HeroState_Move	void(state, Vec3* disp, Vec3* facing, flag) -> MoverStandard_Move
+144e060	StickWorldDirection	world-space stick direction via MoveInputLock (52 callers)
+144da50	InputQueryByHash	input value for a 32-bit action hash
+3603c70	GetGameSetting	game setting by id (id 0x5b read by swing and hunter)
+3673ab0	State_OnEnter	base OnEnter reached by every state (136 call sites)
+3673d70	State_TimeInState	float(state) = now - state+0xe0
+3673d20	State_TimeInPhase	float(state, 0)
+119fac0	HeroState_RequestTransition	void(driver, ClassInfo*, data)
+119deb0	HeroState_InitProcessor	sets processor +0xf0 = HeroPointerCache
+119f2a0	HeroStateLocal_InitDriver	sets driver +0x110 TM, +0x128 cache, +0x118/+0x120/+0x130
+1119d70	TM_TransitionSwing	TransitionManager vf +0x3b8: swing start conditions, RequestState(HeroStateSwing)
+113f010	TM_ScriptedSwingStartA	synchronous hunt + commit swing start
+113f490	TM_ScriptedSwingStartB	synchronous hunt + commit swing start
+111a4b0	TM_TransitionSwingJump	TM vf +0x3c0: release -> HeroStateSwingJump
+111a870	TM_TransitionSwingCorner	TM vf +0x3c8
+111cb10	TM_TransitionPointLaunch	TM vf +0x400
+1127070	TM_TransitionWallRun	TM vf +0x5c8
+1105420	TM_TransitionJump	TM vf +0xe0
+1328600	HeroStateSwing_OnEnter	processor vf11; hero velocity -> +0x26c
+1328fd0	HeroStateSwing_OnExit	processor vf13
+132a8c0	HeroStateSwing_RefreshAttach	refreshes driver local attach A +0x4f8
+132f260	HeroStateSwingLocal_OnEnter	driver vf11; physics defaults
+1330070	HeroStateSwingLocal_CheckTransitions	driver vf12; 17-step exit priority table
+1330b80	HeroStateSwingLocal_OnExit	driver vf13
+13310f0	HeroStateSwingLocal_BatchA	ClassInfo 0xb24b850 +0x00 -> UpdateMotion
+1331160	HeroStateSwingLocal_BatchB	ClassInfo +0x18 -> Update
+133b2b0	HeroStateSwingLocal_UpdateMotion	void(this, float dt); whole swing tick
+133bf70	HeroStateSwingLocal_Update	void(this, float dt); bookkeeping, SwingCollider line test
+1333910	Swing_UpdateInputAndConfig	stick, input strength, config pointers +0x398..+0x3c0
+1334640	Swing_Physics	void(this, Vec3* outDisp, float dt); 4 sub-steps of dt/4
+1334140	Swing_Facing	void(this, Vec3* out, float dt, bool* flag)
+1339490	Swing_WorldAttachA	World(+0x4f8)
+1339540	Swing_WorldAttachB	World(+0x504)
+13317e0	Swing_ContactDamp	velocity damping against the mover contact normal
+1332c90	Swing_ModeAndDamping	mode machine +0x698 (0..3), pull-back damping
+132a410	Swing_ArcAngles	tilt and arc angle of the hero around the pivot
+13327d0	Swing_EngageBoost	speed boost at swing start
+13332b0	Swing_SteerToTangent	rotate velocity toward the arc tangent
+1332a60	Swing_Drag	quadratic drag from SwingDragItem
+1331c40	Swing_Steering	stick turn with SwingMotionTurnParams
+13374e0	Swing_TangentVel	velocity re-pitched to the arc tangent
+1335f80	Swing_PivotShift	simulation pivot from TruePivotFactor*
+1337cb0	Swing_Gravity	float gravity from SwingMotionGravityParams
+133c4c0	Swing_FloorLift	push down near the bottom of the arc
+1331320	Swing_LookAhead	sideways nudge from collider samples
+1336440	Swing_SpeedLimit	speed caps (TerminalVelocityPureMax, +0x604/+0x608)
+13366c0	Swing_SwingFloor	floor clearance (FloorOffset)
+14684c0	SwingCollider_Update	probe samples used by steering and look-ahead
+1338830	Swing_ComputeRelease	release velocity +0x628 and gravity +0x624
+1338120	Swing_ChooseReleaseAnim	release animation choice
+12f0380	HeroStateJumpLocal_Motion	generic jump motion used by HeroStateSwingJumpLocal
+12f08d0	HeroStateJumpLocal_Update	generic jump update
+f40900	SPH_BatchPre	ClassInfo +0x10: clear, UpdateInputState
+f40890	SPH_BatchSelect	ClassInfo +0x00 -> SelectBest
+f41830	SPH_UpdateInputState	camera matrix +0xfac8, stick +0xfb14, ideal parameters
+f415c0	SPH_StickTurnDirection	
+f4a9b0	SPH_SlopeBounds	
+f490b0	SPH_MinSlopeForDirection	
+f44c60	SPH_Job	background job: gather, generate, line tests
+f423e0	SPH_GatherVolumes	volume query (max 128)
+f45570	SPH_BuildFaces	faces of a volume record
+f43170	SPH_GenerateCandidates	per volume face candidates, top-16 queue
+f47c20	SPH_ClampToFace	
+f45ac0	SPH_RefineSide	
+f46370	SPH_RefineCeiling	
+f41010	SPH_BlendRayAndClosest	
+f4b400	SPH_WithinReach	
+f49570	SPH_PointNearOtherVolume	
+f4ad80	SPH_CheckAttach	returns 3 when OK
+f44c90	SPH_SegmentHitsOtherVolume	
+f4b830	SPH_SwingClearsFloor	
+f46860	SPH_Score	float(S, C, ceil); five terms, -1 = reject
+f48260	SPH_FacingIdeal	
+f48550	SPH_FacingSide	
+f492c0	SPH_OffsetForNormal	
+f489f0	SPH_LengthFit	
+f49a60	SPH_IssueLineTests	
+f4a540	SPH_SelectBest	argmax over queue with clear line test
+f4a1f0	SPH_HuntNow	synchronous query from a matrix
+f4a070	SPH_CommitHistory	history rings after a swing start
+13a5300	ZipToPointLaunchLocal_OnEnter	
+13a8ac0	ZipToPointLaunchLocal_BatchA	-> UpdateMotion
+13ab400	ZipToPointLaunchLocal_UpdateMotion	exit direction tracking
+13a8b30	ZipToPointLaunchLocal_BatchB	dodge clear test
+13a5ae0	ZipToPointLaunchLocal_CheckTransitions	launch velocity, -> HeroStateJump
+13a6ba0	ZipToPointLaunchLocal_OnExit	
+139e0e0	ZipToPointLaunch_BatchA	processor zip flight
+139e220	ZipToPointLaunch_BatchB	
+13a12f0	ZipToPointLaunch_StartFlying	
+139f910	ZipToPointLaunch_ZipSpeedSetup	yank speed from HeroPointLaunchConfig
+13a4b10	ZipToPointLaunch_FlightUpdate	substate 0 per frame
+1390520	HeroStateWebZip_OnEnter	
+1392450	HeroStateWebZip_BatchA	vf25 0x1391b30 motion, vf26 0x1391ee0 facing
+1391b30	HeroStateWebZip_Motion	
+1391670	HeroStateWebZip_Setup	
+1392610	HeroStateWebZip_BatchB	moving platform compensation
+1394260	HeroStateWebZipLocal_OnEnter	
+13959f0	HeroStateWebZipLocal_BatchA	
+1395ad0	HeroStateWebZipLocal_BatchB	
+1394750	HeroStateWebZipLocal_CheckTransitions	
+1395cd0	WebZipExitVelocity	exit velocity and gravities from WebZipSetupConfig
+1396a30	HeroStateWebZipLocal_UpdateCollProbes	
+114c900	Targeting_IssueWebZipAttachCollision	web-zip target ray fan
+105a660	HeroCameraManager_BatchA	
+105a9b0	HeroCameraManager_BatchB	-> Update
+105a760	HeroCameraManager_BatchC	final camera matrix -> cm+0x1c0
+10665a0	HeroCameraManager_Update	
+1059220	HeroCameraManager_GetMatrix	vf17
+f7ee30	FollowController_Update	runs traversal camera modules
+f74650	SwingCam_Update	module at cm+0xc98
+f77810	SwingCam_BaseOffset	-> 0xf77400
+f75120	SwingCam_Fov	
+f76160	SwingCam_XOffset	
+f76630	SwingCam_YOffset	
+f76cf0	SwingCam_ZOffset	
+f75470	SwingCam_Pitch	
+f75c60	SwingCam_Roll	
+107dd00	GetHeroSwingConfig	HeroSwingConfig from the hero config holder
+107dec0	GetPointLaunchConfig	HeroTraversalConfig+0x1f0 or override
+107e070	GetHeroTraversalConfig	
+107df40	GetSharedHeroConfig	
+f2ef00	HeroTraversalTracker_Construct	lays out the swing config block +0x370..+0x740
+424bc0	LinearStep	clamp((x-a)/(b-a),0,1), degenerate 0/0.5/1
+4c15d0	NegElevation	-atan2(v.y, |v.xz|)
+4c1700	RobustLength	max-component scaled length
+42a120	Distance	
+38a3d0	Normalize	
+3113c10	MoveTowards	
+3113f10	MoveTowardsVec	
+3113120	ExpDecay	
+3113210	SpringStep	
+3113520	RotateToward	
+31235c0	QuatFromAxisAngle	
+31297d0	RotateVector	
+311e450	QuatToMatrix	
+311d2f0	BasisFromDirection	
+3129a20	Slerp	
+3129880	SlerpDir	
+3128980	FromYawPitch	
+31272c0	AngleBetween	acos(clamp(dot)) tail-calls acos
+3126590	EngineAcos	double A&S 4.4.46 polynomial
+3126910	EngineAtan2	double
+3126ed0	EngineSinCos	double, vroundsd range reduction
+2bec040	Collision_Rcpps	only reachable vrcpps (collision)

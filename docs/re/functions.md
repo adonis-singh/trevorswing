@@ -1,0 +1,202 @@
+# Located functions (MSM2 v1.131.0.0)
+
+RVAs (image base 0x140000000). Confidence: **high** = read in disassembly; **medium** = from
+decompilation, consistent with call sites; **located** = role known, body not documented. The same
+list is in `re/names.tsv` (used by `re/disasm.py` and `re/decomp.sh` for labels). Details are in the
+notes file named in each heading.
+
+## Hero object graph, frame entry points and movers (`hooks-for-recorder.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0xf230a0 | GetHeroPointerCache | HeroPointerCache* (Actor*); slot map in hooks-for-recorder.md | high |
+| 0xf013a0 | HeroLocal_BatchUpdateA | void(Component** list, int n, float dt); ClassInfo 0xb1eff90 +0x00 | high |
+| 0xf02130 | HeroLocal_UpdateA | void(HeroLocal*, float dt); one call per frame for the player (frame hook) | high |
+| 0xf01410 | HeroLocal_BatchUpdateB | second hero phase batch (ClassInfo +0x18) | high |
+| 0xf02480 | HeroLocal_UpdateB | void(HeroLocal*, float dt, bool) | high |
+| 0x350f0e0 | MoverStandard_GetVelocity | vf16: void(this, Vec3* out, bool excludePlatform) | high |
+| 0x35145b0 | MoverStandard_Move | void(this, Vec3* disp, Vec3* facing, flag, 0); every mover step | high |
+| 0x119e880 | HeroState_Move | void(state, Vec3* disp, Vec3* facing, flag) -> MoverStandard_Move | high |
+| 0x144e060 | StickWorldDirection | world-space stick direction via MoveInputLock (52 callers) | medium |
+| 0x144da50 | InputQueryByHash | input value for a 32-bit action hash | medium |
+| 0x3603c70 | GetGameSetting | game setting by id (id 0x5b read by swing and hunter) | medium |
+
+## State machine (engine and swing states) (`swing-state-machine.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x3673ab0 | State_OnEnter | base OnEnter reached by every state (136 call sites) | high |
+| 0x3673d70 | State_TimeInState | float(state) = now - state+0xe0 | high |
+| 0x3673d20 | State_TimeInPhase | float(state, 0) | medium |
+| 0x119fac0 | HeroState_RequestTransition | void(driver, ClassInfo*, data) | high |
+| 0x119deb0 | HeroState_InitProcessor | sets processor +0xf0 = HeroPointerCache | medium |
+| 0x119f2a0 | HeroStateLocal_InitDriver | sets driver +0x110 TM, +0x128 cache, +0x118/+0x120/+0x130 | medium |
+| 0x1119d70 | TM_TransitionSwing | TransitionManager vf +0x3b8: swing start conditions, RequestState(HeroStateSwing) | high |
+| 0x113f010 | TM_ScriptedSwingStartA | synchronous hunt + commit swing start | medium |
+| 0x113f490 | TM_ScriptedSwingStartB | synchronous hunt + commit swing start | medium |
+| 0x111a4b0 | TM_TransitionSwingJump | TM vf +0x3c0: release -> HeroStateSwingJump | high |
+| 0x111a870 | TM_TransitionSwingCorner | TM vf +0x3c8 | medium |
+| 0x111cb10 | TM_TransitionPointLaunch | TM vf +0x400 | medium |
+| 0x1127070 | TM_TransitionWallRun | TM vf +0x5c8 | medium |
+| 0x1105420 | TM_TransitionJump | TM vf +0xe0 | medium |
+| 0x1328600 | HeroStateSwing_OnEnter | processor vf11; hero velocity -> +0x26c | high |
+| 0x1328fd0 | HeroStateSwing_OnExit | processor vf13 | high |
+| 0x132a8c0 | HeroStateSwing_RefreshAttach | refreshes driver local attach A +0x4f8 | medium |
+| 0x132f260 | HeroStateSwingLocal_OnEnter | driver vf11; physics defaults | high |
+| 0x1330070 | HeroStateSwingLocal_CheckTransitions | driver vf12; 17-step exit priority table | high |
+| 0x1330b80 | HeroStateSwingLocal_OnExit | driver vf13 | high |
+| 0x13310f0 | HeroStateSwingLocal_BatchA | ClassInfo 0xb24b850 +0x00 -> UpdateMotion | high |
+| 0x1331160 | HeroStateSwingLocal_BatchB | ClassInfo +0x18 -> Update | high |
+| 0x133b2b0 | HeroStateSwingLocal_UpdateMotion | void(this, float dt); whole swing tick | high |
+| 0x133bf70 | HeroStateSwingLocal_Update | void(this, float dt); bookkeeping, SwingCollider line test | high |
+
+## Swing physics (`swing-physics.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x1333910 | Swing_UpdateInputAndConfig | stick, input strength, config pointers +0x398..+0x3c0 | medium (config stores high) |
+| 0x1334640 | Swing_Physics | void(this, Vec3* outDisp, float dt); 4 sub-steps of dt/4 | high |
+| 0x1334140 | Swing_Facing | void(this, Vec3* out, float dt, bool* flag) | medium |
+| 0x1339490 | Swing_WorldAttachA | World(+0x4f8) | high |
+| 0x1339540 | Swing_WorldAttachB | World(+0x504) | high |
+| 0x13317e0 | Swing_ContactDamp | velocity damping against the mover contact normal | medium |
+| 0x1332c90 | Swing_ModeAndDamping | mode machine +0x698 (0..3), pull-back damping | medium |
+| 0x132a410 | Swing_ArcAngles | tilt and arc angle of the hero around the pivot | high |
+| 0x13327d0 | Swing_EngageBoost | speed boost at swing start | medium |
+| 0x13332b0 | Swing_SteerToTangent | rotate velocity toward the arc tangent | medium |
+| 0x1332a60 | Swing_Drag | quadratic drag from SwingDragItem | high |
+| 0x1331c40 | Swing_Steering | stick turn with SwingMotionTurnParams | medium |
+| 0x13374e0 | Swing_TangentVel | velocity re-pitched to the arc tangent | medium |
+| 0x1335f80 | Swing_PivotShift | simulation pivot from TruePivotFactor* | medium |
+| 0x1337cb0 | Swing_Gravity | float gravity from SwingMotionGravityParams | medium |
+| 0x133c4c0 | Swing_FloorLift | push down near the bottom of the arc | medium |
+| 0x1331320 | Swing_LookAhead | sideways nudge from collider samples | medium |
+| 0x1336440 | Swing_SpeedLimit | speed caps (TerminalVelocityPureMax, +0x604/+0x608) | medium |
+| 0x13366c0 | Swing_SwingFloor | floor clearance (FloorOffset) | medium |
+| 0x14684c0 | SwingCollider_Update | probe samples used by steering and look-ahead | located |
+
+## Swing release (`swing-release.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x1338830 | Swing_ComputeRelease | release velocity +0x628 and gravity +0x624 | medium |
+| 0x1338120 | Swing_ChooseReleaseAnim | release animation choice | medium |
+| 0x12f0380 | HeroStateJumpLocal_Motion | generic jump motion used by HeroStateSwingJumpLocal | located |
+| 0x12f08d0 | HeroStateJumpLocal_Update | generic jump update | located |
+
+## Attach points (SwingPointHunter) (`attach-points.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0xf40900 | SPH_BatchPre | ClassInfo +0x10: clear, UpdateInputState | high |
+| 0xf40890 | SPH_BatchSelect | ClassInfo +0x00 -> SelectBest | high |
+| 0xf41830 | SPH_UpdateInputState | camera matrix +0xfac8, stick +0xfb14, ideal parameters | medium |
+| 0xf415c0 | SPH_StickTurnDirection |  | medium |
+| 0xf4a9b0 | SPH_SlopeBounds |  | medium |
+| 0xf490b0 | SPH_MinSlopeForDirection |  | high |
+| 0xf44c60 | SPH_Job | background job: gather, generate, line tests | medium |
+| 0xf423e0 | SPH_GatherVolumes | volume query (max 128) | medium |
+| 0xf45570 | SPH_BuildFaces | faces of a volume record | high |
+| 0xf43170 | SPH_GenerateCandidates | per volume face candidates, top-16 queue | high |
+| 0xf47c20 | SPH_ClampToFace |  | medium |
+| 0xf45ac0 | SPH_RefineSide |  | medium |
+| 0xf46370 | SPH_RefineCeiling |  | medium |
+| 0xf41010 | SPH_BlendRayAndClosest |  | medium |
+| 0xf4b400 | SPH_WithinReach |  | medium |
+| 0xf49570 | SPH_PointNearOtherVolume |  | medium |
+| 0xf4ad80 | SPH_CheckAttach | returns 3 when OK | high |
+| 0xf44c90 | SPH_SegmentHitsOtherVolume |  | medium |
+| 0xf4b830 | SPH_SwingClearsFloor |  | medium |
+| 0xf46860 | SPH_Score | float(S, C, ceil); five terms, -1 = reject | high |
+| 0xf48260 | SPH_FacingIdeal |  | high |
+| 0xf48550 | SPH_FacingSide |  | medium |
+| 0xf492c0 | SPH_OffsetForNormal |  | medium |
+| 0xf489f0 | SPH_LengthFit |  | high |
+| 0xf49a60 | SPH_IssueLineTests |  | medium |
+| 0xf4a540 | SPH_SelectBest | argmax over queue with clear line test | high |
+| 0xf4a1f0 | SPH_HuntNow | synchronous query from a matrix | medium |
+| 0xf4a070 | SPH_CommitHistory | history rings after a swing start | medium |
+
+## Web-zip and point launch (`webzip-pointlaunch.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x13a5300 | ZipToPointLaunchLocal_OnEnter |  | medium |
+| 0x13a8ac0 | ZipToPointLaunchLocal_BatchA | -> UpdateMotion | medium |
+| 0x13ab400 | ZipToPointLaunchLocal_UpdateMotion | exit direction tracking | medium |
+| 0x13a8b30 | ZipToPointLaunchLocal_BatchB | dodge clear test | medium |
+| 0x13a5ae0 | ZipToPointLaunchLocal_CheckTransitions | launch velocity, -> HeroStateJump | high |
+| 0x13a6ba0 | ZipToPointLaunchLocal_OnExit |  | medium |
+| 0x139e0e0 | ZipToPointLaunch_BatchA | processor zip flight | medium |
+| 0x139e220 | ZipToPointLaunch_BatchB |  | medium |
+| 0x13a12f0 | ZipToPointLaunch_StartFlying |  | medium |
+| 0x139f910 | ZipToPointLaunch_ZipSpeedSetup | yank speed from HeroPointLaunchConfig | high |
+| 0x13a4b10 | ZipToPointLaunch_FlightUpdate | substate 0 per frame | medium |
+| 0x1390520 | HeroStateWebZip_OnEnter |  | medium |
+| 0x1392450 | HeroStateWebZip_BatchA | vf25 0x1391b30 motion, vf26 0x1391ee0 facing | high |
+| 0x1391b30 | HeroStateWebZip_Motion |  | medium |
+| 0x1391670 | HeroStateWebZip_Setup |  | medium |
+| 0x1392610 | HeroStateWebZip_BatchB | moving platform compensation | medium |
+| 0x1394260 | HeroStateWebZipLocal_OnEnter |  | medium |
+| 0x13959f0 | HeroStateWebZipLocal_BatchA |  | medium |
+| 0x1395ad0 | HeroStateWebZipLocal_BatchB |  | medium |
+| 0x1394750 | HeroStateWebZipLocal_CheckTransitions |  | medium |
+| 0x1395cd0 | WebZipExitVelocity | exit velocity and gravities from WebZipSetupConfig | medium |
+| 0x1396a30 | HeroStateWebZipLocal_UpdateCollProbes |  | medium |
+| 0x114c900 | Targeting_IssueWebZipAttachCollision | web-zip target ray fan | medium |
+
+## Swing camera (`swing-camera.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x105a660 | HeroCameraManager_BatchA |  | high |
+| 0x105a9b0 | HeroCameraManager_BatchB | -> Update | high |
+| 0x105a760 | HeroCameraManager_BatchC | final camera matrix -> cm+0x1c0 | high |
+| 0x10665a0 | HeroCameraManager_Update |  | high |
+| 0x1059220 | HeroCameraManager_GetMatrix | vf17 | high |
+| 0xf7ee30 | FollowController_Update | runs traversal camera modules | high |
+| 0xf74650 | SwingCam_Update | module at cm+0xc98 | medium |
+| 0xf77810 | SwingCam_BaseOffset | -> 0xf77400 | medium |
+| 0xf75120 | SwingCam_Fov |  | medium |
+| 0xf76160 | SwingCam_XOffset |  | medium |
+| 0xf76630 | SwingCam_YOffset |  | medium |
+| 0xf76cf0 | SwingCam_ZOffset |  | medium |
+| 0xf75470 | SwingCam_Pitch |  | medium |
+| 0xf75c60 | SwingCam_Roll |  | medium |
+
+## Config access (`config.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x107dd00 | GetHeroSwingConfig | HeroSwingConfig from the hero config holder | high |
+| 0x107dec0 | GetPointLaunchConfig | HeroTraversalConfig+0x1f0 or override | high |
+| 0x107e070 | GetHeroTraversalConfig |  | high |
+| 0x107df40 | GetSharedHeroConfig |  | high |
+| 0xf2ef00 | HeroTraversalTracker_Construct | lays out the swing config block +0x370..+0x740 | high |
+
+## Math helpers (`swing-physics.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x424bc0 | LinearStep | clamp((x-a)/(b-a),0,1), degenerate 0/0.5/1 | high |
+| 0x4c15d0 | NegElevation | -atan2(v.y, |v.xz|) | high |
+| 0x4c1700 | RobustLength | max-component scaled length | high |
+| 0x42a120 | Distance |  | high |
+| 0x38a3d0 | Normalize |  | high |
+| 0x3113c10 | MoveTowards |  | high |
+| 0x3113f10 | MoveTowardsVec |  | medium |
+| 0x3113120 | ExpDecay |  | medium |
+| 0x3113210 | SpringStep |  | high |
+| 0x3113520 | RotateToward |  | medium |
+| 0x31235c0 | QuatFromAxisAngle |  | high |
+| 0x31297d0 | RotateVector |  | high |
+| 0x311e450 | QuatToMatrix |  | high |
+| 0x311d2f0 | BasisFromDirection |  | medium |
+| 0x3129a20 | Slerp |  | medium |
+| 0x3129880 | SlerpDir |  | medium |
+| 0x3128980 | FromYawPitch |  | high |
+| 0x31272c0 | AngleBetween | acos(clamp(dot)) tail-calls acos | high |
+| 0x3126590 | EngineAcos | double A&S 4.4.46 polynomial | medium |
+| 0x3126910 | EngineAtan2 | double | medium |
+| 0x3126ed0 | EngineSinCos | double, vroundsd range reduction | low |
+| 0x2bec040 | Collision_Rcpps | only reachable vrcpps (collision) | high |
