@@ -385,6 +385,16 @@ Flop_2LH (33 nodes, 41-frame clips):
    the swing classes (Web_Swing_RH_A etc., 0.35 s) and their baked variants (section 5).
 4. The intro clip must match the fall mode the ported fall state reports (AirPose / Skydive / FastFall) and the
    rope elevation (Swing_Angle: fwd 0, u045 0.5, u090 1, blended between).
-5. Not built yet: retargeted intro and flop clips (the tree above evaluated like `anim/bake_swing.py`), and the
-   recorded blend-in seconds of the entry, which `dev/anim2-swing_dive` (hooks anim_blendin/anim_blendout)
-   will give for the side-by-side check.
+5. Baked clips (`anim/bake_swing.py`, the trees above evaluated per frame, then retargeted):
+   - `trevorswing@intro` (85 clips, 24 frames at 30 fps): `web_swing_intro_{2lh,2rh}_<mode>_a<A>_l<L>` for
+     mode in airpose / skydive / fastfall, Swing_Angle A in {0, 50, 100} %, Lean L in {0, 25, 50, 75, 100} %,
+     Twist 0.5 (the recorded entry has Twist 0.5). `2rh_skydive_a100_*` does not exist: MSM2's
+     `Web_Swing_Intro_Fwd_U090_2RH_Group` has no Skydive clip.
+   - `trevorswing@flop` (40 clips, 41 frames): `web_swing_flop_{2lh,2rh}_f<F>_l<L>` for Flop F in {0, 49, 50,
+     100} % (49 and 50 are the two sides of the step at 0.5) and the same Lean values, Pitch_Offset 0.5.
+   - Recorded entry values (anim1 frames 2789-2850): Swing_Angle 0.42-0.46 at the intro, Lean from 0.85 down to
+     0.47, Flop 0.12, Pitch_Offset 0.42-0.50, Twist and Bend 0.5. The host blends the grid like the swing
+     variants (3-clip barycentric) with phase = time since the request / clip length.
+   - Renders: `data/anim/renders/intro/sheet.png`.
+6. Still open: the recorded blend-in seconds of the entry, which `dev/anim2-swing_dive` (hooks anim_blendin /
+   anim_blendout) will give for the side-by-side check, and which fall mode the port's fall state reports.

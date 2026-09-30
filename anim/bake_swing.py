@@ -1,15 +1,22 @@
-"""Bake the pose-layer variants of the MSM2 swing driver classes into GTA clips.
+"""Bake MSM2 swing driver classes (node trees from anim/animset_nodes.py) into GTA clips on variable grids.
 
-Usage: data/venv/bin/python anim/bake_swing.py [--check]
+Usage: data/venv/bin/python anim/bake_swing.py [dict ...] [--check]
 
-Evaluates the Web_Swing_RH_A / Web_Swing_LH_A node trees (anim/animset_nodes.py) the way the MSM2 graph does
-(docs/anim.md section 5): 1-D blends nlerp their two active children, additive BiBlends apply b onto a as
-q = nlerp(qa, qb * qa, w), t = ta + w tb, mirror nodes swap sides. Node 23 (main clip + ((bend + twist) + lean))
-is baked over the main clip's frames with Swing_Time = Swing_Angle2 = frame / (frames - 1), on a Twist x Lean
-grid at Bend = 0.5; the wiggle layer (Node 55, time-looped) is left out. LH variants are the mirror of the LH
-class's Node 23. Output: data/anim/ycd/trevorswing@swingvar.ycd, clips web_swing_{rh,lh}_t<twist>_l<lean>.
+The tree is evaluated the way the MSM2 graph does (docs/anim.md section 5): 1-D blends lerp their two active
+children, additive BiBlends apply b onto a as q = nlerp(qa, qb * qa, w), t = ta + w tb, mirror nodes swap sides,
+clip groups pick the member whose tags match. Bound clips take their phase from the variable, unbound clips run
+on the class's time (the duration source follows the BiBlend duration byte). Each grid point becomes one clip
+over the duration source's frames, retargeted with anim/retarget.py.
 
---check compares off-grid exact evaluations with the barycentric blend of the baked grid (MSM2 local rotations).
+Dictionaries (data/anim/ycd/<dict>.ycd):
+  trevorswing@swingvar  Web_Swing_{RH,LH}_A Node 23 (no wiggle), Swing_Time = Swing_Angle2 = frame phase, Bend 0.5:
+                        web_swing_{rh,lh}_t<Twist%>_l<Lean%>
+  trevorswing@intro     Web_Swing_Intro_{2LH,2RH} per kFallMode, Twist 0.5:
+                        web_swing_intro_{2lh,2rh}_<mode>_a<Swing_Angle%>_l<Lean%>
+  trevorswing@flop      Web_Swing_Intro_Flop_{2LH,2RH}, Pitch_Offset 0.5:
+                        web_swing_flop_{2lh,2rh}_f<Flop%>_l<Lean%> (f49 = the left side of the step at 0.5)
+
+--check compares off-grid exact evaluations of Web_Swing_RH_A with the barycentric blend of the baked grid.
 """
 import glob
 import os
@@ -21,11 +28,12 @@ sys.path.insert(0, os.path.dirname(__file__))
 import retarget  # noqa: E402
 from animset_nodes import Blobs, parse, variables  # noqa: E402
 
-TWISTS = (0.0, 0.5, 1.0)
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
-BEND = 0.5
-BAKE_NODE = 0x3c2
-DICT = "trevorswing@swingvar"
+TWISTS = (0.0, 0.5, 1.0)
+ANGLES = (0.0, 0.5, 1.0)
+FLOPS = (0.0, 0.499, 0.5, 1.0)
+FALL_MODES = {"airpose": "kFallModeAirPose", "skydive": "kFallModeSkydive", "fastfall": "kFallModeFastFall"}
+SWING_ROOT = 0x3c2
 
 
 def qmul(a, b):
@@ -49,8 +57,8 @@ class Pose:
 
 
 class Graph:
-    def __init__(self, bl, cls, sk):
-        self.sk = sk
+    def __init__(self, bl, cls, sk, tags=()):
+        self.bl, self.sk, self.tags = bl, sk, set(tags)
         b, blob = bl.blob(cls)
         self.nodes = parse(bl, blob, b[7])
         starts = sorted(self.nodes)
@@ -59,10 +67,20 @@ class Graph:
             for f in fields:
                 k = max(s for s in starts if s <= f)
                 self.binding[(k, (f - k) * 4)] = bl.label(h).removeprefix("name ")
+        kids = {c for n in self.nodes.values() for c in (n.get("a"), n.get("b"), n.get("child"), *n.get("children", ()))}
+        self.root, = [k for k, n in self.nodes.items() if n["type"] != 1 and k not in kids]
         self.clips = {}
 
+    def members(self, group):
+        return [clip for tags, clip in self.bl.group(group) if {f"{k}={v}" for k, v in tags} <= self.tags]
+
+    def resolve(self, label):
+        if label.startswith("class "):
+            label, = self.members(label.removeprefix("class "))
+        return label.removeprefix("clip ").removesuffix(".animclip")
+
     def clip(self, label):
-        name = label.removeprefix("clip ").removesuffix(".animclip")
+        name = self.resolve(label)
         if name not in self.clips:
             path, = glob.glob(os.path.join(retarget.CLIPS, "*", name + ".npz"))
             z = np.load(path)
@@ -77,6 +95,17 @@ class Graph:
             self.clips[name] = (q, t, z)
         return self.clips[name]
 
+    def duration_clip(self, k):
+        """The clip whose timeline the node follows (BiBlend duration byte: 2 = branch A, 3 = branch B)."""
+        n = self.nodes[k]
+        if n["type"] == 1:
+            return self.clip(n["clip"])
+        if n["type"] == 2:
+            return self.duration_clip(n["a"] if n["sync"] == 2 else n["b"])
+        if n["type"] == 5:
+            return self.duration_clip(n["children"][0])
+        return self.duration_clip(n["child"])
+
     def sample(self, label, phase):
         q, t, _ = self.clip(label)
         x = phase * (len(q) - 1)
@@ -87,17 +116,21 @@ class Graph:
     def eval(self, k, var):
         n = self.nodes[k]
         if n["type"] == 1:
-            return self.sample(n["clip"], var[self.binding.get((k, 8), "Swing_Time")])
+            b = self.binding.get((k, 8))
+            return self.sample(n["clip"], var[b] if b else var["time"])
         if n["type"] == 2:
             assert n["mode"] == "additive", n
             a, b, w = self.eval(n["a"], var), self.eval(n["b"], var), n["w"]
             return Pose(nlerp(a.q, qmul(b.q, a.q), w), a.t + w * b.t)
         if n["type"] == 5:
-            x = var[self.binding[(k, 0x30)]]
+            b = self.binding.get((k, 0x30))
+            x = var[b] if b else 0.0
             r = n["ranges"]
             pos = [r[0][0]] + [hi for _, hi in r[:-1]]
             i = max(j for j in range(len(pos) - 1) if pos[j] < pos[j + 1] and (pos[j] <= x or j == 0))
             u = min(max((x - pos[i]) / (pos[i + 1] - pos[i]), 0.0), 1.0)
+            if u in (0.0, 1.0):
+                return self.eval(n["children"][i + int(u)], var)
             a, b = self.eval(n["children"][i], var), self.eval(n["children"][i + 1], var)
             return Pose(nlerp(a.q, b.q, u), (1 - u) * a.t + u * b.t)
         if n["type"] == 10:
@@ -107,35 +140,83 @@ class Graph:
 
 def mirror(sk, p):
     mi = retarget.mirror_index(sk)
-    q = p.q[mi] * [1, -1, -1, 1]
-    t = p.t[mi] * [-1, 1, 1]
-    return Pose(q, t)
+    return Pose(p.q[mi] * [1, -1, -1, 1], p.t[mi] * [-1, 1, 1])
 
 
-def bake(g, twist, lean):
-    _, _, main = g.clip(g.nodes[0x9c]["clip"])
-    f = len(main["rot"])
+def bake(g, node, var):
+    """Evaluates node over the frames of its duration clip; phase-bound variables named 'phase' follow the frame."""
+    _, _, src = g.duration_clip(node)
+    f = len(src["rot"])
     q = np.empty((f, len(g.sk.names), 4))
     t = np.empty((f, len(g.sk.names), 3))
     for i in range(f):
         p = i / (f - 1)
-        pose = g.eval(BAKE_NODE, {"Swing_Time": p, "Swing_Angle2": p, "Twist": twist, "Bend": BEND, "Lean": lean})
+        v = {k: (p if x == "phase" else x) for k, x in var.items()}
+        v["time"] = p
+        pose = g.eval(node, v)
         q[i], t[i] = pose.q, pose.t
-    return {"rot": q, "trans": t, "joint_names": np.array(g.sk.names), "fps": main["fps"],
-            "root_rot": main["root_rot"], "root_trans": main["root_trans"]}
+    return {"rot": q, "trans": t, "joint_names": np.array(g.sk.names), "fps": src["fps"],
+            "root_rot": src["root_rot"], "root_trans": src["root_trans"]}
 
 
-def tag(v):
-    return f"{round(v * 100):d}"
+def pct(v):
+    return f"{int(v * 100):d}"
+
+
+def swing_var(twist, lean):
+    return {"Swing_Time": "phase", "Swing_Angle2": "phase", "Twist": twist, "Bend": 0.5, "Lean": lean}
+
+
+def dict_swingvar(bl, sk):
+    out = []
+    for hand, cls, mir in (("rh", "Web_Swing_RH_A", False), ("lh", "Web_Swing_LH_A", True)):
+        g = Graph(bl, cls, sk)
+        for tw in TWISTS:
+            for le in LEANS:
+                out.append((f"web_swing_{hand}_t{pct(tw)}_l{pct(le)}", bake(g, SWING_ROOT, swing_var(tw, le)),
+                            f"{cls} Node 23 twist {tw} lean {le}", mir))
+    return out
+
+
+def dict_intro(bl, sk):
+    out = []
+    for hand in ("2lh", "2rh"):
+        cls = f"Web_Swing_Intro_{hand.upper()}"
+        for mode, tag in FALL_MODES.items():
+            g = Graph(bl, cls, sk, {f"kFallMode={tag}"})
+            for a in ANGLES:
+                if a == 1.0 and not g.members(f"Web_Swing_Intro_Fwd_U090_{hand.upper()}_Group"):
+                    print(f"skip {cls} {mode} angle 1: Web_Swing_Intro_Fwd_U090_{hand.upper()}_Group has no {tag} clip")
+                    continue
+                for le in LEANS:
+                    var = {"Swing_Angle": a, "Twist": 0.5, "Lean": le}
+                    out.append((f"web_swing_intro_{hand}_{mode}_a{pct(a)}_l{pct(le)}", bake(g, g.root, var),
+                                f"{cls} {mode} angle {a} lean {le}", False))
+    return out
+
+
+def dict_flop(bl, sk):
+    out = []
+    for hand in ("2lh", "2rh"):
+        cls = f"Web_Swing_Intro_Flop_{hand.upper()}"
+        g = Graph(bl, cls, sk)
+        for fl in FLOPS:
+            for le in LEANS:
+                var = {"Flop": fl, "Pitch_Offset": 0.5, "Lean": le}
+                out.append((f"web_swing_flop_{hand}_f{pct(fl)}_l{pct(le)}", bake(g, g.root, var),
+                            f"{cls} flop {fl} lean {le}", False))
+    return out
+
+
+DICTS = {"trevorswing@swingvar": dict_swingvar, "trevorswing@intro": dict_intro, "trevorswing@flop": dict_flop}
 
 
 def check(g):
     """Largest local rotation difference (deg, over joints and frames) between the exact tree and the barycentric
     blend of the three grid variants around each off-grid (twist, lean) point."""
-    grid = {(tw, le): bake(g, tw, le)["rot"] for tw in TWISTS for le in LEANS}
-    worst = 0.0
+    grid = {(tw, le): bake(g, SWING_ROOT, swing_var(tw, le))["rot"] for tw in TWISTS for le in LEANS}
     for tw, le in ((0.25, 0.125), (0.3, 0.2), (0.4, 0.6), (0.1, 0.9), (0.75, 0.35)):
-        exact = bake(g, tw, le)["rot"]
+        exact = bake(g, SWING_ROOT, swing_var(tw, le))["rot"]
         i = min(int(tw * (len(TWISTS) - 1)), len(TWISTS) - 2)
         j = min(int(le * (len(LEANS) - 1)), len(LEANS) - 2)
         u = tw * (len(TWISTS) - 1) - i
@@ -154,28 +235,21 @@ def check(g):
         acc /= np.linalg.norm(acc, axis=-1, keepdims=True)
         d = np.degrees(2 * np.arccos(np.clip(np.abs((acc * exact).sum(-1)), 0, 1))).max()
         print(f"twist {tw} lean {le}: barycentric blend vs exact max {d:.2f} deg")
-        worst = max(worst, d)
-    return worst
 
 
 def main():
     rt = retarget.Retargeter()
     bl = Blobs("peter")
-    rh, lh = Graph(bl, "Web_Swing_RH_A", rt.src), Graph(bl, "Web_Swing_LH_A", rt.src)
     if "--check" in sys.argv:
-        check(rh)
+        check(Graph(bl, "Web_Swing_RH_A", rt.src))
         return
-    neutral = bake(rh, 0.5, 0.5)
-    ref_q, _, _ = rh.clip(rh.nodes[0x9c]["clip"])
+    g = Graph(bl, "Web_Swing_RH_A", rt.src)
+    neutral = bake(g, SWING_ROOT, swing_var(0.5, 0.5))
+    ref_q, _, _ = g.clip(g.nodes[0x9c]["clip"])
     d = np.degrees(2 * np.arccos(np.clip(np.abs((neutral["rot"] * ref_q).sum(-1)), 0, 1))).max()
-    print(f"neutral variant (twist 0.5, lean 0.5) vs web_swing_rh_a: max {d:.4f} deg")
-    clips = []
-    for tw in TWISTS:
-        for le in LEANS:
-            for hand, g, mir in (("rh", rh, False), ("lh", lh, True)):
-                name = f"web_swing_{hand}_t{tag(tw)}_l{tag(le)}"
-                clips.append((name, bake(g, tw, le), f"{hand}_a twist {tw} lean {le}", mir))
-    retarget.build(rt, DICT, clips)
+    print(f"neutral swing variant (twist 0.5, lean 0.5) vs web_swing_rh_a: max {d:.4f} deg")
+    for name in [a for a in sys.argv[1:] if not a.startswith("--")] or DICTS:
+        retarget.build(rt, name, DICTS[name](bl, rt.src))
 
 
 if __name__ == "__main__":
