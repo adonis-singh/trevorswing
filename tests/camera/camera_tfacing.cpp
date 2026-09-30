@@ -11,7 +11,7 @@ using namespace msm2::camera;
 
 namespace {
 
-constexpr uint64_t kVtFollower = 0x5381040, kVtSettle = 0x5380e18;
+constexpr uint64_t kVtFollower = 0x5381040, kVtSettle = 0x5380e18, kVtTF = 0x5380c48;
 
 struct Inputs {
   const ts::Recording& rec;
@@ -76,6 +76,10 @@ int main(int argc, char** argv) {
         auto m = camtest::load<FollowModSettle>(pre);
         got = FollowModifierTargetFacing_Update(m.tf, FollowModKind::TargetSettle, ctx, g);
         camtest::eq_words(chk, m, camtest::load<FollowModSettle>(c.post_dump("mod")), "settle", c.frame);
+      } else if (vt == kVtTF) {
+        auto m = camtest::load<FollowModTF>(pre.first(sizeof(FollowModTF)));
+        got = FollowModifierTargetFacing_Update(m, FollowModKind::TargetFacing, ctx, g);
+        camtest::eq_words(chk, m, camtest::load<FollowModTF>(c.post_dump("mod").first(sizeof(FollowModTF))), "tfacing", c.frame);
       } else {
         std::fprintf(stderr, "frame %llu: TargetFacing on vtable %llx\n", (unsigned long long)c.frame,
                      (unsigned long long)vt);

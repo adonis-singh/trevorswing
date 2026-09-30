@@ -19,13 +19,15 @@ uint64_t curve_id(const uint8_t* ref) {
 
 }  // namespace
 
-void FollowCameraMover_RefreshStickConfig(FollowCameraMover& mv, const CameraStickConfig& cfg) {
+void FollowCameraMover_RefreshStickConfig(FollowCameraMover& mv, const CameraStickConfig& cfg,
+                                          const uint64_t curve_str[3]) {
   CameraStickConfig& c = mv.stick_cfg;
-  if (curve_id(cfg.HorizontalSpeedCurve) != curve_id(c.HorizontalSpeedCurve) ||
-      curve_id(cfg.VerticalSpeedCurve) != curve_id(c.VerticalSpeedCurve) ||
-      curve_id(cfg.DiagonalSpeedCurve) != curve_id(c.DiagonalSpeedCurve)) {
-    std::fprintf(stderr, "FollowCameraMover_RefreshStickConfig: curve change (0x390b7e0) not ported\n");
-    std::abort();
+  uint8_t* dst[3] = {c.HorizontalSpeedCurve, c.VerticalSpeedCurve, c.DiagonalSpeedCurve};
+  const uint8_t* src[3] = {cfg.HorizontalSpeedCurve, cfg.VerticalSpeedCurve, cfg.DiagonalSpeedCurve};
+  for (int i = 0; i < 3; i++) {
+    if (curve_id(src[i]) == curve_id(dst[i])) continue;
+    std::memcpy(dst[i], &curve_str[i], 8);
+    std::memcpy(dst[i] + 8, src[i] + 8, 0x10);
   }
   float h = mv.h_scale;
   float v = (F(0x3f800000) - h) * F(0x3e800000) + h;
@@ -82,7 +84,7 @@ bool FollowCameraMover_Recenter(FollowCameraMover& mv, float dt, const CameraSti
 Mat3 FollowCameraMover_Step(FollowCameraMover& mv, float dt, float fov, const MoverStepGame& g) {
   if (FollowCameraMover_Recenter(mv, dt, g.src_cfg)) return FollowCameraMover_Rotation(mv);
   const float zero = 0.0f, one = F(0x3f800000);
-  FollowCameraMover_RefreshStickConfig(mv, g.cfg);
+  FollowCameraMover_RefreshStickConfig(mv, g.cfg, g.curve_str);
   auto sign = [&](float v, uint8_t keep) -> uint8_t {
     if (!(fabs_bits(v) >= F(0x3cf5c28f))) return keep;
     return v >= zero ? 1 : 0xff;

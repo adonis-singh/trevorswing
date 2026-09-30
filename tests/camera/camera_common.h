@@ -43,6 +43,14 @@ T load(std::span<const uint8_t> d) {
   return v;
 }
 
+// String storage pointers of the mover's stick config curve refs (horizontal, vertical, diagonal): the host
+// input of FollowCameraMover_RefreshStickConfig, taken from the mover after the refresh.
+inline void curve_str(const msm2::camera::FollowCameraMover& mv, uint64_t out[3]) {
+  const uint8_t* r[3] = {mv.stick_cfg.HorizontalSpeedCurve, mv.stick_cfg.VerticalSpeedCurve,
+                         mv.stick_cfg.DiagonalSpeedCurve};
+  for (int i = 0; i < 3; i++) std::memcpy(&out[i], r[i], 8);
+}
+
 // Position of a call's pre record in the recording's record list (file order).
 inline size_t pre_index(const ts::Recording& rec, const ts::Call& c) { return c.pre - rec.records.data(); }
 inline size_t post_index(const ts::Recording& rec, const ts::Call& c) { return c.post - rec.records.data(); }

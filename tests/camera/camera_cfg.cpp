@@ -26,7 +26,9 @@ int main(int argc, char** argv) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));
       auto want = camtest::load<FollowCameraMover>(c.post_dump("mv"));
       auto cfg = camtest::load<CameraStickConfig>(n_src.inside(rec, c)->pre_dump("cfg"));
-      FollowCameraMover_RefreshStickConfig(mv, cfg);
+      uint64_t str[3];
+      camtest::curve_str(want, str);
+      FollowCameraMover_RefreshStickConfig(mv, cfg, str);
       camtest::eq_words(chk, mv, want, "mv", c.frame);
     }
     chk.report();

@@ -52,8 +52,17 @@ struct PortSettle : FollowModifier {
   float FadeTime() const override { return m.tf.fade_time; }
 };
 
+struct PortTF : FollowModifier {
+  FollowModTF m;
+  TargetFacingGame g{};
+  bool Update(FollowModCtx& ctx, bool) override {
+    return FollowModifierTargetFacing_Update(m, FollowModKind::TargetFacing, ctx, g);
+  }
+  float FadeTime() const override { return m.fade_time; }
+};
+
 struct MoverInputs {
-  static constexpr uint64_t kVtFollower = 0x5381040, kVtSettle = 0x5380e18;
+  static constexpr uint64_t kVtFollower = 0x5381040, kVtSettle = 0x5380e18, kVtTF = 0x5380c48;
 
   const ts::Recording& rec;
   CurveDb db;
@@ -61,9 +70,10 @@ struct MoverInputs {
   Hook pin{rec, "mover_pivot_in"}, coll{rec, "coll"}, cq{rec, "coll_query"}, spd{rec, "coll_spd"};
   Hook st{rec, "fol_state"}, vel{rec, "fol_vel"}, up{rec, "fol_up"}, tgt{rec, "fol_tgt"}, cmp{rec, "fol_cmp_on"};
   Hook tf{rec, "mod_tfacing"}, gls{rec, "tf_gls"}, tq{rec, "tft_q"}, svel{rec, "set_vel"};
-  Hook mm{rec, "mover_mods"}, src{rec, "mover_cfg_src"}, bq{rec, "mover_basis_q"}, piv{rec, "mover_pivot"};
+  Hook mm{rec, "mover_mods"}, src{rec, "mover_cfg_src"}, cfgh{rec, "mover_cfg"}, bq{rec, "mover_basis_q"}, piv{rec, "mover_pivot"};
   Hook gyro{rec, "mover_gyro"}, lim{rec, "mover_limiter"};
-  std::vector<ts::Call> fol = calls_if(rec, "mod_follower"), set = calls_if(rec, "mod_tsettle");
+  std::vector<ts::Call> fol = calls_if(rec, "mod_follower"), set = calls_if(rec, "mod_tsettle"),
+                        tfp = plain_tf(rec);
   std::vector<std::pair<size_t, const ts::Call*>> mods;
 
   CameraCollision comp{};
@@ -73,7 +83,7 @@ struct MoverInputs {
   std::vector<const ts::Call*> mod_calls;
 
   MoverInputs(const ts::Recording& r, const std::string& curves) : rec(r), db(curves) {
-    for (auto* v : {&fol, &set})
+    for (auto* v : {&fol, &set, &tfp})
       for (auto& c : *v) mods.push_back({pre_index(rec, c), &c});
     std::sort(mods.begin(), mods.end());
   }
@@ -123,6 +133,7 @@ struct MoverInputs {
   MoverStepGame step(const ts::Call& c, const FollowCameraMover& mv) {
     MoverStepGame g{};
     g.cfg = load<CameraStickConfig>(src.in(rec, c)->pre_dump("cfg"));
+    curve_str(load<FollowCameraMover>(cfgh.in(rec, c)->post_dump("mv")), g.curve_str);
     src_cfg = load<CameraStickConfig>(c.pre_dump("cfg"));
     g.src_cfg = mv.src_cfg ? &src_cfg : nullptr;
     g.curves = CameraStickCurves{db.find(mv.stick_cfg.HorizontalSpeedCurve), db.find(mv.stick_cfg.VerticalSpeedCurve),
@@ -171,6 +182,12 @@ struct MoverInputs {
         p->g.tf = tf_game(tfc, t, clk);
         ptrs.push_back(p.get());
         own.push_back(std::move(p));
+      } else if (vt == kVtTF) {
+        auto p = std::make_unique<PortTF>();
+        p->m = load<FollowModTF>(pre.first(sizeof(FollowModTF)));
+        p->g = tf_game(mc, t, clk);
+        ptrs.push_back(p.get());
+        own.push_back(std::move(p));
       } else {
         std::fprintf(stderr, "frame %llu: modifier vtable %llx\n", (unsigned long long)c.frame, (unsigned long long)vt);
         std::exit(1);
@@ -187,6 +204,8 @@ struct MoverInputs {
     for (size_t i = 0; i < mod_calls.size(); i++) {
       if (auto* f = dynamic_cast<PortFollower*>(ptrs[i]))
         eq_words(chk, f->m, load<FollowModFollower>(mod_calls[i]->post_dump("mod")), "follower", frame);
+      else if (auto* p = dynamic_cast<PortTF*>(ptrs[i]))
+        eq_words(chk, p->m, load<FollowModTF>(mod_calls[i]->post_dump("mod").first(sizeof(FollowModTF))), "tfacing", frame);
       else
         eq_words(chk, static_cast<PortSettle*>(ptrs[i])->m, load<FollowModSettle>(mod_calls[i]->post_dump("mod")),
                  "settle", frame);
@@ -194,6 +213,13 @@ struct MoverInputs {
   }
 
  private:
+  // mod_tfacing calls on plain FollowModifierTargetFacing components (run directly by the modifier loop).
+  static std::vector<ts::Call> plain_tf(const ts::Recording& rec) {
+    std::vector<ts::Call> v;
+    for (auto& c : calls_if(rec, "mod_tfacing"))
+      if (ts::at<uint64_t>(c.pre_dump("mod"), 0) - rec.image_base == kVtTF) v.push_back(c);
+    return v;
+  }
   static uint32_t bits(float f) {
     uint32_t b;
     std::memcpy(&b, &f, 4);
@@ -483,14 +509,15 @@ struct CtrlInputs {
   }
 
   // Blend queries (0x105e270 || 0x105e100 per blend, short-circuit) nested in one fc_blend call.
-  std::array<bool, 2> blend_queries(const ts::Call& c, bool snap) const {
+  // skip: snap or frozen (0xf7e8c0 makes no queries then).
+  std::array<bool, 2> blend_queries(const ts::Call& c, bool skip) const {
     std::vector<std::tuple<size_t, bool, bool>> all;  // (index, 0x105e100 call, result) in call order
     for (auto& [i, k] : n_q1.all_inside(rec, c)) all.push_back({i, false, (k->post_regs().rax & 0xff) != 0});
     for (auto& [i, k] : n_q2.all_inside(rec, c)) all.push_back({i, true, (k->post_regs().rax & 0xff) != 0});
     std::sort(all.begin(), all.end());
     std::array<bool, 2> q{false, false};
     size_t p = 0;
-    for (int e = 0; e < 2 && !snap; e++) {
+    for (int e = 0; e < 2 && !skip; e++) {
       if (std::get<2>(all.at(p++))) {
         q[e] = true;
         continue;
@@ -627,7 +654,7 @@ struct CtrlInputs {
     const ts::Call* pvc = pv.in(rec, c);
     if (auto no = piv.build(*pvc, load<FollowController>(pvc->pre_dump("ctrl")), g.pivot); !no.empty()) return no;
     const ts::Call* b = bl.in(rec, c);
-    auto q = blend_queries(*b, (b->pre_regs().r8 & 0xff) != 0);
+    auto q = blend_queries(*b, (b->pre_regs().r8 & 0xff) != 0 || load<FollowController>(b->pre_dump("ctrl")).frozen);
     g.query_blend = q[0];
     g.query_out = q[1];
     return "";

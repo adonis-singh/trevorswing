@@ -57,7 +57,8 @@ int main(int argc, char** argv) {
       auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));
       const ts::Regs& r = c.pre_regs();
       bool snap = (r.r8 & 0xff) != 0;
-      auto q = ci.blend_queries(c, snap);
+      auto q = ci.blend_queries(c, snap || ctrl.frozen);
+      if (ctrl.src) ctrl.src -= r.rcx;
       FollowController_Blend(ctrl, r.xmm_f(1), snap, q[0], q[1]);
       auto want = camtest::load<FollowController>(c.post_dump("ctrl"));
       if (want.src) want.src -= r.rcx;
@@ -103,6 +104,8 @@ int main(int argc, char** argv) {
       const ts::Regs& r = c.pre_regs();
       if (want.src) want.src -= r.rcx;
       if (want.module) want.module -= r.rcx;
+      if (ctrl.src) ctrl.src -= r.rcx;
+      if (ctrl.module) ctrl.module -= r.rcx;
       std::string no = ci.build(c, ctrl);
       if (!no.empty()) {
         unported++;

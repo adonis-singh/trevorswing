@@ -1,5 +1,5 @@
 // FollowModifier driver vf 0xe8 0x999ae0 (FollowCameraMover_Modifiers) with the modifiers replayed from their
-// recorded calls (mod_follower / mod_tsettle nested in the driver call): the context each modifier receives is
+// recorded calls (mod_follower / mod_tsettle / plain mod_tfacing nested in the driver call): the context each modifier receives is
 // compared with its recorded pre context (mods_ctx), then the recorded post context and result are handed back.
 // Mover after the call compared bit for bit (mover_mods).
 #include <algorithm>
@@ -11,6 +11,8 @@ using namespace msm2;
 using namespace msm2::camera;
 
 namespace {
+
+constexpr uint64_t kVtTF = 0x5380c48;  // plain FollowModifierTargetFacing, run directly by the driver
 
 // Bytes of the context not written by the driver: the camera object pointer and the three stack bytes
 // copied after each view's flags byte.
@@ -55,8 +57,11 @@ int main(int argc, char** argv) {
     }
     auto fol = rec.calls("mod_follower"), set = rec.calls("mod_tsettle"), bq = rec.calls("mover_basis_q"),
          piv = rec.calls("mover_pivot");
+    std::vector<ts::Call> tfp;
+    for (auto& c : rec.calls("mod_tfacing"))
+      if (ts::at<uint64_t>(c.pre_dump("mod"), 0) - rec.image_base == kVtTF) tfp.push_back(c);
     std::vector<std::pair<size_t, const ts::Call*>> mods;
-    for (auto* v : {&fol, &set})
+    for (auto* v : {&fol, &set, &tfp})
       for (auto& c : *v) mods.push_back({camtest::pre_index(rec, c), &c});
     std::sort(mods.begin(), mods.end());
     auto n_bq = camtest::nested(rec, bq), n_piv = camtest::nested(rec, piv);

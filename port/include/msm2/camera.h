@@ -160,8 +160,11 @@ void CameraStick_Speed(const CameraStickConfig& cfg, const CameraStickCurves& cv
 void CameraStick_FovScale(const CameraStickConfig* cfg, float fov, float* x, float* y);
 
 // vf 0xa0 0x3343200: refreshes the stick config copy mv.stick_cfg from cfg (mover vf 0x58 config or mv+0x50):
-// speeds scaled by speed_scale and h_scale, turn accelerations by max(speed_scale, 0.1).
-void FollowCameraMover_RefreshStickConfig(FollowCameraMover& mv, const CameraStickConfig& cfg);
+// speeds scaled by speed_scale and h_scale, turn accelerations by max(speed_scale, 0.1). A curve ref whose asset
+// id differs is set by asset path (0x390b7e0 / 0x390bb10 / 0x390b6a0): length and id from cfg, the string
+// storage pointer from curve_str (engine allocation, horizontal / vertical / diagonal).
+void FollowCameraMover_RefreshStickConfig(FollowCameraMover& mv, const CameraStickConfig& cfg,
+                                          const uint64_t curve_str[3]);
 // vf 0x98 0x3342c50: moves the turn speed (mv.turn_vx/vy, rad/s) toward the target (tx, ty) with TurnAccel
 // (accelerating, mv.turn_acc ramps by TurnAccelAccel) or the rate from 0x33462d0 (slowing down).
 void FollowCameraMover_TurnVel(FollowCameraMover& mv, float tx, float ty, float dt);
@@ -295,6 +298,7 @@ bool FollowCameraMover_Position(FollowCameraMover& mv, bool snap, bool collide, 
 // Inputs of the mover step vf 0x78 (0x3345550).
 struct MoverStepGame {
   CameraStickConfig cfg;             // mover vf 0x58 config, refreshed into mv.stick_cfg (vf 0xa0)
+  uint64_t curve_str[3];             // curve ref string storage after the refresh (engine allocations)
   const CameraStickConfig* src_cfg;  // *(mv+0x50), FOV scaling; may be null
   CameraStickCurves curves;          // curves of mv.stick_cfg
   FollowModsGame mods;
