@@ -2,21 +2,19 @@
 
 ## Handoff
 
-- Full re-record running since 22:58: tmux `harness-rec`, `record_testset.py --loop` (log
-  `data/scratch/harness/testset.log`), 18 sessions in `harness/testset/`, union of the specs committed at
-  22:58 (555 hooks, 147 with `callers`). Each session joins the lock queue second in line. Sessions that miss
-  their state minimums stay out of `tests/testset.txt` (summary.json `problems.sessions_failed`).
-  Old set (9 sessions, 19:55 specs) stays in `data/recordings/testset/` until the swap.
-- When it finishes: `python3 harness/ctest_table.py` (table + `data/scratch/harness/ctest.json`), fall
-  side-by-side (`sidebyside.py --seed testset/fall_rt130`, `--export`, render), report sizes and calls
-  from `data/recordings/testset/summary.json`, zero-check tests.
+- Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
+- Test set: `data/recordings/testset/` = 18 sessions recorded 00:50-01:36 (union of the specs committed at
+  00:50: 631 hooks, 218 with `callers`), 0 failed checks, 61692 frames, 31.5 GB; `tests/testset.txt` lists all
+  18. `summary.json` has per-session sizes, per-hook totals and problems.
+- Re-record loop STOPPED (01:42) so testset-verify can run ctest on a fixed set. Restart on request:
+  `tmux new-session -d -s harness-rec -c ~/Projects/trevorswing "python3 -u harness/record_testset.py --loop > data/scratch/harness/testset.log 2>&1"`
+  (or one run: `python3 harness/record_testset.py`). ~50 min per run, swap at the end.
 - Works: hook DLL (installed) with `callers` + up to 4 hooks per address; `msm2.py record [--video]`; lock
-  ownership + queue; `record_testset.py` (run lock, `--check`, `--loop`); video capture + map;
+  ownership + queue (test set sessions second in line); `record_testset.py`; video capture + map;
   `sidebyside.py` (`--seed`, `--export`); `ctest_table.py`.
-- Lock: held by msm2-harness only while a loop session records. If the owner is msm2-harness and no
-  record_testset process runs: `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop`, then `... unlock`.
-- Known: abilities_ground (port-abilities' session) got 0 of 4 HeroStateSwingCorner in port-attach's 22:50
-  run; port-attach's run (22:34, PID 728181) failed on it.
+- Fall handover: fall_rt100/130/170 in the set; only fall_rt170 goes Fall -> Swing (short swing, then a wall).
+  Next: a cleaner variant (RT with the stick neutral) as a dev recording.
+- Lock: none held.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
