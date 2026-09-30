@@ -205,3 +205,25 @@
   would change the reader every test uses; exact-repeat elision would only save a third. Kept raw.
 - Makefile `install` now copies to `version.dll.new` and renames, so it never rewrites a DLL mapped by a
   running game.
+
+## 2026-09-30 20:00 — Latency calibration, side-by-side tool, lock queue
+
+- dev/high_swings (all committed specs, video): 3434 game frames, 3444 video frames, video 52.6 fps
+  because the game itself ran at ~53 fps with GTA running in parallel; boot took 111 s instead of 52 s.
+- Display latency: the pad record has the camera stick on frame N (script frame 20), but
+  HeroCameraManager (cam_update post `cm`) first changes on frame N+1 (11 words change; before that only
+  word 752 ticks). So the first turned image is frame N+1's. `video.py calibrate`: idle image difference
+  0.29, onset 10.41 at video frame 30, 13.3 ms after frame N+1's FRAME record. `video.LATENCY_MS = 13.3`;
+  the map assigns each video frame the last recording frame whose FRAME record is at least
+  13.3 - 8.3 ms (half a frame) before the capture. Single measurement so far.
+- `harness/sidebyside.py`: left the captured game with the frame index burned in, right a chase-camera 3D
+  view of the recorded track (white) and the port CSV track (orange), attach lines, state names, |dp|,
+  |dv|, an 8 s strip chart (height, log10 |dp|) and a top-down inset. Tested on dev/high_swings with the
+  exported game track where every other row was offset in y: 3431 output frames (all video frames inside
+  the recording), 50 s to render; the renderer asserts decoded frames == timestamps (3444).
+- Lock queue: porters wait with `until msm2.py lock X; do sleep 60; done`, so whoever polls at the right
+  moment wins and a 9-session test set run can be starved. `try_lock` now keeps a FIFO of waiters in
+  `data/locks/msm2.queue/<owner>` (content: first attempt time; mtime: last attempt). Tickets not
+  refreshed for 3 minutes are dropped; the lock is only granted to the oldest live ticket. Waiters must
+  retry at least every 3 minutes. Also fixed a race where `try_lock` crashed reading the owner file of a
+  lock being taken.
