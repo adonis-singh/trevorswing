@@ -71,6 +71,10 @@ bits 12/13): when neither is set and `td+0x2b == 0` and `(td+0x83 & 0x18) == 0`,
 **vf23 0x1391670** motion setup and **vf25 0x1391b30** per frame: formulas in `webzip-pointlaunch.md` 2.1
 hold; the exact operation order is in `port/zip/webzip_motion.cpp`.
 
+Root motion (`+0x1bd`, read by vf25 at 0x1391c9e): the only store is OnEnter's `word [+0x1bc] = 0`
+(0x13905e3); no instruction in 0x1000000..0x1500000 writes `+0x1bd` (`re/fieldrefs.py 1bd ... -w`, also
+0x1b8..0x1bc checked). The root-motion branch of Motion is ported but not reached by this code.
+
 ### 2.2 Driver (high unless noted)
 
 **OnEnter 0x1394260** (`DriverEnter`): flag word f = td'+0x60. `+0x2ff` bit1, `+0x300` bit2, `+0x2fc` bit0,
