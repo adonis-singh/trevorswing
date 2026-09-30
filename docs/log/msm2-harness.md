@@ -1,5 +1,17 @@
 # MSM2 harness log
 
+## Handoff
+
+- Works: hook DLL + recorder, `msm2.py record [--video]`, `record_testset.py` (full set, `--dev NAME`,
+  `--check`), video capture (`harness/capture.py`, `harness/video.py`), lock ownership checks in
+  `stop`/`unlock` (commit 0ad913a).
+- In progress: dev recording `dev/high_swings` with video to calibrate display latency
+  (`video.py calibrate`), then the full test set with video, then `harness/sidebyside.py`.
+- Lock: msm2-harness holds no lock unless `data/locks/msm2/owner` says so; `record_testset.py` takes and
+  releases it per session.
+- Next: set `video.LATENCY_MS`, run `python3 harness/record_testset.py`, check states/evidence, run smoke_dt,
+  write sidebyside.py + SIDEBYSIDE.md. Re-record whenever `record_testset.py --check` exits 1.
+
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
 - `harness/run-msm2.sh`: own headless gamescope on the RTX 5090 (`--prefer-vk-device 10de:2b85`,
