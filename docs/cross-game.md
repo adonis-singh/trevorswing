@@ -24,7 +24,12 @@ starts the swing (docs/re/abilities/ground-entry.md). The mode switch hands over
 | GTA ped at the RT press | MSM2 state seeded | seed |
 |---|---|---|
 | on foot, ground within 1.3 m below the ped origin | HeroStateJump, type 0 | position, velocity with v.y = max(v.y, 10.65 m/s) (SingleJumpConfig 2.1 m at gravity 27), facing |
-| on foot, airborne (falling, jumping, dropped) | HeroStateFall | position, GTA velocity, facing |
+| on foot, airborne (falling, jumping, dropped) | HeroStateFall | position, GTA velocity, facing; the state's clock starts when GTA's ped left the ground |
+| skydiving (parachute free fall) | HeroStateFall, GTA's skydive task cleared | as above |
+
+While GTA's ped falls more than 3 m above the ground with the mod enabled, its ragdoll is held off. The press
+therefore always finds GTA's animated fall pose, and the pose stays ragdoll-free through the handover (gta/NOTES.md
+"Free fall into swing").
 
 From there the ported `AirCheckTransitions` / `FallCheckTransitions` run every frame on the host's `JumpLocal`
 and `TransitionManager`. Their swing step calls the ported `TransitionSwing`, so the swing starts only once

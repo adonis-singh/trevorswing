@@ -176,7 +176,67 @@ Host choices (not MSM2 data):
 
 Native check: `gta/plugin/tools/airtest.sh` (the host `air.cpp` plus the committed port, built for Linux). A ground
 jump with RT held starts the swing after 14 frames (0.233 s) at 1.70 m. A fall without an attach point lands.
-With RT released nothing starts.
+With RT released nothing starts. A Fall entered after 1 s of GTA fall starts the swing 3 frames after the press.
+
+### Free fall into swing (roof jump, heli bail)
+
+- **GTA's airtime counts as time in Fall.** The host counts how long GTA's ped has been falling (IS_PED_FALLING,
+  IS_ENTITY_IN_AIR or parachute free fall). The MSM2 Fall state starts that long in the past (`Seed::airTime`,
+  `AirDriver::begin(..., since)`). An RT press during a GTA fall therefore waits only for the 0.05 s hold, as a
+  press during MSM2's own Fall does. MSM2 reference: `high_swings` has Jump at frame 93, Fall at 120 and Swing at
+  130, about 2 frames after RT. In game (voice1), Legion drops of 31 m and 59 m swing 3 frames after the press.
+- **Ragdoll hold.** With the mod enabled, GTA's ragdoll is held off (`SET_PED_CAN_RAGDOLL` false) while GTA's ped
+  falls more than 3 m above the ground (`kFallHoldFloor`). GTA ragdolls a falling Trevor on its own: 12 frames
+  into an 8 m or 15 m drop, and 0.3 s before impact on longer drops. Without the hold, a press would find a ragdoll
+  instead of the animated fall pose the clips blend from. Below 3 m GTA's own landing (ragdoll included) is
+  unchanged. The voice driver plays the line GTA speaks at that ragdoll (see "Trevor's voice").
+- **Skydive.** With a parachute GTA turns a long fall into a skydive (parachute state 0). IS_PED_ON_FOOT is
+  false then, so the host also accepts parachute free fall. At entry it ends the skydive task
+  (`CLEAR_PED_TASKS`), which hands the pose to GTA's fall task. While traversal is active, only a vehicle or
+  death ends it.
+- **Speed continuity.** At the mode switch the speed carries over: 9.42 then 10.0 m/s, and 16.6 then 17.2 m/s. The
+  first Fall frames add MSM2's 27 m/s² instead of GTA's 9.8. The hitch in voice1 was one frame after the attach:
+  the stand-in rope removed the whole outward radial velocity at once (6.2 and 10.9 m/s in one frame, against
+  0.24 m/s in MSM2). The stand-in line now catches over 0.3 s (`kCatchTime`) until port-swing's swing start
+  replaces it.
+
+## Trevor's voice (falls, landings, near misses)
+
+Tools: `gta/harness/speech_probe.py` (renders plus native falls, GTA's audio stream recorded with
+`gta/harness/audio.py`) and `speech_analyze.py`. Clips of every speech window go to `<session>/speech_clips/`.
+
+- **Lines.** Trevor's fall lines are in his pain voice `WAVELOAD_PAIN_TREVOR`: HIGH_FALL (5 variations),
+  SUPER_HIGH_FALL (3), DEATH_HIGH_LONG (7), DEATH_HIGH_MEDIUM (5). His ambient voice `TREVOR_NORMAL` has
+  NEAR_MISS_VEHICLE (5), GET_UP_FROM_FALL (6), GENERIC_SHOCKED_HIGH and GENERIC_FRIGHTENED_HIGH. Names are from
+  DurtyFree speeches.json, copy in ~/Games/tools/gta-data.
+- **What plays (voice1 renders on Trevor).**
+  - `PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE(ped, "HIGH_FALL", "WAVELOAD_PAIN_TREVOR", "SPEECH_PARAMS_FORCE",
+    0)` plays: IS_ANY_SPEECH_PLAYING for 3.4 s, audible. SUPER_HIGH_FALL: 4.5 s.
+  - DOES_CONTEXT_EXIST_FOR_THIS_PED is 0 for the pain-voice contexts and 1 for the TREVOR_NORMAL ones.
+  - PLAY_PAIN 0-2, 4-7, 11 and 12 are silent. 8 (on fire) and 10 play and set the speech flag. 3 and 9 are audible
+    without the flag.
+  - STOP_CURRENT_PLAYING_SPEECH at 0.35 s clears the flag at once.
+- **When GTA speaks (voice1 native falls on the LSIA tarmac, no mod).** The speech flag comes on exactly one frame
+  after GTA ragdolls Trevor:
+  - 4 m drop: no ragdoll. A 24-frame line starts 3 frames after landing.
+  - 8 m and 15 m drops: ragdoll and line 12 frames (0.2 s) into the fall. The line ends about 22 frames after
+    impact, while the renders of these lines run 3.4-4.5 s, so GTA stops it.
+  - 30 m, 60 m, 250 m heli bail and 400 m skydive: nothing in the air. Ragdoll and line come 16-19 frames before
+    impact, 6.4-8.4 m up at 20-34 m/s (the ground is 0.25-0.33 s away). The line runs 28-45 frames past impact.
+  - Driving near misses (voice1): the test cars stopped short of the parked car, so voice2 repeats it.
+  - The exact trigger (GTA's high-fall NM condition) and the line chosen are for gta-re to confirm from the code.
+- **Host (`msm2host/voice.cpp`).** One fall tracker covers GTA's fall under the ragdoll hold, the mode switch and
+  the traversal's fall:
+  - short drop (6-20 m to the ground): line 0.2 s into the fall;
+  - long drop: line when the ground is 0.3 s away;
+  - web attach stops the line at once (STOP_CURRENT_PLAYING_SPEECH); landing stops it 0.37 s later;
+  - a traversal landing from 3-6 m plays a grunt;
+  - when the hold ends near the ground after a line, pain audio is blocked until 1 s after landing, so GTA's own
+    impact ragdoll does not speak a second time;
+  - near miss: Trevor's NEAR_MISS_VEHICLE after a vehicle passes within 1 m at 8 m/s or more without touching.
+
+  Lines: HIGH_FALL for short drops and SUPER_HIGH_FALL for long ones through the pain voice; grunt PLAY_PAIN 10.
+  Both are provisional until the voice2 fingerprints or gta-re settle them.
 
 ## (c) Findings from the host adapter sessions (2026-09-30)
 
