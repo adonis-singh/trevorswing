@@ -99,7 +99,7 @@
 - 21:40 ctest in data/build-math-clang: 24 of 39 fail, all with "0 checks" or "hook not in session"; no test
   reports a value mismatch. The test set was re-recorded 19:57-21:03 with a spec (`sph_*` hooks) that lacks
   most workstreams' hooks, including math.spec.
-- 22:10 SinCosF large-argument path (|x| + π/2 > 10000) ported: Payne–Hanek reduction against the 1/(2π)
+- 22:10 SinCosF large-argument path (|x| + π/2 > 10000) ported (9472444): Payne–Hanek reduction against the 1/(2π)
   word table 0xc95e300, 256-entry sin/cos table 0xc95ef00, inf/NaN lane handler 0x506d930; the abort is
   gone. Both tables are generated in `trig.cpp` (formulas in docs/re/math.md); the table-2 cos entry is
   sign(cos)·2^round(log2|cos|), found by dumping all 256 entries. New tests `SinCosF_large` (9990-10010,

@@ -263,3 +263,4 @@ f3b840	SwingJumpData_Ctor	TransitionSwingJump parameter block, 0x58 bytes
 f3c5c0	HeroState_MinAirTime	float (cache, jump type): 0.2, or config +0x1098 for type 0x3d
 113af90	TM_FallGate	HeroStateFall CheckTransitions pre-check, requests ClassInfo 0xb256be0
 12eac10	HeroStateJumpLocal_Vf38	returns 4 (TM +0x2b0 first argument)
+506d930	vsinf_special	inf/NaN lane handler of vsinf_sse41 large path

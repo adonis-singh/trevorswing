@@ -238,6 +238,7 @@ notes file named in each heading.
 | 0x3114b70 / 0x3114ca0 | EaseInOut3 / EaseInOut4 | cubic / quartic in-out | high |
 | 0x31126d0 | ProfileStep | float(x0, x1, float* vel, acc, dec, vmax, dt, vEnd, float* T): trapezoidal motion profile step | high |
 | 0x5069580 | vsinf_sse41 | vector sinf, __isa_available >= 2 path | high |
+| 0x506d930 | vsinf_special | inf/NaN lane handler of vsinf_sse41 large path: inf → x·0, NaN → x·x | high |
 
 ## Traversal abilities (`abilities/*.md`)
 
