@@ -132,6 +132,19 @@ hook mover_rot 33433e0
   pre  mv rcx 0x3d8
 hook mover_rot_out 33434eb
   pre  rot rbp-0x49 0x24
+# FollowCameraMover vf 0x78 0x3345550: one camera step (dt xmm2, fov xmm3): stick config refresh, stick speed,
+# modifiers, turn, integrate, rotation.
+hook mover_step 3345550
+  pre  regs
+  pre  mv rcx 0x3d8
+  pre  cfg [rcx+0x50] 0xd0
+  post mv @rcx 0x3d8
+# vf 0xa0 0x3343200: refreshes the stick config copy (+0x70) from the source config (+0x50).
+hook mover_cfg 3343200
+  pre  regs
+  pre  mv rcx 0x3d8
+  pre  cfg [rcx+0x50] 0xd0
+  post mv @rcx 0x3d8
 # FollowCameraMover vf 0xe8 0x999ae0: FollowModifier driver (sorts the camera's modifiers, runs vf 0x50 on each,
 # turns their target yaw/pitch into mod_vx/mod_vy/mod_w). fc = frame counter, t = game time.
 hook mover_mods 999ae0
