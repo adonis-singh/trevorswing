@@ -12,10 +12,15 @@
     requests) are behind `SwingExitEnv`.
   - TM_TransitionSwing 0x1119d70 (`port/state/swing_start.cpp`), test `state_swing_start`.
   - TM_TransitionSwingJump 0x111a4b0 (`port/state/swing_jump.cpp`), test `state_swing_jump`.
-- Not ported: HeroStateSwing/HeroStateSwingLocal OnEnter/OnExit (0x1328600, 0x1328fd0, 0x132f260,
-  0x1330b80; 25 to 38 callees each, mostly tracker/anim/camera), HeroStateSwingLocal_Update 0x133bf70
-  (needs `Swing_ArcAngles` from port-swing, collider update 0x14686c0, platform rotation), the Jump/Fall
-  drivers (CheckTransitions 0x12e8950, motion 0x12f0380, update 0x12f08d0, landing 0x12d3d70).
+  - HeroStateSwingLocal::Update 0x133bf70 (`port/state/swing_update.cpp`), test `state_swing_update`.
+  - All five pass with 0 mismatches on `dev/port-state-dev3`.
+- In progress: HeroStateSwingLocal::OnEnter 0x132f260 (`port/state/swing_enter.cpp`, helper agent).
+- Not ported: HeroStateSwing OnEnter/OnExit 0x1328600/0x1328fd0 (processor, anim/effects),
+  HeroStateSwingLocal::OnExit 0x1330b80 (does not write the driver; pushes release blend times, angle
+  and velocity into the traversal tracker through 0xf33110, 0xf33280, 0xf332d0, 0xf32890, 0xf32190,
+  0xf32d60, 0xf33650, plus rumble, camera and anim), the Jump/Fall drivers (CheckTransitions 0x12e8950,
+  898 lines / 83 calls; motion 0x12f0380; update 0x12f08d0; landing 0x12d3d70), which carry the flight
+  after release and the reswing.
 - Build: the shared `msm2port` target does not build while `port/camera/swingcam.cpp` uses
   `std::fprintf` without `<cstdio>`; `data/state/build.sh <test>...` (not committed, in gitignored
   `data/`) builds the state tests alone into `data/state/<test>`. Run:
@@ -49,3 +54,26 @@
   hooked HeroLocal 0xf00f60, which is never called; the request goes to `tm+0x50` =
   SyncStateMachine::RequestState 0x3676d30. Spec fixed (`SSM_RequestState`), dev3 re-records it.
 - Commit cc98ac1.
+
+## 2026-09-30 — dev3: all ported functions at 0 mismatches
+
+- Ported HeroStateSwingLocal::Update 0x133bf70 (`port/state/swing_update.cpp`): buffered-jump window
+  (+0x710/+0x714/+0x718/+0x719 from the HeroSwingConfig +0xba8 list and the arc angle), world attach point
+  +0x51c, platform-yaw rotation of seven vectors, the update-message timer (0x3678de0), +0x724 = 0.
+  Swing_ArcAngles, the collider update 0x14686c0, the attach transform 0x1339720, the platform yaw
+  0x3534300 and the message 0x3678e20 are behind `SwingUpdateEnv`; the test applies their recorded
+  effects (collider 0x250 bytes at +0x140, +0x490..+0x4f3, +0x108). The jump event 0x1056720 (179
+  callers) is not hooked; the test derives it from the post-state, so +0x719 is not independently checked
+  when no buffered jump is pending.
+- Spec: request hook moved to SSM_RequestState 0x3676d30; Update callee hooks added.
+- Recorded `dev/port-state-dev3` (swing_jump_chain, 3938 frames; CheckTransitions 1388, ComputeRelease
+  1382, TransitionSwing 1078 with 24 successful, TransitionSwingJump 21, Update 1388).
+- Results on dev3:
+
+| Test | Checks | Mismatches |
+|---|---|---|
+| state_release | 9674 | 0 |
+| state_swing_exit | 51554 | 0 |
+| state_swing_start | 2204 | 0 |
+| state_swing_jump | 441 | 0 |
+| state_swing_update | 5552 | 0 |
