@@ -218,25 +218,31 @@ hook zip_zc 114f680
   post regs
 # Collision queries issued and read by the web-zip fan and fallback (~1.6 M calls, ~300 MB per session;
 # the hooked functions have many other callers). Matched to the targeting calls by record order.
+# callers: only calls from the fan / probe reader / fallback builder 0x114c900..0x114f100 and the probe
+# functions 0x1396a30..0x13977e0 (every call nested in zip_fan/zip_fallback/zip_probes in port-zip-5/6).
 # Collision result lookup (handle*) -> result (first hit record: +0x8 id, +0x18 position).
 hook zip_cq_result 2beea10
+  callers 114c900-114f100 1396a30-13977e0
   pre  ret    rsp 8
   pre  h      rcx 4
   post hit    [rax] 0x40
 # Collision sweep / ray issue (mgr, u32* handle, params, from* r9, to* [rsp+0x28], radius [rsp+0x30]).
 hook zip_cq_sweep 2c00900
+  callers 114c900-114f100 1396a30-13977e0
   pre  ret    rsp 8
   pre  from   r9 12
   pre  to     [rsp+0x28] 12
   pre  rad    rsp+0x30 4
   post h      rax 4
 hook zip_cq_ray 2c006d0
+  callers 114c900-114f100 1396a30-13977e0
   pre  ret    rsp 8
   pre  from   r9 12
   pre  to     [rsp+0x28] 12
   post h      rax 4
 # Hit entity id (result, u32* out, hit index).
 hook zip_cq_id 2bf17e0
+  callers 114c900-114f100 1396a30-13977e0
   pre  ret    rsp 8
   post id     @rdx 4
 # CheckTransitions world calls (docs/re/webzip.md section 2.2). TransitionSwim (HTM vf+0x700), the tracker
