@@ -60,7 +60,7 @@ void FollowCameraMover_Input(FollowCameraMover& mv, const CameraStickInput& in) 
   mv.stick_mag = in.unclamped ? mag : fmin_sse(mag, 1.0f);
   if (mv.f399 && F(0x3d8f5c29) > mv.stick_mag) std::abort();  // vf 0x88
   if (in.snap) {
-    mv.stick_angle = SnapAngle(mv.stick_angle, mv.snap_exp, 4, 0.0f);
+    mv.stick_angle = SnapAngle(mv.stick_angle, mv.stick_cfg.CardinalBias, 4, 0.0f);
     SinCos(&mv.stick_x, &mv.stick_y, mv.stick_angle);
     mv.stick_y = mv.stick_mag * mv.stick_y;
     mv.stick_x = mv.stick_mag * mv.stick_x;

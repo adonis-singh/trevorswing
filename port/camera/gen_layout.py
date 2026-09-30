@@ -140,23 +140,37 @@ SWINGCAM = (0x308, [
 # FollowCameraMover (Camera2::LookCameraMover subclass, vtable 0x537ff18), 0x3d8 bytes: stick input fields.
 FOLLOWMOVER = (0x3d8, [
     (0x00, "u64", "vt", "vtable"),
-    (0x110, "f32", "snap_exp", "powf exponent of the stick angle snap 0x3489b70"),
+    (0x70, "CameraStickConfig", "stick_cfg", "copy of the stick config (mover+0x50), speeds scaled by 0x3343200"),
+    (0x260, "f32", "speed_scale", "stick speed scale (0x3343200)"),
+    (0x27c, "f32", "mod_w", "FollowModifier weight (vf 0xe8): 1 while a modifier drives the camera"),
     (0x284, "f32", "stick_x", "camera stick X (HeroCameraManager vf20 of the active camera)"),
     (0x288, "f32", "stick_y", "camera stick Y (negated action value)"),
     (0x298, "f32", "stick_mag", "sqrt(x*x + y*y), clamped to 1 unless global 0x14bb50cf8"),
     (0x29c, "f32", "stick_angle", "Atan2(x, y)"),
+    (0x2a0, "u8", "sign_x", "last sign of stick_x beyond 0.03 (1 / 0xff)"),
+    (0x2a1, "u8", "sign_y", ""),
+    (0x2a4, "f32", "hold", "time the stick has been at full deflection"),
     (0x2a8, "f32[4]", "ring_angle", "ring of stick_angle"),
     (0x2b8, "f32[4]", "ring_mag", "ring of stick_mag"),
     (0x2c8, "i32", "ring_idx", ""),
+    (0x2cc, "f32", "yaw", "camera yaw (rad) about +0x21c"),
+    (0x2d0, "f32", "pitch", "camera pitch (rad) about +0x210"),
+    (0x2d4, "f32", "turn_vx", "turn speed (rad/s) yaw"),
+    (0x2d8, "f32", "turn_vy", "turn speed pitch"),
+    (0x2f8, "f32", "turn_acc", "current turn acceleration (deg/s^2)"),
     (0x2fc, "u8", "moved", "set once stick_mag > 0.1"),
+    (0x37c, "Vec3", "look_pt", "look-at point (0x33462d0)"),
+    (0x388, "f32", "mix_w", "blend of the stick speed toward +0x368/+0x36c"),
+    (0x38c, "f32", "h_scale", "horizontal speed scale (0x3343200)"),
+    (0x394, "f32", "look_w", ""),
     (0x398, "u8", "invert_on", "apply the invert settings"),
     (0x399, "u8", "f399", "with stick_mag < 0.07: clear f39a and call vf 0x88"),
     (0x39a, "u8", "f39a", "copy of global 0x14bb50cf8: invert through 0x3489aa0"),
 ])
 
 STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER}
-SIZES = {"f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat4": 64}
-CTYPES = {"f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t",
+SIZES = {"CameraStickConfig": 0xd0, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat4": 64}
+CTYPES = {"CameraStickConfig": "CameraStickConfig", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t",
           "Vec3": "Vec3", "Mat4": "Mat4"}
 
 
@@ -193,6 +207,7 @@ def main():
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/camera_config.h"
 #include "msm2/math.h"
 
 namespace msm2::camera {{

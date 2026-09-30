@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/camera_config.h"
 #include "msm2/math.h"
 
 namespace msm2::camera {
@@ -270,21 +271,38 @@ static_assert(offsetof(SwingCam, tail) == 0x301);
 
 struct FollowCameraMover {  // 0x3d8 bytes
   uint64_t vt;  // +0x0 vtable
-  uint8_t pad_8[0x108];
-  float snap_exp;  // +0x110 powf exponent of the stick angle snap 0x3489b70
-  uint8_t pad_114[0x170];
+  uint8_t pad_8[0x68];
+  CameraStickConfig stick_cfg;  // +0x70 copy of the stick config (mover+0x50), speeds scaled by 0x3343200
+  uint8_t pad_140[0x120];
+  float speed_scale;  // +0x260 stick speed scale (0x3343200)
+  uint8_t pad_264[0x18];
+  float mod_w;  // +0x27c FollowModifier weight (vf 0xe8): 1 while a modifier drives the camera
+  uint8_t pad_280[0x4];
   float stick_x;  // +0x284 camera stick X (HeroCameraManager vf20 of the active camera)
   float stick_y;  // +0x288 camera stick Y (negated action value)
   uint8_t pad_28c[0xc];
   float stick_mag;  // +0x298 sqrt(x*x + y*y), clamped to 1 unless global 0x14bb50cf8
   float stick_angle;  // +0x29c Atan2(x, y)
-  uint8_t pad_2a0[0x8];
+  uint8_t sign_x;  // +0x2a0 last sign of stick_x beyond 0.03 (1 / 0xff)
+  uint8_t sign_y;  // +0x2a1
+  uint8_t pad_2a2[0x2];
+  float hold;  // +0x2a4 time the stick has been at full deflection
   float ring_angle[0x4];  // +0x2a8 ring of stick_angle
   float ring_mag[0x4];  // +0x2b8 ring of stick_mag
   int32_t ring_idx;  // +0x2c8
-  uint8_t pad_2cc[0x30];
+  float yaw;  // +0x2cc camera yaw (rad) about +0x21c
+  float pitch;  // +0x2d0 camera pitch (rad) about +0x210
+  float turn_vx;  // +0x2d4 turn speed (rad/s) yaw
+  float turn_vy;  // +0x2d8 turn speed pitch
+  uint8_t pad_2dc[0x1c];
+  float turn_acc;  // +0x2f8 current turn acceleration (deg/s^2)
   uint8_t moved;  // +0x2fc set once stick_mag > 0.1
-  uint8_t pad_2fd[0x9b];
+  uint8_t pad_2fd[0x7f];
+  Vec3 look_pt;  // +0x37c look-at point (0x33462d0)
+  float mix_w;  // +0x388 blend of the stick speed toward +0x368/+0x36c
+  float h_scale;  // +0x38c horizontal speed scale (0x3343200)
+  uint8_t pad_390[0x4];
+  float look_w;  // +0x394
   uint8_t invert_on;  // +0x398 apply the invert settings
   uint8_t f399;  // +0x399 with stick_mag < 0.07: clear f39a and call vf 0x88
   uint8_t f39a;  // +0x39a copy of global 0x14bb50cf8: invert through 0x3489aa0
@@ -292,15 +310,29 @@ struct FollowCameraMover {  // 0x3d8 bytes
 };
 static_assert(sizeof(FollowCameraMover) == 0x3d8);
 static_assert(offsetof(FollowCameraMover, vt) == 0x0);
-static_assert(offsetof(FollowCameraMover, snap_exp) == 0x110);
+static_assert(offsetof(FollowCameraMover, stick_cfg) == 0x70);
+static_assert(offsetof(FollowCameraMover, speed_scale) == 0x260);
+static_assert(offsetof(FollowCameraMover, mod_w) == 0x27c);
 static_assert(offsetof(FollowCameraMover, stick_x) == 0x284);
 static_assert(offsetof(FollowCameraMover, stick_y) == 0x288);
 static_assert(offsetof(FollowCameraMover, stick_mag) == 0x298);
 static_assert(offsetof(FollowCameraMover, stick_angle) == 0x29c);
+static_assert(offsetof(FollowCameraMover, sign_x) == 0x2a0);
+static_assert(offsetof(FollowCameraMover, sign_y) == 0x2a1);
+static_assert(offsetof(FollowCameraMover, hold) == 0x2a4);
 static_assert(offsetof(FollowCameraMover, ring_angle) == 0x2a8);
 static_assert(offsetof(FollowCameraMover, ring_mag) == 0x2b8);
 static_assert(offsetof(FollowCameraMover, ring_idx) == 0x2c8);
+static_assert(offsetof(FollowCameraMover, yaw) == 0x2cc);
+static_assert(offsetof(FollowCameraMover, pitch) == 0x2d0);
+static_assert(offsetof(FollowCameraMover, turn_vx) == 0x2d4);
+static_assert(offsetof(FollowCameraMover, turn_vy) == 0x2d8);
+static_assert(offsetof(FollowCameraMover, turn_acc) == 0x2f8);
 static_assert(offsetof(FollowCameraMover, moved) == 0x2fc);
+static_assert(offsetof(FollowCameraMover, look_pt) == 0x37c);
+static_assert(offsetof(FollowCameraMover, mix_w) == 0x388);
+static_assert(offsetof(FollowCameraMover, h_scale) == 0x38c);
+static_assert(offsetof(FollowCameraMover, look_w) == 0x394);
 static_assert(offsetof(FollowCameraMover, invert_on) == 0x398);
 static_assert(offsetof(FollowCameraMover, f399) == 0x399);
 static_assert(offsetof(FollowCameraMover, f39a) == 0x39a);

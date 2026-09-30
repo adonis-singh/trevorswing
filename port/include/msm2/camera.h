@@ -81,6 +81,12 @@ void CameraStick_Speed(const CameraStickConfig& cfg, const CameraStickCurves& cv
 // mover's source config at mover+0x50, may be null).
 void CameraStick_FovScale(const CameraStickConfig* cfg, float fov, float* x, float* y);
 
+// vf 0x98 0x3342c50: moves the turn speed (mv.turn_vx/vy, rad/s) toward the target (tx, ty) with TurnAccel
+// (accelerating, mv.turn_acc ramps by TurnAccelAccel) or the rate from 0x33462d0 (slowing down).
+void FollowCameraMover_TurnVel(FollowCameraMover& mv, float tx, float ty, float dt);
+// 0x33462d0: deceleration rate (deg/s^2), TurnDecel unless a look-at point is set (that branch aborts).
+float FollowCameraMover_TurnDecel(const FollowCameraMover& mv, float decel, const Vec3& vel, const Vec3& target);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }

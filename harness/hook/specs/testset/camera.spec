@@ -109,6 +109,12 @@ hook mover_upd_b 33454b0
   pre  regs
   pre  mv rcx 0x3d8
   post mv @rcx 0x3d8
+# FollowCameraMover vf 0x98: turn speed (+0x2d4/+0x2d8) toward the target speed (xmm2, xmm3); dt comes from
+# the enclosing mover_upd_b.
+hook mover_turn 3342c50
+  pre  regs
+  pre  mv rcx 0x3d8
+  post mv @rcx 0x3d8
 # HeroCameraManager batch C: copies the camera component's world matrix into cm+0x1c0 (final pose).
 hook cam_final 105a760
   post mat [@rcx]+0x1c0 64
