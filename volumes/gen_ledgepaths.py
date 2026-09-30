@@ -5,8 +5,10 @@ Kinds (label: MSM2 header values, copied from the dominant baked combination of 
   roof_edge   PerchType 3, InteractType 1, flags 0xed, flags2 0x00: one path per candidate roof-edge chain (runs of
               one outline ring meeting with roof heights within 1 m), points at the chain's corners (intersection of
               consecutive runs), looping when the chain closes around the ring. MSM2 does not split long edges
-              (open paths up to 552 m, loops around whole roofs), so neither do we. The path lies INSET inside the
-              wall line and DY above the roof (measured, midtown_ledge_inset.json).
+              (open paths up to 552 m, loops around whole roofs), so neither do we. Each candidate segment is first
+              snapped onto the edge it marks with the probe that measured MSM2's placement (snap_segments): the path
+              lies where that probe reads MSM2's median (edge 0.1 m outside, on the surface just inside); segments
+              without an edge under them are dropped and cut their chain.
   pole_perch  PerchType 4, InteractType 0, flags 0x410004c, flags2 0x40: a 2-point path of PERCH_LEN on the top of
               every candidate pole (street lights, signals, flag / CCTV poles), like MSM2's perches on lamp posts.
 Roof corners get no record of their own: in MSM2 they are vertices of the roof-edge paths (docs/re/abilities/
@@ -43,6 +45,7 @@ import numpy as np
 
 import lpformat as lf
 import runtime
+import tiers as tr
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "assets"))
@@ -54,8 +57,14 @@ OUT = REPO / "data" / "gta" / "ledgepaths"
 LABELS = ["roof_edge", "pole_perch"]
 KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
         "pole_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0)}
-INSET = 0.075        # m inside the wall line: MSM2 edge 0.05-0.1 m outside the path (midtown_ledge_inset.json p50)
-DY = 0.0             # m above the roof surface (midtown_ledge_inset.json p50 0.0)
+EDGE_SAMPLE = 0.1    # m: MSM2's first sample past the edge lies 0.1 m outside the path (midtown_ledge_inset.json p50)
+DY = 0.0             # m above the surface 0.3 m inside the edge (midtown_ledge_inset.json p50 0.0)
+PROBE_AT = (0.25, 0.5, 0.75)
+PROBE_S = 3.0        # m either side of the candidate line (tier outlines are simplified with 1.5 m tolerance)
+PROBE_STEP = 0.05    # same step as the MSM2 probe
+PROBE_ABOVE = 4.0    # ray start above the candidate roof height (parapets above the tier's p90 roof)
+RESAMPLE = 4.0       # m, fine-snap sample spacing (MSM2 roof-edge segment length p50 3.85 m)
+SIMPLIFY = 0.1       # m, Douglas-Peucker tolerance after the fine snap
 PERCH_LEN = 0.2      # MSM2 PerchType-4 path length p50
 JOIN = 3.0           # max distance from a run end to the corner point (candidates.py uses the same limit)
 CORNER_ON_PATH = 1.5
@@ -83,8 +92,97 @@ def corner_point(p0, p1, q0, q1):
     return (p1 + q0) / 2
 
 
-def roof_chains(c):
-    """Candidate ledge chains as GTA polylines: list of (points (k, 3), looping, segment indices)."""
+def snap_segments(c, sc):
+    """Put every candidate ledge segment on the edge it marks, with the probe used on MSM2 (msm2/ledge_inset.py): at
+    PROBE_AT along the segment, downward rays from above the roof at s = -PROBE_S .. +PROBE_S along the outward
+    normal; the edge sample is the first one whose surface lies more than 1 m below the surface 0.3 m further in.
+    Returns per segment the outward shift that leaves the edge sample EDGE_SAMPLE outside the path, the surface
+    height 0.3 m inside the edge, and whether at least 2 of the 3 probes found an edge."""
+    a, b = c["ledge_p0"].astype(np.float64), c["ledge_p1"].astype(np.float64)
+    n = c["ledge_outward"].astype(np.float64)
+    s_edge, z_edge, found = probe(sc, np.concatenate([a + f * (b - a) for f in PROBE_AT]), np.tile(n, (len(PROBE_AT), 1)))
+    s_edge, z_edge, found = (x.reshape(len(PROBE_AT), -1).T for x in (s_edge, z_edge, found))
+    ok = found.sum(1) >= 2
+    shift = np.nanmedian(np.where(ok[:, None], s_edge, 0.0), 1) - EDGE_SAMPLE
+    z = np.nanmedian(np.where(ok[:, None], z_edge, 0.0), 1)
+    return shift, z, ok
+
+
+def probe(sc, p, n):
+    """Edge probe at points p (GTA, z = roof height guess) along horizontal outward normals n: position of the edge
+    sample along n, surface height 0.3 m inside it, found flag."""
+    S = np.arange(-PROBE_S, PROBE_S + 1e-6, PROBE_STEP)
+    k6 = int(round(0.3 / PROBE_STEP))
+    org = p[:, None, :] + S[None, :, None] * n[:, None, :] + np.array([0, 0, PROBE_ABOVE])
+    t, _ = tr.cast(sc, org.reshape(-1, 3), np.array([0.0, 0.0, -1.0]))
+    h = org[..., 2] - t.reshape(org.shape[:2])
+    drop = (h[:, k6:] < h[:, :-k6] - 1.0) & np.isfinite(h[:, :-k6])   # sample k6 + j vs the sample 0.3 m further in
+    found = drop.any(1)
+    k = np.argmax(drop, 1) + k6
+    return (np.where(found, S[k], np.nan), np.where(found, h[np.arange(len(p)), k - k6], np.nan), found)
+
+
+def refine(P, loop, N, sc):
+    """Fine snap of a coarse polyline P (GTA) with per-segment outward normals N: resample every segment at
+    <= RESAMPLE m, snap each sample (vertices along the normal bisector), cut where a sample has no edge, simplify
+    each piece to SIMPLIFY m. Returns a list of (points, looping)."""
+    nseg = len(P) if loop else len(P) - 1
+    pts, nrm = [], []
+    for i in range(nseg):
+        A, B = P[i], P[(i + 1) % len(P)]
+        m = max(1, int(np.ceil(np.linalg.norm((B - A)[:2]) / RESAMPLE)))
+        for j in range(m):
+            pts.append(A + (B - A) * j / m)
+            if j == 0 and (loop or i > 0):
+                v = N[i] + N[i - 1]
+                nrm.append(v / np.linalg.norm(v) if np.linalg.norm(v) > 1e-6 else N[i])
+            else:
+                nrm.append(N[i])
+    if not loop:
+        pts.append(P[-1])
+        nrm.append(N[nseg - 1])
+    pts, nrm = np.array(pts), np.array(nrm)
+    s, z, found = probe(sc, pts, nrm)
+    snapped = pts + (s - EDGE_SAMPLE)[:, None] * nrm
+    snapped[:, 2] = z + DY
+    if found.all():
+        return [(simplify(snapped, loop), loop)]
+    start = np.nonzero(~found)[0][0]
+    order = np.roll(np.arange(len(pts)), -start) if loop else np.arange(len(pts))
+    out = []
+    for piece in np.split(order, np.nonzero(~found[order])[0]):
+        piece = piece[found[piece]]
+        if len(piece) >= 2:
+            out.append((simplify(snapped[piece], False), False))
+    return out
+
+
+def simplify(P, loop):
+    """Douglas-Peucker in 3D with tolerance SIMPLIFY; a loop keeps its first point."""
+    Q = np.vstack([P, P[:1]]) if loop else P
+    keep = np.zeros(len(Q), bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(Q) - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j - i < 2:
+            continue
+        d = Q[j] - Q[i]
+        L = np.linalg.norm(d)
+        r = Q[i + 1:j] - Q[i]
+        dist = np.linalg.norm(np.cross(r, d / L), axis=1) if L > 1e-9 else np.linalg.norm(r, axis=1)
+        k = int(np.argmax(dist))
+        if dist[k] > SIMPLIFY:
+            keep[i + 1 + k] = True
+            stack += [(i, i + 1 + k), (i + 1 + k, j)]
+    R = Q[keep]
+    return R[:-1] if loop else R
+
+
+def roof_chains(c, snap, sc):
+    """Snapped candidate ledge chains as GTA polylines: list of (points (k, 3), looping, segment indices). A chain is
+    cut where a segment has no edge under it."""
+    shift, zs, ok = snap
     out = []
     ids = c["ledge_chain"]
     for cid in np.unique(ids):
@@ -92,34 +190,53 @@ def roof_chains(c):
         gaps = np.nonzero(np.diff(seg) > 1)[0]
         if len(gaps):
             seg = np.r_[seg[gaps[0] + 1:], seg[:gaps[0] + 1]]   # a ring chain renumbered at its end: rotate
-        a, b = c["ledge_p0"][seg].astype(np.float64), c["ledge_p1"][seg].astype(np.float64)
-        n = c["ledge_outward"][seg, :2].astype(np.float64)
-        a2, b2 = a[:, :2] - INSET * n, b[:, :2] - INSET * n
-        z = a[:, 2] + DY
-        closed = len(seg) > 2 and np.linalg.norm(a2[0] - b2[-1]) <= 2 * JOIN
-        pts = []
-        for k in range(len(seg)):
-            if k == 0 and not closed:
-                pts.append([*a2[0], z[0]])
-            if k + 1 < len(seg) or closed:
-                j = (k + 1) % len(seg)
-                x = corner_point(a2[k], b2[k], a2[j], b2[j])
-                pts.append([*x, (z[k] + z[j]) / 2])
-        if not closed:
-            pts.append([*b2[-1], z[-1]])
-        P = np.array(pts)
-        if closed:
-            P = np.roll(P, 1, axis=0)
-        keep = np.r_[True, np.linalg.norm(np.diff(P, axis=0), axis=1) > 0.05]
-        P = P[keep]
-        out.append((P, bool(closed) and len(P) > 2, seg))
+        whole = bool(ok[seg].all())
+        if not whole:
+            bad = np.nonzero(~ok[seg])[0]
+            seg = np.roll(seg, -bad[0])                         # start at a missing segment: pieces never wrap
+        pieces = [seg] if whole else [p[1:] if not ok[p[0]] else p for p in np.split(seg, np.nonzero(~ok[seg])[0]) if len(p)]
+        for piece in pieces:
+            if len(piece):
+                out += chain_polyline(c, piece, shift, zs, whole, sc)
     return out
 
 
-def build(c):
+def chain_polyline(c, seg, shift, zs, may_close, sc):
+    a, b = c["ledge_p0"][seg].astype(np.float64), c["ledge_p1"][seg].astype(np.float64)
+    n = c["ledge_outward"][seg, :2].astype(np.float64)
+    a2, b2 = a[:, :2] + shift[seg, None] * n, b[:, :2] + shift[seg, None] * n
+    z = zs[seg] + DY
+    closed = may_close and len(seg) > 2 and np.linalg.norm(a2[0] - b2[-1]) <= 2 * JOIN
+    pts = []
+    for k in range(len(seg)):
+        if k == 0 and not closed:
+            pts.append([*a2[0], z[0]])
+        if k + 1 < len(seg) or closed:
+            j = (k + 1) % len(seg)
+            x = corner_point(a2[k], b2[k], a2[j], b2[j])
+            pts.append([*x, (z[k] + z[j]) / 2])
+    if not closed:
+        pts.append([*b2[-1], z[-1]])
+    P = np.array(pts)
+    if closed:
+        P = np.roll(P, 1, axis=0)                           # polyline segment i now follows candidate segment i
+    N = np.hstack([n, np.zeros((len(n), 1))])
+    out = []
+    for Q, loop in refine(P, closed, N, sc):
+        Q = Q[np.r_[True, np.linalg.norm(np.diff(Q, axis=0), axis=1) > 0.05]]
+        if len(Q) >= 2:
+            out.append((Q, loop and len(Q) > 2, seg))
+    return out
+
+
+def build(c, sc):
     paths = []
-    for P, loop, seg in roof_chains(c):
+    snap = snap_segments(c, sc)
+    for P, loop, seg in roof_chains(c, snap, sc):
         paths.append({"label": "roof_edge", "gta": P, "looping": loop, "drop": float(np.median(c["ledge_drop"][seg]))})
+    shift, _, ok = snap
+    snap_info = {"segments": int(len(ok)), "segments_without_edge_dropped": int((~ok).sum()),
+                 "shift_m_p10_50_90": np.percentile(shift[ok], [10, 50, 90]).round(2).tolist()}
     for top in c["pole_top"].astype(np.float64):
         P = np.array([top + [-PERCH_LEN / 2, 0, DY], top + [PERCH_LEN / 2, 0, DY]])
         paths.append({"label": "pole_perch", "gta": P, "looping": False, "drop": float("nan")})
@@ -128,7 +245,7 @@ def build(c):
         p["actor_id"] = crc64_path(f"trevorswing/ls/ledgepath/{p['label']}/{i}")
         q = np.vstack([p["msm2"], p["msm2"][:1]]) if p["looping"] else p["msm2"]
         p["length"] = float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum())
-    return paths
+    return paths, snap_info
 
 
 def records(paths):
@@ -214,7 +331,8 @@ def validate(tslp, paths):
 def main():
     c = dict(np.load(F / "candidates.npz"))
     OUT.mkdir(parents=True, exist_ok=True)
-    paths = build(c)
+    _, _, sc = tr.load_inputs()
+    paths, snap_info = build(c, sc)
     recs = records(paths)
     dat1 = lf.dat1(recs)
     (OUT / "gta_ledgepaths.dat1").write_bytes(dat1)
@@ -232,7 +350,7 @@ def main():
     verts = np.concatenate([p["gta"] for p in paths if p["label"] == "roof_edge"])
     from scipy.spatial import cKDTree
     d, _ = cKDTree(verts).query(c["corner_p"].astype(np.float64))
-    stats = {"paths": len(paths), "dat1_bytes": len(dat1), **{"tslp": info}}
+    stats = {"paths": len(paths), "dat1_bytes": len(dat1), "snap": snap_info, "tslp": info}
     for name in LABELS:
         m = lab == LABELS.index(name)
         L = np.array([p["length"] for p in paths])[m]
