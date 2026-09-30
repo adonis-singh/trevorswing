@@ -10,7 +10,9 @@ namespace {
 
 constexpr const char* kDicts[] = {"trevorswing@swing", "trevorswing@release", "trevorswing@kick",
                                   "trevorswing@zip",   "trevorswing@launch",  "trevorswing@land"};
-constexpr int kLoop = 1, kHoldLast = 2;
+// AF_LOOPING, AF_HOLD_LAST_FRAME, AF_SECONDARY: on the secondary task slot (full body), so GTA's own in-air fall
+// task, which replaces primary tasks once the ped falls, does not end the clip.
+constexpr int kLoop = 1, kHoldLast = 2, kSecondary = 32;
 constexpr float kBlend = 0.25f, kBlendKick = 0.15f;  // Web_Swing_RH_A transition blend times
 constexpr float kKickLength = 18.0f / 30.0f;
 
@@ -49,7 +51,8 @@ bool AnimDriver::load() {
 }
 
 void AnimDriver::play(int ped, const char* dict, const char* clip, float blend, int flags) {
-    TASK::TASK_PLAY_ANIM(ped, dict, clip, 1.0f / blend, -1.0f / kBlend, -1, flags, 0.0f, false, false, false);
+    TASK::TASK_PLAY_ANIM(ped, dict, clip, 1.0f / blend, -1.0f / kBlend, -1, flags | kSecondary, 0.0f, false, false,
+                         false);
     dict_ = dict;
     clip_ = clip;
     ++plays_;

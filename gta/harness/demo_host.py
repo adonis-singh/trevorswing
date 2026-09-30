@@ -84,13 +84,25 @@ def main() -> None:
         frames(3)
         run(f"pad rt={rt} ly=1", secs, tag)
 
-    run("pad rt=1 ly=1", 3.0, "swing", 3)     # Jump from the ground, swing, kick at the bottom
-    run("pad ly=1", 0.5, "release")           # RT released: SwingRelease
-    run("pad rt=1 ly=1", 1.5, "reswing", 2)   # reswing from the air state (jump type 0x11)
-    press("A", 1, 0.4, "swingjump")           # A on the line: SwingJump
-    press("A", 0, 0.8, "zip")                 # A in the air: web zip
-    press("Y", 0, 1.5, "launch")              # Y in the air: point launch
-    run("pad ly=0.3", 20, "fall")             # fall, land, hand back
+    # ground: RT press on the plaza -> Jump -> swing; release and land
+    run("pad rt=1 ly=1", 1.5, "ground", 2)
+    run("pad ly=0", 0.2, "release")
+    t = time.time()
+    while parse(send("swing"))["active"] == "1" and time.time() - t < 10:
+        time.sleep(0.1)
+    send("pad off")
+    frames(30)
+    # air: GTA ped falling 30 m above the plaza -> RT press -> Fall -> swing, release, reswing, swing jump, zip,
+    # point launch, fall, land
+    send("tp 170 -835 60 200", 60)
+    frames(20)
+    run("pad rt=1 ly=1", 2.0, "air", 2)
+    run("pad ly=1", 0.4, "release")
+    run("pad rt=1 ly=1", 1.2, "reswing", 2)
+    press("A", 1, 0.4, "swingjump")
+    press("A", 0, 0.8, "zip")
+    press("Y", 0, 1.5, "launch")
+    run("pad ly=0.3", 20, "fall")
     s = parse(send("swing"))
     shot("host_zz_landed")
     frames(30)
@@ -115,8 +127,11 @@ def main() -> None:
     dt_swing = (int(first_swing["game_ms"]) - int(first_jump["game_ms"])) / 1000
     print(f"jump->swing {dt_swing:.3f}s height_at_swing={first_swing['height']}")
     assert dt_swing >= 0.2 and float(first_swing["height"]) >= 1.5
-    for st in ("swing_release", "swing_jump", "zip", "fall"):
-        assert st in seq, (st, seq)
+    air = seq[seq.index("gta", 1):]
+    print("air sequence", " ".join(air))
+    assert air[:3] == ["gta", "fall", "swing"], air
+    for st in ("swing_release", "swing_jump", "zip"):
+        assert st in air, (st, air)
 
     # clips: swing phase = Swing_Time on the frames the swing clip plays; one-shots on their states
     sw = [r for r in rows if r["host"] == "swing" and r["anim_clip"].startswith("web_swing_") and "kick" not in r["anim_clip"]]
