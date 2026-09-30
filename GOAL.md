@@ -54,3 +54,14 @@ Success after one week looks like steps 1 to 6 passing with evidence, plus the d
 ## Environment (verified before handoff)
 
 See `docs/ENVIRONMENT.md` for paths, versions and the exact commands that were tested.
+
+## Mode switch (added 2026-09-30 18:55)
+
+The player is a normal GTA character until the swing button is pressed. On foot, driving, shooting: pure
+GTA, the plugin only watches input. Holding the swing trigger (RT, as in MSM2) hands the ped over to the
+ported MSM2 traversal state machine, seeded with the ped's current GTA position and velocity; from that
+frame the ported code drives the ped and camera. When the ported state machine reaches a grounded state,
+or the player cancels, control returns to GTA's own locomotion with the velocity carried over, so a landing
+becomes a GTA run or roll. The two handovers are part of the spec: the entry must match how MSM2 enters
+swing states from its own ground states (there is an original to check against), and the exit follows the
+native-reaction rule (GTA decides what a ped with that velocity does).
