@@ -825,11 +825,32 @@ struct FollowController {  // 0xed0 bytes
   uint8_t m2_enable;  // +0x4bc module 0x458 +0x64: weights are updated
   uint8_t m2_active;  // +0x4bd module 0x458 +0x65: cleared while inactive
   uint8_t m2_disable;  // +0x4be module 0x458 +0x66: forces both weights to 0
-  uint8_t pad_4bf[0xcd];
-  float m6_58c;  // +0x58c module 0x4c0 (modes 6/7, 0xf71640) +0xcc: 1 while inactive
-  uint8_t pad_590[0x15];
+  uint8_t pad_4bf[0x21];
+  uint64_t m6_block;  // +0x4e0 module 0x4c0 (modes 6/7, 0xf71640) +0x20: address of mode_blocks[6]
+  Mat4 m6_mat;  // +0x4e8 module 0x4c0 +0x28: vf 0x80 matrix of the module +0x10 component (host)
+  Vec3 m6_68;  // +0x528 module 0x4c0 +0x68: direction from the queries of 0xf71740 (host)
+  Vec3 m6_74;  // +0x534 module 0x4c0 +0x74: direction from the queries of 0xf71740 (host)
+  Vec3 m6_dir;  // +0x540 module 0x4c0 +0x80: follows m6_target, at most 900 deg/s (0xf71740)
+  Vec3 m6_target;  // +0x54c module 0x4c0 +0x8c: direction from the queries of 0xf71740 (host)
+  uint8_t pad_558[0x24];
+  float m6_dir_vel;  // +0x57c module 0x4c0 +0xbc: ProfileStep speed of m6_dir
+  float m6_side_from;  // +0x580 module 0x4c0 +0xc0
+  float m6_side_to;  // +0x584 module 0x4c0 +0xc4
+  float m6_side;  // +0x588 module 0x4c0 +0xc8: side_from -> side_to by m6_side_w
+  float m6_side_w;  // +0x58c module 0x4c0 +0xcc: 1 while inactive
+  float m6_side_w_vel;  // +0x590 module 0x4c0 +0xd0
+  float m6_sign_to;  // +0x594 module 0x4c0 +0xd4: +1 / -1
+  float m6_sign;  // +0x598 module 0x4c0 +0xd8: ProfileStep toward m6_sign_to
+  float m6_sign_vel;  // +0x59c module 0x4c0 +0xdc
+  float m6_scale;  // +0x5a0 module 0x4c0 +0xe0: m6_sign * m6_side, scales the block offsets x
+  uint8_t pad_5a4[0x1];
   uint8_t m6_active;  // +0x5a5 module 0x4c0 +0xe5: cleared while inactive
-  uint8_t pad_5a6[0x82];
+  uint8_t pad_5a6[0x2];
+  uint8_t m6_e8;  // +0x5a8 module 0x4c0 +0xe8: component flag (host); side 1 / sign 1
+  uint8_t m6_e9;  // +0x5a9 module 0x4c0 +0xe9: m6_e8 of the previous active update
+  uint8_t m6_ea;  // +0x5aa module 0x4c0 +0xea: m6_e8 = 0 on the first active update
+  uint8_t m6_eb;  // +0x5ab module 0x4c0 +0xeb: freezes the side / sign springs (0xf71e50)
+  uint8_t pad_5ac[0x7c];
   uint64_t m19_628;  // +0x628 module 0x5b0 (mode 0x19, 0xf722c0) +0x78: zeroed on the inactive release
   uint8_t pad_630[0x8];
   uint8_t m19_on;  // +0x638 module 0x5b0 +0x88: inactive with this set releases (0xf7e040 pivot reset, not ported)
@@ -943,8 +964,27 @@ static_assert(offsetof(FollowController, m2_w2_vel) == 0x4b8);
 static_assert(offsetof(FollowController, m2_enable) == 0x4bc);
 static_assert(offsetof(FollowController, m2_active) == 0x4bd);
 static_assert(offsetof(FollowController, m2_disable) == 0x4be);
-static_assert(offsetof(FollowController, m6_58c) == 0x58c);
+static_assert(offsetof(FollowController, m6_block) == 0x4e0);
+static_assert(offsetof(FollowController, m6_mat) == 0x4e8);
+static_assert(offsetof(FollowController, m6_68) == 0x528);
+static_assert(offsetof(FollowController, m6_74) == 0x534);
+static_assert(offsetof(FollowController, m6_dir) == 0x540);
+static_assert(offsetof(FollowController, m6_target) == 0x54c);
+static_assert(offsetof(FollowController, m6_dir_vel) == 0x57c);
+static_assert(offsetof(FollowController, m6_side_from) == 0x580);
+static_assert(offsetof(FollowController, m6_side_to) == 0x584);
+static_assert(offsetof(FollowController, m6_side) == 0x588);
+static_assert(offsetof(FollowController, m6_side_w) == 0x58c);
+static_assert(offsetof(FollowController, m6_side_w_vel) == 0x590);
+static_assert(offsetof(FollowController, m6_sign_to) == 0x594);
+static_assert(offsetof(FollowController, m6_sign) == 0x598);
+static_assert(offsetof(FollowController, m6_sign_vel) == 0x59c);
+static_assert(offsetof(FollowController, m6_scale) == 0x5a0);
 static_assert(offsetof(FollowController, m6_active) == 0x5a5);
+static_assert(offsetof(FollowController, m6_e8) == 0x5a8);
+static_assert(offsetof(FollowController, m6_e9) == 0x5a9);
+static_assert(offsetof(FollowController, m6_ea) == 0x5aa);
+static_assert(offsetof(FollowController, m6_eb) == 0x5ab);
 static_assert(offsetof(FollowController, m19_628) == 0x628);
 static_assert(offsetof(FollowController, m19_on) == 0x638);
 static_assert(offsetof(FollowController, m19_639) == 0x639);

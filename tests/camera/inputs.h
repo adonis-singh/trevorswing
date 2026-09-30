@@ -443,9 +443,11 @@ struct CtrlInputs {
   Hook m2ab{rec, "m2_ab"}, m2hit{rec, "m2_hit"}, m2m1{rec, "m2_m1"}, m2m2{rec, "m2_m2"}, m2vol{rec, "m2_vol"};
   Hook bcfg{rec, "fc_blockcfg"};
   bool m2_present = rec.hook_by_name("m2_vol") != nullptr;
+  Hook m6q{rec, "m6_q"}, m6m{rec, "m6_mat"}, m6e{rec, "m6_end"};
+  bool m6_present = rec.hook_by_name("m6_end") != nullptr;
   SwingInputs sin{rec};
   FollowControllerGame g;
-  CamBlockConfig m1_cfg, m2_cfg_a, m2_cfg_b;
+  CamBlockConfig m1_cfg, m2_cfg_a, m2_cfg_b, m6_cfg;
   bool present = false;  // sessions recorded before the update input hooks (or the fc_load clock dump) lack it
 
   explicit CtrlInputs(const ts::Recording& r) : rec(r) {
@@ -500,7 +502,7 @@ struct CtrlInputs {
     bool idle = g.q1ac && !g.loading;
     int32_t mode = g.sel.mode;
     if (ctrl.need_handles) return "need_handles";
-    if (mode == 0xf || mode == 6 || mode == 7 || (!idle && mode != 8 && mode != 1 && mode != 2 && module_mode(mode)))
+    if (mode == 0xf || (!idle && mode != 8 && mode != 1 && mode != 2 && mode != 6 && mode != 7 && module_mode(mode)))
       return "module of mode " + std::to_string(mode);
     if (ctrl.m19_on) return "mode 0x19 module release";
     if (mode == 1 && !idle) {
@@ -549,6 +551,29 @@ struct CtrlInputs {
       const auto& k = m2vol.in(rec, c)->post_dump("k");
       m.h_dd8 = ts::at<uint32_t>(k, 0);
       m.dd8_keep = ts::at<uint8_t>(k, 4);
+    }
+    if (mode == 6 || mode == 7) {
+      if (!m6_present) return "mode 6/7 without m6 hooks";
+      if (ctrl.m6_block != c.pre_regs().rcx + 0x2a8) {
+        std::fprintf(stderr, "mode 6/7 module block is not mode_blocks[6]\n");
+        std::abort();
+      }
+      const ts::Call* q = m6q.in(rec, c);
+      const auto& qd = q->pre_dump("q");
+      g.m6.v68 = ts::at<Vec3>(qd, 0);
+      g.m6.v74 = ts::at<Vec3>(qd, 0xc);
+      g.m6.target = ts::at<Vec3>(qd, 0x24);
+      const ts::Call* mm = m6m.in(rec, c);
+      g.m6.mat = load<Mat4>(mm->pre_dump("m"));
+      g.m6.e8 = ts::at<uint8_t>(m6e.in(rec, c)->pre_dump("e8"), 0);
+      const ts::Call* bc = nullptr;
+      for (auto& [i, k] : bcfg.n.all_inside(rec, c))
+        if (i > post_index(rec, *mm)) {
+          bc = k;
+          break;
+        }
+      m6_cfg = load<CamBlockConfig>(bc->pre_dump("a"));
+      g.m6.cfg = &m6_cfg;
     }
     auto st = sin.build(*sc.in(rec, c));
     if (st == SwingInputs::State::Air) return "SwingCam airborne without airborne hooks";

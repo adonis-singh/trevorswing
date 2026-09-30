@@ -323,6 +323,109 @@ void Mode2_Update(FollowController& c, float dt, bool snap, const Mode2Game& g, 
   c.dd8_keep = g.dd8_keep;
 }
 
+// 0xf71740: queries (host) and m6_dir turning toward m6_target, then the vf 0x80 matrix and the component flag.
+void Mode6_Dir(FollowController& c, float dt, const Mode6Game& g) {
+  c.m6_68 = g.v68;
+  c.m6_74 = g.v74;
+  c.m6_target = g.target;
+  const float ang = AngleBetween(c.m6_dir, c.m6_target) * F(0x42652ee0);
+  if (!c.m6_active) {
+    c.m6_dir = c.m6_target;
+    c.m6_dir_vel = 0.0f;
+  } else if (ang > F(0x43070000)) {
+    c.m6_dir = c.m6_target;
+    c.m6_side_from = c.m6_side;
+    c.m6_side_w = 0.0f;
+    c.m6_side_w_vel = 0.0f;
+  } else if (!(ang >= F(0x3dcccccd))) {
+    c.m6_dir = c.m6_target;
+    c.m6_dir_vel = 0.0f;
+  } else {
+    const float step = ProfileStep(0.0f, ang, &c.m6_dir_vel, F(0x44870000), F(0x44070000), F(0x44610000), dt, 0.0f,
+                                   nullptr);
+    const Vec3 t = c.m6_target, d = c.m6_dir;
+    float x = t.z * d.y - t.y * d.z;
+    float y = t.x * d.z - t.z * d.x;
+    float z = t.y * d.x - t.x * d.y;
+    Vec3 axis{x, y, z};
+    const float m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+    if (m > 0.0f) {
+      const float s = F(0x3f800000) / m;
+      y = s * y;
+      z = s * z;
+      x = s * x;
+      const float inv = F(0x3f800000) / sqrt_ss((y * y + x * x) + z * z);
+      axis = {inv * x, inv * y, inv * z};
+    }
+    c.m6_dir = Rotate(c.m6_dir, AxisAngle(axis, step * F(0x3c8efa35)));
+  }
+  c.m6_mat = g.mat;
+  if (c.m6_active) {
+    if (c.m6_e8 && !g.e8) {
+      c.m6_dir = c.m6_target;
+      c.m6_e8 = 0;
+    }
+  } else {
+    c.m6_e8 = c.m6_ea ? 0 : g.e8;
+  }
+}
+
+// 0xf71e50: side and sign springs, m6_scale.
+void Mode6_Side(FollowController& c, float dt) {
+  const float zero = 0.0f, one = F(0x3f800000);
+  if (c.m6_eb) {
+    c.m6_sign_vel = zero;
+    c.m6_side_w_vel = zero;
+    return;
+  }
+  float hz = c.m6_mat.r[2].z, hx = c.m6_mat.r[2].x;
+  const float m = fmax_sse(fmax_sse(fabs_bits(hz), zero), fabs_bits(hx));
+  if (m > zero) {
+    const float s = one / m;
+    hz = s * hz;
+    hx = s * hx;
+    const float inv = one / sqrt_ss(hz * hz + hx * hx);
+    hx = inv * hx;
+    hz = inv * hz;
+  }
+  c.m6_side_to = -(hz * c.m6_dir.z + hx * c.m6_dir.x);
+  const float dot = (c.m6_68.y * c.m6_74.y + c.m6_74.x * c.m6_68.x) + c.m6_68.z * c.m6_74.z;
+  const float thr = zero < c.m6_sign_to ? F(0x3c23d70a) : F(0xbc23d70a);
+  c.m6_sign_to = dot < thr ? one : F(0xbf800000);
+  if (c.m6_e8) {
+    c.m6_side_to = F(0xbf800000);
+    c.m6_sign_to = one;
+    c.m6_side_w = one;
+  } else if (c.m6_e9) {
+    c.m6_side_from = c.m6_sign_to * c.m6_sign < zero ? -c.m6_side : c.m6_side;
+    c.m6_sign = c.m6_sign_to;
+    c.m6_side_w = zero;
+  }
+  c.m6_side_w = SpringStep(c.m6_side_w, one, &c.m6_side_w_vel, F(0xbfeccccd), F(0xc1100000), F(0x42340000), dt);
+  c.m6_side = (c.m6_side_to - c.m6_side_from) * c.m6_side_w + c.m6_side_from;
+  c.m6_sign = ProfileStep(c.m6_sign, c.m6_sign_to, &c.m6_sign_vel, F(0x42480000), F(0x41900000), F(0x41a00000), dt,
+                          zero, nullptr);
+  if (!c.m6_active) {
+    c.m6_sign = c.m6_sign_to;
+    c.m6_side = c.m6_side_to;
+    c.m6_side_w = one;
+  }
+  c.m6_scale = c.m6_sign * c.m6_side;
+}
+
+// 0xf71640, modes 6 / 7 module (ctrl+0x4c0), active path.
+void Mode6_Update(FollowController& c, float dt, const Mode6Game& g) {
+  Mode6_Dir(c, dt, g);
+  Mode6_Side(c, dt);
+  CamBlock& b = c.mode_blocks[(0x2a8 - 0x170) / 0x34];
+  b = CamBlock_FromConfig(*g.cfg, g.cfg, 0.0f);
+  b.v[4] = c.m6_scale * b.v[4];
+  b.v[10] = c.m6_scale * b.v[10];
+  b.v[7] = c.m6_scale * b.v[7];
+  c.m6_e9 = c.m6_e8;
+  c.m6_active = 1;
+}
+
 }  // namespace
 
 CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, float t) {
@@ -427,7 +530,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   c.module = module_off(c.mode);
 
   bool idle = g.q1ac && !c.snap;
-  if ((!idle && other_module_mode(c.mode)) || c.mode == 6 || c.mode == 7) {
+  if (!idle && other_module_mode(c.mode)) {
     std::fprintf(stderr, "FollowController_Update: module of mode 0x%x not ported\n", c.mode);
     std::abort();
   }
@@ -450,8 +553,12 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   c.mf_idle = 1;
   c.m3_active = 0;
   c.m1a_active = 0;
-  c.m6_58c = one;
-  c.m6_active = 0;
+  if (c.mode == 6 || c.mode == 7) {
+    Mode6_Update(c, dt, g.m6);
+  } else {
+    c.m6_side_w = one;
+    c.m6_active = 0;
+  }
   if (c.mode == 0xf) {
     std::fprintf(stderr, "FollowController_Update: mode 0xf clock dt not ported\n");
     std::abort();

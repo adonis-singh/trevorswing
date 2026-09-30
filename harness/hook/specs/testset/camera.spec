@@ -473,3 +473,11 @@ hook m2_ab f7a9bf
 hook m2_vol f7cac0
   pre  regs
   post k @rcx+0xdd8 8
+# Mode 6 / 7 module 0xf71640 (0xf71740): module +0x68..+0x97 after the queries, the vf 0x80 matrix, and +0xe8 at
+# the end of 0xf71740.
+hook m6_q f71a69
+  pre  q rdi+0x68 0x30
+hook m6_mat f71c73
+  pre  m rax 0x40
+hook m6_end f71e30
+  pre  e8 rdi+0xe8 1
