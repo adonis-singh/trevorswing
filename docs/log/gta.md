@@ -37,6 +37,35 @@
   held by gta-re at 21:35-21:50.
 - Lock: none held by gta.
 
+## 2026-09-30 23:40: speech probe and free fall into swing (session voice1-20260930-230305)
+
+- speech_probe:
+  - GTA's audio stream was recorded (`speech_probe.wav`, sink-input found by the gta5 Wine prefix).
+  - The audio lags the plugin marks by 1.82 s: pulse's default ~2 s record fragment. The lag is fitted against
+    the speech flags (overlap 0.71), and `audio.py` now asks for 20 ms.
+  - Renders on Trevor: the pain-voice fall contexts play through PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE.
+    PLAY_PAIN 6/7 (falling, super falling) are silent on Trevor. STOP_CURRENT_PLAYING_SPEECH cuts at once.
+  - Native falls: the speech flag comes on one frame after GTA's ragdoll starts.
+    - 8 m and 15 m: at 0.2 s into the fall.
+    - 30 m, 60 m, 250 m heli bail, 400 m skydive: 0.25-0.33 s before impact.
+    - 4 m: a short line after landing, no ragdoll.
+  - Fingerprints did not separate the lines: one random variation per render, and wind in the falls. voice2
+    renders every candidate many times. Details in gta/NOTES.md "Trevor's voice".
+  - For gta-re: confirm the high-fall ragdoll condition (fall height or time to impact) and which pain-voice
+    context it plays, and whether landing stops the line.
+- fall_swing:
+  - legion_drop (31 m, RT 0.8 s in), legion_high (59 m, 1.6 s in), roof_jump (Legion roof at z 74.7, RT 0.65 s
+    after leaving it): all three `fall swing swing_release gta`, the swing 3 frames after the press (18 on the
+    roof: attach gates). No ragdoll from the press to the end.
+  - Speed continuous at the mode switch. The stand-in rope jerked at the attach (6.2 / 10.9 m/s in one frame)
+    and now catches over 0.3 s.
+  - heli_bail failed: with the parachute from the probe Trevor was skydiving, IS_PED_ON_FOOT false, entry
+    refused. Now accepted, and the skydive task is cleared at entry.
+  - Side-by-side against MSM2 high_swings (`fall_compare.py`): `fall_legion_drop.mp4`, `fall_legion_high.mp4`,
+    `fall_roof_jump.mp4`, `fall_speed.png`, `fall_compare.json`.
+- Host voice at that time used PLAY_PAIN (silent). Rewritten to the pain-voice contexts under the measured
+  conditions; voice2 checks it.
+
 ## 2026-09-30 22:25: handover and clips in game (sessions host3, host4)
 
 - `host3-20260930-215434` (demo_host):
