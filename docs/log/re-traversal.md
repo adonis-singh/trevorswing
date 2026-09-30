@@ -8,24 +8,16 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
 
 ## Handoff
 
-- port-abilities (2026-09-30 23:00):
-  - Verified with 0 mismatches (dev sessions tsground1/2, ground1): swing corner update/enter/exits
-    (`swing_corner.cpp`), slingshot charge/launch (`slingshot.cpp`), charge jump update/ready and launch
-    0x1135770 (`charge_jump.cpp`, 2 launches in tsground2), dive (`dive.cpp`: player dive 0x12d3750 /
-    0x12d3290, swing-fail dive TransitionAirDive 0x111c4e0, AirDive OnEnter 0x12bd2e0, CheckTransitions
-    0x12bd530; tsground2 15547 checks, 1 air dive taken). Session dive1 predates the SSM_RequestState hook
-    and tsground1 the dv_fall dumps; both are not replayable by the dive test.
-  - Half done: TransitionSwingCorner 0x111a870 port (`swing_corner.cpp`) replays up to the ray casts;
-    tsground2 had a wrong hit-position dump (`[rax]`, fixed to `rax` in e27da9a). Roll queries are now
-    recorded (callers 0x111a870) because action bindings alias slots (the input model cannot resolve them).
-    Needs dev session tsground3.
-  - Queued at 22:58 (one background job): `tsground3` (abilities_ground.pad), then `dives1` (dives.pad),
-    both with the four abilities specs + input_probe + ground_entry + pole_swing (logs
-    `data/scratch/port-abilities/rec7.log`, `rec6.log`). pole_swing.spec hooks SSM_RequestState with the
-    return address: a request with rdx = image + 0xb238be0 names the pole-swing requester.
-  - Next: run all four tests on tsground3/dives1 (list files in `data/scratch/port-abilities/`), fix, add
+- port-abilities (2026-09-30 23:55):
+  - Verified, 0 mismatches (see the 23:55 entry): swing corner entry 0x111a870 / update / enter / exits,
+    slingshot, charge jump update / ready / launch 0x1135770, swing-fail dive, player dive except its
+    diving branch. Sessions: dev/port-abilities-tsground2 and tsground3 (list files `ts2.list`, `ts3.list`
+    in `data/scratch/port-abilities/`).
+  - Queued (background job started 22:58, log `data/scratch/port-abilities/rec6.log`): `dives1`
+    (dives.pad) with the four abilities specs + input_probe + ground_entry + pole_swing.
+  - Next: run all four tests on dives1, fix, add
     `harness/testset/abilities_dives.json` if the player dive occurs; charged path tracker calls after
-    the request in 0x110f620 (0xf33110, 0xf332d0, 0xf32890, 0xf32d20, event 0x3ec7a17) are not ported.
+    the request in 0x110f620 belong to port-state (documented in `charge-jump.md`).
   - Web wings: `docs/re/abilities/web-wings.md` now documents 0x143fbe0 and every sub-step (annotated
     decompiles in `data/scratch/port-abilities/ww/`, annotator `data/scratch/port-abilities/annotate.py`).
   - Dev recording: `python3 tests/abilities/devrec.py record <name> <pad> <spec>... [--save S] [--video]`
