@@ -10,6 +10,7 @@ GTA V Enhanced 1.0.1158.13, story mode offline only, ScriptHookV 3889.0, headles
 cmake -S . -B gta/plugin/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake   # once
 cmake --build gta/plugin/build          # gta/plugin/build/TrevorSwing.asi (stub) + TrevorSwingCore.dll (logic)
 gta/plugin/tools/selftest.sh            # Linux side of the in-game `portcheck` (same msm2port bits expected)
+gta/plugin/tools/wintests.sh [list]     # port difftests built with mingw, run under Wine, compared with native
 
 # Lock: only one GTA instance on the machine; every workstream that runs GTA takes data/locks/gta5 first
 gta/harness/gtalock.py lock <workstream>   # fails (exit 1) if held; removes a stale lock (>45 min, no game)
@@ -31,7 +32,8 @@ python3 gta/harness/demo_raycast.py     # buildings, spawned car, live traffic
 python3 gta/harness/demo_swing.py --shots --timescale 0.35 [--ik]
 python3 gta/harness/demo_vehicles.py    # impulses, rope/attach to helicopter, rope to car
 python3 gta/harness/demo_peds.py        # ped reactions
-python3 gta/harness/demo_host.py        # host adapter: portcheck, pad injection, RT mode switch, traffic rays
+python3 gta/harness/demo_host.py        # host adapter: portcheck, pad injection, attachdb, RT mode switch, traffic rays
+python3 gta/harness/padsweep.py         # injected stick/trigger value vs what GTA reports (dead zone)
 python3 gta/harness/demo_crossgame.py [car ped truck heli shock wanted]   # docs/cross-game.md evidence
 python3 gta/harness/ipl_state.py        # IS_IPL_ACTIVE for the volumes IPL groups -> data/gta/ipl_state.json
 python3 gta/harness/swing_sim.py        # offline swing path search on data/gta/heights_legion.json
@@ -108,7 +110,7 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 | `swing [0\|1]` | arm/disarm the RT mode switch; host status (`active traversal state line anchor rt ... volumes vehicles`) |
 | `swing_enter [vx vy vz]`, `swing_drop e ox oy oz` | enter traversal now (optionally with a seed velocity / at an offset of entity e with its velocity) |
 | `pad off`, `pad rt= lt= lx= ly= rx= ry= buttons=A,B,..` | inject pad values through `SET_CONTROL_VALUE_NEXT_FRAME` every frame |
-| `padread` | the pad as the host reads it |
+| `padread` | the pad as the host reads it, plus unbound readings of lx, rx, rt |
 | `hostray x1 y1 z1 x2 y2 z2`, `gather x y z r` | the host World's ray (shape test + vehicle boxes) and volume gather |
 | `portcheck` | msm2port self-test with game MXCSR and GTA's; compare with `gta/plugin/tools/selftest.sh` |
 | `relpos e`, `road x y z`, `peds r` | player in e's frame + velocities; closest road node; peds within r |

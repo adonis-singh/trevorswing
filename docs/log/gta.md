@@ -2,19 +2,21 @@
 
 ## Handoff
 
-(updated 2026-09-30 19:50)
+(updated 2026-09-30 20:10)
 
-- Works: headless boot to Trevor downtown (~74 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, `GTA_OWNER`
+- Works: headless boot to Trevor downtown (~75 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, `GTA_OWNER`
   required by `gta.sh start` and `boot.py`); one-shot `gta/harness/session.py`; plugin built with CMake/mingw
   (`cmake/mingw.cmake`, `gta/plugin/CMakeLists.txt`, top-level `if(WIN32) add_subdirectory(gta/plugin)`), linking
-  `msm2port` (currently only `port/math`); host adapter `gta/plugin/src/msm2host/` compiled with a stand-in
-  traversal.
-- Not yet verified in game: host adapter, pad injection, portcheck, IPL query, cross-game cases. Scripts ready:
-  `session.py --owner gta ipl_state.py :: demo_host.py`, then `session.py --owner gta demo_crossgame.py`.
-- Lock: none held by gta (anim held it at 19:30-19:50).
-- Next: run the two sessions, fill `docs/cross-game.md` with the measured mechanisms, implement the rules found
-  necessary in the host (`msm2host/crossgame.cpp`), replace the stand-in piece by piece as `port/state`,
-  `port/swing`, `port/attach`, `port/camera` land (interface `msm2host/traversal.h`).
+  all of `msm2port`; host adapter `gta/plugin/src/msm2host/` with a stand-in traversal; volumes load in game
+  (10,547); MXCSR guard verified in game; `portcheck` bit-identical across Linux, mingw under Wine and GTA's MXCSR.
+- `gta/plugin/tools/wintests.sh [session-list]`: port difftests as Windows exes under Wine vs native, identical.
+- IPL state done: `data/gta/ipl_state.json`, note for volumes in the 19:45 entry below.
+- Not yet verified in game: pad stick curve (GTA dead zone on injected sticks, `padsweep.py`), RT mode switch,
+  attachdb, host rays on traffic, cross-game cases. Queued: `session.py --owner gta --name host padsweep.py ::
+  demo_crossgame.py :: demo_host.py` (retrying while gta-re holds the lock).
+- Next: fill `docs/cross-game.md` from the session, implement needed rules in `msm2host/crossgame.cpp`, invert the
+  stick dead zone in `input.cpp` if it is a plain rescale; replace the stand-in once the port has a hero-level
+  entry point (today: leaf functions only; attach lacks the input-state update).
 
 ## 2026-09-30 16:00 — Headless boot to story free roam as Trevor
 
