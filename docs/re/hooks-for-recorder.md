@@ -105,7 +105,10 @@ HeroStateSwingLocal fields (this = `rcx`), sizes in bytes:
 | +0x110 | 8 | HeroTransitionManager* | high |
 | +0x128 | 8 | HeroPointerCache* | high |
 | +0x140 | - | embedded SwingCollider | high |
-| +0x3a0, +0x3a8 | 8 | swing tuning config pointers | medium |
+| +0x398, +0x3a0, +0x3b0, +0x3b8 | 8 each | SwingMotion Turn / Speed / Gravity / AutoBreak params (HeroTraversalTracker +0x4a8/+0x480/+0x4e8/+0x548; `config.md`) | high |
+| +0x3a8 | 8 | active SwingDragItem (tracker +0x708) | high |
+| +0x46c | 4 | signed input strength (< 0 = pulling back) | medium |
+| +0x488 | 4 | engage blend 0..1 | high |
 | +0x404 | 12 | Vec3 hero position used by the swing sim (physics output = newPos - this) | high |
 | +0x490 | 48 | 3x4 transform of the object the web is attached to (moving attach points) | medium |
 | +0x4d0 | 48 | inverse of that rotation | medium |
@@ -113,13 +116,16 @@ HeroStateSwingLocal fields (this = `rcx`), sizes in bytes:
 | +0x510 | 12 | attach point in world space | medium |
 | +0x51c | 12 | swing pivot, world (pivot shift) | high |
 | +0x528 | 12 | swing pivot, attach-object local | high |
-| +0x590 | 4 | web line length | medium |
+| +0x590 | 4 | nominal line length (read by physics; writer not found) | medium |
 | +0x598 | 12 | Vec3 velocity (written at end of Physics) | high |
 | +0x5a4 | 12 | Vec3 previous-frame velocity | high |
-| +0x5bc | 12 | web line direction | high |
+| +0x5bc | 12 | unit arc-tangent direction (direction of travel along the arc, not the line) | high |
+| +0x5c8 | 12 | tangential velocity `|V·t|·t` | high |
 | +0x5f8 | 4 | blend weight used after physics | medium |
 | +0x634 | 4 | value sent as message field 0x5becae87 | medium |
-| +0x698 | 4 | swing mode/sub-state | low |
+| +0x604, +0x608 | 4 each | horizontal speed cap, cap at full stick | medium |
+| +0x64c, +0x654 | 4 each | arc angle, tilt angle (degrees) | medium |
+| +0x698 | 4 | swing mode: 0 downswing, 1 upswing, 2 pole loop, 3 past apex (meanings low, transitions medium) | medium |
 | +0x618 | 4 | release angle in degrees (written by ComputeRelease 0x1338830) | medium |
 | +0x624 | 4 | release jump gravity | medium |
 | +0x628 | 12 | release velocity handed to HeroStateSwingJump | medium |
@@ -137,13 +143,15 @@ pre  vel    rcx+0x598 12
 pre  pivot  rcx+0x51c 12
 pre  attach rcx+0x510 12
 pre  len    rcx+0x590 4
-pre  dir    rcx+0x5bc 12
+pre  tan    rcx+0x5bc 12
 pre  xform  [[rcx+0x10]] 64
 post pos    @rcx+0x404 12
 post vel    @rcx+0x598 12
 post pivot  @rcx+0x51c 12
 post len    @rcx+0x590 4
-post dir    @rcx+0x5bc 12
+post tan    @rcx+0x5bc 12
+post mode   @rcx+0x698 4
+post arc    @rcx+0x64c 4
 hook swing_physics 1334640
 post disp   @rdx 12
 post vel    @rcx+0x598 12
@@ -224,3 +232,18 @@ space through the `MoveInputLock` component (52 callers, including SwingPointHun
 0x5404c1eb/0x2303f17d). Neither `HeroInputDriver` nor `HeroButtonCache` registers a per-frame
 update, so the writer of the button cache is not yet found. Until it is, record input at the
 XInput level (the harness already does).
+
+## 6. Other traversal systems
+
+Full tables are in the system notes; the main hook points:
+
+| System | Hook | What to read | Notes file |
+|---|---|---|---|
+| Swing camera | 0xf74650 post (`rcx` = module, HeroCameraManager+0xc98) | FOV +0x1d4, pitch +0x2f4, offsets +0x124..+0x12c, +0x2b4/+0x25c/+0x218/+0x1fc, roll target +0x2c0, result block `*(m+0x30)` (13 floats) | swing-camera.md |
+| Final camera pose | 0x105a760 post | HeroCameraManager+0x1c0, row-major 4x4 | swing-camera.md |
+| Point launch | 0x13a5ae0 post (returns true on launch) | driver +0x318 exit dir, +0x324 stick, +0x328 power | webzip-pointlaunch.md |
+| Zip flight | 0x13a4b10 post | processor +0x424 speed, +0x428 drag, +0x480 phase | webzip-pointlaunch.md |
+| Web-zip motion | 0x1391b30 post | processor +0x188 velocity, +0x194 gravity | webzip-pointlaunch.md |
+| Web-zip exit | 0x1395cd0 post | `rdx` exit velocity, `r8` rise gravity, `r9` fall gravity | webzip-pointlaunch.md |
+| Any mover step | 0x35145b0 pre | `rdx` displacement, `r8` facing | webzip-pointlaunch.md |
+| Swing tuning values | once, any swing hook | HeroTraversalTracker (cache+0x250) +0x370..+0x738 (0x3c8 bytes): all swing config in one block | config.md |
