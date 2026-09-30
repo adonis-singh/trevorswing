@@ -2,14 +2,15 @@
 
 Generates, from GTA V Enhanced game files on disk, the static collision of downtown Los Santos and a
 first set of format-neutral attach-candidate features (ledge/roof edges, vertical corners, pole tops,
-building-tier boxes). This is the input for the generated MSM2-style attach volumes. All outputs contain
+building-tier boxes), and a first-pass (v0) generated swing-volume set in MSM2's `SwingVolumes` record
+layout (`assets/ATTACH_DATA.md`). All outputs contain
 game-derived data and go to `data/gta/` (gitignored). No game process is run.
 
 ## Commands
 
 ```sh
 volumes/setup.sh   # once: CodeWalker.Core at a pinned commit + Linux patch, build cwextract, Python venv
-volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders (about 2 min)
+volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders -> v0 volumes (about 2.5 min)
 ```
 
 `run.sh` steps, which can also be run on their own:
@@ -20,6 +21,7 @@ volumes/run.sh     # extract -> renders + landmark report -> features -> feature
 | Renders, heightmap, landmarks | `volumes/.venv/bin/python volumes/render.py` | `data/gta/renders/*.png`, `data/gta/renders/landmarks.json`, `data/gta/collision/heightmap_1m.npz` |
 | Features | `volumes/.venv/bin/python volumes/features.py` | `data/gta/features/{edges.npz,corners.npz,poles.json,boxes.json,summary.json}` |
 | Feature renders | `volumes/.venv/bin/python volumes/render_features.py` | `data/gta/renders/features_*.png` |
+| v0 swing volumes | `volumes/.venv/bin/python volumes/gen_volumes_v0.py` | `data/gta/volumes/gta_swing_volumes_v0{.npz,_stats.json}`, `data/gta/renders/volumes_v0_*_3d.png` |
 
 Extractor arguments: `<gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <min_prop_height>`.
 
@@ -125,6 +127,38 @@ excluded here (list of groups in `docs/log/volumes.md`).
 
 Round primitives (sphere/capsule/cylinder/disc) are excluded from edge/corner detection since their
 facets come from tessellation; boxes and triangles are used.
+
+### `data/gta/volumes/gta_swing_volumes_v0.npz` (MSM2 record layout, GTA world space)
+
+Same fields as MSM2's baked `SwingVolumes` records (`assets/ATTACH_DATA.md`, 116-byte record), one row per volume:
+
+| Array | Shape, dtype | Meaning |
+|---|---|---|
+| `transform` | (N,4,4) f4 | row-vector matrix: rows 0..2 = local X, Y, Z unit axes, row 3 = center |
+| `half_extents` | (N,3) f4 | half size along local X, Y, Z |
+| `center` | (N,3) f4 | = `transform[:,3,:3]` |
+| `radius` | (N,) f4 | `|half_extents|` |
+| `u0` | (N,) u4 | 1 (the common MSM2 value) |
+| `flags` | (N,) u4 | MSM2 flag bits: 0x02 AttachToInterior, 0x10 CustomLineAttach (0 = solid box) |
+| `kind`, `kind_names` | (N,) u1 | generator label: facade_panel, solid_box, pole_top, tree_top |
+| `source_index` | (N,) i4 | index into `boxes.json` (panels, solid boxes) or `poles.json` (cubes) |
+
+Generated from the features, following MSM2's conventions:
+
+- **facade_panel** (flags 0x02): one 0.4 m panel per side face of each `boxes.json` tier box, outer face
+  on the wall plane, local X along the face, local Y = world up, local +Z = outward normal, faces wider
+  than 43 m split evenly (MSM2 max about 43 m). A panel starts at the roof of a lower tier of the same
+  building that its face rises out of, else at street level.
+- **solid_box** (flags 0): tier boxes with max half extent <= 12 m (rooftop structures, spires, kiosks),
+  starting on the tier below.
+- **pole_top / tree_top** (flags 0x10): 1 m cubes centred on pole tops (prop poles and non-tree ybn
+  primitive poles) and tree-trunk tops (trunks >= 6 m).
+- Not generated yet: bridge/overpass slabs (flags 0x01) and canopy slabs.
+
+Axis mapping. GTA is z-up, MSM2 is y-up. Both are treated as right-handed, and the proper rotation
+`(x, y, z)_gta -> (x, z, -y)_msm2` maps GTA world into MSM2 world: apply it to each of the 4 transform
+rows (axes and center). Local axes are unchanged (local Y stays "up"), so `half_extents` and `flags`
+carry over as they are. MSM2's handedness is inferred from its data, not confirmed in code.
 
 ## Verification
 

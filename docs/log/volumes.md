@@ -80,3 +80,20 @@ Owner: GTA collision / attach-volume workstream. Code in `volumes/` (see `volume
 - Corners include facade detail (pilasters, fins, faceted round towers); needs prominence filtering once
   MSM2's volume format and corner markup (`SwingCornerMarkup`) are documented.
 - Boxes are heightmap-based: no overhangs, non-rectangular tiers only kept when fill >= 0.5.
+
+## 2026-09-30 v0 volumes in MSM2's SwingVolumes layout
+- `assets/ATTACH_DATA.md` (asset agent) now documents MSM2's baked volumes: 116-byte records (row-vector 4x4
+  transform, half extents, center, radius, u0, flags), 0.4 m facade panels with local +Z outward and local
+  Y up (flags AttachToInterior), solid boxes (flags 0), about 1 m cubes on trees and props (CustomLineAttach),
+  and bridge slabs (AttachToBottom). Midtown median is 112 volumes per 130 m tile.
+- `volumes/gen_volumes_v0.py` converts the features into that layout (GTA world space; axis mapping
+  `(x,y,z) -> (x,z,-y)` in the README). Added to `run.sh`. Output `data/gta/volumes/gta_swing_volumes_v0.npz`.
+- Counts: 8,205 facade panels, 505 solid boxes, 4,640 pole-top cubes, 1,489 tree-top cubes, **14,839 total**.
+  195 occupied 130 m tiles, median **71** per tile, max 193 (MSM2 Midtown median 112). The difference is mostly
+  heightmap tiers merging facade setbacks and no bridges or canopies yet.
+- Renders: `data/gta/renders/volumes_v0_core_3d.png` (520 m square around Maze Bank; towers are wrapped
+  tier by tier, with spire boxes on top, visually similar to `data/msm2/renders/attach_tile_i22_3d.png`),
+  `volumes_v0_milehigh_3d.png` (the construction site gives a messier wrap: panels on crane and scaffold
+  tiers, and some upper-tier panels begin mid-air because a lower tier is tested only at the face midpoint).
+- Open: bridges (flags 1), canopy slabs (17), per-face bottom height instead of midpoint test, flag-bit
+  and handedness confirmation from MSM2 code (RE agent).

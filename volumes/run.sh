@@ -12,3 +12,4 @@ cd "$HERE"
 .venv/bin/python render.py
 .venv/bin/python features.py
 .venv/bin/python render_features.py
+.venv/bin/python gen_volumes_v0.py
