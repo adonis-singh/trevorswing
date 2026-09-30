@@ -22,13 +22,17 @@ hook swing_motion 133b2b0
   pre  hc_a0  [[rcx+0x128]+0x50]+0xa0 16
   pre  hc_538 [[rcx+0x128]+0x50]+0x538 0x78
   pre  g279a63 img+0xc279a63 1
+  # HeroStateSwingAction message descriptor [+0xf8]: open-addressed field hash table (keys at [+0x10],
+  # values at [+0x18], capacity +0x24, value stride +0x2c) and per-field byte counts at +0x180/+0x1a0
+  pre  msgdesc [rcx+0xf8] 0x1c0
+  pre  msgkeys [[rcx+0xf8]+0x10] 0x100
+  pre  msgvals [[rcx+0xf8]+0x18] 0x100
   post pos    @rcx+0x404 12
   post vel    @rcx+0x598 12
   post pivot  @rcx+0x51c 12
   post len    @rcx+0x590 4
   post dir    @rcx+0x5bc 12
   post drv    @rcx 0x730
-  post xform  [[@rcx+0x10]] 64
   post f110   [@rcx+0x110]+0xa54 1
 # HeroStateSwing_RefreshAttach(processor, out): the processor before UpdateMotion changes it.
 hook swing_refresh_attach 132a8c0
@@ -81,9 +85,3 @@ hook swing_msg 1328ec0
   pre  msgf   rdx+0x10 0x400
   pre  msgm   rdx+0x410 0x28
   post ret    rax 1
-# HeroStateSwingAction message descriptor (driver +0xf8), read once per swing: field hash table (keys at
-# [+0x10], count +0x24, values [+0x18], stride +0x2c) and per-field bytes at +0x180/+0x1a0.
-hook HeroStateSwingLocal_OnEnter 132f260
-  pre  msgdesc [rcx+0xf8] 0x1c0
-  pre  msgkeys [[rcx+0xf8]+0x10] 0x200
-  pre  msgvals [[rcx+0xf8]+0x18] 0x800
