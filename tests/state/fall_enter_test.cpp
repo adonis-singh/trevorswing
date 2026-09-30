@@ -99,6 +99,7 @@ struct RecordedEnv final : FallEnterEnv {
   }
   WeaponD8Bytes& WeaponD8() override {
     if (!o.hasD8) fail("[cache+0xd8] not readable");
+    seen["branch: weapon +0xd8 path"]++;
     return o.d8;
   }
   uint32_t FrameValue() override { return __builtin_bit_cast(uint32_t, clk.frameValue); }
@@ -130,7 +131,9 @@ struct RecordedEnv final : FallEnterEnv {
     if (!k) return false;
     arg(k, (uint32_t)k->pre_regs().rdx, type, "type");
     arg(k, k->pre_regs().r8 & 0xff, cam1263, "r8b");
-    return (k->post_regs().rax & 0xff) != 0;
+    bool r = (k->post_regs().rax & 0xff) != 0;
+    seen[r ? "branch: fn_f3d150 true" : "branch: fn_f3d150 false"]++;
+    return r;
   }
   Vec3 MoverVelocity() override { return state::MoverVelocity(mover, true); }
   void CombatCameraJump() override {
@@ -148,10 +151,13 @@ struct RecordedEnv final : FallEnterEnv {
   }
 
   AirCombatMotionBytes* AirCombatMotion() override {
-    return Component(0xb215ce0, "cslot", 0x1ce0) ? &o.acm : nullptr;
+    bool has = Component(0xb215ce0, "cslot", 0x1ce0);
+    seen[has ? "branch: AirCombatMotion present" : "branch: no AirCombatMotion"]++;
+    return has ? &o.acm : nullptr;
   }
   uint8_t& CameraShakerF7c() override {
     if (!Component(0xb1f6f00, "dslot", 0x2f00)) fail("no HeroTraversalCameraShaker component");
+    seen["branch: dive"]++;
     return o.shaker[0x7c];
   }
   void Tm1136110() override {
