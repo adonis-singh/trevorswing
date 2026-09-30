@@ -1849,7 +1849,7 @@ hook fd_3678bf0 3678bf0
   callers 12eb300-12ec605
   pre  regs
 hook fn_29bd7b0 29bd7b0
-  callers 12d18a0-12d2273
+  callers 12d18a0-12d2d80
   pre  ret    rsp 8
   pre  regs
   post regs
