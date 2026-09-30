@@ -778,6 +778,8 @@ hook FallLocal_BatchA 12d4640
   pre  glead  img+0xb24710c 4
   pre  cam    [[[rcx]+0x128]+0x108]+0x1260 4
   pre  dodge  [[[rcx]+0x128]+0x168]+0x1d30 4
+  pre  h50    [[rcx]+0x128]+0x50 8
+  pre  mgr    [[rcx]+0x128]+0x180 0x10
   post drv    [@rcx] 0x3c0
   post cam    [[[@rcx]+0x128]+0x108]+0x1260 4
 hook HeroStateJumpLocal_Motion 12f0380
@@ -790,6 +792,7 @@ hook HeroStateJumpLocal_Motion 12f0380
   pre  tma28  [rcx+0x110]+0xa28 0x18
   pre  e38    [[rcx+0x110]+0x50]+0xe38 1
   pre  trk    [rcx+0x128]+0x250 8
+  pre  h50    [rcx+0x128]+0x50 8
   post drv    @rcx 0x3c0
   post glead  img+0xb24710c 4
   post tma28  [@rcx+0x110]+0xa28 0x18
@@ -873,6 +876,7 @@ hook fd_350d190 350d190
   pre  regs
   pre  v      rdx 12
   pre  stk    rsp 0x30
+  post regs
 hook fd_f308e0 f308e0
   callers 12f0380-12f0742
   pre  regs
@@ -885,6 +889,7 @@ hook fd_cfgctx 3256630
   callers 12eac20-12eb0dd
   pre  regs
   pre  stk    rsp 0x28
+  post regs
 hook fd_cfgf 3256e90
   callers 12eac20-12eb0dd
   pre  regs
@@ -902,9 +907,11 @@ hook fd_cfgwing 3256dd0
 hook fd_reswing 23aef30
   callers 12eac20-12eb0dd
   pre  ev     rcx+0x140 0x80
+  post regs
 hook fd_wingev 23dc930
   callers 12eac20-12eb0dd
   pre  ev     rcx+0x130 0x20
+  post regs
 hook fd_abilitylock 33cf2b0
   callers 12d39a0-12d3cbe
   pre  regs
@@ -912,6 +919,7 @@ hook fd_abilitylock 33cf2b0
 hook fd_1089220 1089220
   callers 12d39a0-12d3cbe
   pre  regs
+  post regs
 hook fd_1056720 1056720
   callers 12d39a0-12d3cbe
   pre  regs
@@ -919,6 +927,7 @@ hook fd_1056720 1056720
 hook fd_1056b90 1056b90
   callers 12d39a0-12d3cbe
   pre  regs
+  post regs
 hook fd_348aad0 348aad0
   callers 12d39a0-12d3cbe
   pre  regs
@@ -930,13 +939,16 @@ hook fd_1088d40 1088d40
   callers 12d39a0-12d3cbe
   pre  regs
   pre  dir    r9 12
+  post regs
 hook fd_3678bf0 3678bf0
   callers 12d39a0-12d3cbe
   pre  regs
+  post regs
 hook fd_msgset 3505730
   callers 12d39a0-12d3cbe 12f08d0-12f0ef1
   pre  regs
   pre  val    r8 16
+  post regs
 hook GetHeroSwingConfig 107dd00
   callers 12d50a0-12d5395
   post cfg    rax+0xf40 0x48
@@ -946,16 +958,20 @@ hook GetHeroTraversalConfig 107e070
 hook trk_momentum f2d8d0
   callers 12d50a0-12d5395
   pre  regs
+  post regs
 hook fd_focus 10f1ed0
   callers 12d50a0-12d5395
   pre  regs
+  post regs
 hook fd_slotted 10ece70
   callers 12d50a0-12d5395
   pre  regs
+  post regs
 hook fd_campitch 10616d0
   callers 12d4640-12d489e
   pre  regs
   pre  blk    rdx 0x38
+  post regs
 hook fd_3533c10 3533c10
   callers 12f08d0-12f0ef1
   pre  p      r8 12
@@ -1116,6 +1132,7 @@ hook anim_setvar 28cebc0
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook anim_getvar 28d2a10
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1125,22 +1142,27 @@ hook anim_setvari 28ce990
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook anim_setrate 28ce590
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook anim_restart 28cb150
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook anim_iflag 28db0d0
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook anim_iflag2 28daca0
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook anim_webline 0aac7a0
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1151,6 +1173,7 @@ hook fn_28ce660 28ce660
   callers 12d1540-12d2d80
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_28ce180 28ce180
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1160,18 +1183,22 @@ hook fn_28cc150 28cc150
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_28ceaf0 28ceaf0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_28f3b50 28f3b50
   callers 12d1540-12d2d80
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_28d7b40 28d7b40
   callers 12d1540-12d2d80
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_28cc1a0 28cc1a0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1182,6 +1209,7 @@ hook fn_28cae60 28cae60
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_3257000 3257000
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1204,6 +1232,7 @@ hook fn_3256630 3256630
   pre  regs
   pre  stk    rsp+0x20 8
   pre  ent    r8 0x404
+  post regs
 hook fn_3256e90 3256e90
   callers 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1219,14 +1248,17 @@ hook fn_20ed710 20ed710
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  ev     rcx 0x170
+  post regs
 hook fn_39a2bd0 39a2bd0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  ev     rcx 0x170
+  post regs
 hook fn_20ed2f0 20ed2f0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  ev     rcx 0x170
+  post regs
 hook fn_2a3eea0 2a3eea0
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1250,18 +1282,24 @@ hook fn_faa920 faa920
   post regs
 hook fn_f2fcd0 f2fcd0
   pre  ret    rsp 8
+  post regs
 hook fn_f2fcb0 f2fcb0
   pre  ret    rsp 8
+  post regs
 hook fn_f2fcc0 f2fcc0
   pre  ret    rsp 8
+  post regs
 hook fn_f30f70 f30f70
   pre  ret    rsp 8
+  post regs
 hook fn_f37b80 f37b80
   pre  ret    rsp 8
+  post regs
 hook zip_trk_329f0 f329f0
   callers 12d1540-12d2d80
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_f2fda0 f2fda0
   callers 12d1540-12d2d80
   pre  ret    rsp 8
@@ -1272,15 +1310,18 @@ hook fn_2d38870 2d38870
   pre  ret    rsp 8
   pre  regs
   pre  stk    rsp+0x20 0x18
+  post regs
 hook fn_2d38590 2d38590
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
   pre  stk    rsp+0x20 0x10
+  post regs
 hook fn_b9ff30 b9ff30
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_35139d0 35139d0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1290,6 +1331,7 @@ hook fn_3533ce0 3533ce0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_3533ae0 3533ae0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1301,14 +1343,17 @@ hook fn_10ebbc0 10ebbc0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_10ebec0 10ebec0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_ab5290 ab5290
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_f3c960 f3c960
   callers 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1380,6 +1425,7 @@ hook fn_29d8ab0 29d8ab0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_3674a80 3674a80
   callers 12dfb20-12dfb58
   pre  ret    rsp 8
@@ -1394,11 +1440,14 @@ hook fn_29ba570 29ba570
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_10b4640 10b4640
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
 hook fn_105c6b0 105c6b0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  post regs
