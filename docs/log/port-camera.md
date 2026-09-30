@@ -2,7 +2,7 @@
 
 ## Handoff
 
-State (2026-09-30, 23:00). Per-frame camera pipeline and where each piece stands.
+State (2026-09-30, 23:20). Per-frame camera pipeline and where each piece stands.
 
 1. SwingCam::Update 0xf74650 (FollowController+0x8f0) fills the mode 8 camera block. Ported: update, FOV,
    X (incl. wingsuit glide 0xf763c8 branch, hook swx_glide), Y, Z, pitch, roll (incl. wingsuit glide branch),
@@ -29,14 +29,15 @@ Old test set (data/recordings/testset, 19:54 spec, lacks most camera hooks): cam
 aborts; all its mismatches are calls counted as unported for missing hooks (4657 airborne base calls,
 566 glide X / roll calls). The other tests report "no ... hooks in this session" there.
 
-Test set: the harness started re-recording at 22:34 (data/recordings/testset.new/union.spec) with the
-current camera.spec (all hooks incl. m2_*, m6_*, pv_e18, swx_glide). Do not edit camera.spec while it
-runs. When it is done, run every camera test on it (default session list tests/testset.txt).
-The mode 3 hooks m3_ok (0xf7b830) / m3_pos (0xf7b86f) are only in data/tools/camera_dev.spec: move them
-into camera.spec after the run. Queued at 22:55: dev/camera-dev8 (peter_tower, high_swings.pad, starts on
-a wall) with camera_dev.spec, to check modes 2 / 3.
+Test set: the run of 22:34 failed (abilities_ground, another workstream's session); the harness loop
+(`record_testset.py --loop`) started a new run at 22:58 (data/recordings/testset.new) with every camera hook
+except m3_ok / m3_pos, which were committed to camera.spec at 23:20 and go into the next run. When it is
+done, run every camera test on it (default session list tests/testset.txt).
+dev8 (peter_tower, high_swings.pad, 3483 frames): every camera test 0 mismatches, no wall crawl / perch.
+Queued: dev/camera-dev9 (peter_tower, peter_zip_wings.pad) with camera_dev.spec, to check modes 2 / 3,
+pivot 5 and the glide branches (log /tmp/camrec-dev9.log).
 
-Lock: port-camera is queued for dev8 (data/tools/camrec.sh, log /tmp/camrec-dev8.log).
+Lock: port-camera is queued for dev9 (data/tools/camrec.sh).
 
 Next steps:
 1. Run all camera tests on the new test set; fix mismatches; port whatever aborts there.
@@ -158,3 +159,9 @@ It compares the whole mover (0x3d8 bytes) after the call.
   selection, wingsuit glide X / roll. dev6 (1998 frames): all tests 0 mismatches except the calls without
   hooks recorded later. dev7 (1976 frames): every camera test 0 mismatches (see Handoff). Tests fail fast
   with the hook name when a nested call that the ported path needs is missing (`Hook::need`).
+- 23:20: ported mode 3 0xf7b800 and the mover recenter 0x3347250 (ForceLookSettings rates). dev8
+  (peter_tower, high_swings.pad, 3483 frames, Peter): every camera test 0 mismatches (113 mode 6 calls; no
+  wall crawl or perch happened). Recenter hook in the dev spec: returned false on all 7457 frames of
+  dev6-dev8, so the recenter port is untested. m3_ok / m3_pos moved into camera.spec (ab51ad4). The test
+  set run of 22:34 failed (abilities_ground: no SwingCorner); the harness loop restarted it at 22:58 with
+  the camera hooks except m3_*. Queued dev9 (peter_zip_wings.pad: wall crawl, perch, beams, wingsuit).
