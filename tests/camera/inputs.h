@@ -398,8 +398,9 @@ struct SwingInputs {
 struct PivotInputs {
   const ts::Recording& rec;
   Hook pin{rec, "fc_f790_in"}, cam2{rec, "pv_cam2"}, cam1{rec, "pv_cam1"}, comp{rec, "pv_comp"};
-  Hook xin{rec, "pv_xf_in"}, xf{rec, "pv_xf"};
+  Hook xin{rec, "pv_xf_in"}, xf{rec, "pv_xf"}, e18{rec, "pv_e18"}, pcam{rec, "fc_pivot_m"};
   bool present = rec.hook_by_name("pv_cam1") != nullptr;
+  bool e18_present = rec.hook_by_name("pv_e18") != nullptr;
 
   // Fills g for the call (pre controller ctrl); returns the reason when it cannot run, else "".
   std::string build(const ts::Call& c, const FollowController& ctrl, PivotGame& g) const {
@@ -408,7 +409,12 @@ struct PivotInputs {
     g.q = load<Quat>(k->pre_dump("q"));
     g.target = load<Vec3>(k->pre_dump("tgt"));
     int32_t pm = ctrl.pivot_mode;
-    if (pm == 5) return "pivot mode 5";
+    if (pm == 5) {
+      if (!e18_present) return "pivot mode 5 without pv_e18";
+      g.e18_xf = load<Vec3>(e18.in(rec, c)->pre_dump("r"));
+      g.out_cam = load<Mat4>(pcam.in(rec, c)->pre_dump("m"));
+      return "";
+    }
     if (pm != 1 && pm != 2) return "";
     if (!present) return "pivot mode " + std::to_string(pm) + " without pivot hooks";
     if (const ts::Call* m = (pm == 2 ? cam2 : cam1).in(rec, c)) g.cam = load<Mat4>(m->pre_dump("m"));

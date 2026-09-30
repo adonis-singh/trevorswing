@@ -481,3 +481,6 @@ hook m6_mat f71c73
   pre  m rax 0x40
 hook m6_end f71e30
   pre  e8 rdi+0xe8 1
+# 0xf7f790 pivot mode 5: 0x3533c10 result for ctrl+0xe18.
+hook pv_e18 f7fcd6
+  pre  r rax 12

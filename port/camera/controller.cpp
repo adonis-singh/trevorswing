@@ -161,8 +161,8 @@ void FollowController_PivotVec(FollowController& c, float dt, bool snap, const P
                          (x * inv.r[0].z + y * inv.r[1].z) + z * inv.r[2].z};
     }
   } else if (pm == 5) {
-    std::fprintf(stderr, "FollowController_PivotVec: pivot mode 5 (0xf7fcb5) not ported\n");
-    std::abort();
+    c.pivot_e18 = g.e18_xf;
+    c.pivot_vec = FollowController_Pivot(c, g.out_cam);
   } else if (pm == 3) {
     c.pivot_vec = Rotate(c.pivot_vec, snap ? Quat{zero, zero, zero, one} : g.q);
   }
@@ -187,9 +187,13 @@ Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam) {
       float h = c.out.v[1];
       return Vec3{h * v.x, h * v.y, h * v.z};
     }
-    case 5:
-      std::fprintf(stderr, "FollowController_Pivot: mode 5 not ported\n");
-      std::abort();
+    case 5: {
+      Mat3 inv = Inverse(Mat3{{Vec3{cam.r[0].x, cam.r[0].y, cam.r[0].z}, Vec3{cam.r[1].x, cam.r[1].y, cam.r[1].z},
+                               Vec3{cam.r[2].x, cam.r[2].y, cam.r[2].z}}});
+      const float x = c.pivot_e18.x - cam.r[3].x, y = c.pivot_e18.y - cam.r[3].y, z = c.pivot_e18.z - cam.r[3].z;
+      return Vec3{(y * inv.r[1].x + x * inv.r[0].x) + z * inv.r[2].x, (y * inv.r[1].y + x * inv.r[0].y) + z * inv.r[2].y,
+                  (y * inv.r[1].z + x * inv.r[0].z) + z * inv.r[2].z};
+    }
     case 6: {
       Mat3 inv = Inverse(Mat3{{Vec3{cam.r[0].x, cam.r[0].y, cam.r[0].z}, Vec3{cam.r[1].x, cam.r[1].y, cam.r[1].z},
                                Vec3{cam.r[2].x, cam.r[2].y, cam.r[2].z}}});

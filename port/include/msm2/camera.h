@@ -342,6 +342,8 @@ struct PivotGame {
   Vec3 comp_pos, comp_a, comp_b;  // pivot mode 1 with pivot_from_follow: component +0x2d4, +0x3c4, +0x304
   bool xform_live = false;        // pivot mode 1: 0x3533c10 of pivot_from finds its transform object;
   Vec3 xform;                     // then pivot_from = its vf 0x50 result (replayed)
+  Vec3 e18_xf;                    // pivot mode 5: 0x3533c10(0x35139d0(component), pivot_e18)
+  Mat4 out_cam;                   // pivot mode 5: vf 0x120 matrix read by 0xf7c1c0
 };
 // 0xf7f790. Mode 0: pivot_vec = RotateToward(Norm(Rotate(pivot_vec, q)), target), or target when snap /
 // pivot_reset. Modes 1 / 2: pivot_w springs to 1 and blends pivot_vec from pivot_from to a target pivot
