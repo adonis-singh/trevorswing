@@ -554,3 +554,43 @@ Derived only (a host never writes them): the whole transition data except `vel`,
 +0x144/+0x150, +0x248, +0x250, +0x2e1, +0x2f0, +0x2f8, +0x300, +0x308, +0x380, +0x384, +0x388, +0x36d and
 the rest of the 0x3c0 bytes; camera manager +0x80/+0x84 (3, 2), +0x1258/+0x1263; HeroWeaponManager +0x744
 or `[cache+0xd8]` +0x878/+0x880; globals 0xb247100..0xb24710c (zeroed for type 0xb with +0x358 == 0x3e).
+
+## Swing entry velocity: InitVelocity 0x13371b0
+
+Port `port/state/swing_init_vel.cpp` (`SwingInitVelocity`), test `state_init_vel`; `state_swing_enter` calls
+the port. HeroStateSwingLocal::OnEnter 0x132f260 calls it right after Swing_UpdateInputAndConfig (stick
+direction +0x454, stick magnitude +0x460, camera matrix +0x414) and before the flag-2 override and
+Swing_TangentVel. It writes driver +0x598 (velocity), +0x5f8 (entry blend) and +0x729 (stick reversed).
+
+1. `v` = mover velocity, MoverStandard vf16 0x350f0e0 with excludePlatform = 1
+   ((position - previous position - platform displacement) / dt). 0xf489c0 replaces `v` with SwingPointHunter
+   +0xfa78 when hunter +0xfa84 is set.
+2. `speed` = horizontal length of `v` (LenXZ, scaled by max(|z|, 0, |x|)).
+3. `camDir` = normalised (camera row 2 x, 0, camera row 2 z) (+0x434, +0x43c). `dir` = normalised (v.x, 0,
+   v.z) when `speed >= 0.001`, else `camDir`.
+4. `st` = 0xf415c0 StickTurnDirection(camDir, dir, stick +0x454, &+0x729): the stick direction compared
+   with `mid` = Slerp(camDir, dir, Sat(angle(camDir, dir) * 6/pi - 1)) (camDir while they are up to 30
+   degrees apart, dir from 60). Up to 90 degrees from `mid`, `st` = stick. Between 90 and 135 degrees the stick is projected onto the plane perpendicular to `mid`; at 135 degrees or more +0x729 = 1 and
+   `st` = Slerp(stick, -mid, Sat((a - 135) * 0.0285714) * 0.65 + 0.35).
+5. Weights: `turn = Sat(angle(dir, st) * 6/pi - 2/3)` (0 up to 20 degrees, 1 from 50), `slow = 1 - Sat((speed -
+   10) * 0.04)` (1 up to 10 m/s, 0 from 35 m/s), `stickW = Sat((stickMag - 0.1) * 3.3333333)`.
+6. `w` = `k + (1 - k) * hunter +0xfb84` with `k = turn * slow * stickW` when +0x729 is 0. When +0x729 is 1:
+   `w = 1` and `speed = min(speed, 6)`.
+7. +0x598 = `speed * Slerp(dir, st, w)` + (0, v.y, 0). +0x5f8 = 1 when `w < 0.0001`, else 0.
+
+After it, OnEnter replaces +0x598 with the transition data direction when data flag 2 is set (SwingParams
++0x30; the air CheckTransitions and TransitionSwing never set it) and +0x5f8 with data +0x78 when flag 4 is
+set.
+
+How the entry depends on the Fall velocity at the handover. The only hero-motion input is the mover
+velocity of the frame the swing starts, which is the Fall state's velocity (a host writes it as the mover
+velocity, see "What a host must write"):
+
+- The vertical component is carried over unchanged: +0x598.y = Fall v.y.
+- The horizontal speed is kept (capped at 6 m/s when the stick points back, +0x729 = 1).
+- The horizontal direction is the Fall direction turned toward the stick-derived direction `st` by `w`. With
+  the stick near the travel direction (up to 20 degrees off), or the stick released (magnitude <= 0.1),
+  or `speed >= 35`, `k` = 0 and `w` equals the hunter's camera-turn blend +0xfb84, which is 0 unless the
+  camera is turning. Then `w` < 0.0001, +0x598 is exactly the Fall velocity and +0x5f8 = 1.
+- +0x5f8 = 1 means no entry blend: UpdateMotion step 6 (which blends toward the mover velocity while +0x5f8
+  < 1) does nothing. +0x5f8 = 0 (w >= 0.0001: a turned stick, a camera turn, or +0x729) starts that blend.
