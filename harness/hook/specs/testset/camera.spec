@@ -490,3 +490,9 @@ hook swx_glide f763c8
   pre  v rax+0x530 12
   pre  t rax+0x560 4
   pre  s rax+0x770 8
+# Mode 3 (WallPerch) module 0xf7b800: m3_ok fires when the activation query succeeds (component +0x68 == 0);
+# m3_pos is the 0x35365e0 result passed to the up volume request.
+hook m3_ok f7b830
+  pre  regs
+hook m3_pos f7b86f
+  pre  p rsp+0x20 12
