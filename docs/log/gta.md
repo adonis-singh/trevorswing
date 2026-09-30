@@ -38,6 +38,26 @@
   held by gta-re at 21:35-21:50.
 - Lock: none held by gta.
 
+## 2026-10-01 01:05: voice5 passes; impulse rule rework (sessions voice5-20260930-235257, cal3-20260930-235621, cal4-20261001-000034)
+
+- voice5 (fall_swing :: demo_host, rc 0):
+  - fall_swing: all five traversal runs swing 2-3 frames after the press (roof_jump 18), 0 ragdoll frames.
+    legion_short: HIGH_FALL cut by the web attach on frame 41, nothing after (the pain-audio block works).
+    gta_drop_45m: GTA's own impact ragdoll at 6.94 m and its line the next frame.
+  - `fall_voice.py` writes `fall_voice.json` and `speech_clips/<run>_<frame>.wav` (10 clips).
+  - `fall_compare.py`: `fall_<run>.mp4` side by side with MSM2 high_swings Fall->Swing, `fall_speed.png`,
+    `fall_compare.json`. Press to swing: MSM2 2 frames, GTA 2-3 (roof 18). Largest per-frame speed change at the
+    attach: MSM2 0.50 m/s, GTA 0.82-1.37 m/s.
+  - demo_host: all checks pass. jump->swing 0.250 s at 2.70 m; the full air sequence; phase error 0.00000 over 250
+    frames (against last frame's swing time); 11 clips played; traffic rays 10/10.
+- cal3: the "wait for the whole loss" rule never fired (0 impulses in 10 runs): the traversal keeps pressing into
+  the Mule and loses speed every frame.
+- cal4 (J = the loss of the first two frames): J 505-970 kg m/s, and the peak no longer follows J (5:0.7:3:0.3:
+  J 505 -> 0.491 m/s, J 971 -> 0.481). Rule peaks 0.21-0.66 m/s against native 0.84-0.98.
+- Rule now: on the first frame the ped loses 1 m/s, J = 80 kg x (last commanded velocity . lost direction),
+  applied at once to the vehicle the ped touches or is within 0.6 m of (box gap). No dependence on when GTA
+  reports the touch. cal5 queued.
+
 ## 2026-10-01 00:30: voice4 and cal2; attach-cut restart, jolt J clusters (sessions voice4-20260930-234458, cal2-20260930-234204)
 
 - voice4 fall_swing (build with the hold lead, fall-task clear, rope contact):
