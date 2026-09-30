@@ -54,6 +54,8 @@ def panel(ax, sc, center, eye_off, vols, title):
     project.eye = eye
     ax.imshow(img, cmap="gray", vmin=0, vmax=1)
     rm.draw_volumes(ax, vols, project, depth)
+    ax.set_xlim(0, img.shape[1])
+    ax.set_ylim(img.shape[0], 0)
     for f, c in rm.FLAG_COLORS.items():
         ax.plot([], [], color=c, label=f"flags {f} ({sum(v['flags'] == f for v in vols)})")
     ax.legend(loc="upper right", fontsize=9)
