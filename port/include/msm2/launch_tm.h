@@ -29,10 +29,12 @@ static_assert(sizeof(TmFields) == 0x350 && offsetof(TmFields, F7c0) == 0xe0 && o
               offsetof(TmFields, F7ff) == 0x11f && offsetof(TmFields, LastFrame) == 0x348 &&
               offsetof(TmFields, Vel) == 0xc8 && offsetof(TmFields, F801) == 0x121);
 
-// HeroPerchTargeting target record (0x10c0f10 result, targeting+0x68).
-struct PerchRecord {  // 0x140
-  uint32_t Type;  // 0x10: none, 0x14: perch
-  uint8_t pad04[0x54];
+// HeroPerchTargeting candidate / target record (0x10c0f10 result, targeting+0x68).
+struct PerchRecord {  // 0x130
+  uint32_t Type;           // 0x10: none, 0x14: perch
+  uint32_t Sweeps[16];     // +0x4 collision query handles
+  uint8_t SweepFlags[16];  // +0x44 per sweep: 1 other hit allowed, 2 other hit seen, 4 hit required, 8 kind 0x40 forbidden
+  uint32_t AimSweep;       // +0x54 sweep whose hit scales the score
   uint8_t LedgeData[0x34];  // +0x58 ScaledAnimToLedge source (0x12189b0)
   EntHandle Handle;         // +0x8c target entity
   float Dist94;             // +0x94 -> transition data +0x58
@@ -40,12 +42,18 @@ struct PerchRecord {  // 0x140
   uint32_t Id;  // +0x9c
   uint8_t padA0[0x24];
   Vec3 Target;  // +0xc4
-  uint8_t padD0[0x57];
-  uint8_t NoAnim;  // +0x127
-  uint8_t pad128[0x18];
+  uint8_t padD0[0x48];
+  float Score;  // +0x118
+  uint8_t pad11c[7];
+  uint8_t Selected;  // +0x123, meaningful in targeting+0x68 only (targeting+0x18b: a target is set)
+  uint8_t pad124[3];
+  uint8_t NoAnim;  // +0x127, set when a sweep hit another entity
+  uint8_t Valid;   // +0x128
+  uint8_t pad129[7];
 };
-static_assert(sizeof(PerchRecord) == 0x140 && offsetof(PerchRecord, Handle) == 0x8c && offsetof(PerchRecord, Id) == 0x9c &&
-              offsetof(PerchRecord, Target) == 0xc4 && offsetof(PerchRecord, NoAnim) == 0x127);
+static_assert(sizeof(PerchRecord) == 0x130 && offsetof(PerchRecord, Handle) == 0x8c && offsetof(PerchRecord, Id) == 0x9c &&
+              offsetof(PerchRecord, Target) == 0xc4 && offsetof(PerchRecord, NoAnim) == 0x127 &&
+              offsetof(PerchRecord, AimSweep) == 0x54 && offsetof(PerchRecord, Score) == 0x118);
 
 // LedgePath entity component (the launch point markup).
 struct LedgePathComponent {  // first 0x90 bytes

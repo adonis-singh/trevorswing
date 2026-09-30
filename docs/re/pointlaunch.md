@@ -277,8 +277,26 @@ wall launches facing down or `+0x83` bit 0.
 
 Scoring configs (reflection): `ZipToPerchScoringPriorityCommonData`, `ZipToPerchScoringPriorityMode`
 (AngleUp/Down/Side, Range*, Weight*), `ZipToPerchSharedConfig` (SharedHeroConfig `+0x90`),
-`ZipToPerchSetup`. HeroPerchTargeting scoring (`IssueZipToPerchCollision 0x10c0f70`, `0x10c4190`) is not
-ported; the test replays its record.
+`ZipToPerchSetup`. HeroPerchTargeting scoring is not ported; the TM test replays its record.
+
+**HeroPerchTargeting call map** (T = targeting, `TM+0x658 -> +0x248`; asm in `data/re/scratch/`). One
+frame issues collision sweeps, the next resolves them:
+- Issue 0x10c5900 (also 0x10be550): collision filter (0x2bcdee0, 0x2bce000, 0x2bd6cd0 with processor
+  `+0x3bc`, 0x2bd6bc0 hero), cone 0x1457040 (-1, or 0.55 when `[T+0xf28]+0x1e3/+0x1e4`), then
+  - gather 0x10bfbd0 (287 lines): candidates into the ranked list `T+0x198` (records `T+0x1e8`, 10 x
+    0x130, count `T+0xdc8`). Uses LedgePath components (0xb1f8b70), 0x10c2ca0 (408), 0x10c3490 (599),
+    0x10c0970 (296), 0x10becc0 (208), 0x10c1fe0 (211), list insert 0x1458500 (189);
+  - IssueZipToPerchCollision 0x10c0f70 (750): for the first min(count, 8) records, target point
+    `+0xc4` (+0.85 up), CustomPointLaunch (0xb1f88f0) / 0xb1f8d50 components of entity `+0x9c`, aim
+    samples 0x10bf850 (145, twice), 0x10c1e40 (86), list helpers 0x1457130/0x1457440/0x1457590/0x14578a0,
+    Coll_IssueSweep 0x2c00900; `T+0xfb4` = frame.
+- Resolve 0x10c59e0 (also 0x10be6c0): 0x10c4190 (191): when `T+0xfb4` is set and not this frame,
+  copies up to 8 records out of the list (0x14582a0, 152), scales each record's score `+0x118` by
+  `(0.75 + 0.25 * s * sqrt(s))`, s = Sat((dXZ - 2) * 0.5) with dXZ the XZ distance from the sweep hit
+  (Coll_GetResult 0x2beea10, CollResult_HitPosition 0x2bf1a40) to the record `+0xc4`, and copies the
+  best record (score > -1e30) to `T+0x68`, `T+0x18b = T+0xfb9 =` found; then 0x10c5520 (190), clears
+  `T+0x1e8..+0xdc7` and `T+0xdc8`. 0x10c0f10 = resolve + `T+0x18b ? T+0x68 : null`.
+Porting it bit-exact is about 3800 asm lines plus replaying the entity searches and sweep results.
 
 ## 7. Launch points in level data
 
