@@ -289,3 +289,18 @@ f310d0	Tracker_AimAssistActive	(tracker, b): +0x770 & 0x18, or 1e-4 < +0x314/+0x
 f3c610	Hero_GetJumpConfig	(actor, jump type) -> config row (+0x10 full-speed horizontal speed)
 f2fd50	Tracker_F154	tracker +0x154
 1136110	TM_ClearDiveState	tm+0xa0 = 0, +0x803 bit 2 cleared, +0xae6/+0xaec/+0xaf8/+0xb00 cleared
+28c6230	AnimGraph_Init	graph ctor; graph+0x68 = 1.0 default request blend scale (docs/re/anim.md)
+28c7080	AnimGraph_Request	(graph, u32* out, class hash, 0, f32 blend, 0); blend < 0 -> graph+0x68
+28cff60	AnimGraph_BlendTime	blend-in T from class times / previous transition table
+28d7da0	AnimClass_FindTransition	binary search {u32 hash, f32 secs} at prev+0x40
+28d8ef0	AnimInstance_Init	class words 14..17 -> instance +0x41c..+0x428
+28dab40	AnimInstance_BlendIn	(instance, f32 secs)
+28daba0	AnimInstance_BlendOut	(instance, f32 secs, 1)
+28d75c0	AnimNode_Dispatch	node type -> handler
+291f940	AnimCmd_EmitBlend	blend command (type 3), mode at +0xc
+2923030	AnimCmd_Print	debug printer of the command tree
+2921c50	AnimOps_Run	0x58-byte op program, 15 op types
+2930ce0	AnimOp_Lerp	op 5 nlerp
+2931f50	AnimOp_LerpB	op 7 nlerp (same code as op 5)
+292fa70	AnimOp_Additive	op 6: q = nlerp(qa, qb*qa, w), t = ta + w tb
+2933120	AnimOp_Difference	op 8

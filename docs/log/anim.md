@@ -21,11 +21,16 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
   remove the anim1-only heuristics and `lineAfter` in the test, add the SetVar table test, check
   `atab + (proc+0x108 & 0xfffff) * 0xc0 == actor` (phase time source flag 8 assumed to be the hero's clock).
 - Not yet: the other drivers (jump 12db620/12dd330, fall 12d18a0, land 1300360/1301140/1301740, zip launch
-  139caf0, web zip 1393a70/11618c0, dive 12bcf10/12bd0d0) need hooks + sessions; part 2 and part 3.
-- Part 2: `anim/animset_nodes.py <hero> --parse <Class>` decodes class node trees (clip, BiBlend, 1-D blend,
-  type 10) and variable bindings. Web_Swing_RH_A = wiggle + (main + ((bend + twist) + lean)), additive op kernel
-  0x292fa70: q = nlerp(base, delta * base, w). Next: write docs/anim.md section 5, bake variants.
-- Part 3: body origin + web arm IK spec in docs/anim.md section 7 (not yet checked in game).
+  139caf0, web zip 1393a70/11618c0, dive 12bcf10/12bd0d0) need hooks + sessions.
+- Part 2 done (docs/anim.md section 5, docs/re/anim.md): `anim/animset_nodes.py <hero> --parse <Class>` /
+  `--group <Group>` decode node trees, variable bindings, transitions and clip groups. Web_Swing_RH_A per joint
+  q = W * mirror(L) * T * B * M (additive kernel 0x292fa70: q = nlerp(qa, qb * qa, w)). `anim/bake_swing.py`
+  bakes `trevorswing@swingvar` (30 clips), `@intro` (85), `@flop` (40) into `data/anim/ycd/`; not yet in game.
+- Fall-to-swing handover: docs/anim.md section 8 (blend rule 8.1, entry sequence and trees 8.2, host needs
+  8.3). Waiting for anim2 swing_dive for the recorded blend-in seconds.
+- Part 3: body origin + web arm IK spec in docs/anim.md section 7 (not yet checked in game). GTA session
+  pending (gta5 lock held by gta-re at 22:50): install the pack with swingvar/intro/flop, play variants,
+  `SET_IK_TARGET` check, screenshots.
 - Tools: `anim/tools/symx.py <start> <end> --reg rcx=p --take rva=1` symbolic executor for float code paths.
 
 Earlier (clips route, done):
@@ -40,6 +45,21 @@ Earlier (clips route, done):
 - Session recipe: `python3 gta/harness/gtalock.py lock anim; export GTA_OWNER=anim;
   python3 anim/pack.py install data/anim/ycd/*.ycd; python3 gta/harness/boot.py; ...;
   gta/harness/gta.sh stop; python3 anim/pack.py remove; python3 gta/harness/gtalock.py unlock`.
+
+## 2026-09-30 22:55 — Blend tree decoded, variants baked, fall-to-swing spec
+
+- Node blob format (types 1/2/5/10, variable table, transitions, clip groups) and the op kernels (lerp ops 5/7,
+  additive op 6 0x292fa70, difference op 8) documented in docs/anim.md section 5 and docs/re/anim.md.
+- Web_Swing_RH_A: Node 55 = Additive(Node 23, wiggle); Node 23 = Additive(main @ Swing_Time, Additive(Additive(bend,
+  twist), Mirror(lean))). LH_A = Mirror(same with plain lean). The 2RH pose clips are deltas (twist_0 exactly
+  identity), lean rolls a_body +-90 degrees.
+- `anim/bake_swing.py --check`: 3-clip barycentric blend of the Twist x Lean grid within 1.06 degrees of the exact
+  tree (5 off-grid points); neutral variant = web_swing_rh_a within 0.05 degrees. Retarget round trip 0.018
+  degrees, direction error <= 0.003 degrees on all 155 baked clips. `anim/test_retarget.py`: 5 passed.
+  Renders `data/anim/renders/swingvar/sheet_f090.png`, `data/anim/renders/intro/sheet.png`.
+- Fall-to-swing: graph+0x68 = 1.0 (0x28c6230), class words 14..17 -> instance +0x41c..+0x428 (0x28d8ef0); from
+  Fall_Land / Air_Lean the intro blends in 0.15 s, the flop 0.20 s 10 frames later; intro clip chosen by
+  kFallMode (AirPose / Skydive / FastFall group members; no Skydive clip in Fwd_U090_2RH_Group).
 
 ## 2026-09-30 22:20 — Swing animation drivers ported, bit-exact
 

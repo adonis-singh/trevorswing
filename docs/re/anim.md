@@ -1,0 +1,49 @@
+# Animation graph engine (MSM2 v1.131.0.0)
+
+Owner: `anim`. How the hero's animation graph requests classes, blends instances and evaluates a class's node
+tree. Data formats and the swing classes are in `docs/anim.md` section 5; the swing-state writers of the graph
+variables are ported in `port/anim/swing_anim.cpp`.
+
+## Requests and blend times
+
+| RVA | Name | Role | Confidence |
+|---|---|---|---|
+| 0x28c6230 | AnimGraph_Init | graph constructor; graph+0x68 = 1.0 (default request blend scale) | high |
+| 0x28c7080 | AnimGraph_Request | (graph, u32* out handle, class hash, 0, f32 blend, 0); blend < 0 -> graph+0x68 | high |
+| 0x28d0580 | AnimGraph_RequestLayer | finds the layer (0x28f8cb0), calls 0x28d0620 | high |
+| 0x28d0620 | AnimGraph_StartInstance | creates the instance, picks T with 0x28cff60 | medium |
+| 0x28cff60 | AnimGraph_BlendTime | T: no previous -> inst+0x420; same class -> +0x428; previous transition entry -> entry+4; else +0x41c | high |
+| 0x28d7da0 | AnimClass_FindTransition | binary search of prev+0x40 ({u32 hash, f32 secs}, count u16 at +0x1c) | high |
+| 0x28d8ef0 | AnimInstance_Init | copies class record words 14..17 (+0x38..+0x44) to instance +0x41c..+0x428 | high |
+| 0x28dab40 | AnimInstance_BlendIn | (instance, f32 secs) | high |
+| 0x28daba0 | AnimInstance_BlendOut | (instance, f32 secs, 1), applied to previous instances with flag 0x80000 | high |
+
+secs = T * scale. The hooks `anim_blendin` / `anim_blendout` in `harness/hook/specs/testset/anim.spec` record
+both with the class hash, the instance's four times and the previous transition table.
+
+## Node evaluation
+
+| RVA | Name | Role | Confidence |
+|---|---|---|---|
+| 0x28d75c0 | AnimNode_Dispatch | by node type: 1 0x28dddf0, 2 0x28ddaa0, 3 0x28ded90, 5 0x28ddc60, 6 0x28de9a0, 7 0x28de8d0, 8 0x28de320, 9 0x28de930, 10 0x28de4e0, 11 0x28de8c0, 12 0x28de590 | high |
+| 0x291f940 | AnimCmd_EmitBlend | command type 3 (24 bytes): +1 layer, +4 flags (bit 1 additive, set when both inputs are additive), +8/+0xa inputs, +0xc mode, +0x14 weight | high |
+| 0x2921110 | AnimCmd_MergeSubtrees | merges identical command subtrees | medium |
+| 0x2923030 | AnimCmd_Print | debug printer; mode 1 ' ', 2 '+', 3 '&', 4 '-', 5 'r' | high |
+| 0x2921c50 | AnimOps_Run | runs 0x58-byte ops, 15 op types | high |
+| 0x2930ce0 | AnimOp_Lerp | op 5: nlerp rotation, lerp translation / scale | high |
+| 0x2931f50 | AnimOp_LerpB | op 7: same code as op 5 | high |
+| 0x292fa70 | AnimOp_Additive | op 6: q = nlerp(qa, qb * qa, w), t = ta + w tb, s = (1-w) sa + w sa sb; w = node weight * joint weight | high |
+| 0x2933120 | AnimOp_Difference | op 8: uses conjugates (difference mode) | medium |
+
+Pose buffers: 48 bytes per joint (scale vec4, quaternion xyzw, translation vec4), 4 joints per 0xc0 block.
+The mode-to-op mapping (additive = op 6) is inferred from the kernels: op 6 is the only product without a
+conjugate and ops 5 / 7 have no product. The emitters writing command types 5-8 are 0x29206f0 (5),
+0x2920930 (6), 0x2920140 (7), 0x291fba0 (8); the op emitter 0x2921400 takes the op type in dl and has no direct
+callers.
+
+## Enum strings (.rdata 0x85e2518..)
+
+`kBlendDurationType{Interpolate,BranchA,BranchB,BranchC}`, `kBlendAuxType{Dominant,BranchA,BranchB,BranchC,
+BranchAll}`, `kBiBlendNodeType{Default,Additive,CombineAdditive,Difference}`, `kBlendNodeType{Default,
+CombineAdditive}`, `kTriBlendNodeType{Default,CombineAdditive}`, `kMirrorNodeAxis{YZ,XZ,XY}`,
+`kClipNodeFlagsIsAdditive`. The node blob stores these 1-based.

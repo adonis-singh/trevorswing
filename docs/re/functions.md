@@ -276,3 +276,22 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x1394c10 | WebZipLocal_EntryEffects | driver vf19: camera zip mode, +0x2e0, camera modifier handle +0x28c | high |
 | 0x1396590 | WebZipLocal_LaunchVelocity | slingshot / +0x30d launch solver from HeroSlingshotConfig | high |
 | 0x1380170 | AutoLaunchSling_CheckTransitions | CheckTransitions with the sling exit velocity | high |
+
+## Animation graph engine (`anim.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x28c6230 | AnimGraph_Init | graph ctor; graph+0x68 = 1.0 default request blend scale | high |
+| 0x28c7080 | AnimGraph_Request | (graph, u32* out, class hash, 0, f32 blend, 0); blend < 0 -> graph+0x68 | high |
+| 0x28cff60 | AnimGraph_BlendTime | blend-in T from class times / previous transition table | high |
+| 0x28d7da0 | AnimClass_FindTransition | binary search {u32 hash, f32 secs} at prev+0x40 | high |
+| 0x28d8ef0 | AnimInstance_Init | class words 14..17 -> instance +0x41c..+0x428 | high |
+| 0x28dab40 | AnimInstance_BlendIn | (instance, f32 secs) | high |
+| 0x28daba0 | AnimInstance_BlendOut | (instance, f32 secs, 1) | high |
+| 0x28d75c0 | AnimNode_Dispatch | node type -> handler | high |
+| 0x291f940 | AnimCmd_EmitBlend | blend command (type 3), mode at +0xc | high |
+| 0x2923030 | AnimCmd_Print | debug printer of the command tree | high |
+| 0x2921c50 | AnimOps_Run | 0x58-byte op program, 15 op types | high |
+| 0x292fa70 | AnimOp_Additive | op 6: q = nlerp(qa, qb*qa, w), t = ta + w tb | high |
+| 0x2930ce0 / 0x2931f50 | AnimOp_Lerp / AnimOp_LerpB | ops 5 / 7, nlerp (same code) | high |
+| 0x2933120 | AnimOp_Difference | op 8, conjugates | medium |
