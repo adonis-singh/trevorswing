@@ -5,7 +5,8 @@ crossgame.log (measurements), screenshots, per-frame CSVs.
 Every case drives Trevor through the host adapter's traversal mode (swing_enter / swing_drop), i.e. the same
 velocity-driven, non-ragdoll ped the ported traversal produces, and measures what GTA does on its own:
 
-  car      traversal ped flies into a parked Sultan at 20 m/s: contact, car velocity; APPLY_FORCE calibration
+  car      traversal ped flies into a parked Mule at 20 m/s: contact, host impulse, vehicle velocity
+  car_native  reference: the plain GTA ped, ragdolled, thrown into the same vehicle the same way
   ped      traversal ped flies into a standing ped at 15 m/s: contact, ragdoll, velocity
   truck    traversal ped dropped onto a moving flatbed with its velocity: after the grounded handback, does GTA
            keep him on the truck (position in the truck frame, velocity) for 6 s
@@ -98,16 +99,25 @@ def speed(v: str) -> float:
     return sum(c * c for c in g.vec(v)) ** 0.5
 
 
-def contact(target: int, speed_ms: float, height: float, n: int, shot_name: str) -> list:
-    """Traversal flight straight into `target`: start 6 m away at target z + `height` (more than 1.3 m above the
-    ground, so the stand-in does not leap), horizontal velocity `speed_ms` toward it. Samples every 0.1 s:
-    player-target touching, player velocity, target velocity, target ragdoll."""
+def approach(target: int, height: float) -> tuple[float, float]:
+    """Put the player 6 m from `target` (toward SPOT), ped origin `height` m above the ground there; returns the
+    horizontal unit vector from the target to the player."""
     tp = g.vec(ent(target)["pos"])
     dx, dy = SPOT[0] - tp[0], SPOT[1] - tp[1]
     d = (dx * dx + dy * dy) ** 0.5
     ux, uy = dx / d, dy / d
+    sx, sy = tp[0] + ux * 6, tp[1] + uy * 6
+    gz = g.vec(g.parse(g.send(f"ray {sx} {sy} {tp[2] + 5} {sx} {sy} {tp[2] - 10} 1 7"))["pos"])[2]
+    g.send(f"native SET_ENTITY_COORDS_NO_OFFSET v i:{me()} f:{sx} f:{sy} f:{gz + height} b:0 b:0 b:0")
+    return ux, uy
+
+
+def contact(target: int, speed_ms: float, height: float, n: int, shot_name: str) -> list:
+    """Traversal flight straight into `target`: start 6 m away, ped origin `height` m above the ground (more than
+    1.3 m, so the stand-in neither leaps nor reports grounded before the impact), horizontal velocity `speed_ms`
+    toward it. Samples every 0.1 s: player-target touching, player velocity, target velocity, target ragdoll."""
     m = me()
-    g.send(f"native SET_ENTITY_COORDS_NO_OFFSET v i:{m} f:{tp[0] + ux * 6} f:{tp[1] + uy * 6} f:{tp[2] + height} b:0 b:0 b:0")
+    ux, uy = approach(target, height)
     g.send(f"swing_enter {-ux * speed_ms} {-uy * speed_ms} 0")
     out = []
     for k in range(n):
@@ -120,14 +130,17 @@ def contact(target: int, speed_ms: float, height: float, n: int, shot_name: str)
     return out
 
 
+CAR_MODEL = "mule"  # box truck: its side is hit 1.8 m above the road, clear of the stand-in's ground probe
+
+
 def car() -> None:
     home()
     cx, cy = ahead(16)
-    veh = int(g.parse(g.send(f"spawn_vehicle sultan {cx} {cy} {SPOT[2]} 60"))["vehicle"])
+    veh = int(g.parse(g.send(f"spawn_vehicle {CAR_MODEL} {cx} {cy} {SPOT[2]} 60"))["vehicle"])
     frames(90)
     vp = g.vec(ent(veh)["pos"])
     g.send("log cross_car")
-    smp = contact(veh, 20, 1.7, 12, "cross_car_impact")
+    smp = contact(veh, 20, 1.8, 12, "cross_car_impact")
     wait_handback()
     g.send("log off")
     e1 = ent(veh)
@@ -136,19 +149,40 @@ def car() -> None:
     peak = max(speed(s['tvel']) for s in smp)
     j = g.vec(st["impulse"]) if st["impulse_vehicle"] == str(veh) else (0.0, 0.0, 0.0)
     jm = sum(c * c for c in j) ** 0.5
-    log(f"car: sultan={veh} touch={''.join(s['touch'] for s in smp)} moved={moved:.3f} m peak_car_speed={peak:.3f} "
+    log(f"car: {CAR_MODEL}={veh} touch={''.join(s['touch'] for s in smp)} moved={moved:.3f} m peak_car_speed={peak:.3f} "
         f"host_impulses={st['impulses']} impulse_vehicle={st['impulse_vehicle']} impulse={st['impulse']} "
-        f"|J|={jm:.1f} kg m/s expected_dv(1400 kg)={jm / 1400:.3f}")
+        f"|J|={jm:.1f} kg m/s")
     log("car: player_vel " + " | ".join(s["pvel"] for s in smp))
     log("car: car_vel " + " | ".join(s["tvel"] for s in smp))
     shot("cross_car_after")
-    # units check of the rule's native: 1400 kg m/s impulse at the center, not scaled by mass -> 1 m/s on a Sultan
-    frames(120)
-    v0 = g.vec(ent(veh)["vel"])
-    g.send(f"native APPLY_FORCE_TO_ENTITY v i:{veh} i:1 f:1400 f:0 f:0 f:0 f:0 f:0 i:0 b:0 b:1 b:0 b:0 b:1")
+    g.send(f"delete {veh}")
+
+
+def car_native() -> None:
+    """Reference for the car rule: the plain GTA ped, ragdolled, thrown the same way into the same parked vehicle."""
+    home()
+    cx, cy = ahead(16)
+    veh = int(g.parse(g.send(f"spawn_vehicle {CAR_MODEL} {cx} {cy} {SPOT[2]} 60"))["vehicle"])
+    frames(90)
+    tp = g.vec(ent(veh)["pos"])
+    m = me()
+    ux, uy = approach(veh, 1.8)
+    g.send(f"native SET_PED_TO_RAGDOLL b i:{m} i:3000 i:4000 i:0 b:0 b:0 b:0")
     frames(2)
-    v1 = g.vec(ent(veh)["vel"])
-    log(f"car: APPLY_FORCE_TO_ENTITY impulse 1400,0,0 -> dv={v1[0] - v0[0]:.4f},{v1[1] - v0[1]:.4f},{v1[2] - v0[2]:.4f}")
+    g.send(f"native SET_ENTITY_VELOCITY v i:{m} f:{-ux * 20} f:{-uy * 20} f:0")
+    smp = []
+    for k in range(12):
+        time.sleep(0.1)
+        smp.append((g.send(f"native IS_ENTITY_TOUCHING_ENTITY b i:{m} i:{veh}"), ent(veh)["vel"], g.parse(g.send("state"))["vel"]))
+        if k == 3:
+            shot("cross_car_native_impact")
+    e1 = ent(veh)
+    moved = sum((a - b) ** 2 for a, b in zip(g.vec(e1["pos"]), tp)) ** 0.5
+    log(f"car_native: {CAR_MODEL}={veh} touch={''.join(s[0] for s in smp)} moved={moved:.3f} m "
+        f"peak_car_speed={max(speed(s[1]) for s in smp):.3f}")
+    log("car_native: player_vel " + " | ".join(s[2] for s in smp))
+    log("car_native: car_vel " + " | ".join(s[1] for s in smp))
+    time.sleep(3)
     g.send(f"delete {veh}")
 
 
@@ -159,7 +193,7 @@ def ped() -> None:
     frames(60)
     tp = g.vec(ent(target)["pos"])
     g.send("log cross_ped")
-    smp = contact(target, 15, 1.4, 15, "cross_ped_impact")
+    smp = contact(target, 15, 2.2, 15, "cross_ped_impact")
     wait_handback()
     g.send("log off")
     e1 = ent(target)
@@ -360,7 +394,7 @@ def wanted() -> None:
     g.send("wanted 0")
 
 
-CASES = {"car": car, "ped": ped, "truck": truck, "truck_native": lambda: truck(True), "heli": heli, "shock": shock, "wanted": wanted}
+CASES = {"car": car, "car_native": car_native, "ped": ped, "truck": truck, "truck_native": lambda: truck(True), "heli": heli, "shock": shock, "wanted": wanted}
 
 
 def main() -> None:
