@@ -29,16 +29,36 @@ bool has_component(std::span<const uint8_t> comps, uint16_t n, uint64_t classinf
   }
 }
 
+// 0x1056910(input, action, pressedOnly) on the dumped input object: blocked actions at +0x27ec (count +0x27fc),
+// then the action's slot (< 64) flags at +0xa40 + slot*0x78. The action -> slot hash map at +0x48 lives on the
+// heap; each slot record holds its action hash at +0x30, which stands in for the map lookup.
+bool action_down(std::span<const uint8_t> in, uint32_t action, bool pressedOnly) {
+  if (!action) return false;
+  const uint32_t nBlocked = st::load<uint32_t>(in, 0x27fc);
+  for (uint32_t i = 0; i < nBlocked; i++)
+    if (st::load<uint32_t>(in, 0x27ec + 4 * i) == action) return false;
+  if (st::load<uint32_t>(in, 0x58) == 0) return false;
+  for (uint32_t s = 0; s < 64; s++)
+    if (st::load<uint32_t>(in, 0xa40 + s * 0x78 + 0x30) == action)
+      return st::load<uint32_t>(in, 0xa40 + s * 0x78) & (pressedOnly ? 2u : 6u);
+  return false;
+}
+
 struct ChargeEnv final : SlingshotChargeEnv {
   Kids& k;
+  std::span<const uint8_t> input;
+  bool probe;  // dev recordings hook 0x1056910 itself (in_down): check the input model against it
   PerkModifier perk{};
-  ChargeEnv(Kids& k) : k(k) {}
+  ChargeEnv(Kids& k, std::span<const uint8_t> input, bool probe) : k(k), input(input), probe(probe) {}
   bool ActionDown(uint32_t action) override {
-    auto* c = k.take("in_down");
-    if (!c) return false;
-    k.u32(c, (uint32_t)c->pre_regs().rdx, action, "action");
-    k.u32(c, (uint32_t)c->pre_regs().r8 & 0xff, 0, "pressed-only flag");
-    return c->post_regs().rax & 0xff;
+    const bool down = action_down(input, action, false);
+    if (probe)
+      if (auto* c = k.take("in_down")) {
+        k.u32(c, (uint32_t)c->pre_regs().rdx, action, "action");
+        k.u32(c, (uint32_t)c->pre_regs().r8 & 0xff, 0, "pressed-only flag");
+        k.u32(c, down, c->post_regs().rax & 0xff, "input model");
+      }
+    return down;
   }
   const PerkModifier* FastChargePerk() override {
     if (k.cur >= k.list.size() || k.list[k.cur]->name() != "perk_mod") return nullptr;
@@ -208,6 +228,7 @@ int main(int argc, char** argv) {
     st::Tree tree(rec);
     ts::Checker chk{"abilities_slingshot " + st::session_name(dir)};
     int nCharge = 0, nPerk = 0, nCheck = 0, nLaunch = 0, nLaunched = 0;
+    const bool probe = rec.hook_by_name("in_down") != nullptr;
 
     for (auto* c : tree.calls("sl_charge")) {
       auto d = st::load<SlingshotLocal>(c->pre_dump("drv"));
@@ -216,7 +237,7 @@ int main(int argc, char** argv) {
       if (!cfgCall) __builtin_trap();
       auto cfg = st::load<SlingshotConfig>(cfgCall->post_dump("cfg"));
       Kids k(*c, kChargeKids, chk);
-      ChargeEnv env(k);
+      ChargeEnv env(k, c->pre_dump("input"), probe);
       SlingshotCharge(d, cfg, c->pre_regs().xmm_f(1), env);
       k.done();
       chk.eq_bytes({(const uint8_t*)&d, sizeof d}, {(const uint8_t*)&want, sizeof want}, "driver after charge", c->frame);
