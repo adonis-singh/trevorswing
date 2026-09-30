@@ -277,7 +277,8 @@ wall launches facing down or `+0x83` bit 0.
 
 Scoring configs (reflection): `ZipToPerchScoringPriorityCommonData`, `ZipToPerchScoringPriorityMode`
 (AngleUp/Down/Side, Range*, Weight*), `ZipToPerchSharedConfig` (SharedHeroConfig `+0x90`),
-`ZipToPerchSetup`. HeroPerchTargeting scoring is not ported; the TM test replays its record.
+`ZipToPerchSetup`. HeroPerchTargeting gather, scoring and sweep issue are not ported (the TM test replays the
+0x10c0f10 record); the resolve 0x10c4190 + 0x14582a0 is (`port/launch/select.cpp`, test `launch_select`).
 
 **HeroPerchTargeting call map** (T = targeting, `TM+0x658 -> +0x248`; asm in `data/re/scratch/`). One
 frame issues collision sweeps, the next resolves them:

@@ -17,15 +17,22 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   17171; launch-5 (test set pad, committed testset specs) velocity 78 / motion 1440 / flight 1257 / tm
   14938 / enter 114702 (3 OnEnter, 483 entity matrix updates).
 - Next: when a test set with the current launch.spec lands, `ctest --test-dir build -R launch_`.
-- Lock: not held, nothing queued.
+- Selection (00:00): resolve 0x10c4190 + 0x14582a0 ported (`port/launch/select.cpp`,
+  `launch_select.h`, test `tests/launch/select_test.cpp`); hooks in `data/tmp/select.spec`, not yet in
+  the testset spec. Recording dev/launch-6 (`data/tmp/rec_launch6.sh`) to verify; once it passes, move
+  the hooks into `harness/hook/specs/testset/launch.spec` (check the call rate first: 0xfc0-byte dumps).
+  Gather 0x10bfbd0 and issue 0x10c0f70 (about 3300 + 750 asm lines) are mapped in pointlaunch.md
+  section 6, not ported.
+- Lock: dev/launch-6 queued behind the test-set loop.
 - Harness issue: `msm2.py start` asserts the tmux pane process is gamescope right after `tmux new-session`
   (fails: "pane pid N is tmux: server"). I record through `data/tmp/record_wait.py` (retries 5 s).
   Owner: msm2-harness.
 - Build: the shared build works again (`cmake --build build --target launch_tm ...`). For dev sessions:
   `data/tmp/build_launch.sh`, then `data/build-launch/direct/launch_X data/recordings data/tmp/launch_dev.txt`.
 - Not ported: CheckTransitions exits other than the launch jump
-  (documented order, they call other states' TM transitions); HeroPerchTargeting scoring 0x10c0f70 /
-  0x10c4190 (the TM test replays its record); TM vf+0x460 (record type 0x14).
+  (documented order, they call other states' TM transitions); HeroPerchTargeting gather/scoring
+  0x10bfbd0 and sweep issue 0x10c0f70 (the TM test replays the 0x10c0f10 record); target change
+  bookkeeping 0x10c5520 (timers, HUD events); TM vf+0x460 (record type 0x14).
 - Coverage gaps: custom/special launch sets, speed perk, hang/ledge/perch TM branches, CustomPointLaunch
   (OnEnter and TM), OnEnter's 0x144c390 branch,
   the in-range steer branch of UpdateMotion on launch-4 (covered on launch-1/-3 and the test set).
