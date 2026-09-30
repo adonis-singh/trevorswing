@@ -2,7 +2,7 @@
 """One-shot scripted GTA session: take the gta5 lock, boot to free roam, run a script, collect logs and
 screenshots, stop the game, release the lock.
 
-  session.py --owner OWNER [--name NAME] [--location legion|mazebank] SCRIPT [ARGS...]
+  session.py --owner OWNER [--name NAME] [--location legion|mazebank] SCRIPT [ARGS...] [:: SCRIPT [ARGS...]]...
 
 SCRIPT is either
   *.py   run as `python3 SCRIPT ARGS` with cwd gta/harness (so `import gtactl` works) and the environment
@@ -14,7 +14,8 @@ SCRIPT is either
 Output: data/gta/sessions/<name>-<YYYYmmdd-HHMMSS>/ with session.json (script, exit code, boot time,
 duration), script.log (stdout+stderr), ctl_out.txt (the control-channel replies of this session),
 console.log (Proton/game console), ScriptHookV.log, CSVs written to data/gta/ctl/ during the session,
-boot.png and final.png. Exit code: the script's, or 3 if the lock is held by someone else.
+boot.png and final.png. Several scripts separated by `::` run in order in the same session (stopping at the
+first failure). Exit code: the script's, or 3 if the lock is held by someone else.
 If OWNER already holds the lock, it is kept afterwards; otherwise it is released.
 """
 import argparse
@@ -63,8 +64,15 @@ def main() -> None:
     ap.add_argument("script")
     ap.add_argument("args", nargs=argparse.REMAINDER)
     a = ap.parse_args()
-    script = Path(a.script).resolve()
-    name = a.name or script.stem
+    runs, cur = [], [a.script]
+    for tok in a.args:
+        if tok == "::":
+            runs.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    runs.append(cur)
+    name = a.name or Path(runs[0][0]).stem
     sdir = ROOT / "data" / "gta" / "sessions" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     sdir.mkdir(parents=True)
 
@@ -73,20 +81,26 @@ def main() -> None:
         sys.exit(3)
     os.environ["GTA_OWNER"] = a.owner
     t0 = time.time()
-    info = {"script": str(script), "args": a.args, "owner": a.owner, "location": a.location,
+    info = {"runs": runs, "owner": a.owner, "location": a.location,
             "start": time.strftime("%Y-%m-%d %H:%M:%S")}
     rc = 1
     try:
         info["boot_s"] = round(boot.boot(a.location, str(sdir / "boot.png")), 1)
         ctl_start = gtactl.out_size()
         ts = time.time()
-        if script.suffix == ".txt":
-            rc = run_txt(script, sdir)
-        else:
-            env = dict(os.environ, TS_SESSION_DIR=str(sdir), PYTHONPATH=str(HARNESS))
-            with open(sdir / "script.log", "w") as log:
-                rc = subprocess.run([sys.executable, str(script), *a.args], cwd=HARNESS, env=env, stdout=log,
-                                    stderr=subprocess.STDOUT).returncode
+        for script, *args in runs:
+            script = Path(script).resolve()
+            if script.suffix == ".txt":
+                rc = run_txt(script, sdir)
+            else:
+                env = dict(os.environ, TS_SESSION_DIR=str(sdir), PYTHONPATH=str(HARNESS))
+                with open(sdir / "script.log", "a") as log:
+                    log.write(f"=== {script.name} {' '.join(args)}\n")
+                    log.flush()
+                    rc = subprocess.run([sys.executable, str(script), *args], cwd=HARNESS, env=env, stdout=log,
+                                        stderr=subprocess.STDOUT).returncode
+            if rc:
+                break
         info["script_s"] = round(time.time() - ts, 1)
         boot.sh("shot", str(sdir / "final.png"))
         with open(gtactl.CTL / "out.txt", "rb") as f:

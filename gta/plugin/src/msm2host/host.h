@@ -29,6 +29,8 @@ public:
     // canEnter: false while another plugin mode (demo launch/rope/arc) drives the ped.
     void tick(bool canEnter);
     void shutdown();
+    // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space).
+    void forceEnter(const float* velGta);
 
     bool enabled = true;
     bool active() const { return active_; }
@@ -37,7 +39,7 @@ public:
     GtaWorld& world() { return world_; }
 
 private:
-    void enter();
+    void enter(const float* velGta);
     void exit(const char* why);
 
     GtaWorld world_;

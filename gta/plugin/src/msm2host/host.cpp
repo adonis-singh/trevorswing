@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <stdexcept>
 
 #include "coords.h"
 #include "input.h"
@@ -48,11 +49,16 @@ void Host::init(const std::string& volumesPath) {
     trav_ = makeStandIn();
 }
 
-void Host::enter() {
+void Host::forceEnter(const float* velGta) {
+    if (active_) throw std::runtime_error("traversal already active");
+    enter(velGta);
+}
+
+void Host::enter(const float* velGta) {
     Ped p = player();
     Seed s;
     s.pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(p, true)));
-    s.vel = toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(p)));
+    s.vel = velGta ? toMsm2({velGta[0], velGta[1], velGta[2]}) : toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(p)));
     s.forward = toMsm2(forwardOfHeading(ENTITY::GET_ENTITY_HEADING(p)));
     s.camera = gameplayCamera();
     s.cameraFov = CAMERA::GET_GAMEPLAY_CAM_FOV();
@@ -106,7 +112,7 @@ void Host::tick(bool canEnter) {
     if (!active_) {
         bool ready = enabled && canEnter && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
         hold_ = ready && pad.rt > 0.12f ? hold_ + dt : 0;
-        if (hold_ >= 0.05f) enter();
+        if (hold_ >= 0.05f) enter(nullptr);
         if (!active_) return;
     }
     if (!onFoot) {

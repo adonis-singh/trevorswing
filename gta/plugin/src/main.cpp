@@ -15,6 +15,8 @@
 #include "msm2host/coords.h"
 #include "msm2host/host.h"
 #include "msm2host/input.h"
+#include "msm2host/mxcsr.h"
+#include "msm2host/selftest.h"
 #include "native_table.h"
 #include "natives.h"
 
@@ -658,6 +660,63 @@ void handle(long id, const std::vector<std::string>& a) {
             msm2host::g_inject = {true, pad};
         }
         reply(id, "ok", "");
+    } else if (c == "swing_enter") {
+        // swing_enter [vx vy vz]: enter traversal mode now, optionally with this seed velocity
+        float v[3];
+        bool has = a.size() > 3;
+        if (has) v[0] = f(a, 1), v[1] = f(a, 2), v[2] = f(a, 3);
+        g_host.forceEnter(has ? v : nullptr);
+        reply(id, "ok", g_host.status());
+    } else if (c == "swing_drop") {
+        // swing_drop e ox oy oz: put the player at an offset in entity e's frame and enter traversal mode with e's
+        // velocity, in the same frame
+        Entity e = n(a, 1);
+        V3 t = v3(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(e, f(a, 2), f(a, 3), f(a, 4)));
+        V3 ev = v3(ENTITY::GET_ENTITY_VELOCITY(e));
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, t.x, t.y, t.z, false, false, false);
+        float v[3] = {ev.x, ev.y, ev.z};
+        g_host.forceEnter(v);
+        reply(id, "ok", "pos=" + fmtv(t) + " vel=" + fmtv(ev) + " " + g_host.status());
+    } else if (c == "relpos") {
+        // relpos e: the player's position in entity e's frame, the player's and e's velocities
+        Entity e = n(a, 1);
+        V3 pp = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+        reply(id, "ok", "local=" + fmtv(v3(ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(e, pp.x, pp.y, pp.z))) +
+                            " vel=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(p))) +
+                            " evel=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(e))) +
+                            fmt(" ragdoll=%d attached=%d", PED::IS_PED_RAGDOLL(p), ENTITY::IS_ENTITY_ATTACHED(p)));
+    } else if (c == "road") {
+        // road x y z: closest main-road vehicle node and its heading
+        Vector3 pos;
+        float h = 0;
+        BOOL ok = PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(f(a, 1), f(a, 2), f(a, 3), &pos, &h, 0, 3.0f, 0);
+        if (!ok) throw std::runtime_error("no road node");
+        reply(id, "ok", "pos=" + fmtv(v3(pos)) + fmt(" heading=%.3f", h));
+    } else if (c == "peds") {
+        // peds r: handle:type:x,y,z;... of peds (not the player) within r metres
+        float r = f(a, 1);
+        V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+        int arr[1024];
+        int cnt = shv::worldGetAllPeds(arr, 1024);
+        std::string s;
+        for (int i = 0; i < cnt; ++i) {
+            if (arr[i] == p) continue;
+            V3 q = v3(ENTITY::GET_ENTITY_COORDS(arr[i], true));
+            if (len(q - pos) > r) continue;
+            s += fmt("%d:%d:%s;", arr[i], PED::GET_PED_TYPE(arr[i]), fmtv(q).c_str());
+        }
+        reply(id, "ok", s);
+    } else if (c == "portcheck") {
+        // msm2port self-test with the game MXCSR (as the host runs port code) and with GTA's own
+        unsigned host = _mm_getcsr(), inside;
+        msm2host::SelfTest game, plain = msm2host::portSelfTest();
+        {
+            msm2host::GameMxcsr guard;
+            inside = _mm_getcsr();
+            game = msm2host::portSelfTest();
+        }
+        reply(id, "ok", fmt("mxcsr_host=0x%04X mxcsr_port=0x%04X mxcsr_after=0x%04X game: ", host, inside, _mm_getcsr()) +
+                            game.str() + " host: " + plain.str());
     } else if (c == "padread") {
         // pad as the host reads it this frame (after injection)
         msm2host::Pad pad = msm2host::readPad();
