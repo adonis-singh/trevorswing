@@ -175,3 +175,9 @@ It compares the whole mover (0x3d8 bytes) after the call.
 - 23:45: TargetFacing type 8 (0x9ae260 case 0x9aedc1, 0x9ad8a0) and the end speed of 0x9af8d0 ported;
   Wine/musl asinf in port/camera/wine_asinf.c. Hooks tf8_pos (0x9aedf6: bone position, object matrix) and
   mod_tfacing `gdt`. No regressions on dev8 / corners_turns (tfacing 9381 / 8370 checks, 0 mismatches).
+- 23:55: end speed of 0x9af8d0 checked on the 23 type 8 calls of abilities_ground (mod_tf_move pre / post,
+  dt from the `coll` hook's gdt of the same frame, frame counter from mover_mods): 69 checks (modifier,
+  context, result), 0 mismatches, nonzero end speeds. In that session every type 8 offset, ramp, align and
+  keep_up is off, so the target point is the bone position; the type 8 target step itself needs the object
+  matrix (all modifiers of the mover share the holder `+0x10`, the Follower's target object) from tf8_pos.
+  TargetFacing types in testset.new so far: Follower 0, TargetSettle 1, plain 8 (abilities_ground only).
