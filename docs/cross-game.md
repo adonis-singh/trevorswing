@@ -6,17 +6,62 @@ attachment, AI event) and GTA does the rest.
 
 How the traversal ped looks to GTA: while traversal mode is active the player ped is not ragdoll-capable
 (`SET_PED_CAN_RAGDOLL` false) and its velocity is set every frame (`SET_ENTITY_VELOCITY`), so GTA's physics
-still resolves its collisions (`gta/NOTES.md` "Driving the ped"). All checks below use that exact state through
-the host adapter (`swing_enter` / `swing_drop`), script `gta/harness/demo_crossgame.py`, run with
-`gta/harness/session.py --owner gta demo_crossgame.py`. Evidence paths are under `data/` (gitignored).
+still resolves its collisions (`gta/NOTES.md` "Driving the ped"). All checks use that exact state through the
+host adapter (`swing_enter` / `swing_drop`), script `gta/harness/demo_crossgame.py [case ...]`, run with
+`gta/harness/session.py --owner gta demo_crossgame.py`. Sessions are under `data/gta/sessions/` (gitignored);
+each has `crossgame.log` (the numbers below), per-frame CSVs and the screenshots named in the table.
+
+Measured with the stand-in traversal (`msm2host/standin.cpp`); the rules depend only on the ped state above,
+not on which traversal drives it.
 
 ## Rule table
 
-| Contact | GTA reaction | Mechanism (native) | Status | Evidence |
+| Contact | GTA reaction | Mechanism | Status | Evidence |
 |---|---|---|---|---|
-| Swing into a car | vehicle is pushed like a GTA collision | pending measurement | not verified | |
-| Land on a moving truck | ped rides the truck on GTA physics after the grounded handback | pending | not verified | |
-| Zip to a helicopter | heli keeps flying on GTA heli physics/AI with the ped attached | `ATTACH_ENTITY_TO_ENTITY` (verified earlier, `gta/NOTES.md`) | not re-verified | |
-| Swing into a ped | ped ragdolls (Euphoria) | pending | not verified | |
-| Swinging over / near peds | peds watch, film, flee with their own shocking-event behaviour | `ADD_SHOCKING_EVENT_FOR_ENTITY` | not verified | |
-| Crimes / police | wanted system untouched: level, dispatch and chases stay GTA's | host calls no wanted natives | not verified | |
+| Swing into a vehicle | vehicle gets the momentum the ped lost, GTA vehicle physics moves it | host: `APPLY_FORCE_TO_ENTITY` impulse (`msm2host/crossgame.cpp`); GTA alone does not move it | see below | `cross6-*`: `cross_car_impact.png`, `cross_car_native_impact.png` |
+| Land on a car roof | grounded handback; GTA's ped stands on / slides off the car | GTA ped physics | verified | `cross4-20260930-204505/cross_car.csv` frames 3140-3160 |
+| Land on a moving truck | ped rides the truck on GTA physics after the grounded handback | GTA ped physics (no host code) | verified | `cross3-20260930-204121/cross_truck_ride_25.png`, `cross_truck_native_ride_25.png` |
+| Zip to a helicopter | heli keeps flying on GTA heli physics and AI with the ped attached; detach hands back to traversal with the heli's velocity | `ATTACH_ENTITY_TO_ENTITY` / `DETACH_ENTITY` | verified | `host2-20260930-203427/cross_heli_attached.png`, `cross_heli_landed.png` |
+| Swing into a ped | ped ragdolls (Euphoria) and is knocked away | GTA physics + ragdoll-from-impact (no host code) | verified | `host2-20260930-203427/cross_ped_impact.png`, `cross3-*`, `cross5-*` |
+| Swinging over / near peds | ambient peds stop and watch | GTA registers `EVENT_SHOCKING_SEEN_WEIRD_PED` for the traversal ped itself (no host code) | verified (watch); film/flee not observed | `host2-20260930-203427/cross_shock_0.png`, `crossgame.log` |
+| Crimes / police | wanted system untouched: level, dispatch and chases stay GTA's | host calls no wanted natives | verified | `host2-20260930-203427/cross_wanted.png` |
+
+## Measurements
+
+**Vehicle, native behaviour** (`host2-20260930-203427`, `cross3-20260930-204121`, `cross4-20260930-204505`).
+The traversal ped flying into a parked Sultan at 20 m/s stops (player speed 20 -> 0.2 m/s within 0.2 s,
+`IS_ENTITY_TOUCHING_ENTITY` true) but the car stays at rest (moved 0.000 m, peak speed 0.014 m/s): GTA's
+collision stops the velocity-driven ped without passing momentum to the vehicle. Reference with a plain GTA
+ped, ragdolled and thrown the same way (`car_native`): the vehicle rocks (Sultan peak 0.76 m/s, moved 0.002 m).
+Hence the host rule: the momentum the ped loses to GTA's collisions, 80 kg x (velocity set last frame -
+velocity after collision), summed over the frames until GTA reports the touch, is applied to the touched
+vehicle as a GTA physics impulse at the ped's position. In `cross4` the Sultan impact came after a grounded
+handback (the stand-in's ground probe found the roof one frame before contact, see the roof row), so the
+vehicle test uses a Mule box truck hit 1.8 m above the road.
+
+**Truck** (`host-20260930-201444`, `host2-20260930-203427`, `cross3-20260930-204121`). Flatbed driven by a
+trucker AI, traversal ped dropped 4 m above the bed with the truck's velocity, falls in traversal mode,
+grounded handback on the bed. Truck at 4.6 m/s: on the bed 30/30 samples over 6 s. Truck at 12-14 m/s: 30/30
+in `cross3` (ped speed follows the truck, 11.9-15.9 m/s, no ragdoll); in `host2` the ped ragdolled on landing
+and fell off. Native control (`truck_native`: traversal cancelled right after the drop, ped velocity set to the
+truck's, GTA handles the fall): 28/30 (first two samples still in the air), no ragdoll.
+
+**Helicopter** (`host-20260930-201444`, `host2-20260930-203427`). Maverick with a pilot on
+`TASK_HELI_MISSION`; traversal ped attached to the skid (0.8, 0, -2.2) with `ATTACH_ENTITY_TO_ENTITY`:
+attached 20/20 samples, heli flew 34.9-36.4 m in 4 s and climbed 82 -> 107 m. `DETACH_ENTITY` then
+`swing_enter` with the heli's velocity: traversal falls, grounded handback on the street.
+
+**Ped** (`host2`, `cross3`, `cross5`). Traversal ped at 15 m/s into a standing `a_m_y_business_01`: touch
+reported, target ragdolls (`IS_PED_RAGDOLL` 3-6 samples of 0.1 s), moved 1.9-4.1 m at up to 6.3-7.7 m/s; the
+traversal ped stops (15 -> 0 m/s). GTA does this by itself.
+
+**Shocking events** (`host2-20260930-203427`). During a traversal leap GTA itself registers
+`EVENT_SHOCKING_SEEN_WEIRD_PED` (eEventType 119) around the ped; the only shocking type in a 60 m sphere
+(`IS_SHOCKING_EVENT_IN_SPHERE` over types 76-123). Ambient peds within 40 m: 3 in `TASK_SHOCKING_EVENT_WATCH`.
+Adding `ADD_SHOCKING_EVENT_FOR_ENTITY` for the ped with PARACHUTER_OVERHEAD (93), SEEN_WEIRD_PED (119),
+SEEN_WEIRD_PED_APPROACHING (120) or RUNNING_PED (108) did not change the reactions (3, 0, 3, 3 watching), so the
+host adds none. Script-spawned peds showed no reaction in any run. No filming (`TASK_SHOCKING_NICE_CAR_PICTURE`,
+phone tasks) or fleeing observed; that is GTA's own response to this event type.
+
+**Wanted** (`host-20260930-201444`, `host2-20260930-203427`). Wanted level 2 set, traversal swing: level
+still 2 right after and 8 s later. The host has no wanted-level code.

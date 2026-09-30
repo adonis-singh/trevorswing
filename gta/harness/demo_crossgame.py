@@ -100,14 +100,14 @@ def speed(v: str) -> float:
 
 
 def approach(target: int, height: float) -> tuple[float, float]:
-    """Put the player 6 m from `target` (toward SPOT), ped origin `height` m above the ground there; returns the
-    horizontal unit vector from the target to the player."""
+    """Put the player 6 m from `target` (toward SPOT), ped origin `height` m above the ground under the target
+    (flat plaza); returns the horizontal unit vector from the target to the player."""
     tp = g.vec(ent(target)["pos"])
     dx, dy = SPOT[0] - tp[0], SPOT[1] - tp[1]
     d = (dx * dx + dy * dy) ** 0.5
     ux, uy = dx / d, dy / d
     sx, sy = tp[0] + ux * 6, tp[1] + uy * 6
-    gz = g.vec(g.parse(g.send(f"ray {sx} {sy} {tp[2] + 5} {sx} {sy} {tp[2] - 10} 1 7"))["pos"])[2]
+    gz = tp[2] - float(g.send(f"native GET_ENTITY_HEIGHT_ABOVE_GROUND f i:{target}"))
     g.send(f"native SET_ENTITY_COORDS_NO_OFFSET v i:{me()} f:{sx} f:{sy} f:{gz + height} b:0 b:0 b:0")
     return ux, uy
 
@@ -137,7 +137,9 @@ def car() -> None:
     home()
     cx, cy = ahead(16)
     veh = int(g.parse(g.send(f"spawn_vehicle {CAR_MODEL} {cx} {cy} {SPOT[2]} 60"))["vehicle"])
-    frames(90)
+    frames(30)
+    g.send(f"native SET_VEHICLE_ON_GROUND_PROPERLY b i:{veh} f:5")
+    frames(240)
     vp = g.vec(ent(veh)["pos"])
     g.send("log cross_car")
     smp = contact(veh, 20, 1.8, 12, "cross_car_impact")
@@ -163,7 +165,9 @@ def car_native() -> None:
     home()
     cx, cy = ahead(16)
     veh = int(g.parse(g.send(f"spawn_vehicle {CAR_MODEL} {cx} {cy} {SPOT[2]} 60"))["vehicle"])
-    frames(90)
+    frames(30)
+    g.send(f"native SET_VEHICLE_ON_GROUND_PROPERLY b i:{veh} f:5")
+    frames(240)
     tp = g.vec(ent(veh)["pos"])
     m = me()
     ux, uy = approach(veh, 1.8)

@@ -26,8 +26,8 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
         Vector3 pp = ENTITY::GET_ENTITY_COORDS(ped, true);
         Vector3 off = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, pp.x, pp.y, pp.z);
         // component 0, world-space impulse, entity-local offset, not scaled by mass, no audio, time-warp scaled
-        ENTITY::APPLY_FORCE_TO_ENTITY(v, kApplyTypeImpulse, pending_.x, pending_.y, pending_.z, off.x, off.y, off.z, 0,
-                                      false, true, false, false, true);
+        ENTITY::APPLY_FORCE_TO_ENTITY(v, kApplyTypeImpulse, pending_.x * kImpulseGain, pending_.y * kImpulseGain,
+                                      pending_.z * kImpulseGain, off.x, off.y, off.z, 0, false, true, false, false, true);
         ++impulses;
         lastVehicle = v;
         lastImpulse = pending_;
