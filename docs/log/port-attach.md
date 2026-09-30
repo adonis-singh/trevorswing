@@ -5,15 +5,22 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
 
 ## Handoff
 
-- Ported and bit-exact: GatherVolumes 0xf423e0, GenerateCandidates 0xf43170 with all callees and the
-  scorer, IssueLineTests 0xf49a60, SelectBest 0xf4a540 (`port/attach/`, API `port/include/msm2/attach.h`).
-- Tests: `attach_rec` (recorded, four stages) and `attach_oracle` (original code in-process, recorded and
-  mutated inputs). Run: `build/tests/attach/attach_rec data/recordings tests/testset.txt`, or with
-  `ATTACH_SESSIONS=a,b`. 0 mismatches on every session run so far (entry below).
-- The test set re-recording started 19:54 by the harness uses the union spec that includes attach.spec;
-  `tests/testset.txt` still lists only the old `swing_from_midtown_save` (no attach hooks) until it swaps.
-- Not ported: UpdateInputState 0xf41830 (+ 0xf415c0, 0xf4a6d0), SlopeBounds 0xf4a9b0, HuntNow 0xf4a1f0,
-  CommitHistory 0xf4a070, SwingCollider (0x14684c0 update, IssueSwingLineTest, IssueLookAheadTests).
+- Ported and bit-exact (`port/attach/`, API `port/include/msm2/attach.h`, `attach_collider.h`):
+  GatherVolumes 0xf423e0, GenerateCandidates 0xf43170 with all callees and the scorer, IssueLineTests
+  0xf49a60, SelectBest 0xf4a540, UpdateInputState 0xf41830 (+ 0xf415c0, 0xf4a6d0), SlopeBounds 0xf4a9b0,
+  CommitHistory 0xf4a070, HuntNow 0xf4a1f0, and the SwingCollider (issue 0x14686c0 with wall plant
+  0x1467270 and IssueLookAheadTests 0x1466cd0, update 0x14684c0, line check 0x1468470, WallHit 0x1467aa0).
+- Tests: `attach_rec` (recorded stages: slope, gather, generate, issue, select, collider) and
+  `attach_oracle` (original code in-process on recorded and mutated inputs: gather, generate,
+  input/slope/commit, collider). Run: `build/tests/attach/attach_rec <recordings dir> tests/testset.txt`,
+  optionally `ATTACH_SESSIONS=a,b`; same arguments for `attach_oracle`. 0 mismatches on all 7
+  `testset.new` sessions and dev/attach-1 (entry 21:00).
+- Open: the collider hooks in attach.spec (committed f85b892) are newer than the test-set run in progress,
+  so no test-set session has them yet and `attach_rec` fails with "no collider hooks". The recorded
+  collider stage needs one test-set re-record (`harness/record_testset.py`) after the current one swaps.
+  dev/attach-2 (low_swings pad, frame+state+attach specs) is being recorded to check that stage first.
+- Not recordable at non-VEX sites: the mover velocity and TimeInState behind the stuck timer; the recorded
+  update stage derives them from the recorded outcome, and the oracle covers the condition fully.
 - Lock: port-attach holds `data/locks/msm2` only while recording; released after each session.
 
 ## 2026-09-30 19:30 — Start, flag bits confirmed in code, recording spec
@@ -59,3 +66,39 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
 log records (1075 blocked), 38 full queues, 4918 rays, 1160 selections; falls_landings adds 7462
 bottom-face volumes. Oracle variants on dev/attach-1 produce 1589..9445 log records each (anchor variant:
 1648 anchored queue entries, interior: 9445 records).
+
+## 2026-09-30 21:00 — Input state, slope bounds, commit, HuntNow and SwingCollider ported, 0 mismatches
+
+- Port: `port/attach/input.cpp` (UpdateInputState with StickTurnDirection and VelocityDirections,
+  SlopeBounds, CommitHistory, HuntNow; engine calls behind `InputHost`) and `port/attach/collider.cpp`
+  (SwingCollider; collision calls behind `CollisionQueries`, handle consumed on read). Documented in
+  `docs/re/attach-points.md` sections 3.1 and 13, with corrections to the old outline (w4 uses camera
+  forward against the stick; `fbc5` skips the camera, stick, hero and mover reads; floor probe rule).
+- `attach_oracle` new stages. input/slope/commit: original f41830 + f4a9b0 on the recorded pre state and
+  3 randomized variants (engine calls patched to a shared test host), then f4a070 on randomized
+  log/history bytes. collider: original issue/update/line check/wall hit against the port on 4 inputs per
+  frame from the recorded hero position and velocity, random collider state, and a deterministic test
+  collision service (hits placed on the issued segment, all-hit mode for the wall normal); compares return
+  values, all 0x258 collider bytes and the issued ray/sweep log.
+- Mutation check: input 4/4 injected bugs detected; collider 5/6 (the undetected one swaps the arguments
+  of a symmetric 2D length, which is equivalent).
+- `attach_rec` new stages: slope (recorded pre/post), and collider issue/update/line check/wall hit from
+  the new attach.spec hooks (fn_14686c0, swing_collider, fn_1468470, fn_1466b70 and the mid-function
+  col_wallray, col_ahead, col_sidea, col_sideb, col_wallhit submission hooks).
+- Handedness: 66 of 840830 gathered records in the recordings are left-handed (all in hitches), the rest
+  right-handed; the code rebuilds degenerate axes right-handed.
+
+| session | recorded slope / gather / generate / issue / select | oracle gather / generate / input / collider |
+|---|---|---|
+| testset.new/corners_turns | 4791 / 314434 / 171795 / 35760 / 9584 | 848399 / 4407390 / 57492 / 13392672 |
+| testset.new/falls_landings | 4590 / 885596 / 248918 / 100662 / 9180 | 2426193 / 4836780 / 55080 / 12832005 |
+| testset.new/high_swings | 3530 / 151529 / 137866 / 33946 / 7062 | 408337 / 3292380 / 42360 / 9872385 |
+| testset.new/hitches | 3181 / 288239 / 133233 / 36860 / 6362 | 779920 / 2839590 / 38172 / 8894637 |
+| testset.new/low_swings | 4820 / 968369 / 234532 / 84430 / 9640 | 2653778 / 5006430 / 57840 / 13471100 |
+| testset.new/peter_zip_wings | 4165 / 330718 / 161753 / 39254 / 8330 | 899844 / 4309110 / 49980 / 11646165 |
+| testset.new/point_launch | 3501 / 456845 / 148529 / 42648 / 7002 | 1243636 / 3466710 / 42012 / 9789252 |
+| dev/attach-1 | 3446 / 241564 / 138390 / 36400 / 6892 | 649228 / 3223350 / 41352 / 9635802 |
+
+All checks, 0 mismatches everywhere. Collider oracle coverage per session (point_launch): 77508 rays,
+210060 sweeps, 81565 look-ahead hits, 2060 stuck, 8295 blocked, 6780 line broken, 3617 wall normals.
+Log: `data/scratch/port-attach/tests-all.log`.
