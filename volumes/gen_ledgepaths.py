@@ -1,0 +1,249 @@
+"""Los Santos LedgePaths: MSM2 ledge-path records generated from the launch / perch candidates (candidates.py),
+following the conventions measured on MSM2's baked Midtown LedgePaths (volumes/MSM2_LEDGEPATHS.md).
+
+Kinds (label: MSM2 header values, copied from the dominant baked combination of that kind):
+  roof_edge   PerchType 3, InteractType 1, flags 0xed, flags2 0x00: one path per candidate roof-edge chain (runs of
+              one outline ring meeting with roof heights within 1 m), points at the chain's corners (intersection of
+              consecutive runs), looping when the chain closes around the ring. MSM2 does not split long edges
+              (open paths up to 552 m, loops around whole roofs), so neither do we. The path lies INSET inside the
+              wall line and DY above the roof (measured, midtown_ledge_inset.json).
+  pole_perch  PerchType 4, InteractType 0, flags 0x410004c, flags2 0x40: a 2-point path of PERCH_LEN on the top of
+              every candidate pole (street lights, signals, flag / CCTV poles), like MSM2's perches on lamp posts.
+Roof corners get no record of their own: in MSM2 they are vertices of the roof-edge paths (docs/re/abilities/
+swing-corner.md: corner swings need no markup); the stats report how many candidate corners are path vertices.
+All curves are linear (curve type 2), identity rotation, translation = first point, up = +Y.
+
+Outputs (data/gta/ledgepaths/):
+  gta_ledgepaths.dat1   MSM2 LedgePaths asset body (DAT1 type 0xD8CC8FD1), records in MSM2 space (lpformat.py)
+  gta_ledgepaths.tslp   runtime file for the plugin (layout below, C view in runtime/tslp.h)
+  gta_ledgepaths.npz    the same paths as arrays (GTA and MSM2 space), gta_ledgepaths_stats.json
+
+.tslp layout (little endian, offsets in bytes from the file start):
+  Header, 128 bytes
+    +0   char[8] magic "TSLP\\0\\0\\0\\1"   +8 u32 version = 1   +12 u32 path_record_size = 56   +16 u32 path_count
+    +20  u32 point_count   +24 u32 grid_nx   +28 u32 grid_nz   +32 u32 grid_item_count
+    +36  f32[12] gta_to_msm2 [R | t] (as .tsvol)   +84 f32 grid_origin_x   +88 f32 grid_origin_z   +92 f32 grid_cell
+    +96  u32 paths_offset   +100 u32 points_offset   +104 u32 cell_start_offset   +108 u32 cell_items_offset
+    +112 u32 dat1_offset (the MSM2 asset body, same path order)   +116 u32 dat1_size   +120 u32[2] reserved
+  Path, 56 bytes: +0 u64 actor_id (entry +0x40), +8 u64 flags (LedgePath component +0x78), +16 u32 first_point,
+    +20 u32 point_count, +24 u16 material (+0x82), +26 u8 flags2 (+0x86 without the 0x80 the loader ORs in),
+    +27 u8 perch_type (+0x87), +28 u8 looping, +29 u8 label (LABELS), +30 u16 0, +32 f32[3] center (XZ bounding
+    circle centre, y = mean point height), +44 f32 radius (XZ bounding circle), +48 f32 length, +52 u32 0
+  Point, 24 bytes: f32[3] position (MSM2 world space), f32[3] up
+  Grid: cell (ix, iz) = iz * grid_nx + ix lists every path whose XZ circle overlaps the cell (as .tsvol).
+
+Usage: python volumes/gen_ledgepaths.py            (generate + validate)
+"""
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+
+import lpformat as lf
+import runtime
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "assets"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "msm2"))
+from msm2lib.core import crc64_path  # noqa: E402
+
+F = REPO / "data" / "gta" / "features"
+OUT = REPO / "data" / "gta" / "ledgepaths"
+LABELS = ["roof_edge", "pole_perch"]
+KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
+        "pole_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0)}
+INSET = 0.0          # m inside the wall line (midtown_ledge_inset.json p50)
+DY = 0.0             # m above the roof surface (midtown_ledge_inset.json p50)
+PERCH_LEN = 0.2      # MSM2 PerchType-4 path length p50
+JOIN = 3.0           # max distance from a run end to the corner point (candidates.py uses the same limit)
+CORNER_ON_PATH = 1.5
+MAGIC = b"TSLP\0\0\0\1"
+HEADER = 128
+PATH_DTYPE = np.dtype([("actor_id", "<u8"), ("flags", "<u8"), ("first_point", "<u4"), ("point_count", "<u4"),
+                       ("material", "<u2"), ("flags2", "u1"), ("perch_type", "u1"), ("looping", "u1"), ("label", "u1"),
+                       ("pad0", "<u2"), ("center", "<f4", 3), ("radius", "<f4"), ("length", "<f4"), ("pad1", "<u4")])
+assert PATH_DTYPE.itemsize == 56
+
+
+def to_msm2(p):
+    return np.asarray(p, np.float64) @ runtime.GTA_TO_MSM2[:, :3].T.astype(np.float64)
+
+
+def corner_point(p0, p1, q0, q1):
+    """Intersection of the lines of runs p and q (GTA xy) if within JOIN of p's end, else the mean of the ends."""
+    u, w = p1 - p0, q1 - q0
+    den = u[0] * w[1] - u[1] * w[0]
+    if abs(den) > 1e-6:
+        t = ((q0[0] - p0[0]) * w[1] - (q0[1] - p0[1]) * w[0]) / den
+        x = p0 + t * u
+        if np.linalg.norm(x - p1) <= JOIN:
+            return x
+    return (p1 + q0) / 2
+
+
+def roof_chains(c):
+    """Candidate ledge chains as GTA polylines: list of (points (k, 3), looping, segment indices)."""
+    out = []
+    ids = c["ledge_chain"]
+    for cid in np.unique(ids):
+        seg = np.nonzero(ids == cid)[0]
+        gaps = np.nonzero(np.diff(seg) > 1)[0]
+        if len(gaps):
+            seg = np.r_[seg[gaps[0] + 1:], seg[:gaps[0] + 1]]   # a ring chain renumbered at its end: rotate
+        a, b = c["ledge_p0"][seg].astype(np.float64), c["ledge_p1"][seg].astype(np.float64)
+        n = c["ledge_outward"][seg, :2].astype(np.float64)
+        a2, b2 = a[:, :2] - INSET * n, b[:, :2] - INSET * n
+        z = a[:, 2] + DY
+        closed = len(seg) > 2 and np.linalg.norm(a2[0] - b2[-1]) <= 2 * JOIN
+        pts = []
+        for k in range(len(seg)):
+            if k == 0 and not closed:
+                pts.append([*a2[0], z[0]])
+            if k + 1 < len(seg) or closed:
+                j = (k + 1) % len(seg)
+                x = corner_point(a2[k], b2[k], a2[j], b2[j])
+                pts.append([*x, (z[k] + z[j]) / 2])
+        if not closed:
+            pts.append([*b2[-1], z[-1]])
+        P = np.array(pts)
+        if closed:
+            P = np.roll(P, 1, axis=0)
+        keep = np.r_[True, np.linalg.norm(np.diff(P, axis=0), axis=1) > 0.05]
+        P = P[keep]
+        out.append((P, bool(closed) and len(P) > 2, seg))
+    return out
+
+
+def build(c):
+    paths = []
+    for P, loop, seg in roof_chains(c):
+        paths.append({"label": "roof_edge", "gta": P, "looping": loop, "drop": float(np.median(c["ledge_drop"][seg]))})
+    for top in c["pole_top"].astype(np.float64):
+        P = np.array([top + [-PERCH_LEN / 2, 0, DY], top + [PERCH_LEN / 2, 0, DY]])
+        paths.append({"label": "pole_perch", "gta": P, "looping": False, "drop": float("nan")})
+    for i, p in enumerate(paths):
+        p["msm2"] = to_msm2(p["gta"])
+        p["actor_id"] = crc64_path(f"trevorswing/ls/ledgepath/{p['label']}/{i}")
+        q = np.vstack([p["msm2"], p["msm2"][:1]]) if p["looping"] else p["msm2"]
+        p["length"] = float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum())
+    return paths
+
+
+def records(paths):
+    out = []
+    for p in paths:
+        k = KIND[p["label"]]
+        P = p["msm2"]
+        up = np.tile([0.0, 1.0, 0.0], (len(P), 1))
+        out.append(lf.encode_entry(P[0], P - P[0], up, p["looping"], p["actor_id"], 0, k["flags"], k["material"],
+                                   k["flags2"], k["perch"]))
+    return out
+
+
+def write_tslp(path, paths, dat1, cell=32.0):
+    n = len(paths)
+    arr = np.zeros(n, PATH_DTYPE)
+    pts, first = [], 0
+    for i, p in enumerate(paths):
+        P = p["msm2"]
+        k = KIND[p["label"]]
+        lo, hi = P[:, [0, 2]].min(0), P[:, [0, 2]].max(0)
+        cxz = (lo + hi) / 2
+        arr[i] = (p["actor_id"], k["flags"], first, len(P), k["material"], k["flags2"], k["perch"], p["looping"],
+                  LABELS.index(p["label"]), 0, (cxz[0], P[:, 1].mean(), cxz[1]),
+                  float(np.linalg.norm(P[:, [0, 2]] - cxz, axis=1).max()), p["length"], 0)
+        pts.append(np.hstack([P, np.tile([0.0, 1.0, 0.0], (len(P), 1))]))
+        first += len(P)
+    pts = np.concatenate(pts).astype(np.float32)
+    C, R = arr["center"][:, [0, 2]].astype(np.float64), arr["radius"].astype(np.float64)
+    ox, oz = np.floor((C - R[:, None]).min(0) / cell) * cell
+    nx = int(np.ceil(((C + R[:, None]).max(0)[0] - ox) / cell))
+    nz = int(np.ceil(((C + R[:, None]).max(0)[1] - oz) / cell))
+    cells = [[] for _ in range(nx * nz)]
+    for i in range(n):
+        ix0, iz0 = np.floor((C[i] - R[i] - [ox, oz]) / cell).astype(int)
+        ix1, iz1 = np.floor((C[i] + R[i] - [ox, oz]) / cell).astype(int)
+        for iz in range(iz0, iz1 + 1):
+            for ix in range(ix0, ix1 + 1):
+                qx = np.clip(C[i, 0], ox + ix * cell, ox + (ix + 1) * cell)
+                qz = np.clip(C[i, 1], oz + iz * cell, oz + (iz + 1) * cell)
+                if (qx - C[i, 0]) ** 2 + (qz - C[i, 1]) ** 2 <= R[i] ** 2:
+                    cells[iz * nx + ix].append(i)
+    start = np.r_[0, np.cumsum([len(x) for x in cells])].astype(np.uint32)
+    items = np.array([i for x in cells for i in x], np.uint32)
+    o_paths = HEADER
+    o_pts = o_paths + arr.nbytes
+    o_start = o_pts + pts.nbytes
+    o_items = o_start + start.nbytes
+    o_dat1 = o_items + items.nbytes
+    o_dat1 += -o_dat1 % 16
+    hdr = struct.pack("<8s7I12f3f6I2I", MAGIC, 1, PATH_DTYPE.itemsize, n, len(pts), nx, nz, len(items),
+                      *runtime.GTA_TO_MSM2.ravel(), ox, oz, cell, o_paths, o_pts, o_start, o_items, o_dat1, len(dat1), 0, 0)
+    assert len(hdr) == HEADER
+    body = hdr + arr.tobytes() + pts.tobytes() + start.tobytes() + items.tobytes()
+    Path(path).write_bytes(body + bytes(o_dat1 - len(body)) + dat1)
+    return {"paths": n, "points": int(len(pts)), "grid": [nx, nz], "cell": cell, "items": int(len(items)),
+            "bytes": o_dat1 + len(dat1)}
+
+
+def validate(tslp, paths):
+    """Re-read the .tslp and decode its embedded DAT1 with the MSM2 decoder used on the game's own tiles."""
+    import ledgepaths as lp
+    buf = Path(tslp).read_bytes()
+    h = struct.unpack_from("<8s7I12f3f6I2I", buf, 0)
+    n, npts = h[3], h[4]
+    o_paths, o_pts, o_dat1, dat1_size = h[23], h[24], h[27], h[28]
+    arr = np.frombuffer(buf, PATH_DTYPE, n, o_paths)
+    pts = np.frombuffer(buf, "<f4", 6 * npts, o_pts).reshape(-1, 6)
+    dec = lp.decode(buf[o_dat1:o_dat1 + dat1_size])
+    assert len(dec) == n
+    worst = 0.0
+    for p, a, e in zip(paths, arr, dec):
+        P = pts[a["first_point"]:a["first_point"] + a["point_count"], :3]
+        k = KIND[p["label"]]
+        assert (e["flags"], e["perch"], e["flags2"], e["id"], e["looping"], e["ctype"]) == \
+               (k["flags"], k["perch"], k["flags2"], p["actor_id"], int(p["looping"]), 2)
+        assert (a["flags"], a["perch_type"], a["actor_id"]) == (e["flags"], e["perch"], e["id"])
+        worst = max(worst, float(np.abs(e["pts"] - P).max()), float(np.abs(P - p["msm2"]).max()),
+                    abs(e["length"] - p["length"]))
+    return {"decoded_paths": len(dec), "max_abs_diff_m": worst}
+
+
+def main():
+    c = dict(np.load(F / "candidates.npz"))
+    OUT.mkdir(parents=True, exist_ok=True)
+    paths = build(c)
+    recs = records(paths)
+    dat1 = lf.dat1(recs)
+    (OUT / "gta_ledgepaths.dat1").write_bytes(dat1)
+    info = write_tslp(OUT / "gta_ledgepaths.tslp", paths, dat1)
+    info["validate"] = validate(OUT / "gta_ledgepaths.tslp", paths)
+    lab = np.array([LABELS.index(p["label"]) for p in paths], np.uint8)
+    npts = np.array([len(p["msm2"]) for p in paths], np.int32)
+    np.savez_compressed(OUT / "gta_ledgepaths.npz", label=lab, label_names=np.array(LABELS), npts=npts,
+                        start=np.r_[0, np.cumsum(npts)[:-1]].astype(np.int64),
+                        looping=np.array([p["looping"] for p in paths], np.uint8),
+                        length=np.array([p["length"] for p in paths], np.float32),
+                        drop=np.array([p["drop"] for p in paths], np.float32),
+                        points_gta=np.concatenate([p["gta"] for p in paths]).astype(np.float32),
+                        points_msm2=np.concatenate([p["msm2"] for p in paths]).astype(np.float32))
+    verts = np.concatenate([p["gta"] for p in paths if p["label"] == "roof_edge"])
+    from scipy.spatial import cKDTree
+    d, _ = cKDTree(verts).query(c["corner_p"].astype(np.float64))
+    stats = {"paths": len(paths), "dat1_bytes": len(dat1), **{"tslp": info}}
+    for name in LABELS:
+        m = lab == LABELS.index(name)
+        L = np.array([p["length"] for p in paths])[m]
+        stats[name] = {"paths": int(m.sum()), "points": int(npts[m].sum()), "length_km": round(float(L.sum()) / 1000, 2),
+                       "length_m_p25_50_75_95": np.percentile(L, [25, 50, 75, 95]).round(2).tolist(),
+                       "npts_p50_90_99_max": np.percentile(npts[m], [50, 90, 99, 100]).tolist(),
+                       "looping_frac": round(float(np.mean([p["looping"] for p, k in zip(paths, m) if k])), 3)}
+    stats["corners_on_roof_edge_vertices"] = f"{int((d <= CORNER_ON_PATH).sum())} of {len(d)} within {CORNER_ON_PATH} m"
+    (OUT / "gta_ledgepaths_stats.json").write_text(json.dumps(stats, indent=1))
+    print(json.dumps(stats, indent=1))
+
+
+if __name__ == "__main__":
+    main()
