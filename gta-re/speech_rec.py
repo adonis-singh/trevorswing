@@ -49,6 +49,12 @@ def _names():
 
 
 NAMES = _names()
+# Player pain line names by index (table img+0x3f7c8c0, dumped live); 0x9e4780 plays indexes 0x1e..0x30.
+PAIN_LINES = {0x1e: "PAIN_GARGLE", 0x1f: "DEATH_HIGH_MEDIUM", 0x20: "DEATH_HIGH_LONG", 0x21: "COUGH", 0x22: "ON_FIRE",
+              0x23: "HIGH_FALL", 0x24: "SUPER_HIGH_FALL", 0x25: "SCREAM_PANIC", 0x26: "SCREAM_PANIC_SHORT",
+              0x27: "SCREAM_SCARED", 0x28: "SCREAM_TERROR_WEAK", 0x29: "SCREAM_TERROR", 0x2a: "SCREAM_TERROR_TOUGH",
+              0x2b: "PAIN_TAZER", 0x2c: "DEATH_UNDERWATER", 0x2d: "COWER", 0x2e: "WHIMPER", 0x2f: "DYING_MOAN",
+              0x30: "PAIN_RAPIDS"}
 
 
 def load(path):
@@ -81,6 +87,24 @@ def load(path):
                 ev["pain_type"] = struct.unpack_from("<I", info, 0x10)[0]
                 ev["pain_f32"] = struct.unpack_from("<f", info, 8)[0]
             events.append(ev)
+        elif c.phase == 0 and hooks[c.hook].name == "pain_reason":
+            r = recording.regs(d["regs"].data)
+            ret = struct.unpack("<Q", d["ret"].data)[0] - rec.image_base
+            events.append(dict(frame=c.frame, hook="pain_reason", ret=ret, entity=r["rcx"],
+                               context=f"reason {r['rdx'] & 0xffffffff} xmm3 {struct.unpack_from('<f', r['xmm'][3])[0]:.3f}"))
+        elif c.phase == 0 and hooks[c.hook].name == "pain_line":
+            r = recording.regs(d["regs"].data)
+            i = r["rdx"] & 0xffffffff
+            events.append(dict(frame=c.frame, hook="pain_line", ret=0, entity=r["rcx"],
+                               context=f"line {i:#x} {PAIN_LINES[i]}"))
+        elif c.phase == 1 and hooks[c.hook].name in ("high_fall_check", "player_fall_height"):
+            r = recording.regs(d["regs"].data)
+            val = (r["rax"] & 0xff) if hooks[c.hook].name == "high_fall_check" else \
+                round(struct.unpack_from("<f", r["xmm"][0])[0], 3)
+            prev = next((e for e in reversed(events) if e["hook"] == hooks[c.hook].name), None)
+            if prev is None or prev["value"] != val:
+                events.append(dict(frame=c.frame, hook=hooks[c.hook].name, ret=0, entity=0, value=val,
+                                   context=f"-> {val}"))
     return rec, frames, events
 
 

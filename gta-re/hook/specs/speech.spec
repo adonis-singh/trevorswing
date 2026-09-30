@@ -22,5 +22,14 @@ hook pain 97a210
   pre ret rsp 8
   pre info rdx 0x40
   max_calls_per_frame 16
+# 0x9e37e0(entity, edx = pain reason, r8 = info, xmm3): maps the reason to a pain line index and calls
+# 0x9e4780(entity, edx = line index 0x1e..0x30, r8d, r9d), which says table[index] from WAVELOAD_PAIN_<char>.
+hook pain_reason 9e37e0
+  pre regs
+  pre ret rsp 8
+  max_calls_per_frame 16
+hook pain_line 9e4780
+  pre regs
+  max_calls_per_frame 16
 # Player speech entity state: +0x200/+0x230/+0x238 non-null = speech playing (0x97a590 IsAmbientSpeechPlaying).
 watch speech_entity [[[img+0x434a958]+8]+0x10e0] 0x300

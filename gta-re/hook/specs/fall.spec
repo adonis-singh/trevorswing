@@ -10,3 +10,8 @@ hook high_fall_check 1944d80
   pre regs
   post regs
   max_calls_per_frame 2
+# 0xd7e240(ped) -> xmm0: the player's minimum drop height for a high fall (CPlayerInfo+0xff8 override, else a
+# stat-driven per-character value).
+hook player_fall_height d7e240
+  post regs
+  max_calls_per_frame 4
