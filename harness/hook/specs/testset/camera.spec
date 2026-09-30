@@ -235,6 +235,35 @@ hook mod_tsettle 9b0430
 # TargetSettle: camera object vf 0x68 velocity.
 hook set_vel 9b0561
   pre  vel rax 12
+# Mover vf 0xb8 0x3343510 (position chain): m is the camera matrix [[mv+0x10]] the offsets are rotated by.
+hook mover_pos 3343510
+  pre  regs
+  pre  mv rcx 0x3d8
+  pre  m [[rcx+0x10]] 0x40
+  post mv @rcx 0x3d8
+# CameraCollisionBase vf 0x50 0x3349f90: scales the camera offset by the world query result.
+hook coll 3349f90
+  pre  regs
+  pre  comp rcx 0x78
+  pre  piv r8 12
+  pre  woff r9 12
+  pre  out [rsp+0x28] 12
+  pre  scale [rsp+0x30] 4
+  pre  f364 rsp+0x48 4
+  pre  gdt img+0xc10e6e8 8
+  post comp @rcx 0x78
+  post out [@rsp+0x28] 12
+  post scale [@rsp+0x30] 4
+# vf 0x60 0x334a440: the world query; d2 and d1 are the distances it returns.
+hook coll_query 334a440
+  pre  regs
+  pre  comp rcx 0x78
+  post comp @rcx 0x78
+  post d2 [@rsp+0x30] 4
+  post d1 [@rsp+0x38] 4
+# 0x29838f0 result (xmm0) used for the collision decay rate.
+hook coll_spd 334a1a8
+  pre  regs
 # HeroCameraManager batch C: copies the camera component's world matrix into cm+0x1c0 (final pose).
 hook cam_final 105a760
   post mat [@rcx]+0x1c0 64
