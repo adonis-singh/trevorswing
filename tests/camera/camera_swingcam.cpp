@@ -128,6 +128,19 @@ int main(int argc, char** argv) {
     run("swingcam_roll", [](SwingCam& m, const ts::Call&, float dt, bool act, FrameCtx& f) {
       SwingCam_Roll(m, dt, act, f.cfg, f.world);
     });
+    // Blend: dt in xmm3, config in r8; compares the module and the result block.
+    if (rec.hook_by_name("swingcam_blend")) {
+      order.push_back("swingcam_blend");
+      ts::Checker& chk = per.emplace("swingcam_blend", ts::Checker{"swingcam_blend"}).first->second;
+      for (auto& c : rec.calls("swingcam_blend")) {
+        FrameCtx& f = ctx_of(c);
+        auto m = camtest::load<SwingCam>(c.pre_dump("m"));
+        auto blk = camtest::load<SwingCamBlock>(c.pre_dump("blk"));
+        SwingCam_Blend(m, blk, f.cfg, c.pre_regs().xmm_f(3), f.world);
+        camtest::eq_words(chk, m, camtest::load<SwingCam>(c.post_dump("m")), "m", c.frame);
+        camtest::eq_words(chk, blk, camtest::load<SwingCamBlock>(c.post_dump("blk")), "blk", c.frame);
+      }
+    }
     for (auto& n : order) {
       ts::Checker& chk = per.at(n);
       std::printf("  ");

@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "msm2/camera.h"
 
@@ -485,4 +486,13 @@ void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConf
   m.roll_damp = R.ActiveRollDamp;
   m.roll_speed = R.ActiveRollSpeed;
 }
+// ---- 0xf73510 Blend toward the slipstream camera context --------------------------------------------
+void SwingCam_Blend(SwingCam&, SwingCamBlock&, const HeroSwingCameraConfig& cfg, float, const SwingCamWorld& w) {
+  uint64_t ctx_id;
+  std::memcpy(&ctx_id, cfg.WingsuitData.SlipstreamData.TargetContext + 0xc, 8);
+  if (ctx_id == 0 || !w.slipstream_active) return;
+  std::fprintf(stderr, "SwingCam_Blend: active slipstream context (0xf73510 body) not ported\n");
+  std::abort();
+}
+
 }  // namespace msm2::camera

@@ -20,7 +20,17 @@ struct SwingCamWorld {
     float out, w, pitch;  // result pitch, m+0x2e4, m+0x2e8
   };
   const PitchClamp* pclamp = nullptr;
+  // 0xf73510: the slipstream target context (asset cfg+0x384, lookup 0x3093c20) exists and is current.
+  bool slipstream_active = false;
 };
+
+// SwingCam::Update result block (m+0x30 points to it): position offset, FOV, three direction vectors.
+struct SwingCamBlock {
+  Vec3 offset;  // +0x00
+  float fov;    // +0x0c
+  Vec3 v10, v1c, v28;
+};
+static_assert(sizeof(SwingCamBlock) == 0x34);
 
 // 0xf75120: FOV channel (m.fov, m.fov_vel).
 void SwingCam_Fov(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg);
@@ -36,5 +46,8 @@ void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraCon
 // 0xf75c60: roll target (m.roll, degrees) and its spring triple (m.roll_gain/damp/speed). Wingsuit
 // glide branch not ported (aborts).
 void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w);
+// 0xf73510: blend of the result block toward the slipstream camera context (m.slip_w). No-op unless the
+// context is active; the active body is not ported (aborts).
+void SwingCam_Blend(SwingCam& m, SwingCamBlock& blk, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
 
 }  // namespace msm2::camera
