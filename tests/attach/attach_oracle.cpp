@@ -22,6 +22,7 @@
 
 #include "../math/pe.h"
 #include "msm2/attach.h"
+#include "msm2/attach_collider.h"
 #include "recording.h"
 
 using namespace msm2;
@@ -488,6 +489,267 @@ void test_input(const ts::Recording& rec, ts::Checker& k, Fn2 orig_input, Fn ori
   }
 }
 
+// ---- SwingCollider: collision manager, swing state and hero component replaced by test objects -------
+
+// Deterministic collision service: handles count up, results are a function of the handle and seed.
+// Hits land on the issued segment (at the result fraction) so wall plant grids form real surfaces.
+struct TestCollision final : CollisionQueries {
+  struct Op {
+    char kind;  // 'r' ray, 's' sweep, '?' ready, 'g' result
+    Vec3 from, to;
+    float radius;
+    uint32_t handle;
+  };
+  uint64_t seed = 0;
+  uint32_t next = 0;
+  bool allHit = false;
+  std::vector<Op> ops;
+
+  uint64_t mix(uint32_t h, uint32_t salt) const {
+    Rng r(seed ^ (uint64_t(h) << 8) ^ salt);
+    return r.next();
+  }
+  float unit(uint32_t h, uint32_t salt) const { return float((mix(h, salt) >> 40) * 0x1p-24); }
+  uint32_t issue(char kind, const Vec3& from, const Vec3& to, float radius) {
+    const uint32_t h = (uint32_t(seed & 0x7f) + 1) << 16 | (next++ & 0xfff);
+    ops.push_back({kind, from, to, radius, h});
+    return h;
+  }
+  uint32_t issue_ray(const Vec3& from, const Vec3& to) override { return issue('r', from, to, 0.0f); }
+  uint32_t issue_sweep(const Vec3& from, const Vec3& to, float radius) override {
+    return issue('s', from, to, radius);
+  }
+  bool ready(uint32_t h) override {
+    ops.push_back({'?', {}, {}, 0.0f, h});
+    return mix(h, 1) % 4 != 0;
+  }
+  bool result(uint32_t& handle, Hit* hit) override {
+    const uint32_t h = handle;
+    ops.push_back({'g', {}, {}, 0.0f, h});
+    handle = kNoCollision;
+    if (h == kNoCollision || (!allHit && mix(h, 2) % 3 == 0)) return false;
+    Vec3 from{}, to{};
+    for (const Op& o : ops)
+      if ((o.kind == 'r' || o.kind == 's') && o.handle == h) from = o.from, to = o.to;
+    hit->fraction = unit(h, 3);
+    const float n = 0.05f * (unit(h, 4) - 0.5f);
+    hit->pos = {from.x + (to.x - from.x) * hit->fraction + n, from.y + (to.y - from.y) * hit->fraction,
+                from.z + (to.z - from.z) * hit->fraction - n};
+    hit->normal = Norm({unit(h, 5) - 0.5f, unit(h, 6) - 0.5f, unit(h, 7) - 0.5f});
+    return true;
+  }
+};
+TestCollision* g_cq = nullptr;
+ColliderInput* g_cin = nullptr;
+
+alignas(16) uint8_t c_owner[0x800], c_actor[0x100];
+alignas(16) float c_hero[4][4];
+void* ccomp_vt[32];
+struct CComp {
+  void** vt;
+  uint8_t body[0x1c0];
+};
+CComp c_comp{ccomp_vt, {}};
+
+struct FakeResult {
+  float fraction;
+  Vec3 pos, normal;
+};
+FakeResult g_results[64];
+uint32_t g_result_i = 0;
+
+MSABI float* sc_mover(void*, float* out, uint64_t) {
+  std::memcpy(out, &g_cin->moverVel, 12);
+  return out;
+}
+MSABI void* sc_comp(void*, void*) { return &c_comp; }
+MSABI float* sc_attach(void*, float* out) {
+  std::memcpy(out, &g_cin->attach, 12);
+  return out;
+}
+MSABI float sc_time(void*) { return g_cin->timeInState; }
+MSABI uint32_t* sc_ray(void*, uint32_t* out, void*, const float* from, const float* to, uint8_t, uint8_t,
+                       const char*) {
+  *out = g_cq->issue_ray({from[0], from[1], from[2]}, {to[0], to[1], to[2]});
+  return out;
+}
+MSABI uint32_t* sc_sweep(void*, uint32_t* out, void*, const float* from, const float* to, float radius, uint8_t,
+                         const char*) {
+  *out = g_cq->issue_sweep({from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius);
+  return out;
+}
+MSABI bool sc_ready(const uint32_t* h) { return g_cq->ready(*h); }
+MSABI FakeResult* sc_result(uint32_t* h) {
+  CollisionQueries::Hit hit;
+  if (!g_cq->result(*h, &hit)) return nullptr;
+  FakeResult& r = g_results[g_result_i++ % 64];
+  r = {hit.fraction, hit.pos, hit.normal};
+  return &r;
+}
+MSABI float sc_fraction(const FakeResult* r, int) { return r->fraction; }
+MSABI const Vec3* sc_hitpos(const FakeResult* r, int) { return &r->pos; }
+MSABI const Vec3* sc_normal(const FakeResult* r, int) { return &r->normal; }
+
+void patch_collider_calls() {
+  ccomp_vt[0x80 / 8] = (void*)&sc_mover;
+  for (uint64_t s : {0x146873aull, 0x1468758ull, 0x1468765ull, 0x14687b1ull, 0x1466d23ull, 0x1466d40ull,
+                     0x1466d4cull, 0x1467115ull, 0x14673e7ull, 0x1467405ull, 0x1467412ull, 0x1467529ull})
+    patch_call(s, (void*)&stub_void);  // collision params init / filters / release
+  for (uint64_t s : {0x146874bull, 0x1466d34ull, 0x14673f8ull}) patch_call(s, (void*)&stub_zero);
+  patch_call(0x146870f, (void*)&sc_attach);
+  patch_call(0x14687a2, (void*)&sc_ray);
+  patch_call(0x14674f3, (void*)&sc_ray);
+  for (uint64_t s : {0x1466f2cull, 0x14670b3ull, 0x14670edull}) patch_call(s, (void*)&sc_sweep);
+  for (uint64_t s : {0x14672e9ull, 0x14672f4ull, 0x146850dull, 0x1468518ull}) patch_call(s, (void*)&sc_comp);
+  patch_call(0x1468644, (void*)&sc_time);
+  patch_call(0x14678fb, (void*)&sc_ready);
+  for (uint64_t s : {0x146791eull, 0x1467608ull, 0x14676faull, 0x14677beull, 0x1467ae9ull})
+    patch_call(s, (void*)&sc_result);
+  patch_call(0x1467930, (void*)&sc_fraction);
+  for (uint64_t s : {0x1467942ull, 0x1467622ull, 0x1467680ull, 0x1467714ull, 0x1467773ull, 0x14677d8ull,
+                     0x1467836ull, 0x1467afcull})
+    patch_call(s, (void*)&sc_hitpos);
+  for (uint64_t s : {0x1467698ull, 0x146778bull, 0x146784full}) patch_call(s, (void*)&sc_normal);
+}
+
+void sync_collider_objects(const ColliderInput& in, Rng& r) {
+  const void* hero = c_hero;
+  std::memcpy(c_actor, &hero, 8);
+  const uint16_t lk = r.next() & 1;
+  std::memcpy(c_actor + 0x88, &lk, 2);
+  const void* actor = c_actor;
+  std::memcpy(c_owner + 0x10, &actor, 8);
+  std::memcpy(c_owner + 0x404, &in.ownerX, 4);
+  std::memcpy(c_owner + 0x40c, &in.ownerZ, 4);
+  std::memcpy(c_owner + 0x598, &in.vel, 12);
+  for (int i = 0; i < 4; i++)
+    for (int k = 0; k < 4; k++) c_hero[i][k] = i == k ? 1.0f : 0.0f;
+  std::memcpy(c_hero[3], &in.heroPos, 12);
+  reinterpret_cast<uint8_t*>(&c_comp)[0x1a8] = in.wallPlant;
+}
+
+// Inputs around a recorded hero position and velocity; variants reach the stuck timer, degenerate
+// velocities and extreme values.
+ColliderInput make_collider_input(const Hunter& post, int variant, Rng& r) {
+  ColliderInput in{};
+  in.heroPos = {post.hero[3][0], post.hero[3][1], post.hero[3][2]};
+  in.vel = post.vel;
+  in.ownerX = in.heroPos.x + r.uni(-0.5f, 0.5f), in.ownerZ = in.heroPos.z + r.uni(-0.5f, 0.5f);
+  in.attach = {in.heroPos.x + r.uni(-30, 30), in.heroPos.y + r.uni(-2, 40), in.heroPos.z + r.uni(-30, 30)};
+  in.wallPlant = r.next() % 2;
+  in.moverVel = post.vel * r.uni(0.0f, 1.0f);
+  in.timeInState = r.uni(0.0f, 2.0f);
+  switch (variant) {
+    case 1:
+      in.vel = in.vel * r.uni(0.0f, 0.3f);
+      in.moverVel = in.vel * r.uni(0.0f, 0.3f);
+      break;
+    case 2:
+      in.vel = r.next() % 2 ? Vec3{0.0f, r.uni(-30, 30), 0.0f} : Vec3{0.0f, 0.0f, 0.0f};
+      in.attach = in.heroPos + Vec3{0.0f, 2.0f, 0.0f};
+      break;
+    case 3:
+      in.vel = {r.uni(-80, 80), r.uni(-80, 80), r.uni(-80, 80)};
+      in.moverVel = {r.uni(-3, 3), r.uni(-3, 3), r.uni(-3, 3)};
+      in.attach = in.heroPos + Vec3{r.uni(-4, 4), r.uni(0, 8), r.uni(-4, 4)};
+      break;
+    default: break;
+  }
+  return in;
+}
+
+void random_collider(SwingCollider& c, const ColliderInput& in, Rng& r) {
+  std::memset(&c, 0, sizeof c);
+  auto* w = reinterpret_cast<uint32_t*>(&c);
+  for (int i = 0; i < 0x68 / 4; i++) w[i] = r.next() % 5 == 0 ? kNoCollision : uint32_t(r.next() & 0x7f0fff);
+  c._owner = c_owner;
+  c.lineFrom = in.heroPos + Vec3{0.0f, 2.0f, 0.0f};
+  c.lineTo = in.attach;
+  const float fr[] = {-1.0f, -1.0f, 0.05f, 0.5f, 1.0f};
+  c.lineFraction = fr[r.next() % 5];
+  c.lineBlockedTime = r.uni(0.0f, 0.3f);
+  c.stuckTime = r.uni(0.0f, 0.3f);
+  c.wallPending = r.next() % 2;
+}
+
+void compare_ops(ts::Checker& k, const TestCollision& a, const TestCollision& b, const char* what, uint64_t frame) {
+  std::string w = what;
+  k.eq_u32(uint32_t(b.ops.size()), uint32_t(a.ops.size()), (w + " op count").c_str(), frame);
+  for (size_t i = 0; i < a.ops.size() && i < b.ops.size(); i++) {
+    const auto &x = a.ops[i], &y = b.ops[i];
+    k.eq_u32(uint32_t(y.kind), uint32_t(x.kind), (w + " op kind").c_str(), frame);
+    k.eq_u32(y.handle, x.handle, (w + " op handle").c_str(), frame);
+    k.eq_bytes(span_of(&y.from, 12), span_of(&x.from, 12), (w + " op from").c_str(), frame);
+    k.eq_bytes(span_of(&y.to, 12), span_of(&x.to, 12), (w + " op to").c_str(), frame);
+    k.eq_bytes(span_of(&y.radius, 4), span_of(&x.radius, 4), (w + " op radius").c_str(), frame);
+  }
+}
+
+struct ColliderStats {
+  uint64_t rays = 0, sweeps = 0, hits = 0, stuck = 0, blocked = 0, broken = 0, walls = 0;
+};
+
+void test_collider(const ts::Recording& rec, ts::Checker& k, ColliderStats& st) {
+  using FnIssue = MSABI void (*)(SwingCollider*);
+  using FnUpdate = MSABI void (*)(SwingCollider*, float);
+  using FnBroken = MSABI bool (*)(SwingCollider*);
+  using FnWall = MSABI bool (*)(SwingCollider*, float*);
+  auto o_issue = (FnIssue)RVA(0x14686c0);
+  auto o_update = (FnUpdate)RVA(0x14684c0);
+  auto o_broken = (FnBroken)RVA(0x1468470);
+  auto o_wall = (FnWall)RVA(0x1466b70);
+  auto post = std::make_unique<Hunter>();
+  SwingCollider a, b;
+  TestCollision qa, qb;
+  // Runs the original on (a, qa) and the port on (b, qb) from the same state and compares everything.
+  auto both = [&](const char* what, uint64_t frame, auto orig, auto port) {
+    b = a;
+    qb = qa;
+    g_cq = &qa;
+    auto ra = orig();
+    auto rb = port();
+    k.eq_bytes(span_of(&rb, sizeof rb), span_of(&ra, sizeof ra), (std::string(what) + " return").c_str(), frame);
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), (std::string(what) + " collider").c_str(), frame);
+    compare_ops(k, qa, qb, what, frame);
+  };
+  for (auto& c : rec.calls("sph_input")) {
+    *post = Hunter{};
+    put(*post, kSt, c.post_dump("st"));
+    for (int variant = 0; variant < 4; variant++) {
+      Rng r(c.frame * 131 + variant * 7 + 1);
+      ColliderInput in = make_collider_input(*post, variant, r);
+      g_cin = &in;
+      sync_collider_objects(in, r);
+      random_collider(a, in, r);
+      qa = TestCollision{};
+      qa.seed = r.next();
+      qa.allHit = variant % 2;
+      const float dt = r.uni(0.01f, 0.05f);
+
+      both("issue", c.frame, [&] { o_issue(&a); return 0; }, [&] { collider_issue(b, in, qb); return 0; });
+      for (auto& o : qa.ops) (o.kind == 'r' ? st.rays : st.sweeps)++;
+      both("update", c.frame, [&] { o_update(&a, dt); return 0; },
+           [&] { collider_update(b, dt, in, qb); return 0; });
+      for (int i = 0; i < 7; i++) st.hits += a.aheadDist[i] != 40.0f;
+      st.stuck += a.stuckTime > 0.0f;
+      st.blocked += a.lineBlockedTime > 0.0f;
+      if (r.next() % 2) a.lineFraction = -1.0f;
+      const double dtd = double(r.uni(0.01f, 0.05f));
+      std::memcpy((void*)RVA(0xc10e6e8), &dtd, 8);
+      bool broken = false;
+      both("line broken", c.frame, [&] { return broken = o_broken(&a); },
+           [&] { return collider_line_broken(b, float(dtd), qb); });
+      st.broken += broken;
+      Vec3 na{}, nb{};
+      bool wall = false;
+      both("wall hit", c.frame, [&] { return wall = o_wall(&a, &na.x); },
+           [&] { return collider_wall_hit(b, qb, &nb); });
+      k.eq_bytes(span_of(&nb, 12), span_of(&na, 12), "wall hit normal", c.frame);
+      st.walls += wall;
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -497,6 +759,7 @@ int main(int argc, char** argv) {
   }
   load_images();
   patch_input_calls();
+  patch_collider_calls();
   thread_setup();
   const Fn orig_gather = (Fn)RVA(0xf423e0), orig_generate = (Fn)RVA(0xf43170);
   auto a = std::make_unique<Hunter>(), b = std::make_unique<Hunter>(), base = std::make_unique<Hunter>(),
@@ -577,7 +840,15 @@ int main(int argc, char** argv) {
                   (unsigned long long)st[3], (unsigned long long)st[2], (unsigned long long)st[4]);
     ts::Checker ik{s + " oracle input/slope/commit"};
     test_input(rec, ik, (Fn2)RVA(0xf41830), (Fn)RVA(0xf4a9b0), (Fn)RVA(0xf4a070));
-    rc |= gk.report() | ck.report() | ik.report();
+    ts::Checker colk{s + " oracle collider"};
+    ColliderStats cs;
+    test_collider(rec, colk, cs);
+    std::printf("%s oracle collider: %llu rays, %llu sweeps issued; %llu look-ahead hits, %llu stuck, %llu blocked, "
+                "%llu line broken, %llu wall normals\n",
+                s.c_str(), (unsigned long long)cs.rays, (unsigned long long)cs.sweeps, (unsigned long long)cs.hits,
+                (unsigned long long)cs.stuck, (unsigned long long)cs.blocked, (unsigned long long)cs.broken,
+                (unsigned long long)cs.walls);
+    rc |= gk.report() | ck.report() | ik.report() | colk.report();
   }
   return rc;
 }
