@@ -25,6 +25,14 @@ constexpr uint32_t kDismountVt = 0x5455e50;
 // except Fall (0x12d3750 dive input).
 const std::set<uint32_t> kDriverVts = {0x5446e00, kFallVt, 0x5457808, 0x5462ca8, 0x546db90, kDismountVt};
 constexpr uint32_t kFallProcVt = 0x5454c48;
+const std::set<std::string> kModeled = {
+    "FallLocal_BatchA", "HeroStateJumpLocal_Motion", "HeroStateJumpLocal_Update", "JumpLocal_vf41", "JumpLocal_vf42",
+    "JumpLocal_vf45", "dv_fall", "fd_proc", "fd_procvf28", "anim_instance", "anim_q28cb8c0", "anim_joint_b",
+    "State_TimeInPhase", "fn_f26a90", "fn_f26ad0", "fd_350d190", "fd_f308e0", "fd_3257000", "fd_cfgctx", "fd_cfgf",
+    "fd_cfgreswing", "fd_cfgwing", "fd_reswing", "fd_wingev", "fd_abilitylock", "fd_1089220", "fd_1056720",
+    "fd_1056b90", "fd_348aad0", "fd_cam15", "fd_1088d40", "fd_3678bf0", "fd_msgset", "GetHeroSwingConfig",
+    "GetHeroTraversalConfig", "trk_momentum", "fd_focus", "fd_slotted", "fd_campitch", "fd_3533c10", "fn_3534300",
+    "fn_3678e20", "fn_f2fcd0", "fn_f310d0"};
 constexpr uint32_t kAimVt = 0x541c500;
 
 struct Base {
@@ -477,7 +485,7 @@ int main(int argc, char** argv) {
   st::SessionChecks allM{"state_fall_update motion"}, allU{"state_fall_update update"}, allA{"state_fall_update batchA"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
-    st::Tree tree(rec);
+    st::Tree tree(rec, kModeled);
     std::string sess = st::session_name(dir);
     std::printf("%s\n", sess.c_str());
 
