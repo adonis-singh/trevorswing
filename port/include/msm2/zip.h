@@ -208,4 +208,10 @@ static_assert(offsetof(WebZipDrv, probe_low) == 0x168 && offsetof(WebZipDrv, u28
 // Leaves base, u148, u1bc and the fields written by the driver vf +0x98 untouched.
 void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Vec3& mover_vel, uint8_t mover_744);
 
+// CheckTransitions 0x1394750: the zip can end (vf+0xb0/+0xb8 or the exit jump) only once the time in state
+// reaches the processor duration T (+0x1a0); jb, so unordered keeps the zip going.
+inline bool ExitGate(float time_in_state, float T) { return time_in_state >= T; }
+// Exit jump air time stored at driver +0x2f4: x = vy/rise; (rise/fall)*x + x.
+float ExitAirTime(float vy, float rise_gravity, float fall_gravity);
+
 }  // namespace msm2::zip

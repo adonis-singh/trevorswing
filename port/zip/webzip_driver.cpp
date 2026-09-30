@@ -74,4 +74,10 @@ void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Ve
   std::memset(d.probes, 0, sizeof d.probes);
 }
 
+float ExitAirTime(float vy, float rise_gravity, float fall_gravity) {
+  float x = vy / rise_gravity;
+  float k = rise_gravity / fall_gravity;
+  return k * x + x;
+}
+
 }  // namespace msm2::zip
