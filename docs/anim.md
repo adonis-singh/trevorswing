@@ -271,8 +271,8 @@ arc, and the angle poses line up with the timeline.
 - The mapping from command mode to op kernel is inferred from the kernel maths (only op 6 multiplies without a
   conjugate); the op emitter that reads the command mode byte is reached indirectly and was not traced.
 - Per-joint weights of the additive kernel are assumed 1 (no bone masks found in the swing classes).
-- The baked variants are not yet checked in game; the 3-clip barycentric blend depends on
-  `TASK_SCRIPTED_ANIMATION` accepting custom dictionaries (otherwise switch to the nearest variant).
+- The baked variants play in game (below); the 3-clip barycentric blend still depends on
+  `TASK_SCRIPTED_ANIMATION` accepting custom dictionaries (otherwise switch to the nearest variant), not tried.
 - The 0xb26c1350 variable name is unknown. The intro groups have no `kFallModeFall` entry; which intro clip a
   plain fall gets is not known yet (section 8).
 - Body origin and web arm IK: section 7.
@@ -300,6 +300,12 @@ arc, and the angle poses line up with the timeline.
   ground and landing checks see the hero 0.98 m higher than it is.
 
 ### 7.2 Web arm IK (hand on the web line)
+
+In game (2026-09-30, `anim/ingame_ik.py`): with `web_swing_rh_t50_l50` held at phase 0.48 (arm straight up),
+`SET_IK_TARGET(ped, 4, 0, 0, T, 0, 100, 100)` re-applied every frame with T 25 m along the rise-phase rope
+direction turns the right arm from vertical onto the line from the chest to T (side view), so the native arm IK
+works on top of a custom clip held with `SET_ENTITY_ANIM_CURRENT_TIME`. Sheet
+`data/screenshots/anim/ik_web_swing_rh_t50_l50.png`. Not measured numerically (the plugin has no bone query).
 
 MSM2 does not put the hand on the line by IK. The line is drawn from the hand joint to the attach end
 (0x132ee00: `0xab5290(line, attach, XfB(attachXf, pointB))` sets the far end, the near end follows the hand), and

@@ -23,17 +23,24 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
   caller filter now drops the SetVariable -> VarWrite calls, so its test needs a session without the filter
   on anim_varwrite.
 - Blend rule checked: `anim/blend_rule_check.py` 0 mismatches over 140 swing requests (docs/anim.md 8.1/8.2).
-- Not yet: the other drivers (jump 12db620/12dd330, fall 12d18a0, land 1300360/1301140/1301740, zip launch
-  139caf0, web zip 1393a70/11618c0, dive 12bcf10/12bd0d0) need hooks + sessions.
+- Web-zip driver 0x139caf0 (vf35 of ZipToPointLaunch/Ground/Wall/WallCrack/Vent) and AirDive's DivePitch
+  0x12d2800 ported (`port/anim/zip_anim.cpp`, `port/include/msm2/anim_zip.h`), hooks `anim_zip_vars` /
+  `anim_dive_pitch` in anim.spec (anim_setvar callers now include 139caf0-139cf48), test `anim_zip`
+  (tests/anim/zip_anim_test.cpp). Not yet run: recording anim3 (`data/anim/record.sh anim3 point_launch web_zip
+  zip_wall swing_dive fall_rt130`, log `data/anim/record_anim3.log`) is queued for the msm2 lock (12 in queue at
+  23:12). After it lands: run anim_zip and blend_rule_check on anim3, fall_rt130 handover entry for section 8.
+- 0x11618c0 is the WebYank combat aim driver (callers HeroStateWebYank*), not traversal: not ported. Drivers
+  inside other workstreams' states (jump 12db620, fall 12d18a0 vf29, land 1300360) call AnimGraph::SetVar from
+  those state ports.
 - Part 2 done (docs/anim.md section 5, docs/re/anim.md): `anim/animset_nodes.py <hero> --parse <Class>` /
   `--group <Group>` decode node trees, variable bindings, transitions and clip groups. Web_Swing_RH_A per joint
   q = W * mirror(L) * T * B * M (additive kernel 0x292fa70: q = nlerp(qa, qb * qa, w)). `anim/bake_swing.py`
   bakes `trevorswing@swingvar` (30 clips), `@intro` (85), `@flop` (40) into `data/anim/ycd/`; not yet in game.
 - Fall-to-swing handover: docs/anim.md section 8 (blend rule 8.1, entry sequence and trees 8.2, host needs
   8.3), blend times of the entry classes and the transitions into them from both animsets.
-- Part 3: body origin + web arm IK spec in docs/anim.md section 7 (not yet checked in game). GTA session
-  pending (gta5 lock held by gta-re at 22:50): install the pack with swingvar/intro/flop, play variants,
-  `SET_IK_TARGET` check, screenshots.
+- Part 3: body origin + web arm IK spec in docs/anim.md section 7. In game 23:20: baked swingvar/intro/flop
+  clips play (48/48 shots), SET_IK_TARGET arm IK works on a held custom clip (`anim/ingame_ik.py`). The gta5
+  lock is released and RageOpenV/newmods are removed.
 - Tools: `anim/tools/symx.py <start> <end> --reg rcx=p --take rva=1` symbolic executor for float code paths.
 
 Earlier (clips route, done):
@@ -138,7 +145,7 @@ Earlier (clips route, done):
   as predicted; LH is the mirror; kicks keep the web arm up; land_tocrouch feet on the ground. Game stopped, pack
   removed, lock released.
 
-## 2026-09-30 23:20 — anim2 sessions: swing drivers and blend rule verified
+## 2026-09-30 23:10 — anim2 sessions: swing drivers and blend rule verified
 
 - `anim_swing` (tests/anim/swing_anim_test.cpp, built from HEAD + this file because launch.h in the working
   tree fails its static asserts): 9/9 PASS, 1809 calls each, 0 mismatches, sessions
@@ -148,3 +155,11 @@ Earlier (clips route, done):
 - docs/anim.md 8.1-8.3: blend words of the entry classes (Peter and Miles), transition sources, recorded entry
   timings, host rule for the GTA fall pose (previous instance without transitions -> word 14).
 - All test set sessions are Miles; the clips are Peter's. Harness `callers` tail-call issue in the Handoff.
+
+## 2026-09-30 23:25 — Zip and dive drivers ported, variants and arm IK checked in game
+
+- `port/anim/zip_anim.cpp`: ZipAnimVars (0x139caf0) and DivePitch (0x12d2800); test `anim_zip` builds, waits
+  for anim3 (queued). anim.spec: hooks anim_zip_vars (proc 0x580, actor, post regs) and anim_dive_pitch.
+- GTA session (gta5 lock, pack swing + swingvar + intro + flop): `anim/ingame_shots.py 3 <dict>/<clip>...` on 8
+  baked clips, `anim_playing` 1 on 48/48 shots, sheets `data/screenshots/anim/<clip>_ingame.png`;
+  `anim/ingame_ik.py` right arm IK to a 25 m target on a held clip, `data/screenshots/anim/ik_web_swing_rh_t50_l50.png`.
