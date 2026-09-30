@@ -220,3 +220,45 @@ arc, and the angle poses line up with the timeline.
   sinks by the difference. The clips here map MSM2 rest to GTA rest.
 - Hands: arm directions are exact, but Trevor's shorter arms put the hand a few cm lower on the web line; add a
   two-bone IK on the web arm at runtime if the web attach point must be exact.
+
+## 7. Host conventions (for the gta workstream)
+
+### 7.1 Body origin: port position vs ped origin
+
+- The traversal's position (`Output.pos`, `Observed.pos`, every `pos` in the port) is the MSM2 actor origin. It is
+  on the ground plane under the rest pose (at the feet), and it is the point the swing physics keeps at line length
+  from the attach point (`docs/re/swing-physics.md`).
+- The MSM2 actor frame stays upright while swinging: over the 946 recorded swing frames of
+  `dev/anim1-swing_jump_chain` the actor up axis is within 0.044 degrees of world up. All body tilt comes from the
+  clips, so the ped only needs the traversal's facing as heading, with no pitch or roll.
+- The retargeted clips are posed relative to Trevor's rest pose. In ped space (x right, y forward, z up, metres)
+  the MSM2 actor origin maps to `O = SKEL_ROOT bind - s * a_body_rest = (0, 0.0071, -0.0187) - 0.9507 * (0, -0.0519,
+  1.0115) = (0, +0.0564, -0.9803)`.
+- Rule: **GTA ped origin = P + 0.9803 * up - 0.0564 * forward**, with P the traversal position, up = world up and
+  forward = the traversal facing (horizontal, unit). In GTA axes: `toGta(P) + (0, 0, 0.9803) - 0.0564 *
+  toGta(forward)`. The same offset must be removed when observing: `Observed.pos = toMsm2(ped coords) - 0.9803 *
+  up + 0.0564 * forward_prev`, and the commanded velocity is `(ped target - ped now) / dt`.
+- The host does not apply this offset yet: `Host::tick` passes the ped coords straight through as the MSM2
+  position, and only the stand-in subtracts 1.0 m in its ground query. As a result every clip body sits 0.98 m
+  higher than MSM2 puts it (swing: hand above the rope end; landing: feet 0.98 m above the ground), and the ported
+  ground and landing checks see the hero 0.98 m higher than it is.
+
+### 7.2 Web arm IK (hand on the web line)
+
+MSM2 does not put the hand on the line by IK. The line is drawn from the hand joint to the attach end
+(0x132ee00: `0xab5290(line, attach, XfB(attachXf, pointB))` sets the far end, the near end follows the hand), and
+the swing poses (`Swing_Angle`, `Direction_Pitch`/`Direction_Yaw`, `Pitch_Offset`, `Twist`, `Lean`) aim the arm up
+the rope. In the actor frame the rope direction changes with the phase (mean local direction (0.00, 0.57, 0.70) in
+the rise, (-0.23, 0.83, 0.25) in the release phase; lines are 21-64 m long). Trevor's arms are shorter and the
+baked variants only approximate the blend, so the host adds a two-bone IK on the web arm:
+
+1. Web arm: `AnimState.rightHand` selects `SET_IK_TARGET` part 4 (right arm) or 3 (left arm); the hand bone is
+   `SKEL_R_Hand` 57005 or `SKEL_L_Hand` 18905. The host currently always draws from the right hand.
+2. Target: the line anchor B (`Output.lineAnchor`, the MSM2 `XfB(attachXf, pointB)`). The native solver is GTA's
+   two-bone arm IK (upper arm and forearm, elbow bend in the plane of the animated pose). With a target 21-64 m
+   away the arm points straight at B, so shoulder, hand and B are collinear.
+3. Every frame while `Output.line`: `SET_IK_TARGET(ped, part, 0, 0, B.x, B.y, B.z, 0, 100, 100)` (blend in and
+   out 100 ms). Not during release, jump, zip, launch or land clips (the line is gone, `Output.line` is false).
+4. Line visual: from the IK'd hand bone to B. `GET_PED_BONE_COORDS` returns the pose of the last update, while the
+   ped moves by the commanded velocity during this frame; draw from `hand + v_cmd * dt` so the line end stays on
+   the hand at 30 m/s.
