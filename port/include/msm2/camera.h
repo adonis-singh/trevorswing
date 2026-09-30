@@ -25,6 +25,31 @@ struct SwingCamWorld {
   // Clocks for StateValue change times (0x3676910): game clocks (f64 at img+0xc10e6e0, img+0xc10e6f8) and
   // the actor's local clock (0x28a5340: (clock - a+0x98) * a+0x90 + a+0xa0) for values bound to an actor.
   double clock = 0, clock_6f8 = 0, actor_clock = 0;
+
+  // Airborne sub-state (0xf78a50, 0xf785d0, 0xf77ad0).
+  Vec3 air_104, air_110, air_11c;  // vectors of the m.h_air component
+  bool air_hit = false;            // query 0x9bf480 at the actor position
+  float air_dist = 0;              // its output (m.air_dist) when it hits
+  Quat air_q;                      // 0x35137d0 of the m.h_vel component
+  Vec3 air_cfg[3];                 // air camera config (0x107d200 of m.h_cfg) vectors +0x40, +0x70, +0xa0
+  uint32_t aim_h = 0;              // m.h_aim after its lookup (by type 0xb1f48c0 when stale)
+  bool aim_88 = false;             // that component's +0x88
+  float aim_f50 = 0;               // 0xf50bd0 of it, read when !aim_88, sub-state 1 and elapsed > 1.1*dt
+  bool aim_live = false;           // m.h_120 resolves to the aim context class (0xae74760)
+};
+
+// HeroCameraManager and aim context calls of BaseOffset 0xf77810, for the host to apply.
+struct SwingCamAimOut {
+  // 0xf73890 with m.h_120 set: resolve it; 0x105c380(cm, 0, 0) when cm+0x220 == handle, else 0x29ba570.
+  bool release = false;
+  uint32_t release_handle = 0;
+  bool wallrun_release = false;  // 0x105f7f0(cm)
+  // 0xf77ad0: Update = 0x9ad7c0(ctx, dir) then ctx vf 0x80(a, b, c). Create = 0x105fce0(cm, &weight, 0,
+  // params): params dir, a, b, c, 0.5, 0, 0, 0, -1, 0.5, p30, 0x6a, "Aim Context Wall Run", 2. The host
+  // stores the returned handle in m.h_120.
+  enum Op : uint8_t { None, Update, Create } op = None;
+  Vec3 dir{};
+  float a = 0, b = 0, c = 0, weight = 0, p30 = 0;
 };
 
 // 0xf75120: FOV channel (m.fov, m.fov_vel).
@@ -41,9 +66,17 @@ void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraCon
 // 0xf75c60: roll target (m.roll, degrees) and its spring triple (m.roll_gain/damp/speed). Wingsuit
 // glide branch not ported (aborts).
 void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w);
-// 0xf77810: base offset (m.base toward m.base_to, sub-state StateValue m.sub) and the Z override timer.
-// The airborne sub-state (0xf78a50, 0xf785d0, 0xf77ad0) is not ported (aborts).
-void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
+// 0xf77810: base offset (m.base toward m.base_to, sub-state StateValue m.sub), the airborne sub-state
+// (0xf78a50 directions, 0xf785d0 target, 0xf77ad0 wall-run aim context) and the Z override timer.
+void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w,
+                         SwingCamAimOut& out);
+// 0xf78a50 (m, changed, dt): airborne directions (m.air_*), no-op unless m.air.
+void SwingCam_AirDirs(SwingCam& m, bool changed, float dt, const SwingCamWorld& w);
+// 0xf785d0 (m, cam, changed, dt): airborne base_to.
+void SwingCam_AirTarget(SwingCam& m, const Mat4& cam, bool changed, float dt, const SwingCamWorld& w);
+// 0xf77ad0 (m, changed, cam, dt): wall-run aim context while airborne.
+void SwingCam_WallRunAim(SwingCam& m, bool changed, const Mat4& cam, float dt, const SwingCamWorld& w,
+                         SwingCamAimOut& out);
 // 0xf73510: blend of the result block toward the slipstream camera context (m.slip_w). No-op unless the
 // context is active; the active body is not ported (aborts).
 void SwingCam_Blend(SwingCam& m, CamBlock& blk, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
@@ -75,6 +108,7 @@ struct SwingCamUpdateOut {
   float pitch = 0;
   bool deactivate = false;   // 0x105c440, 0x105f7f0 and the h_120 release in 0xf73890
   float roll[4] = {};        // 0x9be2c0 on the camera +0x1a8 object: m.roll, m.roll_gain/damp/speed
+  SwingCamAimOut aim;        // BaseOffset
 };
 
 // 0xf74650 SwingCam::Update(m, dt, active, snap): hero state flags and timers, the sub-updates above, the

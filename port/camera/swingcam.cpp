@@ -12,6 +12,8 @@ namespace msm2::camera {
 namespace {
 
 inline float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
+// vxorps with -0.0.
+inline float neg_bits(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) ^ 0x80000000u); }
 inline float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
 constexpr float kDeg2Rad = 0.017453292f;  // 0x3c8efa35
 
@@ -490,21 +492,232 @@ void SwingCam_Blend(SwingCam&, CamBlock&, const HeroSwingCameraConfig& cfg, floa
 }
 
 // ---- 0xf77810 BaseOffset ----------------------------------------------------------------------------
-// 0x3676910: StateValue set (value, previous value, change flag, clock at the change).
-static void StateValue_Set(SwingCam& m, uint8_t v, const SwingCamWorld& w) {
+// Clock of the StateValue m.sub, selected by its flags (0x3676910, 0x3676890, 0x3676990).
+static float StateValue_Clock(const SwingCam& m, const SwingCamWorld& w) {
   uint8_t fl = m.sub_flags;
   if (fl & 2) {
-    std::fprintf(stderr, "StateValue_Set: clock source 0x34588b0 not ported\n");
+    std::fprintf(stderr, "StateValue: clock source 0x34588b0 not ported\n");
     std::abort();
   }
-  float t = (float)((fl & 4) ? w.clock_6f8 : (fl & 8) ? w.actor_clock : w.clock);
+  return (float)((fl & 4) ? w.clock_6f8 : (fl & 8) ? w.actor_clock : w.clock);
+}
+
+// 0x3676910: StateValue set (value, previous value, change flag, clock at the change).
+static void StateValue_Set(SwingCam& m, uint8_t v, const SwingCamWorld& w) {
+  float t = StateValue_Clock(m, w);
   if (m.sub != v) m.sub_prev = m.sub;
-  m.sub_flags = fl | 1;
+  m.sub_flags = m.sub_flags | 1;
   m.sub_time = t;
   m.sub = v;
 }
 
-void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w) {
+// 0x3676890: time since the last change.
+static float StateValue_Elapsed(const SwingCam& m, const SwingCamWorld& w) {
+  return fmax_sse(StateValue_Clock(m, w) - m.sub_time, 0.0f);
+}
+
+// 0x3676990 (sv, x): change time = clock - x.
+static void StateValue_Restart(SwingCam& m, float x, const SwingCamWorld& w) {
+  m.sub_time = fmax_sse(StateValue_Clock(m, w) - x, 0.0f);
+}
+
+// ---- airborne sub-state -----------------------------------------------------------------------------
+const float kPi = F(0x40490fdb);
+
+// vpand/vpcmpeqd against the infinity exponent: some component is Inf or NaN.
+inline bool nonfinite(const Vec3& v) {
+  auto e = [](float f) { return (__builtin_bit_cast(uint32_t, f) & 0x7f800000u) == 0x7f800000u; };
+  return e(v.x) || e(v.y) || e(v.z);
+}
+
+// 0xf2f3b0: (1 - Cos(t*pi)) * 0.5.
+inline float EaseCos(float t) { return (1.0f - Cos(t * kPi)) * 0.5f; }
+
+// Camera forward (row 2); near vertical (|y| > 0.98) row 1, negated when looking up.
+inline Vec3 CamForward(const Mat4& cam) {
+  Vec3 f{cam.r[2].x, cam.r[2].y, cam.r[2].z};
+  if (fabs_bits(f.y) > F(0x3f7ae148)) {
+    Vec3 u{cam.r[1].x, cam.r[1].y, cam.r[1].z};
+    f = f.y > 0.0f ? Vec3{neg_bits(u.x), neg_bits(u.y), neg_bits(u.z)} : u;
+  }
+  return f;
+}
+
+void SwingCam_AirDirs(SwingCam& m, bool changed, float dt, const SwingCamWorld& w) {
+  if (!m.air) return;
+  bool snap = changed || !m.was_active;
+  const Vec3& src = snap ? w.air_104 : w.air_11c;
+  if (!nonfinite(src)) m.air_target = src;
+  if (!nonfinite(w.air_110)) m.air_up = w.air_110;
+  if (w.air_hit) {
+    float d = w.air_dist >= 0.0f ? fmax_sse(w.air_dist, 2.0f) : -1.0f;
+    m.air_up = Vec3{0.0f, 1.0f, 0.0f};
+    m.air_dist = d;
+    m.air_dist_out = -1.0f;
+    if (d > 0.0f) {
+      m.air_dist_out = d;
+    } else if (m.air_dist_ovr > 0.0f) {
+      m.air_dist_out = m.air_dist_ovr;
+    }
+  } else {
+    m.air_dist = -1.0f;
+    m.air_dist_out = -1.0f;
+    if (m.air_dist_ovr > 0.0f) m.air_dist_out = m.air_dist_ovr;
+  }
+  if (F(0x38d1b717) > m.air_t) {
+    m.air_to = m.air_target;
+    m.air_ang_vel = 0.0f;
+    if (m.sub == 1) StateValue_Restart(m, 0.0f, w);
+  }
+  m.air_rate = 10.0f;
+  float t = MoveTowards(m.air_t, 1.0f, 10.0f, dt);
+  if (!snap) {
+    m.air_t = t;
+    if (m.sub == 1 && !m.f44) {
+      m.air_to = Rotate(m.air_to, w.air_q);
+      m.air_from = Rotate(m.air_from, w.air_q);
+      m.air_to = RotToward(m.air_to, m.air_target, &m.air_ang_vel, -2.0f, -30.0f, F(0x3f490fdb), dt);
+      m.air_dir = SlerpDir(m.air_from, m.air_to, EaseCos(m.air_t));
+      return;
+    }
+  }
+  m.air_from = m.air_target;
+  m.air_to = m.air_target;
+  m.air_dir = m.air_target;
+  m.air_ang_vel = 0.0f;
+  m.air_t = 1.0f;
+}
+
+void SwingCam_AirTarget(SwingCam& m, const Mat4& cam, bool changed, float dt, const SwingCamWorld& w) {
+  const float zero = 0.0f, one = 1.0f;
+  Vec3 cf = CamForward(cam);
+  Vec3 fwd{cf.x, zero, cf.z};
+  float mx = fmax_sse(fmax_sse(fabs_bits(zero), fabs_bits(cf.z)), fabs_bits(cf.x));
+  if (mx > zero) {
+    float inv = one / mx;
+    float z = inv * cf.z, x = inv * cf.x, y = inv * zero;
+    float r = one / sqrt_ss((y * y + x * x) + z * z);
+    fwd = Vec3{r * x, r * y, r * z};
+  }
+  float rx = cam.r[0].x, rz = cam.r[0].z;
+  float m1 = fmax_sse(fmax_sse(fabs_bits(rz), zero), fabs_bits(rx));
+  if (m1 > zero) {
+    float inv = one / m1;
+    float a = rz * inv, b = rx * inv;
+    float r = one / sqrt_ss(a * a + b * b);
+    rx = r * b;
+    rz = r * a;
+  }
+  bool neg = !(fwd.z * m.air_dir.x - fwd.x * m.air_dir.z >= zero);
+  float deg = AngleBetween(fwd, m.air_dir) * F(0x42652ee0);
+  float side = fmin_sse(fmax_sse(((rx * m.air_dir.x + rz * m.air_dir.z) + one) * 0.5f, zero), one);
+  float s;
+  if (deg >= 90.0f) {
+    float t = fmax_sse((deg - 90.0f) * F(0x3c6a0ea1), zero);
+    if (neg) {
+      s = (one - Cos(fmin_sse(t, one) * kPi)) * F(0x3d99999a);
+    } else {
+      s = one - (one - Cos(crt_powf(fmin_sse(t, one), F(0x3f666666)) * kPi)) * F(0x3ed9999a);
+    }
+  } else {
+    float k = neg ? F(0xbbb60b61) : F(0x3bb60b61);
+    s = EaseCos(fmin_sse(fmax_sse(k * deg - -0.5f, zero), one));
+  }
+  float up = fmax_sse(m.air_up.y, zero);
+  m.air_side_t = changed ? up : MoveTowards(m.air_side_t, up, 2.0f, dt);
+  float wgt = EaseCos(m.air_side_t) * (s - side) + side;
+  float cy = cam.r[2].y;
+  float t = fmin_sse(fmax_sse(fabs_bits(cy), zero), one);
+  m.base_to = Slerp(w.air_cfg[0], cy >= zero ? w.air_cfg[2] : w.air_cfg[1], t);
+  float x = m.base_to.x, n = neg_bits(x);
+  m.base_to.x = (x - n) * wgt + n;
+}
+
+void SwingCam_WallRunAim(SwingCam& m, bool changed, const Mat4& cam, float dt, const SwingCamWorld& w,
+                         SwingCamAimOut& out) {
+  const float zero = 0.0f, one = 1.0f;
+  const float k45 = F(0x3cb60b61);  // 1/45
+  m.h_aim = w.aim_h;
+  float h = F(0x7149f2ca);
+  if (!w.aim_88 && m.sub == 1 && StateValue_Elapsed(m, w) > dt * F(0x3f8ccccd)) h = w.aim_f50;
+  m.aim_height = h;
+  float b0 = fmin_sse(fmax_sse((fmax_sse(h - m.actor_mat.r[3].y, zero) - 4.0f) * 0.125f, zero), one);
+  if (!m.aim_height_on || m.f44) b0 = one;
+
+  float ax = m.air_dir.x, nz = neg_bits(m.air_dir.z);
+  float mm = fmax_sse(fmax_sse(fabs_bits(ax), zero), fabs_bits(nz));
+  Vec3 axis{nz, zero, ax};
+  if (mm > zero) {
+    float inv = one / mm;
+    float zs = nz * inv, xs = inv * ax;
+    float r = one / sqrt_ss(xs * xs + zs * zs);
+    axis = Vec3{r * zs, zero, r * xs};
+  }
+  bool side = axis.x * m.air_up.x + axis.z * m.air_up.z > zero;
+  float e = NegElev(m.air_up) * F(0xc2652ee0);
+  float dist = m.air_dist_out < zero ? 20.0f : m.air_dist_out;
+  float ang1, ang2;
+  if (e > 45.0f) {
+    float t = fmin_sse(fmax_sse((e - 45.0f) * k45, zero), one);
+    ang2 = t * 30.0f - 30.0f;
+    ang1 = (dist - 15.0f) * t + 15.0f;
+  } else {
+    float t = fmin_sse(fmax_sse(e * k45, zero), one);
+    ang1 = t * 15.0f;
+    ang2 = -5.0f - t * 25.0f;
+  }
+  const Vec3 yax{zero, one, zero};
+  Quat q1 = AxisAngle(axis, ang1 * kDeg2Rad);
+  Quat q2 = AxisAngle(yax, (side ? ang2 : neg_bits(ang2)) * kDeg2Rad);
+  Vec3 v = Rotate(Rotate(m.air_up, q1), q2);
+  Vec3 flat{v.x, zero, v.z};
+  float mf = fmax_sse(fmax_sse(fabs_bits(v.z), fabs_bits(zero)), fabs_bits(v.x));
+  if (mf > zero) {
+    float inv = one / mf;
+    float y = inv * zero, z = v.z * inv, x = v.x * inv;
+    float r = one / sqrt_ss((y * y + x * x) + z * z);
+    flat = Vec3{r * x, r * y, r * z};
+  }
+  Vec3 d1 = SlerpDir(flat, v, b0);
+  Vec3 u = Rotate(yax, AxisAngle(axis, dist * kDeg2Rad));
+  Vec3 back{neg_bits(m.air_dir.x), neg_bits(m.air_dir.y), neg_bits(m.air_dir.z)};
+  Vec3 u2 = SlerpDir(Rotate(back, AxisAngle(axis, F(0x3db2b8c2))), u, b0);
+  float et = fmin_sse(fmax_sse((e - 30.0f) * k45, zero), one);
+  if (changed) m.aim_elev_t = et;
+  float rate = m.aim_elev_t < et ? F(0xbf19999a) : F(0xbfa66666);
+  if (m.aim_ovr && !(m.aim_rate_ovr == F(0x7149f2ca))) rate = m.aim_rate_ovr;
+  m.aim_elev_t = ExpDecay(m.aim_elev_t, et, rate, dt);
+  Vec3 dir = SlerpDir(d1, u2, m.aim_elev_t);
+
+  if (!m.wallrun_cam) {
+    if (!(0.5f >= m.air_up.y)) {
+      m.wallrun_cam = 1;
+    } else {
+      Vec3 f = CamForward(cam);
+      float d = Atan2(m.air_up.x, m.air_up.z) - Atan2(f.x, f.z);
+      float fl = _mm_cvtss_f32(_mm_round_ss(_mm_setzero_ps(), _mm_set_ss(d * F(0x3e22f983) + 0.5f), _MM_FROUND_TO_NEG_INF));
+      m.wallrun_cam = fabs_bits(d - fl * F(0x40c90fdb)) * F(0x42652ee0) > 45.0f;
+      if (!m.wallrun_cam) return;
+    }
+  }
+  float t = fmin_sse(fmax_sse((StateValue_Elapsed(m, w) - 0.25f) * F(0x401c18f9), zero), one);
+  float wt = m.f44 ? zero : t;
+  float a = ((770.0f - b0 * 770.0f) * et - 670.0f) * wt + 800.0f;
+  float b = ((330.0f - b0 * 330.0f) * et - 270.0f) * wt + 300.0f;
+  float c = ((840.0f - b0 * 840.0f) * et - 340.0f) * wt + 400.0f;
+  if (m.aim_ovr) a = m.aim_abc_ovr.x, b = m.aim_abc_ovr.y, c = m.aim_abc_ovr.z;
+  if (m.aim_off) return;
+  out.op = w.aim_live ? SwingCamAimOut::Update : SwingCamAimOut::Create;
+  out.dir = dir;
+  out.a = a, out.b = b, out.c = c;
+  if (!w.aim_live) {
+    out.weight = wt;
+    out.p30 = F(0x3f333333) < m.air_up.y ? 0.5f : -1.0f;
+  }
+}
+
+void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w,
+                         SwingCamAimOut& out) {
   uint8_t sub = m.air ? 1 : (m.wingsuit ? 2 : 0);
   bool changed = false;
   if ((int)sub != (int)(int8_t)m.sub) {
@@ -519,13 +732,14 @@ void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt
     }
     changed = true;
   }
-  if (m.air) {
-    std::fprintf(stderr, "SwingCam_BaseOffset: airborne sub-state (0xf78a50, 0xf785d0, 0xf77ad0) not ported\n");
-    std::abort();
-  }
+  SwingCam_AirDirs(m, changed, dt, w);
   // 0xf77400
   Vec3 old_to = m.base_to;
-  if ((m.sub & 0xfd) == 0) m.base_to = Vec3{0.0f, 0.0f, cfg.StandardFollowDistance};
+  if ((m.sub & 0xfd) == 0) {
+    m.base_to = Vec3{0.0f, 0.0f, cfg.StandardFollowDistance};
+  } else if (m.sub == 1) {
+    SwingCam_AirTarget(m, m.cam_mat, changed, dt, w);
+  }
   Vec3 d = changed ? Vec3{0.0f, 0.0f, 0.0f}
                    : Vec3{m.base_to.x - old_to.x, m.base_to.y - old_to.y, m.base_to.z - old_to.z};
   Vec3 old = m.base;
@@ -542,8 +756,17 @@ void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt
   if (s != (0.0f <= m.y_raw ? 1.0f : -1.0f)) m.y_raw = fmin_sse(fabs_bits(m.y_raw), fabs_bits(dy)) * s + m.y_raw;
   m.z = dz + m.z;
 
-  m.h_120 = 0;  // 0xf73890 releases the handle
-  m.wallrun_cam = 0;
+  if (m.sub == 1 && !m.wallrun_idle) {
+    SwingCam_WallRunAim(m, changed, m.cam_mat, dt, w, out);
+  } else {
+    if (m.h_120) {  // 0xf73890
+      out.release = true;
+      out.release_handle = m.h_120;
+    }
+    m.h_120 = 0;
+    out.wallrun_release = m.wallrun_idle && m.wallrun_cam;
+    m.wallrun_cam = 0;
+  }
 
   uint32_t fl = m.ovr_flags;
   if (!(fl & 0x10)) return;
@@ -651,7 +874,7 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
   m.actor_mat = g.actor_mat;
   m.cam_mat = g.cam_mat;
 
-  SwingCam_BaseOffset(m, cfg, dt, w);
+  SwingCam_BaseOffset(m, cfg, dt, w, out.aim);
   blk.v[1] = cfg.StandardPivotHeight;
   blk.v[2] = zero;
   blk.v[3] = zero;

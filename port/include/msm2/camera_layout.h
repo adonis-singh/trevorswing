@@ -56,8 +56,10 @@ struct SwingCam {  // 0x308 bytes
   uint32_t ovr_flags;  // +0x108 overrides: 1 Z target, 2 Z triple, 4 FOV boost, 8 FOV triple, 0x10 ...
   uint32_t h_vel;  // +0x10c handle: velocity object (vf16)
   uint32_t h_hero;  // +0x110 handle: HeroCharacter
-  uint8_t pad_114[0xc];
-  uint32_t h_120;  // +0x120
+  uint32_t h_air;  // +0x114 handle: component with the airborne directions (+0x104, +0x110, +0x11c)
+  uint32_t h_aim;  // +0x118 handle: component read by 0xf77ad0 (+0x88, 0xf50bd0), looked up by type when stale
+  uint8_t pad_11c[0x4];
+  uint32_t h_120;  // +0x120 handle: wall-run aim context created by 0xf77ad0
   Vec3 base;  // +0x124 base offset (x, y, z = follow distance)
   Vec3 base_from;  // +0x130
   Vec3 base_to;  // +0x13c
@@ -66,7 +68,25 @@ struct SwingCam {  // 0x308 bytes
   float base_gain;  // +0x150
   float base_damp;  // +0x154
   float base_speed;  // +0x158
-  uint8_t air_state[0x73];  // +0x15c airborne sub-state (0xf785d0, 0xf78a50, 0xf77ad0)
+  Vec3 air_up;  // +0x15c airborne (0xf78a50): component +0x110 while finite, (0,1,0) when the query hits
+  Vec3 air_from;  // +0x168 air_dir slerp start
+  Vec3 air_target;  // +0x174 component +0x104 (snap) or +0x11c while finite
+  Vec3 air_dir;  // +0x180 SlerpDir(air_from, air_to, ease(air_t))
+  Vec3 air_to;  // +0x18c rotated by the velocity quaternion, then RotToward air_target
+  float air_ang_vel;  // +0x198
+  float air_t;  // +0x19c 0 -> 1 at air_rate
+  float air_rate;  // +0x1a0 10
+  float aim_height;  // +0x1a4 0xf77ad0: 0xf50bd0 result, 1e30 = none
+  float air_side_t;  // +0x1a8 0xf785d0: eased toward max(air_up.y, 0)
+  float aim_elev_t;  // +0x1ac 0xf77ad0: ExpDecay toward the up elevation ramp
+  Vec3 aim_abc_ovr;  // +0x1b0 aim context values used while aim_ovr
+  float aim_rate_ovr;  // +0x1bc ExpDecay rate used while aim_ovr, 1e30 = off
+  float air_dist_ovr;  // +0x1c0 > 0: replaces air_dist_out
+  float air_dist;  // +0x1c4 query 0x9bf480 output (>= 2 or -1)
+  float air_dist_out;  // +0x1c8 aim angle: 20 while negative
+  uint8_t aim_off;  // +0x1cc no aim context update or creation
+  uint8_t aim_ovr;  // +0x1cd
+  uint8_t aim_height_on;  // +0x1ce
   uint8_t wallrun_cam;  // +0x1cf wall-run camera request, cleared by BaseOffset
   float fov_out;  // +0x1d0
   float fov;  // +0x1d4
@@ -185,6 +205,8 @@ static_assert(offsetof(SwingCam, vel) == 0xfc);
 static_assert(offsetof(SwingCam, ovr_flags) == 0x108);
 static_assert(offsetof(SwingCam, h_vel) == 0x10c);
 static_assert(offsetof(SwingCam, h_hero) == 0x110);
+static_assert(offsetof(SwingCam, h_air) == 0x114);
+static_assert(offsetof(SwingCam, h_aim) == 0x118);
 static_assert(offsetof(SwingCam, h_120) == 0x120);
 static_assert(offsetof(SwingCam, base) == 0x124);
 static_assert(offsetof(SwingCam, base_from) == 0x130);
@@ -194,7 +216,25 @@ static_assert(offsetof(SwingCam, base_w_vel) == 0x14c);
 static_assert(offsetof(SwingCam, base_gain) == 0x150);
 static_assert(offsetof(SwingCam, base_damp) == 0x154);
 static_assert(offsetof(SwingCam, base_speed) == 0x158);
-static_assert(offsetof(SwingCam, air_state) == 0x15c);
+static_assert(offsetof(SwingCam, air_up) == 0x15c);
+static_assert(offsetof(SwingCam, air_from) == 0x168);
+static_assert(offsetof(SwingCam, air_target) == 0x174);
+static_assert(offsetof(SwingCam, air_dir) == 0x180);
+static_assert(offsetof(SwingCam, air_to) == 0x18c);
+static_assert(offsetof(SwingCam, air_ang_vel) == 0x198);
+static_assert(offsetof(SwingCam, air_t) == 0x19c);
+static_assert(offsetof(SwingCam, air_rate) == 0x1a0);
+static_assert(offsetof(SwingCam, aim_height) == 0x1a4);
+static_assert(offsetof(SwingCam, air_side_t) == 0x1a8);
+static_assert(offsetof(SwingCam, aim_elev_t) == 0x1ac);
+static_assert(offsetof(SwingCam, aim_abc_ovr) == 0x1b0);
+static_assert(offsetof(SwingCam, aim_rate_ovr) == 0x1bc);
+static_assert(offsetof(SwingCam, air_dist_ovr) == 0x1c0);
+static_assert(offsetof(SwingCam, air_dist) == 0x1c4);
+static_assert(offsetof(SwingCam, air_dist_out) == 0x1c8);
+static_assert(offsetof(SwingCam, aim_off) == 0x1cc);
+static_assert(offsetof(SwingCam, aim_ovr) == 0x1cd);
+static_assert(offsetof(SwingCam, aim_height_on) == 0x1ce);
 static_assert(offsetof(SwingCam, wallrun_cam) == 0x1cf);
 static_assert(offsetof(SwingCam, fov_out) == 0x1d0);
 static_assert(offsetof(SwingCam, fov) == 0x1d4);

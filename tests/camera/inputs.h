@@ -210,6 +210,64 @@ inline bool module_mode(int32_t mode) {
 // SwingCam::Update (swingcam call) inputs: the config (BaseOffset's cfg argument) and the engine reads of the
 // update and its sub-updates, from the hooks nested in the call. Values the update copies unchanged from
 // engine objects (swing component values, matrices, wingsuit state) come from the module after the call.
+// Airborne sub-state reads of one BaseOffset call (hooks nested in it) and its host calls (0xf77ad0 aim
+// context update or creation, 0x105f7f0). Sessions recorded before these hooks have no aim_new hook.
+struct AirInputs {
+  const ts::Recording& rec;
+  bool present;
+  Hook obj{rec, "air_obj"}, q{rec, "air_q"}, velq{rec, "air_velq"}, cfgv{rec, "air_cfg"}, aim{rec, "swingcam_aim"};
+  Hook comp{rec, "aim_comp"}, f50{rec, "aim_f50"}, isa{rec, "aim_isa"}, dir{rec, "aim_dir"}, set{rec, "aim_set"};
+  Hook made{rec, "aim_new"}, rel{rec, "bo_release"};
+
+  explicit AirInputs(const ts::Recording& r) : rec(r), present(r.hook_by_name("aim_new") != nullptr) {}
+
+  void fill(SwingCamWorld& w, const ts::Call& b) const {
+    if (const ts::Call* o = obj.in(rec, b)) {
+      w.air_104 = ts::at<Vec3>(o->pre_dump("o"), 0);
+      w.air_110 = ts::at<Vec3>(o->pre_dump("o"), 0xc);
+      w.air_11c = ts::at<Vec3>(o->pre_dump("o"), 0x18);
+    }
+    if (const ts::Call* k = q.in(rec, b)) {
+      w.air_hit = (k->pre_regs().rax & 0xff) != 0;
+      w.air_dist = ts::at<float>(k->pre_dump("v"), 0);
+    }
+    if (const ts::Call* k = velq.in(rec, b)) w.air_q = load<Quat>(k->pre_dump("q"));
+    if (const ts::Call* k = cfgv.in(rec, b)) {
+      w.air_cfg[0] = load<Vec3>(k->pre_dump("a"));
+      w.air_cfg[1] = load<Vec3>(k->pre_dump("b"));
+      w.air_cfg[2] = load<Vec3>(k->pre_dump("c"));
+    }
+    if (const ts::Call* k = aim.in(rec, b)) w.aim_h = load<SwingCam>(k->post_dump("m")).h_aim;
+    if (const ts::Call* k = comp.in(rec, b)) w.aim_88 = ts::at<uint8_t>(k->pre_dump("c"), 0) != 0;
+    if (const ts::Call* k = f50.in(rec, b)) w.aim_f50 = k->pre_regs().xmm_f(0);
+    w.aim_live = isa.in(rec, b) != nullptr;
+  }
+
+  struct Cmp {
+    uint32_t op;
+    Vec3 dir;
+    float a, b, c, weight, p30;
+    uint32_t wallrun_release;
+  };
+  void check(ts::Checker& chk, const SwingCamAimOut& out, const ts::Call& b) const {
+    Cmp got{out.op, out.dir, out.a, out.b, out.c, out.weight, out.p30, out.wallrun_release};
+    Cmp want{SwingCamAimOut::None, {}, 0, 0, 0, 0, 0, rel.in(rec, b) != nullptr};
+    if (const ts::Call* k = made.in(rec, b)) {
+      const auto& p = k->pre_dump("p");
+      want.op = SwingCamAimOut::Create;
+      want.dir = ts::at<Vec3>(p, 0);
+      want.a = ts::at<float>(p, 0xc), want.b = ts::at<float>(p, 0x10), want.c = ts::at<float>(p, 0x14);
+      want.weight = ts::at<float>(k->pre_dump("w"), 0);
+      want.p30 = ts::at<float>(p, 0x30);
+    } else if (const ts::Call* k = set.in(rec, b)) {
+      want.op = SwingCamAimOut::Update;
+      want.dir = load<Vec3>(dir.in(rec, b)->pre_dump("d"));
+      want.a = k->pre_regs().xmm_f(1), want.b = k->pre_regs().xmm_f(2), want.c = k->pre_regs().xmm_f(3);
+    }
+    eq_words(chk, got, want, "aim", b.frame);
+  }
+};
+
 struct SwingInputs {
   enum class State { Inactive, Air, Ok };
 
@@ -217,6 +275,8 @@ struct SwingInputs {
   Hook base{rec, "swingcam_base"}, swing{rec, "swingcam_swing"}, st{rec, "swingcam_states"}, vel{rec, "swingcam_vel"};
   Hook h120{rec, "swingcam_h120"}, camq{rec, "swingcam_camq"}, pitch{rec, "swingcam_pitch"};
   Hook follow{rec, "cam_follow_active"}, pclamp{rec, "swingcam_pclamp"}, sv{rec, "statevalue_set"};
+  AirInputs air{rec};
+  const ts::Call* base_call = nullptr;
   bool has_time = false, has_pitch_queries = false;
 
   HeroSwingCameraConfig cfg{};
@@ -242,7 +302,8 @@ struct SwingInputs {
     if (ppc.w != 0.0f || ppc.pitch != 0.0f || ppc.out != cl->pre_regs().xmm_f(1)) pw.pclamp = &ppc;
   }
 
-  // Inactive: the update returns at once (no nested reads). Air: BaseOffset's airborne sub-state (not ported).
+  // Inactive: the update returns at once (no nested reads). Air: airborne, in a session without the
+  // airborne hooks.
   State build(const ts::Call& top) {
     g = SwingCamUpdateGame{};
     w = SwingCamWorld{};
@@ -250,8 +311,10 @@ struct SwingInputs {
     const ts::Call* s = st.in(rec, top);
     if (!s) return State::Inactive;
     const ts::Call* b = base.in(rec, top);
+    base_call = b;
     cfg = load<HeroSwingCameraConfig>(b->pre_dump("cfg"));
-    if (load<SwingCam>(b->pre_dump("m")).air) return State::Air;
+    if (load<SwingCam>(b->pre_dump("m")).air && !air.present) return State::Air;
+    air.fill(w, *b);
     bool act = (top.pre_regs().r8 & 0xff) != 0;
     auto want = load<SwingCam>(top.post_dump("m"));
 

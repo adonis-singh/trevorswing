@@ -120,8 +120,8 @@ int main(int argc, char** argv) {
         camtest::eq_words(chk, blk, camtest::load<CamBlock>(c.post_dump("blk")), "blk", c.frame);
       }
     }
-    // BaseOffset (m rcx, cfg rdx, &m.cam_mat r8, dt xmm3). Airborne frames are not ported: counted as
-    // failures without running.
+    // BaseOffset (m rcx, cfg rdx, &m.cam_mat r8, dt xmm3) and its host calls. Airborne calls in sessions
+    // without the airborne hooks are counted as failures without running.
     {
       if (!has_time) std::printf("  base: no clock dump, StateValue times taken from the recorded result\n");
       order.push_back("swingcam_base");
@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
         FrameCtx& f = ctx_of(c);
         auto m = camtest::load<SwingCam>(c.pre_dump("m"));
         auto want = camtest::load<SwingCam>(c.post_dump("m"));
-        if (m.air) {
+        if (m.air && !in.air.present) {
           air++;
           chk.checked++;
           chk.failed++;
@@ -143,10 +143,14 @@ int main(int argc, char** argv) {
         const ts::Call* sv = n_sv.inside(rec, c);
         if (sv) w.actor_clock = ts::at<float>(sv->post_dump("sv"), 4);
         if (!has_time) w.clock = w.clock_6f8 = w.actor_clock = want.sub_time;
-        SwingCam_BaseOffset(m, f.cfg, c.pre_regs().xmm_f(3), w);
+        in.air.fill(w, c);
+        SwingCamAimOut out;
+        SwingCam_BaseOffset(m, f.cfg, c.pre_regs().xmm_f(3), w, out);
+        if (out.op == SwingCamAimOut::Create) m.h_120 = want.h_120;
         camtest::eq_words(chk, m, want, "m", c.frame);
+        if (in.air.present) in.air.check(chk, out, c);
       }
-      if (air) std::printf("  base: %llu airborne calls not ported (counted as mismatches)\n", (unsigned long long)air);
+      if (air) std::printf("  base: %llu airborne calls without airborne hooks (counted as mismatches)\n", (unsigned long long)air);
     }
     // Whole SwingCam::Update (0xf74650): module and result block after the call, inputs from inputs.h.
     if (rec.hook_by_name("swingcam_states")) {
@@ -170,10 +174,12 @@ int main(int argc, char** argv) {
         }
         bool live = st == camtest::SwingInputs::State::Ok;
         SwingCam_Update(m, r.xmm_f(1), act, snap, live ? in.cfg : no_cfg, blk, in.g, in.w, out);
+        if (out.aim.op == SwingCamAimOut::Create) m.h_120 = want.h_120;
         camtest::eq_words(chk, m, want, "m", c.frame);
+        if (live && in.air.present) in.air.check(chk, out.aim, *in.base_call);
         if (live) camtest::eq_words(chk, blk, camtest::load<CamBlock>(c.post_dump("blk")), "blk", c.frame);
       }
-      if (air) std::printf("  update: %llu airborne calls not ported (counted as mismatches)\n", (unsigned long long)air);
+      if (air) std::printf("  update: %llu airborne calls without airborne hooks (counted as mismatches)\n", (unsigned long long)air);
     }
     for (auto& n : order) {
       ts::Checker& chk = per.at(n);
