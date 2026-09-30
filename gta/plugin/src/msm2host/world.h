@@ -27,6 +27,7 @@ public:
     size_t spheresBrute(Vec3 c, float r) const;
     size_t staticCount() const { return hdr_ ? hdr_->volume_count : 0; }
     size_t vehicleCount() const { return vehRecs_.size(); }
+    const std::vector<int>& vehicles() const { return vehEntities_; }
     // Position in storage order: static records in file order, then this frame's vehicle records.
     size_t storageIndex(const tsvol::Record* r) const {
         return r >= recs_ && r < recs_ + staticCount() ? static_cast<size_t>(r - recs_)

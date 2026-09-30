@@ -73,6 +73,7 @@ void Host::enter(const float* velGta) {
     cam_ = CAMERA::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", cp.x, cp.y, cp.z, cr.x, cr.y, cr.z, s.cameraFov,
                                           true, 2);
     CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
+    cmdPrev_ = toGta(s.vel);
     active_ = true;
     ++enters_;
 }
@@ -88,6 +89,7 @@ void Host::exit(const char* why) {
     cam_ = 0;
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(headingOf(camF) - ENTITY::GET_ENTITY_HEADING(p));
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0, 1);
+    cross_.reset();
     active_ = false;
     hold_ = 0;
     ++exits_;
@@ -123,6 +125,7 @@ void Host::tick(bool canEnter) {
     PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
     Observed obs{toMsm2(g(ENTITY::GET_ENTITY_COORDS(p, true))), toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(p)))};
     world_.beginFrame(obs.pos, 150.0f, p);
+    cross_.tick(p, cmdPrev_, toGta(obs.vel), world_.vehicles());
     Output o;
     {
         GameMxcsr game;
@@ -132,6 +135,7 @@ void Host::tick(bool canEnter) {
 
     GVec v = toGta((o.pos - obs.pos) * (1.0f / dt));
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
+    cmdPrev_ = v;
     ENTITY::SET_ENTITY_HEADING(p, headingOf(toGta(o.forward)));
 
     GVec cp = toGta(row(o.camera, 3));
@@ -154,15 +158,17 @@ void Host::shutdown() {
 }
 
 std::string Host::status() const {
-    char buf[512];
+    char buf[640];
     const Output& o = last_.out;
     GVec a = toGta(o.lineAnchor);
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
-             "rt=%.3f lx=%.3f ly=%.3f buttons=0x%04X volumes=%zu vehicles=%zu",
+             "rt=%.3f lx=%.3f ly=%.3f buttons=0x%04X volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
+             "impulse=%.1f,%.1f,%.1f",
              enabled, active_, trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, world_.staticCount(),
-             world_.vehicleCount());
+             world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
+             cross_.lastImpulse.z);
     return buf;
 }
 

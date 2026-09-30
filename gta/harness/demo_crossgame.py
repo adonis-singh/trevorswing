@@ -132,18 +132,23 @@ def car() -> None:
     g.send("log off")
     e1 = ent(veh)
     moved = sum((a - b) ** 2 for a, b in zip(g.vec(e1["pos"]), vp)) ** 0.5
-    log(f"car: sultan={veh} touch={''.join(s['touch'] for s in smp)} moved={moved:.3f} m "
-        f"peak_car_speed={max(speed(s['tvel']) for s in smp):.3f}")
+    st = g.parse(g.send("swing"))
+    peak = max(speed(s['tvel']) for s in smp)
+    j = g.vec(st["impulse"]) if st["impulse_vehicle"] == str(veh) else (0.0, 0.0, 0.0)
+    jm = sum(c * c for c in j) ** 0.5
+    log(f"car: sultan={veh} touch={''.join(s['touch'] for s in smp)} moved={moved:.3f} m peak_car_speed={peak:.3f} "
+        f"host_impulses={st['impulses']} impulse_vehicle={st['impulse_vehicle']} impulse={st['impulse']} "
+        f"|J|={jm:.1f} kg m/s expected_dv(1400 kg)={jm / 1400:.3f}")
     log("car: player_vel " + " | ".join(s["pvel"] for s in smp))
+    log("car: car_vel " + " | ".join(s["tvel"] for s in smp))
     shot("cross_car_after")
-    # momentum calibration of APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS on the same car (handling fMass 1400 kg)
-    for ftype in (1, 3):
-        v0 = g.vec(ent(veh)["vel"])
-        g.send(f"native APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS v i:{veh} i:{ftype} f:1000 f:0 f:0 b:0 b:0 b:1 b:0")
-        frames(2)
-        v1 = g.vec(ent(veh)["vel"])
-        log(f"car: APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS type {ftype} x=1000 -> dv={v1[0] - v0[0]:.4f},{v1[1] - v0[1]:.4f},{v1[2] - v0[2]:.4f}")
-        frames(120)
+    # units check of the rule's native: 1400 kg m/s impulse at the center, not scaled by mass -> 1 m/s on a Sultan
+    frames(120)
+    v0 = g.vec(ent(veh)["vel"])
+    g.send(f"native APPLY_FORCE_TO_ENTITY v i:{veh} i:1 f:1400 f:0 f:0 f:0 f:0 f:0 i:0 b:0 b:1 b:0 b:0 b:1")
+    frames(2)
+    v1 = g.vec(ent(veh)["vel"])
+    log(f"car: APPLY_FORCE_TO_ENTITY impulse 1400,0,0 -> dv={v1[0] - v0[0]:.4f},{v1[1] - v0[1]:.4f},{v1[2] - v0[2]:.4f}")
     g.send(f"delete {veh}")
 
 
@@ -185,8 +190,10 @@ def ped() -> None:
         g.send(f"delete {t}")
 
 
-def truck() -> None:
+def truck(native: bool = False) -> None:
+    """native: control run, the plain GTA ped put above the bed with the truck velocity, no traversal."""
     home()
+    tag = "truck_native" if native else "truck"
     road = g.parse(g.send(f"road {SPOT[0] + 40} {SPOT[1] + 40} {SPOT[2]}"))
     rp, rh = g.vec(road["pos"]), float(road["heading"])
     veh = int(g.parse(g.send(f"spawn_vehicle flatbed {rp[0]} {rp[1]} {rp[2] + 1} {rh}"))["vehicle"])
@@ -202,10 +209,21 @@ def truck() -> None:
     g.send(f"native SET_VEHICLE_FORWARD_SPEED v i:{veh} f:12")
     e = ent(veh)
     log(f"truck: before drop pos={e['pos']} vel={e['vel']}")
-    g.send("log cross_truck")
-    log("truck: " + g.send(f"swing_drop {veh} 0 -2.5 4"))
-    s = wait_handback(15)
-    log(f"truck: handback {s['last_exit']}")
+    g.send(f"log cross_{tag}")
+    if native:
+        m = me()
+        g.send("swing 0")
+        log(f"{tag}: " + g.send(f"swing_drop {veh} 0 -2.5 4"))
+        g.send("pad buttons=B")
+        wait_handback()
+        g.send("pad off")
+        ev = g.vec(ent(veh)["vel"])
+        g.send(f"native SET_ENTITY_VELOCITY v i:{m} f:{ev[0]} f:{ev[1]} f:{ev[2]}")
+        log(f"{tag}: traversal cancelled right after the drop, ped velocity set to the truck's {ent(veh)['vel']}")
+    else:
+        log(f"{tag}: " + g.send(f"swing_drop {veh} 0 -2.5 4"))
+        s = wait_handback(15)
+        log(f"{tag}: handback {s['last_exit']}")
     g.send("cam rel 3 -7 3 60")
     samples = []
     for k in range(30):
@@ -213,15 +231,17 @@ def truck() -> None:
         r = g.parse(g.send(f"relpos {veh}"))
         samples.append(r)
         if k in (5, 25):
-            shot(f"cross_truck_ride_{k:02d}")
+            shot(f"cross_{tag}_ride_{k:02d}")
     g.send("log off")
     locs = [g.vec(r["local"]) for r in samples]
     on = [abs(l[0]) < 1.6 and -5.5 < l[1] < 2.5 and 0.5 < l[2] < 3.5 for l in locs]
     sp = [(sum(v * v for v in g.vec(r["vel"])) ** 0.5, sum(v * v for v in g.vec(r["evel"])) ** 0.5) for r in samples]
-    log(f"truck: on_bed={sum(on)}/{len(on)} local_first={samples[0]['local']} local_last={samples[-1]['local']} "
+    log(f"{tag}: on_bed={sum(on)}/{len(on)} local_first={samples[0]['local']} local_last={samples[-1]['local']} "
         f"ped_speed_first/last={sp[0][0]:.2f}/{sp[-1][0]:.2f} truck_speed_first/last={sp[0][1]:.2f}/{sp[-1][1]:.2f} "
         f"ragdoll={''.join(r['ragdoll'] for r in samples)}")
-    log("truck: truck_speed " + " ".join(f"{t:.1f}" for _, t in sp))
+    log(f"{tag}: truck_speed " + " ".join(f"{t:.1f}" for _, t in sp))
+    log(f"{tag}: ped_speed " + " ".join(f"{p:.1f}" for p, _ in sp))
+    g.send("swing 1")
     g.send("cam off")
     home()
     g.send(f"delete {drv}")
@@ -340,7 +360,7 @@ def wanted() -> None:
     g.send("wanted 0")
 
 
-CASES = {"car": car, "ped": ped, "truck": truck, "heli": heli, "shock": shock, "wanted": wanted}
+CASES = {"car": car, "ped": ped, "truck": truck, "truck_native": lambda: truck(True), "heli": heli, "shock": shock, "wanted": wanted}
 
 
 def main() -> None:

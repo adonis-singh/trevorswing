@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 
+#include "crossgame.h"
 #include "traversal.h"
 #include "world.h"
 
@@ -43,6 +44,8 @@ private:
     void exit(const char* why);
 
     GtaWorld world_;
+    CrossGame cross_;
+    GVec cmdPrev_{};  // velocity set on the ped last traversal frame
     std::unique_ptr<Traversal> trav_;
     bool active_ = false;
     float hold_ = 0;
