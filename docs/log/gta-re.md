@@ -19,8 +19,9 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   - Static tools on the runtime dump: `gta5.py`, `xref.py`, `disasm.py`, `trace.py`, `fieldrefs.py`, `natives.py`,
     `loco_rec.py`. Ghidra (`decomp.sh`) needs `--import` first (not done).
 - **Port and tests.** `port-gta/` (`gta/input.h`: `IoValue_GetNorm` = 0x6d7ee0, `SetMoveBlendRatio` = 0xd692d0),
-  tests `tests/gta/gta_io_norm` and `gta_mbr_set` on `tests/gta/testset.txt` (8 sessions `ts_*`): both pass bit
-  for bit (158,400 and 258,992 checks). Build: `CC=clang CXX=clang++ cmake -S . -B data/build-gtare -G Ninja`
+  tests `tests/gta/gta_io_norm` and `gta_mbr_set` on `tests/gta/testset.txt` (9 sessions `ts_*`, including
+  `ts_strafe_armed`): both pass bit for bit (173,568 and 287,296 checks). `gta_mbr_set` covers the vector mode
+  (119 `vector` and 703 `vector_lateral` calls); `keep_y` and the clamps are still uncovered. Build: `CC=clang CXX=clang++ cmake -S . -B data/build-gtare -G Ninja`
   (tests/math requires clang), `cmake --build data/build-gtare --target gta_io_norm gta_mbr_set`, `ctest -R ^gta_`.
 - **Docs.** `docs/re-gta/protection.md`, `structures.md`, `locomotion.md` (stick → MBR, motion-task states,
   physics slicing, mover extraction, jump rule).
@@ -34,15 +35,22 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Open.**
   - Move-network MBR → clip weights and phases (input of the mover blend); clip data via CodeWalker.
   - 0x1b610b0 (desired velocity → collider) and the simulator internals.
-  - `SetMoveBlendRatio` vector mode, keep-forward flag and clamps are not covered (needs an armed strafe session).
+  - `SetMoveBlendRatio` keep-forward flag and clamps are not covered by any session.
   - A port of 0x15c7340 mover extraction needs AMD `rcpps` emulation to be bit exact.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
     (add a dump of the two DOF values at buffer+offset).
-  - Port the stick → MBR driver 0x18c1b90 (needs CControl and CPlayerInfo inputs in a spec).
-  - Record an armed strafe session for the vector branch.
+  - Port the stick → MBR driver 0x18c1b90. First record its inputs in a spec:
+    - post regs of the sub-calls 0xd82b60 (run/sprint value), 0x1b83300, 0x54eae0, 0xd86dd0, 0xd87300,
+      0xd878c0 and 0x1b48740;
+    - ped +0x584/+0x588/+0x58c/+0x590/+0x594/+0x5e0/+0x622/+0x147c/+0x14cb/+0x1098 and task +0xb4 at entry;
+    - globals 0x29387c8..0x29387d8, byte 0x47cf780, 0x2631524/0x2631528/0x2631538 and 0x26312c8;
+    - the mbr_set call with return address 0x18c24d1 as the output.
+    The branches in the tail (0x18c224a..0x18c24cc) all depend on those values.
+  - `record_testset.py` sends `<pad>.gtactl` lines to the gta plugin after the reset (used for the pistol in
+    `strafe_armed`).
 
 ## 2026-09-30 19:40 — Protection survey of the on-disk exe
 
@@ -151,3 +159,10 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `docs/re-gta/speech.md`.
 - A `peek` with a bare numeric address kills the game: the expression parser calls `fatal()`. Write addresses as
   `img±offset`.
+
+## 2026-09-30 23:10 — Armed strafe session
+
+- `ts_strafe_armed`: the `strafe.pad` inputs with a pistol given through `strafe_armed.gtactl`, 632 frames.
+- `gta_mbr_set`: 287,296 checks with 0 mismatches over 9 sessions. The vector mode is now covered (119 `vector`,
+  703 `vector_lateral`). `gta_io_norm`: 173,568 checks with 0 mismatches.
+- Files: `gta-re/pads/testset/strafe_armed.{pad,gtactl}`, `gta-re/record_testset.py`, `tests/gta/testset.txt`.
