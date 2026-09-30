@@ -1,7 +1,8 @@
 # Progress
 
 Start time: **2026-09-30 15:33:47 +02:00** (from `.agent/deadline` minus 7 days).
-Deadline: **2026-10-07 15:33:47 +02:00**.
+Deadline: originally 2026-10-07 15:33:47 +02:00; extended by the user to **2026-10-28 18:15 +01:00**
+(`.agent/deadline`, GOAL revision 2026-09-30 19:20: standalone engine, two phases).
 
 Entries are dated and list evidence: test names and pass counts, recording sessions, files changed, screenshots.
 
@@ -37,3 +38,29 @@ Entries are dated and list evidence: test names and pass counts, recording sessi
   (decoded by the assets workstream): 8,205 facade panels, 505 boxes, 4,640 pole tops, 1,489 tree tops.
   Median 71 volumes per 130 m tile vs 112 in MSM2 Midtown. Reviewed `volumes_v0_core_3d.png`.
 - Commits `6b7c5d5`..`65c3e19`.
+
+## 2026-09-30 19:25 — State after first wave; GOAL revised to two phases
+
+Evidence from the workstream logs (`docs/log/*.md`), reviewed by the lead:
+- MSM2 harness: `harness/msm2.py boot` reaches gameplay in 50.6–54.0 s (5 runs); the Midtown save starts
+  the hero at a bit-identical position on two boots (`data/recordings/midtown_start_1/2`). Pad input is
+  injected by hooking `XInputGetState` (game polls it exactly once per frame). Simulation dt is variable
+  (smoothed/capped f64 at `img+0xc10e6e8`); recordings store it per frame. MSM2 lock and one-shot
+  `msm2.py record` added (commits d19f850, d384e55). Test set: 9 sessions defined in `harness/testset/`,
+  4 recorded before the run was interrupted.
+- RE: 151 functions documented in `docs/re/functions.md` (swing physics, state machine, release, attach
+  scoring, web-zip, point launch, camera, config map). Traversal code uses AVX scalar floats, no FMA, no
+  rsqrt/rcp; engine acos/atan2/sin/cos are in-house double-precision; CRT math is imported (under Proton
+  this is Wine's builtin ucrtbase, confirmed in the prefix).
+- Assets: toc/DSAR/dag reader, 4,544 configs dumped, hero skeletons (233/235 joints), 727 Peter / 902 Miles
+  swing-related clips to glb with root motion (Blender check max error 4.4e-05 m), baked SwingVolumes decoded
+  (100,280 volumes city-wide).
+- GTA: boot to Trevor downtown in ~74 s using a legacy 100% save (RUNE stores saves under
+  `C:\users\Public\Documents\Socialclub\RUNE\...`); plugin with hot reload, raycasts (dummy traffic has no
+  collision), self-integrated rope swing demo landing on a roof (`data/screenshots/gta/swing_*.png`).
+- Lead: CMake/CTest skeleton, TSREC001 C++ reader (`tests/common/recording.h`), `smoke_dt` 1236/1236 PASS
+  on `swing_from_midtown_save` (the older `swing_spec_midtown` used a different dt source and was dropped).
+- Subagents were lost twice when the lead session was interrupted; orphaned GTA and MSM2 instances were
+  stopped and the MSM2 lock released. Agents now keep a handoff section in their logs.
+- GOAL.md revised: end state is a standalone engine (Phase 2); Phase 1 step 3 (port + differential tests)
+  is the current priority. `PENDING.md` rewritten to cover both phases.

@@ -1,49 +1,108 @@
-# Pending
+# Pending — map of the whole project (both phases)
 
-Status values: **not started**, **located** (function addresses known and documented in `docs/re/`),
-**ported** (C++ in `port/` compiles and runs), **verified** (differential tests pass bit-exact on every
-recorded session in the test set).
+Status values: **not started**, **located** (addresses known and documented in `docs/re/`), **ported**
+(C++ compiles and runs), **verified** (differential tests pass bit-exact on every session in
+`tests/testset.txt`). For non-port items: **not started**, **in progress**, **done** (with evidence).
+A row's status must match the evidence in `docs/`.
 
-## Traversal systems (MSM2)
+## Phase 1 — MSM2 traversal ported, GTA V as host
+
+### Step 1–2: harness and reverse engineering
+
+| Item | Status | Evidence / notes |
+|---|---|---|
+| MSM2 headless harness (boot to free roam ~52 s, consistent start) | done | `docs/log/msm2-harness.md`, `harness/msm2.py` |
+| MSM2 hook DLL (`version.dll` proxy, spec-driven hooks, pad injection) | done | `harness/hook/`, `harness/RECORDING_FORMAT.md` |
+| Per-frame recorder + one-shot `record`, MSM2 lock | done | `msm2.py record`, `data/locks/msm2` |
+| Differential test set (9 sessions defined) | in progress | `harness/testset/*.json`; 4 of 9 recorded in `testset.new`, not yet swapped in |
+| C++ recording reader + CMake/CTest skeleton | done | `tests/common/recording.h`; `smoke_dt` 1236/1236 on `swing_from_midtown_save` |
+| MSM2 static RE tooling (RTTI, xrefs, Ghidra decompile, reflection) | done | `re/`, `docs/log/re.md` |
+| Float codegen (AVX scalar, no FMA in traversal, FTZ/DAZ) | done | `docs/re/codegen.md` |
+| Traversal tuning data (configs dumped, field map) | done | `data/msm2/configs/core/`, `docs/re/config.md` |
+
+### Step 3: core traversal port (current priority)
 
 | System | Status | Notes |
 |---|---|---|
-| Swing state machine (`HeroStateSwing*` enter/update/exit, transitions) | not started | |
-| Swing physics (pendulum/web constraint, gravity, speed, release) | not started | |
-| Swing jump / release (`HeroStateSwingJump`) | not started | |
-| Attach-point query and scoring (`SwingPointHunter`, swing line tests) | not started | |
-| Web-zip | not started | |
-| Point launch | not started | |
-| Swing camera | not started | |
-| Swing corner (`HeroStateSwingCorner`, `SwingCornerCollision`) | not started | |
-| Traversal tuning data (config assets the above read) | not started | |
-| Wall crawl / wall run (bonus) | not started | |
-| Air tricks (bonus) | not started | |
-| Web wings (bonus) | not started | |
+| Shared math: engine acos/atan2/sin/cos/sincos, vector idioms, Wine ucrtbase CRT math | not started | `port/math/`; listed in `docs/re/swing-physics.md` §1 |
+| Swing physics (`Swing_Physics` 0x1334640, 4 sub-steps, UpdateMotion 0x133b2b0) | located | `docs/re/swing-physics.md` |
+| Swing input/config + facing (0x1333910, 0x1334140) | located | `docs/re/swing-physics.md` §3 |
+| Swing state machine (start conditions 0x1119d70, CheckTransitions 0x1330070, OnEnter/OnExit) | located | `docs/re/swing-state-machine.md` |
+| Swing release / swing jump (0x1338830 → `HeroStateSwingJump`) | located | `docs/re/swing-release.md` |
+| Attach-point query and scoring (`SwingPointHunter` 0xf43170 / 0xf46860 / 0xf4a540) | located | `docs/re/attach-points.md` |
+| Web-zip | located | `docs/re/webzip-pointlaunch.md` |
+| Point launch | located | `docs/re/webzip-pointlaunch.md` |
+| Swing camera | located | `docs/re/swing-camera.md` |
+| Ground → swing entry handover (MSM2 ground states into swing) | not started | GOAL "Mode switch" |
 
-## Infrastructure and GTA side
+### Step 4: GTA side
+
+| Item | Status | Evidence / notes |
+|---|---|---|
+| GTA headless harness (boot to Trevor downtown ~74 s) | done | `docs/log/gta.md`, `gta/harness/` |
+| ScriptHookV plugin (hot reload, control channel, raycasts, ped driving) | done | `gta/plugin/`, `gta/README.md` |
+| GTA lock + one-shot scripted sessions | not started | mirror `msm2.py` |
+| Port library linked into plugin; mode switch (RT hands ped to port, grounded → GTA) | not started | |
+| Attach queries on generated volumes + GTA raycasts (incl. vehicles, helis) | not started | dummy traffic has no collision: analytic box test needed |
+| GTA collision extraction (downtown) | done | `volumes/run.sh`, landmark check |
+| Attach volumes from GTA collision | in progress | v0 done; v1 draft, calibration to MSM2 conventions, runtime `.tsvol` |
+
+### Step 5: animation
+
+| Item | Status | Evidence / notes |
+|---|---|---|
+| MSM2 skeleton + swing clips extracted (glb, root motion) | done | `docs/log/assets.md`, `data/msm2/anim/` |
+| Animset driver classes → clips (config aliases resolved) | done | `data/msm2/anim/config_anim_names.tsv` |
+| Custom clip playback route in GTA Enhanced (ycd) | in progress | `gta/ycdtool/`, `gta/NOTES.md` |
+| Retarget MSM2 clips onto GTA ped skeleton | not started | |
+| Drive clips from ported state (blend spaces / driver classes) | not started | |
+
+### Step 6: cross-game interactions
 
 | Item | Status | Notes |
 |---|---|---|
-| MSM2 headless harness (boot to free roam, input, screenshots) | not started | |
-| MSM2 hook DLL loaded under Proton | not started | |
-| Per-frame traversal recorder | not started | |
-| Differential test runner | not started | |
-| GTA harness (boot to story free roam as Trevor, screenshots) | not started | |
-| ScriptHookV plugin skeleton driving Trevor | not started | |
-| GTA collision extraction (downtown Los Santos) | done | `volumes/run.sh`, landmarks checked |
-| Attach-volume generation from GTA collision | v0 generated | MSM2 record layout; not yet calibrated to MSM2 designer conventions or tested with ported scoring |
-| MSM2 asset extraction (skeleton, swing animations, tuning configs, attach volumes) | not started | |
-| Animation retargeting onto GTA ped skeleton | not started | |
-| Cross-game interactions (`docs/cross-game.md`) | not started | |
-| Demo video | not started | |
+| `docs/cross-game.md` rule table | not started | |
+| Swing into car → GTA vehicle impulse | not started | demo of forces exists in `gta/harness/demo_vehicles.py` |
+| Land on moving truck → ride on GTA physics | not started | |
+| Zip to helicopter → GTA heli physics | not started | |
+| Peds panic / ragdoll / film | not started | `gta/harness/demo_peds.py` |
+| Wanted system keeps working | not started | |
 
-## Workstreams
+### Step 7: full traversal set (each ported and verified like the core)
 
-| Workstream | Owns | Runtime it may run |
+| Ability | Status | Notes |
 |---|---|---|
-| MSM2 harness + hook DLL | `harness/` | MSM2 (tmux `msm2`) |
-| MSM2 static reverse engineering | `re/`, `docs/re/` | none (static only) |
-| GTA harness + ScriptHookV plugin | `gta/` | GTA V (tmux `gta5`) |
-| GTA collision extraction + attach volumes | `volumes/` | none (reads game files) |
-| MSM2 asset extraction | `assets/` | none (reads game files) |
+| Swing corner (`HeroStateSwingCorner`, `SwingCornerCollision`) | located (partially) | TM 0x111a870 |
+| Pole swing (`HeroStatePoleSwing`) | not started | |
+| Slingshot / web line launch (charged catapult) | not started | |
+| Wall crawl | not started | |
+| Wall run | not started | TM 0x1127070 |
+| Web wings (wind tunnels: document handling) | not started | |
+| Air tricks | not started | |
+| Corner tether | not started | |
+| Loop-de-loop (`SwingLoopPerk`) | not started | |
+| Swing kick | not started | |
+| Dive | not started | |
+| Charged jump | not started | |
+| Skill-tree upgrades (tuning differences, selectable) | not started | |
+
+### Step 8: demo
+
+| Item | Status | Notes |
+|---|---|---|
+| Side-by-side videos (original vs port) per visual system | not started | |
+| Headless demo video: Trevor swinging downtown (swing, zip, point launch, traffic landing) | not started | |
+
+## Phase 2 — standalone engine (`engine/`)
+
+| Part | Status | Notes |
+|---|---|---|
+| GTA oracle recorder (plugin + hook DLL, frame-by-frame GTA systems) | not started | reuse `harness/` design |
+| 1. World: load downtown from player's RPFs (ymap/ytyp, ydr/ydd/yft/ytd, ybn, timecycle) | not started | CodeWalker.Core (already used in `volumes/`) |
+| 2. Renderer: lighting, timecycle, shadows, fog, sky; screenshot diffs with tolerance | not started | oracle screenshots from Phase 1 plugin |
+| 3. Player locomotion + ycd playback/blending | not started | |
+| 4. Vehicles (handling.meta physics), rendering, traffic AI | not started | |
+| 5. Pedestrians, reactions, ragdoll (Euphoria: document approximations) | not started | |
+| 6. Police/wanted, weather cycle, day-night, ambient audio | not started | |
+| MSM2 traversal hosted in engine (unchanged port) | not started | |
+| Exit: side-by-side video of same scripted session, real GTA vs engine | not started | |
