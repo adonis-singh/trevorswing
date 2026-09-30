@@ -9,6 +9,13 @@
 
 namespace msm2::launch {
 
+// Entity handle (8 bytes, 4-byte aligned in the game's structs).
+struct EntHandle {
+  uint32_t w[2];
+  bool operator==(const EntHandle&) const = default;
+};
+static_assert(sizeof(EntHandle) == 8 && alignof(EntHandle) == 4);
+
 // ---- config (reflection layout: every struct starts with an 8-byte header) ------------------------
 
 struct PointLaunchExitData {  // 0x58
@@ -70,10 +77,20 @@ struct ZipToPointLaunchLocal {
   float PathDist[8];   // +0x184 path-probe distances, 1e30-terminated
   float WallDist;      // +0x1a4 XZ distance to a wall ahead
   float LedgeHeight;   // +0x1a8 0 = no ledge (wall), else ledge height above the hero
-  uint8_t pad1ac[8];
+  float F1ac;          // +0x1ac
+  uint8_t F1b0;        // +0x1b0
+  uint8_t pad1b1[3];
   uint32_t ProcHandle;      // +0x1b4 handle of the processor (resolved by 0x29bd7b0)
   uint32_t ObstacleHandle;  // +0x1b8 CustomPointLaunch actor; when live the obstacle adjust is skipped
-  uint8_t pad1bc[0x2f4 - 0x1bc];
+  uint32_t F1bc;            // +0x1bc
+  uint8_t pad1c0[0x1d4 - 0x1c0];
+  uint32_t TargetId;   // +0x1d4 id of the target entity (transition data +0x24)
+  float TargetDist;    // +0x1d8 transition data +0x58
+  uint8_t pad1dc[0x25c - 0x1dc];
+  uint32_t Id25c;      // +0x25c id of transition data +0x48
+  uint8_t pad260[0x2e0 - 0x260];
+  EntHandle Handle2e0;  // +0x2e0 transition data +0x50
+  uint8_t pad2e8[0x2f4 - 0x2e8];
   Vec3 EntryVel;       // +0x2f4
   Vec3 DirToTarget;    // +0x300 normalized 3D, set on the first UpdateMotion
   Vec3 BaseExitDir;    // +0x30c XZ direction to the target
@@ -82,7 +99,14 @@ struct ZipToPointLaunchLocal {
   float Power;         // +0x328 boost power
   float SpeedSample;   // +0x32c
   float SlowTime;      // +0x330
-  uint8_t pad334[0x388 - 0x334];
+  float F334;          // +0x334 transition data +0x5c
+  Vec3 StartPos;       // +0x338 hero position at entry
+  uint8_t pad344[0x36c - 0x344];
+  int32_t F36c;        // +0x36c
+  uint8_t F370, F371, F372;  // +0x370, +0x371 transition data +0x80, +0x372
+  uint8_t pad373[9];
+  uint32_t F37c[2];    // +0x37c
+  uint32_t F384;       // +0x384 transition data +0x81
   float PressTimer;    // +0x388 time since the jump press, 1e30 = not pressed
   float RiseTime;      // +0x38c vy / g of the launch
   float TargetDistXZ;  // +0x390
@@ -90,7 +114,7 @@ struct ZipToPointLaunchLocal {
   float Time;          // +0x398
   uint32_t BoostFx;    // +0x39c 0 none, 1 boost, 2 max boost
   uint32_t Anim;       // +0x3a0 launch anim hash
-  uint8_t pad3a4;
+  uint8_t F3a4;
   uint8_t Flags3a5, Flags3a6, Flags3a7, Flags3a8, Flags3a9, Flags3aa;  // +0x3a5..+0x3aa
   uint8_t pad3ab[5];
 };
@@ -99,6 +123,11 @@ static_assert(offsetof(ZipToPointLaunchLocal, WallDist) == 0x1a4 && offsetof(Zip
 static_assert(offsetof(ZipToPointLaunchLocal, EntryVel) == 0x2f4 && offsetof(ZipToPointLaunchLocal, Stick) == 0x324);
 static_assert(offsetof(ZipToPointLaunchLocal, PressTimer) == 0x388 && offsetof(ZipToPointLaunchLocal, Anim) == 0x3a0);
 static_assert(offsetof(ZipToPointLaunchLocal, Flags3a5) == 0x3a5 && offsetof(ZipToPointLaunchLocal, Flags3aa) == 0x3aa);
+static_assert(offsetof(ZipToPointLaunchLocal, F1bc) == 0x1bc && offsetof(ZipToPointLaunchLocal, TargetId) == 0x1d4 &&
+              offsetof(ZipToPointLaunchLocal, Id25c) == 0x25c && offsetof(ZipToPointLaunchLocal, Handle2e0) == 0x2e0);
+static_assert(offsetof(ZipToPointLaunchLocal, StartPos) == 0x338 && offsetof(ZipToPointLaunchLocal, F36c) == 0x36c &&
+              offsetof(ZipToPointLaunchLocal, F372) == 0x372 && offsetof(ZipToPointLaunchLocal, F37c) == 0x37c &&
+              offsetof(ZipToPointLaunchLocal, F384) == 0x384 && offsetof(ZipToPointLaunchLocal, F3a4) == 0x3a4);
 
 // ---- processor: HeroStateZipToPointLaunch (0x540 bytes) ------------------------------------------
 

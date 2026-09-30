@@ -4,33 +4,30 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "msm2/math.h"
+#include "msm2/launch.h"
 
 namespace msm2::launch {
-
-// Entity handle (8 bytes, 4-byte aligned in the game's structs).
-struct EntHandle {
-  uint32_t w[2];
-  bool operator==(const EntHandle&) const = default;
-};
-static_assert(sizeof(EntHandle) == 8 && alignof(EntHandle) == 4);
 
 // HeroTransitionManager fields read by the point launch transition, starting at TM+0x6e0.
 struct TmFields {  // TM+0x6e0 .. TM+0xa30
   float Hero[4][4];  // +0x6e0 hero matrix: rows right, up, forward, position (+0x710)
-  uint8_t pad720[0xa0];
+  uint8_t pad720[0x88];
+  Vec3 Vel;       // +0x7a8 hero velocity (0x1136cd0)
+  uint8_t pad7b4[0xc];
   uint32_t F7c0;  // +0x7c0 bit 28: moving
   uint32_t F7c4;  // +0x7c4
   uint8_t pad7c8[8];
   uint32_t F7d0;  // +0x7d0
   uint8_t pad7d4[0x2b];
   uint8_t F7ff;  // +0x7ff
-  uint8_t pad800[0x228];
+  uint8_t F800, F801;  // +0x800, +0x801
+  uint8_t pad802[0x226];
   uint32_t LastFrame;  // +0xa28
   uint8_t padA2c[4];
 };
 static_assert(sizeof(TmFields) == 0x350 && offsetof(TmFields, F7c0) == 0xe0 && offsetof(TmFields, F7d0) == 0xf0 &&
-              offsetof(TmFields, F7ff) == 0x11f && offsetof(TmFields, LastFrame) == 0x348);
+              offsetof(TmFields, F7ff) == 0x11f && offsetof(TmFields, LastFrame) == 0x348 &&
+              offsetof(TmFields, Vel) == 0xc8 && offsetof(TmFields, F801) == 0x121);
 
 // HeroPerchTargeting target record (0x10c0f10 result, targeting+0x68).
 struct PerchRecord {  // 0x140
@@ -67,7 +64,7 @@ struct PointLaunchTD {  // 0x88
   uint8_t pad05[0x1f];
   EntHandle Entity;  // +0x24 target entity handle
   Vec3 Local;       // +0x2c target in entity space
-  uint8_t pad38[0xc];
+  Vec3 F38;             // +0x38 nonzero: driver +0x3aa bit 0
   int32_t F44;          // +0x44 -1
   EntHandle Handle48;    // +0x48
   EntHandle Handle50;    // +0x50
