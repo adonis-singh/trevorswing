@@ -193,4 +193,23 @@ bool SlingCheckTransitions(AutoLaunchSlingDrv& s, float time_in_state, float T, 
   return true;
 }
 
+void EntryEffects(WebZipDrv& d, EffectsWorld& w) {
+  if (!d.f313) {
+    const uint32_t d4 = w.CameraModeD4();
+    const uint32_t mode = w.CameraMode();
+    if (d4 == 3 || mode == 3) {
+      w.CameraZipMode();
+      d.f314 = 1;
+    }
+    d.f313 = 1;
+  }
+  if (d.f305 && !(d.u2e0 < -1e30f || d.u2e0 > -1e30f)) {
+    d.u2e0 = __builtin_bit_cast(float, 0x3e19999au);
+    return;
+  }
+  d.u2e0 = -1.0f;
+  uint32_t h;
+  if (w.CameraModifier(d, h)) d.u28c = h;
+}
+
 }  // namespace msm2::zip

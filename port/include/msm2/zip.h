@@ -231,6 +231,19 @@ static_assert(offsetof(WebZipDrv, probe_low) == 0x168 && offsetof(WebZipDrv, fan
 // Leaves base, vert_h, fan_dir and the fields written by the driver vf +0x98 untouched.
 void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Vec3& mover_vel, uint8_t mover_744);
 
+// Driver vf19 0x1394c10 (entry effects on HeroCameraManager), the driver state it writes.
+struct EffectsWorld {
+  virtual uint32_t CameraModeD4() = 0;   // HeroCameraManager +0xd4 (read before the call below)
+  virtual uint32_t CameraMode() = 0;     // 0x105cfe0(cam, 0)
+  virtual void CameraZipMode() = 0;      // cam +0x80 = 3, +0x84 = 2, 0x1061090(cam, 0, hero pos, 0)
+  // The zip camera modifier (0x1060330 with +0x309; else, when 0x105e270(cam, 0) and !+0x30d, 0x105fce0 from
+  // the zip direction and the camera); false when none is added. Camera workstream code.
+  virtual bool CameraModifier(const WebZipDrv& d, uint32_t& handle) = 0;
+};
+// +0x313 once per zip (+0x314 when the camera mode is 3); +0x2e0 = 0.15 with +0x305 while still -1e30 (no
+// modifier then), else -1; +0x28c the modifier handle.
+void EntryEffects(WebZipDrv& d, EffectsWorld& w);
+
 // CheckTransitions 0x1394750: the zip can end (vf+0xb0/+0xb8 or the exit jump) only once the time in state
 // reaches the processor duration T (+0x1a0); jb, so unordered keeps the zip going.
 inline bool ExitGate(float time_in_state, float T) { return time_in_state >= T; }

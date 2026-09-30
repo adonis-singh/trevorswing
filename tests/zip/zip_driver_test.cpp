@@ -7,11 +7,45 @@
 using namespace msm2;
 using namespace msm2::zip;
 
+namespace {
+
+// vf19's camera reads and the modifier handle, from the calls it makes itself (return address inside it).
+struct Effects : EffectsWorld {
+  uint32_t d4;
+  const ts::Call *mode = nullptr, *mod = nullptr;
+  bool mode_read = false;
+  uint32_t CameraModeD4() override { return d4; }
+  uint32_t CameraMode() override {
+    if (!mode) __builtin_trap();
+    mode_read = true;
+    return (uint32_t)mode->post_regs().rax;
+  }
+  void CameraZipMode() override {}
+  bool CameraModifier(const WebZipDrv&, uint32_t& h) override {
+    if (!mod) return false;
+    h = ts::at<uint32_t>(mod->post_dump("h"), 0);
+    return true;
+  }
+};
+
+const ts::Call* own(const ts::Recording& rec, const std::vector<ts::Call>& calls, const ts::Call& c) {
+  const ts::Call* found = nullptr;
+  for (auto* x : zt::inner_all(rec, calls, c)) {
+    uint64_t r = zt::ret_rva(rec, *x);
+    if (r < 0x1394c10 || r >= 0x1395318) continue;
+    if (found) __builtin_trap();
+    found = x;
+  }
+  return found;
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
-  ts::Checker enter{"zip_d_enter"}, check{"zip_check"};
-  uint64_t n = 0, nc = 0, nexit = 0, nclosed = 0;
+  ts::Checker enter{"zip_d_enter"}, check{"zip_check"}, effects{"zip_effects"};
+  uint64_t n = 0, nc = 0, nexit = 0, nclosed = 0, ne = 0, nmod = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_d_enter")) continue;
@@ -42,6 +76,26 @@ int main(int argc, char** argv) {
       enter.eq_bytes({g + 0x288, 0x318 - 0x288}, {e + 0x288, 0x318 - 0x288}, "drv 0x288..0x318", f);
       n++;
     }
+    if (rec.hook_by_name("zip_effects")) {
+      auto modes = rec.calls("zip_cam_mode");
+      auto mod1 = rec.calls("zip_cam_mod1"), mod2 = rec.calls("zip_cam_mod2");
+      for (auto& c : rec.calls("zip_effects")) {
+        WebZipDrv d = zt::load<WebZipDrv>(c.pre_dump("drv"));
+        Effects w;
+        w.d4 = ts::at<uint32_t>(c.pre_dump("cmode"), 0);
+        w.mode = own(rec, modes, c);
+        const ts::Call* a = own(rec, mod1, c);
+        const ts::Call* b = own(rec, mod2, c);
+        if (a && b) __builtin_trap();
+        w.mod = a ? a : b;
+        EntryEffects(d, w);
+        effects.eq_u32(w.mode_read, w.mode != nullptr, "camera mode read", c.frame);
+        effects.eq_bytes({(const uint8_t*)&d + 0x140, 0x318 - 0x140}, c.post_dump("drv").subspan(0x140), "driver",
+                         c.frame);
+        ne++;
+        if (w.mod) nmod++;
+      }
+    }
     auto setups = rec.calls("zip_setup");
     auto exits = rec.calls("zip_exitvel");
     for (auto& c : rec.calls("zip_check")) {
@@ -71,7 +125,9 @@ int main(int argc, char** argv) {
       nc++;
     }
   }
-  std::printf("zip driver enters: %llu; checks: %llu (%llu exit jumps, %llu gate closed)\n", (unsigned long long)n,
-              (unsigned long long)nc, (unsigned long long)nexit, (unsigned long long)nclosed);
-  return enter.report() | check.report();
+  std::printf("zip driver enters: %llu; checks: %llu (%llu exit jumps, %llu gate closed); entry effects: %llu (%llu "
+              "camera modifiers)\n",
+              (unsigned long long)n, (unsigned long long)nc, (unsigned long long)nexit, (unsigned long long)nclosed,
+              (unsigned long long)ne, (unsigned long long)nmod);
+  return enter.report() | check.report() | (ne ? effects.report() : 0);
 }

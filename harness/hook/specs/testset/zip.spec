@@ -246,3 +246,18 @@ hook zip_lockout 1162150
 hook zip_lockout4 1162120
   pre  ret    rsp 8
   pre  regs
+# Driver vf19 entry effects (this): HeroCameraManager mode reads and the camera modifier handles it stores at
+# +0x28c (0x1060330 / 0x105fce0 -> handle*).
+hook zip_effects 1394c10
+  pre  drv    rcx 0x318
+  pre  cmode  [[rcx+0x128]+0x108]+0xd4 4
+  post drv    @rcx 0x318
+hook zip_cam_mode 105cfe0
+  pre  ret    rsp 8
+  post regs
+hook zip_cam_mod1 1060330
+  pre  ret    rsp 8
+  post h      [rax] 4
+hook zip_cam_mod2 105fce0
+  pre  ret    rsp 8
+  post h      [rax] 4
