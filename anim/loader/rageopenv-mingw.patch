@@ -1,0 +1,190 @@
+diff --git a/src/gtav/rage/fiDevice.cpp b/src/gtav/rage/fiDevice.cpp
+index 17db3f7..f635e10 100644
+--- a/src/gtav/rage/fiDevice.cpp
++++ b/src/gtav/rage/fiDevice.cpp
+@@ -25,7 +25,7 @@ rage::fiDeviceRelative::fiDeviceRelative()
+ 	static auto relativeDeviceVMT = memory::scan(IsEnhanced() ? "48 8d 05 ? ? ? ? 48 89 06 48 c7 46 ? ? ? ? ? 48 8d 15" : 
+ 		"48 8D 05 ? ? ? ? 48 89 03 EB ? 33 DB 48 8D 15 ? ? ? ? 45 33 C9").add(3).rip().as<void*>();
+ 	VMT = relativeDeviceVMT;
+-	pad[0xF8] = 0;
++	memset(pad, 0, sizeof(pad));
+ }
+ 
+ bool rage::fiDeviceRelative::Mount(const char* mountPoint)
+@@ -153,7 +153,7 @@ HANDLE rage::fiDeviceLocal::FindFileBegin(const char* path, rage::fiFindData* fi
+ 	wchar_t wcPath[256] = { 0 };
+ 	MultiByteToWideChar(0xFDE9u, 0, ToFullPath(path).c_str(), -1, wcPath, 256);
+ 
+-	wprintf_s(fileName, 256, slashFound ? L"%s*" : L"%s\\*", wcPath);
++	_snwprintf(fileName, 256, slashFound ? L"%ls*" : L"%ls\\*", wcPath);
+ 	HANDLE firstFileHandle = FindFirstFileW(fileName, &foundData);
+ 	if (firstFileHandle == INVALID_HANDLE_VALUE)
+ 		return INVALID_HANDLE_VALUE;
+@@ -327,7 +327,7 @@ bool rage::fiDeviceLocal::SetAttributes(const char* fileName, uint32_t attribute
+ uint32_t rage::fiDeviceLocal::IsMemoryMappedDevice()
+ {
+ 	logger::write("device", "[%s]", __FUNCTION__);
+-	return 2;
++	return 0;
+ }
+ 
+ uint32_t rage::fiDeviceLocal::GetResourceInfo(const char* fileName, rage::fiResourceInfo* flags)
+@@ -393,7 +393,7 @@ const char* rage::fiDeviceLocal::GetDebugName()
+ void rage::fiDeviceLocal::ConvertFoundData(LPWIN32_FIND_DATAW foundDataWin, rage::fiFindData* foundDataRage)
+ {
+ 	logger::write("device", "[%s]", __FUNCTION__);
+-	WideCharToMultiByte(0xFDE9u, 0, foundDataWin->cFileName, -1, foundDataRage->fileName, 256, 0i64, 0i64);
++	WideCharToMultiByte(0xFDE9u, 0, foundDataWin->cFileName, -1, foundDataRage->fileName, 256, nullptr, nullptr);
+ 	for (uint8_t i = 0; i < strlen(foundDataRage->fileName); ++i)
+ 		if (foundDataRage->fileName[i] == '/')
+ 			foundDataRage->fileName[i] = '\\';
+diff --git a/src/gtav/rage/fiDevice.h b/src/gtav/rage/fiDevice.h
+index 0b23b40..7062941 100644
+--- a/src/gtav/rage/fiDevice.h
++++ b/src/gtav/rage/fiDevice.h
+@@ -15,7 +15,8 @@ namespace rage
+ 	class fiDevice
+ 	{
+ 	public:
+-		virtual ~fiDevice() = default;
++		// MSVC has one vtable slot for a virtual destructor (scalar deleting destructor), GCC has two.
++		virtual void* ScalarDeletingDestructor(unsigned flags) { return this; }
+ 		virtual HANDLE Open(const char* fileName, bool readOnly) = 0;
+ 		virtual HANDLE OpenBulk(const char* fileName, uint64_t* ptr) = 0;
+ 		virtual HANDLE OpenBulkWrap(const char* fileName, uint64_t* ptr, void* unk) = 0;
+@@ -50,6 +51,8 @@ namespace rage
+ 		virtual uint64_t GetRootDeviceId(const char*) = 0;
+ 		virtual bool SetAttributes(const char* file, uint32_t attributes) = 0;
+ 		virtual uint32_t IsMemoryMappedDevice() = 0;
++		// Enhanced (1.0.1158.13) slot 35: device kind for a path (the game's Local device returns 3, DStorage 2).
++		virtual uint32_t GetDeviceKind(const char* path) { return 3; }
+ 		virtual bool SafeRead(HANDLE handle, void* buffer, uint32_t length) = 0;
+ 		virtual bool SafeWrite(HANDLE handle, const void* buffer, uint32_t length) = 0;
+ 		virtual uint32_t GetResourceInfo(const char* fileName, fiResourceInfo* flags) = 0;
+@@ -67,10 +70,10 @@ namespace rage
+ 		void SetPath(const char* path, bool allowRoot, rage::fiDevice* parent);
+ 	};
+ 
+-	class __declspec(novtable) fiDeviceRelative
++	class fiDeviceRelative
+ 	{
+ 		void* VMT;
+-		char pad[0x108];
++		char pad[0x400];
+ 	public:
+ 		fiDeviceRelative();
+ 
+diff --git a/src/gtav/rage/fiPackfile.h b/src/gtav/rage/fiPackfile.h
+index 05bcb9e..ce4db8a 100644
+--- a/src/gtav/rage/fiPackfile.h
++++ b/src/gtav/rage/fiPackfile.h
+@@ -7,8 +7,6 @@ namespace rage
+ 	class fiPackfile : public fiDevice
+ 	{
+ 	public:
+-		virtual ~fiPackfile() = default;
+-
+ 		char pad_0x0008[0x8];
+ 		char* headers;
+ 		char* entriesDepth;
+diff --git a/src/hooks/CustomDevice.cpp b/src/hooks/CustomDevice.cpp
+index b27a527..7039892 100644
+--- a/src/hooks/CustomDevice.cpp
++++ b/src/hooks/CustomDevice.cpp
+@@ -15,17 +15,18 @@
+ 	I used this for the example: https://hu.gta5-mods.com/maps/community-mission-row-pd
+ */
+ 
+-rage::fiDeviceLocal* platformDevice;
+-rage::fiDeviceLocal* platformDeviceCRC;
+-rage::fiDeviceLocal* commonDevice;
+-rage::fiDeviceLocal* commonDeviceCRC;
+-rage::fiDeviceLocal* dlcDevice;
+-
+-bool IsCustomDevice(rage::fiDeviceLocal* dev)
++// Enhanced: the devices are the game's own fiDeviceRelative (its vtable), so the streamer gets real file
++// handles; a C++ reimplementation of the local device breaks streaming there.
++rage::fiDeviceRelative* rootDevice;
++rage::fiDeviceRelative* platformDevice;
++rage::fiDeviceRelative* platformDeviceCRC;
++rage::fiDeviceRelative* commonDevice;
++rage::fiDeviceRelative* commonDeviceCRC;
++rage::fiDeviceRelative* dlcDevice;
++
++bool IsCustomDevice(void* dev)
+ {
+-	if (dev == platformDevice || dev == platformDeviceCRC || dev == commonDevice || dev == commonDeviceCRC || dev == dlcDevice)
+-		return true;
+-	return false;
++	return dev == platformDevice || dev == platformDeviceCRC || dev == commonDevice || dev == commonDeviceCRC || dev == dlcDevice;
+ }
+ 
+ void(*InitialMountOrig)();
+@@ -38,32 +39,22 @@ void InitialMountHook()
+ 
+ 	logger::write("device", "[%s] Mods path: %s", __FUNCTION__, cwd.string().c_str());
+ 
+-	rage::fiDeviceLocal* rootDevice = new rage::fiDeviceLocal();
++	rootDevice = new rage::fiDeviceRelative();
+ 	rootDevice->SetPath(cwd.string().c_str(), true, nullptr);
+-
+ 	if (rootDevice->Mount("mods:/"))
+ 		logger::write("device", "[%s] Root device mounted!", __FUNCTION__);
+ 
+-	platformDevice = new rage::fiDeviceLocal();
+-	platformDeviceCRC = new rage::fiDeviceLocal();
+-	commonDevice = new rage::fiDeviceLocal();
+-	commonDeviceCRC = new rage::fiDeviceLocal();
+-	dlcDevice = new rage::fiDeviceLocal();
+-
+-	platformDevice->SetPath("mods:/platform/", true, nullptr);
+-	platformDevice->Mount("platform:/");
+-
+-	platformDeviceCRC->SetPath("mods:/platform/", true, nullptr);
+-	platformDeviceCRC->Mount("platformcrc:/");
+-
+-	commonDevice->SetPath("mods:/common/", true, nullptr);
+-	commonDevice->Mount("common:/");
+-
+-	commonDeviceCRC->SetPath("mods:/common/", true, nullptr);
+-	commonDeviceCRC->Mount("commoncrc:/");
+-
+-	dlcDevice->SetPath("mods:/dlcpacks/", true, nullptr);
+-	dlcDevice->Mount("dlcpacks:/");
++	auto mount = [](rage::fiDeviceRelative*& dev, const char* path, const char* point) {
++		dev = new rage::fiDeviceRelative();
++		dev->SetPath(path, true, nullptr);
++		bool ok = dev->Mount(point);
++		logger::write("device", "[InitialMountHook] %s -> %s %d", path, point, ok);
++	};
++	mount(platformDevice, "mods:/platform/", "platform:/");
++	mount(platformDeviceCRC, "mods:/platform/", "platformcrc:/");
++	mount(commonDevice, "mods:/common/", "common:/");
++	mount(commonDeviceCRC, "mods:/common/", "commoncrc:/");
++	mount(dlcDevice, "mods:/dlcpacks/", "dlcpacks:/");
+ }
+ 
+ static memory::func<rage::fiDevice*, const char*, bool> GetDeviceHook(IsEnhanced() ? "41 57 41 56 41 55 41 54 56 57 55 53 48 81 ec ? ? ? ? 89 d6 49 89 ce" :
+@@ -73,7 +64,7 @@ char (*OpenArchiveOrig)(rage::fiPackfile* a1, const char* path, char smth, int32
+ char OpenArchiveHook(rage::fiPackfile* a1, const char* path, char smth, int32_t type, __int64 a5)
+ {
+ 	auto device = GetDeviceHook(path, true);
+-	if (device && IsCustomDevice((rage::fiDeviceLocal*)device))
++	if (device && IsCustomDevice(device))
+ 	{
+ 		if (device->GetAttributes(path) & FILE_ATTRIBUTE_DIRECTORY)
+ 		{
+diff --git a/src/utils/memory.h b/src/utils/memory.h
+index bfc3af7..0770ef1 100644
+--- a/src/utils/memory.h
++++ b/src/utils/memory.h
+@@ -122,7 +122,8 @@ public:
+ 		memory(address + 1, false).put(int32_t(func - address - 5));
+ 	}
+ 
+-	inline void set_call(void* func, bool ret = false)
++	template <typename F>
++	inline void set_call(F func, bool ret = false)
+ 	{
+ 		memory jmpMem = get_virtual_mem(12);
+ 

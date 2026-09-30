@@ -44,6 +44,33 @@ static class Program
         }
     }
 
+    static string F(float v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Bones in skeleton order: tag (the bone id clips address), parent index, flags, local bind TRS; plus the
+    // skeleton's own bind (Transformations) and inverse bind matrices, row-major as stored.
+    static void WriteSkeleton(Skeleton s, string source, string outPath)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("{\"source\": \"").Append(source.Replace("\\", "/")).Append("\", \"bones\": [\n");
+        var bones = s.Bones.Items;
+        for (int i = 0; i < bones.Length; i++)
+        {
+            var b = bones[i];
+            sb.Append($"  {{\"index\": {b.Index}, \"name\": \"{b.Name}\", \"tag\": {b.Tag}, \"parent\": {b.ParentIndex}, " +
+                      $"\"next_sibling\": {b.NextSiblingIndex}, \"flags\": {(int)b.Flags}, " +
+                      $"\"t\": [{F(b.Translation.X)}, {F(b.Translation.Y)}, {F(b.Translation.Z)}], " +
+                      $"\"r\": [{F(b.Rotation.X)}, {F(b.Rotation.Y)}, {F(b.Rotation.Z)}, {F(b.Rotation.W)}], " +
+                      $"\"s\": [{F(b.Scale.X)}, {F(b.Scale.Y)}, {F(b.Scale.Z)}]");
+            string Mat(SharpDX.Matrix mm) => "[" + string.Join(", ", mm.ToArray().Select(F)) + "]";
+            if (s.Transformations != null) sb.Append($", \"bind\": {Mat(s.Transformations[i])}");
+            if (s.TransformationsInverted != null) sb.Append($", \"inv_bind\": {Mat(s.TransformationsInverted[i])}");
+            sb.Append(i + 1 < bones.Length ? "},\n" : "}\n");
+        }
+        sb.Append("]}\n");
+        File.WriteAllText(outPath, sb.ToString());
+        Console.WriteLine($"wrote {outPath}: {bones.Length} bones");
+    }
+
     static int Main(string[] a)
     {
         switch (a[0])
@@ -82,6 +109,30 @@ static class Program
                 y.Load(ResourceBuilder.Decompress(data), entry);
                 Console.WriteLine($"version={entry.Version}");
                 Print(y);
+                return 0;
+            }
+            case "find":
+            {
+                var m = Rpfs(a[1]);
+                var rx = new System.Text.RegularExpressions.Regex(a[2], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                foreach (var p in m.EntryDict.Keys.Where(k => rx.IsMatch(k)).OrderBy(k => k)) Console.WriteLine(p);
+                return 0;
+            }
+            case "extract":
+            {
+                var m = Rpfs(a[1]);
+                var e = (RpfFileEntry)m.EntryDict[a[2].ToLowerInvariant().Replace('/', '\\')];
+                File.WriteAllBytes(a[3], e.File.ExtractFile(e));
+                Console.WriteLine($"wrote {a[3]} {new FileInfo(a[3]).Length} bytes from {e.Path}");
+                return 0;
+            }
+            case "skeleton":
+            {
+                var m = Rpfs(a[1]);
+                var hits = m.EntryDict.Values.OfType<RpfFileEntry>().Where(e => e.NameLower == a[2].ToLowerInvariant()).ToList();
+                foreach (var h in hits) Console.WriteLine("found " + h.Path);
+                var yft = m.GetFile<YftFile>(hits.Last());
+                WriteSkeleton(yft.Fragment.Drawable.Skeleton, hits.Last().Path, a[3]);
                 return 0;
             }
             case "add":

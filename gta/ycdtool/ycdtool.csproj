@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="CodeWalker.Core"><HintPath>$(CodeWalkerBin)/CodeWalker.Core.dll</HintPath></Reference>
+    <None Include="$(CodeWalkerBin)/ShadersGen9Conversion.xml" CopyToOutputDirectory="PreserveNewest" Link="ShadersGen9Conversion.xml" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="SharpDX" Version="4.2.0" />
