@@ -292,6 +292,9 @@ struct FallProcEnv {
   virtual void Camera105c6b0(uint64_t cam, uint32_t h) = 0;  // 0x105c6b0(cam, h, 0.4f, 3, 0)
   virtual uint64_t Cache168() = 0;              // [cache+0x168] HeroDodgeManager
   virtual void DodgeEnd() = 0;                  // 0x1089220([cache+0x168])
+  // Activation (vf10).
+  virtual uint64_t HeroPointerCache() = 0;      // GetHeroPointerCache 0xf230a0(actor)
+  virtual void MacroSet(uint32_t bits) = 0;     // [cache+0xa8] HeroMacroState vf10 0xf1b350 (slot +0x50)
 };
 
 // TransitionData fields read by the Fall and Jump OnEnter.
@@ -350,6 +353,10 @@ uint32_t FallVf40(FallProc& p, uint32_t hash, FallProcEnv& env);      // 0x12d24
 void FallAnimSelect(FallProc& p, bool force, int32_t state, FallProcEnv& env);  // 0x12d2a70
 void FallLean(FallProc& p, float dt, FallProcEnv& env);               // 0x12d28f0
 float JumpVf28(const FallProc& p);                                    // 0x12dce10
+
+// Activation HeroStateJump vf10 0x12dc8b0 (with HeroStateJumpBase vf10 0x12dfad0 and HeroState_InitProcessor
+// 0x119deb0); the state machine runs it before OnEnter.
+void FallActivate(FallProc& p, FallProcEnv& env);
 
 // OnEnter 0x12d1540 (with HeroStateJump_OnEnter 0x12db620 and State::OnEnter 0x3673ab0) and OnExit 0x12d1740
 // (with HeroStateJump_OnExit 0x12dc930). next: ClassInfo of the next state or 0; nextData +0x2c, +0x94 read.

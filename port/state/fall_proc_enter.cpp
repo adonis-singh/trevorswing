@@ -1,4 +1,4 @@
-// HeroStateFall processor OnEnter and OnExit (docs/re/swing-state-machine.md, "HeroStateFall processor").
+// HeroStateFall processor activation, OnEnter and OnExit (docs/re/swing-state-machine.md, "HeroStateFall processor").
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
@@ -207,6 +207,23 @@ void JumpOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, Fall
 }
 
 }  // namespace
+
+void FallActivate(FallProc& p, FallProcEnv& env) {
+  p.stateFlags |= 2;  // State::vf10 0x3673aa0
+  p.procFlags = 0;
+  p.cache = env.HeroPointerCache();
+  env.Subscribe(p, 0xba45e08, 0x10101);
+  env.MacroSet(0x20);
+  env.Mover().flags154 |= 0x10;
+  env.AnimSetVarI(0x4548da6, 0xfc9d388b);
+  p.procFlags |= 0x41;
+  p.flags474 = (p.flags474 & ~4) | 3;
+  p.f3b8 = 0.0f;
+  p.anim450 = 0;
+  p.flags475 = (p.flags475 & 0xe0) | 0x20;
+  p.f3bc = -1.0f;
+  p.webCfg = 0;
+}
 
 void JumpBaseVf20(FallProc& p, const FallGlobals& g, FallProcEnv& env) {
   FallMover& m = env.Mover();

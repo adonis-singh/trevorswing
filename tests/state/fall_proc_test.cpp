@@ -18,7 +18,7 @@ using namespace msm2::state;
 namespace {
 
 constexpr uint64_t kFallVtable = 0x5454c48;
-constexpr uint64_t kPorted[][2] = {{0x12d1540, 0x12d17c8}, {0x12d18a0, 0x12d2d80}, {0x12db620, 0x12dc5df},
+constexpr uint64_t kPorted[][2] = {{0x119deb0, 0x119df3b}, {0x12dc8b0, 0x12dc92d}, {0x12dfad0, 0x12dfb12}, {0x12d1540, 0x12d17c8}, {0x12d18a0, 0x12d2d80}, {0x12db620, 0x12dc5df},
                                    {0x12dc930, 0x12dcd5a}, {0x12dce10, 0x12dce40}, {0x12dd330, 0x12de0f0},
                                    {0x12de710, 0x12de765}, {0x12de780, 0x12de870}, {0x12deef0, 0x12def2e},
                                    {0x12df410, 0x12df9c0}, {0x12dfb20, 0x12dfcb0}};
@@ -26,7 +26,7 @@ const std::set<std::string> kPortedHooks = {"HeroStateJump_UpdateA", "HeroStateF
                                             "HeroStateJump_vf31",    "HeroStateJump_vf33",    "HeroStateJump_vf34",
                                             "HeroStateJump_vf35",    "HeroStateJumpBase_vf21", "HeroStateJump_vf47",
                                             "FallProc_AnimSelect",   "HeroStateFall_OnEnter", "HeroStateJump_OnEnter",
-                                            "HeroStateFall_OnExit",  "fn_12deef0"};
+                                            "HeroStateFall_OnExit",  "fn_12deef0",            "HeroStateJump_vf10"};
 const std::set<std::string> kEngine = {
     "fn_1455380",  "anim_instance", "anim_request", "anim_ltime", "anim_ldur",   "anim_nearend", "anim_setvar",
     "anim_getvar", "anim_setrate",  "anim_restart", "anim_iflag2", "anim_webline", "fn_28ce660", "fn_28ce180",
@@ -38,7 +38,8 @@ const std::set<std::string> kEngine = {
     "fn_29b9ef0", "fn_f3c960", "fn_f3c920", "fn_10b5220", "fn_28a42c0", "fn_1133f70", "fn_1133b70",
     "HeroWeaponManager_vf25", "fn_115a8f0", "anim_iflag", "anim_setvari", "fn_28ceaf0", "fd_cfgctx", "fd_cfgf",
     "fd_cfgreswing", "fn_3256ed0", "fn_20ed710", "fn_39a2bd0", "fn_20ed2f0", "macro_clear", "fn_29ba530",
-    "fn_28cc1a0", "fn_28cae60", "fn_2d38590", "fn_29ba570", "fn_10b4640", "fn_105c6b0", "fd_1089220"};
+    "fn_28cc1a0", "fn_28cae60", "fn_2d38590", "fn_29ba570", "fn_10b4640", "fn_105c6b0", "fd_1089220",
+    "GetHeroPointerCache", "macro_set"};
 
 // Context of one top-level call (a batch, OnEnter or OnExit): the objects the processor reads besides itself.
 struct Ctx {
@@ -505,6 +506,16 @@ struct RecordedEnv final : FallProcEnv {
     arg(k, R(k).rdx & 0xffffffff, hash, "hash");
     arg(k, R(k).r8 & 0xff, 1, "r8b");
   }
+  uint64_t HeroPointerCache() override {
+    auto k = take("GetHeroPointerCache");
+    if (!k) return 0;
+    arg(k, R(k).rcx, p.actor, "rcx");
+    return O(k).rax;
+  }
+  void MacroSet(uint32_t bits) override {
+    auto k = take("macro_set");
+    if (k) arg(k, R(k).rdx & 0xffffffff, bits, "edx");
+  }
   void AnimSetVarI(uint32_t hash, uint32_t v) override {
     auto k = take("anim_setvari");
     if (!k) return;
@@ -694,8 +705,15 @@ Ctx context(const st::Node& top) {
       x.g.headAim = g[5];
     }
     x.g.groundEps = st::load<float>(top.pre_dump("g3a5ec"));
-  } else {
+  } else if (n == "HeroStateFall_UpdateB") {
     x.moverAddr = st::load<uint64_t>(top.pre_dump("moverp"));
+  } else {
+    for (const st::Node* k : top.kids)
+      if (k->name() == "GetHeroPointerCache") {
+        auto mv = k->post_dump("mover");
+        std::memcpy(x.mover.data(), mv.data(), mv.size());
+        break;
+      }
   }
   if (a) {
     x.trkp = st::load<uint64_t>(top.pre_dump("trkp"));
@@ -754,6 +772,7 @@ int main(int argc, char** argv) {
       {"FallProc_AnimSelect", [](FallProc& p, FallGlobals&, RecordedEnv& e, const st::Node& c) {
          FallAnimSelect(p, c.pre_regs().rdx & 0xff, (int32_t)c.pre_regs().r8, e);
        }},
+      {"HeroStateJump_vf10", [](FallProc& p, FallGlobals&, RecordedEnv& e, const st::Node&) { FallActivate(p, e); }},
       {"HeroStateFall_OnEnter", [](FallProc& p, FallGlobals& g, RecordedEnv& e, const st::Node& c) {
          FallOnEnter(p, st::load<FallEnterData>(c.pre_dump("data")), g, e);
        }},
@@ -778,7 +797,8 @@ int main(int argc, char** argv) {
           mark(top, k);
         }
     };
-    for (const char* b : {"HeroStateJump_UpdateA", "HeroStateFall_UpdateB", "HeroStateFall_OnEnter", "HeroStateFall_OnExit"})
+    for (const char* b : {"HeroStateJump_UpdateA", "HeroStateFall_UpdateB", "HeroStateJump_vf10", "HeroStateFall_OnEnter",
+                          "HeroStateFall_OnExit"})
       for (const st::Node* c : tree.calls(b)) {
         if (st::load<uint64_t>(c->pre_dump("proc")) != rec.image_base + kFallVtable) continue;
         batch[c] = c;
