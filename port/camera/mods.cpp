@@ -14,7 +14,7 @@ void FollowCameraMover_UpdateBasis(FollowCameraMover& mv, uint32_t frame, const 
 FollowModView FollowCameraMover_ModView(const FollowCameraMover& mv, const Vec3& pivot, float tx, float ty, float dt) {
   FollowModView v{};
   v.basis = mv.basis;
-  v.pt = mv.mod_pt;
+  v.pt = mv.offset;
   v.pivot = pivot;
   v.stick_x = mv.stick_x;
   v.stick_y = mv.stick_y;

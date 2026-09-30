@@ -240,6 +240,7 @@ hook mover_pos 3343510
   pre  regs
   pre  mv rcx 0x3d8
   pre  m [[rcx+0x10]] 0x40
+  pre  collide rsp+0x28 1
   post mv @rcx 0x3d8
 # CameraCollisionBase vf 0x50 0x3349f90: scales the camera offset by the world query result.
 hook coll 3349f90

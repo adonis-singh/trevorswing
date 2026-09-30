@@ -271,7 +271,9 @@ static_assert(offsetof(SwingCam, tail) == 0x301);
 
 struct FollowCameraMover {  // 0x3d8 bytes
   uint64_t vt;  // +0x0 vtable
-  uint8_t pad_8[0x68];
+  uint8_t pad_8[0x8];
+  uint64_t cam;  // +0x10 camera component; [[+0x10]] is the camera matrix the offsets are rotated by
+  uint8_t pad_18[0x58];
   CameraStickConfig stick_cfg;  // +0x70 copy of the stick config (mover+0x50), speeds scaled by 0x3343200
   uint8_t pad_140[0xd0];
   Mat3 basis;  // +0x210 reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)
@@ -310,9 +312,17 @@ struct FollowCameraMover {  // 0x3d8 bytes
   uint8_t pad_2f0[0x8];
   float turn_acc;  // +0x2f8 current turn acceleration (deg/s^2)
   uint8_t moved;  // +0x2fc set once stick_mag > 0.1
-  uint8_t pad_2fd[0x4b];
-  Vec3 mod_pt;  // +0x348 point passed to the FollowModifiers (ctx +0x2c)
-  uint8_t pad_354[0x14];
+  uint8_t pad_2fd[0x3];
+  Vec3 pivot_off;  // +0x300 pivot offset in the camera object frame (vf 0xd8)
+  Vec3 off_level;  // +0x30c local camera offset when the view is level with the basis (vf 0xc0)
+  Vec3 off_neg;  // +0x318 local offset blended in as dot(view z, basis y) goes to -1
+  Vec3 off_pos;  // +0x324 local offset blended in as dot(view z, basis y) goes to +1
+  Vec3 off_local;  // +0x330 pitch-blended local offset (+ extra distance, 0x99a0d0)
+  Vec3 off_world;  // +0x33c off_local rotated by the camera matrix
+  Vec3 offset;  // +0x348 camera position relative to the pivot after collision (ctx pt)
+  Vec3 pivot;  // +0x354 vf 0xd8 result; camera position = pivot + offset (vf 0xd0)
+  float coll_scale;  // +0x360 collision length scale, also shrunk when the offset gets longer
+  float coll_f364;  // +0x364 passed to the collision query
   float mix_x;  // +0x368 stick speed target when mixing (0x3345550)
   float mix_y;  // +0x36c
   uint8_t pad_370[0xc];
@@ -324,13 +334,18 @@ struct FollowCameraMover {  // 0x3d8 bytes
   uint8_t invert_on;  // +0x398 apply the invert settings
   uint8_t f399;  // +0x399 with stick_mag < 0.07: clear f39a and call vf 0x88
   uint8_t f39a;  // +0x39a copy of global 0x14bb50cf8: invert through 0x3489aa0
-  uint8_t pad_39b[0x2d];
+  uint8_t pad_39b[0x1d];
+  float extra_dist;  // +0x3b8 added to |off_local.z| (0x99a0d0)
+  float dist_min;  // +0x3bc
+  float dist_max;  // +0x3c0
+  uint8_t pad_3c4[0x4];
   float mod_time;  // +0x3c8 max FollowModifier vf 0x60 (+0x168) of the last active frame: fade-out time
   float mod_fade;  // +0x3cc 1 while a modifier is active, then MoveTowards 0 at 1/mod_time; mod_w = mod_fade^1.25
   uint8_t pad_3d0[0x8];
 };
 static_assert(sizeof(FollowCameraMover) == 0x3d8);
 static_assert(offsetof(FollowCameraMover, vt) == 0x0);
+static_assert(offsetof(FollowCameraMover, cam) == 0x10);
 static_assert(offsetof(FollowCameraMover, stick_cfg) == 0x70);
 static_assert(offsetof(FollowCameraMover, basis) == 0x210);
 static_assert(offsetof(FollowCameraMover, basis_frame) == 0x25c);
@@ -362,7 +377,16 @@ static_assert(offsetof(FollowCameraMover, yaw_max) == 0x2e8);
 static_assert(offsetof(FollowCameraMover, mix_base) == 0x2ec);
 static_assert(offsetof(FollowCameraMover, turn_acc) == 0x2f8);
 static_assert(offsetof(FollowCameraMover, moved) == 0x2fc);
-static_assert(offsetof(FollowCameraMover, mod_pt) == 0x348);
+static_assert(offsetof(FollowCameraMover, pivot_off) == 0x300);
+static_assert(offsetof(FollowCameraMover, off_level) == 0x30c);
+static_assert(offsetof(FollowCameraMover, off_neg) == 0x318);
+static_assert(offsetof(FollowCameraMover, off_pos) == 0x324);
+static_assert(offsetof(FollowCameraMover, off_local) == 0x330);
+static_assert(offsetof(FollowCameraMover, off_world) == 0x33c);
+static_assert(offsetof(FollowCameraMover, offset) == 0x348);
+static_assert(offsetof(FollowCameraMover, pivot) == 0x354);
+static_assert(offsetof(FollowCameraMover, coll_scale) == 0x360);
+static_assert(offsetof(FollowCameraMover, coll_f364) == 0x364);
 static_assert(offsetof(FollowCameraMover, mix_x) == 0x368);
 static_assert(offsetof(FollowCameraMover, mix_y) == 0x36c);
 static_assert(offsetof(FollowCameraMover, look_pt) == 0x37c);
@@ -372,6 +396,9 @@ static_assert(offsetof(FollowCameraMover, look_w) == 0x394);
 static_assert(offsetof(FollowCameraMover, invert_on) == 0x398);
 static_assert(offsetof(FollowCameraMover, f399) == 0x399);
 static_assert(offsetof(FollowCameraMover, f39a) == 0x39a);
+static_assert(offsetof(FollowCameraMover, extra_dist) == 0x3b8);
+static_assert(offsetof(FollowCameraMover, dist_min) == 0x3bc);
+static_assert(offsetof(FollowCameraMover, dist_max) == 0x3c0);
 static_assert(offsetof(FollowCameraMover, mod_time) == 0x3c8);
 static_assert(offsetof(FollowCameraMover, mod_fade) == 0x3cc);
 
@@ -668,6 +695,39 @@ static_assert(offsetof(FollowModSettle, start) == 0x2cc);
 static_assert(offsetof(FollowModSettle, block_until) == 0x2d0);
 static_assert(offsetof(FollowModSettle, delay) == 0x2d4);
 static_assert(offsetof(FollowModSettle, moving_time) == 0x2d8);
+
+struct CameraCollision {  // 0x78 bytes
+  uint64_t vt;  // +0x0 vtable
+  uint8_t pad_8[0x8];
+  uint64_t actor;  // +0x10
+  uint8_t pad_18[0x30];
+  float radius;  // +0x48 passed to the query vf 0x60
+  float in_rate_far;  // +0x4c decay rate moving in when the hit is at in_d1 or farther
+  float in_rate_near;  // +0x50 decay rate moving in when the hit is at in_d0 or nearer
+  float in_d0;  // +0x54
+  float in_d1;  // +0x58
+  float in_exp;  // +0x5c powf exponent on LinearStep(hit, in_d0, in_d1)
+  float rate_fast;  // +0x60 decay rate at speed >= 0.35
+  float rate_slow;  // +0x64 decay rate at speed <= 0.05
+  float lim_a;  // +0x68 component 0xc200760 +0x2d4 (0 without it)
+  float lim_b;  // +0x6c component 0xc200760 +0x2d8
+  float dt;  // +0x70 (float) global 0x14c10e6e8
+  uint8_t pad_74[0x4];
+};
+static_assert(sizeof(CameraCollision) == 0x78);
+static_assert(offsetof(CameraCollision, vt) == 0x0);
+static_assert(offsetof(CameraCollision, actor) == 0x10);
+static_assert(offsetof(CameraCollision, radius) == 0x48);
+static_assert(offsetof(CameraCollision, in_rate_far) == 0x4c);
+static_assert(offsetof(CameraCollision, in_rate_near) == 0x50);
+static_assert(offsetof(CameraCollision, in_d0) == 0x54);
+static_assert(offsetof(CameraCollision, in_d1) == 0x58);
+static_assert(offsetof(CameraCollision, in_exp) == 0x5c);
+static_assert(offsetof(CameraCollision, rate_fast) == 0x60);
+static_assert(offsetof(CameraCollision, rate_slow) == 0x64);
+static_assert(offsetof(CameraCollision, lim_a) == 0x68);
+static_assert(offsetof(CameraCollision, lim_b) == 0x6c);
+static_assert(offsetof(CameraCollision, dt) == 0x70);
 #pragma pack(pop)
 
 }  // namespace msm2::camera

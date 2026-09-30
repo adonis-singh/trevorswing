@@ -140,6 +140,7 @@ SWINGCAM = (0x308, [
 # FollowCameraMover (Camera2::LookCameraMover subclass, vtable 0x537ff18), 0x3d8 bytes: stick input fields.
 FOLLOWMOVER = (0x3d8, [
     (0x00, "u64", "vt", "vtable"),
+    (0x10, "u64", "cam", "camera component; [[+0x10]] is the camera matrix the offsets are rotated by"),
     (0x70, "CameraStickConfig", "stick_cfg", "copy of the stick config (mover+0x50), speeds scaled by 0x3343200"),
     (0x210, "Mat3", "basis", "reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)"),
     (0x25c, "u32", "basis_frame", "frame counter (global 0x14c10e708) of the last basis update (0x3347190)"),
@@ -171,7 +172,16 @@ FOLLOWMOVER = (0x3d8, [
     (0x2ec, "f32", "mix_base", "floor of the stick mix factor (0x3345550)"),
     (0x2f8, "f32", "turn_acc", "current turn acceleration (deg/s^2)"),
     (0x2fc, "u8", "moved", "set once stick_mag > 0.1"),
-    (0x348, "Vec3", "mod_pt", "point passed to the FollowModifiers (ctx +0x2c)"),
+    (0x300, "Vec3", "pivot_off", "pivot offset in the camera object frame (vf 0xd8)"),
+    (0x30c, "Vec3", "off_level", "local camera offset when the view is level with the basis (vf 0xc0)"),
+    (0x318, "Vec3", "off_neg", "local offset blended in as dot(view z, basis y) goes to -1"),
+    (0x324, "Vec3", "off_pos", "local offset blended in as dot(view z, basis y) goes to +1"),
+    (0x330, "Vec3", "off_local", "pitch-blended local offset (+ extra distance, 0x99a0d0)"),
+    (0x33c, "Vec3", "off_world", "off_local rotated by the camera matrix"),
+    (0x348, "Vec3", "offset", "camera position relative to the pivot after collision (ctx pt)"),
+    (0x354, "Vec3", "pivot", "vf 0xd8 result; camera position = pivot + offset (vf 0xd0)"),
+    (0x360, "f32", "coll_scale", "collision length scale, also shrunk when the offset gets longer"),
+    (0x364, "f32", "coll_f364", "passed to the collision query"),
     (0x368, "f32", "mix_x", "stick speed target when mixing (0x3345550)"),
     (0x36c, "f32", "mix_y", ""),
     (0x37c, "Vec3", "look_pt", "look-at point (0x33462d0)"),
@@ -181,8 +191,28 @@ FOLLOWMOVER = (0x3d8, [
     (0x398, "u8", "invert_on", "apply the invert settings"),
     (0x399, "u8", "f399", "with stick_mag < 0.07: clear f39a and call vf 0x88"),
     (0x39a, "u8", "f39a", "copy of global 0x14bb50cf8: invert through 0x3489aa0"),
+    (0x3b8, "f32", "extra_dist", "added to |off_local.z| (0x99a0d0)"),
+    (0x3bc, "f32", "dist_min", ""),
+    (0x3c0, "f32", "dist_max", ""),
     (0x3c8, "f32", "mod_time", "max FollowModifier vf 0x60 (+0x168) of the last active frame: fade-out time"),
     (0x3cc, "f32", "mod_fade", "1 while a modifier is active, then MoveTowards 0 at 1/mod_time; mod_w = mod_fade^1.25"),
+])
+
+# Camera2::CameraCollisionBase (component, vf 0x50 0x3349f90): scales the camera offset by a world query.
+CAMCOLLISION = (0x78, [
+    (0x00, "u64", "vt", "vtable"),
+    (0x10, "u64", "actor", ""),
+    (0x48, "f32", "radius", "passed to the query vf 0x60"),
+    (0x4c, "f32", "in_rate_far", "decay rate moving in when the hit is at in_d1 or farther"),
+    (0x50, "f32", "in_rate_near", "decay rate moving in when the hit is at in_d0 or nearer"),
+    (0x54, "f32", "in_d0", ""),
+    (0x58, "f32", "in_d1", ""),
+    (0x5c, "f32", "in_exp", "powf exponent on LinearStep(hit, in_d0, in_d1)"),
+    (0x60, "f32", "rate_fast", "decay rate at speed >= 0.35"),
+    (0x64, "f32", "rate_slow", "decay rate at speed <= 0.05"),
+    (0x68, "f32", "lim_a", "component 0xc200760 +0x2d4 (0 without it)"),
+    (0x6c, "f32", "lim_b", "component 0xc200760 +0x2d8"),
+    (0x70, "f32", "dt", "(float) global 0x14c10e6e8"),
 ])
 
 # View block of the FollowModifier context (0x999ae0 builds two copies: +0x08 working, +0x6c input).
@@ -331,7 +361,8 @@ FOLLOWMODSETTLE = (0x2e0, [
 
 STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER, "FollowModView": FOLLOWMODVIEW,
            "FollowModCtx": FOLLOWMODCTX, "FollowModTF": FOLLOWMODTF,
-           "FollowModFollower": FOLLOWMODFOLLOWER, "FollowModSettle": FOLLOWMODSETTLE}
+           "FollowModFollower": FOLLOWMODFOLLOWER, "FollowModSettle": FOLLOWMODSETTLE,
+           "CameraCollision": CAMCOLLISION}
 SIZES = {"CameraStickConfig": 0xd0, "FollowModView": 0x64, "FollowModTF": 0x2c8, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
 CTYPES = {"CameraStickConfig": "CameraStickConfig", "FollowModView": "FollowModView", "FollowModTF": "FollowModTF", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
           "Vec3": "Vec3", "Mat4": "Mat4"}

@@ -182,6 +182,38 @@ struct TargetSettleGame {
 // also while turning (mode 2), or on stick input; after the delay runs TargetFacing and returns true.
 bool FollowModifierTargetSettle_Update(FollowModSettle& m, FollowModCtx& ctx, bool last, const TargetSettleGame& g);
 
+// Game queries of CameraCollisionBase vf 0x50 (0x3349f90).
+struct CollisionGame {
+  float lim_a, lim_b;  // component 0xc200760 +0x2d4/+0x2d8, 0 without it
+  float d1, d2;        // results of the world query vf 0x60 (0x334a440), replayed
+  float speed;         // 0x29838f0
+  double gdt;          // global 0x14c10e6e8
+};
+
+// Game inputs of the position chain vf 0xb8 (0x3343510).
+struct MoverPosGame {
+  Vec3 target;           // 0x3333780 (pivot target position)
+  Mat4 cam;              // camera object vf 0x58 (pivot frame)
+  Mat4 look;             // camera matrix [[mv+0x10]]
+  CameraCollision* coll; // collision component of the camera actor, null without one
+  CollisionGame cg;
+};
+
+// vf 0xd8 0x3343c00: target + pivot_off in the camera object frame; the previous pivot if not finite.
+Vec3 FollowCameraMover_Pivot(const FollowCameraMover& mv, const Vec3& target, const Mat4& cam);
+// vf 0xc0 0x99a0d0 (0x33435d0 + extra distance): off_local blended between off_level and off_neg/off_pos by
+// dot(view z, basis y), pivot, off_world = off_local rotated by look; coll_scale kept from growing the length.
+void FollowCameraMover_Offset(FollowCameraMover& mv, const Mat4& look, const Vec3& target, const Mat4& cam);
+// CameraCollisionBase vf 0x50 0x3349f90: out = woff scaled to the collision-limited length; scale smoothed with
+// ExpDecay unless snap.
+void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& woff, Vec3& out, float& scale,
+                            const CollisionGame& g);
+// vf 0xc8 0x3343aa0: without collide, offset rotates with the change of off_world; with it, 0x334ae60.
+void FollowCameraMover_Place(FollowCameraMover& mv, const Vec3& prev_world, bool snap, bool collide,
+                             CameraCollision* coll, const CollisionGame& g);
+// vf 0xb8 0x3343510: vf 0xc0, vf 0xc8, then vf 0xd0: *pos = pivot + offset when finite (returns false otherwise).
+bool FollowCameraMover_Position(FollowCameraMover& mv, bool snap, bool collide, const MoverPosGame& g, Vec3* pos);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }
