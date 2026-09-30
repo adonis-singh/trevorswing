@@ -269,13 +269,14 @@ class Retargeter:
         return out
 
 
-def build(rt, name):
+def build(rt, name, sources):
+    """sources: [(clip name in GTA, MSM2 clip arrays (npz fields), label, mirrored)]."""
     os.makedirs(os.path.join(OUT, "ycd"), exist_ok=True)
     os.makedirs(os.path.join(OUT, "retarget"), exist_ok=True)
     os.makedirs(os.path.join(OUT, "rootmotion"), exist_ok=True)
     clips, extra = [], {}
-    for clip, path, mirror in DICTS[name]:
-        data, sp, motion = rt.clip(path, mirror)
+    for clip, npz, path, mirror in sources:
+        data, sp, motion = rt.clip_arrays(npz, mirror)
         clips.append((clip, data))
         extra[clip] = (sp, path, mirror)
         json.dump(motion, open(os.path.join(OUT, "rootmotion", clip + ".json"), "w"))
@@ -307,7 +308,7 @@ def main():
     rt = Retargeter()
     print(f"leg scale GTA/MSM2 = {rt.scale:.4f}")
     for name in sys.argv[1:] or DICTS:
-        build(rt, name)
+        build(rt, name, [(clip, np.load(os.path.join(CLIPS, path + ".npz")), path, mirror) for clip, path, mirror in DICTS[name]])
 
 
 if __name__ == "__main__":
