@@ -45,3 +45,23 @@ from `state_enter` (hero only, `harness/states.py`), attach point from `swing_mo
 a swing tick). `--export` writes exactly that track in this CSV format (velocity as the finite difference to
 the next frame over the recorded dt), which is a template for porters and a self-check of the tool: the
 two tracks then coincide.
+
+## Fall handover comparison (free fall into swing, GOAL.md)
+
+Test set sessions `fall_rt100`, `fall_rt130`, `fall_rt170` (Miles, save `midtown`): the same rooftop drop
+(jump off at script frame 13, ledge at y ~89.5, step off at script frame 84, free fall towards the street at
+y ~21), then RT held from script frame 100 / 130 / 170, when the vertical velocity is about -8.2 / -22.5 /
+-42.5 m/s, a 3 s swing, release and landing. The opening is reproducible between runs to ~1 cm.
+
+    python3 harness/sidebyside.py --seed testset/fall_rt130      # RT frame, hero p/v/state on it and the next 2 frames
+    python3 harness/sidebyside.py --export testset/fall_rt130 data/scratch/fall_rt130_game.csv
+
+To compare the host build (GTA ped handed over to the port while falling): seed the handover with the
+position and velocity of the `--seed` row, press RT on that frame, and write the host trajectory in the CSV
+format above with `frame` = MSM2 RT frame + (host frame - host RT frame), so that both tracks share the RT
+frame. Positions differ by the offset between the two worlds; subtract the seed position from the host
+track and add the MSM2 one if the host does not run at the MSM2 coordinates. Then
+
+    python3 harness/sidebyside.py testset/fall_rt130 host_fall_rt130.csv --from <rt frame - 60> --to <rt frame + 300>
+
+shows the MSM2 video on the left and both trajectories on the right; the strip chart shows |dp| per frame.
