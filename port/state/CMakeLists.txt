@@ -4,3 +4,4 @@ target_sources(msm2port PRIVATE swing_init_vel.cpp swing_onexit.cpp swing_proc.c
 target_sources(msm2port PRIVATE fall_enter.cpp)
 target_sources(msm2port PRIVATE fall_update.cpp fall_frame.cpp)
 target_sources(msm2port PRIVATE air_motion.cpp)
+target_sources(msm2port PRIVATE fall_proc.cpp fall_proc_enter.cpp)

@@ -114,7 +114,9 @@ static_assert(sizeof(FallProc) == 0x4e8 && offsetof(FallProc, dtScale) == 0x18 &
 
 // MoverStandard (cache+0xf8) fields used here.
 struct FallMover {
-  uint8_t pad0[0x3f4];
+  uint8_t pad0[0x154];
+  uint32_t flags154;   // +0x154 Jump OnEnter |= 0x1000000
+  uint8_t pad158[0x3f4 - 0x158];
   Vec3 groundNormal;   // +0x3f4 removed from the predictor velocity while +0x45d
   uint8_t pad400[0x424 - 0x400];
   uint32_t f424;       // +0x424 vf21 landing surface argument
@@ -175,16 +177,18 @@ struct FallEvent {
 // is [cache+0x50].
 struct FallProcEnv {
   virtual const Mat4& Transform() = 0;          // [actor]: rows X, Y, Z basis, translation (+0x70 scale)
-  virtual float TransformScale() = 0;           // [actor]+0x70
+  virtual float TransformScale() = 0;           // [actor]+0x70 (row 0)
+  virtual float TransformScaleZ() = 0;          // [actor]+0x78 (row 2)
   virtual FallMover& Mover() = 0;               // [cache+0xf8]
   virtual float TimeInState() = 0;              // 0x3673d70
   virtual float TimeInPhase() = 0;              // 0x3673d20(proc, 0): 0x28cc750 on the actor's graph component
   virtual double FrameDt() = 0;                 // 0xc10e6e8
+  virtual double FrameNow() = 0;                // 0xc10e6e0
   virtual uint32_t ActorHandle() = 0;           // 0x29ba730
   // Anim graph.
   virtual uint32_t LayerHandle() = 0;           // 0x28d2480(graph+0x70, 0)
   virtual const FallAnimInstance* Instance(uint32_t h) = 0;  // 0x28b6720(0xba9da60, h), null when stale
-  virtual uint32_t AnimRequest(uint32_t hash) = 0;  // 0x28c7080(graph, &out, hash, 0, -1.0f, 0) -> out
+  virtual uint32_t AnimRequest(uint32_t hash, float t) = 0;  // 0x28c7080(graph, &out, hash, 0, t, 0) -> out
   virtual float AnimLocalTime() = 0;            // 0x28cc750(graph, 0)
   virtual float AnimLocalDuration() = 0;        // 0x28cc330(graph, 0)
   virtual bool AnimNearEnd(float t) = 0;        // 0x28cb900(graph, t, 0)
@@ -194,7 +198,7 @@ struct FallProcEnv {
   virtual void AnimRestart(uint8_t slot) = 0;   // 0x28cb150(graph, slot)
   virtual void AnimIflag2(const FallAnimInstance* e, uint32_t hash) = 0;  // 0x28daca0(e, hash, 1)
   virtual void Anim28ce660(float t) = 0;                  // 0x28ce660(graph, t, 0)
-  virtual uint32_t Anim28ce180(uint32_t hash) = 0;        // 0x28ce180(graph, &out, hash, 0) -> out
+  virtual uint32_t Anim28ce180(uint32_t hash, bool r9) = 0;  // 0x28ce180(graph, &out, hash, r9) -> out
   virtual void Anim28cc150(uint32_t h) = 0;               // 0x28cc150(graph, h)
   virtual float Anim3257000(const FallAnimInstance* e, uint32_t hash) = 0;  // 0x3257000(actor, e, hash)
   // 0x3256bd0(actor, e, hash, &out, 3, 0) -> count of out values.
@@ -211,7 +215,7 @@ struct FallProcEnv {
   virtual bool TrackerF70(uint64_t trk) = 0;              // 0xf30f70
   virtual bool TrackerB80(uint64_t trk) = 0;              // 0xf37b80(trk, 1e30, 1e30)
   virtual uint32_t TrackerFda0(uint64_t trk, uint32_t state) = 0;  // 0xf2fda0
-  virtual void TrackerRelease(uint64_t trk, int32_t state) = 0;    // 0xf329f0(trk, state, 0, 0)
+  virtual void TrackerSetState(uint64_t trk, int32_t state, int32_t arg, bool flag) = 0;  // 0xf329f0
   // Other components.
   virtual bool Landing() = 0;                   // 0x1454230(actor)
   virtual bool TmLandCheck() = 0;               // 0x1135ff0(tm, 0x1136cd0(tm, &buf), 0); false without [cache+0xb8]
@@ -234,7 +238,100 @@ struct FallProcEnv {
   virtual bool WebLine(uint32_t* line, uint64_t cfg) = 0;  // 0xaac7a0(rope, &line, 1, 1, cfg, 0, 0)
   virtual void WebLineAttach(FallProc& p, uint32_t line) = 0;  // vf36 0x12ddf90 + 0xab5290 + 0x10ebbc0(rope, 0, line, 0.5f)
   virtual void WebLineRelease() = 0;            // 0x10ebec0(rope)
+
+  // OnEnter / OnExit.
+  virtual uint64_t ClassInfo(uint32_t rva) = 0;     // image address of a ClassInfo
+  virtual uint32_t TrackerHandle(uint64_t trk) = 0;  // trk+0x1c
+  virtual uint64_t FindComponent(uint32_t classRva) = 0;  // Actor_FindComponent 0x29bd860(actor+0x80, class)
+  virtual uint32_t ComponentHandle(uint64_t comp) = 0;    // comp+0x1c
+  virtual void CreateStatsComponent(uint8_t type) = 0;  // 0x28a42c0(actor, 0xb1f3cd0, 0) +0x48 = type
+  virtual bool TypeF3c960(uint32_t type) = 0;
+  virtual bool TypeF3c920(uint32_t type) = 0;
+  virtual uint64_t Cache1d8() = 0;              // [cache+0x1d8]
+  virtual bool Obj10b5220(uint64_t obj) = 0;
+  virtual void Obj10b46e0(uint64_t obj) = 0;    // 0x10b46e0(obj, 1, 0)
+  virtual void Obj10b4640(uint64_t obj) = 0;    // 0x10b4640(obj, 1, 0)
+  // 0x29b9ef0(proc, &desc): message subscription; desc +0x18 = the message type [key].
+  virtual void Subscribe(FallProc& p, uint32_t keyRva, uint32_t flags) = 0;
+  virtual void TmF828() = 0;                    // [cache+0xb8] vf 0x828 (0x1133f70)
+  virtual bool TmF810() = 0;                    // [cache+0xb8] vf 0x810 (0x1133b70)(tm, 0, 0, 0)
+  virtual void WeaponC8() = 0;                  // [cache+0xd0] vf 0xc8 (0x115a910)
+  virtual void WeaponD8() = 0;                  // [cache+0xd0] vf 0xd8 (0x115a8f0)
+  virtual void AnimIflag(const FallAnimInstance* e, uint32_t hash) = 0;  // 0x28db0d0(e, hash, 1)
+  virtual void AnimSetVarI(uint32_t hash, uint32_t v) = 0;  // 0x28ce990(graph, hash, v)
+  virtual void AnimSetBool(uint32_t hash, bool v) = 0;      // 0x28ceaf0(graph, hash, v)
+  virtual uint32_t AnimVarTable(int8_t i) = 0;  // [[0x9e9ba70]+0x20] +0x88 + 4 i
+  virtual uint32_t* GraphFlags() = 0;           // graph+0x74, null without the graph
+  virtual uint32_t* Cache2d8() = 0;             // [cache+0x2d8] +0x240, null without the object
+  // 0x3256630(&ctx, actor, e, 0.0f, 1e30f), then its readers on ctx.
+  virtual void CfgBegin(const FallAnimInstance* e) = 0;
+  virtual float CfgFloat(uint32_t hash) = 0;    // 0x3256e90(&ctx, hash)
+  virtual const float* CfgEvent(uint32_t hash) = 0;  // 0x3256da0(&ctx, hash) -> record (+8 time) or null
+  virtual float CfgActor(uint32_t hash) = 0;    // 0x3256ed0(actor, hash, 0)
+  // Events built from a CfgEvent record (the DDL deserialisation 0x309fe10/0x30a38f0 is not ported); the
+  // fields are those the processor copies.
+  virtual uint64_t StartWebLineCfg() = 0;       // StartWebLineEvent +0x164 (vf12 0x20ed710)
+  virtual bool JumpPeakFlag() = 0;              // JumpPeakEvent +0x138 byte (vf12 0x39a2bd0)
+  virtual float StartLeansTime() = 0;           // AnimStartLeansEvent +0x138 (vf12 0x20ed2f0)
+  virtual void JumpVf37() = 0;                  // 0x12de090: dodge start (HeroDodgeManager)
+  virtual void JumpVf42(FallProc& p) = 0;       // 0x12de550: camera target; writes +0x468
+  virtual void ResetPredictor(FallProc& p) = 0;  // 0x1456130(proc+0x108, 1)
+  // 0x107e070([cache+0x80]) +0x1e28: config block whose +8 is the fall-distance event config handle.
+  virtual uint64_t TraversalConfig() = 0;
+  virtual uint64_t ConfigHandle(uint64_t cfg) = 0;  // [cfg+8]
+  virtual uint64_t ConfigLookup(uint64_t handle) = 0;  // 0x3093c20(0x9f0c528, handle)
+  virtual uint64_t CacheA8() = 0;               // [cache+0xa8] HeroMacroState
+  virtual void MacroClear() = 0;                // [cache+0xa8] vf 0x58 (0xf1b620)(macro, 0x20)
+  virtual bool IsA(uint64_t cls, uint32_t baseRva) = 0;  // 0x29ba530(cls, base)
+  virtual const FallAnimInstance* AnimFindLayer(uint32_t hash) = 0;  // 0x28cc1a0(graph, hash) -> e (+0x20 read)
+  virtual void AnimRemove(uint32_t hash) = 0;            // 0x28cae60(graph, hash)
+  virtual void SoundDeinit(uint64_t comp, uint32_t hash) = 0;  // 0x2d38590(comp, hash, name, "Hero Jump Deinit", 0.0f, 0)
+  virtual void Component29ba570(uint64_t comp) = 0;      // 0x29ba570(comp, 0)
+  virtual uint64_t Cache2e8() = 0;              // [cache+0x2e8] rope
+  virtual uint64_t Cache108() = 0;              // [cache+0x108] camera
+  virtual void Camera105c6b0(uint64_t cam, uint32_t h) = 0;  // 0x105c6b0(cam, h, 0.4f, 3, 0)
+  virtual uint64_t Cache168() = 0;              // [cache+0x168] HeroDodgeManager
+  virtual void DodgeEnd() = 0;                  // 0x1089220([cache+0x168])
 };
+
+// TransitionData fields read by the Fall and Jump OnEnter.
+struct FallEnterData {
+  uint8_t pad0[0x21];
+  uint8_t f21;         // +0x21 State::OnEnter -> +0xe9
+  uint8_t pad22[0x2c - 0x22];
+  uint32_t anim;       // +0x2c entry anim (vf40)
+  uint32_t animVar;    // +0x30 anim variable 0xe2e03384 when nonzero
+  Vec3 dir;            // +0x34
+  uint8_t pad40[0x58 - 0x40];
+  float vy;            // +0x58
+  float f5c;           // +0x5c
+  float f3b8;          // +0x60
+  uint8_t pad64[0x6c - 0x64];
+  float fallTime;      // +0x6c
+  float peakY;         // +0x70
+  uint8_t pad74[0x7c - 0x74];
+  float f3bc;          // +0x7c
+  uint8_t pad80[0x84 - 0x80];
+  float f84;           // +0x84 anim variable 0x9d1aea3d unless 1e30
+  uint8_t pad88[0x91 - 0x88];
+  uint8_t type;        // +0x91
+  uint8_t subtype;     // +0x92
+  uint8_t pad93;
+  uint16_t flags;      // +0x94
+  uint8_t pad96;
+  int8_t trkState;     // +0x97 -1: none
+  int8_t trkArg;       // +0x98 also the anim variable table index
+  uint8_t f99;         // +0x99
+  uint8_t f9a;         // +0x9a bit 0 -> +0x475 bit 0
+  uint8_t pad9b;
+  uint32_t anim4ac;    // +0x9c
+  uint8_t pada0[4];
+  uint32_t anim4b0;    // +0xa4
+  uint8_t enterEvent;  // +0xa8
+};
+static_assert(offsetof(FallEnterData, anim) == 0x2c && offsetof(FallEnterData, vy) == 0x58 &&
+              offsetof(FallEnterData, f84) == 0x84 && offsetof(FallEnterData, flags) == 0x94 &&
+              offsetof(FallEnterData, anim4ac) == 0x9c && offsetof(FallEnterData, enterEvent) == 0xa8);
 
 // Batch A 0x12df410 (dt already scaled by +0x18) and batch B 0x12df970.
 void FallUpdateA(FallProc& p, float dt, FallGlobals& g, FallProcEnv& env);
@@ -253,6 +350,12 @@ uint32_t FallVf40(FallProc& p, uint32_t hash, FallProcEnv& env);      // 0x12d24
 void FallAnimSelect(FallProc& p, bool force, int32_t state, FallProcEnv& env);  // 0x12d2a70
 void FallLean(FallProc& p, float dt, FallProcEnv& env);               // 0x12d28f0
 float JumpVf28(const FallProc& p);                                    // 0x12dce10
+
+// OnEnter 0x12d1540 (with HeroStateJump_OnEnter 0x12db620 and State::OnEnter 0x3673ab0) and OnExit 0x12d1740
+// (with HeroStateJump_OnExit 0x12dc930). next: ClassInfo of the next state or 0; nextData +0x2c, +0x94 read.
+void FallOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, FallProcEnv& env);
+void FallOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals& g, FallProcEnv& env);
+void JumpBaseVf20(FallProc& p, const FallGlobals& g, FallProcEnv& env);  // 0x12dfb60
 
 // 0x3127540: angle between the (x, z) projections of a and b (0 when either is shorter than 1e-15 in product).
 float AngleXZ(const Vec3& a, const Vec3& b);
