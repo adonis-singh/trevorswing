@@ -850,6 +850,7 @@ hook JumpLocal_vf42 12ec610
   post regs
   post drv    @rcx 0x3c0
   post fdxf   [[@rcx+0x10]] 0x60
+  post aim    [[@rcx+0x128]+0x118]+0x17c 8
 hook JumpLocal_vf45 12ed170
   pre  regs
   pre  drv    rcx 0x3c0
