@@ -340,21 +340,30 @@ instances blend out over the same `secs` (0x28daba0(prev, secs, 1)).
     secs = T * scale
     scale = request blend, or graph+0x68 when the request passes a negative blend (the swing always passes -1);
             graph+0x68 is 1.0 (set in the graph constructor 0x28c6230)
-    T = new class word 15                         if there is no previous instance
-        new class word 17                         if the previous instance is the same class
-        previous class transition entry[new]      if the previous class has one (0x28d7da0)
+    T = new class word 15                         if the layer has no current instance
+        new class word 17                         if the current instance is the same class
+        current class transition entry[new]       if the current class has one (0x28d7da0)
         new class word 14                         otherwise
+    "current instance" = the layer's handle [graph+0xe0][layer] (the last request on that layer), not the
+    other instances still blending out; all instances of the layer with flag 0x80000 then blend out over secs.
 
 (class words 14..17 are copied to instance +0x41c..+0x428 by 0x28d8ef0; word 16 is not used by the chooser.
 Word 16 is the time an overlay layer is released with: Air_Lean (words 0.25 / 0.25 / 0.05 / 0.25) is faded out
 over 0.05 s by 0x28d1aa0 in the frame of every swing intro request.)
 
 Checked on recordings by `anim/blend_rule_check.py`: for every request of the swing processor, the seconds the
-engine passes to anim_blendin equal the rule (bit-exact). `dev/anim2-swing_jump_chain` and `dev/anim2-swing_dive`
-(both Miles, the test set hero): 0 mismatches over 140 requests (intro, flop, swing, kick and grip classes).
-The "transition" branch is hit by Web_Swing_Intro_From_FastFall_{RH,LH}_A after Web_Swing_Side_Jump_High /
-Stand_Sprint_Jump_Backflip (0.25), Web_Swing_RH_A after a kick (0.25) and kick B after kick A (0.15). The
-"no previous instance" and "same class" branches were not hit (they are read from 0x28cff60 only).
+engine passes to anim_blendin equal the rule (bit-exact). Sessions `dev/anim2-{swing_jump_chain,swing_dive}`,
+`dev/anim3-{point_launch,web_zip,zip_wall,swing_dive,fall_rt130}` (all Miles, the test set hero): 0 mismatches
+over 200 requests (intro, flop, swing, kick, grip and wall-run-to-swing classes). The "transition" branch is hit
+by Web_Swing_Intro_From_FastFall_{RH,LH}_A after Web_Swing_Side_Jump_High / Stand_Sprint_Jump_Backflip (0.25),
+Web_Swing_RH_A after a kick (0.25) and kick B after kick A (0.15). anim3-web_zip frame 3837 has two instances
+with a transition into Web_Swing_Kick_2RH_A (0.35 and 0.15); the engine used the current one's (0.15). The "no
+current instance" and "same class" branches were not hit (they are read from 0x28cff60 only).
+
+In `dev/anim3-fall_rt130` the RT press did not give a free-fall swing entry: Fall_Cycle -> Air_ToDive (0.15),
+then a wall (Wall_Run_Intro_R, Wall_Run) and the swing through Wall_Run_Jump_Spin_Rt_ToSwing_RH (word 14, 0.16)
+and Web_Swing_Intro_Flop_RH (0.20). The free-fall entries below (Air_Lean + Fall_Land -> Web_Swing_Intro_*) are
+from anim1/anim2.
 
 ### 8.2 What MSM2 plays (anim1 `dev/anim1-swing_jump_chain`, Miles, 60 fps, first swing from free fall)
 

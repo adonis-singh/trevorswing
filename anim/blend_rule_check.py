@@ -2,8 +2,9 @@
 
 For every request made by the HeroStateSwing processor the engine's AnimGraph_BlendTime (0x28cff60) calls
 anim_blendin on the new instance (its class blend times, words 14..17) and anim_blendout on each previous
-instance (its class transition table). The seconds it passes in xmm1 to anim_blendin must equal the rule:
-a previous class's transition entry for the new class if one exists, else word 14.
+instance (its class transition table), the layer's current instance last. The seconds it passes in xmm1 to
+anim_blendin must equal the rule: the current instance's transition entry for the new class if it has one, else
+word 14.
 
 usage: python3 anim/blend_rule_check.py <session dir>...
 """
@@ -46,11 +47,15 @@ def check(path):
         if pending and (c is None or n == "anim_request" or c.frame != pending["frame"]):
             new, bt, secs, trans = pending["new"], pending["bt"], pending["secs"], pending["trans"]
             if bt is not None:
-                hit = [t for t in trans if new in t]
+                hit = [trans[-1]] if trans and new in trans[-1] else []
                 want = hit[0][new] if hit else bt[0]
                 why = "transition" if hit else "word 14"
                 ok = struct.pack("<f", want) == struct.pack("<f", secs)
                 bad += not ok
+                if not ok:
+                    print(f"  frame {pending['frame']}: {name(new)} engine {secs:.4f}, rule {want:.4f} ({why}); "
+                          f"class words {[round(x, 3) for x in bt]}, previous transitions "
+                          f"{[{name(h): round(v, 3) for h, v in t.items() if h == new} for t in trans]}")
                 rows[(name(new), why, round(want, 3), ok)] += 1
             pending = None
         if c is None:

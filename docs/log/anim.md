@@ -11,9 +11,8 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
   processor's animation update 0x132daf0 and its parts (0x132ea40 hand, 0x132d2f0 phase, 0x132e260 request,
   0x132c290 vars, 0x132dfb0 flop, 0x132d7d0 bend, 0x132e5f0 rate, 0x132ee00 web). `tests/anim/swing_anim_test.cpp`
   (`anim_swing`) replays each recorded call with its graph/engine calls (arguments compared, results replayed)
-  and filters the API calls by return address only: all 9 bit-exact on `dev/anim2-swing_jump_chain` and
-  `dev/anim2-swing_dive` (1809 calls each, all Miles like the whole test set). anim1 has no `ret` dumps and is
-  skipped.
+  and filters the API calls by return address only: all 9 bit-exact on `dev/anim2-*` and `dev/anim3-*`
+  (3427 calls each, all Miles like the whole test set). anim1 has no `ret` dumps and is skipped.
 - Harness issue (asked the lead): 86ce897 added `callers 1328000-1330000` to the graph API hooks. The DLL's
   `from_callers` compares the raw return address, so a tail call from a hooked driver (0x132d7d0 ends in
   `jmp SetVariable`, returning to the hook's `ts_exit`) is dropped. Fix in `harness/hook/src/hooks.cpp`
@@ -23,20 +22,21 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
   (tests/anim/vars_test.cpp) 287040 checks, 0 mismatches on `dev/anim2-swing_jump_chain` (1323 swing updates,
   the last session recorded without `callers` on the table hooks). Entry flag bits 0/2 and byte 6 are shared
   with the graph evaluator; only bit 1 is compared.
-- Blend rule checked: `anim/blend_rule_check.py` 0 mismatches over 140 swing requests (docs/anim.md 8.1/8.2).
+- Blend rule checked: `anim/blend_rule_check.py` 0 mismatches over 200 swing requests in 7 sessions
+  (docs/anim.md 8.1/8.2); "previous" = the layer's current instance.
 - Web-zip driver 0x139caf0 (vf35 of ZipToPointLaunch/Ground/Wall/WallCrack/Vent) and AirDive's DivePitch
   0x12d2800 ported (`port/anim/zip_anim.cpp`, `port/include/msm2/anim_zip.h`), hooks `anim_zip_vars` /
   `anim_dive_pitch` in anim.spec (anim_setvar callers now include 139caf0-139cf48), test `anim_zip`
-  (tests/anim/zip_anim_test.cpp). Not yet run: recording anim3 (`data/anim/record.sh anim3 point_launch web_zip
-  zip_wall swing_dive fall_rt130`, log `data/anim/record_anim3.log`) is queued for the msm2 lock (12 in queue at
-  23:12). After it lands: run anim_zip and blend_rule_check on anim3, fall_rt130 handover entry for section 8.
+  (tests/anim/zip_anim_test.cpp): anim_zip_vars 422 checks, anim_dive_pitch 157 checks, 0 mismatches on
+  `dev/anim3-*` (point_launch, web_zip, zip_wall, swing_dive, fall_rt130). All zip calls were ZipToPointLaunch;
+  Ground/Wall/WallCrack/Vent share the code but were not recorded.
 - 0x11618c0 is the WebYank combat aim driver (callers HeroStateWebYank*), not traversal: not ported. Drivers
   inside other workstreams' states (jump 12db620, fall 12d18a0 vf29, land 1300360) call AnimGraph::SetVar from
   those state ports.
 - Part 2 done (docs/anim.md section 5, docs/re/anim.md): `anim/animset_nodes.py <hero> --parse <Class>` /
   `--group <Group>` decode node trees, variable bindings, transitions and clip groups. Web_Swing_RH_A per joint
   q = W * mirror(L) * T * B * M (additive kernel 0x292fa70: q = nlerp(qa, qb * qa, w)). `anim/bake_swing.py`
-  bakes `trevorswing@swingvar` (30 clips), `@intro` (85), `@flop` (40) into `data/anim/ycd/`; not yet in game.
+  bakes `trevorswing@swingvar` (30 clips), `@intro` (85), `@flop` (40) into `data/anim/ycd/` (played in game).
 - Fall-to-swing handover: docs/anim.md section 8 (blend rule 8.1, entry sequence and trees 8.2, host needs
   8.3), blend times of the entry classes and the transitions into them from both animsets.
 - Part 3: body origin + web arm IK spec in docs/anim.md section 7. In game 23:15: baked swingvar/intro/flop
@@ -171,3 +171,15 @@ Earlier (clips route, done):
   recorded hero table; 287040 checks, 0 mismatches (`dev/anim2-swing_jump_chain`). Fan-out: SetVar calls
   SubGraphs::SetVar per subMask bit; the original resolves each handle (graph+0xcd4+4*slot, 0x29bd7b0) and calls
   vf 0x70 only when it resolves (1 of 9 slots in the recording).
+
+## 2026-10-01 00:00 — Blend rule with several blending-out instances; anim3 results
+
+- 0x28cff60 reads the transition table of the layer's current instance only ([graph+0xe0][layer]), then blends
+  out every flagged instance of the layer over the chosen time. anim3-web_zip frame 3837 (two instances with
+  transitions 0.35 and 0.15 into Web_Swing_Kick_2RH_A, engine 0.15) confirmed it. `anim/blend_rule_check.py`
+  uses the last blend-out's table: 0 mismatches over 200 requests on anim2 + anim3 (7 sessions).
+- ctest `anim_swing`, `anim_zip`, `anim_vars` pass: anim_swing 9 x 3427 checks (anim_swing_vars 3485),
+  anim_zip_vars 422, anim_dive_pitch 157, anim_vars 287040, all 0 mismatches.
+- anim3-fall_rt130: Fall_Cycle -> Air_ToDive -> wall run -> Wall_Run_Jump_Spin_Rt_ToSwing_RH (0.16) ->
+  Web_Swing_Intro_Flop_RH (0.20), not a free-fall entry this run (docs/anim.md 8.1).
+- Files: anim/blend_rule_check.py, docs/anim.md, docs/log/anim.md, docs/re/anim.md.

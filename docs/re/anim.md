@@ -12,7 +12,7 @@ variables are ported in `port/anim/swing_anim.cpp`.
 | 0x28c7080 | AnimGraph_Request | (graph, u32* out handle, class hash, 0, f32 blend, 0); blend < 0 -> graph+0x68 | high |
 | 0x28d0580 | AnimGraph_RequestLayer | finds the layer (0x28f8cb0), calls 0x28d0620 | high |
 | 0x28d0620 | AnimGraph_StartInstance | creates the instance, picks T with 0x28cff60 | medium |
-| 0x28cff60 | AnimGraph_BlendTime | T: no previous -> inst+0x420; same class -> +0x428; previous transition entry -> entry+4; else +0x41c | high |
+| 0x28cff60 | AnimGraph_BlendTime | "previous" = layer's current instance [graph+0xe0][layer] (0x28d0284). T: none -> inst+0x420; same class -> +0x428; its transition entry (0x28d7da0) -> entry+4; else +0x41c. Then BlendOut (0x28daba0) of every layer instance with flag 0x80000 over T | high |
 | 0x28d7da0 | AnimClass_FindTransition | binary search of prev+0x40 ({u32 hash, f32 secs}, count u16 at +0x1c) | high |
 | 0x28d8ef0 | AnimInstance_Init | copies class record words 14..17 (+0x38..+0x44) to instance +0x41c..+0x428 | high |
 | 0x28dab40 | AnimInstance_BlendIn | (instance, f32 secs) | high |
