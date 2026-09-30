@@ -213,3 +213,53 @@ Total over the 6 sessions from 3 pads: 923679 checks, 0 mismatches.
   state_fall_enter 819, state_transition_fall 2419, state_init_vel 7, state_swing_onexit 165,
   state_swing_proc 395, state_fall_proc 13 of 14 parts. HeroStateFall_OnEnter: 3 mismatches (frames 6235,
   6367, 6500, graph +0x74 flag 0x20 on dive entries), open.
+
+## 2026-10-01 00:55 — HeroStateFall processor: batches, activation, OnEnter, OnExit (port-state-fproc)
+
+Ported (`port/state/fall_proc.cpp`, `port/state/fall_proc_enter.cpp`, header
+`port/include/msm2/state_fall_proc.h`): batch A 0x12df410 `FallUpdateA`, batch B 0x12df970 `FallUpdateB`,
+vf29 0x12d18a0, vf30 0x12d2280, vf31 0x12dd330, vf33 0x12dda00, vf34 0x12ddc80, vf35 0x12dddb0, vf21
+0x12dfbc0, vf47 0x12de780, vf40 0x12d24b0, anim select 0x12d2a70, lean 0x12d28f0, vf28 0x12dce10, AngleXZ
+0x3127540, activation vf10 0x12dc8b0 with 0x12dfad0 and 0x119deb0 `FallActivate`, OnEnter 0x12d1540 with
+HeroStateJump_OnEnter 0x12db620 and vf20 0x12dfb60 `FallOnEnter`, OnExit 0x12d1740 (slot +0x68) with
+HeroStateJump_OnExit 0x12dc930, vf43 0x12de710 and vf38 0x12de0f0 `FallOnExit`. Doc:
+docs/re/swing-state-machine.md "HeroStateFall processor" (with the fields a host must set to seed a Fall).
+
+Test `state_fall_proc` (tests/state/fall_proc_test.cpp): every call of the processor functions on a Fall
+processor (vtable 0x5454c48), replayed from its recorded pre-state; engine callees answer from the recording
+with their arguments checked; processor (0x4e8 bytes), mover, global 0xb245df8, graph +0x74 and
+`[cache+0x2d8]+0x240` compared after the call. vf30, lean and HeroStateJump_OnExit tail-jump into hooked
+callees and are checked through their callers only.
+
+| Suite | fproc4 (swing_jump_chain): calls, checks | fproc5 (falls_landings): calls, checks |
+|---|---|---|
+| HeroStateJump_UpdateA | 203, 6189 | 429, 12822 |
+| HeroStateFall_UpdateB | 203, 1015 | 429, 2145 |
+| vf29 | 203, 1233 | 429, 2371 |
+| vf31 | 203, 658 | 429, 1373 |
+| vf33 | 203, 2639 | 429, 5577 |
+| vf34 | 203, 203 | 429, 429 |
+| vf35 | 203, 406 | 429, 858 |
+| vf21 | 217, 217 | 439, 439 |
+| vf47 | 203, 1015 | 429, 2145 |
+| anim select | 19, 136 | 22, 127 |
+| activation vf10 | 14, 112 | 10, 80 |
+| OnEnter | 14, 1186 | 10, 854 |
+| OnExit | 14, 336 | 10, 217 |
+
+0 mismatches in every suite on both sessions (`dev/port-state-fproc4`, `dev/port-state-fproc5`, all hooks
+of commit d7db54f). fproc2 and fproc3 and `dev/port-state-dive1` (older specs) pass as well once the
+missing dumps are substituted (OnEnter 0x993a5ec = 0.01 in fproc2; the anim request's graph bit in fproc3
+and dive1). The dive1 OnEnter mismatches of the 00:40 entry are that bit: 0x28c7080 sets graph +0x74 bit 5.
+
+- Fixes found by the recordings: `+0x45c` = crc "Air_HeadAim" 0xc10f3dee; the test no longer copies the
+  processor after the subscription 0x29b9ef0 (it writes nothing there); graph +0x74 bit 5 comes from the
+  engine (anim request, layer restart/remove listeners), now taken from dumps around those calls.
+- Hooks (state-machine.spec, sections "HeroStateFall processor" and "HeroStateFall processor activation"):
+  batch, virtual, OnEnter/OnExit/vf10 hooks with processor, mover, cache, graph and global dumps; engine
+  callees filtered to the ported return ranges; g74 dumps on anim_request, anim_restart, fn_28cae60.
+- Not recorded (the port aborts or the env fails): config resource subscription and release (0x29d8a00,
+  0x29d8ab0, 0x29618e0), the vf35 web line (0x3093c20, 0xaac7a0, vf36), 0x12deef0 in OnEnter, vf43's
+  0x105c6b0, 0x10b4640 and 0x29ba570 in OnExit, the TM vf 0x828 path in the four recorded sessions except
+  fproc2.
+- The test set sessions in tests/testset.txt predate these hooks; ctest needs them re-recorded.
