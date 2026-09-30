@@ -2,6 +2,8 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "tse/cache.h"
@@ -44,15 +46,21 @@ struct WorldView {
     // instances, script-only ymaps, or outside the imported region) keeps drawing, as a LOD stays drawn in GTA until
     // all its children are available.
     std::vector<uint32_t> childStart, children;
-    explicit WorldView(const Cache& c);
+    // Per ymap: loaded in this world state. A ymap loads when its parent ymap does; a map-group (IPL) ymap only when
+    // its group is active; a scripted ymap never (scripts request those). Active groups are GTA's IPL state
+    // (IS_IPL_ACTIVE, recorded by the Phase 1 plugin: data/gta/ipl_state.json via engine/tools/ipl_active.py).
+    std::vector<uint8_t> ymapLoaded;
+    WorldView(const Cache& c, const std::unordered_set<std::string>& activeIplGroups);
 
-    // Default world state: the ymap is loaded without scripts (not scripted, not an IPL map group).
-    bool defaultState(const fmt::Entity& e) const;
+    bool loaded(const fmt::Entity& e) const { return ymapLoaded[e.ymap]; }
     float lodDist(uint32_t entity) const;
     // LOD tree walk by distance from the roots (entities without a parent within their lodDist). Shadow-only
     // archetypes are excluded (they never reach the colour passes).
     std::vector<uint32_t> visibleEntities(Vec3 camera) const;
 };
+
+// Active IPL group names, one per line (engine/tools/ipl_active.py).
+std::unordered_set<std::string> readIplGroups(const std::string& path);
 
 // Drawable LOD level for a distance (0 = high .. 3 = very low), skipping empty levels.
 int drawableLod(const fmt::Drawable& d, float distance);

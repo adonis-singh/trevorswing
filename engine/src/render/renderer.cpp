@@ -109,9 +109,9 @@ struct Renderer::Impl {
     VkPipeline pipeOpaque = VK_NULL_HANDLE, pipeBlend = VK_NULL_HANDLE;
     static constexpr VkFormat kColor = VK_FORMAT_R8G8B8A8_SRGB, kDepth = VK_FORMAT_D32_SFLOAT;
 
-    explicit Impl(const Cache& c)
+    Impl(const Cache& c, const std::unordered_set<std::string>& ipl)
         : cache(c),
-          world(c),
+          world(c, ipl),
           drawables(c.drawables.get<fmt::Drawable>("drawables")),
           models(c.drawables.get<fmt::Model>("models")),
           geoms(c.drawables.get<fmt::Geom>("geoms")),
@@ -837,7 +837,7 @@ struct Renderer::Impl {
     }
 };
 
-Renderer::Renderer(const Cache& cache) : impl_(std::make_unique<Impl>(cache)) {}
+Renderer::Renderer(const Cache& cache, const std::unordered_set<std::string>& ipl) : impl_(std::make_unique<Impl>(cache, ipl)) {}
 Renderer::~Renderer() = default;
 RenderStats Renderer::render(const Camera& cam, const std::string& png) { return impl_->render(cam, png); }
 

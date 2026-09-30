@@ -1,9 +1,16 @@
 #include "tse/world.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <fstream>
 
 namespace tse {
+
+static std::string lower(std::string s) {
+    for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return s;
+}
 
 Mat34 operator*(const Mat34& a, const Mat34& b) {
     Mat34 r;
@@ -26,23 +33,40 @@ Mat34 entityMatrix(const fmt::Entity& e, bool withScale) {
     return r;
 }
 
-WorldView::WorldView(const Cache& c)
+WorldView::WorldView(const Cache& c, const std::unordered_set<std::string>& activeIplGroups)
     : cache(c),
       ymaps(c.world.get<fmt::Ymap>("ymaps")),
       archetypes(c.world.get<fmt::Archetype>("archetypes")),
       entities(c.world.get<fmt::Entity>("entities")) {
+    std::vector<int8_t> state(ymaps.size(), -1);
+    auto ymapState = [&](auto& self, uint32_t y) -> bool {
+        if (state[y] >= 0) return state[y];
+        const fmt::Ymap& m = ymaps[y];
+        bool parentScripted = m.parent != fmt::kNone && (ymaps[m.parent].flags & fmt::YmapScripted);
+        bool ok = (m.parent == fmt::kNone || self(self, m.parent)) && !((m.flags & fmt::YmapScripted) && !parentScripted) &&
+                  (!(m.flags & fmt::YmapMapGroup) || activeIplGroups.count(lower(cache.world.str(m.group))));
+        state[y] = ok;
+        return ok;
+    };
+    ymapLoaded.resize(ymaps.size());
+    for (uint32_t y = 0; y < ymaps.size(); y++) ymapLoaded[y] = ymapState(ymapState, y);
     childStart.assign(entities.size() + 1, 0);
     for (const fmt::Entity& e : entities)
-        if (e.parent >= 0 && defaultState(e)) childStart[e.parent + 1]++;
+        if (e.parent >= 0 && loaded(e)) childStart[e.parent + 1]++;
     for (size_t i = 0; i < entities.size(); i++) childStart[i + 1] += childStart[i];
     children.resize(childStart.back());
     std::vector<uint32_t> fill(childStart.begin(), childStart.end() - 1);
     for (uint32_t i = 0; i < entities.size(); i++)
-        if (entities[i].parent >= 0 && defaultState(entities[i])) children[fill[entities[i].parent]++] = i;
+        if (entities[i].parent >= 0 && loaded(entities[i])) children[fill[entities[i].parent]++] = i;
 }
 
-bool WorldView::defaultState(const fmt::Entity& e) const {
-    return (ymaps[e.ymap].flags & (fmt::YmapScripted | fmt::YmapMapGroup)) == 0;
+std::unordered_set<std::string> readIplGroups(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) fatal("cannot read " + path);
+    std::unordered_set<std::string> out;
+    for (std::string line; std::getline(in, line);)
+        if (!line.empty()) out.insert(lower(line));
+    return out;
 }
 
 float WorldView::lodDist(uint32_t i) const {
@@ -68,7 +92,7 @@ std::vector<uint32_t> WorldView::visibleEntities(Vec3 cam) const {
     };
     std::vector<uint32_t> out, stack;
     for (uint32_t i = 0; i < entities.size(); i++)
-        if (entities[i].parent < 0 && defaultState(entities[i]) && dist(i) <= lodDist(i)) stack.push_back(i);
+        if (entities[i].parent < 0 && loaded(entities[i]) && dist(i) <= lodDist(i)) stack.push_back(i);
     while (!stack.empty()) {
         uint32_t i = stack.back();
         stack.pop_back();

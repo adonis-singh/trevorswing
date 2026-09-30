@@ -26,7 +26,7 @@ static int problems = 0;
 
 int main(int argc, char** argv) {
     Cache c(argc > 1 ? argv[1] : "data/engine/cache");
-    WorldView w(c);
+    WorldView w(c, {});
     auto drawables = c.drawables.get<fmt::Drawable>("drawables");
     auto models = c.drawables.get<fmt::Model>("models");
     auto geoms = c.drawables.get<fmt::Geom>("geoms");

@@ -2,6 +2,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <unordered_set>
 
 #include "tse/cache.h"
 #include "tse/world.h"
@@ -20,7 +21,7 @@ struct RenderStats {
 
 class Renderer {
 public:
-    explicit Renderer(const Cache& cache);
+    Renderer(const Cache& cache, const std::unordered_set<std::string>& activeIplGroups);
     ~Renderer();
     RenderStats render(const Camera& cam, const std::string& pngPath);
 

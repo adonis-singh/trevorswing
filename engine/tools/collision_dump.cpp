@@ -14,7 +14,7 @@ using namespace tse;
 int main(int argc, char** argv) {
     Cache c(argc > 1 ? argv[1] : "data/engine/cache");
     std::string out = argc > 2 ? argv[2] : "data/engine/verify";
-    WorldView w(c);
+    WorldView w(c, {});
     auto bounds = c.collision.get<fmt::Bound>("bounds");
     std::vector<float> tris;
     FILE* idx = std::fopen((out + "/collision_index.tsv").c_str(), "w");
