@@ -41,11 +41,15 @@ Mat4 gameplayCamera() {
 
 constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
 
-// GTA mode, mod enabled: while GTA's ped falls higher above the ground than GTA's own pre-impact ragdoll height
-// (voice.h gtaImpactHeight) its ragdoll is held off, so a trigger press always finds an animated fall pose to blend
-// the swing from. This removes only GTA's early ragdoll of 8-15 m drops (voice.cpp speaks its line); GTA's impact
-// ragdoll and landing are untouched. The hold ends kHoldLead seconds of fall before that height: GTA decides once,
-// and a hold released on the trigger frame itself cost the impact ragdoll (voice3 gta_drop_45m).
+// Height above the ground at which GTA ragdolls a long fall before impact (8 native falls of 20-400 m, sessions
+// voice1/voice2: 6.4-8.4 m at 18-34 m/s, least-squares fit, residuals within 0.6 m).
+float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
+
+// GTA mode, mod enabled: while GTA's ped falls higher above the ground than GTA's own pre-impact ragdoll height its
+// ragdoll is held off, so a trigger press always finds an animated fall pose to blend the swing from. This removes
+// only GTA's early ragdoll of some 8-15 m drops (its fall task still screams); GTA's impact ragdoll and landing are
+// untouched. The hold ends kHoldLead seconds of fall before that height: GTA decides once, and a hold released on
+// the trigger frame itself cost the impact ragdoll (voice3 gta_drop_45m).
 constexpr float kHoldLead = 0.1f;
 
 }  // namespace
@@ -139,13 +143,12 @@ void Host::tick(bool canEnter) {
         float fallSpeed = std::fmax(0.0f, -vel.z);
         bool hold = enabled && canEnter && airborne && height > gtaImpactHeight(fallSpeed) + fallSpeed * kHoldLead;
         if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
-        if (fallHold_ && !hold && airborne) voice_.holdReleased(p);
         fallHold_ = hold;
         if (enabled && canEnter) {
             GVec pos = g(ENTITY::GET_ENTITY_COORDS(p, true));
-            voice_.frame(p, {pos.z, vel.z, height, airborne, false, airPrev_ && !airborne, false}, dt);
+            voice_.frame(p, {pos.z, vel.z, height, airborne, false, airPrev_ && !airborne, false, freefall});
         } else {
-            voice_.idle(p, dt);
+            voice_.idle(p);
         }
         airPrev_ = airborne;
         bool ready = enabled && canEnter && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
@@ -173,8 +176,8 @@ void Host::tick(bool canEnter) {
     {
         GVec pos = toGta(obs.pos), vel = toGta(o.vel);
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
-        voice_.frame(p, {pos.z, vel.z, height, !o.grounded, o.line, o.grounded, true}, dt);
-        voice_.nearMiss(p, &pos.x, &vel.x, dt, world_.vehicles());
+        voice_.frame(p, {pos.z, vel.z, height, !o.grounded, o.line, o.grounded, true, false});
+        voice_.nearMiss(p, &pos.x, &vel.x, world_.vehicles());
     }
 
     GVec v = toGta((o.pos - obs.pos) * (1.0f / dt));

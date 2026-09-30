@@ -245,7 +245,7 @@ void logTick() {
     const char* clip = an.clip() ? an.clip() : "-";
     bool playing = an.clip() && ENTITY::IS_ENTITY_PLAYING_ANIM(p, an.dict(), an.clip(), 3);
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%s,%.3f,%.3f,%.3f,%u,%d,"
-                   "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s\n",
+                   "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d\n",
             MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
@@ -253,7 +253,8 @@ void logTick() {
             hf.pad.buttons, g_host.active() && hf.out.line, hf.out.anim.swingTime, clip, playing,
             playing ? ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(p, an.dict(), an.clip()) : -1.0f,
             AUDIO::IS_ANY_SPEECH_PLAYING(p), AUDIO::IS_AMBIENT_SPEECH_PLAYING(p), PED::IS_PED_FALLING(p),
-            PED::GET_PED_PARACHUTE_STATE(p), PED::IS_PED_ON_FOOT(p), qpcMicros(), g_host.voice().last().c_str());
+            PED::GET_PED_PARACHUTE_STATE(p), PED::IS_PED_ON_FOOT(p), qpcMicros(), g_host.voice().last().c_str(),
+            msm2host::painPlaying(p));
     fflush(g_csv);
 }
 
@@ -547,7 +548,7 @@ void handle(long id, const std::vector<std::string>& a) {
             std::string path = g_dir + "\\" + a[1] + ".csv";
             g_csv = fopen(path.c_str(), "wb");
             if (!g_csv) throw std::runtime_error("cannot open " + path);
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain\n");
         }
         reply(id, "ok", a[1]);
     } else if (c == "launch") {

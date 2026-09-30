@@ -1,19 +1,20 @@
 // Trevor's voice during falls the host owns (GOAL.md "Trevor's voice and the fall handover"): GTA's own lines,
-// triggered under the conditions GTA triggers them and cut the way GTA cuts them.
-//
-// GTA plays its fall line on the frame after its high-fall ragdoll starts (speech_probe, gta/NOTES.md "Trevor's
-// voice"). The host holds that ragdoll off while the mod is enabled (host.cpp, gtaImpactHeight) and the traversal
-// never ragdolls, so the same conditions are evaluated here on one fall tracker that spans GTA's fall, the mode
-// switch and the traversal's fall:
-// - short drop (total drop from the fall start to the ground within [kShortMin, kShortMax]): kShortDelay into
-//   the fall, kShortLine; landing cuts it kLandCut later;
-// - long drop (more than kShortMax), traversal only: at gtaImpactHeight, kLongLine, played out (in GTA mode the
-//   hold ends at that height and GTA's own ragdoll speaks);
-// - web attach stops a line at once; GTA's own pain audio is off while the traversal drives Trevor;
-// - a traversal landing from [kGruntMin, kShortMin) (GTA lands those without ragdoll and says a short line):
-//   kGruntPain;
-// - near miss: a vehicle passes within kNearMissGap of Trevor at kNearMissSpeed relative speed without
-//   touching him: Trevor's NEAR_MISS_VEHICLE.
+// triggered under the conditions GTA triggers them and cut the way GTA cuts them. The rules are GTA's code paths
+// (docs/re-gta/speech.md, gta-re):
+// - scream: GTA's fall task requests pain type 1 kScreamFrames frames after vz passes -1 m/s while the root is more
+//   than kScreamHeight above the ground; GTA picks HIGH_FALL (drop 3-15 m) or SUPER_HIGH_FALL (15 m or more, or no
+//   ground) itself; one scream per fall;
+// - landing from kGruntDrop or more: pain type 31 (MELEE_SMALL_GRUNT) 2-9 frames after touchdown, with an interrupt
+//   flag that ends the scream (PLAY_PAIN leaves it at 0, so the host stops the scream first);
+// - web attach: GTA has no such event; the host stops the scream as the landing interrupt does;
+// - near miss: GTA has no on-foot rule for the player; its driving rule (NEAR_MISS_VEHICLE, 20 m/s, p = 0.15)
+//   applies to vehicles passing within kNearMissGap of the traversal.
+// One fall tracker spans GTA's fall, the mode switch and the traversal's fall. In GTA mode GTA speaks itself (the
+// ragdoll hold does not touch the fall task) and the tracker only follows, so a traversal entered mid-fall does not
+// scream twice. GTA's skydive (drops from rest of about 18 m and more) has no scream.
+// GTA's pain audio is off from traversal entry to exit except while the host's scream plays: GTA's fall task keeps
+// re-requesting the scream after a web attach stops it (voice4 legion_short), and once a scream started its impact
+// watcher says DEATH_HIGH_SHORT about 1 s after Trevor stops falling without a landing.
 #pragma once
 #include <map>
 #include <string>
@@ -23,42 +24,38 @@ namespace msm2host {
 
 struct VoiceFrame {
     float z, vz;          // GTA space, metres and m/s
-    float heightAbove;    // above the ground (GET_ENTITY_HEIGHT_ABOVE_GROUND)
+    float heightAbove;    // root above the ground (GET_ENTITY_HEIGHT_ABOVE_GROUND)
     bool airborne;
     bool line;            // on a web line
     bool landed;          // this frame ends the fall on the ground
-    bool traversal;       // the traversal drives Trevor (in GTA mode GTA plays its own impact and landing lines)
+    bool traversal;       // the traversal drives Trevor
+    bool skydive;         // GTA's parachute free fall (GTA mode)
 };
 
-// Height above the ground at which GTA ragdolls a long fall before impact and speaks (8 native falls of 20-400 m,
-// sessions voice1/voice2: 6.4-8.4 m at 18-34 m/s, least-squares fit, residuals within 0.6 m).
-inline float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
+// A pain sound (scream, grunt) plays on the ped's speech entity: [ped+0x10e0]+{0x240,0x248,0x250,0x258,0x270}.
+// IS_ANY_SPEECH_PLAYING reads the speech slots, which stay empty during screams.
+bool painPlaying(int ped);
 
 class Voice {
 public:
-    // One frame of a fall the host owns (traversal active, or GTA's fall under the ragdoll hold).
-    void frame(int ped, const VoiceFrame& f, float dt);
-    // GTA mode without a hold: pending landing cut and pain-audio block only.
-    void idle(int ped, float dt);
-    // GTA's ragdoll hold ends near the ground: GTA's own impact ragdoll will speak unless a line already did.
-    void holdReleased(int ped);
-    // Traversal start and end. While it drives Trevor, GTA's pain audio is off: its restarted fall task queues a
-    // HIGH_FALL that plays the moment a web attach stops the host's line (voice4 legion_short). After the end, the
-    // block lasts until 1 s after landing if a line fired (GTA's impact ragdoll would speak again), else it ends.
+    // Each frame while the mod can drive Trevor (GTA mode or traversal).
+    void frame(int ped, const VoiceFrame& f);
+    // Each frame otherwise: a pending landing grunt only.
+    void idle(int ped);
     void entered(int ped);
     void exited(int ped);
-    void nearMiss(int ped, const float* posGta, const float* velGta, float dt, const std::vector<int>& vehicles);
+    void nearMiss(int ped, const float* posGta, const float* velGta, const std::vector<int>& vehicles);
     std::string status() const;
     const std::string& last() const { return last_; }
 
-    int lines = 0, stops = 0, grunts = 0, nearMisses = 0;
+    int screams = 0, stops = 0, grunts = 0, nearMisses = 0;
 
 private:
-    void say(int ped, const char* context, const char* why);
-    void stop(int ped, const char* why);
+    void blockPain(int ped, bool block);
 
-    bool falling_ = false, fired_ = false, speaking_ = false, cuttable_ = false, painBlocked_ = false;
-    float startZ_ = 0, fallTime_ = 0, cutIn_ = -1, unblockIn_ = -1, sinceNearMiss_ = 1e9f;
+    int fallFrames_ = -1, gruntIn_ = -1, requestAge_ = 0;
+    bool fired_ = false, onLine_ = false, painBlocked_ = false;
+    float startZ_ = 0;
     struct Pass {
         float minGap = 1e9f, relSpeed = 0;
         bool touched = false;

@@ -5,9 +5,11 @@ Trevor falls under GTA's own physics, then RT is pressed: the host enters MSM2 F
 and airtime, the ported Fall CheckTransitions starts the swing. Runs:
   legion_drop  teleported 31 m above Legion Square, RT 0.8 s into the fall (side camera on Trevor)
   legion_high  59 m above, RT 1.6 s into the fall
-  legion_short 14 m above, RT 0.45 s into the fall: the short-drop line (0.2 s in) is cut by the web attach
+  legion_short 14 m above, RT 0.45 s into the fall: GTA's fall-task scream (0.2 s in) is cut by the web attach
   roof_jump    runs off a Legion rooftop (found by a ray grid), RT 0.6 s after leaving the roof
-  gta_drop_*   12 m and 45 m falls under GTA without a press (ragdoll hold, the voice driver's GTA-mode lines)
+  gta_drop_*   12 m and 45 m falls under GTA without a press (ragdoll hold; GTA speaks, the host does not)
+  trav_drop_*  6, 14 and 30 m drops in traversal mode from rest (swing_enter, no RT): the host's scream (none,
+               HIGH_FALL, SUPER_HIGH_FALL) and landing grunt
   heli_bail    jumps out of a hovering Maverick 69 m up with a parachute (skydive), RT 1.0 s after leaving it
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV (fall_swing.csv,
 qpc_us per frame) are aligned through clock pairs; fall_compare.py builds the MSM2 side-by-side from them.
@@ -156,7 +158,7 @@ def main() -> None:
         wait_airtime(1.6)
         runs["legion_high"] = hold_rt("legion_high", 2.0, False)
 
-        # legion_short: 14 m drop, the short-drop line starts 0.2 s in, the web attach must cut it
+        # legion_short: 14 m drop, GTA's scream starts 0.2 s in, the web attach must cut it
         send(f"tp {LX} {LY} {LZ + 14} 200", 60)
         mark("legion_short_fall")
         wait_airtime(0.45)
@@ -171,7 +173,7 @@ def main() -> None:
         wait_airtime(0.6)
         runs["roof_jump"] = hold_rt("roof_jump", 2.0, False)
 
-        # GTA's own falls with the mod enabled and no press: the ragdoll hold and the voice driver's GTA-mode lines
+        # GTA's own falls with the mod enabled and no press: the ragdoll hold, GTA's own lines
         for h in (12, 45):
             send(f"tp {LX} {LY} {LZ + h} 200", 60)
             mark(f"gta_drop_{h}m")
@@ -183,6 +185,20 @@ def main() -> None:
                 time.sleep(0.05)
             frames(150)
             mark(f"gta_drop_{h}m_end", status=parse(send("swing")))
+
+        trav = {}
+        for h in (6, 14, 30):
+            send(f"tp {LX} {LY} {LZ + h} 200", 60)
+            frames(2)
+            mark(f"trav_drop_{h}m")
+            send("swing_enter 0 0 0")
+            t = time.time()
+            while parse(send("swing"))["active"] == "1" and time.time() - t < 15:
+                time.sleep(0.05)
+            frames(150)
+            trav[f"trav_drop_{h}m"] = parse(send("swing"))
+            mark(f"trav_drop_{h}m_end", status=trav[f"trav_drop_{h}m"])
+        results["trav_drops"] = trav
 
         p = ped()
         native("GIVE_WEAPON_TO_PED", "v", f"i:{p}", "u:4222310262", "i:1", "b:0", "b:1")  # GADGET_PARACHUTE
