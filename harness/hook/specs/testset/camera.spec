@@ -122,6 +122,22 @@ hook fc_blend f7e8c0
   post ctrl @rcx 0xed0
 hook fc_out f7be60
   pre  ctrl rcx 0xed0
+# FollowController steps of 0xf7ee30: 0xf7cd10 / 0xf7d710 (mode change, al = result) and 0xf7f790 (before the
+# blend, dt xmm1, r8b).
+hook fc_cd10 f7cd10
+  pre  regs
+  pre  ctrl rcx 0xed0
+  post regs
+  post ctrl @rcx 0xed0
+hook fc_d710 f7d710
+  pre  regs
+  pre  ctrl rcx 0xed0
+  post regs
+  post ctrl @rcx 0xed0
+hook fc_f790 f7f790
+  pre  regs
+  pre  ctrl rcx 0xed0
+  post ctrl @rcx 0xed0
 # 0xf7c1c0 after camera object vf 0x120: the matrix whose inverse rotates the pivot vector.
 hook fc_pivot_m f7c1fa
   pre  m rbp-0x29 0x40
