@@ -4,8 +4,9 @@
 
 - Owns: `port/include/msm2/math.h`, `port/math/`, `tests/math/`, `docs/re/math.md`, this log.
 - Every function in `math.h` is ported from the disassembly and checked by `tests/math/oracle.cpp`
-  (`math_oracle`, registered in ctest in sampled mode). Sampled run: 0 mismatches for all tests. Full run
-  (`math_oracle --full`, exhaustive 2^32 for 1-argument float functions): results in the log below.
+  (`math_oracle`, registered in ctest in sampled mode). Sampled and full runs (`math_oracle --full`,
+  exhaustive 2^32 for 1-argument float functions, 67M to 4.3G inputs for the rest): 0 mismatches in all 55
+  tests. Full output in `data/math/oracle_full.txt`, table in `docs/re/math.md`.
 - Ported: engine vector helpers (`vec.cpp`), engine trig incl. Asin and SinCosF (`trig.cpp`), Slerp,
   SlerpDir and the three BasisFromDir variants (`slerp.cpp`), quaternion/matrix helpers (`mat.cpp`), CRT
   `expf exp pow powf cosf sinf tanf` from Wine's ucrtbase musl sources (`crt.cpp`, `wine/`).
@@ -38,3 +39,7 @@
 - 19:46 SinCosF 0x5067a80 (bbf8124), the static-CRT sincosf used by attach scoring. Oracle calls it through an
   asm thunk that sets all four xmm0 lanes and sets `__isa_available` (0xaabb8b0) to 6. Sampled: 0 mismatches
   over 70.4M floats (in-range ones compared) and 16.8M inputs with caller lane 1 = 1e6 (large-argument path).
+- 19:49 full oracle run finished (`data/math/math_oracle_full --full`, 2m55 wall on 32 threads): 55 tests, 0
+  mismatches. Exhaustive 2^32: Sin, Cos, SinCos, SinCosF, Acos, Asin, crt_expf/cosf/sinf/tanf. Atan2 and
+  crt_powf 1.07G/2.1G, crt_exp/crt_pow 1.07G, vector/matrix helpers 67M to 1.07G each. Output copied to
+  `data/math/oracle_full.txt`.

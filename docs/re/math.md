@@ -129,3 +129,63 @@ original and port. 1-argument float functions are swept over all 2^32 inputs wit
 NaN results: when both results are NaN but sign/payload differ, the case is counted as
 `nan-payload-only`, not as a mismatch. x86 propagates the first operand's NaN and the port does not pin
 the operand order of commutative operations. Every non-NaN result is bit-exact.
+
+Full run (`math_oracle --full`, 2026-09-30), inputs tested and mismatches:
+
+| test | inputs | mismatches | nan-payload-only |
+|---|---|---|---|
+| Sin | 4294967296 | 0 | 0 |
+| Cos | 4294967296 | 0 | 0 |
+| SinCos | 4294967296 | 0 | 0 |
+| SinCosF | 4294967296 | 0 | 0 |
+| SinCosF_lane1_1e6 | 268435456 | 0 | 0 |
+| Acos | 4294967296 | 0 | 0 |
+| Atan2 | 1073741824 | 0 | 21520314 |
+| crt_expf | 4294967296 | 0 | 0 |
+| crt_cosf | 4294967296 | 0 | 0 |
+| crt_sinf | 4294967296 | 0 | 0 |
+| crt_tanf | 4294967296 | 0 | 0 |
+| crt_powf | 2147483648 | 0 | 0 |
+| crt_exp | 1073741824 | 0 | 0 |
+| crt_pow | 1073741824 | 0 | 0 |
+| Len | 268435456 | 0 | 0 |
+| Dist | 268435456 | 0 | 0 |
+| Norm | 268435456 | 0 | 416946 |
+| NegElev | 268435456 | 0 | 14610433 |
+| AngleBetween | 268435456 | 0 | 0 |
+| SmallestAxis | 268435456 | 0 | 0 |
+| Ramp | 1073741824 | 0 | 0 |
+| MoveTowards | 1073741824 | 0 | 0 |
+| MoveTowardsV | 268435456 | 0 | 834527 |
+| ExpDecay | 268435456 | 0 | 0 |
+| SpringStep | 134217728 | 0 | 536777 |
+| QuatToMat | 268435456 | 0 | 224146 |
+| AxisAngle | 268435456 | 0 | 0 |
+| Rotate | 268435456 | 0 | 499657 |
+| RotToward | 67108864 | 0 | 26052 |
+| Slerp | 134217728 | 0 | 324480 |
+| SlerpDir | 134217728 | 0 | 494071 |
+| FromYawPitch | 268435456 | 0 | 0 |
+| FromLenYawPitch | 268435456 | 0 | 0 |
+| BasisFromDir | 134217728 | 0 | 2532685 |
+| BasisFromDirPos | 134217728 | 0 | 2548890 |
+| BasisFromDirY | 134217728 | 0 | 2532685 |
+| FromYawNegPitch | 268435456 | 0 | 0 |
+| RotateAxisAngle | 268435456 | 0 | 449414 |
+| AxisAngleToMat | 268435456 | 0 | 2997766 |
+| ExpLerpV | 268435456 | 0 | 0 |
+| AngleBetweenUnnorm | 268435456 | 0 | 0 |
+| Asin | 4294967296 | 0 | 0 |
+| QuatToMat_3114f10 | 268435456 | 0 | 2808820 |
+| QuatToMat4 | 268435456 | 0 | 5060282 |
+| MatToQuat | 268435456 | 0 | 13259 |
+| QuatSlerp | 134217728 | 0 | 3208018 |
+| MatSlerp | 67108864 | 0 | 64245966 |
+| QuatNormalize | 268435456 | 0 | 0 |
+| QuatFromTo | 268435456 | 0 | 0 |
+| QuatToAxisAngle | 268435456 | 0 | 0 |
+| Mul | 134217728 | 0 | 11816520 |
+| Inverse4 | 134217728 | 0 | 0 |
+| Inverse3 | 134217728 | 0 | 0 |
+| InverseAffine | 134217728 | 0 | 4512 |
+| InverseRigid | 134217728 | 0 | 262866 |
