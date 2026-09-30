@@ -275,14 +275,15 @@ struct FollowCameraMover {  // 0x3d8 bytes
   CameraStickConfig stick_cfg;  // +0x70 copy of the stick config (mover+0x50), speeds scaled by 0x3343200
   uint8_t pad_140[0xd0];
   Mat3 basis;  // +0x210 reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)
-  uint8_t pad_234[0x2c];
+  uint8_t pad_234[0x28];
+  uint32_t basis_frame;  // +0x25c frame counter (global 0x14c10e708) of the last basis update (0x3347190)
   float speed_scale;  // +0x260 stick speed scale (0x3343200)
   uint8_t pad_264[0x10];
   float mod_vx;  // +0x274 turn speed requested by the FollowModifiers
   float mod_vy;  // +0x278
   float mod_w;  // +0x27c FollowModifier weight (vf 0xe8): 1 while a modifier drives the camera
   uint8_t mod_keep;  // +0x280 keeps the turn speed when mod_w reaches 1 (cleared by 0x3345fc0)
-  uint8_t pad_281[0x1];
+  uint8_t mods_blocked;  // +0x281 a modifier's vf 0x58 returned true
   uint8_t gyro_on;  // +0x282 enables the gyro/mouse delta path in 0x3345fc0
   uint8_t pad_283[0x1];
   float stick_x;  // +0x284 camera stick X (HeroCameraManager vf20 of the active camera)
@@ -305,10 +306,16 @@ struct FollowCameraMover {  // 0x3d8 bytes
   float pitch_max;  // +0x2e0
   float yaw_min;  // +0x2e4
   float yaw_max;  // +0x2e8
-  uint8_t pad_2ec[0xc];
+  float mix_base;  // +0x2ec floor of the stick mix factor (0x3345550)
+  uint8_t pad_2f0[0x8];
   float turn_acc;  // +0x2f8 current turn acceleration (deg/s^2)
   uint8_t moved;  // +0x2fc set once stick_mag > 0.1
-  uint8_t pad_2fd[0x7f];
+  uint8_t pad_2fd[0x4b];
+  Vec3 mod_pt;  // +0x348 point passed to the FollowModifiers (ctx +0x2c)
+  uint8_t pad_354[0x14];
+  float mix_x;  // +0x368 stick speed target when mixing (0x3345550)
+  float mix_y;  // +0x36c
+  uint8_t pad_370[0xc];
   Vec3 look_pt;  // +0x37c look-at point (0x33462d0)
   float mix_w;  // +0x388 blend of the stick speed toward +0x368/+0x36c
   float h_scale;  // +0x38c horizontal speed scale (0x3343200)
@@ -317,17 +324,22 @@ struct FollowCameraMover {  // 0x3d8 bytes
   uint8_t invert_on;  // +0x398 apply the invert settings
   uint8_t f399;  // +0x399 with stick_mag < 0.07: clear f39a and call vf 0x88
   uint8_t f39a;  // +0x39a copy of global 0x14bb50cf8: invert through 0x3489aa0
-  uint8_t pad_39b[0x3d];
+  uint8_t pad_39b[0x2d];
+  float mod_time;  // +0x3c8 max FollowModifier vf 0x60 (+0x168) of the last active frame: fade-out time
+  float mod_fade;  // +0x3cc 1 while a modifier is active, then MoveTowards 0 at 1/mod_time; mod_w = mod_fade^1.25
+  uint8_t pad_3d0[0x8];
 };
 static_assert(sizeof(FollowCameraMover) == 0x3d8);
 static_assert(offsetof(FollowCameraMover, vt) == 0x0);
 static_assert(offsetof(FollowCameraMover, stick_cfg) == 0x70);
 static_assert(offsetof(FollowCameraMover, basis) == 0x210);
+static_assert(offsetof(FollowCameraMover, basis_frame) == 0x25c);
 static_assert(offsetof(FollowCameraMover, speed_scale) == 0x260);
 static_assert(offsetof(FollowCameraMover, mod_vx) == 0x274);
 static_assert(offsetof(FollowCameraMover, mod_vy) == 0x278);
 static_assert(offsetof(FollowCameraMover, mod_w) == 0x27c);
 static_assert(offsetof(FollowCameraMover, mod_keep) == 0x280);
+static_assert(offsetof(FollowCameraMover, mods_blocked) == 0x281);
 static_assert(offsetof(FollowCameraMover, gyro_on) == 0x282);
 static_assert(offsetof(FollowCameraMover, stick_x) == 0x284);
 static_assert(offsetof(FollowCameraMover, stick_y) == 0x288);
@@ -347,8 +359,12 @@ static_assert(offsetof(FollowCameraMover, pitch_min) == 0x2dc);
 static_assert(offsetof(FollowCameraMover, pitch_max) == 0x2e0);
 static_assert(offsetof(FollowCameraMover, yaw_min) == 0x2e4);
 static_assert(offsetof(FollowCameraMover, yaw_max) == 0x2e8);
+static_assert(offsetof(FollowCameraMover, mix_base) == 0x2ec);
 static_assert(offsetof(FollowCameraMover, turn_acc) == 0x2f8);
 static_assert(offsetof(FollowCameraMover, moved) == 0x2fc);
+static_assert(offsetof(FollowCameraMover, mod_pt) == 0x348);
+static_assert(offsetof(FollowCameraMover, mix_x) == 0x368);
+static_assert(offsetof(FollowCameraMover, mix_y) == 0x36c);
 static_assert(offsetof(FollowCameraMover, look_pt) == 0x37c);
 static_assert(offsetof(FollowCameraMover, mix_w) == 0x388);
 static_assert(offsetof(FollowCameraMover, h_scale) == 0x38c);
@@ -356,6 +372,49 @@ static_assert(offsetof(FollowCameraMover, look_w) == 0x394);
 static_assert(offsetof(FollowCameraMover, invert_on) == 0x398);
 static_assert(offsetof(FollowCameraMover, f399) == 0x399);
 static_assert(offsetof(FollowCameraMover, f39a) == 0x39a);
+static_assert(offsetof(FollowCameraMover, mod_time) == 0x3c8);
+static_assert(offsetof(FollowCameraMover, mod_fade) == 0x3cc);
+
+struct FollowModView {  // 0x64 bytes
+  Mat3 basis;  // +0x0 mover basis
+  Vec3 pt;  // +0x24 mover +0x348
+  Vec3 pivot;  // +0x30 mover vf 0xd8 (0x3343c00)
+  float stick_x;  // +0x3c
+  float stick_y;  // +0x40
+  float yaw;  // +0x44 current yaw; modifiers write the target yaw
+  float tx;  // +0x48 stick turn speed yaw (rad/s)
+  float pitch;  // +0x4c current pitch; modifiers write the target pitch
+  float ty;  // +0x50
+  float dt;  // +0x54 dt; modifiers write the time to reach the target
+  float pitch_min;  // +0x58
+  float pitch_max;  // +0x5c
+  uint8_t flags;  // +0x60 bit 0: keep the turn speed (mover +0x280)
+  uint8_t pad_61[0x3];
+};
+static_assert(sizeof(FollowModView) == 0x64);
+static_assert(offsetof(FollowModView, basis) == 0x0);
+static_assert(offsetof(FollowModView, pt) == 0x24);
+static_assert(offsetof(FollowModView, pivot) == 0x30);
+static_assert(offsetof(FollowModView, stick_x) == 0x3c);
+static_assert(offsetof(FollowModView, stick_y) == 0x40);
+static_assert(offsetof(FollowModView, yaw) == 0x44);
+static_assert(offsetof(FollowModView, tx) == 0x48);
+static_assert(offsetof(FollowModView, pitch) == 0x4c);
+static_assert(offsetof(FollowModView, ty) == 0x50);
+static_assert(offsetof(FollowModView, dt) == 0x54);
+static_assert(offsetof(FollowModView, pitch_min) == 0x58);
+static_assert(offsetof(FollowModView, pitch_max) == 0x5c);
+static_assert(offsetof(FollowModView, flags) == 0x60);
+
+struct FollowModCtx {  // 0xd0 bytes
+  uint64_t camobj;  // +0x0 camera object (game pointer)
+  FollowModView out;  // +0x8 working copy, read back by 0x999ae0
+  FollowModView in;  // +0x6c input copy
+};
+static_assert(sizeof(FollowModCtx) == 0xd0);
+static_assert(offsetof(FollowModCtx, camobj) == 0x0);
+static_assert(offsetof(FollowModCtx, out) == 0x8);
+static_assert(offsetof(FollowModCtx, in) == 0x6c);
 #pragma pack(pop)
 
 }  // namespace msm2::camera

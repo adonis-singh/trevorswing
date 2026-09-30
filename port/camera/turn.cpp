@@ -6,19 +6,12 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "camutil.h"
 #include "msm2/camera.h"
 
 namespace msm2::camera {
+using namespace detail;
 namespace {
-
-float F(uint32_t b) {
-  float f;
-  std::memcpy(&f, &b, 4);
-  return f;
-}
-
-float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
-float floor_ss(float x) { return _mm_cvtss_f32(_mm_round_ss(_mm_setzero_ps(), _mm_set_ss(x), 1)); }
 
 // Robust 2D length as inlined in 0x3342c50: m = max(|x|, max(|y|, 0)); sqrt((x/m)^2 + (y/m)^2) * m, 0 if m <= 0.
 struct Len2 {
@@ -152,11 +145,6 @@ void FollowCameraMover_TurnVel(FollowCameraMover& mv, float tx, float ty, float 
   if (!keep) mv.turn_acc = 0.0f;
 }
 
-namespace {
-
-float WrapAngle(float a) { return a - floor_ss(a * F(0x3e22f983) + F(0x3f000000)) * F(0x40c90fdb); }
-
-// 0x8a2460: row-vector product a*b, out[i][j] = (a[i].x*b[0][j] + a[i].y*b[1][j]) + a[i].z*b[2][j].
 Mat3 MulMat3(const Mat3& a, const Mat3& b) {
   Mat3 o;
   for (int i = 0; i < 3; i++) {
@@ -167,8 +155,6 @@ Mat3 MulMat3(const Mat3& a, const Mat3& b) {
   }
   return o;
 }
-
-}  // namespace
 
 void FollowCameraMover_Integrate(FollowCameraMover& mv, float dt, bool gyro_setting) {
   const float one = F(0x3f800000);

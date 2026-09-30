@@ -142,11 +142,13 @@ FOLLOWMOVER = (0x3d8, [
     (0x00, "u64", "vt", "vtable"),
     (0x70, "CameraStickConfig", "stick_cfg", "copy of the stick config (mover+0x50), speeds scaled by 0x3343200"),
     (0x210, "Mat3", "basis", "reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)"),
+    (0x25c, "u32", "basis_frame", "frame counter (global 0x14c10e708) of the last basis update (0x3347190)"),
     (0x260, "f32", "speed_scale", "stick speed scale (0x3343200)"),
     (0x274, "f32", "mod_vx", "turn speed requested by the FollowModifiers"),
     (0x278, "f32", "mod_vy", ""),
     (0x27c, "f32", "mod_w", "FollowModifier weight (vf 0xe8): 1 while a modifier drives the camera"),
     (0x280, "u8", "mod_keep", "keeps the turn speed when mod_w reaches 1 (cleared by 0x3345fc0)"),
+    (0x281, "u8", "mods_blocked", "a modifier's vf 0x58 returned true"),
     (0x282, "u8", "gyro_on", "enables the gyro/mouse delta path in 0x3345fc0"),
     (0x284, "f32", "stick_x", "camera stick X (HeroCameraManager vf20 of the active camera)"),
     (0x288, "f32", "stick_y", "camera stick Y (negated action value)"),
@@ -166,8 +168,12 @@ FOLLOWMOVER = (0x3d8, [
     (0x2e0, "f32", "pitch_max", ""),
     (0x2e4, "f32", "yaw_min", ""),
     (0x2e8, "f32", "yaw_max", ""),
+    (0x2ec, "f32", "mix_base", "floor of the stick mix factor (0x3345550)"),
     (0x2f8, "f32", "turn_acc", "current turn acceleration (deg/s^2)"),
     (0x2fc, "u8", "moved", "set once stick_mag > 0.1"),
+    (0x348, "Vec3", "mod_pt", "point passed to the FollowModifiers (ctx +0x2c)"),
+    (0x368, "f32", "mix_x", "stick speed target when mixing (0x3345550)"),
+    (0x36c, "f32", "mix_y", ""),
     (0x37c, "Vec3", "look_pt", "look-at point (0x33462d0)"),
     (0x388, "f32", "mix_w", "blend of the stick speed toward +0x368/+0x36c"),
     (0x38c, "f32", "h_scale", "horizontal speed scale (0x3343200)"),
@@ -175,11 +181,36 @@ FOLLOWMOVER = (0x3d8, [
     (0x398, "u8", "invert_on", "apply the invert settings"),
     (0x399, "u8", "f399", "with stick_mag < 0.07: clear f39a and call vf 0x88"),
     (0x39a, "u8", "f39a", "copy of global 0x14bb50cf8: invert through 0x3489aa0"),
+    (0x3c8, "f32", "mod_time", "max FollowModifier vf 0x60 (+0x168) of the last active frame: fade-out time"),
+    (0x3cc, "f32", "mod_fade", "1 while a modifier is active, then MoveTowards 0 at 1/mod_time; mod_w = mod_fade^1.25"),
 ])
 
-STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER}
-SIZES = {"CameraStickConfig": 0xd0, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
-CTYPES = {"CameraStickConfig": "CameraStickConfig", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
+# View block of the FollowModifier context (0x999ae0 builds two copies: +0x08 working, +0x6c input).
+FOLLOWMODVIEW = (0x64, [
+    (0x00, "Mat3", "basis", "mover basis"),
+    (0x24, "Vec3", "pt", "mover +0x348"),
+    (0x30, "Vec3", "pivot", "mover vf 0xd8 (0x3343c00)"),
+    (0x3c, "f32", "stick_x", ""),
+    (0x40, "f32", "stick_y", ""),
+    (0x44, "f32", "yaw", "current yaw; modifiers write the target yaw"),
+    (0x48, "f32", "tx", "stick turn speed yaw (rad/s)"),
+    (0x4c, "f32", "pitch", "current pitch; modifiers write the target pitch"),
+    (0x50, "f32", "ty", ""),
+    (0x54, "f32", "dt", "dt; modifiers write the time to reach the target"),
+    (0x58, "f32", "pitch_min", ""),
+    (0x5c, "f32", "pitch_max", ""),
+    (0x60, "u8", "flags", "bit 0: keep the turn speed (mover +0x280)"),
+])
+FOLLOWMODCTX = (0xd0, [
+    (0x00, "u64", "camobj", "camera object (game pointer)"),
+    (0x08, "FollowModView", "out", "working copy, read back by 0x999ae0"),
+    (0x6c, "FollowModView", "in", "input copy"),
+])
+
+STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER, "FollowModView": FOLLOWMODVIEW,
+           "FollowModCtx": FOLLOWMODCTX}
+SIZES = {"CameraStickConfig": 0xd0, "FollowModView": 0x64, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
+CTYPES = {"CameraStickConfig": "CameraStickConfig", "FollowModView": "FollowModView", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
           "Vec3": "Vec3", "Mat4": "Mat4"}
 
 

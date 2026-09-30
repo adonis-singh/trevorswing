@@ -3,16 +3,12 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "camutil.h"
 #include "msm2/camera.h"
 
 namespace msm2::camera {
+using namespace detail;
 namespace {
-
-float F(uint32_t b) {
-  float f;
-  std::memcpy(&f, &b, 4);
-  return f;
-}
 
 uint64_t curve_id(const uint8_t* ref) {
   uint64_t id;

@@ -98,6 +98,39 @@ void FollowCameraMover_Integrate(FollowCameraMover& mv, float dt, bool gyro_sett
 // to the camera transform (0x2cf64f0).
 Mat3 FollowCameraMover_Rotation(const FollowCameraMover& mv);
 
+// 0x8a2460: row-vector product a*b, out[i][j] = (a[i].x*b[0][j] + a[i].y*b[1][j]) + a[i].z*b[2][j].
+Mat3 MulMat3(const Mat3& a, const Mat3& b);
+
+// A FollowModifier component of the camera object (Camera2::FollowModifier*), run by 0x999ae0 in ascending
+// priority (+0x48) order. All ported modifiers keep the default vf 0x58 (returns false).
+class FollowModifier {
+ public:
+  virtual ~FollowModifier() = default;
+  // vf 0x50: reads ctx.out (the Follower first copies ctx.in over it), writes the target yaw/pitch and the
+  // time to reach them into ctx.out; true when it drives the camera.
+  virtual bool Update(FollowModCtx& ctx, bool last) = 0;
+  // vf 0x60: fade-out time (+0x168).
+  virtual float FadeTime() const = 0;
+};
+
+// Game values read by 0x999ae0.
+struct FollowModsGame {
+  uint64_t camobj;  // camera object pointer, copied into the context
+  Vec3 pivot;       // mover vf 0xd8 (0x3343c00)
+  uint32_t frame;   // frame counter 0x14c10e708
+  Quat basis_q;     // camera object vf 0xa0, applied by 0x3347190 once per frame
+};
+
+// 0x3347190: once per frame (mv.basis_frame != frame) basis = MulMat3(basis, QuatToMat(q)).
+void FollowCameraMover_UpdateBasis(FollowCameraMover& mv, uint32_t frame, const Quat& q);
+// The context view 0x999ae0 builds from the mover (flags 0).
+FollowModView FollowCameraMover_ModView(const FollowCameraMover& mv, const Vec3& pivot, float tx, float ty, float dt);
+// vf 0xe8 0x999ae0: runs the modifiers (mods[0..n), sorted) on a context built from the mover; when one is
+// active, mod_vx/mod_vy = wrapped (target - current) / time and mod_w = 1, else mod_w fades as
+// powf(MoveTowards(mod_fade, 0, 1/mod_time, dt), 1.25) while the stick is held, 0 otherwise.
+void FollowCameraMover_Modifiers(FollowCameraMover& mv, float tx, float ty, float dt, const FollowModsGame& g,
+                                 FollowModifier* const* mods, int n);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }

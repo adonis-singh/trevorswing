@@ -151,6 +151,7 @@ hook mover_cfg_src 334322b
 # turns their target yaw/pitch into mod_vx/mod_vy/mod_w). fc = frame counter, t = game time.
 hook mover_mods 999ae0
   pre  regs
+  pre  dt rsp+0x28 4
   pre  mv rcx 0x3d8
   pre  fc img+0xc10e708 4
   pre  t img+0xc10e6e0 8
