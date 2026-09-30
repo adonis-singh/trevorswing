@@ -8,13 +8,20 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
 
 ## Handoff
 
-- port-abilities (2026-09-30 21:50):
-  - Swing corner ported, not yet verified: `port/abilities/swing_corner.cpp` (OnEnter 0x1384bb0, update
-    0x1385fa0 with speed 0x1385d50, target speed 0x1385530, motion 0x1386420, CheckTransitions 0x1384e80,
-    world matrix 0x3967b0, JumpData_SetDirection 0x12ded50), header `abilities_swing_corner.h`, test
-    `tests/abilities/swing_corner_test.cpp` (`abilities_swing_corner`), spec
-    `harness/hook/specs/testset/abilities_swing_corner.spec` (not committed until a dev session passes, so
-    the test-set loop does not re-record for a wrong spec).
+- port-abilities (2026-09-30 22:30):
+  - Verified on dev sessions (0 mismatches, see the 22:15 entry): swing corner (`swing_corner.cpp`),
+    slingshot (`slingshot.cpp`), charge jump update/ready (`charge_jump.cpp`). Their test-set specs and
+    session `harness/testset/abilities_ground.json` are committed.
+  - Dive (`dive.cpp`, `abilities_dive.h`, test `abilities_dive`, spec `abilities_dive.spec`, committed as
+    WIP in 1ce84b3): player dive vf45 0x12d3750 + vf19 0x12d3290, TransitionAirDive 0x111c4e0, AirDive
+    OnEnter 0x12bd2e0 / CheckTransitions 0x12bd530. Not yet run on a recording: dev session `dive1`
+    (hitches pad + `re/specs/abilities/input_probe.spec`, which checks the input-query model in
+    `tests/abilities/input_model.h` against the hooked 0x1056720/0x1056430/0x1056290) was queued at 22:25.
+  - Next: run `abilities_dive` on `dev/port-abilities-dive1`; then TransitionSwingCorner 0x111a870
+    (disassembly in `data/scratch/port-abilities/111a870.s`, 5-ray fan via 0x2c00950), charged-jump launch
+    (TransitionGroundJump 0x110f620), pole swing entry (`ground_entry.spec` recording), web-wings doc
+    (decompiles in `data/re/decomp/14*.c`; +0x508 = HeroWingsuitConfig, +0x510 = WingsuitSetupConfig,
+    field map `data/scratch/port-abilities/wingsuit_fields.txt`).
   - Dev recording: `python3 tests/abilities/devrec.py record <name> <pad> <spec>... [--save S] [--video]`
     waits in the MSM2 lock queue, records `data/recordings/dev/port-abilities-<name>`, stops the game and
     unlocks. Run it as a background tool command (a `&` job dies with its shell). Pads:
@@ -24,9 +31,6 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
     abilities_swing_corner data/recordings <list file>`.
   - Lock: if `data/locks/msm2/owner` says port-abilities and no game runs, the run was interrupted:
     `MSM2_OWNER=port-abilities python3 harness/msm2.py stop; ... unlock`.
-  - Next: run the test on `dev/port-abilities-explore1`, fix, commit the spec + a test-set session
-    `harness/testset/abilities_corner.json`; then slingshot, charge jump, dive; pole-swing requester from
-    `ge_request_state`; web-wings decompile.
 - re-traversal: static pass complete 2026-09-30 19:55 (first commit 19:22).
 - Done: 14 ability docs in `docs/re/abilities/` (index with per-ability table: `README.md`), 11 recorder
   specs in `re/specs/abilities/` (merge cleanly with the test-set specs: 156 hooks), names appended to
