@@ -120,6 +120,13 @@ HeroStateSwingLocal fields (this = `rcx`), sizes in bytes:
 | +0x5f8 | 4 | blend weight used after physics | medium |
 | +0x634 | 4 | value sent as message field 0x5becae87 | medium |
 | +0x698 | 4 | swing mode/sub-state | low |
+| +0x618 | 4 | release angle in degrees (written by ComputeRelease 0x1338830) | medium |
+| +0x624 | 4 | release jump gravity | medium |
+| +0x628 | 12 | release velocity handed to HeroStateSwingJump | medium |
+| +0x60c, +0x610 | 4 each | release blend times | medium |
+
+Release: hook `0x111a4b0 TransitionSwingJump(tm, Vec3* vel /*rdx*/, ReleaseData* /*r8*/, ...)` and
+dump `@rdx 12` pre; it runs once per release.
 
 Suggested spec (harness format):
 
