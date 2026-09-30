@@ -3,9 +3,10 @@
 read(path) -> {anim_hash: {"frames": N, "duration": s, "tracks": {(bone_id, track): (N, C) float array}}}
   Rotation tracks (track 1, 6) come back as xyzw quaternions (C = 4), vectors (tracks 0, 5, 7) as C = 3.
 write(path, clips) with clips = [(name, {"fps": f, "rot": {bone_id: (N, 4) xyzw}, "pos": {bone_id: (N, 3)}})]
-  One animation per clip, named "<name>_anim"; RawFloat channels; rotations stored as three components plus
-  CachedQuaternion1 rebuilding the component that stays farthest from zero over the clip (made positive).
-Sequences hold SEQ_LIMIT + 1 frames and overlap by one frame, as in Rockstar's clips.
+  One animation per clip, named "<name>_anim"; RawFloat channels; rotations stored as x, y, z plus
+  CachedQuaternion1 rebuilding w (QuatIndex 3), each frame's quaternion flipped to w >= 0.
+Sequences hold SEQ_LIMIT + 1 frames and overlap by one frame, and BoneIds are sorted by (track, bone id), as in
+Rockstar's clips.
 """
 import xml.etree.ElementTree as ET
 
@@ -101,16 +102,16 @@ def _raw(values):
 
 
 def _quat_channels(q):
-    k = int(np.argmax(np.abs(q).min(0)))
-    q = q * np.sign(q[:, k:k + 1])
-    rest = [i for i in range(4) if i != k]
-    return "".join(_raw(q[:, i]) for i in rest) + f'<Item><Type value="CachedQuaternion1" /><QuatIndex value="{k}" /></Item>'
+    q = np.where(q[:, 3:4] < 0, -q, q)
+    return "".join(_raw(q[:, i]) for i in range(3)) + '<Item><Type value="CachedQuaternion1" /><QuatIndex value="3" /></Item>'
 
 
 def write(path, clips):
     clip_items, anim_items = [], []
     for name, data in clips:
-        tracks = [(b, 1, q) for b, q in data["rot"].items()] + [(b, 0, p) for b, p in data["pos"].items()]
+        # the game only finds tracks when BoneIds are sorted by (track, bone id), as in Rockstar's clips
+        tracks = sorted([(b, 1, q) for b, q in data["rot"].items()] + [(b, 0, p) for b, p in data["pos"].items()],
+                        key=lambda x: (x[1], x[0]))
         n = len(tracks[0][2])
         dur = (n - 1) / data["fps"]
         clip_items.append(
