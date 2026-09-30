@@ -68,6 +68,25 @@ hook zip_exitvel 1395cd0
   post fallg  @r9 4
   post lockout [@rsp+0x28] 4
   post ttp    [@rsp+0x38] 4
+# Launch solver (actor, Vec3* outVel, float* outRiseG, float* outFallG, float* outLockout [rsp+0x28],
+# float* outTTP [rsp+0x30], Params* [rsp+0x38], float w [rsp+0x40], bool super [rsp+0x48]); callers: web-zip
+# CheckTransitions with +0x30d and the slingshot launch. comps: the actor's component table (1024 slots of
+# {ClassInfo*, component}, linear probing from (ClassInfo >> 4) & (n - 1)), n = [actor+0x88].
+hook zip_launchvel 1396590
+  pre  regs
+  pre  args   rsp+0x28 0x28
+  pre  dir    [[rsp+0x38]+0x10] 12
+  pre  ncomp  rcx+0x88 2
+  pre  comps  [rcx+0x80] 0x4000
+  post vel    @rdx 12
+  post riseg  @r8 4
+  post fallg  @r9 4
+  post lockout [@rsp+0x28] 4
+  post ttp    [@rsp+0x30] 4
+# HeroSlingshotConfig getter (HeroConfigManager) -> config.
+hook zip_slingcfg 107dc30
+  post regs
+  post cfg    rax 0x200
 # The four WebZipSetupConfig getters, only called from WebZipExitVelocity.
 hook zip_cfg_340 107d340
   post regs

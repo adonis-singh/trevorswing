@@ -10,6 +10,15 @@ float F(uint32_t b) { return __builtin_bit_cast(float, b); }
 float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
 bool ne_zf(float a, float b) { return a < b || a > b; }  // ucomiss + je taken when equal or unordered
 
+// Robust XZ length, max order max(|z|, |x|), sum z'^2 + x'^2.
+float HLen(float x, float z) {
+  const float m = fmax_sse(fabs_bits(z), fabs_bits(x));
+  const float inv = 1.0f / m;
+  const float zs = z * inv, xs = inv * x;
+  const float r = sqrt_ss(zs * zs + xs * xs) * m;
+  return 0.0f < m ? r : 0.0f;
+}
+
 }  // namespace
 
 ExitResult ExitVelocity(const WebZipSetupConfig& c, const ExitParams& p, const Vec3& dirIn, const Vec3& pos,
@@ -180,6 +189,39 @@ ExitResult ExitVelocity(const WebZipSetupConfig& c, const ExitParams& p, const V
     }
   }
   return out;
+}
+
+ExitResult LaunchVelocity(const SlingshotData& a, const SlingshotData& b, float w, const Vec3& dir) {
+  auto lerp = [w](float x, float y) { return (y - x) * w + x; };
+  const float dh = b.jump_height - a.jump_height;
+  const float ttp_level = lerp(a.ttp_level, b.ttp_level);
+  const float ttp_up = lerp(a.ttp_up, b.ttp_level);
+  const float ttp_down = lerp(a.ttp_down, b.ttp_down);
+  const float speed_level = lerp(a.speed_level, b.speed_level);
+  const float speed_up = lerp(a.speed_up, b.speed_up);
+  const float speed_down = lerp(a.speed_down, b.speed_down);
+  Vec3 d = dir;
+  float pitch = Atan2(d.y, HLen(d.x, d.z)) * F(0xc2652ee0);
+  if (pitch > 0.0f && pitch < 10.0f) {
+    d = Norm(Vec3{d.x, 0.0f, d.z});
+    pitch = Atan2(d.y, HLen(d.x, d.z)) * F(0xc2652ee0);
+  }
+  const float k = crt_sinf(fabs_bits(pitch * F(0x3c8efa35)));
+  const bool down = pitch > 0.0f;
+  const float T = ((down ? ttp_down : ttp_up) - ttp_level) * k + ttp_level;
+  const float speed = ((down ? speed_down : speed_up) - speed_level) * k + speed_level;
+  ExitResult r{};
+  r.vel.x = speed * d.x;
+  r.vel.z = d.z * speed;
+  const float inv = 1.0f / T;
+  const float h = (((w + w) * dh + a.jump_height) + a.jump_height) * inv;
+  r.vel.y = d.y * speed + h;
+  r.rise_gravity = inv * (down ? h : r.vel.y);
+  r.fall_gravity = 22.0f;
+  r.lockout = 1.0f;
+  r.ttp = T;
+  r.lockout_set = true;
+  return r;
 }
 
 }  // namespace msm2::zip

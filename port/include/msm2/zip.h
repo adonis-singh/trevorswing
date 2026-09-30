@@ -166,6 +166,23 @@ struct ExitResult {
 ExitResult ExitVelocity(const WebZipSetupConfig& c, const ExitParams& p, const Vec3& dir, const Vec3& hero_pos,
                         const Vec3& hvel);
 
+// HeroSlingshotData (reflection, 0x28): the launch parameters at one charge level.
+struct SlingshotData {
+  uint8_t hdr[8];
+  float jump_height;           // +0x08
+  float ttp_level, ttp_up, ttp_down;        // +0x0c
+  float speed_level, speed_up, speed_down;  // +0x18
+  uint8_t pad24[4];
+};
+static_assert(offsetof(SlingshotData, jump_height) == 8 && offsetof(SlingshotData, speed_down) == 0x20 &&
+              sizeof(SlingshotData) == 0x28);
+// 0x1396590, the launch solver shared with the slingshot (used by CheckTransitions when +0x30d): blends
+// `zero` towards `full` by w (HeroSlingshotConfig +0x40 / +0x68, or +0x90 with TraversalChargeBoostPerk; the
+// super setup +0x108.. when `super`), flattens dir when it points 0..10 deg down, then time to peak and speed
+// from level towards up/down by sinf(|pitch|). The time-to-peak-up blend target is full.ttp_level, as in the
+// original. fall gravity 22, lockout 1.
+ExitResult LaunchVelocity(const SlingshotData& zero, const SlingshotData& full, float w, const Vec3& dir);
+
 // ---- driver state (HeroStateWebZipLocal, 0x318) --------------------------------------------------------
 
 struct WebZipDrv {

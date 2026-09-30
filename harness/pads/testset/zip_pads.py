@@ -4,7 +4,8 @@ Uses the Pad helper of make_pads.py. Run this file to regenerate.
 
 zip_wall: the low_swings prefix (identical inputs up to frame 1588, where low_swings has Miles idle in a wall
 crawl from frame 1551), then the low_swings camera turn away from the wall, then aim (LT held) + A: the web
-zip from a wall with targeting +0x246 (kAimMode held while perched / on a wall).
+zip from a wall with targeting +0x246 (kAimMode held while perched / on a wall). Then three slingshots from
+the street (the launch solver 0x1396590 shared with the web zip).
 """
 from make_pads import F, Pad
 
@@ -27,6 +28,8 @@ def zip_wall():
     p.hold(40).hold(72, rx=F).hold(10)
     p.hold(20, lt=255).hold(8, "A", lt=255).hold(40, lt=255)
     p.hold(240)
+    for _ in range(3):  # slingshot on the ground (LT + A held, release): the launch solver 0x1396590
+        p.hold(90, "A", lt=255).hold(150)
     p.write("zip_wall")
 
 
