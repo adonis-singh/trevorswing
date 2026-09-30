@@ -115,7 +115,7 @@
   the union): PASS, exit 0. 19 hooks, 4304684 calls, 19675226 checks, 0 mismatches; m_ease called in 6
   sessions (4404 calls), the other hooks in all 18. Output `data/math/math_rec_testset18.txt`. PENDING row
   set to verified.
-- 02:05 engine-math-region functions that other ports implemented locally, added to math.h with PE-oracle
+- 01:50 engine-math-region functions that other ports implemented locally, added to math.h with PE-oracle
   tests: `AngleProfileStep` 0x3112b60, `AngleSpringStep` 0x3113380 (camera has copies), `AngleBetweenXZ`
   0x3127540 (state `AngleXZ`), `RotateInverse` 0x3129720 (abilities `RotateInv`). Names `AngleXZ` and
   `RotateInv` in msm2 made the state and abilities calls ambiguous (`using namespace msm2`), hence the new
