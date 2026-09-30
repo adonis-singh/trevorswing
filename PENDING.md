@@ -106,3 +106,24 @@ A row's status must match the evidence in `docs/`.
 | 6. Police/wanted, weather cycle, day-night, ambient audio | not started | |
 | MSM2 traversal hosted in engine (unchanged port) | not started | |
 | Exit: side-by-side video of same scripted session, real GTA vs engine | not started | |
+
+## Active workstreams (2026-09-30 19:40)
+
+Logs with handoff sections in `docs/log/<name>.md`; ownership details in each agent's brief.
+
+| Workstream | Owns | Game lock used |
+|---|---|---|
+| math | `port/math`, `port/include/msm2/math.h`, `tests/math` | msm2 (short) |
+| port-swing | `port/swing`, `tests/swing` | msm2 (dev recordings) |
+| port-state | `port/state`, `tests/state` | msm2 |
+| port-attach | `port/attach`, `tests/attach` | msm2 |
+| port-zip | `port/zip`, `tests/zip` | msm2 |
+| port-launch | `port/launch`, `tests/launch` | msm2 |
+| port-camera | `port/camera`, `tests/camera` | msm2 |
+| msm2-harness | `harness/`, `tests/testset.txt` (test set, video, side-by-side) | msm2 |
+| gta | `gta/plugin`, `gta/harness`, `docs/cross-game.md` | gta5 |
+| anim | `anim/`, `gta/ycdtool` | gta5 |
+| volumes | `volumes/` | none |
+| re-traversal | `docs/re/abilities/` | none |
+| engine-world | `engine/`, `docs/engine/` | none |
+| gta-re | `gta-re/`, `docs/re-gta/` | gta5 |

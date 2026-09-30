@@ -64,3 +64,16 @@ Evidence from the workstream logs (`docs/log/*.md`), reviewed by the lead:
   stopped and the MSM2 lock released. Agents now keep a handoff section in their logs.
 - GOAL.md revised: end state is a standalone engine (Phase 2); Phase 1 step 3 (port + differential tests)
   is the current priority. `PENDING.md` rewritten to cover both phases.
+
+## 2026-09-30 19:40 — Second wave: 14 parallel workstreams
+
+- Step 3 porting started in parallel: math (engine math + Wine ucrtbase CRT, oracle-execution sweeps),
+  port-swing (UpdateMotion/Physics), port-state (state machine, release, swing jump, ground→swing entry),
+  port-attach (SwingPointHunter, flag semantics), port-zip, port-launch, port-camera.
+- msm2-harness finishes the 9-session test set, re-records it when porters add specs, adds video capture
+  and a side-by-side tool. gta integrates the port library into the plugin (mingw), host adapter and mode
+  switch, cross-game table. anim proves the ycd route and retargets clips. volumes finishes v1.
+  re-traversal locates the full traversal set (step 7). Phase 2 started: engine-world (importer + first
+  Vulkan renders), gta-re (GTA static analysis, oracle recorder, locomotion).
+- `docs/AGENT_BRIEF.md` now has game locks, porting/test conventions, oracle execution of pure functions,
+  and handoff rules. Table of workstreams in `PENDING.md`.
