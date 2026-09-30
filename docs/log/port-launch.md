@@ -17,13 +17,18 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   17171; launch-5 (test set pad, committed testset specs) velocity 78 / motion 1440 / flight 1257 / tm
   14938 / enter 114702 (3 OnEnter, 483 entity matrix updates).
 - Next: when a test set with the current launch.spec lands, `ctest --test-dir build -R launch_`.
-- Selection (00:00): resolve 0x10c4190 + 0x14582a0 ported (`port/launch/select.cpp`,
-  `launch_select.h`, test `tests/launch/select_test.cpp`); hooks in `data/tmp/select.spec`, not yet in
-  the testset spec. Recording dev/launch-6 (`data/tmp/rec_launch6.sh`) to verify; once it passes, move
-  the hooks into `harness/hook/specs/testset/launch.spec` (check the call rate first: 0xfc0-byte dumps).
-  Gather 0x10bfbd0 and issue 0x10c0f70 (about 3300 + 750 asm lines) are mapped in pointlaunch.md
-  section 6, not ported.
-- Lock: dev/launch-6 queued behind the test-set loop.
+- Selection (00:45): resolve 0x10c4190 + 0x14582a0 ported (`port/launch/select.cpp`,
+  `launch_select.h`, test `launch_select`): dev/launch-6 9442378 checks, 0 mismatches (9308 calls, 3469
+  that resolve, 4666 candidates, 898 targets). Hooks are in the testset launch.spec
+  (`max_calls_per_frame 1`: the resolving call is always the first of its frame). Gather 0x10bfbd0 and
+  issue 0x10c0f70 (about 3300 + 750 asm lines) are mapped in pointlaunch.md section 6, not ported.
+- ZipSpeedSetup +0x4fc path 0x139f5f0 ported (`ZipSpeedSetupAlt`), hook `pl_zipvel`; hit once in
+  testset.new/low_swings (recorded without the hook, so launch_flight aborts there). dev/launch-7
+  (low_swings pad, `data/tmp/rec_launch7.sh`) is recording to verify it.
+- Test set run of 00:00 (testset.new, 11 sessions so far): point_launch velocity 104 / motion 2112 /
+  flight 1572 / tm 15316; peter_zip_wings velocity 26 / motion 84 / flight 101 / tm 17446; low_swings
+  velocity 26 / motion 114 / tm 22380 (flight: see above); hitches tm 13120; all 0 mismatches.
+- Lock: dev/launch-7 queued.
 - Harness issue: `msm2.py start` asserts the tmux pane process is gamescope right after `tmux new-session`
   (fails: "pane pid N is tmux: server"). I record through `data/tmp/record_wait.py` (retries 5 s).
   Owner: msm2-harness.
@@ -111,3 +116,7 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   0x13abe50 call separately. First run: 9 mismatches (the sound condition had the LedgePath bit 15 test
   inverted); fixed: launch-5 114702 checks, 0 mismatches. Mutation: skipping the target inverse gives
   1458 mismatches. `tm_trigger` is now in the test set spec, filtered to the TM's call.
+- 00:45 Perch targeting resolve ported and verified on dev/launch-6 (launch_select 9442378 checks, 0
+  mismatches; mutations: score factor 0.25 -> 0.26 gives 38, ties to the later record 246). First run had
+  25761 mismatches: Coll_GetResult releases the handle (0xffff). ZipSpeedSetupAlt 0x139f5f0 ported; the
+  velocity test no longer reads the momentum array of sets without entries (low_swings abort).

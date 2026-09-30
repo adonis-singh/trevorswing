@@ -295,7 +295,12 @@ frame issues collision sweeps, the next resolves them:
   copies up to 8 records out of the list (0x14582a0, 152), scales each record's score `+0x118` by
   `(0.75 + 0.25 * s * sqrt(s))`, s = Sat((dXZ - 2) * 0.5) with dXZ the XZ distance from the sweep hit
   (Coll_GetResult 0x2beea10, CollResult_HitPosition 0x2bf1a40) to the record `+0xc4`, and copies the
-  best record (score > -1e30) to `T+0x68`, `T+0x18b = T+0xfb9 =` found; then 0x10c5520 (190), clears
+  best record (score > -1e30, ties keep the earlier) to `T+0x68`, `T+0x18b = T+0xfb9 =` found. Coll_GetResult
+  (0x2beea10 -> 0x2bf3110) always writes 0xffff to the caller's handle (the query is released), so the
+  swept records and the copied `+0x54` end with 0xffff handles. 0x14582a0 per sweep, for ready sweeps only:
+  flag 8: fail on hit kind (0x2bf1920) 0x40; no result: fail with flag 4; else unless flag 4, a hit on
+  another entity (0x2bf1720 index/serial != record `+0x9c`) sets flag 2 and `+0x127` and fails without flag
+  1. Records with no ready sweep or a failure are dropped; kept ones get `+0x128 = 1`. Then 0x10c5520 (190), clears
   `T+0x1e8..+0xdc7` and `T+0xdc8`. 0x10c0f10 = resolve + `T+0x18b ? T+0x68 : null`.
 Gather 0x10bfbd0 in detail:
 1. `[T+0xf28]+0x1fc`, or `+0x1fd` and `+0x1fe`: `T+0x18b = 0`, return (targeting off).
