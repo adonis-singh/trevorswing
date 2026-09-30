@@ -50,7 +50,7 @@ class Pad:
 
 def swing_hang():
     p = Pad("Swing with the stick released until the hero hangs at the bottom, then swing on and repeat.")
-    p.off_roof().hold(60, ly=F)
+    p.off_roof().dive(60).hold(20, ly=F)
     for _ in range(2):
         p.swing(30).swing(3600, ly=0).swing(120).swing_jump().hold(60, ly=F)
     p.write("swing_hang")
