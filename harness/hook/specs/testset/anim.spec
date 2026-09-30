@@ -75,6 +75,17 @@ hook anim_chestoff 1461840
   pre  regs
   pre  ret    rsp 8
   pre  m      rdx 64
+# Web-zip animation driver 0x139caf0(proc, phase edx), vf35 of HeroStateZipTo{PointLaunch,Ground,Wall,WallCrack}
+# (target = proc+0x1f4) and ZipToVent (target = proc+0x540). Writes graph variables only.
+hook anim_zip_vars 139caf0
+  pre  regs
+  pre  proc   rcx 0x580
+  pre  actor  [[rcx+0x10]] 64
+  post regs
+# HeroStateAirDive Direction_Pitch from the velocity (pure)
+hook anim_dive_pitch 12d2800
+  pre  vel    rcx 12
+  post regs
 hook anim_swing_web 132ee00
   pre  regs
   pre  proc   rcx 0x2f0
@@ -88,7 +99,7 @@ hook anim_swing_web 132ee00
 # out-of-range API call).
 # SetVariable(graph, hash edx, float xmm2)
 hook anim_setvar 28cebc0
-  callers 1328000-1330000
+  callers 1328000-1330000 139caf0-139cf48
   pre  ret    rsp 8
   pre  regs
 # variable table write (graph+0x70, &value, hash r8d, type r9b); inlined SetVariable in 0x132d7d0 calls it directly
