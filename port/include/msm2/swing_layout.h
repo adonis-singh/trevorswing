@@ -266,14 +266,18 @@ struct SwingDriver {  // 0x730 bytes, Hero::HeroStateSwingLocal (vtable 0x545b29
   float mode3_timer;  // +0x69c
   float pull_back;  // +0x6a0 pull-back damping
   uint8_t facing_mode;  // +0x6a4
-  uint8_t pad_6a5[0x7b];
+  uint8_t pad_6a5[0x67];
+  uint32_t stick_obj;  // +0x70c handle of an object that redirects the stick (0x29bd7b0, 0x145d140)
+  uint8_t pad_710[0x10];
   float up_grav_scale;  // +0x720 upswing gravity scale
   uint8_t pad_724[0x1];
   uint8_t first_step;  // +0x725 first sub-step flag
   uint8_t impact_sent;  // +0x726
   uint8_t pad_727[0x3];
   uint8_t far_below;  // +0x72a hero far below the ground under A
-  uint8_t pad_72b[0x5];
+  uint8_t pad_72b[0x1];
+  uint8_t stick_turn;  // +0x72c stick turned relative to the camera (0x1457950) until the stick drops
+  uint8_t pad_72d[0x3];
 };
 #pragma pack(pop)
 
@@ -470,10 +474,12 @@ static_assert(offsetof(SwingDriver, mode) == 0x698);
 static_assert(offsetof(SwingDriver, mode3_timer) == 0x69c);
 static_assert(offsetof(SwingDriver, pull_back) == 0x6a0);
 static_assert(offsetof(SwingDriver, facing_mode) == 0x6a4);
+static_assert(offsetof(SwingDriver, stick_obj) == 0x70c);
 static_assert(offsetof(SwingDriver, up_grav_scale) == 0x720);
 static_assert(offsetof(SwingDriver, first_step) == 0x725);
 static_assert(offsetof(SwingDriver, impact_sent) == 0x726);
 static_assert(offsetof(SwingDriver, far_below) == 0x72a);
+static_assert(offsetof(SwingDriver, stick_turn) == 0x72c);
 static_assert(sizeof(SwingDriver) == 0x730);
 
 }  // namespace msm2

@@ -105,10 +105,12 @@ DRIVER = ("SwingDriver", 0x730, "Hero::HeroStateSwingLocal (vtable 0x545b290)", 
     (0x69c, "f32", "mode3_timer", ""),
     (0x6a0, "f32", "pull_back", "pull-back damping"),
     (0x6a4, "u8", "facing_mode", ""),
+    (0x70c, "u32", "stick_obj", "handle of an object that redirects the stick (0x29bd7b0, 0x145d140)"),
     (0x720, "f32", "up_grav_scale", "upswing gravity scale"),
     (0x725, "u8", "first_step", "first sub-step flag"),
     (0x726, "u8", "impact_sent", ""),
     (0x72a, "u8", "far_below", "hero far below the ground under A"),
+    (0x72c, "u8", "stick_turn", "stick turned relative to the camera (0x1457950) until the stick drops"),
 ])
 
 # Tuning blocks inside HeroTraversalTracker (docs/re/config.md). Each starts with an 8-byte vtable.
