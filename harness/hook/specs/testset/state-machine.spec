@@ -1886,3 +1886,25 @@ hook fd_1089220 1089220
   pre  ret    rsp 8
   pre  regs
   post regs
+# HeroStateFall processor activation: HeroStateJump vf10 0x12dc8b0 with HeroStateJumpBase vf10 0x12dfad0 and
+# HeroState_InitProcessor 0x119deb0 (port-state-fproc).
+hook HeroStateJump_vf10 12dc8b0
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+  post mover  [[@rcx+0xf0]+0xf8] 0x780
+hook GetHeroPointerCache f230a0
+  callers 119deb0-119df3b
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+  post mover  [rax+0xf8] 0x780
+hook fn_29b9ef0 29b9ef0
+  callers 119deb0-119df3b
+  pre  ret    rsp 8
+  pre  regs
+  pre  desc   rdx 0x30
+hook macro_set f1b350
+  callers 12dfad0-12dfb12
+  pre  ret    rsp 8
+  pre  regs
