@@ -14,24 +14,6 @@ const Vec3& P0(const SwingDriver& d) { return reinterpret_cast<const Vec3&>(d.ac
 // ucomiss followed by jne: unordered compares as equal.
 bool eq_zf(float a, float b) { return !(a < b || a > b); }
 
-// Inline robust length with m = vmaxss(vmaxss(|y|, |z|), |x|) (Len 0x4c1700 has vmaxss(vmaxss(|z|, |y|), |x|)).
-float LenYZX(const Vec3& v) {
-  float m = fmax_sse(fmax_sse(fabs_bits(v.y), fabs_bits(v.z)), fabs_bits(v.x));
-  float s = 1.0f / m;
-  float y = s * v.y, z = v.z * s, x = v.x * s;
-  float r = sqrt_ss((y * y + x * x) + z * z) * m;
-  return 0.0f < m ? r : 0.0f;
-}
-
-// Inline (x,z) robust length with m = vmaxss(|z|, |x|) (Len2 has vmaxss(|x|, |z|)).
-float Len2ZX(const Vec3& v) {
-  float m = fmax_sse(fabs_bits(v.z), fabs_bits(v.x));
-  float s = 1.0f / m;
-  float x = s * v.x, z = s * v.z;
-  float r = sqrt_ss(x * x + z * z) * m;
-  return 0.0f < m ? r : 0.0f;
-}
-
 // 0x1466c30 on the SwingCollider: number of steps k = 1..4 with s(0) >= 2k, at most 3.
 int ColliderCount(float s0) {
   int n = 0;
@@ -63,19 +45,19 @@ Vec3 Swing_EngageBoost(SwingDriver& d, SwingEnv& e, const Vec3& V, const Vec3& T
 }
 
 Vec3 Swing_SteerToTangent(SwingDriver& d, const Vec3& V, const Vec3& T, const Vec3& A, float h) {
-  float k = Sat((LenYZX(V) - 4.0f) * 0.25f);
+  float k = Sat((float(Len_MaxYZX(V)) - 4.0f) * 0.25f);
   if (k < 0.0001f || 0.0001f > d.engage) {
     d.steer_timer = 0.0f;
     return V;
   }
-  float hs = Len2ZX(V);
+  float hs = float(LenXZ_MaxZX(V.x, V.z));
   float kh = Sat((hs - 25.0f) * 0.04f);
   d.steer_timer = (kh * 0.75f + 1.0f) * h + d.steer_timer;
   float kd = Sat((Dist(A, P0(d)) - 24.0f) * 0.083333336f);
   float f4 = (1.0f - kh) * kd;
   Vec3 Tn = Norm(T);
   float s = Len(V);
-  float kp = Sat((fabs_bits(Atan2(Tn.y, Len2ZX(Tn)) * -57.295776f) - 35.0f) * 0.04f);
+  float kp = Sat((fabs_bits(Atan2(Tn.y, float(LenXZ_MaxZX(Tn.x, Tn.z))) * -57.295776f) - 35.0f) * 0.04f);
   float f3 = 1.0f - kp;
   float g3 = (1.0f - f4 * 0.39999998f) - (f3 * 0.19999999f - (f3 * f4) * 0.07999999f);
   float fwd = (A.z - P0(d).z) * V.z + (A.x - P0(d).x) * V.x;
@@ -94,11 +76,7 @@ Vec3 Swing_SteerToTangent(SwingDriver& d, const Vec3& V, const Vec3& T, const Ve
   float sp = (((Rn.x * V.x + Rn.y * V.y) + Rn.z * V.z) - s) * w + s;
   Vec3 out = SetLen(R, sp);
   if (d.mode == 0 && out.y > 0.0f && ahead) {
-    float m = fmax_sse(fmax_sse(fabs_bits(out.z), 0.0f), fabs_bits(out.x));
-    float r = 1.0f / m;
-    float z = r * out.z, x = r * out.x;
-    float l = sqrt_ss(z * z + x * x) * m;
-    float L = fmin_sse(0.0f < m ? l : 0.0f, hs);
+    float L = fmin_sse(float(LenXZ_MaxZ0X(out.x, out.z)), hs);
     float q = out.x * out.x + out.z * out.z;
     float sc = L / sqrt_ss(q);
     bool tiny = q < 1e-15f;
@@ -177,14 +155,7 @@ void Swing_Steering(SwingDriver& d, SwingEnv& e, Vec3& V, const Vec3& P, float h
     t = d.steer_enable;
   }
   Vec3 S = SlerpDir(d.steer_base, d.stick_dir, t);
-  Vec3 Vh = {V.x, 0.0f, V.z};
-  float m = fmax_sse(fmax_sse(fabs_bits(V.z), 0.0f), fabs_bits(V.x));
-  if (m > 0.0f) {
-    float r = 1.0f / m;
-    float z = r * V.z, x = r * V.x;
-    float k = 1.0f / sqrt_ss(z * z + x * x);
-    Vh = {k * x, 0.0f, k * z};
-  }
+  const Vec3 Vh = Swing_NormXZ(V.x, V.z);
   if (d.loop != 0 && !(S.z * Vh.z + S.x * Vh.x >= 0.0f)) S = -S;
   bool right = S.x * Vh.z - S.z * Vh.x > 0.0f;
   if (!(0.99f >= d.steer_enable) && !(Vh.z * d.stick_dir.z + Vh.x * d.stick_dir.x >= -0.707f) && d.loop == 0)

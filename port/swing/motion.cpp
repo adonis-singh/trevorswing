@@ -176,11 +176,7 @@ void AnimState(SwingDriver& d, SwingMotionEnv& e, SwingMotionWorld& w) {
     }
   }
 
-  float dx = P.x - Aw.x, dz = P.z - Aw.z;
-  float m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
-  float inv = 1.0f / m;
-  float sx = inv * dx, sz = inv * dz;
-  float hd = 0.0f < m ? sqrt_ss(sz * sz + sx * sx) * m : 0.0f;
+  const float hd = float(LenXZ_MaxZX(P.x - Aw.x, P.z - Aw.z));
   if (!(fabs_bits(90.0f - sa.arc) >= 5.0f) && !(Len(d.vel) >= 3.0f) && !(hd >= 3.0f) &&
       StateAge(d.facing_mode, e, w) > 0.5f) {
     SetState(d.facing_mode, 2, e, w);

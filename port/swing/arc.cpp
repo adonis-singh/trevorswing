@@ -16,14 +16,8 @@ SwingArc Swing_ArcAngles(const Vec3& pivot, const Vec3& pos, const Vec3& vel, bo
   float tilt = NegElev(ax) * 57.295776f;
   r.tilt = keepSign ? tilt : fabs_bits(tilt);
 
-  float hx = ax.z, hz = -ax.x;
-  float m = fmax_sse(fmax_sse(fabs_bits(hz), 0.0f), fabs_bits(hx));
-  if (m > 0.0f) {
-    float s = 1.0f / m;
-    float a = s * hz, b = s * hx;
-    float k = 1.0f / sqrt_ss(a * a + b * b);
-    hx = k * b, hz = k * a;
-  }
+  const XZ hn = NormXZ_MaxZ0X(ax.z, -ax.x);
+  float hx = float(hn.x), hz = float(hn.z);
   Vec3 h = {hx, 0.0f, hz};
   Vec3 u = Norm({hz * ax.y, hx * ax.z - hz * ax.x, -(hx * ax.y)});
   Mat3 F = BasisFromDir(h, u);

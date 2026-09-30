@@ -48,14 +48,8 @@ Vec3 Swing_TangentVel(const SwingDriver& d, const SwingEnv& e, const Vec3& V, co
   Vec3 dn = Norm(draw);
   Vec3 vn = Norm(V);
 
-  float px = dn.z, pz = -dn.x;
-  float m = fmax_sse(fmax_sse(fabs_bits(pz), 0.0f), fabs_bits(px));
-  if (m > 0.0f) {
-    float s = 1.0f / m;
-    float a = s * pz, b = s * px;
-    float k = 1.0f / sqrt_ss(a * a + b * b);
-    px = k * b, pz = k * a;
-  }
+  const XZ p = NormXZ_MaxZ0X(dn.z, -dn.x);
+  float px = float(p.x), pz = float(p.z);
 
   float len = Len(V);
   float dv = (V.y * dn.y + V.x * dn.x) + dn.z * V.z;
@@ -63,10 +57,7 @@ Vec3 Swing_TangentVel(const SwingDriver& d, const SwingEnv& e, const Vec3& V, co
   float dp = vt.x * px + vt.z * pz;
   float prx = dp * px, prz = pz * dp;
   Vec3 r = {vt.x - prx, vt.y, vt.z - prz};
-  float mp = fmax_sse(fmax_sse(fabs_bits(prz), 0.0f), fabs_bits(prx));
-  float sp = 1.0f / mp;
-  float zs = sp * prz, xs = sp * prx;
-  float lp = 0.0f < mp ? sqrt_ss(zs * zs + xs * xs) * mp : 0.0f;
+  float lp = float(LenXZ_MaxZ0X(prx, prz));
   float rl = sqrt_ss(fmax_sse(len * len - lp * lp, 0.0f));
   Vec3 sl = SetLen(r, rl);
   Vec3 res = {sl.x + prx, sl.y, sl.z + prz};
@@ -140,14 +131,8 @@ Vec3 Swing_ModeAndDamping(SwingDriver& d, SwingEnv& e, const Vec3& V, const Vec3
 
   float tgt = 0.0f;
   if (d.stick_mag > 0.01f && !(0.99f >= d.steer_enable)) {
-    float hx = d.vel.x, hz = d.vel.z;
-    float m = fmax_sse(fmax_sse(fabs_bits(hz), 0.0f), fabs_bits(hx));
-    if (m > 0.0f) {
-      float s = 1.0f / m;
-      float x = s * hx, z = s * hz;
-      float k = 1.0f / sqrt_ss(z * z + x * x);
-      hx = k * x, hz = k * z;
-    }
+    const XZ hn = NormXZ_MaxZ0X(d.vel.x, d.vel.z);
+    float hx = float(hn.x), hz = float(hn.z);
     if (!(hz * d.stick_dir.z + hx * d.stick_dir.x >= -0.707f)) {
       float k = d.mode == 3 ? fmax_sse(fabs_bits(90.0f - arc) * 0.022222223f, 0.0f)
                             : fmax_sse((arc - 80.0f) * 0.025f, 0.0f);

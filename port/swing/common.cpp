@@ -25,16 +25,8 @@ Vec3 Swing_LocalAttach(const SwingDriver& d, const Vec3& w) {
 }
 
 Vec3 Swing_NormXZ(float x, float z) {
-  float m = fmax_sse(fmax_sse(fabs_bits(z), 0.0f), fabs_bits(x));
-  if (m > 0.0f) {
-    float s = 1.0f / m;
-    x = s * x;
-    z = s * z;
-    float k = 1.0f / __builtin_sqrtf(z * z + x * x);
-    x = k * x;
-    z = k * z;
-  }
-  return {x, 0.0f, z};
+  const XZ n = NormXZ_MaxZ0X(x, z);
+  return {float(n.x), 0.0f, float(n.z)};
 }
 
 Vec3 Swing_Drag(const SwingDriver& d, const Vec3& V, float h) {

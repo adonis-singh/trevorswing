@@ -63,9 +63,7 @@ void Swing_LookAhead(SwingDriver& d, const SwingEnv& e, Vec3& Pc, float h) {
   float R = fmax_sse(s[2], s[1]);
   float kt = Sat((TimeInState(d, e) - 0.25f) * 2.4390242f);
   const Vec3& V = d.vel;
-  float m = fmax_sse(fmax_sse(fabs_bits(V.y), fabs_bits(V.z)), fabs_bits(V.x));
-  float qy = V.y / m, qx = V.x / m, qz = V.z / m;
-  float sp = 0.0f < m ? sqrt_ss((qy * qy + qx * qx) + qz * qz) * m : 0.0f;
+  float sp = float(LenDiv_MaxYZX(V));
   float gain = (Sat((d.assist - 0.1f) * 1.1111112f) * 0.65f + 0.35f) * ((Sat((sp - 4.0f) * 0.25f) - 1.0f) * kt + 1.0f);
   Vec3 tgt = {0.0f, 0.0f, 0.0f};
   float rate = 3.5f;
@@ -82,15 +80,8 @@ void Swing_LookAhead(SwingDriver& d, const SwingEnv& e, Vec3& Pc, float h) {
       float k2 = Sat((sp - 20.0f) * 0.1f);
       float f8 = k2 * 0.29999995f + 0.6f;
       float mag = (1.0f - Sat((s0 - 8.0f) * 0.083333336f)) * ((k2 * 0.75f + 1.0f) - f8) + f8;
-      float a = fneg_bits(V.x), c = V.z;
-      float mm = fmax_sse(fmax_sse(fabs_bits(a), 0.0f), fabs_bits(c));
-      if (mm > 0.0f) {
-        float inv = 1.0f / mm;
-        float a1 = inv * a, c1 = inv * c;
-        float k = 1.0f / sqrt_ss(a1 * a1 + c1 * c1);
-        c = k * c1;
-        a = k * a1;
-      }
+      const XZ n = NormXZ_MaxZ0X(V.z, fneg_bits(V.x));
+      float c = float(n.x), a = float(n.z);
       float tx = c * mag, tz = a * mag;
       tgt = left ? Vec3{tx, 0.0f, tz} : Vec3{fneg_bits(tx), 0.0f, fneg_bits(tz)};
       rate = 16.0f;
@@ -167,10 +158,7 @@ Vec3 Swing_SwingFloor(SwingDriver& d, const Vec3& V, const Vec3& P, const Vec3& 
     if (!(reach >= len - 0.001f) && !(d.floor_point.y >= By - 4.0f)) {
       tgt = d.floor_point.y + off;
       float dx = d.floor_point.x - P.x, dz = d.floor_point.z - P.z;
-      float m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
-      float inv = 1.0f / m;
-      float x = inv * dx, z = inv * dz;
-      float l = 0.0f < m ? sqrt_ss(z * z + x * x) * m : 0.0f;
+      float l = float(LenXZ_MaxZX(dx, dz));
       tHit = l / (Len2(V) + 5.0f);
     }
   }
@@ -219,10 +207,7 @@ Vec3 Swing_SwingFloor(SwingDriver& d, const Vec3& V, const Vec3& P, const Vec3& 
       }
       Vec3 nv = Norm(V);
       Vec3 ax = Norm({n.y * nv.z - n.z * nv.y, n.z * nv.x - n.x * nv.z, n.x * nv.y - n.y * nv.x});
-      float m2 = fmax_sse(fabs_bits(ax.z), fabs_bits(ax.x));
-      float inv2 = 1.0f / m2;
-      float x2 = inv2 * ax.x, z2 = inv2 * ax.z;
-      float l2 = 0.0f < m2 ? sqrt_ss(z2 * z2 + x2 * x2) * m2 : 0.0f;
+      float l2 = float(LenXZ_MaxZX(ax.x, ax.z));
       float low = fmax_sse(crt_cosf(fabs_bits(Atan2(ax.y, l2))) * len, lowTilt);
       float Fm = d.floor_h;
       float f15 = 1.0f - Sat(((Fm - Pc.y) / V.y - 0.1f) * 2.5f);

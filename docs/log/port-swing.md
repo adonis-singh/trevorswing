@@ -6,18 +6,23 @@
   subfunctions, UpdateInputAndConfig 0x1333910, Facing 0x1334140). Owns `port/swing/`,
   `port/include/msm2/swing*.h`, `tests/swing/`, `harness/hook/specs/testset/swing-physics.spec` (+ swing
   fields of `swing.spec`), `docs/re/swing-physics.md`, this log.
-- Status: oracle (`tests/swing/pe.cpp`, `oracle.cpp`) maps Spider-Man2.exe and Wine's ucrtbase.dll at their
-  preferred bases and runs the original Physics on recorded pre states: `swing_physics_oracle` passes on
-  `dev/port-swing-miles1` (842 calls, 0 mismatches). Shadow harness (`tests/swing/shadow.*`, test
-  `swing_shadow`) diffs each ported Physics subfunction inside the original Physics. Ported and 0 mismatches:
-  WorldAttachA/B, LocalAttach, Drag (`port/swing/common.*`). Subagents are porting the other Physics
-  subfunctions (`arc`, `contact`, `steer`, `floor`) and the UpdateMotion oracle + UpdateInputAndConfig +
-  Facing (`motion_*`, `input`, `facing`). The Physics body draft is `data/scratch/physics.cpp.draft` (moves to
-  `port/swing/physics.cpp` once the subfunction headers exist), its test `data/scratch/port_physics.cpp.draft`.
+- Status: the whole swing tick is port code. `port/swing/motion.cpp` (UpdateMotion 0x133b2b0 with 0x133b020,
+  0x133a500, 0x133c7e0, entry blend, action message), `physics.cpp` (Physics 0x1334640), `input.cpp`,
+  `facing.cpp`, `arc.cpp`, `contact.cpp`, `steer.cpp`, `floor.cpp`, `common.cpp`. World/engine services are
+  behind `SwingWorld`/`SwingMotionWorld` (motion.h); the SwingCollider update stays behind
+  `ColliderUpdate`. End-to-end tests `swing_physics` and `swing_motion` (port vs recording) are at 0
+  mismatches on every dev session with calls. The test set (`data/recordings/testset`) was recorded before
+  the UpdateMotion hooks: `swing_motion` has 0 cases there until the harness re-record swaps in.
+- Coverage: `swing_motion` prints a branch table. Not reached yet: swing mode 2, loop-de-loop (+0x674),
+  facing modes 2/3, animation stage 2, impact, stick turn (+0x72c). Pads for them:
+  `harness/pads/swing/make_pads.py` (hang, dive, walls); recordings queued via `record_dev.sh`
+  (log `data/scratch/rec5.log`, sessions `dev/port-swing-{hang1,dive1,dive2,walls1}`).
+- Run a test: `build/tests/swing/<test> data/recordings tests/testset.txt [session dir]`.
 - Lock: none held by this workstream unless `data/locks/msm2/owner` says `port-swing`. Record only with
   `tests/swing/tools/record_dev.sh` (waits for the lock, backs off if a game it did not start exists,
   stops only a game session created after it took the lock, unlocks only its own lock).
-- Next: port Physics subfunctions, each diffed against the original through the oracle, then Physics.
+- Next: run all swing tests on the coverage recordings and the re-recorded test set; add
+  `harness/testset/swing_*.json` for pads that reach new branches.
 - Build in your own dir: `cmake -S . -B data/build-swing -G Ninja -DCMAKE_CXX_COMPILER=clang++`.
 
 ## 2026-09-30 19:25 — Lock incident
@@ -63,3 +68,26 @@
   with gamescope 281664 still existed (left by another workstream after it released the lock); the old
   `record_dev.sh` treated it as its own and stopped it. `record_dev.sh` now releases the lock and waits when a
   game session exists at lock time, and only stops sessions created after it took the lock.
+
+## 2026-09-30 21:30 — Physics and UpdateMotion ported end to end
+
+- `port/swing/physics.cpp` (Physics body wired to the subfunction ports) and test `swing_physics`
+  (`tests/swing/port_physics.cpp`, port vs recording, no original code): 0 mismatches on dev
+  port-swing-miles1 (842 calls, 380584 checks), motion-miles1 (824, 372448), motion-miles2 (783, 353916),
+  motion-miles3 (588, 265776), motion-peter1 (974, 440248), motion-peter2 (533, 240916), and on the 9
+  current test-set sessions (3115184 checks, e.g. corners_turns 1396 calls 630992 checks).
+- `port/swing/motion.cpp` and test `swing_motion` (`tests/swing/port_motion.cpp`; compares driver words,
+  actor transform, f110+0xa54, camera hint, trk+0x76c, processor, the 6 action message fields, pitch
+  messages, query/call counts): 0 mismatches on motion-miles1 (824 calls, 376586 checks), miles2 (783,
+  357832), miles3 (588, 268725), peter1 (974, 445132), peter2 (533, 243589).
+- +0x674 renamed to `loop` (loop-de-loop, TransitionData flag 0x200) in gen_layout.py, ports, RE notes.
+- `docs/re/swing-physics.md` sections 2-3 rewritten from the verified port (UpdateMotion step order,
+  0x133b020, 0x133a500 with state values, 0x133c7e0) plus a corrections list for sections 4-5.
+
+## 2026-09-30 22:05 — Shared math helpers
+
+- Replaced the local inline length/normalize copies with the math workstream's helpers (e90f47c):
+  `Norm_MaxYZX` (physics), `Len_MaxYZX`, `LenXZ_MaxZX`, `LenXZ_MaxZ0X`, `LenDiv_MaxYZX`, `NormXZ_MaxZ0X`
+  (steer, floor, contact, arc, motion, common). Sites whose multiply operand order or divisions differ from
+  every helper stay inline (physics line/pivot lengths, floor.cpp horizontal speed cap and pivot normal).
+  `swing_physics` and `swing_motion` unchanged at 0 mismatches on all dev sessions.

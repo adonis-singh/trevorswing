@@ -269,6 +269,6 @@ int main(int argc, char** argv) {
   std::printf("  coverage (calls):\n");
   for (auto& [what, n] : g_cover) std::printf("    %-32s %llu\n", what.c_str(), (unsigned long long)n);
   std::printf("swing_motion_shadow: %llu checks, %llu mismatches -> %s\n", (unsigned long long)checked,
-              (unsigned long long)failed, failed ? "FAIL" : "PASS");
-  return failed ? 1 : 0;
+              (unsigned long long)failed, failed == 0 && checked > 0 ? "PASS" : "FAIL");
+  return failed == 0 && checked > 0 ? 0 : 1;
 }

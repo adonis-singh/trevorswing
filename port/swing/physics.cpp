@@ -15,16 +15,6 @@ namespace {
 
 using detail::sqrt_ss;
 
-// Inline Normalize with the first max taken as max(|y|, |z|) (0x1334edb, 0x1335adc).
-Vec3 NormYZ(const Vec3& v) {
-  float m = fmax_sse(fmax_sse(fabs_bits(v.y), fabs_bits(v.z)), fabs_bits(v.x));
-  if (!(m > 0.0f)) return v;
-  float s = 1.0f / m;
-  float y = s * v.y, z = s * v.z, x = s * v.x;
-  float k = 1.0f / sqrt_ss((y * y + x * x) + z * z);
-  return {k * x, k * y, k * z};
-}
-
 // Inline |v.t| t with the sign of the first projection (0x133493e, 0x1335b39): t unit-ish direction.
 Vec3 AbsProj(const Vec3& v, const Vec3& t) {
   float q = (t.y * t.y + t.x * t.x) + t.z * t.z;
@@ -102,7 +92,7 @@ Vec3 Swing_Physics(SwingDriver& d, SwingEnv& e, float dt) {
     Vec3 TV = Swing_TangentVel(d, e, V, P, d.mode == 0, &T, &d.pivot);
     if (!(TimeInState(d, e) >= 0.1f) && Len2(TV) > 20.0f)
       TV = Swing_TangentVel(d, e, V, P, d.mode == 0, &T, &d.pivot);
-    Vec3 Tn = NormYZ(TV);
+    Vec3 Tn = Norm_MaxYZX(TV);
 
     float qn = (Tn.y * Tn.y + Tn.x * Tn.x) + Tn.z * Tn.z;
     float inv = 1.0f / qn;
@@ -112,7 +102,7 @@ Vec3 Swing_Physics(SwingDriver& d, SwingEnv& e, float dt) {
     float sgn0 = (U0.y * Tn.y + U0.x * Tn.x) + U0.z * Tn.z;
     Vec3 U = sgn0 >= 0.0f ? U0 : -U0;
 
-    Vec3 Vn = NormYZ(V);
+    Vec3 Vn = Norm_MaxYZX(V);
     Vec3 N = Norm({Vn.z, 0.0f, -Vn.x});
     Vec3 piv = Swing_PivotShift(d, e, A, P, U, N, h);
     d.pivot = piv;
@@ -184,7 +174,7 @@ Vec3 Swing_Physics(SwingDriver& d, SwingEnv& e, float dt) {
     V = Swing_SpeedLimit(d, e, {Vc.x + Q.x, Vc.y + Q.y, Vc.z + Q.z}, T, lenS, h);
     P = Swing_SwingFloor(d, V, P, Pc, piv, tilt, arc, h);
     TV = Swing_TangentVel(d, e, V, P, d.mode == 0, &T, &d.pivot);
-    T = AbsProj(V, NormYZ(TV));
+    T = AbsProj(V, Norm_MaxYZX(TV));
     d.first_step = 0;
   }
   d.vel = V;
