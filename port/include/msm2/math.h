@@ -86,6 +86,13 @@ float ExpDecay(float cur, float tgt, float c, float dt);
 // 0x3113210 critically-damped style spring (see docs/re/math.md). Updates *vel.
 float SpringStep(float cur, float tgt, float* vel, float c1, float c2, float maxRate, float dt);
 
+// Easing, t in [0,1]; shape s selects sine (s<1), quadratic (1..2), cubic (2..3), quartic (3..4), quintic (4..5)
+// with linear blends between neighbours (port/math/ease.cpp).
+float EaseOut(float t, float s);           // 0x3114cf0
+float EaseInOut(float t, float s);         // 0x3114710
+// 0x3114970: ease-in with shape a and ease-out with shape b, mixed by EaseInOut(t, (a+b)/2) and the a/b ratio.
+float Ease(float t, float a, float b);
+
 // ---- rotations ------------------------------------------------------------------------------------
 // 0x311e450 QuatToMatrix.
 Mat3 QuatToMat(const Quat& q);

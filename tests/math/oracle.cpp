@@ -522,6 +522,45 @@ std::vector<Test> tests() {
       if (!same(a, b)) rep("x=" + hx(x) + " a=" + hx(a0) + " b=" + hx(b0) + " orig " + hx(a) + " port " + hx(b));
     });
   }});
+  // Easing: t mostly in [0,1] around 0.5, shapes mostly in [-1,6] with exact integer boundaries.
+  auto ease_t = [](Rng& r) {
+    switch (r.next() % 4) {
+      case 0: return r.f();
+      case 1: return 0.5f + r.uni(-1e-6f, 1e-6f);
+      default: return r.uni(-0.1f, 1.1f);
+    }
+  };
+  auto ease_s = [](Rng& r) {
+    switch (r.next() % 4) {
+      case 0: return r.f();
+      case 1: return (float)(int)(r.next() % 7) + (r.next() % 2 ? 0.0f : r.uni(-1e-6f, 1e-6f));
+      default: return r.uni(-1.0f, 6.0f);
+    }
+  };
+  t.push_back({"EaseOut", [=] {
+    auto o = fn<F_ff>(0x3114cf0);
+    sweep("EaseOut", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      float x = ease_t(r), s = ease_s(r);
+      float a = o(x, s), b = EaseOut(x, s);
+      if (!same(a, b)) rep("t=" + hx(x) + " s=" + hx(s) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"EaseInOut", [=] {
+    auto o = fn<F_ff>(0x3114710);
+    sweep("EaseInOut", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      float x = ease_t(r), s = ease_s(r);
+      float a = o(x, s), b = EaseInOut(x, s);
+      if (!same(a, b)) rep("t=" + hx(x) + " s=" + hx(s) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Ease", [=] {
+    auto o = fn<F_fff>(0x3114970);
+    sweep("Ease", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      float x = ease_t(r), a0 = ease_s(r), b0 = r.next() % 8 == 0 ? a0 : ease_s(r);
+      float a = o(x, a0, b0), b = Ease(x, a0, b0);
+      if (!same(a, b)) rep("t=" + hx(x) + " a=" + hx(a0) + " b=" + hx(b0) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
   t.push_back({"MoveTowards", [] {
     auto o = fn<F_ffff>(0x3113c10);
     sweep("MoveTowards", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
