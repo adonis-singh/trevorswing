@@ -3,6 +3,24 @@
 Owner: GTA collision / attach-volume workstream. Code in `volumes/` (see `volumes/README.md`), outputs in
 `data/gta/` (gitignored). Reads game files only; never runs GTA V or MSM2.
 
+## Handoff
+
+Updated 2026-09-30 20:10. No locks held, nothing running.
+
+- Works: v1 volumes (`volumes/gen_volumes_v1.py` on `volumes/tiers.py`), 10,547 volumes, calibrated per
+  `volumes/MSM2_CONVENTIONS.md`; runtime file `.tsvol` with Python writer/validator (`runtime.py`) and C++ reader
+  and query (`runtime/tsvol.h`, checked by `runtime/tsvol_check.cpp`); format-neutral launch/corner candidates
+  (`candidates.py`); MSM2 vs GTA table (`compare_v1_stats.md`); evidence renders listed in the 2026-09-30 v1 entry.
+  `volumes/run.sh` runs the whole pipeline.
+- Half done / waiting: launch-point and perch data. No `docs/re/pointlaunch.md` yet; MSM2 keeps perch and zip-launch
+  markup in the baked `LedgePaths` asset (layout not decoded). When the port-launch workstream documents what the
+  targeting reads, convert `data/gta/features/candidates.npz` (ledge chains, roof corners, pole tops) into it.
+  Corner markup needs nothing (docs/re/abilities/swing-corner.md).
+- Next steps: (1) if attach-points.md gains the registry order or a height filter, match it in `tsvol::View::query`;
+  (2) panels on sloped / stepped roofs produce some interior setback panels (e.g. around GTA (-30, -720)), which
+  could be filtered by requiring the outside to be lower for the full run; (3) once the harness can run
+  `IS_IPL_ACTIVE`, align `default_mask()` with the story-mode IPL state and regenerate.
+
 ## 2026-09-30
 
 ### Tooling (15:40–15:50)
@@ -97,3 +115,40 @@ Owner: GTA collision / attach-volume workstream. Code in `volumes/` (see `volume
   tiers, and some upper-tier panels begin mid-air because a lower tier is tested only at the face midpoint).
 - Open: bridges (flags 1), canopy slabs (17), per-face bottom height instead of midpoint test, flag-bit
   and handedness confirmation from MSM2 code (RE agent).
+
+## 2026-09-30 v1 volumes calibrated to MSM2 conventions, candidates, runtime, evidence
+- Conventions measured on MSM2 Midtown (101 tiles) and city-wide: `volumes/MSM2_CONVENTIONS.md` (panels, boxes,
+  trees/lights/antennas/flags, bottom-face slabs, canopies, density and gather), with the flag semantics from
+  code (attach-points.md sections 4.1 and 5: bit0 bottom face unless bit1, bit1 +Z only, bit4 six faces unless
+  bit1; flags 3 acts as 2). New script `volumes/msm2/extra_conventions.py` -> `midtown_extra.json`.
+- Key numbers: panels 0.4 m thick (93%), outer face on the wall (p50 0.00 m), bottom 1 m below street (p50 -1.00),
+  68% of setback panels also go to the street, top at the roof (p50 0.00), width p50 10.1 m, split limit ~60 m;
+  1,797 street boxes (long side p95 55 m) and 1,291 elevated boxes (HVAC, bulkheads; long p95 41 m); trees >= 12 m
+  marked (58-67% vs 2-4% below), 4 cubes 3.49 m below the top at 0.44 x half width; street lights and signals
+  never marked; slabs 3 m thick, 15 x 4 m p50, top on the deck (p50 -0.02 m); canopies not marked (bottom-face
+  coverage of overhangs p50 0%).
+- v1 rewrite: `volumes/tiers.py` (slabs, tiers, outline runs, wall snap, local street) replaces `facades.py`;
+  `gen_volumes_v1.py` labels facade_panel 6,099, tier_box 321, roof_box 546, tree_point 2,412, mast_point 42,
+  flag_point 53, deck_slab 894, deck_light 180 = **10,547**; flags 0: 2,503, 1: 1,074, 2: 6,152, 16: 818.
+  v0 problems fixed: upper-tier panels now start at the street (no mid-air bottoms), panels of a tier sample only
+  that tier (no 300 m panels in open air), bridges/overpasses as deck slabs, canopies detected and excluded,
+  corners filtered by prominence (candidates below).
+- `compare_stats.py` (same `tile_metrics` code on both games): MSM2 | GTA high-rise (15 tiles) | GTA urban (144):
+  volumes per tile p50 115 | 85 | 64; per 1000 m2 facade 1.96 | 1.57 | 3.94; facade coverage street faces
+  0.45 | 0.51 | 0.52, setback faces 0.68 | 0.65 | 0.59; panel width p50 10.1 | 7.5 | 7.4 m; panel bottom minus
+  street p50 -0.85 | -0.53 | -0.35 m; 65 m gathers over 128: 76% | 39% | 6%. Table: `volumes/compare_v1_stats.md`.
+- Candidates (`volumes/candidates.py` -> `data/gta/features/candidates.npz`): 8,867 ledge segments in 3,979 chains
+  (91 km), 2,637 roof corners (from 79,343 raw vertical corners), 4,441 pole tops. Swing corners need no markup:
+  `SwingCornerMarkup` only carries AllowBoostCornering (default 1), targeting is a ray fan
+  (docs/re/abilities/swing-corner.md).
+- Runtime: `.tsvol` unchanged in layout, 1.32 MB, 58 x 52 grid of 32 m cells; added `tsvol::View` with `query()`
+  to `runtime/tsvol.h`; `runtime/tsvol_check.cpp`: all records unit right-handed frames, 20,000 random 65 m
+  queries equal brute force (mean 64 results, 0.7% over 128). Query semantics documented in the README.
+- Evidence (reviewed): `data/gta/renders/compare_v1_l24_mazebank.png` and `compare_v1_l24_fib.png` (MSM2 Midtown
+  tile_l24 vs GTA 128 m squares at (-150, -880) and (60, -760), same camera, MSM2 axes); `v1_mazebank.png` and
+  `v1_fib.png` (320 m squares, perspective + top view by label); `candidates_mazebank.png`, `candidates_fib.png`
+  (raw corners vs ledges / roof corners / pole tops). Maze Bank is wrapped per tier with a crown roof box; FIB and
+  IAA towers wrapped per tier; freeway decks east of FIB get slabs; plaza edges get short panels.
+- Open: few street boxes in GTA (20 vs 1,797 per sample) because downtown LS buildings are irregular and fail the
+  rectangle test, coverage is still comparable; interior setback panels on sloped/stepped roofs; handedness of
+  MSM2 space inferred from data only; MSM2 registry order for the 128 cap unknown; launch/perch format pending.

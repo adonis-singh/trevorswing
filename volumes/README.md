@@ -11,7 +11,7 @@ process is run.
 
 ```sh
 volumes/setup.sh   # once: CodeWalker.Core at a pinned commit + Linux patch, build cwextract, Python venv
-volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders -> v1 volumes + .tsvol -> comparison (about 5 min)
+volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders -> v1 volumes + .tsvol + C++ check -> candidates -> comparison (about 6 min)
 ```
 
 `run.sh` steps, which can also be run on their own:
@@ -23,8 +23,12 @@ volumes/run.sh     # extract -> renders + landmark report -> features -> feature
 | Features | `volumes/.venv/bin/python volumes/features.py` | `data/gta/features/{edges.npz,corners.npz,poles.json,boxes.json,summary.json}` |
 | Feature renders | `volumes/.venv/bin/python volumes/render_features.py` | `data/gta/renders/features_*.png` |
 | v1 swing volumes + runtime file | `volumes/.venv/bin/python volumes/gen_volumes_v1.py` | `data/gta/volumes/gta_swing_volumes_v1{.npz,.tsvol,_stats.json}` |
+| C++ reader / query check | `g++ -std=c++17 -O2 -o /tmp/tsvol_check volumes/runtime/tsvol_check.cpp && /tmp/tsvol_check data/gta/volumes/gta_swing_volumes_v1.tsvol` | stdout |
+| Launch / corner candidates | `volumes/.venv/bin/python volumes/candidates.py` | `data/gta/features/candidates{.npz,_summary.json}` |
 | MSM2 vs GTA statistics | `volumes/.venv/bin/python volumes/compare_stats.py` | `data/gta/volumes/compare_v1_stats.json`, `volumes/compare_v1_stats.md` |
-| Side-by-side render | `volumes/.venv/bin/python volumes/render_compare.py tile_l24 <gta x0> <gta y0> <out.png>` | PNG in `data/gta/renders/` |
+| Side-by-side render | `volumes/.venv/bin/python volumes/render_compare.py tile_l24 <gta x0> <gta y0> <out.png> [eye dx dy dz]` | PNG in `data/gta/renders/` |
+| Area render (perspective + top view) | `volumes/.venv/bin/python volumes/render_area.py <gta cx> <cy> <half> <out.png> [eye dx dy dz]` | PNG |
+| Candidate render | `volumes/.venv/bin/python volumes/candidates.py render <gta cx> <cy> <half> <out.png>` | PNG |
 
 Extractor arguments: `<gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <min_prop_height>`. The extractor also
 writes `entities.json`: every default-state HD/orphan-HD placement in the region with its archetype bounding box,
@@ -37,6 +41,7 @@ MSM2 measurement (`volumes/msm2/`, reads MSM2 game files through `assets/msm2lib
 | Geometry vs volume measurements | `cd volumes/msm2 && ../.venv/bin/python measure_conventions.py midtown/<i>of4` for i = 0..3, then `measure_conventions.py merge midtown 4` | `midtown_{panel,box,cube,slab}.npz`, `midtown_tiles.json`, `midtown_box_contents.json` |
 | Point volumes vs model instances | `../.venv/bin/python point_volumes.py midtown midtown` | `points_midtown.json` |
 | Summary numbers | `../.venv/bin/python analyze_conventions.py midtown` | `midtown_summary.json` |
+| Setback, box, tree, light measurements | `../.venv/bin/python extra_conventions.py midtown` | `midtown_extra.json` |
 | MSM2 render | `../.venv/bin/python render_msm2.py <tile> <out.png>` | PNG |
 
 ## Tools and why
@@ -142,6 +147,23 @@ excluded here (list of groups in `docs/log/volumes.md`).
 Round primitives (sphere/capsule/cylinder/disc) are excluded from edge/corner detection since their
 facets come from tessellation; boxes and triangles are used.
 
+### `data/gta/features/candidates.npz` (launch / perch / corner candidates, format-neutral)
+
+Written by `candidates.py` from the same building tiers as the v1 volumes. Waiting on the point-launch workstream
+for the format the targeting reads: MSM2 keeps perch and zip-launch markup in the baked `LedgePaths` asset (layout
+not decoded). Swing corners need **no markup**: `SwingCornerMarkup` has one property, `AllowBoostCornering`
+(default 1 when absent), and targeting is a 5-ray fan against collision (`docs/re/abilities/swing-corner.md`). So
+nothing is generated for corner markup; the corners below are for perch/launch use and for checking coverage.
+
+| Arrays | Meaning |
+|---|---|
+| `ledge_p0`, `ledge_p1` (N,3), `ledge_outward` (N,3), `ledge_drop` (N,), `ledge_chain` (N,), `ledge_tier` (N,) | roof-edge segments: one per facade run of a tier at least 6 m above its street, at the roof height; `drop` = roof minus local street; consecutive runs of an outline ring meeting within 1 m of height share a `chain` id (a polyline) |
+| `corner_p` (M,3), `corner_n0`, `corner_n1`, `corner_outward` (M,3), `corner_angle` (M,), `corner_drop` (M,), `corner_tier` (M,) | convex roof corners where two consecutive runs of one outline meet: turn >= 30 deg, both faces >= 3 m and >= 6 m high; position = intersection of the two wall lines at the lower roof height; `angle` = interior angle; `outward` = normalised sum of the face normals |
+| `pole_top`, `pole_base` (K,3), `pole_source` (K,) 0 entity 1 ybn primitive, `pole_name` (K,) into `pole_names` | tops of pole props and vertical primitives >= 4 m (no trees or bushes) |
+
+The corner rule is the prominence filter for `corners.npz`: 79,343 raw vertical corners become 2,637 roof corners
+(interior angle p50 91 deg, height above street p5 / p50 / p95 7 / 16 / 104 m).
+
 ### `data/gta/volumes/gta_swing_volumes_v1.npz` (MSM2 record layout, GTA world space)
 
 Written by `gen_volumes_v1.py` from the rules measured on MSM2's baked Manhattan volumes
@@ -156,22 +178,40 @@ Written by `gen_volumes_v1.py` from the rules measured on MSM2's baked Manhattan
 | `radius` | (N,) f4 | `|half_extents|` |
 | `u0` | (N,) u4 | 1 (MSM2's common value) |
 | `flags` | (N,) u4 | MSM2 flag bits (docs/re/attach-points.md): bit0 bottom face, bit1 +Z face only, bit4 two-sided sides + top face; 0 = four side faces |
-| `label`, `label_names` | (N,) u1 | generator: facade_panel, roof_box, tower_box, tree_point, deck_box, deck_light, canopy_box |
+| `label`, `label_names` | (N,) u1 | generator: facade_panel, tier_box, roof_box, tree_point, mast_point, flag_point, deck_slab, deck_light |
 
-Every generated volume is upright (local Y = world up). Generators (see the module docstring for the rules):
+Every generated volume is upright (local Y = world up). The rules and the MSM2 numbers behind them are in
+`MSM2_CONVENTIONS.md` (sections s1-s5, also cited in `gen_volumes_v1.py`). Building geometry comes from `tiers.py`:
 
-- **facade_panel** (flags 2): `facades.py` finds building outlines on a map-only 1 m heightmap (roof patches,
-  simplified outlines, runs where the roof is > 3 m above the outside surface), measures each run's wall plane
-  with horizontal rays, and places a 0.4 m panel with its outer face on the wall, local +Z outward. The bottom
-  goes 1 m below the outside ground when the facade reaches the street, else it sits on the lower roof (setback);
-  the top is the roof edge; runs wider than 43 m are split evenly.
-- **roof_box / tower_box** (flags 0): heightmap tiers (`features.py` boxes): small tiers on a roof, and stacked
-  boxes for every tier of small-footprint towers.
-- **tree_point** (flags 16): 1 m cubes in the canopy of trees >= 8 m (entity archetype bounding boxes from
-  `entities.json`): 4 per tree for canopies >= 8 m wide, 1 otherwise, tallest-first with 12 m spacing.
-- **deck_box / canopy_box** (flags 1): thin slabs (<= 4 m) with >= 4.5 m of open space below; decks have a road
-  top, canopies are street level; cut into 16 m pieces along the slab.
+1. Slabs: heightmap cells whose top is a thin slab (<= 4 m) with >= 4.5 m of open space below and open to the
+   sides. A connected slab is a deck when >= 30% of its top is road material, else a canopy when it is within 15 m
+   of the ground. Both are removed from the building tiers.
+2. Tiers: cells >= 3 m above the ground estimate, grouped 4-connected with height steps < 1 m, >= 8 cells.
+3. Outline rings per tier (contours simplified with 1.5 m tolerance), cut into facade runs where the roof is >= 3 m
+   above the outside; runs split only at roof-height jumps > 2.5 m and merged across ring vertices when collinear
+   within 1.5 m. Each run's wall plane is snapped with 9 horizontal rays. Each run gets a local street: the lowest
+   heightmap surface within 60 m outward (not below the ground estimate), median of 5 positions.
+
+Generators:
+
+- **facade_panel** (flags 2): one 0.4 m panel per run, outer face on the wall, local +Z outward, bottom 1 m below
+  the run's local street (setback tiers included), top at the tier roof, split evenly above 60 m. Tiers under 6 m
+  above their street are skipped.
+- **tier_box** (flags 0): a tier filling >= 85% of its min rotated rectangle, at most 55 x 28 m: one box from the
+  street to the roof instead of panels.
+- **roof_box** (flags 0): a tier standing on a roof (>= 80% of its boundary, roof >= 4 m above street), long side
+  <= 41 m, 2-37 m above that roof, rectangle fill >= 0.7: box from the roof to its top. Lower roof clutter is skipped;
+  larger upper stages fall through to the panel / tier_box rules.
+- **tree_point** (flags 16, or 0 for trees >= 15 m): trees >= 12 m tall (entity bounding boxes), tallest first,
+  >= 7 m apart; 4 cubes of 1 m at the crown diagonals (0.44 x half width, 3.49 m below the top, +-2 m stagger) for
+  crowns >= 8 m wide, else one cube 2.69 m below the top.
+- **mast_point** (flags 0): 2 m cube 1.16 m below the top of masts/antennas standing >= 4 m above ground.
+- **flag_point** (flags 2): 0.5 m panel 0.22 m above the top of `prop_flag*` props.
+- **deck_slab** (flags 1): deck slabs cut into ~150 m2 pieces (k-means), min rotated rectangle each, top on the
+  road surface, 3 m thick, at least 1.5 m clear of the ground below.
 - **deck_light** (flags 1): 0.95 m cubes 0.2 m below the top of street lights standing on decks.
+
+Not generated, following MSM2: ordinary street lights and signals, canopies and building overhangs.
 
 ### `data/gta/volumes/gta_swing_volumes_v1.tsvol` (runtime file for the GTA plugin)
 
@@ -220,7 +260,16 @@ at most 0x600 candidates, 128 kept). The registry's layout is not documented, so
 grid of our own**: each 32 m cell lists every volume whose XZ disc (center, radius `|(hx, hz)|`, exact because
 volumes are upright) overlaps the cell. A query visits the cells overlapping the query square, de-duplicates, and
 keeps volumes whose disc is within the radius. `runtime.validate` checks the round trip against the npz and
-200 random 65 m queries against brute force.
+200 random 65 m queries against brute force; `runtime/tsvol_check.cpp` checks the C++ reader (`tsvol::View`) the
+same way with 20,000 queries and verifies every record is a unit right-handed frame.
+
+Query semantics for the plugin. `View::query(x, z, radius, seen, fn)` returns every volume with
+`|center_xz - (x, z)| <= radius + |(hx, hz)|` in increasing index order; this is exactly MSM2's XZ reject
+(`dist > |(hx, hz)| + cfg8`, attach-points.md section 4) with `cfg8` = radius. MSM2's own registry is a 3D sphere
+query and it keeps the first 128 records in registry order, which is not known; with `radius` = 65 the XZ result
+is a superset of MSM2's candidates (height is not filtered), and the plugin applies the 128 cap in index order.
+Record order is generator order (panels and boxes by tier, then trees, masts, flags, deck slabs, deck lights). On the v1 file a 65 m query
+returns 64 volumes on average and exceeds 128 in 0.7% of random positions near volumes.
 
 Axis mapping. GTA is z-up, MSM2 is y-up. Both are treated as right-handed, and the proper rotation
 `(x, y, z)_gta -> (x, z, -y)_msm2` maps GTA world into MSM2 world. MSM2's handedness is inferred from its data,

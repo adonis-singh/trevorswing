@@ -48,4 +48,61 @@ static_assert(sizeof(Record) == 116);
 // ix = floor((x - grid_origin_x) / grid_cell), iz = floor((z - grid_origin_z) / grid_cell).
 // A cell lists every volume whose XZ disc (center, |(hx, hz)|) overlaps it.
 
+// Read-only view over a whole .tsvol file held in memory.
+struct View {
+    const Header* header;
+    const Record* records;
+    const uint32_t* cell_start;
+    const uint32_t* cell_items;
+    const uint8_t* labels;
+
+    explicit View(const void* file) {
+        auto base = static_cast<const uint8_t*>(file);
+        header = reinterpret_cast<const Header*>(base);
+        records = reinterpret_cast<const Record*>(base + header->records_offset);
+        cell_start = reinterpret_cast<const uint32_t*>(base + header->cell_start_offset);
+        cell_items = reinterpret_cast<const uint32_t*>(base + header->cell_items_offset);
+        labels = base + header->labels_offset;
+    }
+
+    // Calls fn(index) once for every volume whose XZ disc lies within `radius` of MSM2-space (x, z), i.e.
+    // |center_xz - (x, z)| <= radius + |(hx, hz)|, in increasing index order. `seen` is caller scratch of
+    // volume_count bytes, all zero on entry and on return.
+    template <class Fn>
+    void query(float x, float z, float radius, uint8_t* seen, Fn&& fn) const {
+        const Header& h = *header;
+        const int nx = int(h.grid_nx), nz = int(h.grid_nz);
+        int ix0 = int(__builtin_floorf((x - radius - h.grid_origin_x) / h.grid_cell));
+        int ix1 = int(__builtin_floorf((x + radius - h.grid_origin_x) / h.grid_cell));
+        int iz0 = int(__builtin_floorf((z - radius - h.grid_origin_z) / h.grid_cell));
+        int iz1 = int(__builtin_floorf((z + radius - h.grid_origin_z) / h.grid_cell));
+        ix0 = ix0 < 0 ? 0 : ix0;
+        iz0 = iz0 < 0 ? 0 : iz0;
+        ix1 = ix1 >= nx ? nx - 1 : ix1;
+        iz1 = iz1 >= nz ? nz - 1 : iz1;
+        uint32_t lo = h.volume_count, hi = 0;
+        for (int iz = iz0; iz <= iz1; ++iz)
+            for (int ix = ix0; ix <= ix1; ++ix) {
+                const uint32_t k = uint32_t(iz * nx + ix);
+                for (uint32_t j = cell_start[k]; j < cell_start[k + 1]; ++j) {
+                    const uint32_t i = cell_items[j];
+                    const Record& r = records[i];
+                    const float dx = r.center[0] - x, dz = r.center[2] - z;
+                    const float reach = radius + __builtin_sqrtf(r.half_extents[0] * r.half_extents[0] +
+                                                                 r.half_extents[2] * r.half_extents[2]);
+                    if (!seen[i] && dx * dx + dz * dz <= reach * reach) {
+                        seen[i] = 1;
+                        lo = i < lo ? i : lo;
+                        hi = i > hi ? i : hi;
+                    }
+                }
+            }
+        for (uint32_t i = lo; i <= hi && lo < h.volume_count; ++i)
+            if (seen[i]) {
+                seen[i] = 0;
+                fn(i);
+            }
+    }
+};
+
 }  // namespace tsvol
