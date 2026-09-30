@@ -995,7 +995,7 @@ hook HeroStateJump_UpdateA 12df410
   pre  g5df8  img+0xb245df8 8
   pre  c320   [rcx+0xf0]+0x320 8
   pre  sslot  [[rcx+0x10]+0x80]+0x3720 0x40
-  pre  c60vt  [[[rcx+0xf0]+0x60]]+0x70 8
+  pre  g3a5ec img+0x993a5ec 4
   post proc   @rcx 0x4e8
   post mover  [[@rcx+0xf0]+0xf8] 0x780
   post g5df8  img+0xb245df8 8
@@ -1061,7 +1061,7 @@ hook HeroStateFall_OnEnter 12d1540
   pre  g74    [[rcx+0xf0]+0x50]+0x74 4
   pre  c2d8   [[rcx+0xf0]+0x2d8]+0x240 4
   pre  c1d8   [rcx+0xf0]+0x1d8 8
-  pre  d0vt   [[[rcx+0xf0]+0xd0]]+0xc8 0x18
+  pre  gc520  img+0x9f0c520 0x50
   post proc   @rcx 0x4e8
   post mover  [[@rcx+0xf0]+0xf8] 0x780
   post g74    [[@rcx+0xf0]+0x50]+0x74 4
@@ -1080,7 +1080,7 @@ hook HeroStateFall_OnExit 12d1740
   pre  mover  [[rcx+0xf0]+0xf8] 0x780
   pre  ctab   [[rcx+0x10]+0x80] 0x4000
   pre  g74    [[rcx+0xf0]+0x50]+0x74 4
-  pre  a8vt   [[[rcx+0xf0]+0xa8]]+0x58 8
+  pre  g3a5ec img+0x993a5ec 4
   post proc   @rcx 0x4e8
   post mover  [[@rcx+0xf0]+0xf8] 0x780
   post g74    [[@rcx+0xf0]+0x50]+0x74 4
@@ -1226,24 +1226,25 @@ hook fn_3256ed0 3256ed0
   pre  ret    rsp 8
   pre  regs
   post regs
-hook fn_3256630 3256630
+hook fd_cfgctx 3256630
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
-  pre  stk    rsp+0x20 8
+  pre  stk    rsp 0x28
   pre  ent    r8 0x404
   post regs
-hook fn_3256e90 3256e90
+  post regs
+hook fd_cfgf 3256e90
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
   post regs
-hook fn_3256da0 3256da0
+hook fd_cfgreswing 3256da0
   callers 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
   post regs
-  post val    rax 0x10
+  post r      rax 0x10
 hook fn_20ed710 20ed710
   callers 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1426,11 +1427,6 @@ hook fn_29d8ab0 29d8ab0
   pre  ret    rsp 8
   pre  regs
   post regs
-hook fn_3674a80 3674a80
-  callers 12dfb20-12dfb58
-  pre  ret    rsp 8
-  pre  regs
-  post proc   @rcx 0x4e8
 hook fn_29ba530 29ba530
   callers 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1448,6 +1444,42 @@ hook fn_10b4640 10b4640
   post regs
 hook fn_105c6b0 105c6b0
   callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_29bd7b0 29bd7b0
+  callers 12d18a0-12d2273
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fd_abilitylock 33cf2b0
+  callers 12d18a0-12d2273
+  pre  ret    rsp 8
+hook State_TimeInPhase 3673d20
+  callers 12df410-12df966
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook macro_clear f1b620
+  callers 12dc930-12dcd5a
+  pre  ret    rsp 8
+  pre  regs
+hook HeroWeaponManager_vf25 115a910
+  callers 12db620-12dc5df
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_115a8f0 115a8f0
+  callers 12db620-12dc5df
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_29618e0 29618e0
+  callers 12db620-12dc5df
+  pre  ret    rsp 8
+  pre  regs
+hook fd_1089220 1089220
+  callers 12d1740-12d17c8
   pre  ret    rsp 8
   pre  regs
   post regs
