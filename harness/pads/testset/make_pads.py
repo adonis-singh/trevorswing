@@ -135,6 +135,7 @@ def falls_landings():
         d = [(0, F), (F, 0), (0, -F), (-F, 0)][i % 4]
         p.hold(90, lx=d[0], ly=d[1]).tap("A", lx=d[0], ly=d[1]).hold(20, lx=d[0], ly=d[1])
         p.hold(8, "LS", lx=d[0], ly=d[1]).hold(120, lx=d[0], ly=d[1]).hold(40)
+        p.tap("A", lx=d[0], ly=d[1]).air(10, lx=d[0], ly=d[1])
         p.swing(120, lx=d[0], ly=d[1]).swing_jump(lx=d[0], ly=d[1]).air(40, lx=d[0], ly=d[1])
         p.hold(8, "LS").hold(150)
     p.hold(30)

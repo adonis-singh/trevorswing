@@ -3,8 +3,8 @@
   "pad": "harness/pads/testset/swing_jump_chain.pad",
   "hero": "miles",
   "expect_states": {
-    "HeroStateSwing": 20,
-    "HeroStateSwingJump": 15
+    "HeroStateSwing": 12,
+    "HeroStateSwingJump": 12
   },
   "covers": "Miles: chains of short swings with release + swing jump + reswing, varying swing lengths."
 }

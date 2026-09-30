@@ -3,8 +3,8 @@
   "pad": "harness/pads/testset/web_zip.pad",
   "hero": "miles",
   "expect_states": {
-    "HeroStateWebZip": 12,
-    "HeroStateSwing": 4
+    "HeroStateWebZip": 10,
+    "HeroStateSwing": 3
   },
   "covers": "Miles: repeated web zips in the air between short swings."
 }

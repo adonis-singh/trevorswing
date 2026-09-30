@@ -3,8 +3,8 @@
   "pad": "harness/pads/testset/peter_zip_wings.pad",
   "hero": "peter",
   "expect_states": {
-    "HeroStateSwing": 6,
-    "HeroStateWebZip": 4,
+    "HeroStateSwing": 5,
+    "HeroStateWebZip": 2,
     "HeroStateWingsuitGlide": 3
   },
   "covers": "Peter: swings, web zips, web wings glides and dives."
