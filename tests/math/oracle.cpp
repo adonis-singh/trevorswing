@@ -561,6 +561,25 @@ std::vector<Test> tests() {
       if (!same(a, b)) rep("t=" + hx(x) + " a=" + hx(a0) + " b=" + hx(b0) + " orig " + hx(a) + " port " + hx(b));
     });
   }});
+  t.push_back({"ProfileStep", [] {
+    using Prof = MSABI float (*)(float, float, float*, float, float, float, float, float, float*);
+    auto o = fn<Prof>(0x31126d0);
+    sweep("ProfileStep", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      auto pick = [&](float lo, float hi) { return r.next() % 8 == 0 ? r.f() : r.uni(lo, hi); };
+      float x0 = pick(-10, 10), x1 = r.next() % 8 == 0 ? x0 + r.uni(-1e-4f, 1e-4f) : pick(-10, 10);
+      float v = r.next() % 8 == 0 ? r.uni(-1e-4f, 1e-4f) : pick(-8, 8);
+      float acc = pick(0, 20), dec = pick(0, 20), vmax = pick(0, 10), dt = pick(0, 0.2f);
+      float ve = r.next() % 4 == 0 ? 0.0f : pick(-8, 8);
+      bool wantT = r.next() % 4 != 0;
+      float va = v, vb = v, Ta = -1, Tb = -1;
+      float a = o(x0, x1, &va, acc, dec, vmax, dt, ve, wantT ? &Ta : nullptr);
+      float b = ProfileStep(x0, x1, &vb, acc, dec, vmax, dt, ve, wantT ? &Tb : nullptr);
+      if (!same(a, b) || !same(va, vb) || !same(Ta, Tb))
+        rep("x0=" + hx(x0) + " x1=" + hx(x1) + " v=" + hx(v) + " acc=" + hx(acc) + " dec=" + hx(dec) +
+            " vmax=" + hx(vmax) + " dt=" + hx(dt) + " ve=" + hx(ve) + " orig " + hx(a) + "/" + hx(va) + "/" +
+            hx(Ta) + " port " + hx(b) + "/" + hx(vb) + "/" + hx(Tb));
+    });
+  }});
   t.push_back({"MoveTowards", [] {
     auto o = fn<F_ffff>(0x3113c10);
     sweep("MoveTowards", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {

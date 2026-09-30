@@ -92,6 +92,10 @@ float EaseOut(float t, float s);           // 0x3114cf0
 float EaseInOut(float t, float s);         // 0x3114710
 // 0x3114970: ease-in with shape a and ease-out with shape b, mixed by EaseInOut(t, (a+b)/2) and the a/b ratio.
 float Ease(float t, float a, float b);
+// 0x31126d0: moves x0 toward x1 over dt with a trapezoidal speed profile (accelerate at acc up to vmax,
+// decelerate at dec to reach x1 with speed vEnd). Updates *vel; *outT (may be null) gets the profile duration.
+float ProfileStep(float x0, float x1, float* vel, float acc, float dec, float vmax, float dt, float vEnd,
+                  float* outT);
 
 // ---- rotations ------------------------------------------------------------------------------------
 // 0x311e450 QuatToMatrix.
