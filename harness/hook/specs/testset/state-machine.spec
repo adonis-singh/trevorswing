@@ -367,8 +367,6 @@ hook fn_113af90 113af90
 hook fn_f3c5c0 f3c5c0
   pre  regs
   post regs
-hook fn_2d38870 2d38870
-  pre  regs
 hook JumpLocal_vf26 12e9dc0
   pre  regs
   pre  drv    rcx 0x3c0

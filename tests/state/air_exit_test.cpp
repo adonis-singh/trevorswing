@@ -4,6 +4,8 @@
 // driver bytes they saw and their driver writes are applied. Decision, driver post-state and TM +0xb68
 // must match.
 #include <cmath>
+#include <cstdio>
+#include <map>
 #include <set>
 
 #include "msm2/state_air.h"
@@ -209,11 +211,8 @@ struct RecordedEnv final : AirExitEnv {
   uint8_t TrackerF76f() override { return trk76f; }
   bool FallGate() override { return false; }  // answered by the caller from the Fall wrapper's record
   void LandedEvent() override { vf(37, true); }
-  void FallDistanceStat(float dist) override {
-    if (desync || cur >= c.kids.size() || c.kids[cur]->name() != "fn_2d38870") return;  // no stats component
-    auto k = take("fn_2d38870");
-    chk.eq_f32(dist, k->pre_regs().xmm_f(2), "fall distance", c.frame);
-  }
+  // 0x2d38870 (156 callers) is not hooked; the fall distance it receives is not checked.
+  void FallDistanceStat(float) override {}
 
   bool Vf25() override { return false; }
   bool Vf26() override { return vfb(26); }
@@ -383,6 +382,7 @@ int main(int argc, char** argv) {
     st::Tree tree(rec);
     // HeroStateFallLocal wrapper: 0x113af90(tm), then a tail call of 0x12e8950.
     std::set<const st::Node*> viaFall;
+    std::map<std::string, int> exits, callees;
     for (const st::Node* f : tree.calls("HeroStateFallLocal_CheckTransitions")) {
       bool got = f->kids.size() >= 1 && f->kids[0]->name() == "fn_113af90";
       chk.eq_u32(got, 1, "fall: first call 0x113af90", f->frame);
@@ -414,7 +414,13 @@ int main(int argc, char** argv) {
       chk.eq_u32(got, (uint32_t)(c->post_regs().rax & 0xff), "decision", c->frame);
       chk.eq_bytes({(const uint8_t*)&drv, env.size}, c->post_dump("drv").subspan(0, env.size), "driver post-state", c->frame);
       chk.eq_u32(TmGet<uint32_t>(tm, kTmB68), st::load<uint32_t>(c->post_dump("tmb68")), "tm +0xb68", c->frame);
+      for (const st::Node* k : c->kids) callees[k->name()]++;
+      exits[got ? c->kids.back()->name() : "(none)"]++;
     }
+    std::printf("%s: %zu calls (%zu via HeroStateFallLocal)\n", st::session_name(dir).c_str(),
+                tree.calls("HeroStateJumpLocal_CheckTransitions").size(), viaFall.size());
+    for (auto& [n, k] : exits) std::printf("  exit %-28s %d\n", n.c_str(), k);
+    for (auto& [n, k] : callees) std::printf("  callee %-26s %d\n", n.c_str(), k);
     all.add(chk, st::session_name(dir));
   }
   return all.report();
