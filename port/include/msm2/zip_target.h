@@ -51,7 +51,10 @@ static_assert(offsetof(TargetingCtx, hero) == 0x54 - 0x40 && offsetof(TargetingC
 // zip point list at +0x13410.
 struct ZipEntry {
   uint32_t type;          // +0x00 (0x12 for a zip-to-perch entry, 0 for the fan result)
-  uint8_t u04[0x9c - 0x04];
+  uint8_t u04[0x8c - 0x04];
+  uint32_t zp_h[2];       // +0x8c zip point handle
+  float zp_t;             // +0x94 zip point parameter
+  uint8_t u98[4];
   uint32_t u9c;           // +0x9c
   uint8_t ua0[0xbc - 0xa0];
   uint32_t id_l, id_r;    // +0xbc, +0xc0 hit entity ids

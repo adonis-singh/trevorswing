@@ -130,13 +130,43 @@ hook swing_volume 1007ee0
 hook zip_volh 1007ff0
   post regs
 # Transition into web zip from air/swing states (tm, flags, ...) and the targeting query it uses.
+# Inputs of the transition data build: HTM +0x7b0..+0x80f and +0xa7c..+0xa8f, anim ids (r9, absent when
+# null), cache +0xf0 +0xd24, cache +0x1c0, tracker +0x76f, re-zip tracker +0x48..+0x63, td type id.
 hook zip_tm_webzip 111b670
   pre  regs
+  pre  tm7b0  rcx+0x7b0 0x60
+  pre  tma7c  rcx+0xa7c 0x14
+  pre  anim   r9 8
+  pre  d24    [[rcx+0x658]+0xf0]+0xd24 12
+  pre  c1c0   [rcx+0x658]+0x1c0 8
+  pre  t76f   [[rcx+0x658]+0x250]+0x76f 1
+  pre  rezip  [[rcx+0x658]+0x260]+0x48 0x1c
+  pre  tdtype img+0xb25511c 4
   post regs
+# The query also carries the RNG state (.data 0xc149df8): nothing draws from it between this call and the
+# attach side pick in 0x111b670.
 hook zip_target_query 1148ac0
+  pre  ret    rsp 8
   pre  regs
   post regs
   post entry  rax 0x130
+  post rng    img+0xc149df8 16
+# Attach point builders (ZipTarget* rcx, handle slot rdx, world point r8): the slot's entity transform.
+hook zip_td_left 1393380
+  pre  ent    [rdx] 0x7c
+  post zt     @rcx 0x64
+hook zip_td_right 13934e0
+  pre  ent    [rdx] 0x7c
+  post zt     @rcx 0x64
+hook zip_td_point 1393920
+  pre  regs
+  post zt     @rcx 0x64
+# The request (state machine, ClassInfo rdx, td r8), shared with state-machine.spec.
+hook SSM_RequestState 3676d30
+  pre  ret    rsp 8
+  pre  regs
+  pre  data   r8 0x100
+  post regs
 # Targeting (rcx = HeroTraversalTargeting): web-zip ray fan issue (this, origin rdx, query params r8) and
 # the fallback target builder that reads the fan results. Fields: +0x84 hero pos, +0x1a8 aim dir,
 # +0x235..0x247 flags, +0x264 fan handles [6][6], +0x2f4/+0x2f8 forward probes, +0x14a30.. fallback entry,

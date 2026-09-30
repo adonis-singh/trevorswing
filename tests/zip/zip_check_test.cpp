@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
   uint64_t n = 0, njump = 0, nswim = 0, nsling = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
-    if (!rec.hook_by_name("zip_momentum")) continue;
+    if (!rec.hook_by_name("zip_momentum") || !rec.hook_by_name("zip_sling_check")) continue;
     auto setups = rec.calls("zip_setup");
     std::map<std::string, std::vector<ts::Call>> world;
     for (auto h : {"fn_112ede0", "fn_f2fcd0", "zip_trk_329f0", "zip_momentum", "zip_lockout", "zip_lockout4",
