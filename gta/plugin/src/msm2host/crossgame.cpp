@@ -26,14 +26,27 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
         Vector3 pp = ENTITY::GET_ENTITY_COORDS(ped, true);
         Vector3 off = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, pp.x, pp.y, pp.z);
         // component 0, world-space impulse, entity-local offset, not scaled by mass, no audio, time-warp scaled
-        ENTITY::APPLY_FORCE_TO_ENTITY(v, kApplyTypeImpulse, pending_.x * kImpulseGain, pending_.y * kImpulseGain,
-                                      pending_.z * kImpulseGain, off.x, off.y, off.z, 0, false, true, false, false, true);
+        ENTITY::APPLY_FORCE_TO_ENTITY(v, kApplyTypeImpulse, pending_.x * gain, pending_.y * gain, pending_.z * gain,
+                                      off.x, off.y, off.z, 0, false, true, false, false, true);
+        if (back > 0) {
+            counter_ = {-pending_.x * gain * back, -pending_.y * gain * back, -pending_.z * gain * back};
+            counterOffset_ = {off.x, off.y, off.z};
+            counterVehicle_ = v;
+            counterIn_ = delay;
+        }
         ++impulses;
         lastVehicle = v;
         lastImpulse = pending_;
         pending_ = {};
         return;
     }
+}
+
+void CrossGame::frame() {
+    if (counterIn_ < 0 || counterIn_-- > 0) return;
+    ENTITY::APPLY_FORCE_TO_ENTITY(counterVehicle_, kApplyTypeImpulse, counter_.x, counter_.y, counter_.z,
+                                  counterOffset_.x, counterOffset_.y, counterOffset_.z, 0, false, true, false, false,
+                                  true);
 }
 
 }  // namespace msm2host

@@ -12,7 +12,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 git -C "$ROOT" archive HEAD CMakeLists.txt cmake port tests volumes/runtime gta/plugin | tar -x -C "$TMP"
 rsync -a --delete --exclude build "$ROOT/gta/plugin/" "$TMP/gta/plugin/"
-rsync -a --delete --checksum "$TMP/" "$SNAP/"
+rsync -rlpc --delete "$TMP/" "$SNAP/"  # no -t: changed files get a new mtime, so ninja rebuilds them
 cmake -S "$SNAP" -B "$OUT" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$SNAP/cmake/mingw.cmake" >/dev/null
 cmake --build "$OUT" --target TrevorSwing TrevorSwingCore
 cp "$OUT/TrevorSwing.asi" "$OUT/TrevorSwingCore.dll" "$ROOT/gta/plugin/build/"

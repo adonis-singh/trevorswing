@@ -25,10 +25,16 @@ public:
     // One traversal frame, GTA space: `cmdPrev` the velocity the host set last frame, `obs` the ped's velocity
     // after GTA's collision this frame, `vehicles` the vehicles near the ped.
     void tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& vehicles);
+    // Every host frame, traversal active or not: the counter-impulse of the jolt.
+    void frame();
     void reset() {
         pending_ = {};
         pendingAge_ = 0;
     }
+
+    // Jolt shape: impulse gain * J at the touch, then -back * gain * J `delay` frames later at the same point.
+    float gain = kImpulseGain, back = 0;
+    int delay = 0;
 
     int impulses = 0;
     int lastVehicle = 0;
@@ -37,6 +43,8 @@ public:
 private:
     GVec pending_{};  // momentum lost to collisions, not yet handed to a vehicle
     int pendingAge_ = 0;
+    GVec counter_{}, counterOffset_{};
+    int counterVehicle_ = 0, counterIn_ = -1;
 };
 
 }  // namespace msm2host

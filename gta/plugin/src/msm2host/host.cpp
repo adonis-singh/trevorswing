@@ -101,6 +101,7 @@ void Host::exit(const char* why) {
 
 void Host::tick(bool canEnter) {
     applyInjection();
+    cross_.frame();
     Ped p = player();
     Player pl = PLAYER::PLAYER_ID();
     float dt = MISC::GET_FRAME_TIME();

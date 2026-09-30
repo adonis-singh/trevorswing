@@ -19,6 +19,8 @@ public:
     // Any other handback: stop the traversal clip.
     void stop(int ped);
     std::string status(int ped) const;
+    const char* dict() const { return dict_; }
+    const char* clip() const { return clip_; }
 
 private:
     void play(int ped, const char* dict, const char* clip, float blend, int flags);

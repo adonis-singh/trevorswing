@@ -112,13 +112,16 @@ def approach(target: int, height: float) -> tuple[float, float]:
     return ux, uy
 
 
+CONTACT_VZ = 4.0  # m/s up at entry: the traversal starts in MSM2 Fall (gravity 27) and must not land before contact
+
+
 def contact(target: int, speed_ms: float, height: float, n: int, shot_name: str) -> list:
     """Traversal flight straight into `target`: start 6 m away, ped origin `height` m above the ground (more than
-    1.3 m, so the stand-in neither leaps nor reports grounded before the impact), horizontal velocity `speed_ms`
-    toward it. Samples every 0.1 s: player-target touching, player velocity, target velocity, target ragdoll."""
+    1.3 m, so the traversal enters Fall, not Jump), horizontal velocity `speed_ms` toward it plus CONTACT_VZ up.
+    Samples every 0.1 s: player-target touching, player velocity, target velocity, target ragdoll."""
     m = me()
     ux, uy = approach(target, height)
-    g.send(f"swing_enter {-ux * speed_ms} {-uy * speed_ms} 0")
+    g.send(f"swing_enter {-ux * speed_ms} {-uy * speed_ms} {CONTACT_VZ}")
     out = []
     for k in range(n):
         time.sleep(0.1)

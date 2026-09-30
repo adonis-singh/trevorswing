@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -115,6 +116,21 @@ constexpr float kContactDv = 4.0f;
 Hash g_trevor, g_michael, g_franklin;
 Cam g_cam = 0;
 bool g_hud = true;
+bool g_freeze = false;  // freeze: static world for oracle shots
+
+void clearAmbient(V3 at) {
+    MISC::CLEAR_AREA_OF_PEDS(at.x, at.y, at.z, 3000.0f, 0);
+    MISC::CLEAR_AREA_OF_VEHICLES(at.x, at.y, at.z, 3000.0f, false, false, false, false, false, false, 0);
+}
+
+void freezeTick() {
+    if (!g_freeze) return;
+    PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(0);
+    PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(0, 0);
+    VEHICLE::SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+    VEHICLE::SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+    VEHICLE::SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0);
+}
 bool g_reload = false;
 msm2host::Host g_host;
 
@@ -216,12 +232,17 @@ void logTick() {
     V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
     V3 rot = v3(ENTITY::GET_ENTITY_ROTATION(p, 2));
     const msm2host::Frame& hf = g_host.last();
-    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%s,%.3f,%.3f,%.3f,%u,%d\n",
+    const msm2host::AnimDriver& an = g_host.anim();
+    const char* clip = an.clip() ? an.clip() : "-";
+    bool playing = an.clip() && ENTITY::IS_ENTITY_PLAYING_ANIM(p, an.dict(), an.clip(), 3);
+    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%s,%.3f,%.3f,%.3f,%u,%d,"
+                   "%.4f,%s,%d,%.4f\n",
             MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
             modeName(g_drive.mode), g_host.active() ? hf.out.state : "gta", hf.pad.rt, hf.pad.lx, hf.pad.ly,
-            hf.pad.buttons, g_host.active() && hf.out.line);
+            hf.pad.buttons, g_host.active() && hf.out.line, hf.out.anim.swingTime, clip, playing,
+            playing ? ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(p, an.dict(), an.clip()) : -1.0f);
     fflush(g_csv);
 }
 
@@ -387,10 +408,100 @@ void handle(long id, const std::vector<std::string>& a) {
                                return true;
                            }});
     } else if (c == "time") {
-        CLOCK::SET_CLOCK_TIME(n(a, 1), n(a, 2), 0);
-        CLOCK::PAUSE_CLOCK(a.size() > 3 && a[3] == "freeze");
-        reply(id, "ok", fmt("clock=%02d:%02d paused=%d", CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(),
-                            a.size() > 3 && a[3] == "freeze"));
+        // time h m [s] [freeze]
+        bool freeze = a.back() == "freeze";
+        size_t nargs = a.size() - freeze;
+        CLOCK::SET_CLOCK_TIME(n(a, 1), n(a, 2), nargs > 3 ? n(a, 3) : 0);
+        CLOCK::PAUSE_CLOCK(freeze || g_freeze);
+        reply(id, "ok", fmt("clock=%02d:%02d:%02d paused=%d", CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(),
+                            CLOCK::GET_CLOCK_SECONDS(), freeze || g_freeze));
+    } else if (c == "jolt") {
+        // jolt gain back delay: vehicle impulse shape of the cross-game rule (calibration)
+        g_host.cross().gain = f(a, 1);
+        g_host.cross().back = f(a, 2);
+        g_host.cross().delay = n(a, 3);
+        reply(id, "ok", fmt("gain=%.3f back=%.3f delay=%d", g_host.cross().gain, g_host.cross().back,
+                            g_host.cross().delay));
+    } else if (c == "trace") {
+        // trace e n: per frame for n frames, entity e's position relative to the first frame, velocity, rotation
+        // velocity (rad/s) and rotation (deg): "frame:dx,dy,dz:vx,vy,vz:wx,wy,wz:rx,ry,rz;..."
+        Entity e = n(a, 1);
+        int count = n(a, 2);
+        auto out = std::make_shared<std::string>();
+        auto origin = std::make_shared<V3>(v3(ENTITY::GET_ENTITY_COORDS(e, true)));
+        auto left = std::make_shared<int>(count);
+        g_tasks.push_back({id, [id, e, out, origin, left]() {
+                               V3 d = v3(ENTITY::GET_ENTITY_COORDS(e, true)) - *origin;
+                               V3 v = v3(ENTITY::GET_ENTITY_VELOCITY(e));
+                               V3 w = v3(ENTITY::GET_ENTITY_ROTATION_VELOCITY(e));
+                               V3 r = v3(ENTITY::GET_ENTITY_ROTATION(e, 2));
+                               *out += fmt("%d:%.4f,%.4f,%.4f:%.4f,%.4f,%.4f:%.4f,%.4f,%.4f:%.3f,%.3f,%.3f;",
+                                           MISC::GET_FRAME_COUNT(), d.x, d.y, d.z, v.x, v.y, v.z, w.x, w.y, w.z, r.x,
+                                           r.y, r.z);
+                               if (--*left > 0) return false;
+                               reply(id, "ok", *out);
+                               return true;
+                           }});
+    } else if (c == "freeze") {
+        // freeze 1|0: static world for oracle shots: no ambient peds or vehicles (cleared within 3 km of the
+        // player and the streaming focus), clock paused, no wind, player hidden and frozen
+        g_freeze = n(a, 1);
+        CLOCK::PAUSE_CLOCK(g_freeze);
+        MISC::SET_WIND_SPEED(g_freeze ? 0.0f : -1.0f);
+        ENTITY::SET_ENTITY_VISIBLE(p, !g_freeze, false);
+        ENTITY::FREEZE_ENTITY_POSITION(p, g_freeze);
+        if (g_freeze) clearAmbient(v3(ENTITY::GET_ENTITY_COORDS(p, true)));
+        reply(id, "ok", fmt("freeze=%d", g_freeze));
+    } else if (c == "oracle_cam") {
+        // oracle_cam look ex ey ez tx ty tz vfov | oracle_cam rot x y z pitch roll yaw vfov | oracle_cam off
+        // Exact scripted camera (rotation order 2, roll 0 for look); the streaming focus moves to the camera and a
+        // load scene along the view direction runs before the reply, which reads back the rendered camera.
+        if (a.at(1) == "off") {
+            STREAMING::CLEAR_FOCUS();
+            CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
+            if (g_cam) CAMERA::DESTROY_CAM(g_cam, false);
+            g_cam = 0;
+            reply(id, "ok", "");
+            return;
+        }
+        V3 e{f(a, 2), f(a, 3), f(a, 4)}, rot;
+        if (a[1] == "look") {
+            V3 d = V3{f(a, 5), f(a, 6), f(a, 7)} - e;
+            rot = {std::atan2(d.z, std::hypot(d.x, d.y)) * 57.2957795f, 0, std::atan2(-d.x, d.y) * 57.2957795f};
+        } else if (a[1] == "rot") {
+            rot = {f(a, 5), f(a, 6), f(a, 7)};
+        } else {
+            throw std::runtime_error("oracle_cam look|rot|off");
+        }
+        float fov = f(a, 8);
+        if (!g_cam) g_cam = CAMERA::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", 0, 0, 0, 0, 0, 0, 60, true, 2);
+        CAMERA::DETACH_CAM(g_cam);
+        CAMERA::STOP_CAM_POINTING(g_cam);
+        CAMERA::SET_CAM_COORD(g_cam, e.x, e.y, e.z);
+        CAMERA::SET_CAM_ROT(g_cam, rot.x, rot.y, rot.z, 2);
+        CAMERA::SET_CAM_FOV(g_cam, fov);
+        CAMERA::SET_CAM_ACTIVE(g_cam, true);
+        CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
+        V3 fwd = dirFromRot(rot);
+        STREAMING::SET_FOCUS_POS_AND_VEL(e.x, e.y, e.z, 0, 0, 0);
+        STREAMING::NEW_LOAD_SCENE_STOP();
+        STREAMING::NEW_LOAD_SCENE_START(e.x, e.y, e.z, fwd.x, fwd.y, fwd.z, 3000.0f, 0);
+        if (g_freeze) clearAmbient(e);
+        int start = MISC::GET_FRAME_COUNT();
+        g_tasks.push_back({id, [id, start]() {
+                               bool loaded = STREAMING::IS_NEW_LOAD_SCENE_LOADED();
+                               int waited = MISC::GET_FRAME_COUNT() - start;
+                               if (!loaded && waited < 1800) return false;
+                               if (waited < 30) return false;
+                               STREAMING::NEW_LOAD_SCENE_STOP();
+                               V3 c = v3(CAMERA::GET_FINAL_RENDERED_CAM_COORD());
+                               V3 r = v3(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
+                               reply(id, loaded ? "ok" : "err",
+                                     fmt("loaded=%d frames=%d coord=%s rot=%s fov=%.4f near=%.4f far=%.2f", loaded, waited,
+                                         fmtv(c).c_str(), fmtv(r).c_str(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(),
+                                         CAMERA::GET_CAM_NEAR_CLIP(g_cam), CAMERA::GET_CAM_FAR_CLIP(g_cam)));
+                               return true;
+                           }});
     } else if (c == "weather") {
         if (a.at(1) == "clear") {
             MISC::CLEAR_OVERRIDE_WEATHER();
@@ -424,7 +535,7 @@ void handle(long id, const std::vector<std::string>& a) {
             std::string path = g_dir + "\\" + a[1] + ".csv";
             g_csv = fopen(path.c_str(), "wb");
             if (!g_csv) throw std::runtime_error("cannot open " + path);
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,line\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time\n");
         }
         reply(id, "ok", a[1]);
     } else if (c == "launch") {
@@ -857,7 +968,12 @@ extern "C" __declspec(dllexport) int core_tick() {
     g_host.tick(g_drive.mode == Mode::None);
     driveTick();
     drawTick();
-    if (!g_hud) HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
+    if (!g_hud) {
+        HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
+        HUD::THEFEED_HIDE_THIS_FRAME();
+        HUD::HIDE_HELP_TEXT_THIS_FRAME();
+    }
+    freezeTick();
     logTick();
     return g_reload;
 }

@@ -40,6 +40,8 @@ public:
     const Frame& last() const { return last_; }
     std::string status() const;
     GtaWorld& world() { return world_; }
+    const AnimDriver& anim() const { return anim_; }
+    CrossGame& cross() { return cross_; }
 
 private:
     void enter(const float* velGta);
