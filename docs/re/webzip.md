@@ -123,7 +123,7 @@ or `+0x2fd`:
   pz)` up to y `(11+py) + 2i*dy`) count when `!(2i + 4*TimeInState > lim)`: `+0x170 = min(+0x170, hit.y)`,
   with mover `+0x2a8` also `min(+0x170, mover+0x288)`; `+0x174 = +0x170 - 2.5` (1e30 if `+0x170` is 1e30),
   then `min` with the height of the volume containing the hero (0x1007ee0 / 0x1007ff0).
-- 0x1396d00 fan: once per zip, `+0x289 = !(camXZ . dir0 >= 0.5)` (camera row 2, robust XZ normalize with
+- 0x1396d00 fan (reached with `zip_fan.pad`: zip direction ~90 degrees from the camera): once per zip, `+0x289 = !(camXZ . dir0 >= 0.5)` (camera row 2, robust XZ normalize with
   `vmaxss(|x|, vmaxss(|z|, 0))`); when on: 17 distances of last frame's 0.6 m sweeps; if 4 < centre < 20,
   outward pairs `8 +- k` pick the farther one while `best + 4 < d` (steering `+0x2bc` to that direction); then
   17 new sweeps rotated from AxisAngle(Y, 0.349) by AxisAngle(Y, -0.0388) steps.
@@ -141,7 +141,13 @@ The web-zip exit never set `+0x30d` in recordings; the three recorded calls are 
 `SlingCheckTransitions`, test `zip_check`): the same CheckTransitions with SlingExitVelocity (`k = Sat((hd-1) *
 0.142857)`, `S = max(max(min(20 - along, 2), 0) + along, 14)`, `H = (ty - py) + 5`, `T = min(((5 - 5k) + hd + 3) / S,
 0.75)`, `vy = 2H/T`, rise vy/T, fall 24, ttp `(1-k)*0.2 + 0.1`), anim 0xc3e028a unless both `+0x315/+0x316`,
-0xf329f0 always, blend `+0x24` = ttp, flags 0, one air-time call, no lockout. Not reached in recordings.
+0xf329f0 always, blend `+0x24` = ttp, flags 0, one air-time call, no lockout. With `+0x31c` (after the gate) it
+requests HeroStateLedgeCrest (ClassInfo 0xb2383e0) through 0x119fac0 with a 0x54-byte td (0x12168c0 on the
+0x3674cd0 base: type id .data 0xb23845c, size 0x54, defaults `+0x40..+0x50` = 1, 4, 0.5, 8, 1), then `+0x24` = handle
+of the zip target entity (0x34d2d20 on `+0x290` -> entity, 0x34d2ea0 -> handle), `+0x2c` = `+0x2a0`, `+0x30` =
+`+0x30b`, `+0x34` = anim 0xbbf6fd08, `+0x38..+0x43` = `+0x2bc`, `+0x44` 4, `+0x48` 0.45, `+0x4c` = `+0x318`, `+0x50`
+1.5; bytes `+0x1d..+0x20`, `+0x23`, `+0x31..+0x33` are left unwritten (port `LedgeCrestTD`). Air zips with the stick
+sideways (`zip_fan.pad`) enter AutoLaunchSling with `+0x31c` (port-zip-9, frame 3261).
 
 ## 3. Target selection (HeroTraversalTargeting)
 

@@ -304,3 +304,7 @@ f2fd50	Tracker_F154	tracker +0x154
 2931f50	AnimOp_LerpB	op 7 nlerp (same code as op 5)
 292fa70	AnimOp_Additive	op 6: q = nlerp(qa, qb*qa, w), t = ta + w tb
 2933120	AnimOp_Difference	op 8
+12168c0	LedgeCrestTD_Init	HeroStateLedgeCrest transition data ctor (0x54 bytes)
+3674cd0	TransitionData_InitBase	transition data base ctor (0x23 bytes)
+34d2d20	EntityHandle_Resolve	(u64 handle*) -> entity or null
+34d2ea0	EntityHandle_FromEntity	(u64* out, entity) -> handle, 0 for null

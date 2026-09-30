@@ -295,3 +295,4 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x292fa70 | AnimOp_Additive | op 6: q = nlerp(qa, qb*qa, w), t = ta + w tb | high |
 | 0x2930ce0 / 0x2931f50 | AnimOp_Lerp / AnimOp_LerpB | ops 5 / 7, nlerp (same code) | high |
 | 0x2933120 | AnimOp_Difference | op 8, conjugates | medium |
+| 0x12168c0 | LedgeCrestTD_Init | HeroStateLedgeCrest td ctor: type 0xb23845c, 0x54 bytes, defaults +0x40..+0x50 | high |
