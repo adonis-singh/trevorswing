@@ -2,9 +2,10 @@
 """Web-zip coverage pads (harness/pads/testset/zip_*.pad, test set entries harness/testset/zip_*.json).
 Uses the Pad helper of make_pads.py. Run this file to regenerate.
 
-zip_wall: the low_swings prefix (identical inputs up to frame 1588, where low_swings has Miles idle in a wall
-crawl from frame 1551), then the low_swings camera turn away from the wall, then aim (LT held) + A: the web
-zip from a wall with targeting +0x246 (kAimMode held while perched / on a wall). Then three slingshots from
+zip_wall: the low_swings prefix (identical inputs up to frame 1332), then its two jump + swing cycles, each followed
+by a wait and aim (LT held) + A: Miles reaches a wall crawl in the first or the second cycle (frames 1350 or 1463
+in two runs), and LT + A on the wall is the web zip with targeting +0x246 (kAimMode held while perched / on a
+wall). Then three slingshots from
 the street (the launch solver 0x1396590 shared with the web zip).
 """
 from make_pads import F, Pad
@@ -18,15 +19,14 @@ def low_swings_cycles(p, n):
 
 
 def zip_wall():
-    p = Pad("Miles (save midtown): low_swings up to its wall crawl at frame ~1551, camera turned away from the\n"
-            "wall, then LT (aim) held + A: web zip from the wall (targeting +0x246). Then falls to the street.")
+    p = Pad("Miles (save midtown): low_swings up to its wall crawl (frame ~1350..1550), with LT (aim) held + A\n"
+            "after each of the two swing cycles: web zip from the wall (targeting +0x246). Then the street.")
     p.hold(10).tap("A").air(200).hold(60)
     p.hold(180, lx=F).tap("A", lx=F, ly=0).hold(150, lx=F).hold(40)
     low_swings_cycles(p, 2)
-    for _ in range(2):
+    for _ in range(2):  # low_swings reaches the wall in the first or the second of these cycles
         p.tap("A").air(10).swing(55).air(35)
-    p.hold(40).hold(72, rx=F).hold(10)
-    p.hold(20, lt=255).hold(8, "A", lt=255).hold(40, lt=255)
+        p.hold(60).hold(20, lt=255).hold(8, "A", lt=255).hold(40, lt=255).hold(20)
     p.hold(240)
     for _ in range(3):  # slingshot on the ground (LT + A held, release): the launch solver 0x1396590
         p.hold(90, "A", lt=255).hold(150)

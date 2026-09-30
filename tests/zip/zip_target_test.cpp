@@ -82,7 +82,7 @@ struct FanReplay : FanWorld {
   bool Perch(PerchTarget&) override { return false; }
 };
 
-void check_fan(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t& nperch) {
+void check_fan(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t& nperch, uint64_t& n246) {
   auto rays = rec.calls("zip_cq_ray");
   auto sweeps = rec.calls("zip_cq_sweep");
   auto cones = rec.calls("zip_cone");
@@ -114,6 +114,7 @@ void check_fan(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t
     std::memcpy((uint8_t*)&fl + 0x18, c.post_dump("flags").data() + 0x18, 3);
     chk.eq_bytes({(const uint8_t*)&fl, sizeof fl}, c.post_dump("flags"), "flags", c.frame);
     n++;
+    if (t.f246) n246++;
   }
 }
 
@@ -168,18 +169,19 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker aim{"zip_aim"}, fan{"zip_fan"}, fb{"zip_fallback"};
-  uint64_t na = 0, n246 = 0, nfan = 0, nperch = 0, nf = 0, nvalid = 0;
+  uint64_t na = 0, n246 = 0, nfan = 0, nfan246 = 0, nperch = 0, nf = 0, nvalid = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     if (rec.hook_by_name("cam_matrix")) check_aim(rec, aim, na, n246);
     if (rec.hook_by_name("zip_cq_id")) {
-      check_fan(rec, fan, nfan, nperch);
+      check_fan(rec, fan, nfan, nperch, nfan246);
       check_fallback(rec, fb, nf, nvalid);
     }
   }
-  std::printf("zip aim calls: %llu (%llu with +0x246); fan calls: %llu (+%llu perch, not checked); "
+  std::printf("zip aim calls: %llu (%llu with +0x246); fan calls: %llu (%llu with +0x246, +%llu perch, not checked); "
               "fallback calls: %llu (%llu with a target)\n",
-              (unsigned long long)na, (unsigned long long)n246, (unsigned long long)nfan, (unsigned long long)nperch,
+              (unsigned long long)na, (unsigned long long)n246, (unsigned long long)nfan, (unsigned long long)nfan246,
+              (unsigned long long)nperch,
               (unsigned long long)nf, (unsigned long long)nvalid);
   return aim.report() | fan.report() | fb.report();
 }
