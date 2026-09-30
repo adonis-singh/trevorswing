@@ -12,7 +12,10 @@ add_compile_options(-ffp-contract=off -fno-fast-math -mavx2 -mno-fma -O2 -Wall -
 enable_testing()
 
 add_subdirectory(port)
-if(NOT CMAKE_CROSSCOMPILING)
+# TS_WINDOWS_TESTS: build the differential tests with the mingw toolchain too, to run the exact port binary
+# code linked into the GTA plugin under Wine (gta/plugin/tools/wintests.sh).
+option(TS_WINDOWS_TESTS "Build tests when cross compiling" OFF)
+if(NOT CMAKE_CROSSCOMPILING OR TS_WINDOWS_TESTS)
   add_subdirectory(tests)
 endif()
 # GTA plugin: cmake -S . -B gta/plugin/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake

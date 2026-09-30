@@ -11,7 +11,7 @@
 
 namespace msm2host {
 
-SelfTest portSelfTest() {
+SelfTest portSelfTest(std::vector<uint32_t>* values) {
     static const float xs[] = {0.0f, 1e-39f, -1e-39f, 1e-30f, 0.1f, 0.5f, 0.999f, 1.0f, 1.5f, 3.14159f, -2.5f, 10.0f,
                                123.456f, -77.7f, 1e-6f, 6.2831855f};
     SelfTest t;
@@ -19,6 +19,7 @@ SelfTest portSelfTest() {
     auto add = [&](float v) {
         uint32_t b;
         std::memcpy(&b, &v, 4);
+        if (values) values->push_back(b);
         for (int i = 0; i < 4; ++i) h = (h ^ ((b >> (8 * i)) & 0xff)) * 1099511628211ull;
         ++t.count;
     };
@@ -26,7 +27,7 @@ SelfTest portSelfTest() {
         for (float y : xs) {
             add(msm2::Atan2(y, x));
             add(msm2::Len({x, y, 0.25f}));
-            add(msm2::crt_powf(x < 0 ? -x : x, y));
+            add(msm2::crt_powf(msm2::fabs_bits(x), y));
         }
         add(msm2::Acos(x > 1 || x < -1 ? 0.3f : x));
         add(msm2::Sin(x));

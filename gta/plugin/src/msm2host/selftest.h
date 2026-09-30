@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace msm2host {
 
@@ -11,6 +12,7 @@ struct SelfTest {
     std::string str() const;
 };
 
-SelfTest portSelfTest();
+// values (optional): every result bit pattern, in evaluation order.
+SelfTest portSelfTest(std::vector<uint32_t>* values = nullptr);
 
 }  // namespace msm2host
