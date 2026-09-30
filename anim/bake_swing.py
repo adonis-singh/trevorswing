@@ -95,9 +95,9 @@ class Graph:
         if n["type"] == 5:
             x = var[self.binding[(k, 0x30)]]
             r = n["ranges"]
-            pos = [r[0][0]] + [(lo + hi) / 2 for lo, hi in r[1:-1]] + [r[-1][1]]
-            i = max(j for j in range(len(pos) - 1) if pos[j] <= x or j == 0)
-            u = (x - pos[i]) / (pos[i + 1] - pos[i])
+            pos = [r[0][0]] + [hi for _, hi in r[:-1]]
+            i = max(j for j in range(len(pos) - 1) if pos[j] < pos[j + 1] and (pos[j] <= x or j == 0))
+            u = min(max((x - pos[i]) / (pos[i + 1] - pos[i]), 0.0), 1.0)
             a, b = self.eval(n["children"][i], var), self.eval(n["children"][i + 1], var)
             return Pose(nlerp(a.q, b.q, u), (1 - u) * a.t + u * b.t)
         if n["type"] == 10:

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Dumps the node blobs of MSM2 animset driver classes (hex words with names resolved) to decode the node types.
 
-Usage: python3 anim/animset_nodes.py <hero> <class> [...]
+Usage: python3 anim/animset_nodes.py <hero> <class> [...]            raw words
+       python3 anim/animset_nodes.py <hero> --parse <class> [...]    node tree and variable bindings
+       python3 anim/animset_nodes.py <hero> --group <group> [...]    clip group members
 """
 import os
 import struct
@@ -12,6 +14,9 @@ sys.path.insert(0, os.path.join(REPO, "assets"))
 from extract_anims import HEROES  # noqa: E402
 from msm2lib.animset import S_CLASS_BUILT, S_CLASS_DATA, S_CLASS_LOOKUP, AnimSet  # noqa: E402
 from msm2lib.core import crc64_path, dag, extract_by_name, read_dat1_sections  # noqa: E402
+
+HASHNAMES = {int(h, 16): n for h, _, n in (line.partition("\t") for line in open(
+    os.path.join(REPO, "data/re/hashnames.tsv"), errors="replace").read().splitlines())}
 
 
 class Blobs:
@@ -39,6 +44,26 @@ class Blobs:
     def blob(self, name):
         b, t = self.by_name[name]
         return b, self.d[self.data_o + t[0]:self.data_o + t[0] + b[3]]
+
+    def group(self, name):
+        """Clip group: the lookup entry's third field is an offset into section 0x9FD19C20 holding an inner DAT1
+        ("Anim Clip Group Built File"). Section 0x5025990D: 16-byte header, then 16-byte records {u32 entry offset,
+        u8, u8 tag count, ...}; section 0x51A11F85: entries of <count> {u32 tag key, u32 tag value} pairs, -1, -1,
+        u32 clip key (the clip whose tags all match the game's tags, e.g. kFallMode)."""
+        inv = {v: k for k, v in self.set.names.items()}
+        e = self.set.lookup[inv[name]]
+        base = self.secs[0x9FD19C20][0] + e[2]
+        _, secs = read_dat1_sections(self.d[base:])
+        ro, rz = secs[0x5025990D]
+        eo, _ = secs[0x51A11F85]
+        out = []
+        for r in range(ro + 16, ro + rz, 16):
+            off, _, n = struct.unpack_from("<IBB", self.d, base + r)
+            words = struct.unpack_from(f"<{2 * n + 3}I", self.d, base + eo + off)
+            tags = [(HASHNAMES.get(words[2 * i], hex(words[2 * i])), HASHNAMES.get(words[2 * i + 1], hex(words[2 * i + 1])))
+                    for i in range(n)]
+            out.append((tags, self.label(words[-1])))
+        return out
 
     def label(self, w):
         e = self.set.lookup.get(w)
@@ -107,6 +132,12 @@ def variables(blob, off, count):
 def main():
     hero = sys.argv[1]
     bl = Blobs(hero)
+    if sys.argv[2] == "--group":
+        for name in sys.argv[3:]:
+            print(f"== {name}")
+            for tags, clip in bl.group(name):
+                print(f"  {' '.join(f'{k}={v}' for k, v in tags)}: {clip}")
+        return
     if sys.argv[2] == "--parse":
         for name in sys.argv[3:]:
             b, blob = bl.blob(name)
