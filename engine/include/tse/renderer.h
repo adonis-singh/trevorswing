@@ -1,10 +1,12 @@
-// Headless Vulkan renderer for the imported world (offscreen, PNG output). Placeholder lighting; see ARCHITECTURE.md.
+// Headless Vulkan deferred renderer for the imported world (offscreen, PNG output), porting GTA V's G-buffer,
+// directional lighting, fog, exposure and tonemap shaders. See docs/engine/ARCHITECTURE.md and RENDER_VERIFICATION.md.
 #pragma once
 #include <memory>
 #include <string>
 #include <unordered_set>
 
 #include "tse/cache.h"
+#include "tse/lighting.h"
 #include "tse/world.h"
 
 namespace tse {
@@ -16,14 +18,18 @@ struct Camera {
 };
 
 struct RenderStats {
-    uint32_t entities, draws, blendedDraws, triangles;
+    uint32_t entities, draws, decalDraws, triangles;
+    float exposureEv, sceneLuminance;
+    uint64_t gpuResidentBytes;  // streamed geometry and textures
+    uint64_t uploadedBytes;     // streamed in by this frame
+    uint32_t drawableEvictions, textureEvictions;  // cumulative
 };
 
 class Renderer {
 public:
     Renderer(const Cache& cache, const std::unordered_set<std::string>& activeIplGroups);
     ~Renderer();
-    RenderStats render(const Camera& cam, const std::string& pngPath);
+    RenderStats render(const Camera& cam, const Conditions& cond, const std::string& pngPath);
 
 private:
     struct Impl;

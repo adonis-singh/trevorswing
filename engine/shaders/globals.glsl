@@ -29,7 +29,10 @@ layout(std140, set = 0, binding = 0) uniform Globals {
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.
-layout(std430, set = 0, binding = 3) buffer ExposureBuf { vec4 exposure; } E;
+#ifndef EXPOSURE_ACCESS
+#define EXPOSURE_ACCESS readonly
+#endif
+layout(std430, set = 0, binding = 3) EXPOSURE_ACCESS buffer ExposureBuf { vec4 exposure; } E;
 
 // World-space direction from the eye through a pixel centre (uv in 0..1, y down), not normalised.
 vec3 eyeRay(vec2 uv) {

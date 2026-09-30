@@ -2,23 +2,24 @@
 find_package(Vulkan REQUIRED)
 find_program(GLSLC glslc REQUIRED)
 
-add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp)
+add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp)
 target_include_directories(tse_core PUBLIC include)
 
 set(TSE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${TSE_SHADER_DIR})
 set(TSE_SHADER_INCS)
-foreach(s world.vert world.frag)
+file(GLOB TSE_SHADER_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl)
+foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.frag tonemap.frag exposure.comp)
   add_custom_command(
     OUTPUT ${TSE_SHADER_DIR}/${s}.inc
-    COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -o ${TSE_SHADER_DIR}/${s}.inc ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}
+    COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders -o ${TSE_SHADER_DIR}/${s}.inc ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${s} ${TSE_SHADER_HEADERS}
     COMMENT "glslc ${s}")
   list(APPEND TSE_SHADER_INCS ${TSE_SHADER_DIR}/${s}.inc)
 endforeach()
 add_custom_target(tse_shaders DEPENDS ${TSE_SHADER_INCS})
 
-add_library(tse_render STATIC src/render/renderer.cpp)
+add_library(tse_render STATIC src/render/renderer.cpp src/render/vk.cpp src/render/streamer.cpp)
 add_dependencies(tse_render tse_shaders)
 target_include_directories(tse_render PRIVATE ${TSE_SHADER_DIR})
 # Vulkan create-info structs are initialised with only their sType.

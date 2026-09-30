@@ -31,7 +31,7 @@ vec4 tex(uint slot) { return texture(sampler2D(textures[nonuniformEXT(slot)], sa
 void main() {
     DrawData d = draws[vDraw];
     vec4 diffuse = d.diffuse != NO_TEX ? tex(d.diffuse) : vec4(1);
-    if ((d.flags & DF_ALPHA_TEST) != 0u && diffuse.a < d.alphaRef) discard;
+    if ((d.flags & DF_ALPHA_TEST) != 0u && diffuse.a * G.globalScalars.x <= d.alphaRef) discard;  // gAlphaRefVec0.x
     vec3 albedo = (d.flags & DF_CPV) != 0u ? vCol.rgb : diffuse.rgb * vTint;
 
     vec3 n;

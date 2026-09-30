@@ -1,4 +1,5 @@
 #version 460
+#extension GL_EXT_samplerless_texture_functions : require
 // Atmospheric fog over lit geometry, ported from GTA V Enhanced PS_DepthEffects (fxdb 09504 family): distance fog
 // with height falloff (globalFogParams[0..2]), sun and moon tinted fog colour by view direction (globalFogParams[3],
 // [4]), near/far/east colours, output blended over the HDR target with its alpha. Not reproduced: fog rays

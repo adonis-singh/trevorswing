@@ -1,4 +1,5 @@
 #version 460
+#extension GL_EXT_samplerless_texture_functions : require
 // Deferred sun + ambient + emissive, ported from GTA V Enhanced PS_directional_standard (fxdb d9a02477 family, see
 // data/engine/shaders_glsl/*PS_directional_standard*). Inputs are the G-buffer targets written by gbuffer.frag.
 // Reproduced: GTA's specular exponent remap, Schlick-style fresnel on N.V and L.H, normalised Blinn-Phong,

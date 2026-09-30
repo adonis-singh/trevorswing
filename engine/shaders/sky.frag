@@ -1,4 +1,5 @@
 #version 460
+#extension GL_EXT_samplerless_texture_functions : require
 // Sky where no geometry was drawn. Placeholder until the sky dome (ps_sky_normal_* / vs_sky_normal_*) is ported:
 // the far fog colour, in the same HDR units as the lit scene.
 #include "globals.glsl"

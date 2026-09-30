@@ -1,4 +1,5 @@
 #version 460
+#extension GL_EXT_samplerless_texture_functions : require
 // Final composite, ported from GTA V Enhanced PS_Composite (fxdb 09453, with VS_PassthroughComposite 02784):
 // HDR * globalScalars3.w, vignette, exposure, filmic curve blended between the bright and dark parameter sets by
 // clamp(TonemapParams.x * ev + TonemapParams.y), desaturation, low/high luminance colour shift, gamma.

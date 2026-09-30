@@ -62,6 +62,7 @@ Context::Context() {
     VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     f13.dynamicRendering = VK_TRUE;
     f13.synchronization2 = VK_TRUE;
+    f13.shaderDemoteToHelperInvocation = VK_TRUE;
     VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     f12.pNext = &f13;
     f12.descriptorIndexing = VK_TRUE;
@@ -78,6 +79,7 @@ Context::Context() {
     f2.features.textureCompressionBC = VK_TRUE;
     f2.features.samplerAnisotropy = VK_TRUE;
     f2.features.depthClamp = VK_TRUE;
+    f2.features.independentBlend = VK_TRUE;
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &f2;
     dci.queueCreateInfoCount = 1;
