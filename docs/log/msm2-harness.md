@@ -289,3 +289,24 @@
   rename theirs; until then the loop logs the conflict and retries on the next spec commit. The error now
   names both files, and `record_testset.py --check` fails on it too.
 - `msm2.py record` prints one warning line listing the uncalled hooks instead of one line per hook.
+
+## 2026-09-30 22:40 — Caller filter, shared hook addresses, fall sessions
+
+- Hook DLL: `callers <lo>-<hi> ...` (return-address RVA ranges, half-open, hex) per hook: other calls are not
+  counted or recorded. Up to 4 hooks with different names can share an address (chained behind one detour,
+  each with its own dumps/counters/filters). `merge_specs` merges by name, unions `callers` (a file without
+  `callers` for the hook wins: all calls), keeps different names at one RVA separate. Documented in
+  `harness/RECORDING_FORMAT.md` and `harness/hook/README.md`.
+- Caller ranges for port-zip's collision queries from port-zip-5/6: every zip_cq_* call nested in
+  zip_fan/zip_fallback/zip_probes returns into 0x114c900..0x114f100 or 0x1396a30..0x13977e0 (77724 of 2.1 M
+  calls in port-zip-5; no call from those sites happens outside them). Added to zip.spec (4 lines).
+- Test `dev/harness-callers` (web_zip pad, frame + zip + a test spec hooking `chain_ray` unfiltered at
+  zip_cq_ray's address): zip_cq_ray 40717 calls == the chain_ray calls with return address in the ranges
+  (824402 total), same frame, return address and result handle for each. zip_cq_* now 26.6 MB for 3270
+  frames (about 330 MB before). port-zip's tests on it: zip_aim 9810, zip_fan 298099, zip_fallback 113260,
+  zip_probes 25840 checks, 0 mismatches.
+- The anim/launch conflict at 0x3535fd0 was resolved by port-launch (93062f7) before the DLL change.
+- Fall handover sessions (GOAL.md): `fall_rt100`, `fall_rt130`, `fall_rt170` repeat the falls_landings
+  opening (reproducible to ~1 cm: falls_landings and low_swings match at every checked frame), a 68 m free
+  fall from y 89.5, and press RT at script frames 100/130/170 (vertical velocity -8.2/-22.5/-42.5 m/s),
+  swing 3 s, release. `sidebyside.py --seed <session>` prints the RT frame and hero p/v/state there.
