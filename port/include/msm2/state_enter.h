@@ -48,7 +48,20 @@ struct SwingDragItem {
 };
 static_assert(sizeof(SwingDragItem) == 0x2c && offsetof(SwingDragItem, MaxSpeed) == 0x28);
 
-struct SwingEnterEnv {
+// What InitVelocity 0x13371b0 reads from other objects.
+struct SwingInitVelEnv {
+  virtual Vec3 MoverVelocity() = 0;  // [cache+0xf8] MoverStandard vf16 0x350f0e0(excludePlatform = 1)
+  // 0xf489c0(SwingPointHunter [cache+0x280], &vel): vel = hunter +0xfa78 when hunter +0xfa84 is set.
+  virtual void HunterVelOverride(Vec3* vel) = 0;
+  virtual float HunterCamTurnBlend() = 0;  // SwingPointHunter +0xfb84
+};
+
+// 0x13371b0: driver +0x598 velocity, +0x5f8 entry blend (0 = blend the mover velocity in, 1 = none) and
+// +0x729 (stick reversed against the travel direction) from the hero's velocity at entry, the camera
+// forward (+0x414 row 2), the stick (+0x454, +0x460) and the hunter's camera-turn blend.
+void SwingInitVelocity(SwingLocal& s, SwingInitVelEnv& env);
+
+struct SwingEnterEnv : SwingInitVelEnv {
   virtual uint32_t AttachHandle(const uint8_t target[8]) = 0;  // 0x34d2e50(&data+0x24): 0 when unresolved
   virtual void AttachTransform() = 0;             // 0x1339720(drv): attachM, attachT from the attach object
   virtual Vec3 Position() = 0;                    // 0x29ba760(drv): actor transform translation
@@ -56,7 +69,6 @@ struct SwingEnterEnv {
   virtual const Mat4& Transform() = 0;            // [actor+0] world transform (default 0xa019980 without one)
   virtual void SetStateValue(uint8_t* sv, uint8_t v) = 0;  // 0x3676910(sv, v): value, previous, flags, time
   virtual void UpdateInputAndConfig() = 0;        // port-swing 0x1333910(drv, 0.0f)
-  virtual void InitVelocity() = 0;                // port-swing 0x13371b0(drv): +0x598 velocity, +0x5f8
   // port-swing Swing_TangentVel 0x13374e0(drv, &out, &vel, &pos, 1, nullptr, nullptr).
   virtual Vec3 TangentVel(const Vec3& vel, const Vec3& pos) = 0;
   virtual uint64_t MessageType(const char* name) = 0;  // 0x3505f00(name)

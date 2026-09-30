@@ -1,7 +1,7 @@
 // Differential test of HeroStateSwingLocal::OnEnter 0x132f260: every recorded call is replayed from the driver
 // pre-state and the recorded transition data. Hooked callees answer from the recording in call order; the
-// port-swing callees 0x1333910 and 0x13371b0 must see the recorded driver pre-state, then their post-state is
-// applied; the attach transform (+0x490..+0x4f3), the collider init (+0x140..+0x390), the StateValues and
+// port-swing callee 0x1333910 must see the recorded driver pre-state, then its post-state is applied;
+// InitVelocity 0x13371b0 is ported (its hook supplies the mover and hunter inputs); the attach transform (+0x490..+0x4f3), the collider init (+0x140..+0x390), the StateValues and
 // the stick angle (+0x684) are applied from their post dumps. The driver after the call must match.
 #include "msm2/state_enter.h"
 #include "tree.h"
@@ -99,7 +99,25 @@ struct RecordedEnv final : SwingEnterEnv {
   void UpdateInputAndConfig() override {
     if (auto k = driver_callee("Swing_UpdateInputAndConfig")) chk.eq_u32(k->pre_regs().xmm_u(1), 0, "0x1333910 dt", c.frame);
   }
-  void InitVelocity() override { driver_callee("fn_13371b0"); }
+  // InitVelocity 0x13371b0 is ported: its hook only checks that the port reaches it with the recorded driver
+  // and supplies the mover and hunter inputs.
+  const st::Node* iv = nullptr;
+  Vec3 MoverVelocity() override {
+    iv = take("fn_13371b0");
+    if (!iv) return {};
+    arg(iv, iv->pre_regs().rcx, drvAddr, "rcx");
+    chk.eq_bytes({(const uint8_t*)&s, sizeof s}, iv->pre_dump("drv"), "fn_13371b0 driver pre-state", c.frame);
+    std::vector<uint8_t> m(sizeof(MoverStandard));
+    auto d = iv->pre_dump("mover");
+    std::memcpy(m.data(), d.data(), d.size());
+    return state::MoverVelocity(st::load<MoverStandard>(m), true);
+  }
+  void HunterVelOverride(Vec3* v) override {
+    if (!iv) return;
+    auto h = iv->pre_dump("hunt");
+    if (st::load<uint8_t>(h, 0xc)) *v = st::load<Vec3>(h, 0);
+  }
+  float HunterCamTurnBlend() override { return iv ? st::load<float>(iv->pre_dump("hunt"), 0xfb84 - 0xfa78) : 0.0f; }
   Vec3 TangentVel(const Vec3& vel, const Vec3& pos) override {
     auto k = take("Swing_TangentVel");
     if (!k) return {};
@@ -151,7 +169,9 @@ struct RecordedEnv final : SwingEnterEnv {
     *angle = st::load<float>(k->post_dump("ang"));
     return st::load<float>(k->post_dump("mag"));
   }
-  void MacroState() override {}
+  void MacroState() override {
+    if (auto k = take("macro_set")) arg(k, k->pre_regs().rdx, 0x1000, "rdx");
+  }
   uint32_t TmF7d0() override { return st::load<uint32_t>(c.pre_dump("tm7d0")); }
   void CacheD0Flag() override {}
   void CameraEnter() override { take("fn_105ea30"); }
@@ -201,7 +221,9 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_swing_enter"};
-    st::Tree tree(rec);
+    st::Tree tree(rec, {"HeroStateSwingLocal_OnEnter", "state_enter", "fn_1339720", "statevalue_set",
+                        "Swing_UpdateInputAndConfig", "fn_13371b0", "Swing_TangentVel", "fn_1466c90", "fn_f2ed10",
+                        "fn_f32690", "fn_348a6b0", "macro_set", "fn_105ea30"});
     for (const st::Node* c : tree.calls("HeroStateSwingLocal_OnEnter")) {
       SwingLocal s = st::load<SwingLocal>(c->pre_dump("drv"));
       SwingLocal post = st::load<SwingLocal>(c->post_dump("drv"));

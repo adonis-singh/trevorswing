@@ -130,7 +130,7 @@ void SwingOnEnter(SwingLocal& s, const SwingEnterData& d, SwingEnterEnv& env) {
   env.SetStateValue(&s.f6b0, 0);
   s.f57c = -1.0f;
   env.UpdateInputAndConfig();
-  env.InitVelocity();
+  SwingInitVelocity(s, env);
 
   if (fl & kEnterVel) s.vel = d.start.dir;
   if (fl & kEnterBlend) s.f5f8 = __builtin_bit_cast(float, d.start.f78);
