@@ -148,4 +148,46 @@ static_assert(offsetof(HeroSwingCameraConfig, WingsuitData.WingsuitFOVData) == 0
               offsetof(HeroSwingCameraConfig, WingsuitData.SlipstreamData.BlendInGain) == 0x390 &&
               offsetof(HeroSwingCameraConfig, DiveData.FOVBoost) == 0x15c);
 
+// CameraStickConfig (reflection hash b3806672, 0xd0 bytes). FollowCameraMover keeps a copy at +0x70 with the
+// speeds scaled (0x3343200); the source config is at mover+0x50.
+struct CameraStickConfig {
+  uint8_t hdr[8];
+  uint64_t ID;
+  uint8_t Comment[0x20];
+  float MaxHorizontalSpeed, MaxHorizontalAccelSpeed, MaxVerticalSpeed, MaxVerticalAccelSpeed;  // +0x30
+  float AccelTime;                                                                              // +0x40
+  uint8_t pad44[4];
+  uint8_t HorizontalSpeedCurve[0x18];  // +0x48 asset ref (asset id at +0xc)
+  uint8_t VerticalSpeedCurve[0x18];    // +0x60
+  uint8_t DiagonalSpeedCurve[0x18];    // +0x78
+  float TurnAccel, TurnDecel, TurnAccelAccel, TurnAccelMin;                                     // +0x90
+  float CardinalBias;                                                                           // +0xa0
+  float BaseFOV;                                                                                // +0xa4
+  uint8_t RelativeToFOV, AllowMenuMoveStickInput;                                               // +0xa8
+  uint8_t padaa[2];
+  float MouseHorizontalSensitivityScale, MouseVerticalSensitivityScale;                         // +0xac
+  uint8_t pad_b4[4];
+  uint8_t ForceLookSettings[0x18];  // +0xb8
+};
+static_assert(sizeof(CameraStickConfig) == 0xd0);
+static_assert(offsetof(CameraStickConfig, MaxHorizontalSpeed) == 0x30 && offsetof(CameraStickConfig, AccelTime) == 0x40 &&
+              offsetof(CameraStickConfig, HorizontalSpeedCurve) == 0x48 && offsetof(CameraStickConfig, TurnAccel) == 0x90 &&
+              offsetof(CameraStickConfig, CardinalBias) == 0xa0 && offsetof(CameraStickConfig, RelativeToFOV) == 0xa8 &&
+              offsetof(CameraStickConfig, ForceLookSettings) == 0xb8);
+
+// CameraCurve config: piecewise linear points (x, y), sorted by x.
+struct CameraCurvePoint {
+  float x, y;
+};
+struct CameraCurve {
+  const CameraCurvePoint* pts;
+  uint32_t n;
+};
+// Curves named by the stick config's asset refs; null when the asset is not loaded.
+struct CameraStickCurves {
+  const CameraCurve* horizontal = nullptr;  // HorizontalSpeedCurve
+  const CameraCurve* vertical = nullptr;    // VerticalSpeedCurve
+  const CameraCurve* diagonal = nullptr;    // DiagonalSpeedCurve
+};
+
 }  // namespace msm2::camera

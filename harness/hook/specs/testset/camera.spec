@@ -95,6 +95,12 @@ hook mover_act_y 334594b
   pre  regs
 hook mover_inv 33459c9
   pre  xy rbx+0x284 8
+# Stick to turn speed 0x3361230(stick cfg rcx, hold xmm1, x xmm2, y xmm3, out_x [rsp+0x28], out_y [rsp+0x30]).
+hook mover_stick 3361230
+  pre  regs
+  pre  cfg rcx 0xd0
+  post ox [@rsp+0x28] 4
+  post oy [@rsp+0x30] 4
 hook mover_upd_a 3345320
   pre  regs
   pre  mv rcx 0x3d8

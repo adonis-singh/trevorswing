@@ -71,6 +71,16 @@ struct CameraStickInput {
 // img+0xbb50cf8 invert path (0x3489aa0) and on the vf 0x88 call (mv.f399 with magnitude < 0.07).
 void FollowCameraMover_Input(FollowCameraMover& mv, const CameraStickInput& in);
 
+// 0x3361540: CameraCurve value at x (linear between the points around x; (0,0) and (1,1) outside).
+float CameraCurve_Eval(float x, const CameraCurve& c);
+// 0x3361230 (with 0x33616c0): camera turn speed (deg/s) for stick (x, y) held for `hold` seconds, from the
+// mover's stick config copy (mover+0x70) and its three curves.
+void CameraStick_Speed(const CameraStickConfig& cfg, const CameraStickCurves& cv, float hold, float x, float y,
+                       float* out_x, float* out_y);
+// 0x33611f0: scales the turn speed by fov * 57.29578 / max(BaseFOV, 3) when RelativeToFOV is set (cfg is the
+// mover's source config at mover+0x50, may be null).
+void CameraStick_FovScale(const CameraStickConfig* cfg, float fov, float* x, float* y);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }
