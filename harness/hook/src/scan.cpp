@@ -78,6 +78,26 @@ void scan_on_frame() {
     }
 }
 
+// Scheduled hitches: on every frame tick whose index is a multiple of `period`, the game thread sleeps the
+// next duration from `ms` (cycling).
+struct Stall {
+    uint64_t period;
+    std::vector<int> ms;
+    size_t k;
+};
+static Stall* volatile g_stall;
+
+void stall_set(uint64_t period, const std::vector<int>& ms) {
+    Stall* s = period ? new Stall{period, ms, 0} : nullptr;
+    InterlockedExchangePointer((void* volatile*)&g_stall, s);
+    log("stall: period %llu, %zu durations", period, ms.size());
+}
+
+void stall_on_frame(uint64_t frame) {
+    Stall* s = g_stall;
+    if (s && frame % s->period == 0) Sleep(s->ms[s->k++ % s->ms.size()]);
+}
+
 void scan_dt(int frames, int stall_ms) {
     g_stall_ms = stall_ms;
     g_tick = 0;

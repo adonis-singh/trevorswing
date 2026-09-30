@@ -41,6 +41,8 @@ struct Hook {
     std::vector<Dump> dumps;
     int dt_dump;  // index into dumps of the frame delta time dump, -1 if none
     volatile LONG64 calls;
+    uint32_t max_per_frame;  // spec 'max_calls_per_frame': record at most this many calls per frame, 0 = all
+    volatile LONG64 window;  // (frame << 16) | calls recorded in that frame
 };
 
 int load_spec(const std::string& path);  // installs hooks; returns number of new hooks
@@ -85,6 +87,8 @@ std::string pad_probe();  // real XInputGetState for indices 0-3
 // ---- scan.cpp
 void scan_on_frame();
 void scan_dt(int frames, int stall_ms);  // blocks until done
+void stall_set(uint64_t period, const std::vector<int>& ms);  // period 0 = off
+void stall_on_frame(uint64_t frame);
 
 // ---- ctl.cpp
 void ctl_start(int port);

@@ -10,6 +10,7 @@
 //   rec_stop                              -> ok <frames>
 //   load <windows path to spec>           -> ok <hooks installed>
 //   scan_dt <frames> [stall_ms]           -> ok               (writes data\hook\scan_dt.bin, see scan.cpp)
+//   stall <period> <ms,ms,...> | stall 0  -> ok               (sleep in the game thread every period frames)
 //   probe                                 -> real XInputGetState results for pads 0-3
 //   stats                                 -> pad status and per-hook call counts
 #include <winsock2.h>
@@ -79,6 +80,17 @@ static std::string handle(const std::string& line) {
         int n, stall = 0;
         ls >> n >> stall;
         scan_dt(n, stall);
+        return "ok";
+    }
+    if (cmd == "stall") {
+        uint64_t period = 0;
+        std::string list;
+        ls >> period >> list;
+        std::vector<int> ms;
+        std::stringstream ss(list);
+        for (std::string t; std::getline(ss, t, ',');) ms.push_back(atoi(t.c_str()));
+        if (period && ms.empty()) return "err usage: stall <period> <ms,ms,...> | stall 0";
+        stall_set(period, ms);
         return "ok";
     }
     if (cmd == "stats") {

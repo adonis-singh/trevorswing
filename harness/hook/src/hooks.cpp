@@ -156,6 +156,20 @@ void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     if (rec_active()) rec_frame(f, dt, dt_len);
     pad_on_frame(f);
     scan_on_frame();
+    stall_on_frame(f);
+}
+
+// Claims one of the hook's recording slots for the current frame (max_calls_per_frame).
+static bool take_slot(Hook* h) {
+    if (!h->max_per_frame) return true;
+    uint64_t cur = (uint64_t)g_frame & 0xffffffffffffull;
+    for (;;) {
+        uint64_t old = (uint64_t)h->window, nw;
+        if (old >> 16 != cur) nw = cur << 16 | 1;
+        else if ((old & 0xffff) >= h->max_per_frame) return false;
+        else nw = old + 1;
+        if ((uint64_t)InterlockedCompareExchange64(&h->window, (LONG64)nw, (LONG64)old) == old) return true;
+    }
 }
 
 void xinput_frame_tick() {
@@ -187,7 +201,8 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
         }
         on_frame_tick(dt, dt_len);
     }
-    if (rec_active()) rec_call(*h, 0, seq, *c, *c);
+    if (!rec_active() || !take_slot(h)) return h->trampoline;
+    rec_call(*h, 0, seq, *c, *c);
     if (has_post(h)) {
         Shadow* s = shadow();
         if (s->n == 256) fatal("shadow stack overflow in hook %s", h->name.c_str());
@@ -228,6 +243,7 @@ static void* make_thunk(Hook* h) {
 //   pre|post regs                   dump the full register context
 //   pre|post <label> <expr> <size>  dump <size> bytes at <expr>
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
+//   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
 int load_spec(const std::string& path) {
     static bool inited = false;
     if (!inited) {
@@ -268,6 +284,12 @@ int load_spec(const std::string& path) {
             h->dt_dump = -1;
             if (h->name.empty() || !h->rva) fatal("%s:%d: bad hook line", path.c_str(), lineno);
             fresh.push_back(h);
+        } else if (w == "max_calls_per_frame") {
+            if (fresh.empty()) fatal("%s:%d: max_calls_per_frame before any hook", path.c_str(), lineno);
+            uint32_t n = 0;
+            ls >> n;
+            if (n == 0 || n > 0xffff) fatal("%s:%d: max_calls_per_frame must be 1..65535", path.c_str(), lineno);
+            fresh.back()->max_per_frame = n;
         } else if (w == "pre" || w == "post" || w == "dt") {
             if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();

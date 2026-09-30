@@ -8,6 +8,10 @@
   msm2.py key KEY...       xdotool key presses (e.g. Return, Escape, Down)
   msm2.py hold KEY SECS    hold a key down for SECS seconds
   msm2.py press BTN...     tap pad buttons through the hook (A, B, BACK, UP, ...; 'wait:<s>' sleeps)
+  msm2.py save NAME        manual save from the pause menu, stored as data/saves/NAME (bootable)
+  msm2.py record SESSION --save SAVE --pad PAD [--spec F]... [--stall P:MS,MS] [--hero H]
+                           boot, load specs, record data/recordings/SESSION while PAD plays, stop,
+                           write session.json
   msm2.py stop             kill our gamescope by PID and wineserver -k the msm2 prefix (keeps the lock)
   msm2.py lock OWNER       take data/locks/msm2 (removes it first if stale: owner file > 45 min old, no game)
   msm2.py unlock           release data/locks/msm2 (the game must be stopped)
@@ -106,20 +110,28 @@ def lock_owner():
     return owner, float(t.split()[0])
 
 
-def lock(owner):
+def try_lock(owner):
+    """Take the lock; False (with a message) if another owner holds a fresh one."""
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     try:
         LOCK.mkdir()
     except FileExistsError:
         age = time.time() - (LOCK / "owner").stat().st_mtime
         if age < STALE_S or game_running():
-            sys.exit(f"msm2 lock held by {lock_owner()[0]} for {age / 60:.0f} min")
+            print(f"msm2 lock held by {lock_owner()[0]} for {age / 60:.0f} min")
+            return False
         print(f"removing stale lock of {lock_owner()[0]} ({age / 60:.0f} min old, no game running)")
         unlock(force=True)
         LOCK.mkdir()
     now = time.time()
     (LOCK / "owner").write_text(f"{owner}\n{now:.0f} {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}\n")
     print(f"msm2 lock taken by {owner}")
+    return True
+
+
+def lock(owner):
+    if not try_lock(owner):
+        sys.exit(1)
 
 
 def unlock(force=False):
@@ -259,6 +271,7 @@ def boot(save="canonical"):
     shot(REPO / "data/screenshots/boot_gameplay.png")
     print(f"boot: menu {t_menu - t0:.1f}s, continue accepted {t_cont - t0:.1f}s, "
           f"gameplay (minimap visible) {t_play - t0:.1f}s after launch")
+    return t_play - t0
 
 
 def in_gameplay():
@@ -270,6 +283,124 @@ def in_gameplay():
     h, w, _ = im.shape
     r = im[int(h * 0.815):int(h * 0.975), int(w * 0.84):int(w * 0.98)]
     return (r[..., 2] > r[..., 0] + 60).mean() > 0.3
+
+
+def merge_specs(paths):
+    """Union of hook spec files as one spec text. Hooks with the same RVA are merged: they must have the
+    same name, frame flag and max_calls_per_frame; dump lines are combined, exact duplicates dropped, and
+    two different dumps with the same phase and label are an error. Global directives must agree."""
+    glob, hooks, order = {}, {}, []
+    for p in paths:
+        cur = None
+        for n, raw in enumerate(Path(p).read_text().splitlines(), 1):
+            line = raw.split("#", 1)[0].split()
+            if not line:
+                continue
+            w, where = line[0], f"{p}:{n}"
+            if w in ("frame_source", "frame_dt"):
+                v = " ".join(line)
+                assert glob.setdefault(w, v) == v, f"{where}: {v!r} conflicts with {glob[w]!r}"
+            elif w == "hook":
+                name, rva, flag = line[1], int(line[2], 16), line[3:] == ["frame"]
+                assert len(line) == 3 or flag, f"{where}: bad hook line"
+                if rva not in hooks:
+                    assert all(h["name"] != name for h in hooks.values()), f"{where}: hook name {name} reused"
+                    hooks[rva] = {"name": name, "frame": flag, "max": None, "dumps": {}}
+                    order.append(rva)
+                cur = hooks[rva]
+                assert (cur["name"], cur["frame"]) == (name, flag), f"{where}: hook {rva:#x} redefined differently"
+            elif w == "max_calls_per_frame":
+                v = int(line[1])
+                assert cur["max"] in (None, v), f"{where}: max_calls_per_frame {v} vs {cur['max']}"
+                cur["max"] = v
+            elif w in ("pre", "post", "dt"):
+                key = (w, "regs" if line[1:] == ["regs"] else line[1] if w != "dt" else "dt")
+                text = " ".join(line)
+                assert cur["dumps"].setdefault(key, text) == text, \
+                    f"{where}: {text!r} conflicts with {cur['dumps'][key]!r}"
+            else:
+                raise AssertionError(f"{where}: unknown directive {w}")
+    out = [glob[k] for k in ("frame_source", "frame_dt") if k in glob]
+    for rva in order:
+        h = hooks[rva]
+        out.append(f"hook {h['name']} {rva:x}" + (" frame" if h["frame"] else ""))
+        if h["max"]:
+            out.append(f"  max_calls_per_frame {h['max']}")
+        out += [f"  {d}" for d in h["dumps"].values()]
+    return "\n".join(out) + "\n"
+
+
+def save_game(name):
+    """Pause menu -> MANUAL SAVE -> NEW SAVE, then store it as data/saves/<name>/ (bootable with `boot`)."""
+    out = SAVES / name
+    assert not out.exists(), f"{out} exists"
+    before = set(SAVE_DIR.glob("slot1-manual-*.save"))
+    press("START", "wait:2", "DOWN", "DOWN", "A", "wait:2", "A")
+    t0 = time.time()
+    while not (new := set(SAVE_DIR.glob("slot1-manual-*.save")) - before):
+        assert time.time() - t0 < 20, "manual save not written"
+        time.sleep(0.5)
+    time.sleep(1)
+    out.mkdir(parents=True)
+    (out / "slot1-autosave.save").write_bytes(new.pop().read_bytes())
+    (out / "prefs-autosave.save").write_bytes((SAVE_DIR / "prefs-autosave.save").read_bytes())
+    press("B", "wait:1", "B")
+    print(f"saved {out}")
+
+
+RECORDINGS = REPO / "data/recordings"
+
+
+def record(session, save, pad, specs=(), stall=None, hero=None, shot_every=3.0):
+    """Boot from a save, load specs, record while a pad script plays, stop the game, write session.json.
+    stall: "<period>:<ms>,<ms>,..." frame hitches during the recording (see ctl `stall`)."""
+    import json
+    sys.path.insert(0, str(REPO / "harness"))
+    from ctl import Ctl, winpath
+    require_lock()
+    out = RECORDINGS / session
+    assert not out.exists(), f"{out} exists"
+    (out / "shots").mkdir(parents=True)
+    spec = out / "spec.spec"
+    spec.write_text(merge_specs(specs))
+    boot_s = boot(save)
+    c = Ctl()
+    c.cmd(f"load {winpath(spec)}")
+    if stall:
+        period, ms = stall.split(":")
+        c.cmd(f"stall {period} {ms}")
+    c.cmd("rec_start " + session.replace("/", "\\"))
+    n, start_frame = map(int, c.cmd(f"script {winpath(pad)}").split()[1:])
+    end = start_frame + n
+    k = 0
+    while int(c.cmd("frame")) < end:
+        from PIL import Image
+        png = shot(f"/tmp/msm2_rec_{os.getpid()}.png")
+        Image.open(png).convert("RGB").resize((960, 540)).save(out / f"shots/{k:03d}_f{int(c.cmd('frame')) - start_frame}.jpg", quality=85)
+        k += 1
+        time.sleep(shot_every)
+    c.cmd("wait_script")
+    if stall:
+        c.cmd("stall 0")
+    frames = int(c.cmd("rec_stop").split()[1])
+    stop()
+    with open(out / "rec.bin", "rb") as f:
+        head = f.read(32)
+    assert head[:8] == b"TSREC001"
+    commit = sh("git", "-C", str(REPO), "rev-parse", "HEAD").strip()
+    dirty = bool(sh("git", "-C", str(REPO), "status", "--porcelain", "--", "harness").strip())
+    meta = {
+        "session": session, "save": save, "hero": hero, "pad": str(Path(pad).resolve().relative_to(REPO)),
+        "pad_frames": n, "script_start_frame": start_frame,
+        "specs": [str(Path(s).resolve().relative_to(REPO)) for s in specs], "stall": stall,
+        "git_commit": commit, "harness_dirty": dirty,
+        "image_base": f"{int.from_bytes(head[8:16], 'little'):#x}", "frames": frames,
+        "boot_s": round(boot_s, 1), "recorded_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "rec_bytes": (out / "rec.bin").stat().st_size,
+    }
+    (out / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
+    print(f"recorded {out}: {frames} frames, {meta['rec_bytes'] / 1e6:.1f} MB")
+    return meta
 
 
 def stop():
@@ -302,6 +433,19 @@ def main():
         boot(*args)
     elif cmd == "stop":
         stop()
+    elif cmd == "save":
+        save_game(args[0])
+    elif cmd == "record":
+        import argparse
+        ap = argparse.ArgumentParser(prog="msm2.py record")
+        ap.add_argument("session")
+        ap.add_argument("--save", required=True)
+        ap.add_argument("--pad", required=True)
+        ap.add_argument("--spec", action="append", default=[])
+        ap.add_argument("--stall")
+        ap.add_argument("--hero")
+        a = ap.parse_args(args)
+        record(a.session, a.save, a.pad, a.spec, a.stall, a.hero)
     elif cmd == "lock":
         lock(args[0])
     elif cmd == "unlock":
