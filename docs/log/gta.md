@@ -20,6 +20,32 @@
   held by gta-re at 21:35-21:50.
 - Lock: none held by gta.
 
+## 2026-09-30 22:25: handover and clips in game (sessions host3, host4)
+
+- `host3-20260930-215434` (demo_host):
+  - Ground handover: GTA -> jump -> swing after 0.217 s at a height of 2.57 m. That is the ported gates: 0.2 s
+    settle + 0.05 s hold, at least 0.5 m up.
+  - The swing clip stopped once the ped started falling (clip time -1). GTA's in-air fall task replaced the
+    scripted primary task. Fix: clips on the secondary task slot (flag 32).
+- `host4-20260930-221638` (impulse_cal + demo_host):
+  - Ground: `gta jump swing swing_release gta`.
+  - Air: GTA falling ped 30 m up -> `fall swing swing_release swing swing_jump swing swing_jump gta`, so the reswing
+    goes through the ported air check.
+  - Swing clip: playing on 217 of 240 swing frames (the rest are the first frames after a start). Clip time equals
+    Swing_Time within 0.007 on all 213 frames that report a time; it lags by one frame because the time set this
+    frame applies at the next animation update.
+  - Kick (41 frames), release, swing jump, air_toland and land_tocrouch played. Screenshots `host_05_air_swing.png`,
+    `host_07_reswing_swing_release.png`, `host_09_swingjump_swing_jump.png`.
+  - The zip step failed on the script: RT was still held after the swing jump, so the air check reswung. Fixed in
+    demo_host.
+- Impulse (host4, per-frame `trace` of the Mule, 90 frames):
+  - GTA ragdoll reference: peak 0.94-1.08 m/s, peak angular 0.17-0.18 rad/s, displacement final 0.024-0.026 m and
+    max 0.070-0.074 m, 3-4 frames above half the peak, roll 2.1-2.3 degrees. The 0.1 s samples used before
+    underestimated the peak (0.6).
+  - The rule fired about 13 impulses per impact. With gravity 27, a ped resting against the truck loses more than
+    1 m/s vertically every few frames. Fixed: one impulse per contact episode (10 frames without touching end it).
+    Added a `lever` parameter because the rule's angular speed was 2.5-6x the reference.
+
 ## 2026-09-30 21:50: fixes, Jump/Fall handover, clip driver, oracle and jolt tooling (code; in-game runs pending)
 
 - gtalock: `pgrep -f GTA5_Enhanced.exe` also matched shells and missed the game (under Wine its process name is
