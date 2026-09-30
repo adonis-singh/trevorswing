@@ -54,7 +54,7 @@ check. For the rules below this means:
 | Land on a moving truck | ped rides the truck on GTA physics after the grounded handback | GTA ped physics (no host code) | verified | `cross3-20260930-204121/cross_truck_ride_25.png`, `cross_truck_native_ride_25.png` |
 | Zip to a helicopter | heli keeps flying on GTA heli physics and AI with the ped attached; detach hands back to traversal with the heli's velocity | `ATTACH_ENTITY_TO_ENTITY` / `DETACH_ENTITY` | verified | `host2-20260930-203427/cross_heli_attached.png`, `cross_heli_landed.png` |
 | Swing into a ped | ped ragdolls (Euphoria) and is knocked away | GTA physics + ragdoll-from-impact (no host code) | verified | `host2-20260930-203427/cross_ped_impact.png`, `cross3-*`, `cross5-*` |
-| Swinging over / near peds | ambient peds stop and watch | GTA registers `EVENT_SHOCKING_SEEN_WEIRD_PED` for the traversal ped itself (no host code) | verified (watch); film/flee not observed | `host2-20260930-203427/cross_shock_0.png`, `crossgame.log` |
+| Swinging over / near peds | ambient peds stop and watch | GTA registers `EVENT_SHOCKING_SEEN_WEIRD_PED` for the traversal ped itself (no host code) | verified (watch); no film or flee, as GTA's tuning for this event sets (below) | `host2-20260930-203427/cross_shock_0.png`, `crossgame.log`, `shockingevents.ymt` |
 | Crimes / police | wanted system untouched: level, dispatch and chases stay GTA's | host calls no wanted natives | verified | `host2-20260930-203427/cross_wanted.png` |
 
 ## Measurements
@@ -127,6 +127,13 @@ Adding `ADD_SHOCKING_EVENT_FOR_ENTITY` for the ped with PARACHUTER_OVERHEAD (93)
 SEEN_WEIRD_PED_APPROACHING (120) or RUNNING_PED (108) did not change the reactions (3, 0, 3, 3 watching), so the
 host adds none. Script-spawned peds showed no reaction in any run. No filming (`TASK_SHOCKING_NICE_CAR_PICTURE`,
 phone tasks) or fleeing observed; that is GTA's own response to this event type.
+
+GTA's tuning for the event (`update.rpf/x64/data/tune/shockingevents.ymt`, converted with
+`gta/harness/psoxml`; names are joaat of `CEventShocking<Name>`) confirms it. For `CEventShockingWeirdPed`:
+visual reaction range 4 m, watch 1-2 s, ChanceOfFilmingEventOnPhoneIfWatching 0, PedFearImpact 0.25,
+SMALL_REACTION. `WeirdPedApproaching` is the same with 5 m, 2-4 s, fear 0.5. GTA gives phone filming to other
+events: `ParachuterOverhead` (film chance 0.6, 45 m), `CarCrash`, and so on. A swinging Trevor raises only the
+weird-ped event, so watching without filming or fleeing is GTA's own reaction, and the host adds no events.
 
 **Wanted** (`host-20260930-201444`, `host2-20260930-203427`). Wanted level 2 set, traversal swing: level
 still 2 right after and 8 s later. The host has no wanted-level code.
