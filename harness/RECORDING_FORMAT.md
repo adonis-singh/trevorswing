@@ -75,6 +75,14 @@ only its first n calls of each frame (by frame index at entry); later calls in t
 recorded (neither phase). Skipped calls still consume sequence numbers, so a gap in `seq` within a frame
 means calls were skipped. The spec actually loaded is stored next to the recording as `spec.spec`.
 
+A hook with `callers <lo>-<hi> ...` sees only calls whose return address at entry, minus the image base,
+lies in one of the half-open ranges. Other calls are invisible to that hook: they are not recorded, not
+counted in `calls` (ctl `calls`, `session.json` `hooks.<name>.calls`) and do not consume sequence numbers.
+A call reached by a tail jump from another hooked function with post dumps has the stub `ts_exit` as its
+return address and is therefore filtered out. Several hooks (different names) can share an RVA; each has
+its own HOOKDEF, id, sequence numbers and CALL records, so one call can produce CALL records for each of
+them.
+
 A register dump (kind 1) is 400 bytes, the context at that phase:
 `xmm0..xmm15` (16 x 16 bytes, offset 0), `rax rcx rdx rbx rsp rbp rsi rdi r8..r15` (16 x u64, offset
 256), `rflags` (u64, offset 384), 8 bytes padding. For a post dump, `rax`/`xmm0` hold the return

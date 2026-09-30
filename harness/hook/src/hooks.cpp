@@ -124,10 +124,12 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
 }
 
 // ---- per-thread shadow stack of pending post-calls
+constexpr int kMaxPerAddress = 4;
 struct Pending {
-    Hook* hook;
+    int n;
+    Hook* hook[kMaxPerAddress];  // hooks at this address that recorded this call's pre and have post dumps
+    uint64_t seq[kMaxPerAddress];
     uint64_t ret;
-    uint64_t seq;
     Ctx entry;
 };
 struct Shadow {
@@ -186,42 +188,62 @@ void xinput_frame_tick() {
     on_frame_tick(dt, dt_len);
 }
 
-extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
-    uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
-    if (h->frame) {
-        uint8_t dt[64];
-        uint32_t dt_len = 0;
-        if (h->dt_dump >= 0) {
-            const Dump& d = h->dumps[h->dt_dump];
-            uint64_t a;
-            if (eval_expr(*d.expr, *c, *c, &a) && readable(a, d.size)) {
-                memcpy(dt, (void*)a, d.size);
-                dt_len = d.size;
-            }
+static bool from_callers(const Hook* h, uint64_t ret) {
+    if (h->callers.empty()) return true;
+    uint64_t rva = ret - g_image_base;
+    for (auto& [lo, hi] : h->callers)
+        if (rva >= lo && rva < hi) return true;
+    return false;
+}
+
+static void frame_hook_tick(const Hook* h, const Ctx* c) {
+    uint8_t dt[64];
+    uint32_t dt_len = 0;
+    if (h->dt_dump >= 0) {
+        const Dump& d = h->dumps[h->dt_dump];
+        uint64_t a;
+        if (eval_expr(*d.expr, *c, *c, &a) && readable(a, d.size)) {
+            memcpy(dt, (void*)a, d.size);
+            dt_len = d.size;
         }
-        on_frame_tick(dt, dt_len);
     }
-    if (!rec_active() || !take_slot(h)) return h->trampoline;
-    rec_call(*h, 0, seq, *c, *c);
-    if (has_post(h)) {
-        Shadow* s = shadow();
-        if (s->n == 256) fatal("shadow stack overflow in hook %s", h->name.c_str());
-        Pending& p = s->e[s->n++];
-        p.hook = h;
-        p.seq = seq;
-        p.entry = *c;
-        uint64_t* ret = (uint64_t*)c->gpr[4];
-        p.ret = *ret;
-        *ret = (uint64_t)&ts_exit;
+    on_frame_tick(dt, dt_len);
+}
+
+// `first` is the first hook installed at this address; the others at the same address follow via `next`.
+extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
+    uint64_t* ret = (uint64_t*)c->gpr[4];
+    Pending* p = nullptr;
+    for (Hook* h = first; h; h = h->next) {
+        if (h->frame) frame_hook_tick(h, c);
     }
-    return h->trampoline;
+    for (Hook* h = first; h; h = h->next) {
+        if (!from_callers(h, *ret)) continue;
+        uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
+        if (!rec_active() || !take_slot(h)) continue;
+        rec_call(*h, 0, seq, *c, *c);
+        if (!has_post(h)) continue;
+        if (!p) {
+            Shadow* s = shadow();
+            if (s->n == 256) fatal("shadow stack overflow in hook %s", h->name.c_str());
+            p = &s->e[s->n++];
+            p->n = 0;
+            p->entry = *c;
+            p->ret = *ret;
+        }
+        p->hook[p->n] = h;
+        p->seq[p->n++] = seq;
+    }
+    if (p) *ret = (uint64_t)&ts_exit;
+    return first->trampoline;
 }
 
 extern "C" uint64_t ts_on_post(Ctx* c) {
     Shadow* s = shadow();
     if (s->n == 0) fatal("shadow stack underflow");
     Pending& p = s->e[--s->n];
-    if (rec_active()) rec_call(*p.hook, 1, p.seq, *c, p.entry);
+    if (rec_active())
+        for (int i = 0; i < p.n; i++) rec_call(*p.hook[i], 1, p.seq[i], *c, p.entry);
     return p.ret;
 }
 
@@ -244,6 +266,8 @@ static void* make_thunk(Hook* h) {
 //   pre|post <label> <expr> <size>  dump <size> bytes at <expr>
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
+//   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
+// Up to 4 hooks (different names) can share an address; each keeps its own dumps, counters and filters.
 int load_spec(const std::string& path) {
     static bool inited = false;
     if (!inited) {
@@ -290,6 +314,18 @@ int load_spec(const std::string& path) {
             ls >> n;
             if (n == 0 || n > 0xffff) fatal("%s:%d: max_calls_per_frame must be 1..65535", path.c_str(), lineno);
             fresh.back()->max_per_frame = n;
+        } else if (w == "callers") {
+            if (fresh.empty()) fatal("%s:%d: callers before any hook", path.c_str(), lineno);
+            Hook* h = fresh.back();
+            if (h->frame) fatal("%s:%d: a frame hook cannot have callers", path.c_str(), lineno);
+            for (std::string r; ls >> r;) {
+                auto dash = r.find('-');
+                if (dash == std::string::npos) fatal("%s:%d: callers range '%s' is not lo-hi", path.c_str(), lineno, r.c_str());
+                uint64_t lo = strtoull(r.c_str(), nullptr, 16), hi = strtoull(r.c_str() + dash + 1, nullptr, 16);
+                if (lo >= hi) fatal("%s:%d: empty callers range '%s'", path.c_str(), lineno, r.c_str());
+                h->callers.push_back({lo, hi});
+            }
+            if (h->callers.empty()) fatal("%s:%d: callers without ranges", path.c_str(), lineno);
         } else if (w == "pre" || w == "post" || w == "dt") {
             if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();
@@ -323,20 +359,40 @@ int load_spec(const std::string& path) {
         }
     }
     EnterCriticalSection(&g_hooks_cs);
+    std::vector<Hook*> detoured;
     for (Hook* h : fresh) {
-        for (Hook* o : g_hooks)
-            if (o->name == h->name || o->rva == h->rva) fatal("hook %s (rva %llx) already installed", h->name.c_str(), h->rva);
+        Hook* first = nullptr;
+        int at_address = 0;
+        for (Hook* o : g_hooks) {
+            if (o->name == h->name) fatal("hook %s already installed", h->name.c_str());
+            if (o->rva == h->rva) {
+                if (!first) first = o;
+                if (o->frame && h->frame) fatal("two frame hooks at rva %llx (%s, %s)", h->rva, o->name.c_str(), h->name.c_str());
+                at_address++;
+            }
+        }
+        if (at_address == kMaxPerAddress) fatal("more than %d hooks at rva %llx", kMaxPerAddress, h->rva);
         h->id = g_next_id++;
         h->target = (void*)(g_image_base + h->rva);
-        if (MH_CreateHook(h->target, make_thunk(h), &h->trampoline) != MH_OK)
-            fatal("MH_CreateHook failed for %s at rva %llx", h->name.c_str(), h->rva);
+        if (first) {
+            h->trampoline = first->trampoline;
+            Hook* last = first;
+            while (last->next) last = last->next;
+            MemoryBarrier();
+            last->next = h;
+        } else {
+            if (MH_CreateHook(h->target, make_thunk(h), &h->trampoline) != MH_OK)
+                fatal("MH_CreateHook failed for %s at rva %llx", h->name.c_str(), h->rva);
+            detoured.push_back(h);
+        }
         g_hooks.push_back(h);
         if (rec_active()) rec_hookdef(*h);
     }
-    for (Hook* h : fresh) {
+    for (Hook* h : detoured)
         if (MH_EnableHook(h->target) != MH_OK) fatal("MH_EnableHook failed for %s", h->name.c_str());
-        log("hooked %s at rva 0x%llx (%zu dumps%s)", h->name.c_str(), h->rva, h->dumps.size(), h->frame ? ", frame" : "");
-    }
+    for (Hook* h : fresh)
+        log("hooked %s at rva 0x%llx (%zu dumps%s%s)", h->name.c_str(), h->rva, h->dumps.size(), h->frame ? ", frame" : "",
+            h->callers.empty() ? "" : ", caller filter");
     LeaveCriticalSection(&g_hooks_cs);
     return (int)fresh.size();
 }

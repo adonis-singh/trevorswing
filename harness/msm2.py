@@ -330,12 +330,15 @@ def in_gameplay():
 
 
 def merge_specs(paths):
-    """Union of hook spec files as one spec text. Hooks with the same RVA are merged: they must have the
-    same name, frame flag and max_calls_per_frame; dump lines are combined, exact duplicates dropped, and
-    two different dumps with the same phase and label are an error. Global directives must agree."""
-    glob, hooks, order = {}, {}, []
+    """Union of hook spec files as one spec text. Hooks with the same name are merged: they must have the
+    same RVA, frame flag and max_calls_per_frame; dump lines are combined, exact duplicates dropped, and
+    two different dumps with the same phase and label are an error. `callers` ranges are combined; if any
+    file hooks the function without `callers`, the merged hook records all calls. Hooks with different
+    names may share an RVA (the DLL chains them). Global directives must agree."""
+    glob, hooks = {}, {}
     for p in paths:
         cur = None
+        occ = []  # (hook, callers of this file's occurrence)
         for n, raw in enumerate(Path(p).read_text().splitlines(), 1):
             line = raw.split("#", 1)[0].split()
             if not line:
@@ -347,14 +350,13 @@ def merge_specs(paths):
             elif w == "hook":
                 name, rva, flag = line[1], int(line[2], 16), line[3:] == ["frame"]
                 assert len(line) == 3 or flag, f"{where}: bad hook line"
-                if rva not in hooks:
-                    assert all(h["name"] != name for h in hooks.values()), f"{where}: hook name {name} reused"
-                    hooks[rva] = {"name": name, "frame": flag, "max": None, "dumps": {}, "where": where}
-                    order.append(rva)
-                cur = hooks[rva]
-                assert (cur["name"], cur["frame"]) == (name, flag), \
-                    f"{where}: hook {name} {rva:x} conflicts with hook {cur['name']} at {cur['where']} " \
-                    "(one hook per address: the spec owners must agree on name and frame flag)"
+                cur = hooks.setdefault(name, {"name": name, "rva": rva, "frame": flag, "max": None, "dumps": {},
+                                              "callers": set(), "all_callers": False, "where": where})
+                assert (cur["rva"], cur["frame"]) == (rva, flag), \
+                    f"{where}: hook {name} {rva:x} conflicts with hook {name} {cur['rva']:x} at {cur['where']}"
+                occ.append([cur, set()])
+            elif w == "callers":
+                occ[-1][1].update(tuple(int(x, 16) for x in r.split("-")) for r in line[1:])
             elif w == "max_calls_per_frame":
                 v = int(line[1])
                 assert cur["max"] in (None, v), f"{where}: max_calls_per_frame {v} vs {cur['max']}"
@@ -366,12 +368,16 @@ def merge_specs(paths):
                     f"{where}: {text!r} conflicts with {cur['dumps'][key]!r}"
             else:
                 raise AssertionError(f"{where}: unknown directive {w}")
+        for h, callers in occ:
+            h["all_callers"] |= not callers
+            h["callers"] |= callers
     out = [glob[k] for k in ("frame_source", "frame_dt") if k in glob]
-    for rva in order:
-        h = hooks[rva]
-        out.append(f"hook {h['name']} {rva:x}" + (" frame" if h["frame"] else ""))
+    for h in hooks.values():
+        out.append(f"hook {h['name']} {h['rva']:x}" + (" frame" if h["frame"] else ""))
         if h["max"]:
             out.append(f"  max_calls_per_frame {h['max']}")
+        if not h["all_callers"]:
+            out.append("  callers " + " ".join(f"{lo:x}-{hi:x}" for lo, hi in sorted(h["callers"])))
         out += [f"  {d}" for d in h["dumps"].values()]
     return "\n".join(out) + "\n"
 

@@ -43,6 +43,8 @@ struct Hook {
     volatile LONG64 calls;
     uint32_t max_per_frame;  // spec 'max_calls_per_frame': record at most this many calls per frame, 0 = all
     volatile LONG64 window;  // (frame << 16) | calls recorded in that frame
+    std::vector<std::pair<uint64_t, uint64_t>> callers;  // spec 'callers': return address RVA ranges [lo, hi), empty = all
+    Hook* next;  // next hook installed at the same address (all share the first one's detour)
 };
 
 int load_spec(const std::string& path);  // installs hooks; returns number of new hooks

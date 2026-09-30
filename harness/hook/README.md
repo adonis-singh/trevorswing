@@ -25,7 +25,9 @@ Any error (bad spec line, hook failure, unwritable file) calls `fatal`, which lo
 
 One directive per line, `#` starts a comment. Specs can be loaded at attach (`TS_SPEC`) or at runtime
 (`python3 harness/ctl.py load <spec>`), so new recording targets need no rebuild. Hooks cannot be
-removed, and a name or RVA can only be hooked once per process.
+removed, and a name can only be hooked once per process. Up to 4 hooks with different names can share
+an RVA: the first one installs the detour, the others are chained behind it and keep their own dumps,
+call counters, `max_calls_per_frame` and `callers` (at most one of them may be a `frame` hook).
 
     frame_source xinput              frames tick on XInputGetState(0) polls (once per frame)
     frame_dt <expr> <size>           bytes read at each xinput tick, stored in FRAME records (size <= 64)
@@ -37,6 +39,10 @@ removed, and a name or RVA can only be hooked once per process.
       dt   <expr> <size>             (frame hooks only) dt bytes for the FRAME record
       max_calls_per_frame <n>        record only the first n calls per frame (1..65535), for
                                      high-frequency hooks such as leaf math functions
+      callers <lo>-<hi> ...          count and record only calls whose return address (at entry) has an
+                                     RVA in one of the half-open hex ranges; for shared functions (collision
+                                     queries, math) of which a test needs only some callers. Not allowed on
+                                     frame hooks.
 
 Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rcx`, `r8`, ...), `@reg`
 (the register's value at function entry, for post dumps), `img` (runtime image base), or `[expr]`
@@ -47,9 +53,11 @@ Post dumps work by rewriting the return address to a stub and keeping the real o
 shadow stack (`src/stubs.S`, `src/hooks.cpp`). xmm registers are only available through `regs` dumps.
 
 Several spec files can be combined with `msm2.merge_specs` (used by `msm2.py record --spec a --spec b`
-and the test set): hooks with the same RVA are merged into one, their dump lines are combined and exact
-duplicates dropped. Different dumps with the same phase and label, a name reused for a different RVA,
-or different `frame`/`max_calls_per_frame` settings for one hook are errors.
+and the test set): hooks with the same name are merged into one, their dump lines are combined and exact
+duplicates dropped, and their `callers` ranges are combined (if any file hooks the function without
+`callers`, the merged hook records every call). Different dumps with the same phase and label, a name used
+with two RVAs, or different `frame`/`max_calls_per_frame` settings for one hook are errors. Different
+names at one RVA stay separate hooks (chained in the DLL).
 
 Recording size: every session's `session.json` lists per-hook `calls` and `bytes`, and the test set's
 `summary.json` the per-hook totals. With all specs committed on 2026-09-30 19:50 a session is ~165 KB per
