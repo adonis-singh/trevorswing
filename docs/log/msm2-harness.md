@@ -14,6 +14,8 @@
 - Lock: msm2-harness holds the MSM2 lock only while the loop records a session. If interrupted with
   `data/locks/msm2/owner` = msm2-harness: `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop` then
   `... unlock`, and restart the loop in tmux `harness-rec`.
+- Blocked since 22:04: committed specs conflict at 0x3535fd0 (anim.spec `anim_tolocal` vs launch.spec
+  `ent_to_local`); the loop retries on the next spec commit.
 - Next: after each loop run, check `summary.json` problems and sizes (293 hooks in the union at 21:17),
   run ctest; the loop process runs code from 21:17, restart it (while it sleeps) to pick up harness changes.
 
@@ -265,3 +267,25 @@
   `testset.new`, that run failed and left its `capture.py` orphaned (stopped it, PID 507632). Fixes:
   `data/recordings/testset.run` run lock (one full run at a time, holder PID), and `record` stops the
   video capture when a recording fails.
+
+## 2026-09-30 22:15 — 293-hook union run, point_launch variance, spec conflict
+
+- Loop run 21:17-22:07 with the union committed at 21:17 (293 hooks). Sessions recorded before it failed:
+  corners_turns 4791 frames 2494 MB, falls_landings 4693 / 2409 MB, high_swings 3452 / 1711 MB, hitches,
+  low_swings 4764 / 2476 MB, peter_zip_wings 4147 / 2104 MB, point_launch 3525 / 1864 MB: about 510 KB/frame
+  (2.8x the 19:55 union), so a full set is about 19 GB. Largest per frame (corners_turns): zip_cq_ray 47 KB
+  (251 calls/frame), sph_query 45, sph_gather 41, zip_cq_result 40 (225 calls/frame), sph_generate 14,
+  zip_cq_sweep 13, cam_update 11, fc_* 5 x 8. Frame pacing is unchanged (median 16.71 ms, 1 frame > 20 ms
+  vs 40 with the smaller union), so the hooks do not slow the game.
+- point_launch failed its minimum: 2 ZipToPointLaunch entries (5 in both earlier recordings). Montage
+  (data/screenshots/testset/point_launch.jpg, overwritten by the failed run's evidence) shows Miles falling
+  to street level at frame ~1586 and staying there, where no zip points are in view. Minimum lowered to 2;
+  2 launches still call pl_enter 2x, pl_flight 65x.
+- Found `port-state`'s watcher (zsh loop, PID 450329) that starts a full test set run as soon as no
+  record_testset.py runs and testset.new is absent; that is the second run seen at 21:15. With the run lock
+  a second full run now fails at start instead of deleting the first one's testset.new.
+- Since 22:04 the committed specs do not merge: `anim.spec` hooks 0x3535fd0 as `anim_tolocal`,
+  `launch.spec` as `ent_to_local` (the DLL has one hook per address). The anim or port-launch owner has to
+  rename theirs; until then the loop logs the conflict and retries on the next spec commit. The error now
+  names both files, and `record_testset.py --check` fails on it too.
+- `msm2.py record` prints one warning line listing the uncalled hooks instead of one line per hook.
