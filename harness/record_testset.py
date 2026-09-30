@@ -131,10 +131,29 @@ def main():
         write_union(union, sources)
         record_one(name, f"dev/{name}", union, sources)
         return
+    run_lock()
     if sys.argv[1:2] == ["--loop"]:
         loop()
         return
     record_set(sources)
+
+
+RUN_LOCK = REC / "testset.run"
+
+
+def run_lock():
+    """One full test set run at a time (a second one would delete the first one's testset.new). The lock
+    directory holds the PID; it is released at exit and taken over only if that PID is gone."""
+    import atexit
+    try:
+        RUN_LOCK.mkdir()
+    except FileExistsError:
+        pid = int((RUN_LOCK / "pid").read_text())
+        assert not Path(f"/proc/{pid}").exists(), f"another test set run is active (pid {pid})"
+        shutil.rmtree(RUN_LOCK)
+        RUN_LOCK.mkdir()
+    (RUN_LOCK / "pid").write_text(f"{os.getpid()}\n")
+    atexit.register(shutil.rmtree, RUN_LOCK)
 
 
 def loop(period=300):

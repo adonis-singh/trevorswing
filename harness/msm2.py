@@ -423,13 +423,10 @@ def record(session, save, pad, specs=(), stall=None, hero=None, video=False, sho
 
 
 def _record(session, save, pad, specs, stall, hero, video, shot_every):
-    import json
     import signal
     sys.path.insert(0, str(REPO / "harness"))
-    import recording
     import video as V
     from ctl import Ctl, winpath
-    from PIL import Image
     require_lock()
     out = RECORDINGS / session
     assert not out.exists(), f"{out} exists"
@@ -448,6 +445,22 @@ def _record(session, save, pad, specs, stall, hero, video, shot_every):
                                stdout=subprocess.PIPE, text=True)
         assert cap.stdout.readline().strip() == "capturing", "video capture did not start"
         syncs = [V.clock_sync(c)]
+    try:
+        return _record_run(c, out, session, save, pad, specs, stall, hero, cap, syncs if cap else None,
+                           shot_every, boot_s)
+    finally:
+        if cap and cap.poll() is None:
+            cap.send_signal(signal.SIGINT)
+            cap.wait(60)
+
+
+def _record_run(c, out, session, save, pad, specs, stall, hero, cap, syncs, shot_every, boot_s):
+    import json
+    import signal
+    import recording
+    import video as V
+    from ctl import winpath
+    from PIL import Image
     if stall:
         period, ms = stall.split(":")
         c.cmd(f"stall {period} {ms}")
