@@ -1,0 +1,90 @@
+# Hook recording format (`rec.bin`, version `TSREC001`)
+
+Written by the hook DLL (`harness/hook/src/recorder.cpp`) to `data/recordings/<session>/rec.bin`
+between `rec_start <session>` and `rec_stop` on the control socket. Reader: `harness/recording.py`
+(`summary`, `frames`, `calls`; `recording.load()` returns dataclasses).
+
+All integers are little-endian. Strings are `u16 length` + bytes (no terminator).
+
+## Header (32 bytes)
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | char[8] | `TSREC001` |
+| 8 | u64 | runtime image base of `Spider-Man2.exe` (changes between runs under Wine, e.g. 0x6fffe3720000, 0x6fffe3450000, 0x6ffff0d40000). VA = image base + RVA. |
+| 16 | u64 | QueryPerformanceFrequency (10,000,000 under Wine) |
+| 24 | u64 | QPC at recording start |
+
+## Records
+
+Each record is `u32 type`, `u32 payload length`, then the payload. A reader stops at a truncated
+tail (the file is flushed after every FRAME record, so a recording still being written is readable).
+
+### 1 HOOKDEF: one per installed hook, written at start and whenever a spec is loaded while recording
+
+| Type | Field |
+|---|---|
+| u32 | hook id (referenced by CALL records) |
+| u64 | RVA |
+| u8 | 1 if this hook's entry starts a new frame (`frame` flag in the spec) |
+| str | hook name |
+| u16 | number of dumps |
+| per dump: u16 | dump id (unique across all hooks in the process) |
+| u8 | phase: 0 pre (at entry), 1 post (at return) |
+| u8 | kind: 0 memory range, 1 full register context |
+| u32 | size in bytes |
+| str | label |
+| str | address expression as written in the spec (empty for `regs`) |
+
+### 2 FRAME: one per frame tick, before that frame's CALL and PAD records
+
+| Type | Field |
+|---|---|
+| u64 | frame index (process-wide counter, starts at DLL load, so it differs between runs) |
+| u64 | QPC at the tick |
+| u32 | dt length (0 if the dt expression was unreadable or none is configured) |
+| bytes | dt bytes: with `boot.spec`, an f64 read from `img+0xc10e6e8` (the simulation dt in seconds) |
+
+With `frame_source xinput` (the default in `boot.spec`) a tick happens when the game calls
+`XInputGetState(0)`, which it does exactly once per frame on the main thread, at the start of the frame
+before the hero update. The f64 at `img+0xc10e6e8` has already been updated for the current frame at
+that point: `HeroLocal::UpdateA` (RVA 0xf02130) receives `(float)` of it in xmm1 on the same frame index
+(1236/1236 frames in `data/recordings/swing_from_midtown_save`).
+
+### 3 CALL: one per hooked call and phase
+
+| Type | Field |
+|---|---|
+| u32 | hook id |
+| u8 | phase: 0 pre, 1 post |
+| u8, u16 | reserved (0) |
+| u32 | Windows thread id |
+| u64 | call sequence number for this hook (the pre and post records of one call share it) |
+| u64 | frame index current when the call happened |
+| u64 | QPC |
+| u16 | number of dumps that follow (the hook's dumps of this phase) |
+| per dump: u16 | dump id |
+| u8 | ok: 1 if the address evaluated and `size` bytes were readable |
+| u8 | kind (as in HOOKDEF) |
+| u32 | data length (0 when not ok) |
+| u64 | address the bytes were read from (0 for register dumps) |
+| bytes | data |
+
+A register dump (kind 1) is 400 bytes, the context at that phase:
+`xmm0..xmm15` (16 x 16 bytes, offset 0), `rax rcx rdx rbx rsp rbp rsi rdi r8..r15` (16 x u64, offset
+256), `rflags` (u64, offset 384), 8 bytes padding. For a post dump, `rax`/`xmm0` hold the return
+value; `rsp` is the value after return. Post expressions can use `@reg` to address memory through the
+entry value of a register (e.g. `@rcx+0x404`).
+
+### 4 PAD: one per frame tick, after that frame's FRAME record
+
+| Type | Field |
+|---|---|
+| u64 | frame index |
+| u32 | source: 1 script, 0 live state |
+| u16 | buttons (XINPUT_GAMEPAD bits) |
+| u8, u8 | left trigger, right trigger |
+| i16 x 4 | lx, ly, rx, ry |
+| u32 | XInputGetState(0) polls during the previous frame (always 1 in practice) |
+
+This is the pad state the hook returns to the game for that frame.

@@ -29,3 +29,77 @@
   and Windows.Gaming.Input; keyboard/mouse through Raw Input (`GetRawInputData`). Engine classes:
   `nx::NxInputImpl`, `nx::Input::NxGamepad`, `NxKeyboardDevice`, `NxMouseDevice`,
   `NxHumanInterfaceDevice`, `NxJoystickDevice`; Insomniac side `PadSystem` (`s_NxActionInput`).
+
+## 2026-09-30 16:00 — Hook DLL loaded, XInput injection, recorder
+
+- `harness/hook/` (`make -C harness/hook install`): `version.dll` proxy, exports forwarded to `kernelbase`
+  (forwarding to `version` itself fails under Wine: same module name). MinHook vendored. Loads under
+  GE-Proton 11-3; `data/hook/hook.log` shows `trevorswing hook loaded into pid ..., image base ...`,
+  `hooked xinput1_4!XInputGetState`, `control server listening on 127.0.0.1:27150`.
+- The runtime image base changes between runs (0x6fffe3720000, 0x6fffe3450000, 0x6ffff0d40000), so every
+  recording stores it; specs use RVAs.
+- How the game reads the pad: `nx::Input::GamepadXInput` does `LoadLibrary("xinput1_4.dll")` (fallback
+  `xinput9_1_0.dll`) and resolves `XInputGetState/SetState/GetCapabilities` with `GetProcAddress` (the
+  names are not plain strings in the exe, which is why the import scan missed them). Pad 0 is polled
+  exactly once per frame on the main thread (every recording: `polls per frame: min 1 max 1`).
+  The hook owns pad 0 and serves a frame-indexed script or a live state.
+- Recorder format: `harness/RECORDING_FORMAT.md`; reader `harness/recording.py`.
+- `data/recordings/pad_smoke`: 1352 frames, 906 scripted; `swing_street_1`: 1189 frames; no frame-index gaps.
+
+## 2026-09-30 16:10 — Frame delta time: variable step, smoothed and capped
+
+- `scan_dt 300 40` (sleep 40 ms in the game thread every 10th frame) found globals that follow the stalls.
+  `img+0xc10e700` (f64) is the raw measured frame time (57 ms on stalled frames, followed by a short
+  ~7 ms frame).
+- Confirmed with the RE agent's global: hooking `HeroLocal::UpdateA` (RVA 0xf02130, dt in xmm1) shows
+  the hero receives exactly `(float)` of the f64 at `img+0xc10e6e8` on every frame: 1289/1289 in
+  `data/recordings/swing_spec_midtown`, and never the value at 0xc10e700 (0/1289).
+- 0xc10e6e8 is a smoothed, capped copy of the raw time. Around a 432 ms hitch the raw value was
+  73.8/432.1 ms, while the sim dt went 24.72 then 23.18, 23.09 ms (and 24.85, 23.78, 23.26). The cap is
+  about 25 ms and the value decays back towards the frame time over several frames.
+- Normal frames: sim dt 15.1-24.9 ms, median 16.713 ms (60 Hz vsync in gamescope `-r 60`).
+- **Conclusion: the simulation step is variable.** A differential test must feed the recorded per-frame
+  dt into the port; the game cannot be forced into a fixed step without patching.
+- `boot.spec` now records `frame_dt img+0xc10e6e8 8`. In `data/recordings/swing_from_midtown_save` the
+  FRAME dt equals the hero's xmm1 on the same frame index on all 1236 frames.
+
+## 2026-09-30 16:15 — Automated boot, gameplay detection, uinput test
+
+- `python3 harness/msm2.py boot [SAVE]`: restores `data/saves/<SAVE>/` into the save folder, deletes
+  the game log, launches, waits for the log line `[Sound] Changing sound listening mode` (title menu up),
+  taps pad A every 2 s until `[Save] Loading Slot 1:` appears again (the menu ignores input for a couple of
+  seconds), then waits until the minimap is visible (bottom-right HUD region more than 30% strongly blue
+  pixels: 0.55-0.62 in gameplay, at most 0.03 on menus, the map and loading screens). The autosave file
+  is not a usable signal: it is written at CONTINUE, before loading ends.
+- Boot to gameplay, launch to minimap visible: 54.0, 50.6, 53.8, 50.8, 51.8 s over five runs.
+  The title menu is reliably up at 41.5 s; CONTINUE is accepted at 49-52 s.
+- uinput (`harness/uinput_test.py`, python-evdev virtual Xbox 360 pad): with `pad off` in the hook, Wine's
+  `XInputGetState` inside MSM2 reports the virtual pad as index 0 within 1 s, the right-stick value arrives
+  (rx=32767) and the camera turns (`data/screenshots/uinput_before.png`, `uinput_after.png`). It works, but
+  the device is machine-global (every Wine prefix, including GTA's, sees it), so the in-process hook is the
+  route to rely on.
+
+## 2026-09-30 16:25 — Swinging in Manhattan under scripted input, reproducible start
+
+- `harness/pads/travel_midtown.pad` (map, zoom out, pan west, hold Y) fast-travels from the canonical
+  Williamsburg start to Midtown in 20.9 s. It is not reproducible: the cursor pan depends on frame timing,
+  so runs landed on different Midtown streets (`midtown_arrival.png`, `midtown_arrival_3.png`) and one
+  run opened the phone instead of the map (`midtown_arrival_2.png`, see `midtown_arrival_compare.jpg`).
+  I had earlier recorded runs 1 and 2 as matching; that was wrong.
+- Fix: pause menu -> MANUAL SAVE -> NEW SAVE wrote `slot1-manual-0.save` with Miles on a Midtown rooftop.
+  Stored as `data/saves/midtown/slot1-autosave.save` (+ the canonical prefs). CONTINUE loads it.
+- `python3 harness/msm2.py boot midtown` twice: both times the hero matrix translation from
+  `HeroLocal::UpdateA` is bit-identical, (182.02267456, 93.71060181, -26.05484009), with forward
+  (0.8649, 0, -0.502) (`data/recordings/midtown_start_1`, `midtown_start_2`,
+  `data/screenshots/midtown_boot_compare.jpg`). **The game starts in a consistent state.**
+  The frame counter differs between boots (it counts from DLL load).
+- Runtime-loaded `harness/hook/specs/swing.spec` (no rebuild) hooks `HeroLocal::UpdateA`,
+  `HeroStateSwingLocal::UpdateMotion` (0x133b2b0) and `::Physics` (0x1334640) with no crash.
+  - `data/recordings/swing_spec_midtown` (Midtown street after fast travel, `swing_street.pad`):
+    1289 frames, 329 UpdateMotion calls with sensible state, e.g. web length 44.01 m then 21.64, 71.55, 50.73;
+    velocity up to 40 m/s; Physics dt (xmm2) equals the frame dt. Screenshots
+    `data/screenshots/swingspec_montage.jpg` (Miles swinging between Midtown towers).
+  - `data/recordings/swing_from_midtown_save` (from the Midtown save): 1236 frames, 125 UpdateMotion
+    calls; `data/screenshots/mtsave_swing_montage.jpg` (jump off the roof, swing, land on a wall).
+  - Earlier sample with a runtime spec on `GamepadXInput::vf5`: `data/recordings/sample_swing_midtown`
+    (1175 frames, 2392 call records), `data/screenshots/sample_swing_montage.jpg`.

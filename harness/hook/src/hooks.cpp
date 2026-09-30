@@ -19,6 +19,8 @@ extern "C" void ts_exit();
 
 volatile LONG64 g_frame;
 bool g_frame_from_xinput;
+static std::vector<Term>* g_frame_dt;  // spec 'frame_dt': read at each xinput frame tick
+static uint32_t g_frame_dt_size;
 
 static CRITICAL_SECTION g_hooks_cs;
 static std::vector<Hook*> g_hooks;
@@ -153,6 +155,21 @@ void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     uint64_t f = (uint64_t)InterlockedIncrement64(&g_frame);
     if (rec_active()) rec_frame(f, dt, dt_len);
     pad_on_frame(f);
+    scan_on_frame();
+}
+
+void xinput_frame_tick() {
+    uint8_t dt[64];
+    uint32_t dt_len = 0;
+    if (g_frame_dt) {
+        static const Ctx zero{};
+        uint64_t a;
+        if (eval_expr(*g_frame_dt, zero, zero, &a) && readable(a, g_frame_dt_size)) {
+            memcpy(dt, (void*)a, g_frame_dt_size);
+            dt_len = g_frame_dt_size;
+        }
+    }
+    on_frame_tick(dt, dt_len);
 }
 
 extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
@@ -206,6 +223,7 @@ static void* make_thunk(Hook* h) {
 
 // Spec lines:
 //   frame_source xinput            frames tick on XInputGetState(0) polls
+//   frame_dt <expr> <size>          bytes read at each xinput frame tick, stored in FRAME records
 //   hook <name> <rva> [frame]       hook image_base+rva; 'frame' = each entry starts a new frame
 //   pre|post regs                   dump the full register context
 //   pre|post <label> <expr> <size>  dump <size> bytes at <expr>
@@ -233,6 +251,14 @@ int load_spec(const std::string& path) {
             ls >> src;
             if (src != "xinput") fatal("%s:%d: unknown frame_source %s", path.c_str(), lineno, src.c_str());
             g_frame_from_xinput = true;
+        } else if (w == "frame_dt") {
+            std::string rest;
+            std::getline(ls, rest);
+            auto k = rest.find_last_not_of(' ');
+            auto sp = rest.find_last_of(' ', k);
+            g_frame_dt_size = (uint32_t)strtoul(rest.c_str() + sp + 1, nullptr, 0);
+            g_frame_dt = parse_expr(rest.substr(0, sp));
+            if (g_frame_dt_size > 64) fatal("%s:%d: frame_dt size > 64", path.c_str(), lineno);
         } else if (w == "hook") {
             auto* h = new Hook{};
             std::string rva, flag;

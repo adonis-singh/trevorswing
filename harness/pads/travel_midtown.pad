@@ -1,0 +1,13 @@
+# From the canonical save's start (Miles on a Williamsburg rooftop): open the map, zoom out, pan the cursor
+# west into Midtown, hold Y (fast travel), wait for the load. Lands on a Midtown street.
+# frames buttons lt rt lx ly rx ry
+30  -     0   0 0      0     0 0
+6   BACK  0   0 0      0     0 0
+90  -     0   0 0      0     0 0
+60  -     255 0 0      0     0 0
+20  -     0   0 0      0     0 0
+90  -     0   0 -32767 12000 0 0
+45  -     0   0 -32767 0     0 0
+30  -     0   0 0      0     0 0
+90  Y     0   0 0      0     0 0
+720 -     0   0 0      0     0 0

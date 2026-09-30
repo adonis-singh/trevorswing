@@ -6,7 +6,7 @@ CXXFLAGS = $(CFLAGS) -std=c++20 -Wall -Wno-unused-function
 LDFLAGS = -shared -static -static-libgcc -static-libstdc++ -s
 OUT = ../../build/hook
 
-SRCS = src/main.cpp src/hooks.cpp src/recorder.cpp src/pad.cpp src/ctl.cpp
+SRCS = src/main.cpp src/hooks.cpp src/recorder.cpp src/pad.cpp src/ctl.cpp src/scan.cpp
 MHSRCS = $(MH)/src/buffer.c $(MH)/src/hook.c $(MH)/src/trampoline.c $(MH)/src/hde/hde64.c
 OBJS = $(SRCS:src/%.cpp=$(OUT)/%.o) $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o) $(OUT)/stubs.o
 

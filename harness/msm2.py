@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Control MSM2 running headless under its own gamescope in tmux session `msm2`.
 
+  msm2.py boot [SAVE]      restore data/saves/SAVE (default canonical; midtown), launch, CONTINUE, wait for gameplay
   msm2.py start            launch (harness/run-msm2.sh) in tmux `msm2`
   msm2.py info             print our gamescope PID, Wayland socket and Xwayland display
   msm2.py shot FILE        screenshot of our gamescope
@@ -168,6 +169,58 @@ def wait_log(pattern, timeout, after=0):
     raise TimeoutError(f"'{pattern}' not in game log after {timeout}s")
 
 
+SAVE_DIR = DOCS / "76561200107749375"
+SAVES = REPO / "data/saves"
+
+
+def restore_save(name):
+    """Replace the game's saves with data/saves/<name>/ (slot1-autosave.save + prefs-autosave.save).
+    canonical: 100% save, Miles on a Williamsburg rooftop. midtown: same save, Miles on a Midtown rooftop."""
+    SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    for f in SAVE_DIR.iterdir():
+        f.unlink()
+    for f in ("slot1-autosave.save", "prefs-autosave.save"):
+        (SAVE_DIR / f).write_bytes((SAVES / name / f).read_bytes())
+
+
+def boot(save="canonical"):
+    """Start from data/saves/<save>/ and get into gameplay. Prints timings."""
+    restore_save(save)
+    if GAME_LOG.exists():
+        GAME_LOG.unlink()
+    t0 = start()
+    wait_log("[Sound] Changing sound listening mode", 240)
+    t_menu = time.time()
+    # The menu ignores input for a few seconds after it appears; pressing CONTINUE logs the slot load again.
+    loads = lambda: sum("[Save] Loading Slot 1:" in l for l in log_lines())
+    n0 = loads()
+    while loads() == n0:
+        if time.time() - t_menu > 90:
+            raise TimeoutError("CONTINUE never accepted")
+        press("A")
+        time.sleep(2.0)
+    t_cont = time.time()
+    while not in_gameplay():
+        if time.time() - t_cont > 120:
+            raise TimeoutError("no gameplay HUD after CONTINUE")
+        time.sleep(0.5)
+    t_play = time.time()
+    shot(REPO / "data/screenshots/boot_gameplay.png")
+    print(f"boot: menu {t_menu - t0:.1f}s, continue accepted {t_cont - t0:.1f}s, "
+          f"gameplay (minimap visible) {t_play - t0:.1f}s after launch")
+
+
+def in_gameplay():
+    """Gameplay HUD check: the minimap (bottom right) is mostly strongly blue pixels; menus, the map and
+    loading screens have almost none there (measured 0.55-0.62 in gameplay vs <= 0.03 otherwise)."""
+    import numpy as np
+    from PIL import Image
+    im = np.asarray(Image.open(shot("/tmp/msm2_hud_check.png")).convert("RGB")).astype(int)
+    h, w, _ = im.shape
+    r = im[int(h * 0.815):int(h * 0.975), int(w * 0.84):int(w * 0.98)]
+    return (r[..., 2] > r[..., 0] + 60).mean() > 0.3
+
+
 def stop():
     gs = gamescope_pid()
     subprocess.run(["kill", str(gs)])
@@ -194,6 +247,8 @@ def main():
         hold(args[0], float(args[1]))
     elif cmd == "press":
         press(*args)
+    elif cmd == "boot":
+        boot(*args)
     elif cmd == "stop":
         stop()
     else:

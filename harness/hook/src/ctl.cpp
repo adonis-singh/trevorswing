@@ -9,6 +9,8 @@
 //   rec_start <session>                   -> ok
 //   rec_stop                              -> ok <frames>
 //   load <windows path to spec>           -> ok <hooks installed>
+//   scan_dt <frames> [stall_ms]           -> ok               (writes data\hook\scan_dt.bin, see scan.cpp)
+//   probe                                 -> real XInputGetState results for pads 0-3
 //   stats                                 -> pad status and per-hook call counts
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -71,6 +73,13 @@ static std::string handle(const std::string& line) {
         std::string path;
         std::getline(ls >> std::ws, path);
         return "ok " + std::to_string(load_spec(path));
+    }
+    if (cmd == "probe") return pad_probe();
+    if (cmd == "scan_dt") {
+        int n, stall = 0;
+        ls >> n >> stall;
+        scan_dt(n, stall);
+        return "ok";
     }
     if (cmd == "stats") {
         std::string r = pad_status();

@@ -1,0 +1,79 @@
+# trevorswing hook DLL (`version.dll` proxy)
+
+Built with `x86_64-w64-mingw32-g++` and vendored MinHook (`third_party/minhook`):
+
+    make -C harness/hook install      # builds build/hook/version.dll, copies it next to Spider-Man2.exe
+
+`harness/run-msm2.sh` sets `WINEDLLOVERRIDES=version=n,b`, so Wine loads this DLL instead of its
+builtin. All real `version.dll` exports are forwarded to `kernelbase` (`src/version.def`); the
+`VerInstallFile*` pair is stubbed. Initialisation only runs inside `Spider-Man2.exe` (the crash
+reporter in the same folder also imports version.dll).
+
+Environment (set by `run-msm2.sh`):
+
+| Variable | Meaning |
+|---|---|
+| `TS_REPO` | Windows path of the repo (`Z:\home\...\trevorswing`); log and recordings go under `data\` |
+| `TS_SPEC` | hook spec loaded at attach (default `harness\hook\specs\boot.spec`) |
+| `TS_PAD` | `on`: the hook owns XInput pad 0; `off`: pass through to Wine's XInput |
+| `TS_CTL_PORT` | control server port on 127.0.0.1 (27150) |
+
+Log: `data/hook/hook.log` (load, image base, hooks installed, every control command).
+Any error (bad spec line, hook failure, unwritable file) calls `fatal`, which logs and exits the game.
+
+## Spec format
+
+One directive per line, `#` starts a comment. Specs can be loaded at attach (`TS_SPEC`) or at runtime
+(`python3 harness/ctl.py load <spec>`), so new recording targets need no rebuild. Hooks cannot be
+removed, and a name or RVA can only be hooked once per process.
+
+    frame_source xinput              frames tick on XInputGetState(0) polls (once per frame)
+    frame_dt <expr> <size>           bytes read at each xinput tick, stored in FRAME records (size <= 64)
+    hook <name> <rva-hex> [frame]    hook image_base + rva; with 'frame', each entry is a frame tick
+      pre  regs                      full register context at entry
+      post regs                      full register context at return
+      pre  <label> <expr> <size>     <size> bytes at <expr> at entry
+      post <label> <expr> <size>     <size> bytes at <expr> at return
+      dt   <expr> <size>             (frame hooks only) dt bytes for the FRAME record
+
+Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rcx`, `r8`, ...), `@reg`
+(the register's value at function entry, for post dumps), `img` (runtime image base), or `[expr]`
+(read a u64 at expr). Numbers are C literals (`0x404`, `16`). Examples: `rcx+0x598`, `@rdx`,
+`[[rcx+0x10]]` (hero world matrix via the actor pointer), `img+0xc10e6e8`.
+
+Post dumps work by rewriting the return address to a stub and keeping the real one on a per-thread
+shadow stack (`src/stubs.S`, `src/hooks.cpp`). xmm registers are only available through `regs` dumps.
+
+Specs in `specs/`:
+- `boot.spec`: xinput frame source and the simulation dt global (`img+0xc10e6e8`).
+- `swing.spec`: `HeroLocal::UpdateA` (per-frame hero update, dt in xmm1, hero matrix),
+  `HeroStateSwingLocal::UpdateMotion` and `::Physics` (swing position, velocity, pivot, web length,
+  displacement), from `docs/re/hooks-for-recorder.md`.
+- `sample_pad_update.spec`: `nx::Input::GamepadXInput` per-frame update.
+
+## Controller input
+
+The game loads `xinput1_4.dll` itself and calls `XInputGetState` through `GetProcAddress` pointers
+(`nx::Input::GamepadXInput`); it polls pad 0 once per frame on the main thread. The DLL hooks the
+export and, with `TS_PAD=on`, answers for pad 0 from either a running script or the live state.
+
+Pad script (`harness/pads/*.pad`), one line per step, held for `<frames>` frames:
+
+    <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
+
+`buttons` is `-`, a hex mask, or names joined by `+` (`UP DOWN LEFT RIGHT START BACK LS RS LB RB A B X Y`).
+A script starts on the frame after `script` is received, so input is indexed by frame, not wall time.
+Swing controls: A jump, RT (255) swing, left stick move.
+
+## Control server (127.0.0.1:27150, one line per command)
+
+    ping | frame | stats | probe
+    pad on|off
+    live <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
+    script <windows path>        -> ok <frames> <start frame>
+    wait_script | wait_frames <n>
+    rec_start <session> | rec_stop
+    load <windows path to spec>
+    scan_dt <frames> [stall_ms]  dt candidate scan -> data/hook/scan_dt.bin (see src/scan.cpp)
+
+`harness/ctl.py` converts Linux paths for `script` and `load`.

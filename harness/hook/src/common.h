@@ -62,6 +62,7 @@ void rec_pad(uint64_t frame, uint32_t source, const PadState& p, uint32_t polls)
 extern volatile LONG64 g_frame;
 extern bool g_frame_from_xinput;  // spec 'frame_source xinput': each XInputGetState(0) poll is a frame
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len);
+void xinput_frame_tick();
 
 // ---- pad.cpp
 #pragma pack(push, 1)
@@ -79,6 +80,11 @@ void pad_set_enabled(bool on);
 int pad_load_script(const std::string& path);  // returns number of frames
 bool pad_script_running(uint64_t* end_frame);
 std::string pad_status();
+std::string pad_probe();  // real XInputGetState for indices 0-3
+
+// ---- scan.cpp
+void scan_on_frame();
+void scan_dt(int frames, int stall_ms);  // blocks until done
 
 // ---- ctl.cpp
 void ctl_start(int port);

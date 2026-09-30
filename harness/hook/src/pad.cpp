@@ -50,7 +50,7 @@ static uint16_t parse_buttons(const std::string& s) {
 
 static DWORD WINAPI hk_get_state(DWORD idx, XState* st) {
     if (idx != 0 || !g_enabled) return g_real(idx, st);
-    if (g_frame_from_xinput) on_frame_tick(nullptr, 0);
+    if (g_frame_from_xinput) xinput_frame_tick();
     EnterCriticalSection(&g_cs);
     g_polls++;
     g_total_polls++;
@@ -143,6 +143,19 @@ bool pad_script_running(uint64_t* end_frame) {
     *end_frame = g_script_end;
     LeaveCriticalSection(&g_cs);
     return on;
+}
+
+std::string pad_probe() {
+    std::string r;
+    for (DWORD i = 0; i < 4; i++) {
+        XState st{};
+        DWORD rc = g_real(i, &st);
+        char buf[128];
+        snprintf(buf, sizeof buf, "%s%lu:rc=%lu,pkt=%lu,btn=%04x,lx=%d,ly=%d,rx=%d,ry=%d", i ? " " : "", i, rc, st.packet,
+                 st.pad.buttons, st.pad.lx, st.pad.ly, st.pad.rx, st.pad.ry);
+        r += buf;
+    }
+    return r;
 }
 
 std::string pad_status() {
