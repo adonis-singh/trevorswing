@@ -2,6 +2,7 @@
 // services answered from the recording, compared bit for bit with the recorded outputs: every driver word
 // (pointer words excepted), the actor transform, the processor, the HeroStateSwingAction fields, the camera
 // hint, the tracker flags, the steep-upswing byte, the pitch messages and the service call sequence.
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -182,6 +183,15 @@ int main(int argc, char** argv) {
         cover["stick_turn"] += a.stick_turn != 0;
         cover["pull back (input < 0)"] += b.input < 0.0f;
         cover["far_below"] += b.far_below != 0;
+        const float sp2 = (b.vel.x * b.vel.x + b.vel.y * b.vel.y) + b.vel.z * b.vel.z;
+        cover["rest: |90 - arc| < 5"] += std::fabs(90.0f - b.arc) < 5.0f;
+        cover["rest: speed < 3"] += sp2 < 9.0f;
+        cover["rest: both"] += std::fabs(90.0f - b.arc) < 5.0f && sp2 < 9.0f;
+        if (sp2 < 9.0f) {
+          char h[64];
+          std::snprintf(h, sizeof h, "rest: slow, arc %03d mode %d", (int)(b.arc / 10) * 10, b.mode);
+          cover[h]++;
+        }
         if (a.anim_hash != b.anim_hash) {
           char h[48];
           std::snprintf(h, sizeof h, "anim_hash -> 0x%08x", b.anim_hash);
