@@ -138,3 +138,13 @@
   for 10 s): facing mode -> 2 on 5648 cases. Totals, 0 mismatches: miles1 5937727, miles2 5764442, miles3
   4046481, peter1 7170758, peter2 3924073, hang1 9126193, dive1 4402622, dive2 2591532, walls1 4864085
   (47.8M).
+
+## 2026-09-30 23:55 — Pad starts
+
+- dev/port-swing-dive3 and walls2 (test-set start: camera turn then jump): all swing tests 0 mismatches
+  (dive3 424 UpdateMotion calls, variants 3121705 checks; walls2 573, variants 4046464), but dive3 reached no
+  loop-de-loop and walls2 no mover contact. dive1/walls1 (straight jump followed by forward input) did, so
+  the dive and walls pads are back to the dive1/walls1 versions. hang2 (third attempt) swung into a wall and
+  wall-crawled (78 swing frames). The hang pad now starts like swing_jump_chain (camera turn, short swings
+  with swing jumps for height) before three 20 s released-stick swings; recording dev/port-swing-hang3
+  (data/scratch/rec10.log).

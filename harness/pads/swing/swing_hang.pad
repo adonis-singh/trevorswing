@@ -1,20 +1,39 @@
-# Swing with the stick released until the hero hangs at the bottom, then swing on and repeat.
+# Short swings and swing jumps for height, then long swings with the stick released (the pendulum
+# decays below the anchor), each ended by a swing jump.
 # frames buttons lt rt lx ly rx ry
 20 - 0 0 0 0 0 0
 60 - 0 0 0 0 32767 0
 10 - 0 0 0 0 0 0
 8 A 0 0 0 32767 0 0
 30 - 0 0 0 32767 0 0
+75 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+20 - 0 0 0 32767 0 0
+75 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+20 - 0 0 0 32767 0 0
+75 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+20 - 0 0 0 32767 0 0
 30 - 0 255 0 32767 0 0
-3600 - 0 255 0 0 0 0
+1200 - 0 255 0 0 0 0
 120 - 0 255 0 32767 0 0
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
-60 - 0 0 0 32767 0 0
+40 - 0 0 0 32767 0 0
 30 - 0 255 0 32767 0 0
-3600 - 0 255 0 0 0 0
+1200 - 0 255 0 0 0 0
 120 - 0 255 0 32767 0 0
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
-60 - 0 0 0 32767 0 0
-# total 7772 frames (~130 s at 60 fps)
+40 - 0 0 0 32767 0 0
+30 - 0 255 0 32767 0 0
+1200 - 0 255 0 0 0 0
+120 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+40 - 0 0 0 32767 0 0
+# total 4655 frames (~78 s at 60 fps)

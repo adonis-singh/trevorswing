@@ -6,8 +6,8 @@ Gamepad (Xbox names, see harness/pads/testset/make_pads.py): A jump / swing jump
 y~94 facing +x.
 
 Targets (driver fields of HeroStateSwingLocal, docs/re/swing-physics.md):
-- swing_hang: hold RT with the stick released until the pendulum dies out at the bottom (facing mode 2,
-  0x133a500: arc within 5 deg of 90, speed < 3, horizontal distance to A < 3), then push off again.
+- swing_hang: hold RT with the stick released so the pendulum decays below the anchor (swing animation
+  stages, facing mode 1 -> 0; facing mode 2 needs a pendulum at rest, covered by swing_motion_variants).
 - swing_dive: dives from height into a held swing (loop-de-loop +0x674 needs vy < -40 and SwingLoopPerk;
   swing mode 2 over the top), swing jumps back up between dives.
 - swing_walls: street-level swings with the stick hard sideways into the buildings along the street
@@ -30,7 +30,10 @@ class Pad:
         self.frames += n
         return self
 
-    def off_roof(self):  # as the test set pads: turn the camera ~150 degrees, jump off the roof
+    def off_roof(self):  # jump forward off the starting roof; the next input must keep moving forward
+        return self.hold(20).hold(8, "A", ly=F).hold(40, ly=F)
+
+    def off_roof_turned(self):  # as the test set pads: turn the camera ~150 degrees, jump off the roof
         return self.hold(20).hold(60, rx=F).hold(10).hold(8, "A", ly=F).hold(30, ly=F)
 
     def swing(self, n, lx=0, ly=F, rx=0):
@@ -49,10 +52,13 @@ class Pad:
 
 
 def swing_hang():
-    p = Pad("Swing with the stick released until the hero hangs at the bottom, then swing on and repeat.")
-    p.off_roof()
-    for _ in range(2):
-        p.swing(30).swing(3600, ly=0).swing(120).swing_jump().hold(60, ly=F)
+    p = Pad("Short swings and swing jumps for height, then long swings with the stick released (the pendulum\n"
+            "decays below the anchor), each ended by a swing jump.")
+    p.off_roof_turned()
+    for _ in range(3):
+        p.swing(75).swing_jump().hold(20, ly=F)
+    for _ in range(3):
+        p.swing(30).swing(1200, ly=0).swing(120).swing_jump().hold(40, ly=F)
     p.write("swing_hang")
 
 
