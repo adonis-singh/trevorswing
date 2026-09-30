@@ -53,7 +53,7 @@ def record_one(name, session_dir, union, sources):
         meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], [union], cfg.get("stall"), cfg["hero"],
                            video=True)
     finally:
-        if msm2.session_exists():
+        if msm2.game_started():
             msm2.stop()
         msm2.unlock()
     counts = Counter(s.removeprefix("Hero::") for _, s in states.hero_states(recording.load(REC / session_dir)))

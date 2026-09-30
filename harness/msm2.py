@@ -13,11 +13,14 @@
                            boot, load specs, record data/recordings/SESSION while PAD plays, stop,
                            write session.json (with per-hook call counts); --video also captures
                            video.mp4 and its frame map (harness/video.py)
-  msm2.py stop             kill our gamescope by PID and wineserver -k the msm2 prefix (keeps the lock)
+  msm2.py stop             kill the gamescope started under our lock (PID in data/locks/msm2/gamescope) and
+                           wineserver -k the msm2 prefix (keeps the lock)
   msm2.py lock OWNER       take data/locks/msm2 (removes it first if stale: owner file > 45 min old, no game)
   msm2.py unlock           release data/locks/msm2 (the game must be stopped)
 
-start/boot require the lock: run `msm2.py lock <workstream>` first and set MSM2_OWNER=<workstream>.
+start, boot, record, stop and unlock require the lock: run `msm2.py lock <workstream>` first and set
+MSM2_OWNER=<workstream>. stop and unlock fail if another workstream holds the lock, so
+`msm2.py lock X; ...; msm2.py stop; msm2.py unlock` cannot stop someone else's game.
 """
 import os
 import subprocess
@@ -136,8 +139,12 @@ def lock(owner):
 
 
 def unlock(force=False):
-    assert force or not session_exists(), "stop the game before unlocking"
-    (LOCK / "owner").unlink()
+    """Release the lock; only its owner (MSM2_OWNER) can, after stopping the game it started."""
+    if not force:
+        require_lock()
+        assert not (LOCK / "gamescope").exists(), "stop the game before unlocking"
+    for f in LOCK.iterdir():
+        f.unlink()
     LOCK.rmdir()
     print("msm2 lock released")
 
@@ -156,6 +163,7 @@ def start(extra=()):
     cmd = " ".join(["exec", str(REPO / "harness/run-msm2.sh"), *extra])
     sh("tmux", "new-session", "-d", "-s", SESSION, "-x", "200", "-y", "50", cmd)
     t = time.time()
+    (LOCK / "gamescope").write_text(f"{gamescope_pid()}\n")
     i = wait_info()
     print(f"started at {time.strftime('%H:%M:%S', time.localtime(t))}: {i}")
     return t
@@ -414,6 +422,7 @@ def _record(session, save, pad, specs, stall, hero, video, shot_every):
     end = start_frame + n
     k = 0
     while int(c.cmd("frame")) < end:
+        own_gamescope()
         png = shot(f"/tmp/msm2_rec_{os.getpid()}.png")
         Image.open(png).convert("RGB").resize((960, 540)).save(out / f"shots/{k:03d}_f{int(c.cmd('frame')) - start_frame}.jpg", quality=85)
         k += 1
@@ -465,8 +474,18 @@ def _record(session, save, pad, specs, stall, hero, video, shot_every):
     return meta
 
 
-def stop():
+def own_gamescope():
+    """PID of the gamescope started under the current lock (asserts it is still the one running in tmux)."""
+    require_lock()
+    own = int((LOCK / "gamescope").read_text())
     gs = gamescope_pid()
+    assert gs == own, f"tmux session {SESSION} runs gamescope {gs}, not ours ({own})"
+    return own
+
+
+def stop():
+    """Stop the game started under the lock held by MSM2_OWNER; never anyone else's."""
+    gs = own_gamescope()
     subprocess.run(["kill", str(gs)])
     for _ in range(30):
         if not Path(f"/proc/{gs}").exists():
@@ -474,7 +493,13 @@ def stop():
         time.sleep(0.5)
     subprocess.run([str(WINESERVER), "-k"], env=dict(os.environ, WINEPREFIX=str(PREFIX / "pfx")))
     subprocess.run(["tmux", "kill-session", "-t", SESSION], capture_output=True)
+    (LOCK / "gamescope").unlink()
     print(f"stopped gamescope {gs}")
+
+
+def game_started():
+    """True if the current lock holder has started a game that is not stopped yet."""
+    return (LOCK / "gamescope").exists()
 
 
 def main():
