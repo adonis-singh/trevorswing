@@ -128,7 +128,21 @@ hook HeroStateSwing_OnExit 1328fd0
 hook HeroStateJumpLocal_CheckTransitions 12e8950
   pre  regs
   pre  drv    rcx 0x3c0
+  pre  actor  [rcx+0x10] 0xb0
+  pre  xform  [[rcx+0x10]] 64
+  pre  clock  img+0xc10e6e0 0x30
+  pre  tm     [rcx+0x110] 0xbc0
+  pre  mover  [[rcx+0x128]+0xf8] 0x6e0
+  pre  trk76f [[rcx+0x128]+0x250]+0x76f 1
+  pre  h50    [[rcx+0x128]+0x50] 0xb0
+  pre  g1824  img+0x99c1824 4
+  pre  g7a94  img+0x99e7a94 4
+  pre  g8150  img+0x99e8150 4
+  pre  gthr   img+0x9f0c740 4
+  pre  gswing img+0xb247110 0x30
   post regs
+  post drv    @rcx 0x3c0
+  post tmb68  [@rcx+0x110]+0xb68 4
 hook HeroStateFallLocal_CheckTransitions 12d3260
   pre  regs
   pre  drv    rcx 0x3c0
@@ -328,3 +342,162 @@ hook fn_105ea30 105ea30
   post regs
 hook statevalue_set 3676910
   post sv @rcx 8
+# Air CheckTransitions callees (HeroStateJumpLocal CheckTransitions 0x12e8950, tests/state/air_exit_test.cpp).
+# fn_113df90 is the first callee after the entity lookup (0x28d2480/0x28b6720, hot) and the processor
+# getter 0x119f3f0 (hot): the entity is in r14, the processor in rsi. Driver vfuncs dump the driver before
+# and after (several write it). Stub vfuncs (+0xc8, +0xf8, +0x130, +0x200..+0x220) are not hooked.
+hook stick_world_dir 144e060
+  pre  regs
+  pre  stk    rsp 0x40
+  post dir    @rcx 12
+  post mag    @r8 4
+hook fn_f31670 f31670
+  pre  regs
+  pre  dir    rdx 12
+  pre  mag    r8 4
+  pre  stk    rsp 0x40
+  post regs
+hook fn_113df90 113df90
+  pre  regs
+  pre  ent    r14 0x404
+  pre  proc   rsi 0x3b0
+hook fn_113af90 113af90
+  pre  regs
+  post regs
+hook fn_f3c5c0 f3c5c0
+  pre  regs
+  post regs
+hook fn_2d38870 2d38870
+  pre  regs
+hook JumpLocal_vf26 12e9dc0
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf27 12e9f30
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf28 12ea100
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook FallLocal_vf28 12d3d70
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf29 12ea620
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf32 12ea7a0
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook FallLocal_vf32 12d3cc0
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf33 12ea880
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf34 12ea910
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook FallLocal_vf34 12d3d50
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf35 12ea990
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf36 12eab40
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf37 12eabc0
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook FallLocal_vf37 12d45c0
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post regs
+  post drv    @rcx 0x3c0
+hook cj_tm_idle 1103080
+  pre  regs
+  pre  stk    rsp 0x70
+  post regs
+  max_calls_per_frame 4
+hook cj_tm_groundjump 110f620
+  pre  regs
+  pre  tm     rcx+0x780 0x3a0
+  pre  dir    r9 12
+  pre  stk    rsp 0x38
+  post regs
+  max_calls_per_frame 4
+hook fn_1112f90 1112f90
+  pre  regs
+  pre  dir    r8 12
+  pre  stk    rsp 0x38
+  post regs
+hook fn_1110150 1110150
+  pre  regs
+  post regs
+hook TM_TransitionJump 1105420
+  pre  jd     [rsp+0x30] 0x58
+  pre  stk    rsp 0x50
+hook fn_112e110 112e110
+  pre  regs
+  post regs
+hook fn_11064e0 11064e0
+  pre  regs
+  post regs
+hook fn_1108b50 1108b50
+  pre  regs
+  post regs
+hook fn_1107910 1107910
+  pre  regs
+  post regs
+hook fn_112d0b0 112d0b0
+  pre  regs
+  post regs
+hook fn_1108130 1108130
+  pre  regs
+  post regs
+hook fn_11210b0 11210b0
+  pre  stk    rsp 0x40
+hook fn_11076e0 11076e0
+  pre  regs
+  post regs
+hook fn_1120960 1120960
+  pre  stk    rsp 0x30
+hook fn_110c510 110c510
+  pre  v      rdx 12
+hook TM_TransitionWallRun 1127070
+  pre  stk    rsp 0x30
+hook fn_112bed0 112bed0
+  pre  regs
+  pre  v      rdx 12
+  post regs
+hook fn_1120f70 1120f70
+  pre  regs
+  post regs
+hook fn_1103c90 1103c90
+  pre  regs
+  post regs
