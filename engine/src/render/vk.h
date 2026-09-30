@@ -1,0 +1,68 @@
+// Vulkan 1.3 device context and resource helpers shared by the renderer and the streamer.
+#pragma once
+#include <vulkan/vulkan.h>
+
+#include <string>
+
+#include "tse/cache.h"
+
+#define VK(x)                                                                                   \
+    do {                                                                                        \
+        VkResult r_ = (x);                                                                      \
+        if (r_ != VK_SUCCESS) ::tse::fatal(std::string(#x) + " failed: " + std::to_string(r_)); \
+    } while (0)
+
+namespace tse::vk {
+
+struct Buffer {
+    VkBuffer buf = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    void* mapped = nullptr;
+    VkDeviceSize size = 0, deviceLocalBytes = 0;
+};
+
+struct Image {
+    VkImage img = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkFormat format = VK_FORMAT_UNDEFINED;
+    uint32_t width = 0, height = 0, mips = 1;
+    VkDeviceSize bytes = 0;
+};
+
+class Context {
+public:
+    Context();
+    ~Context();
+    Context(const Context&) = delete;
+    Context& operator=(const Context&) = delete;
+
+    Buffer buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props);
+    void destroy(Buffer& b);
+    // Device-local 2D image with its own allocation and a view over all mips.
+    Image image(VkFormat format, uint32_t w, uint32_t h, uint32_t mips, VkImageUsageFlags usage, VkImageAspectFlags aspect,
+                VkComponentMapping swizzle = {});
+    void destroy(Image& i);
+    VkCommandBuffer begin();
+    void submitWait(VkCommandBuffer cb);
+    VkShaderModule shader(const uint32_t* code, size_t bytes);
+    VkDeviceSize deviceLocalUsed() const { return deviceLocalUsed_; }
+
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice phys = VK_NULL_HANDLE;
+    VkDevice dev = VK_NULL_HANDLE;
+    VkQueue queue = VK_NULL_HANDLE;
+    uint32_t queueFamily = 0;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkPhysicalDeviceMemoryProperties memProps{};
+
+private:
+    uint32_t memType(uint32_t bits, VkMemoryPropertyFlags want) const;
+    VkDeviceSize deviceLocalUsed_ = 0;
+};
+
+// Image layout transition over all mips and layers of the given aspect.
+void transition(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect, VkImageLayout from, VkImageLayout to,
+                VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
+
+}  // namespace tse::vk

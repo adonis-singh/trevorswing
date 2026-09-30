@@ -1,0 +1,34 @@
+#version 460
+// Scene luminance and exposure. GTA's PS_Lum4x3Conversion / PS_Lum* chain (fxdb 09443..09447) is an arithmetic mean
+// of dot(rgb, (0.2125, 0.7154, 0.0721)) over the HDR target with NaN/Inf counted as 0, reduced to 1x1;
+// PS_CalculateExposure (09551) maps it to a target exposure value and adapts towards it over frames. A screenshot
+// taken after the camera has been still is at the adapted state, which is the target, so that is what is written.
+#include "globals.glsl"
+
+layout(local_size_x = 1024) in;
+layout(set = 2, binding = 5) uniform texture2D hdrTex;
+
+shared float partial[1024];
+
+void main() {
+    ivec2 size = textureSize(hdrTex, 0);
+    uint n = uint(size.x * size.y);
+    float sum = 0.0;
+    for (uint i = gl_LocalInvocationIndex; i < n; i += 1024u) {
+        float l = dot(texelFetch(hdrTex, ivec2(i % uint(size.x), i / uint(size.x)), 0).rgb, vec3(0.2125, 0.7154, 0.0721));
+        sum += (isnan(l) || isinf(l)) ? 0.0 : l;
+    }
+    partial[gl_LocalInvocationIndex] = sum;
+    barrier();
+    for (uint s = 512u; s > 0u; s >>= 1) {
+        if (gl_LocalInvocationIndex < s) partial[gl_LocalInvocationIndex] += partial[gl_LocalInvocationIndex + s];
+        barrier();
+    }
+    if (gl_LocalInvocationIndex == 0u) {
+        float lum = partial[0] / float(n);
+        float ev0 = min(max(G.ExposureParams0.z + exp2(log2(lum) * G.ExposureParams0.y) * G.ExposureParams0.x + G.ExposureParams0.w, G.ExposureParams1.x),
+                        G.ExposureParams1.y);
+        float ev = min(max(G.ExposureParams1.z * abs(ev0) * sign(ev0) + ev0, G.ExposureParams1.x), G.ExposureParams1.y);
+        E.exposure = vec4(exp2(ev), ev, ev, lum);
+    }
+}

@@ -1,0 +1,38 @@
+// Per-frame constants (std140). Members named after GTA V's shader globals mirror the game's cbuffer members of the
+// same name (lighting_globals, misc_globals, g_more_stuff, lighting_locals); their values come from
+// tse::LightingConstants (engine/src/core/lighting.cpp). Must match struct Globals in engine/src/render/renderer.cpp.
+layout(std140, set = 0, binding = 0) uniform Globals {
+    mat4 viewProj;       // world -> clip, reversed-Z infinite perspective, Vulkan clip space
+    vec4 camPos;         // xyz eye position
+    vec4 camRight;       // xyz * tan(hfov/2)
+    vec4 camUp;          // xyz * tan(vfov/2)
+    vec4 camForward;     // xyz unit view direction
+    vec4 screenSize;     // w, h, 1/w, 1/h of the render targets
+    vec4 projParams;     // x near plane (depth = near / viewZ)
+
+    vec4 globalScalars, globalScalars2, globalScalars3;
+    vec4 gDirectionalLight, gDirectionalColour;
+    vec4 gLightNaturalAmbient0, gLightNaturalAmbient1;
+    vec4 gLightArtificialIntAmbient0, gLightArtificialIntAmbient1;
+    vec4 gLightArtificialExtAmbient0, gLightArtificialExtAmbient1;
+    vec4 gDirectionalAmbientColour;
+    vec4 globalFogParams[5];
+    vec4 globalFogColor, globalFogColorE, globalFogColorN, globalFogColorMoon;
+    vec4 gDynamicBakesAndWetness;
+    vec4 deferredLightParams1;  // lighting_locals.deferredLightParams[1]: xyz light direction (light travels along it)
+    vec4 deferredLightParams3;  // lighting_locals.deferredLightParams[3]: xyz light colour times intensity
+    // postfx_cbuffer members used by the composite
+    vec4 TonemapParams, BrightTonemapParams0, BrightTonemapParams1, DarkTonemapParams0, DarkTonemapParams1;
+    vec4 VignettingParams, VignettingColor, ColorCorrectHighLum, ColorShiftLowLum;
+    vec4 DesaturateGamma;       // x Desaturate, y Gamma
+    vec4 ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
+} G;
+
+// Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.
+layout(std430, set = 0, binding = 3) buffer ExposureBuf { vec4 exposure; } E;
+
+// World-space direction from the eye through a pixel centre (uv in 0..1, y down), not normalised.
+vec3 eyeRay(vec2 uv) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    return G.camForward.xyz + ndc.x * G.camRight.xyz - ndc.y * G.camUp.xyz;
+}

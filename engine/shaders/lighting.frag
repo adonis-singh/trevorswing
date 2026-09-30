@@ -1,0 +1,83 @@
+#version 460
+// Deferred sun + ambient + emissive, ported from GTA V Enhanced PS_directional_standard (fxdb d9a02477 family, see
+// data/engine/shaders_glsl/*PS_directional_standard*). Inputs are the G-buffer targets written by gbuffer.frag.
+// Reproduced: GTA's specular exponent remap, Schlick-style fresnel on N.V and L.H, normalised Blinn-Phong,
+// natural / artificial ambient with the push/scale on N.z and the directional ambient term, emissive, the 4-tap
+// depth-aware shadow filter. Not reproduced (documented in docs/engine/RENDER_VERIFICATION.md): SSAO (1), ray-traced
+// shadows/AO/reflections, indirect light, the multi-bounce AO fit (taken only when gb3.a <= 0.5, never for world
+// shaders), the reflection probe (paraboloid reflection map; black until it is rendered), interiors (stencil bit 8).
+#include "globals.glsl"
+
+layout(set = 2, binding = 0) uniform texture2D gbuf0;
+layout(set = 2, binding = 1) uniform texture2D gbuf1;
+layout(set = 2, binding = 2) uniform texture2D gbuf2;
+layout(set = 2, binding = 3) uniform texture2D gbuf3;
+layout(set = 2, binding = 4) uniform texture2D depthTex;
+
+layout(location = 0) in vec2 uv;
+layout(location = 0) out vec4 outColor;
+
+float gb2Shadow(ivec2 p, float depth) {
+    // average of the shadow channel over +-2 pixels with depth within 0.2 %
+    float sum = texelFetch(gbuf2, p, 0).w, n = 1.0;
+    ivec2 offs[4] = ivec2[](ivec2(-2, 0), ivec2(2, 0), ivec2(0, -2), ivec2(0, 2));
+    for (int i = 0; i < 4; i++) {
+        ivec2 q = p + offs[i];
+        if (abs(texelFetch(depthTex, q, 0).x - depth) < depth * 0.002) {
+            sum += texelFetch(gbuf2, q, 0).w;
+            n += 1.0;
+        }
+    }
+    return sum / n;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    float depth = texelFetch(depthTex, p, 0).x;
+    if (depth == 0.0) discard;  // sky
+    vec3 albedo = texelFetch(gbuf0, p, 0).rgb;
+    vec3 a2 = albedo * albedo;
+    vec3 N = normalize(texelFetch(gbuf1, p, 0).xyz * 2.0 - 1.0);
+    vec4 g2 = texelFetch(gbuf2, p, 0);
+    vec4 g3 = texelFetch(gbuf3, p, 0);
+
+    float specInt = clamp(g2.x * g2.x, 0.0, 1.0);
+    float e = g2.y * g2.y * 512.0;
+    float over = max(0.0, e - 500.0);
+    float expo = (e - over) * 3.0 + over * 558.0;
+    float fres = g2.z;
+    float shadow = gb2Shadow(p, depth);
+
+    float reflFlag = g3.w > 0.5 ? clamp((g3.w - 0.5) * 2.0, 0.0, 1.0) : clamp(g3.w * 2.0, 0.0, 1.0);
+    float natA = g3.x, artA = g3.y;  // SSAO = 1
+    float nat = (natA * natA * 2.0) * (natA * natA * 2.0);
+    float art = (artA * artA * 2.0) * (artA * artA * 2.0);
+
+    vec3 V = normalize(eyeRay(uv));  // eye -> surface
+    vec3 L = -G.deferredLightParams1.xyz;
+    vec3 H = normalize(L - V);
+    float NdotL = clamp(dot(N, L), 0.0, 1.0);
+    float NdotV = clamp(dot(-V, N), 0.0, 1.0);
+    float oneMinusNV = 1.0 - NdotV;
+    float oneMinusLH = 1.0 - clamp(dot(H, L), 0.0, 1.0);
+    float nv4 = oneMinusNV * oneMinusNV;
+    nv4 *= nv4;
+    float lh4 = oneMinusLH * oneMinusLH;
+    lh4 *= lh4;
+    float fresV = ((1.0 - fres) + oneMinusNV * fres * nv4) * specInt;
+    float spec = NdotL * specInt * ((expo + 2.0) * 0.125) * exp2(log2(clamp(dot(N, H) + 1e-8, 0.0, 1.0)) * (expo + 1e-8)) *
+                 ((1.0 - fres) + oneMinusLH * fres * lh4);
+    float diff = (1.0 - fresV) * NdotL;
+
+    float up = max(0.0, (G.gLightNaturalAmbient0.w + N.z) * G.gLightNaturalAmbient1.w);
+    float dirAmb = clamp(dot(vec3(G.gLightArtificialIntAmbient1.w, G.gLightArtificialExtAmbient0.w, G.gLightArtificialExtAmbient1.w), N), 0.0, 1.0);
+    vec3 natural = G.gLightNaturalAmbient0.xyz * up + G.gLightNaturalAmbient1.xyz + G.gDirectionalAmbientColour.xyz * dirAmb;
+    vec3 artificial = G.gLightArtificialExtAmbient0.xyz * up + G.gLightArtificialExtAmbient1.xyz;  // exterior (stencil bit 8 clear)
+    vec3 ambient = (1.0 - fresV) * a2 * (natural * nat + artificial * art);
+
+    vec3 emissive = g3.z * 16.0 * NdotV * a2;
+    vec3 direct = shadow * G.deferredLightParams3.xyz * (spec + diff * a2);
+    float reflWeight = fresV * reflFlag * reflFlag * max(nat, art) * (clamp(expo * 0.001776199, 0.0, 1.0) * 0.6816901 + 0.3183099);
+    vec3 reflection = vec3(0.0) * reflWeight;
+    outColor = vec4(G.globalScalars3.z * (direct + emissive + ambient + reflection), 1.0);
+}

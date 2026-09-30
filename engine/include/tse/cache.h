@@ -31,6 +31,9 @@ public:
     }
     const char* str(uint32_t off) const { return strings_ + off; }
     const std::string& path() const { return path_; }
+    // Drops the whole pages inside [p, p + n) from this process's resident set (they are re-read from the file on the
+    // next access). Used after a range has been copied to the GPU.
+    void release(const void* p, size_t n) const;
 
 private:
     const fmt::SectionEntry& entry(std::string_view name) const;

@@ -118,24 +118,23 @@ def main():
     names = {joaat(s.decode()): s.decode() for s in set(re.findall(rb"[A-Za-z_][A-Za-z0-9_]{1,63}", b))}
     index = [l.rstrip("\n").split("\t") for l in open(split / "index.tsv")]
     offsets = sorted(int(r[3]) for r in index)
-    done = set()
-    for name, kind, size, off in index:
-        if not pattern.search(name) or name in done:
+    for i, (name, kind, size, off) in enumerate(index):
+        stem = f"{i:05d}_{name}"
+        if not pattern.search(stem):
             continue
-        done.add(name)
         off, size = int(off), int(size)
         nxt = next((o for o in offsets if o > off), len(b))
         cbs = metadata(b, off + size, nxt, names)
         if cbs is None:
-            print(f"UNNAMED {name}: constant buffers and member groups do not pair up")
+            print(f"UNNAMED {stem}: constant buffers and member groups do not pair up")
             cbs = []
-        r = subprocess.run([str(DXIL_SPIRV), str(split / f"{name}.dxil"), "--glsl", "--output", "/dev/stdout"], capture_output=True, text=True)
+        r = subprocess.run([str(DXIL_SPIRV), str(split / f"{stem}.dxil"), "--glsl", "--output", "/dev/stdout"], capture_output=True, text=True)
         if r.returncode != 0:
-            print(f"FAILED {name}: {r.stderr.strip()[:200]}")
+            print(f"FAILED {stem}: {r.stderr.strip()[:200]}")
             continue
         hdr = "".join(f"// cbuffer {cb['name']} b{cb['register']} size {cb['size']}: " + ", ".join(f"{n}{f'[{c}]' if c else ''}@{o}" for _, o, n, c in cb["members"]) + "\n" for cb in cbs)
-        (out / f"{name}.glsl").write_text(hdr + annotate(r.stdout, cbs))
-        print(f"{name}: {len(cbs)} cbuffers")
+        (out / f"{stem}.glsl").write_text(hdr + annotate(r.stdout, cbs))
+        print(f"{stem}: {len(cbs)} cbuffers")
 
 
 if __name__ == "__main__":

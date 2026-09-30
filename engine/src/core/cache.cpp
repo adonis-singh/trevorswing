@@ -35,6 +35,13 @@ CacheFile::CacheFile(const std::string& path) : path_(path) {
 
 CacheFile::~CacheFile() { munmap(const_cast<uint8_t*>(base_), size_); }
 
+void CacheFile::release(const void* p, size_t n) const {
+    const uintptr_t page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
+    uintptr_t a = (reinterpret_cast<uintptr_t>(p) + page - 1) & ~(page - 1);
+    uintptr_t b = (reinterpret_cast<uintptr_t>(p) + n) & ~(page - 1);
+    if (b > a && madvise(reinterpret_cast<void*>(a), b - a, MADV_DONTNEED) != 0) fatal("madvise failed on " + path_);
+}
+
 const fmt::SectionEntry& CacheFile::entry(std::string_view name) const {
     uint32_t n;
     std::memcpy(&n, base_ + 12, 4);
