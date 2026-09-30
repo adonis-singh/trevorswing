@@ -1,0 +1,10 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/testset/fall_rt150n.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateFall": 2,
+    "HeroStateSwing": 1
+  },
+  "covers": "Miles: rooftop drop (falls_landings opening), stick released at script frame 100, RT at 150 with the stick neutral (vertical velocity ~-34 m/s, y ~70): Fall -> Swing 24 frames after RT (fall handover side-by-side)."
+}

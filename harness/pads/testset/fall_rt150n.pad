@@ -1,0 +1,10 @@
+# Miles (save midtown): the falls_landings opening (jump off the roof at script frame 13, ledge at y~89.5 at 73,
+# step off it at 84, free fall towards the street at y~21), stick released at 100, RT from script frame 150
+# with the stick neutral (free fall into swing without steering into the building), swing 3 s, release.
+# frames buttons lt rt lx ly rx ry
+10 - 0 0 0 0 0 0
+8 A 0 0 0 32767 0 0
+82 - 0 0 0 32767 0 0
+50 - 0 0 0 0 0 0
+180 - 0 255 0 0 0 0
+240 - 0 0 0 0 0 0

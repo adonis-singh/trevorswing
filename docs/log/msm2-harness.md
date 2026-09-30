@@ -336,3 +336,15 @@
 - Side-by-side: `data/sidebyside/fall_rt170-selfcheck.mp4` (frames 3174-3534, 360 frames): MSM2 video left,
   exported game track right (|dp| 0 mm, as it must be for a self-check); `data/sidebyside/fall_rt170_game.csv`
   is the track in the SIDEBYSIDE.md format for the gta workstream.
+
+## 2026-10-01 01:50 — Free fall into swing: what RT does while falling
+
+Dev recordings (frame + state + swing specs, video), same rooftop drop as fall_rt*:
+- `dev/harness-fall150n` (pad `fall_rt150n.pad`: stick released at script 100, RT at 150, stick neutral): RT at
+  y 70.1, v (3.34, -33.94, -1.93) -> HeroStateSwing 24 frames later (attached, y 54.2, v (17.4, -36.3, -9.4)),
+  wall run 8 frames after that (the anchor pulls towards the building at x ~200), jump, swing again at +90.
+- `dev/harness-fall125n` (RT at 125, stick neutral, y 80.5, vy -22.9): HeroStateAirDive 22 frames after RT, like
+  fall_rt100/130 (stick forward). So the dive is not the stick: RT while no anchor is in reach (high above the
+  lower buildings) dives; at y <= ~70 on this drop it swings.
+- Side-by-side: `data/sidebyside/fall_rt150n-selfcheck.mp4` (frames 3651-4011), track
+  `data/sidebyside/fall_rt150n_game.csv`. `fall_rt150n` added to harness/testset (recorded in the next run).
