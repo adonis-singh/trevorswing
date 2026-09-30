@@ -41,6 +41,8 @@ hook zip_d_enter 1394260
   pre  drv    rcx 0x318
   pre  td     rdx 0x100
   pre  xform  [[rcx+0x10]] 64
+  pre  mover  [[rcx+0x128]+0xf8]+0x2d0 0x180
+  pre  m744   [[rcx+0x128]+0xf8]+0x744 4
   post drv    @rcx 0x318
 # Driver CheckTransitions(this) -> bool. Time in state = (float)(actor clock - state+0xe0), actor clock =
 # (game time - actor+0x98) * actor+0x90 + actor+0xa0.
@@ -49,6 +51,7 @@ hook zip_check 1394750
   pre  drv    rcx 0x318
   pre  gtime  img+0xc10e6e0 8
   pre  aclock [rcx+0x10]+0x90 0x18
+  pre  xform  [[rcx+0x10]] 64
   post regs
   post drv    @rcx 0x318
 # WebZipExitVelocity(actor, Vec3* outVel, float* outRiseG, float* outFallG, float* outLockout /*[rsp+0x28]*/,
@@ -57,7 +60,7 @@ hook zip_exitvel 1395cd0
   pre  regs
   pre  params [rsp+0x30] 0x34
   pre  dir    [[rsp+0x30]+0x10] 12
-  pre  pos    [[rcx]]+0x30 12
+  pre  pos    [rcx]+0x30 12
   pre  mover  [[rbx+0x128]+0xf8]+0x2d0 0x180
   post regs
   post vel    @rdx 12
@@ -92,3 +95,53 @@ hook zip_target_query 1148ac0
   pre  regs
   post regs
   post entry  rax 0x130
+# Targeting (rcx = HeroTraversalTargeting): web-zip ray fan issue (this, origin rdx, query params r8) and
+# the fallback target builder that reads the fan results. Fields: +0x84 hero pos, +0x1a8 aim dir,
+# +0x235..0x247 flags, +0x264 fan handles [6][6], +0x2f4/+0x2f8 forward probes, +0x14a30.. fallback entry,
+# +0x15032 fan pending, +0x15033 fan mode.
+hook zip_fan 114c900
+  pre  regs
+  pre  tgt    rcx+0x80 0x280
+  pre  origin rdx 12
+  post tgt    @rcx+0x80 0x280
+  post fb     @rcx+0x14a30 0x130
+  post flags  @rcx+0x15030 0x14
+# Web-zip aim direction (targeting, Vec3* out). Camera forward assumed = targeting +0xb4 (camera matrix
+# copy at +0x94).
+hook zip_aim 1148b20
+  pre  regs
+  pre  tgt    rcx+0x40 0x220
+  pre  hero   [[rcx+0x10]] 64
+  post aim    @rdx 12
+# World queries inside the targeting functions, matched to their caller by return address and record order.
+# StickWorldDirection(out, actor, float* mag, float* angle, ...) is shared with launch.spec.
+hook stick_world_dir 144e060
+  pre  regs
+  post dir   @rcx 12
+  post mag   @r8 4
+  post ang   @r9 4
+# Collision result lookup (handle*) -> result (first hit record: +0x8 id, +0x18 position).
+hook zip_cq_result 2beea10
+  pre  ret    rsp 8
+  post hit    [rax] 0x40
+# Collision sweep / ray issue (mgr, u32* handle, params, from* r9, to* [rsp+0x28], radius [rsp+0x30]).
+hook zip_cq_sweep 2c00900
+  pre  ret    rsp 8
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  pre  rad    rsp+0x30 4
+  post h      rax 4
+hook zip_cq_ray 2c006d0
+  pre  ret    rsp 8
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  post h      rax 4
+hook zip_fallback 114e8b0
+  pre  regs
+  pre  tgt    rcx+0x80 0x280
+  pre  fb     rcx+0x14a30 0x130
+  pre  flags  rcx+0x15030 0x14
+  pre  rng    img+0xc149df8 16
+  post tgt    @rcx+0x80 0x280
+  post fb     @rcx+0x14a30 0x130
+  post flags  @rcx+0x15030 0x14

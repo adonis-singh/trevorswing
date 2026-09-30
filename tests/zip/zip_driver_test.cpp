@@ -1,0 +1,46 @@
+// HeroStateWebZipLocal driver OnEnter (0x1394260): fields set from the transition data, direction to the
+// target and the entry velocity, compared with the recorded post-state.
+#include "zip_common.h"
+
+using namespace msm2;
+using namespace msm2::zip;
+
+int main(int argc, char** argv) {
+  if (argc != 3) return 2;
+  ts::set_game_mxcsr();
+  ts::Checker enter{"zip_d_enter"};
+  uint64_t n = 0;
+  for (auto& dir : ts::testset(argv[1], argv[2])) {
+    auto rec = ts::Recording::load(dir);
+    if (!rec.hook_by_name("zip_d_enter")) continue;
+    for (auto& c : rec.calls("zip_d_enter")) {
+      WebZipDrv d = zt::load<WebZipDrv>(c.pre_dump("drv"));
+      auto td = c.pre_dump("td");
+      Vec3 pos = zt::vec(c.pre_dump("xform"), 0x30);
+      Vec3 mv = MoverVelocity(zt::mover_kin(c.pre_dump("mover")), true);
+      DriverEnter(d, td.data(), pos, mv, ts::at<uint8_t>(c.pre_dump("m744"), 0));
+      WebZipDrv w = zt::load<WebZipDrv>(c.post_dump("drv"));
+      uint64_t f = c.frame;
+      zt::eq_vec(enter, d.target, w.target, "target", f);
+      zt::eq_vec(enter, d.dir, w.dir, "dir", f);
+      zt::eq_vec(enter, d.dir0, w.dir0, "dir0", f);
+      zt::eq_vec(enter, d.vin, w.vin, "vin", f);
+      enter.eq_u32(d.rezip_count, w.rezip_count, "rezip_count", f);
+      // f30c and f311 depend on cache components; u28c, u2e0, f313 and f314 are written by the entry
+      // effects vf19 0x1394c10 (web line visuals). The rest of 0x140..0x318 is compared byte for byte.
+      d.f30c = w.f30c;
+      d.f311 = w.f311;
+      d.u28c = w.u28c;
+      d.u2e0 = w.u2e0;
+      d.f313 = w.f313;
+      d.f314 = w.f314;
+      auto* g = (const uint8_t*)&d;
+      auto* e = (const uint8_t*)&w;
+      enter.eq_bytes({g + 0x140, 0x1bc - 0x140}, {e + 0x140, 0x1bc - 0x140}, "drv 0x140..0x1bc", f);
+      enter.eq_bytes({g + 0x288, 0x318 - 0x288}, {e + 0x288, 0x318 - 0x288}, "drv 0x288..0x318", f);
+      n++;
+    }
+  }
+  std::printf("zip driver enters: %llu\n", (unsigned long long)n);
+  return enter.report();
+}

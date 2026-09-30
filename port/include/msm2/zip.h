@@ -157,4 +157,49 @@ struct ExitResult {
 ExitResult ExitVelocity(const WebZipSetupConfig& c, const ExitParams& p, const Vec3& dir, const Vec3& hero_pos,
                         const Vec3& hvel);
 
+// ---- driver state (HeroStateWebZipLocal, 0x318) --------------------------------------------------------
+
+struct WebZipDrv {
+  uint8_t base[0x140];         // +0x10 actor, +0x128 cache
+  uint32_t h140, h144;         // +0x140, +0x144 handles (0xffff)
+  uint8_t u148[0x168 - 0x148];
+  float probe_low;             // +0x168
+  float wall_dist;             // +0x16c
+  float probe_170;             // +0x170
+  float ceiling;               // +0x174
+  uint8_t probes[0x1bc - 0x178];  // +0x178 probe results, zeroed on entry
+  uint8_t u1bc[0x288 - 0x1bc];
+  uint16_t u288;               // +0x288
+  uint16_t u28a;
+  uint32_t u28c;               // +0x28c
+  uint64_t td_hdl;             // +0x290 td+0x23
+  uint32_t td_2b;              // +0x298 td+0x2b
+  uint32_t td_2f;              // +0x29c td+0x2f
+  float td_7f;                 // +0x2a0 td+0x7f
+  Vec3 target;                 // +0x2a4 td+0x5b
+  Vec3 td_67;                  // +0x2b0 td+0x67
+  Vec3 dir;                    // +0x2bc Norm(target - hero pos), y = 0 unless full_dir
+  Vec3 dir0;                   // +0x2c8 dir at entry
+  Vec3 vin;                    // +0x2d4 mover velocity at entry
+  float u2e0;                  // +0x2e0 (-1e30)
+  uint32_t rezip_count;        // +0x2e4 td+0x9b
+  uint32_t td_8b, td_8f, td_93;  // +0x2e8, +0x2ec, +0x2f0
+  float ratio;                 // +0x2f4 (1 on entry)
+  uint32_t td_a3;              // +0x2f8
+  uint8_t f2fc, f2fd, f2fe, aimed, f300, f301, f302, f303, f304, f305, f306, f307, f308, f309, f30a, f30b;
+  uint8_t f30c, full_dir, exited, ground_cfg;  // +0x30c..+0x30f
+  uint8_t f310, f311, f312, f313;  // +0x310 (one dword store 0x10000 on entry)
+  uint8_t f314, f315, f316, f317;
+};
+static_assert(offsetof(WebZipDrv, probe_low) == 0x168 && offsetof(WebZipDrv, u288) == 0x288 &&
+              offsetof(WebZipDrv, target) == 0x2a4 && offsetof(WebZipDrv, dir) == 0x2bc &&
+              offsetof(WebZipDrv, vin) == 0x2d4 && offsetof(WebZipDrv, rezip_count) == 0x2e4 &&
+              offsetof(WebZipDrv, f2fc) == 0x2fc && offsetof(WebZipDrv, full_dir) == 0x30d &&
+              offsetof(WebZipDrv, f310) == 0x310 && sizeof(WebZipDrv) == 0x318);
+
+// Driver OnEnter 0x1394260, the part that depends only on the transition data (0x100 bytes as passed),
+// hero position, the mover velocity (MoverStandard vf16 with platform excluded) and MoverStandard +0x744.
+// Leaves base, u148, u1bc and the fields written by the driver vf +0x98 untouched.
+void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Vec3& mover_vel, uint8_t mover_744);
+
 }  // namespace msm2::zip

@@ -27,10 +27,7 @@ int main(int argc, char** argv) {
       const ts::Dump* d = zt::raw(rec, c.pre, "dir");
       if ((p.dir != nullptr) != (d != nullptr)) __builtin_trap();
       Vec3 zdir = d ? zt::vec(d->data) : Vec3{0, 0, 0};
-      auto mv = c.pre_dump("mover");
-      MoverKinematics mk{zt::vec(mv, 0x2d4 - 0x2d0), zt::vec(mv, 0x304 - 0x2d0), zt::vec(mv, 0x3c4 - 0x2d0),
-                         ts::at<float>(mv, 0x44c - 0x2d0)};
-      Vec3 hv = MoverVelocity(mk, true);
+      Vec3 hv = MoverVelocity(zt::mover_kin(c.pre_dump("mover")), true);
       hv.y = hv.y - hv.y;
       ExitResult r = ExitVelocity(cfg, p, zdir, zt::vec(c.pre_dump("pos")), hv);
       zt::eq_vec(chk, r.vel, zt::vec(c.post_dump("vel")), "vel", c.frame);

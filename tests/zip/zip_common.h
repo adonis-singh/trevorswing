@@ -54,6 +54,11 @@ inline const ts::Call* inner(const ts::Recording& rec, const std::vector<ts::Cal
   return found;
 }
 
+// MoverStandard kinematics from a dump that starts at mover+0x2d0.
+inline msm2::zip::MoverKinematics mover_kin(std::span<const uint8_t> mv) {
+  return {vec(mv, 0x2d4 - 0x2d0), vec(mv, 0x304 - 0x2d0), vec(mv, 0x3c4 - 0x2d0), ts::at<float>(mv, 0x44c - 0x2d0)};
+}
+
 inline void eq_vec(ts::Checker& chk, const msm2::Vec3& got, const msm2::Vec3& want, const char* what, uint64_t f) {
   char b[96];
   std::snprintf(b, sizeof b, "%s.x", what);
