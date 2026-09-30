@@ -28,6 +28,36 @@ workstream and the directories listed for it in `PENDING.md` ("Workstreams").
 - A uinput virtual gamepad is visible to every Wine process on the machine. Prefer in-process input
   injection through your hook DLL / plugin.
 
+## Game locks (several workstreams need the same game)
+
+Only one MSM2 and one GTA instance may run at a time. Before starting a game, take its lock:
+`mkdir data/locks/msm2` (or `data/locks/gta5`); `mkdir` is atomic and fails if the lock is held. Then write
+your workstream name and the time to `data/locks/<game>/owner`. Remove the directory when your game session
+ends (after stopping the game). If the lock is held, do other work and retry every few minutes. A lock is
+stale only if its owner file is older than 45 minutes and no process of that game is running; then remove
+it. Keep sessions short: boot, do the recording or test, stop.
+
+Start MSM2 only through `harness/msm2.py` and GTA only through `gta/harness/`, never by hand.
+
+## Porting and differential tests
+
+- Ported code: `port/<system>/` (sources, plus a `CMakeLists.txt` that does
+  `target_sources(msm2port PRIVATE ...)`), public headers in `port/include/msm2/`. Shared math:
+  `port/include/msm2/math.h` and `port/math/`, owned by the math workstream; other workstreams use it and
+  ask the lead for changes.
+- Tests: `tests/<system>/` with `difftest(<name> <sources>)` in its `CMakeLists.txt`. Reader:
+  `tests/common/recording.h` (TSREC001). Each test runs on every session in `tests/testset.txt` and
+  reports with `ts::Checker` (bit-exact). Call `ts::set_game_mxcsr()` first: the game runs with FTZ|DAZ.
+- Build: `cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build build && ctest --test-dir build`.
+- Test set: sessions recorded by the harness workstream with the union of the spec files in
+  `harness/hook/specs/testset/`. If your system needs more recorded fields, add a spec file there named
+  after your system and re-record the test set with the harness tool (under the MSM2 lock). An exact port
+  passes on any recording, so re-recording never invalidates correct work.
+- The reference is MSM2 running under GE-Proton here, so CRT math (`expf`, `exp`, `pow`, `powf`, `cosf`,
+  `sinf`, `tanf`, ...) is **Wine's builtin ucrtbase** (`src-wine/dlls/msvcrt/math.c`), not Microsoft's.
+- Keep RE notes for your system in its own `docs/re/<system>.md`. `re/names.tsv` and
+  `docs/re/functions.md` are shared: make small appends, re-read right before editing.
+
 ## Code conventions
 
 - C++20. Portable port code builds with clang on Linux (tests) and with `x86_64-w64-mingw32-g++` (Windows
