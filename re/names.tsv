@@ -339,3 +339,22 @@ f2d8d0	HeroTraversalTracker_FallMomentum	void(tracker, float a, float b, float c
 33cf2b0	HeroAbilityLock_IsLocked	vf14: bool(lock, id)
 3533c10	Platform_TransformPoint	Vec3*(platform, Vec3* out, const Vec3* p)
 29ba760	Driver_ActorPosition	const Vec3*(drv): [actor]+0x30 (static default without a transform)
+13371b0	Swing_InitVelocity	void(drv): entry velocity +0x598, entry blend +0x5f8, +0x729 from the mover velocity, stick and camera
+f489c0	SPH_VelocityOverride	void(hunter, Vec3* vel): vel = +0xfa78 when +0xfa84
+1338550	Swing_ReleaseMomentum	bool(drv, releaseAuto, float*, float*, float*, float*): momentum stage values at release
+f33110	HTT_SetReleaseBlend	void(trk, a, b): +0x3c8 = min, +0x3cc = max, +0x3bc = 0, event 0x1f once (+0x76e bit 6)
+f33280	HTT_SetJumpBlend	void(trk, a, b): +0x3e0, +0x3e4, event 0x16 when a > 0 once (+0x76f bit 0)
+f332d0	HTT_SetF3d0	void(trk, x): +0x3d0 = max(x, 0), event 0x1c once (+0x76e bit 7)
+f32890	HTT_SetF3d8	void(trk, x): +0x3d8 = max(x, 0), event 0x2b once (+0x76f bit 3)
+f32190	HTT_ReleaseAngleBonus	void(trk, angle, time): +0x738 += 0.35 (max 1) when angle > -10 and time > 0.5
+f32d60	HTT_SetReleasePoint	void(trk, const float[6]*): +0xe4 world attach point, +0xf0 velocity
+f33650	HTT_SetMomentum	void(trk, a, b, c, d): momentum stage from Swing_ReleaseMomentum
+f2d780	HTT_LoopBonus	void(trk): +0x398 toward min(cfg +0x1028, +0x1054) by at most +0x1050, +0x39c = max(+0x39c, +0x1058)
+119f330	HeroStateBaseLocal_OnExit	void(drv): clears [cache+0xd0]+0x744 bits 0 and 16 per driver +0x138
+10bfb90	HeroObj248_SetF98	void(obj, x): +0xf9d = !(x > 0), +0xf98 = x or -1
+113a410	HTM_StampA90	void(tm, dt): tm+0xa90 = (double)dt + now
+29ba530	ClassInfo_IsA	bool(ci, target): ci == target or target among ci+0x80[i], i < byte ci+0xe6
+1329d70	SwingProc_TangentVel	Vec3*(proc, Vec3* out, const Vec3* vel, bool fixDown): vel minus its part along the hero -> web point direction
+132c020	SwingProc_AttachTransform	void(proc): attach object matrix +0x160
+132b040	SwingProc_InitAnim	void(proc): anim fields at processor entry
+3514e50	Mover_SetF5c8	void(mover, a, b, c): +0x5c8..+0x5d3
