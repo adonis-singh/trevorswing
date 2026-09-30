@@ -116,6 +116,7 @@ struct LaunchInputs {
 };
 
 struct LaunchOut {
+  float Speed, TimeToPeak, Blend;  // exit speed, time to peak and exit data lerp factor before the velocity
   Vec3 Vel;          // after the obstacle adjust
   float RiseGravity;
   float FallGravity;

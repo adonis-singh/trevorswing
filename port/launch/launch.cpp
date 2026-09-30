@@ -206,6 +206,9 @@ LaunchOut LaunchVelocity(ZipToPointLaunchLocal& d, const LaunchInputs& in) {
   float invT = 1.0f / ttp;
   float vUp = (height + height) * invT;
   LaunchOut o;
+  o.Speed = speed;
+  o.TimeToPeak = ttp;
+  o.Blend = t;
   o.FallGravity = P.GravityFall;
   float g = invT * vUp;
   Vec3 dir = d.ExitDir;

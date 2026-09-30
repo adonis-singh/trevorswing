@@ -1,0 +1,2 @@
+# Point launch tests (docs/log/port-launch.md). Each replays recorded calls from the test set sessions.
+difftest(launch_velocity velocity_test.cpp)
