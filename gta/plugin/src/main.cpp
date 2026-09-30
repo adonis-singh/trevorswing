@@ -87,15 +87,21 @@ struct {
     V3 a{}, b{};
     float apex = 0, dur = 1, t = 0;
     long arcId = 0;
-    // rope (physical)
+    // rope and free flight (physical): GTA's in-air controller brakes a non-ragdoll ped's horizontal velocity
+    // at ~31.6 m/s^2, so the velocity is integrated here and set every frame; GTA resolves collisions.
     V3 pivot{};
     float ropeLen = 0;
-    // launch: velocity re-applied for a few frames so ground contact cannot eat it
-    V3 launchVel{};
-    int launchFrames = 0;
+    V3 vel{};
+    V3 prevPos{};
     int freeFrames = 0;
+    int steps = 0;
+    int contacts = 0;
     bool ragdollEnabled = true;
 } g_drive;
+
+constexpr float kGravity = 9.81f;
+// A frame whose actual displacement differs from the set velocity by more than this (m/s) was blocked by collision.
+constexpr float kContactDv = 4.0f;
 
 Hash g_trevor, g_michael, g_franklin;
 Cam g_cam = 0;
@@ -112,9 +118,25 @@ void setRagdoll(bool on) {
     g_drive.ragdollEnabled = on;
 }
 
-void enterFree() {
-    g_drive.mode = Mode::Free;
+void startPhysical(Mode mode, V3 vel) {
+    g_drive.mode = mode;
+    g_drive.vel = vel;
+    g_drive.prevPos = v3(ENTITY::GET_ENTITY_COORDS(player(), true));
     g_drive.freeFrames = 0;
+    g_drive.steps = 0;
+}
+
+// Integrates gravity into the driven velocity; if last frame's motion was blocked, takes the measured velocity.
+V3 physicalStep(Ped p, float dt) {
+    V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+    V3 measured = (pos - g_drive.prevPos) * (1.0f / dt);
+    if (g_drive.steps++ > 0 && len(measured - g_drive.vel) > kContactDv) {
+        g_drive.vel = measured;
+        ++g_drive.contacts;
+    }
+    g_drive.prevPos = pos;
+    g_drive.vel.z -= kGravity * dt;
+    return pos;
 }
 
 void driveTick() {
@@ -135,16 +157,16 @@ void driveTick() {
             ENTITY::SET_ENTITY_HEADING(p, headingOf(d.x, d.y));
             if (s >= 1.0f) {
                 reply(g_drive.arcId, "ok", "arc_done pos=" + fmtv(pos) + " vel=" + fmtv(vel));
-                enterFree();
+                startPhysical(Mode::Free, vel);
             }
             break;
         }
         case Mode::Rope: {
-            V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
-            V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
+            V3 pos = physicalStep(p, dt);
             V3 r = pos - g_drive.pivot;
             float l = len(r);
             V3 n = r * (1.0f / l);
+            V3& vel = g_drive.vel;
             if (l >= g_drive.ropeLen) {
                 float radial = dot(vel, n);
                 if (radial > 0) vel = vel - n * radial;
@@ -156,17 +178,19 @@ void driveTick() {
             break;
         }
         case Mode::Free: {
-            if (g_drive.launchFrames > 0) {
-                ENTITY::SET_ENTITY_VELOCITY(p, g_drive.launchVel.x, g_drive.launchVel.y, g_drive.launchVel.z);
-                --g_drive.launchFrames;
-            }
+            V3 pos = physicalStep(p, dt);
             ++g_drive.freeFrames;
-            if (g_drive.freeFrames > 10 && !ENTITY::IS_ENTITY_IN_AIR(p) && g_drive.launchFrames == 0) {
+            // IS_ENTITY_IN_AIR stays 0 for a flying ped; the ped origin sits ~1 m above its feet when standing.
+            if (g_drive.freeFrames > 5 && g_drive.vel.z <= 0 && ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p) < 1.3f) {
                 setRagdoll(true);
                 g_drive.mode = Mode::None;
-                V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
-                reply(0, "evt", "landed pos=" + fmtv(pos) + fmt(" frame=%d", MISC::GET_FRAME_COUNT()));
+                ENTITY::SET_ENTITY_VELOCITY(p, g_drive.vel.x, g_drive.vel.y, 0);
+                reply(0, "evt", "landed pos=" + fmtv(pos) + fmt(" frame=%d contacts=%d", MISC::GET_FRAME_COUNT(), g_drive.contacts));
+                break;
             }
+            ENTITY::SET_ENTITY_VELOCITY(p, g_drive.vel.x, g_drive.vel.y, g_drive.vel.z);
+            if (g_drive.vel.x * g_drive.vel.x + g_drive.vel.y * g_drive.vel.y > 0.01f)
+                ENTITY::SET_ENTITY_HEADING(p, headingOf(g_drive.vel.x, g_drive.vel.y));
             break;
         }
     }
@@ -178,10 +202,11 @@ void logTick() {
     V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
     V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
     V3 rot = v3(ENTITY::GET_ENTITY_ROTATION(p, 2));
-    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%s\n",
+    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s\n",
             MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
-            PED::IS_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p), modeName(g_drive.mode));
+            PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
+            modeName(g_drive.mode));
     fflush(g_csv);
 }
 
@@ -214,6 +239,10 @@ void drawTick() {
     int now = MISC::GET_FRAME_COUNT();
     std::erase_if(g_lines, [now](const DebugLine& l) { return l.until < now; });
     for (const DebugLine& l : g_lines) GRAPHICS::DRAW_LINE(l.a.x, l.a.y, l.a.z, l.b.x, l.b.y, l.b.z, l.r, l.g, l.bl, 255);
+    if (g_drive.mode == Mode::Rope) {
+        V3 hand = v3(PED::GET_PED_BONE_COORDS(player(), 57005, 0, 0, 0));  // SKEL_R_Hand
+        GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, g_drive.pivot.x, g_drive.pivot.y, g_drive.pivot.z, 255, 255, 255, 255);
+    }
 }
 
 // Each ray is drawn for 600 frames: red to the hit plus a 1 m blue normal, or green when nothing was hit.
@@ -373,17 +402,17 @@ void handle(long id, const std::vector<std::string>& a) {
             std::string path = g_dir + "\\" + a[1] + ".csv";
             g_csv = fopen(path.c_str(), "wb");
             if (!g_csv) throw std::runtime_error("cannot open " + path);
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,height,mode\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode\n");
         }
         reply(id, "ok", a[1]);
     } else if (c == "launch") {
         setRagdoll(false);
         V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, pos.x, pos.y, pos.z + 0.5f, false, false, false);
-        g_drive.launchVel = {f(a, 1), f(a, 2), f(a, 3)};
-        g_drive.launchFrames = 3;
-        enterFree();
-        reply(id, "ok", "launch vel=" + fmtv(g_drive.launchVel));
+        g_drive.contacts = 0;
+        startPhysical(Mode::Free, {f(a, 1), f(a, 2), f(a, 3)});
+        ENTITY::SET_ENTITY_VELOCITY(p, g_drive.vel.x, g_drive.vel.y, g_drive.vel.z);
+        reply(id, "ok", "launch vel=" + fmtv(g_drive.vel));
     } else if (c == "arc") {
         setRagdoll(false);
         g_drive.a = v3(ENTITY::GET_ENTITY_COORDS(p, true));
@@ -392,22 +421,28 @@ void handle(long id, const std::vector<std::string>& a) {
         g_drive.dur = f(a, 5);
         g_drive.t = 0;
         g_drive.arcId = id;
-        g_drive.launchFrames = 0;
         g_drive.mode = Mode::Arc;
     } else if (c == "rope") {
         setRagdoll(false);
         g_drive.pivot = {f(a, 1), f(a, 2), f(a, 3)};
         V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
         g_drive.ropeLen = a.size() > 4 ? f(a, 4) : len(pos - g_drive.pivot);
-        g_drive.launchFrames = 0;
-        g_drive.mode = Mode::Rope;
-        reply(id, "ok", fmt("rope len=%.3f", g_drive.ropeLen));
+        bool flying = g_drive.mode == Mode::Free || g_drive.mode == Mode::Rope;
+        startPhysical(Mode::Rope, flying ? g_drive.vel : v3(ENTITY::GET_ENTITY_VELOCITY(p)));
+        reply(id, "ok", fmt("rope len=%.3f vel=", g_drive.ropeLen) + fmtv(g_drive.vel));
     } else if (c == "release") {
-        enterFree();
+        if (g_drive.mode != Mode::Rope) throw std::runtime_error("release without rope");
+        startPhysical(Mode::Free, g_drive.vel);
         reply(id, "ok", stateString());
     } else if (c == "wait_landed") {
         g_tasks.push_back({id, [id]() {
                                if (g_drive.mode != Mode::None) return false;
+                               reply(id, "ok", stateString());
+                               return true;
+                           }});
+    } else if (c == "wait_apex") {
+        g_tasks.push_back({id, [id]() {
+                               if (g_drive.mode != Mode::Free || g_drive.vel.z > 0) return false;
                                reply(id, "ok", stateString());
                                return true;
                            }});

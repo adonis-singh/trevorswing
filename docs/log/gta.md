@@ -47,3 +47,26 @@
   (92 misses in that run, hit/miss for the same car flips between rounds, independent of include flags and
   options). Web-attach to cars needs either real-physics cars (near the player) or an analytic test against
   vehicle bounding boxes.
+
+## 2026-09-30 17:00 — Driving demo: launch, rope swing, release, arc onto a roof
+
+- `gta/harness/demo_swing.py --shots --timescale 0.35`, log `data/gta/swing_demo.log`, per-frame CSV
+  `data/gta/ctl/swing_demo.csv` (2181 frames), screenshots `data/screenshots/gta/swing_00..83.png`,
+  `swing_roof.png`, summary `swing_summary.png`. Same result at time scale 1.0 (landing 137.5,-921.6 vs
+  138.8,-921.4).
+- Finding: a non-ragdoll ped in the air has its horizontal velocity braked by GTA at a constant ~31.6 m/s^2
+  (12 m/s to 0 in 23 frames), and `IS_ENTITY_IN_AIR` stays 0 while it flies. The plugin therefore integrates the
+  velocity itself (gravity 9.81, rope constraint) and sets it every frame; GTA does collision. A frame whose actual
+  displacement differs from the set velocity by >4 m/s counts as a contact and the measured velocity is taken.
+  Landing = driven vz <= 0 and `GET_ENTITY_HEIGHT_ABOVE_GROUND` < 1.3 m.
+- Path chosen offline: `gta/harness/swing_sim.py` (same integrator) against a 2.5 m height map recorded with
+  2296 downward raycasts (`data/gta/heights_legion.json`); 1784 of the searched trajectories are clear with
+  release +-20 frames.
+- Run: launch (4,-12,24) m/s from 170,-835; apex 179.66,-863.98,60.83; attach ray hits the 133 m tower's east
+  face at 126.12,-883.74,121.15 (building, normal 0.94,-0.34,0), rope 83.04 m; release at 162.60,-903.85,49.31
+  with vel (-15.35,-11.29,-4.66); landed 138.79,-921.36,30.37 with 0 contacts. The kinematic arc to the brick roof
+  was raycast in 24 segments per candidate apex: apex 5-20 m hit the facade (110.7,-927.0,72-84), apex 25 m clear;
+  `arc_done` at 100,-928,85.29, landed on the roof at 99.27,-927.99,85.05.
+- CSV checks (asserted by the script): modes none/free/rope/free/none/arc/free/none; all 1738 driven frames have
+  `CAN_PED_RAGDOLL`=0 and `IS_PED_RAGDOLL`=0; after landing `CAN_PED_RAGDOLL`=1. Re-integrating the 525 rope frames
+  from the first logged state with the logged frame times reproduces the game positions within 0.076 m.
