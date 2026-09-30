@@ -58,6 +58,25 @@ Start MSM2 only through `harness/msm2.py` and GTA only through `gta/harness/`, n
 - Keep RE notes for your system in its own `docs/re/<system>.md`. `re/names.tsv` and
   `docs/re/functions.md` are shared: make small appends, re-read right before editing.
 
+- Pure leaf functions (engine math, Wine CRT math) can also be tested against the original machine code
+  directly on Linux: map `Spider-Man2.exe` sections at its preferred base 0x140000000 (no relocations
+  needed) and call through `__attribute__((ms_abi))` function pointers; the same works for Wine's
+  builtin `ucrtbase.dll` from the msm2 prefix (a PE file). This allows exhaustive input sweeps. It adds to
+  the recorded-session tests; it does not replace them.
+- Do not wait for other workstreams. If something you need is missing (a math helper, a recorded field),
+  code against the declared interface, record a dev session yourself under the lock
+  (`data/recordings/dev/<system>-*`), and tell the lead in your final response what you needed.
+
+## Interruptions and handoff
+
+The lead's session can be interrupted, which ends every subagent mid-task. Therefore:
+- Commit at least every 30 minutes of work.
+- Keep a `## Handoff` section at the top of your `docs/log/<workstream>.md`, updated with every commit:
+  what works, what is half done, which game/lock you hold, exact next steps. A fresh agent must be able to
+  continue from it.
+- On start, read your workstream log's Handoff first. If `data/locks/<game>/owner` names your workstream
+  but no game process is running, it is a leftover from an interrupted run: remove it.
+
 ## Code conventions
 
 - C++20. Portable port code builds with clang on Linux (tests) and with `x86_64-w64-mingw32-g++` (Windows
