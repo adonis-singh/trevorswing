@@ -38,6 +38,14 @@ size_t pre_ix(const ts::Call& c) { return c.pre - g_base; }
 size_t post_ix(const ts::Call& c) { return c.post - g_base; }
 uint64_t g_img;
 
+// ToLocal 0x3535fd0 is shared with anim.spec (anim_tolocal); older sessions name it ent_to_local.
+const std::string& hook_name_at(const ts::Recording& rec, uint64_t rva) {
+  for (auto& [id, h] : rec.hooks)
+    if (h.rva == rva) return h.name;
+  std::fprintf(stderr, "%s: no hook at %llx\n", rec.path.c_str(), (unsigned long long)rva);
+  std::abort();
+}
+
 uint64_t ret_of(const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("ret"), 0); }
 
 // Calls of `cs` inside `outer` (optionally with return address img+ret), in order.
@@ -94,7 +102,7 @@ struct Replay : TmQueries {
   bool Trigger(uint32_t) override { return pop(trig, frame, "no trigger call")->post_regs().rax & 0xff; }
   bool Gate() override { return pop(gate, frame, "no gate call")->post_regs().rax & 0xff; }
   Vec3 ToLocal(const EntHandle& h, const Vec3& w) override {
-    auto c = pop(toLocal, frame, "no ent_to_local call");
+    auto c = pop(toLocal, frame, "no ToLocal 0x3535fd0 call");
     auto hw = load<EntHandle>(c->pre_dump("h"));
     chk->eq_bytes({(const uint8_t*)&h, 8}, {(const uint8_t*)&hw, 8}, "ToLocal handle", frame);
     auto p = v3(c->pre_dump("pos"));
@@ -155,7 +163,7 @@ int main(int argc, char** argv) {
     auto targets = rec.calls("perch_target_get");
     auto alts = rec.calls("perch_target_alt"), gates = rec.calls("tm_gate"), btns = rec.calls("tm_btn");
     auto trigs = rec.hook_by_name("tm_trigger") ? rec.calls("tm_trigger") : std::vector<ts::Call>{};
-    auto locs = rec.calls("ent_to_local"), worlds = rec.calls("ent_to_world");
+    auto locs = rec.calls(hook_name_at(rec, 0x3535fd0)), worlds = rec.calls("ent_to_world");
     auto h48s = rec.calls("tm_sethandle2"), pds = rec.calls("tm_perchdist"), enters = rec.calls("pl_enter");
     auto cAnims = rec.calls("cpl_anim"), cAs = rec.calls("cpl_f98530"), cPicks = rec.calls("cpl_f97f30");
     auto cBs = rec.calls("cpl_f98200"), cB2s = rec.calls("cpl_f98540");

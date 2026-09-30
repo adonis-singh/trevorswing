@@ -129,11 +129,12 @@ hook tm_perchdist 10c8d20
 hook tm_sethandle2 13a0700
   pre  ret   rsp 8
   post h     @rcx+0x48 8
-hook ent_to_local 3535fd0
-  pre  ret   rsp 8
-  pre  h     r8 8
-  pre  pos   rdx 12
-  post out   @rcx 12
+# ToLocal 0x3535fd0 is also hooked by anim.spec, so it uses that name.
+hook anim_tolocal 3535fd0
+  pre  ret    rsp 8
+  pre  h      r8 8
+  pre  pos    rdx 12
+  post out    @rcx 12
 hook ent_to_world 3536b80
   pre  ret   rsp 8
   pre  h     r8 8
