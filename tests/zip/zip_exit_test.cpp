@@ -9,20 +9,6 @@ using namespace msm2::zip;
 
 namespace {
 
-// Actor_FindComponent 0x29bd860 on the dumped table: linear probing from (ClassInfo >> 4) & (n - 1).
-bool has_component(std::span<const uint8_t> comps, uint16_t n, uint64_t classinfo) {
-  if (n == 0) __builtin_trap();  // the original then searches [actor+0x58] (0x29bea20)
-  const uint32_t mask = n - 1u;
-  uint32_t i = (uint32_t)(classinfo >> 4) & mask;
-  for (;;) {
-    uint64_t key = ts::at<uint64_t>(comps, i * 16u);
-    if (key == classinfo) return ts::at<uint64_t>(comps, i * 16u + 8) != 0;
-    uint32_t next = (i + 1) & mask;
-    if (key == 0 || next == i) return false;
-    i = next;
-  }
-}
-
 void check_launch(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint64_t& nperk) {
   auto cfgs = rec.calls("zip_slingcfg");
   for (auto& c : rec.calls("zip_launchvel")) {
@@ -32,7 +18,7 @@ void check_launch(const ts::Recording& rec, ts::Checker& chk, uint64_t& n, uint6
     auto args = c.pre_dump("args");
     const float w = ts::at<float>(args, 0x18);
     const bool super = ts::at<uint8_t>(args, 0x20) != 0;
-    const bool perk = has_component(c.pre_dump("comps"), ts::at<uint16_t>(c.pre_dump("ncomp"), 0),
+    const bool perk = zt::has_component(c.pre_dump("comps"), ts::at<uint16_t>(c.pre_dump("ncomp"), 0),
                                     rec.image_base + 0xb6b8510);
     const size_t zero = super ? 0x108 : 0x40;
     const size_t full = super ? (perk ? 0x158 : 0x130) : (perk ? 0x90 : 0x68);

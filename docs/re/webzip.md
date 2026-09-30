@@ -66,8 +66,16 @@ probes 1e30, handles 0xffff, `+0x2f4 = 1`. `+0x28c, +0x2e0, +0x313, +0x314` are 
 3. `+0x2fc` -> vf+0xb0 0x13954d0; `+0x2fd` -> vf+0xb8 0x1395940.
 4. exit velocity: 0x1396590 when `+0x30d` (not read), else WebZipExitVelocity 0x1395cd0.
 5. `+0x2f4 = (rise/fall) * (vy/rise) + vy/rise` (`ExitAirTime`), `+0x30e = 1`; jump vf+0xc0 0x1395990 with
-   flags 0x2008 when `+0x301 && +0x2fc`, else 0x2000; request: anim id (0x1392d20), rise g, fall g, and with
-   `+0x30d` ttp and `LinearStep(NegElev(dir), -pi/2, pi/2)`. On success `0xf33110(tracker, +0x2f4 * 0.5)`.
+   flags 0x2008 when `+0x301 && !+0x2fc`, else 0x2000; request: anim id (`+0x2e8` if set, else 0x84afbe9 with
+   `+0x301`, else 0x1392d20(`+0x2f0`, tracker 0xf2fcd0, `+0x315`, `+0x315 && +0x316`)), rise g, fall g, and with
+   `+0x30d` ttp and `LinearStep(NegElev(dir), -pi/2, pi/2)`. Before it: 0xf329f0(tracker) unless `+0x2f0 == 4`,
+   momentum reward 0xf37ca0(tracker, vin, &vel) (the air time uses the rewarded vy), zip lockout
+   0x1162150(cache+0x260, lockout, 1) and 0x1162120 when `+0x2f0 == 4`. On success `0xf33110(tracker, +0x2f4 *
+   0.5)` twice (vf+0xc0 and CheckTransitions). Port: `CheckTransitions` in `port/zip/webzip_driver.cpp`.
+6. Step 1's vf+0x700 is HTM TransitionSwim 0x112ede0. vf+0xb0 0x13954d0 dispatches on the target entity's
+   components (VehicleAttach / Vehicle -> HeroStateZipToTarget, SyncedAnim* -> HeroStateZipToSyncedAnim /
+   ZipToFalconChaseTakedown, ...); vf+0xb8 0x1395940 requests HeroStateForceReturnWebDodge with target
+   `+0x2a4` / `+0x2b0`. Neither flag (`+0x2fc` td bit 0, `+0x2fd` td bit 25) is set in any free-roam recording.
 
 **WebZipExitVelocity 0x1395cd0**: as in `webzip-pointlaunch.md` 2.2 with two corrections:
 - `vel.y = (2H) * (1/TTP) + speed * dir.y`, `rise = (1/TTP) * vel.y`.

@@ -81,4 +81,63 @@ float ExitAirTime(float vy, float rise_gravity, float fall_gravity) {
   return k * x + x;
 }
 
+uint32_t SetupConfigGetter(uint32_t targets, bool holder_58, bool actor_14543b0, bool ground_cfg) {
+  if (targets != 0 && !holder_58) return 0x107d340;
+  if (actor_14543b0) return 0x107d3e0;
+  if (ground_cfg) return 0x107d390;
+  return 0x107d430;
+}
+
+uint32_t JumpAnimId(uint32_t type, uint32_t st, bool a, bool b) {
+  if (type == 1) return b ? 0x6ae60865 : (a ? 0xdb5a5c1d : 0x0f1b63c2);
+  if (type == 4) return a ? 0x64fd8436 : 0xb0bcbbe9;
+  if (type == 5) return 0x6fbdbda4;
+  if (type - 2u <= 1u) return 0x58c617f3;
+  if (st == 0 || st == 3) return b ? 0xa8e8484c : (a ? 0x19541c34 : 0xe51aa00c);
+  if (st == 1) return b ? 0xbabac065 : (a ? 0x0b06941d : 0x29f05af0);
+  if (st - 4u <= 1u) return b ? 0x26998993 : (a ? 0x9725ddeb : 0x4364e234);
+  return b ? 0x39042227 : (a ? 0x88b8765f : 0x5cf94980);
+}
+
+bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w) {
+  if (!d.f307 && !d.f306 && !d.f308 && w.TransitionSwim()) return true;
+  if (!ExitGate(time_in_state, T)) return false;
+  if (d.f2fc) return w.EntityExit();
+  if (d.f2fd) return w.ForceReturn();
+  ExitParams p{};
+  p.target = d.target;
+  p.dir = &d.dir;
+  p.vin = d.vin;
+  p.wall_dist = d.wall_dist;
+  p.ceiling = d.ceiling;
+  p.rezip_count = d.rezip_count;
+  p.aimed = d.aimed;
+  p.b31 = d.f301;
+  p.ground_cfg = d.ground_cfg;
+  ExitResult r = d.full_dir ? w.LaunchVelocity(p) : w.ExitVelocity(p);
+  if (!r.lockout_set) __builtin_trap();  // the original then reads uninitialised stack
+  uint32_t id = 0x84afbe9;
+  if (d.td_8b != 0)
+    id = d.td_8b;
+  else if (!d.f301)
+    id = JumpAnimId(d.td_93, w.TrackerJumpState(), d.f315 != 0, d.f315 && d.f316);
+  if (d.td_93 != 4) w.TrackerF329f0();
+  w.MomentumReward(d.vin, r.vel);
+  const uint32_t flags = d.f301 && !d.f2fc ? 0x2008 : 0x2000;
+  d.ratio = ExitAirTime(r.vel.y, r.rise_gravity, r.fall_gravity);
+  d.exited = 1;
+  w.SetZipLockout(r.lockout);
+  if (d.td_93 == 4) w.ZipLockoutF1162120();
+  SwingJumpTd td{id, r.rise_gravity, r.fall_gravity, 0.0f, 0.0f};
+  if (d.full_dir) {
+    td.ttp = r.ttp;
+    td.pitch_t = Ramp(NegElev(d.dir), -__builtin_bit_cast(float, 0x3fc90fdbu), __builtin_bit_cast(float, 0x3fc90fdbu));
+  }
+  if (!w.SwingJump(r.vel, td, d.full_dir != 0, flags)) return false;
+  const float h = d.ratio * 0.5f;
+  w.TrackerAirTime(h);
+  w.TrackerAirTime(h);
+  return true;
+}
+
 }  // namespace msm2::zip

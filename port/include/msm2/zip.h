@@ -236,4 +236,39 @@ inline bool ExitGate(float time_in_state, float T) { return time_in_state >= T; 
 // Exit jump air time stored at driver +0x2f4: x = vy/rise; (rise/fall)*x + x.
 float ExitAirTime(float vy, float rise_gravity, float fall_gravity);
 
+// WebZipExitVelocity's config choice (getter RVA): 0x107d340 when the TargetData component counts targets
+// (+0x150) and HeroConfigManager +0x58 is clear, else 0x107d3e0 when 0x14543b0(actor), else 0x107d390 with
+// Params +0x32 (ground), else 0x107d430. Which getter is Indoor/Outdoor/Ground/Combat is not resolved.
+uint32_t SetupConfigGetter(uint32_t targets, bool holder_58, bool actor_14543b0, bool ground_cfg);
+
+// Swing-jump anim id 0x1392d20(zip type +0x2f0, HeroTraversalTracker 0xf2fcd0, +0x315, +0x315 && +0x316).
+uint32_t JumpAnimId(uint32_t zip_type, uint32_t tracker_state, bool b315, bool both);
+
+// The HeroStateSwingJump transition data fields the exit jump writes (the rest is 0xf3b840's defaults).
+struct SwingJumpTd {
+  uint32_t id;           // +0x00
+  float rise_gravity;    // +0x18
+  float fall_gravity;    // +0x1c
+  float ttp;             // +0x20, only with +0x30d
+  float pitch_t;         // +0x30, only with +0x30d: LinearStep(NegElev(+0x2bc), -pi/2, pi/2)
+};
+
+struct CheckWorld {
+  virtual bool TransitionSwim() = 0;                  // [+0x110] vf+0x700 0x112ede0 (0x7855324c)
+  virtual bool EntityExit() = 0;                      // vf+0xb0 0x13954d0 (+0x2fc: vehicle / synced anim target)
+  virtual bool ForceReturn() = 0;                     // vf+0xb8 0x1395940 (+0x2fd: HeroStateForceReturnWebDodge)
+  virtual ExitResult ExitVelocity(const ExitParams& p) = 0;    // 0x1395cd0
+  virtual ExitResult LaunchVelocity(const ExitParams& p) = 0;  // 0x1396590 (w 1, standard setup), +0x30d
+  virtual uint32_t TrackerJumpState() = 0;            // HeroTraversalTracker 0xf2fcd0
+  virtual void TrackerF329f0() = 0;                   // 0xf329f0(tracker, 0, 0, 0), unless +0x2f0 == 4
+  virtual void MomentumReward(const Vec3& vin, Vec3& vel) = 0;  // 0xf37ca0(tracker, &+0x2d4, &vel)
+  virtual void SetZipLockout(float lockout) = 0;      // 0x1162150(cache+0x260, lockout, 1)
+  virtual void ZipLockoutF1162120() = 0;              // 0x1162120(cache+0x260), when +0x2f0 == 4
+  // vf+0xc0 0x1395990: HTM +0x3c0 0x111a4b0 (vel, td, 0x12, flags).
+  virtual bool SwingJump(const Vec3& vel, const SwingJumpTd& td, bool full_dir, uint32_t flags) = 0;
+  virtual void TrackerAirTime(float t) = 0;           // 0xf33110(tracker, t)
+};
+// CheckTransitions 0x1394750. T: processor duration +0x1a0.
+bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w);
+
 }  // namespace msm2::zip

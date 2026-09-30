@@ -84,4 +84,23 @@ inline void eq_vec(ts::Checker& chk, const msm2::Vec3& got, const msm2::Vec3& wa
   chk.eq_f32(got.z, want.z, b, f);
 }
 
+// Actor_FindComponent 0x29bd860 on the dumped table: linear probing from (ClassInfo >> 4) & (n - 1).
+inline bool has_component(std::span<const uint8_t> comps, uint16_t n, uint64_t classinfo) {
+  if (n == 0) __builtin_trap();  // the original then searches [actor+0x58] (0x29bea20)
+  const uint32_t mask = n - 1u;
+  uint32_t i = (uint32_t)(classinfo >> 4) & mask;
+  for (;;) {
+    uint64_t key = ts::at<uint64_t>(comps, i * 16u);
+    if (key == classinfo) return ts::at<uint64_t>(comps, i * 16u + 8) != 0;
+    uint32_t next = (i + 1) & mask;
+    if (key == 0 || next == i) return false;
+    i = next;
+  }
+}
+
+// The call's return address minus the image base (hooks with `pre ret rsp 8`).
+inline uint64_t ret_rva(const ts::Recording& rec, const ts::Call& c) {
+  return ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base;
+}
+
 }  // namespace zt

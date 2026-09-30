@@ -110,9 +110,10 @@ hook zip_probes 1396a30
   pre  aclock [rcx+0x10]+0x90 0x18
   pre  mover  [[rcx+0x128]+0xf8]+0x288 0x24
   post drv    @rcx 0x318
-# Volume containing a position (Vec3*) -> volume or null, and its height limit (volume) -> xmm0.
-hook zip_vol 1007ee0
-  post regs
+# Volume containing a position (Vec3*) -> volume (shared with swing.spec: the dump is absent when null), and
+# its height limit (volume) -> xmm0.
+hook swing_volume 1007ee0
+  post ret    rax 1
 hook zip_volh 1007ff0
   post regs
 # Transition into web zip from air/swing states (tm, flags, ...) and the targeting query it uses.
@@ -195,3 +196,40 @@ hook zip_cq_ray 2c006d0
 hook zip_cq_id 2bf17e0
   pre  ret    rsp 8
   post id     @rdx 4
+# CheckTransitions world calls (docs/re/webzip.md section 2.2). TransitionSwim (HTM vf+0x700), the tracker
+# jump state and the swing-jump request are shared with state-machine.spec. ret: the return address, to keep
+# the calls CheckTransitions and vf+0xc0 make themselves.
+hook fn_112ede0 112ede0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_f2fcd0 f2fcd0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook TM_TransitionSwingJump 111a4b0
+  pre  ret    rsp 8
+  pre  regs
+  pre  vel    rdx 12
+  pre  data   r8 0x60
+  pre  stk    rsp 0x30
+  post regs
+# HeroTraversalTracker 0xf329f0(tracker, 0, 0, 0), 0xf37ca0(tracker, Vec3* vin, Vec3* vel) momentum reward,
+# 0xf33110(tracker, float xmm1); zip lockout 0x1162150(cache+0x260, float xmm1, bool r8b) and 0x1162120.
+hook zip_trk_329f0 f329f0
+  pre  ret    rsp 8
+  pre  regs
+hook zip_momentum f37ca0
+  pre  ret    rsp 8
+  pre  vin    rdx 12
+  pre  vel    r8 12
+  post vel    @r8 12
+hook zip_airtime f33110
+  pre  ret    rsp 8
+  pre  regs
+hook zip_lockout 1162150
+  pre  ret    rsp 8
+  pre  regs
+hook zip_lockout4 1162120
+  pre  ret    rsp 8
+  pre  regs
