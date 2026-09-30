@@ -123,23 +123,38 @@ static_assert(offsetof(HeroSwingConfig, JumpFromFallHorzMin) == 0x13c && offseto
 struct SwingLocal {
   uint8_t pad0[0xe0];
   double enterTime;  // +0xe0 State: actor time at OnEnter
-  uint8_t pade8[0x3d0 - 0xe8];
+  uint8_t pade8[0x108 - 0xe8];
+  float messageTime; // +0x108 StateDriver: game time of the last update message (-1 = none)
+  uint8_t pad10c[0x3d0 - 0x10c];
   float apexCap;     // +0x3d0 world height the release apex may not exceed (1e30 = none)
-  uint8_t pad3d4[0x460 - 0x3d4];
+  uint8_t pad3d4[0x404 - 0x3d4];
+  Vec3 f404;         // +0x404 Swing_ArcAngles second input
+  uint8_t pad410[0x460 - 0x410];
   float stickMag;    // +0x460 stick magnitude
   uint8_t pad464[0x48c - 0x464];
   uint32_t attachHandle;  // +0x48c handle of the object the line is attached to (0 = world)
-  uint8_t pad490[0x4f4 - 0x490];
+  float attachM[16];      // +0x490 attach object transform rows (x, y, z, translation), 0x1339720
+  float attachT[9];       // +0x4d0 its 3x3 transpose
   float attachSpeed;  // +0x4f4 speed of the attach point
-  uint8_t pad4f8[0x544 - 0x4f8];
+  uint8_t pad4f8[0x504 - 0x4f8];
+  Vec3 localA;       // +0x504 attach point in the attach object's space (Swing_ArcAngles input)
+  uint8_t pad510[0x51c - 0x510];
+  Vec3 worldB;       // +0x51c attachM * localB, written by Update
+  Vec3 localB;       // +0x528
+  uint8_t pad534[0x544 - 0x534];
   float releaseMinTime;  // +0x544 time in state before a release is taken
-  uint8_t pad548[0x598 - 0x548];
+  uint8_t pad548[0x55c - 0x548];
+  Vec3 f55c;         // +0x55c rotated by the platform yaw in Update
+  uint8_t pad568[0x598 - 0x568];
   Vec3 vel;          // +0x598 swing velocity
-  uint8_t pad5a4[0x5b4 - 0x5a4];
+  Vec3 f5a4;         // +0x5a4 rotated by the platform yaw
+  uint8_t pad5b0[0x5b4 - 0x5b0];
   float landVy;      // +0x5b4 vertical speed blended into the landing prediction
   uint8_t pad5b8[0x5bc - 0x5b8];
   Vec3 arcDir;       // +0x5bc arc-tangent direction
-  uint8_t pad5c8[0x604 - 0x5c8];
+  Vec3 f5c8;         // +0x5c8 rotated by the platform yaw
+  Vec3 f5d4;         // +0x5d4 rotated by the platform yaw
+  uint8_t pad5e0[0x604 - 0x5e0];
   float releaseHorzBonus;  // +0x604 added to 1 in the release XZ boost limit
   uint8_t pad608[0x60c - 0x608];
   float releaseBlendOut;   // +0x60c
@@ -154,16 +169,22 @@ struct SwingLocal {
   uint8_t pad621[3];
   float releaseGravity;    // +0x624
   Vec3 releaseVel;         // +0x628
-  uint8_t pad634[0x698 - 0x634];
+  uint8_t pad634[0x678 - 0x634];
+  Vec3 f678;               // +0x678 rotated by the platform yaw
+  uint8_t pad684[0x698 - 0x684];
   int32_t mode;            // +0x698 0 downswing, 1 upswing, 2 loop, 3 past apex
   uint8_t pad69c[0x6a4 - 0x69c];
   uint8_t facingMode;      // +0x6a4 2..3: straight-down release, 3: no wall run, 4: flag in SwingJump data
-  uint8_t pad6a5[0x718 - 0x6a5];
-  uint8_t heldRelease;     // +0x718 release requested without the trigger (see CheckTransitions)
-  uint8_t forceAfter;      // +0x719 release forced after 0.25 s
+  uint8_t pad6a5[0x710 - 0x6a5];
+  float windowEnd;         // +0x710 arc angle that ends the buffered-jump window
+  float windowTime;        // +0x714 time left in the buffered-jump window
+  uint8_t heldRelease;     // +0x718 buffered jump: release without the trigger (see CheckTransitions)
+  uint8_t forceAfter;      // +0x719 jump event within 0.05 s, or the buffered jump became due
   uint8_t pad71a[0x71c - 0x71a];
   float apexBonus;         // +0x71c extra apex height (no cap), scaled by Ramp(angle, 0, 30)
-  uint8_t pad720[0x72b - 0x720];
+  uint8_t pad720[0x724 - 0x720];
+  uint8_t f724;            // +0x724 cleared by Update
+  uint8_t pad725[0x72b - 0x725];
   uint8_t highBonus;       // +0x72b with releaseHigh: +6 on the jump boost; wingsuit arg 0x14
   uint8_t pad72c;
   uint8_t forceExit;       // +0x72d
@@ -181,6 +202,13 @@ static_assert(sizeof(SwingLocal) == 0x730 && offsetof(SwingLocal, apexCap) == 0x
               offsetof(SwingLocal, releaseVel) == 0x628 && offsetof(SwingLocal, mode) == 0x698 &&
               offsetof(SwingLocal, facingMode) == 0x6a4 && offsetof(SwingLocal, heldRelease) == 0x718 &&
               offsetof(SwingLocal, apexBonus) == 0x71c && offsetof(SwingLocal, highBonus) == 0x72b &&
+              offsetof(SwingLocal, f404) == 0x404 && offsetof(SwingLocal, attachM) == 0x490 &&
+              offsetof(SwingLocal, attachT) == 0x4d0 && offsetof(SwingLocal, localA) == 0x504 &&
+              offsetof(SwingLocal, worldB) == 0x51c && offsetof(SwingLocal, localB) == 0x528 &&
+              offsetof(SwingLocal, f55c) == 0x55c && offsetof(SwingLocal, f5a4) == 0x5a4 &&
+              offsetof(SwingLocal, f5c8) == 0x5c8 && offsetof(SwingLocal, f5d4) == 0x5d4 &&
+              offsetof(SwingLocal, f678) == 0x678 && offsetof(SwingLocal, windowEnd) == 0x710 &&
+              offsetof(SwingLocal, f724) == 0x724 && offsetof(SwingLocal, messageTime) == 0x108 &&
               offsetof(SwingLocal, forceExit) == 0x72d && offsetof(SwingLocal, releaseDelay) == 0x72e);
 
 // HeroTransitionManager (vtable 0x542ebe0, 0xbc0 bytes): fields read or written by the swing transitions.
@@ -478,5 +506,32 @@ struct SwingJumpEnv {
 // 0x111a4b0(tm, vel, d, type, flags). type 0xff means 0x11. planeN is the mover +0x60c normal.
 bool TransitionSwingJump(TransitionManager& tm, const Vec3& vel, const SwingJumpData& d, uint8_t type, uint32_t flags,
                          const Vec3& planeN, SwingJumpEnv& env);
+
+// ---- HeroStateSwingLocal::Update 0x133bf70 ------------------------------------------------------------
+
+// HeroSwingConfig +0xba8 list element (0x18 bytes): a buffered jump opens between arc angles lo and hi and
+// stays open for `time` seconds or until the arc angle reaches hi.
+struct SwingJumpWindow {
+  uint8_t hdr[8];
+  float lo, hi, time;
+  uint32_t pad;
+};
+static_assert(sizeof(SwingJumpWindow) == 0x18 && offsetof(SwingJumpWindow, lo) == 8);
+
+struct SwingUpdateEnv {
+  virtual bool JumpEvent() = 0;  // 0x1056720([cache+0x68], 0xd69724b0, 0.05, 0, 0): jump pressed in the last 0.05 s
+  // port-swing Swing_ArcAngles 0x132a410(worldA, f404, arcDir, ...): the arc angle output (6th argument).
+  virtual float ArcAngle(const Vec3& worldA, const Vec3& f404, const Vec3& arcDir) = 0;
+  virtual uint32_t WindowCount() = 0;                 // HeroSwingConfig +0xbe8
+  virtual const SwingJumpWindow& Window(uint32_t i) = 0;  // 0x1f945f0(HeroSwingConfig +0xba8, i)
+  virtual void ColliderUpdate(float dt) = 0;          // 0x14686c0(drv+0x140, dt)
+  virtual void AttachTransform() = 0;                 // 0x1339720(drv): attachM, attachT from the attach object
+  virtual Quat PlatformYaw() = 0;                     // 0x3534300(0x35139d0(mover)): yaw of the platform
+  virtual void SendUpdate() = 0;                      // HeroStateSwingUpdate message (0x3678e20)
+  virtual float TimeInState() = 0;                    // 0x3673d70(drv)
+};
+
+// now = game time 0xc10e6e0.
+void SwingUpdate(SwingLocal& s, double now, float dt, SwingUpdateEnv& env);
 
 }  // namespace msm2::state
