@@ -4,6 +4,8 @@
   python3 re/statedump.py state <HeroStateX> ...  # processor, Local and Remote classes of each state
   python3 re/statedump.py size <rva> [...]        # code closure size of functions (see closure())
   python3 re/statedump.py into <ClassName>        # HTM slots and other functions referencing its ClassInfo
+  python3 re/statedump.py scopes <regex>          # functions referencing matching strings (profiler scopes)
+  python3 re/statedump.py tree <rva> [...]        # direct-call tree of own code, shared functions not expanded
 
 For each class of a state: ClassInfo (update phases +0x00/+0x10/+0x18/+0x20/+0x28, instance size +0x78,
 parent +0x80), the instance functions called by each batch updater, every vtable slot that differs from
@@ -30,6 +32,8 @@ REQUEST_TRANSITION = 0x119fac0
 HTM_TSV = os.path.join(DATA, "htm_slots.tsv")
 LIB_FANIN = 25  # functions with at least this many direct callers are counted as shared engine code
 
+VOLATILE = {x86.X86_REG_RAX, x86.X86_REG_RCX, x86.X86_REG_RDX, x86.X86_REG_R8, x86.X86_REG_R9,
+            x86.X86_REG_R10, x86.X86_REG_R11}
 _strs = None
 _cis = None
 _rt = None
@@ -83,6 +87,14 @@ def chunks(fn):
     return [(fn, fn + 512)]
 
 
+def all_callees(fn):
+    out = []
+    for b, _ in chunks(fn):
+        if img().func_of(b, root=False):
+            out += [t for _, t, _ in xref.callees(b)]
+    return out
+
+
 def fsize(fn):
     return sum(e - b for b, e in chunks(fn))
 
@@ -95,6 +107,7 @@ def scan(fn):
     last_ci = None
     htm_fns = htm_table_fns()
     for b, e in chunks(fn):
+        tm, tmvt = set(), set()  # registers holding the TransitionManager / its vtable (linear pass)
         for ins in md.disasm(im.bytes(b, e - b), BASE + b):
             for op in ins.operands:
                 if op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP:
@@ -104,10 +117,23 @@ def scan(fn):
                         last_ci = cis()[t]
                     elif t in strs():
                         texts.append(strs()[t])
+            ops = ins.operands
+            if ins.mnemonic == "mov" and len(ops) == 2 and ops[0].type == x86.X86_OP_REG:
+                d = ops[0].reg
+                tm.discard(d)
+                tmvt.discard(d)
+                if ops[1].type == x86.X86_OP_MEM and ops[1].mem.index == 0:
+                    if ops[1].mem.disp in (0x110, 0xb8) and ops[1].mem.base != x86.X86_REG_RIP:
+                        tm.add(d)
+                    elif ops[1].mem.disp == 0 and ops[1].mem.base in tm:
+                        tmvt.add(d)
+                elif ops[1].type == x86.X86_OP_REG and ops[1].reg in tm:
+                    tm.add(d)
             if ins.mnemonic in ("call", "jmp") and ins.operands:
                 op = ins.operands[0]
                 if op.type == x86.X86_OP_MEM and op.mem.base not in (0, x86.X86_REG_RIP) and \
-                        op.mem.index == 0 and 0x100 <= op.mem.disp < 8 * HTM_SLOTS and op.mem.disp % 8 == 0:
+                        op.mem.index == 0 and op.mem.disp < 8 * HTM_SLOTS and op.mem.disp % 8 == 0 and \
+                        (op.mem.base in tmvt or op.mem.disp >= 0x100):
                     tgt = im.u64(HTM_VT + op.mem.disp) - BASE
                     if tgt in htm_fns:
                         htm.append((ins.address - BASE, op.mem.disp, tgt))
@@ -116,6 +142,9 @@ def scan(fn):
                     calls.append(t)
                     if t == REQUEST_TRANSITION:
                         req.append((ins.address - BASE, last_ci))
+            if ins.mnemonic == "call":
+                tm -= VOLATILE
+                tmvt -= VOLATILE
     return ci_refs, texts, htm, req, calls
 
 
@@ -203,11 +232,7 @@ def closure(roots, stop=()):
             lib.add(f)
             continue
         own.add(f)
-        for _, t, _ in xref.callees(f):
-            todo.append(t)
-        for b, e in img().chunks(f)[1:]:
-            for _, t, _ in xref.callees(b):
-                todo.append(t)
+        todo += all_callees(f)
     return own, lib
 
 
@@ -246,7 +271,7 @@ def describe_fn(tag, fn, out):
         seen = []
         for a, d, tgt in htm:
             r = rows[d]
-            seen.append(f"+0x{d:x} {r['name'] or hex(tgt)}")
+            seen.append(f"+0x{d:x} 0x{tgt:x} {r['name'] or '->' + (r['targets'] or '?')}")
         out.append(f"      HTM calls: {', '.join(dict.fromkeys(seen))}")
     if req:
         out.append(f"      RequestTransition: {', '.join(dict.fromkeys(str(c) for _, c in req))}")
@@ -277,7 +302,7 @@ def cmd_state(names):
             for off, ph in PHASES.items():
                 v = fields.get(off)
                 if isinstance(v, int):
-                    inst = [t for _, t, k in xref.callees(v)]
+                    inst = all_callees(v)
                     inst = [t for t in dict.fromkeys(inst) if fanin().get(t, 0) < LIB_FANIN]
                     out.append(f"  {ph} batch 0x{v:x} -> {', '.join(label(t) for t in inst) or '(inline)'}")
                     for t in inst:
@@ -317,8 +342,41 @@ def cmd_into(name):
     print("  all referencing functions: " + ", ".join(label(f) for f in sorted(fns)))
 
 
+def cmd_scopes(pattern):
+    """Functions referencing strings that match pattern (profiler scopes name their function)."""
+    pat = re.compile(pattern)
+    for srva, text in sorted(strs().items(), key=lambda kv: kv[1]):
+        if not pat.search(text) or len(text) > 200:
+            continue
+        fns = set()
+        for p, _, _ in xref.code_refs(srva):
+            f = img().func_of(p)
+            fns.add(f[0] if f else p)
+        if fns:
+            print(f"{text}\t" + ", ".join(f"0x{f:x}/{fsize(f)}" for f in sorted(fns)))
+
+
+def cmd_tree(fn, depth=0, seen=None, maxdepth=4):
+    """Direct-call tree of own code (shared engine functions shown once, not expanded)."""
+    seen = set() if seen is None else seen
+    lib = fanin().get(fn, 0) >= LIB_FANIN and depth > 0
+    mark = " (shared)" if lib else (" (seen)" if fn in seen else "")
+    texts = [t for t in scan_strings(fn) if "::" in t and len(t) < 160][:2] if not lib else []
+    print(f"{'  ' * depth}{label(fn)} {fsize(fn)}B{mark}" + (f"  {texts}" if texts else ""))
+    if lib or fn in seen or depth >= maxdepth:
+        return
+    seen.add(fn)
+    for t in dict.fromkeys(all_callees(fn)):
+        cmd_tree(t, depth + 1, seen, maxdepth)
+
+
 def main(argv):
-    if argv[0] == "htm":
+    if argv[0] == "tree":
+        for a in argv[1:]:
+            cmd_tree(int(a, 16))
+    elif argv[0] == "scopes":
+        cmd_scopes(argv[1])
+    elif argv[0] == "htm":
         cmd_htm()
     elif argv[0] == "state":
         cmd_state(argv[1:])
