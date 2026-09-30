@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE faces.cpp generate.cpp refine.cpp checks.cpp volumes.cpp score.cpp pipeline.cpp)
+target_sources(msm2port PRIVATE faces.cpp generate.cpp refine.cpp checks.cpp volumes.cpp score.cpp pipeline.cpp input.cpp)

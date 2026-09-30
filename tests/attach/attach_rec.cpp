@@ -1,5 +1,6 @@
 // Recorded check of the SwingPointHunter port: replays harness/hook/specs/testset/attach.spec calls.
 // Each stage starts from its own recorded input state, so a mismatch in one stage does not feed the next:
+//   slope     SlopeBounds: fb8c..fb98 from the recorded state
 //   gather    GatherVolumes on the recorded sphere query result: volume records, grid, planes, fbc4
 //   generate  GenerateCandidates on the recorded gather output: log (points, normals, score terms),
 //             working fields, queue
@@ -264,6 +265,16 @@ void test_select(const ts::Recording& rec, ts::Checker& k, Coverage& cov) {
   }
 }
 
+void test_slope(const ts::Recording& rec, ts::Checker& k) {
+  auto h = std::make_unique<Hunter>();
+  for (auto& c : rec.calls("sph_slope")) {
+    *h = Hunter{};
+    put(*h, 0xfb00, c.pre_dump("st"));
+    slope_bounds(*h);
+    k.eq_bytes(span_of(bytes(*h) + 0xfb00, 0x100), c.post_dump("st"), "slope bounds", c.frame);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -281,9 +292,11 @@ int main(int argc, char** argv) {
       continue;
     }
     std::string s = dir.substr(dir.rfind('/') + 1);
-    ts::Checker gather{s + " gather"}, gen{s + " generate"}, issue{s + " issue"}, select{s + " select"};
+    ts::Checker slope{s + " slope"}, gather{s + " gather"}, gen{s + " generate"}, issue{s + " issue"},
+        select{s + " select"};
     uint64_t skipped = 0;
     Coverage cov;
+    test_slope(rec, slope);
     test_gather(rec, gather, skipped, cov);
     test_generate(rec, gen, cov);
     test_issue(rec, issue, cov);
@@ -291,7 +304,7 @@ int main(int argc, char** argv) {
     cov.print(s);
     if (skipped) std::printf("%s gather: %llu calls skipped (query returned more than 640 volumes)\n", s.c_str(),
                              (unsigned long long)skipped);
-    rc |= gather.report() | gen.report() | issue.report() | select.report();
+    rc |= slope.report() | gather.report() | gen.report() | issue.report() | select.report();
   }
   return rc;
 }

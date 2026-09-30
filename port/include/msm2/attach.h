@@ -207,6 +207,39 @@ struct VolumeDatabase {
   virtual ~VolumeDatabase() = default;
 };
 
+// Engine queries UpdateInputState 0xf41830 makes, called in this order (MSM2 source in brackets).
+struct InputHost {
+  virtual const SwingPointParameters* params() = 0;  // [HeroTraversalTracker+0x418]
+  virtual bool flag_c6() = 0;                         // [0x14543b0(actor)]
+  virtual void tweaks(float* len, float* ang) = 0;    // [tracker +0x37c, +0x380]
+  virtual float setting_5b() = 0;                     // [GetGameSetting(0x5b)], stored only
+  // Skipped during HuntNow. False when there is no camera: the camera is then last frame's hero matrix.
+  virtual bool camera(float out[4][4]) = 0;           // [camera virtual 0x88]
+  virtual float camera_turn_active() = 0;             // [camera virtual 0xa0], rate used when > 0.01
+  virtual float camera_turn_rate() = 0;               // [camera virtual 0x90], stored as |rate*dt|
+  virtual Vec3 stick(float* magnitude) = 0;           // [StickWorldDirection 0x144e060], skipped in HuntNow
+  virtual bool stick_assist_enabled() = 0;            // [0xf310d0(tracker, 0)]
+  virtual Vec3 stick_assist(const Vec3& stick, const float cam[4][4]) = 0;  // [0x1457950(stick, cam, pi/4)]
+  // Called when the stick magnitude is below 0.05, after the stick was set to the flat camera forward.
+  virtual void stick_idle(Vec3& stick) = 0;           // [0xf30200(tracker, &stick)]
+  virtual void stick_override(Vec3& stick) = 0;       // [0x145e9d0(actor, &stick)]
+  virtual void hero(float out[4][4]) = 0;             // [actor world matrix], skipped in HuntNow
+  // False without a mover (velocity and floor keep their values). floorA/floorB: mover floor candidates.
+  virtual bool mover(Vec3* vel, bool* floorA, float* floorAY, bool* floorB, float* floorBY) = 0;
+  virtual Vec3 floor_probe(float dist) = 0;           // [0xf0bb50], dist 16 then 8; zero vector = none
+  virtual float ground_height(const Vec3& p) = 0;     // [0x145eda0] at H + (0, 10, 0)
+  virtual bool dive(bool* on) = 0;                    // [component 0x14b244fa0 +0x3a8], false if absent
+  virtual bool transition(bool* disabled) = 0;        // [transition manager +0x7c0 < 0 || 0x11387c0()]
+  virtual ~InputHost() = default;
+};
+
+// UpdateInputState 0xf41830: hero, camera, stick, velocity, ideal direction, floor, flags.
+void update_input_state(Hunter& h, float dt, InputHost& host);
+// SlopeBounds 0xf4a9b0: fb8c..fb98.
+void slope_bounds(Hunter& h);
+// CommitHistory 0xf4a070: previous log copy and the 8-entry history rings.
+void commit_history(Hunter& h);
+
 // ---- Pipeline (per frame: select previous results, update input state, gather, generate, issue).
 
 // GatherVolumes 0xf423e0: builds vol[], grid from `found` (the sphere query result, in order).
@@ -231,5 +264,8 @@ struct LineTestService {
 void issue_line_tests(Hunter& h, LineTestService& lines);
 // SelectBest 0xf4a540: highest score among queued records whose line test is clear.
 void select_best(Hunter& h, const LineTestService& lines);
+
+// HuntNow 0xf4a1f0: synchronous hunt from matrix `m` (hero and camera), stick = flat forward.
+void hunt_now(Hunter& h, const float m[4][4], InputHost& host, const VolumeDatabase& db, LineTestService& lines);
 
 }  // namespace msm2::attach

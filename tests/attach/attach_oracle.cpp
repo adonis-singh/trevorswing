@@ -3,6 +3,9 @@
 // and the port on the same Hunter, and compares every output byte. Inputs are the recorded frames and
 // mutated copies of them that reach branches the recordings may not (bottom faces, interior volumes,
 // Z-face-only, custom anchors, degenerate extents, flipped axes, dive and reversed-stick flags).
+// UpdateInputState (0xf41830), SlopeBounds (0xf4a9b0) and CommitHistory (0xf4a070) run with every engine
+// call and object they touch replaced by one TestInput that the port queries through InputHost; host
+// values follow the recorded frame (variant 0) or are randomized per branch.
 // Needs the game files. Sessions: the test set, or ATTACH_SESSIONS=a,b.
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -180,6 +183,7 @@ void compare_generate(ts::Checker& k, Hunter& a, Hunter& b, uint64_t frame, cons
 }
 
 using Fn = MSABI void (*)(Hunter*);
+using Fn2 = MSABI void (*)(Hunter*, float);
 
 // Copies a hunter, rebasing grid pointers to the destination's volume records.
 void copy_hunter(Hunter& dst, const Hunter& src) {
@@ -245,6 +249,245 @@ void mutate_hunter(Hunter& h, int variant, Rng& r) {
   }
 }
 
+// ---- UpdateInputState: engine objects and calls replaced by one test host both sides query ---------
+
+struct TestInput final : InputHost {
+  const SwingPointParameters* cfgp = nullptr;
+  bool c6 = false;
+  float tw[2] = {}, set5b = 0;
+  bool hasCam = false;
+  float cam[4][4] = {}, turnActive = 0, turnRate = 0;
+  Vec3 stickV{}, assistV{}, idleV{}, overV{};
+  float mag = 0;
+  bool assistOn = false, idleOn = false, overOn = false;
+  float heroM[4][4] = {};
+  bool hasMover = false, fA = false, fB = false;
+  Vec3 mvel{};
+  float fAY = 0, fBY = 0;
+  Vec3 p16{}, p8{};
+  float groundY = 0;
+  bool hasDive = false, diveOn = false, hasTrans = false, transNeg = false, transFn = false;
+
+  const SwingPointParameters* params() override { return cfgp; }
+  bool flag_c6() override { return c6; }
+  void tweaks(float* len, float* ang) override { *len = tw[0], *ang = tw[1]; }
+  float setting_5b() override { return set5b; }
+  bool camera(float out[4][4]) override {
+    if (hasCam) std::memcpy(out, cam, sizeof cam);
+    return hasCam;
+  }
+  float camera_turn_active() override { return turnActive; }
+  float camera_turn_rate() override { return turnRate; }
+  Vec3 stick(float* m) override {
+    *m = mag;
+    return stickV;
+  }
+  bool stick_assist_enabled() override { return assistOn; }
+  Vec3 stick_assist(const Vec3& s, const float c[4][4]) override {
+    return {assistV.x + s.x * c[2][0], assistV.y + s.y, assistV.z + s.z * c[2][2]};
+  }
+  void stick_idle(Vec3& s) override {
+    if (idleOn) s = {s.x * 0.25f + idleV.x, s.y, s.z * 0.25f + idleV.z};
+  }
+  void stick_override(Vec3& s) override {
+    if (overOn) s = overV;
+  }
+  void hero(float out[4][4]) override { std::memcpy(out, heroM, sizeof heroM); }
+  bool mover(Vec3* v, bool* a, float* ay, bool* b, float* by) override {
+    *v = mvel, *a = fA, *ay = fAY, *b = fB, *by = fBY;
+    return hasMover;
+  }
+  Vec3 floor_probe(float dist) override { return dist == 16.0f ? p16 : p8; }
+  float ground_height(const Vec3& p) override { return groundY + (p.y - p.x) * 0.001f; }
+  bool dive(bool* on) override {
+    *on = diveOn;
+    return hasDive;
+  }
+  bool transition(bool* d) override {
+    *d = transNeg || transFn;
+    return hasTrans;
+  }
+};
+TestInput* g_in = nullptr;
+
+// Engine objects the original reads through the hunter (S+0x10 actor, S+0x50 component cache).
+alignas(16) uint8_t o_actor[0x100], o_cache[0x260], o_tracker[0x480], o_mgr[0x800], o_comp[0x400], o_probe[0x10];
+struct VObj {
+  void** vt;
+  uint8_t body[0x280];
+};
+void* cam_vt[32];
+void* mover_vt[32];
+VObj o_cam{cam_vt, {}}, o_mover{mover_vt, {}};
+
+MSABI void* cam_get(void*, void*, uint8_t) { return g_in->cam; }
+MSABI float cam_rate(void*) { return g_in->turnRate; }
+MSABI float cam_active(void*) { return g_in->turnActive; }
+MSABI void* mover_vel(void*, void*, uint64_t) { return &g_in->mvel; }
+MSABI bool s_c6(void*) { return g_in->c6; }
+MSABI float s_setting(void*, void*) { return g_in->set5b; }
+MSABI float* s_stick(float* out, void*, float* mag) {
+  Vec3 v = g_in->stick(mag);
+  std::memcpy(out, &v, 12);
+  return out;
+}
+MSABI bool s_assist_on(void*, int) { return g_in->assistOn; }
+MSABI float* s_assist(float* out, const float* s, const float* cam) {
+  Vec3 v = g_in->stick_assist({s[0], s[1], s[2]}, (const float(*)[4])cam);
+  std::memcpy(out, &v, 12);
+  return out;
+}
+MSABI void s_idle(void*, float* s) {
+  Vec3 v = {s[0], s[1], s[2]};
+  g_in->stick_idle(v);
+  std::memcpy(s, &v, 12);
+}
+MSABI bool s_override(void*, float* s) {
+  Vec3 v = {s[0], s[1], s[2]};
+  g_in->stick_override(v);
+  std::memcpy(s, &v, 12);
+  return g_in->overOn;
+}
+MSABI float* s_probe(void*, float* out, float dist, float) {
+  Vec3 v = g_in->floor_probe(dist);
+  std::memcpy(out, &v, 12);
+  return out;
+}
+MSABI float s_ground(const float* p) { return g_in->ground_height({p[0], p[1], p[2]}); }
+MSABI void* s_component(void*, void*) { return g_in->hasDive ? o_comp : nullptr; }
+MSABI bool s_trans_fn() { return g_in->transFn; }
+
+void patch_input_calls() {
+  cam_vt[0x88 / 8] = (void*)&cam_get;
+  cam_vt[0x90 / 8] = (void*)&cam_rate;
+  cam_vt[0xa0 / 8] = (void*)&cam_active;
+  mover_vt[0x80 / 8] = (void*)&mover_vel;
+  patch_call(0xf418a8, (void*)&s_c6);
+  patch_call(0xf418e5, (void*)&s_setting);
+  patch_call(0xf41a90, (void*)&s_stick);
+  patch_call(0xf41ab8, (void*)&s_assist_on);
+  patch_call(0xf41ad7, (void*)&s_assist);
+  patch_call(0xf41b3e, (void*)&s_idle);
+  patch_call(0xf41b4a, (void*)&s_override);
+  patch_call(0xf4217d, (void*)&s_probe);
+  patch_call(0xf42195, (void*)&s_probe);
+  patch_call(0xf42241, (void*)&s_ground);
+  patch_call(0xf42303, (void*)&s_component);
+  patch_call(0xf4230e, (void*)&s_component);
+  patch_call(0xf42373, (void*)&s_trans_fn);
+}
+
+// Engine object contents for the current test host values.
+void sync_objects(Hunter& h, const TestInput& in, bool actorLookupB) {
+  auto put8 = [](uint8_t* o, size_t off, const void* p) { std::memcpy(o + off, &p, 8); };
+  put8(o_actor, 0, in.heroM);
+  const uint16_t lk = actorLookupB;
+  std::memcpy(o_actor + 0x88, &lk, 2);
+  put8(o_cache, 0x250, o_tracker);
+  put8(o_cache, 0x108, in.hasCam ? (void*)&o_cam : nullptr);
+  put8(o_cache, 0xf8, in.hasMover ? (void*)&o_mover : nullptr);
+  put8(o_cache, 0xe8, o_probe);
+  put8(o_cache, 0xb8, in.hasTrans ? (void*)o_mgr : nullptr);
+  std::memcpy(o_tracker + 0x37c, in.tw, 8);
+  std::memcpy(o_tracker + 0x418, in.cfgp, sizeof(SwingPointParameters));
+  const int32_t m7c0 = in.transNeg ? -5 : 7;
+  std::memcpy(o_mgr + 0x7c0, &m7c0, 4);
+  o_comp[0x3a8] = in.diveOn;
+  uint8_t* mv = reinterpret_cast<uint8_t*>(&o_mover);
+  mv[0x24c] = in.fA, mv[0x278] = in.fB;
+  std::memcpy(mv + 0x1b8, &in.fAY, 4);
+  std::memcpy(mv + 0x25c, &in.fBY, 4);
+  put8(bytes(h), 0x10, o_actor);
+  h._cache = o_cache;
+}
+
+Vec3 jitter(Rng& r, Vec3 v, float s) { return {v.x + r.uni(-s, s), v.y + r.uni(-s, s), v.z + r.uni(-s, s)}; }
+
+// Host values: variant 0 follows the recorded frame (hero, camera, stick, velocity after the update),
+// others randomize every input and branch.
+void make_input(TestInput& in, const Hunter& post, int variant, Rng& r) {
+  in.cfgp = (const SwingPointParameters*)(o_tracker + 0x418);
+  in.c6 = post.flagC6;
+  in.tw[0] = post.lenTweak, in.tw[1] = post.angTweak;
+  in.set5b = post.setting5b;
+  in.hasCam = true;
+  std::memcpy(in.cam, post.cam, sizeof in.cam);
+  in.turnActive = 1.0f, in.turnRate = r.uni(-2.0f, 2.0f);
+  in.stickV = post.stick, in.mag = post.stickMag;
+  in.assistOn = in.idleOn = in.overOn = false;
+  std::memcpy(in.heroM, post.hero, sizeof in.heroM);
+  in.hasMover = true;
+  in.mvel = post.vel;
+  in.fA = true, in.fAY = post.floorY, in.fB = false, in.fBY = 0;
+  in.p16 = in.p8 = {0, 0, 0};
+  in.groundY = post.floorY;
+  in.hasDive = true, in.diveOn = post.dive;
+  in.hasTrans = true, in.transNeg = post.disabled, in.transFn = false;
+  if (variant == 0) return;
+  auto bit = [&](int one_in) { return r.next() % one_in == 0; };
+  in.c6 = bit(2);
+  in.tw[0] = r.uni(-3, 3), in.tw[1] = r.uni(-10, 10);
+  in.hasCam = !bit(8);
+  in.turnActive = bit(3) ? 0.005f : r.uni(0.0f, 1.0f);
+  in.stickV = Norm(jitter(r, post.stick, 1.5f));
+  in.mag = bit(4) ? r.uni(0.0f, 0.06f) : r.uni(0.0f, 1.0f);
+  in.assistOn = bit(3), in.idleOn = bit(2), in.overOn = bit(6);
+  in.assistV = jitter(r, {0, 0, 0}, 1.0f), in.idleV = jitter(r, {0, 0, 0}, 1.0f), in.overV = Norm(jitter(r, {0, 0, 1}, 2.0f));
+  in.hasMover = !bit(10);
+  in.mvel = bit(6) ? Vec3{r.uni(-0.001f, 0.001f), r.uni(-60, 20), r.uni(-0.001f, 0.001f)} : jitter(r, post.vel, 20.0f);
+  in.fA = bit(2), in.fB = bit(2);
+  in.fAY = post.hero[3][1] - r.uni(0, 60), in.fBY = post.hero[3][1] - r.uni(0, 60);
+  in.p16 = bit(2) ? Vec3{0, 0, 0} : jitter(r, {post.hero[3][0], post.hero[3][1] - 20, post.hero[3][2]}, 15.0f);
+  in.p8 = bit(2) ? Vec3{0, 0, 0} : jitter(r, {post.hero[3][0], post.hero[3][1] - 10, post.hero[3][2]}, 8.0f);
+  in.groundY = post.hero[3][1] - r.uni(-5, 80);
+  in.hasDive = !bit(4), in.diveOn = bit(2);
+  in.hasTrans = !bit(4), in.transNeg = bit(8), in.transFn = bit(8);
+}
+
+void test_input(const ts::Recording& rec, ts::Checker& k, Fn2 orig_input, Fn orig_slope, Fn orig_commit) {
+  auto a = std::make_unique<Hunter>(), b = std::make_unique<Hunter>(), post = std::make_unique<Hunter>();
+  TestInput in;
+  g_in = &in;
+  for (auto& c : rec.calls("sph_input")) {
+    Rng r(c.frame * 977 + 3);
+    *post = Hunter{};
+    put(*post, kSt, c.post_dump("st"));
+    const float dt = c.pre_regs().xmm_f(1);
+    for (int variant = 0; variant < 4; variant++) {
+      *a = Hunter{};
+      put(*a, kSt, c.pre_dump("st"));
+      if (variant >= 2) {
+        a->syncHunt = r.next() % 4 == 0;
+        a->velOverrideOn = r.next() % 3 == 0;
+        a->velOverride = r.next() % 3 == 0 ? jitter(r, {0, 0, 0}, 30.0f) : Vec3{0, 0, 0};
+        a->stickMag = r.uni(0.0f, 1.0f);
+        for (float& x : a->camTurnRing) x = r.uni(0.0f, 0.05f);
+      }
+      make_input(in, *post, variant, r);
+      sync_objects(*a, in, r.next() & 1);
+      *b = *a;
+      orig_input(a.get(), dt);
+      orig_slope(a.get());
+      update_input_state(*b, dt, in);
+      slope_bounds(*b);
+      k.eq_bytes(span_of(&b->cfg, 8), span_of(&a->cfg, 8), "input cfg", c.frame);
+      k.eq_bytes(span_of(bytes(*b) + kSt, sizeof(Hunter) - kSt), span_of(bytes(*a) + kSt, sizeof(Hunter) - kSt),
+                 variant == 0 ? "input state (recorded)" : "input state (random)", c.frame);
+
+      for (size_t i = offsetof(Hunter, log); i < offsetof(Hunter, camTurnRing); i++) bytes(*a)[i] = uint8_t(r.next());
+      a->logCount = uint32_t(r.next() % 129);
+      a->prevLogCount = uint32_t(r.next() % 129);
+      a->histIdx = uint32_t(r.next() % 8);
+      for (float& x : a->selected.p) x = r.uni(-100.0f, 100.0f);
+      *b = *a;
+      orig_commit(a.get());
+      commit_history(*b);
+      k.eq_bytes(span_of(bytes(*b) + 0x9ab8, sizeof(Hunter) - 0x9ab8), span_of(bytes(*a) + 0x9ab8, sizeof(Hunter) - 0x9ab8),
+                 "commit history", c.frame);
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -253,6 +496,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   load_images();
+  patch_input_calls();
   thread_setup();
   const Fn orig_gather = (Fn)RVA(0xf423e0), orig_generate = (Fn)RVA(0xf43170);
   auto a = std::make_unique<Hunter>(), b = std::make_unique<Hunter>(), base = std::make_unique<Hunter>(),
@@ -331,7 +575,9 @@ int main(int argc, char** argv) {
       std::printf("%s oracle %-28s %6llu frames, %7llu log records, %6llu blocked, %6llu queued (%llu anchored)\n",
                   s.c_str(), what.c_str(), (unsigned long long)st[0], (unsigned long long)st[1],
                   (unsigned long long)st[3], (unsigned long long)st[2], (unsigned long long)st[4]);
-    rc |= gk.report() | ck.report();
+    ts::Checker ik{s + " oracle input/slope/commit"};
+    test_input(rec, ik, (Fn2)RVA(0xf41830), (Fn)RVA(0xf4a9b0), (Fn)RVA(0xf4a070));
+    rc |= gk.report() | ck.report() | ik.report();
   }
   return rc;
 }
