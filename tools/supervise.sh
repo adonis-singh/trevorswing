@@ -7,14 +7,14 @@ cd "$HOME/Projects/trevorswing"
 mkdir -p .agent/logs
 
 MODEL=claude-opus-5-5-high
-[ -f .agent/deadline ] || echo $(( $(date +%s) + 7*24*3600 )) > .agent/deadline
+[ -f .agent/deadline ] || echo $(( $(date +%s) + 28*24*3600 )) > .agent/deadline
 DEADLINE=$(cat .agent/deadline)
 
 new_chat() { cursor-agent create-chat | tail -1 > .agent/chat_id; }
 [ -s .agent/chat_id ] || new_chat
 
 FIRST="Read AGENTS.md and GOAL.md in this repo, then docs/ENVIRONMENT.md. Record the start time in PROGRESS.md, create PENDING.md, and start working toward the goal. Work autonomously; use Opus 5.5 subagents for parallel workstreams."
-NEXT="Continue working toward GOAL.md. Re-read PROGRESS.md, PENDING.md and BLOCKED.md if you have lost context, pick the most valuable unblocked next step, and keep going."
+NEXT="GOAL.md has changed: re-read it fully now (the end state is a standalone engine, in two phases; the current priority is Phase 1 step 3, the traversal port with differential tests, started in parallel, not after other workstreams). Then re-read PROGRESS.md, PENDING.md and BLOCKED.md, update PENDING.md to cover both phases, and keep going with parallel subagents."
 
 run=0; fails=0
 while true; do
