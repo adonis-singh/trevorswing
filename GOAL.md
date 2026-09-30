@@ -148,3 +148,7 @@ See `docs/ENVIRONMENT.md` for paths, versions and the exact commands that were t
 ## Outfit (added 2026-09-30 22:30)
 
 Trevor swings in his underwear. That is the default outfit for the demo and the game (the state of the current save is correct; keep it, and make sure Phase 2 loads the same outfit components). Do not "fix" it.
+
+## Feel (added 2026-09-30 23:35)
+
+The user watched the 23:19 host session and judged the animation and feel not there yet. That session ran the stand-in controller with single clips at phase; it is not a measure of the port. The acceptance test for feel is a side-by-side video: the same input script in real MSM2 (left) and Trevor in the host build (right), with the ported physics driving the ped, MSM2 graph variables driving clip selection and blends, the ported swing camera, and Peter clips against Peter recordings (or Miles clips against the Miles test set; do not mix). Until that video exists, no traversal row is more than ported.
