@@ -4,10 +4,11 @@
   record_testset.py              record every harness/testset/*.json session into data/recordings/testset.new/,
                                  then swap it with data/recordings/testset/ and rewrite tests/testset.txt
   record_testset.py --dev NAME   record one session into data/recordings/dev/NAME (no swap), for tuning
+  record_testset.py --check      exit 1 if the committed specs differ from those the current test set used
 
-Every session is recorded with the union of harness/hook/specs/testset/*.spec (msm2.merge_specs), merged once
-at the start of the run into testset.new/union.spec so every session has the same hooks even if spec files
-change during the run. Every session also captures video.mp4 with its frame map (harness/video.py).
+Every session is recorded with the union of the harness/hook/specs/testset/*.spec files committed at HEAD
+(msm2.merge_specs), merged once at the start of the run into testset.new/union.spec so every session has the
+same hooks even if spec files change during the run. Every session also captures video.mp4 with its frame map (harness/video.py).
 Session file:
   {"save": <data/saves dir>, "pad": <pad script>, "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
    "expect_states": {<hero state class>: <minimum times entered>}, "covers": <text>}
@@ -38,10 +39,30 @@ TESTSET_TXT = REPO / "tests/testset.txt"
 
 
 def spec_sources():
-    """[(repo path, git blob hash of the working-tree file)] of the test set spec files."""
-    specs = sorted(SPEC_DIR.glob("*.spec"))
-    blobs = msm2.sh("git", "-C", str(REPO), "hash-object", *map(str, specs)).split()
-    return [(str(p.relative_to(REPO)), b) for p, b in zip(specs, blobs)]
+    """[(repo path, git blob hash)] of the test set spec files committed at HEAD (uncommitted edits and
+    new files are not part of the test set until committed)."""
+    out = msm2.sh("git", "-C", str(REPO), "ls-tree", "HEAD", str(SPEC_DIR.relative_to(REPO)) + "/")
+    rows = [l.split(None, 3) for l in out.splitlines()]
+    return sorted((path, blob) for _, _, blob, path in rows if path.endswith(".spec"))
+
+
+def write_union(path, sources):
+    """Union of the committed spec files (msm2.merge_specs) written to path."""
+    tmp = path.parent / (path.name + ".src")
+    tmp.mkdir()
+    files = []
+    for p, blob in sources:
+        f = tmp / Path(p).name
+        f.write_text(msm2.sh("git", "-C", str(REPO), "cat-file", "blob", blob))
+        files.append(f)
+    path.write_text(msm2.merge_specs(files))
+    shutil.rmtree(tmp)
+
+
+def committed_specs_changed():
+    """True if the committed test set specs differ from the ones data/recordings/testset was recorded with."""
+    summary = REC / "testset/summary.json"
+    return not summary.exists() or json.loads(summary.read_text())["spec_blobs"] != dict(spec_sources())
 
 
 def record_one(name, session_dir, union, sources):
@@ -95,11 +116,16 @@ def exchange(a, b):
 
 def main():
     sources = spec_sources()
+    if sys.argv[1:2] == ["--check"]:
+        changed = committed_specs_changed()
+        print("committed specs changed since the test set was recorded" if changed else "test set is current")
+        sys.exit(1 if changed else 0)
     if sys.argv[1:2] == ["--dev"]:
         name = sys.argv[2]
         shutil.rmtree(REC / "dev" / name, ignore_errors=True)
         union = REC / "dev" / f"{name}.union.spec"
-        union.write_text(msm2.merge_specs([REPO / p for p, _ in sources]))
+        union.unlink(missing_ok=True)
+        write_union(union, sources)
         record_one(name, f"dev/{name}", union, sources)
         return
     names = sorted(p.stem for p in SESSIONS.glob("*.json"))
@@ -107,7 +133,7 @@ def main():
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir()
     union = new / "union.spec"
-    union.write_text(msm2.merge_specs([REPO / p for p, _ in sources]))
+    write_union(union, sources)
     t0 = time.time()
     metas = {name: record_one(name, f"testset.new/{name}", union, sources) for name in names}
     hooks = check_set(metas)
@@ -129,9 +155,11 @@ def main():
         "# A system is verified only when its test passes on every session listed here.\n"
         "# Written by harness/record_testset.py; sessions are defined in harness/testset/*.json.\n"
         + "".join(f"testset/{n}\n" for n in names))
-    print(f"test set: {len(names)} sessions in {cur}")
-    for h, t in hooks.items():
-        print(f"  {h}: {t['calls']} calls, {t['bytes'] / 1e6:.1f} MB")
+    frames = sum(m["frames"] for m in metas.values())
+    print(f"test set: {len(names)} sessions, {frames} frames, "
+          f"{sum(m['rec_bytes'] for m in metas.values()) / 1e9:.2f} GB in {cur}")
+    for h, t in sorted(hooks.items(), key=lambda kv: -kv[1]["bytes"]):
+        print(f"  {h:28s} {t['calls']:9d} calls  {t['bytes'] / frames / 1e3:7.1f} KB/frame")
 
 
 if __name__ == "__main__":
