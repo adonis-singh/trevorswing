@@ -2,7 +2,7 @@
 
 ## Handoff
 
-- **State (2026-09-30 23:30):** Phase 2 part 2 (renderer) in progress. Deferred renderer ported from GTA's shader
+- **State (2026-09-30 22:40):** Phase 2 part 2 (renderer) in progress. Deferred renderer ported from GTA's shader
   bytecode: G-buffer (generic and tree programs), cascaded sun shadows, directional light + ambient, fog, sky
   dome (gradient, sun glow, dome fog; no clouds), exposure, tonemap. Timecycle -> constants is a verified float32 port of the game code
   (`docs/engine/LIGHTING_CONSTANTS.md`, `engine/src/core/lighting.cpp`). Geometry and textures stream per
@@ -33,7 +33,7 @@
   (~100 s); timecycle only: `dotnet data/engine/bin/tsimport/tsimport.dll --timecycle ~/Games/GTAV data/engine/cache
   data/gta-re/GTA5_Enhanced.dump.exe` (5 s). `python3 engine/tools/ipl_active.py` for `data/engine/ipl_active.txt`.
 
-## 2026-09-30 23:30 — Sky dome from the game code
+## 2026-09-30 22:39 — Sky dome from the game code
 
 - Traced the sky constants. Details are in LIGHTING_CONSTANTS.md section 10:
   - fn_1c2cd60 copies the timecycle frame into the sky table.
@@ -47,7 +47,7 @@
   glow in the west at 19:30. The overview screenshot diff is unchanged (PSNR 13.21 at 13:00) because that camera
   sees no sky.
 
-## 2026-09-30 22:40 — Shadows, trees, timecycle port verified
+## 2026-09-30 22:26 — Shadows, trees, timecycle port verified
 
 - Cascaded sun shadows (4a20e45): 4 x 2048^2 cascades in one atlas, GTA's resolve (16-tap Poisson, cascade
   margin, edge/distance fade, squared) into GB2.a. Cascade fit is inferred (practical splits to 800 m).
