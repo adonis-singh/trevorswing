@@ -25,11 +25,11 @@ float len_ab(float a, float b) {
   return blend0(m, sqrt_ss(x * x + y * y) * m);
 }
 
-// LinearStep with the inline variant's NaN behaviour (ja on a > x, then a < x ? 1 : 0.5).
-float ramp_inline(float x, float a, float b) {
+// Inline LinearStep in RefineSide: 0 (not 0.5) for NaN x when |b-a| <= 1e-4.
+float ramp_ge(float x, float a, float b) {
   float d = b - a;
-  if (fabs_bits(d) > F(0x38d1b717)) return fmin_sse(fmax_sse((x - a) / d, 0.0f), 1.0f);
-  if (a > x) return 0.0f;
+  if (fabs_bits(d) > F(0x38d1b717)) return Sat((x - a) / d);
+  if (!(x >= a)) return 0.0f;
   return a < x ? 1.0f : 0.5f;
 }
 
@@ -124,7 +124,7 @@ void refine_side(Hunter& h, const Box& b, Candidate& c) {
     float r0 = fwd / hor * ver;
     float vl = sqrt_ss(fmax_sse(L2 - fwd * fwd, 0.0f));
     float lo = fmin_sse(fmax_sse(hor * 0.5f, 8.0f), hi - 2.0f);
-    float r = Ramp(fwd, lo, hi);
+    float r = ramp_ge(fwd, lo, hi);
     ver = (sqrt_ss(r) * r) * (r0 - vl) + vl;
   }
   float vdef = ver - dy;
@@ -261,7 +261,7 @@ void blend_ray_and_closest(Hunter& h, const float E[3], const Candidate& close, 
   float s2 = fmin_sse(fmax_sse(a1 * F(0x4102f637) - F(0x3e124925), 0.0f), 1.0f);
   float lo = 1.0f - fmin_sse(fmax_sse((minAng - 30.0f) * F(0x3ccccccd), 0.0f), 1.0f);
   float hi = ((1.0f - s2) - lo) * s4 + lo;
-  float t = fmin_sse(fmax_sse(ramp_inline(35.0f, hlC, hlR), lo), hi);
+  float t = fmin_sse(fmax_sse(Ramp(35.0f, hlC, hlR), lo), hi);
   float y = (ry - cy) * t + cy;
   out.p[0] = (ray.p[0] - close.p[0]) * t + close.p[0];
   out.p[1] = y;
