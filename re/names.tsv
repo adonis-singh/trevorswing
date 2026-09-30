@@ -264,3 +264,18 @@ f3c5c0	HeroState_MinAirTime	float (cache, jump type): 0.2, or config +0x1098 for
 113af90	TM_FallGate	HeroStateFall CheckTransitions pre-check, requests ClassInfo 0xb256be0
 12eac10	HeroStateJumpLocal_Vf38	returns 4 (TM +0x2b0 first argument)
 506d930	vsinf_special	inf/NaN lane handler of vsinf_sse41 large path
+111b670	TM_TransitionWebZip	HTM +0x3e0: other traversal transitions, then the HeroStateWebZip td build and request
+1457950	StickCone	(out, dir, cam, lim): dir limited to a cone around the camera XZ forward
+1394c10	WebZipLocal_EntryEffects	driver vf19: HeroCameraManager zip mode, camera modifier handle +0x28c
+1397510	WebZipLocal_VertProbes	8 vertical sweeps, ceiling +0x170/+0x174
+1396d00	WebZipLocal_FanProbes	17-sweep steering fan
+1380170	AutoLaunchSling_CheckTransitions	AutoLaunchSling driver CheckTransitions
+1392790	WebZipTD_Init	HeroStateWebZip transition data ctor (0xac bytes)
+13932f0	ZipTarget_Init	td' (0x64 bytes) ctor
+1393610	WebZipTD_SetTarget0x23	copies td' to td+0x23
+1161fe0	ReZipTracker_Count	re-zip count from three counters
+1161f70	ReZipTracker_Idle	+0x54 < 1e-4
+f310d0	Tracker_AimAssistActive	(tracker, b): +0x770 & 0x18, or 1e-4 < +0x314/+0x318
+1395940	WebZipLocal_ForceReturn	driver vf+0xb8: request HeroStateForceReturnWebDodge
+13bfdc0	ForceReturnTD_Init	0x33-byte td ctor
+13bfe50	ForceReturnTD_SetTarget	td+0x23 = target

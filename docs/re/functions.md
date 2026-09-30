@@ -271,3 +271,8 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x1467590 | SwingCollider_ReadSweeps | 15 sweep results: distance, hit, normal | high |
 | 0x1468470 | SwingCollider_LineBroken | bool (collider): stuck > 0.05 or blocked > 0.1 | high |
 | 0x1467aa0 | SwingCollider_WallHit | bool (collider, Vec3* normal): averaged normal of the 3x3 wall ray hits (0x1466b70 jumps here) | high |
+| 0x111b670 | TM_TransitionWebZip | HTM +0x3e0: web-zip td build (flags, attach/zip-point builders, kind, re-zip count) and request 0xb2550a0 | high |
+| 0x1457950 | StickCone | stick direction limited to 10/45 deg around the camera XZ forward (oracle-tested) | high |
+| 0x1394c10 | WebZipLocal_EntryEffects | driver vf19: camera zip mode, +0x2e0, camera modifier handle +0x28c | high |
+| 0x1396590 | WebZipLocal_LaunchVelocity | slingshot / +0x30d launch solver from HeroSlingshotConfig | high |
+| 0x1380170 | AutoLaunchSling_CheckTransitions | CheckTransitions with the sling exit velocity | high |
