@@ -60,8 +60,8 @@
   displacement differs from the set velocity by >4 m/s counts as a contact and the measured velocity is taken.
   Landing = driven vz <= 0 and `GET_ENTITY_HEIGHT_ABOVE_GROUND` < 1.3 m.
 - Path chosen offline: `gta/harness/swing_sim.py` (same integrator) against a 2.5 m height map recorded with
-  2296 downward raycasts (`data/gta/heights_legion.json`); 1784 of the searched trajectories are clear with
-  release +-20 frames.
+  2337 downward raycasts (`data/gta/heights_legion.json`); 3459 of the 6048 searched trajectories are clear, 1784 of
+  them land in the open square and stay clear with the release moved +-10 and +-20 frames.
 - Run: launch (4,-12,24) m/s from 170,-835; apex 179.66,-863.98,60.83; attach ray hits the 133 m tower's east
   face at 126.12,-883.74,121.15 (building, normal 0.94,-0.34,0), rope 83.04 m; release at 162.60,-903.85,49.31
   with vel (-15.35,-11.29,-4.66); landed 138.79,-921.36,30.37 with 0 contacts. The kinematic arc to the brick roof
