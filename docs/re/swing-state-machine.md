@@ -445,3 +445,112 @@ HeroStateJumpLocal_Update 0x12f08d0, `dt`:
 
 Landing vf28 (+0xe0, 0x12d3d70) is not called on this path; the batch's `+0xe0` call is the processor's
 vf28 0x12dce10.
+
+## Host seeding of a Fall entry
+
+Port: `port/state/fall_enter.cpp` (`TransitionFall` 0x1103dc0, `JumpOnEnter` 0x12e82d0, `FallOnEnter`
+0x12d2db0), tests `state_transition_fall` and `state_fall_enter`. Reference: MSM2's own ground-loss falls in
+`dev/port-state-fproc1`. Frames 3176 and 4174 are HeroStateRunLocal vf27 0x1304320 running off an edge
+(return 0x1304454). Frames 2903 and 6816 are HeroStateJumpLandLocal vf12 0x12e61d0 losing the ground during
+a landing (return 0x12e64a9). In every case TransitionFall is not forced, the HeroStateFall request is
+applied and Fall OnEnter runs in the same frame. The values quoted are from frame 3176 unless stated.
+
+### How MSM2 enters Fall from the ground
+
+`bool TransitionFall(tm, const Vec3* vel, bool force, FallRequest* p)` (HeroTransitionManager vf22,
+slot +0xb0). Callers from the ground:
+
+| Caller | vel | force | p |
+|---|---|---|---|
+| Run vf27 0x1304320 (Run and 3 other classes) | horizontal mover velocity 0x1137960 (y = 0) | driver +0x348 > 0.2 | 0x1134e30 default with +0x98 bit 3 = driver +0x241 |
+| JumpLand vf12 0x12e61d0 | full mover velocity | 0 | null |
+| Idle vf20 0x1363bf0 | (0, 0, 0) | 0 | null |
+
+`force` only skips the gate `-0.07 > mover+0x6dc`; it changes nothing else. At the Run walk-offs
+mover+0x6dc is -0.0833 (3176) and -0.0852 (4174); the JumpLand ones are -0.0833 and -0.0840.
+
+### What a host must write
+
+To enter HeroStateFall at hero position P with velocity V, a host sets the inputs in the first table and
+calls TransitionFall(tm, &V, 1, null). Alternatively it writes the transition data in the second table and
+runs Fall OnEnter directly. Everything else is derived by the ported functions.
+
+Inputs read by TransitionFall and the OnEnters:
+
+| Field | Host writes | Walk-off value (fproc1 3176) | Use |
+|---|---|---|---|
+| actor transform row 3 (0x378800: `[actor+0]+0x30`) | yes: P | (202.64, 21.0016, -31.9694) | driver +0x300 = max(P.y, data +0x70) |
+| mover velocity (mover vf16 0x350f0e0, excludePlatform = 1: (pos - prev - platform) / dt) | yes: V | (2.7376, -0.583113, 4.68596) | driver +0x388; +0x15c when data +0x92 != 0x3e |
+| `vel` argument | yes: V (Run passes V with y = 0, JumpLand passes V) | (2.7376, 0, 4.68596) | split along mover +0x60c into data +0x58 and +0x5c, +0x34 |
+| mover +0x60c up normal | yes: (0, 1, 0) | (0, 1, 0) at every recorded call | velocity split |
+| mover +0x680 last direction | only when \|V horizontal\| <= 0.01 | (0.504415, 0, 0.863461) | data +0x34 fallback |
+| mover +0x6dc ground gap | no with force = 1; else < -0.07 | -0.0833 | gate |
+| `force` | yes: 1 (skips the gate) | 0 | gate only |
+| `p` | null (the default request) | 0x1134e30 default, +0x98 = 2 | see the request table below |
+| hero gravity 0xf2fcf0(actor) | no (engine config) | 27 | data +0x60, +0x64 |
+| jump config 0xf3c610(actor, 0xb) +0x10 | no (engine config) | 8 | data +0x74 = min(hspeed / 8, 1) |
+| trackers 0xf2fcd0, 0xf2fcb0, 0xf2fcc0 | no (HeroTraversalTracker state) | 3, 0, 0 | data +0x97, +0x98, flag 8; driver +0x2e1 |
+| TM +0x7d4 stick magnitude (TM_UpdateInput 0x113d250) | no; read only with request +0x98 bit 5 | 1 | data +0x74 override |
+
+Request fields (`p`, 0xa0 bytes) that change the result: +0x99 bit 0 selects the dive type 0xc (type
+0xb otherwise); +0x98 bit 1 clear sets data flag 2 (driver +0x364 = 0: weapon path); +0x98 bits 3 and 4
+set driver +0x36e / +0x36f and so +0x36d (swing held since before the state, which blocks the reswing
+until the trigger is released); +0x64 > 1e-4 replaces the gravity; +0x68 (\|x\| >= 1e-4) replaces the
+jump gravity; +0x8c (some \|component\| > 0.01) replaces the direction; +0x58 low byte -> data +0x92.
+The walk-off request is the default: every one of these is zero, +0x98 = 2 and +0x58 = 0x3e.
+
+HeroStateFall transition data (0xb0 bytes) as TransitionFall builds it at a walk-off:
+
+| Data field | Value (fproc1 3176) | Source |
+|---|---|---|
+| +0x00 typeId, +0x04 size | global 0xb244f1c, 0xb0 | constructor 0x12d2720 |
+| +0x34 dir | (0.504437, 0, 0.863448) | Norm(V - up * (V . up)) via 0x12ded50 |
+| +0x58 vy | 0 (JumpLand 2903: -0.582973) | V . up |
+| +0x5c hspeed | 5.42704 | Len of the horizontal part |
+| +0x60 gravity, +0x64 jump gravity | 27, 27 | hero gravity |
+| +0x74 | 0.678379 | min(hspeed / cfg +0x10, 1) |
+| +0x70 minStartY | -1e30 | request +0x5c |
+| +0x91 type, +0x92 | 0xb, 0x3e | request +0x99 bit 0, +0x58 |
+| +0x94 flags | 0 | request +0x98 bits 1, 3, 4; tracker 0xf2fcc0 bit 3 |
+| +0x97, +0x98 | 3, 0 | trackers 0xf2fcd0, 0xf2fcb0 |
+| everything else | constructor defaults (+0x7c, +0x80, +0x88 = -1; +0x84 = 1e30; the rest 0) | 0x12dec80 |
+
+### What OnEnter copies from where
+
+Driver (0x3c0 bytes) after Fall OnEnter at a walk-off:
+
+| Driver field | Written by OnEnter | Walk-off value | Source |
+|---|---|---|---|
+| +0x24c gravity | yes | 27 | data +0x60 |
+| +0x250 jump gravity | yes | 27 | data +0x64 (data +0x60 when >= 10000) |
+| +0x25c vy | yes | 0 (JumpLand 2903: -0.582973) | data +0x58 |
+| +0x354 jump type | yes | 0xb | data +0x91 |
+| +0x358 | yes | 0x3e | data +0x92 |
+| +0x36d swing held | yes | 0 | data flags bit 5 or 6 (request +0x98 bit 3 or 4) |
+| +0x375 swing auto start | no | 0 before and after | set only by driver vf10 0x12e7c20 (0 for Jump and Fall; AirTrick2 0x12c3b60 sets 1) |
+| +0x2b4..+0x2d7 cached swing request | no | all zero before and after | vf10 zeroes it; entity config vf39 0x12eac20 fills it per frame |
+| +0x2d8, +0x2dc, +0x2e0 | no | 1e30, 0, 0 | vf10; vf39 |
+| +0x2e1 | yes | 0 (1 before, from vf10) | tracker 0xf2fcd0 in {4, 5} |
+| +0x300 start height | yes | 21.0016 | max(P.y, data +0x70) |
+| +0x144, +0x150 direction | yes | (0.504437, 0, 0.863448) | Norm(data +0x34), or actor forward when ~0 |
+| +0x248, +0x308, +0x2f0, +0x2f8, +0x380 | yes | 0.678379, 5.42704 (x4) | data +0x74, +0x5c |
+| +0x388 | yes | NaN (0 / 0) | max(+0x380 - \|mover velocity xz\|, 0) / data +0x78 |
+| +0x15c enter velocity, +0x363 | only when data +0x92 != 0x3e and !data +0xa9 | 0, 0 | mover velocity; 1 |
+| +0x3a8, +0x3a9 dive | yes | 0, 0 | type 0xc sets both to 1 |
+
+TM fields. TransitionFall and the OnEnters do not write any of these on a walk-off:
+
+| TM field | Walk-off value (fproc1 3176, 4174) | Writer / reader |
+|---|---|---|
+| +0x7a8 hero velocity | (2.7376, -0.583113, 4.68596) = mover velocity | read by the TransitionSwing rising gate; host writes V |
+| +0xa0 (double) | 0 | Fall OnEnter writes 0 on a dive entry (0x1136110); host writes 0 |
+| +0xb98 swing hold timer | 0 | TransitionSwing 0x1119d70 and TM vf0; host writes 0 |
+| +0x7c0 | 0 | negative blocks transitions; host writes 0 |
+| +0x7d4 stick magnitude | 1 | TM_UpdateInput; host writes the stick magnitude |
+| +0x802 | 0 | TM vf12 0x1102720 input bits (bit 5 swing held in assist mode); host writes 0 |
+| +0x803 | 0 | bit 0 blocks the swing start; a dive entry clears bit 2; host writes 0 |
+
+Derived only (a host never writes them): the whole transition data except `vel`, `force` and `p`; driver
++0x144/+0x150, +0x248, +0x250, +0x2e1, +0x2f0, +0x2f8, +0x300, +0x308, +0x380, +0x384, +0x388, +0x36d and
+the rest of the 0x3c0 bytes; camera manager +0x80/+0x84 (3, 2), +0x1258/+0x1263; HeroWeaponManager +0x744
+or `[cache+0xd8]` +0x878/+0x880; globals 0xb247100..0xb24710c (zeroed for type 0xb with +0x358 == 0x3e).
