@@ -1,0 +1,320 @@
+// Traversal state machine around swinging: swing start (TransitionSwing), swing exit priorities
+// (HeroStateSwingLocal::CheckTransitions), release (ComputeRelease -> TransitionSwingJump).
+// Structs use the in-memory layout of MSM2 v1.131.0.0 so recorded dumps load directly; only the fields the
+// port reads or writes are named. RVAs and meanings: docs/re/swing-state-machine.md, docs/re/swing-release.md.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::state {
+
+// ---- engine objects ---------------------------------------------------------------------------------
+
+// Actor clock fields (Component+0x10 -> actor). 0x28a5340: t = (gameTime - base) * scale + offset.
+struct ActorClock {  // actor+0x90
+  float scale;       // +0x90
+  uint8_t pad94[4];
+  double base;       // +0x98
+  double offset;     // +0xa0
+};
+static_assert(sizeof(ActorClock) == 0x18);
+
+// 0x28a5340 ActorTime(actor).
+double ActorTime(const ActorClock& c, double gameTime);
+// 0x3673d70 State::TimeInState: (float)(ActorTime - state+0xe0).
+float TimeInState(const ActorClock& c, double gameTime, double enterTime);
+
+// MoverStandard (cache+0xf8), fields read by vf16 0x350f0e0 GetVelocity and the swing landing check.
+struct MoverStandard {
+  uint8_t pad0[0x1b8];
+  float groundY;  // +0x1b8 the swing landing check requires groundY > hero y - 0.2
+  uint8_t pad1bc[0x2d4 - 0x1bc];
+  Vec3 pos;       // +0x2d4
+  uint8_t pad2e0[0x304 - 0x2e0];
+  Vec3 platDisp;  // +0x304 platform displacement this frame
+  uint8_t pad310[0x3c4 - 0x310];
+  Vec3 prevPos;   // +0x3c4
+  uint8_t pad3d0[0x44c - 0x3d0];
+  float dt;       // +0x44c
+  uint8_t pad450[0x6dc - 0x450];
+  float landProbe;  // +0x6dc the swing landing check requires > 0.01
+};
+static_assert(offsetof(MoverStandard, groundY) == 0x1b8 && offsetof(MoverStandard, platDisp) == 0x304 &&
+              offsetof(MoverStandard, prevPos) == 0x3c4 && offsetof(MoverStandard, dt) == 0x44c &&
+              offsetof(MoverStandard, landProbe) == 0x6dc && sizeof(MoverStandard) == 0x6e0);
+
+// 0x350f0e0 MoverStandard::GetVelocity(excludePlatform).
+Vec3 MoverVelocity(const MoverStandard& m, bool excludePlatform);
+
+// ---- config ------------------------------------------------------------------------------------------
+
+// SwingReleaseParamSet (reflection, 0x30).
+struct SwingReleaseParamSet {
+  uint8_t hdr[8];
+  float ExitAngle, FullAngleWidth;        // +0x08
+  float SwingSpeedMin, SwingSpeedMax;     // +0x10
+  float JumpBoostMin, JumpBoostMax, JumpBoostCap;  // +0x18
+  float VertFloorRelease, VertFloorJump;  // +0x24
+  uint8_t pad2c[4];
+};
+static_assert(sizeof(SwingReleaseParamSet) == 0x30 && offsetof(SwingReleaseParamSet, VertFloorJump) == 0x28);
+
+// SwingReleaseGravityPoint (reflection, 0x28).
+struct SwingReleaseGravityPoint {
+  uint8_t hdr[8];
+  float ExitAngle, SpeedSlow, SpeedFast;             // +0x08
+  float ReleaseGravitySlow, ReleaseGravityFast;      // +0x14
+  float JumpGravitySlow, JumpGravityFast;            // +0x1c
+  uint8_t pad24[4];
+};
+static_assert(sizeof(SwingReleaseGravityPoint) == 0x28 && offsetof(SwingReleaseGravityPoint, JumpGravityFast) == 0x20);
+
+// HeroTraversalTracker +0x578 SwingReleaseParameters (0x180).
+struct SwingReleaseParameters {
+  uint8_t hdr[0x10];
+  float ReleaseBoostXZ, ReleaseBoostAltMin, JumpBoostXZ;  // trk+0x588
+  float JumpBoostPitchLowMin, JumpBoostPitchLowMax;       // trk+0x594
+  float JumpBoostPitchHighMin, JumpBoostPitchHighMax;     // trk+0x59c
+  uint8_t pad2c[0x38 - 0x2c];
+  SwingReleaseParamSet ParamsFall, ParamsLow, ParamsMid, ParamsHigh;  // trk+0x5b0, 0x5e0, 0x610, 0x640
+  uint8_t padf8[0x100 - 0xf8];
+  SwingReleaseGravityPoint LowData, MidData, HighData;  // trk+0x678, 0x6a0, 0x6c8
+  float JumpLockoutTime;                                // trk+0x6f0
+  uint8_t pad17c[4];
+};
+static_assert(sizeof(SwingReleaseParameters) == 0x180 && offsetof(SwingReleaseParameters, ParamsFall) == 0x38 &&
+              offsetof(SwingReleaseParameters, LowData) == 0x100 &&
+              offsetof(SwingReleaseParameters, JumpLockoutTime) == 0x178);
+inline constexpr uint32_t kTrackerReleaseParams = 0x578;  // offset in HeroTraversalTracker
+
+// SwingJumpRedirectZone (reflection, 0x20).
+struct SwingJumpRedirectZone {
+  uint8_t hdr[8];
+  float LineAngleStart, LineAngleEnd;  // +0x08
+  float ExitAngleStart, ExitAngleEnd;  // +0x10
+  float ExitBias;                      // +0x18
+  uint8_t pad1c[4];
+};
+static_assert(sizeof(SwingJumpRedirectZone) == 0x20);
+
+// HeroSwingConfig (0x107dd00 GetHeroSwingConfig), fields read by ComputeRelease.
+struct HeroSwingConfig {
+  uint8_t pad0[0x128];
+  float ReleaseAngleLowStart, ReleaseAngleLowFinal;  // +0x128
+  uint8_t pad130[0x138 - 0x130];
+  float JumpFromFallHorzDamp, JumpFromFallHorzMin;   // +0x138
+  uint8_t pad140[0xbb0 - 0x140];
+  float RedirectSpeedSlow, RedirectSpeedFast, RedirectSpeedBias;  // +0xbb0
+  uint8_t padbbc[4];
+  int64_t RedirectZonesSlow;  // +0xbc0 array reference (0x3098730: absolute, or self-relative when negative)
+  uint32_t RedirectZonesSlowCount;
+  uint8_t padbcc[4];
+  int64_t RedirectZonesFast;  // +0xbd0
+  uint32_t RedirectZonesFastCount;
+  uint8_t padbdc[4];
+};
+static_assert(offsetof(HeroSwingConfig, JumpFromFallHorzMin) == 0x13c && offsetof(HeroSwingConfig, RedirectZonesSlow) == 0xbc0 &&
+              offsetof(HeroSwingConfig, RedirectZonesFastCount) == 0xbd8 && sizeof(HeroSwingConfig) == 0xbe0);
+
+// ---- HeroStateSwingLocal (driver, 0x730) ------------------------------------------------------------
+
+struct SwingLocal {
+  uint8_t pad0[0xe0];
+  double enterTime;  // +0xe0 State: actor time at OnEnter
+  uint8_t pade8[0x3d0 - 0xe8];
+  float apexCap;     // +0x3d0 world height the release apex may not exceed (1e30 = none)
+  uint8_t pad3d4[0x460 - 0x3d4];
+  float stickMag;    // +0x460 stick magnitude
+  uint8_t pad464[0x48c - 0x464];
+  uint32_t attachHandle;  // +0x48c handle of the object the line is attached to (0 = world)
+  uint8_t pad490[0x4f4 - 0x490];
+  float attachSpeed;  // +0x4f4 speed of the attach point
+  uint8_t pad4f8[0x544 - 0x4f8];
+  float releaseMinTime;  // +0x544 time in state before a release is taken
+  uint8_t pad548[0x598 - 0x548];
+  Vec3 vel;          // +0x598 swing velocity
+  uint8_t pad5a4[0x5b4 - 0x5a4];
+  float landVy;      // +0x5b4 vertical speed blended into the landing prediction
+  uint8_t pad5b8[0x5bc - 0x5b8];
+  Vec3 arcDir;       // +0x5bc arc-tangent direction
+  uint8_t pad5c8[0x604 - 0x5c8];
+  float releaseHorzBonus;  // +0x604 added to 1 in the release XZ boost limit
+  uint8_t pad608[0x60c - 0x608];
+  float releaseBlendOut;   // +0x60c
+  float releaseBlendIn;    // +0x610
+  uint8_t pad614[0x618 - 0x614];
+  float releaseAngle;      // +0x618 degrees, positive = moving up
+  uint8_t releaseAuto;     // +0x61c the release was a jump (CheckTransitions r12)
+  uint8_t releaseHigh;     // +0x61d set when the release used ParamsHigh
+  uint8_t releaseAlt;      // +0x61e picks SwingJump flags 0x2200 instead of 0x2000
+  uint8_t pad61f;
+  uint8_t lineCut;         // +0x620 the line was cut (forces release)
+  uint8_t pad621[3];
+  float releaseGravity;    // +0x624
+  Vec3 releaseVel;         // +0x628
+  uint8_t pad634[0x698 - 0x634];
+  int32_t mode;            // +0x698 0 downswing, 1 upswing, 2 loop, 3 past apex
+  uint8_t pad69c[0x6a4 - 0x69c];
+  uint8_t facingMode;      // +0x6a4 2..3: straight-down release, 3: no wall run, 4: flag in SwingJump data
+  uint8_t pad6a5[0x718 - 0x6a5];
+  uint8_t heldRelease;     // +0x718 release requested without the trigger (see CheckTransitions)
+  uint8_t forceAfter;      // +0x719 release forced after 0.25 s
+  uint8_t pad71a[0x71c - 0x71a];
+  float apexBonus;         // +0x71c extra apex height (no cap), scaled by Ramp(angle, 0, 30)
+  uint8_t pad720[0x72b - 0x720];
+  uint8_t highBonus;       // +0x72b with releaseHigh: +6 on the jump boost; wingsuit arg 0x14
+  uint8_t pad72c;
+  uint8_t forceExit;       // +0x72d
+  int8_t releaseDelay;     // +0x72e frames a trigger release is held back
+  uint8_t pad72f;
+};
+static_assert(sizeof(SwingLocal) == 0x730 && offsetof(SwingLocal, apexCap) == 0x3d0 &&
+              offsetof(SwingLocal, stickMag) == 0x460 && offsetof(SwingLocal, attachHandle) == 0x48c &&
+              offsetof(SwingLocal, attachSpeed) == 0x4f4 && offsetof(SwingLocal, releaseMinTime) == 0x544 &&
+              offsetof(SwingLocal, vel) == 0x598 && offsetof(SwingLocal, landVy) == 0x5b4 &&
+              offsetof(SwingLocal, arcDir) == 0x5bc && offsetof(SwingLocal, releaseHorzBonus) == 0x604 &&
+              offsetof(SwingLocal, releaseBlendOut) == 0x60c && offsetof(SwingLocal, releaseAngle) == 0x618 &&
+              offsetof(SwingLocal, releaseAuto) == 0x61c && offsetof(SwingLocal, releaseHigh) == 0x61d &&
+              offsetof(SwingLocal, lineCut) == 0x620 && offsetof(SwingLocal, releaseGravity) == 0x624 &&
+              offsetof(SwingLocal, releaseVel) == 0x628 && offsetof(SwingLocal, mode) == 0x698 &&
+              offsetof(SwingLocal, facingMode) == 0x6a4 && offsetof(SwingLocal, heldRelease) == 0x718 &&
+              offsetof(SwingLocal, apexBonus) == 0x71c && offsetof(SwingLocal, highBonus) == 0x72b &&
+              offsetof(SwingLocal, forceExit) == 0x72d && offsetof(SwingLocal, releaseDelay) == 0x72e);
+
+// HeroTransitionManager (vtable 0x542ebe0, 0xbc0 bytes): the bytes the swing driver reads directly.
+struct TransitionManager {
+  uint8_t pad0[0x7c0];
+  int32_t f7c0;      // +0x7c0 negative: forces the swing exit (bl = 1)
+  uint8_t pad7c4[0x800 - 0x7c4];
+  uint8_t f800;      // +0x800 bit 0: 0x1138820
+  uint8_t pad801;
+  uint8_t f802;      // +0x802 bit 5: 0x1138d20
+  uint8_t pad803[0xbc0 - 0x803];
+};
+static_assert(offsetof(TransitionManager, f7c0) == 0x7c0 && offsetof(TransitionManager, f802) == 0x802 &&
+              sizeof(TransitionManager) == 0xbc0);
+
+// 0x307ec20: xorshift128 over the four words at image 0xc149df8.
+uint32_t Xorshift128(uint32_t s[4]);
+
+// ---- ComputeRelease 0x1338830 -----------------------------------------------------------------------
+
+// Values ComputeRelease obtains through other objects.
+struct ReleaseWorld {
+  Vec3 moverVel;          // MoverStandard::GetVelocity(excludePlatform = true)
+  float timeInState;      // State::TimeInState(this)
+  Vec3 position;          // actor transform translation (0x29ba760)
+  float heroGravity;      // 0xf2fcf0: HeroTraversalTracker component +0x158 (22 without the component)
+  const float* jumpBoostPerk;  // SwingJumpBoostPerk data +8 (0x1596290), nullptr without the perk
+  bool redirectEnabled;   // global byte 0x99e81e8
+  const SwingJumpRedirectZone* zonesSlow;  // HeroSwingConfig RedirectZonesSlow resolved (count in config)
+  const SwingJumpRedirectZone* zonesFast;
+};
+
+struct Release {
+  Vec3 vel;
+  float gravity;      // release gravity (-> TransitionSwingJump data +0x18)
+  float jumpGravity;  // hero gravity (-> data +0x1c)
+};
+
+// 0x1337be0: exit angle for a line angle from the first zone containing it; the angle itself if none.
+float EvalRedirect(float lineAngle, const SwingJumpRedirectZone* zones, uint32_t count);
+
+// 0x1338830. autoRelease: CheckTransitions arc == 1; lineBroken; requested: arc == 2. Writes
+// releaseAngle, releaseHigh, releaseBlendOut, releaseBlendIn of `s`.
+Release ComputeRelease(SwingLocal& s, const HeroSwingConfig& tun, const SwingReleaseParameters& trk,
+                       const ReleaseWorld& w, bool autoRelease, bool lineBroken, bool requested);
+
+// ---- HeroStateSwingLocal::CheckTransitions 0x1330070 ------------------------------------------------
+
+// Fields the swing driver writes into the TransitionSwingJump data (constructor 0xf3b840).
+struct SwingJumpData {
+  uint32_t anim;       // +0x00 release animation (0x1338120, or 0xaa782917 for the straight-down release)
+  float gravity;       // +0x18
+  float jumpGravity;   // +0x1c
+  bool facingMode4;    // +0x3d
+};
+
+// HeroState_RequestTransition 0x119fac0 targets used by the swing driver (ClassInfo addresses).
+enum class LandState : uint32_t { JumpLandIdle = 0xb250bc0, JumpLand = 0xb246af0 };
+// Fields written into the landing request data (constructor 0x1365e90 for JumpLandIdle, 0x12e5f60 for JumpLand).
+struct LandIdleData {
+  float vy;          // +0x40 driver vel.y
+  float f44;         // +0x44 30.0
+  uint32_t hash;     // +0x48 0x1fc77309
+  uint32_t flags;    // +0x4c 0x1010011
+  uint16_t f50;      // +0x50 0x100
+  uint8_t f33;       // +0x33 0x1138820(tm) + 1
+};
+struct LandData {
+  float f4c, f50, f54;  // +0x4c 40, +0x50 -40, +0x54 40
+  uint8_t f58;          // +0x58 0x11
+  uint8_t f45;          // +0x45 1
+};
+
+// Everything CheckTransitions obtains from other systems. Transitions return true when the target state
+// accepted (the driver then returns 1). Comments: the MSM2 call and its arguments.
+struct SwingExitEnv {
+  // 0x29e1050 + 0x29de7d0: analog value of input hash 0xcd07a28 on [HeroPointerCache+0xa0]+0x50;
+  // false when the input object or binding is absent.
+  virtual bool SwingTrigger(float* value) = 0;
+  virtual bool AssistMode() = 0;               // 0x1138d30: game setting 0x59 == 1
+  virtual bool HandleAlive(uint32_t h) = 0;    // 0x28a8970(&h) != null
+  virtual bool ColliderLine() = 0;             // 0x1468470(SwingCollider driver+0x140)
+  virtual int AutoRelease() = 0;               // 0x1339930(driver): 0 none, 1 jump release, 2 release
+  virtual bool WallHit(uint8_t hit[0x40]) = 0;  // 0x1466b70(SwingCollider, hit)
+  virtual uint64_t DashTarget() = 0;           // 0x28a8970(0x1048510(cache+0x128 obj, &tmp, 0x16, 0)) or 0
+  virtual bool DashButton() = 0;               // 0x1056910(cache+0x68, 0x775e96e1, 1)
+  virtual bool LandingEnabled() = 0;           // 0xf30f70(trk)
+  virtual float LandingLead() = 0;             // 0x12effa0: global float at image 0xb24710c
+  virtual void LandingPredict(float t, float vy) = 0;  // 0xf2f010(trk, t, vy)
+  virtual bool LandingIdle(float t, float vy) = 0;     // 0xf37b80(trk, t, vy)
+  virtual bool RequestLandIdle(const LandIdleData& d) = 0;  // 0x119fac0(driver, JumpLandIdle, data)
+  virtual bool RequestLand(const LandData& d) = 0;          // 0x119fac0(driver, JumpLand, data)
+  // HeroStateSwing processor (component lookup 0x29bd860/0x29bea20 with ClassInfo 0xb24b740) bytes +0x2e1, +0x2e2.
+  virtual void ProcessorFlags(uint8_t* f2e1, uint8_t* f2e2) = 0;
+  virtual ReleaseWorld ReleaseInputs() = 0;    // what ComputeRelease reads (called before each ComputeRelease)
+  virtual const HeroSwingConfig& SwingConfig() = 0;              // 0x107dd00
+  virtual const SwingReleaseParameters& ReleaseParams() = 0;     // trk+0x578
+  // 0x1338120(driver, auto, lineBroken, &releaseVel, releaseGravity): release animation id.
+  virtual uint32_t ReleaseAnim(bool autoRelease, bool lineBroken, const Vec3& vel, float gravity) = 0;
+  virtual uint32_t Random() = 0;               // 0x307ec20
+  virtual float HeroGravity() = 0;             // 0xf2fcf0(actor)
+  virtual float ProcessorF210() = 0;           // 0x119f3f0(driver)+0x210
+  virtual float TimeInState() = 0;             // 0x3673d70(driver)
+  virtual Vec3 Position() = 0;                 // 0x29ba760(driver): actor transform translation
+  virtual const MoverStandard& Mover() = 0;    // HeroPointerCache+0xf8
+
+  // HeroTransitionManager slots, in the order the driver tries them.
+  virtual bool WallRun() = 0;                  // +0x5c8 (0x100, 0, 0, 0.0f)
+  virtual bool WallVault() = 0;                // +0x4a0 (1, 1, 0)
+  virtual bool LedgeCrest(bool arg) = 0;       // +0x408
+  virtual bool WallGrasp(const Vec3* vel, const uint8_t hit[0x40]) = 0;  // +0x670
+  virtual bool AirDash(uint64_t target) = 0;   // +0x120
+  virtual bool Pickup() = 0;                   // +0x758 (1)
+  virtual bool ZipToGround() = 0;              // +0x458 (0)
+  virtual bool Tm438() = 0;                    // +0x438 (0)
+  virtual bool Tm448() = 0;                    // +0x448 (0)
+  virtual bool WebZip() = 0;                   // +0x3d8 (0)
+  virtual bool WebZipEarly() = 0;              // +0x3e0 (0, 0, 0)
+  virtual bool Swim() = 0;                     // +0x700 (0x7855324c, 0, 0)
+  virtual bool SwingJump(const Vec3* vel, const SwingJumpData& d, uint32_t flags) = 0;  // +0x3c0 (vel, data, 0xff, flags)
+  virtual bool ChaseZip(const Vec3* vel, float gravity) = 0;  // +0x258
+  virtual bool WebYank() = 0;                  // +0x270
+  virtual bool WebLineFire() = 0;              // +0x260 (0, 1)
+  virtual bool WingsuitGlide(uint32_t arg) = 0;  // +0x468 (arg, 0, 0, 0)
+  virtual bool SwingCorner() = 0;              // +0x3c8 (1, 0)
+  virtual bool Tm1c0() = 0;                    // +0x1c0
+  virtual bool Tm1f8() = 0;                    // +0x1f8
+  virtual bool PointLaunch(uint32_t id) = 0;   // +0x400 (0, id)
+  virtual bool Tm450() = 0;                    // +0x450 (0, 0, 0)
+  virtual bool Tm490() = 0;                    // +0x490 (0, 0, 0, 1, 0, 0)
+  virtual bool Jump() = 0;                     // +0xe0 (0.2f, 0, 0, 0, 0, 0, -1.0f, -1)
+};
+
+// 0x1330070. Returns true when a transition was taken.
+bool SwingCheckTransitions(SwingLocal& s, const TransitionManager& tm, SwingExitEnv& env);
+
+}  // namespace msm2::state
