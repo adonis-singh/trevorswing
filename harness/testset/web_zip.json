@@ -1,0 +1,10 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/testset/web_zip.pad",
+  "hero": "miles",
+  "expect_states": [
+    "HeroStateWebZip",
+    "HeroStateSwing"
+  ],
+  "covers": "Miles: repeated web zips in the air between short swings."
+}

@@ -1,0 +1,10 @@
+{
+  "save": "miles_street",
+  "pad": "harness/pads/testset/low_swings.pad",
+  "hero": "miles",
+  "expect_states": [
+    "HeroStateSwing",
+    "HeroStateFall"
+  ],
+  "covers": "Miles: swings started from street level, released and regrabbed near the ground without swing jumps."
+}

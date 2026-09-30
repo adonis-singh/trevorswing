@@ -1,0 +1,11 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/peter_zip_wings.pad",
+  "hero": "peter",
+  "expect_states": [
+    "HeroStateSwing",
+    "HeroStateWebZip",
+    "HeroStateWingsuitGlide"
+  ],
+  "covers": "Peter: swings, web zips, web wings glides and dives."
+}

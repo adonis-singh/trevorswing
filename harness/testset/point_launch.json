@@ -1,0 +1,10 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/testset/point_launch.pad",
+  "hero": "miles",
+  "expect_states": [
+    "HeroStateZipToPointLaunch",
+    "HeroStateSwing"
+  ],
+  "covers": "Miles: zip to point (LT+RT) and point launch (A at the point) in several directions, with swings."
+}

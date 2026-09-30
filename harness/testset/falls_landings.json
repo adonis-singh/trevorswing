@@ -1,0 +1,10 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/testset/falls_landings.pad",
+  "hero": "miles",
+  "expect_states": [
+    "HeroStateFall",
+    "HeroStateJumpLand"
+  ],
+  "covers": "Miles: runs and jumps off roofs without swinging, falls onto lower roofs and streets, dives, lands."
+}
