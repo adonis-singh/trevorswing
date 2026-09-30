@@ -40,9 +40,12 @@ def clock_sync(ctl, n=9):
     return best
 
 
-def offset_ns(syncs):
-    """mono_ns - qpc*100, averaged over the sync samples."""
-    return sum(m - q * 100 for m, q, _ in syncs) / len(syncs)
+def mono_to_qpc(syncs):
+    """CLOCK_MONOTONIC ns -> QPC, linear through the sync samples taken before and after the recording
+    (the two clocks drift by ~15 ppm: 0.85 ms over 58 s in dev/high_swings)."""
+    (m0, q0, _), (m1, q1, _) = syncs[0], syncs[-1]
+    rate = (q1 - q0) / (m1 - m0)
+    return lambda m: q0 + (m - m0) * rate
 
 
 def video_frames(sdir):
@@ -56,13 +59,13 @@ def build_map(sdir, latency_ms):
     import bisect
     sdir = Path(sdir)
     meta = json.loads((sdir / "session.json").read_text())
-    off = offset_ns(meta["video"]["clock_sync"])
+    to_qpc = mono_to_qpc(meta["video"]["clock_sync"])
     frames = recording.scan(sdir)["frames"]
     qpcs = [q for _, q in frames]
     lat = (latency_ms - 8.3) * 1e4
     out = []
     for v, mono in video_frames(sdir):
-        cq = round((mono - off) / 100)
+        cq = round(to_qpc(mono))
         k = bisect.bisect_right(qpcs, cq - lat) - 1
         inside = 0 <= k and cq - lat <= qpcs[-1] + 17e4
         out.append((v, cq, frames[k][0] if inside else None))
@@ -105,7 +108,7 @@ def calibrate(sdir):
     import numpy as np
     sdir = Path(sdir)
     meta = json.loads((sdir / "session.json").read_text())
-    off = offset_ns(meta["video"]["clock_sync"])
+    to_qpc = mono_to_qpc(meta["video"]["clock_sync"])
     pad = Path(__file__).resolve().parent.parent / meta["pad"]
     lines = [l.split() for l in pad.read_text().splitlines() if l.strip() and not l.startswith("#")]
     k = 0
@@ -117,16 +120,16 @@ def calibrate(sdir):
         raise ValueError("pad script has no camera turn")
     turn_frame = meta["script_start_frame"] + k
     fq = dict(recording.scan(sdir)["frames"])
-    t_turn = fq[turn_frame] * 100 + off
-    vf = video_frames(sdir)
+    t_turn = fq[turn_frame]
+    vq = [to_qpc(m) for _, m in video_frames(sdir)]
     g = decode_gray(sdir / "video.mp4").astype(np.int16)
-    assert len(g) == len(vf), f"{len(g)} decoded frames vs {len(vf)} timestamps"
+    assert len(g) == len(vq), f"{len(g)} decoded frames vs {len(vq)} timestamps"
     diff = np.abs(np.diff(g, axis=0)).mean(axis=(1, 2))  # diff[i]: frame i+1 vs i
-    before = [i for i, (_, m) in enumerate(vf[1:]) if t_turn - 400e6 < m < t_turn]
+    before = [i for i, q in enumerate(vq[1:]) if t_turn - 4e6 < q < t_turn]
     base = np.median(diff[before])
-    after = [i for i, (_, m) in enumerate(vf[1:]) if t_turn <= m < t_turn + 300e6]
+    after = [i for i, q in enumerate(vq[1:]) if t_turn <= q < t_turn + 3e6]
     onset = next(i for i in after if diff[i] > max(4 * base, base + 2))
-    lat = (vf[onset + 1][1] - t_turn) / 1e6
+    lat = (vq[onset + 1] - t_turn) / 1e4
     print(f"{sdir.name}: turn at script frame {k}, idle diff {base:.2f}, onset video frame {onset + 1} "
           f"(diff {diff[onset]:.2f}), latency {lat:.1f} ms")
     return lat

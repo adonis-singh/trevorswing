@@ -462,6 +462,9 @@ def _record(session, save, pad, specs, stall, hero, video, shot_every):
                        check=True)
         (out / "video.mkv").unlink()
         nv = len(V.video_frames(out))
+        packets = int(sh("ffprobe", "-v", "error", "-count_packets", "-select_streams", "v", "-show_entries",
+                         "stream=nb_read_packets", "-of", "csv=p=0", str(out / "video.mp4")))
+        assert packets == nv, f"video.mp4 has {packets} frames, {nv} timestamps"
         span = (V.video_frames(out)[-1][1] - V.video_frames(out)[0][1]) / 1e9
         meta["video"] = {"clock_sync": syncs, "frames": nv, "fps": round((nv - 1) / span, 2),
                          "bytes": (out / "video.mp4").stat().st_size}

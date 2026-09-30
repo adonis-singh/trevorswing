@@ -48,7 +48,7 @@ def main():
     Gst.init(None)
     serial = node_serial(pid)
     pipe = Gst.parse_launch(
-        f"pipewiresrc name=src target-object={serial} ! video/x-raw,format=BGRx ! "
+        f"pipewiresrc name=src target-object={serial} do-timestamp=true ! video/x-raw,format=BGRx ! "
         f"videoconvert n-threads=4 ! videoscale ! video/x-raw,width={W},height={H},format=NV12 ! "
         f"nvh264enc bitrate={KBPS} ! h264parse ! matroskamux ! filesink location={out}")
     f = open(csv, "w")
