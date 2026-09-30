@@ -65,7 +65,10 @@ struct RecordedEnv final : SwingUpdateEnv {
     return w;
   }
   void ColliderUpdate(float) override {
-    if (auto k = take("fn_14686c0")) copy_post(k, "col", 0x140, 0x250);
+    if (auto k = take("fn_14686c0")) {
+      copy_post(k, "col", 0x140, 0x250);
+      copy_post(k, "wp", 0x390, 8);
+    }
   }
   void AttachTransform() override {
     if (auto k = take("fn_1339720")) copy_post(k, "drv", 0x490, 0x64);

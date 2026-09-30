@@ -74,7 +74,8 @@ hook HeroStateSwingLocal_Update 133bf70
   pre  clock  img+0xc10e6e0 0x30
   post drv    @rcx 0x730
 # Update callees: arc angle output (6th argument), release windows (HeroSwingConfig +0xba8 list, 0x18-byte
-# elements), collider update, attach transform, platform yaw, update message.
+# elements), collider update, attach transform, platform yaw, update message. `wp` on the collider hooks is
+# collider +0x250..+0x257 (wall plant rays pending, driver +0x390), past the 0x250-byte `col` dumps.
 hook Swing_ArcAngles 132a410
   pre  regs
   pre  a      rcx 12
@@ -87,6 +88,7 @@ hook fn_1f945f0 1f945f0
 hook fn_14686c0 14686c0
   pre  regs
   post col    @rcx 0x250
+  post wp     @rcx+0x250 8
 hook fn_1339720 1339720
   pre  regs
   post drv    @rcx 0x730
@@ -173,11 +175,13 @@ hook fn_1468470 1468470
   pre  regs
   post regs
   post col    @rcx 0x250
+  post wp     @rcx+0x250 8
 hook fn_1466b70 1466b70
   pre  regs
   post regs
   post hit    @rdx 0x40
   post col    @rcx 0x250
+  post wp     @rcx+0x250 8
 hook fn_1339930 1339930
   pre  regs
   post regs

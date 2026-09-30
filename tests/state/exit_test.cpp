@@ -100,6 +100,8 @@ struct RecordedEnv final : SwingExitEnv {
   void collider(const st::Node* k) {
     auto d = k->post_dump("col");
     std::memcpy((uint8_t*)&s + 0x140, d.data(), d.size());
+    auto w = k->post_dump("wp");
+    std::memcpy((uint8_t*)&s + 0x390, w.data(), w.size());
   }
   bool ColliderLine() override {
     auto k = take("fn_1468470");
