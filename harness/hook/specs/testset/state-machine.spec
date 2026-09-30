@@ -959,3 +959,445 @@ hook fd_3533c10 3533c10
   callers 12f08d0-12f0ef1
   pre  p      r8 12
   post out    @rdx 12
+# HeroStateFall processor (port-state-fproc; tests/state/fall_proc_test.cpp): per-frame 0x12df410 (Jump/Fall
+# batch A) and 0x12df970 (Fall batch B), the processor virtuals they call, OnEnter 0x12d1540 (with
+# HeroStateJump_OnEnter 0x12db620) and OnExit 0x12d1740 (with 0x12dc930). Processor 0x4e8 bytes, mover
+# [cache+0xf8] up to +0x77c. `ret` keeps only calls made directly by the ported functions (callers
+# 12d1540-12d2d80 and 12db620-12dfcb0). Component home slots in [actor+0x80] (1024 slots of 16 bytes):
+# ClassInfo 0xb215ce0 -> +0x1ce0, 0xb1f3cd0 -> +0xcd0, 0xc0db720 (sound source) -> +0x3720; OnEnter/OnExit
+# dump the whole table. Globals 0xb245df8 (f32), 0xb245dfc/0xb245dfd (bytes) are read and written by vf31.
+hook HeroStateJump_UpdateA 12df410
+  pre  regs
+  pre  proc   rcx 0x4e8
+  pre  actor  [rcx+0x10] 0xb0
+  pre  xform  [[rcx+0x10]] 0x80
+  pre  clock  img+0xc10e6e0 0x30
+  pre  mover  [[rcx+0xf0]+0xf8] 0x780
+  pre  trkp   [rcx+0xf0]+0x250 8
+  pre  trk76c [[rcx+0xf0]+0x250]+0x76c 4
+  pre  g5df8  img+0xb245df8 8
+  pre  c320   [rcx+0xf0]+0x320 8
+  pre  sslot  [[rcx+0x10]+0x80]+0x3720 0x40
+  pre  c60vt  [[[rcx+0xf0]+0x60]]+0x70 8
+  post proc   @rcx 0x4e8
+  post mover  [[@rcx+0xf0]+0xf8] 0x780
+  post g5df8  img+0xb245df8 8
+hook HeroStateFall_UpdateB 12df970
+  pre  regs
+  pre  proc   rcx 0x4e8
+  pre  xform  [[rcx+0x10]] 0x80
+  post proc   @rcx 0x4e8
+hook HeroStateFall_vf29 12d18a0
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateFall_vf30 12d2280
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateJump_vf31 12dd330
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateJump_vf33 12dda00
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateJump_vf34 12ddc80
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateJump_vf35 12dddb0
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateJumpBase_vf21 12dfbc0
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateJump_vf47 12de780
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook FallProc_AnimSelect 12d2a70
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook FallProc_Lean 12d28f0
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateFall_OnEnter 12d1540
+  pre  regs
+  pre  proc   rcx 0x4e8
+  pre  data   rdx 0x100
+  pre  actor  [rcx+0x10] 0xb0
+  pre  xform  [[rcx+0x10]] 0x80
+  pre  clock  img+0xc10e6e0 0x30
+  pre  mover  [[rcx+0xf0]+0xf8] 0x780
+  pre  trkp   [rcx+0xf0]+0x250 8
+  pre  trk1c  [[rcx+0xf0]+0x250]+0x1c 4
+  pre  ctab   [[rcx+0x10]+0x80] 0x4000
+  pre  comp1c [[[rcx+0x10]+0x80]+0x1ce8]+0x1c 4
+  pre  vtbl   [[img+0x9e9ba70]+0x20]+0x88 0x100
+  pre  g5df8  img+0xb245df8 8
+  pre  g74    [[rcx+0xf0]+0x50]+0x74 4
+  pre  c2d8   [[rcx+0xf0]+0x2d8]+0x240 4
+  pre  c1d8   [rcx+0xf0]+0x1d8 8
+  pre  d0vt   [[[rcx+0xf0]+0xd0]]+0xc8 0x18
+  post proc   @rcx 0x4e8
+  post mover  [[@rcx+0xf0]+0xf8] 0x780
+  post g74    [[@rcx+0xf0]+0x50]+0x74 4
+  post c2d8   [[@rcx+0xf0]+0x2d8]+0x240 4
+hook HeroStateJump_OnEnter 12db620
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+hook HeroStateFall_OnExit 12d1740
+  pre  regs
+  pre  proc   rcx 0x4e8
+  pre  next   rdx 0xf0
+  pre  ndata  r8 0xa0
+  pre  actor  [rcx+0x10] 0xb0
+  pre  clock  img+0xc10e6e0 0x30
+  pre  mover  [[rcx+0xf0]+0xf8] 0x780
+  pre  ctab   [[rcx+0x10]+0x80] 0x4000
+  pre  g74    [[rcx+0xf0]+0x50]+0x74 4
+  pre  a8vt   [[[rcx+0xf0]+0xa8]]+0x58 8
+  post proc   @rcx 0x4e8
+  post mover  [[@rcx+0xf0]+0xf8] 0x780
+  post g74    [[@rcx+0xf0]+0x50]+0x74 4
+hook HeroStateJump_OnExit 12dc930
+  pre  regs
+  pre  proc   rcx 0x4e8
+  post proc   @rcx 0x4e8
+# Engine callees of the functions above.
+hook fn_1455380 1455380
+  callers 12df410-12df966
+  pre  ret    rsp 8
+  pre  regs
+  pre  stk    rsp+0x20 0x30
+  pre  p      r8 12
+  pre  v      r9 12
+  post proc   @rdx-0x108 0x4e8
+  post mover  [[@rdx-0x108+0xf0]+0xf8] 0x780
+hook fn_1456130 1456130
+  callers 12db620-12dc5df
+  pre  ret    rsp 8
+  pre  regs
+  post proc   @rcx-0x108 0x4e8
+hook anim_instance 28b6720
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  post inst   rax 0x20
+hook anim_request 28c7080
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  pre  stk    rsp+0x28 16
+  post out    @rdx 4
+hook anim_ltime 28cc750
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook anim_ldur 28cc330
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook anim_nearend 28cb900
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook anim_setvar 28cebc0
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook anim_getvar 28d2a10
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post val    @rdx 8
+hook anim_setvari 28ce990
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook anim_setrate 28ce590
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook anim_restart 28cb150
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook anim_iflag 28db0d0
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook anim_iflag2 28daca0
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook anim_webline 0aac7a0
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+  post line   @rdx 4
+hook fn_28ce660 28ce660
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+hook fn_28ce180 28ce180
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post out    @rdx 4
+hook fn_28cc150 28cc150
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_28ceaf0 28ceaf0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_28f3b50 28f3b50
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+hook fn_28d7b40 28d7b40
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+hook fn_28cc1a0 28cc1a0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+  post e      rax 0x20
+hook fn_28cae60 28cae60
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_3257000 3257000
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_3256bd0 3256bd0
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+  post out    @r9 12
+hook fn_3256ed0 3256ed0
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_3256630 3256630
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  pre  stk    rsp+0x20 8
+  pre  ent    r8 0x404
+hook fn_3256e90 3256e90
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_3256da0 3256da0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+  post val    rax 0x10
+hook fn_20ed710 20ed710
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  ev     rcx 0x170
+hook fn_39a2bd0 39a2bd0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  ev     rcx 0x170
+hook fn_20ed2f0 20ed2f0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  ev     rcx 0x170
+hook fn_2a3eea0 2a3eea0
+  callers 12d1540-12d2d80 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  pre  stk    rsp+0x20 0x48
+  post regs
+hook fn_1454230 1454230
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_1135ff0 1135ff0
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_faa920 faa920
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_f2fcd0 f2fcd0
+  pre  ret    rsp 8
+hook fn_f2fcb0 f2fcb0
+  pre  ret    rsp 8
+hook fn_f2fcc0 f2fcc0
+  pre  ret    rsp 8
+hook fn_f30f70 f30f70
+  pre  ret    rsp 8
+hook fn_f37b80 f37b80
+  pre  ret    rsp 8
+hook zip_trk_329f0 f329f0
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+hook fn_f2fda0 f2fda0
+  callers 12d1540-12d2d80
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_2d38870 2d38870
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  pre  stk    rsp+0x20 0x18
+hook fn_2d38590 2d38590
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  pre  stk    rsp+0x20 0x10
+hook fn_b9ff30 b9ff30
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_35139d0 35139d0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_3533ce0 3533ce0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_3533ae0 3533ae0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  pre  p      r8 12
+  pre  d      r9 12
+  post out    @rdx 12
+hook fn_10ebbc0 10ebbc0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_10ebec0 10ebec0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_ab5290 ab5290
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_f3c960 f3c960
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_f3c920 f3c920
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_10b5220 10b5220
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_1133f70 1133f70
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_1133b70 1133b70
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_29b9ef0 29b9ef0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  pre  desc   rdx 0x30
+  post proc   @rcx 0x4e8
+hook fn_28a42c0 28a42c0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_12deef0 12deef0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post proc   @rcx 0x4e8
+hook fn_12de090 12de090
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post proc   @rcx 0x4e8
+hook fn_12de550 12de550
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post proc   @rcx 0x4e8
+hook GetHeroTraversalConfig 107e070
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+  post c1e28  rax+0x1e28 0x10
+hook fn_3093c20 3093c20
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_29d8a00 29d8a00
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_29d8ab0 29d8ab0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_3674a80 3674a80
+  callers 12dfb20-12dfb58
+  pre  ret    rsp 8
+  pre  regs
+  post proc   @rcx 0x4e8
+hook fn_29ba530 29ba530
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_29ba570 29ba570
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_10b4640 10b4640
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
+hook fn_105c6b0 105c6b0
+  callers 12db620-12dfcb0
+  pre  ret    rsp 8
+  pre  regs
