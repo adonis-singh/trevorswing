@@ -19,14 +19,22 @@
   never used in free-roam recordings, the query always returns the fallback entry +0x14a30), the zip point
   curve 0x310f440 and the perch-entity lookup of the fan (interfaces; 0 recorded occurrences), the vf+0xb0
   entity dispatch 0x13954d0 (+0x2fc never set).
-- In progress: `port-zip-8` (zip_wall.pad, first recording with the zip.spec caller filters) and `port-zip-9`
-  (zip_fan.pad, sideways air zips for the fan probes 0x1396d00) are queued via record_when_free.sh (logs
-  `data/scratch/port-zip/rec8.log`, `rec9.log`). Then: `runall.sh` and `zip_td` on each (ts files `ts8.txt`,
-  `ts9.txt`); check that check counts per call match port-zip-7 (the filters only drop calls the tests skip),
-  zip_probes "with the fan" > 0 on port-zip-9, and whether zip_cfg_390 (ground config) is called.
+- In progress: `port-zip-8` (zip_wall.pad with the filtered spec: wall zips +0x246, slingshots, slow ground
+  zips) is queued via record_when_free.sh (log `data/scratch/port-zip/rec8.log`). Then `runall.sh` and `zip_td`
+  on `ts8.txt`; check whether zip_cfg_390 (ground config) is called and the aim/fan +0x246 counts.
+- Dev session lists: `data/scratch/port-zip/ts{3,5,7,9,10}.txt`. port-zip-10 (zip_fan.pad) is the reference for
+  the fan probes and the ledge crest request; port-zip-9 predates the ledge crest hooks (zip_check stops there).
 - Caller filters (harness `callers`): on the zip_cq_* collision hooks, cam_matrix, stick_world_dir, the
   CheckTransitions world calls, SSM_RequestState and the camera mode hooks. Merged with specs that hook the
   same function unfiltered, the merged hook records every call (harness/hook/README.md).
+
+## 2026-09-30 23:30 — port-zip-10: ledge crest request verified
+
+- `port-zip-10` (zip_fan.pad, 57 MB, 23 zips), all 0 mismatches: zip_ct 4923 (346 calls, 12 AutoLaunchSling, 22
+  swing-jump requests, 1 ledge crest request with its td compared byte for byte); zip_probes 74834 (334 of 346
+  with the fan, 6 steered); zip_p_enter 598; zip_d_enter 345; zip_check 690; zip_effects 46; zip_exitvel 176;
+  zip_setup 322; zip_duration 23; zip_motion 6228; zip_aim 9201; zip_fan 294494; zip_fallback 97673; zip_td 90.
+- Negative control: 0.45 -> next float in LedgeCrestTD gives 1 mismatch (td byte +0x48).
 
 ## 2026-09-30 23:15 — Caller filters, fan probes reached, ledge crest request, sling oracle
 
