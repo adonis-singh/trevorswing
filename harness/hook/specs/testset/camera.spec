@@ -109,6 +109,19 @@ hook mover_upd_b 33454b0
   pre  regs
   pre  mv rcx 0x3d8
   post mv @rcx 0x3d8
+# FollowController (HeroCameraManager+0x3a8): update 0xf7ee30(ctrl, dt xmm1, r8b, r9b), block blend 0xf7e8c0
+# (ctrl, dt, r8b) and the output to the camera 0xf7be60 (lens FOV, mover offsets 0x3346f00 / pivot 0x3346ea0,
+# 0x9bd8a0). 13-float camera blocks at ctrl+0x38/+0x6c/+0xa0/+0xd4/+0x108/+0x170...
+hook fc_update f7ee30
+  pre  regs
+  pre  ctrl rcx 0xed0
+  post ctrl @rcx 0xed0
+hook fc_blend f7e8c0
+  pre  regs
+  pre  ctrl rcx 0xed0
+  post ctrl @rcx 0xed0
+hook fc_out f7be60
+  pre  ctrl rcx 0xed0
 # Concrete FollowCameraMover vf 0x68 0x9999c0 (0x99ab50 up change, 0x3345320, camera FOV) and vf 0x70 0x999a50
 # (0x33454b0, snapped matrix adjust). cam = camera transform object [[mv+0x10]]: matrix at +0, scale at +0x70.
 hook mover_frame_a 9999c0
