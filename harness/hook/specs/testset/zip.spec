@@ -125,7 +125,7 @@ hook stick_world_dir 144e060
   post dir   @rcx 12
   post mag   @r8 4
   post ang   @r9 4
-# Web-zip fallback target from the fan results (targeting). Replayed with zip_queries.spec.
+# Web-zip fallback target from the fan results (targeting); its queries are the zip_cq_* hooks below.
 hook zip_fallback 114e8b0
   pre  regs
   pre  tgt    rcx+0x40 0x2c0
@@ -144,3 +144,26 @@ hook zip_cone 146c570
 # Hero's perch entity ([[actor+0x48]+0x2f8]) has the zip point component (targeting) -> bool.
 hook zip_zc 114f680
   post regs
+# Collision queries issued and read by the web-zip fan and fallback (~1.6 M calls, ~300 MB per session;
+# the hooked functions have many other callers). Matched to the targeting calls by record order.
+# Collision result lookup (handle*) -> result (first hit record: +0x8 id, +0x18 position).
+hook zip_cq_result 2beea10
+  pre  ret    rsp 8
+  pre  h      rcx 4
+  post hit    [rax] 0x40
+# Collision sweep / ray issue (mgr, u32* handle, params, from* r9, to* [rsp+0x28], radius [rsp+0x30]).
+hook zip_cq_sweep 2c00900
+  pre  ret    rsp 8
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  pre  rad    rsp+0x30 4
+  post h      rax 4
+hook zip_cq_ray 2c006d0
+  pre  ret    rsp 8
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  post h      rax 4
+# Hit entity id (result, u32* out, hit index).
+hook zip_cq_id 2bf17e0
+  pre  ret    rsp 8
+  post id     @rdx 4

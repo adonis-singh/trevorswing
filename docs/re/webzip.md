@@ -6,7 +6,7 @@ Confidence: **high** = read in disassembly and matched by a bit-exact difftest (
 **medium** = disassembly or decompilation, not tested; **low** = guess.
 
 Port: `port/zip/`, `port/include/msm2/zip.h`, `zip_target.h`. Hooks: `harness/hook/specs/testset/zip.spec`
-(test set) and `harness/hook/specs/zip_queries.spec` (dev only: collision queries, ~300 MB per session).
+(the collision query hooks `zip_cq_*` add ~300 MB per session).
 
 | Object | Vtable | ClassInfo | Size |
 |---|---|---|---|
