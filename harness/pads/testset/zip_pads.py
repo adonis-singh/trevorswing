@@ -8,6 +8,10 @@ in two runs), and LT + A on the wall is the web zip with targeting +0x246 (kAimM
 wall). Then three slingshots from
 the street (the launch solver 0x1396590 shared with the web zip), and four jumps from the street with a web zip
 12 frames later (slow zip: td bit 23, ground config).
+
+zip_fan: web_zip's air zips with the left stick fully sideways (zip direction ~90 degrees from the camera) and,
+in every second cycle, the right stick turning the camera during the zip: camera XZ . zip direction < 0.5 turns
+on the driver's fan probes 0x1396d00 (+0x289).
 """
 from make_pads import F, Pad
 
@@ -37,5 +41,21 @@ def zip_wall():
     p.write("zip_wall")
 
 
+def zip_fan():
+    p = Pad("Miles (save midtown): air web zips with the left stick sideways (alternating right/left), every\n"
+            "second cycle with the camera turning during the zip, then a short swing to regain height: the\n"
+            "zip direction is far from the camera forward, which turns on the fan probes 0x1396d00.")
+    p.turn_around().tap("A").air(30)
+    for i in range(12):
+        side = F if i % 2 == 0 else -F
+        rx = side if i % 4 >= 2 else 0
+        for _ in range(3):
+            p.tap("A", lx=side, ly=0).hold(32, lx=side, rx=rx)
+        p.swing(90).swing_jump().air(20)
+    p.hold(30)
+    p.write("zip_fan")
+
+
 if __name__ == "__main__":
     zip_wall()
+    zip_fan()

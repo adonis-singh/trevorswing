@@ -1,0 +1,9 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/testset/zip_fan.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateWebZip": 1
+  },
+  "covers": "Miles in Midtown: air web zips with the left stick sideways and the camera turning, zip direction far from the camera forward: the driver fan probes 0x1396d00 (port-zip)."
+}
