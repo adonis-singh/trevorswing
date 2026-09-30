@@ -216,11 +216,15 @@ int query_volumes(const Hunter& h, const VolumeDatabase& db, const SwingVolume**
 // GenerateCandidates 0xf43170: candidates on every face, scores, top-16 queue, log.
 void generate_candidates(Hunter& h);
 
+constexpr uint32_t kNoLineTest = 0xffff;
+
 // IssuePotentialValidationTests 0xf49a60: one line test per queued record. The host starts an async
 // segment test from `from` to `to` (collision profile 10, the hero excluded) and returns its handle.
+// Handles are (generation << 16) | slot. Records whose target is not finite get no test and keep handle 0.
 struct LineTestService {
   virtual uint32_t issue(const float from[3], const float to[3]) = 0;
-  // True if the finished test with this handle hit something (MSM2 0x2beea10 returned non-null).
+  // True if the finished test with this handle hit something (MSM2 0x2beea10 returned non-null). The
+  // result is consumed: SelectBest then sets the handle to kNoLineTest.
   virtual bool hit(uint32_t handle) const = 0;
   virtual ~LineTestService() = default;
 };
