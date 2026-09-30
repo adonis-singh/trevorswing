@@ -1,0 +1,378 @@
+// Config-driven function hooks. Spec format: gta-re/hook/README.md (MSM2 harness format plus 'watch').
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+#include "MinHook.h"
+#include "common.h"
+
+struct Term {
+    enum Op : uint8_t { Reg, Img, Add, Deref } op;
+    uint8_t reg;
+    bool entry;  // '@reg': register value at function entry (for post dumps)
+    int64_t imm;
+};
+
+extern "C" void ts_entry();
+extern "C" void ts_exit();
+
+volatile LONG64 g_frame;
+bool g_frame_from_xinput;
+static std::vector<Term>* g_frame_dt;  // spec 'frame_dt': read at each xinput frame tick
+static uint32_t g_frame_dt_size;
+
+static CRITICAL_SECTION g_hooks_cs;
+static std::vector<Hook*> g_hooks;
+static uint32_t g_next_id = 1;
+static uint16_t g_next_dump = 1;
+
+static const char* kRegs[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+                                "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
+
+// ---- address expressions:  expr := atom (('+'|'-') number)* ;  atom := reg | @reg | img | '[' expr ']'
+struct Parser {
+    const char* s;
+    std::string src;
+    void ws() { while (*s == ' ') s++; }
+    [[noreturn]] void fail(const char* why) { fatal("bad expression '%s': %s", src.c_str(), why); }
+    void expr(std::vector<Term>& out) {
+        ws();
+        if (*s == '[') {
+            s++;
+            expr(out);
+            ws();
+            if (*s != ']') fail("missing ]");
+            s++;
+            out.push_back({Term::Deref, 0, false, 0});
+        } else {
+            bool entry = false;
+            if (*s == '@') { entry = true; s++; }
+            const char* b = s;
+            while (isalnum((unsigned char)*s)) s++;
+            std::string id(b, s);
+            if (id == "img" && !entry) {
+                out.push_back({Term::Img, 0, false, 0});
+            } else {
+                int r = -1;
+                for (int i = 0; i < 16; i++)
+                    if (id == kRegs[i]) r = i;
+                if (r < 0) fail("unknown register");
+                out.push_back({Term::Reg, (uint8_t)r, entry, 0});
+            }
+        }
+        for (;;) {
+            ws();
+            if (*s != '+' && *s != '-') return;
+            int sign = *s == '-' ? -1 : 1;
+            s++;
+            ws();
+            char* end;
+            int64_t v = strtoll(s, &end, 0);
+            if (end == s) fail("expected number");
+            s = end;
+            out.push_back({Term::Add, 0, false, sign * v});
+        }
+    }
+};
+
+std::vector<Term>* parse_expr(const std::string& text) {
+    auto* out = new std::vector<Term>;
+    Parser p{text.c_str(), text};
+    p.expr(*out);
+    p.ws();
+    if (*p.s) p.fail("trailing characters");
+    return out;
+}
+
+static thread_local uint64_t t_rbase, t_rend;  // last readable region seen by this thread
+
+bool readable(uint64_t addr, uint64_t size) {
+    uint64_t end = addr + size;
+    if (end < addr) return false;
+    while (addr < end) {
+        if (addr >= t_rbase && addr < t_rend) {
+            addr = t_rend;
+            continue;
+        }
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery((void*)addr, &mbi, sizeof mbi)) return false;
+        if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || mbi.Protect == 0)
+            return false;
+        t_rbase = (uint64_t)mbi.BaseAddress;
+        t_rend = t_rbase + mbi.RegionSize;
+        addr = t_rend;
+    }
+    return true;
+}
+
+bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uint64_t* out) {
+    uint64_t v = 0;
+    for (const Term& t : e) {
+        switch (t.op) {
+            case Term::Reg: v = (t.entry ? entry : cur).gpr[t.reg]; break;
+            case Term::Img: v = g_image_base; break;
+            case Term::Add: v += (uint64_t)t.imm; break;
+            case Term::Deref:
+                if (!readable(v, 8)) return false;
+                v = *(const uint64_t*)v;
+                break;
+        }
+    }
+    *out = v;
+    return true;
+}
+
+// ---- per-thread shadow stack of pending post-calls
+struct Pending {
+    Hook* hook;
+    uint64_t ret;
+    uint64_t seq;
+    Ctx entry;
+};
+struct Shadow {
+    int n;
+    Pending e[256];
+};
+static DWORD g_tls;
+
+static Shadow* shadow() {
+    auto* s = (Shadow*)TlsGetValue(g_tls);
+    if (!s) {
+        s = (Shadow*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(Shadow));
+        TlsSetValue(g_tls, s);
+    }
+    return s;
+}
+
+static bool has_post(const Hook* h) {
+    for (auto& d : h->dumps)
+        if (d.phase == 1) return true;
+    return false;
+}
+
+static Hook* g_watch;  // pseudo-hook 'frame' (rva 0): its pre dumps are the 'watch' lines, read at every frame tick
+
+void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
+    uint64_t f = (uint64_t)InterlockedIncrement64(&g_frame);
+    if (rec_active()) rec_frame(f, dt, dt_len);
+    if (g_watch) {
+        uint64_t seq = (uint64_t)InterlockedIncrement64(&g_watch->calls);
+        static const Ctx zero{};
+        if (rec_active()) rec_call(*g_watch, 0, seq, zero, zero);
+    }
+    pad_on_frame(f);
+}
+
+// Claims one of the hook's recording slots for the current frame (max_calls_per_frame).
+static bool take_slot(Hook* h) {
+    if (!h->max_per_frame) return true;
+    uint64_t cur = (uint64_t)g_frame & 0xffffffffffffull;
+    for (;;) {
+        uint64_t old = (uint64_t)h->window, nw;
+        if (old >> 16 != cur) nw = cur << 16 | 1;
+        else if ((old & 0xffff) >= h->max_per_frame) return false;
+        else nw = old + 1;
+        if ((uint64_t)InterlockedCompareExchange64(&h->window, (LONG64)nw, (LONG64)old) == old) return true;
+    }
+}
+
+void xinput_frame_tick() {
+    uint8_t dt[64];
+    uint32_t dt_len = 0;
+    if (g_frame_dt) {
+        static const Ctx zero{};
+        uint64_t a;
+        if (eval_expr(*g_frame_dt, zero, zero, &a) && readable(a, g_frame_dt_size)) {
+            memcpy(dt, (void*)a, g_frame_dt_size);
+            dt_len = g_frame_dt_size;
+        }
+    }
+    on_frame_tick(dt, dt_len);
+}
+
+extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
+    uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
+    if (h->frame) {
+        uint8_t dt[64];
+        uint32_t dt_len = 0;
+        if (h->dt_dump >= 0) {
+            const Dump& d = h->dumps[h->dt_dump];
+            uint64_t a;
+            if (eval_expr(*d.expr, *c, *c, &a) && readable(a, d.size)) {
+                memcpy(dt, (void*)a, d.size);
+                dt_len = d.size;
+            }
+        }
+        on_frame_tick(dt, dt_len);
+    }
+    if (!rec_active() || !take_slot(h)) return h->trampoline;
+    rec_call(*h, 0, seq, *c, *c);
+    if (has_post(h)) {
+        Shadow* s = shadow();
+        if (s->n == 256) fatal("shadow stack overflow in hook %s", h->name.c_str());
+        Pending& p = s->e[s->n++];
+        p.hook = h;
+        p.seq = seq;
+        p.entry = *c;
+        uint64_t* ret = (uint64_t*)c->gpr[4];
+        p.ret = *ret;
+        *ret = (uint64_t)&ts_exit;
+    }
+    return h->trampoline;
+}
+
+extern "C" uint64_t ts_on_post(Ctx* c) {
+    Shadow* s = shadow();
+    if (s->n == 0) fatal("shadow stack underflow");
+    Pending& p = s->e[--s->n];
+    if (rec_active()) rec_call(*p.hook, 1, p.seq, *c, p.entry);
+    return p.ret;
+}
+
+static void* make_thunk(Hook* h) {
+    auto* t = (uint8_t*)VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    t[0] = 0x49; t[1] = 0xBB;  // mov r11, imm64
+    memcpy(t + 2, &h, 8);
+    t[10] = 0xFF; t[11] = 0x25;  // jmp [rip+0]
+    memset(t + 12, 0, 4);
+    void* e = (void*)&ts_entry;
+    memcpy(t + 16, &e, 8);
+    return t;
+}
+
+// Spec lines:
+//   frame_source xinput            frames tick on XInputGetState(0) polls
+//   frame_dt <expr> <size>          bytes read at each xinput frame tick, stored in FRAME records
+//   hook <name> <rva> [frame]       hook image_base+rva; 'frame' = each entry starts a new frame
+//   pre|post regs                   dump the full register context
+//   pre|post <label> <expr> <size>  dump <size> bytes at <expr>
+//   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
+//   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
+int load_spec(const std::string& path) {
+    static bool inited = false;
+    if (!inited) {
+        InitializeCriticalSection(&g_hooks_cs);
+        g_tls = TlsAlloc();
+        inited = true;
+    }
+    std::ifstream f(path);
+    if (!f) fatal("cannot open spec %s", path.c_str());
+    std::vector<Hook*> fresh;
+    std::string line;
+    int lineno = 0;
+    while (std::getline(f, line)) {
+        lineno++;
+        if (auto k = line.find('#'); k != std::string::npos) line.resize(k);
+        std::istringstream ls(line);
+        std::string w;
+        if (!(ls >> w)) continue;
+        if (w == "frame_source") {
+            std::string src;
+            ls >> src;
+            if (src != "xinput") fatal("%s:%d: unknown frame_source %s", path.c_str(), lineno, src.c_str());
+            g_frame_from_xinput = true;
+        } else if (w == "frame_dt") {
+            std::string rest;
+            std::getline(ls, rest);
+            auto k = rest.find_last_not_of(' ');
+            auto sp = rest.find_last_of(' ', k);
+            g_frame_dt_size = (uint32_t)strtoul(rest.c_str() + sp + 1, nullptr, 0);
+            g_frame_dt = parse_expr(rest.substr(0, sp));
+            if (g_frame_dt_size > 64) fatal("%s:%d: frame_dt size > 64", path.c_str(), lineno);
+        } else if (w == "watch") {
+            std::vector<std::string> tok;
+            for (std::string t; ls >> t;) tok.push_back(t);
+            if (tok.size() < 3) fatal("%s:%d: expected watch <label> <expr> <size>", path.c_str(), lineno);
+            if (rec_active()) fatal("%s:%d: watch cannot be added while recording", path.c_str(), lineno);
+            EnterCriticalSection(&g_hooks_cs);
+            if (!g_watch) {
+                g_watch = new Hook{};
+                g_watch->name = "frame";
+                g_watch->frame = true;
+                g_watch->dt_dump = -1;
+                g_watch->id = g_next_id++;
+                g_hooks.push_back(g_watch);
+            }
+            Dump d{};
+            d.id = g_next_dump++;
+            d.label = tok[0];
+            d.size = (uint32_t)strtoul(tok.back().c_str(), nullptr, 0);
+            for (size_t i = 1; i + 1 < tok.size(); i++) d.expr_text += (i > 1 ? " " : "") + tok[i];
+            d.expr = parse_expr(d.expr_text);
+            for (auto& o : g_watch->dumps)
+                if (o.label == d.label) fatal("%s:%d: watch %s defined twice", path.c_str(), lineno, d.label.c_str());
+            g_watch->dumps.push_back(d);
+            LeaveCriticalSection(&g_hooks_cs);
+        } else if (w == "hook") {
+            auto* h = new Hook{};
+            std::string rva, flag;
+            ls >> h->name >> rva >> flag;
+            h->rva = strtoull(rva.c_str(), nullptr, 16);
+            h->frame = flag == "frame";
+            h->dt_dump = -1;
+            if (h->name.empty() || !h->rva) fatal("%s:%d: bad hook line", path.c_str(), lineno);
+            fresh.push_back(h);
+        } else if (w == "max_calls_per_frame") {
+            if (fresh.empty()) fatal("%s:%d: max_calls_per_frame before any hook", path.c_str(), lineno);
+            uint32_t n = 0;
+            ls >> n;
+            if (n == 0 || n > 0xffff) fatal("%s:%d: max_calls_per_frame must be 1..65535", path.c_str(), lineno);
+            fresh.back()->max_per_frame = n;
+        } else if (w == "pre" || w == "post" || w == "dt") {
+            if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
+            Hook* h = fresh.back();
+            Dump d{};
+            d.id = g_next_dump++;
+            d.phase = w == "post";
+            std::string rest;
+            std::getline(ls, rest);
+            std::istringstream rs(rest);
+            std::vector<std::string> tok;
+            for (std::string t; rs >> t;) tok.push_back(t);
+            if (w != "dt" && tok.size() == 1 && tok[0] == "regs") {
+                d.kind = 1;
+                d.size = sizeof(Ctx);
+                d.label = "regs";
+            } else {
+                if (w == "dt") tok.insert(tok.begin(), "dt");
+                if (tok.size() < 3) fatal("%s:%d: expected <label> <expr> <size>", path.c_str(), lineno);
+                d.label = tok[0];
+                d.size = (uint32_t)strtoul(tok.back().c_str(), nullptr, 0);
+                for (size_t i = 1; i + 1 < tok.size(); i++) d.expr_text += (i > 1 ? " " : "") + tok[i];
+                d.expr = parse_expr(d.expr_text);
+                if (w == "dt") {
+                    if (!h->frame || d.size > 64) fatal("%s:%d: dt needs a frame hook and size <= 64", path.c_str(), lineno);
+                    h->dt_dump = (int)h->dumps.size();
+                }
+            }
+            h->dumps.push_back(d);
+        } else {
+            fatal("%s:%d: unknown directive %s", path.c_str(), lineno, w.c_str());
+        }
+    }
+    EnterCriticalSection(&g_hooks_cs);
+    for (Hook* h : fresh) {
+        for (Hook* o : g_hooks)
+            if (o->name == h->name || (o->rva && o->rva == h->rva)) fatal("hook %s (rva %llx) already installed", h->name.c_str(), h->rva);
+        h->id = g_next_id++;
+        h->target = (void*)(g_image_base + h->rva);
+        if (MH_CreateHook(h->target, make_thunk(h), &h->trampoline) != MH_OK)
+            fatal("MH_CreateHook failed for %s at rva %llx", h->name.c_str(), h->rva);
+        g_hooks.push_back(h);
+        if (rec_active()) rec_hookdef(*h);
+    }
+    for (Hook* h : fresh) {
+        if (MH_EnableHook(h->target) != MH_OK) fatal("MH_EnableHook failed for %s", h->name.c_str());
+        log("hooked %s at rva 0x%llx (%zu dumps%s)", h->name.c_str(), h->rva, h->dumps.size(), h->frame ? ", frame" : "");
+    }
+    LeaveCriticalSection(&g_hooks_cs);
+    return (int)fresh.size();
+}
+
+std::vector<Hook*> hooks_snapshot() {
+    EnterCriticalSection(&g_hooks_cs);
+    auto v = g_hooks;
+    LeaveCriticalSection(&g_hooks_cs);
+    return v;
+}
