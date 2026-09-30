@@ -183,18 +183,65 @@ static_assert(sizeof(SwingLocal) == 0x730 && offsetof(SwingLocal, apexCap) == 0x
               offsetof(SwingLocal, apexBonus) == 0x71c && offsetof(SwingLocal, highBonus) == 0x72b &&
               offsetof(SwingLocal, forceExit) == 0x72d && offsetof(SwingLocal, releaseDelay) == 0x72e);
 
-// HeroTransitionManager (vtable 0x542ebe0, 0xbc0 bytes): the bytes the swing driver reads directly.
+// HeroTransitionManager (vtable 0x542ebe0, 0xbc0 bytes): fields read or written by the swing transitions.
 struct TransitionManager {
-  uint8_t pad0[0x7c0];
-  int32_t f7c0;      // +0x7c0 negative: forces the swing exit (bl = 1)
-  uint8_t pad7c4[0x800 - 0x7c4];
+  uint8_t pad0[0xa0];
+  double stateTime;  // +0xa0 actor time of the last state change (TransitionSwing: p.minAge)
+  uint8_t pada8[0x700 - 0xa8];
+  Vec3 facing;       // +0x700 TransitionSwingJump: direction used when the release velocity is ~0
+  uint8_t pad70c[0x778 - 0x70c];
+  Vec3 camDir;       // +0x778 TransitionSwing: reference direction for the upward-speed limit
+  uint8_t pad784[0x79c - 0x784];
+  Vec3 swingDirScale;  // +0x79c TransitionSwing dive request: direction = horizontal speed * this
+  Vec3 heroVel;      // +0x7a8 hero velocity (TransitionSwing uses it when the request has no direction)
+  uint8_t pad7b4[0x7c0 - 0x7b4];
+  int32_t f7c0;      // +0x7c0 negative: no transitions (swing exit forced, swing start refused)
+  uint8_t pad7c4[0x7d0 - 0x7c4];
+  uint32_t f7d0;     // +0x7d0 TransitionSwingJump flag bits 12, 13, 19
+  float f7d4;        // +0x7d4 TransitionSwing: > 0.1 enables the upward-speed limit
+  uint8_t pad7d8[0x7ff - 0x7d8];
+  uint8_t f7ff;      // +0x7ff bit 2: TransitionSwingJump blend 0.1 instead of 0.25
   uint8_t f800;      // +0x800 bit 0: 0x1138820
   uint8_t pad801;
-  uint8_t f802;      // +0x802 bit 5: 0x1138d20
-  uint8_t pad803[0xbc0 - 0x803];
+  uint8_t f802;      // +0x802 bit 5: 0x1138d20 (swing held in assist mode)
+  uint8_t f803;      // +0x803 bit 0: swing start blocked
+  uint8_t pad804[0xb20 - 0x804];
+  double failTime;   // +0xb20 TransitionSwing: time of the last swing-fail event (stores now - previous)
+  uint8_t padb28[0xb48 - 0xb28];
+  uint64_t fb48;     // +0xb48 cleared by TransitionSwingJump
+  uint8_t padb50[0xb58 - 0xb50];
+  float hunterDelay;  // +0xb58 0.001 after a swing start, >= 2 after a failed one
+  uint8_t padb5c[0xb78 - 0xb5c];
+  float hunterHitTime;   // +0xb78 frame value 0xc10e708 when the hunter had a point
+  float swingPressTime;  // +0xb7c frame value 0xc10e708 when the hold passed
+  uint8_t padb80[0xb98 - 0xb80];
+  float holdTime;    // +0xb98 swing trigger hold time
+  uint8_t swingFailed;  // +0xb9c
+  uint8_t padb9d[3];
+  double retryTime;  // +0xba0 now + 0.35 after a failed start
+  uint8_t padba8[0xbc0 - 0xba8];
 };
-static_assert(offsetof(TransitionManager, f7c0) == 0x7c0 && offsetof(TransitionManager, f802) == 0x802 &&
+static_assert(offsetof(TransitionManager, stateTime) == 0xa0 && offsetof(TransitionManager, facing) == 0x700 &&
+              offsetof(TransitionManager, camDir) == 0x778 && offsetof(TransitionManager, swingDirScale) == 0x79c &&
+              offsetof(TransitionManager, heroVel) == 0x7a8 && offsetof(TransitionManager, f7c0) == 0x7c0 &&
+              offsetof(TransitionManager, f7d0) == 0x7d0 && offsetof(TransitionManager, f7d4) == 0x7d4 &&
+              offsetof(TransitionManager, f7ff) == 0x7ff && offsetof(TransitionManager, f802) == 0x802 &&
+              offsetof(TransitionManager, f803) == 0x803 && offsetof(TransitionManager, failTime) == 0xb20 &&
+              offsetof(TransitionManager, fb48) == 0xb48 && offsetof(TransitionManager, hunterDelay) == 0xb58 &&
+              offsetof(TransitionManager, hunterHitTime) == 0xb78 && offsetof(TransitionManager, holdTime) == 0xb98 &&
+              offsetof(TransitionManager, swingFailed) == 0xb9c && offsetof(TransitionManager, retryTime) == 0xba0 &&
               sizeof(TransitionManager) == 0xbc0);
+
+// Frame clock globals at image 0xc10e6e0.
+struct FrameClock {
+  double now;         // 0xc10e6e0
+  double frameDt;     // 0xc10e6e8
+  uint8_t pad10[0x10];
+  double inputDt;     // 0xc10e700 dt of the input hold timers
+  float frameValue;   // 0xc10e708
+  uint8_t pad2c[4];
+};
+static_assert(offsetof(FrameClock, inputDt) == 0x20 && offsetof(FrameClock, frameValue) == 0x28 && sizeof(FrameClock) == 0x30);
 
 // 0x307ec20: xorshift128 over the four words at image 0xc149df8.
 uint32_t Xorshift128(uint32_t s[4]);
@@ -316,5 +363,65 @@ struct SwingExitEnv {
 
 // 0x1330070. Returns true when a transition was taken.
 bool SwingCheckTransitions(SwingLocal& s, const TransitionManager& tm, SwingExitEnv& env);
+
+// ---- HeroTransitionManager::TransitionSwing 0x1119d70 -----------------------------------------------
+
+// Swing request passed by the caller (JumpLocal CheckTransitions: driver +0x2b4 block or default 0x14b247110).
+struct SwingRequest {  // 0x38
+  uint32_t w[8];       // +0x00 copied into the swing data +0x44..+0x60 (order 2, 3, 0, 1, 4, 5, 6, 7)
+  float minAge;        // +0x20 assist mode: refuse while time since the last state change < minAge
+  Vec3 dir;            // +0x24 used instead of the TM velocity when hasDir
+  uint8_t hasDir;      // +0x30
+  uint8_t f31;         // +0x31 data flag 0x20
+  uint8_t dive;        // +0x32 data flag 0x40; dive speed limit and dive direction
+  uint8_t f33;         // +0x33 data flag 0x80
+  uint8_t autoStart;   // +0x34 start without the 0.05 s hold
+  uint8_t f35;         // +0x35 data flag 0x400
+  uint8_t pad36[2];
+};
+static_assert(sizeof(SwingRequest) == 0x38 && offsetof(SwingRequest, dir) == 0x24 && offsetof(SwingRequest, f35) == 0x35);
+
+// HeroStateSwing transition data (constructor 0x13296d0) bytes +0x44..+0x84 written by TransitionSwing.
+// +0x24..+0x43 (attach target in entity space) come from 0x132c1a0.
+struct SwingStartData {  // data+0x44
+  uint32_t req[8];       // +0x44 SwingRequest words 2, 3, 0, 1, 4, 5, 6, 7 (0 without a request)
+  float f64;             // +0x64 0.2
+  uint32_t f68;          // +0x68 0
+  Vec3 dir;              // +0x6c request direction, or the dive direction (flag 0x200)
+  uint32_t f78;          // +0x78 0
+  uint16_t flags;        // +0x7c
+  uint8_t trk7e, trk7f;  // +0x7e 0xf2fcd0(trk), +0x7f 0xf2fcb0(trk)
+  uint8_t trk80;         // +0x80 0xf2fcc0(trk)
+  uint8_t pad81[3];
+};
+static_assert(sizeof(SwingStartData) == 0x40 && offsetof(SwingStartData, dir) == 0x28 &&
+              offsetof(SwingStartData, flags) == 0x38);
+
+struct SwingStartEnv {
+  // 0xf47550(SwingPointHunter, &point, &normal, extra, &handle): the hunter has an attach point.
+  virtual bool HunterPoint(uint32_t* handle) = 0;
+  virtual bool SwingTrigger(float* value) = 0;  // as SwingExitEnv::SwingTrigger
+  virtual bool AssistSetting() = 0;             // 0x3603cd0(settings, 0x59) == 1
+  virtual bool SwingPress(float* value) = 0;    // 0x29de5d0(input, binding 0xcd07a28, 0); false when unbound
+  virtual bool DiveAssist() = 0;                // 0xf30f70(trk)
+  virtual float Setting5b() = 0;                // 0x3603c70(settings, 0x5b)
+  virtual float MoverF440() = 0;                // HeroPointerCache+0xf8 -> +0x440
+  virtual uint32_t HunterF68() = 0;             // [HeroPointerCache+0x128]+0x68: nonzero blocks the start
+  virtual bool HunterFbc9() = 0;                // SwingPointHunter+0xfbc9
+  virtual void SwingFailEvent() = 0;            // 0x2a3eea0(0x14bb51c20, 0xb08864a1, actor handle, ...)
+  virtual bool AssistMode() = 0;                // 0x1138d30(tm)
+  virtual bool DivePerk() = 0;                  // g 0xb223c43, or component ClassInfo 0xb6b7810 on the actor
+  virtual uint8_t TrackerFcd0() = 0;            // 0xf2fcd0(trk)
+  virtual uint8_t TrackerFcb0() = 0;            // 0xf2fcb0(trk)
+  virtual uint8_t TrackerFcc0() = 0;            // 0xf2fcc0(trk)
+  virtual bool TrackerF310d0() = 0;             // 0xf310d0(trk, 0)
+  // 0x13296d0 + 0x132c1a0(data, 0x28a8970(&handle), &point, &normal) then HeroCharacter vf +0x50
+  // RequestState(ClassInfo HeroStateSwing 0xb24b740, data).
+  virtual bool RequestSwing(uint32_t handle, const SwingStartData& d) = 0;
+  virtual void CommitHistory() = 0;             // 0xf4a070(hunter)
+};
+
+// 0x1119d70. p may be null. Returns true when the swing state was requested.
+bool TransitionSwing(TransitionManager& tm, const FrameClock& clk, const SwingRequest* p, SwingStartEnv& env);
 
 }  // namespace msm2::state
