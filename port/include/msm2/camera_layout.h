@@ -267,6 +267,43 @@ static_assert(offsetof(SwingCam, pitch_target) == 0x2f8);
 static_assert(offsetof(SwingCam, pitch_vel) == 0x2fc);
 static_assert(offsetof(SwingCam, was_active) == 0x300);
 static_assert(offsetof(SwingCam, tail) == 0x301);
+
+struct FollowCameraMover {  // 0x3d8 bytes
+  uint64_t vt;  // +0x0 vtable
+  uint8_t pad_8[0x108];
+  float snap_exp;  // +0x110 powf exponent of the stick angle snap 0x3489b70
+  uint8_t pad_114[0x170];
+  float stick_x;  // +0x284 camera stick X (HeroCameraManager vf20 of the active camera)
+  float stick_y;  // +0x288 camera stick Y (negated action value)
+  uint8_t pad_28c[0xc];
+  float stick_mag;  // +0x298 sqrt(x*x + y*y), clamped to 1 unless global 0x14bb50cf8
+  float stick_angle;  // +0x29c Atan2(x, y)
+  uint8_t pad_2a0[0x8];
+  float ring_angle[0x4];  // +0x2a8 ring of stick_angle
+  float ring_mag[0x4];  // +0x2b8 ring of stick_mag
+  int32_t ring_idx;  // +0x2c8
+  uint8_t pad_2cc[0x30];
+  uint8_t moved;  // +0x2fc set once stick_mag > 0.1
+  uint8_t pad_2fd[0x9b];
+  uint8_t invert_on;  // +0x398 apply the invert settings
+  uint8_t f399;  // +0x399 with stick_mag < 0.07: clear f39a and call vf 0x88
+  uint8_t f39a;  // +0x39a copy of global 0x14bb50cf8: invert through 0x3489aa0
+  uint8_t pad_39b[0x3d];
+};
+static_assert(sizeof(FollowCameraMover) == 0x3d8);
+static_assert(offsetof(FollowCameraMover, vt) == 0x0);
+static_assert(offsetof(FollowCameraMover, snap_exp) == 0x110);
+static_assert(offsetof(FollowCameraMover, stick_x) == 0x284);
+static_assert(offsetof(FollowCameraMover, stick_y) == 0x288);
+static_assert(offsetof(FollowCameraMover, stick_mag) == 0x298);
+static_assert(offsetof(FollowCameraMover, stick_angle) == 0x29c);
+static_assert(offsetof(FollowCameraMover, ring_angle) == 0x2a8);
+static_assert(offsetof(FollowCameraMover, ring_mag) == 0x2b8);
+static_assert(offsetof(FollowCameraMover, ring_idx) == 0x2c8);
+static_assert(offsetof(FollowCameraMover, moved) == 0x2fc);
+static_assert(offsetof(FollowCameraMover, invert_on) == 0x398);
+static_assert(offsetof(FollowCameraMover, f399) == 0x399);
+static_assert(offsetof(FollowCameraMover, f39a) == 0x39a);
 #pragma pack(pop)
 
 }  // namespace msm2::camera

@@ -83,6 +83,7 @@ hook state_drv 36742d0
 # LookCameraMover subclass: filter on the vtable (FollowCameraMover vt 0x537ff18). 0x3d8 bytes.
 hook mover_input 3345800
   pre  mv rcx 0x3d8
+  pre  g img+0xbb50cf8 2
   post mv @rcx 0x3d8
 # Mid-function (pre only) inside 0x3345800: al = input gate 0x33612d0; xmm0 = right stick X action value (0x5404c1eb) or 0;
 # xmm0 = -(right stick Y action 0x2303f17d) or +-0; mover+0x284/+0x288 after the invert settings.

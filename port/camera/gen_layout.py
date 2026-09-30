@@ -137,7 +137,24 @@ SWINGCAM = (0x308, [
     (0x301, "u8[7]", "tail", ""),
 ])
 
-STRUCTS = {"SwingCam": SWINGCAM}
+# FollowCameraMover (Camera2::LookCameraMover subclass, vtable 0x537ff18), 0x3d8 bytes: stick input fields.
+FOLLOWMOVER = (0x3d8, [
+    (0x00, "u64", "vt", "vtable"),
+    (0x110, "f32", "snap_exp", "powf exponent of the stick angle snap 0x3489b70"),
+    (0x284, "f32", "stick_x", "camera stick X (HeroCameraManager vf20 of the active camera)"),
+    (0x288, "f32", "stick_y", "camera stick Y (negated action value)"),
+    (0x298, "f32", "stick_mag", "sqrt(x*x + y*y), clamped to 1 unless global 0x14bb50cf8"),
+    (0x29c, "f32", "stick_angle", "Atan2(x, y)"),
+    (0x2a8, "f32[4]", "ring_angle", "ring of stick_angle"),
+    (0x2b8, "f32[4]", "ring_mag", "ring of stick_mag"),
+    (0x2c8, "i32", "ring_idx", ""),
+    (0x2fc, "u8", "moved", "set once stick_mag > 0.1"),
+    (0x398, "u8", "invert_on", "apply the invert settings"),
+    (0x399, "u8", "f399", "with stick_mag < 0.07: clear f39a and call vf 0x88"),
+    (0x39a, "u8", "f39a", "copy of global 0x14bb50cf8: invert through 0x3489aa0"),
+])
+
+STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER}
 SIZES = {"f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat4": 64}
 CTYPES = {"f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t",
           "Vec3": "Vec3", "Mat4": "Mat4"}
@@ -151,9 +168,10 @@ def emit(name, size, fields):
         assert off >= pos, f"{name}.{fname} at 0x{off:x} overlaps (pos 0x{pos:x})"
         if off > pos:
             out.append(f"  uint8_t pad_{pos:x}[0x{off - pos:x}];")
-        if ty.startswith("u8["):
-            n = int(ty[3:-1], 0)
-            decl, sz = f"uint8_t {fname}[0x{n:x}];", n
+        if "[" in ty:
+            base, n = ty[:-1].split("[")
+            n = int(n, 0)
+            decl, sz = f"{CTYPES[base]} {fname}[0x{n:x}];", n * SIZES[base]
         else:
             decl, sz = f"{CTYPES[ty]} {fname};", SIZES[ty]
         out.append(f"  {decl}" + (f"  // +0x{off:x} {comment}" if comment else f"  // +0x{off:x}"))

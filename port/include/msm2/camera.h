@@ -56,4 +56,23 @@ void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt
 // context is active; the active body is not ported (aborts).
 void SwingCam_Blend(SwingCam& m, SwingCamBlock& blk, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
 
+// Inputs read by the camera stick update 0x3345800.
+struct CameraStickInput {
+  bool device = true;    // the mover's player has an input device (else stick x, y = 0 and nothing else)
+  bool gate = true;      // 0x33612d0: camera input allowed
+  float act_x = 0;       // input action 0x5404c1eb value (right stick X, 0x29de7d0)
+  float act_y = 0;       // input action 0x2303f17d value (right stick Y)
+  bool invert_x = false, invert_y = false;  // settings *(img+0xc241380) vf 0x68 / vf 0x58
+  bool unclamped = false;  // global img+0xbb50cf8
+  bool snap = false;       // global img+0xbb50cf9: snap the stick angle to 4 sectors (0x3489b70)
+};
+
+// 0x3345800 FollowCameraMover input: stick x/y, polar form and ring buffers. Aborts on the
+// img+0xbb50cf8 invert path (0x3489aa0) and on the vf 0x88 call (mv.f399 with magnitude < 0.07).
+void FollowCameraMover_Input(FollowCameraMover& mv, const CameraStickInput& in);
+
+// HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
+// the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
+inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }
+
 }  // namespace msm2::camera

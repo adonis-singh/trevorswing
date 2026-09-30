@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
     run("swingcam_pitch", [&](SwingCam& m, const ts::Call& c, float dt, bool act, FrameCtx& f) {
       SwingCamWorld w = f.world;
       SwingCamWorld::PitchClamp pc;
-      if (has_pitch_queries) {
+      if (has_pitch_queries && act) {
         const ts::Call* fa = n_follow.inside(rec, c);
         w.follow_active = fa && (fa->post_regs().rax & 0xff) != 0;
         const ts::Call* cl = n_pclamp.inside(rec, c);
