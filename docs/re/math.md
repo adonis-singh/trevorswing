@@ -69,10 +69,39 @@ the engine math region, `re/rawcalls.py`):
 | 0x3113b60 | `ExpLerpV` | 0x1398960 | CRT `expf` |
 | 0x5067a80 | `SinCosF` | attach 0xf43170, 0xf45ac0, 0xf489f0 | see below |
 
-Not ported: 0x3114970 (camera easing blend of sine/quadratic/cubic/quartic curves selected by a float
-"type", callees 0x3114710, 0x3114cf0, 0x3114ca0, 0x3114b70) and 0x31126d0 (242 instructions), both called
-only from camera functions 0xf71740, 0xf71e50, 0xf75470, 0xf76cf0. Non-math callees in the scan: 0x3133b60
-(memset-like), 0x50672ac/0x50672d0/0x506735c/0x50673c8 (delete, `__chkstk`, CRT thunks).
+| 0x3114970 | `Ease` | camera 0xf75470 (wingsuit pitch), 0xf76cf0 (Z bump) | see "Easing" |
+| 0x3114cf0 / 0x3114710 | `EaseOut` / `EaseInOut` | via 0x3114970 | see "Easing" |
+| 0x31126d0 | `ProfileStep` | camera 0xf71740, 0xf71e50 | see "ProfileStep" |
+
+Non-math callees in the scan: 0x3133b60 (memset-like), 0x50672ac/0x50672d0/0x506735c/0x50673c8 (delete,
+`__chkstk`, CRT thunks).
+
+### Easing (0x3114970, 0x3114cf0, 0x3114710, 0x3114b70, 0x3114ca0)
+
+Shape s picks the curve family: s < 1 blends linear toward a sine curve by Sat(s); 1..2 blends sine toward
+quadratic by Sat(s−1); 2..3, 3..4, 4..5 blend quadratic→cubic→quartic→quintic by LinearStep(s, n, n+1).
+All comparisons are `comiss`+`jae`, so a NaN shape takes the s < 1 branch (weight Sat(NaN) = 1).
+
+- `EaseOut(t, s)` (0x3114cf0): sine = Sin(t·π/2); quadratic (2−t)·t; higher orders with u = t−1:
+  u³+1, (1−t)·u³+1, (u³·u)·u+1.
+- `EaseInOut(t, s)` (0x3114710): sine = (1−Cos(t·π))·0.5; quadratic 2t·t below 0.5, (4−2t)·t−1 above;
+  cubic 0x3114b70, quartic 0x3114ca0, quintic inline (16t⁵ below 0.5, expanded polynomial in 2t−2 above).
+- `Ease(t, a, b)` (0x3114970): in = ease-in with shape a (sine Sin((t−1)·π/2)+1, then t², t³, t⁴, t⁵);
+  out = EaseOut(t, b); k = EaseInOut(t, (a+b)·0.5). If max(a, b) > 1e-4: when a < b and a < 1,
+  k += (1 − √(a / min(b, 1)))·(1 − k); else when b < a and b < 1, k *= √(b / min(a, 1)).
+  Result (out − in)·k + in.
+
+### ProfileStep (0x31126d0)
+
+`float ProfileStep(x0, x1, float* vel, acc, dec, vmax, dt, vEnd, float* outT)`, arg 2 in xmm1, `vel` in r8,
+`acc` in xmm3, the rest on the stack. Works in the direction of d = x1 − x0 (sign s = 0 ≤ d ? 1 : −1,
+velocities flipped when s = −1). vEnd is clamped to ±min(|vEnd|, vmax) and zeroed when |vEnd| < 1e-4.
+Returns x1 with *vel = 0, *outT = 0 when |d| and |v| are both below 1e-4 (or NaN), and when the distance D
+cannot absorb the speed change. If reaching vEnd needs more than D, acc (or dec) is raised to fit D.
+Trapezoid when accel-to-vmax plus decel-to-vEnd distances fit in D; otherwise a triangle profile whose
+duration solves A·T² + B·T + C = 0 (A = acc·dec/(2acc+2dec), q-form roots, FLT_MAX when no root, max of the
+two roots). Then evaluates position and speed at dt in the accelerate, cruise or decelerate phase,
+clamps the position to D, and writes *vel = v·s, *outT = duration.
 
 ### SinCosF (0x5067a80)
 

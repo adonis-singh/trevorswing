@@ -232,6 +232,11 @@ notes file named in each heading.
 | 0x3117860 | Mat4_InverseAffine | Mat3_Inverse + translation | high |
 | 0x3118e10 | Mat4_InverseRigid | transpose + translation | high |
 | 0x5067a80 | sincosf_vec | MSVC static CRT sincosf, (sin, cos) in xmm0 lanes 0/1 | high |
+| 0x3114970 | Ease | float(t, a, b): ease-in shape a / ease-out shape b mixed by EaseInOut | high |
+| 0x3114cf0 | EaseOut | float(t, s): sine/quad/cubic/quartic/quintic ease-out by shape s | high |
+| 0x3114710 | EaseInOut | float(t, s): same families, in-out | high |
+| 0x3114b70 / 0x3114ca0 | EaseInOut3 / EaseInOut4 | cubic / quartic in-out | high |
+| 0x31126d0 | ProfileStep | float(x0, x1, float* vel, acc, dec, vmax, dt, vEnd, float* T): trapezoidal motion profile step | high |
 | 0x5069580 | vsinf_sse41 | vector sinf, __isa_available >= 2 path | high |
 
 ## Traversal abilities (`abilities/*.md`)

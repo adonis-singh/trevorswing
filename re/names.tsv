@@ -209,3 +209,9 @@ f00f60	HeroLocal_RequestState	HeroCharacter vtable +0x50 (ClassInfo* rdx, Transi
 121acb0	PoleSwing_Update	processor per-frame; requester of HeroStatePoleSwing unknown
 121b4e0	PoleSwingLocal_CheckTransitions	kJump release -> HeroStateJump (PoleSwing_*_Release*)
 f3de10	MeleeSwingPointHunter_IssueSwingKickAsync	swing kick target sweep
+3114970	Ease	easing (t, shapeIn, shapeOut)
+3114cf0	EaseOut	easing (t, shape)
+3114710	EaseInOut	easing (t, shape)
+3114b70	EaseInOut3	cubic in-out
+3114ca0	EaseInOut4	quartic in-out
+31126d0	ProfileStep	trapezoidal motion profile step, updates *vel

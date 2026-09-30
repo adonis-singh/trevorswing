@@ -11,9 +11,9 @@
   SlerpDir and the three BasisFromDir variants (`slerp.cpp`), quaternion/matrix helpers (`mat.cpp`), CRT
   `expf exp pow powf cosf sinf tanf` from Wine's ucrtbase musl sources (`crt.cpp`, `wine/`).
 - RE notes: `docs/re/math.md` (conventions, per-function formulas, Wine provenance, limitations).
-- Not ported: camera easing 0x3114970 (+0x3114710, 0x3114cf0, 0x3114ca0, 0x3114b70) and 0x31126d0, both
-  called only from camera code (0xf71740, 0xf71e50, 0xf75470, 0xf76cf0); SinCosF large-argument path
-  (|x| > 9998, aborts).
+- Camera helpers ported: `Ease` 0x3114970 (with `EaseOut` 0x3114cf0, `EaseInOut` 0x3114710; used by camera
+  0xf75470, 0xf76cf0, which port-camera currently stubs with an abort) and `ProfileStep` 0x31126d0 (camera
+  0xf71740, 0xf71e50). Not ported: SinCosF large-argument path (|x| > 9998, aborts).
 - Limitations: NaN sign/payload not pinned (counted as nan-payload-only); errno and user matherr not modelled.
 - Recorded difftest (task 4b): not started.
 - No lock held.
@@ -43,3 +43,7 @@
   mismatches. Exhaustive 2^32: Sin, Cos, SinCos, SinCosF, Acos, Asin, crt_expf/cosf/sinf/tanf. Atan2 and
   crt_powf 1.07G/2.1G, crt_exp/crt_pow 1.07G, vector/matrix helpers 67M to 1.07G each. Output copied to
   `data/math/oracle_full.txt`.
+- 19:55 easing 0x3114970/0x3114cf0/0x3114710 (+0x3114b70, 0x3114ca0 as private helpers) in `port/math/ease.cpp`
+  (6a960aa). Full oracle: EaseOut, EaseInOut, Ease 1.07G inputs each, 0 mismatches.
+- 19:58 ProfileStep 0x31126d0 in `port/math/profile.cpp` (b597b33). Full oracle 268M inputs, 0 mismatches
+  (1728 nan-payload-only).
