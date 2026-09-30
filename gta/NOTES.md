@@ -244,7 +244,10 @@ Tools: `gta/harness/speech_probe.py` (renders plus native falls, GTA's audio str
     the line of the early ragdoll that the hold removes. Landing cuts it 0.5 s later.
   - long drop: DEATH_HIGH_MEDIUM at h = 4.86 + 0.093 v, played out. Traversal only: in GTA mode the hold ends at
     that height, and GTA's own impact ragdoll speaks.
-  - web attach stops a line at once (STOP_CURRENT_PLAYING_SPEECH).
+  - web attach stops a line at once (STOP_CURRENT_PLAYING_SPEECH). GTA's pain audio is off while the traversal
+    drives Trevor: GTA's fall task, restarted by the task clear at entry, queues its own HIGH_FALL behind the
+    host's line, and it played the frame after the attach cut (voice4 legion_short: 1.7 s, fingerprint HIGH_FALL
+    0.69). With the block (voice5) the cut is final.
   - a traversal landing from 2.5-7 m plays PLAY_PAIN 3. GTA's own landing line is unidentified; 3 is the closest
     length.
   - when the hold ends after a host line, pain audio is blocked until 1 s after landing, so a GTA impact ragdoll
@@ -252,6 +255,14 @@ Tools: `gta/harness/speech_probe.py` (renders plus native falls, GTA's audio str
   - near miss: Trevor's NEAR_MISS_VEHICLE after a vehicle passes within 1 m at 8 m/s or more without touching.
     The trigger values are a host choice: GTA's own near-miss line is for the player driving, and the voice2
     driving passes played none.
+- **In game (voice5, `fall_voice.py`, clips in `<session>/speech_clips/`).**
+  - legion_short (14 m, RT 0.45 s in): HIGH_FALL 12 frames after takeoff, cut by the web attach on frame 41, silent
+    after that.
+  - legion_drop: HIGH_FALL 27 frames after the swing release at 13.7 m (the release apex starts a new fall).
+  - legion_high and heli_bail: DEATH_HIGH_MEDIUM at 7.96 m / 34 m/s (fit 8.04 m) and 3.64 m.
+  - gta_drop_12m (mod on, no press): HIGH_FALL 12 frames after takeoff, cut 30 frames after landing.
+  - gta_drop_45m (mod on, no press): GTA's own impact ragdoll at 6.94 m and its line the next frame (native:
+    6.72 m).
 - **In game (voice2, mod enabled, no press).**
   - 12 m drop: the host line at fall frame 11 (GTA native: frame 13); no ragdoll; cut 23 frames after landing.
   - 45 m drop: the long line at 7.07 m up (GTA native: 6.37 m, frame 169; here frame 170). The hold then still
