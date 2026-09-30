@@ -35,7 +35,12 @@ python3 gta/harness/demo_swing.py --shots --timescale 0.35 [--ik]
 python3 gta/harness/demo_vehicles.py    # impulses, rope/attach to helicopter, rope to car
 python3 gta/harness/demo_peds.py        # ped reactions
 python3 gta/harness/demo_host.py        # host adapter: portcheck, pad, attachdb, Jump/Fall -> swing handover + clips, traffic rays
-python3 gta/harness/impulse_cal.py [--native N] [--shapes g:b:d,...]   # vehicle jolt vs GTA ragdoll reference, per-frame traces
+python3 gta/harness/fall_swing.py       # free fall into swing: Legion drops, roof jump, heli bail, GTA-only drops; video, audio, CSV
+python3 gta/harness/fall_voice.py <session>    # per-run voice/ragdoll/state timeline of a fall_swing session
+python3 gta/harness/fall_compare.py <session>  # side-by-side against MSM2 high_swings: fall_<run>.mp4, fall_speed.png
+python3 gta/harness/speech_probe.py     # Trevor's speech renders, native falls, near misses; GTA audio recorded
+python3 gta/harness/speech_analyze.py <session>  # audio lag fit, fingerprints, speech_clips/
+python3 gta/harness/impulse_cal.py [--native N] [--shapes g:b:d:l,...] # vehicle jolt vs GTA ragdoll reference, traces, score
 python3 gta/harness/oracle_shots.py [--cameras ..] [--times 0800,..] [--weathers EXTRASUNNY,..]  # -> data/gta/oracle_shots/
 python3 gta/harness/padsweep.py         # injected stick/trigger value vs what GTA reports (dead zone)
 python3 gta/harness/demo_crossgame.py [car ped truck heli shock wanted]   # docs/cross-game.md evidence

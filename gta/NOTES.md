@@ -257,6 +257,20 @@ Tools: `gta/harness/speech_probe.py` (renders plus native falls, GTA's audio str
   - 45 m drop: the long line at 7.07 m up (GTA native: 6.37 m, frame 169; here frame 170). The hold then still
     ran to 3 m and GTA's impact ragdoll was lost. The hold now ends at GTA's impact height.
 
+## Oracle shots (for engine-world)
+
+`gta/harness/oracle_shots.py`, session cal1-20260930-233505: 132 PNGs, 1920x1080, in
+`data/gta/oracle_shots/<camera>/<HHMM>_<WEATHER>.png`. Index: `data/gta/oracle_shots/oracle_shots.json`.
+- Cameras: the 11 in `engine/tools/cameras.txt` (7 `persp_*` renders, 4 `gta_*` screenshot views). Each is placed
+  with `oracle_cam look eye target vfov` (scripted camera, rotation order 2). The JSON keeps the rotation set and
+  the camera GTA reports rendering (coord, rot, fov, near 0.15, far 800) plus the load-scene result.
+- Times 08:00, 13:00, 19:30, 23:00 by weathers EXTRASUNNY, OVERCAST, RAIN. The clock is frozen, and each shot
+  records the clock read back before and after capture (all 132 match) and the weather hash (one per weather).
+- The world is static (`freeze 1`): no ambient peds or vehicles within 3 km of the player and the camera, no wind,
+  the player hidden. HUD and radar are off. 90 settle frames after each time or weather change.
+- Rotation convention: pitch, roll, yaw in degrees; forward = (-sin yaw cos pitch, cos yaw cos pitch, sin pitch);
+  fov is vertical.
+
 ## (c) Findings from the host adapter sessions (2026-09-30)
 
 - Pad: GTA reports stick and trigger axes as (|raw| - 0.25) / 0.75 (0.25 dead zone, linear rescale), the same
