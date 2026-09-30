@@ -103,3 +103,51 @@
     calls; `data/screenshots/mtsave_swing_montage.jpg` (jump off the roof, swing, land on a wall).
   - Earlier sample with a runtime spec on `GamepadXInput::vf5`: `data/recordings/sample_swing_midtown`
     (1175 frames, 2392 call records), `data/screenshots/sample_swing_montage.jpg`.
+
+## 2026-09-30 17:50 — MSM2 lock
+
+- `harness/msm2.py lock <owner>` / `unlock`: `mkdir data/locks/msm2` plus an `owner` file (owner name, epoch,
+  local time). `start`, `boot` and `record` assert that `MSM2_OWNER` is set and equals the lock owner;
+  `stop` leaves the lock alone; `unlock` refuses while the tmux session `msm2` exists. `lock` removes a
+  stale lock (owner file older than 45 min and no `Spider-Man2.exe` process), as in docs/AGENT_BRIEF.md.
+  Checked: `boot` without `MSM2_OWNER` fails, a second `lock` fails ("held by msm2-harness"),
+  `MSM2_OWNER=other start` fails ("held by msm2-harness, not other"). Commit d19f850.
+
+## 2026-09-30 18:30 — One-shot recording, spec merge, call caps, hitches, state reader
+
+- `msm2.py record SESSION --save S --pad P [--spec F]... [--stall P:MS,..] [--hero H]`: boot from
+  `data/saves/S`, load the merged specs, `rec_start`, play the pad script (screenshots every ~3 s into
+  `shots/`), `rec_stop`, stop the game, write `session.json` (save, hero, pad, specs, git commit, image base,
+  frames, boot time, size). First run `dev/rec_test`: 867 frames, 5.8 MB, boot 53.8 s.
+- `msm2.merge_specs`: union of spec files; same-RVA hooks merge their dumps, exact duplicates are dropped,
+  conflicting definitions fail. Needed because `re/specs/swing-physics-inputs.spec` and the harness swing
+  spec both hook `swing_physics` (the DLL exits on a duplicate hook).
+- `msm2.py save NAME`: pause menu, MANUAL SAVE, NEW SAVE, copy to `data/saves/NAME`. New saves:
+  `peter_tower` (after switching hero: pause menu, OPEN FNSM APP, hold X), `miles_street`. On load the game
+  puts the hero at a nearby preset spot rather than the exact save position: `peter_tower` loads Peter at the
+  same spot as Miles' `midtown` save, (182.0, 93.7, -26.1); `miles_street` loads Miles on a low roof at
+  (458.0, 21.0, 620.0), not on the street.
+- Hook DLL: spec directive `max_calls_per_frame N` (lock-free per-hook frame window). Tested on
+  `State::GetPosition` (0x29ba760), which runs ~10,000 times per frame: with cap 3, `dev/cap` has exactly
+  3 pre + 3 post records on each of 121 frames, while the hook's total counter went from 10,969 to
+  1,222,046 calls. The current test set hooks do not need it (measured: `cam_vf20` ~7.3 calls per frame,
+  `swing_groundheight` ~1.2, others at most 1).
+- Hook DLL: control command `stall <period> <ms,ms,...>` sleeps in the game thread on frame indices that are
+  multiples of `period`, cycling through the durations (frame hitches during a recording).
+- `harness/hook/specs/testset/state.spec` + `harness/states.py`: hero state entries through `State::OnEnter`
+  (0x3673ab0), filtered to the hero actor from `hero_update`, class names from `data/re/vtables.tsv`. The RE
+  doc suggests `pre vt [rcx] 8`, but in the harness expression language that reads the first vtable slot;
+  the vtable pointer is `rcx 8`.
+- Controls confirmed from state recordings (Xbox names): A in the air = web zip (`HeroStateWebZip`); A while
+  swinging = swing jump; LT and RT pressed together with launch points in view = zip to point
+  (`HeroStateZipToPointLaunch`), then A = launch; LT alone = aim mode. Y in the air = web wings, LS = dive
+  (from the PS5 control lists: Triangle, L3).
+- Steering: both Midtown saves face +x, and straight-ahead sessions reached the East River in ~20 s
+  (`dev/high_swings`, `dev/swing_jump_chain`: `HeroStateSwim`). Calibration (`dev/cal`): 60 frames of full
+  right stick while standing turn ~150 degrees; while swinging the camera follows the hero, so a constant
+  stick bias lx=16000 circles at ~15 degrees/s. Short camera turns during swings had no lasting effect. The pads
+  now start with the turn and circle with a bias; `record_testset.py` fails a session if the hero swims.
+- `ctest`: `msm2port` has no sources yet (CMake: "No SOURCES given to target: msm2port"), so `smoke_dt` is
+  built directly: `clang++ -std=c++20 -O2 -ffp-contract=off -mavx2 -mno-fma -Itests/common
+  tests/common/recording.cpp tests/smoke/smoke_dt.cpp`. On the old test set list (swing_from_midtown_save):
+  1236 checks, 0 mismatches.
