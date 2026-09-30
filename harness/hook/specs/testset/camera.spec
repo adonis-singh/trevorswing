@@ -72,6 +72,17 @@ hook aim_live f78296
   pre  regs
 hook aim_isa f782b2
   pre  regs
+# Host outputs of 0xf77ad0: aim context update 0x9ad7c0(ctx, dir /*rdx*/) then vf 0x80(ctx, xmm1..3); or
+# creation 0x105fce0(cm, &weight /*rdx*/, 0, params /*r9*/). bo_release: BaseOffset's 0x105f7f0(cm) call.
+hook aim_dir f782b9
+  pre  d rdx 12
+hook aim_set f782d2
+  pre  regs
+hook aim_new f78368
+  pre  w rdx 4
+  pre  p r9 0x48
+hook bo_release f77983
+  pre  regs
 # Sub-updates, each (m, float dt /*xmm1*/, bool active /*r8b*/, cfg /*r9*/) unless noted.
 # BaseOffset(m, cfg /*rdx*/).
 hook swingcam_base f77810

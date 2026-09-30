@@ -30,7 +30,8 @@ int main(int argc, char** argv) {
       continue;
     }
     auto q1 = rec.calls("cam_q1a8"), q2 = rec.calls("cam_q1ac"), fov = rec.calls("fov_set"),
-         pm = rec.calls("fc_pivot_m"), fa = rec.calls("mover_frame_a");
+         pm = rec.calls("fc_pivot_m"), fa = rec.calls("mover_frame_a"),
+         out_calls = rec.calls("fc_out");
     auto n_q1 = camtest::nested(rec, q1), n_q2 = camtest::nested(rec, q2), n_fov = camtest::nested(rec, fov),
          n_pm = camtest::nested(rec, pm);
     ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"}, cu{"ctrl_update"};
@@ -71,8 +72,8 @@ int main(int argc, char** argv) {
       if (want.src) want.src -= r.rcx;
       camtest::eq_words(cb, ctrl, want, "ctrl", c.frame);
     }
-    auto e_fa = camtest::nested(rec, fa);
-    for (auto& c : rec.calls("fc_out")) {
+    auto e_fa = camtest::nested(rec, fa), e_out = camtest::nested(rec, out_calls);
+    for (auto& c : out_calls) {
       auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));
       const ts::Call* fs = n_fov.inside(rec, c);
       const ts::Call* m = n_pm.inside(rec, c);
@@ -80,10 +81,13 @@ int main(int argc, char** argv) {
       FollowCameraMover mv{};
       FollowController_Output(ctrl, camtest::load<Mat4>(m->pre_dump("m")), lens, mv);
       camtest::eq_words(cf, lens, ts::at<float>(fs->post_dump("lens"), 0x74), "fov", c.frame);
-      size_t b = camtest::post_index(rec, c);
-      auto it = std::upper_bound(e_fa.calls.begin(), e_fa.calls.end(), b,
-                                 [](size_t v, auto& e) { return v < e.first; });
-      if (it == e_fa.calls.end()) continue;
+      // The mover reads the output at its next FrameA, unless another controller update comes first.
+      size_t b = camtest::pre_index(rec, c);
+      auto after = [&](const camtest::Nested& n) {
+        return std::upper_bound(n.calls.begin(), n.calls.end(), b, [](size_t v, auto& e) { return v < e.first; });
+      };
+      auto it = after(e_fa), no = after(e_out);
+      if (it == e_fa.calls.end() || (no != e_out.calls.end() && no->first < it->first)) continue;
       auto next = camtest::load<FollowCameraMover>(it->second->pre_dump("mv"));
       struct Off {
         Vec3 pivot_off, off_level, off_neg, off_pos;
