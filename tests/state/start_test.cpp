@@ -123,6 +123,10 @@ struct RecordedEnv final : SwingStartEnv {
 
 }  // namespace
 
+static const std::set<std::string> kHooks = {
+      "GetGameSetting", "SPH_CommitHistory", "SSM_RequestState", "TM_TransitionSwing", "fn_1138d30",
+      "fn_29de5d0", "fn_f2fcb0", "fn_f2fcc0", "fn_f2fcd0", "fn_f30f70", "fn_f310d0", "fn_f47550"};
+
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
@@ -130,7 +134,7 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_swing_start"};
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     Session ses(rec, tree);
     for (const st::Node* c : tree.calls("TM_TransitionSwing")) {
       TransitionManager tm = st::load<TransitionManager>(c->pre_dump("tm"));

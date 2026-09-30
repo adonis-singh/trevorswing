@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <optional>
 #include <string>
 #include <vector>
@@ -75,8 +76,13 @@ struct Tree {
   std::vector<Node> nodes;  // stable after build
   std::map<std::string, std::vector<const Node*>> by_hook;
 
-  explicit Tree(const ts::Recording& rec) {
+  // keep: hook names that become nodes; empty keeps every hook. Other workstreams' hooks on functions a
+  // port computes inline would otherwise show up among the recorded callees.
+  explicit Tree(const ts::Recording& rec, const std::set<std::string>& keep = {}) {
     std::map<uint32_t, bool> has_post;
+    std::set<uint32_t> skip;
+    for (auto& [id, h] : rec.hooks)
+      if (!keep.empty() && !keep.count(h.name)) skip.insert(id);
     for (auto& [id, h] : rec.hooks) {
       bool p = false;
       for (auto& d : h.dumps) p |= d.phase == 1;
@@ -88,6 +94,7 @@ struct Tree {
     std::map<uint32_t, std::vector<size_t>> open;  // per thread: stack of node indices
     std::vector<std::pair<size_t, size_t>> edges;  // parent, child
     for (auto& r : rec.records) {
+      if (skip.count(r.hook)) continue;
       auto& st = open[r.tid];
       if (r.phase == 0) {
         nodes.push_back(Node{&rec.hooks.at(r.hook), &r, nullptr, {}, r.frame});

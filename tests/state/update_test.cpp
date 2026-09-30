@@ -82,6 +82,10 @@ struct RecordedEnv final : SwingUpdateEnv {
 
 }  // namespace
 
+static const std::set<std::string> kHooks = {
+      "HeroStateSwingLocal_Update", "Swing_ArcAngles", "fn_1339720", "fn_14686c0", "fn_1f945f0", "fn_3534300",
+      "fn_3678e20"};
+
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
@@ -89,7 +93,7 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_swing_update"};
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     for (const st::Node* c : tree.calls("HeroStateSwingLocal_Update")) {
       SwingLocal s = st::load<SwingLocal>(c->pre_dump("drv"));
       SwingLocal post = st::load<SwingLocal>(c->post_dump("drv"));

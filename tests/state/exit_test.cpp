@@ -259,6 +259,15 @@ struct RecordedEnv final : SwingExitEnv {
 
 }  // namespace
 
+static const std::set<std::string> kHooks = {
+      "HeroStateSwingLocal_CheckTransitions", "Swing_ChooseReleaseAnim", "Swing_ComputeRelease",
+      "TM_TransitionJump", "TM_TransitionSwingCorner", "TM_TransitionSwingJump", "TM_TransitionWallRun",
+      "fn_11074a0", "fn_110aa60", "fn_110af30", "fn_110c510", "fn_110c8a0", "fn_110dd50", "fn_111b2c0",
+      "fn_111d9d0", "fn_111f540", "fn_111f910", "fn_111fcb0", "fn_1120100", "fn_1120960", "fn_11210b0",
+      "fn_1121400", "fn_112c7e0", "fn_112ede0", "fn_1130c50", "fn_1138d30", "fn_1339930", "fn_1466b70",
+      "fn_1468470", "fn_1596290", "fn_f2f010", "fn_f2fcf0", "fn_f30f70", "fn_f37b80",
+      "hero_request_transition", "tm_pointlaunch", "zip_tm_webzip"};
+
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
@@ -266,7 +275,7 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_swing_exit"};
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     for (const st::Node* c : tree.calls("HeroStateSwingLocal_CheckTransitions")) {
       SwingLocal s = st::load<SwingLocal>(c->pre_dump("drv"));
       TransitionManager tm = st::load<TransitionManager>(c->pre_dump("tm"));

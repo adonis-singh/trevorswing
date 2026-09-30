@@ -65,6 +65,9 @@ struct RecordedEnv final : SwingJumpEnv {
 
 }  // namespace
 
+static const std::set<std::string> kHooks = {
+      "SSM_RequestState", "TM_TransitionSwingJump", "fn_f2fcd0"};
+
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
@@ -72,7 +75,7 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_swing_jump"};
-    st::Tree tree(rec);
+    st::Tree tree(rec, kHooks);
     for (const st::Node* c : tree.calls("TM_TransitionSwingJump")) {
       TransitionManager tm = st::load<TransitionManager>(c->pre_dump("tm"));
       Vec3 vel = st::load<Vec3>(c->pre_dump("vel"));
