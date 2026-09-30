@@ -4,3 +4,4 @@ matplotlib
 trimesh
 shapely
 open3d
+lz4
