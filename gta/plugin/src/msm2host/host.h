@@ -16,6 +16,7 @@
 #include "anim.h"
 #include "crossgame.h"
 #include "traversal.h"
+#include "voice.h"
 #include "world.h"
 
 namespace msm2host {
@@ -42,6 +43,7 @@ public:
     GtaWorld& world() { return world_; }
     const AnimDriver& anim() const { return anim_; }
     CrossGame& cross() { return cross_; }
+    const Voice& voice() const { return voice_; }
 
 private:
     void enter(const float* velGta);
@@ -50,10 +52,13 @@ private:
     GtaWorld world_;
     CrossGame cross_;
     AnimDriver anim_;
+    Voice voice_;
     GVec cmdPrev_{};  // velocity set on the ped last traversal frame
     std::unique_ptr<Traversal> trav_;
     bool active_ = false;
     float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
+    float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)
+    bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp kFallHoldFloor)
     int cam_ = 0;
     int enters_ = 0, exits_ = 0;
     std::string lastExit_ = "none";

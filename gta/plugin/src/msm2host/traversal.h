@@ -33,6 +33,7 @@ struct Seed {
     Vec3 pos, vel, forward;
     Mat4 camera;  // current gameplay camera: rows X, Y (up), Z (forward), translation
     float cameraFov;
+    float airTime;  // seconds GTA's ped has been falling before the mode switch (0 when it was on the ground)
 };
 
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.

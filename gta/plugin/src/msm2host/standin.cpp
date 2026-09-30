@@ -83,7 +83,7 @@ public:
 
     void enter(const Seed& s, World& world) override {
         world_ = &world;
-        now_ = 0;
+        now_ = s.airTime;
         vel_ = s.vel;
         pos_ = prev_ = s.pos;
         forward_ = s.forward;
@@ -97,7 +97,7 @@ public:
             vel_.y = std::fmax(vel_.y, kJumpSpeed);
             beginAir(kJumpGround, false, Move::Jump, 0, 0);
         } else {
-            beginAir(kJumpGround, true, Move::Fall, 0, 0);
+            beginAir(kJumpGround, true, Move::Fall, 0, 0, 0);
         }
     }
 
@@ -174,10 +174,13 @@ private:
         return {now_, dt, pos_, prev_, vel_, forward_, camF, stickDir, stickMag, trigger};
     }
 
-    void beginAir(uint32_t type, bool fall, Move m, float dt, float trigger) {
+    void beginAir(uint32_t type, bool fall, Move m, float dt, float trigger, double since) {
         move_ = m;
         line_ = false;
-        air_.begin(type, fall, frame(dt, trigger, forward_, 0, forward_));
+        air_.begin(type, fall, frame(dt, trigger, forward_, 0, forward_), since);
+    }
+    void beginAir(uint32_t type, bool fall, Move m, float dt, float trigger) {
+        beginAir(type, fall, m, dt, trigger, now_);
     }
 
     void airStep(float dt, const Pad& pad, uint32_t pressed, Vec3 stick, Vec3 stickDir, float stickMag, Vec3 camF) {

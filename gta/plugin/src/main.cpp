@@ -225,6 +225,15 @@ void driveTick() {
     }
 }
 
+// QueryPerformanceCounter in microseconds: Wine's counter is the host CLOCK_MONOTONIC(_RAW), so harness
+// scripts align frames with Linux-side recordings (audio) through ping replies.
+long long qpcMicros() {
+    LARGE_INTEGER c, f;
+    QueryPerformanceCounter(&c);
+    QueryPerformanceFrequency(&f);
+    return static_cast<long long>(c.QuadPart / (f.QuadPart / 1000000));
+}
+
 void logTick() {
     if (!g_csv) return;
     Ped p = player();
@@ -236,13 +245,15 @@ void logTick() {
     const char* clip = an.clip() ? an.clip() : "-";
     bool playing = an.clip() && ENTITY::IS_ENTITY_PLAYING_ANIM(p, an.dict(), an.clip(), 3);
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%s,%.3f,%.3f,%.3f,%u,%d,"
-                   "%.4f,%s,%d,%.4f\n",
+                   "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s\n",
             MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
             modeName(g_drive.mode), g_host.active() ? hf.out.state : "gta", hf.pad.rt, hf.pad.lx, hf.pad.ly,
             hf.pad.buttons, g_host.active() && hf.out.line, hf.out.anim.swingTime, clip, playing,
-            playing ? ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(p, an.dict(), an.clip()) : -1.0f);
+            playing ? ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(p, an.dict(), an.clip()) : -1.0f,
+            AUDIO::IS_ANY_SPEECH_PLAYING(p), AUDIO::IS_AMBIENT_SPEECH_PLAYING(p), PED::IS_PED_FALLING(p),
+            PED::GET_PED_PARACHUTE_STATE(p), PED::IS_PED_ON_FOOT(p), qpcMicros(), g_host.voice().last().c_str());
     fflush(g_csv);
 }
 
@@ -328,11 +339,11 @@ std::string stateString() {
     V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
     V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
     Hash model = ENTITY::GET_ENTITY_MODEL(p);
-    return fmt("pos=%s vel=%s heading=%.3f model=0x%08X char=%s health=%d in_vehicle=%d in_air=%d ragdoll=%d "
+    return fmt("pos=%s vel=%s heading=%.3f model=0x%08X char=%s health=%d in_vehicle=%d in_air=%d falling=%d ragdoll=%d "
                "mode=%s wanted=%d clock=%02d:%02d:%02d weather=0x%08X switching=%d control=%d frame=%d",
                fmtv(pos).c_str(), fmtv(vel).c_str(), ENTITY::GET_ENTITY_HEADING(p), model, charName(model).c_str(),
                ENTITY::GET_ENTITY_HEALTH(p), PED::IS_PED_IN_ANY_VEHICLE(p, false), ENTITY::IS_ENTITY_IN_AIR(p),
-               PED::IS_PED_RAGDOLL(p), modeName(g_drive.mode), PLAYER::GET_PLAYER_WANTED_LEVEL(pl),
+               PED::IS_PED_FALLING(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p), PED::IS_PED_RAGDOLL(p), modeName(g_drive.mode), PLAYER::GET_PLAYER_WANTED_LEVEL(pl),
                CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), CLOCK::GET_CLOCK_SECONDS(),
                MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS(),
                PLAYER::IS_PLAYER_CONTROL_ON(pl), MISC::GET_FRAME_COUNT());
@@ -388,7 +399,7 @@ void handle(long id, const std::vector<std::string>& a) {
     const std::string& c = a.at(0);
     Ped p = player();
     if (c == "ping") {
-        reply(id, "ok", fmt("pong frame=%d version=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion()));
+        reply(id, "ok", fmt("pong frame=%d version=%d qpc_us=%lld", MISC::GET_FRAME_COUNT(), shv::getGameVersion(), qpcMicros()));
     } else if (c == "state") {
         reply(id, "ok", stateString());
     } else if (c == "tp") {
@@ -536,7 +547,7 @@ void handle(long id, const std::vector<std::string>& a) {
             std::string path = g_dir + "\\" + a[1] + ".csv";
             g_csv = fopen(path.c_str(), "wb");
             if (!g_csv) throw std::runtime_error("cannot open " + path);
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice\n");
         }
         reply(id, "ok", a[1]);
     } else if (c == "launch") {

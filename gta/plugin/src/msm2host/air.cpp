@@ -140,10 +140,10 @@ void AirDriver::reset() { tm_ = {}; }
 
 void AirDriver::stateChanged(double now) { tm_.stateTime = now; }
 
-void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
+void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f, double since) {
     d_ = {};
     d_.dtScale = 1;
-    d_.enterTime = f.now;
+    d_.enterTime = since;
     d_.gravity = kFallGravity;
     d_.vy = f.vel.y;
     d_.f270 = -1;
@@ -158,7 +158,7 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
     proc_ = {};
     proc_.start = f.pos;
     fall_ = fall;
-    tm_.stateTime = f.now;
+    tm_.stateTime = since;
 }
 
 AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {

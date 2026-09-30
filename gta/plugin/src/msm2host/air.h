@@ -42,7 +42,9 @@ public:
     enum class Result { None, Swing, Land };
 
     // OnEnter: a new airborne state of `type` (Fall uses FallCheckTransitions). Keeps the TransitionManager.
-    void begin(uint32_t type, bool fall, const AirFrame& f);
+    // `since`: host time the ped became airborne; earlier than f.now when GTA's own fall preceded the mode switch,
+    // so the state's time counts GTA's airtime as MSM2's Fall counts its own.
+    void begin(uint32_t type, bool fall, const AirFrame& f, double since);
     // A state change the driver does not see (swing, zip, launch pull): TransitionManager +0xa0.
     void stateChanged(double now);
     // Resets the TransitionManager (host mode entry).

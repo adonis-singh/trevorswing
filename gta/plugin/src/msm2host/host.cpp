@@ -41,6 +41,11 @@ Mat4 gameplayCamera() {
 
 constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
 
+// GTA mode, mod enabled: while GTA's ped falls more than this above the ground its ragdoll is held off, so a
+// trigger press always finds an animated fall pose to blend the swing from; below it GTA's own landing (ragdoll
+// included) is untouched.
+constexpr float kFallHoldFloor = 3.0f;
+
 }  // namespace
 
 void Host::init(const std::string& volumesPath) {
@@ -63,7 +68,10 @@ void Host::enter(const float* velGta) {
     s.forward = toMsm2(forwardOfHeading(ENTITY::GET_ENTITY_HEADING(p)));
     s.camera = gameplayCamera();
     s.cameraFov = CAMERA::GET_GAMEPLAY_CAM_FOV();
+    s.airTime = airTime_;
+    fallHold_ = false;
     setRagdoll(p, false);
+    voice_.enter(p, s.pos);
     world_.beginFrame(s.pos, 150.0f, p);
     {
         GameMxcsr game;
@@ -91,6 +99,7 @@ void Host::exit(const char* why) {
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(headingOf(camF) - ENTITY::GET_ENTITY_HEADING(p));
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0, 1);
     cross_.reset();
+    voice_.exit();
     if (std::string(why) == "grounded") anim_.land(p);
     else anim_.stop(p);
     active_ = false;
@@ -116,6 +125,11 @@ void Host::tick(bool canEnter) {
     last_.dt = dt;
 
     if (!active_) {
+        bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
+        airTime_ = airborne ? airTime_ + dt : 0;
+        bool hold = enabled && canEnter && airborne && ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p) > kFallHoldFloor;
+        if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
+        fallHold_ = hold;
         bool ready = enabled && canEnter && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
@@ -138,6 +152,7 @@ void Host::tick(bool canEnter) {
     }
     last_.out = o;
     if (anim_.load()) anim_.update(p, o.anim, dt);
+    voice_.frame(p, o, obs.pos, dt, world_.vehicles());
 
     GVec v = toGta((o.pos - obs.pos) * (1.0f / dt));
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
@@ -164,17 +179,17 @@ void Host::shutdown() {
 }
 
 std::string Host::status() const {
-    char buf[900];
+    char buf[1400];
     const Output& o = last_.out;
     GVec a = toGta(o.lineAnchor);
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lx=%.3f ly=%.3f buttons=0x%04X volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
-             "impulse=%.1f,%.1f,%.1f %s",
+             "impulse=%.1f,%.1f,%.1f %s %s",
              enabled, active_, trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, world_.staticCount(),
              world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
-             cross_.lastImpulse.z, anim_.status(player()).c_str());
+             cross_.lastImpulse.z, anim_.status(player()).c_str(), voice_.status().c_str());
     return buf;
 }
 
