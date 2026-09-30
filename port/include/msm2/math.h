@@ -160,6 +160,12 @@ float Asin(float x);                       // 0x3126740
 void SinCos(float* s, float* c, float x);  // 0x3126ed0 (sine to the first pointer)
 float Sin(float x);                        // 0x3127090
 float Cos(float x);                        // 0x3126af0
+// 0x5067a80 MSVC static-CRT sincosf (returns sin, cos in xmm0 lanes 0, 1). |x| < 2^-13 or NaN: sin = x,
+// cos = 1 - (|x|*|x|)*0.5. Otherwise the vector sinf 0x5069580 (taken when __isa_available >= 2, true on
+// any SSE4.2 CPU) on lanes (x, |x| + pi/2). Aborts when |x| + pi/2 > 10000 (large-argument path, not
+// ported). The original also feeds the caller's xmm0 lane 1 into lane 2; a value there above 10000
+// switches the call to the large-argument path, which gives the same sin/cos (oracle SinCosF_lane1_1e6).
+void SinCosF(float* s, float* c, float x);
 
 // ---- CRT math: Wine builtin ucrtbase.dll (GE-Proton 11-3), src-wine/dlls/msvcrt/math.c ------------
 float crt_expf(float x);

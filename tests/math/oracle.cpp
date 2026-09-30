@@ -63,6 +63,9 @@ void load_images() {
     }
     return 0;
   });
+  // __isa_available, set by the CRT startup we do not run. The game computes 6 (AVX-512) on this machine;
+  // the only dispatcher tested here (0x5067a60) checks >= 2.
+  *(int*)RVA(0xaabb8b0) = 6;
 }
 
 // Per-thread setup: game MXCSR (FTZ|DAZ) and a fake TEB in GS (Wine code reads gs:[0x30] = TEB self
@@ -287,6 +290,27 @@ using M4Mul = MSABI void* (*)(const Mat4*, Mat4*, const Mat4*);
 using M4Un = MSABI void* (*)(Mat4*, const Mat4*);
 using M3Un = MSABI void* (*)(Mat3*, const Mat3*);
 
+// Calls fn with all four lanes of xmm0 set (ms_abi: 32-byte shadow space, 16-byte aligned rsp) and
+// returns xmm0. Skips the SysV red zone first.
+__m128 call_xmm0(uint64_t f, __m128 in) {
+  __m128 out;
+  asm volatile(
+      "sub $128, %%rsp\n\t"
+      "mov %%rsp, %%rbx\n\t"
+      "and $-16, %%rsp\n\t"
+      "sub $32, %%rsp\n\t"
+      "movaps %1, %%xmm0\n\t"
+      "call *%2\n\t"
+      "mov %%rbx, %%rsp\n\t"
+      "add $128, %%rsp\n\t"
+      "movaps %%xmm0, %0\n\t"
+      : "=x"(out)
+      : "x"(in), "r"(f)
+      : "rax", "rbx", "rcx", "rdx", "r8", "r9", "r10", "r11", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5",
+        "memory", "cc");
+  return out;
+}
+
 template <class T>
 T fn(uint64_t rva) {
   return (T)RVA(rva);
@@ -325,6 +349,29 @@ std::vector<Test> tests() {
       float s0, c0, s1, c1;
       o(&s0, &c0, x);
       SinCos(&s1, &c1, x);
+      if (!same(s0, s1) || !same(c0, c1))
+        rep("x=" + hx(x) + " orig " + hx(s0) + "," + hx(c0) + " port " + hx(s1) + "," + hx(c1));
+    });
+  }});
+  // 0x5067a80 over every float with |x| + pi/2 <= 10000 (the ported range); caller lane 1 = 0 or small.
+  t.push_back({"SinCosF", [] {
+    sweep_f32("SinCosF", [&](float x, auto& rep) {
+      if (!(std::fabs(x) + 1.57079637f <= 10000.0f) && x == x) return;
+      float lane1 = (B(x) & 3) == 0 ? 0.0f : (float)(int)(B(x) % 20001) - 10000.0f;
+      __m128 o = call_xmm0(RVA(0x5067a80), _mm_setr_ps(x, lane1, 0.0f, 0.0f));
+      float s0 = _mm_cvtss_f32(o), c0 = _mm_cvtss_f32(_mm_shuffle_ps(o, o, 1)), s1, c1;
+      SinCosF(&s1, &c1, x);
+      if (!same(s0, s1) || !same(c0, c1))
+        rep("x=" + hx(x) + " orig " + hx(s0) + "," + hx(c0) + " port " + hx(s1) + "," + hx(c1));
+    });
+  }});
+  // Same with a caller lane 1 of 1e6, which sends the original down its large-argument path.
+  t.push_back({"SinCosF_lane1_1e6", [] {
+    sweep("SinCosF_lane1_1e6", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      float x = r.next() % 2 ? r.uni(-7, 7) : r.uni(-9998, 9998);
+      __m128 o = call_xmm0(RVA(0x5067a80), _mm_setr_ps(x, 1e6f, 0.0f, 0.0f));
+      float s0 = _mm_cvtss_f32(o), c0 = _mm_cvtss_f32(_mm_shuffle_ps(o, o, 1)), s1, c1;
+      SinCosF(&s1, &c1, x);
       if (!same(s0, s1) || !same(c0, c1))
         rep("x=" + hx(x) + " orig " + hx(s0) + "," + hx(c0) + " port " + hx(s1) + "," + hx(c1));
     });

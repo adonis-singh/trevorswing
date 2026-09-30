@@ -1,4 +1,7 @@
 // Engine trigonometry (0x3126590..0x3127160): double-precision polynomials, rounded to float.
+#include <cstdio>
+#include <cstdlib>
+
 #include "msm2/math.h"
 #include "sse.h"
 
@@ -116,6 +119,39 @@ float Acos(float x) {
   double q = p * (xpos ? om : tm1);
   q = q * (0.0 <= tm1 ? 0.0 : r);
   return (float)(q + (xpos ? 0.0 : PI));
+}
+
+namespace {
+// One lane of the vector sinf at 0x5069580 (the __isa_available >= 2 path), |v| <= 10000.
+float vsinf_lane(float v) {
+  float ax = fabs_bits(v);
+  uint32_t sgn = __builtin_bit_cast(uint32_t, v) & 0x80000000u;
+  float t = ax * F(0x3ea2f983) + F(0x4b400000);
+  uint32_t parity = __builtin_bit_cast(uint32_t, t) << 31;
+  float n = t - F(0x4b400000);
+  float r = (((ax - F(0x40490000) * n) - F(0x3a7da000) * n) - F(0x34222000) * n) - F(0x2cb4611a) * n;
+  float r2 = r * r;
+  float rs = __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, r) ^ parity);
+  float p = ((F(0x362edef8) * r2 + F(0xb94fb7ff)) * r2 + F(0x3c088766)) * r2 + F(0xbe2aaaa6);
+  float y = rs + (r2 * p) * rs;
+  return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, y) ^ sgn);
+}
+}  // namespace
+
+void SinCosF(float* s, float* c, float x) {
+  float ax = fabs_bits(x);
+  if (!(ax >= F(0x39000000))) {
+    *s = x;
+    *c = 1.0f - (ax * ax) * 0.5f;
+    return;
+  }
+  float cv = ax + F(0x3fc90fdb);
+  if (!(cv <= F(0x461c4000))) {
+    std::fprintf(stderr, "SinCosF: |x| + pi/2 > 10000 takes the unported large-argument path (x=%a)\n", x);
+    std::abort();
+  }
+  *s = vsinf_lane(x);
+  *c = vsinf_lane(cv);
 }
 
 // Same rsqrt and polynomial as Acos; t² is squared in float before widening.
