@@ -102,7 +102,7 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 | `time h m [s] [freeze]`, `weather NAME\|clear` | clock and weather override |
 | `freeze 0/1` | static world for oracle shots: no ambient peds/vehicles (cleared 3 km around player and camera), clock paused, no wind, player hidden and frozen |
 | `oracle_cam look ex ey ez tx ty tz vfov`, `oracle_cam rot x y z pitch roll yaw vfov`, `oracle_cam off` | exact scripted camera (rot order 2), streaming focus + load scene at the camera; replies `loaded frames coord rot fov near far` of the rendered camera |
-| `jolt gain back delay` | vehicle impulse shape of the cross-game rule |
+| `jolt gain back delay lever` | vehicle impulse shape of the cross-game rule (defaults: crossgame.h, gain 9, back 0, lever 0.5) |
 | `trace e n` | per frame for n frames: `frame:dpos:vel:rotvel:rot;...` of entity e |
 | `god 0/1`, `wanted n`, `maxwanted n`, `hud 0/1`, `ragdoll 0/1` | player flags |
 | `log name\|off` | per-frame CSV |

@@ -14,11 +14,12 @@
 namespace msm2host {
 
 inline constexpr float kHeroMass = 80.0f;  // kg; chosen, GTA exposes no ped mass
-// Gain on APPLY_FORCE_TO_ENTITY's impulse (kg m/s in free fall, gta/NOTES.md; a parked vehicle's tyres absorb
-// most of it) so a traversal impact displaces a vehicle as much as GTA's own collision with a ragdolled ped
-// thrown the same way. Parked Mule at 20 m/s, peak speed / displacement: native 0.55-0.65 m/s / 0.014-0.016 m;
-// gain 1 -> 0.020 / 0.004, 4 -> 0.062 / 0.017, 12 -> 1.71 / 0.074, 30 -> 2.05 / 0.135 (sessions cross7-cross10).
-inline constexpr float kImpulseGain = 4.0f;
+// Jolt defaults, calibrated against GTA's own collision with a ragdolled ped thrown at a parked Mule at 20 m/s
+// (gta/harness/impulse_cal.py, sessions cal5-cal11, docs/cross-game.md): native peak 0.73-1.02 m/s (mean 0.93),
+// 0.17-0.21 rad/s. Gain 9 at half the lever arm: peak 0.70 and 1.20 m/s (mean 0.95), 0.18 and 0.27 rad/s. The
+// rule's runs spread by the frame phase at which the flight meets the vehicle, about +-25%.
+inline constexpr float kImpulseGain = 9.0f;
+inline constexpr float kImpulseLever = 0.5f;
 
 class CrossGame {
 public:
@@ -32,7 +33,7 @@ public:
     // Jolt shape: impulse gain * J, split over the impact frame and the next, then -back * gain * J `delay` frames
     // after the impact frame at the same point;
     // the point is the ped's position in the vehicle frame times `lever` (0 = the vehicle origin).
-    float gain = kImpulseGain, back = 0, lever = 1;
+    float gain = kImpulseGain, back = 0, lever = kImpulseLever;
     int delay = 0;
 
     int impulses = 0;

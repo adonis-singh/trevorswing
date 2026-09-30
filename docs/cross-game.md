@@ -64,30 +64,39 @@ The traversal ped flying into a parked Sultan at 20 m/s stops (player speed 20 -
 `IS_ENTITY_TOUCHING_ENTITY` true) but the car stays at rest (moved 0.000 m, peak speed 0.014 m/s): GTA's
 collision stops the velocity-driven ped without passing momentum to the vehicle. Reference with a plain GTA
 ped, ragdolled and thrown the same way (`car_native`): the vehicle rocks (Sultan peak 0.76 m/s, moved 0.002 m).
-Hence the host rule: the momentum the ped loses to GTA's collisions, 80 kg x (velocity set last frame -
-velocity after collision), summed over the frames until GTA reports the touch, is applied to the touched
-vehicle as a GTA physics impulse at the ped's position. In `cross4` the Sultan impact came after a grounded
+Hence the host rule (`msm2host/crossgame.cpp`): on the first frame the ped loses 1 m/s or more to a collision,
+J = 80 kg x (velocity set last frame . lost direction), the ped's momentum into the obstacle. If the ped touches a
+vehicle or is within 0.6 m of its box, gain x J goes to it as a GTA physics impulse, split over that frame and
+the next, at the ped's position in the vehicle frame times the lever. One impulse per contact episode. In `cross4` the Sultan impact came after a grounded
 handback (the stand-in's ground probe found the roof one frame before contact, see the roof row), so the
 vehicle test uses a Mule box truck hit 1.8 m above the road, where the impact happens in traversal mode
 (`cross7` frame 3169: 20 -> 0.8 m/s, traversal still active).
 
-Rule result, parked Mule hit at 20 m/s (host impulse |J| = 993-1049 kg m/s before the gain, one impulse per
-impact). `APPLY_FORCE_TO_ENTITY` impulses are kg m/s on a vehicle in free fall (`gta/NOTES.md`), but a parked
-vehicle's tyres absorb most of a small one and the response is not linear, so `kImpulseGain` was set against
-the native reference:
+Calibration (`gta/harness/impulse_cal.py`, sessions cal1-cal11). Reference: a plain GTA ped, ragdolled and
+thrown at 20 m/s into a parked Mule 1.8 m above the road. Rule: the traversal ped flown into the same Mule the
+same way. The Mule is traced every frame for 90 frames. Metrics: peak linear and angular speed, final and
+maximum displacement, frames above half the peak speed. Score: the sum of |log ratio| to the native mean plus
+the width error.
 
-| | peak vehicle speed (0.1 s samples) | displacement | session |
-|---|---|---|---|
-| GTA ragdoll reference (`car_native`) | 0.60, 0.65, 0.62, 0.55 m/s | 0.015, 0.015, 0.016, 0.014 m | cross7, cross8, cross9, cross10 |
-| traversal, no rule | 0.014 m/s (Sultan) | 0.000 m | host2 |
-| gain 1 | 0.020 m/s | 0.004 m | cross7 |
-| gain 4 (current) | 0.062 m/s | 0.017 m | cross10 |
-| gain 12 | 1.71 m/s | 0.074 m | cross9 |
-| gain 30 | 2.05 m/s | 0.135 m | cross8 |
+| | peak m/s | peak rad/s | final disp. m | max disp. m | frames above half | runs |
+|---|---|---|---|---|---|---|
+| GTA ragdoll reference | 0.73-1.02 (mean 0.93) | 0.17-0.21 | 0.014-0.030 | 0.068-0.086 | 3-4 | 15 (cal5-cal11) |
+| traversal, no rule | 0.014 (Sultan) | | 0.000 | | | host2 |
+| rule, gain 9, lever 0.5 (default) | 0.70, 1.20 | 0.18, 0.27 | 0.028, 0.045 | 0.065, 0.11 | 3-5 | cal11 |
 
-Gain 4 matches GTA's displacement; GTA's ragdoll impact is a short, sharper jolt (peak rocking ~0.6 m/s) that a
-single impulse does not reproduce without also sliding the vehicle (gain 12+). Open: spread the impulse over
-the contact frames, or apply it at the ped's bone contact points, to match the jolt as well.
+How the rule got there:
+- J summed until GTA reported the touch clustered at 680 and 1080 kg m/s for the same flight, because the touch
+  comes one or two frames after the stop starts (cal1, cal2). J from the approach momentum on the first loss
+  frame is 1037-1111 (cal5 on).
+- The same impulse at the same point moved the Mule in two regimes, about 0.19 and 0.08 m/s per unit of gain
+  (cal6, cal7). Which runs are low follows the frame phase of the flight, visible in J's vertical part, and it
+  flips when the impulse moves one frame later (cal8, cal9). ACTIVATE_PHYSICS on the vehicle changed nothing.
+  Splitting the impulse over two frames raises the low/high ratio from 0.45 to about 0.6 (cal10). The remaining
+  spread, about +-25% around the mean, is the rule's run-to-run variation. The native reference varies by 9%
+  (standard deviation over 15 runs).
+- At lever 1 the gain that matches the peak speed overshoots angular speed and displacement (cal10, gain 8:
+  0.31-0.41 rad/s). Half the lever arm brings them within the native range on average (cal11).
+- A counter-impulse (`back`, `delay`) did not improve the score in any grid (cal1-cal5).
 
 **Truck** (`host-20260930-201444`, `host2-20260930-203427`, `cross3-20260930-204121`). Flatbed driven by a
 trucker AI, traversal ped dropped 4 m above the bed with the truck's velocity, falls in traversal mode,
