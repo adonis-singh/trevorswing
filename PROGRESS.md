@@ -77,3 +77,18 @@ Evidence from the workstream logs (`docs/log/*.md`), reviewed by the lead:
   Vulkan renders), gta-re (GTA static analysis, oracle recorder, locomotion).
 - `docs/AGENT_BRIEF.md` now has game locks, porting/test conventions, oracle execution of pure functions,
   and handoff rules. Table of workstreams in `PENDING.md`.
+
+## 2026-09-30 21:25 — Test set recorded; first suite run on it (lead)
+
+- Test set: 9 sessions in `data/recordings/testset/` (corners_turns, falls_landings, high_swings, hitches,
+  low_swings, peter_zip_wings, point_launch, swing_jump_chain, web_zip), listed in `tests/testset.txt`
+  (commit 84bd340).
+- Full build 0 errors; `ctest` on the 9 sessions: 12 of 38 tests pass. Passing: smoke_dt,
+  swing_physics_oracle (original Physics code run on Linux reproduces recorded calls), swing_shadow,
+  swing_motion_shadow, attach_oracle, camera_mover, launch_velocity, launch_motion, launch_flight,
+  zip_exit, zip_driver, zip_enter.
+- Most failures report 0 checks: the test set was recorded before those workstreams committed their specs
+  (state-machine, camera, math, later swing hooks). A re-record with the current spec union is needed.
+  Real mismatches remain in e.g. zip_duration (1 of 63), math_oracle (3 functions with mismatches).
+- Not yet "verified" for any system: that needs every test of the system passing on all 9 sessions with a
+  test set that contains its hooks.
