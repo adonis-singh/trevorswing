@@ -55,34 +55,69 @@ return 1 if a < x else 0.5
 | Step | RVA | Notes |
 |---|---|---|
 | Component registration | 0x108940 | SwingPointHunter ClassInfo 0xb1f45b0, size 0x10278, ctor 0xf430a0 |
-| Per-frame batch A (update slot +0x10) | 0xf40900 | memset `S+0x9ab8` 0x2e00 bytes (candidate log), `S+0xc8b8 = 0`, `f41830(S, dt*inst+0x18)`, `f4a9b0(S)` |
+| Per-frame batch A (update slot +0x10) | 0xf40900 | For each active component: memset `S+0x9ab8` 0x2e00 bytes (candidate log), `S+0xc8b8 = 0`, `f41830(S, dt*[S+0x18])`, `f4a9b0(S)` |
 | Async job | 0xf44c60 | Runs from HeroOrderedAsync (ClassInfo 0xb1f22d0; batch 0xf21fa0 / single 0xf220b0, handle +0x48). Body: `f423e0(S); f43170(S); jmp f49a60(S)` (tail jump at 0xf44c7e) |
-| Per-frame batch B (slot +0x00) | 0xf40890 | If the component flags allow and byte `S+0x10274` is set: `f4a540(S)` (selection, reads the async ray results) |
+| Per-frame batch B (slot +0x00) | 0xf40890 | For each active component with byte `S+0x10274` set: `f4a540(S)` (selection, reads the async ray results) |
 | Slot +0x28 | 0xf40850 | empty |
 | Commit to history | 0xf4a070 | called from 0x1119d70, 0x113f010, 0x113f490 |
 | Synchronous hunt | 0xf4a1f0 | called from 0x113f010, 0x113f490 |
 
-Constructor 0xf430a0 initializes the selected record and the queued records with 0xffff ray
-handles (medium).
+"Active" in all three per-frame paths (batch A, batch B, and the HeroOrderedAsync batch 0xf21fa0 before it
+calls the job) means the component flags byte `S+0x25` has bit 0 set and bit 1 clear (high).
 
-## 2. Whole per-frame selection (pseudocode)
+Constructor 0xf430a0 jumps to 0xf40a30 — high. It sets the engine header (vtables, 0x2d695d0 on
++0x20, +0x1c = +0x44 = 0) and zeroes `vol[i].id` for all 128 records. It also stores 0xffff in the nine u32
+slots at +0x00..+0x20 of the selected record and of every queued record. Nothing else is written: the
+remaining fields come from the component allocation. Fields no hunter function writes (fb6c, fb7c, fbcb,
+fa78, the padding after +0x10274) are zero in the first recorded frame of every session, so the port
+treats the allocation as zero-filled (`init_hunter`).
+
+## 2. Per-frame entry point — high (ported: `init_hunter`, `hunter_frame`; oracle-verified by chaining)
+
+Call order in every recorded frame of all 9 test set sessions and dev/attach-2 (hooks sph_select, sph_input,
+sph_slope, sph_gather, sph_generate, sph_issue): BatchSelect and BatchPre on the main thread, then the job,
+all within the same frame. The job runs on a worker thread except in 8 frames, where it ran on the main
+thread (still after BatchPre). The only other patterns are frames cut off at the start or end of a
+recording. SelectBest runs every frame, because GenerateCandidates always sets `pending`.
+Script: `tests/attach/call_order.py <session dir>`.
 
 ```
-frame N, batch A (0xf40900):
-    memset(S.log, 0, 0x2e00); S.logCount = 0
-    f41830(S, dt)            # input state: hero, velocity, stick, ideal direction fb20, floor
-    f4a9b0(S)                # slope bounds fb8c..fb98
-frame N, async job (0xf44c60):
-    f423e0(S)                # gather volumes near hero into S.vol[], 4x4 XZ grid
-    f43170(S)                # ideal line, per face candidates, filters, score, top-16 queue
-    f49a60(S)                # issue one async line test per queued record
-frame N+1 (or later), batch B (0xf40890):
-    if S.pending (0x10274): f4a540(S)   # take highest-score queued record whose line test is clear
-some callers: f4a070(S)      # copy log, push history rings
+frame N:
+  batch B 0xf40890:  if S.pending (0x10274): f4a540(S)  # SelectBest: consumes the line tests issued in frame N-1
+  batch A 0xf40900:  memset(S.log, 0, 0x2e00); S.logCount = 0
+                     f41830(S, dt * [S+0x18])            # UpdateInputState (component time scale, 1 normally)
+                     f4a9b0(S)                           # SlopeBounds
+  job 0xf44c60:      f423e0(S)                           # GatherVolumes; sphere query only when not disabled
+                     f43170(S)                           # GenerateCandidates, top-16 queue, sets pending
+                     f49a60(S)                           # IssueLineTests: one async segment test per queued record
+swing start (0x1119d70, 0x113f010, 0x113f490): f4a070(S)  # CommitHistory; scripted starts run f4a1f0 first
 ```
 
-`f4a540` reads the async results from the previous job, so the selected point lags the query by
-at least one update.
+Port API (`port/include/msm2/attach.h`):
+
+```
+init_hunter(h)                                    # once, constructor on zeroed memory
+hunter_frame(h, dt, InputHost&, VolumeDatabase&, LineTestService&)   # every frame the hunter is active
+hunt_now(h, matrix, InputHost&, VolumeDatabase&, LineTestService&)   # synchronous hunt (scripted starts)
+commit_history(h)                                 # when a swing starts from h.selected
+```
+
+The result of a frame is `h.selected` (valid when `selected.clear` is 1): attach point `p` (lift
+removed), normal `n`, `anchor`, `volId`, `score`. It comes from the queries of the previous frame, so the
+attach point lags the query by one frame. Everything else the swing code reads (`ideal`, `vel`, the logs)
+is in the same struct.
+
+What the host implements:
+
+- `VolumeDatabase::query(center, radius, out, cap)`: the swing volumes whose bounding sphere touches the
+  query sphere (`(dy*dy + dx*dx) + dz*dz <= (R + r)^2`, `r >= 0`), in storage order. The order matters:
+  it decides grid order and ties. The hunter asks for center H, radius BroadSearchRadius + 3, cap 0x600.
+- `LineTestService`: `issue(from, to)` starts a segment test (MSM2: collision profile 10, the hero
+  excluded) and returns a handle. `hit(handle)` is read once, in the next frame's SelectBest, and the hunter
+  then drops the handle. A synchronous host can run the test in `issue` and store the answer by handle.
+  Records whose target is not finite get no test and keep handle 0; `hit(0)` is still called for them.
+- `InputHost`: config, camera, stick, hero matrix, mover velocity/floor, floor probes, ground height, dive
+  and transition flags (section 3.1). An inactive hunter (component disabled) runs nothing that frame.
 
 ## 3. Input state
 

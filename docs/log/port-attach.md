@@ -5,26 +5,29 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
 
 ## Handoff
 
-- Ported and bit-exact (`port/attach/`, API `port/include/msm2/attach.h`, `attach_collider.h`):
-  GatherVolumes 0xf423e0, GenerateCandidates 0xf43170 with all callees and the scorer, IssueLineTests
-  0xf49a60, SelectBest 0xf4a540, UpdateInputState 0xf41830 (+ 0xf415c0, 0xf4a6d0), SlopeBounds 0xf4a9b0,
-  CommitHistory 0xf4a070, HuntNow 0xf4a1f0, and the SwingCollider (issue 0x14686c0 with wall plant
-  0x1467270 and IssueLookAheadTests 0x1466cd0, update 0x14684c0, line check 0x1468470, WallHit 0x1467aa0).
+- Per-frame entry point for hosts: `init_hunter` (constructor 0xf40a30 on zeroed memory) and
+  `hunter_frame(h, dt, InputHost&, VolumeDatabase&, LineTestService&)` = BatchSelect 0xf40890, BatchPre
+  0xf40900, job 0xf44c60 in the game's order; plus `hunt_now` and `commit_history`. Contract and host
+  interfaces: `docs/re/attach-points.md` section 2, `port/include/msm2/attach.h`.
+- Ported and bit-exact (`port/attach/`, API `attach.h`, `attach_collider.h`): GatherVolumes 0xf423e0,
+  GenerateCandidates 0xf43170 with all callees and the scorer, IssueLineTests 0xf49a60, SelectBest
+  0xf4a540, UpdateInputState 0xf41830 (+ 0xf415c0, 0xf4a6d0), SlopeBounds 0xf4a9b0, CommitHistory 0xf4a070,
+  HuntNow 0xf4a1f0, constructor, per-frame entry, SwingCollider (issue 0x14686c0 with 0x1467270 and
+  0x1466cd0, update 0x14684c0, line check 0x1468470, WallHit 0x1467aa0).
 - Tests: `attach_rec` (recorded stages: slope, gather, generate, issue, select, collider) and
-  `attach_oracle` (original code in-process on recorded and mutated inputs: gather, generate,
-  input/slope/commit, collider). Run: `build/tests/attach/attach_rec <recordings dir> tests/testset.txt`,
-  optionally `ATTACH_SESSIONS=a,b`; same arguments for `attach_oracle`. 0 mismatches on all 7
-  `testset.new` sessions and dev/attach-1 (entry 21:00).
-- On the current test set (`tests/testset.txt`, 9 sessions, recorded 21:03): every recorded and oracle
-  stage 0 mismatches; `attach_rec` still exits 1 because those sessions predate the collider hooks
-  (committed f85b892) and print "no collider hooks". The harness `record_testset.py --loop` will record
-  them; at 22:13 its run stopped on a hook conflict between launch.spec and anim.spec (ent_to_local vs
-  anim_tolocal at 0x3535fd0), not attach.spec. The union spec it built before that has all 9 collider
-  hooks. After the swap, run `build/tests/attach/attach_rec data/recordings tests/testset.txt`. The
-  recorded collider stage already passes on dev/attach-2 (0 mismatches, entry 21:10).
-- Not recordable at non-VEX sites: the mover velocity and TimeInState behind the stuck timer; the recorded
-  update stage derives them from the recorded outcome, and the oracle covers the condition fully.
-- Lock: port-attach holds `data/locks/msm2` only while recording; released after each session.
+  `attach_oracle` (original machine code in-process: gather, generate, input/slope/commit, collider, and
+  the chained frame stage). Run `build/tests/attach/attach_rec data/recordings tests/testset.txt` (same
+  arguments for `attach_oracle`; `ATTACH_SESSIONS=a,b` selects sessions). 0 mismatches on every stage of
+  all 9 test set sessions and dev/attach-2 (entry 22:50).
+- Open: the test set (recorded 21:03) predates the collider hooks, so `attach_rec` exits 1 with "no
+  collider hooks" on each session. At 22:48 port-attach started `harness/record_testset.py` (log
+  `data/scratch/port-attach/testset-rerecord2.log`; the harness loop had died). When it swaps in, rerun both
+  tests. If it failed, rerun it when no other `record_testset.py` runs (`pgrep -af record_testset`).
+- The mover velocity and TimeInState behind the stuck timer can't be recorded at the non-VEX sites
+  available; the recorded update stage derives them from the recorded outcome, and the oracle covers the
+  condition fully.
+- Lock: port-attach takes `data/locks/msm2` only through `record_testset.py` (owner msm2-harness) or
+  `msm2.py`, per session.
 
 ## 2026-09-30 19:30 — Start, flag bits confirmed in code, recording spec
 
@@ -129,3 +132,40 @@ Log: `data/scratch/port-attach/tests-all.log`.
   issue 66676, select 7884, oracle gather 1146589, generate 3178890, input 47304, collider 11021984;
   web_zip slope 3266, gather 269991, generate 112258, issue 19828, select 6532, oracle gather 725392,
   generate 2611440, input 39192, collider 9132947. Log `data/scratch/port-attach/tests-testset-2103.log`.
+
+## 2026-09-30 22:50 — Per-frame entry point, constructor, HuntNow verified by chaining the original code
+
+- Call order read from every session (`tests/attach/call_order.py`): SelectBest (batch B 0xf40890), then
+  batch A 0xf40900 (log clear, UpdateInputState with dt times component +0x18, SlopeBounds), then the job
+  0xf44c60 (gather, generate, issue), all in the same frame; all three gated on component byte +0x25
+  (bit 0 set, bit 1 clear). Constructor 0xf40a30: header, `vol[i].id = 0`, 0xffff in the nine u32 slots at
+  the start of the selected and queued records; fields nothing writes are 0 in every recording's first frame.
+- Port: `port/attach/frame.cpp` (`init_hunter`, `hunter_frame`, shared job helper also used by
+  `hunt_now`; the sphere query is skipped while disabled, as in GatherVolumes).
+- `attach_oracle` frame stage: from the original constructor vs `init_hunter`, every recorded frame runs
+  the original batch B, batch A and job on one hunter and `hunter_frame` on the other. Host values follow
+  the recorded frame, the volumes are that frame's recorded query result, the config is the recorded
+  one, and the time scale is 0.5 on every 5th frame. Line results are a hash of the handle. Every 40th
+  frame also runs the original HuntNow vs `hunt_now` from a perturbed hero matrix. Compared per frame:
+  all hunter bytes from +0x48 (grid as record indices), issued segments, handles read, query count and
+  sphere.
+- Mutation check: query while disabled (1063 mismatches), 8 instead of 9 handle slots (2), SelectBest after
+  the job (5337) all detected; SelectBest after UpdateInputState is equivalent (disjoint fields), not
+  detected.
+
+| session | oracle frame checks | frames | HuntNow | line tests | selections |
+|---|---|---|---|---|---|
+| corners_turns | 306147 | 4791 | 120 | 4498 | 1447 |
+| falls_landings | 780442 | 4590 | 114 | 15829 | 2730 |
+| high_swings | 154762 | 3530 | 88 | 4242 | 959 |
+| hitches | 276455 | 3181 | 80 | 4771 | 974 |
+| low_swings | 814078 | 4820 | 121 | 12491 | 2361 |
+| peter_zip_wings | 289519 | 4165 | 104 | 4972 | 1447 |
+| point_launch | 392759 | 3501 | 87 | 6247 | 1158 |
+| swing_jump_chain | 451991 | 3942 | 99 | 9525 | 1850 |
+| web_zip | 338563 | 3266 | 82 | 2053 | 571 |
+| dev/attach-2 | 867962 | 4760 | 119 | 8689 | 2018 |
+
+All 0 mismatches. Every other stage (5 recorded, 4 oracle) also has 0 mismatches on all 9 sessions; the
+recorded collider stage runs only on dev/attach-2 (0 mismatches) until the test set is re-recorded. Log
+`data/scratch/port-attach/tests-frame.log`.
