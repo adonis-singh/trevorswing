@@ -23,22 +23,24 @@ State (2026-09-30, 23:50). Per-frame camera pipeline and where each piece stands
    0x99ab50, gyro vf 0x90, the FOV component at mv+0x3d4, the rotation limiter, TargetFacing types 2-7, the
    component weight ramp, 0x9b0010.
 
-Results:
-- dev7 (1976 frames) and dev8 (3483 frames): every camera test 0 mismatches (dev7 lacks the `line` dump,
-  so camera_position / camera_frame die there now).
-- Test set run of 22:58 (data/recordings/testset.new, before the line / clock_ui / aim_sel / tf8_pos / gdt
-  hooks): corners_turns, fall_rt100 and hitches pass every test except camera_position and camera_frame,
-  which die on the missing `line` dump. abilities_ground: before the fixes of 23:00-23:50 it had 75 mode 0xf
-  mismatches (ctrl_update, chain_update), 46 collision-line mismatches (mover_pos, frame_b) and 23 TargetFacing
-  type 8 calls; all three are ported now and need the next test set run to be checked.
-- The tsettle checker reports FAIL with 0 checks on sessions without TargetSettle calls (fall_rt100).
+Results (00:10):
+- dev/camera-dev9 (peter_tower, peter_zip_wings.pad, 4009 frames, has every current hook incl. `line`):
+  every camera test 0 mismatches, including camera_position (mover_pos 8018, coll 4009) and camera_frame
+  (frame_b 4009, frame_b_coll 4009); 456 wall crawl (mode 2) frames, 94 beam frames, 499 glide calls.
+- dev7 / dev8: every camera test 0 mismatches (dev7 lacks `line`: camera_position / camera_frame die).
+- Test set run of 22:58 (data/recordings/testset.new, recorded before the line / clock_ui / aim_sel /
+  tf8_pos / gdt hooks): corners_turns, fall_rt100 / 130 / 170, falls_landings, high_swings, hitches,
+  low_swings (634 wall crawl frames), peter_zip_wings (670 glide calls) pass every test except
+  camera_position and camera_frame, which die on the missing `line` dump. abilities_ground had 75 mode 0xf
+  mismatches (ctrl_update, chain_update), 46 collision-line mismatches (mover_pos, frame_b) and 23
+  TargetFacing type 8 calls; all three are ported and wait for the next run.
+- Never recorded yet: perch (mode 3, m3_ok 0 everywhere), pivot mode 5 (pv_e18 0), a recenter request.
 
 Hooks committed after the 22:58 run started (go into the next run): m3_ok / m3_pos, coll_query `line`,
 fc_load `clock_ui`, aim_sel, mod_tfacing `gdt`, tf8_pos. `record_testset.py --loop` re-records when the
 committed spec differs from the one in testset/summary.json.
 
-Lock: port-camera is queued for dev9 (peter_tower, peter_zip_wings.pad, camera_dev.spec; log
-/tmp/camrec-dev9.log) to check modes 2 / 3, pivot 5 and the glide branches.
+Lock: port-camera holds no lock and has nothing queued.
 
 Next steps:
 1. Run every camera test on the next test set run (default session list tests/testset.txt) and on dev9;
@@ -181,3 +183,5 @@ It compares the whole mover (0x3d8 bytes) after the call.
   keep_up is off, so the target point is the bone position; the type 8 target step itself needs the object
   matrix (all modifiers of the mover share the holder `+0x10`, the Follower's target object) from tf8_pos.
   TargetFacing types in testset.new so far: Follower 0, TargetSettle 1, plain 8 (abilities_ground only).
+- 00:10: dev9 recorded (4009 frames): every camera test 0 mismatches (see Handoff). testset.new low_swings
+  and peter_zip_wings: all tests pass except the two that need `line`.
