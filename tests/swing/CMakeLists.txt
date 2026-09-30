@@ -7,6 +7,9 @@ target_link_libraries(swingoracle PUBLIC tsrec msm2port)
 difftest(swing_physics_oracle oracle_physics.cpp)
 target_link_libraries(swing_physics_oracle PRIVATE swingoracle)
 
+difftest(swing_physics port_physics.cpp)
+target_link_libraries(swing_physics PRIVATE swingoracle)
+
 difftest(swing_motion_oracle oracle_motion.cpp)
 target_link_libraries(swing_motion_oracle PRIVATE swingoracle)
 
