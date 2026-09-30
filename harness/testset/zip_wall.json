@@ -5,5 +5,5 @@
   "expect_states": {
     "HeroStateWebZip": 1
   },
-  "covers": "Miles in Midtown: low swings into web zips at walls with targeting +0x246, zip exits into swing jumps, three charged slingshot launches (launch solver 0x1396590) (port-zip)."
+  "covers": "Miles in Midtown: low swings into web zips at walls with targeting +0x246, zip exits into swing jumps, three charged slingshot launches (launch solver 0x1396590), slow zips just after jumps from the street (td bit 23, WebZipSetupConfig getter 0x107d390) (port-zip)."
 }

@@ -252,7 +252,8 @@ float ExitAirTime(float vy, float rise_gravity, float fall_gravity);
 
 // WebZipExitVelocity's config choice (getter RVA): 0x107d340 when the TargetData component counts targets
 // (+0x150) and HeroConfigManager +0x58 is clear, else 0x107d3e0 when 0x14543b0(actor), else 0x107d390 with
-// Params +0x32 (ground), else 0x107d430. Which getter is Indoor/Outdoor/Ground/Combat is not resolved.
+// Params +0x32 (ground), else 0x107d430. Recorded: 0x107d430 for air zips, 0x107d390 for zips just after a
+// jump from the street (port-zip-8); 0x107d340 and 0x107d3e0 never (no targets, 0x14543b0 false in free roam).
 uint32_t SetupConfigGetter(uint32_t targets, bool holder_58, bool actor_14543b0, bool ground_cfg);
 
 // Swing-jump anim id 0x1392d20(zip type +0x2f0, HeroTraversalTracker 0xf2fcd0, +0x315, +0x315 && +0x316).

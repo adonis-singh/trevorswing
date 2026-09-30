@@ -19,14 +19,21 @@
   never used in free-roam recordings, the query always returns the fallback entry +0x14a30), the zip point
   curve 0x310f440 and the perch-entity lookup of the fan (interfaces; 0 recorded occurrences), the vf+0xb0
   entity dispatch 0x13954d0 (+0x2fc never set).
-- In progress: `port-zip-8` (zip_wall.pad with the filtered spec: wall zips +0x246, slingshots, slow ground
-  zips) is queued via record_when_free.sh (log `data/scratch/port-zip/rec8.log`). Then `runall.sh` and `zip_td`
-  on `ts8.txt`; check whether zip_cfg_390 (ground config) is called and the aim/fan +0x246 counts.
-- Dev session lists: `data/scratch/port-zip/ts{3,5,7,9,10}.txt`. port-zip-10 (zip_fan.pad) is the reference for
+- In progress: nothing recording. Dev sessions: port-zip-8 (zip_wall.pad: +0x246, slingshots, ground config),
+  port-zip-10 (zip_fan.pad: fan probes, ledge crest).
+- Dev session lists: `data/scratch/port-zip/ts{3,5,7,8,9,10}.txt`. port-zip-10 (zip_fan.pad) is the reference for
   the fan probes and the ledge crest request; port-zip-9 predates the ledge crest hooks (zip_check stops there).
 - Caller filters (harness `callers`): on the zip_cq_* collision hooks, cam_matrix, stick_world_dir, the
   CheckTransitions world calls, SSM_RequestState and the camera mode hooks. Merged with specs that hook the
   same function unfiltered, the merged hook records every call (harness/hook/README.md).
+
+## 2026-10-01 00:20 — port-zip-8: ground config and wall zips
+
+- `port-zip-8` (zip_wall.pad, filtered spec, 63 MB, 4 zips), all 0 mismatches: zip_exitvel 32 (all 4 exits with
+  the ground config getter 0x107d390, first coverage of td bit 23); zip_launchvel 21 (3 slingshots, charge-boost
+  perk); zip_aim 11190 (326 with +0x246); zip_fan 291954 (326 with +0x246); zip_fallback 94132; zip_ct 869 (61
+  calls, 4 swing-jump requests); zip_p_enter 104; zip_d_enter 60; zip_check 126; zip_effects 8; zip_setup 56;
+  zip_duration 4; zip_motion 1098; zip_probes 5185; zip_td 16.
 
 ## 2026-09-30 23:30 — port-zip-10: ledge crest request verified
 
