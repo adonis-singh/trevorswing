@@ -84,7 +84,7 @@ void OnEnter(ZipToPointLaunchLocal& d, const PointLaunchTD& t, const TmFields& t
   bool anchor = (ledge && (ledge->Flags >> 16 & 1)) || (d.Flags3a9 & 1) || (int8_t)t.F83 < 0;
   d.Flags3a5 = (uint8_t)((d.Flags3a5 & 0xef) | (anchor ? 0x10 : 0));
   bool sound = (!(tm.F7ff >> 2 & 1) || (tm.F7ff >> 4 & 1)) && !(tm.F7c4 >> 2 & 1);
-  if (!(d.Flags3a6 & 1) && !(ledge && (ledge->Flags >> 15 & 1))) sound = false;
+  if (!(d.Flags3a6 & 1) && (!ledge || (ledge->Flags >> 15 & 1))) sound = false;
   uint8_t f20 = !sound && !(d.Flags3a5 & 0x10) && !(t.F84 & 0x10) ? 0x20 : 0;
   d.Flags3a5 = (uint8_t)((d.Flags3a5 & 0xdf) | f20);
   uint8_t bit7 = 0;

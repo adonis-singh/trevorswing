@@ -4,7 +4,56 @@ hook pl_enter 13a5300
   pre  regs
   pre  drv   rcx 0x3b0
   pre  td    rdx 0x100
+  pre  tm    [rcx+0x110]+0x6e0 0x350
+  pre  xform [[rcx+0x10]] 64
+  pre  mvobj [rcx+0x128]+0xf0 8
   post drv   @rcx 0x3b0
+# OnEnter replay (docs/re/pointlaunch.md section 4): callees recorded only when called from OnEnter.
+# Driver checkpoints after the base OnEnter and around 0x144c390; 0x13abe50 from all its driver callers.
+hook oe_base 3678b70
+  callers 13a532d-13a532e
+  post drv   @rcx 0x3b0
+hook oe_handle 34d2e50
+  callers 13a55f3-13a55f4 13a5625-13a5626
+  pre  ret   rsp 8
+  pre  in    rcx 8
+  post h     @rdx 4
+hook oe_path 13abe50
+  callers 13a5666-13a5667 13a8cd0-13a8cd1 13a962c-13a962d 13abd30-13abd31
+  pre  drv   rcx 0x3b0
+  post drv   @rcx 0x3b0
+hook oe_world 3967b0
+  callers 13abe7a-13abe7b 13abefd-13abefe
+  pre  ret   rsp 8
+  post m     @rdx 64
+hook oe_root 35357e0
+  callers 13a568c-13a568d 13a5697-13a5698
+  pre  ret   rsp 8
+  pre  regs
+  post regs
+hook oe_ledgebit f9b220
+  callers 13a57fc-13a57fd
+  pre  comp  rcx 0x90
+  post regs
+hook oe_cplang f98180
+  callers 13a58ef-13a58f0
+  pre  comp  rcx 0xa8
+hook oe_cpl190 f98190
+  callers 13a5916-13a5917
+  post regs
+hook oe_plcfg 107dec0
+  callers 13a5880-13a5881
+  pre  p60   [[rcx+0x48]+0x60]+0xc0 4
+  pre  p40   [[rcx+0x48]+0x40]+0x2b0 4
+  pre  pdef  [rcx+0x48]+0x2da0 4
+  post regs
+hook oe_mover 350bac0
+  callers 13a5a22-13a5a23
+  post regs
+hook oe_hint 144c390
+  callers 13a5a74-13a5a75
+  pre  drv   rdi 0x3b0
+  post drv   rdi 0x3b0
 hook pl_motion 13ab400
   pre  regs
   pre  drv   rcx 0x3b0
@@ -122,7 +171,11 @@ hook tm_btn 1048c50
   pre  ledge [rsp+0x108] 0x90
   pre  ent   [rsp+0x120] 0x10
   post regs
-# 0x1056720 (trigger, ~43 calls per frame) is only in the dev spec; the TM replay aborts if it needs it.
+# 0x1056720 (trigger) is ~43 calls per frame; only the TM's call is recorded.
+hook tm_trigger 1056720
+  callers 111ce55-111ce56
+  pre  ret   rsp 8
+  post regs
 hook tm_perchdist 10c8d20
   pre  ret   rsp 8
   post regs
