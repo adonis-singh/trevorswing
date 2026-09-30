@@ -766,6 +766,30 @@ hook fn_28cae60 28cae60
 hook macro_clear f1b620
   callers 1328fd0-1329307
   pre  regs
+# Processor anim callees (the anim.spec / Fall hooks on these RVAs are limited to other callers).
+hook anim_swing_vars 132c290
+  callers 1328600-1328ec0
+  pre  regs
+  post proc   @rcx 0x2f0
+hook anim_restart 28cb150
+  callers 1328600-1328ec0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook anim_setvari 28ce990
+  callers 1328600-1328ec0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook zip_trk_329f0 f329f0
+  callers 1328600-1328ec0
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook anim_chestoff 1461840
+  callers 1328fd0-1329307
+  pre  regs
+  pre  m      rdx 64
 # Fall driver per-frame (tests/state/fall_update_test.cpp): HeroStateFallLocal batch A 0x12d4640 (per-instance
 # body inlined; the list has the hero only), HeroStateJumpLocal_Motion 0x12f0380 and _Update 0x12f08d0 (shared
 # by every HeroStateJumpLocal child), and the callees of those three plus vf39 0x12eac20, Fall vf71 0x12d39a0
