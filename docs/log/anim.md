@@ -4,21 +4,47 @@ Owner: `anim`. Code in `anim/` and `gta/ycdtool/`; docs `docs/anim.md`; outputs 
 
 ## Handoff
 
+Current task: port the MSM2 animation driver variables (part 1), decode the blend-tree order and bake variants
+(part 2), arm IK and body-origin spec for the gta workstream (part 3).
+
+- Part 1, swing drivers: `port/anim/swing_anim.cpp` + `port/include/msm2/anim.h` port the HeroStateSwing
+  processor's animation update 0x132daf0 and its parts (0x132ea40 hand, 0x132d2f0 phase, 0x132e260 request,
+  0x132c290 vars, 0x132dfb0 flop, 0x132d7d0 bend, 0x132e5f0 rate, 0x132ee00 web). `tests/anim/swing_anim_test.cpp`
+  (`anim_swing`) replays each recorded call with its graph/engine calls (arguments compared, results replayed):
+  all 9 bit-exact on `data/recordings/dev/anim1-swing_jump_chain` (8530 calls).
+- `port/anim/vars.cpp` (graph variable table 0x28cebc0/0x28d4340/0x308def0) compiles but is not tested: needs
+  the vtab dumps of anim2.
+- Recording anim2 (`data/anim/record.sh anim2 swing_jump_chain`, background, log `data/anim/record_anim2.log`)
+  waits for the msm2 lock (held by port-swing at 22:13). It uses the current anim.spec: `ret` dumps on every API
+  hook (exact child filtering), vtab/vhdr/gdirty, webline `line`, joint_anim hash, phase `atab`. After it lands:
+  remove the anim1-only heuristics and `lineAfter` in the test, add the SetVar table test, check
+  `atab + (proc+0x108 & 0xfffff) * 0xc0 == actor` (phase time source flag 8 assumed to be the hero's clock).
+- Not yet: the other drivers (jump 12db620/12dd330, fall 12d18a0, land 1300360/1301140/1301740, zip launch
+  139caf0, web zip 1393a70/11618c0, dive 12bcf10/12bd0d0) need hooks + sessions; part 2 and part 3.
+- Tools: `anim/tools/symx.py <start> <end> --reg rcx=p --take rva=1` symbolic executor for float code paths.
+
+Earlier (clips route, done):
+
 - Works: custom clip dictionaries load and play on Trevor in GTA V Enhanced 1.0.1158.13 through a patched
   RageOpenV loader plus a `trevorswing` DLC pack in `~/Games/GTAV/newmods/` (`anim/pack.py install <ycd>...`,
   `anim/pack.py remove`). Evidence `data/screenshots/anim/route_summary.png`. Details in `docs/anim.md`.
 - Trevor's skeleton: `data/anim/gta_skeleton_player_two.json` (282 bones) from `ycdtool skeleton`.
-- Game state: RageOpenV and `newmods/` are NOT installed between sessions (removed after each session, so other
-  workstreams boot the stock install). The gta5 lock is not held.
-- Retargeting works offline: `anim/retarget.py` -> 6 dictionaries / 11 clips in `data/anim/ycd/`, renders
-  `anim/render_retarget.sh` -> `data/anim/renders/<clip>.png`. Runtime blending plan in `docs/anim.md` section 5.
-- Verified in game: all 11 clips play on Trevor and match the renders (`data/screenshots/anim/<clip>_ingame.png`).
+- Game state: RageOpenV and `newmods/` are NOT installed between sessions. The gta5 lock is not held.
+- Retargeting: `anim/retarget.py` -> 6 dictionaries / 11 clips in `data/anim/ycd/`, all verified in game.
   Custom clips need BoneIds sorted by (track, bone id), otherwise the game drops tracks silently.
-- Not done: baked twist/bend/lean variants (additive composition order unconfirmed).
 - Session recipe: `python3 gta/harness/gtalock.py lock anim; export GTA_OWNER=anim;
   python3 anim/pack.py install data/anim/ycd/*.ycd; python3 gta/harness/boot.py; ...;
   gta/harness/gta.sh stop; python3 anim/pack.py remove; python3 gta/harness/gtalock.py unlock`.
-  `boot.py` needs `gta/plugin/build/TrevorSwing{.asi,Core.dll}` (gta workstream's build).
+
+## 2026-09-30 22:20 — Swing animation drivers ported, bit-exact
+
+- `anim/survey.py` + `anim/specs/survey.spec` located the drivers of the graph variables (SetVariable 0x28cebc0
+  callers); names of the variable hashes from `re/hashname.py` (hash 0x307b620, CRC table 0x83783d0).
+- Port of the 9 swing functions; `anim_swing` test: hand 946/946, phase 946/946, request 946/946, vars 962/962,
+  flop 946/946, bend 946/946, rate 946/946, web 946/946, update 946/946 calls bit-exact (anim1, 3921 frames).
+- Found while testing: 0x3676910 time source flag 8 = actor clock of the handle at state+8; 0x132c290 looks up
+  the base-layer instance unconditionally before 0x28da620; 0xaac7a0 writes the new line handle to proc+0x10c;
+  Restart/SetRate/SetVariable call 0x28b6720 and fan out to sub-graphs themselves.
 
 ## 2026-09-30 19:20 — Game install repaired
 
