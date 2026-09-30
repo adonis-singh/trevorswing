@@ -37,7 +37,7 @@ Glide driver:
 | RVA | role |
 |---|---|
 | 0x14370c0 | OnEnter (2 KB): deploy drag transfer, CameraTargetBlender |
-| 0x143fbe0 | phaseA per-frame (2.1 KB). Four unrolled sub-steps of: 0x143a690 (WingsuitDiveBoostPerk dive boost), 0x1439110, 0x14395e0 (aero drag and lift; WingsuitDragPerk / WingsuitLiftPerk), 0x143b1f0 (4.5 KB, largest; velocity/gravity integration), 0x1441c70 (steering; WingsuitSteeringPerk), 0x143a9e0. Then 0x14387d0 (2.3 KB), 0x143ed00, 0x1442920, 0x143e620 (animation: `Wingsuit_Stall`, `Wingsuit_Slipstream_Intro/Idle`), 0x143c3a0, 0x14414f0 (wind/slipstream sampling, calls 0x102c870 in the slipstream generator code). Also camera leveling 0x143dd00, deploy shake 0x143dec0, glide shake 0x1440c10, audio 0x143f280, WingsuitDiveIntensity 0x1440430. |
+| 0x143fbe0 | phaseA per-frame (2.1 KB). Four unrolled sub-steps of: 0x143a690 (WingsuitDiveBoostPerk dive boost), 0x1439110, 0x14395e0 (aero drag and lift; WingsuitDragPerk / WingsuitLiftPerk), 0x143b1f0 (4.5 KB, largest; not decompiled, probably the velocity/gravity integration), 0x1441c70 (steering; WingsuitSteeringPerk), 0x143a9e0. Then 0x14387d0 (2.3 KB), 0x143ed00, 0x1442920, 0x143e620 (animation: `Wingsuit_Stall`, `Wingsuit_Slipstream_Intro/Idle`), 0x143c3a0, 0x14414f0 (wind/slipstream sampling, calls 0x102c870 in the slipstream generator code). Also camera leveling 0x143dd00, deploy shake 0x143dec0, glide shake 0x1440c10, audio 0x143f280, WingsuitDiveIntensity 0x1440430. |
 | 0x14378d0 | CheckTransitions: +0x7a0, Swing +0x3b8, WingsuitStop +0x470, WebZip +0x3e0, web line +0x260, SwingCorner +0x3c8, AirTrick +0x808, drag +0x490, WallRun +0x5c8, … |
 | 0x1437f10 | OnExit (WingsuitTunnelLocal clean-up, `kRoll`) |
 
