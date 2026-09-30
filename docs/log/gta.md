@@ -2,22 +2,23 @@
 
 ## Handoff
 
-(updated 2026-09-30 22:50)
+(updated 2026-10-01 00:05)
 
-- Batch 3 in progress (voice, free fall into swing):
-  - Free-fall entry: the host counts GTA's airtime, and the MSM2 Fall state starts with that time. A press
-    mid-fall therefore swings after the 0.05 s hold only (airtest case 4: 3 frames; MSM2 high_swings: RT ->
-    Swing about 2 frames).
-  - Fall ragdoll hold: `kFallHoldFloor` 3 m in host.cpp.
-  - Voice driver `msm2host/voice.cpp`: fall scream, stop on attach or landing, landing grunt, near miss. Its
-    constants are provisional until speech_probe and gta-re give the real values.
-  - New scripts: `audio.py` (PipeWire recording of GTA's stream), `speech_probe.py` + `speech_analyze.py`,
-    `fall_swing.py` + `fall_compare.py` (side-by-side against MSM2's high_swings Jump -> Fall -> Swing).
-  - Session `voice1` (speech_probe :: fall_swing :: demo_host) is queued behind the gta-re lock. Still to run:
-    impulse_cal and oracle_shots.
-- Trevor's lines (DurtyFree speeches.json, in ~/Games/tools/gta-data):
-  - WAVELOAD_PAIN_TREVOR: HIGH_FALL x5, SUPER_HIGH_FALL x3, DEATH_HIGH_LONG x7, DEATH_HIGH_MEDIUM x5.
-  - TREVOR_NORMAL: NEAR_MISS_VEHICLE x5, GET_UP_FROM_FALL x6, GENERIC_SHOCKED_HIGH, GENERIC_FRIGHTENED_HIGH.
+- Batch 3 (voice, free fall into swing), state of the code:
+  - Free-fall entry: GTA's airtime counts as time in the MSM2 Fall state. At every entry from the air the host
+    clears GTA's fall task (it ignores SET_ENTITY_VELOCITY after a refused early ragdoll).
+  - Ragdoll hold: ends 0.1 s of fall before GTA's impact-ragdoll height h = 4.86 + 0.093 v (host.cpp kHoldLead,
+    voice.h gtaImpactHeight).
+  - Voice driver `msm2host/voice.cpp`: HIGH_FALL 0.2 s into 7-17.5 m drops (both modes), DEATH_HIGH_MEDIUM at the
+    impact height (traversal), stop on web attach, cut 0.5 s after landing, PLAY_PAIN 3 on 2.5-7 m traversal
+    landings, NEAR_MISS_VEHICLE. Values from sessions voice1/voice2 (gta/NOTES.md "Trevor's voice"); gta-re has
+    not yet confirmed the code paths.
+  - Stand-in rope: 0.3 s catch at the attach; lengthens on GTA contact.
+  - Scripts: `fall_swing.py` (6 fall runs + 2 GTA-only drops), `fall_voice.py` (per-run timeline),
+    `fall_compare.py` (side-by-side against MSM2 high_swings), `speech_probe.py`, `speech_analyze.py`, `audio.py`.
+- Sessions queued: voice4 (fall_swing :: demo_host, checks the fixes below), then cal2 (second jolt grid).
+- Impulse: best shape so far 8:0.9:1:0.3 (cal1); crossgame.h default still gain 4, no back impulse.
+- Lock: gta sessions via the queue loops only.
 
 (previous handoff, 21:50)
 
@@ -36,6 +37,31 @@
 - Pending in game: demo_host with the new handover and clips, impulse calibration, oracle shot set. The lock was
   held by gta-re at 21:35-21:50.
 - Lock: none held by gta.
+
+## 2026-10-01 00:05: voice3 fall runs, fixes; impulse calibration (sessions voice3-20260930-233147, cal1-20260930-233505)
+
+- voice3 fall_swing (`fall_voice.json` has the per-run timeline):
+  - All five traversal runs `fall swing swing_release gta`; no ragdoll while driven.
+  - legion_short (14 m, RT 0.45 s in): HIGH_FALL at fall frame 18 (11 after takeoff); the web attach at frame 38
+    cut it the same frame. The speech flag came back on the next frame for 67 frames, and Trevor kept falling at
+    GTA's rate while the stand-in commanded up to 63 m/s; on touching the ground he was thrown 50 m up. Cause: GTA's
+    fall task after the refused early ragdoll ignores SET_ENTITY_VELOCITY. Fix: CLEAR_PED_TASKS at every air entry,
+    and the stand-in rope lengthens on contact instead of pulling back.
+  - legion_high: DEATH_HIGH_MEDIUM at 7.57 m, 30.7 m/s (fit 7.71 m). heli_bail: at 3.76 m (the release fall
+    reached the fit height late).
+  - gta_drop_12m (mod on, no press): the host line at frame 18, ended on its own before landing (frame 94 of 97).
+  - gta_drop_45m (mod on, no press): the hold released on GTA's trigger frame (6.67 m, fit 7.07 m) and GTA never
+    ragdolled; Trevor landed at 24 m/s with only a landing line. Native (voice2): ragdoll at 6.72 m. Fix: the hold
+    ends 0.1 s of fall earlier (kHoldLead).
+  - Voice `speaking_` now follows IS_ANY_SPEECH_PLAYING (stops were counted on lines that had ended).
+- voice3 demo_host failed one check: after a kick one frame before a release, the reswing kept the release clip
+  for 4 frames (phase error 0.125). The kick's 0.6 s hold outlived the swing; a state change now ends it.
+- cal1 impulse_cal (native Bodhi rocked by the traversal ped, 2 runs; 7 rule shapes gain:back:delay:lever):
+  - native: peak 1.009 / 1.003 m/s, 0.182 / 0.199 rad/s, final displacement 0.025 / 0.028 m, max 0.071 / 0.075 m,
+    4 frames above half peak.
+  - best rule 8:0.9:1:0.3: 1.53 m/s, 0.177 rad/s, 0.027 m, 0.074 m, 2 frames (score 1.03, sum of |log ratio|
+    plus width error). Others 1.67-4.04. The pulse is too short and too high; cal2 tries delays 2-3.
+- Commits: 4b99b23, cb74907, 0e52ba6, 4efa0dd, 99a21ad, 5b82e3c.
 
 ## 2026-09-30 23:40: speech probe and free fall into swing (session voice1-20260930-230305)
 
