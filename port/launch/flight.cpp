@@ -10,6 +10,7 @@ namespace {
 inline float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
 inline float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
 inline bool ueq(float a, float b) { return !(a < b || a > b); }
+inline float fneg_bits(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) ^ 0x80000000u); }
 inline float Lerp(float lo, float hi, float t) { return (hi - lo) * t + lo; }
 
 // Normalized (dx, dy, dz) and its length, both with m = max(|dx|, max(|dz|, |dy|)) and the sum
@@ -36,7 +37,7 @@ DirDist dir_dist(float dx, float dy, float dz) {
 
 }  // namespace
 
-void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Vec3& h) {
+void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Vec3& h, float intercept) {
   DirDist dd = dir_dist(p.Target[3][0] - h.x, p.Target[3][1] - h.y, p.Target[3][2] - h.z);
   float dist = dd.dist;
   float t = Ramp(dist, P.YankRangeNear, P.YankRangeFar);
@@ -65,6 +66,8 @@ void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Ve
     p.Drag = Lerp(P.YankDragMin, P.YankDragMax, dtp) * (1.0f - ay);
     p.SpeedFloor = P.YankDragInMin;
   }
+  p.Intercept = intercept;
+  if (!(intercept >= 0.0f)) p.Intercept = fneg_bits(fmin_sse(fabs_bits(intercept), 0.5f * p.Drag));
 }
 
 FlightStep FlightUpdate(ZipToPointLaunch& p, const float (&H)[4][4], float dt) {

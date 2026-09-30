@@ -1,5 +1,6 @@
 // Differential tests of the point launch processor zip flight:
-// - ZipSpeedSetup 0x139f910: processor +0x424 speed, +0x428 drag, +0x430 floor after the call.
+// - ZipSpeedSetup 0x139f910: processor +0x424 speed, +0x428 drag, +0x430 floor after the call, and +0x434
+//   with the 0x139e910 result replayed (sessions recorded with the pl_intercept hook).
 // - Flight 0x13a4b10: processor +0x424 after the call and the Move 0x119e880 displacement and facing.
 //   TargetSlow (+0x42c) is replayed from the post-state (its moving-target update reads the target's mover
 //   velocity, which is not recorded).
@@ -58,6 +59,9 @@ int main(int argc, char** argv) {
       std::printf("%s: no launch, ZipSpeedSetup not checked (no HeroPointLaunchConfig dump)\n", dir.c_str());
     } else {
       auto P = load<HeroPointLaunchConfig>(obst[0].pre_dump("plcfg"));
+      bool hasIntercept = rec.hook_by_name("pl_intercept") != nullptr;
+      std::vector<ts::Call> intercepts;
+      if (hasIntercept) intercepts = rec.calls("pl_intercept");
       for (auto& c : rec.calls("pl_speedsetup")) {
         auto pre = c.pre_dump("proc");
         auto p0 = load<ZipToPointLaunch>(pre);
@@ -69,10 +73,13 @@ int main(int argc, char** argv) {
           std::abort();
         }
         ZipToPointLaunch p = p0;
+        const ts::Call* ic = hasIntercept ? first_inside(intercepts, c) : nullptr;
         if (!done) {
           auto xf = c.pre_dump("xform");
-          ZipSpeedSetup(p, P, {ts::at<float>(xf, 0x30), ts::at<float>(xf, 0x34), ts::at<float>(xf, 0x38)});
+          ZipSpeedSetup(p, P, {ts::at<float>(xf, 0x30), ts::at<float>(xf, 0x34), ts::at<float>(xf, 0x38)},
+                        ic ? ic->post_regs().xmm_f(0) : p1.Intercept);
         }
+        if (ic) chk.eq_f32(p.Intercept, p1.Intercept, "setup +0x434 intercept", c.frame);
         chk.eq_f32(p.Speed, p1.Speed, "setup +0x424 speed", c.frame);
         chk.eq_f32(p.Drag, p1.Drag, "setup +0x428 drag", c.frame);
         chk.eq_f32(p.SpeedFloor, p1.SpeedFloor, "setup +0x430 floor", c.frame);

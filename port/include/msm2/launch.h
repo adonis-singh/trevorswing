@@ -140,9 +140,9 @@ static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPoi
 
 // ---- processor zip flight -----------------------------------------------------------------------
 
-// ZipSpeedSetup 0x139f910, main path (+0x4fc clear): writes Speed, Drag, SpeedFloor. The moving-target
-// TargetSlow and the Intercept (0x139e910) parts are not ported.
-void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Vec3& heroPos);
+// ZipSpeedSetup 0x139f910, main path (+0x4fc clear): writes Speed, Drag, SpeedFloor and Intercept from
+// `intercept` = 0x139e910(p, Speed). The moving-target TargetSlow part is not ported.
+void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Vec3& heroPos, float intercept);
 
 struct FlightStep {
   Vec3 Disp, Facing;  // arguments of Move 0x119e880
