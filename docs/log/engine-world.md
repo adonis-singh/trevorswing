@@ -2,32 +2,50 @@
 
 ## Handoff
 
-- **State (2026-09-30 22:15):** Phase 2 part 2 (renderer) in progress. The renderer is now deferred and ports
-  GTA's G-buffer, directional light + ambient, fog, exposure and tonemap shaders from the game's shader bytecode,
-  driven by the imported timecycle (time of day, weather). Geometry and textures stream per drawable LOD and
-  texture with LRU eviction. Verification plan and tolerances: `docs/engine/RENDER_VERIFICATION.md`.
+- **State (2026-09-30 22:40):** Phase 2 part 2 (renderer) in progress. Deferred renderer ported from GTA's shader
+  bytecode: G-buffer (generic and tree programs), cascaded sun shadows, directional light + ambient, fog,
+  exposure, tonemap. Timecycle -> constants is a verified float32 port of the game code
+  (`docs/engine/LIGHTING_CONSTANTS.md`, `engine/src/core/lighting.cpp`). Geometry and textures stream per
+  drawable LOD and texture with LRU eviction. Verification plan and tolerances: `docs/engine/RENDER_VERIFICATION.md`.
   - Shader extraction: `engine/tools/shaders/split_fxdb.py` + `decompile.py` (dxil-spirv, spirv-cross) ->
     `data/engine/shaders_glsl/<container>_<name>.glsl` (game content, not committed); `effects.py` maps effects
     to programs (`data/engine/shader_effects.tsv`).
-  - Timecycle -> constants: `engine/src/core/lighting.cpp`. Parts marked `inferred` wait for
-    `docs/engine/LIGHTING_CONSTANTS.md` (RE subagent). Cascade shadows wait for `docs/engine/SHADOWS.md`
-    (second RE subagent).
-  - Build the engine alone (the top-level configure currently fails on the untracked `port/anim/`):
+  - Build the engine alone (the top-level configure fails on other workstreams' untracked files):
     `cmake -S build/engine-only-src -B build/engine-only -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang`
-    where `build/engine-only-src/CMakeLists.txt` is a 6-line wrapper (project + compile options +
-    `add_subdirectory(../../engine engine)`), then `cmake --build build/engine-only`.
-- **Verified:** Phase 1 items unchanged (tse_verify 0 problems; collision 6,712/6,712 records). Renderer runs
-  under the Vulkan validation layer with no messages. All 11 cameras x 2 times: peak RSS 884 MiB, GPU resident
-  0.39 GiB (cache 8.1 GB).
-- **Oracle:** not captured yet (`data/gta/oracle_shots/` absent). When it lands:
-  `volumes/.venv/bin/python engine/tools/oracle.py` renders and diffs every shot.
+    where `build/engine-only-src/CMakeLists.txt` is a 6-line wrapper (project, compile options
+    `-ffp-contract=off -fno-fast-math -mavx2 -mno-fma -O2 -Wall -Wextra`, `add_subdirectory(../../engine engine)`),
+    then `cmake --build build/engine-only`.
+- **Verified:** `volumes/.venv/bin/python engine/tools/tc_check.py`: 599 conditions, 322,861 values, 0
+  differences between the engine and the reference tc_constants.py. Validation layer clean. tse_verify 0 problems.
+  Streaming: 11 cameras x 2 times peak RSS 884 MiB, GPU 0.39 GiB (cache 8.1 GB).
+- **Oracle:** not captured yet (`data/gta/oracle_shots/` absent; gta log says "pending in game"). When it lands:
+  `volumes/.venv/bin/python engine/tools/oracle.py` renders and diffs every shot. Interim reference: Phase 1
+  screenshot `data/screenshots/gta/raycast_overview.png` vs camera gta_raycast_overview at 13:00 EXTRASUNNY:
+  PSNR 13.2, SSIM 0.369, grad_corr 0.335 (time and weather of the screenshot unknown).
 - **Renders:** `build/engine-only/engine/tse_render_views data/engine/cache data/engine/ipl_active.txt
-  engine/tools/cameras.txt <out> 1300_EXTRASUNNY,2300_EXTRASUNNY` -> `<out>/<camera>/<HHMM>_<WEATHER>.png`.
-- **Next:** cascade shadows (shadow map pass + resolve into GBuffer2.a), sky dome, terrain and tree programs,
-  lamp lights, water, oracle diffs, then the traversal host (links msm2port unchanged).
+  engine/tools/cameras.txt <out> 1300_EXTRASUNNY,2300_EXTRASUNNY [camera...]` -> `<out>/<camera>/<HHMM>_<WEATHER>.png`.
+- **Not done / next:** sky dome (sky_system_locals writer not traced), terrain_cb_* layer blending, lamp lights
+  at night, water surface, trees_lod2 billboards (needs TEXCOORD2/3 in the cache), SHADOWS.md (the CSM RE
+  subagent was interrupted before writing it; cascade fit and bias are inferred), traversal host (links msm2port
+  unchanged). No game lock held.
 - **Rebuild the cache:** `engine/importer/build.sh`, then
-  `dotnet data/engine/bin/tsimport/tsimport.dll ~/Games/GTAV data/engine/cache -1100 700 -1500 100` (~100 s);
-  `python3 engine/tools/ipl_active.py` for `data/engine/ipl_active.txt`.
+  `dotnet data/engine/bin/tsimport/tsimport.dll ~/Games/GTAV data/engine/cache -1100 700 -1500 100 data/gta-re/GTA5_Enhanced.dump.exe`
+  (~100 s); timecycle only: `dotnet data/engine/bin/tsimport/tsimport.dll --timecycle ~/Games/GTAV data/engine/cache
+  data/gta-re/GTA5_Enhanced.dump.exe` (5 s). `python3 engine/tools/ipl_active.py` for `data/engine/ipl_active.txt`.
+
+## 2026-09-30 22:40 — Shadows, trees, timecycle port verified
+
+- Cascaded sun shadows (4a20e45): 4 x 2048^2 cascades in one atlas, GTA's resolve (16-tap Poisson, cascade
+  margin, edge/distance fade, squared) into GB2.a. Cascade fit is inferred (practical splits to 800 m).
+- Tree programs (5a27129): PS_PropFoliageDeferred* / VS_PropFoliageDeferred*, see RENDER_VERIFICATION.md. The
+  resolve now multiplies into GB2.a so the trees' SelfShadowing survives. Screenshot diff at 13:00 went from
+  PSNR 12.94 to 13.02.
+- Timecycle: the importer writes `tcvartable` (the exe's variable table: code order, default, blend type) from
+  the exe dump; `lighting.cpp` ports tc_constants.py (written by the RE subagent from the game code). Differential
+  test `tc_check.py`: 599 conditions, 322,861 values, 0 differences. RVAs spot-checked in the dump (sun angle
+  constants, ambient stores). With the game's sun path the 13:00 shadows match the screenshot's direction
+  (tower shadow across the plaza); screenshot diff PSNR 13.21, SSIM 0.369, grad_corr 0.335.
+- Renders at 08:00 / 13:00 / 19:30 / 23:00 EXTRASUNNY: EV -0.93 / -2.42 / 0.87 / 3.00 (overview camera); fog now on.
 
 ## 2026-09-30 22:15 — Deferred renderer from GTA's shaders, timecycle, streaming
 
