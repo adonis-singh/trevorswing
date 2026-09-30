@@ -1017,6 +1017,8 @@ hook fd_3533c10 3533c10
 # 12d1540-12d2d80 and 12db620-12dfcb0). Component home slots in [actor+0x80] (1024 slots of 16 bytes):
 # ClassInfo 0xb215ce0 -> +0x1ce0, 0xb1f3cd0 -> +0xcd0, 0xc0db720 (sound source) -> +0x3720; OnEnter/OnExit
 # dump the whole table. Globals 0xb245df8 (f32), 0xb245dfc/0xb245dfd (bytes) are read and written by vf31.
+# vf30 0x12d2280, 0x12d28f0 and HeroStateJump_OnExit 0x12dc930 end in tail jumps to hooked callees; hooking
+# them would make those callees return into the hook stub, outside the `callers` ranges.
 hook HeroStateJump_UpdateA 12df410
   pre  regs
   pre  proc   rcx 0x4e8
@@ -1045,10 +1047,6 @@ hook HeroStateFall_vf29 12d18a0
   pre  regs
   pre  proc   rcx 0x4e8
   post proc   @rcx 0x4e8
-hook HeroStateFall_vf30 12d2280
-  pre  regs
-  pre  proc   rcx 0x4e8
-  post proc   @rcx 0x4e8
 hook HeroStateJump_vf31 12dd330
   pre  regs
   pre  proc   rcx 0x4e8
@@ -1074,10 +1072,6 @@ hook HeroStateJump_vf47 12de780
   pre  proc   rcx 0x4e8
   post proc   @rcx 0x4e8
 hook FallProc_AnimSelect 12d2a70
-  pre  regs
-  pre  proc   rcx 0x4e8
-  post proc   @rcx 0x4e8
-hook FallProc_Lean 12d28f0
   pre  regs
   pre  proc   rcx 0x4e8
   post proc   @rcx 0x4e8
@@ -1121,10 +1115,6 @@ hook HeroStateFall_OnExit 12d1740
   post proc   @rcx 0x4e8
   post mover  [[@rcx+0xf0]+0xf8] 0x780
   post g74    [[@rcx+0xf0]+0x50]+0x74 4
-hook HeroStateJump_OnExit 12dc930
-  pre  regs
-  pre  proc   rcx 0x4e8
-  post proc   @rcx 0x4e8
 # Engine callees of the functions above.
 hook fn_1455380 1455380
   callers 12df410-12df966
