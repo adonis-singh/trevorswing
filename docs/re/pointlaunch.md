@@ -135,6 +135,26 @@ branch covered). Runs when global byte `0x9e8329` is set, the `+0x1b8` handle do
 - The distances and heights come from the path probes (IssuePathClearTest 0x13a9b50, not read). Tests
   replay them from the driver dump.
 
+## 3b. Other exits of CheckTransitions 0x13a5ae0 (order, from disassembly; not ported)
+
+HeroTransitionManager vtable 0x542ebe0 (TM_TransitionPointLaunch is slot +0x400). CheckTransitions tries,
+in order (return 1 = transition taken):
+1. Processor (handle `+0x1b4`) done (0x139ffd0): if 0x139e890, TM `+0x478` (0x1120dd0)(entity `+0x1d4`,
+   0x139ffe0) then TM `+0xb0` (0x1103dc0)(zero vector, 1, 0); return 0 when neither transitions.
+2. Otherwise: `+0x3a6` bit 5 = handle `+0x1c4` resolves to null; 0x13aa810; candidate air exit (r14) =
+   !0x13a0090 and processor vf+0xa0 > 0.1 and `+0x3a6` bit 5 and !`+0x3a7` bit 1.
+3. Launch window open (0x13a0000(proc, 0)): `+0x3a8` bit 3 |= 0x11386e0(TM); candidate cleared.
+4. `+0x3a7` bit 6 and 0x13a0000(proc, 1): 0x11a0420 (anim transition) with the 0x28cc750 / 0x28cb900 blend.
+5. !`+0x3a7` bit 6 and 0x13a0fd0(proc): TM `+0x170` (0x1108b50)(0.2) sets `+0x3a5 |= 4`; else with
+   `+0x3a8` bit 3 TM `+0xe0` TM_TransitionJump (0x1105420)(0.2, -1, flag 1); else TM `+0x6d8` (0x112e540,
+   LedgePath perch)(entity `+0x1d4`, (0x139ffc0 << 5) + 3, `+0x1d8`) sets `+0x3a5 |= 1`.
+6. !(1 >= slow time `+0x330`): TM `+0xb0` (zero vector, 1, 0), returns 0.
+7. Candidate air exit: TM `+0xe0` TM_TransitionJump (0.2, -1, 0).
+8. Then the launch jump block (section 3).
+
+These exits call transitions owned by other states (jump, air, perch); the point launch specific part is
+the order and the conditions above.
+
 ## 4. Other driver functions
 
 **OnEnter 0x13a5300** `(this, TransitionData* td)` (medium): copies `td+0x81..0x85` into the flag
