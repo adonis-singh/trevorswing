@@ -8,7 +8,11 @@
   msm2.py key KEY...       xdotool key presses (e.g. Return, Escape, Down)
   msm2.py hold KEY SECS    hold a key down for SECS seconds
   msm2.py press BTN...     tap pad buttons through the hook (A, B, BACK, UP, ...; 'wait:<s>' sleeps)
-  msm2.py stop             kill our gamescope by PID and wineserver -k the msm2 prefix
+  msm2.py stop             kill our gamescope by PID and wineserver -k the msm2 prefix (keeps the lock)
+  msm2.py lock OWNER       take data/locks/msm2 (removes it first if stale: owner file > 45 min old, no game)
+  msm2.py unlock           release data/locks/msm2 (the game must be stopped)
+
+start/boot require the lock: run `msm2.py lock <workstream>` first and set MSM2_OWNER=<workstream>.
 """
 import os
 import subprocess
@@ -88,7 +92,53 @@ def wait_info(timeout=60):
             time.sleep(1)
 
 
+LOCK = REPO / "data/locks/msm2"
+STALE_S = 45 * 60
+
+
+def game_running():
+    return subprocess.run(["pgrep", "-f", "Spider-Man2.exe"], capture_output=True).returncode == 0
+
+
+def lock_owner():
+    """(owner, taken-at epoch) of the current lock holder."""
+    owner, t = (LOCK / "owner").read_text().split("\n")[:2]
+    return owner, float(t.split()[0])
+
+
+def lock(owner):
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        LOCK.mkdir()
+    except FileExistsError:
+        age = time.time() - (LOCK / "owner").stat().st_mtime
+        if age < STALE_S or game_running():
+            sys.exit(f"msm2 lock held by {lock_owner()[0]} for {age / 60:.0f} min")
+        print(f"removing stale lock of {lock_owner()[0]} ({age / 60:.0f} min old, no game running)")
+        unlock(force=True)
+        LOCK.mkdir()
+    now = time.time()
+    (LOCK / "owner").write_text(f"{owner}\n{now:.0f} {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}\n")
+    print(f"msm2 lock taken by {owner}")
+
+
+def unlock(force=False):
+    assert force or not session_exists(), "stop the game before unlocking"
+    (LOCK / "owner").unlink()
+    LOCK.rmdir()
+    print("msm2 lock released")
+
+
+def require_lock():
+    me = os.environ.get("MSM2_OWNER")
+    assert me, "set MSM2_OWNER=<workstream> after `msm2.py lock <workstream>`"
+    assert LOCK.is_dir(), f"msm2 lock not held; run `msm2.py lock {me}` first"
+    owner = lock_owner()[0]
+    assert owner == me, f"msm2 lock is held by {owner}, not {me}"
+
+
 def start(extra=()):
+    require_lock()
     assert not session_exists(), "tmux session msm2 already exists"
     cmd = " ".join(["exec", str(REPO / "harness/run-msm2.sh"), *extra])
     sh("tmux", "new-session", "-d", "-s", SESSION, "-x", "200", "-y", "50", cmd)
@@ -185,6 +235,7 @@ def restore_save(name):
 
 def boot(save="canonical"):
     """Start from data/saves/<save>/ and get into gameplay. Prints timings."""
+    require_lock()
     restore_save(save)
     if GAME_LOG.exists():
         GAME_LOG.unlink()
@@ -251,6 +302,10 @@ def main():
         boot(*args)
     elif cmd == "stop":
         stop()
+    elif cmd == "lock":
+        lock(args[0])
+    elif cmd == "unlock":
+        unlock()
     else:
         sys.exit(__doc__)
 
