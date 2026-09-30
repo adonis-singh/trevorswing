@@ -79,7 +79,7 @@ struct Replay : TmQueries {
     return &altBuf;
   }
   bool TransitionPerch(bool) override { return tmRet; }
-  bool Entity(const EntHandle&, uint32_t* id, const LedgePathComponent** ledge, bool* custom) override {
+  bool Entity(const EntHandle&, uint32_t* id, const LedgePathComponent** ledge, bool* custom, EntHandle* ent) override {
     entityCalled = true;
     const ts::Call* c = !gate.empty() ? gate.front() : !btn.empty() ? btn.front() : nullptr;
     if (!c) return false;
@@ -88,18 +88,23 @@ struct Replay : TmQueries {
     ledgeBuf = load<LedgePathComponent>(c->pre_dump("ledge"));
     *ledge = &ledgeBuf;
     *custom = !(cAnim.empty() && cA.empty() && cB.empty());
+    *ent = toLocal.empty() ? EntHandle{} : load<EntHandle>(toLocal.front()->pre_dump("h"));
     return true;
   }
   bool Trigger(uint32_t) override { return pop(trig, frame, "no trigger call")->post_regs().rax & 0xff; }
   bool Gate() override { return pop(gate, frame, "no gate call")->post_regs().rax & 0xff; }
-  Vec3 ToLocal(const EntHandle&, const Vec3& w) override {
+  Vec3 ToLocal(const EntHandle& h, const Vec3& w) override {
     auto c = pop(toLocal, frame, "no ent_to_local call");
+    auto hw = load<EntHandle>(c->pre_dump("h"));
+    chk->eq_bytes({(const uint8_t*)&h, 8}, {(const uint8_t*)&hw, 8}, "ToLocal handle", frame);
     auto p = v3(c->pre_dump("pos"));
     chk->eq_bytes({(const uint8_t*)&w, 12}, {(const uint8_t*)&p, 12}, "ToLocal argument", frame);
     return v3(c->post_dump("out"));
   }
-  Vec3 ToWorld(const EntHandle&, const Vec3& l) override {
+  Vec3 ToWorld(const EntHandle& h, const Vec3& l) override {
     auto c = pop(toWorld, frame, "no ent_to_world call");
+    auto hw = load<EntHandle>(c->pre_dump("h"));
+    chk->eq_bytes({(const uint8_t*)&h, 8}, {(const uint8_t*)&hw, 8}, "ToWorld handle", frame);
     auto p = v3(c->pre_dump("loc"));
     chk->eq_bytes({(const uint8_t*)&l, 12}, {(const uint8_t*)&p, 12}, "ToWorld argument", frame);
     return v3(c->post_dump("out"));
@@ -149,7 +154,8 @@ int main(int argc, char** argv) {
     auto tms = rec.calls("tm_pointlaunch");
     auto targets = rec.calls("perch_target_get");
     auto alts = rec.calls("perch_target_alt"), gates = rec.calls("tm_gate"), btns = rec.calls("tm_btn");
-    auto trigs = rec.calls("tm_trigger"), locs = rec.calls("ent_to_local"), worlds = rec.calls("ent_to_world");
+    auto trigs = rec.hook_by_name("tm_trigger") ? rec.calls("tm_trigger") : std::vector<ts::Call>{};
+    auto locs = rec.calls("ent_to_local"), worlds = rec.calls("ent_to_world");
     auto h48s = rec.calls("tm_sethandle2"), pds = rec.calls("tm_perchdist"), enters = rec.calls("pl_enter");
     auto cAnims = rec.calls("cpl_anim"), cAs = rec.calls("cpl_f98530"), cPicks = rec.calls("cpl_f97f30");
     auto cBs = rec.calls("cpl_f98200"), cB2s = rec.calls("cpl_f98540");

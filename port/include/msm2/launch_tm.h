@@ -87,7 +87,9 @@ struct TmQueries {
   virtual const PerchRecord* TargetAlt() = 0;    // 0x1148210 (flags bit 10)
   virtual bool TransitionPerch(bool same) = 0;   // TM vf+0x460 for record type 0x14
   // 0x34d2d20 + component lookups on the record's entity: false if the entity or its LedgePath is missing.
-  virtual bool Entity(const EntHandle& handle, uint32_t* id, const LedgePathComponent** ledge, bool* customLaunch) = 0;
+  // entity: the handle 0x34d2ea0 builds from the entity pointer (transition data +0x24).
+  virtual bool Entity(const EntHandle& handle, uint32_t* id, const LedgePathComponent** ledge, bool* customLaunch,
+                      EntHandle* entity) = 0;
   virtual bool Trigger(uint32_t hash) = 0;       // 0x1056720(TM+0x60, hash, 0.2)
   virtual bool Gate() = 0;                       // 0x1139300(TM, 0)
   virtual Vec3 ToLocal(const EntHandle& entity, const Vec3& world) = 0;  // 0x3535fd0

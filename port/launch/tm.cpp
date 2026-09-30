@@ -178,7 +178,8 @@ TmOut TransitionPointLaunch(TmFields& tm, uint32_t flags, uint32_t arg3, const T
   uint32_t entId;
   const LedgePathComponent* ledge;
   bool custom;
-  if (!q.Entity(rec->Handle, &entId, &ledge, &custom)) return out;
+  EntHandle entity;
+  if (!q.Entity(rec->Handle, &entId, &ledge, &custom, &entity)) return out;
   if (entId == in.CurTargetId) flags |= 1;
   const bool same = flags & 1;
 
@@ -205,7 +206,7 @@ TmOut TransitionPointLaunch(TmFields& tm, uint32_t flags, uint32_t arg3, const T
   };
   const auto base = [&] {
     PointLaunchTD td = TdInit();
-    td.Entity = rec->Handle;
+    td.Entity = entity;
     td.Local = q.ToLocal(td.Entity, t);
     return td;
   };

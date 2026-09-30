@@ -176,6 +176,7 @@ int main(int argc, char** argv) {
       chk.eq_u32(out.FlagF4 ? 8u : 0u, ts::at<uint16_t>(jd, 0x94) & 8u, "jump flags +0x94 bit 3", f);
     }
     std::printf("%s: %zu launches\n", dir.c_str(), obst.size());
+    if (obst.empty()) continue;
     total += chk.checked;
     failed += chk.failed;
     rc |= chk.report();
