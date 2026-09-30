@@ -18,4 +18,9 @@ Vec3 Swing_SteerToTangent(SwingDriver& d, const Vec3& V, const Vec3& T, const Ve
 Vec3 Swing_PivotShift(SwingDriver& d, SwingEnv& e, const Vec3& A, const Vec3& P, const Vec3& U, const Vec3& N,
                       float h);
 
+// 0x1331c40 Steering(this, &V, &P, h): turns V about +Y toward the stick direction. Writes V only (P is read).
+// Driver writes: steer_delay, steer_enable, flick, turn_ramp, cam_turn, wall_scale, turn_ang_vel. Queries the
+// camera turn once when it gets past the early returns.
+void Swing_Steering(SwingDriver& d, SwingEnv& e, Vec3& V, const Vec3& P, float h);
+
 }  // namespace msm2
