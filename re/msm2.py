@@ -135,6 +135,24 @@ class Image:
             i = self.chained_root(i)
         return int(self.pdata[i, 0]), int(self.pdata[i, 1])
 
+    @cached_property
+    def roots(self):
+        """Primary-entry begin RVA for every .pdata row (same order as self.pdata)."""
+        cache = os.path.join(DATA, "pdata_roots.npy")
+        if os.path.exists(cache):
+            return np.load(cache)
+        out = np.empty(len(self.pdata), dtype=np.int64)
+        for i in range(len(self.pdata)):
+            out[i] = self.pdata[self.chained_root(i), 0]
+        np.save(cache, out)
+        return out
+
+    def chunks(self, rva):
+        """All (begin, end) .pdata ranges belonging to the function containing rva, root first."""
+        root = self.func_of(rva)[0]
+        idx = np.nonzero(self.roots == root)[0]
+        return [(int(self.pdata[i, 0]), int(self.pdata[i, 1])) for i in idx]
+
     def funcs_array(self, rvas):
         """Vectorised: pdata begin for each rva (or -1)."""
         rvas = np.asarray(rvas, dtype=np.int64)

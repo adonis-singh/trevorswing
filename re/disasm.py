@@ -4,6 +4,7 @@ Usage:
   python3 re/disasm.py <rva> [<rva> ...]      # whole .pdata function(s) containing rva
   python3 re/disasm.py <rva> -n 80            # first 80 instructions starting exactly at rva
   python3 re/disasm.py -r <rva> <end_rva>     # raw range
+  python3 re/disasm.py -a <rva> [...]          # all chained .pdata chunks of the function
 
 Annotations: our names (re/names.tsv), vtable slots (Class::vf<slot>), strings, float constants.
 """
@@ -111,6 +112,14 @@ def main():
     args = sys.argv[1:]
     if args[0] == "-r":
         dis_range(int(args[1], 16), int(args[2], 16))
+        return
+    if args[0] == "-a":
+        for a in args[1:]:
+            r = int(a, 16)
+            print(f"== {label(im.func_of(r)[0])} (all chunks)")
+            for b, e in im.chunks(r):
+                print(f" -- chunk 0x{b:x}-0x{e:x}")
+                dis_range(b, e)
         return
     if len(args) >= 3 and args[1] == "-n":
         s = int(args[0], 16)
