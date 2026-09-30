@@ -38,7 +38,7 @@ struct SwingCam {  // 0x308 bytes
   uint8_t f44;  // +0x44
   uint8_t wingsuit;  // +0x45
   uint8_t ws_flag;  // +0x46 0x1442db0(wingsuit state)
-  uint8_t f47;  // +0x47
+  uint8_t ws_boost;  // +0x47 wingsuit: pitch triple (-0.5, -30, 5) instead of Settle
   uint8_t wingsuit_req;  // +0x48
   uint8_t pad_49[0x3];
   Mat4 actor_mat;  // +0x4c matrix of h_actor
@@ -100,7 +100,7 @@ struct SwingCam {  // 0x308 bytes
   uint8_t pad_26e[0x2];
   float ws_ramp;  // +0x270 wingsuit deploy ramp 0..1
   float ws_ramp_amp;  // +0x274
-  float f278;  // +0x278
+  float ws_pitch_time;  // +0x278 wingsuit time for the pitch triple blend
   float bump_t;  // +0x27c
   float bump;  // +0x280 Z bump: -0.75 * ease(bump_t), 0 once bump_t reaches 1
   float slip_w;  // +0x284 external camera blend weight (0xf73510)
@@ -121,9 +121,10 @@ struct SwingCam {  // 0x308 bytes
   float roll_speed;  // +0x2d0
   float dive_y;  // +0x2d4
   float dive_time;  // +0x2d8
-  float f2dc;  // +0x2dc
+  float dive_pitch;  // +0x2dc dive pitch target; 1e30 = from DiveData.PitchTarget*
   float f2e0;  // +0x2e0
-  uint8_t f2e4[0x8];  // +0x2e4
+  float pclamp_w;  // +0x2e4 pitch clamp 0xf739a0: 1 - volume weight
+  float pclamp_pitch;  // +0x2e8 pitch clamp 0xf739a0: clamped pitch
   float wingsuit_time;  // +0x2ec
   float jump_time;  // +0x2f0
   float pitch;  // +0x2f4 degrees
@@ -158,7 +159,7 @@ static_assert(offsetof(SwingCam, jumping) == 0x43);
 static_assert(offsetof(SwingCam, f44) == 0x44);
 static_assert(offsetof(SwingCam, wingsuit) == 0x45);
 static_assert(offsetof(SwingCam, ws_flag) == 0x46);
-static_assert(offsetof(SwingCam, f47) == 0x47);
+static_assert(offsetof(SwingCam, ws_boost) == 0x47);
 static_assert(offsetof(SwingCam, wingsuit_req) == 0x48);
 static_assert(offsetof(SwingCam, actor_mat) == 0x4c);
 static_assert(offsetof(SwingCam, cam_mat) == 0x8c);
@@ -216,7 +217,7 @@ static_assert(offsetof(SwingCam, y_rising) == 0x26c);
 static_assert(offsetof(SwingCam, y_first_half) == 0x26d);
 static_assert(offsetof(SwingCam, ws_ramp) == 0x270);
 static_assert(offsetof(SwingCam, ws_ramp_amp) == 0x274);
-static_assert(offsetof(SwingCam, f278) == 0x278);
+static_assert(offsetof(SwingCam, ws_pitch_time) == 0x278);
 static_assert(offsetof(SwingCam, bump_t) == 0x27c);
 static_assert(offsetof(SwingCam, bump) == 0x280);
 static_assert(offsetof(SwingCam, slip_w) == 0x284);
@@ -237,9 +238,10 @@ static_assert(offsetof(SwingCam, roll_damp) == 0x2cc);
 static_assert(offsetof(SwingCam, roll_speed) == 0x2d0);
 static_assert(offsetof(SwingCam, dive_y) == 0x2d4);
 static_assert(offsetof(SwingCam, dive_time) == 0x2d8);
-static_assert(offsetof(SwingCam, f2dc) == 0x2dc);
+static_assert(offsetof(SwingCam, dive_pitch) == 0x2dc);
 static_assert(offsetof(SwingCam, f2e0) == 0x2e0);
-static_assert(offsetof(SwingCam, f2e4) == 0x2e4);
+static_assert(offsetof(SwingCam, pclamp_w) == 0x2e4);
+static_assert(offsetof(SwingCam, pclamp_pitch) == 0x2e8);
 static_assert(offsetof(SwingCam, wingsuit_time) == 0x2ec);
 static_assert(offsetof(SwingCam, jump_time) == 0x2f0);
 static_assert(offsetof(SwingCam, pitch) == 0x2f4);

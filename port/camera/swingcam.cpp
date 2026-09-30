@@ -17,6 +17,9 @@ constexpr float kDeg2Rad = 0.017453292f;  // 0x3c8efa35
 // vpcmpeqd(flag, 0) + vblendvps: `flag ? a : b` on a byte flag.
 inline float sel(uint8_t flag, float a, float b) { return flag ? a : b; }
 
+// ucomiss + jne: ordered and not equal.
+inline bool ne(float a, float b) { return a < b || a > b; }
+
 // Inline (x, z) robust length with the vmaxss(|x|, |z|) order used in 0xf75120 / 0xf76160.
 inline float len_xz(float x, float z) {
   float m = fmax_sse(fabs_bits(x), fabs_bits(z));
@@ -331,6 +334,124 @@ void SwingCam_ZOffset(SwingCam& m, float dt, bool active, const HeroSwingCameraC
   m.tweak = tw;
   m.tweak_z = tw * T.OffsetZMax;
   m.tweak_fov = tw * T.FOVMax;
+}
+
+// ---- 0xf75470 Pitch ---------------------------------------------------------------------------------
+namespace {
+constexpr uint32_t kRad2DegBits = 0x42652ee0;  // 57.29578
+
+float pitch_clamp(SwingCam& m, float p, const SwingCamWorld& w) {
+  if (!w.pclamp) {
+    m.pclamp_w = 0.0f;
+    m.pclamp_pitch = 0.0f;
+    return p;
+  }
+  m.pclamp_w = w.pclamp->w;
+  m.pclamp_pitch = w.pclamp->pitch;
+  return w.pclamp->out;
+}
+}  // namespace
+
+void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, bool snap,
+                    const SwingCamWorld& w) {
+  if (!active) return;
+  const float r2d = F(kRad2DegBits);
+  const SwingCameraPitchData& P = cfg.PitchData;
+  const SwingCameraDiveData& D = cfg.DiveData;
+  float gain = P.SettlePitchGain, damp = P.SettlePitchDamp, speed = P.SettlePitchSpeed;
+  bool reset = !(w.follow_active && m.was_active);
+  if (reset) {
+    m.pitch = NegElev(Vec3{m.cam_mat.r[2].x, m.cam_mat.r[2].y, m.cam_mat.r[2].z}) * r2d;
+    m.pitch_vel = 0.0f;
+  }
+  if (m.dive && (m.dive_time >= D.PitchTargetTimeDelay || m.dive_req)) {
+    float v = m.dive_pitch;
+    if (!(v < 1e30f || v > 1e30f)) {
+      float t = Ramp(m.dive_time, D.PitchTargetTimeMin, D.PitchTargetTimeMax);
+      float c = Cos(t * F(0x40490fdb));
+      float lo = D.PitchTargetMin, hi = D.PitchTargetMax;
+      v = fmin_sse(fmax_sse((hi - lo) * (1.0f - c) * 0.5f + lo, m.pitch_target), hi);
+    }
+    m.pitch_target = v;
+    m.pitch = v;
+  } else if (m.swinging) {
+    float el = NegElev(m.swing_dir) * r2d;
+    float sw = Sat((len_xz(m.swing_vel.x, m.swing_vel.z) - 6.0f) * 0.25f);
+    float tgt;
+    if (m.from_dive && !m.mode3) {
+      float a = m.swing_angle_raw;
+      float a360 = a < 0.0f ? a + 360.0f : a;
+      bool fixed_triple = true;
+      if (a360 > 135.0f && !(a360 >= 320.0f)) {
+        float up = P.PostDivePitchUpMax;
+        tgt = Ramp(a360, 135.0f, 220.0f) * (up + 10.0f) - up;
+      } else if (!(a360 > 135.0f) && !m.mode2) {
+        float dn = P.PostDivePitchDownMax;
+        float p = crt_powf(1.0f - Ramp(el, P.PostDiveAngleMin, P.PostDiveAngleMax), P.PostDiveAngleBias);
+        tgt = dn - p * (dn + P.PostDivePitchUpMax);
+        gain = P.PostDivePitchGain, damp = P.PostDivePitchDamp, speed = P.PostDivePitchSpeed;
+        fixed_triple = false;
+      } else if (!(a360 > 135.0f) && a360 >= P.PostDivePitchDownMax) {
+        float dn = P.PostDivePitchDownMax;
+        float p = crt_powf(1.0f - Ramp(el, P.PostDiveAngleMin, P.PostDiveAngleMax), P.PostDiveAngleBias);
+        tgt = p * (-P.PostDivePitchUpMax - dn) + dn;
+      } else {
+        float dn = P.PostDivePitchDownMax;
+        tgt = Ramp(a, -40.0f, dn) * (dn - 10.0f) + 10.0f;
+      }
+      if (fixed_triple) gain = -3.0f, damp = -30.0f, speed = 45.0f;
+      m.pitch_target = tgt * 1.0f;
+    } else if (el > 0.0f && !m.mode3) {
+      tgt = crt_powf(Ramp(el, P.DownAngleMin, P.DownAngleMax), P.DownAngleBias) * P.DownPitchMax;
+      gain = P.DownPitchGain, damp = P.DownPitchDamp, speed = P.DownPitchSpeed;
+      m.pitch_target = tgt * sw;
+    } else {
+      float lo = P.UpAngleMin, range = P.UpAngleMax - lo;
+      float ael = fabs_bits(el);
+      float t = 0.0f;
+      if (fabs_bits(range) > F(0x38d1b717)) {
+        t = Sat((ael - lo) / range);
+      } else if (ael >= lo) {
+        t = lo < ael ? 1.0f : 0.5f;
+      }
+      tgt = -(crt_powf(t, P.UpAngleBias) * P.UpPitchMax);
+      gain = P.UpPitchGain, damp = P.UpPitchDamp, speed = P.UpPitchSpeed;
+      m.pitch_target = tgt * sw;
+    }
+  } else if (m.wingsuit) {
+    m.ws_pitch_time = (reset ? 0.0f : dt) + m.ws_pitch_time;
+    float e = NegElev(m.vel) * r2d;
+    m.pitch_target = e;
+    float tgt;
+    if (e >= 0.0f) {
+      tgt = EaseShape(Ramp(e, 0.0f, 70.0f), 0.66f, 0.0f) * 62.0f + 8.0f;
+    } else {
+      tgt = EaseShape(Ramp(e, -70.0f, 0.0f), 0.0f, 0.66f) * 78.0f - 70.0f;
+    }
+    m.pitch_target = tgt;
+    float g0 = m.ws_boost ? -0.5f : gain;
+    float d0 = m.ws_boost ? -30.0f : damp;
+    float s0 = m.ws_boost ? 5.0f : speed;
+    float t = Ramp(m.ws_pitch_time, 0.25f, 1.25f);
+    gain = g0 - (g0 + 2.0f) * t;
+    damp = d0 - (d0 + 30.0f) * t;
+    speed = s0 + (35.0f - s0) * t;
+  } else {
+    float def = P.AirbornDefaultPitch;
+    if (m.jumping) {
+      float t = Ramp(m.jump_time, 1.0f, 5.0f);
+      float e = 0.0f;
+      if (ne(m.vel.x, 0.0f) || ne(m.vel.y, 0.0f) || ne(m.vel.z, 0.0f)) e = NegElev(m.vel) * r2d;
+      float v = Ramp(e, def, P.AirbornMaxVelPitch) * (P.AirbornMaxPitch - def) + def;
+      if (v > def) v = MoveTowards(m.pitch_target, v, t * 20.0f, dt);
+      m.pitch_target = v;
+    } else {
+      m.pitch_target = def;
+    }
+  }
+  m.pitch_target = pitch_clamp(m, m.pitch_target, w);
+  float out = SpringStep(m.pitch, m.pitch_target, &m.pitch_vel, gain, damp, speed, dt);
+  m.pitch = snap ? m.pitch_target : out;
 }
 
 }  // namespace msm2::camera

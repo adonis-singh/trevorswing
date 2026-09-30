@@ -42,6 +42,14 @@ hook swingcam_pitch f75470
   pre  m rcx 0x308
   pre  snap rsp+0x28 8
   post m @rcx 0x308
+# Pitch world queries. HeroCameraManager 0x105e120: follow camera is the active camera (al). Pitch clamp
+# 0xf739a0(m, pitch xmm1) against camera pitch-limit volumes: result in xmm0, weight/pitch at m+0x2e4.
+hook cam_follow_active 105e120
+  post regs
+hook swingcam_pclamp f739a0
+  pre  regs
+  post regs
+  post w @rcx+0x2e4 8
 hook swingcam_roll f75c60
   pre  regs
   pre  m rcx 0x308
