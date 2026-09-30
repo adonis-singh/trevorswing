@@ -163,6 +163,7 @@ hook zip_td_point 1393920
   post zt     @rcx 0x64
 # The request (state machine, ClassInfo rdx, td r8), shared with state-machine.spec.
 hook SSM_RequestState 3676d30
+  callers 111b670-111bd5f
   pre  ret    rsp 8
   pre  regs
   pre  data   r8 0x100
@@ -189,10 +190,12 @@ hook zip_aim 1148b20
   post aim    @rdx 12
 # HeroCameraManager vf16 (this, Mat4* out): the current camera matrix read by the aim.
 hook cam_matrix 1059030
+  callers 1148b20-1149002 1396a30-13977e0
   post m      @rdx 64
 # World queries inside the targeting functions, matched to their caller by return address and record order.
 # StickWorldDirection(out, actor, float* mag, float* angle, ...) is shared with launch.spec.
 hook stick_world_dir 144e060
+  callers 1148b20-1149002
   pre  regs
   post dir   @rcx 12
   post mag   @r8 4
@@ -218,45 +221,48 @@ hook zip_zc 114f680
   post regs
 # Collision queries issued and read by the web-zip fan and fallback (~1.6 M calls, ~300 MB per session;
 # the hooked functions have many other callers). Matched to the targeting calls by record order.
-# callers: only calls from the fan / probe reader / fallback builder 0x114c900..0x114f100 and the probe
+# callers: only calls from the fan / probe reader / fallback builder 0x114c900..0x114f310 and the probe
 # functions 0x1396a30..0x13977e0 (every call nested in zip_fan/zip_fallback/zip_probes in port-zip-5/6).
 # Collision result lookup (handle*) -> result (first hit record: +0x8 id, +0x18 position).
 hook zip_cq_result 2beea10
-  callers 114c900-114f100 1396a30-13977e0
+  callers 114c900-114f310 1396a30-13977e0
   pre  ret    rsp 8
   pre  h      rcx 4
   post hit    [rax] 0x40
 # Collision sweep / ray issue (mgr, u32* handle, params, from* r9, to* [rsp+0x28], radius [rsp+0x30]).
 hook zip_cq_sweep 2c00900
-  callers 114c900-114f100 1396a30-13977e0
+  callers 114c900-114f310 1396a30-13977e0
   pre  ret    rsp 8
   pre  from   r9 12
   pre  to     [rsp+0x28] 12
   pre  rad    rsp+0x30 4
   post h      rax 4
 hook zip_cq_ray 2c006d0
-  callers 114c900-114f100 1396a30-13977e0
+  callers 114c900-114f310 1396a30-13977e0
   pre  ret    rsp 8
   pre  from   r9 12
   pre  to     [rsp+0x28] 12
   post h      rax 4
 # Hit entity id (result, u32* out, hit index).
 hook zip_cq_id 2bf17e0
-  callers 114c900-114f100 1396a30-13977e0
+  callers 114c900-114f310 1396a30-13977e0
   pre  ret    rsp 8
   post id     @rdx 4
 # CheckTransitions world calls (docs/re/webzip.md section 2.2). TransitionSwim (HTM vf+0x700), the tracker
-# jump state and the swing-jump request are shared with state-machine.spec. ret: the return address, to keep
-# the calls CheckTransitions and vf+0xc0 make themselves.
+# jump state and the swing-jump request are shared with state-machine.spec. callers: CheckTransitions
+# 0x1394750, vf+0xc0 0x1395990 and AutoLaunchSling CheckTransitions 0x1380170 (all chunks).
 hook fn_112ede0 112ede0
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
   post regs
 hook fn_f2fcd0 f2fcd0
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
   post regs
 hook TM_TransitionSwingJump 111a4b0
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
   pre  vel    rdx 12
@@ -266,20 +272,25 @@ hook TM_TransitionSwingJump 111a4b0
 # HeroTraversalTracker 0xf329f0(tracker, 0, 0, 0), 0xf37ca0(tracker, Vec3* vin, Vec3* vel) momentum reward,
 # 0xf33110(tracker, float xmm1); zip lockout 0x1162150(cache+0x260, float xmm1, bool r8b) and 0x1162120.
 hook zip_trk_329f0 f329f0
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
 hook zip_momentum f37ca0
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  vin    rdx 12
   pre  vel    r8 12
   post vel    @r8 12
 hook zip_airtime f33110
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
 hook zip_lockout 1162150
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
 hook zip_lockout4 1162120
+  callers 1394750-1394ae3 1395990-13959e8 1380170-1380400
   pre  ret    rsp 8
   pre  regs
 # Driver vf19 entry effects (this): HeroCameraManager mode reads and the camera modifier handles it stores at
@@ -289,11 +300,14 @@ hook zip_effects 1394c10
   pre  cmode  [[rcx+0x128]+0x108]+0xd4 4
   post drv    @rcx 0x318
 hook zip_cam_mode 105cfe0
+  callers 1394c10-1395318
   pre  ret    rsp 8
   post regs
 hook zip_cam_mod1 1060330
+  callers 1394c10-1395318
   pre  ret    rsp 8
   post h      rax 4
 hook zip_cam_mod2 105fce0
+  callers 1394c10-1395318
   pre  ret    rsp 8
   post h      rax 4
