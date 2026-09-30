@@ -103,18 +103,55 @@ static_assert(offsetof(ZipToPointLaunchLocal, Flags3a5) == 0x3a5 && offsetof(Zip
 // ---- processor: HeroStateZipToPointLaunch (0x540 bytes) ------------------------------------------
 
 struct ZipToPointLaunch {
-  uint8_t base[0x1b4];
+  uint8_t base[0x19c];
+  Vec3 ForcedFacing;         // +0x19c nonzero: flight facing = target row 2
+  uint8_t pad1a8[0x1b4 - 0x1a8];
   float WorldToLocal[4][4];  // +0x1b4 rows, 16-byte stride (used by 0x13a0630)
   float Target[4][4];        // +0x1f4 target transform: rows 0-2 rotation, row 3 position
-  uint8_t pad234[0x454 - 0x234];
+  uint8_t pad234[0x404 - 0x234];
+  Vec3 EntryVel;             // +0x404
+  uint8_t pad410[0x424 - 0x410];
+  float Speed;               // +0x424 zip speed
+  float Drag;                // +0x428 deceleration
+  float TargetSlow;          // +0x42c speed removed for a target moving toward the hero
+  float SpeedFloor;          // +0x430
+  float Intercept;           // +0x434 extra speed to catch a moving target (0x139e910)
+  uint8_t pad438[0x448 - 0x438];
+  Vec3 LocalOffset;          // +0x448 target offset in target space (with UseTargetForward)
   uint8_t UseTargetForward;  // +0x454 (0x13a5180): base exit direction = target row 2
   uint8_t pad455[0x464 - 0x455];
   Vec3 ExitDir;              // +0x464 copy of the driver's exit direction (0x13a0630)
   Vec3 ExitDirLocal;         // +0x470 ExitDir * WorldToLocal
-  uint8_t pad47c[0x540 - 0x47c];
+  uint8_t pad47c[4];
+  uint32_t Phase;            // +0x480 offset of the current phase record
+  uint8_t pad484[0x4c4 - 0x484];
+  uint32_t PhasePlanted;     // +0x4c4
+  uint8_t pad4c8[0x4d8 - 0x4c8];
+  uint32_t PhaseWindow;      // +0x4d8
+  uint8_t pad4dc[0x510 - 0x4dc];
+  uint8_t FaceTargetForward;  // +0x510 flight facing from target row 2 instead of the target direction
+  uint8_t pad511[0x540 - 0x511];
 };
 static_assert(sizeof(ZipToPointLaunch) == 0x540 && offsetof(ZipToPointLaunch, Target) == 0x1f4 &&
               offsetof(ZipToPointLaunch, UseTargetForward) == 0x454 && offsetof(ZipToPointLaunch, ExitDirLocal) == 0x470);
+static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPointLaunch, Intercept) == 0x434 &&
+              offsetof(ZipToPointLaunch, LocalOffset) == 0x448 && offsetof(ZipToPointLaunch, Phase) == 0x480 &&
+              offsetof(ZipToPointLaunch, PhaseWindow) == 0x4d8 && offsetof(ZipToPointLaunch, FaceTargetForward) == 0x510);
+
+// ---- processor zip flight -----------------------------------------------------------------------
+
+// ZipSpeedSetup 0x139f910, main path (+0x4fc clear): writes Speed, Drag, SpeedFloor. The moving-target
+// TargetSlow and the Intercept (0x139e910) parts are not ported.
+void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Vec3& heroPos);
+
+struct FlightStep {
+  Vec3 Disp, Facing;  // arguments of Move 0x119e880
+};
+
+// Flight per frame 0x13a4b10 (dt in xmm1). `hero` = hero transform rows (row 2 forward, row 3 position).
+// The BendableLine target (handle +0x100) and the moving-target TargetSlow update are not ported: the
+// caller supplies TargetSlow after the update in p.TargetSlow.
+FlightStep FlightUpdate(ZipToPointLaunch& p, const float (&hero)[4][4], float dt);
 
 // ---- UpdateMotion 0x13ab400: target distance, direction to target, exit direction, press timer ------
 
