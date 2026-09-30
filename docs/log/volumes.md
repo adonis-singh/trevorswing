@@ -18,7 +18,8 @@ Current task (session 2): decode MSM2 LedgePaths, generate LS ledge paths, v1 fi
 - Open: LS roof edges sit 0.49 m above support at p75 (MSM2 0.01), mostly curved or sloped roofs the 4 m resample
   cannot follow; point perches 13 vs 78 per tile (MSM2 puts them on rooftop HVAC and umbrellas; LS roof props are
   not in the candidates); no railings (PerchType 2), parkour ledges or CustomPointLaunch records generated; enum
-  names of PerchType / InteractType not found in the exe (named from usage).
+  names of PerchType / InteractType not found in the exe (named from usage); raised planters over the sunken road
+  east of FIB pass the 6 m drop test and get roof-edge loops (`ledgepaths_fib_close.png`).
 - Next steps: (1) when the plugin consumes `.tslp`, check which kinds the port's targeting actually queries and
   drop the rest; (2) rooftop prop perches from roof-top ydr props (extract already has them) to raise point-perch
   density; (3) follow curved roofs with a finer resample where the fine snap leaves support > 0.3 m.
