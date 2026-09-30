@@ -337,9 +337,18 @@ instances blend out over the same `secs` (0x28daba0(prev, secs, 1)).
         previous class transition entry[new]      if the previous class has one (0x28d7da0)
         new class word 14                         otherwise
 
-(class words 14..17 are copied to instance +0x41c..+0x428 by 0x28d8ef0; word 16 is not used by the chooser.)
+(class words 14..17 are copied to instance +0x41c..+0x428 by 0x28d8ef0; word 16 is not used by the chooser.
+Word 16 is the time an overlay layer is released with: Air_Lean (words 0.25 / 0.25 / 0.05 / 0.25) is faded out
+over 0.05 s by 0x28d1aa0 in the frame of every swing intro request.)
 
-### 8.2 What MSM2 plays (anim1 `dev/anim1-swing_jump_chain`, 60 fps, first swing from free fall)
+Checked on recordings by `anim/blend_rule_check.py`: for every request of the swing processor, the seconds the
+engine passes to anim_blendin equal the rule (bit-exact). `dev/anim2-swing_jump_chain` and `dev/anim2-swing_dive`
+(both Miles, the test set hero): 0 mismatches over 140 requests (intro, flop, swing, kick and grip classes).
+The "transition" branch is hit by Web_Swing_Intro_From_FastFall_{RH,LH}_A after Web_Swing_Side_Jump_High /
+Stand_Sprint_Jump_Backflip (0.25), Web_Swing_RH_A after a kick (0.25) and kick B after kick A (0.15). The
+"no previous instance" and "same class" branches were not hit (they are read from 0x28cff60 only).
+
+### 8.2 What MSM2 plays (anim1 `dev/anim1-swing_jump_chain`, Miles, 60 fps, first swing from free fall)
 
 | frame | request (hero graph) | T (s) | why |
 |---|---|---|---|
@@ -352,8 +361,23 @@ instances blend out over the same `secs` (0x28daba0(prev, secs, 1)).
 The requests come from the ported `SwingRequest` (0x132e260): phase 1 requests `animStart` (the swing type's
 IntroAnim), the next phase `animRise`/`animSwing` (the FlopAnim here). The class hashes come from the swing
 config `SwingAnimList[type].{Left,Right}HandData`: types 1 and 3 use Web_Swing_Intro_2LH / 2RH, types 12-14 use
-Web_Swing_Intro_From_FastFall_{LH,RH,2LH,2RH}_A (T = 0.10). Only Fall_Skydive_To_FastFall and
-Fall_AirPose_To_FastFall have transition entries into the intros (0.25 s to Intro_RH/LH/2RH/2LH).
+Web_Swing_Intro_From_FastFall_{LH,RH,2LH,2RH}_A.
+
+Blend times of the entry classes (word 14; Peter's animset, which the GTA clips come from; Miles differs only
+where noted) and the classes with transitions into them:
+
+| class | word 14 (s) | transitions into it |
+|---|---|---|
+| Web_Swing_Intro_{LH,RH,2LH,2RH} | 0.15 | Fall_AirPose_To_FastFall, Fall_Skydive_To_FastFall: 0.25 |
+| Web_Swing_Intro_From_FastFall_{RH,LH}_A | 0.10 (Miles 0.15) | Miles: Web_Swing_Side_Jump_High, Web_Swing_Jump_High, Stand_Sprint_Jump_Backflip, Swing_Intro_to_Air, Trick_Style_*_Outro: 0.25; Trick_Kick_Style_*: 0.15 |
+| Web_Swing_Intro_From_FastFall_{2RH,2LH}_A | 0.05 | same as above |
+| Web_Swing_Intro_Flop_{LH,RH,2LH,2RH} | 0.20 | |
+| Web_Swing_{RH,LH,2RH}_A | 0.35 | Web_Swing_Kick_{RH,LH}_{A,B}: 0.25 |
+
+Recorded swing entries (anim2, Miles): Intro_2LH / LH / RH / 2RH 0.15 (previous Air_Lean + Fall_Land or a fall
+class without transitions), then Intro_Flop_* 0.20 about 10-11 frames later, then Web_Swing_*_A 0.35;
+From_FastFall_RH_A / LH_A 0.25 (previous Web_Swing_Side_Jump_High or Stand_Sprint_Jump_Backflip),
+From_FastFall_2RH_A 0.05.
 
 Intro_2LH (34 nodes):
 
@@ -378,9 +402,13 @@ Flop_2LH (33 nodes, 41-frame clips):
 1. Implement `AnimGraph::Request(class, blend)` for the port's hero graph: map the class hash to the GTA clip
    and compute `secs` with the rule of 8.1 from the class table (blend words and transitions, printed by
    `anim/animset_nodes.py peter --parse <Class>`; the values the swing entry needs are in the table above).
-2. At the handover the ped is in GTA's own fall task/clip. Start the intro clip with a crossfade of 0.15 s
-   (`TASK_PLAY_ANIM` blend-in speed = 1 / secs = 6.67, the fall anim blends out at the same rate). This is a
-   full-pose crossfade from whatever pose GTA shows, which is what MSM2 does from its fall pose.
+2. At the handover the ped is in GTA's own fall task/clip, which has no MSM2 class. Treat it as the previous
+   instance with no transition table: the intro blends in over its word 14 (0.15 s for Web_Swing_Intro_*,
+   0.10 s for From_FastFall_{RH,LH}_A, 0.05 s for From_FastFall_{2RH,2LH}_A). `TASK_PLAY_ANIM` blend-in speed =
+   1 / secs (6.67 for 0.15), and the fall anim blends out at the same rate. This is a full-pose crossfade from
+   whatever pose GTA shows, which is what MSM2 does from Air_Lean + Fall_Land. If the ported fall state reports
+   a FastFall transition class (Fall_AirPose_To_FastFall / Fall_Skydive_To_FastFall) as the previous class,
+   the rule gives 0.25 s instead; the host applies the rule with that class, not a fixed number.
 3. 10 frames later (0.167 s, driven by the port's phase change) crossfade to the Flop clip over 0.20 s, then
    the swing classes (Web_Swing_RH_A etc., 0.35 s) and their baked variants (section 5).
 4. The intro clip must match the fall mode the ported fall state reports (AirPose / Skydive / FastFall) and the
@@ -396,5 +424,5 @@ Flop_2LH (33 nodes, 41-frame clips):
      0.47, Flop 0.12, Pitch_Offset 0.42-0.50, Twist and Bend 0.5. The host blends the grid like the swing
      variants (3-clip barycentric) with phase = time since the request / clip length.
    - Renders: `data/anim/renders/intro/sheet.png`.
-6. Still open: the recorded blend-in seconds of the entry, which `dev/anim2-swing_dive` (hooks anim_blendin /
-   anim_blendout) will give for the side-by-side check, and which fall mode the port's fall state reports.
+6. Still open: which fall mode (kFallMode) and fall class the port's fall state reports at the RT press, and
+   whether `SwingAnimList` differs between Peter and Miles (all recordings are Miles; the GTA clips are Peter's).

@@ -10,16 +10,19 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
 - Part 1, swing drivers: `port/anim/swing_anim.cpp` + `port/include/msm2/anim.h` port the HeroStateSwing
   processor's animation update 0x132daf0 and its parts (0x132ea40 hand, 0x132d2f0 phase, 0x132e260 request,
   0x132c290 vars, 0x132dfb0 flop, 0x132d7d0 bend, 0x132e5f0 rate, 0x132ee00 web). `tests/anim/swing_anim_test.cpp`
-  (`anim_swing`) replays each recorded call with its graph/engine calls (arguments compared, results replayed):
-  all 9 bit-exact on `data/recordings/dev/anim1-swing_jump_chain` (8530 calls).
-- `port/anim/vars.cpp` (graph variable table 0x28cebc0/0x28d4340/0x308def0) compiles but is not tested: needs
-  the vtab dumps of anim2.
-- Recording anim2 (`data/anim/record.sh anim2 swing_jump_chain swing_dive`, setsid background, log
-  `data/anim/record_anim2.log`) is queued for the msm2 lock (restarted 22:36). It uses the current anim.spec:
-  `ret` dumps on every API hook (exact child filtering), vtab/vhdr/gdirty, webline `line`, joint_anim hash, phase
-  `atab`, graph blend-in 0x28dab40 / blend-out 0x28daba0 (class blend times and transition table). After it lands:
-  remove the anim1-only heuristics and `lineAfter` in the test, add the SetVar table test, check
-  `atab + (proc+0x108 & 0xfffff) * 0xc0 == actor` (phase time source flag 8 assumed to be the hero's clock).
+  (`anim_swing`) replays each recorded call with its graph/engine calls (arguments compared, results replayed)
+  and filters the API calls by return address only: all 9 bit-exact on `dev/anim2-swing_jump_chain` and
+  `dev/anim2-swing_dive` (1809 calls each, all Miles like the whole test set). anim1 has no `ret` dumps and is
+  skipped.
+- Harness issue (asked the lead): 86ce897 added `callers 1328000-1330000` to the graph API hooks. The DLL's
+  `from_callers` compares the raw return address, so a tail call from a hooked driver (0x132d7d0 ends in
+  `jmp SetVariable`, returning to the hook's `ts_exit`) is dropped. Fix in `harness/hook/src/hooks.cpp`
+  `ts_on_pre`: if `*ret == &ts_exit`, filter with the top shadow entry's `ret`. Until then the test skips the
+  Bend SetVariable in sessions whose spec filters anim_setvar (reads the session's spec.spec).
+- `port/anim/vars.cpp` (graph variable table 0x28cebc0/0x28d4340/0x308def0) compiles but is not tested; the
+  caller filter now drops the SetVariable -> VarWrite calls, so its test needs a session without the filter
+  on anim_varwrite.
+- Blend rule checked: `anim/blend_rule_check.py` 0 mismatches over 140 swing requests (docs/anim.md 8.1/8.2).
 - Not yet: the other drivers (jump 12db620/12dd330, fall 12d18a0, land 1300360/1301140/1301740, zip launch
   139caf0, web zip 1393a70/11618c0, dive 12bcf10/12bd0d0) need hooks + sessions.
 - Part 2 done (docs/anim.md section 5, docs/re/anim.md): `anim/animset_nodes.py <hero> --parse <Class>` /
@@ -27,7 +30,7 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
   q = W * mirror(L) * T * B * M (additive kernel 0x292fa70: q = nlerp(qa, qb * qa, w)). `anim/bake_swing.py`
   bakes `trevorswing@swingvar` (30 clips), `@intro` (85), `@flop` (40) into `data/anim/ycd/`; not yet in game.
 - Fall-to-swing handover: docs/anim.md section 8 (blend rule 8.1, entry sequence and trees 8.2, host needs
-  8.3). Waiting for anim2 swing_dive for the recorded blend-in seconds.
+  8.3), blend times of the entry classes and the transitions into them from both animsets.
 - Part 3: body origin + web arm IK spec in docs/anim.md section 7 (not yet checked in game). GTA session
   pending (gta5 lock held by gta-re at 22:50): install the pack with swingvar/intro/flop, play variants,
   `SET_IK_TARGET` check, screenshots.
@@ -134,3 +137,14 @@ Earlier (clips route, done):
 - Reviewed: web_swing_rh_a phase 0.48 right arm straight up, left arm out and down, knees bent back, body raised,
   as predicted; LH is the mirror; kicks keep the web arm up; land_tocrouch feet on the ground. Game stopped, pack
   removed, lock released.
+
+## 2026-09-30 23:20 — anim2 sessions: swing drivers and blend rule verified
+
+- `anim_swing` (tests/anim/swing_anim_test.cpp, built from HEAD + this file because launch.h in the working
+  tree fails its static asserts): 9/9 PASS, 1809 calls each, 0 mismatches, sessions
+  `dev/anim2-swing_jump_chain` and `dev/anim2-swing_dive`. Filtering by return address only (heuristics and
+  `lineAfter` removed); tail calls from hooked drivers return to the hook stub, outside the image, and are kept.
+- `anim/blend_rule_check.py dev/anim2-swing_jump_chain dev/anim2-swing_dive`: 0 mismatches over 140 requests.
+- docs/anim.md 8.1-8.3: blend words of the entry classes (Peter and Miles), transition sources, recorded entry
+  timings, host rule for the GTA fall pose (previous instance without transitions -> word 14).
+- All test set sessions are Miles; the clips are Peter's. Harness `callers` tail-call issue in the Handoff.
