@@ -4,7 +4,8 @@
   record_testset.py              record every harness/testset/*.json session into data/recordings/testset.new/,
                                  then swap it with data/recordings/testset/ and rewrite tests/testset.txt
   record_testset.py --dev NAME   record one session into data/recordings/dev/NAME (no swap), for tuning
-  record_testset.py --check      exit 1 if the committed specs differ from those the current test set used
+  record_testset.py --check      fail if the committed specs do not merge; exit 1 if they differ from those
+                                 the current test set used
   record_testset.py --loop       every 5 min: re-record the whole set if --check would exit 1 (runs in tmux
                                  session harness-rec; log data/scratch/harness/testset.log)
 
@@ -120,6 +121,8 @@ def exchange(a, b):
 def main():
     sources = spec_sources()
     if sys.argv[1:2] == ["--check"]:
+        import tempfile
+        write_union(Path(tempfile.mkdtemp(dir=REPO / "data/scratch")) / "union.spec", sources)
         changed = committed_specs_changed()
         print("committed specs changed since the test set was recorded" if changed else "test set is current")
         sys.exit(1 if changed else 0)

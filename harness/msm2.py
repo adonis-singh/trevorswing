@@ -349,10 +349,12 @@ def merge_specs(paths):
                 assert len(line) == 3 or flag, f"{where}: bad hook line"
                 if rva not in hooks:
                     assert all(h["name"] != name for h in hooks.values()), f"{where}: hook name {name} reused"
-                    hooks[rva] = {"name": name, "frame": flag, "max": None, "dumps": {}}
+                    hooks[rva] = {"name": name, "frame": flag, "max": None, "dumps": {}, "where": where}
                     order.append(rva)
                 cur = hooks[rva]
-                assert (cur["name"], cur["frame"]) == (name, flag), f"{where}: hook {rva:#x} redefined differently"
+                assert (cur["name"], cur["frame"]) == (name, flag), \
+                    f"{where}: hook {name} {rva:x} conflicts with hook {cur['name']} at {cur['where']} " \
+                    "(one hook per address: the spec owners must agree on name and frame flag)"
             elif w == "max_calls_per_frame":
                 v = int(line[1])
                 assert cur["max"] in (None, v), f"{where}: max_calls_per_frame {v} vs {cur['max']}"
