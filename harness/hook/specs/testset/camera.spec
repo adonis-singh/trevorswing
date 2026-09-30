@@ -139,12 +139,14 @@ hook mover_step 3345550
   pre  mv rcx 0x3d8
   pre  cfg [rcx+0x50] 0xd0
   post mv @rcx 0x3d8
-# vf 0xa0 0x3343200: refreshes the stick config copy (+0x70) from the source config (+0x50).
+# vf 0xa0 0x3343200: refreshes the stick config copy (+0x70) from the source config: mover vf 0x58
+# (0x3344290, a component's config) or +0x50; mover_cfg_src dumps the one chosen.
 hook mover_cfg 3343200
   pre  regs
   pre  mv rcx 0x3d8
-  pre  cfg [rcx+0x50] 0xd0
   post mv @rcx 0x3d8
+hook mover_cfg_src 334322b
+  pre  cfg rdi 0xd0
 # FollowCameraMover vf 0xe8 0x999ae0: FollowModifier driver (sorts the camera's modifiers, runs vf 0x50 on each,
 # turns their target yaw/pitch into mod_vx/mod_vy/mod_w). fc = frame counter, t = game time.
 hook mover_mods 999ae0
