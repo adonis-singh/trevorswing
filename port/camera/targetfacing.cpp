@@ -30,8 +30,9 @@ float DeadZone(float a, float b, float neg, float pos) {
   return b - (0.0f <= d ? m : -m);
 }
 
-// 0x29ba570 (dl = 0): Component remove. Only the flag lives in the modifier.
-void Remove(FollowModTF& m) { m.comp_flags &= 0xfe; }
+// 0x29ba570 (dl = 0): Component remove. Only the flags live in the modifier: bit 0 (active) cleared, bit 1
+// (removed) set.
+void Remove(FollowModTF& m) { m.comp_flags = (m.comp_flags & 0xfe) | 2; }
 
 void Reset(FollowModTF& m, FollowModKind kind) {
   m.vel_yaw = m.vel_pitch = 0.0f;

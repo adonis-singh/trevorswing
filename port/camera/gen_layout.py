@@ -251,7 +251,7 @@ FOLLOWMODCTX = (0xd0, [
 FOLLOWMODTF = (0x2c8, [
     (0x00, "u64", "vt", "vtable"),
     (0x10, "u64", "target_ref", "holder of the target object (Follower reads [[+0x10]]+0x20)"),
-    (0x25, "u8", "comp_flags", "Component flags; bit 0 cleared by 0x29ba570 (remove)"),
+    (0x25, "u8", "comp_flags", "Component flags; 0x29ba570 (remove) clears bit 0 and sets bit 1"),
     (0x48, "i32", "priority", "sort key of 0x999ae0"),
     (0x50, "i32", "type", "target kind switched on by 0x9ae260 (Follower 0, TargetSettle 1)"),
     (0x60, "Vec3", "vel_dir", "target direction (Follower: Normalize(average hero velocity))"),

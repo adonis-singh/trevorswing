@@ -473,7 +473,7 @@ struct FollowModTF {  // 0x2c8 bytes
   uint8_t pad_8[0x8];
   uint64_t target_ref;  // +0x10 holder of the target object (Follower reads [[+0x10]]+0x20)
   uint8_t pad_18[0xd];
-  uint8_t comp_flags;  // +0x25 Component flags; bit 0 cleared by 0x29ba570 (remove)
+  uint8_t comp_flags;  // +0x25 Component flags; 0x29ba570 (remove) clears bit 0 and sets bit 1
   uint8_t pad_26[0x22];
   int32_t priority;  // +0x48 sort key of 0x999ae0
   uint8_t pad_4c[0x4];
