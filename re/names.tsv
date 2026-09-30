@@ -380,8 +380,8 @@ f2d780	HTT_LoopBonus	void(trk): +0x398 toward min(cfg +0x1028, +0x1054) by at mo
 12efda0	HeroStateJumpLocal_EntitySteer	bool(drv): vf62 steering gate with +0x376 (TM 0x1138620, entity speed vs +0x2a4)
 12d3710	HeroStateFallLocal_AirSpeedRate	vf54: rate 15 when +0x3a9
 12d3730	HeroStateFallLocal_TurnRate	vf55: halve the vf61 rate when +0x3a8
-12df410	HeroStateJump_UpdateA	void(proc, dt): Jump processors batch A (lean, sounds, landing predictor, web timers, platform)
-12df970	HeroStateFall_UpdateB	void(proc): Fall processor batch B (vf29 anim state, vf30 rate)
+12df410	HeroStateJump_UpdateA	void(proc, dt): Jump processors batch A (landing predictor, vf29, vf31, vf30, vf33, vf21, vf34, vf35)
+12df970	HeroStateFall_UpdateB	void(proc): Fall processor batch B (platform release, vf47 platform direction)
 12d1540	HeroStateFall_OnEnter	void(proc, TransitionData*): tracker state, Fall fields, calls HeroStateJump_OnEnter, anim select
 12d1740	HeroStateFall_OnExit	void(proc, ClassInfo* next, TransitionData* nextData): HeroStateJump_OnExit, event 0x54595073
 12dc930	HeroStateJump_OnExit	void(proc, next, nextData): macro clear, lean/head-aim layer removal, sound deinit, dodge end
