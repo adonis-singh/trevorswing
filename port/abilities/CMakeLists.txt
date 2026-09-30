@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE swing_corner.cpp)
+target_sources(msm2port PRIVATE swing_corner.cpp slingshot.cpp)

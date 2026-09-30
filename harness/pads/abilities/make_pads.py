@@ -43,5 +43,47 @@ def explore():
     p.write("explore")
 
 
+def street(p):  # midtown save: down to the street at y~1 near x=205 (as in the test set's low_swings)
+    p.hold(10).tap("A").air(200).hold(60)
+    p.hold(180, lx=F).tap("A", lx=F, ly=0).hold(150, lx=F).hold(40)
+    return p
+
+
+def ground():
+    p = street(Pad("Miles (save midtown): down to the street (as low_swings), then standing charge jumps (hold RT,\n"
+                   "add A, release), slingshots (hold LT, add A, release A) with camera turns between them, then\n"
+                   "street swings with corner attempts (B held with the stick sideways while swinging).", bias=0))
+    for _ in range(3):
+        p.hold(20, rt=255).hold(90, "A", rt=255).hold(4, rt=255).hold(260)
+    for i in range(4):
+        p.hold(30, lt=255).hold(90, "A", lt=255).hold(10, lt=255).hold(300)
+        p.hold(72, rx=F if i % 2 == 0 else -F).hold(10)
+    for i in range(10):
+        side = F if i % 2 == 0 else -F
+        p.tap("A", ly=0).air(10).swing(30)
+        for _ in range(3):
+            p.hold(30, "B", rt=255, lx=side, ly=F // 3).swing(10)
+        p.air(40).hold(40).hold(72, rx=F if i % 2 == 0 else -F).hold(10)
+    p.hold(30)
+    p.write("ground")
+
+
+def corners():
+    p = Pad("Peter (save peter_tower): the test set's corners_turns route (hard left/right steering), with\n"
+            "corner attempts (B held with the stick sideways, swing trigger still held) at the end of each\n"
+            "hard turn instead of the swing jump.", bias=0)
+    p.turn_around().tap("A").air(30)
+    for i in range(16):
+        side = F if i % 3 != 2 else -F
+        p.swing(60).swing(60, lx=side, ly=F // 3, rx=side // 2)
+        for _ in range(2):
+            p.hold(30, "B", rt=255, lx=side, ly=F // 3).swing(8, lx=side)
+        p.swing(80, lx=side // 3).swing_jump().air(18)
+    p.hold(30)
+    p.write("corners")
+
+
 if __name__ == "__main__":
     explore()
+    ground()
+    corners()

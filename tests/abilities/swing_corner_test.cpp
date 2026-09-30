@@ -4,49 +4,17 @@
 // order with the recorded arguments; the driver must end bit-identical except for the fields written by
 // unported effect/animation/audio code.
 #include <cstdio>
-#include <set>
+#include <cstring>
 
-#include "../state/tree.h"
+#include "kids.h"
 #include "msm2/abilities_swing_corner.h"
 #include "msm2/state.h"
 
 using namespace msm2;
 using namespace msm2::abilities;
+using ab::Kids;
 
 namespace {
-
-// Direct hooked callees of one call, restricted to the names the port models, consumed in order.
-struct Kids {
-  std::vector<const st::Node*> list;
-  size_t cur = 0;
-  ts::Checker& chk;
-  uint64_t frame;
-  bool desync = false;
-  Kids(const st::Node& c, const std::set<std::string>& names, ts::Checker& chk) : chk(chk), frame(c.frame) {
-    for (auto* k : c.kids)
-      if (names.count(k->name())) list.push_back(k);
-  }
-  const st::Node* take(const char* name) {
-    if (desync) return nullptr;
-    if (cur >= list.size() || list[cur]->name() != name) {
-      std::string what = std::string("port calls ") + name + ", recording has " +
-                         (cur < list.size() ? list[cur]->name() : std::string("no more calls"));
-      chk.eq_u32(1, 0, what.c_str(), frame);
-      desync = true;
-      return nullptr;
-    }
-    return list[cur++];
-  }
-  void done() {
-    if (!desync) chk.eq_u32((uint32_t)(list.size() - cur), 0, "unconsumed recorded calls", frame);
-  }
-  void f32(const st::Node* k, float got, float want, const char* what) {
-    chk.eq_f32(got, want, (k->name() + " " + what).c_str(), frame);
-  }
-  void v3(const st::Node* k, const Vec3& got, std::span<const uint8_t> want, const char* what) {
-    chk.eq_bytes({(const uint8_t*)&got, 12}, want.subspan(0, 12), (k->name() + " " + what).c_str(), frame);
-  }
-};
 
 struct Env final : SwingCornerEnv {
   Kids& k;
@@ -108,17 +76,19 @@ struct Env final : SwingCornerEnv {
   void SlowTimescale(float) override {}
 };
 
-SwingCornerFrame frame_of(const st::Node& c, const SwingCornerLocal& d, bool mover) {
-  SwingCornerFrame f{};
+float time_in_state(const st::Node& c, const SwingCornerLocal& d) {
   auto clk = st::load<state::ActorClock>(c.pre_dump("actor"), 0x90);
-  f.t = state::TimeInState(clk, st::load<double>(c.pre_dump("clock")), d.enterTime);
+  return state::TimeInState(clk, st::load<double>(c.pre_dump("clock")), d.enterTime);
+}
+
+SwingCornerFrame frame_of(const st::Node& c, const SwingCornerLocal& d) {
+  SwingCornerFrame f{};
+  f.t = time_in_state(c, d);
   auto xf = st::load<EntityTransform>(c.pre_dump("xform"));
   f.heroPos = {xf.m.r[3].x, xf.m.r[3].y, xf.m.r[3].z};
-  if (mover) {
-    f.moverGroundY = st::load<float>(c.pre_dump("mgy"));
-    f.moverGrounded = st::load<uint8_t>(c.pre_dump("mgr"));
-    f.tm802 = st::load<uint8_t>(c.pre_dump("tm802"));
-  }
+  f.moverGroundY = st::load<float>(c.pre_dump("mgy"));
+  f.moverGrounded = st::load<uint8_t>(c.pre_dump("mgr"));
+  f.tm802 = st::load<uint8_t>(c.pre_dump("tm802"));
   return f;
 }
 
@@ -149,14 +119,10 @@ struct CheckEnv final : SwingCornerCheckEnv {
   uint64_t img;
   bool requested = false;
   CheckEnv(Kids& k, uint64_t img) : k(k), img(img) {}
-  bool al(const char* name) {
-    auto* c = k.take(name);
-    return c && (c->post_regs().rax & 0xff);
-  }
-  bool WallRun() override { return al("TM_TransitionWallRun"); }
-  bool Swing() override { return al("TM_TransitionSwing"); }
-  bool Jump() override { return al("TM_TransitionJump"); }
-  bool RollHeld() override { return al("sc_roll_held"); }
+  bool WallRun() override { return k.al("TM_TransitionWallRun"); }
+  bool Swing() override { return k.al("TM_TransitionSwing"); }
+  bool Jump() override { return k.al("TM_TransitionJump"); }
+  bool RollHeld() override { return k.al("sc_roll_held"); }
   float HeroGravity() override {
     auto* c = k.take("fn_f2fcf0");
     return c ? c->post_regs().xmm_f(0) : 0.0f;
@@ -200,7 +166,7 @@ int main(int argc, char** argv) {
       auto d = st::load<SwingCornerLocal>(c->pre_dump("drv"));
       const auto want = st::load<SwingCornerLocal>(c->post_dump("drv"));
       auto cfg = st::load<SwingCornerConfig>(c->pre_dump("cfg"));
-      auto f = frame_of(*c, d, true);
+      auto f = frame_of(*c, d);
       if (d.phase < 3) nPhase[d.phase]++;
       Kids k(*c, kUpdateKids, chk);
       Env env(k, want, &nFloor);
@@ -233,10 +199,9 @@ int main(int argc, char** argv) {
     for (auto* c : tree.calls("sc_check")) {
       auto d = st::load<SwingCornerLocal>(c->pre_dump("drv"));
       auto cfg = st::load<SwingCornerConfig>(c->pre_dump("cfg"));
-      auto f = frame_of(*c, d, false);
       Kids k(*c, kCheckKids, chk);
       CheckEnv env(k, rec.image_base);
-      bool r = SwingCornerCheckTransitions(d, cfg, f.t, env);
+      bool r = SwingCornerCheckTransitions(d, cfg, time_in_state(*c, d), env);
       k.done();
       chk.eq_u32(r, c->post_regs().rax & 0xff, "CheckTransitions result", c->frame);
       nCheck++;
