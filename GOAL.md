@@ -2,8 +2,8 @@
 
 **End state (revised 2026-09-30 19:20): a standalone executable.** Not a mod. It runs without `GTA5_Enhanced.exe`
 and without `Spider-Man2.exe`. It loads the player's own copies of both games' data files at first launch
-(nothing from either game is redistributed) and runs on our own engine, in C++. In it, a normal GTA
-character (Franklin or Trevor; the name is a config value) walks, runs, drives and shoots through Los Santos
+(nothing from either game is redistributed) and runs on our own engine, in C++. In it, Trevor Philips
+(pinned 2026-09-30 22:05; keep the ped a config value but Trevor is the target) walks, runs, drives and shoots through Los Santos
 exactly as in GTA V, and when the swing trigger is held, moves exactly as Spider-Man does in MSM2.
 
 "Exactly" is not a figure of speech; see "What exact means". Both games are treated the same way: the
@@ -129,3 +129,18 @@ provide what it needs, and say why.
 ## Environment (verified before handoff)
 
 See `docs/ENVIRONMENT.md` for paths, versions and the exact commands that were tested.
+
+## Trevor's voice and the fall handover (added 2026-09-30 22:05)
+
+- **Falling screams.** In GTA, Trevor's falling lines are triggered by GTA's own fall task. While the
+  ported MSM2 code drives the ped, GTA does not know he is falling, so the plugin (and later the engine)
+  must trigger the same speech through GTA's speech system under the same conditions GTA uses (fall
+  height / airtime thresholds, recorded from the real game as part of the GTA oracle work), with Trevor's
+  own lines, interrupted the way GTA interrupts them when a web attaches or he lands. Same rule for his
+  landing grunts and his reactions to near misses with traffic. Native-reaction rule, applied to audio.
+- **Free fall into swing.** Trevor falling under GTA physics (jumped off a roof, bailed from a helicopter)
+  and then holding RT must flow into a swing with no hitch: the handover seeds MSM2's Fall state with his
+  GTA position and velocity, MSM2's own air CheckTransitions and entry blend take it from there (this is
+  the Jump/Fall → Swing path already demonstrated in the host build), ragdoll stays suppressed through
+  the handover, and the swing animation blends from GTA's fall pose. Verify with a side-by-side: the same
+  RT press at the same fall velocity in real MSM2 (from a rooftop drop) and in the host build.
