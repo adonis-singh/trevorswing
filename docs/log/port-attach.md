@@ -102,3 +102,15 @@ bottom-face volumes. Oracle variants on dev/attach-1 produce 1589..9445 log reco
 All checks, 0 mismatches everywhere. Collider oracle coverage per session (point_launch): 77508 rays,
 210060 sweeps, 81565 look-ahead hits, 2060 stuck, 8295 blocked, 6780 line broken, 3617 wall normals.
 Log: `data/scratch/port-attach/tests-all.log`.
+
+## 2026-09-30 21:10 — Recorded collider stage verified on dev/attach-2
+
+- dev/attach-2: `msm2.py record` with the low_swings pad (Miles, midtown save) and frame + state + the
+  new attach.spec; 4760 frames. Hook calls: fn_14686c0 733, swing_collider 733, fn_1468470 733,
+  fn_1466b70 732, col_wallray 279, col_ahead 5131, col_sidea/b 2932 each, col_wallhit 18.
+- `attach_rec` on it, all 0 mismatches: slope 4760, gather 988711, generate 206187, issue 62192, select
+  9520, collider issue 42618, collider update 1466, collider checks 2932. Coverage: 31 wall plant issues,
+  10995 sweeps, 8065 sweep hits, 733 line results read (162 hits), 5 frames blocked, 0 stuck, 0 broken,
+  2 wall normals. Stuck and broken lines are only reached by the oracle so far.
+- Test-set re-record with the collider hooks queued behind the harness run in progress
+  (`harness/record_testset.py`, log `data/scratch/port-attach/testset-rerecord.log`).
