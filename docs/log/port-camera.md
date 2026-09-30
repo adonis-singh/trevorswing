@@ -2,7 +2,7 @@
 
 ## Handoff
 
-State (2026-09-30, 22:40). Per-frame camera pipeline and where each piece stands.
+State (2026-09-30, 23:00). Per-frame camera pipeline and where each piece stands.
 
 1. SwingCam::Update 0xf74650 (FollowController+0x8f0) fills the mode 8 camera block. Ported: update, FOV,
    X (incl. wingsuit glide 0xf763c8 branch, hook swx_glide), Y, Z, pitch, roll (incl. wingsuit glide branch),
@@ -10,19 +10,19 @@ State (2026-09-30, 22:40). Per-frame camera pipeline and where each piece stands
    Not ported: active slipstream blend.
 2. FollowController (HeroCameraManager+0x3a8) update 0xf7ee30, `FollowController_Update`. Ported: timers,
    mode change, override change, all modules' inactive paths, SwingCam (mode 8), mode 1 0xf72ea0, mode 2
-   0xf7a640 (wall crawl), modes 6 / 7 0xf71640, PivotVec 0xf7f790 modes 0 to 3 and 5, Blend, Output (pivot
+   0xf7a640 (wall crawl), mode 3 0xf7b800 (perch), modes 6 / 7 0xf71640, PivotVec 0xf7f790 modes 0 to 3 and 5, Blend, Output (pivot
    0xf7c1c0 incl. mode 5). Host results: mode selection 0xf7cd10 and override selection 0xf7d710
-   (`FollowModeSelect`, `FollowOverrideSelect`), world queries of the modules (Mode2Game, Mode6Game).
-   Aborting: modules 3, 0xb, 0xf, 0x18 to 0x1b while active; the override path of 0xf7fe80.
-3. FollowCameraMover FrameA 0x9999c0 / FrameB 0x999a50, ported for the recorded paths. Aborting: recenter
-   0x3347250 with a request, up change 0x99ab50, gyro vf 0x90, the FOV component at mv+0x3d4, the rotation
+   (`FollowModeSelect`, `FollowOverrideSelect`), world queries of the modules (Mode2Game, Mode3Game, Mode6Game).
+   Aborting: modules 0xb, 0xf, 0x18 to 0x1b while active; the override path of 0xf7fe80.
+3. FollowCameraMover FrameA 0x9999c0 / FrameB 0x999a50, ported for the recorded paths, incl. the recenter
+   0x3347250 (untested: no recorded request yet). Aborting: up change 0x99ab50, gyro vf 0x90, the FOV component at mv+0x3d4, the rotation
    limiter, TargetFacing target types other than 0 / 1.
 
 Results, `dev/camera-dev7` (1976 frames, Miles, midtown, camera_stick.pad): every camera test 0
 mismatches: ctrl_update 1982, ctrl_pivot 1982, ctrl_blend / fov 1982, ctrl_mover 1976, ctrl_blockcfg 690,
 chain_update 1982 (port state carried over the whole session), chain_fov 1982, chain_mover 1976, all
 swingcam / mover / frame / modifier tests. dev7 has 324 mode 6 calls and no wall crawl; mode 2 is only
-checked on dev6 without its hooks, so it is untested until the test set arrives. Pivot mode 5 and the
+checked on dev6 without its hooks, so it is untested until the test set arrives. Pivot mode 5, mode 3 and the
 wingsuit glide branches are untested for the same reason.
 
 Old test set (data/recordings/testset, 19:54 spec, lacks most camera hooks): camera_swingcam no longer
@@ -32,8 +32,11 @@ aborts; all its mismatches are calls counted as unported for missing hooks (4657
 Test set: the harness started re-recording at 22:34 (data/recordings/testset.new/union.spec) with the
 current camera.spec (all hooks incl. m2_*, m6_*, pv_e18, swx_glide). Do not edit camera.spec while it
 runs. When it is done, run every camera test on it (default session list tests/testset.txt).
+The mode 3 hooks m3_ok (0xf7b830) / m3_pos (0xf7b86f) are only in data/tools/camera_dev.spec: move them
+into camera.spec after the run. Queued at 22:55: dev/camera-dev8 (peter_tower, high_swings.pad, starts on
+a wall) with camera_dev.spec, to check modes 2 / 3.
 
-Lock: none held by port-camera.
+Lock: port-camera is queued for dev8 (data/tools/camrec.sh, log /tmp/camrec-dev8.log).
 
 Next steps:
 1. Run all camera tests on the new test set; fix mismatches; port whatever aborts there.

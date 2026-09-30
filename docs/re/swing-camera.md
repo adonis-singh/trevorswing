@@ -507,12 +507,54 @@ when wall-run idle with `m+0x1cf` set, 0x105f7f0(cm) is called; `m+0x1cf` is cle
   4770 frames of `dev/port-swing-miles1`; full right stick gives -1 (rx = +32767) and +1 (rx = -32767).
   Swing_Steering 0x1331c40 reads it.
 
+### Other traversal modules (ported in port/camera/controller.cpp)
+
+- **Mode 2 WallCrawl 0xf7a640** (`ctrl+0x458`, block `mode_blocks[5]` at `+0x274`). Queries replayed:
+  actor / transform positions A and B (the local offsets at `+0x488` / `+0x494` are used when nonzero,
+  > 1e-4), a ground hit (0xf7a8c3), two camera matrices (0xf7a8ec, 0xf7a94e). `up = !(B.y >= 0.75) &&
+  hit && hit.y - A.y < 2`; `pitch = -Atan2(m1[7], len_xz(m1[6], m1[8]))`; if `dot(b, m2 row 1) > 0 &&
+  pitch > 0`, `down = Sat(min(pi/2 - acos(1), pitch) * 0.63662)`. Both are zero when `cm+0x307` or
+  `+0x4be`. With `+0x4bc`, `w1` / `w2` (`+0x4ac` / `+0x4b4`) follow them with SpringStep(-1, -100, 2)
+  while active and not snapping, else jump. Block = config blend(cfg_a, cfg_b, w1), `v[1] *= 1 + w2`.
+  Issues probe `+0x484` and the volume query 0xf7cac0 (handle `+0xdd8`).
+- **Mode 3 WallPerch 0xf7b800** (`ctrl+0x3f8`): on activation `+0x44c = perch_ok ? 1.7 : 1`, `+0x450 =
+  0`, `+0x454 = !perch_ok` (perch_ok from 0xf7b830); then the volume query 0xf7cac0 at 0xf7b86f's
+  position.
+- **Mode 6/7 Beam 0xf71640** (`ctrl+0x4c0`, block `mode_blocks[6]` at `+0x2a8`). Direction 0xf71740:
+  angle = AngleBetween(`+0x540`, target) in degrees; snap when inactive, > 135 (also resets the side) or
+  < 0.1, else ProfileStep(0, angle, `+0x57c`, 1080, 540, 900, dt, 0) degrees about the normalized cross
+  product. Side 0xf71e50: side / sign springs SpringStep(-1.85, -9, 45) and ProfileStep(50, 18, 20);
+  scale `+0x5a0` = sign * side multiplies block v4, v10, v7.
+- **Pivot mode 5** (0xf7f790): pivot = (transform point `+0xe18` - camera position) in the camera's
+  inverse rotation, `(d.y*inv.r1 + d.x*inv.r0) + d.z*inv.r2` per component.
+- Modes 0xb (0xf798d0), 0xf (0xf71040), 0x18 (0xf791c0), 0x19 (0xf722c0), 0x1a (0xf72ab0), 0x1b
+  (0xf73340) are not ported; the tests count their frames as unported mismatches.
+
+### Recenter (FollowCameraMover 0x3347250)
+
+Called first by the mover step 0x3345550; returns false when the request `mover+0x24c` is zero or the
+source config `mover+0x50` is null. Otherwise: local = request in the basis `+0x210` (rows dotted, `(r.y*b.y
++ r.x*b.x) + r.z*b.z`), yaw target = Atan2(lx, lz), pitch target = -Atan2(ly, len(lx, lz)) (max-scaled
+length); `+0x2cc` / `+0x2d0` step toward them with AngleProfileStep (velocities `+0x2d4` / `+0x2d8`, acc
+/ dec / vmax = ForceLookSettings SpeedAccel `+0xc4` / SpeedDecel `+0xc8` / SpeedMax `+0xc0` of the
+source config, degrees). The request clears when both remaining differences, wrapped by `d - floor(d /
+2pi + 0.5) * 2pi`, are <= 2^-23. Then vf 0xb0 (rotation 0x33433e0) and true: the step does nothing else.
+
+### Wingsuit glide branches of the swing module
+
+X offset and roll while in wingsuit mode and not swinging read the glide component (hook `0xf763c8`:
+velocity `+0x530`, turn `+0x560`, `+0x774`, state `+0x770`). X: k = Sat((speed - 10) * 0.1), target =
+k * sign(turn) * Ramp(|turn|) * XOffsetMax; with `+0x774 < 0.6` in states 1 / 2 it blends toward ∓0.65
+by Ramp(`+0x774`, 0.25, 0.6) and scales the spring by s = 5 - 4l. Roll: MoveTowards(`+0x2c4`, turn,
+TurnSpeedAccel), roll = ±RollMax * ramp; with `+0x774 < 0.8` in states 1 / 2, r = 1 - Ramp(`+0x774`,
+0.3, 0.8) replaces the ramp when larger (sign + in state 1).
+
 ## 6. Unresolved
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,
   section 5).
 - Mode selection 0xf7cd10 and override selection 0xf7d710 (replayed in the port).
-- Wingsuit branches (glide component queries), easing 0x3114970, pitch clamp volume query 0x145e410.
+- Pitch clamp volume query 0x145e410 (replayed).
 - Airborne queries replayed in the port: 0x9bf480 (distance query at the actor position), 0xf50bd0,
   0x35137d0 (velocity quaternion).
 - Deadzone / response processing that produces the right stick binding values.
