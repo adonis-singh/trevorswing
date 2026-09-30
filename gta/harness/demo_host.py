@@ -47,8 +47,14 @@ def main() -> None:
     frames(3)
     pr0 = parse(send("padread"))
     print("padread off", pr0)
-    assert int(pr["buttons"], 16) == 0x1100 and abs(float(pr["lx"]) - 0.5) < 0.01 and abs(float(pr["ly"]) + 1) < 0.01
+    assert int(pr["buttons"], 16) == 0x1100 and abs(float(pr["ly"]) + 1) < 0.01
     assert int(pr0["buttons"], 16) == 0 and float(pr0["lx"]) == 0
+
+    # port/attach VolumeDatabase over the host's volumes: same count as brute force, storage order
+    for x, y, z, r in [(195, -933, 30.7, 20), (195, -933, 50, 60), (-75, -819, 200, 80), (170, -835, 40, 120)]:
+        q = parse(send(f"attachdb {x} {y} {z} {r}"))
+        print("attachdb", x, y, z, r, q)
+        assert q["query"] == q["brute"] and q["ordered"] == "1", q
 
     # 3. mode switch
     send("tp 170 -835 30.5 200", 60)

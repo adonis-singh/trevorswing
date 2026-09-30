@@ -721,8 +721,11 @@ void handle(long id, const std::vector<std::string>& a) {
     } else if (c == "padread") {
         // pad as the host reads it this frame (after injection)
         msm2host::Pad pad = msm2host::readPad();
-        reply(id, "ok", fmt("rt=%.3f lt=%.3f lx=%.3f ly=%.3f rx=%.3f ry=%.3f buttons=0x%04X", pad.rt, pad.lt, pad.lx,
-                            pad.ly, pad.rx, pad.ry, pad.buttons));
+        reply(id, "ok", fmt("rt=%.3f lt=%.3f lx=%.3f ly=%.3f rx=%.3f ry=%.3f buttons=0x%04X ulx=%.4f urx=%.4f urt=%.4f",
+                            pad.rt, pad.lt, pad.lx, pad.ly, pad.rx, pad.ry, pad.buttons,
+                            PAD::GET_DISABLED_CONTROL_UNBOUND_NORMAL(0, 30),
+                            PAD::GET_DISABLED_CONTROL_UNBOUND_NORMAL(0, 1),
+                            PAD::GET_DISABLED_CONTROL_UNBOUND_NORMAL(0, 24)));
     } else if (c == "attachdb") {
         // attachdb x y z r: port/attach VolumeDatabase query (cap 0x600) vs a brute-force scan
         using namespace msm2host;

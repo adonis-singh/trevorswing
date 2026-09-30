@@ -103,3 +103,39 @@
 - Host adapter `gta/plugin/src/msm2host/` (see gta/README.md): traversal.h interface, host.cpp mode switch,
   input.cpp pad from CONTROL natives + injection, world.cpp volumes/vehicle boxes/rays, coords.h, mxcsr.h,
   standin.cpp (stand-in, not MSM2 code).
+
+## 2026-09-30 19:45-20:05 — IPL state, portcheck in game, Windows difftests under Wine
+
+- Session `data/gta/sessions/host_ipl-20260930-194409` (boot 78.8 s): host loaded 10,547 volumes from
+  `gta_swing_volumes_v1.tsvol`; `portcheck` MXCSR host 0x9FBF (FTZ on, DAZ off, sticky flags set), inside the
+  guard 0x9FFF, restored 0x9FBF afterwards.
+- portcheck hash differed between GTA and Linux. Reproduced with the same self-test as a mingw exe under Wine,
+  so not a GTA effect: the self-test's own host code computed `x<0?-x:x` on denormals, which gcc and clang
+  compile differently (branch vs andps), and DAZ changes the result of the branch. Changed to `msm2::fabs_bits`.
+  Now Linux clang, mingw-gcc under Wine and clang-mingw under Wine all give game MXCSR `56bae41d346f7ada`,
+  default MXCSR `c56ae46ea19dc535` (0 of 896 values differ; `selftest.sh dump` writes them). Rule for host code
+  that runs under the game MXCSR: no compiler-dependent float idioms on values that may be denormal.
+- `gta/plugin/tools/wintests.sh [session-list]`: builds the differential tests with the plugin's mingw toolchain
+  (`-DTS_WINDOWS_TESTS=ON`, static exes), runs each under Wine and the native build on the same sessions, and
+  compares the outputs line by line (sorted). On the 14 `dev/` sessions (d8d0ac6): `state_release` 9898 checks,
+  `zip_setup` 448, `zip_duration` 32, `zip_motion` 8766, all 0 mismatches, output identical Windows vs Linux;
+  `launch_*`, `math_rec`, `smoke_dt`, `zip_driver`, `zip_exit` have identical output (data-limited or recording
+  errors, same on both); `state_swing_exit` has the same 1421 mismatches on both (porter work in progress);
+  `camera_swingcam` crashes on both. The PE-oracle tests (`math_oracle`, `swingoracle`, `swing_shadow`) are
+  Linux-only (mmap of the game binary) and are not built for Windows.
+
+### IPL state in story mode (for the volumes workstream)
+
+`gta/harness/ipl_state.py` queried `IS_IPL_ACTIVE` for all 382 groups from the volumes index (map groups and
+scripted ymaps), in story mode with the 100% save lJ9Ss0, as Trevor at Legion Square, 12:00. Result:
+`data/gta/ipl_state.json` (`groups[name] = {active, source, in_region_records, in_region_tris}`).
+
+- 32 groups active, 37 groups have in-region collision, 8 of those are active:
+  fiblobbyfake (1,416 tris), fbi_repair (732), rc12b_fixed (714), bh1_16_doors_shut (435), facelobbyfake (432),
+  bh1_16_refurb (36), dt1_05_woffm (24), fbi_colplug (20).
+- Inactive, so correctly excluded from the default state: sf_musicrooftop (148,567), dt1_05_rubble (3,950),
+  m24_2_legacy_fixes (3,936), m23_2_sc1_03_reds (2,820), dt1_05_hc_req (1,664), coronertrash (1,588),
+  m25_1_carwash (1,176), and the other 22 in-region groups.
+- For `default_mask()`: include the 8 active groups above; everything else in region stays out. Caveat: this is
+  one save at one position; some groups are toggled by mission scripts, so the state holds for free roam with
+  this save, which is what the demo uses.
