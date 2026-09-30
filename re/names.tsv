@@ -215,3 +215,13 @@ f3de10	MeleeSwingPointHunter_IssueSwingKickAsync	swing kick target sweep
 3114b70	EaseInOut3	cubic in-out
 3114ca0	EaseInOut4	quartic in-out
 31126d0	ProfileStep	trapezoidal motion profile step, updates *vel
+3676d30	SyncStateMachine_RequestState	SyncStateMachine vtable +0x50 (ClassInfo* rdx, TransitionData* r8); target of every HeroTransitionManager request (tm+0x50)
+12d3260	FallLocal_CheckTransitions	HeroStateFallLocal vf12, defers to 0x12e8950
+f3b840	SwingJumpData_Ctor	TransitionSwingJump parameter block, 0x58 bytes
+1387960	SwingJumpTransitionData_Ctor	HeroStateSwingJump TransitionData on jump base 0x12dec80
+12ded50	JumpData_SetDirection	(data, dir, normal): data+0x34 = dir minus normal component, normalised unless ~0
+12df2d0	JumpData_SetType	data+0x91 = type; 0x2a -> 3 with +0x94 |= 0x100
+13296d0	SwingTransitionData_Ctor	HeroStateSwing TransitionData, 0x84 bytes
+1339930	Swing_AutoRelease	writes drv+0x3d0, calls ComputeRelease(1,0,1); 0/1/2 for CheckTransitions
+307ec20	Xorshift128	over the u32[4] state at 0xc149df8
+29bd860	Actor_FindComponent	hash table [actor+0x80], 1024 slots {ClassInfo, component}, index (ClassInfo>>4)&1023
