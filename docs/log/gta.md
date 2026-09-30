@@ -41,7 +41,7 @@
 ## 2026-10-01 01:30: jolt calibration cal5-cal10 (sessions cal5-20261001-000521 ... cal10-20261001-002353)
 
 Native reference every session: parked Mule hit by the ragdolled GTA ped at 20 m/s, peak 0.77-1.02 m/s,
-0.17-0.21 rad/s, final displacement 0.023-0.028 m, max 0.066-0.086 m, 4 frames above half peak (18 runs).
+0.17-0.21 rad/s, final displacement 0.014-0.028 m, max 0.068-0.086 m, 3-4 frames above half peak (13 runs).
 
 - cal5, J = 80 kg x approach speed on the first impact frame: J 1037-1111 kg m/s (before: 505-1080). Best
   4:0:0:1 (0.729 m/s, score 0.81), but repeats of one shape still spread (3:0.7:3:0.3: 0.306 and 0.538).
