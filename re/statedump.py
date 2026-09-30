@@ -6,6 +6,7 @@
   python3 re/statedump.py into <ClassName>        # HTM slots and other functions referencing its ClassInfo
   python3 re/statedump.py scopes <regex>          # functions referencing matching strings (profiler scopes)
   python3 re/statedump.py tree <rva> [...]        # direct-call tree of own code, shared functions not expanded
+  python3 re/statedump.py slotcallers <off> [...]  # functions calling HeroTransitionManager slot at byte offset
 
 For each class of a state: ClassInfo (update phases +0x00/+0x10/+0x18/+0x20/+0x28, instance size +0x78,
 parent +0x80), the instance functions called by each batch updater, every vtable slot that differs from
@@ -370,8 +371,37 @@ def cmd_tree(fn, depth=0, seen=None, maxdepth=4):
         cmd_tree(t, depth + 1, seen, maxdepth)
 
 
+def cmd_slotcallers(off):
+    """Functions that call HeroTransitionManager slot `off` (byte pattern FF 9x disp32, confirmed by scan())."""
+    im = img()
+    va, size = im.section(".text")
+    buf = np.frombuffer(im.bytes(va, size), dtype=np.uint8)
+    d = off.to_bytes(4, "little")
+    hits = set()
+    for modrm in range(0x90, 0x98):
+        if modrm == 0x94:
+            continue
+        pat = bytes([0xFF, modrm]) + d
+        i = buf.tobytes().find(pat)
+        while i >= 0:
+            f = im.func_of(va + i)
+            if f:
+                hits.add(f[0])
+            i = buf.tobytes().find(pat, i + 1)
+    for f in sorted(hits):
+        _, _, htm, _, _ = scan(f)
+        if any(dd == off for _, dd, _ in htm):
+            print(f"  {label(f)}")
+
+
 def main(argv):
-    if argv[0] == "tree":
+    if argv[0] == "slotcallers":
+        for a in argv[1:]:
+            off = int(a, 16)
+            r = htm_rows()[off]
+            print(f"HTM +0x{off:x} slot {r['slot']} 0x{r['fn']:x} {r['name'] or r['targets']}")
+            cmd_slotcallers(off)
+    elif argv[0] == "tree":
         for a in argv[1:]:
             cmd_tree(int(a, 16))
     elif argv[0] == "scopes":
