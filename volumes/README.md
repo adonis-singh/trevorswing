@@ -4,14 +4,15 @@ Generates, from GTA V Enhanced game files on disk, the static collision of downt
 first set of format-neutral attach-candidate features (ledge/roof edges, vertical corners, pole tops,
 building-tier boxes), and generated swing volumes in MSM2's `SwingVolumes` record layout
 (`assets/ATTACH_DATA.md`) calibrated on MSM2's own Manhattan volumes (`MSM2_CONVENTIONS.md`), plus a runtime
-file for the GTA plugin. All outputs contain game-derived data and go to `data/gta/` (gitignored). No game
+file for the GTA plugin; and Los Santos ledge paths (roof edges, street-light and pole perches) in MSM2's baked
+`LedgePaths` record format, decoded and measured in `MSM2_LEDGEPATHS.md`, plus their runtime file (`.tslp`). All outputs contain game-derived data and go to `data/gta/` (gitignored). No game
 process is run.
 
 ## Commands
 
 ```sh
 volumes/setup.sh   # once: CodeWalker.Core at a pinned commit + Linux patch, build cwextract, Python venv
-volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders -> v1 volumes + .tsvol + C++ check -> candidates -> comparison (about 6 min)
+volumes/run.sh     # extract -> renders + landmark report -> features -> feature renders -> v1 volumes + .tsvol + C++ check -> candidates -> LS ledge paths + .tslp + C++ check -> comparisons (about 7 min)
 ```
 
 `run.sh` steps, which can also be run on their own:
@@ -25,7 +26,11 @@ volumes/run.sh     # extract -> renders + landmark report -> features -> feature
 | v1 swing volumes + runtime file | `volumes/.venv/bin/python volumes/gen_volumes_v1.py` | `data/gta/volumes/gta_swing_volumes_v1{.npz,.tsvol,_stats.json}` |
 | C++ reader / query check | `g++ -std=c++17 -O2 -o /tmp/tsvol_check volumes/runtime/tsvol_check.cpp && /tmp/tsvol_check data/gta/volumes/gta_swing_volumes_v1.tsvol` | stdout |
 | Launch / corner candidates | `volumes/.venv/bin/python volumes/candidates.py` | `data/gta/features/candidates{.npz,_summary.json}` |
+| LS ledge paths + runtime file | `volumes/.venv/bin/python volumes/gen_ledgepaths.py` | `data/gta/ledgepaths/gta_ledgepaths{.dat1,.tslp,.npz,_stats.json}` |
+| C++ ledge-path reader check | `g++ -std=c++17 -O2 -o /tmp/tslp_check volumes/runtime/tslp_check.cpp && /tmp/tslp_check data/gta/ledgepaths/gta_ledgepaths.tslp` | stdout |
 | MSM2 vs GTA statistics | `volumes/.venv/bin/python volumes/compare_stats.py` | `data/gta/volumes/compare_v1_stats.json`, `volumes/compare_v1_stats.md` |
+| MSM2 vs LS ledge-path statistics | `volumes/.venv/bin/python volumes/compare_ledgepaths.py` | `data/gta/ledgepaths/compare_ledgepaths.json`, `volumes/compare_ledgepaths.md` |
+| Ledge-path render (MSM2 tile beside a GTA area) | `volumes/.venv/bin/python volumes/render_ledgepaths.py <msm2 tile> <gta cx> <gta cy> <out.png> [eye dx dy dz]` | PNG |
 | Side-by-side render | `volumes/.venv/bin/python volumes/render_compare.py tile_l24 <gta x0> <gta y0> <out.png> [eye dx dy dz]` | PNG in `data/gta/renders/` |
 | Area render (perspective + top view) | `volumes/.venv/bin/python volumes/render_area.py <gta cx> <cy> <half> <out.png> [eye dx dy dz]` | PNG |
 | Candidate render | `volumes/.venv/bin/python volumes/candidates.py render <gta cx> <cy> <half> <out.png>` | PNG |
@@ -43,6 +48,11 @@ MSM2 measurement (`volumes/msm2/`, reads MSM2 game files through `assets/msm2lib
 | Summary numbers | `../.venv/bin/python analyze_conventions.py midtown` | `midtown_summary.json` |
 | Setback, box, tree, light measurements | `../.venv/bin/python extra_conventions.py midtown` | `midtown_extra.json` |
 | MSM2 render | `../.venv/bin/python render_msm2.py <tile> <out.png>` | PNG |
+| Decode LedgePaths of all 1,797 tiles | `../.venv/bin/python ledgepaths.py` (16 s) | `data/msm2/ledgepaths/ledgepaths.npz` |
+| LedgePaths vs Midtown geometry | `../.venv/bin/python measure_ledgepaths.py midtown/<i>of4` for i = 0..3 (about 17 min each, in parallel), then `measure_ledgepaths.py merge midtown 4` | `midtown_ledgepaths{.npz,_tiles.json}` |
+| Roof-edge perch placement | `../.venv/bin/python ledge_inset.py tile_l24 tile_i22 tile_k21 tile_j28 tile_h23 tile_l26` | `midtown_ledge_inset.json` |
+| LedgePaths summary numbers | `../.venv/bin/python analyze_ledgepaths.py` | `ledgepaths_summary.json` |
+| Record encoder round trip | `volumes/.venv/bin/python volumes/lpformat.py check [tile ...]` (from the repo root) | stdout |
 
 ## Tools and why
 
@@ -149,9 +159,8 @@ facets come from tessellation; boxes and triangles are used.
 
 ### `data/gta/features/candidates.npz` (launch / perch / corner candidates, format-neutral)
 
-Written by `candidates.py` from the same building tiers as the v1 volumes. Waiting on the point-launch workstream
-for the format the targeting reads: MSM2 keeps perch and zip-launch markup in the baked `LedgePaths` asset (layout
-not decoded). Swing corners need **no markup**: `SwingCornerMarkup` has one property, `AllowBoostCornering`
+Written by `candidates.py` from the same building tiers as the v1 volumes; `gen_ledgepaths.py` turns them into
+MSM2 ledge-path records (below). Swing corners need **no markup**: `SwingCornerMarkup` has one property, `AllowBoostCornering`
 (default 1 when absent), and targeting is a 5-ray fan against collision (`docs/re/abilities/swing-corner.md`). So
 nothing is generated for corner markup; the corners below are for perch/launch use and for checking coverage.
 
@@ -196,9 +205,11 @@ Generators:
 
 - **facade_panel** (flags 2): one 0.4 m panel per run, outer face on the wall, local +Z outward, bottom 1 m below
   the run's local street (setback tiers included), top at the tier roof, split evenly above 60 m. Tiers under 6 m
-  above their street are skipped.
-- **tier_box** (flags 0): a tier filling >= 85% of its min rotated rectangle, at most 55 x 28 m: one box from the
-  street to the roof instead of panels.
+  above their street are skipped. A rooftop stage (a tier standing on a roof, at most 37 m above it, not boxed:
+  ridges, crowns, penthouses with irregular footprints) starts 1 m below that roof instead of the street.
+- **tier_box** (flags 0): a tier filling >= 85% of its min rotated rectangle (towers standing inside a podium count
+  as filled footprint), at most 55 x 28 m, not a rooftop stage: one box from the street to the roof instead of
+  panels.
 - **roof_box** (flags 0): a tier standing on a roof (>= 80% of its boundary, roof >= 4 m above street), long side
   <= 41 m, 2-37 m above that roof, rectangle fill >= 0.7: box from the roof to its top. Lower roof clutter is skipped;
   larger upper stages fall through to the panel / tier_box rules.
@@ -274,6 +285,52 @@ returns 64 volumes on average and exceeds 128 in 0.7% of random positions near v
 Axis mapping. GTA is z-up, MSM2 is y-up. Both are treated as right-handed, and the proper rotation
 `(x, y, z)_gta -> (x, z, -y)_msm2` maps GTA world into MSM2 world. MSM2's handedness is inferred from its data,
 not confirmed in code.
+
+### `data/gta/ledgepaths/` (LS ledge paths, MSM2 LedgePaths records)
+
+Written by `gen_ledgepaths.py` from `candidates.npz`; rules and MSM2 numbers in `MSM2_LEDGEPATHS.md` section 6.
+
+- `gta_ledgepaths.dat1`: an MSM2 LedgePaths asset body (DAT1 type `0xD8CC8FD1`, sections count `0x752C4A43` and
+  entries `0x5804E6D5`), records in MSM2 space, encoded by `lpformat.py` (linear curves). It decodes with the same
+  decoder used on the game's tiles (`msm2/ledgepaths.py`).
+- `gta_ledgepaths.npz`: `label`/`label_names` (roof_edge, pole_perch, light_perch), `npts`, `start`, `looping`,
+  `length`, `drop` (candidate roof minus street), `points_gta`, `points_msm2`.
+- `gta_ledgepaths.tslp`: runtime file for the plugin; `gta_ledgepaths_stats.json`.
+
+Kinds: `roof_edge` = PerchType 3, flags 0xed (one path per roof-edge chain, snapped onto the measured edge, points
+at corners, loops around closed rings); `light_perch` = PerchType 1, flags 0x140048, 0.44 m on street-light and
+signal tops; `pole_perch` = PerchType 4, flags 0x410004c, 0.2 m on other pole tops.
+
+`.tslp` layout (little endian, offsets from the file start; C view `runtime/tslp.h`):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | char[8] | magic `TSLP\0\0\0\1` |
+| 8 | u32 | version = 1 |
+| 12 | u32 | path_record_size = 56 |
+| 16 | u32 | path_count |
+| 20 | u32 | point_count |
+| 24, 28 | u32 | grid_nx, grid_nz |
+| 32 | u32 | grid_item_count |
+| 36 | f32[12] | `gta_to_msm2` `[R | t]` (as `.tsvol`) |
+| 84, 88, 92 | f32 | grid_origin_x, grid_origin_z, grid_cell (32 m) |
+| 96 | u32 | paths_offset (128) |
+| 100 | u32 | points_offset |
+| 104 | u32 | cell_start_offset (`grid_nx * grid_nz + 1` u32 prefix sums) |
+| 108 | u32 | cell_items_offset (u32 path indices) |
+| 112, 116 | u32 | dat1_offset, dat1_size: the MSM2 asset body above, same path order |
+| 120 | u32[2] | reserved |
+
+Path record (56 bytes): u64 actor_id (entry +0x40), u64 flags (LedgePath component +0x78), u32 first_point,
+u32 point_count, u16 material (+0x82), u8 flags2 (+0x86 without the 0x80 the loader ORs in), u8 perch_type (+0x87),
+u8 looping, u8 label, u16 0, f32[3] center (XZ bounding-circle centre, y = mean point height), f32 radius (XZ
+bounding circle), f32 length, u32 0. Point (24 bytes): f32[3] position (MSM2 world), f32[3] up.
+
+`tslp::View::query(x, z, radius, seen, fn)` returns every path whose XZ circle lies within `radius` of (x, z), in
+index order (same grid scheme as `.tsvol`); `View::closest(i, q)` gives the closest point, segment tangent and
+distance on path i. `runtime/tslp_check.cpp` walks the embedded DAT1 with the MSM2 entry size rule and compares
+every header and point with the path records, checks 20,000 grid queries against brute force and `closest`
+against dense sampling.
 
 ### `data/gta/volumes/gta_swing_volumes_v0.npz`
 

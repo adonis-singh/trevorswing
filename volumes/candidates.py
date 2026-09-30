@@ -1,10 +1,9 @@
 """Format-neutral launch / perch / corner candidates for downtown Los Santos, from the same building tiers as the v1
 volumes (tiers.py) plus the pole list (features.py).
 
-MSM2 keeps its perch and zip-launch markup in the baked LedgePaths asset (building-edge ledge paths, perch points,
-zip-launch ledges; assets/ATTACH_DATA.md, layout not decoded) and needs no corner markup (SwingCornerMarkup only
-switches off the corner boost, docs/re/abilities/swing-corner.md). Until the point-launch workstream documents what
-the targeting reads, this writes the three candidate kinds such data would be made from:
+MSM2 keeps its perch and zip-launch markup in the baked LedgePaths asset (volumes/MSM2_LEDGEPATHS.md) and needs no
+corner markup (SwingCornerMarkup only switches off the corner boost, docs/re/abilities/swing-corner.md). This writes
+the three candidate kinds gen_ledgepaths.py turns into LedgePaths records:
 
   ledges   roof-edge segments: every facade run of a wrapped tier (tier roof >= MIN_DROP above its street), at the
            roof height, outward normal, chained per outline ring where consecutive runs meet with similar heights.

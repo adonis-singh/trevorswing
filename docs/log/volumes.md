@@ -5,34 +5,23 @@ Owner: GTA collision / attach-volume workstream. Code in `volumes/` (see `volume
 
 ## Handoff
 
-Updated 2026-09-30 22:30. No locks held. Running (detached, started by this workstream):
-`measure_ledgepaths.py midtown/{0..3}of4` (logs `/tmp/mlp_*.log`), then `merge midtown 4`.
+Updated 2026-09-30 23:40. No locks held, nothing running.
 
-Current task (session 2): decode MSM2 LedgePaths, generate LS ledge paths, v1 fixes.
-- Done: LedgePaths layout decoded (entry header, curve blob, flag bits, CustomPointLaunch block), decoder
-  `volumes/msm2/ledgepaths.py` (all 1,797 tiles, 670,159 paths -> `data/msm2/ledgepaths/ledgepaths.npz`),
-  encoder + DAT1 writer `volumes/lpformat.py` (`check` re-encodes MSM2 linear paths: 2,755/2,755 match, floats
-  within 2e-6), Midtown geometry measurement `volumes/msm2/measure_ledgepaths.py`.
-- v1 fixes coded, not yet regenerated/compared: rooftop stages (tier on a roof, <= 37 m above it, not boxed) get
-  panels from the roof instead of the street (the stray interior panels at GTA (0, -690) were a 7 m ridge on a
-  249 m tower); podium fill counts enclosed tower holes (more street boxes); `compare_stats.py` adds panels vs
-  local street (same probe as MSM2's measure_panels).
-- Next: merge Midtown measurement, write `volumes/MSM2_LEDGEPATHS.md`; `volumes/gen_ledgepaths.py` (candidates ->
-  MSM2 records + `.tslp` runtime + C++ check); regenerate v1 + compare; renders; README; log entry.
-
-- Works: v1 volumes (`volumes/gen_volumes_v1.py` on `volumes/tiers.py`), 10,547 volumes, calibrated per
-  `volumes/MSM2_CONVENTIONS.md`; runtime file `.tsvol` with Python writer/validator (`runtime.py`) and C++ reader
-  and query (`runtime/tsvol.h`, checked by `runtime/tsvol_check.cpp`); format-neutral launch/corner candidates
-  (`candidates.py`); MSM2 vs GTA table (`compare_v1_stats.md`); evidence renders listed in the 2026-09-30 v1 entry.
-  `volumes/run.sh` runs the whole pipeline.
-- Half done / waiting: launch-point and perch data. No `docs/re/pointlaunch.md` yet; MSM2 keeps perch and zip-launch
-  markup in the baked `LedgePaths` asset (layout not decoded). When the port-launch workstream documents what the
-  targeting reads, convert `data/gta/features/candidates.npz` (ledge chains, roof corners, pole tops) into it.
-  Corner markup needs nothing (docs/re/abilities/swing-corner.md).
-- Next steps: (1) if attach-points.md gains the registry order or a height filter, match it in `tsvol::View::query`;
-  (2) panels on sloped / stepped roofs produce some interior setback panels (e.g. around GTA (-30, -720)), which
-  could be filtered by requiring the outside to be lower for the full run; (3) once the harness can run
-  `IS_IPL_ACTIVE`, align `default_mask()` with the story-mode IPL state and regenerate.
+Current task (session 2): decode MSM2 LedgePaths, generate LS ledge paths, v1 fixes. All three done; see the
+2026-09-30 LedgePaths entry below.
+- Works: LedgePaths decoder `volumes/msm2/ledgepaths.py` (all 1,797 tiles, 670,159 paths), encoder
+  `volumes/lpformat.py` (round trip 2,755/2,755), format and statistics `volumes/MSM2_LEDGEPATHS.md`; LS generator
+  `volumes/gen_ledgepaths.py` (8,732 paths: roof_edge 4,291, pole_perch 2,548, light_perch 1,893) writing an MSM2
+  LedgePaths body and the `.tslp` runtime file (C++ view `volumes/runtime/tslp.h`, check `tslp_check.cpp`);
+  `compare_ledgepaths.md`; v1 volumes with rooftop stages and podium fill (10,231 volumes); `.tsvol` runtime;
+  `volumes/run.sh` runs everything (about 7 min). Commands and formats in `volumes/README.md`.
+- Open: LS roof edges sit 0.49 m above support at p75 (MSM2 0.01), mostly curved or sloped roofs the 4 m resample
+  cannot follow; point perches 13 vs 78 per tile (MSM2 puts them on rooftop HVAC and umbrellas; LS roof props are
+  not in the candidates); no railings (PerchType 2), parkour ledges or CustomPointLaunch records generated; enum
+  names of PerchType / InteractType not found in the exe (named from usage).
+- Next steps: (1) when the plugin consumes `.tslp`, check which kinds the port's targeting actually queries and
+  drop the rest; (2) rooftop prop perches from roof-top ydr props (extract already has them) to raise point-perch
+  density; (3) follow curved roofs with a finer resample where the fine snap leaves support > 0.3 m.
 
 ## 2026-09-30
 
@@ -165,3 +154,34 @@ Current task (session 2): decode MSM2 LedgePaths, generate LS ledge paths, v1 fi
 - Open: few street boxes in GTA (20 vs 1,797 per sample) because downtown LS buildings are irregular and fail the
   rectangle test, coverage is still comparable; interior setback panels on sloped/stepped roofs; handedness of
   MSM2 space inferred from data only; MSM2 registry order for the 128 cap unknown; launch/perch format pending.
+
+## 2026-09-30 LedgePaths decoded, LS ledge paths + .tslp, v1 fixes
+- Format (`volumes/MSM2_LEDGEPATHS.md`, loader and packer RVAs there): DAT1 type 0xD8CC8FD1, count section
+  0x752C4A43, entry section 0x5804E6D5. Each entry is a mat4, actor id, link, u64 flags (LedgePath +0x78), u16
+  material, u8 flags2, u8 PerchType, 4 padding bytes, then a curve blob (AABB, point/up/coef/length/sample arrays,
+  loop, curve type), then an optional 0x78-byte CustomPointLaunch block (bit 25) and a 4-byte targeting helper
+  (bit 24). Decoder walks all 1,797 tiles to their section end: 670,159 paths, 4,156 km, 1,345 tiles non-empty,
+  47,580 CustomPointLaunch records. `lpformat.py check`: 2,755/2,755 linear Midtown paths re-encode (325 exact,
+  rest within 2e-6; bytes E+0x5c are per-tile padding).
+- Kinds measured against Midtown geometry (`measure_ledgepaths.py`, 101 tiles; `analyze_ledgepaths.py`): roof edges
+  are PerchType 3 flags 0xed (55 per tile, 14.9 m p50, support 0.00 m, 0.1 m inside the edge, 66% over a >= 6 m
+  drop); point perches PerchType 4 (78 per tile, 0.2 m, rooftop HVAC and umbrellas); street-light tops PerchType 1
+  flags 0x140048 (8 per tile, 0.44 m, 5.31 m above the street); railings PerchType 2; parkour ledges InteractType
+  2 (369 per tile); CustomPointLaunch on fire escapes (928 in Midtown).
+- LS generation (`gen_ledgepaths.py`): 8,732 paths, 29,344 points; `validate` decodes the DAT1 with the MSM2 decoder
+  (max diff 0.00012 m). `runtime/tslp_check.cpp`: "ok: 8732 paths, 29344 points, DAT1 4725648 bytes walks to its end
+  and matches, grid 58x52 ..., closest point within 0.0000 m".
+- MSM2 vs LS (`volumes/compare_ledgepaths.md`): roof-edge cell coverage 0.55 vs 0.53; path length p50 14.9 vs
+  12.2 m; points p50 3 vs 3; support p75 0.01 vs 0.49 m (coarse snap alone 1.25 m, unsnapped 3.41 m); open sky 0.78
+  vs 0.88; loops 0.22 vs 0.09; light perches 8 vs 10 per tile; point perches 78 vs 13 per tile.
+- v1 fixes: rooftop stages get panels from their roof (218 tiers; ridge panels at GTA (0, -690) now span 241-249 m
+  instead of 30-249 m, `data/gta/renders/v1b_setback_check.png`); podium fill (urban street boxes 179 -> 196);
+  `compare_stats.py` measures panels against the local street: reach 0.929 MSM2 vs 0.925 urban / 0.882 high-rise
+  (tile street 0.825 vs 0.589 / 0.557). Totals 10,231 volumes (panels 5,736, tier_box 345, roof_box 569).
+- Renders (reviewed): `data/gta/renders/ledgepaths_l24_mazebank.png`, `ledgepaths_l24_fib.png`,
+  `ledgepaths_fib_close.png` (MSM2 tile_l24 beside the GTA area, LS roof edges red, pole perches cyan, light
+  perches purple).
+- Files: `volumes/msm2/{ledgepaths,measure_ledgepaths,ledge_inset,analyze_ledgepaths}.py`, `volumes/lpformat.py`,
+  `volumes/gen_ledgepaths.py`, `volumes/runtime/{tslp.h,tslp_check.cpp}`, `volumes/{render,compare}_ledgepaths.py`,
+  `volumes/compare_ledgepaths.md`, `volumes/MSM2_LEDGEPATHS.md`, `volumes/{tiers,gen_volumes_v1,compare_stats,
+  candidates}.py`, `volumes/{compare_v1_stats,MSM2_CONVENTIONS,README}.md`, `volumes/run.sh`.

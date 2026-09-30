@@ -37,9 +37,13 @@ behaves like flags 2. v1 emits only 0, 1, 2 and 16.
 | neighbouring panels, same bottom / same top | 89.7% / 5.2% | same street bottom per tier; tops per run |
 | facade coverage by height band 0-10 / 10-30 / 30-60 / 60-120 / 120+ m | 0.25 / 0.62 / 0.71 / 0.72 / 0.63 | (outcome) |
 
-GTA v1 (high-rise tiles): width p50 7.5 m (p95 32), panel height p50 65 m, bottom minus tile street p50 -0.53 m,
-68% reach the tile street (the remainder mostly sits on sloped tiles whose local street is above the tile p10),
-facade coverage street faces 0.51 / setback faces 0.65 (MSM2 0.45 / 0.68), by band 0.41 / 0.61 / 0.73 / 0.80 / 0.58.
+GTA v1 (high-rise tiles, after the rooftop-stage fix): width p50 7.4 m (p95 33), panel height p50 28 m, 56% reach the
+tile street but 88% reach their local street (MSM2 93%; urban tiles 92.5%). The local street is measured the same way on
+both sides: the first surface below a point 4 m out from the panel face and 3 m above its bottom. The tile street
+misreads sloped LS tiles and rooftop stages. Facade coverage: street faces 0.51, setback faces 0.61 (MSM2 0.45 / 0.68).
+Rooftop stages (a tier standing on a roof, at most 37 m above it, not boxed) start their panels 1 m below that roof
+instead of the street; before this fix, a 7 m ridge on a 249 m tower at GTA (0, -690) produced panels that cut
+through the whole tower (218 tiers affected).
 
 ## s2 Boxes (flags 0)
 
@@ -56,9 +60,11 @@ MSM2 Midtown has 4,348 flags-0 volumes: 1,260 are point-like (<= 2.5 m, see s3),
 | contents of boxes | HVAC 1,475, building kit 692, roof access 296, water tower 122, sign 169 | rooftop structures -> roof_box |
 | boxes stacked on another box | 356 | upper tiers of stepped towers get their own panels/box down to the street |
 
-Why v1 has far fewer street boxes (GTA high-rise 20 street / 61 elevated vs 1,797 / 1,291): most Midtown boxes wrap
-rectangular kit-built blocks. Downtown LS buildings are irregular (curved Maze Bank, chamfered FIB, podiums), so few
-tiers pass the rectangle test and they get panels instead; coverage is similar (above).
+Why v1 has far fewer street boxes (GTA high-rise 23 street / 65 elevated, urban 196 / 571, vs 1,797 / 1,291): most
+Midtown boxes wrap rectangular kit-built blocks. Downtown LS buildings are irregular (curved Maze Bank, chamfered FIB),
+so few tiers pass the rectangle test, and they get panels instead; coverage is similar (above). Podium fill now counts
+towers standing inside the podium as filled footprint. That raised street boxes from 179 to 196 (urban); most LS
+podiums are larger than MSM2's 55 x 28 m street-box range.
 
 ## s3 Point volumes: trees, lights, antennas, flags
 
