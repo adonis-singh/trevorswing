@@ -1,0 +1,110 @@
+# Render verification
+
+How the engine renderer is compared with GTA V Enhanced, which metrics are used, what tolerances count as a pass,
+and which parts of GTA's rendering are reproduced.
+
+## Oracle workflow
+
+1. The gta workstream captures oracle shots in the game (`gta/harness/oracle_shots.py`): every camera in
+   `engine/tools/cameras.txt` at times 0800, 1300, 1930 and 2300 in weathers EXTRASUNNY, OVERCAST and RAIN.
+   The world is frozen (clock paused, no ambient peds or vehicles, no wind, player hidden), HUD and radar are
+   hidden, and the scripted camera is set exactly. Output: `data/gta/oracle_shots/<camera>/<HHMM>_<WEATHER>.png`
+   (1920x1080) and `oracle_shots.json`, which records the camera the game reports it rendered
+   (GET_FINAL_RENDERED_CAM_COORD / ROT / FOV) and the clock and weather read back per shot.
+2. `volumes/.venv/bin/python engine/tools/oracle.py` converts the rendered cameras to
+   `data/engine/oracle/cameras.txt`, renders every shot with `tse_render_views` into
+   `data/engine/oracle/renders/<camera>/<HHMM>_<WEATHER>.png`, and runs `render_diff.py batch` into
+   `data/engine/oracle/diff/` (`summary.md`, `summary.json`, one panel and one JSON per shot).
+3. The panel per shot shows reference | engine on top and |difference| x4 (max channel, per-tile MAE printed) |
+   1-SSIM below.
+
+Game settings of the capture (from the prefix's `settings.xml`, read only): 1920x1080, TAA (AAType 2, sharpen 1.0),
+anisotropic filtering 4x, shadow quality High with soft shadows level 2, SSAO type 2, depth of field on, motion
+blur 1.0 (no effect with a still camera), all ray-traced features off.
+
+## Metrics (engine/tools/render_diff.py)
+
+All metrics are computed on 8-bit sRGB images scaled to [0, 1], over the pixels not excluded by the mask.
+
+| Metric | Definition | What it detects |
+|---|---|---|
+| psnr | 10 log10(1 / MSE) over RGB | overall error, dominated by large differences |
+| ssim | mean SSIM of luma (Rec. 709 Y of the sRGB values), Gaussian window sigma 1.5, K1 0.01, K2 0.03 | local structure and contrast |
+| mae | mean absolute error over RGB | average error |
+| p95 | 95th percentile of the per-pixel max-channel error | the error of the worst 5 % of pixels |
+| lum_bias | mean(engine Y - reference Y) | exposure / brightness offset (signed) |
+| grad_corr | correlation of Sobel gradient magnitudes of Y | geometry and texture alignment, insensitive to global lighting |
+| tiles | mae and ssim on an 8 x 6 grid | where the error is |
+
+Masks: rectangles in reference pixels can be excluded per shot (`exclude` in the manifest). The oracle shots hide
+the HUD, so no rectangle is excluded by default.
+
+## Tolerances
+
+The engine cannot match GTA bit for bit: GTA's frame has temporal antialiasing with jitter and history,
+depth of field, bloom, SSAO, dithering and animated clouds, and the scene contains things the engine does not draw
+(see the lists below). Tolerances are therefore statistical, per shot, in two tiers.
+
+**Noise floor.** A shot captured twice by the game differs by TAA jitter, dithering and cloud motion. The floor
+for a camera is the metric between two game captures of the same shot (`oracle_shots.py` run twice; the diff
+tool's `pair` command on the two captures). Until repeated captures exist, the floor is taken as PSNR 40 dB,
+SSIM 0.98.
+
+**Tier 1, geometry and textures (required for every shot):**
+
+| Metric | Tolerance |
+|---|---|
+| grad_corr | >= 0.60 |
+| tiles with ssim >= 0.4 | >= 80 % |
+
+This tier checks that the same objects, LODs and textures are drawn in the same places. It is independent of the
+lighting model.
+
+**Tier 2, lighting (per shot, for the reproduced lighting features):**
+
+| Metric | Tolerance |
+|---|---|
+| lum_bias | within +-0.03 |
+| ssim | >= 0.70 |
+| psnr | >= 22 dB |
+| p95 | <= 0.25 |
+
+A shot passes tier 2 when all four hold. A failure is attributed to a feature by the per-tile error map (for
+example, tiles over water or sky) and recorded in `docs/log/engine-world.md` with the shot name.
+
+These numbers are the targets set before any oracle comparison. They are revised only with evidence (the noise
+floor from repeated captures, or a measured contribution of a not-reproduced feature from a shot where the feature
+is absent), and every revision is logged with the reason.
+
+## Reproduced
+
+Ported from the game's shader bytecode (fxdb `sga_win32_60_final.awc`, decompiled to GLSL with dxil-spirv and
+spirv-cross; see `engine/tools/shaders/`). File and container numbers refer to `data/engine/shaders_glsl/`.
+
+| Stage | GTA program | Engine | Status |
+|---|---|---|---|
+| G-buffer, most world effects | PS_DeferredTextured* (03727 default, 04580 normal_spec, 03969 normal, 05315 spec, 06580 decal, 05766 emissive, 05995 emissivenight, 05240 cutout) and VS_TransformD | gbuffer.vert / gbuffer.frag | albedo, bump normal, specular intensity / exponent / fresnel, tint palette, vertex ambient occlusion with distance fade, emissive, decal alpha, alpha clip |
+| Directional light and ambient | PS_directional_standard (09872) | lighting.frag | specular remap, fresnel, normalised Blinn-Phong, natural and exterior artificial ambient, directional ambient, emissive, 4-tap shadow average |
+| Fog | PS_DepthEffects (09504) | fog.frag | distance fog with height falloff, sun / moon / east / near colours, haze |
+| Exposure | PS_Lum* chain (09443-09447), PS_CalculateExposure (09551) | exposure.comp | mean luminance and exposure curve, adapted state |
+| Tonemap and grading | PS_Composite (09453) with VS_PassthroughComposite (02784) | tonemap.frag | filmic curve blended bright / dark by exposure, vignette, desaturation, colour shift / correction, gamma |
+
+The mapping from timecycle to these constants is in `engine/src/core/lighting.cpp`; parts not yet read from the
+game code are marked `inferred` there and are replaced from `docs/engine/LIGHTING_CONSTANTS.md`.
+
+## Not reproduced
+
+| Feature | Effect on the diff |
+|---|---|
+| Sun shadows (cascades, screen-space contact shadows) | in progress; shadowed areas are lit |
+| Sky dome, clouds, sun and moon discs, stars | sky is a flat fog colour |
+| Terrain layer blending (terrain_cb_*), trees and foliage programs, normal_diffspec* | drawn with the generic G-buffer path using their first layer / diffuse |
+| Water surface | not drawn |
+| Reflections (paraboloid reflection map, water reflection) | black reflection term |
+| SSAO | ambient occlusion 1 |
+| Local lights (street lamps, lamp lights at night), coronas | only emissive surfaces glow |
+| Transparent objects (alpha bucket) | blended into the G-buffer instead of forward lit |
+| Wetness (rain), puddles, rain particles | dry surfaces |
+| Bloom, depth of field, lens effects, dithering, TAA | none; the engine renders at 2x supersampling |
+| Interiors (MLOs), peds, vehicles, particles, grass | not imported (oracle shots have no ambient peds or vehicles) |
+| Parallax, detail maps, tessellation | flat surfaces |

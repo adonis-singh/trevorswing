@@ -2,40 +2,54 @@
 
 ## Handoff
 
-- **State (2026-09-30):** Phase 2 part 1 (World) is imported and verified for downtown, and the first renderer
-  works. Architecture: `docs/engine/ARCHITECTURE.md`; cache format: `docs/engine/CACHE_FORMAT.md`.
-  - Importer: `engine/importer`, .NET 10 + CodeWalker.Core, the same pinned checkout as `volumes/`.
-  - Cache: `data/engine/cache/*.tsc`, 8.1 GB.
-  - C++ runtime: `engine/src/core` (cache, world view, LOD tree, collision instancing).
-  - Headless Vulkan renderer: `engine/src/render`.
-- **Verified:**
-  - `tse_verify`: 0 problems.
-  - Collision against Phase 1: 6,712/6,712 records, 0 count mismatches, 0 geometry mismatches over 1.88 M triangles.
-  - 292 import failures, each explained below.
-- **Renders:** `data/engine/renders/<camera>.png`; side by side with the references in
-  `data/engine/renders/side_by_side/<camera>.png` (11 cameras from `engine/tools/cameras.txt`).
-- **Rebuild everything:**
-  ```
-  engine/importer/build.sh
-  dotnet data/engine/bin/tsimport/tsimport.dll ~/Games/GTAV data/engine/cache -1100 700 -1500 100   # ~100 s
-  cmake -S . -B build/engine-dev -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang && cmake --build build/engine-dev
-  build/engine-dev/engine/tse_verify data/engine/cache
-  build/engine-dev/engine/tse_collision_dump data/engine/cache data/engine/verify && volumes/.venv/bin/python engine/tools/verify_collision.py
-  python3 engine/tools/ipl_active.py          # data/gta/ipl_state.json -> data/engine/ipl_active.txt
-  build/engine-dev/engine/tse_render_views data/engine/cache data/engine/ipl_active.txt engine/tools/cameras.txt data/engine/renders
-  volumes/.venv/bin/python engine/tools/side_by_side.py
-  ```
-- **Next:**
-  1. GTA's lighting and timecycle in the renderer (Phase 2 part 2), with per-pixel diffs against new plugin
-     screenshots at logged cameras, times and weathers.
-  2. A collision query module (BVH, ray and shape tests), checked against GTA shape-test results recorded by
-     the plugin.
-  3. Move the traversal host from `gta/plugin/src/msm2host` into the engine.
-  4. Streaming by cells, and MLO interiors.
-- **For the lead:** in `build/engine-dev`, 23 of 24 port differential tests fail. The cause is test data, not
-  the engine: `tests/testset.txt` lists `swing_from_midtown_save`, which has none of the hooks the tests need
-  ("no mover_turn hook in this session"), and no test links engine code. `engine/` is added in the top-level
-  `CMakeLists.txt` only when not cross-compiling.
+- **State (2026-09-30 22:15):** Phase 2 part 2 (renderer) in progress. The renderer is now deferred and ports
+  GTA's G-buffer, directional light + ambient, fog, exposure and tonemap shaders from the game's shader bytecode,
+  driven by the imported timecycle (time of day, weather). Geometry and textures stream per drawable LOD and
+  texture with LRU eviction. Verification plan and tolerances: `docs/engine/RENDER_VERIFICATION.md`.
+  - Shader extraction: `engine/tools/shaders/split_fxdb.py` + `decompile.py` (dxil-spirv, spirv-cross) ->
+    `data/engine/shaders_glsl/<container>_<name>.glsl` (game content, not committed); `effects.py` maps effects
+    to programs (`data/engine/shader_effects.tsv`).
+  - Timecycle -> constants: `engine/src/core/lighting.cpp`. Parts marked `inferred` wait for
+    `docs/engine/LIGHTING_CONSTANTS.md` (RE subagent). Cascade shadows wait for `docs/engine/SHADOWS.md`
+    (second RE subagent).
+  - Build the engine alone (the top-level configure currently fails on the untracked `port/anim/`):
+    `cmake -S build/engine-only-src -B build/engine-only -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang`
+    where `build/engine-only-src/CMakeLists.txt` is a 6-line wrapper (project + compile options +
+    `add_subdirectory(../../engine engine)`), then `cmake --build build/engine-only`.
+- **Verified:** Phase 1 items unchanged (tse_verify 0 problems; collision 6,712/6,712 records). Renderer runs
+  under the Vulkan validation layer with no messages. All 11 cameras x 2 times: peak RSS 884 MiB, GPU resident
+  0.39 GiB (cache 8.1 GB).
+- **Oracle:** not captured yet (`data/gta/oracle_shots/` absent). When it lands:
+  `volumes/.venv/bin/python engine/tools/oracle.py` renders and diffs every shot.
+- **Renders:** `build/engine-only/engine/tse_render_views data/engine/cache data/engine/ipl_active.txt
+  engine/tools/cameras.txt <out> 1300_EXTRASUNNY,2300_EXTRASUNNY` -> `<out>/<camera>/<HHMM>_<WEATHER>.png`.
+- **Next:** cascade shadows (shadow map pass + resolve into GBuffer2.a), sky dome, terrain and tree programs,
+  lamp lights, water, oracle diffs, then the traversal host (links msm2port unchanged).
+- **Rebuild the cache:** `engine/importer/build.sh`, then
+  `dotnet data/engine/bin/tsimport/tsimport.dll ~/Games/GTAV data/engine/cache -1100 700 -1500 100` (~100 s);
+  `python3 engine/tools/ipl_active.py` for `data/engine/ipl_active.txt`.
+
+## 2026-09-30 22:15 — Deferred renderer from GTA's shaders, timecycle, streaming
+
+- Shaders: `sga_win32_60_final.awc` holds 12,405 DXIL containers (VS 0-3706, PS to ~11300, then DS, HS, CS)
+  and an effect table (per effect: VS / PS / CS index lists). Files are named by container index because names
+  repeat. 12,405 decompiled, 285 without cbuffer member names. The first `PS_Deferred*` of an effect is taken as
+  its deferred program (inferred from names; downtown's top effects checked by hand).
+- Ported (see RENDER_VERIFICATION.md): G-buffer layout and packing, PS_directional_standard, PS_DepthEffects fog,
+  the luminance chain and PS_CalculateExposure, PS_Composite. Validation layer clean.
+- Timecycle sampler: weather blend, then keyframe blend, then region blend (order from the RE subagent's reading
+  of fn cf4a00). First renders at 07:00 / 13:00 / 18:00 / 22:00 show the exposure following the time of day
+  (EV -2.35 at noon, +1.77 at 22:00) and emissive windows at night.
+- Streaming (`engine/src/render/streamer.cpp`): per drawable LOD geometry in 2 GiB / 512 MiB vertex / index pools
+  (first-fit ranges), one allocation per texture (6 GiB budget), bindless slots with update-after-bind, LRU
+  eviction of entries not used by the current frame, host pages released with madvise after upload.
+  11 cameras x 2 conditions: peak RSS 884 MiB, GPU 0.39 GiB, 0 evictions.
+- Frustum culling by archetype bounding sphere.
+- First comparison with a Phase 1 GTA screenshot (gta_raycast_overview, time and weather unknown, engine at 13:00
+  EXTRASUNNY): PSNR 12.6 dB, SSIM 0.356, grad_corr 0.318. Geometry aligns; missing shadows, tree programs and
+  the provisional constants dominate.
+- The deletion of `engine/shaders/world.vert/.frag` was staged here and committed inside another workstream's
+  commit dddbd33.
 
 ## 2026-09-30 — World import, collision verification, first renderer
 
