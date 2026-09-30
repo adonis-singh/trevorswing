@@ -4,6 +4,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -391,13 +392,50 @@ struct SwingInputs {
   }
 };
 
+// FollowController_PivotVec 0xf7f790 inputs of one fc_f790 call: fc_f790_in, and for pivot modes 1 / 2 the
+// camera matrix (pv_cam2 / pv_cam1), component vectors (pv_comp) and the 0x3533c10 result (pv_xf; live when it
+// differs from its input pv_xf_in, else the port's own value is the same).
+struct PivotInputs {
+  const ts::Recording& rec;
+  Hook pin{rec, "fc_f790_in"}, cam2{rec, "pv_cam2"}, cam1{rec, "pv_cam1"}, comp{rec, "pv_comp"};
+  Hook xin{rec, "pv_xf_in"}, xf{rec, "pv_xf"};
+  bool present = rec.hook_by_name("pv_cam1") != nullptr;
+
+  // Fills g for the call (pre controller ctrl); returns the reason when it cannot run, else "".
+  std::string build(const ts::Call& c, const FollowController& ctrl, PivotGame& g) const {
+    g = PivotGame{};
+    const ts::Call* k = pin.in(rec, c);
+    g.q = load<Quat>(k->pre_dump("q"));
+    g.target = load<Vec3>(k->pre_dump("tgt"));
+    int32_t pm = ctrl.pivot_mode;
+    if (pm == 5) return "pivot mode 5";
+    if (pm != 1 && pm != 2) return "";
+    if (!present) return "pivot mode " + std::to_string(pm) + " without pivot hooks";
+    if (const ts::Call* m = (pm == 2 ? cam2 : cam1).in(rec, c)) g.cam = load<Mat4>(m->pre_dump("m"));
+    if (pm == 1) {
+      if (const ts::Call* p = comp.in(rec, c)) {
+        g.comp_pos = load<Vec3>(p->pre_dump("p"));
+        g.comp_a = load<Vec3>(p->pre_dump("a"));
+        g.comp_b = load<Vec3>(p->pre_dump("b"));
+      }
+      if (const ts::Call* x = xf.in(rec, c)) {
+        g.xform = load<Vec3>(x->pre_dump("r"));
+        Vec3 f = load<Vec3>(xin.in(rec, c)->pre_dump("f"));
+        g.xform_live = std::memcmp(&f, &g.xform, sizeof(Vec3)) != 0;
+      }
+    }
+    return "";
+  }
+};
+
 // FollowController::Update 0xf7ee30 inputs of one fc_update call: mode / override selection results
 // (fc_cd10 / fc_d710 after the call), fc_load / fc_pos / fc_b170 / fc_dc8 / cam_q1ac, SwingCam inputs, the
 // pivot inputs (fc_f790_in) and the blend queries.
 struct CtrlInputs {
   const ts::Recording& rec;
-  std::vector<ts::Call> q1 = calls_if(rec, "cam_q1a8"), q2 = calls_if(rec, "cam_q1ac"), pin = calls_if(rec, "fc_f790_in");
-  Nested n_q1 = nested(rec, q1), n_q2 = nested(rec, q2), n_pin = nested(rec, pin);
+  std::vector<ts::Call> q1 = calls_if(rec, "cam_q1a8"), q2 = calls_if(rec, "cam_q1ac");
+  Nested n_q1 = nested(rec, q1), n_q2 = nested(rec, q2);
+  PivotInputs piv{rec};
   Hook ld_h{rec, "fc_load"}, pos{rec, "fc_pos"}, cd{rec, "fc_cd10"}, b170{rec, "fc_b170"}, dc8{rec, "fc_dc8"};
   Hook d7{rec, "fc_d710"}, sc{rec, "swingcam"}, pv{rec, "fc_f790"}, bl{rec, "fc_blend"};
   Hook m1c{rec, "m1_comp"}, m1g{rec, "m1_cfg"};
@@ -442,7 +480,7 @@ struct CtrlInputs {
     const ts::Call* k = cd.in(rec, c);
     auto cdp = load<FollowController>(k->post_dump("ctrl"));
     g.sel = {(k->post_regs().rax & 0xff) != 0, cdp.cfg, cdp.h_28, cdp.mode, cdp.z_scale, cdp.height_add, cdp.eb0,
-             cdp.pos_on, cdp.eb9, cdp.ebb, cdp.ebd};
+             cdp.pos_on, cdp.eb9, cdp.ebb, cdp.ebd, cdp.blend_gain, cdp.blend_damp, cdp.blend_speed};
     if (g.sel.changed) {
       g.b170 = load<CamBlock>(b170.in(rec, c)->pre_dump("b"));
       g.dc8_live = dc8.in(rec, c)->pre_regs().rax != 0;
@@ -480,9 +518,8 @@ struct CtrlInputs {
     g.swing_cfg = st == SwingInputs::State::Ok ? &sin.cfg : &no_cfg;
     g.swing = sin.g;
     g.swing_world = sin.w;
-    const ts::Call* pin_c = n_pin.inside(rec, *pv.in(rec, c));
-    g.pivot_q = load<Quat>(pin_c->pre_dump("q"));
-    g.pivot_target = load<Vec3>(pin_c->pre_dump("tgt"));
+    const ts::Call* pvc = pv.in(rec, c);
+    if (auto no = piv.build(*pvc, load<FollowController>(pvc->pre_dump("ctrl")), g.pivot); !no.empty()) return no;
     const ts::Call* b = bl.in(rec, c);
     auto q = blend_queries(*b, (b->pre_regs().r8 & 0xff) != 0);
     g.query_blend = q[0];

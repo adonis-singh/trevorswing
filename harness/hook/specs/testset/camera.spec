@@ -218,6 +218,21 @@ hook fc_f790 f7f790
 hook fc_f790_in f7f807
   pre  q rbp-0x10 16
   pre  tgt rsp+0x40 12
+# 0xf7f790 pivot modes 1 / 2: HeroCameraManager vf 0x120 matrix (mode 2 at f7f8ea, mode 1 at f7fb5b); mode 1:
+# component (rsi) +0x2d4 / +0x3c4 / +0x304 when pivot_from follows it, pivot_from before (pv_xf_in) and after
+# (pv_xf, rax) 0x3533c10.
+hook pv_cam2 f7f8ea
+  pre  m rbp-0x50 0x40
+hook pv_cam1 f7fb5b
+  pre  m rbp-0x50 0x40
+hook pv_comp f7fabb
+  pre  p rsi+0x2d4 12
+  pre  a rsi+0x3c4 12
+  pre  b rsi+0x304 12
+hook pv_xf_in f7fb22
+  pre  f rdi+0xe0c 12
+hook pv_xf f7fb3a
+  pre  r rax 12
 # 0xf7c1c0 after camera object vf 0x120: the matrix whose inverse rotates the pivot vector.
 hook fc_pivot_m f7c1fa
   pre  m rbp-0x29 0x40

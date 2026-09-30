@@ -36,15 +36,22 @@ int main(int argc, char** argv) {
     auto n_fov = camtest::nested(rec, fov), n_pm = camtest::nested(rec, pm);
     ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"}, cu{"ctrl_update"}, cbc{"ctrl_blockcfg"};
     camtest::CtrlInputs ci(rec);
-    auto pin = rec.calls("fc_f790_in");
-    auto n_pin = camtest::nested(rec, pin);
+    std::map<std::string, uint64_t> why_p;
     for (auto& c : rec.calls("fc_f790")) {
       auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));
       const ts::Regs& r = c.pre_regs();
-      const ts::Call* k = n_pin.inside(rec, c);
-      FollowController_PivotVec(ctrl, r.xmm_f(1), (r.r8 & 0xff) != 0, camtest::load<Quat>(k->pre_dump("q")),
-                                camtest::load<Vec3>(k->pre_dump("tgt")));
+      PivotGame pg;
+      if (auto no = ci.piv.build(c, ctrl, pg); !no.empty()) {
+        why_p[no]++;
+        continue;
+      }
+      FollowController_PivotVec(ctrl, r.xmm_f(1), (r.r8 & 0xff) != 0, pg);
       camtest::eq_words(cp, ctrl, camtest::load<FollowController>(c.post_dump("ctrl")), "ctrl", c.frame);
+    }
+    for (auto& [w, n] : why_p) {
+      std::printf("  pivot: %llu calls not ported (%s), counted as mismatches\n", (unsigned long long)n, w.c_str());
+      cp.checked += n;
+      cp.failed += n;
     }
     for (auto& c : rec.calls("fc_blend")) {
       auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));

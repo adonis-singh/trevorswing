@@ -89,17 +89,80 @@ void FollowController_Blend(FollowController& c, float dt, bool snap, bool query
   FollowController_OutBlend(c, dt, snap, query_out);
 }
 
-void FollowController_PivotVec(FollowController& c, float dt, bool snap, const Quat& q, const Vec3& target) {
-  if (c.pivot_mode != 0) {
-    std::fprintf(stderr, "FollowController_PivotVec: pivot mode %d (0xf7f85c) not ported\n", c.pivot_mode);
-    std::abort();
+namespace {
+
+// 0xf7e4b0(c, false) as called when the pivot blend of modes 1 / 2 is done: pivot mode 0 with its default
+// spring. It also sets pivot_vec (Norm(pivot) * camera matrix), which that caller overwrites at once.
+void PivotFinish(FollowController& c) {
+  c.pivot_mode = 0;
+  c.pivot_gain = F(0xbfb33333);
+  c.pivot_damp = F(0xc1f00000);
+  c.pivot_rate = F(0x42b40000);
+  c.pivot_reset = 0;
+}
+
+Mat3 Rot3(const Mat4& m) {
+  return Mat3{{Vec3{m.r[0].x, m.r[0].y, m.r[0].z}, Vec3{m.r[1].x, m.r[1].y, m.r[1].z},
+               Vec3{m.r[2].x, m.r[2].y, m.r[2].z}}};
+}
+
+}  // namespace
+
+void FollowController_PivotVec(FollowController& c, float dt, bool snap, const PivotGame& g) {
+  const float zero = 0.0f, one = F(0x3f800000);
+  const Vec3& t = g.target;
+  const int32_t pm = c.pivot_mode;
+  if (pm == 0) {
+    if (!snap && !c.pivot_reset) {
+      Vec3 v = Norm(Rotate(c.pivot_vec, g.q));
+      c.pivot_vec = RotToward(v, t, &c.pivot_vel, c.pivot_gain, c.pivot_damp, c.pivot_rate * F(0x3c8efa35), dt);
+    } else {
+      c.pivot_vel = zero;
+      c.pivot_vec = t;
+    }
+    c.pivot_reset = 0;
+    return;
   }
-  if (!snap && !c.pivot_reset) {
-    Vec3 v = Norm(Rotate(c.pivot_vec, q));
-    c.pivot_vec = RotToward(v, target, &c.pivot_vel, c.pivot_gain, c.pivot_damp, c.pivot_rate * F(0x3c8efa35), dt);
-  } else {
-    c.pivot_vel = 0.0f;
-    c.pivot_vec = target;
+  c.pivot_vel = zero;
+  if (pm == 1 || pm == 2) {
+    float w = SpringStep(c.pivot_w, one, &c.pivot_w_vel, c.pivot_gain, c.pivot_damp, c.pivot_rate, dt);
+    if (snap || w > F(0x3f7eb852)) {
+      c.pivot_w = one;
+      PivotFinish(c);
+      c.pivot_vec = t;
+    } else if (pm == 2) {
+      c.pivot_w = w;
+      const Mat3 inv = Inverse(Rot3(g.cam));
+      const float h = c.blend.v[1];
+      const Vec3 f = c.pivot_from;
+      float x = ((t.x * inv.r[0].x + t.y * inv.r[1].x) + t.z * inv.r[2].x) * h;
+      float y = ((t.x * inv.r[0].y + t.y * inv.r[1].y) + t.z * inv.r[2].y) * h;
+      float z = ((t.x * inv.r[0].z + t.y * inv.r[1].z) + t.z * inv.r[2].z) * h;
+      c.pivot_vec = Vec3{(x - f.x) * w + f.x, (y - f.y) * w + f.y, (z - f.z) * w + f.z};
+    } else {
+      c.pivot_w = w;
+      if (c.pivot_from_follow) {
+        const Vec3 &p = g.comp_pos, &a = g.comp_a, &b = g.comp_b;
+        Vec3& f = c.pivot_from;
+        f = Vec3{((p.x - a.x) - b.x) + f.x, ((p.y - a.y) - b.y) + f.y, ((p.z - a.z) - b.z) + f.z};
+      }
+      if (g.xform_live) c.pivot_from = g.xform;
+      const Mat3 inv = Inverse(Rot3(g.cam));
+      const Vec4 &P = g.cam.r[3], &r0 = g.cam.r[0];
+      const float h = c.blend.v[1], s = c.blend.v[2];
+      const Vec3 f = c.pivot_from;
+      float x = ((((h * t.x + P.x) + s * r0.x) - f.x) * w + f.x) - P.x;
+      float y = ((((h * t.y + P.y) + s * r0.y) - f.y) * w + f.y) - P.y;
+      float z = ((((h * t.z + P.z) + s * r0.z) - f.z) * w + f.z) - P.z;
+      c.pivot_vec = Vec3{(x * inv.r[0].x + y * inv.r[1].x) + z * inv.r[2].x,
+                         (x * inv.r[0].y + y * inv.r[1].y) + z * inv.r[2].y,
+                         (x * inv.r[0].z + y * inv.r[1].z) + z * inv.r[2].z};
+    }
+  } else if (pm == 5) {
+    std::fprintf(stderr, "FollowController_PivotVec: pivot mode 5 (0xf7fcb5) not ported\n");
+    std::abort();
+  } else if (pm == 3) {
+    c.pivot_vec = Rotate(c.pivot_vec, snap ? Quat{zero, zero, zero, one} : g.q);
   }
   c.pivot_reset = 0;
 }
@@ -270,6 +333,9 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   c.eb9 = s.eb9;
   c.ebb = s.ebb;
   c.ebd = s.ebd;
+  c.blend_gain = s.blend_gain;
+  c.blend_damp = s.blend_damp;
+  c.blend_speed = s.blend_speed;
   if (s.changed) {
     c.blend_w = c.inited ? zero : one;
     CamBlock& b = c.mode_blocks[0];
@@ -322,7 +388,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
     std::fprintf(stderr, "FollowController_Update: mode 0xf clock dt not ported\n");
     std::abort();
   }
-  FollowController_PivotVec(c, dt, c.snap && !c.no_pivot_snap, g.pivot_q, g.pivot_target);
+  FollowController_PivotVec(c, dt, c.snap && !c.no_pivot_snap, g.pivot);
   FollowController_Blend(c, dt, c.snap, g.query_blend, g.query_out);
   c.snap = 0;
   c.no_pivot_snap = 0;
