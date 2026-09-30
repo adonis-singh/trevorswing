@@ -13,6 +13,9 @@
   `msm2::attach::collider_update` on `d.collider` (+0x140), only the collision results are a service. End-to-end tests `swing_physics` and `swing_motion` (port vs recording) are at 0
   mismatches on every dev session with calls. The test set (`data/recordings/testset`) was recorded before
   the UpdateMotion hooks: `swing_motion` has 0 cases there until the harness re-record swaps in.
+- `swing_motion_variants`: original (oracle) vs port on recorded cases with mutated pre states (facing modes
+  1-4, hanging bit, animation stages 0-2, swing modes 1-3, loop-de-loop, stick turn); covers the branches the
+  recordings miss except the facing-mode-2 rest condition and the impact message.
 - Coverage: `swing_motion` prints a branch table. Not reached yet: swing mode 2, loop-de-loop (+0x674),
   facing modes 2/3, animation stage 2, impact, stick turn (+0x72c). Pads for them:
   `harness/pads/swing/make_pads.py` (hang, dive, walls); recordings queued via `record_dev.sh`
@@ -108,3 +111,15 @@
   calls `attach::collider_update`; `swing_motion` replays the collision results from the recorded collider
   and checks they are read exactly. 0 mismatches on all 10 dev sessions (e.g. hang1 596793 checks, peter1
   446106); `swing_physics` unchanged, `swing_shadow` on walls1 89461215 checks 0 mismatches.
+
+## 2026-09-30 23:30 — Variant test for unrecorded UpdateMotion branches
+
+- `tests/swing/port_motion_run.h`: replay world and per-case port comparison shared by `swing_motion` and
+  the new `swing_motion_variants` (`motion_variants.cpp`). Variants whose original run needs a service result
+  the recording lacks are counted as unusable (facing mode 1 needs a recorded face request: compared on the
+  223 frames recorded in facing mode 1).
+- Results, all 0 mismatches: motion-miles1 5065886 checks, miles2 4700180, miles3 3331110, peter1 6249109,
+  peter2 3421113, hang1 6702570, dive1 3783349, dive2 2139975, walls1 4147651 (39.5M total).
+- Hang recordings dev/port-swing-hang2 (two attempts) failed to leave the roof (pads jumped straight ahead;
+  Miles stood on the edge or perched on a wall). All swing pads now start like the test set pads (camera
+  turn, jump); re-recording hang2, dive3, walls2 (log data/scratch/rec9.log).

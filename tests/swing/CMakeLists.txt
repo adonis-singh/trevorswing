@@ -14,6 +14,10 @@ difftest(swing_motion port_motion.cpp)
 target_link_libraries(swing_motion PRIVATE swingoracle)
 target_include_directories(swing_motion PRIVATE ${PROJECT_SOURCE_DIR}/port/swing)
 
+difftest(swing_motion_variants motion_variants.cpp)
+target_link_libraries(swing_motion_variants PRIVATE swingoracle)
+target_include_directories(swing_motion_variants PRIVATE ${PROJECT_SOURCE_DIR}/port/swing)
+
 difftest(swing_motion_oracle oracle_motion.cpp)
 target_link_libraries(swing_motion_oracle PRIVATE swingoracle)
 
