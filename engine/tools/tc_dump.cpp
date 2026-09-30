@@ -75,6 +75,16 @@ int main(int argc, char** argv) {
         std::printf(",\"BrightTonemapParams1\":"), arr(L.BrightTonemapParams1, 4);
         std::printf(",\"DarkTonemapParams0\":"), arr(L.DarkTonemapParams0, 4);
         std::printf(",\"DarkTonemapParams1.xyz\":"), arr(L.DarkTonemapParams1, 3);
+        std::printf("},\"sky_system_locals\":{\"azimuthEastColor\":"), arr(L.azimuthEastColor, 3);
+        std::printf(",\"azimuthWestColor\":"), arr(L.azimuthWestColor, 3);
+        std::printf(",\"azimuthTransitionColor\":"), arr(L.azimuthTransitionColor, 3);
+        std::printf(",\"azimuthTransitionPosition\":"), num(L.azimuthTransitionColor[3]);
+        std::printf(",\"zenithColor\":"), arr(L.zenithColor, 3);
+        std::printf(",\"zenithTransitionColor\":"), arr(L.zenithTransitionColor, 3);
+        std::printf(",\"zenithConstants\":"), arr(L.zenithConstants, 4);
+        std::printf(",\"hdrIntensity\":"), num(L.hdrIntensity);
+        std::printf(",\"sunColorHdr\":"), arr(L.sunColorHdr, 3);
+        std::printf(",\"sunConstants\":"), arr(L.sunConstants, 4);
         std::printf("},\"timecycle\":{");
         for (size_t i = 0; i < tc.varCount(); i++) std::printf("%s\"%s\":", i ? "," : "", tc.varName(i).c_str()), num(f.kf[i]);
         std::printf("}}\n");

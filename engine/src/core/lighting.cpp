@@ -363,6 +363,26 @@ LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f
     float delta = ed == eb ? 1.0f : ed - eb;
     L.TonemapParams = {1.0f / delta, -eb / delta, 0.0f, 0.0f};
 
+    // section 10: fn_1c2cd60 (frame -> sky table), fn_b73f70 (zenithConstants, sunConstants), fn_b75d00 / fn_b78570
+    // (upload, colours as intensity * c * c)
+    auto sq = [&](const std::string& p, float inten, float w) {
+        auto e = [&](const char* ch) { return (inten * k(p + ch)) * k(p + ch); };
+        return Vec4f{e("_r"), e("_g"), e("_b"), w};
+    };
+    L.azimuthEastColor = sq("sky_azimuth_east_col", k("sky_azimuth_east_col_inten"), 0.0f);
+    L.azimuthWestColor = sq("sky_azimuth_west_col", k("sky_azimuth_west_col_inten"), 0.0f);
+    L.azimuthTransitionColor = sq("sky_azimuth_transition_col", k("sky_azimuth_transition_col_inten"), k("sky_azimuth_transition_position"));
+    L.zenithColor = sq("sky_zenith_col", k("sky_zenith_col_inten"), 0.0f);
+    L.zenithTransitionColor = sq("sky_zenith_transition_col", k("sky_zenith_transition_col_inten"), 0.0f);
+    L.zenithConstants = {k("sky_zenith_transition_position"), k("sky_zenith_transition_east_blend"), k("sky_zenith_transition_west_blend"),
+                         1.0f - k("sky_zenith_blend_start")};
+    L.hdrIntensity = k("sky_hdr");
+    float sunHdr = k("sky_sun_hdr");
+    auto sunSq = [&](const char* ch) { return (k(std::string("sky_sun_col") + ch) * k(std::string("sky_sun_col") + ch)) * sunHdr; };
+    L.sunColorHdr = {sunSq("_r"), sunSq("_g"), sunSq("_b"), 0.0f};
+    float g = -0.49f - k("sky_sun_miephase") * 0.5f, g2 = g * g;
+    L.sunConstants = {g + g, g2 + 1.0f, (((1.0f - g2) / (g2 + 2.0f)) * 1.5f) * (k("sky_sun_miescatter") / 1000.0f), k("sky_sun_mie_intensity_mult")};
+
     // Not traced (section 11); values chosen here are inferred:
     // globalScalars: alpha, artificial ambient, natural ambient and emissive scales, 1 = unscaled.
     L.globalScalars = {1.0f, 1.0f, 1.0f, 1.0f};

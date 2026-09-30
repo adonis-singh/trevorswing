@@ -89,6 +89,7 @@ spirv-cross; see `engine/tools/shaders/`). File and container numbers refer to `
 | Exposure | PS_Lum* chain (09443-09447), PS_CalculateExposure (09551) | exposure.comp | mean luminance and exposure curve, adapted state |
 | Tonemap and grading | PS_Composite (09453) with VS_PassthroughComposite (02784) | tonemap.frag | filmic curve blended bright / dark by exposure, vignette, desaturation, colour shift / correction, gamma |
 | Trees and foliage | PS_PropFoliageDeferredNC (06105 trees, 06143 trees_normal_spec), PS_PropFoliageDeferredLod (06122), VS_PropFoliageDeferred (01151, 01252) | gbuffer.vert / gbuffer.frag (DF_TREE) | alpha test on 2 x alpha x AlphaScale, normal blended to +z by UseTreeNormals, unsquared spec, SelfShadowing in GB2.a, ShadowFalloff in GB3.a (foliage lighting branch); no wind |
+| Sky | vs_sky_normal_sun_moon (03007), ps_sky_normal_sun_moon (09748) | sky.frag | azimuth and zenith gradient, sun glow (Cornette-Shanks with sunConstants), dome fog, evaluated per pixel on the 20000 m dome centred at (cam.x, cam.y, horizonLevel); no clouds, discs, moon or stars |
 | Sun shadows | PS_ShadowRender_CSM_ST_POISSON16_RPDB_GNORM (10099) resolve | shadow.vert / shadow.frag / shadow_resolve.frag | 4 cascades in a vertically stacked atlas, cascade selection with texel margin, 16-tap Poisson PCF, edge and distance fade, result squared, multiplied into GB2.a |
 
 ### Timecycle to constants (verified)
@@ -98,11 +99,12 @@ in `docs/engine/LIGHTING_CONSTANTS.md` (function addresses in the exe dump): flo
 game's truncating conversion, time samples with hold durations, weather then time then region interpolation, the
 `nextgen` modifier with the game's blend types, the visualsettings multipliers, the sun and moon orbit from
 time.xml (sun weight, moon phase dimming, minimum light elevation), lighting_globals ambients and directional
-light, all globalFogParams except [0].zw, fog colours, and the tonemap curve selection.
+light, all globalFogParams except [0].zw, fog colours, the tonemap curve selection, and the main-pass
+sky_system_locals (sky gradient colours, zenithConstants, hdrIntensity, sunColorHdr, sunConstants).
 
 Differential test: `engine/tools/tc_check.py` runs `tse_tc_dump` and the reference `engine/tools/tc_constants.py`
 over 599 conditions (17 weathers x 17 times x 2 regions, weather blends, camera heights, dates, low-sun) and
-compares 322,861 values bit for bit: 0 differences (2026-09-30). Spot checks of the specification against the
+compares 339,633 values bit for bit: 0 differences (2026-09-30). Spot checks of the specification against the
 exe dump: the sun angle constants (6, 20, 14, pi/2, pi, 3pi/2 at 0x1c2b54f..0x1c2b5ce) and the
 gLightNaturalAmbient stores (0x3f3782..0x3f37ec, `.w = 1 / (1 + wrap)`).
 
@@ -118,7 +120,7 @@ combines the shadow resolve with GB2.a (multiply).
 | Screen-space contact shadows | off in the timecycle (lights.screenshadow.numSamples 0) |
 | trees_lod2 billboards | not drawn (built from TEXCOORD2/3, which the cache does not keep) |
 | Tree wind and micro-movement | static trees |
-| Sky dome, clouds, sun and moon discs, stars | sky is a flat fog colour |
+| Clouds, sun and moon discs, moon, stars, sky plane | clear sky gradient and sun glow only; cloudy weathers show a clear sky |
 | Terrain layer blending (terrain_cb_*), normal_diffspec* | drawn with the generic G-buffer path using their first layer / diffuse |
 | Water surface | not drawn |
 | Reflections (paraboloid reflection map, water reflection) | black reflection term |

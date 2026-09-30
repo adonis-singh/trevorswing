@@ -104,6 +104,10 @@ struct Globals {
     Vec4f ExposureParams0, ExposureParams1, ExposureParams2, ExposureParams3;
     float shadowMat[4][16];
     float shadowParams[4];
+    Vec4f azimuthEastColor, azimuthWestColor, azimuthTransitionColor;
+    Vec4f zenithColor, zenithTransitionColor, zenithConstants;
+    Vec4f sunColorHdr, sunConstants;
+    Vec4f skyParams, skySunDir;
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -522,6 +526,12 @@ struct Renderer::Impl {
         g.VignettingParams = L.VignettingParams, g.VignettingColor = L.VignettingColor;
         g.ColorCorrectHighLum = L.ColorCorrectHighLum, g.ColorShiftLowLum = L.ColorShiftLowLum, g.DesaturateGamma = L.DesaturateGamma;
         g.ExposureParams0 = L.ExposureParams0, g.ExposureParams1 = L.ExposureParams1, g.ExposureParams2 = L.ExposureParams2, g.ExposureParams3 = L.ExposureParams3;
+        g.azimuthEastColor = L.azimuthEastColor, g.azimuthWestColor = L.azimuthWestColor, g.azimuthTransitionColor = L.azimuthTransitionColor;
+        g.zenithColor = L.zenithColor, g.zenithTransitionColor = L.zenithTransitionColor, g.zenithConstants = L.zenithConstants;
+        g.sunColorHdr = L.sunColorHdr, g.sunConstants = L.sunConstants;
+        // horizonLevel is the global at 0x1441526a4 (0 in the process dump; its writer is not located)
+        g.skyParams = {L.hdrIntensity, 0.0f, 0.0f, 0.0f};
+        g.skySunDir = {L.globalFogParams[3][0], L.globalFogParams[3][1], L.globalFogParams[3][2], 0.0f};
         return g;
     }
 

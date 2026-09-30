@@ -86,6 +86,11 @@ struct LightingConstants {
     Vec4f gAmbientOcclusionEffect;
     float gGlobalFogIntensity;
     float fogHeightFactor;
+    // sky_system_locals, main pass; azimuthTransitionColor.w = azimuthTransitionPosition as packed in the cbuffer
+    Vec4f azimuthEastColor, azimuthWestColor, azimuthTransitionColor;
+    Vec4f zenithColor, zenithTransitionColor, zenithConstants;
+    Vec4f sunColorHdr, sunConstants;
+    float hdrIntensity;
 };
 
 LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f, const Conditions& c);

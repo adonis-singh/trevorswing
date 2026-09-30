@@ -29,6 +29,12 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     // cascaded sun shadows: world -> cascade clip (x, y in -1..1 with y down as in the atlas, z 0 at the sun end)
     mat4 shadowMat[4];
     vec4 shadowParams;          // x 1 / cascade resolution, y filter radius in texels, z fade start, w fade end (m from eye)
+    // sky_system_locals members used by sky.frag
+    vec4 azimuthEastColor, azimuthWestColor, azimuthTransitionColor;  // azimuthTransitionColor.w azimuthTransitionPosition
+    vec4 zenithColor, zenithTransitionColor, zenithConstants;
+    vec4 sunColorHdr, sunConstants;
+    vec4 skyParams;             // x hdrIntensity, y horizonLevel
+    vec4 skySunDir;             // xyz timecycle sun direction (sunPosition = skySunDir * 20000 + dome centre)
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.

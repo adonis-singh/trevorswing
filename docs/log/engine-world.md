@@ -2,9 +2,9 @@
 
 ## Handoff
 
-- **State (2026-09-30 22:40):** Phase 2 part 2 (renderer) in progress. Deferred renderer ported from GTA's shader
-  bytecode: G-buffer (generic and tree programs), cascaded sun shadows, directional light + ambient, fog,
-  exposure, tonemap. Timecycle -> constants is a verified float32 port of the game code
+- **State (2026-09-30 23:30):** Phase 2 part 2 (renderer) in progress. Deferred renderer ported from GTA's shader
+  bytecode: G-buffer (generic and tree programs), cascaded sun shadows, directional light + ambient, fog, sky
+  dome (gradient, sun glow, dome fog; no clouds), exposure, tonemap. Timecycle -> constants is a verified float32 port of the game code
   (`docs/engine/LIGHTING_CONSTANTS.md`, `engine/src/core/lighting.cpp`). Geometry and textures stream per
   drawable LOD and texture with LRU eviction. Verification plan and tolerances: `docs/engine/RENDER_VERIFICATION.md`.
   - Shader extraction: `engine/tools/shaders/split_fxdb.py` + `decompile.py` (dxil-spirv, spirv-cross) ->
@@ -15,7 +15,7 @@
     where `build/engine-only-src/CMakeLists.txt` is a 6-line wrapper (project, compile options
     `-ffp-contract=off -fno-fast-math -mavx2 -mno-fma -O2 -Wall -Wextra`, `add_subdirectory(../../engine engine)`),
     then `cmake --build build/engine-only`.
-- **Verified:** `volumes/.venv/bin/python engine/tools/tc_check.py`: 599 conditions, 322,861 values, 0
+- **Verified:** `volumes/.venv/bin/python engine/tools/tc_check.py`: 599 conditions, 339,633 values, 0
   differences between the engine and the reference tc_constants.py. Validation layer clean. tse_verify 0 problems.
   Streaming: 11 cameras x 2 times peak RSS 884 MiB, GPU 0.39 GiB (cache 8.1 GB).
 - **Oracle:** not captured yet (`data/gta/oracle_shots/` absent; gta log says "pending in game"). When it lands:
@@ -24,7 +24,7 @@
   PSNR 13.2, SSIM 0.369, grad_corr 0.335 (time and weather of the screenshot unknown).
 - **Renders:** `build/engine-only/engine/tse_render_views data/engine/cache data/engine/ipl_active.txt
   engine/tools/cameras.txt <out> 1300_EXTRASUNNY,2300_EXTRASUNNY [camera...]` -> `<out>/<camera>/<HHMM>_<WEATHER>.png`.
-- **Not done / next:** sky dome (sky_system_locals writer not traced), terrain_cb_* layer blending, lamp lights
+- **Not done / next:** clouds / sun disc / moon / stars, terrain_cb_* layer blending, lamp lights
   at night, water surface, trees_lod2 billboards (needs TEXCOORD2/3 in the cache), SHADOWS.md (the CSM RE
   subagent was interrupted before writing it; cascade fit and bias are inferred), traversal host (links msm2port
   unchanged). No game lock held.
@@ -32,6 +32,20 @@
   `dotnet data/engine/bin/tsimport/tsimport.dll ~/Games/GTAV data/engine/cache -1100 700 -1500 100 data/gta-re/GTA5_Enhanced.dump.exe`
   (~100 s); timecycle only: `dotnet data/engine/bin/tsimport/tsimport.dll --timecycle ~/Games/GTAV data/engine/cache
   data/gta-re/GTA5_Enhanced.dump.exe` (5 s). `python3 engine/tools/ipl_active.py` for `data/engine/ipl_active.txt`.
+
+## 2026-09-30 23:30 — Sky dome from the game code
+
+- Traced the sky constants. Details are in LIGHTING_CONSTANTS.md section 10:
+  - fn_1c2cd60 copies the timecycle frame into the sky table.
+  - fn_b73f70 derives zenithConstants and sunConstants (the Mie constants -0.49, 0.5, 1000 and 1.5 were read from the dump).
+  - fn_b75d00 and fn_b78570 upload the values, with colours as intensity × c².
+  - fn_b776f0 computes the sun position on the dome.
+  - fn_b1cca0 sets the dome matrix: scale 20000 at (cam.x, cam.y, horizonLevel).
+- sky.frag ports vs_sky_normal_sun_moon and ps_sky_normal_sun_moon, evaluated per pixel. tc_check now also covers
+  the sky values: 339,633 values, 0 differences.
+- Renders in data/engine/renders5 (08:00, 13:00, 19:30 and 23:00, EXTRASUNNY): a blue gradient at noon and a sunset
+  glow in the west at 19:30. The overview screenshot diff is unchanged (PSNR 13.21 at 13:00) because that camera
+  sees no sky.
 
 ## 2026-09-30 22:40 — Shadows, trees, timecycle port verified
 

@@ -278,19 +278,53 @@ built from adaptation state fields of the same block (ExposureParams0 = (blk+0x9
 ExposureParams1 = (blk+0xb0, +0xb4, +0xbc, frame time 0x2e97274), fn_2c86f0 lines 44..66); their
 computation is **not traced**.
 
-## 10. Sky (located only)
+## 10. Sky (sky_system_locals, main pass)
 
-fn_b745e0 builds the sky shader parameter table (azimuthEastColor, azimuthWestColor, azimuthTransitionColor,
-azimuthTransitionPosition, zenithColor, zenithTransitionColor, zenithConstants, ...), each entry holding
-the shader variable handle and a default value. The per-frame writer that fills it from the sky_* timecycle
-variables was **not traced**. skyPlaneParams is referenced at 0xb7498d..0xb749bf.
+The sky table is the object at `sky + 0x60`. fn_b745e0 creates its entries: per shader variable a handle byte, then the value
+at handle + 0x10 (vectors) or + 4 (scalars). Timecycle frame offsets below are variable index x 4 into `[0x14481c8c0]`.
+Per frame, fn_b1cca0 calls four functions in turn:
+
+1. fn_1c2cd60 copies the frame into the table: the azimuth east / west / transition colours (sky_azimuth_*_col_rgb, the
+   value slot holding (r, g, b, r)) and their `_inten`; sky_azimuth_transition_position; the zenith and zenith-transition
+   colours and their `_inten`; sky_zenith_transition_position, _east_blend, _west_blend and sky_zenith_blend_start; sky_hdr;
+   sky_sun_col; sky_sun_disc_col; sky_sun_disc_size; sky_sun_hdr; sky_sun_miephase, _miescatter and _mie_intensity_mult;
+   and the moon, star and cloud variables. When the script flag at F+0x750 is set, the sun colour comes from packed bytes at
+   F+0x754 instead (not ported). fn_1c2d280 copies the sun and moon directions (F+0x6d0, F+0x6e0).
+2. fn_b73f70 derives the following values (the constants were read from the dump):
+   - `zenithConstants = (zenith_transition_position, east_blend, west_blend, 1 - zenith_blend_start)`
+   - `g = -0.49 - 0.5 * sky_sun_miephase`
+   - `sunConstants = (2g, g^2 + 1, (1 - g^2) / (g^2 + 2) * 1.5 * sky_sun_miescatter / 1000, sky_sun_mie_intensity_mult)`
+
+   It also computes the cloud terms and the lunar cycle.
+3. fn_b75d00 uploads the table. Each colour goes through fn_b78570 as `intensity * c * c`, using the timecycle colour
+   squared. For the other entries:
+   - `hdrIntensity = sky_hdr * s`
+   - `sunColorHdr = sky_sun_col^2 * sky_sun_hdr * s`
+   - `sunDiscColorHdr = sky_sun_disc_col^2 * sky_sun_hdr * s`
+
+   `s = 1`, except in pass 3 (reflections), where it is the value at table + 0x188.
+4. fn_b776f0 places the sun and moon on the dome:
+   - `sunPosition = sun_dir * 20000 + (cam.x, cam.y, horizonLevel)`
+   - `SunDirection = normalize(sunPosition)`
+   - The moon is computed the same way.
+
+The dome's world matrix is a uniform scale of 20000 translated to `(cam.x, cam.y, horizonLevel)`, where
+horizonLevel is the global at 0x1441526a4 and is also uploaded as `horizonLevel`. The value in the process dump is 0,
+and its writer was not found. The shader formulas are in vs_sky_normal_sun_moon (03007) and ps_sky_normal_sun_moon (09748):
+- The azimuth gradient uses `sqrt(0.5 - 0.5 x)` from east to west.
+- The zenith blend uses `|z - horizonLevel|`.
+- The sun glow is the Cornette-Shanks phase function with sunConstants, peaking towards SunDirection.
+- The fog colour and alpha are the same as PS_DepthEffects, evaluated at the dome point.
+
+`tc_constants.py` section `sky_system_locals` and `lighting.cpp` compute the main-pass values. Clouds, the sun and
+moon discs, the moon and stars, and the sky plane are read in the writer but not ported.
 
 ## 11. Not determined
 
 - Exact projection-dependent `globalFogParams[0].z` and the thread flag `globalFogParams[0].w`.
 - globalScalars.xyzw, globalScalars2.xyz, gReflectionTweaks.
 - ExposureParams0..3, Gamma, and the adapted exposure that drives the Filmic blend.
-- Sky constants (sky_system_locals, skyPlaneParams, sun/moon disc, clouds).
+- Sky: horizonLevel's writer (0 in the dump), the cloud, disc, moon, star and sky plane terms (read, not ported).
 - fn_2a9ab0 branch in the sun function, the cutscene override fn_b9a940, interior factors and night vision.
 - Whether the settings byte 0x481c940 is 0 during normal play (it selects the 0.33 vs 0.03 minimum light z).
 - The small double-rounding difference between the game's `atof` -> double -> float and the importer's

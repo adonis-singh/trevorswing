@@ -367,6 +367,33 @@ def fog(tc, kf, sm, cam_z):  # fn_1c29910 -> fn_c05d90 (globalFogParams), fn_c06
     }, float(H)
 
 
+def sky(tc, kf):
+    """sky_system_locals for the main pass: fn_1c2cd60 copies the frame into the sky table, fn_b73f70 derives
+    zenithConstants and sunConstants, fn_b75d00 / fn_b78570 upload (colours as intensity * c * c). SunDirection and
+    sunPosition depend on the camera (fn_b776f0) and are computed by the sky shader."""
+    k = lambda n: kf[tc.index[n]]  # noqa: E731
+
+    def col(p, inten):
+        return [float(f32(f32(inten * k(p + c)) * k(p + c))) for c in ("_r", "_g", "_b")]
+    g = f32(f32(-0.49) - f32(k("sky_sun_miephase") * f32(0.5)))
+    g2 = f32(g * g)
+    mie = f32(f32(f32(f32(f32(1.0) - g2) / f32(g2 + f32(2.0))) * f32(1.5)) * f32(k("sky_sun_miescatter") / f32(1000.0)))
+    sun_hdr = k("sky_sun_hdr")
+    return {
+        "azimuthEastColor": col("sky_azimuth_east_col", k("sky_azimuth_east_col_inten")),
+        "azimuthWestColor": col("sky_azimuth_west_col", k("sky_azimuth_west_col_inten")),
+        "azimuthTransitionColor": col("sky_azimuth_transition_col", k("sky_azimuth_transition_col_inten")),
+        "azimuthTransitionPosition": float(k("sky_azimuth_transition_position")),
+        "zenithColor": col("sky_zenith_col", k("sky_zenith_col_inten")),
+        "zenithTransitionColor": col("sky_zenith_transition_col", k("sky_zenith_transition_col_inten")),
+        "zenithConstants": v4(k("sky_zenith_transition_position"), k("sky_zenith_transition_east_blend"),
+                              k("sky_zenith_transition_west_blend"), f32(f32(1.0) - k("sky_zenith_blend_start"))),
+        "hdrIntensity": float(k("sky_hdr")),
+        "sunColorHdr": [float(f32(f32(k("sky_sun_col" + c) * k("sky_sun_col" + c)) * sun_hdr)) for c in ("_r", "_g", "_b")],
+        "sunConstants": v4(f32(g + g), f32(g2 + f32(1.0)), mie, k("sky_sun_mie_intensity_mult")),
+    }
+
+
 def tonemap(tc, kf, exposure):  # fn_2e06b0 (0x2e0...: filmic block), fn_2c5b60 (Filmic*/Tonemap* upload)
     k = lambda n: kf[tc.index[n]]  # noqa: E731
 
@@ -456,11 +483,12 @@ def constants(tc, weather, time, region="GLOBAL", next_weather=None, weather_ble
         "gAmbientOcclusionEffect": v4(k("light_amb_occ_mult"), f32(k("light_amb_occ_mult") * k("light_amb_occ_mult_ped")),
                                       f32(k("light_amb_occ_mult_veh") * k("light_amb_occ_mult")), k("light_amb_occ_mult_prop")),
         "postfx_cbuffer": tonemap(tc, kf, a.exposure),
+        "sky_system_locals": sky(tc, kf),
         "not_computed": {
             "globalFogParams[0].z": "NDC depth of fog_start along the frustum corner ray; needs the camera projection (fn_1c29910 0x1c29a51..0x1c29ba2)",
             "globalFogParams[0].w": "per-render-thread flag byte 0x42e2090 (0 or 1), fn_c05d90",
             "globalScalars.xyzw, globalScalars2.xyz": "setters located (fn_c01550.., fn_c040e0..), values not traced",
-            "sky_system_locals": "variable table built by fn_b745e0; per-frame writer not traced",
+            "sky_system_locals clouds, moon, stars, sky plane": "writer fn_1c2cd60 / fn_b73f70 read, not ported",
             "ExposureParams0-3, Gamma": "built from adaptation state in the postfx block (fn_2c86f0, fn_2ebd10); runtime values",
         },
         "timecycle": {tc.vars[i][0]: float(kf[i]) for i in range(NUM_VARS)},
