@@ -2,3 +2,4 @@
 difftest(launch_velocity velocity_test.cpp)
 difftest(launch_motion motion_test.cpp)
 difftest(launch_flight flight_test.cpp)
+difftest(launch_tm tm_test.cpp)

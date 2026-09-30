@@ -182,20 +182,59 @@ scaled by `Sat((ty - hy - 2) * 0.166667)` when `+0x454`); `+0x42c` reduced for a
 `step = fmin((+0x434 + +0x424 - +0x42c) * dt, dist)`; `disp = dir * step` -> Move 0x119e880. No
 gravity: a straight line at `+0x424` m/s that stops exactly on the point.
 
-## 6. Entry: target selection and TM_TransitionPointLaunch 0x111cb10 (medium)
+## 6. Entry: TM_TransitionPointLaunch 0x111cb10 (ported: `port/launch/tm.cpp`, test `launch_tm`)
 
-`TM_TransitionPointLaunch 0x111cb10` (HeroTransitionManager) runs every frame (hook `tm_pointlaunch`,
-2663 calls in 3481 frames). It reads the perch target from `Hero::HeroPerchTargeting` (vtable
-0x542c960, at HeroPointerCache `+0x248`): `0x10c0f50` has-target, `0x10c0f10` target record (`+0`
-type, `+0x87` subtype (9 = 0xb258c80), `+0x8c` handle, `+0x94` float, `+0x9c` id, `+0xc4` position,
-`+0x127` flag), `0x10c0f60`, `0x10c0f00`; LedgePath (ClassInfo 0xb1f8b70) targets are point-launch
-candidates. The collision fan is `IssueZipToPerchCollision 0x10c0f70` (not read). It builds the
-transition data with 0x139e3a0, 0x13a0d30, 0x13a0dc0, 0x13a0700, 0x13a08d0, 0x13a0740 and requests
-the processor (0xb255bb0).
+`TM_TransitionPointLaunch(TM, flags, arg3)` (HeroTransitionManager) runs every frame (hook `tm_pointlaunch`).
+Inputs: TM `+0x6e0` hero matrix (rows right, up, forward, position `+0x710`), `+0x7c0` (bit 28 moving),
+`+0x7c4`, `+0x7d0`, `+0x7ff`, `+0xa28` last frame; HeroPointerCache (`TM+0x658`) `+0x248` HeroPerchTargeting
+(`+0xf9c` locked, `+0xf9d` has target, `+0xfb0` current target id, `+0x68` record via `0x10c0f10`),
+`+0x250` tracker (`+0x328` speed), `+0x128` input (`+0xba86`, 0x34-byte slots at `+0xba88`: `+0x00` id,
+`+0x1c` code, `+0x30` flags bit 1 = held), `+0x1c0` optional object. Structs: `launch_tm.h`.
+
+Order (bit names are `flags` bits unless prefixed):
+1. moving = TM+0x7c0 bit 28 or !(1e-4 >= tracker speed). moving and !bit4: 0. !has and moving: 0.
+   Unless (has and moving): locked sets bit 0.
+2. Once per frame: TM+0xa28 == frame counter 0xc10e708: 0; store it.
+3. Record = 0x10c0f10 (null or type 0x10: 0; type 0x14: return TM vf+0x460(bit 0)). bit 10: record =
+   0x1148210 (targeting+0x258 object).
+4. Input: pass if (slot 0xe held and its id == record +0x9c) or (slot 4 likewise) or bit 10 or input+0xba86.
+5. Entity of record +0x8c must exist with a LedgePath component (ClassInfo 0xb1f8b70); entity id =
+   ((u16 +8 & 0x7ff) << 20) | (u32 +0xc & 0xfffff); == targeting+0xfb0 sets bit 0 ("same target").
+6. If a slot id matched: button = 0x1048c50 (slot held and code 0x1e or 0x25); button: gate =
+   0x1056720(TM+0x60, 0x775e96e1, 0.2) result, else gate = 0x1139300(TM, 0). !same and !gate: 0.
+7. Need (!TM+0x7c4 bit 1 and LedgePath +0x87 == 2) or !TM+0x7c4 bit 0 or TM+0x658+0x1c0 present.
+8. dist3, distXZ (robust lengths, max-abs order z, y, x) and dy from hero position to record +0xc4.
+9. Ledge branch when ((TM+0x7ff & 0x14) == 4 and no CustomPointLaunch component, ClassInfo 0xb1f88f0) or
+   LedgePath +0x78 bit 15. Needs !bit9, !moving, !bit20. Then:
+   - TM+0x7d0 & 0x180000: hang launch (PointLaunch data, anims by dist3 < 10).
+   - !bit1, !bit11, distXZ < 8.2, |dy| < 5: ScaledAnimToLedge (0xb238de0) with anim 0x532b6ea9 (distXZ < 2)
+     / 0x70fc5ada, or when dy > 0: 0xd4dbb88f (distXZ < 1.5 and dy < 2) / 0xf70c8cfc.
+   - distXZ > 20 or bit11 (after the first test failed on bit1 / bit11 / distXZ): far ledge launch
+     (0x13a08d0 + 0x13a0740).
+   - else near ledge launch: +0x70 by (target - hero) . forward >= -0.15.
+10. Normal branch: moving or bit20: clear target (0x10c1e10) if has, 0. Otherwise build the data: +0x24
+   entity, +0x2c target in entity space (0x3535fd0), +0x58 record +0x94, flag bytes +0x82/+0x83/+0x84 from
+   flags and TM+0x7d0 bits, +0x48 second handle, 0x13a08d0 anims, 0x13a0740, +0x64 = arg3 or +0x60, the
+   near/close anim overrides (dist3 < 20 / < 10, distXZ < 5 / < 3, |dy| < 2), CustomPointLaunch overrides.
+11. LedgePath +0x87 == 9: +0x58 = 1, +0x80 = 1, request 0xb258c80; else request PointLaunch 0xb255bb0 and
+   reset the targeting (0x10c4590) when same target. Sound 0x775e96e1 (button) / 0xcd07a28 unless the
+   state machine +0xe38. Return 1.
+
+Transition data (`PointLaunchTD`, 0x88, init 0x139e3a0): `+0x24` entity handle, `+0x2c` local target, `+0x44`
+-1, `+0x48`/`+0x50` handles, `+0x58` (1e30), `+0x5c`, `+0x60`/`+0x64`, anim hashes `+0x68..+0x7c`, flag
+bytes `+0x80..+0x85`. The driver OnEnter copies `+0x7c` to `+0x3a0` (0xd1f08899 default, tested by
+ObstacleAdjust) and the flag bytes to `+0x3a5..`.
+
+`0x13a08d0` picks `+0x68/+0x6c` (and `+0x60`, `+0x83 |= 0x60/0x20`) from `+0x82/+0x83` bits; for bit 0x20
+(wall) it uses the hero up vector and the angles from straight down to the target offset projected off the
+flattened up and side axes (< 45 and < 25 deg with hero forward.y < -0.1). `0x13a0740` sets `+0x70 =
+0x7efc1e57` for 26 < distance < 44, the LedgePath +0x78 bit 18 anim triple, and `+0x70 = 0xb12571e8` for
+wall launches facing down or `+0x83` bit 0.
 
 Scoring configs (reflection): `ZipToPerchScoringPriorityCommonData`, `ZipToPerchScoringPriorityMode`
 (AngleUp/Down/Side, Range*, Weight*), `ZipToPerchSharedConfig` (SharedHeroConfig `+0x90`),
-`ZipToPerchSetup`.
+`ZipToPerchSetup`. HeroPerchTargeting scoring (`IssueZipToPerchCollision 0x10c0f70`, `0x10c4190`) is not
+ported; the test replays its record.
 
 ## 7. Launch points in level data
 
@@ -252,5 +291,5 @@ InSpeedMin/Max, `+0x30/+0x34/+0x38` BaseBoost/Max/Cap, `+0x3c/+0x40/+0x44` Input
 
 - 0x13aa320 driver Update (batch B), 0x13a9b50 IssuePathClearTest (fills `+0x184..+0x1a8`),
   0x13ab030 UpdateExitProbe.
-- TM_TransitionPointLaunch decision logic and HeroPerchTargeting scoring (0x10c0f70 and callers).
+- HeroPerchTargeting scoring (0x10c0f70, 0x10c4190 and callers); TM vf+0x460 (record type 0x14).
 - Processor phase functions other than 0x13a4b10; 0x139d2b0 / 0x139d570 arrival handlers.

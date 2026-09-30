@@ -1,0 +1,141 @@
+// Point launch entry: HeroTransitionManager::TM_TransitionPointLaunch 0x111cb10 and the PointLaunch transition
+// data builders 0x139e3a0 / 0x13a0dc0 / 0x13a08d0 / 0x13a0740. docs/re/pointlaunch.md.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::launch {
+
+// Entity handle (8 bytes, 4-byte aligned in the game's structs).
+struct EntHandle {
+  uint32_t w[2];
+  bool operator==(const EntHandle&) const = default;
+};
+static_assert(sizeof(EntHandle) == 8 && alignof(EntHandle) == 4);
+
+// HeroTransitionManager fields read by the point launch transition, starting at TM+0x6e0.
+struct TmFields {  // TM+0x6e0 .. TM+0xa30
+  float Hero[4][4];  // +0x6e0 hero matrix: rows right, up, forward, position (+0x710)
+  uint8_t pad720[0xa0];
+  uint32_t F7c0;  // +0x7c0 bit 28: moving
+  uint32_t F7c4;  // +0x7c4
+  uint8_t pad7c8[8];
+  uint32_t F7d0;  // +0x7d0
+  uint8_t pad7d4[0x2b];
+  uint8_t F7ff;  // +0x7ff
+  uint8_t pad800[0x228];
+  uint32_t LastFrame;  // +0xa28
+  uint8_t padA2c[4];
+};
+static_assert(sizeof(TmFields) == 0x350 && offsetof(TmFields, F7c0) == 0xe0 && offsetof(TmFields, F7d0) == 0xf0 &&
+              offsetof(TmFields, F7ff) == 0x11f && offsetof(TmFields, LastFrame) == 0x348);
+
+// HeroPerchTargeting target record (0x10c0f10 result, targeting+0x68).
+struct PerchRecord {  // 0x140
+  uint32_t Type;  // 0x10: none, 0x14: perch
+  uint8_t pad04[0x54];
+  uint8_t LedgeData[0x34];  // +0x58 ScaledAnimToLedge source (0x12189b0)
+  EntHandle Handle;         // +0x8c target entity
+  float Dist94;             // +0x94 -> transition data +0x58
+  uint8_t pad98[4];
+  uint32_t Id;  // +0x9c
+  uint8_t padA0[0x24];
+  Vec3 Target;  // +0xc4
+  uint8_t padD0[0x57];
+  uint8_t NoAnim;  // +0x127
+  uint8_t pad128[0x18];
+};
+static_assert(sizeof(PerchRecord) == 0x140 && offsetof(PerchRecord, Handle) == 0x8c && offsetof(PerchRecord, Id) == 0x9c &&
+              offsetof(PerchRecord, Target) == 0xc4 && offsetof(PerchRecord, NoAnim) == 0x127);
+
+// LedgePath entity component (the launch point markup).
+struct LedgePathComponent {  // first 0x90 bytes
+  uint8_t pad00[0x78];
+  uint32_t Flags;  // +0x78 bit 15: ledge launch, bit 18: anim override
+  uint8_t pad7c[0xb];
+  uint8_t Kind;  // +0x87 2, 9: special kinds
+  uint8_t pad88[8];
+};
+static_assert(sizeof(LedgePathComponent) == 0x90 && offsetof(LedgePathComponent, Kind) == 0x87);
+
+// PointLaunch transition data (0x139e3a0 layout).
+struct PointLaunchTD {  // 0x88
+  uint32_t ClassWord;  // +0x00
+  uint8_t Size;        // +0x04 0x88
+  uint8_t pad05[0x1f];
+  EntHandle Entity;  // +0x24 target entity handle
+  Vec3 Local;       // +0x2c target in entity space
+  uint8_t pad38[0xc];
+  int32_t F44;          // +0x44 -1
+  EntHandle Handle48;    // +0x48
+  EntHandle Handle50;    // +0x50
+  float F58, F5c;       // +0x58 1e30, +0x5c 0
+  uint32_t Anim60, F64; // +0x60, +0x64
+  uint32_t Anim68, Anim6c, Anim70, Anim74, Anim78, Anim7c;  // +0x68
+  uint8_t F80, F81, F82, F83, F84, F85;                     // +0x80 flags
+  uint8_t pad86[2];
+};
+static_assert(sizeof(PointLaunchTD) == 0x88 && offsetof(PointLaunchTD, Entity) == 0x24 &&
+              offsetof(PointLaunchTD, Handle48) == 0x48 && offsetof(PointLaunchTD, F58) == 0x58 &&
+              offsetof(PointLaunchTD, Anim68) == 0x68 && offsetof(PointLaunchTD, F80) == 0x80);
+
+// World queries and side effects of the transition, in call order.
+struct TmQueries {
+  virtual const PerchRecord* Target() = 0;       // 0x10c0f10 (updates the targeting first)
+  virtual const PerchRecord* TargetAlt() = 0;    // 0x1148210 (flags bit 10)
+  virtual bool TransitionPerch(bool same) = 0;   // TM vf+0x460 for record type 0x14
+  // 0x34d2d20 + component lookups on the record's entity: false if the entity or its LedgePath is missing.
+  virtual bool Entity(const EntHandle& handle, uint32_t* id, const LedgePathComponent** ledge, bool* customLaunch) = 0;
+  virtual bool Trigger(uint32_t hash) = 0;       // 0x1056720(TM+0x60, hash, 0.2)
+  virtual bool Gate() = 0;                       // 0x1139300(TM, 0)
+  virtual Vec3 ToLocal(const EntHandle& entity, const Vec3& world) = 0;  // 0x3535fd0
+  virtual Vec3 ToWorld(const EntHandle& entity, const Vec3& local) = 0;  // 0x3536b80
+  virtual EntHandle Handle48(bool tracker) = 0;   // tracker: tracker+0x88 entity, else hero-owned entity
+  virtual float PerchDist() = 0;                 // 0x10c8d20 (TM+0x658 +0x1c0 present)
+  // CustomPointLaunch component (0xf98130 .. 0xf98540).
+  virtual uint32_t CustomAnim() = 0;
+  virtual bool CustomModeA() = 0;
+  virtual bool CustomPickA(EntHandle* td50, const Vec3& hero, const Vec3& target) = 0;
+  virtual bool CustomModeB(EntHandle* td50, const Vec3& hero) = 0;
+  virtual bool CustomModeB2() = 0;
+  virtual bool CustomEntityDist(const EntHandle& td50, const Vec3& target, float* dist) = 0;  // false: no entity
+  virtual bool Request(uint32_t cls, const PointLaunchTD& td) = 0;  // state machine vf+0x50
+  virtual bool RequestLedge(uint32_t anim, const PerchRecord& rec) = 0;  // ScaledAnimToLedge 0xb238de0
+  virtual void ClearTarget() = 0;         // 0x10c1e10
+  virtual void SetTarget(uint32_t id) = 0;  // 0x10c4590
+  virtual void SetTargetOwner() = 0;        // 0x10c4590(targeting, *0x29ba730(TM))
+  virtual void Sound(uint32_t hash) = 0;  // 0x1056b90 unless state machine +0xe38
+};
+
+enum : uint32_t { kClassPointLaunch = 0xb255bb0, kClassPointLaunchKind9 = 0xb258c80 };
+
+enum class TmPath : uint8_t { None, Perch, Normal, Hang, ScaledLedge, LedgeNear, LedgeFar };
+
+struct TmInputs {
+  float TrackerSpeed;    // tracker+0x328
+  uint8_t TargetLocked;  // targeting+0xf9c
+  uint8_t HasTarget;     // targeting+0xf9d
+  uint32_t CurTargetId;  // targeting+0xfb0
+  const uint8_t* Input;  // input object +0xba80 (0x210 bytes)
+  bool Has1c0;           // TM+0x658 -> +0x1c0 non-null
+  uint32_t Frame;        // 0xc10e708
+};
+
+struct TmOut {
+  bool Ret;
+  TmPath Path;
+  PointLaunchTD Td;  // Normal / Hang / LedgeNear / LedgeFar
+};
+
+// 0x139e3a0 (bytes +0x24 .. +0x84; +0x85 bits 0-1 cleared).
+PointLaunchTD TdInit();
+// 0x13a08d0: launch anim pair +0x68/+0x6c (and +0x60, +0x83 bits).
+void TdAnims(PointLaunchTD& td, const float (&hero)[4][4], bool r8, bool r9, TmQueries& q);
+// 0x13a0740: +0x70/+0x74/+0x78/+0x7c by distance and ledge flags.
+void TdAnim70(PointLaunchTD& td, const float (&hero)[4][4], bool r8, const LedgePathComponent* ledge, TmQueries& q);
+
+TmOut TransitionPointLaunch(TmFields& tm, uint32_t flags, uint32_t arg3, const TmInputs& in, TmQueries& q);
+
+}  // namespace msm2::launch
