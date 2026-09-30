@@ -4,6 +4,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <map>
 #include <string>
 #include <vector>
@@ -106,5 +109,64 @@ bool eq_words(ts::Checker& chk, const T& got, const T& want, const char* what, u
   if (bad) chk.failed++;
   return bad == 0;
 }
+
+// Stick speed curves of followcamerastickconfig, keyed by the asset id in a config reference (+0xc).
+inline uint64_t crc64_path(const std::string& p) {
+  static uint64_t table[256];
+  if (!table[1]) {
+    for (uint64_t i = 0; i < 256; i++) {
+      uint64_t c = i;
+      for (int k = 0; k < 8; k++) c = (c & 1) ? (c >> 1) ^ 0xC96C5795D7870F42ull : c >> 1;
+      table[i] = c;
+    }
+  }
+  uint64_t v = 0xC96C5795D7870F42ull;
+  for (unsigned char ch : p) v = (v >> 8) ^ table[(v ^ (unsigned char)std::tolower(ch)) & 0xff];
+  return (v >> 2) | 0x8000000000000000ull;
+}
+
+// Points of a CameraCurve values file: the "X" and "Y" numbers in order.
+inline std::vector<msm2::camera::CameraCurvePoint> load_curve(const std::filesystem::path& f) {
+  std::ifstream in(f);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  std::string s = ss.str();
+  std::vector<msm2::camera::CameraCurvePoint> pts;
+  size_t p = 0;
+  while ((p = s.find("\"X\":", p)) != std::string::npos) {
+    msm2::camera::CameraCurvePoint pt;
+    pt.x = std::strtof(s.c_str() + p + 4, nullptr);
+    size_t q = s.find("\"Y\":", p);
+    pt.y = std::strtof(s.c_str() + q + 4, nullptr);
+    pts.push_back(pt);
+    p = q;
+  }
+  return pts;
+}
+
+struct CurveDb {
+  std::map<uint64_t, std::vector<msm2::camera::CameraCurvePoint>> pts;
+  std::map<uint64_t, msm2::camera::CameraCurve> curves;
+  explicit CurveDb(const std::string& dir) {
+    for (auto& e : std::filesystem::directory_iterator(dir)) {
+      std::string name = e.path().filename().string();
+      const std::string suffix = ".config.values.json";
+      if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix)) continue;
+      std::string stem = name.substr(0, name.size() - suffix.size());
+      auto v = load_curve(e.path());
+      if (v.empty()) continue;
+      uint64_t id = crc64_path("configs/followcamerastickconfig/" + stem + ".config");
+      pts[id] = std::move(v);
+    }
+    for (auto& [id, v] : pts) curves[id] = msm2::camera::CameraCurve{v.data(), (uint32_t)v.size()};
+  }
+  const msm2::camera::CameraCurve* find(const uint8_t* ref) const {
+    uint64_t id;
+    std::memcpy(&id, ref + 0xc, 8);
+    auto it = curves.find(id);
+    return it == curves.end() ? nullptr : &it->second;
+  }
+};
+
 
 }  // namespace camtest

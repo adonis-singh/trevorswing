@@ -273,11 +273,15 @@ struct FollowCameraMover {  // 0x3d8 bytes
   uint64_t vt;  // +0x0 vtable
   uint8_t pad_8[0x8];
   uint64_t cam;  // +0x10 camera component; [[+0x10]] is the camera matrix the offsets are rotated by
-  uint8_t pad_18[0x58];
+  uint8_t pad_18[0x38];
+  uint64_t src_cfg;  // +0x50 source stick config (FOV scaling 0x33611f0; null skips Recenter)
+  uint8_t pad_58[0x18];
   CameraStickConfig stick_cfg;  // +0x70 copy of the stick config (mover+0x50), speeds scaled by 0x3343200
   uint8_t pad_140[0xd0];
   Mat3 basis;  // +0x210 reference frame: yaw turns about row 1, pitch about row 0 (0x33433e0)
-  uint8_t pad_234[0x28];
+  uint8_t pad_234[0x18];
+  Vec3 recenter;  // +0x24c recenter request of 0x3347250 (zero = none)
+  uint8_t pad_258[0x4];
   uint32_t basis_frame;  // +0x25c frame counter (global 0x14c10e708) of the last basis update (0x3347190)
   float speed_scale;  // +0x260 stick speed scale (0x3343200)
   uint8_t pad_264[0x10];
@@ -346,8 +350,10 @@ struct FollowCameraMover {  // 0x3d8 bytes
 static_assert(sizeof(FollowCameraMover) == 0x3d8);
 static_assert(offsetof(FollowCameraMover, vt) == 0x0);
 static_assert(offsetof(FollowCameraMover, cam) == 0x10);
+static_assert(offsetof(FollowCameraMover, src_cfg) == 0x50);
 static_assert(offsetof(FollowCameraMover, stick_cfg) == 0x70);
 static_assert(offsetof(FollowCameraMover, basis) == 0x210);
+static_assert(offsetof(FollowCameraMover, recenter) == 0x24c);
 static_assert(offsetof(FollowCameraMover, basis_frame) == 0x25c);
 static_assert(offsetof(FollowCameraMover, speed_scale) == 0x260);
 static_assert(offsetof(FollowCameraMover, mod_vx) == 0x274);

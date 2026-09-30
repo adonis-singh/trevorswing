@@ -214,6 +214,23 @@ void FollowCameraMover_Place(FollowCameraMover& mv, const Vec3& prev_world, bool
 // vf 0xb8 0x3343510: vf 0xc0, vf 0xc8, then vf 0xd0: *pos = pivot + offset when finite (returns false otherwise).
 bool FollowCameraMover_Position(FollowCameraMover& mv, bool snap, bool collide, const MoverPosGame& g, Vec3* pos);
 
+// Inputs of the mover step vf 0x78 (0x3345550).
+struct MoverStepGame {
+  CameraStickConfig cfg;             // mover vf 0x58 config, refreshed into mv.stick_cfg (vf 0xa0)
+  const CameraStickConfig* src_cfg;  // *(mv+0x50), FOV scaling; may be null
+  CameraStickCurves curves;          // curves of mv.stick_cfg
+  FollowModsGame mods;
+  FollowModifier* const* mod_list;   // FollowModifier components, priority order
+  int n_mods;
+  bool gyro_setting;                 // game setting 0x26 or global 0x14c200750
+};
+
+// 0x3347250: false when mv.recenter is zero or the mover has no source config; aborts otherwise (unported).
+bool FollowCameraMover_Recenter(const FollowCameraMover& mv);
+// vf 0x78 0x3345550: stick config refresh, stick sign/hold, stick speed (deg/s, FOV scaled) in rad/s,
+// FollowModifiers, the axis/mix blend toward mix_x/mix_y, TurnVel, Integrate; returns the rotation of vf 0xb0.
+Mat3 FollowCameraMover_Step(FollowCameraMover& mv, float dt, float fov, const MoverStepGame& g);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }
