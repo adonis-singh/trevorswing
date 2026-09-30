@@ -599,3 +599,164 @@ hook fn_1136110 1136110
   pre  regs
   post regs
   post tm     @rcx 0xbc0
+# Swing entry/exit (port-state-sexit): InitVelocity 0x13371b0 inputs, HeroStateSwingLocal::OnExit 0x1330b80,
+# HeroStateSwing processor OnEnter 0x1328600 / OnExit 0x1328fd0 (tests/state/init_vel_test.cpp,
+# onexit_test.cpp, swing_proc_test.cpp). InitVelocity reads the mover velocity and the SwingPointHunter
+# velocity override (+0xfa78/+0xfa84) and camera-turn blend (+0xfb84). The OnExit dumps cover every
+# object it writes: tracker, [cache+0x258]+0x254, [cache+0x248]+0xf98/+0xf9d, [cache+0xd0]+0x744, camera
+# manager +0x14c..+0x158, TM +0xa28/+0xa90. `next` is the next state's ClassInfo (null when none).
+hook fn_13371b0 13371b0
+  pre  mover  [[rcx+0x128]+0xf8] 0x460
+  pre  hunt   [[rcx+0x128]+0x280]+0xfa78 0x114
+hook HeroStateSwingLocal_OnExit 1330b80
+  pre  actor  [rcx+0x10] 0xb0
+  pre  clock  img+0xc10e6e0 0x30
+  pre  cache  [rcx+0x128] 0x300
+  pre  next   rdx 0xf0
+  pre  trk    [[rcx+0x128]+0x250] 0x780
+  post trk    [[@rcx+0x128]+0x250] 0x780
+  pre  o258   [[rcx+0x128]+0x258]+0x254 4
+  post o258   [[@rcx+0x128]+0x258]+0x254 4
+  pre  o248   [[rcx+0x128]+0x248]+0xf98 8
+  post o248   [[@rcx+0x128]+0x248]+0xf98 8
+  pre  cd0    [[rcx+0x128]+0xd0]+0x744 4
+  post cd0    [[@rcx+0x128]+0xd0]+0x744 4
+  pre  cam    [[rcx+0x128]+0x108]+0x14c 16
+  post cam    [[@rcx+0x128]+0x108]+0x14c 16
+  pre  tmw    [rcx+0x110]+0xa28 0x70
+  post tmw    [@rcx+0x110]+0xa28 0x70
+  pre  e38    [[rcx+0x110]+0x50]+0xe38 1
+  pre  htcp   [[[rcx+0x128]+0x80]+0x48]+0x40 8
+  pre  htc0   [[[[rcx+0x128]+0x80]+0x48]+0x40]+0x1f90 8
+  pre  htc1   [[[rcx+0x128]+0x80]+0x48]+0x4a80 8
+  pre  swflag img+0xb220200 1
+  pre  swc0   [[[[[[rcx+0x128]+0x250]+0x48]+0x80]+0x48]+0x5f8]+0x1028 0x34
+  pre  swc1   [[[[[[rcx+0x128]+0x250]+0x48]+0x80]+0x48]+0x618]+0x1028 0x34
+hook fn_1338550 1338550
+  callers 1330b80-13310a5
+  pre  regs
+  post regs
+  post o1     @r8 4
+  post o2     @r9 4
+  post o3     [@rsp+0x28] 4
+  post o4     [@rsp+0x30] 4
+hook fn_f33650 f33650
+  callers 1330b80-13310a5
+  pre  regs
+  pre  stk    rsp+0x28 4
+  post trk    @rcx 0x780
+hook fn_10f1ed0 10f1ed0
+  callers 1330b80-13310a5
+  pre  regs
+hook fn_10ece70 10ece70
+  callers 1330b80-13310a5
+  pre  regs
+hook fn_f74360 f74360
+  callers 1330b80-13310a5
+  pre  regs
+hook swing_camturn 1060cd0
+  pre  regs
+hook fn_2a3eea0 2a3eea0
+  callers 1330b80-13310a5 1328600-1328ec0
+  pre  regs
+  pre  stk    rsp+0x20 0x48
+# Processor OnEnter. Mover +0x5c8..+0x5d4 (0x3514e50), +0x154, +0x77c; the swing counters at 0xb24b63c..0xb24b664;
+# the anim variable table [[0x9e9ba70]+0x20]+0x88 indexed by TransitionData +0x7f.
+hook HeroStateSwing_OnEnter 1328600
+  pre  actor  [rcx+0x10] 0xb0
+  pre  xform  [[rcx+0x10]] 64
+  pre  cache  [rcx+0xf0] 0x300
+  pre  mover  [[rcx+0xf0]+0xf8] 0x780
+  post mover  [[@rcx+0xf0]+0xf8] 0x780
+  pre  trk730 [[rcx+0xf0]+0x250]+0x730 4
+  pre  g632   img+0xb24b632 2
+  pre  gcnt   img+0xb24b63c 0x2c
+  post gcnt   img+0xb24b63c 0x2c
+  pre  vtbl   [[img+0x9e9ba70]+0x20]+0x88 0x100
+hook fn_34d2e50 34d2e50
+  callers 1328600-1328ec0
+  pre  regs
+  post h      @rdx 4
+hook fn_132c020 132c020
+  callers 1328600-1328ec0
+  pre  regs
+  post m      @rcx+0x160 0x40
+hook Swing_ArcAngles 132a410
+  post a5     [@rsp+0x28] 4
+hook macro_set f1b350
+  callers 1328600-1328ec0 132f260-1330070
+  pre  regs
+  post f4c    @rcx+0x4c 4
+hook fn_132b040 132b040
+  callers 1328600-1328ec0
+  pre  regs
+  post proc   @rcx 0x2f0
+hook fn_35206b0 35206b0
+  callers 1328600-1328ec0
+  pre  regs
+hook fn_3534390 3534390
+  callers 1328600-1328ec0
+  pre  regs
+hook fn_3533c80 3533c80
+  callers 1328600-1328ec0
+  pre  regs
+hook fn_3533cd0 3533cd0
+  callers 1328600-1328ec0
+  pre  regs
+hook fn_418b20 418b20
+  callers 1328600-1328ec0
+  pre  regs
+hook fn_29ba890 29ba890
+  callers 1328600-1328ec0 1328fd0-1329307
+  pre  regs
+# Processor OnExit. Component ClassInfo 0xb262790 home slot +0x2790 (table of 1024); `ndata` is the next
+# state's TransitionData (+0x2c, +0x94).
+hook HeroStateSwing_OnExit 1328fd0
+  pre  actor  [rcx+0x10] 0xb0
+  pre  cache  [rcx+0xf0] 0x300
+  pre  cslot  [[rcx+0x10]+0x80]+0x2790 0x40
+  pre  next   rdx 0xf0
+  pre  ndata  r8 0xa0
+  pre  mover  [[rcx+0xf0]+0xf8] 0x780
+  post mover  [[@rcx+0xf0]+0xf8] 0x780
+hook fn_1461890 1461890
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_28ce180 28ce180
+  callers 1328fd0-1329307
+  pre  regs
+  post out    @rdx 4
+hook fn_3257000 3257000
+  callers 1328fd0-1329307
+  pre  regs
+  post regs
+hook fn_28cc150 28cc150
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_351fc80 351fc80
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_3533ce0 3533ce0
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_ab5170 ab5170
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_10ebd00 10ebd00
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_ab2710 ab2710
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_10ebbc0 10ebbc0
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_ab25e0 ab25e0
+  callers 1328fd0-1329307
+  pre  regs
+hook fn_28cae60 28cae60
+  callers 1328fd0-1329307
+  pre  regs
+hook macro_clear f1b620
+  callers 1328fd0-1329307
+  pre  regs
