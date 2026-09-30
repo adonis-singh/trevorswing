@@ -128,15 +128,68 @@ bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w)
   d.exited = 1;
   w.SetZipLockout(r.lockout);
   if (d.td_93 == 4) w.ZipLockoutF1162120();
-  SwingJumpTd td{id, r.rise_gravity, r.fall_gravity, 0.0f, 0.0f};
+  state::SwingJumpData td;
+  td.anim = id;
+  td.gravity = r.rise_gravity;
+  td.jumpGravity = r.fall_gravity;
   if (d.full_dir) {
-    td.ttp = r.ttp;
-    td.pitch_t = Ramp(NegElev(d.dir), -__builtin_bit_cast(float, 0x3fc90fdbu), __builtin_bit_cast(float, 0x3fc90fdbu));
+    td.f20 = r.ttp;
+    td.f30 = Ramp(NegElev(d.dir), -__builtin_bit_cast(float, 0x3fc90fdbu), __builtin_bit_cast(float, 0x3fc90fdbu));
   }
-  if (!w.SwingJump(r.vel, td, d.full_dir != 0, flags)) return false;
+  if (!w.SwingJump(r.vel, td, flags)) return false;
   const float h = d.ratio * 0.5f;
   w.TrackerAirTime(h);
   w.TrackerAirTime(h);
+  return true;
+}
+
+ExitResult SlingExitVelocity(const WebZipDrv& d, const Vec3& p) {
+  const float dz = d.target.z - p.z, dx = d.target.x - p.x;
+  const float m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
+  const float inv = 1.0f / m;
+  const float zs = inv * dz, xs = inv * dx;
+  float hd = float(sqrt_ss(sf(zs * zs + xs * xs))) * m;
+  hd = 0.0f < m ? hd : 0.0f;
+  const float along = (d.dir.y * d.vin.y + d.dir.x * d.vin.x) + d.vin.z * d.dir.z;
+  const float S = fmax_sse(fmax_sse(fmin_sse(20.0f - along, 2.0f), 0.0f) + along, 14.0f);
+  const float H = (d.target.y - p.y) + 5.0f;
+  const float k = fmin_sse(fmax_sse((hd - 1.0f) * __builtin_bit_cast(float, 0x3e124925u), 0.0f), 1.0f);
+  const float T = fmin_sse(((5.0f - k * 5.0f) + hd + 3.0f) / S, 0.75f);
+  const float it = 1.0f / T;
+  ExitResult r{};
+  r.vel.y = (H + H) * it;
+  r.rise_gravity = r.vel.y * it;
+  r.fall_gravity = 24.0f;
+  r.ttp = (1.0f - k) * __builtin_bit_cast(float, 0x3e4cccceu) + 0.1f;
+  const float q = d.dir.z * d.dir.z + d.dir.x * d.dir.x;
+  const bool small = q < __builtin_bit_cast(float, 0x26901d7du);
+  const float f = S / float(sqrt_ss(sf(q)));
+  r.vel.x = small ? S : f * d.dir.x;
+  r.vel.z = small ? 0.0f : f * d.dir.z;
+  r.lockout_set = true;
+  return r;
+}
+
+bool SlingCheckTransitions(AutoLaunchSlingDrv& s, float time_in_state, float T, const Vec3& hero_pos,
+                           SlingCheckWorld& w) {
+  WebZipDrv& d = s.z;
+  if (!ExitGate(time_in_state, T)) return false;
+  if (s.ledge_crest) return w.LedgeCrest();
+  ExitResult r = SlingExitVelocity(d, hero_pos);
+  const bool both = d.f315 && d.f316;
+  uint32_t id = JumpAnimId(d.td_93, w.TrackerJumpState(), d.f315 != 0, both);
+  if (!both) id = 0xc3e028a;
+  w.TrackerF329f0();
+  w.MomentumReward(d.vin, r.vel);
+  d.exited = 1;
+  d.ratio = ExitAirTime(r.vel.y, r.rise_gravity, r.fall_gravity);
+  state::SwingJumpData td;
+  td.anim = id;
+  td.gravity = r.rise_gravity;
+  td.jumpGravity = r.fall_gravity;
+  td.blend = r.ttp;
+  if (!w.SwingJump(r.vel, td, 0)) return false;
+  w.TrackerAirTime(d.ratio * 0.5f);
   return true;
 }
 

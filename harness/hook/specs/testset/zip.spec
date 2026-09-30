@@ -54,6 +54,19 @@ hook zip_check 1394750
   pre  xform  [[rcx+0x10]] 64
   post regs
   post drv    @rcx 0x318
+# HeroStateAutoLaunchSlingLocal (driver subclass, 0x320): OnEnter 0x1380140 (then 0x1394260) and
+# CheckTransitions 0x1380170 (its own exit velocity 0x1380750, or HeroStateLedgeCrest with +0x31c).
+hook zip_sling_enter 1380140
+  pre  td     rdx 0x100
+  post ext    @rcx+0x318 8
+hook zip_sling_check 1380170
+  pre  regs
+  pre  drv    rcx 0x320
+  pre  gtime  img+0xc10e6e0 8
+  pre  aclock [rcx+0x10]+0x90 0x18
+  pre  xform  [[rcx+0x10]] 64
+  post regs
+  post drv    @rcx 0x320
 # WebZipExitVelocity(actor, Vec3* outVel, float* outRiseG, float* outFallG, float* outLockout /*[rsp+0x28]*/,
 # Params* /*[rsp+0x30]*/, float* outTTP /*[rsp+0x38]*/). rbx = the driver when called from CheckTransitions.
 hook zip_exitvel 1395cd0

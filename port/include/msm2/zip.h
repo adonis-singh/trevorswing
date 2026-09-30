@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/state.h"
 
 namespace msm2::zip {
 
@@ -244,15 +245,6 @@ uint32_t SetupConfigGetter(uint32_t targets, bool holder_58, bool actor_14543b0,
 // Swing-jump anim id 0x1392d20(zip type +0x2f0, HeroTraversalTracker 0xf2fcd0, +0x315, +0x315 && +0x316).
 uint32_t JumpAnimId(uint32_t zip_type, uint32_t tracker_state, bool b315, bool both);
 
-// The HeroStateSwingJump transition data fields the exit jump writes (the rest is 0xf3b840's defaults).
-struct SwingJumpTd {
-  uint32_t id;           // +0x00
-  float rise_gravity;    // +0x18
-  float fall_gravity;    // +0x1c
-  float ttp;             // +0x20, only with +0x30d
-  float pitch_t;         // +0x30, only with +0x30d: LinearStep(NegElev(+0x2bc), -pi/2, pi/2)
-};
-
 struct CheckWorld {
   virtual bool TransitionSwim() = 0;                  // [+0x110] vf+0x700 0x112ede0 (0x7855324c)
   virtual bool EntityExit() = 0;                      // vf+0xb0 0x13954d0 (+0x2fc: vehicle / synced anim target)
@@ -264,11 +256,39 @@ struct CheckWorld {
   virtual void MomentumReward(const Vec3& vin, Vec3& vel) = 0;  // 0xf37ca0(tracker, &+0x2d4, &vel)
   virtual void SetZipLockout(float lockout) = 0;      // 0x1162150(cache+0x260, lockout, 1)
   virtual void ZipLockoutF1162120() = 0;              // 0x1162120(cache+0x260), when +0x2f0 == 4
-  // vf+0xc0 0x1395990: HTM +0x3c0 0x111a4b0 (vel, td, 0x12, flags).
-  virtual bool SwingJump(const Vec3& vel, const SwingJumpTd& td, bool full_dir, uint32_t flags) = 0;
+  // HTM +0x3c0 0x111a4b0 (vel, td, 0x12, flags); from vf+0xc0 0x1395990 for the web zip.
+  virtual bool SwingJump(const Vec3& vel, const state::SwingJumpData& td, uint32_t flags) = 0;
   virtual void TrackerAirTime(float t) = 0;           // 0xf33110(tracker, t)
 };
-// CheckTransitions 0x1394750. T: processor duration +0x1a0.
+// CheckTransitions 0x1394750. T: processor duration +0x1a0. The swing-jump data (0xf3b840 defaults) gets
+// anim id, gravity = rise, jumpGravity = fall and, with +0x30d, +0x20 ttp and +0x30
+// LinearStep(NegElev(+0x2bc), -pi/2, pi/2).
 bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w);
+
+// ---- HeroStateAutoLaunchSlingLocal (driver subclass, 0x320) -------------------------------------------
+struct AutoLaunchSlingDrv {
+  WebZipDrv z;
+  float f318;                  // +0x318 td+0xac
+  uint8_t ledge_crest;         // +0x31c td+0xb0 != 0
+  uint8_t pad31d[3];
+};
+static_assert(offsetof(AutoLaunchSlingDrv, ledge_crest) == 0x31c && sizeof(AutoLaunchSlingDrv) == 0x320);
+// OnEnter 0x1380140, then DriverEnter.
+inline void AutoLaunchSlingEnter(AutoLaunchSlingDrv& d, const uint8_t* td) {
+  d.ledge_crest = td[0xb0] != 0;
+  __builtin_memcpy(&d.f318, td + 0xac, 4);
+}
+// Exit velocity 0x1380750: ballistic to the target (+0x2a4) with horizontal speed from the entry velocity along
+// +0x2bc (at least 14), apex 5 m above the target, time to peak <= 0.75; fall gravity 24.
+ExitResult SlingExitVelocity(const WebZipDrv& d, const Vec3& hero_pos);
+struct SlingCheckWorld : CheckWorld {
+  // RequestTransition(HeroStateLedgeCrest 0xb2383e0) with the zip target entity (+0x290), +0x2a0, +0x2bc, 4,
+  // 0.45, +0x318, 1.5, +0x30b and 0xbbf6fd08.
+  virtual bool LedgeCrest() = 0;
+};
+// CheckTransitions 0x1380170: the time gate, then LedgeCrest with +0x31c, else the exit jump (anim id
+// 0xc3e028a unless +0x315 && +0x316, flags 0, blend +0x24 = ttp, no zip lockout, one tracker air time).
+bool SlingCheckTransitions(AutoLaunchSlingDrv& d, float time_in_state, float T, const Vec3& hero_pos,
+                           SlingCheckWorld& w);
 
 }  // namespace msm2::zip

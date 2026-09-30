@@ -10,7 +10,9 @@ using namespace msm2::zip;
 
 namespace {
 
-bool own_call(uint64_t r) { return (r >= 0x1394750 && r < 0x1394ae3) || (r >= 0x1395990 && r < 0x13959e8); }
+bool own_call(uint64_t r) {
+  return (r >= 0x1394750 && r < 0x1394ae3) || (r >= 0x1395990 && r < 0x13959e8) || (r >= 0x1380170 && r < 0x1380400);
+}
 
 struct Calls {
   std::vector<const ts::Call*> v;
@@ -24,7 +26,7 @@ struct Calls {
   }
 };
 
-struct Replay : CheckWorld {
+struct Replay : SlingCheckWorld {
   const ts::Recording& rec;
   ts::Checker& chk;
   uint64_t frame;
@@ -39,6 +41,7 @@ struct Replay : CheckWorld {
   bool TransitionSwim() override { return (swim.next(frame, "TransitionSwim")->post_regs().rax & 0xff) != 0; }
   bool EntityExit() override { fail("entity exit (+0x2fc) is not recorded"); }
   bool ForceReturn() override { fail("force return (+0x2fd) is not recorded"); }
+  bool LedgeCrest() override { fail("ledge crest (+0x31c) is not recorded"); }
   ExitResult ExitVelocity(const ExitParams& p) override {
     if (!exitvel || !cfg) fail("no exit velocity call with its config getter inside CheckTransitions");
     auto want = exitvel->pre_dump("params");
@@ -72,17 +75,12 @@ struct Replay : CheckWorld {
     chk.eq_u32(1, (uint32_t)(c->pre_regs().r8 & 0xff), "zip lockout flag", frame);
   }
   void ZipLockoutF1162120() override { lockout4.next(frame, "0x1162120"); }
-  bool SwingJump(const Vec3& vel, const SwingJumpTd& td, bool full_dir, uint32_t flags) override {
+  bool SwingJump(const Vec3& vel, const state::SwingJumpData& td, uint32_t flags) override {
     const ts::Call* c = jump.next(frame, "swing jump request");
-    auto data = c->pre_dump("data");
     zt::eq_vec(chk, vel, zt::vec(c->pre_dump("vel")), "jump vel", frame);
-    chk.eq_u32(td.id, ts::at<uint32_t>(data, 0), "jump id", frame);
-    chk.eq_f32(td.rise_gravity, ts::at<float>(data, 0x18), "jump rise gravity", frame);
-    chk.eq_f32(td.fall_gravity, ts::at<float>(data, 0x1c), "jump fall gravity", frame);
-    if (full_dir) {
-      chk.eq_f32(td.ttp, ts::at<float>(data, 0x20), "jump ttp", frame);
-      chk.eq_f32(td.pitch_t, ts::at<float>(data, 0x30), "jump pitch", frame);
-    }
+    // +0x3f is not initialised by 0xf3b840.
+    chk.eq_bytes({(const uint8_t*)&td, 0x3f}, c->pre_dump("data").subspan(0, 0x3f), "jump data", frame);
+    chk.eq_bytes({(const uint8_t*)&td + 0x40, 0x18}, c->pre_dump("data").subspan(0x40, 0x18), "jump data +0x40", frame);
     chk.eq_u32(0x12, (uint32_t)(c->pre_regs().r9 & 0xff), "jump kind", frame);
     chk.eq_u32(flags, ts::at<uint32_t>(c->pre_dump("stk"), 0x28), "jump flags", frame);
     return (c->post_regs().rax & 0xff) != 0;
@@ -98,7 +96,7 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker chk{"zip_ct"};
-  uint64_t n = 0, njump = 0, nswim = 0;
+  uint64_t n = 0, njump = 0, nswim = 0, nsling = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_momentum")) continue;
@@ -112,15 +110,17 @@ int main(int argc, char** argv) {
     auto exits = rec.calls("zip_exitvel"), launches = rec.calls("zip_launchvel"), slings = rec.calls("zip_slingcfg");
     std::vector<std::vector<ts::Call>> cfgs;
     for (auto g : {"zip_cfg_340", "zip_cfg_390", "zip_cfg_3e0", "zip_cfg_430"}) cfgs.push_back(rec.calls(g));
-    for (auto& c : rec.calls("zip_check")) {
+    auto run = [&](const ts::Call& c, bool sling) {
       const ts::Call* setup = nullptr;
       for (auto& s : setups)
         if (zt::idx(rec, s.post) < zt::idx(rec, c.pre)) setup = &s;
       if (!setup) __builtin_trap();
       auto pre = c.pre_dump("drv");
-      WebZipDrv d = zt::load<WebZipDrv>(pre);
+      AutoLaunchSlingDrv d{};
+      std::memcpy(&d, pre.data(), sling ? sizeof(AutoLaunchSlingDrv) : sizeof(WebZipDrv));
       float tis = state::TimeInState(zt::load<state::ActorClock>(c.pre_dump("aclock")),
                                      ts::at<double>(c.pre_dump("gtime"), 0), ts::at<double>(pre, 0xe0));
+      float T = ts::at<float>(setup->post_dump("proc"), 0x1a0);
       Replay w(rec, chk, c.frame);
       w.swim = own("fn_112ede0", c);
       w.state = own("fn_f2fcd0", c);
@@ -136,17 +136,22 @@ int main(int argc, char** argv) {
           if (const ts::Call* x = zt::inner(rec, v, *w.exitvel)) w.cfg = x;
       w.launch = zt::inner(rec, launches, c);
       if (w.launch) w.slingcfg = zt::inner(rec, slings, *w.launch);
-      bool got = CheckTransitions(d, tis, ts::at<float>(setup->post_dump("proc"), 0x1a0), w);
+      bool got = sling ? SlingCheckTransitions(d, tis, T, zt::vec(c.pre_dump("xform"), 0x30), w)
+                       : CheckTransitions(d.z, tis, T, w);
       chk.eq_u32(got, (uint32_t)(c.post_regs().rax & 0xff), "result", c.frame);
       for (auto* k : {&w.swim, &w.state, &w.r329f0, &w.momentum, &w.lockout, &w.lockout4, &w.jump, &w.airtime})
         chk.eq_u32((uint32_t)k->i, (uint32_t)k->v.size(), "world calls made", c.frame);
-      chk.eq_bytes({(const uint8_t*)&d + 0x140, 0x318 - 0x140}, c.post_dump("drv").subspan(0x140), "driver", c.frame);
+      size_t len = (sling ? sizeof(AutoLaunchSlingDrv) : sizeof(WebZipDrv)) - 0x140;
+      chk.eq_bytes({(const uint8_t*)&d + 0x140, len}, c.post_dump("drv").subspan(0x140, len), "driver", c.frame);
       n++;
+      if (sling) nsling++;
       if (w.jump.i) njump++;
       if (w.swim.i && got && !w.jump.i) nswim++;
-    }
+    };
+    for (auto& c : rec.calls("zip_check")) run(c, false);
+    for (auto& c : rec.calls("zip_sling_check")) run(c, true);
   }
-  std::printf("CheckTransitions calls: %llu (%llu swing-jump requests, %llu swim exits)\n", (unsigned long long)n,
-              (unsigned long long)njump, (unsigned long long)nswim);
+  std::printf("CheckTransitions calls: %llu (%llu AutoLaunchSling; %llu swing-jump requests, %llu swim exits)\n",
+              (unsigned long long)n, (unsigned long long)nsling, (unsigned long long)njump, (unsigned long long)nswim);
   return chk.report();
 }
