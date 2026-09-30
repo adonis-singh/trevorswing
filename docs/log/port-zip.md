@@ -19,11 +19,14 @@
   never used in free-roam recordings, the query always returns the fallback entry +0x14a30), the zip point
   curve 0x310f440 and the perch-entity lookup of the fan (interfaces; 0 recorded occurrences), the vf+0xb0
   entity dispatch 0x13954d0 (+0x2fc never set).
-- In progress: `port-zip-6` (queued) records the td hooks (zip_td_left/right/point, SSM_RequestState ret) and
-  the fixed camera handle dumps (`post h rax 4`). Then run `zip_td` and `zip_driver` on it (ts file
-  `data/scratch/port-zip/ts6.txt`): expect zip_td requests == zips, zip_effects 0 mismatches.
-- Waiting on others: the harness caller filter (not in `harness/RECORDING_FORMAT.md` yet) to cut the
-  collision-query hooks (~480 MB/session).
+- In progress: `port-zip-8` (zip_wall.pad, first recording with the zip.spec caller filters) and `port-zip-9`
+  (zip_fan.pad, sideways air zips for the fan probes 0x1396d00) are queued via record_when_free.sh (logs
+  `data/scratch/port-zip/rec8.log`, `rec9.log`). Then: `runall.sh` and `zip_td` on each (ts files `ts8.txt`,
+  `ts9.txt`); check that check counts per call match port-zip-7 (the filters only drop calls the tests skip),
+  zip_probes "with the fan" > 0 on port-zip-9, and whether zip_cfg_390 (ground config) is called.
+- Caller filters (harness `callers`): on the zip_cq_* collision hooks, cam_matrix, stick_world_dir, the
+  CheckTransitions world calls, SSM_RequestState and the camera mode hooks. Merged with specs that hook the
+  same function unfiltered, the merged hook records every call (harness/hook/README.md).
 
 ## 2026-09-30 22:25 — Probes, launch solver, CheckTransitions, sling, vf19, td build, +0x1503f cone
 
