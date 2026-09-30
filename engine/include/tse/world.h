@@ -40,12 +40,17 @@ struct WorldView {
     std::span<const fmt::Ymap> ymaps;
     std::span<const fmt::Archetype> archetypes;
     std::span<const fmt::Entity> entities;
+    // LOD children in the default state, CSR by parent. A parent with fewer than numChildren here (children are MLO
+    // instances, script-only ymaps, or outside the imported region) keeps drawing, as a LOD stays drawn in GTA until
+    // all its children are available.
+    std::vector<uint32_t> childStart, children;
     explicit WorldView(const Cache& c);
 
     // Default world state: the ymap is loaded without scripts (not scripted, not an IPL map group).
     bool defaultState(const fmt::Entity& e) const;
-    // GTA's LOD hierarchy by distance: an entity draws within its lodDist and hands over to its children inside
-    // childLodDist. Shadow-only archetypes are excluded (they never reach the colour passes).
+    float lodDist(uint32_t entity) const;
+    // LOD tree walk by distance from the roots (entities without a parent within their lodDist). Shadow-only
+    // archetypes are excluded (they never reach the colour passes).
     std::vector<uint32_t> visibleEntities(Vec3 camera) const;
 };
 

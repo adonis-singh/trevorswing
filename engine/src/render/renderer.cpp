@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -47,10 +48,14 @@ namespace {
 
 struct DrawData {
     float row[12];
-    uint32_t texture, flags;
+    uint32_t texture, flags;  // flags: DrawFlag bits, tint palette row in bits 8..15
     float alphaRef;
-    uint32_t pad;
+    uint32_t palette;  // tint palette texture slot
 };
+
+namespace DrawFlag {
+constexpr uint32_t AlphaTest = 1, VertexAlpha = 2, TintCol0 = 4, TintCol1 = 8, VertexColour = 16, Water = 32;
+}
 static_assert(sizeof(DrawData) == 64);
 
 struct PushConstants {
@@ -66,7 +71,7 @@ struct Buffer {
     VkDeviceSize size = 0;
 };
 
-enum class MatClass : uint8_t { Opaque, Cutout, Blend };
+enum class MatClass : uint8_t { Opaque, Cutout, Decal, Alpha, Skip };
 
 }  // namespace
 
@@ -92,6 +97,8 @@ struct Renderer::Impl {
     std::vector<VkImage> images;
     std::vector<VkImageView> views;
     std::vector<uint32_t> matTexture;  // per material: GPU texture slot or ~0
+    std::vector<uint32_t> matPalette;  // per material: tint palette slot or ~0
+    std::vector<uint32_t> matFlags;
     std::vector<MatClass> matClass;
     std::vector<float> matAlphaRef;
     VkSampler sampler = VK_NULL_HANDLE;
@@ -295,27 +302,48 @@ struct Renderer::Impl {
         uploadBuffer(ibuf, i.data(), i.size());
     }
 
-    // Material class from GTA's render bucket (0 opaque, 1 alpha, 2 decal, 3 cutout, ...) and its colour texture:
-    // DiffuseSampler, or the first terrain layer for multi-layer terrain shaders.
+    // Material class from GTA's render bucket (0 opaque, 1 alpha, 2 decal, 3 cutout, 6 water) and shader, following
+    // CodeWalker's BasicShader: colour texture is DiffuseSampler (first terrain layer for terrain shaders); _tnt shaders
+    // multiply by TintPaletteSampler at column = vertex colour0.b (colour1.b for trees), row = entity tint; decals
+    // scale alpha by vertex colour0.a. Shaders that write no albedo (shadow proxies, normal/spec/ambient/emissive-only
+    // decals), cables and distance maps are not drawn.
     void classifyMaterials() {
-        const uint32_t hDiffuse = joaat("diffusesampler"), hLayer0 = joaat("texturesampler_layer0");
+        const uint32_t hDiffuse = joaat("diffusesampler"), hLayer0 = joaat("texturesampler_layer0"), hPalette = joaat("tintpalettesampler");
+        static const std::unordered_set<std::string> skip = {"trees_shadow_proxy", "decal_shadow_only", "decal_normal_only", "decal_spec_only",
+                                                             "decal_amb_only", "spec_decal", "decal_emissive_only", "decal_emissivenight_only",
+                                                             "distance_map", "cable"};
         matTexture.assign(materials.size(), UINT32_MAX);
+        matPalette.assign(materials.size(), UINT32_MAX);
+        matFlags.assign(materials.size(), 0);
         matClass.assign(materials.size(), MatClass::Opaque);
         matAlphaRef.assign(materials.size(), 0.5f);
+        auto slotOf = [](uint32_t tex) { return (tex == fmt::kTexNull || tex == fmt::kTexUnresolved) ? UINT32_MAX : tex; };
         for (size_t m = 0; m < materials.size(); m++) {
             const auto& ma = materials[m];
-            uint32_t tex = fmt::kTexNull;
-            for (uint32_t p = ma.paramStart; p < ma.paramStart + ma.paramCount; p++)
-                if (params[p].type == fmt::ParamTexture && params[p].hash == hDiffuse) tex = params[p].texture;
+            std::string shader = cache.drawables.str(ma.shaderName);
+            uint32_t tex = fmt::kTexNull, pal = fmt::kTexNull;
+            for (uint32_t p = ma.paramStart; p < ma.paramStart + ma.paramCount; p++) {
+                if (params[p].type != fmt::ParamTexture) continue;
+                if (params[p].hash == hDiffuse) tex = params[p].texture;
+                if (params[p].hash == hPalette) pal = params[p].texture;
+            }
             if (tex == fmt::kTexNull)
                 for (uint32_t p = ma.paramStart; p < ma.paramStart + ma.paramCount; p++)
                     if (params[p].type == fmt::ParamTexture && params[p].hash == hLayer0) tex = params[p].texture;
-            matTexture[m] = (tex == fmt::kTexNull || tex == fmt::kTexUnresolved) ? UINT32_MAX : tex;
+            matTexture[m] = slotOf(tex);
+            matPalette[m] = slotOf(pal);
+            uint32_t f = 0;
+            if (matPalette[m] != UINT32_MAX) f |= shader.starts_with("trees") ? DrawFlag::TintCol1 : DrawFlag::TintCol0;
+            if (shader == "cpv_only") f |= DrawFlag::VertexColour;
             switch (ma.renderBucket) {
                 case 0: matClass[m] = MatClass::Opaque; break;
-                case 3: matClass[m] = MatClass::Cutout; break;
-                default: matClass[m] = MatClass::Blend; break;
+                case 3: matClass[m] = MatClass::Cutout; f |= DrawFlag::AlphaTest; break;
+                case 2: matClass[m] = MatClass::Decal; f |= DrawFlag::VertexAlpha; break;
+                case 6: matClass[m] = MatClass::Alpha; f |= DrawFlag::Water; break;
+                default: matClass[m] = MatClass::Alpha; break;
             }
+            if (skip.count(shader)) matClass[m] = MatClass::Skip;
+            matFlags[m] = f;
         }
     }
 
@@ -325,12 +353,13 @@ struct Renderer::Impl {
         // only the colour textures the materials use
         std::unordered_map<uint32_t, uint32_t> slot;
         std::vector<uint32_t> order;
-        for (auto& t : matTexture) {
-            if (t == UINT32_MAX) continue;
-            auto [it, ins] = slot.try_emplace(t, static_cast<uint32_t>(order.size()));
-            if (ins) order.push_back(t);
-            t = it->second;
-        }
+        for (auto* v : {&matTexture, &matPalette})
+            for (auto& t : *v) {
+                if (t == UINT32_MAX) continue;
+                auto [it, ins] = slot.try_emplace(t, static_cast<uint32_t>(order.size()));
+                if (ins) order.push_back(t);
+                t = it->second;
+            }
         images.resize(order.size());
         views.resize(order.size());
 
@@ -591,6 +620,7 @@ struct Renderer::Impl {
         // draw list
         std::vector<DrawData> draws;
         std::vector<VkDrawIndexedIndirectCommand> opaque, blend;
+        std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // sorted back to front after the decals
         auto visible = world.visibleEntities(cam.eye);
         uint64_t tris = 0;
         for (uint32_t ei : visible) {
@@ -599,7 +629,8 @@ struct Renderer::Impl {
             if (a.drawable == fmt::kNone) continue;
             const auto& d = drawables[a.drawable];
             float dx = e.pos[0] - cam.eye.x, dy = e.pos[1] - cam.eye.y, dz = e.pos[2] - cam.eye.z;
-            int lod = drawableLod(d, std::sqrt(dx * dx + dy * dy + dz * dz));
+            float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            int lod = drawableLod(d, dist);
             if (lod < 0) continue;
             Mat34 em = entityMatrix(e, true);
             for (uint32_t mi = d.modelStart[lod]; mi < d.modelStart[lod] + d.modelCount[lod]; mi++) {
@@ -607,19 +638,24 @@ struct Renderer::Impl {
                 Mat34 m = em * Mat34::from(mo.xform);
                 for (uint32_t gi = mo.geomStart; gi < mo.geomStart + mo.geomCount; gi++) {
                     const auto& g = geoms[gi];
+                    MatClass mc = matClass[g.material];
+                    if (mc == MatClass::Skip) continue;
                     DrawData dd{};
                     std::memcpy(dd.row, m.m.data(), sizeof(dd.row));
                     dd.texture = matTexture[g.material];
-                    dd.flags = matClass[g.material] == MatClass::Cutout ? 1u : 0u;
+                    dd.palette = matPalette[g.material];
+                    dd.flags = matFlags[g.material] | (std::min(e.tint, 255u) << 8);
                     dd.alphaRef = matAlphaRef[g.material];
                     VkDrawIndexedIndirectCommand c{g.indexCount, 1, g.indexStart, static_cast<int32_t>(g.vertexStart), static_cast<uint32_t>(draws.size())};
-                    (matClass[g.material] == MatClass::Blend ? blend : opaque).push_back(c);
+                    if (mc == MatClass::Alpha) alpha.push_back({dist, c});
+                    else (mc == MatClass::Decal ? blend : opaque).push_back(c);
                     draws.push_back(dd);
                     tris += g.indexCount / 3;
                 }
             }
         }
-        // blended geometry back to front by entity distance is approximated by draw order (far LODs first in the list)
+        std::stable_sort(alpha.begin(), alpha.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (auto& [dist, c] : alpha) blend.push_back(c);
         Buffer drawBuf = makeBuffer(std::max<size_t>(64, draws.size() * sizeof(DrawData)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(drawBuf.mapped, draws.data(), draws.size() * sizeof(DrawData));

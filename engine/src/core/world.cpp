@@ -1,5 +1,6 @@
 #include "tse/world.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace tse {
@@ -29,26 +30,55 @@ WorldView::WorldView(const Cache& c)
     : cache(c),
       ymaps(c.world.get<fmt::Ymap>("ymaps")),
       archetypes(c.world.get<fmt::Archetype>("archetypes")),
-      entities(c.world.get<fmt::Entity>("entities")) {}
+      entities(c.world.get<fmt::Entity>("entities")) {
+    childStart.assign(entities.size() + 1, 0);
+    for (const fmt::Entity& e : entities)
+        if (e.parent >= 0 && defaultState(e)) childStart[e.parent + 1]++;
+    for (size_t i = 0; i < entities.size(); i++) childStart[i + 1] += childStart[i];
+    children.resize(childStart.back());
+    std::vector<uint32_t> fill(childStart.begin(), childStart.end() - 1);
+    for (uint32_t i = 0; i < entities.size(); i++)
+        if (entities[i].parent >= 0 && defaultState(entities[i])) children[fill[entities[i].parent]++] = i;
+}
 
 bool WorldView::defaultState(const fmt::Entity& e) const {
     return (ymaps[e.ymap].flags & (fmt::YmapScripted | fmt::YmapMapGroup)) == 0;
 }
 
+float WorldView::lodDist(uint32_t i) const {
+    const fmt::Entity& e = entities[i];
+    return e.lodDist > 0 ? e.lodDist : archetypes[e.archetype].lodDist;
+}
+
 std::vector<uint32_t> WorldView::visibleEntities(Vec3 cam) const {
-    std::vector<uint32_t> out;
-    for (uint32_t i = 0; i < entities.size(); i++) {
+    auto dist = [&](uint32_t i) {
         const fmt::Entity& e = entities[i];
-        if (!defaultState(e)) continue;
-        const fmt::Archetype& a = archetypes[e.archetype];
-        if (a.flags & archflag::ShadowOnly) continue;
         float dx = e.pos[0] - cam.x, dy = e.pos[1] - cam.y, dz = e.pos[2] - cam.z;
-        float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-        float lodDist = e.lodDist > 0 ? e.lodDist : a.lodDist;
-        if (d >= lodDist) continue;
-        if (e.numChildren > 0 && d < e.childLodDist) continue;
-        out.push_back(i);
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    };
+    // CodeWalker LodManager: a parent is replaced by all its children when every child is loaded and the camera is
+    // within its childLodDist or any child is within its own lodDist.
+    auto useChildren = [&](uint32_t i) {
+        uint32_t n = childStart[i + 1] - childStart[i];
+        if (n == 0 || n < entities[i].numChildren) return false;
+        if (dist(i) <= entities[i].childLodDist) return true;
+        for (uint32_t k = childStart[i]; k < childStart[i + 1]; k++)
+            if (dist(children[k]) <= lodDist(children[k])) return true;
+        return false;
+    };
+    std::vector<uint32_t> out, stack;
+    for (uint32_t i = 0; i < entities.size(); i++)
+        if (entities[i].parent < 0 && defaultState(entities[i]) && dist(i) <= lodDist(i)) stack.push_back(i);
+    while (!stack.empty()) {
+        uint32_t i = stack.back();
+        stack.pop_back();
+        if (useChildren(i)) {
+            for (uint32_t k = childStart[i]; k < childStart[i + 1]; k++) stack.push_back(children[k]);
+        } else if (!(archetypes[entities[i].archetype].flags & archflag::ShadowOnly)) {
+            out.push_back(i);
+        }
     }
+    std::sort(out.begin(), out.end());
     return out;
 }
 
