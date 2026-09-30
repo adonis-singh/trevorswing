@@ -380,3 +380,32 @@ f2d780	HTT_LoopBonus	void(trk): +0x398 toward min(cfg +0x1028, +0x1054) by at mo
 12efda0	HeroStateJumpLocal_EntitySteer	bool(drv): vf62 steering gate with +0x376 (TM 0x1138620, entity speed vs +0x2a4)
 12d3710	HeroStateFallLocal_AirSpeedRate	vf54: rate 15 when +0x3a9
 12d3730	HeroStateFallLocal_TurnRate	vf55: halve the vf61 rate when +0x3a8
+12df410	HeroStateJump_UpdateA	void(proc, dt): Jump processors batch A (lean, sounds, landing predictor, web timers, platform)
+12df970	HeroStateFall_UpdateB	void(proc): Fall processor batch B (vf29 anim state, vf30 rate)
+12d1540	HeroStateFall_OnEnter	void(proc, TransitionData*): tracker state, Fall fields, calls HeroStateJump_OnEnter, anim select
+12d1740	HeroStateFall_OnExit	void(proc, ClassInfo* next, TransitionData* nextData): HeroStateJump_OnExit, event 0x54595073
+12dc930	HeroStateJump_OnExit	void(proc, next, nextData): macro clear, lean/head-aim layer removal, sound deinit, dodge end
+12dc8b0	HeroStateJump_Activate	vf10: HeroStateJumpBase vf10, procFlags |= 0x41, +0x474/+0x475 reset, +0x46c = 0
+12dfad0	HeroStateJumpBase_Activate	vf10: HeroState_InitProcessor, macro vf10(0x20), mover +0x154 |= 0x10
+3673aa0	State_Activate	vf10: +0xe8 |= 2
+119e120	HeroState_SetProcFlags	void(proc, bits): +0xf8 |= bits
+12d18a0	HeroStateFall_AnimState	vf29: fall/landing anim state machine
+12d2280	HeroStateFall_AnimRate	vf30: anim rate from the fall time (tail-jumps to 0x28ce590)
+12dd330	HeroStateJump_AirLean	vf31: air lean spring and head aim layer
+12dda00	HeroStateJump_SoundParams	vf33: VerticalSpeed, FallTime, FallDistanceToLanding, HeroFallTimeToLand
+12ddc80	HeroStateJump_LeanDirVar	vf34: anim variable from the +0x418 direction
+12dddb0	HeroStateJump_WebTimers	vf35: +0x448/+0x44c web line timers
+12dfbc0	HeroStateJumpBase_LandType	vf21(proc, vy, force): landing type to [cache+0x320] once (+0x100)
+12dfb60	HeroStateJumpBase_GroundLand	vf20: landing type when the mover is on the ground (+0x460, +0x444 <= 0x993a5ec)
+12dfb20	HeroStateJumpBase_Deactivate	vf13: StateProcessorBase vf13
+12de780	HeroStateJump_PlatformDir	vf47: carries +0x430 along with the platform
+12d24b0	HeroStateFall_EntryAnim	vf40(proc, hash): entry anim hash (tracker state picks the default)
+12d2a70	FallProc_AnimSelect	void(proc, bool force, int state): landing anim selection (+0x4b4)
+12d28f0	FallProc_Lean	void(proc, dt): +0x4cc lean variable 0x9d1aea3d (tail-jumps to 0x28cebc0)
+12de550	HeroStateJump_CameraTarget	vf42: camera handle +0x468
+12de090	HeroStateJump_DodgeStart	vf37: HeroDodgeManager start
+12de0f0	HeroStateJump_DodgeEnd	vf38(proc, next): 0x1089220 unless next is 0xb244c70
+12de710	HeroStateJump_CameraRelease	vf43: 0x105c6b0(camera, +0x468, 0.4, 3, 0)
+12deef0	HeroStateJump_Obj1d8Start	void(proc, 0): 0x10b46e0([cache+0x1d8]), +0x475 |= 8
+3127540	AngleXZ	float(a, b): angle between the (x, z) projections
+f1b350	HeroMacroState_vf10	macro state bits (slot +0x50)
