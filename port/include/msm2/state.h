@@ -123,73 +123,132 @@ static_assert(offsetof(HeroSwingConfig, JumpFromFallHorzMin) == 0x13c && offseto
 struct SwingLocal {
   uint8_t pad0[0xe0];
   double enterTime;  // +0xe0 State: actor time at OnEnter
-  uint8_t pade8[0x108 - 0xe8];
+  uint8_t stateFlags;  // +0xe8 State: bit 2 set by State::OnEnter 0x3673ab0
+  uint8_t stateE9;     // +0xe9 State: TransitionData +0x21
+  uint8_t padea[0xf0 - 0xea];
+  uint64_t msgUpdate;  // +0xf0 message type 'HeroStateSwingUpdate' (0x3505f00)
+  uint64_t msgAction;  // +0xf8 message type 'HeroStateSwingAction'
+  uint8_t driverF100;  // +0x100 StateDriverBase::OnEnter: TransitionData +0x21
+  uint8_t pad101[0x108 - 0x101];
   float messageTime; // +0x108 StateDriver: game time of the last update message (-1 = none)
-  uint8_t pad10c[0x3d0 - 0x10c];
+  uint8_t pad10c[0x3c0 - 0x10c];
+  float floorClearance;  // +0x3c0
+  uint8_t pad3c4[0x3c8 - 0x3c4];
+  uint64_t f3c8;     // +0x3c8
   float apexCap;     // +0x3d0 world height the release apex may not exceed (1e30 = none)
   uint8_t pad3d4[0x404 - 0x3d4];
   Vec3 f404;         // +0x404 Swing_ArcAngles second input
-  uint8_t pad410[0x460 - 0x410];
+  uint8_t pad410[0x454 - 0x410];
+  Vec3 stickDir;     // +0x454 world stick direction
   float stickMag;    // +0x460 stick magnitude
-  uint8_t pad464[0x48c - 0x464];
+  float stickAngle;  // +0x464 stick angle (rad)
+  float inputFilter;    // +0x468
+  float inputStrength;  // +0x46c signed input strength (< 0 pull back)
+  float inputHold;      // +0x470
+  float assistScale;    // +0x474 game setting 0x5b
+  float f478;           // +0x478 trk+0x400
+  uint8_t pad47c[0x480 - 0x47c];
+  float engageStart;    // +0x480 engage blend ramp start (s)
+  float engageEnd;      // +0x484 engage blend ramp end (s)
+  float engage;         // +0x488 engage blend 0..1
   uint32_t attachHandle;  // +0x48c handle of the object the line is attached to (0 = world)
   float attachM[16];      // +0x490 attach object transform rows (x, y, z, translation), 0x1339720
   float attachT[9];       // +0x4d0 its 3x3 transpose
   float attachSpeed;  // +0x4f4 speed of the attach point
-  uint8_t pad4f8[0x504 - 0x4f8];
+  Vec3 localP;       // +0x4f8 attach point in the attach object's space (TransitionData +0x2c)
   Vec3 localA;       // +0x504 attach point in the attach object's space (Swing_ArcAngles input)
-  uint8_t pad510[0x51c - 0x510];
+  Vec3 f510;         // +0x510 attachM * localP
   Vec3 worldB;       // +0x51c attachM * localB, written by Update
   Vec3 localB;       // +0x528
-  uint8_t pad534[0x544 - 0x534];
+  Vec3 pivot;        // +0x534 locked pivot for pole swing
+  uint8_t f540;      // +0x540 upswing reached
+  uint8_t pad541[0x544 - 0x541];
   float releaseMinTime;  // +0x544 time in state before a release is taken
-  uint8_t pad548[0x55c - 0x548];
+  float boostTarget;     // +0x548 SwingMotionSpeedParams.SpeedBoostTarget
+  float boostAccel;      // +0x54c SpeedBoostAccel
+  float boostAccelCur;   // +0x550
+  float boostAccelRate;  // +0x554 SpeedBoostAccelAccel
+  uint8_t boostActive;   // +0x558
+  uint8_t pad559[0x55c - 0x559];
   Vec3 f55c;         // +0x55c rotated by the platform yaw in Update
-  uint8_t pad568[0x598 - 0x568];
+  float f568;        // +0x568 wall-proximity turn scale
+  Vec3 floorPoint;   // +0x56c
+  uint8_t floorValid;  // +0x578
+  uint8_t pad579[0x57c - 0x579];
+  float f57c;        // +0x57c
+  float floorHeight;   // +0x580
+  float floorSink;     // +0x584
+  float floorLiftVel;  // +0x588
+  float floorPush;     // +0x58c
+  float lineLen;       // +0x590 |attachM * localP - position| at OnEnter
+  float floorDown;     // +0x594
   Vec3 vel;          // +0x598 swing velocity
   Vec3 f5a4;         // +0x5a4 rotated by the platform yaw
-  uint8_t pad5b0[0x5b4 - 0x5b0];
+  float f5b0;        // +0x5b0 OnEnter: velocity x
   float landVy;      // +0x5b4 vertical speed blended into the landing prediction
-  uint8_t pad5b8[0x5bc - 0x5b8];
+  float f5b8;        // +0x5b8 OnEnter: velocity z
   Vec3 arcDir;       // +0x5bc arc-tangent direction
   Vec3 f5c8;         // +0x5c8 rotated by the platform yaw
   Vec3 f5d4;         // +0x5d4 rotated by the platform yaw
-  uint8_t pad5e0[0x604 - 0x5e0];
+  float f5e0, f5e4;  // +0x5e0 tangent-steer angular velocity, timer
+  float f5e8, f5ec;  // +0x5e8 turn angular velocity, turn ramp
+  float f5f0, f5f4;  // +0x5f0
+  float f5f8;        // +0x5f8 entry blend of mover velocity
+  float f5fc, f600;  // +0x5fc pivot shift weight, pivot timer
   float releaseHorzBonus;  // +0x604 added to 1 in the release XZ boost limit
-  uint8_t pad608[0x60c - 0x608];
+  float f608;              // +0x608 3 * horizontal speed cap
   float releaseBlendOut;   // +0x60c
   float releaseBlendIn;    // +0x610
-  uint8_t pad614[0x618 - 0x614];
+  float enterDt;           // +0x614 driver dt at OnEnter (0x29ba820)
   float releaseAngle;      // +0x618 degrees, positive = moving up
   uint8_t releaseAuto;     // +0x61c the release was a jump (CheckTransitions r12)
   uint8_t releaseHigh;     // +0x61d set when the release used ParamsHigh
   uint8_t releaseAlt;      // +0x61e picks SwingJump flags 0x2200 instead of 0x2000
-  uint8_t pad61f;
+  uint8_t tmBit8;          // +0x61f TM +0x7d0 bit 8 at OnEnter
   uint8_t lineCut;         // +0x620 the line was cut (forces release)
   uint8_t pad621[3];
   float releaseGravity;    // +0x624
   Vec3 releaseVel;         // +0x628
-  uint8_t pad634[0x678 - 0x634];
+  float f634, f638;        // +0x634 facing offset input, camera turn factor
+  float f63c, f640;        // +0x63c arc rate, previous rate
+  uint8_t pad644[0x648 - 0x644];
+  float f648;              // +0x648
+  float f64c, f650, f654, f658;  // +0x64c arc, previous arc, tilt, first tilt
+  Vec3 f65c;               // +0x65c pole swing: horizontal velocity direction
+  Vec3 f668;               // +0x668
+  uint8_t pole;            // +0x674 pole swing active (TransitionData flag 0x200)
+  uint8_t f675;            // +0x675 loop completed
+  uint8_t pad676[2];
   Vec3 f678;               // +0x678 rotated by the platform yaw
-  uint8_t pad684[0x698 - 0x684];
+  float f684;              // +0x684 stick reference angle
+  float f688;              // +0x688 stick-change metric (degrees)
+  float f68c, f690, f694;  // +0x68c steer enable ramp, flick amount, delay
   int32_t mode;            // +0x698 0 downswing, 1 upswing, 2 loop, 3 past apex
-  uint8_t pad69c[0x6a4 - 0x69c];
-  uint8_t facingMode;      // +0x6a4 2..3: straight-down release, 3: no wall run, 4: flag in SwingJump data
-  uint8_t pad6a5[0x710 - 0x6a5];
+  float f69c, f6a0;        // +0x69c mode-3 timer, pull-back damping
+  uint8_t facingMode;      // +0x6a4 StateValue: 2..3: straight-down release, 3: no wall run, 4: flag in SwingJump data
+  uint8_t pad6a5[0x6b0 - 0x6a5];
+  uint8_t f6b0;            // +0x6b0 StateValue
+  uint8_t pad6b1[0x6bc - 0x6b1];
+  float f6bc;              // +0x6bc
+  Mat4 enterXform;         // +0x6c0 actor transform at OnEnter
+  uint32_t f700, f704, f708;  // +0x700
+  uint32_t f70c;           // +0x70c component (ClassInfo 0xb2621c0) +0x1c
   float windowEnd;         // +0x710 arc angle that ends the buffered-jump window
   float windowTime;        // +0x714 time left in the buffered-jump window
   uint8_t heldRelease;     // +0x718 buffered jump: release without the trigger (see CheckTransitions)
   uint8_t forceAfter;      // +0x719 jump event within 0.05 s, or the buffered jump became due
   uint8_t pad71a[0x71c - 0x71a];
   float apexBonus;         // +0x71c extra apex height (no cap), scaled by Ramp(angle, 0, 30)
-  uint8_t pad720[0x724 - 0x720];
+  float f720;              // +0x720 upswing gravity scale
   uint8_t f724;            // +0x724 cleared by Update
-  uint8_t pad725[0x72b - 0x725];
+  uint8_t f725[4];         // +0x725 first sub-step flag, impact event sent, ...
+  uint8_t f729;            // +0x729
+  uint8_t f72a;            // +0x72a hero far below ground under A
   uint8_t highBonus;       // +0x72b with releaseHigh: +6 on the jump boost; wingsuit arg 0x14
-  uint8_t pad72c;
+  uint8_t f72c;            // +0x72c TransitionData flag 0x100
   uint8_t forceExit;       // +0x72d
   int8_t releaseDelay;     // +0x72e frames a trigger release is held back
-  uint8_t pad72f;
+  uint8_t f72f;            // +0x72f
 };
 static_assert(sizeof(SwingLocal) == 0x730 && offsetof(SwingLocal, apexCap) == 0x3d0 &&
               offsetof(SwingLocal, stickMag) == 0x460 && offsetof(SwingLocal, attachHandle) == 0x48c &&
@@ -210,6 +269,28 @@ static_assert(sizeof(SwingLocal) == 0x730 && offsetof(SwingLocal, apexCap) == 0x
               offsetof(SwingLocal, f678) == 0x678 && offsetof(SwingLocal, windowEnd) == 0x710 &&
               offsetof(SwingLocal, f724) == 0x724 && offsetof(SwingLocal, messageTime) == 0x108 &&
               offsetof(SwingLocal, forceExit) == 0x72d && offsetof(SwingLocal, releaseDelay) == 0x72e);
+static_assert(offsetof(SwingLocal, stateFlags) == 0xe8 && offsetof(SwingLocal, msgUpdate) == 0xf0 &&
+              offsetof(SwingLocal, driverF100) == 0x100 && offsetof(SwingLocal, floorClearance) == 0x3c0 &&
+              offsetof(SwingLocal, f3c8) == 0x3c8 && offsetof(SwingLocal, stickDir) == 0x454 &&
+              offsetof(SwingLocal, stickAngle) == 0x464 && offsetof(SwingLocal, f478) == 0x478 &&
+              offsetof(SwingLocal, engageStart) == 0x480 && offsetof(SwingLocal, localP) == 0x4f8 &&
+              offsetof(SwingLocal, f510) == 0x510 && offsetof(SwingLocal, pivot) == 0x534 &&
+              offsetof(SwingLocal, f540) == 0x540 && offsetof(SwingLocal, boostTarget) == 0x548 &&
+              offsetof(SwingLocal, boostActive) == 0x558 && offsetof(SwingLocal, f568) == 0x568 &&
+              offsetof(SwingLocal, floorPoint) == 0x56c && offsetof(SwingLocal, floorValid) == 0x578 &&
+              offsetof(SwingLocal, f57c) == 0x57c && offsetof(SwingLocal, lineLen) == 0x590 &&
+              offsetof(SwingLocal, f5b0) == 0x5b0 && offsetof(SwingLocal, f5b8) == 0x5b8 &&
+              offsetof(SwingLocal, f5e0) == 0x5e0 && offsetof(SwingLocal, f5f8) == 0x5f8 &&
+              offsetof(SwingLocal, f608) == 0x608 && offsetof(SwingLocal, enterDt) == 0x614 &&
+              offsetof(SwingLocal, tmBit8) == 0x61f && offsetof(SwingLocal, f634) == 0x634 &&
+              offsetof(SwingLocal, f648) == 0x648 && offsetof(SwingLocal, f65c) == 0x65c &&
+              offsetof(SwingLocal, f668) == 0x668 && offsetof(SwingLocal, pole) == 0x674 &&
+              offsetof(SwingLocal, f684) == 0x684 && offsetof(SwingLocal, f69c) == 0x69c &&
+              offsetof(SwingLocal, f6b0) == 0x6b0 && offsetof(SwingLocal, f6bc) == 0x6bc &&
+              offsetof(SwingLocal, enterXform) == 0x6c0 && offsetof(SwingLocal, f700) == 0x700 &&
+              offsetof(SwingLocal, f70c) == 0x70c && offsetof(SwingLocal, f720) == 0x720 &&
+              offsetof(SwingLocal, f725) == 0x725 && offsetof(SwingLocal, f729) == 0x729 &&
+              offsetof(SwingLocal, f72c) == 0x72c && offsetof(SwingLocal, f72f) == 0x72f);
 
 // HeroTransitionManager (vtable 0x542ebe0, 0xbc0 bytes): fields read or written by the swing transitions.
 struct TransitionManager {

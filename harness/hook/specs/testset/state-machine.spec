@@ -104,6 +104,12 @@ hook HeroStateSwingLocal_OnEnter 132f260
   pre  xform  [[rcx+0x10]] 64
   pre  clock  img+0xc10e6e0 0x30
   pre  data   rdx 0x100
+  pre  spd    [[rcx+0x128]+0x250]+0x480 0x28
+  pre  drag   [[rcx+0x128]+0x250]+0x708 0x2c
+  pre  tm7d0  [rcx+0x110]+0x7d0 4
+  pre  cslot  [[rcx+0x10]+0x80]+0x21c0 0x40
+  pre  comp   [[[rcx+0x10]+0x80]+0x21c8]+0x1c 4
+  pre  vfa8   [[[rcx+0x128]+0xa8]]+0x50 8
   post drv    @rcx 0x730
 hook HeroStateSwingLocal_OnExit 1330b80
   pre  regs
@@ -284,3 +290,41 @@ hook fn_11210b0 11210b0
 hook TM_TransitionJump 1105420
   pre  regs
   post regs
+# OnEnter callees (0x132f260). Driver effects of the port-swing input/config and initial velocity functions
+# and of the collider init, the stick reader 0x348a6b0 (angle to its 5th argument = driver +0x684, magnitude
+# to r9), TangentVel's output, and the tracker/camera notifications (order only). The StateValue setter is
+# the camera.spec hook. OnEnter's own pre dumps cover the tracker params behind driver +0x3a0/+0x3a8, the
+# TM +0x7d0 flags, the component (ClassInfo 0xb2621c0) home slot and the target of the [cache+0xa8] vf+0x50 call.
+hook Swing_UpdateInputAndConfig 1333910
+  pre  regs
+  pre  drv    rcx 0x730
+  post drv    @rcx 0x730
+hook fn_13371b0 13371b0
+  pre  regs
+  pre  drv    rcx 0x730
+  post drv    @rcx 0x730
+hook Swing_TangentVel 13374e0
+  pre  regs
+  pre  v      r8 12
+  pre  p      r9 12
+  pre  stk    rsp+0x28 0x18
+  post out    @rdx 12
+hook fn_1466c90 1466c90
+  pre  regs
+  post drv    @rdx 0x730
+hook fn_348a6b0 348a6b0
+  pre  regs
+  post regs
+  post mag    @r9 4
+  post ang    [@rsp+0x28] 4
+hook fn_f2ed10 f2ed10
+  pre  regs
+  post regs
+hook fn_f32690 f32690
+  pre  regs
+  post regs
+hook fn_105ea30 105ea30
+  pre  regs
+  post regs
+hook statevalue_set 3676910
+  post sv @rcx 8
