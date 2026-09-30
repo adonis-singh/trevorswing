@@ -219,6 +219,11 @@ float Ease(float t, float a, float b);
 // decelerate at dec to reach x1 with speed vEnd). Updates *vel; *outT (may be null) gets the profile duration.
 float ProfileStep(float x0, float x1, float* vel, float acc, float dec, float vmax, float dt, float vEnd,
                   float* outT);
+// 0x3112b60: angle form, WrapPi(ProfileStep(0, WrapPi(x1 - x0), ...) + x0).
+float AngleProfileStep(float x0, float x1, float* vel, float acc, float dec, float vmax, float dt, float vEnd,
+                       float* outT);
+// 0x3113380: angle form, WrapPi(SpringStep(0, WrapPi(x1 - x0), ...) + x0).
+float AngleSpringStep(float x0, float x1, float* vel, float c1, float c2, float maxRate, float dt);
 
 // ---- rotations ------------------------------------------------------------------------------------
 // 0x311e450 QuatToMatrix.
@@ -227,6 +232,8 @@ Mat3 QuatToMat(const Quat& q);
 Quat AxisAngle(const Vec3& axis, float ang);
 // 0x31297d0: v*QuatToMat(q) as row vector: out.x = (v.x*R0 + v.y*R3) + v.z*R6, ...
 Vec3 Rotate(const Vec3& v, const Quat& q);
+// 0x3129720: inverse rotation, R = QuatToMat(q): out.x = (v.x*R0 + v.y*R1) + v.z*R2, row i for out[i].
+Vec3 RotateInverse(const Vec3& v, const Quat& q);
 // 0x3113520 RotateToward: rotates unit `from` toward unit `to` with SpringStep on the angle. Updates *angVel.
 Vec3 RotToward(const Vec3& from, const Vec3& to, float* angVel, float c1, float c2, float maxRate, float dt);
 // 0x3129a20: slerp with length interpolation.
@@ -286,6 +293,9 @@ float NegElev(const Vec3& v);
 float AngleBetween(const Vec3& a, const Vec3& b);
 // 0x3127300: p = Len(a)*Len(b); p > 1e-15 ? Acos(clamp(((a.y*b.y + b.x*a.x) + a.z*b.z)/p)) : 0.
 float AngleBetweenUnnorm(const Vec3& a, const Vec3& b);
+// 0x3127540: angle between the (x,z) projections: p = LenXZ_MaxXZ(a)*LenXZ_MaxXZ(b);
+// p > 1e-15 ? Acos(clamp((b.x*a.x + b.z*a.z)/p)) : 0.
+float AngleBetweenXZ(const Vec3& a, const Vec3& b);
 
 // ---- engine trig (double-precision polynomials, results rounded to float) -------------------------
 float Atan2(float y, float x);             // 0x3126910

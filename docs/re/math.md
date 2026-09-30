@@ -279,6 +279,21 @@ Also outside the four listed directories: `port/attach/internal.h` `len_ab(a, b)
 `port/abilities/swing_corner.cpp` `LenXZ0` → `LenXZ_MaxZ0X`, `LenXZ(x, z, zFirst)` →
 `LenXZ_MaxZX` / `LenXZ_MaxXZ`.
 
+### Engine functions other ports implemented locally
+
+These are real functions in the engine math region, now in math.h with full-range oracle tests
+(`AngleBetweenXZ`, `AngleProfileStep`, `AngleSpringStep`, `RotateInverse`; `data/math/oracle_full_shared.txt`).
+The names differ where the local name would make calls ambiguous in files with `using namespace msm2`.
+
+- 0x3112b60 / 0x3113380: `port/camera/targetfacing.cpp` `msm2::camera::AngleProfileStep` /
+  `AngleSpringStep` → `msm2::AngleProfileStep` / `msm2::AngleSpringStep`. The camera copies give the
+  exe's bits too (oracle run against the exe, 16.8M / 8.4M inputs incl. NaN payloads, 0 mismatches).
+- 0x3127540: `port/state/fall_proc.cpp` `msm2::state::AngleXZ` → `AngleBetweenXZ`. The state copy gives
+  the exe's bits (16.8M inputs, 0 mismatches).
+- 0x3129720: `port/abilities/swing_corner.cpp` `RotateInv` → `RotateInverse`. Same formula, but the copy
+  writes the result through `float* out = &o.x; out[i]`, the member-indexing UB that clang -O2
+  miscompiled in basis_core; switch or use an array.
+
 ## Engine trig (port/math/trig.cpp), all double precision, result rounded to float
 
 - `Cos` 0x3126af0: `u = x*(1/2π)` (double `0x3fc45f306dc9c883`), `t = (u - floor(u))*4`,
@@ -350,6 +365,8 @@ compares all 2^32 inputs; earlier runs skipped inputs with |x| + π/2 > 10000):
 | BasisFromDir, BasisFromDirPos, BasisFromDirY | 134217728 each | 0 |
 | RotateAxisAngle, AxisAngleToMat, ExpLerpV, AngleBetweenUnnorm | 268435456 each | 0 |
 | QuatNormalize, QuatFromTo, QuatToAxisAngle | 268435456 each | 0 |
+| AngleBetweenXZ, AngleProfileStep, RotateInverse (`oracle_full_shared.txt`) | 268435456 each | 0 |
+| AngleSpringStep | 134217728 | 0 |
 | Mul, Inverse4, Inverse3, InverseAffine, InverseRigid | 134217728 each | 0 |
 
 The `crt_*` ports are the vendored Wine C code, not written on `sf`; their NaN outputs still match

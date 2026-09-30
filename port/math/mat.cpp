@@ -54,6 +54,14 @@ float AngleBetweenUnnorm(const Vec3& a_, const Vec3& b_) {
   return Acos(float(fmin_sse(fmax_sse(d, sf(-1.0f)), sf(1.0f))));
 }
 
+float AngleBetweenXZ(const Vec3& a_, const Vec3& b_) {
+  V3s a = S(a_), b = S(b_);
+  sf p = LenXZ_MaxXZ(a.x, a.z) * LenXZ_MaxXZ(b.x, b.z);
+  if (!(p > F(0x26901d7d))) return 0.0f;
+  sf d = (b.x * a.x + b.z * a.z) / p;
+  return Acos(float(fmin_sse(fmax_sse(d, sf(-1.0f)), sf(1.0f))));
+}
+
 // Same products as QuatToMat; r[1].z and r[2].x add the doubled terms in the other order.
 Mat4 QuatToMat4(const Quat& q) {
   sf x = q.x, y = q.y, z = q.z, w = q.w;

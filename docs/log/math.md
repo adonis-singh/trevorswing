@@ -5,7 +5,7 @@
 - Owns: `port/include/msm2/math.h`, `port/math/`, `tests/math/`, `docs/re/math.md`, this log.
 - Every function in `math.h` is ported from the disassembly and checked by `tests/math/oracle.cpp`
   (`math_oracle`, registered in ctest in sampled mode). Sampled and full runs (`math_oracle --full`,
-  exhaustive 2^32 for 1-argument float functions, 67M to 4.3G inputs for the rest): 0 mismatches in all 73
+  exhaustive 2^32 for 1-argument float functions, 67M to 4.3G inputs for the rest): 0 mismatches in all 77
   tests. Table in `docs/re/math.md`.
 - Ported: engine vector helpers (`vec.cpp`), engine trig incl. Asin and SinCosF (`trig.cpp`), Slerp,
   SlerpDir and the three BasisFromDir variants (`slerp.cpp`), quaternion/matrix helpers (`mat.cpp`), CRT
@@ -20,7 +20,7 @@
   (`tests/math/site.cpp`). Replaceable local copies in other ports are listed in docs/re/math.md.
 - Bit-exact includes NaN sign and payload: all port/math code uses `sf`/`sd` strict arithmetic (math.h).
   Full runs `data/math/oracle_full_strict.txt`, `oracle_full_idiom.txt`, `oracle_full_sincosf.txt`: all
-  73 tests 0 mismatches. Tests must be built with clang (`data/build-math-clang`).
+  77 tests 0 mismatches (+ `oracle_full_shared.txt`). Tests must be built with clang (`data/build-math-clang`).
 - Limitations: errno and user matherr not modelled.
 - Recorded difftest (task 4b): `harness/hook/specs/testset/math.spec` (19 hooks, 4 calls/frame, Ease 16)
   and `tests/math/math_rec.cpp` (ctest `math_rec`; sessions from tests/testset.txt, or `MATH_SESSIONS=a,b`).
@@ -115,3 +115,11 @@
   the union): PASS, exit 0. 19 hooks, 4304684 calls, 19675226 checks, 0 mismatches; m_ease called in 6
   sessions (4404 calls), the other hooks in all 18. Output `data/math/math_rec_testset18.txt`. PENDING row
   set to verified.
+- 02:05 engine-math-region functions that other ports implemented locally, added to math.h with PE-oracle
+  tests: `AngleProfileStep` 0x3112b60, `AngleSpringStep` 0x3113380 (camera has copies), `AngleBetweenXZ`
+  0x3127540 (state `AngleXZ`), `RotateInverse` 0x3129720 (abilities `RotateInv`). Names `AngleXZ` and
+  `RotateInv` in msm2 made the state and abilities calls ambiguous (`using namespace msm2`), hence the new
+  names. Full run `data/math/oracle_full_shared.txt`: 268M/268M/134M/268M inputs, 0 mismatches. Temporary
+  oracle tests against the other ports' copies (not committed): camera AngleProfileStep/AngleSpringStep
+  and state AngleXZ give the exe's bits (16.8M/8.4M/16.8M, 0 mismatches). abilities RotateInv writes
+  through `&o.x` indexing (UB). Full clang build of all targets passes.

@@ -550,6 +550,15 @@ std::vector<Test> tests() {
       if (!same(a, b)) rep("u=" + hx(u) + " v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
     });
   }});
+  t.push_back({"AngleBetweenXZ", [] {
+    auto o = fn<F_vv>(0x3127540);
+    sweep("AngleBetweenXZ", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 u = r.v(), v = r.v();
+      if (r.next() % 8 == 0) u.x = u.z = r.uni(-1e-8f, 1e-8f);
+      float a = o(&u, &v), b = AngleBetweenXZ(u, v);
+      if (!same(a, b)) rep("u=" + hx(u) + " v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
   t.push_back({"SmallestAxis", [] {
     auto o = fn<I_v>(0x3128bc0);
     sweep("SmallestAxis", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
@@ -627,6 +636,25 @@ std::vector<Test> tests() {
             hx(Ta) + " port " + hx(b) + "/" + hx(vb) + "/" + hx(Tb));
     });
   }});
+  t.push_back({"AngleProfileStep", [] {
+    using Prof = MSABI float (*)(float, float, float*, float, float, float, float, float, float*);
+    auto o = fn<Prof>(0x3112b60);
+    sweep("AngleProfileStep", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      auto pick = [&](float lo, float hi) { return r.next() % 8 == 0 ? r.f() : r.uni(lo, hi); };
+      float x0 = pick(-20, 20), x1 = r.next() % 8 == 0 ? x0 + r.uni(-1e-4f, 1e-4f) : pick(-20, 20);
+      float v = r.next() % 8 == 0 ? r.uni(-1e-4f, 1e-4f) : pick(-8, 8);
+      float acc = pick(0, 20), dec = pick(0, 20), vmax = pick(0, 10), dt = pick(0, 0.2f);
+      float ve = r.next() % 4 == 0 ? 0.0f : pick(-8, 8);
+      bool wantT = r.next() % 4 != 0;
+      float va = v, vb = v, Ta = -1, Tb = -1;
+      float a = o(x0, x1, &va, acc, dec, vmax, dt, ve, wantT ? &Ta : nullptr);
+      float b = AngleProfileStep(x0, x1, &vb, acc, dec, vmax, dt, ve, wantT ? &Tb : nullptr);
+      if (!same(a, b) || !same(va, vb) || !same(Ta, Tb))
+        rep("x0=" + hx(x0) + " x1=" + hx(x1) + " v=" + hx(v) + " acc=" + hx(acc) + " dec=" + hx(dec) +
+            " vmax=" + hx(vmax) + " dt=" + hx(dt) + " ve=" + hx(ve) + " orig " + hx(a) + "/" + hx(va) + "/" +
+            hx(Ta) + " port " + hx(b) + "/" + hx(vb) + "/" + hx(Tb));
+    });
+  }});
   t.push_back({"MoveTowards", [] {
     auto o = fn<F_ffff>(0x3113c10);
     sweep("MoveTowards", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
@@ -670,6 +698,21 @@ std::vector<Test> tests() {
             " mr=" + hx(mr) + " dt=" + hx(dt) + " orig " + hx(a) + "/" + hx(va) + " port " + hx(b) + "/" + hx(vb));
     });
   }});
+  t.push_back({"AngleSpringStep", [] {
+    auto o = fn<Spring>(0x3113380);
+    sweep("AngleSpringStep", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      bool real = r.next() % 4 != 0;
+      float cur = real ? r.uni(-20, 20) : r.f(), tgt = r.next() % 8 ? (real ? r.uni(-20, 20) : r.f()) : cur;
+      float vel = r.next() % 8 ? r.f() : 0.0f;
+      float c1 = real ? r.uni(-20, 0) : r.f(), c2 = real ? r.uni(-20, 0) : r.f();
+      float mr = r.next() % 3 ? r.uni(0, 20) : r.f(), dt = real ? r.uni(0, 0.05f) : r.f();
+      float va = vel, vb = vel;
+      float a = o(cur, tgt, &va, c1, c2, mr, dt), b = AngleSpringStep(cur, tgt, &vb, c1, c2, mr, dt);
+      if (!same(a, b) || !same(va, vb))
+        rep("cur=" + hx(cur) + " tgt=" + hx(tgt) + " vel=" + hx(vel) + " c1=" + hx(c1) + " c2=" + hx(c2) +
+            " mr=" + hx(mr) + " dt=" + hx(dt) + " orig " + hx(a) + "/" + hx(va) + " port " + hx(b) + "/" + hx(vb));
+    });
+  }});
   t.push_back({"QuatToMat", [] {
     auto o = fn<Q2M>(0x311e450);
     sweep("QuatToMat", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
@@ -696,6 +739,16 @@ std::vector<Test> tests() {
       Quat q = r.next() % 2 ? AxisAngle(r.v(), r.uni(-7, 7)) : Quat{r.f(), r.f(), r.f(), r.f()};
       o(&a, &v, &q);
       Vec3 b = Rotate(v, q);
+      if (!same(a, b)) rep("v=" + hx(v) + " q=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"RotateInverse", [] {
+    auto o = fn<Rot>(0x3129720);
+    sweep("RotateInverse", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v(), a;
+      Quat q = r.next() % 2 ? AxisAngle(r.v(), r.uni(-7, 7)) : Quat{r.f(), r.f(), r.f(), r.f()};
+      o(&a, &v, &q);
+      Vec3 b = RotateInverse(v, q);
       if (!same(a, b)) rep("v=" + hx(v) + " q=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
     });
   }});

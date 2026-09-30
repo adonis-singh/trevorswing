@@ -134,6 +134,24 @@ Vec3 mul_rows(const Vec3& v, const Mat3& R) {
 
 Vec3 Rotate(const Vec3& v, const Quat& q) { return mul_rows(v, QuatToMat(q)); }
 
+Vec3 RotateInverse(const Vec3& v, const Quat& q) {
+  Mat3 R = QuatToMat(q);
+  sf x = v.x, y = v.y, z = v.z;
+  return V3((x * R.r[0].x + y * R.r[0].y) + z * R.r[0].z, (x * R.r[1].x + y * R.r[1].y) + z * R.r[1].z,
+            (x * R.r[2].x + y * R.r[2].y) + z * R.r[2].z);
+}
+
+float AngleProfileStep(float x0, float x1, float* vel, float acc, float dec, float vmax, float dt, float vEnd,
+                       float* outT) {
+  sf d = wrap_pi(sf(x1) - x0);
+  return float(wrap_pi(sf(ProfileStep(0.0f, float(d), vel, acc, dec, vmax, dt, vEnd, outT)) + x0));
+}
+
+float AngleSpringStep(float x0, float x1, float* vel, float c1, float c2, float maxRate, float dt) {
+  sf d = wrap_pi(sf(x1) - x0);
+  return float(wrap_pi(sf(SpringStep(0.0f, float(d), vel, c1, c2, maxRate, dt)) + x0));
+}
+
 Vec3 RotToward(const Vec3& from, const Vec3& to, float* angVel, float c1, float c2, float maxRate, float dt) {
   sf a = AngleBetween(from, to);
   Vec3 out = to;
