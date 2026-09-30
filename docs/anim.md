@@ -233,6 +233,8 @@ The graph interpreter is engine code; the swing state only writes variables with
 | Twist | fn_132d160, fn_132daf0 (+0x2a4) | SpringStep toward 0.5 +- 0.5 sat((abs(+0x288) - 5) / 55) sat(6.667 x) |
 | Bend | fn_132d7d0 (called after Twist) | ported (`SwingBend`); 0.497..0.519 over the recorded swings |
 | all five graph variables | fn_11b3510, fn_11b4bd0 | reset on (re)entry |
+| Aim_Vertical, Aim_Horizontal, Direction_Pitch, 0x8f07d7bd | fn_139caf0 (web-zip states vf35) | aim at the zip target in the actor frame; arrival = Sat(distance / (Intercept + Speed)); ported (`ZipAnimVars`) |
+| Direction_Pitch | fn_12d2800 (AirDive) | from the velocity pitch; ported (`DivePitch`) |
 
 All nine swing animation functions are ported bit-exact in `port/anim/swing_anim.cpp` (test `anim_swing`).
 Recorded ranges (anim1, 1509 frames): Swing_Time 0.066..0.676, Twist 0.30..0.50, Lean 0.10..0.78, Bend

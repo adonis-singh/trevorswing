@@ -41,6 +41,18 @@ conjugate and ops 5 / 7 have no product. The emitters writing command types 5-8 
 0x2920930 (6), 0x2920140 (7), 0x291fba0 (8); the op emitter 0x2921400 takes the op type in dl and has no direct
 callers.
 
+## Variable table and drivers outside the swing state
+
+| RVA | Name | Role | Confidence |
+|---|---|---|---|
+| 0x28cebc0 | AnimGraph_SetVariable | (graph, hash, f32): returns 0 if bit 10 of [[graph+0x10]+0x10]; VarWrite(graph+0x70, type 1); changed -> graph+0x6a0 = -1; for each bit of graph+0xcd0: handle graph+0xcd4+4*slot, 0x29bd7b0, vf 0x70 (hash, value) if resolved. Ported, test `anim_vars` | high |
+| 0x28d4340 | AnimVars_Write | (table, &value, hash, type): update (type must match; flags \|= changed \| 2; table flags \|= 4 if changed) or insert (flags 2, byte 6 = 1, re-sort 0x3080580). Ported | high |
+| 0x308def0 | BinarySearch | (base, stride, count, key) -> index or -1. Ported | high |
+| 0x28ce990 | AnimGraph_SetVariableTyped | other typed setter, calls VarWrite (return address 0x28ceb41 for type 0) | medium |
+| 0x139caf0 | HeroStateZipTo*::vf35 | web-zip anim variables (Aim_Vertical, Aim_Horizontal, Direction_Pitch, 0x8f07d7bd arrival) for ZipToPointLaunch / Ground / Wall / WallCrack (target vf22 0x1398fd0 = +0x1f4) and ZipToVent (vf22 0x1408150 = +0x540). Ported (`ZipAnimVars`), test `anim_zip` | high |
+| 0x12d2800 | AirDive_DivePitch | Direction_Pitch = Sat(Atan2(v.y, LenXZ(v)) * -0.818511) * 0.75 + 0.25; callers AirDive OnEnter 0x12bcf10, 0x12bd0d0, 0x12bd1f0, 0x12bd250. Ported (`DivePitch`) | high |
+| 0x11618c0 | WebYank_AimVars | combat aim variables (Direction_Yaw/Pitch, Aim_Horizontal/Vertical springs) for HeroStateWebYank*; not traversal, not ported | high |
+
 ## Enum strings (.rdata 0x85e2518..)
 
 `kBlendDurationType{Interpolate,BranchA,BranchB,BranchC}`, `kBlendAuxType{Dominant,BranchA,BranchB,BranchC,
