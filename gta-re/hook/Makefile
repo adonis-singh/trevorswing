@@ -13,7 +13,7 @@ MHSRCS = $(MH)/src/buffer.c $(MH)/src/hook.c $(MH)/src/trampoline.c $(MH)/src/hd
 OBJS = $(SRCS:src/%.cpp=$(OUT)/%.o) $(MHSRCS:$(MH)/src/%.c=$(OUT)/mh/%.o) $(OUT)/stubs.o
 
 $(OUT)/TrevorSwingRE.asi: $(OBJS)
-	$(CXX) $(LDFLAGS) -o $@ $(OBJS) -lws2_32
+	$(CXX) $(LDFLAGS) -o $@ $(OBJS)
 
 $(OUT)/%.o: src/%.cpp src/common.h
 	@mkdir -p $(dir $@)
@@ -30,7 +30,7 @@ $(OUT)/mh/%.o: $(MH)/src/%.c
 # The Enhanced ASI loader loads every *.asi in the game folder; the .ini sits next to the .asi.
 install: $(OUT)/TrevorSwingRE.asi
 	cp $(OUT)/TrevorSwingRE.asi $(GTA)/TrevorSwingRE.asi
-	printf 'repo=%s\r\nport=27160\r\n' '$(REPO_WIN)' > $(GTA)/TrevorSwingRE.ini
+	printf 'repo=%s\r\n' '$(REPO_WIN)' > $(GTA)/TrevorSwingRE.ini
 
 clean:
 	rm -rf $(OUT)

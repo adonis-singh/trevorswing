@@ -1,5 +1,5 @@
 // TrevorSwingRE.asi: GTA V Enhanced oracle recorder, loaded by the Enhanced ASI loader (xinput1_4.dll proxy).
-// Config: TrevorSwingRE.ini next to the .asi, 'key=value' lines: repo (Windows path of the repo), port.
+// Config: TrevorSwingRE.ini next to the .asi, 'key=value' lines: repo (Windows path of the repo).
 // At load it only hooks XInputGetState (pass-through until 'pad on') and starts the control server; code hooks
 // are installed later with 'load <spec>' because GTA5_Enhanced.exe's code is still encrypted at load time.
 #include <cstdarg>
@@ -74,7 +74,7 @@ static void init(HMODULE self) {
         (void*)g_image_base, (unsigned long long)g_image_size, (unsigned long long)nt->OptionalHeader.ImageBase);
     if (MH_Initialize() != MH_OK) fatal("MH_Initialize failed");
     pad_install();
-    ctl_start(atoi(ini.at("port").c_str()));
+    ctl_start();
 }
 
 static bool host_is_game() {

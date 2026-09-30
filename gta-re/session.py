@@ -10,8 +10,8 @@ The .asi is only in the game folder during gta-re sessions, so other workstreams
 """
 import os
 import subprocess
-import sys
 import time
+import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -24,19 +24,22 @@ import ctl  # noqa: E402
 
 
 def start(menu):
-    subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "lock", OWNER], check=True)
+    status = subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "status"], check=True,
+                            capture_output=True, text=True).stdout
+    if not status.startswith(f"held by {OWNER} "):
+        subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "lock", OWNER], check=True)
     subprocess.run(["make", "-s", "-C", str(REPO / "gta-re/hook"), "install"], check=True)
+    for f in ("in.txt", "out.txt"):
+        (ctl.CTL / f).unlink(missing_ok=True)
     if menu:
         subprocess.run([str(HARNESS / "gta.sh"), "start"], check=True, env=ENV)
     else:
         subprocess.run([sys.executable, str(HARNESS / "boot.py")], check=True, cwd=HARNESS, env=ENV)
-    for _ in range(300):
-        try:
-            print("TrevorSwingRE:", ctl.send("base"))
-            return
-        except OSError:
-            time.sleep(0.5)
-    raise SystemExit("TrevorSwingRE control server did not answer")
+    for _ in range(600):
+        if (ctl.CTL / "out.txt").exists():
+            break
+        time.sleep(0.5)
+    print("TrevorSwingRE:", ctl.send("base", timeout=60))
 
 
 def stop():

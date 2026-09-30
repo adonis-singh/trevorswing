@@ -95,4 +95,4 @@ std::string peek(const std::string& expr, uint32_t size);
 std::string watch_writes(const std::string& expr, uint32_t len, uint32_t ms, bool reads);
 
 // ---- ctl.cpp
-void ctl_start(int port);
+void ctl_start();

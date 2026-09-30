@@ -1,4 +1,4 @@
-// Line-based control server on 127.0.0.1:<port from TrevorSwingRE.ini>. One command per line, one reply line each.
+// Control channel (files, see server() below). One command per line, one reply line each.
 //   ping                                  -> ok
 //   frame                                 -> <frame index>
 //   qpc                                   -> <QueryPerformanceCounter now>
@@ -21,9 +21,6 @@
 //                                            (DR0 write / read-write breakpoint on all threads for <ms>)
 //   stats                                 -> pad status and per-hook call counts
 //   calls                                 -> ok <hook>=<calls since install> ...
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include <sstream>
 
 #include "common.h"
@@ -128,41 +125,52 @@ static std::string handle(const std::string& line) {
     return "err unknown command";
 }
 
-static DWORD WINAPI server(LPVOID p) {
-    int port = (int)(intptr_t)p;
-    WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
-    SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    BOOL yes = TRUE;
-    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof yes);
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons((u_short)port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 4) != 0) fatal("control server cannot bind port %d", port);
-    log("control server listening on 127.0.0.1:%d", port);
+// File channel (GTA closes the process's Winsock sockets after startup, so a TCP server does not survive):
+// requests are appended to data\gta-re\ctl\in.txt as "<id> <command>\n", replies appended to out.txt as
+// "<id> <reply>\n". Both files are truncated when the DLL loads.
+static std::string g_dir;
+
+static DWORD WINAPI server(LPVOID) {
+    std::string in = g_dir + "\\in.txt", out = g_dir + "\\out.txt";
+    long pos = 0;
+    std::string buf;
     for (;;) {
-        SOCKET c = accept(ls, nullptr, nullptr);
-        if (c == INVALID_SOCKET) continue;
-        std::string buf;
+        FILE* f = fopen(in.c_str(), "rb");
+        if (!f) fatal("cannot open %s", in.c_str());
+        fseek(f, pos, SEEK_SET);
         char chunk[4096];
-        int n;
-        while ((n = recv(c, chunk, sizeof chunk, 0)) > 0) {
+        size_t n;
+        while ((n = fread(chunk, 1, sizeof chunk, f)) > 0) {
             buf.append(chunk, n);
-            size_t k;
-            while ((k = buf.find('\n')) != std::string::npos) {
-                std::string line = buf.substr(0, k);
-                buf.erase(0, k + 1);
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                log("ctl: %s", line.c_str());
-                std::string reply = handle(line) + "\n";
-                send(c, reply.data(), (int)reply.size(), 0);
-            }
+            pos += (long)n;
         }
-        closesocket(c);
+        fclose(f);
+        size_t k;
+        while ((k = buf.find('\n')) != std::string::npos) {
+            std::string line = buf.substr(0, k);
+            buf.erase(0, k + 1);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            auto sp = line.find(' ');
+            if (sp == std::string::npos) fatal("ctl line without id: %s", line.c_str());
+            log("ctl: %s", line.c_str());
+            std::string reply = line.substr(0, sp) + " " + handle(line.substr(sp + 1)) + "\n";
+            FILE* o = fopen(out.c_str(), "ab");
+            if (!o) fatal("cannot open %s", out.c_str());
+            fwrite(reply.data(), 1, reply.size(), o);
+            fclose(o);
+        }
+        Sleep(5);
     }
 }
 
-void ctl_start(int port) {
-    CreateThread(nullptr, 0, server, (LPVOID)(intptr_t)port, 0, nullptr);
+void ctl_start() {
+    g_dir = g_repo + "\\data\\gta-re\\ctl";
+    CreateDirectoryA(g_dir.c_str(), nullptr);
+    for (const char* name : {"\\in.txt", "\\out.txt"}) {
+        FILE* f = fopen((g_dir + name).c_str(), "wb");
+        if (!f) fatal("cannot create %s%s", g_dir.c_str(), name);
+        fclose(f);
+    }
+    log("control channel %s (in.txt/out.txt)", g_dir.c_str());
+    CreateThread(nullptr, 0, server, nullptr, 0, nullptr);
 }
