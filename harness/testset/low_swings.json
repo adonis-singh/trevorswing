@@ -5,5 +5,5 @@
   "expect_states": {
     "HeroStateSwing": 10
   },
-  "covers": "Miles: dives from a rooftop towards the street, then short swings with releases near street level."
+  "covers": "Miles: drops from a rooftop to the street, then jump + short swing + release cycles at street level."
 }
