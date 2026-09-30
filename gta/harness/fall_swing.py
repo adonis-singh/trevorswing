@@ -4,7 +4,8 @@
 Trevor falls under GTA's own physics, then RT is pressed: the host enters MSM2 Fall seeded with GTA's velocity
 and airtime, the ported Fall CheckTransitions starts the swing. Runs:
   legion_drop  teleported 31 m above Legion Square, RT 0.8 s into the fall (side camera on Trevor)
-  legion_high  59 m above, RT 1.6 s into the fall (GTA's own scream is adopted and cut at the web attach)
+  legion_high  59 m above, RT 1.6 s into the fall
+  legion_short 14 m above, RT 0.45 s into the fall: the short-drop line (0.2 s in) is cut by the web attach
   roof_jump    runs off a Legion rooftop (found by a ray grid), RT 0.6 s after leaving the roof
   gta_drop_*   12 m and 45 m falls under GTA without a press (ragdoll hold, the voice driver's GTA-mode lines)
   heli_bail    jumps out of a hovering Maverick 69 m up with a parachute (skydive), RT 1.0 s after leaving it
@@ -153,6 +154,12 @@ def main() -> None:
         mark("legion_high_fall")
         wait_airtime(1.6)
         runs["legion_high"] = hold_rt("legion_high", 2.0, False)
+
+        # legion_short: 14 m drop, the short-drop line starts 0.2 s in, the web attach must cut it
+        send(f"tp {LX} {LY} {LZ + 14} 200", 60)
+        mark("legion_short_fall")
+        wait_airtime(0.45)
+        runs["legion_short"] = hold_rt("legion_short", 2.0, False)
 
         rx, ry, rz, heading = roof
         send(f"tp {rx} {ry} {rz + 1} {heading}", 60)

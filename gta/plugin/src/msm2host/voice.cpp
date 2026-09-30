@@ -9,20 +9,22 @@ namespace msm2host {
 
 namespace {
 
-// GTA's native falls, session voice1 (gta/NOTES.md "Trevor's voice"): ragdoll + line 12 frames into 8 m and 15 m
-// drops, none for 4 m; for 30-400 m drops 0.25-0.33 s before impact (6.4-8.4 m up at 20-34 m/s); the line ends
-// 22 frames after impact for the short drops; a 24-frame line 3 frames after a 4 m landing.
+// GTA's native falls, sessions voice1/voice2 (gta/NOTES.md "Trevor's voice"): ragdoll + line 12 frames into
+// 8-15 m drops, none for 6 m, before impact for 20 m and more; the short-drop line ends 25-35 frames after impact;
+// a 23-24 frame line 2-4 frames after a 3-6 m landing, none for 2 m. Bounds are midpoints between tested heights.
 constexpr float kShortDelay = 0.2f;
-constexpr float kShortMin = 6.0f, kShortMax = 20.0f;
-constexpr float kImpactLead = 0.3f;
-constexpr float kLandCut = 0.37f;
-constexpr float kGruntMin = 3.0f;
+constexpr float kShortMin = 7.0f, kShortMax = 17.5f;
+constexpr float kLandCut = 0.5f;
+constexpr float kGruntMin = 2.5f;
 constexpr float kPainUnblock = 1.0f;  // s after landing
 // PLAY_PAIN 6 and 7 are silent on Trevor; the WAVELOAD_PAIN_TREVOR contexts play (speech_probe renders).
 constexpr const char* kPainVoice = "WAVELOAD_PAIN_TREVOR";
+// Fingerprints (voice2): the 10 m and 12 m lines match HIGH_FALL renders best, the 100 m line DEATH_HIGH_MEDIUM
+// (whose 0.5-1.2 s renders also fit the 0.8-1.2 s long-drop lines). The landing line matched no render; PLAY_PAIN 3
+// (0.28 s) is the closest length to its 0.4 s.
 constexpr const char* kShortLine = "HIGH_FALL";
-constexpr const char* kLongLine = "SUPER_HIGH_FALL";
-constexpr int kGruntPain = 10;
+constexpr const char* kLongLine = "DEATH_HIGH_MEDIUM";
+constexpr int kGruntPain = 3;
 constexpr float kNearMissRange = 8.0f;
 constexpr float kNearMissGap = 1.0f;
 constexpr float kNearMissSpeed = 8.0f;
@@ -43,6 +45,7 @@ float boxGap(int veh, const float* p) {
 void Voice::say(int ped, const char* context, const char* why) {
     AUDIO::PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE(ped, context, kPainVoice, "SPEECH_PARAMS_FORCE", false);
     speaking_ = fired_ = true;
+    cuttable_ = context == kShortLine;
     ++lines;
     last_ = why;
 }
@@ -72,12 +75,13 @@ void Voice::frame(int ped, const VoiceFrame& f, float dt) {
         fallTime_ += dt;
         float drop = startZ_ - (f.z - f.heightAbove);
         if (!fired_ && drop >= kShortMin && drop <= kShortMax && fallTime_ >= kShortDelay) say(ped, kShortLine, "short_drop");
-        if (!fired_ && drop > kShortMax && f.heightAbove <= -f.vz * kImpactLead) say(ped, kLongLine, "long_drop");
+        if (!fired_ && f.traversal && drop > kShortMax && f.heightAbove <= gtaImpactHeight(-f.vz))
+            say(ped, kLongLine, "long_drop");
     }
     if (f.landed) {
         float drop = startZ_ - f.z;
-        if (speaking_) cutIn_ = kLandCut;
-        else if (f.hostLanding && !fired_ && drop >= kGruntMin && drop < kShortMin) {
+        if (speaking_ && cuttable_) cutIn_ = kLandCut;
+        else if (f.traversal && !fired_ && drop >= kGruntMin && drop < kShortMin) {
             AUDIO::PLAY_PAIN(ped, kGruntPain, 0, 0);
             ++grunts;
             last_ = "grunt";

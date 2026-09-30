@@ -41,10 +41,10 @@ Mat4 gameplayCamera() {
 
 constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
 
-// GTA mode, mod enabled: while GTA's ped falls more than this above the ground its ragdoll is held off, so a
-// trigger press always finds an animated fall pose to blend the swing from; below it GTA's own landing (ragdoll
-// included) is untouched.
-constexpr float kFallHoldFloor = 3.0f;
+// GTA mode, mod enabled: while GTA's ped falls higher above the ground than GTA's own pre-impact ragdoll height
+// (voice.h gtaImpactHeight) its ragdoll is held off, so a trigger press always finds an animated fall pose to blend
+// the swing from. This removes only GTA's early ragdoll of 8-15 m drops (voice.cpp speaks its line); GTA's impact
+// ragdoll and landing are untouched.
 
 }  // namespace
 
@@ -131,12 +131,13 @@ void Host::tick(bool canEnter) {
         bool airborne = PED::IS_PED_FALLING(p) || ENTITY::IS_ENTITY_IN_AIR(p) || freefall;
         airTime_ = airborne ? airTime_ + dt : 0;
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
-        bool hold = enabled && canEnter && airborne && height > kFallHoldFloor;
+        GVec vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
+        bool hold = enabled && canEnter && airborne && height > gtaImpactHeight(std::fmax(0.0f, -vel.z));
         if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
         if (fallHold_ && !hold && airborne) voice_.holdReleased(p);
         fallHold_ = hold;
         if (enabled && canEnter) {
-            GVec pos = g(ENTITY::GET_ENTITY_COORDS(p, true)), vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
+            GVec pos = g(ENTITY::GET_ENTITY_COORDS(p, true));
             voice_.frame(p, {pos.z, vel.z, height, airborne, false, airPrev_ && !airborne, false}, dt);
         } else {
             voice_.idle(p, dt);

@@ -2,14 +2,16 @@
 // triggered under the conditions GTA triggers them and cut the way GTA cuts them.
 //
 // GTA plays its fall line on the frame after its high-fall ragdoll starts (speech_probe, gta/NOTES.md "Trevor's
-// voice"). The host holds that ragdoll off while the mod is enabled (host.cpp kFallHoldFloor) and the traversal
+// voice"). The host holds that ragdoll off while the mod is enabled (host.cpp, gtaImpactHeight) and the traversal
 // never ragdolls, so the same conditions are evaluated here on one fall tracker that spans GTA's fall, the mode
 // switch and the traversal's fall:
 // - short drop (total drop from the fall start to the ground within [kShortMin, kShortMax]): kShortDelay into
-//   the fall, kShortLine;
-// - long drop (more than kShortMax): when the ground is kImpactLead ahead at the fall speed, kLongLine;
-// - web attach stops the line at once; landing stops it kLandCut later;
-// - a landing from [kGruntMin, kShortMin) (GTA lands those without ragdoll): kGruntLine;
+//   the fall, kShortLine; landing cuts it kLandCut later;
+// - long drop (more than kShortMax), traversal only: at gtaImpactHeight, kLongLine, played out (in GTA mode the
+//   hold ends at that height and GTA's own ragdoll speaks);
+// - web attach stops a line at once;
+// - a traversal landing from [kGruntMin, kShortMin) (GTA lands those without ragdoll and says a short line):
+//   kGruntPain;
 // - near miss: a vehicle passes within kNearMissGap of Trevor at kNearMissSpeed relative speed without
 //   touching him: Trevor's NEAR_MISS_VEHICLE.
 #pragma once
@@ -25,8 +27,12 @@ struct VoiceFrame {
     bool airborne;
     bool line;            // on a web line
     bool landed;          // this frame ends the fall on the ground
-    bool hostLanding;     // the traversal lands (GTA plays its own lines for its landings)
+    bool traversal;       // the traversal drives Trevor (in GTA mode GTA plays its own impact and landing lines)
 };
+
+// Height above the ground at which GTA ragdolls a long fall before impact and speaks (8 native falls of 20-400 m,
+// sessions voice1/voice2: 6.4-8.4 m at 18-34 m/s, least-squares fit, residuals within 0.6 m).
+inline float gtaImpactHeight(float fallSpeed) { return 4.86f + 0.093f * fallSpeed; }
 
 class Voice {
 public:
@@ -46,7 +52,7 @@ private:
     void say(int ped, const char* context, const char* why);
     void stop(int ped, const char* why);
 
-    bool falling_ = false, fired_ = false, speaking_ = false, painBlocked_ = false;
+    bool falling_ = false, fired_ = false, speaking_ = false, cuttable_ = false, painBlocked_ = false;
     float startZ_ = 0, fallTime_ = 0, cutIn_ = -1, unblockIn_ = -1, sinceNearMiss_ = 1e9f;
     struct Pass {
         float minGap = 1e9f, relSpeed = 0;
