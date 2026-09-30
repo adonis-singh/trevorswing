@@ -1,1 +1,2 @@
-target_sources(msm2port PRIVATE common.cpp)
+file(GLOB SWING_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+target_sources(msm2port PRIVATE ${SWING_SOURCES})
