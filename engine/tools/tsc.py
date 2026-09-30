@@ -39,6 +39,7 @@ DTYPES = {
     "polys": [("type", u4), ("material", u4), ("matFlags", u4), ("v", u4, 4), ("radius", f4)],
     "verts": [("p", f4, 3)],
     "materialnames": [("name", u4)],
+    "collisionmaterials": [("name", u4), ("filter", u4), ("fxGroup", u4), ("flags", u4)],
     "samples": [("name", u4), ("hour", f4), ("duration", f4), ("uwTcMod", u4)],
     "regions": [("name", u4)], "tcvars": [("name", u4)],
     "weathers": [("name", u4), ("hash", u4), ("file", u4), ("fieldStart", u4), ("fieldCount", u4), ("valueStart", u4)],

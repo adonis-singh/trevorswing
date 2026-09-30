@@ -1,0 +1,93 @@
+// Collision world over collision.tsc: one instance per static ybn (identity) and per placed prop (unscaled entity
+// matrix, as GTA places bounds), a BVH per bound in bound space shared by its instances, and a BVH over instances.
+// Queries filter primitives by their part's archetype type flags (EBoundCompositeFlags in CodeWalker).
+#pragma once
+#include <cstdint>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+#include "tse/world.h"
+
+namespace tse {
+
+namespace typeflag {
+constexpr uint32_t Unknown = 1u << 0, MapWeapon = 1u << 1, MapDynamic = 1u << 2, MapAnimal = 1u << 3, MapCover = 1u << 4,
+                   MapVehicle = 1u << 5, Object = 1u << 13, Foliage = 1u << 19, Glass = 1u << 26, MapRiver = 1u << 27,
+                   MapStairs = 1u << 30, MapDeepSurface = 1u << 31;
+constexpr uint32_t TestScript = 1u << 24;
+// Type and include flags given to parts whose bound carries none (non-composite bounds, ma@ ybns).
+constexpr uint32_t Untyped = Unknown | MapWeapon | MapDynamic | MapAnimal | MapVehicle, UntypedInclude = ~0u;
+}  // namespace typeflag
+
+// A query collides with a primitive when (prim type & typeMask) and (prim include & probeType), minus the materials
+// its options exclude.
+struct Probe {
+    uint32_t typeMask, probeType, options;
+};
+namespace probeopt {
+constexpr uint32_t IgnoreGlass = 1, IgnoreSeeThru = 2, IgnoreNoCollision = 4;
+}
+// START_SHAPE_TEST_LOS_PROBE(include flags, options): include 1 map, 2 vehicles, 4 peds, 8 ragdolls, 16 objects,
+// 32 pickups, 64 glass, 128 river, 256 foliage, -1 everything; options as probeopt.
+Probe losProbe(int includeFlags, int options);
+
+struct CollisionHit {
+    float t;  // fraction along the segment
+    Vec3 pos, normal;
+    uint32_t instance, part, poly;  // poly = fmt::kNone for an analytic part
+    uint32_t materialType;          // index into collision.tsc "materialnames"
+    int32_t entity;                 // world.tsc entity index, -1 for a static ybn
+};
+
+class CollisionWorld {
+public:
+    // Static ybns (map-group ones only if their group is active) and the collision of loaded in-region entities.
+    CollisionWorld(const Cache& c, const WorldView& w, const std::unordered_set<std::string>& activeIplGroups);
+
+    // Nearest hit of the segment a->b.
+    bool segment(Vec3 a, Vec3 b, const Probe& probe, CollisionHit& hit) const;
+
+    struct Instance {
+        uint32_t bound;
+        int32_t entity;
+        Mat34 toWorld, toLocal;
+        float mn[3], mx[3];  // world AABB
+    };
+    const std::vector<Instance>& instances() const { return inst_; }
+    const char* materialName(uint32_t materialType) const;
+    const char* boundName(uint32_t bound) const;
+    size_t primCount() const { return prims_.size(); }
+
+    // Primitive in bound space. Tri: a, b, c. Sphere: a = centre, r. Capsule and cylinder: axis segment a-b, r (a disc
+    // is a cylinder along its local X). Box: a = corner, b/c/d = edge vectors.
+    enum PrimType : uint32_t { Tri, Sphere, Capsule, Cylinder, Box };
+    struct Prim {
+        float a[3], b[3], c[3], d[3], r;
+        uint32_t type, typeFlags, includeFlags, part, poly, material;
+    };
+
+private:
+    struct Node {
+        float mn[3], mx[3];
+        uint32_t start, count;  // leaf: prims [start, start + count); inner (count 0): children start, start + 1
+    };
+    struct BoundTree {
+        uint32_t node = fmt::kNone;  // root in nodes_, kNone when the bound has no primitive
+    };
+    void buildBound(uint32_t bound);
+    uint32_t buildNodes(std::vector<Node>& nodes, std::vector<uint32_t>& order, const std::vector<float>& boxes, uint32_t start,
+                        uint32_t count);
+    bool segmentBound(const Instance& in, Vec3 a, Vec3 b, const Probe& probe, float& tBest, CollisionHit& hit) const;
+
+    const Cache& c_;
+    std::vector<uint8_t> matClass_;  // per material type: probeopt::IgnoreGlass if glass, IgnoreSeeThru if see-through
+    std::vector<Prim> prims_;
+    std::vector<Node> nodes_;       // per-bound trees
+    std::vector<BoundTree> trees_;  // per bound in collision.tsc
+    std::vector<Instance> inst_;
+    std::vector<Node> top_;         // over inst_
+    std::vector<uint32_t> topOrder_;
+};
+
+}  // namespace tse

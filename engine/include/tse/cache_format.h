@@ -162,6 +162,13 @@ struct BoundPoly {
 };
 static_assert(sizeof(BoundPoly) == 32);
 
+// materials.dat row per BoundsMaterialType index (strings: name, filter, FX group).
+enum MaterialFlags : uint32_t { MatSeeThru = 1, MatShootThru = 2, MatShootThruFx = 4, MatNoDecal = 8, MatPorous = 16, MatHeatsTyre = 32 };
+struct CollisionMaterial {
+    uint32_t name, filter, fxGroup, flags;
+};
+static_assert(sizeof(CollisionMaterial) == 16);
+
 // ---------------- timecycle.tsc ----------------
 
 struct TcSample { uint32_t name; float hour, duration; uint32_t uwTcMod; };

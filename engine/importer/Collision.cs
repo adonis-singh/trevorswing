@@ -15,7 +15,9 @@ sealed class CollisionImport
         f = new CacheFile(path);
         bnd = f.Add("bounds", 60); part = f.Add("parts", 112); poly = f.Add("polys", 32); vert = f.Add("verts", 12);
         matn = f.Add("materialnames", 4);
+        mats = f.Add("collisionmaterials", 16);
     }
+    readonly Section mats;
 
     void Part(Matrix x, uint type, uint tf, uint inf, uint mat, float[] p, uint vs = 0, uint vc = 0, uint ps = 0, uint pc = 0)
     {
@@ -136,7 +138,19 @@ sealed class CollisionImport
 
     public void Finish()
     {
-        foreach (var m in BoundsMaterialTypes.Materials) { matn.U(f.Str.Get(m.Name)); matn.End(); }
+        foreach (var m in BoundsMaterialTypes.Materials)
+        {
+            matn.U(f.Str.Get(m.Name)); matn.End();
+            // materials.dat columns SeeThru, ShootThru, ShootThruFX, NoDecal, Porous, HeatsTyre (0/1 each)
+            var cols = new[] { m.SeeThru, m.ShootThru, m.ShootThruFX, m.NoDecal, m.Porous, m.HeatsTyre };
+            uint flags = 0;
+            for (int i = 0; i < cols.Length; i++)
+            {
+                if (cols[i] != "0" && cols[i] != "1") throw new Exception($"materials.dat {m.Name}: flag column {i} = '{cols[i]}'");
+                if (cols[i] == "1") flags |= 1u << i;
+            }
+            mats.U(f.Str.Get(m.Name)); mats.U(f.Str.Get(m.Filter)); mats.U(f.Str.Get(m.FXGroup)); mats.U(flags); mats.End();
+        }
         Program.Rep.Count("collision", "polys", poly.Count);
         Program.Rep.Count("collision", "verts", vert.Count);
         f.Finish();

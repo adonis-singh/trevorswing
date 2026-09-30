@@ -99,7 +99,9 @@ sealed class CacheFile
             offset += s.W.BaseStream.Length;
             offset = (offset + 63) & ~63L;
         }
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+        // Written next to the target and renamed over it, so processes that have the old file mapped keep reading it.
+        var tmp = path + ".tmp";
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
         using (var w = new BinaryWriter(fs))
         {
             w.Write(Encoding.ASCII.GetBytes("TSECACHE"));
@@ -126,5 +128,6 @@ sealed class CacheFile
                 File.Delete(s.TempPath);
             }
         }
+        File.Move(tmp, path, true);
     }
 }
