@@ -17,11 +17,12 @@ hook ww_update 143fbe0
   pre  plift  [[rcx+0x10]+0x80]+0x21f0 0x100
   pre  psteer [[rcx+0x10]+0x80]+0x22f0 0x100
   pre  mover  [[rcx+0x128]+0xf8] 0x6e0
+  pre  aero   [[rcx+0x128]+0x250]+0x398 4
   post this   @rcx 0x838
   post H      [@rcx+0x508] 0x160
   post S      [@rcx+0x510] 0x2a0
 
-# Config reload and aero drag scale (aero value in xmm1).
+# Config reload and aero drag scale (aero value [[[this+0x128]+0x250]+0x398], dumped as ww_update aero).
 hook ww_cfg 143f7d0
   pre  regs
   pre  this   rcx 0x838
@@ -116,6 +117,16 @@ hook ww_divemom 143f9c0
   pre  regs
   pre  this   rcx 0x838
   post this   @rcx 0x838
+
+# Perk data getters (component -> data) called from the wingsuit code.
+hook ww_perkdata 15a13e0
+  callers 1436000-1447000
+  post regs
+  post pd     rax 0x40
+hook ww_perkdata2 15a23e0
+  callers 1436000-1447000
+  post regs
+  post pd     rax 0x40
 
 # Updraft volume lookup (0 without a volume nearby).
 hook ww_updvol 1024da0
