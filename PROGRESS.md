@@ -92,3 +92,31 @@ Evidence from the workstream logs (`docs/log/*.md`), reviewed by the lead:
   Real mismatches remain in e.g. zip_duration (1 of 63), math_oracle (3 functions with mismatches).
 - Not yet "verified" for any system: that needs every test of the system passing on all 9 sessions with a
   test set that contains its hooks.
+
+## 2026-10-01 01:55 — Core ported on dev sessions; 18-session test set; switch to swarm (lead)
+
+Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatches on dev sessions only.
+- Test set re-recorded 00:50–01:36 with the union of all testset specs: 18 sessions (15 Miles, 3 Peter),
+  0 failed, promoted in `tests/testset.txt`. Full-suite table: testset-verify on the board.
+- Step 3, all dev exact unless noted: math 73 oracle tests 0 mismatches incl. NaN payloads, exhaustive over
+  2^32 for 1-argument functions (BasisFromDir UB fixed, large-argument SinCosF ported); swing tick
+  UpdateMotion + Physics end to end (`swing_physics`, `swing_motion`, `swing_motion_variants` with mutated
+  pre states); state machine (swing start/exit/update/enter/release/jump, Jump and Fall air
+  CheckTransitions); SwingPointHunter per-frame entry + SwingCollider (`attach_rec`/`attach_oracle` on all
+  stages); web-zip (15 tests on port-zip-8/-10); point launch incl. selection (`launch_select` 9,442,378
+  checks; `launch_tm` exact on 17 test-set sessions); swing camera for modes 1/2/3/6/7/8/0xf and the mover
+  (every camera test exact on dev/camera-dev9).
+- Step 4: RT handover to the ported Jump/Fall air CheckTransitions; falling screams, landing grunts and
+  near-miss lines through GTA's speech on GTA's code-level conditions (`docs/re-gta/speech.md`, session
+  voice7); vehicle jolt calibrated (cal11, cross11); oracle shots 132 PNGs; `padscript` replay (e1ec0bf).
+- Step 5: MSM2 anim driver variables ported (`anim_swing`, `anim_vars` 287,040 checks, `anim_zip`); blend
+  rule 0 mismatches over 200 requests; 155 retargeted variant clips play in GTA.
+- Step 7: swing corner, slingshot, charged jump, swing-fail dive, player dive ported, dev exact; web wings
+  decompiled; all 14 abilities located.
+- Phase 2: timecycle → lighting constants 339,633 values 0 differences; deferred renderer from GTA shader
+  bytecode (G-buffer, CSM, sky, fog, tonemap); GTA locomotion ports `gta_io_norm`/`gta_mbr_set` exact on 9
+  GTA sessions; LS LedgePaths (8,732 paths) and v1 volumes (10,231).
+- GOAL additions: Trevor pinned in underwear; screams via GTA speech; free-fall handover; "Feel" acceptance
+  (no traversal row above "ported" until the side-by-side video exists). `PENDING.md` rewritten to match.
+- Work moved to a swarm of `cursor-agent` processes (17 running at 01:45). Lead added `tools/headcheck.sh`
+  (clean worktree build of HEAD: all 68 test executables, engine, mingw plugin): PASS at 30ba592.

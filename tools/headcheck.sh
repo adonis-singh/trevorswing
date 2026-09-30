@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Builds exactly what is committed at HEAD (a detached git worktree, so nobody's uncommitted files matter)
+# with the top-level CMake and clang, all targets. Prints PASS, or each failing file with the last commit
+# that touched it. Usage: tools/headcheck.sh [commit]   (default HEAD). Exit code 0 = HEAD builds.
+set -u
+REPO="$HOME/Projects/trevorswing"
+WT="$REPO/data/scratch/headcheck/src"
+BUILD="$REPO/data/scratch/headcheck/build"
+LOG="$REPO/data/scratch/headcheck/build.log"
+REV=$(git -C "$REPO" rev-parse "${1:-HEAD}")
+
+mkdir -p "$(dirname "$WT")"
+if [ -d "$WT" ]; then
+  git -C "$WT" checkout -q --detach "$REV"
+else
+  git -C "$REPO" worktree add -q --detach "$WT" "$REV"
+fi
+
+cmake -S "$WT" -B "$BUILD" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang > "$LOG" 2>&1
+cfg=$?
+if [ $cfg -eq 0 ]; then
+  cmake --build "$BUILD" -- -k 0 >> "$LOG" 2>&1
+  bld=$?
+else
+  bld=1
+fi
+# Windows plugin (mingw), which links msm2port into TrevorSwingCore.dll.
+cmake -S "$WT" -B "$BUILD-mingw" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WT/cmake/mingw.cmake" >> "$LOG" 2>&1 &&
+  cmake --build "$BUILD-mingw" --target TrevorSwing TrevorSwingCore -- -k 0 >> "$LOG" 2>&1 || bld=1
+
+short=$(git -C "$REPO" log -1 --format='%h %s' "$REV")
+if [ $cfg -eq 0 ] && [ $bld -eq 0 ]; then
+  echo "PASS $short"
+  exit 0
+fi
+[ $cfg -ne 0 ] && echo "FAIL configure at $short" || echo "FAIL build at $short"
+# Files named in compiler/CMake errors, relative to the worktree, with the commit that last touched them.
+grep -oE "$WT/[^:( ]+(:[0-9]+)?[:(].*(error|Error)[^\n]*" "$LOG" | sed "s#$WT/##" | sort -u | head -20 |
+while IFS= read -r line; do
+  f=${line%%:*}; f=${f%%(*}
+  blame=$(git -C "$REPO" log -1 --format='%h %an %s' "$REV" -- "$f" 2>/dev/null)
+  echo "  $line"
+  echo "    last change: $blame"
+done
+exit 1
