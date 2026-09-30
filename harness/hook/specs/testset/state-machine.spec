@@ -1144,6 +1144,8 @@ hook anim_request 28c7080
   pre  regs
   pre  stk    rsp+0x28 16
   post out    @rdx 4
+  pre  g74    rcx+0x74 4
+  post g74    @rcx+0x74 4
 hook anim_ltime 28cc750
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
