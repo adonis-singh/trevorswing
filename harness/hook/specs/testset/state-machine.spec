@@ -574,8 +574,10 @@ hook HeroCameraManager_vf36 1059a40
 hook fn_1061090 1061090
   callers 12e82d0-12e8944
   pre  regs
+  pre  v      r8 12
   post regs
   post c1258  @rcx+0x1258 0x10
+  post cam    @rcx+0x80 8
 hook fn_f3d150 f3d150
   callers 12e82d0-12e8944
   pre  regs
