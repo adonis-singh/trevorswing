@@ -1184,6 +1184,8 @@ hook anim_restart 28cb150
   pre  ret    rsp 8
   pre  regs
   post regs
+  pre  g74    rcx+0x74 4
+  post g74    @rcx+0x74 4
 hook anim_iflag 28db0d0
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1241,6 +1243,8 @@ hook fn_28cae60 28cae60
   pre  ret    rsp 8
   pre  regs
   post regs
+  pre  g74    rcx+0x74 4
+  post g74    @rcx+0x74 4
 hook fn_3257000 3257000
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
