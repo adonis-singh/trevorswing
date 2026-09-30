@@ -1,0 +1,583 @@
+// Oracle test: runs the original machine code (Spider-Man2.exe mapped at 0x140000000, Wine's builtin
+// ucrtbase.dll from the msm2 prefix at 0x180000000) and the port on the same inputs and compares bits.
+//
+//   math_oracle [--full] [--threads N] [name ...]
+// Without --full, exhaustive sweeps are sampled (every 61st input) and random sweeps are 1/16 size.
+#include <asm/prctl.h>
+#include <immintrin.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "msm2/math.h"
+#include "pe.h"
+
+using namespace msm2;
+
+#define MSABI __attribute__((ms_abi))
+
+namespace {
+
+const char* EXE = "/Games/MSM2/Spider-Man2.exe";
+const char* UCRT = "/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll";
+
+// ---- stubs for the few Win32 imports Wine's math error path touches (errno via thread data) ------
+thread_local uint8_t t_thread_data[4096];
+MSABI uint64_t stub_zero() { return 0; }
+MSABI void stub_void() {}
+MSABI void* stub_tlsget(uint32_t) { return t_thread_data; }
+
+pe::Image g_exe, g_ucrt;
+uint64_t RVA(uint64_t rva) { return g_exe.base + rva; }
+
+void load_images() {
+  std::string home = getenv("HOME");
+  g_ucrt = pe::map(home + UCRT);
+  pe::bind_imports(g_ucrt, [](const std::string&, const std::string& n) -> uint64_t {
+    if (n == "GetLastError" || n == "__wine_dbg_get_channel_flags" || n == "IsBadStringPtrA")
+      return (uint64_t)&stub_zero;
+    if (n == "SetLastError") return (uint64_t)&stub_void;
+    if (n == "TlsGetValue") return (uint64_t)&stub_tlsget;
+    return 0;
+  });
+  // Turn Wine debug channels off (struct __wine_debug_channel { unsigned char flags; char name[15]; },
+  // flags start as 0xff) so math_error does not format TRACE output.
+  for (uint8_t* q = (uint8_t*)g_ucrt.base; q + 8 < (uint8_t*)(g_ucrt.base + g_ucrt.size); ++q)
+    if (q[0] == 0xff && std::memcmp(q + 1, "msvcrt", 7) == 0) q[0] = 0;
+  g_exe = pe::map(home + EXE);
+  pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
+    if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
+      auto it = g_ucrt.exports.find(n);
+      return it == g_ucrt.exports.end() ? 0 : it->second;
+    }
+    return 0;
+  });
+}
+
+// Per-thread setup: game MXCSR (FTZ|DAZ) and a fake TEB in GS (Wine code reads gs:[0x30] = TEB self
+// pointer for GetLastError/SetLastError inlines).
+alignas(16) thread_local uint8_t t_teb[0x2000];
+void thread_setup() {
+  _mm_setcsr(_mm_getcsr() | 0x8040);
+  uint64_t self = (uint64_t)t_teb;
+  std::memcpy(t_teb + 0x30, &self, 8);
+  if (syscall(SYS_arch_prctl, ARCH_SET_GS, self) != 0) {
+    std::perror("arch_prctl");
+    std::abort();
+  }
+}
+
+// ---- random inputs --------------------------------------------------------------------------------
+struct Rng {
+  uint64_t s;
+  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  uint64_t next() {
+    uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  uint32_t u32() { return (uint32_t)next(); }
+  float uni(float a, float b) { return a + (b - a) * (float)((next() >> 40) * 0x1p-24); }
+  float bits() { return __builtin_bit_cast(float, u32()); }
+  float special() {
+    static const uint32_t sp[] = {0x00000000, 0x80000000, 0x3f800000, 0xbf800000, 0x7f800000, 0xff800000,
+                                  0x7fc00000, 0xffc00000, 0x00000001, 0x807fffff, 0x7f7fffff, 0xff7fffff,
+                                  0x00800000, 0x38d1b717, 0xb8d1b717, 0x3f000000, 0x40490fdb, 0xc0490fdb,
+                                  0x3fc90fdb, 0xbfc90fdb, 0x40c90fdb, 0x26901d7d, 0x3f7fffff, 0x3f800001};
+    return __builtin_bit_cast(float, sp[next() % (sizeof sp / 4)]);
+  }
+  // Mixture: realistic ranges, raw bit patterns, special values.
+  float f() {
+    switch (next() % 8) {
+      case 0: return bits();
+      case 1: return special();
+      case 2: return uni(-1.0f, 1.0f);
+      case 3: return uni(-10.0f, 10.0f);
+      case 4: return uni(-1000.0f, 1000.0f);
+      case 5: return uni(-1e-3f, 1e-3f);
+      case 6: return uni(-100.0f, 100.0f);
+      default: return (float)(int)(next() % 21) - 10.0f;  // exact small integers, ties
+    }
+  }
+  Vec3 v() {
+    Vec3 r;
+    switch (next() % 6) {
+      case 0: r = {f(), f(), f()}; break;
+      case 1: {  // unit vector
+        r = {uni(-1, 1), uni(-1, 1), uni(-1, 1)};
+        float l = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
+        if (l > 0) r = {r.x / l, r.y / l, r.z / l};
+        break;
+      }
+      case 2: r = {uni(-50, 50), uni(-50, 50), uni(-50, 50)}; break;
+      case 3: r = {uni(-50, 50), 0.0f, uni(-50, 50)}; break;
+      case 4: r = {special(), special(), special()}; break;
+      default: r = {uni(-2, 2), f(), uni(-2, 2)}; break;
+    }
+    return r;
+  }
+};
+
+uint32_t B(float f) { return __builtin_bit_cast(uint32_t, f); }
+uint64_t B(double f) { return __builtin_bit_cast(uint64_t, f); }
+// Bit-exact, except that two NaNs with different sign/payload count as equal and are tallied in
+// t_nan_payload (x86 propagates the first operand's NaN; the port does not pin commutative operand order).
+thread_local uint64_t t_nan_payload = 0;
+bool same(float a, float b) {
+  if (B(a) == B(b)) return true;
+  if (a != a && b != b) return ++t_nan_payload, true;
+  return false;
+}
+bool same(double a, double b) {
+  if (B(a) == B(b)) return true;
+  if (a != a && b != b) return ++t_nan_payload, true;
+  return false;
+}
+bool same(const Vec3& a, const Vec3& b) { return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z); }
+bool same(const Quat& a, const Quat& b) { return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z) && same(a.w, b.w); }
+bool same(const Mat3& a, const Mat3& b) { return same(a.r[0], b.r[0]) && same(a.r[1], b.r[1]) && same(a.r[2], b.r[2]); }
+
+std::string hx(float f) {
+  char b[64];
+  snprintf(b, sizeof b, "%08x(%.9g)", B(f), f);
+  return b;
+}
+std::string hx(double f) {
+  char b[64];
+  snprintf(b, sizeof b, "%016llx(%.17g)", (unsigned long long)B(f), f);
+  return b;
+}
+std::string hx(const Vec3& v) { return "(" + hx(v.x) + "," + hx(v.y) + "," + hx(v.z) + ")"; }
+std::string hx(const Quat& v) { return "(" + hx(v.x) + "," + hx(v.y) + "," + hx(v.z) + "," + hx(v.w) + ")"; }
+std::string hx(const Mat3& m) { return hx(m.r[0]) + hx(m.r[1]) + hx(m.r[2]); }
+
+// ---- parallel sweep driver ------------------------------------------------------------------------
+int g_threads = (int)std::thread::hardware_concurrency();
+bool g_full = false;
+int g_failed_tests = 0;
+
+// body(i, rng, report) checks input i; report(msg) records a mismatch.
+void sweep(const char* name, uint64_t n, const std::function<void(uint64_t, Rng&, std::function<void(std::string)>&)>& body,
+           uint64_t stride = 1) {
+  std::atomic<uint64_t> fails{0}, tested{0}, nanp{0};
+  std::mutex mu;
+  std::vector<std::string> ex;
+  std::vector<std::thread> th;
+  uint64_t per = (n + g_threads - 1) / g_threads;
+  for (int t = 0; t < g_threads; ++t) {
+    th.emplace_back([&, t] {
+      thread_setup();
+      Rng rng(0x1234 + t * 7919ull);
+      uint64_t lo = per * t, hi = std::min(n, lo + per), local_f = 0, local_n = 0;
+      std::function<void(std::string)> report = [&](std::string m) {
+        ++local_f;
+        std::lock_guard<std::mutex> g(mu);
+        if (ex.size() < 8) ex.push_back(m);
+      };
+      for (uint64_t i = lo; i < hi; i += stride) {
+        body(i, rng, report);
+        ++local_n;
+      }
+      fails += local_f;
+      tested += local_n;
+      nanp += t_nan_payload;
+      t_nan_payload = 0;
+    });
+  }
+  for (auto& x : th) x.join();
+  std::printf("%-22s inputs %12llu  mismatches %llu  (nan-payload-only %llu)\n", name,
+              (unsigned long long)tested.load(), (unsigned long long)fails.load(), (unsigned long long)nanp.load());
+  for (auto& e : ex) std::printf("    %s\n", e.c_str());
+  std::fflush(stdout);
+  if (fails) ++g_failed_tests;
+}
+
+// Exhaustive over all 2^32 float bit patterns (sampled without --full).
+void sweep_f32(const char* name, const std::function<void(float, std::function<void(std::string)>&)>& body) {
+  sweep(name, 1ull << 32, [&](uint64_t i, Rng&, std::function<void(std::string)>& rep) {
+    body(__builtin_bit_cast(float, (uint32_t)i), rep);
+  }, g_full ? 1 : 61);
+}
+
+uint64_t rnd(uint64_t full) { return g_full ? full : full / 16; }
+
+// ---- original function pointer types --------------------------------------------------------------
+using F_f = MSABI float (*)(float);
+using F_ff = MSABI float (*)(float, float);
+using F_fff = MSABI float (*)(float, float, float);
+using F_ffff = MSABI float (*)(float, float, float, float);
+using D_d = MSABI double (*)(double);
+using D_dd = MSABI double (*)(double, double);
+using F_v = MSABI float (*)(const Vec3*);
+using F_vv = MSABI float (*)(const Vec3*, const Vec3*);
+using I_v = MSABI int (*)(const Vec3*);
+using V_v = MSABI void* (*)(Vec3*, const Vec3*);
+using V_vvff = MSABI void* (*)(Vec3*, const Vec3*, const Vec3*, float, float);
+using V_vvf = MSABI void* (*)(Vec3*, const Vec3*, const Vec3*, float);
+using V_fff = MSABI void* (*)(Vec3*, float, float, float);
+using Spring = MSABI float (*)(float, float, float*, float, float, float, float);
+using RotTo = MSABI void* (*)(Vec3*, const Vec3*, const Vec3*, float*, float, float, float, float);
+using AxAng = MSABI void* (*)(Quat*, const Vec3*, float);
+using Rot = MSABI void* (*)(Vec3*, const Vec3*, const Quat*);
+using Q2M = MSABI void* (*)(Mat3*, const Quat*);
+using Basis = MSABI void* (*)(Mat3*, const Vec3*, const Vec3*);
+using SC = MSABI void (*)(float*, float*, float);
+
+template <class T>
+T fn(uint64_t rva) {
+  return (T)RVA(rva);
+}
+template <class T>
+T crt(const char* name) {
+  return (T)g_ucrt.export_va(name);
+}
+
+// ---- tests ----------------------------------------------------------------------------------------
+struct Test {
+  const char* name;
+  std::function<void()> run;
+};
+
+std::vector<Test> tests() {
+  std::vector<Test> t;
+  // engine trig, exhaustive
+  t.push_back({"Sin", [] {
+    auto o = fn<F_f>(0x3127090);
+    sweep_f32("Sin", [&](float x, auto& rep) {
+      float a = o(x), b = Sin(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Cos", [] {
+    auto o = fn<F_f>(0x3126af0);
+    sweep_f32("Cos", [&](float x, auto& rep) {
+      float a = o(x), b = Cos(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"SinCos", [] {
+    auto o = fn<SC>(0x3126ed0);
+    sweep_f32("SinCos", [&](float x, auto& rep) {
+      float s0, c0, s1, c1;
+      o(&s0, &c0, x);
+      SinCos(&s1, &c1, x);
+      if (!same(s0, s1) || !same(c0, c1))
+        rep("x=" + hx(x) + " orig " + hx(s0) + "," + hx(c0) + " port " + hx(s1) + "," + hx(c1));
+    });
+  }});
+  t.push_back({"Acos", [] {
+    auto o = fn<F_f>(0x3126590);
+    sweep_f32("Acos", [&](float x, auto& rep) {
+      float a = o(x), b = Acos(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Atan2", [] {
+    auto o = fn<F_ff>(0x3126910);
+    sweep("Atan2", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      float y = r.f(), x = r.f();
+      if (r.next() % 4 == 0) x = r.bits();
+      float a = o(y, x), b = Atan2(y, x);
+      if (!same(a, b)) rep("y=" + hx(y) + " x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  // CRT, exhaustive for 1-arg float
+  t.push_back({"crt_expf", [] {
+    auto o = crt<F_f>("expf");
+    sweep_f32("crt_expf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_expf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_cosf", [] {
+    auto o = crt<F_f>("cosf");
+    sweep_f32("crt_cosf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_cosf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_sinf", [] {
+    auto o = crt<F_f>("sinf");
+    sweep_f32("crt_sinf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_sinf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_tanf", [] {
+    auto o = crt<F_f>("tanf");
+    sweep_f32("crt_tanf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_tanf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_powf", [] {
+    auto o = crt<F_ff>("powf");
+    sweep("crt_powf", rnd(1ull << 31), [&](uint64_t, Rng& r, auto& rep) {
+      float x, y;
+      switch (r.next() % 4) {
+        case 0: x = r.bits(); y = r.bits(); break;
+        case 1: x = r.uni(0, 2); y = r.uni(-10, 10); break;
+        case 2: x = r.f(); y = (float)(int)(r.next() % 41) - 20.0f; break;
+        default: x = r.f(); y = r.f(); break;
+      }
+      float a = o(x, y), b = crt_powf(x, y);
+      if (!same(a, b)) rep("x=" + hx(x) + " y=" + hx(y) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_exp", [] {
+    auto o = crt<D_d>("exp");
+    sweep("crt_exp", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      double x;
+      switch (r.next() % 3) {
+        case 0: x = __builtin_bit_cast(double, r.next()); break;
+        case 1: x = (double)r.f(); break;
+        default: x = (double)r.f() * 0.033333333; break;
+      }
+      double a = o(x), b = crt_exp(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"crt_pow", [] {
+    auto o = crt<D_dd>("pow");
+    sweep("crt_pow", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      double x, y;
+      switch (r.next() % 3) {
+        case 0: x = __builtin_bit_cast(double, r.next()); y = __builtin_bit_cast(double, r.next()); break;
+        case 1: x = (double)r.uni(0, 1.2f); y = (double)r.uni(0, 0.1f); break;
+        default: x = (double)r.f(); y = (double)r.f(); break;
+      }
+      double a = o(x, y), b = crt_pow(x, y);
+      if (!same(a, b)) rep("x=" + hx(x) + " y=" + hx(y) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  // vector helpers
+  t.push_back({"Len", [] {
+    auto o = fn<F_v>(0x4c1700);
+    sweep("Len", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      float a = o(&v), b = Len(v);
+      if (!same(a, b)) rep("v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Dist", [] {
+    auto o = fn<F_vv>(0x42a120);
+    sweep("Dist", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 u = r.v(), v = r.v();
+      float a = o(&u, &v), b = Dist(u, v);
+      if (!same(a, b)) rep("u=" + hx(u) + " v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Norm", [] {
+    auto o = fn<V_v>(0x38a3d0);
+    sweep("Norm", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v(), a;
+      o(&a, &v);
+      Vec3 b = Norm(v);
+      if (!same(a, b)) rep("v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"NegElev", [] {
+    auto o = fn<F_v>(0x4c15d0);
+    sweep("NegElev", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      float a = o(&v), b = NegElev(v);
+      if (!same(a, b)) rep("v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"AngleBetween", [] {
+    auto o = fn<F_vv>(0x31272c0);
+    sweep("AngleBetween", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 u = r.v(), v = r.v();
+      float a = o(&u, &v), b = AngleBetween(u, v);
+      if (!same(a, b)) rep("u=" + hx(u) + " v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"SmallestAxis", [] {
+    auto o = fn<I_v>(0x3128bc0);
+    sweep("SmallestAxis", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      if (r.next() % 4 == 0) v.y = v.x;
+      int a = o(&v), b = SmallestAxis(v);
+      if (a != b) rep("v=" + hx(v) + " orig " + std::to_string(a) + " port " + std::to_string(b));
+    });
+  }});
+  t.push_back({"Ramp", [] {
+    auto o = fn<F_fff>(0x424bc0);
+    sweep("Ramp", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      float x = r.f(), a0 = r.f(), b0 = r.f();
+      if (r.next() % 4 == 0) b0 = a0 + r.uni(-2e-4f, 2e-4f);
+      if (r.next() % 8 == 0) x = a0;
+      float a = o(x, a0, b0), b = Ramp(x, a0, b0);
+      if (!same(a, b)) rep("x=" + hx(x) + " a=" + hx(a0) + " b=" + hx(b0) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"MoveTowards", [] {
+    auto o = fn<F_ffff>(0x3113c10);
+    sweep("MoveTowards", rnd(1ull << 30), [&](uint64_t, Rng& r, auto& rep) {
+      float a0 = r.f(), b0 = r.f(), rt = r.f(), dt = r.next() % 2 ? r.uni(0, 0.05f) : r.f();
+      float a = o(a0, b0, rt, dt), b = MoveTowards(a0, b0, rt, dt);
+      if (!same(a, b))
+        rep("a=" + hx(a0) + " b=" + hx(b0) + " r=" + hx(rt) + " dt=" + hx(dt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"MoveTowardsV", [] {
+    auto o = fn<V_vvff>(0x3113f10);
+    sweep("MoveTowardsV", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 a0 = r.v(), b0 = r.next() % 8 ? r.v() : a0, a;
+      float rt = r.f(), dt = r.next() % 2 ? r.uni(0, 0.05f) : r.f();
+      o(&a, &a0, &b0, rt, dt);
+      Vec3 b = MoveTowardsV(a0, b0, rt, dt);
+      if (!same(a, b))
+        rep("a=" + hx(a0) + " b=" + hx(b0) + " r=" + hx(rt) + " dt=" + hx(dt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"ExpDecay", [] {
+    auto o = fn<F_ffff>(0x3113120);
+    sweep("ExpDecay", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      float c0 = r.f(), t0 = r.f(), c = r.next() % 2 ? r.uni(-30, 0) : r.f(), dt = r.next() % 2 ? r.uni(0, 0.05f) : r.f();
+      float a = o(c0, t0, c, dt), b = ExpDecay(c0, t0, c, dt);
+      if (!same(a, b))
+        rep("cur=" + hx(c0) + " tgt=" + hx(t0) + " c=" + hx(c) + " dt=" + hx(dt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"SpringStep", [] {
+    auto o = fn<Spring>(0x3113210);
+    sweep("SpringStep", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      bool real = r.next() % 4 != 0;
+      float cur = r.f(), tgt = r.next() % 8 ? r.f() : cur, vel = r.next() % 8 ? r.f() : 0.0f;
+      float c1 = real ? r.uni(-20, 0) : r.f(), c2 = real ? r.uni(-20, 0) : r.f();
+      float mr = r.next() % 3 ? r.uni(0, 20) : r.f(), dt = real ? r.uni(0, 0.05f) : r.f();
+      float va = vel, vb = vel;
+      float a = o(cur, tgt, &va, c1, c2, mr, dt), b = SpringStep(cur, tgt, &vb, c1, c2, mr, dt);
+      if (!same(a, b) || !same(va, vb))
+        rep("cur=" + hx(cur) + " tgt=" + hx(tgt) + " vel=" + hx(vel) + " c1=" + hx(c1) + " c2=" + hx(c2) +
+            " mr=" + hx(mr) + " dt=" + hx(dt) + " orig " + hx(a) + "/" + hx(va) + " port " + hx(b) + "/" + hx(vb));
+    });
+  }});
+  t.push_back({"QuatToMat", [] {
+    auto o = fn<Q2M>(0x311e450);
+    sweep("QuatToMat", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Quat q = {r.f(), r.f(), r.f(), r.f()};
+      Mat3 a, b = QuatToMat(q);
+      o(&a, &q);
+      if (!same(a, b)) rep("q=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"AxisAngle", [] {
+    auto o = fn<AxAng>(0x31235c0);
+    sweep("AxisAngle", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 ax = r.v();
+      float an = r.f();
+      Quat a, b = AxisAngle(ax, an);
+      o(&a, &ax, an);
+      if (!same(a, b)) rep("ax=" + hx(ax) + " ang=" + hx(an) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Rotate", [] {
+    auto o = fn<Rot>(0x31297d0);
+    sweep("Rotate", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v(), a;
+      Quat q = r.next() % 2 ? AxisAngle(r.v(), r.uni(-7, 7)) : Quat{r.f(), r.f(), r.f(), r.f()};
+      o(&a, &v, &q);
+      Vec3 b = Rotate(v, q);
+      if (!same(a, b)) rep("v=" + hx(v) + " q=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"RotToward", [] {
+    auto o = fn<RotTo>(0x3113520);
+    sweep("RotToward", rnd(1ull << 26), [&](uint64_t, Rng& r, auto& rep) {
+      bool real = r.next() % 4 != 0;
+      Vec3 f = real ? Norm(r.v()) : r.v(), to = real ? Norm(r.v()) : r.v(), a;
+      float av = r.next() % 4 ? r.uni(-10, 10) : r.f();
+      float c1 = real ? r.uni(-20, 0) : r.f(), c2 = real ? r.uni(-20, 0) : r.f();
+      float mr = r.next() % 3 ? r.uni(0, 20) : r.f(), dt = real ? r.uni(0, 0.05f) : r.f();
+      float va = av, vb = av;
+      o(&a, &f, &to, &va, c1, c2, mr, dt);
+      Vec3 b = RotToward(f, to, &vb, c1, c2, mr, dt);
+      if (!same(a, b) || !same(va, vb))
+        rep("from=" + hx(f) + " to=" + hx(to) + " av=" + hx(av) + " c1=" + hx(c1) + " c2=" + hx(c2) + " mr=" + hx(mr) +
+            " dt=" + hx(dt) + " orig " + hx(a) + "/" + hx(va) + " port " + hx(b) + "/" + hx(vb));
+    });
+  }});
+  t.push_back({"Slerp", [] {
+    auto o = fn<V_vvf>(0x3129a20);
+    sweep("Slerp", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 u = r.v(), v = r.v(), a;
+      float tt = r.next() % 2 ? r.uni(0, 1) : r.f();
+      o(&a, &u, &v, tt);
+      Vec3 b = Slerp(u, v, tt);
+      if (!same(a, b)) rep("a=" + hx(u) + " b=" + hx(v) + " t=" + hx(tt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"SlerpDir", [] {
+    auto o = fn<V_vvf>(0x3129880);
+    sweep("SlerpDir", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      bool real = r.next() % 4 != 0;
+      Vec3 u = real ? Norm(r.v()) : r.v(), v = real ? Norm(r.v()) : r.v(), a;
+      float tt = r.next() % 2 ? r.uni(0, 1) : r.f();
+      o(&a, &u, &v, tt);
+      Vec3 b = SlerpDir(u, v, tt);
+      if (!same(a, b)) rep("a=" + hx(u) + " b=" + hx(v) + " t=" + hx(tt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"FromYawPitch", [] {
+    auto o = fn<V_fff>(0x3128980);
+    sweep("FromYawPitch", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      float y = r.f(), p = r.f(), L = r.f();
+      Vec3 a, b = FromYawPitch(y, p, L);
+      o(&a, y, p, L);
+      if (!same(a, b)) rep("yaw=" + hx(y) + " pitch=" + hx(p) + " L=" + hx(L) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"FromLenYawPitch", [] {
+    auto o = fn<V_fff>(0x3128d00);
+    sweep("FromLenYawPitch", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      float y = r.f(), p = r.f(), L = r.f();
+      Vec3 a, b = FromLenYawPitch(L, y, p);
+      o(&a, L, y, p);
+      if (!same(a, b)) rep("L=" + hx(L) + " yaw=" + hx(y) + " pitch=" + hx(p) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"BasisFromDir", [] {
+    auto o = fn<Basis>(0x311d2f0);
+    sweep("BasisFromDir", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 d = r.v(), u = r.next() % 2 ? Vec3{0, 1, 0} : r.v();
+      Mat3 a, b = BasisFromDir(d, u);
+      o(&a, &d, &u);
+      if (!same(a, b)) rep("dir=" + hx(d) + " up=" + hx(u) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  return t;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::vector<std::string> only;
+  for (int i = 1; i < argc; ++i) {
+    std::string a = argv[i];
+    if (a == "--full") g_full = true;
+    else if (a == "--threads") g_threads = std::atoi(argv[++i]);
+    else only.push_back(a);
+  }
+  load_images();
+  thread_setup();
+  for (auto& t : tests()) {
+    if (!only.empty() && std::find(only.begin(), only.end(), t.name) == only.end()) continue;
+    t.run();
+  }
+  std::printf("%s: %d test(s) with mismatches\n", g_full ? "full" : "sampled", g_failed_tests);
+  return g_failed_tests ? 1 : 0;
+}
