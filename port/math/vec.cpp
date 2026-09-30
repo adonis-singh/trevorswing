@@ -1,49 +1,56 @@
-// Engine vector/scalar helpers. Operation order follows the disassembly (docs/re/math.md).
+// Engine vector/scalar helpers. Operation order follows the disassembly (docs/re/math.md); all arithmetic
+// is strict (sf) so NaN sign and payload match too.
 #include "msm2/math.h"
 #include "sse.h"
 
 namespace msm2 {
 using namespace detail;
 
-float WrapPi(float a) { return a - floor_ss(a * F(0x3e22f983) + 0.5f) * F(0x40c90fdb); }
+namespace {
+sf wrap_pi(sf a) { return a - floor_ss(a * F(0x3e22f983) + 0.5f) * F(0x40c90fdb); }
+}  // namespace
+
+float WrapPi(float a) { return float(wrap_pi(a)); }
 
 float Len(const Vec3& v) {
-  float m = fmax_sse(fmax_sse(fabs_bits(v.z), fabs_bits(v.y)), fabs_bits(v.x));
-  float s = 1.0f / m;
-  float x = s * v.x, y = s * v.y, z = s * v.z;
-  float r = sqrt_ss((y * y + x * x) + z * z) * m;
-  return 0.0f < m ? r : 0.0f;
+  sf m = fmax_sse(fmax_sse(fabs_bits(sf(v.z)), fabs_bits(sf(v.y))), fabs_bits(sf(v.x)));
+  sf s = sf(1.0f) / m;
+  sf x = s * v.x, y = s * v.y, z = s * v.z;
+  sf r = sqrt_ss((y * y + x * x) + z * z) * m;
+  return float(sf(0.0f) < m ? r : sf(0.0f));
 }
 
 float Len2(const Vec3& v) {
-  float m = fmax_sse(fabs_bits(v.x), fabs_bits(v.z));
-  float s = 1.0f / m;
-  float z = s * v.z, x = s * v.x;
-  float r = sqrt_ss(z * z + x * x) * m;
-  return 0.0f < m ? r : 0.0f;
+  sf m = fmax_sse(fabs_bits(sf(v.x)), fabs_bits(sf(v.z)));
+  sf s = sf(1.0f) / m;
+  sf z = s * v.z, x = s * v.x;
+  sf r = sqrt_ss(z * z + x * x) * m;
+  return float(sf(0.0f) < m ? r : sf(0.0f));
 }
 
 float Dist(const Vec3& a, const Vec3& b) { return Len(a - b); }
 
 Vec3 Norm(const Vec3& v) {
-  float m = fmax_sse(fmax_sse(fabs_bits(v.z), fabs_bits(v.y)), fabs_bits(v.x));
+  sf m = fmax_sse(fmax_sse(fabs_bits(sf(v.z)), fabs_bits(sf(v.y))), fabs_bits(sf(v.x)));
   if (!(m > 0.0f)) return v;
-  float s = 1.0f / m;
-  float x = v.x * s, y = v.y * s, z = v.z * s;
-  float k = 1.0f / sqrt_ss((y * y + x * x) + z * z);
-  return {k * x, k * y, k * z};
+  sf s = sf(1.0f) / m;
+  sf x = sf(v.x) * s, y = sf(v.y) * s, z = sf(v.z) * s;
+  sf k = sf(1.0f) / sqrt_ss((y * y + x * x) + z * z);
+  return V3(k * x, k * y, k * z);
 }
 
 Vec3 SetLen(const Vec3& v, float L) {
-  float q = (v.x * v.x + v.y * v.y) + v.z * v.z;
+  sf x = v.x, y = v.y, z = v.z;
+  sf q = (x * x + y * y) + z * z;
   if (q < F(0x26901d7d)) return {L, 0.0f, 0.0f};
-  return v * (L / sqrt_ss(q));
+  return v * float(sf(L) / sqrt_ss(q));
 }
 
 Vec3 Proj(const Vec3& v, const Vec3& d) {
-  float q = (d.x * d.x + d.y * d.y) + d.z * d.z;
-  float s = fabs_bits(q) > F(0x26901d7d) ? ((v.x * d.x + v.y * d.y) + v.z * d.z) / q : 0.0f;
-  return d * s;
+  sf dx = d.x, dy = d.y, dz = d.z;
+  sf q = (dx * dx + dy * dy) + dz * dz;
+  sf s = fabs_bits(q) > F(0x26901d7d) ? ((sf(v.x) * dx + sf(v.y) * dy) + sf(v.z) * dz) / q : sf(0.0f);
+  return d * float(s);
 }
 
 int SmallestAxis(const Vec3& v) {
@@ -53,31 +60,31 @@ int SmallestAxis(const Vec3& v) {
 }
 
 float Ramp(float x, float a, float b) {
-  float d = b - a;
-  if (fabs_bits(d) > F(0x38d1b717)) return fmin_sse(fmax_sse((x - a) / d, 0.0f), 1.0f);
+  sf d = sf(b) - a;
+  if (fabs_bits(d) > F(0x38d1b717)) return float(fmin_sse(fmax_sse((sf(x) - a) / d, sf(0.0f)), sf(1.0f)));
   if (!(x >= a)) return 0.0f;
   return a < x ? 1.0f : 0.5f;
 }
 
 float MoveTowards(float a, float b, float rate, float dt) {
-  float d = b - a;
-  bool pos = 0.0f <= d;
-  float ad = pos ? d : fneg_bits(d);
-  float m = fmin_sse(ad, rate * dt);
-  return (pos ? m : fneg_bits(m)) + a;
+  sf d = sf(b) - a;
+  bool pos = sf(0.0f) <= d;
+  sf ad = pos ? d : -d;
+  sf m = fmin_sse(ad, sf(rate) * dt);
+  return float((pos ? m : -m) + a);
 }
 
 Vec3 MoveTowardsV(const Vec3& a, const Vec3& b, float rate, float dt) {
   Vec3 d = b - a;
-  float l = Len(d);
-  float q = fmin_sse(rate * dt, l) / l;
-  float k = !(l == 0.0f) ? q : 0.0f;
-  return {d.x * k + a.x, d.y * k + a.y, d.z * k + a.z};
+  sf l = Len(d);
+  sf q = fmin_sse(sf(rate) * dt, l) / l;
+  sf k = !(l == 0.0f) ? q : sf(0.0f);
+  return V3(sf(d.x) * k + a.x, sf(d.y) * k + a.y, sf(d.z) * k + a.z);
 }
 
 float ExpDecay(float cur, float tgt, float c, float dt) {
-  float f = crt_expf(c * dt);
-  return (1.0f - f) * tgt + f * cur;
+  sf f = crt_expf(float(sf(c) * dt));
+  return float((sf(1.0f) - f) * tgt + f * cur);
 }
 
 // ucomiss followed by a lone je/jne: unordered compares as equal.
@@ -86,102 +93,97 @@ static inline bool eq_zf(float a, float b) { return !(a < b || a > b); }
 float SpringStep(float cur, float tgt, float* vel, float c1, float c2, float maxRate, float dt) {
   if (!(dt > 0.0f)) return cur;
   if (eq_zf(cur, tgt) && eq_zf(0.0f, *vel)) return cur;
-  float lim = 0.0f < maxRate ? dt * maxRate : F(0x7149f2ca);
-  float v = *vel;
-  float d = tgt - cur;
-  float ad = fabs_bits(d);
-  double e = crt_pow(crt_exp((double)c2 * D(0x3fa111110e340f15)), (double)dt);
-  float x = (float)((1.0 - e) * (double)v) + v;
+  sf lim = 0.0f < maxRate ? sf(dt) * maxRate : sf(F(0x7149f2ca));
+  sf v = *vel;
+  sf d = sf(tgt) - cur;
+  sf ad = fabs_bits(d);
+  sd e = crt_pow(crt_exp(double(widen(c2) * D(0x3fa111110e340f15))), double(widen(dt)));
+  sf x = narrow((sd(1.0) - e) * widen(v)) + v;
   x = x * 0.5f * dt;
-  float f = crt_expf(c1 * dt);
-  float step = x + (1.0f - f) * d;
-  step = fmax_sse(step, fneg_bits(lim));
+  sf f = crt_expf(float(sf(c1) * dt));
+  sf step = x + (sf(1.0f) - f) * d;
+  step = fmax_sse(step, -lim);
   step = fmin_sse(step, lim);
-  step = fmax_sse(step, fneg_bits(ad));
+  step = fmax_sse(step, -ad);
   step = fmin_sse(step, ad);
-  *vel = step / dt;
-  return step + cur;
+  *vel = float(step / dt);
+  return float(step + cur);
 }
 
 Mat3 QuatToMat(const Quat& q) {
-  float x = q.x, y = q.y, z = q.z, w = q.w;
-  float wy = w * y, xy = y * x, xz = z * x, wz = w * z, wx = w * x, ww = w * w, xx = x * x, yz = z * y,
-        yy = y * y, zz = z * z;
+  sf x = q.x, y = q.y, z = q.z, w = q.w;
+  sf wy = w * y, xy = y * x, xz = z * x, wz = w * z, wx = w * x, ww = w * w, xx = x * x, yz = z * y, yy = y * y,
+     zz = z * z;
   Mat3 m;
-  m.r[0].x = ((xx - yy) - zz) + ww;
-  m.r[0].y = (xy + xy) + (wz + wz);
-  m.r[0].z = (xz - wy) + (xz - wy);
-  m.r[1].x = (xy - wz) + (xy - wz);
-  m.r[1].y = ((yy - xx) - zz) + ww;
-  m.r[1].z = (yz + yz) + (wx + wx);
-  m.r[2].x = (xz + xz) + (wy + wy);
-  m.r[2].y = (yz - wx) + (yz - wx);
-  m.r[2].z = (zz - (yy + xx)) + ww;
+  m.r[0] = V3(((xx - yy) - zz) + ww, (xy + xy) + (wz + wz), (xz - wy) + (xz - wy));
+  m.r[1] = V3((xy - wz) + (xy - wz), ((yy - xx) - zz) + ww, (yz + yz) + (wx + wx));
+  m.r[2] = V3((xz + xz) + (wy + wy), (yz - wx) + (yz - wx), (zz - (yy + xx)) + ww);
   return m;
 }
 
 Quat AxisAngle(const Vec3& axis, float ang) {
   float s, c;
-  SinCos(&s, &c, ang * 0.5f);
-  float l = Len(axis);
-  float k = 0.0f;
-  if (l > 0.0f) k = s / l;
-  return {axis.x * k, axis.y * k, axis.z * k, c};
+  SinCos(&s, &c, float(sf(ang) * 0.5f));
+  sf l = Len(axis);
+  sf k = 0.0f;
+  if (l > 0.0f) k = sf(s) / l;
+  return Q4(sf(axis.x) * k, sf(axis.y) * k, sf(axis.z) * k, c);
 }
 
-Vec3 Rotate(const Vec3& v, const Quat& q) {
-  Mat3 R = QuatToMat(q);
-  return {(v.x * R.r[0].x + v.y * R.r[1].x) + v.z * R.r[2].x, (v.x * R.r[0].y + v.y * R.r[1].y) + v.z * R.r[2].y,
-          (v.x * R.r[0].z + v.y * R.r[1].z) + v.z * R.r[2].z};
+namespace {
+Vec3 mul_rows(const Vec3& v, const Mat3& R) {
+  sf x = v.x, y = v.y, z = v.z;
+  return V3((x * R.r[0].x + y * R.r[1].x) + z * R.r[2].x, (x * R.r[0].y + y * R.r[1].y) + z * R.r[2].y,
+            (x * R.r[0].z + y * R.r[1].z) + z * R.r[2].z);
 }
+}  // namespace
+
+Vec3 Rotate(const Vec3& v, const Quat& q) { return mul_rows(v, QuatToMat(q)); }
 
 Vec3 RotToward(const Vec3& from, const Vec3& to, float* angVel, float c1, float c2, float maxRate, float dt) {
-  float a = AngleBetween(from, to);
+  sf a = AngleBetween(from, to);
   Vec3 out = to;
   if (a > F(0x38d1b717)) {
-    const Vec3 &f = from, &t = to;
-    Vec3 ax = {f.y * t.z - f.z * t.y, f.z * t.x - t.z * f.x, t.y * f.x - f.y * t.x};
-    float m = fmax_sse(fmax_sse(fabs_bits(ax.z), fabs_bits(ax.y)), fabs_bits(ax.x));
+    sf fx = from.x, fy = from.y, fz = from.z, tx = to.x, ty = to.y, tz = to.z;
+    sf ax = fy * tz - fz * ty, ay = fz * tx - tz * fx, az = ty * fx - fy * tx;
+    sf m = fmax_sse(fmax_sse(fabs_bits(az), fabs_bits(ay)), fabs_bits(ax));
     if (m > 0.0f) {
-      float s = 1.0f / m;
-      float y = ax.y * s, z = ax.z * s, x = ax.x * s;
-      float k = 1.0f / sqrt_ss((y * y + x * x) + z * z);
-      ax = {k * x, k * y, k * z};
+      sf s = sf(1.0f) / m;
+      sf y = ay * s, z = az * s, x = ax * s;
+      sf k = sf(1.0f) / sqrt_ss((y * y + x * x) + z * z);
+      ax = k * x, ay = k * y, az = k * z;
     }
-    float wrapped = a - floor_ss(a * F(0x3e22f983) + 0.5f) * F(0x40c90fdb);
-    float na = SpringStep(0.0f, wrapped, angVel, c1, c2, maxRate, dt);
-    na = na - floor_ss(na * F(0x3e22f983) + 0.5f) * F(0x40c90fdb);
-    out = Rotate(from, AxisAngle(ax, na));
-    const Vec3& o = out;
-    float cy = o.z * t.x - t.z * o.x, cx = o.y * t.z - o.z * t.y, cz = t.y * o.x - o.y * t.x;
-    float side = (cy * ax.y + cx * ax.x) + cz * ax.z;
+    sf na = SpringStep(0.0f, float(wrap_pi(a)), angVel, c1, c2, maxRate, dt);
+    na = wrap_pi(na);
+    out = Rotate(from, AxisAngle(V3(ax, ay, az), float(na)));
+    sf ox = out.x, oy = out.y, oz = out.z;
+    sf cy = oz * tx - tz * ox, cx = oy * tz - oz * ty, cz = ty * ox - oy * tx;
+    sf side = (cy * ay + cx * ax) + cz * az;
     if (!(side >= 0.0f)) {
-      *angVel = a / dt;
+      *angVel = float(a / dt);
       out = to;
     }
   }
   return Norm(out);
 }
 
-Vec3 FromYawPitch(float yaw, float pitch, float L) {
+namespace {
+Vec3 from_yaw_pitch(sf yaw, sf pitch, sf L) {
   float sy, cy, sp, cp;
-  SinCos(&sy, &cy, yaw);
-  SinCos(&sp, &cp, pitch);
-  return {(L * sy) * cp, L * sp, (L * cy) * cp};
+  SinCos(&sy, &cy, float(yaw));
+  SinCos(&sp, &cp, float(pitch));
+  return V3((L * sy) * cp, L * sp, (L * cy) * cp);
 }
+}  // namespace
 
-Vec3 FromLenYawPitch(float L, float yaw, float pitch) {
-  float sy, cy, sp, cp;
-  SinCos(&sy, &cy, yaw);
-  SinCos(&sp, &cp, pitch);
-  return {(L * sy) * cp, L * sp, (L * cy) * cp};
-}
+Vec3 FromYawPitch(float yaw, float pitch, float L) { return from_yaw_pitch(yaw, pitch, L); }
+Vec3 FromLenYawPitch(float L, float yaw, float pitch) { return from_yaw_pitch(yaw, pitch, L); }
 
-float NegElev(const Vec3& v) { return fneg_bits(Atan2(v.y, Len2(v))); }
+float NegElev(const Vec3& v) { return float(-sf(Atan2(v.y, Len2(v)))); }
 
 float AngleBetween(const Vec3& a, const Vec3& b) {
-  float d = (a.y * b.y + a.x * b.x) + a.z * b.z;
-  return Acos(fmin_sse(fmax_sse(d, -1.0f), 1.0f));
+  sf d = (sf(a.y) * b.y + sf(a.x) * b.x) + sf(a.z) * b.z;
+  return Acos(float(fmin_sse(fmax_sse(d, sf(-1.0f)), sf(1.0f))));
 }
 
 }  // namespace msm2

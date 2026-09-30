@@ -30,12 +30,90 @@ struct Mat4 {
 };
 static_assert(sizeof(Vec3) == 12 && sizeof(Quat) == 16 && sizeof(Mat3) == 36 && sizeof(Mat4) == 64);
 
-// Component-wise ops (each a single rounded float op, so order-independent).
-inline Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-inline Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-inline Vec3 operator-(Vec3 a) { return {-a.x, -a.y, -a.z}; }  // vxorps sign flip
-inline Vec3 operator*(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
-inline Vec3 operator*(float s, Vec3 a) { return {s * a.x, s * a.y, s * a.z}; }
+// ---- strict arithmetic ----------------------------------------------------------------------------
+// sf / sd: float / double whose + - * / each compile to one AVX instruction with the operands in source
+// order (inline asm). With two NaN operands x86 returns the first source operand's NaN (quieted), and a
+// NaN sign survives only if negations are not folded into adds/subtracts. Plain float arithmetic gives
+// the compiler both freedoms, so NaN-exact code does all arithmetic through sf/sd. `a op b` below is
+// `vopss dst, a, b` in Intel operand order.
+struct sf {
+  float v;
+  sf() = default;
+  constexpr sf(float x) : v(x) {}
+  explicit operator float() const { return v; }
+};
+struct sd {
+  double v;
+  sd() = default;
+  constexpr sd(double x) : v(x) {}
+  explicit operator double() const { return v; }
+};
+#define MSM2_STRICT_OP(T, W, op, ins)                                   \
+  inline T operator op(T a, T b) {                                      \
+    W r;                                                                \
+    __asm__(ins " %2, %1, %0" : "=x"(r) : "x"(a.v), "x"(b.v));          \
+    return r;                                                           \
+  }                                                                     \
+  inline T& operator op##=(T& a, T b) { return a = a op b; }
+MSM2_STRICT_OP(sf, float, +, "vaddss")
+MSM2_STRICT_OP(sf, float, -, "vsubss")
+MSM2_STRICT_OP(sf, float, *, "vmulss")
+MSM2_STRICT_OP(sf, float, /, "vdivss")
+MSM2_STRICT_OP(sd, double, +, "vaddsd")
+MSM2_STRICT_OP(sd, double, -, "vsubsd")
+MSM2_STRICT_OP(sd, double, *, "vmulsd")
+MSM2_STRICT_OP(sd, double, /, "vdivsd")
+#undef MSM2_STRICT_OP
+// Unary minus is the vxorps sign flip.
+inline sf operator-(sf a) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, a.v) ^ 0x80000000u); }
+inline sd operator-(sd a) {
+  return __builtin_bit_cast(double, __builtin_bit_cast(uint64_t, a.v) ^ 0x8000000000000000ull);
+}
+inline bool operator<(sf a, sf b) { return a.v < b.v; }
+inline bool operator>(sf a, sf b) { return a.v > b.v; }
+inline bool operator<=(sf a, sf b) { return a.v <= b.v; }
+inline bool operator>=(sf a, sf b) { return a.v >= b.v; }
+inline bool operator==(sf a, sf b) { return a.v == b.v; }
+inline bool operator!=(sf a, sf b) { return a.v != b.v; }
+inline bool operator<(sd a, sd b) { return a.v < b.v; }
+inline bool operator>(sd a, sd b) { return a.v > b.v; }
+inline bool operator<=(sd a, sd b) { return a.v <= b.v; }
+inline bool operator>=(sd a, sd b) { return a.v >= b.v; }
+inline bool operator==(sd a, sd b) { return a.v == b.v; }
+inline bool operator!=(sd a, sd b) { return a.v != b.v; }
+// vcvtss2sd / vcvtsd2ss.
+inline sd widen(sf a) {
+  double r;
+  __asm__("vcvtss2sd %1, %1, %0" : "=x"(r) : "x"(a.v));
+  return r;
+}
+inline sf narrow(sd a) {
+  float r;
+  __asm__("vcvtsd2ss %1, %1, %0" : "=x"(r) : "x"(a.v));
+  return r;
+}
+// vsqrtss / vsqrtsd.
+inline sf sqrt_ss(sf a) {
+  float r;
+  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(a.v));
+  return r;
+}
+inline sd sqrt_sd(sd a) {
+  double r;
+  __asm__("vsqrtsd %1, %1, %0" : "=x"(r) : "x"(a.v));
+  return r;
+}
+
+// Component-wise ops, strict.
+inline Vec3 operator+(Vec3 a, Vec3 b) {
+  return {float(sf(a.x) + b.x), float(sf(a.y) + b.y), float(sf(a.z) + b.z)};
+}
+inline Vec3 operator-(Vec3 a, Vec3 b) {
+  return {float(sf(a.x) - b.x), float(sf(a.y) - b.y), float(sf(a.z) - b.z)};
+}
+inline Vec3 operator-(Vec3 a) { return {float(-sf(a.x)), float(-sf(a.y)), float(-sf(a.z))}; }
+inline Vec3 operator*(Vec3 a, float s) { return {float(sf(a.x) * s), float(sf(a.y) * s), float(sf(a.z) * s)}; }
+inline Vec3 operator*(float s, Vec3 a) { return {float(sf(s) * a.x), float(sf(s) * a.y), float(sf(s) * a.z)}; }
 
 // ---- SSE primitive semantics ----------------------------------------------------------------------
 // vmaxss a,b / vminss a,b: returns b when either is NaN or both are zero.
@@ -49,8 +127,15 @@ inline float fabs_bits(float x) {
   return __builtin_bit_cast(float, u);
 }
 
+inline sf fmax_sse(sf a, sf b) { return a > b ? a : b; }
+inline sf fmin_sse(sf a, sf b) { return a < b ? a : b; }
+inline sd dmax_sse(sd a, sd b) { return a > b ? a : b; }
+inline sd dmin_sse(sd a, sd b) { return a < b ? a : b; }
+inline sf fabs_bits(sf x) { return fabs_bits(x.v); }
+
 // Sat(x) = vminss(vmaxss(x, 0), 1). Inline idiom (no function in the binary).
 inline float Sat(float x) { return fmin_sse(fmax_sse(x, 0.0f), 1.0f); }
+inline sf Sat(sf x) { return fmin_sse(fmax_sse(x, sf(0.0f)), sf(1.0f)); }
 
 // WrapPi(a) = a - floor(a*0.15915494 + 0.5)*6.2831855 (vroundss mode 1). Inline idiom (0x1331ccc, ...).
 float WrapPi(float a);

@@ -5,78 +5,79 @@
 namespace msm2 {
 using namespace detail;
 
-float ProfileStep(float x0, float x1, float* vel, float acc, float dec, float vmax, float dt, float vEnd,
+float ProfileStep(float x0_, float x1_, float* vel, float acc_, float dec_, float vmax_, float dt_, float vEnd_,
                   float* outT) {
-  const float eps = F(0x38d1b717);
-  float ve = 0.0f;
-  float ae = fabs_bits(vEnd);
+  sf x0 = x0_, x1 = x1_, acc = acc_, dec = dec_, vmax = vmax_, dt = dt_, vEnd = vEnd_;
+  const sf eps = F(0x38d1b717);
+  sf ve = 0.0f;
+  sf ae = fabs_bits(vEnd);
   if (ae >= eps) {
-    float m = fmin_sse(ae, vmax);
-    ve = 0.0f <= vEnd ? m : fneg_bits(m);
+    sf m = fmin_sse(ae, vmax);
+    ve = 0.0f <= vEnd ? m : -m;
   }
-  float v = *vel;
-  float d = x1 - x0;
+  sf v = *vel;
+  sf d = x1 - x0;
   auto zero = [&] {
     if (outT) *outT = 0.0f;
     *vel = 0.0f;
-    return x1;
+    return x1_;
   };
   if (!(fabs_bits(d) >= eps) && !(fabs_bits(v) >= eps)) return zero();
 
-  float sgn = 0.0f <= d ? 1.0f : -1.0f;
+  sf sgn = 0.0f <= d ? 1.0f : -1.0f;
   bool pos = sgn == 1.0f;
-  float vs = pos ? v : fneg_bits(v);
-  float ves = pos ? ve : fneg_bits(ve);
-  float D = pos ? d : fneg_bits(d);
+  sf vs = pos ? v : -v;
+  sf ves = pos ? ve : -ve;
+  sf D = pos ? d : -d;
 
   if (!(vs >= ves)) {
-    float mid = fabs_bits((ves + vs) * 0.5f);
-    float dv = fabs_bits(ves - vs);
+    sf mid = fabs_bits((ves + vs) * 0.5f);
+    sf dv = fabs_bits(ves - vs);
     if (dv / acc * mid > D) {
       if (!(D >= eps)) return zero();
-      float tt = D / mid;
+      sf tt = D / mid;
       if (!(tt >= eps)) return zero();
       acc = dv / tt;
     }
   } else if (vs > ves) {
-    float mid = fabs_bits((ves + vs) * 0.5f);
-    float dv = fabs_bits(vs - ves);
+    sf mid = fabs_bits((ves + vs) * 0.5f);
+    sf dv = fabs_bits(vs - ves);
     if (dv / dec * mid > D) {
       if (!(D >= eps)) return zero();
-      float tt = D / mid;
+      sf tt = D / mid;
       if (!(tt >= eps)) return zero();
       dec = dv / tt;
     }
   }
 
-  float t1 = fmax_sse(vmax - vs, 0.0f) / acc;
-  float hv = vmax * 0.5f;
-  float d1 = (hv + vs * 0.5f) * t1;
-  float t3 = fmax_sse(vmax - ves, 0.0f) / dec;
-  float d3 = (ves * 0.5f + hv) * t3;
-  float T, vpeak, tc, dc = 0.0f;
+  sf t1 = fmax_sse(vmax - vs, 0.0f) / acc;
+  sf hv = vmax * 0.5f;
+  sf d1 = (hv + vs * 0.5f) * t1;
+  sf t3 = fmax_sse(vmax - ves, 0.0f) / dec;
+  sf d3 = (ves * 0.5f + hv) * t3;
+  sf T, vpeak, tc, dc = 0.0f;
   if (d3 + d1 > D) {
-    float r2 = 1.0f / ((acc + acc) + (dec + dec));
-    float A = acc * dec * r2;
-    float rs = 1.0f / (acc + dec);
-    float B = (vs * dec + acc * ves) * rs;
-    float C = (((vs + vs) * ves - vs * vs) - ves * ves) * r2 - D;
-    float x, y;
+    sf r2 = 1.0f / ((acc + acc) + (dec + dec));
+    sf A = acc * dec * r2;
+    sf rs = 1.0f / (acc + dec);
+    sf B = (vs * dec + acc * ves) * rs;
+    sf C = (((vs + vs) * ves - vs * vs) - ves * ves) * r2 - D;
+    sf x, y;
     if (A == 0.0f || A != A) {
       if (B == 0.0f || B != B) {
-        x = y = F(0x7f7fffff);
+        x = y = sf(F(0x7f7fffff));
       } else {
-        x = y = fneg_bits(C / B);
+        x = y = -(C / B);
       }
     } else {
-      float disc = B * B - A * 4.0f * C;
+      sf disc = B * B - A * 4.0f * C;
       if (!(disc >= 0.0f)) {
-        x = y = F(0x7f7fffff);
+        x = y = sf(F(0x7f7fffff));
       } else if (disc == 0.0f) {
         x = y = B * F(0xbf000000) / A;
       } else {
-        float sq = sqrt_ss(fmax_sse(disc, 0.0f));
-        float q = B >= 0.0f ? B * F(0xbf000000) - sq * 0.5f : (B - sq) * F(0xbf000000);
+        sf sq = sqrt_ss(fmax_sse(disc, 0.0f));
+        sf q = B >= 0.0f ? B * F(0xbf000000) - sq * 0.5f : (B - sq) * F(0xbf000000);
         y = q / A;
         x = C / q;
       }
@@ -94,7 +95,7 @@ float ProfileStep(float x0, float x1, float* vel, float acc, float dec, float vm
     vpeak = vmax;
   }
 
-  float p, vn;
+  sf p, vn;
   if (!(dt > t1)) {
     vn = acc * dt + vs;
     p = (vn * 0.5f + vs * 0.5f) * dt;
@@ -102,14 +103,14 @@ float ProfileStep(float x0, float x1, float* vel, float acc, float dec, float vm
     vn = vpeak;
     p = (dt - t1) * vpeak + d1;
   } else {
-    float td = fmin_sse((dt - tc) - t1, t3);
+    sf td = fmin_sse((dt - tc) - t1, t3);
     vn = vpeak - td * dec;
     p = ((vn + vpeak) * 0.5f) * td + (dc + d1);
   }
   p = fmin_sse(p, D);
-  if (outT) *outT = T;
-  *vel = vn * sgn;
-  return p * sgn + x0;
+  if (outT) *outT = float(T);
+  *vel = float(vn * sgn);
+  return float(p * sgn + x0);
 }
 
 }  // namespace msm2

@@ -98,7 +98,9 @@ struct Rng {
     static const uint32_t sp[] = {0x00000000, 0x80000000, 0x3f800000, 0xbf800000, 0x7f800000, 0xff800000,
                                   0x7fc00000, 0xffc00000, 0x00000001, 0x807fffff, 0x7f7fffff, 0xff7fffff,
                                   0x00800000, 0x38d1b717, 0xb8d1b717, 0x3f000000, 0x40490fdb, 0xc0490fdb,
-                                  0x3fc90fdb, 0xbfc90fdb, 0x40c90fdb, 0x26901d7d, 0x3f7fffff, 0x3f800001};
+                                  0x3fc90fdb, 0xbfc90fdb, 0x40c90fdb, 0x26901d7d, 0x3f7fffff, 0x3f800001,
+                                  // NaNs with distinct sign, payload and quiet bit
+                                  0x7f800001, 0xff812345, 0x7fd00abc, 0xffe55555};
     return __builtin_bit_cast(float, sp[next() % (sizeof sp / 4)]);
   }
   // Mixture: realistic ranges, raw bit patterns, special values.
@@ -165,26 +167,29 @@ struct Rng {
 
 uint32_t B(float f) { return __builtin_bit_cast(uint32_t, f); }
 uint64_t B(double f) { return __builtin_bit_cast(uint64_t, f); }
-// Bit-exact, except that two NaNs with different sign/payload count as equal and are tallied in
-// t_nan_payload (x86 propagates the first operand's NaN; the port does not pin commutative operand order).
+// Bit-exact, NaN sign and payload included. Mismatches where both results are NaN are also tallied in
+// t_nan_payload so the report shows how many of the mismatches are NaN-only.
 thread_local uint64_t t_nan_payload = 0;
 bool same(float a, float b) {
   if (B(a) == B(b)) return true;
-  if (a != a && b != b) return ++t_nan_payload, true;
+  if (a != a && b != b) ++t_nan_payload;
   return false;
 }
 bool same(double a, double b) {
   if (B(a) == B(b)) return true;
-  if (a != a && b != b) return ++t_nan_payload, true;
+  if (a != a && b != b) ++t_nan_payload;
   return false;
 }
-bool same(const Vec3& a, const Vec3& b) { return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z); }
-bool same(const Quat& a, const Quat& b) { return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z) && same(a.w, b.w); }
-bool same(const Mat3& a, const Mat3& b) { return same(a.r[0], b.r[0]) && same(a.r[1], b.r[1]) && same(a.r[2], b.r[2]); }
+bool same(const Vec3& a, const Vec3& b) { return same(a.x, b.x) & same(a.y, b.y) & same(a.z, b.z); }
+bool same(const Quat& a, const Quat& b) { return same(a.x, b.x) & same(a.y, b.y) & same(a.z, b.z) & same(a.w, b.w); }
+bool same(const Mat3& a, const Mat3& b) { return same(a.r[0], b.r[0]) & same(a.r[1], b.r[1]) & same(a.r[2], b.r[2]); }
 bool same(const Mat4& a, const Mat4& b) {
-  for (int i = 0; i < 16; ++i)
-    if (!same((&a.r[0].x)[i], (&b.r[0].x)[i])) return false;
-  return true;
+  float x[16], y[16];
+  std::memcpy(x, &a, sizeof x);
+  std::memcpy(y, &b, sizeof y);
+  bool ok = true;
+  for (int i = 0; i < 16; ++i) ok &= same(x[i], y[i]);
+  return ok;
 }
 
 std::string hx(float f) {
@@ -240,7 +245,7 @@ void sweep(const char* name, uint64_t n, const std::function<void(uint64_t, Rng&
     });
   }
   for (auto& x : th) x.join();
-  std::printf("%-22s inputs %12llu  mismatches %llu  (nan-payload-only %llu)\n", name,
+  std::printf("%-22s inputs %12llu  mismatches %llu  (NaN-only components %llu)\n", name,
               (unsigned long long)tested.load(), (unsigned long long)fails.load(), (unsigned long long)nanp.load());
   for (auto& e : ex) std::printf("    %s\n", e.c_str());
   std::fflush(stdout);
