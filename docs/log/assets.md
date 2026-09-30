@@ -109,3 +109,8 @@ Python venv: `data/venv` (lz4, numpy, matplotlib, pygltflib). Community tools cl
   l/r, plus lean and wiggle layers (37 clip refs); `Web_Swing_Kick_RH_A` = kick_rh + kick twist l/r +
   lean/pitch layers. LH classes reference the RH clips (mirrored). Unresolved: `AnimName` values (list
   labels such as A_1H, not classes) and 10 kick aliases missing from Miles' animset.
+
+### Asset reference (2026-09-30)
+- `assets/RELEVANT_ASSETS.md`: reproduce commands, traversal configs by system with the core swing tuning
+  values, hero skeleton models, animsets and exported clip categories with counts, config alias ->
+  driver class -> clip mapping, root motion, level markup summary (details in `assets/ATTACH_DATA.md`).
