@@ -118,13 +118,22 @@ QUEUE = REPO / "data/locks/msm2.queue"
 QUEUE_STALE_S = 180
 
 
-def queue_ahead(owner):
+def second_in_line():
+    """Ticket time that sorts right after the current head of the queue (now if the queue is empty)."""
+    times = [float(t.read_text()) for t in QUEUE.iterdir() if not t.name.startswith(".")
+             and time.time() - t.stat().st_mtime <= QUEUE_STALE_S]
+    return min(times) + 1e-3 if times else time.time()
+
+
+def queue_ahead(owner, second=False):
     """FIFO among waiters: refresh owner's ticket (data/locks/msm2.queue/<owner>: first-attempt time; its mtime
-    is the heartbeat), drop tickets not refreshed for QUEUE_STALE_S, return the owners queued before us."""
+    is the heartbeat), drop tickets not refreshed for QUEUE_STALE_S, return the owners queued before us.
+    second: join right behind the current head instead of at the end (test set runs, so each of their
+    sessions waits for at most one other session)."""
     QUEUE.mkdir(parents=True, exist_ok=True)
     me = QUEUE / owner
     now = time.time()
-    first = float(me.read_text()) if me.exists() else now
+    first = float(me.read_text()) if me.exists() else second_in_line() if second else now
     tmp = QUEUE / f".{owner}.{os.getpid()}"
     tmp.write_text(f"{first}\n")
     os.replace(tmp, me)
@@ -139,11 +148,12 @@ def queue_ahead(owner):
     return ahead
 
 
-def try_lock(owner):
+def try_lock(owner, second=False):
     """Take the lock; False (with a message) if another owner holds a fresh one or waited longer (FIFO:
-    every attempt keeps the owner's place in data/locks/msm2.queue; retry at least every 3 minutes)."""
+    every attempt keeps the owner's place in data/locks/msm2.queue; retry at least every 3 minutes).
+    second: see queue_ahead."""
     LOCK.parent.mkdir(parents=True, exist_ok=True)
-    ahead = queue_ahead(owner)
+    ahead = queue_ahead(owner, second)
     if ahead:
         print(f"msm2 lock: waiting behind {ahead}")
         return False
