@@ -11,9 +11,12 @@
   `facing.cpp`, `arc.cpp`, `contact.cpp`, `steer.cpp`, `floor.cpp`, `common.cpp`. World/engine services are
   behind `SwingWorld`/`SwingMotionWorld` (motion.h); the SwingCollider update runs port-attach's
   `msm2::attach::collider_update` on `d.collider` (+0x140), only the collision results are a service.
-  End-to-end tests `swing_physics` and `swing_motion` (port vs recording) are at 0
-  mismatches on every dev session with calls. The test set (`data/recordings/testset`) was recorded before
-  the UpdateMotion hooks: `swing_motion` has 0 cases there until the harness re-record swaps in.
+  Swarm name: swing-port (board swarm/board.md).
+- Test set (`tests/testset.txt`, 17 sessions, swapped in 00:42; swing_dive left out, its state check failed
+  "in the water"): all six tests 0 mismatches — swing_physics 3,938,728 checks, swing_motion 3,991,134,
+  swing_motion_oracle 4,121,722, swing_physics_oracle 3,938,728, swing_motion_shadow 8,226,016,
+  swing_motion_variants 63,597,882. Dev sessions port-swing-* (miles1, motion-*, hang1-4, dive1-5,
+  walls1-2) also 0 mismatches.
 - `swing_motion_variants`: original (oracle) vs port on recorded cases with mutated pre states (facing modes
   1-4, hanging bit, animation stages 0-2, swing modes 1-3, loop-de-loop, stick turn, mover contact against
   the velocity for the impact message, hero at rest under the attach points for the facing-mode-2
@@ -26,11 +29,10 @@
 - Lock: none held by this workstream unless `data/locks/msm2/owner` says `port-swing`. Record only with
   `tests/swing/tools/record_dev.sh` (waits for the lock, backs off if a game it did not start exists,
   stops only a game session created after it took the lock, unlocks only its own lock).
-- Next: (1) when dev/port-swing-{hang2,dive3,walls2} exist (record_dev.sh queued, log
-  data/scratch/rec9.log), run swing_physics, swing_motion (coverage table), swing_motion_variants on them;
-  hang2 should reach facing mode 2 in the recording. (2) When the harness swaps in the re-recorded test set
-  (18 sessions incl. swing_hang/dive/walls), run swing_physics, swing_motion, swing_motion_variants,
-  swing_motion_oracle, swing_motion_shadow on `tests/testset.txt`; all must be 0 mismatches.
+- Next: dev/port-swing-hang5 (hang pad on the dive route, data/scratch/rec13.log): run the six tests and
+  `COVER_FRAMES=1 swing_motion` (prints swing starts and transitions); it should reach animation stage 1 /
+  facing mode 1. The harness re-records the test set only when committed specs change; the next re-record
+  picks up the new swing_dive / swing_hang pads — then rerun all six tests on `tests/testset.txt`.
 - Build in your own dir: `cmake -S . -B data/build-swing -G Ninja -DCMAKE_CXX_COMPILER=clang++`.
 
 ## 2026-09-30 19:25 — Lock incident
@@ -169,3 +171,15 @@
   entry (33 frames, facing mode 4) but not mode 2 / loop completion (dive1 has those). The pad now turns the
   camera ~90 degrees at the end of each cycle (commit 6311653, 3492 frames); dev/port-swing-dive4 queued to
   check it (data/scratch/rec11.log).
+
+## 2026-10-01 01:40 — Test set swapped in, pad fixes
+
+- `tests/testset.txt` (17 sessions): all six swing tests 0 mismatches (totals in the Handoff).
+- dive4 (route turns 90 degrees): stayed over the city, loop active 35 frames, no mode 2. dive5 (6 cycles,
+  5204 frames): loop active on 2 swings, mode 1->2, 2->0, loop completed; 966 calls; all six tests 0
+  mismatches (swing_motion 442,450 checks, variants 7,111,872).
+- hang3 (turned start) and hang4 (dive start then short released swings) wall-crawled most of the session:
+  6 swings, no stage changes. hang1's stage 1 came 166 frames into a released-stick swing, so long holds
+  are not needed; the hang pad now follows the dive route with the swing after each dive released (6104
+  frames); hang5 recording.
+- `COVER_FRAMES=1` makes swing_motion print each swing start (loop flag, vel.y) and each state transition.
