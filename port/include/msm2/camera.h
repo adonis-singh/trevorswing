@@ -231,6 +231,31 @@ bool FollowCameraMover_Recenter(const FollowCameraMover& mv);
 // FollowModifiers, the axis/mix blend toward mix_x/mix_y, TurnVel, Integrate; returns the rotation of vf 0xb0.
 Mat3 FollowCameraMover_Step(FollowCameraMover& mv, float dt, float fov, const MoverStepGame& g);
 
+// Inputs of the concrete mover vf 0x68 (0x9999c0).
+struct MoverFrameAGame {
+  uint32_t clk, clkb;          // globals 0x14c10e6f4 / 0x14c10e708
+  Quat cam_q;                  // camera object vf 0xa0: basis update when mv.basis_frame != clkb
+  CameraStickInput input;      // vf 0x80
+  bool gyro_setting;           // setting 0x26 or global 0x14c200750: gyro vf 0x90 (not ported)
+  MoverPosGame pos;            // position chain (look is taken from the camera matrix)
+};
+// Inputs of the concrete mover vf 0x70 (0x999a50).
+struct MoverFrameBGame {
+  MoverStepGame step;
+  MoverPosGame pos;
+};
+
+// 0x2983b20: lens_fov (camera component +0x74, radians) = max(fov, 0.001) when fov is finite and in (1e-4, pi).
+void Camera_SetFov(float& lens_fov, float fov);
+// vf 0x68 0x9999c0, first mover pass of a frame: clock copy, basis update, stick input, rotation into cam,
+// position chain without collision into cam, then lens_fov += mv.fov_add through Camera_SetFov. cam is the
+// camera transform [[mv+0x10]]. Aborts on the up change 0x99ab50, gyro input and the FOV component.
+void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov, const MoverFrameAGame& g);
+// vf 0x70 0x999a50, second pass: FollowCameraMover_Step (stick FOV scaling uses lens_fov) into cam, then the
+// position chain with `collide`.
+void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float lens_fov,
+                              const MoverFrameBGame& g);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }
