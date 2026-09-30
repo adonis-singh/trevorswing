@@ -1,7 +1,8 @@
 # Charged jump
 
-Status: charge build-up 0xf34cb0 and IsChargeReady 0xf30f00 ported (`port/abilities/charge_jump.cpp`), difftest
-`abilities_charge_jump`; the launch (TransitionGroundJump 0x110f620) not ported yet. The per-charge launch arc
+Status: charge build-up 0xf34cb0, IsChargeReady 0xf30f00 and the charged launch 0x1135770 ported
+(`port/abilities/charge_jump.cpp`), difftest `abilities_charge_jump`. The rest of TransitionGroundJump
+0x110f620 belongs to port-state (see "Launch" below). The per-charge launch arc
 is the normal HeroStateJump motion with ChargeJump data. Spec: `harness/hook/specs/testset/abilities_charge_jump.spec`.
 
 Player text: hold Swing + Jump and release (standing), or hold and release Jump while sprinting.
@@ -15,6 +16,25 @@ Player text: hold Swing + Jump and release (standing), or hold and release Jump 
 | 0xf30f00 | IsChargeReady: `+0x2fc > MinCharge - 0.0001`, MinCharge from ChargeJumpIndoors (+0x1d94) when 0x11389b0 (indoors) else ChargeJumpStandard (+0x1cf4) |
 | 0x1103080 | HTM slot 13 (+0x68) TransitionIdle: when tracker `+0x2fc > 0.0001` it requests HeroStateIdleChargeJump (ClassInfo 0xb2504c0, anim `Stand_ChargeJump_Intro` 0xf6231f8b) instead of HeroStateIdle (0xb2503d0) or AlertedIdle (0xb24f340) |
 | 0x110f620 | HTM slot 85 (+0x2a8) TransitionGroundJump: `kJump` release (not with `kAimMode`, which is the slingshot), `HeroSprintJumpStartEvent`, and `HeroChargeJumpTriggered` 0x03ec7a17 when 0xf30f00 is true. Requests HeroStateJump (or SplineDodge) with the charge data. Called from every ground state's CheckTransitions (Idle vf20 0x1363bf0, Run vf45 0x1305920, Roll, JumpLand…) |
+
+## Launch
+
+TransitionGroundJump 0x110f620 calls 0x1135770(tm, SwingJumpData* d, force) when 0xf30f00 is true; `force`
+is 0 when the call's flags have bit 14 (0x4000), else -1. `ChargeJumpLaunch` in `charge_jump.cpp`:
+
+1. `t` = 1 with the debug full-charge binding (0x381260 bound); otherwise `c = max(charge, force)`,
+   `t = Sat((c − MinCharge)/(1 − MinCharge))`, no launch below 1e-4 (degenerate range: `c ≥ MinCharge`,
+   `t` = 0.5 at MinCharge, else 1).
+2. Setup: ChargeJumpIndoors when indoors, else Standard; the Full blocks, or FullBoosted with
+   TraversalChargeBoostPerk (0xb6b8510). Each field `(full − zero)·t + zero`.
+3. `tp = lerp(vTp, hTp, f)`, `v0 = (vH + vH + (hH − vH)·(f + f))/tp`, `d+0x14 = v0`,
+   `d+0x10 = lerp(HorzSpeed)·blend` (blend = TM `+0x7d4`), `g = v0/tp`, `d+0x18 = g`,
+   `jumpGravity = (tp/tf)·g`; anim `Stand_ChargeJump` 0x2fa5421b when `f < 0.1`, else 0x240d9376.
+
+After the request succeeds, 0x110f620 does, for a charged launch (`a = d+0x14 / d+0x18`, time to apex):
+0xf33110(tracker, 1.2·a, a + 0.33), 0xf332d0(tracker, 1.2·a), 0xf32890(tracker, 1.2·a),
+0xf32d20(tracker, 0.1), and event `HeroChargeJumpTriggered` 0x03ec7a17. The uncharged branches: jump type
+2: 0xf33110(0.6·a, a + 0.07), 0xf332d0(0.6·a), 0xf32890(0.6·a); type 0x28: 0xf32d20(0.1).
 
 HeroStateIdleChargeJump (processor 0xb2504c0, vtable 0x545f0a0; driver 0xb2505c0, vtable 0x545f1c8) is
 HeroStateIdle with a crouch pose: OnEnter 0x1362c10, phaseA 0x1362960, driver phaseA 0x1364850 (facing,
