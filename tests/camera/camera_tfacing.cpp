@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
     ts::Checker chk{"tfacing"}, cs{"tsettle"};
     for (auto& c : rec.calls("mod_tfacing")) {
       auto pre = c.pre_dump("mod");
-      uint64_t vt = ts::at<uint64_t>(pre, 0) - 0x140000000ull;
+      uint64_t vt = ts::at<uint64_t>(pre, 0) - rec.image_base;
       auto ctx = camtest::load<FollowModCtx>(c.pre_dump("ctx"));
       auto want_ctx = camtest::load<FollowModCtx>(c.post_dump("ctx"));
       TargetFacingGame g = in.tf(c);

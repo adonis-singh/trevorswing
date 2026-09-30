@@ -9,6 +9,16 @@
 using namespace msm2;
 using namespace msm2::camera;
 
+namespace {
+// Camera transform object [[mv+0x10]]: matrix, then engine transform bookkeeping that is not compared (flags
+// +0x5c, frame stamp +0x6c from the clock 0xc10e6f4, scale decomposition 0x3116f10 at +0x70).
+struct CamObj {
+  Mat4 m;
+  uint8_t rest[0x40];
+};
+static_assert(sizeof(CamObj) == 0x80);
+}  // namespace
+
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
@@ -33,7 +43,7 @@ int main(int argc, char** argv) {
     for (auto* n : names) chk.push_back(ts::Checker{n});
     for (auto& c : rec.calls("mover_frame_a")) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));
-      auto cam = camtest::load<Mat4>(c.pre_dump("cam"));
+      auto cam = camtest::load<CamObj>(c.pre_dump("cam"));
       const ts::Call* fs = fov.in(rec, c);
       float lens = ts::at<float>(fs->pre_dump("lens"), 0x74);
       MoverFrameAGame g{};
@@ -43,23 +53,23 @@ int main(int argc, char** argv) {
       g.input = in.stick(*input.in(rec, c));
       g.gyro_setting = gyro_in.in(rec, c) != nullptr;
       g.pos = in.pos(*pos.in(rec, c));
-      FollowCameraMover_FrameA(mv, cam, lens, g);
+      FollowCameraMover_FrameA(mv, cam.m, lens, g);
       camtest::eq_words(chk[0], mv, camtest::load<FollowCameraMover>(c.post_dump("mv")), "mv", c.frame);
-      camtest::eq_words(chk[1], cam, camtest::load<Mat4>(c.post_dump("cam")), "cam", c.frame);
+      camtest::eq_words(chk[1], cam.m, camtest::load<CamObj>(c.post_dump("cam")).m, "cam", c.frame);
       camtest::eq_words(chk[2], lens, ts::at<float>(fs->post_dump("lens"), 0x74), "fov", c.frame);
     }
     for (auto& c : rec.calls("mover_frame_b")) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));
-      auto cam = camtest::load<Mat4>(c.pre_dump("cam"));
+      auto cam = camtest::load<CamObj>(c.pre_dump("cam"));
       const ts::Call* s = step.in(rec, c);
       float lens = s->pre_regs().xmm_f(3);
       bool collide = (c.pre_regs().r8 & 0xff) != 0;
       MoverFrameBGame g{};
       g.step = in.step(*s, mv);
       g.pos = in.pos(*pos.in(rec, c));
-      FollowCameraMover_FrameB(mv, c.pre_regs().xmm_f(1), collide, cam, lens, g);
+      FollowCameraMover_FrameB(mv, c.pre_regs().xmm_f(1), collide, cam.m, lens, g);
       camtest::eq_words(chk[3], mv, camtest::load<FollowCameraMover>(c.post_dump("mv")), "mv", c.frame);
-      camtest::eq_words(chk[4], cam, camtest::load<Mat4>(c.post_dump("cam")), "cam", c.frame);
+      camtest::eq_words(chk[4], cam.m, camtest::load<CamObj>(c.post_dump("cam")).m, "cam", c.frame);
       in.check_mods(chk[5], c.frame);
       if (g.pos.coll)
         camtest::eq_words(chk[6], in.comp,

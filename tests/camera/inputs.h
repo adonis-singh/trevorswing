@@ -132,7 +132,7 @@ struct MoverInputs {
     for (auto& [i, mc] : mods) {
       if (i <= a || i >= b) continue;
       auto pre = mc->pre_dump("mod");
-      uint64_t vt = ts::at<uint64_t>(pre, 0) - 0x140000000ull;
+      uint64_t vt = ts::at<uint64_t>(pre, 0) - rec.image_base;
       const ts::Call* tfc = tf.in(rec, *mc);
       if (vt == kVtFollower) {
         auto p = std::make_unique<PortFollower>();
