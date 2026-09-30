@@ -3,20 +3,38 @@
 ## Handoff
 
 - Owns: `port/include/msm2/math.h`, `port/math/`, `tests/math/`, `docs/re/math.md`, this log.
-- Header committed (2026-09-30 ~19:50): types Vec3/Vec4/Quat/Mat3/Mat4, every helper from
-  swing-physics.md section 1 plus SmallestAxis 0x3128bc0, FromLenYawPitch 0x3128d00, BasisFromDir 0x311d2f0,
-  engine trig and CRT declarations.
-- Implemented from disassembly (not yet oracle-tested): `vec.cpp` (Len, Len2, Dist, Norm, SetLen, Proj,
-  SmallestAxis, Ramp, MoveTowards, MoveTowardsV, ExpDecay, SpringStep, QuatToMat, AxisAngle, Rotate,
-  RotToward, FromYawPitch, FromLenYawPitch, NegElev, AngleBetween, WrapPi), `trig.cpp` (Atan2, Acos, SinCos,
-  Sin, Cos).
-- Trap stubs (not ported yet): `slerp.cpp` (Slerp, SlerpDir, BasisFromDir), `crt.cpp` (all crt_*).
+- Every function in `math.h` is ported from the disassembly and checked by `tests/math/oracle.cpp`
+  (`math_oracle`, registered in ctest in sampled mode). Sampled run: 0 mismatches for all tests. Full run
+  (`math_oracle --full`, exhaustive 2^32 for 1-argument float functions): results in the log below.
+- Ported: engine vector helpers (`vec.cpp`), engine trig incl. Asin and SinCosF (`trig.cpp`), Slerp,
+  SlerpDir and the three BasisFromDir variants (`slerp.cpp`), quaternion/matrix helpers (`mat.cpp`), CRT
+  `expf exp pow powf cosf sinf tanf` from Wine's ucrtbase musl sources (`crt.cpp`, `wine/`).
+- RE notes: `docs/re/math.md` (conventions, per-function formulas, Wine provenance, limitations).
+- Not ported: camera easing 0x3114970 (+0x3114710, 0x3114cf0, 0x3114ca0, 0x3114b70) and 0x31126d0, both
+  called only from camera code (0xf71740, 0xf71e50, 0xf75470, 0xf76cf0); SinCosF large-argument path
+  (|x| > 9998, aborts).
+- Limitations: NaN sign/payload not pinned (counted as nan-payload-only); errno and user matherr not modelled.
+- Recorded difftest (task 4b): not started.
 - No lock held.
-- Next: port Wine CRT math, Slerp/SlerpDir/BasisFromDir, oracle test in tests/math, math.spec + difftest.
 
 ## Log
 
 ### 2026-09-30
 
-- 19:17 start. Disassembly of all helpers saved to `data/re/math/<rva>.asm` (`re/disasm.py -a`).
-- 19:50 header + first sources; `cmake ... && ctest` passes (smoke_dt), mingw compiles port/math.
+- 19:10 start. Disassembly of all helpers saved to `data/re/math/<rva>.asm` (`re/disasm.py -a`).
+- 19:23 header + vec/trig sources (26bfa5b); `ctest` passes (smoke_dt).
+- 19:32 Wine CRT math vendored from ValveSoftware/wine 9578fa36 `libs/musl/src/math` (05c6be0). PE oracle:
+  maps Spider-Man2.exe and `~/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll`, binds the
+  exe's CRT imports to Wine's exports, fake TEB via arch_prctl(ARCH_SET_GS), Wine debug channels off.
+- 19:33 Slerp, SlerpDir, BasisFromDir (39b1cf5). Sampled oracle 0 mismatches.
+- 19:40 scanned all calls from traversal ranges (0x1327000-0x1340000, 0xf40000-0xf4c000,
+  0x1380000-0x13b0000, 0xf70000-0xf7a000) into the engine math region: 21 further helpers.
+- 19:43 ported 20 of them (15f296b): Mul 0x31151c0, Inverse 0x3118560 / 0x3b4cd0, InverseAffine 0x3117860,
+  InverseRigid 0x3118e10, QuatToMat4 0x311e5a0, MatToQuat 0x3123850, QuatSlerp 0x31233f0, MatSlerp
+  0x311b490, QuatNormalize 0x28c35d0, QuatFromTo 0x3124020, QuatToAxisAngle 0x3122820, Asin 0x3126740,
+  AngleBetweenUnnorm 0x3127300, RotateAxisAngle 0x3129160, AxisAngleToMat 0x311c020, FromYawNegPitch
+  0x3128ae0, ExpLerpV 0x3113b60, BasisFromDirPos 0x311dad0, BasisFromDirY 0x311e700. 0x3114f10 is
+  byte-identical to QuatToMat 0x311e450. All 0 mismatches in the sampled oracle on first run.
+- 19:46 SinCosF 0x5067a80 (bbf8124), the static-CRT sincosf used by attach scoring. Oracle calls it through an
+  asm thunk that sets all four xmm0 lanes and sets `__isa_available` (0xaabb8b0) to 6. Sampled: 0 mismatches
+  over 70.4M floats (in-range ones compared) and 16.8M inputs with caller lane 1 = 1e6 (large-argument path).

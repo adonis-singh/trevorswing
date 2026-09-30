@@ -150,3 +150,31 @@ f2ef00	HeroTraversalTracker_Construct	lays out the swing config block +0x370..+0
 3126910	EngineAtan2	double
 3126ed0	EngineSinCos	double, vroundsd range reduction
 2bec040	Collision_Rcpps	only reachable vrcpps (collision)
+3128bc0	SmallestAxis	int(Vec3*): index of smallest |component|
+3128d00	FromLenYawPitch	Vec3*(out, L, yaw, pitch)
+3128ae0	FromYawNegPitch	Vec3*(out, yaw, pitch, L): SinCos(-pitch)
+3127090	EngineSin	double polynomial, x/2pi - 0.25
+3126af0	EngineCos	double polynomial
+3126740	EngineAsin	double, same polynomial as EngineAcos
+3127300	AngleBetweenUnnorm	acos(dot/(Len(a)*Len(b))), 0 if product <= 1e-15
+3129160	RotateAxisAngle	Vec3*(out, v, axis, ang): Rodrigues
+311c020	AxisAngleToMat3	Mat3*(out, axis, ang)
+3113b60	ExpLerpVec	Vec3*(out, a, b, c, dt): (b-a)*(1-expf(c*dt))+a
+311dad0	BasisFromDirectionPos	Mat4*(out, pos, dir, up)
+311e700	BasisFromDirectionY	Mat3*(out, dir, up): rows side, dir, side x dir
+311e5a0	QuatToMatrix4	Mat4*(out, Quat*)
+3114f10	QuatToMatrix_dup	byte-identical to 0x311e450
+3123850	MatrixToQuat	Quat*(out, row0*, row1*, row2*)
+31233f0	QuatSlerp	Quat*(out, a, b, t), lerp above cos 0.9999
+311b490	Mat3Slerp	Mat3*(out, A, B, t) via quaternions
+28c35d0	QuatNormalize	Quat*(out, q), (0,0,0,1) if zero
+3124020	QuatFromTo	Quat*(out, a, b): shortest arc
+3122820	QuatToAxisAngle	void(q, Vec3* axis, float* angle)
+31151c0	Mat4_Mul	Mat4::operator*(this, Mat4* ret, Mat4* b)
+311bb30	Mat4_MulImpl	Mat4*(out, a, b), packed
+3118560	Mat4_Inverse	cofactor inverse, zeros if det==0
+3b4cd0	Mat3_Inverse	cofactor inverse, zeros if det==0
+3117860	Mat4_InverseAffine	Mat3_Inverse + translation
+3118e10	Mat4_InverseRigid	transpose + translation
+5067a80	sincosf_vec	MSVC static CRT sincosf, (sin, cos) in xmm0 lanes 0/1
+5069580	vsinf_sse41	vector sinf, __isa_available >= 2 path

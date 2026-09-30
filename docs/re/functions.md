@@ -200,3 +200,36 @@ notes file named in each heading.
 | 0x3126910 | EngineAtan2 | double | medium |
 | 0x3126ed0 | EngineSinCos | double, vroundsd range reduction | low |
 | 0x2bec040 | Collision_Rcpps | only reachable vrcpps (collision) | high |
+
+## Further math helpers (`math.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0x3128bc0 | SmallestAxis | int(Vec3*): index of smallest |component| | high |
+| 0x3128d00 | FromLenYawPitch | Vec3*(out, L, yaw, pitch) | high |
+| 0x3128ae0 | FromYawNegPitch | Vec3*(out, yaw, pitch, L): SinCos(-pitch) | high |
+| 0x3127090 | EngineSin | double polynomial, x/2pi - 0.25 | high |
+| 0x3126af0 | EngineCos | double polynomial | high |
+| 0x3126740 | EngineAsin | double, same polynomial as EngineAcos | high |
+| 0x3127300 | AngleBetweenUnnorm | acos(dot/(Len(a)*Len(b))), 0 if product <= 1e-15 | high |
+| 0x3129160 | RotateAxisAngle | Vec3*(out, v, axis, ang): Rodrigues | high |
+| 0x311c020 | AxisAngleToMat3 | Mat3*(out, axis, ang) | high |
+| 0x3113b60 | ExpLerpVec | Vec3*(out, a, b, c, dt): (b-a)*(1-expf(c*dt))+a | high |
+| 0x311dad0 | BasisFromDirectionPos | Mat4*(out, pos, dir, up) | high |
+| 0x311e700 | BasisFromDirectionY | Mat3*(out, dir, up): rows side, dir, side x dir | high |
+| 0x311e5a0 | QuatToMatrix4 | Mat4*(out, Quat*) | high |
+| 0x3114f10 | QuatToMatrix_dup | byte-identical to 0x311e450 | high |
+| 0x3123850 | MatrixToQuat | Quat*(out, row0*, row1*, row2*) | high |
+| 0x31233f0 | QuatSlerp | Quat*(out, a, b, t), lerp above cos 0.9999 | high |
+| 0x311b490 | Mat3Slerp | Mat3*(out, A, B, t) via quaternions | high |
+| 0x28c35d0 | QuatNormalize | Quat*(out, q), (0,0,0,1) if zero | high |
+| 0x3124020 | QuatFromTo | Quat*(out, a, b): shortest arc | high |
+| 0x3122820 | QuatToAxisAngle | void(q, Vec3* axis, float* angle) | high |
+| 0x31151c0 | Mat4_Mul | Mat4::operator*(this, Mat4* ret, Mat4* b) | high |
+| 0x311bb30 | Mat4_MulImpl | Mat4*(out, a, b), packed | high |
+| 0x3118560 | Mat4_Inverse | cofactor inverse, zeros if det==0 | high |
+| 0x3b4cd0 | Mat3_Inverse | cofactor inverse, zeros if det==0 | high |
+| 0x3117860 | Mat4_InverseAffine | Mat3_Inverse + translation | high |
+| 0x3118e10 | Mat4_InverseRigid | transpose + translation | high |
+| 0x5067a80 | sincosf_vec | MSVC static CRT sincosf, (sin, cos) in xmm0 lanes 0/1 | high |
+| 0x5069580 | vsinf_sse41 | vector sinf, __isa_available >= 2 path | high |

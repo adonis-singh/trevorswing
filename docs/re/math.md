@@ -41,6 +41,51 @@ Binary: `Spider-Man2.exe` v1.131.0.0, RVAs. Disassembly of every function below:
 | 0x4c15d0 | `NegElev` | `float(const Vec3*)` | `-Atan2(v.y, Len2(v))`, `Len2` max order `max(|x|,|z|)`, sum `z²+x²` |
 | 0x31272c0 | `AngleBetween` | `float(const Vec3*, const Vec3*)` | `Acos(clamp((a.y*b.y + a.x*b.x) + a.z*b.z))` |
 
+Further helpers called from traversal code (found by scanning every call from the traversal ranges into
+the engine math region, `re/rawcalls.py`):
+
+| RVA | Port | Used by (traversal functions) | Notes |
+|---|---|---|---|
+| 0x31151c0 → 0x311bb30 | `Mul(a, b)` | 26 zip/launch functions | member `Mat4::operator*` (rcx this, rdx return slot, r8 b); packed `vmulps`/`vaddps`, row i = (a.w·b3 + a.y·b1) + (a.z·b2 + a.x·b0) |
+| 0x3118560 | `Inverse(Mat4)` | 12 zip/launch functions | Mesa cofactor order; leading negative terms computed as `b - a`; det = (inv0·m0 + inv4·m1) + (inv12·m3 + inv8·m2); `ucomiss`+`jne`: det 0 or NaN gives zeros; output written while input is still read (aliasing not modelled) |
+| 0x3b4cd0 | `Inverse(Mat3)` | via 0x3117860 | det ((((m4m0)m8 + (m5m1)m6) + (m3m2)m7) − (m5m0)m7 − (m3m1)m8) − (m4m2)m6; `ucomiss`+`je`: 0 or NaN gives zeros |
+| 0x3117860 | `InverseAffine` | 0x1399370, 0x13ac250, 0x13ad400, 0x13ad9a0, 0x13ae5c0 | translation row ((−ty)·i.r1 + (−tx)·i.r0) + (−tz)·i.r2 |
+| 0x3118e10 | `InverseRigid` | attach 0xf423e0 | transpose; translation per column with its own sum order |
+| 0x311dad0 | `BasisFromDirPos` | 12 functions | same body as 0x311d2f0, Mat4 output with translation |
+| 0x311e700 | `BasisFromDirY` | 0x13a3a90, 0xf44de0 | side from dir × up (negated w), rows side, Norm(dir), side × Norm(dir) |
+| 0x311e5a0 | `QuatToMat4` | 0x138c530, 0x138fd70 | same formulas as QuatToMat |
+| 0x3114f10 | `QuatToMat` | via 0x311b490 | byte-identical copy of 0x311e450 |
+| 0x3123850 | `MatToQuat` | 0x138bff0, 0x138c530, 0x138d980 | branches on r2.z ≥ 0 then diagonal compare (NaN falls to the `<` branches) |
+| 0x31233f0 | `QuatSlerp` | 0x132c290, 0x138c530, 0x138fd70 | dot (bw·aw + bz·az) + (bx·ax + by·ay); flips b if !(dot ≥ 0); plain lerp if dot > 0.9999 (0x3f7ff972) |
+| 0x311b490 | `MatSlerp` | 0x1383430, 0x13a32d0, 0x13a3e40, 0x13afa90 | t clamped with Sat |
+| 0x28c35d0 | `QuatNormalize` | via 0x3124020 | divides (not multiplies) by max|c| and by the norm |
+| 0x3124020 | `QuatFromTo` | 0x132c290, 0x138fd70 | d = (bx·ax + by·ay) + (bz·az + 1); d < 1e-6 or NaN picks a perpendicular axis |
+| 0x3122820 | `QuatToAxisAngle` | 0x13a32d0 | angle = 2·Asin(|s|) as h + h |
+| 0x3126740 | `Asin` | via 0x3122820 | Acos polynomial; t² squared in float first; ±π/2 − q |
+| 0x3127300 | `AngleBetweenUnnorm` | 0x138b4b0 | |
+| 0x3129160 | `RotateAxisAngle` | 0x138b4b0 | Rodrigues with SinCos |
+| 0x311c020 | `AxisAngleToMat` | 0x132c290 | |
+| 0x3128ae0 | `FromYawNegPitch` | 0x1394c10 | SinCos of the sign-flipped pitch (not −sin) |
+| 0x3113b60 | `ExpLerpV` | 0x1398960 | CRT `expf` |
+| 0x5067a80 | `SinCosF` | attach 0xf43170, 0xf45ac0, 0xf489f0 | see below |
+
+Not ported: 0x3114970 (camera easing blend of sine/quadratic/cubic/quartic curves selected by a float
+"type", callees 0x3114710, 0x3114cf0, 0x3114ca0, 0x3114b70) and 0x31126d0 (242 instructions), both called
+only from camera functions 0xf71740, 0xf71e50, 0xf75470, 0xf76cf0. Non-math callees in the scan: 0x3133b60
+(memset-like), 0x50672ac/0x50672d0/0x506735c/0x50673c8 (delete, `__chkstk`, CRT thunks).
+
+### SinCosF (0x5067a80)
+
+MSVC static-CRT `sincosf` returning (sin, cos) in xmm0 lanes 0/1. `|x| < 2^-13` or NaN (`comiss`+`jb`):
+sin = x, cos = 1 − (|x|·|x|)·0.5. Otherwise builds xmm0 = (x, |x| + π/2, caller xmm0[1], 0) and jumps to
+the vector sinf dispatcher 0x5067a60: `cmp __isa_available (0xaabb8b0), 2; jge 0x5069580` else 0x5068c40.
+`__isa_available` ≥ 2 means SSE4.2, so the game takes 0x5069580 (non-VEX SSE4.1 code, no FMA). Its fast
+path (all four lanes ≤ 10000): n = (|v|·(1/π) + 1.5·2^23) − 1.5·2^23, parity from the low mantissa bit,
+r = |v| − n·C1 − n·C2 − n·C3 − n·C4 (Cody–Waite, 0x40490000, 0x3a7da000, 0x34222000, 0x2cb4611a),
+sin = ±(r' + (r²·P(r²))·r') with P = ((S4·r² + S3)·r² + S2)·r² + S1. Any lane > 10000 or NaN switches
+all lanes to a Payne–Hanek path; with a caller lane of 1e6 the results for in-range x were identical
+(oracle), so only |x| > 9998.43 is unported (the port aborts).
+
 Inline idioms without a function (`Sat`, `WrapPi`, `Len2`, `SetLen`, `Proj`) are provided with the order
 documented in the header; inline copies in callers can use other sum orders, check per site.
 
