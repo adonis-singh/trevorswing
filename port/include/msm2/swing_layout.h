@@ -19,6 +19,7 @@ struct TraversalTracker;
 struct HeroSwingConfig;
 struct MoverStandard;
 struct SwingCameraHint;
+struct SwingStateValue;
 struct SwingProcessor;
 struct SwingDriver;
 
@@ -164,6 +165,14 @@ struct SwingCameraHint {  // 0x10 bytes, HeroCameraManager+0x14c, written by Phy
   uint8_t set;  // +0xc
   uint8_t pad_d[0x3];
 };
+struct SwingStateValue {  // 0xc bytes, timestamped byte state set by 0x3676910, aged by 0x3676890
+  uint8_t value;  // +0x0
+  uint8_t prev;  // +0x1 previous value (written when a set changes it)
+  uint8_t flags;  // +0x2 time source: 2 0x34588b0, 4 [0xc10e6f8], 8 entity clock of handle, else g_now; bit 0 set
+  uint8_t pad_3[0x1];
+  float time;  // +0x4 time of the last set
+  uint32_t handle;  // +0x8 entity handle for time source 8
+};
 struct SwingProcessor {  // 0x2f0 bytes, 0x119f3f0(driver): the state's processor
   uint8_t pad_0[0x1ac];
   Vec3 attach_local;  // +0x1ac 0x132a8c0 RefreshAttach: local attach point A
@@ -296,18 +305,8 @@ struct SwingDriver {  // 0x730 bytes, Hero::HeroStateSwingLocal (vtable 0x545b29
   int32_t mode;  // +0x698 0 downswing, 1 upswing, 2 loop, 3 past apex
   float mode3_timer;  // +0x69c
   float pull_back;  // +0x6a0 pull-back damping
-  uint8_t facing_mode;  // +0x6a4
-  uint8_t facing_mode_prev;  // +0x6a5 state value (0x3676910): previous value
-  uint8_t facing_mode_flags;  // +0x6a6 state value time source: 2 0x34588b0, 4 [0xc10e6f8], 8 entity clock, else g_now
-  uint8_t pad_6a7[0x1];
-  float facing_mode_time;  // +0x6a8 time of the last set
-  uint32_t facing_mode_handle;  // +0x6ac entity handle for time source 8
-  uint8_t anim_stage;  // +0x6b0 swing animation stage (state value): 0, 1 after 0x132c260, 2 after 0x132c230
-  uint8_t anim_stage_prev;  // +0x6b1
-  uint8_t anim_stage_flags;  // +0x6b2
-  uint8_t pad_6b3[0x1];
-  float anim_stage_time;  // +0x6b4
-  uint32_t anim_stage_handle;  // +0x6b8
+  SwingStateValue facing_mode;  // +0x6a4 facing / pose mode (Facing 0x1334140 switches on it)
+  SwingStateValue anim_stage;  // +0x6b0 swing animation stage: 0, 1 after 0x132c260, 2 after 0x132c230
   uint32_t anim_hash;  // +0x6bc animation request hash passed to 0x132c160
   Mat4 anim_xf;  // +0x6c0 actor_xf at the last animation request
   uint8_t pad_700[0xc];
@@ -433,6 +432,12 @@ static_assert(sizeof(MoverStandard) == 0x460);
 static_assert(offsetof(SwingCameraHint, dir) == 0x0);
 static_assert(offsetof(SwingCameraHint, set) == 0xc);
 static_assert(sizeof(SwingCameraHint) == 0x10);
+static_assert(offsetof(SwingStateValue, value) == 0x0);
+static_assert(offsetof(SwingStateValue, prev) == 0x1);
+static_assert(offsetof(SwingStateValue, flags) == 0x2);
+static_assert(offsetof(SwingStateValue, time) == 0x4);
+static_assert(offsetof(SwingStateValue, handle) == 0x8);
+static_assert(sizeof(SwingStateValue) == 0xc);
 static_assert(offsetof(SwingProcessor, attach_local) == 0x1ac);
 static_assert(offsetof(SwingProcessor, anim_req) == 0x204);
 static_assert(offsetof(SwingProcessor, anim_req_arg) == 0x208);
@@ -539,15 +544,7 @@ static_assert(offsetof(SwingDriver, mode) == 0x698);
 static_assert(offsetof(SwingDriver, mode3_timer) == 0x69c);
 static_assert(offsetof(SwingDriver, pull_back) == 0x6a0);
 static_assert(offsetof(SwingDriver, facing_mode) == 0x6a4);
-static_assert(offsetof(SwingDriver, facing_mode_prev) == 0x6a5);
-static_assert(offsetof(SwingDriver, facing_mode_flags) == 0x6a6);
-static_assert(offsetof(SwingDriver, facing_mode_time) == 0x6a8);
-static_assert(offsetof(SwingDriver, facing_mode_handle) == 0x6ac);
 static_assert(offsetof(SwingDriver, anim_stage) == 0x6b0);
-static_assert(offsetof(SwingDriver, anim_stage_prev) == 0x6b1);
-static_assert(offsetof(SwingDriver, anim_stage_flags) == 0x6b2);
-static_assert(offsetof(SwingDriver, anim_stage_time) == 0x6b4);
-static_assert(offsetof(SwingDriver, anim_stage_handle) == 0x6b8);
 static_assert(offsetof(SwingDriver, anim_hash) == 0x6bc);
 static_assert(offsetof(SwingDriver, anim_xf) == 0x6c0);
 static_assert(offsetof(SwingDriver, stick_obj) == 0x70c);

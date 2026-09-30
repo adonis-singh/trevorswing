@@ -2,23 +2,11 @@
 
 #include <cstring>
 
+#include "common.h"
+
 namespace msm2 {
 
 namespace {
-
-// Inline horizontal normalisation: m = max(max(|z|, 0), |x|); if 0 < m: (x, z) *= 1/m, then *= 1/sqrt(z² + x²).
-Vec3 NormXZ(float x, float z) {
-  float m = fmax_sse(fmax_sse(fabs_bits(z), 0.0f), fabs_bits(x));
-  if (m > 0.0f) {
-    float s = 1.0f / m;
-    x = s * x;
-    z = s * z;
-    float k = 1.0f / __builtin_sqrtf(z * z + x * x);
-    x = k * x;
-    z = k * z;
-  }
-  return {x, 0.0f, z};
-}
 
 Vec3 Xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
 
@@ -44,7 +32,7 @@ void Swing_UpdateInputAndConfig(SwingDriver& d, SwingEnv& e, SwingInputWorld& w,
   d.stick_dir = w.StickWorldDirection(&d.stick_mag, &d.stick_angle);
 
   if (d.stick_turn) {
-    Vec3 dir = NormXZ(d.cam_xf.r[2].x, d.cam_xf.r[2].z);
+    Vec3 dir = Swing_NormXZ(d.cam_xf.r[2].x, d.cam_xf.r[2].z);
     float dot = (dir.y * d.stick_dir.y + dir.x * d.stick_dir.x) + dir.z * d.stick_dir.z;
     if (0.05f > d.stick_mag || dot > 0.5f) {
       d.stick_turn = 0;
@@ -59,7 +47,7 @@ void Swing_UpdateInputAndConfig(SwingDriver& d, SwingEnv& e, SwingInputWorld& w,
     }
   }
   if (0.05f > d.stick_mag) {
-    d.stick_dir = NormXZ(d.cam_xf.r[2].x, d.cam_xf.r[2].z);
+    d.stick_dir = Swing_NormXZ(d.cam_xf.r[2].x, d.cam_xf.r[2].z);
     TrackerStick(trk, w, &d.stick_dir);
   }
 

@@ -105,16 +105,8 @@ DRIVER = ("SwingDriver", 0x730, "Hero::HeroStateSwingLocal (vtable 0x545b290)", 
     (0x698, "i32", "mode", "0 downswing, 1 upswing, 2 loop, 3 past apex"),
     (0x69c, "f32", "mode3_timer", ""),
     (0x6a0, "f32", "pull_back", "pull-back damping"),
-    (0x6a4, "u8", "facing_mode", ""),
-    (0x6a5, "u8", "facing_mode_prev", "state value (0x3676910): previous value"),
-    (0x6a6, "u8", "facing_mode_flags", "state value time source: 2 0x34588b0, 4 [0xc10e6f8], 8 entity clock, else g_now"),
-    (0x6a8, "f32", "facing_mode_time", "time of the last set"),
-    (0x6ac, "u32", "facing_mode_handle", "entity handle for time source 8"),
-    (0x6b0, "u8", "anim_stage", "swing animation stage (state value): 0, 1 after 0x132c260, 2 after 0x132c230"),
-    (0x6b1, "u8", "anim_stage_prev", ""),
-    (0x6b2, "u8", "anim_stage_flags", ""),
-    (0x6b4, "f32", "anim_stage_time", ""),
-    (0x6b8, "u32", "anim_stage_handle", ""),
+    (0x6a4, "SwingStateValue", "facing_mode", "facing / pose mode (Facing 0x1334140 switches on it)"),
+    (0x6b0, "SwingStateValue", "anim_stage", "swing animation stage: 0, 1 after 0x132c260, 2 after 0x132c230"),
     (0x6bc, "u32", "anim_hash", "animation request hash passed to 0x132c160"),
     (0x6c0, "Mat4", "anim_xf", "actor_xf at the last animation request"),
     (0x70c, "u32", "stick_obj", "handle of an object that redirects the stick (0x29bd7b0, 0x145d140)"),
@@ -245,6 +237,14 @@ CAMHINT = ("SwingCameraHint", 0x10, "HeroCameraManager+0x14c, written by Physics
     (0xc, "u8", "set", ""),
 ])
 
+STATEVAL = ("SwingStateValue", 0xc, "timestamped byte state set by 0x3676910, aged by 0x3676890", [
+    (0x0, "u8", "value", ""),
+    (0x1, "u8", "prev", "previous value (written when a set changes it)"),
+    (0x2, "u8", "flags", "time source: 2 0x34588b0, 4 [0xc10e6f8], 8 entity clock of handle, else g_now; bit 0 set"),
+    (0x4, "f32", "time", "time of the last set"),
+    (0x8, "u32", "handle", "entity handle for time source 8"),
+])
+
 PROC = ("SwingProcessor", 0x2f0, "0x119f3f0(driver): the state's processor", [
     (0x1ac, "Vec3", "attach_local", "0x132a8c0 RefreshAttach: local attach point A"),
     (0x204, "u32", "anim_req", "0x132c260: 0xd82aaf8c, 0x132c230: 0x9413ffd2"),
@@ -261,7 +261,7 @@ PROC = ("SwingProcessor", 0x2f0, "0x119f3f0(driver): the state's processor", [
     (0x2ee, "u8", "f2ee", "set by 0x132c190 when a loop ends"),
 ])
 
-STRUCTS = [MOMENTUM, SPEED, TURN, GRAVITY, AUTOBREAK, DRAG, TRACKER, SWINGCFG, MOVER, CAMHINT, PROC, DRIVER]
+STRUCTS = [MOMENTUM, SPEED, TURN, GRAVITY, AUTOBREAK, DRAG, TRACKER, SWINGCFG, MOVER, CAMHINT, STATEVAL, PROC, DRIVER]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
           "i32": ("int32_t", 4), "u64": ("uint64_t", 8), "ptr": ("void*", 8), "Vec3": ("Vec3", 12), "Vec4": ("Vec4", 16),

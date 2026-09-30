@@ -184,7 +184,7 @@ MS float* shadow_facing(uint8_t* drv, float* out, float dt, uint8_t* flag) {
   std::memcpy(copy, drv, sizeof copy);
   auto& d = *reinterpret_cast<msm2::SwingDriver*>(copy);
   ts::MotionReplay r0 = ts::motion_replay();
-  g_cover["facing: mode " + std::to_string((int)(int8_t)d.facing_mode)]++;
+  g_cover["facing: mode " + std::to_string((int)(int8_t)d.facing_mode.value)]++;
   g_cover["facing: Len2(V) < 1"] += !(msm2::Len2(d.vel) >= 1.0f);
   g_cover["facing: arc at limit"] += !(d.arc >= 0.5f) || d.arc > 179.5f;
   ReplayFacingWorld world;
