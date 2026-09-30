@@ -296,7 +296,22 @@ frame issues collision sweeps, the next resolves them:
   (Coll_GetResult 0x2beea10, CollResult_HitPosition 0x2bf1a40) to the record `+0xc4`, and copies the
   best record (score > -1e30) to `T+0x68`, `T+0x18b = T+0xfb9 =` found; then 0x10c5520 (190), clears
   `T+0x1e8..+0xdc7` and `T+0xdc8`. 0x10c0f10 = resolve + `T+0x18b ? T+0x68 : null`.
-Porting it bit-exact is about 3800 asm lines plus replaying the entity searches and sweep results.
+Gather 0x10bfbd0 in detail:
+1. `[T+0xf28]+0x1fc`, or `+0x1fd` and `+0x1fe`: `T+0x18b = 0`, return (targeting off).
+2. Standing entity = handle `[[T+0x48]+0x250]` (0xf2f5b0) `+0x34`. Nearby entities: 0xfa1840(`[T+0x48]+0x270`,
+   3, &n), 0x44-byte entries with the handle at `+0x34`. Scoring context 0x1fe1750 + 0x1458500(ctx,
+   `[T+0x58]+0x48`, `[T+0xf28]+0x40`, `[T+0xf28]+0x1ee || [0xb221e40]`).
+3. Per entity with a LedgePath component: needs path resource `[comp]` with `+0x5f == 4`, point count
+   `+0xb2 >= 2`, `comp+0x87 != 0`, not the standing entity, id != `T+0xf8c`, and when `T+0xf88` the
+   LedgePath flag 0x16 (0xf9b220). `comp+0x87 == 4`: one call for the whole path; otherwise each segment
+   (`n - 1`, or `n` when `+0xb6` bit 0, closed) that passes 0x10c0970 (296). The candidate builder is
+   0x10c2ca0 (408) when `T+0xfb8`, else 0x10c3490 (599); both score with AngleBetween/EngineAtan2/EngineCos/
+   LinearStep, 0x10bf080 (178), 0x10c5ec0 (115), 0x1456be0/0x1456b40, and insert with 0x10becc0 (208,
+   ranked, max 10).
+4. Forced target entity `T+0xfb0`: a type 2 record (target = entity position, scores 1, 10000) inserted
+   with 0x10becc0. Then 0x10c1fe0 (211).
+Porting the gather is about 3300 more asm lines; a function-level test per builder needs the LedgePath
+point data dumped at each builder call.
 
 ## 7. Launch points in level data
 
