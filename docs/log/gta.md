@@ -1,5 +1,21 @@
 # GTA workstream log
 
+## Handoff
+
+(updated 2026-09-30 19:50)
+
+- Works: headless boot to Trevor downtown (~74 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, `GTA_OWNER`
+  required by `gta.sh start` and `boot.py`); one-shot `gta/harness/session.py`; plugin built with CMake/mingw
+  (`cmake/mingw.cmake`, `gta/plugin/CMakeLists.txt`, top-level `if(WIN32) add_subdirectory(gta/plugin)`), linking
+  `msm2port` (currently only `port/math`); host adapter `gta/plugin/src/msm2host/` compiled with a stand-in
+  traversal.
+- Not yet verified in game: host adapter, pad injection, portcheck, IPL query, cross-game cases. Scripts ready:
+  `session.py --owner gta ipl_state.py :: demo_host.py`, then `session.py --owner gta demo_crossgame.py`.
+- Lock: none held by gta (anim held it at 19:30-19:50).
+- Next: run the two sessions, fill `docs/cross-game.md` with the measured mechanisms, implement the rules found
+  necessary in the host (`msm2host/crossgame.cpp`), replace the stand-in piece by piece as `port/state`,
+  `port/swing`, `port/attach`, `port/camera` land (interface `msm2host/traversal.h`).
+
 ## 2026-09-30 16:00 — Headless boot to story free roam as Trevor
 
 - `gta/harness/gta.sh` (start/stop/shot/key/reload) runs GTA in tmux `gta5`, identifies its own gamescope by PID
@@ -70,3 +86,20 @@
 - CSV checks (asserted by the script): modes none/free/rope/free/none/arc/free/none; all 1738 driven frames have
   `CAN_PED_RAGDOLL`=0 and `IS_PED_RAGDOLL`=0; after landing `CAN_PED_RAGDOLL`=1. Re-integrating the 525 rope frames
   from the first logged state with the logged frame times reproduces the game positions within 0.076 m.
+
+## 2026-09-30 19:20-19:50 — Lock, sessions, port build, host adapter
+
+- `gta/harness/gtalock.py lock|unlock|status|require` on `data/locks/gta5` (same stale rule as `harness/msm2.py`:
+  owner file > 45 min and no `GTA5_Enhanced.exe`). `gta.sh start` and `boot.py` require `GTA_OWNER` to hold it.
+- `gta/harness/session.py --owner O script.py [args] [:: script2.py ...]`: lock (exit 3 if held), boot, scripts,
+  collect `data/gta/sessions/<name>-<time>/`, stop, unlock.
+- Build moved from the Makefile to CMake: `cmake -S . -B gta/plugin/build -G Ninja
+  -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake && cmake --build gta/plugin/build`. msm2port (port/math: vec, trig,
+  slerp, crt + vendored Wine libm) builds with the top-level flags (-ffp-contract=off -mavx2 -mno-fma) under
+  mingw 16.2 and links into TrevorSwingCore.dll; no plugin-side warnings.
+- `portcheck` / `gta/plugin/tools/selftest.sh`: 896 port results hashed. Linux (clang): game MXCSR
+  `9a52ffe94560e956`, default MXCSR `c56ae46ea19dc535`; `Len(1e-39,0,0)` is 0 with DAZ and NaN without
+  (1/m overflows), so the MXCSR guard is observable.
+- Host adapter `gta/plugin/src/msm2host/` (see gta/README.md): traversal.h interface, host.cpp mode switch,
+  input.cpp pad from CONTROL natives + injection, world.cpp volumes/vehicle boxes/rays, coords.h, mxcsr.h,
+  standin.cpp (stand-in, not MSM2 code).

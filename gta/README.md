@@ -6,7 +6,21 @@ GTA V Enhanced 1.0.1158.13, story mode offline only, ScriptHookV 3889.0, headles
 ## Commands
 
 ```sh
-make -C gta/plugin                      # build/TrevorSwing.asi (stub) + build/TrevorSwingCore.dll (logic)
+# Build (mingw cross build from the top-level CMake project; links msm2port from port/ into the core DLL)
+cmake -S . -B gta/plugin/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake   # once
+cmake --build gta/plugin/build          # gta/plugin/build/TrevorSwing.asi (stub) + TrevorSwingCore.dll (logic)
+gta/plugin/tools/selftest.sh            # Linux side of the in-game `portcheck` (same msm2port bits expected)
+
+# Lock: only one GTA instance on the machine; every workstream that runs GTA takes data/locks/gta5 first
+gta/harness/gtalock.py lock <workstream>   # fails (exit 1) if held; removes a stale lock (>45 min, no game)
+export GTA_OWNER=<workstream>              # gta.sh start / boot.py refuse to start without it
+gta/harness/gtalock.py status | unlock
+
+# One-shot session: lock, boot, run script(s), collect logs + screenshots, stop, unlock
+gta/harness/session.py --owner <workstream> [--name N] [--location legion|mazebank] script.py [args] [:: script2.py ...]
+#   -> data/gta/sessions/<name>-<time>/ (session.json, script.log, ctl_out.txt, console.log, ScriptHookV.log,
+#      CSVs, boot.png, final.png, script screenshots via $TS_SESSION_DIR); scripts may also be .txt command lists
+
 python3 gta/harness/boot.py             # installs save + asi, starts GTA, story mode, Trevor downtown (~73 s)
 gta/harness/gta.sh status|pid|display|socket
 gta/harness/gta.sh shot data/screenshots/gta/x.png
@@ -17,6 +31,9 @@ python3 gta/harness/demo_raycast.py     # buildings, spawned car, live traffic
 python3 gta/harness/demo_swing.py --shots --timescale 0.35 [--ik]
 python3 gta/harness/demo_vehicles.py    # impulses, rope/attach to helicopter, rope to car
 python3 gta/harness/demo_peds.py        # ped reactions
+python3 gta/harness/demo_host.py        # host adapter: portcheck, pad injection, RT mode switch, traffic rays
+python3 gta/harness/demo_crossgame.py [car ped truck heli shock wanted]   # docs/cross-game.md evidence
+python3 gta/harness/ipl_state.py        # IS_IPL_ACTIVE for the volumes IPL groups -> data/gta/ipl_state.json
 python3 gta/harness/swing_sim.py        # offline swing path search on data/gta/heights_legion.json
 gta/harness/gta.sh stop                 # kills our gamescope by PID, then wineserver -k for the gta5 prefix
 ```
@@ -32,6 +49,18 @@ instances on the machine are never addressed.
 command makes it unload and load a fresh copy. Natives come from `build/natives.h`, generated from NativeDB
 (`gen_natives.py`); ScriptHookV translates the original hashes for this build, and calling a hash it does not know
 ends the game with "FATAL: Can't find native", so every native used without that error is valid for 1158.13.
+
+## Host adapter (`src/msm2host/`)
+
+GOAL.md's mode switch. `host.cpp`: on foot, not aiming, RT (INPUT_ATTACK) held 0.05 s hands the ped to a
+`Traversal` (seeded with position, velocity, facing, gameplay camera); each frame the traversal gets
+`GET_FRAME_TIME`, the pad (`input.cpp`, CONTROL natives) and the ped position after GTA's collision, and returns
+position/velocity/facing/camera, applied as `SET_ENTITY_VELOCITY` (GTA still collides), `SET_ENTITY_HEADING` and a
+scripted camera. Grounded or cancelled hands back with the velocity carried over. `world.cpp`: generated volumes
+(`$TREVORSWING_VOLUMES`, .tsvol), vehicle model boxes as volumes, shape tests plus analytic ray/box tests (dummy
+traffic has no collision). `coords.h`: GTA (x, y, z) -> MSM2 (x, z, -y). `mxcsr.h`: FTZ|DAZ around port calls.
+`traversal.h` is the port/host interface; `standin.cpp` is a stand-in rope integrator (not MSM2 code) until the
+ported hero states exist.
 
 ## Control channel
 
@@ -76,3 +105,10 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 | `ik part x y z`, `ik 0` | SET_IK_TARGET every frame (1 head, 3 left arm, 4 right arm) |
 | `native NAME ret args...` | any native by NativeDB name; ret `v i x b f s v3`; args `i: u: f: b: s: o:N l:` |
 | `reload` | hot-reload the core DLL; `0 evt started` follows |
+| `swing [0\|1]` | arm/disarm the RT mode switch; host status (`active traversal state line anchor rt ... volumes vehicles`) |
+| `swing_enter [vx vy vz]`, `swing_drop e ox oy oz` | enter traversal now (optionally with a seed velocity / at an offset of entity e with its velocity) |
+| `pad off`, `pad rt= lt= lx= ly= rx= ry= buttons=A,B,..` | inject pad values through `SET_CONTROL_VALUE_NEXT_FRAME` every frame |
+| `padread` | the pad as the host reads it |
+| `hostray x1 y1 z1 x2 y2 z2`, `gather x y z r` | the host World's ray (shape test + vehicle boxes) and volume gather |
+| `portcheck` | msm2port self-test with game MXCSR and GTA's; compare with `gta/plugin/tools/selftest.sh` |
+| `relpos e`, `road x y z`, `peds r` | player in e's frame + velocities; closest road node; peds within r |
