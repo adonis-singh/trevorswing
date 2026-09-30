@@ -17,8 +17,9 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   `testset.new` sessions and dev/attach-1 (entry 21:00).
 - Open: the collider hooks in attach.spec (committed f85b892) are newer than the test-set run in progress,
   so no test-set session has them yet and `attach_rec` fails with "no collider hooks". The recorded
-  collider stage needs one test-set re-record (`harness/record_testset.py`) after the current one swaps.
-  dev/attach-2 (low_swings pad, frame+state+attach specs) is being recorded to check that stage first.
+  collider stage needs one test-set re-record (`harness/record_testset.py`) after the current one swaps;
+  port-attach queued it (log `data/scratch/port-attach/testset-rerecord.log`). The recorded collider
+  stage already passes on dev/attach-2 (0 mismatches, entry 21:10).
 - Not recordable at non-VEX sites: the mover velocity and TimeInState behind the stuck timer; the recorded
   update stage derives them from the recorded outcome, and the oracle covers the condition fully.
 - Lock: port-attach holds `data/locks/msm2` only while recording; released after each session.
