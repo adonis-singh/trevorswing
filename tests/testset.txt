@@ -1,12 +1,21 @@
 # Recording sessions (directories under data/recordings/) that every differential test runs on.
 # A system is verified only when its test passes on every session listed here.
 # Written by harness/record_testset.py; sessions are defined in harness/testset/*.json.
+testset/abilities_ground
 testset/corners_turns
+testset/fall_rt100
+testset/fall_rt130
+testset/fall_rt170
 testset/falls_landings
 testset/high_swings
 testset/hitches
 testset/low_swings
 testset/peter_zip_wings
 testset/point_launch
+testset/swing_dive
+testset/swing_hang
 testset/swing_jump_chain
+testset/swing_walls
 testset/web_zip
+testset/zip_fan
+testset/zip_wall
