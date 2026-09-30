@@ -163,3 +163,40 @@
   built directly: `clang++ -std=c++20 -O2 -ffp-contract=off -mavx2 -mno-fma -Itests/common
   tests/common/recording.cpp tests/smoke/smoke_dt.cpp`. On the old test set list (swing_from_midtown_save):
   1236 checks, 0 mismatches.
+
+## 2026-09-30 19:20-19:50 — Lock ownership, video capture, call counts, committed-spec union
+
+- Lock incidents: `msm2.py stop` and `unlock` did not check ownership. port-zip and port-swing chained
+  `lock X; ...; stop; unlock` with `;`, so a failed `lock` still stopped the running game and released
+  its holder's lock (my `record_testset.py --dev high_swings`, gamescope 260532, and port-camera's). My
+  cleanup then stopped port-attach's game the same way. Fixes (0ad913a, and two follow-ups): `start`
+  writes our gamescope PID (the tmux pane PID, which execs into gamescope) to `data/locks/msm2/gamescope`;
+  `stop` and `unlock` require `MSM2_OWNER` to hold the lock, `stop` kills only that PID and refuses if the
+  tmux session runs another gamescope; `unlock` refuses while our game is running. Checked:
+  `MSM2_OWNER=nobody msm2.py stop` -> "msm2 lock is held by port-swing, not nobody".
+  A first version of the PID file read `comm` right after `tmux new-session` and failed ("pane pid is
+  tmux: server"), leaving my game running after the lock was released; I stopped it by PID (296317).
+- Video capture: gamescope 3.16 publishes its output as a PipeWire `Video/Source` node named `gamescope`
+  owned by the gamescope PID (`pw-dump`: client `application.process.id`). `harness/capture.py` records it
+  with GStreamer: `pipewiresrc target-object=<serial> do-timestamp=true ! video/x-raw,format=BGRx !
+  videoconvert ! videoscale ! 1280x720 NV12 ! nvh264enc bitrate=6000 ! matroskamux`, remuxed to mp4.
+  Must force BGRx (NV12 straight from gamescope arrives as all-green frames) and keep `do-timestamp`
+  (without it the mp4 had 1 frame). vkcube: 60.1 fps, interval median 16.66 ms, 601 frames in 10 s.
+- Frame mapping: capture.py logs CLOCK_MONOTONIC arrival time per video frame; the hook's new `qpc`
+  command is sampled before and after the recording (min round trip ~20 us). Wine QPC = monotonic with a
+  ~575 ms offset and ~15 ppm rate difference (574.41 vs 575.26 ms over 58 s), so video.py interpolates.
+- `session.json` now has `hooks` (per hook: `calls` during the recording from the new `calls` ctl
+  command, `records_pre/post`, `bytes`, `unreadable` dumps by label) and `uncalled_hooks`. A hook that
+  cannot be installed makes the DLL exit the game; `record` now fails with the hook log's FATAL line and
+  asserts that `load` installed as many hooks as the merged spec has.
+- `record_testset.py` merges the spec files committed at HEAD (git blobs, not the working tree) once per
+  run into `union.spec`; `--check` exits 1 when the committed specs differ from the current test set's
+  `summary.json`. Hooks never called anywhere in the set and dumps never readable are listed in
+  `summary.json` "problems" (warnings, not failures: zip_cfg_340/390/3e0 and sph_hunt had 0 calls in a
+  full swing session).
+- Size: with every committed spec (attach, camera, swing-physics, zip, state, swing, frame) a session is
+  ~165 KB/frame, e.g. dev/high_swings 3481 frames 580 MB. Largest: sph_query 49 KB/frame, sph_gather 42,
+  sph_generate 14, cam_update 11 (dev/port-swing-miles1). zstd -3 compresses it 24x (780 -> 33 MB) but
+  would change the reader every test uses; exact-repeat elision would only save a third. Kept raw.
+- Makefile `install` now copies to `version.dll.new` and renames, so it never rewrites a DLL mapped by a
+  running game.
