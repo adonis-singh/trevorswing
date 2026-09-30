@@ -168,6 +168,7 @@ struct RecordedEnv final : FallProcEnv {
     if (!k) return 0;
     arg(k, R(k).r8 & 0xffffffff, hash, "hash");
     arg(k, st::load<uint32_t>(k->pre_dump("stk"), 0), U(t), "time");
+    graphEffect(k);
     return st::load<uint32_t>(k->post_dump("out"));
   }
   float AnimLocalTime() override {
