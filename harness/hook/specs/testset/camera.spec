@@ -15,6 +15,21 @@ hook swingcam f74650
   post blk [@rcx+0x30] 0x34
 # Game clocks read by StateValue setters (f64 at img+0xc10e6e0 and img+0xc10e6f8).
   pre  time img+0xc10e6e0 0x20
+# 0xf74650 after the hero state class checks: r14 swing, [rbp+0x30] wingsuit glide, rbx fall, r15 jump,
+# r13 wall-run idle, r12 corner hook, rsi 0xb24c040 state (0 when absent); fall +0x3a8 dive flag; hero flags.
+hook swingcam_states f74830
+  pre  regs
+  pre  wsg rbp+0x30 8
+  pre  fall rbx+0x3a8 1
+  pre  hflags [rsp+0x70]+0x7d0 4
+# 0xf74650: velocity object vf 0x80 result (before the vel_ovr override).
+hook swingcam_vel f7498a
+  pre  vel rax 12
+# 0xf74650: rax = handle m+0x120 resolved; xmm0 = HeroCameraManager 0x105d280.
+hook swingcam_h120 f74e33
+  pre  regs
+hook swingcam_camq f74e6f
+  pre  regs
 # Sub-updates, each (m, float dt /*xmm1*/, bool active /*r8b*/, cfg /*r9*/) unless noted.
 # BaseOffset(m, cfg /*rdx*/).
 hook swingcam_base f77810
