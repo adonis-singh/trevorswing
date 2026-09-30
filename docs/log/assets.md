@@ -114,3 +114,13 @@ Python venv: `data/venv` (lz4, numpy, matplotlib, pygltflib). Community tools cl
 - `assets/RELEVANT_ASSETS.md`: reproduce commands, traversal configs by system with the core swing tuning
   values, hero skeleton models, animsets and exported clip categories with counts, config alias ->
   driver class -> clip mapping, root motion, level markup summary (details in `assets/ATTACH_DATA.md`).
+
+### Zone actor placement search (2026-09-30)
+- Not solved. Findings, now in `assets/ATTACH_DATA.md`:
+  - Zone loader `FUN_142e2cc10` (decompiled with `assets/decomp.sh 2e2cc10`).
+  - `0x78684035` is the actor type table (size/12 entries: u64 ids then u32 name offsets; tile_i22 has
+    96 types, `vol_swingcornermarkup` is index 52).
+  - `0x06ABCAB2` walks exactly as 9,654 render records (models, lights, decals, and class 2/5 records).
+  - The inner asset kind enum names were resolved from the exe (kSwingVolumes, kLedgePaths,
+    kWallCrawlBlockerVolumes, ...).
+  - No section of the ground zone holds actor world transforms in plain float form.

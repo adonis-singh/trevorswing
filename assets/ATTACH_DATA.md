@@ -104,10 +104,35 @@ These are ordinary zone actors (not baked). Actor assets and the zones that use 
 | SwingPushVolume (`Hero::SwingPushVolume`) | no actor asset found | |
 
 The actor assets carry only the component class plus overrides (`vol_swinghintvolume_dynamic` sets
-`DynamicMotion: true`); a zone's serialized section `0x81999057` holds per-instance overrides (tile_i22:
-109 objects, none on swing actors). Instance transforms are in zone tables that are not decoded yet: `DE61C274` is
-153 local 4x4 offsets (mostly identity), `06ABCAB2` starts with 160-byte static model instances
-followed by decals, and `70682CB8`/`50EDC53D`/`5E54ACCF` index into those.
+`DynamicMotion: true`). Where the instances are placed is not decoded yet. What is known about the ground
+zone (tile_i22), from the zone loader `FUN_142e2cc10`, which looks up every section listed here:
+
+- `0x78684035` is the actor type table. It has `size / 12` entries: n u64 actor asset ids, then n u32
+  path-string offsets. tile_i22 has 96 types, all resolved by name, and `vol_swingcornermarkup` is
+  index 52. The loader requests each one as an asset (`FUN_1428a7690`). It is a list of types, not
+  instances.
+- `0x06ABCAB2` is a sequence of render records with a common 128-byte header. The header holds a world 4x4
+  (row-vector) at +0, a type code at +92 whose top byte is the class, half extents at +112, and the record
+  size at +124 (low 24 bits; bit 31 is a flag). tile_i22 walks exactly: 9,654 records.
+  - Class 0: model instances (320/352 bytes, 7,755 records, indexed by `0x6987F172`).
+  - Class 1: lights (256 bytes, 886, indexed by `0x97FF6EB5`).
+  - Class 2: 184/264-byte records (indexed by `0xBDAB2B0D` and others).
+  - Class 3: decals (704 bytes, with material path; indexed by `0xBCF43558` and `0x91DE11D9`).
+  - Class 5: 160-byte records (85, indexed by `0x927C4EC3`).
+- `0xDE61C274` holds 153 local 4x4 matrices (mostly identity).
+- `0x81999057` is a list of serialized component-override objects (for example door interaction
+  anims), with no transforms.
+- `0x0CF58A6E`, `0x5E54ACCF` and `0xD86A7934` are link tables of 64-bit ids.
+- No other section of the ground zone contains world-space matrices or position triplets. The actor
+  instance transforms are therefore stored somewhere else, possibly as compressed transforms or in a
+  streamed per-zone entity asset.
+- Leads for RE: the zone loader cluster at RVA 0x2e29000..0x2e35000 (`FUN_142e2cc10` and the functions
+  that use `0xD86A7934` at 0x2e32293 and `0x5E54ACCF` at 0x2e32343).
+
+Inner asset kinds are CRC32 of enum names in the exe: `0xBDC5D54A` kSwingVolumes, `0x4F904192`
+kLedgePaths, `0xDC36C889` kPedestrians, `0x25E7B810` kBreakables, `0x597ACFF3` kItemSpawner,
+`0xDDCBC64D` kWallCrawlBlockerVolumes, `0xC09E4703` kSimpleEnterVolumes, `0x15BFF165` kSoundEmitter
+(also kFlocks and kParkingSpaces). Swing volumes and ledge paths are the only baked traversal markup.
 
 LedgePaths (inner asset `0x4F904192`, DAT1 type `0xD8CC8FD1`; tile_i22 has 501 paths, 269,680 bytes):
 variable-size entries starting with a world 4x4, a u64 id, a u32 count and a second copy of the matrix,
