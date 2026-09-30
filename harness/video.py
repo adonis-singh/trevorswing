@@ -12,9 +12,9 @@ Files in the session directory:
                      when the video frame is outside the recording)
 session.json "video": {"clock_sync": [...], "latency_ms": ..., "frames": n, "fps": ...}
 
-Clock: Wine's QueryPerformanceCounter is CLOCK_MONOTONIC in 100 ns units plus a constant offset. The
-offset is measured before and after the recording with the hook's `qpc` command (sample with the
-smallest round trip). A game frame's image reaches the capture LATENCY_MS after its FRAME record (the
+Clock: Wine's QueryPerformanceCounter counts 100 ns units with an offset (~575 ms) from CLOCK_MONOTONIC
+and a small rate difference (~15 ppm). Both are measured before and after the recording with the hook's
+`qpc` command (sample with the smallest round trip) and interpolated linearly. A game frame's image reaches the capture LATENCY_MS after its FRAME record (the
 XInputGetState poll at the start of the frame); `calibrate` measures it.
 """
 import csv
