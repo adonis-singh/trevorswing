@@ -104,6 +104,14 @@ inline sd sqrt_sd(sd a) {
   return r;
 }
 
+// Float with the given bit pattern (constants are written as the bits the binary loads; signalling NaNs
+// are kept).
+constexpr float FloatFromBits(uint32_t b) { return __builtin_bit_cast(float, b); }
+// One vsqrtss (0x13a65ca).
+inline sf SqrtSS(sf a) { return sqrt_ss(a); }
+// vxorps with the sign mask 0x80000000 (0x3113c5d); never folded into a neighbouring add/sub.
+inline sf FlipSign(sf a) { return -a; }
+
 // Component-wise ops, strict.
 inline Vec3 operator+(Vec3 a, Vec3 b) {
   return {float(sf(a.x) + b.x), float(sf(a.y) + b.y), float(sf(a.z) + b.z)};
@@ -158,6 +166,36 @@ Vec3 SetLen(const Vec3& v, float L);
 Vec3 Proj(const Vec3& v, const Vec3& d);
 // 0x3128bc0: index of the smallest |component| (0 x, 1 y, 2 z) with the original's tie/NaN behaviour.
 int SmallestAxis(const Vec3& v);
+
+// ---- inline length / normalize idioms -------------------------------------------------------------
+// Robust forms inlined by MSVC: scale by 1/m, m the largest |component|, then sqrt. Named after the
+// vmaxss chain that computes m: _MaxYZX is m = vmaxss(vmaxss(|y|,|z|),|x|), _MaxZ0X is
+// vmaxss(vmaxss(|z|,0),|x|) (the inlined Vec3 form with y = 0). The existing functions are the other
+// orders: Len = Len_MaxZYX, Len2 = LenXZ_MaxXZ, Norm = Norm_MaxZYX.
+// A different max order changes results when a component is NaN. For the 2D forms nothing else can
+// change the bits; for the 3D forms the sum order and the k*v operand order also do (two NaN components),
+// and are the ones given. Each helper is checked against the instructions of the site listed
+// (tests/math/oracle.cpp, idiom_*). Lengths return 0 < m ? r : 0; normalizes return the input
+// unchanged when !(m > 0).
+struct XZ {
+  sf x, z;
+};
+// 0x13332f9 (Swing_SteerToTangent): sqrt(((s*y)^2 + (x*s)^2) + (z*s)^2)*m, s = 1/m.
+sf Len_MaxYZX(const Vec3& v);
+// 0x133142e (Swing_LookAhead): divides instead of scaling: sqrt(((y/m)^2 + (x/m)^2) + (z/m)^2)*m.
+sf LenDiv_MaxYZX(const Vec3& v);
+// 0x1334edb (Swing physics): k = 1/sqrt(((s*y)^2 + (s*x)^2) + (s*z)^2); (k*(s*x), k*(s*y), k*(s*z)).
+Vec3 Norm_MaxYZX(const Vec3& v);
+// 0x13a6adb (point launch): sqrt((s*z)^2 + (s*x)^2)*m.
+sf LenXZ_MaxZX(sf x, sf z);
+// 0x13a6591 (point launch): sqrt((s*z)^2 + (s*x)^2)*m with m = vmaxss(vmaxss(|z|,0),|x|).
+sf LenXZ_MaxZ0X(sf x, sf z);
+// 0x13a920c (point launch), same as Len2: sqrt((s*z)^2 + (s*x)^2)*m with m = vmaxss(|x|,|z|).
+sf LenXZ_MaxXZ(sf x, sf z);
+// 0x311d552 (BasisFromDirection): k = 1/sqrt((s*z)^2 + (s*x)^2); (k*(s*x), k*(s*z)).
+XZ NormXZ_MaxZX(sf x, sf z);
+// 0x1331681 (Swing_LookAhead): the (x,0,z) normalize, same formula with m = vmaxss(vmaxss(|z|,0),|x|).
+XZ NormXZ_MaxZ0X(sf x, sf z);
 
 // ---- scalar helpers -------------------------------------------------------------------------------
 // 0x424bc0 LinearStep(x, a, b): |b-a| > 1e-4 ? Sat((x-a)/(b-a)) : (x < a ? 0 : (a < x ? 1 : 0.5)).

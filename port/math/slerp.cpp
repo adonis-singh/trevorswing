@@ -68,14 +68,9 @@ Basis basis_core(const Vec3& d_, const V3s& w) {
   sf c = (b1.x * w.x + b1.y * w.y) + b1.z * w.z;
   sf s = (b2.y * w.y + w.x * b2.x) + b2.z * w.z;
   if (c * c + s * s > 0.0f) {
-    sf m = fmax_sse(fabs_bits(s), fabs_bits(c));
-    if (m > 0.0f) {
-      sf inv = sf(1.0f) / m;
-      sf s1 = inv * s, c1 = inv * c;
-      sf k = sf(1.0f) / sqrt_ss(s1 * s1 + c1 * c1);
-      c = k * c1;
-      s = k * s1;
-    }
+    XZ n = NormXZ_MaxZX(c, s);
+    c = n.x;
+    s = n.z;
   } else {
     c = 1.0f;
     s = 0.0f;

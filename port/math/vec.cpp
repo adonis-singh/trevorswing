@@ -20,13 +20,7 @@ float Len(const Vec3& v) {
   return float(sf(0.0f) < m ? r : sf(0.0f));
 }
 
-float Len2(const Vec3& v) {
-  sf m = fmax_sse(fabs_bits(sf(v.x)), fabs_bits(sf(v.z)));
-  sf s = sf(1.0f) / m;
-  sf z = s * v.z, x = s * v.x;
-  sf r = sqrt_ss(z * z + x * x) * m;
-  return float(sf(0.0f) < m ? r : sf(0.0f));
-}
+float Len2(const Vec3& v) { return float(LenXZ_MaxXZ(v.x, v.z)); }
 
 float Dist(const Vec3& a, const Vec3& b) { return Len(a - b); }
 

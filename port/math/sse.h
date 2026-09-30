@@ -8,7 +8,7 @@
 
 namespace msm2::detail {
 
-inline float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
+constexpr float F(uint32_t bits) { return FloatFromBits(bits); }
 inline double D(uint64_t bits) { return __builtin_bit_cast(double, bits); }
 
 // Float versions (used by other ports; plain float arithmetic around them is not NaN-exact).

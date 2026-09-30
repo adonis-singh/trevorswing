@@ -4,7 +4,7 @@
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   message(FATAL_ERROR "tests/math: configure with -DCMAKE_CXX_COMPILER=clang++ (docs/AGENT_BRIEF.md)")
 endif()
-add_executable(math_oracle oracle.cpp pe.cpp)
+add_executable(math_oracle oracle.cpp pe.cpp site.cpp)
 target_link_libraries(math_oracle PRIVATE msm2port pthread)
 add_test(NAME math_oracle COMMAND math_oracle)
 

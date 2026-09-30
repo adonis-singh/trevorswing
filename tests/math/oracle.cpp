@@ -22,6 +22,7 @@
 
 #include "msm2/math.h"
 #include "pe.h"
+#include "site.h"
 
 using namespace msm2;
 
@@ -323,6 +324,11 @@ T fn(uint64_t rva) {
 template <class T>
 T crt(const char* name) {
   return (T)g_ucrt.export_va(name);
+}
+
+constexpr uint32_t ABS_MASK = 0x7fffffff, SIGN_MASK = 0x80000000;
+void fill(site::Ctx& c, int reg, uint32_t bits) {
+  for (float& l : c.xmm[reg]) l = FloatFromBits(bits);
 }
 
 // ---- tests ----------------------------------------------------------------------------------------
@@ -916,6 +922,163 @@ std::vector<Test> tests() {
       Mat4 a, b = InverseRigid(m);
       o(&a, &m);
       if (!same(a, b)) rep("m=" + hx(m) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+
+  // Inline idioms: the site's own instructions run in place (site.h) with the inputs in the registers or
+  // memory slots the site reads; register constants the site expects (abs mask, 1, 0) are set as the
+  // enclosing function sets them.
+  t.push_back({"idiom_FloatFromBits", [] {
+    sweep_f32("idiom_FloatFromBits", [&](float x, auto& rep) {
+      float b = FloatFromBits(B(x));
+      if (B(b) != B(x)) rep("bits " + hx(x) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_SqrtSS", [] {
+    site::Patch p(RVA(0x13a65ce));
+    sweep_f32("idiom_SqrtSS", [&](float x, auto& rep) {
+      site::Ctx c = site::fresh(), o;
+      c.xmm[1][0] = x;
+      site::run(RVA(0x13a65ca), c, o);
+      float b = float(SqrtSS(x));
+      if (!same(o.xmm[2][0], b)) rep("x=" + hx(x) + " orig " + hx(o.xmm[2][0]) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_FlipSign", [] {
+    site::Patch p(RVA(0x3113c65));
+    sweep_f32("idiom_FlipSign", [&](float x, auto& rep) {
+      site::Ctx c = site::fresh(), o;
+      c.xmm[3][0] = x;
+      site::run(RVA(0x3113c5d), c, o);
+      float b = float(FlipSign(x));
+      if (!same(o.xmm[2][0], b)) rep("x=" + hx(x) + " orig " + hx(o.xmm[2][0]) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_Len_MaxYZX", [] {
+    site::Patch p(RVA(0x1333371));
+    sweep("idiom_Len_MaxYZX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      c.xmm[1][0] = v.y, c.xmm[7][0] = v.x, c.xmm[8][0] = v.z;
+      c.gpr[site::RAX] = (uint64_t)site::scratch(8);  // vmovaps [rax-0x78], [rax-0x88]: rax = 8 mod 16
+      site::run(RVA(0x13332f9), c, o);
+      float b = float(Len_MaxYZX(v));
+      if (!same(o.xmm[1][0], b)) rep("v=" + hx(v) + " orig " + hx(o.xmm[1][0]) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_LenDiv_MaxYZX", [] {
+    site::Patch p(RVA(0x1331489));
+    sweep("idiom_LenDiv_MaxYZX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      fill(c, 3, ABS_MASK);
+      c.xmm[4][0] = v.y, c.xmm[11][0] = v.z, c.xmm[13][0] = v.x;
+      site::run(RVA(0x133142e), c, o);
+      float b = float(LenDiv_MaxYZX(v));
+      if (!same(o.xmm[0][0], b)) rep("v=" + hx(v) + " orig " + hx(o.xmm[0][0]) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_Norm_MaxYZX", [] {
+    site::Patch p(RVA(0x1334f37));
+    sweep("idiom_Norm_MaxYZX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      c.xmm[6][0] = v.x, c.xmm[7][0] = v.z;
+      std::memcpy(site::scratch(-0x24), &v.y, 4);
+      fill(c, 10, ABS_MASK);
+      c.xmm[11][0] = 1.0f;
+      site::run(RVA(0x1334edb), c, o);
+      Vec3 a = {o.xmm[6][0], o.xmm[8][0], o.xmm[7][0]}, b = Norm_MaxYZX(v);
+      if (!same(a, b)) rep("v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_Len_MaxZYX", [] {
+    site::Patch p(RVA(0x13a083a));
+    sweep("idiom_Len_MaxZYX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      fill(c, 3, ABS_MASK);
+      c.xmm[4][0] = v.z, c.xmm[5][0] = v.y, c.xmm[6][0] = v.x;
+      site::run(RVA(0x13a07e3), c, o);
+      float b = Len(v);
+      if (!same(o.xmm[2][0], b)) rep("v=" + hx(v) + " orig " + hx(o.xmm[2][0]) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_LenXZ_MaxZX", [] {
+    site::Patch p(RVA(0x13a6b14));
+    sweep("idiom_LenXZ_MaxZX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      c.xmm[6][0] = v.z, c.xmm[7][0] = v.x;
+      fill(c, 13, ABS_MASK);
+      c.xmm[12][0] = 1.0f;
+      site::run(RVA(0x13a6adb), c, o);
+      float b = float(LenXZ_MaxZX(v.x, v.z));
+      if (!same(o.xmm[0][0], b)) rep("v=" + hx(v) + " orig " + hx(o.xmm[0][0]) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_LenXZ_MaxZ0X", [] {
+    site::Patch p(RVA(0x13a65dd));
+    sweep("idiom_LenXZ_MaxZ0X", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      std::memcpy(site::scratch(0x2f4), &v.x, 4);
+      std::memcpy(site::scratch(0x2fc), &v.z, 4);
+      c.xmm[12][0] = 1.0f;
+      fill(c, 13, ABS_MASK);
+      site::run(RVA(0x13a6589), c, o);
+      float b = float(LenXZ_MaxZ0X(v.x, v.z));
+      if (!same(o.xmm[9][0], b)) rep("v=" + hx(v) + " orig " + hx(o.xmm[9][0]) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"idiom_LenXZ_MaxXZ", [] {
+    site::Patch p(RVA(0x13a925f));
+    sweep("idiom_LenXZ_MaxXZ", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      std::memcpy(site::scratch(0x100), &v, 12);
+      c.gpr[site::RBX] = (uint64_t)site::scratch(0x100);
+      c.xmm[9][0] = 1.0f;
+      site::run(RVA(0x13a920c), c, o);
+      float b = float(LenXZ_MaxXZ(v.x, v.z)), l2 = Len2(v);
+      if (!same(o.xmm[1][0], b) || !same(b, l2))
+        rep("v=" + hx(v) + " orig " + hx(o.xmm[1][0]) + " port " + hx(b) + " Len2 " + hx(l2));
+    });
+  }});
+  t.push_back({"idiom_NormXZ_MaxZX", [] {
+    site::Patch p(RVA(0x311d5c7));
+    sweep("idiom_NormXZ_MaxZX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      c.xmm[5][0] = v.z, c.xmm[4][0] = v.x;
+      c.xmm[6][0] = 1.0f;
+      fill(c, 7, ABS_MASK);
+      site::run(RVA(0x311d552), c, o);
+      float ax, az;
+      std::memcpy(&ax, site::scratch(0xf0), 4);
+      std::memcpy(&az, site::scratch(0xf4), 4);
+      XZ b = NormXZ_MaxZX(v.x, v.z);
+      if (!same(ax, float(b.x)) | !same(az, float(b.z)))
+        rep("v=" + hx(v) + " orig " + hx(ax) + "," + hx(az) + " port " + hx(float(b.x)) + "," + hx(float(b.z)));
+    });
+  }});
+  t.push_back({"idiom_NormXZ_MaxZ0X", [] {
+    site::Patch p(RVA(0x13316cb));
+    sweep("idiom_NormXZ_MaxZ0X", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      // The site's z is -(xmm13) (vxorps with the sign mask in xmm6) and |x| was stored to [rbp+0x48].
+      c.xmm[13][0] = float(FlipSign(v.z));
+      fill(c, 6, SIGN_MASK);
+      float ax = fabs_bits(v.x);
+      std::memcpy(site::scratch(0x48), &ax, 4);
+      c.xmm[11][0] = v.x;
+      c.xmm[10][0] = 1.0f;
+      site::run(RVA(0x1331681), c, o);
+      XZ b = NormXZ_MaxZ0X(v.x, v.z);
+      if (!same(o.xmm[11][0], float(b.x)) | !same(o.xmm[2][0], float(b.z)))
+        rep("v=" + hx(v) + " orig " + hx(o.xmm[11][0]) + "," + hx(o.xmm[2][0]) + " port " + hx(float(b.x)) + "," +
+            hx(float(b.z)));
     });
   }});
   return t;
