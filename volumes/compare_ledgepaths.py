@@ -6,7 +6,7 @@ sky, height above the tile street) on the GTA collision in MSM2 axes, and the sa
 the GTA 1 m heightmap (edge cell: a 4-neighbour >= 6 m lower and >= 6 m above the tile street; covered when a path
 point lies within 1.5 m in XZ and 2 m in height). GTA tiles are the compare_stats.py 128 m grid; "urban" tiles have
 more than 20% of their area over 6 m above the street. Kinds compared: MSM2 PerchType 3 roof edges / beams vs LS
-roof_edge, MSM2 PerchType 4 point perches vs LS pole_perch.
+roof_edge, MSM2 PerchType 4 point perches vs LS pole_perch, MSM2 PerchType 1 street-light perches vs LS light_perch.
 
 Writes volumes/compare_ledgepaths.md and data/gta/ledgepaths/compare_ledgepaths.json.
 Usage: python volumes/compare_ledgepaths.py
@@ -30,7 +30,7 @@ TILE = 128.0
 URBAN = 0.2
 EDGE_DROP = 6.0
 LS = gc.REPO / "data" / "gta" / "ledgepaths"
-PAIRS = (("beam3", "roof_edge"), ("perch4", "pole_perch"))
+PAIRS = (("beam3", "roof_edge"), ("perch4", "pole_perch"), ("perch1", "light_perch"))
 
 
 def q(a, ps=(10, 25, 50, 75, 90)):
@@ -115,7 +115,7 @@ def gta_side():
             inside = (gx >= tx) & (gx < tx + TILE) & (gy >= ty) & (gy < ty + TILE)
             near = (gx >= tx - 10) & (gx < tx + TILE + 10) & (gy >= ty - 10) & (gy < ty + TILE + 10)
             row = {"street": street, "edge_cells": int(edge.sum()), "in": inside}
-            for k in ("roof_edge", "pole_perch"):
+            for k in ("roof_edge", "pole_perch", "light_perch"):
                 sel = np.nonzero(near & (lab == k))[0]
                 if len(sel) and len(E):
                     pts = np.concatenate([_densify(P[st[i]:st[i] + npts[i]], loop[i]) for i in sel])

@@ -9,8 +9,12 @@ Kinds (label: MSM2 header values, copied from the dominant baked combination of 
               snapped onto the edge it marks with the probe that measured MSM2's placement (snap_segments): the path
               lies where that probe reads MSM2's median (edge 0.1 m outside, on the surface just inside); segments
               without an edge under them are dropped and cut their chain.
+  light_perch PerchType 1, InteractType 0, flags 0x140048, flags2 0x40: a 2-point path of LIGHT_LEN on the top of
+              every street-light / signal prop, like MSM2's perches on its (breakable, dynamic) street lights, whose
+              link id names the light actor; GTA props have no MSM2 actor, so link = 0.
   pole_perch  PerchType 4, InteractType 0, flags 0x410004c, flags2 0x40: a 2-point path of PERCH_LEN on the top of
-              every candidate pole (street lights, signals, flag / CCTV poles), like MSM2's perches on lamp posts.
+              every other candidate pole (vertical collision primitives, flag / CCTV poles), like MSM2's point
+              perches on HVAC chimneys, skylights and park lamps.
 Roof corners get no record of their own: in MSM2 they are vertices of the roof-edge paths (docs/re/abilities/
 swing-corner.md: corner swings need no markup); the stats report how many candidate corners are path vertices.
 All curves are linear (curve type 2), identity rotation, translation = first point, up = +Y.
@@ -37,6 +41,7 @@ Outputs (data/gta/ledgepaths/):
 Usage: python volumes/gen_ledgepaths.py            (generate + validate)
 """
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -54,9 +59,12 @@ from msm2lib.core import crc64_path  # noqa: E402
 
 F = REPO / "data" / "gta" / "features"
 OUT = REPO / "data" / "gta" / "ledgepaths"
-LABELS = ["roof_edge", "pole_perch"]
+LABELS = ["roof_edge", "pole_perch", "light_perch"]
 KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
-        "pole_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0)}
+        "pole_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0),
+        "light_perch": dict(flags=0x140048, flags2=0x40, perch=1, material=0)}
+LIGHT_RX = re.compile(r"streetlight|traffic|oldlight|_light_", re.I)
+LIGHT_LEN = 0.44     # MSM2 PerchType-1 path length (all 0.44 m)
 EDGE_SAMPLE = 0.1    # m: MSM2's first sample past the edge lies 0.1 m outside the path (midtown_ledge_inset.json p50)
 DY = 0.0             # m above the surface 0.3 m inside the edge (midtown_ledge_inset.json p50 0.0)
 PROBE_AT = (0.25, 0.5, 0.75)
@@ -237,9 +245,11 @@ def build(c, sc):
     shift, _, ok = snap
     snap_info = {"segments": int(len(ok)), "segments_without_edge_dropped": int((~ok).sum()),
                  "shift_m_p10_50_90": np.percentile(shift[ok], [10, 50, 90]).round(2).tolist()}
-    for top in c["pole_top"].astype(np.float64):
-        P = np.array([top + [-PERCH_LEN / 2, 0, DY], top + [PERCH_LEN / 2, 0, DY]])
-        paths.append({"label": "pole_perch", "gta": P, "looping": False, "drop": float("nan")})
+    for top, name in zip(c["pole_top"].astype(np.float64), c["pole_names"][c["pole_name"]]):
+        label = "light_perch" if LIGHT_RX.search(str(name)) else "pole_perch"
+        half = (LIGHT_LEN if label == "light_perch" else PERCH_LEN) / 2
+        P = np.array([top + [-half, 0, DY], top + [half, 0, DY]])
+        paths.append({"label": label, "gta": P, "looping": False, "drop": float("nan")})
     for i, p in enumerate(paths):
         p["msm2"] = to_msm2(p["gta"])
         p["actor_id"] = crc64_path(f"trevorswing/ls/ledgepath/{p['label']}/{i}")
@@ -349,7 +359,7 @@ def main():
                         points_msm2=np.concatenate([p["msm2"] for p in paths]).astype(np.float32))
     verts = np.concatenate([p["gta"] for p in paths if p["label"] == "roof_edge"])
     from scipy.spatial import cKDTree
-    d, _ = cKDTree(verts).query(c["corner_p"].astype(np.float64))
+    d, _ = cKDTree(verts[:, :2]).query(c["corner_p"][:, :2].astype(np.float64))
     stats = {"paths": len(paths), "dat1_bytes": len(dat1), "snap": snap_info, "tslp": info}
     for name in LABELS:
         m = lab == LABELS.index(name)
@@ -358,7 +368,7 @@ def main():
                        "length_m_p25_50_75_95": np.percentile(L, [25, 50, 75, 95]).round(2).tolist(),
                        "npts_p50_90_99_max": np.percentile(npts[m], [50, 90, 99, 100]).tolist(),
                        "looping_frac": round(float(np.mean([p["looping"] for p, k in zip(paths, m) if k])), 3)}
-    stats["corners_on_roof_edge_vertices"] = f"{int((d <= CORNER_ON_PATH).sum())} of {len(d)} within {CORNER_ON_PATH} m"
+    stats["corners_on_roof_edge_vertices"] = f"{int((d <= CORNER_ON_PATH).sum())} of {len(d)} within {CORNER_ON_PATH} m (XY)"
     (OUT / "gta_ledgepaths_stats.json").write_text(json.dumps(stats, indent=1))
     print(json.dumps(stats, indent=1))
 

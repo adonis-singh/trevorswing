@@ -10,7 +10,7 @@ namespace tslp {
 
 inline constexpr char kMagic[8] = {'T', 'S', 'L', 'P', 0, 0, 0, 1};
 
-enum Label : uint8_t { kRoofEdge = 0, kPolePerch = 1 };
+enum Label : uint8_t { kRoofEdge = 0, kPolePerch = 1, kLightPerch = 2 };
 
 // LedgePath component +0x78 bits used by the generated paths (full list in MSM2_LEDGEPATHS.md).
 enum Flags : uint64_t {
@@ -46,7 +46,7 @@ struct Path {
     uint32_t first_point, point_count;
     uint16_t material;          // component +0x82
     uint8_t flags2;             // component +0x86 (the loader ORs in 0x80)
-    uint8_t perch_type;         // component +0x87: 3 roof edge / beam, 4 point perch
+    uint8_t perch_type;         // component +0x87: 3 roof edge / beam, 4 point perch, 1 street-light perch
     uint8_t looping;
     uint8_t label;              // Label
     uint16_t pad0;
