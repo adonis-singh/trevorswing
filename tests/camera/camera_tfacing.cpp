@@ -104,7 +104,10 @@ int main(int argc, char** argv) {
       check_result(cs, got, c);
     }
     chk.report();
-    cs.report();
+    if (cs.checked)
+      cs.report();
+    else
+      std::printf("tsettle: no calls in this session\n");
     for (auto [tot, one] : {std::pair{&total, &chk}, {&total_s, &cs}}) {
       tot->checked += one->checked;
       tot->failed += one->failed;
