@@ -157,3 +157,15 @@
   hitches 421264 / 426868 (932), low_swings 357080 / 361821 (790).
 - swing_motion_oracle, swing_motion_shadow, swing_motion_variants, swing_physics_oracle also 0 mismatches on
   all 9 (e.g. corners_turns 663146, 1323488, 10054670, 633704 checks).
+
+## 2026-10-01 00:50 — testset.new sessions 10-12, dive pad route
+
+- peter_zip_wings, point_launch, swing_dive: all six tests 0 mismatches. swing_physics / swing_motion /
+  swing_motion_oracle / swing_physics_oracle / swing_motion_shadow / swing_motion_variants checks:
+  peter_zip_wings 296964 / 300917 / 310761 / 296964 / 620208 / 4836890; point_launch 77744 / 78778 / 81356 /
+  77744 / 162368 / 1266287; swing_dive 169048 / 171296 / 176902 / 169048 / 353056 / 2753420.
+- swing_dive state check failed ("the hero ended up in the water", shot 015_f3326): the straight route east
+  from the Midtown roof reaches the East River by the fourth cycle. It still covered loop-de-loop active on
+  entry (33 frames, facing mode 4) but not mode 2 / loop completion (dive1 has those). The pad now turns the
+  camera ~90 degrees at the end of each cycle (commit 6311653, 3492 frames); dev/port-swing-dive4 queued to
+  check it (data/scratch/rec11.log).
