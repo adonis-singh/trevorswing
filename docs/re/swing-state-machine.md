@@ -594,3 +594,83 @@ velocity, see "What a host must write"):
   camera is turning. Then `w` < 0.0001, +0x598 is exactly the Fall velocity and +0x5f8 = 1.
 - +0x5f8 = 1 means no entry blend: UpdateMotion step 6 (which blends toward the mover velocity while +0x5f8
   < 1) does nothing. +0x5f8 = 0 (w >= 0.0001: a turned stick, a camera turn, or +0x729) starts that blend.
+
+## Swing state entry and exit
+
+Ports `port/state/swing_onexit.cpp` (`SwingDriverOnExit`) and `port/state/swing_proc.cpp` (`SwingProcOnEnter`,
+`SwingProcOnExit`, `SwingProcTangent`), header `port/include/msm2/state_swing_proc.h`, tests
+`state_swing_onexit` and `state_swing_proc`. Order in a frame: the driver's OnEnter 0x132f260 runs before the
+processor's OnEnter 0x1328600; on exit the driver's OnExit 0x1330b80 runs before the processor's 0x1328fd0.
+
+### Driver OnExit 0x1330b80
+
+`next` is the next state's ClassInfo (null when none).
+
+1. HeroStateBaseLocal::OnExit 0x119f330: driver +0x138 bit 0 clears `[cache+0xd0]+0x744` bit 0, bit 1 clears
+   bit 16 (each only when the object exists), and the driver bit is cleared with it.
+2. `jb = -1`; when +0x61d (release high) `jb = +0x61c ? 1 : 0.4`. `jb2 = max(jb, 0.35)`. `cb = +0x61c ? 0.3 :
+   0` (+0x61c: release by the jump button).
+3. `[cache+0x258]+0x254 = +0x610`. 0x10bfb90([cache+0x248], cb): +0xf9d = !(cb > 0), +0xf98 = cb or -1.
+4. HeroTraversalTracker `[cache+0x250]`, when present:
+   - 0xf33110(+0x610, +0x60c): +0x3c8 = min, +0x3cc = max, +0x3bc = 0, +0x770 bit 0 cleared.
+   - 0xf33280(jb, jb2): +0x3e0 = jb, +0x3e4 = jb2.
+   - 0xf332d0(+0x610) and 0xf32890(+0x610): +0x3d0 and +0x3d8 = max(+0x610, 0).
+   - 0xf32190(+0x618 release angle, TimeInState): +0x738 = min(+0x738 + 0.35, 1) when angle > -10, the swing
+     lasted more than 0.5 s and +0x738 < 1.
+   - +0x76e bit 4 cleared; 0xf32d60: +0xe4 = world attach point (attach matrix +0x490 applied to +0x504),
+     +0xf0 = +0x598 velocity.
+   - 0x1338550(drv, +0x61c, 4 outputs); when it returns true and +0x729 is 0, 0xf33650(trk, outputs).
+   - With +0x675 and mode 1 (loop), 0xf2d780: +0x398 += clamp(min(cfg +0x1028, +0x1054) - +0x398, 0,
+     +0x1050), +0x39c = max(+0x39c, cfg +0x1058) (HeroSwingConfig).
+   Each of the first four setters sends tracker event 0x1f, 0x16 (only when jb > 0), 0x1c, 0x2b once per
+   swing, marked in +0x76e bits 6, 7 and +0x76f bits 0, 3.
+5. Rumble on a jump release (+0x61c, mode != 3, `next`, `[cache+0x188]` and `[cache+0x80]` set): `k = 1`, in
+   mode 0 `k = 1 - Ramp(NegElev(+0x598) * 57.2958, 5, 20)`. 0x10f1ed0([cache+0x188], k * traversal cfg
+   +0x1f90, 0xa, "Swing Jump Exit") when > 0.0001; 0x10ece70([cache+0x180], -(k * cfg +0x1f94), 0x1a, ...).
+6. Camera `[cache+0x108]`: 0x1060cd0(cam, 0, 0), then +0x14c..+0x158 zeroed. When `next` IsA
+   HeroStateJumpLocal and release velocity y +0x62c > 0.0001: 0xf74360(cam+0xc98, +0x62c, |+0x62c / +0x624|,
+   or 0.25 when |+0x624| <= 0.0001).
+7. With `next`: TM +0xa28 = frame value 0xc10e708 (unless `[tm+0x50]+0xe38`), TM +0xa90 = now + 0.25.
+8. Event 0xcdd16db5 to 0xbb51c20 with the actor handle.
+
+### Processor OnEnter 0x1328600
+
+Writes the processor (SwingAnimProc, 0x2f0 bytes), the mover and the swing globals:
+
+- State::OnEnter: +0xe8 |= 4, +0xe9 = data +0x21. +0x15c = attach handle 0x34d2e50(data +0x24).
+- +0x1b8 = data +0x2c (local P), +0x1c4 = data +0x38 (local A), +0x1ac = +0x1b8. Flag bits of data +0x7c:
+  bit 4 -> +0x2e4, bit 6 -> +0x2ea, bit 7 -> +0x255, bit 9 -> +0x2ed (loop).
+- 0x132c020 writes the attach matrix +0x160. Unless global 0xb24b632: +0x1d4..+0x1f3 = data +0x44..+0x63 and
+  +0x1f4/+0x1f5 = flag bits 5 and 10.
+- +0x11c = actor transform (identity when none). +0x26c = mover velocity (vf16, excludePlatform), or data
+  +0x6c with flag 2; +0x1a0 = the same; +0x2e0 = !(0 >= v.y).
+- +0x278 = 0x1329d70(v, fixDown = 1): `n` = normalised (world web point from +0x1ac - hero position); `v - n *
+  (v.n / n.n)` (no correction when |n.n| <= 1e-15). When the web point is below the hero (d.y < 0) the result
+  is (0, -|v|, 0); otherwise it is negated when its y is positive.
+- Swing_ArcAngles(world P, hero position, +0x278): +0x210 arc, +0x214 tilt. +0x284 = tracker +0x730.
+- Hand side +0x2e1 = ((world A - hero).x * right.x + right.z * (world A - hero).z) > 0 (actor row 0), flipped
+  by global 0xb24b633; +0x114 = !+0x2e1, +0x110 = 0.35, +0x118 = 0.
+- HeroMacroState set 0x1000; +0x2ec = macro +0x4c bit 8. Anim layers 0 and 1 restarted (0x28cb150).
+- When data +0x7e != -1: 0xf329f0(trk, +0x7e, +0x7f, +0x80 != 0) and anim variable 0x6db5aa73 = the entry
+  of table `[[0x9e9ba70]+0x20]+0x88` at +0x7f.
+- Globals 0xb24b63c and 0xb24b650..0xb24b660 count down by one to 0; 0xb24b664 counts entries.
+- 0x132c290 (anim swing variables) and 0x132b040 write the processor.
+- Mover: +0x77c |= 0xa0, +0x154 |= 0x10, +0x5c8..+0x5d3 = (-1.42, -44, 4.18879) (0x3514e50).
+- Engine calls without modelled state: 0x35206b0(actor, 1); platform attach 0x3534390 when the attach
+  entity has a component, else 0x3533c80 and 0x3533cd0; 0x418b20([cache+0x2b0], 0x98, 0); events 0xe2aee49e
+  and (loop) 0x4385de3d; the attach event 0x29ba890 when the handle resolves; three subscriptions.
+
+### Processor OnExit 0x1328fd0
+
+- The base 0x3674a80 calls vf+0x90, which is empty (0xc10650) for this class.
+- Actor component ClassInfo 0xb262790: 0x1461840(comp, identity, 5.0, 1) and 0x1461890(comp).
+- When `next` IsA HeroStateJump 0xb245e90: `blend` = 0x3257000(actor, entity of clip 0x28ce180(anim,
+  next data +0x2c), 0x430d2232) when the entity exists (else -1), the clip is released, and next data +0x94
+  bit 4 selects the audio blend. Mover +0x77c &= ~0xa0, +0x154 &= ~0x10, 0x351fc80(actor, 1), and when the
+  next state is not a jump 0x3533ce0(platform, 1).
+- `next` == HeroStateForceReturn 0xb257120 sets blend = 0.
+- Web line audio +0x10c ([cache+0x2e8]): with the blend bit, +0x2e2 and blend > 0: 0xab5170, 0x10ebd00, then
+  0xab2710(&+0x10c, blend). Otherwise 0x10ebd00, then 0xab2710 when blend > 0, 0x10ebbc0(+0x10c, 0, 0.5) for
+  ForceReturn, else 0xab25e0(&+0x10c, 0, 0). 0xab2710 and 0xab25e0 write +0x10c.
+- Anim handles +0x2c0, +0x2b0, +0x2cc: released (0x28cae60) and zeroed when set. HeroMacroState clear
+  0x1000. The attach event 0x29ba890 when +0x15c resolves.
