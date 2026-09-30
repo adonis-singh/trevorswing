@@ -109,7 +109,8 @@ public:
         world_ = &world;
         now_ += dt;
         Vec3 measured = (obs.pos - pos_) * (1.0f / dt);
-        if (steps_++ > 0 && length(measured - vel_) > kContactDv) vel_ = measured;
+        contact_ = steps_++ > 0 && length(measured - vel_) > kContactDv;
+        if (contact_) vel_ = measured;
         prev_ = pos_;
         pos_ = obs.pos;
         uint32_t pressed = pad.buttons & ~buttons_;
@@ -226,7 +227,9 @@ private:
         float catchK = std::fmin(1.0f, swingAge_ / kCatchTime);
         if (l >= ropeLen_) {
             float radial = dot(vel_, n);
-            if (catchK < 1.0f) {
+            if (contact_) {
+                ropeLen_ = l;
+            } else if (catchK < 1.0f) {
                 float speed = length(vel_);
                 if (radial > 0) vel_ = normalized(vel_ - n * (radial * catchK)) * speed;
                 ropeLen_ = l;
@@ -346,6 +349,7 @@ private:
     int steps_ = 0;
     uint32_t buttons_ = 0;
     bool line_ = false, landed_ = false, kick_ = false, kicked_ = false, rightHand_ = true;
+    bool contact_ = false;  // GTA's collision moved the ped off the driven velocity this frame; the rope gives
     float ropeLen_ = 0, camYaw_ = 0, swingTime_ = 0, lastArc_ = 0, pullTime_ = 0, swingAge_ = 0;
     int anchorEntity_ = 0;
     Vec3 anchorLocal_{};  // entity-local for vehicle anchors, world for static
