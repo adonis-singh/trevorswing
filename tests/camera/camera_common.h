@@ -60,6 +60,13 @@ struct Nested {
     auto it = std::upper_bound(calls.begin(), calls.end(), a, [](size_t v, auto& e) { return v < e.first; });
     return it != calls.end() && it->first < b ? it->second : nullptr;
   }
+  std::vector<std::pair<size_t, const ts::Call*>> all_inside(const ts::Recording& rec, const ts::Call& outer) const {
+    size_t a = pre_index(rec, outer), b = post_index(rec, outer);
+    auto it = std::upper_bound(calls.begin(), calls.end(), a, [](size_t v, auto& e) { return v < e.first; });
+    std::vector<std::pair<size_t, const ts::Call*>> r;
+    for (; it != calls.end() && it->first < b; ++it) r.push_back(*it);
+    return r;
+  }
 };
 
 inline Nested nested(const ts::Recording& rec, const std::vector<ts::Call>& calls) {
