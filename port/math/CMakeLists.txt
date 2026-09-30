@@ -4,4 +4,4 @@ set(MSM2_WINE_MATH
   wine/powf_data.c wine/cosf.c wine/sinf.c wine/tanf.c wine/__cosdf.c wine/__sindf.c wine/__tandf.c
   wine/__rem_pio2f.c wine/__rem_pio2_large.c wine/round.c wine/scalbn.c wine/floor.c)
 set_source_files_properties(${MSM2_WINE_MATH} PROPERTIES COMPILE_OPTIONS "-fno-builtin;-w")
-target_sources(msm2port PRIVATE vec.cpp trig.cpp slerp.cpp crt.cpp ${MSM2_WINE_MATH})
+target_sources(msm2port PRIVATE vec.cpp trig.cpp slerp.cpp mat.cpp crt.cpp ${MSM2_WINE_MATH})

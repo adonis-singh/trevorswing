@@ -105,16 +105,58 @@ Vec3 FromYawPitch(float yaw, float pitch, float L);
 Vec3 FromLenYawPitch(float L, float yaw, float pitch);
 // 0x311d2f0 BasisFromDirection(dir, up): rows r0 side, r1 up, r2 = Norm(dir).
 Mat3 BasisFromDir(const Vec3& dir, const Vec3& up);
+// 0x311dad0 (out, pos, dir, up): BasisFromDir(dir, up) as Mat4 rows (w = 0), translation row (pos, 1).
+Mat4 BasisFromDirPos(const Vec3& pos, const Vec3& dir, const Vec3& up);
+// 0x311e700 (dir, up): same construction with side from dir x up; rows side, Norm(dir), side x Norm(dir).
+Mat3 BasisFromDirY(const Vec3& dir, const Vec3& up);
+// 0x3128ae0 (yaw, pitch, L): FromYawPitch with SinCos(-pitch).
+Vec3 FromYawNegPitch(float yaw, float pitch, float L);
+// 0x3129160 (v, axis, ang): Rodrigues rotation of v about Norm(axis).
+Vec3 RotateAxisAngle(const Vec3& v, const Vec3& axis, float ang);
+// 0x311c020 (axis, ang): rotation matrix about Norm(axis).
+Mat3 AxisAngleToMat(const Vec3& axis, float ang);
+// 0x3113b60 (a, b, c, dt): f = 1 - crt_expf(c*dt); (b - a)*f + a per component.
+Vec3 ExpLerpV(const Vec3& a, const Vec3& b, float c, float dt);
+
+// ---- quaternions and matrices ---------------------------------------------------------------------
+// 0x311e5a0: QuatToMat rows as Mat4 (w = 0), translation (0,0,0,1). 0x3114f10 is identical to 0x311e450.
+Mat4 QuatToMat4(const Quat& q);
+// 0x3123850 (r0, r1, r2): rotation rows to quaternion (branch on r2.z, then diagonal), k = 0.5/sqrt(max(t,0)).
+Quat MatToQuat(const Vec3& r0, const Vec3& r1, const Vec3& r2);
+// 0x31233f0 (a, b, t): shortest-arc slerp; lerp without renormalising when the cosine exceeds 0.9999.
+Quat QuatSlerp(const Quat& a, const Quat& b, float t);
+// 0x311b490 (A, B, t): QuatToMat(QuatSlerp(MatToQuat(A), MatToQuat(B), Sat(t))).
+Mat3 MatSlerp(const Mat3& a, const Mat3& b, float t);
+// 0x28c35d0: scale by 1/max|c| (true divisions), divide by sqrt(max((w²+z²)+(y²+x²), 0)); (0,0,0,1) if max|c| <= 0.
+Quat QuatNormalize(const Quat& q);
+// 0x3124020 (a, b): shortest-arc quaternion from a to b (unit inputs), QuatNormalize'd.
+Quat QuatFromTo(const Vec3& a, const Vec3& b);
+// 0x3122820 (q, &axis, &angle): axis = q.xyz/(±|q.xyz|) (or (0,1,0)), angle = 2*Asin(|q.xyz|).
+void QuatToAxisAngle(const Quat& q, Vec3* axis, float* angle);
+// 0x31151c0 Mat4::operator*(b) (member, this = a): row i = (a.w*b3 + a.y*b1) + (a.z*b2 + a.x*b0), packed.
+Mat4 Mul(const Mat4& a, const Mat4& b);
+// 0x3118560: general 4x4 inverse (cofactors, Mesa order); all zeros if det == 0 or NaN. Reads the input
+// while writing the output: callers passing out == in get different results (not modelled here).
+Mat4 Inverse(const Mat4& m);
+// 0x3b4cd0: 3x3 inverse by cofactors; all zeros if det == 0 or NaN.
+Mat3 Inverse(const Mat3& m);
+// 0x3117860: Inverse(3x3 part) and translation -t*inv.
+Mat4 InverseAffine(const Mat4& m);
+// 0x3118e10: transpose of the 3x3 part and translation -t*R^T.
+Mat4 InverseRigid(const Mat4& m);
 
 // ---- angles ---------------------------------------------------------------------------------------
 // 0x4c15d0: -Atan2(v.y, Len2(v)) (radians, positive when v points down).
 float NegElev(const Vec3& v);
 // 0x31272c0: Acos(vminss(vmaxss((a.y*b.y + a.x*b.x) + a.z*b.z, -1), 1)).
 float AngleBetween(const Vec3& a, const Vec3& b);
+// 0x3127300: p = Len(a)*Len(b); p > 1e-15 ? Acos(clamp(((a.y*b.y + b.x*a.x) + a.z*b.z)/p)) : 0.
+float AngleBetweenUnnorm(const Vec3& a, const Vec3& b);
 
 // ---- engine trig (double-precision polynomials, results rounded to float) -------------------------
 float Atan2(float y, float x);             // 0x3126910
 float Acos(float x);                       // 0x3126590
+float Asin(float x);                       // 0x3126740
 void SinCos(float* s, float* c, float x);  // 0x3126ed0 (sine to the first pointer)
 float Sin(float x);                        // 0x3127090
 float Cos(float x);                        // 0x3126af0

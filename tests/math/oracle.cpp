@@ -128,6 +128,36 @@ struct Rng {
     }
     return r;
   }
+  Quat q() {
+    switch (next() % 4) {
+      case 0: return {f(), f(), f(), f()};
+      case 1: return {special(), special(), special(), special()};
+      default: {  // unit quaternion
+        Quat r = {uni(-1, 1), uni(-1, 1), uni(-1, 1), uni(-1, 1)};
+        float l = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z + r.w * r.w);
+        if (l > 0) r = {r.x / l, r.y / l, r.z / l, r.w / l};
+        return r;
+      }
+    }
+  }
+  // Mostly rotation matrices, sometimes arbitrary rows.
+  Mat3 m3() {
+    if (next() % 4 == 0) return {{v(), v(), v()}};
+    return QuatToMat(q());
+  }
+  Mat4 m4() {
+    Mat4 m;
+    if (next() % 4 == 0) {
+      float* p = &m.r[0].x;
+      for (int i = 0; i < 16; ++i) p[i] = f();
+      return m;
+    }
+    Mat3 r = m3();
+    Vec3 t = v();
+    for (int i = 0; i < 3; ++i) m.r[i] = {r.r[i].x, r.r[i].y, r.r[i].z, 0.0f};
+    m.r[3] = {t.x, t.y, t.z, 1.0f};
+    return m;
+  }
 };
 
 uint32_t B(float f) { return __builtin_bit_cast(uint32_t, f); }
@@ -148,6 +178,11 @@ bool same(double a, double b) {
 bool same(const Vec3& a, const Vec3& b) { return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z); }
 bool same(const Quat& a, const Quat& b) { return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z) && same(a.w, b.w); }
 bool same(const Mat3& a, const Mat3& b) { return same(a.r[0], b.r[0]) && same(a.r[1], b.r[1]) && same(a.r[2], b.r[2]); }
+bool same(const Mat4& a, const Mat4& b) {
+  for (int i = 0; i < 16; ++i)
+    if (!same((&a.r[0].x)[i], (&b.r[0].x)[i])) return false;
+  return true;
+}
 
 std::string hx(float f) {
   char b[64];
@@ -162,6 +197,11 @@ std::string hx(double f) {
 std::string hx(const Vec3& v) { return "(" + hx(v.x) + "," + hx(v.y) + "," + hx(v.z) + ")"; }
 std::string hx(const Quat& v) { return "(" + hx(v.x) + "," + hx(v.y) + "," + hx(v.z) + "," + hx(v.w) + ")"; }
 std::string hx(const Mat3& m) { return hx(m.r[0]) + hx(m.r[1]) + hx(m.r[2]); }
+std::string hx(const Mat4& m) {
+  std::string s;
+  for (int i = 0; i < 4; ++i) s += hx(Quat{m.r[i].x, m.r[i].y, m.r[i].z, m.r[i].w});
+  return s;
+}
 
 // ---- parallel sweep driver ------------------------------------------------------------------------
 int g_threads = (int)std::thread::hardware_concurrency();
@@ -234,6 +274,18 @@ using Rot = MSABI void* (*)(Vec3*, const Vec3*, const Quat*);
 using Q2M = MSABI void* (*)(Mat3*, const Quat*);
 using Basis = MSABI void* (*)(Mat3*, const Vec3*, const Vec3*);
 using SC = MSABI void (*)(float*, float*, float);
+using BasisPos = MSABI void* (*)(Mat4*, const Vec3*, const Vec3*, const Vec3*);
+using AA2M = MSABI void* (*)(Mat3*, const Vec3*, float);
+using Q2M4 = MSABI void* (*)(Mat4*, const Quat*);
+using M2Q = MSABI void* (*)(Quat*, const Vec3*, const Vec3*, const Vec3*);
+using QSlerp = MSABI void* (*)(Quat*, const Quat*, const Quat*, float);
+using MSlerp = MSABI void* (*)(Mat3*, const Mat3*, const Mat3*, float);
+using QNorm = MSABI void* (*)(Quat*, const Quat*);
+using QFromTo = MSABI void* (*)(Quat*, const Vec3*, const Vec3*);
+using Q2AA = MSABI void (*)(const Quat*, Vec3*, float*);
+using M4Mul = MSABI void* (*)(const Mat4*, Mat4*, const Mat4*);
+using M4Un = MSABI void* (*)(Mat4*, const Mat4*);
+using M3Un = MSABI void* (*)(Mat3*, const Mat3*);
 
 template <class T>
 T fn(uint64_t rva) {
@@ -557,6 +609,203 @@ std::vector<Test> tests() {
       Mat3 a, b = BasisFromDir(d, u);
       o(&a, &d, &u);
       if (!same(a, b)) rep("dir=" + hx(d) + " up=" + hx(u) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"BasisFromDirPos", [] {
+    auto o = fn<BasisPos>(0x311dad0);
+    sweep("BasisFromDirPos", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 p = r.v(), d = r.v(), u = r.next() % 2 ? Vec3{0, 1, 0} : r.v();
+      Mat4 a, b = BasisFromDirPos(p, d, u);
+      o(&a, &p, &d, &u);
+      if (!same(a, b)) rep("pos=" + hx(p) + " dir=" + hx(d) + " up=" + hx(u) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"BasisFromDirY", [] {
+    auto o = fn<Basis>(0x311e700);
+    sweep("BasisFromDirY", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 d = r.v(), u = r.next() % 2 ? Vec3{0, 1, 0} : r.v();
+      Mat3 a, b = BasisFromDirY(d, u);
+      o(&a, &d, &u);
+      if (!same(a, b)) rep("dir=" + hx(d) + " up=" + hx(u) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"FromYawNegPitch", [] {
+    auto o = fn<V_fff>(0x3128ae0);
+    sweep("FromYawNegPitch", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      float y = r.f(), p = r.f(), L = r.f();
+      Vec3 a, b = FromYawNegPitch(y, p, L);
+      o(&a, y, p, L);
+      if (!same(a, b)) rep("yaw=" + hx(y) + " pitch=" + hx(p) + " L=" + hx(L) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"RotateAxisAngle", [] {
+    auto o = fn<V_vvf>(0x3129160);
+    sweep("RotateAxisAngle", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v(), ax = r.v(), a;
+      float an = r.f();
+      o(&a, &v, &ax, an);
+      Vec3 b = RotateAxisAngle(v, ax, an);
+      if (!same(a, b)) rep("v=" + hx(v) + " ax=" + hx(ax) + " ang=" + hx(an) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"AxisAngleToMat", [] {
+    auto o = fn<AA2M>(0x311c020);
+    sweep("AxisAngleToMat", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 ax = r.v();
+      float an = r.f();
+      Mat3 a, b = AxisAngleToMat(ax, an);
+      o(&a, &ax, an);
+      if (!same(a, b)) rep("ax=" + hx(ax) + " ang=" + hx(an) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"ExpLerpV", [] {
+    auto o = fn<V_vvff>(0x3113b60);
+    sweep("ExpLerpV", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 a0 = r.v(), b0 = r.v(), a;
+      float c = r.next() % 2 ? r.uni(-30, 0) : r.f(), dt = r.next() % 2 ? r.uni(0, 0.05f) : r.f();
+      o(&a, &a0, &b0, c, dt);
+      Vec3 b = ExpLerpV(a0, b0, c, dt);
+      if (!same(a, b))
+        rep("a=" + hx(a0) + " b=" + hx(b0) + " c=" + hx(c) + " dt=" + hx(dt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"AngleBetweenUnnorm", [] {
+    auto o = fn<F_vv>(0x3127300);
+    sweep("AngleBetweenUnnorm", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 u = r.v(), v = r.v();
+      float a = o(&u, &v), b = AngleBetweenUnnorm(u, v);
+      if (!same(a, b)) rep("u=" + hx(u) + " v=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Asin", [] {
+    auto o = fn<F_f>(0x3126740);
+    sweep_f32("Asin", [&](float x, auto& rep) {
+      float a = o(x), b = Asin(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"QuatToMat_3114f10", [] {
+    auto o = fn<Q2M>(0x3114f10);
+    sweep("QuatToMat_3114f10", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Quat q = r.q();
+      Mat3 a, b = QuatToMat(q);
+      o(&a, &q);
+      if (!same(a, b)) rep("q=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"QuatToMat4", [] {
+    auto o = fn<Q2M4>(0x311e5a0);
+    sweep("QuatToMat4", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Quat q = r.q();
+      Mat4 a, b = QuatToMat4(q);
+      o(&a, &q);
+      if (!same(a, b)) rep("q=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"MatToQuat", [] {
+    auto o = fn<M2Q>(0x3123850);
+    sweep("MatToQuat", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Mat3 m = r.m3();
+      Quat a, b = MatToQuat(m.r[0], m.r[1], m.r[2]);
+      o(&a, &m.r[0], &m.r[1], &m.r[2]);
+      if (!same(a, b)) rep("m=" + hx(m) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"QuatSlerp", [] {
+    auto o = fn<QSlerp>(0x31233f0);
+    sweep("QuatSlerp", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Quat p = r.q(), q = r.next() % 8 ? r.q() : p;
+      float tt = r.next() % 2 ? r.uni(0, 1) : r.f();
+      Quat a, b = QuatSlerp(p, q, tt);
+      o(&a, &p, &q, tt);
+      if (!same(a, b)) rep("a=" + hx(p) + " b=" + hx(q) + " t=" + hx(tt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"MatSlerp", [] {
+    auto o = fn<MSlerp>(0x311b490);
+    sweep("MatSlerp", rnd(1ull << 26), [&](uint64_t, Rng& r, auto& rep) {
+      Mat3 p = r.m3(), q = r.m3();
+      float tt = r.next() % 2 ? r.uni(0, 1) : r.f();
+      Mat3 a, b = MatSlerp(p, q, tt);
+      o(&a, &p, &q, tt);
+      if (!same(a, b)) rep("a=" + hx(p) + " b=" + hx(q) + " t=" + hx(tt) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"QuatNormalize", [] {
+    auto o = fn<QNorm>(0x28c35d0);
+    sweep("QuatNormalize", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Quat q = r.q();
+      Quat a, b = QuatNormalize(q);
+      o(&a, &q);
+      if (!same(a, b)) rep("q=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"QuatFromTo", [] {
+    auto o = fn<QFromTo>(0x3124020);
+    sweep("QuatFromTo", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      bool real = r.next() % 4 != 0;
+      Vec3 u = real ? Norm(r.v()) : r.v(), v = real ? Norm(r.v()) : r.v();
+      if (r.next() % 8 == 0) v = -u;
+      Quat a, b = QuatFromTo(u, v);
+      o(&a, &u, &v);
+      if (!same(a, b)) rep("a=" + hx(u) + " b=" + hx(v) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"QuatToAxisAngle", [] {
+    auto o = fn<Q2AA>(0x3122820);
+    sweep("QuatToAxisAngle", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Quat q = r.q();
+      Vec3 aa, ba;
+      float an, bn;
+      o(&q, &aa, &an);
+      QuatToAxisAngle(q, &ba, &bn);
+      if (!same(aa, ba) || !same(an, bn))
+        rep("q=" + hx(q) + " orig " + hx(aa) + "/" + hx(an) + " port " + hx(ba) + "/" + hx(bn));
+    });
+  }});
+  t.push_back({"Mul", [] {
+    auto o = fn<M4Mul>(0x31151c0);
+    sweep("Mul", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Mat4 p = r.m4(), q = r.m4();
+      Mat4 a, b = Mul(p, q);
+      o(&p, &a, &q);
+      if (!same(a, b)) rep("a=" + hx(p) + " b=" + hx(q) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Inverse4", [] {
+    auto o = fn<M4Un>(0x3118560);
+    sweep("Inverse4", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Mat4 m = r.m4();
+      Mat4 a, b = Inverse(m);
+      o(&a, &m);
+      if (!same(a, b)) rep("m=" + hx(m) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"Inverse3", [] {
+    auto o = fn<M3Un>(0x3b4cd0);
+    sweep("Inverse3", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Mat3 m = r.m3();
+      Mat3 a, b = Inverse(m);
+      o(&a, &m);
+      if (!same(a, b)) rep("m=" + hx(m) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"InverseAffine", [] {
+    auto o = fn<M4Un>(0x3117860);
+    sweep("InverseAffine", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Mat4 m = r.m4();
+      Mat4 a, b = InverseAffine(m);
+      o(&a, &m);
+      if (!same(a, b)) rep("m=" + hx(m) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
+  t.push_back({"InverseRigid", [] {
+    auto o = fn<M4Un>(0x3118e10);
+    sweep("InverseRigid", rnd(1ull << 27), [&](uint64_t, Rng& r, auto& rep) {
+      Mat4 m = r.m4();
+      Mat4 a, b = InverseRigid(m);
+      o(&a, &m);
+      if (!same(a, b)) rep("m=" + hx(m) + " orig " + hx(a) + " port " + hx(b));
     });
   }});
   return t;

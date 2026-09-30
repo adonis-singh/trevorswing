@@ -118,4 +118,29 @@ float Acos(float x) {
   return (float)(q + (xpos ? 0.0 : PI));
 }
 
+// Same rsqrt and polynomial as Acos; t² is squared in float before widening.
+float Asin(float x) {
+  const double C0 = D(0x3ff921fb4e6a7138), C1 = D(0xbfcb77f93950ff58), C2 = D(0x3fb6c753b0ea08c1),
+               C3 = D(0xbfa9b0724ab68cb8), C4 = D(0x3f9fa21f0a6d7d6d), C5 = D(0xbf917f8cb268630f),
+               C6 = D(0x3f7b5218ad7437a2), C7 = D(0xbf54af457f1a7a45);
+  const double PIO2 = D(0x3ff921fb54442d18);
+  double t = (double)fabs_bits(x);
+  double t2 = (double)(x * x);
+  double om = 1.0 - t;
+  double hh = om * 0.5;
+  double nom = dneg_bits(om);
+  double r = 1.0 / sqrt_sd(dmax_sse(om, 0.0));
+  r = r * 1.5 - (r * r) * (r * hh);
+  r = r * 1.5 - (r * r) * (r * hh);
+  r = r * 1.5 - (r * r) * (r * hh);
+  double G = (t * C7 + C6) * t2 + (t * C5 + C4);
+  double t4 = t2 * t2;
+  double H = (t * C3 + C2) * t2 + (t * C1 + C0);
+  double p = G * t4 + H;
+  bool xpos = 0.0f <= x;
+  double q = p * (xpos ? om : nom);
+  q = q * (0.0 <= nom ? 0.0 : r);
+  return (float)((xpos ? PIO2 : dneg_bits(PIO2)) - q);
+}
+
 }  // namespace msm2

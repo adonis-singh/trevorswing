@@ -1,4 +1,4 @@
-// Slerp 0x3129a20, SlerpDir 0x3129880, BasisFromDirection 0x311d2f0.
+// Slerp 0x3129a20, SlerpDir 0x3129880, BasisFromDirection 0x311d2f0 and its variants 0x311dad0, 0x311e700.
 #include "msm2/math.h"
 #include "sse.h"
 
@@ -46,8 +46,14 @@ Vec3 SlerpDir(const Vec3& a, const Vec3& b, float t) {
   return {cs * a.x + o.x * sn, o.y * sn + cs * a.y, cs * a.z + o.z * sn};
 }
 
-Mat3 BasisFromDir(const Vec3& d, const Vec3& u) {
-  Vec3 w = {d.z * u.y - d.y * u.z, u.z * d.x - d.z * u.x, d.y * u.x - u.y * d.x};
+namespace {
+struct Basis {
+  Vec3 r0, r2;
+};
+
+// Shared body of 0x311d2f0 / 0x311dad0 / 0x311e700: side vector r0 is the unit vector perpendicular to
+// d closest to w, r2 = Norm(d).
+Basis basis_core(const Vec3& d, const Vec3& w) {
   Vec3 e = {0.0f, 0.0f, 0.0f};
   (&e.x)[SmallestAxis(d)] = 1.0f;
   Vec3 b1 = {d.z * e.y - d.y * e.z, d.x * e.z - d.z * e.x, d.y * e.x - d.x * e.y};
@@ -70,11 +76,40 @@ Mat3 BasisFromDir(const Vec3& d, const Vec3& u) {
     c = 1.0f;
     s = 0.0f;
   }
-  Vec3 r0 = {b1.x * c + b2.x * s, b1.y * c + b2.y * s, b1.z * c + b2.z * s};
+  return {{b1.x * c + b2.x * s, b1.y * c + b2.y * s, b1.z * c + b2.z * s}, r2};
+}
+
+Vec3 up_cross_dir(const Vec3& d, const Vec3& u) {
+  return {d.z * u.y - d.y * u.z, u.z * d.x - d.z * u.x, d.y * u.x - u.y * d.x};
+}
+}  // namespace
+
+Mat3 BasisFromDir(const Vec3& d, const Vec3& u) {
+  Basis b = basis_core(d, up_cross_dir(d, u));
+  Vec3 r0 = b.r0, r2 = b.r2;
   Mat3 m;
   m.r[0] = r0;
   m.r[1] = {r0.z * r2.y - r0.y * r2.z, r0.x * r2.z - r0.z * r2.x, r0.y * r2.x - r0.x * r2.y};
   m.r[2] = r2;
+  return m;
+}
+
+Mat4 BasisFromDirPos(const Vec3& pos, const Vec3& d, const Vec3& u) {
+  Mat3 b = BasisFromDir(d, u);
+  Mat4 m;
+  for (int i = 0; i < 3; ++i) m.r[i] = {b.r[i].x, b.r[i].y, b.r[i].z, 0.0f};
+  m.r[3] = {pos.x, pos.y, pos.z, 1.0f};
+  return m;
+}
+
+Mat3 BasisFromDirY(const Vec3& d, const Vec3& u) {
+  Vec3 w = {d.y * u.z - d.z * u.y, d.z * u.x - u.z * d.x, u.y * d.x - d.y * u.x};
+  Basis b = basis_core(d, w);
+  Vec3 r0 = b.r0, r2 = b.r2;
+  Mat3 m;
+  m.r[0] = r0;
+  m.r[1] = r2;
+  m.r[2] = {r0.y * r2.z - r0.z * r2.y, r0.z * r2.x - r0.x * r2.z, r0.x * r2.y - r0.y * r2.x};
   return m;
 }
 
