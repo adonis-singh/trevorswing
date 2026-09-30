@@ -60,7 +60,7 @@ bool Vf46(Ctx& c) {
 
 // vf58 0x12ee9f0: keep the facing of +0x144.
 bool Vf58(Ctx& c) {
-  return Traced<bool>(c, 0x12ee9f0, [&] { return Vf46(c) && AnyAbove(c.d.f198, 1e-4f); });
+  return Traced<bool>(c, 0x12ee9f0, [&] { return !Vf46(c) || AnyAbove(c.d.f198, 1e-4f); });
 }
 
 // 0x12efda0.
