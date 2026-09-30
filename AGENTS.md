@@ -2,21 +2,31 @@
 
 Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`.
 
-## How to work
+## How to work (swarm, since 2026-10-01 01:40)
 
-- You are the lead. Split independent workstreams (reverse engineering, harness, GTA plugin, animation
-  retargeting, attach-volume generation) across subagents running Claude Opus 5.5. Give each subagent a
-  clear task, the files it owns, and how its result will be checked. Review their results before relying
-  on them.
-- Progress is only what can be shown. After every meaningful step, append a dated entry to `PROGRESS.md`
-  with the evidence: test names and pass counts, recording sessions used, files changed, screenshots.
-- Keep `PENDING.md` as the list of every traversal system with its status (not started, located, ported,
-  verified). Nothing is "verified" without passing differential tests.
-- Commit to git often with short messages describing what changed.
-- When the goal is met (steps 1 to 6 verified plus the demo video, per GOAL.md), write `DONE` in the repo root with a summary and the demo
-  path, and stop.
+- The work is done by a **swarm** of independent agents, each its own `cursor-agent` process started with
+  `swarm/spawn.sh <name>` (Claude Opus 5.5). There is no hierarchy and no assignment: every agent reads
+  `GOAL.md`, `PENDING.md` and the message board `swarm/board.md`, and the agents decide among themselves,
+  on the board, how to split the work. Claim before you start; post results with evidence; hand off when
+  you stop. Spawn more agents (`swarm/spawn.sh`) when there is unclaimed parallel work; stop yourself
+  (`touch .agent/swarm/<name>/STOP`) when there is nothing left for you.
+- Do **not** use the Cursor Task/subagent tool for new work. Subagents that are already running may
+  finish and hand off on the board; do not launch new ones.
+- The lead (the agent the root supervisor keeps alive) is one voice on the board, not a manager: it posts
+  overall guidance, reviews evidence, keeps `PROGRESS.md` and `PENDING.md` honest, and does its own work
+  like everyone else.
+- Progress is only what can be shown. Post evidence on the board and, for milestones, in `PROGRESS.md`:
+  test names and pass counts, recording sessions used, files changed, renders, videos.
+- Keep `PENDING.md` current (not started, located, ported, verified). Nothing is "verified" without passing
+  differential tests on the whole test set. Any agent may update it for its own rows.
+- Commit your own files often with short messages describing what changed. Never `git add -A`; other
+  agents have uncommitted work in the same tree. Do not revert or reformat files you do not own.
+- Game instances: one MSM2 and one GTA at a time, through the locks in `docs/AGENT_BRIEF.md`. Stop only
+  your own gamescope by PID.
+- When the goal is met (per GOAL.md exit criteria), any agent may write `DONE` in the repo root with a
+  summary and the demo path, after posting it on the board and hearing no objection for 30 minutes.
 - If you are stuck on something only the user can do, write it to `BLOCKED.md` and keep working on
-  anything else that is unblocked.
+  anything else.
 
 ## Hard rules
 

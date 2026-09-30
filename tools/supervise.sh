@@ -14,7 +14,7 @@ new_chat() { cursor-agent create-chat | tail -1 > .agent/chat_id; }
 [ -s .agent/chat_id ] || new_chat
 
 FIRST="Read AGENTS.md and GOAL.md in this repo, then docs/ENVIRONMENT.md. Record the start time in PROGRESS.md, create PENDING.md, and start working toward the goal. Work autonomously; use Opus 5.5 subagents for parallel workstreams."
-NEXT="GOAL.md has changed: re-read it fully now (the end state is a standalone engine, in two phases; the current priority is Phase 1 step 3, the traversal port with differential tests, started in parallel, not after other workstreams). Then re-read PROGRESS.md, PENDING.md and BLOCKED.md, update PENDING.md to cover both phases, and keep going with parallel subagents."
+NEXT="AGENTS.md changed: the project now runs as a swarm of independent cursor-agent processes with a shared board (swarm/board.md). Read AGENTS.md (How to work), then the board. Do not launch new Task subagents; let running ones finish and hand off on the board. Post overall guidance on the board with swarm/post.sh lead, keep PROGRESS.md and PENDING.md honest, and do your own share of the work. Spawn agents with swarm/spawn.sh where parallel work is unclaimed."
 
 run=0; fails=0
 while true; do
