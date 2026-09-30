@@ -282,9 +282,10 @@ def in_any(points, vols, pad):
     return hit
 
 
-def tile_metrics(sc, tile, vols, street):
-    """Heightmap-based building metrics, facade coverage (ground-level vs setback faces), overhang coverage."""
-    x0, z0 = tile_origin(tile)
+def tile_metrics(sc, origin, vols, street):
+    """Heightmap-based building metrics, facade coverage (ground-level vs setback faces), overhang coverage, for the
+    128 m tile whose low (x, z) corner is `origin` (Y-up scene)."""
+    x0, z0 = origin
     xs = np.arange(x0 + 0.5, x0 + TILE, 1.0)
     zs = np.arange(z0 + 0.5, z0 + TILE, 1.0)
     X, Zg = np.meshgrid(xs, zs)
@@ -422,7 +423,7 @@ def main():
                 acc[k][kk].append(arr)
             acc[k]["index"].append(np.array([v["index"] for v in vs]))
             acc[k]["street"].append(np.full(len(vs), street, np.float32))
-        met = tile_metrics(sc, tile, vols, street)
+        met = tile_metrics(sc, tile_origin(tile), vols, street)
         met.update({"street_y": street, "triangles": ntri, "volumes": len(vols),
                     **{f"n_{k}": len(vs) for k, vs in groups.items()},
                     "n_instances": len(names), "n_kit_instances": sum(1 for n in names if "_mts_" in n or "building" in n)})
