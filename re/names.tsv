@@ -409,3 +409,5 @@ f2d780	HTT_LoopBonus	void(trk): +0x398 toward min(cfg +0x1028, +0x1054) by at mo
 12deef0	HeroStateJump_Obj1d8Start	void(proc, 0): 0x10b46e0([cache+0x1d8]), +0x475 |= 8
 3127540	AngleXZ	float(a, b): angle between the (x, z) projections
 f1b350	HeroMacroState_vf10	macro state bits (slot +0x50)
+f475b0	SPH_GetAttachPoint	bool(S, H, &point, &pivot, &normal, &volId): attach point read by TransitionSwing
+f47550	SPH_GetAttachPointAtHero	0xf475b0 with H = Driver_ActorPosition

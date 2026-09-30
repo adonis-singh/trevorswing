@@ -958,7 +958,7 @@ for r in queue (index order):
     if r.clear and r.score > S.selected.score (+0xfc28, starts 0) and r.reject(+0x62) == 0:
         copy r[0x00..0x5f] to S.selected; S.selected[+0x60..+0x63] = r[+0x60..+0x63]; S.valid(+0xfc2c) = 1
 S.pending (+0x10274) = 0
-if S.valid and g_0x14b24b630: f475b0(...)                        # debug draw
+if S.valid and g_0x14b24b630: f475b0(...)                        # debug draw of the attach point read (below)
 ```
 
 Ties keep the earlier record. Only records with `score > 0` can be selected.
@@ -1117,7 +1117,7 @@ Tracker fields: +0x37c `HeroMomentumStage.LineLengthTweak` → fbbc (length add)
 |---|---|---|
 | 0x99c9768..0x99c977c | 0.5, 0.70711, 0.96593, 0.42262, 0.99619, 0.57358 | f4b400 direction thresholds |
 | 0x99c9798 | byte 1 | f46860 `useOffsetDir` |
-| 0x14b24b630 | byte (bss) | debug draw toggle for f475b0 |
+| 0x14b24b630 | byte (bss) | debug draw toggle (calls the attach point read f475b0) |
 | 0x1499e9dc0 | object | volume spatial registry queried by f423e0 |
 | 0x149f57530 | object | async raycast service used by f49a60 |
 
@@ -1202,6 +1202,27 @@ bits are in the port.
   (section 8.2).
 - Meaning of the volume id (src+0x6c).
 - Queue record +0x62 (reject) is never set in this pipeline.
-- f475b0 (debug draw) not read.
+- f475b0 is not only debug draw: it is the attach point read TransitionSwing uses (next section).
+
+## Attach point read 0xf475b0 (port `port/attach/point.cpp`, test `attach_point_oracle`)
+
+`0xf47550(S, &point, &pivot, &normal, &volId)` calls `0xf475b0(S, H, ...)` with `H` = Driver_ActorPosition
+(0x29ba760). TransitionSwing passes point and pivot to 0x132c1a0, which stores them in entity space as swing
+data +0x2c (line end, driver +0x4f8) and +0x38 (driver +0x504, the arc-angle pivot).
+
+1. `if S.pending: SelectBest`. Without `selected.clear` return 0. Outputs: point = `selected.p`, pivot =
+   `selected.anchor` when `selected.anchorMode` else `selected.p`, normal = `selected.n`, volId = `selected.volId`.
+   With `selected.reject` return 0 (outputs written).
+2. `flat = |n.y| > 0.85`: n = horizontal unit (ideal.z, 0, -ideal.x), negated when it points away from the hero.
+3. t = projection of (point - H) on `ideal` (0 when |ideal|^2 <= 1e-15); dist = horizontal |H + ideal t - point|;
+   amt = min(max(0.75 dist, flat ? 0 : 1), 1 + 5 setting5b); the push is amt when the face normal and the point lie
+   on the same side of the ideal line (sign tests against `idealPerp`), else the base (0 or 1).
+4. dir = horizontal unit of n. With stickMag > 0.0001: w = Ramp(velDirH . stick, 0.5, 0.85), k = 1 - 5 W
+   (1 - Ramp(horizontal |point - H|, 6, 12)), push = (push - k) w + k, dir = SlerpDir(Norm(n - flat unit(point - H)),
+   dir, w).
+5. point += dir push; point.y += selected.lift. Return 1.
+
+0 mismatches against the original on every recorded UpdateInputState state of the 18 test set sessions and 8
+mutations of each (random point, near-horizontal normals, anchor mode, reject, stick, W, setting 0x5b, H).
 - Ceiling candidates whose slope branch in f46370 is not taken keep `slope = 0` (observed from
   code; not confirmed at runtime).

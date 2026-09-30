@@ -93,6 +93,7 @@ notes file named in each heading.
 | 0xf41830 | SPH_UpdateInputState | camera matrix +0xfac8, stick +0xfb14, ideal parameters | medium |
 | 0xf415c0 | SPH_StickTurnDirection |  | medium |
 | 0xf4a9b0 | SPH_SlopeBounds |  | medium |
+| 0xf475b0 | SPH_GetAttachPoint | attach point, pivot, normal for TransitionSwing (via 0xf47550); port/attach/point.cpp | high |
 | 0xf490b0 | SPH_MinSlopeForDirection |  | high |
 | 0xf44c60 | SPH_Job | background job: gather, generate, line tests | medium |
 | 0xf423e0 | SPH_GatherVolumes | volume query (max 128) | medium |
