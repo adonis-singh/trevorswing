@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "motion_case.h"
 #include "msm2/swing.h"
 #include "pe.h"
 #include "physics_case.h"
@@ -70,5 +71,43 @@ double actor_clock(const PhysicsCase& c);
 
 // Port environment over the fake game objects of the loaded case.
 msm2::SwingEnv physics_env(const PhysicsCase& c, PhysicsWorld& w, msm2::SwingWorld* world);
+
+// Objects UpdateMotion reaches beyond the Physics world (arena, after PhysicsWorld's objects).
+struct MotionWorld {
+  uint8_t *hchar, *f110, *msgdesc, *msgkeys, *msgvals;
+};
+MotionWorld& motion_world();
+
+// Replay queues of the stubbed calls UpdateMotion makes directly (MotionCase lists them).
+struct MotionReplay {
+  const MotionCase* c = nullptr;
+  size_t cam_matrix = 0, stick = 0, stickturn = 0, stickplat = 0, stickovr = 0, stickclamp = 0, setting = 0,
+         volume = 0, gravscale = 0, collider = 0, facereq = 0, camturn = 0;
+  int errors = 0;
+  int posted = 0;                               // HeroStateSwingAction messages posted (0x3678bf0)
+  alignas(16) uint8_t msg[0x438];               // the last posted message
+  std::vector<uint32_t> sent;                   // hashes of 0x2a3eea0 messages other than impacts
+  void reset(const MotionCase* cs);
+  int leftover() const;
+};
+MotionReplay& motion_replay();
+
+// Loads a recorded UpdateMotion case into the Physics and Motion worlds and resets both replays.
+void load_motion(const MotionCase& c);
+
+struct MotionResult {
+  std::vector<uint8_t> drv, xform, proc;
+  uint8_t f110;
+  std::array<uint8_t, 16> camhint;
+  uint32_t trk76c;
+  int query_errors;  // Physics world queries (QueryReplay)
+  int call_errors;   // stubbed UpdateMotion calls (MotionReplay)
+};
+// Runs the original UpdateMotion 0x133b2b0 on a recorded case (after load_motion).
+MotionResult run_loaded_motion(const MotionCase& c);
+MotionResult run_original_motion(const MotionCase& c);
+
+// Message field slot of a HeroStateSwingAction field hash (original 0x3093b20 on the loaded descriptor).
+int msg_slot(uint32_t hash);
 
 }  // namespace ts

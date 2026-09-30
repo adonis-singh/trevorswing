@@ -19,6 +19,7 @@ constexpr uint64_t kPhysics = 0x1334640, kFloorPoint = 0xf0baa0, kGroundHeight =
                    kProcessor = 0x119f3f0, kNow = 0xc10e6e0;
 
 QueryReplay g_replay;
+MotionReplay g_mreplay;
 
 // Messages handed out by stub_sendmsg since the last run_original_physics, with the value argument.
 struct Msg {
@@ -68,6 +69,12 @@ MS float stub_cam(void*) {
 // 0x2a3eea0(queue, hash, actor id, 0, 0, 0, 0, 0, 1, value, value, 0, 0) -> message
 MS void* stub_sendmsg(void*, uint32_t hash, uint32_t, uint32_t, uint32_t, uint8_t, uint64_t, uint32_t, uint8_t,
                       float value, float value2, uint64_t, uint64_t) {
+  // 0x133c7e0 pitch category messages
+  if (hash == 0xb0a6aa82u || hash == 0xf0651261u || hash == 0x1dfd3d84u || hash == 0x32177c49u) {
+    alignas(16) static uint8_t buf[0x400];
+    g_mreplay.sent.push_back(hash);
+    return buf;
+  }
   if (hash != 0xb63ed3a3u || std::memcmp(&value, &value2, 4) != 0 || g_nmsg == g_msgs.size()) {
     std::fprintf(stderr, "oracle: unexpected message 0x%08x\n", hash);
     std::abort();
@@ -80,7 +87,113 @@ MS void* stub_sendmsg(void*, uint32_t hash, uint32_t, uint32_t, uint32_t, uint8_
 MS uint32_t* stub_actorid(void*, uint32_t* out) { *out = 0; return out; }
 MS void* stub_processor(void*) { return physics_world().proc; }
 
+// UpdateMotion's stubbed calls (tests/swing/motion_case.h), answered in call order.
+constexpr uint64_t kMotion = 0x133b2b0, kSetMatrix = 0x2cf66b0, kVolume = 0x1007ee0, kGravScale = 0x1468b90,
+                   kCollider = 0x14684c0, kStickWorld = 0x144e060, kStickTurn = 0x1457950,
+                   kStickPlat = 0x145d140, kStickOvr = 0x145e9d0, kStickClamp = 0x145f1f0,
+                   kGameSetting = 0x3603c70, kFaceReq = 0x28c8f30, kCamTurn = 0x1060cd0, kPostMsg = 0x3678bf0,
+                   kMsgSlot = 0x3093b20, kFlagC279a63 = 0xc279a63;
+
+template <class T>
+const T* next(const std::vector<T>& v, size_t& i) {
+  if (i >= v.size()) {
+    g_mreplay.errors++;
+    return nullptr;
+  }
+  return &v[i++];
+}
+
+// Transform::SetMatrix(xf, m, scale) without the scaled-transform branch (xf+0x5f == 1) and dirty tracking.
+MS void stub_setmatrix(float* xf, const float* m, void*) {
+  std::memcpy(xf, m, 64);
+  xf[3] = xf[7] = xf[11] = 0.0f;
+  xf[15] = 1.0f;
+}
+MS uint64_t stub_volume(const float*) {
+  auto* v = next(g_mreplay.c->volume, g_mreplay.volume);
+  return v ? *v : 0;
+}
+MS bool stub_gravscale(void*, float* f71c, float* f720) {
+  auto* v = next(g_mreplay.c->gravscale, g_mreplay.gravscale);
+  *f71c = v ? *v : 0.0f;
+  *f720 = 1.0f;
+  return true;
+}
+MS void stub_collider(uint8_t* col, float) {
+  auto* v = next(g_mreplay.c->collider, g_mreplay.collider);
+  if (v) std::memcpy(col, v->data(), v->size());
+}
+MS float* stub_cammatrix(void*, float* out) {
+  auto* v = next(g_mreplay.c->cam_matrix, g_mreplay.cam_matrix);
+  if (v) std::memcpy(out, v->data(), 64);
+  return out;
+}
+MS float* stub_stickworld(float* out, void*, float* mag, float* ang) {
+  auto* v = next(g_mreplay.c->stick, g_mreplay.stick);
+  if (!v) return out;
+  std::memcpy(out, v->dir.data(), 12);
+  *mag = v->mag;
+  *ang = v->ang;
+  return out;
+}
+MS float* stub_stickturn(float* out, const float*, const float*, float) {
+  auto* v = next(g_mreplay.c->stickturn, g_mreplay.stickturn);
+  if (v) std::memcpy(out, v->data(), 12);
+  return out;
+}
+MS float* stub_stickplat(void*, float* out, const float*) {
+  auto* v = next(g_mreplay.c->stickplat, g_mreplay.stickplat);
+  if (v) std::memcpy(out, v->data(), 12);
+  return out;
+}
+MS bool stub_stickovr(void*, float* stick) {
+  auto* v = next(g_mreplay.c->stickovr, g_mreplay.stickovr);
+  if (!v) return false;
+  if (v->hit) std::memcpy(stick, v->dir.data(), 12);
+  return v->hit;
+}
+MS void stub_stickclamp(void*, float* stick, float, bool) {
+  auto* v = next(g_mreplay.c->stickclamp, g_mreplay.stickclamp);
+  if (v) std::memcpy(stick, v->data(), 12);
+}
+MS float stub_gamesetting(void*, const uint32_t* key) {
+  auto* v = next(g_mreplay.c->setting, g_mreplay.setting);
+  if (!v) return 0.0f;
+  if (*key != v->key) g_mreplay.errors++;
+  return v->value;
+}
+MS bool stub_facereq(void*, float* dir, void*) {
+  auto* v = next(g_mreplay.c->facereq, g_mreplay.facereq);
+  if (!v) return false;
+  std::memcpy(dir, v->dir.data(), 12);
+  return v->r;
+}
+MS void stub_camturn(void*, float, float) {
+  if (g_mreplay.camturn++ >= g_mreplay.c->camturn) g_mreplay.errors++;
+}
+MS void stub_postmsg(void*, const uint8_t* msg) {
+  std::memcpy(g_mreplay.msg, msg, sizeof g_mreplay.msg);
+  g_mreplay.posted++;
+}
+MS void* stub_memcpy(void* d, const void* s, size_t n) { return std::memcpy(d, s, n); }
+
 }  // namespace
+
+void MotionReplay::reset(const MotionCase* cs) {
+  *this = MotionReplay{};
+  c = cs;
+}
+
+int MotionReplay::leftover() const {
+  return (int)(c->cam_matrix.size() - cam_matrix) + (int)(c->stick.size() - stick) +
+         (int)(c->stickturn.size() - stickturn) + (int)(c->stickplat.size() - stickplat) +
+         (int)(c->stickovr.size() - stickovr) + (int)(c->stickclamp.size() - stickclamp) +
+         (int)(c->setting.size() - setting) + (int)(c->volume.size() - volume) +
+         (int)(c->gravscale.size() - gravscale) + (int)(c->collider.size() - collider) +
+         (int)(c->facereq.size() - facereq) + (int)(c->camturn - camturn);
+}
+
+MotionReplay& motion_replay() { return g_mreplay; }
 
 int QueryReplay::leftover() const {
   return (int)(c->floorpoint.size() - fp) + (int)(c->groundheight.size() - gh) + (int)(c->platvel.size() - pv) +
@@ -109,6 +222,20 @@ Oracle& Oracle::get() {
     e.patch_jump(kSendMsg, (void*)&stub_sendmsg);
     e.patch_jump(kActorId, (void*)&stub_actorid);
     e.patch_jump(kProcessor, (void*)&stub_processor);
+    e.patch_jump(kSetMatrix, (void*)&stub_setmatrix);
+    e.patch_jump(kVolume, (void*)&stub_volume);
+    e.patch_jump(kGravScale, (void*)&stub_gravscale);
+    e.patch_jump(kCollider, (void*)&stub_collider);
+    e.patch_jump(kStickWorld, (void*)&stub_stickworld);
+    e.patch_jump(kStickTurn, (void*)&stub_stickturn);
+    e.patch_jump(kStickPlat, (void*)&stub_stickplat);
+    e.patch_jump(kStickOvr, (void*)&stub_stickovr);
+    e.patch_jump(kStickClamp, (void*)&stub_stickclamp);
+    e.patch_jump(kGameSetting, (void*)&stub_gamesetting);
+    e.patch_jump(kFaceReq, (void*)&stub_facereq);
+    e.patch_jump(kCamTurn, (void*)&stub_camturn);
+    e.patch_jump(kPostMsg, (void*)&stub_postmsg);
+    e.set_import("vcruntime140.dll!memcpy", (void*)&stub_memcpy);
     return o;
   }();
   return *o;
@@ -230,6 +357,95 @@ msm2::SwingEnv physics_env(const PhysicsCase& c, PhysicsWorld& w, msm2::SwingWor
           reinterpret_cast<msm2::SwingProcessor*>(w.proc),
           c.plat != 0,
           actor_clock(c)};
+}
+
+MotionWorld& motion_world() {
+  static MotionWorld* w = [] {
+    physics_world();
+    auto* w = new MotionWorld;
+    auto p = [](uint64_t off) { return reinterpret_cast<uint8_t*>(kArena + off); };
+    w->hchar = p(0xe000);
+    w->f110 = p(0xf000);  // byte +0xa54 written by 0x113a4e0
+    w->msgdesc = p(0x10000);
+    w->msgkeys = p(0x10400);
+    w->msgvals = p(0x10800);
+    return w;
+  }();
+  return *w;
+}
+
+void load_motion(const MotionCase& c) {
+  auto& o = Oracle::get();
+  auto& w = physics_world();
+  auto& m = motion_world();
+  w.load(c.phys);
+  auto put = [](uint8_t* dst, const std::vector<uint8_t>& src) { std::memcpy(dst, src.data(), src.size()); };
+  auto setp = [](uint8_t* obj, size_t off, const void* p) { std::memcpy(obj + off, &p, 8); };
+  put(w.drv, c.drv);
+  put(w.actorxf, c.xform);
+  put(w.proc, c.proc);
+  put(m.hchar + 0xa0, c.hc_a0);
+  put(m.hchar + 0x538, c.hc_538);
+  setp(w.drv, 0x10, w.actor);
+  setp(w.drv, 0x128, w.cache);
+  for (size_t off : {0x398, 0x3a0, 0x3a8, 0x3b0, 0x3b8})
+    setp(w.drv, off, reinterpret_cast<void*>(rebase_trk(c.phys, at<uint64_t>(c.drv, off), w)));
+  setp(w.drv, 0xf8, m.msgdesc);
+  setp(w.drv, 0x110, m.f110);
+  setp(w.cache, 0x50, m.hchar);
+  // Tracker +0x48 is the character cache (0xf30200 reads the camera through it).
+  if (at<uint64_t>(c.phys.trk, 0x48) != at<uint64_t>(c.drv, 0x128)) {
+    std::fprintf(stderr, "oracle: frame %llu: tracker+0x48 is not the cache\n", (unsigned long long)c.frame);
+    std::abort();
+  }
+  setp(w.trk, 0x48, w.cache);
+  setp(w.mover, 0, reinterpret_cast<void*>(at<uint64_t>(c.phys.mover, 0) - c.image_base + o.exe.base));
+  setp(w.camera + 0x400, 0x80, (void*)&stub_cammatrix);
+  // Message descriptor: open-addressed hash table (keys at +0x10, values at +0x18, capacity +0x24,
+  // value stride +0x2c) and per-field byte counts at +0x180/+0x1a0.
+  const MsgDesc& d = c.msg_desc;
+  uint32_t cap = at<uint32_t>(d.desc, 0x24), stride = at<uint32_t>(d.desc, 0x2c);
+  if (cap * 4 > d.keys.size() || cap * stride > d.vals.size()) {
+    std::fprintf(stderr, "oracle: message table (capacity %u, stride %u) larger than recorded\n", cap, stride);
+    std::abort();
+  }
+  put(m.msgdesc, d.desc);
+  put(m.msgkeys, d.keys);
+  put(m.msgvals, d.vals);
+  setp(m.msgdesc, 0x10, m.msgkeys);
+  setp(m.msgdesc, 0x18, m.msgvals);
+  o.exe.ref<double>(kNow) = c.phys.now;
+  o.exe.ref<uint8_t>(0xb220200) = c.phys.swflag;
+  o.exe.ref<uint8_t>(kFlagC279a63) = c.g279a63;
+  g_replay.reset(&c.phys);
+  g_mreplay.reset(&c);
+  g_nmsg = 0;
+}
+
+MotionResult run_loaded_motion(const MotionCase& c) {
+  auto& o = Oracle::get();
+  auto& w = physics_world();
+  o.fn<void(MS*)(void*, float)>(kMotion)(w.drv, c.dt);
+  MotionResult r;
+  r.drv.assign(w.drv, w.drv + 0x730);
+  r.xform.assign(w.actorxf, w.actorxf + 64);
+  r.proc.assign(w.proc, w.proc + 0x2f0);
+  r.f110 = motion_world().f110[0xa54];
+  std::memcpy(r.camhint.data(), w.camera + 0x14c, 16);
+  std::memcpy(&r.trk76c, w.trk + 0x76c, 4);
+  r.query_errors = g_replay.errors + g_replay.leftover();
+  r.call_errors = g_mreplay.errors + g_mreplay.leftover();
+  return r;
+}
+
+MotionResult run_original_motion(const MotionCase& c) {
+  load_motion(c);
+  return run_loaded_motion(c);
+}
+
+int msg_slot(uint32_t hash) {
+  auto* p = Oracle::get().fn<const uint8_t*(MS*)(const void*, uint32_t)>(kMsgSlot)(motion_world().msgdesc + 0x10, hash);
+  return p ? *p : -1;
 }
 
 }  // namespace ts
