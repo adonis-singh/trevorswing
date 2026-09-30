@@ -1,6 +1,7 @@
 // Line-based control server on 127.0.0.1:<TS_CTL_PORT>. One command per line, one reply line each.
 //   ping                                  -> ok
 //   frame                                 -> <frame index>
+//   qpc                                   -> <QueryPerformanceCounter now>
 //   pad on|off                            -> ok               (own pad index 0 or pass through)
 //   live <buttons> <lt> <rt> <lx> <ly> <rx> <ry>  -> ok       (state used when no script runs)
 //   script <windows path>                 -> ok <frames> <start frame>
@@ -13,6 +14,7 @@
 //   stall <period> <ms,ms,...> | stall 0  -> ok               (sleep in the game thread every period frames)
 //   probe                                 -> real XInputGetState results for pads 0-3
 //   stats                                 -> pad status and per-hook call counts
+//   calls                                 -> ok <hook>=<calls since install> ...
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
@@ -30,6 +32,11 @@ static std::string handle(const std::string& line) {
     ls >> cmd;
     if (cmd == "ping") return "ok";
     if (cmd == "frame") return std::to_string((long long)g_frame);
+    if (cmd == "qpc") {
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        return std::to_string((long long)t.QuadPart);
+    }
     if (cmd == "pad") {
         std::string v;
         ls >> v;
@@ -92,6 +99,11 @@ static std::string handle(const std::string& line) {
         if (period && ms.empty()) return "err usage: stall <period> <ms,ms,...> | stall 0";
         stall_set(period, ms);
         return "ok";
+    }
+    if (cmd == "calls") {
+        std::string r = "ok";
+        for (Hook* h : hooks_snapshot()) r += " " + h->name + "=" + std::to_string((long long)h->calls);
+        return r;
     }
     if (cmd == "stats") {
         std::string r = pad_status();

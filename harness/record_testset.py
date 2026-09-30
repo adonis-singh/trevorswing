@@ -5,10 +5,14 @@
                                  then swap it with data/recordings/testset/ and rewrite tests/testset.txt
   record_testset.py --dev NAME   record one session into data/recordings/dev/NAME (no swap), for tuning
 
-Every session is recorded with the union of harness/hook/specs/testset/*.spec (msm2.merge_specs). Session file:
+Every session is recorded with the union of harness/hook/specs/testset/*.spec (msm2.merge_specs), merged once
+at the start of the run into testset.new/union.spec so every session has the same hooks even if spec files
+change during the run. Every session also captures video.mp4 with its frame map (harness/video.py).
+Session file:
   {"save": <data/saves dir>, "pad": <pad script>, "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
    "expect_states": {<hero state class>: <minimum times entered>}, "covers": <text>}
-A session fails if a state is entered fewer times than expected or the hero ends up swimming.
+A session fails if a state is entered fewer times than expected or the hero ends up swimming. The whole
+set fails if a hook is never called in any session or a dump is unreadable in every call of its hook.
 The MSM2 lock is taken for each recording and released after it, so other workstreams can get in between.
 """
 import ctypes
@@ -28,23 +32,33 @@ import states
 REPO = msm2.REPO
 OWNER = "msm2-harness"
 SESSIONS = REPO / "harness/testset"
-SPECS = sorted((REPO / "harness/hook/specs/testset").glob("*.spec"))
+SPEC_DIR = REPO / "harness/hook/specs/testset"
 REC = msm2.RECORDINGS
 TESTSET_TXT = REPO / "tests/testset.txt"
 
 
-def record_one(name, session_dir):
+def spec_sources():
+    """[(repo path, git blob hash of the working-tree file)] of the test set spec files."""
+    specs = sorted(SPEC_DIR.glob("*.spec"))
+    blobs = msm2.sh("git", "-C", str(REPO), "hash-object", *map(str, specs)).split()
+    return [(str(p.relative_to(REPO)), b) for p, b in zip(specs, blobs)]
+
+
+def record_one(name, session_dir, union, sources):
     cfg = json.loads((SESSIONS / f"{name}.json").read_text())
     while not msm2.try_lock(OWNER):
-        time.sleep(120)
+        time.sleep(30)
     os.environ["MSM2_OWNER"] = OWNER
     try:
-        meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], SPECS, cfg.get("stall"), cfg["hero"])
+        meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], [union], cfg.get("stall"), cfg["hero"],
+                           video=True)
     finally:
         if msm2.session_exists():
             msm2.stop()
         msm2.unlock()
     counts = Counter(s.removeprefix("Hero::") for _, s in states.hero_states(recording.load(REC / session_dir)))
+    meta["specs"] = [p for p, _ in sources]
+    meta["spec_blobs"] = dict(sources)
     meta["covers"] = cfg["covers"]
     meta["hero_states"] = dict(counts.most_common())
     (REC / session_dir / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
@@ -52,6 +66,24 @@ def record_one(name, session_dir):
     assert not short, f"{name}: states entered fewer times than expected {cfg['expect_states']}: {short}"
     assert not counts["HeroStateSwim"], f"{name}: the hero ended up in the water"
     print(f"{name}: ok, states {dict(counts.most_common(8))}")
+    return meta
+
+
+def check_set(metas):
+    """Every hook called somewhere in the set; every dump readable at least once. Returns the summary."""
+    total = {}
+    for m in metas.values():
+        for h, v in m["hooks"].items():
+            t = total.setdefault(h, {"calls": 0, "records_pre": 0, "records_post": 0, "bytes": 0, "unreadable": Counter()})
+            for k in ("calls", "records_pre", "records_post", "bytes"):
+                t[k] += v[k]
+            t["unreadable"].update(v["unreadable"])
+    uncalled = [h for h, t in total.items() if t["calls"] == 0]
+    dead = [f"{h}: {lab}" for h, t in total.items() for lab, n in t["unreadable"].items()
+            if n == t["records_post" if lab.startswith("post") else "records_pre"]]
+    assert not uncalled, f"hooks never called in any test set session: {uncalled}"
+    assert not dead, f"dumps unreadable in every call: {dead}"
+    return {h: {**t, "unreadable": dict(t["unreadable"])} for h, t in total.items()}
 
 
 def exchange(a, b):
@@ -62,16 +94,31 @@ def exchange(a, b):
 
 
 def main():
+    sources = spec_sources()
     if sys.argv[1:2] == ["--dev"]:
         name = sys.argv[2]
         shutil.rmtree(REC / "dev" / name, ignore_errors=True)
-        record_one(name, f"dev/{name}")
+        union = REC / "dev" / f"{name}.union.spec"
+        union.write_text(msm2.merge_specs([REPO / p for p, _ in sources]))
+        record_one(name, f"dev/{name}", union, sources)
         return
     names = sorted(p.stem for p in SESSIONS.glob("*.json"))
     new, cur = REC / "testset.new", REC / "testset"
     shutil.rmtree(new, ignore_errors=True)
-    for name in names:
-        record_one(name, f"testset.new/{name}")
+    new.mkdir()
+    union = new / "union.spec"
+    union.write_text(msm2.merge_specs([REPO / p for p, _ in sources]))
+    t0 = time.time()
+    metas = {name: record_one(name, f"testset.new/{name}", union, sources) for name in names}
+    hooks = check_set(metas)
+    summary = {
+        "recorded": time.strftime("%Y-%m-%d %H:%M:%S"), "minutes": round((time.time() - t0) / 60, 1),
+        "spec_blobs": dict(sources),
+        "sessions": {n: {k: m[k] for k in ("frames", "rec_bytes", "uncalled_hooks")} | {"video_fps": m["video"]["fps"]}
+                     for n, m in metas.items()},
+        "hooks": hooks,
+    }
+    (new / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     if cur.exists():
         exchange(new, cur)
         shutil.rmtree(new)
@@ -83,6 +130,8 @@ def main():
         "# Written by harness/record_testset.py; sessions are defined in harness/testset/*.json.\n"
         + "".join(f"testset/{n}\n" for n in names))
     print(f"test set: {len(names)} sessions in {cur}")
+    for h, t in hooks.items():
+        print(f"  {h}: {t['calls']} calls, {t['bytes'] / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

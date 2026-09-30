@@ -139,6 +139,50 @@ def load(path):
     return rec
 
 
+def scan(path):
+    """Per-hook totals without keeping dump data: {"frames": [(index, qpc)], "qpc_freq", "hooks": {name:
+    {"rva", "records_pre", "records_post", "bytes", "unreadable": {"<phase> <label>": n}}}}."""
+    path = Path(path)
+    b = (path / "rec.bin" if path.is_dir() else path).read_bytes()
+    assert b[:8] == b"TSREC001", b[:8]
+    _, freq, _ = struct.unpack_from("<QQQ", b, 8)
+    hooks, dumps, frames, o = {}, {}, [], 32
+    while o + 8 <= len(b):
+        typ, ln = struct.unpack_from("<II", b, o)
+        if o + 8 + ln > len(b):
+            break
+        p = memoryview(b)[o + 8:o + 8 + ln]
+        if typ == HOOKDEF:
+            hid, rva, _ = struct.unpack_from("<IQB", p, 0)
+            name, q = _str(bytes(p[:]), 13)
+            hooks[hid] = {"name": name, "rva": f"{rva:#x}", "records_pre": 0, "records_post": 0,
+                          "bytes": 0, "unreadable": {}}
+            (nd,) = struct.unpack_from("<H", p, q)
+            q += 2
+            for _ in range(nd):
+                did, phase, _, _ = struct.unpack_from("<HBBI", p, q)
+                label, q = _str(bytes(p[:]), q + 8)
+                _, q = _str(bytes(p[:]), q)
+                dumps[did] = (hid, f"{'post' if phase else 'pre'} {label}")
+        elif typ == FRAME:
+            frames.append(struct.unpack_from("<QQ", p, 0))
+        elif typ == CALL:
+            hid, phase = struct.unpack_from("<IB", p, 0)
+            h = hooks[hid]
+            h["records_post" if phase else "records_pre"] += 1
+            h["bytes"] += 8 + ln
+            (nd,) = struct.unpack_from("<H", p, 36)
+            q = 38
+            for _ in range(nd):
+                did, ok, _, ln2 = struct.unpack_from("<HBBI", p, q)
+                if not ok:
+                    lab = dumps[did][1]
+                    h["unreadable"][lab] = h["unreadable"].get(lab, 0) + 1
+                q += 16 + ln2
+        o += 8 + ln
+    return {"frames": frames, "qpc_freq": freq, "hooks": {h.pop("name"): h for h in hooks.values()}}
+
+
 def regs(data):
     """Full register context dump -> dict of gpr name -> int, plus 'xmm' list of 16-byte values."""
     gpr = struct.unpack_from("<16Q", data, 256)

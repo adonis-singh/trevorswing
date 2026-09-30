@@ -26,7 +26,8 @@ $(OUT)/mh/%.o: $(MH)/src/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 install: $(OUT)/version.dll
-	cp $(OUT)/version.dll $(HOME)/Games/MSM2/version.dll
+	cp $(OUT)/version.dll $(HOME)/Games/MSM2/version.dll.new
+	mv -f $(HOME)/Games/MSM2/version.dll.new $(HOME)/Games/MSM2/version.dll
 
 clean:
 	rm -rf $(OUT)

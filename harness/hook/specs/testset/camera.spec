@@ -1,0 +1,83 @@
+# Traversal camera (docs/re/swing-camera.md). Tests: tests/camera/. Workstream port-camera.
+#
+# HeroCameraManager::Update(cm, float dt /*xmm1*/): the whole manager (0x1430 bytes) before and after.
+# Contains the FollowController (cm+0x3a8) and every traversal camera module.
+hook cam_update 10665a0
+  pre  regs
+  pre  cm rcx 0x1430
+  post cm @rcx 0x1430
+# SwingCam::Update(m = cm+0xc98, float dt /*xmm1*/, bool active /*r8b*/, bool snap /*r9b*/).
+# Module is 0x308 bytes (FollowController +0x8f0..+0xbf8). *(m+0x30) = 13-float result block.
+hook swingcam f74650
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+  post blk [@rcx+0x30] 0x34
+# Sub-updates, each (m, float dt /*xmm1*/, bool active /*r8b*/, cfg /*r9*/) unless noted.
+# BaseOffset(m, cfg /*rdx*/).
+hook swingcam_base f77810
+  pre  regs
+  pre  m rcx 0x308
+  pre  cfg rdx 0x3f8
+  post m @rcx 0x308
+hook swingcam_fov f75120
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+hook swingcam_x f76160
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+hook swingcam_y f76630
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+hook swingcam_z f76cf0
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+# Pitch(m, dt, active, cfg, bool snap /*[rsp+0x28]*/).
+hook swingcam_pitch f75470
+  pre  regs
+  pre  m rcx 0x308
+  pre  snap rsp+0x28 8
+  post m @rcx 0x308
+hook swingcam_roll f75c60
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+# External-camera blend(m, float* block /*rdx*/, cfg /*r8*/, float dt /*xmm3*/).
+hook swingcam_blend f73510
+  pre  regs
+  pre  m rcx 0x308
+  pre  blk rdx 0x34
+  post m @rcx 0x308
+  post blk @rdx 0x34
+# HeroStateSwingLocal swing-angle query 0x1339460(swing, float* outE0, float* outDC, 1, 0), called from
+# SwingCam::Update while swinging: the whole swing driver at camera time.
+hook swingcam_swing 1339460
+  pre  swing rcx 0x730
+# Current hero state processor / driver (StateMachine getters, many callers; the calls made inside
+# SwingCam::Update are the ones between its pre and post records). vt -> class via data/re/vtables.tsv.
+hook state_proc 3674340
+  post vt  rax 8
+hook state_drv 36742d0
+  post vt   rax 8
+  post f3a8 rax+0x3a8 1
+  post f5e8 rax+0x5e8 12
+# Camera2::LookCameraMover input (vf16), update A (vf13 body), update B (vf14 body). Shared by every
+# LookCameraMover subclass: filter on the vtable (FollowCameraMover vt 0x537ff18). 0x3d8 bytes.
+hook mover_input 3345800
+  pre  mv rcx 0x3d8
+  post mv @rcx 0x3d8
+hook mover_upd_a 3345320
+  pre  regs
+  pre  mv rcx 0x3d8
+  post mv @rcx 0x3d8
+hook mover_upd_b 33454b0
+  pre  regs
+  pre  mv rcx 0x3d8
+  post mv @rcx 0x3d8
+# HeroCameraManager batch C: copies the camera component's world matrix into cm+0x1c0 (final pose).
+hook cam_final 105a760
+  post mat [@rcx]+0x1c0 64

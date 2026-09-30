@@ -9,9 +9,10 @@
   msm2.py hold KEY SECS    hold a key down for SECS seconds
   msm2.py press BTN...     tap pad buttons through the hook (A, B, BACK, UP, ...; 'wait:<s>' sleeps)
   msm2.py save NAME        manual save from the pause menu, stored as data/saves/NAME (bootable)
-  msm2.py record SESSION --save SAVE --pad PAD [--spec F]... [--stall P:MS,MS] [--hero H]
+  msm2.py record SESSION --save SAVE --pad PAD [--spec F]... [--stall P:MS,MS] [--hero H] [--video]
                            boot, load specs, record data/recordings/SESSION while PAD plays, stop,
-                           write session.json
+                           write session.json (with per-hook call counts); --video also captures
+                           video.mp4 and its frame map (harness/video.py)
   msm2.py stop             kill our gamescope by PID and wineserver -k the msm2 prefix (keeps the lock)
   msm2.py lock OWNER       take data/locks/msm2 (removes it first if stale: owner file > 45 min old, no game)
   msm2.py unlock           release data/locks/msm2 (the game must be stopped)
@@ -351,30 +352,68 @@ def save_game(name):
 RECORDINGS = REPO / "data/recordings"
 
 
-def record(session, save, pad, specs=(), stall=None, hero=None, shot_every=3.0):
+HOOK_LOG = REPO / "data/hook/hook.log"
+
+
+def hook_fatal():
+    """FATAL lines of the hook DLL's log (the DLL exits the game after logging one)."""
+    return [l for l in HOOK_LOG.read_text(errors="replace").splitlines() if "FATAL" in l]
+
+
+def hook_calls(c):
+    """{hook name: calls since install} from the hook's `calls` command."""
+    return {k: int(v) for k, v in (kv.split("=") for kv in c.cmd("calls").split()[1:])}
+
+
+def record(session, save, pad, specs=(), stall=None, hero=None, video=False, shot_every=3.0):
     """Boot from a save, load specs, record while a pad script plays, stop the game, write session.json.
-    stall: "<period>:<ms>,<ms>,..." frame hitches during the recording (see ctl `stall`)."""
+    stall: "<period>:<ms>,<ms>,..." frame hitches during the recording (see ctl `stall`).
+    video: capture the screen to video.mp4 with a frame map (harness/video.py).
+    Fails with the hook log's FATAL line if the game exits (e.g. a hook that cannot be installed)."""
+    try:
+        return _record(session, save, pad, specs, stall, hero, video, shot_every)
+    except Exception as e:
+        fatal = hook_fatal()
+        if fatal:
+            raise RuntimeError(f"recording {session} failed, hook log: {fatal}") from e
+        raise
+
+
+def _record(session, save, pad, specs, stall, hero, video, shot_every):
     import json
+    import signal
     sys.path.insert(0, str(REPO / "harness"))
+    import recording
+    import video as V
     from ctl import Ctl, winpath
+    from PIL import Image
     require_lock()
     out = RECORDINGS / session
     assert not out.exists(), f"{out} exists"
     (out / "shots").mkdir(parents=True)
     spec = out / "spec.spec"
     spec.write_text(merge_specs(specs))
+    n_hooks = sum(l.startswith("hook ") for l in spec.read_text().splitlines())
     boot_s = boot(save)
     c = Ctl()
-    c.cmd(f"load {winpath(spec)}")
+    installed = int(c.cmd(f"load {winpath(spec)}").split()[1])
+    assert installed == n_hooks, f"{installed} of {n_hooks} hooks installed"
+    cap = None
+    if video:
+        cap = subprocess.Popen([sys.executable, str(REPO / "harness/capture.py"), str(gamescope_pid()),
+                                str(out / "video.mkv"), str(out / "video_frames.csv")],
+                               stdout=subprocess.PIPE, text=True)
+        assert cap.stdout.readline().strip() == "capturing", "video capture did not start"
+        syncs = [V.clock_sync(c)]
     if stall:
         period, ms = stall.split(":")
         c.cmd(f"stall {period} {ms}")
+    calls0 = hook_calls(c)
     c.cmd("rec_start " + session.replace("/", "\\"))
     n, start_frame = map(int, c.cmd(f"script {winpath(pad)}").split()[1:])
     end = start_frame + n
     k = 0
     while int(c.cmd("frame")) < end:
-        from PIL import Image
         png = shot(f"/tmp/msm2_rec_{os.getpid()}.png")
         Image.open(png).convert("RGB").resize((960, 540)).save(out / f"shots/{k:03d}_f{int(c.cmd('frame')) - start_frame}.jpg", quality=85)
         k += 1
@@ -383,10 +422,19 @@ def record(session, save, pad, specs=(), stall=None, hero=None, shot_every=3.0):
     if stall:
         c.cmd("stall 0")
     frames = int(c.cmd("rec_stop").split()[1])
+    calls1 = hook_calls(c)
+    if cap:
+        syncs.append(V.clock_sync(c))
+        cap.send_signal(signal.SIGINT)
+        cap_out = cap.communicate(timeout=60)[0]
+        assert cap.returncode == 0, f"video capture failed: {cap_out}"
     stop()
     with open(out / "rec.bin", "rb") as f:
         head = f.read(32)
     assert head[:8] == b"TSREC001"
+    scan = recording.scan(out)
+    hooks = {name: {"calls": calls1[name] - calls0[name], **h} for name, h in scan["hooks"].items()}
+    uncalled = [name for name, h in hooks.items() if h["calls"] == 0]
     commit = sh("git", "-C", str(REPO), "rev-parse", "HEAD").strip()
     dirty = bool(sh("git", "-C", str(REPO), "status", "--porcelain", "--", "harness").strip())
     meta = {
@@ -397,9 +445,23 @@ def record(session, save, pad, specs=(), stall=None, hero=None, shot_every=3.0):
         "image_base": f"{int.from_bytes(head[8:16], 'little'):#x}", "frames": frames,
         "boot_s": round(boot_s, 1), "recorded_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "rec_bytes": (out / "rec.bin").stat().st_size,
+        "uncalled_hooks": uncalled, "hooks": hooks,
     }
+    if cap:
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(out / "video.mkv"), "-c", "copy", str(out / "video.mp4")],
+                       check=True)
+        (out / "video.mkv").unlink()
+        nv = len(V.video_frames(out))
+        span = (V.video_frames(out)[-1][1] - V.video_frames(out)[0][1]) / 1e9
+        meta["video"] = {"clock_sync": syncs, "frames": nv, "fps": round((nv - 1) / span, 2),
+                         "bytes": (out / "video.mp4").stat().st_size}
     (out / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
-    print(f"recorded {out}: {frames} frames, {meta['rec_bytes'] / 1e6:.1f} MB")
+    if cap and V.LATENCY_MS is not None:
+        V.write_map(out, V.LATENCY_MS)
+    for name in uncalled:
+        print(f"WARNING: hook {name} was never called during {session}")
+    print(f"recorded {out}: {frames} frames, {meta['rec_bytes'] / 1e6:.1f} MB, calls "
+          + " ".join(f"{k}={h['calls']}" for k, h in hooks.items()))
     return meta
 
 
@@ -444,8 +506,9 @@ def main():
         ap.add_argument("--spec", action="append", default=[])
         ap.add_argument("--stall")
         ap.add_argument("--hero")
+        ap.add_argument("--video", action="store_true")
         a = ap.parse_args(args)
-        record(a.session, a.save, a.pad, a.spec, a.stall, a.hero)
+        record(a.session, a.save, a.pad, a.spec, a.stall, a.hero, a.video)
     elif cmd == "lock":
         lock(args[0])
     elif cmd == "unlock":

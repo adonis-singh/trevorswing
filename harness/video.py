@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Video of a recorded session (`msm2.py record --video`) and its mapping to recording frames.
+
+  video.py map <session dir>         rewrite video_map.csv from video_frames.csv, session.json and rec.bin
+  video.py calibrate <session dir>   measure the display latency from the pad script's first camera turn
+
+Files in the session directory:
+  video.mp4          H.264 1280x720, one video frame per composited gamescope frame (~60 fps, variable)
+  video_frames.csv   video_frame,mono_ns: CLOCK_MONOTONIC arrival time of each video frame (capture.py)
+  video_map.csv      video_frame,qpc,frame,script_frame: the game frame each video frame shows
+                     (frame = recording frame index, script_frame = frame - script_start_frame; empty
+                     when the video frame is outside the recording)
+session.json "video": {"clock_sync": [...], "latency_ms": ..., "frames": n, "fps": ...}
+
+Clock: Wine's QueryPerformanceCounter is CLOCK_MONOTONIC in 100 ns units plus a constant offset. The
+offset is measured before and after the recording with the hook's `qpc` command (sample with the
+smallest round trip). A game frame's image reaches the capture LATENCY_MS after its FRAME record (the
+XInputGetState poll at the start of the frame); `calibrate` measures it.
+"""
+import csv
+import json
+import sys
+from pathlib import Path
+
+import recording
+
+LATENCY_MS = None  # set from `calibrate` measurements; see docs/log/msm2-harness.md
+
+
+def clock_sync(ctl, n=9):
+    """[mono_ns, qpc, rtt_ns] of the sample with the smallest round trip to the hook's `qpc` command."""
+    import time
+    best = None
+    for _ in range(n):
+        t0 = time.monotonic_ns()
+        q = int(ctl.cmd("qpc"))
+        t1 = time.monotonic_ns()
+        if best is None or t1 - t0 < best[2]:
+            best = [(t0 + t1) // 2, q, t1 - t0]
+    return best
+
+
+def offset_ns(syncs):
+    """mono_ns - qpc*100, averaged over the sync samples."""
+    return sum(m - q * 100 for m, q, _ in syncs) / len(syncs)
+
+
+def video_frames(sdir):
+    with open(Path(sdir) / "video_frames.csv") as f:
+        return [(int(r["video_frame"]), int(r["mono_ns"])) for r in csv.DictReader(f)]
+
+
+def build_map(sdir, latency_ms):
+    """[(video_frame, capture qpc, frame index or None)]: the last recording frame whose FRAME record is
+    at least latency_ms (minus half a frame) before the video frame arrived."""
+    import bisect
+    sdir = Path(sdir)
+    meta = json.loads((sdir / "session.json").read_text())
+    off = offset_ns(meta["video"]["clock_sync"])
+    frames = recording.scan(sdir)["frames"]
+    qpcs = [q for _, q in frames]
+    lat = (latency_ms - 8.3) * 1e4
+    out = []
+    for v, mono in video_frames(sdir):
+        cq = round((mono - off) / 100)
+        k = bisect.bisect_right(qpcs, cq - lat) - 1
+        inside = 0 <= k and cq - lat <= qpcs[-1] + 17e4
+        out.append((v, cq, frames[k][0] if inside else None))
+    return out
+
+
+def write_map(sdir, latency_ms):
+    sdir = Path(sdir)
+    meta = json.loads((sdir / "session.json").read_text())
+    start = meta["script_start_frame"]
+    rows = build_map(sdir, latency_ms)
+    with open(sdir / "video_map.csv", "w") as f:
+        f.write("video_frame,qpc,frame,script_frame\n")
+        for v, q, fr in rows:
+            f.write(f"{v},{q},{'' if fr is None else fr},{'' if fr is None else fr - start}\n")
+    meta["video"]["latency_ms"] = latency_ms
+    (sdir / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
+    return rows
+
+
+def read_map(sdir):
+    """{video_frame: script_frame} for video frames inside the recording."""
+    with open(Path(sdir) / "video_map.csv") as f:
+        return {int(r["video_frame"]): int(r["script_frame"]) for r in csv.DictReader(f) if r["frame"]}
+
+
+def decode_gray(path, w=160, h=90):
+    """All frames of a video as a (n, h, w) uint8 array (grayscale, downscaled), in decode order."""
+    import subprocess
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-fps_mode", "passthrough",
+                          "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                         check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, h, w)
+
+
+def calibrate(sdir):
+    """Display latency in ms from the onset of the first camera turn (a pad line with rx != 0 after idle
+    lines): the first video frame whose image moves much more than during the idle frames before it."""
+    import numpy as np
+    sdir = Path(sdir)
+    meta = json.loads((sdir / "session.json").read_text())
+    off = offset_ns(meta["video"]["clock_sync"])
+    pad = Path(__file__).resolve().parent.parent / meta["pad"]
+    lines = [l.split() for l in pad.read_text().splitlines() if l.strip() and not l.startswith("#")]
+    k = 0
+    for n, btn, lt, rt, lx, ly, rx, ry in lines:
+        if int(rx) != 0:
+            break
+        k += int(n)
+    else:
+        raise ValueError("pad script has no camera turn")
+    turn_frame = meta["script_start_frame"] + k
+    fq = dict(recording.scan(sdir)["frames"])
+    t_turn = fq[turn_frame] * 100 + off
+    vf = video_frames(sdir)
+    g = decode_gray(sdir / "video.mp4").astype(np.int16)
+    assert len(g) == len(vf), f"{len(g)} decoded frames vs {len(vf)} timestamps"
+    diff = np.abs(np.diff(g, axis=0)).mean(axis=(1, 2))  # diff[i]: frame i+1 vs i
+    before = [i for i, (_, m) in enumerate(vf[1:]) if t_turn - 400e6 < m < t_turn]
+    base = np.median(diff[before])
+    after = [i for i, (_, m) in enumerate(vf[1:]) if t_turn <= m < t_turn + 300e6]
+    onset = next(i for i in after if diff[i] > max(4 * base, base + 2))
+    lat = (vf[onset + 1][1] - t_turn) / 1e6
+    print(f"{sdir.name}: turn at script frame {k}, idle diff {base:.2f}, onset video frame {onset + 1} "
+          f"(diff {diff[onset]:.2f}), latency {lat:.1f} ms")
+    return lat
+
+
+def main():
+    cmd, sdir = sys.argv[1], sys.argv[2]
+    if cmd == "map":
+        rows = write_map(sdir, LATENCY_MS)
+        print(f"{sdir}: {sum(r[2] is not None for r in rows)}/{len(rows)} video frames inside the recording")
+    elif cmd == "calibrate":
+        calibrate(sdir)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

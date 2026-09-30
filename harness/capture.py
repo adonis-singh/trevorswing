@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Video capture of a headless gamescope through its PipeWire stream.
+
+  capture.py <gamescope pid> <out.mkv> <frames.csv>
+
+Gamescope publishes its composited output as a PipeWire Video/Source node named `gamescope`, owned by the
+gamescope process. This finds the node of the given gamescope PID, encodes it with NVENC (H.264, 1280x720)
+into a Matroska file and writes one CSV line per captured frame: `video_frame,mono_ns`, the
+CLOCK_MONOTONIC time the frame arrived from PipeWire. Prints `capturing` once the first frame arrived.
+Runs until SIGINT/SIGTERM, then finishes the file cleanly.
+
+The stream must be negotiated as BGRx: gamescope also offers NV12, which arrives as all-zero (green) frames.
+Measured on vkcube and MSM2: 60 fps, frame interval median 16.66 ms.
+"""
+import json
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+import gi
+
+gi.require_version("Gst", "1.0")
+from gi.repository import Gst  # noqa: E402
+
+W, H, KBPS = 1280, 720, 6000
+
+
+def node_serial(pid, timeout=30):
+    """object.serial of the PipeWire node published by gamescope process `pid`."""
+    t0 = time.time()
+    while True:
+        objs = json.loads(subprocess.run(["pw-dump"], check=True, capture_output=True, text=True).stdout)
+        clients = {o["id"]: (o.get("info") or {}).get("props") or {} for o in objs if o["type"].endswith("Client")}
+        for o in objs:
+            p = (o.get("info") or {}).get("props") or {}
+            if (o["type"].endswith("Node") and p.get("node.name") == "gamescope"
+                    and clients.get(p.get("client.id"), {}).get("application.process.id") == pid):
+                return p["object.serial"]
+        if time.time() - t0 > timeout:
+            raise RuntimeError(f"no PipeWire node from gamescope pid {pid}")
+        time.sleep(1)
+
+
+def main():
+    pid, out, csv = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+    Gst.init(None)
+    serial = node_serial(pid)
+    pipe = Gst.parse_launch(
+        f"pipewiresrc name=src target-object={serial} ! video/x-raw,format=BGRx ! "
+        f"videoconvert n-threads=4 ! videoscale ! video/x-raw,width={W},height={H},format=NV12 ! "
+        f"nvh264enc bitrate={KBPS} ! h264parse ! matroskamux ! filesink location={out}")
+    f = open(csv, "w")
+    f.write("video_frame,mono_ns\n")
+    n = [0]
+    started = threading.Event()
+
+    def probe(pad, info):
+        f.write(f"{n[0]},{time.monotonic_ns()}\n")
+        n[0] += 1
+        started.set()
+        return Gst.PadProbeReturn.OK
+
+    pipe.get_by_name("src").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, probe)
+    stop = threading.Event()
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    pipe.set_state(Gst.State.PLAYING)
+    bus = pipe.get_bus()
+    said = False
+    while not stop.is_set():
+        msg = bus.timed_pop_filtered(100 * Gst.MSECOND, Gst.MessageType.ERROR)
+        if msg:
+            raise RuntimeError(f"capture error: {msg.parse_error()}")
+        if started.is_set() and not said:
+            print("capturing", flush=True)
+            said = True
+    pipe.send_event(Gst.Event.new_eos())
+    msg = bus.timed_pop_filtered(20 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+    assert msg and msg.type == Gst.MessageType.EOS, f"capture did not finish: {msg and msg.parse_error()}"
+    pipe.set_state(Gst.State.NULL)
+    f.close()
+    print(f"captured {n[0]} frames", flush=True)
+
+
+if __name__ == "__main__":
+    main()
