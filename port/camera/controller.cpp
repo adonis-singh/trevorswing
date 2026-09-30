@@ -167,10 +167,11 @@ uint64_t module_off(int32_t mode) {
   }
 }
 
-// Modes whose module update gets active = true (the module list of 0xf7ee30, SwingCam excluded).
+// Modes whose module update gets active = true unless idle (the module list of 0xf7ee30; SwingCam and 6/7 excluded,
+// the 6/7 module 0xf71640 is active in its modes even when idle).
 bool other_module_mode(int32_t mode) {
   switch (mode) {
-    case 1: case 2: case 3: case 6: case 7: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
+    case 1: case 2: case 3: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
       return true;
     default:
       return false;
@@ -264,12 +265,24 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   c.module = module_off(c.mode);
 
   bool idle = g.q1ac && !c.snap;
-  if (!idle && other_module_mode(c.mode)) {
+  if ((!idle && other_module_mode(c.mode)) || c.mode == 6 || c.mode == 7) {
     std::fprintf(stderr, "FollowController_Update: module of mode 0x%x not ported\n", c.mode);
     std::abort();
   }
+  if (c.m19_on) {
+    std::fprintf(stderr, "FollowController_Update: inactive mode 0x19 module release (0xf7e040) not ported\n");
+    std::abort();
+  }
+  c.m2_4ac[0] = 0;
+  c.m2_4ac[1] = 0;
+  c.m2_active = 0;
   SwingCam_Update(c.swingcam, dt, c.mode == 8 && !idle, c.snap, *g.swing_cfg, c.mode_blocks[(0x1d8 - 0x170) / 0x34],
                   g.swing, g.swing_world, out.swing);
+  c.mf_idle = 1;
+  c.m3_active = 0;
+  c.m1a_active = 0;
+  c.m6_58c = one;
+  c.m6_active = 0;
   if (c.mode == 0xf) {
     std::fprintf(stderr, "FollowController_Update: mode 0xf clock dt not ported\n");
     std::abort();

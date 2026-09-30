@@ -809,9 +809,28 @@ struct FollowController {  // 0xed0 bytes
   CamBlock out_to;  // +0x13c copy of blend
   CamBlock mode_blocks[0xc];  // +0x170 per-mode blocks, chosen by mode (0xf7e8c0)
   int32_t mode;  // +0x3e0 camera mode
-  uint8_t pad_3e4[0x50c];
+  uint8_t pad_3e4[0x71];
+  uint8_t m3_active;  // +0x455 module 0x3f8 (mode 3, 0xf7b800) +0x5d: cleared while inactive
+  uint8_t pad_456[0x56];
+  uint64_t m2_4ac[0x2];  // +0x4ac module 0x458 (mode 2, 0xf7a640) +0x54: zeroed while inactive
+  uint8_t pad_4bc[0x1];
+  uint8_t m2_active;  // +0x4bd module 0x458 +0x65: cleared while inactive
+  uint8_t pad_4be[0xce];
+  float m6_58c;  // +0x58c module 0x4c0 (modes 6/7, 0xf71640) +0xcc: 1 while inactive
+  uint8_t pad_590[0x15];
+  uint8_t m6_active;  // +0x5a5 module 0x4c0 +0xe5: cleared while inactive
+  uint8_t pad_5a6[0x82];
+  uint64_t m19_628;  // +0x628 module 0x5b0 (mode 0x19, 0xf722c0) +0x78: zeroed on the inactive release
+  uint8_t pad_630[0x8];
+  uint8_t m19_on;  // +0x638 module 0x5b0 +0x88: inactive with this set releases (0xf7e040 pivot reset, not ported)
+  uint8_t m19_639;  // +0x639 module 0x5b0 +0x89: zeroed on the inactive release
+  uint8_t pad_63a[0x23b];
+  uint8_t m1a_active;  // +0x875 module 0x640 (mode 0x1a, 0xf72ab0) +0x235: cleared while inactive
+  uint8_t pad_876[0x7a];
   SwingCam swingcam;  // +0x8f0 SwingCam module (mode 8, block 0x1d8)
-  uint8_t pad_bf8[0x1b8];
+  uint8_t pad_bf8[0x100];
+  uint8_t mf_idle;  // +0xcf8 module 0xcc0 (mode 0xf, 0xf71040) +0x38: set while inactive
+  uint8_t pad_cf9[0xb7];
   uint64_t module;  // +0xdb0 module of the current mode
   uint32_t h_db8[0x6];  // +0xdb8 component handles looked up while need_handles; [4] (0xdc8) scales the block Z offsets
   uint8_t pad_dd0[0x4];
@@ -887,7 +906,17 @@ static_assert(offsetof(FollowController, out_from) == 0x108);
 static_assert(offsetof(FollowController, out_to) == 0x13c);
 static_assert(offsetof(FollowController, mode_blocks) == 0x170);
 static_assert(offsetof(FollowController, mode) == 0x3e0);
+static_assert(offsetof(FollowController, m3_active) == 0x455);
+static_assert(offsetof(FollowController, m2_4ac) == 0x4ac);
+static_assert(offsetof(FollowController, m2_active) == 0x4bd);
+static_assert(offsetof(FollowController, m6_58c) == 0x58c);
+static_assert(offsetof(FollowController, m6_active) == 0x5a5);
+static_assert(offsetof(FollowController, m19_628) == 0x628);
+static_assert(offsetof(FollowController, m19_on) == 0x638);
+static_assert(offsetof(FollowController, m19_639) == 0x639);
+static_assert(offsetof(FollowController, m1a_active) == 0x875);
 static_assert(offsetof(FollowController, swingcam) == 0x8f0);
+static_assert(offsetof(FollowController, mf_idle) == 0xcf8);
 static_assert(offsetof(FollowController, module) == 0xdb0);
 static_assert(offsetof(FollowController, h_db8) == 0xdb8);
 static_assert(offsetof(FollowController, h_dd4) == 0xdd4);

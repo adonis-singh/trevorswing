@@ -424,7 +424,9 @@ struct CtrlInputs {
     bool idle = g.q1ac && !g.loading;
     int32_t mode = g.sel.mode;
     if (ctrl.need_handles) return "need_handles";
-    if (mode == 0xf || (!idle && mode != 8 && module_mode(mode))) return "module of mode " + std::to_string(mode);
+    if (mode == 0xf || mode == 6 || mode == 7 || (!idle && mode != 8 && module_mode(mode)))
+      return "module of mode " + std::to_string(mode);
+    if (ctrl.m19_on) return "mode 0x19 module release";
     auto st = sin.build(*sc.in(rec, c));
     if (st == SwingInputs::State::Air) return "SwingCam airborne without airborne hooks";
     g.swing_cfg = st == SwingInputs::State::Ok ? &sin.cfg : &no_cfg;
