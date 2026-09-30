@@ -55,3 +55,27 @@ Python venv: `data/venv` (lz4, numpy, matplotlib, pygltflib). Community tools cl
   `data/msm2/attach/sample_*.json`. Visual check: city blocks, facade rings, Park Ave viaduct (flags 1), park trees.
 - Placed markup actors located via dag dependencies (SwingCornerMarkup 310 zones, SwingUnderVolume 74,
   HeroSwingSetupVolume 18, dynamic SwingHintVolume 386); their instance transforms are not decoded yet.
+
+### Animation clips (2026-09-30)
+- `assets/msm2lib/animclip.py`: animclip (type magic 0x41DFFB44) decoder for the fixed-rate bit-packed codec,
+  ported from the exe (init 0x28b6a50, base pose 0x28c5e70, frame decode 0x28c4100/0x28c4550/0x28c5340,
+  time->frame 0x28b8c60). Decompiles from a private Ghidra project (`assets/decomp.sh`, data/msm2/ghidra).
+- `python assets/survey_animclips.py peter` -> 1787 ok / 1 empty (2-joint web-wings clip, no body joints)
+  of 1788 clips in `spiderman_traversal.animset`; `miles` -> 1771 ok / 1 empty of 1772. Check: decoded bone
+  lengths vs model bind, median error per clip <= 0.00015 m on non-additive clips (tsv
+  `data/msm2/anim/survey_<hero>.tsv`).
+- `python assets/extract_anims.py` (16 s) -> Peter 727 swing-related clips, Miles 902, as .glb (skeleton +
+  skin + animation at native 30 fps) and .npz under `data/msm2/anim/<hero>/<category>/`, index.tsv per
+  hero, per-bone JSON for key clips in `data/msm2/anim/<hero>/key/`. Categories: swing, swing_release,
+  swing_jump, swing_kick, swing_intro, reswing, corner_swing, web_zip, point_launch, sling, landing.
+  Additive (flag 0x40) clips: Peter 147, Miles 150, marked `extras.additive`.
+- `python assets/verify_glb.py peter <7 key .glb>` -> headless Blender 5.2.2 import, 233/233 bones, frame
+  ranges equal clip frames (e.g. web_swing_rh_a 0..180 = 181 frames), max bone head difference vs numpy FK
+  4.4e-05 m over 5 frames per clip; `miles` 3 clips, 235/235 bones, max 8.8e-06 m.
+- Renders: `data/msm2/renders/anim_<hero>_<clip>.png` (6 frames, front and side views): web_swing_fwd,
+  web_swing_rh_a, web_swing_release_mid, web_swing_jump_mid, web_swing_kick_rh, web_zip_fwd,
+  webzip_tohandplant_fwd_short, handplant_kong_tocrouch_fwd_1m_land, air_toland (Peter); web_swing_rh_a,
+  web_swing_release_mid, web_zip_fwd (Miles). Poses read correctly (arms up the web line in zip, body along
+  the arc in swing).
+- Not decoded: root motion (clip section 0xE08AA35F; clip joint `a_body` translation is constant), frame
+  remap codec (flag 0x10000, not used by any traversal clip).

@@ -1,0 +1,166 @@
+"""Export swing-related hero animclips to glTF (.glb), npz, JSON (key clips) and pose renders.
+
+Usage: python assets/extract_anims.py
+Outputs (gitignored):
+  data/msm2/anim/<hero>/<category>/<clip>.glb   skeleton + skin + animation at the clip's native fps
+  data/msm2/anim/<hero>/<category>/<clip>.npz   scale (F,J,3), rot xyzw (F,J,4), trans (F,J,3), joint_hashes,
+                                               joint_names, fps, flags
+  data/msm2/anim/<hero>/key/<clip>.json         per-bone local transforms per frame for KEY clips
+  data/msm2/anim/<hero>/index.tsv               clip, category, frames, fps, joints, mapped, additive
+  data/msm2/renders/anim_<hero>_<clip>.png      filmstrip of world-space joint positions for KEY clips
+Local transforms are parent-relative (Y-up, meters, quaternion xyzw). Clips with flag 0x40 are additive
+(delta rotations/translations on top of another pose); they are exported raw with extras.additive = true.
+"""
+import json
+import os
+import re
+import sys
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(__file__))
+from msm2lib.animclip import AnimClip
+from msm2lib.core import dag, extract_by_name
+from msm2lib.gltf import write_glb
+from msm2lib.model import Skeleton, local_matrix
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "data", "msm2")
+HEROES = {
+    "peter": (r"characters\hero\hma_master\spiderman_traversal.animset",
+              r"characters\hero\hero_spiderman\hero_spiderman_body.model"),
+    "miles": (r"characters\hero\hero_spiderman_milesmorales\miles_spiderman_traversal.animset",
+              r"characters\hero\hero_spiderman_milesmorales\hero_spiderman_milesmorales.model"),
+}
+CATEGORIES = [
+    ("swing_release", r"^web_swing_release"),
+    ("swing_jump", r"^web_?swing_jump"),
+    ("swing_kick", r"^web_swing_kick"),
+    ("swing_intro", r"^web_swing_intro"),
+    ("swing", r"^web_swing_"),
+    ("reswing", r"^web_reswing_"),
+    ("corner_swing", r"^corner_swing"),
+    ("point_launch", r"^(webzip_(tohandplant|twist_tohandplant|auto_ledge_launch)|handplant_|handspring_|web_tunnel)"),
+    ("web_zip", r"^(web_?zip|stand_webzip|auto_webzip|reversefall_webzip)"),
+    ("sling", r"_sling_"),
+    ("landing", r"(toland|to_land|^land_)"),
+]
+KEY = {
+    "peter": ["web_swing_fwd_spiderman", "web_swing_rh_a_spiderman", "web_swing_release_mid_spiderman",
+              "web_swing_jump_mid_spiderman", "web_swing_kick_rh_spiderman", "web_zip_fwd_spiderman",
+              "webzip_tohandplant_fwd_short_spiderman", "handplant_kong_tocrouch_fwd_1m_land_spiderman",
+              "air_toland_spiderman"],
+    "miles": ["web_swing_rh_a_spiderman_miles", "web_swing_release_mid_spiderman_miles", "web_zip_fwd_spiderman_miles"],
+}
+F_ADDITIVE = 0x40
+
+
+def category(base):
+    for cat, rx in CATEGORIES:
+        if re.search(rx, base):
+            return cat
+    return None
+
+
+def world_positions(sk, joint_map, s, q, t, f):
+    sc, rt, tr = sk.scale.copy(), sk.rot.copy(), sk.trans.copy()
+    ok = joint_map >= 0
+    sc[joint_map[ok]] = s[f, ok]
+    rt[joint_map[ok]] = q[f, ok]
+    tr[joint_map[ok]] = t[f, ok]
+    w = np.zeros((len(sk.names), 4, 4))
+    for i, p in enumerate(sk.parents):
+        m = local_matrix(sc[i], rt[i], tr[i])
+        w[i] = m if p < 0 else m @ w[p]
+    return w[:, 3, :3]
+
+
+CHAINS = [("k", ["pelvis", "spine", "spine_B", "chest", "neck", "head", "head_end"]),
+          ("r", ["chest", "RT_clavicle", "RT_uparm", "RT_loarm", "RT_wrist", "RT_wrist_end"]),
+          ("b", ["chest", "LF_clavicle", "LF_uparm", "LF_loarm", "LF_wrist", "LF_wrist_end"]),
+          ("r", ["pelvis", "RT_upleg", "RT_loleg", "RT_foot", "RT_ball", "RT_ball_end"]),
+          ("b", ["pelvis", "LF_upleg", "LF_loleg", "LF_foot", "LF_ball", "LF_ball_end"])]
+
+
+def render(sk, joint_map, s, q, t, fps, title, path):
+    frames = np.linspace(0, s.shape[0] - 1, 6).round().astype(int)
+    idx = {n: i for i, n in enumerate(sk.names)}
+    pelvis = idx["pelvis"]
+    fig, axes = plt.subplots(2, len(frames), figsize=(3 * len(frames), 7))
+    for col, f in enumerate(frames):
+        pos = world_positions(sk, joint_map, s, q, t, f)
+        for row, (a, b, lab) in enumerate(((0, 1, "front x/y"), (2, 1, "side z/y"))):
+            ax = axes[row, col]
+            for color, chain in CHAINS:
+                ch = [idx[n] for n in chain]
+                ax.plot(pos[ch, a], pos[ch, b], color + "-o", lw=1.5, ms=2)
+            ax.set_aspect("equal")
+            ax.set_xlim(pos[pelvis, a] - 1.2, pos[pelvis, a] + 1.2)
+            ax.set_ylim(pos[pelvis, b] - 1.2, pos[pelvis, b] + 1.2)
+            ax.set_title(f"frame {f} ({f / fps:.2f}s) {lab}", fontsize=8)
+            ax.tick_params(labelsize=6)
+    fig.suptitle(title)
+    fig.savefig(path, dpi=80, bbox_inches="tight")
+    plt.close(fig)
+
+
+def main():
+    d = dag()
+    os.makedirs(os.path.join(ROOT, "renders"), exist_ok=True)
+    for hero, (animset, model) in HEROES.items():
+        sk = Skeleton(extract_by_name(model))
+        hi = {int(h): i for i, h in enumerate(sk.hashes)}
+        out = os.path.join(ROOT, "anim", hero)
+        index = []
+        clips = sorted(d.names[j] for j in d.dependencies(d.index_of(animset)) if d.names[j].endswith(".animclip"))
+        for name in clips:
+            base = name.split("\\")[-1][:-len(".animclip")]
+            cat = category(base)
+            if cat is None:
+                continue
+            c = AnimClip(extract_by_name(name))
+            jm = np.array([hi.get(int(h), -1) for h in c.joint_hashes], np.int64)
+            if not (jm >= 0).any():
+                continue
+            s, q, t = c.local_transforms()
+            additive = bool(c.flags & F_ADDITIVE)
+            names = [sk.names[j] if j >= 0 else f"0x{int(h):08X}" for j, h in zip(jm, c.joint_hashes)]
+            os.makedirs(os.path.join(out, cat), exist_ok=True)
+            extras = {"source": name, "fps": c.fps, "frames": int(s.shape[0]), "flags": f"{c.flags:#x}",
+                      "additive": additive}
+            write_glb(os.path.join(out, cat, base + ".glb"), sk, base, c.fps, s, q, t, jm, extras)
+            np.savez_compressed(os.path.join(out, cat, base + ".npz"), scale=s.astype(np.float32),
+                                rot=q.astype(np.float32), trans=t.astype(np.float32), joint_hashes=c.joint_hashes,
+                                joint_names=np.array(names), fps=c.fps, flags=c.flags)
+            index.append((base, cat, s.shape[0], c.fps, c.joint_count, int((jm >= 0).sum()), additive))
+            if base in KEY[hero]:
+                os.makedirs(os.path.join(out, "key"), exist_ok=True)
+                with open(os.path.join(out, "key", base + ".json"), "w") as f:
+                    json.dump({"clip": name, "fps": c.fps, "frame_count": int(s.shape[0]), "flags": f"{c.flags:#x}",
+                               "additive": additive,
+                               "convention": "local parent-relative; Y-up meters; rotation quaternion xyzw; "
+                                             "frame k at time k/fps",
+                               "joints": [{"name": nm, "crc32": f"0x{int(h):08X}",
+                                           "skeleton_index": int(j),
+                                           "parent": (sk.names[sk.parents[j]] if j >= 0 and sk.parents[j] >= 0 else None),
+                                           "scale": s[:, ci].round(6).tolist(), "rotation": q[:, ci].round(6).tolist(),
+                                           "translation": t[:, ci].round(6).tolist()}
+                                          for ci, (nm, h, j) in enumerate(zip(names, c.joint_hashes, jm))]}, f)
+                render(sk, jm, s, q, t, c.fps, f"{hero}: {base} ({s.shape[0]} frames @ {c.fps:g} fps)",
+                       os.path.join(ROOT, "renders", f"anim_{hero}_{base}.png"))
+        with open(os.path.join(out, "index.tsv"), "w") as f:
+            f.write("clip\tcategory\tframes\tfps\tjoints\tmapped\tadditive\n")
+            for r in index:
+                f.write("\t".join(str(x) for x in r) + "\n")
+        cats = {}
+        for r in index:
+            cats[r[1]] = cats.get(r[1], 0) + 1
+        missing = [k for k in KEY[hero] if k not in {r[0] for r in index}]
+        print(f"{hero}: exported {len(index)} clips {cats}; key clips missing: {missing}")
+
+
+if __name__ == "__main__":
+    main()
