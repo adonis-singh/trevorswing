@@ -1,0 +1,388 @@
+# Swing camera
+
+Binary: `Spider-Man2.exe` v1.131.0.0, image base 0x140000000. All addresses are RVAs. Conventions
+follow `docs/re/hooks-for-recorder.md`. Confidence: **high** = read in disassembly; **medium** =
+read in Ghidra decompilation; **low** = guess.
+
+## 1. Where the swing camera runs
+
+The swing camera is not a separate camera class. It is a module inside `Hero::HeroCameraManager`
+(vtable 0x5429498, ClassInfo 0xb21fd70) that computes offsets, FOV, pitch and roll each frame and
+hands them to the follow camera. `FollowCameraUserSwing` is only a field name: a
+`FollowCameraUserConfig` ref at `SharedHeroConfig+0x168` (section 4).
+
+Call chain per frame:
+
+| Step | RVA | Signature | Role | Conf |
+|---|---|---|---|---|
+| batch +0x00 | 0x105a660 | `void(Component** list, int n, float dt)` | per instance: reads anim value 0x6fa4c3e9 into `cm+0x384..+0x38c`, calls 0x1063490(cm, dt) | high |
+| batch +0x10 | 0x105a9b0 | same | per instance: **0x10665a0 HeroCameraManager::Update(cm, dt)** | high |
+| batch +0x18 | 0x105a760 | `void(Component**, int n)` | per instance: copies the camera component's world matrix (64 bytes from camera`+0x78`, camera handle at `cm+0x1bc`) into `cm+0x1c0..+0x1ff`; then HeroCameraManager vf16 (`+0x80`) | high |
+| batch +0x20 | 0x105a570 | `void(Component**, int n)` | per instance: 0x105ba80(cm) | high |
+| batch +0x28 | 0x105a5e0 | `void(Component**, int n, float dt)` | per instance: 0x1062850(cm, dt) | high |
+| inside Update | 0x10665a0 -> 0xf7ee30 | `void FollowController::Update(ctrl = cm+0x3a8, float dt, bool active, bool flag)` | runs the traversal camera modules | high (call site 0x1066cbc) |
+| module | 0xf74650 | `void SwingCam::Update(SwingCam* m = cm+0x3a8+0x8f0 = cm+0xc98, float dt, bool active, bool snap)` | the swing camera | medium |
+
+`0xf7ee30` calls a list of sibling modules, each `(module, dt, ...)`: 0xf72ea0 (`ctrl+0x878`),
+0xf73340 (`+0x8c0`), 0xf7a640 (`+0x458`), **0xf74650 (`+0x8f0`, swing)**, 0xf798d0 (`+0xbf8`),
+0xf791c0 (`+0xc80`), 0xf71040 (`+0xcc0`), 0xf7b800 (`+0x3f8`), 0xf722c0 (`+0x5b0`), 0xf72ab0
+(`+0x640`), 0xf71640 (`+0x4c0`), then 0xf7f790, 0xf7e8c0, 0xf7be60. Only the swing module is
+analyzed here.
+
+### Recording hooks
+
+- **Per-frame swing camera state**: post-hook `0xf74650`, `rcx` = module `m` (= HeroCameraManager
+  `+0xc98`). Read the fields in section 3 (`m+0x1d4` FOV, `m+0x2f4` pitch, `m+0x124..+0x12c` base
+  offset, `m+0x2b4/+0x25c/+0x218/+0x1fc` X/Y/Z offsets, `m+0x2c0` roll target) and the 13-float
+  result block at `*(m+0x30)`.
+- **Final camera pose**: post-hook batch `0x105a760`, or read `HeroCameraManager+0x1c0` (row-major
+  4x4, translation at `+0x1f0`) after it. HeroCameraManager vf17 (`+0x88`, 0x1059220) also returns
+  the camera matrix.
+- To find the HeroCameraManager instance: `HeroPointerCache+0x108`.
+
+## 2. Getting the config
+
+`0x107dcb0 GetSwingCameraConfig(HeroConfigManager* comp)` (high):
+```
+holder = comp+0x48
+if byte[0xb220201] (debug) and holder+0xe40 != 0: return holder+0xe40      (SwingCameraConfigTest)
+return 0x14543b0(comp->actor) ? holder+0x52d0 : holder+0x4ed8             (indoor : outdoor)
+```
+`holder+0x4ed8` and `holder+0x52d0` are two live `HeroSwingCameraConfig` copies (0x3f8 bytes each).
+`0x1082130` (and 0x107a9e0) rebuild them with `0x107aae0(comp, dst, A, B)`, blending the default set
+toward the accessibility set by the `SwingCameraAccessibilityBlend` setting (read via 0x3603c70 on
+0xb6c9270):
+
+| Slot | Source (HeroSwingConfig field) |
+|---|---|
+| `holder+0xe00` | DefaultSwingCameraConfigSet.SwingCameraConfig (HeroSwingConfig `+0x90+0x8`) |
+| `holder+0xe20` | DefaultSwingCameraConfigSet.SwingCameraConfigIndoor (`+0x90+0x20`) |
+| `holder+0xe60` | AccessibilitySwingCameraConfigSet.SwingCameraConfig (`+0xd0+0x8`) |
+| `holder+0xe80` | AccessibilitySwingCameraConfigSet.SwingCameraConfigIndoor (`+0xd0+0x20`) |
+| `holder+0xea0` | override set by `HeroSwingCameraOverrideAction` (vtable 0x543b298; 0x1197390 -> 0x1082130), used for both outdoor and indoor; cleared by 0x107c380 / 0x1197330 |
+| `holder+0xe40` | SwingCameraConfigTest (`+0x110`) |
+
+`dst 0x4ed8 = blend(override or e00, e60)`, `dst 0x52d0 = blend(override or e20, e80)`. The slot-to-
+field mapping is inferred from the order of the refs; the blend itself is medium.
+
+Callers of 0x107dcb0: 0xf74650 (the swing module), 0xf38cd0, 0xf74360, 0xf80f50, 0xf81170,
+0xf811c0, 0xf812e0, 0xf817c0.
+
+## 3. SwingCam::Update 0xf74650 (medium)
+
+Inputs gathered at the top:
+- `cfg = GetSwingCameraConfig(...)`; hero config via handle `m+0x14`.
+- Current local state (HeroCharacter `+0x50` state machine, 0x3674340 / 0x36742d0) classified by
+  ClassInfo: HeroStateSwingLocal (0xb24b850), HeroStateWingsuitGlideLocal (0xb2600d0),
+  HeroStateFallLocal (0xb244fa0), anything derived from HeroStateJump (0xb245e90),
+  HeroStateWallRunIdle (0xb25df00), HeroStateWallRunCornerHook (0xb25d9a0), and 0xb24c040 (name
+  not confirmed; the nearby registration string is HeroStateWallRunCornerSling).
+- `m+0xfc..+0x104` hero velocity (object at handle `m+0x10c`, vf16 `+0x80`).
+- `m+0x4c..+0x8b` and `m+0x8c..+0xcb`: two 4x4 matrices; the second is the camera matrix (from the
+  object at handle `m+0x10`, vf16). So `m+0xac` is the camera forward row, `m+0xbc` its position.
+- From HeroStateSwingLocal while swinging: `m+0xe4..+0xec` = swing`+0x598..+0x5a0` (swing velocity),
+  `m+0xf0..+0xf8` = swing`+0x5bc..+0x5c4`, `m+0xdc` = swing angle in degrees and `m+0xe0` from
+  `0x1339460(swing, &m+0xe0, &m+0xdc, 1, 0)`; `m+0xd8 = clamp(m+0xdc, 0, 180)`. Flags `m+0x3b/3c/3d`
+  from 0x13396f0 / 0x1339710 / 0x1339700.
+
+Mode flags:
+
+| Field | Meaning | How set |
+|---|---|---|
+| `m+0xd4` | time in HeroStateSwingLocal | += dt while swinging, else 0 |
+| `m+0x38` | swinging | `m+0xd4 > 0.2` |
+| `m+0x3a` | swing started this frame | rising edge of `m+0x38` |
+| `m+0xd0` | swing time, signed | `max(m+0xd0, 0) + dt` while swinging, `min(m+0xd0, 0) - dt` otherwise |
+| `m+0x3e` | dive | `HeroStateFallLocal+0x3a8` set, or `m+0x40`; kept through the first 0.2 s of a swing if already set |
+| `m+0x39` | swing entered from a dive | latched from `m+0x3e` at swing start |
+| `m+0x2d8` | dive time | += dt while `m+0x3e` |
+| `m+0x43`, `m+0x2f0` | in a HeroStateJump-derived state (or in the swing state for < 0.2 s, or a wall-run corner state); time in that condition | |
+| `m+0x45`, `m+0x2ec` | wingsuit; time in it | `m+0x48`, or bit 28 of `obj(m+0x110)+0x7d0` |
+| `m+0x41` | selects sub-state 1 (section 3.2) | bit 2 of `obj(m+0x110)+0x7d0`; cleared in wall-run corner states |
+| `m+0x300` | active last frame | when 0, every smoothed value snaps to its target |
+
+Then, in order: `0xf77810(m, cfg)` base offset, `0xf75120` FOV, `0xf76160` X offset, `0xf76630` Y
+offset, `0xf76cf0` Z offset and FOV tweak, `0xf75470(…, snap)` pitch, `0xf75c60` roll. Each is
+`(m, float dt, bool active, cfg)`.
+
+### 3.1 Smoothing ("lag")
+
+Almost every channel uses **Spring 0x3113210** `float(cur, target, float* vel, gain, damp, speed, dt)`
+(high, disassembly 0x3113210-0x311337d):
+```
+if dt <= 0 or (cur == target and *vel == 0): return cur
+e       = target - cur
+maxStep = speed > 0 ? speed * dt : 1e30
+k       = pow(exp(damp * 0.033333333), dt)          (double precision)
+step    = ((1 - k) * (*vel) + (*vel)) * 0.5 * dt + (1 - expf(gain * dt)) * e
+step    = clamp(clamp(step, -maxStep, maxStep), -|e|, |e|)
+*vel    = step / dt
+return cur + step
+```
+`gain` is negative in practice (1 - exp(gain dt) is the fraction of the error closed per frame),
+`damp` scales how much of the previous frame's rate carries over, `speed` caps the rate (units/s).
+So the "lag" of each camera channel is its (Gain, Damp, Speed) triple from the config.
+
+**MoveToward 0x3113c10** `float(cur, target, rate, dt)` = `cur + sign(e) * min(|e|, rate * dt)` (high).
+
+### 3.2 Base offset and distance, 0xf77810 -> 0xf77400
+
+`m+0x20` is a sub-state: 0 standard, 1 airborne (`m+0x41`), 2 wingsuit (`m+0x45`). On a sub-state
+change, the old offset is saved in `m+0x130..+0x138`, blend weight `m+0x148` restarts at 0, and the
+blend spring is set: states 0/2 gain -0.7, damp -16, speed 1.0; state 1 gain -1.2, damp -10,
+speed 2.25.
+
+0xf77400: in states 0/2 the target offset `m+0x13c..+0x144 = (0, 0, cfg.StandardFollowDistance
+(+0x34))`; in state 1 it comes from 0xf785d0 (not read). `m+0x148 = Spring(m+0x148, 1, …)`;
+`m+0x124..+0x12c = lerp(m+0x130.., m+0x13c.., m+0x148)` is the base offset. Base Z is therefore the
+follow distance.
+
+State 1 also runs 0xf78a50 (tracks a velocity-aligned frame) and 0xf77ad0 (issues a camera
+re-aim through 0x105fce0; the three rates start at 800/300/400 and are reshaped by the fall pitch
+and time in the sub-state). Not analyzed further.
+
+### 3.3 FOV, 0xf75120
+
+`F = cfg+0x48` (SwingCameraFOVData), or `cfg+0x3b8` (Wingsuit FOV data) when wingsuit and
+`cfg+0x3b0` CustomizeFOVData. Current FOV `m+0x1d4` (initialised to FOVBase when < 0).
+- Not diving:
+  ```
+  speedXZ = |(m+0xfc, m+0x104)|
+  boost   = lerp(F.FOVBoostMin, F.FOVBoostMax, LinearStep(speedXZ, F.FOVBoostSpeedMin, F.FOVBoostSpeedMax))
+            (or m+0x1dc when m+0x108 & 4)
+  target  = F.FOVBase + boost
+  rising  -> (F.BlendUpGain, F.BlendUpDamp, F.BlendUpSpeed)   (+0x1c/+0x20/+0x24)
+  falling -> (F.BlendDownGain, F.BlendDownDamp, F.BlendDownSpeed) (+0x28/+0x2c/+0x30)
+  ```
+  After a swing that began from a dive (`m+0x3a && m+0x39`), the rising gain and speed are
+  multiplied by `s = 2 * (1 - LinearStep(t, 0.4, 1.4)) + 1` (3x at the start, back to 1x after
+  1.4 s; `m+0x1ec..+0x1f8`). `m+0x108 & 8` overrides the triple with `m+0x1e0..+0x1e8`.
+- Diving: `target = FOVBase + Dive.DiveFOVBoost (cfg+0x15c)`, gain/damp = BlendUp, speed =
+  `Dive.DiveFOVSpeed (cfg+0x160)`.
+- `m+0x1d4 = Spring(m+0x1d4, target, &m+0x1d8, …)`.
+
+Final FOV written to the result block = `m+0x1d0 (= m+0x1d4) + m+0x21c` (the swing tweak FOV from
+3.6).
+
+### 3.4 X offset (sideways), 0xf76160
+
+While swinging: `turn = HeroStateSwingLocal+0x634` (turn rate, deg/s, signed),
+`sp = clamp((|m+0xe4 xz| - 6) / 4, 0, 1)`:
+```
+t      = LinearStep(|turn|, X.TurnSpeedMin (+0xf0), X.TurnSpeedMax (+0xf4))
+target = X.Base (+0xe8) + sign(turn) * t * X.Max (+0xec) * sp
+```
+Not swinging (no wingsuit): target 0. Wingsuit uses the wingsuit X data at `cfg+0x2d8`.
+`m+0x2b4 = Spring(m+0x2b4, target, &m+0x2b8, X.Gain (+0xf8), X.Damp (+0xfc), X.Speed (+0x100))`.
+
+### 3.5 Y offset (height), 0xf76630
+
+Swing phase is read from the swing angle `a = m+0xd8` (0..180 deg) and the swing time `m+0xd0`.
+While swinging:
+```
+s4      = clamp((|v| - 4) / 4, 0, 1)                         (0x4c1700 = speed)
+c       = clamp(|90 - a| * 0.05, 0, 1)
+trough' = (1 - c)(1 - s4)(0.5 - Y.Trough) + Y.Trough           (+0xbc)
+normal case:             target = |cos a| * (Y.Peak (+0xc0) - trough') + trough'    UpSwing triple (+0xd0/+0xd4/+0xd8)
+past 145 deg (from dive): base = (Peak - trough') * 0.819152 + trough';
+                          target = base + LinearStep(a_raw, 145, 225) * (0.8 - base)  UpSwing triple
+first half of a swing entered while falling (a < 90):
+                          target = LinearStep(cos a, 0, 1) * (Y.YOffsetStart (+0xb8) - trough') + trough'
+                          DownSwing triple (+0xc4/+0xc8/+0xcc)
+spring dt is scaled by clamp((m+0xd0 - 0.2) * 3.333, 0, 1) * 0.85 + 0.15   (slow for the first 0.5 s)
+```
+Not swinging: target = `cfg.StandardFollowHeight (+0x38)` (wingsuit `cfg+0x2d4`) with the UpSwing
+triple, or the swing-jump hold `m+0x2b0` with the SwingJump triple (+0x1f8/+0x1fc/+0x200) while
+`m+0x2ac > 0` (`m+0x2ac` counts down by dt in 0xf74650). For 2.9 s after the wingsuit deploys
+(`m+0x270` reset to 0 in 0xf74650) a fixed ramp runs instead (`m+0x270 += dt / 2.9`, hard-coded
+triples (-2, -20, 3) and (-1.5, -30, 2)).
+`m+0x258 = Spring(m+0x258, target, &m+0x260, …)`.
+
+Dive blend on top:
+```
+fovT  = clamp((FOV - 80) / 30, 0, 1)
+k     = dive ? 1.3 : 0.7;   base = (1.3 - k) * fovT + k
+m+0x2d4 = MoveToward(m+0x2d4, dive ? LinearStep(m+0x2d8, Dive.TimeMin, Dive.TimeMax) : 0,
+                     dive ? Dive.DiveYOffsetInSpeed (+0x11c) : Dive.DiveYOffsetOutSpeed (+0x120), dt)
+yDive = base + (Dive.DiveYOffsetMax (+0x118) - base) * m+0x2d4
+w     = powf(clamp(PitchOf(camera forward m+0xac) * 0.7161972 - 0.125, 0, 1), 0.9)
+m+0x25c (Y offset) = m+0x258 + w * (yDive - m+0x258)
+```
+
+### 3.6 Z offset (distance) and FOV tweak, 0xf76cf0
+
+`Z = cfg+0x80` (SwingCameraZOffsetData), or `cfg+0x300` when wingsuit.
+```
+speed  = |v.xz| (|v| for wingsuit)
+target = powf(LinearStep(speed, Z.ZOffsetSpeedMin (+0x8c), Z.ZOffsetSpeedMax (+0x90)), Z.ZOffsetSpeedBias (+0x94))
+         * Z.ZOffsetBonusMax (+0x88)            (+ Wingsuit.BaseZOffsetTweak cfg+0x2d0 for wingsuit)
+dive:    target = lerp(Dive.DiveZOffsetMin (+0x124), Dive.DiveZOffsetMax (+0x128),
+                       LinearStep(m+0x2d8, Dive.TimeMin (+0x110), Dive.TimeMax (+0x114)))
+m+0x108 & 1: target = m+0x204
+if |v.xz| > 12 and (swinging or airborne after swing):
+    d      = dot(normXZ(camera forward), normXZ(v))
+    extra  = (1 - clamp((d + 0.8) * 1.25, 0, 1)) * clamp((|v.xz| - 12) / 14, 0, 1)
+    target += 0.3 * extra                          (camera not looking along the motion -> more offset)
+    w       = clamp((d + 0.7) / 0.9, 0, 1)
+rising  -> Z.BlendOut triple (+0x98/+0x9c/+0xa0);  falling -> Z.BlendIn triple (+0xa4/+0xa8/+0xac)
+dive    -> (Dive.ZGain +0x12c, Dive.ZDamp +0x130, falling ? Dive.SpeedIn +0x134 : SpeedOut +0x138)
+m+0x1fc = Spring(m+0x1fc, target, &m+0x200, …)
+```
+Swing tweak (`T = cfg+0x1b8`):
+```
+while swinging, not from a dive: tgt = LinearStep(Ztarget, T.OffsetBaseMin (+0x1cc), T.OffsetBaseMax (+0x1d0)) * w,
+                                 rate = T.OffsetOnSpeed (+0x1d4)
+while swinging from a dive and m+0xd0 > 0.35: tgt = -LinearStep(angle wrapped to 0..360, 145, 225),
+                                 rate = 6 when nonzero
+otherwise:                       tgt = 0, rate = T.OffsetOffSpeed (+0x1d8)
+m+0x214 = MoveToward(m+0x214, tgt, rate, dt)
+m+0x218 = m+0x214 * T.OffsetZMax (+0x1c0)
+m+0x21c = m+0x214 * T.FOVMax    (+0x1c8)
+```
+`m+0x280` is a separate bump of up to -0.75 driven by `m+0x27c` (ramps at dt * 0.25; started at 0
+when the wingsuit deploys out of a dive, otherwise held at 1 = no bump).
+
+Final Z written to the result block = `m+0x12c (base = follow distance) - (m+0x218 + m+0x1fc)`.
+So the speed bonus and swing tweak both subtract from the base Z; whether that moves the camera
+closer or farther depends on the sign convention of the follow camera's Z axis, which is not
+resolved.
+
+### 3.7 Pitch, 0xf75470
+
+Target pitch `m+0x2f8`, current pitch `m+0x2f4`, both in degrees; default triple = SettlePitch
+(`cfg+0x26c/+0x270/+0x274`). If the camera is not in follow mode (0x105e120 false) or the module was
+inactive, the current pitch is re-read from the camera matrix: `deg(PitchOf(camera forward))`.
+- Dive (`m+0x3e` and dive time >= `DivePitchTimeDelay (+0x144)`): target = current =
+  `min(max(Min + (Max - Min) * (1 - cos(pi * LinearStep(m+0x2d8, TimeMin +0x148, TimeMax +0x14c))) * 0.5,
+  previous target), Max)` with Min/Max = DivePitchTargetMin/Max (`+0x13c/+0x140`).
+- Swinging, not from a dive (or `m+0x3c`): `vp = deg(PitchOf(m+0xf0))`,
+  `sp = clamp((|m+0xe4 xz| - 6) / 4, 0, 1)`.
+  - moving up (`vp <= 0`): `target = -powf(LinearStep(|vp|, UpAngleMin +0x230, UpAngleMax +0x234),
+    UpAngleBias +0x238) * UpPitchMax (+0x22c) * sp`; triple UpPitch (`+0x23c/+0x240/+0x244`).
+  - moving down: `target = powf(LinearStep(vp, DownAngleMin +0x214, DownAngleMax +0x218), DownAngleBias
+    +0x21c) * DownPitchMax (+0x210) * sp`; triple DownPitch (`+0x220/+0x224/+0x228`).
+- Swinging after a dive: PostDive fields (`+0x248..+0x264`) against the swing angle; triple PostDive
+  (`+0x25c/+0x260/+0x264`) or hard-coded (-3, -30, 45).
+- Airborne after a swing (`m+0x43`): `vp = deg(PitchOf(velocity))`;
+  `target = lerp(AirbornDefaultPitch (+0x278), AirbornMaxPitch (+0x27c), LinearStep(vp, AirbornDefaultPitch,
+  AirbornMaxVelPitch (+0x280)))`; when above the default it moves toward it at
+  `20 * LinearStep(airTime m+0x2f0, 1, 5)` deg/s. Otherwise target = AirbornDefaultPitch.
+- Wingsuit: hard-coded curves (not listed).
+- `target = 0xf739a0(m, target)` (clamp, not read); `m+0x2f4 = Spring(m+0x2f4, target, &m+0x2fc, …)`
+  (snaps when the `snap` argument is set).
+
+Back in 0xf74650 (active branch): `0x10611f0(cam, m+0x2f4, blend)` sets the follow camera pitch;
+`0x1061260(cam, m+0x2a0, m+0x2a4, m+0x2a8, blend)` sets three pitch-response values computed from
+swing/dive time (e.g. not diving: `m+0x2a0 = -0.3 - 5.7u`, `m+0x2a4 = 10u - 70`, `m+0x2a8 = 5 + 85u`,
+`u = clamp(min(camValue, m+0xcc) * 0.5, 0, 1)`). Their meaning is not resolved.
+
+### 3.8 Roll, 0xf75c60
+
+Target `m+0x2c0` with triple `m+0x2c8/+0x2cc/+0x2d0`, sent to the camera by
+`0x9be2c0(camera, m+0x2c0, m+0x2c8, m+0x2cc, m+0x2d0)` at the end of 0xf74650. While swinging it
+uses SwingCameraRollData (`cfg+0x288`) against the swing angle and the turn rate (via
+MoveToward); wingsuit uses `cfg+0x330` (RollMax `+0x338`, turn speed `+0x348/+0x34c`, rate
+`+0x350`, settle `+0x354`). Only partly read.
+
+### 3.9 Result block
+
+After the sub-updates, 0xf74650 writes 13 floats to `*(m+0x30)` (consumer not traced):
+
+| Index | Value |
+|---|---|
+| 0 | FOV = `m+0x1d0 + m+0x21c` |
+| 1 | `cfg.StandardPivotHeight (+0x30)` |
+| 2, 3 | 0, 0 |
+| 4..6, 7..9, 10..12 | the same offset three times: `(m+0x124 + m+0x2b4, m+0x128 + m+0x25c, m+0x12c - (m+0x218 + m+0x1fc))` |
+
+`0xf73510(m, block, cfg, dt)` then blends the block toward an external camera set (a slipstream-style
+override found through 0x3093c20, only when `cfg+0x384` is nonzero) with weight `m+0x284`, springing
+with `cfg+0x390..+0x398` or `cfg+0x39c..+0x3a4` (inside the WingsuitData slipstream block).
+
+## 4. Config classes
+
+**SharedHeroConfig** (desc 0x9c2ade0, size 0x1120): `+0x120` FollowCameraUserConfig (standard),
+`+0x138` ...StandardSprint, `+0x150` ...StandardFast, `+0x168` **FollowCameraUserSwing**, `+0x180`
+...Wingsuit, `+0x198` ...Traversal, `+0x1b0` ...WallCrawl, `+0x1c8` ...AimMode, `+0x288`
+StickConfigSwing, `+0x2e8` AimContextSwing, `+0xe28` CameraConfig (HeroCameraConfig, inline). All but
+the last are 0x18-byte refs; the 64-bit asset id is at ref`+0xc`. Readers of `+0x168` not traced.
+
+**HeroSwingConfig** (desc 0x9c445f0, 0x10a0): `+0x90` DefaultSwingCameraConfigSet, `+0xd0`
+AccessibilitySwingCameraConfigSet (HeroSwingCameraConfigSet, 0x40: `+0x8` SwingCameraConfig ref,
+`+0x20` SwingCameraConfigIndoor ref), `+0x110` SwingCameraConfigTest ref.
+
+**HeroSwingCameraConfig** (desc 0x9c455b0, 0x3f8). All readers are the 0xf7xxxx functions above.
+
+| Off | Field | Read by |
+|---|---|---|
+| +0x30 | StandardPivotHeight | 0xf74650 |
+| +0x34 | StandardFollowDistance | 0xf77400 |
+| +0x38 | StandardFollowHeight | 0xf76630 |
+| +0x3c / +0x40 | PostSwingDelay / PostSwingRampTime | not traced |
+| +0x48 | FOVData (0x38) | 0xf75120 |
+| +0x80 | ZOffsetData (0x30) | 0xf76cf0 |
+| +0xb0 | YOffsetData (0x30) | 0xf76630 |
+| +0xe0 | XOffsetData (0x28) | 0xf76160 |
+| +0x108 | DiveData (0xb0) | 0xf75120, 0xf76630, 0xf76cf0, 0xf75470 |
+| +0x1b8 | SwingTweakData (0x28) | 0xf76cf0 |
+| +0x1e0 | SwingJumpData (0x28) | 0xf76630 |
+| +0x208 | PitchData (0x80) | 0xf75470 |
+| +0x288 | RollData (0x40) | 0xf75c60 |
+| +0x2c8 | WingsuitData (0x130) | all modules in wingsuit mode, 0xf73510 |
+
+Nested structs (offsets relative to the struct; add the base above for the absolute offset):
+
+- **SwingCameraFOVData**: `+0x8` FOVBase, `+0xc/+0x10` FOVBoostMin/Max, `+0x14/+0x18`
+  FOVBoostSpeedMin/Max (XZ speed), `+0x1c/+0x20/+0x24` BlendUp Gain/Damp/Speed, `+0x28/+0x2c/+0x30`
+  BlendDown Gain/Damp/Speed.
+- **SwingCameraZOffsetData**: `+0x8` ZOffsetBonusMax, `+0xc/+0x10` ZOffsetSpeedMin/Max, `+0x14`
+  ZOffsetSpeedBias (exponent), `+0x18/+0x1c/+0x20` BlendOut G/D/S, `+0x24/+0x28/+0x2c` BlendIn G/D/S.
+- **SwingCameraYOffsetData**: `+0x8` YOffsetStart, `+0xc` Trough, `+0x10` Peak, `+0x14/+0x18/+0x1c`
+  DownSwing G/D/S, `+0x20/+0x24/+0x28` UpSwing G/D/S.
+- **SwingCameraXOffsetData**: `+0x8` Base, `+0xc` Max, `+0x10/+0x14` TurnSpeedMin/Max (deg/s),
+  `+0x18` Gain, `+0x1c` Damp, `+0x20` Speed.
+- **SwingCameraDiveData**: `+0x8/+0xc` DiveCameraTimeMin/Max; `+0x10` DiveYOffsetMax, `+0x14`
+  InSpeed, `+0x18` OutSpeed; `+0x1c/+0x20` ZOffsetMin/Max, `+0x24` Gain, `+0x28` Damp, `+0x2c`
+  SpeedIn, `+0x30` SpeedOut; `+0x34/+0x38` DivePitchTargetMin/Max, `+0x3c` TimeDelay, `+0x40/+0x44`
+  TimeMin/Max, `+0x48/+0x4c/+0x50` pitch G/D/S; `+0x54` DiveFOVBoost, `+0x58` DiveFOVSpeed; `+0x60`
+  DiveShakeConfig ref, `+0x78` DiveShakeSwingConfig ref, `+0x90/+0x94` ShakeTimeMin/Max,
+  `+0x98/+0x9c` MagScaleMin/Max, `+0xa0/+0xa4` FreqScaleMin/Max.
+  (The Y-offset code reads `+0x14` as the "in" rate while diving and `+0x18` as the "out" rate.)
+- **SwingCameraSwingTweakData**: `+0x8` OffsetZMax, `+0xc` OffsetZMaxDiveScale, `+0x10` FOVMax,
+  `+0x14/+0x18` OffsetBaseMin/Max, `+0x1c` OffsetOnSpeed, `+0x20` OffsetOffSpeed.
+- **SwingCameraSwingJumpData**: `+0x8` YOffsetMax, `+0xc` YHoldPercent, `+0x10/+0x14`
+  VertSpeedMin/Max, `+0x18/+0x1c/+0x20` Blend G/D/S.
+- **SwingCameraPitchData**: `+0x8` DownPitchMax, `+0xc/+0x10` DownAngleMin/Max, `+0x14` DownAngleBias,
+  `+0x18/+0x1c/+0x20` DownPitch G/D/S; `+0x24` UpPitchMax, `+0x28/+0x2c` UpAngleMin/Max, `+0x30`
+  UpAngleBias, `+0x34/+0x38/+0x3c` UpPitch G/D/S; `+0x40..+0x60` PostDive (AngleMin, AngleMax,
+  AngleBias, PitchDownMax, PitchUpMax, Gain, Damp, Speed, Delay); `+0x64/+0x68/+0x6c` SettlePitch
+  G/D/S; `+0x70` AirbornDefaultPitch, `+0x74` AirbornMaxPitch, `+0x78` AirbornMaxVelPitch.
+- **SwingCameraRollData**: `+0x8` RollMax, `+0xc/+0x10` SwingAngleMin/Max, `+0x14`
+  CounterPlaneScale, `+0x18/+0x1c` TurnSpeedMin/Max, `+0x20` TurnSpeedAccel, `+0x24/+0x28/+0x2c`
+  ActiveRoll G/D/S, `+0x30/+0x34/+0x38` SettleRoll G/D/S.
+- **WingsuitCameraData**: `+0x8` BaseZOffsetTweak, `+0xc` WingsuitFollowHeight, `+0x10`
+  XOffsetData, `+0x38` ZOffsetData, `+0x68` RollData, `+0xa8` SlipstreamData, `+0xe8`
+  CustomizeFOVData, `+0xf0` WingsuitFOVData.
+
+**FollowCameraUserConfig** (desc 0x9bef570, 0x100): `+0x30/+0x34` PitchMin/Max, `+0x38`
+TargetTrackingData (CameraTargetTrackData: Track Forward/Back/Left/Up Gain and Damp at
+`+0x8..+0x24`, safe zones `+0x28..+0x3c`), `+0x78` VelocityFollowData (VelocityFollowerData: `+0x8`
+Enabled, `+0xc` DefaultPitch, `+0x10` SpeedTrigger, `+0x14/+0x18` LookAheadTime Linear/Angular,
+`+0x20/+0x24` PostInputDelay/Ramp, `+0x28..+0x64` angle-delta and turn-speed tables, `+0x7c`
+MaxYawDiff, `+0x80/+0x84` Max/MinPitch). This is the type of `FollowCameraUserSwing`; its reader is
+not traced.
+
+**HeroCameraConfig** (inline at SharedHeroConfig `+0xe28`, 0x2b0): aim contexts `+0x8..+0x170`,
+shakes `+0x188..+0x260` (`+0x248` ShakePointLaunchFlight, used by point launch; `+0x260`
+ShakeWebZipTrigger), `+0x278` CameraFXProxyActor, `+0x290` BaseDepthOfFieldSetup.
+`0x107dad0` returns it.
+
+## 5. Unresolved
+
+- Consumer of the 13-float block at `*(m+0x30)` and the sign convention of its Z offset (whether a
+  larger `m+0x218 + m+0x1fc` means closer or farther).
+- 0xf785d0 (airborne base offset), 0xf739a0 (pitch clamp), full roll logic 0xf75c60, wingsuit curves.
+- Meaning of the three values sent through 0x1061260.
+- Where `FollowCameraUserSwing` (SharedHeroConfig `+0x168`) is selected and read.
+- PostSwingDelay / PostSwingRampTime readers.
+- Name of ClassInfo 0xb24c040.
