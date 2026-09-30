@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE launch.cpp)
+target_sources(msm2port PRIVATE launch.cpp motion.cpp)

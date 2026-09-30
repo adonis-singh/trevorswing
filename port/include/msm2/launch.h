@@ -100,6 +100,41 @@ static_assert(offsetof(ZipToPointLaunchLocal, EntryVel) == 0x2f4 && offsetof(Zip
 static_assert(offsetof(ZipToPointLaunchLocal, PressTimer) == 0x388 && offsetof(ZipToPointLaunchLocal, Anim) == 0x3a0);
 static_assert(offsetof(ZipToPointLaunchLocal, Flags3a5) == 0x3a5 && offsetof(ZipToPointLaunchLocal, Flags3aa) == 0x3aa);
 
+// ---- processor: HeroStateZipToPointLaunch (0x540 bytes) ------------------------------------------
+
+struct ZipToPointLaunch {
+  uint8_t base[0x1b4];
+  float WorldToLocal[4][4];  // +0x1b4 rows, 16-byte stride (used by 0x13a0630)
+  float Target[4][4];        // +0x1f4 target transform: rows 0-2 rotation, row 3 position
+  uint8_t pad234[0x454 - 0x234];
+  uint8_t UseTargetForward;  // +0x454 (0x13a5180): base exit direction = target row 2
+  uint8_t pad455[0x464 - 0x455];
+  Vec3 ExitDir;              // +0x464 copy of the driver's exit direction (0x13a0630)
+  Vec3 ExitDirLocal;         // +0x470 ExitDir * WorldToLocal
+  uint8_t pad47c[0x540 - 0x47c];
+};
+static_assert(sizeof(ZipToPointLaunch) == 0x540 && offsetof(ZipToPointLaunch, Target) == 0x1f4 &&
+              offsetof(ZipToPointLaunch, UseTargetForward) == 0x454 && offsetof(ZipToPointLaunch, ExitDirLocal) == 0x470);
+
+// ---- UpdateMotion 0x13ab400: target distance, direction to target, exit direction, press timer ------
+
+struct MotionInputs {
+  Vec3 HeroPos;     // hero transform translation ([[driver+0x10]] + 0x30)
+  float Dt;         // xmm1
+  bool Window;      // 0x13a0000(processor, 0): launch window open
+  Vec3 StickDir;    // 0x144e060 world stick direction (read when the window is open)
+  float StickMag;   // 0x144e060 magnitude (dead zone 0.02), written to driver +0x324
+  bool Pressed;     // 0x1056720(jump 0xd69724b0, 0.1 s buffer) when PressTimer is 1e30
+};
+
+// Writes TargetDistXZ, DirToTarget (once), BaseExitDir, ExitDir, Stick, PressTimer and, when the window is
+// open, processor ExitDir/ExitDirLocal. The rest of UpdateMotion (anim events, camera, +0x330/+0x398) is not
+// ported here.
+void UpdateExitDir(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionInputs& in);
+
+// 0x13a0630: processor ExitDir = dir, ExitDirLocal = dir * WorldToLocal.
+void SetExitDir(ZipToPointLaunch& p, const Vec3& dir);
+
 // ---- launch velocity (CheckTransitions 0x13a5ae0, block 0x13a6149-0x13a6b4e) ----------------------
 
 // World and config inputs the launch block reads outside the driver.
