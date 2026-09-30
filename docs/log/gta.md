@@ -2,24 +2,41 @@
 
 ## Handoff
 
-(updated 2026-09-30 21:05)
+(updated 2026-09-30 21:50)
 
-- Works: headless boot to Trevor downtown (~76 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, `GTA_OWNER`
-  required by `gta.sh start` and `boot.py`); one-shot `gta/harness/session.py --owner O [--name N] script.py
-  [args] [:: script2 ...]`; plugin built with CMake/mingw (`cmake/mingw.cmake`, `gta/plugin/CMakeLists.txt`)
-  linking all of `msm2port`; `gta/plugin/tools/wintests.sh` runs the port difftests as Windows exes under Wine,
-  output identical to native.
-- Host adapter verified in game (`host2-20260930-203427`, `demo_host.py` passes): 10,547 volumes, MXCSR guard,
-  portcheck bit-identical to Linux, pad injection + dead-zone inversion, attachdb = brute force in storage order,
-  RT mode switch GTA -> traversal -> GTA (521 driven frames, ragdoll off while driven, back on after), host rays
-  hit 11/11 traffic cars (plain shape test 0/11). Traversal is still the stand-in.
-- Cross-game: table filled in `docs/cross-game.md`; everything verified except the vehicle impulse, which
-  matches GTA's displacement but not its peak rocking speed.
-- IPL state done: `data/gta/ipl_state.json`, note for volumes in the 19:45 entry below.
+- Works: headless boot to Trevor downtown (~76 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`, running
+  game detected by any process in the GTA Wine prefix); one-shot `gta/harness/session.py --owner O [--name N]
+  script.py [args] [:: script2 ...]`; GTA launched by `gta/harness/run-gta5.sh` (no Proton log); boot installs
+  RageOpenV + the trevorswing clip pack.
+- Build: `gta/plugin/tools/build.sh` (also used by `gta.sh reload`) builds from the committed tree plus the working
+  copy of gta/plugin, because the porters' uncommitted port/ edits often do not compile. Outputs go to
+  gta/plugin/build/.
+- Host: RT press -> MSM2 Jump (ground) or Fall (airborne) -> the ported air CheckTransitions and TransitionSwing
+  start the swing (`msm2host/air.cpp`, native check `gta/plugin/tools/airtest.sh` passes). Motion is still the
+  stand-in. Clip driver `msm2host/anim.cpp` plays the 11 retargeted clips by state.
+- New plugin commands: `oracle_cam look|rot|off`, `freeze 0|1`, `time h m [s] [freeze]`, `jolt gain back
+  delay`, `trace e n`. Scripts: `oracle_shots.py`, `impulse_cal.py`.
+- Pending in game: demo_host with the new handover and clips, impulse calibration, oracle shot set. The lock was
+  held by gta-re at 21:35-21:50.
 - Lock: none held by gta.
-- Next: replace the stand-in once the port has hero-level entry points (today leaf functions only; attach lacks
-  the input-state update); vehicle impulse shape (spread over contact frames); film/flee reactions are not
-  produced by GTA for this event type.
+
+## 2026-09-30 21:50: fixes, Jump/Fall handover, clip driver, oracle and jolt tooling (code; in-game runs pending)
+
+- gtalock: `pgrep -f GTA5_Enhanced.exe` also matched shells and missed the game (under Wine its process name is
+  `-nobattleye`). `game_running()` now scans `/proc/*/environ` for `WINEPREFIX=~/Games/prefixes/gta5`, which
+  every game process carries (umu, Proton, wineserver, the exe). Checked: false with no game, true with a
+  process started in that prefix.
+- `gta/harness/run-gta5.sh`: same environment as ~/Games/run-gta5.sh but `PROTON_LOG`/`PROTON_LOG_DIR` unset;
+  `gta.sh start` uses it.
+- Handover (gta/NOTES.md "Mode switch entry", docs/cross-game.md "Handover"): `air.h/.cpp` hold a JumpLocal and
+  a TransitionManager and implement AirExitEnv + SwingStartEnv. The stand-in keeps the motion and the attach
+  pick. `airtest.sh`: jump -> swing after 14 frames (0.233 s) at 1.70 m, fall -> land, RT released -> no swing,
+  ALL PASS.
+- Clip driver: swing clip phase = Swing_Time from the ported Swing_ArcAngles; one-shots for release, swing
+  jump, kick, zip, launch pull/air, air_toland, land_tocrouch. The CSV log gained swing_time, anim_clip,
+  anim_playing and anim_time.
+- Build from a snapshot: port/ had uncommitted edits by another workstream that did not compile
+  (`msm2::sf` in port/attach).
 
 ## 2026-09-30 16:00 — Headless boot to story free roam as Trevor
 
