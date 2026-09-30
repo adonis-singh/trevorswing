@@ -6,17 +6,22 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- State (20:45): all ported functions exact on the dev sessions, 0 mismatches:
-  `launch_velocity` (launch jump + obstacle adjust; dev/launch-1: 52 checks), `launch_motion` (UpdateMotion
-  exit direction; launch-1 816, launch-3 282), `launch_flight` (zip speed setup + flight step; launch-1 684,
-  launch-3 189), `launch_tm` (TM_TransitionPointLaunch 0x111cb10 + transition data builders; launch-3:
-  3187 calls, 15941 checks, one launch request whose transition data matches OnEnter's argument byte for
-  byte). Not yet run on a test set session: the running test set froze its spec union before the TM hooks
-  were committed (5cba009); `point_launch` there has the earlier launch.spec, so `launch_tm` will skip it
-  and the other three run.
-- Recording `dev/launch-4` queued (`data/tmp/rec_launch4.sh`, pad `data/tmp/launch_steer.pad` = the
-  point_launch test set pad with varied steering at each launch press) for clamp/back-exit coverage.
-- Lock: queued; the loop releases it after recording.
+- State (21:05): all ported functions exact on dev/launch-1, -3, -4, 0 mismatches:
+  `launch_velocity` (launch jump + obstacle adjust; launch-1 52, launch-4 104 checks), `launch_motion`
+  (UpdateMotion exit direction; launch-1 816, launch-3 282, launch-4 2130 incl. 12 clamped and 38 back
+  exits), `launch_flight` (zip speed setup + flight step; launch-1 684, launch-3 189, launch-4 1569),
+  `launch_tm` (TM_TransitionPointLaunch 0x111cb10 + transition data builders; launch-3 15941, launch-4
+  17171 checks; 5 launch requests whose transition data match OnEnter's argument byte for byte). Not yet
+  run on a test set session: the running test set froze its spec union before the TM hooks were
+  committed (5cba009); `point_launch` there has the earlier launch.spec, so `launch_tm` will skip it and
+  the other three run. port-state has a watcher that starts a new test set run afterwards if the specs
+  changed.
+- Math bug (owner: math, needs the lead): `port/math/slerp.cpp` basis_core sets the unit axis with
+  `(&e.x)[SmallestAxis(d)] = 1.0f`; clang -O2 drops the store for index 1 and 2 (out-of-bounds member
+  access), so BasisFromDir/BasisFromDirPos/BasisFromDirY return r0 = r1 = 0 for such inputs (e.g. any
+  horizontal dir with up +Y). Fix: `float e[3]`. port/launch/motion.cpp and port/swing/arc.cpp carry
+  local copies of 0x311d2f0 until then; both should switch back to `BasisFromDir` after the fix.
+- Lock: not held, nothing queued.
 - Harness issue: `msm2.py start` asserts the tmux pane process is gamescope right after `tmux new-session`
   (fails: "pane pid N is tmux: server"). I record through `data/tmp/record_wait.py` (retries 5 s).
   Owner: msm2-harness.
@@ -27,8 +32,8 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   velocity, handle compares, CustomPointLaunch getters); CheckTransitions exits other than the launch jump
   (documented order, they call other states' TM transitions); HeroPerchTargeting scoring 0x10c0f70 /
   0x10c4190 (the TM test replays its record); TM vf+0x460 (record type 0x14).
-- Coverage gaps: steering clamp/back branches, custom/special launch sets, speed perk, hang/ledge TM
-  branches, CustomPointLaunch.
+- Coverage gaps: custom/special launch sets, speed perk, hang/ledge/perch TM branches, CustomPointLaunch,
+  the in-range steer branch of UpdateMotion on launch-4 (covered on launch-1/-3).
 
 ## Log
 
@@ -80,3 +85,11 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 - 20:40 `launch_velocity` skips sessions without launches (0 checks is not a failure there). TM hooks
   (with the input dump fixed to 0x320 and entity handles) committed to `testset/launch.spec`; union with
   the other testset specs validated by `msm2.merge_specs`.
+- 20:55 `dev/launch-4` (pad `data/tmp/launch_steer.pad`: point_launch pad with the stick varied around each
+  A press; specs frame + dev launch.spec): 4 launches, 3 of them back exits (stick -1). velocity 104,
+  flight 1569, tm 17171 checks (4 transition data compares, 525 button checks), all 0 mismatches.
+  `launch_motion` 12 mismatches at frames 3732-3743 (exit dir +0x318): the game clamps to 35 deg from the
+  base dir, the port did not.
+- 21:05 Cause: `msm2::BasisFromDir` returns zero side/up rows when SmallestAxis is 1 or 2 (clang drops
+  the `(&e.x)[i] = 1` store), so the angle came out 0. `motion.cpp` now uses a local copy of 0x311d2f0 with
+  `float e[3]` (c432685). `launch_motion` launch-4: 2130 checks, 0 mismatches (12 clamped, 38 back).
