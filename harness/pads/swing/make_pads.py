@@ -30,8 +30,8 @@ class Pad:
         self.frames += n
         return self
 
-    def off_roof(self):  # jump forward off the starting roof
-        return self.hold(20).hold(8, "A", ly=F).hold(40, ly=F)
+    def off_roof(self):  # as the test set pads: turn the camera ~150 degrees, jump off the roof
+        return self.hold(20).hold(60, rx=F).hold(10).hold(8, "A", ly=F).hold(30, ly=F)
 
     def swing(self, n, lx=0, ly=F, rx=0):
         return self.hold(n, rt=255, lx=lx, ly=ly, rx=rx)
@@ -50,7 +50,7 @@ class Pad:
 
 def swing_hang():
     p = Pad("Swing with the stick released until the hero hangs at the bottom, then swing on and repeat.")
-    p.off_roof().dive(60).hold(20, ly=F)
+    p.off_roof()
     for _ in range(2):
         p.swing(30).swing(3600, ly=0).swing(120).swing_jump().hold(60, ly=F)
     p.write("swing_hang")

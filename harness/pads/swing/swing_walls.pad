@@ -1,8 +1,10 @@
 # Street-level swings steered hard into the buildings, stick flicks, pull-backs, camera spins.
 # frames buttons lt rt lx ly rx ry
 20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
 8 A 0 0 0 32767 0 0
-40 - 0 0 0 32767 0 0
+30 - 0 0 0 32767 0 0
 200 - 0 0 0 32767 0 0
 8 A 0 0 0 32767 0 0
 10 - 0 0 0 32767 0 0
@@ -72,4 +74,4 @@
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
 40 - 0 0 0 32767 0 0
-# total 2052 frames (~34 s at 60 fps)
+# total 2112 frames (~35 s at 60 fps)
