@@ -260,6 +260,5 @@ and dive1). The dive1 OnEnter mismatches of the 00:40 entry are that bit: 0x28c7
   callees filtered to the ported return ranges; g74 dumps on anim_request, anim_restart, fn_28cae60.
 - Not recorded (the port aborts or the env fails): config resource subscription and release (0x29d8a00,
   0x29d8ab0, 0x29618e0), the vf35 web line (0x3093c20, 0xaac7a0, vf36), 0x12deef0 in OnEnter, vf43's
-  0x105c6b0, 0x10b4640 and 0x29ba570 in OnExit, the TM vf 0x828 path in the four recorded sessions except
-  fproc2.
+  0x105c6b0, 0x10b4640 and 0x29ba570 in OnExit, the weapon manager vf 0xd8 (0x115a8f0) in OnEnter.
 - The test set sessions in tests/testset.txt predate these hooks; ctest needs them re-recorded.
