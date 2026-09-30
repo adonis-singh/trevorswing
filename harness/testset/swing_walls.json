@@ -1,0 +1,9 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/swing/swing_walls.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateSwing": 6
+  },
+  "covers": "Miles: street-level swings steered hard sideways into walls, stick flicks, pull-backs and camera spins (pull-back damping, mover contact, entry blend)."
+}

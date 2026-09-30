@@ -1,0 +1,9 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/swing/swing_hang.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateSwing": 2
+  },
+  "covers": "Miles: long swings with RT held and the stick released so the swing decays under the anchor (swing animation stages 1 and 2, facing mode 1->0)."
+}

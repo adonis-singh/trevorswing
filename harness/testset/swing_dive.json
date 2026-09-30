@@ -1,0 +1,9 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/swing/swing_dive.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateSwing": 4
+  },
+  "covers": "Miles: dives (LS while falling) into swings, which start loop-de-loops (+0x674, swing mode 2, loop completed) and swing jumps."
+}
