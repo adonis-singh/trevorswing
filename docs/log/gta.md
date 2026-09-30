@@ -38,6 +38,24 @@
   held by gta-re at 21:35-21:50.
 - Lock: none held by gta.
 
+## 2026-10-01 01:30: jolt calibration cal5-cal10 (sessions cal5-20261001-000521 ... cal10-20261001-002353)
+
+Native reference every session: parked Mule hit by the ragdolled GTA ped at 20 m/s, peak 0.77-1.02 m/s,
+0.17-0.21 rad/s, final displacement 0.023-0.028 m, max 0.066-0.086 m, 4 frames above half peak (18 runs).
+
+- cal5, J = 80 kg x approach speed on the first impact frame: J 1037-1111 kg m/s (before: 505-1080). Best
+  4:0:0:1 (0.729 m/s, score 0.81), but repeats of one shape still spread (3:0.7:3:0.3: 0.306 and 0.538).
+- cal6: 4:0:0:1 x3 0.313 +- 0.007, 5:0:0:1 x3 0.440 +- 0.037; cal7: 4:0:0:1 0.73 / 0.83, 6: 1.22 / 0.50,
+  8: 1.52 / 1.62, 10: 1.95 / 1.99. The contact point (1.58, 0, 0.66 in the Mule frame) and |J| are the same in
+  every run: the Mule answers the same impulse in two regimes, about 0.19 m/s per unit gain and about 0.08.
+- cal8 (ACTIVATE_PHYSICS before the impulse): unchanged, removed again.
+- cal7/cal8 against cal9 (impulse one frame later): the regime follows J's vertical part, the frame phase of the
+  flight (low with Jz -32..-37 on the impact frame, low with Jz -20..-23 one frame later).
+- cal10 (impulse split over the impact frame and the next): the low/high ratio rises from 0.45 to about 0.6
+  (7:0:0:1: 0.58, 0.52 at Jz -36, 0.88 at Jz -22; 8:0:0:1: 0.95, 1.31). Best score 7:0:0:1 0.81.
+- Where the peak matches (gain 8), angular speed (0.31-0.41 rad/s) and displacement overshoot the native jolt;
+  cal11 tries lever 0.5 and 0.3.
+
 ## 2026-10-01 01:05: voice5 passes; impulse rule rework (sessions voice5-20260930-235257, cal3-20260930-235621, cal4-20261001-000034)
 
 - voice5 (fall_swing :: demo_host, rc 0):
