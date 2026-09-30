@@ -684,6 +684,7 @@ hook fn_34d2e50 34d2e50
 hook fn_132c020 132c020
   callers 1328600-1328ec0
   pre  regs
+  pre  proc   rcx 0x2f0
   post m      @rcx+0x160 0x40
 hook Swing_ArcAngles 132a410
   post a5     [@rsp+0x28] 4
@@ -694,6 +695,7 @@ hook macro_set f1b350
 hook fn_132b040 132b040
   callers 1328600-1328ec0
   pre  regs
+  pre  proc   rcx 0x2f0
   post proc   @rcx 0x2f0
 hook fn_35206b0 35206b0
   callers 1328600-1328ec0
@@ -770,6 +772,7 @@ hook macro_clear f1b620
 hook anim_swing_vars 132c290
   callers 1328600-1328ec0
   pre  regs
+  pre  proc   rcx 0x2f0
   post proc   @rcx 0x2f0
 hook anim_restart 28cb150
   callers 1328600-1328ec0
