@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot GTA V Enhanced headless into story-mode free roam as Trevor in downtown Los Santos.
 
-Steps: reset the story save, install the plugin, start the game (tmux gta5), confirm Display Calibration,
+Steps: reset the story save, install the plugin and the RageOpenV clip pack, start the game (tmux gta5), confirm Display Calibration,
 select the STORY tab on the landing page (Enter is only pressed after STORY is verified selected, so Online can
 never be entered), wait for the plugin, switch to Trevor with the character wheel, teleport downtown, set time
 and weather, screenshot. Prints the boot-to-free-roam time.
@@ -11,6 +11,7 @@ Usage: boot.py [--location legion] [--shot data/screenshots/gta/boot.png]
 import argparse
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -74,6 +75,9 @@ def install() -> None:
     if trainer.exists():
         trainer.rename(Path.home() / "Games" / "tools" / "scripthookv" / "NativeTrainer.asi.disabled")
     (GTA / "ScriptHookV.dev").touch()
+    # RageOpenV + the trevorswing clip pack (docs/anim.md): the host plays the retargeted clips.
+    subprocess.run([sys.executable, str(ROOT / "anim" / "pack.py"), "install",
+                    *sorted(map(str, (ROOT / "data" / "anim" / "ycd").glob("trevorswing@*.ycd")))], check=True)
 
 
 def wait_state(pred, timeout: float, what: str) -> dict[str, str]:
