@@ -1,0 +1,256 @@
+# Point launch (zip to a point, then launch)
+
+Binary: `Spider-Man2.exe` v1.131.0.0. All addresses are RVAs. This file replaces section 1 of
+`docs/re/webzip-pointlaunch.md` (the web-zip part stays there, owned by port-zip). Conventions as in
+`docs/re/hooks-for-recorder.md`: MSVC x64, Y up, a component's transform is `[[comp+0x10]]`.
+
+Confidence: **exact** = ported and bit-exact against recordings (tests named); **high** = read in
+disassembly; **medium** = Ghidra decompilation, not checked instruction by instruction; **low** = guess.
+
+Port: `port/include/msm2/launch.h`, `port/launch/`. Tests: `tests/launch/`. Hooks:
+`harness/hook/specs/testset/launch.spec`.
+
+## 1. Objects
+
+| Object | Vtable | ClassInfo | Size |
+|---|---|---|---|
+| processor `Hero::HeroStateZipToPointLaunch` | 0x5464540 | 0xb255bb0 | 0x540 |
+| local driver `Hero::HeroStateZipToPointLaunchLocal` | 0x5464838 | 0xb255cb0 | 0x3b0 |
+
+Flow: LT+RT with a launch point in view makes `TM_TransitionPointLaunch 0x111cb10` request the processor
+state (section 6). The processor flies the hero in a straight line to the point (section 5). The driver
+tracks the stick-chosen exit direction and the jump press (section 2). When the processor reaches the
+launch window, driver CheckTransitions computes the launch jump and transitions to `HeroStateJump`
+0xb245e90 (section 3). From the jump the hero can swing (the normal air-to-swing transition).
+
+Driver fields (`ZipToPointLaunchLocal` in `launch.h`): `+0x184` 8 path distances (1e30-terminated),
+`+0x1a4` wall distance, `+0x1a8` ledge height, `+0x1b4` processor handle, `+0x1b8` CustomPointLaunch
+handle, `+0x2f4` entry velocity, `+0x300` direction to target, `+0x30c` base exit direction, `+0x318`
+exit direction, `+0x324` stick magnitude (negative = back exit), `+0x328` boost power, `+0x32c` speed
+sample, `+0x330` slow time, `+0x388` time since the jump press (1e30 = none), `+0x38c` rise time,
+`+0x390` XZ distance to target, `+0x394` max exit angle (deg), `+0x398` time, `+0x39c` boost FX,
+`+0x3a0` launch anim hash, flag bytes `+0x3a5..+0x3aa`.
+
+## 2. Driver UpdateMotion 0x13ab400 `(this, float dt)` (exact: `launch_motion`)
+
+Port: `UpdateExitDir` in `port/launch/motion.cpp`. `h` = hero position `[[this+0x10]]+0x30`; `T` =
+processor target transform (processor vf22 0x1398fd0 copies processor `+0x1f4..+0x233`; row 2 forward,
+row 3 position).
+
+1. `+0x390 = |T.pos - h|` over XZ, robust form `m = max(|dx|, |dz|)`, `sqrt((dz/m)^2 + (dx/m)^2) * m`.
+2. While `+0x300` is (0,0,0): `+0x300 = normalize3(T.pos - h)` with `m = max(max(|dy|, |dz|), |dx|)`
+   and the sum `((y'^2 + x'^2) + z'^2)`; unnormalized when `m <= 0`.
+3. Base exit direction `+0x30c`: `T.row2` if `+0x3aa & 1`. Otherwise, when it is zero or `+0x390 > 3`:
+   `T.row2` if processor `+0x454` (0x13a5180), else `normalizeXZ(T.pos - h)` with y = 0
+   (`m = max(max(|dz|, 0), |dx|)`).
+4. If `0x13a0000(proc, 0)` (launch window) is false or `+0x3a7 & 0x40`: `+0x318 = +0x30c`. Otherwise
+   `0x144e060` writes the world stick direction and its magnitude to `+0x324` (dead zone 0.02). If
+   `+0x324 > 0.05`: `B = BasisFromDir(+0x30c, (0,1,0))`, `ang = Atan2(dot(s, B.r0), dot(s, B.r2)) *
+   57.295776` (0x42652ee0). `|ang| < +0x394`: `+0x318 = s`. `|ang| < 120`: `+0x318 = Rotate(+0x30c,
+   AxisAngle(up, ±(+0x394 * 0.017453292)))`, sign + when `0 <= ang`. Otherwise `+0x324 = -+0x324`
+   (back exit). With the stick at or under 0.05, `+0x318` keeps last frame's value. Then
+   `0x13a0630(proc, &+0x318)` (processor `+0x464 = dir`, `+0x470 = dir * M` with M the rows at
+   `+0x1b4`, 16-byte stride; ported as `SetExitDir`) and `0x13ab030` (reads `+0x318`, writes nothing
+   here).
+5. `+0x388`: when it is 1e30, `!(+0x3a5 & 0x20)` and the jump button (hash 0xd69724b0) was pressed in
+   the last 0.1 s (`0x1056720`), set to 0; when it is not 1e30, `+= dt`.
+6. Not ported yet (high): `+0x509` processor flag; camera request `+0x37c` ("Point Launch Flight"
+   shake, `SharedHeroConfig+0x107c`, released with `0x1062330(cam, id, 0.25)`); `0x13abba0` writes
+   `+0x380`; when neither `0x13a0000(proc, 0)` nor `0x13a0090(proc)`: `len = |mover vf16 velocity|`
+   (`m = max(max(|z|, |y|), |x|)`), `+0x330 = len < 0.1 ? +0x330 + dt : 0`, `+0x398 += dt`; then
+   `0x113a470(TM, min(TimeInState, [0x99e7ab4] = 0.4))` and `0x13aae70` (flags `+0x3a4`, `+0x3a8`).
+
+## 3. Launch jump: CheckTransitions 0x13a5ae0, block 0x13a6136-0x13a6b9a (exact: `launch_velocity`)
+
+Port: `LaunchVelocity` in `port/launch/launch.cpp`. `P` = HeroPointLaunchConfig (0x107dec0).
+Every exit data field is lerped `(hi - lo) * t + lo`.
+
+1. Exit data. If the handle at `+0x1b8` resolves and `0xf98540` is true, `E` = CustomPointLaunch exit
+   data (`0xf980e0`), `t = +0x324`, no bumps, no boost. Otherwise the set `S` = `0x107ddf0` if
+   `+0x3a5 & 8`, else `0x107d6a0` if `+0x3a9 & 1`, else `0x107c920(cfg, 0x11389b0(TM))`.
+   `AllowBoost = PointLaunchBoostPerk (ClassInfo 0xb6b48c0) present && S.AllowBoost (+0xd)`.
+2. Momentum bumps (only when `S.MomentumCount (+0x120) != 0`): `m = 0xf2f7b0(tracker)` =
+   `max(trk+0x338, trk+0x334)`. Walk the elements (`0x1fb4e10(S, i)`, 0x30 bytes) while
+   `m > e.Momentum (+0x20)`; `lo`/`hi` = the last two visited. `mt = Ramp(m, lo.M, hi.M)`; each bump
+   (base `+0x24`, input `+0x28`, cap `+0x2c`) = `lerp(lo, hi, mt) * max(+0x324, 0)`.
+   PointLaunchExitSpeedPerk (0xb6b49c0, data via 0x1585f90) adds `max(+0x324, 0) * perk[+8/+0xc/+0x10]`.
+3. `lo`/`hi`/`t`: without `S.AllowAnalog (+0xc)` both are ExitDataFull (`+0x10`), `t = +0x324`. With
+   it, `lo` = ExitDataZero (`+0x68`); `+0x324 >= 0`: `hi` = ExitDataFull, `t = +0x324`; else `hi` =
+   ExitDataBack (`+0xc0`), `t = |+0x324|`.
+4. `pitchT = Ramp(|NegElev(+0x300) * 57.295776|, P.SpeedCarryPitch (+0xa8), 90)`.
+   `inSpeed = |(+0x2f4, +0x2fc)|` with `m = max(max(|z|, 0), |x|)`.
+   `carry = 0`; if `inSpeed > 0.01`: `n = Norm((x, 0, z))`, `d = (n.y*b.y + n.x*b.x) + n.z*b.z` with
+   `b = +0x30c`; if `d > -0.5`: `carry = ((Ramp(max(d, 0), 0, 0.7) * 0.25 + 0.75) * inSpeed) *
+   cosf(pitchT * 1.5707964)` (Wine ucrtbase cosf).
+5. ```
+   minE  = E.ExitSpeedMin
+   maxE  = fmax(E.ExitSpeedMax + capBump, carry)
+   tIn   = Ramp(inSpeed, E.InSpeedMin, E.InSpeedMax)
+   base  = ((E.BaseBoostMax - E.BaseBoost) * tIn + E.BaseBoost) + baseBump
+   speed = fmin(fmax(fmin(base, fmax((E.BaseBoostCap + capBump) - carry, 0)) + carry, minE), maxE)
+   TTP = E.TimeToPeak;  H = E.JumpHeight
+   ```
+6. Boost, when `+0x388 != 1e30` (unordered counts as equal), `!(+0x3a9 & 1)` and AllowBoost:
+   ```
+   power  = fmax(P.BoostMinApply, 1 - Ramp(+0x388, P.BoostWindowMin, P.BoostWindowMax))  -> +0x328
+   ib     = (E.InputBoost + inBump) * power;  ibM = (E.InputBoostMax + inBump) * power
+   ibT    = (ibM - ib) * tIn + ib
+   add    = fmin(fmax((E.InputBoostCap + capBump) * power - speed, 0), ibT)
+   ratio  = ibT >= 1e-4 ? add / ibT : 1
+   +0x39c = (power >= P.BoostMaxFXPerc) + 1
+   TTP   += (E.TimeToPeakBonus * power) * ratio;  H += (E.JumpHeightBonus * power) * ratio
+   +0x3aa = (+0x3aa & 0xfd) | (power >= P.BoostFocusPerc ? 2 : 0)
+   speed  = fmin(fmax(add + speed, minE), maxE)
+   ```
+   (The old note said `+0x3aa |= 4`; it is bit 1, and it is also cleared.)
+7. `+0x3a5 & 0x40` (special launch): `s = Sat((+0x32c - 8) * 0.0625)`, `speed = s*8 + 12`,
+   `TTP = s * 0x3dcccccc + 0.4`, `H = s + 3.5`, `+0x39c = 1`.
+8. `inv = 1/TTP`, `vUp = (H + H) * inv`, `g = inv * vUp`. `L2 = (x^2 + y^2) + z^2` of `+0x318`,
+   `k = speed / sqrt(L2)`; `vel = (L2 < 1e-15 ? speed : x*k, vUp, L2 < 1e-15 ? 0 : z*k)`.
+   `anim = +0x3a0`. `ObstacleAdjust(this, &anim, &vel, &g)`, then `+0x38c = vel.y / g`.
+9. Jump data (base = caller `rbp+0x60`, init 0x12dec80): `+0x58` vy, `+0x5c` horizontal speed
+   (`m = max(|z|, |x|)`), `+0x60` rise gravity g, `+0x64` fall gravity `P.GravityFall (+0xc4)`, `+0x2c`
+   anim, `+0x74 = 1.0`, `+0x94 |= 8` when `(int8)+0x3a9 < 0`; facing `Norm(vx, 0, vz)` and up (0,1,0)
+   through 0x12ded50. (The old note's `+0xb8..+0xc4` are the same fields relative to `rbp`.)
+   `0x119fac0(this, HeroStateJump 0xb245e90, data)`; on success consume the jump press
+   (`0x1056b90(input, 0xd69724b0)`), `+0x3a5 |= 2`, return true.
+
+Other exits of the same function (high, not ported): TM vfs `+0x478`, `+0xb0`, `+0x170`, `+0xe0`
+(TM_TransitionJump), `+0x6d8`; LedgePath (0xb1f8b70); HeroStateScaledAnimToLedge 0xb238de0;
+HeroStateScaledAnimToGround 0xb248ab0; HeroStateVaultDismount 0xb24ba40; HeroStatePointLaunchTunnel
+0xb253ba0.
+
+**ObstacleAdjust 0x13a9170** `(this, u32* anim, Vec3* vel, float* g)` (exact: `launch_velocity`, wall
+branch covered). Runs when global byte `0x9e8329` is set, the `+0x1b8` handle does not resolve and
+`!(+0x3a9 & 1)`.
+- Wall (`+0x1a8` equal to 0 or unordered): `hs = |vel.xz|` (`m = max(|x|, |z|)`), `tW = +0x1a4 / hs`,
+  `tP = vy / g`, `arc = vy*tP - (tP*tP)*(g*0.5)`. If `!(tW >= 0.6*tP)` and anim == 0xd1f08899:
+  `tP *= 0.85`, `vy = ((arc*0.925) + (arc*0.925)) * (1/tP)`, `g = (1/tP) * vy`, anim = 0xf5f636ff.
+  Then `vel.xz *= fmin((1.1111112 / tP) * tW, 1)`.
+- Ledge: for each `+0x184[i]` (i < 8, stop at 1e30): `t = d / hs` (`m = max(|z|, |x|)`),
+  `h = +0x1a8 + 1.25`; stop if `vy*t - ((g*0.5)*t)*t > h - 0.1` or `t > vy/g`. `s = Sat(Sat(t/(vy/g)) *
+  1.5151515)`, `newHs = (s*0.97 + 0.03) * hs`, `t' = d/newHs`, `vy = fmin(fmax(((g*0.5)*t')*t' + h) /
+  t', vy), 50)`, XZ rescaled to `newHs` (normalize with `m = max(max(|z|, 0), |x|)`); if
+  `NegElev(vel) * -57.295776 > 55` and anim == 0xd1f08899, anim = 0xf5f636ff.
+- The distances and heights come from the path probes (IssuePathClearTest 0x13a9b50, not read). Tests
+  replay them from the driver dump.
+
+## 4. Other driver functions
+
+**OnEnter 0x13a5300** `(this, TransitionData* td)` (medium): copies `td+0x81..0x85` into the flag
+bytes; `td+0x38` nonzero sets `+0x3aa` bit 0; `+0x2e8 = td+0x50`; `+0x1d4` = target handle from
+`td+0x24`; `+0x25c = td+0x48`; `+0x334 = td+0x5c`; `+0x338` = hero position; zeroes `+0x30c..+0x323`;
+`+0x324 = 1.0`; `+0x388 = 1e30`; `+0x394 = P.MaxExitAngle (+0xc0)`, replaced by the CustomPointLaunch
+value (ClassInfo 0xb1f88f0, via 0xf98180) when >= 0; `+0x32c = HeroMoverManager vf26(0.2, 1, 0)`;
+`+0x2f4` = entry velocity from `0x1136cd0(TM)`.
+
+**Batch B 0x13a8b30** (medium): IssueDodgeClearTest (sphere radius 0x3f733333 at hero + (0,1,0),
+handle `+0x1c4`), Update 0x13aa320 (not read), 0x13abe50.
+
+**OnExit 0x13a6ba0** (medium): camera cleanup, releases `+0x37c`; plays ExitCameraShake (`P+0xd4`)
+or ExitCameraShakeMax (`P+0xec`) when `+0x39c` is 1 or 2; reward FX from HeroTraversalConfig
+`+0x1f58..+0x1f6c`.
+
+## 5. Processor: zip flight toward the point (medium, from the old note)
+
+Batch A 0x139e0e0: vf32 0x139c090(dt) per-phase motion, vf35 0x139caf0 anim parameters, vf34
+0x139c7c0 phase changes, vf33 0x139c5c0 play rate. Phases (`+0x480`, values are record offsets):
+`+0x484` intro, `+0x48c`, `+0x494`, `+0x4a0` flight, `+0x4b8`, `+0x4c4` planted, `+0x4d8` launch window
+(minimum times `+0x4d0`, `+0x4dc`), `+0x4e4`. `0x13a0000(p, check)`: phase is `+0x4c4` or `+0x4d8`
+(time-in-phase gates when `check`); `0x13a0090`: intro group; `0x13a0500`: can launch.
+
+StartFlying 0x13a12f0: phase `+0x4a0`, calls ZipSpeedSetup 0x139f910, `+0x460 = 0.1`.
+
+ZipSpeedSetup 0x139f910 (high):
+```
+d = target - hero; dist = |d|; dirN = d / dist
+t = Ramp(dist, P.YankRangeNear, P.YankRangeFar)
+vs = (1 - Sat((dist - 4) * 0.125) * |dirN.y|) * (1 - P.YankSpeedVertScale) + P.YankSpeedVertScale
+cap = lerp(P.YankBonusCapNear, P.YankBonusCapFar, t) * vs
+in = |(+0x404, +0x40c)|
+speed = in < cap ? min(vs * lerp(P.YankBonusNear, P.YankBonusFar, t) + in, cap) : in
+speed = max(speed, lerp(P.YankSpeedMinNear, P.YankSpeedMinFar, t) * vs)          -> +0x424
+dt' = Ramp(speed, P.YankDragInMin, P.YankDragInMax)
+dt' >= 1e-4: +0x428 = lerp(P.YankDragMin, P.YankDragMax, dt') * (1 - |dirN.y|), +0x430 = P.YankDragInMin
+else: +0x428 = +0x430 = 0
++0x42c moving-target offset; +0x434 = 0x139e910 intercept speed (target moving >= 6 m/s)
+```
+
+Flight per frame 0x13a4b10 (substate 0): `+0x424 = max(+0x424 - dt*+0x428, +0x430)`; target =
+`T.pos` (+ BendableLine offset via handle `+0x100`, + local offset `+0x444` through the rotation
+scaled by `Sat((ty - hy - 2) * 0.166667)` when `+0x454`); `+0x42c` reduced for a moving target;
+`step = fmin((+0x434 + +0x424 - +0x42c) * dt, dist)`; `disp = dir * step` -> Move 0x119e880. No
+gravity: a straight line at `+0x424` m/s that stops exactly on the point.
+
+## 6. Entry: target selection and TM_TransitionPointLaunch 0x111cb10 (medium)
+
+`TM_TransitionPointLaunch 0x111cb10` (HeroTransitionManager) runs every frame (hook `tm_pointlaunch`,
+2663 calls in 3481 frames). It reads the perch target from `Hero::HeroPerchTargeting` (vtable
+0x542c960, at HeroPointerCache `+0x248`): `0x10c0f50` has-target, `0x10c0f10` target record (`+0`
+type, `+0x87` subtype (9 = 0xb258c80), `+0x8c` handle, `+0x94` float, `+0x9c` id, `+0xc4` position,
+`+0x127` flag), `0x10c0f60`, `0x10c0f00`; LedgePath (ClassInfo 0xb1f8b70) targets are point-launch
+candidates. The collision fan is `IssueZipToPerchCollision 0x10c0f70` (not read). It builds the
+transition data with 0x139e3a0, 0x13a0d30, 0x13a0dc0, 0x13a0700, 0x13a08d0, 0x13a0740 and requests
+the processor (0xb255bb0).
+
+Scoring configs (reflection): `ZipToPerchScoringPriorityCommonData`, `ZipToPerchScoringPriorityMode`
+(AngleUp/Down/Side, Range*, Weight*), `ZipToPerchSharedConfig` (SharedHeroConfig `+0x90`),
+`ZipToPerchSetup`.
+
+## 7. Launch points in level data
+
+Launch points are not SwingVolumes. They are **LedgePath markup** on level geometry (GDC note: "point
+launch works on all edges, merged with zip-to-perch"). Entity component types (Prius):
+
+| Type | Notes |
+|---|---|
+| `LedgePathModelLocatorPrius` | ledge path from locators on a model |
+| `LedgePathCylinderCrawlPrius` | around a cylinder (poles, water towers) |
+| `LedgePathWallCrackPrius` | wall cracks |
+| `LedgePathFromLocatorsPrius` | polyline from locators |
+
+LedgePath fields include `DisablePointLaunch (+0x3a)`, `ForcePointLaunch (+0x3b)`,
+`DetachSurfaceOnLaunch`, `AllowUnderLaunch`, `PerchType`, `PriorityLedge`, `UseAttachPrompt` ("L2 +
+R2 prompt"). Related: `ZipToPerchMarkupPrius` (MinimumRange, MaximumRange, AngleTolerance,
+UseInteractPrompt); the `CustomPointLaunch` component (ClassInfo 0xb1f88f0), which brings its own exit
+data (section 3 step 1) and max exit angle; `SpawnLedgePathOnActivate` / `ParkourLedgePathData`
+(ledge paths spawned on actors); `HeroSwingSetupVolumePrius` holds ZipToPerchSetupConfig and
+PointLaunchSetupConfig refs (per-area config choice).
+
+For Los Santos: generate ledge paths along roof edges, parapets, tops of poles and signs (polylines on
+the top edges of geometry with a walkable top), each point with its outward normal; the perch
+targeting then picks a point on the path in view. The launch itself needs only the target transform
+(position + forward), the entry velocity and the path-probe distances/heights ahead (section 3).
+
+## 8. Config
+
+**HeroPointLaunchConfig** (0xf8; `HeroTraversalConfig+0x1f0`, getter 0x107dec0): `+0x30/+0x34`
+YankRangeNear/Far, `+0x38..+0x4c` YankBonus/BonusCap/SpeedMin Near and Far, `+0x50`
+YankSpeedVertScale, `+0x54/+0x58` YankDragMin/Max, `+0x5c/+0x60` YankDragInMin/Max, `+0x68`
+StandardSetup (PointLaunchSetupConfig ref), `+0xa8` SpeedCarryPitch, `+0xac/+0xb0`
+BoostWindowMin/Max, `+0xb4` BoostMinApply, `+0xb8` BoostMaxFXPerc, `+0xbc` BoostFocusPerc, `+0xc0`
+MaxExitAngle, `+0xc4` GravityFall, `+0xc8/+0xe0` ExitCameraShake/Max.
+
+**PointLaunchExitDataSet** (0x130): `+0x8` ApplyMode, `+0xc` AllowAnalog, `+0xd` AllowBoost, `+0x10`
+ExitDataFull, `+0x68` ExitDataZero, `+0xc0` ExitDataBack, `+0x118` MomentumData pointer, `+0x120`
+count. **PointLaunchExitData** (0x58): `+0x20` ExitSpeedMin, `+0x24` ExitSpeedMax, `+0x28/+0x2c`
+InSpeedMin/Max, `+0x30/+0x34/+0x38` BaseBoost/Max/Cap, `+0x3c/+0x40/+0x44` InputBoost/Max/Cap,
+`+0x48` TimeToPeak, `+0x4c` JumpHeight, `+0x50` TimeToPeakBonus, `+0x54` JumpHeightBonus.
+**PointLaunchMomentumExitBoostData** (0x30): `+0x20` Momentum, `+0x24/+0x28/+0x2c` Base/Input/Cap bump.
+**PointLaunchExitSpeedPerk** data: `+8/+0xc/+0x10` Base/Input/Cap speed bump.
+
+## 9. Constants (bits read from the image)
+
+57.295776 = 0x42652ee0 (0x530c2a0; one ulp under the nearest float to 180/pi), -57.295776 =
+0xc2652ee0, 1.5707964 = 0x3fc90fdb, 0.017453292 = 0x3c8efa35, 1e30 = 0x7149f2ca, 1e-15 = 0x26901d7d,
+1e-4 = 0x38d1b717, 0.01 = 0x3c23d70a, 0.02 = 0x3ca3d70a, 0.05 = 0x3d4ccccd, 0.7 = 0x3f333333, 0.6 =
+0x3f19999a, 0.85 = 0x3f59999a, 0.925 = 0x3f6ccccd, 1.1111112 = 0x3f8e38e4, 1.5151515 = 0x3fc1f07c,
+0.97 = 0x3f7851ec, 0.03 = 0x3cf5c28f, 0.1 = 0x3dcccccd (ledge test) and 0x3dcccccc (special TTP),
+0.4 = 0x3ecccccd.
+
+## 10. Unresolved
+
+- 0x13aa320 driver Update (batch B), 0x13a9b50 IssuePathClearTest (fills `+0x184..+0x1a8`),
+  0x13ab030 UpdateExitProbe.
+- TM_TransitionPointLaunch decision logic and HeroPerchTargeting scoring (0x10c0f70 and callers).
+- Processor phase functions other than 0x13a4b10; 0x139d2b0 / 0x139d570 arrival handlers.
