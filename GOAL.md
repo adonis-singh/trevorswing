@@ -144,3 +144,7 @@ See `docs/ENVIRONMENT.md` for paths, versions and the exact commands that were t
   the Jump/Fall → Swing path already demonstrated in the host build), ragdoll stays suppressed through
   the handover, and the swing animation blends from GTA's fall pose. Verify with a side-by-side: the same
   RT press at the same fall velocity in real MSM2 (from a rooftop drop) and in the host build.
+
+## Outfit (added 2026-09-30 22:30)
+
+Trevor swings in his underwear. That is the default outfit for the demo and the game (the state of the current save is correct; keep it, and make sure Phase 2 loads the same outfit components). Do not "fix" it.
