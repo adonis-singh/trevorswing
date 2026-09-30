@@ -36,7 +36,22 @@ Recordable: after a release frame, `HeroStateSwingLocal+0x628` (Vec3) = release 
 ## ComputeRelease 0x1338830 (medium: from decompilation, constants checked in the decompiler output)
 
 Config sources: `trk = cache->HeroTraversalTracker (cache+0x250)` (fields named `trk+off`),
-`tun = 0x107dd00(cache+0x80 component)` (a hero tuning block, fields `tun+off`).
+`tun = 0x107dd00(cache+0x80 component)` = `HeroSwingConfig` (fields `tun+off`). Field names from the
+reflection descriptors (high, full table in `config.md`):
+
+| Offset | Field |
+|---|---|
+| tun+0x128 / +0x12c | ReleaseAngleLowStart / ReleaseAngleLowFinal |
+| tun+0x138 / +0x13c | JumpFromFallHorzDamp / JumpFromFallHorzMin |
+| tun+0xbb0 / +0xbb4 / +0xbb8 | ExitAngleModData.RedirectSpeedSlow / RedirectSpeedFast / RedirectSpeedBias |
+| tun+0xbc0 (+0xbc8 count) | ExitAngleModData.RedirectZonesSlow: `SwingJumpRedirectZone[]`, 0x20-byte elements: LineAngleStart +0x8, LineAngleEnd +0xc, ExitAngleStart +0x10, ExitAngleEnd +0x14, ExitBias +0x18 |
+| tun+0xbd0 (+0xbd8 count) | ExitAngleModData.RedirectZonesFast (same element type) |
+| trk+0x588 / +0x58c | ReleaseParams.HorzBoostData.ReleaseBoostXZ / ReleaseBoostAltMin |
+| trk+0x590 | HorzBoostData.JumpBoostXZ |
+| trk+0x594 / +0x598 / +0x59c / +0x5a0 | HorzBoostData.JumpBoostPitchLowMin / LowMax / HighMin / HighMax |
+| trk+0x5b0 / +0x5e0 / +0x610 / +0x640 | VertBoostData.ParamsFall / ParamsLow / ParamsMid / ParamsHigh (`SwingReleaseParamSet`: ExitAngle +0x8, FullAngleWidth +0xc, SwingSpeedMin/Max +0x10/+0x14, JumpBoostMin/Max/Cap +0x18/+0x1c/+0x20, VertFloorRelease +0x24, VertFloorJump +0x28) |
+| trk+0x678 / +0x6a0 / +0x6c8 | ReleaseGravityData.LowData / MidData / HighData, so ExitAngle is at +0x680 / +0x6a8 / +0x6d0 (`SwingReleaseGravityPoint`: ExitAngle +0x8, SpeedSlow +0xc, SpeedFast +0x10, ReleaseGravitySlow/Fast +0x14/+0x18, JumpGravitySlow/Fast +0x1c/+0x20) |
+| trk+0x6f0 | ReleaseParams.JumpLockoutTime ("time after attachment before jumps can be performed") |
 
 ```
 v = MoverStandard.GetVelocity(excludePlatform = true)          // cache+0xf8, vf16
