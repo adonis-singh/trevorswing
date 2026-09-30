@@ -93,3 +93,19 @@ Python venv: `data/venv` (lz4, numpy, matplotlib, pygltflib). Community tools cl
   `root_rot`/`root_trans`, JSON `root_motion`, index.tsv end displacement. `verify_glb.py` compares
   world-space heads: Peter 7 clips max 4.4e-05 m (root travel up to 60 m), Miles 3 clips max 9.2e-06 m.
   Renders gained a root path panel (e.g. `anim_peter_web_swing_rh_a_spiderman.png` shows the semicircle).
+
+### Animsets: driver classes -> clips (2026-09-30)
+- `assets/msm2lib/animset.py`: animset sections. Clip lookup 0xB79CF1D7 (24-byte entries: key, kind 0/0x8000
+  = animclip by CRC64 asset id, kind 1 = class/group by CRC32 name), driver classes 0x66CA6C6F (80-byte
+  records: CRC32(name), node count, blob size) + 0xA40B51D2 (blob offset, name offset) + blobs in
+  0x73CEE17F (clip nodes are 104-byte records with the lookup key at +44; other node types not decoded).
+  Checks: all 895 Peter class tags equal CRC32 of their name; blob sizes tile 0x73CEE17F exactly for Peter
+  (Miles: one 208-byte gap).
+- `python assets/dump_animsets.py` -> `peter: 895 classes, 2424 clip refs, 154 sub-class refs`, `miles: 865
+  classes, 2664 clip refs, 222 sub-class refs`; `data/msm2/anim/<hero>/animset_classes.json`.
+- Swing config aliases resolved (`data/msm2/anim/config_anim_names.tsv`): for Peter every MainAnim (44
+  field/hero pairs total), KickAnim, IntroAnim and FlopAnim alias is a class. Example: `Web_Swing_RH_A`
+  (127 nodes) = `web_swing_rh_a` + 2RH pose clips over angle 000/045/090/135/180 x twist l/0/r and bend
+  l/r, plus lean and wiggle layers (37 clip refs); `Web_Swing_Kick_RH_A` = kick_rh + kick twist l/r +
+  lean/pitch layers. LH classes reference the RH clips (mirrored). Unresolved: `AnimName` values (list
+  labels such as A_1H, not classes) and 10 kick aliases missing from Miles' animset.
