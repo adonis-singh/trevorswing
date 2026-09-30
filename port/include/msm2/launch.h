@@ -86,9 +86,11 @@ struct ZipToPointLaunchLocal {
   uint8_t pad1c0[0x1d4 - 0x1c0];
   uint32_t TargetId;   // +0x1d4 id of the target entity (transition data +0x24)
   float TargetDist;    // +0x1d8 transition data +0x58
-  uint8_t pad1dc[0x25c - 0x1dc];
+  Mat4 TargetWorld;    // +0x1dc target entity world matrix without scale (identity when missing)
+  Mat4 TargetInv;      // +0x21c Inverse(TargetWorld)
   uint32_t Id25c;      // +0x25c id of transition data +0x48
-  uint8_t pad260[0x2e0 - 0x260];
+  Mat4 World25c;       // +0x260 same for Id25c
+  Mat4 Inv25c;         // +0x2a0
   EntHandle Handle2e0;  // +0x2e0 transition data +0x50
   uint8_t pad2e8[0x2f4 - 0x2e8];
   Vec3 EntryVel;       // +0x2f4
@@ -124,7 +126,8 @@ static_assert(offsetof(ZipToPointLaunchLocal, EntryVel) == 0x2f4 && offsetof(Zip
 static_assert(offsetof(ZipToPointLaunchLocal, PressTimer) == 0x388 && offsetof(ZipToPointLaunchLocal, Anim) == 0x3a0);
 static_assert(offsetof(ZipToPointLaunchLocal, Flags3a5) == 0x3a5 && offsetof(ZipToPointLaunchLocal, Flags3aa) == 0x3aa);
 static_assert(offsetof(ZipToPointLaunchLocal, F1bc) == 0x1bc && offsetof(ZipToPointLaunchLocal, TargetId) == 0x1d4 &&
-              offsetof(ZipToPointLaunchLocal, Id25c) == 0x25c && offsetof(ZipToPointLaunchLocal, Handle2e0) == 0x2e0);
+              offsetof(ZipToPointLaunchLocal, Id25c) == 0x25c && offsetof(ZipToPointLaunchLocal, Handle2e0) == 0x2e0 &&
+              offsetof(ZipToPointLaunchLocal, TargetInv) == 0x21c && offsetof(ZipToPointLaunchLocal, Inv25c) == 0x2a0);
 static_assert(offsetof(ZipToPointLaunchLocal, StartPos) == 0x338 && offsetof(ZipToPointLaunchLocal, F36c) == 0x36c &&
               offsetof(ZipToPointLaunchLocal, F372) == 0x372 && offsetof(ZipToPointLaunchLocal, F37c) == 0x37c &&
               offsetof(ZipToPointLaunchLocal, F384) == 0x384 && offsetof(ZipToPointLaunchLocal, F3a4) == 0x3a4);

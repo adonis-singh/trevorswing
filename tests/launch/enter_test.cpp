@@ -1,7 +1,7 @@
 // Differential test of HeroStateZipToPointLaunchLocal::OnEnter 0x13a5300. Each recorded call is replayed
 // from the driver and transition data at entry and the TM fields; callees come from their hooks inside the
-// call (recorded only for calls from OnEnter). The driver is compared word by word at the path builder and
-// 0x144c390 checkpoints and at return.
+// call (recorded only for calls from OnEnter). The driver is compared word by word before 0x144c390 and at
+// return. Every recorded 0x13abe50 call (entity matrices, also called by the driver update) is checked too.
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -31,6 +31,7 @@ T load(std::span<const uint8_t> d) {
 }
 
 const ts::CallRecord* g_base;
+uint64_t g_img;
 size_t pre_ix(const ts::Call& c) { return c.pre - g_base; }
 size_t post_ix(const ts::Call& c) { return c.post - g_base; }
 
@@ -65,7 +66,8 @@ struct Replay final : EnterQueries {
   ts::Checker* chk;
   uint64_t frame;
   const ts::Call* base;
-  std::deque<const ts::Call*> handles, paths, roots, hints;
+  std::deque<const ts::Call*> handles, worlds, roots, hints;
+  int nWorld = 0;
   std::deque<uint64_t> entities;
   const ts::Call *ledge, *cpl, *cpl190, *plcfg, *mover;
   Vec3 hero;
@@ -85,10 +87,11 @@ struct Replay final : EnterQueries {
     chk->eq_bytes({(const uint8_t*)&h, 8}, {(const uint8_t*)&in, 8}, "handle id argument", frame);
     return ts::at<uint32_t>(c->post_dump("h"), 0);
   }
-  void BuildPath(ZipToPointLaunchLocal& d) override {
-    auto c = pop(paths, frame, "no path builder call");
-    compare(*chk, d, c->pre_dump("drv"), "before 0x13abe50", frame);
-    d = load<ZipToPointLaunchLocal>(c->post_dump("drv"));
+  bool EntityWorld(uint32_t, Mat4* m) override {
+    uint64_t ret = g_img + (nWorld++ % 2 == 0 ? 0x13abe7a : 0x13abefd);
+    if (worlds.empty() || ts::at<uint64_t>(worlds.front()->pre_dump("ret"), 0) != ret) return false;
+    *m = load<Mat4>(pop(worlds, frame, "no world matrix call")->post_dump("m"));
+    return true;
   }
   uint64_t Entity(uint32_t) override {
     if (entities.empty()) fail(frame, "no root call for the entity");
@@ -161,12 +164,23 @@ int main(int argc, char** argv) {
       continue;
     }
     g_base = rec.records.data();
+    g_img = rec.image_base;
     ts::Checker chk{"launch_enter " + dir};
     auto enters = rec.calls("pl_enter");
     auto bases = rec.calls("oe_base"), handles = rec.calls("oe_handle"), paths = rec.calls("oe_path");
     auto roots = rec.calls("oe_root"), ledges = rec.calls("oe_ledgebit"), cpls = rec.calls("oe_cplang");
     auto cpl190s = rec.calls("oe_cpl190"), plcfgs = rec.calls("oe_plcfg"), movers = rec.calls("oe_mover");
-    auto hints = rec.calls("oe_hint");
+    auto hints = rec.calls("oe_hint"), worlds = rec.calls("oe_world");
+    size_t nMissing = 0;
+    for (auto& c : paths) {
+      Replay q;
+      q.chk = &chk, q.frame = c.frame, q.worlds = inside(worlds, c);
+      auto d = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
+      UpdateEntityMatrices(d, q);
+      if (!q.worlds.empty()) fail(c.frame, "world matrix calls left over");
+      nMissing += 2 - (size_t)inside(worlds, c).size();
+      compare(chk, d, c.post_dump("drv"), "0x13abe50", c.frame);
+    }
     int nLedge = 0, nCpl = 0, nSound = 0;
     for (auto& c : enters) {
       uint64_t f = c.frame;
@@ -180,7 +194,7 @@ int main(int argc, char** argv) {
       Replay q;
       q.chk = &chk, q.frame = f;
       q.base = only(inside(bases, c), f, "several base OnEnter calls");
-      q.handles = inside(handles, c), q.paths = inside(paths, c), q.roots = inside(roots, c), q.hints = inside(hints, c);
+      q.handles = inside(handles, c), q.worlds = inside(worlds, c), q.roots = inside(roots, c), q.hints = inside(hints, c);
       for (auto* r : q.roots) q.entities.push_back(r->pre_regs().rcx);
       q.ledge = only(inside(ledges, c), f, "several ledge bit calls");
       q.cpl = only(inside(cpls, c), f, "several custom launch calls");
@@ -191,14 +205,15 @@ int main(int argc, char** argv) {
       q.hasMover = ts::at<uint64_t>(c.pre_dump("mvobj"), 0) != 0;
       ZipToPointLaunchLocal d = d0;
       OnEnter(d, td, tm, q);
-      if (!q.handles.empty() || !q.paths.empty() || !q.roots.empty() || !q.hints.empty())
+      if (!q.handles.empty() || !q.worlds.empty() || !q.roots.empty() || !q.hints.empty())
         fail(f, "recorded callee calls left over");
       compare(chk, d, c.post_dump("drv"), "return", f);
       nLedge += q.ledge != nullptr, nCpl += q.cpl != nullptr, nSound += q.nSound;
     }
-    std::printf("%s: %zu OnEnter calls, %d with a LedgePath, %d with a CustomPointLaunch, %d sounds\n", dir.c_str(),
-                enters.size(), nLedge, nCpl, nSound);
-    if (enters.empty()) continue;
+    std::printf("%s: %zu OnEnter calls, %d with a LedgePath, %d with a CustomPointLaunch, %d sounds; %zu 0x13abe50 "
+                "calls (%zu missing entities)\n",
+                dir.c_str(), enters.size(), nLedge, nCpl, nSound, paths.size(), nMissing);
+    if (enters.empty() && paths.empty()) continue;
     total += chk.checked;
     rc |= chk.report();
   }

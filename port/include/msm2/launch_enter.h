@@ -27,7 +27,7 @@ static_assert(sizeof(CustomPointLaunchComponent) == 0xa8 && offsetof(CustomPoint
 struct EnterQueries {
   virtual void BaseEnter(ZipToPointLaunchLocal& d) = 0;  // StateDriverBase::vf11 0x3678b70
   virtual uint32_t HandleId(const EntHandle& h) = 0;     // 0x34d2e50
-  virtual void BuildPath(ZipToPointLaunchLocal& d) = 0;  // 0x13abe50
+  virtual bool EntityWorld(uint32_t id, Mat4* m) = 0;    // 0x28a8970 + 0x3967b0; false: no entity
   virtual uint64_t Entity(uint32_t id) = 0;              // 0x28a8970, 0 = none
   virtual uint64_t Root(uint64_t entity) = 0;            // 0x35357e0
   virtual const LedgePathComponent* Ledge(uint64_t entity) = 0;                // ClassInfo 0xb1f8b70
@@ -41,6 +41,9 @@ struct EnterQueries {
   virtual bool MoverSample(float* v) = 0;      // HeroMoverManager vf26 0x350bac0(0.2, 1, 0); false: no mover
   virtual void Hint(ZipToPointLaunchLocal& d) = 0;  // 0x144c390(owner)
 };
+
+// 0x13abe50: entity matrices +0x1dc/+0x21c (TargetId) and +0x260/+0x2a0 (Id25c).
+void UpdateEntityMatrices(ZipToPointLaunchLocal& d, EnterQueries& q);
 
 // 0x13a8aa0 (driver vf28).
 bool EnterFlag(const ZipToPointLaunchLocal& d, const PointLaunchTD& td);

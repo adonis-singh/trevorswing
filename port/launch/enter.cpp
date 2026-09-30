@@ -12,6 +12,17 @@ inline uint8_t put(uint8_t x, uint8_t v, uint8_t m) { return (uint8_t)(((x ^ v) 
 
 }  // namespace
 
+void UpdateEntityMatrices(ZipToPointLaunchLocal& d, EnterQueries& q) {
+  const Mat4 identity{{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}}};
+  Mat4 m;
+  if (!q.EntityWorld(d.TargetId, &m)) m = identity;
+  d.TargetWorld = m;
+  d.TargetInv = Inverse(m);
+  if (!q.EntityWorld(d.Id25c, &m)) m = identity;
+  d.World25c = m;
+  d.Inv25c = Inverse(m);
+}
+
 bool EnterFlag(const ZipToPointLaunchLocal& d, const PointLaunchTD& td) {
   if (d.Flags3a5 & 0x20) return false;
   return td.F81 == 0;
@@ -62,7 +73,7 @@ void OnEnter(ZipToPointLaunchLocal& d, const PointLaunchTD& t, const TmFields& t
   d.Id25c = q.HandleId(t.Handle48);
   d.Flags3a7 = put(d.Flags3a7, t.F84, 0x40);
   if (d.Flags3a7 & 0x40) d.Flags3a8 = (uint8_t)((d.Flags3a8 & 0xbf) | 0x20);
-  q.BuildPath(d);
+  UpdateEntityMatrices(d, q);
 
   uint64_t other = q.Entity(d.Id25c);
   uint64_t target = q.Entity(d.TargetId);
