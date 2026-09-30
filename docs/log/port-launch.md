@@ -6,31 +6,28 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- State (22:35): all ported functions exact, 0 mismatches, on every session with launches.
-  Test set (`tests/testset.txt`, 9 sessions, recorded with the spec union from before the TM hooks):
-  `point_launch` (5 launches) velocity 130, motion 2706, flight 2120 checks; `swing_jump_chain` (1 launch)
-  velocity 26, motion 90, flight 107; the other 7 sessions have no launches (skipped). `launch_tm` skips all
-  9 (no TM hooks in those recordings), so under ctest it fails with "no TM calls in the test set" until
-  the test set is re-recorded with the current specs. Dev: launch-1 velocity 52 / motion 816 / flight 684;
-  launch-3 motion 282 / flight 189 / tm 15941; launch-4 velocity 104 / motion 2130 (12 clamped, 38 back) /
-  flight 1569 / tm 17171; 5 launch requests whose transition data match OnEnter's argument byte for byte.
-- 22:28 fixed the spec union conflict that stopped every test set run since 22:04: `launch.spec` now
-  hooks 0x3535fd0 as `anim_tolocal` (anim.spec's name) and `launch_tm` finds that hook by address, so old
-  sessions (`ent_to_local`) still replay. The harness loop accepted the union at 22:28, then was stopped
-  (KeyboardInterrupt, not by me). Next: when a test set run with the current specs lands, run
-  `launch_tm` on it (`ctest --test-dir build -R launch_`).
-- The math BasisFromDir bug is fixed (8f002e6); motion.cpp uses the shared function again (720e28d).
+- State (23:35): all ported functions exact, 0 mismatches, on every session with launches.
+  Test set (`tests/testset.txt`, 9 sessions recorded before the TM hooks): `point_launch` (5 launches)
+  velocity 130, motion 2706, flight 2120; `swing_jump_chain` (1 launch) velocity 26, motion 90, flight 107;
+  the other 7 have no launches. `launch_tm` and `launch_enter` skip all 9 (hooks not in those recordings)
+  and fail under ctest with "no ... calls in the test set" until a re-recorded test set lands.
+  The run started 22:58 (18 sessions) has the TM hooks; OnEnter hooks (5339dae) need the next run.
+  Dev (`data/tmp/launch_dev.txt`): launch-1 velocity 52 / motion 816 / flight 684; launch-3 motion 282 /
+  flight 189 / tm 15941; launch-4 velocity 104 / motion 2130 (12 clamped, 38 back) / flight 1569 / tm
+  17171; launch-5 (test set pad, committed testset specs) velocity 78 / motion 1440 / flight 1257 / tm
+  14938 / enter 114702 (3 OnEnter, 483 entity matrix updates).
+- Next: when a test set with the current launch.spec lands, `ctest --test-dir build -R launch_`.
 - Lock: not held, nothing queued.
 - Harness issue: `msm2.py start` asserts the tmux pane process is gamescope right after `tmux new-session`
   (fails: "pane pid N is tmux: server"). I record through `data/tmp/record_wait.py` (retries 5 s).
   Owner: msm2-harness.
 - Build: the shared build works again (`cmake --build build --target launch_tm ...`). For dev sessions:
   `data/tmp/build_launch.sh`, then `data/build-launch/direct/launch_X data/recordings data/tmp/launch_dev.txt`.
-- Not ported: OnEnter 0x13a5300 (needs ~10 more query hooks: 0x13abe50 path builder, 0x1136cd0 entry
-  velocity, handle compares, CustomPointLaunch getters); CheckTransitions exits other than the launch jump
+- Not ported: CheckTransitions exits other than the launch jump
   (documented order, they call other states' TM transitions); HeroPerchTargeting scoring 0x10c0f70 /
   0x10c4190 (the TM test replays its record); TM vf+0x460 (record type 0x14).
-- Coverage gaps: custom/special launch sets, speed perk, hang/ledge/perch TM branches, CustomPointLaunch,
+- Coverage gaps: custom/special launch sets, speed perk, hang/ledge/perch TM branches, CustomPointLaunch
+  (OnEnter and TM), OnEnter's 0x144c390 branch,
   the in-range steer branch of UpdateMotion on launch-4 (covered on launch-1/-3 and the test set).
 
 ## Log
@@ -98,3 +95,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 - 22:30 Test set (9 sessions): point_launch and swing_jump_chain pass velocity/motion/flight, 0 mismatches
   (numbers in the Handoff). Removed the local BasisFromDirection copy after the math fix (720e28d); all
   dev results unchanged. Renamed the 0x3535fd0 hook to `anim_tolocal` to fix the union conflict (93062f7).
+- 22:50 Test set run by port-attach failed on abilities_ground (not a launch session). Recorded
+  `dev/launch-5` myself (test set point_launch pad, frame.spec + committed launch.spec; 3 launches).
+- 23:00-23:30 OnEnter 0x13a5300, vf28 0x13a8aa0 and 0x13abe50 (entity world matrices and inverses,
+  not a path builder) ported (`port/include/msm2/launch_enter.h`, `port/launch/enter.cpp`); test
+  `tests/launch/enter_test.cpp` (`launch_enter`): replays callees from caller-filtered hooks (oe_*),
+  compares the whole driver word by word before 0x144c390 and at return, and checks every recorded
+  0x13abe50 call separately. First run: 9 mismatches (the sound condition had the LedgePath bit 15 test
+  inverted); fixed: launch-5 114702 checks, 0 mismatches. Mutation: skipping the target inverse gives
+  1458 mismatches. `tm_trigger` is now in the test set spec, filtered to the TM's call.
