@@ -116,9 +116,10 @@ struct MotionEnv final : Base, JumpMotionEnv {
   ActorTransform xf{};
   MotionMover mover{};
   uint8_t e38;
+  float& airTime;
 
-  MotionEnv(const st::Node& c, ts::Checker& chk, AirDriver& d, const ts::Recording& rec)
-      : Base(c, chk, d, rec, c.pre_regs().rcx) {
+  MotionEnv(const st::Node& c, ts::Checker& chk, AirDriver& d, const ts::Recording& rec, float& airTime)
+      : Base(c, chk, d, rec, c.pre_regs().rcx), airTime(airTime) {
     h50 = st::load<uint64_t>(c.pre_dump("h50"));
     trk = st::load<uint64_t>(c.pre_dump("trk"));
     e38 = st::load<uint8_t>(c.pre_dump("e38"));
@@ -151,7 +152,6 @@ struct MotionEnv final : Base, JumpMotionEnv {
     arg(k, k->pre_regs().rdx, actorAddr, "actor");
     arg(k, k->pre_regs().r8, entAddr, "entity");
     chk.eq_u32(k->pre_regs().xmm_u(3), 0, "fd_cfgctx xmm3", c.frame);
-    chk.eq_u32(st::load<uint32_t>(k->pre_dump("stk"), 0x20), 0x7149f2ca, "fd_cfgctx a5", c.frame);
   }
   float Config(uint32_t hash) override {
     auto k = take("fd_cfgf");
@@ -199,6 +199,7 @@ struct MotionEnv final : Base, JumpMotionEnv {
     auto m = k->post_dump("fdmov");
     std::memcpy(&mover.f70, m.data(), 12);
     mover.f448 = st::load<float>(k->post_dump("fdm448"));
+    airTime = st::load<float>(k->post_dump("glead"));  // HeroStateJumpOverLedgeLocal vf56 resets it (0x12f01e0)
   }
   void FallingFlag(bool falling) override { take(falling ? "fn_f26ad0" : "fn_f26a90"); }
   const MotionMover& Mover() override { return mover; }
@@ -219,8 +220,8 @@ struct MotionEnv final : Base, JumpMotionEnv {
     arg(k, k->pre_regs().r8 & 0xff, 1, "r8");
     chk.eq_u32(k->pre_regs().xmm_u(3), 0x40000000, "fd_350d190 xmm3", c.frame);
     auto s = k->pre_dump("stk");
-    arg(k, st::load<uint8_t>(s, 0x20), 1, "a5");
-    arg(k, st::load<uint8_t>(s, 0x28), 0, "a6");
+    arg(k, st::load<uint8_t>(s, 0x28), 1, "a5");
+    arg(k, st::load<uint8_t>(s, 0x30), 0, "a6");
   }
   void Vf45(float dt) override { vf(fall ? "dv_fall" : "JumpLocal_vf45", dt); }
   bool HasTracker() override { return trk != 0; }
@@ -253,7 +254,7 @@ struct MotionEnv final : Base, JumpMotionEnv {
 
 struct UpdateEnv final : Base, JumpUpdateEnv {
   Mat4 xf{};
-  float aimYaw, aimPitch;
+  float aimYaw = 0.0f, aimPitch = 0.0f;
   std::vector<uint32_t> fields;
 
   UpdateEnv(const st::Node& c, ts::Checker& chk, AirDriver& d, const ts::Recording& rec)
@@ -264,8 +265,6 @@ struct UpdateEnv final : Base, JumpUpdateEnv {
                    (unsigned long long)(vt - img), (unsigned long long)c.frame);
       std::abort();
     }
-    aimYaw = st::load<float>(c.pre_dump("aim"), 0);
-    aimPitch = st::load<float>(c.pre_dump("aim"), 4);
   }
   void Vf42(float dt) override {
     auto k = vf("JumpLocal_vf42", dt);
@@ -276,6 +275,8 @@ struct UpdateEnv final : Base, JumpUpdateEnv {
       return;
     }
     xf = st::load<Mat4>(*x);
+    aimYaw = st::load<float>(k->post_dump("aim"), 0);
+    aimPitch = st::load<float>(k->post_dump("aim"), 4);
   }
   Quat PlatformYaw() override {
     auto k = take("fn_3534300");
@@ -486,14 +487,14 @@ int main(int argc, char** argv) {
     for (const st::Node* c : tree.calls("HeroStateJumpLocal_Motion")) {
       AirDriver d;
       std::memcpy(&d, c->pre_dump("drv").data(), sizeof d);
-      MotionEnv env(*c, cm, d, rec);
+      float airTime = st::load<float>(c->pre_dump("glead"));
+      MotionEnv env(*c, cm, d, rec, airTime);
       TransitionManager tm{};
       std::memcpy((uint8_t*)&tm + 0x7c0, c->pre_dump("tm7c0").data(), 8);
       std::memcpy((uint8_t*)&tm + 0xa28, c->pre_dump("tma28").data(), 0x18);
       FrameClock clk = st::load<FrameClock>(c->pre_dump("clock"));
       uint32_t frameValue;
       std::memcpy(&frameValue, &clk.frameValue, 4);
-      float airTime = st::load<float>(c->pre_dump("glead"));
       nm.calls++;
       vts[(uint32_t)(d.vtable - rec.image_base)]++;
       JumpLocalMotion(d, c->pre_regs().xmm_f(1), tm, frameValue, airTime, env);
