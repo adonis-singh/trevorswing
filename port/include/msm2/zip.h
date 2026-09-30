@@ -258,10 +258,17 @@ uint32_t SetupConfigGetter(uint32_t targets, bool holder_58, bool actor_14543b0,
 // Swing-jump anim id 0x1392d20(zip type +0x2f0, HeroTraversalTracker 0xf2fcd0, +0x315, +0x315 && +0x316).
 uint32_t JumpAnimId(uint32_t zip_type, uint32_t tracker_state, bool b315, bool both);
 
+// vf+0xb8's transition data (0x33 bytes, 0x13bfdc0 + 0x13bfe50): 0x3674cd0 base, +0 type id, +4 0x33, +0x23 the
+// zip target (+0x2a4), +0x2f 0. Bytes +0x1d..+0x20 are not written (as in the web-zip td) and are 0 here.
+void ForceReturnTD(const WebZipDrv& d, uint32_t type_id, uint8_t (&td)[0x33]);
+
 struct CheckWorld {
   virtual bool TransitionSwim() = 0;                  // [+0x110] vf+0x700 0x112ede0 (0x7855324c)
   virtual bool EntityExit() = 0;                      // vf+0xb0 0x13954d0 (+0x2fc: vehicle / synced anim target)
-  virtual bool ForceReturn() = 0;                     // vf+0xb8 0x1395940 (+0x2fd: HeroStateForceReturnWebDodge)
+  // vf+0xb8 0x1395940 (+0x2fd): HeroState_RequestTransition(this, ClassInfo 0xb257420 HeroStateForceReturnWebDodge,
+  // td), td from ForceReturnTD with the type id at .data 0xb25749c.
+  virtual uint32_t ForceReturnTypeId() = 0;
+  virtual bool RequestForceReturn(const uint8_t (&td)[0x33]) = 0;
   virtual ExitResult ExitVelocity(const ExitParams& p) = 0;    // 0x1395cd0
   virtual ExitResult LaunchVelocity(const ExitParams& p) = 0;  // 0x1396590 (w 1, standard setup), +0x30d
   virtual uint32_t TrackerJumpState() = 0;            // HeroTraversalTracker 0xf2fcd0

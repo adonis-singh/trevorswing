@@ -99,11 +99,22 @@ uint32_t JumpAnimId(uint32_t type, uint32_t st, bool a, bool b) {
   return b ? 0x39042227 : (a ? 0x88b8765f : 0x5cf94980);
 }
 
+void ForceReturnTD(const WebZipDrv& d, uint32_t type_id, uint8_t (&td)[0x33]) {
+  std::memset(td, 0, sizeof td);
+  std::memcpy(td, &type_id, 4);
+  td[4] = 0x33;
+  std::memcpy(td + 0x23, &d.target, 12);
+}
+
 bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w) {
   if (!d.f307 && !d.f306 && !d.f308 && w.TransitionSwim()) return true;
   if (!ExitGate(time_in_state, T)) return false;
   if (d.f2fc) return w.EntityExit();
-  if (d.f2fd) return w.ForceReturn();
+  if (d.f2fd) {
+    uint8_t td[0x33];
+    ForceReturnTD(d, w.ForceReturnTypeId(), td);
+    return w.RequestForceReturn(td);
+  }
   ExitParams p{};
   p.target = d.target;
   p.dir = &d.dir;

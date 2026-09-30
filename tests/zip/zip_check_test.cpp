@@ -42,7 +42,8 @@ struct Replay : SlingCheckWorld {
   }
   bool TransitionSwim() override { return (swim.next(frame, "TransitionSwim")->post_regs().rax & 0xff) != 0; }
   bool EntityExit() override { fail("entity exit (+0x2fc) is not recorded"); }
-  bool ForceReturn() override { fail("force return (+0x2fd) is not recorded"); }
+  uint32_t ForceReturnTypeId() override { fail("force return (+0x2fd) is not recorded"); }
+  bool RequestForceReturn(const uint8_t (&)[0x33]) override { fail("force return (+0x2fd) is not recorded"); }
   bool LedgeCrest() override { fail("ledge crest (+0x31c) is not recorded"); }
   ExitResult ExitVelocity(const ExitParams& p) override {
     if (!exitvel || !cfg) fail("no exit velocity call with its config getter inside CheckTransitions");
