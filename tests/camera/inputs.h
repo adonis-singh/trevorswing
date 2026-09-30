@@ -17,10 +17,20 @@ using namespace msm2;
 using namespace msm2::camera;
 
 struct Hook {
+  const char* name;
   std::vector<ts::Call> calls;
   Nested n;
-  Hook(const ts::Recording& rec, const char* name) : calls(calls_if(rec, name)), n(nested(rec, calls)) {}
+  Hook(const ts::Recording& rec, const char* nm) : name(nm), calls(calls_if(rec, nm)), n(nested(rec, calls)) {}
   const ts::Call* in(const ts::Recording& rec, const ts::Call& outer) const { return n.inside(rec, outer); }
+  // The nested call that the path being ported must have made.
+  const ts::Call& need(const ts::Recording& rec, const ts::Call& outer) const {
+    const ts::Call* k = n.inside(rec, outer);
+    if (!k) {
+      std::fprintf(stderr, "frame %u: no %s call inside the outer call\n", outer.frame, name);
+      std::abort();
+    }
+    return *k;
+  }
 };
 
 struct PortFollower : FollowModifier {
@@ -411,8 +421,8 @@ struct PivotInputs {
     int32_t pm = ctrl.pivot_mode;
     if (pm == 5) {
       if (!e18_present) return "pivot mode 5 without pv_e18";
-      g.e18_xf = load<Vec3>(e18.in(rec, c)->pre_dump("r"));
-      g.out_cam = load<Mat4>(pcam.in(rec, c)->pre_dump("m"));
+      g.e18_xf = load<Vec3>(e18.need(rec, c).pre_dump("r"));
+      g.out_cam = load<Mat4>(pcam.need(rec, c).pre_dump("m"));
       return "";
     }
     if (pm != 1 && pm != 2) return "";
@@ -530,7 +540,7 @@ struct CtrlInputs {
         std::fprintf(stderr, "mode 2 module block is not mode_blocks[5]\n");
         std::abort();
       }
-      const ts::Call* ab = m2ab.in(rec, c);
+      const ts::Call* ab = &m2ab.need(rec, c);
       Mode2Game& m = g.m2;
       m.a_actor = m.a_xf = load<Vec3>(ab->pre_dump("a"));
       m.b_comp = m.b_xf = load<Vec3>(ab->pre_dump("b"));
@@ -539,14 +549,18 @@ struct CtrlInputs {
         m.hit = true;
         m.hit_pos = load<Vec3>(h->pre_dump("h"));
       }
-      std::memcpy(m.m1, m2m1.in(rec, c)->pre_dump("m").data(), sizeof m.m1);
-      std::memcpy(m.m2, m2m2.in(rec, c)->pre_dump("m").data(), sizeof m.m2);
+      std::memcpy(m.m1, m2m1.need(rec, c).pre_dump("m").data(), sizeof m.m1);
+      std::memcpy(m.m2, m2m2.need(rec, c).pre_dump("m").data(), sizeof m.m2);
       const ts::Call* bc = nullptr;
       for (auto& [i, k] : bcfg.n.all_inside(rec, c))
-        if (i > post_index(rec, *ab)) {
+        if (i > pre_index(rec, *ab)) {
           bc = k;
           break;
         }
+      if (!bc) {
+        std::fprintf(stderr, "frame %u: no fc_blockcfg call after m2_ab\n", c.frame);
+        std::abort();
+      }
       m2_cfg_a = load<CamBlockConfig>(bc->pre_dump("a"));
       m.cfg_a = &m2_cfg_a;
       if (bc->pre_regs().r8) {
@@ -554,7 +568,7 @@ struct CtrlInputs {
         m.cfg_b = &m2_cfg_b;
       }
       m.probe = load<FollowController>(c.post_dump("ctrl")).m2_probe;
-      const auto& k = m2vol.in(rec, c)->post_dump("k");
+      const auto& k = m2vol.need(rec, c).post_dump("k");
       m.h_dd8 = ts::at<uint32_t>(k, 0);
       m.dd8_keep = ts::at<uint8_t>(k, 4);
     }
@@ -564,20 +578,24 @@ struct CtrlInputs {
         std::fprintf(stderr, "mode 6/7 module block is not mode_blocks[6]\n");
         std::abort();
       }
-      const ts::Call* q = m6q.in(rec, c);
+      const ts::Call* q = &m6q.need(rec, c);
       const auto& qd = q->pre_dump("q");
       g.m6.v68 = ts::at<Vec3>(qd, 0);
       g.m6.v74 = ts::at<Vec3>(qd, 0xc);
       g.m6.target = ts::at<Vec3>(qd, 0x24);
-      const ts::Call* mm = m6m.in(rec, c);
+      const ts::Call* mm = &m6m.need(rec, c);
       g.m6.mat = load<Mat4>(mm->pre_dump("m"));
-      g.m6.e8 = ts::at<uint8_t>(m6e.in(rec, c)->pre_dump("e8"), 0);
+      g.m6.e8 = ts::at<uint8_t>(m6e.need(rec, c).pre_dump("e8"), 0);
       const ts::Call* bc = nullptr;
       for (auto& [i, k] : bcfg.n.all_inside(rec, c))
-        if (i > post_index(rec, *mm)) {
+        if (i > pre_index(rec, *mm)) {
           bc = k;
           break;
         }
+      if (!bc) {
+        std::fprintf(stderr, "frame %u: no fc_blockcfg call after m6_mat\n", c.frame);
+        std::abort();
+      }
       m6_cfg = load<CamBlockConfig>(bc->pre_dump("a"));
       g.m6.cfg = &m6_cfg;
     }
