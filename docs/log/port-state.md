@@ -97,3 +97,15 @@
   Fix: `st::Tree(rec, keep)` builds the tree from the hooks a test models only (commit ee5eb21). dev3
   still 0 mismatches; the test set must be re-run to confirm.
 - `data/state/build.sh` now compiles every `port/math/*.cpp` (the math library gained files).
+
+## 2026-09-30 22:55 — driver +0x390 fixed; dev4
+
+- Driver +0x390 is SwingCollider +0x250 `wallPending` (wall plant rays issued, not yet read): the
+  collider update 0x14686c0 sets it, the line check 0x1468470 / wall hit 0x1466b70 in CheckTransitions
+  read and clear it. The collider hooks dumped only 0x250 bytes. state-machine.spec now adds
+  `post wp @rcx+0x250 8` to the three hooks; exit_test and update_test apply it. Commit 22553da.
+- `dev/port-state-dev4` (swing_jump_chain.pad, current spec, 3934 frames; the flag is set on 3 collider
+  updates): state_release 6342 checks, state_swing_exit 33793, state_swing_start 2156, state_swing_jump
+  399, state_swing_update 3636, state_swing_enter 400, state_air_exit 116586; 0 mismatches in all.
+- `record_testset.py --check` no longer fails on the launch/anim spec conflict; it reports the committed
+  spec change, so the harness loop will re-record the test set with state-machine.spec.
