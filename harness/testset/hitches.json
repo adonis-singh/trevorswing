@@ -2,10 +2,10 @@
   "save": "midtown",
   "pad": "harness/pads/testset/hitches.pad",
   "hero": "miles",
-  "expect_states": [
-    "HeroStateSwing",
-    "HeroStateSwingJump"
-  ],
+  "expect_states": {
+    "HeroStateSwing": 10,
+    "HeroStateSwingJump": 8
+  },
   "covers": "Miles: swings, swing jumps and zips with injected frame hitches (8-250 ms every 37 frames).",
   "stall": "37:15,45,100,250,8,60,30"
 }

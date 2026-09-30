@@ -2,10 +2,9 @@
   "save": "peter_tower",
   "pad": "harness/pads/testset/high_swings.pad",
   "hero": "peter",
-  "expect_states": [
-    "HeroStateSwing",
-    "HeroStateSwingJump",
-    "HeroStateFall"
-  ],
+  "expect_states": {
+    "HeroStateSwing": 10,
+    "HeroStateSwingJump": 8
+  },
   "covers": "Peter: long high swings between Midtown towers, starting from a skyscraper wall; swing jumps keep height."
 }

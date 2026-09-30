@@ -7,7 +7,8 @@
 
 Every session is recorded with the union of harness/hook/specs/testset/*.spec (msm2.merge_specs). Session file:
   {"save": <data/saves dir>, "pad": <pad script>, "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
-   "expect_states": [<hero state classes that must be entered>], "covers": <text>}
+   "expect_states": {<hero state class>: <minimum times entered>}, "covers": <text>}
+A session fails if a state is entered fewer times than expected or the hero ends up swimming.
 The MSM2 lock is taken for each recording and released after it, so other workstreams can get in between.
 """
 import ctypes
@@ -47,8 +48,9 @@ def record_one(name, session_dir):
     meta["covers"] = cfg["covers"]
     meta["hero_states"] = dict(counts.most_common())
     (REC / session_dir / "session.json").write_text(json.dumps(meta, indent=2) + "\n")
-    missing = [s for s in cfg["expect_states"] if s not in counts]
-    assert not missing, f"{name}: expected states never entered: {missing}; got {dict(counts)}"
+    short = {s: counts[s] for s, n in cfg["expect_states"].items() if counts[s] < n}
+    assert not short, f"{name}: states entered fewer times than expected {cfg['expect_states']}: {short}"
+    assert not counts["HeroStateSwim"], f"{name}: the hero ended up in the water"
     print(f"{name}: ok, states {dict(counts.most_common(8))}")
 
 

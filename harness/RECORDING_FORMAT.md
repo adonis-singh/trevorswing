@@ -70,6 +70,11 @@ that point: `HeroLocal::UpdateA` (RVA 0xf02130) receives `(float)` of it in xmm1
 | u64 | address the bytes were read from (0 for register dumps) |
 | bytes | data |
 
+Only calls made while recording are written. A hook with `max_calls_per_frame <n>` in its spec writes
+only its first n calls of each frame (by frame index at entry); later calls in that frame are not
+recorded (neither phase). Skipped calls still consume sequence numbers, so a gap in `seq` within a frame
+means calls were skipped. The spec actually loaded is stored next to the recording as `spec.spec`.
+
 A register dump (kind 1) is 400 bytes, the context at that phase:
 `xmm0..xmm15` (16 x 16 bytes, offset 0), `rax rcx rdx rbx rsp rbp rsi rdi r8..r15` (16 x u64, offset
 256), `rflags` (u64, offset 384), 8 bytes padding. For a post dump, `rax`/`xmm0` hold the return
@@ -88,3 +93,17 @@ entry value of a register (e.g. `@rcx+0x404`).
 | u32 | XInputGetState(0) polls during the previous frame (always 1 in practice) |
 
 This is the pad state the hook returns to the game for that frame.
+
+## Session directory
+
+`harness/msm2.py record` (and `harness/record_testset.py`) write, per session:
+
+| File | Content |
+|---|---|
+| `rec.bin` | the recording |
+| `spec.spec` | the merged spec loaded for this recording (union of the `--spec` files, `msm2.merge_specs`) |
+| `session.json` | `save`, `hero`, `pad`, `pad_frames`, `script_start_frame` (frame index where the pad script began), `specs`, `stall`, `git_commit`, `harness_dirty`, `image_base`, `frames`, `boot_s`, `recorded_at`, `rec_bytes`; test set sessions add `covers` and `hero_states` (how often each hero state was entered) |
+| `shots/NNN_f<frame>.jpg` | 960x540 screenshots every ~3 s, named by frame offset from the script start |
+
+The pad script starts on frame `script_start_frame`; frames before it are the few frames between
+`rec_start` and the script (live pad state, all zero).

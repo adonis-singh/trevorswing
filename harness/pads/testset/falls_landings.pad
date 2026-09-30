@@ -1,5 +1,5 @@
-# Miles from the Midtown rooftop (save midtown): jump and run off roof edges without swinging,
-# fall onto lower roofs and the street, dive (LS) during falls, run and jump again.
+# Miles (save midtown): jump and run off roof edges without swinging, fall onto lower roofs and
+# the street, dive (LS) during falls, short swings to get height back, run and jump again.
 # frames buttons lt rt lx ly rx ry
 10 - 0 0 0 0 0 0
 8 A 0 0 0 32767 0 0

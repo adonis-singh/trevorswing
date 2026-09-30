@@ -35,6 +35,8 @@ removed, and a name or RVA can only be hooked once per process.
       pre  <label> <expr> <size>     <size> bytes at <expr> at entry
       post <label> <expr> <size>     <size> bytes at <expr> at return
       dt   <expr> <size>             (frame hooks only) dt bytes for the FRAME record
+      max_calls_per_frame <n>        record only the first n calls per frame (1..65535), for
+                                     high-frequency hooks such as leaf math functions
 
 Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rcx`, `r8`, ...), `@reg`
 (the register's value at function entry, for post dumps), `img` (runtime image base), or `[expr]`
@@ -44,7 +46,19 @@ Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rc
 Post dumps work by rewriting the return address to a stub and keeping the real one on a per-thread
 shadow stack (`src/stubs.S`, `src/hooks.cpp`). xmm registers are only available through `regs` dumps.
 
+Several spec files can be combined with `msm2.merge_specs` (used by `msm2.py record --spec a --spec b`
+and the test set): hooks with the same RVA are merged into one, their dump lines are combined and exact
+duplicates dropped. Different dumps with the same phase and label, a name reused for a different RVA,
+or different `frame`/`max_calls_per_frame` settings for one hook are errors.
+
+Measured call rates (test set spec, swinging): `hero_update` 1 per frame, `swing_motion`/`swing_physics`/
+`swing_floorpoint` 1 per swinging frame, `swing_groundheight` ~1.2 per frame, `cam_vf20` ~7.3 per frame,
+`state_enter` a few per second. About 6.7 KB per frame in total, so no hook needs a cap yet.
+
 Specs in `specs/`:
+- `testset/*.spec`: the differential test set specs (union recorded by `harness/record_testset.py`).
+  `frame.spec` (frame source and dt), `swing.spec` (hero update, swing motion and physics inputs),
+  `state.spec` (hero state entries, reader `harness/states.py`). Other workstreams add their own file.
 - `boot.spec`: xinput frame source and the simulation dt global (`img+0xc10e6e8`).
 - `swing.spec`: `HeroLocal::UpdateA` (per-frame hero update, dt in xmm1, hero matrix),
   `HeroStateSwingLocal::UpdateMotion` and `::Physics` (swing position, velocity, pivot, web length,
@@ -74,6 +88,8 @@ Swing controls: A jump, RT (255) swing, left stick move.
     wait_script | wait_frames <n>
     rec_start <session> | rec_stop
     load <windows path to spec>
+    stall <period> <ms,ms,...>   frame hitches: sleep in the game thread on every frame index that is a
+                                 multiple of period, cycling through the durations; 'stall 0' stops
     scan_dt <frames> [stall_ms]  dt candidate scan -> data/hook/scan_dt.bin (see src/scan.cpp)
 
 `harness/ctl.py` converts Linux paths for `script` and `load`.

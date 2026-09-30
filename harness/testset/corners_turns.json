@@ -2,9 +2,9 @@
   "save": "peter_tower",
   "pad": "harness/pads/testset/corners_turns.pad",
   "hero": "peter",
-  "expect_states": [
-    "HeroStateSwing",
-    "HeroStateSwingJump"
-  ],
+  "expect_states": {
+    "HeroStateSwing": 15,
+    "HeroStateSwingJump": 10
+  },
   "covers": "Peter: swings with hard left/right steering and camera turns (sharp turns, corner swings)."
 }

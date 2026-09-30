@@ -2,9 +2,9 @@
   "save": "midtown",
   "pad": "harness/pads/testset/swing_jump_chain.pad",
   "hero": "miles",
-  "expect_states": [
-    "HeroStateSwing",
-    "HeroStateSwingJump"
-  ],
+  "expect_states": {
+    "HeroStateSwing": 20,
+    "HeroStateSwingJump": 15
+  },
   "covers": "Miles: chains of short swings with release + swing jump + reswing, varying swing lengths."
 }
