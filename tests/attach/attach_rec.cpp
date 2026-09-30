@@ -166,9 +166,10 @@ void test_gather(const ts::Recording& rec, ts::Checker& k, uint64_t& skipped, Co
       cov.interior += want->vol[i].sixFaces;
       cov.anchored += want->vol[i].anchorMode;
     }
+    // The 3 padding bytes after anchorMode are never written and hold stale game memory.
     for (uint32_t i = 0; i < want->volCount && i < 128; i++)
-      k.eq_bytes(span_of(&h->vol[i], sizeof(VolumeRecord)), span_of(&want->vol[i], sizeof(VolumeRecord)), "vol",
-                 g.frame);
+      k.eq_bytes(span_of(&h->vol[i], offsetof(VolumeRecord, _pad)), span_of(&want->vol[i], offsetof(VolumeRecord, _pad)),
+                 "vol", g.frame);
     k.eq_bytes(span_of(h->gridCount, 0x58), span_of(want->gridCount, 0x58), "gridCount+planes", g.frame);
     for (int cell = 0; cell < 16; cell++)
       for (uint32_t i = 0; i < want->gridCount[cell] && i < h->gridCount[cell]; i++)
