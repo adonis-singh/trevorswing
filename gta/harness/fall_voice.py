@@ -1,4 +1,4 @@
-"""Voice timeline of each fall_swing run: frames (from the run's fall mark) where the host state, the voice
+"""Voice timeline of each fall_swing run: frames (from the run's first mark) where the host state, the voice
 state, GTA's speech flag or the ragdoll change, plus landing. Writes fall_voice.json next to the session.
 
 usage: fall_voice.py <session dir>
@@ -16,8 +16,10 @@ def main():
     by_frame = {int(r["frame"]): i for i, r in enumerate(rows)}
     marks = {m["name"]: m for m in meta["marks"]}
     out = {}
-    for name in [m["name"][:-5] for m in meta["marks"] if m["name"].endswith("_fall")]:
-        a = by_frame[marks[name + "_fall"]["frame"]]
+    names = [m["name"] for m in meta["marks"]]
+    for name in [n[:-4] for n in names if n.endswith("_end")]:
+        start = next(n for n in names if n.startswith(name) and not n.endswith("_end"))
+        a = by_frame[marks[start]["frame"]]
         b = by_frame[marks[name + "_end"]["frame"]]
         f0 = int(rows[a]["frame"])
         events = []

@@ -60,6 +60,7 @@ void Voice::stop(int ped, const char* why) {
 }
 
 void Voice::frame(int ped, const VoiceFrame& f, float dt) {
+    speaking_ = speaking_ && AUDIO::IS_ANY_SPEECH_PLAYING(ped);
     bool fall = f.airborne && !f.line && f.vz < 0;
     if (!falling_ && fall) {
         falling_ = true;

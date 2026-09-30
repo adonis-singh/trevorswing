@@ -44,7 +44,9 @@ constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
 // GTA mode, mod enabled: while GTA's ped falls higher above the ground than GTA's own pre-impact ragdoll height
 // (voice.h gtaImpactHeight) its ragdoll is held off, so a trigger press always finds an animated fall pose to blend
 // the swing from. This removes only GTA's early ragdoll of 8-15 m drops (voice.cpp speaks its line); GTA's impact
-// ragdoll and landing are untouched.
+// ragdoll and landing are untouched. The hold ends kHoldLead seconds of fall before that height: GTA decides once,
+// and a hold released on the trigger frame itself cost the impact ragdoll (voice3 gta_drop_45m).
+constexpr float kHoldLead = 0.1f;
 
 }  // namespace
 
@@ -132,7 +134,8 @@ void Host::tick(bool canEnter) {
         airTime_ = airborne ? airTime_ + dt : 0;
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
         GVec vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
-        bool hold = enabled && canEnter && airborne && height > gtaImpactHeight(std::fmax(0.0f, -vel.z));
+        float fallSpeed = std::fmax(0.0f, -vel.z);
+        bool hold = enabled && canEnter && airborne && height > gtaImpactHeight(fallSpeed) + fallSpeed * kHoldLead;
         if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
         if (fallHold_ && !hold && airborne) voice_.holdReleased(p);
         fallHold_ = hold;
