@@ -206,7 +206,9 @@ class Retargeter:
         return q
 
     def clip(self, path, mirror):
-        npz = np.load(os.path.join(CLIPS, path + ".npz"))
+        return self.clip_arrays(np.load(os.path.join(CLIPS, path + ".npz")), mirror)
+
+    def clip_arrays(self, npz, mirror):
         tg, sk = self.tgt, self.src
         sr, sp = source_fk(sk, *source_clip(sk, npz), mirror)
         sr0, sp0 = source_fk(sk, sk.q0[None], sk.t0[None], mirror)
