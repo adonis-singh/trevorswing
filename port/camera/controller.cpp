@@ -1,5 +1,6 @@
 // FollowController (HeroCameraManager +0x3a8) camera blocks: mode blend 0xf7e8c0, output blend 0xf7fe80 and the
 // hand-off to the camera 0xf7be60 (lens FOV, mover offsets, pivot 0xf7c1c0).
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 
@@ -171,14 +172,47 @@ uint64_t module_off(int32_t mode) {
 // the 6/7 module 0xf71640 is active in its modes even when idle).
 bool other_module_mode(int32_t mode) {
   switch (mode) {
-    case 1: case 2: case 3: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
+    case 2: case 3: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
       return true;
     default:
       return false;
   }
 }
 
+// 0xf72ea0, mode 1 module (ctrl+0x878), active path.
+void Mode1_Update(FollowController& c, float dt, const FollowControllerGame& g) {
+  c.m1_h = g.m1_h;
+  const float tgt = g.m1_target;
+  c.m1_target = tgt;
+  const bool up = tgt > c.m1_value;
+  float v = SpringStep(c.m1_value, tgt, &c.m1_vel, up ? F(0xc0000000) : F(0xbf333333), up ? F(0xc1f00000) : F(0xc1a00000),
+                       up ? F(0x40c00000) : F(0x40000000), dt);
+  if (!c.m1_was_active) v = c.m1_target;
+  c.m1_fov_add = v * F(0x41700000);
+  c.m1_z_add = v * F(0x3fc00000);
+  c.m1_value = v;
+  CamBlock& b = c.mode_blocks[1];
+  b = CamBlock_FromConfig(*g.m1_cfg, nullptr, 0.0f);
+  b.v[0] = b.v[0] + c.m1_fov_add;
+  b.v[6] = fmin_sse(b.v[6] + c.m1_z_add, F(0xbf800000));
+  c.m1_was_active = 1;
+}
+
 }  // namespace
+
+CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, float t) {
+  const CamBlockConfig& e = b ? *b : a;
+  const float w = fmin_sse(fmax_sse(t, 0.0f), F(0x3f800000));
+  auto flat = [](const CamBlockConfig& s) {
+    return std::array<float, 13>{s.fov,          s.height,     s.side,       s.v3,         s.off_level[0],
+                                 s.off_level[1], s.off_level[2], s.off_neg[0], s.off_neg[1], s.off_neg[2],
+                                 s.off_pos[0],   s.off_pos[1], s.off_pos[2]};
+  };
+  const std::array<float, 13> fa = flat(a), fe = flat(e);
+  CamBlock out;
+  for (int i = 0; i < 13; ++i) out.v[i] = (fe[i] - fa[i]) * w + fa[i];
+  return out;
+}
 
 void FollowController_Update(FollowController& c, bool snap, const FollowControllerGame& g, FollowControllerOut& out) {
   const float zero = 0.0f, one = 1.0f;
@@ -273,6 +307,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
     std::fprintf(stderr, "FollowController_Update: inactive mode 0x19 module release (0xf7e040) not ported\n");
     std::abort();
   }
+  if (c.mode == 1 && !idle) Mode1_Update(c, dt, g);
   c.m2_4ac[0] = 0;
   c.m2_4ac[1] = 0;
   c.m2_active = 0;

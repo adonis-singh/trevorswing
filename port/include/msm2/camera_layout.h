@@ -826,7 +826,16 @@ struct FollowController {  // 0xed0 bytes
   uint8_t m19_639;  // +0x639 module 0x5b0 +0x89: zeroed on the inactive release
   uint8_t pad_63a[0x23b];
   uint8_t m1a_active;  // +0x875 module 0x640 (mode 0x1a, 0xf72ab0) +0x235: cleared while inactive
-  uint8_t pad_876[0x7a];
+  uint8_t pad_876[0x22];
+  uint64_t m1_block;  // +0x898 module 0x878 (mode 1, 0xf72ea0) +0x20: block it writes, &mode_blocks[1] (game address)
+  uint32_t m1_h;  // +0x8a0 module 0x878 +0x28: component handle, refreshed when it no longer resolves
+  float m1_target;  // +0x8a4 component +0x2fc when its +0x76e bit 0 is set, else 0
+  float m1_value;  // +0x8a8 SpringStep toward m1_target
+  float m1_vel;  // +0x8ac
+  float m1_fov_add;  // +0x8b0 m1_value * 15, added to the block FOV
+  float m1_z_add;  // +0x8b4 m1_value * 1.5, added to the block off_level z (max -1)
+  uint8_t m1_was_active;  // +0x8b8 set on the first active update, never cleared
+  uint8_t pad_8b9[0x37];
   SwingCam swingcam;  // +0x8f0 SwingCam module (mode 8, block 0x1d8)
   uint8_t pad_bf8[0x100];
   uint8_t mf_idle;  // +0xcf8 module 0xcc0 (mode 0xf, 0xf71040) +0x38: set while inactive
@@ -915,6 +924,14 @@ static_assert(offsetof(FollowController, m19_628) == 0x628);
 static_assert(offsetof(FollowController, m19_on) == 0x638);
 static_assert(offsetof(FollowController, m19_639) == 0x639);
 static_assert(offsetof(FollowController, m1a_active) == 0x875);
+static_assert(offsetof(FollowController, m1_block) == 0x898);
+static_assert(offsetof(FollowController, m1_h) == 0x8a0);
+static_assert(offsetof(FollowController, m1_target) == 0x8a4);
+static_assert(offsetof(FollowController, m1_value) == 0x8a8);
+static_assert(offsetof(FollowController, m1_vel) == 0x8ac);
+static_assert(offsetof(FollowController, m1_fov_add) == 0x8b0);
+static_assert(offsetof(FollowController, m1_z_add) == 0x8b4);
+static_assert(offsetof(FollowController, m1_was_active) == 0x8b8);
 static_assert(offsetof(FollowController, swingcam) == 0x8f0);
 static_assert(offsetof(FollowController, mf_idle) == 0xcf8);
 static_assert(offsetof(FollowController, module) == 0xdb0);

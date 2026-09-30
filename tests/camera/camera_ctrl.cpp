@@ -4,7 +4,8 @@
 // lens FOV against the nested fov_set, mover offsets and pivot against the next mover_frame_a mover. Update
 // 0xf7ee30 (fc_update): mode / override selection results from fc_cd10 / fc_d710 after the call, the other
 // engine reads from fc_load / fc_pos / fc_b170 / fc_dc8 / cam_q1ac, SwingCam inputs as in camera_swingcam,
-// pivot and blend inputs as above; the whole controller after the call compared bit for bit.
+// pivot and blend inputs as above; the whole controller after the call compared bit for bit. Camera block from
+// config 0xf7b8b0 (fc_blockcfg): the block written against the port.
 #include <array>
 #include <map>
 #include <string>
@@ -19,7 +20,7 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker total_p{"ctrl_pivot"}, total_b{"ctrl_blend"}, total_f{"ctrl_fov"}, total_m{"ctrl_mover"},
-      total_u{"ctrl_update"};
+      total_u{"ctrl_update"}, total_bc{"ctrl_blockcfg"};
   int rc = 0;
   for (auto& dir : camtest::sessions(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
@@ -33,7 +34,7 @@ int main(int argc, char** argv) {
          pm = rec.calls("fc_pivot_m"), fa = rec.calls("mover_frame_a"),
          out_calls = rec.calls("fc_out");
     auto n_fov = camtest::nested(rec, fov), n_pm = camtest::nested(rec, pm);
-    ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"}, cu{"ctrl_update"};
+    ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"}, cu{"ctrl_update"}, cbc{"ctrl_blockcfg"};
     camtest::CtrlInputs ci(rec);
     auto pin = rec.calls("fc_f790_in");
     auto n_pin = camtest::nested(rec, pin);
@@ -78,6 +79,14 @@ int main(int argc, char** argv) {
           want{next.pivot_off, next.off_level, next.off_neg, next.off_pos};
       camtest::eq_words(cmv, got, want, "mover", c.frame);
     }
+    for (auto& c : camtest::calls_if(rec, "fc_blockcfg")) {
+      const ts::Regs& r = c.pre_regs();
+      auto a = camtest::load<CamBlockConfig>(c.pre_dump("a"));
+      CamBlockConfig b{};
+      if (r.r8) b = camtest::load<CamBlockConfig>(c.pre_dump("b"));
+      CamBlock got = CamBlock_FromConfig(a, r.r8 ? &b : nullptr, r.xmm_f(3));
+      camtest::eq_words(cbc, got, camtest::load<CamBlock>(c.post_dump("blk")), "block", c.frame);
+    }
     uint64_t unported = 0;
     std::map<std::string, uint64_t> why;
     for (auto& c : camtest::calls_if(rec, "fc_update")) {
@@ -101,7 +110,7 @@ int main(int argc, char** argv) {
     cu.checked += unported;
     cu.failed += unported;
     for (auto& [w, n] : why) std::printf("  update: %llu calls not ported (%s), counted as mismatches\n", (unsigned long long)n, w.c_str());
-    for (auto [tot, one] : {std::pair{&total_p, &cp}, {&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}, {&total_u, &cu}}) {
+    for (auto [tot, one] : {std::pair{&total_p, &cp}, {&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}, {&total_u, &cu}, {&total_bc, &cbc}}) {
       one->report();
       tot->checked += one->checked;
       tot->failed += one->failed;
@@ -114,5 +123,6 @@ int main(int argc, char** argv) {
   total_f.report();
   total_m.report();
   total_u.report();
+  total_bc.report();
   return rc;
 }

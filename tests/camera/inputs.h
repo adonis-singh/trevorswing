@@ -368,8 +368,11 @@ struct CtrlInputs {
   Nested n_q1 = nested(rec, q1), n_q2 = nested(rec, q2), n_pin = nested(rec, pin);
   Hook ld_h{rec, "fc_load"}, pos{rec, "fc_pos"}, cd{rec, "fc_cd10"}, b170{rec, "fc_b170"}, dc8{rec, "fc_dc8"};
   Hook d7{rec, "fc_d710"}, sc{rec, "swingcam"}, pv{rec, "fc_f790"}, bl{rec, "fc_blend"};
+  Hook m1c{rec, "m1_comp"}, m1g{rec, "m1_cfg"};
+  bool m1_present = rec.hook_by_name("m1_cfg") != nullptr;
   SwingInputs sin{rec};
   FollowControllerGame g;
+  CamBlockConfig m1_cfg;
   bool present = false;  // sessions recorded before the update input hooks (or the fc_load clock dump) lack it
 
   explicit CtrlInputs(const ts::Recording& r) : rec(r) {
@@ -424,9 +427,22 @@ struct CtrlInputs {
     bool idle = g.q1ac && !g.loading;
     int32_t mode = g.sel.mode;
     if (ctrl.need_handles) return "need_handles";
-    if (mode == 0xf || mode == 6 || mode == 7 || (!idle && mode != 8 && module_mode(mode)))
+    if (mode == 0xf || mode == 6 || mode == 7 || (!idle && mode != 8 && mode != 1 && module_mode(mode)))
       return "module of mode " + std::to_string(mode);
     if (ctrl.m19_on) return "mode 0x19 module release";
+    if (mode == 1 && !idle) {
+      if (!m1_present) return "mode 1 without m1 hooks";
+      if (ctrl.m1_block != c.pre_regs().rcx + 0x1a4) {
+        std::fprintf(stderr, "mode 1 module block is not mode_blocks[1]\n");
+        std::abort();
+      }
+      const ts::Call* mc = m1c.in(rec, c);
+      const ts::Regs& mr = mc->pre_regs();
+      g.m1_h = ts::at<uint32_t>(mc->pre_dump("h"), 0);
+      g.m1_target = mr.rcx && (ts::at<uint8_t>(mc->pre_dump("fl"), 0) & 1) ? ts::at<float>(mc->pre_dump("v"), 0) : 0.0f;
+      m1_cfg = load<CamBlockConfig>(m1g.in(rec, c)->pre_dump("cfg"));
+      g.m1_cfg = &m1_cfg;
+    }
     auto st = sin.build(*sc.in(rec, c));
     if (st == SwingInputs::State::Air) return "SwingCam airborne without airborne hooks";
     g.swing_cfg = st == SwingInputs::State::Ok ? &sin.cfg : &no_cfg;

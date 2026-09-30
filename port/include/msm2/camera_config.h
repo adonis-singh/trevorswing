@@ -197,4 +197,22 @@ struct CamBlock {
 };
 static_assert(sizeof(CamBlock) == 0x34);
 
+// Camera block source in a camera config, as read by 0xf7b8b0 (the offsets through 0x2ffe460, which returns
+// the Vec3 at +0x20 of a sub-struct at +0x40 / +0x70 / +0xa0).
+struct CamBlockConfig {  // 0xe0
+  uint8_t pad_0[0x30];
+  float fov, height, side;  // +0x30 block 0-2
+  uint8_t pad_3c[0x24];
+  float off_level[3];       // +0x60 block 4-6
+  uint8_t pad_6c[0x24];
+  float off_neg[3];         // +0x90 block 7-9
+  uint8_t pad_9c[0x24];
+  float off_pos[3];         // +0xc0 block 10-12
+  uint8_t pad_cc[4];
+  float v3;                 // +0xd0 block 3
+  uint8_t pad_d4[0xc];
+};
+static_assert(sizeof(CamBlockConfig) == 0xe0 && offsetof(CamBlockConfig, off_neg) == 0x90 &&
+              offsetof(CamBlockConfig, off_pos) == 0xc0 && offsetof(CamBlockConfig, v3) == 0xd0);
+
 }  // namespace msm2::camera
