@@ -56,7 +56,7 @@
   - Voice `speaking_` now follows IS_ANY_SPEECH_PLAYING (stops were counted on lines that had ended).
 - voice3 demo_host failed one check: after a kick one frame before a release, the reswing kept the release clip
   for 4 frames (phase error 0.125). The kick's 0.6 s hold outlived the swing; a state change now ends it.
-- cal1 impulse_cal (native Bodhi rocked by the traversal ped, 2 runs; 7 rule shapes gain:back:delay:lever):
+- cal1 impulse_cal (reference: the ragdolled GTA ped thrown at 20 m/s into a parked Mule, 2 runs; rule: the traversal ped into the same Mule, 7 shapes gain:back:delay:lever):
   - native: peak 1.009 / 1.003 m/s, 0.182 / 0.199 rad/s, final displacement 0.025 / 0.028 m, max 0.071 / 0.075 m,
     4 frames above half peak.
   - best rule 8:0.9:1:0.3: 1.53 m/s, 0.177 rad/s, 0.027 m, 0.074 m, 2 frames (score 1.03, sum of |log ratio|
