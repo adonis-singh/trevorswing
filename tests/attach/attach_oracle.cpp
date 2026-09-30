@@ -5,7 +5,9 @@
 // Z-face-only, custom anchors, degenerate extents, flipped axes, dive and reversed-stick flags).
 // UpdateInputState (0xf41830), SlopeBounds (0xf4a9b0) and CommitHistory (0xf4a070) run with every engine
 // call and object they touch replaced by one TestInput that the port queries through InputHost; host
-// values follow the recorded frame (variant 0) or are randomized per branch.
+// values follow the recorded frame (variant 0) or are randomized per branch. The SwingCollider runs against a
+// deterministic collision service. The frame stage chains the original per-frame batches, job and HuntNow
+// over each session from the constructor, against init_hunter / hunter_frame / hunt_now.
 // Needs the game files. Sessions: the test set, or ATTACH_SESSIONS=a,b.
 #include <asm/prctl.h>
 #include <immintrin.h>
