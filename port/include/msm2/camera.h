@@ -372,6 +372,25 @@ struct FollowOverrideSelect {
   uint8_t out_hold = 0, override_ = 0;
   uint32_t h_override = 0;
 };
+// Engine reads of the mode 2 (wall crawl) module 0xf7a640 while active. A and B are positions of the hero
+// (the actor matrix translation, or the transform 0x3533c10 of module m2_a_local when that is nonzero) and of the
+// wall component (+0x600, or the transform 0x3533ae0 of m2_b_local).
+struct Mode2Game {
+  Vec3 a_actor, a_xf, b_comp, b_xf;
+  bool hit = false;                          // up-check result: the pending query 0x2beea10 or 0xf7a420(.., 1)
+  Vec3 hit_pos;                              // CollResult_HitPosition 0x2bf1a40(result, 0)
+  float m1[9], m2[9];                        // HeroCameraManager vf 0x78 3x3 matrix, read twice
+  uint8_t cm_307 = 0;                        // HeroCameraManager +0x307: forces both weights to 0
+  const CamBlockConfig *cfg_a = nullptr, *cfg_b = nullptr;  // 0x107d1f0 / 0x107d1e0 of the module +0x14 component
+  uint32_t probe = 0;                        // module +0x2c after the next up-check 0xf7a420(.., 0) (Coll_IssueRay)
+  uint32_t h_dd8 = 0;                        // ctrl+0xdd8 / +0xddc after the up volume request 0xf7cac0
+  uint8_t dd8_keep = 0;
+};
+// Engine calls of the mode 2 module: the next up-check query from A along B, and the up volume request at B.
+struct Mode2Out {
+  bool issued = false;
+  Vec3 probe_a, probe_b, volume_pos;
+};
 // Engine reads of FollowController::Update 0xf7ee30.
 struct FollowControllerGame {
   double clock_dt = 0;     // img+0xc10e6e8
@@ -392,16 +411,18 @@ struct FollowControllerGame {
   uint32_t m1_h = 0;                        // module +0x28 after the component handle refresh
   float m1_target = 0;                      // component +0x2fc when it resolves and +0x76e bit 0 is set, else 0
   const CamBlockConfig* m1_cfg = nullptr;   // component->[0x48]->[0xb40] or [0xb20], chosen by 0x14543b0
+  Mode2Game m2;                             // mode 2 module 0xf7a640, read while it is active
 };
 struct FollowControllerOut {
   SwingCamUpdateOut swing;
+  Mode2Out m2;
   bool release_dd8 = false;  // 0xf80600: 0x105c380(cm, 0, 0) when cm+0x220 == h_dd8, else 0x29bd730
 };
 // 0xf7ee30 FollowController::Update(c, snap) up to the output: timers, mode change (block 0x170, blend
 // restart), override change, the camera modules, PivotVec and Blend, then the tail 0xf80600. The host calls
 // FollowController_Output after it (the game calls 0xf7be60 between Blend and the tail, which does not read
-// what the tail writes). dt = clock_dt / time_scale, 0 unless time_scale > 0. Modules: SwingCam (mode 8) and
-// mode 1 (0xf72ea0, writes mode_blocks[1]) are ported, every other module only on its inactive path; a mode
+// what the tail writes). dt = clock_dt / time_scale, 0 unless time_scale > 0. Modules: SwingCam (mode 8),
+// mode 1 (0xf72ea0) and mode 2 (0xf7a640) are ported, every other module only on its inactive path; a mode
 // whose module is another one aborts (modes 6/7 even when idle), as do mode 0xf (clock dt), need_handles and
 // an inactive mode 0x19 module with m19_on.
 void FollowController_Update(FollowController& c, bool snap, const FollowControllerGame& g, FollowControllerOut& out);

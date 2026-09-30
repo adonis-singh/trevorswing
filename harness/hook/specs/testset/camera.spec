@@ -457,3 +457,19 @@ hook coll_spd 334a1a8
 # HeroCameraManager batch C: copies the camera component's world matrix into cm+0x1c0 (final pose).
 hook cam_final 105a760
   post mat [@rcx]+0x1c0 64
+# Mode 2 (wall crawl) module 0xf7a640: up-check hit position, the vf 0x78 matrix read twice, the positions
+# A (rsp+0x50) and B (rsp+0x40) and cm+0x307, and the up volume request 0xf7cac0 (writes ctrl+0xdd8 / 0xddc).
+hook m2_hit f7a8c3
+  pre  h rax 12
+hook m2_m1 f7a8ec
+  pre  m rax 0x24
+hook m2_m2 f7a94e
+  pre  m rax 0x24
+hook m2_ab f7a9bf
+  pre  regs
+  pre  f r12+0x307 1
+  pre  a rsp+0x50 12
+  pre  b rsp+0x40 12
+hook m2_vol f7cac0
+  pre  regs
+  post k @rcx+0xdd8 8

@@ -7,6 +7,8 @@
 #include "camutil.h"
 #include "msm2/camera.h"
 
+extern "C" float msm2cam_wine_acosf(float x);
+
 namespace msm2::camera {
 using namespace detail;
 namespace {
@@ -235,7 +237,7 @@ uint64_t module_off(int32_t mode) {
 // the 6/7 module 0xf71640 is active in its modes even when idle).
 bool other_module_mode(int32_t mode) {
   switch (mode) {
-    case 2: case 3: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
+    case 3: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
       return true;
     default:
       return false;
@@ -259,6 +261,66 @@ void Mode1_Update(FollowController& c, float dt, const FollowControllerGame& g) 
   b.v[0] = b.v[0] + c.m1_fov_add;
   b.v[6] = fmin_sse(b.v[6] + c.m1_z_add, F(0xbf800000));
   c.m1_was_active = 1;
+}
+
+bool nonzero(const Vec3& v) {
+  const float e = F(0x38d1b717);
+  return fabs_bits(v.x) > e || fabs_bits(v.y) > e || fabs_bits(v.z) > e;
+}
+
+// 0xf7a640, mode 2 module (ctrl+0x458), active path.
+void Mode2_Update(FollowController& c, float dt, bool snap, const Mode2Game& g, Mode2Out& out) {
+  const float zero = 0.0f, one = F(0x3f800000);
+  Vec3 a = g.a_actor;
+  if (nonzero(c.m2_a_local)) {
+    if (!snap) c.m2_a_local = g.a_xf;
+    a = c.m2_a_local;
+  }
+  Vec3 b = g.b_comp;
+  if (nonzero(c.m2_b_local)) {
+    if (!snap) c.m2_b_local = g.b_xf;
+    b = c.m2_b_local;
+  }
+  c.m2_req = b;
+  float up = zero;
+  if (!(b.y >= F(0x3f400000)) && g.hit && g.hit_pos.y - a.y < F(0x40000000)) up = one;
+
+  const float fx = g.m1[6], fy = g.m1[7], fz = g.m1[8];
+  const float m = fmax_sse(fabs_bits(fx), fabs_bits(fz));
+  const float s = one / m;
+  const float hx = s * fx, hz = s * fz;
+  const float len = sqrt_ss(hz * hz + hx * hx) * m;
+  const float pitch = -Atan2(fy, zero < m ? len : zero);
+  const float d = (b.y * g.m2[4] + b.x * g.m2[3]) + b.z * g.m2[5];
+  float down = zero;
+  if (d > zero && pitch > zero) {
+    const float r = fmin_sse(F(0x3fc90fdb) - msm2cam_wine_acosf(one), pitch) * F(0x3f22f983);
+    down = fmin_sse(fmax_sse(r, zero), one);
+  }
+  if (g.cm_307 || c.m2_disable) {
+    down = zero;
+    up = zero;
+  }
+  if (c.m2_enable) {
+    if (c.m2_active == 1 && !snap) {
+      c.m2_w1 = SpringStep(c.m2_w1, up, &c.m2_w1_vel, F(0xbf800000), F(0xc2c80000), F(0x40000000), dt);
+      c.m2_w2 = SpringStep(c.m2_w2, down, &c.m2_w2_vel, F(0xbf800000), F(0xc2c80000), F(0x40000000), dt);
+    } else {
+      c.m2_w1 = up;
+      c.m2_w2 = down;
+    }
+  }
+  CamBlock& blk = c.mode_blocks[(0x274 - 0x170) / 0x34];
+  blk = CamBlock_FromConfig(*g.cfg_a, g.cfg_b, c.m2_w1);
+  blk.v[1] = blk.v[1] * c.m2_w2 + blk.v[1];
+  out.issued = true;
+  out.probe_a = a;
+  out.probe_b = b;
+  c.m2_probe = g.probe;
+  c.m2_active = 1;
+  out.volume_pos = c.m2_req;
+  c.h_dd8 = g.h_dd8;
+  c.dd8_keep = g.dd8_keep;
 }
 
 }  // namespace
@@ -374,9 +436,15 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
     std::abort();
   }
   if (c.mode == 1 && !idle) Mode1_Update(c, dt, g);
-  c.m2_4ac[0] = 0;
-  c.m2_4ac[1] = 0;
-  c.m2_active = 0;
+  if (c.mode == 2 && !idle) {
+    Mode2_Update(c, dt, c.snap, g.m2, out.m2);
+  } else {
+    c.m2_w1 = 0;
+    c.m2_w1_vel = 0;
+    c.m2_w2 = 0;
+    c.m2_w2_vel = 0;
+    c.m2_active = 0;
+  }
   SwingCam_Update(c.swingcam, dt, c.mode == 8 && !idle, c.snap, *g.swing_cfg, c.mode_blocks[(0x1d8 - 0x170) / 0x34],
                   g.swing, g.swing_world, out.swing);
   c.mf_idle = 1;

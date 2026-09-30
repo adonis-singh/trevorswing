@@ -811,11 +811,21 @@ struct FollowController {  // 0xed0 bytes
   int32_t mode;  // +0x3e0 camera mode
   uint8_t pad_3e4[0x71];
   uint8_t m3_active;  // +0x455 module 0x3f8 (mode 3, 0xf7b800) +0x5d: cleared while inactive
-  uint8_t pad_456[0x56];
-  uint64_t m2_4ac[0x2];  // +0x4ac module 0x458 (mode 2, 0xf7a640) +0x54: zeroed while inactive
-  uint8_t pad_4bc[0x1];
+  uint8_t pad_456[0x22];
+  uint64_t m2_block;  // +0x478 module 0x458 +0x20: address of mode_blocks[5]
+  uint8_t pad_480[0x4];
+  uint32_t m2_probe;  // +0x484 module 0x458 (mode 2, 0xf7a640) +0x2c: up-check query handle (host)
+  Vec3 m2_b_local;  // +0x488 module 0x458 +0x30: if nonzero, B is its transform (0x3533ae0)
+  Vec3 m2_a_local;  // +0x494 module 0x458 +0x3c: if nonzero, A is its transform (0x3533c10)
+  Vec3 m2_req;  // +0x4a0 module 0x458 +0x48: B, passed to the up volume request 0xf7cac0
+  float m2_w1;  // +0x4ac module 0x458 +0x54: up-check weight, blends the two configs
+  float m2_w1_vel;  // +0x4b0
+  float m2_w2;  // +0x4b4 module 0x458 +0x5c: pitch weight, scales the block height
+  float m2_w2_vel;  // +0x4b8
+  uint8_t m2_enable;  // +0x4bc module 0x458 +0x64: weights are updated
   uint8_t m2_active;  // +0x4bd module 0x458 +0x65: cleared while inactive
-  uint8_t pad_4be[0xce];
+  uint8_t m2_disable;  // +0x4be module 0x458 +0x66: forces both weights to 0
+  uint8_t pad_4bf[0xcd];
   float m6_58c;  // +0x58c module 0x4c0 (modes 6/7, 0xf71640) +0xcc: 1 while inactive
   uint8_t pad_590[0x15];
   uint8_t m6_active;  // +0x5a5 module 0x4c0 +0xe5: cleared while inactive
@@ -921,8 +931,18 @@ static_assert(offsetof(FollowController, out_to) == 0x13c);
 static_assert(offsetof(FollowController, mode_blocks) == 0x170);
 static_assert(offsetof(FollowController, mode) == 0x3e0);
 static_assert(offsetof(FollowController, m3_active) == 0x455);
-static_assert(offsetof(FollowController, m2_4ac) == 0x4ac);
+static_assert(offsetof(FollowController, m2_block) == 0x478);
+static_assert(offsetof(FollowController, m2_probe) == 0x484);
+static_assert(offsetof(FollowController, m2_b_local) == 0x488);
+static_assert(offsetof(FollowController, m2_a_local) == 0x494);
+static_assert(offsetof(FollowController, m2_req) == 0x4a0);
+static_assert(offsetof(FollowController, m2_w1) == 0x4ac);
+static_assert(offsetof(FollowController, m2_w1_vel) == 0x4b0);
+static_assert(offsetof(FollowController, m2_w2) == 0x4b4);
+static_assert(offsetof(FollowController, m2_w2_vel) == 0x4b8);
+static_assert(offsetof(FollowController, m2_enable) == 0x4bc);
 static_assert(offsetof(FollowController, m2_active) == 0x4bd);
+static_assert(offsetof(FollowController, m2_disable) == 0x4be);
 static_assert(offsetof(FollowController, m6_58c) == 0x58c);
 static_assert(offsetof(FollowController, m6_active) == 0x5a5);
 static_assert(offsetof(FollowController, m19_628) == 0x628);
