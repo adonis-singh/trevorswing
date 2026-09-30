@@ -8,3 +8,4 @@ gta/ts_turns
 gta/ts_walk_stop
 gta/ts_jump
 gta/ts_strafe
+gta/ts_strafe_armed

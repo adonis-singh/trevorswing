@@ -4,7 +4,8 @@
   gta-re/record_testset.py [name ...]     (default: every gta-re/pads/testset/*.pad)
 
 Needs a running gta-re session (gta-re/session.py start). Loads frame, loco, mbr and phys specs once, then per pad
-script: session.py reset, rec_start ts_<name>, script, wait_script, rec_stop. Sessions land in
+script: session.py reset, the gta plugin commands in <name>.gtactl if present (one per line), rec_start ts_<name>,
+script, wait_script, rec_stop. Sessions land in
 data/recordings/gta/ts_<name>. Health lines (GTA frame counter, hook call counts, CRC of the hooked prologues) go to
 data/gta-re/hooktest.log.
 """
@@ -15,7 +16,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "gta-re"))
+sys.path.insert(0, str(REPO / "gta/harness"))
 import ctl  # noqa: E402
+import gtactl  # noqa: E402
 
 PADS = REPO / "gta-re/pads/testset"
 SPECS = ["frame", "loco", "mbr", "phys", "mover"]
@@ -43,6 +46,10 @@ def main():
         health("hooks-installed")
     for n in names:
         subprocess.run([sys.executable, str(REPO / "gta-re/session.py"), "reset"], check=True, capture_output=True)
+        setup = PADS / f"{n}.gtactl"
+        if setup.exists():
+            for line in setup.read_text().splitlines():
+                print(" ", line, "->", gtactl.send(line), flush=True)
         ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
         ctl.send("wait_frames", "30")
         ctl.send("rec_start", f"ts_{n}")

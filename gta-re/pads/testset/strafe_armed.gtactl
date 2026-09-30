@@ -1,0 +1,2 @@
+native PLAYER_PED_ID i
+native GIVE_WEAPON_TO_PED v l: u:0x1B06D571 i:100 b:0 b:1

@@ -1,0 +1,14 @@
+# Strafe armed (pistol from strafe_armed.gtactl): LT (aim) held while moving in 8 directions, then released while moving.
+# <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>. Start from gta-re/session.py reset (Legion Square, camera behind).
+60 - 0 0 0 0 0 0
+60 - 255 0 0 0 0 0
+45 - 255 0 0 32767 0 0
+45 - 255 0 23169 23169 0 0
+45 - 255 0 32767 0 0 0
+45 - 255 0 23169 -23169 0 0
+45 - 255 0 0 -32767 0 0
+45 - 255 0 -23169 -23169 0 0
+45 - 255 0 -32767 0 0 0
+45 - 255 0 -23169 23169 0 0
+60 - 0 0 32767 0 0 0
+90 - 0 0 0 0 0 0
