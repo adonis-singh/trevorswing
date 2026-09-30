@@ -186,14 +186,23 @@ With RT released nothing starts. A Fall entered after 1 s of GTA fall starts the
   press during MSM2's own Fall does. MSM2 reference: `high_swings` has Jump at frame 93, Fall at 120 and Swing at
   130, about 2 frames after RT. In game (voice1), Legion drops of 31 m and 59 m swing 3 frames after the press.
 - **Ragdoll hold.** With the mod enabled, GTA's ragdoll is held off (`SET_PED_CAN_RAGDOLL` false) while GTA's ped
-  falls more than 3 m above the ground (`kFallHoldFloor`). GTA ragdolls a falling Trevor on its own: 12 frames
-  into an 8 m or 15 m drop, and 0.3 s before impact on longer drops. Without the hold, a press would find a ragdoll
-  instead of the animated fall pose the clips blend from. Below 3 m GTA's own landing (ragdoll included) is
-  unchanged. The voice driver plays the line GTA speaks at that ragdoll (see "Trevor's voice").
-- **Skydive.** With a parachute GTA turns a long fall into a skydive (parachute state 0). IS_PED_ON_FOOT is
-  false then, so the host also accepts parachute free fall. At entry it ends the skydive task
-  (`CLEAR_PED_TASKS`), which hands the pose to GTA's fall task. While traversal is active, only a vehicle or
-  death ends it.
+  falls higher above the ground than GTA's own pre-impact ragdoll height (h = 4.86 + 0.093 v, see "Trevor's
+  voice") plus 0.1 s of fall (`kHoldLead`). GTA ragdolls a falling Trevor on its own: 0.2 s into an 8-15 m drop,
+  and at that height before impact on longer drops. Without the hold, a press would find a ragdoll instead of the
+  animated fall pose the clips blend from. The hold removes only the early ragdoll of 8-15 m drops, whose line
+  the voice driver speaks instead. GTA decides the impact ragdoll once: in voice3 the hold ended on GTA's trigger
+  frame (6.67 m, trigger 7.07 m), and the 45 m drop landed at 24 m/s with no ragdoll. Hence the lead.
+- **GTA's fall task at entry.** At every entry from the air the host clears the ped's tasks (`CLEAR_PED_TASKS`).
+  After the early ragdoll is refused (8-15 m drops), GTA's fall task keeps moving the ped and ignores
+  SET_ENTITY_VELOCITY. In voice3 legion_short (14 m, RT 0.45 s in) Trevor kept falling at GTA's rate for 66
+  frames while the stand-in rope commanded up to 63 m/s. On touching the ground that velocity was released and
+  threw him 50 m up. With a parachute GTA turns a long fall into a skydive; IS_PED_ON_FOOT is false then, so the
+  host also accepts parachute free fall, and the same clear ends the skydive task. While traversal is active,
+  only a vehicle or death ends it.
+- **Stand-in rope and collisions.** When GTA's collision moves the ped off the driven velocity (more than 4 m/s
+  apart), the stand-in takes the measured velocity and the rope lengthens to the current distance instead of
+  pulling back. In legion_short the fixed length built an inward pull of l minus length divided by 5 dt each
+  frame.
 - **Speed continuity.** At the mode switch the speed carries over: 9.42 then 10.0 m/s, and 16.6 then 17.2 m/s. The
   first Fall frames add MSM2's 27 m/s² instead of GTA's 9.8. The hitch in voice1 was one frame after the attach:
   the stand-in rope removed the whole outward radial velocity at once (6.2 and 10.9 m/s in one frame, against
