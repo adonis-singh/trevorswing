@@ -258,8 +258,11 @@ Tools: `gta/harness/speech_probe.py` (renders plus native falls, GTA's audio str
 - **In game (voice5, `fall_voice.py`, clips in `<session>/speech_clips/`).**
   - legion_short (14 m, RT 0.45 s in): HIGH_FALL 12 frames after takeoff, cut by the web attach on frame 41, silent
     after that.
-  - legion_drop: HIGH_FALL 27 frames after the swing release at 13.7 m (the release apex starts a new fall).
-  - legion_high and heli_bail: DEATH_HIGH_MEDIUM at 7.96 m / 34 m/s (fit 8.04 m) and 3.64 m.
+  - legion_drop: HIGH_FALL 25 frames after the swing release, at 13.8 m (the release apex starts a new fall).
+  - legion_high: DEATH_HIGH_MEDIUM at 8.03 m, 34.1 m/s (fit 8.03 m). heli_bail: at 3.56 m, late (the height probe
+    and the landing surface differ there; not investigated).
+  - roof_jump: HIGH_FALL after the release, then DEATH_HIGH_MEDIUM once Trevor went over the roof edge (a
+    moment of rising speed started a new fall, as in GTA).
   - gta_drop_12m (mod on, no press): HIGH_FALL 12 frames after takeoff, cut 30 frames after landing.
   - gta_drop_45m (mod on, no press): GTA's own impact ragdoll at 6.94 m and its line the next frame (native:
     6.72 m).
