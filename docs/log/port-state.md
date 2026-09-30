@@ -123,6 +123,10 @@
 |---|---|---|---|---|
 | dev/port-state-sexit1 (swing_jump_chain) | 17 calls, 17 checks, 0 | 17 calls, 442, 0 | 17 calls, 423, 0 | 17 + 17 calls, 950, 0 |
 | dev/port-state-fent1 (falls_landings) | 2, 2, 0 | 2, 52, 0 | 2, 48, 0 | 2 + 2, 112, 0 |
+| dev/port-state-sexit2 (fall_rt130) | 1, 1, 0 | 1, 26, 0 | 1, 21, 0 | 1 + 1, 57, 0 |
+
+  In sexit2 the hero hit a wall and swung from HeroStateJump (frame 3177), not from the free fall. The
+  Fall -> Swing entries are sexit1 frames 3884 and 6482: +0x598 = the Fall velocity, +0x5f8 = 1.
 
   InitVelocity also 0 mismatches on 66 calls of port-swing-motion-miles1/2/3 and -peter1/2 with a probe
   (hunter from sph_gather, mover velocity from the processor's +0x26c), before the new dumps existed.

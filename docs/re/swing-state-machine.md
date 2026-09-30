@@ -597,6 +597,12 @@ velocity, see "What a host must write"):
 - +0x5f8 = 1 means no entry blend: UpdateMotion step 6 (which blends toward the mover velocity while +0x5f8
   < 1) does nothing. +0x5f8 = 0 (w >= 0.0001: a turned stick, a camera turn, or +0x729) starts that blend.
 
+Recorded (20 entries in `dev/port-state-sexit1`, `-sexit2`, `-fent1`; hunter override and +0xfb84 were 0
+in all): 18 have +0x5f8 = 1 and +0x598 equal to the mover velocity up to a turn below 0.03 degrees. Two
+(sexit1 frames 3821 and 5895, horizontal speed 29.3 and 33.4, stick magnitude 0.975) have +0x5f8 = 0 and
+turn the direction by 0.41 and 3.25 degrees. The two entries straight from HeroStateFall (sexit1 frames 3884
+and 6482, v = (6.831, -42.345, 21.579) and (-7.983, -8.446, -24.485)) keep the Fall velocity, +0x5f8 = 1.
+
 ## Swing state entry and exit
 
 Ports `port/state/swing_onexit.cpp` (`SwingDriverOnExit`) and `port/state/swing_proc.cpp` (`SwingProcOnEnter`,
