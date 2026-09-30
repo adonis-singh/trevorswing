@@ -14,13 +14,18 @@ Current task: port the MSM2 animation driver variables (part 1), decode the blen
   all 9 bit-exact on `data/recordings/dev/anim1-swing_jump_chain` (8530 calls).
 - `port/anim/vars.cpp` (graph variable table 0x28cebc0/0x28d4340/0x308def0) compiles but is not tested: needs
   the vtab dumps of anim2.
-- Recording anim2 (`data/anim/record.sh anim2 swing_jump_chain`, background, log `data/anim/record_anim2.log`)
-  waits for the msm2 lock (held by port-swing at 22:13). It uses the current anim.spec: `ret` dumps on every API
-  hook (exact child filtering), vtab/vhdr/gdirty, webline `line`, joint_anim hash, phase `atab`. After it lands:
+- Recording anim2 (`data/anim/record.sh anim2 swing_jump_chain swing_dive`, setsid background, log
+  `data/anim/record_anim2.log`) is queued for the msm2 lock (restarted 22:36). It uses the current anim.spec:
+  `ret` dumps on every API hook (exact child filtering), vtab/vhdr/gdirty, webline `line`, joint_anim hash, phase
+  `atab`, graph blend-in 0x28dab40 / blend-out 0x28daba0 (class blend times and transition table). After it lands:
   remove the anim1-only heuristics and `lineAfter` in the test, add the SetVar table test, check
   `atab + (proc+0x108 & 0xfffff) * 0xc0 == actor` (phase time source flag 8 assumed to be the hero's clock).
 - Not yet: the other drivers (jump 12db620/12dd330, fall 12d18a0, land 1300360/1301140/1301740, zip launch
   139caf0, web zip 1393a70/11618c0, dive 12bcf10/12bd0d0) need hooks + sessions; part 2 and part 3.
+- Part 2: `anim/animset_nodes.py <hero> --parse <Class>` decodes class node trees (clip, BiBlend, 1-D blend,
+  type 10) and variable bindings. Web_Swing_RH_A = wiggle + (main + ((bend + twist) + lean)), additive op kernel
+  0x292fa70: q = nlerp(base, delta * base, w). Next: write docs/anim.md section 5, bake variants.
+- Part 3: body origin + web arm IK spec in docs/anim.md section 7 (not yet checked in game).
 - Tools: `anim/tools/symx.py <start> <end> --reg rcx=p --take rva=1` symbolic executor for float code paths.
 
 Earlier (clips route, done):
