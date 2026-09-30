@@ -64,6 +64,59 @@ hook sph_select f4a540
 # HuntNow(S, Mat4*): synchronous hunt from a matrix.
 hook sph_hunt f4a1f0
   pre  m  rdx 64
+#
+# SwingCollider C = HeroStateSwingLocal+0x140, owner [C+0x68]. Hook names and the post col/regs/hit dumps
+# are shared with swing.spec and state-machine.spec (identical lines are merged).
+# SwingCollider_Update(C, dt /*xmm1*/): owner position (+0x404) and swing velocity (+0x598).
+hook swing_collider 14684c0
+  pre  regs
+  pre  cin  rcx 0x258
+  pre  opos [rcx+0x68]+0x404 12
+  pre  ovel [rcx+0x68]+0x598 12
+  post col  @rcx 0x258
+# Issue (wall plant rays, swing line, look-ahead sweeps): hero matrix, swing velocity; collider after.
+hook fn_14686c0 14686c0
+  pre  regs
+  pre  cin  rcx 0x258
+  pre  hero [[[rcx+0x68]+0x10]] 64
+  pre  ovel [rcx+0x68]+0x598 12
+  post cout @rcx 0x258
+# Mid-function hooks right after each ray / sweep is submitted (first instructions: mov ecx, [rax];
+# mov [...], ecx): start, end, radius (fan sweeps), returned handle.
+hook col_wallray 14674f8
+  pre  o rsp+0x60 12
+  pre  e rsp+0x50 12
+  pre  h rax 4
+hook col_ahead 1466f31
+  pre  o rsp+0x60 12
+  pre  e rsp+0x40 12
+  pre  r rbp+0x80 4
+  pre  h rax 4
+hook col_sidea 14670b8
+  pre  o rsp+0x40 12
+  pre  e rbp-0x70 12
+  pre  h rax 4
+hook col_sideb 14670f2
+  pre  o rsp+0x40 12
+  pre  e rbp-0x80 12
+  pre  h rax 4
+# Line check (C): reads the line result with the simulation dt global; al = broken.
+hook fn_1468470 1468470
+  pre  regs
+  pre  cin  rcx 0x258
+  pre  dt   img+0xc10e6e8 8
+  post regs
+  post col  @rcx 0x250
+# WallHit (C, Vec3* out) via the 0x1466b70 thunk; wall plant hit positions read inside (0x1467b01:
+# lea rcx, [rdi+rsi]; inc ebx; rax = hit position).
+hook fn_1466b70 1466b70
+  pre  regs
+  pre  cin  rcx 0x258
+  post regs
+  post hit  @rdx 0x40
+  post col  @rcx 0x250
+hook col_wallhit 1467b01
+  pre  p rax 12
 """
 with open(OUT, "w") as f:
     f.write(lines)
