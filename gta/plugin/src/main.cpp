@@ -416,12 +416,13 @@ void handle(long id, const std::vector<std::string>& a) {
         reply(id, "ok", fmt("clock=%02d:%02d:%02d paused=%d", CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(),
                             CLOCK::GET_CLOCK_SECONDS(), freeze || g_freeze));
     } else if (c == "jolt") {
-        // jolt gain back delay: vehicle impulse shape of the cross-game rule (calibration)
-        g_host.cross().gain = f(a, 1);
-        g_host.cross().back = f(a, 2);
-        g_host.cross().delay = n(a, 3);
-        reply(id, "ok", fmt("gain=%.3f back=%.3f delay=%d", g_host.cross().gain, g_host.cross().back,
-                            g_host.cross().delay));
+        // jolt gain back delay lever: vehicle impulse shape of the cross-game rule (calibration)
+        msm2host::CrossGame& cg = g_host.cross();
+        cg.gain = f(a, 1);
+        cg.back = f(a, 2);
+        cg.delay = n(a, 3);
+        cg.lever = f(a, 4);
+        reply(id, "ok", fmt("gain=%.3f back=%.3f delay=%d lever=%.3f", cg.gain, cg.back, cg.delay, cg.lever));
     } else if (c == "trace") {
         // trace e n: per frame for n frames, entity e's position relative to the first frame, velocity, rotation
         // velocity (rad/s) and rotation (deg): "frame:dx,dy,dz:vx,vy,vz:wx,wy,wz:rx,ry,rz;..."

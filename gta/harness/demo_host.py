@@ -99,7 +99,8 @@ def main() -> None:
     run("pad rt=1 ly=1", 2.0, "air", 2)
     run("pad ly=1", 0.4, "release")
     run("pad rt=1 ly=1", 1.2, "reswing", 2)
-    press("A", 1, 0.4, "swingjump")
+    press("A", 1, 0.1, "swingjump")
+    run("pad ly=1", 0.3, "swingjump")         # RT released, else the air check reswings
     press("A", 0, 0.8, "zip")
     press("Y", 0, 1.5, "launch")
     run("pad ly=0.3", 20, "fall")

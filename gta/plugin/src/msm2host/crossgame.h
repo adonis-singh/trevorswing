@@ -4,7 +4,7 @@
 // the ped stops, the car stays at rest). So the momentum the ped loses to GTA's collisions,
 // kHeroMass * (velocity set last frame - velocity after collision), summed over the frames up to the touch
 // GTA reports, goes to the touched vehicle as a GTA physics impulse at the ped's position (times
-// kImpulseGain); GTA's vehicle physics does the rest. Peds (GTA ragdolls them itself),
+// kImpulseGain), once per contact episode; GTA's vehicle physics does the rest. Peds (GTA ragdolls them itself),
 // attachments, shocking events and the wanted level need no host code.
 #pragma once
 #include <vector>
@@ -30,10 +30,12 @@ public:
     void reset() {
         pending_ = {};
         pendingAge_ = 0;
+        episode_ = 0;
     }
 
-    // Jolt shape: impulse gain * J at the touch, then -back * gain * J `delay` frames later at the same point.
-    float gain = kImpulseGain, back = 0;
+    // Jolt shape: impulse gain * J at the touch, then -back * gain * J `delay` frames later at the same point;
+    // the point is the ped's position in the vehicle frame times `lever` (0 = the vehicle origin).
+    float gain = kImpulseGain, back = 0, lever = 1;
     int delay = 0;
 
     int impulses = 0;
@@ -45,6 +47,7 @@ private:
     int pendingAge_ = 0;
     GVec counter_{}, counterOffset_{};
     int counterVehicle_ = 0, counterIn_ = -1;
+    int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)
 };
 
 }  // namespace msm2host
