@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Side-by-side video: an MSM2 test set session (left, the real game) and the same pad script played by Trevor in
+the host build (right, GTA V with the plugin), frame-synced on the pad script (GOAL.md "Feel").
+
+  session.py --owner O --name sbs_<cfg> sbs_host.py run sbs/<cfg>.json     GTA side, needs the gta5 lock
+  sbs_host.py render <gta session dir> [--from S] [--to S] [--out FILE]    composite -> <session>/sbs_<cfg>.mp4
+
+Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the session's pad script), `spot` (GTA
+x, y, roof z, heading: the direction Trevor should leave the roof in; sbs_spot.py), `clock`, `weather`, `window`
+(default script frame range of the render).
+
+run: Trevor on the spot, gameplay camera behind him. The script's opening rows up to the first left-stick or button
+row (MSM2's camera turn) are played once to measure GTA's camera yaw change; Trevor is then placed with the heading
+that makes the stick direction of that first row, relative to the turned camera, equal to the spot heading. Then the
+whole script plays through the plugin's `padscript` command (msm2host/padscript.h: one row per frame, MSM2's A is
+also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugin logs sbs.csv and capture.py
+records GTA's gamescope. sbs.json: config, padscript_start (GTA frame of script frame 0), clock pairs.
+
+render: MSM2 frames come from the session's video_map.csv (video frame -> script frame). GTA frames: the plugin
+row of script frame s is frame padscript_start + s; its qpc_us (Wine QueryPerformanceCounter = CLOCK_MONOTONIC_RAW)
+plus the display latency gives the capture time, and the video frame is the first one captured at or after it
+(capture stamps are CLOCK_MONOTONIC, mapped to RAW through the clock pairs). The latency is measured from the
+script's first camera turn row: the first video frame whose difference to its predecessor jumps. Overlays: script
+frame, hero state (MSM2 state_enter; host: traversal state or "gta"), speed; strip chart of both speeds.
+"""
+import argparse
+import csv
+import json
+import math
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parents[2]
+W, H = 1280, 720          # capture size of both harnesses
+PW, PH = 960, 540         # panel size in the output
+STRIP = 150
+
+
+def pad_rows(path: Path) -> list[list[str]]:
+    rows = []
+    for line in path.read_text().splitlines():
+        line = line.split("#", 1)[0].split()
+        if line:
+            rows += [line[1:]] * int(line[0])
+    return rows
+
+
+def write_pad(rows: list[list[str]], path: Path) -> None:
+    path.write_text("".join(f"1 {' '.join(r)}\n" for r in rows))
+
+
+# ---------------------------------------------------------------- run (inside session.py)
+
+def run(cfg_path: Path) -> None:
+    import gtactl
+    send, parse = gtactl.send, gtactl.parse
+    sdir = Path(os.environ["TS_SESSION_DIR"])
+    cfg = json.loads(cfg_path.read_text())
+    rows = pad_rows(ROOT / cfg["pad"])
+    first = next(i for i, r in enumerate(rows) if r[0] != "-" or int(r[3]) or int(r[4]))
+    lx, ly = int(rows[first][3]), int(rows[first][4])
+    stick_deg = math.degrees(math.atan2(lx, ly))  # right of the camera's forward
+    write_pad(rows[:first], sdir / "turn.pad")
+
+    def frames(n: int) -> None:
+        start = int(parse(send("ping"))["frame"])
+        while int(parse(send("ping"))["frame"]) < start + n:
+            time.sleep(0.01)
+
+    def cam_yaw() -> float:
+        return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
+
+    def place(heading: float) -> None:
+        s = cfg["spot"]
+        send(f"tp {s['x']} {s['y']} {s['z'] + 1} {heading}", 60)
+        frames(90)
+        send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+        send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
+        frames(30)
+
+    for c in ("swing 1", "god 1", "wanted 0", "maxwanted 0", "hud 0", f"time {cfg['clock'][0]} {cfg['clock'][1]} 0 1",
+              f"weather {cfg['weather']}"):
+        send(c)
+    place(cfg["spot"]["heading"])
+    y0 = cam_yaw()
+    send(f"padscript {sdir / 'turn.pad'}", 60)
+    turn = (cam_yaw() - y0 + 540) % 360 - 180
+    heading = (cfg["spot"]["heading"] + stick_deg - turn) % 360
+    print(f"camera turn over {first} rows: {turn:.2f} deg, stick {stick_deg:.2f} deg right, start heading {heading:.2f}",
+          flush=True)
+    place(heading)
+
+    gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
+    cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / "sbs.mkv"),
+                            str(sdir / "sbs_frames.csv")], stdout=subprocess.PIPE, text=True)
+    assert cap.stdout.readline().strip() == "capturing"
+    clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
+    send("log sbs")
+    frames(30)
+    pos = gtactl.out_size()
+    done = parse(send(f"padscript {ROOT / cfg['pad']}", len(rows) / 30 + 60))
+    start = parse(gtactl.wait_event("padscript_start", pos, 5))
+    frames(30)
+    send("log off")
+    clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
+    cap.send_signal(signal.SIGINT)
+    cap.wait(30)
+    meta = {"config": str(cfg_path), **cfg, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
+            "start_heading": heading, "padscript_start": {k: int(v) for k, v in start.items()},
+            "padscript_done": {k: int(v) for k, v in done.items()}, "clocks_mono_raw_ns": clocks,
+            "final_state": parse(send("state")), "host": parse(send("swing"))}
+    (sdir / "sbs.json").write_text(json.dumps(meta, indent=1))
+    print(json.dumps(meta, indent=1))
+
+
+# ---------------------------------------------------------------- render
+
+def decode(video: Path, wanted: list[int]):
+    """Yields (index, HxWx3 array) for the sorted unique frame indices in `wanted`."""
+    lo, hi = wanted[0], wanted[-1]
+    p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", str(video), "-vf",
+                          f"select='between(n\\,{lo}\\,{hi})',scale={W}:{H}", "-fps_mode", "passthrough",
+                          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    want = set(wanted)
+    n = lo
+    while n <= hi:
+        buf = p.stdout.read(W * H * 3)
+        if len(buf) < W * H * 3:
+            raise RuntimeError(f"{video}: ended at frame {n}, wanted up to {hi}")
+        if n in want:
+            yield n, np.frombuffer(buf, np.uint8).reshape(H, W, 3)
+        n += 1
+    p.kill()
+
+
+def msm2_side(sdir: Path, scratch: Path) -> tuple[dict, dict]:
+    """script frame -> video frame, and script frame -> (state, speed) from the recording."""
+    vmap = {}
+    for r in csv.DictReader(open(sdir / "video_map.csv")):
+        if r["script_frame"]:
+            vmap.setdefault(int(r["script_frame"]), int(r["video_frame"]))
+    export = scratch / f"{sdir.name}_game.csv"
+    if not export.exists():
+        subprocess.run([sys.executable, str(ROOT / "harness/sidebyside.py"), "--export", str(sdir), str(export)],
+                       check=True, cwd=ROOT / "harness")
+    s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
+    track = {}
+    for r in csv.DictReader(open(export)):
+        if not r["vx"]:  # last frame: no finite difference
+            continue
+        v = [float(r[k]) for k in ("vx", "vy", "vz")]
+        track[int(r["frame"]) - s0] = (r["state"] or "-", math.sqrt(sum(x * x for x in v)), float(r["py"]))
+    return vmap, track
+
+
+def gta_side(sdir: Path, meta: dict, turn_row: int) -> tuple[dict, dict, float]:
+    rows = {int(r["frame"]): r for r in csv.DictReader(open(sdir / "sbs.csv"))}
+    f0 = meta["padscript_start"]["frame"]
+    (m0, r0), (m1, r1) = meta["clocks_mono_raw_ns"][0], meta["clocks_mono_raw_ns"][-1]
+    raw_of = lambda m: r0 + (m - m0) * (r1 - r0) / (m1 - m0)
+    vf = [(int(r["video_frame"]), raw_of(int(r["mono_ns"])) / 1000) for r in csv.DictReader(open(sdir / "sbs_frames.csv"))]
+    vt = np.array([t for _, t in vf])
+    # latency: first video frame after the turn row's frame whose difference to its predecessor jumps
+    q_turn = int(rows[f0 + turn_row]["qpc_us"])
+    i0 = int(np.searchsorted(vt, q_turn - 100_000))
+    idx = list(range(i0, i0 + 40))
+    frames = dict(decode(sdir / "sbs.mkv", idx))
+    diffs = [float(np.abs(frames[i].astype(np.int16) - frames[i - 1].astype(np.int16)).mean()) for i in idx[1:]]
+    base = float(np.median(diffs[:5]))
+    onset = next(idx[1 + k] for k, d in enumerate(diffs) if vt[idx[1 + k]] > q_turn and d > max(4 * base, base + 2))
+    latency_us = vt[onset] - q_turn
+    if not 0 < latency_us < 100_000:
+        raise RuntimeError(f"GTA display latency {latency_us / 1000:.1f} ms out of range (diffs {diffs})")
+    vmap, track = {}, {}
+    for s in range(meta["padscript_done"]["frames"]):
+        r = rows.get(f0 + s)
+        if r is None:
+            continue
+        t = int(r["qpc_us"]) + latency_us
+        vmap[s] = int(vf[min(int(np.searchsorted(vt, t)), len(vf) - 1)][0])
+        v = [float(r[k]) for k in ("vx", "vy", "vz")]
+        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), float(r["z"]), r["anim_clip"])
+    return vmap, track, latency_us / 1000
+
+
+def font(size: int):
+    for p in ("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"):
+        if Path(p).exists():
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+
+def render(gdir: Path, s_from: int | None, s_to: int | None, out: Path | None) -> None:
+    meta = json.loads((gdir / "sbs.json").read_text())
+    name = Path(meta["config"]).stem
+    msdir = ROOT / meta["msm2"]
+    scratch = ROOT / "data/scratch/sidebyside"
+    scratch.mkdir(parents=True, exist_ok=True)
+    rows = pad_rows(ROOT / meta["pad"])
+    turn_row = next(i for i, r in enumerate(rows) if int(r[5]) or int(r[6]))
+    mv, mt = msm2_side(msdir, scratch)
+    gv, gt, latency_ms = gta_side(gdir, meta, turn_row)
+    s_from = meta["window"][0] if s_from is None else s_from
+    s_to = meta["window"][1] if s_to is None else s_to
+    ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
+    if not ss:
+        raise RuntimeError("no script frames with both videos")
+    mframes = decode(msdir / "video.mp4", sorted(set(mv[s] for s in ss)))
+    gframes = decode(gdir / "sbs.mkv", sorted(set(gv[s] for s in ss)))
+    mcur, gcur = next(mframes), next(gframes)
+    out = out or gdir / f"sbs_{name}.mp4"
+    enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                            f"{2 * PW}x{PH + STRIP}", "-r", "60", "-i", "-", "-c:v", "libx264", "-crf", "18", "-pix_fmt",
+                            "yuv420p", str(out)], stdin=subprocess.PIPE)
+    big, small = font(26), font(18)
+    vmax = max(max(mt[s][1] for s in ss if s in mt), max(gt[s][1] for s in ss)) * 1.05 + 1
+    hero = meta.get("hero", "peter").capitalize()
+    for s in ss:
+        while mcur[0] < mv[s]:
+            mcur = next(mframes)
+        while gcur[0] < gv[s]:
+            gcur = next(gframes)
+        img = Image.new("RGB", (2 * PW, PH + STRIP), (18, 18, 18))
+        img.paste(Image.fromarray(mcur[1]).resize((PW, PH)), (0, 0))
+        img.paste(Image.fromarray(gcur[1]).resize((PW, PH)), (PW, 0))
+        d = ImageDraw.Draw(img)
+        mstate, mspeed, _ = mt.get(s, ("-", 0.0, 0.0))
+        gstate, gspeed, _, gclip = gt[s]
+        for x, title, st, sp, extra in ((0, f"MSM2 (real game), {hero}", mstate, mspeed, ""),
+                                         (PW, "Host build: Trevor in GTA V", gstate, gspeed, f"clip {gclip}")):
+            d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0))
+            d.text((x + 20, 16), title, font=big, fill=(255, 255, 255))
+            d.text((x + 20, 52), f"{st}   {sp:5.1f} m/s", font=small, fill=(255, 220, 120))
+            if extra:
+                d.text((x + 20, 80), extra, font=small, fill=(180, 200, 255))
+        d.text((PW - 130, PH - 34), f"script frame {s}", font=small, fill=(255, 255, 255))
+        # strip chart: speed of both over the window, cursor at s
+        y0, y1 = PH + 10, PH + STRIP - 20
+        tx = lambda t: 60 + (t - s_from) / max(1, s_to - s_from) * (2 * PW - 80)
+        ty = lambda v: y1 - v / vmax * (y1 - y0)
+        d.text((8, y0), f"{vmax:.0f} m/s", font=small, fill=(150, 150, 150))
+        for track, color in ((mt, (240, 240, 240)), (gt, (255, 150, 40))):
+            pts = [(tx(t), ty(track[t][1])) for t in ss if t in track]
+            d.line(pts, fill=color, width=2)
+        d.line([(tx(s), y0), (tx(s), y1)], fill=(120, 200, 255), width=1)
+        d.text((60, y1 + 2), "speed: MSM2 white, host orange", font=small, fill=(150, 150, 150))
+        enc.stdin.write(img.tobytes())
+    enc.stdin.close()
+    enc.wait()
+    info = {"out": str(out), "frames": len(ss), "script_frames": [ss[0], ss[-1]], "gta_latency_ms": round(latency_ms, 1)}
+    (gdir / f"sbs_{name}_render.json").write_text(json.dumps(info, indent=1))
+    print(json.dumps(info))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("config")
+    v = sub.add_parser("render")
+    v.add_argument("session")
+    v.add_argument("--from", dest="s_from", type=int)
+    v.add_argument("--to", dest="s_to", type=int)
+    v.add_argument("--out", type=Path)
+    a = ap.parse_args()
+    if a.cmd == "run":
+        run(Path(a.config).resolve())
+    else:
+        render(Path(a.session).resolve(), a.s_from, a.s_to, a.out)
+
+
+if __name__ == "__main__":
+    main()

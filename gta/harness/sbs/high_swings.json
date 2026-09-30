@@ -1,0 +1,10 @@
+{
+  "msm2": "data/recordings/testset/high_swings",
+  "pad": "harness/pads/testset/high_swings.pad",
+  "hero": "peter",
+  "spot": {"x": 74.5, "y": -829.5, "z": 88.5, "heading": 191.2},
+  "spot_source": "sbs_spot.py --rise 20 --drop 40: downtown roof 59.5 m above the ground, facade 26 m ahead at heading 191.2 rising 46 m (MSM2 peter_tower: 26.5 m, attach +22.5 m, crest ~+30 m)",
+  "clock": [14, 0],
+  "weather": "EXTRASUNNY",
+  "window": [0, 420]
+}
