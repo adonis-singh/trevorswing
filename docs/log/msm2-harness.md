@@ -2,22 +2,21 @@
 
 ## Handoff
 
-- Test set in use: `data/recordings/testset/` = 9 sessions recorded 19:55-21:10 (specs of 19:55); `tests/testset.txt`
-  lists them. A full re-record of the 17 sessions in `harness/testset/` (incl. new abilities_ground, swing_dive,
-  swing_hang, swing_walls, zip_wall and my fall_rt100/130/170) was started by port-attach at 22:34 (PID 728181,
-  log `data/scratch/port-attach/testset-rerecord2.log`, owner name msm2-harness); its union predates the zip
-  caller filter. When it finishes: check `testset/summary.json`, run `python3 harness/ctest_table.py`
-  (table + `data/scratch/harness/ctest.json`), then start the loop to re-record with the filter:
-  `tmux new-session -d -s harness-rec -c ~/Projects/trevorswing "python3 -u harness/record_testset.py --loop > data/scratch/harness/testset.log 2>&1"`.
-- Works: hook DLL (installed) with `callers` filter and up to 4 hooks per address; `msm2.py record [--video]`;
-  lock ownership + FIFO queue; `record_testset.py` (run lock `data/recordings/testset.run`, `--check`
-  validates the union, `--loop`); video capture + map; `sidebyside.py` (+ `--seed`, `--export`);
-  `ctest_table.py`.
-- Lock: I hold no lock. If `data/locks/msm2/owner` says msm2-harness and no record_testset/msm2.py process
-  runs: `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop`, then `... unlock`.
-- Next: fall side-by-side once fall_rt* are recorded (`sidebyside.py --seed`, render with the exported game
-  track); report per-session sizes/calls and the ctest table; make zero-check tests non-zero (missing
-  hooks or sessions).
+- Full re-record running since 22:58: tmux `harness-rec`, `record_testset.py --loop` (log
+  `data/scratch/harness/testset.log`), 18 sessions in `harness/testset/`, union of the specs committed at
+  22:58 (555 hooks, 147 with `callers`). Each session joins the lock queue second in line. Sessions that miss
+  their state minimums stay out of `tests/testset.txt` (summary.json `problems.sessions_failed`).
+  Old set (9 sessions, 19:55 specs) stays in `data/recordings/testset/` until the swap.
+- When it finishes: `python3 harness/ctest_table.py` (table + `data/scratch/harness/ctest.json`), fall
+  side-by-side (`sidebyside.py --seed testset/fall_rt130`, `--export`, render), report sizes and calls
+  from `data/recordings/testset/summary.json`, zero-check tests.
+- Works: hook DLL (installed) with `callers` + up to 4 hooks per address; `msm2.py record [--video]`; lock
+  ownership + queue; `record_testset.py` (run lock, `--check`, `--loop`); video capture + map;
+  `sidebyside.py` (`--seed`, `--export`); `ctest_table.py`.
+- Lock: held by msm2-harness only while a loop session records. If the owner is msm2-harness and no
+  record_testset process runs: `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop`, then `... unlock`.
+- Known: abilities_ground (port-abilities' session) got 0 of 4 HeroStateSwingCorner in port-attach's 22:50
+  run; port-attach's run (22:34, PID 728181) failed on it.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 
@@ -310,3 +309,20 @@
   opening (reproducible to ~1 cm: falls_landings and low_swings match at every checked frame), a 68 m free
   fall from y 89.5, and press RT at script frames 100/130/170 (vertical velocity -8.2/-22.5/-42.5 m/s),
   swing 3 s, release. `sidebyside.py --seed <session>` prints the RT frame and hero p/v/state there.
+
+## 2026-09-30 23:00 — anim caller filter, queue priority, full re-record started
+
+- 22:50 port-attach started a full run (PID 728181, union of 22:34 without caller filters): abilities_ground
+  5089 frames 5.01 GB (962 KB/frame: anim_joint_a 133, anim_joint_b 104, anim_instance 89, zip_cq_ray 60,
+  sph_query 52, zip_cq_result 48, anim_varwrite 46, anim_setvar 42 KB/frame). It then failed:
+  abilities_ground HeroStateSwingCorner 0 of 4 (1 swing; Miles ended on walls).
+- anim.spec: `callers 1328000-1330000` on the 21 graph API hooks with `ret` (the anim test drops every call
+  returning outside kProcLo..kProcHi). dev/anim2-swing_jump_chain: 7704 of 887701 API calls in range, 0 of
+  them nested in an out-of-range API call, so the test sees the same calls. anim_tolocal stays unfiltered in
+  the union because launch.spec hooks it without `callers`.
+- Lock queue: with ~12 porters queued, FIFO put each test set session behind all of them (30-50 min per
+  session). Test set sessions now join second in line (`msm2.try_lock(owner, second=True)`), so they
+  alternate with other workstreams' sessions.
+- record_testset: a session missing its state minimums no longer aborts the run; it is left out of
+  tests/testset.txt and reported in summary.json problems.sessions_failed.
+- 22:58 loop started the full run: 18 sessions, union 555 hooks, 147 of them with `callers`.
