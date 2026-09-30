@@ -159,17 +159,65 @@ Reviewed against the Blender renders and an FK prediction from the same camera p
 
 ### What MSM2 does
 
-Swing animation is a driver class (named blend graph) in `spiderman_traversal.animset`, e.g. `Web_Swing_RH_A`
-(127 nodes, blob decoded partly in `docs/log/anim.md`):
+Swing animation is a driver class (named blend graph) in `spiderman_traversal.animset`. The swing state picks
+the class hashes from its config (`SwingAnimList[type].{Left,Right}HandData.{IntroAnim,FlopAnim,...}`) and only
+writes variables and requests classes; the graph does the blending. `anim/animset_nodes.py <hero> --parse
+<Class>` prints a class's node tree and variable bindings, `--group <Group>` a clip group.
 
-- node records: 37 clip nodes (type 1, 104 bytes, clip lookup key at +44), 18 blend nodes (type 5, input count and
-  u16 indices into the class parameter area), 4 type-2 nodes and one root (type 0xA) that declares the driver
-  variables `Twist`, `Swing_Angle2`, `Bend`, `Swing_Time`, `Lean`, followed by transitions to the
-  `Web_Swing_Kick_*` classes with blend times 0.15 / 0.25 s.
-- parameter area: 1D blend-space sample positions in [0, 1]: five angle poses at 0, 0.25, 0.5, 0.75, 1 (clips
-  000/045/090/135/180) with triangular weights, twist l/0/r at 0, 0.5, 1, bend l/r.
-- the main clip `web_swing_rh_a` (non-additive), the 2RH pose clips (2 frames each, additive, 160 joints), the
-  lean clip (`web_swing_lean_2rh`, 11 frames, additive) and five wiggle clips (182 frames, additive, 112 joints).
+#### Class record and node blob (section 0x66CA6C6F records, 0x73CEE17F blobs)
+
+- Record (80 bytes, u32 words): [0] CRC32 name, [1] node count, [3] blob size, [6] variable count, [7] variable
+  table offset, [10] transition count, [11] transition table offset, [14..17] blend times in seconds.
+- Transition table: sorted {u32 target class hash, f32 seconds}, looked up by 0x28d7da0 (binary search).
+- Nodes (refs are u16 blob offset / 4), header {u32 name hash, u8 type, u8 flags, u16 index}. Node types come
+  from the `AnimDriver*NodeDef` strings, dispatched in 0x28d75c0:
+  - type 1 clip (0x68 bytes): +0x08 f32 phase (a bound variable writes it), +0x2c clip or group lookup key.
+  - type 2 BiBlend (0x38): +0x28 u16 a, +0x2a u16 b, +0x2c mode (`kBiBlendNodeType`: 1 Default, 2 Additive,
+    3 CombineAdditive, 4 Difference), +0x2d duration source (`kBlendDurationType`: 1 Interpolate, 2 BranchA,
+    3 BranchB, 4 BranchC), +0x2e..0x30 aux (`kBlendAuxType`), +0x34 f32 weight.
+  - type 5 1-D blend (0x3c): +0x28 u16 flags (bit 0 CombineAdditive), +0x2a u16 child count, +0x2c u16 child
+    list, +0x2e u16 range list ({lo, hi} per child), +0x30 f32 input. Child i sits at position hi(i-1) (child 0
+    at lo(0)); the two children around the input are lerped. Two children can share a position (a step).
+  - type 10 mirror (0x2c): +0x28 u16 child; mirrors the child's pose left/right.
+- Variable table (12-byte entries {u32 hash, u16 slot, u16 target, u8 is_list, ...}): the target is a field
+  offset / 4 (a clip's +0x08 phase or a blend's +0x30 input), or with is_list a 0-terminated list of them.
+- Clip groups (lookup kind 1 without a class record): the lookup's third field is an offset into section
+  0x9FD19C20, an inner DAT1 whose entries are {n x (tag key, tag value), -1, -1, clip key}; the clip whose tags
+  match the game's tags plays (tags `kFallMode` = AirPose / Skydive / FastFall / Fall, `kIndex`).
+
+#### Blend maths (flattened op kernels, program 0x2921c50)
+
+Poses are 48 bytes per joint (scale, quaternion xyzw, translation). The two lerp kernels (ops 5 and 7,
+0x2930ce0 and 0x2931f50, identical code) do `q = normalize((1-u) qa + u qb')` (qb' sign-aligned to qa) and lerp
+translation and scale. The additive kernel (op 6, 0x292fa70) applies b onto a with weight w (node weight times
+the per-joint weight):
+
+    q = normalize((1-w) qa + w (qb * qa)')     (Hamilton product, delta on the left)
+    t = ta + w tb
+    s = (1-w) sa + w sa sb
+
+The difference kernel (op 8, 0x2933120) is the only one with conjugates. Additive clips (clip flag 0x40) store
+deltas directly: every untouched joint is identity and the `twist_0` pose clips are exactly identity, so no
+reference frame is subtracted at runtime. Additive onto additive (both inputs flagged additive) gives
+`qb * qa`, a composed delta.
+
+#### Web_Swing_RH_A (127 nodes, blend time 0.35 s)
+
+    Node 55 = Additive(Node 23, wiggle)                    duration from branch B (the wiggle)
+    Node 23 = Additive(main web_swing_rh_a @ Swing_Time, Node 47)
+    Node 47 = Additive(Node 45, Mirror(lean @ Lean))
+    Node 45 = Additive(bend(Swing_Angle2, Bend), twist(Swing_Angle2, Twist))
+
+- twist(a, x): lerp over the five angle poses 000/045/090/135/180 at a = 0, 0.25, 0.5, 0.75, 1 of per-angle
+  CombineAdditive blends `2rh_<angle>_twist_l / twist_0 / twist_r` at x = 0, 0.5, 1.
+- bend(a, x): same over `2rh_<angle>_bend_r / twist_0 / bend_l` at x = 0, 0.5, 1 (`000_bend_*` are identity).
+- lean: `web_swing_lean_2rh`, 11 frames, rolls `a_body` about the forward axis from -90 degrees (Lean 0) to +90
+  (Lean 1), phase = Lean, mirrored inside RH_A.
+- wiggle: CombineAdditive over `2rh_<angle>_wiggle` (182 frames, max 12 degrees) by Swing_Angle2. Its phase
+  has no variable binding, so it runs on time (a 6 s loop).
+- Per joint: `q = W * mirror(L) * T * B * M` (all weights 1). `Web_Swing_LH_A` uses the same clips with the lean
+  unmirrored and a mirror node over the whole tree, so LH = mirror(RH tree with plain lean) and a given Lean
+  value rolls the body the same way for both hands.
 
 The graph interpreter is engine code; the swing state only writes variables with
 `fn_28cebc0(anim_ctx, crc32(name), float)` (707 call sites in the exe). Swing writers:
@@ -183,8 +231,12 @@ The graph interpreter is engine code; the swing state only writes variables with
 | Lean, Lean_Inverted | fn_132c290 | lean input |
 | 0xb26c1350 (name unknown) | fn_132c290 | xmm10 |
 | Twist | fn_132d160, fn_132daf0 (+0x2a4) | SpringStep toward 0.5 +- 0.5 sat((abs(+0x288) - 5) / 55) sat(6.667 x) |
-| Bend | fn_132d7d0 (called after Twist) | not read yet |
+| Bend | fn_132d7d0 (called after Twist) | ported (`SwingBend`); 0.497..0.519 over the recorded swings |
 | all five graph variables | fn_11b3510, fn_11b4bd0 | reset on (re)entry |
+
+All nine swing animation functions are ported bit-exact in `port/anim/swing_anim.cpp` (test `anim_swing`).
+Recorded ranges (anim1, 1509 frames): Swing_Time 0.066..0.676, Twist 0.30..0.50, Lean 0.10..0.78, Bend
+0.497..0.519.
 
 Key point: `Swing_Time` (the main clip's phase) is the normalised arc angle, not wall-clock time, and
 `Swing_Angle2` (the pose axis) is the same value. So the clip timeline is indexed by the swing's position on its
@@ -198,12 +250,17 @@ arc, and the angle poses line up with the timeline.
 2. Main clip phase: play `trevorswing@swing web_swing_rh_a` (or `_lh_a`, picked from the swing hand) looped with
    rate 0 and set its phase to `Swing_Time` every frame with `SET_ENTITY_ANIM_CURRENT_TIME` (proven: the plugin's
    `anim_hold` does exactly this).
-3. Pose layers (twist/bend/lean): bake offline instead of blending additives in GTA. Because the angle axis equals
-   the phase, each (twist, bend) combination becomes one full-body clip over the whole arc:
-   main(p) + pose(angle = p, twist, bend) + lean. Retarget the baked MSM2 poses with the same pipeline. Blend the
-   three nearest variants at runtime with `TASK_SCRIPTED_ANIMATION` / `PLAY_ENTITY_SCRIPTED_ANIM` 3-way blends and
-   update weights and phase each frame with `SET_ANIM_WEIGHT` / `SET_ANIM_PHASE`; fall back to switching the
-   nearest variant with `TASK_PLAY_ANIM` blend-in 0.15 s if those natives do not take custom dictionaries.
+3. Pose layers (twist/lean): baked offline (done, `anim/bake_swing.py`). Because Swing_Angle2 equals the phase,
+   each (Twist, Lean) pair becomes one full-body clip over the whole arc: Node 23 evaluated per frame with
+   Swing_Time = Swing_Angle2 = frame / 180 and Bend = 0.5 (identity; the recorded Bend stays within 0.02 of it).
+   Dictionary `trevorswing@swingvar` (2.4 MB): clips `web_swing_{rh,lh}_t<T>_l<L>` for T in {0, 50, 100} and
+   L in {0, 25, 50, 75, 100} (percent), 181 frames each; `t50_l50` equals `web_swing_rh_a` within 0.05 degrees.
+   Round trip 0.018 degrees, direction error 0.003 degrees. Runtime: split each grid cell (Twist step 0.5,
+   Lean step 0.25) into two triangles and play the three variants of the triangle holding (Twist, Lean) with
+   barycentric weights (`TASK_SCRIPTED_ANIMATION` takes three clips with weights), all at phase Swing_Time.
+   `anim/bake_swing.py --check`: this blend is within 1.1 degrees (local joint rotation) of the exact tree at
+   off-grid points. Renders: `data/anim/renders/swingvar/sheet_f090.png`. Twist moves Trevor's web hand by up
+   to 1.07 m, Lean by 1.8 m at the extremes. The wiggle layer is not baked (time-based, 12 degrees max).
 4. Transitions: release / jump / kick / zip / launch / land clips are one-shots started on state changes with the
    graph's blend times (0.15 s into kicks, 0.25 s otherwise); their phase runs on time.
 5. Root motion: the port moves the ped (the swing is physics-driven in MSM2 too); clips stay in place. The
@@ -211,15 +268,14 @@ arc, and the angle poses line up with the timeline.
 
 ## 6. Open problems
 
-- Additive pose clips: the composition order MSM2 uses (base * delta or delta * base, and the reference pose) is
-  not confirmed, so the baked twist/bend/lean variants of step 3 are not built yet.
-- Type-2 and type-5 node fields are only partly decoded (input lists, weights by u16 index); `Bend` writer and
-  the 0xb26c1350 variable name are not read yet.
-- The swing clips keep the body offset relative to the MSM2 entity; the port must use the same entity origin
-  (MSM2: at the feet in the rest pose; GTA ped origin is about 1 m above the feet), otherwise Trevor floats or
-  sinks by the difference. The clips here map MSM2 rest to GTA rest.
-- Hands: arm directions are exact, but Trevor's shorter arms put the hand a few cm lower on the web line; add a
-  two-bone IK on the web arm at runtime if the web attach point must be exact.
+- The mapping from command mode to op kernel is inferred from the kernel maths (only op 6 multiplies without a
+  conjugate); the op emitter that reads the command mode byte is reached indirectly and was not traced.
+- Per-joint weights of the additive kernel are assumed 1 (no bone masks found in the swing classes).
+- The baked variants are not yet checked in game; the 3-clip barycentric blend depends on
+  `TASK_SCRIPTED_ANIMATION` accepting custom dictionaries (otherwise switch to the nearest variant).
+- The 0xb26c1350 variable name is unknown. The intro groups have no `kFallModeFall` entry; which intro clip a
+  plain fall gets is not known yet (section 8).
+- Body origin and web arm IK: section 7.
 
 ## 7. Host conventions (for the gta workstream)
 
@@ -262,3 +318,73 @@ baked variants only approximate the blend, so the host adds a two-bone IK on the
 4. Line visual: from the IK'd hand bone to B. `GET_PED_BONE_COORDS` returns the pose of the last update, while the
    ped moves by the commanded velocity during this frame; draw from `hand + v_cmd * dt` so the line end stays on
    the hand at 30 m/s.
+
+## 8. Fall-to-swing handover (free fall into swing)
+
+GOAL: on a free-fall RT press the swing animation blends from GTA's fall pose. This section is what MSM2 does
+at that moment and what the host has to reproduce.
+
+### 8.1 Blend-in rule (graph request 0x28c7080 -> 0x28d0580 -> 0x28d0620 -> 0x28cff60)
+
+Every class change is a crossfade: the new instance blends in over `secs` (0x28dab40) while the previous
+instances blend out over the same `secs` (0x28daba0(prev, secs, 1)).
+
+    secs = T * scale
+    scale = request blend, or graph+0x68 when the request passes a negative blend (the swing always passes -1);
+            graph+0x68 is 1.0 (set in the graph constructor 0x28c6230)
+    T = new class word 15                         if there is no previous instance
+        new class word 17                         if the previous instance is the same class
+        previous class transition entry[new]      if the previous class has one (0x28d7da0)
+        new class word 14                         otherwise
+
+(class words 14..17 are copied to instance +0x41c..+0x428 by 0x28d8ef0; word 16 is not used by the chooser.)
+
+### 8.2 What MSM2 plays (anim1 `dev/anim1-swing_jump_chain`, 60 fps, first swing from free fall)
+
+| frame | request (hero graph) | T (s) | why |
+|---|---|---|---|
+| 2752-2757 | Air_Lean | | fall pose (class words 0.25 / 0.25 / 0.05 / 0.25) |
+| 2786 | Fall_Land | 0.25 | requested 3 frames before the swing, still airborne; playing at the RT press |
+| 2789 | Web_Swing_Intro_2LH (IntroAnim) | 0.15 | word 14; Air_Lean / Fall_Land have no transition to it |
+| 2799 | Web_Swing_Intro_Flop_2LH (FlopAnim) | 0.20 | word 14; Intro_2LH has no transition table |
+| 2799-2811 | Web_Swing_Grip_LH / _2LH / _2RH | | hand grip layer classes |
+
+The requests come from the ported `SwingRequest` (0x132e260): phase 1 requests `animStart` (the swing type's
+IntroAnim), the next phase `animRise`/`animSwing` (the FlopAnim here). The class hashes come from the swing
+config `SwingAnimList[type].{Left,Right}HandData`: types 1 and 3 use Web_Swing_Intro_2LH / 2RH, types 12-14 use
+Web_Swing_Intro_From_FastFall_{LH,RH,2LH,2RH}_A (T = 0.10). Only Fall_Skydive_To_FastFall and
+Fall_AirPose_To_FastFall have transition entries into the intros (0.25 s to Intro_RH/LH/2RH/2LH).
+
+Intro_2LH (34 nodes):
+
+    Additive(Additive(entry(Swing_Angle), fromair_lean @ Lean), twist)
+    entry(a) = lerp of the groups Web_Swing_Intro_Fwd_2LH_Group / _Fwd_U045_ / _Fwd_U090_ at a = 0, 0.5, 1
+    twist    = CombineAdditive blend of web_swing_intro_{high,mid,low}_2rh_twist @ Twist; its input is unbound
+               (0), so only `high` plays, at phase Twist
+
+Each entry group picks its clip by the hero's `kFallMode` tag (`anim/animset_nodes.py peter --group ...`):
+AirPose -> `web_swing_intro_fromairaggro_fwd[_u045|_u090]_2lh`, Skydive -> `web_swing_intro_fromskydive_*`,
+FastFall -> `web_swing_intro_fromfastfall_*` (24 frames at 30 fps). There is no entry for `kFallModeFall`. The
+fall cycle itself uses the same tag (`Fall_Cycle_Group`: AirPose -> air_1..4 by kIndex, Skydive -> skydive,
+FastFall -> fastfall, Fall -> fall_cycle).
+
+Flop_2LH (33 nodes, 41-frame clips):
+
+    Additive(Additive(flop(Flop), fromair_lean @ Lean, w 0.7), web_swing_pitch_2rh @ Pitch_Offset)
+    flop(x) = 090_l -> 090_fwd_l for x in [0, 0.5], 090_fwd_r -> 090_r for x in [0.5, 1]
+
+### 8.3 What the host needs
+
+1. Implement `AnimGraph::Request(class, blend)` for the port's hero graph: map the class hash to the GTA clip
+   and compute `secs` with the rule of 8.1 from the class table (blend words and transitions, printed by
+   `anim/animset_nodes.py peter --parse <Class>`; the values the swing entry needs are in the table above).
+2. At the handover the ped is in GTA's own fall task/clip. Start the intro clip with a crossfade of 0.15 s
+   (`TASK_PLAY_ANIM` blend-in speed = 1 / secs = 6.67, the fall anim blends out at the same rate). This is a
+   full-pose crossfade from whatever pose GTA shows, which is what MSM2 does from its fall pose.
+3. 10 frames later (0.167 s, driven by the port's phase change) crossfade to the Flop clip over 0.20 s, then
+   the swing classes (Web_Swing_RH_A etc., 0.35 s) and their baked variants (section 5).
+4. The intro clip must match the fall mode the ported fall state reports (AirPose / Skydive / FastFall) and the
+   rope elevation (Swing_Angle: fwd 0, u045 0.5, u090 1, blended between).
+5. Not built yet: retargeted intro and flop clips (the tree above evaluated like `anim/bake_swing.py`), and the
+   recorded blend-in seconds of the entry, which `dev/anim2-swing_dive` (hooks anim_blendin/anim_blendout)
+   will give for the side-by-side check.
