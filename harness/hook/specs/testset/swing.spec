@@ -75,10 +75,12 @@ hook swing_camturn 1060cd0
   post h      @rcx+0x1a8 4
 # HeroStateSwing processor message handler (vf15), reached from UpdateMotion's HeroStateSwingAction post:
 # the processor after UpdateMotion's changes and the message (field slots at +0x10 + 32*i, set flags at +0x410).
+# The post record closes the call so the oracle skips records made inside the handler.
 hook swing_msg 1328ec0
   pre  proc   rcx 0x2f0
   pre  msgf   rdx+0x10 0x400
   pre  msgm   rdx+0x410 0x28
+  post ret    rax 1
 # HeroStateSwingAction message descriptor (driver +0xf8), read once per swing: field hash table (keys at
 # [+0x10], count +0x24, values [+0x18], stride +0x2c) and per-field bytes at +0x180/+0x1a0.
 hook HeroStateSwingLocal_OnEnter 132f260
