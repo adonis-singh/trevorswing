@@ -30,6 +30,48 @@ hook swingcam_h120 f74e33
   pre  regs
 hook swingcam_camq f74e6f
   pre  regs
+# Airborne base offset (BaseOffset sub-state 1): 0xf78a50(m, snap dl, dt xmm2) air state, 0xf785d0(m, cam
+# rdx, r8b, dt xmm3) base target, 0xf77ad0(m, dl, cam r8, dt xmm3) wall-run aim context.
+hook swingcam_air f78a50
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+# 0xf78a50: rdx = component of handle m+0x114 (vectors +0x104 / +0x110 / +0x11c); 0x9bf480 query result al
+# and its output m+0x1c4; velocity object quaternion (0x35137d0).
+hook air_obj f78ae7
+  pre  o rdx+0x104 0x24
+hook air_q f78bf8
+  pre  regs
+  pre  v rsi+0x1c4 4
+hook air_velq f78d28
+  pre  q rsp+0x50 16
+hook swingcam_airto f785d0
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+# 0xf785d0: the three 0x2ffe460 vectors of the air camera config (0x107d200 of handle m+0x14).
+hook air_cfg f78968
+  pre  a rsp+0x30 12
+  pre  b rsp+0x60 12
+  pre  c rsp+0x70 12
+hook swingcam_aim f77ad0
+  pre  regs
+  pre  m rcx 0x308
+  post m @rcx 0x308
+# 0xf77ad0: component of handle m+0x118 (+0x88 flag); StateValue elapsed times (0x3676890, xmm0) and
+# 0xf50bd0 (xmm0); aim_live fires when handle m+0x120 resolves, aim_isa when it is the aim context class.
+hook aim_comp f77bd0
+  pre  c rdi+0x88 1
+hook aim_sv1 f77bf0
+  pre  regs
+hook aim_f50 f77c06
+  pre  regs
+hook aim_sv2 f781a2
+  pre  regs
+hook aim_live f78296
+  pre  regs
+hook aim_isa f782b2
+  pre  regs
 # Sub-updates, each (m, float dt /*xmm1*/, bool active /*r8b*/, cfg /*r9*/) unless noted.
 # BaseOffset(m, cfg /*rdx*/).
 hook swingcam_base f77810
