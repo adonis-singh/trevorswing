@@ -65,3 +65,14 @@ or the player cancels, control returns to GTA's own locomotion with the velocity
 becomes a GTA run or roll. The two handovers are part of the spec: the entry must match how MSM2 enters
 swing states from its own ground states (there is an original to check against), and the exit follows the
 native-reaction rule (GTA decides what a ped with that velocity does).
+
+## Full traversal set (added 2026-09-30 19:03)
+
+Step 7 is not a small bonus list. After the core (swing, zip, point launch, camera) is verified, port every
+MSM2 traversal ability that makes sense in Los Santos, each to the same standard (located, ported, verified
+against recordings): slingshot (web line launch from the ground, the charged catapult), wall crawl and wall
+run, web wings including wind tunnels' physics where GTA has an analogue (none by default; document the
+decision), air tricks, corner tether (`HeroStateSwingCorner`), loop-de-loop, swing kick and dive, charged
+jump, and the skill-tree upgrades that modify these (swing speed tiers, faster zips, etc.), which are
+tuning-data differences rather than new code and should be selectable. Add each to PENDING.md as its own
+row. Only skip an ability if it depends on something Los Santos cannot provide, and say why in PENDING.md.
