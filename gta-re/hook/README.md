@@ -6,7 +6,8 @@ MinHook (vendored in `harness/hook/third_party/minhook`, used read-only).
 
     make -C gta-re/hook                 # build/gta-re/TrevorSwingRE.asi
     gta-re/session.py start [--menu]    # gta5 lock, install .asi + .ini into ~/Games/GTAV, boot (or landing page only)
-    gta-re/ctl.py <command ...>         # control server 127.0.0.1:27160
+    gta-re/session.py reset             # teleport Trevor back to Legion Square (gta plugin's tp)
+    gta-re/ctl.py <command ...>         # control channel (files in data/gta-re/ctl)
     gta-re/session.py stop              # stop GTA, remove the .asi and .ini, release the lock
 
 ## Loading
@@ -15,11 +16,17 @@ The Enhanced ASI loader (Alexander Blade's `xinput1_4.dll` proxy in the game fol
 loads every `*.asi` in the game folder at startup. `session.py` copies `TrevorSwingRE.asi` and `TrevorSwingRE.ini`
 there only for gta-re sessions and removes them afterwards, so other workstreams' games never load it.
 
-`TrevorSwingRE.ini` (written by `make install`): `repo=<Windows path of the repo>`, `port=27160`.
+`TrevorSwingRE.ini` (written by `make install`): `repo=<Windows path of the repo>`.
 Log: `data/gta-re/hook.log`. Any error (bad spec line, hook failure) calls `fatal`, which logs and ends the game.
 
-At load the DLL only hooks `XInputGetState` in `C:\windows\system32\xinput1_4.dll` (pass-through until `pad on`)
-and starts the control server. Hooks in the game's code are installed later with `load <spec>`: the exe's code
+At load the DLL only hooks `XInputGetState` in `C:\windows\system32\xinput1_4.dll` and starts the control thread.
+Pad injection is on from the start (GTA stops polling a pad index that was not connected at startup); every poll of
+pad 0 is one frame tick (once per game frame in free roam, from RVA 0x6d9844 on the game update thread).
+
+Control channel: GTA closes the process's Winsock sockets after startup, so control goes through files.
+`gta-re/ctl.py` appends `<id> <command>` lines to `data/gta-re/ctl/in.txt`; the DLL polls it every 5 ms and appends
+`<id> <reply>` to `out.txt`. Both files are truncated when the DLL loads. `CTL_TIMEOUT` (s) sets the client timeout;
+quote bracket expressions in zsh. Hooks in the game's code are installed later with `load <spec>`: the exe's code
 sections are encrypted on disk and decrypted at startup (`docs/re-gta/protection.md`).
 
 ## Spec format
@@ -46,4 +53,5 @@ plus:
 | `natives <rva> <hash file> <out file>` | calls `InitNativeTables` at `<rva>` with a fake `rage::scrProgram` holding the hashes (one hex per line); writes `hash handler_rva in_image` lines |
 | `crc <rva> <size>` | FNV-1a 64 of the mapped bytes (detects code that changes after startup) |
 | `peek <expr> <size>` | `ok <address> <hex>`; expression syntax as in specs, without spaces |
+| `watchw <expr> <len> <ms>` / `watchrw ...` | hardware data watchpoint (DR0, len 1/2/4/8) on every thread for `<ms>`; reply `ok addr=<a> threads=<n> hits=<rip>:<count>:t<tid>:<8 bytes after>:<caller1<caller2<caller3<caller4>,...` (RIP is the instruction after the access; callers unwound from the exception context) |
 | `polls` | `XInputGetState` calls per pad index, the polling thread, and the game call sites (return addresses in the image) |

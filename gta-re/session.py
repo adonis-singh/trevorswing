@@ -4,6 +4,7 @@
   gta-re/session.py start [--menu]   take the gta5 lock, install TrevorSwingRE.asi(+.ini) into the game folder,
                                      boot with gta/harness/boot.py (Trevor downtown) or, with --menu, only
                                      gta.sh start (landing page; enough for dumps)
+  gta-re/session.py reset            teleport Trevor back to the boot spot (Legion Square) and snap the camera behind him
   gta-re/session.py stop             gta/harness/gta.sh stop, remove TrevorSwingRE.asi, release the lock
 
 The .asi is only in the game folder during gta-re sessions, so other workstreams' games never load it.
@@ -42,6 +43,18 @@ def start(menu):
     print("TrevorSwingRE:", ctl.send("base", timeout=60))
 
 
+def reset():
+    sys.path.insert(0, str(HARNESS))
+    import boot
+    import gtactl
+    x, y, z, h = boot.LOCATIONS["legion"]
+    print(gtactl.send(f"tp {x} {y} {z} {h}", 60))
+    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+    gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
+    time.sleep(2)
+    print(gtactl.send("state"))
+
+
 def stop():
     subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=True, env=ENV)
     (GTA / "TrevorSwingRE.asi").unlink()
@@ -50,7 +63,4 @@ def stop():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "start":
-        start("--menu" in sys.argv)
-    else:
-        stop()
+    {"start": lambda: start("--menu" in sys.argv), "reset": reset, "stop": stop}[sys.argv[1]]()
