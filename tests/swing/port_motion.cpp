@@ -21,11 +21,18 @@ int main(int argc, char** argv) {
     auto rec = ts::Recording::load(dir);
     auto cases = ts::motion_cases(rec);
     uint64_t before = chk.failed, n0 = chk.checked;
+    uint32_t last_frame = 0;
     for (auto& c : cases) {
       {
         const auto& a = *reinterpret_cast<const msm2::SwingDriver*>(c.drv.data());
         const auto& b = *reinterpret_cast<const msm2::SwingDriver*>(c.drv_post.data());
-        auto tr = [&](const char* n, int x, int y) { cover[std::string(n) + " " + std::to_string(x) + "->" + std::to_string(y)]++; };
+        auto tr = [&](const char* n, int x, int y) {
+          cover[std::string(n) + " " + std::to_string(x) + "->" + std::to_string(y)]++;
+          if (x != y && std::getenv("COVER_FRAMES")) printf("  frame %u: %s %d->%d\n", c.frame, n, x, y);
+        };
+        if (std::getenv("COVER_FRAMES") && c.frame != last_frame + 1)
+          printf("  frame %u: swing start, loop %d, vel.y %g\n", c.frame, a.loop, a.vel.y);
+        last_frame = c.frame;
         tr("mode", a.mode, b.mode);
         tr("facing_mode", (int8_t)a.facing_mode.value, (int8_t)b.facing_mode.value);
         tr("anim_stage", (int8_t)a.anim_stage.value, (int8_t)b.anim_stage.value);

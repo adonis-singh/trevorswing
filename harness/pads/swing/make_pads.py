@@ -6,8 +6,8 @@ Gamepad (Xbox names, see harness/pads/testset/make_pads.py): A jump / swing jump
 y~94 facing +x.
 
 Targets (driver fields of HeroStateSwingLocal, docs/re/swing-physics.md):
-- swing_hang: hold RT with the stick released so the pendulum decays below the anchor (swing animation
-  stages, facing mode 1 -> 0; facing mode 2 needs a pendulum at rest, covered by swing_motion_variants).
+- swing_hang: hold RT with the stick released so the swing reverses at its apex (swing animation stages,
+  facing mode 1 -> 0, swing mode 3; facing mode 2 needs a pendulum at rest, covered by swing_motion_variants).
 - swing_dive: dives from height into a held swing (loop-de-loop +0x674 needs vy < -40 and SwingLoopPerk;
   swing mode 2 over the top), swing jumps back up between dives.
 - swing_walls: street-level swings with the stick hard sideways into the buildings along the street
@@ -33,9 +33,6 @@ class Pad:
     def off_roof(self):  # jump forward off the starting roof; the next input must keep moving forward
         return self.hold(20).hold(8, "A", ly=F).hold(40, ly=F)
 
-    def off_roof_turned(self):  # as the test set pads: turn the camera ~150 degrees, jump off the roof
-        return self.hold(20).hold(60, rx=F).hold(10).hold(8, "A", ly=F).hold(30, ly=F)
-
     def swing(self, n, lx=0, ly=F, rx=0):
         return self.hold(n, rt=255, lx=lx, ly=ly, rx=rx)
 
@@ -52,13 +49,13 @@ class Pad:
 
 
 def swing_hang():
-    p = Pad("Short swings and swing jumps for height, then long swings with the stick released (the pendulum\n"
-            "decays below the anchor), each ended by a swing jump.")
-    p.off_roof_turned()
-    for _ in range(3):
-        p.swing(75).swing_jump().hold(20, ly=F)
-    for _ in range(3):
-        p.swing(30).swing(1200, ly=0).swing(120).swing_jump().hold(40, ly=F)
+    p = Pad("Starts like swing_dive, then alternates a swing with a swing jump for height and a 5 s swing with the\n"
+            "stick released (the swing reverses at its apex: animation stage 1, facing mode 1, swing mode 3), each\n"
+            "ended by a swing jump and a ~90 degree camera turn.")
+    p.off_roof().dive(150).hold(4, "LS", rt=255, ly=F).swing(300)
+    for _ in range(8):
+        p.swing(90).swing_jump().hold(30, ly=F)
+        p.swing(30).swing(300, ly=0).swing_jump().hold(36, ly=F, rx=F)
     p.write("swing_hang")
 
 
@@ -66,7 +63,7 @@ def swing_dive():
     p = Pad("Dives from height into a held swing (loop-de-loop), swing jumps back up between dives. The camera\n"
             "turns ~90 degrees after each cycle so the route circles the start instead of reaching the river.")
     p.off_roof()
-    for _ in range(4):
+    for _ in range(6):
         p.dive(150).hold(4, "LS", rt=255, ly=F).swing(300)
         for _ in range(2):
             p.swing(90).swing_jump().hold(30, ly=F)

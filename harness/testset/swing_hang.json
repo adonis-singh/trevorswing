@@ -5,5 +5,5 @@
   "expect_states": {
     "HeroStateSwing": 2
   },
-  "covers": "Miles: long swings with RT held and the stick released so the swing decays under the anchor (swing animation stages 1 and 2, facing mode 1->0)."
+  "covers": "Miles: swings with RT held and the stick released so the swing reverses at its apex (swing animation stages 1 and 2, facing mode 1->0, swing mode 3), between swing jumps."
 }
