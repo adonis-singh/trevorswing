@@ -170,6 +170,9 @@ and global 0xb247134 are checked. JumpOverLedge and WallRunTopCrest (vf56/vf57 o
 | dev/port-state-fent1 (falls_landings) | 148341, 0 | 591 | 545 | 52 | 44 | 62 / 0 |
 | dev/port-state-sexit1 (swing_jump_chain) | 144191, 0 | 268 | 340 | 652 | 0 | 111 / 116 |
 | dev/port-state-fproc2 (swing_jump_chain) | 173662, 0 | 280 | 168 | 1055 | 0 | 148 / 123 |
+| dev/port-state-phys2 (point_launch) | 176650, 0 | 535 | 496 | 444 | 11 | 0 / 0 |
+
+Total over the 6 sessions from 3 pads: 923679 checks, 0 mismatches.
 
 - state_air_exit (112010 checks) and state_fall_update (11500 + 6551) stay at 0 mismatches on phys1 with
   the new hooks.
@@ -181,7 +184,11 @@ and global 0xb247134 are checked. JumpOverLedge and WallRunTopCrest (vf56/vf57 o
   `+0x371` or type != 0x38), vf62 (`+0x375`, set only by air tricks, or 0x12efda0 with `+0x376`), stick turn
   (`+0x291`: camera 0x1059030, 0x1457950), platform velocity 0x352f6f0, the Fall vertical override
   0xfaa7b0, tracker facing 0xf30380, tracker gravity 0xf2fce0, the Fall vf70 push (processor +0x4d9), and
-  no environment (`[cache+0x2f8]` null).
+  no environment (`[cache+0x2f8]` null). phys2 (point_launch) reaches none of these either. The extra
+  gravity term (`+0x374`) is also never set.
+- Branches that are recorded (5-session count): vf56 first-frame air velocity (`!+0x363`) 149, boost
+  projection 27, boost active 358, boost contact decay 18; vf53 computed 6228, skipped 976; vf41 contact
+  correction 711, contact lift damping in vf60 372, ceiling hit 7; vf60 lift time > 0 in 158 calls.
 
 ## 2026-10-01 00:40 — new test set sessions, air_exit keep-set, dive1
 
