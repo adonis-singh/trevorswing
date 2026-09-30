@@ -1,0 +1,11 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/abilities/abilities_ground.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateSwingCorner": 4,
+    "HeroStateSlingshotPlant": 2,
+    "HeroStateIdleChargeJump": 1
+  },
+  "covers": "Miles on the street: standing charged jumps, slingshots, street swings with swing corners (port-abilities)."
+}
