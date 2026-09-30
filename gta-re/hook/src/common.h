@@ -45,6 +45,7 @@ struct Hook {
     volatile LONG64 window;  // (frame << 16) | calls recorded in that frame
 };
 
+void hooks_init();  // called once from DLL init, before the control channel starts
 int load_spec(const std::string& path);  // installs hooks; returns number of new hooks
 std::vector<Hook*> hooks_snapshot();
 std::vector<Term>* parse_expr(const std::string& text);

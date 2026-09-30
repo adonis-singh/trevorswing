@@ -249,13 +249,12 @@ static void* make_thunk(Hook* h) {
 //   pre|post <label> <expr> <size>  dump <size> bytes at <expr>
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
+void hooks_init() {
+    InitializeCriticalSection(&g_hooks_cs);
+    g_tls = TlsAlloc();
+}
+
 int load_spec(const std::string& path) {
-    static bool inited = false;
-    if (!inited) {
-        InitializeCriticalSection(&g_hooks_cs);
-        g_tls = TlsAlloc();
-        inited = true;
-    }
     std::ifstream f(path);
     if (!f) fatal("cannot open spec %s", path.c_str());
     std::vector<Hook*> fresh;

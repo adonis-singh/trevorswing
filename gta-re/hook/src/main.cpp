@@ -73,6 +73,7 @@ static void init(HMODULE self) {
     log("TrevorSwingRE loaded into pid %lu, image base %p size %llx, preferred base %llx", GetCurrentProcessId(),
         (void*)g_image_base, (unsigned long long)g_image_size, (unsigned long long)nt->OptionalHeader.ImageBase);
     if (MH_Initialize() != MH_OK) fatal("MH_Initialize failed");
+    hooks_init();
     pad_install();
     ctl_start();
 }

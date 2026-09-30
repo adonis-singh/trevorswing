@@ -53,6 +53,8 @@ static std::string handle(const std::string& line) {
         pad_set_live({parse_u16_buttons(b), (uint8_t)lt, (uint8_t)rt, (int16_t)lx, (int16_t)ly, (int16_t)rx, (int16_t)ry});
         return "ok";
     }
+    if ((cmd == "script" || cmd == "wait_script" || cmd == "wait_frames") && !g_frame_from_xinput)
+        return "err no frame source: load a spec with 'frame_source xinput' first";
     if (cmd == "script") {
         std::string path;
         std::getline(ls >> std::ws, path);

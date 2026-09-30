@@ -1,0 +1,6 @@
+# Walk into run (A held), run, stop from run.
+# <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>. Start from gta-re/session.py reset (Legion Square, camera behind).
+60 - 0 0 0 0 0 0
+30 - 0 0 0 32767 0 0
+270 A 0 0 0 32767 0 0
+180 - 0 0 0 0 0 0

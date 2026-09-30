@@ -1,0 +1,15 @@
+# GTA V differential tests: recorded GTA calls (data/recordings/gta/) replayed through port-gta/.
+# Sessions: tests/gta/testset.txt (paths relative to data/recordings/).
+add_library(gtaport STATIC ${CMAKE_SOURCE_DIR}/port-gta/src/input.cpp)
+target_include_directories(gtaport PUBLIC ${CMAKE_SOURCE_DIR}/port-gta/include)
+
+set(GTA_TESTSET ${CMAKE_CURRENT_SOURCE_DIR}/testset.txt)
+
+function(gtatest name)
+  add_executable(${name} ${ARGN})
+  target_link_libraries(${name} PRIVATE gtaport tsrec)
+  add_test(NAME ${name} COMMAND ${name} ${TS_RECORDINGS_DIR} ${GTA_TESTSET})
+endfunction()
+
+gtatest(gta_io_norm gta_io_norm.cpp)
+gtatest(gta_mbr_set gta_mbr_set.cpp)

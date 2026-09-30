@@ -1,0 +1,19 @@
+# Stick magnitude sweep forward from standstill (deadzone 0.33, start threshold 0.35), 90 frames each + 60 idle.
+# <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>. Start from gta-re/session.py reset (Legion Square, camera behind).
+60 - 0 0 0 0 0 0
+90 - 0 0 0 9830 0 0
+60 - 0 0 0 0 0 0
+90 - 0 0 0 13106 0 0
+60 - 0 0 0 0 0 0
+90 - 0 0 0 16383 0 0
+60 - 0 0 0 0 0 0
+90 - 0 0 0 19660 0 0
+60 - 0 0 0 0 0 0
+90 - 0 0 0 22936 0 0
+60 - 0 0 0 0 0 0
+90 - 0 0 0 26213 0 0
+60 - 0 0 0 0 0 0
+90 - 0 0 0 29490 0 0
+60 - 0 0 0 0 0 0
+90 - 0 0 0 32767 0 0
+60 - 0 0 0 0 0 0

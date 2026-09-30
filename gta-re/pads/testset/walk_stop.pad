@@ -1,0 +1,7 @@
+# Walk start, walk, stop; diagonal walk, stop.
+# <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>. Start from gta-re/session.py reset (Legion Square, camera behind).
+60 - 0 0 0 0 0 0
+240 - 0 0 0 32767 0 0
+150 - 0 0 0 0 0 0
+150 - 0 0 23170 23170 0 0
+150 - 0 0 0 0 0 0

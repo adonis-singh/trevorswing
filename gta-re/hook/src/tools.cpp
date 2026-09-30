@@ -88,6 +88,7 @@ static WatchHit g_hits[64];
 static LONG g_nhits;  // guarded by g_watch_cs
 static volatile uint64_t g_watch_addr;
 static volatile LONG g_armed;
+static volatile LONG g_watch_reads;  // read watches must not touch the watched address from the handler
 
 static void unwind_callers(const CONTEXT* c, uint64_t out[4]) {
     CONTEXT ctx = *c;
@@ -121,7 +122,7 @@ static LONG CALLBACK watch_veh(EXCEPTION_POINTERS* ep) {
     }
     if (i < 64) {
         g_hits[i].count++;
-        g_hits[i].value = *(volatile uint64_t*)g_watch_addr;
+        if (!g_watch_reads) g_hits[i].value = *(volatile uint64_t*)g_watch_addr;
     }
     LeaveCriticalSection(&g_watch_cs);
     ep->ContextRecord->Dr6 = 0;
@@ -167,6 +168,7 @@ std::string watch_writes(const std::string& expr, uint32_t len, uint32_t ms, boo
     if (lenbits == 4 || a % len) return "err len must be 1/2/4/8 and the address aligned to it";
     g_nhits = 0;
     g_watch_addr = a;
+    g_watch_reads = reads;
     uint64_t dr7 = 1 | (uint64_t)(reads ? 3 : 1) << 16 | lenbits << 18;
     g_armed = 1;
     int n = set_dr0_all(a, dr7);

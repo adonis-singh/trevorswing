@@ -1,0 +1,21 @@
+# Walking and running turns: move direction steps through 8 camera-relative directions.
+# <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>. Start from gta-re/session.py reset (Legion Square, camera behind).
+60 - 0 0 0 0 0 0
+60 - 0 0 0 32767 0 0
+45 - 0 0 23169 23169 0 0
+45 - 0 0 32767 0 0 0
+45 - 0 0 23169 -23169 0 0
+45 - 0 0 0 -32767 0 0
+45 - 0 0 -23169 -23169 0 0
+45 - 0 0 -32767 0 0 0
+45 - 0 0 -23169 23169 0 0
+45 - 0 0 0 32767 0 0
+45 A 0 0 -23169 23169 0 0
+45 A 0 0 -32767 0 0 0
+45 A 0 0 -23169 -23169 0 0
+45 A 0 0 0 -32767 0 0
+45 A 0 0 23169 -23169 0 0
+45 A 0 0 32767 0 0 0
+45 A 0 0 23169 23169 0 0
+45 A 0 0 0 32767 0 0
+150 - 0 0 0 0 0 0
