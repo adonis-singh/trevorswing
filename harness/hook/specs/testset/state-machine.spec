@@ -1039,6 +1039,7 @@ hook HeroStateFall_UpdateB 12df970
   pre  regs
   pre  proc   rcx 0x4e8
   pre  xform  [[rcx+0x10]] 0x80
+  pre  moverp [rcx+0xf0]+0xf8 8
   post proc   @rcx 0x4e8
 hook HeroStateFall_vf29 12d18a0
   pre  regs
@@ -1860,7 +1861,7 @@ hook fd_abilitylock 33cf2b0
   pre  regs
   post regs
 hook State_TimeInPhase 3673d20
-  callers 12df410-12df966
+  callers 12df410-12df966 12dddb0-12ddf90
   pre  ret    rsp 8
   pre  regs
   post regs
