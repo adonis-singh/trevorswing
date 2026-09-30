@@ -308,3 +308,34 @@ f2fd50	Tracker_F154	tracker +0x154
 3674cd0	TransitionData_InitBase	transition data base ctor (0x23 bytes)
 34d2d20	EntityHandle_Resolve	(u64 handle*) -> entity or null
 34d2ea0	EntityHandle_FromEntity	(u64* out, entity) -> handle, 0 for null
+12d4640	HeroStateFallLocal_BatchUpdateA	void(Component** list, int n, float dt): Motion, vf71, dive flags, 0x12d50a0, camera pitch limits; docs/re/swing-state-machine.md "Fall driver per-frame"
+12d48a0	HeroStateFallLocal_BatchUpdateB	void(Component** list, int n, float dt): HeroStateJumpLocal_Update(drv, dt * drv+0x18)
+12eac20	HeroStateJumpLocal_LoadEntityConfig	vf39: once per entity ([cache+0x50] animation entity), config floats +0x268..+0x2a4, reswing/wingsuit event fields +0x2a8..+0x2e0
+12d39a0	HeroStateFallLocal_FallAction	vf71: dodge button 0x5f911068 in the air -> HeroDodgeManager 0x1088d40(9) and 'HeroStateFallAction' message
+12d50a0	HeroStateFallLocal_DiveMomentum	void(drv, dt): dive timers +0x3a0/+0x3a4, tracker momentum 0xf2d8d0 from HeroSwingConfig +0xf40 curves, dive focus/slotted meters
+12d28d0	HeroStateFall_ProcMatch	bool(proc): +0x450 != 0 && +0x450 == +0x4b4
+12effa0	HeroStateJump_AirTime	float(): global 0xb24710c
+1139b90	HTM_StampA3C	void(tm): tm+0xa3c = frame value 0xc10e708 unless [tm+0x50]+0xe38
+1139bb0	HTM_StampA28	void(tm): tm+0xa28 = frame value 0xc10e708 unless [tm+0x50]+0xe38
+3678de0	StateDriver_TimeSinceMessage	float(drv): +0x108 == -1 ? 1e6 : (float)(gameTime - +0x108)
+105b370	CameraPitchLimits_Init	void(block 0x38): 8 x 1e30, 4 x -1.0, 0, 0xffffffff
+3256630	EntityConfig_Begin	ctx*(ctx*, Actor*, entity*, float, float)
+3256e90	EntityConfig_Float	float(ctx*, hash)
+3256da0	EntityConfig_FindReswing	config*(ctx*, hash)
+3256dd0	EntityConfig_FindWingsuit	config*(Actor*, entity*, hash)
+3257000	EntityConfig_Range	float(Actor*, entity*, hash)
+f26a90	HeroComponent_ClearFalling	void(component 0xb1f2ed0)
+f26ad0	HeroComponent_SetFalling	void(component 0xb1f2ed0)
+350d190	HeroMoverManager_LiftFeet	void(mgr, const Vec3* v, bool, float 2.0, bool, bool)
+2b15fe0	Anim_JointMatrix	Mat4*(transformObj, Mat4* out, hash)
+f2d8d0	HeroTraversalTracker_FallMomentum	void(tracker, float a, float b, float c)
+1088d40	HeroDodgeManager_Start	void(mgr, int type, int, const Vec3* dir, bool)
+1089220	HeroDodgeManager_Continue	void(mgr)
+1056720	HeroButtonCache_Pressed	bool(cache, hash, float window, int, bool)
+1056b90	HeroButtonCache_Consume	void(cache, hash, float, bool)
+348aad0	Input_Axis	float(input, hash, float deadzone)
+1058fd0	HeroCameraManager_Basis3	vf15: Mat4 rows 0..2 into a packed 3x3
+3678bf0	StateDriver_SendMessageA	void(drv, msg*)
+33cf2b0	HeroAbilityLock_IsLocked	vf14: bool(lock, id)
+3533c10	Platform_TransformPoint	Vec3*(platform, Vec3* out, const Vec3* p)
+29ba760	Driver_ActorPosition	const Vec3*(drv): [actor]+0x30 (static default without a transform)

@@ -348,3 +348,100 @@ state > 1.2 dt). TransitionSwing itself then needs the trigger held 0.05 s (or p
 an attach point and the rising gate. Before 0.2 s in state (and not diving) the whole block 10..19d is
 skipped: a SwingJump cannot reswing during its first 0.2 s. After a failed TransitionSwing, SwingJump
 (type 0x11) also tries TransitionPointLaunch and 0x111f910 at the end.
+
+## Fall driver per-frame
+
+The per-frame code of the airborne drivers. Port `port/state/fall_update.cpp` (`JumpLocalMotion`,
+`JumpLocalLoadEntityConfig`, `JumpLocalUpdate`) and `port/state/fall_frame.cpp` (`FallFrameA`,
+`FallAction`, `FallDiveMomentum`), header `port/include/msm2/state_fall.h`, test `state_fall_update`.
+`d` is the driver, `cache` = `d+0x128` (HeroPointerCache), `tm` = `d+0x110`, `actor` = `d+0x10`,
+`trk` = `[cache+0x250]`. All six HeroStateJumpLocal children share vf39 +0x138 (0x12eac20), vf41 +0x148
+(0x12eb300), vf42 +0x150 (0x12ec610); +0x168 is 0x12ed170 except Fall (0x12d3750, dive input).
+
+Batches. HeroStateFallLocal batch A 0x12d4640 and batch B 0x12d48a0 take `(list, n, dt)` and run an
+instance when `!(d+0x25 & 2) && (d+0x25 & 1)`, with `dtd = dt * d+0x18`. Batch B's body is
+`HeroStateJumpLocal_Update(d, dtd)`.
+
+Batch A body, in order:
+1. `HeroStateJumpLocal_Motion(d, dtd)`.
+2. `d->vf71(dtd)` (+0x238; Fall 0x12d39a0, below).
+3. `p = 0x119f3f0(d)` (processor). If `d+0x3a8` (dive entered): `p+0x4d6 = 1`.
+4. If `[cache+0x50]`: entity `E` (0x28d2480 + 0x28b6720, as in CheckTransitions); if `E` and `E.id !=
+   d+0x35c`: `d+0x360 = 0` (vf39 reloads the entity config).
+5. If `0x12d28d0(p)` (`p+0x450 != 0 && p+0x450 == p+0x4b4`) and `d+0x3b4`: `d+0x360 = 0`, `d+0x3b4 = 0`.
+6. `0x12d50a0(d, dtd)` (below).
+7. If `!(0.0001 > d+0x3a0) && !d+0x3b9`: camera pitch limits `0x10616d0([cache+0x108], &blk, 1)` with the
+   0x38-byte block from 0x105b370 (8 x 1e30, 4 x -1.0, 0, 0xffffffff) then `+0x08 = -35, +0x0c = -30,
+   +0x18..+0x24 = {-35, -30, 0.1, 1.5}`; `d+0x3b9 = 1`.
+8. `v = p->vf(+0xe0)` (0x12dce10). If `d+0x3a8`, or `TimeInState(d) > 1.0 && v > 1.0` (TimeInState is only
+   called without the dive): if `!d+0x3b5`, `[cache+0x108]+0x1261 = 1` (HeroCameraManager).
+
+Fall vf71 0x12d39a0 (fall action): `mode = 0xf2fcd0(trk)`; `ok = mode in {2, 4, 5}`. Return if
+`[cache+0x60]->vf14(0x50)` (HeroAbilityLock 0x33cf2b0, always called) or `!ok` or processor `+0x4d9`. If
+`[cache+0x168]+0x1d30` (HeroDodgeManager count): `0x1089220(mgr)`, return. Return unless
+`0x1056720([cache+0x68], 0x5f911068, 0.2, 0, 0)`; then `0x1056b90(bc, 0x5f911068, 0.0, 0)`.
+`x = 0x348aad0([[cache+0xa0]+0x50], 0x4453c00, 0.1)`, `y = ... 0x73420c96 ...`. Camera basis
+`[cache+0x108]->vf15` (0x1058fd0, packed 3x3) is read twice: `a = Norm(r0.x, 0, r0.z)`, `b = Norm(r1.x, 0,
+r1.z)` (0x38a3d0). `dir = |x| >= 0.2 ? x*a + y*b (per component, x*a first) : 0`.
+`0x1088d40(dodgeMgr, 9, 0, &dir, 1)`; message 'HeroStateFallAction' with field 0xdb8be1ed = dir (12 bytes)
+sent by `0x3678bf0(d, &msg)`.
+
+0x12d50a0 (dive momentum), `dt`:
+1. `cfg = GetHeroSwingConfig([cache+0x80])`; `dive = d+0x3a8`; `mode = 0xf2fcd0(trk)`.
+2. Dive: `d+0x3a0 = dt + d+0x3a0`, `d+0x3a4 = dt + d+0x3a4`, `t = d+0x3a0`. Otherwise `d+0x3a0 = 0`;
+   `d+0x3a4 = mode in {2, 4} ? dt + d+0x3a4 : 0`; `t` = air time 0xb24710c (0x12effa0).
+3. Curve `c` = `cfg+0xf68` when diving, else `cfg+0xf40`: `timeLo +0, timeHi +4, speedLo +8, speedHi +0xc,
+   a0 +0x10, a1 +0x14, b0 +0x18, b1 +0x1c`.
+4. `W(x, lo, hi)`: if `|hi - lo| > 0.0001`: `min(max((x - lo)/(hi - lo), 0), 1)`; else `!(x >= lo) ? 0 :
+   (lo < x ? 1 : 0.5)`. `ws = vy > 0 ? 0 : W(|vy|, speedLo, speedHi)`; `wt = W(t, timeLo, timeHi)`.
+5. `b = (b1 - b0)*ws + b0`; `a = (((a1 - a0)*ws + a0)*wt)*dt`; `0xf2d8d0(trk, a, b, 1.0)`.
+6. `tc = GetHeroTraversalConfig([cache+0x80])`. If `!(tc+0x1f78 >= d+0x3a0)`: if `tc+0x1f7c > 0.0001` and
+   `[cache+0x188]`: `0x10f1ed0(mgr, tc+0x1f7c*dt, 10, "Dive")`; if `[cache+0x180]`:
+   `0x10ece70(mgr, -(dt*tc+0x1f80), 10, "Dive")`.
+
+HeroStateJumpLocal_Motion 0x12f0380, `dt`:
+1. `p = 0x119f3f0(d)`; `d+0x361 = !d+0x362 && !(0x3673d20(d, 0) >= p+0x3cc)` (time in phase).
+2. vf39 (below).
+3. Air time `g 0xb24710c = dt + g`; `d+0x284 = d+0x284 - dt`; `vf41(dt)`.
+4. Component 0xb1f2ed0 (0x29bd860 on actor+0x80, or 0x29bea20 on actor+0x58): `0xf26ad0(comp)` if
+   `gravity(+0x24c) > 0 && !((dt*3.0)*gravity + vy >= 0)`, else `0xf26a90(comp)`.
+5. `lift = mover+0x70 - mover+0x78` (`[cache+0xf8]`, after vf41); `y = ([actor]+0x30).y` (0x29ba760).
+   Joints `A = 0x2b15fe0(X, &m, 0x6c8e2082) * X`, `B = ... 0x96811de1 ...` (0x31151c0; `X` = `[actor]`,
+   null when `X+0x5f`). `low = min(A.r3.y - y, B.r3.y - y)`. `v = 0`; if `low > lift`: `v.y =
+   min(low - lift, 0.33) * min(max((mover+0x448 - 2.2)*1.25, 0), 1)` (1.25 is 0x3fa00001).
+   `0x350d190([cache+0xf0], &v, 1, 2.0, 1, 0)`.
+6. `d->vf(+0x168)(dt)`. If `trk`: `d+0x291 = 0xf310d0(trk, 0)`.
+7. `early = !(TimeInState(d) >= 0.2)`, `keep = tm+0x7c4 & 1`. If `tm+0x7c0` bit 28: return if
+   `0xf308e0(trk) > 0.2`, or no entity `E`, or `!(r >= 0)` with `r = 0x3257000(actor, E, 0xc9305508)`, or
+   `max(r - E+0x400*E+0x3f4, 0) / max(E+0x404, 0.001) >= 0.2`. Otherwise return if `!early`.
+8. `tm+0xa3c = frame value 0xc10e708` and, if `!keep`, `tm+0xa28 = frame value`; both skipped while
+   `[tm+0x50]+0xe38` (0x1139b90, 0x1139bb0).
+
+vf39 0x12eac20 (entity config, once per entity): return if `d+0x360` or no `[cache+0x50]`. `E` = entity,
+`fl = 0x28cb8c0([cache+0x50], 0)` (called before the null check); return if no `E`. `d+0x360 = 1`,
+`d+0x35c = E.id`. `ctx = 0x3256630(&ctx, actor, E, 0.0, 1e30)`; `0x3256e90(&ctx, hash)` in order:
+0x4ca735f3 -> +0x268 (`ok = v >= 0`; else `E+0x400 * 0.5`), 0x3bff28c9 -> +0x270, 0xa47f1d9e -> +0x294,
+0xbdcdbce5 -> +0x298, 0x71677b99 -> +0x29c (`v >= 0 ? min(v, +0x298) : +0x298`), 0xae16face -> +0x2a0,
+0x85074850 -> +0x278, 0x9bae7439 -> +0x2d8, 0xbbdfd32d -> +0x274, 0x6d366ecc -> +0x2a4. Then `+0x2d8 = 0 >
++0x2d8 && !fl && ok ? +0x268 * 0.9 : 1e30`. Zero +0x2b4..+0x2d6, +0x2dc, +0x2e0. `r = 0x3256da0(&ctx,
+0xf1342eac)`: if `r`, a HeroReswingEvent is loaded from it and `+0x2b4 + 4i = ev+0x144 + 0x10i` (i < 8),
+`+0x2d4..+0x2d6 = ev+0x1b8..+0x1ba`, `+0x2e0 = 0.05 > r+8`. `+0x2dc = E.id`. `w = 0x3256dd0(actor, E,
+0x793a8e68)`: `+0x2a8 = w+8`, `+0x2ac = ev+0x138`, `+0x2b0 = ev+0x14c` (JumpToWingsuitEvent), else
+`+0x2a8 = -1`, `+0x2ac = +0x2b0 = 0`.
+
+HeroStateJumpLocal_Update 0x12f08d0, `dt`:
+1. `vf42(dt)`. `q = 0x3534300(0x35139d0(mover))`; `Rotate(v, q)` (0x31297d0) for +0x144, +0x174, +0x150,
+   +0x15c, +0x180, +0x18c, +0x198, +0x1a4, +0x1b0 in that order; `+0x168` and `+0x1c0 =
+   0x3533c10(platform, &out, &p)`.
+2. Send the update message when `0x3678de0(d) > 0.1` (`d+0x108 == -1 ? 1e6 : (float)(now - d+0x108)`), or
+   when TimeInState is 0 or NaN.
+3. Message ([d+0xf0] type; header 0x3536d00, 0x3678d40), transform rows 2 and 3 of `[actor]` (0xa019980
+   when null): 0x5bf7469f = +0x24c; 0x3797ecbe = +0x258; 0x0c627092 = `vy > 0.0001 && g > 0.0001 ?
+   ((vy/g)*vy)*0.5 + r3.y : r3.y`; 0x3cb31d7d = `WrapPi(Atan2(r2.x, r2.z) + aim+0x17c)`; 0x3ecc7218 =
+   `WrapPi(aim+0x180 - Atan2(r2.y, h))` with `m = max(|x|, |z|)`, `h = 0 < m ? sqrt((z*s)^2 + (x*s)^2)*m :
+   0`, `s = 1/m`, products `x*s` in that operand order; 0x71e819a6 = +0x390 (4 bytes); 0xf3a88cc7 = +0x394
+   (1 byte). `aim` = `[cache+0x118]` (AimAngleGeneratorLocal, vf11 +0x17c then vf10 +0x180). Sent by
+   `0x3678e20(d, &msg)`.
+
+Landing vf28 (+0xe0, 0x12d3d70) is not called on this path; the batch's `+0xe0` call is the processor's
+vf28 0x12dce10.
