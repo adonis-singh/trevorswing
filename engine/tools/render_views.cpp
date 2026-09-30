@@ -1,20 +1,31 @@
-// Renders the imported world from a list of cameras to PNGs.
-// Usage: tse_render_views <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> [name...]
-// cameras.txt lines: name ex ey ez tx ty tz vfov width height hour weather   ('#' comments)
-// Several lines may share a camera with different hour/weather; names must be unique.
+// Renders the imported world from a list of cameras to PNGs, once per time of day and weather.
+// Usage: tse_render_views <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> <HHMM_WEATHER,...> [name...]
+// cameras.txt lines: name ex ey ez tx ty tz vfov width height [reference]   ('#' comments)
+// Output: <out_dir>/<name>/<HHMM>_<WEATHER>.png, the layout of data/gta/oracle_shots.
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <set>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "tse/renderer.h"
 
 int main(int argc, char** argv) {
-    if (argc < 5) tse::fatal("usage: tse_render_views <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> [name...]");
+    if (argc < 6) tse::fatal("usage: tse_render_views <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> <HHMM_WEATHER,...> [name...]");
+    std::vector<std::pair<std::string, tse::Conditions>> conds;
+    std::stringstream cs(argv[5]);
+    for (std::string tok; std::getline(cs, tok, ',');) {
+        if (tok.size() < 6 || tok[4] != '_') tse::fatal("bad condition " + tok + " (want HHMM_WEATHER)");
+        tse::Conditions c;
+        c.hour = std::stoi(tok.substr(0, 2)) + std::stoi(tok.substr(2, 2)) / 60.0f;
+        c.weather = tok.substr(5);
+        conds.push_back({tok, c});
+    }
     tse::Cache cache(argv[1]);
-    std::set<std::string> only(argv + 5, argv + argc);
+    std::set<std::string> only(argv + 6, argv + argc);
     tse::Renderer r(cache, tse::readIplGroups(argv[2]));
     std::ifstream in(argv[3]);
     if (!in) tse::fatal(std::string("cannot read ") + argv[3]);
@@ -24,19 +35,21 @@ int main(int argc, char** argv) {
         std::istringstream ss(line);
         std::string name;
         tse::Camera c;
-        tse::Conditions cond;
-        ss >> name >> c.eye.x >> c.eye.y >> c.eye.z >> c.target.x >> c.target.y >> c.target.z >> c.vfovDeg >> c.width >> c.height >> cond.hour >>
-            cond.weather;
+        ss >> name >> c.eye.x >> c.eye.y >> c.eye.z >> c.target.x >> c.target.y >> c.target.z >> c.vfovDeg >> c.width >> c.height;
         if (!ss) tse::fatal("bad camera line: " + line);
         if (!only.empty() && !only.count(name)) continue;
-        auto t0 = std::chrono::steady_clock::now();
-        std::string out = std::string(argv[4]) + "/" + name + ".png";
-        tse::RenderStats s = r.render(c, cond, out);
-        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        std::printf("%s: %u entities, %u draws (%u decal/alpha), %u tris, ev %.2f lum %.3f, gpu resident %.2f GiB, uploaded %.2f GiB, evictions %u/%u, %.0f ms -> %s\n",
-                    name.c_str(), s.entities, s.draws, s.decalDraws, s.triangles, s.exposureEv, s.sceneLuminance, s.gpuResidentBytes / 1073741824.0,
-                    s.uploadedBytes / 1073741824.0, s.drawableEvictions, s.textureEvictions, ms, out.c_str());
-        std::fflush(stdout);
+        std::filesystem::create_directories(std::string(argv[4]) + "/" + name);
+        for (const auto& [tag, cond] : conds) {
+            auto t0 = std::chrono::steady_clock::now();
+            std::string out = std::string(argv[4]) + "/" + name + "/" + tag + ".png";
+            tse::RenderStats s = r.render(c, cond, out);
+            double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            std::printf("%s %s: %u entities, %u draws (%u decal/alpha), %u tris, ev %.2f lum %.3f, gpu resident %.2f GiB, uploaded %.2f GiB, "
+                        "evictions %u/%u, %.0f ms\n",
+                        name.c_str(), tag.c_str(), s.entities, s.draws, s.decalDraws, s.triangles, s.exposureEv, s.sceneLuminance,
+                        s.gpuResidentBytes / 1073741824.0, s.uploadedBytes / 1073741824.0, s.drawableEvictions, s.textureEvictions, ms);
+            std::fflush(stdout);
+        }
     }
     return 0;
 }
