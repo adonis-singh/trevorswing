@@ -326,3 +326,15 @@
 - record_testset: a session missing its state minimums no longer aborts the run; it is left out of
   tests/testset.txt and reported in summary.json problems.sessions_failed.
 - 22:58 loop started the full run: 18 sessions, union 555 hooks, 147 of them with `callers`.
+
+## 2026-09-30 23:45 — Fall handover sessions recorded
+
+- In the running set (testset.new, union 22:58): fall_rt100/130/170 all repeat the opening exactly (RT
+  frame p/v: y 88.38 vy -8.15; y 80.82 vy -22.51; y 59.28 vy -42.49; vx 4.14 vz -2.38 in all three).
+- fall_rt170: Fall -> HeroStateSwing 8 frames after RT (attached, y 53.3, vy -35.6), wall run 6 frames later
+  (the drop runs along a building), then jump -> swing. This is the free-fall-into-swing case.
+- fall_rt100 / fall_rt130: no swing: HeroStateAirDive 23 frames after RT in both (RT held, stick forward),
+  Fall again ~30 frames later, then a wall run on the building. Also MSM2 behaviour for the host to match.
+- Side-by-side: `data/sidebyside/fall_rt170-selfcheck.mp4` (frames 3174-3534, 360 frames): MSM2 video left,
+  exported game track right (|dp| 0 mm, as it must be for a self-check); `data/sidebyside/fall_rt170_game.csv`
+  is the track in the SIDEBYSIDE.md format for the gta workstream.
