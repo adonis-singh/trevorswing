@@ -141,3 +141,40 @@
   commits were built from HEAD and were not affected). I restored HEAD plus the uncommitted air-motion
   section (vf41 0x12eb300 hooks) from that helper's edit, and checked it against the merged spec of
   `dev/port-state-fdrv1` (recorded at 22:58): every hook line matches.
+
+## 2026-09-30 23:40 — air motion vf41 0x12eb300 (port-state-phys)
+
+HeroStateJumpLocal vf41 (gravity, vy +0x25c, air control, displacement message) and the driver virtuals it
+calls are ported: `port/state/air_motion.cpp` (`AirMotion`), `port/include/msm2/state_air_motion.h`, test
+`state_air_motion` (`tests/state/air_motion_test.cpp`), formulas in docs/re/swing-state-machine.md "Air
+motion vf41 0x12eb300", names in re/names.tsv. Ported: vf41 0x12eb300, vf49 0x12ed340, Fall vf49 0x12d36b0,
+vf40 0x12eb0e0, vf24 0x12e9c30, vf22 0x12e9b10, vf46 0x12ed210, vf52 0x12ed4c0, vf53 0x12ed550, Fall vf54
+0x12d3710, vf56 0x12ed990, Fall vf56 0x12d3330, Fall vf70 0x12d3550, vf57 0x12ee4e0, vf58 0x12ee9f0, vf48
+0x12ed250, vf60 0x12eea60, Fall vf60 0x12d34a0, vf61 0x12eee70, Fall vf55 0x12d3730, vf62 0x12ef300,
+0x12efda0, and mover vf16 0x350f0e0 / vf17 0x350f180 inline.
+
+The test replays every recorded vf41 call. Each ported driver function must be entered in the recorded
+order; its entry and exit driver bytes and its result are checked, then the recorded driver is taken over.
+Engine calls answer from the recording with their arguments checked. Final driver, HeroCameraManager +0x15c
+and global 0xb247134 are checked. JumpOverLedge and WallRunTopCrest (vf56/vf57 overrides 0x12f3ab0,
+0x12f4030) are skipped and counted.
+
+| Session (pad) | Checks, mismatches | Fall | Jump | SwingJump | JumpDismount | skipped OverLedge / TopCrest |
+|---|---|---|---|---|---|---|
+| dev/port-state-phys1 (falls_landings) | 141032, 0 | 527 | 590 | 17 | 44 | 74 / 62 |
+| dev/port-state-fdrv1 (falls_landings) | 139803, 0 | 504 | 495 | 120 | 44 | 118 / 54 |
+| dev/port-state-fent1 (falls_landings) | 148341, 0 | 591 | 545 | 52 | 44 | 62 / 0 |
+| dev/port-state-sexit1 (swing_jump_chain) | 144191, 0 | 268 | 340 | 652 | 0 | 111 / 116 |
+| dev/port-state-fproc2 (swing_jump_chain) | 173662, 0 | 280 | 168 | 1055 | 0 | 148 / 123 |
+
+- state_air_exit (112010 checks) and state_fall_update (11500 + 6551) stay at 0 mismatches on phys1 with
+  the new hooks.
+- One fix during the run: vf58 is `!vf46 || +0x198 nonzero` (first reading had `vf46 &&`).
+- Hooks: section "Air motion vf41 0x12eb300" of `state-machine.spec` (vf41 pre dumps, every ported vfunc
+  with driver dumps, engine callees filtered to the ported functions' return ranges). The test set
+  sessions in tests/testset.txt predate these hooks; ctest needs them re-recorded.
+- Not recorded in any session: the root-motion branch (`+0x274 >= 0`), vf56 start phase (`+0x361` with
+  `+0x371` or type != 0x38), vf62 (`+0x375`, set only by air tricks, or 0x12efda0 with `+0x376`), stick turn
+  (`+0x291`: camera 0x1059030, 0x1457950), platform velocity 0x352f6f0, the Fall vertical override
+  0xfaa7b0, tracker facing 0xf30380, tracker gravity 0xf2fce0, the Fall vf70 push (processor +0x4d9), and
+  no environment (`[cache+0x2f8]` null).
