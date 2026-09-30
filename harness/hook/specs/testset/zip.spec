@@ -120,22 +120,6 @@ hook stick_world_dir 144e060
   post dir   @rcx 12
   post mag   @r8 4
   post ang   @r9 4
-# Collision result lookup (handle*) -> result (first hit record: +0x8 id, +0x18 position).
-hook zip_cq_result 2beea10
-  pre  ret    rsp 8
-  post hit    [rax] 0x40
-# Collision sweep / ray issue (mgr, u32* handle, params, from* r9, to* [rsp+0x28], radius [rsp+0x30]).
-hook zip_cq_sweep 2c00900
-  pre  ret    rsp 8
-  pre  from   r9 12
-  pre  to     [rsp+0x28] 12
-  pre  rad    rsp+0x30 4
-  post h      rax 4
-hook zip_cq_ray 2c006d0
-  pre  ret    rsp 8
-  pre  from   r9 12
-  pre  to     [rsp+0x28] 12
-  post h      rax 4
 hook zip_fallback 114e8b0
   pre  regs
   pre  tgt    rcx+0x80 0x280
