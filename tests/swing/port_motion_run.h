@@ -215,8 +215,10 @@ struct ReplayMotionWorld : msm2::SwingMotionWorld {
 // Expected outputs: c.drv_post, c.phys (actor xform, camera hint, trk+0x76c), c.f110_post, c.has_msg,
 // c.proc_post, c.msgf; the pitch message follows from c.drv / c.drv_post +0x72f.
 // impacts: when given, the ContactDamp impact messages the port must post ({value, +0x138}).
+// query_errors: world query replay errors the original had on the same case (the port's world answers from
+// the same replay functions, so both see the same results).
 inline void run_port_case(const ts::MotionCase& c, ts::Checker& chk, ts::FieldStats& st,
-                          const std::vector<std::array<float, 2>>* impacts = nullptr) {
+                          const std::vector<std::array<float, 2>>* impacts = nullptr, int query_errors = 0) {
   ts::load_motion(c);
   auto& w = ts::physics_world();
   auto& mw = ts::motion_world();
@@ -227,7 +229,7 @@ inline void run_port_case(const ts::MotionCase& c, ts::Checker& chk, ts::FieldSt
 
   auto& q = ts::query_replay();
   auto& mr = ts::motion_replay();
-  chk.eq_u32((uint32_t)(q.errors + q.leftover()), 0, "world query count", c.frame);
+  chk.eq_u32((uint32_t)(q.errors + q.leftover()), (uint32_t)query_errors, "world query count", c.frame);
   chk.eq_u32((uint32_t)(mr.errors + mr.leftover()), 0, "stubbed call count", c.frame);
   chk.eq_u32(world.collisions.consumed(), 1, "collision results read", c.frame);
   if (impacts) {

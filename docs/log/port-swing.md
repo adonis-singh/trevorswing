@@ -15,8 +15,9 @@
   the UpdateMotion hooks: `swing_motion` has 0 cases there until the harness re-record swaps in.
 - `swing_motion_variants`: original (oracle) vs port on recorded cases with mutated pre states (facing modes
   1-4, hanging bit, animation stages 0-2, swing modes 1-3, loop-de-loop, stick turn, mover contact against
-  the velocity for the impact message); covers the branches the recordings miss except the facing-mode-2
-  rest condition (needs a pendulum at rest) and the collider stuck timer.
+  the velocity for the impact message, hero at rest under the attach points for the facing-mode-2
+  transition); only the collider stuck timer and facing mode 1 on frames without a recorded face request
+  remain uncovered.
 - Coverage: `swing_motion` prints a branch table. Not reached yet: swing mode 2, loop-de-loop (+0x674),
   facing modes 2/3, animation stage 2, impact, stick turn (+0x72c). Pads for them:
   `harness/pads/swing/make_pads.py` (hang, dive, walls); recordings queued via `record_dev.sh`
@@ -128,3 +129,9 @@
   posts an impact on every usable case and the port matches value and +0x138. Totals with it, 0 mismatches:
   miles1 5445276, miles2 5033120, miles3 3603913, peter1 6711289, peter2 3673824, hang1 7316030, dive1
   4059906, dive2 2301383, walls1 4472019 (42.6M).
+- World queries in variants are answered from the recorded queue for both the original and the port (the
+  port's world calls the same replay functions); the port's replay error count must equal the original's.
+  New variant "at rest" (vel, prev vel, tangent vel 0; both attach points 20 m above the hero; facing mode 0
+  for 10 s): facing mode -> 2 on 5648 cases. Totals, 0 mismatches: miles1 5937727, miles2 5764442, miles3
+  4046481, peter1 7170758, peter2 3924073, hang1 9126193, dive1 4402622, dive2 2591532, walls1 4864085
+  (47.8M).

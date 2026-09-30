@@ -1,13 +1,16 @@
 // swing_motion_variants: UpdateMotion branches the recordings do not reach. Each recorded case is run with
 // mutated pre states (facing mode, swing animation stage, swing mode, loop-de-loop flags, stick turn, the
 // HeroCharacter "hanging" bits) through the original 0x133b2b0 (oracle), and the port is compared bit for
-// bit with the original's outputs. A variant whose original run needs a service result the recording does
-// not have (call or query count differs from the recording) is not compared and is counted as unusable.
+// bit with the original's outputs. World queries are answered from the recorded queue in call order for both
+// (a mutated path can ask more or fewer); a variant whose original run makes a different sequence of
+// UpdateMotion's own stubbed calls is not compared and is counted as unusable.
 #include <cstddef>
+#include <cstdlib>
 #include <cstdio>
 #include <map>
 #include <string>
 
+#include "common.h"
 #include "port_motion_run.h"
 
 namespace {
@@ -23,6 +26,19 @@ void wall_contact(ts::MotionCase& m) {
   mv.contact = 1;
   mv.contact_normal = {-n.x, -n.y, -n.z};
   d.impact_sent = 0;
+}
+
+// Hero at rest 20 m below both attach points, facing mode 0 for 10 s: the facing mode 2 transition.
+void at_rest(ts::MotionCase& m) {
+  auto& d = drv(m);
+  const msm2::Vec3 P = {d.actor_xf.r[3].x, d.actor_xf.r[3].y, d.actor_xf.r[3].z};
+  const msm2::Vec3 l = msm2::Swing_LocalAttach(d, {P.x, P.y + 20.0f, P.z});
+  d.attach_a = d.attach_b = l;
+  d.attach_b_prev = {P.x, P.y + 20.0f, P.z};
+  reinterpret_cast<msm2::SwingProcessor*>(m.proc.data())->attach_local = l;
+  d.vel = d.prev_vel = d.tan_vel = {0.0f, 0.0f, 0.0f};
+  d.facing_mode.value = 0;
+  d.facing_mode.time = (float)m.phys.now - 10.0f;
 }
 
 struct Variant {
@@ -47,6 +63,7 @@ constexpr Variant kVariants[] = {
     {"loop", [](ts::MotionCase& m) { auto& d = drv(m); d.loop = 1; d.loop_done = 0; }},
     {"loop done", [](ts::MotionCase& m) { auto& d = drv(m); d.loop = 1; d.loop_done = 1; }},
     {"wall contact", wall_contact},
+    {"at rest", at_rest},
     {"stick turn", [](ts::MotionCase& m) { auto& d = drv(m); d.stick_turn = 1; }},
 };
 
@@ -69,7 +86,10 @@ int main(int argc, char** argv) {
         auto r = ts::run_original_motion(m);
         const auto impacts = ts::original_impacts();
         auto& mr = ts::motion_replay();
-        if (r.query_errors || r.call_errors || mr.posted != 1) {
+        if (getenv("VARIANT_DEBUG") && std::string(v.name) == getenv("VARIANT_DEBUG"))
+          std::printf("%s frame %llu: query errors %d, call errors %d, posted %d\n", v.name,
+                      (unsigned long long)m.frame, r.query_errors, r.call_errors, mr.posted);
+        if (r.call_errors || mr.posted != 1) {
           used[v.name].second++;
           continue;
         }
@@ -82,8 +102,10 @@ int main(int argc, char** argv) {
         m.has_msg = true;
         m.msgf.assign(mr.msg + 0x10, mr.msg + 0x10 + m.msgf.size());
         chk.eq_bytes({r.xform.data(), 64}, m.phys.actorxf, "original actor xform", m.frame);
-        swingtest::run_port_case(m, chk, st, &impacts);
+        swingtest::run_port_case(m, chk, st, &impacts, r.query_errors);
         if (!impacts.empty()) used[std::string(v.name) + " (impact)"].first++;
+        if (drv(m).facing_mode.value != 2 && m.drv_post[offsetof(msm2::SwingDriver, facing_mode)] == 2)
+          used[std::string(v.name) + " (facing -> 2)"].first++;
       }
     }
     std::printf("%s: %zu UpdateMotion calls, %llu checks, %llu mismatches\n", dir.c_str(), cases.size(),
