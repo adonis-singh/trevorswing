@@ -47,7 +47,7 @@ def main() -> None:
     frames(3)
     pr0 = parse(send("padread"))
     print("padread off", pr0)
-    assert int(pr["buttons"], 16) == 0x1100 and abs(float(pr["ly"]) + 1) < 0.01
+    assert int(pr["buttons"], 16) == 0x1100 and abs(float(pr["lx"]) - 0.5) < 0.001 and abs(float(pr["ly"]) + 1) < 0.001
     assert int(pr0["buttons"], 16) == 0 and float(pr0["lx"]) == 0
 
     # port/attach VolumeDatabase over the host's volumes: same count as brute force, storage order

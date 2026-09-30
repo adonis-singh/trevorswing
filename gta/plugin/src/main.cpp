@@ -735,7 +735,10 @@ void handle(long id, const std::vector<std::string>& a) {
         std::vector<const msm2::attach::SwingVolume*> out(0x600);
         float qc[3] = {q.x, q.y, q.z};
         int cnt = db.query(qc, f(a, 4), out.data(), 0x600);
-        bool ordered = std::is_sorted(out.begin(), out.begin() + cnt);
+        bool ordered = std::is_sorted(out.begin(), out.begin() + cnt, [](const auto* x, const auto* y) {
+            return g_host.world().storageIndex(reinterpret_cast<const tsvol::Record*>(x)) <
+                   g_host.world().storageIndex(reinterpret_cast<const tsvol::Record*>(y));
+        });
         reply(id, "ok", fmt("query=%d brute=%zu ordered=%d", cnt, g_host.world().spheresBrute(q, f(a, 4)), ordered));
     } else if (c == "hostray" || c == "gather") {
         // hostray x1 y1 z1 x2 y2 z2 | gather x y z r (GTA coordinates): the host World's queries

@@ -1,5 +1,7 @@
 #include "input.h"
 
+#include <cmath>
+
 #include "natives.h"
 
 namespace msm2host {
@@ -20,7 +22,15 @@ constexpr ButtonAction kButtons[] = {
     {Pad::Start, 199}, {Pad::Back, 217},
 };
 
-float axis(int group, int action) { return PAD::GET_DISABLED_CONTROL_NORMAL(group, action); }
+// GTA reports axes as (|raw| - 0.25) / 0.75 with a 0.25 dead zone (measured, gta/harness/padsweep.py); this
+// undoes it so the port gets raw device values. Raw values inside the dead zone read as 0.
+constexpr float kGtaDeadZone = 0.25f;
+
+float axis(int group, int action) {
+    float v = PAD::GET_DISABLED_CONTROL_NORMAL(group, action);
+    if (v == 0.0f) return 0.0f;
+    return std::copysign(kGtaDeadZone + (1.0f - kGtaDeadZone) * std::fabs(v), v);
+}
 
 }  // namespace
 
