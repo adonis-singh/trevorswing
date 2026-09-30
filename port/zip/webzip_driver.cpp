@@ -134,7 +134,7 @@ bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w)
   td.jumpGravity = r.fall_gravity;
   if (d.full_dir) {
     td.f20 = r.ttp;
-    td.f30 = Ramp(NegElev(d.dir), -__builtin_bit_cast(float, 0x3fc90fdbu), __builtin_bit_cast(float, 0x3fc90fdbu));
+    td.f30 = Ramp(NegElev(d.dir), -FloatFromBits(0x3fc90fdbu), FloatFromBits(0x3fc90fdbu));
   }
   if (!w.SwingJump(r.vel, td, flags)) return false;
   const float h = d.ratio * 0.5f;
@@ -145,25 +145,21 @@ bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w)
 
 ExitResult SlingExitVelocity(const WebZipDrv& d, const Vec3& p) {
   const float dz = d.target.z - p.z, dx = d.target.x - p.x;
-  const float m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
-  const float inv = 1.0f / m;
-  const float zs = inv * dz, xs = inv * dx;
-  float hd = float(sqrt_ss(sf(zs * zs + xs * xs))) * m;
-  hd = 0.0f < m ? hd : 0.0f;
+  const float hd = float(LenXZ_MaxZX(dx, dz));
   const float along = (d.dir.y * d.vin.y + d.dir.x * d.vin.x) + d.vin.z * d.dir.z;
   const float S = fmax_sse(fmax_sse(fmin_sse(20.0f - along, 2.0f), 0.0f) + along, 14.0f);
   const float H = (d.target.y - p.y) + 5.0f;
-  const float k = fmin_sse(fmax_sse((hd - 1.0f) * __builtin_bit_cast(float, 0x3e124925u), 0.0f), 1.0f);
+  const float k = fmin_sse(fmax_sse((hd - 1.0f) * FloatFromBits(0x3e124925u), 0.0f), 1.0f);
   const float T = fmin_sse(((5.0f - k * 5.0f) + hd + 3.0f) / S, 0.75f);
   const float it = 1.0f / T;
   ExitResult r{};
   r.vel.y = (H + H) * it;
   r.rise_gravity = r.vel.y * it;
   r.fall_gravity = 24.0f;
-  r.ttp = (1.0f - k) * __builtin_bit_cast(float, 0x3e4cccceu) + 0.1f;
+  r.ttp = (1.0f - k) * FloatFromBits(0x3e4cccceu) + 0.1f;
   const float q = d.dir.z * d.dir.z + d.dir.x * d.dir.x;
-  const bool small = q < __builtin_bit_cast(float, 0x26901d7du);
-  const float f = S / float(sqrt_ss(sf(q)));
+  const bool small = q < FloatFromBits(0x26901d7du);
+  const float f = S / float(SqrtSS(q));
   r.vel.x = small ? S : f * d.dir.x;
   r.vel.z = small ? 0.0f : f * d.dir.z;
   r.lockout_set = true;
@@ -204,7 +200,7 @@ void EntryEffects(WebZipDrv& d, EffectsWorld& w) {
     d.f313 = 1;
   }
   if (d.f305 && !(d.u2e0 < -1e30f || d.u2e0 > -1e30f)) {
-    d.u2e0 = __builtin_bit_cast(float, 0x3e19999au);
+    d.u2e0 = FloatFromBits(0x3e19999au);
     return;
   }
   d.u2e0 = -1.0f;

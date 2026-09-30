@@ -1,63 +1,38 @@
 // HeroStateWebZip processor motion: vf22 0x1391640, vf23 0x1391670, vf25 0x1391b30; MoverStandard vf16.
 // Operation order follows the disassembly (docs/re/webzip.md section 2.1).
-#include <immintrin.h>
-
 #include "msm2/zip.h"
 
 namespace msm2::zip {
 namespace {
 
-float F(uint32_t b) { return __builtin_bit_cast(float, b); }
-float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
-float neg(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) ^ 0x80000000u); }
-
-const float k1em4 = F(0x38d1b717), k1em15 = F(0x26901d7d), k1em3 = F(0x3a83126f);
+const float k1em4 = FloatFromBits(0x38d1b717), k1em15 = FloatFromBits(0x26901d7d), k1em3 = FloatFromBits(0x3a83126f);
 
 }  // namespace
 
 void SetDuration(WebZipProc& p, const HeroSlingData& s) {
   p.T = s.Duration;
-  if (p.b1b5) p.T = fmin_sse(p.T, F(0x3dcccccd));
+  if (p.b1b5) p.T = fmin_sse(p.T, FloatFromBits(0x3dcccccd));
 }
 
 void SetupMotion(WebZipProc& p, const HeroSlingData& s, const Vec3& hero_pos) {
   if (p.b1b7) p.vin = {0.0f, 0.0f, 0.0f};
-  p.max_rise = F(0x3dcccccd);
-  p.max_drop = F(0xbdcccccd);
+  p.max_rise = FloatFromBits(0x3dcccccd);
+  p.max_drop = FloatFromBits(0xbdcccccd);
   p.rise = 0.0f;
   const float vx = p.vin.x, vz = p.vin.z;
-  const float ax = fabs_bits(vx);
-  float hs;
-  {
-    float m = fmax_sse(fabs_bits(vz), ax);
-    float inv = 1.0f / m;
-    float z = inv * vz, x = vx * inv;
-    float r = sqrt_ss(z * z + x * x) * m;
-    hs = 0.0f < m ? r : 0.0f;
-  }
+  const float hs = float(LenXZ_MaxZX(vx, vz));
   p.floor = fmin_sse(hs * 0.25f, 2.0f);
   Vec3 in;
   if (hs > k1em3) {
-    const float vz2 = p.vin.z;
-    float m = fmax_sse(fmax_sse(fabs_bits(vz2), 0.0f), ax);
-    in.y = 0.0f;
-    if (m > 0.0f) {
-      float inv = 1.0f / m;
-      float x = inv * vx, z = inv * vz2;
-      float k = 1.0f / sqrt_ss(z * z + x * x);
-      in.x = k * x;
-      in.z = k * z;
-    } else {
-      in.x = vx;
-      in.z = vz2;
-    }
+    const XZ n = NormXZ_MaxZ0X(vx, p.vin.z);
+    in = {float(n.x), 0.0f, float(n.z)};
   } else {
     in = p.dir;
   }
   if (p.b1b1 || p.b1b2 || p.b1b7) {
     p.vel.x = p.vin.x;
     p.vel.y = p.vin.y;
-    p.a = neg(hs / p.T);
+    p.a = float(FlipSign(hs / p.T));
     p.floor = 0.0f;
     p.g = 0.0f;
     p.vel.z = p.vin.z;
@@ -67,11 +42,7 @@ void SetupMotion(WebZipProc& p, const HeroSlingData& s, const Vec3& hero_pos) {
   float D = fmax_sse(d, 0.0f) * (hs * p.T - 12.0f) + 12.0f;
   if (p.b1b6) {
     float dx = hero_pos.x - p.target.x, dz = hero_pos.z - p.target.z;
-    float m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
-    float inv = 1.0f / m;
-    float z = inv * dz, x = inv * dx;
-    float r = sqrt_ss(z * z + x * x) * m;
-    float t = (0.0f < m ? r : 0.0f) - 1.0f;
+    float t = float(LenXZ_MaxZX(dx, dz)) - 1.0f;
     if (D > t) {
       D = fmax_sse(t, 0.0f);
       p.floor = 0.0f;
@@ -95,7 +66,7 @@ void SetupMotion(WebZipProc& p, const HeroSlingData& s, const Vec3& hero_pos) {
   const float maxRise = p.max_rise;
   float t = 1.0f;
   if (!(vy > 0.0f)) t = Ramp(fabs_bits(vy), fd->InSpeedMin, fd->InSpeedMax);
-  p.max_drop = neg((fd->MaxFallDeltaMax - fd->MaxFallDeltaMin) * t + fd->MaxFallDeltaMin);
+  p.max_drop = float(FlipSign((fd->MaxFallDeltaMax - fd->MaxFallDeltaMin) * t + fd->MaxFallDeltaMin));
   const float maxDrop = p.max_drop;
   if (yDef > maxRise) {
     float q = maxRise - vy * p.T;
@@ -112,18 +83,14 @@ void SetupMotion(WebZipProc& p, const HeroSlingData& s, const Vec3& hero_pos) {
 
 Vec3 Motion(WebZipProc& p, float dt, const GroundClamp* ground, const Vec3& root_motion, const Mat4& hero_xform) {
   const float vx = p.vel.x, vz = p.vel.z, vy = p.vel.y;
-  float m = fmax_sse(fmax_sse(fabs_bits(vz), 0.0f), fabs_bits(vx));
-  float inv = 1.0f / m;
-  float x = inv * vx, z = inv * vz;
   float vyNew = dt * p.g + vy;
-  float r = sqrt_ss(z * z + x * x) * m;
-  float hs = 0.0f < m ? r : 0.0f;
+  float hs = float(LenXZ_MaxZ0X(vx, vz));
   float newHs = fmax_sse(hs + dt * p.a, p.floor);
   float nx = 0.0f, nz = 0.0f;
   if (newHs >= k1em4) {
     float q = vz * vz + vx * vx;
     bool small = q < k1em15;
-    float k = newHs / sqrt_ss(q);
+    float k = newHs / float(SqrtSS(q));
     nx = small ? newHs : vx * k;
     nz = small ? 0.0f : vz * k;
   }

@@ -1,38 +1,19 @@
 // Web-zip targeting: aim direction 0x1148b20 (docs/re/webzip.md section 3).
-#include <immintrin.h>
-
 #include "msm2/zip_target.h"
 
 namespace msm2::zip {
-namespace {
-
-float F(uint32_t b) { return __builtin_bit_cast(float, b); }
-float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
-float neg(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) ^ 0x80000000u); }
-
-}  // namespace
-
 Vec3 Aim(const TargetingCtx& t, const Mat4& cam, const Mat4& hero, const StickQuery& stick, bool f1503f) {
   const Vec3 fwd{cam.r[2].x, cam.r[2].y, cam.r[2].z};
   Mat3 B = BasisFromDirY(Vec3{0.0f, 1.0f, 0.0f}, fwd);
   if (t.f246) {
-    float e = fmin_sse(fmax_sse(NegElev(fwd) * F(0xbf747645), 0.0f), 1.0f);
-    float pitch = F(0xbdd67750) - e * F(0x3f714639);
-    float yaw = Atan2(fwd.x, fwd.z) * F(0x3f7fffff);
+    float e = fmin_sse(fmax_sse(NegElev(fwd) * FloatFromBits(0xbf747645), 0.0f), 1.0f);
+    float pitch = FloatFromBits(0xbdd67750) - e * FloatFromBits(0x3f714639);
+    float yaw = Atan2(fwd.x, fwd.z) * FloatFromBits(0x3f7fffff);
     return FromYawNegPitch(yaw, pitch, 1.0f);
   }
   if (!(stick.mag >= 0.05f) || t.f243 || t.f246) {
-    float x = fwd.x, z = fwd.z;
-    float m = fmax_sse(fmax_sse(fabs_bits(z), 0.0f), fabs_bits(x));
-    if (m > 0.0f) {
-      float inv = 1.0f / m;
-      z = inv * z;
-      x = inv * x;
-      float k = 1.0f / sqrt_ss(z * z + x * x);
-      x = k * x;
-      z = k * z;
-    }
-    return {x, 0.0f, z};
+    const XZ n = NormXZ_MaxZ0X(fwd.x, fwd.z);
+    return {float(n.x), 0.0f, float(n.z)};
   }
   Vec3 sd = stick.dir;
   float ang = stick.ang;
@@ -42,20 +23,20 @@ Vec3 Aim(const TargetingCtx& t, const Mat4& cam, const Mat4& hero, const StickQu
     if (!(d >= 0.0f)) {
       sd = Norm(Vec3{sd.x - n.x * d, sd.y - n.y * d, sd.z - n.z * d});
       float h = (hero.r[2].x * sd.x + hero.r[2].y * sd.y) + hero.r[2].z * sd.z;
-      ang = 0.0f < h ? 0.0f : F(0x40490fdb);
+      ang = 0.0f < h ? 0.0f : FloatFromBits(0x40490fdb);
     }
   }
   if (f1503f) __builtin_trap();
   float sign = 0.0f <= ang ? 1.0f : -1.0f;
-  float deg = fabs_bits(ang) * F(0x42652ee0);
+  float deg = fabs_bits(ang) * FloatFromBits(0x42652ee0);
   float a = 0.0f;
   if (deg >= 6.0f) {
     if (!(deg >= 90.0f))
-      a = crt_powf(Ramp(deg, 6.0f, 90.0f), F(0x3f866666)) * F(0x3fc90fdb);
+      a = crt_powf(Ramp(deg, 6.0f, 90.0f), FloatFromBits(0x3f866666)) * FloatFromBits(0x3fc90fdb);
     else if (!(deg >= 120.0f))
-      a = F(0x3fc90fdb);
+      a = FloatFromBits(0x3fc90fdb);
     else
-      a = (crt_powf(Ramp(deg, 120.0f, 170.0f), F(0x3f4ccccd)) + 1.0f) * F(0x3fc90fdb);
+      a = (crt_powf(Ramp(deg, 120.0f, 170.0f), FloatFromBits(0x3f4ccccd)) + 1.0f) * FloatFromBits(0x3fc90fdb);
   }
   a = a * sign;
   float c = Cos(a);
@@ -75,7 +56,7 @@ void Fan(TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, const Vec3& o, FanWor
   const float len = t.f246 ? 150.0f : 128.0f;
   const Vec3& aim = t.aim;
   t.probe_ray = w.Ray(o, {len * aim.x + o.x, len * aim.y + o.y, len * aim.z + o.z});
-  const Vec3 side = Norm({aim.z, 0.0f, neg(aim.x)});
+  const Vec3 side = Norm({aim.z, 0.0f, float(FlipSign(aim.x))});
   Vec3 cone;
   if (w.ConeTarget(o, aim, len, 35.0f, cone)) t.probe_sweep = w.Sweep(o, cone, 0.5f);
   float pitch[6] = {0.0f, 11.0f, 22.0f, 0.0f, 0.0f, 0.0f};
@@ -98,31 +79,31 @@ void Fan(TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, const Vec3& o, FanWor
       const Vec4& pos = t.hero.r[3];
       e.valid = 1;
       e.target = {100.0f * p.fwd.x + pos.x, 100.0f * p.fwd.y + pos.y, 100.0f * p.fwd.z + pos.z};
-      e.normal = {neg(p.fwd.x), neg(p.fwd.y), neg(p.fwd.z)};
+      e.normal = {float(FlipSign(p.fwd.x)), float(FlipSign(p.fwd.y)), float(FlipSign(p.fwd.z))};
       e.u9c = p.h14acc;
       e.type = 0x12;
       fl.perch_handle = p.perch_handle;
       fl.zip_comp = 1;
       return;
     }
-    float el = NegElev(aim) * F(0x42652ee0);
+    float el = NegElev(aim) * FloatFromBits(0x42652ee0);
     pitch[1] = -11.0f;
     pitch[2] = 11.0f;
     pitch[3] = 5.0f - el;
     pitch[4] = 15.0f - el;
     pitch[5] = 25.0f - el;
     radius[3] = radius[4] = radius[5] = 0.25f;
-    yaw_l = F(0x3e26ce93);
-    yaw_r = F(0xbe26ce93);
+    yaw_l = FloatFromBits(0x3e26ce93);
+    yaw_r = FloatFromBits(0xbe26ce93);
   } else {
     fl.zip_comp = w.HasZipComponent();
     fl.perch_handle = 0;
-    yaw_l = F(0x3e508238);
-    yaw_r = F(0xbe508238);
+    yaw_l = FloatFromBits(0x3e508238);
+    yaw_r = FloatFromBits(0xbe508238);
   }
   const int rows = t.f246 ? 6 : 3;
   for (int r = 0; r < rows; r++) {
-    Vec3 v = Rotate(aim, AxisAngle(side, F(0x3c8efa35) * pitch[r]));
+    Vec3 v = Rotate(aim, AxisAngle(side, FloatFromBits(0x3c8efa35) * pitch[r]));
     Quat ql = AxisAngle({0.0f, 1.0f, 0.0f}, yaw_l);
     Quat qr = AxisAngle({0.0f, 1.0f, 0.0f}, yaw_r);
     const float rad = radius[r];
@@ -132,7 +113,7 @@ void Fan(TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, const Vec3& o, FanWor
       b = Rotate(b, qr);
       Vec3 ta{len * a.x + o.x, len * a.y + o.y, len * a.z + o.z};
       Vec3 tb{len * b.x + o.x, len * b.y + o.y, b.z * len + o.z};
-      if (rad >= F(0x38d1b717)) {
+      if (rad >= FloatFromBits(0x38d1b717)) {
         t.fan[r][c] = w.Sweep(o, ta, rad);
         t.fan[r][c + 1] = w.Sweep(o, tb, rad);
       } else {
@@ -193,7 +174,7 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
   e.valid = 0;
   bool hit = Probe(t, e, q, rng, 36);
   if (!hit) hit = Probe(t, e, q, rng, 37);
-  const float step = fl.fan_mode == 0 ? F(0x413aaaab) : F(0x41155556);
+  const float step = fl.fan_mode == 0 ? FloatFromBits(0x413aaaab) : FloatFromBits(0x41155556);
   bool done = hit && !t.f246;
   Vec3 L = e.left, R = e.right;
   uint32_t idL = e.id_l, idR = e.id_r;
@@ -284,7 +265,7 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
           float d1 = fabs_bits(aL - aR), d0 = fabs_bits(ang - aR);
           bool gt = d1 > d0;
           float x = fabs_bits(d0 - d1);
-          bool closer = !(x >= F(0x38d1b717)) && !(fabs_bits(frow - rowR) >= fabs_bits(rowL - rowR));
+          bool closer = !(x >= FloatFromBits(0x38d1b717)) && !(fabs_bits(frow - rowR) >= fabs_bits(rowL - rowR));
           if (!gt && !closer) continue;
         }
         haveL = 1;
@@ -299,7 +280,7 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
           float d1 = fabs_bits(aR - aL), d0 = fabs_bits(ang - aL);
           bool gt = d1 > d0;
           float x = fabs_bits(d0 - d1);
-          bool closer = !(x >= F(0x38d1b717)) && !(fabs_bits(frow - rowL) >= fabs_bits(rowR - rowL));
+          bool closer = !(x >= FloatFromBits(0x38d1b717)) && !(fabs_bits(frow - rowL) >= fabs_bits(rowR - rowL));
           if (!gt && !closer) continue;
         }
         haveR = 1;
@@ -313,15 +294,8 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
   for (int i = 0; i < 36; i++) q.Result(i);
   const Vec4& pos = t.hero.r[3];
   if (t.f246 && !(haveR && haveL)) {
-    float z = t.aim.z, x = t.aim.x;
-    float m = fmax_sse(fmax_sse(fabs_bits(z), 0.0f), fabs_bits(x));
-    if (m > 0.0f) {
-      float inv = 1.0f / m;
-      float xs = inv * x, zs = inv * z;
-      float k = 1.0f / sqrt_ss(zs * zs + xs * xs);
-      x = k * xs;
-      z = k * zs;
-    }
+    const XZ n = NormXZ_MaxZ0X(t.aim.x, t.aim.z);
+    const float x = float(n.x), z = float(n.z);
     float z20 = z * 20.0f, xm20 = x * -20.0f, x60 = x * 60.0f;
     if (!haveL) {
       L = {(x60 + pos.x) + z20, pos.y - 16.0f, (z * 60.0f + pos.z) + xm20};
@@ -355,7 +329,7 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
   if (!haveL && !haveR) return;
   e.valid = 1;
   e.target = {t.aim.x * 100.0f + pos.x, 100.0f * t.aim.y + pos.y, 100.0f * t.aim.z + pos.z};
-  e.normal = {neg(t.aim.x), neg(t.aim.y), neg(t.aim.z)};
+  e.normal = {float(FlipSign(t.aim.x)), float(FlipSign(t.aim.y)), float(FlipSign(t.aim.z))};
 }
 
 }  // namespace msm2::zip

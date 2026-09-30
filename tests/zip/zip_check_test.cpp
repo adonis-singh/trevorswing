@@ -2,6 +2,8 @@
 // the call, or 0x1396590) and the recorded world calls CheckTransitions and vf+0xc0 make themselves (swim,
 // tracker, momentum reward, zip lockout, swing-jump request), checked argument by argument; then the return
 // value and the driver post-state.
+#include <map>
+
 #include "msm2/state.h"
 #include "zip_common.h"
 
@@ -101,9 +103,13 @@ int main(int argc, char** argv) {
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("zip_momentum")) continue;
     auto setups = rec.calls("zip_setup");
+    std::map<std::string, std::vector<ts::Call>> world;
+    for (auto h : {"fn_112ede0", "fn_f2fcd0", "zip_trk_329f0", "zip_momentum", "zip_lockout", "zip_lockout4",
+                   "TM_TransitionSwingJump", "zip_airtime"})
+      world[h] = rec.calls(h);
     auto own = [&](const char* hook, const ts::Call& c) {
       Calls k;
-      for (auto* x : zt::inner_all(rec, rec.calls(hook), c))
+      for (auto* x : zt::inner_all(rec, world.at(hook), c))
         if (own_call(zt::ret_rva(rec, *x))) k.v.push_back(x);
       return k;
     };

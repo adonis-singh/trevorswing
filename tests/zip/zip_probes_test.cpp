@@ -21,6 +21,15 @@ std::vector<const ts::Call*> from_probes(const ts::Recording& rec, const std::ve
   return out;
 }
 
+// swing_volume dumps only `post ret rax 1`; its address is the returned volume.
+bool returned_nonnull(const ts::Call& c) {
+  for (auto& dd : c.hook->dumps)
+    if (dd.label == "ret" && dd.phase == 1)
+      for (auto& d : c.post->dumps)
+        if (d.id == dd.id) return d.addr != 0;
+  __builtin_trap();
+}
+
 struct Replay : ProbeWorld {
   const ts::Recording& rec;
   std::vector<const ts::Call*> results, sweeps;
@@ -62,7 +71,7 @@ struct Replay : ProbeWorld {
   bool VolumeHeight(const Vec3&, float& h) override {
     if (!vol) fail("no volume call inside the probes");
     vol_read = true;
-    if (!vol->post_regs().rax) return false;
+    if (!returned_nonnull(*vol)) return false;
     if (!volh) fail("no volume height call inside the probes");
     h = volh->post_regs().xmm_f(0);
     return true;
@@ -78,11 +87,11 @@ int main(int argc, char** argv) {
   uint64_t n = 0, nfan = 0, nsteer = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
-    if (!rec.hook_by_name("zip_vol")) continue;
+    if (!rec.hook_by_name("swing_volume")) continue;
     auto results = rec.calls("zip_cq_result");
     auto sweeps = rec.calls("zip_cq_sweep");
     auto cams = rec.calls("cam_matrix");
-    auto vols = rec.calls("zip_vol");
+    auto vols = rec.calls("swing_volume");
     auto volhs = rec.calls("zip_volh");
     for (auto& c : rec.calls("zip_probes")) {
       auto pre = c.pre_dump("drv");

@@ -6,8 +6,6 @@ namespace {
 
 constexpr float kNoHit = 1e30f;  // 0x7149f2ca
 
-float F(uint32_t b) { return __builtin_bit_cast(float, b); }
-float Sqrt(float x) { return float(sqrt_ss(sf(x))); }
 
 Vec3 Pos(const ProbeInputs& in) { return {in.hero.r[3].x, in.hero.r[3].y, in.hero.r[3].z}; }
 
@@ -68,7 +66,7 @@ void FanProbes(WebZipDrv& d, const ProbeInputs& in, ProbeWorld& w) {
       const float inv = 1.0f / m;
       z = z * inv;
       x = x * inv;
-      const float k = 1.0f / Sqrt(x * x + z * z);
+      const float k = 1.0f / float(SqrtSS(x * x + z * z));
       z = z * k;
       x = x * k;
     }
@@ -85,11 +83,7 @@ void FanProbes(WebZipDrv& d, const ProbeInputs& in, ProbeWorld& w) {
       continue;
     }
     const float dz = r->pos.z - pz, dx = r->pos.x - px;
-    const float m = fmax_sse(fabs_bits(dx), fabs_bits(dz));
-    const float inv = 1.0f / m;
-    const float zs = inv * dz, xs = inv * dx;
-    const float len = Sqrt(xs * xs + zs * zs) * m;
-    dist[i] = 0.0f < m ? len : 0.0f;
+    dist[i] = float(LenXZ_MaxXZ(dx, dz));
   }
   d.dir = d.dir0;
   float best = dist[8], add = 4.0f;
@@ -103,9 +97,9 @@ void FanProbes(WebZipDrv& d, const ProbeInputs& in, ProbeWorld& w) {
       }
     }
   }
-  const Quat q0 = AxisAngle(Vec3{0.0f, 1.0f, 0.0f}, F(0x3eb2b8c2));
+  const Quat q0 = AxisAngle(Vec3{0.0f, 1.0f, 0.0f}, FloatFromBits(0x3eb2b8c2));
   Vec3 v = Rotate(d.dir0, q0);
-  const Quat q = AxisAngle(Vec3{0.0f, 1.0f, 0.0f}, F(0xbd1edd1f));
+  const Quat q = AxisAngle(Vec3{0.0f, 1.0f, 0.0f}, FloatFromBits(0xbd1edd1f));
   for (int i = 0; i < 17; ++i) {
     const Vec3 p = Pos(in);
     const Vec3 from{p.x, 1.0f + p.y, p.z};

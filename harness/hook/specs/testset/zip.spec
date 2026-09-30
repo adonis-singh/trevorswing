@@ -257,7 +257,7 @@ hook zip_cam_mode 105cfe0
   post regs
 hook zip_cam_mod1 1060330
   pre  ret    rsp 8
-  post h      [rax] 4
+  post h      rax 4
 hook zip_cam_mod2 105fce0
   pre  ret    rsp 8
-  post h      [rax] 4
+  post h      rax 4
