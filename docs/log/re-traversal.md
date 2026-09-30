@@ -136,3 +136,29 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
 - Pads: `harness/pads/abilities/make_pads.py`. Swing corner needs a wall 4-20 m ahead along the velocity:
   holding B with the stick sideways while swinging along a street hits it on most cycles; the midtown
   rooftop start (a perch) does not work for ground abilities, the street does.
+
+## 2026-09-30 23:55 — port-abilities: swing corner entry, charged launch, dive, web wings, pole swing
+
+- Swing corner entry TransitionSwingCorner 0x111a870 (`swing_corner.cpp`): gates, Roll input, speed and
+  stick tests, targeting path, 5-ray fan (0x2c00950 casts from pos + (0,1,0), rotation 0x3129720 ported
+  locally as `RotateInv`), request via SSM_RequestState 0x3676d30. The Roll queries 0x1056910 / 0x1056430
+  are recorded (hooks `in_down` / `in_held` with `callers 111a870-111affe`): in tsground2 Roll's own slot
+  had flags 0 while the game answered true, because several actions share slots through heap bindings
+  that the input-object dump cannot resolve. Component probe guard no longer requires image base
+  0x140000000 (tsground2 loaded at 0x6fffe2fa0000; the home slot is the same for any 64 KB-aligned base).
+- Charged launch 0x1135770 (`ChargeJumpLaunch`), replayed with the SwingJumpData bytes after the call.
+  Post-request tracker calls of 0x110f620 documented in `charge-jump.md` for port-state.
+- Dive: specs and test request via SSM_RequestState (the WIP used 0x119fac0, which the TM path never calls).
+- Tests, all 0 mismatches:
+
+  | session | swing corner | slingshot | charge jump | dive |
+  |---|---|---|---|---|
+  | dev/port-abilities-tsground2 | (hit-position dump wrong, fixed) | 2796 (3 launches) | 25311 (2 launches) | 15547 (590 fall updates, 1 air dive, 1 OnEnter, 1 exit) |
+  | dev/port-abilities-tsground3 | 9112 (1631 entry calls, 77 with casts, 347 casts, 11 entered; 188 updates, 11 OnEnter, 10 exits) | 2786 (3 launches) | 25411 (2 launches) | 16143 (589 fall updates, 1258 TransitionAirDive) |
+
+  The player-dive branch of 0x12d3750 (diving = 1) has not occurred in any recording yet; session dives1
+  (`harness/pads/abilities/dives.pad`, LS during falls) is queued.
+- Pole swing: not entered in tsground3 (ps_enter 0; 106 state requests over 23 classes, none for
+  0xb238be0) or in any of the 63 readable recordings (`data/scratch/port-abilities/polescan.py`).
+- Web wings: `docs/re/abilities/web-wings.md` documents the integrator 0x143fbe0 (4 sub-steps of dt/4) and
+  each sub-step with its config fields.
