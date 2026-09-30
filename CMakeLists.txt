@@ -15,3 +15,7 @@ add_subdirectory(port)
 if(NOT CMAKE_CROSSCOMPILING)
   add_subdirectory(tests)
 endif()
+# GTA plugin: cmake -S . -B gta/plugin/build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake
+if(WIN32)
+  add_subdirectory(gta/plugin)
+endif()

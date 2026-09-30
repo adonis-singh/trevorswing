@@ -1,0 +1,41 @@
+// GTA implementation of msm2host::World: generated swing volumes (.tsvol, volumes/README.md), vehicle
+// bounding boxes as volumes, GTA shape tests plus analytic ray/box tests against those vehicle boxes.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "traversal.h"
+
+namespace msm2host {
+
+class GtaWorld final : public World {
+public:
+    // Loads a .tsvol file (Windows path). Aborts through std::runtime_error on a malformed file or a
+    // gta_to_msm2 transform that differs from coords.h.
+    void load(const std::string& path);
+    // Rebuilds vehicle volumes for vehicles within `radius` metres (GTA units) of `centerGta`.
+    void beginFrame(Vec3 centerMsm2, float radius, int ignorePed);
+
+    void gather(Vec3 center, float radius, std::vector<Volume>& out) override;
+    bool ray(Vec3 a, Vec3 b, RayHit& hit) override;
+    Mat4 entityTransform(int entity) override;
+
+    size_t staticCount() const { return hdr_ ? hdr_->volume_count : 0; }
+    size_t vehicleCount() const { return vehRecs_.size(); }
+    const std::string& path() const { return path_; }
+
+private:
+    std::string path_;
+    std::vector<char> file_;
+    const tsvol::Header* hdr_ = nullptr;
+    const tsvol::Record* recs_ = nullptr;
+    const uint32_t* cellStart_ = nullptr;
+    const uint32_t* cellItems_ = nullptr;
+    std::vector<uint32_t> stamp_;
+    uint32_t stampNow_ = 0;
+    std::vector<tsvol::Record> vehRecs_;
+    std::vector<int> vehEntities_;
+    int ignorePed_ = 0;
+};
+
+}  // namespace msm2host

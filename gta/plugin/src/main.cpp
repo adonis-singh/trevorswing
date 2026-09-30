@@ -2,6 +2,7 @@
 // shape-test raycasts. Protocol: see gta/README.md.
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,9 @@
 #include <string>
 #include <vector>
 
+#include "msm2host/coords.h"
+#include "msm2host/host.h"
+#include "msm2host/input.h"
 #include "native_table.h"
 #include "natives.h"
 
@@ -109,6 +113,7 @@ Hash g_trevor, g_michael, g_franklin;
 Cam g_cam = 0;
 bool g_hud = true;
 bool g_reload = false;
+msm2host::Host g_host;
 
 Ped player() { return PLAYER::PLAYER_PED_ID(); }
 
@@ -207,11 +212,13 @@ void logTick() {
     V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
     V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
     V3 rot = v3(ENTITY::GET_ENTITY_ROTATION(p, 2));
-    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s\n",
+    const msm2host::Frame& hf = g_host.last();
+    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%s,%.3f,%.3f,%.3f,%u,%d\n",
             MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
-            modeName(g_drive.mode));
+            modeName(g_drive.mode), g_host.active() ? hf.out.state : "gta", hf.pad.rt, hf.pad.lx, hf.pad.ly,
+            hf.pad.buttons, g_host.active() && hf.out.line);
     fflush(g_csv);
 }
 
@@ -414,7 +421,7 @@ void handle(long id, const std::vector<std::string>& a) {
             std::string path = g_dir + "\\" + a[1] + ".csv";
             g_csv = fopen(path.c_str(), "wb");
             if (!g_csv) throw std::runtime_error("cannot open " + path);
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,line\n");
         }
         reply(id, "ok", a[1]);
     } else if (c == "launch") {
@@ -615,6 +622,69 @@ void handle(long id, const std::vector<std::string>& a) {
     } else if (c == "anim_playing") {
         Ped target = a.size() > 3 ? n(a, 3) : p;
         reply(id, "ok", fmt("playing=%d", ENTITY::IS_ENTITY_PLAYING_ANIM(target, a.at(1).c_str(), a.at(2).c_str(), 3)));
+    } else if (c == "swing") {
+        // swing [0|1]: arm/disarm the RT mode switch; replies the host status
+        if (a.size() > 1) g_host.enabled = n(a, 1);
+        reply(id, "ok", g_host.status());
+    } else if (c == "pad") {
+        // pad off | pad [rt=F] [lt=F] [lx=F] [ly=F] [rx=F] [ry=F] [buttons=A,B,...]: injected every frame through
+        // SET_CONTROL_VALUE_NEXT_FRAME until changed
+        using msm2host::Pad;
+        if (a.at(1) == "off") {
+            msm2host::g_inject = {};
+        } else {
+            Pad pad;
+            for (size_t i = 1; i < a.size(); ++i) {
+                std::string k = a[i].substr(0, a[i].find('=')), v = a[i].substr(a[i].find('=') + 1);
+                if (k == "rt") pad.rt = std::stof(v);
+                else if (k == "lt") pad.lt = std::stof(v);
+                else if (k == "lx") pad.lx = std::stof(v);
+                else if (k == "ly") pad.ly = std::stof(v);
+                else if (k == "rx") pad.rx = std::stof(v);
+                else if (k == "ry") pad.ry = std::stof(v);
+                else if (k == "buttons") {
+                    static const std::pair<const char*, uint32_t> names[] = {
+                        {"A", Pad::A}, {"B", Pad::B}, {"X", Pad::X}, {"Y", Pad::Y}, {"LB", Pad::LB}, {"RB", Pad::RB},
+                        {"LS", Pad::LS}, {"RS", Pad::RS}, {"UP", Pad::Up}, {"DOWN", Pad::Down}, {"LEFT", Pad::Left},
+                        {"RIGHT", Pad::Right}, {"START", Pad::Start}, {"BACK", Pad::Back}};
+                    std::istringstream bs(v);
+                    for (std::string b; std::getline(bs, b, ',');) {
+                        auto it = std::find_if(std::begin(names), std::end(names), [&](auto& e) { return b == e.first; });
+                        if (it == std::end(names)) throw std::runtime_error("bad button " + b);
+                        pad.buttons |= it->second;
+                    }
+                } else throw std::runtime_error("bad pad key " + k);
+            }
+            msm2host::g_inject = {true, pad};
+        }
+        reply(id, "ok", "");
+    } else if (c == "padread") {
+        // pad as the host reads it this frame (after injection)
+        msm2host::Pad pad = msm2host::readPad();
+        reply(id, "ok", fmt("rt=%.3f lt=%.3f lx=%.3f ly=%.3f rx=%.3f ry=%.3f buttons=0x%04X", pad.rt, pad.lt, pad.lx,
+                            pad.ly, pad.rx, pad.ry, pad.buttons));
+    } else if (c == "hostray" || c == "gather") {
+        // hostray x1 y1 z1 x2 y2 z2 | gather x y z r (GTA coordinates): the host World's queries
+        using namespace msm2host;
+        Vec3 q = toMsm2({f(a, 1), f(a, 2), f(a, 3)});
+        g_host.world().beginFrame(q, 150.0f, p);
+        if (c == "hostray") {
+            RayHit h;
+            Vec3 e = toMsm2({f(a, 4), f(a, 5), f(a, 6)});
+            if (!g_host.world().ray(q, e, h)) {
+                reply(id, "ok", "hit=0");
+            } else {
+                GVec hp = toGta(h.pos), hn = toGta(h.normal);
+                reply(id, "ok", fmt("hit=1 pos=%.3f,%.3f,%.3f normal=%.3f,%.3f,%.3f dist=%.3f entity=%d vehicle_box=%d", hp.x,
+                                    hp.y, hp.z, hn.x, hn.y, hn.z, h.dist, h.entity, h.vehicleBox));
+            }
+        } else {
+            std::vector<Volume> vols;
+            g_host.world().gather(q, f(a, 4), vols);
+            int veh = 0;
+            for (const Volume& v : vols) veh += v.entity != 0;
+            reply(id, "ok", fmt("static=%d vehicle=%d", static_cast<int>(vols.size()) - veh, veh));
+        }
     } else if (c == "native") {
         reply(id, "ok", callNative(a));
     } else if (c == "reload") {
@@ -686,6 +756,16 @@ extern "C" __declspec(dllexport) void core_init() {
     g_trevor = MISC::GET_HASH_KEY("player_two");
     g_michael = MISC::GET_HASH_KEY("player_zero");
     g_franklin = MISC::GET_HASH_KEY("player_one");
+    try {
+        const char* vols = getenv("TREVORSWING_VOLUMES");
+        if (!vols) throw std::runtime_error("TREVORSWING_VOLUMES not set");
+        std::string volPath = std::string("Z:") + vols;
+        std::replace(volPath.begin(), volPath.end(), '/', '\\');
+        g_host.init(volPath);
+    } catch (const std::exception& e) {
+        reply(0, "evt", std::string("init_error ") + e.what());
+        std::abort();
+    }
     reply(0, "evt", fmt("started frame=%d version=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion()));
 }
 
@@ -697,6 +777,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         else
             ++i;
     }
+    g_host.tick(g_drive.mode == Mode::None);
     driveTick();
     drawTick();
     if (!g_hud) HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
@@ -705,6 +786,7 @@ extern "C" __declspec(dllexport) int core_tick() {
 }
 
 extern "C" __declspec(dllexport) void core_shutdown() {
+    g_host.shutdown();
     if (g_drive.mode != Mode::None) setRagdoll(true);
     if (g_cam) {
         CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);

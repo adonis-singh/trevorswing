@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 import gtactl
+import gtalock
 
 ROOT = Path(__file__).resolve().parents[2]
 GTA = Path.home() / "Games" / "GTAV"
@@ -99,12 +100,9 @@ def switch_to_trevor() -> None:
     run("keyup", "alt")
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--location", default="legion", choices=LOCATIONS)
-    ap.add_argument("--shot", default=str(ROOT / "data/screenshots/gta/boot_freeroam.png"))
-    args = ap.parse_args()
-
+def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots/gta/boot_freeroam.png")) -> float:
+    """Start GTA and bring Trevor to `location` in free roam; returns the boot time in seconds."""
+    gtalock.require()
     install()
     t0 = time.time()
     print(sh("start"), flush=True)
@@ -142,7 +140,7 @@ def main() -> None:
                         "switch to Trevor")
         print(f"{time.time() - t0:6.1f}s switched to Trevor at {st['pos']}", flush=True)
 
-    x, y, z, h = LOCATIONS[args.location]
+    x, y, z, h = LOCATIONS[location]
     print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
     # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
     gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
@@ -154,9 +152,18 @@ def main() -> None:
     boot = time.time() - t0
     (ROOT / "data" / "gta" / "run" / "boot_time").write_text(f"{boot:.1f}\n")
     time.sleep(2)
-    sh("shot", args.shot)
-    print(f"boot to free roam as Trevor in downtown: {boot:.1f}s; screenshot {args.shot}")
+    sh("shot", shot_path)
+    print(f"boot to free roam as Trevor in downtown: {boot:.1f}s; screenshot {shot_path}")
     print(gtactl.send("state"))
+    return boot
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--location", default="legion", choices=LOCATIONS)
+    ap.add_argument("--shot", default=str(ROOT / "data/screenshots/gta/boot_freeroam.png"))
+    args = ap.parse_args()
+    boot(args.location, args.shot)
 
 
 if __name__ == "__main__":

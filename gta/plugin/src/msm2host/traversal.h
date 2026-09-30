@@ -1,0 +1,91 @@
+// Interface between the GTA host adapter (host.cpp) and the traversal that drives the ped while the swing
+// trigger mode is active. Everything here is in MSM2 space (Y up, metres, seconds); host.cpp converts.
+//
+// The ported MSM2 hero states (port/state, port/swing, port/attach, port/zip, port/launch, port/camera) are
+// wrapped behind Traversal. Until they exist, makeStandIn() provides the plugin's own rope integrator
+// (standin.cpp, NOT MSM2 code) so the mode switch, input, world queries and camera can be exercised in game.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "msm2/math.h"
+#include "tsvol.h"
+
+namespace msm2host {
+
+using msm2::Mat4;
+using msm2::Vec3;
+
+// MSM2 pad, as the hook's pad injection names it (harness/msm2.py BUTTONS). Sticks in [-1, 1], +y = up/forward,
+// +x = right; triggers in [0, 1]. MSM2's swing trigger is RT (analog; pressed > 0.12, released < 0.09).
+struct Pad {
+    enum : uint32_t {
+        Up = 0x0001, Down = 0x0002, Left = 0x0004, Right = 0x0008, Start = 0x0010, Back = 0x0020,
+        LS = 0x0040, RS = 0x0080, LB = 0x0100, RB = 0x0200, A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000,
+    };
+    float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
+    uint32_t buttons = 0;
+};
+
+// Hero state handed over at mode entry. `forward` is the ped's facing (unit, horizontal).
+struct Seed {
+    Vec3 pos, vel, forward;
+    Mat4 camera;  // current gameplay camera: rows X, Y (up), Z (forward), translation
+    float cameraFov;
+};
+
+// Per-frame observation of the ped after GTA's own collision resolved last frame's motion.
+struct Observed {
+    Vec3 pos, vel;
+};
+
+struct Output {
+    Vec3 pos, vel;   // pos: where the traversal wants the ped (host sets velocity; GTA collides)
+    Vec3 forward;    // facing, unit
+    Mat4 camera;     // rows X, Y (up), Z (forward), translation
+    float cameraFov;
+    bool grounded;   // traversal reached a ground state: hand back to GTA locomotion
+    bool cancelled;  // player cancelled traversal: hand back to GTA (falls under GTA's own control)
+    bool line;       // a web line is attached; lineAnchor is its world end
+    Vec3 lineAnchor;
+    const char* state;  // name of the active traversal state (logging)
+};
+
+// An attachable volume in MSM2 space: a baked SwingVolumes record (static, from the .tsvol) or one built each
+// frame from a GTA vehicle's model bounding box (dummy traffic has no collision, so volumes and analytic ray
+// tests are the only way to find it).
+struct Volume {
+    const tsvol::Record* rec;
+    int entity;  // 0 for static volumes, else the GTA vehicle handle
+};
+
+struct RayHit {
+    Vec3 pos, normal;
+    float dist;
+    int entity;  // 0 = map geometry
+    bool vehicleBox;  // hit came from the analytic vehicle box test
+};
+
+class World {
+public:
+    virtual ~World() = default;
+    // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
+    virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
+    // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.
+    virtual bool ray(Vec3 a, Vec3 b, RayHit& hit) = 0;
+    // World transform of a vehicle volume's entity this frame (static volumes do not move).
+    virtual Mat4 entityTransform(int entity) = 0;
+};
+
+class Traversal {
+public:
+    virtual ~Traversal() = default;
+    virtual const char* name() const = 0;
+    virtual void enter(const Seed& seed, World& world) = 0;
+    virtual Output step(float dt, const Pad& pad, const Observed& obs, World& world) = 0;
+};
+
+std::unique_ptr<Traversal> makeStandIn();
+
+}  // namespace msm2host

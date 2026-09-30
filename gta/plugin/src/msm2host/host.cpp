@@ -1,0 +1,163 @@
+#include "host.h"
+
+#include <cmath>
+#include <cstdio>
+
+#include "coords.h"
+#include "input.h"
+#include "mxcsr.h"
+#include "natives.h"
+
+namespace msm2host {
+
+namespace {
+
+GVec g(const Vector3& v) { return {v.x, v.y, v.z}; }
+
+Ped player() { return PLAYER::PLAYER_PED_ID(); }
+
+void setRagdoll(Ped p, bool on) {
+    PED::SET_PED_CAN_RAGDOLL(p, on);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, on);
+    PED::SET_PED_RAGDOLL_ON_COLLISION(p, false);
+}
+
+// Gameplay camera as an MSM2-space transform: rows X, Y (up), Z (forward), translation.
+Mat4 gameplayCamera() {
+    GVec rot = g(CAMERA::GET_GAMEPLAY_CAM_ROT(2));
+    float p = rot.x * kDeg, y = rot.z * kDeg;
+    Vec3 f = toMsm2({-std::sin(y) * std::cos(p), std::cos(y) * std::cos(p), std::sin(p)});
+    Vec3 x = normalized(cross({0, 1, 0}, f));
+    Vec3 u = cross(f, x);
+    Vec3 t = toMsm2(g(CAMERA::GET_GAMEPLAY_CAM_COORD()));
+    Mat4 m{};
+    m.r[0] = {x.x, x.y, x.z, 0};
+    m.r[1] = {u.x, u.y, u.z, 0};
+    m.r[2] = {f.x, f.y, f.z, 0};
+    m.r[3] = {t.x, t.y, t.z, 1};
+    return m;
+}
+
+constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
+
+}  // namespace
+
+void Host::init(const std::string& volumesPath) {
+    g_hostMxcsr = _mm_getcsr();
+    world_.load(volumesPath);
+    trav_ = makeStandIn();
+}
+
+void Host::enter() {
+    Ped p = player();
+    Seed s;
+    s.pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(p, true)));
+    s.vel = toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(p)));
+    s.forward = toMsm2(forwardOfHeading(ENTITY::GET_ENTITY_HEADING(p)));
+    s.camera = gameplayCamera();
+    s.cameraFov = CAMERA::GET_GAMEPLAY_CAM_FOV();
+    setRagdoll(p, false);
+    world_.beginFrame(s.pos, 150.0f, p);
+    {
+        GameMxcsr game;
+        trav_->enter(s, world_);
+    }
+    GVec cp = toGta(row(s.camera, 3));
+    GVec cr = g(CAMERA::GET_GAMEPLAY_CAM_ROT(2));
+    cam_ = CAMERA::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", cp.x, cp.y, cp.z, cr.x, cr.y, cr.z, s.cameraFov,
+                                          true, 2);
+    CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
+    active_ = true;
+    ++enters_;
+}
+
+void Host::exit(const char* why) {
+    Ped p = player();
+    setRagdoll(p, true);
+    GVec v = toGta(last_.out.vel);
+    ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
+    GVec camF = toGta(row(last_.out.camera, 2));
+    CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
+    CAMERA::DESTROY_CAM(cam_, false);
+    cam_ = 0;
+    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(headingOf(camF) - ENTITY::GET_ENTITY_HEADING(p));
+    CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0, 1);
+    active_ = false;
+    hold_ = 0;
+    ++exits_;
+    lastExit_ = why;
+}
+
+void Host::tick(bool canEnter) {
+    applyInjection();
+    Ped p = player();
+    Player pl = PLAYER::PLAYER_ID();
+    float dt = MISC::GET_FRAME_TIME();
+    bool onFoot = PED::IS_PED_ON_FOOT(p) && !ENTITY::IS_ENTITY_DEAD(p, false);
+    bool aiming = PLAYER::IS_PLAYER_FREE_AIMING(pl);
+    if (enabled && onFoot && !aiming) {
+        PAD::DISABLE_CONTROL_ACTION(0, kInputAttack, true);
+        for (int a : kMelee) PAD::DISABLE_CONTROL_ACTION(0, a, true);
+    }
+    Pad pad = readPad();
+    last_.pad = pad;
+    last_.dt = dt;
+
+    if (!active_) {
+        bool ready = enabled && canEnter && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
+        hold_ = ready && pad.rt > 0.12f ? hold_ + dt : 0;
+        if (hold_ >= 0.05f) enter();
+        if (!active_) return;
+    }
+    if (!onFoot) {
+        exit("not_on_foot");
+        return;
+    }
+
+    PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
+    Observed obs{toMsm2(g(ENTITY::GET_ENTITY_COORDS(p, true))), toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(p)))};
+    world_.beginFrame(obs.pos, 150.0f, p);
+    Output o;
+    {
+        GameMxcsr game;
+        o = trav_->step(dt, pad, obs, world_);
+    }
+    last_.out = o;
+
+    GVec v = toGta((o.pos - obs.pos) * (1.0f / dt));
+    ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
+    ENTITY::SET_ENTITY_HEADING(p, headingOf(toGta(o.forward)));
+
+    GVec cp = toGta(row(o.camera, 3));
+    GVec cr = camRotation(toGta(row(o.camera, 2)), toGta(row(o.camera, 1)));
+    CAMERA::SET_CAM_COORD(cam_, cp.x, cp.y, cp.z);
+    CAMERA::SET_CAM_ROT(cam_, cr.x, cr.y, cr.z, 2);
+    CAMERA::SET_CAM_FOV(cam_, o.cameraFov);
+
+    if (o.line) {
+        Vector3 hand = PED::GET_PED_BONE_COORDS(p, 57005, 0, 0, 0);  // SKEL_R_Hand
+        GVec a = toGta(o.lineAnchor);
+        GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, a.x, a.y, a.z, 255, 255, 255, 255);
+    }
+    if (o.grounded) exit("grounded");
+    else if (o.cancelled) exit("cancelled");
+}
+
+void Host::shutdown() {
+    if (active_) exit("shutdown");
+}
+
+std::string Host::status() const {
+    char buf[512];
+    const Output& o = last_.out;
+    GVec a = toGta(o.lineAnchor);
+    snprintf(buf, sizeof buf,
+             "enabled=%d active=%d traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
+             "rt=%.3f lx=%.3f ly=%.3f buttons=0x%04X volumes=%zu vehicles=%zu",
+             enabled, active_, trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
+             a.x, a.y, a.z, last_.pad.rt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, world_.staticCount(),
+             world_.vehicleCount());
+    return buf;
+}
+
+}  // namespace msm2host

@@ -1,0 +1,201 @@
+#include "world.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+
+#include "coords.h"
+#include "mxcsr.h"
+#include "natives.h"
+#include "shv.h"
+
+namespace msm2host {
+
+namespace {
+
+GVec g(const Vector3& v) { return {v.x, v.y, v.z}; }
+Vec3 m(const Vector3& v) { return toMsm2(g(v)); }
+
+// Shape-test include flags: 1 map, 2 vehicles, 16 objects (no peds, no foliage).
+constexpr int kRayFlags = 1 | 2 | 16;
+// Shape-test options: ignore glass, see-through and no-collision surfaces.
+constexpr int kRayOptions = 7;
+
+// Segment a->b against an oriented box record; returns the entry parameter t in [0,1] and the face normal.
+bool segmentBox(const tsvol::Record& r, Vec3 a, Vec3 b, float& tOut, Vec3& nOut) {
+    Vec3 c{r.center[0], r.center[1], r.center[2]};
+    float t0 = 0, t1 = 1;
+    Vec3 n{};
+    for (int i = 0; i < 3; ++i) {
+        Vec3 ax{r.transform[i][0], r.transform[i][1], r.transform[i][2]};
+        float o = dot(a - c, ax), d = dot(b - a, ax), h = r.half_extents[i];
+        if (std::fabs(d) < 1e-9f) {
+            if (o < -h || o > h) return false;
+            continue;
+        }
+        float ta = (-h - o) / d, tb = (h - o) / d;
+        Vec3 na = ax * -1.0f;
+        if (ta > tb) {
+            std::swap(ta, tb);
+            na = ax;
+        }
+        if (ta > t0) {
+            t0 = ta;
+            n = na;
+        }
+        t1 = std::fmin(t1, tb);
+        if (t0 > t1) return false;
+    }
+    if (t0 <= 0) return false;  // segment starts inside the box
+    tOut = t0;
+    nOut = n;
+    return true;
+}
+
+}  // namespace
+
+void GtaWorld::load(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("cannot open " + path);
+    fseek(f, 0, SEEK_END);
+    file_.resize(ftell(f));
+    fseek(f, 0, SEEK_SET);
+    size_t got = fread(file_.data(), 1, file_.size(), f);
+    fclose(f);
+    if (got != file_.size() || file_.size() < sizeof(tsvol::Header)) throw std::runtime_error("short read " + path);
+    hdr_ = reinterpret_cast<const tsvol::Header*>(file_.data());
+    if (std::memcmp(hdr_->magic, tsvol::kMagic, 8) != 0 || hdr_->version != 1 ||
+        hdr_->record_size != sizeof(tsvol::Record))
+        throw std::runtime_error("bad tsvol header " + path);
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 4; ++j)
+            if (hdr_->gta_to_msm2[i][j] != (j < 3 ? kR[i][j] : 0.0f))
+                throw std::runtime_error("tsvol gta_to_msm2 differs from coords.h");
+    recs_ = reinterpret_cast<const tsvol::Record*>(file_.data() + hdr_->records_offset);
+    cellStart_ = reinterpret_cast<const uint32_t*>(file_.data() + hdr_->cell_start_offset);
+    cellItems_ = reinterpret_cast<const uint32_t*>(file_.data() + hdr_->cell_items_offset);
+    stamp_.assign(hdr_->volume_count, 0);
+    path_ = path;
+}
+
+void GtaWorld::beginFrame(Vec3 center, float radius, int ignorePed) {
+    ignorePed_ = ignorePed;
+    vehRecs_.clear();
+    vehEntities_.clear();
+    int arr[1024];
+    int cnt = shv::worldGetAllVehicles(arr, 1024);
+    vehRecs_.reserve(cnt);
+    for (int i = 0; i < cnt; ++i) {
+        Entity e = arr[i];
+        Vec3 pos = m(ENTITY::GET_ENTITY_COORDS(e, true));
+        if (length(pos - center) > radius) continue;
+        Vector3 mn, mx;
+        MISC::GET_MODEL_DIMENSIONS(ENTITY::GET_ENTITY_MODEL(e), &mn, &mx);
+        // Entity frame: x right, y forward, z up (GTA). MSM2 local axes: X = right, Y = up, Z = X x Y = back.
+        Vec3 right = m(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(e, 1, 0, 0)) - pos;
+        Vec3 up = m(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(e, 0, 0, 1)) - pos;
+        Vec3 back = cross(right, up);
+        Vec3 lc{(mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f, (mn.z + mx.z) * 0.5f};
+        Vec3 c = pos + right * lc.x + up * lc.z + back * -lc.y;
+        tsvol::Record r{};
+        Vec3 axes[3] = {right, up, back};
+        for (int k = 0; k < 3; ++k) {
+            r.transform[k][0] = axes[k].x;
+            r.transform[k][1] = axes[k].y;
+            r.transform[k][2] = axes[k].z;
+        }
+        r.transform[3][0] = r.center[0] = c.x;
+        r.transform[3][1] = r.center[1] = c.y;
+        r.transform[3][2] = r.center[2] = c.z;
+        r.transform[3][3] = 1;
+        r.half_extents[0] = (mx.x - mn.x) * 0.5f;
+        r.half_extents[1] = (mx.z - mn.z) * 0.5f;
+        r.half_extents[2] = (mx.y - mn.y) * 0.5f;
+        r.radius = std::sqrt(r.half_extents[0] * r.half_extents[0] + r.half_extents[1] * r.half_extents[1] +
+                             r.half_extents[2] * r.half_extents[2]);
+        r.u0 = 1;
+        r.flags = tsvol::kSixFaces;
+        vehRecs_.push_back(r);
+        vehEntities_.push_back(e);
+    }
+}
+
+void GtaWorld::gather(Vec3 center, float radius, std::vector<Volume>& out) {
+    out.clear();
+    if (hdr_) {
+        ++stampNow_;
+        float cell = hdr_->grid_cell;
+        int ix0 = static_cast<int>(std::floor((center.x - radius - hdr_->grid_origin_x) / cell));
+        int ix1 = static_cast<int>(std::floor((center.x + radius - hdr_->grid_origin_x) / cell));
+        int iz0 = static_cast<int>(std::floor((center.z - radius - hdr_->grid_origin_z) / cell));
+        int iz1 = static_cast<int>(std::floor((center.z + radius - hdr_->grid_origin_z) / cell));
+        ix0 = std::max(ix0, 0), iz0 = std::max(iz0, 0);
+        ix1 = std::min(ix1, static_cast<int>(hdr_->grid_nx) - 1), iz1 = std::min(iz1, static_cast<int>(hdr_->grid_nz) - 1);
+        for (int iz = iz0; iz <= iz1; ++iz)
+            for (int ix = ix0; ix <= ix1; ++ix) {
+                uint32_t k = iz * hdr_->grid_nx + ix;
+                for (uint32_t j = cellStart_[k]; j < cellStart_[k + 1]; ++j) {
+                    uint32_t v = cellItems_[j];
+                    if (stamp_[v] == stampNow_) continue;
+                    stamp_[v] = stampNow_;
+                    const tsvol::Record& r = recs_[v];
+                    float dx = r.center[0] - center.x, dz = r.center[2] - center.z;
+                    float rxz = std::sqrt(r.half_extents[0] * r.half_extents[0] + r.half_extents[2] * r.half_extents[2]);
+                    if (std::sqrt(dx * dx + dz * dz) <= radius + rxz) out.push_back({&r, 0});
+                }
+            }
+    }
+    for (size_t i = 0; i < vehRecs_.size(); ++i) {
+        const tsvol::Record& r = vehRecs_[i];
+        float dx = r.center[0] - center.x, dz = r.center[2] - center.z;
+        if (std::sqrt(dx * dx + dz * dz) <= radius + r.radius) out.push_back({&r, vehEntities_[i]});
+    }
+}
+
+bool GtaWorld::ray(Vec3 a, Vec3 b, RayHit& hit) {
+    HostMxcsr host;
+    GVec ga = toGta(a), gb = toGta(b);
+    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(ga.x, ga.y, ga.z, gb.x, gb.y, gb.z, kRayFlags,
+                                                                        ignorePed_, kRayOptions);
+    BOOL any = 0;
+    Vector3 end{}, normal{};
+    Entity ent = 0;
+    int status = SHAPETEST::GET_SHAPE_TEST_RESULT(h, &any, &end, &normal, &ent);
+    if (status != 2) throw std::runtime_error("shape test status " + std::to_string(status));
+    float segLen = length(b - a);
+    float best = 2.0f;
+    if (any) {
+        hit.pos = m(end);
+        hit.normal = m(normal);
+        best = length(hit.pos - a) / segLen;
+        hit.entity = ent && ENTITY::GET_ENTITY_TYPE(ent) != 0 ? ent : 0;
+        hit.vehicleBox = false;
+    }
+    for (size_t i = 0; i < vehRecs_.size(); ++i) {
+        float t;
+        Vec3 n;
+        if (segmentBox(vehRecs_[i], a, b, t, n) && t < best) {
+            best = t;
+            hit.pos = a + (b - a) * t;
+            hit.normal = n;
+            hit.entity = vehEntities_[i];
+            hit.vehicleBox = true;
+        }
+    }
+    if (best > 1.0f) return false;
+    hit.dist = best * segLen;
+    return true;
+}
+
+Mat4 GtaWorld::entityTransform(int entity) {
+    for (size_t i = 0; i < vehEntities_.size(); ++i)
+        if (vehEntities_[i] == entity) {
+            Mat4 x;
+            std::memcpy(&x, vehRecs_[i].transform, sizeof x);
+            return x;
+        }
+    throw std::runtime_error("entity " + std::to_string(entity) + " has no volume this frame");
+}
+
+}  // namespace msm2host

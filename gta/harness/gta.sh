@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # GTA V headless harness primitives. Only this workstream runs GTA (tmux session gta5).
 # Usage: gta.sh start|stop|status|pid|display|socket|shot <out.png>|key <xdotool keys...>|keydown <k>|keyup <k>
+# start requires the gta5 lock: gtalock.py lock <workstream> and GTA_OWNER=<workstream>.
 set -euo pipefail
 
 SESSION=gta5
@@ -26,6 +27,7 @@ gs_socket() {
 
 case "${1:-}" in
   start)
+    python3 "$ROOT/gta/harness/gtalock.py" require
     tmux has-session -t "$SESSION" 2>/dev/null && { echo "session $SESSION already exists" >&2; exit 1; }
     mkdir -p "$ROOT/data/gta/ctl"
     : > "$ROOT/data/gta/ctl/in.txt"
@@ -33,6 +35,7 @@ case "${1:-}" in
     date +%s.%N > "$STATE/start_time"
     tmux new-session -d -s "$SESSION" -x 200 -y 50 \
       "TREVORSWING_CTL='$ROOT/data/gta/ctl' TREVORSWING_CORE='$ROOT/gta/plugin/build/TrevorSwingCore.dll' \
+       TREVORSWING_VOLUMES='$ROOT/data/gta/volumes/gta_swing_volumes_v1.tsvol' \
        $HOME/Games/run-gta5.sh 2>&1 | tee '$STATE/console.log'"
     # The pane runs a pipeline; the gamescope process is the pane shell's child.
     for _ in $(seq 50); do
@@ -63,7 +66,7 @@ case "${1:-}" in
     ;;
   reload)
     # Rebuild the plugin and hot-swap TrevorSwingCore.dll inside the running game.
-    make -s -C "$ROOT/gta/plugin"
+    cmake --build "$ROOT/gta/plugin/build"
     python3 "$ROOT/gta/harness/gtactl.py" reload
     ;;
   pid) gs_pid ;;

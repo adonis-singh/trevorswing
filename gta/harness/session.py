@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""One-shot scripted GTA session: take the gta5 lock, boot to free roam, run a script, collect logs and
+screenshots, stop the game, release the lock.
+
+  session.py --owner OWNER [--name NAME] [--location legion|mazebank] SCRIPT [ARGS...]
+
+SCRIPT is either
+  *.py   run as `python3 SCRIPT ARGS` with cwd gta/harness (so `import gtactl` works) and the environment
+         TS_SESSION_DIR=<session dir>, GTA_OWNER=<owner>; screenshots go to $TS_SESSION_DIR
+         (helper: `gta.sh shot "$TS_SESSION_DIR/x.png"`), or
+  *.txt  one control-channel command per line (`native ...`, `state`, ...), plus `shot NAME` (PNG into the
+         session dir), `sleep SECONDS`, `# comment`; replies are written to commands.log.
+
+Output: data/gta/sessions/<name>-<YYYYmmdd-HHMMSS>/ with session.json (script, exit code, boot time,
+duration), script.log (stdout+stderr), ctl_out.txt (the control-channel replies of this session),
+console.log (Proton/game console), ScriptHookV.log, CSVs written to data/gta/ctl/ during the session,
+boot.png and final.png. Exit code: the script's, or 3 if the lock is held by someone else.
+If OWNER already holds the lock, it is kept afterwards; otherwise it is released.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import boot
+import gtactl
+import gtalock
+
+ROOT = Path(__file__).resolve().parents[2]
+HARNESS = ROOT / "gta" / "harness"
+GTA = Path.home() / "Games" / "GTAV"
+
+
+def run_txt(path: Path, sdir: Path) -> int:
+    with open(sdir / "commands.log", "w") as log:
+        for raw in path.read_text().splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("sleep "):
+                time.sleep(float(line.split()[1]))
+                reply = "slept"
+            elif line.startswith("shot "):
+                out = sdir / (line.split()[1] + ".png")
+                boot.sh("shot", str(out))
+                reply = str(out)
+            else:
+                reply = gtactl.send(line, 120)
+            log.write(f"> {line}\n{reply}\n")
+            log.flush()
+    return 0
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--owner", required=True)
+    ap.add_argument("--name")
+    ap.add_argument("--location", default="legion", choices=boot.LOCATIONS)
+    ap.add_argument("script")
+    ap.add_argument("args", nargs=argparse.REMAINDER)
+    a = ap.parse_args()
+    script = Path(a.script).resolve()
+    name = a.name or script.stem
+    sdir = ROOT / "data" / "gta" / "sessions" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+    sdir.mkdir(parents=True)
+
+    held_before = gtalock.LOCK.is_dir() and gtalock.holder()[0] == a.owner
+    if not held_before and not gtalock.try_lock(a.owner):
+        sys.exit(3)
+    os.environ["GTA_OWNER"] = a.owner
+    t0 = time.time()
+    info = {"script": str(script), "args": a.args, "owner": a.owner, "location": a.location,
+            "start": time.strftime("%Y-%m-%d %H:%M:%S")}
+    rc = 1
+    try:
+        info["boot_s"] = round(boot.boot(a.location, str(sdir / "boot.png")), 1)
+        ctl_start = gtactl.out_size()
+        ts = time.time()
+        if script.suffix == ".txt":
+            rc = run_txt(script, sdir)
+        else:
+            env = dict(os.environ, TS_SESSION_DIR=str(sdir), PYTHONPATH=str(HARNESS))
+            with open(sdir / "script.log", "w") as log:
+                rc = subprocess.run([sys.executable, str(script), *a.args], cwd=HARNESS, env=env, stdout=log,
+                                    stderr=subprocess.STDOUT).returncode
+        info["script_s"] = round(time.time() - ts, 1)
+        boot.sh("shot", str(sdir / "final.png"))
+        with open(gtactl.CTL / "out.txt", "rb") as f:
+            f.seek(ctl_start)
+            (sdir / "ctl_out.txt").write_bytes(f.read())
+        for csv in gtactl.CTL.glob("*.csv"):
+            if csv.stat().st_mtime >= ts:
+                shutil.copy2(csv, sdir / csv.name)
+    finally:
+        subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=False)
+        for src in (ROOT / "data/gta/run/console.log", GTA / "ScriptHookV.log", GTA / "TrevorSwing.error.txt"):
+            if src.exists():
+                shutil.copy2(src, sdir / src.name)
+        if not held_before:
+            gtalock.unlock()
+        info["rc"] = rc
+        info["total_s"] = round(time.time() - t0, 1)
+        (sdir / "session.json").write_text(json.dumps(info, indent=2) + "\n")
+        print(f"session {sdir} rc={rc}")
+    sys.exit(rc)
+
+
+if __name__ == "__main__":
+    main()

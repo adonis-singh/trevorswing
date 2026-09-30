@@ -1,0 +1,53 @@
+// GTA host adapter for the MSM2 traversal (GOAL.md "Mode switch").
+//
+// GTA mode: the ped is GTA's. On foot, not aiming, not ragdolled, holding RT (INPUT_ATTACK) for 0.05 s
+// (MSM2's TransitionSwing hold time) enters traversal mode.
+// Traversal mode: the Traversal is seeded with the ped's position, velocity, facing and the gameplay camera;
+// each frame it gets GTA's frame time, the pad and the ped's position after GTA's collision, and returns a
+// target position (applied as velocity so GTA still resolves collisions), facing and camera (scripted camera).
+// GTA's player controls are disabled and ragdoll is off. When the traversal reports grounded or cancelled,
+// control returns to GTA with the traversal's velocity and the gameplay camera turned to the traversal
+// camera's heading.
+#pragma once
+#include <memory>
+#include <string>
+
+#include "traversal.h"
+#include "world.h"
+
+namespace msm2host {
+
+struct Frame {  // last frame, for status and CSV logging
+    Pad pad;
+    Output out;
+    float dt = 0;
+};
+
+class Host {
+public:
+    void init(const std::string& volumesPath);
+    // canEnter: false while another plugin mode (demo launch/rope/arc) drives the ped.
+    void tick(bool canEnter);
+    void shutdown();
+
+    bool enabled = true;
+    bool active() const { return active_; }
+    const Frame& last() const { return last_; }
+    std::string status() const;
+    GtaWorld& world() { return world_; }
+
+private:
+    void enter();
+    void exit(const char* why);
+
+    GtaWorld world_;
+    std::unique_ptr<Traversal> trav_;
+    bool active_ = false;
+    float hold_ = 0;
+    int cam_ = 0;
+    int enters_ = 0, exits_ = 0;
+    std::string lastExit_ = "none";
+    Frame last_;
+};
+
+}  // namespace msm2host
