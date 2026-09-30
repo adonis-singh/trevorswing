@@ -51,9 +51,10 @@ def table():
 def func_imms(rva):
     import capstone.x86 as x86
     from msm2 import BASE, img
+    import statedump
     import xref
     md = xref._disasm()
-    for b, e in img().chunks(rva):
+    for b, e in statedump.chunks(rva):
         for ins in md.disasm(img().bytes(b, e - b), BASE + b):
             for op in ins.operands:
                 if op.type == x86.X86_OP_IMM and op.size == 4:
