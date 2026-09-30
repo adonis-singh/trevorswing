@@ -506,3 +506,96 @@ hook fn_1120f70 1120f70
 hook fn_1103c90 1103c90
   pre  regs
   post regs
+# Fall entry (tests/state/transition_fall_test.cpp, fall_enter_test.cpp). TransitionFall 0x1103dc0 (TM vf22;
+# regs/vel/data shared with abilities_dive.spec) with its jump config getter 0xf3c610, and the callees of
+# HeroStateJumpLocal OnEnter 0x12e82d0 / HeroStateFallLocal OnEnter 0x12d2db0. Leaf callees 0xfaa0a0,
+# 0xfaac60, 0xf7dea0, 0x115cb90, 0xf81160 are ported inline and checked through the objects they write
+# (camera manager, [cache+0xd0]/[cache+0xd8], the two actor components, globals 0xb247100).
+# Component home slots in [actor+0x80]: ClassInfo 0xb215ce0 -> +0x1ce0, 0xb1f6f00 -> +0x2f00.
+hook TM_TransitionFall 1103dc0
+  pre  regs
+  pre  vel    rdx 12
+  pre  data   r9 0xa0
+  pre  ret    rsp 8
+  pre  tm     rcx 0xbc0
+  pre  mover  [[rcx+0x658]+0xf8] 0x6e0
+  pre  gfd    img+0xb244f1c 4
+  pre  gjd    img+0xb245f0c 4
+  post regs
+  post tm     @rcx 0xbc0
+hook fn_f3c610 f3c610
+  callers 1103dc0-110438a
+  pre  regs
+  post regs
+  post cfg    rax 0x20
+hook HeroStateJumpLocal_OnEnter 12e82d0
+  pre  actor  [rcx+0x10] 0xb0
+  pre  xform  [[rcx+0x10]] 64
+  pre  clock  img+0xc10e6e0 0x30
+  pre  mover  [[rcx+0x128]+0xf8] 0x6e0
+  pre  cam    [[rcx+0x128]+0x108]+0x80 8
+  pre  cam1258 [[rcx+0x128]+0x108]+0x1258 0x10
+  pre  wm744  [[rcx+0x128]+0xd0]+0x744 4
+  pre  d8878  [[rcx+0x128]+0xd8]+0x878 0x10
+  pre  g7100  img+0xb247100 0x10
+  pre  g7134  img+0xb247134 4
+  post cam    [[@rcx+0x128]+0x108]+0x80 8
+  post cam1258 [[@rcx+0x128]+0x108]+0x1258 0x10
+  post wm744  [[@rcx+0x128]+0xd0]+0x744 4
+  post d8878  [[@rcx+0x128]+0xd8]+0x878 0x10
+  post g7100  img+0xb247100 0x10
+hook HeroStateFallLocal_OnEnter 12d2db0
+  pre  actor  [rcx+0x10] 0xb0
+  pre  mover  [[rcx+0x128]+0xf8] 0x6e0
+  pre  cslot  [[rcx+0x10]+0x80]+0x1ce0 0x40
+  pre  comp   [[[rcx+0x10]+0x80]+0x1ce8] 0xe8
+  pre  dslot  [[rcx+0x10]+0x80]+0x2f00 0x40
+  pre  dcomp  [[[rcx+0x10]+0x80]+0x2f08] 0x80
+  post comp   [[[@rcx+0x10]+0x80]+0x1ce8] 0xe8
+  post dcomp  [[[@rcx+0x10]+0x80]+0x2f08] 0x80
+hook fn_fa9d80 fa9d80
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook HeroWeaponManager_vf25 115a910
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook fn_f2fd50 f2fd50
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook HeroCameraManager_vf36 1059a40
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+  post out    @rdx 0x40
+hook fn_1061090 1061090
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook fn_f3d150 f3d150
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook fn_103b120 103b120
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook fn_f26a90 f26a90
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook fn_f33690 f33690
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook fn_f33570 f33570
+  callers 12e82d0-12e8944
+  pre  regs
+  post regs
+hook fn_1136110 1136110
+  callers 12d2db0-12d2f54
+  pre  regs
+  post regs
+  post tm     @rcx 0xbc0
