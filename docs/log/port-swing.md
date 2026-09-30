@@ -10,7 +10,8 @@
   0x133a500, 0x133c7e0, entry blend, action message), `physics.cpp` (Physics 0x1334640), `input.cpp`,
   `facing.cpp`, `arc.cpp`, `contact.cpp`, `steer.cpp`, `floor.cpp`, `common.cpp`. World/engine services are
   behind `SwingWorld`/`SwingMotionWorld` (motion.h); the SwingCollider update runs port-attach's
-  `msm2::attach::collider_update` on `d.collider` (+0x140), only the collision results are a service. End-to-end tests `swing_physics` and `swing_motion` (port vs recording) are at 0
+  `msm2::attach::collider_update` on `d.collider` (+0x140), only the collision results are a service.
+  End-to-end tests `swing_physics` and `swing_motion` (port vs recording) are at 0
   mismatches on every dev session with calls. The test set (`data/recordings/testset`) was recorded before
   the UpdateMotion hooks: `swing_motion` has 0 cases there until the harness re-record swaps in.
 - `swing_motion_variants`: original (oracle) vs port on recorded cases with mutated pre states (facing modes
@@ -18,16 +19,18 @@
   the velocity for the impact message, hero at rest under the attach points for the facing-mode-2
   transition); only the collider stuck timer and facing mode 1 on frames without a recorded face request
   remain uncovered.
-- Coverage: `swing_motion` prints a branch table. Not reached yet: swing mode 2, loop-de-loop (+0x674),
-  facing modes 2/3, animation stage 2, impact, stick turn (+0x72c). Pads for them:
-  `harness/pads/swing/make_pads.py` (hang, dive, walls); recordings queued via `record_dev.sh`
-  (log `data/scratch/rec5.log`, sessions `dev/port-swing-{hang1,dive1,dive2,walls1}`).
+- Coverage: `swing_motion` prints a branch table. Reached in recordings: swing modes 0-3, loop-de-loop and
+  loop completed, facing modes 0/1/4, animation stages 0-2, pull-back, mover contact, entry blend. Pads:
+  `harness/pads/swing/make_pads.py` (hang, dive, walls; test set sessions `harness/testset/swing_*.json`).
 - Run a test: `build/tests/swing/<test> data/recordings tests/testset.txt [session dir]`.
 - Lock: none held by this workstream unless `data/locks/msm2/owner` says `port-swing`. Record only with
   `tests/swing/tools/record_dev.sh` (waits for the lock, backs off if a game it did not start exists,
   stops only a game session created after it took the lock, unlocks only its own lock).
-- Next: run all swing tests on the coverage recordings and the re-recorded test set; add
-  `harness/testset/swing_*.json` for pads that reach new branches.
+- Next: (1) when dev/port-swing-{hang2,dive3,walls2} exist (record_dev.sh queued, log
+  data/scratch/rec9.log), run swing_physics, swing_motion (coverage table), swing_motion_variants on them;
+  hang2 should reach facing mode 2 in the recording. (2) When the harness swaps in the re-recorded test set
+  (18 sessions incl. swing_hang/dive/walls), run swing_physics, swing_motion, swing_motion_variants,
+  swing_motion_oracle, swing_motion_shadow on `tests/testset.txt`; all must be 0 mismatches.
 - Build in your own dir: `cmake -S . -B data/build-swing -G Ninja -DCMAKE_CXX_COMPILER=clang++`.
 
 ## 2026-09-30 19:25 — Lock incident
