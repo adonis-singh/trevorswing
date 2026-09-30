@@ -279,3 +279,13 @@ f310d0	Tracker_AimAssistActive	(tracker, b): +0x770 & 0x18, or 1e-4 < +0x314/+0x
 1395940	WebZipLocal_ForceReturn	driver vf+0xb8: request HeroStateForceReturnWebDodge
 13bfdc0	ForceReturnTD_Init	0x33-byte td ctor
 13bfe50	ForceReturnTD_SetTarget	td+0x23 = target
+1103dc0	HeroTransitionManager_TransitionFall	vf22 (tm, vel, force, FallRequest* or null): gate -0.07 > mover+0x6dc unless forced; builds FallData, requests HeroStateFall
+1134e30	FallRequest_Ctor	0xa0-byte TransitionFall parameter block
+12d2720	FallData_Ctor	0xb0-byte HeroStateFall TransitionData on jump base 0x12dec80
+12dec80	JumpData_Ctor	HeroStateJump TransitionData base: gravity 1e30, minStartY -1e30, +0x92 0x3e, +0x97 0xff
+12df2a0	JumpData_SetFlag2	(data, b): +0x94 bit 2 = !b
+12e82d0	HeroStateJumpLocal_OnEnter	copies TransitionData into the driver, camera/weapon setup
+12d2db0	HeroStateFallLocal_OnEnter	Jump OnEnter, Fall fields, AirCombatMotion copy, dive setup, +0x3a0 enter velocity
+f3c610	Hero_GetJumpConfig	(actor, jump type) -> config row (+0x10 full-speed horizontal speed)
+f2fd50	Tracker_F154	tracker +0x154
+1136110	TM_ClearDiveState	tm+0xa0 = 0, +0x803 bit 2 cleared, +0xae6/+0xaec/+0xaf8/+0xb00 cleared
