@@ -484,3 +484,9 @@ hook m6_end f71e30
 # 0xf7f790 pivot mode 5: 0x3533c10 result for ctrl+0xe18.
 hook pv_e18 f7fcd6
   pre  r rax 12
+# SwingCam X offset 0xf76160, wingsuit without swinging: the glide component (0xb2600d0) fields read by
+# 0x143cac0 (+0x530 / +0x538), 0x143cd00 (+0x560), 0x143cbc0 (+0x770) and 0x143ccf0 (+0x774).
+hook swx_glide f763c8
+  pre  v rax+0x530 12
+  pre  t rax+0x560 4
+  pre  s rax+0x770 8

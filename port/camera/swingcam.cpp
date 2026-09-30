@@ -117,7 +117,26 @@ void SwingCam_XOffset(SwingCam& m, float dt, bool, const HeroSwingCameraConfig& 
     target = 0.0f;
     gain = cfg.XOffsetData.Gain, damp = cfg.XOffsetData.Damp, speed = cfg.XOffsetData.Speed;
   } else {
-    std::abort();  // wingsuit X offset (HeroStateWingsuitGlideLocal queries) not ported
+    const SwingCameraXOffsetData& X = cfg.WingsuitData.XOffsetData;
+    float turn = 0.0f, sp;
+    if (w.has_glide) {
+      turn = w.glide_turn;
+      sp = len_xz(w.glide_vel.x, w.glide_vel.z);
+    } else {
+      sp = len_xz(m.vel.x, m.vel.z);
+    }
+    const float k = Sat((sp - F(0x41200000)) * F(0x3dcccccd));
+    const float f = Ramp(fabs_bits(turn), X.TurnSpeedMin, X.TurnSpeedMax) * X.XOffsetMax;
+    float v = ((0.0f <= turn) ? f : -f) * k;
+    float s = 1.0f;
+    if (w.has_glide && !(w.glide_774 >= F(0x3f19999a)) && (w.glide_state == 1 || w.glide_state == 2)) {
+      const float l = Ramp(w.glide_774, F(0x3e800000), F(0x3f19999a));
+      const float e = w.glide_state == 1 ? F(0xbf266666) : F(0x3f266666);
+      v = (v - e) * l + e;
+      s = F(0x40a00000) - l * F(0x40800000);
+    }
+    target = v + X.XOffsetBase;
+    gain = s * X.Gain, damp = X.Damp / s, speed = s * X.Speed;
   }
   float out = SpringStep(m.x, target, &m.x_vel, gain, damp, speed, dt);
   m.x = sel(m.was_active, out, target);
@@ -464,8 +483,18 @@ void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConf
     return;
   }
   if (!m.swinging) {
-    std::fprintf(stderr, "SwingCam_Roll: wingsuit branch (HeroStateWingsuitGlideLocal 0x143cd00) not ported\n");
-    std::abort();
+    const float f = MoveTowards(m.roll_f2c4, w.has_glide ? w.glide_turn : 0.0f, R.TurnSpeedAccel, dt);
+    m.roll_f2c4 = f;
+    const float t = ramp_eps(fabs_bits(f), R.TurnSpeedMin, R.TurnSpeedMax);
+    m.roll = ((0.0f <= f) ? R.RollMax : -R.RollMax) * t;
+    if (w.has_glide && !(w.glide_774 >= F(0x3f4ccccd)) && (w.glide_state == 1 || w.glide_state == 2)) {
+      const float r = 1.0f - Ramp(w.glide_774, F(0x3e99999a), F(0x3f4ccccd));
+      if (r > t) m.roll = (w.glide_state == 1 ? R.RollMax : -R.RollMax) * r;
+    }
+    m.roll_gain = R.ActiveRollGain;
+    m.roll_damp = R.ActiveRollDamp;
+    m.roll_speed = R.ActiveRollSpeed;
+    return;
   }
   float turn = w.has_swing ? w.swing_turn_rate : 0.0f;
   float f = MoveTowards(m.roll_f2c4, turn, R.TurnSpeedAccel, dt);

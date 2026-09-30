@@ -22,6 +22,12 @@ struct SwingCamWorld {
   // HeroStateSwingLocal component of the hero, when it exists (looked up by 0xf76160 / 0xf75c60).
   bool has_swing = false;
   float swing_turn_rate = 0;  // HeroStateSwingLocal +0x634, deg/s, signed
+  // Wingsuit glide component of the hero (0xb2600d0), read by the X offset 0xf76160 while gliding.
+  bool has_glide = false;
+  Vec3 glide_vel;          // +0x530 (x, z used: 0x143cac0)
+  float glide_turn = 0;    // +0x560 (0x143cd00)
+  float glide_774 = 0;     // +0x774 (0x143ccf0)
+  uint8_t glide_state = 0; // +0x770 (0x143cbc0)
   // HeroCameraManager 0x105e120: the follow camera is the active camera (no override camera).
   bool follow_active = true;
   // Pitch clamp 0xf739a0 against camera pitch-limit volumes, replayed: null when no volume applies.

@@ -309,12 +309,13 @@ struct AirInputs {
 };
 
 struct SwingInputs {
-  enum class State { Inactive, Air, Ok };
+  enum class State { Inactive, Air, Glide, Ok };
 
   const ts::Recording& rec;
   Hook base{rec, "swingcam_base"}, swing{rec, "swingcam_swing"}, st{rec, "swingcam_states"}, vel{rec, "swingcam_vel"};
   Hook h120{rec, "swingcam_h120"}, camq{rec, "swingcam_camq"}, pitch{rec, "swingcam_pitch"};
-  Hook follow{rec, "cam_follow_active"}, pclamp{rec, "swingcam_pclamp"};
+  Hook follow{rec, "cam_follow_active"}, pclamp{rec, "swingcam_pclamp"}, glide{rec, "swx_glide"};
+  bool glide_present = rec.hook_by_name("swx_glide") != nullptr;
   AirInputs air{rec};
   ActorClockInputs clk{rec};
   const ts::Call* base_call = nullptr;
@@ -358,6 +359,14 @@ struct SwingInputs {
     air.fill(w, *b);
     bool act = (top.pre_regs().r8 & 0xff) != 0;
     auto want = load<SwingCam>(top.post_dump("m"));
+    if (want.wingsuit && !want.swinging && !glide_present) return State::Glide;
+    if (const ts::Call* gl = glide.in(rec, top)) {
+      w.has_glide = true;
+      w.glide_vel = load<Vec3>(gl->pre_dump("v"));
+      w.glide_turn = ts::at<float>(gl->pre_dump("t"), 0);
+      w.glide_state = ts::at<uint8_t>(gl->pre_dump("s"), 0);
+      w.glide_774 = ts::at<float>(gl->pre_dump("s"), 4);
+    }
 
     if (has_time) {
       w.clock = ts::at<double>(top.pre_dump("time"), 0);
@@ -601,6 +610,7 @@ struct CtrlInputs {
     }
     auto st = sin.build(*sc.in(rec, c));
     if (st == SwingInputs::State::Air) return "SwingCam airborne without airborne hooks";
+    if (st == SwingInputs::State::Glide) return "SwingCam wingsuit glide without swx_glide";
     g.swing_cfg = st == SwingInputs::State::Ok ? &sin.cfg : &no_cfg;
     g.swing = sin.g;
     g.swing_world = sin.w;

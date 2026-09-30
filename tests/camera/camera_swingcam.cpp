@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <tuple>
 #include <map>
+#include <type_traits>
 #include <memory>
 
 #include "inputs.h"
@@ -38,7 +39,10 @@ int main(int argc, char** argv) {
     auto top = rec.calls("swingcam");
     auto base = rec.calls("swingcam_base");
     auto swing = rec.calls("swingcam_swing");
+    auto glide = camtest::calls_if(rec, "swx_glide");
     camtest::Nested n_base = camtest::nested(rec, base), n_swing = camtest::nested(rec, swing);
+    camtest::Nested n_glide = camtest::nested(rec, glide);
+    const bool glide_present = rec.hook_by_name("swx_glide") != nullptr;
     bool has_time = false;
     for (auto& l : rec.hook_by_name("swingcam")->dumps) has_time |= l.label == "time";
     // Frame context per SwingCam::Update call, keyed by its record span.
@@ -55,6 +59,13 @@ int main(int argc, char** argv) {
       if (const ts::Call* s = n_swing.inside(rec, c)) {
         f->world.has_swing = true;
         f->world.swing_turn_rate = ts::at<float>(s->pre_dump("swing"), 0x634);
+      }
+      if (const ts::Call* g = n_glide.inside(rec, c)) {
+        f->world.has_glide = true;
+        f->world.glide_vel = camtest::load<msm2::Vec3>(g->pre_dump("v"));
+        f->world.glide_turn = ts::at<float>(g->pre_dump("t"), 0);
+        f->world.glide_state = ts::at<uint8_t>(g->pre_dump("s"), 0);
+        f->world.glide_774 = ts::at<float>(g->pre_dump("s"), 4);
       }
       ctxs.emplace_back(camtest::pre_index(rec, c), camtest::post_index(rec, c), std::move(f));
     }
@@ -74,20 +85,37 @@ int main(int argc, char** argv) {
       if (!rec.hook_by_name(hook)) return;
       order.push_back(hook);
       ts::Checker& chk = per.emplace(hook, ts::Checker{hook}).first->second;
+      std::map<std::string, uint64_t> why;
       for (auto& c : rec.calls(hook)) {
         FrameCtx& f = ctx_of(c);
         auto m = camtest::load<SwingCam>(c.pre_dump("m"));
         auto want = camtest::load<SwingCam>(c.post_dump("m"));
         const ts::Regs& r = c.pre_regs();
-        fn(m, c, r.xmm_f(1), (r.r8 & 0xff) != 0, f);
+        if constexpr (std::is_same_v<decltype(fn(m, c, 0.0f, false, f)), std::string>) {
+          if (auto no = fn(m, c, r.xmm_f(1), (r.r8 & 0xff) != 0, f); !no.empty()) {
+            why[no]++;
+            continue;
+          }
+        } else {
+          fn(m, c, r.xmm_f(1), (r.r8 & 0xff) != 0, f);
+        }
         camtest::eq_words(chk, m, want, "m", c.frame);
+      }
+      for (auto& [w, n] : why) {
+        std::printf("  %s: %llu calls not ported (%s), counted as mismatches\n", hook, (unsigned long long)n, w.c_str());
+        chk.checked += n;
+        chk.failed += n;
       }
     };
     run("swingcam_fov", [](SwingCam& m, const ts::Call&, float dt, bool act, FrameCtx& f) {
       SwingCam_Fov(m, dt, act, f.cfg);
     });
-    run("swingcam_x", [](SwingCam& m, const ts::Call&, float dt, bool act, FrameCtx& f) {
+    // Wingsuit without swinging reads the glide component (swx_glide, filled into the frame context).
+    auto glide_missing = [&](const SwingCam& m) { return !m.swinging && m.wingsuit && !glide_present; };
+    run("swingcam_x", [&](SwingCam& m, const ts::Call&, float dt, bool act, FrameCtx& f) -> std::string {
+      if (glide_missing(m)) return "wingsuit glide without swx_glide";
       SwingCam_XOffset(m, dt, act, f.cfg, f.world);
+      return "";
     });
     run("swingcam_y", [](SwingCam& m, const ts::Call&, float dt, bool act, FrameCtx& f) {
       SwingCam_YOffset(m, dt, act, f.cfg);
@@ -104,8 +132,10 @@ int main(int argc, char** argv) {
       bool snap = ts::at<uint8_t>(c.pre_dump("snap"), 0) != 0;
       SwingCam_Pitch(m, dt, act, f.cfg, snap, w);
     });
-    run("swingcam_roll", [](SwingCam& m, const ts::Call&, float dt, bool act, FrameCtx& f) {
+    run("swingcam_roll", [&](SwingCam& m, const ts::Call&, float dt, bool act, FrameCtx& f) -> std::string {
+      if (act && glide_missing(m)) return "wingsuit glide without swx_glide";
       SwingCam_Roll(m, dt, act, f.cfg, f.world);
+      return "";
     });
     // Blend: dt in xmm3, config in r8; compares the module and the result block.
     if (rec.hook_by_name("swingcam_blend")) {
@@ -167,7 +197,7 @@ int main(int argc, char** argv) {
         CamBlock blk{};
         SwingCamUpdateOut out;
         auto st = in.build(c);
-        if (st == camtest::SwingInputs::State::Air) {
+        if (st == camtest::SwingInputs::State::Air || st == camtest::SwingInputs::State::Glide) {
           air++;
           chk.checked++;
           chk.failed++;
