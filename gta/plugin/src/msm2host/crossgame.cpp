@@ -11,6 +11,10 @@ constexpr int kApplyTypeImpulse = 1;  // APPLY_FORCE_TYPE: FORCE 0, IMPULSE 1, E
 constexpr float kMinDv = 1.0f;         // m/s lost to a collision in one frame before it counts
 constexpr int kPendingFrames = 6;      // GTA reports the touch a few frames after the velocity drop
 constexpr int kEpisodeGap = 10;        // frames without touching that end a contact episode
+// GTA stops the ped over two frames (about 8.5 then 5 m/s at 20 m/s) and then the traversal keeps pressing into
+// the vehicle, losing speed every frame. J is the loss of the first two frames, applied once GTA reports the touch
+// (it reports after the first or the second: J clustered at 680 and 1080 kg m/s, sessions cal1/cal2).
+constexpr int kImpactFrames = 2;
 }  // namespace
 
 void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& vehicles) {
@@ -20,12 +24,14 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
     }
     GVec lost{cmdPrev.x - obs.x, cmdPrev.y - obs.y, cmdPrev.z - obs.z};
     bool losing = length(toMsm2(lost)) >= kMinDv;
-    if (losing) {
+    if (losing && lossFrames_ < kImpactFrames) {
         pending_ = {pending_.x + lost.x * kHeroMass, pending_.y + lost.y * kHeroMass, pending_.z + lost.z * kHeroMass};
+        ++lossFrames_;
         pendingAge_ = 0;
     } else if (++pendingAge_ > kPendingFrames) {
         pending_ = {};
         target_ = 0;
+        lossFrames_ = 0;
     }
     if (pending_.x == 0 && pending_.y == 0 && pending_.z == 0) return;
     if (!target_) {
@@ -33,15 +39,14 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
             if (!ENTITY::IS_ENTITY_TOUCHING_ENTITY(ped, v)) continue;
             if (v == episode_) {  // one impulse per impact: resting or sliding against it afterwards adds none
                 pending_ = {};
+                lossFrames_ = 0;
                 return;
             }
             target_ = v;
             break;
         }
     }
-    // GTA stops the ped over about two frames and may report the touch after the first (J clustered at 680 and
-    // 1080 kg m/s for the same flight, sessions cal1/cal2): the impulse waits for the whole loss.
-    if (!target_ || losing) return;
+    if (!target_ || (losing && lossFrames_ < kImpactFrames)) return;
     int v = target_;
     Vector3 pp = ENTITY::GET_ENTITY_COORDS(ped, true);
     Vector3 off = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, pp.x, pp.y, pp.z);
@@ -64,6 +69,7 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
     lastImpulse = pending_;
     pending_ = {};
     target_ = 0;
+    lossFrames_ = 0;
 }
 
 void CrossGame::frame() {

@@ -2,8 +2,8 @@
 //
 // GTA's physics does not pass momentum from the velocity-driven traversal ped to a vehicle it hits (measured:
 // the ped stops, the car stays at rest). So the momentum the ped loses to GTA's collisions,
-// kHeroMass * (velocity set last frame - velocity after collision), summed over the frames of the impact until
-// the loss stops, goes to the vehicle GTA reports touching as a GTA physics impulse at the ped's position (times
+// kHeroMass * (velocity set last frame - velocity after collision), summed over the first two frames of the
+// impact, goes to the vehicle GTA reports touching as a GTA physics impulse at the ped's position (times
 // kImpulseGain), once per contact episode; GTA's vehicle physics does the rest. Peds (GTA ragdolls them itself),
 // attachments, shocking events and the wanted level need no host code.
 #pragma once
@@ -32,6 +32,7 @@ public:
         pendingAge_ = 0;
         episode_ = 0;
         target_ = 0;
+        lossFrames_ = 0;
     }
 
     // Jolt shape: impulse gain * J at the touch, then -back * gain * J `delay` frames later at the same point;
@@ -49,7 +50,8 @@ private:
     GVec counter_{}, counterOffset_{};
     int counterVehicle_ = 0, counterIn_ = -1;
     int episode_ = 0, episodeGap_ = 0;  // vehicle of the current contact episode (already got its impulse)
-    int target_ = 0;                    // vehicle touched during the current loss, gets the impulse when it ends
+    int target_ = 0;                    // vehicle touched during the current impact
+    int lossFrames_ = 0;                // frames of the current impact summed into pending_
 };
 
 }  // namespace msm2host
