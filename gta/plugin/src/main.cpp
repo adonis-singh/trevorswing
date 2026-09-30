@@ -18,6 +18,7 @@
 #include "msm2host/host.h"
 #include "msm2host/input.h"
 #include "msm2host/mxcsr.h"
+#include "msm2host/padscript.h"
 #include "msm2host/selftest.h"
 #include "native_table.h"
 #include "natives.h"
@@ -785,6 +786,21 @@ void handle(long id, const std::vector<std::string>& a) {
             msm2host::g_inject = {true, pad};
         }
         reply(id, "ok", "");
+    } else if (c == "padscript") {
+        // padscript <linux path of an MSM2 .pad>: one row per frame (msm2host/padscript.h); `0 evt padscript_start`
+        // names the frame on which row 0 is read, the reply comes on the frame the last row is read
+        std::string path = "Z:" + a.at(1);
+        std::replace(path.begin(), path.end(), '/', '\\');
+        int frames = msm2host::padScriptLoad(path);
+        g_tasks.push_back({id, [id, frames]() {
+                               bool first = msm2host::g_padScript.next == 0;
+                               bool done = msm2host::padScriptStep(g_host.active(), MISC::GET_FRAME_COUNT());
+                               if (first)
+                                   reply(0, "evt", fmt("padscript_start frame=%d frames=%d qpc_us=%lld",
+                                                       msm2host::g_padScript.startFrame, frames, qpcMicros()));
+                               if (done) reply(id, "ok", fmt("padscript_done frame=%d frames=%d", MISC::GET_FRAME_COUNT(), frames));
+                               return done;
+                           }});
     } else if (c == "swing_enter") {
         // swing_enter [vx vy vz]: enter traversal mode now, optionally with this seed velocity
         float v[3];
