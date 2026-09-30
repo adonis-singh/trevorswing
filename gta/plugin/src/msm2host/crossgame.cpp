@@ -43,6 +43,7 @@ void CrossGame::tick(int ped, GVec cmdPrev, GVec obs, const std::vector<int>& ve
     if (!v || v == episode_) return;  // one impulse per impact: resting or sliding against it afterwards adds none
     GVec j{n.x * approach * kHeroMass, n.y * approach * kHeroMass, n.z * approach * kHeroMass};
     Vector3 off = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, pp.x, pp.y, pp.z);
+    lastOffset = {off.x, off.y, off.z};
     off.x *= lever;
     off.y *= lever;
     off.z *= lever;

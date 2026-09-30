@@ -83,7 +83,7 @@ def rule_run(gain: float, back: float, delay: int, lever: float) -> tuple[list[d
     st = g.parse(g.send("swing"))
     g.send(f"delete {veh}")
     return tr, {"impulses": st["impulses"], "impulse_vehicle": st["impulse_vehicle"] == str(veh),
-                "impulse": st["impulse"]}
+                "impulse": st["impulse"], "impulse_at": st["impulse_at"]}
 
 
 SCORED = ("peak_speed", "peak_ang", "disp_final", "disp_max")

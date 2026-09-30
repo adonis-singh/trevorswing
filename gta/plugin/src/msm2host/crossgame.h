@@ -37,6 +37,7 @@ public:
     int impulses = 0;
     int lastVehicle = 0;
     GVec lastImpulse{};
+    GVec lastOffset{};  // ped position in the vehicle frame at the impulse (before `lever`)
 
 private:
     GVec counter_{}, counterOffset_{};
