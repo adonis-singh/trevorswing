@@ -179,3 +179,15 @@ hook anim_webline 0aac7a0
   pre  regs
   post regs
   post line   @rdx 4
+# Blend-in of a requested instance (instance, seconds xmm1): seconds = T * request blend scale, T = the previous
+# instance's transition entry for the new class (0x28d7da0, +4) or the class default +0x41c / +0x420 (no
+# previous) / +0x428 (same class). Blend-out of the previous instances (instance, seconds xmm1, 1).
+hook anim_blendin 28dab40
+  pre  ret    rsp 8
+  pre  regs
+  pre  cls    rcx 4
+  pre  bt     rcx+0x41c 16
+hook anim_blendout 28daba0
+  pre  ret    rsp 8
+  pre  regs
+  pre  cls    rcx 4
