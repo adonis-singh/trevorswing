@@ -250,3 +250,16 @@ f3b840	SwingJumpData_Ctor	TransitionSwingJump parameter block, 0x58 bytes
 1467590	SwingCollider_ReadSweeps	15 sweep results: distance, hit, normal
 1468470	SwingCollider_LineBroken	bool (collider): stuck > 0.05 or blocked > 0.1
 1467aa0	SwingCollider_WallHit	bool (collider, Vec3* normal): averaged normal of the 3x3 wall ray hits
+12dce10	HeroStateJump_Vf28	float (proc): +0x3a8 > 0 ? min(+0x3a8, +0x3a4) : +0x3a4; shared by all Jump processors
+113df90	TM_StampFrame	tm+0xb68 = frame value 0xc10e708
+1138aa0	TM_Bit802_6	bool (tm): tm+0x802 bit 6 (skips TM +0x6d0 in air CheckTransitions)
+1138d20	TM_Bit802_5	bool (tm): tm+0x802 bit 5 (swing pressed in assist mode)
+1135fb0	TM_A98Positive	bool (tm): 0.0001 < tm+0xa98 (or NaN)
+1134ee0	SwingRequest_Init	0x38-byte TransitionSwing request: zero, +0x20 = -1.0
+29df9b0	Input_AnalogAbove	bool (input, binding, float* thr): |analog 0x29de7d0| > |*thr or g 0x9f0c740|
+29ba820	State_Dt	float (state): (float)frame dt 0xc10e6e8 * state+0x18
+28d2480	Handle_Get	out = [[obj+0xe0]+i*4] if > 0 else 0x80000007
+28b6720	EntityRegistry_Lookup	(registry, handle): slot [reg+0x2a0]+(h&0x3fff)*16, generation h>>14 at +0xa
+f3c5c0	HeroState_MinAirTime	float (cache, jump type): 0.2, or config +0x1098 for type 0x3d
+113af90	TM_FallGate	HeroStateFall CheckTransitions pre-check, requests ClassInfo 0xb256be0
+12eac10	HeroStateJumpLocal_Vf38	returns 4 (TM +0x2b0 first argument)

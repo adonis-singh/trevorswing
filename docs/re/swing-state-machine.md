@@ -257,3 +257,92 @@ trigger held for 0.05 s and the TransitionSwing gates above.
 | 0xc10e6e8 | double | game frame dt (435 readers) | high |
 | 0xc10e700 | double | a second frame dt used by input hold timers (254 readers) | medium |
 | 0xc10e708 | int | frame counter (tested with `& 0x7f` by periodic code) | medium |
+
+## Airborne CheckTransitions 0x12e8950
+
+`bool HeroStateJumpLocal::CheckTransitions(driver)` (vf12), the exit check of every HeroStateJumpLocal child:
+HeroStateJumpLocal (vtable 0x5446e00, 0x3a0 bytes), HeroStateFallLocal (0x5454e08, 0x3c0; its vf12
+0x12d3260 first returns 1 if `0x113af90(tm)` requests ClassInfo 0xb256be0, then tail-calls 0x12e8950),
+HeroStateSwingJumpLocal (0x5462ca8, the state after a swing release), HeroStateJumpOverLedgeLocal
+(0x5457808), HeroStateWallRunTopCrestLocal (0x546db90). Port `port/state/air_exit.cpp`
+(`AirCheckTransitions`, `FallCheckTransitions`), test `state_air_exit`.
+
+Driver fields: +0x18 dt scale, +0x24c gravity, +0x25c vertical velocity (vy), +0x354 jump type,
++0x36c no wall run, +0x36d swing held since before the state, +0x375 swing auto start, +0x377 landed.
+Driver virtuals shared by all five classes are stubs: +0xc8 (vf25) false, +0xf8 (vf31) no-op, +0x130
+(vf38) 4, +0x200/+0x210/+0x218/+0x220 true. Fall overrides +0xe0 (landing 0x12d3d70), +0x100, +0x110,
++0x128.
+
+Prologue (every call): stick direction `0x144e060(&dir, actor, &mag, 0, 1, 0.02, g 0x99c1824)`, replaced
+by the actor forward (transform row 2) when `mag < 0.0001`; `0xf31670(actor, &dir, &mag, 0, 0.7, 0, 0)`;
+processor `0x119f3f0`; entity `E = 0x28b6720(registry 0xba9da60, 0x28d2480([cache+0x50]+0x70, 0))` (may be
+null) and `eSpeed = E ? E+0x400 * E+0x3f4 : 0`; `tm+0xb68 = frame value 0xc10e708` (0x113df90).
+Derived flags: `dive = type in {0xb, 0xc}`; `falling = vy < 0 or E+4 bit 2 or dive or gravity == 0 (or
+NaN)`; `settled = time in state > 0xf3c5c0(cache, type)` (0.2, or config +0x1098 for type 0x3d);
+`nearApex = falling or (+0x365 and mover+0x461 and 2.2 (g 0x99e7a94) > mover+0x448) or 0.2 (g 0x99e8150) >
+vy / gravity`; `anim = 0x34d2e50(drv+0x344)` when `!nearApex or dive`, else 0.
+
+Swing-held update (before the table): if +0x36d and time in state > driver dt * 1.2, +0x36d = the swing
+trigger read (`|analog 0xcd07a28| > |g 0x9f0c740|` via 0x29df9b0 on `[drv+0x130]+0x50`; tm+0x802 bit 5 in
+assist mode); it is also cleared when still set, vy < -0.1, +0x36f == 0, processor vf28 0x12dce10 (+0x3a8 >
+0 ? min(+0x3a8, +0x3a4) : +0x3a4) > 0.66 and hero y - processor +0x358 > 8.
+
+In this order, the first call that returns true makes the function return 1:
+
+| # | Condition | Call (tm vtable offset -> function, arguments) | Target states |
+|---|---|---|---|
+| 1 | always | +0x758 0x1130c50 (1) | pickup |
+| 2 | drv+0x284 >= 0.0001 | none: return 0 | |
+| 3 | drv+0x274 >= 0: this replaces 4..27 | +0x68 TransitionIdle (1, 0, 0, 0, -1, 0, 1.0, 0, 0, 0, 0, 0.0, 0), result returned; return 0 without `[cache+0x50]` or when its +0xa0 bit 0 is set, +0xa8 bit 0 clear and `0x28cc750(obj, 0) < +0x270` | idle |
+| 4 | falling | driver vf35 +0x118 (0x12ea990) | |
+| 5 | driver vf25 +0xc8 (false for all air drivers): skip to 22 | | |
+| 6 | settled | +0x308 0x1112f90 (0, &forward, 0.785398, 1, apex) with apex = vy > -2, or vy/gravity < 0.15 when vy > 0; calls +0x300 | sprint mount / vault (free run) |
+| 7 | settled | +0x4a0 0x1121400 (0, t < 0.5 and type in {0x11, 0x12, 0x3b}, 0) | WallVaultable, ZipToPointLaunch |
+| 8 | settled | +0x2b0 0x1110150 TransitionLedgeGrab (4, anim) | LedgePath, ScaledAnimToLedge |
+| 9 | type != 0x27 | +0xe0 TransitionJump (0.2, 0, 0, 0, &SwingJumpData{+0x0c = type}, 0, -1.0, -1) | Jump, JumpOffTarget, AirDodge |
+| 10 | settled, or dive and vy < 0 (else skip to 20) | +0x6d0 0x112e110 (0) unless tm+0x802 bit 6 | beam, perch enter |
+| 11 | | +0x1c0 0x110aa60, +0xf8 0x11064e0 (0) unless type 0xc/0x38, +0x1f8 0x110af30 | rage, parry |
+| 12 | | +0x170 0x1108b50 (0.2) (calls +0x168), +0x270 0x110dd50, +0x130 0x1107910 | air melee / ground pound, web yank, power jump |
+| 13 | | +0x688 0x112d0b0 (2, 0, 0), +0x140 0x1108130 (0, 0, 0), driver vf36 +0x120 (-> +0x3e0 web zip; sets +0x37a) | stationary fire / beam, JumpOffTarget, WebZip |
+| 14 | | +0x490 0x11210b0 (0, 0, 0, 1, 0, 0), +0x128 0x11076e0, +0x260 0x110c8a0 (0, 1) unless type 0x27 | drag, venom dash, web line fire |
+| 15 | eSpeed >= +0x2a8 | +0x468 TransitionWingsuitGlide (flags, 0, 0, +0x2b0): flags 2, 3 when +0x2ac == 1 and tm+0xae0 != 0, \|4 for type 0xc | WingsuitGlide |
+| 16 | | +0x3c8 TransitionSwingCorner (0, 0) | SwingCorner |
+| 17 | | +0x258 0x110c510 (&{mover vel x, vy, mover vel z}, gravity); mover vel = (pos - prev - platform) / mover dt | chase zip |
+| 18 | +0x36c == 0 | +0x5c8 TransitionWallRun (~(tracker+0x76f << 6) & 0x800, 0, 0, 0.0) | WallRun |
+| 19 | type <= 3 | +0x658 0x112bed0 (&mover velocity) (calls +0x500) | wall crawl enter/perch, wall grasp, ceiling hang |
+| 19a | | +0x408 0x111d9d0 (0), +0x488 0x1120f70 | LedgeCrest / AutoLaunchSling, Slipstream |
+| 19b | +0x36d == 0 | build `p` (below), driver vf31 +0xf8 (no-op), **+0x3b8 TransitionSwing (&p)** | **Swing (reswing)** |
+| 19c | | driver vf34 +0x110 (0x12ea910 -> +0x3f0 unless +0x36d, +0x374 or tracker state 2/4; Fall: only when +0x3a8 == +0x3b6 == 0) | AirDive |
+| 19d | eSpeed >= +0x2a4 and +0x376 | driver vf32 +0x100 (0) (0x12ea7a0 -> +0x808) | AirTrick2 |
+| 20 | 0.0001 < tm+0xa98 (0x1135fb0) | +0x2a8 TransitionGroundJump (1, 4, &forward, 0, 0.2) | |
+| 21 | | +0x98 0x1103c90 (clears tm+0xa64/+0xa68, returns 0) | |
+| 22 | | driver vf33 +0x108 (0x12ea880 -> +0x668 for types > 2 except 0x33, unless +0x36a) | WallGrasp |
+| 23 | +0x304 > 0.5 | +0x2a8 TransitionGroundJump (0, 4, null, 0, 0.2) | |
+| 24 | +0x288 >= 0, +0x28c > 0, t >= +0x288, eSpeed >= +0x2a8 | +0x468 WingsuitGlide (flags, 0, &+0x28c, 0) | WingsuitGlide |
+| 25 | driver vf26 +0xd0 (0x12e9dc0) | vf28 +0xe0 landing (Jump 0x12ea100, Fall 0x12d3d70): true -> return 1; first time also the landed event (0x2a3eea0 id 0xb47a06a, driver vf37 +0x128), the 'Fall_Distance_On_Land' stat (0x2d38870, +0x300 - hero y) and +0x377 = 1; false -> 27 | JumpLand, JumpLandIdle, RollLand |
+| 26 | vf26 false, driver vf27 +0xd8 (0x12e9f30) | WingsuitGlide (flags, 0, &+0x28c, 0) when +0x288 < 0, +0x28c > 0, eSpeed >= +0x2a8; then driver vf29 +0xe8 (0x12ea620) | WingsuitGlide |
+| 27 | type 0x11 or 0x2c | +0x400 TransitionPointLaunch (0x100010, 0), then return +0x448 0x111f910 (0) | PointLaunch |
+| 28 | | return 0 | |
+
+Comparisons follow the binary: "x >= a" rows are ordered (false with NaN); `!(0.0001 > +0x284)` and the
+0x1135fb0 test are true with NaN.
+
+TransitionSwing request `p` (0x38 bytes, 0x1134ee0: zero, +0x20 = -1.0; +0x36/+0x37 not written). Source:
+none without an entity E; the driver block +0x2b4 when `!(E+0x400 * E+0x3f4 >= +0x2d8)`, `E+0 == +0x2dc`,
++0x2e1 and +0x2e0; otherwise the global block 0xb247110 while `game time <= double 0xb247138`; otherwise
+none. Copy: p words 0..7 = src words 2, 3, 0, 1, 4, 5, 6, 7; p+0x31/+0x33/+0x35 = src+0x20/+0x21/+0x22;
+p+0x32 = (type == 0xc); p+0x34 = +0x375 or the global block was used.
+
+### Reswing (HeroStateSwingJump after a release)
+
+A SwingJump driver (type 0x11 from TransitionSwingJump, 0x12 for the slingshot) reaches TransitionSwing
+only when: TM +0x758 fails; +0x284 < 0.0001 and +0x274 < 0 (both hold in every recorded call); driver
+vf35 is not taken (only tried when falling); the hero is `settled` (time in state > 0.2 s) or diving with
+vy < 0; steps 6..19a all refuse (+0x308, wall vault, ledge grab, TransitionJump, beam, rage, parry, melee,
+web yank, power jump, stationary fire, JumpOffTarget, web zip, drag, venom dash, web line fire,
+wingsuit, swing corner, chase zip, wall run, ledge crest, slipstream); and +0x36d is clear, i.e. the
+swing trigger was released at least once since the state began (it is re-read every call once time in
+state > 1.2 dt). TransitionSwing itself then needs the trigger held 0.05 s (or p+0x34), height >= 0.5,
+an attach point and the rising gate. Before 0.2 s in state (and not diving) the whole block 10..19d is
+skipped: a SwingJump cannot reswing during its first 0.2 s. After a failed TransitionSwing, SwingJump
+(type 0x11) also tries TransitionPointLaunch and 0x111f910 at the end.
