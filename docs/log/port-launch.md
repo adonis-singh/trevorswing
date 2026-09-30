@@ -32,6 +32,11 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   pl_zipvel in that recording). launch_enter and launch_select fail under ctest ("no ... calls").
   dev/launch-7 (low_swings pad) had no launch this time (select 4984680 checks, 0 mismatches with
   max_calls_per_frame 1). The run started 00:50 has all current hooks.
+- Run of 00:50 (testset.new, partial at 02:10): point_launch select 3564775 / velocity 52 / motion 1380
+  (13 back exits) / flight 851 / tm 12485 / enter 109982 (3 OnEnter); peter_zip_wings select 4239393 / tm
+  19620 (no launch this time); low_swings select 4895881 / tm 22160 (no launch this time); all 0
+  mismatches. ZipSpeedSetupAlt 0x139f5f0 is still unverified (its one occurrence was recorded without
+  pl_zipvel). Next: when this run is promoted, `ctest --test-dir build -R "^launch_"`.
 - Lock: not held, nothing queued.
 - Harness issue: `msm2.py start` asserts the tmux pane process is gamescope right after `tmux new-session`
   (fails: "pane pid N is tmux: server"). I record through `data/tmp/record_wait.py` (retries 5 s).
@@ -124,3 +129,5 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   mismatches; mutations: score factor 0.25 -> 0.26 gives 38, ties to the later record 246). First run had
   25761 mismatches: Coll_GetResult releases the handle (0xffff). ZipSpeedSetupAlt 0x139f5f0 ported; the
   velocity test no longer reads the momentum array of sets without entries (low_swings abort).
+- 02:10 Run of 00:50: all six launch tests pass on testset.new/point_launch (0 mismatches), including
+  launch_enter and launch_select on the test set for the first time.
