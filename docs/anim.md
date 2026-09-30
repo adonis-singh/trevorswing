@@ -432,5 +432,7 @@ Flop_2LH (33 nodes, 41-frame clips):
      0.47, Flop 0.12, Pitch_Offset 0.42-0.50, Twist and Bend 0.5. The host blends the grid like the swing
      variants (3-clip barycentric) with phase = time since the request / clip length.
    - Renders: `data/anim/renders/intro/sheet.png`.
-6. Still open: which fall mode (kFallMode) and fall class the port's fall state reports at the RT press, and
-   whether `SwingAnimList` differs between Peter and Miles (all recordings are Miles; the GTA clips are Peter's).
+6. `SwingAnimList` is one config for both heroes (`configs/hero/hero_swinganimconfig.config`, no hero variants),
+   so Peter requests the same classes as the Miles recordings; only the animset data differ (clips, and blend
+   words such as From_FastFall_RH_A 0.10 vs 0.15). Still open: which fall mode (kFallMode) and fall class the
+   port's fall state reports at the RT press (fall state workstream).
