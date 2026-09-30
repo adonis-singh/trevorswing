@@ -241,6 +241,7 @@ hook fc_pivot_m f7c1fa
 hook fc_load f7ee82
   pre  regs
   pre  clock img+0xc10e6e8 8
+  pre  clock_ui img+0xc10e700 8
   pre  scale img+0x9f97430 4
 hook fc_pos f7ef5a
   pre  p rax 12
@@ -444,13 +445,15 @@ hook coll 3349f90
   post comp @rcx 0x78
   post out [@rsp+0x28] 12
   post scale [@rsp+0x30] 4
-# vf 0x60 0x334a440: the world query; d2 and d1 are the distances it returns.
+# vf 0x60 0x334a440: the world query; d2 and d1 are the distances it returns, line = CameraCollisionLine samples
+# (+0xb8..+0x2c8) read by vf 0x68 0x334c4c0.
 hook coll_query 334a440
   pre  regs
   pre  comp rcx 0x78
   post comp @rcx 0x78
   post d2 [@rsp+0x30] 4
   post d1 [@rsp+0x38] 4
+  post line @rcx+0xb8 0x210
 # 0x29838f0 result (xmm0) used for the collision decay rate.
 hook coll_spd 334a1a8
   pre  regs
@@ -496,3 +499,7 @@ hook m3_ok f7b830
   pre  regs
 hook m3_pos f7b86f
   pre  p rsp+0x20 12
+# Mode 0xf AimMode module 0xf71040 after its config choice (0xf71288): rbx = chosen block config, rsi = the camera
+# config it belongs to (rbx - rsi = 0x2f8: spring gain -1, rate 1). Not reached on the 0x100000 path (0xf70d40).
+hook aim_sel f71288
+  pre  regs

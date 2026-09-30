@@ -68,6 +68,28 @@ void FollowCameraMover_Offset(FollowCameraMover& mv, const Mat4& look, const Vec
   }
 }
 
+float CollisionLine_Clamp(const CollisionLine& l, float s, float tgt) {
+  const uint32_t n = l.n;
+  if (n == 0) return s;
+  if (l.lim > F(0x3f59999a)) s = fmin_sse(l.lim - F(0x3a83126f), s);
+  for (uint32_t i = 0; i < n - 1; i++) {
+    if (l.e[i].hit != 0 || l.e[i + 1].hit != 1) continue;
+    float a = l.e[i].v;
+    if (a >= s) continue;
+    float b = l.e[i + 1].v;
+    if (!(b >= s)) continue;
+    float next;
+    if (!(tgt >= (b + a) * F(0x3f000000)) || b > F(0x3f59999a)) {
+      next = a;
+    } else {
+      if (!(b < s || b > s)) return s;
+      next = b;
+    }
+    return CollisionLine_Clamp(l, next, tgt);
+  }
+  return s;
+}
+
 void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& woff, Vec3& out, float& scale,
                             const CollisionGame& g) {
   const float zero = 0.0f, one = F(0x3f800000);
@@ -95,7 +117,7 @@ void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& woff, Vec
       r = inv * lo;
       scale = r;
     }
-    s = r;
+    s = CollisionLine_Clamp(g.line, r, tgt);
   }
   scale = s;
   out = SetLen(woff, s * L);

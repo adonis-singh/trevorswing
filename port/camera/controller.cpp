@@ -241,7 +241,7 @@ uint64_t module_off(int32_t mode) {
 // the 6/7 module 0xf71640 is active in its modes even when idle).
 bool other_module_mode(int32_t mode) {
   switch (mode) {
-    case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
+    case 0xb: case 0x18: case 0x19: case 0x1a: case 0x1b:
       return true;
     default:
       return false;
@@ -430,6 +430,33 @@ void Mode6_Update(FollowController& c, float dt, const Mode6Game& g) {
   c.m6_active = 1;
 }
 
+// 0xf71040: blends mode_blocks[4] toward the chosen config's block (0xf7b8b0 with no second config), the weight
+// springing to 1 and restarting at 0 when the choice changes.
+void ModeF_Update(FollowController& c, float dt, bool active, const ModeFGame& g) {
+  const float one = F(0x3f800000);
+  if (!active) {
+    c.mf_idle = 1;
+    return;
+  }
+  CamBlock b = CamBlock_FromConfig(*g.cfg, nullptr, 0.0f);
+  if (c.mf_idle) {
+    c.mf_w = one;
+    c.mf_idle = 0;
+  } else if (g.cfg_addr != c.mf_cfg) {
+    c.mf_w = 0.0f;
+  }
+  float w = one;
+  if (c.mf_w > F(0x3f7fbe77))
+    c.mf_w_vel = 0.0f;
+  else
+    w = SpringStep(c.mf_w, one, &c.mf_w_vel, g.heavy ? F(0xbf800000) : F(0xbdcccccd), F(0xc0a00000),
+                   g.heavy ? one : F(0x3f000000), dt);
+  c.mf_w = w;
+  CamBlock& d = c.mode_blocks[(0x240 - 0x170) / 0x34];
+  for (int k : {0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12}) d.v[k] = (b.v[k] - d.v[k]) * w + d.v[k];
+  c.mf_cfg = g.cfg_addr;
+}
+
 }  // namespace
 
 CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, float t) {
@@ -449,7 +476,7 @@ CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, f
 void FollowController_Update(FollowController& c, bool snap, const FollowControllerGame& g, FollowControllerOut& out) {
   const float zero = 0.0f, one = 1.0f;
   c.snap = snap || g.loading;
-  const float dt = g.time_scale > zero ? static_cast<float>(g.clock_dt) / g.time_scale : zero;
+  float dt = g.time_scale > zero ? static_cast<float>(g.clock_dt) / g.time_scale : zero;
   if (c.e68 && c.e58 > zero) {
     if (c.e58 > dt || !(dt >= zero)) {
       c.e58 = c.e58 - dt;
@@ -554,7 +581,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   }
   SwingCam_Update(c.swingcam, dt, c.mode == 8 && !idle, c.snap, *g.swing_cfg, c.mode_blocks[(0x1d8 - 0x170) / 0x34],
                   g.swing, g.swing_world, out.swing);
-  c.mf_idle = 1;
+  ModeF_Update(c, dt, c.mode == 0xf && !idle, g.mf);
   if (c.mode == 3 && !idle) {
     if (!c.m3_active) {
       c.m3_54 = g.m3.perch_ok ? F(0x3fd9999a) : one;
@@ -575,10 +602,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
     c.m6_side_w = one;
     c.m6_active = 0;
   }
-  if (c.mode == 0xf) {
-    std::fprintf(stderr, "FollowController_Update: mode 0xf clock dt not ported\n");
-    std::abort();
-  }
+  if (c.mode == 0xf) dt = static_cast<float>(g.clock_ui);
   FollowController_PivotVec(c, dt, c.snap && !c.no_pivot_snap, g.pivot);
   FollowController_Blend(c, dt, c.snap, g.query_blend, g.query_out);
   c.snap = 0;

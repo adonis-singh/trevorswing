@@ -871,8 +871,12 @@ struct FollowController {  // 0xed0 bytes
   uint8_t m1_was_active;  // +0x8b8 set on the first active update, never cleared
   uint8_t pad_8b9[0x37];
   SwingCam swingcam;  // +0x8f0 SwingCam module (mode 8, block 0x1d8)
-  uint8_t pad_bf8[0x100];
-  uint8_t mf_idle;  // +0xcf8 module 0xcc0 (mode 0xf, 0xf71040) +0x38: set while inactive
+  uint8_t pad_bf8[0xe8];
+  uint64_t mf_cfg;  // +0xce0 module 0xcc0 (mode 0xf, 0xf71040) +0x20: config block chosen last update (game address)
+  uint64_t mf_block;  // +0xce8 +0x28: block it writes, &mode_blocks[4] (game address)
+  float mf_w;  // +0xcf0 +0x30: blend weight toward the chosen config's block
+  float mf_w_vel;  // +0xcf4
+  uint8_t mf_idle;  // +0xcf8 +0x38: set while inactive; the next active update starts at weight 1
   uint8_t pad_cf9[0xb7];
   uint64_t module;  // +0xdb0 module of the current mode
   uint32_t h_db8[0x6];  // +0xdb8 component handles looked up while need_handles; [4] (0xdc8) scales the block Z offsets
@@ -1004,6 +1008,10 @@ static_assert(offsetof(FollowController, m1_fov_add) == 0x8b0);
 static_assert(offsetof(FollowController, m1_z_add) == 0x8b4);
 static_assert(offsetof(FollowController, m1_was_active) == 0x8b8);
 static_assert(offsetof(FollowController, swingcam) == 0x8f0);
+static_assert(offsetof(FollowController, mf_cfg) == 0xce0);
+static_assert(offsetof(FollowController, mf_block) == 0xce8);
+static_assert(offsetof(FollowController, mf_w) == 0xcf0);
+static_assert(offsetof(FollowController, mf_w_vel) == 0xcf4);
 static_assert(offsetof(FollowController, mf_idle) == 0xcf8);
 static_assert(offsetof(FollowController, module) == 0xdb0);
 static_assert(offsetof(FollowController, h_db8) == 0xdb8);

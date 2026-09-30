@@ -263,10 +263,31 @@ struct TargetSettleGame {
 // also while turning (mode 2), or on stick input; after the delay runs TargetFacing and returns true.
 bool FollowModifierTargetSettle_Update(FollowModSettle& m, FollowModCtx& ctx, bool last, const TargetSettleGame& g);
 
+// CameraCollisionLine +0xb8..+0x2c8 after its world query vf 0x60 (0x334a440): distance samples (scale units)
+// with a hit flag, read by vf 0x68 0x334c4c0.
+struct CollisionLine {
+  struct Sample {
+    float v;
+    uint8_t hit;
+    uint8_t pad[3];
+  } e[64];
+  uint32_t n;
+  uint8_t pad[4];
+  float lim;  // +0x2c0
+  uint8_t pad2[4];
+};
+static_assert(sizeof(CollisionLine) == 0x210 && offsetof(CollisionLine, n) == 0x200 &&
+              offsetof(CollisionLine, lim) == 0x208);
+
+// 0x334c4c0 (CameraCollisionLine vf 0x68): the non-snap collision scale s adjusted to the samples; tgt is the
+// query target scale.
+float CollisionLine_Clamp(const CollisionLine& l, float s, float tgt);
+
 // Game queries of CameraCollisionBase vf 0x50 (0x3349f90).
 struct CollisionGame {
   float lim_a, lim_b;  // component 0xc200760 +0x2d4/+0x2d8, 0 without it
   float d1, d2;        // results of the world query vf 0x60 (0x334a440), replayed
+  CollisionLine line;  // samples after the same query
   float speed;         // 0x29838f0
   double gdt;          // global 0x14c10e6e8
 };
@@ -421,9 +442,19 @@ struct Mode6Game {
   uint8_t e8 = 0;                      // module +0xe8 after the component checks of 0xf71740
   const CamBlockConfig* cfg = nullptr; // mode 7: 0x107daa0(comp)+0x4a8, mode 6: 0x107d0c0(comp)
 };
+// Mode 0xf AimMode module 0xf71040: the config block chosen by the hero state flags (component 0xb1f1e20 vf 0x60
+// tests 0x80002 / 0x3000 / 0x40000 / 0x4000, then component 0xc22b320 +0x6e0 and 0xb21f680 +0x68). The 0x100000
+// path (0xf70d40) is not ported.
+struct ModeFGame {
+  const CamBlockConfig* cfg = nullptr;  // chosen block config
+  uint64_t cfg_addr = 0;                // its game address (the module restarts the blend when it changes)
+  bool heavy = false;                   // config +0x2f8 (0xb21f680 +0x68 == 2): spring gain -1, rate 1
+};
+
 // Engine reads of FollowController::Update 0xf7ee30.
 struct FollowControllerGame {
   double clock_dt = 0;     // img+0xc10e6e8
+  double clock_ui = 0;     // img+0xc10e700: dt of the pivot, blend and output in mode 0xf
   float time_scale = 0;    // img+0x9f97430
   bool loading = false;  // GameLoadSystem vf17, read when snap is false
   Vec3 pos;              // 0x29ba760 position, read while pos_on
@@ -444,6 +475,7 @@ struct FollowControllerGame {
   Mode2Game m2;                             // mode 2 module 0xf7a640, read while it is active
   Mode3Game m3;                             // mode 3 module 0xf7b800, read while it is active
   Mode6Game m6;                             // mode 6 / 7 module 0xf71640, read in modes 6 and 7
+  ModeFGame mf;                             // mode 0xf module 0xf71040, read while it is active
 };
 struct FollowControllerOut {
   SwingCamUpdateOut swing;

@@ -125,6 +125,7 @@ struct MoverInputs {
     g.cg.lim_b = qpre.lim_b;
     g.cg.d1 = ts::at<float>(qc->post_dump("d1"), 0);
     g.cg.d2 = ts::at<float>(qc->post_dump("d2"), 0);
+    g.cg.line = load<CollisionLine>(qc->post_dump("line"));
     if (const ts::Call* s = spd.in(rec, *k)) g.cg.speed = s->pre_regs().xmm_f(0);
     return g;
   }
@@ -498,9 +499,11 @@ struct CtrlInputs {
   bool m3_present = rec.hook_by_name("m3_pos") != nullptr;
   Hook m6q{rec, "m6_q"}, m6m{rec, "m6_mat"}, m6e{rec, "m6_end"};
   bool m6_present = rec.hook_by_name("m6_end") != nullptr;
+  Hook aim_sel{rec, "aim_sel"};
+  bool mf_present = rec.hook_by_name("aim_sel") != nullptr;
   SwingInputs sin{rec};
   FollowControllerGame g;
-  CamBlockConfig m1_cfg, m2_cfg_a, m2_cfg_b, m6_cfg;
+  CamBlockConfig m1_cfg, m2_cfg_a, m2_cfg_b, m6_cfg, mf_cfg;
   bool present = false;  // sessions recorded before the update input hooks (or the fc_load clock dump) lack it
 
   explicit CtrlInputs(const ts::Recording& r) : rec(r) {
@@ -556,7 +559,9 @@ struct CtrlInputs {
     bool idle = g.q1ac && !g.loading;
     int32_t mode = g.sel.mode;
     if (ctrl.need_handles) return "need_handles";
-    if (mode == 0xf || (!idle && mode != 8 && mode != 1 && mode != 2 && mode != 3 && mode != 6 && mode != 7 && module_mode(mode)))
+    if (mode == 0xf && !mf_present) return "mode 0xf without aim_sel";
+    if (!idle && mode != 8 && mode != 1 && mode != 2 && mode != 3 && mode != 6 && mode != 7 && mode != 0xf &&
+        module_mode(mode))
       return "module of mode " + std::to_string(mode);
     if (ctrl.m19_on) return "mode 0x19 module release";
     if (mode == 1 && !idle) {
@@ -617,6 +622,32 @@ struct CtrlInputs {
       const auto& k = m2vol.need(rec, c).post_dump("k");
       g.m3.h_dd8 = ts::at<uint32_t>(k, 0);
       g.m3.dd8_keep = ts::at<uint8_t>(k, 4);
+    }
+    if (mode == 0xf) {
+      g.clock_ui = ts::at<double>(ld->pre_dump("clock_ui"), 0);
+      if (!idle) {
+        if (ctrl.mf_block != c.pre_regs().rcx + 0x240) {
+          std::fprintf(stderr, "mode 0xf module block is not mode_blocks[4]\n");
+          std::abort();
+        }
+        const ts::Call* sel = aim_sel.in(rec, c);
+        if (!sel) return "AimMode 0x100000 path (0xf70d40)";
+        const ts::Regs& sr = sel->pre_regs();
+        g.mf.cfg_addr = sr.rbx;
+        g.mf.heavy = sr.rbx - sr.rsi == 0x2f8;
+        const ts::Call* bc = nullptr;
+        for (auto& [i, k] : bcfg.n.all_inside(rec, c))
+          if (i > pre_index(rec, *sel)) {
+            bc = k;
+            break;
+          }
+        if (!bc) {
+          std::fprintf(stderr, "frame %u: no fc_blockcfg call after aim_sel\n", c.frame);
+          std::abort();
+        }
+        mf_cfg = load<CamBlockConfig>(bc->pre_dump("a"));
+        g.mf.cfg = &mf_cfg;
+      }
     }
     if (mode == 6 || mode == 7) {
       if (!m6_present) return "mode 6/7 without m6 hooks";
