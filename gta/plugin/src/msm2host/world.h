@@ -22,9 +22,7 @@ public:
     void gather(Vec3 center, float radius, std::vector<Volume>& out) override;
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override;
     Mat4 entityTransform(int entity) override;
-    // Volumes whose bounding sphere (center, radius) touches the sphere (c, r), static ones in file order, then
-    // vehicle boxes (the query port/attach's VolumeDatabase makes).
-    void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out);
+    void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;
 
     // Brute-force version of spheres() over every record (check of the grid path).
     size_t spheresBrute(Vec3 c, float r) const;

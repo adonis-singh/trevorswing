@@ -98,6 +98,9 @@ public:
     virtual bool ray(Vec3 a, Vec3 b, RayHit& hit) = 0;
     // World transform of a vehicle volume's entity this frame (static volumes do not move).
     virtual Mat4 entityTransform(int entity) = 0;
+    // Volumes whose bounding sphere (center, radius) touches the sphere (c, r), static ones in file order, then
+    // vehicle boxes (the query port/attach's VolumeDatabase makes).
+    virtual void spheres(Vec3 c, float r, std::vector<const tsvol::Record*>& out) = 0;
 };
 
 class Traversal {

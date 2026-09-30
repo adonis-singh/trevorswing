@@ -25,23 +25,23 @@ static_assert(uint32_t{msm2::attach::kAttachToBottom} == tsvol::kBottomFace &&
 
 class GtaVolumeDatabase final : public msm2::attach::VolumeDatabase {
 public:
-    explicit GtaVolumeDatabase(GtaWorld& w) : world_(w) {}
+    explicit GtaVolumeDatabase(World& w) : world_(w) {}
     int query(const float center[3], float radius, const msm2::attach::SwingVolume** out, int cap) const override;
 
 private:
-    GtaWorld& world_;
+    World& world_;
     mutable std::vector<const tsvol::Record*> found_;
 };
 
 class GtaLineTests final : public msm2::attach::LineTestService {
 public:
-    explicit GtaLineTests(GtaWorld& w) : world_(w) {}
+    explicit GtaLineTests(World& w) : world_(w) {}
     uint32_t issue(const float from[3], const float to[3]) override;
     bool hit(uint32_t handle) const override { return results_.at(handle % kRing); }
 
 private:
     static constexpr uint32_t kRing = 4096;
-    GtaWorld& world_;
+    World& world_;
     uint32_t next_ = 1;
     std::vector<bool> results_ = std::vector<bool>(kRing);
 };
