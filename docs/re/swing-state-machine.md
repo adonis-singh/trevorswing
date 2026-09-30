@@ -210,7 +210,21 @@ No ground state calls TransitionSwing (`docs/re/abilities/ground-entry.md`, `re/
 (TransitionGroundJump 0x110f620 -> HeroStateJump) or by losing the ground (TransitionFall 0x1103dc0 ->
 HeroStateFall). The shared air CheckTransitions 0x12e8950 calls TransitionSwing as its last step (skipped
 when driver +0x36d), with `p` copied from driver +0x2b4 or the default block 0x14b247110 and
-`p+0x32 = (jump type == 0xc)`. TransitionSwing then also requires `|mover+0x440| >= 0.5` (8 - 4 *
+`p+0x32 = (jump type == 0xc)`. Exact construction (0x12e93bd..0x12e94df, the step right after
+TransitionSlipstream +0x488):
+
+1. `0x1134ee0(p)`: all 0x38 bytes zero except `p+0x20 = -1` (no press age limit).
+2. Source block: the driver's cached request `drv+0x2b4` when `drv+0x2e1 && drv+0x2e0`, the entity
+   `r14` (looked up in registry 0xba9da60 at CheckTransitions entry) is non-null, `r14[0]` equals
+   `drv+0x2dc` and `r14+0x400 * r14+0x3f4 < drv+0x2d8`. Otherwise the global block 0xb247110 while
+   `now <= double 0xb247138`, else none (words and bytes zero).
+3. Copy: `p+0x00/+0x04 = src+0x08/+0x0c`, `p+0x08/+0x0c = src+0x00/+0x04`, `p+0x10..+0x1c = src+0x10..`,
+   `p+0x31/+0x33/+0x35 = src+0x20/+0x21/+0x22`.
+4. `p+0x32 = (drv+0x354 == 0xc)`; `p+0x34 = drv+0x375 || (src is the global block)`, so a live global
+   block starts the swing without the 0.05 s hold.
+5. Driver virtual +0xf8(drv, p) may adjust p; then TransitionSwing(tm, p) unless `drv+0x36d`.
+
+TransitionSwing then also requires `|mover+0x440| >= 0.5` (8 - 4 *
 ramp for dives). The GTA mode switch must copy this: enter swing only from an airborne state, with the
 trigger held for 0.05 s and the TransitionSwing gates above.
 
