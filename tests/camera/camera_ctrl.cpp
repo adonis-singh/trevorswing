@@ -6,6 +6,8 @@
 // engine reads from fc_load / fc_pos / fc_b170 / fc_dc8 / cam_q1ac, SwingCam inputs as in camera_swingcam,
 // pivot and blend inputs as above; the whole controller after the call compared bit for bit.
 #include <array>
+#include <map>
+#include <string>
 #include <cstdio>
 
 #include "inputs.h"
@@ -94,6 +96,7 @@ int main(int argc, char** argv) {
         h_dc8{rec, "fc_dc8"}, h_d7{rec, "fc_d710"}, h_sc{rec, "swingcam"}, h_pv{rec, "fc_f790"}, h_bl{rec, "fc_blend"};
     static const HeroSwingCameraConfig no_cfg{};
     uint64_t unported = 0;
+    std::map<std::string, uint64_t> why;
     for (auto& c : camtest::calls_if(rec, "fc_update")) {
       if (!h_load.in(rec, c)) break;  // session recorded before the update input hooks
       auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));
@@ -102,11 +105,14 @@ int main(int argc, char** argv) {
       if (want.src) want.src -= r.rcx;
       if (want.module) want.module -= r.rcx;
       FollowControllerGame g;
-      g.loading = (h_load.in(rec, c)->pre_regs().rax & 0xff) != 0;
+      const ts::Call* ld = h_load.in(rec, c);
+      g.clock_dt = ts::at<double>(ld->pre_dump("clock"), 0);
+      g.time_scale = ts::at<float>(ld->pre_dump("scale"), 0);
+      g.loading = (ld->pre_regs().rax & 0xff) != 0;
       if (const ts::Call* p = h_pos.in(rec, c)) g.pos = camtest::load<Vec3>(p->pre_dump("p"));
       const ts::Call* cd = h_cd.in(rec, c);
       auto cdp = camtest::load<FollowController>(cd->post_dump("ctrl"));
-      g.sel = {(cd->post_regs().rax & 0xff) != 0, cdp.h_28, cdp.mode, cdp.z_scale, cdp.height_add, cdp.eb0,
+      g.sel = {(cd->post_regs().rax & 0xff) != 0, cdp.cfg, cdp.h_28, cdp.mode, cdp.z_scale, cdp.height_add, cdp.eb0,
                cdp.pos_on, cdp.eb9, cdp.ebb, cdp.ebd};
       if (g.sel.changed) {
         g.b170 = camtest::load<CamBlock>(h_b170.in(rec, c)->pre_dump("b"));
@@ -127,8 +133,8 @@ int main(int argc, char** argv) {
       auto st = sin.build(*h_sc.in(rec, c));
       if (ctrl.need_handles || mode == 0xf || other || st == camtest::SwingInputs::State::Air) {
         unported++;
-        cu.checked++;
-        cu.failed++;
+        why[ctrl.need_handles ? "need_handles" : other || mode == 0xf ? "module of mode " + std::to_string(mode)
+                                                                         : std::string("SwingCam airborne")]++;
         continue;
       }
       g.swing_cfg = st == camtest::SwingInputs::State::Ok ? &sin.cfg : &no_cfg;
@@ -143,10 +149,12 @@ int main(int argc, char** argv) {
       g.query_blend = q[0];
       g.query_out = q[1];
       FollowControllerOut out;
-      FollowController_Update(ctrl, r.xmm_f(1), (r.r8 & 0xff) != 0, g, out);
+      FollowController_Update(ctrl, (r.r8 & 0xff) != 0, g, out);
       camtest::eq_words(cu, ctrl, want, "ctrl", c.frame);
     }
-    if (unported) std::printf("  update: %llu calls on unported paths (counted as mismatches)\n", (unsigned long long)unported);
+    cu.checked += unported;
+    cu.failed += unported;
+    for (auto& [w, n] : why) std::printf("  update: %llu calls not ported (%s), counted as mismatches\n", (unsigned long long)n, w.c_str());
     for (auto [tot, one] : {std::pair{&total_p, &cp}, {&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}, {&total_u, &cu}}) {
       one->report();
       tot->checked += one->checked;

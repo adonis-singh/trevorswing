@@ -179,10 +179,10 @@ bool other_module_mode(int32_t mode) {
 
 }  // namespace
 
-void FollowController_Update(FollowController& c, float dt, bool snap, const FollowControllerGame& g,
-                             FollowControllerOut& out) {
+void FollowController_Update(FollowController& c, bool snap, const FollowControllerGame& g, FollowControllerOut& out) {
   const float zero = 0.0f, one = 1.0f;
   c.snap = snap || g.loading;
+  const float dt = g.time_scale > zero ? static_cast<float>(g.clock_dt) / g.time_scale : zero;
   if (c.e68 && c.e58 > zero) {
     if (c.e58 > dt || !(dt >= zero)) {
       c.e58 = c.e58 - dt;
@@ -225,6 +225,7 @@ void FollowController_Update(FollowController& c, float dt, bool snap, const Fol
   }
 
   const FollowModeSelect& s = g.sel;
+  c.cfg = s.cfg;
   c.h_28 = s.h_28;
   c.mode = s.mode;
   c.z_scale = s.z_scale;

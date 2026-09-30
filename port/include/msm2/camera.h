@@ -301,6 +301,7 @@ float FollowController_Output(const FollowController& c, const Mat4& cam, float&
 // controller fields it writes.
 struct FollowModeSelect {
   bool changed = false;
+  uint64_t cfg = 0;
   uint32_t h_28 = 0;
   int32_t mode = 0;
   float z_scale = 0, height_add = 0, eb0 = 0;
@@ -315,6 +316,8 @@ struct FollowOverrideSelect {
 };
 // Engine reads of FollowController::Update 0xf7ee30.
 struct FollowControllerGame {
+  double clock_dt = 0;     // img+0xc10e6e8
+  float time_scale = 0;    // img+0x9f97430
   bool loading = false;  // GameLoadSystem vf17, read when snap is false
   Vec3 pos;              // 0x29ba760 position, read while pos_on
   FollowModeSelect sel;
@@ -333,13 +336,12 @@ struct FollowControllerOut {
   SwingCamUpdateOut swing;
   bool release_dd8 = false;  // 0xf80600: 0x105c380(cm, 0, 0) when cm+0x220 == h_dd8, else 0x29bd730
 };
-// 0xf7ee30 FollowController::Update(c, dt, snap) up to the output: timers, mode change (block 0x170, blend
+// 0xf7ee30 FollowController::Update(c, snap) up to the output: timers, mode change (block 0x170, blend
 // restart), override change, the camera modules, PivotVec and Blend, then the tail 0xf80600. The host calls
 // FollowController_Output after it (the game calls 0xf7be60 between Blend and the tail, which does not read
-// what the tail writes). dt = game clock delta / time scale (0xc10e6e8 / 0x9f97430). Only the SwingCam module
+// what the tail writes). dt = clock_dt / time_scale, 0 unless time_scale > 0. Only the SwingCam module
 // is ported: a mode whose module is another one aborts, as do mode 0xf (clock dt) and need_handles.
-void FollowController_Update(FollowController& c, float dt, bool snap, const FollowControllerGame& g,
-                             FollowControllerOut& out);
+void FollowController_Update(FollowController& c, bool snap, const FollowControllerGame& g, FollowControllerOut& out);
 
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.

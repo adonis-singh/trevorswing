@@ -202,10 +202,12 @@ hook fc_f790_in f7f807
 # 0xf7c1c0 after camera object vf 0x120: the matrix whose inverse rotates the pivot vector.
 hook fc_pivot_m f7c1fa
   pre  m rbp-0x29 0x40
-# 0xf7ee30 game reads: al = r8b || GameLoadSystem vf17; rax = position checked against ctrl+0xe6c (0x29ba760);
+# 0xf7ee30 game reads: clock delta and time scale (dt = clock / scale); al = r8b || GameLoadSystem vf17; rax = position checked against ctrl+0xe6c (0x29ba760);
 # on a mode change the default block ctrl+0x170 filled from the config, then rax = handle ctrl+0xdc8 resolved.
 hook fc_load f7ee82
   pre  regs
+  pre  clock img+0xc10e6e8 8
+  pre  scale img+0x9f97430 4
 hook fc_pos f7ef5a
   pre  p rax 12
 hook fc_b170 f7f1f9
