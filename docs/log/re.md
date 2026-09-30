@@ -46,7 +46,30 @@ marked VA (VA = 0x140000000 + RVA).
   (vrcpps, collision line tests) uses an approximation.
 - `re/rawcalls.py` (raw E8/E9 scan, covers leaf functions and import thunks). UCRT math thunks found;
   traversal code calls powf, expf, cosf, sinf, tanf directly (sites in codegen.md).
-- Engine acos 0x3126590: double-precision Abramowitz-Stegun polynomial with 2 Newton steps on
+- Engine acos 0x3126590: double-precision Abramowitz-Stegun polynomial with 3 refinement steps on
   1/sqrt(1-|x|). AngleBetween 0x31272c0 sums the dot product as (y*y' + x*x') + z*z'.
 - MXCSR: engine thread starts OR in 0x8040 (FTZ|DAZ) at 0x2a6d4bf, 0x2af679a, 0x2b3ca23, 0x2bf96b0,
   0x2decdeb.
+
+## 2026-09-30 16:50 — State machine, release, physics, attach points, zip, camera, config map
+
+- `docs/re/swing-state-machine.md`: TransitionSwing 0x1119d70 start conditions; CheckTransitions 0x1330070
+  17-step exit table with TransitionManager slots resolved (`re/vtslots.py`). `docs/re/swing-release.md`:
+  ComputeRelease 0x1338830 -> TransitionSwingJump 0x111a4b0 -> HeroStateSwingJump.
+- Subagent notes reviewed and committed: `swing-physics.md` (Physics 0x1334640, 4 sub-steps, 16
+  subfunctions), `attach-points.md` (SwingPointHunter pipeline, scorer 0xf46860), `webzip-pointlaunch.md`,
+  `swing-camera.md`. Spot checks in disassembly: drag 0x1332a60 offsets and 0.0005 factor; loop
+  `cmp r15d, 4` and `h = dt*0.25`; gravity constants; scorer total `((T4+T5)+T3)+(T2+T1)` at 0xf47487;
+  0xf7ee30 -> 0xf74650 with `ctrl+0x8f0`; 0x107dec0 config path. One error fixed: physics notes had
+  0x31272c0 as acos; it is AngleBetween, which tail-calls acos 0x3126590. acos has 3 refinement steps
+  (codegen.md said 2) and an Estrin-order polynomial (now written out in codegen.md).
+- `re/reflect.py` (reflection descriptors): 15,541 types, 119,719 members after requiring every member
+  name to be an identifier string in .rdata. Rules: 8-byte vtable header per struct, member count 0 =
+  dynamic array. `docs/re/config.md`: HeroTraversalTracker swing block laid out by 0xf2ef00
+  (+0x370 HeroMomentumStage, +0x418 SwingPointParameters, +0x478 SwingMotionParameters, +0x578
+  SwingReleaseParameters, +0x6f8 SwingAnimParameters, +0x708 SwingDragItem). Every physics, release and
+  hunter config read now has a field name, each checked against its use.
+- `GetHeroSwingConfig` 0x107dd00 = `[[comp+0x48] + (byte 0xb220200 ? 0x618 : 0x5f8)]`.
+- Hook doc corrections: +0x5bc is the arc-tangent direction, not the line; +0x590 is the nominal line
+  length. New `re/specs/swing-physics-inputs.spec` captures all Physics inputs for differential tests.
+- `docs/re/functions.md` + `re/names.tsv`: 151 functions in 9 tables; disasm/decomp now label them.

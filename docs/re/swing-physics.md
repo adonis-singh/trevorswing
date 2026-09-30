@@ -41,7 +41,7 @@ These occur inline dozens of times. A port must use exactly these forms (no FMA 
 | `NegElev(v)` `0x4c15d0` | `-atan2(v.y, Len2(v))` (radians). Positive when v points down. | high |
 | `atan2(y,x)` `0x3126910` | engine double-precision atan2 (not CRT). | medium |
 | `AngleBetween(a,b)` `0x31272c0` | `acos(clamp((a.y*b.y + a.x*b.x) + a.z*b.z, -1, 1))`: leaf that tail-calls acos 0x3126590. | high |
-| `acos(x)` `0x3126590` | double: `t=|x|`; `y = 1/sqrt(max(1-t,0))`, refined 3 times `y = y*1.5 - y³*((1-t)*0.5)`; `p(t) = A&S 4.4.46` with coefficients 1.570796305, -0.2145988016, 0.0889789874, -0.0501743046, 0.030891881, -0.0170881256, 0.0066700901, -0.0012624911 (data at 0xa019b50..0xa019b88); `acos = p*(1-t)*y` for `x ≥ 0`, `π - p*(1-t)*y` for `x < 0`; converted to float. | medium (constants high) |
+| `acos(x)` `0x3126590` | double: `t=|x|`; `y = 1/sqrt(max(1-t,0))`, refined 3 times `y = y*1.5 - (y*y)*(y*((1-t)*0.5))`; `p(t) = A&S 4.4.46` evaluated in Estrin order (see codegen.md) with coefficients 1.570796305, -0.2145988016, 0.0889789874, -0.0501743046, 0.030891881, -0.0170881256, 0.0066700901, -0.0012624911 (data at 0xa019b50..0xa019b88); `acos = p*(1-t)*y` for `x ≥ 0`, `π - p*(1-t)*y` for `x < 0`; converted to float. | medium (constants high) |
 | `sincos` `0x3126ed0`, `sin` `0x3127090`, `cos` `0x3126af0` | engine double-precision implementations with `vroundsd` range reduction. Not decompiled here; must be ported exactly. | low |
 | CRT imports | `0x506fc9b` = `cosf`, `0x506fca1` = `expf`, `0x506fd61` = `exp`, `0x506fe09` = `pow` (api-ms-win-crt-math). | high |
 | `TimeInState(this)` `0x3673d70` | `(float)(now_double - *(double*)(this+0xe0))`. | high |

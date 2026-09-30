@@ -60,12 +60,17 @@ Two sources, both must be reproduced exactly:
 
 1. **Engine math library** (around 0x3110000-0x3135000), deterministic IEEE code that can be ported
    bit-for-bit:
-   - 0x3126590 `acosf`-style function: converts |x| to double, computes `r = 1/sqrt(max(1-|x|, 0))` with
-     `vsqrtsd` + `vdivsd`, refines r with two Newton steps `r = r*1.5 - (r*r)*(r*0.5*(1-|x|))`, then
-     evaluates a degree-7 polynomial in double (coefficients at .data 0xa019b50-0xa019b88:
-     1.57079631, -0.214598802, 0.0889789874, -0.0501743046, 0.030891881, -0.0170881256, 0.0066700901,
-     -0.0012624911, the Abramowitz-Stegun 4.4.46 set), multiplies by `sqrt(1-|x|)`, and reflects for
-     negative x. Result converted to float. Full op order: `python3 re/disasm.py 3126590`.
+   - 0x3126590 `acosf`-style function, all in double (checked instruction by instruction):
+     ```
+     t = |x|; om = 1 - t; hh = om*0.5; t2 = t*t; t4 = t2*t2
+     r = 1 / sqrt(max(om, 0))                                // vsqrtsd + vdivsd
+     r = r*1.5 - (r*r)*(r*hh)   (three times)
+     p = ((c7*t + c6)*t2 + (c5*t + c4))*t4 + ((c3*t + c2)*t2 + (c1*t + c0))   // Estrin, not Horner
+     q = p * (x >= 0 ? om : t - 1) * (t - 1 >= 0 ? 0 : r)
+     return (float)(q + (x >= 0 ? 0 : pi))
+     ```
+     c0..c7 at .data 0xa019b50-0xa019b88: 1.57079631, -0.214598802, 0.0889789874, -0.0501743046,
+     0.030891881, -0.0170881256, 0.0066700901, -0.0012624911 (Abramowitz-Stegun 4.4.46).
    - 0x31272c0 AngleBetween (above), 0x3126910 (called by the scorer), 0x31235c0 / 0x31297d0
      (quaternion rotation, used in the physics loop), 0x3124e20 (calls UCRT acosf/atan2f/sin/cos).
 2. **UCRT imports** (`api-ms-win-crt-math-l1-1-0.dll`, i.e. `ucrtbase.dll`), called through thunks at
