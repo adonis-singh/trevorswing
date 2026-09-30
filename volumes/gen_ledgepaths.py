@@ -54,8 +54,8 @@ OUT = REPO / "data" / "gta" / "ledgepaths"
 LABELS = ["roof_edge", "pole_perch"]
 KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
         "pole_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0)}
-INSET = 0.0          # m inside the wall line (midtown_ledge_inset.json p50)
-DY = 0.0             # m above the roof surface (midtown_ledge_inset.json p50)
+INSET = 0.075        # m inside the wall line: MSM2 edge 0.05-0.1 m outside the path (midtown_ledge_inset.json p50)
+DY = 0.0             # m above the roof surface (midtown_ledge_inset.json p50 0.0)
 PERCH_LEN = 0.2      # MSM2 PerchType-4 path length p50
 JOIN = 3.0           # max distance from a run end to the corner point (candidates.py uses the same limit)
 CORNER_ON_PATH = 1.5
