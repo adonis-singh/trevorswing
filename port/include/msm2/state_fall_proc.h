@@ -1,0 +1,260 @@
+// HeroStateFall processor (ClassInfo 0xb244ea0, vtable 0x5454c48, 0x4e8 bytes; parent HeroStateJump 0x498
+// bytes): per-frame batch A 0x12df410 (shared by the HeroStateJump processors) and batch B 0x12df970 with
+// the virtuals they call, OnEnter 0x12d1540 (with HeroStateJump_OnEnter 0x12db620) and OnExit 0x12d1740
+// (with HeroStateJump_OnExit 0x12dc930). Layouts of MSM2 v1.131.0.0; only the fields the port reads or
+// writes are named. Order and conditions: docs/re/swing-state-machine.md ("HeroStateFall processor").
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/state.h"
+
+namespace msm2::state {
+
+#pragma pack(push, 4)
+struct FallProc {
+  uint64_t vtable;
+  uint8_t pad8[0x10 - 0x8];
+  uint64_t actor;      // +0x10
+  float dtScale;       // +0x18 0x29ba820: dt = (float)frame dt * dtScale
+  uint8_t pad1c[0xe0 - 0x1c];
+  double enterTime;    // +0xe0 State: actor time at OnEnter
+  uint8_t stateFlags;  // +0xe8 State::OnEnter |= 4
+  uint8_t stateE9;     // +0xe9 State::OnEnter: TransitionData +0x21
+  uint8_t padea[0xf0 - 0xea];
+  uint64_t cache;      // +0xf0 HeroPointerCache
+  uint32_t procFlags;  // +0xf8 0x119e120 sets, 0x119e2a0 tests; bit 3 landing allowed, bit 5 set by OnEnter
+  uint8_t padfc[0x100 - 0xfc];
+  uint8_t landSent;    // +0x100 vf21 sent the landing type to [cache+0x320]
+  uint8_t pad101[0x108 - 0x101];
+  // +0x108 landing predictor, written by 0x1455380 and reset by 0x1456130.
+  uint8_t pad108[0x354 - 0x108];
+  Vec3 landPoint;      // +0x354
+  uint8_t pad360[0x370 - 0x360];
+  float f370;          // +0x370
+  uint8_t pad374[0x3a4 - 0x374];
+  float timeToLand;    // +0x3a4
+  float f3a8;          // +0x3a8 second landing time (> 0 when valid)
+  uint8_t pad3ac[0x3b8 - 0x3ac];
+  // HeroStateJump.
+  float f3b8;          // +0x3b8 TransitionData +0x60: predictor argument (negated)
+  float f3bc;          // +0x3bc TransitionData +0x7c
+  float f3c0, f3c4, f3c8;  // +0x3c0 config
+  float phaseLimit;    // +0x3cc +0x474 bit 7 while the phase time is below it (Fall: -1)
+  float f3d0, f3d4, f3d8;  // +0x3d0 config
+  float vy;            // +0x3dc vertical speed (sound VerticalSpeed)
+  float fallTime;      // +0x3e0 time since the vertical speed became <= 0 (sound FallTime)
+  float fallDist;      // +0x3e4 height above the predicted landing point (sound FallDistanceToLanding)
+  float f3e8;          // +0x3e8
+  float f3ec;          // +0x3ec config
+  float lean;          // +0x3f0 air lean spring value (anim variable 0xf8d44865)
+  float leanVel;       // +0x3f4 its spring velocity (copied to global 0xb245df8)
+  float leanStart;     // +0x3f8 phase time after which leanBlend grows
+  float leanRate;      // +0x3fc leanBlend growth per second
+  float leanBlend;     // +0x400 <= 1
+  float f404;          // +0x404
+  float f408;          // +0x408
+  Vec3 vel;            // +0x40c velocity for the landing predictor (+0x410 = vy at entry)
+  Vec3 f418;           // +0x418 vf34 direction (x, z used)
+  uint8_t pad424[0x430 - 0x424];
+  Vec3 dir;            // +0x430 horizontal direction, carried along with the platform (vf47)
+  uint32_t type;       // +0x43c jump type (TransitionData +0x91)
+  uint32_t subtype;    // +0x440 TransitionData +0x92
+  float peakY;         // +0x444 highest hero y
+  float webTimer2;     // +0x448 phase time for 0x10ebec0 (< 0 off)
+  float webTimer1;     // +0x44c phase time for the web line (< 0 off)
+  uint32_t anim450;    // +0x450 last requested anim hash
+  uint32_t anim454;    // +0x454 entry anim hash (vf40)
+  uint32_t leanAnim;   // +0x458 0x28d7c72d
+  uint32_t headAim;    // +0x45c crc("Air_HeadAim")
+  int32_t trkState460; // +0x460 tracker state when the lean anim was requested (-1 none)
+  uint8_t trkFlag464;  // +0x464 0xf2fcb0 at that time
+  uint8_t pad465[0x468 - 0x465];
+  uint32_t f468;       // +0x468
+  uint64_t webCfg;     // +0x46c web line config handle; high dword < 0: look it up
+  uint8_t flags474;    // +0x474 bit 0 mover +0x77c bit 7 held, 2 landing event sent, 3 vf34 on, 6 landing anim
+                       //        playing, 7 phase time below phaseLimit
+  uint8_t flags475;    // +0x475 bit 1 platform attached, 4 fall-distance event sent, 5 OnExit rate
+  uint8_t pad476[0x478 - 0x476];
+  uint64_t cfg478;     // +0x478 fall-distance event thresholds (+0x30 time, +0x34 distance)
+  uint64_t cfg480;     // +0x480
+  uint64_t f488;       // +0x488
+  uint8_t f490;        // +0x490
+  uint8_t pad491[0x498 - 0x491];
+  // HeroStateFall.
+  uint32_t f498;       // +0x498 TransitionData +0x92
+  uint32_t trkHandle;  // +0x49c tracker handle (0x29bd7b0)
+  uint32_t h4a0;       // +0x4a0 component handle (ClassInfo 0xb215ce0 +0x1c)
+  float t4a4;          // +0x4a4 time in the current fall anim
+  int32_t trkState4a8; // +0x4a8 tracker state (-1 none)
+  uint32_t anim4ac;    // +0x4ac TransitionData +0x9c (landing anim override)
+  uint32_t anim4b0;    // +0x4b0 TransitionData +0xa4
+  uint32_t landAnim;   // +0x4b4 selected landing anim (0x12d2a70)
+  float f4b8;          // +0x4b8
+  float f4bc;          // +0x4bc
+  float f4c0;          // +0x4c0
+  float f4c4;          // +0x4c4
+  float f4c8;          // +0x4c8
+  float f4cc;          // +0x4cc anim variable 0x9d1aea3d (1e30 unset)
+  uint8_t b4d0, b4d1, b4d2, b4d3, b4d4, b4d5, b4d6, b4d7, b4d8, b4d9;  // +0x4d0
+  uint8_t pad4da[0x4dc - 0x4da];
+  Vec3 msgDir;         // +0x4dc message 0xdb8be1ed
+};
+static_assert(sizeof(FallProc) == 0x4e8 && offsetof(FallProc, dtScale) == 0x18 && offsetof(FallProc, enterTime) == 0xe0 &&
+              offsetof(FallProc, cache) == 0xf0 && offsetof(FallProc, procFlags) == 0xf8 && offsetof(FallProc, landSent) == 0x100 &&
+              offsetof(FallProc, landPoint) == 0x354 && offsetof(FallProc, f370) == 0x370 && offsetof(FallProc, timeToLand) == 0x3a4 &&
+              offsetof(FallProc, f3b8) == 0x3b8 && offsetof(FallProc, phaseLimit) == 0x3cc && offsetof(FallProc, vy) == 0x3dc &&
+              offsetof(FallProc, lean) == 0x3f0 && offsetof(FallProc, leanBlend) == 0x400 && offsetof(FallProc, vel) == 0x40c &&
+              offsetof(FallProc, f418) == 0x418 && offsetof(FallProc, dir) == 0x430 && offsetof(FallProc, type) == 0x43c &&
+              offsetof(FallProc, peakY) == 0x444 && offsetof(FallProc, anim450) == 0x450 && offsetof(FallProc, trkState460) == 0x460 &&
+              offsetof(FallProc, f468) == 0x468 && offsetof(FallProc, webCfg) == 0x46c && offsetof(FallProc, flags474) == 0x474 &&
+              offsetof(FallProc, cfg478) == 0x478 && offsetof(FallProc, f490) == 0x490 && offsetof(FallProc, f498) == 0x498 &&
+              offsetof(FallProc, t4a4) == 0x4a4 && offsetof(FallProc, landAnim) == 0x4b4 && offsetof(FallProc, f4cc) == 0x4cc &&
+              offsetof(FallProc, b4d0) == 0x4d0 && offsetof(FallProc, b4d9) == 0x4d9 && offsetof(FallProc, msgDir) == 0x4dc);
+
+// MoverStandard (cache+0xf8) fields used here.
+struct FallMover {
+  uint8_t pad0[0x3f4];
+  Vec3 groundNormal;   // +0x3f4 removed from the predictor velocity while +0x45d
+  uint8_t pad400[0x424 - 0x400];
+  uint32_t f424;       // +0x424 vf21 landing surface argument
+  uint8_t pad428[0x440 - 0x428];
+  float f440, f444;    // +0x440 vf21: |f440| - f444 selects the landing type
+  uint8_t pad448[0x45d - 0x448];
+  uint8_t onGround;    // +0x45d
+  uint8_t pad45e[0x460 - 0x45e];
+  uint8_t f460;        // +0x460
+  uint8_t pad461[0x680 - 0x461];
+  Vec3 f680;           // +0x680 vf31 lean reference direction
+  uint8_t pad68c[0x77c - 0x68c];
+  uint32_t flags77c;   // +0x77c
+};
+static_assert(offsetof(FallMover, groundNormal) == 0x3f4 && offsetof(FallMover, f424) == 0x424 && offsetof(FallMover, f440) == 0x440 &&
+              offsetof(FallMover, onGround) == 0x45d && offsetof(FallMover, f460) == 0x460 && offsetof(FallMover, f680) == 0x680 &&
+              offsetof(FallMover, flags77c) == 0x77c && sizeof(FallMover) == 0x780);
+
+// Anim instance from 0x28b6720(0xba9da60, handle), fields read.
+struct FallAnimInstance {
+  uint32_t hash;       // +0x00
+  uint32_t flags;      // +0x04 bit 25: 0x28f3b50 gets &+0x58 instead of +0x50
+  uint8_t pad8[0x1e - 0x8];
+  uint8_t slot;        // +0x1e 0x28cb150 argument
+  uint8_t pad1f[0x50 - 0x1f];
+  uint64_t f50;        // +0x50
+  uint8_t pad58[0x36c - 0x58];
+  uint8_t f36c;        // +0x36c nonzero: as flags bit 25
+  uint8_t pad36d[0x3f4 - 0x36d];
+  float f3f4;          // +0x3f4
+  uint8_t pad3f8[0x400 - 0x3f8];
+  float f400;          // +0x400
+};
+#pragma pack(pop)
+static_assert(offsetof(FallAnimInstance, slot) == 0x1e && offsetof(FallAnimInstance, f50) == 0x50 &&
+              offsetof(FallAnimInstance, f36c) == 0x36c && offsetof(FallAnimInstance, f400) == 0x400 && sizeof(FallAnimInstance) == 0x404);
+
+// Mutable .data globals.
+struct FallGlobals {
+  float leanVel;       // 0xb245df8 copy of +0x3f4
+  uint8_t noLean;      // 0xb245dfc vf31 off
+  uint8_t headAim;     // 0xb245dfd vf31 requests +0x45c
+  float groundEps;     // 0x993a5ec (0.01) vf21 mover +0x444 limit
+  // 0xb245f80/88/90/98: sound parameter ids of VerticalSpeed, FallTime, FallDistanceToLanding,
+  // HeroFallTimeToLand (0x307b760 of the name, computed on first use).
+  uint32_t soundId[4];
+};
+
+// Arguments of the event sender 0x2a3eea0(0xbb51c20, hash, handle, &handle, ...) that vary between sites.
+struct FallEvent {
+  uint32_t hash;
+  uint32_t a20;        // [rsp+0x20]
+  uint8_t b40;         // [rsp+0x40]
+  float f48, f50;      // [rsp+0x48], [rsp+0x50]
+};
+
+// Everything the processor obtains from other systems. Comments: the MSM2 call and its arguments; `graph`
+// is [cache+0x50].
+struct FallProcEnv {
+  virtual const Mat4& Transform() = 0;          // [actor]: rows X, Y, Z basis, translation (+0x70 scale)
+  virtual float TransformScale() = 0;           // [actor]+0x70
+  virtual FallMover& Mover() = 0;               // [cache+0xf8]
+  virtual float TimeInState() = 0;              // 0x3673d70
+  virtual float TimeInPhase() = 0;              // 0x3673d20(proc, 0): 0x28cc750 on the actor's graph component
+  virtual double FrameDt() = 0;                 // 0xc10e6e8
+  virtual uint32_t ActorHandle() = 0;           // 0x29ba730
+  // Anim graph.
+  virtual uint32_t LayerHandle() = 0;           // 0x28d2480(graph+0x70, 0)
+  virtual const FallAnimInstance* Instance(uint32_t h) = 0;  // 0x28b6720(0xba9da60, h), null when stale
+  virtual uint32_t AnimRequest(uint32_t hash) = 0;  // 0x28c7080(graph, &out, hash, 0, -1.0f, 0) -> out
+  virtual float AnimLocalTime() = 0;            // 0x28cc750(graph, 0)
+  virtual float AnimLocalDuration() = 0;        // 0x28cc330(graph, 0)
+  virtual bool AnimNearEnd(float t) = 0;        // 0x28cb900(graph, t, 0)
+  virtual void AnimSetVar(uint32_t hash, float v) = 0;  // 0x28cebc0(graph, hash, v)
+  virtual float AnimGetVar(uint32_t hash) = 0;  // 0x28d2a10(graph+0x70, &v = 0, hash, 1) -> v
+  virtual void AnimSetRate(float r) = 0;        // 0x28ce590(graph, r, 0)
+  virtual void AnimRestart(uint8_t slot) = 0;   // 0x28cb150(graph, slot)
+  virtual void AnimIflag2(const FallAnimInstance* e, uint32_t hash) = 0;  // 0x28daca0(e, hash, 1)
+  virtual void Anim28ce660(float t) = 0;                  // 0x28ce660(graph, t, 0)
+  virtual uint32_t Anim28ce180(uint32_t hash) = 0;        // 0x28ce180(graph, &out, hash, 0) -> out
+  virtual void Anim28cc150(uint32_t h) = 0;               // 0x28cc150(graph, h)
+  virtual float Anim3257000(const FallAnimInstance* e, uint32_t hash) = 0;  // 0x3257000(actor, e, hash)
+  // 0x3256bd0(actor, e, hash, &out, 3, 0) -> count of out values.
+  virtual uint32_t Anim3256bd0(const FallAnimInstance* e, uint32_t hash, uint32_t out[3]) = 0;
+  // 0x28f3b50(local ? &e+0x58 : e+0x50, hash, v) then 0x28d7b40(e, 0).
+  virtual void AnimSetState(const FallAnimInstance* e, bool local, uint32_t hash, uint32_t v) = 0;
+  // Tracker (HeroTraversalTracker).
+  virtual uint64_t Lookup(uint32_t handle) = 0;           // 0x29bd7b0(&handle)
+  virtual uint64_t CacheTracker() = 0;                    // [cache+0x250]
+  virtual uint32_t TrackerState(uint64_t trk) = 0;        // 0xf2fcd0
+  virtual uint8_t TrackerFlag(uint64_t trk) = 0;          // 0xf2fcb0
+  virtual uint8_t TrackerByte76c(uint64_t trk) = 0;       // trk+0x76c
+  virtual bool TrackerFcc0(uint64_t trk) = 0;             // 0xf2fcc0
+  virtual bool TrackerF70(uint64_t trk) = 0;              // 0xf30f70
+  virtual bool TrackerB80(uint64_t trk) = 0;              // 0xf37b80(trk, 1e30, 1e30)
+  virtual uint32_t TrackerFda0(uint64_t trk, uint32_t state) = 0;  // 0xf2fda0
+  virtual void TrackerRelease(uint64_t trk, int32_t state) = 0;    // 0xf329f0(trk, state, 0, 0)
+  // Other components.
+  virtual bool Landing() = 0;                   // 0x1454230(actor)
+  virtual bool TmLandCheck() = 0;               // 0x1135ff0(tm, 0x1136cd0(tm, &buf), 0); false without [cache+0xb8]
+  virtual float Faa920(uint64_t obj) = 0;       // 0xfaa920
+  virtual bool AbilityLocked(uint32_t id) = 0;  // [cache+0x60] HeroAbilityLock vf14 0x33cf2b0
+  virtual uint8_t* Event(const FallEvent& e, uint32_t handle) = 0;  // 0x2a3eea0 -> event or null
+  // 0x1455380(actor, &proc+0x108, &pos, &vel, negF3b8, remaining, 0.3f, 0, 0.0f, 1).
+  virtual void PredictLanding(FallProc& p, const Vec3& pos, const Vec3& vel, float negF3b8, float remaining) = 0;
+  virtual uint64_t SoundSource() = 0;           // Actor_FindComponent(actor, 0xc0db720)
+  // 0x2d38870(comp, hash, v, name, "Hero Jump Update", 0.0f, 0).
+  virtual void SoundParam(uint64_t comp, uint32_t hash, float v) = 0;
+  virtual const float* Cfg478() = 0;            // [proc+0x478]+0x30: time, distance
+  virtual uint64_t Cache320() = 0;              // [cache+0x320]
+  virtual void LandType(uint64_t obj, uint32_t type, uint32_t surface) = 0;  // 0xb9ff30(obj, type, surface, 3)
+  virtual uint64_t Platform() = 0;              // 0x35139d0(mover)
+  virtual void PlatformRelease(uint64_t plat) = 0;  // 0x3533ce0(plat, 1)
+  virtual Vec3 PlatformDir(uint64_t plat, const Vec3& pos, const Vec3& dir) = 0;  // *0x3533ae0(plat, &out, &pos, &dir)
+  // vf35 web line (not reached in the recordings).
+  virtual uint64_t WebLineConfig(uint64_t handle) = 0;  // 0x3093c20 lookup of [+0x46c]: [obj+0x30] of type 4
+  virtual bool WebLine(uint32_t* line, uint64_t cfg) = 0;  // 0xaac7a0(rope, &line, 1, 1, cfg, 0, 0)
+  virtual void WebLineAttach(FallProc& p, uint32_t line) = 0;  // vf36 0x12ddf90 + 0xab5290 + 0x10ebbc0(rope, 0, line, 0.5f)
+  virtual void WebLineRelease() = 0;            // 0x10ebec0(rope)
+};
+
+// Batch A 0x12df410 (dt already scaled by +0x18) and batch B 0x12df970.
+void FallUpdateA(FallProc& p, float dt, FallGlobals& g, FallProcEnv& env);
+void FallUpdateB(FallProc& p, FallProcEnv& env);
+
+// Virtuals and helpers, exposed for their own tests.
+void FallVf29(FallProc& p, float dt, FallProcEnv& env);               // 0x12d18a0 anim state machine
+void FallVf30(FallProc& p, float dt, FallProcEnv& env);               // 0x12d2280 anim rate
+void JumpVf31(FallProc& p, float dt, FallGlobals& g, FallProcEnv& env);  // 0x12dd330 air lean
+void JumpVf33(FallProc& p, const FallGlobals& g, FallProcEnv& env);                     // 0x12dda00 sound parameters
+void JumpVf34(FallProc& p, FallProcEnv& env);                         // 0x12ddc80 lean direction variable
+void JumpVf35(FallProc& p, FallProcEnv& env);                         // 0x12dddb0 web line timers
+void JumpBaseVf21(FallProc& p, float vy, bool force, FallGlobals& g, FallProcEnv& env);  // 0x12dfbc0
+void JumpVf47(FallProc& p, FallProcEnv& env);                         // 0x12de780
+uint32_t FallVf40(FallProc& p, uint32_t hash, FallProcEnv& env);      // 0x12d24b0 fall anim hash
+void FallAnimSelect(FallProc& p, bool force, int32_t state, FallProcEnv& env);  // 0x12d2a70
+void FallLean(FallProc& p, float dt, FallProcEnv& env);               // 0x12d28f0
+float JumpVf28(const FallProc& p);                                    // 0x12dce10
+
+// 0x3127540: angle between the (x, z) projections of a and b (0 when either is shorter than 1e-15 in product).
+float AngleXZ(const Vec3& a, const Vec3& b);
+
+}  // namespace msm2::state
