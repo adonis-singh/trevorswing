@@ -19,13 +19,9 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   the chained frame stage). Run `build/tests/attach/attach_rec data/recordings tests/testset.txt` (same
   arguments for `attach_oracle`; `ATTACH_SESSIONS=a,b` selects sessions). 0 mismatches on every stage of
   all 9 test set sessions and dev/attach-2 (entry 22:50).
-- Open: the test set (recorded 21:03) predates the collider hooks, so `attach_rec` exits 1 with "no
-  collider hooks" on each session. The re-record port-attach started at 22:47 (`harness/record_testset.py`,
-  log `data/scratch/port-attach/testset-rerecord2.log`) failed on its first session: the new
-  `abilities_ground` session (abilities workstream) entered HeroStateSwingCorner 0 times against the 4
-  its json expects, and the tool aborts the whole set on that. Once that session passes, run
-  `python3 -u harness/record_testset.py` when no other one runs (`pgrep -af record_testset`), then both
-  tests. Until then the recorded collider stage runs on dev/attach-2..4 (test set pads, attach.spec).
+- Verified on the 18-session test set (recorded 00:50-01:36 with attach.spec incl. collider hooks): every
+  recorded and oracle stage 0 mismatches, 274,118,732 checks (entry 10-01 01:55). Now works as swarm
+  agent `attach-port` (swarm/board.md).
 - The mover velocity and TimeInState behind the stuck timer can't be recorded at the non-VEX sites
   available; the recorded update stage derives them from the recorded outcome, and the oracle covers the
   condition fully.
@@ -172,3 +168,35 @@ Log: `data/scratch/port-attach/tests-all.log`.
 All 0 mismatches. Every other stage (5 recorded, 4 oracle) also has 0 mismatches on all 9 sessions; the
 recorded collider stage runs only on dev/attach-2 (0 mismatches) until the test set is re-recorded. Log
 `data/scratch/port-attach/tests-frame.log`.
+
+## 2026-10-01 01:55 — 18-session test set: all stages 0 mismatches, collider stage included
+
+`build/tests/attach/attach_rec data/recordings tests/testset.txt` and `attach_oracle` with the same
+arguments: both exit 0. Checks per stage (all 0 mismatches; o. = oracle):
+
+| session | slope | gather | generate | issue | select | collider issue | collider update | collider checks | o.gather | o.generate | o.input/slope/commit | o.collider | o.frame |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| abilities_ground | 5056 | 986518 | 236720 | 79640 | 10112 | 13044 | 452 | 904 | 2696086 | 5272020 | 60672 | 14126712 | 883257 |
+| corners_turns | 4787 | 524736 | 219103 | 58372 | 9574 | 74523 | 2612 | 5211 | 1424726 | 4226040 | 57444 | 13380069 | 532273 |
+| fall_rt100 | 630 | 88807 | 30918 | 10746 | 1260 | 1140 | 40 | 80 | 240256 | 682110 | 7560 | 1764075 | 74613 |
+| fall_rt130 | 653 | 95489 | 32401 | 11434 | 1306 | 2223 | 78 | 156 | 259667 | 709020 | 7836 | 1828176 | 81165 |
+| fall_rt170 | 650 | 70853 | 25413 | 6266 | 1300 | 5529 | 194 | 384 | 191128 | 644670 | 7800 | 1820675 | 67711 |
+| falls_landings | 4574 | 926201 | 270542 | 128092 | 9148 | 16131 | 566 | 1132 | 2539801 | 5095350 | 54888 | 12784533 | 754391 |
+| high_swings | 3485 | 293150 | 160028 | 51530 | 6970 | 76380 | 2680 | 5342 | 792123 | 3009240 | 41820 | 9743530 | 307867 |
+| hitches | 3345 | 238206 | 119245 | 23478 | 6690 | 28377 | 990 | 1974 | 644657 | 3080610 | 40140 | 9355710 | 243788 |
+| low_swings | 4786 | 996634 | 245498 | 90770 | 9572 | 53487 | 1872 | 3742 | 2735636 | 4959630 | 57432 | 13379362 | 843919 |
+| peter_zip_wings | 4134 | 418964 | 217558 | 81234 | 8268 | 52839 | 1854 | 3698 | 1132809 | 3870360 | 49608 | 11558878 | 411231 |
+| point_launch | 3476 | 445050 | 173972 | 47800 | 6952 | 16587 | 582 | 1158 | 1210922 | 3338010 | 41712 | 9719087 | 403475 |
+| swing_dive | 5214 | 517107 | 223710 | 64998 | 10428 | 70821 | 2484 | 4952 | 1398289 | 4534920 | 62568 | 14571238 | 534231 |
+| swing_hang | 4772 | 429582 | 196588 | 53518 | 9544 | 63267 | 2218 | 4422 | 1154634 | 4543110 | 57264 | 13342814 | 412958 |
+| swing_jump_chain | 3935 | 448341 | 181811 | 57112 | 7870 | 70566 | 2476 | 4940 | 1215194 | 3436290 | 47220 | 11005510 | 460935 |
+| swing_walls | 2187 | 403829 | 126287 | 52230 | 4374 | 40242 | 1412 | 2824 | 1095759 | 2155140 | 26244 | 6115754 | 347690 |
+| web_zip | 3063 | 170730 | 125083 | 33450 | 6126 | 25104 | 878 | 1750 | 459283 | 2497950 | 36756 | 8564101 | 190024 |
+| zip_fan | 3259 | 207095 | 130319 | 34628 | 6518 | 32889 | 1154 | 2304 | 558547 | 2800980 | 39108 | 9115433 | 216735 |
+| zip_wall | 3687 | 784489 | 157915 | 46032 | 7374 | 7437 | 260 | 520 | 2144488 | 3942900 | 44244 | 10311209 | 678750 |
+
+Total 274118732 checks, 0 mismatches.
+
+Recorded collider coverage over the set: 11602 issues (27 with wall plant rays), 7 line checks blocked,
+1 line broken (swing_walls), 1 wall normal (corners_turns), 0 stuck. Stuck and custom-anchor paths are
+covered by the oracle only. Log `data/scratch/port-attach/tests-18.log`.
