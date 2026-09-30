@@ -1,11 +1,22 @@
 #include "contact.h"
 
 #include "../math/sse.h"
+#include "arc.h"
 #include "common.h"
 
 namespace msm2 {
 
 using detail::sqrt_ss;
+
+namespace {
+
+// 0x29ba760 GetPosition: translation row of the actor transform [[this+0x10]].
+Vec3 ActorPosition(const SwingDriver& d) {
+  const Vec4& t = (*static_cast<const Mat4* const*>(d.actor))->r[3];
+  return {t.x, t.y, t.z};
+}
+
+}  // namespace
 
 Vec3 Swing_ContactDamp(SwingDriver& d, SwingEnv& e, const Vec3& V, float dt) {
   Vec3 out = V;
@@ -87,6 +98,75 @@ Vec3 Swing_TangentVel(const SwingDriver& d, const SwingEnv& e, const Vec3& V, co
     }
   }
   return out;
+}
+
+Vec3 Swing_ModeAndDamping(SwingDriver& d, SwingEnv& e, const Vec3& V, const Vec3& dir, const Vec3& A, float dt) {
+  const Vec4& p0 = d.actor_xf.r[3];
+  float arc = Swing_ArcAngles(Swing_WorldAttachB(d), {p0.x, p0.y, p0.z}, dir, false).arc;
+  if (d.mode == 0) {
+    if (arc > 90.0f) {
+      d.mode = 1;
+      d.upswing_reached = 1;
+    }
+  } else if (d.mode == 1) {
+    bool timeUp = TimeInState(d, e) > 0.3f;
+    bool late = arc > 190.0f;
+    bool falling = 0.0f > V.y && arc > 105.0f;
+    if (d.pole && !d.loop_done) {
+      float sp = Len(V);
+      float circ = Dist(A, ActorPosition(d)) * 6.2831855f;
+      if (!(sp >= 0.1f) || (sp < 33.0f && circ / sp > 8.0f)) {
+        e.proc->f2ed = 0;
+        d.pole = 0;
+      }
+    }
+    if (arc > 179.5f && d.pole) {
+      float cap = fmin_sse(fmax_sse(d.hspeed_cap + 5.0f, 70.0f), fmax_sse(d.hspeed_cap, 80.0f));
+      d.hspeed_cap = cap;
+      d.hspeed_cap_full = cap;
+      d.mode = 2;
+    } else if (timeUp && (late || falling)) {
+      d.mode = 3;
+      e.trk->flags76e &= 0xef;
+    }
+  } else if (d.mode == 2) {
+    if (arc > 0.0f && arc < 90.0f) {
+      d.mode = 0;
+      d.loop_done = 1;
+      e.proc->f2ee = 1;
+    }
+  }
+  if (d.pole && !d.loop_done) return V;
+
+  float tgt = 0.0f;
+  if (d.stick_mag > 0.01f && !(0.99f >= d.steer_enable)) {
+    float hx = d.vel.x, hz = d.vel.z;
+    float m = fmax_sse(fmax_sse(fabs_bits(hz), 0.0f), fabs_bits(hx));
+    if (m > 0.0f) {
+      float s = 1.0f / m;
+      float x = s * hx, z = s * hz;
+      float k = 1.0f / sqrt_ss(z * z + x * x);
+      hx = k * x, hz = k * z;
+    }
+    if (!(hz * d.stick_dir.z + hx * d.stick_dir.x >= -0.707f)) {
+      float k = d.mode == 3 ? fmax_sse(fabs_bits(90.0f - arc) * 0.022222223f, 0.0f)
+                            : fmax_sse((arc - 80.0f) * 0.025f, 0.0f);
+      tgt = fmin_sse(k, 1.0f) * d.stick_mag;
+    }
+  }
+  d.pull_back = MoveTowards(d.pull_back, tgt, 5.0f, dt);
+  float base = d.mode == 3 ? 0.02f : 0.0f;
+  float k = d.pull_back >= 0.0001f ? (0.15f - base) * d.pull_back + base : 0.0f;
+  float ex = 0.0f;
+  if (d.mode == 3) {
+    d.mode3_timer = dt + d.mode3_timer;
+    float c = Sat(d.mode3_timer * 0.1f);
+    ex = (sqrt_ss(c) * c) * 0.12f;
+  }
+  float r = fmin_sse(ex + k, 1.0f);
+  if (!(r > 0.0001f)) return V;
+  float len = Len(V);
+  return SetLen(V, fmax_sse(len - (len * r) * dt, 0.0f));
 }
 
 }  // namespace msm2

@@ -31,4 +31,15 @@ MS float* shadow_tangent_vel(uint8_t* drv, float* out, const float* v, const flo
 }
 SWING_SHADOW(TangentVel, 0x13374e0, shadow_tangent_vel, {0x1334914, 0x1334e26, 0x1334ebe, 0x1335ac1});
 
+MS float* shadow_mode_damping(uint8_t* drv, float* out, const float* v, const float* dir, const float* a, float dt) {
+  ts::ShadowCall s("ModeAndDamping", drv);
+  Vec3 r = msm2::Swing_ModeAndDamping(s.d, s.env, s.vec(v), s.vec(dir), s.vec(a), dt);
+  s.store(out, r);
+  s.original();
+  ts::original<decltype(&shadow_mode_damping)>(0x1332c90)(drv, out, v, dir, a, dt);
+  s.cmp("out", r, out);
+  return out;
+}
+SWING_SHADOW(ModeAndDamping, 0x1332c90, shadow_mode_damping, {0x1334729});
+
 }  // namespace
