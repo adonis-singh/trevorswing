@@ -648,6 +648,7 @@ hook fn_f33650 f33650
   callers 1330b80-13310a5
   pre  regs
   pre  stk    rsp+0x28 4
+  pre  trk    rcx 0x780
   post trk    @rcx 0x780
 hook fn_10f1ed0 10f1ed0
   callers 1330b80-13310a5
