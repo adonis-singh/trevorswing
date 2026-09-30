@@ -1029,6 +1029,8 @@ hook HeroStateJump_UpdateA 12df410
   pre  c320   [rcx+0xf0]+0x320 8
   pre  sslot  [[rcx+0x10]+0x80]+0x3720 0x40
   pre  g3a5ec img+0x993a5ec 4
+  pre  c478   [rcx+0x478]+0x30 8
+  pre  g5f80  img+0xb245f80 0x20
   post proc   @rcx 0x4e8
   post mover  [[@rcx+0xf0]+0xf8] 0x780
   post g5df8  img+0xb245df8 8
@@ -1247,6 +1249,7 @@ hook fn_3257000 3257000
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
   pre  regs
+  pre  ent    rdx 0x404
   post regs
 hook fn_3256bd0 3256bd0
   callers 12d1540-12d2d80
@@ -1480,6 +1483,371 @@ hook fn_105c6b0 105c6b0
   pre  ret    rsp 8
   pre  regs
   post regs
+# Air motion vf41 0x12eb300 (tests/state/air_motion_test.cpp, port/state/air_motion.cpp). vf41 and the
+# driver virtuals it calls (ported; driver dumped before and after each), and the engine calls inside them,
+# filtered by return address to the ported functions: vf41 12eb300-12ec605, vf49 12ed340-12ed3b0,
+# Fall vf49 12d36b0-12d370d, vf22 12e9b10-12e9c16, vf24 12e9c30-12e9dba, vf46 12ed210-12ed24f,
+# vf53 12ed550-12ed97f, vf56 12ed990-12ee4d3, Fall vf56 12d3330-12d3494, vf57 12ee4e0-12ee9ed,
+# vf58 12ee9f0-12eea5c, vf60 12eea60-12eee66, Fall vf60 12d34a0-12d3549, vf61 12eee70-12ef2f5,
+# vf62 12ef300-12ef770, Fall vf70 12d3550-12d36ad, 0x12efda0 12efda0-12efe5f.
+# Globals: 0xb24710c air time, 0xb247134 facing blend (vf57), 0x99c181c/0x99c1824 stick thresholds,
+# 0x99e81d0 ceiling margin, 0xb24b630 debug flag. cam15c is HeroCameraManager +0x15c (vf41 copies +0x180).
+hook JumpLocal_vf41 12eb300
+  pre  actor  [rcx+0x10] 0xb0
+  pre  xform  [[rcx+0x10]] 0x40
+  pre  clock  img+0xc10e6e0 0x30
+  pre  glead  img+0xb24710c 4
+  pre  gair   img+0xb247134 4
+  pre  gk     img+0x99c181c 0xc
+  pre  g81d0  img+0x99e81d0 4
+  pre  gdbg   img+0xb24b630 1
+  pre  tm7c0  [rcx+0x110]+0x7c0 4
+  pre  mover  [[rcx+0x128]+0xf8] 0x690
+  post cam15c [[@rcx+0x128]+0x108]+0x15c 12
+  post gair   img+0xb247134 4
+hook JumpLocal_vf49 12ed340
+  callers 12eb300-12ec605 12d36b0-12d370d
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post drv    @rcx 0x3c0
+  post out    @rdx 12
+hook FallLocal_vf49 12d36b0
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post drv    @rcx 0x3c0
+  post out    @rdx 12
+hook JumpLocal_vf40 12eb0e0
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf24 12e9c30
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post drv    @rcx 0x3c0
+hook JumpLocal_vf22 12e9b10
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  stk    rsp 0x38
+  post drv    @rcx 0x3c0
+  post a      @rdx 4
+  post b      @r8 4
+  post c      @r9 4
+  post d      [@rsp+0x28] 4
+hook JumpLocal_vf46 12ed210
+  callers 12eb300-12ec605 12ee9f0-12eea5c 12ed990-12ee4d3
+  pre  regs
+  post regs
+hook JumpLocal_vf52 12ed4c0
+  callers 12eb300-12ec605
+  pre  regs
+  pre  stk    rsp 0x40
+  post regs
+hook JumpLocal_vf53 12ed550
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  stk    rsp 0x40
+  pre  dir    rdx 12
+  pre  disp   [rsp+0x28] 12
+  post drv    @rcx 0x3c0
+  post regs
+  post out    [@rsp+0x38] 4
+hook JumpLocal_vf56 12ed990
+  callers 12eb300-12ec605 12d3330-12d3494
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  stk    rsp 0x48
+  pre  dir    r8 12
+  pre  disp   [rsp+0x28] 12
+  pre  mover  [[rcx+0x128]+0xf8] 0x690
+  post drv    @rcx 0x3c0
+  post out    @rdx 12
+hook FallLocal_vf56 12d3330
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  stk    rsp 0x48
+  post drv    @rcx 0x3c0
+  post out    @rdx 12
+hook FallLocal_vf70 12d3550
+  callers 12d3330-12d3494
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  res    rdx 12
+  post drv    @rcx 0x3c0
+  post res    @rdx 12
+hook OverLedgeLocal_vf56 12f3ab0
+  callers 12eb300-12ec605
+  pre  regs
+hook OverLedgeLocal_vf57 12f4030
+  callers 12eb300-12ec605
+  pre  regs
+hook JumpLocal_vf57 12ee4e0
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  stk    rsp 0x38
+  post drv    @rcx 0x3c0
+  post out    @rdx 12
+  post flag   @r8 1
+hook JumpLocal_vf58 12ee9f0
+  callers 12eb300-12ec605
+  pre  regs
+  post regs
+hook JumpLocal_vf48 12ed250
+  callers 12eb300-12ec605
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  fac    rdx 12
+  post drv    @rcx 0x3c0
+  post fac    @rdx 12
+  post flag   @r8 1
+hook JumpLocal_vf60 12eea60
+  callers 12ed990-12ee4d3 12d34a0-12d3549
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  fin    rdx 12
+  post drv    @rcx 0x3c0
+  post fin    @rdx 12
+hook FallLocal_vf60 12d34a0
+  callers 12ed990-12ee4d3
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  fin    rdx 12
+  post drv    @rcx 0x3c0
+  post fin    @rdx 12
+hook JumpLocal_vf61 12eee70
+  callers 12ed990-12ee4d3
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  stk    rsp 0x38
+  pre  base   rdx 12
+  pre  v      r8 12
+  post drv    @rcx 0x3c0
+  post base   @rdx 12
+hook JumpLocal_vf62 12ef300
+  callers 12ed990-12ee4d3
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  stk    rsp 0x48
+  pre  base   rdx 12
+  pre  dir    r8 12
+  pre  disp   r9 12
+  post drv    @rcx 0x3c0
+  post base   @rdx 12
+hook fn_12efda0 12efda0
+  callers 12ed990-12ee4d3 12ee4e0-12ee9ed
+  pre  regs
+  post regs
+hook JumpLocal_vf20 12e99e0
+  callers 12e9c30-12e9dba 12ed210-12ed24f 12ed550-12ed97f 12ee4e0-12ee9ed 12eee70-12ef2f5 12ef300-12ef770
+  pre  regs
+  post regs
+  post cfg    rax 0x70
+hook JumpLocal_vf21 12e9a80
+  callers 12e9b10-12e9c16
+  pre  regs
+  post regs
+  post cfg    rax 0x28
+hook fn_1137960 1137960
+  callers 12ed340-12ed3b0
+  pre  regs
+  post out    @rdx 12
+hook fn_35135e0 35135e0
+  callers 12eb300-12ec605
+  pre  regs
+  post regs
+hook fn_28a8970 28a8970
+  callers 12eb300-12ec605
+  pre  regs
+  post regs
+hook fn_3535590 3535590
+  callers 12eb300-12ec605
+  pre  regs
+  post regs
+hook fn_3512df0 3512df0
+  callers 12eb300-12ec605
+  pre  regs
+  post mover  @rcx 0x690
+hook fn_352f6f0 352f6f0
+  callers 12eb300-12ec605
+  pre  regs
+  post out    @rdx 12
+hook InputQueryByHash 144da50
+  callers 12eb300-12ec605
+  pre  regs
+  post regs
+hook anim_ltime 28cc750
+  callers 12eb300-12ec605
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook anim_ldur 28cc330
+  callers 12eb300-12ec605
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook fn_28cbd60 28cbd60
+  callers 12eb300-12ec605
+  pre  regs
+  post out    @rdx 0x14
+hook cam_matrix 1059030
+  callers 12eb300-12ec605
+  post m      @rdx 64
+hook swing_stickturn 1457950
+  callers 12eb300-12ec605
+  pre  regs
+  pre  dir    rdx 12
+  post ret    rax 12
+hook swing_stickovr 145e9d0
+  callers 12eb300-12ec605
+  pre  regs
+  pre  dir    rdx 12
+  post ret    rax 1
+  post dir    @rdx 12
+hook fn_f31190 f31190
+  callers 12eb300-12ec605
+  pre  regs
+  pre  stk    rsp 0x40
+  pre  pos    rdx 12
+  pre  dir    r8 12
+  pre  mag    r9 4
+  post dir    @r8 12
+  post mag    @r9 4
+hook fn_425ee0 425ee0
+  callers 12eb300-12ec605 12ed990-12ee4d3
+  pre  regs
+  post out    @rdx 0x20
+hook fn_107ddd0 107ddd0
+  callers 12ed990-12ee4d3
+  pre  regs
+hook fn_f3caa0 f3caa0
+  callers 12ed990-12ee4d3
+  pre  regs
+  post regs
+hook swing_platvel 145d7f0
+  callers 12ed990-12ee4d3
+  pre  regs
+  pre  pos    r8 12
+  pre  v      r9 12
+  post regs
+  post out    @rcx 12
+hook swing_platdisp 145e2e0
+  callers 12ed990-12ee4d3
+  pre  regs
+  pre  pos    r8 12
+  pre  d      r9 12
+  post regs
+  post out    @rcx 12
+hook MoverStandard_vf18 350ec00
+  callers 12d3330-12d3494
+  pre  regs
+  post regs
+hook fn_29bd7b0 29bd7b0
+  callers 12eb300-12ec605 12d34a0-12d3549
+  pre  regs
+  pre  h      rcx 4
+  post regs
+hook fn_f14c70 f14c70
+  callers 12eb300-12ec605
+  pre  regs
+  pre  res    rdx 12
+  post res    @rdx 12
+hook fn_faa7b0 faa7b0
+  callers 12d34a0-12d3549
+  pre  regs
+  pre  stk    rsp 0x30
+  post regs
+  post h      @rdx 4
+hook fn_f30e90 f30e90
+  callers 12ee4e0-12ee9ed
+  pre  regs
+  post regs
+hook fn_f30380 f30380
+  callers 12ee4e0-12ee9ed
+  pre  regs
+  post out    @rdx 12
+hook fn_1138880 1138880
+  callers 12eea60-12eee66
+  pre  regs
+  post regs
+hook fn_f2fd50 f2fd50
+  callers 12eea60-12eee66
+  pre  regs
+  post regs
+hook fn_1136980 1136980
+  callers 12ef300-12ef770
+  pre  regs
+  post regs
+hook fn_f30e80 f30e80
+  callers 12eb300-12ec605
+  pre  regs
+  post regs
+hook fn_f2fce0 f2fce0
+  callers 12eb300-12ec605
+  pre  regs
+  post regs
+hook fn_f31080 f31080
+  callers 12eb300-12ec605
+  pre  regs
+  post regs
+hook fn_f31e30 f31e30
+  callers 12eb300-12ec605
+  pre  regs
+  pre  stk    rsp 0x48
+  pre  res    rdx 12
+  pre  fac    r8 12
+  post fac    @r8 12
+hook fn_f3c540 f3c540
+  callers 12ed550-12ed97f
+  pre  regs
+  post regs
+  post cfg    rax 0x60
+hook fn_f2f5e0 f2f5e0
+  callers 12ed550-12ed97f
+  pre  regs
+  post regs
+hook fn_1161fd0 1161fd0
+  callers 12ed550-12ed97f
+  pre  regs
+  post regs
+hook fn_1138620 1138620
+  callers 12ed550-12ed97f 12efda0-12efe5f
+  pre  regs
+  post regs
+hook fn_29e1050 29e1050
+  callers 12e9c30-12e9dba
+  pre  regs
+  post regs
+hook Input_AnalogAbove 29df9b0
+  callers 12e9c30-12e9dba
+  pre  regs
+  post regs
+hook fd_proc 119f3f0
+  callers 12d3550-12d36ad
+  pre  ret    rsp 8
+  post proc   rax 0x4e8
+hook GetHeroTraversalConfig 107e070
+  callers 12d3550-12d36ad
+  post regs
+  post c1fe0  rax+0x1fe0 4
+hook anim_instance 28b6720
+  callers 12d3550-12d36ad 12efda0-12efe5f
+  pre  ret    rsp 8
+  post regs
+  post inst   rax 0x20
+  post ent3f4 rax+0x3f4 0x14
+hook fd_msgset 3505730
+  callers 12eb300-12ec605
+  pre  regs
+  pre  val    r8 16
+hook fd_3678bf0 3678bf0
+  callers 12eb300-12ec605
+  pre  regs
 hook fn_29bd7b0 29bd7b0
   callers 12d18a0-12d2273
   pre  ret    rsp 8
@@ -1488,6 +1856,8 @@ hook fn_29bd7b0 29bd7b0
 hook fd_abilitylock 33cf2b0
   callers 12d18a0-12d2273
   pre  ret    rsp 8
+  pre  regs
+  post regs
 hook State_TimeInPhase 3673d20
   callers 12df410-12df966
   pre  ret    rsp 8
