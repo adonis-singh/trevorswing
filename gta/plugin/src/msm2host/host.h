@@ -1,7 +1,8 @@
 // GTA host adapter for the MSM2 traversal (GOAL.md "Mode switch").
 //
-// GTA mode: the ped is GTA's. On foot, not aiming, not ragdolled, holding RT (INPUT_ATTACK) for 0.05 s
-// (MSM2's TransitionSwing hold time) enters traversal mode.
+// GTA mode: the ped is GTA's. On foot, not aiming, not ragdolled, a fresh RT (INPUT_ATTACK) press enters traversal
+// mode. The traversal starts in MSM2's HeroStateJump (ped on the ground) or HeroStateFall (airborne); the ported
+// airborne CheckTransitions then starts the swing through TransitionSwing (air.h), as in MSM2.
 // Traversal mode: the Traversal is seeded with the ped's position, velocity, facing and the gameplay camera;
 // each frame it gets GTA's frame time, the pad and the ped's position after GTA's collision, and returns a
 // target position (applied as velocity so GTA still resolves collisions), facing and camera (scripted camera).
@@ -12,6 +13,7 @@
 #include <memory>
 #include <string>
 
+#include "anim.h"
 #include "crossgame.h"
 #include "traversal.h"
 #include "world.h"
@@ -45,10 +47,11 @@ private:
 
     GtaWorld world_;
     CrossGame cross_;
+    AnimDriver anim_;
     GVec cmdPrev_{};  // velocity set on the ped last traversal frame
     std::unique_ptr<Traversal> trav_;
     bool active_ = false;
-    float hold_ = 0;
+    float rtPrev_ = 1;  // RT last frame: entry needs a fresh press
     int cam_ = 0;
     int enters_ = 0, exits_ = 0;
     std::string lastExit_ = "none";

@@ -32,7 +32,8 @@ target_link_libraries(TrevorSwingCore PRIVATE msm2port)
 
 foreach(t TrevorSwing TrevorSwingCore)
   # src/ first so our nativeCaller.h replaces the SDK's; types.h comes from the SDK.
-  target_include_directories(${t} PRIVATE src ${GEN} ${PROJECT_SOURCE_DIR}/volumes/runtime ${SHV_SDK}/inc)
+  target_include_directories(${t} PRIVATE src ${GEN} ${PROJECT_SOURCE_DIR}/volumes/runtime ${PROJECT_SOURCE_DIR}/port
+                                           ${SHV_SDK}/inc)
   target_compile_options(${t} PRIVATE -Wno-unused-function -Wno-unused-parameter)
   target_link_options(${t} PRIVATE ${PLUGIN_LINK})
   set_target_properties(${t} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}

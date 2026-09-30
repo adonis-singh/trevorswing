@@ -2,8 +2,8 @@
 // trigger mode is active. Everything here is in MSM2 space (Y up, metres, seconds); host.cpp converts.
 //
 // The ported MSM2 hero states (port/state, port/swing, port/attach, port/zip, port/launch, port/camera) are
-// wrapped behind Traversal. Until they exist, makeStandIn() provides the plugin's own rope integrator
-// (standin.cpp, NOT MSM2 code) so the mode switch, input, world queries and camera can be exercised in game.
+// wrapped behind Traversal. The airborne transitions already run the port (air.h: Jump/Fall CheckTransitions and
+// TransitionSwing); the motion is still the plugin's own integrator (standin.cpp, NOT MSM2 code).
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -40,6 +40,26 @@ struct Observed {
     Vec3 pos, vel;
 };
 
+// Traversal state as the animation driver needs it (docs/anim.md section 5).
+enum class Move {
+    Jump,          // HeroStateJump from the ground
+    Fall,          // HeroStateFall
+    Swing,         // HeroStateSwing
+    SwingRelease,  // airborne after letting go of the line
+    SwingJump,     // airborne after a jump off the line
+    Zip,           // web zip pull
+    LaunchPull,    // point launch: pull to the point
+    LaunchAir,     // point launch: airborne after the launch
+};
+
+struct AnimState {
+    Move move;
+    float swingTime;   // Swing_Time = sat(arc angle / 180), monotonic within one swing
+    bool rightHand;    // web line in the right hand
+    bool kick;         // swing kick started this frame
+    bool landSoon;     // falling and less than one landing anticipation clip away from the ground
+};
+
 struct Output {
     Vec3 pos, vel;   // pos: where the traversal wants the ped (host sets velocity; GTA collides)
     Vec3 forward;    // facing, unit
@@ -50,6 +70,7 @@ struct Output {
     bool line;       // a web line is attached; lineAnchor is its world end
     Vec3 lineAnchor;
     const char* state;  // name of the active traversal state (logging)
+    AnimState anim;
 };
 
 // An attachable volume in MSM2 space: a baked SwingVolumes record (static, from the .tsvol) or one built each

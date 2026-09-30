@@ -47,6 +47,7 @@ void Host::init(const std::string& volumesPath) {
     g_hostMxcsr = _mm_getcsr();
     world_.load(volumesPath);
     trav_ = makeStandIn();
+    anim_.load();
 }
 
 void Host::forceEnter(const float* velGta) {
@@ -90,8 +91,10 @@ void Host::exit(const char* why) {
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(headingOf(camF) - ENTITY::GET_ENTITY_HEADING(p));
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0, 1);
     cross_.reset();
+    if (std::string(why) == "grounded") anim_.land(p);
+    else anim_.stop(p);
     active_ = false;
-    hold_ = 0;
+    rtPrev_ = 1;
     ++exits_;
     lastExit_ = why;
 }
@@ -113,8 +116,9 @@ void Host::tick(bool canEnter) {
 
     if (!active_) {
         bool ready = enabled && canEnter && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
-        hold_ = ready && pad.rt > 0.12f ? hold_ + dt : 0;
-        if (hold_ >= 0.05f) enter(nullptr);
+        bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
+        rtPrev_ = pad.rt;
+        if (ready && press) enter(nullptr);
         if (!active_) return;
     }
     if (!onFoot) {
@@ -132,6 +136,7 @@ void Host::tick(bool canEnter) {
         o = trav_->step(dt, pad, obs, world_);
     }
     last_.out = o;
+    if (anim_.load()) anim_.update(p, o.anim, dt);
 
     GVec v = toGta((o.pos - obs.pos) * (1.0f / dt));
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
@@ -158,17 +163,17 @@ void Host::shutdown() {
 }
 
 std::string Host::status() const {
-    char buf[640];
+    char buf[900];
     const Output& o = last_.out;
     GVec a = toGta(o.lineAnchor);
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lx=%.3f ly=%.3f buttons=0x%04X volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
-             "impulse=%.1f,%.1f,%.1f",
+             "impulse=%.1f,%.1f,%.1f %s",
              enabled, active_, trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, world_.staticCount(),
              world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
-             cross_.lastImpulse.z);
+             cross_.lastImpulse.z, anim_.status(player()).c_str());
     return buf;
 }
 

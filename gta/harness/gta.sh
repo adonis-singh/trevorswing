@@ -65,10 +65,8 @@ case "${1:-}" in
     pid=$(gs_pid); kill -0 "$pid" && echo "running pid=$pid display=$(cat "$STATE/display") socket=$(cat "$STATE/socket")"
     ;;
   reload)
-    # Rebuild the plugin and hot-swap TrevorSwingCore.dll inside the running game.
-    # Re-configure first: port/ subdirectories gain CMakeLists.txt files, which the directory glob misses.
-    cmake -S "$ROOT" -B "$ROOT/gta/plugin/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/mingw.cmake" >/dev/null
-    cmake --build "$ROOT/gta/plugin/build"
+    # Rebuild the plugin (committed port + working gta/plugin) and hot-swap TrevorSwingCore.dll in the running game.
+    "$ROOT/gta/plugin/tools/build.sh"
     python3 "$ROOT/gta/harness/gtactl.py" reload
     ;;
   pid) gs_pid ;;
