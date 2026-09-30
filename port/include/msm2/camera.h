@@ -297,6 +297,50 @@ Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam);
 // returns out.v[3], stored at camera object component +0x4c by 0x9bd8a0 (with -1 at +0x54/+0x58/+0x5c).
 float FollowController_Output(const FollowController& c, const Mat4& cam, float& lens_fov, FollowCameraMover& mv);
 
+// Result of the mode selection 0xf7cd10 (not ported: hero state and camera queries): return value and the
+// controller fields it writes.
+struct FollowModeSelect {
+  bool changed = false;
+  uint32_t h_28 = 0;
+  int32_t mode = 0;
+  float z_scale = 0, height_add = 0, eb0 = 0;
+  uint8_t pos_on = 0, eb9 = 0, ebb = 0, ebd = 0;
+};
+// Result of the override camera selection 0xf7d710 (not ported: component queries): return value and the
+// fields it writes when it returns true.
+struct FollowOverrideSelect {
+  bool changed = false;
+  uint8_t out_hold = 0, override_ = 0;
+  uint32_t h_override = 0;
+};
+// Engine reads of FollowController::Update 0xf7ee30.
+struct FollowControllerGame {
+  bool loading = false;  // GameLoadSystem vf17, read when snap is false
+  Vec3 pos;              // 0x29ba760 position, read while pos_on
+  FollowModeSelect sel;
+  CamBlock b170;         // mode change: block 0x170 from the config (+0x30, +0x34, +0x38, +0xd0, 0x2ffe460 x3)
+  bool dc8_live = false; // mode change: h_db8[4] resolves
+  FollowOverrideSelect ovr;
+  bool q1ac = false;     // HeroCameraManager 0x105e100(cm, 0): all modules inactive
+  const HeroSwingCameraConfig* swing_cfg = nullptr;
+  SwingCamUpdateGame swing;
+  SwingCamWorld swing_world;
+  Quat pivot_q;          // FollowController_PivotVec inputs
+  Vec3 pivot_target;
+  bool query_blend = false, query_out = false;  // FollowController_Blend queries
+};
+struct FollowControllerOut {
+  SwingCamUpdateOut swing;
+  bool release_dd8 = false;  // 0xf80600: 0x105c380(cm, 0, 0) when cm+0x220 == h_dd8, else 0x29bd730
+};
+// 0xf7ee30 FollowController::Update(c, dt, snap) up to the output: timers, mode change (block 0x170, blend
+// restart), override change, the camera modules, PivotVec and Blend, then the tail 0xf80600. The host calls
+// FollowController_Output after it (the game calls 0xf7be60 between Blend and the tail, which does not read
+// what the tail writes). dt = game clock delta / time scale (0xc10e6e8 / 0x9f97430). Only the SwingCam module
+// is ported: a mode whose module is another one aborts, as do mode 0xf (clock dt) and need_handles.
+void FollowController_Update(FollowController& c, float dt, bool snap, const FollowControllerGame& g,
+                             FollowControllerOut& out);
+
 // HeroCameraManager vf20 0x10595b0 (+0xa0), read by Swing_Steering 0x1331c40: stick X of the mover of
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }

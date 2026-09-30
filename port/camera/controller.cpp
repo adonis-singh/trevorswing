@@ -145,4 +145,144 @@ float FollowController_Output(const FollowController& c, const Mat4& cam, float&
   return c.out.v[3];
 }
 
+namespace {
+
+// Module of each mode (0xf7ee30 jump table), as an offset in the controller; 0 = none.
+uint64_t module_off(int32_t mode) {
+  switch (mode) {
+    case 1: return 0x878;
+    case 2: return 0x458;
+    case 3: return 0x3f8;
+    case 5: return 0xd00;
+    case 6:
+    case 7: return 0x4c0;
+    case 8: return 0x8f0;
+    case 0xb: return 0xbf8;
+    case 0xf: return 0xcc0;
+    case 0x18: return 0xc80;
+    case 0x19: return 0x5b0;
+    case 0x1a: return 0x640;
+    case 0x1b: return 0x8c0;
+    default: return 0;
+  }
+}
+
+// Modes whose module update gets active = true (the module list of 0xf7ee30, SwingCam excluded).
+bool other_module_mode(int32_t mode) {
+  switch (mode) {
+    case 1: case 2: case 3: case 6: case 7: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
+
+void FollowController_Update(FollowController& c, float dt, bool snap, const FollowControllerGame& g,
+                             FollowControllerOut& out) {
+  const float zero = 0.0f, one = 1.0f;
+  c.snap = snap || g.loading;
+  if (c.e68 && c.e58 > zero) {
+    if (c.e58 > dt || !(dt >= zero)) {
+      c.e58 = c.e58 - dt;
+    } else {
+      c.e40 = c.e5c;
+      c.e68 = 0;
+      c.e58 = F(0xbf800000);
+      c.e50 = 1;
+    }
+  }
+  if (c.pos_on) {
+    if (snap || c.mode != c.pos_mode) {
+      c.pos_on = 0;
+    } else {
+      float dx = g.pos.x - c.pos_ref.x, dz = g.pos.z - c.pos_ref.z;
+      float m = fmax_sse(fabs_bits(dz), fabs_bits(dx));
+      float s = one / m;
+      float a = s * dx, b = s * dz;
+      bool left;
+      if (!(c.pos_radius >= zero)) {
+        left = false;
+      } else if (!(c.pos_radius > zero)) {
+        left = true;
+      } else {
+        float len = sqrt_ss(b * b + a * a) * m;
+        left = (zero < m ? len : zero) > c.pos_radius;
+      }
+      bool timed = false;
+      if (c.pos_timer >= zero) {
+        float t = fmax_sse(c.pos_timer - dt, zero);
+        c.pos_timer = t;
+        timed = t < F(0x38d1b717);
+      }
+      if (left || timed) c.pos_on = 0;
+    }
+  }
+  if (c.need_handles) {
+    std::fprintf(stderr, "FollowController_Update: need_handles (handle lookups 0xf7f043) not ported\n");
+    std::abort();
+  }
+
+  const FollowModeSelect& s = g.sel;
+  c.h_28 = s.h_28;
+  c.mode = s.mode;
+  c.z_scale = s.z_scale;
+  c.height_add = s.height_add;
+  c.eb0 = s.eb0;
+  c.pos_on = s.pos_on;
+  c.eb9 = s.eb9;
+  c.ebb = s.ebb;
+  c.ebd = s.ebd;
+  if (s.changed) {
+    c.blend_w = c.inited ? zero : one;
+    CamBlock& b = c.mode_blocks[0];
+    b = g.b170;
+    if (g.dc8_live) {
+      b.v[6] = b.v[6] * c.z_scale;
+      b.v[9] = b.v[9] * c.z_scale;
+      b.v[12] = b.v[12] * c.z_scale;
+    }
+    b.v[1] = c.height_add + b.v[1];
+    c.from = c.inited ? c.blend_raw : b;
+    c.inited = 1;
+  }
+
+  if (g.ovr.changed) {
+    c.out_hold = g.ovr.out_hold;
+    c.override = g.ovr.override_;
+    c.h_override = g.ovr.h_override;
+    c.out_w = zero;
+    if (c.out_hold)
+      c.out_from = c.out;
+    else if (c.override)
+      c.out_from = c.blend;
+  }
+  c.e50 = 0;
+  c.e4c = one;
+  c.module = module_off(c.mode);
+
+  bool idle = g.q1ac && !c.snap;
+  if (!idle && other_module_mode(c.mode)) {
+    std::fprintf(stderr, "FollowController_Update: module of mode 0x%x not ported\n", c.mode);
+    std::abort();
+  }
+  SwingCam_Update(c.swingcam, dt, c.mode == 8 && !idle, c.snap, *g.swing_cfg, c.mode_blocks[(0x1d8 - 0x170) / 0x34],
+                  g.swing, g.swing_world, out.swing);
+  if (c.mode == 0xf) {
+    std::fprintf(stderr, "FollowController_Update: mode 0xf clock dt not ported\n");
+    std::abort();
+  }
+  FollowController_PivotVec(c, dt, c.snap && !c.no_pivot_snap, g.pivot_q, g.pivot_target);
+  FollowController_Blend(c, dt, c.snap, g.query_blend, g.query_out);
+  c.snap = 0;
+  c.no_pivot_snap = 0;
+
+  if (!c.dd8_keep && c.h_dd8) {
+    c.h_dd8 = 0;
+    out.release_dd8 = true;
+  }
+  c.dd8_keep = 0;
+}
+
 }  // namespace msm2::camera

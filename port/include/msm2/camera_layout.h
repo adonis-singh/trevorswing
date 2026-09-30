@@ -756,7 +756,9 @@ static_assert(offsetof(CameraCollision, dt) == 0x70);
 
 struct FollowController {  // 0xed0 bytes
   uint64_t cm;  // +0x0 HeroCameraManager
-  uint8_t pad_8[0x24];
+  uint64_t cfg;  // +0x8 camera config: default block 0x170 source on a mode change
+  uint8_t pad_10[0x18];
+  uint32_t h_28;  // +0x28 mode selection 0xf7cd10
   uint32_t h_override;  // +0x2c component handle of the override path of 0xf7fe80 (with override)
   uint64_t src;  // +0x30 source block of the blend; the game stores its address, the port its offset (0xf7e8c0)
   CamBlock blend;  // +0x38 from -> mode block by blend_w, offsets scaled by off_scale
@@ -767,13 +769,21 @@ struct FollowController {  // 0xed0 bytes
   CamBlock out_to;  // +0x13c copy of blend
   CamBlock mode_blocks[0xc];  // +0x170 per-mode blocks, chosen by mode (0xf7e8c0)
   int32_t mode;  // +0x3e0 camera mode
-  uint8_t pad_3e4[0x9cc];
+  uint8_t pad_3e4[0x50c];
+  SwingCam swingcam;  // +0x8f0 SwingCam module (mode 8, block 0x1d8)
+  uint8_t pad_bf8[0x1b8];
   uint64_t module;  // +0xdb0 module of the current mode
-  uint8_t pad_db8[0x1c];
+  uint32_t h_db8[0x6];  // +0xdb8 component handles looked up while need_handles; [4] (0xdc8) scales the block Z offsets
+  uint8_t pad_dd0[0x4];
   uint32_t h_dd4;  // +0xdd4 component handle released (0x29bd730) once blend_w is 1
-  uint8_t pad_dd8[0x8];
+  uint32_t h_dd8;  // +0xdd8 component handle released by 0xf80600 unless dd8_keep
+  uint8_t dd8_keep;  // +0xddc
+  uint8_t pad_ddd[0x3];
   Vec3 off_scale;  // +0xde0 per-axis scale of the three block offsets
-  uint8_t pad_dec[0x10];
+  uint8_t pad_dec[0x4];
+  float z_scale;  // +0xdf0 block 0x170 Z offset scale while h_db8[4] resolves
+  uint8_t pad_df4[0x4];
+  float height_add;  // +0xdf8 added to the block 0x170 pivot height
   int32_t pivot_mode;  // +0xdfc 0xf7c1c0: 0/3 pivot_vec * inverse(camera object) * height + side, 4 * height, 5 not ported, 6 * inverse, else pivot_vec
   Vec3 pivot_vec;  // +0xe00 turned toward the component vector +0x60c in pivot mode 0 (0xf7f790)
   uint8_t pad_e0c[0x24];
@@ -781,9 +791,22 @@ struct FollowController {  // 0xed0 bytes
   float pivot_damp;  // +0xe34
   float pivot_rate;  // +0xe38 max turn rate, deg/s
   uint8_t pivot_reset;  // +0xe3c pivot_vec snaps to the target once
-  uint8_t pad_e3d[0x17];
+  uint8_t pad_e3d[0x3];
+  Vec3 e40;  // +0xe40 set from e5c when the e58 timer runs out
+  float e4c;  // +0xe4c
+  uint8_t e50;  // +0xe50
+  uint8_t pad_e51[0x3];
   float pivot_vel;  // +0xe54 RotateToward angular velocity
-  uint8_t pad_e58[0x30];
+  float e58;  // +0xe58 timer while e68
+  Vec3 e5c;  // +0xe5c
+  uint8_t e68;  // +0xe68
+  uint8_t pad_e69[0x3];
+  Vec3 pos_ref;  // +0xe6c pos_on: cleared once the position leaves pos_radius (xz) of this
+  float pos_radius;  // +0xe78
+  float pos_timer;  // +0xe7c pos_on: cleared when this runs out
+  int32_t pos_mode;  // +0xe80 pos_on: cleared when the mode differs
+  uint8_t pos_on;  // +0xe84
+  uint8_t pad_e85[0x3];
   float blend_w;  // +0xe88 SpringStep toward 1 (0xf7e8c0)
   float blend_gain;  // +0xe8c
   float blend_damp;  // +0xe90
@@ -794,15 +817,26 @@ struct FollowController {  // 0xed0 bytes
   float out_damp;  // +0xea4
   float out_speed;  // +0xea8
   float out_vel;  // +0xeac
-  uint8_t pad_eb0[0x5];
+  float eb0;  // +0xeb0 mode selection 0xf7cd10
+  uint8_t inited;  // +0xeb4 a mode block has been blended before (blend starts at 0 on a mode change)
   uint8_t out_hold;  // +0xeb5 keep out_from
   uint8_t override;  // +0xeb6 override block path of 0xf7fe80 (not ported)
-  uint8_t pad_eb7[0xa];
+  uint8_t pad_eb7[0x2];
+  uint8_t eb9;  // +0xeb9 mode selection 0xf7cd10
+  uint8_t pad_eba[0x1];
+  uint8_t ebb;  // +0xebb mode selection 0xf7cd10
+  uint8_t pad_ebc[0x1];
+  uint8_t ebd;  // +0xebd mode selection 0xf7cd10
+  uint8_t need_handles;  // +0xebe look up h_db8 (not ported)
+  uint8_t snap;  // +0xebf update argument r8b or a game load; cleared at the end of the update
+  uint8_t no_pivot_snap;  // +0xec0 cleared at the end of the update
   uint8_t frozen;  // +0xec1 0xf7e8c0 does nothing
   uint8_t pad_ec2[0xe];
 };
 static_assert(sizeof(FollowController) == 0xed0);
 static_assert(offsetof(FollowController, cm) == 0x0);
+static_assert(offsetof(FollowController, cfg) == 0x8);
+static_assert(offsetof(FollowController, h_28) == 0x28);
 static_assert(offsetof(FollowController, h_override) == 0x2c);
 static_assert(offsetof(FollowController, src) == 0x30);
 static_assert(offsetof(FollowController, blend) == 0x38);
@@ -813,16 +847,33 @@ static_assert(offsetof(FollowController, out_from) == 0x108);
 static_assert(offsetof(FollowController, out_to) == 0x13c);
 static_assert(offsetof(FollowController, mode_blocks) == 0x170);
 static_assert(offsetof(FollowController, mode) == 0x3e0);
+static_assert(offsetof(FollowController, swingcam) == 0x8f0);
 static_assert(offsetof(FollowController, module) == 0xdb0);
+static_assert(offsetof(FollowController, h_db8) == 0xdb8);
 static_assert(offsetof(FollowController, h_dd4) == 0xdd4);
+static_assert(offsetof(FollowController, h_dd8) == 0xdd8);
+static_assert(offsetof(FollowController, dd8_keep) == 0xddc);
 static_assert(offsetof(FollowController, off_scale) == 0xde0);
+static_assert(offsetof(FollowController, z_scale) == 0xdf0);
+static_assert(offsetof(FollowController, height_add) == 0xdf8);
 static_assert(offsetof(FollowController, pivot_mode) == 0xdfc);
 static_assert(offsetof(FollowController, pivot_vec) == 0xe00);
 static_assert(offsetof(FollowController, pivot_gain) == 0xe30);
 static_assert(offsetof(FollowController, pivot_damp) == 0xe34);
 static_assert(offsetof(FollowController, pivot_rate) == 0xe38);
 static_assert(offsetof(FollowController, pivot_reset) == 0xe3c);
+static_assert(offsetof(FollowController, e40) == 0xe40);
+static_assert(offsetof(FollowController, e4c) == 0xe4c);
+static_assert(offsetof(FollowController, e50) == 0xe50);
 static_assert(offsetof(FollowController, pivot_vel) == 0xe54);
+static_assert(offsetof(FollowController, e58) == 0xe58);
+static_assert(offsetof(FollowController, e5c) == 0xe5c);
+static_assert(offsetof(FollowController, e68) == 0xe68);
+static_assert(offsetof(FollowController, pos_ref) == 0xe6c);
+static_assert(offsetof(FollowController, pos_radius) == 0xe78);
+static_assert(offsetof(FollowController, pos_timer) == 0xe7c);
+static_assert(offsetof(FollowController, pos_mode) == 0xe80);
+static_assert(offsetof(FollowController, pos_on) == 0xe84);
 static_assert(offsetof(FollowController, blend_w) == 0xe88);
 static_assert(offsetof(FollowController, blend_gain) == 0xe8c);
 static_assert(offsetof(FollowController, blend_damp) == 0xe90);
@@ -833,8 +884,16 @@ static_assert(offsetof(FollowController, out_gain) == 0xea0);
 static_assert(offsetof(FollowController, out_damp) == 0xea4);
 static_assert(offsetof(FollowController, out_speed) == 0xea8);
 static_assert(offsetof(FollowController, out_vel) == 0xeac);
+static_assert(offsetof(FollowController, eb0) == 0xeb0);
+static_assert(offsetof(FollowController, inited) == 0xeb4);
 static_assert(offsetof(FollowController, out_hold) == 0xeb5);
 static_assert(offsetof(FollowController, override) == 0xeb6);
+static_assert(offsetof(FollowController, eb9) == 0xeb9);
+static_assert(offsetof(FollowController, ebb) == 0xebb);
+static_assert(offsetof(FollowController, ebd) == 0xebd);
+static_assert(offsetof(FollowController, need_handles) == 0xebe);
+static_assert(offsetof(FollowController, snap) == 0xebf);
+static_assert(offsetof(FollowController, no_pivot_snap) == 0xec0);
 static_assert(offsetof(FollowController, frozen) == 0xec1);
 #pragma pack(pop)
 

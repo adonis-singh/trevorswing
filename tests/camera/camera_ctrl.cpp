@@ -1,10 +1,14 @@
 // FollowController: pivot vector 0xf7f790 (fc_f790, inputs from fc_f790_in). Camera blocks: blend 0xf7e8c0 with the output blend 0xf7fe80 (fc_blend) from the recorded
 // controller, dt, snap and the camera query results nested in the call (cam_q1a8 / cam_q1ac, short-circuit
 // order); the controller after the call compared bit for bit (src as an offset). Output 0xf7be60 (fc_out):
-// lens FOV against the nested fov_set, mover offsets and pivot against the next mover_frame_a mover.
+// lens FOV against the nested fov_set, mover offsets and pivot against the next mover_frame_a mover. Update
+// 0xf7ee30 (fc_update): mode / override selection results from fc_cd10 / fc_d710 after the call, the other
+// engine reads from fc_load / fc_pos / fc_b170 / fc_dc8 / cam_q1ac, SwingCam inputs as in camera_swingcam,
+// pivot and blend inputs as above; the whole controller after the call compared bit for bit.
+#include <array>
 #include <cstdio>
 
-#include "camera_common.h"
+#include "inputs.h"
 
 using namespace msm2;
 using namespace msm2::camera;
@@ -12,7 +16,8 @@ using namespace msm2::camera;
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
-  ts::Checker total_p{"ctrl_pivot"}, total_b{"ctrl_blend"}, total_f{"ctrl_fov"}, total_m{"ctrl_mover"};
+  ts::Checker total_p{"ctrl_pivot"}, total_b{"ctrl_blend"}, total_f{"ctrl_fov"}, total_m{"ctrl_mover"},
+      total_u{"ctrl_update"};
   int rc = 0;
   for (auto& dir : camtest::sessions(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
@@ -26,7 +31,24 @@ int main(int argc, char** argv) {
          pm = rec.calls("fc_pivot_m"), fa = rec.calls("mover_frame_a");
     auto n_q1 = camtest::nested(rec, q1), n_q2 = camtest::nested(rec, q2), n_fov = camtest::nested(rec, fov),
          n_pm = camtest::nested(rec, pm);
-    ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"};
+    ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"}, cu{"ctrl_update"};
+    // Blend queries (0x105e270 || 0x105e100 per blend, short-circuit) nested in one fc_blend call.
+    auto blend_queries = [&](const ts::Call& c, bool snap) {
+      std::vector<std::tuple<size_t, bool, bool>> all;  // (index, 0x105e100 call, result) in call order
+      for (auto& [i, k] : n_q1.all_inside(rec, c)) all.push_back({i, false, (k->post_regs().rax & 0xff) != 0});
+      for (auto& [i, k] : n_q2.all_inside(rec, c)) all.push_back({i, true, (k->post_regs().rax & 0xff) != 0});
+      std::sort(all.begin(), all.end());
+      std::array<bool, 2> q{false, false};
+      size_t p = 0;
+      for (int e = 0; e < 2 && !snap; e++) {
+        if (std::get<2>(all.at(p++))) {
+          q[e] = true;
+          continue;
+        }
+        q[e] = std::get<2>(all.at(p++));
+      }
+      return q;
+    };
     auto pin = rec.calls("fc_f790_in");
     auto n_pin = camtest::nested(rec, pin);
     for (auto& c : rec.calls("fc_f790")) {
@@ -41,21 +63,7 @@ int main(int argc, char** argv) {
       auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));
       const ts::Regs& r = c.pre_regs();
       bool snap = (r.r8 & 0xff) != 0;
-      // (index, 0x105e100 call, result) of both queries in call order.
-      std::vector<std::tuple<size_t, bool, bool>> all;
-      for (auto& [i, k] : n_q1.all_inside(rec, c)) all.push_back({i, false, (k->post_regs().rax & 0xff) != 0});
-      for (auto& [i, k] : n_q2.all_inside(rec, c)) all.push_back({i, true, (k->post_regs().rax & 0xff) != 0});
-      std::sort(all.begin(), all.end());
-      bool q[2] = {false, false};
-      size_t p = 0;
-      for (int e = 0; e < 2 && !snap; e++) {
-        auto [i1, second1, v1] = all.at(p++);
-        if (v1) {
-          q[e] = true;
-          continue;
-        }
-        q[e] = std::get<2>(all.at(p++));
-      }
+      auto q = blend_queries(c, snap);
       FollowController_Blend(ctrl, r.xmm_f(1), snap, q[0], q[1]);
       auto want = camtest::load<FollowController>(c.post_dump("ctrl"));
       if (want.src) want.src -= r.rcx;
@@ -81,7 +89,65 @@ int main(int argc, char** argv) {
           want{next.pivot_off, next.off_level, next.off_neg, next.off_pos};
       camtest::eq_words(cmv, got, want, "mover", c.frame);
     }
-    for (auto [tot, one] : {std::pair{&total_p, &cp}, {&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}}) {
+    camtest::SwingInputs sin(rec);
+    camtest::Hook h_load{rec, "fc_load"}, h_pos{rec, "fc_pos"}, h_cd{rec, "fc_cd10"}, h_b170{rec, "fc_b170"},
+        h_dc8{rec, "fc_dc8"}, h_d7{rec, "fc_d710"}, h_sc{rec, "swingcam"}, h_pv{rec, "fc_f790"}, h_bl{rec, "fc_blend"};
+    static const HeroSwingCameraConfig no_cfg{};
+    uint64_t unported = 0;
+    for (auto& c : camtest::calls_if(rec, "fc_update")) {
+      if (!h_load.in(rec, c)) break;  // session recorded before the update input hooks
+      auto ctrl = camtest::load<FollowController>(c.pre_dump("ctrl"));
+      auto want = camtest::load<FollowController>(c.post_dump("ctrl"));
+      const ts::Regs& r = c.pre_regs();
+      if (want.src) want.src -= r.rcx;
+      if (want.module) want.module -= r.rcx;
+      FollowControllerGame g;
+      g.loading = (h_load.in(rec, c)->pre_regs().rax & 0xff) != 0;
+      if (const ts::Call* p = h_pos.in(rec, c)) g.pos = camtest::load<Vec3>(p->pre_dump("p"));
+      const ts::Call* cd = h_cd.in(rec, c);
+      auto cdp = camtest::load<FollowController>(cd->post_dump("ctrl"));
+      g.sel = {(cd->post_regs().rax & 0xff) != 0, cdp.h_28, cdp.mode, cdp.z_scale, cdp.height_add, cdp.eb0,
+               cdp.pos_on, cdp.eb9, cdp.ebb, cdp.ebd};
+      if (g.sel.changed) {
+        g.b170 = camtest::load<CamBlock>(h_b170.in(rec, c)->pre_dump("b"));
+        g.dc8_live = h_dc8.in(rec, c)->pre_regs().rax != 0;
+      }
+      const ts::Call* d7 = h_d7.in(rec, c);
+      auto d7p = camtest::load<FollowController>(d7->post_dump("ctrl"));
+      g.ovr = {(d7->post_regs().rax & 0xff) != 0, d7p.out_hold, d7p.override, d7p.h_override};
+      size_t after = camtest::post_index(rec, *d7);
+      for (auto& [i, k] : n_q2.all_inside(rec, c))
+        if (i > after) {
+          g.q1ac = (k->post_regs().rax & 0xff) != 0;
+          break;
+        }
+      bool idle = g.q1ac && !g.loading;
+      int32_t mode = g.sel.mode;
+      bool other = !idle && mode != 8 && camtest::module_mode(mode);
+      auto st = sin.build(*h_sc.in(rec, c));
+      if (ctrl.need_handles || mode == 0xf || other || st == camtest::SwingInputs::State::Air) {
+        unported++;
+        cu.checked++;
+        cu.failed++;
+        continue;
+      }
+      g.swing_cfg = st == camtest::SwingInputs::State::Ok ? &sin.cfg : &no_cfg;
+      g.swing = sin.g;
+      g.swing_world = sin.w;
+      const ts::Call* pv = h_pv.in(rec, c);
+      const ts::Call* k = n_pin.inside(rec, *pv);
+      g.pivot_q = camtest::load<Quat>(k->pre_dump("q"));
+      g.pivot_target = camtest::load<Vec3>(k->pre_dump("tgt"));
+      const ts::Call* bl = h_bl.in(rec, c);
+      auto q = blend_queries(*bl, (bl->pre_regs().r8 & 0xff) != 0);
+      g.query_blend = q[0];
+      g.query_out = q[1];
+      FollowControllerOut out;
+      FollowController_Update(ctrl, r.xmm_f(1), (r.r8 & 0xff) != 0, g, out);
+      camtest::eq_words(cu, ctrl, want, "ctrl", c.frame);
+    }
+    if (unported) std::printf("  update: %llu calls on unported paths (counted as mismatches)\n", (unsigned long long)unported);
+    for (auto [tot, one] : {std::pair{&total_p, &cp}, {&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}, {&total_u, &cu}}) {
       one->report();
       tot->checked += one->checked;
       tot->failed += one->failed;
@@ -93,5 +159,6 @@ int main(int argc, char** argv) {
   total_b.report();
   total_f.report();
   total_m.report();
+  total_u.report();
   return rc;
 }

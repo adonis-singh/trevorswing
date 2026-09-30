@@ -197,4 +197,100 @@ struct MoverInputs {
   }
 };
 
+// Modes whose FollowController module update gets active = true (0xf7ee30 module list).
+inline bool module_mode(int32_t mode) {
+  switch (mode) {
+    case 1: case 2: case 3: case 6: case 7: case 8: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// SwingCam::Update (swingcam call) inputs: the config (BaseOffset's cfg argument) and the engine reads of the
+// update and its sub-updates, from the hooks nested in the call. Values the update copies unchanged from
+// engine objects (swing component values, matrices, wingsuit state) come from the module after the call.
+struct SwingInputs {
+  enum class State { Inactive, Air, Ok };
+
+  const ts::Recording& rec;
+  Hook base{rec, "swingcam_base"}, swing{rec, "swingcam_swing"}, st{rec, "swingcam_states"}, vel{rec, "swingcam_vel"};
+  Hook h120{rec, "swingcam_h120"}, camq{rec, "swingcam_camq"}, pitch{rec, "swingcam_pitch"};
+  Hook follow{rec, "cam_follow_active"}, pclamp{rec, "swingcam_pclamp"}, sv{rec, "statevalue_set"};
+  bool has_time = false, has_pitch_queries = false;
+
+  HeroSwingCameraConfig cfg{};
+  SwingCamUpdateGame g;
+  SwingCamWorld w;
+  SwingCamWorld::PitchClamp pc;
+
+  explicit SwingInputs(const ts::Recording& r) : rec(r) {
+    if (auto* h = rec.hook_by_name("swingcam"))
+      for (auto& l : h->dumps) has_time |= l.label == "time";
+    has_pitch_queries = rec.hook_by_name("cam_follow_active") && rec.hook_by_name("swingcam_pclamp");
+  }
+
+  // Follow-active and pitch-clamp query results nested in one SwingCam_Pitch call.
+  void pitch_world(SwingCamWorld& pw, SwingCamWorld::PitchClamp& ppc, const ts::Call& c, bool act) const {
+    if (!has_pitch_queries || !act) return;
+    const ts::Call* fa = follow.in(rec, c);
+    pw.follow_active = fa && (fa->post_regs().rax & 0xff) != 0;
+    const ts::Call* cl = pclamp.in(rec, c);
+    ppc.out = cl->post_regs().xmm_f(0);
+    ppc.w = ts::at<float>(cl->post_dump("w"), 0);
+    ppc.pitch = ts::at<float>(cl->post_dump("w"), 4);
+    if (ppc.w != 0.0f || ppc.pitch != 0.0f || ppc.out != cl->pre_regs().xmm_f(1)) pw.pclamp = &ppc;
+  }
+
+  // Inactive: the update returns at once (no nested reads). Air: BaseOffset's airborne sub-state (not ported).
+  State build(const ts::Call& top) {
+    g = SwingCamUpdateGame{};
+    w = SwingCamWorld{};
+    pc = SwingCamWorld::PitchClamp{};
+    const ts::Call* s = st.in(rec, top);
+    if (!s) return State::Inactive;
+    const ts::Call* b = base.in(rec, top);
+    cfg = load<HeroSwingCameraConfig>(b->pre_dump("cfg"));
+    if (load<SwingCam>(b->pre_dump("m")).air) return State::Air;
+    bool act = (top.pre_regs().r8 & 0xff) != 0;
+    auto want = load<SwingCam>(top.post_dump("m"));
+
+    if (has_time) {
+      w.clock = ts::at<double>(top.pre_dump("time"), 0);
+      w.clock_6f8 = ts::at<double>(top.pre_dump("time"), 0x18);
+    }
+    if (const ts::Call* sw = swing.in(rec, top)) {
+      w.has_swing = true;
+      w.swing_turn_rate = ts::at<float>(sw->pre_dump("swing"), 0x634);
+    }
+    if (const ts::Call* v = sv.in(rec, *b)) w.actor_clock = ts::at<float>(v->post_dump("sv"), 4);
+    if (!has_time) w.clock = w.clock_6f8 = w.actor_clock = load<SwingCam>(b->post_dump("m")).sub_time;
+    pitch_world(w, pc, *pitch.in(rec, top), act);
+
+    const ts::Regs& sr = s->pre_regs();
+    g.swing = sr.r14 != 0;
+    g.wsglide = ts::at<uint64_t>(s->pre_dump("wsg"), 0) != 0;
+    g.fall_dive = sr.rbx != 0 && ts::at<uint8_t>(s->pre_dump("fall"), 0) != 0;
+    g.jump = sr.r15 != 0;
+    g.wallrun_idle = sr.r13 != 0;
+    g.corner = sr.r12 != 0 || sr.rsi != 0;
+    g.hero_flags = ts::at<uint32_t>(s->pre_dump("hflags"), 0);
+    g.vel = load<Vec3>(vel.in(rec, top)->pre_dump("vel"));
+    g.swing_vel = want.swing_vel;
+    g.swing_dir = want.swing_dir;
+    g.mode1 = want.mode1;
+    g.mode3 = want.mode3;
+    g.mode2 = want.mode2;
+    g.swing_e0 = want.swing_e0;
+    g.swing_angle_raw = want.swing_angle_raw;
+    g.ws_flag = want.ws_flag;
+    g.ws_29c = __builtin_bit_cast(float, want.ws_29c);
+    g.actor_mat = want.actor_mat;
+    g.cam_mat = want.cam_mat;
+    g.h120 = h120.in(rec, top)->pre_regs().rax != 0;
+    if (act) g.cam_q = camq.in(rec, top)->pre_regs().xmm_f(0);
+    return State::Ok;
+  }
+};
+
 }  // namespace camtest
