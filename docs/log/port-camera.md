@@ -30,11 +30,13 @@ Results (00:10):
 - dev7 / dev8: every camera test 0 mismatches (dev7 lacks `line`: camera_position / camera_frame die).
 - Test set run of 22:58 (data/recordings/testset.new, recorded before the line / clock_ui / aim_sel /
   tf8_pos / gdt hooks): corners_turns, fall_rt100 / 130 / 170, falls_landings, high_swings, hitches,
-  low_swings (634 wall crawl frames), peter_zip_wings (670 glide calls) pass every test except
+  low_swings (634 wall crawl frames), peter_zip_wings (670 glide calls), point_launch (75 pivot mode 5
+  calls), swing_dive (hero ended in the water; harness did not accept it), swing_hang, swing_jump_chain and
+  swing_walls pass every test except
   camera_position and camera_frame, which die on the missing `line` dump. abilities_ground had 75 mode 0xf
   mismatches (ctrl_update, chain_update), 46 collision-line mismatches (mover_pos, frame_b) and 23
   TargetFacing type 8 calls; all three are ported and wait for the next run.
-- Never recorded yet: perch (mode 3, m3_ok 0 everywhere), pivot mode 5 (pv_e18 0), a recenter request.
+- Never recorded yet: perch (mode 3), a recenter request.
 
 Hooks committed after the 22:58 run started (go into the next run): m3_ok / m3_pos, coll_query `line`,
 fc_load `clock_ui`, aim_sel, mod_tfacing `gdt`, tf8_pos. `record_testset.py --loop` re-records when the
@@ -185,3 +187,6 @@ It compares the whole mover (0x3d8 bytes) after the call.
   TargetFacing types in testset.new so far: Follower 0, TargetSettle 1, plain 8 (abilities_ground only).
 - 00:10: dev9 recorded (4009 frames): every camera test 0 mismatches (see Handoff). testset.new low_swings
   and peter_zip_wings: all tests pass except the two that need `line`.
+- 00:30: testset.new point_launch (pivot mode 5 now verified: 75 calls, ctrl_pivot 3506 checks), swing_dive,
+  swing_hang, swing_jump_chain, swing_walls: every test 0 mismatches except camera_position / camera_frame
+  (no `line` dump in this run).
