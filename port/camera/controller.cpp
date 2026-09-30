@@ -241,7 +241,7 @@ uint64_t module_off(int32_t mode) {
 // the 6/7 module 0xf71640 is active in its modes even when idle).
 bool other_module_mode(int32_t mode) {
   switch (mode) {
-    case 3: case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
+    case 0xb: case 0xf: case 0x18: case 0x19: case 0x1a: case 0x1b:
       return true;
     default:
       return false;
@@ -555,7 +555,19 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   SwingCam_Update(c.swingcam, dt, c.mode == 8 && !idle, c.snap, *g.swing_cfg, c.mode_blocks[(0x1d8 - 0x170) / 0x34],
                   g.swing, g.swing_world, out.swing);
   c.mf_idle = 1;
-  c.m3_active = 0;
+  if (c.mode == 3 && !idle) {
+    if (!c.m3_active) {
+      c.m3_54 = g.m3.perch_ok ? F(0x3fd9999a) : one;
+      c.m3_58 = zero;
+      c.m3_5c = g.m3.perch_ok ? 0 : 1;
+    }
+    c.m3_active = 1;
+    out.m3_volume = true;
+    c.h_dd8 = g.m3.h_dd8;
+    c.dd8_keep = g.m3.dd8_keep;
+  } else {
+    c.m3_active = 0;
+  }
   c.m1a_active = 0;
   if (c.mode == 6 || c.mode == 7) {
     Mode6_Update(c, dt, g.m6);

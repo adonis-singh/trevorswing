@@ -468,6 +468,8 @@ struct CtrlInputs {
   Hook m2ab{rec, "m2_ab"}, m2hit{rec, "m2_hit"}, m2m1{rec, "m2_m1"}, m2m2{rec, "m2_m2"}, m2vol{rec, "m2_vol"};
   Hook bcfg{rec, "fc_blockcfg"};
   bool m2_present = rec.hook_by_name("m2_vol") != nullptr;
+  Hook m3ok{rec, "m3_ok"}, m3pos{rec, "m3_pos"};
+  bool m3_present = rec.hook_by_name("m3_pos") != nullptr;
   Hook m6q{rec, "m6_q"}, m6m{rec, "m6_mat"}, m6e{rec, "m6_end"};
   bool m6_present = rec.hook_by_name("m6_end") != nullptr;
   SwingInputs sin{rec};
@@ -527,7 +529,7 @@ struct CtrlInputs {
     bool idle = g.q1ac && !g.loading;
     int32_t mode = g.sel.mode;
     if (ctrl.need_handles) return "need_handles";
-    if (mode == 0xf || (!idle && mode != 8 && mode != 1 && mode != 2 && mode != 6 && mode != 7 && module_mode(mode)))
+    if (mode == 0xf || (!idle && mode != 8 && mode != 1 && mode != 2 && mode != 3 && mode != 6 && mode != 7 && module_mode(mode)))
       return "module of mode " + std::to_string(mode);
     if (ctrl.m19_on) return "mode 0x19 module release";
     if (mode == 1 && !idle) {
@@ -580,6 +582,14 @@ struct CtrlInputs {
       const auto& k = m2vol.need(rec, c).post_dump("k");
       m.h_dd8 = ts::at<uint32_t>(k, 0);
       m.dd8_keep = ts::at<uint8_t>(k, 4);
+    }
+    if (mode == 3 && !idle) {
+      if (!m3_present) return "mode 3 without m3 hooks";
+      g.m3.perch_ok = m3ok.in(rec, c) != nullptr;
+      g.m3.volume_pos = load<Vec3>(m3pos.need(rec, c).pre_dump("p"));
+      const auto& k = m2vol.need(rec, c).post_dump("k");
+      g.m3.h_dd8 = ts::at<uint32_t>(k, 0);
+      g.m3.dd8_keep = ts::at<uint8_t>(k, 4);
     }
     if (mode == 6 || mode == 7) {
       if (!m6_present) return "mode 6/7 without m6 hooks";

@@ -399,6 +399,13 @@ struct Mode2Out {
   bool issued = false;
   Vec3 probe_a, probe_b, volume_pos;
 };
+// Engine reads of the mode 3 (WallPerch) module 0xf7b800 while active.
+struct Mode3Game {
+  bool perch_ok = false;   // on activation: the module +0x18 component resolves and its +0x68 is 0
+  Vec3 volume_pos;         // 0x35365e0(module +0x24, +0x20), passed to the up volume request 0xf7cac0
+  uint32_t h_dd8 = 0;      // ctrl+0xdd8 / +0xddc after 0xf7cac0
+  uint8_t dd8_keep = 0;
+};
 // Engine reads of the mode 6 / 7 module 0xf71640 (active in those modes even when idle).
 struct Mode6Game {
   Vec3 v68, v74, target;               // module +0x68 / +0x74 / +0x8c after the queries of 0xf71740 (actor
@@ -428,18 +435,20 @@ struct FollowControllerGame {
   float m1_target = 0;                      // component +0x2fc when it resolves and +0x76e bit 0 is set, else 0
   const CamBlockConfig* m1_cfg = nullptr;   // component->[0x48]->[0xb40] or [0xb20], chosen by 0x14543b0
   Mode2Game m2;                             // mode 2 module 0xf7a640, read while it is active
+  Mode3Game m3;                             // mode 3 module 0xf7b800, read while it is active
   Mode6Game m6;                             // mode 6 / 7 module 0xf71640, read in modes 6 and 7
 };
 struct FollowControllerOut {
   SwingCamUpdateOut swing;
   Mode2Out m2;
+  bool m3_volume = false;    // mode 3: up volume request 0xf7cac0 at g.m3.volume_pos
   bool release_dd8 = false;  // 0xf80600: 0x105c380(cm, 0, 0) when cm+0x220 == h_dd8, else 0x29bd730
 };
 // 0xf7ee30 FollowController::Update(c, snap) up to the output: timers, mode change (block 0x170, blend
 // restart), override change, the camera modules, PivotVec and Blend, then the tail 0xf80600. The host calls
 // FollowController_Output after it (the game calls 0xf7be60 between Blend and the tail, which does not read
 // what the tail writes). dt = clock_dt / time_scale, 0 unless time_scale > 0. Modules: SwingCam (mode 8),
-// mode 1 (0xf72ea0), mode 2 (0xf7a640) and modes 6 / 7 (0xf71640) are ported, every other module only on its
+// modes 1 (0xf72ea0), 2 (0xf7a640), 3 (0xf7b800) and 6 / 7 (0xf71640) are ported, every other module only on its
 // inactive path; a mode whose module is another one aborts, as do mode 0xf (clock dt), need_handles and an
 // inactive mode 0x19 module with m19_on.
 void FollowController_Update(FollowController& c, bool snap, const FollowControllerGame& g, FollowControllerOut& out);

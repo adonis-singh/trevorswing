@@ -809,7 +809,10 @@ struct FollowController {  // 0xed0 bytes
   CamBlock out_to;  // +0x13c copy of blend
   CamBlock mode_blocks[0xc];  // +0x170 per-mode blocks, chosen by mode (0xf7e8c0)
   int32_t mode;  // +0x3e0 camera mode
-  uint8_t pad_3e4[0x71];
+  uint8_t pad_3e4[0x68];
+  float m3_54;  // +0x44c module 0x3f8 (mode 3 WallPerch, 0xf7b800) +0x54: 1.7 or 1 on activation (component +0x68)
+  float m3_58;  // +0x450 module 0x3f8 +0x58: 0 on activation
+  uint8_t m3_5c;  // +0x454 module 0x3f8 +0x5c: 1 unless the component resolves with +0x68 == 0
   uint8_t m3_active;  // +0x455 module 0x3f8 (mode 3, 0xf7b800) +0x5d: cleared while inactive
   uint8_t pad_456[0x22];
   uint64_t m2_block;  // +0x478 module 0x458 +0x20: address of mode_blocks[5]
@@ -951,6 +954,9 @@ static_assert(offsetof(FollowController, out_from) == 0x108);
 static_assert(offsetof(FollowController, out_to) == 0x13c);
 static_assert(offsetof(FollowController, mode_blocks) == 0x170);
 static_assert(offsetof(FollowController, mode) == 0x3e0);
+static_assert(offsetof(FollowController, m3_54) == 0x44c);
+static_assert(offsetof(FollowController, m3_58) == 0x450);
+static_assert(offsetof(FollowController, m3_5c) == 0x454);
 static_assert(offsetof(FollowController, m3_active) == 0x455);
 static_assert(offsetof(FollowController, m2_block) == 0x478);
 static_assert(offsetof(FollowController, m2_probe) == 0x484);
