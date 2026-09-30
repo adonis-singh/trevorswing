@@ -83,6 +83,15 @@
   QuatToMat). Oracle Rng gained signalling and payload NaNs of both signs. Full run
   (`data/math/oracle_full_strict.txt`, 2m20 wall): 59 tests, 0 mismatches including NaN bits. `math_rec` on
   dev/math-1, dev/math-2: PASS (481cec1).
+- 22:20 named inline-idiom helpers (e90f47c): `FloatFromBits`, `SqrtSS`, `FlipSign` (math.h) and
+  `Len_MaxYZX`, `LenDiv_MaxYZX`, `Norm_MaxYZX`, `LenXZ_MaxZX`, `LenXZ_MaxZ0X`, `LenXZ_MaxXZ`,
+  `NormXZ_MaxZX`, `NormXZ_MaxZ0X` (idiom.cpp). `Len2` and the BasisFromDir 2D normalize now call them.
+  New test runner `tests/math/site.cpp` executes a real site's instructions in place (register context
+  in, jmp patched over the site end, context out). Full run `data/math/oracle_full_idiom.txt`: 16 tests,
+  0 mismatches (FloatFromBits/SqrtSS/FlipSign exhaustive, site idioms 268M each, BasisFromDir*,
+  NegElev). Negative control: wrong max order 920721 mismatches, wrong k*v order 131018. List of
+  replaceable local copies per port in docs/re/math.md. Found: launch.cpp `LenZX` cites 0x13a9211,
+  which is max(|x|,|z|), not its max(|z|,|x|).
 - 21:40 ctest in data/build-math-clang: 24 of 39 fail, all with "0 checks" or "hook not in session"; no test
   reports a value mismatch. The test set was re-recorded 19:57-21:03 with a spec (`sph_*` hooks) that lacks
   most workstreams' hooks, including math.spec.

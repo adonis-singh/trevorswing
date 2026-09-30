@@ -156,8 +156,108 @@ sin = ±(r' + (r²·P(r²))·r') with P = ((S4·r² + S3)·r² + S2)·r² + S1. 
 all lanes to a Payne–Hanek path; with a caller lane of 1e6 the results for in-range x were identical
 (oracle), so only |x| > 9998.43 is unported (the port aborts).
 
-Inline idioms without a function (`Sat`, `WrapPi`, `Len2`, `SetLen`, `Proj`) are provided with the order
+Inline idioms without a function (`Sat`, `WrapPi`, `SetLen`, `Proj`) are provided with the order
 documented in the header; inline copies in callers can use other sum orders, check per site.
+
+## Inline length / normalize idioms (port/math/idiom.cpp)
+
+MSVC inlines a robust length / normalize: m = largest |component| by a vmaxss chain, scale by 1/m,
+then sqrt. The helpers are named after the operation and the vmaxss chain: `_MaxYZX` is
+`vmaxss(vmaxss(|y|,|z|),|x|)`, `_MaxZ0X` is `vmaxss(vmaxss(|z|,0),|x|)` (the Vec3 form inlined for
+(x, 0, z)). `vmaxss a, b` returns `b` when either is NaN, so the chain order decides whether a NaN
+component gives m = NaN (length 0, normalize returns the input) or a NaN result.
+
+Which operand orders change bits:
+
+- 2D forms: only the max chain. m is finite only if the last chain operand is not NaN, so at most one
+  NaN reaches the sum and the products, and their operand order cannot matter. The helper's `z` parameter
+  is the operand that enters the chain first; for a site with the axes the other way round, pass the
+  arguments swapped (`LenXZ_MaxXZ(x, z)` is bit-identical to `LenXZ_MaxZX(z, x)`).
+- 3D forms: y and z can both be NaN while m is finite, so the sum order and the operand order of the
+  final `k*v` products matter as well. Multiplications by the finite scale `s` never matter.
+- Chains with the lone operand first (`vmaxss(|x|, vmaxss(|z|, 0))`, `vmaxss(|x|, vmaxss(|z|,|y|))`)
+  are different idioms; no helper covers them.
+
+Every helper is checked by running the site's own instructions in place (`tests/math/site.cpp`: the
+test loads a register context, jumps to the site start inside the mapped exe, and a 14-byte jmp patched
+over the site end returns). Full run 2026-09-30 (`data/math/oracle_full_idiom.txt`), 0 mismatches:
+
+| helper | site (function) | inputs |
+|---|---|---|
+| `FloatFromBits(uint32_t)` | bit round trip | 2^32 |
+| `SqrtSS(sf)` | 0x13a65ca vsqrtss | 2^32 |
+| `FlipSign(sf)` | 0x3113c5d vxorps sign mask (MoveTowards) | 2^32 |
+| `Len_MaxYZX(v)` | 0x13332f9-0x1333371 (Swing_SteerToTangent) | 268M |
+| `LenDiv_MaxYZX(v)` | 0x133142e-0x1331489 (Swing_LookAhead) | 268M |
+| `Norm_MaxYZX(v)` | 0x1334edb-0x1334f37 (swing physics) | 268M |
+| `Len(v)` (= Len_MaxZYX) | 0x13a07e3-0x13a083a (point launch) | 268M |
+| `LenXZ_MaxZX(x, z)` | 0x13a6adb-0x13a6b14 (point launch) | 268M |
+| `LenXZ_MaxZ0X(x, z)` | 0x13a6589-0x13a65dd (point launch) | 268M |
+| `LenXZ_MaxXZ(x, z)` (= Len2) | 0x13a920c-0x13a925f (point launch) | 268M |
+| `NormXZ_MaxZX(x, z)` | 0x311d552-0x311d5c7 (BasisFromDirection) | 268M |
+| `NormXZ_MaxZ0X(x, z)` | 0x1331681-0x13316cb (Swing_LookAhead) | 268M |
+
+Negative control: with the max order of `LenXZ_MaxZX` swapped the test reports 920721 mismatches
+(of 16.8M sampled), with `zs * k` instead of `k * zs` in `Norm_MaxYZX` 131018 NaN-only mismatches.
+
+### Local copies in other ports that these replace
+
+Not edited here; owners can switch. "Same bits" means the copy and the helper give identical results
+for every input by the rules above (operand orders that differ are ones that cannot matter).
+
+port/launch:
+
+- `tm.cpp` `RobustLen3(x, y, z)` → `Len({x, y, z})` (its cited site 0x13a07e3 is the `Len` site above).
+  `RobustLenXZ(x, z)` → `LenXZ_MaxZX(x, z)`. Both use `std::sqrt`, same value.
+- `launch.cpp` `LenXZ0` → `LenXZ_MaxZ0X` (site 0x13a6591, tested above).
+- `launch.cpp` `LenZX` (max(|z|,|x|)) cites two sites that differ: 0x13a6adb is max(|z|,|x|)
+  (`LenXZ_MaxZX`), but 0x13a9211 is `vmaxss xmm5, |x|, |z|` = max(|x|,|z|) (`LenXZ_MaxXZ` / `Len2`).
+  For a NaN x with finite z the game returns NaN at 0x13a9211 and `LenZX` returns 0. The call at
+  launch.cpp:228 (`o.HorzSpeed`) needs the order of whichever site it ports.
+- `launch.cpp:91` (vx, vz normalize, `ax` = |vz| first) → `NormXZ_MaxZ0X(vx, vz)`.
+- `motion.cpp` `norm_inline` → `Norm`. `BasisFromDir311d2f0` (local copy made because of the basis_core
+  UB) → `BasisFromDir`, fixed in 8f002e6. `motion.cpp:81` → `Norm_MaxYZX({dx, dy, dz})`;
+  `motion.cpp:106` → `NormXZ_MaxZ0X(bx, bz)`.
+- `flight.cpp` `dir_dist` uses `vmaxss(|x|, vmaxss(|z|,|y|))`: no helper.
+- `F`, `sqrt_ss`, `fneg_bits` locals in launch.cpp, motion.cpp, flight.cpp → `FloatFromBits`, `SqrtSS`,
+  `FlipSign`.
+
+port/state:
+
+- `swing_exit.cpp` `ScaledLen3` → `Len`.
+- `swing_enter.cpp` `HorizDir(v)` → `NormXZ_MaxZ0X(v.x, v.z)` with y = 0; `swing_jump.cpp:23` same.
+- `release.cpp:78` uses `vmaxss(|x|, vmaxss(|z|,|y|))` and sum (x²+y²)+z²: no helper.
+- `F`, `Sqrt`, `Neg` locals in swing_jump, swing_exit, swing_start, swing_enter, release, air_exit →
+  `FloatFromBits`, `SqrtSS`, `FlipSign`.
+
+port/swing:
+
+- `steer.cpp` `LenYZX` → `Len_MaxYZX` (same site 0x13332f9). `Len2ZX` → `LenXZ_MaxZX` (its sum
+  x²+z² cannot change bits). `steer.cpp:181` → `NormXZ_MaxZ0X(V.x, V.z)`.
+- `physics.cpp` `NormYZ` → `Norm_MaxYZX` (same site 0x1334edb).
+- `common.cpp` `Swing_NormXZ` (used by input.cpp, facing.cpp, motion.cpp) → `NormXZ_MaxZ0X(x, z)`; its
+  `__builtin_sqrtf` gives the same value as vsqrtss.
+- `floor.cpp` `Swing_LookAhead`: the divide-by-m speed (line 66-68) → `LenDiv_MaxYZX(V)`; the XZ
+  normalize (line 85-93, z = −V.x first in the chain) → `NormXZ_MaxZ0X(V.z, -V.x)` (both sites tested
+  above). `Swing_SpeedLimit:121`, lines 170 and 222 → `LenXZ_MaxZX`; line 213 → `Norm_MaxYZX`.
+- `contact.cpp:52` → `NormXZ_MaxZ0X(px, pz)`, `contact.cpp:144` and `arc.cpp:20` →
+  `NormXZ_MaxZ0X(hx, hz)`.
+
+port/zip:
+
+- `webzip_exit.cpp` `HLen` → `LenXZ_MaxZX`; line 33 → `Norm`; lines 84 and 102 →
+  `NormXZ_MaxZ0X(dx, dz)` / `(vx, vz)`; line 111 (max(|vx|,|vz|)) → `LenXZ_MaxXZ`.
+- `webzip_target.cpp:26`, `:317`, `webzip_motion.cpp:42` → `NormXZ_MaxZ0X`.
+- `webzip_probes.cpp:66` uses `vmaxss(|x|, vmaxss(|z|,0))`: no helper.
+- `F`, `sqrt_ss`, `Sqrt`, `neg` locals in webzip_exit, webzip_motion, webzip_target, webzip_probes →
+  `FloatFromBits`, `SqrtSS`, `FlipSign`.
+
+Also outside the four listed directories: `port/attach/internal.h` `len_ab(a, b)` is max(|a|,|b|), so
+`len_ab(z, x)` → `LenXZ_MaxZX(x, z)` and `len_ab(x, z)` → `LenXZ_MaxXZ(x, z)`; `dir_xz` →
+`NormXZ_MaxZ0X`. `port/camera/turn.cpp` `len2_recip(x, y)` → `LenXZ_MaxZ0X(x, y)`, `swingcam.cpp`
+`len_xz` → `LenXZ_MaxXZ`; `swingcam.cpp:595` is `vmaxss(vmaxss(0,|z|),|x|)` (0 first), not `_MaxZ0X`.
+`port/abilities/swing_corner.cpp` `LenXZ0` → `LenXZ_MaxZ0X`, `LenXZ(x, z, zFirst)` →
+`LenXZ_MaxZX` / `LenXZ_MaxXZ`.
 
 ## Engine trig (port/math/trig.cpp), all double precision, result rounded to float
 
