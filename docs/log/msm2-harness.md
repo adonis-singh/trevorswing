@@ -236,14 +236,14 @@
   | session | frames | rec MB | video frames / fps | covers (state entries, non-Local) |
   |---|---|---|---|---|
   | corners_turns | 4792 | 904 | 4803 / 59.1 | Swing 20, SwingJump 19, WallRunMove 18 |
-  | falls_landings | 4591 | 802 | 4603 | Run 20, Jump 18, JumpLand 15, Fall 13 |
-  | high_swings | 3531 | 643 | 3542 | Fall 13, Swing 11, SwingJump 11 |
-  | hitches | 3181 | 586 | 3188 | SwingJump 18, Swing 15; 366 frames with dt > 20 ms (max 26.2) vs 0 in high_swings |
-  | low_swings | 4820 | 883 | 4829 | Jump 25, JumpLand 21, Swing 16 (street level) |
-  | peter_zip_wings | 4165 | | 4177 | SwingJump 10, Swing 8, WingsuitGlide 6, WebZip 4 |
-  | point_launch | 3502 | | 3512 | ZipToPointLaunch 5, Swing 8; pl_enter 5, pl_motion 451, pl_flight 299 calls |
-  | swing_jump_chain | 3940 | | 3950 | |
-  | web_zip | 3266 | | 3278 | |
+  | falls_landings | 4591 | 802 | 4603 / 59.6 | Run 20, Jump 18, JumpLand 15, Fall 13 |
+  | high_swings | 3531 | 643 | 3542 / 59.8 | Fall 13, Swing 11, SwingJump 11 |
+  | hitches | 3181 | 586 | 3188 / 54.2 | SwingJump 18, Swing 15; 366 frames with dt > 20 ms (max 26.2) vs 0 in high_swings |
+  | low_swings | 4820 | 883 | 4829 / 59.8 | Jump 25, JumpLand 21, Swing 16 (street level) |
+  | peter_zip_wings | 4165 | 755 | 4177 / 59.8 | SwingJump 10, Swing 8, WingsuitGlide 6, WebZip 4 |
+  | point_launch | 3502 | 658 | 3512 / 59.8 | ZipToPointLaunch 5, Swing 8; pl_enter 5, pl_motion 451, pl_flight 299 calls |
+  | swing_jump_chain | 3942 | 726 | 3950 / 59.6 | Swing 26, SwingJump 24 |
+  | web_zip | 3266 | 554 | 3278 / 59.8 | SwingJump 26, WebZip 22, WallGrasp 12 |
 
   Total 35790 frames, 6.51 GB (`data/recordings/testset/summary.json`). Montages
   `data/screenshots/testset/*.jpg` show what the names say (Peter between towers with turns and wall runs,
