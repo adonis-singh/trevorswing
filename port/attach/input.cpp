@@ -186,10 +186,7 @@ void hunt_now(Hunter& h, const float m[4][4], InputHost& host, const VolumeDatab
   h.logCount = 0;
   update_input_state(h, 0.0f, host);
   slope_bounds(h);
-  const SwingVolume* found[0x600];
-  gather_volumes(h, found, query_volumes(h, db, found));
-  generate_candidates(h);
-  issue_line_tests(h, lines);
+  hunt_job(h, db, lines);
   h.syncHunt = 0;
 }
 

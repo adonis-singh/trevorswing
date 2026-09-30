@@ -93,4 +93,7 @@ float length_fit(float Lc, float slope, const Vec3& d, float angIdeal);
 // 0xf4b830
 bool swing_clears_floor(Hunter& h, const Candidate& c, bool ceiling);
 
+// Async job 0xf44c60: GatherVolumes (sphere query only when enabled), GenerateCandidates, IssueLineTests.
+void hunt_job(Hunter& h, const VolumeDatabase& db, LineTestService& lines);
+
 }  // namespace msm2::attach::detail

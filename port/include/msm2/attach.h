@@ -268,4 +268,17 @@ void select_best(Hunter& h, const LineTestService& lines);
 // HuntNow 0xf4a1f0: synchronous hunt from matrix `m` (hero and camera), stick = flat forward.
 void hunt_now(Hunter& h, const float m[4][4], InputHost& host, const VolumeDatabase& db, LineTestService& lines);
 
+// ---- Per-frame entry point (docs/re/attach-points.md section 2).
+
+// Constructor 0xf40a30 on zero-filled component memory: everything 0, line test handles kNoLineTest.
+void init_hunter(Hunter& h);
+
+// One game frame of an active hunter, in the game's order: SelectBest on the line tests issued last frame
+// (when `pending`), clear the candidate log, UpdateInputState, SlopeBounds, then the job: GatherVolumes
+// (queries `db` unless disabled), GenerateCandidates, IssueLineTests. `dt` = frame dt times the
+// component time scale (component +0x18, 1 normally). Result for this frame: `h.selected` (valid when
+// `selected.clear` is 1: point `p`, normal `n`, `anchor`, `volId`, `score`), chosen from the queries of the
+// previous frame. Call commit_history when a swing starts from `h.selected`.
+void hunter_frame(Hunter& h, float dt, InputHost& host, const VolumeDatabase& db, LineTestService& lines);
+
 }  // namespace msm2::attach

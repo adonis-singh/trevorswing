@@ -13,9 +13,10 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <array>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -48,7 +49,11 @@ MSABI void* w_memmove(void* d, const void* s, size_t n) { return std::memmove(d,
 
 // Sphere query result handed to the original GatherVolumes through the patched call at 0xf4249b.
 std::vector<const SwingVolume*> g_found;
-MSABI int stub_query(void*, const float*, const SwingVolume** out, int cap) {
+float g_sphere[4];
+int g_queries = 0;
+MSABI int stub_query(void*, const float* sphere, const SwingVolume** out, int cap) {
+  std::memcpy(g_sphere, sphere, sizeof g_sphere);
+  g_queries++;
   int n = int(g_found.size()) < cap ? int(g_found.size()) : cap;
   for (int i = 0; i < n; i++) out[i] = g_found[i];
   return n;
@@ -489,6 +494,190 @@ void test_input(const ts::Recording& rec, ts::Checker& k, Fn2 orig_input, Fn ori
   }
 }
 
+// ---- Per-frame entry point: original BatchSelect 0xf40890, BatchPre 0xf40900, job 0xf44c60 and
+// HuntNow 0xf4a1f0 chained over the session from the constructor 0xf40a30, against init_hunter,
+// hunter_frame and hunt_now. Host values follow the recorded frames; line test results are a function of
+// the handle, so both sides see the same results only if they issued the same tests.
+
+struct TestLines final : LineTestService {
+  uint32_t seed = 0, next = 0;
+  std::vector<std::array<float, 6>> issued;
+  std::vector<uint32_t> read;
+  uint32_t issue(const float from[3], const float to[3]) override {
+    issued.push_back({from[0], from[1], from[2], to[0], to[1], to[2]});
+    return ((seed & 0x7f) + 1) << 16 | (next++ & 0xffff);
+  }
+  bool hit(uint32_t h) const override {
+    const_cast<TestLines*>(this)->read.push_back(h);
+    return (h * 2654435761u ^ seed) % 3 == 0;
+  }
+};
+TestLines* g_lines = nullptr;
+
+struct TestDb final : VolumeDatabase {
+  mutable float sphere[4] = {};
+  mutable int queries = 0;
+  int query(const float c[3], float r, const SwingVolume** out, int cap) const override {
+    sphere[0] = c[0], sphere[1] = c[1], sphere[2] = c[2], sphere[3] = r;
+    queries++;
+    const int n = int(g_found.size()) < cap ? int(g_found.size()) : cap;
+    for (int i = 0; i < n; i++) out[i] = g_found[i];
+    return n;
+  }
+};
+
+MSABI uint32_t* s_line_issue(void*, uint32_t* out, void*, const float* from, const float* to) {
+  *out = g_lines->issue(from, to);
+  return out;
+}
+MSABI void* s_line_result(uint32_t* h) {
+  const bool hit = g_lines->hit(*h);
+  *h = kNoLineTest;
+  return hit ? (void*)g_teb : nullptr;
+}
+
+void patch_frame_calls() {
+  patch_call(0xf40a50, (void*)&stub_void);  // component base init of +0x20
+  for (uint64_t s : {0xf49af7ull, 0xf49b08ull, 0xf49b15ull, 0xf49d29ull})
+    patch_call(s, (void*)&stub_void);  // collision params init / filters / release
+  patch_call(0xf49d08, (void*)&s_line_issue);
+  patch_call(0xf4a5a3, (void*)&s_line_result);
+}
+
+struct FrameStats {
+  uint64_t frames = 0, huntNow = 0, selections = 0, queued = 0, issued = 0, disabled = 0, scaled = 0, found = 0,
+           volumes = 0, logged = 0;
+};
+
+void compare_frame(ts::Checker& k, Hunter& a, Hunter& b, const char* what, uint64_t frame) {
+  std::string w = what;
+  k.eq_bytes(span_of(bytes(b) + 0x48, offsetof(Hunter, grid) - 0x48), span_of(bytes(a) + 0x48, offsetof(Hunter, grid) - 0x48),
+             (w + " state before grid").c_str(), frame);
+  k.eq_bytes(span_of(bytes(b) + offsetof(Hunter, gridCount), sizeof(Hunter) - offsetof(Hunter, gridCount)),
+             span_of(bytes(a) + offsetof(Hunter, gridCount), sizeof(Hunter) - offsetof(Hunter, gridCount)),
+             (w + " state after grid").c_str(), frame);
+  for (int cell = 0; cell < 16; cell++)
+    for (uint32_t i = 0; i < a.gridCount[cell] && i < b.gridCount[cell]; i++)
+      k.eq_u32(uint32_t(b.grid[cell][i] - b.vol), uint32_t(a.grid[cell][i] - a.vol), (w + " grid").c_str(), frame);
+}
+
+void compare_io(ts::Checker& k, const TestLines& la, const TestLines& lb, const TestDb& db, int origQueries,
+                const char* what, uint64_t frame) {
+  std::string w = what;
+  k.eq_u32(uint32_t(lb.issued.size()), uint32_t(la.issued.size()), (w + " line tests issued").c_str(), frame);
+  for (size_t i = 0; i < la.issued.size() && i < lb.issued.size(); i++)
+    k.eq_bytes(span_of(lb.issued[i].data(), 24), span_of(la.issued[i].data(), 24), (w + " line test segment").c_str(),
+               frame);
+  k.eq_u32(uint32_t(lb.read.size()), uint32_t(la.read.size()), (w + " line results read").c_str(), frame);
+  for (size_t i = 0; i < la.read.size() && i < lb.read.size(); i++)
+    k.eq_u32(lb.read[i], la.read[i], (w + " line result handle").c_str(), frame);
+  k.eq_u32(uint32_t(db.queries), uint32_t(origQueries), (w + " volume queries").c_str(), frame);
+  if (origQueries && db.queries) k.eq_bytes(span_of(db.sphere, 16), span_of(g_sphere, 16), (w + " query sphere").c_str(), frame);
+}
+
+void test_frames(const ts::Recording& rec, ts::Checker& k, FrameStats& st) {
+  using Ctor = MSABI void (*)(Hunter*);
+  using Batch = MSABI void (*)(Hunter**, int);
+  using BatchDt = MSABI void (*)(Hunter**, int, float);
+  using Hunt = MSABI void (*)(Hunter*, const float*);
+  const auto o_ctor = (Ctor)RVA(0xf40a30);
+  const auto o_select = (Batch)RVA(0xf40890);
+  const auto o_pre = (BatchDt)RVA(0xf40900);
+  const auto o_job = (Ctor)RVA(0xf44c60);
+  const auto o_hunt = (Hunt)RVA(0xf4a1f0);
+
+  auto a = std::make_unique<Hunter>(), b = std::make_unique<Hunter>(), post = std::make_unique<Hunter>();
+  std::memset(a.get(), 0, sizeof(Hunter));
+  o_ctor(a.get());
+  init_hunter(*b);
+  k.eq_bytes(span_of(bytes(*b) + 0x48, sizeof(Hunter) - 0x48), span_of(bytes(*a) + 0x48, sizeof(Hunter) - 0x48),
+             "constructor", 0);
+  bytes(*a)[0x25] = 1;  // component flags: active
+  Hunter* list[2] = {a.get(), a.get()};
+
+  auto inputs = rec.calls("sph_input");
+  auto gathers = rec.calls("sph_gather");
+  auto queries = rec.calls("sph_query");
+  auto gens = rec.calls("sph_generate");
+  size_t gi = 0, qi = 0, ni = 0;
+  TestInput in;
+  g_in = &in;
+  TestLines la, lb;
+  la.seed = lb.seed = 0x5a;
+  TestDb db;
+  std::vector<SwingVolume> vols;
+  for (auto& c : inputs) {
+    Rng r(c.frame * 613 + 11);
+    *post = Hunter{};
+    put(*post, kSt, c.post_dump("st"));
+    make_input(in, *post, 0, r);
+    const bool lookupB = r.next() & 1;
+    sync_objects(*a, in, lookupB);
+    sync_objects(*b, in, lookupB);
+
+    // Volumes: the recorded query result of this frame (none when the frame has no query).
+    g_found.clear();
+    while (gi < gathers.size() && gathers[gi].frame < c.frame) gi++;
+    while (qi < queries.size() && queries[qi].frame < c.frame) qi++;
+    if (gi < gathers.size() && gathers[gi].frame == c.frame)
+      std::memcpy(o_tracker + 0x418, gathers[gi].pre_dump("cfg").data(), sizeof(SwingPointParameters));
+    if (gi < gathers.size() && gathers[gi].frame == c.frame && qi < queries.size() && inside(queries[qi], gathers[gi])) {
+      const ts::Call& qc = queries[qi];
+      const int count = std::min(int(int32_t(qc.pre_regs().rax)), 640);
+      vols.assign(count, SwingVolume{});
+      for (int i = 0; i < count; i++) {
+        if (ts::at<uint64_t>(qc.pre_dump("ptr"), i * 8) == 0) {
+          g_found.push_back(nullptr);
+          continue;
+        }
+        char label[8];
+        std::snprintf(label, sizeof label, "v%03d", i);
+        std::memcpy(&vols[i], qc.pre_dump(label).data(), sizeof(SwingVolume));
+        g_found.push_back(&vols[i]);
+      }
+    }
+    while (ni < gens.size() && gens[ni].frame < c.frame) ni++;
+    if (ni < gens.size() && gens[ni].frame == c.frame)
+      std::memcpy((void*)RVA(0x99c9760), gens[ni].pre_dump("g").data(), 0x40);
+
+    const float frameDt = c.pre_regs().xmm_f(1);
+    const float scale = c.frame % 5 == 0 ? 0.5f : 1.0f;
+    std::memcpy(bytes(*a) + 0x18, &scale, 4);
+    la.issued.clear(), la.read.clear(), lb.issued.clear(), lb.read.clear();
+    g_queries = 0, db.queries = 0;
+    const bool selecting = a->pending;
+    g_lines = &la;
+    o_select(list, 1);
+    o_pre(list, 1, frameDt);
+    o_job(a.get());
+    hunter_frame(*b, frameDt * scale, in, db, lb);
+    compare_frame(k, *a, *b, "frame", c.frame);
+    compare_io(k, la, lb, db, g_queries, "frame", c.frame);
+    st.frames++;
+    st.scaled += scale != 1.0f;
+    st.disabled += a->disabled;
+    st.selections += selecting && a->selected.clear;
+    st.queued += a->queueCount;
+    st.issued += la.issued.size();
+    st.found += !g_found.empty();
+    st.volumes += a->volCount;
+    st.logged += a->logCount;
+
+    if (c.frame % 40 == 7) {
+      float m[4][4];
+      std::memcpy(m, post->hero, sizeof m);
+      for (int i = 0; i < 3; i++) m[3][i] += r.uni(-3.0f, 3.0f);
+      la.issued.clear(), la.read.clear(), lb.issued.clear(), lb.read.clear();
+      g_queries = 0, db.queries = 0;
+      o_hunt(a.get(), &m[0][0]);
+      hunt_now(*b, m, in, db, lb);
+      compare_frame(k, *a, *b, "hunt now", c.frame);
+      compare_io(k, la, lb, db, g_queries, "hunt now", c.frame);
+      st.huntNow++;
+    }
+  }
+}
+
 // ---- SwingCollider: collision manager, swing state and hero component replaced by test objects -------
 
 // Deterministic collision service: handles count up, results are a function of the handle and seed.
@@ -760,6 +949,7 @@ int main(int argc, char** argv) {
   load_images();
   patch_input_calls();
   patch_collider_calls();
+  patch_frame_calls();
   thread_setup();
   const Fn orig_gather = (Fn)RVA(0xf423e0), orig_generate = (Fn)RVA(0xf43170);
   auto a = std::make_unique<Hunter>(), b = std::make_unique<Hunter>(), base = std::make_unique<Hunter>(),
@@ -848,7 +1038,16 @@ int main(int argc, char** argv) {
                 s.c_str(), (unsigned long long)cs.rays, (unsigned long long)cs.sweeps, (unsigned long long)cs.hits,
                 (unsigned long long)cs.stuck, (unsigned long long)cs.blocked, (unsigned long long)cs.broken,
                 (unsigned long long)cs.walls);
-    rc |= gk.report() | ck.report() | ik.report() | colk.report();
+    ts::Checker fk{s + " oracle frame"};
+    FrameStats fs;
+    test_frames(rec, fk, fs);
+    std::printf("%s oracle frame: %llu frames (%llu with time scale 0.5, %llu disabled, %llu with volumes), %llu "
+                "HuntNow, %llu gathered volumes, %llu log records, %llu queued, %llu line tests, %llu selections\n",
+                s.c_str(), (unsigned long long)fs.frames, (unsigned long long)fs.scaled,
+                (unsigned long long)fs.disabled, (unsigned long long)fs.found, (unsigned long long)fs.huntNow,
+                (unsigned long long)fs.volumes, (unsigned long long)fs.logged, (unsigned long long)fs.queued,
+                (unsigned long long)fs.issued, (unsigned long long)fs.selections);
+    rc |= gk.report() | ck.report() | ik.report() | colk.report() | fk.report();
   }
   return rc;
 }
