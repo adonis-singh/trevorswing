@@ -49,13 +49,14 @@ class Pad:
 
 
 def swing_hang():
-    p = Pad("The swing_dive route, but the swing after each dive is held 7 s with the stick released (the swing\n"
-            "reverses at its apex: animation stage 1, facing mode 1, swing mode 3).")
+    p = Pad("The swing_dive route, but the second swing of each cycle (after a swing jump, so no loop-de-loop and\n"
+            "facing mode 0) is held 7 s with the stick released (the swing reverses at its apex: animation stage 1,\n"
+            "facing mode 1, swing mode 3).")
     p.off_roof()
     for _ in range(6):
-        p.dive(150).hold(4, "LS", rt=255, ly=F).swing(30).swing(420, ly=0)
-        for _ in range(2):
-            p.swing(90).swing_jump().hold(30, ly=F)
+        p.dive(150).hold(4, "LS", rt=255, ly=F).swing(300)
+        p.swing(90).swing_jump().hold(30, ly=F)
+        p.swing(30).swing(420, ly=0).swing_jump().hold(30, ly=F)
         p.swing(90).swing_jump().hold(36, ly=F, rx=F)
     p.write("swing_hang")
 
