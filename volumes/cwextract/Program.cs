@@ -24,6 +24,7 @@ class LocalMesh
     public List<uint> IncludeFlags = new List<uint>();
     public List<byte> PrimKind = new List<byte>();
     public Dictionary<string, int> BoundTypes = new Dictionary<string, int>();
+    public List<(byte kind, Vector3 a, Vector3 b, float r, byte mat, uint tf)> Prims = new List<(byte, Vector3, Vector3, float, byte, uint)>();
     public int TriCount => Mat.Count;
 }
 
@@ -65,6 +66,7 @@ static class Tess
     public static void Tube(LocalMesh m, Vector3 p1, Vector3 p2, float r, bool hemis, Matrix x, byte mat, ushort mf, uint tf, uint inf, Prim prim)
     {
         var axis = p2 - p1;
+        m.Prims.Add(((byte)prim, Vector3.TransformCoordinate(p1, x), Vector3.TransformCoordinate(p2, x), r, mat, tf));
         if (axis.LengthSquared() < 1e-12f) axis = Vector3.UnitZ * 1e-4f;
         Frame(axis, out var u, out var w);
         var n = Vector3.Normalize(axis);
@@ -242,7 +244,7 @@ static class Npz
         }
     }
 
-    public static (string, string, int[], byte[]) F32(string n, List<float> l, int cols) => (n, "<f4", new[] { l.Count / cols, cols }, Bytes(l));
+    public static (string, string, int[], byte[]) F32(string n, List<float> l, int cols) => (n, "<f4", cols == 1 ? new[] { l.Count } : new[] { l.Count / cols, cols }, Bytes(l));
     public static (string, string, int[], byte[]) I32(string n, List<int> l, int cols) => (n, "<i4", cols == 1 ? new[] { l.Count } : new[] { l.Count / cols, cols }, Bytes(l));
     public static (string, string, int[], byte[]) U32(string n, List<uint> l) => (n, "<u4", new[] { l.Count }, Bytes(l));
     public static (string, string, int[], byte[]) U16(string n, List<ushort> l) => (n, "<u2", new[] { l.Count }, Bytes(l));
@@ -259,6 +261,10 @@ static class Program
     static List<uint> TriTypeFlags = new List<uint>();
     static List<uint> TriIncludeFlags = new List<uint>();
     static List<byte> TriPrim = new List<byte>();
+    static List<float> PrimA = new List<float>(), PrimB = new List<float>(), PrimR = new List<float>();
+    static List<byte> PrimKind = new List<byte>(), PrimMat = new List<byte>();
+    static List<uint> PrimTypeFlags = new List<uint>();
+    static List<int> PrimRec = new List<int>();
     static List<Dictionary<string, object>> Records = new List<Dictionary<string, object>>();
 
     // bit i of tri_type_flags / tri_include_flags (GTA V ArchetypeFlags; CodeWalker's enum labels are shifted)
@@ -285,6 +291,12 @@ static class Program
         for (int i = 0; i < m.TriCount; i++) TriRec.Add(id);
         TriMat.AddRange(m.Mat); TriMatFlags.AddRange(m.MatFlags); TriTypeFlags.AddRange(m.TypeFlags);
         TriIncludeFlags.AddRange(m.IncludeFlags); TriPrim.AddRange(m.PrimKind);
+        foreach (var pr in m.Prims)
+        {
+            var a = xf(pr.a); var b = xf(pr.b);
+            PrimA.AddRange(new[] { a.X, a.Y, a.Z }); PrimB.AddRange(new[] { b.X, b.Y, b.Z }); PrimR.Add(pr.r);
+            PrimKind.Add(pr.kind); PrimMat.Add(pr.mat); PrimTypeFlags.Add(pr.tf); PrimRec.Add(id);
+        }
         rec["id"] = id;
         rec["vert_start"] = vb; rec["vert_count"] = m.V.Count;
         rec["tri_start"] = tb; rec["tri_count"] = m.TriCount;
@@ -315,11 +327,12 @@ static class Program
         var gfc = new GameFileCache(4L * 1024 * 1024 * 1024, 3600, gta, true, "__all__", false, "");
         gfc.LoadVehicles = false; gfc.LoadPeds = false; gfc.LoadAudio = false;
         var errors = new List<string>();
-        gfc.Init(s => { if (!s.StartsWith("Scanning")) Log(s); }, s => errors.Add(s));
+        gfc.Init(s => { if (!s.Contains('\\')) Log(s); }, s => errors.Add(s));
         gfc.SelectedDlc = gfc.DlcNameList.Last();
         Log($"init done: {gfc.DlcNameList.Count} dlc, ybn {gfc.YbnDict.Count}, ymap {gfc.YmapDict.Count}, ydr {gfc.YdrDict.Count}, ydd {gfc.YddDict.Count}, yft {gfc.YftDict.Count}, init errors {errors.Count}");
         BoundsMaterialTypes.Init(gfc);
         var rpf = gfc.RpfMan;
+
 
         // interiors (local-space bounds) and togglable map-data groups from manifests
         var interiorBounds = new HashSet<uint>();
@@ -428,17 +441,21 @@ static class Program
         const float margin = 60f;
         int nYmaps = 0, nEnt = 0, nEntKept = 0, nNoArch = 0, nNoColl = 0, nShort = 0, nLod = 0, nFlag4 = 0, nPhysDict = 0;
         var scaledEnts = 0;
+        int nYmapsScripted = 0, nYmapsGroup = 0, nSuperseded = 0;
         var noColl = new Dictionary<string, int>();
         foreach (var node in mapNodes.Values.OrderBy(n => (uint)n.Name))
         {
             if (!Overlap2D(node.entitiesExtentsMin, node.entitiesExtentsMax, x0 - margin, x1 + margin, y0 - margin, y1 + margin)) continue;
-            if (!gfc.YmapDict.ContainsKey(node.Name)) continue;
+            // cache nodes of files superseded by DLC (e.g. dt1_00_strm_0 -> hei_dt1_00_strm_0) are not in YmapDict
+            if (!gfc.YmapDict.ContainsKey(node.Name)) { nSuperseded++; continue; }
             var ymap = LoadYmap(node.Name);
             if (ymap?.RootEntities == null) continue;
             nYmaps++;
             var scripted = ScriptedReason(node.Name);
             string ymapName = Name(node.Name);
             string ymapGroup = groupOfYmap.TryGetValue(node.Name, out var gi) ? gi.name : null;
+            if (scripted != null) nYmapsScripted++;
+            if (ymapGroup != null) nYmapsGroup++;
             foreach (var ent in ymap.RootEntities)
             {
                 if (ent.IsMlo) continue;
@@ -487,6 +504,7 @@ static class Program
                 nEntKept++;
             }
         }
+        Log($"ymaps scripted {nYmapsScripted}, in map groups {nYmapsGroup}, superseded cache nodes skipped {nSuperseded}");
         Log($"ymaps {nYmaps}, entities in region {nEnt}, kept {nEntKept}, lod-skipped {nLod}, flag4 {nFlag4}, no-archetype {nNoArch}, no-collision {nNoColl}, shorter-than-{minPropHeight} {nShort}, scaled {scaledEnts}, physdict {nPhysDict}, unhandled bound parts {BoundWalker.Unhandled}");
 
         File.WriteAllLines(Path.Combine(outDir, "no_collision_archetypes.txt"), noColl.OrderByDescending(k => k.Value).Select(k => $"{k.Value}\t{k.Key}"));
@@ -500,6 +518,13 @@ static class Program
             Npz.U32("tri_type_flags", TriTypeFlags),
             Npz.U32("tri_include_flags", TriIncludeFlags),
             Npz.U8("tri_prim", TriPrim),
+            Npz.U8("prim_kind", PrimKind),
+            Npz.F32("prim_a", PrimA, 3),
+            Npz.F32("prim_b", PrimB, 3),
+            Npz.F32("prim_radius", PrimR, 1),
+            Npz.U8("prim_material", PrimMat),
+            Npz.U32("prim_type_flags", PrimTypeFlags),
+            Npz.I32("prim_record", PrimRec, 1),
         });
         var index = new Dictionary<string, object>
         {
@@ -515,7 +540,7 @@ static class Program
             ["map_groups"] = groupOfYmap.Values.Select(g => new Dictionary<string, object> { ["name"] = g.name, ["flags"] = g.flags, ["hours_on_off"] = g.hours }).ToArray(),
             ["stats"] = new Dictionary<string, object>
             {
-                ["ybn_files"] = nYbn, ["ymaps"] = nYmaps, ["entities_in_region"] = nEnt, ["entities_kept"] = nEntKept,
+                ["ybn_files"] = nYbn, ["ymaps"] = nYmaps, ["ymaps_scripted"] = nYmapsScripted, ["ymaps_in_map_groups"] = nYmapsGroup, ["superseded_map_nodes_skipped"] = nSuperseded, ["entities_in_region"] = nEnt, ["entities_kept"] = nEntKept,
                 ["entities_lod_skipped"] = nLod, ["entities_flag4_skipped"] = nFlag4, ["entities_no_archetype"] = nNoArch,
                 ["entities_no_collision"] = nNoColl, ["entities_too_short"] = nShort, ["entities_scaled"] = scaledEnts,
                 ["archetypes_with_physics_dictionary"] = nPhysDict, ["unhandled_bound_parts"] = BoundWalker.Unhandled,

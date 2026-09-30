@@ -29,6 +29,13 @@ class Collision:
     tri_type_flags: np.ndarray  # (T,) uint32 GTA ArchetypeFlags of the composite child (0 = not in a composite)
     tri_include_flags: np.ndarray
     tri_prim: np.ndarray        # (T,) uint8 -> index["prim_kinds"]
+    prim_kind: np.ndarray       # (P,) analytic round primitives (sphere/capsule/cylinder/disc), world space
+    prim_a: np.ndarray          # (P,3) axis endpoint a
+    prim_b: np.ndarray          # (P,3) axis endpoint b (== a for spheres)
+    prim_radius: np.ndarray
+    prim_material: np.ndarray
+    prim_type_flags: np.ndarray
+    prim_record: np.ndarray
     index: dict
 
     @property

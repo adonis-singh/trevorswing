@@ -53,6 +53,11 @@ def hillshade(z, res=1.0):
 
 
 def landmark_report(col, xs, ys, z, tri, res=1.0):
+    from scipy import ndimage
+    mask = col.default_mask()
+    cen = col.vertices[col.triangles[mask]].mean(1)
+    cix = np.clip(((cen[:, 0] - xs[0]) / res + 0.5).astype(int), 0, len(xs) - 1)
+    ciy = np.clip(((cen[:, 1] - ys[0]) / res + 0.5).astype(int), 0, len(ys) - 1)
     report = {}
     for name, (lx, ly) in gc.LANDMARKS.items():
         gx, gy = np.meshgrid(xs, ys)
@@ -65,14 +70,25 @@ def landmark_report(col, xs, ys, z, tri, res=1.0):
         ground = float(np.percentile(z[ring], 5))
         # footprint: connected cells around the top above ground+30 m
         tall = np.isfinite(z) & (z > ground + 30) & (d < 120)
+        bld = near & (z > ground + 30)
+        lab, _ = ndimage.label(np.isfinite(z) & (z > ground + 30))
+        foot = lab == lab[iy, ix]
+        fy, fx = np.nonzero(foot)
+        in_foot = foot[ciy, cix] & (cen[:, 2] > ground + 2)
         report[name] = {
             "query_xy": [lx, ly],
             "top_z": float(z[iy, ix]),
+            "roof_z_p90": float(np.percentile(z[bld], 90)),
+            "roof_z_median": float(np.median(z[bld])),
             "top_xy": [float(xs[ix]), float(ys[iy])],
             "z_at_query_xy": float(z[np.argmin(np.abs(ys - ly)), np.argmin(np.abs(xs - lx))]),
             "street_z_p5_150m": ground,
             "height_above_street": float(z[iy, ix] - ground),
             "cells_above_street_plus_30m_within_120m": int(tall.sum()),
+            "footprint_cells_m2": int(foot.sum()),
+            "footprint_bbox_xy": [float(xs[fx.min()]), float(xs[fx.max()]), float(ys[fy.min()]), float(ys[fy.max()])],
+            "triangles_in_footprint_above_street": int(in_foot.sum()),
+            "triangles_in_footprint_by_kind": {k: int((in_foot & (np.array([r["kind"] == k for r in col.records])[col.tri_record[mask]])).sum()) for k in ("ybn", "entity")},
             "top_record": {k: rec.get(k) for k in ("id", "kind", "name", "source", "tri_count", "bbox_min", "bbox_max", "bound_types")},
         }
     return report
@@ -98,7 +114,7 @@ def render_topdown(xs, ys, z, report, region, path, title):
     fig.tight_layout(); fig.savefig(path); plt.close(fig)
 
 
-def render_perspective(scene, eye, center, path, title, w=1920, h=1080, fov=55.0):
+def camera_rays(eye, center, w, h, fov):
     eye = np.asarray(eye, np.float64); center = np.asarray(center, np.float64)
     fwd = (center - eye) / np.linalg.norm(center - eye)
     right = np.cross(fwd, [0, 0, 1.0]); right /= np.linalg.norm(right)
@@ -108,19 +124,40 @@ def render_perspective(scene, eye, center, path, title, w=1920, h=1080, fov=55.0
     v = (1 - 2 * (np.arange(h) + 0.5) / h) * th
     dirs = fwd + u[None, :, None] * right + v[:, None, None] * up
     r = np.concatenate([np.broadcast_to(eye, dirs.shape), dirs], -1).astype(np.float32)
+
+    def project(P):
+        """world points (N,3) -> pixel (N,2), distance (N,), in-front mask"""
+        q = np.asarray(P, np.float64) - eye
+        zc = q @ fwd
+        px = (q @ right) / np.maximum(zc, 1e-6) / (th * w / h)
+        py = (q @ up) / np.maximum(zc, 1e-6) / th
+        return np.stack([(px + 1) * w / 2 - 0.5, (1 - py) * h / 2 - 0.5], 1), np.linalg.norm(q, axis=1), zc > 0.1
+
+    return r, project
+
+
+def shade_view(scene, eye, center, w=1920, h=1080, fov=55.0):
+    r, project = camera_rays(eye, center, w, h, fov)
     out = scene.cast_rays(o3d.core.Tensor(r))
     t = out["t_hit"].numpy(); n = out["primitive_normals"].numpy()
     hit = np.isfinite(t)
+    dlen = np.linalg.norm(r[..., 3:], axis=-1)
+    dist = np.where(hit, t * dlen, np.inf)
     pts = r[..., :3] + r[..., 3:] * np.where(hit, t, 0)[..., None]
-    d = r[..., 3:] / np.linalg.norm(r[..., 3:], axis=-1, keepdims=True)
+    d = r[..., 3:] / dlen[..., None]
     n = np.where((np.sum(n * d, -1) > 0)[..., None], -n, n)
     sun = np.array([-0.45, 0.55, 0.7]); sun /= np.linalg.norm(sun)
     lam = np.clip(n @ sun, 0, 1)
     col = plt.get_cmap("turbo")(np.clip(pts[..., 2] / 330.0, 0, 1))[..., :3]
     img = col * (0.3 + 0.7 * lam[..., None])
-    fog = np.clip(np.where(hit, t, 0) / 3500.0, 0, 0.6)[..., None]
+    fog = np.clip(np.where(hit, dist, 0) / 3500.0, 0, 0.6)[..., None]
     img = img * (1 - fog) + np.array([0.75, 0.8, 0.9]) * fog
     img[~hit] = [0.08, 0.09, 0.12]
+    return img, dist, project
+
+
+def render_perspective(scene, eye, center, path, title, w=1920, h=1080, fov=55.0):
+    img, _, _ = shade_view(scene, eye, center, w, h, fov)
     fig = plt.figure(figsize=(w / 100, h / 100), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1]); ax.imshow(img); ax.axis("off")
     ax.text(20, 40, title, color="white", fontsize=16, bbox=dict(fc="black", alpha=0.6, lw=0))
@@ -138,8 +175,8 @@ def main():
     report = landmark_report(col, xs, ys, z, tri)
     (RENDERS / "landmarks.json").write_text(json.dumps(report, indent=1))
     for k, v in report.items():
-        print(f"{k:16s} top z {v['top_z']:7.1f} at {v['top_xy']} street {v['street_z_p5_150m']:.1f} "
-              f"height {v['height_above_street']:.1f}  record {v['top_record']['name']} ({v['top_record']['tri_count']} tris)")
+        print(f"{k:16s} top z {v['top_z']:7.1f} roof p90 {v['roof_z_p90']:7.1f} at {v['top_xy']} street {v['street_z_p5_150m']:.1f} "
+              f"height {v['height_above_street']:.1f} footprint {v['footprint_cells_m2']} m2 bbox {v['footprint_bbox_xy']} tris {v['triangles_in_footprint_above_street']}  record {v['top_record']['name']} ({v['top_record']['tri_count']} tris)")
     render_topdown(xs, ys, z, report, region, RENDERS / "topdown_height.png",
                    f"GTA V downtown collision, top-down max z (1 m grid), {ntri:,} triangles")
     zoom = [-350, 350, -1100, -450]
