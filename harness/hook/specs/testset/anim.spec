@@ -37,6 +37,7 @@ hook anim_swing_phase 132d2f0
   pre  time   img+0xc10e6e0 8
   pre  time2  img+0xc10e6f8 8
   pre  hca0   r8+0xa0 16
+  pre  atab   img+0xc0bec50 8
   post proc   @rcx 0x2f0
 hook anim_swing_request 132e260
   pre  regs
@@ -164,6 +165,7 @@ hook anim_joint_b 2b15fe0
 hook anim_joint_anim 28da620
   pre  ret    rsp 8
   pre  regs
+  pre  stk    rsp+0x28 8
   post m      @rdx 64
 # ToLocal(&out, world, entity) of the web attach object
 hook anim_tolocal 3535fd0
