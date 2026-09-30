@@ -35,8 +35,9 @@ python3 gta/harness/demo_swing.py --shots --timescale 0.35 [--ik]
 python3 gta/harness/demo_vehicles.py    # impulses, rope/attach to helicopter, rope to car
 python3 gta/harness/demo_peds.py        # ped reactions
 python3 gta/harness/demo_host.py        # host adapter: portcheck, pad, attachdb, Jump/Fall -> swing handover + clips, traffic rays
-python3 gta/harness/fall_swing.py       # free fall into swing: Legion drops, roof jump, heli bail, GTA-only drops; video, audio, CSV
-python3 gta/harness/fall_voice.py <session>    # per-run voice/ragdoll/state timeline of a fall_swing session
+python3 gta/harness/fall_swing.py       # free fall into swing: Legion drops, roof jump, heli bail, GTA-only and traversal drops; video, audio, CSV
+python3 gta/harness/fall_voice.py <session>    # per-run voice/pain/ragdoll/state timeline of a fall_swing session, speech_clips/
+python3 gta/harness/pain_skydive.py     # PLAY_PAIN scream length in GTA's skydive state (plain, after task clears) vs a fall task
 python3 gta/harness/fall_compare.py <session>  # side-by-side against MSM2 high_swings: fall_<run>.mp4, fall_speed.png
 python3 gta/harness/speech_probe.py     # Trevor's speech renders, native falls, near misses; GTA audio recorded
 python3 gta/harness/speech_analyze.py <session>  # audio lag fit, fingerprints, speech_clips/
