@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/attach_collider.h"
 #include "msm2/math.h"
 
 namespace msm2 {
@@ -203,11 +204,8 @@ struct SwingDriver {  // 0x730 bytes, Hero::HeroStateSwingLocal (vtable 0x545b29
   double state_start;  // +0xe0 actor clock at state entry (TimeInState = clock - this)
   uint8_t pad_e8[0x40];
   void* cache;  // +0x128 HeroPointerCache
-  uint8_t pad_130[0xac];
-  float col_s[7];  // +0x1dc SwingCollider (+0x140) samples +0xa8+4*i, i = -3..3 (index i+3)
-  uint8_t pad_1f8[0xa8];
-  float col_t[8];  // +0x2a0 SwingCollider +0x160 table, 0x1466c70(j, side) = col_t[j + (side^1)*4]
-  uint8_t pad_2c0[0xd8];
+  uint8_t pad_130[0x10];
+  attach::SwingCollider collider;  // +0x140 Hero::SwingCollider (msm2/attach_collider.h)
   SwingMotionTurnParams* turn;  // +0x398 trk+0x4a8
   SwingMotionSpeedParams* speed;  // +0x3a0 trk+0x480
   SwingDragItem* drag;  // +0x3a8 trk+0x708
@@ -455,8 +453,7 @@ static_assert(sizeof(SwingProcessor) == 0x2f0);
 static_assert(offsetof(SwingDriver, actor) == 0x10);
 static_assert(offsetof(SwingDriver, state_start) == 0xe0);
 static_assert(offsetof(SwingDriver, cache) == 0x128);
-static_assert(offsetof(SwingDriver, col_s) == 0x1dc);
-static_assert(offsetof(SwingDriver, col_t) == 0x2a0);
+static_assert(offsetof(SwingDriver, collider) == 0x140);
 static_assert(offsetof(SwingDriver, turn) == 0x398);
 static_assert(offsetof(SwingDriver, speed) == 0x3a0);
 static_assert(offsetof(SwingDriver, drag) == 0x3a8);

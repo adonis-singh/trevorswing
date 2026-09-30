@@ -61,12 +61,13 @@ void AnimRequest(SwingDriver& d, SwingProcessor& p, uint32_t hash, uint32_t flag
   p.anim_flag2 = (flags >> 2) & 1;
 }
 
-// 0x350f0e0 MoverStandard_GetVelocity(mover, out, 1).
-Vec3 MoverVelocity(const MoverStandard& m) {
+// 0x350f0e0 MoverStandard_GetVelocity(mover, out, withOffset).
+Vec3 MoverVelocity(const MoverStandard& m, bool withOffset) {
   float inv = 1.0f / m.step_dt;
   float k = 0.0f < m.step_dt ? inv : 0.0f;
-  return {((m.pos.x - m.prev_pos.x) - m.offset.x) * k, ((m.pos.y - m.prev_pos.y) - m.offset.y) * k,
-          ((m.pos.z - m.prev_pos.z) - m.offset.z) * k};
+  Vec3 d = {m.pos.x - m.prev_pos.x, m.pos.y - m.prev_pos.y, m.pos.z - m.prev_pos.z};
+  if (withOffset) d = {d.x - m.offset.x, d.y - m.offset.y, d.z - m.offset.z};
+  return {d.x * k, d.y * k, d.z * k};
 }
 
 // 0x133b020: yaw rate of the velocity heading (+0x634) and the camera swing turn.
@@ -232,14 +233,20 @@ void Swing_UpdateMotion(SwingDriver& d, SwingMotionEnv& e, SwingMotionWorld& w, 
   d.arc_rate = rate;
   d.ang_speed = (57.295776f / Len(A0 - Xyz(M.r[3]))) * Len(d.tan_vel);
 
-  w.ColliderUpdate(d, dt);
+  attach::ColliderInput ci{};
+  ci.vel = d.vel;
+  ci.ownerX = d.actor_xf.r[3].x;
+  ci.ownerZ = d.actor_xf.r[3].z;
+  ci.moverVel = MoverVelocity(*e.mover, false);
+  ci.timeInState = TimeInState(d, e);
+  attach::collider_update(d.collider, dt, ci, w.Collisions());
   Swing_UpdateInputAndConfig(d, e, w, dt);
   uint8_t flag = 0;
   Vec3 disp = Swing_Physics(d, e, dt);
   const Vec3 face = Swing_Facing(d, w, dt, &flag);
 
   if (1.0f > d.entry_blend) {
-    const Vec3 mv = MoverVelocity(*e.mover);
+    const Vec3 mv = MoverVelocity(*e.mover, true);
     const float b = d.entry_blend;
     const float nb = MoveTowards(b, 1.0f, 2.0f, dt);
     const float mx = dt * mv.x, mz = dt * mv.z;

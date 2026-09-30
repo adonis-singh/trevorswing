@@ -57,7 +57,7 @@ void Swing_FloorLift(SwingDriver& d, const SwingEnv& e, const Vec3& Pc, float ar
 }
 
 void Swing_LookAhead(SwingDriver& d, const SwingEnv& e, Vec3& Pc, float h) {
-  const float* s = d.col_s + 3;
+  const float* s = d.collider.aheadDist + 3;
   float s0 = s[0];
   float L = fmax_sse(s[-2], s[-1]);
   float R = fmax_sse(s[2], s[1]);

@@ -24,8 +24,8 @@ struct SwingMotionWorld : SwingWorld, SwingInputWorld, SwingFacingWorld {
   virtual uint64_t VolumeObject(const Vec3& pos) = 0;
   // 0x1468b90(actor, &+0x71c, &+0x720).
   virtual void GravityVolumes(float* f71c, float* f720) = 0;
-  // 0x14684c0 SwingCollider_Update(driver+0x140, dt) (msm2::attach::collider_update).
-  virtual void ColliderUpdate(SwingDriver& d, float dt) = 0;
+  // Asynchronous collision tests read by SwingCollider_Update 0x14684c0.
+  virtual attach::CollisionQueries& Collisions() = 0;
   // 0x1060cd0(HeroCameraManager, yaw, weight).
   virtual void CameraSwingTurn(float yaw, float weight) = 0;
   // Camera component of HeroPointerCache+0x108 handle +0x1a8 (0x28a8970, 0x29bd860 / 0x29bea20); false when

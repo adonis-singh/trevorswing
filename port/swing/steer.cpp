@@ -193,7 +193,7 @@ void Swing_Steering(SwingDriver& d, SwingEnv& e, Vec3& V, const Vec3& P, float h
   float r18 = Ramp(arcU, C.TurnSpeedPitchMin, C.TurnSpeedPitchMax);
   float turn = (((tB - tA) * (1.0f - r18) + tA) * tiltF) * ((0.25f * d.assist + 0.75f) * d.engage);
 
-  const float* cs = d.col_s + 3;
+  const float* cs = d.collider.aheadDist + 3;
   float mx = 0.0f;
   for (int i = -2; i <= 2; ++i) mx = fmax_sse(cs[i], mx);
   float Ls = 0.0f, Rs = 0.0f;
@@ -206,7 +206,7 @@ void Swing_Steering(SwingDriver& d, SwingEnv& e, Vec3& V, const Vec3& P, float h
   float W = 0.0f, acc = 0.0f;
   for (int j = 0; j < n; ++j) {
     W = W + wt[j];
-    acc = acc + Sat((d.col_t[j + (right ? 0 : 4)] - 4.0f) * 0.125f) * wt[j];
+    acc = acc + Sat(((right ? d.collider.sideDistA : d.collider.sideDistB)[j] - 4.0f) * 0.125f) * wt[j];
   }
   float f22 = n > 0 && W >= 0.0001f ? acc / W : 0.0f;
   float f13b = (Sat((mx - 6.0f) * 0.1f) * Sat((right ? Ls : Rs) * 0.033333335f - 0.6f)) * 0.8f;

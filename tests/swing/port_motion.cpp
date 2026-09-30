@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <string>
 
 #include "compare.h"
@@ -31,6 +32,58 @@ constexpr struct {
                {0x25f068d0, 12, offsetof(msm2::SwingAction, dir), "msg dir"},
                {0x5becae87, 4, offsetof(msm2::SwingAction, yaw_rate), "msg yawrate"},
                {0x7a248ff0, 1, offsetof(msm2::SwingAction, facing_flag), "msg flag"}};
+
+// Collision results read by SwingCollider_Update, rebuilt from the collider the original left behind: the line
+// result when the line test was pending before the call, then the 7 look-ahead and 8 side sweeps (a stored
+// hit position or normal means the sweep hit).
+struct ReplayCollisions : msm2::attach::CollisionQueries {
+  std::vector<bool> readies;
+  std::vector<std::optional<Hit>> results;
+  size_t yi = 0, ri = 0;
+  bool overrun = false;
+
+  static bool nonzero(const Vec3& v) {
+    return __builtin_bit_cast(uint32_t, v.x) | __builtin_bit_cast(uint32_t, v.y) | __builtin_bit_cast(uint32_t, v.z);
+  }
+  void sweep(const Vec3& pos, const Vec3& normal) {
+    if (nonzero(pos) || nonzero(normal))
+      results.push_back(Hit{0.0f, pos, normal});
+    else
+      results.push_back(std::nullopt);
+  }
+  void add(const msm2::attach::SwingCollider& pre, const msm2::attach::SwingCollider& post) {
+    if (0.0f > pre.lineFraction) {
+      const bool ready = !(0.0f > post.lineFraction);
+      readies.push_back(ready);
+      if (ready) {
+        if (post.lineFraction == 1.0f && !nonzero(post.lineHit))
+          results.push_back(std::nullopt);
+        else
+          results.push_back(Hit{post.lineFraction, post.lineHit, {}});
+      }
+    }
+    for (int i = 0; i < 7; i++) sweep(post.aheadHit[i], post.aheadNormal[i]);
+    for (int i = 0; i < 4; i++) {
+      sweep(post.sideHitA[i], post.sideNormalA[i]);
+      sweep(post.sideHitB[i], post.sideNormalB[i]);
+    }
+  }
+  bool consumed() const { return !overrun && yi == readies.size() && ri == results.size(); }
+
+  uint32_t issue_ray(const Vec3&, const Vec3&) override { std::abort(); }
+  uint32_t issue_sweep(const Vec3&, const Vec3&, float) override { std::abort(); }
+  bool ready(uint32_t) override {
+    if (yi >= readies.size()) return overrun = true, false;
+    return readies[yi++];
+  }
+  bool result(uint32_t& handle, Hit* hit) override {
+    handle = msm2::attach::kNoCollision;
+    if (ri >= results.size()) return overrun = true, false;
+    const auto& r = results[ri++];
+    if (r) *hit = *r;
+    return r.has_value();
+  }
+};
 
 template <class T>
 const T* next(const std::vector<T>& v, size_t& i) {
@@ -131,10 +184,17 @@ struct ReplayMotionWorld : msm2::SwingMotionWorld {
     *f71c = v ? *v : 0.0f;
     *f720 = 1.0f;
   }
-  void ColliderUpdate(msm2::SwingDriver& d, float) override {
+  msm2::attach::CollisionQueries& Collisions() override {
     auto& r = ts::motion_replay();
-    if (auto* v = next(r.c->collider, r.collider)) std::memcpy(reinterpret_cast<uint8_t*>(&d) + 0x140, v->data(), v->size());
+    msm2::attach::SwingCollider pre, post;
+    std::memcpy(&pre, r.c->drv.data() + 0x140, sizeof pre);
+    if (auto* v = next(r.c->collider, r.collider)) {
+      std::memcpy(&post, v->data(), sizeof post);
+      collisions.add(pre, post);
+    }
+    return collisions;
   }
+  ReplayCollisions collisions;
   void CameraSwingTurn(float, float) override {
     auto& r = ts::motion_replay();
     if (r.camturn++ >= r.c->camturn) r.errors++;
@@ -183,6 +243,9 @@ int main(int argc, char** argv) {
         cover["stick_turn"] += a.stick_turn != 0;
         cover["pull back (input < 0)"] += b.input < 0.0f;
         cover["far_below"] += b.far_below != 0;
+        cover["collider stuck timer"] += b.collider.stuckTime != 0.0f;
+        cover["collider line read"] += 0.0f > a.collider.lineFraction && !(0.0f > b.collider.lineFraction);
+        cover["collider line blocked"] += b.collider.lineBlockedTime != 0.0f;
         const float sp2 = (b.vel.x * b.vel.x + b.vel.y * b.vel.y) + b.vel.z * b.vel.z;
         cover["rest: |90 - arc| < 5"] += std::fabs(90.0f - b.arc) < 5.0f;
         cover["rest: speed < 3"] += sp2 < 9.0f;
@@ -210,6 +273,7 @@ int main(int argc, char** argv) {
       auto& mr = ts::motion_replay();
       chk.eq_u32((uint32_t)(q.errors + q.leftover()), 0, "world query count", c.frame);
       chk.eq_u32((uint32_t)(mr.errors + mr.leftover()), 0, "stubbed call count", c.frame);
+      chk.eq_u32(world.collisions.consumed(), 1, "collision results read", c.frame);
       for (size_t off = 0; off + 4 <= c.drv_post.size(); off += 4) {
         if (motion_pointer_word(off)) continue;
         char label[32];

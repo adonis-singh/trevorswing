@@ -69,7 +69,10 @@ Ported in `port/swing/motion.cpp`; `swing_motion` (port vs recording) and `swing
    prevArc`; `rate = (WrapPi(arc*0.017453292 - prevArc*0.017453292) * 57.295776) * (1/dt)` (0x133b783,
    reciprocal); `+0x64c = arc`; `+0x640 = (+0x640 == 1e30 or NaN) ? rate : old +0x63c`; `+0x63c = rate`.
    `+0x644 = (57.295776 / Len(A0 - M.pos)) * Len(+0x5c8)` (A from the old +0x4f8, position of the upright M).
-4. `0x14684c0(this+0x140, dt)` SwingCollider update (port-attach: `msm2::attach::collider_update`).
+4. `0x14684c0(this+0x140, dt)` SwingCollider update (`msm2::attach::collider_update`, docs/re/attach-points.md).
+   Inputs read through the owner: `+0x598` (swing velocity), `+0x404`/`+0x40c` (hero position), the hero's
+   MoverStandard (Actor_FindComponent with ClassInfo 0xc22b320, the object HeroPointerCache+0xf8 caches)
+   velocity `0x350f0e0(mover, out, 0)` = `(+0x2d4 - +0x3c4) * k` (flag 0: no offset term), TimeInState.
 5. `0x1333910(this, dt)` (3.1), `flag = 0`, `0x1334640(this, &disp, dt)` (section 4), `0x1334140(this,
    &facing, dt, &flag)` (3.2).
 6. Entry blend, if `1 > +0x5f8`: `mv = mover vf16 0x350f0e0(mover, out, 1) = ((+0x2d4 - +0x3c4) - +0x304) *

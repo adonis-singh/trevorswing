@@ -9,8 +9,8 @@
 - Status: the whole swing tick is port code. `port/swing/motion.cpp` (UpdateMotion 0x133b2b0 with 0x133b020,
   0x133a500, 0x133c7e0, entry blend, action message), `physics.cpp` (Physics 0x1334640), `input.cpp`,
   `facing.cpp`, `arc.cpp`, `contact.cpp`, `steer.cpp`, `floor.cpp`, `common.cpp`. World/engine services are
-  behind `SwingWorld`/`SwingMotionWorld` (motion.h); the SwingCollider update stays behind
-  `ColliderUpdate`. End-to-end tests `swing_physics` and `swing_motion` (port vs recording) are at 0
+  behind `SwingWorld`/`SwingMotionWorld` (motion.h); the SwingCollider update runs port-attach's
+  `msm2::attach::collider_update` on `d.collider` (+0x140), only the collision results are a service. End-to-end tests `swing_physics` and `swing_motion` (port vs recording) are at 0
   mismatches on every dev session with calls. The test set (`data/recordings/testset`) was recorded before
   the UpdateMotion hooks: `swing_motion` has 0 cases there until the harness re-record swaps in.
 - Coverage: `swing_motion` prints a branch table. Not reached yet: swing mode 2, loop-de-loop (+0x674),
@@ -91,3 +91,20 @@
   (steer, floor, contact, arc, motion, common). Sites whose multiply operand order or divisions differ from
   every helper stay inline (physics line/pivot lengths, floor.cpp horizontal speed cap and pivot normal).
   `swing_physics` and `swing_motion` unchanged at 0 mismatches on all dev sessions.
+
+## 2026-09-30 22:50 — Coverage sessions, test set sessions, collider in the port
+
+- Coverage recordings (`record_dev.sh`, now merging only `swing*.spec` because launch.spec/anim.spec conflict
+  at 0x3535fd0 blocks every union recording): dev/port-swing-hang1 (1303 UpdateMotion calls), dive1 (598),
+  dive2 (Peter, 352), walls1 (685). `swing_physics`, `swing_motion`, `swing_motion_shadow`,
+  `swing_motion_oracle` 0 mismatches on all four. New branches: loop-de-loop active and completed, swing mode
+  2 (1->2, 2->0), facing mode 4 (dive1); animation stage 2, facing mode 1->0, hash 0xa5f21c32 (hang1);
+  pull-back, mover contact, entry blend (walls1). Not reached: facing modes 2/3 (the pendulum never comes to
+  rest: slow frames only at the turning points), impact message, stick turn, far_below, collider stuck timer.
+- `harness/testset/swing_{hang,dive,walls}.json` (Miles, midtown) added for the harness re-record.
+- Hang pad rewritten (the first version stayed on the roof for its first two hangs): two 60 s hangs;
+  re-recording as dev/port-swing-hang2.
+- SwingCollider: layout field `collider` (`attach::SwingCollider`, replaces col_s/col_t) and UpdateMotion
+  calls `attach::collider_update`; `swing_motion` replays the collision results from the recorded collider
+  and checks they are read exactly. 0 mismatches on all 10 dev sessions (e.g. hang1 596793 checks, peter1
+  446106); `swing_physics` unchanged, `swing_shadow` on walls1 89461215 checks 0 mismatches.
