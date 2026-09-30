@@ -10,8 +10,10 @@ Owner: `anim`. Code in `anim/` and `gta/ycdtool/`; docs `docs/anim.md`; outputs 
 - Trevor's skeleton: `data/anim/gta_skeleton_player_two.json` (282 bones) from `ycdtool skeleton`.
 - Game state: RageOpenV and `newmods/` are NOT installed between sessions (removed after each session, so other
   workstreams boot the stock install). The gta5 lock is not held.
-- Half done: nothing yet on retargeting.
-- Next: `anim/retarget.py` (MSM2 233-joint Y-up -> GTA ped Z-up), bone map, clip export to ycd XML, renders.
+- Retargeting works offline: `anim/retarget.py` -> 6 dictionaries / 11 clips in `data/anim/ycd/`, renders
+  `anim/render_retarget.sh` -> `data/anim/renders/<clip>.png`. Runtime blending plan in `docs/anim.md` section 5.
+- Half done: in-game screenshots of the retargeted clips (`anim/ingame_shots.py`, waiting for the gta5 lock);
+  baked twist/bend/lean variants (additive composition order unconfirmed).
 - Session recipe: `python3 gta/harness/gtalock.py lock anim; export GTA_OWNER=anim;
   python3 anim/pack.py install data/anim/ycd/*.ycd; python3 gta/harness/boot.py; ...;
   gta/harness/gta.sh stop; python3 anim/pack.py remove; python3 gta/harness/gtalock.py unlock`.
@@ -50,3 +52,20 @@ Owner: `anim`. Code in `anim/` and `gta/ycdtool/`; docs `docs/anim.md`; outputs 
 - ycdtool: new `find`, `extract`, `skeleton` commands; `ShadersGen9Conversion.xml` copied next to the tool
   (needed to load .yft). `skeleton ~/Games/GTAV player_two.yft` -> 282 bones from
   `x64v.rpf/models/cdimages/streamedpeds_players.rpf/player_two.yft`.
+
+## 2026-09-30 21:00 — Retargeting pipeline, renders, blend graph variables
+
+- `anim/retarget.py` + `anim/bonemap.tsv` (57 mapped GTA bones) + `anim/ycdxml.py` (CodeWalker YCD XML
+  reader/writer). Conventions from stock clips (`skydive@base`, `move_p_m_two_idles@generic` via
+  `ycdtool export`): ped faces +Y with SKEL_ROOT rotation ~identity, track 0/1 bone T/R, 5/6 mover.
+- `data/venv/bin/python anim/retarget.py` -> `data/anim/ycd/trevorswing@{swing,release,kick,zip,launch,land}.ycd`,
+  11 clips (list in docs/anim.md). Every clip: ycd round trip (import -> `ycdtool xml` -> read) max 0.0000 deg;
+  aimed-bone direction error vs source 0.000 deg; leg scale 0.9507; landing foot heights within 3 cm of source.
+- Renders: `anim/render_retarget.sh 5` (headless Blender 5.2.2, 13 s) -> `data/anim/renders/<clip>.png`,
+  reviewed: web_swing_rh_a right arm up the web line from frame 45, LH mirror raises the left arm, legs and spine
+  curve match source in front and side views on all sheets; land_tocrouch feet on the ground plane.
+- MSM2 blend logic located: driver variables written by `fn_28cebc0(ctx, crc32 name, value)`; swing writers
+  fn_132c290 (Swing_Angle, Swing_Angle2 = Swing_Time = sat(arc angle / 180) monotonic, Pitch_Offset,
+  Direction_*, Lean), fn_132d160/fn_132daf0 (Twist, SpringStep), fn_132d7d0 (Bend); `Web_Swing_RH_A` graph
+  root declares Twist, Swing_Angle2, Bend, Swing_Time, Lean. Plan in docs/anim.md section 5.
+- ycdtool: `xml` command (loose .ycd -> XML).
