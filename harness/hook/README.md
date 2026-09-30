@@ -51,9 +51,11 @@ and the test set): hooks with the same RVA are merged into one, their dump lines
 duplicates dropped. Different dumps with the same phase and label, a name reused for a different RVA,
 or different `frame`/`max_calls_per_frame` settings for one hook are errors.
 
-Measured call rates (test set spec, swinging): `hero_update` 1 per frame, `swing_motion`/`swing_physics`/
-`swing_floorpoint` 1 per swinging frame, `swing_groundheight` ~1.2 per frame, `cam_vf20` ~7.3 per frame,
-`state_enter` a few per second. About 6.7 KB per frame in total, so no hook needs a cap yet.
+Recording size: every session's `session.json` lists per-hook `calls` and `bytes`, and the test set's
+`summary.json` the per-hook totals. With all specs committed on 2026-09-30 19:50 a session is ~165 KB per
+frame (~600 MB for 3500 frames); the largest are the attach hooks (sph_query ~49 KB/frame, sph_gather ~42)
+and cam_update (~11). Keep dumps to what a test reads; use `max_calls_per_frame` for hooks called many
+times per frame (`state_proc` ~27 calls per frame).
 
 Specs in `specs/`:
 - `testset/*.spec`: the differential test set specs (union recorded by `harness/record_testset.py`).
@@ -82,6 +84,8 @@ Swing controls: A jump, RT (255) swing, left stick move.
 ## Control server (127.0.0.1:27150, one line per command)
 
     ping | frame | stats | probe
+    qpc                          QueryPerformanceCounter now (video clock sync, harness/video.py)
+    calls                        ok <hook>=<calls since install> ... (per-session call counts)
     pad on|off
     live <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
     script <windows path>        -> ok <frames> <start frame>

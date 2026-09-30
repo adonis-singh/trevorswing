@@ -5,12 +5,17 @@
 - Works: hook DLL + recorder, `msm2.py record [--video]`, `record_testset.py` (full set, `--dev NAME`,
   `--check`), video capture (`harness/capture.py`, `harness/video.py`), lock ownership checks in
   `stop`/`unlock` (commit 0ad913a).
-- In progress: dev recording `dev/high_swings` with video to calibrate display latency
-  (`video.py calibrate`), then the full test set with video, then `harness/sidebyside.py`.
+- Works too: `harness/sidebyside.py` + `harness/SIDEBYSIDE.md` (port CSV format), tested on
+  dev/high_swings with a perturbed copy of the game track (`/tmp` output, not kept).
+- In progress: full test set recording in tmux session `harness-rec`
+  (`python3 -u harness/record_testset.py`, log `data/scratch/harness/testset.log`), started 19:55 with the
+  8 committed specs (attach, camera, frame, launch, state, swing-physics, swing, zip).
 - Lock: msm2-harness holds no lock unless `data/locks/msm2/owner` says so; `record_testset.py` takes and
-  releases it per session.
-- Next: set `video.LATENCY_MS`, run `python3 harness/record_testset.py`, check states/evidence, run smoke_dt,
-  write sidebyside.py + SIDEBYSIDE.md. Re-record whenever `record_testset.py --check` exits 1.
+  releases it per session. If interrupted: check `data/locks/msm2/owner`; if it names msm2-harness, run
+  `MSM2_OWNER=msm2-harness python3 harness/msm2.py stop; ... unlock`.
+- Next: when the run ends, `python3 harness/evidence.py data/recordings/testset/*`, look at the montages,
+  `video.py calibrate` on each session with an initial camera turn (refine `LATENCY_MS`, then `video.py
+  map` all), build + ctest. Re-record whenever `record_testset.py --check` exits 1.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
 

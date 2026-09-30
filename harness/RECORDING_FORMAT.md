@@ -102,8 +102,13 @@ This is the pad state the hook returns to the game for that frame.
 |---|---|
 | `rec.bin` | the recording |
 | `spec.spec` | the merged spec loaded for this recording (union of the `--spec` files, `msm2.merge_specs`) |
-| `session.json` | `save`, `hero`, `pad`, `pad_frames`, `script_start_frame` (frame index where the pad script began), `specs`, `stall`, `git_commit`, `harness_dirty`, `image_base`, `frames`, `boot_s`, `recorded_at`, `rec_bytes`; test set sessions add `covers` and `hero_states` (how often each hero state was entered) |
+| `session.json` | `save`, `hero`, `pad`, `pad_frames`, `script_start_frame` (frame index where the pad script began), `specs`, `stall`, `git_commit`, `harness_dirty`, `image_base`, `frames`, `boot_s`, `recorded_at`, `rec_bytes`, `hooks` (per hook: `calls` made during the recording, `records_pre`, `records_post`, `bytes` in rec.bin, `unreadable` dump counts by "phase label"), `uncalled_hooks`, `video` (with `--video`: `clock_sync`, `frames`, `fps`, `bytes`, `latency_ms`); test set sessions add `spec_blobs` (git blobs of the committed spec files), `covers` and `hero_states` (how often each hero state was entered) |
 | `shots/NNN_f<frame>.jpg` | 960x540 screenshots every ~3 s, named by frame offset from the script start |
+| `video.mp4`, `video_frames.csv`, `video_map.csv` | with `--video`: the screen (H.264 1280x720, ~60 fps), each video frame's capture time, and the recording frame each video frame shows (`harness/video.py`) |
+
+The test set directory (`data/recordings/testset/`) also has `union.spec` (the merged spec every session
+used) and `summary.json` (per-session frames/bytes/video fps, per-hook totals, `problems`: hooks never
+called in any session and dumps never readable).
 
 The pad script starts on frame `script_start_frame`; frames before it are the few frames between
 `rec_start` and the script (live pad state, all zero).
