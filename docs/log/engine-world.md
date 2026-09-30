@@ -2,19 +2,154 @@
 
 ## Handoff
 
-- State: importer (engine/importer, .NET 10 + CodeWalker.Core) imports downtown into data/engine/cache/*.tsc; C++ runtime
-  (engine/src/core) loads it with 0 problems (`tse_verify`); collision matches Phase 1 on all 6712 records
-  (`engine/tools/verify_collision.py`). Vulkan renderer (engine/src/render) builds; renders not produced yet.
-- Rebuild: `engine/importer/build.sh`, then
-  `dotnet data/engine/bin/tsimport/tsimport.dll ~/Games/GTAV data/engine/cache -1100 700 -1500 100` (~95 s).
-  C++: `cmake -S . -B build/engine-dev -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang && cmake --build build/engine-dev`.
-- Next: render the 11 reference cameras (engine/tools/cameras.txt), side-by-side images, docs/engine/ARCHITECTURE.md.
+- **State (2026-09-30):** Phase 2 part 1 (World) is imported and verified for downtown, and the first renderer
+  works. Architecture: `docs/engine/ARCHITECTURE.md`; cache format: `docs/engine/CACHE_FORMAT.md`.
+  - Importer: `engine/importer`, .NET 10 + CodeWalker.Core, the same pinned checkout as `volumes/`.
+  - Cache: `data/engine/cache/*.tsc`, 8.1 GB.
+  - C++ runtime: `engine/src/core` (cache, world view, LOD tree, collision instancing).
+  - Headless Vulkan renderer: `engine/src/render`.
+- **Verified:**
+  - `tse_verify`: 0 problems.
+  - Collision against Phase 1: 6,712/6,712 records, 0 count mismatches, 0 geometry mismatches over 1.88 M triangles.
+  - 292 import failures, each explained below.
+- **Renders:** `data/engine/renders/<camera>.png`; side by side with the references in
+  `data/engine/renders/side_by_side/<camera>.png` (11 cameras from `engine/tools/cameras.txt`).
+- **Rebuild everything:**
+  ```
+  engine/importer/build.sh
+  dotnet data/engine/bin/tsimport/tsimport.dll ~/Games/GTAV data/engine/cache -1100 700 -1500 100   # ~100 s
+  cmake -S . -B build/engine-dev -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang && cmake --build build/engine-dev
+  build/engine-dev/engine/tse_verify data/engine/cache
+  build/engine-dev/engine/tse_collision_dump data/engine/cache data/engine/verify && volumes/.venv/bin/python engine/tools/verify_collision.py
+  python3 engine/tools/ipl_active.py          # data/gta/ipl_state.json -> data/engine/ipl_active.txt
+  build/engine-dev/engine/tse_render_views data/engine/cache data/engine/ipl_active.txt engine/tools/cameras.txt data/engine/renders
+  volumes/.venv/bin/python engine/tools/side_by_side.py
+  ```
+- **Next:**
+  1. GTA's lighting and timecycle in the renderer (Phase 2 part 2), with per-pixel diffs against new plugin
+     screenshots at logged cameras, times and weathers.
+  2. A collision query module (BVH, ray and shape tests), checked against GTA shape-test results recorded by
+     the plugin.
+  3. Move the traversal host from `gta/plugin/src/msm2host` into the engine.
+  4. Streaming by cells, and MLO interiors.
+- **For the lead:** in `build/engine-dev`, 23 of 24 port differential tests fail. The cause is test data, not
+  the engine: `tests/testset.txt` lists `swing_from_midtown_save`, which has none of the hooks the tests need
+  ("no mover_turn hook in this session"), and no test links engine code. `engine/` is added in the top-level
+  `CMakeLists.txt` only when not cross-compiling.
 
-## 2026-09-30
+## 2026-09-30 — World import, collision verification, first renderer
 
-- Importer written and run: 75,785 entities, 16,070 drawables, 31,545 textures, 2,713 collision bounds, timecycle
-  (17 weathers). 292 import failures, all explained (see import_report.json and the verification entry below).
-- `tse_verify data/engine/cache`: problems 0. 365 vertices in 16 geometries have NaN uv0 in the source vertex data
-  (e.g. bh1_09_bld_03_adlegs.ydr, prop_gascyl_02a.yft); positions are all finite.
-- `tse_collision_dump` + `verify_collision.py`: Phase 1 records 6712, matched 6712, count mismatches 0, geometry
-  mismatches 0; 1,882,344 triangles compared vertex by vertex, max abs error 0.12 mm (float32 at ~1 km).
+### Importer (engine/importer)
+
+One pass over the install (`GameFileCache` with all 103 DLCs, 0 init errors), region x -1100..700,
+y -1500..100, +60 m margin for entities (the same as volumes/Phase 1). The run takes 99 s. Report:
+`data/engine/cache/import_report.json`.
+
+| What | Count |
+|---|---|
+| active ymaps scanned / imported | 5,420 / 798 |
+| entities (in region+margin / LOD ancestors) | 75,785 (75,602 / 183) |
+| by LOD level | ORPHANHD 59,342, HD 9,961, LOD 5,347, SLOD1 940, SLOD2 157, SLOD3 38 |
+| archetypes | 16,072 |
+| MLO instances skipped (interiors) | 262 |
+| timecycle modifier boxes in ymaps | 634 |
+| drawables (ydr / ydd / yft) | 16,070 (8,744 / 6,236 / 1,090) |
+| models / geometries / materials | 20,011 / 60,405 / 56,801 |
+| vertices / indices | 31,860,657 / 69,291,081 |
+| textures | 31,545, 6.17 GB (BC1 22,516, BC3 6,693, BGRA8 2,072, BC5 132, BC2 87, A8 27, RGBA8 16, BC4 2) |
+| collision | 746 static ybn + 1,967 archetype bounds; 16,572 parts; 3,358,134 triangles, 575,626 boxes, 36,470 capsules, 3,784 cylinders, 2,134 spheres |
+| collision not imported | 602 interior ybn, 277 cache.dat bounds items without an active ybn |
+| timecycle | 17 weathers x 2 regions x 429 vars x 13 samples, 1,103 modifiers from 12 files (1,942 overridden definitions), 1,324 visualsettings keys, 172 region/var pairs without values (stored as NaN) |
+
+Failures, 292 in total, each explained:
+
+| Category | Count | Explanation |
+|---|---|---|
+| `texture_unresolved_shadow_only_archetype` | 242 | Archetypes with flag 2048 (shadow only). They never reach a colour pass, and their dictionaries do not ship these textures. |
+| `texture_unresolved_givemechecker` | 8 | The artists' placeholder name `givemechecker`; no dictionary has it. |
+| `texture_unresolved` | 40 | Checked with `tsimport --find-textures` over every ytd in the install (`data/engine/texture_scan.tsv`). 7 names exist in no dictionary at all. The rest exist only in dictionaries outside the archetype's lookup chain. For example `hei_dt1_03_dummy` uses txd `dt1_03_build`, which is active but lacks `AM_Concrete_Floor_01_D`; that texture is only in `hei_dt1_03_build.ytd`. These are gaps in the game data, and CodeWalker's lookup resolves them the same way. |
+| `drawable_ydd_no_entry` | 2 | `fwy_04_fwysign_005_lod` and `hei_bh1_13_slod1` are missing from the ydd their archetype names. |
+
+Data notes:
+- 365 vertices in 16 geometries have non-finite uv0 in the source vertex buffers (354 NaN, 11 infinite; for
+  example `bh1_09_bld_03_adlegs.ydr` and `prop_gascyl_02a.yft`). All positions are finite.
+- One ytd outside the region is corrupt in the install: `x64a.rpf\textures\parachute_decals.ytd` (found by
+  the full scan).
+
+### Runtime verification
+
+- `tse_verify data/engine/cache` → `problems 0` (all cross-references and ranges in the five files; finite
+  positions, transforms and unit quaternions). 75,600 of the 75,602 in-region entities have a drawable; the
+  other 2 are the ydd entries above.
+- `tse_collision_dump` + `engine/tools/verify_collision.py` against `data/gta/collision` (Phase 1):
+
+  | Check | Result |
+  |---|---|
+  | Phase 1 records matched | 6,712 / 6,712 |
+  | per-record count mismatches (triangles, boxes, spheres, capsules, cylinders, discs) | 0 |
+  | geometry mismatches (relative error > 1e-5) | 0 |
+  | triangles compared vertex by vertex | 1,882,344 |
+  | max vertex error | 0.12 mm (float32 at ~1 km) |
+
+  Engine records that Phase 1 does not have: 270 `hi@` and 153 `ma@` ybns, and 47,315 prop entities
+  (Phase 1 kept only props at least 3 m tall, skipped flag-4 entities, and took only root entities of
+  cache.dat ymaps).
+  Matching is by ybn name, or by archetype plus position within 1 cm. A first version rounded positions
+  to 2 decimals and lost 54 records to rounding boundaries; every one of them had an engine prop at 0.00 m.
+
+### Renderer
+
+Vulkan 1.3 on the RTX 5090, headless. For each camera the renderer:
+- walks the LOD tree (CodeWalker's LodManager rule);
+- runs one indirect multi-draw per pass;
+- samples textures through a bindless array, with tint palettes;
+- sorts decals and alpha draws;
+- renders at 2x supersampling and writes a PNG.
+
+Setup (1.55 GiB of geometry and 18,718 textures) takes about 1 s; each frame takes 160 to 240 ms, most of it
+readback and PNG encoding. Lighting is a placeholder (sun, sky ambient, fog); GTA's lighting and timecycle
+are future work.
+
+Loaded world state: ymaps whose map group is active in `data/gta/ipl_state.json` (the GTA workstream's
+IS_IPL_ACTIVE recording, 32 active groups). Scripted ymaps are not loaded.
+
+| Camera | Reference | Entities / draws / triangles |
+|---|---|---|
+| persp_from_south | data/gta/renders/persp_from_south.png | 186 / 818 / 208 K |
+| persp_from_southwest | data/gta/renders/persp_from_southwest.png | 114 / 705 / 193 K |
+| persp_from_east | data/gta/renders/persp_from_east.png | 197 / 916 / 223 K |
+| persp_mazebank_close | data/gta/renders/persp_mazebank_close.png | 889 / 2,293 / 535 K |
+| persp_fib_iaa_close | data/gta/renders/persp_fib_iaa_close.png | 727 / 2,368 / 555 K |
+| persp_milehigh_close | data/gta/renders/persp_milehigh_close.png | 752 / 2,124 / 470 K |
+| persp_street_level | data/gta/renders/persp_street_level.png | 1,623 / 4,163 / 1.06 M |
+| gta_raycast_overview | data/screenshots/gta/raycast_overview.png | 1,443 / 4,298 / 1.11 M |
+| gta_raycast_car | data/screenshots/gta/raycast_car.png | 1,413 / 4,281 / 1.11 M |
+| gta_raycast_traffic | data/screenshots/gta/raycast_traffic.png | 1,364 / 4,178 / 1.20 M |
+| gta_swing_roof | data/screenshots/gta/swing_roof.png | 1,313 / 3,996 / 1.12 M |
+
+Outputs: `data/engine/renders/<camera>.png` and `data/engine/renders/side_by_side/<camera>.png`.
+
+What the comparison shows:
+- **Collision renders:** building silhouettes and positions line up with the Phase 1 collision renders from
+  the same cameras.
+- **Legion Square screenshots** (`gta_raycast_overview`, `gta_raycast_car`): geometry, trees, flags, tinted
+  walls, roofs and paving match. The differences are GTA's lighting and shadows, and the cars and peds.
+- **`gta_swing_roof`:** matches framing and geometry.
+- **`gta_raycast_traffic`:** slightly off in height, because the camera z was not logged (it is derived from
+  the ped's z).
+
+Fixes made while comparing:
+- A flat per-entity LOD test left holes where a LOD parent had handed over to children that were themselves
+  beyond their own `lodDist`. Replaced with CodeWalker's tree walk.
+- Parents whose children are not all present (MLO instances, script-only ymaps, region edges) now keep drawing.
+- Tint palettes are applied, as CodeWalker does.
+- Shaders that write no albedo are no longer drawn: shadow proxies, normal/spec/ambient/emissive-only decals,
+  cables, distance maps.
+- Decals are scaled by vertex alpha.
+
+### Commits
+
+- c63469b: importer, cache reader, verify tools, Vulkan renderer.
+- 44173fc: LOD tree walk, tint palettes, decal rules, render views, side by side.
+- 4ee28ef: world state from recorded IPL groups.
+- This commit: docs (architecture, cache format, log).
