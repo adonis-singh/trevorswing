@@ -6,6 +6,8 @@
 #include "camutil.h"
 #include "msm2/camera.h"
 
+extern "C" float msm2cam_wine_asinf(float x);
+
 namespace msm2::camera {
 using namespace detail;
 namespace {
@@ -48,19 +50,131 @@ void Reset(FollowModTF& m, FollowModKind kind) {
 
 float Conv(float v) { return v >= 0.0f ? v * kD2R : v; }
 
-// 0x9ae260 for target types 0 (Follower: direction stays zero) and 1 (TargetSettle: vel_dir).
+// Inline length idiom: m is the site's max abs component; k = 1/m, sqrt(((k*y)^2 + (k*x)^2) + (k*z)^2)*m.
+float ScaledLen(float x, float y, float z, float m) {
+  const float zero = 0.0f;
+  float k = F(0x3f800000) / m;
+  float a = k * x, b = k * y, c = k * z;
+  float s = sqrt_ss((b * b + a * a) + c * c) * m;
+  return zero < m ? s : zero;
+}
+
+float MaxAbs3(float a, float b, float c) { return fmax_sse(fmax_sse(fabs_bits(a), fabs_bits(b)), fabs_bits(c)); }
+
+// 0x9ad8a0: direction from the pivot to the type 8 target point t, turned so that the camera offset (in the
+// object's frame) keeps its screen-space distance from the target.
+Vec3 Direction8(const FollowModTF& m, const FollowModCtx& ctx, const Vec3& t, const Mat4& obj) {
+  const float zero = 0.0f, one = F(0x3f800000);
+  const Vec3& c = ctx.out.pivot;
+  float dx = t.x - c.x, dz = t.z - c.z;
+  float dy = t.y - c.y;
+  dy = dy * Ramp(fabs_bits(dy), m.t8_ylo, m.t8_yhi);
+  Mat3 rot{};
+  for (int i = 0; i < 3; i++) rot.r[i] = Vec3{obj.r[i].x, obj.r[i].y, obj.r[i].z};
+  Mat3 inv = Inverse(rot);
+  const Vec3& v = ctx.out.pt;
+  float ux = (v.x * inv.r[0].x + v.y * inv.r[1].x) + v.z * inv.r[2].x;
+  float uy = (v.x * inv.r[0].y + v.y * inv.r[1].y) + v.z * inv.r[2].y;
+  float ld = ScaledLen(dx, dy, dz, MaxAbs3(dy, dz, dx));
+  float lu = ScaledLen(ux, uy, zero, fmax_sse(fmax_sse(fabs_bits(uy), zero), fabs_bits(ux)));
+  float t2 = Ramp(ld, fmax_sse(lu - F(0x3e800000), zero), lu + F(0x3e800000));
+  float wx = zero, wy = zero;
+  if (lu >= F(0x38d1b717)) {
+    float l = t2 * lu;
+    float q = uy * uy + ux * ux;
+    float k = l / sqrt_ss(q);
+    bool small = q < F(0x26901d7d);
+    wx = small ? l : k * ux;
+    wy = small ? zero : k * uy;
+  }
+  float nx = -dx;
+  float hm = fmax_sse(fmax_sse(fabs_bits(nx), zero), fabs_bits(dz));
+  float ax = dz, az = nx;
+  if (hm > zero) {
+    float k = one / hm;
+    float a = k * nx, b = k * dz;
+    float il = one / sqrt_ss(a * a + b * b);
+    ax = il * b;
+    az = il * a;
+  }
+  float dp = az * dz + ax * dx;
+  float rx = dx - ax * dp, rz = dz - az * dp;
+  float ry0 = dy - dy;
+  float lh = ScaledLen(dx, ry0, dz, MaxAbs3(ry0, dz, dx));
+  float lr = ScaledLen(rx, dy, rz, MaxAbs3(rz, dy, rx));
+  float yaw = zero, pitch = zero;
+  if (lh >= F(0x3a83126f)) {
+    float nw = -wx;
+    float a = fmin_sse(fabs_bits(nw), fabs_bits(lh));
+    yaw = msm2cam_wine_asinf((zero <= nw ? a : -a) / lh);
+  }
+  if (lr >= F(0x3a83126f)) {
+    float a = fmin_sse(fabs_bits(wy), fabs_bits(lr));
+    pitch = msm2cam_wine_asinf((zero <= wy ? a : -a) / lr);
+  }
+  const Vec3 d{dx, dy, dz};
+  Vec3 res = Rotate(Rotate(d, AxisAngle(Vec3{ax, zero, az}, pitch)), AxisAngle(Vec3{zero, one, zero}, yaw));
+  if (!m.t8_keep_up) return res;
+  const Vec3& up = ctx.out.basis.r[1];
+  float du = (dy * up.y + dx * up.x) + dz * up.z;
+  float ex = dx - du * up.x, ey = dy - du * up.y, ez = dz - du * up.z;
+  if (!((dx * res.x + res.y * dy) + dz * res.z > zero)) return d;
+  float le = ScaledLen(ex, ey, ez, MaxAbs3(ey, ez, ex));
+  return le >= F(0x38d1b717) + lu ? res : d;
+}
+
+// 0x9ae260 type 8: target point = bone position plus an offset (ramped between near and far by the object's
+// distance from the bone, optionally rotated into the pivot-to-bone basis). Returns the target weight.
+float Target8(FollowModTF& m, const FollowModCtx& ctx, const TargetFacingGame& g) {
+  const float zero = 0.0f, one = F(0x3f800000);
+  if (!g.t8_ent) {
+    m.f1bc = 1;
+    return one;
+  }
+  const Vec3& p = g.t8_pos;
+  const Mat4& obj = g.t8_obj;
+  Vec3 off = m.vel_dir;
+  if (!(zero >= m.t8_far) && !(zero >= m.t8_near)) {
+    const Vec4& q = obj.r[3];
+    float dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z;
+    float t = Ramp(ScaledLen(dx, dy, dz, MaxAbs3(dz, dy, dx)), m.t8_near, m.t8_far);
+    off = Vec3{(m.vel_dir.x - m.t8_off_far.x) * t + m.t8_off_far.x, (m.vel_dir.y - m.t8_off_far.y) * t + m.t8_off_far.y,
+               (m.vel_dir.z - m.t8_off_far.z) * t + m.t8_off_far.z};
+  }
+  if (m.t8_align) {
+    float dx = p.x - ctx.out.pivot.x, dz = p.z - ctx.out.pivot.z;
+    float h = ScaledLen(dx, zero, dz, fmax_sse(fabs_bits(dz), fabs_bits(dx)));
+    float fx = dx, fz = dz;
+    if (!(h >= F(0x3a83126f))) {
+      fx = obj.r[2].x;
+      fz = obj.r[2].z;
+    }
+    Mat4 b = BasisFromDirPos(p, Norm(Vec3{fx, zero, fz}), Vec3{zero, one, zero});
+    off = Vec3{(off.y * b.r[1].x + off.x * b.r[0].x) + off.z * b.r[2].x,
+               (off.y * b.r[1].y + off.x * b.r[0].y) + off.z * b.r[2].y,
+               (off.y * b.r[1].z + off.x * b.r[0].z) + off.z * b.r[2].z};
+  }
+  m.fc8 = Vec3{off.x + p.x, off.y + p.y, off.z + p.z};
+  m.dir = Direction8(m, ctx, m.fc8, obj);
+  if (!(m.t8_w_hi > zero)) return one;
+  return Ramp(Dist(ctx.out.pivot, m.fc8), m.t8_w_lo, m.t8_w_hi);
+}
+
+// 0x9ae260 for target types 0 (Follower: direction stays zero), 1 (TargetSettle: vel_dir) and 8 (entity bone).
 bool Target(FollowModTF& m, FollowModCtx& ctx, const TargetFacingGame& g) {
   const float zero = 0.0f, one = F(0x3f800000);
   if (!ctx.camobj) return false;
   m.dir = Vec3{zero, zero, zero};
   m.fc8 = Vec3{zero, zero, zero};
+  float w = one;
   if (m.type == 1) {
     if (m.rotate_dir) m.vel_dir = Rotate(m.vel_dir, g.cam_q);
     m.dir = m.vel_dir;
+  } else if (m.type == 8) {
+    w = Target8(m, ctx, g);
   } else if (m.type != 0) {
     Unported("target type");
   }
-  float w = one;
   if (!m.f1ba && m.weight_hi > zero) Unported("component weight");
   const Vec3& d = m.dir;
   bool nonzero = fabs_bits(d.x) > kEps || fabs_bits(d.y) > kEps || fabs_bits(d.z) > kEps;
@@ -124,9 +238,21 @@ bool Target(FollowModTF& m, FollowModCtx& ctx, const TargetFacingGame& g) {
   return w > zero;
 }
 
+// 0x9af8d0 end speed of the types 3-5 and 8, once per frame: the target's angular speed since the previous
+// frame (without the stick offset change), 0 unless use_vend.
+float EndSpeed(float target, float* prev, float off, float off_prev, const FollowModTF& m, double gdt) {
+  float p0 = *prev == kBig ? target : *prev;
+  float dt = static_cast<float>(gdt);
+  float v = 0.0f;
+  if (dt >= kEps) v = WrapAngle(target - ((off - off_prev) + p0)) / dt;
+  *prev = target;
+  return m.use_vend ? v : 0.0f;
+}
+
 // 0x9af8d0: out = in, then yaw/pitch move toward the targets (ProfileStep, or SpringStep for negative
 // acc); without a target the angular speed decays. True when both are within tolerance / at rest.
-bool Move(FollowModTF& m, FollowModCtx& ctx, uint32_t frame) {
+bool Move(FollowModTF& m, FollowModCtx& ctx, const TargetFacingGame& g) {
+  const uint32_t frame = g.frame;
   std::memcpy(&ctx.out, &ctx.in, 0x61);
   if (IsNone(m.yaw_target) && IsNone(m.pitch_target)) return true;
   const float zero = 0.0f;
@@ -139,7 +265,8 @@ bool Move(FollowModTF& m, FollowModCtx& ctx, uint32_t frame) {
   bool pitch_done, yaw_done;
   float pt = m.pitch_target;
   if (!IsNone(pt)) {
-    if (vend_type && new_frame) Unported("pitch end speed");
+    if (vend_type && new_frame)
+      m.pitch_vend = EndSpeed(pt, &m.prev_pitch, m.pitch_off, m.pitch_off_prev, m, g.gdt);
     float r = pa >= zero ? AngleProfileStep(ctx.out.pitch, pt, &m.vel_pitch, pa, pd, pv, dt, m.pitch_vend, nullptr)
                          : AngleSpringStep(ctx.out.pitch, pt, &m.vel_pitch, pa, pd, pv, dt);
     ctx.out.pitch = r;
@@ -159,7 +286,7 @@ bool Move(FollowModTF& m, FollowModCtx& ctx, uint32_t frame) {
   }
   float yt = m.yaw_target;
   if (!IsNone(yt)) {
-    if (vend_type && new_frame) Unported("yaw end speed");
+    if (vend_type && new_frame) m.yaw_vend = EndSpeed(yt, &m.prev_yaw, m.yaw_off, m.yaw_off_prev, m, g.gdt);
     float r = ya >= zero ? AngleProfileStep(ctx.out.yaw, yt, &m.vel_yaw, ya, yd, yv, dt, m.yaw_vend, nullptr)
                          : AngleSpringStep(ctx.out.yaw, yt, &m.vel_yaw, ya, yd, yv, dt);
     ctx.out.yaw = r;
@@ -229,7 +356,7 @@ bool FollowModifierTargetFacing_Update(FollowModTF& m, FollowModKind kind, Follo
   }
   bool result = Target(m, ctx, g);
   if (!(kEps >= m.f180)) Unported("0x9b0010");
-  bool moved = Move(m, ctx, g.frame);
+  bool moved = Move(m, ctx, g);
   m.moved = moved;
   m.complete = moved;
   bool complete = false;

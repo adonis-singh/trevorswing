@@ -518,12 +518,18 @@ struct FollowModTF {  // 0x2c8 bytes
   int32_t priority;  // +0x48 sort key of 0x999ae0
   uint8_t pad_4c[0x4];
   int32_t type;  // +0x50 target kind switched on by 0x9ae260 (Follower 0, TargetSettle 1)
-  uint8_t pad_54[0xc];
-  Vec3 vel_dir;  // +0x60 target direction (Follower: Normalize(average hero velocity))
-  uint8_t pad_6c[0x50];
+  uint32_t t8_handle;  // +0x54 type 8: target entity handle (0x28a8970)
+  uint8_t pad_58[0x4];
+  int32_t t8_bone;  // +0x5c type 8: bone index, < 0 = none
+  Vec3 vel_dir;  // +0x60 target direction (Follower: Normalize(average hero velocity)); type 8: near offset
+  Vec3 t8_off_far;  // +0x6c type 8: offset at distance t8_far
+  uint8_t pad_78[0x44];
   Vec3 dir;  // +0xbc 0x9ae260: target direction of this frame
   Vec3 fc8;  // +0xc8 zeroed by 0x9ae260
-  uint8_t pad_d4[0x10];
+  float t8_near;  // +0xd4 type 8: offset ramp on |object - bone|
+  float t8_far;  // +0xd8
+  float t8_w_lo;  // +0xdc type 8: weight ramp on |pivot - target| (off when t8_w_hi <= 0)
+  float t8_w_hi;  // +0xe0
   float yaw_bias;  // +0xe4 rad, added to the target yaw
   float pitch_bias;  // +0xe8 rad, added to the target pitch
   float pitch_lo;  // +0xec rad
@@ -571,7 +577,8 @@ struct FollowModTF {  // 0x2c8 bytes
   float yaw_dead_neg;  // +0x194
   float pitch_dead_neg;  // +0x198
   float pitch_dead_pos;  // +0x19c
-  uint8_t pad_1a0[0x8];
+  float t8_ylo;  // +0x1a0 type 8 (0x9ad8a0): vertical offset ramp
+  float t8_yhi;  // +0x1a4
   float input_time;  // +0x1a8 time the stick has been held
   float breakout_time;  // +0x1ac
   float complete_time;  // +0x1b0
@@ -581,12 +588,14 @@ struct FollowModTF {  // 0x2c8 bytes
   uint8_t f1ba;  // +0x1ba
   uint8_t destroy_on_complete;  // +0x1bb
   uint8_t f1bc;  // +0x1bc
-  uint8_t pad_1bd[0x2];
+  uint8_t pad_1bd[0x1];
+  uint8_t t8_align;  // +0x1be type 8: offset rotated into the pivot-to-bone basis
   uint8_t loading;  // +0x1bf GameLoadSystem vf17 result, sets ctx flag bit 0
   uint8_t complete;  // +0x1c0
   uint8_t rotate_dir;  // +0x1c1 type 1: vel_dir = Rotate(vel_dir, camera object vf 0xa0) each frame
   uint8_t moved;  // +0x1c2 result of 0x9af8d0/0x9b0010
-  uint8_t pad_1c3[0x105];
+  uint8_t t8_keep_up;  // +0x1c3 type 8 (0x9ad8a0): keep the adjusted direction only clear of the up axis
+  uint8_t pad_1c4[0x104];
 };
 static_assert(sizeof(FollowModTF) == 0x2c8);
 static_assert(offsetof(FollowModTF, vt) == 0x0);
@@ -594,9 +603,16 @@ static_assert(offsetof(FollowModTF, target_ref) == 0x10);
 static_assert(offsetof(FollowModTF, comp_flags) == 0x25);
 static_assert(offsetof(FollowModTF, priority) == 0x48);
 static_assert(offsetof(FollowModTF, type) == 0x50);
+static_assert(offsetof(FollowModTF, t8_handle) == 0x54);
+static_assert(offsetof(FollowModTF, t8_bone) == 0x5c);
 static_assert(offsetof(FollowModTF, vel_dir) == 0x60);
+static_assert(offsetof(FollowModTF, t8_off_far) == 0x6c);
 static_assert(offsetof(FollowModTF, dir) == 0xbc);
 static_assert(offsetof(FollowModTF, fc8) == 0xc8);
+static_assert(offsetof(FollowModTF, t8_near) == 0xd4);
+static_assert(offsetof(FollowModTF, t8_far) == 0xd8);
+static_assert(offsetof(FollowModTF, t8_w_lo) == 0xdc);
+static_assert(offsetof(FollowModTF, t8_w_hi) == 0xe0);
 static_assert(offsetof(FollowModTF, yaw_bias) == 0xe4);
 static_assert(offsetof(FollowModTF, pitch_bias) == 0xe8);
 static_assert(offsetof(FollowModTF, pitch_lo) == 0xec);
@@ -642,6 +658,8 @@ static_assert(offsetof(FollowModTF, yaw_dead_pos) == 0x190);
 static_assert(offsetof(FollowModTF, yaw_dead_neg) == 0x194);
 static_assert(offsetof(FollowModTF, pitch_dead_neg) == 0x198);
 static_assert(offsetof(FollowModTF, pitch_dead_pos) == 0x19c);
+static_assert(offsetof(FollowModTF, t8_ylo) == 0x1a0);
+static_assert(offsetof(FollowModTF, t8_yhi) == 0x1a4);
 static_assert(offsetof(FollowModTF, input_time) == 0x1a8);
 static_assert(offsetof(FollowModTF, breakout_time) == 0x1ac);
 static_assert(offsetof(FollowModTF, complete_time) == 0x1b0);
@@ -650,10 +668,12 @@ static_assert(offsetof(FollowModTF, destroy_on_input) == 0x1b9);
 static_assert(offsetof(FollowModTF, f1ba) == 0x1ba);
 static_assert(offsetof(FollowModTF, destroy_on_complete) == 0x1bb);
 static_assert(offsetof(FollowModTF, f1bc) == 0x1bc);
+static_assert(offsetof(FollowModTF, t8_align) == 0x1be);
 static_assert(offsetof(FollowModTF, loading) == 0x1bf);
 static_assert(offsetof(FollowModTF, complete) == 0x1c0);
 static_assert(offsetof(FollowModTF, rotate_dir) == 0x1c1);
 static_assert(offsetof(FollowModTF, moved) == 0x1c2);
+static_assert(offsetof(FollowModTF, t8_keep_up) == 0x1c3);
 
 struct FollowModFollower {  // 0x510 bytes
   FollowModTF tf;  // +0x0

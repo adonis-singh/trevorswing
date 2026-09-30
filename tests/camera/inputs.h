@@ -69,7 +69,7 @@ struct MoverInputs {
   Hook gate{rec, "mover_gate"}, ax{rec, "mover_act_x"}, ay{rec, "mover_act_y"}, inv{rec, "mover_inv"};
   Hook pin{rec, "mover_pivot_in"}, coll{rec, "coll"}, cq{rec, "coll_query"}, spd{rec, "coll_spd"};
   Hook st{rec, "fol_state"}, vel{rec, "fol_vel"}, up{rec, "fol_up"}, tgt{rec, "fol_tgt"}, cmp{rec, "fol_cmp_on"};
-  Hook tf{rec, "mod_tfacing"}, gls{rec, "tf_gls"}, tq{rec, "tft_q"}, svel{rec, "set_vel"};
+  Hook tf{rec, "mod_tfacing"}, gls{rec, "tf_gls"}, tq{rec, "tft_q"}, svel{rec, "set_vel"}, t8{rec, "tf8_pos"};
   Hook mm{rec, "mover_mods"}, src{rec, "mover_cfg_src"}, cfgh{rec, "mover_cfg"}, bq{rec, "mover_basis_q"}, piv{rec, "mover_pivot"};
   Hook gyro{rec, "mover_gyro"}, lim{rec, "mover_limiter"};
   std::vector<ts::Call> fol = calls_if(rec, "mod_follower"), set = calls_if(rec, "mod_tsettle"),
@@ -234,6 +234,7 @@ struct MoverInputs {
     if (!c) return g;
     g.loading = (gls.in(rec, *c)->pre_regs().rax & 0xff) != 0;
     if (const ts::Call* k = tq.in(rec, *c)) g.cam_q = load<Quat>(k->pre_dump("q"));
+    tf_type_inputs(rec, *c, t8.n, g);
     return g;
   }
 };

@@ -184,4 +184,18 @@ struct CurveDb {
 };
 
 
+// TargetFacing inputs that depend on the target type of the mod_tfacing call c: the frame time for the
+// end-speed types (3-5, 8) and, for type 8, the tf8_pos call inside c (absent when the entity did not resolve).
+inline void tf_type_inputs(const ts::Recording& rec, const ts::Call& c, const Nested& t8,
+                           msm2::camera::TargetFacingGame& g) {
+  int32_t type = ts::at<int32_t>(c.pre_dump("mod"), 0x50);
+  if (static_cast<uint32_t>(type - 3) <= 2 || type == 8) g.gdt = ts::at<double>(c.pre_dump("gdt"), 0);
+  if (type != 8) return;
+  if (const ts::Call* k = t8.inside(rec, c)) {
+    g.t8_ent = true;
+    g.t8_pos = load<msm2::Vec3>(k->pre_dump("p"));
+    g.t8_obj = load<msm2::Mat4>(k->pre_dump("obj"));
+  }
+}
+
 }  // namespace camtest

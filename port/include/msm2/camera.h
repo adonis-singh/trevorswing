@@ -245,11 +245,15 @@ struct TargetFacingGame {
   double time;     // game time 0x14c10e6e0
   uint32_t frame;  // global 0x14c10e6f4
   Quat cam_q;      // camera object vf 0xa0, read for target type 1 with rotate_dir
+  double gdt;      // frame time 0x14c10e6e8, read by the end-speed types (3-5, 8)
+  bool t8_ent;     // type 8: target entity resolved and bone >= 0
+  Vec3 t8_pos;     // type 8: bone position (0x36b0b70)
+  Mat4 t8_obj;     // type 8: matrix of the object [[+0x10]]
 };
 
-// 0x9ad3c0: stick breakout / min active time, target step 0x9ae260 (types 0 and 1), move step 0x9af8d0
+// 0x9ad3c0: stick breakout / min active time, target step 0x9ae260 (types 0, 1 and 8), move step 0x9af8d0
 // writing ctx.out yaw/pitch and their speeds, completion. Returns the target step's result. Aborts on paths
-// the recordings never reach (other target types, component weight, 0x9b0010, end-speed types).
+// the recordings never reach (other target types, component weight, 0x9b0010).
 bool FollowModifierTargetFacing_Update(FollowModTF& m, FollowModKind kind, FollowModCtx& ctx,
                                        const TargetFacingGame& g);
 

@@ -16,7 +16,7 @@ constexpr uint64_t kVtFollower = 0x5381040, kVtSettle = 0x5380e18, kVtTF = 0x538
 struct Inputs {
   const ts::Recording& rec;
   camtest::Enclosing mods;
-  camtest::Nested gls, q, vel;
+  camtest::Nested gls, q, vel, t8;
 
   double time(const ts::Call& c) const { return ts::at<double>(mods.of(rec, c)->pre_dump("t"), 0); }
   TargetFacingGame tf(const ts::Call& c) const {
@@ -25,6 +25,7 @@ struct Inputs {
     g.frame = ts::at<uint32_t>(mods.of(rec, c)->pre_dump("clk"), 0);
     g.loading = (gls.inside(rec, c)->pre_regs().rax & 0xff) != 0;
     if (const ts::Call* k = q.inside(rec, c)) g.cam_q = camtest::load<Quat>(k->pre_dump("q"));
+    camtest::tf_type_inputs(rec, c, t8, g);
     return g;
   }
 };
@@ -54,9 +55,9 @@ int main(int argc, char** argv) {
       continue;
     }
     auto mm = rec.calls("mover_mods"), gls = rec.calls("tf_gls"), q = rec.calls("tft_q"), vel = rec.calls("set_vel"),
-         fol = rec.calls("mod_follower");
+         fol = rec.calls("mod_follower"), t8 = camtest::calls_if(rec, "tf8_pos");
     Inputs in{rec, camtest::enclosing(rec, mm), camtest::nested(rec, gls), camtest::nested(rec, q),
-              camtest::nested(rec, vel)};
+              camtest::nested(rec, vel), camtest::nested(rec, t8)};
     auto n_fol = camtest::enclosing(rec, fol);
     ts::Checker chk{"tfacing"}, cs{"tsettle"};
     for (auto& c : rec.calls("mod_tfacing")) {

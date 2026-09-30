@@ -385,9 +385,15 @@ hook mod_tfacing 9ad3c0
   pre  regs
   pre  mod rcx 0x2e0
   pre  ctx rdx 0xd0
+  pre  gdt img+0xc10e6e8 8
   post mod @rcx 0x2e0
   post ctx @rdx 0xd0
   post regs
+# TargetFacing type 8 (0x9ae260 case 0x9aedc1): reached only when the entity resolved and the bone index is
+# >= 0; p = bone position (0x36b0b70 result), obj = matrix of the object [[+0x10]].
+hook tf8_pos 9aedf6
+  pre  p rsp+0x50 12
+  pre  obj [[rbx+0x10]] 0x40
 hook tf_gls 9ad444
   pre  regs
 # 0x9ae260 target type 1 with +0x1c1: camera object vf 0xa0 quaternion rotating +0x60.
