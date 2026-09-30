@@ -1,11 +1,33 @@
-# re-traversal workstream log (GOAL step 7: full traversal set, static RE)
+# re-traversal / port-abilities workstream log (GOAL step 7: full traversal set)
 
-Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, this log. Appends to `re/names.tsv` and
+Workstream `re-traversal` (static RE, done 19:55), continued as `port-abilities` (porting) from 21:25.
+Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abilities/`,
+`port/include/msm2/abilities*.h`, `tests/abilities/`, `harness/hook/specs/testset/abilities*.spec`,
+`harness/testset/abilities_*.json`, `harness/pads/abilities/`, this log. Appends to `re/names.tsv` and
 `docs/re/functions.md`. Binary `~/Games/MSM2/Spider-Man2.exe` v1.131.0.0, RVAs.
 
 ## Handoff
 
-- State: static pass complete 2026-09-30 19:55 (first commit 19:22). No game lock held (static work only).
+- port-abilities (2026-09-30 21:50):
+  - Swing corner ported, not yet verified: `port/abilities/swing_corner.cpp` (OnEnter 0x1384bb0, update
+    0x1385fa0 with speed 0x1385d50, target speed 0x1385530, motion 0x1386420, CheckTransitions 0x1384e80,
+    world matrix 0x3967b0, JumpData_SetDirection 0x12ded50), header `abilities_swing_corner.h`, test
+    `tests/abilities/swing_corner_test.cpp` (`abilities_swing_corner`), spec
+    `harness/hook/specs/testset/abilities_swing_corner.spec` (not committed until a dev session passes, so
+    the test-set loop does not re-record for a wrong spec).
+  - Dev recording: `python3 tests/abilities/devrec.py record <name> <pad> <spec>... [--save S] [--video]`
+    waits in the MSM2 lock queue, records `data/recordings/dev/port-abilities-<name>`, stops the game and
+    unlocks. Run it as a background tool command (a `&` job dies with its shell). Pads:
+    `harness/pads/abilities/make_pads.py` (explore.pad: charge jump, slingshot, corner and dive attempts).
+  - Build: `cmake -S . -B data/build-abilities -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build
+    data/build-abilities --target abilities_swing_corner`; run `data/build-abilities/tests/abilities/
+    abilities_swing_corner data/recordings <list file>`.
+  - Lock: if `data/locks/msm2/owner` says port-abilities and no game runs, the run was interrupted:
+    `MSM2_OWNER=port-abilities python3 harness/msm2.py stop; ... unlock`.
+  - Next: run the test on `dev/port-abilities-explore1`, fix, commit the spec + a test-set session
+    `harness/testset/abilities_corner.json`; then slingshot, charge jump, dive; pole-swing requester from
+    `ge_request_state`; web-wings decompile.
+- re-traversal: static pass complete 2026-09-30 19:55 (first commit 19:22).
 - Done: 14 ability docs in `docs/re/abilities/` (index with per-ability table: `README.md`), 11 recorder
   specs in `re/specs/abilities/` (merge cleanly with the test-set specs: 156 hooks), names appended to
   `re/names.tsv` and `docs/re/functions.md`. Tools: `re/statedump.py` (htm, state, into, scopes, tree,
