@@ -20,9 +20,12 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   arguments for `attach_oracle`; `ATTACH_SESSIONS=a,b` selects sessions). 0 mismatches on every stage of
   all 9 test set sessions and dev/attach-2 (entry 22:50).
 - Open: the test set (recorded 21:03) predates the collider hooks, so `attach_rec` exits 1 with "no
-  collider hooks" on each session. At 22:48 port-attach started `harness/record_testset.py` (log
-  `data/scratch/port-attach/testset-rerecord2.log`; the harness loop had died). When it swaps in, rerun both
-  tests. If it failed, rerun it when no other `record_testset.py` runs (`pgrep -af record_testset`).
+  collider hooks" on each session. The re-record port-attach started at 22:47 (`harness/record_testset.py`,
+  log `data/scratch/port-attach/testset-rerecord2.log`) failed on its first session: the new
+  `abilities_ground` session (abilities workstream) entered HeroStateSwingCorner 0 times against the 4
+  its json expects, and the tool aborts the whole set on that. Once that session passes, run
+  `python3 -u harness/record_testset.py` when no other one runs (`pgrep -af record_testset`), then both
+  tests. Until then the recorded collider stage runs on dev/attach-2..4 (test set pads, attach.spec).
 - The mover velocity and TimeInState behind the stuck timer can't be recorded at the non-VEX sites
   available; the recorded update stage derives them from the recorded outcome, and the oracle covers the
   condition fully.
