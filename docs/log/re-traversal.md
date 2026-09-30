@@ -8,20 +8,26 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
 
 ## Handoff
 
-- port-abilities (2026-09-30 22:30):
-  - Verified on dev sessions (0 mismatches, see the 22:15 entry): swing corner (`swing_corner.cpp`),
-    slingshot (`slingshot.cpp`), charge jump update/ready (`charge_jump.cpp`). Their test-set specs and
-    session `harness/testset/abilities_ground.json` are committed.
-  - Dive (`dive.cpp`, `abilities_dive.h`, test `abilities_dive`, spec `abilities_dive.spec`, committed as
-    WIP in 1ce84b3): player dive vf45 0x12d3750 + vf19 0x12d3290, TransitionAirDive 0x111c4e0, AirDive
-    OnEnter 0x12bd2e0 / CheckTransitions 0x12bd530. Not yet run on a recording: dev session `dive1`
-    (hitches pad + `re/specs/abilities/input_probe.spec`, which checks the input-query model in
-    `tests/abilities/input_model.h` against the hooked 0x1056720/0x1056430/0x1056290) was queued at 22:25.
-  - Next: run `abilities_dive` on `dev/port-abilities-dive1`; then TransitionSwingCorner 0x111a870
-    (disassembly in `data/scratch/port-abilities/111a870.s`, 5-ray fan via 0x2c00950), charged-jump launch
-    (TransitionGroundJump 0x110f620), pole swing entry (`ground_entry.spec` recording), web-wings doc
-    (decompiles in `data/re/decomp/14*.c`; +0x508 = HeroWingsuitConfig, +0x510 = WingsuitSetupConfig,
-    field map `data/scratch/port-abilities/wingsuit_fields.txt`).
+- port-abilities (2026-09-30 23:00):
+  - Verified with 0 mismatches (dev sessions tsground1/2, ground1): swing corner update/enter/exits
+    (`swing_corner.cpp`), slingshot charge/launch (`slingshot.cpp`), charge jump update/ready and launch
+    0x1135770 (`charge_jump.cpp`, 2 launches in tsground2), dive (`dive.cpp`: player dive 0x12d3750 /
+    0x12d3290, swing-fail dive TransitionAirDive 0x111c4e0, AirDive OnEnter 0x12bd2e0, CheckTransitions
+    0x12bd530; tsground2 15547 checks, 1 air dive taken). Session dive1 predates the SSM_RequestState hook
+    and tsground1 the dv_fall dumps; both are not replayable by the dive test.
+  - Half done: TransitionSwingCorner 0x111a870 port (`swing_corner.cpp`) replays up to the ray casts;
+    tsground2 had a wrong hit-position dump (`[rax]`, fixed to `rax` in e27da9a). Roll queries are now
+    recorded (callers 0x111a870) because action bindings alias slots (the input model cannot resolve them).
+    Needs dev session tsground3.
+  - Queued at 22:58 (one background job): `tsground3` (abilities_ground.pad), then `dives1` (dives.pad),
+    both with the four abilities specs + input_probe + ground_entry + pole_swing (logs
+    `data/scratch/port-abilities/rec7.log`, `rec6.log`). pole_swing.spec hooks SSM_RequestState with the
+    return address: a request with rdx = image + 0xb238be0 names the pole-swing requester.
+  - Next: run all four tests on tsground3/dives1 (list files in `data/scratch/port-abilities/`), fix, add
+    `harness/testset/abilities_dives.json` if the player dive occurs; charged path tracker calls after
+    the request in 0x110f620 (0xf33110, 0xf332d0, 0xf32890, 0xf32d20, event 0x3ec7a17) are not ported.
+  - Web wings: `docs/re/abilities/web-wings.md` now documents 0x143fbe0 and every sub-step (annotated
+    decompiles in `data/scratch/port-abilities/ww/`, annotator `data/scratch/port-abilities/annotate.py`).
   - Dev recording: `python3 tests/abilities/devrec.py record <name> <pad> <spec>... [--save S] [--video]`
     waits in the MSM2 lock queue, records `data/recordings/dev/port-abilities-<name>`, stops the game and
     unlocks. Run it as a background tool command (a `&` job dies with its shell). Pads:
@@ -36,14 +42,12 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
   specs in `re/specs/abilities/` (merge cleanly with the test-set specs: 156 hooks), names appended to
   `re/names.tsv` and `docs/re/functions.md`. Tools: `re/statedump.py` (htm, state, into, scopes, tree,
   slotcallers, ability, size), `re/hashname.py` (name-hash lookup, `-f <rva>` lists named immediates).
-- Open: pole-swing requester (record with `ground_entry.spec` + `pole_swing.spec`; `ge_request_state`
-  logs every RequestState caller); swing kick hand-off (combat); web wings sub-steps 0x143b1f0 /
-  0x14395e0 / 0x1441c70 not decompiled; C++ defaults of HeroSwingCornerConfig / ChargeJump MinCharge /
+- Open: pole-swing requester (record with `ground_entry.spec` + `pole_swing.spec`); swing kick hand-off
+  (combat); C++ defaults of HeroSwingCornerConfig / ChargeJump MinCharge /
   SwingFailDiveData.FailTime (read them from the config dumps in the specs).
 - For port-swing / port-state: swing `+0x674` is set from TransitionData flag 0x200 (SwingLoopPerk loop),
   not a pole-swing flag as `docs/re/swing-physics.md` names it. No ground state calls TransitionSwing;
   the GTA entry should go through HeroStateJump/Fall (`abilities/ground-entry.md`).
-- None of the specs has been recorded yet; everything is "located", nothing "verified".
 
 ## 2026-09-30 19:22 — Tooling
 

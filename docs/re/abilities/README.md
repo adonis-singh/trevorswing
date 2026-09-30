@@ -20,7 +20,7 @@ Common terms: HTM = HeroTransitionManager (vtable 0x542ebe0, 264 slots, table in
 | Charged jump | `charge-jump.md` | located | 13 +0x68 0x1103080, 85 +0x2a8 0x110f620 | tracker 0xf34cb0 | ChargeJumpStandard/Indoors | ground | 21 fn, 8.2 KB |
 | Ground states into swing | `ground-entry.md` | located | 85 / 22 / 38 → Jump/Fall → 0x12e8950 → 119 | 0x12f0380 | HeroTraversalConfig, mover, UniqueHero | ground height, velocity | core 17 fn, 10.9 KB |
 | Air tricks | `air-tricks.md` | located | 257 +0x808 0x1133780 | Jump motion + 0x12c3750 | hero_trickconfig_peter/miles | nothing | 32 fn, 10.6 KB |
-| Web wings | `web-wings.md` | located (sub-steps not decompiled) | 141 +0x468 0x1120960 | 0x143fbe0 (4 sub-steps) | hero_wingsuitconfig, wingsuitsetupstandard | ground height, look-ahead collision | 190 fn, 87 KB |
+| Web wings | `web-wings.md` | located, integrator and sub-steps decompiled | 141 +0x468 0x1120960 | 0x143fbe0 (4 sub-steps) | hero_wingsuitconfig, wingsuitsetupstandard | ground height, look-ahead collision | 190 fn, 87 KB |
 | Wind tunnels / slipstreams / updrafts | `web-wings.md` | located | 145 +0x488 0x1120f70, 138 +0x450 | slipstream generator | wingsuitslipstreamsetup_* | authored splines/volumes (none in GTA) | 42 fn, 17 KB + actors |
 | Wall run | `wall-run.md` | located (summary) | 185 +0x5c8 0x1127070 | 0x1428000 | hero_wallrun* (7 assets) | vertical wall collision, edge probes | 215 fn, 131 KB |
 | Wall crawl | `wall-crawl.md` | located (summary) | 160 +0x500 0x1122ad0 | 0x13eb1f0 + engine mover | HeroTraversalConfig WallClimb, HeroMoverConfig | continuous wall/ceiling collision | 247 fn, 138 KB + mover |
