@@ -128,8 +128,8 @@ or `+0x2fd`:
 `zip_launchvel`): HeroSlingshotConfig 0x107dc30, zero/full SlingshotData by the charge weight w (standard
 +0x40/+0x68, super +0x108/+0x130 with the TraversalChargeBoostPerk component): lerps `(b-a)*w + a` (ttp up lerps
 toward full ttp_level); `pitch = Atan2(y, LenXZ_MaxZX) * -57.2958`, for 0 < pitch < 10 the direction is
-flattened and pitch recomputed; `k = sinf(|pitch * 0.0174533|)` (Wine CRT); T and speed lerp from level to the
-Down (pitch >= 0 ... down) or Up fields by k; `vel = (speed*x, y*speed + h, z*speed)`,
+flattened and pitch recomputed (pitch is positive for a downward direction); `k = sinf(|pitch * 0.0174533|)`
+(Wine CRT); T and speed lerp by k from the Level field to the Down field when pitch > 0, else to the Up field; `vel = (speed*x, y*speed + h, z*speed)`,
 `h = (((w+w)*dh + jh) + jh) * (1/T)`; rise = `(1/T) * (down ? h : vel.y)`, fall 22, lockout 1, ttp T.
 The web-zip exit never set `+0x30d` in recordings; the three recorded calls are slingshot launches.
 
