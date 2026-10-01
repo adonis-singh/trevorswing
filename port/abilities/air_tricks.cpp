@@ -266,6 +266,41 @@ bool AirTrickCheckTransitions(AirTrickLocal& d, AirTrickCheckEnv& env) {
   return env.Vf29();
 }
 
+void AirTrickEnterTail(AirTrickLocal& d, const AirTrickData& t, AirTrickEnterEnv& env) {
+  auto put = [&](uint32_t off, auto v) { std::memcpy((uint8_t*)&d + off, &v, sizeof v); };
+  const float s = t.hspeed;
+  put(0x15c, Vec3{s * t.dir.x, s * t.dir.y, s * t.dir.z});
+  put(0x363, uint8_t{1});
+  d.f3bd = t.fa0;
+  if (const uint32_t* e = env.Entity()) d.entity = *e;
+  env.Htm76e() |= 0x10;
+  if (camera::CameraTargetBlender* b = env.TargetBlender()) {
+    const float v = 3.0f, dur = 2.0f;  // 0x3333f10(b, v, dur)
+    b->lead_from = b->lead;
+    b->lead_to = v > 0.0f ? v : 0.0f;
+    if (dur >= F(0x3a83126f)) {  // 0.001
+      b->lead_t = 0.0f;
+      b->lead_rate = 1.0f / dur;
+    } else {
+      b->lead = v;
+      b->lead_t = 1.0f;
+      b->lead_rate = 1.0f;
+    }
+  }
+  if (d.f3bd) env.CameraCd8() = 1;
+}
+
+void AirTrickOnEnter(AirTrickLocal& d, const AirTrickData& t, state::JumpEnterEnv& jump, AirTrickEnterEnv& env) {
+  static_assert(sizeof(state::FallDriver) == sizeof(AirTrickLocal));
+  state::FallDriver s;
+  state::FallData fd{};
+  std::memcpy(&s, &d, sizeof s);
+  std::memcpy(&fd, &t, sizeof t);
+  state::JumpOnEnter(s, fd, jump);
+  std::memcpy(&d, &s, sizeof s);
+  AirTrickEnterTail(d, t, env);
+}
+
 bool AirTrickLeave(const AirTrickLocal& d, int32_t trickDir, uint32_t fallAnim, AirTrickFallEnv& env) {
   auto at = [&](uint32_t off, auto v) {
     std::memcpy(&v, (const uint8_t*)&d + off, sizeof v);

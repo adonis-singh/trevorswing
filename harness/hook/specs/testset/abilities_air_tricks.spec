@@ -82,9 +82,10 @@ hook at_anim 28c7080
   post regs
   post out    @rdx 8
 hook at_ent 28b6720
-  callers 12c30d0-12c367e
+  callers 12c30d0-12c367e 12c3ba0-12c3cee
   pre  regs
   post regs
+  post ent    rax 4
 hook at_range 3257000
   callers 12c30d0-12c367e
   pre  regs
@@ -108,7 +109,19 @@ hook at_denter 12c3ba0
   pre  regs
   pre  td     rdx 0xa4
   pre  drv    rcx 0x3c0
+  pre  htm    [[rcx+0x128]+0x250]+0x76e 1
+  pre  camcd8 [[rcx+0x128]+0x108]+0xcd8 1
   post drv    @rcx 0x3c0
+  post htm    [[@rcx+0x128]+0x250]+0x76e 1
+  post camcd8 [[@rcx+0x128]+0x108]+0xcd8 1
+# Driver after HeroStateJumpLocal_OnEnter returns inside 0x12c3ba0.
+hook at_denterj 12c3bc0
+  pre  drv    rdi 0x3c0
+hook at_lead 3333f10
+  callers 12c3ba0-12c3cee
+  pre  regs
+  pre  b      rcx 0x130
+  post b      @rcx 0x130
 hook at_check 12c3cf0
   pre  regs
   pre  drv    rcx 0x3c0

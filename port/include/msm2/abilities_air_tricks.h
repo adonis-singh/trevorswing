@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/camera_target.h"
 #include "msm2/math.h"
 #include "msm2/state.h"
 #include "msm2/state_air.h"
@@ -196,6 +197,21 @@ struct AirTrickCheckEnv {
   virtual float LandHeight() = 0;    // 0x35139b0(mover)
   virtual bool Vf29() = 0;           // driver +0xe8 (0x12c4040: landing / Fall)
 };
+
+struct AirTrickEnterEnv {
+  // EntityRegistry_Lookup 0x28b6720(0xba9da60, Handle_Get([cache+0x50]+0x70)): the entity's first dword; null
+  // without a state machine or entity.
+  virtual const uint32_t* Entity() = 0;
+  virtual uint8_t& Htm76e() = 0;  // [cache+0x250] +0x76e
+  // Component 0xc1fe940 of the actor with handle HeroCameraManager +0x1a8 (0x28a8970), null without one.
+  virtual camera::CameraTargetBlender* TargetBlender() = 0;
+  virtual uint8_t& CameraCd8() = 0;  // HeroCameraManager +0xcd8 (0xf744b0(cam+0xc98, 1))
+};
+
+// 0x12c3ba0 HeroStateAirTrick2Local::OnEnter: state::JumpOnEnter, then AirTrickEnterTail.
+void AirTrickOnEnter(AirTrickLocal& d, const AirTrickData& t, state::JumpEnterEnv& jump, AirTrickEnterEnv& env);
+// The fields 0x12c3ba0 writes after HeroStateJumpLocal_OnEnter returns.
+void AirTrickEnterTail(AirTrickLocal& d, const AirTrickData& t, AirTrickEnterEnv& env);
 
 // 0x12c3cf0 HeroStateAirTrick2Local::CheckTransitions. Writes d.land.
 bool AirTrickCheckTransitions(AirTrickLocal& d, AirTrickCheckEnv& env);

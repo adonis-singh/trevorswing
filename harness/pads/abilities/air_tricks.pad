@@ -1,6 +1,7 @@
 # Miles (save midtown, rooftop): swing jumps for height (the trick needs >= 4 m above ground); X (trick
 # mode) held 80 frames while the stick moves through three directions (chain, then chain tricks), after
-# a dive (LS), as a 3-frame tap (below the 0.07 s hold), or with the stick centred.
+# a dive (LS), as a 3-frame tap (below the 0.07 s hold), or with the stick centred. Last, four dives
+# with X held 120 frames from 30..90 frames into the dive, so the trick is still on at the landing.
 # frames buttons lt rt lx ly rx ry
 30 - 0 0 0 0 0 0
 8 A 0 0 0 32767 0 0
@@ -113,5 +114,45 @@
 8 - 0 0 0 32767 0 0
 80 X 0 0 0 0 0 0
 20 - 0 0 0 32767 0 0
+8 A 0 0 0 32767 0 0
+10 - 0 0 0 32767 0 0
+100 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+8 - 0 0 0 32767 0 0
+8 LS 0 0 0 0 0 0
+30 - 0 0 0 32767 0 0
+120 X 0 0 0 0 0 0
+60 - 0 0 0 32767 0 0
+8 A 0 0 0 32767 0 0
+10 - 0 0 0 32767 0 0
+100 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+8 - 0 0 0 32767 0 0
+8 LS 0 0 0 0 0 0
+50 - 0 0 0 32767 0 0
+120 X 0 0 0 0 0 0
+60 - 0 0 0 32767 0 0
+8 A 0 0 0 32767 0 0
+10 - 0 0 0 32767 0 0
+100 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+8 - 0 0 0 32767 0 0
+8 LS 0 0 0 0 0 0
+70 - 0 0 0 32767 0 0
+120 X 0 0 0 0 0 0
+60 - 0 0 0 32767 0 0
+8 A 0 0 0 32767 0 0
+10 - 0 0 0 32767 0 0
+100 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+8 - 0 0 0 32767 0 0
+8 LS 0 0 0 0 0 0
+90 - 0 0 0 32767 0 0
+120 X 0 0 0 0 0 0
+60 - 0 0 0 32767 0 0
 30 - 0 0 0 0 0 0
-# total 3090 frames (~52 s at 60 fps)
+# total 4634 frames (~77 s at 60 fps)

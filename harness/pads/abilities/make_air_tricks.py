@@ -30,7 +30,8 @@ SEQS = [  # stick while X is held, 25-30 frames each: the first picks the chain,
 def air_tricks():
     p = Pad("Miles (save midtown, rooftop): swing jumps for height (the trick needs >= 4 m above ground); X (trick\n"
             "mode) held 80 frames while the stick moves through three directions (chain, then chain tricks), after\n"
-            "a dive (LS), as a 3-frame tap (below the 0.07 s hold), or with the stick centred.")
+            "a dive (LS), as a 3-frame tap (below the 0.07 s hold), or with the stick centred. Last, four dives\n"
+            "with X held 120 frames from 30..90 frames into the dive, so the trick is still on at the landing.")
     p.hold(30).tap("A").air(30)
     for i in range(14):
         p.swing(100, lx=(F if i % 2 == 0 else -F) // 4).swing_jump().air(8)
@@ -45,6 +46,9 @@ def air_tricks():
         else:
             p.hold(80, "X", lx=0, ly=0)
         p.air(20)
+    for wait in (30, 50, 70, 90):
+        p.tap("A").air(10).swing(100).swing_jump().air(8)
+        p.hold(8, "LS", lx=0, ly=0).air(wait).hold(120, "X", lx=0, ly=0).air(60)
     p.hold(30)
     p.write("air_tricks")
 
