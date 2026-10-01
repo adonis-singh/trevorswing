@@ -99,7 +99,10 @@ in-process with every engine call patched to a recorder; 5 x 1M random cases, 0 
 - `WarpSetup` 0x1258660 with `AlignFrame` 0x1259d80 and `KickFrame` 0x1257bf0 (target object, TargetSpaceChecker
   free direction, locator), `Integrate` 0x125aa10, `CollisionAvoidance` 0x125a3a0, `WarpPos` 0x32d2100.
 - Every engine read and write is a virtual of `swingkick::Engine` (`msm2/abilities_swing_kick.h`); a host
-  implements those. Not ported: OnExit vf13 0x1256430 (hunter reset 0xf3d7a0).
+  implements those.
+- `Exit` = vf13 0x1256430: melee base exit, anim rate 1, melee end, CeilingCushioner release, channel 7 (0xab2650),
+  attack end 0x10b6c30, hunter reset 0xf3d7a0, [cache+0xa8] vf11(+0x5c0), targeting +0x1503e = 0, vertical reset
+  0x10537b0, root component handle +0x458 released and zeroed.
 
 ## What Los Santos must provide
 
