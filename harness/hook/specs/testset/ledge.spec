@@ -119,3 +119,21 @@ hook lp_tan 310f410
   pre  coef  [[rcx+0x10]] 0x600
   pre  seg   [[rcx+0x10]+0x10] 0x100
   post out   @rdx 12
+
+# LedgeRef refresh 0xfa9d80 (rcx entry, rdx candidate transform), called by every LedgeRef copy.
+hook lp_ref fa9d80
+  max_calls_per_frame 2
+  pre  regs
+  pre  e     rcx 0x44
+  pre  R     rdx 0xc0
+  pre  pts   [rdx+0x80] 0x180
+  pre  spl   [rdx+0x90] 0x30
+  pre  coef  [[rdx+0x90]] 0x600
+  pre  seg   [[rdx+0x90]+0x10] 0x100
+  post e     @rcx 0x44
+
+# Inside 0xfa9d80 after 0xf9bf20: the joint offset at rsp+0x20 (0 without a LedgePath component). Every call
+# (about 40 per frame on threads): a capped hook can miss the sampled lp_ref calls.
+hook lp_refoff fa9e07
+  pre  e     rbx 0
+  pre  o     rsp+0x20 12
