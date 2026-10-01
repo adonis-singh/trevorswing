@@ -47,12 +47,16 @@ struct ZipFrame {
     uint8_t tracker76f;               // HeroTraversalTracker +0x76f
     uint32_t trackerState;            // HeroTraversalTracker +0x130 (0xf2fcd0; 0..4 in free roam)
     uint8_t trackerWall[0x18];        // HeroTraversalTracker +0x104..+0x11b, the wall plane (read with macro 0x4)
+    Vec3 moverPlane;                  // MoverStandard vf+0x88, the crawled surface normal (read with macro 0x4000)
     bool aimAssist;                   // 0xf310d0(tracker, 0): tracker +0x770 & 0x18 or +0x314 above 1e-4
+    bool slingshotAim;                // [cache+0x128] +0x68 != 0 (also gates TransitionSwing): set in the 24 frames
+                                      // of each ground slingshot aim in the recordings
     // HeroMacroState +0x4c, set by the hero state (port-zip-13): air states 0x20, Swing 0x1000, WebZip 0x2000,
     // SwingJump after a zip 0x2020, Idle/Run 0, JumpLandIdle 0x40, wall run 0x4. The context reads 0x4, 0x100,
     // 0x4000 (with the mover plane, not hosted), 0x10000, 0x40000, 0x80000, 0x100000, 0x10000000.
     uint32_t macro;
-    bool airborne;                    // MoverStandard +0x716 movement mode: 2 in the air states and the zip, 0 on the ground
+    uint8_t moverMode;                // MoverStandard +0x716 (vf18 0x350ec00): 0 standing, 1 touching ground that is not
+                                      // standable (slope, surface flags), 2 airborne (the air states and the zip)
     bool swingState;                  // the hero has a HeroStateSwingLocal driver (targeting +0x23e)
     bool jumpState;                   // the hero has a HeroStateJumpLocal driver (targeting +0x23f)
     bool groundActive;                // MoverStandard +0x460: ground under the hero (zip ground clamp)
@@ -72,6 +76,15 @@ public:
     virtual bool SwingJump(const Vec3& vel, const msm2::state::SwingJumpData& td, uint32_t flags) = 0;
 };
 
+// MSM2's registered zip points: 0x146c570 returns the closest point of the list at .data 0xb262fa0 within `deg`
+// of `dir` and `len` of `origin`; the fan then sweeps 0.5 m towards it. The GTA world has none until a
+// generator places them.
+class ZipPoints {
+public:
+    virtual ~ZipPoints() = default;
+    virtual bool cone(const Vec3& origin, const Vec3& dir, float len, float deg, Vec3& out) = 0;
+};
+
 // Air driver vf36 0x12eab40's TM_TransitionWebZip flags.
 inline uint32_t AirZipFlags(uint32_t jumpType, bool tmAe0) {
     return (jumpType == 0x11 ? 0x10u : 0u) | (tmAe0 ? 0x8000u : 0u);
@@ -83,15 +96,16 @@ public:
     // every system that draws a random number, so the host passes the state its other ports draw from.
     HostZip(const std::string& tuningPath, uint32_t (&rng)[4]);
     ~HostZip();
-    // Mode entry: fresh targeting and re-zip manager (ctor 0x1161d80) and the snapshot's
-    // driver and processor objects (they persist across zips, as the hero's state objects do).
+    // Mode entry: fresh targeting and re-zip manager (ctor 0x1161d80). The driver and processor start from the
+    // snapshot images; MSM2 constructs both on every zip entry, so only the fields neither the constructors nor
+    // OnEnter write keep image values (old memory in MSM2, never read).
     void reset();
     // Start of every frame: HeroWebZipManager update 0x1161e50 (time scale 1).
     void frameStart(float dt);
     // Every hero state change the host makes.
     void stateChanged(ZipState s);
     // End of every frame: targeting update.
-    void target(const ZipFrame& f, World& w);
+    void target(const ZipFrame& f, World& w, ZipPoints& points);
     // TM_TransitionWebZip 0x111b670 (HTM vf +0x3e0, flags edx, type r8d) and, when it requests HeroStateWebZip,
     // the driver and processor entry. true: the zip started this frame (call stateChanged(WebZip), then
     // motion()). The caller runs the transitions 0x111b670 tries before the zip (HTM vf +0x450, +0x458, +0x3d8,

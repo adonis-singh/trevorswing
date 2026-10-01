@@ -134,6 +134,7 @@ struct HostZip::Impl final : z::FanWorld,
     double enter = 0;
     const ZipFrame* f = nullptr;
     ZipHost* host = nullptr;
+    ZipPoints* points = nullptr;
 
     void reset() {
         ctx = {};
@@ -152,10 +153,12 @@ struct HostZip::Impl final : z::FanWorld,
     // ---- FanWorld (0x114c900)
     uint32_t Ray(const Vec3& from, const Vec3& to) override { return q.issue(from, to, 0, false); }
     uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override { return q.issue(from, to, radius, true); }
-    // 0x146c570: GTA has no registered zip objects (list .data 0xb262fa0).
-    bool ConeTarget(const Vec3&, const Vec3&, float, float, Vec3&) override { return false; }
+    // 0x146c570, the registered zip points (list .data 0xb262fa0).
+    bool ConeTarget(const Vec3& o, const Vec3& dir, float len, float deg, Vec3& out) override {
+        return points->cone(o, dir, len, deg, out);
+    }
     bool HasZipComponent() override { return false; }
-    bool Perch(z::PerchTarget&) override { throw std::runtime_error("web zip from a perch is not hosted"); }
+    bool Perch(z::PerchTarget&) override { return false; }  // no entity carries the zip point component 0xb2188d0
 
     // ---- FanQueries (0x114e8b0)
     const z::HitRecord* Result(int i) override {
@@ -241,13 +244,15 @@ struct HostZip::Impl final : z::FanWorld,
         // the camera +0x68 flag, HeroStateAirTrick2Local, and the mover plane (macro 0x4000, wall crawl).
         z::ContextInputs in{};
         in.macro = fr.macro;
-        in.mover_716 = fr.airborne ? 2 : 0;
+        in.mover_716 = fr.moverMode;
         in.htm = true;
         in.rt_down = fr.rtDown;
         in.lt_down = fr.ltDown;
         in.tracker_76f = fr.tracker76f;
         in.aim_assist = fr.aimAssist;
+        in.cam_68 = fr.slingshotAim;
         std::memcpy(in.tracker_104, fr.trackerWall, sizeof in.tracker_104);
+        in.mover_plane = fr.moverPlane;
         in.comp_b24b850 = fr.swingState;
         in.comp_b247140 = fr.jumpState;
         in.tracker_state = fr.trackerState;
@@ -280,9 +285,10 @@ void HostZip::stateChanged(ZipState s) {
     z::ManagerStateChange(m.mgr, m);
 }
 
-void HostZip::target(const ZipFrame& f, World& w) {
+void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points) {
     Impl& m = *m_;
     m.q.world = &w;
+    m.points = &points;
     m.f = &f;
     z::FallbackTarget(m.ctx, m.entry, m.fl, m, m.rng);
     const z::ContextInputs in = m.contextInputs(f);
