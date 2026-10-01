@@ -1,0 +1,104 @@
+# CWanted (owner engine-ambient, docs/re-gta/wanted.md): CWanted::Update 0x12c8eb0 with the object before and after,
+# everything it reads, and every callee the port does not run (engine/include/tse/wanted.h WantedHost), so
+# tse_wanted_replay can run the port with the recorded callee results and compare the object after each call.
+# Calls of the callees made inside Update/0x12c89f0/0x12cb8e0 lie between the enclosing pre and post records.
+hook wanted_update 12c8eb0
+  pre regs
+  pre wanted rcx 0x4f0
+  pre pos rdx 0x10
+  pre arg_vehicle r8+0x970 0x10
+  pre ped_pos [rcx+0x4e0]+0x90 0x10
+  pre ped_flags [rcx+0x4e0]+0x1080 0x4c0
+  pre player_info [[rcx+0x4e0]+0x10a8]+0x270 0x10
+  pre ped_vehicle [[rcx+0x4e0]+0x1530]+0xc20 0x10
+  pre witnesses [rcx+0xd0] 0x900
+  pre timer img+0x2a7dd30 4
+  pre frame img+0x2e97238 0x44
+  pre cooldowns img+0x47107c8 0x18
+  pre use_radius img+0x471603e 1
+  pre network img+0x29cb211 1
+  pre decay_gate img+0x472daa0 1
+  pre g4738fbc img+0x4738fbc 4
+  pre dispatch img+0x4716040 0x1040
+  pre thresholds [img+0x4716f98] 0x18
+  pre sp_radius [img+0x4716fa8] 0x18
+  pre mp_radius [img+0x4716fb8] 0x18
+  pre points_cap img+0x28e27fc 4
+  pre speeding_speed img+0x47d930c 4
+  pre search_pool img+0x471b0b8 0x190
+  post wanted @rcx 0x4f0
+  max_calls_per_frame 4
+
+hook wanted_set_level 12c89f0
+  pre regs
+  pre wanted rcx 0x4f0
+  pre pos rdx 0x10
+  post wanted @rcx 0x4f0
+
+hook wanted_spotted 12cb8e0
+  pre regs
+  pre wanted rcx 0x4f0
+  pre pos r8 0x10
+  pre cop_flags rdx+0x1090 0x10
+  pre cop_last rdx+0x11c0 0x10
+  pre cop_range [rdx+0x10a0]+0xcf0 0x10
+  pre cop_vehicle rdx+0x1440 0x10
+  pre cop_vehicle_ptr rdx+0x1530 8
+  pre cop_pos rdx+0x90 0x10
+  post wanted @rcx 0x4f0
+
+hook wanted_9c50 12c9c50
+  pre wanted rcx 0x4f0
+  post wanted @rcx 0x4f0
+hook wanted_9d40 12c9d40
+  pre wanted rdx 0x4f0
+  post wanted @rdx 0x4f0
+hook wanted_a870 12ca870
+  pre wanted rcx-0x410 0x4f0
+  post wanted @rcx-0x410 0x4f0
+hook wanted_a8e0 12ca8e0
+  pre wanted rcx 0x4f0
+  post wanted @rcx 0x4f0
+hook wanted_ab80 12cab80
+  pre wanted rdx 0x4f0
+  post wanted @rdx 0x4f0
+hook wanted_aed0 12caed0
+  pre wanted rcx 0x4f0
+  post wanted @rcx 0x4f0
+hook wanted_cb100 12cb100
+  pre wanted rcx 0x4f0
+  post wanted @rcx 0x4f0
+hook wanted_crime 12be1b0
+  pre wanted rcx 0x4f0
+  post wanted @rcx 0x4f0
+
+# Callees whose results the port takes from the host.
+hook wanted_attach 163d700
+  post regs
+  post out @rdx 0x10
+  callers 12c8eb0-12c9850 12cb8e0-12cbd40
+hook wanted_d3ff30 d3ff30
+  post regs
+  callers 12c8eb0-12c9850
+hook wanted_area_add 12c98a0
+  post regs
+  post index @r9 4
+  callers 12c8eb0-12c9850
+hook wanted_stats_ready 20e9610
+  post regs
+  callers 12c8eb0-12c9850
+hook wanted_character 1c3a430
+  post regs
+  callers 12c8eb0-12c9850
+hook wanted_create3f8 1a16da0
+  post regs
+  callers 12c8eb0-12c9850
+hook wanted_a0fac0 1a0fac0
+  post regs
+  callers 12c8eb0-12c9850
+hook wanted_dispatch_delay 12cb770
+  post regs
+  callers 12c89f0-12c8e30
+hook wanted_difficulty 12cdd30
+  post regs
+  callers 12c8eb0-12c9850
