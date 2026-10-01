@@ -285,6 +285,23 @@ TimecycleFrame Timecycle::update(const Conditions& c) const {
     return f;
 }
 
+float urbanWeight(float x, float y, float z) {
+    static constexpr float kBoxes[5][6] = {
+        {-1747.18f, -3506.0f, 0.0f, 1264.28f, 619.43f, 500.0f},      {-2517.75f, -3347.34f, 0.0f, -1713.27f, -133.549f, 271.342f},
+        {-2017.02f, -282.304f, 0.0f, 417.0f, 1085.0f, 271.342f},     {1254.0f, -2489.4f, 0.0f, 1444.0f, -197.25f, 267.59f},
+        {1254.0f, -196.606f, 0.0f, 1756.21f, 112.971f, 267.59f},
+    };
+    const float p[3] = {x, y, z};
+    float w = 0.0f;
+    for (const auto& b : kBoxes) {
+        float d[3];
+        for (int i = 0; i < 3; i++)
+            d[i] = std::max(0.0f, std::fabs(p[i] - (b[i] + b[i + 3]) * 0.5f) + (b[i + 3] - b[i]) * -0.5f);
+        w = std::max(w, 1.0f - std::sqrt(d[2] * d[2] + d[1] * d[1] + d[0] * d[0]) * (1.0f / 750.0f));
+    }
+    return w;
+}
+
 LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f, const Conditions& c) {
     auto k = [&](const std::string& n) { return f.kf[tc.var(n)]; };
     auto rgb = [&](const std::string& p, float s, float w) { return Vec4f{s * k(p + "_r"), s * k(p + "_g"), s * k(p + "_b"), w}; };

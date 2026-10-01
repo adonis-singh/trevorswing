@@ -658,6 +658,7 @@ struct Renderer::Impl {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
         c.camZ = cam.eye.z;
+        c.region = urbanWeight(cam.eye.x, cam.eye.y, cam.eye.z);
         TimecycleFrame tf = timecycle.update(c);
         LightingConstants L = lightingConstants(timecycle, tf, c);
         Globals g = globals(cam, L, W, H);

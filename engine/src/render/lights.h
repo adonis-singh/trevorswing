@@ -47,7 +47,15 @@ private:
                    const std::function<bool(Vec3, float)>& visible, LightList& out) const;
     std::span<const fmt::Light> lights_;
     std::vector<uint32_t> start_;  // per drawable, CSR into lights_
+    // fn_c87140 with the min flag: the minimum of the 3 x 3 min-height cells around each of the four cells nearest to
+    // (x, y), interpolated bilinearly (along y, then x).
+    float minGround(float x, float y) const;
+    // [0x143d39ec0] + 0x100c as fn_3f2ef0 writes it each frame (.data 0x2888708..0x2888710): 1 + clamp((h - 50) / 450),
+    // h = max(0, camera z - minGround).
+    float lodRangeScale(Vec3 eye) const;
     std::span<const fmt::LodLight> lod_;
+    fmt::HeightmapGrid grid_;
+    std::span<const uint8_t> minHeights_;
 };
 
 }  // namespace tse

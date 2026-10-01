@@ -21,7 +21,7 @@ struct Conditions {
     std::string weather = "EXTRASUNNY";
     std::string nextWeather;          // empty: no weather transition
     float weatherBlend = 0.0f;        // 0 = weather, 1 = nextWeather
-    float region = 0.0f;              // urban blend: 0 GLOBAL, 1 URBAN
+    float region = 0.0f;              // urban blend: 0 GLOBAL, 1 URBAN (the renderer sets it from the camera)
     int daysSince2000 = 4018;         // game clock date, days since 2000-01-01 (2011-01-01 is the value in the dump)
     float camZ = 0.0f;                // camera height: fog height terms and the visualsettings height multipliers
     bool lowSun = false;              // settings byte 0x481c940: minimum light z 0.03 instead of 0.33
@@ -95,5 +95,9 @@ struct LightingConstants {
 };
 
 LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f, const Conditions& c);
+
+// Conditions::region at a camera position: fn_cf5ba0's region loop over the five URBAN boxes CTimeCycle::Init
+// (fn_1c25260) adds with fn_cf6690 (range 750, no hours).
+float urbanWeight(float x, float y, float z);
 
 }  // namespace tse

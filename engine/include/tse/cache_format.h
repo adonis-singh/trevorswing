@@ -78,6 +78,16 @@ struct LodLight {
 };
 static_assert(sizeof(LodLight) == 56);
 
+// ---------------- heightmap.tsc ----------------
+
+// Section "grid" (one element) of heightmap.dat; section "minheights": width x height bytes, row-major from bbMin,
+// height = byte / 255 x (bbMax.z - bbMin.z) + bbMin.z.
+struct HeightmapGrid {
+    uint32_t width, height;  // 50 m cells
+    float bbMin[3], bbMax[3];
+};
+static_assert(sizeof(HeightmapGrid) == 32);
+
 // ---------------- drawables.tsc ----------------
 
 enum DrawableKind : uint32_t { DrwYdr = 0, DrwYdd = 1, DrwYft = 2 };

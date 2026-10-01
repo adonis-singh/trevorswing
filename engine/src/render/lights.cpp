@@ -17,8 +17,8 @@ constexpr uint32_t Exterior = 1, NoLocationFlags = 0x2004018, KeepDim = 0x400010
 // visualsettings.dat, the values are those of the process dump at 0x143d3ef70)
 constexpr float kCutoff[4] = {1000.0f, 1001.0f, 1002.0f, 1003.0f};
 constexpr float kFadeRange = 10.0f;  // 0x1425e9fe0
-// LOD light distance scales of fn_404210: max(1, 0.5 x [0x143d39ec0] + 0x1008) and [0x143d39ec0] + 0x100c (heap state)
-constexpr float kLodDistScale = 1.0f, kLodRangeScale = 1.0f;
+// LOD light distance scale of fn_404210: max(1, 0.5 x [0x143d39ec0] + 0x1008); +0x1008 read 1.0 at every oracle camera
+constexpr float kLodDistScale = 1.0f;
 
 Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -102,7 +102,11 @@ bool flashiness(uint8_t pattern, float x, float y, uint32_t timer, float& fade) 
 
 }  // namespace
 
-SceneLights::SceneLights(const Cache& c) : lights_(c.drawables.get<fmt::Light>("lights")), lod_(c.world.get<fmt::LodLight>("lodlights")) {
+SceneLights::SceneLights(const Cache& c)
+    : lights_(c.drawables.get<fmt::Light>("lights")),
+      lod_(c.world.get<fmt::LodLight>("lodlights")),
+      grid_(c.heightmap.get<fmt::HeightmapGrid>("grid")[0]),
+      minHeights_(c.heightmap.bytes("minheights")) {
     size_t nd = c.drawables.get<fmt::Drawable>("drawables").size();
     start_.assign(nd + 1, 0);
     for (const auto& l : lights_) {
@@ -221,10 +225,40 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
     return out;
 }
 
+float SceneLights::minGround(float x, float y) const {
+    constexpr float kCell = 50.0f;
+    float fx = (x - kCell * 0.5f - grid_.bbMin[0]) * (1.0f / kCell), fy = (y - kCell * 0.5f - grid_.bbMin[1]) * (1.0f / kCell);
+    int ix = static_cast<int>(std::floor(fx)), iy = static_cast<int>(std::floor(fy));
+    fx -= static_cast<float>(ix), fy -= static_cast<float>(iy);
+    float zRange = grid_.bbMax[2] - grid_.bbMin[2];
+    auto cell = [&](int cx, int cy) {
+        bool in = cx >= 0 && cy >= 0 && cx < static_cast<int>(grid_.width) && cy < static_cast<int>(grid_.height);
+        float b = in ? static_cast<float>(minHeights_[static_cast<size_t>(cy) * grid_.width + cx]) : 0.0f;
+        return b / 255.0f * zRange + grid_.bbMin[2];
+    };
+    float c[2][2];
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++) {
+            float m = 3.40282e+38f;
+            for (int r = 0; r < 3; r++)
+                for (int q = 0; q < 3; q++) m = std::min(m, cell(ix - 1 + i + q, iy - 1 + j + r));
+            c[j][i] = m;
+        }
+    float a0 = (c[1][0] - c[0][0]) * fy + c[0][0], a1 = (c[1][1] - c[0][1]) * fy + c[0][1];
+    return (a1 - a0) * fx + a0;
+}
+
+float SceneLights::lodRangeScale(Vec3 eye) const {
+    float h = std::max(0.0f, eye.z - minGround(eye.x, eye.y));
+    float t = (h - 50.0f) / (500.0f - 50.0f);
+    return (t < 0.0f ? 0.0f : std::min(1.0f, t)) * (2.0f - 1.0f) + 1.0f;
+}
+
 void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc,
                             const std::function<bool(Vec3, float)>& visible, LightList& out) const {
     // per category (CDistantLODLight.category: small, medium, large): distance 0x1428886d8, fade length 0x1428886e4
     constexpr float kDist[3] = {250.0f, 750.0f, 2500.0f}, kFadeLen[3] = {50.0f, 100.0f, 50.0f};
+    float rangeScale = lodRangeScale(eye);
     for (const fmt::LodLight& l : lod_) {
         if (!world.ymapLoaded[l.ymap]) continue;
         uint32_t type = (l.timeAndStateFlags >> 26) & 0x1f;
@@ -234,7 +268,7 @@ void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& 
         float radius = l.falloff * tc.lightFalloffMult;
         uint32_t cat = l.category;
         float dist = std::sqrt(dot(sub(pos, eye), sub(pos, eye)));
-        float range = kLodRangeScale * (cat == 1 ? tc.lodlightRangeMult : 1.0f) * kLodDistScale * kDist[cat];
+        float range = rangeScale * (cat == 1 ? tc.lodlightRangeMult : 1.0f) * kLodDistScale * kDist[cat];
         float df = 1.0f - std::sqrt(std::clamp((dist - (range - kFadeLen[cat])) / kFadeLen[cat], 0.0f, 1.0f));
         if (cat == 2) {
             float t = std::clamp((dist - (kDist[1] - kFadeLen[1])) / kFadeLen[1], 0.0f, 1.0f);

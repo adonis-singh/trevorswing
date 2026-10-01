@@ -28,6 +28,7 @@ translation). World space is GTA's: metres, Z up, right-handed.
 | `textures.tsc` | `textures` (64), `texdata` (bytes) |
 | `collision.tsc` | `bounds` (60), `parts` (112), `polys` (32), `verts` (12, float3), `materialnames` (4, string per BoundsMaterialType index) |
 | `timecycle.tsc` | `samples` (16), `regions` (4), `tcvars` (4), `weathers` (24), `weatherfields` (8), `tcvalues` (4), `mods` (24), `modvalues` (12), `visual` (12), `visualvalues` (4), `xmlkv` (8) |
+| `heightmap.tsc` | `grid` (32), `minheights` (1) |
 | `peds.tsc` | `ped` (24), `bones` (100), `components` (32), `skin` (12) |
 | `clips.tsc` | `clips` (28), `anims` (48), `tracks` (12), `seqs` (16), `trackops` (8), `ops` (6), `seqdata` (bytes) |
 | `import_report.json` | counts, sources, every failure with its asset |
@@ -94,6 +95,13 @@ translation). World space is GTA's: metres, Z up, right-handed.
   value (var, v1, v2).
 - `visual` / `visualvalues`: visualsettings.dat keys and their floats. `xmlkv`: every weather.xml field as
   (name string, float).
+
+## Height map
+
+- `grid` (one `HeightmapGrid`): cell counts and z bounds of `common:/data/levels/gta5/heightmap.dat` (50 m cells).
+  `minheights`: the file's min-height byte per cell, decoded from its row runs (0 outside a run), row-major from the
+  min corner. The game merges heightmapheistisland.dat into the same grid; the cache has the main map only.
+  `tsimport --heightmap <gta_dir> <out_dir>` writes this file alone.
 
 ## Player ped
 

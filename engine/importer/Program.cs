@@ -7,11 +7,13 @@ using CodeWalker.GameFiles;
 using SharpDX;
 
 // First-launch importer: reads the player's GTA V Enhanced RPFs through CodeWalker.Core and writes the engine cache
-// (world.tsc, drawables.tsc, textures.tsc, collision.tsc, timecycle.tsc, import_report.json) for a world-space XY region.
+// (world.tsc, drawables.tsc, textures.tsc, collision.tsc, timecycle.tsc, heightmap.tsc, import_report.json) for a
+// world-space XY region.
 // Usage: tsimport <gta_dir> <out_dir> <xmin> <xmax> <ymin> <ymax> <exe_dump> <outfit.json>
 //        (outfit.json: the player ped and its components, engine/tools/gta_outfit.py; writes peds.tsc too)
 //        tsimport --timecycle <gta_dir> <out_dir> <exe_dump>   (rewrites timecycle.tsc only)
 //        tsimport --paths <gta_dir> <out_dir>                  (writes paths.tsc only)
+//        tsimport --heightmap <gta_dir> <out_dir>              (writes heightmap.tsc only)
 static class Program
 {
     public static GameFileCache Gfc;
@@ -218,6 +220,13 @@ static class Program
             Log($"timecycle written; failures {Rep.FailureCount}");
             return 0;
         }
+        if (args[0] == "--heightmap")
+        {
+            Init(args[1]);
+            new HeightmapImport(Path.Combine(args[2], "heightmap.tsc")).Run();
+            Log("heightmap written");
+            return 0;
+        }
         var gta = args[0]; var outDir = args[1];
         var region = new Region(float.Parse(args[2]), float.Parse(args[3]), float.Parse(args[4]), float.Parse(args[5]));
         Directory.CreateDirectory(outDir);
@@ -245,6 +254,9 @@ static class Program
 
         new TimecycleImport(Path.Combine(outDir, "timecycle.tsc"), args[6]).Run();
         Log("timecycle written");
+
+        new HeightmapImport(Path.Combine(outDir, "heightmap.tsc")).Run();
+        Log("heightmap written");
 
         Rep.Set("region_xy", new[] { region.X0, region.X1, region.Y0, region.Y1 });
         Rep.Set("entity_margin", Region.Margin);
