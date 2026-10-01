@@ -1,4 +1,4 @@
-"""Export swing-related hero animclips to glTF (.glb), npz, JSON (key clips) and pose renders.
+"""Export every hero animclip (sorted into CATEGORIES by name) to glTF (.glb), npz, JSON (key clips) and pose renders.
 
 Usage: data/venv/bin/python assets/extract_anims.py
 Outputs (gitignored):
@@ -55,6 +55,7 @@ CATEGORIES = [
     ("wall_run_toswing", r"^wall_run_jump_spin_.*toswing"),
     ("trick", r"^(trick_|air_to_trick_)"),
     ("wall_crawl", r"crawl"),
+    ("other", r""),
 ]
 KEY = {
     "peter": ["web_swing_fwd_spiderman", "web_swing_rh_a_spiderman", "web_swing_release_mid_spiderman",
@@ -67,10 +68,7 @@ F_ADDITIVE = 0x40
 
 
 def category(base):
-    for cat, rx in CATEGORIES:
-        if re.search(rx, base):
-            return cat
-    return None
+    return next(cat for cat, rx in CATEGORIES if re.search(rx, base))
 
 
 def world_positions(sk, joint_map, s, q, t, f):
@@ -136,8 +134,6 @@ def main():
         for name in clips:
             base = name.split("\\")[-1][:-len(".animclip")]
             cat = category(base)
-            if cat is None:
-                continue
             c = AnimClip(extract_by_name(name))
             jm = np.array([hi.get(int(h), -1) for h in c.joint_hashes], np.int64)
             if not (jm >= 0).any():

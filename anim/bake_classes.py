@@ -1,5 +1,5 @@
-"""Bake the driver classes the swing processor requests into GTA clips, one clip per class, for the plugin's graph
-playback (gta/plugin/src/msm2host/anim.cpp).
+"""Bake the hero graph's layer-0 classes the host can play into GTA clips, one clip per class and grid point, for the
+plugin's graph playback (gta/plugin/src/msm2host/anim.cpp).
 
 Usage: data/venv/bin/python anim/bake_classes.py
 
@@ -18,13 +18,16 @@ data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0
 hash (0 = none), X grid values, Lean variable hash (0 = none), Lean grid values, fall mode hashes ("-" = baked
 with AirPose only), 1 if X is an int variable ("-" = empty list; values comma-separated, hashes hex).
 """
+import glob
 import os
+import re
 import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 import retarget  # noqa: E402
 from animset_nodes import Blobs  # noqa: E402
+from msm2lib.core import crc32_name  # noqa: E402
 from bake_swing import Graph, bake  # noqa: E402
 from graph_data import STACKS  # noqa: E402
 
@@ -65,6 +68,10 @@ Web_Swing_Kick_2RH_Pull Web_Swing_Kick_RH_Spin_B""".split()
 # (port/abilities/air_tricks.cpp: hero_trickconfig_peter's names and AirTrickTransitionOverride's combinations such
 # as Trick_Right_Left_to_Down) and the trick reswings.
 TRICK_PREFIXES = ("Trick_", "Fastfall_Trick_")
+# Then every layer-0 class whose hash is a constant in the ported code (port/, gta/plugin/src/msm2host/): the classes
+# the hosted states request (wall run and crawl jumps, zip exits, ground jumps, swing pivots, ...), any of which can
+# be layer 0's newest instance when the host plays the graph's clip (msm2host/anim.cpp).
+SOURCES = ("port/**/*.cpp", "port/**/*.h", "gta/plugin/src/msm2host/*.cpp")
 
 
 class ClassGraph(Graph):
@@ -120,6 +127,20 @@ def phase_var(g):
     return "Swing_Time" if "Swing_Time" in bound else None
 
 
+HEX = re.compile(r"0x([0-9a-fA-F]{8})u?\b")
+
+
+def ported_classes(stack, skip):
+    """Layer-0 classes whose crc32 is a hex constant in SOURCES, except skip."""
+    built = {crc32_name(n): (n, bl.by_name[n][0]) for bl in reversed(stack) for n in bl.by_name}  # first animset's
+    found = set()
+    for pattern in SOURCES:
+        for path in glob.glob(os.path.join(REPO, pattern), recursive=True):
+            with open(path) as f:
+                found.update(int(h, 16) for h in HEX.findall(f.read()))
+    return sorted(n for n, b in (built[h] for h in found if h in built) if b[12] == 0 and n not in skip)
+
+
 def main():
     rt = retarget.Retargeter()
     stack = [Blobs(a) for a in STACKS["peter"]]
@@ -127,12 +148,16 @@ def main():
     def animset(name):  # the first animset of the hero's stack with the class
         return next(bl for bl in stack if name in bl.by_name)
 
+    def playable(n):  # nodes, and every clip node's key in the clip lookup
+        return animset(n).blob(n)[0][5] and all(
+            node["clip"] for node in ClassGraph(animset(n), n, rt.src, ACTOR_TAGS).nodes.values() if node["type"] == 1)
+
     tricks = [n for n in sorted({n for bl in stack for n in bl.by_name if n.startswith(TRICK_PREFIXES)})
-              if n not in CLASSES and animset(n).blob(n)[0][5]
-              and all(node["clip"] for node in ClassGraph(animset(n), n, rt.src, ACTOR_TAGS).nodes.values()
-                      if node["type"] == 1)]
+              if n not in CLASSES and playable(n)]
+    ported = [n for n in ported_classes(stack, CLASSES + tricks) if playable(n)]
+    print(f"{len(ported)} classes named in the ported code")
     sources, rows = [], []
-    for name in CLASSES + tricks:
+    for name in CLASSES + tricks + ported:
         bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"

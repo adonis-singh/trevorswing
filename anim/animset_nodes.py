@@ -74,7 +74,7 @@ class Blobs:
         return ""
 
 
-NODE_SIZE = {1: 0x68, 2: 0x38, 5: 0x3c, 9: 0x34, 10: 0x2c}
+NODE_SIZE = {1: 0x68, 2: 0x38, 5: 0x3c, 7: 0x38, 9: 0x34, 10: 0x2c}
 MODES = {1: "lerp", 2: "additive", 3: "combine-additive", 4: "difference"}
 
 
@@ -83,8 +83,9 @@ def parse(bl, blob, count):
 
     Type 5 (1-D blend): +0x28 u16 flags (bit 0 combine-additive), +0x2a u16 child count, +0x2c u16 child list,
     +0x2e u16 range list ({lo, hi} f32 per child, the triangle around the child's sample position), +0x30 f32
-    input (written by a bound variable). Type 9 (select by index, 0x28dd240): +0x28 u16 child count, +0x2a u16
-    child list, +0x2c i32 index (bound variable), clamped to the children."""
+    input (written by a bound variable). Type 7 (random select, 0x28dd0a0): +0x2a u16 child count, +0x2c u16 child
+    list. Type 9 (select by index, 0x28dd240): +0x28 u16 child count, +0x2a u16 child list, +0x2c i32 index (bound
+    variable), clamped to the children."""
     out, o = {}, 0
     for _ in range(count):
         h, t, f5, i6 = struct.unpack_from("<IBBH", blob, o)
@@ -103,8 +104,8 @@ def parse(bl, blob, count):
             ranges = struct.unpack_from(f"<{2 * cnt}f", blob, rng * 4)
             n.update(combine_additive=bool(fl & 1), children=list(kids),
                      ranges=[ranges[i:i + 2] for i in range(0, 2 * cnt, 2)])
-        elif t == 9:
-            cnt, lst = struct.unpack_from("<HH", blob, o + 0x28)
+        elif t in (7, 9):
+            cnt, lst = struct.unpack_from("<HH", blob, o + (0x2a if t == 7 else 0x28))
             n.update(children=list(struct.unpack_from(f"<{cnt}H", blob, lst * 4)))
         elif t == 10:
             n.update(child=struct.unpack_from("<H", blob, o + 0x28)[0],

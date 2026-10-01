@@ -76,7 +76,7 @@ class AnimClip:
             self.offsets = np.zeros(0, np.uint32)
             self.widths = np.zeros(0, np.uint8)
             self.stream = np.zeros(0, np.uint8)
-            self.stream_frames = self.frame_count
+            self.stream_frames = self.frame_count + (1 if self.flags & F_LOOP_FRAME else 0)
             return
         o, _ = secs[S_ELEMENTS]
         self.offsets = np.frombuffer(d, "<u4", n, o).copy()

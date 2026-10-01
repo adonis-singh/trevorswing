@@ -2,9 +2,10 @@
 
 Usage: data/venv/bin/python anim/bake_swing.py [dict ...] [--check]
 
-The tree is evaluated the way the MSM2 graph does (docs/anim.md section 5): 1-D blends lerp their two active
-children, additive BiBlends apply b onto a as q = nlerp(qa, qb * qa, w), t = ta + w tb, mirror nodes swap sides,
-clip groups pick the member whose tags match. Bound clips take their phase from the variable, unbound clips run
+The tree is evaluated the way the MSM2 graph does (docs/anim.md section 5, port/animgraph/graph.cpp): 1-D blends
+lerp the first child whose [lo, hi) range holds the input with the next one when its range holds it too, lerp
+BiBlends lerp, additive BiBlends apply b onto a as q = nlerp(qa, qb * qa, w), t = ta + w tb, mirror nodes swap
+sides, random selects take their first child, clip groups pick the member whose tags match. Bound clips take their phase from the variable, unbound clips run
 on the class's time (the duration source follows the BiBlend duration byte). Each grid point becomes one clip
 over the duration source's frames, retargeted with anim/retarget.py.
 
@@ -105,7 +106,7 @@ class Graph:
             return self.clip(n["clip"])
         if n["type"] == 2:
             return self.duration_clip(n["a"] if n["sync"] == 2 else n["b"], var)
-        if n["type"] == 5:
+        if n["type"] in (5, 7):
             return self.duration_clip(n["children"][0], var)
         if n["type"] == 9:
             return self.duration_clip(self.selected(k, var), var)
@@ -130,22 +131,25 @@ class Graph:
             b = self.binding.get((k, 8))
             return self.sample(n["clip"], var[b] if b else var["time"])
         if n["type"] == 2:
-            assert n["mode"] == "additive", n
             a, b, w = self.eval(n["a"], var), self.eval(n["b"], var), n["w"]
+            if n["mode"] == "lerp":
+                return Pose(nlerp(a.q, b.q, w), (1 - w) * a.t + w * b.t)
+            assert n["mode"] == "additive", n
             return Pose(nlerp(a.q, qmul(b.q, a.q), w), a.t + w * b.t)
         if n["type"] == 5:
             b = self.binding.get((k, 0x30))
-            x = var[b] if b else 0.0
-            r = n["ranges"]
-            pos = [r[0][0]] + [hi for _, hi in r[:-1]]
-            i = max(j for j in range(len(pos) - 1) if pos[j] < pos[j + 1] and (pos[j] <= x or j == 0))
-            u = min(max((x - pos[i]) / (pos[i + 1] - pos[i]), 0.0), 1.0)
-            if u in (0.0, 1.0):
-                return self.eval(n["children"][i + int(u)], var)
+            lo, hi = zip(*n["ranges"])
+            x = min(hi[-1] - 1e-5, max(lo[0], var[b] if b else 0.0))
+            i = next(j for j in range(len(lo)) if lo[j] <= x < hi[j])
+            if i + 1 == len(lo) or not lo[i + 1] <= x < hi[i + 1]:
+                return self.eval(n["children"][i], var)
+            u = (x - lo[i + 1]) / (hi[i] - lo[i + 1])
             a, b = self.eval(n["children"][i], var), self.eval(n["children"][i + 1], var)
             return Pose(nlerp(a.q, b.q, u), (1 - u) * a.t + u * b.t)
         if n["type"] == 9:
             return self.eval(self.selected(k, var), var)
+        if n["type"] == 7:  # random select: the first child (the engine picks one per instance)
+            return self.eval(n["children"][0], var)
         if n["type"] == 10:
             return mirror(self.sk, self.eval(n["child"], var))
         raise ValueError(n)
