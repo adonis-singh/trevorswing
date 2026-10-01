@@ -1,0 +1,444 @@
+// Oracle test of the WallContourProbe port (port/wallprobe, docs/re/wall-probe.md): runs the original probe
+// functions from Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and the
+// port on the same component bytes and compares the whole component and every collision request. Calls that
+// leave the probe code (tests/wallprobe/sites.inc) go to test stubs: collision requests and results to one
+// deterministic world whose hit lists use the engine's layout (the engine's hit accessors and hit sort run
+// natively on them), actor position and hero config to test values. Pure math helpers run natively; any other
+// target aborts with its address. States are random, built to reach every branch. Needs the game files.
+#include <asm/prctl.h>
+#include <immintrin.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <bit>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "../math/pe.h"
+#include "msm2/wallprobe.h"
+#include "recording.h"
+
+using namespace msm2;
+using namespace msm2::wallprobe;
+
+#define MSABI __attribute__((ms_abi))
+
+namespace {
+
+const char* EXE = "/Games/MSM2/Spider-Man2.exe";
+const char* UCRT = "/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll";
+
+pe::Image g_exe, g_ucrt;
+uint64_t RVA(uint64_t rva) { return g_exe.base + rva; }
+
+MSABI uint64_t stub_zero() { return 0; }
+MSABI void stub_void() {}
+thread_local uint8_t t_thread_data[4096];
+MSABI void* stub_tlsget(uint32_t) { return t_thread_data; }
+MSABI void* w_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
+MSABI void* w_memmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
+
+void load_images() {
+  std::string home = getenv("HOME");
+  g_ucrt = pe::map(home + UCRT);
+  pe::bind_imports(g_ucrt, [](const std::string&, const std::string& n) -> uint64_t {
+    if (n == "GetLastError" || n == "__wine_dbg_get_channel_flags" || n == "IsBadStringPtrA")
+      return (uint64_t)&stub_zero;
+    if (n == "SetLastError") return (uint64_t)&stub_void;
+    if (n == "TlsGetValue") return (uint64_t)&stub_tlsget;
+    return 0;
+  });
+  for (uint8_t* q = (uint8_t*)g_ucrt.base; q + 8 < (uint8_t*)(g_ucrt.base + g_ucrt.size); ++q)
+    if (q[0] == 0xff && std::memcmp(q + 1, "msvcrt", 7) == 0) q[0] = 0;
+  g_exe = pe::map(home + EXE);
+  pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
+    if (dll == "vcruntime140.dll") {
+      if (n == "memset") return (uint64_t)&w_memset;
+      if (n == "memcpy" || n == "memmove") return (uint64_t)&w_memmove;
+      return 0;
+    }
+    if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
+      auto it = g_ucrt.exports.find(n);
+      return it == g_ucrt.exports.end() ? 0 : it->second;
+    }
+    return 0;
+  });
+  *(int*)RVA(0xaabb8b0) = 6;
+}
+
+alignas(16) uint8_t g_teb[0x2000];
+void thread_setup() {
+  _mm_setcsr(_mm_getcsr() | 0x8040);
+  uint64_t self = (uint64_t)g_teb;
+  std::memcpy(g_teb + 0x30, &self, 8);
+  if (syscall(SYS_arch_prctl, ARCH_SET_GS, self) != 0) {
+    std::perror("arch_prctl");
+    std::abort();
+  }
+}
+
+struct Rng {
+  uint64_t s;
+  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  uint64_t next() {
+    uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  float uni(float a, float b) { return a + (b - a) * (float)((next() >> 40) * 0x1p-24); }
+  bool chance(int pct) { return int(next() % 100) < pct; }
+};
+
+std::span<const uint8_t> span_of(const void* p, size_t n) { return {static_cast<const uint8_t*>(p), n}; }
+
+// ---- Collision world shared by the original (through the stubs) and the port --------------------------
+
+struct Op {
+  char kind;  // 'r' ray, 's' sweep
+  uint32_t handle;
+  uint8_t preset, arg, flags14;
+  uint16_t mask, maxHits;
+  float v[7];  // from, to, radius
+};
+
+constexpr uint16_t kPresetMask[16] = {0x11, 0x22, 0x33, 0x0013, 0x44, 0x55, 0x66, 0x77,
+                                      0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xffff};
+
+struct TestWorld final : World {
+  uint32_t seed = 0, next = 0;
+  int hitPct = 75;
+  Vec3 pos{}, center{};
+  uint8_t config[0x100]{};
+  std::vector<Op> ops;
+  std::deque<std::vector<Hit>> hitStore;
+  std::deque<HitList> lists;
+  uint64_t hits = 0, multi = 0;
+
+  void reset(uint32_t s) {
+    seed = s, next = 0;
+    ops.clear();
+    hitStore.clear();
+    lists.clear();
+  }
+  uint32_t add(char kind, const Vec3& from, const Vec3& to, float radius, uint8_t preset, uint16_t mask,
+               uint16_t maxHits, uint8_t flags14, uint8_t arg) {
+    const uint32_t h = ((seed + next++) & 0xfff) | 0x10000;
+    ops.push_back({kind, h, preset, arg, flags14, mask, maxHits, {from.x, from.y, from.z, to.x, to.y, to.z, radius}});
+    return h;
+  }
+  HitList* lookup(uint32_t& handle) {
+    const uint32_t h = handle;
+    handle = kNoProbe;
+    Rng r(uint64_t(seed) << 32 | h);
+    if ((h & 0xffff) == kNoProbe || !r.chance(hitPct)) return nullptr;
+    const int n = r.chance(50) ? 1 : int(r.next() % 6) + 1;
+    std::vector<Hit>& v = hitStore.emplace_back(n);
+    for (Hit& x : v) {
+      std::memset(&x, 0, sizeof x);
+      x.t = r.chance(3) ? NAN : r.uni(0.0f, 1.0f);
+      if (r.chance(10) && &x != &v[0]) x.t = v[0].t;
+      x.flags = uint32_t(r.next()) & 0x3ff;
+      x.entity = uint32_t(r.next());
+      const float a = r.uni(-3.2f, 3.2f), b = r.uni(-1.5f, 1.5f);
+      x.normal = {std::cos(a) * std::cos(b), std::sin(b), std::sin(a) * std::cos(b)};
+      x.pos = {center.x + r.uni(-3, 3), center.y + r.uni(-3, 6), center.z + r.uni(-3, 3)};
+      if (r.chance(30) && &x != &v[0]) x.pos = {v[0].pos.x + r.uni(-0.4f, 0.4f), v[0].pos.y + r.uni(-0.4f, 0.4f),
+                                                 v[0].pos.z + r.uni(-0.4f, 0.4f)};
+      x.part = int16_t(r.next());
+    }
+    hits++;
+    if (n > 1) multi++;
+    return &lists.emplace_back(HitList{v.data(), 0, uint16_t(n)});
+  }
+
+  Vec3 actorPosition() override { return pos; }
+  const uint8_t* heroConfig() override { return config; }
+  uint32_t ray(const Vec3& from, const Vec3& to, const Filter& f, uint8_t arg) override {
+    return add('r', from, to, 0.0f, f.preset, mask_of(f), f.maxHits, 4, arg);
+  }
+  uint32_t sweep(const Vec3& from, const Vec3& to, float radius, const Filter& f) override {
+    return add('s', from, to, radius, f.preset, mask_of(f), f.maxHits, 4, 0);
+  }
+  HitList* result(uint32_t& h) override { return lookup(h); }
+
+  static uint16_t mask_of(const Filter& f) {
+    uint16_t m = kPresetMask[f.preset];
+    return uint16_t((m == 0xffff ? 0 : m) | f.addMask);
+  }
+};
+
+TestWorld* g_world;
+
+// Collision params as the stubbed 0x2bcdee0 leaves them: +0 exclusion list, +4 hit limit, +6 preset mask,
+// +0x14 flags, +0x20 preset (test only).
+MSABI void* s_params_init(uint8_t* p, uint32_t preset) {
+  std::memset(p, 0, 0x24);
+  const uint32_t none = 0xffffffff;
+  std::memcpy(p, &none, 4);
+  const uint16_t one = 1, mask = kPresetMask[preset & 15];
+  std::memcpy(p + 4, &one, 2);
+  std::memcpy(p + 6, &mask, 2);
+  p[0x14] = 5;
+  p[0x20] = uint8_t(preset);
+  return p;
+}
+uint16_t u16_at(const uint8_t* p) {
+  uint16_t v;
+  std::memcpy(&v, p, 2);
+  return v;
+}
+MSABI uint32_t* s_ray(void*, uint32_t* out, const uint8_t* params, const float* from, const float* to, uint8_t arg) {
+  *out = g_world->add('r', {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, 0.0f, params[0x20], u16_at(params + 6),
+                      u16_at(params + 4), params[0x14], arg);
+  return out;
+}
+MSABI uint32_t* s_sweep(void*, uint32_t* out, const uint8_t* params, const float* from, const float* to,
+                        float radius) {
+  *out = g_world->add('s', {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius, params[0x20],
+                      u16_at(params + 6), u16_at(params + 4), params[0x14], 0);
+  return out;
+}
+MSABI void* s_result(uint32_t* h) { return g_world->lookup(*h); }
+MSABI const Vec3* s_actor_pos(void*) { return &g_world->pos; }
+MSABI const uint8_t* s_config(void*) { return g_world->config - 0; }
+uint64_t g_bad_target;
+MSABI void s_unknown() {
+  std::fprintf(stderr, "probe code called an unstubbed engine function\n");
+  std::abort();
+}
+
+// ---- Call patching ------------------------------------------------------------------------------------
+
+struct Site {
+  uint64_t site, target;
+  int jmp, size;
+};
+const Site kSites[] = {
+#include "sites.inc"
+};
+
+void patch_sites() {
+  const std::map<uint64_t, void*> stubs = {
+      {0x2c006d0, (void*)&s_ray},        {0x2c00900, (void*)&s_sweep},     {0x2beea10, (void*)&s_result},
+      {0x29ba760, (void*)&s_actor_pos},  {0x107dd60, (void*)&s_config},    {0x2bcdee0, (void*)&s_params_init},
+      {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&stub_void},   {0x2bd6bc0, (void*)&stub_void},
+      {0x2bd6b90, (void*)&stub_void},
+  };
+  const uint64_t native[] = {0x2bf1a40, 0x2bf1960, 0x2bf18b0, 0x2bf1880, 0x2bf1920, 0x2bf1b90, 0x2bce250,
+                             0x506fc05, 0x506fc95 /* sinf */, 0x3129880, 0x42a120,  0x424bc0,  0x38a3d0,  0x31297d0,
+                             0x3124020, 0x311dad0, 0x3113c10};
+  const size_t pageBytes = 0x8000;
+  uint8_t* page = (uint8_t*)mmap((void*)(g_exe.base - 0x20000), pageBytes, PROT_READ | PROT_WRITE | PROT_EXEC,
+                                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+  if (page != (uint8_t*)(g_exe.base - 0x20000)) {
+    std::perror("trampoline mmap");
+    std::abort();
+  }
+  size_t used = 0;
+  for (const Site& s : kSites) {
+    bool nat = false;
+    for (uint64_t n : native) nat |= n == s.target;
+    if (nat) continue;
+    auto it = stubs.find(s.target);
+    void* target = it == stubs.end() ? (void*)&s_unknown : it->second;
+    uint8_t* t = page + used;
+    used += 32;
+    // mov rax, target ; jmp rax (the unknown stub also gets the RVA in r11 for the debugger).
+    t[0] = 0x49, t[1] = 0xbb;
+    std::memcpy(t + 2, &s.target, 8);
+    t[10] = 0x48, t[11] = 0xb8;
+    std::memcpy(t + 12, &target, 8);
+    t[20] = 0xff, t[21] = 0xe0;
+    uint8_t* p = (uint8_t*)RVA(s.site);
+    if (s.size != 5 || (p[0] != 0xe8 && p[0] != 0xe9)) {
+      std::fprintf(stderr, "site %llx: unexpected encoding\n", (unsigned long long)s.site);
+      std::abort();
+    }
+    const int32_t rel = int32_t((uint64_t)t - (uint64_t)(p + 5));
+    std::memcpy(p + 1, &rel, 4);
+  }
+}
+
+// ---- Engine objects the probe reads ---------------------------------------------------------------------
+
+struct Fakes {
+  alignas(16) uint8_t cache[0x400]{};
+  alignas(16) uint8_t actor[0x100]{};
+};
+Fakes* g_fakes;
+
+void wire(WallContourProbe& p) {
+  const uint64_t actor = (uint64_t)g_fakes->actor, cache = (uint64_t)g_fakes->cache;
+  std::memcpy(p._component + 0x10, &actor, 8);
+  p.cache = cache;
+}
+
+// ---- Random states --------------------------------------------------------------------------------------
+
+float rfloat(Rng& r, float lo, float hi) {
+  if (r.chance(1)) return NAN;
+  if (r.chance(2)) return 0.0f;
+  return r.uni(lo, hi);
+}
+
+Vec3 rdir(Rng& r) {
+  const float a = r.uni(-3.2f, 3.2f), b = r.chance(50) ? 0.0f : r.uni(-1.5f, 1.5f);
+  return {std::cos(a) * std::cos(b), std::sin(b), std::sin(a) * std::cos(b)};
+}
+
+void random_state(Rng& r, WallContourProbe& p) {
+  uint8_t* b = reinterpret_cast<uint8_t*>(&p);
+  for (size_t i = 0x50; i + 4 <= sizeof p; i += 4) {
+    const float f = r.uni(-4.0f, 4.0f);
+    std::memcpy(b + i, &f, 4);
+  }
+  p.up = r.chance(70) ? Vec3{0.0f, 1.0f, 0.0f} : rdir(r);
+  p.rawNormal = rdir(r);
+  const Vec3 n = rdir(r);
+  p.normal = {n.x, 0.0f, n.z};
+  p.offset = r.chance(60) ? Vec3{} : Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+  for (TapRay* col : {p.tap, p.tap2})
+    for (int i = 0; i < 24; i++) {
+      col[i].handle = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
+      col[i].pending = uint8_t(r.chance(70));
+      col[i].dir = rdir(r);
+    }
+  p.clearRaw = rfloat(r, -1.0f, 4.0f);
+  p.heightBase = r.uni(0.0f, 1.0f);
+  p.height = r.uni(1.0f, 2.0f);
+  p.radius = r.uni(0.2f, 0.6f);
+  p.clearance = rfloat(r, -0.5f, 3.0f);
+}
+
+void random_world(Rng& r, TestWorld& w) {
+  w.pos = {r.uni(-500, 500), r.uni(-5, 200), r.uni(-500, 500)};
+  w.center = {w.pos.x + r.uni(-2, 2), w.pos.y + r.uni(-2, 4), w.pos.z + r.uni(-2, 2)};
+  float c[5] = {r.uni(0.5f, 1.0f), r.uni(1.5f, 2.0f), r.uni(1.0f, 3.0f), r.uni(1.0f, 3.0f), r.uni(-90.0f, 90.0f)};
+  if (r.chance(2)) c[4] = NAN;
+  std::memcpy(w.config + 0xb0, c, sizeof c);
+  w.hitPct = r.chance(20) ? 100 : int(r.next() % 101);
+}
+
+// ---- Comparison -----------------------------------------------------------------------------------------
+
+void compare_state(ts::Checker& k, const WallContourProbe& a, const WallContourProbe& b, const char* what,
+                   uint64_t i) {
+  const uint8_t* pa = reinterpret_cast<const uint8_t*>(&a);
+  const uint8_t* pb = reinterpret_cast<const uint8_t*>(&b);
+  if (std::getenv("WALLPROBE_DEBUG") && std::memcmp(pa + 0x48, pb + 0x48, sizeof a - 0x48)) {
+    static int shown = 0;
+    for (size_t o = 0x48; o < sizeof a && shown < 20; o += 4)
+      if (std::memcmp(pa + o, pb + o, 4)) {
+        uint32_t x, y;
+        std::memcpy(&x, pa + o, 4), std::memcpy(&y, pb + o, 4);
+        std::printf("%s case %llu +0x%zx orig %08x port %08x\n", what, (unsigned long long)i, o, x, y);
+        shown++;
+      }
+  }
+  k.eq_bytes(span_of(pb + 0x48, sizeof b - 0x48), span_of(pa + 0x48, sizeof a - 0x48), what, i);
+}
+
+void compare_ops(ts::Checker& k, const std::vector<Op>& a, const std::vector<Op>& b, const char* what, uint64_t i) {
+  k.eq_u32(uint32_t(b.size()), uint32_t(a.size()), what, i);
+  for (size_t j = 0; j < a.size() && j < b.size(); j++) {
+    const Op &x = a[j], &y = b[j];
+    k.eq_u32(uint32_t(y.kind) << 24 | y.preset << 16 | y.arg << 8 | y.flags14,
+             uint32_t(x.kind) << 24 | x.preset << 16 | x.arg << 8 | x.flags14, what, i);
+    k.eq_u32(uint32_t(y.mask) << 16 | y.maxHits, uint32_t(x.mask) << 16 | x.maxHits, what, i);
+    k.eq_u32(y.handle, x.handle, what, i);
+    k.eq_bytes(span_of(y.v, sizeof y.v), span_of(x.v, sizeof x.v), what, i);
+    static int shown = 0;
+    if (std::getenv("WALLPROBE_DEBUG") && shown < 6 && std::memcmp(x.v, y.v, sizeof x.v)) {
+      shown++;
+      std::printf("%s case %llu op %zu: orig", what, (unsigned long long)i, j);
+      for (float f : x.v) std::printf(" %a", f);
+      std::printf("\n   port");
+      for (float f : y.v) std::printf(" %a", f);
+      std::printf("\n");
+    }
+  }
+}
+
+struct Stats {
+  uint64_t cases = 0, rays = 0, sweeps = 0, hits = 0, multi = 0;
+};
+
+using Fn = MSABI void (*)(void*);
+
+struct Runner {
+  std::unique_ptr<WallContourProbe> a = std::make_unique<WallContourProbe>(),
+                                    b = std::make_unique<WallContourProbe>();
+  TestWorld wa, wb;
+  Stats st;
+
+  // Runs the original at `rva` on a copy of `in` and `port` on another, with identical worlds.
+  template <class F>
+  void run(ts::Checker& k, const WallContourProbe& in, const TestWorld& w, uint32_t seed, uint64_t rva, F port,
+           const char* what, uint64_t i) {
+    *a = in, *b = in;
+    wire(*a), wire(*b);
+    for (TestWorld* x : {&wa, &wb}) {
+      x->pos = w.pos, x->center = w.center, x->hitPct = w.hitPct;
+      std::memcpy(x->config, w.config, sizeof x->config);
+      x->reset(seed);
+      x->hits = x->multi = 0;
+    }
+    g_world = &wa;
+    ((Fn)RVA(rva))(a.get());
+    port(*b, wb);
+    if (std::getenv("WALLPROBE_DEBUG") && std::memcmp(&a->tapBase, &b->tapBase, 12)) {
+      float c[5];
+      std::memcpy(c, w.config + 0xb0, sizeof c);
+      std::printf("case %llu up.y %a clearRaw %a heightBase %a config %a %a %a %a %a sin %a\n",
+                  (unsigned long long)i, in.up.y, in.clearRaw, in.heightBase, c[0], c[1], c[2], c[3], c[4],
+                  crt_sinf(c[4] * 0.0174532924f));
+    }
+    compare_state(k, *a, *b, what, i);
+    compare_ops(k, wa.ops, wb.ops, what, i);
+    st.cases++;
+    for (const Op& o : wa.ops) (o.kind == 'r' ? st.rays : st.sweeps)++;
+    st.hits += wa.hits, st.multi += wa.multi;
+  }
+};
+
+int test_random(Runner& run) {
+  ts::Checker k{"random"};
+  Rng r(91);
+  auto p = std::make_unique<WallContourProbe>();
+  TestWorld w;
+  for (uint64_t i = 0; i < 20000; i++) {
+    random_state(r, *p);
+    random_world(r, w);
+    run.run(k, *p, w, uint32_t(r.next()), 0xf53160, [](WallContourProbe& q, World& x) { issue_taps(q, x); },
+            "issue taps 0xf53160", i);
+    run.run(k, *p, w, uint32_t(r.next()), 0xf55ae0, [](WallContourProbe& q, World& x) { collect_taps(q, x); },
+            "collect taps 0xf55ae0", i);
+    run.run(k, *p, w, uint32_t(r.next()), 0xf535b0, [](WallContourProbe& q, World&) { reset(q); },
+            "reset 0xf535b0", i);
+  }
+  std::printf("random: %llu cases, %llu rays, %llu sweeps, %llu results with hits (%llu with several)\n",
+              (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
+              (unsigned long long)run.st.hits, (unsigned long long)run.st.multi);
+  return k.report();
+}
+
+}  // namespace
+
+int main(int, char**) {
+  load_images();
+  patch_sites();
+  thread_setup();
+  Fakes fakes;
+  g_fakes = &fakes;
+  Runner run;
+  return test_random(run);
+}

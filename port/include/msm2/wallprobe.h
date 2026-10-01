@@ -1,0 +1,172 @@
+// WallContourProbe (hero component at HeroPointerCache +0x290, 0x1ca8 bytes): while a wall state is active
+// (HeroMacroState bit 0x4) it casts rows of rays, sweeps and a swept capsule against the wall in front of the
+// hero and keeps the wall point and normal, per-height contour records, the clearance in front of the hero and
+// the reach up the wall. The wall run (Motion 0x1428000, port/wallrun) reads it. docs/re/wall-probe.md.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::wallprobe {
+
+constexpr uint32_t kNoProbe = 0xffff;
+
+#pragma pack(push, 1)
+// Collision hit as the engine stores it (0x40 bytes); results are a HitList over these.
+struct Hit {
+  float t;          // +0x00 fraction along the test; 0x2bf1b90 moves the smallest to slot 0
+  uint32_t flags;   // +0x04 surface flags (0x2bf1880); bit 0x80: wall-runnable
+  uint32_t entity;  // +0x08 entity handle (low 24 bits index, byte 3 generation; 0x2bf17e0)
+  Vec3 normal;      // +0x0c (0x2bf1960)
+  Vec3 pos;         // +0x18 (0x2bf1a40)
+  uint8_t _24[0x16];
+  int16_t part;     // +0x3a (0x2bf1920)
+  uint8_t _3c[4];
+};
+static_assert(sizeof(Hit) == 0x40 && offsetof(Hit, pos) == 0x18 && offsetof(Hit, part) == 0x3a);
+
+// Result of one finished test (Coll_GetResult 0x2beea10 returns it only with at least one hit).
+struct HitList {
+  Hit* hits;
+  uint16_t _8;
+  uint16_t count;   // +0x0a (0x2bf18b0)
+};
+
+// One ray of a tap column: issued by the probe, collected into a TapHit.
+struct TapRay {
+  uint32_t handle;  // +0x00
+  Vec3 start;       // +0x04
+  Vec3 dir;         // +0x10 -wallNormal
+  uint8_t pending;  // +0x1c
+  uint8_t _1d[3];
+};
+static_assert(sizeof(TapRay) == 0x20);
+
+struct TapHit {
+  Vec3 start;       // +0x00 issued start
+  Vec3 pos;         // +0x0c hit position
+  Vec3 normal;      // +0x18
+  int32_t part;     // +0x24
+  uint32_t flags;   // +0x28 (column 0: | 0x80 when a further hit within 0.5 m has it)
+  float up;         // +0x2c (pos - hero) . up
+  float dist;       // +0x30 (hero - pos) . ray dir (column 1: the x term is subtracted)
+  uint8_t hit;      // +0x34
+  uint8_t _35[3];
+};
+static_assert(sizeof(TapHit) == 0x38);
+
+struct WallContourProbe {
+  uint8_t _component[0x48];  // +0x00 component header (+0x10 actor, +0x18 time scale, +0x25 flags)
+  uint64_t cache;            // +0x48 HeroPointerCache
+  Vec3 up;                   // +0x50 wall up
+  Vec3 rawNormal;            // +0x5c wall normal as the wall state gives it
+  Vec3 normal;               // +0x68 flat wall normal (out of the wall)
+  Vec3 offset;               // +0x74 subtracted from the actor position
+  uint32_t x80;              // +0x80
+  uint32_t x84;              // +0x84
+  uint8_t x88;               // +0x88
+  uint8_t active;            // +0x89 a wall state is active this frame
+  uint8_t _8a[2];
+  TapRay tap[24];            // +0x8c column along up, 0.33 m spacing
+  TapHit tapHit[24];         // +0x38c
+  Vec3 tapBase;              // +0x8cc
+  TapRay tap2[24];           // +0x8d8 column straight up, 1.25 m spacing
+  TapHit tap2Hit[24];        // +0xbd8
+  Vec3 tap2Base;             // +0x1118
+  uint32_t capHandle;        // +0x1124 swept capsule up the wall
+  Vec3 capStart;             // +0x1128
+  Vec3 capDir;               // +0x1134
+  uint8_t capPending;        // +0x1140
+  uint8_t _1141[3];
+  Vec3 capPoint;             // +0x1144 hit projected onto the sweep line
+  Vec3 capNormal;            // +0x1150
+  int32_t capPart;           // +0x115c
+  float capDist;             // +0x1160
+  uint8_t capHit;            // +0x1164
+  uint8_t capFlag7;          // +0x1165 hit flags bit 7
+  uint8_t capFlag9;          // +0x1166 hit flags bit 9
+  uint8_t _1167;
+  uint32_t wallHandle[10];   // +0x1168 sweeps 0-2, rays 3-9
+  Vec3 wallStart;            // +0x1190
+  Vec3 wallDir;              // +0x119c -normal
+  uint8_t wallPending;       // +0x11a8
+  uint8_t _11a9[3];
+  uint32_t wallEntity;       // +0x11ac
+  Vec3 point;                // +0x11b0 wall point
+  Vec3 point2;               // +0x11bc
+  Vec3 sidePoint[2];         // +0x11c8
+  Vec3 wallNormal;           // +0x11e0
+  int32_t wallPart;          // +0x11ec
+  uint32_t wallFlags[3];     // +0x11f0
+  uint8_t valid;             // +0x11fc
+  uint8_t valid1;            // +0x11fd
+  uint8_t valid2;            // +0x11fe
+  uint8_t _11ff;
+  uint32_t upHandle;         // +0x1200 sweep up from the clearance point
+  Vec3 upStart;              // +0x1204
+  Vec3 upDir;                // +0x1210
+  uint8_t upPending;         // +0x121c
+  uint8_t _121d[3];
+  Vec3 upPoint;              // +0x1220
+  Vec3 upNormal;             // +0x122c
+  int32_t upPart;            // +0x1238
+  float upDist;              // +0x123c
+  uint8_t upHit;             // +0x1240
+  uint8_t _1241[3];
+  uint8_t fanA[0x394];       // +0x1244
+  uint8_t fanAPending;       // +0x15d8
+  uint8_t _15d9[3];
+  uint8_t fanB[0x394];       // +0x15dc
+  uint8_t fanBPending;       // +0x1970
+  uint8_t _1971[3];
+  uint8_t range[0xa4];       // +0x1974
+  uint8_t contour[3][0xc8];  // +0x1a18 (f4fd90 checks +0x1c6c, the last byte group of the third)
+  uint32_t clearHandle[5];   // +0x1c70
+  float clearance;           // +0x1c84
+  float clearTarget;         // +0x1c88
+  float clearRaw;            // +0x1c8c
+  float height;              // +0x1c90 hero config +0xb4
+  float heightBase;          // +0x1c94 hero config +0xb0
+  float radius;              // +0x1c98 MoverStandard +0x78
+  float clearTimer;          // +0x1c9c
+  float wallTime;            // +0x1ca0
+  uint8_t wallTimeOn;        // +0x1ca4
+  uint8_t clearPending;      // +0x1ca5
+  uint8_t clearFirst;        // +0x1ca6
+  uint8_t _1ca7;
+};
+#pragma pack(pop)
+static_assert(offsetof(WallContourProbe, tapHit) == 0x38c && offsetof(WallContourProbe, tap2) == 0x8d8);
+static_assert(offsetof(WallContourProbe, capHandle) == 0x1124 && offsetof(WallContourProbe, wallHandle) == 0x1168);
+static_assert(offsetof(WallContourProbe, point) == 0x11b0 && offsetof(WallContourProbe, valid) == 0x11fc);
+static_assert(offsetof(WallContourProbe, fanA) == 0x1244 && offsetof(WallContourProbe, fanB) == 0x15dc);
+static_assert(offsetof(WallContourProbe, range) == 0x1974 && offsetof(WallContourProbe, contour) == 0x1a18);
+static_assert(offsetof(WallContourProbe, clearance) == 0x1c84 && sizeof(WallContourProbe) == 0x1ca8);
+
+// Collision filter of a request. MSM2 builds it with 0x2bcdee0(params, preset), ORs `addMask` into the preset's
+// mask (+6; 0xffff counts as 0), sets the hit limit with 0x2bce250 (+4, default 1) and always excludes the hero.
+struct Filter {
+  uint8_t preset;
+  uint16_t addMask;
+  uint16_t maxHits;
+};
+
+struct World {
+  virtual Vec3 actorPosition() = 0;                 // Driver_ActorPosition 0x29ba760
+  // Hero config [[[cache+0x80]+0x48]+0x6c0]: +0xb0 heightBase, +0xb4 height, +0xb8/+0xbc reach (+0xbc when sin(+0xc0 degrees) > up.y).
+  virtual const uint8_t* heroConfig() = 0;
+  virtual uint32_t ray(const Vec3& from, const Vec3& to, const Filter& f, uint8_t arg) = 0;    // 0x2c006d0
+  virtual uint32_t sweep(const Vec3& from, const Vec3& to, float radius, const Filter& f) = 0;  // 0x2c00900
+  // Coll_GetResult 0x2beea10: sets h to kNoProbe; the hits, or null when the test is unfinished or hit nothing.
+  virtual HitList* result(uint32_t& h) = 0;
+  virtual ~World() = default;
+};
+
+void activate(WallContourProbe& p);           // vtable slot 0 0xf4f3f0 (after the cache link)
+void reset(WallContourProbe& p);              // 0xf535b0
+void issue_taps(WallContourProbe& p, World& w);    // 0xf53160 IssueProbeTapTest
+void collect_taps(WallContourProbe& p, World& w);  // 0xf55ae0
+void sort_hits(HitList& r);                   // 0x2bf1b90
+
+}  // namespace msm2::wallprobe
