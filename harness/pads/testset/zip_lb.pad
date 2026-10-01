@@ -1,0 +1,22 @@
+# Miles (save midtown): which pad button is kAbilityMode 0x20198eae, the action that blocks the web zip
+# (TM_TransitionWebZip input gate, hook zip_tm_down). Jump, hold LB in the air, zip, swing, hold LB again,
+# then LB + A once (the zip should not start). Not a test-set session.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 12000 32767 0 0
+10 - 0 0 12000 32767 0 0
+20 LB 0 0 12000 32767 0 0
+10 - 0 0 12000 32767 0 0
+8 A 0 0 12000 32767 0 0
+32 - 0 0 12000 32767 0 0
+90 - 0 255 12000 32767 0 0
+8 A 0 255 12000 32767 0 0
+10 - 0 0 12000 32767 0 0
+20 LB 0 0 12000 32767 0 0
+8 A+LB 0 0 12000 32767 0 0
+4 LB 0 0 12000 32767 0 0
+40 - 0 0 12000 32767 0 0
+8 A 0 0 12000 32767 0 0
+60 - 0 0 12000 32767 0 0
