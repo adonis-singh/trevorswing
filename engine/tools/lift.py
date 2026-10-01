@@ -108,6 +108,8 @@ def jump_table(im, seen, jmp):
     mov = before(add)
     lea = before(mov)
     ja = before(lea)
+    while ja.mnemonic == "mov" and all(o.type == x86.X86_OP_REG for o in ja.operands):  # register moves keep flags
+        ja = before(ja)
     cmp = before(ja)
     r = jmp.operands[0].reg
     if not (add.mnemonic == "add" and mov.mnemonic == "movsxd" and lea.mnemonic == "lea"):
@@ -479,7 +481,9 @@ class Lifter:
                 "pcmpeqw": "_mm_cmpeq_epi16", "pcmpgtw": "_mm_cmpgt_epi16", "pmulld": "_mm_mullo_epi32",
                 "pminsd": "_mm_min_epi32", "pmaxsd": "_mm_max_epi32", "pminud": "_mm_min_epu32",
                 "pmaxud": "_mm_max_epu32", "pminsw": "_mm_min_epi16", "pmaxsw": "_mm_max_epi16",
-                "pminuw": "_mm_min_epu16", "pmaxuw": "_mm_max_epu16"}
+                "pminuw": "_mm_min_epu16", "pmaxuw": "_mm_max_epu16", "pcmpeqq": "_mm_cmpeq_epi64",
+                "packssdw": "_mm_packs_epi32", "packsswb": "_mm_packs_epi16", "packuswb": "_mm_packus_epi16",
+                "packusdw": "_mm_packus_epi32"}
         if m in pint:
             d, s_ = ops
             fn = pint[m]
@@ -618,6 +622,17 @@ class Lifter:
             a, b = ops
             E(f"{{ float a = lane0({self.xreg(a)}), b = lane0({self.xsrc32(i, b)}); bool un = a != a || b != b;"
               f" zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }}")
+            return
+        if m == "ucomisd" or m == "comisd":
+            a, b = ops
+            bv = (f"_mm_cvtsd_f64(_mm_castps_pd({self.xreg(b)}))" if b.type == x86.X86_OP_REG
+                  else f"rd<double>({self.addr(i, b)})")
+            E(f"{{ double a = _mm_cvtsd_f64(_mm_castps_pd({self.xreg(a)})), b = {bv}; bool un = a != a || b != b;"
+              f" zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }}")
+            return
+        if m == "cvtss2sd":
+            d, s = ops
+            E(f"{self.xreg(d)} = _mm_castpd_ps(_mm_cvtss_sd(_mm_castps_pd({self.xreg(d)}), {self.xsrc32(i, s)}));")
             return
         if m in ("cvttss2si", "cvtss2si"):
             d, s = ops

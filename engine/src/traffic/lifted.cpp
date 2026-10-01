@@ -1,7 +1,7 @@
 // GTA traffic AI functions translated instruction by instruction (lifted/*.inc, regenerate with
 // engine/tools/traffic/lift.sh). They run on GTA-layout objects (CVehicle images, the task tree, CPathFind) and
 // dispatch virtual calls on the GTA function in the slot (liftCode); the statements in the translations call the
-// functions below for the route search port, allocation, the navmesh host and CRT imports.
+// functions below for allocation, the host functions (navmesh, camera, viewport) and CRT imports.
 #include <immintrin.h>
 
 #include <cstddef>
@@ -19,9 +19,11 @@ namespace tse::traffic {
 #include "../core/lifted/runtime.h"
 
 alignas(16) uint8_t gd4426e10[kPathFindImageSize], gd43e18e0[0x80 * 0x890], gd43dfe90[0x10], gd43e10b0[0x10],
-    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x300], gd47b4130[0x80], gd44c14e0[0x80], gd29cb210[0x10], gd2e1db70[0x10],
-    gd3e31ac0[0x10], gd4a18170[0xc0], gd44357c0[0x1b90], gd44c1fc0[0x10], gd47a0690[0x10], gd471d3d0[0x10],
-    gd47ac740[0x10];
+    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x300], gd47b4130[0x80], gd44c14e0[0xc0], gd29cb210[0x10], gd2e1db70[0x10],
+    gd3e31ac0[0x10], gd4a18170[0xc0], gd44357c0[0x1ba0], gd44c1fc0[0x10], gd47a0690[0x10], gd471d3d0[0x10],
+    gd47ac740[0x10], gd435f760[0x10], gd512292c[0x10], gd29250c0[0x10], gd42f3950[0x10],
+    gd42e40a0[0x10], gd43de120[0x10], gd435f240[0x10], gd4449d10[0x70], gd47125b0[0x2e0], gd4437470[0x10],
+    gd47169e0[0x20], gd472daa0[0x10], gd28d2d60[0x10], gd434a950[0x10], gd43ddb00[0x10], gd43ddf10[0x10];
 const paths::PathFind* gPathFind = nullptr;
 paths::RouteWorld gRouteWorld;
 ProbeStartFn gProbeStart = nullptr;
@@ -30,6 +32,8 @@ ProbeCancelFn gProbeCancel = nullptr;
 NavmeshLoadedFn gNavmeshLoaded = nullptr;
 AllocFn gAlloc = nullptr;
 DeleteTaskFn gDeleteTask = nullptr;
+CameraFrameFn gCameraFrame = nullptr;
+SphereVisibleFn gSphereVisible = nullptr;
 
 // Windows TEB for gs operands: +0x58 TLS array, every slot the same zeroed block (thread static-init epoch 0)
 alignas(16) uint8_t gTeb[0x60], gTlsBlock[0x1000];
@@ -39,6 +43,11 @@ constexpr uint64_t kGtaBase = 0x140000000;
 
 uint64_t liftCode(uint64_t p) { return p - kGtaBase; }
 const uint64_t* gtaVtable(uint64_t rva) { return reinterpret_cast<const uint64_t*>(kGtaBase + rva); }
+uint64_t G(uint64_t rva) { return kGtaBase + rva; }
+uint64_t crtRand() {
+    *gRouteWorld.crtRand = *gRouteWorld.crtRand * 214013u + 2531011u;
+    return *gRouteWorld.crtRand >> 16 & 0x7fff;
+}
 void liftBadTarget(uint64_t site, uint64_t target) {
     std::fprintf(stderr, "traffic: call at %#llx reached unlifted %#llx\n", (unsigned long long)site,
                  (unsigned long long)target);
@@ -51,20 +60,6 @@ float crtSinf(float x) { return msm2::crt_sinf(x); }
 float crtAtan2f(float y, float x) { return msm2::crt_atan2f(y, x); }
 
 namespace {
-
-paths::RouteSearch& search(uint64_t h) { return *reinterpret_cast<paths::RouteSearch*>(h); }
-const float* f4(uint64_t p) { return reinterpret_cast<const float*>(p); }
-void routeConstruct(uint64_t h) { paths::RouteSearchConstruct(search(h)); }
-void routeStart(uint64_t h, uint64_t start, uint64_t target, uint64_t dir, uint64_t vel, uint32_t flags,
-                uint64_t preferred) {
-    paths::RouteSearchStart(search(h), f4(start), f4(target), f4(dir), f4(vel), flags,
-                            reinterpret_cast<const paths::NodeList*>(preferred));
-}
-uint64_t routeRun(uint64_t h) {
-    std::memcpy(&gRouteWorld.timeMs, gd2e97260 + 8, 4);
-    return paths::RouteSearchRun(*gPathFind, *reinterpret_cast<paths::RecentJunctions*>(gd4426e10 + 0x4be8), search(h),
-                                 gRouteWorld);
-}
 
 uint64_t allocAligned(uint64_t size) {
     void* p = std::aligned_alloc(16, (size + 15) & ~uint64_t(15));
@@ -84,6 +79,7 @@ void followRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, uint
 #include "lifted/f87830.inc"
 #include "lifted/f87c30.inc"
 #include "lifted/f87fb0.inc"
+#include "lifted/f881d0.inc"
 
 }  // namespace
 
@@ -94,6 +90,11 @@ void InitGlobals(const paths::PathFind& pf) {
     uint32_t none = paths::kNoNode;
     std::memcpy(gd4426e10 + 0x4f64, &none, 4);
     new (gd4426e10 + 0x4be8) paths::RecentJunctions();
+    std::memset(gd4426e10 + 0x5bb0, 0xff, 5000 * 4);
+    uint32_t cos4 = 0x3f7f605c;
+    std::memcpy(gd4426e10 + 0xa9d0, &cos4, 4);
+    gd28d2d60[8] = 1;  // value in the runtime dump
+    std::memset(gd43ddb00, 0xff, 4);
     std::memset(gd43e18e0, 0, sizeof gd43e18e0);
     std::memset(gd43dfe90, 0, sizeof gd43dfe90);
     gd43e10b0[0] = pf.lanes4m;
@@ -109,6 +110,14 @@ void InitGlobals(const paths::PathFind& pf) {
     uint32_t stride = 0x40, taskDefault = 0x0540bb62;  // values in the runtime dump
     std::memcpy(gd2e1db70, &stride, 4);
     std::memcpy(gd44c1fc0, &taskDefault, 4);
+    uint32_t c1000 = 1000;  // value in the runtime dump
+    std::memcpy(gd29250c0 + 4, &c1000, 4);
+    const float boundsMin[4] = {-16000, -16000, -1700, -16000}, boundsMax[4] = {16000, 16000, 2700, 16000};
+    std::memcpy(gd4449d10, boundsMin, 16), std::memcpy(gd4449d10 + 0x40, boundsMin, 16);
+    std::memcpy(gd4449d10 + 0x20, boundsMax, 16), std::memcpy(gd4449d10 + 0x50, boundsMax, 16);
+    const float wander[3] = {1783.0f, 3773.0f, 32.0f};
+    std::memcpy(gd47b4130 + 0x20, wander, 4), std::memcpy(gd47b4130 + 0x30, wander + 1, 4);
+    std::memcpy(gd47b4130 + 0x38, wander + 2, 4);
     float fifth[4] = {0.2f, 0.2f, 0.2f, 0.2f};
     std::memcpy(gd47b4130 + 0x50, fifth, 16);
     for (uint8_t*& slot : gTlsArray) slot = gTlsBlock;
@@ -132,5 +141,11 @@ uint32_t CruiseState0Update(uint64_t task) {
 namespace tse::traffic {
 uint32_t CruiseState2Enter(uint64_t task) {
     return uint32_t(ff87fb0::liftedCruiseState2Enter(reinterpret_cast<const void*>(task)));
+}
+}  // namespace tse::traffic
+
+namespace tse::traffic {
+uint32_t CruiseState2Update(uint64_t task) {
+    return uint32_t(ff881d0::liftedCruiseState2Update(reinterpret_cast<const void*>(task)));
 }
 }  // namespace tse::traffic

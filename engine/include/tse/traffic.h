@@ -96,12 +96,17 @@ void HumaniseControls(Vehicle& v, Controls& c, bool humanise, bool slow, float d
 // allocator key 0x47b4138, static vec 0.2 0x47b4180 (guard 0x47b4190), vehicle timeslice table 0x44c14e0,
 // network flag 0x29cb211, prefetch stride 0x2e1db70, replay state 0x3e31acc / 0x4a18178 / 0x4a18220, script road
 // speed zones 0x44357c0 (count 0x4437340), task defaults 0x44c1fc0 / 0x47a0694, ped personality table pointer
-// 0x471d3d8 (0xb8 per personality, set by the program), task pool pointer 0x47ac748.
-constexpr size_t kPathFindImageSize = 0x5000;
+// 0x471d3d8 (0xb8 per personality, set by the program), task pool pointer 0x47ac748, entity position table
+// [0x435f760] and vehicle pool holder [0x435f240] (set by the program), multithreading flag 0x44c159c, constant
+// 0x29250c4, follow-route look-ahead tunable 0x42f3954, 0x42e40a0, count 0x43de12c, statics of 0xf881d0 (world
+// bounds, 0x4449d10..0x4449d7f) and 0x1627630 (0x47b4194), weather 0x47125b4 / 0x4712880.
+constexpr size_t kPathFindImageSize = 0xa9e0;  // CPathFind, the path search buckets 0x442c9c0, static 0x44317e0
 extern uint8_t gd4426e10[kPathFindImageSize], gd43e18e0[0x80 * 0x890], gd43dfe90[0x10], gd43e10b0[0x10],
-    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x300], gd47b4130[0x80], gd44c14e0[0x80], gd29cb210[0x10], gd2e1db70[0x10],
-    gd3e31ac0[0x10], gd4a18170[0xc0], gd44357c0[0x1b90], gd44c1fc0[0x10], gd47a0690[0x10], gd471d3d0[0x10],
-    gd47ac740[0x10];
+    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x300], gd47b4130[0x80], gd44c14e0[0xc0], gd29cb210[0x10], gd2e1db70[0x10],
+    gd3e31ac0[0x10], gd4a18170[0xc0], gd44357c0[0x1ba0], gd44c1fc0[0x10], gd47a0690[0x10], gd471d3d0[0x10],
+    gd47ac740[0x10], gd435f760[0x10], gd512292c[0x10], gd29250c0[0x10], gd42f3950[0x10],
+    gd42e40a0[0x10], gd43de120[0x10], gd435f240[0x10], gd4449d10[0x70], gd47125b0[0x2e0], gd4437470[0x10],
+    gd47169e0[0x20], gd472daa0[0x10], gd28d2d60[0x10], gd434a950[0x10], gd43ddb00[0x10], gd43ddf10[0x10];
 // The path graph and the route search's world (RouteWorld.timeMs is taken from the game timer before every run).
 extern const paths::PathFind* gPathFind;
 extern paths::RouteWorld gRouteWorld;
@@ -127,6 +132,13 @@ using DeleteTaskFn = void (*)(uint64_t task);
 extern AllocFn gAlloc;
 extern DeleteTaskFn gDeleteTask;
 
+// Camera frame 0xd6ba20(frame, 0) and the viewport sphere test 0x160e10(pos, radius) of the route search wander.
+// Set by the program.
+using CameraFrameFn = void (*)(uint64_t frame, uint64_t mode);
+using SphereVisibleFn = uint64_t (*)(uint64_t pos, float radius);
+extern CameraFrameFn gCameraFrame;
+extern SphereVisibleFn gSphereVisible;
+
 // Sets the globals above for a world without junctions or road records.
 void InitGlobals(const paths::PathFind& pf);
 
@@ -142,5 +154,8 @@ uint32_t CruiseState0Update(uint64_t task);
 // State 2 (follow route) OnEnter 0xf87fb0: target speed 0xf8b570 into +0x5b8, creates the goto-with-avoidance
 // subtask (0x1cc, vtable 0x264ae10) through gAlloc and sets it with SetSubTask.
 uint32_t CruiseState2Enter(uint64_t task);
+// State 2 OnUpdate 0xf881d0: follow-route progress, lane change, target speed, obstruction checks; the convertible
+// roof (0xeb7e40 / 0xeb7f10) and a driver running task 0x35 are traps.
+uint32_t CruiseState2Update(uint64_t task);
 
 }  // namespace tse::traffic
