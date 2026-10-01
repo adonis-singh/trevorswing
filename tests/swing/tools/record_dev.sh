@@ -35,7 +35,12 @@ cleanup() {
 trap cleanup EXIT
 while [ $# -ge 4 ]; do
   rm -rf "data/recordings/dev/$1"
-  python3 harness/msm2.py record "dev/$1" --save "$2" --pad "$3" --hero "$4" "${SPECS[@]}" || true
+  if ! python3 harness/msm2.py record "dev/$1" --save "$2" --pad "$3" --hero "$4" "${SPECS[@]}"; then
+    mkdir -p "data/recordings/dev/$1"
+    cp data/hook/hook.log "data/recordings/dev/$1/hook.log" || true
+    python3 -c 'import sys; sys.path.insert(0, "harness"); import msm2, shutil; shutil.copy(msm2.GAME_LOG, sys.argv[1])' \
+      "data/recordings/dev/$1/game.log" || true
+  fi
   stop_own
   shift 4
 done
