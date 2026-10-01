@@ -302,6 +302,16 @@ hook ctb_s_000 3334000
 hook mv_cfgswap 3346f60
   pre  regs
   pre  ret rsp 8
+# Mover stick config choice 0x1062c30 at the end of the main branch: rbp the choice, r15 the mover, rsi cm, rbx
+# [[cm+0x78]+0x128], refs the SharedHeroConfig stick config refs +0x280.. (0x20 each).
+hook mv_sel 1062dc8
+  pre  regs
+  pre  f128 rbx+0x68 4
+  pre  mode rsi+0x788 4
+  pre  f1303 rsi+0x1303 1
+  pre  f3a0 rsi+0x3a0 1
+  pre  cur r15+0x50 8
+  pre  refs [r14+0x48]+0x280 0x120
 # 0x1062ef0 after the getters: al wingsuit flag, cl swing state, esi mode, rbx / r12 / r13 / r14 / r15 the comp /
 # airborne / mode 2 / wingsuit / swing assets, gnd the ground asset (0x107d9e0), comp [[cm+0x78]+0x120]+0x68, refs
 # the asset references +0x140..+0x260 of [[cm+0x78]+0x80]+0x48.

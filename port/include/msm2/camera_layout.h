@@ -392,7 +392,7 @@ struct FollowCameraMover {  // 0x3d8 bytes
   float fov_add;  // +0x3c4 added to the camera FOV each vf 0x68 (0x9999c0)
   float mod_time;  // +0x3c8 max FollowModifier vf 0x60 (+0x168) of the last active frame: fade-out time
   float mod_fade;  // +0x3cc 1 while a modifier is active, then MoveTowards 0 at 1/mod_time; mod_w = mod_fade^1.25
-  uint8_t pad_3d0[0x1];
+  uint8_t reset_done;  // +0x3d0 set by the reset 0x99a5c0; while clear, 0x99a5c0(mv, 1) runs the mover reset vf 0xf0 0x999f60
   uint8_t up_custom;  // +0x3d1 0x99ab50 runs when set or when up_default is clear
   uint8_t up_default;  // +0x3d2 set once the camera object up is (0, 1, 0) within 0.001
   uint8_t pad_3d3[0x1];
@@ -463,6 +463,7 @@ static_assert(offsetof(FollowCameraMover, dist_max) == 0x3c0);
 static_assert(offsetof(FollowCameraMover, fov_add) == 0x3c4);
 static_assert(offsetof(FollowCameraMover, mod_time) == 0x3c8);
 static_assert(offsetof(FollowCameraMover, mod_fade) == 0x3cc);
+static_assert(offsetof(FollowCameraMover, reset_done) == 0x3d0);
 static_assert(offsetof(FollowCameraMover, up_custom) == 0x3d1);
 static_assert(offsetof(FollowCameraMover, up_default) == 0x3d2);
 static_assert(offsetof(FollowCameraMover, fov_comp) == 0x3d4);

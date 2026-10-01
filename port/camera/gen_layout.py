@@ -223,6 +223,7 @@ FOLLOWMOVER = (0x3d8, [
     (0x3c4, "f32", "fov_add", "added to the camera FOV each vf 0x68 (0x9999c0)"),
     (0x3c8, "f32", "mod_time", "max FollowModifier vf 0x60 (+0x168) of the last active frame: fade-out time"),
     (0x3cc, "f32", "mod_fade", "1 while a modifier is active, then MoveTowards 0 at 1/mod_time; mod_w = mod_fade^1.25"),
+    (0x3d0, "u8", "reset_done", "set by the reset 0x99a5c0; while clear, 0x99a5c0(mv, 1) runs the mover reset vf 0xf0 0x999f60"),
     (0x3d1, "u8", "up_custom", "0x99ab50 runs when set or when up_default is clear"),
     (0x3d2, "u8", "up_default", "set once the camera object up is (0, 1, 0) within 0.001"),
     (0x3d4, "u32", "fov_comp", "handle of a component adding +0xe0 to the FOV (0x9d3df0) and adjusting the snapped matrix (0x9d3e00)"),
