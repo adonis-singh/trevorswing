@@ -1,0 +1,72 @@
+// HeroTraversalTracker timers 0xf35280.
+#include <cstring>
+
+#include "msm2/math.h"
+#include "msm2/tracker_timers.h"
+
+namespace msm2::tracker {
+
+namespace {
+
+float G(const uint8_t* p, uint32_t off) {
+  float v;
+  std::memcpy(&v, p + off, 4);
+  return v;
+}
+void S(uint8_t* p, uint32_t off, float v) { std::memcpy(p + off, &v, 4); }
+
+bool Expires(float t, float dt) { return !(t > dt) && dt >= 0.0f; }
+
+// A lock timer: when it expires it becomes -1 and releases its lock if the flag is set.
+void LockTimer(uint8_t* trk, TimersHost& h, uint32_t off, uint32_t flagOff, uint8_t bit, uint32_t index, float dt) {
+  const float t = G(trk, off);
+  if (!(t > 0.0f)) return;
+  if (!Expires(t, dt)) return S(trk, off, t - dt);
+  if (trk[flagOff] & bit) {
+    h.LockRelease(index);
+    trk[flagOff] &= uint8_t(~bit);
+  }
+  S(trk, off, -1.0f);
+}
+
+}  // namespace
+
+void Timers(uint8_t* trk, TimersHost& h, bool cacheA0, float dt) {
+  if (!cacheA0) return;
+  for (uint32_t off = 0x340; off < 0x370; off += 4) S(trk, off, fmax_sse(G(trk, off) - dt, 0.0f));
+  if (!h.Bit802_5() && G(trk, 0x3cc) > 0.0f) trk[0x770] |= 1;
+  const uint8_t f = trk[0x770];
+  const float end = (f & 1) ? G(trk, 0x3c8) : G(trk, 0x3cc);
+  const float blend = dt + G(trk, 0x3bc);
+  S(trk, 0x3bc, blend);
+  S(trk, 0x3cc, end);
+  S(trk, 0x3c0, (f & 8) ? 0.0f : dt + G(trk, 0x3c0));
+  if (end > 0.0f && blend >= end) {
+    if (trk[0x76e] & 0x40) {
+      h.LockRelease(0x1f);
+      trk[0x76e] &= 0xbf;
+    }
+    S(trk, 0x3cc, -1.0f);
+  }
+  LockTimer(trk, h, 0x3d0, 0x76e, 0x80, 0x1c, dt);
+  LockTimer(trk, h, 0x3d4, 0x76f, 4, 0xe, dt);
+  LockTimer(trk, h, 0x3d8, 0x76f, 8, 0x2b, dt);
+  LockTimer(trk, h, 0x3dc, 0x76f, 2, 0x3e, dt);
+  const float e4 = G(trk, 0x3e4);
+  if (e4 > 0.0f) S(trk, 0x3e4, Expires(e4, dt) ? -1.0f : e4 - dt);
+  const float e0 = G(trk, 0x3e0);
+  if (e0 > 0.0f) {
+    if (Expires(e0, dt)) {
+      if (trk[0x76f] & 1) {
+        h.LockRelease(0x16);
+        trk[0x76f] &= 0xfe;
+      }
+      S(trk, 0x3e0, -1.0f);
+      S(trk, 0x3e4, -1.0f);
+    } else {
+      S(trk, 0x3e0, e0 - dt);
+    }
+  }
+}
+
+}  // namespace msm2::tracker
