@@ -403,8 +403,8 @@ void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGrap
     else
       e.ApplyHold(Align(hero, PlantedTarget(p), BasisFromDir(TargetDirXZ(p, hero), up), 0.0f, p.AlignEnd, g, e));
   } else {
+    const float tip = ph == p.PhaseFly ? e.TimeInPhase() : 0.0f;
     if (ph == p.PhaseFly && p.Substate != 0) {
-      const float tip = e.TimeInPhase();
       const char* missing = tip > p.FlyMaxT        ? "0x13a3a90"
                             : !(tip >= p.FlyMinT)  ? "0x13a29a0"
                             : !(0.0f >= p.F4b0) || p.Substate == 2 ? "0x13a2eb0"

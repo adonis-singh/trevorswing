@@ -368,14 +368,17 @@ struct Replay final : anim::AnimGraph, ProcEngine {
     return true;
   }
 
-  bool done() const {
-    return ldur.done() && ttt.done() && setrate.done() && setup.done() && request.done() && iflag.done() &&
-           attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done() && tis.done() &&
-           pready.done() && pres.done() && face.done() &&
-           hold.done() && hmove.done() && mmove.done() && tscale.done() &&
-           ghash.done() && wclip.done() && fdone.done() && kind.done() && tip.done() &&
-           (!warpSet || warpq.n == warpq.root.size());
+  // Name of the first queue with calls the port did not make, null when all are used.
+  const char* left() const {
+#define Q(x) if (!x.done()) return #x;
+    Q(ldur) Q(ttt) Q(setrate) Q(setup) Q(request) Q(iflag) Q(attach) Q(height) Q(hash) Q(warp) Q(tpt) Q(ltime)
+    Q(lroot) Q(tis) Q(pready) Q(pres) Q(face) Q(hold) Q(hmove) Q(mmove) Q(tscale) Q(ghash) Q(wclip) Q(fdone)
+    Q(kind) Q(tip)
+#undef Q
+    if (warpSet && warpq.n != warpq.root.size()) return "warp root";
+    return nullptr;
   }
+  bool done() const { return !left(); }
 };
 
 }  // namespace
@@ -531,7 +534,7 @@ int main(int argc, char** argv) {
           if (q.warpq.alive) q.warpq.hero = &raw(*en[0], 0, "hero"), q.warpq.instance = en[0]->post_regs().rax != 0;
         }
         PhaseMotion(p, q.hero, c.pre_regs().xmm_f(1), q, q);
-        if (!q.done()) fail(c.frame, "motion calls left over");
+        if (!q.done()) fail(c.frame, (std::string("motion calls left over: ") + q.left()).c_str());
         checkProc(chk, p, c.post_dump("proc"), "motion processor", c.frame);
         nMotion++;
       }
