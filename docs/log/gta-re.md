@@ -5,6 +5,36 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 
 ## Handoff
 
+**Handed off 10-01 22:15 (user 22:05: the MoVE evaluator folds into engine-world; gta-re stops).**
+
+- **MoVE evaluator (PENDING row 3) -> engine-world.** Code `port-gta/src/mv_network.cpp`, `move_ped.cpp`; test
+  `tests/gta/gta_mv_network` run as `gta_mv_network data/recordings <list>` (list lines `gta/<session>`) or
+  `gta_mv_network data/recordings trace gta/<session> <first> <last> [ids]` (per-frame inputs, gets, active states
+  and `clips: <clip>@<phase>`; `MV_DEBUG=1` adds synchronizer targets and tag hits). Graphs: `gta-re/mrf_export.py`
+  writes `data/gta-re/mrf/<name>.mvn` for the 11 networks the test loads (ped, pedmotion, onfoothuman,
+  upperbodyaimpitch, onfootaiming, taskaimgunonfoot, taskjump, taskswapweapon, generictask, taskmeleeactionresult,
+  taskscriptedanimation). Each network player picks its graph by definition id (`mv_create`, joaat of the .mrf
+  name); an unknown id aborts with the id named. Every parameter call goes to its helper's network player
+  (helper -> player from the SetFloat `npo` dumps); helpers that insert a driven network are pedmotion's.
+- **Counts at a6a2e0d4** (21:07-21:29 recordings): 14 at 0 (gate_jump, gate_terrain, gate_turns, sync_jump,
+  sync_sprint_stop, sync_turns, sync_walk_stop, ts_run_stop, ts_sprint_stop, ts_stick_sweep, ts_strafe,
+  ts_terrain, ts_turns, ts_walk_stop); sync_strafe 4, sync_terrain 2, sync_run_stop 1; strafe_armed gate 57,
+  sync 62, ts 66. ts_jump, sync_stick_sweep, gate_stick_sweep abort ('2 player CMovePeds').
+- **Next, in order.**
+  1. strafe_armed: the 70abe2b4/1c2b5199/d97c4c50 tags fire ~4 frames late from gate 5489 on. At the strafe
+     insert (gate 5473, GTA frame 5474) GTA's transition synchronizer moves the new walk_turn clips to ~0.24 from
+     the old layer's walk_fwd loops. Compare with `gta-re/mvsync_cmp.py sync_strafe_armed 0.0001` now that
+     onfootaiming plays clips.
+  2. Re-record ts_jump, sync_stick_sweep, gate_stick_sweep with the current mvparams.spec
+     (`gta-re/record_testset.py --sync|--gate <pads>`, plain for ts_), plus gate_strafe and gate_run_stop. The
+     three aborts were another ped's calls through a freed helper; the spec now keeps the player's live network
+     players (`keep_post` at creation, `drop` in the destructor 0x15e1c90).
+  3. The 7 tag events at the 0.01 weight gate (sync_terrain 6627, sync_strafe 4, sync_run_stop 1315) with the
+     gate recordings (`gta-re/mvgate_rec.py`).
+- **Euphoria (PENDING row 5, NM side) is unowned.** State and the lift scope are in `docs/re-gta/euphoria.md`.
+  Next: a stack dump on nm_behaviour_on for GTA's start message, the snapshot spec (graph dumps of the character
+  and ragdoll instance around 0x2116fd0 / 0x2116e00), then lift.py on 0x2116fd0 (38 functions block it).
+
 - **Works.**
   - `gta-re/hook` builds `TrevorSwingRE.asi`: specs, the TSREC001 recorder, pad injection, per-frame `watch` reads,
     **inline call hooks on game code** (`hook <name> <rva>` with `pre|post regs` / dumps, the MSM2 spec language),
@@ -32,8 +62,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   - `gta_stick_mbr` does not cover the pi+0x1060 hold, auto-move, keyboard or vector MBR.
   - `gta_cur_mbr` does not cover auto-move, 0x190f570, 0xc6b6f0, keep or the 0.5 rate scale.
 
-  Build: `CC=clang CXX=clang++ cmake -S . -B data/build-gtare -G Ninja` (tests/math requires clang), then
-  `cmake --build data/build-gtare --target gta_io_norm gta_mbr_set gta_stick_mbr` and `ctest -R ^gta_`.
+  Build: `cmake --build build --target gta_io_norm gta_mbr_set gta_stick_mbr` (clang; tests/math requires it), then
+  `ctest -R ^gta_`.
 - The recorder has the `callers <lo>-<hi>` and `when <expr> == <expr>` filters (one hook per address still). Use
   them for hot helpers (0x1b5f3d0 runs about 550 times per frame) and per-ped functions. The player ped is
   `[[img+0x434a958]+8]`.
@@ -141,22 +171,6 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - gta_mv_network (ped.mrf with pedmotion/onfoothuman, taskjump and taskswapweapon in the task slot, the dt-0
-    update `Instance::settle` in insert frames) on the 20:43 re-recordings: 9 of 22 sessions pass with 0 mismatches
-    (gate_jump, gate_turns, sync/ts jump, sprint_stop, turns, walk_stop). sync/ts_strafe_armed: 47/56 mismatches,
-    not investigated. The other 11 stop at a task network the test does not know: generictask.mrf (0x162d150,
-    the generic clip helper 0x162bd40: ts/sync run_stop, stick_sweep, terrain, ts_strafe, gate_stick_sweep) and
-    taskmeleeactionresult.mrf (sync_strafe 4523, a melee from the strafe input), gate_terrain 2879 a secondary
-    task network. The test identifies task networks by definition id (joaat of the .mrf name) from mvparams.spec
-    mv_create / mv_create_generic (ac6553bf, 8108e841); the sessions need re-recording for it
-    (`data/scratch/gta-re/rerecord.sh ts sync gate`, queued 20:50 after the Euphoria probe). Both networks are
-    exported (`data/gta-re/mrf/{generictask,taskmeleeactionresult}.mvn`). Their inputs come from helpers outside the
-    recorded caller ranges, and generictask's six clips are code-set (Param), which the evaluator skips. Next:
-    add them to kTaskNetworks and see what the counts need.
-  - Euphoria (PENDING 5, map in `docs/re-gta/euphoria.md`): tables, objects, activation, the per-frame step
-    0x2116fd0 and the behaviour scheduler 0x217f440 are located. Not located: the message path into a behaviour's
-    vf6, and the switch of ped +0x30 to the ragdoll instance. `data/scratch/gta-re/nm_probe.sh` records
-    `nm_fall_12.5m` / `nm_fall_25.5m` with euphoria.spec (queued behind the gta5 lock).
   - Recording start: sessions should begin with a fresh network (or a dump of its states) so the idle intro does
     not replay (f23a8571 at stick_sweep/strafe starts).
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet

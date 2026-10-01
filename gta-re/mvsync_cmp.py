@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 def ours(session):
     # Debug blocks (stderr) of update f come before update f's trace line (stdout), so both go through one pipe.
-    merged = subprocess.run(f"stdbuf -o0 data/build-gtare/tests/gta/gta_mv_network data/recordings trace gta/{session} "
+    merged = subprocess.run(f"stdbuf -o0 build/tests/gta/gta_mv_network data/recordings trace gta/{session} "
                             f"0 {1 << 40} 2>&1", shell=True, cwd=REPO, env={"MV_DEBUG": "1", "PATH": "/usr/bin:/bin"},
                             capture_output=True, text=True).stdout
     by = defaultdict(lambda: defaultdict(list))  # update -> clip hash -> phases
