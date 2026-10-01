@@ -83,7 +83,7 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   have been read from filtered listings. Use data/tmp/rawdis_full.py. dev/launch-21 first try timed out at
   boot (msm2.py 'Changing sound listening mode' 240 s); the retry is queued on the lock. Asked anim-blend
   (board 06:55) for the launch event types in anim/graph_data.py. Next: HostLaunch as in the 06:30 entry.
-- 07:30 state. HostLaunch committed (8766fdd, 354fb89): gta/plugin/src/msm2host/launch.{h,cpp} (STAND-IN
+- 07:10 state. HostLaunch committed (8766fdd, 354fb89): gta/plugin/src/msm2host/launch.{h,cpp} (STAND-IN
   list in launch.h), tuning snapshot gta/plugin/tools/launch_tuning.py -> data/gta/tuning/launch.tpl
   (`python3 gta/plugin/tools/launch_tuning.py data/gta/tuning/launch.tpl dev/launch-20 dev/launch-19
   dev/launch-18 dev/launch-17 dev/launch-15`), LockTarget 0x10c1e10 / SetForcedId 0x10c4590 in launch_select. Test
@@ -94,12 +94,22 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   snapshot: Clip = Graph::Probe(cls), ClipRange/ClipEvent = Graph::FirstEvent, ClipRoot = end - start of
   the fly clip's root track (data/anim/graph/peter_root.tsr, anim/bake_root.py; only |root| is used, F4b4).
   Blocked on anim-blend adding 0xAFEA2DDE, 0x4CA735F3, 0x3425FD39, 0xC2B52C3B, 0x9716C2CB to EVENT_TYPES
-  (board 07:2x). Payload members from the game data (data/tmp/gd_launch.py): 0xC2B52C3B HandType
+  (board 07:0x). Payload members from the game data (data/tmp/gd_launch.py): 0xC2B52C3B HandType
   (string enum; Mode +0x138), RopeConfig (string; probably Data +0x164), OverrideLocation (object);
   0x9716C2CB has no members in any of its 5 events. In dev/launch-20 every event search returned none,
   so the payload mapping is not checked yet. Validate the graph path against the snapshot's 7 classes.
   Not wired in GTA: ported.cpp has no HostPerch yet; diff for swing-host's PointLaunch() slots
   (ported.cpp:1262, air.cpp:129) follows that. dev/launch-21 re-queued with logging (l21.txt).
+- 07:40 state (f4f0642). Done: the clip table left the snapshot (TSPL0002); HostLaunch reads clips from
+  the host graph as planned above; planted payload decoded (ctor 0x23cb450 zeroes +0x138..+0x14f, no
+  0x9716c2cb event in Peter's data has members, so 0 -> PhaseWindow); zip payload 0x20defa0 throws (+0x138
+  set by the reflected defaults vf +0x50, +0x164 inside the +0x158 sub-object; not reached). Peter's window
+  clip 0xa3d840c8 has no 0x3bff28c9 event, so WindowMinT = 0 and only an earlier press (+0x509) launches;
+  launch_host presses from the start. Local check: build data/tmp/peter_launch.tsag with
+  `data/venv/bin/python data/tmp/gd_launch_tsag.py data/tmp/peter_launch.tsag`, then
+  `sh data/tmp/lh/build.sh` (links data/scratch/hc-launch/build's msm2port, a private HEAD worktree build)
+  and run data/tmp/lh/launch_host with it: 1294/1294 launch jumps, deterministic. The CTest passes once
+  anim-blend's peter.tsag carries the 5 types. Next: GTA wiring after HostPerch is in ported.cpp.
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
