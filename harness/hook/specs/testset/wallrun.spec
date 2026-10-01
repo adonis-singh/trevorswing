@@ -42,7 +42,14 @@ hook wr_onenter 14211e0
   post trk104 [[@rcx+0x128]+0x250]+0x104 0x18
   post c2d8   [[@rcx+0x128]+0x2d8]+0x240 4
 hook wr_ct 1422150
+  pre  regs
+  pre  this    rcx 0x478
+  pre  wprobe  [[rcx+0x128]+0x290]+0x11b0 0x94
+  pre  tm7c0   [rcx+0x110]+0x7c0 0x14
+  pre  m6e0    [[rcx+0x128]+0xf8]+0x6e0 4
+  pre  g_dt    img+0xc10e6e8 8
   post regs
+  post this    @rcx 0x478
 hook wr_onexit 1422f60
   pre  regs
 # Local helpers of 0x1428000 (rcx = this unless noted): state before and after each call.
@@ -411,3 +418,132 @@ hook wrx_cam_0790 1060790
   pre  regs
   pre  v      rdx 12
   callers 1413000-142c000
+# CheckTransitions 0x1422150: the HeroTransitionManager slots it tries ([rcx+0x110] vtable 0x542ebe0; stack
+# arguments from rsp+0x28 at entry), the driver's lane jumps, 0x1427930, the jump button, the probe collection,
+# the idle request's entity-space setters and the requests.
+hook wrx_tm_swim 112ede0
+  pre  regs
+  pre  a      r9 0x1b
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_wrjump 1129240
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_leap 1128640
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_launch 111cb10
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_vent 111c640
+  pre  regs
+  pre  v      r8 12
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_jump 1111680
+  pre  regs
+  pre  stk    rsp+0x28 1
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_vault 112a780
+  pre  regs
+  pre  stk    rsp+0x28 8
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_sling 1128820
+  pre  regs
+  pre  v      r8 12
+  pre  stk    rsp+0x28 1
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_run 1103340
+  pre  regs
+  pre  stk    rsp+0x28 0x40
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_idle 1103080
+  pre  regs
+  pre  stk    rsp+0x28 0x50
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_7a0 11319b0
+  pre  regs
+  pre  v      r8 12
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_top 11295d0
+  pre  regs
+  pre  stk    rsp+0x28 1
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_toledge 1129840
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_animwr 112b2b0
+  pre  regs
+  pre  stk    rsp+0x28 0x10
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_fall 112b5c0
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_tunnel 111fcb0
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_yank 110c770
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_tm_wrmove 1128a70
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_lanejump 1414990
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_lanedodge 1414cb0
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_ledgechk 1427930
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_jbutton 1138710
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_jconsume 11396c0
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_idle_set 14140a0
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  post regs
+  callers 1422150-1422f5a
+hook wrx_idle_dir 1417eb0
+  pre  regs
+  pre  v      rdx 12
+  post regs
+  callers 1422150-1422f5a
+hook wrx_1148a40 1148a40
+  pre  regs
+  post regs
+  callers 1422150-1422f5a
+hook wrx_collect f4fd90
+  pre  regs
+  post w      @rcx+0x11b0 0x94
+  callers 1413000-142c000
+hook hero_request_transition 119fac0
+  pre  regs
+  pre  data  r8 0x100
+  post regs

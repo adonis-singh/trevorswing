@@ -58,7 +58,7 @@ struct WallRunProbe {  // 0x1d00 bytes, wall probe object (cache+0x290)
   uint8_t f1164;  // +0x1164 0x14233c0: turn boost active
   uint8_t pad_1165[0x4b];
   Vec3 point;  // +0x11b0 0x1425510: wall point
-  uint8_t pad_11bc[0x24];
+  Vec3 slot[3];  // +0x11bc CheckTransitions: points within 2 of the wall plane for a ledge (flags +0x11fc..+0x11fe)
   Vec3 normal;  // +0x11e0 0x1425510: wall normal
   uint8_t f11ec;  // +0x11ec
   uint8_t pad_11ed[0x3];
@@ -67,7 +67,11 @@ struct WallRunProbe {  // 0x1d00 bytes, wall probe object (cache+0x290)
   uint8_t valid;  // +0x11fc
   uint8_t f11fd;  // +0x11fd
   uint8_t f11fe;  // +0x11fe
-  uint8_t pad_11ff[0x7c9];
+  uint8_t pad_11ff[0x25];
+  float top_y;  // +0x1224 CheckTransitions: wall top height (with +0x1240)
+  uint8_t pad_1228[0x18];
+  uint8_t has_top;  // +0x1240
+  uint8_t pad_1241[0x787];
   float range;  // +0x19c8 0xf50990: probe range of the samples
   uint8_t pad_19cc[0x2b8];
   float clearance;  // +0x1c84 0x1414020
@@ -173,7 +177,7 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   uint64_t msgdesc;  // +0xf8 message descriptor
   uint8_t driver_f100;  // +0x100 StateDriverBase::OnEnter 0x3678b70: request +0x21
   uint8_t pad_101[0xf];
-  uint64_t assist;  // +0x110 assist input object (0x1138d30/0x1138df0)
+  uint64_t tm;  // +0x110 HeroTransitionManager (vtable 0x542ebe0; 0x1138d30/0x1138df0 assist input)
   uint8_t pad_118[0x10];
   uint64_t cache;  // +0x128 HeroPointerCache
   uint64_t owner;  // +0x130 [+0x50] input object
@@ -214,9 +218,10 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   uint8_t f22a;  // +0x22a 0x1425510: probe f11fd && f11fe while following
   uint8_t exit_contact;  // +0x22b 0x142a110: left because of a character contact
   uint8_t speed_init;  // +0x22c set once the entry speed floor TotalSpeedMin is applied
-  uint8_t pad_22d[0x3];
+  uint8_t jump_exit;  // +0x22d CheckTransitions: left by a jump; OnExit then sets the tracker release blends to 1
+  uint8_t pad_22e[0x2];
   float run_dist;  // +0x230 0x1428000: += |displacement| each frame
-  uint8_t pad_234[0x4];
+  float f234;  // +0x234 CheckTransitions: += dt while 0x1427930 runs and refuses; > 0.2 allows the jump
   float timer238;  // +0x238 counts down
   float f23c;  // +0x23c OnEnter: request timer238
   Vec3 l_vel_dir;  // +0x240 local of +0x24c
@@ -227,7 +232,7 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   float settle_time;  // +0x264 += dt while settling
   float settle_ramp;  // +0x268 deceleration ramp time
   float dist_vel;  // +0x26c 0x1425510: SpringStep velocity of the wall distance
-  uint8_t pad_270[0x4];
+  float exit_blend;  // +0x270 CheckTransitions: blend time for the next state; OnExit tracker jump blend when > 1e-4
   Vec3 w274;  // +0x274 world of +0x280
   Vec3 l280;  // +0x280
   float backoff_time;  // +0x28c 0x1429030: time the stick points away from the wall; > 0.1 requests 0x2cd84374
@@ -325,12 +330,15 @@ static_assert(offsetof(WallRunProbe, rec) == 0x38c);
 static_assert(offsetof(WallRunProbe, f1160) == 0x1160);
 static_assert(offsetof(WallRunProbe, f1164) == 0x1164);
 static_assert(offsetof(WallRunProbe, point) == 0x11b0);
+static_assert(offsetof(WallRunProbe, slot) == 0x11bc);
 static_assert(offsetof(WallRunProbe, normal) == 0x11e0);
 static_assert(offsetof(WallRunProbe, f11ec) == 0x11ec);
 static_assert(offsetof(WallRunProbe, flags) == 0x11f0);
 static_assert(offsetof(WallRunProbe, valid) == 0x11fc);
 static_assert(offsetof(WallRunProbe, f11fd) == 0x11fd);
 static_assert(offsetof(WallRunProbe, f11fe) == 0x11fe);
+static_assert(offsetof(WallRunProbe, top_y) == 0x1224);
+static_assert(offsetof(WallRunProbe, has_top) == 0x1240);
 static_assert(offsetof(WallRunProbe, range) == 0x19c8);
 static_assert(offsetof(WallRunProbe, clearance) == 0x1c84);
 static_assert(sizeof(WallRunProbe) == 0x1d00);
@@ -414,7 +422,7 @@ static_assert(offsetof(WallRunMove, state_flags) == 0xe8);
 static_assert(offsetof(WallRunMove, state_e9) == 0xe9);
 static_assert(offsetof(WallRunMove, msgdesc) == 0xf8);
 static_assert(offsetof(WallRunMove, driver_f100) == 0x100);
-static_assert(offsetof(WallRunMove, assist) == 0x110);
+static_assert(offsetof(WallRunMove, tm) == 0x110);
 static_assert(offsetof(WallRunMove, cache) == 0x128);
 static_assert(offsetof(WallRunMove, owner) == 0x130);
 static_assert(offsetof(WallRunMove, wall_handle) == 0x140);
@@ -449,7 +457,9 @@ static_assert(offsetof(WallRunMove, dist_check) == 0x229);
 static_assert(offsetof(WallRunMove, f22a) == 0x22a);
 static_assert(offsetof(WallRunMove, exit_contact) == 0x22b);
 static_assert(offsetof(WallRunMove, speed_init) == 0x22c);
+static_assert(offsetof(WallRunMove, jump_exit) == 0x22d);
 static_assert(offsetof(WallRunMove, run_dist) == 0x230);
+static_assert(offsetof(WallRunMove, f234) == 0x234);
 static_assert(offsetof(WallRunMove, timer238) == 0x238);
 static_assert(offsetof(WallRunMove, f23c) == 0x23c);
 static_assert(offsetof(WallRunMove, l_vel_dir) == 0x240);
@@ -460,6 +470,7 @@ static_assert(offsetof(WallRunMove, settle_hold) == 0x260);
 static_assert(offsetof(WallRunMove, settle_time) == 0x264);
 static_assert(offsetof(WallRunMove, settle_ramp) == 0x268);
 static_assert(offsetof(WallRunMove, dist_vel) == 0x26c);
+static_assert(offsetof(WallRunMove, exit_blend) == 0x270);
 static_assert(offsetof(WallRunMove, w274) == 0x274);
 static_assert(offsetof(WallRunMove, l280) == 0x280);
 static_assert(offsetof(WallRunMove, backoff_time) == 0x28c);

@@ -246,4 +246,63 @@ bool HeadOn(const WallRunMove& d);
 // point and displacement toward the actor, camera and wall info.
 void OnEnter(WallRunMove& d, const WallRunEnterRequest& q, WallRunWorld& w);
 
+// The fields CheckTransitions writes into the HeroStateWallRunCornerHook request (0xb25d9a0, ctor 0x1415c90).
+struct WallRunCornerHookRequest {
+  Vec3 point;    // +0x24 w3d4
+  Vec3 dir;      // +0x30 l3a4 rotated by the wall frame
+  Vec3 vel_dir;  // +0x3c
+  Vec3 cam_dir;  // +0x48 enter camera forward, XZ normalized
+  float f54;     // +0x54 15
+};
+
+// What CheckTransitions calls beyond WallRunWorld. The Try* calls are HeroTransitionManager [this+0x110]
+// slots (vtable 0x542ebe0); each returns true when it requested its state. Vector arguments are passed by
+// pointer, into the driver where they name a driver field.
+struct WallRunExits {
+  virtual bool TrySwim() = 0;  // +0x700 0x112ede0(0x7855324c, 0, {0, 0, 0, 0, 0, 1, 1, 0})
+  virtual bool TryWallRunJump(const Vec3& normal, const Vec3& vel_dir, float speed) = 0;  // +0x5e8 0x1129240
+  virtual bool TryWallRunLeap() = 0;                                                       // +0x5d0 0x1128640
+  virtual bool TryPointLaunch() = 0;                                // +0x400 0x111cb10(0x4000, 0)
+  virtual bool TryVent(const Vec3& dir) = 0;                        // +0x3f8 0x111c640(0x4000, &dir)
+  virtual bool TryJump(const Vec3& vel_dir, const Vec3& normal, bool a, bool b) = 0;  // +0x2c0 0x1111680
+  virtual bool TryAnimToVaultable(const Vec3& point, const Vec3& normal, const uint32_t& handle,
+                                  const Vec3& vel_dir) = 0;           // +0x618 0x112a780
+  virtual bool TryCornerSling(const Vec3& vel_dir, const Vec3& dir, Vec3& w3bc) = 0;  // +0x5d8 0x1128820(.., 0)
+  // +0x70 0x1103340(1, 0, 0, 0, 0xccf0abb4, 0xbc424c14, 0x6c5e4010, 0.0, 0, 0, 0.0)
+  virtual bool TryRun() = 0;
+  // +0x68 TM_TransitionIdle 0x1103080(0, 0, 0, 0, -1, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
+  virtual bool TryIdle() = 0;
+  virtual bool Try7a0(const Vec3& v) = 0;                           // +0x7a0 0x11319b0(1, &v)
+  virtual bool TryTopMount(const Vec3& normal, const Vec3& vel_dir, float speed, bool low) = 0;  // +0x5f0
+  virtual bool TryToLedge(const Vec3& normal, const Vec3& vel_dir) = 0;                          // +0x5f8
+  virtual bool TryAnimToWallRun(const Vec3& normal, const Vec3& vel_dir, uint32_t handle, float speed,
+                                float time) = 0;                    // +0x630 0x112b2b0
+  virtual bool TryFallReact(const Vec3& point, const Vec3& normal) = 0;  // +0x638 0x112b5c0
+  virtual bool TryTunnel() = 0;                                     // +0x450 0x111fcb0(1, 0, 0)
+  virtual bool TryYankCollectible() = 0;                            // +0x250 0x110c770
+  virtual bool TryWallRunMove(const Vec3& normal, const Vec3& vel_dir, float run_dist) = 0;  // +0x5e0 0x1128a70
+  virtual uint32_t Tm7c0() = 0;                // HeroTransitionManager u32 +0x7c0
+  virtual uint32_t Tm7d0() = 0;                // HeroTransitionManager u32 +0x7d0
+  virtual bool JumpButton() = 0;               // 0x1138710(tm): 0x10569d0([tm+0x60], 0x5f911068, 0.2, 0.33, 0, 0)
+  virtual void JumpButtonConsume() = 0;        // 0x11396c0(tm, 0x5f911068, 0.0)
+  virtual void ProbeCollect() = 0;             // 0xf4fd90(W): collects the probe results into W
+  virtual void MoverVelocityWithPlatform() = 0;  // [cache+0xf8] vf+0x80(m, &v, 0); v unused
+  virtual float MoverF6e0() = 0;               // [cache+0xf8] f32 +0x6e0
+  virtual bool LaneJump() = 0;                 // driver vf+0xb8 0x1414990(&stick_dir, &point, &normal)
+  virtual bool LaneJumpDodge() = 0;            // driver vf+0xc0 0x1414cb0(&stick_dir, &point, &normal)
+  virtual bool LedgeCheck() = 0;               // 0x1427930(this)
+  virtual bool RequestCornerHook(const WallRunCornerHookRequest& q) = 0;
+  // HeroStateWallRunIdle (0xb25df00): ctor 0x1417d70, 0x14140a0(&q, &point, &normal, handle) converts the
+  // point and normal into the wall entity's space, 0x1417eb0(&q, &vel_dir) the direction.
+  virtual bool RequestIdle(uint32_t handle, const Vec3& point, const Vec3& normal, const Vec3& vel_dir) = 0;
+  // Actor component HeroTraversalTargeting (0xb223dd0) with byte +0x15040 set and 0x1148a40([cache+0x258]) =
+  // p: from = component +0x15024, to = p+4.
+  virtual bool PortalTarget(Vec3* from, Vec3* to) = 0;
+  virtual bool RequestPortal(const Vec3& from, const Vec3& to) = 0;  // HeroStateEnterPortal 0xb232b60, ctor 0x11d3400
+};
+
+// 0x1422150 (vf12, this): the wall run's exits in the original order. True: a transition was requested
+// (exit_blend and jump_exit say how). probe = [cache+0x290].
+bool CheckTransitions(WallRunMove& d, const WallRunProbe& probe, WallRunExits& x, WallRunWorld& w);
+
 }  // namespace msm2::wallrun

@@ -56,7 +56,7 @@ alignas(16) uint8_t g_lane_holder[0x10];
 MSABI const void* cfg_angle(void* holder, uint8_t) { return holder == g_lane_holder ? &g_lane_angle : &g_angle; }
 
 // One random engine state, read by the original through patched callees and by the port through WallRunWorld.
-struct OracleWorld final : WallRunWorld {
+struct OracleWorld : WallRunWorld {
   float tis = 0, clock_34588b0 = 0;
   Vec3 pos{};
   bool has_matrix = true, locked = false, has_resolver = true, has_list = true, entity_live = false;
@@ -557,6 +557,435 @@ void fill_driver(Rng& r, WallRunMove& d) {
   if (r.chance(10)) d.l_normal = {0.0f, r.any(1), 0.0f};
 }
 
+// CheckTransitions 0x1422150. Both sides append every engine call with its arguments to ct.log[who] ([0] port,
+// [1] original); answers come from per-case tables by call kind and occurrence.
+enum CtCall : uint32_t {
+  kLocked, kTip, kCollect, kPos, kTis, kVol, kVolUp, kMoverVel, kSwim, kWrJump, kLane, kLaneDodge, kLeap,
+  kPointLaunch, kVent, kJump, kVault, kSling, kRun, kIdle, k7a0, kTopMount, kToLedge, kAnimToWr, kFallReact,
+  kTunnel, kLedgeCheck, kJumpButton, kJumpConsume, kAssistSel, kYank, kWrMove, kRequest, kPortal, k1148a40,
+  kCtCalls
+};
+struct CtCtx {
+  const uint8_t* drv[2] = {};
+  std::vector<uint8_t> log[2];
+  std::vector<uint32_t> ids[2];
+  int occ[2][kCtCalls] = {};
+  uint64_t ans[kCtCalls][4] = {};
+  int pct[kCtCalls] = {};
+  float tis[4] = {}, tip = 0, vol_up = 0, f6e0 = 0;
+  Vec3 pos[4] = {};
+  bool vol_ok = false;
+  int n_collect[2] = {};
+  alignas(16) WallRunProbe probe[2], post[2];
+  uint32_t tm7c0 = 0, tm7d0 = 0;
+  bool comp_ok = false, p_ok = false;
+  alignas(16) uint8_t comp[0x15050] = {}, pobj[0x10] = {}, actor[0x100] = {}, cache[0x300] = {}, tm[0x800] = {},
+                      mover[0x700] = {};
+  const void* tm_vtable[0x100] = {};
+  const void* mover_vtable[0x20] = {};
+} ct;
+
+void ct_put(int who, const void* p, size_t n) {
+  auto* b = static_cast<const uint8_t*>(p);
+  ct.log[who].insert(ct.log[who].end(), b, b + n);
+}
+template <class T>
+void ct_val(int who, T v) {
+  ct_put(who, &v, sizeof v);
+}
+uint64_t ct_call(int who, CtCall c) {
+  ct.ids[who].push_back(c);
+  ct_val(who, uint32_t(c));
+  return ct.ans[c][ct.occ[who][c]++ & 3];
+}
+bool ct_yes(int who, CtCall c) { return int(ct_call(who, c) % 100) < ct.pct[c]; }
+// Driver pointers as offsets, others by value.
+void ct_ptr(int who, const void* p, size_t n) {
+  auto* q = static_cast<const uint8_t*>(p);
+  if (q >= ct.drv[who] && q < ct.drv[who] + sizeof(WallRunMove)) {
+    ct_val(who, uint8_t('D'));
+    ct_val(who, uint32_t(q - ct.drv[who]));
+  } else {
+    ct_val(who, uint8_t('V'));
+    ct_put(who, p, n);
+  }
+}
+const Vec3* ct_pos(int who) {
+  int i = ct.occ[who][kPos] & 3;
+  ct_call(who, kPos);
+  return &ct.pos[i];
+}
+float ct_tis(int who) {
+  int i = ct.occ[who][kTis] & 3;
+  ct_call(who, kTis);
+  return ct.tis[i];
+}
+void ct_collect(int who) {
+  ct_call(who, kCollect);
+  if (ct.n_collect[who] == 2) std::abort();
+  ct.probe[who] = ct.post[ct.n_collect[who]++];
+}
+bool ct_portal(int who, uint64_t type) {
+  ct_call(who, kPortal);
+  ct_val(who, type);
+  return ct.comp_ok;
+}
+const uint8_t kSwimArgs[0x1b] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0};
+void ct_request(int who, uint32_t type, const void* fields, size_t n) {
+  ct_call(who, kRequest);
+  ct_val(who, type);
+  ct_put(who, fields, n);
+}
+
+// The port's side.
+struct CtWorld final : OracleWorld {
+  bool AssistLocked() override { return ct_yes(0, kLocked); }
+  float TimeInPhase() override {
+    ct_call(0, kTip);
+    ct_val(0, uint32_t(0));
+    return ct.tip;
+  }
+  Vec3 Position() override { return *ct_pos(0); }
+  float TimeInState() override { return ct_tis(0); }
+  bool HasVolume() override {
+    ct_pos(0);
+    return ct_yes(0, kVol);
+  }
+  bool VolumeUpSpeed(float* v) override {
+    ct_call(0, kVolUp);
+    ct_val(0, *v);
+    *v = ct.vol_up;
+    return ct.vol_ok;
+  }
+  uint8_t AssistSelector() override { return ct_yes(0, kAssistSel); }
+};
+struct CtExits final : WallRunExits {
+  bool TrySwim() override {
+    bool y = ct_yes(0, kSwim);
+    ct_val(0, uint32_t(0x7855324c)), ct_val(0, uint32_t(0)), ct_put(0, kSwimArgs, sizeof kSwimArgs);
+    return y;
+  }
+  bool TryWallRunJump(const Vec3& n, const Vec3& v, float s) override {
+    bool y = ct_yes(0, kWrJump);
+    ct_ptr(0, &n, 12), ct_ptr(0, &v, 12), ct_val(0, s);
+    return y;
+  }
+  bool TryWallRunLeap() override { return ct_yes(0, kLeap); }
+  bool TryPointLaunch() override {
+    bool y = ct_yes(0, kPointLaunch);
+    ct_val(0, uint32_t(0x4000)), ct_val(0, uint32_t(0));
+    return y;
+  }
+  bool TryVent(const Vec3& d) override {
+    bool y = ct_yes(0, kVent);
+    ct_val(0, uint32_t(0x4000)), ct_ptr(0, &d, 12);
+    return y;
+  }
+  bool TryJump(const Vec3& v, const Vec3& n, bool a, bool b) override {
+    bool y = ct_yes(0, kJump);
+    ct_ptr(0, &v, 12), ct_ptr(0, &n, 12), ct_val(0, uint8_t(a)), ct_val(0, uint8_t(b));
+    return y;
+  }
+  bool TryAnimToVaultable(const Vec3& p, const Vec3& n, const uint32_t& h, const Vec3& v) override {
+    bool y = ct_yes(0, kVault);
+    ct_ptr(0, &p, 12), ct_ptr(0, &n, 12), ct_ptr(0, &h, 4), ct_ptr(0, &v, 12);
+    return y;
+  }
+  bool TryCornerSling(const Vec3& v, const Vec3& d, Vec3& w3bc) override {
+    bool y = ct_yes(0, kSling);
+    ct_ptr(0, &v, 12), ct_ptr(0, &d, 12), ct_ptr(0, &w3bc, 12), ct_val(0, uint8_t(0));
+    return y;
+  }
+  bool TryRun() override {
+    bool y = ct_yes(0, kRun);
+    for (uint32_t a : {1u, 0u, 0u, 0u, 0xccf0abb4u, 0xbc424c14u, 0x6c5e4010u, 0u, 0u, 0u, 0u}) ct_val(0, a);
+    return y;
+  }
+  bool TryIdle() override {
+    bool y = ct_yes(0, kIdle);
+    for (uint32_t a : {0u, 0u, 0u, 0u, 0xffffffffu, 0u, 0x3f800000u, 0u, 0u, 0u, 0u, 0u, 0u}) ct_val(0, a);
+    return y;
+  }
+  bool Try7a0(const Vec3& v) override {
+    bool y = ct_yes(0, k7a0);
+    ct_val(0, uint8_t(1)), ct_ptr(0, &v, 12);
+    return y;
+  }
+  bool TryTopMount(const Vec3& n, const Vec3& v, float s, bool low) override {
+    bool y = ct_yes(0, kTopMount);
+    ct_ptr(0, &n, 12), ct_ptr(0, &v, 12), ct_val(0, s), ct_val(0, uint8_t(low));
+    return y;
+  }
+  bool TryToLedge(const Vec3& n, const Vec3& v) override {
+    bool y = ct_yes(0, kToLedge);
+    ct_ptr(0, &n, 12), ct_ptr(0, &v, 12);
+    return y;
+  }
+  bool TryAnimToWallRun(const Vec3& n, const Vec3& v, uint32_t h, float s, float t) override {
+    bool y = ct_yes(0, kAnimToWr);
+    ct_ptr(0, &n, 12), ct_ptr(0, &v, 12), ct_val(0, h), ct_val(0, s), ct_val(0, t);
+    return y;
+  }
+  bool TryFallReact(const Vec3& p, const Vec3& n) override {
+    bool y = ct_yes(0, kFallReact);
+    ct_ptr(0, &p, 12), ct_ptr(0, &n, 12);
+    return y;
+  }
+  bool TryTunnel() override {
+    bool y = ct_yes(0, kTunnel);
+    ct_val(0, uint8_t(1)), ct_val(0, uint32_t(0)), ct_val(0, uint32_t(0));
+    return y;
+  }
+  bool TryYankCollectible() override { return ct_yes(0, kYank); }
+  bool TryWallRunMove(const Vec3& n, const Vec3& v, float rd) override {
+    bool y = ct_yes(0, kWrMove);
+    ct_ptr(0, &n, 12), ct_ptr(0, &v, 12), ct_val(0, rd);
+    return y;
+  }
+  uint32_t Tm7c0() override { return ct.tm7c0; }
+  uint32_t Tm7d0() override { return ct.tm7d0; }
+  bool JumpButton() override { return ct_yes(0, kJumpButton); }
+  void JumpButtonConsume() override {
+    ct_call(0, kJumpConsume);
+    ct_val(0, uint32_t(0x5f911068)), ct_val(0, 0.0f);
+  }
+  void ProbeCollect() override { ct_collect(0); }
+  void MoverVelocityWithPlatform() override {
+    ct_call(0, kMoverVel);
+    ct_val(0, uint8_t(0));
+  }
+  float MoverF6e0() override { return ct.f6e0; }
+  bool LaneJump() override { return lane(kLane); }
+  bool LaneJumpDodge() override { return lane(kLaneDodge); }
+  bool lane(CtCall c) {
+    bool y = ct_yes(0, c);
+    for (uint32_t off : {0x3f8u, 0x32cu, 0x35cu}) ct_ptr(0, ct.drv[0] + off, 12);
+    return y;
+  }
+  bool LedgeCheck() override { return ct_yes(0, kLedgeCheck); }
+  bool RequestCornerHook(const WallRunCornerHookRequest& q) override {
+    uint8_t f[0x34];
+    std::memcpy(f, &q.point, 12), std::memcpy(f + 0xc, &q.dir, 12), std::memcpy(f + 0x18, &q.vel_dir, 12);
+    std::memcpy(f + 0x24, &q.cam_dir, 12), std::memcpy(f + 0x30, &q.f54, 4);
+    ct_request(0, 0xb25d9a0, f, sizeof f);
+    return ct_yes(0, kRequest);
+  }
+  bool RequestIdle(uint32_t h, const Vec3& p, const Vec3& n, const Vec3& v) override {
+    uint8_t f[0x2c] = {};
+    std::memcpy(f, &h, 4), std::memcpy(f + 8, &p, 12), std::memcpy(f + 0x14, &n, 12), std::memcpy(f + 0x20, &v, 12);
+    ct_request(0, 0xb25df00, f, sizeof f);
+    return ct_yes(0, kRequest);
+  }
+  bool PortalTarget(Vec3* from, Vec3* to) override {
+    if (!ct_portal(0, 0x14b223dd0) || !ct.comp[0x15040]) return false;
+    ct_call(0, k1148a40);
+    if (!ct.p_ok) return false;
+    std::memcpy(from, ct.comp + 0x15024, 12);
+    std::memcpy(to, ct.pobj + 4, 12);
+    return true;
+  }
+  bool RequestPortal(const Vec3& from, const Vec3& to) override {
+    uint8_t f[0x18];
+    std::memcpy(f, &from, 12), std::memcpy(f + 12, &to, 12);
+    ct_request(0, 0xb232b60, f, sizeof f);
+    return ct_yes(0, kRequest);
+  }
+};
+
+// The original's side.
+void ct_this(const void* p) {
+  if (p != ct.drv[1]) std::abort();
+}
+void ct_tm(const void* p) {
+  if (p != ct.tm) std::abort();
+}
+MSABI bool s_ct_locked(void* t) { return ct_tm(t), ct_yes(1, kLocked); }
+MSABI float s_ct_tip(void* t, uint32_t phase) {
+  ct_this(t);
+  ct_call(1, kTip);
+  ct_val(1, phase);
+  return ct.tip;
+}
+MSABI void s_ct_collect(void* W) {
+  if (W != &ct.probe[1]) std::abort();
+  ct_collect(1);
+}
+MSABI const Vec3* s_ct_pos(void* t) { return ct_this(t), ct_pos(1); }
+MSABI float s_ct_tis(void* t) { return ct_this(t), ct_tis(1); }
+alignas(16) uint8_t g_ct_vol[0x10];
+MSABI void* s_ct_vol(const Vec3* p) {
+  if (p < ct.pos || p >= ct.pos + 4) std::abort();
+  return ct_yes(1, kVol) ? g_ct_vol : nullptr;
+}
+MSABI bool s_ct_vol_up(void* vol, float* v) {
+  if (vol != g_ct_vol) std::abort();
+  ct_call(1, kVolUp);
+  ct_val(1, *v);
+  *v = ct.vol_up;
+  return ct.vol_ok;
+}
+MSABI Vec3* s_ct_mover_vel(void* m, Vec3* out, uint8_t flag) {
+  if (m != ct.mover) std::abort();
+  ct_call(1, kMoverVel);
+  ct_val(1, flag);
+  *out = {1, 2, 3};
+  return out;
+}
+MSABI bool s_ct_swim(void* t, uint32_t hash, uint32_t b, const uint8_t* args) {
+  ct_tm(t);
+  bool y = ct_yes(1, kSwim);
+  ct_val(1, hash), ct_val(1, b), ct_put(1, args, sizeof kSwimArgs);
+  return y;
+}
+MSABI bool s_ct_wrjump(void* t, const Vec3* n, const Vec3* v, float s) {
+  ct_tm(t);
+  bool y = ct_yes(1, kWrJump);
+  ct_ptr(1, n, 12), ct_ptr(1, v, 12), ct_val(1, s);
+  return y;
+}
+MSABI bool s_ct_lane_(CtCall c, void* t, const Vec3* s, const Vec3* p, const Vec3* n) {
+  ct_this(t);
+  bool y = ct_yes(1, c);
+  ct_ptr(1, s, 12), ct_ptr(1, p, 12), ct_ptr(1, n, 12);
+  return y;
+}
+MSABI bool s_ct_lane(void* t, const Vec3* s, const Vec3* p, const Vec3* n) { return s_ct_lane_(kLane, t, s, p, n); }
+MSABI bool s_ct_lane_dodge(void* t, const Vec3* s, const Vec3* p, const Vec3* n) {
+  return s_ct_lane_(kLaneDodge, t, s, p, n);
+}
+MSABI bool s_ct_leap(void* t) { return ct_tm(t), ct_yes(1, kLeap); }
+MSABI bool s_ct_point(void* t, uint32_t f, uint32_t b) {
+  ct_tm(t);
+  bool y = ct_yes(1, kPointLaunch);
+  ct_val(1, f), ct_val(1, b);
+  return y;
+}
+MSABI bool s_ct_vent(void* t, uint32_t f, const Vec3* d) {
+  ct_tm(t);
+  bool y = ct_yes(1, kVent);
+  ct_val(1, f), ct_ptr(1, d, 12);
+  return y;
+}
+MSABI bool s_ct_jump(void* t, const Vec3* v, const Vec3* n, uint8_t a, uint8_t b) {
+  ct_tm(t);
+  bool y = ct_yes(1, kJump);
+  ct_ptr(1, v, 12), ct_ptr(1, n, 12), ct_val(1, a), ct_val(1, b);
+  return y;
+}
+MSABI bool s_ct_vault(void* t, const Vec3* p, const Vec3* n, const uint32_t* h, const Vec3* v) {
+  ct_tm(t);
+  bool y = ct_yes(1, kVault);
+  ct_ptr(1, p, 12), ct_ptr(1, n, 12), ct_ptr(1, h, 4), ct_ptr(1, v, 12);
+  return y;
+}
+MSABI bool s_ct_sling(void* t, const Vec3* v, const Vec3* d, Vec3* w3bc, uint8_t b) {
+  ct_tm(t);
+  bool y = ct_yes(1, kSling);
+  ct_ptr(1, v, 12), ct_ptr(1, d, 12), ct_ptr(1, w3bc, 12), ct_val(1, b);
+  return y;
+}
+MSABI bool s_ct_run(void* t, uint32_t a, uint32_t b, uint32_t c, uint8_t d, uint32_t e, uint32_t f, uint32_t g,
+                    float h, uint8_t i, uint32_t j, float l) {
+  ct_tm(t);
+  bool y = ct_yes(1, kRun);
+  for (uint32_t v : {a, b, c, uint32_t(d), e, f, g, __builtin_bit_cast(uint32_t, h), uint32_t(i), j,
+                     __builtin_bit_cast(uint32_t, l)})
+    ct_val(1, v);
+  return y;
+}
+MSABI bool s_ct_idle(void* t, uint32_t a, uint32_t b, uint32_t c, uint8_t d, uint32_t e, uint64_t f, float g,
+                     uint8_t h, uint8_t i, uint8_t j, uint8_t l, float m, uint8_t n) {
+  ct_tm(t);
+  bool y = ct_yes(1, kIdle);
+  if (f != 0) std::abort();
+  for (uint32_t v : {a, b, c, uint32_t(d), e, uint32_t(f), __builtin_bit_cast(uint32_t, g), uint32_t(h), uint32_t(i),
+                     uint32_t(j), uint32_t(l), __builtin_bit_cast(uint32_t, m), uint32_t(n)})
+    ct_val(1, v);
+  return y;
+}
+MSABI bool s_ct_7a0(void* t, uint8_t a, const Vec3* v) {
+  ct_tm(t);
+  bool y = ct_yes(1, k7a0);
+  ct_val(1, a), ct_ptr(1, v, 12);
+  return y;
+}
+MSABI bool s_ct_top(void* t, const Vec3* n, const Vec3* v, float s, uint8_t low) {
+  ct_tm(t);
+  bool y = ct_yes(1, kTopMount);
+  ct_ptr(1, n, 12), ct_ptr(1, v, 12), ct_val(1, s), ct_val(1, low);
+  return y;
+}
+MSABI bool s_ct_toledge(void* t, const Vec3* n, const Vec3* v) {
+  ct_tm(t);
+  bool y = ct_yes(1, kToLedge);
+  ct_ptr(1, n, 12), ct_ptr(1, v, 12);
+  return y;
+}
+MSABI bool s_ct_animwr(void* t, const Vec3* n, const Vec3* v, uint32_t h, float s, float tt) {
+  ct_tm(t);
+  bool y = ct_yes(1, kAnimToWr);
+  ct_ptr(1, n, 12), ct_ptr(1, v, 12), ct_val(1, h), ct_val(1, s), ct_val(1, tt);
+  return y;
+}
+MSABI bool s_ct_fall(void* t, const Vec3* p, const Vec3* n) {
+  ct_tm(t);
+  bool y = ct_yes(1, kFallReact);
+  ct_ptr(1, p, 12), ct_ptr(1, n, 12);
+  return y;
+}
+MSABI bool s_ct_tunnel(void* t, uint8_t a, uint32_t b, uint32_t c) {
+  ct_tm(t);
+  bool y = ct_yes(1, kTunnel);
+  ct_val(1, a), ct_val(1, b), ct_val(1, c);
+  return y;
+}
+MSABI bool s_ct_yank(void* t) { return ct_tm(t), ct_yes(1, kYank); }
+MSABI bool s_ct_wrmove(void* t, const Vec3* n, const Vec3* v, float rd) {
+  ct_tm(t);
+  bool y = ct_yes(1, kWrMove);
+  ct_ptr(1, n, 12), ct_ptr(1, v, 12), ct_val(1, rd);
+  return y;
+}
+MSABI bool s_ct_ledge(void* t) { return ct_this(t), ct_yes(1, kLedgeCheck); }
+MSABI bool s_ct_jbutton(void* t) { return ct_tm(t), ct_yes(1, kJumpButton); }
+MSABI void s_ct_jconsume(void* t, uint32_t hash, float f) {
+  ct_tm(t);
+  ct_call(1, kJumpConsume);
+  ct_val(1, hash), ct_val(1, f);
+}
+MSABI uint8_t s_ct_assist_sel(void* t) { return ct_tm(t), ct_yes(1, kAssistSel); }
+MSABI void s_ct_ctor(void*) {}
+MSABI void s_ct_idle_set(uint8_t* q, const Vec3* p, const Vec3* n, uint32_t h) {
+  std::memcpy(q + 0x24, &h, 4);
+  std::memset(q + 0x28, 0, 4);
+  std::memcpy(q + 0x2c, p, 12);
+  std::memcpy(q + 0x38, n, 12);
+}
+MSABI void s_ct_idle_dir(uint8_t* q, const Vec3* v) { std::memcpy(q + 0x44, v, 12); }
+int g_ct_req[3];
+MSABI bool s_ct_request(void* t, const uint8_t* type, const uint8_t* q) {
+  ct_this(t);
+  const uint32_t rva = uint32_t(uint64_t(type) - uint64_t(ts::Oracle::get().exe.base));
+  size_t n = rva == 0xb25d9a0 ? 0x34 : rva == 0xb25df00 ? 0x2c : rva == 0xb232b60 ? 0x18 : 0;
+  if (!n) std::abort();
+  ++g_ct_req[rva == 0xb25d9a0 ? 0 : rva == 0xb25df00 ? 1 : 2];
+  ct_request(1, rva, q + 0x24, n);
+  return ct_yes(1, kRequest);
+}
+MSABI void* s_ct_find_a(const uint8_t* p, uint64_t type) {
+  if (p != ct.actor + 0x58) std::abort();
+  return ct_portal(1, type) ? ct.comp : nullptr;
+}
+MSABI void* s_ct_find_b(const uint8_t* p, uint64_t type) {
+  if (p != ct.actor + 0x80) std::abort();
+  return ct_portal(1, type) ? ct.comp : nullptr;
+}
+MSABI void* s_ct_1148a40(void* x) {
+  if (x != ct.pobj) std::abort();
+  ct_call(1, k1148a40);
+  return ct.p_ok ? ct.pobj : nullptr;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1038,7 +1467,7 @@ int main(int argc, char** argv) {
     a.actor = (uint64_t)w.actor;
     a.cache = (uint64_t)mcache;
     a.owner = (uint64_t)w.owner;
-    a.assist = (uint64_t)w.resolver;
+    a.tm = (uint64_t)w.resolver;
     a.action_latch = r.chance(50);
     a.release_time = r.chance(10) ? 0.0f : r.uni(0, 0.05f);
     a.timer238 = r.chance(60) ? 0.0f : r.chance(50) ? r.uni(0, 0.0002f) : r.any(1);
@@ -1325,7 +1754,7 @@ int main(int argc, char** argv) {
     a.actor = (uint64_t)w.actor;
     a.cache = (uint64_t)mcache;
     a.owner = (uint64_t)w.owner;
-    a.assist = (uint64_t)w.resolver;
+    a.tm = (uint64_t)w.resolver;
     Vec3 hn = Norm({pn.x, 0.0f, pn.z});
     a.normal = r.chance(85) ? Norm({hn.x + r.uni(-0.3f, 0.3f), 0.0f, hn.z + r.uni(-0.3f, 0.3f)}) : dir(-1, 1);
     a.point = probe.point + a.normal * (g_run.fb0 + r.uni(-1, 6)) + Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
@@ -1617,7 +2046,7 @@ int main(int argc, char** argv) {
     a.actor = (uint64_t)w.actor;
     a.cache = (uint64_t)mcache;
     a.owner = (uint64_t)w.owner;
-    a.assist = (uint64_t)w.resolver;
+    a.tm = (uint64_t)w.resolver;
     a.anim.value = uint8_t(r.next() % 6);
     a.anim_start = r.chance(70);
     switch (r.next() % 20) {
@@ -1677,5 +2106,183 @@ int main(int argc, char** argv) {
     k.eq_bytes(span_of(&w.req_hash, 4), span_of(&w.o_req_hash, 4), "0x14211e0 requested hash", i);
   }
   std::fprintf(stderr, "0x14211e0: %d of %d head-on entries, %d impact sounds\n", n_head_on, n, n_sound);
+
+  // 0x1422150 CheckTransitions; HeadOn 0x14245e0 and 0x1136bc0 run as they are.
+  {
+    const std::pair<uint32_t, const void*> patches[] = {
+        {0x1138980, (const void*)&s_ct_locked},     {0x3673d20, (const void*)&s_ct_tip},
+        {0xf4fd90, (const void*)&s_ct_collect},     {0x29ba760, (const void*)&s_ct_pos},
+        {0x3673d70, (const void*)&s_ct_tis},        {0x145e650, (const void*)&s_ct_vol},
+        {0x145f0e0, (const void*)&s_ct_vol_up},     {0x1414990, (const void*)&s_ct_lane},
+        {0x1414cb0, (const void*)&s_ct_lane_dodge}, {0x1427930, (const void*)&s_ct_ledge},
+        {0x1138710, (const void*)&s_ct_jbutton},    {0x11396c0, (const void*)&s_ct_jconsume},
+        {0x11389b0, (const void*)&s_ct_assist_sel}, {0x1415c90, (const void*)&s_ct_ctor},
+        {0x1417d70, (const void*)&s_ct_ctor},       {0x11d3400, (const void*)&s_ct_ctor},
+        {0x14140a0, (const void*)&s_ct_idle_set},   {0x1417eb0, (const void*)&s_ct_idle_dir},
+        {0x119fac0, (const void*)&s_ct_request},    {0x29bea20, (const void*)&s_ct_find_a},
+        {0x29bd860, (const void*)&s_ct_find_b},     {0x1148a40, (const void*)&s_ct_1148a40},
+    };
+    for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
+    const std::pair<uint32_t, const void*> slots[] = {
+        {0x700, (const void*)&s_ct_swim},   {0x5e8, (const void*)&s_ct_wrjump},  {0x5d0, (const void*)&s_ct_leap},
+        {0x400, (const void*)&s_ct_point},  {0x3f8, (const void*)&s_ct_vent},    {0x2c0, (const void*)&s_ct_jump},
+        {0x618, (const void*)&s_ct_vault},  {0x5d8, (const void*)&s_ct_sling},   {0x70, (const void*)&s_ct_run},
+        {0x68, (const void*)&s_ct_idle},    {0x7a0, (const void*)&s_ct_7a0},     {0x5f0, (const void*)&s_ct_top},
+        {0x5f8, (const void*)&s_ct_toledge}, {0x630, (const void*)&s_ct_animwr}, {0x638, (const void*)&s_ct_fall},
+        {0x450, (const void*)&s_ct_tunnel}, {0x250, (const void*)&s_ct_yank},    {0x5e0, (const void*)&s_ct_wrmove},
+    };
+    for (auto [off, fn] : slots) ct.tm_vtable[off / 8] = fn;
+    ct.mover_vtable[0x80 / 8] = (const void*)&s_ct_mover_vel;
+    auto put64 = [](uint8_t* at, const void* p) {
+      uint64_t v = (uint64_t)p;
+      std::memcpy(at, &v, 8);
+    };
+    put64(ct.tm, ct.tm_vtable);
+    put64(ct.mover, ct.mover_vtable);
+    put64(ct.cache + 0x290, &ct.probe[1]);
+    put64(ct.cache + 0xf8, ct.mover);
+    put64(ct.cache + 0x258, ct.pobj);
+  }
+  auto o_check = o.fn<MSABI bool (*)(void*)>(0x1422150);
+  // Values at and around the thresholds CheckTransitions compares against.
+  auto near = [&](float t, float range) {
+    switch (r.next() % 8) {
+      case 0: return t;
+      case 1: return std::nextafter(t, 1e30f);
+      case 2: return std::nextafter(t, -1e30f);
+      case 3: return r.any(range);
+      default: return r.uni(-range * 0.1f, range);
+    }
+  };
+  auto flag = [&](int pct) { return r.chance(pct) ? uint8_t(r.chance(80) ? 1 : r.next() | 1) : uint8_t(0); };
+  int n_true = 0, n_jump3 = 0;
+  for (int i = 0; i < n; ++i) {
+    static const int kPct[] = {0, 2, 6, 20};
+    const int pct = kPct[r.next() % 4];
+    for (int c = 0; c < int(kCtCalls); ++c) {
+      ct.pct[c] = pct;
+      for (auto& a : ct.ans[c]) a = r.next();
+    }
+    ct.pct[kLocked] = 30, ct.pct[kVol] = 40, ct.pct[kJumpButton] = 40, ct.pct[kAssistSel] = 50;
+    ct.pct[kRequest] = r.chance(50) ? 100 : 30;
+    for (auto& t : ct.tis) t = r.chance(50) ? near(0.4f, 1) : r.chance(50) ? near(0.5f, 1) : near(0.1f, 1);
+    ct.tip = r.uni(0, 1);
+    ct.vol_ok = r.chance(50);
+    ct.vol_up = r.chance(30) ? (r.chance(50) ? 0.0f : -0.0f) : r.any(5);
+    ct.f6e0 = near(0.2f, 1);
+    ct.tm7c0 = uint32_t(r.next()), ct.tm7d0 = uint32_t(r.next());
+    ct.comp_ok = r.chance(30), ct.p_ok = r.chance(70);
+    ct.comp[0x15040] = flag(60);
+    for (int j = 0; j < 12; ++j) ct.comp[0x15024 + j] = uint8_t(r.next()), ct.pobj[4 + j] = uint8_t(r.next());
+    *reinterpret_cast<uint16_t*>(ct.actor + 0x88) = r.chance(50) ? 0 : uint16_t(r.next());
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    std::memcpy(&a, &drv_vtable, 8);
+    a.actor = (uint64_t)ct.actor;
+    a.tm = (uint64_t)ct.tm;
+    a.cache = (uint64_t)ct.cache;
+    a.f2f2 = flag(30);
+    a.anim.value = uint8_t(r.next() % 6);
+    a.side_active = flag(20);
+    a.released = flag(60);
+    a.f42c = flag(30);
+    a.f22a = flag(50);
+    a.dist_check = flag(50);
+    a.exit = flag(20);
+    a.action_latch = flag(30);
+    a.f2f0 = flag(30);
+    Vec3 vd = Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)});
+    static const float kVy[] = {0.5f, 0.71f, 0.8f, -0.0001f};
+    if (r.chance(50)) {
+      float y = near(kVy[r.next() % 4], 1);
+      float s = std::sqrt(std::fmax(0.0f, 1 - y * y));
+      float ang = r.uni(-3.2f, 3.2f);
+      vd = {s * std::cos(ang), y, s * std::sin(ang)};
+    }
+    a.vel_dir = vd;
+    a.timer220 = near(0.0001f, 0.3f), a.timer224 = near(0.0001f, 0.3f), a.timer238 = near(0.0001f, 0.3f);
+    a.release_time = near(0.0001f, 0.3f), a.reverse_time = r.chance(60) ? 0.0f : near(0.0001f, 2);
+    a.nostick_time = near(0.15f, 0.3f);
+    a.stick_mag = near(0.7f, 1);
+    a.speed = near(10.0f, 20);
+    a.f234 = near(0.2f, 0.4f);
+    a.anim_range3 = r.chance(20) ? ct.tip : r.uni(0, 1);
+    // The wall and the probe's ledge near it.
+    Vec3 nw = Norm({r.uni(-1, 1), r.uni(-0.3f, 0.3f), r.uni(-1, 1)});
+    a.normal = r.chance(90) ? nw : Vec3{r.any(1), r.any(1), r.any(1)};
+    a.point = {r.uni(-1000, 1000), r.uni(-50, 300), r.uni(-1000, 1000)};
+    for (int j = 0; j < 4; ++j) ct.pos[j] = a.point + nw * r.uni(-1, 3) + Vec3{r.uni(-1, 1), r.uni(-3, 3), r.uni(-1, 1)};
+    for (WallRunProbe* p : {&ct.probe[0], &ct.post[0], &ct.post[1]}) {
+      for (auto& byte : reinterpret_cast<uint8_t(&)[sizeof *p]>(*p)) byte = uint8_t(r.next());
+      p->has_top = flag(60);
+      p->top_y = a.point.y + near(2.5f, 8);
+      p->valid = flag(80), p->f11fd = flag(85), p->f11fe = flag(85);
+      p->flags = uint8_t(r.next()) | (r.chance(80) ? 0x80 : 0);
+      p->point = a.point - nw * near(1.25f, 2) + Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)} * 0.1f;
+      p->normal = Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)});
+      for (Vec3& s : p->slot) s = a.point - nw * near(2.0f, 3);
+      if (r.chance(10)) p->top_y = ct.pos[r.next() % 4].y + 2.5f;
+    }
+    ct.probe[1] = ct.probe[0];
+    switch (r.next() % 10) {
+      case 0: a.enter_cam.r[2].x = a.enter_cam.r[2].z = 0.0f; break;
+      case 1: a.enter_cam.r[2].x = std::nanf(""); break;
+      default: {
+        Vec3 f = r.chance(70) ? Norm(-nw + Vec3{r.uni(-0.3f, 0.3f), 0, r.uni(-0.3f, 0.3f)}) : Norm({r.uni(-1, 1), 0, r.uni(-1, 1)});
+        a.enter_cam.r[2] = {f.x * r.uni(0.5f, 2), r.uni(-1, 1), f.z * r.uni(0.5f, 2), 0};
+      }
+    }
+    a.w2a4 = r.chance(70) ? -nw * r.uni(5, 25) : Vec3{r.uni(-20, 20), r.uni(-20, 20), r.uni(-20, 20)};
+    a.l398 = r.chance(70) ? nw : Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)});
+    a.l3a4 = r.chance(70) ? a.l398 : Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)});
+    o.exe.ref<double>(0xc10e6e8) = r.chance(5) ? double(r.any(0.1f)) : r.uni(0, 0.05f);
+    if (r.chance(10)) {
+      // Over the top: nothing else taken, the second probe collection has a ledge near the wall plane.
+      for (int c = int(kSwim); c <= int(kWrMove); ++c) ct.pct[c] = 0;
+      ct.pct[kLocked] = ct.pct[kVol] = 0, ct.pct[kRequest] = 100;
+      for (auto& t : ct.tis) t = 1.0f;
+      a.f42c = a.side_active = a.exit = 0, a.f22a = 1;
+      a.timer220 = a.timer224 = a.timer238 = a.reverse_time = 0.0f;
+      a.nostick_time = 1.0f, ct.tm7d0 &= ~0x100u;
+      a.normal = nw;
+      WallRunProbe& p = ct.post[1];
+      p.valid = 1, p.f11fd = flag(90), p.f11fe = flag(90), p.flags |= 0x80;
+      p.point = a.point - nw * near(1.25f, 1.5f);
+      for (Vec3& s : p.slot) s = a.point - nw * (r.chance(90) ? r.uni(-2, 2) : near(2.0f, 3));
+    }
+    *reinterpret_cast<uint32_t*>(ct.tm + 0x7c0) = ct.tm7c0;
+    *reinterpret_cast<uint32_t*>(ct.tm + 0x7d0) = ct.tm7d0;
+    std::memcpy(ct.mover + 0x6e0, &ct.f6e0, 4);
+    b = a;
+
+    for (int who = 0; who < 2; ++who) {
+      ct.log[who].clear();
+      ct.ids[who].clear();
+      std::memset(ct.occ[who], 0, sizeof ct.occ[who]);
+      ct.n_collect[who] = 0;
+    }
+    ct.drv[0] = reinterpret_cast<const uint8_t*>(&b);
+    ct.drv[1] = reinterpret_cast<const uint8_t*>(&a);
+    const bool ra = o_check(&a);
+    static CtWorld cw;
+    static CtExits cx;
+    const bool rb = CheckTransitions(b, ct.probe[0], cx, cw);
+    n_true += ra;
+    n_jump3 += ct.occ[1][kJump] == 3;
+    k.eq_u32(rb, ra, "0x1422150 result", i);
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1422150", i);
+    if (ct.log[0] != ct.log[1] && std::getenv("CT_DUMP")) {
+      for (int who = 0; who < 2; ++who) {
+        std::fprintf(stderr, "%s:", who ? "orig" : "port");
+        for (uint32_t c : ct.ids[who]) std::fprintf(stderr, " %u", c);
+        std::fprintf(stderr, "\n");
+      }
+    }
+    k.eq_bytes(ct.log[0], ct.log[1], "0x1422150 calls", i);
+    k.eq_bytes(span_of(&ct.probe[0], sizeof ct.probe[0]), span_of(&ct.probe[1], sizeof ct.probe[1]), "0x1422150 probe", i);
+  }
+  std::fprintf(stderr, "0x1422150: %d of %d leave; requests corner hook %d, idle %d, portal %d; third jump tried %d\n",
+               n_true, n, g_ct_req[0], g_ct_req[1], g_ct_req[2], n_jump3);
   return k.report();
 }
