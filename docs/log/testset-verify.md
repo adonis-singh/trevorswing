@@ -6,14 +6,16 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 
 ## Handoff
 
-- Tools: `tools/verify_run.sh [commit] [N jobs] [test regex]` builds the commit in a detached worktree
-  (`data/scratch/testset-verify/<short>/src`, `data/` and `volumes/.venv` symlinked), snapshots the repo's working
-  `tests/testset.txt`, and runs `tools/verify_sessions.py`: every test once per session against a recordings root
+- Tools: `tools/verify_run.sh [commit] [N jobs] [test regex]` reflink-copies the commit's head build
+  (`data/build-head/<commit>`, published by `tools/headcheck.sh`; default the one `latest` points at) to
+  `data/scratch/testset-verify/<short>/head`, so headcheck's pruning cannot remove it mid-run, links
+  `volumes/.venv` into it, snapshots the main checkout's `tests/testset.txt`, and runs `tools/verify_sessions.py`
+  (start it in tmux in swarm.slice; a run takes hours): every test once per session against a recordings root
   holding only that session (data/ mirrored by symlinks, no `dev/`; `testset/<s>` resolved at start, so a run keeps
   its set when `data/recordings/testset` moves), sessions in the outer loop so each recording is read once. Output in
   `data/scratch/testset-verify/<short>/` (`table.txt`, `results.json` written after each session, per-run logs in
   `runs/<session>/<test>.log`). `-R regex` reruns a subset, `--resume` keeps the runs already in results.json.
-  Remove a finished run's worktree with `git worktree remove --force <out>/src`.
+  Delete `<out>/head` when the run's results are posted.
 - A run after every new test set, at HEAD. Tests that do not compile show as "not built" (FAIL) rather than
   stopping the run. Per-session tests are those whose 2nd and 3rd ctest arguments are `data/recordings` and
   `tests/testset.txt` (extra arguments are passed through); everything else (oracles, `gta_*` on
