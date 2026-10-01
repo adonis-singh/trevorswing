@@ -25,7 +25,9 @@ struct PerchTargeting {  // first 0xfc0 bytes
   float UpInner, UpOuter, UpBreak;                              // +0xf5c
   float DownInner, DownOuter, DownBreak;                        // +0xf68
   float BreakTime;                                              // +0xf74
-  uint8_t padF78[0x18];
+  uint8_t padF78[0xc];
+  float OverrideScale;  // +0xf84 scale of the PerchTargetingOverride angles
+  uint8_t padF88[8];
   uint32_t LockId;    // +0xf90
   float LockF94;      // +0xf94
   uint8_t padF98[4];

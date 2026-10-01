@@ -41,7 +41,9 @@ struct TargetingView {
   Vec3 Eye;  // +0x30 distance origin
   uint8_t pad3c[0x24];
   Vec3 Facing;  // +0x60 -> record +0x110
-  uint8_t pad6c[0x14];
+  uint8_t pad6c[4];
+  Vec3 AltOrigin;  // +0x70 angle origin of the alternate builder
+  uint8_t pad7c[4];
   float Basis[9];  // +0x80 columns of the screen basis (side, up, forward)
   uint8_t padA4[0x30];
   Vec3 Origin;  // +0xd4 angle origin
@@ -53,9 +55,12 @@ struct TargetingView {
   uint8_t F1e3, F1e4;  // +0x1e3 either: wider facing limit (-0.5)
   uint8_t pad1e5;
   uint8_t Ground1e6, Ground1e7, Ground1e8;  // +0x1e6 any: ground persist values
-  uint8_t pad1e9[0x17];
+  uint8_t pad1e9[6];
+  uint8_t NoPriorityBonus;  // +0x1ef alternate builder: no +3 for LedgePath flag 21
+  uint8_t pad1f0[0x10];
 };
 static_assert(sizeof(TargetingView) == 0x200 && offsetof(TargetingView, Basis) == 0x80 &&
+              offsetof(TargetingView, AltOrigin) == 0x70 && offsetof(TargetingView, NoPriorityBonus) == 0x1ef &&
               offsetof(TargetingView, Origin) == 0xd4 && offsetof(TargetingView, MinHeight) == 0x1ac &&
               offsetof(TargetingView, Ground1e6) == 0x1e6);
 
@@ -86,7 +91,10 @@ inline constexpr size_t kCtxPos = 0x0c, kCtxNormal = 0x18, kCtxDir = 0x24;
 
 // World queries of the builder, in call order.
 struct BuildQueries {
-  virtual bool CustomBlocked(uint64_t entity) = 0;  // kind 5: component 0xb1f8d50 present with +0xb0 bit 1
+  virtual bool CustomBlocked(uint64_t entity) = 0;  // kind 5: LedgePathCylinderCrawl 0xb1f8d50 with +0xb0 bit 1
+  // Alternate builder: PerchTargetingOverride component 0xb1f47b0 (false = none), OverrideHorizontalAngle
+  // +0x48 and OverrideVerticalAngle +0x4c.
+  virtual bool TargetingOverride(uint64_t entity, float* horz, float* vert) = 0;
   virtual uint64_t CustomLaunch(uint64_t entity) = 0;  // CustomPointLaunch component 0xb1f88f0, 0 = none
   virtual bool CustomLaunchPoint(Vec3& p, uint64_t cpl) = 0;  // 0x10c5ec0(targeting, &p, cpl)
   virtual void LedgeAdjust(Vec3& adjusted, Vec3& p, Vec3& dir) = 0;  // kind 5: 0x10bf080
@@ -110,5 +118,13 @@ float PerchBaseScore(const PerchRecord& r, const Vec3& v, const float* cam, cons
 // mode is c.Mode; entityId the id of c.Entity.
 void BuildCandidate(PerchTargeting& t, CandidateCtx& c, const TargetingView& v, const PerchCommon& common,
                     const PerchMode* mode, const LedgePathComponent& comp, uint32_t entityId, BuildQueries& q);
+
+// 0x1456b40: score of the alternate builder from r.Facing (acosf) and r.Dist (distance along view +0x60).
+float PerchAltScore(const PerchRecord& r, bool priority);
+
+// 0x10c2ca0: the builder used while targeting +0xfb8 is set. Squared ranges, the PerchTargetingOverride
+// angles, no lock, persist or CustomPointLaunch exit-angle terms.
+void BuildCandidateAlt(PerchTargeting& t, const CandidateCtx& c, const TargetingView& v,
+                       const LedgePathComponent& comp, uint32_t entityId, BuildQueries& q);
 
 }  // namespace msm2::launch

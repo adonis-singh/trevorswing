@@ -258,7 +258,7 @@ hook sel_hitpos 2bf1a40
   callers 14584de-14584df 10c439c-10c439d
   pre  regs
   post pos    rax 12
-# Candidate builder 0x10c3490 (tests/launch/build_test.cpp): targeting tail, candidate context, view,
+# Candidate builders 0x10c3490 / 0x10c2ca0 (tests/launch/build_test.cpp): targeting tail, candidate context, view,
 # common config, LedgePath component, entity id and scoring mode at entry; world queries inside it.
 hook pb_build 10c3490
   callers 10bfeca-10bfecb 10bff12-10bff13
@@ -273,33 +273,51 @@ hook pb_build 10c3490
   post ttail  @rcx+0xf28 0x98
   post ctx    @rdx 0x90
 hook pb_comp 29bd860
-  callers 10c3560-10c3561 10c3b3e-10c3b3f
+  callers 10c3560-10c3561 10c3b3e-10c3b3f 10c2d85-10c2d86 10c2e86-10c2e87 10c3206-10c3207
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
 hook pb_comp2 29bea20
-  callers 10c356b-10c356c 10c3b49-10c3b4a
+  callers 10c356b-10c356c 10c3b49-10c3b4a 10c2d90-10c2d91 10c2e91-10c2e92 10c3211-10c3212
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
 hook pb_cpl 10c5ec0
-  callers 10c3b5c-10c3b5d
+  callers 10c3b5c-10c3b5d 10c3221-10c3222
   pre  pt     rdx 12
   post regs
   post pt     @rdx 12
 hook pb_ledgeadj 10bf080
-  callers 10c3bd1-10c3bd2
+  callers 10c3bd1-10c3bd2 10c3290-10c3291
   post a      @rdx 12
   post b      @r8 12
   post c      @r9 12
 hook pb_inside 146ad80
-  callers 10c3bdd-10c3bde
+  callers 10c3bdd-10c3bde 10c329c-10c329d
   post regs
 hook pb_cplset f98190
   callers 10c3db7-10c3db8
   pre  regs
   post regs
   post m      [rax] 0x30
+# Alternate builder 0x10c2ca0 (targeting +0xfb8 set) and its score 0x1456b40; its queries share the pb_* hooks.
+hook pa_build 10c2ca0
+  callers 10bfec3-10bfec4 10bff0b-10bff0c
+  max_calls_per_frame 8
+  pre  ttail  rcx+0xf28 0x98
+  pre  ctx    rdx 0x90
+  pre  cfg    [rcx+0xf28] 0x200
+  pre  shared [rcx+0x60] 0x40
+  pre  comp   [rdx+0x58] 0x90
+  pre  ent    [rdx+0x50] 0x10
+  pre  sctx   [rdx] 0x80
+  post ttail  @rcx+0xf28 0x98
+  post ctx    @rdx 0x90
+hook pa_score 1456b40
+  callers 10c33a6-10c33a7
+  pre  regs
+  pre  rec    rcx 0x130
+  post regs
 hook pb_score 1456be0
   callers 10c3cdd-10c3cde
   pre  rec    rcx 0x130
@@ -307,7 +325,7 @@ hook pb_score 1456be0
   pre  cam    r8 0x24
   post regs
 hook pb_insert 10becc0
-  callers 10c3f7f-10c3f80
+  callers 10c3f7f-10c3f80 10c342a-10c342b
   max_calls_per_frame 8
   pre  cand   rdx 0x130
 # Ranked insert 0x10becc0 with the whole record array (tests/launch/insert_test.cpp), first call per frame.

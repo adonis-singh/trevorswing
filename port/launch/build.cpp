@@ -4,6 +4,8 @@
 #include "msm2/launch_gather.h"
 #include "msm2/math.h"
 
+extern "C" float msm2cam_wine_acosf(float x);
+
 namespace msm2::launch {
 
 namespace {
@@ -211,6 +213,97 @@ void BuildCandidate(PerchTargeting& t, CandidateCtx& c, const TargetingView& v, 
     float k = Ramp(t.TargetTime, 0.0f, common.PersistTimeBonusDuration);
     rec.Score = (1.0f - k) * (ground ? common.PersistTimeBonusMaxGround : common.PersistTimeBonusMax) + s;
   }
+  q.Insert(rec);
+}
+
+float PerchAltScore(const PerchRecord& r, bool priority) {
+  float s1 = 1.0f - Sat(msm2cam_wine_acosf(r.Facing) * FloatFromBits(0x3f95abac) - FloatFromBits(0x3ca72f05));
+  float s2 = 1.0f - Sat((r.Dist - 5.0f) * FloatFromBits(0x3cdd67c9));
+  float s = s2 * FloatFromBits(0x3dcccccd) + s1;
+  return priority ? s : s * FloatFromBits(0x3f68ba2e);
+}
+
+void BuildCandidateAlt(PerchTargeting& t, const CandidateCtx& c, const TargetingView& v,
+                       const LedgePathComponent& comp, uint32_t entityId, BuildQueries& q) {
+  float rOut = t.RangeOuter * t.RangeOuter, rIn = t.RangeInner * t.RangeInner;
+  float pOut = t.PriorityRangeOuter * t.PriorityRangeOuter, pIn = t.PriorityRangeInner * t.PriorityRangeInner;
+  uint8_t kind = comp.Kind;
+  bool flag21 = comp.Flags >> 21 & 1;
+  bool priority = flag21 || (comp.Flags >> 20 & 1);
+  if (kind == 5 && q.CustomBlocked(c.Entity)) return;
+  Vec3 p = CtxVec(c, kCtxPos);
+  bool same = c.TargetEntity && c.Entity == c.TargetEntity && c.Segment == c.TargetSegment;
+  float horz = same ? t.HorzOuter : t.HorzInner;
+  float up = same ? t.UpOuter : t.UpInner;
+  float down = same ? t.DownOuter : t.DownInner;
+  float oh, ov;
+  if (q.TargetingOverride(c.Entity, &oh, &ov)) {
+    float dh = same ? t.HorzOuter - t.HorzInner : 0.0f;
+    float du = same ? t.UpOuter - t.UpInner : 0.0f;
+    float dd = same ? t.DownOuter - t.DownInner : 0.0f;
+    if (oh >= 0.0f) horz = oh * t.OverrideScale + dh;
+    if (ov >= 0.0f) {
+      up = ov * t.OverrideScale + du;
+      down = ov * t.OverrideScale + dd;
+    }
+  }
+
+  float dx = p.x - v.AltOrigin.x, dy = p.y - v.AltOrigin.y, dz = p.z - v.AltOrigin.z;
+  const float* B = v.Basis;
+  float sa = (dy * B[3] + dx * B[0]) + dz * B[6];
+  float sb = (dy * B[4] + dx * B[1]) + dz * B[7];
+  float sc = (dy * B[5] + dx * B[2]) + dz * B[8];
+  float yaw = Atan2(sa, sc);
+  float h = Len2Max(sc, sa);
+  float pitch = Atan2(sb, h) * kNegDeg;
+  if (fabs_bits(yaw * kDeg) > horz) return;
+  if (!(pitch >= float(-sf(up)))) return;
+  if (pitch > down) return;
+  if (!(0.0f >= t.MinAimAngle)) {
+    Vec3 n = Norm(p - v.Eye);
+    if (!(AngleBetween(v.AimDir, n) >= t.MinAimAngle * kRad)) return;
+  }
+  float ex = p.x - v.Eye.x, ey = p.y - v.Eye.y, ez = p.z - v.Eye.z;
+  float d2 = (ey * ey + ex * ex) + ez * ez;
+  float outer = priority ? pOut : rOut, inner = priority ? pIn : rIn;
+  if (d2 > (same ? outer : inner)) return;
+  if (!(comp.Flags >> 3 & 1)) {
+    Vec3 nrm = CtxVec(c, kCtxNormal);
+    if ((nrm.x * dx + nrm.y * dy) + nrm.z * dz > 0.0f) return;
+  }
+  uint64_t cpl = q.CustomLaunch(c.Entity);
+  if (!q.CustomLaunchPoint(p, cpl)) return;
+  if (!(p.y >= v.MinHeight)) return;
+  if (kind == 5) {
+    Vec3 adjusted = p, d = CtxVec(c, kCtxDir);
+    q.LedgeAdjust(adjusted, p, d);
+    if (q.Blocked(p)) return;
+  }
+  Vec3 dir = Norm({dx, dy, dz});
+
+  PerchRecord rec;
+  std::memset(&rec, 0, sizeof rec);
+  std::memcpy(rec.LedgeData, c.Ledge, sizeof c.Ledge);
+  rec.Normal = CtxVec(c, kCtxNormal);
+  rec.Dir = CtxVec(c, kCtxDir);
+  rec.Target = p;
+  rec.Adjusted = p;
+  rec.Id = entityId;
+  rec.Segment = c.Segment;
+  rec.Dist = (dx * v.Facing.x + dy * v.Facing.y) + dz * v.Facing.z;
+  rec.Facing = (dir.y * v.Facing.y + dir.x * v.Facing.x) + dir.z * v.Facing.z;
+  rec.Kind = comp.Kind;
+  rec.PathFlags[0] = comp.Flags;
+  rec.PathFlags[1] = comp.Flags2;
+  float score = PerchAltScore(rec, priority);
+  rec.Selected = 1;
+  rec.Score = score;
+  rec.Type = kind == 5 ? 0x10 : kind == 0xa ? 0x14 : 2;
+  if (!v.NoPriorityBonus && flag21) {
+    score = score + 3.0f;
+    rec.Score = score;
+  }
+  rec.BuildScore = score;
   q.Insert(rec);
 }
 

@@ -1,4 +1,5 @@
-// Differential test of the HeroPerchTargeting candidate builder 0x10c3490 and its base score 0x1456be0.
+// Differential test of the HeroPerchTargeting candidate builders 0x10c3490 (base score 0x1456be0) and
+// 0x10c2ca0 (score 0x1456b40).
 // Each recorded builder call is replayed from its targeting state, candidate context, view, configs and
 // LedgePath component at entry; the world queries come from their hooks inside the call, in order. The
 // candidate passed to the ranked insert 0x10becc0 (all 0x130 bytes), the targeting tail +0xf28..+0xfc0 and
@@ -67,8 +68,16 @@ void compare(ts::Checker& chk, const void* got, std::span<const uint8_t> want, s
   }
 }
 
+// Return addresses of the two FindComponent variants (0x29bd860, 0x29bea20) per query of a builder.
+struct Sites {
+  uint64_t blocked[2], override_[2], cpl[2];
+};
+constexpr Sites kDefault{{0x10c3560, 0x10c356b}, {0, 0}, {0x10c3b3e, 0x10c3b49}};
+constexpr Sites kAlt{{0x10c2d85, 0x10c2d90}, {0x10c2e86, 0x10c2e91}, {0x10c3206, 0x10c3211}};
+
 struct Replay final : BuildQueries {
   uint64_t frame;
+  const Sites* sites;
   std::deque<const ts::Call*> comp, cpl, adj, blocked, cplset, insert;
   // scored: the game called the base score, which it does exactly when it inserts; the insert hook has a
   // per-frame cap, so the insert itself may be unrecorded.
@@ -81,18 +90,25 @@ struct Replay final : BuildQueries {
     q.pop_front();
     return c;
   }
-  const ts::Call* findComp(uint64_t ret0, uint64_t ret1) {
+  const ts::Call* findComp(const uint64_t* site) {
     auto c = pop(comp, "no FindComponent call");
     uint64_t ret = ts::at<uint64_t>(c->pre_dump("ret"), 0);
-    if (ret != img_ + ret0 && ret != img_ + ret1) fail(frame, "FindComponent from an unexpected site");
+    if (ret != img_ + site[0] && ret != img_ + site[1]) fail(frame, "FindComponent from an unexpected site");
     return c;
   }
   bool CustomBlocked(uint64_t) override {
-    auto c = findComp(0x10c3560, 0x10c356b);
+    auto c = findComp(sites->blocked);
     if (c->post_regs().rax == 0) return false;
     return (ts::at<uint8_t>(c->post_dump("comp"), 0xb0) & 2) != 0;
   }
-  uint64_t CustomLaunch(uint64_t) override { return findComp(0x10c3b3e, 0x10c3b49)->post_regs().rax; }
+  bool TargetingOverride(uint64_t, float* horz, float* vert) override {
+    auto c = findComp(sites->override_);
+    if (c->post_regs().rax == 0) return false;
+    *horz = ts::at<float>(c->post_dump("comp"), 0x48);
+    *vert = ts::at<float>(c->post_dump("comp"), 0x4c);
+    return true;
+  }
+  uint64_t CustomLaunch(uint64_t) override { return findComp(sites->cpl)->post_regs().rax; }
   bool CustomLaunchPoint(Vec3& p, uint64_t) override {
     auto c = pop(cpl, "no 0x10c5ec0 call");
     Vec3 in = vec(c->pre_dump("pt"));
@@ -147,57 +163,71 @@ int main(int argc, char** argv) {
     ts::Checker chk{"launch_build " + dir};
     uint64_t img = rec.image_base;
 
-    auto scores = rec.calls("pb_score");
-    auto builds = rec.calls("pb_build");
     auto comp = rec.calls("pb_comp"), comp2 = rec.calls("pb_comp2"), cpl = rec.calls("pb_cpl");
     auto adj = rec.calls("pb_ledgeadj"), blocked = rec.calls("pb_inside"), cplset = rec.calls("pb_cplset");
     auto inserts = rec.calls("pb_insert");
     int nIns = 0, nSkip = 0, nScore = 0;
-    for (auto& c : builds) {
-      uint64_t f = c.frame;
-      PerchTargeting t;
-      std::memset(&t, 0, sizeof t);
-      auto tail = c.pre_dump("ttail");
-      std::memcpy((uint8_t*)&t + offsetof(PerchTargeting, View), tail.data(), sizeof t - offsetof(PerchTargeting, View));
-      auto ctx = load<CandidateCtx>(c.pre_dump("ctx"));
-      auto view = load<TargetingView>(c.pre_dump("cfg"));
-      auto common = load<PerchCommon>(c.pre_dump("shared"));
-      auto lp = load<LedgePathComponent>(c.pre_dump("comp"));
-      auto ent = c.pre_dump("ent");
-      uint32_t id = (uint32_t)(ts::at<uint16_t>(ent, 8) & 0x7ff) << 20 | (ts::at<uint32_t>(ent, 0xc) & 0xfffff);
-      PerchMode mode{};
-      bool hasMode = ctx.Mode != 0;
-      if (hasMode) mode = load<PerchMode>(c.pre_dump("sctx"));
+    size_t nBuild[2] = {};
+    for (int alt = 0; alt < 2; alt++) {
+      if (alt && !rec.hook_by_name("pa_build")) continue;
+      auto builds = rec.calls(alt ? "pa_build" : "pb_build");
+      auto scores = rec.calls(alt ? "pa_score" : "pb_score");
+      nBuild[alt] = builds.size();
+      for (auto& c : builds) {
+        uint64_t f = c.frame;
+        PerchTargeting t;
+        std::memset(&t, 0, sizeof t);
+        auto tail = c.pre_dump("ttail");
+        std::memcpy((uint8_t*)&t + offsetof(PerchTargeting, View), tail.data(),
+                    sizeof t - offsetof(PerchTargeting, View));
+        auto ctx = load<CandidateCtx>(c.pre_dump("ctx"));
+        auto view = load<TargetingView>(c.pre_dump("cfg"));
+        auto common = load<PerchCommon>(c.pre_dump("shared"));
+        auto lp = load<LedgePathComponent>(c.pre_dump("comp"));
+        auto ent = c.pre_dump("ent");
+        uint32_t id = (uint32_t)(ts::at<uint16_t>(ent, 8) & 0x7ff) << 20 | (ts::at<uint32_t>(ent, 0xc) & 0xfffff);
+        PerchMode mode{};
+        bool hasMode = ctx.Mode != 0;
+        if (hasMode) mode = load<PerchMode>(c.pre_dump("sctx"));
 
-      Replay q;
-      q.frame = f, q.chk = &chk, q.img_ = img;
-      for (auto* x : inside(comp, c)) q.comp.push_back(x);
-      for (auto* x : inside(comp2, c)) q.comp.push_back(x);
-      std::sort(q.comp.begin(), q.comp.end(), [](auto* a, auto* b) { return pre_ix(*a) < pre_ix(*b); });
-      q.cpl = inside(cpl, c), q.adj = inside(adj, c), q.blocked = inside(blocked, c);
-      q.cplset = inside(cplset, c), q.insert = inside(inserts, c);
-      auto sc = inside(scores, c);
-      q.scored = !sc.empty();
-      BuildCandidate(t, ctx, view, common, hasMode ? &mode : nullptr, lp, id, q);
-      chk.eq_u32(q.inserted, q.scored, "candidate inserted", f);
-      if (!q.comp.empty() || !q.cpl.empty() || !q.adj.empty() || !q.blocked.empty() || !q.cplset.empty() ||
-          !q.insert.empty())
-        fail(f, "recorded builder calls left over");
-      nIns += q.compared, nSkip += q.skipped;
-      for (auto* s : sc) {
-        auto r = load<PerchRecord>(s->pre_dump("rec"));
-        float M[9];
-        std::memcpy(M, s->pre_dump("cam").data(), sizeof M);
-        chk.eq_f32(PerchBaseScore(r, vec(s->pre_dump("vec")), M, hasMode ? &mode : nullptr),
-                   s->post_regs().xmm_f(0), "base score", f);
-        nScore++;
+        Replay q;
+        q.frame = f, q.chk = &chk, q.img_ = img, q.sites = alt ? &kAlt : &kDefault;
+        for (auto* x : inside(comp, c)) q.comp.push_back(x);
+        for (auto* x : inside(comp2, c)) q.comp.push_back(x);
+        std::sort(q.comp.begin(), q.comp.end(), [](auto* a, auto* b) { return pre_ix(*a) < pre_ix(*b); });
+        q.cpl = inside(cpl, c), q.adj = inside(adj, c), q.blocked = inside(blocked, c);
+        q.cplset = inside(cplset, c), q.insert = inside(inserts, c);
+        auto sc = inside(scores, c);
+        q.scored = !sc.empty();
+        if (alt)
+          BuildCandidateAlt(t, ctx, view, lp, id, q);
+        else
+          BuildCandidate(t, ctx, view, common, hasMode ? &mode : nullptr, lp, id, q);
+        chk.eq_u32(q.inserted, q.scored, "candidate inserted", f);
+        if (!q.comp.empty() || !q.cpl.empty() || !q.adj.empty() || !q.blocked.empty() || !q.cplset.empty() ||
+            !q.insert.empty())
+          fail(f, "recorded builder calls left over");
+        nIns += q.compared, nSkip += q.skipped;
+        for (auto* s : sc) {
+          auto r = load<PerchRecord>(s->pre_dump("rec"));
+          float got;
+          if (alt) {
+            got = PerchAltScore(r, (s->pre_regs().rdx & 0xff) != 0);
+          } else {
+            float M[9];
+            std::memcpy(M, s->pre_dump("cam").data(), sizeof M);
+            got = PerchBaseScore(r, vec(s->pre_dump("vec")), M, hasMode ? &mode : nullptr);
+          }
+          chk.eq_f32(got, s->post_regs().xmm_f(0), alt ? "alternate score" : "base score", f);
+          nScore++;
+        }
+        compare(chk, (uint8_t*)&t + offsetof(PerchTargeting, View), c.post_dump("ttail"),
+                sizeof t - offsetof(PerchTargeting, View), offsetof(PerchTargeting, View), "targeting", f);
+        compare(chk, &ctx, c.post_dump("ctx"), sizeof ctx, 0, "context", f);
       }
-      compare(chk, (uint8_t*)&t + offsetof(PerchTargeting, View), c.post_dump("ttail"),
-              sizeof t - offsetof(PerchTargeting, View), offsetof(PerchTargeting, View), "targeting", f);
-      compare(chk, &ctx, c.post_dump("ctx"), sizeof ctx, 0, "context", f);
     }
-    std::printf("%s: %zu builder calls, %d inserts compared, %d past the insert hook cap, %d base scores\n",
-                dir.c_str(), builds.size(), nIns, nSkip, nScore);
+    std::printf("%s: %zu default + %zu alternate builder calls, %d inserts compared, %d past the insert hook cap, "
+                "%d scores\n", dir.c_str(), nBuild[0], nBuild[1], nIns, nSkip, nScore);
     total += chk.checked;
     rc |= chk.report();
   }
