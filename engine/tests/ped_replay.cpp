@@ -141,6 +141,7 @@ uint64_t playerControl(uint64_t) {
 int main(int argc, char** argv) {
     using namespace tse;
     std::map<uint32_t, uint64_t> diffOffsets;
+    uint64_t concurrent380 = 0;
     uint64_t calls = 0, skipped = 0;
     struct TaskReplay {
         const char* hook;
@@ -205,9 +206,16 @@ int main(int argc, char** argv) {
             auto want = c.post_dump("ped");
             g_check.checked++;
             bool same = true;
+            // ped +0x380..+0x38c (a world position) is written by another thread; 0x1b62070 never addresses it.
+            if (std::memcmp(c.pre_dump("ped").data() + 0x380, want.data() + 0x380, 0x10) != 0) concurrent380++;
             for (uint32_t o = 0; o < 0x1a00; o += 4)
-                if (std::memcmp(got + o, want.data() + o, 4) != 0) {
-                    diffOffsets[o]++;
+                if (o >= 0x380 && o < 0x390) {
+                    continue;
+                } else if (std::memcmp(got + o, want.data() + o, 4) != 0) {
+                    if (diffOffsets[o]++ < 3)
+                        std::printf("frame %llu: ped +0x%x before %08x, translation %08x, game %08x\n",
+                                    (unsigned long long)g_frame, o, ts::at<uint32_t>(c.pre_dump("ped"), o),
+                                    ts::at<uint32_t>({got, 0x1a00}, o), ts::at<uint32_t>(want, o));
                     same = false;
                 }
             if (!same) g_check.failed++;
@@ -407,6 +415,8 @@ int main(int argc, char** argv) {
     }
     std::printf("pre-steps %llu (%llu without velocity calls)\n", (unsigned long long)calls, (unsigned long long)skipped);
     for (auto& [o, n] : diffOffsets) std::printf("  ped +0x%x differs after the pre-step in %llu calls\n", o, (unsigned long long)n);
+    std::printf("  ped +0x380 changed by another thread during %llu pre-steps (not compared)\n",
+                (unsigned long long)concurrent380);
     int rc = g_check.report();
     for (TaskReplay& t : tasks) {
         std::printf("%s: %llu calls (%llu need answers the recording lacks, not compared; with 0 for those answers "
