@@ -97,7 +97,7 @@ namespace {
 // the step's part along the offset (at most the offset) and the step loses it; the feet from the probe's
 // clearance, their height fading from `lift` over the last 70% of the turn; side = 2 hover.
 void ProbeStep(ToWallRunShared& s, Vec3& disp, ToWallRunCalls& c) {
-  const WallRunProbe& W = *c.Probe();
+  const WallRunProbe& W = *c.ProbeComponent();
   if (W.valid) {
     s.normal = W.normal;
     sf x = s.normal.x, z = s.normal.z;
@@ -146,7 +146,7 @@ void ProbeStep(ToWallRunShared& s, Vec3& disp, ToWallRunCalls& c) {
   s.feet = {float(fx * dd), float(fy * dd), float(fz * dd)};
   s.feet.y = float((sf(1.0f) - w) * sf(s.lift));
   c.Feet(s.feet);
-  const sf h = c.Hover(s.point, s.normal, F(0x3f400000));
+  const sf h = wallrun::Hover(s.point, s.normal, F(0x3f400000), c);
   s.side = float(h + h);
 }
 
@@ -347,7 +347,7 @@ void ToWallRunOnEnter(ToWallRunShared& s, const ToWallRunRequest& q, ToWallRunCa
   const sf yaw = Yaw(s.up, s.normal);
   c.GraphVar(0x4c4ff823, float(Sat((yaw - sf(F(0xc2b40000))) * sf(F(0x3bb60b61)))));
   c.HmmCrawlExit();
-  if (c.Probe()) c.ProbeSetWallTimed(s.point, s.normal, ToWallRunOffset(s, c));
+  if (c.ProbeComponent()) c.ProbeSetWallTimed(s.point, s.normal, ToWallRunOffset(s, c));
   s.feet = s.l_feet = {0.0f, 0.0f, 0.0f};
   s.lift = kUnset;
   c.AbilityLock();
@@ -407,7 +407,7 @@ bool ToWallRunLocalCheckTransitions(ToWallRunLocal& d, ToWallRunCalls& c) {
   o.keep_clip = 1;
   o.f25 = 1;
   o.use_dir = 1;
-  if (wallrun::ReEnter(d.point, d.normal, d.wall_handle, kUp, &o, *c.Probe(), c.ReentryTm(), c)) return true;
+  if (wallrun::ReEnter(d.point, d.normal, d.wall_handle, kUp, &o, *c.ProbeComponent(), c.ReentryTm(), c)) return true;
   return c.Fall();
 }
 
@@ -420,7 +420,7 @@ void ToWallRunLocalOnExit(ToWallRunCalls& c) {
 void ToWallRunLocalFrame(ToWallRunLocal& d, ToWallRunCalls& c) {
   if (!Runs(d.batch_flags)) return;
   if (sf(c.TimeInState()) >= sf(F(0x38d1b717))) {
-    const WallRunProbe& W = *c.Probe();
+    const WallRunProbe& W = *c.ProbeComponent();
     if (W.valid) {
       d.point = W.point;
       d.normal = W.normal;

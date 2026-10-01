@@ -120,7 +120,7 @@ struct ToWallRunCalls : wallrun::WallRunReentryCalls {
   virtual void AnimRequest(uint32_t anim) = 0;  // AnimGraph_Request 0x28c7080(graph, &h, anim, 0, -1.0, 0)
   virtual void GraphVar(uint32_t hash, float v) = 0;  // 0x28cebc0(graph, hash, v)
   virtual void HmmCrawlExit() = 0;  // 0x10ba850(HMM); 0x350cf90(HMM) returns an object, its +0x154 |= 0x4000000
-  virtual const WallRunProbe* Probe() = 0;  // W; null without
+  virtual const WallRunProbe* ProbeComponent() = 0;  // W (the hover: component 0xb1f48c0 of the actor); null without
   virtual void ProbeSetWallTimed(const Vec3& point, const Vec3& normal, const Vec3& disp) = 0;  // 0xf55f30(W, .., 1)
   virtual uint64_t CurrentClip() = 0;  // EntityRegistry_Lookup(0x14ba9da60, Handle_Get(graph +0x70)), not tested
   virtual float ClipRange(uint64_t clip, uint32_t hash) = 0;  // EntityConfig_Range 0x3257000(actor, clip, hash)
@@ -143,7 +143,8 @@ struct ToWallRunCalls : wallrun::WallRunReentryCalls {
   // HMM 0x350d190(m, &v, 1, 0, 1, 0), 0x350d2f0(m, &v, 1, 0, 1), 0x350d030(m, &v, 1, 0, 1).
   virtual void Feet(const Vec3& v) = 0;
   virtual float TimeInPhase() = 0;  // State_TimeInPhase 0x3673d20(shared state, 0)
-  virtual float Hover(const Vec3& point, const Vec3& normal, float k) = 0;  // 0x1413e00(actor, &point, &normal, k)
+  // The hover 0x1413e00 (wallrun::Hover): 0x107dd60(component 0xb220220 of the actor) +0xb0; false without either.
+  virtual bool HeroConfigB0(float* v) = 0;
   // ---- driver
   virtual ToWallRunShared& Remote() = 0;  // component 0xb25cda0 of the actor
   virtual void CameraFromCrawl() = 0;  // 0xf7e220([cache+0x108]+0x3a8, 0)

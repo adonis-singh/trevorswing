@@ -6,8 +6,8 @@
 //     handle, entity, mover, anim graph, clip, HMM, probe and ability calls stubbed)
 //   0x140bbf0 shared OnExit (base 0x14138d0 real; [cache+0xa8] vf+0x58, the mover and HMM calls stubbed)
 //   0x140bde0 batch A on 1 or 2 states (0x140cae0, the motion 0x140d560 with TurnAway 0x1413b90, the probe step
-//     0x140cfc0 and the matrix helpers real; the graph and clip queries, HeroState_Move, the mover, position,
-//     feet, TimeInPhase and the hover 0x1413e00 stubbed)
+//     0x140cfc0, the hover 0x1413e00 with AngleBetween and tanf 0x506fca7 and the matrix helpers real; the graph
+//     and clip queries, HeroState_Move, the mover, position, feet, TimeInPhase and 0x107dd60 stubbed)
 //   0x140be80 batch B (0x1414140, vf20 real)
 //   0x140dc10 driver OnEnter (base 0x1414180, 0x3678b70, vf20 0x1414470, vf19 0x140deb0 real; input, stick,
 //     ability lock, 0x34d2e50, 0xf55f30, 0xf1ec40 and the camera 0xf7e220 stubbed)
@@ -88,7 +88,7 @@ Vec3 pos(Rng& r) { return ext3(r, {r.uni(-50, 50), r.uni(-5, 50), r.uni(-50, 50)
 enum Call : uint32_t {
   kResolve, kEntity, kAttach, kFlagsSet, kFlagsClear, kDetach, kA8, kWallInfo, kRestart, kAnimReq, kVar, kHmmExitA,
   kHmmExitB, kPosition, kProbeSet, kLock, kUnlock, kRange, kMoverUp, kHmmSpeedA, kHmmSpeedB, kHmmSpeedC, kAnimTime,
-  kRootDelta, kRoot, kMove, kPose, kSetPos, kTip, kFeetA, kFeetB, kFeetC, kHover, kTis, kStick, kC2d8Enter,
+  kRootDelta, kRoot, kMove, kPose, kSetPos, kTip, kFeetA, kFeetB, kFeetC, kTis, kStick, kC2d8Enter,
   kC2d8Exit, kBaseExit, kCamCrawl, kRemoteComp, k7a0, kTopMount, kToLedge, kAnimToWallRun, kFall, kRequest
 };
 
@@ -100,7 +100,7 @@ struct Ctx {
   alignas(16) uint8_t cache[0x300] = {}, actor[0x90] = {}, actor_x[0x80] = {}, graph[0x640] = {}, clip[0x410] = {},
                       tm[0xb20] = {}, mover[2][0x780] = {}, hmm[0x10] = {}, a8[0x10] = {}, went[0x90] = {},
                       ability[0x10] = {}, a0[0x60] = {}, input[0x10] = {}, entry[0x10] = {}, c2d8[0x10] = {},
-                      cam[2][0x400] = {}, hobj[2][0x160] = {};
+                      cam[2][0x400] = {}, hobj[2][0x160] = {}, cfg_comp[0x10] = {}, cfg[0xc0] = {};
   alignas(16) float xform[0x20] = {};
   alignas(16) WallRunProbe probe{};
   const void* tm_vt[0x120] = {};
@@ -113,9 +113,10 @@ struct Ctx {
   uint32_t wall_h = 0, last_anim = 0;
   bool has_wall_ent = false, has_actor_m = false, has_a8 = false, has_mover = false, has_hmm = false;
   bool has_input = false, has_entry = false, held = false, has_probe = false, has_2d8 = false, has_ability = false;
+  bool has_cfg_comp = false, has_cfg = false;
   launch::RootDelta rd{}, root{};
   Vec3 pos{}, stick{};
-  float range[2] = {}, anim_t = 0, tip = 0, hover = 0, tis = 0, stick_mag = 0;
+  float range[2] = {}, anim_t = 0, tip = 0, tis = 0, stick_mag = 0;
   uint64_t next = 0;
   bool r_7a0 = false, r_top = false, r_ledge = false, r_animwr = false, r_fall = false, r_req = false;
   struct {
@@ -254,7 +255,7 @@ struct Port final : ToWallRunCalls {
     call(0, kHmmExitA), call(0, kHmmExitB);
     c.hobj[0][0x157] |= 4;
   }
-  const WallRunProbe* Probe() override { return c.has_probe ? &c.probe : nullptr; }
+  const WallRunProbe* ProbeComponent() override { return c.has_probe ? &c.probe : nullptr; }
   void ProbeSetWallTimed(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
     call(0, kProbeSet), val(0, point), val(0, normal), val(0, disp), val(0, uint8_t(1));
   }
@@ -302,9 +303,10 @@ struct Port final : ToWallRunCalls {
     call(0, kTip);
     return c.tip;
   }
-  float Hover(const Vec3& point, const Vec3& normal, float k) override {
-    call(0, kHover), val(0, point), val(0, normal), val(0, k);
-    return c.hover;
+  bool HeroConfigB0(float* v) override {
+    if (!c.has_cfg_comp || !c.has_cfg) return false;
+    *v = get<float>(c.cfg + 0xb0);
+    return true;
   }
 
   ToWallRunShared& Remote() override {
@@ -350,9 +352,16 @@ MSABI void* s_entity(const uint32_t* h) {
   return c.has_wall_ent ? c.went : nullptr;
 }
 MSABI const void* s_comp(const uint8_t* at, const uint8_t* cls) {
-  need(cls == c.base + 0xb25cda0 && at == c.actor + (get<uint16_t>(c.actor + 0x88) ? 0x80 : 0x58));
+  need(at == c.actor + (get<uint16_t>(c.actor + 0x88) ? 0x80 : 0x58));
+  if (cls == c.base + 0xb220220) return c.has_cfg_comp ? c.cfg_comp : nullptr;
+  if (cls == c.base + 0xb1f48c0) return c.has_probe ? &c.probe : nullptr;
+  need(cls == c.base + 0xb25cda0);
   call(1, kRemoteComp);
   return &c.proc;
+}
+MSABI const void* s_config(const void* comp) {
+  need(comp == c.cfg_comp);
+  return c.has_cfg ? c.cfg : nullptr;
 }
 MSABI uint32_t* s_wall_attach(const void* self, uint32_t* out, uint32_t handle) {
   need(is_self(self));
@@ -495,11 +504,6 @@ MSABI void s_feet_c(const void* m, const Vec3* v, uint8_t a, float f, uint8_t b)
   need(m == c.hmm);
   call(1, kFeetC), val(1, *v), val(1, a), val(1, f), val(1, b);
 }
-MSABI float s_hover(const void* actor, const Vec3* p, const Vec3* n, float k) {
-  need(actor == c.actor);
-  call(1, kHover), val(1, *p), val(1, *n), val(1, k);
-  return c.hover;
-}
 MSABI float s_tis(const void* self) {
   need(is_self(self));
   call(1, kTis);
@@ -630,7 +634,9 @@ void random_engine(Rng& r) {
   std::memcpy(c.clip + 0x3f0, &phase, 4);
   c.range[0] = r.chance(20) ? -1.0f : maybe(r, r.uni(0.1f, 1.0f));
   c.range[1] = r.chance(20) ? -1.0f : maybe(r, r.uni(0, 1.0f));
-  c.hover = maybe(r, r.uni(-0.2f, 0.8f));
+  c.has_cfg_comp = r.chance(90), c.has_cfg = r.chance(90);
+  const float radius = maybe(r, r.uni(0.2f, 0.8f));
+  std::memcpy(c.cfg + 0xb0, &radius, 4);
 
   WallRunProbe& W = c.probe;
   W.valid = uint8_t(r.chance(70) ? 1 + r.next() % 255 : 0);
@@ -639,6 +645,8 @@ void random_engine(Rng& r) {
   W.clearance = maybe(r, r.uni(0, 0.6f));
   W.has_top = uint8_t(r.chance(50) ? 0 : r.next());
   W.top_gap = r.chance(10) ? 2.3f : maybe(r, r.uni(0, 5));
+  W.f11fd = uint8_t(r.chance(50)), W.f11fe = uint8_t(r.chance(50));
+  W.slot[1] = pos(r), W.slot[2] = pos(r);
 }
 
 void random_shared(Rng& r, ToWallRunShared& s) {
@@ -717,7 +725,7 @@ int main(int argc, char** argv) {
       {0x119e880, (const void*)&s_move},        {0x3514690, (const void*)&s_pose},
       {0x2cf6a30, (const void*)&s_set_pos},     {0x3673d20, (const void*)&s_tip},
       {0x350d190, (const void*)&s_feet_a},      {0x350d2f0, (const void*)&s_feet_b},
-      {0x350d030, (const void*)&s_feet_c},      {0x1413e00, (const void*)&s_hover},
+      {0x350d030, (const void*)&s_feet_c},      {0x107dd60, (const void*)&s_config},
       {0x3673d70, (const void*)&s_tis},         {0x29e1050, (const void*)&s_input_entry},
       {0x29df9b0, (const void*)&s_analog_above}, {0x144e060, (const void*)&s_stick},
       {0xf1ec40, (const void*)&s_2d8_enter},    {0xf20c50, (const void*)&s_2d8_exit},
