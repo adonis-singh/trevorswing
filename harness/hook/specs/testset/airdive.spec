@@ -9,3 +9,16 @@ hook ad_move 119f930
   pre  drv    rcx 0x168
   pre  disp   rdx 12
   pre  fwd    r8 12
+
+# HTM batch update 0x113cf10(tm, dt): the swing-fail timer +0xb54 (+= dt while +0xb7c, written by
+# TransitionSwing, is this frame's value 0xc10e708, else 0) and the once-per-airtime byte +0xab0, whose
+# reset tests the current state's class with ClassInfo_IsA.
+hook tm_upd 113cf10
+  pre  regs
+  pre  tm     rcx 0xbc0
+  pre  clock  img+0xc10e6e0 0x30
+  post tm     @rcx 0xbc0
+hook tm_upd_isa 29ba530
+  callers 113d1c5-113d22c
+  pre  regs
+  post regs
