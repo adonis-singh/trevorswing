@@ -295,7 +295,15 @@ def render(gdir: Path, s_from: int | None, s_to: int | None, out: Path | None) -
         enc.stdin.write(img.tobytes())
     enc.stdin.close()
     enc.wait()
-    info = {"out": str(out), "frames": len(ss), "script_frames": [ss[0], ss[-1]], "gta_latency_ms": round(latency_ms, 1)}
+    def events(track: dict) -> list:
+        ev = []
+        for s in range(s_from, s_to):
+            if s in track and (not ev or ev[-1][1] != track[s][0]):
+                ev.append([s, track[s][0], round(track[s][1], 1)])
+        return ev
+
+    info = {"out": str(out), "frames": len(ss), "script_frames": [ss[0], ss[-1]], "gta_latency_ms": round(latency_ms, 1),
+            "events": {"msm2": events(mt), "host": events(gt)}}
     (gdir / f"sbs_{name}_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
 
