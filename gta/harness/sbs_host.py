@@ -136,10 +136,14 @@ def run(cfg_path: Path) -> None:
         """Trevor on the start, camera yaw at spot heading + cam_rel (read back and corrected). Returns the yaw error."""
         send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
         frames(90)
-        rendering = send("native IS_GAMEPLAY_CAM_RENDERING b")
-        cam = [float(v) for v in send("native GET_GAMEPLAY_CAM_COORD v3").split(",")]
-        dist = math.dist(cam, (s["x"], s["y"], s["z"] + 1))
-        if rendering != "1" or dist > 15:
+        for _ in range(21):  # the camera follows a long teleport over a few seconds
+            rendering = send("native IS_GAMEPLAY_CAM_RENDERING b")
+            cam = [float(v) for v in send("native GET_GAMEPLAY_CAM_COORD v3").split(",")]
+            dist = math.dist(cam, (s["x"], s["y"], s["z"] + 1))
+            if rendering == "1" and dist <= 15:
+                break
+            frames(10)
+        else:
             raise RuntimeError(f"gameplay camera not on Trevor: rendering={rendering}, {dist:.1f} m away")
         want = s["heading"] + cam_rel
         arg = cam_rel
