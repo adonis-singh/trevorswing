@@ -183,11 +183,17 @@ std::vector<SnapPage> loadSnap(const char* path) {
 struct Memory {
     std::vector<std::pair<uint64_t, uint64_t>> runs;
     void map(const std::vector<SnapPage>& snap, const std::vector<const ts::Dump*>& dumps) {
-        std::set<uint64_t> pages;
-        for (auto& s : snap)
+        std::set<uint64_t> pages, snapPages;
+        for (auto& s : snap) {
+            snapPages.insert(s.addr);
             if (!in_live(s.addr)) pages.insert(s.addr);
+        }
+        // A page a dump covers only in part is missing too, unless the snapshot has it (dumps still win).
         for (auto* d : dumps)
-            for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) pages.insert(p);
+            for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000) {
+                if (!snapPages.count(p)) g_missing.insert(p);
+                if (!in_live(p)) pages.insert(p);
+            }
         for (auto it = pages.begin(); it != pages.end();) {
             uint64_t lo = *it, hi = lo + 0x1000;
             for (++it; it != pages.end() && *it == hi; ++it) hi += 0x1000;
