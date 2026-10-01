@@ -9,7 +9,7 @@ GTA V Enhanced 1.0.1158.13, story mode offline only, ScriptHookV 3889.0, headles
 # Build: mingw, committed tree (HEAD, incl. msm2port) + the working copy of gta/plugin, snapshot in
 # data/gta/buildsrc, build dir data/gta/buildsnap; copies TrevorSwing.asi + TrevorSwingCore.dll to gta/plugin/build/
 gta/plugin/tools/build.sh
-gta/plugin/tools/airtest.sh             # native check of the Jump/Fall -> Swing handover (msm2host/air.cpp + port)
+tests/host/air_host                     # differential test of the host's air motion answers (msm2host/air.cpp)
 gta/plugin/tools/selftest.sh            # Linux side of the in-game `portcheck` (same msm2port bits expected)
 gta/plugin/tools/wintests.sh [list]     # port difftests built with mingw, run under Wine, compared with native
 

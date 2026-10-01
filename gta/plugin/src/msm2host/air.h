@@ -1,23 +1,72 @@
-// MSM2 airborne hero states in the host: a HeroStateJumpLocal / HeroStateFallLocal driver record and the hero's
-// HeroTransitionManager, checked every frame with the ported CheckTransitions (msm2::state::AirCheckTransitions
-// 0x12e8950 / FallCheckTransitions 0x12d3260). Its swing step calls the ported TransitionSwing 0x1119d70. This is
-// the only way the host enters a swing: GTA ped -> Jump (from the ground) or Fall (airborne) -> Swing, as in MSM2
-// where no ground state calls TransitionSwing (docs/re/abilities/ground-entry.md).
+// MSM2 airborne hero states in the host: one HeroStateJumpLocal / HeroStateFallLocal driver record (0x3c0) and
+// processor (0x4e8), entered with the ported OnEnter (JumpOnEnter 0x12e82d0 / FallOnEnter 0x12d2db0), checked with the
+// ported CheckTransitions (AirCheckTransitions 0x12e8950 / FallCheckTransitions 0x12d3260) and moved by the ported
+// HeroStateJumpLocal_Motion 0x12f0380 (air motion vf41 0x12eb300; Fall: batch A 0x12d4640) and _Update 0x12f08d0.
+// The swing step of CheckTransitions calls the ported TransitionSwing 0x1119d70: GTA ped -> Jump (from the ground)
+// or Fall (airborne) -> Swing, as in MSM2 where no ground state calls TransitionSwing (docs/re/abilities/ground-entry.md).
 //
-// Slots for abilities that are not ported return false. The air motion itself (HeroStateJumpLocal_Motion 0x12f0380)
-// is not ported yet: the stand-in integrates it.
+// Each state starts from MSM2's driver and transition data at that state's first OnEnter in a recording, with its
+// configs (tools/airtuning.py). What MSM2's engine answered inside these functions on the test set is answered the
+// same way here (tests/host/air_survey.cpp, air_host.cpp); the anim graph and most of the traversal tracker are not
+// ported, so their answers are stand-ins (marked STAND-IN).
 #pragma once
 #include <cstdint>
+#include <memory>
+#include <string>
 
 #include "msm2/state_air.h"
+#include "msm2/state_air_motion.h"
+#include "msm2/state_fall.h"
+#include "msm2/state_fall_enter.h"
+#include "msm2/tracker_fall.h"
 #include "traversal.h"
 
 namespace msm2host {
 
 // MSM2 jump types (JumpLocal +0x354) used by the host.
-enum : uint32_t { kJumpGround = 0, kJumpSwing = 0x11, kJumpLaunch = 0x12 };
+enum : uint32_t { kJumpGround = 0, kJumpFall = 0xb, kJumpSwing = 0x11, kJumpLaunch = 0x12 };
 
-// What the stand-in provides to the MSM2 checks.
+// tools/airtuning.py snapshot.
+struct AirTuning {
+    struct Kind {
+        alignas(16) uint8_t drv[0x3c0];
+        alignas(16) uint8_t data[0xb0];
+        uint8_t cfg39[0x7c];  // driver +0x268..+0x2e4 after the first Motion (vf39 entity config)
+        uint32_t entityId;    // driver +0x35c
+        msm2::state::AirCfg cfg;
+        msm2::state::AirCfg2 cfg2;
+        msm2::state::AirCfg3 cfg3;
+        alignas(16) uint8_t proc[0x4e8];
+    };
+    Kind swingJump, jump, fall;
+    float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
+    msm2::state::FallDiveConfig dive;
+    float divePad;
+    float fallCfgF10;  // 0xf3c610(actor, 0xb) +0x10
+    msm2::tracker::FallSpeedConfig fallSpeed;  // HeroTraversalConfig +0x68..+0x77
+    alignas(16) uint8_t mover[0x690];
+    const Kind& kind(uint32_t type) const;
+};
+std::unique_ptr<AirTuning> loadAirTuning(const std::string& path);
+
+// What the host knows each airborne frame.
+struct AirFrame {
+    double now;  // host clock, seconds
+    float dt;
+    Mat4 xf;          // actor transform, origin at the feet
+    Vec3 vel;         // ped velocity
+    Mat4 camera;      // HeroCameraManager vf16 matrix
+    Vec3 camForward;  // horizontal, unit
+    Vec3 stickDir;    // StickWorldDirection 0x144e060: world direction of the left stick, zero inside the dead zone
+    float stickMag;   // its magnitude
+    float stick;      // InputQueryByHash 0x144da50: left stick magnitude
+    float trigger;    // RT
+    bool jumpHeld;    // A
+    const uint8_t* mover;  // MoverStandard image
+    float terminal;        // HeroTraversalTracker +0x154 (0xf34660)
+};
+
+// What the swing side provides to the checks.
 class AirHooks {
 public:
     virtual ~AirHooks() = default;
@@ -27,40 +76,141 @@ public:
     virtual float groundHeight() = 0;       // MoverStandard +0x440: height of the hero above the ground
 };
 
-struct AirFrame {
-    double now;       // host clock, seconds
-    float dt;
-    Vec3 pos, prevPos, vel, forward;
-    Vec3 camForward;  // horizontal, unit
-    Vec3 stickDir;    // world direction of the left stick (horizontal, unit), stickMag its magnitude
-    float stickMag;
-    float trigger;    // RT
+// Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
+// AirMotionGlobals.
+struct AirEnterObjects {
+    Vec3 carry{};  // 0xb247100
+    uint32_t weapon744 = 0;
+    msm2::state::WeaponD8Bytes d8{};
+    uint32_t camModes[2] = {3, 2};          // HeroCameraManager +0x80 (recorded 3, 2)
+    msm2::state::CameraEnterBytes camBytes{};
+    uint8_t shakerF7c = 0;
+};
+
+// vf41's engine services as the host answers them. Virtual so tests/host/air_host.cpp can answer the inputs the
+// host gets from GTA (stick, camera, mover) and the anim stand-ins from a recording.
+class HostAirMotionEnv : public msm2::state::AirMotionEnv {
+public:
+    HostAirMotionEnv(const AirTuning& t, const AirTuning::Kind& k, const AirFrame& f, const msm2::state::TransitionManager& tm,
+                     const uint8_t* proc, double enterTime)
+        : t_(t), k_(k), f_(f), tm_(tm), proc_(proc), enterTime_(enterTime) {}
+
+    Vec3 res{}, facing{};  // message 0xcb86ef8f (displacement this frame) and 0xb37847ee
+
+    void Enter(uint32_t) override {}
+    void Leave(uint32_t, const void*, uint32_t) override {}
+    const msm2::state::AirMotionMover& Mover() override;
+    const msm2::state::AirCfg& Cfg() override { return k_.cfg; }
+    const msm2::state::AirCfg2& Cfg2() override { return k_.cfg2; }
+    float TimeInState() override { return static_cast<float>(f_.now - enterTime_); }
+    msm2::state::RootMotion Root() override;
+    float StickInput() override { return f_.stick; }
+    bool StickBlocked() override { return (tm_.f7c0 >> 4) & 1; }
+    float AnimDuration() override { return 1.0f; }  // STAND-IN: no anim graph for the air states
+    float AnimTime() override { return 0.0f; }      // STAND-IN
+    msm2::Quat AnimRot(float, float) override { return {0, 0, 0, 1}; }  // STAND-IN: root rotation (recorded near identity)
+    Vec3 StickWorldDir(float) override { return f_.stickDir; }
+    Mat4 CameraMatrix() override { return f_.camera; }
+    Vec3 StickTurn(const Vec3& dir, const Mat4& cam) override;
+    void StickOverride(Vec3*) override {}  // 0x145e9d0: input unchanged on every test-set call
+    void Track(const Vec3&, Vec3*, float*) override {}  // 0xf31190: unchanged on every test-set call
+    void CameraAirVel(const Vec3&) override {}
+    uint64_t Platform() override { return 0; }
+    uint64_t PlatformRef() override { return 0; }
+    uint64_t PlatformBody(uint64_t) override { return 0; }
+    void PlatformUpdate() override {}
+    Vec3 PlatformVel(uint64_t) override;
+    bool HasTarget367(uint32_t) override { return true; }
+    void Target367(Vec3*) override {}  // STAND-IN: fall assist component 0xf14c70 (moves res on 3 test-set frames)
+    bool TrackerGravityOn() override { return false; }
+    float TrackerGravity() override;
+    void FacingUpdate(const Vec3&, Vec3*, bool) override {}  // 0xf31e30: unchanged on every test-set call
+    bool FacingOverride() override { return false; }
+    void MsgSet(uint32_t key, const void* v, uint32_t size) override;
+    void MsgSend() override {}
+    Vec3 MoverDisp() override;
+    msm2::Quat PlatformRot() override { return {0, 0, 0, 1}; }
+    bool JumpButton() override { return f_.jumpHeld; }
+    const msm2::state::AirCfg3& Cfg3(const msm2::state::AirCfg&) override { return k_.cfg3; }
+    float TrackerSpeedScale() override { return 0.0f; }  // STAND-IN: traversal tracker not ported (0 on most calls)
+    bool TmAssist() override { return false; }
+    uint32_t SpeedStacks() override { return 0; }  // re-zip count 0x1161fd0: no web-zip in the host
+    void Touch107ddd0() override {}
+    bool TypeKeepsDir(uint32_t) override { return false; }
+    bool HasEnvironment() override { return true; }
+    Vec3 EnvVel(const Vec3&, const Vec3&) override { return {0, 0, 0}; }  // 0x145d7f0: zero on every test-set call
+    Vec3 EnvDisp(const Vec3&, const Vec3& d) override { return d; }      // 0x145e2e0: unchanged on every call
+    uint32_t MoverMode() override { return 2; }  // STAND-IN: MoverStandard vf18 (2 on most Fall calls)
+    const msm2::state::AirMotionProc& Proc() override {
+        return *reinterpret_cast<const msm2::state::AirMotionProc*>(proc_);
+    }
+    float TraversalCfg1fe0() override { return t_.cfg1fe0; }
+    const msm2::state::AirEntity* Entity() override { return nullptr; }  // STAND-IN: no anim entity
+    bool TrackerFacingOn() override { return false; }
+    Vec3 TrackerFacing() override;
+    bool TmNoCeiling() override { return false; }
+    float Terminal() override { return f_.terminal; }
+    bool HasVertical(uint32_t) override { return false; }
+    bool Vertical(float, float, float, float*) override;
+    float TmTurnScale() override;
+
+protected:
+    const AirTuning& t_;
+    const AirTuning::Kind& k_;
+    const AirFrame& f_;
+    const msm2::state::TransitionManager& tm_;
+    const uint8_t* proc_;
+    double enterTime_;
 };
 
 class AirDriver {
 public:
     enum class Result { None, Swing, Land };
+    struct Motion {
+        Vec3 disp;    // displacement this frame
+        Vec3 facing;  // horizontal, unit
+    };
 
-    // OnEnter: a new airborne state of `type` (Fall uses FallCheckTransitions). Keeps the TransitionManager.
-    // `since`: host time the ped became airborne; earlier than f.now when GTA's own fall preceded the mode switch,
-    // so the state's time counts GTA's airtime as MSM2's Fall counts its own.
-    void begin(uint32_t type, bool fall, const AirFrame& f, double since);
+    AirDriver(const AirTuning& t, float heroGravity, const msm2::state::FallMomentumConfig& momentum)
+        : t_(t), heroGravity_(heroGravity), momentum_(momentum) {}
+
+    // HeroStateSwingJump from TransitionSwingJump's request (the release frame).
+    void enterSwingJump(const msm2::state::SwingJumpRequest& r, const AirFrame& f);
+    // STAND-IN for TransitionGroundJump: the recorded ground jump's data with the ped's horizontal velocity.
+    void enterJump(const AirFrame& f);
+    // TransitionFall 0x1103dc0 with the default request (forced), then HeroStateFallLocal OnEnter.
+    void enterFall(const AirFrame& f);
     // A state change the driver does not see (swing, zip, launch pull): TransitionManager +0xa0.
     void stateChanged(double now);
     // Resets the TransitionManager (host mode entry).
     void reset();
     Result check(const AirFrame& f, AirHooks& hooks);
+    // Motion (Fall: batch A) and Update of this frame.
+    Motion motion(const AirFrame& f);
 
-    uint32_t type() const { return d_.type; }
+    uint32_t type() const { return drv().type; }
+    float vy() const { return drv().vy; }
     // The hero's HeroTransitionManager, shared with the swing state.
     msm2::state::TransitionManager& tm() { return tm_; }
     bool fall() const { return fall_; }
 
 private:
-    msm2::state::JumpLocal d_{};
+    const msm2::state::AirDriver& drv() const { return *reinterpret_cast<const msm2::state::AirDriver*>(drv_); }
+    template <class T>
+    T& as() { return *reinterpret_cast<T*>(drv_); }
+    void begin(uint32_t type, bool fall, const AirFrame& f);
+    void onEnter(const msm2::state::FallData& d, const AirFrame& f);
+
+    const AirTuning& t_;
+    float heroGravity_;
+    const msm2::state::FallMomentumConfig& momentum_;
+    const AirTuning::Kind* kind_ = nullptr;
+    alignas(16) uint8_t drv_[0x3c0] = {};
+    alignas(16) uint8_t proc_[0x4e8] = {};
     msm2::state::TransitionManager tm_{};
-    msm2::state::JumpProcessor proc_{};
-    msm2::state::AirMover mover_{};
+    AirEnterObjects obj_;
+    msm2::state::AirMotionGlobals ag_{};
+    uint8_t camFlag_ = 0;  // HeroCameraManager +0x1261
     bool fall_ = false;
 };
 

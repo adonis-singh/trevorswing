@@ -2,8 +2,7 @@
 // trigger mode is active. Everything here is in MSM2 space (Y up, metres, seconds); host.cpp converts.
 //
 // The ported MSM2 hero states (port/state, port/swing, port/attach, port/zip, port/launch, port/camera) are
-// wrapped behind Traversal. The airborne transitions already run the port (air.h: Jump/Fall CheckTransitions and
-// TransitionSwing); the motion is still the plugin's own integrator (standin.cpp, NOT MSM2 code).
+// wrapped behind Traversal (ported.h: swing; air.h: Jump, Fall, SwingJump).
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -112,7 +111,5 @@ public:
     virtual void enter(const Seed& seed, World& world) = 0;
     virtual Output step(float dt, const Pad& pad, const Observed& obs, World& world) = 0;
 };
-
-std::unique_ptr<Traversal> makeStandIn();
 
 }  // namespace msm2host

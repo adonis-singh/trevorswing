@@ -172,12 +172,9 @@ Host choices (not MSM2 data):
 - Slots of abilities that are not ported return false: wall run, wall vault, wingsuit, web zip and yank,
   combat, pickup, ground jump, re-jump. The driver virtuals use the documented air-driver stubs (vf25 false,
   vf38 4, vf64/66/67/68 true).
-- Air motion (HeroStateJumpLocal_Motion 0x12f0380) is not ported. The stand-in integrates gravity 27, terminal
-  velocity 55 and stick air control.
-
-Native check: `gta/plugin/tools/airtest.sh` (the host `air.cpp` plus the committed port, built for Linux). A ground
-jump with RT held starts the swing after 14 frames (0.233 s) at 1.70 m. A fall without an attach point lands.
-With RT released nothing starts. A Fall entered after 1 s of GTA fall starts the swing 3 frames after the press.
+- Air motion (HeroStateJumpLocal_Motion 0x12f0380, vf41 0x12eb300, Update 0x12f08d0) is ported and hosted
+  (swing-host, 2026-10-01): one driver image per state from `tools/airtuning.py`, the tracker's fall speed update
+  0xf34660 (terminal speed 55 growing toward 100). Differential test of the host answers: `tests/host/air_host`.
 
 ### Free fall into swing (roof jump, heli bail)
 

@@ -32,11 +32,6 @@ using msm2::Vec4;
 
 constexpr Vec3 kUp{0, 1, 0};
 constexpr float kPedOrigin = 1.0f;  // GTA ped origin above the feet; MSM2's hero origin is at the feet
-// STAND-IN air motion (until AirMotion 0x12eb300 is wired): HeroTraversalConfig StandardFallGravity, terminal
-// velocity, SingleJumpConfig height 2.1 m.
-constexpr float kFallGravity = 27.0f;
-constexpr float kTerminal = 55.0f;
-constexpr float kJumpSpeed = 10.648f;
 constexpr float kLandClip = 14.0f / 30.0f;
 
 Vec3 xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
@@ -171,7 +166,11 @@ class Ported final : public Traversal,
                      private st::SwingOnExitEnv,
                      private st::SwingProcExitEnv {
 public:
-    Ported(std::unique_ptr<Tuning> t, SwingAnim& anim) : tun_(std::move(t)), anim_(anim) {
+    Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, SwingAnim& anim)
+        : tun_(std::move(t)),
+          airTun_(std::move(at)),
+          anim_(anim),
+          air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)) {
         jumpEnv_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
@@ -182,7 +181,7 @@ public:
         d().collider._owner = drv_;
     }
 
-    const char* name() const override { return "msm2swing+standin_air"; }
+    const char* name() const override { return "msm2swing+msm2air"; }
 
     void enter(const Seed& s, World& world) override {
         world_ = &world;
@@ -197,14 +196,18 @@ public:
         lastJump_ = -1e9;
         setActor(pos_, forward_);
         moverReset();
+        moverDt_ = 0.0f;
+        fallSpeed_ = {};
+        msm2::tracker::FallSpeedUpdate(fallSpeed_, airTun_->fallSpeed, 0.0f, 0.0f);
         hunter_.reset();
         air_.reset();
         RayHit h;
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
-            vel_.y = std::fmax(vel_.y, kJumpSpeed);
-            beginAir(kJumpGround, false, Move::Jump, now_);
+            air_.enterJump(airFrame());
+            move_ = Move::Jump;
         } else {
-            beginAir(kJumpGround, true, Move::Fall, 0);
+            air_.enterFall(airFrame());
+            move_ = Move::Fall;
         }
     }
 
@@ -228,14 +231,14 @@ public:
         cam_ = followCamera(pos_);
         stickInput();
         setActorPos(pos_);
-        moverFrame(dt);
+        moverFrame();
+        msm2::tracker::FallSpeedUpdate(fallSpeed_, airTun_->fallSpeed, moverVel(false).y, moverDt_);
         hunterFrame(dt);
 
         if (move_ == Move::Swing) swingFrame(dt);
         else airFrame(dt);
-
-        Vec3 hv{disp_.x, 0, disp_.z};
-        if (move_ != Move::Swing && length(hv) > 0.1f * dt) forward_ = normalized(hv);
+        vel_ = disp_ * (1.0f / dt);
+        moverDt_ = dt;
 
         Output o{};
         o.grounded = grounded_;
@@ -308,18 +311,22 @@ private:
     void setActorPos(Vec3 pos) { xf_.r[3] = {pos.x, pos.y, pos.z, 1}; }
     Vec3 actorPos() const { return xyz(xf_.r[3]); }
 
+    // MSM2's MoverStandard at a swing jump (airtuning.py), with the fields the host keeps.
     void moverReset() {
         std::memset(mover_, 0, sizeof mover_);
+        std::memcpy(mover_, airTun_->mover, sizeof airTun_->mover);
         mover().pos = mover().prev_pos = pos_;
     }
 
-    // MoverStandard as the swing reads it: position, previous position and step dt (velocity = their
-    // difference / dt), the ground under the hero (+0x1b8, probe +0x6dc) and the height above it (+0x440).
-    void moverFrame(float dt) {
+    // MoverStandard as the swing and air states and the tracker read it at the start of a frame: position, previous
+    // position and the dt of the step between them (velocity = their difference / dt), no platform, no contact or
+    // ceiling, the ground under the hero (+0x1b8, probe +0x6dc), the height above it (+0x440, +0x448) and the last
+    // facing (+0x680).
+    void moverFrame() {
         mover().prev_pos = mover().pos;
         mover().pos = pos_;
         mover().offset = {};
-        mover().step_dt = dt;
+        mover().step_dt = moverDt_;
         RayHit h;
         bool ground = world_->ray(pos_ + kUp * 0.5f, pos_ - kUp * 200.0f, h);
         float groundY = ground ? h.pos.y : -1e30f;
@@ -328,6 +335,10 @@ private:
         std::memcpy(mover_ + 0x1b8, &groundY, 4);
         std::memcpy(mover_ + 0x6dc, &probe, 4);
         std::memcpy(mover_ + 0x440, &above, 4);
+        std::memcpy(mover_ + 0x448, &above, 4);
+        mover_[0x45d] = 0;
+        mover_[0x460] = 0;
+        std::memcpy(mover_ + 0x680, &forward_, 12);
         groundAbove_ = above;
     }
     Vec3 moverVel(bool excludePlatform) { return st::MoverVelocity(smover(), excludePlatform); }
@@ -348,17 +359,13 @@ private:
         hunter_.frame(dt, f, *world_);
     }
 
-    // ---- airborne (states Jump / Fall / SwingJump: ported CheckTransitions, STAND-IN motion)
+    // ---- airborne (states Jump / Fall / SwingJump: ported OnEnter, CheckTransitions, Motion and Update)
 
     AirFrame airFrame() const {
-        return {now_, dt_, pos_, prevPos_, vel_, forward_, camForward_, stickMag_ > 0 ? stickDir_ : forward_,
-                stickMag_, pad_.rt};
-    }
-
-    void beginAir(uint32_t type, bool fall, Move m, double since) {
-        move_ = m;
-        airGravity_ = kFallGravity;
-        air_.begin(type, fall, airFrame(), since);
+        return {now_,     dt_,       xf_,
+                vel_,     cam_,      camForward_,
+                stickDir_, stickMag_, std::fmin(std::hypot(pad_.lx, pad_.ly), 1.0f),
+                pad_.rt,  (pad_.buttons & Pad::A) != 0, mover_, fallSpeed_.terminal};
     }
 
     void airFrame(float dt) {
@@ -371,9 +378,14 @@ private:
             swingMotion(dt);
             return;
         }
-        vel_.y = std::fmax(vel_.y - airGravity_ * dt, -kTerminal);
-        vel_ = vel_ + stickDir_ * (stickMag_ * 8.0f * dt);
-        disp_ = vel_ * dt;
+        airMotion();
+    }
+
+    void airMotion() {
+        AirDriver::Motion m = air_.motion(airFrame());
+        disp_ = m.disp;
+        forward_ = m.facing;
+        setActor(pos_, forward_);
     }
 
     bool landSoon() {
@@ -383,7 +395,7 @@ private:
 
     // AirHooks
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
-    bool grounded() override { return vel_.y <= 0 && groundAbove_ < 0.3f; }
+    bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
 
     // TransitionSwing accepted: HeroStateSwing transition data (0x13296d0 + 0x132c1a0, world attach: entity-local
@@ -459,10 +471,9 @@ private:
             return;
         }
         if (!jumpReq_) throw std::runtime_error("swing left for a state the host does not run");
-        const st::SwingJumpRequest& r = *jumpReq_;
-        vel_ = r.dir * r.hspeed + kUp * r.vy;
-        beginAir(kJumpSwing, false, s().releaseAuto ? Move::SwingJump : Move::SwingRelease, now_);
-        airGravity_ = r.gravity;
+        move_ = s().releaseAuto ? Move::SwingJump : Move::SwingRelease;
+        air_.enterSwingJump(*jumpReq_, airFrame());
+        airMotion();
     }
 
     Vec3 attachWorld(const Vec3& local) {
@@ -818,6 +829,7 @@ private:
     void MacroClear(uint32_t) override {}
 
     std::unique_ptr<Tuning> tun_;
+    std::unique_ptr<AirTuning> airTun_;
     SwingAnim& anim_;
     alignas(16) uint8_t drv_[0x730];
     alignas(16) uint8_t proc_[0x2f0];
@@ -844,8 +856,10 @@ private:
     uint32_t frame_ = 0;
     float dt_ = 1.0f / 30.0f;
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
+    float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
+    msm2::tracker::FallSpeed fallSpeed_;  // HeroTraversalTracker fall speed (0xf34660, run after the mover)
     Vec3 stickDir_{}, camForward_{0, 0, 1};
-    float stickMag_ = 0, stickAngle_ = 0, camYaw_ = 0, airGravity_ = kFallGravity, groundAbove_ = 100.0f;
+    float stickMag_ = 0, stickAngle_ = 0, camYaw_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
     msm2::SwingAction action_{};
     int actions_ = 0;
@@ -856,7 +870,9 @@ private:
 }  // namespace
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
-    return std::make_unique<Ported>(loadTuning(tuningPath), anim);
+    if (!tuningPath.ends_with(".tst")) throw std::runtime_error("tuning path does not end in .tst: " + tuningPath);
+    std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair";
+    return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), anim);
 }
 
 }  // namespace msm2host

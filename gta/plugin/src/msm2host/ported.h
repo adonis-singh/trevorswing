@@ -8,9 +8,12 @@
 // Tuning (HeroTraversalTracker, HeroSwingConfig, release zones, jump windows) and the first-entry images of the
 // driver and processor come from a snapshot of an MSM2 recording (tools/tuning.py).
 //
-// Not MSM2 yet (marked STAND-IN in ported.cpp): airborne motion (the plugin integrator until AirMotion 0x12eb300
-// is wired), the camera, the stick world direction 0x144e060, AutoRelease 0x1339930, the tracker's per-swing
-// updates (momentum stages), attaching to moving vehicles (attach handle 0: world points only).
+// The airborne states (Jump, Fall, SwingJump) run the ported OnEnter, CheckTransitions, air motion vf41 0x12eb300
+// and Update (air.h), with the tracker's fall speed update 0xf34660.
+// Not MSM2 yet (marked STAND-IN in ported.cpp and air.h): the camera, the stick world direction 0x144e060,
+// AutoRelease 0x1339930, the tracker's per-swing updates (momentum stages), the air states' anim graph answers,
+// the ground jump's transition data (TransitionGroundJump), attaching to moving vehicles (attach handle 0: world
+// points only).
 // No GTA natives here: the standalone engine links this file too.
 #pragma once
 #include <memory>
