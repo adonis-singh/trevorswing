@@ -1,4 +1,5 @@
-// Oracle test of the StickWorldDirection helpers: the original machine code (Spider-Man2.exe at 0x140000000,
+// Oracle test of the StickWorldDirection helpers and the pad pipeline (XInput stick conversion, stick
+// shaper): the original machine code (Spider-Man2.exe at 0x140000000,
 // Wine's ucrtbase.dll at 0x180000000 for powf) and the port run on the same random inputs; outputs are
 // compared bit for bit. Finite inputs only (the game feeds stick values, angles and unit vectors).
 //
@@ -13,10 +14,14 @@
 #include <cstring>
 #include <string>
 
+#include <cmath>
+
+#include "msm2/input.h"
 #include "msm2/stick.h"
 #include "pe.h"
 
 using namespace msm2;
+using namespace msm2::input;
 using namespace msm2::stick;
 
 #define MSABI __attribute__((ms_abi))
@@ -131,6 +136,8 @@ using F_snap = MSABI float (*)(float, float, uint32_t, float);
 using F_dir = MSABI Vec3* (*)(Vec3*, const Mat3*, const Vec3*, float);
 using F_ortho = MSABI Mat3* (*)(Mat3*, const Mat3*);
 using F_basis = MSABI Mat3* (*)(Mat3*, const void*, uint8_t, const Vec3*);
+using F_xpad = MSABI bool (*)(void*, int32_t, int16_t, int16_t);
+using F_shape = MSABI void (*)(int32_t, float*, float*, int32_t);
 
 }  // namespace
 
@@ -237,6 +244,71 @@ int main(int argc, char** argv) {
       f(&o, actor, realign, &up);
       Mat3 q = CameraBasis(cam, up, realign);
       c.check(same(o, q), hx(cam) + " up " + hx(up) + " r " + std::to_string(realign) + ": " + hx(o) + " vs " + hx(q));
+    }
+    rc |= c.report();
+  }
+  {
+    auto f = (F_xpad)RVA(0x3221970);
+    Count c{"XInputStick 0x3221970"};
+    alignas(16) uint8_t dev[0x200] = {};
+    const int16_t edge[] = {0, 1, -1, 32767, -32768, -32767, 7849, -7849, 7850, 8689, 8690, 5550, 5551, 6144};
+    for (uint64_t i = 0; i < N; i++) {
+      Stick s = rng.below(2) ? Stick::Left : Stick::Right;
+      int16_t x = rng.below(4) ? int16_t(rng.next()) : rng.pick(edge);
+      int16_t y = rng.below(4) ? int16_t(rng.next()) : rng.pick(edge);
+      if (rng.below(4) == 0) {  // near the dead zone circle
+        float a = rng.uni(-3.2f, 3.2f), r = rng.uni(7000, 9500);
+        x = int16_t(r * std::cos(a));
+        y = int16_t(r * std::sin(a));
+      }
+      bool dz = rng.below(4), rescale = rng.below(4);
+      int32_t radius = rng.below(2) ? (s == Stick::Left ? 7849 : 8689) : int32_t(rng.below(40000));
+      int side = s == Stick::Left ? 0 : 1;
+      dev[0xda + side] = dz;
+      dev[0xde + side] = rescale;
+      std::memcpy(dev + 0xe4 + 4 * side, &radius, 4);
+      bool o = f(dev, s == Stick::Left ? 2 : 3, x, y);
+      float ox, oy;
+      std::memcpy(&ox, dev + 0xc0 + 8 * side, 4);
+      std::memcpy(&oy, dev + 0xc4 + 8 * side, 4);
+      float px, py;
+      bool p = XInputStick(s, x, y, dz, rescale, radius, &px, &py);
+      c.check(o == p && same(ox, px) && same(oy, py),
+              std::to_string(side) + " " + std::to_string(x) + " " + std::to_string(y) + " dz " + std::to_string(dz) +
+                  " rs " + std::to_string(rescale) + " r " + std::to_string(radius) + ": " + hx(ox) + " " + hx(oy) +
+                  " vs " + hx(px) + " " + hx(py));
+    }
+    rc |= c.report();
+  }
+  {
+    // 0x2a25780(player, &x, &y, side) reads the side's mode byte and x/y from player 0's settings
+    // ([0x14bb50cf0] + 0x10, side block at +0x2f0 + side*0x28, x/y at +0x1c/+0x20). The mode byte only
+    // selects between getters that return the same constants, so it is random here.
+    auto f = (F_shape)RVA(0x2a25780);
+    Count c{"ShapeStick 0x2a25780"};
+    alignas(16) static uint8_t settings[0x10 + 0x398];
+    uint8_t* sp = settings;
+    std::memcpy((void*)RVA(0xbb50cf0), &sp, 8);
+    *(int32_t*)(settings + 0xc) = 1;
+    const float edge[] = {0.0f, -0.0f, 0.99f, -0.99f, 1.0f, -1.0f, 0.98999995f, 1e-4f, -1e-4f, 7e-5f, 0.5f};
+    for (uint64_t i = 0; i < N; i++) {
+      float x = rng.below(6) ? rng.uni(-1.2f, 1.2f) : rng.pick(edge);
+      float y = rng.below(6) ? rng.uni(-1.2f, 1.2f) : rng.pick(edge);
+      if (rng.below(8) == 0) {
+        x = rng.uni(-2e-4f, 2e-4f);
+        y = rng.uni(-2e-4f, 2e-4f);
+      }
+      int side = int(rng.below(4));
+      uint8_t* blk = settings + 0x10 + 0x2f0 + side * 0x28;
+      blk[0x24] = uint8_t(rng.next());
+      std::memcpy(blk + 0x1c, &x, 4);
+      std::memcpy(blk + 0x20, &y, 4);
+      float ox = 7.0f, oy = 7.0f;
+      f(0, &ox, &oy, side);
+      float px = x, py = y;
+      ShapeStick(&px, &py);
+      c.check(same(ox, px) && same(oy, py),
+              hx(x) + " " + hx(y) + ": " + hx(ox) + " " + hx(oy) + " vs " + hx(px) + " " + hx(py));
     }
     rc |= c.report();
   }
