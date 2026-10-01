@@ -4,7 +4,9 @@
   record_testset.py              record every harness/testset/*.json session into data/recordings/testset.new/,
                                  rename it to testset.<MMDD-HHMM>, point the data/recordings/testset symlink
                                  at it and rewrite tests/testset.txt (the 3 newest sets stay on disk)
-  record_testset.py --dev NAME   record one session into data/recordings/dev/NAME (no swap), for tuning
+  MSM2_OWNER=<you> record_testset.py --dev NAME
+                                 record one session into data/recordings/dev/NAME (no swap), for tuning;
+                                 the MSM2 lock is taken as MSM2_OWNER
   record_testset.py --check      fail if the committed specs do not merge; exit 1 if they differ from those
                                  the current test set used
   record_testset.py --loop       every 5 min: re-record the whole set if --check would exit 1 (runs in tmux
@@ -93,7 +95,7 @@ def record_session(name, union, sources):
         shutil.rmtree(REC / session_dir)
 
 
-def record_one(name, session_dir, union, sources, attempt=1):
+def record_one(name, session_dir, union, sources, attempt=1, owner=OWNER):
     """Record and check one session. A session.json with a check result is a session finished earlier in this
     run; one without is a finished recording whose check did not run."""
     cfg = json.loads((SESSIONS / f"{name}.json").read_text())
@@ -106,9 +108,9 @@ def record_one(name, session_dir, union, sources, attempt=1):
             return meta
     else:
         shutil.rmtree(REC / session_dir, ignore_errors=True)
-        while not msm2.try_lock(OWNER, second=True):
+        while not msm2.try_lock(owner, second=True):
             time.sleep(30)
-        os.environ["MSM2_OWNER"] = OWNER
+        os.environ["MSM2_OWNER"] = owner
         try:
             meta = msm2.record(session_dir, cfg["save"], REPO / cfg["pad"], [union], cfg.get("stall"), cfg["hero"],
                                video=True)
@@ -186,7 +188,7 @@ def main():
         union = REC / "dev" / f"{name}.union.spec"
         union.unlink(missing_ok=True)
         write_union(union, sources)
-        record_one(name, f"dev/{name}", union, sources)
+        record_one(name, f"dev/{name}", union, sources, owner=os.environ["MSM2_OWNER"])
         return
     run_lock()
     if sys.argv[1:2] == ["--loop"]:
