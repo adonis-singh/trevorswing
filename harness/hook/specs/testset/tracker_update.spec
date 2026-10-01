@@ -49,3 +49,7 @@ hook trk_updraft 1024da0
 hook trk_upd_event 2a3eea0
   callers f35640-f358a5
   pre  regs
+# 0x11392d0() (0x3603cd0(.data 0xb6c9270, 0x5a) == 1), read by 0xf2f120 for the +0x314 timer.
+hook trk_feat5a 11392d0
+  callers f2f120-f2f3a6
+  post regs
