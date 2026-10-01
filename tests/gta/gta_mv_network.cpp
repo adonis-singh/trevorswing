@@ -380,6 +380,7 @@ int main(int argc, char** argv) {
         else if (x.kind == 7) std::snprintf(buf, sizeof buf, " aim:%08x", x.id);
         else if (x.kind == 9) std::snprintf(buf, sizeof buf, " new:%llx", (unsigned long long)x.np);
         else if (x.kind == 10) std::snprintf(buf, sizeof buf, " net:%08x=%llx", x.id, (unsigned long long)x.np);
+        else if (x.kind == 11) std::snprintf(buf, sizeof buf, " newpm:%llx", (unsigned long long)x.pmh);
         else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, p.of(x.np).getFlag(x.id));
         else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, p.of(x.np).getFloat(x.id));
         if ((x.kind == 0 || x.kind == 4 || x.kind == 8) && !std::count(shown.begin(), shown.end(), x.id)) continue;
