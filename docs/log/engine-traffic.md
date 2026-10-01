@@ -3,9 +3,16 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (08:56)
+## Handoff (11:10)
 
-State: 7f6c4d8. The cruise task's UpdateFSM 0xf87540 is translated (states 0 and 2; states 3-10 are fatal
+State: 2081ba9. The waiter data/scratch/engine-traffic/wait_gta.sh (started 11:01) runs traffic_2 when gta5 has
+been free for 60 s and plugin boots work again (anim-blend's TSROOT02 reader and .tsr must agree; the 11:00 boot
+failed with init_error on peter_root.tsr). After traffic_2: `tse_vehai_replay traffic_2 dump --twice --trace t`,
+then `icall_sites.py t.icalls` and the lift of 0xdd2140 and 0xf7a350 with `--executed t`, with globals read from
+the mapped image (no `D` copies; the replay maps the dump at 0x140000000, so the translation can run in the same
+process on the same memory as the exe).
+
+Earlier state (08:56): 7f6c4d8. The cruise task's UpdateFSM 0xf87540 is translated (states 0 and 2; states 3-10 are fatal
 liftNotTranslated). tse_cruise_oracle passes at 20000 cases; tse_cruise_replay on traffic_1 gives translation vs
 exe 433/0, but no call is complete against the recording (section 08:56). The per-frame AI entry is 0xdd2140,
 not 0xe12fa0. traffic_ai.spec hooks it and tse_vehai_replay runs it plus the drain 0xf7a350 on a snapshot.
@@ -121,3 +128,19 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   graph lacks. The other 14 read the MWC state 0x286ad30, which the spec dumped only post; pre dump now added.
   The replay also does not detect reads of unrecorded .data, which tse_vehai_replay does. Conclusion: verify the
   AI through 0xdd2140 with a snapshot. traffic_ai.spec and tse_vehai_replay are retargeted (fa30fd9).
+
+## 2026-10-01 11:10 — Replay and lift tooling for the AI tree
+
+- tse_vehai_replay takes engine-vehicle's fixes (bound IAT restored per call, snapshot copies clamped to the
+  section, 5 s per-call watchdog against loops over stale snapshot data). It runs 0xdd2140 and then the drain.
+  `--twice` reruns every call that ran to the end on covered memory from the same starting memory and compares
+  every byte of the heap runs and the image's writable sections. The translation will run as that second side.
+- The trace records indirect calls and indirect jumps. engine/tools/traffic/icall_sites.py turns the .icalls file
+  into lift.py `--site SITE=@T1,T2` arguments. It leaves out jumps whose targets are all inside the same
+  function (jump tables) and lists targets outside the image on stderr.
+- lift.py: `--site @` on `call reg` (dispatch on the register value), and signatures without parameters.
+- population.spec (vehicle factory vf 8 0xed0680, ped factory vf 8 0xd4f030, population entry 0xf03890) is loaded
+  in traffic_2 to find the ped population entry from the creation stacks.
+- Static reach without virtual calls (`lift.sh check RVA --open-sites`): 0xdd2140 17 functions, 0xf7a350 34,
+  vehicle ProcessControl 0xdbbf90 1537, population 0xf03890 2971, factory create 0xed0680 214. The executed
+  subset is what gets lifted.
