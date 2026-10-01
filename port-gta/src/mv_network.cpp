@@ -539,12 +539,11 @@ struct Eval {
   void update(Instance::Inst& in, float dt, float w) {
     const Node& n = net.nodes[in.node];
     switch (n.type) {
-      case NodeType::State: {
+      case NodeType::State:
         if (!leaving) applyState(in);
         update(*in.kids[0], dt, w);
         outputs(in);
         return;
-      }
       case NodeType::StateMachine:
       case NodeType::InlinedStateMachine: {
         if (in.fallback) update(*in.fallback, dt, w);
