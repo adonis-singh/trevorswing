@@ -369,7 +369,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool VolumeSpring(float*, float*, float*, float*, float*) override { return false; }
     bool Request(uint32_t anim) override { return graph.HandleInstance(graph.Request(anim, -1.0f)); }
     void SetInstanceFlag(uint32_t hash) override { graph.SetInstanceFlag(hash); }
-    void ClipMessage(uint8_t) override {}  // STAND-IN: message 0xd6f66c29's receiver is not located
+    // STAND-IN: WallRunOnEvent 0xd6f66c29 (an EventBase) is not posted; its listeners are registered by data.
+    void ClipMessage(uint8_t) override {}
     // 0x28cc530: |root translation of layer 0's instance over 0..duration - 1e-4| / duration (0x28d79e0); 0
     // without an instance or with a duration <= 1e-4.
     float RootSpeed() override {

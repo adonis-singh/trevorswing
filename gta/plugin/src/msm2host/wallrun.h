@@ -38,8 +38,8 @@
 // What MSM2's engine answered inside these functions on the dev/wallrun sessions is answered the same way here:
 // no override volumes, lane markups, side-step records, character contacts or assist mode; the hero bytes
 // +0xa0/+0xa8 1/0; the SSM byte +0xe38 0; the wall entity has no transform (the wall frame is the identity). Not
-// MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the clip
-// message 0xd6f66c29 (its receiver is not located), the in-phase test 0x3673dc0 (false), the facing request
+// MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the event
+// WallRunOnEvent 0xd6f66c29 (not posted), the in-phase test 0x3673dc0 (false), the facing request
 // 0x28c8f30 (declined), ValidateWallRunPositionForSwing 0x113e080 (true), the HeroMoverManager velocity (zero),
 // the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach
 // and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the

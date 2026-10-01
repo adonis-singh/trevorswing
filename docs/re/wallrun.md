@@ -83,7 +83,7 @@ side). The yaw 0x1413d20(d, n) goes through the volume spring (0x145e650 / 0x145
 defaults -2, -12, 360, -90, 90; skipped when the spring is 1e30 or NaN), t = Sat((s - lo)/(hi - lo)) (0, 0.5 or 1
 when |hi - lo| <= 1e-4); a clip phase other than 1e30 replaces t once, for the first clip. SetVar(0x4c4ff823, t).
 On a new or changed clip: SetVarInt(0xbcb74ebf, left) when the side changed, Request(hash, -1), then Restart when
-`+0x1f6` else SetInstanceFlag 0xbcb74ebf (and 0x5a9c8ddf when `+0x1e3`), and message 0xd6f66c29 to the hero with
+`+0x1f6` else SetInstanceFlag 0xbcb74ebf (and 0x5a9c8ddf when `+0x1e3`), and the event WallRunOnEvent 0xd6f66c29 to the hero with
 +0x138 = side. Rate = the sent rate when > 0, else clamp(speed / RootSpeed, 0.15, 1.15) on the loop clip 0x3397cc6a
 and 1 on the others; SetRate, `+0x1e3 = 0`.
 
@@ -94,6 +94,12 @@ the current instance over 0..min(dur - 1e-4, 1e6)| (max-abs scaled) / dur, 0 wit
 (EntityRegistry_Lookup finds the instance), length = instance +0x400, the first four 0x3bff28c9 event times
 (0x3256bd0 = 0x28d7820 over the whole instance), ranges from EntityConfig_Range 0x3257000 (first event of the key
 or -1) for 0x54638a5f, 0x3889fb34, 0x39f3330f, 0x4e54fa8f; 0x28cc150 releases the probe.
+
+WallRunOnEvent 0xd6f66c29 is a reflected event type (type record .data 0x9d0b560: name 0x59b4190, hash, parent
+EventBase 0xbedf127a; IsA 0x228f510 / 0x2297270). 0x2a3eea0(list 0xbb51c20, type, actor id, params) finds the type
+in the list's table (+0x331e0, 0x3093b20), creates the event (0x2a3ba40, type vf+0xc8 / +0xd8), fills its
+parameters (0x309fe10) and posts it to the actor. No code outside the type's own functions compares 0xd6f66c29, so
+its listeners are registered by data.
 
 ## Small helpers (ported, port/wallrun/frame.cpp)
 
