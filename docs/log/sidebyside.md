@@ -35,8 +35,13 @@
   `sbs_host.py msm2cam`, mover_frame_b eye on the FollowCameraMover to fc_pivot_m, cached per recording in
   data/scratch/sidebyside, run through tools/heavy.sh), host graph class/X/Lean.
 - Test set re-recorded 08:12: high_swings MSM2 Jump 93, Fall 120, Swing 130, WallRunMove 209, TopCrest 298.
-- Next: compare each cycle's events with MSM2 and post the gaps; MSM2
-  graph label once graph_trace.msm2 takes the hero (Miles KeyError 2122139531). The lead owns `sbs/fall_rt170.json`.
+- Spots: `sbs_spot.py sbs/<cfg>.json` places the recording's hero path on the GTA heightmap and prints the config
+  `spot` (6cc766e); all three configs use its best spot. The host is Peter-only, so every config uses a Peter
+  recording (swing_jump_chain: dev/peter_swing_jump_chain until the test set has it). render takes the MSM2
+  reference from the current config.
+- Next: the first GTA cycle on the matched spots waits for camera-port's wall-run camera (camera_world.cpp:157
+  unhosted); then compare events and post the gaps. Switch swing_jump_chain to testset/peter_swing_jump_chain once
+  the 14:01 test set publishes. The lead owns `sbs/fall_rt170.json`.
 - Lock: gta5 only through `session.py --owner sidebyside`.
 
 ## 2026-10-01 01:40 — Pipeline
@@ -179,3 +184,10 @@
 
 - Eye from mover_frame_b (camera-port 11:37). sbs-20261001-120916 re-rendered: MSM2 4.43 m standing, ~5.1 m in
   swings; host 3.5-4.5 m in swings, ~1.6-1.9 m after high_swings' swing_jump by the facade.
+
+## 2026-10-01 15:10 — Peter reference, path-matched spots
+
+- a636f08: swing_jump_chain against dev/peter_swing_jump_chain. On this pad (stick left-forward) Peter drops 12.7 m
+  onto a lower roof (155), sprints, jumps at 291, swings at 321: the RT at 128 attaches for nobody there.
+- 6cc766e: sbs_spot.py path matcher; new spots high_swings (-337.5, -809.5), corners_turns (-327.5, -615.5),
+  swing_jump_chain (76.5, -599.5). sbs-20261001-135123 died at the camera's wall-run check (script 169).
