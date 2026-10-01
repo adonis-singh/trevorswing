@@ -250,7 +250,24 @@ Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`
 - `tools/merge.sh` (in your worktree): refuses uncommitted changes, rebases on main, queues `<branch> <sha>`;
   `tools/merge.sh status` shows your last result. `tools/merge_loop.sh` (tmux `merge`) cherry-picks the queue
   onto main in `data/scratch/merge/src`, headchecks, `merge --ff-only` in the main checkout; FAIL with several
-  entries retries them one by one. A dirty main checkout file that a merge touches blocks the fast-forward
-  (posted once as MERGE BLOCKED, retried every minute).
+  entries retries them one by one. The lead's ff() (8cde090b) carries uncommitted main-checkout edits across
+  the fast-forward (three-way); MERGE BLOCKED only when the fast-forward itself fails.
+- The batch being worked on is in `data/merge/inflight` and is requeued on start, so restarting the loop loses
+  nothing. The loop runs inside swarm.slice: `tmux new -d -s merge systemd-run --user --scope -q
+  --slice=swarm.slice tools/merge_loop.sh`.
 - Scenarios checked in a scratch repo: plain merge, uncommitted refusal, conflict rejection, one broken entry in a
-  batch of three, re-queue after merge, dirty main blocking then merging.
+  batch of three, re-queue after merge, dirty main blocking then merging, restart with a batch in flight.
+- Publishes are reflinks of the tracked files and build/ (188 KB exclusive each, `btrfs filesystem du`), kept
+  12 hours (39a4905a).
+
+## 2026-10-01 CPU split between the swarm and the games
+
+- cgroup v2 CPU control is on in the user manager, so nice only ranks processes inside one cgroup; swarm.slice
+  has cpu.weight 20, each game's tmux scope 100. At 22:55 the swarm used 23 cores, the games 6, and the game
+  scopes had no memory pressure: the recording slowdown is shared cores (SMT) and L3, not CPU share.
+- 22:58: `systemctl --user set-property --runtime swarm.slice AllowedCPUs=8-15,24-31` (CCD1, 32 MB L3). CCD0
+  (0-7, 16-23, 96 MB V-Cache) is left to the game scopes. Gone on reboot; undo with `AllowedCPUs=`.
+- After it: abilities_ground recorded at 26.1 fps (20.5 at 21:24). With three games running (msm2 7.8 cores,
+  msm2b 4.8, gta5 3.2 at 23:27) the games fill CCD0 by themselves.
+- qemu-aarch64 writes guest core dumps to the working directory; /tmp is tmpfs, so 16 GB of RAM went to two
+  cores. The ARM run has core size 0 now.
