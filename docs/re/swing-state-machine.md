@@ -796,8 +796,8 @@ Port: `port/state/air_motion.cpp` (`AirMotion`), header `port/include/msm2/state
 `state_air_motion`. HeroStateJumpLocal_Motion 0x12f0380 calls `d->vf41(dt)` (+0x148) every frame for all six
 HeroStateJumpLocal children. The Fall driver overrides vf49 (0x12d36b0), vf54 (0x12d3710), vf55
 (0x12d3730), vf56 (0x12d3330) and vf60 (0x12d34a0), and adds vf70 (0x12d3550). JumpOverLedge and
-WallRunTopCrest override vf56 and vf57 (0x12f3ab0, 0x12f4030). These two are not ported, and the test skips
-those classes. Jump, SwingJump and JumpDismount use the base functions.
+WallRunTopCrest override vf56 and vf57 (0x12f3ab0, 0x12f4030), ported as `OverLedgeVf56` / `AirMotionOverLedge`
+(f1def45); the test compares those classes on sessions with `air_crest.spec` and skips them on older ones. Jump, SwingJump and JumpDismount use the base functions.
 
 Notation as in "Fall driver per-frame". `X` = `[actor]` transform (0xa019980 when null) with rows R0..R3,
 `M` = mover `[cache+0xf8]`, `tm` = `d+0x110`, `trk` = `[cache+0x250]`, `g` = air time 0xb24710c. `Sat(x)` is
