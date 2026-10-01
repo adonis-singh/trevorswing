@@ -2,7 +2,9 @@
 // --rva RVA; a pre dump 'arg5' is the fifth argument, on the stack) run on recorded state: each call's memory is
 // the snapshot the session fetched after the drive (snap.bin, fetch_snapshot.py), the call's pre dumps over it, and
 // the image's writable sections restored to the dump's values before every call. The integrator job submission
-// 0x141f70 is a stub that records the job (the port runs the job itself). Outputs (post dumps) are compared with the
+// 0x141f70 is a stub that records the job (the port runs the job itself). 0x701cb0 asks the object at .data 0x3e0c630,
+// which lives in another module of the game process (vtable 0x6ffff695e700 in veh-drive-5), through vf +0x10; it
+// returns false here (the CControl getter 0x4f0c30 then picks the player's CControl 0x3d7ec30). Outputs (post dumps) are compared with the
 // recording. Words another thread writes during the call are named with --concurrent label:+off,... and counted apart
 // when only one side changed them; any other difference fails.
 // --missing out: heap pages no dump or snapshot page covers (mapped zeroed) and image .data pages a call touched that
@@ -15,7 +17,7 @@
 //                      [--trace out]
 //                      [--touched out]
 //                      [--concurrent label:+off,...]
-// Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 5 s (120 s with --trace) is stopped
+// Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 0.3 s (120 s with --trace) is stopped
 // and reported as a fault at address ~0 (loops over stale snapshot data).
 #include <setjmp.h>
 #include <sys/time.h>
@@ -30,7 +32,7 @@ namespace {
 
 using namespace gd;
 
-constexpr uint64_t kEnqueue = 0x141f70;
+constexpr uint64_t kEnqueue = 0x141f70, kExternalQuery = 0x701cb0;
 
 struct SnapPage {
   uint64_t addr;
@@ -98,6 +100,8 @@ void on_segv(int, siginfo_t* si, void* ctx) {
   if (g_in_call) {
     g_fault_rip = rip;
     g_fault_addr = a;
+    if (rip < g_exe.base || rip >= g_exe.base + g_exe.size)  // a call to a bad target: where it was called from
+      g_fault_rip = *(uint64_t*)((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RSP] - 5 + (1ull << 63);
     siglongjmp(g_call_jmp, 1);
   }
   char buf[160];
@@ -313,6 +317,7 @@ int main(int argc, char** argv) {
   g_live = rec.image_base;
   auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
   patch_jump(kEnqueue, (const void*)&stub_enqueue);
+  patch_jump(kExternalQuery, (const void*)&stub_zero);
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);
@@ -347,7 +352,7 @@ int main(int argc, char** argv) {
   sal.sa_sigaction = on_alarm;
   sal.sa_flags = SA_SIGINFO | SA_ONSTACK;
   sigaction(SIGALRM, &sal, nullptr);
-  const itimerval watchdog = {{0, 0}, {trace_out ? 120 : 5, 0}}, off = {};
+  const itimerval watchdog = {{0, 0}, {trace_out ? 120 : 0, trace_out ? 0 : 300000}}, off = {};
   thread_setup();
   g_touch = touched_out != nullptr;
   struct Touched {
@@ -410,7 +415,7 @@ int main(int argc, char** argv) {
     for (uint64_t p : g_data_call) missing_data.insert(p - g_exe.base + g_live);
     calls_missing += !g_missing_call.empty();
     if (faulted) {
-      faults[{g_fault_rip - g_exe.base, g_fault_addr}]++;
+      faults[{g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base, g_fault_addr}]++;
       for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
       g_extra.clear();
       m.unmap();
@@ -494,8 +499,12 @@ int main(int argc, char** argv) {
                 trace_out);
   }
   for (auto& [key, k] : faults)
-    std::printf("  fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first, (unsigned long)key.second,
-                (unsigned long)k);
+    if (key.first >> 63)
+      std::printf("  call to %#lx (live address) from about rva %#lx in %lu calls\n", (unsigned long)key.second,
+                  (unsigned long)((key.first & ~(1ull << 63)) - g_exe.base), (unsigned long)k);
+    else
+      std::printf("  fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
+                  (unsigned long)key.second, (unsigned long)k);
   for (auto& [l, ws] : bad_words) {
     std::printf("  original vs recording %s words:", l.c_str());
     for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
