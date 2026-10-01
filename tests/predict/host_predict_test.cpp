@@ -1,11 +1,13 @@
 // HostPredict (gta/plugin/src/msm2host/predict.cpp) over an analytic world: a floor at y = 0 and a ceiling at
 // y = 30. Falls from random heights with random horizontal speeds: the first call issues the casts, the second reads
-// them and must land on the floor with the ballistic time; the ceiling height comes from the up rays.
+// them and must land on the floor with the ballistic time; the ceiling height comes from the up rays. Then the air
+// processor frame (HostPredict::air) from one frame's displacement.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 
 #include "msm2/math.h"
+#include "msm2/state_fall_proc.h"
 #include "predict.h"
 
 using namespace msm2;
@@ -56,7 +58,40 @@ int main() {
                   r.land.y, r.ceilUp);
     n++;
   }
-  std::printf("host_predict: %llu falls, %llu mismatches -> %s\n", (unsigned long long)n, (unsigned long long)fails,
-              fails ? "FAIL" : "PASS");
-  return fails ? 1 : 0;
+  // HostPredict::air on a processor image: the displacement of one frame gives +0x40c / +0x3dc, and vf28 0x12dce10
+  // reads the ballistic time from the feet + 0.05 up. On the ground the vertical part is removed (normal (0, 1, 0)).
+  uint64_t airFails = 0, airN = 0;
+  for (int i = 0; i < 200; i++) {
+    const float h = 1.0f + 0.12f * float(i % 100), vx = float(i % 7) - 3.0f, vy = float(i % 9) - 2.0f,
+                vz = float(i % 5) * 0.5f, g = 15.0f + float(i % 3) * 5.0f;
+    const double dt = 1.0 / (30.0 + double(i % 4) * 15.0);
+    const bool ground = i % 10 == 0;
+    alignas(16) uint8_t proc[0x4e8] = {};
+    auto& p = *reinterpret_cast<state::FallProc*>(proc);
+    p.dtScale = 1.0f;
+    p.f3b8 = g;
+    std::memset(mover, 0, sizeof mover);
+    mover[0x45d] = ground;
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    std::memcpy(mover + 0x3f4, up, sizeof up);
+    const float fdt = float(dt);
+    const Vec3 disp{vx * fdt, vy * fdt, vz * fdt}, feet{10.0f, h, -4.0f};
+    HostPredict hp;
+    hp.reset(true);
+    hp.air(world, mover, p, feet, disp, dt);
+    hp.air(world, mover, p, feet, disp, dt);
+    const float k = 1.0f / fdt, wvy = ground ? 0.0f : k * disp.y, y0 = h + 0.05f;
+    const float want = (wvy + std::sqrt(wvy * wvy + 2.0f * g * y0)) / g;
+    const bool ok = p.vel.x == k * disp.x && p.vel.y == k * disp.y && p.vel.z == k * disp.z &&
+                    p.vy == k * disp.y - fdt * g * 0.5f && std::fabs(p.timeToLand - want) < 2e-3f &&
+                    state::JumpVf28(p) == p.timeToLand && p.landPoint.y == 0.0f;
+    if (!ok && airFails++ < 8)
+      std::printf("air case %d: h %g vy %g ground %d timeToLand %g want %g vf28 %g land.y %g\n", i, h, vy, ground,
+                  p.timeToLand, want, state::JumpVf28(p), p.landPoint.y);
+    airN++;
+  }
+  std::printf("host_predict: %llu falls, %llu mismatches; air frames %llu, %llu mismatches -> %s\n",
+              (unsigned long long)n, (unsigned long long)fails, (unsigned long long)airN,
+              (unsigned long long)airFails, fails || airFails ? "FAIL" : "PASS");
+  return fails || airFails ? 1 : 0;
 }

@@ -1,6 +1,7 @@
 #include "predict.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 
 namespace msm2host {
@@ -11,6 +12,9 @@ namespace {
 // Hit flags (0x2bf1880) for map geometry: dev/landing-1 records only 0x43f and 0x6bf. The up rays ignore hits with
 // flags 0 or bit 0x100.
 constexpr uint32_t kHitFlags = 0x43f;
+static_assert(offsetof(msm2::state::FallProc, timeToLand) == 0x108 + offsetof(mp::TrajectoryResult, timeToLand) &&
+              offsetof(msm2::state::FallProc, f3a8) == 0x108 + offsetof(mp::TrajectoryResult, clampTime) &&
+              0x108 + sizeof(mp::TrajectoryResult) <= offsetof(msm2::state::FallProc, f3b8));
 }  // namespace
 
 bool HostPredict::predict(World& world, const uint8_t* mover, const mp::PredictArgs& a) {
@@ -20,6 +24,24 @@ bool HostPredict::predict(World& world, const uint8_t* mover, const mp::PredictA
     clamp_.f45f = mover[0x45f];
     clamp_.active = mover[0x460];
     return mp::PredictTrajectory(r_, a, *this);
+}
+
+void HostPredict::air(World& world, const uint8_t* mover, msm2::state::FallProc& p, const Vec3& feet, const Vec3& disp,
+                      double frameDt) {
+    const float dt = static_cast<float>(frameDt) * p.dtScale;
+    const float k = 1.0f / dt;
+    const float vy = k * disp.y;
+    p.vy = vy - dt * p.f3b8 * 0.5f;
+    p.vel = {k * disp.x, vy, k * disp.z};
+    const auto& m = *reinterpret_cast<const msm2::state::FallMover*>(mover);
+    Vec3 v = p.vel;
+    if (m.onGround) {
+        const Vec3 n = m.groundNormal;
+        const float d = (n.y * v.y + v.x * n.x) + n.z * v.z;
+        v = {v.x - d * n.x, v.y - n.y * d, v.z - n.z * d};
+    }
+    predict(world, mover, {{feet.x, feet.y + 0.05f, feet.z}, v, -p.f3b8, 1e30f, 0.3f, nullptr, 0.0f, 1});
+    std::memcpy(reinterpret_cast<uint8_t*>(&p) + 0x108, &r_, sizeof r_);
 }
 
 bool HostPredict::cast(const Vec3& a, const Vec3& b, float radius, mp::Hit& out) {
