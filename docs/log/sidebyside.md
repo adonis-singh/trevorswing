@@ -13,7 +13,8 @@
 - Tested: sessions sbs_high_swings-20261001-015909 (rendered, sync checked), -021109, -021639 (bad boot),
   -031027 (PortedTraversal, opening ends on a parapet), -032007 (ray-measured start: opening matches to the
   first swing; `sbs_high_swings.mp4` 0-419, `sbs_high_swings_full.mp4` 0-3421).
-- Also tested: sbs_corners_turns-20261001-034027 (`sbs_corners_turns.mp4` 0-599).
+- Also tested: sbs_corners_turns-20261001-034027 (`sbs_corners_turns.mp4` 0-599), sbs_swing_jump_chain-20261001-034537
+  (`sbs_swing_jump_chain.mp4` 0-559, wall-free MSM2 reference, Miles).
 - Next: re-render when wall run, anim-blend
   (graph-driven clips) and the ported host camera land in the plugin. Open question to swing-host: host fall 128 ->
   swing 142 vs MSM2 Fall -> Swing 2 frames after RT (hunter lag is 1 frame, so not the hunter reset). Add `sbs/fall_rt170.json` if gta-host wants
@@ -84,3 +85,10 @@
   swing_release 211, swing 248, swing_jump 279, swing 310, gta 340 (lower roof). Frame 203: 27.4 vs 14.8 m/s.
 - GTA display latency 30.5 ms in this boot vs 79-82 ms before; the onset step is clean in both (diff 0.3 -> 6.7),
   so it is a per-boot property, measured per run.
+
+## 2026-10-01 03:50 — Wall-free comparison (sbs_swing_jump_chain-20261001-034537)
+
+- swing_jump_chain (Miles, save midtown) starts on the same roof as peter_tower (182.0, 93.7, -26.1) with the same
+  opening; MSM2 frames 0-519 are swing/swing-jump only. Same GTA roof and start.
+- Events MSM2/host: Swing 130/154, SwingJump 192/189, Swing 215/215, SwingJump 291/296, Swing 331/321,
+  SwingJump 423/410, Swing 451/none (host swing_jump to 535). Speeds 256: 30.4/24.7, 386: 41.5/34.1 m/s.
