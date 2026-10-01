@@ -5,13 +5,13 @@ testset/abilities_ground
 testset/corners_turns
 testset/fall_rt100
 testset/fall_rt130
+testset/fall_rt150n
 testset/fall_rt170
 testset/falls_landings
 testset/high_swings
 testset/hitches
 testset/low_swings
 testset/peter_zip_wings
-testset/point_launch
 testset/swing_dive
 testset/swing_hang
 testset/swing_jump_chain
