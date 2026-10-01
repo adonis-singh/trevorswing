@@ -460,7 +460,9 @@ checks against GTA's outputs:
   0 (Tag sync), 03ff540d = duration, trigger MOTION (cf5665ac) and motiontasks = [np+0x1f8]; CTaskMotionPed calls
   it at 0x191270b. In the frame of every insert GTA
   updates the tree once more on a worker after the task, with dt 0 (gate_jump and sync_jump: 4 of 4 inserts); the
-  new tree's clips get their start phases there (gate_jump 4652: 0.30696, then the synchronizers).
+  new tree's clips get their start phases there (gate_jump 4652: 0.30696, then the synchronizers). Its outputs are
+  still read after the next update (gate_jump 663 and 876: onfoothuman's state-entry flag 68ab84b5, set when the
+  dt-0 update enters the state). The port's `Instance::settle` is this update.
 - pedmotion.mrf is played by CTaskMotionPed (functions 0x1910000-0x1920000, helper task+0x160, ped task+0x10;
   `mvparams.spec` records its setters and `mv_subnet`). On foot it is in root 1997df3c state 2be3daad, inlined
   machine 88b50914 (its Tail reads the fallback machine b0fdf753), state f5a638b9, whose root is a SubNetwork

@@ -350,6 +350,14 @@ std::vector<In> inputs(const ts::Recording& rec) {
   return out;
 }
 
+// Frames with an onfoothuman insert, where GTA settles the ped's tree after the task (Instance::settle).
+std::set<uint64_t> insertFrames(const std::vector<In>& in) {
+  std::set<uint64_t> out;
+  for (auto& x : in)
+    if (x.kind == 10) out.insert(x.frame);
+  return out;
+}
+
 // FRAME f's dt is read at the pad poll, before the frame's timer step, and the network update that consumes the
 // parameters sent in frame f runs in frame f+1 (tag synchronizer calls, mvsync.spec): it moves by FRAME f+2's dt.
 float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f + 2).dt, 0); }
@@ -439,6 +447,7 @@ int main(int argc, char** argv) {
     for (int i = 6; i < argc; i++) shown.push_back(std::stoul(argv[i], nullptr, 16));
     Player p(nets, clips);
     auto in = inputs(rec);
+    const auto inserts = insertFrames(in);
     std::vector<uint32_t> prev;
     std::map<uint32_t, bool> flags;
     size_t i = 0;
@@ -471,6 +480,7 @@ int main(int argc, char** argv) {
         if (x.pm && x.kind != 10) line += " pm";
         line += buf;
       }
+      if (inserts.count(f)) p.ped.settle();
       p.ped.update(frameDt(rec, f));
       auto states = p.ped.activeStates();
       if (f < a || f > b || (states == prev && line.empty())) continue;
@@ -486,6 +496,7 @@ int main(int argc, char** argv) {
   int rc = gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
     Player p(nets, clips);
     auto in = inputs(rec);
+    const auto inserts = insertFrames(in);
     uint64_t updated = ~0ull;
     std::map<std::pair<uint32_t, float>, int> tally;  // mismatches by (id, GTA's value)
     for (size_t i = 0; i < in.size();) {
@@ -511,6 +522,7 @@ int main(int argc, char** argv) {
           }
         }
       }
+      if (inserts.count(f)) p.ped.settle();
       p.ped.update(frameDt(rec, f));
       updated = f;
     }

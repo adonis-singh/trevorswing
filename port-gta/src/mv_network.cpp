@@ -351,6 +351,7 @@ static float lit(const Value& v, float def) { return v.kind == Value::Literal ? 
 // Clip serials identify synchronizer targets, which can come from a network and its sub-networks.
 static uint64_t g_serial = 0;
 static uint64_t g_update = 0;  // top-level updates
+static bool g_settled = false;  // the last top-level update was settle(): the next one keeps its outputs
 struct Eval {
   Instance& I;
   const Network& net;
@@ -442,7 +443,9 @@ struct Eval {
         if (it != I.floats_.end()) l.duration = it->second;
       }
       l.modifier = tr->modifier;
-      l.sync = makeSync(Synchronizer::Blend, tr->sync, tr->tag_flags, 0, true);
+      // A transition of 0 s blends nothing and has no synchronizer step (gate_jump 662: ped.mrf's Tag-synced MOTION
+      // change with duration 03ff540d = 0 is absent from GTA's sync calls).
+      if (l.duration > 0) l.sync = makeSync(Synchronizer::Blend, tr->sync, tr->tag_flags, 0, true);
       if (getenv("MV_DEBUG"))
         std::fprintf(stderr, "enter %08x -> %08x dur=%.3f sync=%d flags=%d\n", net.nodes[sm.layers.back().state->node].name,
                      net.nodes[gid].name, l.duration, int(tr->sync), int(tr->tag_flags));
@@ -1497,12 +1500,18 @@ void Instance::setNetwork(uint32_t id, Instance* sub) { networks_[id] = sub; }
 void Instance::update(float dt) {
   ++g_update;
   step(dt, 1.f);
+  g_settled = false;
+}
+
+void Instance::settle() {
+  ++g_update;
+  step(0.f, 1.f);
+  g_settled = true;
 }
 
 void Instance::step(float dt, float w) {
-  outFloats_.clear();
-  prevOutBools_ = std::move(outBools_);
-  outBools_.clear();
+  prevOutBools_ = outBools_;
+  if (!g_settled) outFloats_.clear(), outBools_.clear();
   Eval e{*this, net_};
   e.update(*root_, dt, w);
   triggers_ = 0;

@@ -175,6 +175,9 @@ class Instance {
   // sub's own parameters and clip set bindings. `sub` must outlive this instance and is updated only through it.
   void setNetwork(uint32_t id, Instance* sub);
   void update(float dt);
+  // GTA's second update in the frame a network is inserted, after the task, with dt 0 (gate_jump 662: the new
+  // synchronizers' first step): it takes the inputs, and its outputs stay readable through the next update.
+  void settle();
   // Outputs of the last update (GetFlag 0x16156b0 / GetFloat 0x16157e0).
   bool getFlag(uint32_t id) const;
   float getFloat(uint32_t id) const;  // -1 when absent
