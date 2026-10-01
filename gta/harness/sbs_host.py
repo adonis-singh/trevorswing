@@ -9,9 +9,10 @@ Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the se
 x, y, roof z, heading: the direction Trevor should leave the roof in; sbs_spot.py), `clock`, `weather`, `window`
 (default script frame range of the render).
 
-run: Trevor on the spot, gameplay camera behind him. The script's opening rows up to the first left-stick or button
-row (MSM2's camera turn) are played once to measure GTA's camera yaw change; Trevor is then placed with the heading
-that makes the stick direction of that first row, relative to the turned camera, equal to the spot heading. Then the
+run: Trevor on the spot facing the spot heading (GTA turns a moving ped towards the stick direction gradually, so
+he must already face it). The script's opening rows up to the first left-stick or button row (MSM2's camera turn) are
+played once with the camera behind him to measure GTA's camera yaw change; the camera then starts at the relative
+heading after which that turn leaves the first stick row's direction on the spot heading. Then the
 whole script plays through the plugin's `padscript` command (msm2host/padscript.h: one row per frame, MSM2's A is
 also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugin logs sbs.csv and capture.py
 records GTA's gamescope. sbs.json: config, padscript_start (GTA frame of script frame 0), clock pairs.
@@ -77,25 +78,25 @@ def run(cfg_path: Path) -> None:
     def cam_yaw() -> float:
         return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
 
-    def place(heading: float) -> None:
+    def place(cam_rel: float) -> None:
         s = cfg["spot"]
-        send(f"tp {s['x']} {s['y']} {s['z'] + 1} {heading}", 60)
+        send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
         frames(90)
-        send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+        send(f"native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:{cam_rel}")
         send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
         frames(30)
 
     for c in ("swing 1", "god 1", "wanted 0", "maxwanted 0", "hud 0", f"time {cfg['clock'][0]} {cfg['clock'][1]} 0 1",
               f"weather {cfg['weather']}"):
         send(c)
-    place(cfg["spot"]["heading"])
+    place(0)
     y0 = cam_yaw()
     send(f"padscript {sdir / 'turn.pad'}", 60)
     turn = (cam_yaw() - y0 + 540) % 360 - 180
-    heading = (cfg["spot"]["heading"] + stick_deg - turn) % 360
-    print(f"camera turn over {first} rows: {turn:.2f} deg, stick {stick_deg:.2f} deg right, start heading {heading:.2f}",
-          flush=True)
-    place(heading)
+    cam_rel = (stick_deg - turn + 540) % 360 - 180
+    print(f"camera turn over {first} rows: {turn:.2f} deg, stick {stick_deg:.2f} deg right, camera relative heading "
+          f"{cam_rel:.2f}", flush=True)
+    place(cam_rel)
 
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / "sbs.mkv"),
@@ -113,7 +114,7 @@ def run(cfg_path: Path) -> None:
     cap.send_signal(signal.SIGINT)
     cap.wait(30)
     meta = {"config": str(cfg_path), **cfg, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
-            "start_heading": heading, "padscript_start": {k: int(v) for k, v in start.items()},
+            "camera_relative_heading": cam_rel, "padscript_start": {k: int(v) for k, v in start.items()},
             "padscript_done": {k: int(v) for k, v in done.items()}, "clocks_mono_raw_ns": clocks,
             "final_state": parse(send("state")), "host": parse(send("swing"))}
     (sdir / "sbs.json").write_text(json.dumps(meta, indent=1))
@@ -125,7 +126,8 @@ def run(cfg_path: Path) -> None:
 def decode(video: Path, wanted: list[int]):
     """Yields (index, HxWx3 array) for the sorted unique frame indices in `wanted`."""
     lo, hi = wanted[0], wanted[-1]
-    p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", str(video), "-vf",
+    # rawvideo warns about equal dts after select; every frame is still written (checked against ffprobe counts)
+    p = subprocess.Popen(["ffmpeg", "-loglevel", "fatal", "-i", str(video), "-vf",
                           f"select='between(n\\,{lo}\\,{hi})',scale={W}:{H}", "-fps_mode", "passthrough",
                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     want = set(wanted)
