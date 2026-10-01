@@ -91,6 +91,9 @@ public:
     msm2::animgraph::Graph& heroGraph() override { throw std::logic_error("swing anim stand-in has no hero graph"); }
     msm2::Vec3 clipRoot(uint32_t) const override { throw std::logic_error("swing anim stand-in has no root tracks"); }
     msm2::Vec3 rootVelocity() const override { throw std::logic_error("swing anim stand-in has no root tracks"); }
+    msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance&, float, float) const override {
+        throw std::logic_error("swing anim stand-in has no root tracks");
+    }
 
 private:
     Graph graph_;

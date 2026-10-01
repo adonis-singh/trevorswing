@@ -33,6 +33,7 @@ ag::Pick picker() {
 
 GraphSwingAnim::GraphSwingAnim(const std::string& dir)
     : graph_(loadData(dir), picker()),
+      roots_(ag::RootTracks::Load(dir + "/peter_root.tsr")),
       list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())),
       engineStandIn_(makeSwingAnimStandIn()) {
     select_.rng[0] = 123456789;  // the game's generator state at swing entry is not reproducible; Marsaglia's seed
@@ -68,41 +69,21 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
         baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
                             hexes(modes)};
     }
-    std::ifstream r(dir + "/peter_root.tsr", std::ios::binary);
-    char magic[8];
-    uint32_t n = 0;
-    if (!r.read(magic, 8) || std::string(magic, 8) != "TSROOT01" || !r.read(reinterpret_cast<char*>(&n), 4))
-        throw std::runtime_error("bad " + dir + "/peter_root.tsr (anim/bake_root.py)");
-    for (uint32_t i = 0; i < n; ++i) {
-        uint32_t head[2];
-        r.read(reinterpret_cast<char*>(head), 8);
-        std::vector<msm2::Vec3>& t = roots_[head[0]];
-        t.resize(head[1]);
-        r.read(reinterpret_cast<char*>(t.data()), std::streamsize(t.size() * sizeof(msm2::Vec3)));
-    }
-    if (!r) throw std::runtime_error("short " + dir + "/peter_root.tsr");
 }
 
 msm2::Vec3 GraphSwingAnim::clipRoot(uint32_t key) const {
-    auto it = roots_.find(key);
-    if (it == roots_.end()) {
-        char m[80];
-        std::snprintf(m, sizeof m, "swing anim: clip %08x has no root track (anim/bake_root.py)", key);
-        throw std::runtime_error(m);
-    }
-    const std::vector<msm2::Vec3>& t = it->second;
+    const std::vector<msm2::Vec3>& t = roots_.Translation(key);
     return {t.back().x - t[0].x, t.back().y - t[0].y, t.back().z - t[0].z};
+}
+
+ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {
+    return graph_.RootMotion(in, t0, t1,
+                             [this](uint32_t key, float time) { return roots_.At(graph_.data(), key, time); });
 }
 
 msm2::Vec3 GraphSwingAnim::rootVelocity() const {
     auto slope = [this](uint32_t key, float phase) {
-        auto it = roots_.find(key);
-        if (it == roots_.end()) {
-            char m[80];
-            std::snprintf(m, sizeof m, "swing anim: clip %08x has no root track (anim/bake_root.py)", key);
-            throw std::runtime_error(m);
-        }
-        const std::vector<msm2::Vec3>& t = it->second;
+        const std::vector<msm2::Vec3>& t = roots_.Translation(key);
         if (t.size() < 2) return msm2::Vec3{0, 0, 0};
         float span = float(t.size() - 1);
         size_t i = std::min(size_t(std::clamp(phase, 0.0f, 1.0f) * span), t.size() - 2);

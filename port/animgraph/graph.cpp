@@ -587,6 +587,153 @@ Vec3 Graph::RootVelocity(const Instance& in, const RootSlope& slope) const {
   return Vec3{r.x * k, r.y * k, r.z * k};
 }
 
+namespace {
+
+Quat QMul(const Quat& a, const Quat& b) {
+  return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+          a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+Quat QConj(const Quat& q) { return {-q.x, -q.y, -q.z, q.w}; }
+Vec3 QRotate(const Quat& q, const Vec3& v) {
+  Quat r = QMul(QMul(q, Quat{v.x, v.y, v.z, 0.0f}), QConj(q));
+  return {r.x, r.y, r.z};
+}
+// Normalised wa * a + wb * b, b on a's hemisphere.
+Quat QBlend(const Quat& a, float wa, const Quat& b, float wb) {
+  if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f) wb = -wb;
+  Quat q{wa * a.x + wb * b.x, wa * a.y + wb * b.y, wa * a.z + wb * b.z, wa * a.w + wb * b.w};
+  float n = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+  return {q.x / n, q.y / n, q.z / n, q.w / n};
+}
+// Pose from the start of clip key to clip time c (sample is relative to the clip start).
+Graph::RootPose Lap(const Graph::RootSample& sample, uint32_t key, float c0, float c1) {
+  const Graph::RootPose a = sample(key, c0), b = sample(key, c1);
+  return {QMul(QConj(a.q), b.q), {b.t.x - a.t.x, b.t.y - a.t.y, b.t.z - a.t.z}};
+}
+
+}  // namespace
+
+Graph::RootPose Graph::NodeMotion(const Instance& in, uint32_t off, float t0, float t1,
+                                  const RootSample& sample) const {
+  const std::vector<uint8_t>& b = in.blob;
+  constexpr RootPose kNoMotion{{0, 0, 0, 1}, {0, 0, 0}};
+  auto blend = [&](uint32_t a, uint32_t c, uint8_t op, float w) {
+    if (a == kNone || c == kNone)
+      return a != kNone ? NodeMotion(in, a * 4u, t0, t1, sample) : NodeMotion(in, c * 4u, t0, t1, sample);
+    RootPose ra = NodeMotion(in, a * 4u, t0, t1, sample), rc = NodeMotion(in, c * 4u, t0, t1, sample);
+    float fa = (op == 2 || op == 3) ? 1.0f : 1.0f - w, fc = op == 3 ? 1.0f : w;
+    Vec3 t{fa * ra.t.x + fc * rc.t.x, fa * ra.t.y + fc * rc.t.y, fa * ra.t.z + fc * rc.t.z};
+    Quat q = (op == 2 || op == 3) ? QMul(ra.q, QBlend(Quat{0, 0, 0, 1}, 1.0f - fc, rc.q, fc))
+                                  : QBlend(ra.q, fa, rc.q, fc);
+    return RootPose{q, t};
+  };
+  switch (At<uint8_t>(b, off + kType)) {
+    case 1: {
+      const ClipDef* c = in.clipOf[off / 4];
+      if (!c || in.duration <= 0.0f) return kNoMotion;
+      float seg = c->duration / float(c->segments);
+      bool loop = in.flags & kLoop;
+      float start = loop ? 0.0f : At<float>(b, off + 0x60);
+      float len = loop ? seg : MaxSS(seg - start, 1e-5f);
+      float c0 = start + t0 / in.duration * len, c1 = start + t1 / in.duration * len;
+      if (c1 >= c0) return Lap(sample, c->key, c0, c1);
+      // Wrapped: to the end of the lap, then from the start of the next.
+      const RootPose a = Lap(sample, c->key, c0, start + len), n = Lap(sample, c->key, start, c1);
+      const Vec3 nt = QRotate(sample(c->key, start + len).q, n.t);
+      return {QMul(a.q, n.q), {a.t.x + nt.x, a.t.y + nt.y, a.t.z + nt.z}};
+    }
+    case 2:
+      return blend(At<uint16_t>(b, off + 0x28), At<uint16_t>(b, off + 0x2a), At<uint8_t>(b, off + 0x2c),
+                   MinSS(MaxSS(At<float>(b, off + 0x34), 0.0f), 1.0f));
+    case 5: {
+      uint32_t kids = At<uint16_t>(b, off + 0x2c) * 4u;
+      int8_t a = At<int8_t>(b, off + 0x34), c = At<int8_t>(b, off + 0x35);
+      return blend(a != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(a)) : kNone,
+                   c != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(c)) : kNone,
+                   uint8_t((At<uint8_t>(b, off + 0x28) & 1) * 2 | 1), At<float>(b, off + 0x38));
+    }
+    case 7: {
+      int16_t cur = At<int16_t>(b, off + 0x30);
+      return cur != -1 ? NodeMotion(in, uint16_t(cur) * 4u, t0, t1, sample) : kNoMotion;
+    }
+    case 9: {
+      uint16_t n = At<uint16_t>(b, off + 0x28);
+      int32_t idx = std::min(std::max(At<int32_t>(b, off + 0x2c), 0), int32_t(n) - 1);
+      return NodeMotion(in, At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2u * uint32_t(idx)) * 4u, t0, t1,
+                        sample);
+    }
+    case 10: {  // 0x28de4e0 negates the child's root x and the rotation's y, z
+      RootPose r = NodeMotion(in, At<uint16_t>(b, off + 0x28) * 4u, t0, t1, sample);
+      return {{r.q.x, -r.q.y, -r.q.z, r.q.w}, {-r.t.x, r.t.y, r.t.z}};
+    }
+    default:
+      Fail("node type not ported", At<uint8_t>(b, off + kType));
+  }
+}
+
+RootTracks RootTracks::Load(const std::string& path) {
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) Fail(("cannot open " + path).c_str());
+  char magic[8];
+  uint32_t n = 0;
+  if (std::fread(magic, 1, 8, f) != 8 || std::memcmp(magic, "TSROOT02", 8) != 0 || std::fread(&n, 4, 1, f) != 1)
+    Fail(("not a TSROOT02 file (anim/bake_root.py): " + path).c_str());
+  RootTracks r;
+  for (uint32_t i = 0; i < n; ++i) {
+    uint32_t head[2];
+    if (std::fread(head, 4, 2, f) != 2) Fail("short root track file");
+    Track& t = r.tracks_[head[0]];
+    t.t.resize(head[1]);
+    t.q.resize(head[1]);
+    if (std::fread(t.t.data(), sizeof(Vec3), t.t.size(), f) != t.t.size() ||
+        std::fread(t.q.data(), sizeof(Quat), t.q.size(), f) != t.q.size())
+      Fail("short root track", head[0]);
+  }
+  std::fclose(f);
+  return r;
+}
+
+const RootTracks::Track& RootTracks::Get(uint32_t key) const {
+  auto it = tracks_.find(key);
+  if (it == tracks_.end()) Fail("clip has no root track (anim/bake_root.py)", key);
+  return it->second;
+}
+
+const std::vector<Vec3>& RootTracks::Translation(uint32_t key) const { return Get(key).t; }
+
+Graph::RootPose RootTracks::At(const Data& d, uint32_t key, float time) const {
+  const Track& r = Get(key);
+  const size_t n = r.t.size();
+  const float f = std::clamp(time * d.clips.at(key).fps, 0.0f, float(n - 1));
+  const size_t i = n > 1 ? std::min(size_t(f), n - 2) : 0, j = std::min(i + 1, n - 1);
+  const float u = n > 1 ? f - float(i) : 0.0f;
+  const Vec3 &a = r.t[i], &b = r.t[j];
+  Quat p = r.q[i], q = r.q[j];
+  float c = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w;
+  if (c < 0.0f) q = {-q.x, -q.y, -q.z, -q.w}, c = -c;
+  float wp = 1.0f - u, wq = u;
+  if (c < 0.9995f) {
+    const float th = std::acos(c), s = std::sin(th);
+    wp = std::sin((1.0f - u) * th) / s, wq = std::sin(u * th) / s;
+  }
+  Quat o{wp * p.x + wq * q.x, wp * p.y + wq * q.y, wp * p.z + wq * q.z, wp * p.w + wq * q.w};
+  const float len = std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z + o.w * o.w);
+  return {{o.x / len, o.y / len, o.z / len, o.w / len},
+          {a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u}};
+}
+
+Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const RootSample& sample) const {
+  const float end = in.duration - 1e-4f;
+  const bool apart = std::fabs(t0 - t1) > 1e-4f;
+  t0 = MaxSS(t0, 0.0f);
+  if (apart) {
+    t1 = MinSS(end, t1);
+  } else {
+    t0 = t1 = MinSS(end, t0);
+  }
+  return NodeMotion(in, in.cls->root(), t0, t1, sample);
+}
+
 // ---- clock ------------------------------------------------------------------------------------------------
 
 void Graph::Clock(Instance& in, float dt, bool sync) {

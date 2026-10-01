@@ -48,6 +48,8 @@ public:
     // root tracks (peter_root.tsr), each weighted by its blend weight times (1 - weight) of every newer instance; hero space per second. Throws on a clip
     // with no root track.
     msm2::Vec3 rootVelocity() const override;
+    msm2::animgraph::Graph::RootPose rootMotion(const msm2::animgraph::Instance& in, float t0,
+                                                float t1) const override;
 
     // TrickAnim: HostAirTrick's clips on the hero graph. The entity of a request is its instance handle.
     bool hasGraph() override { return true; }
@@ -75,7 +77,7 @@ private:
 
     msm2::animgraph::Graph graph_;
     std::unordered_map<uint32_t, Baked> baked_;
-    std::unordered_map<uint32_t, std::vector<msm2::Vec3>> roots_;  // clip lookup key -> root translation per frame
+    msm2::animgraph::RootTracks roots_;  // peter_root.tsr
     std::vector<msm2::anim::SwingAnimEntry> list_;
     // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
     msm2::anim::SwingAnimSelectState select_{};
