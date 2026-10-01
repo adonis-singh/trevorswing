@@ -204,3 +204,14 @@
 - high_swings MSM2/host: Jump 94/94, Swing 130/130, wall run 201/211, TopCrest/over_ledge 298/298, ground 386/379.
 - Gaps (board 20:00): ground jump straight up; TopCrest exit vz +47.1 vs Peter vy +12.7 / vh 12; wall run clip is
   the swing kick.
+
+## 2026-10-01 23:35 — Seeded takeoff (sbs-20261001-232441, plugin de4c60ef)
+
+- swing-host found every opening is Peter's perch jump (BeamIdle 0x1c); lead ruled the recorded takeoff seed in.
+  All 4 configs have `seed_takeoff`; `msm2rec` writes the takeoff request with the camera cache.
+- peter_fall_rt140 (render OK, latency 76 ms): host vh 5.8 at 94 (Peter 6.82) falling to 2.1 by 104, then an
+  unprompted zip at 104, zip jump 118, swing 166 (Peter Fall 114, Swing 141). Posted to swing-host.
+- high_swings / corners_turns: capture at 25-39 fps (load 50-60), latency check failed; render now refuses a
+  capture whose 90th percentile frame gap is over 25 ms; the watcher waits for load < 32.
+- swing_jump_chain: 'traversal already active' at the seed (host ground jump fires first).
+- 23:25 cutover: I commit in data/worktrees/sidebyside and merge with tools/merge.sh.
