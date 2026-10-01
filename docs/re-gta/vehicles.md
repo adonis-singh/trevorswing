@@ -51,9 +51,16 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
 - 0xdb8a00 = CAutomobile::ProcessPhysics(vehicle rcx, dt xmm1, canPostpone r8b, timeslice r9d) (12 KB, 44 direct and
   43 indirect calls); at its end 0xddbbd0(vehicle, collider = 0xc1c3b0(vehicle) = [[vehicle+0x50]+0x50], dt) builds
   the integrator job at vehicle+0x14c0 (skipped when vehicle +0xc28 == 2).
-- 0x1077ec0 is itself a job over a batch of colliders (rcx = job record: +0x88 count, +0x90/+0xa0/+0xa8 arrays), run
-  from the job dispatcher 0x141e20 (`call [rsi+8]`); its tree includes broadphase/level updates (0x1ca91e0,
-  0x1cb* functions).
+- 0x1077ec0 is itself a job over a batch of colliders, run from the job dispatcher 0x141e20 (`call [rsi+8]`) by several
+  workers sharing one job record: +0x88 mode (0 velocity: 0x10768f0 via 0x1078111; 1 position: 0x10768f0 via
+  0x1078198, then collider +0x70 at 0x10781b9; 2), +0x90 atomic work counter, +0x98 count, +0xa0 u16 index list,
+  +0xa8 collider array, +0xb0 dt. Its tree includes broadphase/level updates (0x1ca91e0, 0x1cb* functions).
+- Writers by watchpoint: collider +0x1e0/+0x1f0 (accumulated force and torque) by the integrator at 0x1077bb1/0x1077bd1
+  and by the collider job at 0x1077637/0x107774b (via 0x107826a, before 0x10768f0), zeroed in 0x10768f0 at
+  0x1076c66/0x1076c6e; veh +0x1560 set at 0xddbd1e (ProcessPhysics -> 0xddbbd0), cleared at 0xf27f06 (integrator);
+  collider +0x140 (last matrix) at 0x1076800 in 0x10767e0 (instance matrix -> collider +0x140/+0x180; from 0x1080ae0
+  <- 0x1080dd0 <- 0x1049a80).
+- [[veh+0x50]+0x48]+0x5c flags decide veh +0x980 bit 2 (0xdd89dd); vehicle.spec dumps that object (v50_48).
 - Controls written by the AI (engine-traffic, docs/re-gta/traffic.md): +0x9dc steer, +0x9e4 throttle, +0x9e8 brake,
   +0x9ec handbrake.
 - 0xddbbd0 fills the job at vehicle+0x14c0 {+0 collider, +8 vehicle, +0x10 out = vehicle+0x14b0, +0x18 dt} and
@@ -63,6 +70,25 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   [ped+0x10a0]+0x388. 0xdde960 compares the model index [[vehicle+0x20]+0x6c] with a .data list at 0x4714964.
   0x701cb0 calls vf +0x10 of the object at .data 0x3e0c630 (else 0x12f3b0(0x341d398)).
 - phArchetype vtable 0x26585c0, vf +0x70 = 0xdac9a0 (returns [archetype+0x40]).
+- CAutomobile vtable 0x263bf70: +0x370 = 0xe0ad80, +0x378 = 0xdf1920 (post-simulation), +0x3b8 = 0xdb8a00. 0xe0ad80
+  writes the instance matrix back through SetMatrix 0xc435e0 (the velocity copies veh +0x7e0.., +0xbb0.. and the
+  matrix +0x110.. come from here); 0xdf1920 is also called inside ProcessPhysics and resets wheel +0x200, +0x68,
+  +0x170, +0x1ac.
+- Order per physics slice (2 slices per frame, vehicle.spec recordings): ProcessPhysics 0xdb8a00, integrator job
+  0xf27cf0 (worker thread), probe prepare 0xddd050 x4 then consume 0xddd700 x4, collider jobs 0x1077ec0 on several
+  workers (the vehicle's collider through 0x10768f0, twice), wheel contact 0xea58a0 x4, 0xe0ad80 x1, 0xdf1920 x2.
+- rand in ProcessPhysics: the import call at 0xdba11d (branch at 0xdba15d, revs veh +0x8c8 above handling
+  +0xbc + +0xdc) draws an engine-shake factor; the force goes into veh +0xb80 at 0xdbb520. Wine's ucrtbase rand
+  (RVA 0x6d200) keeps its seed in the thread data at +0x1c; the recorder term `crt` is that thread data pointer, so
+  vehicle.spec dumps the seed before and after.
+- 0xea58a0 reads stack it never writes: `insertps xmm13, [rsp+0xec], 0x30` fills the w lane with whatever the stack
+  held, stored at 0xea7c96 `movaps [rax+0x20], xmm13`. Translations take the caller's stack (lift.py --rsp-arg);
+  vehicle.spec dumps 0x4030 bytes below the entry rsp (`stk`).
+- Thread-locals: ProcessPhysics, 0xdf1920 and the integrator read the thread's TLS block (gs:[0x58] slot
+  [img+0x2e97518]) at +0x590, +0x634, +0x638 (the branch at 0x2a9ac7) and +0x15cd0; vehicle.spec dumps it (`tls`)
+  from veh-drive-13 on. Older recordings replay with a 0x7f-filled block.
+- asinf (import slot 0x512262c) is Wine's older FreeBSD form with acosf's 4-term R, not upstream musl's 3-term R:
+  port/math/wine/asinf.c, equal to the replay's ucrtbase on all 2^32 inputs.
 
 ## Engine port
 
@@ -77,9 +103,14 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
 - Translated along the recorded paths (engine/tools/vehicle/lift_probe.sh, lift_physics.sh; liftUnreached elsewhere),
   each 0 mismatches vs the original on the same inputs (tse_vehphys_replay --port: all memory, submitted jobs, rand
   seed, thread-locals): ProcessPhysics 0xdb8a00 (tse::veh::processPhysics, 107 functions), wheel contact 0xea58a0
-  (wheelContact), probes 0xddd050/0xddd700 (probePrep/probeConsume). Imports bound in the translation: bsearch at
+  (wheelContact), probes 0xddd050/0xddd700 (probePrep/probeConsume), vf +0x370 0xe0ad80 (writeBackMatrix), vf
+  +0x378 0xdf1920 (automobileVf378). Imports bound in the translation: bsearch at
   0x1ea85b1 (0x1ea8580: a .data table {u8 valid, entries*, u16 count} of 16-byte {u32 hash, ..., ptr} entries sorted
-  unsigned, comparator 0xae8f00), rand (crt.h, one seed shared with the integrator).
+  unsigned, comparator 0xae8f00), rand (crt.h, one seed shared with the integrator). Entries take the entry rsp
+  first: the caller owns the stack (0x10000 below, 0x30 above), as in the game.
+- tse_vehphys_replay --loop OUT [--lifted] runs the recorded step (the order above) on one persistent memory, the
+  first ProcessPhysics graph as start state, and compares each call's pre dumps with memory before applying them:
+  a word that differs was written by something outside these functions, an input the engine's host must produce.
 - Replay inputs: the snapshot is later than the calls, so whatever a call reads from it is stale (the player's
   CControl at .data 0x3d7ec30 read after the pad was released left the drive force at veh +0xb80 zero). --touched
   lists those pages; vehicle.spec dumps them per call: .data pages directly, heap pages by pointer paths that hold
