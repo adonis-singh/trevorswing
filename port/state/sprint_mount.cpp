@@ -3,6 +3,8 @@
 // (docs/re/abilities/sprint-mount.md).
 #include "msm2/state_sprint_mount.h"
 
+#include <cstring>
+
 #include "../math/sse.h"
 
 namespace msm2::state {
@@ -501,6 +503,453 @@ void SprintMountOnExit(SprintMountProc& p, SprintMountWorld& w) {
     }
   }
   w.Event(0xd19994f2, w.SelfId(), true, false);
+}
+
+// ---- HeroStateSprintMountLocal / HeroStateSprintMountToVaultLocal ----------------------------------------------
+
+namespace {
+
+ScaledLedgeDriver& Base(SprintMountDriver& d) { return *reinterpret_cast<ScaledLedgeDriver*>(&d); }
+
+// vucomiss 1e30, x; jne: true for 1e30 and NaN.
+bool Unread(float x) { return !(x < F(0x7149f2ca) || x > F(0x7149f2ca)); }
+
+bool Exited(SprintMountDriver& d) {
+  d.exited = 1;
+  return true;
+}
+
+// 0x144d010
+uint32_t PathClip(uint32_t clip) {
+  switch (clip) {
+    case 0x157809e7: case 0x3b360b5b:
+      return 0;
+    case 0x712efe2a: case 0x47ff383c: case 0x59b6ce8a: case 0x88a63795: case 0xdb318ed2: case 0xfe51892e:
+      return 0x19c76c5f;
+    case 0x5f60fc96: case 0xbdf0055f: case 0x77f8cc36: case 0xa6e83529: case 0xbc41fbf5: case 0xd01f8b92:
+    case 0xf57f8c6e:
+      return 0xe3c8513c;
+    default:
+      return 0xfbb8c77e;
+  }
+}
+
+// 0x144d1b0
+uint32_t IdleClipFor(uint32_t clip) {
+  switch (clip) {
+    case 0x712efe2a: case 0x47ff383c: case 0x14ab83b5: case 0xadc63069: case 0xdb318ed2:
+      return 0x81a399b9;
+    case 0x157809e7:
+      return 0xb60f2edb;
+    case 0x3b360b5b:
+      return 0x4c0013b8;
+    case 0x59b6ce8a: case 0xa6e83529: case 0xd01f8b92:
+      return 0x3c956b17;
+    case 0x5f60fc96: case 0xbdf0055f: case 0x838832d5: case 0xeea4bed6: case 0xf57f8c6e:
+      return 0x7baca4da;
+    case 0x77f8cc36: case 0x88a63795: case 0xbc41fbf5: case 0xfe51892e:
+      return 0xc69a5674;
+    default:
+      return 0;
+  }
+}
+
+uint32_t IdleClip(const SprintMountDriver& d, uint32_t clip) { return d.clipIdle ? d.clipIdle : IdleClipFor(clip); }
+
+// 0x144d0b0
+void ExitClip(uint32_t clip, uint32_t clipExit, uint32_t* type, uint32_t* anim) {
+  *type = 1, *anim = 0;
+  if (clipExit) *type = 3, *anim = clipExit;
+  uint32_t a;
+  switch (clip) {
+    case 0x3b360b5b: a = 0x6ea898eb; break;
+    case 0x157809e7: a = 0x57cf29b0; break;
+    case 0x14ab83b5: case 0x47ff383c: case 0xadc63069: case 0xdb318ed2: a = 0x343125cb; break;
+    case 0xbdf0055f: case 0x838832d5: case 0xeea4bed6: case 0xf57f8c6e: a = 0xce3e18a8; break;
+    case 0xa6e83529: case 0xd01f8b92: a = 0x05e29dd6; break;
+    case 0x88a63795: case 0xbc41fbf5: case 0xfe51892e: a = 0xffeda0b5; break;
+    default: return;
+  }
+  *type = 3, *anim = a;
+}
+
+// 0x144ce30: from turned toward to by at most ang.
+Vec3 TurnToward(const Vec3& from, const Vec3& to, float ang) {
+  const float a = AngleBetween(from, to);
+  if (!(a >= ang)) return to;
+  const sf x = sf(a) - ang;
+  const sf k = detail::floor_ss(x * F(0x3e22f983) + 0.5f) * F(0x40c90fdb);
+  if (fabs_bits(x - k) >= F(0x3f860a92)) return from;
+  const Vec3 axis{float(sf(to.z) * from.y - sf(to.y) * from.z), float(sf(to.x) * from.z - sf(to.z) * from.x),
+                  float(sf(to.y) * from.x - sf(to.x) * from.y)};
+  return Rotate(from, AxisAngle(Norm(axis), ang));
+}
+
+// 0x131d5e0
+void ReadInput(SprintMountDriver& d, float dt, SprintMountDriverWorld& w) {
+  const sf win = fmin_sse(fmax_sse(sf(w.TimeInState()) - 0.03f, sf(0.0f)), sf(0.1f));
+  if (win > sf(0.0f)) {
+    const bool a = w.Button(0xd69724b0, float(win));
+    const bool b = w.Button(0x8eed688b, float(win));
+    d.sinceA = a ? 0.0f : float(sf(dt) + d.sinceA);
+    d.sinceB = b ? 0.0f : float(sf(dt) + d.sinceB);
+  }
+  d.sprint = w.SprintAnalog();
+  d.stick = w.Stick(&d.stickMag);
+}
+
+// 0x131d0a0
+void ReadDismount(SprintMountDriver& d, SprintMountDriverWorld& w) {
+  if (!d.probes) return;
+  d.probes = 0;
+  const Vec4 t = w.TargetBasis().r[3];
+  d.wallDist = 10.0f;
+  if (const uint64_t r = w.SweepResult(&d.sweep[0])) {
+    const Vec3 h = w.HitPosition(r);
+    d.wallDist = float(((sf(h.y) - t.y) * d.dir.y + (sf(h.x) - t.x) * d.dir.x) + (sf(h.z) - t.z) * d.dir.z);
+  }
+  for (int i = 0; i < 12; ++i) {
+    const uint64_t r = w.SweepResult(&d.sweep[1 + i]);
+    d.dropHeight[i] = r ? float(sf(w.HitPosition(r).y) - t.y) : F(0x7149f2ca);
+  }
+  d.dropDist = -1.0f;
+  d.drop = 1, d.deepDrop = 0;
+  bool run = true;
+  float last = -1.0f;
+  for (int i = 0; i < 12; ++i) {
+    const float at = d.dropAt[i];
+    if (at > d.wallDist) break;
+    if (!(-0.45f >= d.dropHeight[i])) {
+      d.dropDist = at;
+      d.drop = 0, d.deepDrop = 0;
+      run = false, last = at;
+    } else {
+      last = d.dropDist = run ? last : at;
+      d.drop = 1;
+      run = true;
+      if (-1.75f > d.dropHeight[i]) d.deepDrop = 1;
+    }
+  }
+}
+
+// IssueDismountCollision 0x131cdb0
+void IssueDismount(SprintMountDriver& d, SprintMountDriverWorld& w) {
+  const SprintMountProc& p = w.Processor();
+  const Mat4 t = w.TargetBasis();
+  d.dir = Xyz(t.r[2]);
+  if (!(0.04f >= d.stickMag)) d.dir = TurnToward(d.dir, d.stick, float(sf(p.maxAngle) * F(0x3c8efa35)));
+  const Vec3 o = Xyz(t.r[3]);
+  Vec3 a{o.x, float(sf(o.y) + 1.0f), o.z}, b{o.x, float(sf(o.y) - 10.0f), o.z};
+  const Vec3 e{float(sf(10.0f) * d.dir.x + o.x), float((sf(10.0f) * d.dir.y + o.y) + 1.0f),
+               float(sf(o.z) + sf(10.0f) * d.dir.z)};
+  d.sweep[0] = w.DismountSweep(0.3f, a, e);
+  for (uint32_t i = 0; i < 12; ++i) {
+    const sf sx = sf(0.375f) * d.dir.x, sy = sf(0.375f) * d.dir.y, sz = sf(0.375f) * d.dir.z;
+    a = {float(sx + a.x), float(sy + a.y), float(sz + a.z)};
+    b = {float(sx + b.x), float(sy + b.y), float(sz + b.z)};
+    d.dropAt[i] = float(sf(float(i + 1)) * 0.375f);
+    d.sweep[1 + i] = w.DismountSweep(i == 0 ? 0.03f : 0.15f, a, b);
+  }
+  d.probes = 1;
+}
+
+}  // namespace
+
+void SprintMountDriverOnEnter(SprintMountDriver& d, bool vault, const SprintMountData& r,
+                              SprintMountDriverWorld& w) {
+  w.BaseOnEnter(r.d);
+  d.exitAt = d.chainAt = F(0x7149f2ca);
+  d.sinceA = d.sinceB = 1000.0f;
+  d.pathKind = 0;
+  Base(d).f18d = 1;
+  d.vault = r.f8a;
+  d.f28d = r.f89;
+  d.facing = 0;
+  d.camDir = w.CameraDirection();
+  d.camFacing = r.f8b;
+  if (r.f8b && w.Mover()) {
+    const Vec3 n = w.MoverUp(), c = d.camDir;
+    const sf k = (sf(c.x) * n.x + sf(c.y) * n.y) + sf(c.z) * n.z;
+    d.camDir = Norm({float(sf(c.x) - k * n.x), float(sf(c.y) - k * n.y), float(sf(c.z) - k * n.z)});
+  }
+  d.eventClip = d.clipExit = d.clipIdle = d.clipPath = 0;
+  d.land = d.noFall = 0;
+  for (uint32_t& s : d.sweep) s = 0xffff;
+  for (float& h : d.dropHeight) h = 0.0f;
+  d.dropDist = 0.0f;
+  d.probes = 0, d.drop = 0;
+  d.camTarget = w.ActorRoot();
+  d.exited = 0;
+  d.leadLen = d.turnLen = d.mountLen = d.exitLen = 0.0f;
+  const bool ent = w.LedgeEntity();
+  if (ent) {
+    const uint8_t k = w.PathKind();
+    if (k != 0 && k != 3 && k != 6) d.pathKind = 1;
+  }
+  if (w.Tracker()) {
+    w.TrackerReset();
+    if (ent && r.markup && w.MarkupTarget()) w.TrackerTarget();
+  }
+  w.HunterReset();
+  w.Cache60(true);
+  if (vault) {
+    d.vaultAnim = r.vaultB;
+    d.vaultFlag = uint8_t((d.vaultFlag & ~1) | (r.f9c & 1));
+    d.vaultF = r.f98;
+    d.vault = 1;
+  }
+}
+
+void SprintMountDriverUpdate(SprintMountDriver& d, float dt, SprintMountDriverWorld& w) {
+  const uint8_t flags = d.base[0x25];
+  if ((flags & 2) || !(flags & 1)) return;
+  float scale;
+  std::memcpy(&scale, d.base + 0x18, 4);
+  dt = float(sf(dt) * scale);
+  ScaledLedgeDriver& b = Base(d);
+  const SprintMountProc& p = w.Processor();
+  b.anim = p.s.anim;
+  // 0x1220dd0
+  w.BaseUpdateA(dt);
+  if (0.0f > b.exitTime) {
+    const float t = w.ActorEvent(0x3bff28c9);
+    b.exitTime = t < 0.0f ? F(0x7149f2ca) : t;
+  }
+  if (b.beam) {
+    w.CameraBlend();
+  } else {
+    w.LandRead();
+    w.LandProbe();
+  }
+  const AnimClip* c = w.CurrentClip();
+  const uint32_t clip = c ? c->hash : 0;
+  if (clip == b.anim) {
+    if (d.eventClip != b.anim) {
+      d.eventClip = b.anim;
+      SprintMountEvent e;
+      if (w.ClipEvent(&e)) {
+        d.clipExit = e.clipExit, d.clipIdle = e.clipIdle, d.clipPath = e.clipPath;
+        d.land = e.land != 0, d.noFall = e.noFall != 0;
+      }
+    }
+  } else {
+    d.eventClip = clip;
+    d.clipExit = d.clipIdle = 0;
+    d.land = d.noFall = 0;
+  }
+  if (w.Look()) w.LookAt(Xyz(w.TargetBasis().r[2]));
+  if ((clip == b.anim && p.exitAnim == 0) || (clip == p.exitAnim && p.exitAnim != 0)) {
+    if (Unread(d.exitAt)) {
+      const float t = w.ActorEvent(0x3bff28c9);
+      d.exitAt = t < 0.0f ? 1000.0f : t;
+    }
+    if (Unread(d.chainAt)) {
+      const float t = w.ActorEvent(0x372bbe14);
+      d.chainAt = t < 0.0f ? 1000.0f : t;
+    }
+  }
+  d.phaseEnd = w.TimeInPhase() > float(sf(p.s.tEnd) - 0.01f);
+  w.Tm113a470(fmax_sse(0.2f, w.TimeInState()));
+  ReadInput(d, dt, w);
+  ReadDismount(d, w);
+  IssueDismount(d, w);
+}
+
+bool SprintMountCheckTransitions(SprintMountDriver& d, SprintMountDriverWorld& w) {
+  ScaledLedgeDriver& b = Base(d);
+  w.Tm1139b70();
+  const int markup = w.TrackerMarkup();
+  const uint8_t mk = markup > 0 ? uint8_t(markup) : 0;
+  if (!mk && w.TmA98() && w.Tm2a8(1, 4, Xyz(w.ActorMatrix().r[2]), nullptr)) return Exited(d);
+  const AnimClip* c = w.CurrentClip();
+  if (!c) return false;
+  const uint32_t clip = c->hash;
+  const bool jumpClip = clip == 0x157809e7 || clip == 0x3b360b5b;
+  const SprintMountProc& p = w.Processor();
+  const bool inMain = (clip == b.anim && p.exitAnim == 0) || (clip == p.exitAnim && p.exitAnim != 0);
+  const float lt = w.LayerTime();
+  const float adt = w.ActorDt();
+  const float dur = w.LayerDuration();
+  bool done = w.LayerDone();
+  if (clip != 0xcc72261 && clip != 0x228920dd && clip != 0x42f12de9 && clip != 0x6cbf2f55 && !d.vault &&
+      !d.noFall && !done && sf(c->rate) * adt + lt > dur)
+    done = true;
+  bool ready = inMain && (done || w.LayerTime() >= d.exitAt);
+  const bool chain = inMain && (done || w.LayerTime() >= d.chainAt) && !mk;
+  if (w.TmE38()) ready = true;
+  else if (!ready && (clip == b.anim || clip == p.leadAnim)) return false;
+  if (w.Tm178()) return true;
+  if (!ready) return false;
+
+  const bool ent = w.LedgeEntity();
+  const bool path = ent && w.PathComponent();
+  w.TargetBasis();
+  sf height = sf(w.ActorRoot().y) - b.vault.y;
+  float ground;
+  if (jumpClip && w.GroundBelow(&ground)) height = fmax_sse(sf(ground), height);
+  if ((d.f28d == 0 ? 0.33f : 0.2f) >= d.sinceA && !mk) {
+    SwingJumpData jd;
+    jd.f10 = d.sprint == 0 ? 6.0f : F(0x7149f2ca);
+    if (w.Tm2a8(d.sprint != 0, 5, Xyz(w.ActorMatrix().r[2]), &jd)) return Exited(d);
+  }
+  const uint32_t mask = 0.5f > d.sinceB ? 3 : 2;
+  if (!mk && w.Tm3e0(d.sprint ? mask | 4 : mask)) return true;
+  const bool pathOk = !w.Tm7c4() && path && !w.PathBit16();
+  if (d.pathKind && !d.sprint && 0.05f > d.stickMag && !mk && pathOk) {
+    const uint32_t a = d.clipPath ? d.clipPath : PathClip(clip);
+    if (a) return w.Tm6d8(b.ledge->t, a);
+  }
+
+  ReadDismount(d, w);
+  if (chain) {
+    if (w.Tm6f0()) return true;
+    if (w.Tm68(IdleClip(d, clip))) return true;
+  }
+  if (w.Tm358(clip)) return true;
+  if (w.Tm348(mk, false)) return Exited(d);
+  if (w.Tm348(0, path)) return Exited(d);
+  if (w.Tm350()) return true;
+  if (!mk && w.Tm310(d.dir)) return Exited(d);
+  if ((!d.drop || p.s.f2a1) && !(height >= 0.35f)) {
+    bool taken;
+    if (clip == 0xcc72261 || clip == 0x228920dd || clip == 0x42f12de9 || clip == 0x6cbf2f55 || d.land) {
+      const SprintMountMover m = w.MoverState();
+      const sf inv = sf(0.0f) < m.dt ? sf(1.0f) / m.dt : sf(0.0f);
+      if (!m.f716 || d.noFall) {
+        if (w.Tm68(IdleClip(d, clip))) return true;
+        const sf vx = (sf(m.pos.x) - m.prev.x) - m.offset.x, vy = (sf(m.pos.y) - m.prev.y) - m.offset.y;
+        const sf vz = (sf(m.pos.z) - m.prev.z) - m.offset.z;
+        const sf ux = m.up.x, uy = m.up.y, uz = m.up.z;
+        const sf uu = (ux * ux + uy * uy) + uz * uz;
+        const sf dot = ((inv * vx) * ux + (inv * vy) * uy) + (inv * vz) * uz;
+        const sf k = sf(F(0x26901d7d)) < fabs_bits(uu) ? dot / uu : sf(0.0f);
+        const sf px = k * ux, py = k * uy, pz = k * uz;
+        const sf mm = fmax_sse(fmax_sse(fabs_bits(pz), fabs_bits(py)), fabs_bits(px));
+        const sf s = sf(1.0f) / mm;
+        const sf a = s * px, bb = s * py, cc = s * pz;
+        const sf speed = sf(0.0f) < mm ? sqrt_ss((bb * bb + a * a) + cc * cc) * mm : sf(0.0f);
+        taken = w.RequestJumpLand(d.clipExit, w.GraphVarGet(0xf6e5e8c1), float(speed));
+      } else {
+        const sf a = ((sf(m.pos.x) - m.prev.x) - m.offset.x) * inv;
+        const sf bb = ((sf(m.pos.y) - m.prev.y) - m.offset.y) * inv;
+        const sf cc = ((sf(m.pos.z) - m.prev.z) - m.offset.z) * inv;
+        const sf nx = m.normal.x, ny = m.normal.y, nz = m.normal.z;
+        const sf dot = (nx * a + ny * bb) + nz * cc;
+        taken = w.TmB0({float(a - nx * dot), float(bb - ny * dot), float(cc - nz * dot)}, false);
+      }
+    } else {
+      if (w.Tm6e8()) return true;
+      uint32_t type, anim;
+      ExitClip(clip, d.clipExit, &type, &anim);
+      taken = w.Tm70(type, anim);
+    }
+    if (taken) return true;
+  }
+
+  if (!done) return false;
+  bool idle = true;
+  if (!d.drop && !(height >= 0.35f)) {
+    if (w.Tm68(IdleClip(d, clip))) return true;
+    idle = false;
+  }
+  if (w.F0c150() && !jumpClip) {
+    SwingJumpData jd;
+    jd.f04 = 0x25270fc4;
+    if (w.Tm2a8(2, 5, Xyz(w.ActorMatrix().r[2]), &jd)) return Exited(d);
+  }
+  const bool far = d.dropDist > 1.1f && d.drop;
+  const float dist = far ? fmin_sse(d.dropDist, 3.0f) : fmin_sse(d.dropDist, 0.85f);
+  if (w.Tm320(d.dir, dist, false, far)) return Exited(d);
+  const uint32_t ic = IdleClip(d, clip);
+  if (idle && w.Tm68(ic)) return true;
+  if (w.Tm320(d.dir, dist, true, far)) return Exited(d);
+  return w.TmB0({0.0f, 0.0f, 0.0f}, true);
+}
+
+bool SprintMountToVaultCheckTransitions(SprintMountDriver& d, SprintMountDriverWorld& w) {
+  const AnimClip* c = w.CurrentClip();
+  const float lt = w.LayerTime();
+  const float adt = w.ActorDt();
+  if (sf(c->duration) - lt > sf(adt) * 0.5f) return false;
+  if (w.Tm178()) return true;
+  const uint8_t bits = uint8_t((d.vaultFlag & 1) | ((d.camFacing & 1) << 1));
+  if (!d.camFacing) return w.RequestVault(d.vaultAnim, d.vaultF, bits, nullptr);
+  const Vec3 n = w.MoverUp();
+  const Vec3 dir = Norm(SlerpDir(d.camDir, {-n.x, -n.y, -n.z}, d.deepDrop == 0 ? 0.15f : 0.3f));
+  return w.RequestVault(d.vaultAnim, d.vaultF, bits, &dir);
+}
+
+void SprintMountDriverOnExit(SprintMountDriver& d, SprintMountDriverWorld& w) {
+  if (w.CameraHandle() == d.facing) w.CameraRelease();
+  w.BaseOnExit();
+  if (w.Tracker()) w.TrackerReset();
+  if (w.Look()) w.LookOff();
+  if (d.exited) w.Tm11396a0(2.0f);
+  w.Cache60(false);
+}
+
+void SprintMountCameraMotion(SprintMountDriver& d, float dt, SprintMountDriverWorld& w) {
+  if (!w.Graph()) return;
+  const AnimClip* c = w.CurrentClip();
+  if (!c) return;
+  Vec3 pos = w.ActorRoot();
+  uint32_t h;
+  if (const AnimClip* s = w.ClipFor(c->hash, &h))
+    pos = Xyz(Mul(w.SampleBone(s, float(sf(c->duration) * c->phase), 0x6fa4c3e9), w.ActorMatrix()).r[3]);
+  w.ClipDone(h);
+  if (d.vault) {
+    w.CameraTargetAt(pos);
+    if (!d.camFacing) return;
+    const Vec3 n = w.MoverUp();
+    const float t = d.drop ? (d.deepDrop == 0 ? 0.15f : 0.3f) : 0.0f;
+    const Vec3 dir = Norm(SlerpDir(d.camDir, {-n.x, -n.y, -n.z}, t));
+    if (w.FacingUpdate(d.facing, dir)) return;
+    d.facing = w.FacingCreate(dir);
+    return;
+  }
+  const SprintMountProc& p = w.Processor();
+  if (!Nonzero(d.mountLen)) {
+    uint32_t g;
+    if (p.leadAnim) {
+      if (const AnimClip* a = w.ClipFor(p.leadAnim, &g)) d.leadLen = a->duration;
+      w.ClipDone(g);
+    }
+    if (p.turnAnim) {
+      const float v = w.GraphVarGet(0x995ee29c);
+      w.GraphVar(0x995ee29c, p.turn);
+      if (const AnimClip* a = w.ClipFor(p.turnAnim, &g)) d.turnLen = a->duration;
+      w.ClipDone(g);
+      w.GraphVar(0x995ee29c, v);
+    }
+    if (p.s.anim) {
+      if (const AnimClip* a = w.ClipFor(p.s.anim, &g)) d.mountLen = float(sf(a->duration) / p.s.rate);
+      w.ClipDone(g);
+    }
+    if (p.exitAnim) {
+      if (const AnimClip* a = w.ClipFor(p.exitAnim, &g)) d.exitLen = a->duration;
+      w.ClipDone(g);
+    }
+  }
+  const sf len = c->duration, played = len * c->phase;
+  sf rest = (len - played) + dt;
+  bool other = true;
+  const bool turned = d.turnLen > 0.0f;
+  if (c->hash == p.leadAnim) {
+    rest = (rest + d.exitLen) + (sf(d.turnLen) + d.mountLen);
+    other = false;
+  } else if (c->hash == p.turnAnim) {
+    rest = rest + (sf(d.exitLen) + d.mountLen);
+    other = false;
+  } else if (c->hash == p.s.anim) {
+    if (p.exitAnim == 0) rest = fmax_sse(sf(fmin_sse(Base(d).exitTime, float(len))) - played, sf(0.0f)) + dt;
+    rest = rest / p.s.rate + d.exitLen;
+  }
+  sf k = fmin_sse(sf(dt) / rest, sf(1.0f));
+  if (turned && !other) k = 0.0f;
+  const Vec4 t = w.TargetBasis().r[3];
+  Vec3& r = d.camTarget;
+  r = {float((sf(t.x) - r.x) * k + r.x), pos.y, float((sf(t.z) - r.z) * k + r.z)};
+  w.CameraTargetAt(r);
 }
 
 }  // namespace msm2::state

@@ -12,9 +12,9 @@ Port: port/state/sprint_mount.cpp, msm2/state_sprint_mount.h. Oracle: tests/stat
 | Class | ClassInfo | vtable | size | ctor | notes |
 |---|---|---|---|---|---|
 | HeroStateSprintMount | 0xb24a1f0 | 0x5459d58 | 0x310 | 0x131a180 | parent 0xb238de0 (ScaledAnimToLedge) |
-| HeroStateSprintMountLocal (driver) | 0xb24a2e0 | | 0x240 | 0x131ccc0 | parent 0xb2390e0; ctor sets +0x190..+0x1c0 to 0xffff |
+| HeroStateSprintMountLocal (driver) | 0xb24a2e0 | 0x5459ed8 | 0x2a8 | 0x131ccc0 | parent 0xb2390e0; ctor sets +0x190..+0x1c0 to 0xffff |
 | HeroStateSprintMountToVault | 0xb24a4e0 | 0x545a100 | 0x318 | 0x131dc00 | |
-| HeroStateSprintMountToVaultLocal | 0xb24a5e0 | | | 0x131e100 | |
+| HeroStateSprintMountToVaultLocal | 0xb24a5e0 | 0x545a200 | 0x2b8 | 0x131e100 | |
 
 Batches: processor 0x131a0d0 calls the update 0x131a550(p, dt*[p+0x18]) when flags +0x25 bit 1 is clear and
 bit 0 set (ToVault 0x131db40, same update). Driver batch A 0x131cbe0 calls 0x131d2a0, batch B 0x131cc50 calls
@@ -112,3 +112,87 @@ update 0x121d320 runs.
 
 Base OnExit 0x121c130, 0xfbad50, camera target blend 0, camera collision on, removes the ledge collision id and
 the +0x2f8 ids from the ignore list, event 0xd19994f2.
+
+## Drivers (HeroStateSprintMountLocal 0xb24a2e0, ToVaultLocal 0xb24a5e0)
+
+Port: `SprintMountDriver*` in port/state/sprint_mount.cpp on `SprintMountDriverWorld`. Oracle:
+tests/state/sprint_mount_driver_oracle.cpp. Both drivers extend the ScaledAnimToLedge driver (0x190 bytes,
+msm2/state_scaled_ledge.h); SprintMountLocal is 0x2a8, ToVaultLocal 0x2b8 (dtor 0x131dfe0). Vtables 0x5459ed8 /
+0x545a200. Driver batch A 0x131cbe0 (ToVault 0x131e020) runs 0x131d2a0 with dt * [+0x18] when flags +0x25 has
+bit 0 and not bit 1; batch B 0x131cc50 runs the base 0x12193c0.
+
+| Offset | Field |
+|---|---|
+| +0x190 | 13 collision handles: the wall sweep, then 12 drop probes (0xffff when consumed) |
+| +0x1c4 / +0x1f4 | 12 probe hit heights relative to the target (1e30 without a hit) / their distances 0.375 * (i+1) |
+| +0x224 | dismount direction: the target basis forward, turned toward the stick by at most maxAngle (proc) |
+| +0x230 / +0x234 | wall distance along +0x224 (10 without a hit) / the drop distance |
+| +0x238 / +0x239 / +0x23a | drop ahead / deep drop (a probe below -1.75) / probes issued, results pending |
+| +0x23c | camera facing modifier handle |
+| +0x240 | camera direction at entry, with +0x2a2 projected off the mover up and normalized |
+| +0x24c / +0x250 | exit / chain event times (actor events 0x3bff28c9 / 0x372bbe14, 1000 without; 1e30 unread) |
+| +0x254..+0x260 | lead-in, turn, mount (over the rate) and exit clip durations, for vf19 |
+| +0x264 | camera target point |
+| +0x270 / +0x27c | stick direction / magnitude (StickWorldDirection 0x144e060) |
+| +0x280 / +0x284 | time since buttons 0xd69724b0 / 0x8eed688b |
+| +0x288 | sprint analog held |
+| +0x289 | the ledge's LedgePath kind (component +0x87) is not 0, 3 or 6 |
+| +0x28a | time in phase is past the processor's tEnd - 0.01 |
+| +0x28b | request +0x8a; set by ToVault |
+| +0x28c | left through a jump/dismount transition (OnExit then calls 0x11396a0(TM, 2)) |
+| +0x28d | request +0x89: 0.2 instead of 0.33 jump button window |
+| +0x290 | clip whose event config was read |
+| +0x294 / +0x298 / +0x29c | event config clips: exit, idle, path (0 = the tables below) |
+| +0x2a0 / +0x2a1 | event config: land with JumpLand / never fall |
+| +0x2a2 | request +0x8b: camera facing |
+| +0x2a8 / +0x2ac / +0x2b0 | ToVault: vault clip (request +0x90), +0x98, bit 0 from +0x9c |
+
+OnEnter 0x131b150 (ToVault 0x131dce0 runs it, then sets +0x2a8..+0x2b0 and +0x28b): base OnEnter 0x121f490,
+clears the fields (not +0x239), reads the camera direction (cm vf15 +0x18, cm is not null-checked), the actor
+root as camera target, the path kind, resets the free-run tracker (0xf2edb0) and targets the ledge entity
+(0xf32bb0 with the entity id `(word +8 & 0x7ff) << 20 | (dword +0xc & 0xfffff)`) when the request has a markup
+and the entity's markup component passes 0xf0f150; resets the hunter (0x10a3130) and calls [cache+0x60]
+vf10(0x3b, 2, 0).
+
+Update 0x131d2a0: proc anim to +0x168, the base update 0x1220dd0 (0x1219370, exit time from event 0x3bff28c9,
+camera blend vf20 with +0x184, else land read and probe). When the current clip is the mount clip and +0x290
+differs, the clip's event config 0x91a6e23c (EntityConfig_FindWingsuit; the HeroParkourTransitionEvent
+0x23cbc70, parsed by 0x30a38f0 when the config's first word has bit 0) fills +0x294..+0x2a1; another clip
+clears +0x294, +0x298, +0x2a0, +0x2a1 (not +0x29c). The look component aims along the target forward. In the
+mount clip without an exit clip, or in the exit clip, the event times fill +0x24c / +0x250. Then TM 0x113a470
+(max(0.2, time in state)), the input 0x131d5e0, the previous frame's probe results 0x131d0a0, and new probes
+IssueDismountCollision 0x131cdb0: one 0.3 sweep from 1 m above the target 10 m along +0x224, then 12 vertical
+sweeps (radius 0.03, then 0.15) from 1 m above to 10 m below, 0.375 m apart. The probe read walks the probes up
+to the wall distance: a probe that hits above -0.45 ends a drop run, one below starts or continues it.
+
+CheckTransitions 0x131b6a0 (graph and mover not null-checked), in order: TM 0x1139b70; the tracker's markup
+(+0x131 of the tracker target's 0xb1f0c00 component) gates most jump exits; without it, TM +0xa98 and TM +0x2a8
+(1, 4, actor forward) leave. Ready means the mount clip (or the exit clip) has finished, by the layer or by one
+more step at the clip rate (not for the drop clips 0x0cc72261 / 0x228920dd / 0x42f12de9 / 0x6cbf2f55, vault or
++0x2a1), or the layer time reached +0x24c; [TM+0x50]+0xe38 forces ready. TM +0x178 always wins. Then, ready:
+the jump button within 0.33 (0.2) s jumps (TM +0x2a8 with a SwingJumpData, f10 = 6 without sprint); TM +0x3e0
+mask 2 | (button B within 0.5 s) | 4 with sprint; a path ledge (+0x289, stick < 0.05, no sprint, TM+0x7c4 bit 0
+clear, component +0x78 bit 16 clear) takes TM +0x6d8 with the path clip; the probe results; at the chain time
+TM +0x6f0 then TM +0x68 idle; TM +0x358 (the markup component), +0x348 twice, +0x350, +0x310 (dismount
+direction). When not standing on the ledge (height of the actor root over the ledge point < 0.35, ground below
+for the jump clips 0x157809e7 / 0x3b360b5b) and no drop ahead (or proc +0x2a1): from a drop clip or with +0x2a0,
+JumpLand (0xb246af0, clip +0x294, graph variable 0xf6e5e8c1, the mover velocity's speed along up) or TM +0xb0
+with the velocity off the mover normal; else TM +0x6e8 or TM +0x70 with the exit clip table. Finally, once the
+clip is done: TM +0x68 idle when standing, the dismount jump 0x25270fc4 (0xf0c150(7, 5)), TM +0x320 dismount
+twice around TM +0x68 (distance min(drop, 3) when the drop is past 1.1, else min(drop, 0.85)), and TM +0xb0(0).
+
+Clip tables: path clip 0x144d010, exit clip 0x144d0b0 (type 3 with the clip, 1 without), idle clip 0x144d1b0.
+
+ToVault CheckTransitions 0x131dd40 (the current clip is read without a null check): waits until the clip has
+less than half a frame left, TM +0x178, then requests 0xb24ba40 (data 0x133d560: +0x30 clip, +0x34 +0x2ac, +0x38
+bit 0 = +0x2b0, bit 1 = +0x2a2) with, for +0x2a2, +0x24 = normalize(SlerpDir(+0x240, -mover up, 0.15 or 0.3 with
++0x239)).
+
+OnExit 0x131b5c0: releases the camera facing modifier when cm +0x220 still matches +0x23c, base OnExit
+0x121f740, tracker reset, look off, TM 0x11396a0(2) after +0x28c, [cache+0x60] vf11(0x3b, 2).
+
+vf19 0x131c500 (camera motion, graph null-checked): the clip's bone 0x6fa4c3e9 at its current time (or the actor
+root). The vault variant puts the camera target there and, with +0x2a2, updates or creates the facing modifier
+(FollowModifierTargetFacing 0xae74670, 0x9ad7c0 / 0x105fce0) toward the slerped direction. Otherwise the
+durations fill once (+0x25c zero), and the camera target moves to the target basis in xz at the bone height by
+dt / remaining time of the clip sequence (0 while a turn clip is pending in the lead-in or turn).

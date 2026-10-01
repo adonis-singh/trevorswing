@@ -202,4 +202,197 @@ void SprintMountOnEnter(SprintMountProc& p, bool vault, const SprintMountData& d
 void SprintMountUpdate(SprintMountProc& p, bool vault, float dt, SprintMountWorld& w);  // 0x131a550
 void SprintMountOnExit(SprintMountProc& p, SprintMountWorld& w);                        // 0x1319690
 
+// HeroStateSprintMountLocal (driver 0xb24a2e0, vtable 0x5459ed8, 0x2a8) and HeroStateSprintMountToVaultLocal
+// (vtable 0x545a200, 0x2b8). Batch A 0x131cbe0 runs the update below; batch B 0x131cc50 is the ScaledAnimToLedge
+// one (0x12193c0, ScaledLedgeDriverUpdateB).
+struct SprintMountDriver {
+  uint8_t base[0x190];    // ScaledLedgeDriver (msm2/state_scaled_ledge.h) without the Jump driver's +0x190
+  uint32_t sweep[13];     // +0x190 dismount probes: [0] forward 10 m along dir, [1..12] down every 0.375 m
+  float dropHeight[12];   // +0x1c4 down probe hit y - target y, 1e30 without a hit
+  float dropAt[12];       // +0x1f4 (i+1)*0.375
+  Vec3 dir;               // +0x224 target forward, turned toward the stick by up to maxAngle
+  float wallDist;         // +0x230 forward probe hit along dir, 10 without
+  float dropDist;         // +0x234 distance of the first drop, -1 without
+  uint8_t drop;           // +0x238 the ground drops by more than 0.45 before the wall
+  uint8_t deepDrop;       // +0x239 by more than 1.75
+  uint8_t probes;         // +0x23a probes issued, read on the next update or CheckTransitions
+  uint8_t pad23b;
+  uint32_t facing;        // +0x23c camera facing modifier handle (0x105fce0)
+  Vec3 camDir;            // +0x240 camera direction at entry, flattened against the mover's up with camFacing
+  float exitAt;           // +0x24c event 0x3bff28c9 time (1e30 until read, 1000 without)
+  float chainAt;          // +0x250 event 0x372bbe14 time
+  float leadLen;          // +0x254 clip lengths for the camera blend (vf19)
+  float turnLen;          // +0x258
+  float mountLen;         // +0x25c over the processor rate
+  float exitLen;          // +0x260
+  Vec3 camTarget;         // +0x264
+  Vec3 stick;             // +0x270 StickWorldDirection 0x144e060
+  float stickMag;         // +0x27c
+  float sinceA;           // +0x280 time since button 0xd69724b0 was last held (1000 at entry)
+  float sinceB;           // +0x284 button 0x8eed688b
+  uint8_t sprint;         // +0x288 kSprint above its threshold
+  uint8_t pathKind;       // +0x289 the ledge path's kind (+0x87) is not 0, 3 or 6
+  uint8_t phaseEnd;       // +0x28a TimeInPhase > processor tEnd - 0.01
+  uint8_t vault;          // +0x28b request +0x8a (ToVault: 1): no exit transitions, camera at the bone
+  uint8_t exited;         // +0x28c CheckTransitions took a TM transition; OnExit runs TM 0x11396a0(2)
+  uint8_t f28d;           // +0x28d request +0x89: the 0.2 / 0.33 jump window
+  uint8_t pad28e[2];
+  // The current clip's HeroParkourTransitionEvent config (0x3256dd0(actor, clip, 0x91a6e23c)).
+  uint32_t eventClip;     // +0x290
+  uint32_t clipExit;      // +0x294 exit clip for 0x144d0b0 and the JumpLand request
+  uint32_t clipIdle;      // +0x298 TM +0x68 clip (0x144d1b0 without)
+  uint32_t clipPath;      // +0x29c TM +0x6d8 clip (0x144d010 without)
+  uint8_t land;           // +0x2a0 land as the four landing clips do
+  uint8_t noFall;         // +0x2a1
+  uint8_t camFacing;      // +0x2a2 request +0x8b
+  uint8_t pad2a3[5];
+  uint32_t vaultAnim;     // +0x2a8 ToVault: request +0x90
+  float vaultF;           // +0x2ac request +0x98
+  uint8_t vaultFlag;      // +0x2b0 bit 0: request +0x9c bit 0
+  uint8_t pad2b1[7];
+};
+static_assert(sizeof(SprintMountDriver) == 0x2b8 && offsetof(SprintMountDriver, dir) == 0x224 &&
+              offsetof(SprintMountDriver, facing) == 0x23c && offsetof(SprintMountDriver, camTarget) == 0x264 &&
+              offsetof(SprintMountDriver, sprint) == 0x288 && offsetof(SprintMountDriver, eventClip) == 0x290 &&
+              offsetof(SprintMountDriver, vaultAnim) == 0x2a8);
+
+// The mover fields CheckTransitions reads ([cache+0xf8]).
+struct SprintMountMover {
+  Vec3 pos;               // +0x2d4
+  Vec3 normal;            // +0x2e0 ground normal
+  Vec3 up;                // +0x2ec
+  Vec3 offset;            // +0x304
+  Vec3 prev;              // +0x3c4
+  float dt;               // +0x44c
+  uint8_t f716;           // +0x716
+};
+
+struct SprintMountEvent {
+  uint32_t clipExit, clipIdle, clipPath;  // event +0x144 / +0x154 / +0x164
+  uint8_t land, noFall;                   // event +0x169 / +0x16a != 0
+};
+
+// cache = [driver+0x128]: graph +0x50, [+0x60] (vf10 / vf11 (0x3b, 2)), look +0xe8, mover +0xf8,
+// HeroCameraManager +0x108, free-run hunter +0x240, tracker +0x250; input = [driver+0x130]+0x50; TM = [driver+0x110].
+struct SprintMountDriverWorld {
+  // The ScaledAnimToLedge driver (msm2/state_scaled_ledge.h) and the processor.
+  virtual void BaseOnEnter(const ScaledLedgeData& r) = 0;  // 0x121f490 ScaledLedgeDriverOnEnter
+  virtual void BaseUpdateA(float dt) = 0;                  // 0x1219370
+  virtual void LandRead() = 0;                             // 0x1220ba0 ScaledLedgeLandRead
+  virtual void LandProbe() = 0;                            // 0x1220840 ScaledLedgeLandProbe
+  virtual void CameraBlend() = 0;                          // vf20 0x1220520 ScaledLedgeCameraBlend
+  virtual void BaseOnExit() = 0;                           // 0x121f740 ScaledLedgeDriverOnExit
+  virtual const SprintMountProc& Processor() = 0;          // 0x119f3f0
+  virtual Mat4 TargetBasis() = 0;                          // 0x121cd20 on the processor
+
+  virtual Mat4 ActorMatrix() = 0;         // [actor], identity 0xa019980 when null
+  virtual Vec3 ActorRoot() = 0;           // 0x378800(actor)
+  virtual float ActorEvent(uint32_t hash) = 0;  // 0x3256ed0(actor, hash, 0)
+  virtual float ActorDt() = 0;            // 0x28a5370(actor)
+  virtual float TimeInPhase() = 0;        // State_TimeInPhase 0x3673d20(driver, 0)
+  virtual float TimeInState() = 0;        // State_TimeInState 0x3673d70(driver)
+  // The current clip's transition event config; false without one. The event is parsed (0x309fe10, 0x30a38f0)
+  // when the config's first word has bit 0.
+  virtual bool ClipEvent(SprintMountEvent* e) = 0;
+
+  virtual bool Graph() = 0;               // [cache+0x50] != null
+  virtual const AnimClip* CurrentClip() = 0;  // Handle_Get(graph+0x70) 0x28d2480, then the lookup
+  // 0x28ce180(graph, &h, anim, 0) and the lookup; 0x28cc150(graph, h) releases h.
+  virtual const AnimClip* ClipFor(uint32_t anim, uint32_t* h) = 0;
+  virtual void ClipDone(uint32_t h) = 0;
+  // 0x28da300(clip, out, actor (null unless its +0x5f is 0), t, bone, 0x2af4760()).
+  virtual Mat4 SampleBone(const AnimClip* clip, float t, uint32_t bone) = 0;
+  virtual float LayerTime() = 0;          // 0x28cc750(graph, 0)
+  virtual float LayerDuration() = 0;      // 0x28cc330(graph, 0)
+  virtual bool LayerDone() = 0;           // !(graph +0xa0 & 1) || (graph +0xa8 & 1)
+  virtual float GraphVarGet(uint32_t hash) = 0;       // 0x28d2a10(graph+0x70, &v (0), hash, 1)
+  virtual void GraphVar(uint32_t hash, float v) = 0;  // 0x28cebc0
+
+  // input 0x29e1050(input, hash), then 0x29deee0(input, button, {0, window, 0, 0.2, 0.2}); false without.
+  virtual bool Button(uint32_t hash, float window) = 0;
+  virtual bool SprintAnalog() = 0;        // Input_AnalogAbove 0x29df9b0(input, kSprint 0x83646ce7, 0)
+  // StickWorldDirection 0x144e060(actor, mag, 0, 1, 0, 0, 0, 0x4453c00, 0x73420c96, 0, 1, 0).
+  virtual Vec3 Stick(float* mag) = 0;
+
+  // Query 0x2bcdee0(3) on the actor, Coll_IssueSweep([0x9f57530], .., radius, 2, "IssueDismountCollision").
+  virtual uint32_t DismountSweep(float radius, const Vec3& from, const Vec3& to) = 0;
+  // Coll_GetResult 0x2beea10(handle): the result, 0 without a hit; consumes the handle (*handle = 0xffff).
+  virtual uint64_t SweepResult(uint32_t* handle) = 0;
+  virtual Vec3 HitPosition(uint64_t result) = 0;  // CollResult_HitPosition 0x2bf1a40(result, 0)
+
+  virtual bool LedgeEntity() = 0;         // EntityHandle_Resolve 0x34d2d20(ledge +0x34) != null
+  // After LedgeEntity(): its LedgePath component 0xb1f8b70; +0x87, 0 without the component.
+  virtual uint8_t PathKind() = 0;
+  virtual bool PathComponent() = 0;
+  virtual bool PathBit16() = 0;           // component +0x78 bit 16
+  virtual bool MarkupTarget() = 0;        // the entity's component 0xb1f0c00 and 0xf0f150(it, 0) != null
+
+  virtual bool Tracker() = 0;             // [cache+0x250] != null
+  virtual void TrackerReset() = 0;        // 0xf2edb0(tracker)
+  virtual void TrackerTarget() = 0;       // 0xf32bb0(tracker, ledge entity id)
+  // The tracker's target 0xf2fde0 and its component 0xb1f0c00: +0x131, -1 without either.
+  virtual int TrackerMarkup() = 0;
+
+  virtual void HunterReset() = 0;         // [cache+0x240]: 0x10a3130
+  virtual void Cache60(bool on) = 0;      // [cache+0x60]: vf10(0x3b, 2, 0) / vf11(0x3b, 2)
+  virtual bool Look() = 0;                // [cache+0xe8] != null
+  virtual void LookAt(const Vec3& dir) = 0;  // +0x490 = dir, +0x49c = 1
+  virtual void LookOff() = 0;             // +0x49c = 0
+  virtual bool Mover() = 0;               // [cache+0xf8] != null
+  virtual Vec3 MoverUp() = 0;             // mover vf17
+  virtual SprintMountMover MoverState() = 0;
+
+  virtual Vec3 CameraDirection() = 0;     // [cache+0x108] vf15(buf) +0x18
+  virtual uint32_t CameraHandle() = 0;    // cm +0x220, 0 without cm
+  virtual void CameraRelease() = 0;       // 0x105c380(cm, 0, 0)
+  virtual void CameraTargetAt(const Vec3& p) = 0;  // 0x1061090(cm, 0, &p, 1)
+  // 0x29bd7b0(handle) is a FollowModifierTargetFacing (0xae74670): 0x9ad7c0(it, dir), true; else false.
+  virtual bool FacingUpdate(uint32_t handle, const Vec3& dir) = 0;
+  virtual uint32_t FacingCreate(const Vec3& dir) = 0;  // 0x105fce0(cm, &h, 0, {dir, 360, 720, 0.5, .., -1})
+
+  virtual bool GroundBelow(float* h) = 0;  // 0xf0bf60(actor, h, .., 2, 0.5)
+  virtual bool F0c150() = 0;               // 0xf0c150(7, 5, actor)
+
+  // TM calls ([driver+0x110]).
+  virtual void Tm1139b70() = 0;
+  virtual bool TmA98() = 0;               // TM_A98Positive 0x1135fb0
+  virtual void Tm113a470(float t) = 0;
+  virtual void Tm11396a0(float t) = 0;
+  virtual bool TmE38() = 0;               // [TM+0x50] +0xe38
+  virtual bool Tm7c4() = 0;               // TM +0x7c4 bit 0
+  virtual bool Tm178() = 0;
+  virtual bool Tm2a8(uint8_t a, uint32_t b, const Vec3& dir, const SwingJumpData* jd) = 0;  // (.., 0.2)
+  virtual bool Tm3e0(uint32_t mask) = 0;  // (mask, 0, 0)
+  virtual bool Tm6d8(float t, uint32_t anim) = 0;  // (ledge entity, t, anim, 0x10, 0)
+  virtual bool Tm6f0() = 0;               // (0x1134ec0 data, +0 = 1)
+  // (0, 0, 0, anim != 0, anim, 0, 1.0, 0, 0, 0, 0, 0.0, 0)
+  virtual bool Tm68(uint32_t anim) = 0;
+  virtual bool Tm358(uint32_t clip) = 0;  // (the tracker markup component or null, clip)
+  virtual bool Tm348(uint8_t a, bool b) = 0;  // (0, a, b, 1, ledge entity, 0)
+  virtual bool Tm350() = 0;               // (ledge entity, ledge)
+  virtual bool Tm310(const Vec3& dir) = 0;  // (1, 1, 1, &dir)
+  virtual bool Tm6e8() = 0;               // (1, 0, 0, 0, 0)
+  // (type, 0, 1, anim != 0, anim, anim, 0x6c5e4010, 0.01, 0, 0, 0.0)
+  virtual bool Tm70(uint32_t type, uint32_t anim) = 0;
+  virtual bool TmB0(const Vec3& v, bool a) = 0;  // (&v, a, 0)
+  // ({0, dir, 0, dist, 0, b19, b1a})
+  virtual bool Tm320(const Vec3& dir, float dist, bool b19, bool b1a) = 0;
+  // RequestTransition JumpLand 0xb246af0, data 0x12e5f60 with +0x46 |= 0x40, +0x48 anim, +0x4c var, +0x50 speed,
+  // +0x58 = 8.
+  virtual bool RequestJumpLand(uint32_t anim, float var, float speed) = 0;
+  // RequestTransition 0xb24ba40, data 0x133d560 with +0x30 anim, +0x34 f, +0x38 bits 0..1 = bits, and +0x24 = *dir
+  // when dir is set.
+  virtual bool RequestVault(uint32_t anim, float f, uint8_t bits, const Vec3* dir) = 0;
+};
+
+void SprintMountDriverOnEnter(SprintMountDriver& d, bool vault, const SprintMountData& r,
+                              SprintMountDriverWorld& w);  // 0x131b150 / ToVault 0x131dce0
+// Batch A 0x131cbe0 for one driver: 0x131d2a0 (base update 0x1220dd0, event config, exit times, input 0x131d5e0,
+// dismount probe read 0x131d0a0) and IssueDismountCollision 0x131cdb0.
+void SprintMountDriverUpdate(SprintMountDriver& d, float dt, SprintMountDriverWorld& w);
+bool SprintMountCheckTransitions(SprintMountDriver& d, SprintMountDriverWorld& w);         // 0x131b6a0
+bool SprintMountToVaultCheckTransitions(SprintMountDriver& d, SprintMountDriverWorld& w);  // 0x131dd40
+void SprintMountDriverOnExit(SprintMountDriver& d, SprintMountDriverWorld& w);             // 0x131b5c0
+void SprintMountCameraMotion(SprintMountDriver& d, float dt, SprintMountDriverWorld& w);    // vf19 0x131c500
+
 }  // namespace msm2::state
