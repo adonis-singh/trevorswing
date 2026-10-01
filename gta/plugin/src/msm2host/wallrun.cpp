@@ -908,8 +908,9 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
         wr::JumpUpdate(m.jd, f.dt, m);
     else
         wr::Motion(m.d, m.wprobe, m.mover, m.Configs(m.d.cfg_sel0, m.d.cfg_sel1), f.dt, m);
-    if (!m.hasMove) throw std::logic_error("wall run: Motion sent no displacement");
-    return m.moved;
+    // No message (Motion with the exit flag +0x228 set, the jump with batch flag 2 or without 1): MoverStandard_Move
+    // does not run this frame.
+    return m.hasMove ? m.moved : Motion{{}, row(f.hero, 2)};
 }
 
 void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
