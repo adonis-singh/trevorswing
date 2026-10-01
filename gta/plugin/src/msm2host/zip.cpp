@@ -297,7 +297,7 @@ void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points) {
     z::FallbackTarget(m.ctx, m.entry, m.fl, m, m.rng);
     z::ContextNumericInputs num{};
     num.hero = f.hero;
-    num.cam = f.cameraLast;
+    num.cam = f.cameraFinal;
     num.fov_rad = f.fovRad;
     num.dt = f.dt;
     num.cfg_9d8 = m.tun->cfg9d8;

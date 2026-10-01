@@ -254,7 +254,6 @@ public:
         anim_.frameStart(dt);
         zip_.frameStart(dt);
 
-        camLast_ = cam_;
         camYaw_ += pad.rx * 2.0f * dt;
         cam_ = followCamera(pos_);
         stickInput();
@@ -586,7 +585,7 @@ private:
         f.hero = xf_;
         f.moverVel = moverVel(true);
         f.camera = cam_;
-        f.cameraLast = camLast_;
+        f.cameraFinal = cam_;
         f.fovRad = std::fmin(fov_ * 0.0174532925f, 2.44346f);
         f.stick = {stickDir_, stickMag_, stickAngle_};
         f.rtDown = pad_.rt > 0.12f;
@@ -1243,7 +1242,6 @@ private:
     HostZip zip_;
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;
-    Mat4 camLast_{};
     float fov_ = 55.0f;
     double consumedJump_ = -1e9, groundJump_ = -1e30;
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)

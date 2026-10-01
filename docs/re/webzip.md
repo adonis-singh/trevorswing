@@ -177,7 +177,9 @@ Entry (0x130): `+0x0` type (0x12 perch zip point), `+0x9c`, `+0xbc/+0xc0` hit en
 `+0xdc` normal, `+0xf4/+0x100` left/right attach points, `+0x120/+0x121` have left/right, `+0x123` valid.
 
 **Aim 0x1148b20** (high, `Aim`): camera forward = row 2 of HeroCameraManager vf16 0x1059030 (current
-matrix; the context copy `+0x94` comes from vf17 0x1059220 and lags a frame). Basis B = BasisFromDirY(up,
+matrix: 0x2985240 on the camera system .data 0x9efee10, base list, then the override handles +0x1ac/+0x1a8;
+the context copy `+0x94` comes from vf17 0x1059220 with flag 1, which takes the system's final camera, list +0x78,
+with shake and roll, when set). Basis B = BasisFromDirY(up,
 fwd).
 - `+0x246`: `e = Sat(NegElev(fwd) * -0.955)`, pitch `-0.1047 - e * 0.9425`, yaw `Atan2(fwd.x, fwd.z) *
   0.99999994`, `FromYawNegPitch(yaw, pitch, 1)`.

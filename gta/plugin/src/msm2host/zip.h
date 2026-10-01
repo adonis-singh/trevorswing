@@ -36,7 +36,8 @@ struct ZipFrame {
     Mat4 hero;                        // hero world matrix (feet origin)
     Vec3 moverVel;                    // MoverStandard velocity without platform motion (HTM +0x7b4 too)
     Mat4 camera;                      // gameplay camera (HeroCameraManager vf16)
-    Mat4 cameraLast;                  // HeroCameraManager vf17 0x1059220: the camera one frame behind vf16
+    Mat4 cameraFinal;                 // HeroCameraManager vf17 0x1059220 (flag 1): the camera system's final camera
+                                      // (list +0x78 of .data 0x9efee10: with shake and roll), else as 'camera'
     float fovRad;                     // 0x29851a0: camera FOV in radians, at most 2.44346
     msm2::zip::StickQuery stick;      // StickWorldDirection 0x144e060 with the aim query's arguments
     bool rtDown, ltDown;              // 0x1056910: swing trigger 0xcd07a28, aim 0x514d1888

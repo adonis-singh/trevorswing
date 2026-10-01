@@ -58,7 +58,7 @@ void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> w
 
 struct Unmodelled {
   uint64_t rng_moved = 0, rejected = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, mover2a8 = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
-           mgr_args = 0, cam_lag = 0, lock = 0, floor = 0, numeric = 0;
+           mgr_args = 0, lock = 0, floor = 0, numeric = 0;
 };
 
 struct RecWorld final : msm2host::World {
@@ -249,7 +249,6 @@ int main(int argc, char** argv) {
 
     msm2host::ZipFrame f{};
     Mat4 hero{};  // last hero matrix the targeting saw
-    uint64_t cam_frame = ~0ull;  // frame of the last aim camera in f.camera
     bool zipping = false;
     float tis = 0;
     for (auto& [kind, cp] : ev) {
@@ -309,11 +308,12 @@ int main(int argc, char** argv) {
           const ts::Call* de = nullptr;
           for (auto& x : d_enters)
             if (zt::idx(rec, x.pre) < zt::idx(rec, c.pre)) de = &x;
-          // +0x28c: the zip camera modifier handle (the host adds no camera modifier). u28a: written by neither
-          // the constructor nor OnEnter (old memory).
+          // +0x28c: the zip camera modifier handle (the host adds no camera modifier). u28a and +0x317: written by
+          // neither the constructor nor OnEnter (old memory).
           WebZipDrv g = z.driver(), w = zt::load<WebZipDrv>(de->post_dump("drv"));
           g.u28c = w.u28c = 0;
           g.u28a = w.u28a = 0;
+          g.f317 = w.f317 = 0;
           const uint8_t *gb = (const uint8_t*)&g, *wb = (const uint8_t*)&w;
           st.eq_bytes({gb + 0x140, 0x1bc - 0x140}, {wb + 0x140, 0x1bc - 0x140}, "driver 0x140..0x1bc", c.frame);
           st.eq_bytes({gb + 0x288, 0x318 - 0x288}, {wb + 0x288, 0x318 - 0x288}, "driver 0x288..0x318", c.frame);
@@ -422,30 +422,22 @@ int main(int argc, char** argv) {
           const ts::Call* aim = next_after(rec, aims, c);
           const ts::Call* fan = next_after(rec, fans, c);
           if (!aim || !fan) break;  // the session ends inside this frame
-          f.cameraLast = f.camera;
-          bool lag = cam_frame + 1 == c.frame;
           bool lock_held = false, floor_actor = false;
           if (numeric) {
             const ts::Call* fov = zt::inner(rec, fovs, c);
             const ts::Call* fl = zt::inner(rec, floors, c);
             if (!fov || !fl) fail("context without its FOV or height query", c.frame);
+            if (ts::at<uint64_t>(c.pre_dump("cam"), 0) == 0) fail("context without a camera", c.frame);
             f.fovRad = fov->post_regs().xmm_f(0);
             f.dt = c.pre_regs().xmm_f(1);
+            // The final camera is not dumped; the context copies it verbatim to +0x94.
+            std::memcpy(&f.cameraFinal, c.post_dump("head").data() + (0x94 - 0x54), sizeof f.cameraFinal);
             for (auto* x : zt::inner_all(rec, locks, c)) lock_held |= (x->post_regs().rax & 0xff) != 0;
             floor_actor = ts::at<uint32_t>(fl->post_dump("fid"), 0) != 0;
             um.lock += lock_held;
             um.floor += floor_actor;
-            Mat4 rec_cam;
-            std::memcpy(&rec_cam, c.post_dump("head").data() + (0x94 - 0x54), sizeof rec_cam);
-            if (ts::at<uint64_t>(c.pre_dump("cam"), 0) == 0) fail("context without a camera", c.frame);
-            lag = lag && std::memcmp(&rec_cam, &f.cameraLast, sizeof rec_cam) == 0;
-            if (!lag) f.cameraLast = rec_cam;
           }
-          um.cam_lag += !lag;
-          if (const ts::Call* cm = zt::inner(rec, cams, *aim)) {
-            f.camera = zt::load<Mat4>(cm->post_dump("m"));
-            cam_frame = c.frame;
-          }
+          if (const ts::Call* cm = zt::inner(rec, cams, *aim)) f.camera = zt::load<Mat4>(cm->post_dump("m"));
           f.stick = {};
           if (const ts::Call* s = zt::inner(rec, sticks, *aim))
             f.stick = {zt::vec(s->post_dump("dir")), ts::at<float>(s->post_dump("mag"), 0),
@@ -475,9 +467,8 @@ int main(int argc, char** argv) {
           tg.eq_bytes({raw + (0x22c - 0x40), 8}, want.subspan(0x22c - 0x214, 8), "+0x22c config", c.frame);
           if (numeric) {
             um.numeric++;
-            // Without the previous camera the head's camera-derived words are not the host's.
-            if (lag) tg.eq_bytes({raw + (0x54 - 0x40), 0x148 - 0x54}, c.post_dump("head").subspan(0, 0x148 - 0x54),
-                                 "head", c.frame);
+            tg.eq_bytes({raw + (0x54 - 0x40), 0x148 - 0x54}, c.post_dump("head").subspan(0, 0x148 - 0x54), "head",
+                        c.frame);
             auto tail = c.post_dump("tail");
             if (!floor_actor) tg.eq_bytes({raw + (0x200 - 0x40), 8}, tail.subspan(0, 8), "+0x200 height", c.frame);
             if (!lock_held) tg.eq_bytes({raw + (0x250 - 0x40), 3}, tail.subspan(0x50, 3), "+0x250 locks", c.frame);
@@ -508,10 +499,8 @@ int main(int argc, char** argv) {
               (unsigned long long)um.macro, (unsigned long long)um.aim_assist, (unsigned long long)um.tracker,
               (unsigned long long)um.m716, (unsigned long long)um.cam68, (unsigned long long)um.mover_plane,
               (unsigned long long)um.zip_points);
-  std::printf("context head/tail checked on %llu frames; camera not the previous frame's aim camera %llu, ability "
-              "lock held %llu, height actor %llu\n",
-              (unsigned long long)um.numeric, (unsigned long long)um.cam_lag, (unsigned long long)um.lock,
-              (unsigned long long)um.floor);
+  std::printf("context head/tail checked on %llu frames; ability lock held %llu, height actor %llu\n",
+              (unsigned long long)um.numeric, (unsigned long long)um.lock, (unsigned long long)um.floor);
   std::printf("engine RNG moved by other systems before %llu fallbacks\n", (unsigned long long)um.rng_moved);
   std::printf("unmodelled inputs: rejected hits %llu, hit entity ids %llu, htm %llu, "
               "AirTrick2 %llu, mover +0x2a8 %llu, "
