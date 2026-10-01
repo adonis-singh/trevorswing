@@ -83,6 +83,11 @@ def run(cfg_path: Path) -> None:
         s = cfg["spot"]
         send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
         frames(90)
+        rendering = send("native IS_GAMEPLAY_CAM_RENDERING b")
+        cam = [float(v) for v in send("native GET_GAMEPLAY_CAM_COORD v3").split(",")]
+        dist = math.dist(cam, (s["x"], s["y"], s["z"] + 1))
+        if rendering != "1" or dist > 15:
+            raise RuntimeError(f"gameplay camera not on Trevor: rendering={rendering}, {dist:.1f} m away")
         want = s["heading"] + cam_rel
         arg = cam_rel
         for _ in range(4):
