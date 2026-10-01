@@ -76,12 +76,23 @@ Done:
   drive-1, post/post2 drive-12 all as before.
 - Lesson: never build tse_vehphys_replay while a fetch runs; a failed link deletes the binary and ends the fetch.
 
+- 385b45f1 (+7d6d0c3a, 4c933a23): the whole step translated: collider job 0x1077ec0, velocity update 0x10768f0,
+  last matrix 0x10767e0 lifted; the integrator re-lifted in image style (reads .data, --rsp-arg, no globals);
+  --bindings (subHandlingType 20/20, crt 8/8); --loop --trace --hook H (exec sets = per-call + loop traces).
+  --loop --lifted on drive-12 byte-identical to the original loop (28,601 events).
+- 6734060b veh-drive-13 (first with the real TLS): the real TLS takes 0x2a9afe (TLS +0x590 & 6 == 0) in
+  ProcessPhysics and vf+0x378, re-lifted along drive-13's traces; translation vs original 0 everywhere, --loop
+  --lifted byte-identical on drive-13 (29,854 events). Original vs recording 0 on integrator, probes, vel, post,
+  post2, last matrix; ProcessPhysics 159/6039 (992 calls fault on the fragType child array page, never fetched:
+  the fetch ran a tracer built before the TLS pointing), contact 181/22548 (material entries, now dumped).
+- Dev builds go to build/engine-vehicle-dev; build/engine-vehicle is the fetch's tracer (rebuild it before a
+  recording, never during a fetch).
+
 Next:
-- Re-lift db8a00 along the union of the drive-11/12 traces (exec_db8a00_d11/_d12.txt with the old set): the
-  translation reaches 2 (drive-11) and 8 (drive-12) untranslated sites.
-- veh-drive-13 with the tls dumps, a longer fetch, then original vs recording per hook and --loop --lifted.
-- veh_post2 +0x984 (94/5964 vs recording).
-- Engine side: a GTA-layout vehicle image (CVehicle, wheels, collider, handling from vehicles.tsc) to run
+- veh-drive-14 (contact material dumps, fetch with the current tracer), then every hook vs recording and --loop.
+- ProcessPhysics veh +0x980 bit 2 (replay sets it at frame 584 of drive-13, recording does not; conditions in
+  vehicles.md) and drive-12's rand from frame 208.
+- Engine side: a GTA-layout vehicle (engine-world's GtaPed capture path, proposal 16:42 on the board) running
   processPhysics -> integrateJob per slice, probes fed from tse::CollisionWorld, then enter/drive in tse_game and
   the control interface for engine-traffic (+0x9dc steer, +0x9e4 throttle, +0x9e8 brake, +0x9ec handbrake).
 

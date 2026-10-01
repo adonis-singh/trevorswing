@@ -60,7 +60,18 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   0x1076c66/0x1076c6e; veh +0x1560 set at 0xddbd1e (ProcessPhysics -> 0xddbbd0), cleared at 0xf27f06 (integrator);
   collider +0x140 (last matrix) at 0x1076800 in 0x10767e0 (instance matrix -> collider +0x140/+0x180; from 0x1080ae0
   <- 0x1080dd0 <- 0x1049a80).
-- [[veh+0x50]+0x48]+0x5c flags decide veh +0x980 bit 2 (0xdd89dd); vehicle.spec dumps that object (v50_48).
+- veh +0x980 bit 2 (0x4, set in 0xdd89c0) skips the wheel contact block: set without an instance/level index, when
+  0xfea500 finds [[veh+0x50]+0x48]+0x5c & 0xf (0xdd89dd; vehicle.spec dumps that object, v50_48), veh +0x2e & 6 or
+  veh +0x29; otherwise decided by 0xe8b430 (veh +0x984/+0x987/+0x370/+0x383, vf +0x488), 0x13be620 (+0x978 & 1)
+  and collider [+0x20]+0x14.
+- veh +0x987 per wheel in 0xdf3000: bit 1 (0x02, at 0xdf3023) when wheel +0x180 (the touched entity) is set and
+  wheel +0x78 > 0; bit 2 (0x04, at 0xdf3015) unless the entity's type [+0x28] is 3 with [+0xd8] & 7 == 3, or type 5
+  with conditions on +0x3e0/+0x2f8/+0x410. vehicle.spec dumps the wheels and their +0x180 entities for veh_post2.
+- Wheel +0x20a (0xea6d09) is the flags byte +0x1c of the contact's material entry [[e+0x40]+0x40*b[e+0x53]], e the
+  contact in the array [r8+0x30] (0x60 apart, end [r8+0x28]) read through the iterator [r8+0x20]; vehicle.spec
+  dumps the four (cmat0..3).
+- 0xffadd0 (from 0xde16d0) walks the fragType's child array [fragType+0xc8] (fragType = cache [[ent+0x78]+0xf0]
+  +0x10/+0x18/+0x20 by LOD [ent+0xb8]; group index u8 child +0x4e), static asset data the snapshot must hold.
 - Controls written by the AI (engine-traffic, docs/re-gta/traffic.md): +0x9dc steer, +0x9e4 throttle, +0x9e8 brake,
   +0x9ec handbrake.
 - 0xddbbd0 fills the job at vehicle+0x14c0 {+0 collider, +8 vehicle, +0x10 out = vehicle+0x14b0, +0x18 dt} and
@@ -92,25 +103,29 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
 
 ## Engine port
 
-- Integrator job tree 0xf27cf0 lifted (engine/src/vehicle/f27cf0.inc, engine/tools/vehicle/lift_integrator.sh), run as
-  tse::veh::integrateJob on GTA-layout objects. Virtual GetType of sub-handling objects goes through
-  tse::veh::subHandlingType (checked against every vtable's own getter); CRT imports through port/math (Wine musl,
-  checked against Wine ucrtbase). Tests: engine/tests/vehicle_replay.cpp (original and port vs recordings).
-- ProcessPhysics replay: engine/tests/vehicle_physics_replay.cpp (tse_vehphys_replay) runs every recorded veh_physics
-  call on the dump with the session snapshot (snap.bin, engine/tools/vehicle/fetch_snapshot.py), the call's dumps over
-  it and the writable sections reset per call; the job enqueue is a stub. --missing (pages to fetch), --trace
-  (executed instructions, indirect-call targets), --touched (heap pages read, first instruction, source dump).
-- Translated along the recorded paths (engine/tools/vehicle/lift_probe.sh, lift_physics.sh; liftUnreached elsewhere),
-  each 0 mismatches vs the original on the same inputs (tse_vehphys_replay --port: all memory, submitted jobs, rand
-  seed, thread-locals): ProcessPhysics 0xdb8a00 (tse::veh::processPhysics, 107 functions), wheel contact 0xea58a0
-  (wheelContact), probes 0xddd050/0xddd700 (probePrep/probeConsume), vf +0x370 0xe0ad80 (writeBackMatrix), vf
-  +0x378 0xdf1920 (automobileVf378). Imports bound in the translation: bsearch at
-  0x1ea85b1 (0x1ea8580: a .data table {u8 valid, entries*, u16 count} of 16-byte {u32 hash, ..., ptr} entries sorted
-  unsigned, comparator 0xae8f00), rand (crt.h, one seed shared with the integrator). Entries take the entry rsp
-  first: the caller owns the stack (0x10000 below, 0x30 above), as in the game.
+- Translated with lift.py along the instructions the recordings executed (lift.py --executed, liftUnreached
+  elsewhere; exec sets data/scratch/engine-vehicle/exec_<rva>.txt, the union of tse_vehphys_replay --trace per call
+  and --loop --hook H --trace on each recording): engine/tools/vehicle/lift_physics.sh (ProcessPhysics 0xdb8a00
+  processPhysics, wheel contact 0xea58a0 wheelContact, vf +0x370 0xe0ad80 writeBackMatrix, vf +0x378 0xdf1920
+  automobileVf378, collider job 0x1077ec0 colliderJob, its velocity update 0x10768f0 colliderVelocity, simulator
+  last matrix 0x10767e0 colliderLastMatrix), lift_probe.sh (probes 0xddd050/0xddd700 probePrep/probeConsume),
+  lift_integrator.sh (integrator job 0xf27cf0 integrateJob, whole call tree). All read the image's .data and take
+  the caller's rsp (lift.py --rsp-arg: the caller owns the stack, 0x10000 below, 0x30 above). Bindings: sub-handling
+  GetType through tse::veh::subHandlingType, CRT imports through port/math (Wine), bsearch at 0x1ea85b1
+  (0x1ea8580: a .data table {u8 valid, entries*, u16 count} of 16-byte {u32 hash, ..., ptr} entries sorted
+  unsigned, comparator 0xae8f00), rand (crt.h, one seed), job enqueue 0x141f70 = enqueueJob, external module query
+  0x701cb0 = 0.
+- engine/tests/vehicle_physics_replay.cpp (tse_vehphys_replay) runs the recorded calls of any vehicle.spec hook
+  on the dump with the session snapshot (snap.bin, engine/tools/vehicle/fetch_snapshot.py), the call's dumps over
+  it, the writable sections reset per call, the TLS slots on the call's `tls` dump and the job enqueue stubbed.
+  --port compares the translation with the original on all memory; --missing (pages to fetch), --trace (executed
+  instructions, indirect-call targets), --touched (heap pages read, first instruction, source dump); --bindings
+  checks subHandlingType against every vtable's slot 2 and the crt.h functions against ucrtbase, NaN payloads
+  included.
 - tse_vehphys_replay --loop OUT [--lifted] runs the recorded step (the order above) on one persistent memory, the
   first ProcessPhysics graph as start state, and compares each call's pre dumps with memory before applying them:
   a word that differs was written by something outside these functions, an input the engine's host must produce.
+  With --lifted every hook runs its translation instead; the output must equal the original loop's byte for byte.
 - Replay inputs: the snapshot is later than the calls, so whatever a call reads from it is stale (the player's
   CControl at .data 0x3d7ec30 read after the pad was released left the drive force at veh +0xb80 zero). --touched
   lists those pages; vehicle.spec dumps them per call: .data pages directly, heap pages by pointer paths that hold
