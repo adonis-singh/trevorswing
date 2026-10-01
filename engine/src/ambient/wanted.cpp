@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 
 namespace tse::ambient {
 
@@ -49,6 +50,134 @@ int32_t statCharacter(const Wanted& w, WantedHost& h) {
 
 }  // namespace
 
+void wantedSpotted(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, const WantedCop* cop,
+                   const float pos[4], int32_t oldLevel, bool a, bool seenByCop) {
+    int32_t level = w.level;
+    if (level == 0) return;
+    bool pedInVehicle = f.inVehicle && f.hasVehicle;
+    if (cop) {
+        if (cop->cop && w.unkac > 0 && static_cast<int32_t>(f.gameTimerMs - cop->lastMs) < w.unkac) return;
+        float range = cop->range;
+        if (cop->inVehicle && pedInVehicle) range = range > 80.0f ? range : 80.0f;
+        float dx = cop->pos[0] - pos[0], dy = cop->pos[1] - pos[1], dz = cop->pos[2] - pos[2];
+        if (range * range < dx * dx + dy * dy + dz * dz) return;
+    }
+    if (level > 0) {
+        bool far = false;
+        if (oldLevel > 0) {
+            float dy = pos[1] - w.searchCentre[1], dx = pos[0] - w.searchCentre[0];
+            far = std::sqrt(dx * dx + dy * dy) > 60.0f;
+        }
+        h.sideEffect(0x9999f0, static_cast<uint32_t>(oldLevel), a, far);
+    }
+    bool fresh = w.seenMs == 0;
+    if (!fresh) {
+        uint32_t now = f.timerMs, s = w.seenMs;
+        uint32_t elapsed = now >= s ? now - s : now + ~s;
+        if ((elapsed < 3600000 ? elapsed : 3600000) >= 2001) {
+            if (w.level > oldLevel) h.sideEffect(0x12cb630, 0, 0, 0);
+            if (cop) h.sideEffect(0x1b7b910, 0, 0, 0);
+            h.sideEffect(0x7889f0, 0xdac, 0xfa0, 1);
+        }
+    }
+    uint32_t now = f.timerMs;
+    w.flags &= 0xef;
+    w.lastSeen[0] = pos[0], w.lastSeen[1] = pos[1], w.lastSeen[2] = pos[2], w.lastSeen[3] = 0.0f;
+    if (fresh || seenByCop) {
+        w.hiddenMs = 0;
+        w.unk90 = 0;
+    } else if (w.hiddenMs != 0) {
+        int32_t v = static_cast<int32_t>(w.unk90 != 0 ? w.unk90 : now - w.hiddenMs) - t.hiddenDecayMs;
+        if (v <= 0) {
+            w.hiddenMs = 0;
+            v = 0;
+        }
+        w.unk90 = static_cast<uint32_t>(v);
+    }
+    uint32_t known = (seenByCop ? t.knownMs : t.knownMsUnseen) + now;
+    if (known <= w.knownUntilMs) known = w.knownUntilMs;
+    w.knownUntilMs = known;
+    for (int i = 0; i < 4; i++) w.searchCentre[i] = pos[i];
+    float seen[4];
+    if (!f.pedAttached || !h.attachedPosition(seen))
+        for (int i = 0; i < 4; i++) seen[i] = f.pedPos[i];
+    for (int i = 0; i < 4; i++) w.seenPedPos[i] = seen[i];
+    w.seenMs = now;
+    if (seenByCop) {
+        if (w.unk88 == 0) {
+            w.unk88 = now;
+        } else if (w.level == 1 && now - w.unk88 > t.speedingDelayMs && pedInVehicle) {
+            float v[3];
+            h.vehicleVelocity(v);
+            if (v[2] * v[2] + (v[0] * v[0] + v[1] * v[1]) > t.speedingSpeed * t.speedingSpeed) h.reportCrime(w);
+        }
+        h.sideEffect(0x9bae80, 0, 0, 0);
+        w.seenMs2 = now;
+        w.unk4cc = -1.0f;
+    }
+    h.perFrame(0x12cab80, w);
+    if (a && pedInVehicle) h.markVehicle();
+}
+
+void wantedSetLevelFromPoints(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, const float pos[4],
+                              bool a, bool b) {
+    int32_t points = w.pointsToApply;
+    if (points > t.pointsCap) {
+        w.pointsToApply = t.pointsCap;
+        points = t.pointsCap;
+    }
+    int32_t old = w.level;
+    int32_t level = 5;
+    while (level > 0 && points < t.thresholds[level]) level--;
+    if (level == 0) {
+        if (old != 0) {
+            w.unk3f0 = 0;
+            w.unk3e8 = 0;
+            if (w.unk4d4 == 5 || w.unk4d4 == 3)
+                for (uint32_t fn : {0xb4a1c0u, 0xc84030u, 0x1b03790u, 0x1832930u, 0x1888040u}) h.sideEffect(fn, 0, 0, 0);
+            if (f.network && w.ped != 0) h.sideEffect(0x15a420, 0, 0, 0);
+        }
+        w.level = 0;
+        w.pendingPoints = 0;
+        w.unk44 = 0;
+        w.unk404 = 0;
+        w.unka0 = 0;
+        w.unk400 = 1e8f;
+    } else {
+        static constexpr struct { uint8_t u44, u404; uint16_t ua0; } kPerLevel[6] = {
+            {}, {1, 1, 0}, {2, 3, 0}, {2, 4, 0xc}, {2, 6, 0x12}, {3, 10, 0x1e}};
+        w.level = level;
+        w.unk44 = kPerLevel[level].u44;
+        w.unk404 = kPerLevel[level].u404;
+        w.unka0 = kPerLevel[level].ua0;
+        if (old == 0) {
+            h.sideEffect(0x12cb630, 0, 0, 0);
+            level = w.level;
+        }
+        if (old <= 3 && level == 4) h.requestNoose();
+    }
+    if (old != level) {
+        if (old > level) {
+            w.unk88 = 0;
+            if (level == 0) {
+                w.unk4c8 = f.gameTimerMs;
+                h.sideEffect(0xb4a1c0, 0, 0, 0);
+                h.sideEffect(0xc84030, 0, 0, 0);
+                h.sideEffect(0x7889f0, 0xbb8, 0xbb8, 0);
+            }
+        }
+        if (!f.g4738fbc) w.unk28 = f.timerMs;
+        if (old == 0 && w.level > 0) w.unk4cc = w.unk4c1 ? h.dispatchDelay() + t.evasionBaseSec : t.evasionBaseSec;
+        w.unk4c1 = 1;
+    }
+    if (b) wantedSpotted(w, f, t, h, nullptr, pos, old, a, false);
+    if (w.flagsA2 & 7) {
+        w.unk44 = 0;
+        w.unk404 = 0;
+        w.unka0 = 0;
+    }
+}
+
 void wantedUpdate(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, uint32_t& crtSeed) {
     w.difficultyAgeSec = w.difficultyAgeSec + f.timestep;
     w.unk400 = f.timestep + w.unk400;
@@ -56,7 +185,7 @@ void wantedUpdate(Wanted& w, const WantedFrame& f, const WantedTuning& t, Wanted
 
     if (f.local && w.pendingNowMs != 0 && w.pendingNowMs <= f.timerMs) {
         w.pointsToApply = w.pendingPoints;
-        h.setLevelFromPoints(w, f.pos, true, w.level == 0);
+        wantedSetLevelFromPoints(w, f, t, h, f.pos, true, w.level == 0);
         w.pendingNowMs = 0;
     }
 
@@ -124,7 +253,7 @@ void wantedUpdate(Wanted& w, const WantedFrame& f, const WantedTuning& t, Wanted
                 cleared = false;
             } else if (f.local) {
                 w.pointsToApply = 0;
-                h.setLevelFromPoints(w, f.pos, true, true);
+                wantedSetLevelFromPoints(w, f, t, h, f.pos, true, true);
             }
         }
         if (cleared) {
@@ -198,7 +327,7 @@ void wantedUpdate(Wanted& w, const WantedFrame& f, const WantedTuning& t, Wanted
     h.perFrame(0x12ca870, w);
     h.perFrame(0x12ca8e0, w);
     if (f.local && w.levelFlagsSeen != ((w.flagsA2 & 7) != 0)) {
-        h.setLevelFromPoints(w, f.pos, false, false);
+        wantedSetLevelFromPoints(w, f, t, h, f.pos, false, false);
         w.levelFlagsSeen = (w.flagsA2 & 7) != 0;
     }
     h.perFrame(0x12cab80, w);

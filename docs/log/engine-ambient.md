@@ -38,3 +38,7 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   patches the callees to logging stubs with seeded results, sets a fake TEB (arch_prctl ARCH_SET_GS) for the 0x4716688
   static guard, and compares the object, the call log and rand(): 993,817 frames, 0 mismatches; 26/26 mutations caught
   after adding exact boundaries (escape time, cooldown expiry, NaN +0x4cc, difficulty period). Next 0x12c89f0.
+- 09:05 0x12c89f0 (level from points) and 0x12cb8e0 (spotted report, cop optional) ported; Update now calls the
+  port. Oracle: the originals run with their callees stubbed (audio, speech, ped resets, network, 0x12cb770,
+  0x12be1b0, the vehicle velocity virtual, REQUEST_NOOSE over fake nearby peds): 993,925 calls (595,845 updates,
+  199,480 level-from-points, 198,600 reports), 0 mismatches; 60/60 mutations caught.

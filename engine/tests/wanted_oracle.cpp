@@ -87,11 +87,20 @@ struct Script {
 Script* gS = nullptr;
 uint64_t gPool[0x40];
 
-void levelEffect(Script& s, Wanted& w, const float* pos, bool a, bool b) {
-    s.add(0x12c89f0, a | b << 1 | static_cast<uint64_t>(bits(pos[2])) << 32,
-          bits(pos[0]) | static_cast<uint64_t>(bits(pos[1])) << 32, static_cast<uint32_t>(w.pointsToApply));
-    if (s.chance(30)) w.level = static_cast<int32_t>(s.pick(7)) - 1;
-    if (s.chance(20)) w.flagsA2 = static_cast<uint8_t>(s.pick(256));
+uint8_t* gPed = nullptr;  // the player ped, for the REQUEST_NOOSE scan
+
+void crimeEffect(Script& s, Wanted& w) {
+    s.add(0x12be1b0);
+    if (s.chance(50)) w.points += static_cast<int32_t>(s.pick(100));
+    if (s.chance(30)) w.flags |= 1;
+}
+void velocityEffect(Script& s, float out[3]) {
+    s.add(0x388);
+    for (int i = 0; i < 3; i++) out[i] = static_cast<float>(static_cast<int64_t>(s.pick(1200)) - 600) * 0.1f;
+}
+float delayEffect(Script& s) {
+    s.add(0x12cb770);
+    return static_cast<float>(s.pick(1000)) * 0.125f;
 }
 void perFrameEffect(Script& s, Wanted& w, uint32_t fn) {
     s.add(fn);
@@ -116,8 +125,29 @@ int32_t characterEffect(Script& s) {
 
 struct PortHost : WantedHost {
     Script& s;
+    bool marked = false;
     explicit PortHost(Script& sc) : s(sc) {}
-    void setLevelFromPoints(Wanted& w, const float* pos, bool a, bool b) override { levelEffect(s, w, pos, a, b); }
+    void sideEffect(uint32_t fn, uint32_t a, uint32_t b, uint32_t c) override { s.add(fn, a, b, c); }
+    void requestNoose() override {
+        uint8_t* intel = *reinterpret_cast<uint8_t**>(gPed + 0x10a0);
+        int32_t n;
+        std::memcpy(&n, intel + 0x698, 4);
+        for (int32_t i = 0; i < n; i++) {
+            uint8_t* p = *reinterpret_cast<uint8_t**>(intel + 0x618 + i * 8);
+            if (!p) continue;
+            uint32_t type;
+            float a, b;
+            std::memcpy(&type, p + 0x1098, 4), std::memcpy(&a, p + 0x1518, 4), std::memcpy(&b, p + 0x280, 4);
+            if ((type & 0x1fc000) == 0x18000 && !(a > b) && *reinterpret_cast<uint64_t*>(p + 0x10e0)) {
+                s.add(0x9c9d70, static_cast<uint64_t>(p - gPed));
+                return;
+            }
+        }
+    }
+    float dispatchDelay() override { return delayEffect(s); }
+    void vehicleVelocity(float out[3]) override { velocityEffect(s, out); }
+    void reportCrime(Wanted& w) override { crimeEffect(s, w); }
+    void markVehicle() override { marked = true; }
     bool attachedPosition(float out[4]) override { return attachEffect(s, out); }
     bool d3ff30(float range) override {
         s.add(0xd3ff30, bits(range));
@@ -158,7 +188,30 @@ struct PortHost : WantedHost {
 };
 
 Wanted* W(void* p) { return static_cast<Wanted*>(p); }
-MS void x_level(void* w, const float* pos, uint8_t a, uint8_t b) { levelEffect(*gS, *W(w), pos, a, b); }
+template <uint32_t Fn> MS void x_side() { gS->add(Fn, 0, 0, 0); }
+MS void x_7889f0(uint32_t a, uint32_t b, uint32_t c, uint32_t, uint32_t) { gS->add(0x7889f0, a, b, c); }
+MS void x_9999f0(void*, const float*, int32_t old, uint8_t a, uint8_t far) {
+    gS->add(0x9999f0, static_cast<uint32_t>(old), a, far);
+}
+MS void x_9c9d70(uint8_t* speech) {
+    // Called with the cop's +0x10e0; the port logs the cop, found from it below.
+    for (int i = 0; i < 16; i++) {
+        uint8_t* intel = *reinterpret_cast<uint8_t**>(gPed + 0x10a0);
+        uint8_t* p = *reinterpret_cast<uint8_t**>(intel + 0x618 + i * 8);
+        if (p && *reinterpret_cast<uint8_t**>(p + 0x10e0) == speech) {
+            gS->add(0x9c9d70, static_cast<uint64_t>(p - gPed));
+            return;
+        }
+    }
+    fatal("REQUEST_NOOSE from an unknown ped");
+}
+MS float x_12cb770(void*) { return delayEffect(*gS); }
+MS void x_12be1b0(void* w, void*, int, int, int, int, int) { crimeEffect(*gS, *W(w)); }
+float gVelocity[4];
+MS float* x_velocity(void*) {
+    velocityEffect(*gS, gVelocity);
+    return gVelocity;
+}
 MS uint8_t x_attach(void*, float* out) { return attachEffect(*gS, out); }
 MS uint8_t x_d3ff30(void*, float range) {
     gS->add(0xd3ff30, bits(range));
@@ -216,6 +269,8 @@ void patchJump(uint64_t at, const void* target) {
 namespace {
 
 using UpdateFn = void(MS*)(void*, const float*, void*, uint8_t, uint8_t);
+using SetLevelFn = void(MS*)(void*, const float*, uint8_t, uint8_t);
+using SpottedFn = void(MS*)(void*, void*, const float*, int32_t, uint8_t, uint8_t);
 
 struct alignas(16) UpdateFakes {
     Wanted exe, port;
@@ -229,6 +284,12 @@ struct alignas(16) UpdateFakes {
     uint64_t tls[4];
     uint8_t tlsBlock[0x700];
     float sp[6], mp[6];
+    int32_t thresholds[6];
+    alignas(16) uint8_t intel[0x700];  // player ped +0x10a0: nearby peds at +0x618, count +0x698
+    alignas(16) uint8_t nearby[4][0x1600];
+    alignas(16) uint8_t cop[0x1600];
+    alignas(16) uint8_t copIntel[0xd00];  // cop +0x10a0: range at +0xcfc
+    uint64_t vtable[0x80];                // the player's vehicle's: +0x388 velocity
 };
 
 // Wanted, frame and tuning written into the exe's globals and fake objects; Update on both; the whole object, the
@@ -244,7 +305,18 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
     put(exe, 0x2e97518, uint32_t{0});
     put(exe, 0x471668c, int32_t{0});
     const std::pair<uint64_t, const void*> stubs[] = {
-        {0x12c89f0, reinterpret_cast<const void*>(&x_level)},     {0x163d700, reinterpret_cast<const void*>(&x_attach)},
+        {0xb4a1c0, reinterpret_cast<const void*>(&x_side<0xb4a1c0>)},
+        {0xc84030, reinterpret_cast<const void*>(&x_side<0xc84030>)},
+        {0x1b03790, reinterpret_cast<const void*>(&x_side<0x1b03790>)},
+        {0x1832930, reinterpret_cast<const void*>(&x_side<0x1832930>)},
+        {0x1888040, reinterpret_cast<const void*>(&x_side<0x1888040>)},
+        {0x15a420, reinterpret_cast<const void*>(&x_side<0x15a420>)},
+        {0x12cb630, reinterpret_cast<const void*>(&x_side<0x12cb630>)},
+        {0x1b7b910, reinterpret_cast<const void*>(&x_side<0x1b7b910>)},
+        {0x9bae80, reinterpret_cast<const void*>(&x_side<0x9bae80>)},
+        {0x7889f0, reinterpret_cast<const void*>(&x_7889f0)},     {0x9999f0, reinterpret_cast<const void*>(&x_9999f0)},
+        {0x9c9d70, reinterpret_cast<const void*>(&x_9c9d70)},     {0x12cb770, reinterpret_cast<const void*>(&x_12cb770)},
+        {0x12be1b0, reinterpret_cast<const void*>(&x_12be1b0)},   {0x163d700, reinterpret_cast<const void*>(&x_attach)},
         {0xd3ff30, reinterpret_cast<const void*>(&x_d3ff30)},     {0x12ec670, reinterpret_cast<const void*>(&x_searchCtor)},
         {0x12c98a0, reinterpret_cast<const void*>(&x_searchAdd)}, {0x33e90, reinterpret_cast<const void*>(&x_assign)},
         {0x33580, reinterpret_cast<const void*>(&x_nop)},         {0xe35d0, reinterpret_cast<const void*>(&x_nop)},
@@ -260,10 +332,20 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
     };
     for (const auto& [rva, fn] : stubs) patchJump(exe.va(rva), fn);
     auto update = reinterpret_cast<UpdateFn>(exe.va(0x12c8eb0));
+    auto setLevel = reinterpret_cast<SetLevelFn>(exe.va(0x12c89f0));
+    auto spotted = reinterpret_cast<SpottedFn>(exe.va(0x12cb8e0));
+    gPed = fk.ped;
+    fk.vtable[0x388 / 8] = reinterpret_cast<uint64_t>(&x_velocity);
+    put(fk.vehicle, reinterpret_cast<uint64_t>(fk.vtable));
+    put(fk.ped + 0x10a0, reinterpret_cast<uint64_t>(fk.intel));
+    put(fk.cop + 0x10a0, reinterpret_cast<uint64_t>(fk.copIntel));
+    put(fk.cop + 0x1530, reinterpret_cast<uint64_t>(fk.argVehicle));
+    put(exe, 0x4716f98, reinterpret_cast<uint64_t>(fk.thresholds));
+    put(exe, 0x4716fa0, uint16_t{6});
 
     Rng r(20261002);
-    uint64_t bad = 0, seen = 0, hidden = 0, escaped = 0, crimeCleared = 0, statCalls = 0, refreshes = 0,
-             frames = 0;
+    uint64_t bad = 0, seen = 0, hidden = 0, levelChanges = 0, noose = 0, crimeReports = 0, scanner = 0, marked = 0,
+             crimeCleared = 0, statCalls = 0, refreshes = 0, frames = 0, ops[3] = {};
     for (uint64_t i = 0; i < cases; i++) {
         WantedTuning t{};
         for (int l = 0; l < 6; l++) {
@@ -278,6 +360,22 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         t.hiddenRadiusSq = pick(r, 0, 2000, {400.0f});
         t.escapeMs = r.range(0, 60000);
         t.difficultyPeriodSec = pick(r, 0, 2, {1.0f});
+        static constexpr int32_t kThresholds[6] = {0, 50, 180, 550, 1200, 3800};
+        for (int l = 0; l < 6; l++)
+            t.thresholds[l] = r.chance(10) ? r.range(-100, 5000) : kThresholds[l] + (r.chance(50) ? 0 : r.range(-20, 20));
+        t.pointsCap = r.chance(70) ? 10000 : r.range(0, 6000);
+        t.knownMsUnseen = static_cast<uint32_t>(r.range(0, 30000));
+        t.hiddenDecayMs = r.range(0, 20000);
+        t.speedingDelayMs = static_cast<uint32_t>(r.range(0, 10000));
+        t.speedingSpeed = pick(r, 0, 60, {1.25f});
+        t.evasionBaseSec = pick(r, 0, 60, {30.0f});
+        std::memcpy(fk.thresholds, t.thresholds, sizeof t.thresholds);
+        put(exe, 0x28e27fc, t.pointsCap);
+        put(exe, 0x4716650, t.knownMsUnseen);
+        put(exe, 0x4716648, t.hiddenDecayMs);
+        put(exe, 0x4716640, t.speedingDelayMs);
+        put(exe, 0x47d930c, t.speedingSpeed);
+        put(exe, 0x4716654, t.evasionBaseSec);
         put(exe, 0x4716fa8, reinterpret_cast<uint64_t>(fk.sp));
         std::memcpy(fk.sp, t.spRadius, sizeof t.spRadius);
         put(exe, 0x4716fb0, uint16_t{6});
@@ -302,7 +400,9 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         // The object: random bytes, then the fields Update reads set to useful values.
         Wanted& w = fk.exe;
         for (size_t k = 0; k < sizeof w; k++) reinterpret_cast<uint8_t*>(&w)[k] = static_cast<uint8_t>(r.u32());
-        uint32_t now = r.chance(5) ? r.u32() : static_cast<uint32_t>(r.range(1000, 10000000));
+        uint32_t now = r.chance(5)   ? r.u32()
+                       : r.chance(5) ? static_cast<uint32_t>(r.range(0, 2500))
+                                     : static_cast<uint32_t>(r.range(1000, 10000000));
         auto near = [&](uint32_t base, int spread) {
             return r.chance(15) ? 0u : base + static_cast<uint32_t>(r.range(-spread, spread));
         };
@@ -329,6 +429,23 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         w.levelFlagsSeen = static_cast<uint8_t>(r.range(0, 2));
         w.unk4c2 = r.chance(50) ? 0 : 1, w.unk4c3 = r.chance(70) ? 0 : 1;
         w.ped = reinterpret_cast<uint64_t>(fk.ped);
+        w.unkac = r.chance(50) ? 0 : r.range(-100, 5000);
+        w.unk4d4 = r.chance(50) ? (r.chance(50) ? 3 : 5) : r.range(0, 6);
+        w.unk4c1 = r.chance(50);
+        w.unk88 = near(now, 20000);
+        w.hiddenMs = near(now, 30000);
+        w.seenMs = r.chance(10) ? now - 2001 - static_cast<uint32_t>(r.range(-1, 1)) : near(now, 10000);
+        if (r.chance(10)) w.unk88 = now - t.speedingDelayMs - static_cast<uint32_t>(r.range(0, 1));
+        if (r.chance(20)) w.pointsToApply = t.thresholds[r.range(0, 5)] - r.range(0, 1);
+        int32_t n = r.chance(20) ? 0 : r.range(1, 16);
+        put(fk.intel + 0x698, n);
+        for (int k = 0; k < 16; k++)
+            put(fk.intel + 0x618 + k * 8, r.chance(30) ? uint64_t{0} : reinterpret_cast<uint64_t>(fk.nearby[r.range(0, 3)]));
+        for (auto& p : fk.nearby) {
+            put(p + 0x1098, (r.chance(50) ? 0x18000u : r.u32() & 0x1fc000u) | (r.u32() & ~0x1fc000u));
+            put(p + 0x1518, r.f(0, 200)), put(p + 0x280, r.f(0, 200));
+            put(p + 0x10e0, r.chance(20) ? uint64_t{0} : reinterpret_cast<uint64_t>(p + 0x10));
+        }
 
         WantedFrame f{};
         for (int k = 0; k < 3; k++) f.pos[k] = r.chance(20) ? centre[k] : centre[k] + r.f(-900, 900);
@@ -347,9 +464,19 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         f.timestep = r.f(0, 0.05f);
         for (uint32_t& c : f.cooldownMs) c = r.chance(70) ? 0 : f.gameTimerMs - static_cast<uint32_t>(r.range(0, 1200000));
         f.useRadius = r.chance(80), f.network = r.chance(20), f.decayGate = r.chance(50);
+        f.g4738fbc = r.chance(30);
+        put(exe, 0x4738fbc, int32_t{f.g4738fbc});
         if (r.chance(10)) w.msOutsideRadius = t.escapeMs - static_cast<int32_t>(f.frameMs);
-        if (r.chance(10)) f.cooldownMs[r.range(0, 2)] = f.gameTimerMs - 600000 - static_cast<uint32_t>(r.range(0, 1));
+        if (r.chance(20)) {
+            for (uint32_t& c : f.cooldownMs) c = 0;
+            f.cooldownMs[r.range(0, 2)] = f.gameTimerMs - 600000 - static_cast<uint32_t>(r.range(0, 1));
+        }
         if (r.chance(5)) w.unk4cc = std::nanf("");
+        if (r.chance(10)) {
+            float dx = w.lastSeen[0] - f.pos[0], dy = w.lastSeen[1] - f.pos[1], dz = w.lastSeen[2] - f.pos[2];
+            t.hiddenRadiusSq = dx * dx + dy * dy + dz * dz;
+            put(exe, 0x4716688, t.hiddenRadiusSq);
+        }
         if (r.chance(10)) {
             t.difficultyPeriodSec = w.difficultyAgeSec + f.timestep;
             put(exe, 0x471663c, t.difficultyPeriodSec);
@@ -388,7 +515,6 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             *G(exe, 0x29cb211) = f.network;
             *G(exe, 0x472daa0) = f.decayGate;
 
-            fk.port = fk.exe;
             uint64_t seed = (static_cast<uint64_t>(r.u32()) << 32) | r.u32();
             Script se, sp;
             se.g.seed(seed), sp.g.seed(seed);
@@ -396,13 +522,45 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             uint8_t flags0 = fk.exe.flags;
             int32_t level0 = fk.exe.level, points0 = fk.exe.points;
             float age0 = fk.exe.difficultyAgeSec;
+            fk.vehicle[0x97c] = static_cast<uint8_t>(r.u32() & ~8u);
+            int op = r.range(0, 9);
+            bool a = r.chance(50), b = r.chance(60);
+            int32_t oldLevel = r.range(-1, 5);
+            WantedCop cop{};
+            uint32_t copType = r.chance(60) ? 0x18000u : r.u32() & 0x1fc000u;
+            put(fk.cop + 0x1098, copType | (r.u32() & ~0x1fc000u));
+            cop.cop = copType == 0x18000;
+            cop.lastMs = f.gameTimerMs - static_cast<uint32_t>(r.range(-100, 6000));
+            if (fk.exe.unkac > 0 && r.chance(10))
+                cop.lastMs = f.gameTimerMs - static_cast<uint32_t>(fk.exe.unkac) + static_cast<uint32_t>(r.range(0, 1));
+            cop.range = r.chance(10) ? 80.0f : r.f(0, 200);
+            bool copBit = r.chance(50), copVehicle = r.chance(70);
+            cop.inVehicle = copBit && copVehicle;
+            for (int c = 0; c < 4; c++) cop.pos[c] = f.pos[c] + r.f(-150, 150);
+            put(fk.cop + 0x11c4, cop.lastMs);
+            put(fk.copIntel + 0xcfc, cop.range);
+            fk.cop[0x144b] = static_cast<uint8_t>((copBit ? 0x40 : 0) | (r.u32() & 0xbf));
+            put(fk.cop + 0x1530, copVehicle ? reinterpret_cast<uint64_t>(fk.argVehicle) : uint64_t{0});
+            std::memcpy(fk.cop + 0x90, cop.pos, 16);
+            bool withCop = r.chance(70);
+            if (op >= 6 && r.chance(20)) fk.exe.seenMs = f.timerMs - 2000 - static_cast<uint32_t>(r.range(0, 2));
+            if (op >= 8 && r.chance(30)) fk.exe.level = 1;
+            if (op >= 8 && r.chance(30)) fk.exe.unk88 = f.timerMs - t.speedingDelayMs - static_cast<uint32_t>(r.range(0, 1));
+            fk.port = fk.exe;
             gS = &se;
             gCrt = crt;
-            update(&fk.exe, fk.pos, argVehicle ? fk.argVehicle : nullptr, f.local, f.singlePlayer);
+            if (op < 6) update(&fk.exe, fk.pos, argVehicle ? fk.argVehicle : nullptr, f.local, f.singlePlayer);
+            else if (op < 8) setLevel(&fk.exe, fk.pos, a, b);
+            else spotted(&fk.exe, withCop ? fk.cop : nullptr, fk.pos, oldLevel, a, b);
             uint32_t crtExe = gCrt;
+            bool markedExe = fk.vehicle[0x97c] & 8;
             PortHost host(sp);
-            wantedUpdate(fk.port, f, t, host, crt);
-            bool ok = std::memcmp(&fk.exe, &fk.port, sizeof(Wanted)) == 0 && se.log == sp.log && crtExe == crt;
+            if (op < 6) wantedUpdate(fk.port, f, t, host, crt);
+            else if (op < 8) wantedSetLevelFromPoints(fk.port, f, t, host, f.pos, a, b);
+            else wantedSpotted(fk.port, f, t, host, withCop ? &cop : nullptr, f.pos, oldLevel, a, b);
+            ops[op < 6 ? 0 : op < 8 ? 1 : 2]++;
+            bool ok = std::memcmp(&fk.exe, &fk.port, sizeof(Wanted)) == 0 && se.log == sp.log && crtExe == crt &&
+                      markedExe == host.marked;
             if (!ok) {
                 if (bad++ < 10) {
                     std::printf("MISMATCH wanted_update case %llu frame %d (level %d):", static_cast<unsigned long long>(i), k,
@@ -432,20 +590,26 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             frames++;
             seen += level0 > 0 && ((flags0 & 2) || f.vehicleSeen);
             hidden += !(flags0 & 0x10) && (fk.exe.flags & 0x10);
-            escaped += std::any_of(se.log.begin(), se.log.end(),
-                                   [](const auto& e) { return e[0] == 0x12c89f0 && (e[1] & 3) == 3 && e[3] == 0; });
+            levelChanges += fk.exe.level != level0;
+            auto logged = [&](uint64_t fn) {
+                return std::any_of(se.log.begin(), se.log.end(), [fn](const auto& e) { return e[0] == fn; });
+            };
+            noose += logged(0x9c9d70);
+            crimeReports += logged(0x12be1b0);
+            scanner += logged(0x9999f0);
+            marked += markedExe;
             crimeCleared += fk.exe.points == 0 && points0 != 0;
             statCalls += std::count_if(se.log.begin(), se.log.end(),
                                        [](const auto& e) { return e[0] == 0x1c3b070 || e[0] == 0x1c3b090 || e[0] == 0x1c3aaa0; });
             refreshes += fk.exe.difficultyAgeSec == 0.0f && age0 != 0.0f;
         }
     }
-    std::printf("wanted_update: %llu frames, %llu mismatches (seen %llu, became hidden %llu, escape re-evaluations %llu, "
-                "crime memory cleared %llu, stat calls %llu, difficulty refreshes %llu)\n",
-                static_cast<unsigned long long>(frames), static_cast<unsigned long long>(bad),
-                static_cast<unsigned long long>(seen), static_cast<unsigned long long>(hidden),
-                static_cast<unsigned long long>(escaped), static_cast<unsigned long long>(crimeCleared),
-                static_cast<unsigned long long>(statCalls), static_cast<unsigned long long>(refreshes));
+    auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+    std::printf("wanted_update: %llu calls (update %llu, set level %llu, spotted %llu), %llu mismatches (seen %llu, "
+                "became hidden %llu, level changes %llu, REQUEST_NOOSE %llu, scanner %llu, speeding reports %llu, "
+                "vehicle marked %llu, crime memory cleared %llu, stat calls %llu, difficulty refreshes %llu)\n",
+                u(frames), u(ops[0]), u(ops[1]), u(ops[2]), u(bad), u(seen), u(hidden), u(levelChanges), u(noose),
+                u(scanner), u(crimeReports), u(marked), u(crimeCleared), u(statCalls), u(refreshes));
     return bad == 0 && frames > 0;
 }
 

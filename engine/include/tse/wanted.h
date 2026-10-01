@@ -23,6 +23,13 @@ struct WantedTuning {
     float hiddenRadiusSq;     // 0x4716688 (400, set by a guarded static initialiser)
     int32_t escapeMs;         // 0x4716ff8: time outside the search radius that clears the level, and crime memory
     float difficultyPeriodSec;  // 0x471663c
+    int32_t thresholds[6];    // 0x4716f98 WantedLevelThresholds; the port requires its count (0x4716fa0) to be 6
+    int32_t pointsCap;        // 0x28e27fc
+    uint32_t knownMsUnseen;   // 0x4716650: knownMs for a report not seen by a cop
+    int32_t hiddenDecayMs;    // 0x4716648
+    uint32_t speedingDelayMs;  // 0x4716640: at level 1, a cop seeing a fast vehicle this long after first reports it
+    float speedingSpeed;      // 0x47d930c
+    float evasionBaseSec;     // 0x4716654
 };
 
 // CPlayerInfo +0x830. Fields the ported functions touch, at their GTA offsets.
@@ -30,14 +37,15 @@ struct alignas(16) Wanted {
     uint8_t unk0[0x20];
     int32_t pointsToApply;    // 0x20
     int32_t unk24;
-    int32_t unk28;
+    uint32_t unk28;           // 0x28: timer when the level last changed (unless 0x4738fbc)
     uint32_t pendingNowMs;    // 0x2c: SET_PLAYER_WANTED_LEVEL_NOW applies at this timer (0 none)
     int32_t msOutsideRadius;  // 0x30
     uint32_t lastCrimeMs;     // 0x34
     uint8_t unk38[4];
     float difficulty;         // 0x3c (0x12cdd30)
     float difficultyAgeSec;   // 0x40
-    uint8_t unk44[0xc];
+    uint8_t unk44;            // 0x44, 0x404, 0xa0: per-level values set with the level (1/1/0 at level 1 ... 3/10/30 at 5)
+    uint8_t unk45[0xb];
     float lastSeen[4];        // 0x50: player position when last seen, w = 0
     float searchCentre[4];    // 0x60
     float seenPedPos[4];      // 0x70: the ped's (or its attachment's) position when last seen
@@ -53,7 +61,7 @@ struct alignas(16) Wanted {
     uint8_t flags;            // 0xa3: bit 0 crime pending, bit 1 seen this frame, bit 4 hidden
     float wantedMs;           // 0xa4: stats, ms with a wanted level
     float fiveStarMs;         // 0xa8: stats, ms at 5 stars
-    uint8_t unkac[4];
+    int32_t unkac;            // 0xac: a cop (type 0x18000) reports only this long after its +0x11c4
     uint8_t wantedTimed;      // 0xb0
     uint8_t fiveStarTimed;    // 0xb1
     uint8_t outsideFlag;      // 0xb2
@@ -65,16 +73,23 @@ struct alignas(16) Wanted {
     uint64_t searchArea;      // 0xc8: reference set through 0x33e90
     uint8_t* witnesses;       // 0xd0: records of 0x90 bytes; +0x68 int, +0x88 byte
     int32_t witnessCount;     // 0xd8
-    uint8_t unkdc[0x3f8 - 0xdc];
+    uint8_t unkdc[0x3e8 - 0xdc];
+    uint64_t unk3e8;
+    uint32_t unk3f0;
+    uint8_t unk3f4[4];
     uint64_t obj3f8;          // 0x3f8: created by 0x1a16da0(ped) while wanted, released by 0x1a16cd0
-    float unk400;             // 0x400: seconds, += timestep
-    uint8_t unk404[0x4c0 - 0x404];
+    float unk400;             // 0x400: seconds, += timestep; 1e8 when the level drops to 0
+    uint8_t unk404;
+    uint8_t unk405[0x4c0 - 0x405];
     uint8_t levelFlagsSeen;   // 0x4c0: (flagsA2 & 7) != 0 at the last re-evaluation
-    uint8_t unk4c1;
+    uint8_t unk4c1;           // 0x4c1: set by every level change
     uint8_t unk4c2, unk4c3;
-    uint8_t unk4c4[8];
-    float unk4cc;
-    uint8_t unk4d0[0x10];
+    uint8_t unk4c4[4];
+    uint32_t unk4c8;          // 0x4c8: game timer when the level dropped to 0
+    float unk4cc;             // 0x4cc: on a gain from 0, 0x4716654 (+ 0x12cb770 if +0x4c1); -1 when a cop sees
+    uint8_t unk4d0[4];
+    int32_t unk4d4;           // 0x4d4: 3 or 5 run the ped/audio resets when the level drops to 0
+    uint8_t unk4d8[8];
     uint64_t ped;             // 0x4e0
     uint8_t unk4e8[8];
 };
@@ -83,6 +98,8 @@ static_assert(offsetof(Wanted, lastSeen) == 0x50 && offsetof(Wanted, knownUntilM
 static_assert(offsetof(Wanted, flags) == 0xa3 && offsetof(Wanted, level) == 0xb8 && offsetof(Wanted, searchArea) == 0xc8);
 static_assert(offsetof(Wanted, witnessCount) == 0xd8 && offsetof(Wanted, obj3f8) == 0x3f8);
 static_assert(offsetof(Wanted, levelFlagsSeen) == 0x4c0 && offsetof(Wanted, unk4cc) == 0x4cc && offsetof(Wanted, ped) == 0x4e0);
+static_assert(offsetof(Wanted, unkac) == 0xac && offsetof(Wanted, unk3e8) == 0x3e8 && offsetof(Wanted, unk404) == 0x404);
+static_assert(offsetof(Wanted, unk4c8) == 0x4c8 && offsetof(Wanted, unk4d4) == 0x4d4 && sizeof(Wanted) == 0x4f0);
 
 // What CWanted::Update reads besides the object: its arguments, the player ped and the globals.
 struct WantedFrame {
@@ -106,13 +123,33 @@ struct WantedFrame {
     bool useRadius;           // 0x471603e
     bool network;             // 0x29cb211
     bool decayGate;           // 0x472daa0
+    bool g4738fbc;            // 0x4738fbc != 0: a level change does not stamp +0x28
 };
 
-// The callees of CWanted::Update that are not ported, called in the same order with the same arguments.
+// The ped reporting the player to 0x12cb8e0.
+struct WantedCop {
+    bool cop;                 // (+0x1098 & 0x1fc000) == 0x18000
+    uint32_t lastMs;          // +0x11c4
+    float range;              // +0x10a0 -> +0xcfc
+    bool inVehicle;           // +0x144b bit 6 and +0x1530 set
+    float pos[4];             // +0x90
+};
+
+// The callees of the ported CWanted functions that are not ported, called in the same order with the same
+// arguments.
 class WantedHost {
 public:
     virtual ~WantedHost() = default;
-    virtual void setLevelFromPoints(Wanted& w, const float pos[4], bool a, bool b) = 0;  // 0x12c89f0
+    // Callees whose effects are outside CWanted (audio, speech, ped tasks, the network), with their integer
+    // arguments: 0xb4a1c0, 0xc84030, 0x1b03790, 0x1832930, 0x1888040 (ped resets on a drop to 0), 0x15a420 (network),
+    // 0x7889f0 (a, b, c), 0x9999f0 (scanner: old level, a, far), 0x12cb630, 0x1b7b910 (SUSPECT_SPOTTED), 0x9bae80.
+    virtual void sideEffect(uint32_t fn, uint32_t a, uint32_t b, uint32_t c) = 0;
+    // 0x12c89f0 on a rise to 4 stars: the first cop among the ped's nearby peds says REQUEST_NOOSE (0x9c9d70).
+    virtual void requestNoose() = 0;
+    virtual float dispatchDelay() = 0;              // 0x12cb770(0x4717e90): resets the dispatch services' timers
+    virtual void vehicleVelocity(float out[3]) = 0;  // the ped's vehicle's virtual +0x388
+    virtual void reportCrime(Wanted& w) = 0;        // 0x12be1b0(w, w + 0x60, 2, 0, 0x10, 1, 0xff)
+    virtual void markVehicle() = 0;                 // the ped's vehicle +0x97c |= 8
     virtual bool attachedPosition(float out[4]) = 0;                                       // 0x163d700(ped, out)
     virtual bool d3ff30(float range) = 0;                                                  // 0xd3ff30(ped, 5.0)
     // 0x12ec670 + 0x12c98a0: the search-area object; true with its pool index on success.
@@ -132,6 +169,16 @@ public:
 
 // 0x12c8eb0: CWanted::Update. crtSeed is the rand() state (the difficulty refresh draws one).
 void wantedUpdate(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, uint32_t& crtSeed);
+
+// 0x12c89f0: the level from +0x20 (capped) against the thresholds. b reports the position as if seen (0x12cb8e0
+// without a cop); a is passed on.
+void wantedSetLevelFromPoints(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, const float pos[4],
+                              bool a, bool b);
+
+// 0x12cb8e0: the player reported at pos, by cop (may be null) if it is in range. seenByCop: a cop saw the player
+// (stamps +0x84 and +0x88, the level-1 speeding report); a marks the player's vehicle.
+void wantedSpotted(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, const WantedCop* cop,
+                   const float pos[4], int32_t oldLevel, bool a, bool seenByCop);
 
 // What 0x12cdd30 reads.
 struct WantedDifficultyIn {
