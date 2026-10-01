@@ -274,7 +274,7 @@ struct ZipToPointLaunch {
   float F460;                // +0x460 0.1 at StartFlying
   Vec3 ExitDir;              // +0x464 copy of the driver's exit direction (0x13a0630)
   Vec3 ExitDirLocal;         // +0x470 ExitDir * TargetLocal
-  uint8_t pad47c[4];
+  float RootLift;            // +0x47c 0 at vf10 0x1399c10; height carried by the fly motion 0x13a2eb0
   uint32_t Phase;            // +0x480 clip id of the current phase
   uint32_t PhaseIntro;       // +0x484 play rate 1.5
   float IntroMaxT;           // +0x488 intro exit at this layer time
@@ -405,6 +405,7 @@ struct ProcEngine : QueryEngine {
   virtual bool IntroProbeHit(ZipToPointLaunch& p) = 0;
   virtual float TimeInState() = 0;  // 0x3673d70(p)
   virtual Vec3 GraphRootVelocity() = 0;  // g +0x54c
+  virtual Vec3 ClipRootMotion() = 0;     // 0x28ccbe0(g, &out, 1): out +0x14, root translation of the layer 0 clip
   // 0x28c8f30(g, fwd, &r) -> al: turns the hero toward r.Dir now and rewrites *fwd.
   virtual bool RequestFacing(Vec3* fwd, const FacingRequest& r) = 0;
   // vf32 sub-motion effects
@@ -464,14 +465,20 @@ struct RootStep {
   bool Faced;
 };
 RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, ProcEngine& e);
+// 0x13a2eb0(p, dt): fly toward the target at the clip's pace. From the hero lowered by RootLift, the step to the
+// target is scaled by s = |vel.xz| / |root.xz| (1 when |root.xz| < 0.001), vel = graph root velocity, root =
+// ClipRootMotion. RootLift gains vel.y while layerTime < F4b0, then decays by |min(vel.y, 0)| / |min(root.y, 0)|
+// (1 when the divisor < 0.001) down to 0, and is added back to the new height. Facing: the target forward with
+// FaceTargetForward, else the target XZ direction, the hero forward within 0.5 of the target.
+FlightStep FlyRootPaced(ZipToPointLaunch& p, const Mat4& hero, const Vec3& vel, const Vec3& root, float layerTime);
 
 // vf32 0x139c090(p, dt): per-phase motion. IntroMoved = 0; F460 counts down to MoverTimeScales. Intro: F4ff ?
 // Align(vf+0xc0, basis of its row 1 XZ) : Hold. Approach, Intro2: F504 ? Hold : F505 ? FollowRoot(0) : IntroFly.
 // Approach2: F500 or PhaseIntro ? FollowRoot(1) (F4ff clear: Hold) : Align(vf+0xc0, basis of the target XZ
 // direction). Fly: FlightUpdate with Substate 0 (the caller supplies TargetSlow); else with TimeInPhase in
-// [FlyMinT, FlyMaxT], 0 >= F4b0 and Substate 1: the motion warp curve (SetFrame 0x32d1dc0 to the hero position
-// facing the target forward, WarpUpdate toward the target with t = FlyMaxT, Move by the difference). The other
-// fly motions 0x13a3a90 (past FlyMaxT), 0x13a29a0 (before FlyMinT) and 0x13a2eb0 are not ported and abort.
+// [FlyMinT, FlyMaxT]: FlyRootPaced with F4b0 > 0 or Substate 2, else the motion warp curve (SetFrame
+// 0x32d1dc0 to the hero position facing the target forward, WarpUpdate toward the target with t = FlyMaxT, Move
+// by the difference). The fly motions 0x13a3a90 (past FlyMaxT) and 0x13a29a0 (before FlyMinT) abort.
 // Other phases: FlightUpdate.
 void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGraph& g, ProcEngine& e);
 

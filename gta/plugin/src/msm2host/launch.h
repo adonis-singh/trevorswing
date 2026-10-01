@@ -13,13 +13,14 @@
 // after HostPerch::frame(). Collision queries resolve at issue time over World::sweep and are read on a later
 // frame, as in MSM2. Configs and the driver and processor images come from a snapshot of MSM2 recordings
 // (gta/plugin/tools/launch_tuning.py). Clip instances, durations, ranges and events come from the host's hero
-// graph (Graph::Probe, Graph::FirstEvent), the whole-clip root translations from SwingAnim::clipRoot, so the
-// processor times the clips the host plays.
+// graph (Graph::Probe, Graph::FirstEvent), the whole-clip root translations from SwingAnim::clipRoot and the root
+// velocity from SwingAnim::rootVelocity (clip root tracks, not the engine's codec), so the processor times the clips
+// the host plays.
 //
 // Not MSM2 here (each marked STAND-IN in launch.cpp): the camera behaviour and the flight shake (no
 // HeroCameraManager on the host), the fade object, sounds, the hero signals and messages, the hint 0x144c390,
-// the intro probe, the plant entity (td +0x48), the graph root pose and velocity (GraphSwingAnim::rootVelocity
-// is not wired in yet) and the fly clip's root motion (linear over its whole-clip translation). The payloads of
+// the intro probe, the plant entity (td +0x48), the graph root pose and the fly clip's root motion (linear over
+// its whole-clip translation). The payloads of
 // the zip and planted clip events are not decoded and throw. LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone
 // locators or moving target (TargetVelocity false, intercept 0); the paths that need them throw. The exits to
 // states the host does not run (PointLaunchTunnel, ScaledAnimToLedge) decline.

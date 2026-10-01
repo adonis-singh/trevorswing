@@ -51,6 +51,8 @@ public:
     // Whole-clip root translation of clip `key`: its root track's last sample minus its first, hero space. Throws on
     // a clip with no root track.
     virtual msm2::Vec3 clipRoot(uint32_t key) const = 0;
+    // Layer 0's root velocity (graph +0x54c), hero space per second.
+    virtual msm2::Vec3 rootVelocity() const = 0;
 };
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);

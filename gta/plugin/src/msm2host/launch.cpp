@@ -542,7 +542,12 @@ struct HostLaunch::Impl {
         }
         bool IntroProbeHit(L::ZipToPointLaunch&) override { return false; }  // STAND-IN: intro probe not issued
         float TimeInState() override { return m.timeInState(); }
-        Vec3 GraphRootVelocity() override { return {0.0f, 0.0f, 0.0f}; }  // STAND-IN: until SwingAnim::rootVelocity
+        Vec3 GraphRootVelocity() override { return m.anim.rootVelocity(); }
+        Vec3 ClipRootMotion() override {
+            const ag::Instance* in = m.graph.Current(0);
+            if (!in) throw std::logic_error("HostLaunch: clip root motion with layer 0 empty");
+            return m.clipRoot(*in);
+        }
         bool RequestFacing(Vec3* fwd, const L::FacingRequest& r) override {  // STAND-IN: turns at once
             *fwd = r.Dir;
             return true;

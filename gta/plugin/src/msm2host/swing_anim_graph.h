@@ -44,7 +44,7 @@ public:
     // GraphRootVelocity (graph +0x54c) for HostLaunch: layer 0's instances' Graph::RootVelocity over the clips'
     // root tracks (peter_root.tsr), each weighted by its blend weight times (1 - weight) of every newer instance; hero space per second. Throws on a clip
     // with no root track.
-    msm2::Vec3 rootVelocity() const;
+    msm2::Vec3 rootVelocity() const override;
 
 private:
     struct Baked {

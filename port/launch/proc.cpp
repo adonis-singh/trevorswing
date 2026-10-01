@@ -362,6 +362,42 @@ RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, Proc
   return s;
 }
 
+FlightStep FlyRootPaced(ZipToPointLaunch& p, const Mat4& hero, const Vec3& vel, const Vec3& root, float layerTime) {
+  const float hx = hero.r[3].x, hy = hero.r[3].y, hz = hero.r[3].z;
+  const float tx = p.Target[3][0], ty = p.Target[3][1], tz = p.Target[3][2];
+  const float a = hy - p.RootLift;
+  const float dx = tx - hx, dy = ty - a, dz = tz - hz;
+  float dist;
+  {
+    const float x = hx - tx, y = a - ty, z = hz - tz;
+    const float m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+    const float k = kOne / m, xs = x * k, ys = y * k, zs = z * k;
+    const float len = std::sqrt((ys * ys + xs * xs) + zs * zs) * m;
+    dist = 0.0f < m ? len : 0.0f;
+  }
+  const float rootXZ = LenXZ(root.x, root.z, fmax_sse(fabs_bits(root.x), fabs_bits(root.z)));
+  const float s = rootXZ >= 0.001f ? LenXZ(vel.x, vel.z, fmax_sse(fabs_bits(vel.x), fabs_bits(vel.z))) / rootXZ : kOne;
+  const float ny = s * dy + a, nx = dx * s + hx, nz = dz * s + hz;
+  float lift;
+  if (!(layerTime >= p.F4b0)) {
+    lift = vel.y + p.RootLift;
+  } else {
+    const float rd = fabs_bits(fmin_sse(root.y, 0.0f));
+    const float r = rd >= 0.001f ? fabs_bits(fmin_sse(vel.y, 0.0f)) / rd : kOne;
+    lift = fmax_sse(p.RootLift - p.RootLift * r, 0.0f);
+  }
+  p.RootLift = lift;
+  FlightStep st;
+  st.Disp = {nx - hx, (ny + lift) - hy, nz - hz};
+  if (p.FaceTargetForward)
+    st.Facing = {p.Target[2][0], p.Target[2][1], p.Target[2][2]};
+  else if (dist >= 0.5f)
+    st.Facing = DirXZ(dx, dz);
+  else
+    st.Facing = {hero.r[2].x, hero.r[2].y, hero.r[2].z};
+  return st;
+}
+
 // vf+0xc0 0x139b230: PlantedWorld * (snapshot +4, the copy of +0x104).
 Mat4 PlantedTarget(const ZipToPointLaunch& p) {
   Mat4 a, b;
@@ -404,13 +440,14 @@ void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGrap
   } else {
     const float tip = ph == p.PhaseFly ? e.TimeInPhase() : 0.0f;
     if (ph == p.PhaseFly && p.Substate != 0) {
-      const char* missing = tip > p.FlyMaxT        ? "0x13a3a90"
-                            : !(tip >= p.FlyMinT)  ? "0x13a29a0"
-                            : !(0.0f >= p.F4b0) || p.Substate == 2 ? "0x13a2eb0"
-                                                                   : nullptr;
+      const char* missing = tip > p.FlyMaxT ? "0x13a3a90" : !(tip >= p.FlyMinT) ? "0x13a29a0" : nullptr;
       if (missing) {
         std::fprintf(stderr, "PhaseMotion: fly motion %s not ported\n", missing);
         std::abort();
+      }
+      if (!(0.0f >= p.F4b0) || p.Substate == 2) {
+        e.HeroMove(FlyRootPaced(p, hero, e.GraphRootVelocity(), e.ClipRootMotion(), g.LayerTime(0)));
+        return;
       }
       const Vec3 hp = {hero.r[3].x, hero.r[3].y, hero.r[3].z}, hu = {hero.r[1].x, hero.r[1].y, hero.r[1].z};
       const Vec3 tf = {p.Target[2][0], p.Target[2][1], p.Target[2][2]};

@@ -254,6 +254,7 @@ struct Replay : anim::AnimGraph, ProcEngine {
     std::memcpy(&v, froot->pre_dump("gvel").data(), sizeof v);
     return v;
   }
+  Vec3 ClipRootMotion() override { fail(frame, "0x28ccbe0 clip root motion not recorded"); }
   bool RequestFacing(Vec3* fwd, const FacingRequest& r) override {
     const ts::Call* f = face.pop(frame, "facing request not recorded");
     auto want = f->pre_dump("req"), pre = f->pre_dump("fwd"), post = f->post_dump("fwd");

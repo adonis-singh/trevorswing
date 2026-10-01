@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -201,7 +202,7 @@ bool LayerDone(const World& w) { return !(w.a0 & 1) || (w.a8 & 1); }
 alignas(16) uint8_t g_proc[0x540];
 alignas(16) uint8_t g_drv[0x3b0];
 alignas(16) uint8_t g_tm[0xb00];
-alignas(16) uint8_t g_graph[0x100];
+alignas(16) uint8_t g_graph[0x600];
 alignas(16) uint8_t g_cache[0x200];
 alignas(16) uint8_t g_cfg[0x1100];
 void* g_procVt[0x40];
@@ -300,6 +301,20 @@ MSABI void* o_sound(void* sys, uint32_t hash, uint32_t owner) {
 MSABI const Vec3* o_result(uint32_t* h) {
   *h = 0xffff;
   return nullptr;
+}
+Vec3 g_clipRoot;
+FlightStep g_moved;
+int g_moves;
+MSABI uint8_t* o_cliproot(void* g, uint8_t* out, uint8_t flag) {
+  if (g != g_graph || flag != 1) std::abort();
+  std::memset(out, 0xcd, 0x20);
+  std::memcpy(out + 0x14, &g_clipRoot, sizeof g_clipRoot);
+  return out;
+}
+MSABI void o_move(void* p, const Vec3* disp, const Vec3* dir, uint64_t flags) {
+  if (p != g_proc || flags != 0) std::abort();
+  g_moved = {*disp, *dir};
+  g_moves++;
 }
 MSABI uint32_t* o_sweep(void*, uint32_t* out, void*, const Vec3* from, const Vec3* to, float radius, uint8_t,
                         const char*) {
@@ -427,6 +442,8 @@ int main(int argc, char** argv) {
   uint64_t N = argc > 1 ? strtoull(argv[1], nullptr, 0) : 1000000;
   load_images();
   thread_setup();
+  ((MSABI void (*)())RVA(0x294f60))();
+  ((MSABI void (*)())RVA(0x294fa0))();
   uint64_t fails = 0;
 
   g_procVt[0xb0 / 8] = (void*)&o_proctarget;
@@ -645,6 +662,72 @@ int main(int argc, char** argv) {
                 (unsigned long long)N, (unsigned long long)nStick, (unsigned long long)nProbe,
                 (unsigned long long)nPress, (unsigned long long)nSlow, (unsigned long long)nShake,
                 (unsigned long long)nRelease, (unsigned long long)nFade, (unsigned long long)nSound,
+                (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+
+  // Fly motion 0x13a2eb0
+  patch_call(0x13a2fc6, (void*)&o_cliproot);
+  patch_call(0x13a3107, (void*)&o_ltime);
+  patch_call(0x13a3272, (void*)&o_move);
+  using FM = MSABI void (*)(void*, float);
+  auto flyRoot = (FM)RVA(0x13a2eb0);
+  {
+    Rng r(13);
+    uint64_t bad = 0, nRise = 0, nDecay = 0, nUnscaled = 0, nNear = 0, nFwd = 0;
+    for (uint64_t i = 0; i < N; i++) {
+      ZipToPointLaunch p;
+      randomProc(r, p);
+      p.RootLift = r.chance(20) ? 0.0f : r.f(3.0f);
+      p.F4b0 = r.f(1.5f);
+      p.FaceTargetForward = r.chance(25);
+      randomWorld(r, p);
+      World& w = g_w;
+      if (r.chance(15)) {
+        const Vec3 o = r.v(0.3f);
+        w.hero.r[3] = {p.Target[3][0] + o.x, p.Target[3][1] + p.RootLift + o.y, p.Target[3][2] + o.z, 1.0f};
+      }
+      if (r.chance(10)) w.tip = p.F4b0;
+      const Vec3 vel = r.chance(10) ? Vec3{0, 0, 0} : r.v(15.0f);
+      g_clipRoot = r.chance(10) ? r.v(0.001f) : r.v(25.0f);
+      std::memcpy(g_graph + 0x54c, &vel, sizeof vel);
+
+      std::memcpy(g_proc, &p, sizeof p);
+      setPtr(g_proc, 0, g_procVt);
+      g_heroSlot = w.heroLive ? (void*)&w.hero : nullptr;
+      setPtr(g_proc, 0x10, &g_heroSlot);
+      setPtr(g_proc, 0xf0, g_cache);
+      g_moves = 0;
+      const float dt = r.uni(0.001f, 0.05f);
+      flyRoot(g_proc, dt);
+
+      ZipToPointLaunch pp = p;
+      PortEngine e(w);
+      const FlightStep got = FlyRootPaced(pp, e.HeroMatrix(), vel, g_clipRoot, w.tip);
+      uint64_t f = 0;
+      if (g_moves != 1) {
+        if (bad++ < 8) std::printf("0x13a2eb0 case %llu: %d moves\n", (unsigned long long)i, g_moves);
+        f = 1;
+      }
+      f |= report_first(bad, "0x13a2eb0 Disp", i, &got.Disp, &g_moved.Disp, sizeof got.Disp);
+      f |= report_first(bad, "0x13a2eb0 Facing", i, &got.Facing, &g_moved.Facing, sizeof got.Facing);
+      f |= report_first(bad, "0x13a2eb0 processor", i, reinterpret_cast<uint8_t*>(&pp) + 0x100, g_proc + 0x100,
+                        sizeof pp - 0x100);
+      fails += f;
+      const bool rise = !(w.tip >= p.F4b0);
+      nRise += rise;
+      nDecay += !rise && pp.RootLift != p.RootLift;
+      const float rm = std::max(std::fabs(g_clipRoot.x), std::fabs(g_clipRoot.z));
+      nUnscaled += !(rm > 0.0f && std::sqrt(g_clipRoot.x * g_clipRoot.x + g_clipRoot.z * g_clipRoot.z) >= 0.001f);
+      const Mat4 H = e.HeroMatrix();
+      const float ddx = p.Target[3][0] - H.r[3].x, ddy = p.Target[3][1] - (H.r[3].y - p.RootLift),
+                  ddz = p.Target[3][2] - H.r[3].z;
+      nNear += std::sqrt(ddx * ddx + ddy * ddy + ddz * ddz) < 0.5f;
+      nFwd += p.FaceTargetForward;
+    }
+    std::printf("query_oracle fly motion 0x13a2eb0: %llu cases (%llu rising, %llu decaying, %llu unscaled, %llu within "
+                "0.5 m, %llu target forward), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nRise, (unsigned long long)nDecay,
+                (unsigned long long)nUnscaled, (unsigned long long)nNear, (unsigned long long)nFwd,
                 (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
   return fails ? 1 : 0;
