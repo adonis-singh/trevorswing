@@ -181,6 +181,17 @@ hook wc_trkquery f31e30
 hook wc_cfg 13ed0b0
   callers 13da000-13f4000
   post cfg    rax 0x48
+# Host tuning: air entry config (WallRunConfig GroundEngage.WallCrawlAir*, 0x112bed0), Move shared OnEnter's
+# HeroTraversalConfig.WallClimbConfig and the actor override 0x1452f60 (0x13e8d60).
+hook wc_aircfg 107dd60
+  callers 112bf40-112bf50
+  post cfg    rax+0x1c0 0x18
+hook wc_travcfg 107e070
+  callers 13e8d88-13e8d92
+  post cfg    rax+0x90 0x2c
+hook wc_cfgovr 1452f60
+  callers 13e8d90-13e8da0
+  post regs
 hook wrx_pos 29ba760
   callers 13da000-13f4000
 hook wrx_msgidx 3093b20
