@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 
+#include "msm2/camera.h"
 #include "msm2/math.h"
 #include "msm2/state_air_motion.h"
 #include "msm2/state_fall_enter.h"
@@ -173,10 +174,15 @@ struct OverLedgeEnterCalls {
   // [0x28a8970(&platform)]; null when the entity or its transform is missing.
   virtual const EntityTransform* PlatformTransform(uint32_t platform) = 0;
   virtual void CameraHold() = 0;      // 0x1061090(cam, 0, &copy of cam +0x1f0, 0x18)
-  virtual void CameraTopCrest() = 0;  // 0x12f4be0(driver): camera request 0x105fce0 from the camera transform
+  virtual void CameraTopCrest() = 0;  // 0x12f4be0(driver): 0x105fce0(cam, &handle, 0, OverLedgeCameraSettle(...))
   virtual void CameraHintSet(const Vec3& v) = 0;  // cam +0x14c = v, +0x158 = 1
 };
 struct OverLedgeEnterEnv : JumpEnterEnv, OverLedgeEnterCalls {};
+
+// 0x12f4be0's TargetSettle description for override slot 0, from the HeroCameraManager vf16 (vtable +0x80) matrix:
+// the flattened camera forward pitched 8 deg about the camera's right row, rates scaled by the forward's pitch.
+// The debug name (+0x38, 'HeroStateZipJumpStartLocal') is left 0; 0x105fa00 does not keep it.
+camera::CameraSettleDesc OverLedgeCameraSettle(const Mat4& camera);
 
 // HeroStateJumpOverLedgeLocal OnEnter 0x12f35c0 after its JumpOnEnter 0x12e82d0: s is the jump driver, t its tail
 // at +0x3a0.

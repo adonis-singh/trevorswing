@@ -237,6 +237,41 @@ void OverLedgeEnterTail(const FallDriver& s, OverLedgeTail& t, const OverLedgeDa
   }
 }
 
+camera::CameraSettleDesc OverLedgeCameraSettle(const Mat4& camera) {
+  const sf zero = 0.0f, one = 1.0f;
+  const sf fx = camera.r[2].x, fy = camera.r[2].y, fz = camera.r[2].z;
+  // Inlined (x, z) normalize; the raw components when both are 0.
+  sf x = fx, z = fz;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(fz), zero), fabs_bits(fx));
+  if (m > 0.0f) {
+    const sf inv = one / m;
+    const sf zs = inv * fz, xs = inv * fx;
+    const sf k = one / sqrt_ss(zs * zs + xs * xs);
+    x = k * xs;
+    z = k * zs;
+  }
+  const Quat q = AxisAngle({camera.r[0].x, camera.r[0].y, camera.r[0].z}, F(0x3e0efa35));
+  const Vec3 dir = Rotate({float(x), 0.0f, float(z)}, q);
+  // Inlined horizontal length of the forward, 0 when both components are 0.
+  const sf hm = fmax_sse(fabs_bits(fz), fabs_bits(fx));
+  const sf hinv = one / hm;
+  const sf hx = hinv * fx, hz = hinv * fz;
+  const sf h = hm > 0.0f ? sqrt_ss(hz * hz + hx * hx) * hm : zero;
+  const sf s = fmax_sse(fabs_bits(sf(Atan2(float(fy), float(h)))) * F(0x3fa2f983), sf(F(0x3d4ccccd)));
+
+  camera::CameraSettleDesc d{};
+  d.dir = dir;
+  d.acc = float(s * 1080.0f);
+  d.dec = float(s * 240.0f);
+  d.vmax = float(s * 800.0f);
+  d.tolerance = 0.5f;
+  d.yaw_off_max = d.pitch_off_max = d.off_rate = 0.0f;
+  d.min_active = d.delay = d.timer = -1.0f;
+  d.flags = 0xc;
+  d.mode = 0;
+  return d;
+}
+
 void OverLedgeOnEnter(FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterEnv& env) {
   FallData base;
   static_assert(sizeof base == sizeof d);
