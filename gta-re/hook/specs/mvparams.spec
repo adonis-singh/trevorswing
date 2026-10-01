@@ -68,6 +68,28 @@ hook mv_getfloat 16157e0
   pre id rdx 4
   post regs
   max_calls_per_frame 32
+# SetClip(helper, rdx clip, &id) (type 1) and SetNetwork(helper, rdx network, &id) (type 5) from any caller: the
+# parameter clips and subnetworks (onfoothuman SubNetwork e7d67809) are set outside the motion task. np = the helper's
+# network player, to tell the onfoothuman helper from other tasks' helpers at the same offset.
+hook mv_clip 162d2c0
+  when [rcx-0x120] == [[img+0x434a958]+8]
+  pre regs
+  pre ret rsp 8
+  pre id r8 4
+  pre np rcx+0x10 8
+  pre clip rdx 0x60
+  pre clipname [rdx+0x10] 0x50
+  max_calls_per_frame 16
+hook mv_net 1630ef0
+  when [rcx-0x120] == [[img+0x434a958]+8]
+  pre regs
+  pre ret rsp 8
+  pre id r8 4
+  pre np rcx+0x10 8
+  pre net rdx 0x40
+  pre net8 [rdx+8] 0x40
+  pre net10 [rdx+0x10] 0x40
+  max_calls_per_frame 16
 # (helper, &id, &id2)
 hook mv_pair 16154b0
   callers 1906000-1910000
