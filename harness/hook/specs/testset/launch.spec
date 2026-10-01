@@ -573,6 +573,7 @@ hook pr_froot 13a4310
   pre  proc  rcx 0x540
   pre  hero  [[rcx+0x10]] 64
   pre  gvel  [[rcx+0xf0]+0x50]+0x54c 12
+  post regs
 hook pr_mmove 35145b0
   callers 13a45f0-13a45f1
   pre  regs
@@ -601,6 +602,7 @@ hook pr_ghash 28cc260
   post regs
 hook pr_wclip 139e770
   pre  regs
+  post regs
 hook pr_wrange 3257000
   callers 139e7d1-139e7d2
   post regs
