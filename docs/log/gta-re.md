@@ -54,20 +54,33 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
   the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) and ForceStateChange are
   ported. The test feeds the network player's clip set variable bindings per frame (mvparams.spec mv_float dumps,
-  3730531). On the 09:33-09:40 recordings: ts 924/76,429 (terrain 538, jump 160, run_stop 62, sprint_stop 53,
-  turns 56), sync (`tests/gta/syncset.txt`) 714/55,928. 3eb68a2 follows 0x1fccd60's order: transitions first, a
-  forced state only when none started and it differs from the current one (jump 145 -> 160: ts_jump 633 forces
-  df719c6c while we are already in it, so GTA's state before differs from ours).
+  3730531). Counts at e6317bf: ts 787/76,429 (terrain 507, jump 145, turns 56, stick_sweep 24, run_stop 16,
+  strafe_armed 16, sprint_stop 8, strafe 8, walk_stop 7); sync (`tests/gta/syncset.txt`, re-recorded 10-01
+  11:12-11:16) 917/70,321 (terrain 589, jump 124, turns 85, strafe_armed 75, stick_sweep 23). 3eb68a2 follows
+  0x1fccd60's order: transitions first, a forced state only when none started and it differs from the current one.
+  - The motion task builds a new network player on landing (sync_jump 487/649/856) and on aiming
+    (sync_strafe_armed 5362); the test starts a fresh instance when the cs_h dump address changes (input kind 9,
+    fc48b44). The parent network pedmotion.mrf crossfades old -> new with a tag synchronizer (GTA sync d5e0988 at
+    jump 649, also strafe_armed's third sync); not ported, its inputs are not recorded. This is most of jump and
+    strafe_armed.
+  - Transition sync weights (e6317bf): when walk->run (a9696a25->404a4f59) starts while its machine is still being
+    blended in by 84dc271f->df719c6c, GTA weighs the old layers 2(1-w) (sync_terrain 5812-5826, sync_sprint_stop
+    1995), and the transition's first update reports no tags. The port keys both on 'arriving' (root of a state
+    its parent's transition is blending in). That is an approximation: GTA also doubles walk->run at sync_turns
+    7555 without a parent transition, silences walk->run at terrain 5942 without doubling, and 279eb820->2ff5e9c0
+    (sprint_stop 2094/2115) starts with old = 2 - new. The crmt cause is not located (weight walk 0x1fd0610,
+    Blend child weight 0x22e5b70). Silencing every first update instead breaks 22 frames: GTA does report phase-0
+    tags on the first update of 279eb820->2ff5e9c0 and df719c6c->930ca7f2.
+  - Tag range test (iterator 0x1c68f90, called from the clip update 0x1c687a0): hit when the tag's start or end is
+    in [p0, p1) or the tag spans p0 or p1; wrapping tags get +1; p1 == 1 with p0 == 0 takes every tag.
   - GTA's state per frame: mvsync.spec hook `mv_state` (0x1fccba0, callers forced 0x1fcceba / transition
-    0x1fcdaca: sm, its def, current and new state def, transition) and mvparams.spec mv_float dumps the network
-    player (`npo`, 0x240 bytes). `gta-re/mvstate_rec.py <session> [first last]` finds the player's tree as the one
-    sm+0x48 the npo holds (exits if not exactly one) and prints forced/transition, sm id, cur -> new. Not yet run:
-    needs the sync_* re-record.
-  sync_run_stop/sync_jump/sync_sprint_stop carry clip set 8d428ca5 = move_m@drunk@moderatedrunk (a second game
-  boot starts Trevor drunk; outside the loaded dictionaries, the test aborts on them). `session.py reset` now
-  removes weapons and calls RESET_PED_MOVEMENT_CLIPSET (e26fa28, not yet seen working in a recording);
-  `data/scratch/gta-re/rerecord.sh` (waiter, log next to it) re-records both sets. `MV_DEBUG=1` prints every
-  synchronizer's targets and every transition entered per update (`gta-re/mvsync_cmp.py` parses it).
+    0x1fcdaca) and mvparams.spec mv_float dumps the network player (`npo`, 0x240 bytes).
+    `gta-re/mvstate_rec.py <session> [first last]` prints, for every player tree (the sm+0x48 an npo holds),
+    forced/transition, duration, flags, sm id, cur -> new. ts_* have no mv_state records.
+  - sync_run_stop is out of the syncset: a story script binds clip set 8d428ca5 (move_m@drunk@moderatedrunk) from
+    frame 1496 mid-session; the test aborts on unknown clip sets with the variable and set named. Re-record it
+    first in a fresh session (`session.py reset` runs RESET_PED_MOVEMENT_CLIPSET). `MV_DEBUG=1` prints every
+    synchronizer's targets and every transition entered per update (`gta-re/mvsync_cmp.py` parses it).
   - Per-clip ground truth: `gta-re/hook/specs/mvsync.spec` hooks 0x22d1e10 for every ped and dumps up to 20
     targets (weight, flags, map, clip time/delta) before and after the move. `record_testset.py --sync` records
     `sync_<name>` (own game run: a hook address loads once per run, a second load is fatal).
@@ -75,11 +88,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     `clipinfo_trevor.txt`, called on consecutive frames; generic clips of a nearby male ped can still pass, e.g.
     sync_run_stop 1249). `gta-re/mvsync_cmp.py <session>` compares
     phases with the evaluator.
-  - Phase drift left: run_stop, sprint_stop and jump drift by 1e-4..1e-2 inside Tag-synced transitions (the
-    transition synchronizer's average lands ~8e-5 off GTA's at sync_run_stop 1281). sync_terrain from 5812: a
-    ~1e-4 drift in the walk->run transition; our outer start->moving sync still holds wstart_l_0 (~0.646 of
-    0.978), GTA's dump stopped at 10 targets so its membership is unknown. 2d79b2d dumps 20; needs a sync_*
-    re-record.
+  - sync_terrain: clip phases match GTA to 1e-4 until 5902, where GTA plays idle_turn clips we don't (state
+    divergence). Flag mismatches left from 5830 (d97c4c50 and 70abe2b4 wanted) are not analyzed yet.
   - Unknowns: crmt clip node +0x104 (assumed 0), the MoVE Phase parameter resetting the tag start (assumed), and
     what the weapon clip set variables hold for weapons other than the pistol.
   - Armed (strafe_armed 5243 ts / 5303 sync, aim release -> moving): GTA's syncs hold three aim clips from a
