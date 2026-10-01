@@ -85,6 +85,45 @@ through the job 0xf79a40, which jumps to 0xf79a50.
 - Port: `engine/src/traffic/goto_point.cpp`. Oracle: `tse_drive_oracle`, which calls the three exe functions on
   random fake objects with unmodeled bytes randomised.
 
+### Route search: CPathNodeRouteSearchHelper (vtable 0x26a9550, 0x160 bytes), wander ported
+
+The cruise task's node list (+0x108) is this helper. Construct 0x1619eb0, start 0x161b5b0(h, start, target, dir,
+vel, flags, preferred list), run 0x16150f0 (up to 30 FSM steps, UpdateFSM 0x1619fd0 acts on event 1 only).
+Layout and port: `engine/include/tse/route_search.h`, `engine/src/traffic/route_search.cpp`.
+
+- Node list (+0x74 preferred, +0xe8 result): 14 entries {u32 node, s16 link (absolute index in the node's region
+  link array), s8 lane, pad}, +0x70 s16 target index, +0x72 dirty byte (set on every write).
+- States: 0 start (0x161a0d0); 1/2 start link (0x161a290, FindNodePairToMatchVehicle via 0xf78010, hint link
+  [0x442bd74] = none in the dump); 3 wander fill (0x161a390, flags bit 3); 4 route to the target (0x161ae70, not
+  ported); 5 done (result = entries before the first empty one); 6 failed. A failed start search multiplies the
+  radius (+0x10) by +0x60 (2.0), at most 1e8, and the next search tries again from there.
+- Wander 0x161a390: entries 2..13, each from the two before it by NextNode 0x161b940 (flags & 0x200080: 0x161faf0
+  instead, not ported). Lanes: a link that gains lanes picks (cur + rand/32767) / oldLanes x newLanes; at
+  junction nodes (link count > 2) a right turn from the outer lane goes to the outer lane and a left turn from lane
+  0 stays in lane 0. Junction nodes of special type 1 or 2 are recorded in CPathFind +0x4be8 with the game time
+  (+0x4c68), 32 slots, oldest replaced (0xf633d0).
+- Visibility bias: when the player is more than 500 m from (1783, 3773, 32) or byte 0x29cb211 is set, the search
+  gets a direction to the player (or to node [0x43ddb00] when [0x43ddf10] > 0). With MWC u > 0.5 and camera frame
+  +0x1c == 0, links whose next node sphere (r 1) is off screen (0x160e10) are scored by the lane direction's dot
+  with it, and the best one is preferred. This steers traffic toward the player.
+- NextNode 0x161b940: link order from rand() % count and one rand() bit (direction). Pass 1 classifies each link
+  by turn (normalised 2D cross and dot of P->C, C->N; dot > 0.62 straight, else cross > 0 left (4) or right
+  (2), dot < -0.3 sharp) and filters (link +6 bit 1, switched-off nodes, +0x20 bit 3 vs flags 0x200, flags
+  0x40000 type-19 nodes, the merge link 0x161f6c0 with flags 0x1100, StoppedVehicleOnLink 0x161e560 for nodes with
+  +0x20 bit 8). Of several straight links, all but the one with the smallest |cross| become turns. Pass 2 takes the
+  first link whose class is allowed (lane 0 may turn left, the outer lane right, flags 0x100 straight only) and
+  that 0x161da80 accepts. On a junction with turn lanes it waits for the link that matches the lane (taken at once
+  only if (laneCount differs or not outer lane) and (lane < straight lanes) == (link is the straight one)).
+  Fallbacks F1-F7 relax the rules. Ghidra misgroups that condition; the asm at 0x161cfe3 is the reference.
+- StoppedVehicleOnLink 0x161e560: segment from node N to its other neighbour against the vehicle pool
+  [[0x435f240]] (+0x10 count, +0x38 used bitset, +8 slot pointers, +0x20 stride): any vehicle slower than 0.25
+  (+0xb6c) whose box (vf 0x1c8/0x1d0 +-0.5 m, matrix +0x60) the segment touches (separating axis test).
+- Inputs besides the graph: CRT rand(), MWC 0x286ad30, player ped [[0x434a958]+8]+0x90, the static bias point
+  0x47b4150 (thread-safe static), timer 0x2e97268. All are explicit in `RouteWorld`.
+- Oracle: `tse_route_oracle <paths.tsc> <dump> [n]` calls the exe's construct/start/run, TurnClass, NextNode and
+  StoppedVehicleOnLink with the same inputs (rand import bound to a shared LCG, camera and viewport stubs, a fake
+  vehicle pool) and compares the whole helper, RNG states, junction list and viewport calls.
+
 ### Ambient behaviour pick (0x164b9d0, CTaskCarDriveWander)
 
 - RNG: multiply-with-carry at 0x286ad30, multiplier 0x5cdcfaa7. index = (state & 0x7fffffff) % n.
