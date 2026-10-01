@@ -21,6 +21,7 @@
 #include "../state/tree.h"
 #include "air.h"
 #include "ported.h"
+#include "zip.h"
 #include "msm2/state.h"
 #include "msm2/state_air_motion.h"
 
@@ -361,6 +362,8 @@ int main(int argc, char** argv) {
       auto md = c->pre_dump("mover");
       std::memcpy(mover, md.data(), md.size());
       msm2host::AirFrame f{};
+      const msm2host::HostStickLock noStickLock;  // sessions where MSM2 holds one are unhosted below
+      f.stickLock = &noStickLock;
       f.xf = st::load<Mat4>(c->pre_dump("xform"));
       f.mover = mover;
       if (auto prev = terminal.find(c->frame - 1); prev != terminal.end()) {
@@ -411,7 +414,7 @@ int main(int argc, char** argv) {
       const char* unhosted = answerChanged("Platform 0x35135e0 (nonzero)")    ? "MSM2 on a moving platform"
                              : answerChanged("HasVertical 0x29bd7b0")          ? "Fall with an AirCombatMotion handle (+0x3bc)"
                              : answerChanged("EnvDisp 0x145e2e0")              ? "MSM2 in a PlanarTraversalDeflectorVolume"
-                             : answerChanged("StickOverride 0x145e9d0")        ? "MSM2 in a HeroInputWorldLockToAngle volume"
+                             : answerChanged("StickOverride 0x145e9d0")        ? "MSM2 with a HeroInputWorldLockToAngle"
                                                                                : nullptr;
       if (unhosted) {
         unanswered[std::string("not compared: ") + unhosted]++;

@@ -17,6 +17,8 @@ struct Effects : EffectsWorld {
   uint32_t d4;
   const ts::Call *mode = nullptr, *mod1 = nullptr, *mod2 = nullptr, *matrix = nullptr;
   bool mode_read = false;
+  void CameraForcedMode() override {}
+  void CameraHold() override { __builtin_trap(); }  // +0x304 is never set in the test set
   uint32_t CameraModeD4() override { return d4; }
   uint32_t CameraMode() override {
     if (!mode) __builtin_trap();
