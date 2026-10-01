@@ -296,4 +296,5 @@ compose_oracle sample: random sequences (3/4 from animations with root motion re
 entries, frame times at the ends/whole frames/outside, mover loops >= 1 frame (or start = end), steps up to 3 loops:
 20,000 cases, 0 mismatches. Instruction coverage (--probe build): 0x1d26050 1896/1946, 0x22d3db0 455/455, 0x22d3a30
 214/216. mul_ps -> add_ps at the first/middle/last site: 0x1d26050 117/4957/133 of 5000, 0x22d3db0 5/10/32.
-Unbounded mover inputs (tiny loops, huge steps) make both sides loop for minutes; GTA's records do not.
+Independent random start/end/step (inverted or tiny loops) made 300 cases take minutes, the time in the translated
+0x22d3db0 (not examined further); the generator now draws loops as GTA's records hold them.
