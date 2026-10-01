@@ -246,6 +246,28 @@ private:
 // defaults then; the clip only sets the clip rate); RequestJump() starts the air states' HeroStateJump (type 0x2c).
 class LedgeCrestHost : public msm2::zip::LedgeCrestWorld, public msm2::zip::LedgeCrestCheckWorld {};
 
+// The CrestHost and LedgeCrestHost answers that come from the targeting and the LS LedgePaths; the host's state
+// machine adds the hero side (SwingHeld, LedgeCrest, PointLaunch, RequestJump). An LS path handle is its own
+// entity handle. No animation graph on this path: Clip() is false, so the ledge crest runs on MSM2's defaults.
+class ZipCrestLedges : public CrestHost, public LedgeCrestHost {
+public:
+    ZipCrestLedges(HostZip& zip, ZipLedgeWorld& ledges);
+    const uint8_t* PerchTarget() override;
+    // 0x1393920: the path transform (type 4) and its curve point 0x310f440 at t.
+    bool PerchZipPoint(const uint32_t handle[2], float t, Mat4& m, Vec3& local) override;
+    uint64_t EntityHandle(uint64_t h) override;
+    // LedgeRef_Build 0xfa5300(&out, handle, t, flag, 0): point +0x04 and side +0x10.
+    msm2::zip::LedgeRef Ledge(const uint32_t handle[2], float t, bool flag) override;
+    bool Clip(uint32_t anim) override;
+    float ClipRange(uint32_t hash) override;
+    float ClipDuration() override;
+    void ClipRate(float rate) override;
+
+private:
+    HostZip& zip_;
+    ZipLedgeWorld& ledges_;
+};
+
 // HeroStateLedgeCrest. Frame order (state machine, then batch): check(), and motion() while it returns false.
 class HostLedgeCrest {
 public:

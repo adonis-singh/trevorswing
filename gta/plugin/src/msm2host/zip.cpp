@@ -611,4 +611,38 @@ void HostLedgeCrest::exit(msm2::tracker::Tracker& trk, msm2::tracker::TrackerHos
     msm2::tracker::SetReleaseBlend(trk, th, z::LedgeCrestExitBlend(d_), d_.blend);
 }
 
+// ---- ZipCrestLedges --------------------------------------------------------------------------------------------
+
+ZipCrestLedges::ZipCrestLedges(HostZip& zip, ZipLedgeWorld& ledges) : zip_(zip), ledges_(ledges) {}
+
+const uint8_t* ZipCrestLedges::PerchTarget() { return reinterpret_cast<const uint8_t*>(zip_.perchTarget()); }
+
+bool ZipCrestLedges::PerchZipPoint(const uint32_t handle[2], float t, Mat4& m, Vec3& local) {
+    uint64_t h;
+    std::memcpy(&h, handle, 8);
+    Vec3 joint;
+    const msm2::ledge::CurveXform* x = ledges_.resolve(h, &joint);
+    if (!x || uint8_t(x->f5c >> 24) != 4) return false;
+    m = x->m;
+    local = msm2::ledge::Eval(x->curve, t);
+    return true;
+}
+
+uint64_t ZipCrestLedges::EntityHandle(uint64_t h) { return h; }
+
+z::LedgeRef ZipCrestLedges::Ledge(const uint32_t handle[2], float t, bool flag) {
+    uint64_t h;
+    std::memcpy(&h, handle, 8);
+    Vec3 joint;
+    if (!ledges_.resolve(h, &joint)) throw std::runtime_error("ledge crest on a handle that is no LS LedgePath");
+    msm2::ledge::Entry e{};
+    msm2::ledge::SetRef(e, h, t, flag, nullptr, ledges_);
+    return {e.point, e.side};
+}
+
+bool ZipCrestLedges::Clip(uint32_t) { return false; }
+float ZipCrestLedges::ClipRange(uint32_t) { throw std::logic_error("ClipRange without a clip"); }
+float ZipCrestLedges::ClipDuration() { throw std::logic_error("ClipDuration without a clip"); }
+void ZipCrestLedges::ClipRate(float) {}
+
 }  // namespace msm2host
