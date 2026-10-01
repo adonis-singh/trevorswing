@@ -32,6 +32,11 @@ using DistFn = float(MS*)(void* pf, const uint8_t* node, const float* p);
 using SegFn = float(MS*)(const float* a, const float* b, const float* p);
 using AxisFn = float(MS*)(void* pf, const uint8_t* node, float dirX, float dirY, float def);
 using PosFn = void(MS*)(void* pf, float* out, uint32_t id, bool* ok);
+using PairFn = bool(MS*)(void* pf, const float* pos, const float* dir, uint32_t* a, uint32_t* b, bool w24Bit5,
+                         int16_t* link, int8_t* lane, float radius, bool noBack, uint32_t hint, uint32_t hintTarget);
+using PairRegionFn = void(MS*)(void* pf, int32_t region, const float* pos, const float* dir, bool w24Bit5, float radius,
+                               bool noBack, float* best, uint32_t* a, uint32_t* b, int16_t* link, int8_t* lane,
+                               int32_t node, int32_t linkIndex);
 
 uint32_t bits(float f) {
     uint32_t u;
@@ -65,6 +70,9 @@ int main(int argc, char** argv) {
     auto seg = reinterpret_cast<SegFn>(exe.va(0xccffd0));
     auto axis = reinterpret_cast<AxisFn>(exe.va(0xf59330));
     auto npos = reinterpret_cast<PosFn>(exe.va(0xf60d20));
+    auto pair = reinterpret_cast<PairFn>(exe.va(0xf55220));
+    auto pairRegion = reinterpret_cast<PairRegionFn>(exe.va(0xf5e5e0));
+    uint8_t* lanes4m = reinterpret_cast<uint8_t*>(exe.va(0x43e10b0));
 
     std::vector<uint32_t> ids;
     for (uint32_t a = 0; a < 0x400; a++)
@@ -73,8 +81,9 @@ int main(int argc, char** argv) {
     std::printf("%zu nodes in %u regions\n", ids.size(), 0x400u);
 
     Count cPos{"node_position"}, cSeg{"segment_dist"}, cDist{"node_link_dist"}, cAxis{"axis_alignment"},
-        cRegion{"closest_in_region"}, cClosest{"closest_to_coors"};
-    uint64_t found = 0;
+        cRegion{"closest_in_region"}, cClosest{"closest_to_coors"}, cPair{"node_pair"},
+        cPairRegion{"node_pair_in_region"};
+    uint64_t found = 0, pairsFound = 0, hinted = 0;
     std::mt19937_64 rng(12345);
     auto uni = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
     auto coin = [&](int n) { return rng() % n == 0; };
@@ -161,11 +170,63 @@ int main(int argc, char** argv) {
         if (!cClosest.check(r1 == r2))
             std::printf("closest_to_coors q%llu pos %a %a %a max %a mode %d: %08x vs %08x\n", (unsigned long long)qi,
                         pos[0], pos[1], pos[2], maxDist, q.mode, r1, r2);
+
+        // Node pair: a heading, a radius, the filters, the 4 m lane global and sometimes a real hint link.
+        pf.lanes4m = coin(8);
+        *lanes4m = pf.lanes4m;
+        alignas(16) float dir[4] = {std::cos(ang), std::sin(ang), uni(-0.3f, 0.3f), 0};
+        if (coin(5)) dir[0] *= uni(0, 2), dir[1] *= uni(0, 2);
+        const float radii[] = {5.0f, 20.0f, 60.0f, 100.0f};
+        float radius = coin(4) ? uni(0, 200) : radii[rng() % 4];
+        bool bit5 = coin(10), noBack = coin(2);
+        uint32_t hint = coin(2) ? 0xffffffffu : ids[rng() % ids.size()], target = coin(2) ? hint : 0xffffffffu;
+        if (hint != 0xffffffffu && coin(2)) {
+            const uint8_t* hn = pf.node(hint);
+            uint32_t lc = nodeLinkCount(hn);
+            if (lc) {
+                const Region* hr = pf.regions[hint & 0xffff];
+                target = rd<uint32_t>(hr->links, uint32_t((nodeLinkStart(hn) + int32_t(rng() % lc)) * 8));
+                hinted++;
+            }
+        }
+        NodePair p1;
+        uint32_t pa = 0x11111111, pb = 0x22222222;
+        int16_t l2 = 0x3333;
+        int8_t n2 = 0x44;
+        bool ok1 = FindNodePairToMatchVehicle(pf, pos, dir, p1, bit5, radius, noBack, hint, target);
+        bool ok2 = pair(gpf, pos, dir, &pa, &pb, bit5, &l2, &n2, radius, noBack, hint, target);
+        pairsFound += ok1;
+        if (!cPair.check(ok1 == ok2 && p1.a == pa && p1.b == pb && p1.link == l2 && p1.lane == n2))
+            std::printf("node_pair q%llu pos %a %a %a dir %a %a r %a b5 %d nb %d hint %08x %08x: %d %08x %08x %d %d vs "
+                        "%d %08x %08x %d %d\n",
+                        (unsigned long long)qi, pos[0], pos[1], pos[2], dir[0], dir[1], radius, bit5, noBack, hint,
+                        target, ok1, p1.a, p1.b, p1.link, p1.lane, ok2, pa, pb, l2, n2);
+        int32_t node = -1, link = -1;
+        if (coin(3)) {
+            uint32_t id = ids[rng() % ids.size()];
+            region = id & 0xffff, node = int32_t(id >> 16);
+            uint32_t lc = nodeLinkCount(pf.node(id));
+            link = lc && coin(2) ? int32_t(rng() % lc) : -1;
+            if (link < 0) node = -1;
+        }
+        NodePair p3{0x55555555, 0x66666666, 0x7777, 0x08};
+        uint32_t a4 = p3.a, b4 = p3.b;
+        int16_t l4 = p3.link;
+        int8_t n4 = p3.lane;
+        float s3 = coin(2) ? 1e9f : uni(0, 300), s4 = s3;
+        FindNodePairInRegion(pf, int32_t(region), pos, dir, bit5, radius, noBack, &s3, p3, node, link);
+        pairRegion(gpf, int32_t(region), pos, dir, bit5, radius, noBack, &s4, &a4, &b4, &l4, &n4, node, link);
+        if (!cPairRegion.check(bits(s3) == bits(s4) && p3.a == a4 && p3.b == b4 && p3.link == l4 && p3.lane == n4))
+            std::printf("node_pair_in_region q%llu region %u node %d link %d: %a %08x %08x %d %d vs %a %08x %08x %d %d\n",
+                        (unsigned long long)qi, region, node, link, s3, p3.a, p3.b, p3.link, p3.lane, s4, a4, b4, l4,
+                        n4);
     }
+    std::printf("node_pair found a link in %llu of %llu queries (%llu with a real hint link)\n",
+                (unsigned long long)pairsFound, (unsigned long long)queries, (unsigned long long)hinted);
     std::printf("closest_to_coors found a node in %llu of %llu queries\n", (unsigned long long)found,
                 (unsigned long long)queries);
     bool fail = false;
-    for (Count* c : {&cPos, &cSeg, &cDist, &cAxis, &cRegion, &cClosest}) {
+    for (Count* c : {&cPos, &cSeg, &cDist, &cAxis, &cRegion, &cClosest, &cPair, &cPairRegion}) {
         std::printf("%s %llu checks %llu mismatches\n", c->name, (unsigned long long)c->checks,
                     (unsigned long long)c->mismatches);
         fail |= c->mismatches || !c->checks;

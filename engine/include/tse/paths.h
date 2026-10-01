@@ -57,6 +57,7 @@ struct PathFind {
 
     const Region* regions[kRegionSlots] = {};  // CPathFind +0x1640
     bool flag4be5 = false, flag4be6 = false, flag4d28 = false;
+    bool lanes4m = false;  // global 0x43e10b0: every lane is 4 m wide when picking a lane (link +4 bit 9 otherwise)
 
     const uint8_t* node(uint32_t id) const { return regions[id & 0xffff]->nodes + (id >> 16) * 0x28; }
 
@@ -101,5 +102,24 @@ float DistanceToNodeOrLinks(const PathFind& pf, const uint8_t* node, const float
 float SegmentDistSq(const float a[3], const float b[3], const float p[3]);
 // 0xf59330: |dot((dirX, dirY), normalised axis between a 2-link node's neighbours)|, else def.
 float NodeAxisAlignment(const PathFind& pf, const uint8_t* node, float dirX, float dirY, float def);
+
+// A link a -> b, the link's index in a's region, and a lane on it.
+struct NodePair {
+    uint32_t a = kNoNode, b = kNoNode;
+    int16_t link = -1;
+    int8_t lane = -1;
+};
+
+// CPathFind::FindNodePairToMatchVehicle 0xf55220: the vehicle link (a -> b) within radius of pos whose score
+// (distance, heading against dir, lateral offset outside the lanes, height, one-way and switched-off penalties) is
+// lowest, and the lane pos is in. Nodes must have +0x24 bit 5 == w24Bit5. noBackPenalty drops the +10 for links
+// pointing away from dir. hint/hintTarget: a link (hint -> hintTarget) scored first. pos and dir are xyz(w).
+bool FindNodePairToMatchVehicle(const PathFind& pf, const float pos[4], const float dir[4], NodePair& out, bool w24Bit5,
+                                float radius, bool noBackPenalty, uint32_t hint, uint32_t hintTarget);
+// 0xf5e5e0: one region of it. best is the score to beat (in/out). nodeIndex >= 0 (with linkIndex >= 0) scores one
+// node's links (or one link); otherwise the nodes within radius of pos in y.
+void FindNodePairInRegion(const PathFind& pf, int32_t region, const float pos[4], const float dir[4], bool w24Bit5,
+                          float radius, bool noBackPenalty, float* best, NodePair& out, int32_t nodeIndex,
+                          int32_t linkIndex);
 
 }  // namespace tse::paths

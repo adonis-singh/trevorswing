@@ -294,3 +294,171 @@ uint32_t FindNodeClosestToCoors(const PathFind& pf, const float pos[3], float ma
 }
 
 }  // namespace tse::paths
+
+namespace tse::paths {
+namespace {
+
+float rcpNewton(float v) {
+    float r = _mm_cvtss_f32(_mm_rcp_ps(_mm_set1_ps(v)));
+    return (1.0f - v * r) * r + r;
+}
+float laneWidth(const PathFind& pf, uint32_t linkFlags) {
+    return pf.lanes4m ? 4.0f : ((linkFlags & 0x200) == 0 ? 5.4f : 4.0f);
+}
+
+}  // namespace
+
+void FindNodePairInRegion(const PathFind& pf, int32_t region, const float pos[4], const float dir[4], bool w24Bit5,
+                          float radius, bool noBackPenalty, float* best, NodePair& out, int32_t nodeIndex,
+                          int32_t linkIndex) {
+    const Region* r = pf.regions[region];
+    if (!r || !r->nodes) return;
+    int32_t q = region < 0 ? region + 31 : region;
+    float minX = static_cast<float>(region - (q & ~31)) * 512.0f + -8192.0f;
+    float minY = static_cast<float>(q >> 5) * 512.0f + -8192.0f;
+    float ex = maxss(pos[0] - (512.0f + minX), minX - pos[0]);
+    float ey = maxss(pos[1] - (512.0f + minY), minY - pos[1]);
+    ex = 0.0f < ex ? ex : 0.0f;
+    ey = 0.0f < ey ? ey : 0.0f;
+    float r2 = radius * radius;
+    if (ex * ex + ey * ey > r2) return;
+
+    int64_t begin, end;
+    if (nodeIndex < 0) {
+        int64_t count = static_cast<int32_t>(r->vehicleNodeCount);
+        if (count <= 0) return;
+        begin = lowerY(r->nodes, 0, count, clampY((pos[1] - radius) * 4.0f), false);
+        if (count - begin <= 0) return;
+        end = lowerY(r->nodes, begin, count - begin, clampY((pos[1] + radius) * 4.0f), true);
+        if (!(static_cast<int32_t>(begin) < static_cast<int32_t>(end))) return;
+    } else {
+        begin = nodeIndex, end = nodeIndex + 1;
+    }
+    int32_t xLo = cvtt((pos[0] - radius) * 4.0f), xHi = cvtt((pos[0] + radius) * 4.0f);
+    uint32_t linkBegin = linkIndex >= 0 ? uint32_t(linkIndex) : 0u;
+
+    float score = *best, scoreSq = score * score, bestSide = 0.0f;
+    const uint8_t *bestA = nullptr, *bestB = nullptr, *bestLink = nullptr;
+    uint32_t bestOff = 0;
+    for (int64_t i = begin; i != end; i++) {
+        const uint8_t* n = r->nodes + i * 0x28;
+        int32_t x = nodeX(n);
+        if (x < xLo || x > xHi) continue;
+        uint32_t w20 = nodeW20(n), type = w20 >> 11 & 0x1f;
+        if (type > 0x15 || !(0x3b8001u >> type & 1)) continue;
+        uint32_t w24 = nodeW24(n);
+        if (((w24 & 0x20) == 0) == w24Bit5) continue;
+        float N[3] = {static_cast<float>(x) * 0.25f, static_cast<float>(nodeY(n)) * 0.25f,
+                      static_cast<float>(static_cast<int32_t>(w20) >> 16) * 0.03125f};
+        float D[3] = {pos[0] - N[0], pos[1] - N[1], pos[2] - N[2]};
+        if (r2 <= (D[0] * D[0] + D[1] * D[1]) + D[2] * D[2]) continue;
+        uint32_t linkEnd = linkIndex >= 0 ? uint32_t(linkIndex) + 1 : (w24 >> 11 & 0x1f);
+        if (linkBegin >= linkEnd) continue;
+        float negD1 = 0.0f - D[1];
+        for (uint32_t l = linkBegin; l != linkEnd; l++) {
+            const uint8_t* link = r->links + (int64_t(nodeLinkStart(n)) + l) * 8;
+            uint32_t addr = rd<uint32_t>(link, 0), area = addr & 0xffff;
+            if (area > 0x3ff || !pf.regions[area] || !pf.regions[area]->nodes) continue;
+            const uint8_t* nb = pf.regions[area]->nodes + (addr >> 16) * 0x28;
+            float E[3] = {static_cast<float>(nodeX(nb)) * 0.25f - N[0], static_cast<float>(nodeY(nb)) * 0.25f - N[1],
+                          static_cast<float>(nodeZ(nb)) * 0.03125f - N[2]};
+            float h2 = E[0] * E[0] + E[1] * E[1], l2 = h2 + E[2] * E[2];
+            float t = ((D[0] * E[0] + D[1] * E[1]) + D[2] * E[2]) * rcpNewton(l2);
+            t = t > 0.0f ? t : 0.0f;
+            t = t < 1.0f ? t : 1.0f;
+            float C[3] = {(t * E[0] + N[0]) - pos[0], (t * E[1] + N[1]) - pos[1], (t * E[2] + N[2]) - pos[2]};
+            float dc = (C[0] * C[0] + C[1] * C[1]) + C[2] * C[2];
+            if (scoreSq < dc) continue;
+
+            uint32_t f = rd<uint32_t>(link, 4), width = f >> 12 & 0xf, back = f >> 18 & 7, fwd = f >> 21 & 7;
+            float lw = (f & 0x200) == 0 ? 5.4f : 4.0f, halfW;
+            if (width == 15)
+                halfW = maxss(static_cast<float>(back) * lw, static_cast<float>(fwd) * lw) * 0.5f;
+            else if (fwd == 0)
+                halfW = lw * static_cast<float>(back) * 0.5f;
+            else if (back == 0)
+                halfW = lw * static_cast<float>(fwd) * 0.5f;
+            else
+                halfW = static_cast<float>(fwd) * lw + static_cast<float>(width) * 0.5f;
+            float dist = sqrtss(dc), len2 = sqrtss(h2), len3 = sqrtss(l2), inv = rcpNewton(len2);
+            float eh0 = inv * E[0], eh1 = inv * E[1];
+            float along = eh0 * D[0] + eh1 * D[1];
+            float beyond = 0.0f <= along ? (0.0f > along - len3 ? 0.0f : along - len3) : 0.0f - along;
+            float wf = width != 15 ? static_cast<float>(width) : 0.0f;
+            float dirDot = eh0 * dir[0] + eh1 * dir[1];
+            float s = (1.0f - dirDot) * 20.0f + dist;
+            if ((f & 0xe00000) == 0) s = s + 20.0f;
+            float pen = noBackPenalty ? -0.0f : (dirDot <= 0.0f ? 10.0f : 0.0f);
+            float side = eh1 * D[0] + eh0 * negD1, aside = std::fabs(side);
+            float inner = wf - aside, outer = aside - halfW;
+            float sum = (0.0f > inner ? 0.0f : inner) + (0.0f > outer ? 0.0f : outer);
+            s = s + (beyond + sum) * 10.0f;
+            s = s + pen;
+            float az = std::fabs(C[2]);
+            float sc = (5.0f < az ? (az + az) + 250.0f : 0.0f) + s;
+            if (f & 0x20000) sc = sc + sc;
+            if ((nodeW24(nb) | w24) & 0x80) sc = sc + 40.0f;
+            if (score < sc) continue;
+            score = sc, scoreSq = sc * sc, bestSide = side;
+            bestA = n, bestB = nb, bestLink = link, bestOff = l;
+        }
+    }
+    *best = score;
+    if (!bestLink) return;
+
+    uint32_t f = rd<uint32_t>(bestLink, 4), width = f >> 12 & 0xf, back = f >> 18 & 7, fwd = f >> 21 & 7;
+    float off = 0.0f;
+    if (width != 15) {
+        float lw = laneWidth(pf, f);
+        if (fwd == 0)
+            off = (0.5f - static_cast<float>(back) * 0.5f) * lw;
+        else if (back == 0)
+            off = (0.5f - static_cast<float>(fwd) * 0.5f) * lw;
+        else
+            off = lw * 0.5f + static_cast<float>(width) * 0.5f;
+    }
+    float v = (bestSide - off) / laneWidth(pf, f);
+    v = v + (0.0f > v ? -0.5f : 0.5f);
+    int8_t lane = static_cast<int8_t>(cvtt(v)), top = static_cast<int8_t>(fwd - 1);
+    if (lane < top) top = lane;
+    out.b = rd<uint32_t>(bestB, 0x10);
+    out.a = rd<uint32_t>(bestA, 0x10);
+    out.link = static_cast<int16_t>(bestOff + uint32_t(nodeLinkStart(bestA)));
+    out.lane = top > 0 ? top : 0;
+}
+
+bool FindNodePairToMatchVehicle(const PathFind& pf, const float pos[4], const float dir[4], NodePair& out, bool w24Bit5,
+                                float radius, bool noBackPenalty, uint32_t hint, uint32_t hintTarget) {
+    out = NodePair{};
+    float best = 1e9f;
+    uint32_t area = hint & 0xffff, index = hint >> 16;
+    if (area <= 0x3ff && pf.regions[area] && pf.regions[area]->nodes && index < pf.regions[area]->nodeCount) {
+        const Region* r = pf.regions[area];
+        const uint8_t* n = r->nodes + index * 0x28;
+        uint32_t count = nodeLinkCount(n);
+        if (nodeArea(n) == area && count)
+            for (int32_t i = 0; count > uint32_t(i); i = int16_t(i + 1))
+                if (rd<uint32_t>(r->links, uint32_t((int64_t(i) + nodeLinkStart(n)) * 8)) == hintTarget) {
+                    FindNodePairInRegion(pf, int32_t(area), pos, dir, w24Bit5, radius, noBackPenalty, &best, out,
+                                         int32_t(index), i);
+                    break;
+                }
+    }
+    auto cell = [](float v) {
+        int32_t c = cvtt(v * 0.001953125f);
+        return c <= 0 ? 0 : c >= 31 ? 31 : c;
+    };
+    int32_t xLo = cell((pos[0] - radius) + 8192.0f), yLo = cell((pos[1] - radius) + 8192.0f);
+    int32_t yHi = cell((pos[1] + radius) + 8192.0f);
+    if (uint32_t(yLo) > uint32_t(yHi)) return out.link != -1;
+    int32_t xHi = cell((pos[0] + radius) + 8192.0f);
+    for (int32_t y = yLo;; y++) {
+        if (uint32_t(xLo) <= uint32_t(xHi))
+            for (int32_t x = xLo; x <= xHi; x++)
+                FindNodePairInRegion(pf, y * 32 + x, pos, dir, w24Bit5, radius, noBackPenalty, &best, out, -1, -1);
+        if (y == yHi) break;
+    }
+    return out.link != -1;
+}
+
+}  // namespace tse::paths
