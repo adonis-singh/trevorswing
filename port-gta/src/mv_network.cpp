@@ -434,9 +434,9 @@ struct Eval {
       case CondType::Trigger: return bool(I.triggers_ >> c.bit & 1) != c.invert;
       case CondType::TimeGt: return time > c.a;
       case CondType::TimeLt: return time < c.a;
-      case CondType::Event: {  // c.a: invert
-        auto it = I.outBools_.find(c.param);
-        return (it != I.outBools_.end() && it->second) != (c.a != 0);
+      case CondType::Event: {  // the previous update's outputs; c.a: invert
+        auto it = I.prevOutBools_.find(c.param);
+        return (it != I.prevOutBools_.end() && it->second) != (c.a != 0);
       }
       case CondType::BoolExists: return (I.bools_.count(c.param) != 0) != (c.a != 0);  // c.a: invert
       case CondType::BoolEq: {
@@ -1392,6 +1392,7 @@ void Instance::trigger(uint32_t id) {
 
 void Instance::update(float dt) {
   outFloats_.clear();
+  prevOutBools_ = std::move(outBools_);
   outBools_.clear();
   Eval e{*this, net_};
   e.update(*root_, dt, 1.f);

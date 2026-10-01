@@ -180,7 +180,7 @@ class Instance {
   std::unordered_map<uint32_t, bool> bools_;
   uint32_t flags_ = 0, triggers_ = 0;
   std::unordered_map<uint32_t, float> outFloats_;
-  std::unordered_map<uint32_t, bool> outBools_;
+  std::unordered_map<uint32_t, bool> outBools_, prevOutBools_;  // this update's / the previous update's
   std::unique_ptr<Inst> root_;
   uint64_t serial_ = 0;  // last clip instance serial
 
