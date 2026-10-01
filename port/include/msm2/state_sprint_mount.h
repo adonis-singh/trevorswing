@@ -106,9 +106,11 @@ struct AnimClip {
 static_assert(sizeof(AnimClip) == 0x408 && offsetof(AnimClip, f3d0) == 0x3d0 && offsetof(AnimClip, phase) == 0x3f4 &&
               offsetof(AnimClip, rate) == 0x404);
 
-// The transition the driver has pending (0x3677680 on [cache+0xb8]+0x50, under 0x3678470).
+// The transition the driver has pending (0x3677680 on [cache+0xb8]+0x50, in peek mode).
 struct SprintMountPending {
   enum Kind { kNone, kSprintMount, kB2462b0, kB247bb0 } kind;
+  bool peeked;            // peek mode was set: EndPeek follows
+
   const SprintMountData* mount;  // kSprintMount
   uint32_t anim2c;        // kB2462b0: data +0x2c
   uint8_t b3d;            // kB247bb0: data +0x3d
@@ -186,9 +188,11 @@ struct SprintMountWorld {
   virtual void VaultVariant(int32_t i) = 0;
 
   virtual bool NextTarget() = 0;                // 0x10a0920([cache+0x240], 1, 1) != null
-  // The SprintMountLocal component (0xb24a2e0) and [cache+0xb8]; kNone without them or without a pending
-  // transition (component vf+0x60).
+  // With the SprintMountLocal component (0xb24a2e0) and [cache+0xb8]: peek mode on (0x3678470(ssm =
+  // [cache+0xb8]+0x50, 1), SSM +0xe38), the component's vf+0x60 and, when it returns true, 0x3677680(ssm).
+  // kNone without a pending transition; not peeked without the component or [cache+0xb8].
   virtual SprintMountPending Pending() = 0;
+  virtual void EndPeek() = 0;                   // 0x3678470(ssm, 0)
   virtual Vec3 LedgePoint(const ScaledLedgeData& d) = 0;  // 0xfa5480, 0xfaa0a0(handle, t, flag, offset): +4
 };
 

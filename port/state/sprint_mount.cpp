@@ -422,6 +422,7 @@ void SprintMountUpdate(SprintMountProc& p, bool vault, float dt, SprintMountWorl
         } else if (pd.kind == SprintMountPending::kB247bb0) {
           if (pd.b3d && low && pd.anim38 != 0x7d4e8578 && pd.anim38 != 0x8741b81b) p.exitAnim = chained;
         }
+        if (pd.peeked) w.EndPeek();
       }
       if (AnimClip* c = w.Request(p.exitAnim)) {
         const sf r = fmax_sse(tEnd - dur, sf(0.0f)) / dt;

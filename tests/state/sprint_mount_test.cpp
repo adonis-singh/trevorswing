@@ -463,13 +463,15 @@ struct ProcCalls final : SprintMountWorld {
     SprintMountPending r{};
     const st::Node* c = s.comp(kLocalCls);
     if (!c || !s.cache(0xb8)) return r;
+    peek(1);
+    r.peeked = true;
     const st::Node* v = s.kid("sm_dcheck");
     if (!v) return r;
     s.equ(v->pre_regs().rcx, c->post_regs().rax, "pending peek component");
     if (!Stream::al(v)) return r;
-    kid("pendprep");
     const st::Node* k = kid("pending");
     if (!k) return r;
+    s.equ(k->pre_regs().rcx, ssm, "pending state machine");
     const uint64_t cls = st::load<uint64_t>(k->post_dump("cls"));
     const auto data = k->dump(1, "pdata");
     if (cls == s.base + kMountCls) {
@@ -485,6 +487,16 @@ struct ProcCalls final : SprintMountWorld {
       r.anim38 = st::load<uint32_t>(*data, 0x38);
     }
     return r;
+  }
+  void EndPeek() override { peek(0); }
+  // 0x3678470(ssm, on); the first call gives the state machine the others are checked against.
+  uint64_t ssm = 0;
+  void peek(uint8_t on) {
+    const st::Node* k = kid("pendprep");
+    if (!k) return;
+    s.eq32(uint8_t(k->pre_regs().rdx), on, "peek mode");
+    if (on) ssm = k->pre_regs().rcx;
+    else s.equ(k->pre_regs().rcx, ssm, "peek state machine");
   }
   SprintMountData pendData{};
   Vec3 LedgePoint(const ScaledLedgeData& d) override {

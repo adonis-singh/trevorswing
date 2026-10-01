@@ -67,7 +67,7 @@ enum Call : uint32_t {
   kBaseEnter = 1, kClipSetup, kBasis, kWorld, kBaseUpdate, kBaseExit, kPos, kActorWorld, kLow, kOption, kRequest,
   kReset, kVar, kWarp, kRate, kTime, kDur, kEvents, kPhase, kFlags, kFlags2, kMove, kClipRoot, kRay, kExists,
   kCamColl, kClipFor, kClipDone, kSample, kSweep, kSweepCount, kSweepHit, kIgnored, kIgnore, kUnignore, kLedgeEnt,
-  kColId, kTravEnter, kTravExit, kEvent, kVariantClip, kVariant, kNext, kPending, kLedgePoint
+  kColId, kTravEnter, kTravExit, kEvent, kVariantClip, kVariant, kNext, kPending, kLedgePoint, kPeek
 };
 
 constexpr uint32_t kCamId = 0xcafe0001;
@@ -370,6 +370,10 @@ MSABI bool s_local_vf60(void* comp) {
   need(comp == c.localComp);
   return c.vf60;
 }
+MSABI void s_peek(void* at, uint8_t on) {
+  need(at == c.smInner);
+  call(1, kPeek), val(1, on);
+}
 MSABI void s_pending(void* at, const void** cls, const uint8_t** data) {
   need(at == c.smInner);
   call(1, kPending);
@@ -549,7 +553,10 @@ struct Port final : SprintMountWorld {
   }
   SprintMountPending Pending() override {
     SprintMountPending p{};
-    if (!c.hasLocal || !c.smOn || !c.vf60) return p;
+    if (!c.hasLocal || !c.smOn) return p;
+    call(0, kPeek), val(0, uint8_t(1));
+    p.peeked = true;
+    if (!c.vf60) return p;
     call(0, kPending);
     const SprintMountPending::Kind kinds[4] = {SprintMountPending::kNone, SprintMountPending::kSprintMount,
                                                SprintMountPending::kB2462b0, SprintMountPending::kB247bb0};
@@ -560,6 +567,7 @@ struct Port final : SprintMountWorld {
     std::memcpy(&p.anim38, c.pend + 0x38, 4);
     return p;
   }
+  void EndPeek() override { call(0, kPeek), val(0, uint8_t(0)); }
   Vec3 LedgePoint(const ScaledLedgeData& d) override {
     uint64_t h;
     std::memcpy(&h, d.handle, 8);
@@ -631,7 +639,7 @@ int main(int argc, char** argv) {
       {0xfbad50, (const void*)&s_trav_exit},   {0x29ba730, (const void*)&s_self},
       {0x2a3eea0, (const void*)&s_event},      {0x28daca0, (const void*)&s_variant_clip},
       {0x28ce990, (const void*)&s_variant},    {0x10a0920, (const void*)&s_next},
-      {0x3678470, (const void*)&s_nop},        {0x3677680, (const void*)&s_pending},
+      {0x3678470, (const void*)&s_peek},        {0x3677680, (const void*)&s_pending},
       {0xfa5480, (const void*)&s_nop},         {0xfaa0a0, (const void*)&s_ledge_point},
   };
   for (const auto& s : stubs) o.exe.patch_jump(s.rva, s.fn);
