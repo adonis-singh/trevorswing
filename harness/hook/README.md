@@ -25,7 +25,7 @@ Any error (bad spec line, hook failure, unwritable file) calls `fatal`, which lo
 
 One directive per line, `#` starts a comment. Specs can be loaded at attach (`TS_SPEC`) or at runtime
 (`python3 harness/ctl.py load <spec>`), so new recording targets need no rebuild. Hooks cannot be
-removed, and a name can only be hooked once per process. Up to 4 hooks with different names can share
+removed, and a name can only be hooked once per process. Up to 8 hooks with different names can share
 an RVA: the first one installs the detour, the others are chained behind it and keep their own dumps,
 call counters, `max_calls_per_frame` and `callers` (at most one of them may be a `frame` hook).
 

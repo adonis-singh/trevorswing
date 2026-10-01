@@ -124,7 +124,7 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
 }
 
 // ---- per-thread shadow stack of pending post-calls
-constexpr int kMaxPerAddress = 4;
+constexpr int kMaxPerAddress = 8;
 struct Pending {
     int n;
     Hook* hook[kMaxPerAddress];  // hooks at this address that recorded this call's pre and have post dumps
@@ -279,7 +279,7 @@ static void* make_thunk(Hook* h) {
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
-// Up to 4 hooks (different names) can share an address; each keeps its own dumps, counters and filters.
+// Up to 8 hooks (different names) can share an address; each keeps its own dumps, counters and filters.
 int load_spec(const std::string& path) {
     static bool inited = false;
     if (!inited) {
