@@ -68,3 +68,14 @@ board 22:14).
 - Results: nm_prestep 295 written words, nm_step 1683, translation vs original 0 diffs in both. The original
   differs from the game in 1 word of nm_step again (0x7d5c494: replay 0, game 0x6f00), with post.bin taken at the
   return: another thread writes it while the step is held.
+- nm_drop: nm_incoming 0x2112cc0 runs once, inside the activation (frame 372), not every frame; nm_post runs on
+  frames 372-384. The incoming entry is gone; the activation 0x2114060 (rcx, rdx, r8, r9 to the base activation
+  0xffdd20; returns its result) is the fifth entry. Its tree reaches 15 imports: the two locks are no-ops, the
+  rest trap (worker thread start 0x138500, timeGetTime 0x12c880, critical-section init, the name compares) until a
+  trace shows the held path uses one. euphoria.spec's nm_activate has no `post regs` (it hid the held call).
+- Session run 6 (gta5, 23:55): nm_prestep 325 pages (303 words, 0 diffs), nm_step 496 pages (new site 0x2128940),
+  nm_post 197 pages. nm_post's name is in GTA's .rdata (image at 0x6ffff6ca0000 that boot): tse_nm_replay passed it
+  unmapped, so the capture's original read a zero page, hashed zeros and took the no-handler path. The replay now
+  maps every register argument through held::mapped; nm_post needs a recapture.
+- The session now holds nm_activate with the teleport as the capture's trigger, then pre-step, step (frame 10) and
+  post (frame 11).

@@ -23,8 +23,9 @@ void nmPost(uint64_t inst, uint64_t name, uint64_t params) {
     f2116fd0::liftedNmPost(reinterpret_cast<const void*>(inst), reinterpret_cast<const void*>(name),
                            reinterpret_cast<const void*>(params));
 }
-void nmIncoming(uint64_t inst, uint64_t skeleton) {
-    f2116fd0::liftedNmIncoming(reinterpret_cast<const void*>(inst), reinterpret_cast<const void*>(skeleton));
+uint64_t nmActivate(uint64_t inst, uint64_t a, uint64_t b, uint64_t c) {
+    return f2116fd0::liftedNmActivate(reinterpret_cast<const void*>(inst), reinterpret_cast<const void*>(a),
+                                      reinterpret_cast<const void*>(b), reinterpret_cast<const void*>(c));
 }
 
 }  // namespace tse::euphoria

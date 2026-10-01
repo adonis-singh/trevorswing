@@ -9,7 +9,6 @@ hook nm_activate 2114060
   pre regs
   pre inst rcx 0x100
   pre stack rsp 0x800
-  post regs
   max_calls_per_frame 4
 # 0x2112cc0(inst, skeleton): the animated pose into the character's incoming transforms (from CPed ProcessPhysics).
 hook nm_incoming 2112cc0
