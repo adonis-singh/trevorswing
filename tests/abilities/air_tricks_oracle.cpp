@@ -4,7 +4,10 @@
 // A 0x12df410, trick direction 0x12c3750, clips 0x12c3350 and the layer rate 0x28ce590 are recorders) from
 // Spider-Man2.exe (mapped at 0x140000000) against JumpTrickSlot and TrickPoseRate on random cases. Compared: the slot's
 // result and its TM call (descriptor bytes except the uninitialised +0x3f, f9c, force, fa0), and the batch's calls in
-// order with their processor, dt, graph and rate arguments.
+// order with their processor, dt, graph and rate arguments. Also the trick clips' anim event handlers 0x12c3060
+// (AirTrickTransitionOnEvent), 0x12c3020 (Off) and 0x12c2ff0 (SetToFallDriver) against TrickTransitionOn/Off and
+// TrickSetToFall with TrickPhaseAge: the event entity test 0x32582c0 answers from the case, the StateValue age
+// 0x3676890 runs on the clock globals 0xc10e6e0 / 0xc10e6f8; the whole processor is compared.
 // Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -208,6 +211,11 @@ MSABI void o_dir(void* p, float dt) { g_batch.push_back({1, (uint64_t)p, __built
 MSABI void o_clips(void* p) { g_batch.push_back({2, (uint64_t)p, 0, 0}); }
 MSABI void o_rate(void* g, float r, uint32_t r8) { g_batch.push_back({3, (uint64_t)g, __builtin_bit_cast(uint32_t, r), r8}); }
 
+// ---- anim events
+
+bool g_suppressed;
+MSABI uint8_t o_supp(void*) { return g_suppressed; }
+
 void install() {
   patch_call(0x12ea7b3, (void*)&o_proc);
   patch_call(0x12ea7d6, (void*)&o_time);
@@ -215,6 +223,8 @@ void install() {
   patch_call(0x12c28e6, (void*)&o_dir);
   patch_call(0x12c28f2, (void*)&o_clips);
   patch_call(0x12c293a, (void*)&o_rate);
+  patch_call(0x12c3073, (void*)&o_supp);
+  patch_call(0x12c302c, (void*)&o_supp);
   g_procVt[0xe0 / 8] = (void*)&o_vf28;
   void* vt = g_procVt;
   std::memcpy(g_proc, &vt, 8);
@@ -241,9 +251,12 @@ int main(int argc, char** argv) {
   using BatchFn = MSABI void (*)(void** list, int32_t n, float dt);
   const auto slotFn = (SlotFn)RVA(0x12ea7a0);
   const auto batchFn = (BatchFn)RVA(0x12c2840);
+  using EventFn = MSABI void (*)(void* proc, void* ev);
+  const EventFn eventFns[3] = {(EventFn)RVA(0x12c3060), (EventFn)RVA(0x12c3020), (EventFn)RVA(0x12c2ff0)};
 
   Rng rng(seed);
-  uint64_t slotFail = 0, slotTaken = 0, slotCalled = 0, batchFail = 0, rates = 0, checks = 0;
+  uint64_t slotFail = 0, slotTaken = 0, slotCalled = 0, batchFail = 0, rates = 0, checks = 0, eventFail = 0,
+           eventChanged = 0;
   static uint8_t procs[3][0x500] __attribute__((aligned(16)));
   static uint8_t caches[3][0x100] __attribute__((aligned(16)));
   static uint8_t graph[16];
@@ -300,8 +313,7 @@ int main(int argc, char** argv) {
     g_batch.clear();
     batchFn(list, np, dt);
     checks += port.size() + 1;
-    if (g_batch != port && batchFail++ < 8)
-    {
+    if (g_batch != port && batchFail++ < 8) {
       std::printf("batch case %ld: %d processors, orig %zu calls, port %zu calls\n", i, np, g_batch.size(),
                   port.size());
       for (size_t k = 0; k < g_batch.size() && k < port.size(); k++)
@@ -309,11 +321,49 @@ int main(int argc, char** argv) {
           std::printf("  call %zu kind %d: orig %08x port %08x (dt %08x)\n", k, port[k].kind, g_batch[k].f, port[k].f,
                       __builtin_bit_cast(uint32_t, dt));
     }
+
+    const int kind = int(rng.next() % 3);
+    alignas(16) uint8_t orig[0x4e8], ev[0x150];
+    for (auto& b : orig) b = uint8_t(rng.next());
+    for (auto& b : ev) b = uint8_t(rng.next());
+    static const uint8_t kFlags[] = {0, 1, 4, 5, 0x11, 0x84, 0xf5};
+    orig[0x49e] = kFlags[rng.next() % sizeof kFlags];
+    double now = rng.chance(10) ? (double)rng.near(100.0f, 50.0f) : 100.0 + rng.uni(-5.0f, 5.0f);
+    double now6f8 = rng.chance(10) ? (double)rng.near(100.0f, 50.0f) : 100.0 + rng.uni(-5.0f, 5.0f);
+    float setAt;
+    if (rng.chance(25)) {  // age exactly at the 0.1 gate: set at 0, clock = the age
+      const uint32_t g = 0x3dcccccd + uint32_t(rng.next() % 3) - 1;
+      now = now6f8 = (double)__builtin_bit_cast(float, g);
+      setAt = 0.0f;
+    } else {
+      const float c = (float)(orig[0x49e] & 4 ? now6f8 : now);
+      setAt = rng.chance(70) ? c - rng.near(0.1f, 0.2f) : rng.near(c, 1.0f);
+    }
+    const float clock = (float)(orig[0x49e] & 4 ? now6f8 : now);
+    std::memcpy(orig + 0x4a0, &setAt, 4);
+    std::memcpy((void*)RVA(0xc10e6e0), &now, 8);
+    std::memcpy((void*)RVA(0xc10e6f8), &now6f8, 8);
+    g_suppressed = rng.chance(20);
+    AirTrickProcessor pe;
+    std::memcpy(&pe, orig, sizeof pe);
+    const TrickEvent e{g_suppressed, *(const uint32_t*)(ev + 0x144), ev[0x148]};
+    const float age = TrickPhaseAge(pe, clock);
+    if (kind == 0) TrickTransitionOn(pe, e, age);
+    if (kind == 1) TrickTransitionOff(pe, e, age);
+    if (kind == 2) TrickSetToFall(pe, e);
+    const bool changed = std::memcmp(&pe, orig, sizeof orig) != 0;
+    eventFns[kind](orig, ev);
+    checks++;
+    eventChanged += changed;
+    if (std::memcmp(&pe, orig, sizeof orig) && eventFail++ < 8)
+      std::printf("event case %ld: handler %d, flags %02x, age %g, suppressed %d: processors differ\n", i, kind,
+                  orig[0x49e], age, g_suppressed);
   }
-  std::printf("air_tricks_oracle: %ld cases (slot: %llu TM calls, %llu taken; batch: %llu rate calls), %llu checks, "
-              "%llu slot / %llu batch mismatches -> %s\n",
+  const bool fail = slotFail || batchFail || eventFail;
+  std::printf("air_tricks_oracle: %ld cases (slot: %llu TM calls, %llu taken; batch: %llu rate calls; events: %llu "
+              "changed the processor), %llu checks, %llu slot / %llu batch / %llu event mismatches -> %s\n",
               n, (unsigned long long)slotCalled, (unsigned long long)slotTaken, (unsigned long long)rates,
-              (unsigned long long)checks, (unsigned long long)slotFail, (unsigned long long)batchFail,
-              slotFail || batchFail ? "FAIL" : "PASS");
-  return slotFail || batchFail ? 1 : 0;
+              (unsigned long long)eventChanged, (unsigned long long)checks, (unsigned long long)slotFail,
+              (unsigned long long)batchFail, (unsigned long long)eventFail, fail ? "FAIL" : "PASS");
+  return fail ? 1 : 0;
 }

@@ -271,6 +271,24 @@ void TrickClips(AirTrickProcessor& p, const HeroTrickConfig& cfg, TrickClipEnv& 
 // 0x12c30d0 (processor, trick): starts chain trick `trick` (4..7).
 void ChainTrick(AirTrickProcessor& p, int32_t trick, const HeroTrickConfig& cfg, TrickClipEnv& env);
 
+// The anim events of the trick clips, handlers the processor's Activate 0x12c23f0 subscribes (0x29b9ef0).
+struct TrickEvent {
+  bool suppressed;   // 0x32582c0(ev): the event's entity (+0x38 set, handle +0x3c) is missing or disabled
+  uint32_t fallAnim; // +0x144
+  uint8_t flag;      // +0x148 bit 0: processor +0x475 bit 5
+};
+// StateValue age 0x3676890: max(clock - set time, 0), clock = the StateValue's time source (TrickClipEnv
+// StateClockNow).
+float TrickPhaseAge(const AirTrickProcessor& p, float clockNow);
+// 0x12c3060 AirTrickTransitionOnEvent: unless suppressed, with the phase older than 0.1 s: +0x4d8 = fallAnim,
+// +0x4e0 = 1 (chainable), +0x475 bit 5 = flag.
+void TrickTransitionOn(AirTrickProcessor& p, const TrickEvent& e, float phaseAge);
+// 0x12c3020 AirTrickTransitionOffEvent: unless suppressed, with the phase older than 0.1 s: +0x4e0 = 0.
+void TrickTransitionOff(AirTrickProcessor& p, const TrickEvent& e, float phaseAge);
+// 0x12c2ff0 AirTrickSetToFallDriverEvent (non-null event): +0x4d8 = fallAnim, +0x475 bit 5 = flag.
+void TrickSetToFall(AirTrickProcessor& p, const TrickEvent& e);
+// AirTrickRevolutionEvent 0x12c2fa0 only grants a reward (0x1163fd0 on the +0x498 component).
+
 // The AirTrick2 batch 0x12c2840 per processor: dt = frame dt * +0x18, HeroStateJump batch A 0x12df410, TrickDirection,
 // TrickClips, then in phases 2 and 4 with the graph the layer rate 0x28ce590(graph, rate, 0) of this function:
 // 1 + 0.2 * clamp((dirTime - 1) * 0.4, 0, 1). False in the other phases.

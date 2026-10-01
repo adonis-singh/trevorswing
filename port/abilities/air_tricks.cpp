@@ -394,4 +394,27 @@ bool TrickPoseRate(const AirTrickProcessor& p, float* rate) {
   return true;
 }
 
+float TrickPhaseAge(const AirTrickProcessor& p, float clockNow) { return fmax_sse(clockNow - p.phase.time, 0.0f); }
+
+namespace {
+void SetFallAnim(AirTrickProcessor& p, const TrickEvent& e) {
+  p.fallAnim = e.fallAnim;
+  uint8_t& f475 = reinterpret_cast<uint8_t*>(&p)[0x475];
+  f475 = (uint8_t)(((uint8_t)(e.flag << 5) ^ f475) & 0x20) ^ f475;
+}
+}  // namespace
+
+void TrickTransitionOn(AirTrickProcessor& p, const TrickEvent& e, float phaseAge) {
+  if (e.suppressed || !(phaseAge > F(0x3dcccccd))) return;
+  p.chainable = 1;
+  SetFallAnim(p, e);
+}
+
+void TrickTransitionOff(AirTrickProcessor& p, const TrickEvent& e, float phaseAge) {
+  if (e.suppressed || !(phaseAge > F(0x3dcccccd))) return;
+  p.chainable = 0;
+}
+
+void TrickSetToFall(AirTrickProcessor& p, const TrickEvent& e) { SetFallAnim(p, e); }
+
 }  // namespace msm2::abilities
