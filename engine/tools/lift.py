@@ -16,8 +16,8 @@ statement, or with --follow the lifted callee on the shared register file; calls
 statement or, as @RVA,RVA,..., to whichever of those lifted functions its target is at run time (liftCode of the
 loaded code pointer; any other target is fatal). Anything else (unmapped indirect calls, jump tables, unsupported
 instructions) aborts; --check lists every function of the tree that does not translate. --open-sites turns every
-unmapped indirect call into liftBadTarget, which names its run-time target and aborts: a replay then lists the
-targets to lift one at a time.
+unmapped indirect call, and every indirect jump that is not a jump table (a virtual tail call), into liftBadTarget,
+which names its run-time target and aborts: a replay then lists the targets to lift one at a time.
 
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
@@ -130,8 +130,8 @@ def jump_table(im, seen, jmp):
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     mm = mov.operands[1].mem
     # between ja (which consumed the flags) and movsxd: the table base's lea, register moves, loads and leas into
-    # registers other than the base and index (0xf7add2, 0x10541c2), register adds that leave the index alone and xmm
-    # loads; without a lea there, the base is the function's one lea of it
+    # registers other than the base and index (0xf7add2, 0x10541c2, movzx 0x1c57bde), register adds that leave the index
+    # alone and xmm loads; without a lea there, the base is the function's one lea of it
     lea = None
     ja = before(mov)
     while ja.mnemonic != "ja":
@@ -139,7 +139,7 @@ def jump_table(im, seen, jmp):
         if ja.mnemonic == "lea" and ops[0].reg == mm.base and lea is None:
             lea = ja
         elif not ((ja.mnemonic == "mov" and all(o.type == x86.X86_OP_REG for o in ops))
-                  or (ja.mnemonic in ("mov", "lea") and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_MEM
+                  or (ja.mnemonic in ("mov", "movzx", "lea") and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_MEM
                       and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
                                                                    GPR[ja.reg_name(mm.index)][0]))
                   or (ja.mnemonic == "add" and all(o.type == x86.X86_OP_REG for o in ops) and ops[0].reg != mm.index)
@@ -170,7 +170,7 @@ def jump_table(im, seen, jmp):
     return mov.address - BASE, mm.index, cases, [add] + between + [jmp], between
 
 
-def function_insns(im, md, rva, sites=(), executed=None, cuts=()):
+def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=False):
     """The function's instructions in address order: everything reachable from rva through jumps, so chunks that
     the obfuscation scattered and chained with jmp belong to the function. Returns (insns, pseudo, tails):
     pseudo maps the first instruction of a disguised transfer to ("ret",) for the fake return
@@ -229,8 +229,17 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=()):
                     break
                 if op.type != x86.X86_OP_IMM and executed is not None and a not in executed:
                     break  # emitted as liftUnreached
+                if i.mnemonic == "jmp" and op.type == x86.X86_OP_MEM and open_sites:
+                    tails.add(a)
+                    break
                 if op.type == x86.X86_OP_REG and i.mnemonic == "jmp":
-                    jt = jump_table(im, seen, i)
+                    try:
+                        jt = jump_table(im, seen, i)
+                    except SystemExit:
+                        if not open_sites:
+                            raise
+                        tails.add(a)  # an indirect tail call: liftBadTarget
+                        break
                     pseudo[jt[0]] = ("switch",) + jt[1:]
                     for k in jt[3]:
                         seen[k.address - BASE] = k
@@ -261,7 +270,7 @@ class Lifter:
         self.prog, self.im, self.md = prog, prog.im, prog.md
         self.entry = rva
         self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva, prog.sites,
-                                                                        prog.executed, prog.calls)
+                                                                        prog.executed, prog.calls, prog.open_sites)
         self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
         self.probe = rva in prog.probes
@@ -334,6 +343,10 @@ class Lifter:
 
     def xsrc32(self, i, op):
         return self.xreg(op) if op.type == x86.X86_OP_REG else f"simd::load_ss(reinterpret_cast<const float*>(P({self.addr(i, op)})))"
+
+    def xsrc64(self, i, op):
+        return (self.xreg(op) if op.type == x86.X86_OP_REG else
+                f"simd::castpd_ps(simd::load_sd(reinterpret_cast<const double*>(P({self.addr(i, op)}, 8))))")
 
     def flags_logic(self, res, bits):
         r = f"(({res}) & {MASK[bits]})"
@@ -558,7 +571,7 @@ class Lifter:
                 "pminuw": "simd::min_epu16", "pmaxuw": "simd::max_epu16", "pcmpeqq": "simd::cmpeq_epi64",
                 "packssdw": "simd::packs_epi32", "packsswb": "simd::packs_epi16", "packuswb": "simd::packus_epi16",
                 "packusdw": "simd::packus_epi32", "pcmpeqb": "simd::cmpeq_epi8", "pcmpgtb": "simd::cmpgt_epi8",
-                "pshufb": "simd::shuffle_epi8"}
+                "pshufb": "simd::shuffle_epi8", "pmaddwd": "simd::madd_epi16"}
         if m in pint:
             d, s_ = ops
             fn = pint[m]
@@ -737,6 +750,48 @@ class Lifter:
         if m == "cvtss2sd":
             d, s = ops
             E(f"{self.xreg(d)} = simd::castpd_ps(simd::cvtss_sd(simd::castps_pd({self.xreg(d)}), {self.xsrc32(i, s)}));")
+            return
+        pd = {"addsd": "simd::add_sd", "subsd": "simd::sub_sd", "mulsd": "simd::mul_sd", "divsd": "simd::div_sd",
+              "addpd": "simd::add_pd", "mulpd": "simd::mul_pd", "unpcklpd": "simd::unpacklo_pd"}
+        if m in pd:
+            d, s = ops
+            src = self.xsrc64(i, s) if m.endswith("sd") else self.xsrc128(i, s)
+            E(f"{self.xreg(d)} = simd::castpd_ps({pd[m]}(simd::castps_pd({self.xreg(d)}), simd::castps_pd({src})));")
+            return
+        if m == "shufpd":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = simd::castpd_ps(simd::shuffle_pd<{k.imm & 3}>(simd::castps_pd({self.xreg(d)}), "
+              f"simd::castps_pd({self.xsrc128(i, s)})));")
+            return
+        if m == "cvtsd2ss":
+            d, s = ops
+            E(f"{self.xreg(d)} = simd::cvtsd_ss({self.xreg(d)}, simd::castps_pd({self.xsrc64(i, s)}));")
+            return
+        if m in ("cvtps2pd", "cvtdq2pd"):
+            d, s = ops
+            v = self.xsrc64(i, s)
+            v = f"simd::cvtps_pd({v})" if m == "cvtps2pd" else f"simd::cvtepi32_pd(simd::castps_si128({v}))"
+            E(f"{self.xreg(d)} = simd::castpd_ps({v});")
+            return
+        if m == "cvtsi2sd":
+            d, s = ops
+            bits = s.size * 8
+            v = f"static_cast<{STYPE[bits]}>({self.iread(i, s)})"
+            fn = "simd::cvtsi64_sd" if bits == 64 else "simd::cvtsi32_sd"
+            E(f"{self.xreg(d)} = simd::castpd_ps({fn}(simd::castps_pd({self.xreg(d)}), {v}));")
+            return
+        if m == "bsr":
+            # zero source: ZF set, destination unchanged
+            d, s = ops
+            E(f"{{ uint64_t v = {self.iread(i, s)}; zf = v == 0;")
+            E("  if (v) " + self.iwrite(i, d, "static_cast<uint64_t>(63 - __builtin_clzll(v))"))
+            E("}")
+            return
+        if m == "bswap":
+            (d,) = ops
+            t = "uint64_t" if d.size == 8 else "uint32_t"
+            fn = "__builtin_bswap64" if d.size == 8 else "__builtin_bswap32"
+            E(self.iwrite(i, d, f"static_cast<uint64_t>({fn}(static_cast<{t}>({self.iread(i, d)})))"))
             return
         if m in ("cvttss2si", "cvtss2si"):
             d, s = ops
@@ -957,8 +1012,13 @@ class Lifter:
                 else:
                     E(st + " goto Lret;")
                 return
-            if rva in self.tails and ops[0].type == x86.X86_OP_MEM:
+            if rva in self.tails and ops[0].type == x86.X86_OP_MEM and ops[0].mem.base == x86.X86_REG_RIP:
                 E(self.icall(i.address + i.size + ops[0].mem.disp - BASE, rva) + " goto Lret;")
+                return
+            if rva in self.tails and ops[0].type != x86.X86_OP_IMM:
+                target = (f"rd<uint64_t>({self.addr(i, ops[0])})" if ops[0].type == x86.X86_OP_MEM
+                          else self.iread(i, ops[0]))
+                E(f"liftBadTarget({rva:#x}, liftCode({target}));")
                 return
             if rva in self.tails:
                 E(self.callee(ops[0].imm - BASE, rva, tail=True))

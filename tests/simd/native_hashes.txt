@@ -1,7 +1,9 @@
 6df6ce66a8c9ba25 add_epi16
 aa282364fcdd9ca5 add_epi32
 3b10f4ba0f2d4c6d add_epi64
+abea9f626973301c add_pd
 2e372c95bb3336bb add_ps
+f3f21c9386adc80e add_sd
 ec036c1d2d83b502 add_sd(double)
 54d577a3cc01fc91 add_ss
 572111a619293cfd add_ss(float)
@@ -348,18 +350,23 @@ a94e671edcffb855 cmpunord_ps
 22171fdccae19b61 comi_ss
 e78335b4bc792cd5 cvtepi16_epi32
 3bbb6f23adc9d345 cvtepi32_epi64
+2d7578e0d157bff5 cvtepi32_pd
 d3dc07ce87e3a6e5 cvtepi32_ps
 8a735dbc7a3b3c2d cvtepi32_ps (all inputs)
 d9feb15b96aa4a65 cvtepi8_epi32
 e5e80c74def314c5 cvtepu16_epi32
 a0b92e1e167d7be5 cvtepu8_epi32
 237879fe6c811101 cvtpd_ps
+bf6dcc6e8364f1fd cvtps_pd
 f63487edfaf0c725 cvtsd_f64
+ffc957c3696b0925 cvtsd_ss
 fbbba02114a8659 cvtsd_ss(double)
 42e10431584c4df5 cvtsi128_si32
 f63487edfaf0c725 cvtsi128_si64
+96e2a4172c2bf8f5 cvtsi32_sd
 c98f0d3968d9ed75 cvtsi32_si128
 382c12d05718bcd5 cvtsi32_ss
+eda3d8c6aa3bb675 cvtsi64_sd
 764c62326f8d7325 cvtsi64_si128
 2998b764fe91c08d cvtsi64_ss
 42e10431584c4df5 cvtss_f32
@@ -374,6 +381,7 @@ c8b2f84c185b895 cvtss_si64
 71e0860100c978bd cvttss_si32
 4b0ff22b64f24a15 cvttss_si64
 78358abc4d935e5a div_ps
+29f62cc42bf37bd3 div_sd
 35c1c896cf26ea7f div_sd(double)
 991d282374bb22e9 div_ss
 21671f485c5c5bd5 div_ss(float)
@@ -702,6 +710,7 @@ d1b4669ba2c248b5 loaddup_pd
 764c62326f8d7325 loadl_epi64
 5f5205efd02d63a5 loadl_pi
 2b7e4b8b6a49ff75 loadu_ps
+d3be2205f40cc105 madd_epi16
 15ca401ff717e15 max_epi16
 34a01cf9667b35d max_epi32
 bb09b40478efa48d max_epu16
@@ -726,7 +735,9 @@ e0480de88590ce55 movehdup_ps
 b997c6f600647125 movemask_pd
 361cd3ac6ea6caa5 movemask_ps
 45c418a1cdff6ee5 mul_epu32
+dbd25d4adc547a51 mul_pd
 6262a0990aedd1b mul_ps
+77cd5cbd2e138dc9 mul_sd
 d189a15e37a108e5 mul_sd(double)
 5c028f61482311bc mul_ss
 7f2b7c4b63c7c02c mul_ss(float)
@@ -1062,6 +1073,10 @@ ac639ce0d0d94c35 shuffle_epi32<92>
 e2f81484fb2d835d shuffle_epi32<99>
 f236d916d7fa8ba5 shuffle_epi32<9>
 40fd1dac05d2a97d shuffle_epi8
+77560423ede07555 shuffle_pd<0>
+27ff4d77729e8735 shuffle_pd<1>
+9b0a78481d3ba4c5 shuffle_pd<2>
+15d902f16c85ba6d shuffle_pd<3>
 38180ebebfccba85 shuffle_ps<0>
 3c7ab96c95251fad shuffle_ps<100>
 b3372363a2474ded shuffle_ps<101>
@@ -2309,6 +2324,7 @@ efddf1f7e60d099d store_ss
 d485db89ff4f0655 sub_epi64
 dcbc12ae1cf69df sub_pd
 9751e76f0f53a075 sub_ps
+755e7a3913b6d334 sub_sd
 c6ae593616ba239c sub_sd(double)
 13407dcf3133497d sub_ss
 e456344b7e884411 sub_ss(float)
@@ -2320,5 +2336,6 @@ da219d91a920c0a5 testz_si128
 43b03edd0ab536ad unpackhi_ps
 263d8f6bd4aab54d unpacklo_epi32
 2f4c7b9e949fe8d unpacklo_epi64
+2f4c7b9e949fe8d unpacklo_pd
 263d8f6bd4aab54d unpacklo_ps
 17f21aacac58856d xor_ps

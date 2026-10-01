@@ -313,6 +313,12 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(F, rsqrt_ss, F);
   OP(D, sqrt_sd, D, D);
   OP(D, sub_pd, D, D);
+  OP(D, add_pd, D, D);
+  OP(D, mul_pd, D, D);
+  OP(D, add_sd, D, D);
+  OP(D, sub_sd, D, D);
+  OP(D, mul_sd, D, D);
+  OP(D, div_sd, D, D);
   OPI(0, 15, F, round_ps, F);
   OPI(0, 15, F, round_ss, F, F);
   OPI(0, 15, D, round_sd, D, D);
@@ -338,6 +344,11 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(F, cvtsi64_ss, F, int64_t);
   OP(D, cvtss_sd, D, F);
   OP(F, cvtpd_ps, D);
+  OP(D, cvtsi32_sd, D, int);
+  OP(D, cvtsi64_sd, D, int64_t);
+  OP(F, cvtsd_ss, F, D);
+  OP(D, cvtps_pd, F);
+  OP(D, cvtepi32_pd, I);
   OP(int, cvttss_si32, F);
   OP(int64_t, cvttss_si64, F);
   OP(int, cvtss_si32, F);
@@ -363,6 +374,8 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(F, unpacklo_ps, F, F);
   OP(F, unpackhi_ps, F, F);
   OP(D, unpackhi_pd, D, D);
+  OP(D, unpacklo_pd, D, D);
+  OPI(0, 3, D, shuffle_pd, D, D);
   OP(I, unpacklo_epi32, I, I);
   OP(I, unpackhi_epi32, I, I);
   OP(I, unpacklo_epi64, I, I);
@@ -430,6 +443,7 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(I, cvtepi32_epi64, I);
   OP(I, cvtepu8_epi32, I);
   OP(I, cvtepu16_epi32, I);
+  OP(I, madd_epi16, I, I);
   OP(tse::simd::Flags, comi_ss, F, F);
   OP(tse::simd::Flags, comi_sd, D, D);
 
