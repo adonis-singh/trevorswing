@@ -76,3 +76,11 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   captures without an after-hook. Untried in GTA. The first rag_step capture died after 20 page rounds when
   gamescope-wl segfaulted (three gamescopes within 41 s, kernel log 22:45:59); the rag_probe recording and the
   heightmap peek finished before that.
+- 23:15 Second ragdoll session (gta5b, 23:04): hold_return works in GTA. rag_switch was held inside
+  SET_PED_TO_RAGDOLL (trigger thread, the plugin replied after the release), 9 rounds, 1024 pages, but the original
+  stops at 0x1878 (the allocator: TLS +0x5c0, vf +0x40) because the replay's TLS block is the dump harness's. The
+  rag_step hold died after 26 rounds (about 2,000 pages, about 2 min held) when gamescope-wl segfaulted again
+  (kernel log 23:08:38). Fixes (115492fb): held_step.h points the TLS slots at the held thread's live TLS block
+  (hook dump tls_block), and its pages are fetched like the heap's; the DLL's peek_pages reads a round's pages plus
+  two pointer levels in one command (12 ms per page per command before). The wanted session at 23:12 failed at boot:
+  the worktree's plugin, from before 0f6ea8ee, rejects the TSAIR010 tuning; rebased.
