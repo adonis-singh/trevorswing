@@ -86,6 +86,9 @@ void Reset(Instance& s, uint32_t random);
 // the first viewport of the old mask that has run; clears the clocks; takes the parameters (null: scale 1,
 // radii -1, no source). Nothing when mask is 0.
 void Init(Instance& s, uint32_t mask, const Data& d, const Params* p, bool restart);
+// 0x2989a40 (HeroCameraManager release 0x1062330): fades the shake out over fadeout from now: every clock
+// = FadeIn + 1.0001, FadeinDuration = FadeIn, Duration = 1. 0x298a130 is the same keeping FadeoutDuration.
+void Stop(Instance& s, float fadeout);
 // 0x298a170: true when the shake is over. Otherwise advances the viewport's clock and time once per frame.
 bool Tick(Instance& s, int viewport, float dt, int32_t frame);
 // 0x2989700 for viewport < 4: shakes the camera transform m when in range (source: the source entity's

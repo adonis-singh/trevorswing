@@ -89,6 +89,14 @@ void Init(Instance& s, uint32_t mask, const Data& d, const Params* p, bool resta
   if (p->Flag) s.Flags |= 1;
 }
 
+void Stop(Instance& s, float fadeout) {
+  const float clock = float(sf(s.FadeIn) + sf(1.0001f));
+  for (float& c : s.Clock) c = clock;
+  s.Config.FadeinDuration = s.FadeIn;
+  s.Config.FadeoutDuration = fadeout;
+  s.Config.Duration = 1.0f;
+}
+
 bool Tick(Instance& s, int viewport, float dt, int32_t frame) {
   const Data& c = s.Config;
   const sf duration = c.Duration;

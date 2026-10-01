@@ -1,7 +1,7 @@
 // Oracle test of port/camerashake: runs the original camera shake reset 0x2989e90 (with the config constructor
-// 0x3050360), init 0x2989f80 (with the config copy 0x304fdc0), tick 0x298a170, envelope 0x2989700 (with EngineCos
-// 0x3126af0 and apply) and apply 0x2989090 (with MatrixToQuat 0x3123850, QuatFromAxisAngle 0x31235c0,
-// QuatToMatrix4 0x311e5a0 and ucrtbase sinf) from Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to
+// 0x3050360), init 0x2989f80 (with the config copy 0x304fdc0), stop 0x2989a40 / 0x298a130, tick 0x298a170, envelope
+// 0x2989700 (with EngineCos 0x3126af0 and apply) and apply 0x2989090 (with MatrixToQuat 0x3123850,
+// QuatFromAxisAngle 0x31235c0, QuatToMatrix4 0x311e5a0 and ucrtbase sinf) from Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to
 // Wine's ucrtbase.dll), and the port on the same random instances. Patched: Xorshift128, the name copy 0x30822a0,
 // the source entity lookup 0x28a8970 and the viewport camera 0x2985240. Compared: the instance's values (config
 // fields, +0x250..+0x2b0), the camera transform and tick's result. Needs the game files.
@@ -251,6 +251,8 @@ int main(int argc, char** argv) {
   g_entitySlot = g_entity;
   auto reset = (MSABI void (*)(void*))RVA(0x2989e90);
   auto init = (MSABI void (*)(void*, uint32_t, const void*, const void*, uint8_t))RVA(0x2989f80);
+  auto stop = (MSABI void (*)(void*, float))RVA(0x2989a40);
+  auto stopKeep = (MSABI void (*)(void*))RVA(0x298a130);
   auto tick = (MSABI uint64_t (*)(void*, int, float))RVA(0x298a170);
   auto envelope = (MSABI void (*)(void*, uint32_t, void*, float))RVA(0x2989700);
   auto apply = (MSABI void (*)(void*, void*, int, float))RVA(0x2989090);
@@ -308,6 +310,27 @@ int main(int argc, char** argv) {
                 "mismatches -> %s\n",
                 (unsigned long long)N, (unsigned long long)nRestart, (unsigned long long)nParams,
                 (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+
+  {
+    Rng r(6);
+    uint64_t bad = 0;
+    for (uint64_t i = 0; i < N / 10; i++) {
+      Instance s;
+      randomInstance(r, s);
+      const float fadeout = r.pos(1.0f);
+      alignas(16) Instance o = s, k = s;
+      stop(&o, fadeout);
+      stopKeep(&k);
+      Instance sk = s;
+      Stop(s, fadeout);
+      Stop(sk, sk.Config.FadeoutDuration);
+      const Values got = values(&s), want = values(&o), gotKeep = values(&sk), wantKeep = values(&k);
+      fails += report_first(bad, "0x2989a40 Stop", i, &got, &want, sizeof got);
+      fails += report_first(bad, "0x298a130 Stop", i, &gotKeep, &wantKeep, sizeof gotKeep);
+    }
+    std::printf("shake_oracle stop 0x2989a40 / 0x298a130: %llu cases, %llu mismatches -> %s\n",
+                (unsigned long long)(N / 10), (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
 
   {
