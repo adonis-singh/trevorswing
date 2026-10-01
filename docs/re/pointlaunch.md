@@ -234,6 +234,15 @@ else 0x13a3e40 (basis from the hero-to-target XZ). `+0x4a0`: `+0x2e8` == 0 ? Fli
 motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
 Other phases: FlightUpdate.
 
+Arrival handlers (vf34 at the end of the flight clip):
+- vf+0x148 0x139d2b0 (planted): Request(`+0x4c4`, -1), phase = `+0x4c4`; `+0x3c4..+0x403` = Mat4_Mul(hero
+  world matrix, `+0x144`); `+0x300..+0x383` = `+0x100..+0x183` (target handle and data snapshot);
+  `+0x439 = 1`; message 0x4e1801ad (0x2a3eea0, list 0xbb51c20) to the target entity id, and with a
+  CustomPointLaunch component (0xb1f88f0, entity via 0xf981d0) 0x2a3f080 to that entity too.
+- vf+0x150 0x139d570 (straight to the launch window): Request(`+0x4d8`, -1), phase = `+0x4d8`, then
+  0x139e4c0: target root checks (0x35357e0, 0x35139d0, 0x3534390), bendable line component notify
+  (0xba40e0), `+0x439 = 0`.
+
 StartFlying 0x13a12f0 (g = anim graph, kind = LedgePath `+0x87` of entity `+0x100`, else 0):
 1. Restart(0) (0x28cb150). kind 8 / 7: 0x28ce990(g, 0x4548da6, 0xc5de725a / 0xa3460509).
 2. `+0x4fd` or `+0x4fe`, with the tracker `[+0xf0]+0x250`: its LedgeRef (`+0x54`, 0x44 bytes) entity's
