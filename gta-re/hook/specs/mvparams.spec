@@ -218,6 +218,9 @@ hook mv_tasknet 1171d60
   # and through 0x162bd40 (outer 0x162bdae, frame 0x88 after the wrapper)
   pre outer rsp+0x40 8
   pre outer2 rsp+0xd0 8
+  # pages reachable from the network player, to find its network definition (the loaded .mrf, magic 'MoVE')
+  graph npg rdx 0x240 2 1000
+  graph_sample 4
   max_calls_per_frame 16
 hook mv_secondarynet 1172cc0
   pre regs
