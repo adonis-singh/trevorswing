@@ -5,14 +5,17 @@
 
 Gamescope publishes its composited output as a PipeWire Video/Source node named `gamescope`, owned by the
 gamescope process. This finds the node of the given gamescope PID, encodes it with NVENC (H.264, 1280x720)
-into a Matroska file and writes one CSV line per captured frame: `video_frame,mono_ns`, the
-CLOCK_MONOTONIC time the frame arrived from PipeWire. Prints `capturing` once the first frame arrived.
+into a Matroska file and writes one CSV line per frame in the file: `video_frame,mono_ns`, the
+CLOCK_MONOTONIC time the frame arrived from PipeWire (the line is written when the encoder emits the frame,
+so frames the source pushes around EOS do not get one). Prints `capturing` once the first frame arrived.
 Runs until SIGINT/SIGTERM, then finishes the file cleanly.
 
 The stream must be negotiated as BGRx: gamescope also offers NV12, which arrives as all-zero (green) frames.
 Measured on vkcube and MSM2: 60 fps, frame interval median 16.66 ms.
 """
+import collections
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -50,19 +53,36 @@ def main():
     pipe = Gst.parse_launch(
         f"pipewiresrc name=src target-object={serial} do-timestamp=true ! video/x-raw,format=BGRx ! "
         f"videoconvert n-threads=4 ! videoscale ! video/x-raw,width={W},height={H},format=NV12 ! "
-        f"nvh264enc bitrate={KBPS} ! h264parse ! matroskamux ! filesink location={out}")
+        f"nvh264enc name=enc bframes=0 bitrate={KBPS} ! h264parse ! matroskamux ! filesink location={out}")
     f = open(csv, "w", buffering=1)  # line-buffered: frame times survive the game dying mid-capture
     f.write("video_frame,mono_ns\n")
     n = [0]
+    arrived = collections.deque()
+    pts_shift = []
     started = threading.Event()
 
-    def probe(pad, info):
-        f.write(f"{n[0]},{time.monotonic_ns()}\n")
-        n[0] += 1
+    def at_source(pad, info):
+        arrived.append((info.get_buffer().pts, time.monotonic_ns()))
         started.set()
         return Gst.PadProbeReturn.OK
 
-    pipe.get_by_name("src").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, probe)
+    def encoded(pad, info):
+        # A frame's line is written when the encoder emits it: frames pushed by the source around EOS that
+        # never reach the file get none. Frames come out in source order (bframes=0) with the encoder's
+        # constant PTS shift. GStreamer swallows exceptions raised in probes, so a mismatch exits the process.
+        pts, mono = arrived.popleft()
+        shift = info.get_buffer().pts - pts
+        if not pts_shift:
+            pts_shift.append(shift)
+        if shift != pts_shift[0]:
+            print(f"encoded frame {n[0]}: PTS shift {shift} != {pts_shift[0]}", file=sys.stderr, flush=True)
+            os._exit(1)
+        f.write(f"{n[0]},{mono}\n")
+        n[0] += 1
+        return Gst.PadProbeReturn.OK
+
+    pipe.get_by_name("src").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, at_source)
+    pipe.get_by_name("enc").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, encoded)
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
