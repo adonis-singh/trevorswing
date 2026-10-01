@@ -48,10 +48,10 @@ struct ReplayEnv final : PredictEnv {
       else if (n == "lp_hitflags") h.flags = (uint32_t)q->post_regs().rax;
       else if (n == "pld_frac") h.t = q->post_regs().xmm_f(0);
       else if (n == "lp_hitnormal") h.normal = st::load<Vec3>(q->post_dump("n"));
+      else if (!q->post_regs().rax) h.key = 0;
       else {
         auto info = q->post_dump("info");
-        h.key = q->post_regs().rax ? (st::load<uint16_t>(info, 8) & 0x7ffu) << 20 | (st::load<uint32_t>(info, 0xc) & 0xfffff)
-                                   : 0;
+        h.key = (st::load<uint16_t>(info, 8) & 0x7ffu) << 20 | (st::load<uint32_t>(info, 0xc) & 0xfffff);
       }
     }
     return &h;
