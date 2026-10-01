@@ -4,16 +4,21 @@
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
 - Test set: `data/recordings/testset` is a symlink to `testset.<MMDD-HHMM>` (1c01a41; 3 newest kept).
-  Now testset.1001-1306 = 21 sessions with the committed specs of 10:51 (95.59 GB), all 21 in
-  tests/testset.txt (c9953ae); testset.1001-0954 is the previous one. Run started 14:01 at 11457fb: 23
-  sessions (+ peter_swing_jump_chain, peter_fall_rt170; dev copies in data/recordings/dev/peter_*), 41 specs.
+  Now testset.1001-1727 = 23 sessions (+ peter_swing_jump_chain, peter_fall_rt170) with the committed specs of
+  11457fb (127.4 GB, 76,303 frames, tests/testset.txt c8aabd3); 1306 and 0954 are the previous ones. Game frame
+  rate in the sets is 34-55 frames/s under the full hook union (swing_jump_chain 17 during a second game's menus).
 - Memory: the recorder mmaps rec.bin and loads only states.HOOKS for checks (7bcd72b). Anything over
   ~2 GB goes through tools/heavy.sh (lead's rule 10:16; the swarm slice has 36 GB incl. the games).
 - Running a test set: `tmux new-session -d -s harness-rec fish -c 'for i in (seq 5); python3 -u
   harness/record_testset.py >> data/scratch/harness/testset.log 2>&1; and break; sleep 60; end'`. A run
   that dies resumes with its own specs (testset.new/spec_blobs.json); a session failing its check is
-  recorded up to 3 times (7905de6). Kill the recorder only while the log's last line is
-  "msm2 lock: waiting/held by".
+  recorded up to 3 times (7905de6), and so is a session whose recording raises, except on a hook FATAL
+  (d758356, msm2.HookFatal). Kill the recorder only while the log's last line is "msm2 lock: waiting/held by".
+- Instances (engine-ambient, 71b2989/7a52558): MSM2_INSTANCE=msm2|msm2b, each with its own tmux session, lock,
+  prefix (~/Games/prefixes/msm2b is a copy), control port and hook log; version.dll is shared (replace it with
+  mv, a running game maps it). The recorder can run on msm2b (MSM2_INSTANCE=msm2b; zip_wall of the 17:27 set was).
+- `msm2.py record` stops its game on failure, SIGTERM and SIGHUP, so a dead recorder's lock goes stale after
+  45 min instead of blocking the queue.
 - Hook DLL (installed in ~/Games/MSM2/version.dll): up to 16 hooks per address (0b36fca); posts of hooks
   sharing an address come in pre order, not nested (README); `callers` uses the real return address
   through tail jumps and post stubs, and maps return addresses inside a trampoline (calls relocated by a
@@ -23,7 +28,7 @@
   `record_testset.py`; video capture + map; `sidebyside.py`; `ctest_table.py`.
 - Ports: StickWorldDirection 0x144e060 (docs/re/stick.md) and pad -> Input_Axis (docs/re/input.md,
   msm2::input: XInputStick, ShapeStick, SourceValue, MoveStick + Track for hosts). Tests input_stick_oracle,
-  input_stick (13:06 set 2,307,749 / 0), input_pad (4,247,630 / 0). Dev sessions: dev/harness-stick1/2,
+  input_stick (17:27 set 2,436,730 / 0), input_pad (4,480,828 / 0). Dev sessions: dev/harness-stick1/2,
   dev/harness-input2.
 - Build: the shared tree may not configure; I build in the git worktree data/wt-harness (detached HEAD + my
   files copied in), build dir data/build-harness-wt (clang).
