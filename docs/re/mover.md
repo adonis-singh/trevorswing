@@ -96,3 +96,20 @@ record gets m +0x11c as point and hit, and the actor's scaled row 1 as normal (f
 proc +0x11c in rec +0x8c; rec +0xa1 = a sweep handle was valid; return vf17 (+0x88)(proc, found).
 vf17 0x3528f10(proc, force): when m +0x24c or force, the point gets m +0x128 added and then the up part of
 m +0x134 (projection on m +0x104).
+
+## Ground state: vf26 0x350ff60 (from apply move)
+
+dt = 0x29ba820(). mode = vf18 (+0x90) 0x350ec00: 0 standing, 1 unstandable contact, 2 airborne. +0x154 &= ~bit 24.
+- Early out (mode 1, +0x716 == 0, +0x154 & 0x40007 == 0x40000, +0x77c & 0xc0 == 0): when the move (target +0x2ac -
+  +0x110) is longer than 1e-4 and its direction has (+0x1cc minus its +0x104 part) . dir < 0.01, the state is rolled
+  back to +0x464 (the snapshot, 0x1e4 bytes into +0x158), +0x1a8 = 0, the target, +0x6a0..+0x6a8 and the ground point
+  +0x1b4 are shifted by +0x128, and +0x6dc = max(+0x6dc, 0) + dt. Return.
+- Messages when the mode changes between 0 and not 0 (0xcba7688f leaving the ground, 0x16df9b41 landing with
+  +0x238). +0x716 = mode.
+- Contact time +0x6dc: mode 0: max(+0x6dc, 0) + dt; else min(+0x6dc, 0) - dt, and with +0x745 at most +0x5e4 - 0.05.
+- Height above ground +0x6e0: with +0x24c, max(0, (target - ground point +0x1b4) . up +0x104); without it and with
+  +0x24d, +0x6e0 = +0xac.
+- +0x154 bit 2: +0x6a0 = target, +0x6b8 = its change since +0x6ac, +0x6ac = target.
+- With +0x24d: mode 1 adds dt to +0x6e4, else +0x6e4 = 0; mode 2 clears +0x70c/+0x714 and, unless +0x77c bit 18 with
+  ground (then +0x6a0 = ground point, return), moves +0x6a0 by the target's change without its +0x60c part and
+  keeps it above the ground plane. Modes 0/1 continue with the +0x60c (reference up) projection (being read).
