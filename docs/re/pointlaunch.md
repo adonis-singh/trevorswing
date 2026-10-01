@@ -234,6 +234,26 @@ else 0x13a3e40 (basis from the hero-to-target XZ). `+0x4a0`: `+0x2e8` == 0 ? Fli
 motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
 Other phases: FlightUpdate.
 
+Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. pedestrians, 0x11dfcb0,
+0x121dcb0, 0x12f8d00). The flight follows the clip's root motion, warped onto the target:
+- Root motion of a clip instance: 0x28cbdd0(comp, inst, out, t0, t1) (leaf, no .pdata): out `+0x10 = 1`,
+  `+4..+0xc`, `+0x14..+0x1c` = 0; t0 = max(t0, 0); e = inst `+0x400` - 1e-4 (0x38d1b717); `|t0 - t1| > 1e-4`:
+  t1 = fmin(e, t1) else t0 = t1 = fmin(e, t0); tail-calls 0x28d79e0(inst, out, t0, t1): 0x2010-byte stack
+  allocator 0x2920c00 (name 'Perf' / 'UserPose' / the instance's clip name), 0x28db610 evaluates the
+  instance between t0 and t1, 0x2936380(out, alloc, 2) extracts the root delta, 0x2920b00 releases.
+- Init 0x32d1340(W, hero, inst, flag r9b, cfg = arg5, ...): no hero: return. W `+0` = hero handle, `+4` =
+  hero component 0xba9e3a0 `+0x1c`, `+8` = inst `+0x42c` (clip). `+0x6c..+0x74 = 0.1`, `+0x78` =
+  0x3db2b8c2 (5 deg). Clip config (cfg, or EntityConfig_Begin(hero, inst, 0, 1e30)): `+0x4c` 0x3425fd39,
+  `+0x50` 0xa2db0e32, `+0x54` 0x7452c742, `+0x58` 0x654cd1bc (windows, -1 = absent; when only one pair is
+  given it is copied to the other); then -1 becomes 0 for `+0x4c`/`+0x54` and inst `+0x400` for
+  `+0x50`/`+0x58`. `+0x7c..+0x98 = -1`, `+0x9c` = flag, `+0x9d = 0`, `+0x9e = 1`, `+0x9f = 0`. Component
+  0x29bd7b0(W+4) present: whole-clip root delta 0x28cbdd0(comp, inst, &d, 0, inst `+0x400`), translation
+  scaled per axis by the hero's `[hero]+0x70` (default 0x837c650), `+0x5c..+0x64` = it, `+0x68` =
+  0x3127b50(RotateVector(d.q, (0,0,1)), (0,0,1)) (turn angle); else `+0x5c..+0x6b = 0`.
+- Update 0x32d21a0(W, out pos, out ?, in, ..., t, s): 0x32d16f0 (sample, 0x274-byte state) false: out =
+  in. Else 0x32d22b0 (translation warp, scale s * state `+0x270`) and 0x32d1e80 (rotation warp).
+  Not decoded yet: 0x32d16f0 (320 lines), 0x32d22b0 (419), 0x32d1e80 (135), 0x32d0f90, 0x32d1120.
+
 vf33 0x139c5c0 (play rate, SetRate 0x28ce590(g, rate, 0) at the end; default rate 1):
 - inst = layer 0 instance (Handle_Get(g+0x70), EntityRegistry_Lookup); dur = LayerDuration(g, 0);
   t = inst ? dur * inst `+0x3f0` : 0; rem = fmax(dur - t, 0); tt = vf+0xa0() (time to target).
