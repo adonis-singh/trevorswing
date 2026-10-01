@@ -329,3 +329,17 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   The three air state tests had aborted on the 19:57 set at AirTrick2/MeleeAir drivers; they now count
   unported JumpLocal children and pass: state_air_motion 2,638,118, state_air_exit 1,885,846,
   state_fall_update 825,779 checks, 23 sessions, 0 mismatches.
+
+## 2026-10-02 00:00 (lead) Side-by-side: early zip fixed, GTA velocity gap located
+
+- Every seeded side-by-side (peter_fall_rt140, corners_turns, high_swings) zipped 6-11 frames after takeoff
+  with no button held. The MSM2 recording shows TransitionGroundJump 0x110f620 consuming kJump at the
+  takeoff frame, after which JumpLocal_vf36's web-zip press test (0.35 s window) is false; the seeded host
+  jump never consumed it. Fix e8761b82 (lead). Rerun sbs-20261001-235632: no early zip in any config;
+  rt140 now enters the swing at 142 (MSM2 141).
+- Next split (rt140 frame 214, Trevor reaches a wall): GTA does not carry out the host's velocity. With
+  IS_ENTITY_IN_AIR 1 the command is ignored (swing 168-276: commanded 2.8 -> 35 m/s horizontal, moved
+  2.6 -> 1.05; vertical free fall); with in_air 0 it is followed less ~0.5 m/s. swing-host owns the probe and
+  fix (plugin `velprobe`). No READY candidate until then.
+- swarm: pre-commit hook refuses commits on main; merge_loop carries dirty main files across the
+  fast-forward (8cde090b); GTA order on the board (engine-world on gta5b after a 4 h wait).
