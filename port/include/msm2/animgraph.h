@@ -159,6 +159,12 @@ class Graph final : public anim::AnimGraph {
     float time;
   };
   std::optional<Event> FirstEvent(const Instance& in, uint32_t type) const;
+  // The instance's root velocity in hero space per second (the graph's +0x54c is the layers' sum): its clip nodes'
+  // root slopes (slope(clip key, phase) = d root / d phase of that clip, at the instance phase) combined with the
+  // blend factors NodeEvents keeps events by, x negated under mirror nodes, times rate / duration. Not the
+  // engine's evaluation (no sync tracks, clip offsets or bound clip phases).
+  using RootSlope = std::function<Vec3(uint32_t key, float phase)>;
+  Vec3 RootVelocity(const Instance& in, const RootSlope& slope) const;
 
   // anim::AnimGraph
   void SetVar(uint32_t hash, float v) override;
@@ -196,6 +202,7 @@ class Graph final : public anim::AnimGraph {
   Instance* CurrentMut(int layer) const;
   std::unique_ptr<Instance> Make(const ClassDef& cls);  // 0x28d3aa0 instance init
   bool NodeEvents(const Instance& in, uint32_t off, float end, std::vector<Event>& out) const;
+  Vec3 NodeRoot(const Instance& in, uint32_t off, const RootSlope& slope) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
   void Clock(Instance& in, float dt, bool sync);  // 0x28db140
   void Bind(Instance& in) const;                  // 0x28d4ac0

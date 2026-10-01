@@ -64,6 +64,47 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
         if (modes.empty()) throw std::runtime_error("peter_clips.tsv: old format, rerun anim/bake_classes.py");
         baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), hexes(modes)};
     }
+    std::ifstream r(dir + "/peter_root.tsr", std::ios::binary);
+    char magic[8];
+    uint32_t n = 0;
+    if (!r.read(magic, 8) || std::string(magic, 8) != "TSROOT01" || !r.read(reinterpret_cast<char*>(&n), 4))
+        throw std::runtime_error("bad " + dir + "/peter_root.tsr (anim/bake_root.py)");
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t head[2];
+        r.read(reinterpret_cast<char*>(head), 8);
+        std::vector<msm2::Vec3>& t = roots_[head[0]];
+        t.resize(head[1]);
+        r.read(reinterpret_cast<char*>(t.data()), std::streamsize(t.size() * sizeof(msm2::Vec3)));
+    }
+    if (!r) throw std::runtime_error("short " + dir + "/peter_root.tsr");
+}
+
+msm2::Vec3 GraphSwingAnim::rootVelocity() const {
+    auto slope = [this](uint32_t key, float phase) {
+        auto it = roots_.find(key);
+        if (it == roots_.end()) {
+            char m[80];
+            std::snprintf(m, sizeof m, "swing anim: clip %08x has no root track (anim/bake_root.py)", key);
+            throw std::runtime_error(m);
+        }
+        const std::vector<msm2::Vec3>& t = it->second;
+        if (t.size() < 2) return msm2::Vec3{0, 0, 0};
+        float span = float(t.size() - 1);
+        size_t i = std::min(size_t(std::clamp(phase, 0.0f, 1.0f) * span), t.size() - 2);
+        return msm2::Vec3{(t[i + 1].x - t[i].x) * span, (t[i + 1].y - t[i].y) * span, (t[i + 1].z - t[i].z) * span};
+    };
+    msm2::Vec3 v{0, 0, 0};
+    float above = 1.0f;
+    const std::vector<ag::Instance*>& list = graph_.Layer(0);
+    for (size_t i = list.size(); i-- > 0;) {
+        const ag::Instance& in = *list[i];
+        bool partial = in.flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld);
+        float w = (partial ? in.weight : 1.0f) * above;
+        msm2::Vec3 r = graph_.RootVelocity(in, slope);
+        v.x += w * r.x, v.y += w * r.y, v.z += w * r.z;
+        above *= 1.0f - (partial ? in.weight : 1.0f);
+    }
+    return v;
 }
 
 namespace {

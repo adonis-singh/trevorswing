@@ -36,9 +36,13 @@ public:
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
-    // Layer 0 oldest first, the current request last. Aborts on a class with no baked clip, throws on a fall mode
-    // the class's clip groups have no entry for.
+    // Layer 0 oldest first, the current request last. Throws on a class with no baked clip or a fall mode the
+    // class's clip groups have no entry for.
     std::vector<ClipPlay> layer0() const;
+    // GraphRootVelocity (graph +0x54c) for HostLaunch: layer 0's instances' Graph::RootVelocity over the clips'
+    // root tracks (peter_root.tsr), weighted as layer0() weights them; hero space per second. Throws on a clip
+    // with no root track.
+    msm2::Vec3 rootVelocity() const;
 
 private:
     struct Baked {
@@ -53,6 +57,7 @@ private:
 
     msm2::animgraph::Graph graph_;
     std::unordered_map<uint32_t, Baked> baked_;
+    std::unordered_map<uint32_t, std::vector<msm2::Vec3>> roots_;  // clip lookup key -> root translation per frame
     std::vector<msm2::anim::SwingAnimEntry> list_;
     // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
     msm2::anim::SwingAnimSelectState select_{};
