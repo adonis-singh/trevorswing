@@ -8,9 +8,18 @@
 
 namespace msm2::state {
 
-void BeamRefreshSides(BeamBaseLocal& L, const ledge::Entry& ref, float cfg1c4, float cfg1c8, launch::SnapWorld& w) {
-  L.f1b0 = cfg1c4;
-  L.f1b4 = cfg1c8;
+void BeamFinderSides(const ledge::Entry& ref, launch::SnapWorld& w, float* ahead, float* behind) {
+  const float maxAngle = FloatFromBits(0x3f490fdb);
+  const Vec3 T = ref.tangent, back{-T.x, -T.y, -T.z};
+  float first;
+  launch::AvailableLength(ref, 0, 0x80, 5.0f, false, ahead, &T, maxAngle, &first, true, w);
+  launch::AvailableLength(ref, 1, 0x80, 5.0f, false, behind, &back, maxAngle, &first, true, w);
+}
+
+void BeamRefreshSides(BeamBaseLocal& L, const ledge::Entry& ref, float finderAhead, float finderBehind,
+                      launch::SnapWorld& w) {
+  L.finderAhead = finderAhead;
+  L.finderBehind = finderBehind;
   const float maxAngle = FloatFromBits(0x3fdf66f3);
   const Vec3 T = ref.tangent, back{-T.x, -T.y, -T.z};
   launch::AvailableLength(ref, 0, 0x80, 5.0f, true, &L.ahead, &T, maxAngle, nullptr, false, w);
@@ -138,7 +147,7 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
   if ((env.Processor().flags & 8) && env.PerchTarget() && env.Pressed(0x10e38fe, 0.2f) && env.Tm528()) return true;
   if (env.Q1219210()) return true;
 
-  if (!(mode - 7u <= 1) && !alongEnd && !(1.0f >= L.b.f1c0) && env.DropEligible() && env.Fall()) {
+  if (!(mode - 7u <= 1) && !alongEnd && !(1.0f >= L.b.shortTime) && env.DropEligible() && env.Fall()) {
     env.LockActions();
     return true;
   }
@@ -643,7 +652,7 @@ void BeamBaseLocalEnter(BeamBaseLocal& L, const LedgeRequestHead& head, BeamLoca
   env.EnsureBeamCollision();
   L.lookPitch = 0.5f;
   L.lookYawVel = 0.0f;
-  L.f1c0 = 0.0f;
+  L.shortTime = 0.0f;
   L.lookYaw = 0.5f;
   L.lookPitchVel = 0.0f;
   L.lookSpring = 1;
@@ -673,10 +682,10 @@ void BeamIdleLocalOnEnter(BeamIdleLocal& L, const BeamIdleRequest& q, BeamLocalE
 
 void BeamIdleLocalBatchA(BeamIdleLocal& L, float dt, BeamLocalEnv& env) {
   env.BaseBatchA(dt);
-  if (0.5f >= L.b.f1b0 && 0.5f >= L.b.f1b4)
-    L.b.f1c0 = dt + L.b.f1c0;
+  if (0.5f >= L.b.finderAhead && 0.5f >= L.b.finderBehind)
+    L.b.shortTime = dt + L.b.shortTime;
   else
-    L.b.f1c0 = 0.0f;
+    L.b.shortTime = 0.0f;
   BeamInputs(L.b, env);
   env.RefreshSides();
 }

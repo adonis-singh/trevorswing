@@ -135,7 +135,11 @@ caught (the survivor drops the max with 0 in the XZ normalize, which only matter
 
 ## RefreshSides 0x1203c30 (ported, `BeamRefreshSides`)
 
-Local +0x1b0 / +0x1b4 = +0x1c4 / +0x1c8 of the object 0x29bd7b0(Local +0x148) resolves. +0x1b8 / +0x1bc = the
+Local +0x1b0 / +0x1b4 = +0x1c4 / +0x1c8 of the hero's BeamPathFinder component (0xb1f87f0; handle Local +0x148 from
+0xf952b0, which points the finder at the Local's ref and runs its refresh 0xf96a30; the component batch 0xf93640
+reruns it while +0x23a is set). 0xf96a30 sets them to 0xfa9740 / 0xfa9610 of that ref with d 5, static, turns up to
+45 degrees (0x3f490fdb), looping paths whole: `BeamFinderSides`. Recorded: 0.1094669 on both sides in all 80
+calls of dev/abilities-perch1 / perch3 (a short perch). +0x1b8 / +0x1bc = the
 ledge available from the perch ref up to 5 m along / against its tangent: 0xfa9740 / 0xfa9610 are AvailableLength
 (0xfa9000 / 0xfa90f0 with the ref's tangent, negated for 0xfa9610, as the walk direction; looping paths give the
 whole 5 m), walk flags 0x80, dynamic, turns up to 100 degrees (0x3fdf66f3). +0x1c4 = 0 < tangent . the actor

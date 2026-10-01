@@ -81,16 +81,16 @@ struct BeamBaseLocal {
   float lookYawVel;     // +0x1a8
   uint8_t lookSpring;   // +0x1ac the springs still move
   uint8_t f1ad[3];
-  float f1b0, f1b4;     // +0x1b0 copies of +0x1c4 / +0x1c8 of the object 0x29bd7b0(+0x148) resolves
+  float finderAhead, finderBehind;  // +0x1b0 the BeamPathFinder's +0x1c4 / +0x1c8 (0x29bd7b0(+0x148))
   float ahead;          // +0x1b8 ledge available along the perch tangent (up to 5 m)
   float behind;         // +0x1bc ledge available against it
-  float f1c0;           // +0x1c0 seconds with neither f1b0 nor f1b4 above 0.5 (BeamIdle batch A)
+  float shortTime;      // +0x1c0 seconds with neither finder side above 0.5 (BeamIdle batch A)
   uint8_t along;        // +0x1c4 the tangent points the way the actor block faces
   uint8_t f1c5[3];
 };
 static_assert(offsetof(BeamBaseLocal, stickDir) == 0x18c && offsetof(BeamBaseLocal, lookPitch) == 0x19c &&
-              offsetof(BeamBaseLocal, lookSpring) == 0x1ac && offsetof(BeamBaseLocal, f1b0) == 0x1b0 &&
-              offsetof(BeamBaseLocal, ahead) == 0x1b8 && offsetof(BeamBaseLocal, f1c0) == 0x1c0 &&
+              offsetof(BeamBaseLocal, lookSpring) == 0x1ac && offsetof(BeamBaseLocal, finderAhead) == 0x1b0 &&
+              offsetof(BeamBaseLocal, ahead) == 0x1b8 && offsetof(BeamBaseLocal, shortTime) == 0x1c0 &&
               offsetof(BeamBaseLocal, along) == 0x1c4 && sizeof(BeamBaseLocal) == 0x1c8);
 
 struct BeamIdleLocal {
@@ -171,10 +171,14 @@ struct BeamIdleCheckEnv {
   virtual bool LocalVfa0() = 0;        // this vf+0xa0 (0x120b040)
 };
 
-// 0x1203c30 RefreshSides(local): f1b0 / f1b4 = cfg; ahead / behind = the ledge available from ref up to 5 m along
+// 0x1203c30 RefreshSides(local): finderAhead / finderBehind copied from the BeamPathFinder; ahead / behind = the ledge available from ref up to 5 m along
 // / against its tangent (0xfa9740 / 0xfa9610: AvailableLength with walk flags 0x80, dynamic, turns up to 100
 // degrees, the tangent as direction); along = the tangent . the actor block's forward (+0x16c) > 0.
-void BeamRefreshSides(BeamBaseLocal& L, const ledge::Entry& ref, float cfg1c4, float cfg1c8, launch::SnapWorld& w);
+// The BeamPathFinder's +0x1c4 / +0x1c8 (0xf96a30 for the perch ref): the ledge available from ref up to 5 m along /
+// against its tangent (0xfa9740 / 0xfa9610 static, turns up to 45 degrees, looping paths whole).
+void BeamFinderSides(const ledge::Entry& ref, launch::SnapWorld& w, float* ahead, float* behind);
+void BeamRefreshSides(BeamBaseLocal& L, const ledge::Entry& ref, float finderAhead, float finderBehind,
+                      launch::SnapWorld& w);
 // 0x1203da0: with the stick held (magnitude >= 0.05; NaN too), the beam tangent flattened and turned toward the
 // stick, slerped toward the stick by Sat(angle / 10 deg - 1) and normalized. True while that weight is below 0.99
 // (the stick within 19.9 deg of the beam).
@@ -523,12 +527,12 @@ struct BeamLocalEnv {
 // and magnitude.
 void BeamInputs(BeamBaseLocal& L, BeamLocalEnv& env);
 // 0x12039b0(L, request): base OnEnter, ref from the request head, f148, Inputs, RefreshSides, the actor's
-// HeroBeamCollision, look blends 0.5 with the springs moving, f1c0 = 0.
+// HeroBeamCollision, look blends 0.5 with the springs moving, shortTime = 0.
 void BeamBaseLocalEnter(BeamBaseLocal& L, const LedgeRequestHead& head, BeamLocalEnv& env);
 // 0x120a330(L, request): lookDelay 1.5 with request +0x44 or +0x4b, else -1. +0x44: the look blends go to the
 // graph; neither: they are read from it and the graph reset.
 void BeamIdleLocalOnEnter(BeamIdleLocal& L, const BeamIdleRequest& q, BeamLocalEnv& env);
-// 0x1204d00(L, dt): f1c0 counts the time with neither f1b0 nor f1b4 above 0.5 (0 when either is NaN); Inputs;
+// 0x1204d00(L, dt): shortTime counts the time with neither finder side above 0.5 (0 when either is NaN); Inputs;
 // RefreshSides.
 void BeamIdleLocalBatchA(BeamIdleLocal& L, float dt, BeamLocalEnv& env);
 // 0x120b370(L, dt): lookDelay 0 in combat; lookHold 0.5 s after camera input (processor flags bit 1); aim flag bit
