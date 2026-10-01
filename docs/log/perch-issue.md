@@ -322,6 +322,15 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   wallcrawl.spec install safely (3,866 frames) but have not fired.
 - ToZip: Move's TM +0x3e0 is TM_TransitionWebZip(0x802, 0); edx bit 1 skips the web-zip branch, so from the crawl
   it only tries the other traversal transitions. 0 recorded uses.
+- 3f41150b: the roof clip test [[cache+0x2a8]+0x50] is Hero::Attitude (vf0 0xf09960 registers it at cache +0x2a8)
+  and its level from 0xf09cf0 (0 relaxed, 1/2 from combat timers): PeerRoof -> AttitudeAlert, false on the host.
+- 8a5df6f6, a host bug found with a sideways run: Move's facing turn RotToward gets rates x game time scale x driver
+  time scale. The host zero-initialised the drivers (+0x18 = 0; the engine Component ctor leaves 1) and passed the
+  frame dt for .data 0xc10e6a0, which is the game time scale (1.0 in all 33 recorded wc_move_m calls of
+  testset.1001-1727/zip_wall; set to 1 by the clock init 0x2829d0, eased by 0x2dafaf0). So the crawl steered but never
+  turned toward the stick (only Crawl_180's forced facing turned it). Now it turns in 0.4 s; wallcrawl_host run 6
+  (camera pitched up the face, stick sideways) crawls to x = -19.16 and takes an outside Corner (25 frames) onto the
+  x = -20 face, up (-1, 0, 0). move_oracle's game time scale range is now 0.2..1.2 (was a frame-dt range).
 
 ## Notes
 
