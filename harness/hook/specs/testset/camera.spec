@@ -359,7 +359,7 @@ hook fc_cd10 f7cd10
 # Mode selection inputs. ms_a after the macro / tracker / state queries: r14 = 0xf31060, r15 = 0xf30ee0, dil =
 # 0x119e2a0(state, 8), rsp+0x34.. the query bytes, rsp+0xa0 / +0xb8 the ground drag flags, HeroMacroState bits.
 # ms_b after the manager queries (bpl aim, r13b / r14b / r15, rsp+0x3d.. +0x40, the config getters' holder
-# [HeroConfigManager+0x48]+0xb00..). ms_vol: camera volume 0x9bcef0 config vf 0x50 (rax). ms_bd / ms_be: blend table of
+# [HeroConfigManager+0x48]+0xb00..). ms_vol: camera volume 0x9bcef0 config vf 0x50 (rax). ms_wpn: weapon vf 0x428 (al). ms_bd / ms_be: blend table of
 # the mode change 0xf7da10 (data, then each entry).
 hook ms_a f7cefc
   pre  regs
@@ -371,6 +371,8 @@ hook ms_b f7d102
   pre  s rsp+0x30 0x18
   pre  h [rsi+0x48]+0xb00 0x300
 hook ms_vol f7d465
+  pre  regs
+hook ms_wpn f7d13d
   pre  regs
 hook ms_bd f7da57
   pre  regs
