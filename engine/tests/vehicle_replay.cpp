@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
 
   ts::Checker vs_self{"veh_integrate original vs original"}, vs_orig{"veh_integrate port vs original"}, vs_rec{"veh_integrate original vs recording"};
   std::map<std::string, uint64_t> bad_rec;
-  std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, port_words;  // label -> offset -> calls
+  std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, port_words, concurrent;  // label -> offset -> calls
   auto calls = rec.calls("veh_integrate");
   auto outputs = [&](const ts::Call& c) {
     std::vector<std::vector<uint8_t>> v;
@@ -324,12 +324,28 @@ int main(int argc, char** argv) {
                           *(uint32_t*)&want[i][o], g, *(uint32_t*)&got[i][o]);
             }
           }
+      // Other threads run during the call (suspension probes, the simulator): a word the call left at its input
+      // value while the recording changed it, or that the recording left at its input while the call wrote it, was
+      // written by another thread between the pre and post dumps. Those words are counted, not compared.
       std::vector<uint8_t> r = posts[i]->data;
       rebase(r.data(), r.size(), posts[i]->addr);
+      const ts::Dump* pre = nullptr;
+      for (auto* d : memory_dumps(*c.pre))
+        if (d->addr == posts[i]->addr && d->data.size() == r.size()) pre = d;
+      std::vector<uint8_t> in = pre ? pre->data : std::vector<uint8_t>(r.size());
+      rebase(in.data(), in.size(), posts[i]->addr);
+      for (size_t o = 0; pre && o + 4 <= r.size(); o += 4) {
+        bool call_wrote = std::memcmp(&want[i][o], &in[o], 4) != 0, rec_changed = std::memcmp(&r[o], &in[o], 4) != 0;
+        if (std::memcmp(&r[o], &want[i][o], 4) == 0 || call_wrote == rec_changed) continue;
+        concurrent[label][(uint32_t)o]++;
+        std::memcpy(&r[o], &want[i][o], 4);
+      }
       if (!vs_rec.eq_bytes({want[i].data(), want[i].size()}, r, label.c_str(), c.frame)) {
         bad_rec[label]++;
         for (size_t o = 0; o + 4 <= r.size(); o += 4)
-          if (std::memcmp(&r[o], &want[i][o], 4)) bad_words[label][(uint32_t)o]++;
+          if (std::memcmp(&r[o], &want[i][o], 4) && bad_words[label][(uint32_t)o]++ < 2)
+            std::printf("    frame %u %s +%#zx: recorded input %08x, recorded output %08x, replay %08x\n", c.frame,
+                        label.c_str(), o, *(uint32_t*)&in[o], *(uint32_t*)&r[o], *(uint32_t*)&want[i][o]);
       }
     }
   }
@@ -339,6 +355,11 @@ int main(int argc, char** argv) {
   for (auto& [l, n] : bad_rec) {
     std::printf("  original vs recording %s: %lu calls differ; words:", l.c_str(), (unsigned long)n);
     for (auto& [o, k] : bad_words[l]) std::printf(" +%#x:%lu", o, (unsigned long)k);
+    std::printf("\n");
+  }
+  for (auto& [l, ws] : concurrent) {
+    std::printf("  written by another thread during the call, %s words:", l.c_str());
+    for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
     std::printf("\n");
   }
   for (auto& [l, ws] : port_words) {
