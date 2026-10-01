@@ -243,6 +243,12 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Host crawl RequestFacing through the port (17c3d3c6): FacingW over the layer 0 instance, SwingAnim root motion,
   frameRoot (now the whole +0x538 record) and the hero pose; +0x48 hold clear (STAND-IN). wallcrawl_host 16/16:
   the descent turns around at y 6.98 and leaves through ToStand at frame 145, standing on the floor.
+- WallCrawlSurfaceProbe ported (cf39d9c1): 0xf5bdf0/0xf5c940/0xf5c060 and the line intersection 0x30d52c0. Exe
+  oracle: 200,000 cases of up to 24 chained frames crossing convex/concave edges (10% random records, 10% tied
+  distances), 2.5M frames 0 mismatches. Mutations: the tie rule, the degree constant (one bit) and the concave sign
+  fail; the 0x30d52c0 skew test is equivalent here (both lines lie in the plane across the edge). Its getters
+  0xf5c880/0xf5c8e0 have no callers; the only output is graph variable 0xa1eeb2b6 (in Peter's graph, not Miles').
+- Host (57bd276f): probe after hunter phase 3 and in hunterFrame; wallcrawl_host 17/17, bend 0.707 at the roof edge.
 
 ## Notes
 

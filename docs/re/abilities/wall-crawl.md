@@ -603,7 +603,7 @@ Facts the host needed, beyond the states above:
 ## Not ported yet
 
 The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent;
-a STAND-IN on the host), WallCrawlSurfaceProbe (0xb1f4ab0, update 0xf5bdf0).
+a STAND-IN on the host).
 
 Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x260 0x110c8a0 requests HeroStateWallCrawlPerch
 (0xb25b030; clips Crawl_ToLedgePerch_090 / _180), the exit at a roof edge: Idle's EdgeTurn holds the crawl below an
@@ -612,6 +612,25 @@ edge it cannot turn over (Idle CheckTransitions returns false before Tm538), so 
 records must have +0x225 set, an edge found by the ray on the hero's up side, which is a concave corner (the floor
 below a wall), never a roof edge. Crawl exits in the test set and dev sessions (harness/states.py): ToJump 82,
 ToWallRun 45, Perch 6 from Idle and 2 from Enter, ToFall 3, Corner 2, ToStand 0.
+
+## WallCrawlSurfaceProbe (0xb1f4ab0, 0xe0 bytes; ported, port/wallcrawl/surfaceprobe.cpp)
+
+The bend over an edge. Batch update 0xf5bdf0 per component (skipped unless +0x25 bit 0 set and bit 1 clear):
+0xf5c940 picks WallCornerHunter record 0 or 4 (0xf58b20): edges from the up-side ray (+0x225) first, then the nearer
+(+0x20c, record 0 on a tie). It sets +0xd8 concave (the record's +0x225), +0xd9 record 0, +0xda an edge, and places
+a = point - 0.75 dir and b = point + 0.75 fwd (0.75 is .data 0x99c187c) with normals hunter +0x2344 and the
+record's next-surface normal (swapped for record 4), +0x6c = Norm(previous edge point - a), +0x90 = point.
+0xf5c060 (only with +0xdb on, switched by the crawl states through 0xf5c050 / 0xf5c040, and +0xda): unless the hero
+is nearer b or past a along +0x6c, the edge is dropped. Else the edge axis c = nA x (b - a off nA), the direction
+from the edge to b turned -90 degrees about c, the bend centre 0x30d52c0 (line through a along nA meets the line
+through b along that direction; unwritten when parallel or skew), the hero's angle around it as a fraction f of the
+angle between the surfaces (LinearStep), +0x9c/+0xa8/+0xb4 the point, normal and direction on the bend, and the
+target +0xc4 = (f <= 0.5 ? ramp(f, 0, 0.5) : 1 - ramp(f, 0.5, 1)) x angle, negated at a concave edge; f = 1 drops
+the edge. Then SpringStep on the angle in degrees (-4.5, -40, 2040, dt x +0x18) toward the target (0 without an
+edge), and graph variable 0xa1eeb2b6 = clamp((angle + pi/2) / pi, 0, 1) through 0x28cebc0. Nothing else reads the
+component (its getters 0xf5c880 / 0xf5c8e0 have no callers). Exe oracle wallcrawl_surfaceprobe_oracle: 200,000
+cases, 2.5M chained frames (1.26M on a bend), 0 mismatches. On the host it runs after hunter phase 3 (frame place
+not recorded); in wallcrawl_host the variable reaches 0.707 at the roof edge (Peter's graph reads it 3 times).
 
 ## Turning around: the graph facing request 0x28c8f30
 
