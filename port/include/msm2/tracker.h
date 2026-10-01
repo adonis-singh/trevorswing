@@ -1,0 +1,77 @@
+// HeroTraversalTracker ([cache+0x250]): fall mode 0xf329f0 / 0xf2fcd0, release blend 0xf33110, momentum
+// reward 0xf37ca0 and FallMomentum 0xf2d8d0. The fall speed update 0xf34660 is in tracker_fall.h.
+#pragma once
+#include <cstdint>
+
+#include "msm2/math.h"
+#include "msm2/tracker_fall.h"
+
+namespace msm2::tracker {
+
+struct Tracker {
+  int32_t fallMode = -1;   // +0x130 written only by SetFallMode (ctor 0xf2c980: -1), read by JumpState 0xf2fcd0
+  int32_t fallArg = 0;     // +0x134
+  uint8_t fallFlip = 0;    // +0x138
+  uint8_t flip139 = 0;     // +0x139 one-shot flip inverts, cleared by SetFallMode
+  uint8_t flip13a = 0;     // +0x13a
+  float momentum = 0;      // +0x338
+  float momentumMin = 0;   // +0x33c
+  float momentumWait = 0;  // +0x340 FallMomentum from the reward runs while < 1e-4
+  float blend3bc = 0;      // +0x3bc
+  float blendMin = 0;      // +0x3c8
+  float blendMax = 0;      // +0x3cc
+  float fall3e8 = 0;       // +0x3e8
+  uint8_t flags76c = 0;    // +0x76c bit 0x40: fall mode locked (only mode 3 passes); bit 0x80: keep the flip
+  uint8_t flags76e = 0;    // +0x76e bit 0x40: release event sent
+  uint8_t flags770 = 0;    // +0x770 bit 0
+  FallSpeed fall;
+};
+
+// HeroSwingConfig (0x107dd00) +0xc00..+0xcc3.
+struct MomentumConfig {
+  // FallMomentum's cap: with limit < capHigh + 1e-4, capLow..capHigh by the +8 bonus sum (0xf2fe00), else
+  // capLowLong..capHighLong by the +0xc sum (0xf30000).
+  float capLow;          // +0xc00
+  float capLowLong;      // +0xc04
+  float capHigh;         // +0xc08
+  float capHighLong;     // +0xc0c
+  uint8_t pad_c10[0x80];
+  float rewardRate;      // +0xc90 FallMomentum rate from the reward
+  float rewardLimit;     // +0xc94
+  float rewardWait;      // +0xc98 +0x340 after a reward
+  float rewardMin;       // +0xc9c
+  float speedMin;        // +0xca0 horizontal entry speed (at least 0.5) for the turn penalties
+  float turnSmall;       // +0xca4 degrees
+  float turnSmallScale;  // +0xca8
+  float turnSmallMax;    // +0xcac
+  float turnSmallMin;    // +0xcb0
+  float turnLarge;       // +0xcb4 degrees
+  float turnLargeScale;  // +0xcb8
+  float turnLargeMax;    // +0xcbc
+  float turnLargeMin;    // +0xcc0
+};
+static_assert(sizeof(MomentumConfig) == 0xc4);
+
+class TrackerHost {
+ public:
+  virtual ~TrackerHost() = default;
+  // On a fall mode change, on [[trk+0x48]+0x50]: 0x28daca0(entity, 0xcf48f8a7, 1) when the entity exists, then
+  // 0x28ce990(anim, 0xcf48f8a7, hash).
+  virtual void FallModeTag(uint32_t hash) = 0;
+  // [[trk+0x48]+0x60] vf10(0x1f, 2, 0.0f).
+  virtual void ReleaseEvent() = 0;
+  // Sum of the float at +off (8 or 0xc) over the hero's components of class .data 0xb6b7910.
+  virtual float BonusSum(uint32_t off) = 0;
+};
+
+inline int32_t JumpState(const Tracker& t) { return t.fallMode; }
+// 0xf329f0(trk, mode, arg, flip).
+void SetFallMode(Tracker& t, TrackerHost& h, int32_t mode, int32_t arg, bool flip);
+// 0xf33110(trk, a, b).
+void SetReleaseBlend(Tracker& t, TrackerHost& h, float a, float b);
+// 0xf2d8d0(trk, rate, limit, min).
+void FallMomentum(Tracker& t, TrackerHost& h, const MomentumConfig& c, float rate, float limit, float min);
+// 0xf37ca0(trk, &vin, &vel): turn penalties from the entry/exit headings, else FallMomentum when +0x340 < 1e-4.
+void MomentumReward(Tracker& t, TrackerHost& h, const MomentumConfig& c, const Vec3& vin, const Vec3& vel);
+
+}  // namespace msm2::tracker
