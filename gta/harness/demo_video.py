@@ -77,7 +77,10 @@ def until_grounded(seg: str, cmd: str) -> dict:
 
 
 def street() -> None:
-    send(f"tp {LX} {LY} {LZ - 0.5} 200", 60)
+    # heading 146: the first jump finds an anchor (offline tse_game: jump 60, swing 97, release 266, swing 296, wall
+    # run); at 200 it lands without one
+    send(f"tp {LX} {LY} {LZ - 0.5} 146", 60)
+    send("gamecam 0 0")
     frames(60)
     seqs["street"] = []
     mark("street")
@@ -95,6 +98,7 @@ def street() -> None:
 
 def air_zip() -> None:
     send(f"tp {LX} {LY} {LZ + 29} 200", 60)
+    send("gamecam 0 0")
     seqs["air_zip"] = []
     mark("air_zip")
     frames(20)
