@@ -24,13 +24,29 @@ constexpr uint32_t kLeftHeel = 0x1c2b5199, kRightHeel = 0xd97c4c50;
 // Clip property that sets a tag synchronizer's zero weight (0x22d0510); the port assumes no clip has it.
 constexpr uint32_t kSynchronizerProp = 0x210160ac;
 
+// Trevor's clip set variables: dictionaries searched in order (move_p_m_two falls back to move_m@generic).
+// Default and GenericMovement are joaat names; which dictionary each variable resolves to is read off GTA's tag
+// synchronizer targets (gta-re/mvsync_rec.py).
+constexpr uint32_t kTrevorDict = 0xcaa4074f, kGenericDict = 0x07e333c8;  // move_p_m_two, move_m@generic
+const std::map<uint32_t, std::vector<uint32_t>> kClipSetVars = {
+    {0xe4df46d5, {kTrevorDict, kGenericDict}},  // Default
+    {0x7bbe09ee, {kGenericDict}},               // GenericMovement
+    // Unconfirmed: only ts_strafe_armed uses it (idle 71c21326), and Trevor's or the generic idle give the same
+    // mismatch count; armed it may hold a weapon clip set that clipinfo_trevor.txt lacks.
+    {0xfa599a03, {kTrevorDict, kGenericDict}},
+};
+
 struct Clips {
-  std::vector<std::pair<uint32_t, std::map<uint32_t, gta::mv::ClipData>>> dicts;  // clip set search order
+  std::map<uint32_t, std::map<uint32_t, gta::mv::ClipData>> dicts;
   const gta::mv::ClipData& get(uint32_t var, uint32_t clip) const {
-    (void)var;
-    for (auto& [d, m] : dicts)
-      if (auto it = m.find(clip); it != m.end()) return it->second;
-    std::fprintf(stderr, "clip %08x not in the clip sets\n", clip);
+    auto set = kClipSetVars.find(var);
+    if (set == kClipSetVars.end()) {
+      std::fprintf(stderr, "clip %08x: unknown clip set variable %08x\n", clip, var);
+      std::abort();
+    }
+    for (uint32_t d : set->second)
+      if (auto it = dicts.at(d).find(clip); it != dicts.at(d).end()) return it->second;
+    std::fprintf(stderr, "clip %08x not in clip set variable %08x\n", clip, var);
     std::abort();
   }
 };
@@ -52,13 +68,12 @@ Clips loadClips(const std::string& path) {
     if (k == "clip") {
       float dur;
       ss >> dur;
-      if (c.dicts.empty() || c.dicts.back().first != dh) c.dicts.push_back({dh, {}});
-      c.dicts.back().second[ch].duration = dur;
+      c.dicts[dh][ch].duration = dur;
       continue;
     }
     std::string tag;
     ss >> tag;
-    auto& cd = c.dicts.back().second.at(ch);
+    auto& cd = c.dicts.at(dh).at(ch);
     uint32_t name = std::stoul(tag, nullptr, 16);
     if (k == "prop") {
       if (name == kSynchronizerProp) std::abort();
@@ -104,10 +119,12 @@ std::vector<In> inputs(const ts::Recording& rec) {
   if (rec.hook_by_name("mv_getfloat"))
     for (auto& c : rec.calls("mv_getfloat")) v.push_back({ix(c), c.frame, 4, id(c), c.post_regs().xmm_f(0), false});
   std::sort(v.begin(), v.end(), [](const In& a, const In& b) { return a.index < b.index; });
+  std::erase_if(v, [&](const In& x) { return x.frame >= rec.frames.back().index; });
   return v;
 }
 
-float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f).dt, 0); }
+// FRAME f's dt is read at the pad poll, before the frame's timer step: frame f updates with frame f+1's dt.
+float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f + 1).dt, 0); }
 
 }  // namespace
 

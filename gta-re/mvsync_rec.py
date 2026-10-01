@@ -25,12 +25,12 @@ def clip_names(path):
 
 
 def trevor_clips():
-    """(name, duration rounded to 1e-3) -> <dict hash>/<name>."""
+    """(name, duration rounded to 1e-3) -> `<clip hash> <dict hash>/<name>`."""
     out = {}
     for l in (REPO / "data/gta-re/mrf/clipinfo_trevor.txt").read_text().splitlines():
         f = l.split()
         if f[0] == "clip":
-            out[(f[4], round(float(f[3]), 3))] = f"{f[1]}/{f[4]}"
+            out[(f[4], round(float(f[3]), 3))] = f"{f[2]} {f[1]}/{f[4]}"
     return out
 
 
@@ -79,7 +79,7 @@ def main():
             continue
         c0, d0 = pre.pop((c.tid, c.seq))
         t0, t1 = targets(d0, True), targets(dumps, False)
-        nms = [trevor.get((names[x["clip"]], round(x["dur"], 3))) for x in t0]
+        nms = [trevor.get((names.get(x["clip"], "-"), round(x["dur"], 3))) for x in t0]
         if not t0 or None in nms:
             continue
         regs = R.regs(d0["regs"])
@@ -88,7 +88,7 @@ def main():
         for nm, x, y in zip(nms, t0, t1):
             ph0, ph1 = x["time"] / x["dur"], y["time"] / y["dur"]
             mp = " ".join(f"{p:.3f}:{q:.3f}" for p, q in x.get("map", []))
-            print(f"  {nm:24} ph {ph0:.5f}->{ph1:.5f} d {x['delta']:.4f}->{y['delta']:.4f} w={x['weight']:.3f} "
+            print(f"  {nm:34} ph {ph0:.5f}->{ph1:.5f} d {x['delta']:.4f}->{y['delta']:.4f} w={x['weight']:.3f} "
                   f"{x['flags'] or '-'}->{y['flags'] or '-'} rate={x['rate']:.3f} dur={x['dur']:.4f} "
                   f"range {x['min']:g}..{x['max']:g} map {mp}")
 

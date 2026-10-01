@@ -4,7 +4,8 @@
   mvsync_clips.py <session>
 
 Writes data/recordings/gta/<session>/clips.txt: `<clip ptr hex> <name>` for every clip pointer in the sync_pf
-node dumps. The name is the crClip's atString at +0x18 (pointer, u16 length), e.g. `pack:/walk.clip`.
+node dumps. The name is the crClip's atString at +0x18 (pointer, u16 length), e.g. `pack:/walk.clip`; `-` when
+empty (another clip class, vtable different from the dictionary clips').
 """
 import struct
 import sys
@@ -37,7 +38,7 @@ def main():
     lines = []
     for p in sorted(clips - {0}):
         s, n = struct.unpack_from("<QH", peek(p + 0x18, 10))
-        lines.append(f"{p:x} {peek(s, n).decode()}")
+        lines.append(f"{p:x} {peek(s, n).decode() if n else '-'}")
     (path / "clips.txt").write_text("\n".join(lines) + "\n")
     print(f"{len(lines)} clips -> {path / 'clips.txt'}")
 
