@@ -4,6 +4,9 @@
 // items, HeroTraversalConfig, MoverStandard, HTM +0x740..+0x807 and +0xae0). The bonus component reads (trk_bonus,
 // tracker.spec), the 0x11392d0 result and the updraft volume lookup are the calls recorded inside it; the events
 // 0xf35640 sends are compared with the recorded 0x2a3eea0 calls. SetMomentum 0xf33650 (trk_setmom) the same way.
+// +0x104..+0x127 are written only by the ctor and 0xf331d0, which the wall-run processors (HeroStateWallRunJump vf20,
+// HeroStateWallRunToLedge vf11, ...) call on their own job thread; where MSM2's post-state differs from its pre-state
+// there, another thread wrote it during the call, and those words are counted, not compared.
 #include <optional>
 
 #include "../zip/zip_common.h"
@@ -14,6 +17,10 @@ using namespace msm2;
 using namespace msm2::tracker;
 
 namespace {
+
+bool concurrentWrite(std::span<const uint8_t> pre, std::span<const uint8_t> post, uint32_t off) {
+  return off >= 0x104 && off < 0x128 && ts::at<uint32_t>(pre, off) != ts::at<uint32_t>(post, off);
+}
 
 [[noreturn]] void fail(const char* what, uint64_t frame) {
   std::fflush(stdout);
@@ -104,7 +111,8 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker chk{"tracker_update"};
-  uint64_t ncalls = 0, nblend = 0, nfixed = 0, ntracker = 0, ndecay = 0, nevents = 0, nset = 0, nsetfall = 0;
+  uint64_t ncalls = 0, nblend = 0, nfixed = 0, ntracker = 0, ndecay = 0, nevents = 0, nset = 0, nsetfall = 0,
+           nconcurrent = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("trk_update")) {
@@ -193,6 +201,10 @@ int main(int argc, char** argv) {
 
       char what[48];
       for (uint32_t off = 0; off < kTrackerSize; off += 4) {
+        if (concurrentWrite(c.pre_dump("trk"), want, off)) {
+          nconcurrent++;
+          continue;
+        }
         std::snprintf(what, sizeof what, "trk +0x%x", off);
         chk.eq_u32(ts::at<uint32_t>(trk, off), ts::at<uint32_t>(want, off), what, c.frame);
       }
@@ -235,6 +247,10 @@ int main(int argc, char** argv) {
       const uint8_t* got = reinterpret_cast<const uint8_t*>(&t);
       char what[48];
       for (uint32_t off = 0; off < kTrackerSize; off += 4) {
+        if (concurrentWrite(pre, want, off)) {
+          nconcurrent++;
+          continue;
+        }
         std::snprintf(what, sizeof what, "SetMomentum trk +0x%x", off);
         chk.eq_u32(rd<uint32_t>(got, off), ts::at<uint32_t>(want, off), what, c.frame);
       }
@@ -250,5 +266,7 @@ int main(int argc, char** argv) {
               "%llu events\n",
               (unsigned long long)ncalls, (unsigned long long)nblend, (unsigned long long)nfixed,
               (unsigned long long)ntracker, (unsigned long long)ndecay, (unsigned long long)nevents);
+  std::printf("tracker +0x104..+0x127 written by another thread during the call (not compared): %llu words\n",
+              (unsigned long long)nconcurrent);
   return chk.report();
 }
