@@ -47,22 +47,18 @@ constexpr uint64_t kGtaBase = 0x140000000;  // image addresses (vtables) are kep
 
 extern uint32_t gRandSeed;  // CRT rand state of the translations (GTA's physics thread's ucrtbase seed)
 
-// GTA .data the integrator reads, named by RVA. Filled from vehicle.spec recordings.
-extern uint8_t gd28cae00[0x40], gd2e97260[0x20], gd2e97500[0x20], gd4356800[0x20], gd43dfb20[0x20], gd44556b0[0x10],
-    gd4469700[0x40], gd4714900[0x200], gd471d920[8], gd481dc00[0x400];
-
 // Sub-handling vtable slot 2 (type: -1 base, 0 bike, 1/2 flying, 3 boat, 4 seaplane, 5 submarine, 7 trailer, 8 car,
 // 9 weapon, 10 special flight), from the object's GTA vtable address.
 int32_t subHandlingType(uint64_t obj);
-
-// 0xf27cf0: the wheel/body integrator job built by 0xddbbd0 at vehicle+0x14c0
-// {+0 collider, +8 CVehicle, +0x10 output (vehicle+0x14b0), +0x18 slice dt}. Returns 1.
-uint64_t integrateJob(uint64_t job);
 
 // The translations below run on a stack the caller owns: rsp is the entry stack pointer (the return address slot),
 // with room below it for the call tree's frames (0x10000 bytes) and 0x30 above it (shadow space, stack arguments).
 // GTA's code reads some stack slots it never writes (0xea58a0 builds a vector whose w lane is [rsp+0xec]), so the
 // stack contents are an input like the heap.
+
+// 0xf27cf0: the wheel/body integrator job built by 0xddbbd0 at vehicle+0x14c0
+// {+0 collider, +8 CVehicle, +0x10 output (vehicle+0x14b0), +0x18 slice dt}. Returns 1.
+uint64_t integrateJob(uint64_t rsp, uint64_t job);
 
 // Suspension probe per wheel, from 0xddcb90 (vehicle ProcessPhysics side): 0xddd050(wheel, edx) prepares the probe;
 // 0xddd700(wheel, async shape-test results, collider, copy of the vehicle matrix, 5 * dt) consumes the results
@@ -90,5 +86,8 @@ void colliderVelocity(uint64_t rsp, uint64_t collider, uint64_t dt);
 // The simulator update's 0x10767e0(collider, flag dl): the instance matrix into collider +0x140 (last matrix) and,
 // by flag and collider +0x265, +0x180.
 void colliderLastMatrix(uint64_t rsp, uint64_t collider, uint64_t flag);
+// The collider job 0x1077ec0(job record): by mode +0x88, the velocity (0) or position (1) step of the colliders in
+// +0xa8 indexed by +0xa0, +0x98 of them, claimed through the counter at [+0x90] (docs/re-gta/vehicles.md).
+void colliderJob(uint64_t rsp, uint64_t job);
 
 }  // namespace tse::veh

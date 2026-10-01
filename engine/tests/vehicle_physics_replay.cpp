@@ -9,8 +9,9 @@
 // when only one side changed them; any other difference fails.
 // --missing out: heap pages no dump or snapshot page covers (mapped zeroed) and image .data pages a call touched that
 // neither covers, as live addresses, for fetch_snapshot.py.
-// --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and the targets of
-// indirect calls and memory-indirect jumps of the calls that ran to the end are written to out and out.icalls.
+// --trace out: every call (with --loop: every event of --hook) is single-stepped; the image instructions (RVAs,
+// lift.py --executed) and the targets of indirect calls and memory-indirect jumps of the calls that ran to the end are
+// written to out and out.icalls.
 // --touched out: heap and .data pages the calls that ran to the end accessed: page (live address), calls, first
 // instruction RVA, source (snapshot, snapshot-data, or the pre dump label). Pages from the snapshot are later than the
 // call; the ones that change while driving belong in per-call dumps.
@@ -18,6 +19,7 @@
 //                      [--trace out]
 //                      [--touched out]
 //                      [--concurrent label:+off,...] [--port] [--loop out [--lifted] [--watch "hook label +off"]]
+//                      [--bindings]
 // --port: after the original, the call's memory is set up again and the translation (tse::veh) runs on it; every
 // mapped heap page and the writable sections must then equal what the original left.
 // Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 0.3 s (120 s with --trace) is stopped
@@ -28,9 +30,11 @@
 #include <ucontext.h>
 
 #include <algorithm>
+#include <bit>
 #include <set>
 
 #include "gta_dump.h"
+#include "msm2/math.h"
 #include "tse/vehicle.h"
 #include "../src/vehicle/teb.h"
 
@@ -80,6 +84,8 @@ const std::map<uint64_t, Port> kPorts = {
     {0xdf1920, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::automobileVf378(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0x10768f0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderVelocity(rsp, r.rcx, r.rdx); }},
     {0x10767e0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderLastMatrix(rsp, r.rcx, r.rdx); }},
+    {0x1077ec0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderJob(rsp, r.rcx); }},
+    {0xf27cf0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::integrateJob(rsp, r.rcx); }},
 };
 
 // The stack both the original and the translation run on: the call's recorded stack ('stk' pre dump, below and
@@ -372,8 +378,77 @@ std::vector<Writable> writable_sections(const std::string& exe) {
 // compared, the first difference (frame, memory, recorded). Dumps on the calling thread's stack (within 64 KB of
 // rsp) are not compared. --watch "hook label +off" prints, for every event whose dumps cover that word, memory
 // before and after the call and the recorded pre and post values.
+// --trace: the executed image RVAs to out, the indirect-call targets to out.icalls.
+void writeTrace(const char* out, const std::set<uint64_t>& executed, const std::set<std::pair<uint64_t, uint64_t>>& icalls) {
+  FILE* f = std::fopen(out, "w");
+  for (uint64_t r : executed) std::fprintf(f, "%lx\n", (unsigned long)r);
+  std::fclose(f);
+  f = std::fopen((std::string(out) + ".icalls").c_str(), "w");
+  for (auto [site, t] : icalls) {
+    bool img = t >= g_exe.base && t < g_exe.base + g_exe.size;
+    std::fprintf(f, "%lx %s%lx\n", (unsigned long)site, img ? "rva " : "", (unsigned long)(img ? t - g_exe.base : t));
+  }
+  std::fclose(f);
+  std::printf("trace: %zu distinct instructions, %zu indirect-call targets -> %s\n", executed.size(), icalls.size(), out);
+}
+
+// --bindings: what the translations call instead of the exe: subHandlingType vs each sub-handling vtable's slot 2,
+// and the CRT functions of crt.h vs ucrtbase (every float pattern in steps of 997; a 2048x2048 grid for two
+// arguments).
+int checkBindings() {
+  ts::Checker types{"subHandlingType vs vtable slot 2"};
+  for (uint64_t vt : {0x2643ff0, 0x263dfc0, 0x263dfe0, 0x263e020, 0x263e000, 0x263e060, 0x263e080, 0x263e0a0, 0x263e040,
+                      0x263e0c0})
+    for (int32_t flying : {1, 2}) {
+      alignas(16) uint8_t obj[0x100] = {};
+      uint64_t v = kPreferred + vt;
+      std::memcpy(obj, &v, 8);
+      std::memcpy(obj + 0xc8, &flying, 4);
+      uint64_t fn;
+      std::memcpy(&fn, (const void*)(g_exe.base + vt + 0x10), 8);
+      int32_t want = ((MSABI int32_t (*)(void*))fn)(obj), got = tse::veh::subHandlingType((uint64_t)obj);
+      char what[48];
+      std::snprintf(what, sizeof what, "vtable %#lx flying %d", (unsigned long)vt, flying);
+      types.eq_bytes({(const uint8_t*)&got, 4}, {(const uint8_t*)&want, (const uint8_t*)&want + 4}, what, 0);
+    }
+  ts::Checker crt{"crt.h vs ucrtbase"};
+  auto f1 = [&](const char* name, float (*mine)(float)) {
+    auto ref = (MSABI float (*)(float))g_ucrt.exports.at(name);
+    uint64_t bad = 0;
+    for (uint64_t u = 0; u < (1ull << 32); u += 997) {
+      float x = std::bit_cast<float>((uint32_t)u), w = ref(x), g = mine(x);
+      if (std::memcmp(&w, &g, 4) && bad++ < 4)
+        std::printf("  %s(%08x): ucrtbase %08x, port %08x\n", name, (uint32_t)u, std::bit_cast<uint32_t>(w),
+                    std::bit_cast<uint32_t>(g));
+    }
+    crt.eq_bytes({(const uint8_t*)&bad, 8}, std::vector<uint8_t>(8, 0), name, 0);
+  };
+  auto f2 = [&](const char* name, float (*mine)(float, float)) {
+    auto ref = (MSABI float (*)(float, float))g_ucrt.exports.at(name);
+    uint64_t bad = 0;
+    for (uint64_t u = 0; u < (1ull << 32); u += 2097143)
+      for (uint64_t v = 0; v < (1ull << 32); v += 2097169) {
+        float a = std::bit_cast<float>((uint32_t)u), b = std::bit_cast<float>((uint32_t)v), w = ref(a, b), g = mine(a, b);
+        if (std::memcmp(&w, &g, 4) && bad++ < 4)
+          std::printf("  %s(%08x, %08x): ucrtbase %08x, port %08x\n", name, (uint32_t)u, (uint32_t)v,
+                      std::bit_cast<uint32_t>(w), std::bit_cast<uint32_t>(g));
+      }
+    crt.eq_bytes({(const uint8_t*)&bad, 8}, std::vector<uint8_t>(8, 0), name, 0);
+  };
+  f1("sqrtf", msm2::crt_sqrtf);
+  f1("cosf", msm2::crt_cosf);
+  f1("sinf", msm2::crt_sinf);
+  f1("acosf", msm2::crt_acosf);
+  f1("asinf", msm2::crt_asinf);
+  f1("expf", msm2::crt_expf);
+  f2("atan2f", msm2::crt_atan2f);
+  f2("powf", msm2::crt_powf);
+  return types.report() | crt.report();
+}
+
 int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_t iat,
-            const std::vector<uint8_t>& iat_bound, const char* out, bool lifted, const char* watch) {
+            const std::vector<uint8_t>& iat_bound, const char* out, bool lifted, const char* watch,
+            const char* trace_out, const std::string& trace_hook) {
   auto idx = [&](const ts::CallRecord* r) { return (size_t)(r - rec.records.data()); };
   static const std::map<std::string, uint64_t> kHooks = {
       {"veh_physics", 0xdb8a00}, {"veh_integrate", 0xf27cf0}, {"veh_probe_prep", 0xddd050}, {"veh_probe", 0xddd700},
@@ -483,7 +558,9 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
   static uint64_t array;
   static uint8_t out_flag;
   std::map<std::string, uint64_t> ran, stops;
-  const itimerval watchdog = {{0, 0}, {0, 300000}}, off = {};
+  const itimerval watchdog = {{0, 0}, {trace_out ? 120 : 0, trace_out ? 0 : 300000}}, off = {};
+  std::set<uint64_t> executed;
+  std::set<std::pair<uint64_t, uint64_t>> icalls;
   for (auto& c : events) {
     const std::string& h = c.hook->name;
     auto& r = c.pre_regs();
@@ -514,7 +591,8 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
       if (label_of(c, d->id) == "crt") std::memcpy(&wine_rand_seed(), d->data.data() + 0x1c, 4);
     point_tls(job ? *job : c);
     uint64_t rva = kHooks.at(h), rsp = call_stack(c);
-    Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), 0, 0, rsp};
+    bool traced = trace_out && h == trace_hook;
+    Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), traced, 0, rsp};
     for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
     a.arg5 = call_arg5(c, a.rsp);
     if (h == "veh_vel") {
@@ -535,14 +613,23 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     volatile bool unreached = port && sigsetjmp(g_port_jmp, 1) != 0;
     volatile bool faulted = !unreached && sigsetjmp(g_call_jmp, 1) != 0;
     if (!unreached && !faulted) {
+      g_steps.clear();
+      g_icalls_call.clear();
+      g_prev = 0;
       setitimer(ITIMER_REAL, &watchdog, nullptr);
-      if (port) kPorts.at(rva)(rsp, r, a.arg5);
+      ts::Regs pr = r;
+      pr.rcx = a.rcx;
+      if (port) kPorts.at(rva)(rsp, pr, a.arg5);
       else invoke(&a);
     }
     setitimer(ITIMER_REAL, &off, nullptr);
     g_in_call = false;
     g_port_running = false;
     if (port) wine_rand_seed() = tse::veh::gRandSeed;
+    if (traced && !faulted) {
+      executed.insert(g_steps.begin(), g_steps.end());
+      icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
+    }
     char k[128];
     if (unreached) std::snprintf(k, sizeof k, "%s: translation reached %#lx", h.c_str(), (unsigned long)g_port_unreached);
     else if (faulted)
@@ -577,6 +664,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     std::fprintf(f, "%s %lu/%lu frame %lu memory %08x recorded %08x\n", k.c_str(), (unsigned long)w.differ,
                  (unsigned long)w.compared, (unsigned long)w.frame, w.got, w.want);
   std::fclose(f);
+  if (trace_out) writeTrace(trace_out, executed, icalls);
   std::printf("loop: %zu events, %lu word compares, %lu differ, %zu words differ at least once -> %s\n", events.size(),
               (unsigned long)compared, (unsigned long)differ, diff.size(), out);
   return 0;
@@ -599,9 +687,10 @@ int main(int argc, char** argv) {
   const char* touched_out = nullptr;
   const char* loop_out = nullptr;
   const char* watch = nullptr;
-  bool port = false, lifted = false;
+  bool port = false, lifted = false, bindings = false;
   for (int i = 3; i < argc; i += 2) {
-    if (i + 1 == argc && std::strcmp(argv[i], "--port") && std::strcmp(argv[i], "--lifted")) {
+    if (i + 1 == argc && std::strcmp(argv[i], "--port") && std::strcmp(argv[i], "--lifted") &&
+        std::strcmp(argv[i], "--bindings")) {
       std::fprintf(stderr, "option %s needs a value\n", argv[i]);
       return 2;
     }
@@ -632,6 +721,9 @@ int main(int argc, char** argv) {
       i--;
     } else if (!std::strcmp(argv[i], "--port")) {
       port = true;
+      i--;
+    } else if (!std::strcmp(argv[i], "--bindings")) {
+      bindings = true;
       i--;
     } else {
       std::fprintf(stderr, "unknown option %s\n", argv[i]);
@@ -682,6 +774,7 @@ int main(int argc, char** argv) {
   sigaction(SIGALRM, &sal, nullptr);
   const itimerval watchdog = {{0, 0}, {trace_out ? 120 : 0, trace_out ? 0 : 300000}}, off = {};
   thread_setup();
+  if (bindings) return checkBindings();
   g_touch = touched_out != nullptr;
   struct Touched {
     uint64_t calls = 0, rip = 0;
@@ -701,7 +794,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no translation of %#lx\n", (unsigned long)rva);
     return 2;
   }
-  if (loop_out) return runLoop(rec, snap, iat, iat_bound, loop_out, lifted, watch);
+  if (loop_out) return runLoop(rec, snap, iat, iat_bound, loop_out, lifted, watch, trace_out, hook);
   std::map<uint64_t, uint64_t> port_unreached;
   size_t calls_faulted = 0;
   uint64_t port_calls = 0;
@@ -903,19 +996,7 @@ int main(int argc, char** argv) {
     std::fclose(f);
     std::printf("touched: %zu heap pages -> %s\n", touched.size(), touched_out);
   }
-  if (trace_out) {
-    FILE* f = std::fopen(trace_out, "w");
-    for (uint64_t r : executed) std::fprintf(f, "%lx\n", (unsigned long)r);
-    std::fclose(f);
-    f = std::fopen((std::string(trace_out) + ".icalls").c_str(), "w");
-    for (auto [site, t] : icalls) {
-      bool img = t >= g_exe.base && t < g_exe.base + g_exe.size;
-      std::fprintf(f, "%lx %s%lx\n", (unsigned long)site, img ? "rva " : "", (unsigned long)(img ? t - g_exe.base : t));
-    }
-    std::fclose(f);
-    std::printf("trace: %zu distinct instructions, %zu indirect-call targets -> %s\n", executed.size(), icalls.size(),
-                trace_out);
-  }
+  if (trace_out) writeTrace(trace_out, executed, icalls);
   for (auto& [key, k] : faults)
     if (key.first >> 63)
       std::printf("  call to %#lx (live address) from about rva %#lx in %lu calls\n", (unsigned long)key.second,

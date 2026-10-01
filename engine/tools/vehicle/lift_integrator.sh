@@ -4,9 +4,8 @@
 # Extra arguments go to lift.py (--probe FUNC_RVA for tse_vehicle_replay TSE_PROBE_CALL; never commit a probed .inc).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-D() { echo "--global $1=(gd$2+$3)"; }
 args=(
-  f27cf0 liftedIntegrateJob 'rcx:ptr->rax' --follow --stack 0x8000 --gs gTeb
+  f27cf0 liftedIntegrateJob 'rcx:ptr->rax' --follow --gs gTeb --rsp-arg
   # sub-handling GetType (vtable slot 2) on rcx
   $(for s in f27e22 f27e6a f287a5 f287da f294b2 f294fa f1ddb5 f1ddea f1e025 f1e05a f1e36e f1e4d2 f1e5aa f1e86a \
              f1fcfe f1fd4a f20585 f205ba f213f8 f2142a f23182 f232ba f23512 f2355a f235d5 f2360a f23699 f236da f2372a \
@@ -27,14 +26,5 @@ args=(
   --icall '5122644=x[0]=simd::set_ss(crtAtan2f(lane0(x[0]),lane0(x[1])));'
   --icall '51226d4=x[0]=simd::set_ss(crtPowf(lane0(x[0]),lane0(x[1])));'
   --icall '512292c=g[0]=static_cast<uint32_t>(crtRand());'
-  $(D 28cae00 28cae00 0) $(D 28cae28 28cae00 0x28)
-  $(D 2e9726c 2e97260 0xc) $(D 2e97518 2e97500 0x18)
-  $(D 4356810 4356800 0x10)
-  $(D 43dfb28 43dfb20 8) $(D 43dfb2c 43dfb20 0xc) $(D 43dfb30 43dfb20 0x10)
-  $(D 44556b4 44556b0 4)
-  $(D 446971d 4469700 0x1d)
-  $(for o in $(seq 0x64 0x10 0x174); do printf -- '--global %x=(gd4714900+%#x) ' $((0x4714900 + o)) $o; done)
-  $(D 471d920 471d920 0)
-  $(for o in 74 150 154 158 160 170 174 180 184 2e0 2e4 2e8 380 384 388; do printf -- '--global %x=(gd481dc00+0x%s) ' $((0x481dc00 + 0x$o)) $o; done)
 )
 python3 engine/tools/lift.py "${args[@]}" "$@" > engine/src/vehicle/f27cf0.inc

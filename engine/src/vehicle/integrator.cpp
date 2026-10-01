@@ -17,9 +17,6 @@ namespace tse::veh {
 
 uint32_t gRandSeed = 1;
 
-alignas(16) uint8_t gd28cae00[0x40], gd2e97260[0x20], gd2e97500[0x20], gd4356800[0x20], gd43dfb20[0x20],
-    gd44556b0[0x10], gd4469700[0x40], gd4714900[0x200], gd471d920[8], gd481dc00[0x400];
-
 int32_t subHandlingType(uint64_t obj) {
     uint64_t vt = rd<uint64_t>(obj) - kGtaBase;
     switch (vt) {
@@ -49,6 +46,8 @@ float archetypeSlot70(uint64_t obj) {
 
 }  // namespace
 
-uint64_t integrateJob(uint64_t job) { return ff27cf0::liftedIntegrateJob(reinterpret_cast<const void*>(job)); }
+uint64_t integrateJob(uint64_t rsp, uint64_t job) {
+    return ff27cf0::liftedIntegrateJob(rsp, reinterpret_cast<const void*>(job));
+}
 
 }  // namespace tse::veh

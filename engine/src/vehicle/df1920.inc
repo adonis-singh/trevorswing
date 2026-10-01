@@ -79,7 +79,7 @@ static void fdf1920(Cpu& c) {
     // df19ae: mov rcx, r13
     g[1] = (g[13] & ~0ull);
     // df19b1: call 0x1413be620
-    g[4] -= 8; f13be620(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x140df19b6ull); f13be620(c); g[4] += 8;
     // df19b6: test al, al
     { uint64_t a = (g[0] & 0xffull), b = (g[0] & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
@@ -172,7 +172,7 @@ Ldf1a30:
     // df1a37: mov rcx, qword ptr [rax + rsi*8]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[0] + g[6] * 8)));
     // df1a3b: call 0x140df2cb0
-    g[4] -= 8; fdf2cb0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x140df1a40ull); fdf2cb0(c); g[4] += 8;
     // df1a40: inc rsi
     { uint64_t a = (g[6] & ~0ull), r = (a + 1) & ~0ull;
       zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
@@ -2397,7 +2397,7 @@ Ldf2e0c:
     // df2e7a: movss dword ptr [rsi + 0x198], xmm0
     simd::store_ss(reinterpret_cast<float*>(P((g[6] + 0x198ull))), x[0]);
     // df2e82: call 0x1402a9ab0
-    g[4] -= 8; f2a9ab0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x140df2e87ull); f2a9ab0(c); g[4] += 8;
     // df2e87: movss xmm6, dword ptr [rip + 0x1688455]
     x[6] = simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b2e4))));
     // df2e8f: movaps xmm7, xmm6
@@ -2414,7 +2414,7 @@ Ldf2e0c:
     x[7] = simd::sub_ss(x[7], simd::load_ss(reinterpret_cast<const float*>(P(G(0x47125d8ull)))));
 Ldf2ea1:
     // df2ea1: call 0x1402a9ab0
-    g[4] -= 8; f2a9ab0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x140df2ea6ull); f2a9ab0(c); g[4] += 8;
     // df2ea6: xorps xmm0, xmm0
     x[0] = simd::setzero_ps();
     // df2ea9: test al, al
@@ -2580,35 +2580,45 @@ Ldf2f65:
     // df2fc3: je 0x140df302a
     if (zf) goto Ldf302a;
     // df2fc5: movss xmm0, dword ptr [rsi + 0x78]
-    liftUnreached(0xdf2fc5);
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[6] + 0x78ull))));
     // df2fca: xorps xmm1, xmm1
-    liftUnreached(0xdf2fca);
+    x[1] = simd::setzero_ps();
     // df2fcd: ucomiss xmm0, xmm1
-    liftUnreached(0xdf2fcd);
+    { simd::Flags f = simd::comi_ss(x[0], x[1]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // df2fd0: jbe 0x140df301c
-    liftUnreached(0xdf2fd0);
+    if (cf || zf) goto Ldf301c;
     // df2fd2: movzx ecx, byte ptr [rax + 0x28]
-    liftUnreached(0xdf2fd2);
+    g[1] = (static_cast<uint64_t>(rd<uint8_t>((g[0] + 0x28ull)))) & 0xffffffffull;
     // df2fd6: cmp ecx, 3
-    liftUnreached(0xdf2fd6);
+    { uint64_t a = (g[1] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(3)) & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // df2fd9: je 0x140df2ffe
-    liftUnreached(0xdf2fd9);
+    if (zf) goto Ldf2ffe;
     // df2fdb: cmp ecx, 5
-    liftUnreached(0xdf2fdb);
+    { uint64_t a = (g[1] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(5)) & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // df2fde: jne 0x140df300e
-    liftUnreached(0xdf2fde);
+    if (!zf) goto Ldf300e;
     // df2fe0: cmp qword ptr [rax + 0x3e0], 0
-    liftUnreached(0xdf2fe0);
+    { uint64_t a = static_cast<uint64_t>(rd<uint64_t>((g[0] + 0x3e0ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(0)) & ~0ull), r = (a - b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 63) & 1;
+    }
     // df2fe8: jne 0x140df301c
-    liftUnreached(0xdf2fe8);
+    if (!zf) goto Ldf301c;
     // df2fea: test byte ptr [rax + 0x2f8], 1
-    liftUnreached(0xdf2fea);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[0] + 0x2f8ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(1)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+    }
     // df2ff1: jne 0x140df301c
-    liftUnreached(0xdf2ff1);
+    if (!zf) goto Ldf301c;
     // df2ff3: test byte ptr [rax + 0x410], 8
-    liftUnreached(0xdf2ff3);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[0] + 0x410ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(8)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+    }
     // df2ffa: je 0x140df300e
-    liftUnreached(0xdf2ffa);
+    if (zf) goto Ldf300e;
     // df2ffc: jmp 0x140df301c
     liftUnreached(0xdf2ffc);
 Ldf2ffe:
@@ -2622,14 +2632,20 @@ Ldf2ffe:
     liftUnreached(0xdf300c);
 Ldf300e:
     // df300e: mov rax, qword ptr [rsi + 0x128]
-    liftUnreached(0xdf300e);
+    g[0] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x128ull)));
     // df3015: or byte ptr [rax + 0x987], 4
-    liftUnreached(0xdf3015);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[0] + 0x987ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(4)) & 0xffull), r = (a | b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+      wr<uint8_t>((g[0] + 0x987ull), static_cast<uint8_t>(r));
+    }
 Ldf301c:
     // df301c: mov rax, qword ptr [rsi + 0x128]
-    liftUnreached(0xdf301c);
+    g[0] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x128ull)));
     // df3023: or byte ptr [rax + 0x987], 2
-    liftUnreached(0xdf3023);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[0] + 0x987ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffull), r = (a | b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = of = false;
+      wr<uint8_t>((g[0] + 0x987ull), static_cast<uint8_t>(r));
+    }
 Ldf302a:
     // df302a: movaps xmm6, xmmword ptr [rsp + 0x40]
     x[6] = ld128((g[4] + 0x40ull));

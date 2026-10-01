@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Regenerates engine/src/vehicle/db8a00.inc and ea58a0.inc, translated by engine/tools/lift.py along the instructions
-# tse_vehphys_replay --trace saw execute (data/scratch/engine-vehicle/exec_<rva>.txt) and the virtual call targets it
-# saw (exec_<rva>.txt.icalls):
+# Regenerates engine/src/vehicle/<rva>.inc for the functions below, translated by engine/tools/lift.py along the
+# instructions tse_vehphys_replay --trace saw execute (data/scratch/engine-vehicle/exec_<rva>.txt, the union over the
+# recordings' per-call and --loop --hook traces) and the virtual call targets it saw (exec_<rva>.txt.icalls):
 #   0xdb8a00 CAutomobile::ProcessPhysics(vehicle, dt, canPostpone, timeslice). The job enqueue 0x141f70 hands the
 #     integrator job to the engine (enqueueJob); the external module query 0x701cb0 returns 0 (the replay's binding:
 #     the player's CControl).
@@ -9,6 +9,8 @@
 #   0xe0ad80 / 0xdf1920 CAutomobile vf +0x370 / +0x378 after the simulator update.
 #   0x10768f0 collider velocity update(collider, dt vector) from the collider job 0x1077ec0.
 #   0x10767e0 collider last matrix(collider, flag dl) from the simulator update (0x1080ae0).
+#   0x1077ec0 collider job(job): exec_1077ec0.txt from tse_vehphys_replay --loop --hook veh_vel --trace (the
+#     vehicle's collider alone).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/scratch/engine-vehicle
@@ -29,3 +31,4 @@ lift e0ad80 liftedWriteBackMatrix 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
 lift df1920 liftedVf378 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
 lift 10768f0 liftedColliderVelocity 'rcx:ptr,rdx:ptr->void'
 lift 10767e0 liftedColliderLastMatrix 'rcx:ptr,rdx:u64->void'
+lift 1077ec0 liftedColliderJob 'rcx:ptr->void'

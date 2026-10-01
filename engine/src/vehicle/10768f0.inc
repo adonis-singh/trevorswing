@@ -160,7 +160,7 @@ L1076a09:
     // 1076a36: lea r8, [rsp + 0x30]
     g[8] = (g[4] + 0x30ull);
     // 1076a3b: call 0x141ed0db0
-    g[4] -= 8; f1ed0db0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x141076a40ull); f1ed0db0(c); g[4] += 8;
 L1076a40:
     // 1076a40: movaps xmm4, xmmword ptr [rsi + 0x210]
     x[4] = ld128((g[6] + 0x210ull));

@@ -46,6 +46,7 @@ uint64_t bsearchHash(uint64_t key, uint64_t base, uint64_t n, uint64_t width) {
 #include "df1920.inc"
 #include "10768f0.inc"
 #include "10767e0.inc"
+#include "1077ec0.inc"
 
 }  // namespace
 
@@ -72,6 +73,8 @@ void colliderVelocity(uint64_t rsp, uint64_t collider, uint64_t dt) {
 void colliderLastMatrix(uint64_t rsp, uint64_t collider, uint64_t flag) {
     f10767e0::liftedColliderLastMatrix(rsp, reinterpret_cast<const void*>(collider), flag);
 }
+
+void colliderJob(uint64_t rsp, uint64_t job) { f1077ec0::liftedColliderJob(rsp, reinterpret_cast<const void*>(job)); }
 
 void automobileVf378(uint64_t rsp, uint64_t vehicle, uint64_t rdx, uint64_t r8, uint64_t r9) {
     fdf1920::liftedVf378(rsp, reinterpret_cast<const void*>(vehicle), reinterpret_cast<const void*>(rdx), r8, r9);
