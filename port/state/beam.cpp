@@ -118,17 +118,18 @@ LedgeRequestHead RefHead(uint32_t typeId, uint8_t size, const ledge::Entry& ref,
 }  // namespace
 
 bool TransitionPerch(bool force, const PerchTmInput& tm, const PerchTypeIds& ids, TransitionPerchEnv& env) {
-  const PerchRecord* r = env.Selected();
-  if (!r || r->type != 3) return false;
+  const launch::PerchRecord* r = env.Selected();
+  if (!r || r->Type != 3) return false;
   if (!force && !(5.0f >= tm.vel.y)) return false;
-  const uint8_t kind = r->kind;
+  const uint8_t kind = r->Kind;
+  const ledge::Entry ref = zip::LoadEntry(*r);
   if ((uint8_t(kind - 1) & 0xfd) == 0 && !env.Pressed()) return false;
   const bool block = tm.f7c4 & 1, noDirect = (tm.f7c4 >> 1) & 1;
   if ((noDirect || kind != 2) && block) return false;
-  const float dx = r->ref.point.x - tm.pos.x, dy = r->ref.point.y - tm.pos.y, dz = r->ref.point.z - tm.pos.z;
+  const float dx = ref.point.x - tm.pos.x, dy = ref.point.y - tm.pos.y, dz = ref.point.z - tm.pos.z;
   if (!force && tm.vel.y * 0.1f > dy) return false;
   if (!(dy >= -2.5f)) return false;
-  const bool component = env.HasPathComponent(r->ref.handle);
+  const bool component = env.HasPathComponent(ref.handle);
   const float speed = float(LenXZ_MaxXZ(tm.vel.x, tm.vel.z));
   if (speed > 18.0f || (!component && speed > 12.0f)) return false;
   const float horiz = float(LenXZ_MaxXZ(dx, dz));
@@ -137,22 +138,22 @@ bool TransitionPerch(bool force, const PerchTmInput& tm, const PerchTypeIds& ids
   if (kind == 2 && !noDirect) {
     if (!(0.04f >= tm.stickMag)) {
       BeamMoveRequest d{};
-      d.head = RefHead(ids.beamMove, 0x44, r->ref, r->ref.t);
+      d.head = RefHead(ids.beamMove, 0x44, ref, ref.t);
       d.anim = 0x84f42a6a;
       d.f41 = 1;
       return env.Request(0xb237d90, d.head);
     }
-    float t = r->ref.t;
-    env.PathT(r->ref.handle, t, &t);
+    float t = ref.t;
+    env.PathT(ref.handle, t, &t);
     BeamIdleRequest d{};
-    d.head = RefHead(ids.beamIdle, 0x50, r->ref, t);
+    d.head = RefHead(ids.beamIdle, 0x50, ref, t);
     d.anim = 0x84f42a6a;
     d.f4b = 1;
     return env.Request(0xb237840, d.head);
   }
   if (block) return false;
   PerchEnterRequest d{};
-  d.head = RefHead(ids.perchEnter, 0x54, r->ref, r->ref.t);
+  d.head = RefHead(ids.perchEnter, 0x54, ref, ref.t);
   d.anim = (w + 1.0f) > horiz ? 0x1b4bdf1d : 0x3389e2c7;
   return env.Request(0xb24d180, d.head);
 }

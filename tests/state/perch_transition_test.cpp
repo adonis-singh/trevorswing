@@ -25,7 +25,7 @@ struct RecordedEnv final : TransitionPerchEnv {
   uint64_t img;
   size_t cur = 0;
   bool desync = false;
-  PerchRecord rec{};
+  launch::PerchRecord rec{};
   int nRecord = 0, nRequest = 0;
 
   RecordedEnv(const st::Node& c, ts::Checker& chk, uint64_t img) : c(c), chk(chk), img(img) {}
@@ -75,12 +75,14 @@ struct RecordedEnv final : TransitionPerchEnv {
     return k->post_regs().rax;
   }
 
-  const PerchRecord* Selected() override {
+  const launch::PerchRecord* Selected() override {
     const st::Node* k = take("pc_gather");
     if (!k) return nullptr;
     arg(k, k->pre_regs().rdx, 0, "count out");
     if (!k->post_regs().rax) return nullptr;
-    rec = st::load<PerchRecord>(k->post_dump("rec"));
+    const auto d = k->post_dump("rec");
+    rec = {};
+    std::memcpy(&rec, d.data(), 0xc0);
     nRecord++;
     return &rec;
   }

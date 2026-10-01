@@ -8,6 +8,7 @@
 #include "msm2/ledge.h"
 #include "msm2/math.h"
 #include "msm2/state.h"
+#include "msm2/zip_perch.h"
 
 namespace msm2::state {
 
@@ -132,18 +133,6 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
 // ---- HTM vf218 0x112e110 (+0x6d0): the air states' perch enter ----------------------------------------------
 
 #pragma pack(push, 1)
-// The zip targeting perch record (0x130) as vf218 reads it.
-struct PerchRecord {
-  uint32_t type;      // +0x00 3 = perch
-  uint8_t f04[0x54];
-  ledge::Entry ref;   // +0x58 the perch point
-  uint8_t f9c[0x1c];
-  uint8_t kind;       // +0xb8 perch mode (LedgePath component 0xb1f8b70 +0x87)
-  uint8_t fb9[7];
-};
-static_assert(offsetof(PerchRecord, ref) == 0x58 && offsetof(PerchRecord, kind) == 0xb8 &&
-              sizeof(PerchRecord) == 0xc0);
-
 // The transition data of HeroStateBeamMove (ctor 0x120be30), HeroStateBeamIdle (0x1209010) and HeroStatePerchEnter
 // (0x134cd00), all on the LedgePath base 0x1218770 and TransitionData_InitBase 0x3674cd0.
 struct LedgeRequestHead {
@@ -201,7 +190,7 @@ struct PerchTypeIds {
 };
 
 struct TransitionPerchEnv {
-  virtual const PerchRecord* Selected() = 0;  // 0x11486e0([[tm+0x658]+0x258], null): the swept type-3 record
+  virtual const launch::PerchRecord* Selected() = 0;  // 0x11486e0([[tm+0x658]+0x258], null): the swept type-3 record
   virtual bool Pressed() = 0;                 // HeroButtonCache_Pressed 0x1056720([tm+0x60], 0x10e38fe, 0.2, 0, 0)
   // 0x34d2d20(handle) (not null-checked) and its LedgePath component 0xae9d900 (none in Los Santos).
   virtual bool HasPathComponent(uint64_t handle) = 0;
