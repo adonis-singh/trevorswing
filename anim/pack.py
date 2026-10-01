@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Packages clip dictionaries (.ycd) as the DLC pack `trevorswing` and installs it for GTA V Enhanced.
 
-Route (docs/anim.md): RageOpenV.asi (anim/loader/build_rageopenv.sh) mounts ~/Games/GTAV/newmods/ over
+Route (docs/anim.md): RageOpenV.asi (anim/loader/build_rageopenv.sh) mounts <game>/newmods/ over
 common:/, platform:/ and dlcpacks:/, allows OPEN (unencrypted) RPFs and skips the rpf.cache check. The pack is
   newmods/common/data/dlclist.xml            the game's update.rpf dlclist.xml + dlcpacks:/trevorswing/
   newmods/dlcpacks/trevorswing/dlc.rpf       OPEN RPF: setup2.xml, content.xml,
                                              x64/anim/ingame/clip_trevorswing.rpf (OPEN, the .ycd files)
-No original game file is modified.
+No original game file is modified. <game> is the directory of the instance GTA_INSTANCE (gta/harness/gtalock.py).
 
 Usage:
   pack.py install <dict.ycd>...    build the pack from these dictionaries and install it with RageOpenV
@@ -18,7 +18,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GTA = Path.home() / "Games" / "GTAV"
+sys.path.insert(0, str(ROOT / "gta" / "harness"))
+import gtalock  # noqa: E402
+
+GTA = gtalock.GAME
 YCDTOOL = ["dotnet", str(ROOT / "data/gta/ycdtool/ycdtool.dll")]
 BUILD = ROOT / "data" / "anim" / "pack"
 DLCLIST = ROOT / "data" / "anim" / "gtafiles" / "dlclist.xml"

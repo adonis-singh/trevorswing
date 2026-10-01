@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot GTA V Enhanced headless into story-mode free roam as Trevor in downtown Los Santos.
 
-Steps: reset the story save, install the plugin and the RageOpenV clip pack, start the game (tmux gta5), confirm Display Calibration,
+Steps: reset the story save, install the plugin and the RageOpenV clip pack, start the game (tmux session of the GTA_INSTANCE, gtalock.py), confirm Display Calibration,
 select the STORY tab on the landing page (Enter is only pressed after STORY is verified selected, so Online can
 never be entered), wait for the plugin, switch to Trevor with the character wheel, teleport downtown, set time
 and weather, screenshot. Prints the boot-to-free-roam time.
@@ -23,10 +23,9 @@ import gtactl
 import gtalock
 
 ROOT = Path(__file__).resolve().parents[2]
-GTA = Path.home() / "Games" / "GTAV"
+GTA = gtalock.GAME
 HARNESS = ROOT / "gta" / "harness" / "gta.sh"
-PROFILE = (Path.home() / "Games/prefixes/gta5/pfx/drive_c/users/Public/Documents/Socialclub/RUNE/GTAV Enhanced"
-           / "101001101010")
+PROFILE = gtalock.PREFIX / "pfx/drive_c/users/Public/Documents/Socialclub/RUNE/GTAV Enhanced/101001101010"
 # 100% completion story save "Uncalculated Risk" from https://gtasnp.com/lJ9Ss0 (legacy 2015 PC save; loads in
 # Enhanced). Kept outside the repo.
 SAVE = Path.home() / "Games" / "gta5-saves" / "lJ9Ss0" / "SGTA50000"
@@ -132,7 +131,7 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
     install()
     t0 = time.time()
     print(sh("start"), flush=True)
-    tmp = ROOT / "data" / "gta" / "run" / "boot_probe.png"
+    tmp = gtalock.RUN / "boot_probe.png"
 
     # Menus. The plugin's "started" event only means scripts run; the world is up once state answers with control.
     since = 0
@@ -198,7 +197,7 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
         time.sleep(1)
     print(f"{time.time() - t0:6.1f}s gameplay camera rendering", flush=True)
     boot = time.time() - t0
-    (ROOT / "data" / "gta" / "run" / "boot_time").write_text(f"{boot:.1f}\n")
+    (gtalock.RUN / "boot_time").write_text(f"{boot:.1f}\n")
     time.sleep(2)
     sh("shot", shot_path)
     print(f"boot to free roam as Trevor in downtown: {boot:.1f}s; screenshot {shot_path}")

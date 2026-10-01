@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # GTA V Enhanced under headless gamescope via umu, as ~/Games/run-gta5.sh but without Proton logging
-# (PROTON_LOG=1 grew ~/Games/logs/steam-3240220.log to 1.25 GB of exception traces).
+# (PROTON_LOG=1 grew ~/Games/logs/steam-3240220.log to 1.25 GB of exception traces). gta.sh start passes the
+# instance's game directory and Wine prefix (gtalock.py paths).
+: "${GTA_GAME:?}" "${GTA_PREFIX:?}"
 export XDG_RUNTIME_DIR=/run/user/1000
 export GAMEID=umu-3240220 PROTONPATH="$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-3"
-export WINEPREFIX="$HOME/Games/prefixes/gta5"
+export WINEPREFIX="$GTA_PREFIX"
 export WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"
 unset PROTON_LOG PROTON_LOG_DIR
-cd "$HOME/Games/GTAV"
+cd "$GTA_GAME"
 export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
-exec gamescope --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- umu-run "$HOME/Games/GTAV/PlayGTAV.exe" -nobattleye -noBE "$@"
+exec gamescope --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- umu-run "$GTA_GAME/PlayGTAV.exe" -nobattleye -noBE "$@"

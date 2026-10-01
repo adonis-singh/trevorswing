@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Point launch in game (run through session.py; screenshots go to $TS_SESSION_DIR, CSV to data/gta/ctl/launch.csv).
+"""Point launch in game (run through session.py; screenshots go to $TS_SESSION_DIR, CSV to launch.csv in gtactl.CTL).
 
   demo_launch.py air | ground
 
@@ -79,7 +79,7 @@ def main() -> None:
     print("states", " ".join(seen))
     print("after", s)
 
-    rows = list(csv.DictReader(open(ROOT / "data/gta/ctl/launch.csv")))
+    rows = list(csv.DictReader(open(gtactl.CTL / "launch.csv")))
     hosts = [r["host"] for r in rows]
     seq = [h for k, h in enumerate(hosts) if k == 0 or hosts[k - 1] != h]
     print("host sequence", " ".join(seq))

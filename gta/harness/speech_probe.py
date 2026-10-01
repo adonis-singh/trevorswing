@@ -164,7 +164,7 @@ def main() -> None:
     (SDIR / "speech_probe.json").write_text(json.dumps(
         {"ground_z": z0, "voice_hash": voice, "context_exists": exists, "events": events,
          "audio": json.loads(Path(str(SDIR / "speech_probe.wav") + ".json").read_text())}, indent=1))
-    os.replace(ROOT / "data/gta/ctl/speech_probe.csv", SDIR / "speech_probe.csv")
+    os.replace(gtactl.CTL / "speech_probe.csv", SDIR / "speech_probe.csv")
     print("wrote", SDIR / "speech_probe.json")
 
 

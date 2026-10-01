@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Build the plugin from the committed tree (HEAD) only: every gta5 session loads this one DLL, so nobody's
-# uncommitted edits may end up in it. Outputs are copied to gta/plugin/build/, where boot.py, gta.sh start and
-# gta.sh reload load them from.
+# Build the plugin from the committed tree (HEAD) only: every GTA session (both instances, gta/harness/gtalock.py)
+# loads this one DLL, so nobody's uncommitted edits may end up in it. Outputs are copied to gta/plugin/build/, where
+# boot.py, gta.sh start and gta.sh reload load them from.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 SNAP="$ROOT/data/gta/buildsrc"
 OUT="$ROOT/data/gta/buildsnap"
-mkdir -p "$SNAP" "$ROOT/gta/plugin/build"
+mkdir -p "$SNAP" "$ROOT/gta/plugin/build" "$ROOT/data/locks"
+# One build at a time; the outputs are renamed into place, so a starting game never loads a half-copied DLL.
+exec 9>"$ROOT/data/locks/plugin_build"
+flock 9
 # Refresh the snapshot in place (unchanged files keep their timestamps, so ninja rebuilds only what changed).
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -15,6 +18,9 @@ git -C "$ROOT" archive "$REV" CMakeLists.txt cmake engine/include port tests vol
 rsync -rlpc --delete "$TMP/" "$SNAP/"  # no -t: changed files get a new mtime, so ninja rebuilds them
 cmake -S "$SNAP" -B "$OUT" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$SNAP/cmake/mingw.cmake" >/dev/null
 cmake --build "$OUT" --target TrevorSwing TrevorSwingCore
-cp "$OUT/TrevorSwing.asi" "$OUT/TrevorSwingCore.dll" "$ROOT/gta/plugin/build/"
+for f in TrevorSwing.asi TrevorSwingCore.dll; do
+  cp "$OUT/$f" "$ROOT/gta/plugin/build/$f.tmp"
+  mv "$ROOT/gta/plugin/build/$f.tmp" "$ROOT/gta/plugin/build/$f"
+done
 echo "$REV" > "$ROOT/gta/plugin/build/commit"
 echo "built from HEAD $REV"

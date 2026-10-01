@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# GTA V headless harness primitives. Only this workstream runs GTA (tmux session gta5).
+# GTA V headless harness primitives for the instance GTA_INSTANCE (gta5 or gta5b, gtalock.py; tmux session of
+# that name).
 # Usage: gta.sh start|stop|status|pid|display|socket|shot <out.png>|key <xdotool keys...>|keydown <k>|keyup <k>
-# start requires the gta5 lock: gtalock.py lock <workstream> and GTA_OWNER=<workstream>.
+# start requires the instance's lock: gtalock.py lock <workstream> and GTA_OWNER=<workstream>.
 set -euo pipefail
 
-SESSION=gta5
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-STATE="$ROOT/data/gta/run"
-PREFIX="$HOME/Games/prefixes/gta5/pfx"
+eval "$(python3 "$ROOT/gta/harness/gtalock.py" paths)"
+SESSION=$GTA_INSTANCE
+STATE=$GTA_RUN
+PREFIX="$GTA_PREFIX/pfx"
 export XDG_RUNTIME_DIR=/run/user/1000
 mkdir -p "$STATE"
 
@@ -28,20 +30,21 @@ gs_socket() {
 case "${1:-}" in
   start)
     python3 "$ROOT/gta/harness/gtalock.py" require
-    tmux has-session -t "$SESSION" 2>/dev/null && { echo "session $SESSION already exists" >&2; exit 1; }
-    mkdir -p "$ROOT/data/gta/ctl"
-    : > "$ROOT/data/gta/ctl/in.txt"
-    : > "$ROOT/data/gta/ctl/out.txt"
+    tmux has-session -t "=$SESSION" 2>/dev/null && { echo "session $SESSION already exists" >&2; exit 1; }
+    mkdir -p "$GTA_CTL"
+    : > "$GTA_CTL/in.txt"
+    : > "$GTA_CTL/out.txt"
     date +%s.%N > "$STATE/start_time"
     tmux new-session -d -s "$SESSION" -x 200 -y 50 \
-      "TREVORSWING_CTL='$ROOT/data/gta/ctl' TREVORSWING_CORE='$ROOT/gta/plugin/build/TrevorSwingCore.dll' \
+      "GTA_GAME='$GTA_GAME' GTA_PREFIX='$GTA_PREFIX' \
+       TREVORSWING_CTL='$GTA_CTL' TREVORSWING_CORE='$ROOT/gta/plugin/build/TrevorSwingCore.dll' \
        TREVORSWING_VOLUMES='$ROOT/data/gta/volumes/gta_swing_volumes_v1.tsvol' \
        TREVORSWING_TUNING='$ROOT/data/gta/tuning/high_swings.tst' \
        TREVORSWING_ANIMGRAPH='$ROOT/data/anim/graph' \
        '$ROOT/gta/harness/run-gta5.sh' 2>&1 | tee '$STATE/console.log'"
     # The pane runs a pipeline; the gamescope process is the pane shell's child.
     for _ in $(seq 50); do
-      pid=$(pgrep -u "$USER" -f '^gamescope --backend headless' -P "$(tmux display -p -t "$SESSION" '#{pane_pid}')" || true)
+      pid=$(pgrep -u "$USER" -f '^gamescope --backend headless' -P "$(tmux display -p -t "=$SESSION:" '#{pane_pid}')" || true)
       [ -n "$pid" ] && break; sleep 0.2
     done
     [ -n "$pid" ] || { echo "gamescope did not start" >&2; exit 1; }
@@ -59,7 +62,7 @@ case "${1:-}" in
     kill "$pid" 2>/dev/null || true
     for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
     WINEPREFIX="$PREFIX" wineserver -k 2>/dev/null || true
-    tmux kill-session -t "$SESSION" 2>/dev/null || true
+    tmux kill-session -t "=$SESSION" 2>/dev/null || true
     rm -f "$STATE/gamescope.pid" "$STATE/display" "$STATE/socket"
     echo stopped
     ;;

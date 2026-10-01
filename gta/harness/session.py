@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""One-shot scripted GTA session: take the gta5 lock, boot to free roam, run a script, collect logs and
-screenshots, stop the game, release the lock.
+"""One-shot scripted GTA session on the instance GTA_INSTANCE (gtalock.py): take its lock, boot to free roam, run a
+script, collect logs and screenshots, stop the game, release the lock.
 
   session.py --owner OWNER [--name NAME] [--location legion|mazebank] SCRIPT [ARGS...] [:: SCRIPT [ARGS...]]...
 
@@ -13,9 +13,9 @@ SCRIPT is either
 
 Output: data/gta/sessions/<name>-<YYYYmmdd-HHMMSS>/ with session.json (script, exit code, boot time,
 duration), script.log (stdout+stderr), ctl_out.txt (the control-channel replies of this session),
-console.log (Proton/game console), ScriptHookV.log, CSVs written to data/gta/ctl/ during the session,
-boot.png and final.png. Several scripts separated by `::` run in order in the same session (stopping at the
-first failure). Exit code: the script's, or 3 if the lock is held by someone else.
+console.log (Proton/game console), ScriptHookV.log, CSVs written to the instance's control directory
+(gtalock.CTL) during the session, boot.png and final.png. Several scripts separated by `::` run in order in the
+same session (stopping at the first failure). Exit code: the script's, or 3 if the lock is held by someone else.
 If OWNER already holds the lock, it is kept afterwards; otherwise it is released.
 """
 import argparse
@@ -33,7 +33,7 @@ import gtalock
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "gta" / "harness"
-GTA = Path.home() / "Games" / "GTAV"
+GTA = gtalock.GAME
 
 
 def run_txt(path: Path, sdir: Path) -> int:
@@ -110,7 +110,7 @@ def main() -> None:
             for f in ("TrevorSwingCore.dll", "commit"):
                 shutil.copy2(ROOT / "gta/plugin/build" / f, sdir / f)
         subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=False)
-        for src in (ROOT / "data/gta/run/console.log", GTA / "ScriptHookV.log", GTA / "TrevorSwing.error.txt"):
+        for src in (gtalock.RUN / "console.log", GTA / "ScriptHookV.log", GTA / "TrevorSwing.error.txt"):
             if src.exists():
                 shutil.copy2(src, sdir / src.name)
         if not held_before:

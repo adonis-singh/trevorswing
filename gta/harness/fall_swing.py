@@ -231,7 +231,7 @@ def main() -> None:
     clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
     cap.send_signal(signal.SIGINT)
     cap.wait(60)
-    os.replace(ROOT / "data/gta/ctl/fall_swing.csv", SDIR / "fall_swing.csv")
+    os.replace(gtactl.CTL / "fall_swing.csv", SDIR / "fall_swing.csv")
     results.update({"runs": runs, "marks": marks, "clocks_mono_raw_ns": clocks,
                     "audio": json.loads((SDIR / "fall_swing.wav.json").read_text())})
     (SDIR / "fall_swing.json").write_text(json.dumps(results, indent=1))

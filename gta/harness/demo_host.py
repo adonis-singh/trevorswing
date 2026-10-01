@@ -122,7 +122,7 @@ def main() -> None:
     print("after", s)
     assert s["active"] == "0" and s["last_exit"] == "grounded", s
 
-    rows = list(csv.DictReader(open(ROOT / "data/gta/ctl/host_swing.csv")))
+    rows = list(csv.DictReader(open(gtactl.CTL / "host_swing.csv")))
     hosts = [r["host"] for r in rows]
     seq = [h for k, h in enumerate(hosts) if k == 0 or hosts[k - 1] != h]
     driven = [r for r in rows if r["host"] != "gta"]

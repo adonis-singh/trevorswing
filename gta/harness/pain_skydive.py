@@ -65,7 +65,7 @@ def main() -> None:
         frames(90)
         mark(name + "_end")
     send("log off")
-    os.replace(ROOT / "data/gta/ctl/pain_skydive.csv", SDIR / "pain_skydive.csv")
+    os.replace(gtactl.CTL / "pain_skydive.csv", SDIR / "pain_skydive.csv")
     rows = list(csv.DictReader(open(SDIR / "pain_skydive.csv")))
     by = {int(r["frame"]): r for r in rows}
     out = {}

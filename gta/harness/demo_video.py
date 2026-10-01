@@ -224,7 +224,7 @@ def main() -> None:
     finally:
         cap.send_signal(signal.SIGINT)
         cap.wait(60)
-    os.replace(ROOT / "data/gta/ctl/demo.csv", SDIR / "demo.csv")
+    os.replace(gtactl.CTL / "demo.csv", SDIR / "demo.csv")
     meta = {"commit": commit, "traversal": parse(send("swing"))["traversal"], "marks": marks, "states": seqs,
             "clocks_mono_raw_ns": clocks, "audio": json.loads((SDIR / "demo.wav.json").read_text())}
     (SDIR / "demo.json").write_text(json.dumps(meta, indent=1))

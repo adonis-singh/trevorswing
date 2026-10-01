@@ -3,7 +3,7 @@
 
   with audio.Recorder(path) as rec: ...   records GTA's sink-input to path (wav, 48 kHz stereo s16)
 
-GTA's sink-input is the one whose client process runs in the gta5 Wine prefix (gtalock.GTA_PREFIX). The sidecar
+GTA's sink-input is the one whose client process runs in the instance's Wine prefix (gtalock.in_prefix). The sidecar
 <path>.json holds the stream index and `start_raw_us`: CLOCK_MONOTONIC_RAW time of sample 0, estimated from the
 file growth (each poll gives now - samples/rate; the minimum is the least delayed). Wine's QueryPerformanceCounter
 reads the same clock, so plugin qpc_us stamps (CSV column, ping reply) index the wav directly after the offset
@@ -35,7 +35,7 @@ def gta_sink_input() -> int:
             env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
         except (FileNotFoundError, PermissionError):
             continue
-        if any(e.startswith(gtalock.GTA_PREFIX) for e in env):
+        if gtalock.in_prefix(env):
             found.append(s["index"])
     assert len(found) == 1, f"GTA sink-inputs: {found}"
     return found[0]

@@ -171,7 +171,7 @@ def run(cfg_path: Path) -> None:
     frames(5)
     send("log off")
     f0 = int(parse(gtactl.wait_event("padscript_start", pos, 5))["frame"])
-    lead_log = {int(r["frame"]): r for r in csv.DictReader(open(ROOT / "data/gta/ctl" / f"sbs_{name}_lead.csv"))}
+    lead_log = {int(r["frame"]): r for r in csv.DictReader(open(gtactl.CTL / f"sbs_{name}_lead.csv"))}
     hand = next((k for k in range(rt) if lead_log[f0 + k]["host"] != "gta"), rt)
     gta_m = math.dist(*[(float(lead_log[f]["x"]), float(lead_log[f]["y"])) for f in (f0, f0 + hand)])
     export, s0 = msm2_export(ROOT / cfg["msm2"])
@@ -202,7 +202,7 @@ def run(cfg_path: Path) -> None:
     cap.send_signal(signal.SIGINT)
     cap.wait(30)
     start = parse(gtactl.wait_event("padscript_start", pos, 5))
-    log = ROOT / "data/gta/ctl" / f"sbs_{name}.csv"
+    log = gtactl.CTL / f"sbs_{name}.csv"
     shutil.copy2(log, sdir / log.name)
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],

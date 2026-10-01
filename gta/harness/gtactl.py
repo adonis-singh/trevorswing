@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Client for the TrevorSwing plugin control channel (data/gta/ctl/in.txt -> out.txt).
+"""Client for the TrevorSwing plugin control channel (in.txt -> out.txt in the instance's control directory,
+gtalock.CTL; data/gta/ctl for gta5).
 
 CLI: gtactl.py <command> [args...]      prints the reply payload, exit 1 on "err"
      gtactl.py --timeout 60 <command>   custom reply timeout in seconds
@@ -11,8 +12,9 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-CTL = ROOT / "data" / "gta" / "ctl"
+import gtalock
+
+CTL = gtalock.CTL
 _ids = itertools.count(int(time.time() * 1000) % 1_000_000_000)
 
 
