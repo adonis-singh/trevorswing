@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/anim.h"
 #include "msm2/math.h"
 
 namespace msm2::launch {
@@ -231,6 +232,46 @@ static_assert(offsetof(ZipToPointLaunch, ZipTime) == 0x4a4 && offsetof(ZipToPoin
 static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPointLaunch, Intercept) == 0x434 &&
               offsetof(ZipToPointLaunch, LocalOffset) == 0x448 && offsetof(ZipToPointLaunch, Phase) == 0x480 &&
               offsetof(ZipToPointLaunch, PhaseWindow) == 0x4d8 && offsetof(ZipToPointLaunch, FaceTargetForward) == 0x510);
+
+// ---- processor phases (batch A 0x139e0e0 parts) ---------------------------------------------------
+
+// Engine state and calls of the processor phase functions outside the processor and the hero graph.
+// `Hero` = [[p+0x10]] world matrix (identity 0xa019980 when null); vf+0xb0 is p.Target.
+struct ProcEngine {
+  virtual float TimeToTarget() = 0;           // vf+0xa0 0x139ab60
+  virtual bool Layer0Phase(float* phase) = 0;  // layer 0 instance +0x3f0 (false: no instance)
+  virtual float RequestedDuration() = 0;      // +0x400 of the instance of the last Request
+  virtual void ZipSpeedSetup() = 0;           // 0x139f910
+  // 0x13a1af0
+  virtual void IntroAttach() = 0;             // 0x13a0430(p), mover +0x154 |= 1
+  virtual Vec3 MoverVelocity() = 0;           // mover [+0xf0]+0xf8 vf+0x80(1)
+  virtual bool TrackerVelocity(Vec3* v) = 0;  // tracker [+0xf0]+0x250 present: its +0x104
+  virtual float MoverHeight() = 0;            // fmin(0x35139b0(mover), mover +0x6e0)
+  virtual float MoverF6dc() = 0;              // mover +0x6dc
+  // arrival
+  virtual void PlantedMessages() = 0;         // 0x139d2b0 message 0x4e1801ad to the target (and obstacle)
+  virtual void WindowDetach() = 0;            // 0x139e4c0 before its +0x439 = 0
+  // StartFlying 0x13a12f0
+  virtual uint8_t TargetKind() = 0;           // LedgePath +0x87 of entity +0x100, 0 without one
+  virtual void SetGraphHash(uint32_t var, uint32_t value) = 0;  // 0x28ce990(g, var, value)
+  virtual void BendableNotify() = 0;          // +0x4fd / +0x4fe with the tracker: 0xba40e0
+  virtual void WarpInit() = 0;                // 0x32d1340(+0x248, hero, instance, 0, 0)
+  virtual void TrackerLedge() = 0;            // !+0x50a && +0x50b: 0xf32d30(tracker, ref(+0x100, +0x234))
+  virtual void GraphFlag() = 0;               // 0x28ceaf0(g, 0x65df552d, 0)
+  virtual void HeroF32780() = 0;              // +0x4fe: 0xf32780([+0x10])
+  virtual void ObjSetFlag(uint32_t bit, bool on) = 0;  // [[+0xf0]+0xa8] vf+0x50 (on) / vf+0x58 (off)
+};
+
+// vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
+void PlayRate(ZipToPointLaunch& p, anim::AnimGraph& g, ProcEngine& e);
+// vf35 0x139caf0 is anim::ZipAnimVars (msm2/anim_zip.h).
+// 0x13a1af0: intro clip done, next intro clip or the approach; entry accelerations +0x41c / +0x420.
+void IntroNext(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, ProcEngine& e);
+// vf+0x148 0x139d2b0 / vf+0x150 0x139d570: fly clip done.
+void ArrivePlanted(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, ProcEngine& e);
+void ArriveWindow(ZipToPointLaunch& p, anim::AnimGraph& g, ProcEngine& e);
+// 0x13a12f0: approach done, start the fly clip.
+void StartFlying(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, ProcEngine& e);
 
 // ---- processor zip flight -----------------------------------------------------------------------
 

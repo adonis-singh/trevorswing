@@ -1,0 +1,218 @@
+// HeroStateZipToPointLaunch processor phases: play rate vf33 0x139c5c0, intro exit 0x13a1af0, arrival 0x139d2b0 / 0x139d570, StartFlying 0x13a12f0. docs/re/pointlaunch.md section 5.
+#include <cmath>
+#include <cstring>
+
+#include "msm2/launch.h"
+
+namespace msm2::launch {
+
+namespace {
+
+constexpr float kOne = 1.0f;
+
+Vec3 TargetPos(const ZipToPointLaunch& p) { return {p.Target[3][0], p.Target[3][1], p.Target[3][2]}; }
+
+// sqrt((s*z)^2 + (s*x)^2)*m, s = 1/m, 0 unless 0 < m.
+float LenXZ(float x, float z, float m) {
+  const float s = kOne / m;
+  const float zs = z * s, xs = x * s;
+  const float r = std::sqrt(zs * zs + xs * xs) * m;
+  return 0.0f < m ? r : 0.0f;
+}
+
+}  // namespace
+
+void PlayRate(ZipToPointLaunch& p, anim::AnimGraph& g, ProcEngine& e) {
+  const float dur = g.LayerDuration(0);
+  float phase;
+  const float t = e.Layer0Phase(&phase) ? dur * phase : 0.0f;
+  const float rem = fmax_sse(dur - t, 0.0f);
+  const float tt = e.TimeToTarget();
+  float rate = 1.0f;
+  const uint32_t cur = p.Phase;
+  if ((cur == p.PhaseApproach || cur == p.PhaseIntro2) && !p.F504 && !p.F505) {
+    const bool late = cur == p.PhaseApproach && t > p.F49c;
+    if (!p.F4e8 && !late) {
+      rate = (p.F490 + p.F49c) / p.IntroTime;
+    } else {
+      e.ZipSpeedSetup();
+      const float x = rem + FloatFromBits(0x3ea8f5c3);
+      if (!(tt >= x) && !(tt < 0.001f)) rate = x / tt;
+    }
+  } else if (cur == p.PhaseIntro) {
+    rate = 1.5f;
+  } else if (cur == p.PhasePlanted) {
+    rate = p.F50d ? FloatFromBits(0x3faccccd) : 1.0f;
+  } else if (cur == p.PhaseFly) {
+    if (p.Substate == 0) {
+      if (!(t < p.FlyMinT) && !(tt < 0.001f)) rate = fmax_sse(rem / tt, FloatFromBits(0x3e19999a));
+    } else if (p.Substate - 1 <= 1) {
+      rate = p.FlyRate;
+    }
+  }
+  g.SetRate(rate, 0);
+}
+
+void IntroNext(ZipToPointLaunch& p, const Mat4& H, anim::AnimGraph& g, ProcEngine& e) {
+  const uint32_t cur = p.Phase;
+  bool again;
+  uint32_t next;
+  if (cur == p.PhaseApproach || (cur == p.PhaseIntro2 && p.PhaseIntro2 != 0)) {
+    again = true;
+    next = p.PhaseApproach;
+  } else {
+    again = false;
+    next = p.PhaseIntro2 != 0 ? p.PhaseIntro2 : p.PhaseApproach;
+  }
+  const uint32_t h = g.Request(next, -1.0f);
+  if (g.HandleInstance(h) && p.F505 && !p.F506) g.SetInstanceFlag(0xb9381d66);
+  p.Phase = next;
+  if (again) return;
+  if (p.F504 && p.F4ff) e.IntroAttach();
+  if (p.F504 || p.F505) {
+    p.IntroVel = {0.0f, 0.0f, 0.0f};
+    p.EntryVel = {0.0f, 0.0f, 0.0f};
+    p.IntroAccelXZ = -3.0f;
+    p.IntroAccelY = -20.0f;
+    return;
+  }
+  p.EntryVel = p.IntroVel = e.MoverVelocity();
+  const Vec3 tp = TargetPos(p);
+  const float dx = tp.x - H.r[3].x, dy = tp.y - H.r[3].y, dz = tp.z - H.r[3].z;
+  const float mXZ = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), 0.0f));
+  float dirX = dx, dirZ = dz;
+  if (mXZ > 0.0f) {
+    const float s = kOne / mXZ;
+    const float zs = dz * s, xs = dx * s;
+    const float k = kOne / std::sqrt(zs * zs + xs * xs);
+    dirX = k * xs;
+    dirZ = k * zs;
+  }
+  Vec3 tv;
+  if (p.F502 && e.TrackerVelocity(&tv)) {
+    p.EntryVel.x = tv.x * 4.0f + p.EntryVel.x;
+    p.EntryVel.y = tv.y * 4.0f + p.EntryVel.y;
+    p.EntryVel.z = tv.z * 4.0f + p.EntryVel.z;
+    p.IntroVel = p.EntryVel;
+  }
+  const float vx = p.IntroVel.x, vz = p.IntroVel.z;
+  const float distXZ = LenXZ(dx, dz, mXZ);
+  const float speedXZ = LenXZ(vx, vz, fmax_sse(fabs_bits(vz), fabs_bits(vx)));
+  const float mV = fmax_sse(fmax_sse(fabs_bits(vz), 0.0f), fabs_bits(vx));
+  float vdx = vx, vdz = vz;
+  if (mV > 0.0f) {
+    const float s = kOne / mV;
+    const float zs = s * vz, xs = s * vx;
+    const float k = kOne / std::sqrt(zs * zs + xs * xs);
+    vdx = k * xs;
+    vdz = k * zs;
+  }
+  const float near = fmin_sse(speedXZ * p.IntroTime, distXZ * 0.75f) - 2.5f;
+  const float A = near * fmax_sse(dirX * vdx + vdz * dirZ, 0.0f) + 2.5f;
+  const float dist3 = Len({dx, dy, dz});
+  bool setup = !(dist3 >= 1.5f);
+  if (!setup && !(dist3 >= 8.0f)) {
+    const Vec3 n = Norm({dx, dy, dz});
+    const float dot = (vx * n.x + p.IntroVel.y * n.y) + p.IntroVel.z * n.z;
+    const float tt = dot > 1.0f ? dist3 / dot : 1e30f;
+    setup = !(tt >= 0.4f);
+  }
+  if (setup) e.ZipSpeedSetup();
+  const float f = p.IntroTime;
+  p.IntroAccelXZ = (speedXZ - f * 1.5f) * f >= A ? ((A - f * speedXZ) + (A - f * speedXZ)) / (f * f) : -3.0f;
+  const float x = e.MoverHeight();
+  float lo = 0.0f;
+  if (x >= 4.0f) {
+    const float L = Ramp(x, 8.0f, 30.0f);
+    lo = -1.0f - (L + L);
+  }
+  const float f2 = p.IntroTime;
+  const float vy = p.IntroVel.y;
+  const float e5 = (vy - f2 * 10.0f) * f2;
+  if (!(0.0f >= e.MoverF6dc())) {
+    p.IntroAccelY = 0.0f;
+  } else if (e5 > 3.0f) {
+    const float a = 3.0f - vy * f2;
+    p.IntroAccelY = (a + a) / (f2 * f2);
+  } else if (!(e5 >= lo)) {
+    const float a = lo - vy * f2;
+    p.IntroAccelY = (a + a) / (f2 * f2);
+  } else {
+    p.IntroAccelY = -20.0f;
+  }
+}
+
+void ArrivePlanted(ZipToPointLaunch& p, const Mat4& H, anim::AnimGraph& g, ProcEngine& e) {
+  g.Request(p.PhasePlanted, -1.0f);
+  p.Phase = p.PhasePlanted;
+  Mat4 local;
+  std::memcpy(&local, p.TargetLocal, sizeof local);
+  const Mat4 w = Mul(H, local);
+  std::memcpy(p.PlantedWorld, &w, sizeof w);
+  std::memcpy(p.snapshot, &p.TargetHandle, sizeof p.snapshot);
+  p.Planted = 1;
+  e.PlantedMessages();
+}
+
+void ArriveWindow(ZipToPointLaunch& p, anim::AnimGraph& g, ProcEngine& e) {
+  g.Request(p.PhaseWindow, -1.0f);
+  p.Phase = p.PhaseWindow;
+  e.WindowDetach();
+  p.Planted = 0;
+}
+
+void StartFlying(ZipToPointLaunch& p, const Mat4& H, anim::AnimGraph& g, ProcEngine& e) {
+  g.Restart(0);
+  const uint8_t kind = e.TargetKind();
+  if (kind == 8) e.SetGraphHash(0x4548da6, 0xc5de725a);
+  else if (kind == 7) e.SetGraphHash(0x4548da6, 0xa3460509);
+  if (p.F4fd || p.F4fe) e.BendableNotify();
+  const uint32_t h = g.Request(p.PhaseFly, -1.0f);
+  if (!g.HandleInstance(h)) return;
+  p.Phase = p.PhaseFly;
+  p.ZipTime = e.RequestedDuration();
+  e.WarpInit();
+  e.ZipSpeedSetup();
+  if (!p.F50a && p.F50b) {
+    e.TrackerLedge();
+    p.F50a = 1;
+  }
+  p.F460 = 0.1f;
+  e.GraphFlag();
+  if (p.F4fe) e.HeroF32780();
+  const Vec3 tp = TargetPos(p);
+  if (p.Substate - 1 > 1) {
+    if (p.UseTargetForward) {
+      float dx = H.r[3].x - tp.x, dz = H.r[3].z - tp.z;
+      const float m = fmax_sse(fmax_sse(fabs_bits(dz), 0.0f), fabs_bits(dx));
+      const float s = kOne / m;
+      const float zs = dz * s, xs = dx * s;
+      const float r = std::sqrt(zs * zs + xs * xs) * m;
+      const float len = 0.0f < m ? r : 0.0f;
+      if (len > 1.0f) {
+        dx = dx / len;
+        dz = dz / len;
+      }
+      const float (&T)[4][4] = p.Target;
+      p.LocalOffset = {T[0][0] * dx + T[0][2] * dz, T[1][2] * dz + T[1][0] * dx, dz * T[2][2] + T[2][0] * dx};
+    }
+  } else {
+    const float L = Len({tp.x - H.r[3].x, tp.y - H.r[3].y, tp.z - H.r[3].z});
+    const float k = L >= 1e-4f ? p.F4b4 / L : 2.0f;
+    const float c = fmin_sse(fmax_sse(1.0f - (1.0f - k) * 0.5f, FloatFromBits(0x3f19999a)), 1.0f);
+    p.FlyRate = c * p.FlyRateBase;
+  }
+  const bool side = p.F503 && kind && !(kind - 2u <= 1u);
+  const bool ledge = p.F503 && kind && kind - 2u <= 1u;
+  const struct {
+    uint32_t bit;
+    bool on;
+  } bits[] = {{0x80000, side}, {0x100000, ledge}, {0x4000, p.F50c != 0}, {0x10000, false}};
+  for (const auto& b : bits) {
+    if (((p.ObjFlags & b.bit) != 0) == b.on) continue;
+    e.ObjSetFlag(b.bit, b.on);
+    p.ObjFlags = b.on ? p.ObjFlags | b.bit : p.ObjFlags & ~b.bit;
+  }
+}
+
+}  // namespace msm2::launch

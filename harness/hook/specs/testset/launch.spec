@@ -461,3 +461,60 @@ hook pf_sph 1464c50
   pre  regs
   pre  s      rdx 0x10
   post regs
+# Processor phases (port/launch/proc.cpp, tests/launch/proc_test.cpp): vf33 play rate, intro exit 0x13a1af0,
+# arrival 0x139d2b0 / 0x139d570, StartFlying 0x13a12f0, and their graph / engine calls.
+hook pr_rate 139c5c0
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pr_ldur 28cc330
+  callers 139c623-139c624
+  pre  inst  rdi+0x3f0 4
+  post regs
+hook pr_ttt 139ab60
+  callers 139c650-139c651
+  post regs
+hook pr_setrate 28ce590
+  callers 139e19d-139e19e
+  pre  regs
+hook pr_setup 139f910
+  callers 139c6cf-139c6d0 13a204f-13a2050 13a1541-13a1542
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pr_intro 13a1af0
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  pre  trk   [[rcx+0xf0]+0x250]+0x104 12
+  pre  mover [[rcx+0xf0]+0xf8]+0x6dc 8
+  post proc  @rcx 0x540
+hook pr_request 28c7080
+  callers 13a1b65-13a1b66 139d2fe-139d2ff 139d5af-139d5b0 13a14e6-13a14e7
+  pre  regs
+  post h     @rdx 4
+hook pr_iflag 28db0d0
+  callers 13a1b9f-13a1ba0
+  pre  regs
+hook pr_attach 13a0430
+  callers 13a1bde-13a1bdf
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pr_height 35139b0
+  callers 13a20c9-13a20ca
+  post regs
+hook pr_plant 139d2b0
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pr_window 139d570
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pr_fly 13a12f0
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pr_hash 28ce990
+  callers 13a1389-13a138a 13a13a3-13a13a4
+  pre  regs
+hook pr_warp 32d1340
+  callers 13a1539-13a153a
+  pre  w     rcx 0xa0
+  post w     @rcx 0xa0

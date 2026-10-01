@@ -264,7 +264,7 @@ vf33 0x139c5c0 (play rate, SetRate 0x28ce590(g, rate, 0) at the end; default rat
 - current `+0x4a0`: `+0x2e8 == 0`: unless t < `+0x4ac` or tt < 0.001, rate = fmax(rem / tt, 0.15)
   (0x3e19999a); `+0x2e8` 1 or 2: rate = `+0x2fc`.
 
-vf35 0x139caf0 (phase) sets the clip blend variables (SetVar 0x28cebc0 on g = `[+0xf0]+0x50`):
+vf35 0x139caf0 (phase; ported by anim as anim::ZipAnimVars, test anim_zip) sets the clip blend variables (SetVar 0x28cebc0 on g = `[+0xf0]+0x50`):
 1. T = vf+0xb0, H = hero world matrix (rows r0..r2, pos); d = T.pos - (H.x, H.y + 1.25, H.z);
    `l_i = (r_i.y*dy + r_i.x*dx) + r_i.z*dz` for i = 0, 1, 2.
 2. yaw = Sat(Atan2(l0, l2) * 0x3e22f983 + 0.5) (constant 1/2π); horiz = robust |(l0, l2)| with
