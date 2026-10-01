@@ -259,3 +259,27 @@ hook ww_tm1139290 1139290
   callers 143e020-143e36d
   pre  regs
   post regs
+
+# 0x1440a10 rewards: HeroTraversalConfig ActionRewardData.WingsuitData (+0x1fc0..+0x1fdc) and the two calls.
+hook ww_travcfg 107e070
+  callers 1440a10-1440c02
+  post regs
+  post wr     @rax+0x1fc0 0x20
+hook ww_reward1 10f1ed0
+  callers 1440a10-1440c02
+  pre  regs
+hook ww_reward2 10ece70
+  callers 1440a10-1440c02
+  pre  regs
+
+# Swing exit 0x1441160: HeroSwingConfig +0xed8..+0xf2c and the tracker momentum calls.
+hook ww_swingcfg 107dd00
+  callers 1441160-14414ef
+  post regs
+  post sc     @rax+0xed8 0x54
+hook ww_fallmom f2d8d0
+  callers 1441160-14414ef
+  pre  regs
+hook ww_mom2 f2d830
+  callers 1441160-14414ef
+  pre  regs
