@@ -1,10 +1,41 @@
 // MSM2 wall run (Hero::HeroStateWallRunMoveLocal) per-frame motion 0x1428000 and its helpers.
 // RE notes: docs/re/wallrun.md. Layout: msm2/wallrun_layout.h.
 #pragma once
+#include <vector>
+
 #include "msm2/math.h"
 #include "msm2/wallrun_layout.h"
 
 namespace msm2::wallrun {
+
+// Engine state and queries the wall run reads (answered by the host, or replayed from a recording).
+struct WallRunWorld {
+  virtual float TimeInState() = 0;                    // 0x3673d70(this)
+  virtual Vec3 Position() = 0;                        // 0x29ba760(this): actor transform translation
+  virtual const Mat4* ActorMatrix() = 0;              // **(this+0x10); null: the identity 0x14a019980
+  virtual bool AssistLocked() = 0;                    // 0x1138980(this+0x110)
+  // CVCResolver (component 0xc22b880) contact list 0x351f060: field +0x108 of each record (stride 0x134);
+  // empty when the component or the list is missing.
+  virtual std::vector<float> ResolverContacts() = 0;
+  virtual const WallRunSteeringAssistant& SteeringAssistant() = 0;  // component 0xb1f4dc0
+  // StateValue clocks (0x3676910).
+  virtual float Clock34588b0() = 0;
+  virtual double Now() = 0;                           // img+0xc10e6e0
+  virtual double Now6f8() = 0;                        // img+0xc10e6f8
+  virtual bool EntityClock(uint32_t handle, double* t) = 0;  // 0x28a8970(handle) != 0, then 0x28a5340
+};
+
+// 0x3676910 StateValue::Set(sv, v).
+void SetStateValue(WallRunStateValue& sv, uint8_t v, WallRunWorld& w);
+// 0xf656a0(assistant, &dir, &amount, &f35c, &f360): false when |f364| <= 1e-4 (outputs untouched).
+bool ReadAssistant(const WallRunSteeringAssistant& c, Vec3* dir, float* amount, float* f35c, float* f360);
+// 0x1427620(this, &dir, amount, gap): side-step setup and anim state 3.
+void SideStep(WallRunMove& d, const Vec3& dir, float amount, float gap, WallRunWorld& w);
+// 0x1429e50(this): steering assistant pull (pull_dir/rate/valid), may reset vel_dir to up and start a side step.
+void AssistantPull(WallRunMove& d, WallRunWorld& w);
+// 0x142a110(this, a, b): exit flags from time in state, ground contact, character contacts and the distance
+// from the wall frame line.
+void ExitChecks(WallRunMove& d, const WallRunMover& m, WallRunWorld& w, float a, float b);
 
 // 0x1426cc0: wall frame -> world for the paired vectors (directions by rows +0x144/+0x154/+0x164, points also
 // + translation +0x174), then normal = the (x, 0, z) normalize of itself.

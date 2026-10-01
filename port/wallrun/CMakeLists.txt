@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE frame.cpp speed.cpp)
+target_sources(msm2port PRIVATE exit.cpp frame.cpp speed.cpp)

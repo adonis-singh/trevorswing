@@ -22,9 +22,17 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x130, "ptr", "owner", "[+0x50] input object"),
     (0x144, "Mat4", "to_world", "wall frame -> world (rows +0x144/+0x154/+0x164, translation +0x174)"),
     (0x184, "Mat4", "to_local", "world -> wall frame rotation rows (+0x184/+0x194/+0x1a4); translation unused"),
+    (0x1d8, "WallRunStateValue", "anim", "animation stage state value (0x1427ce0; 0x1427500 sets 2, 0x1427620 sets 3)"),
+    (0x1e4, "u32", "anim_hash", "requested animation hash"),
+    (0x1ec, "u32", "side_left", "0x1427620: side-step to the actor's -X side (message 0xbcb74ebf)"),
+    (0x1f6, "u8", "f1f6", "message 0x557ddd2b"),
+    (0x214, "u8", "f214", "set by 0x1427620; Motion clears it"),
     (0x218, "f32", "time", "time in the wall run, += (float)g_dt"),
     (0x220, "f32", "timer220", "counts down"),
     (0x224, "f32", "timer224", "counts down"),
+    (0x228, "u8", "exit", "0x142a110: leave the wall run"),
+    (0x229, "u8", "dist_check", "0x142a110: check the distance from the wall frame line"),
+    (0x22b, "u8", "exit_contact", "0x142a110: left because of a character contact"),
     (0x22c, "u8", "speed_init", "set once the entry speed floor TotalSpeedMin is applied"),
     (0x238, "f32", "timer238", "counts down"),
     (0x240, "Vec3", "l_vel_dir", "local of +0x24c"),
@@ -60,6 +68,13 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x404, "f32", "stick_mag", ""),
     (0x408, "f32", "stick_angle", ""),
     (0x414, "f32", "speed_angle", "radians; scales the speed target and settle rate (0x107d060 config)"),
+    (0x430, "Vec3", "side_dir", "0x1427620: side-step direction"),
+    (0x43c, "f32", "side_speed", "0x1427620: side-step distance / side_time"),
+    (0x440, "f32", "side_time", "0x1427620: side-step duration (>= 0.25)"),
+    (0x444, "u8", "side_active", "0x1427620 sets; Motion's speed hold clears"),
+    (0x448, "Vec3", "pull_dir", "0x1429e50: steering assistant pull direction (horizontal)"),
+    (0x454, "f32", "pull_rate", "0x1429e50: >= 0.5"),
+    (0x458, "u8", "pull_valid", "0x1429e50"),
     (0x45c, "Vec3", "l_disp", "local of +0x468"),
     (0x468, "Vec3", "disp", "displacement toward the wall (world)"),
 ])
@@ -104,7 +119,32 @@ ANGLECFG = ("WallRunAngleConfig", 0x6c, "wall run config (0x107d060)", [
     (0x68, "f32", "rate_scale", "settle deceleration scale at angle_max"),
 ])
 
-STRUCTS = [SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, DRIVER]
+# StateValue (setter 0x3676910): timestamped byte state.
+STATEVAL = ("WallRunStateValue", 0xc, "StateValue (setter 0x3676910)", [
+    (0x0, "u8", "value", ""),
+    (0x1, "u8", "prev", "previous value (written when a set changes it)"),
+    (0x2, "u8", "flags", "time source: 2 0x34588b0, 4 [0xc10e6f8], 8 entity clock of handle, else g_now; bit 0 set"),
+    (0x4, "f32", "time", "time of the last set"),
+    (0x8, "u32", "handle", "entity handle for time source 8"),
+])
+# MoverStandard (cache+0xf8), fields read by the wall run.
+MOVER = ("WallRunMover", 0x460, "MoverStandard (cache+0xf8)", [
+    (0x78, "f32", "f78", "0x1414020"),
+    (0x154, "u32", "flags154", "bit 0 cleared by Motion's speed hold"),
+    (0x3f4, "Vec3", "ground_normal", "0x142a110"),
+    (0x45d, "u8", "grounded", "0x142a110"),
+])
+# Hero::WallRunSteeringAssistant component (type 0xb1f4dc0), fields read by 0xf656a0 / 0xf65690 / 0xf65680.
+ASSIST = ("WallRunSteeringAssistant", 0x374, "component 0xb1f4dc0", [
+    (0xa0, "Vec3", "dir", "pull direction (negated when f364 < 0)"),
+    (0x35c, "f32", "f35c", "0xf656a0 out 3"),
+    (0x360, "f32", "f360", "0xf656a0 out 4"),
+    (0x364, "f32", "f364", "signed pull amount; |f364| <= 1e-4: none"),
+    (0x36c, "f32", "f36c", "0xf65690"),
+    (0x370, "f32", "f370", "0xf65680"),
+])
+
+STRUCTS = [STATEVAL, MOVER, ASSIST, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, DRIVER]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
           "u64": ("uint64_t", 8), "ptr": ("uint64_t", 8), "Vec3": ("Vec3", 12), "Mat4": ("Mat4", 64)}

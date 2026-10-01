@@ -53,6 +53,61 @@ MSABI const void* cfg_b(void*, uint8_t, uint8_t) { return &g_b; }
 MSABI const void* cfg_run(void*) { return &g_run; }
 MSABI const void* cfg_angle(void*, uint8_t) { return &g_angle; }
 
+// One random engine state, read by the original through patched callees and by the port through WallRunWorld.
+struct OracleWorld final : WallRunWorld {
+  float tis = 0, clock_34588b0 = 0;
+  Vec3 pos{};
+  bool has_matrix = true, locked = false, has_resolver = true, has_list = true, entity_live = false;
+  alignas(16) Mat4 matrix{};
+  int count = 0;
+  alignas(16) uint8_t contacts[8 * 0x134] = {};
+  alignas(16) WallRunSteeringAssistant assistant{};
+  double entity_clock = 0;
+  alignas(16) uint8_t actor[0x100] = {}, resolver[0x10] = {}, entity[0x10] = {};
+
+  float TimeInState() override { return tis; }
+  Vec3 Position() override { return pos; }
+  const Mat4* ActorMatrix() override { return has_matrix ? &matrix : nullptr; }
+  bool AssistLocked() override { return locked; }
+  std::vector<float> ResolverContacts() override {
+    std::vector<float> v;
+    if (!has_resolver || !has_list) return v;
+    for (int i = 0; i < count; ++i) {
+      float f;
+      std::memcpy(&f, contacts + 0x134 * i + 0x108, 4);
+      v.push_back(f);
+    }
+    return v;
+  }
+  const WallRunSteeringAssistant& SteeringAssistant() override { return assistant; }
+  float Clock34588b0() override { return clock_34588b0; }
+  double Now() override { return ts::Oracle::get().exe.ref<double>(0xc10e6e0); }
+  double Now6f8() override { return ts::Oracle::get().exe.ref<double>(0xc10e6f8); }
+  bool EntityClock(uint32_t, double* t) override {
+    if (!entity_live) return false;
+    *t = entity_clock;
+    return true;
+  }
+};
+OracleWorld g_w;
+
+MSABI float s_tis(void*) { return g_w.tis; }
+MSABI const Vec3* s_pos(void*) { return &g_w.pos; }
+MSABI bool s_locked(void*) { return g_w.locked; }
+MSABI void* s_component(void*, uint64_t type) {
+  if (type == 0x14b1f4dc0) return &g_w.assistant;
+  if (type == 0x14c22b880) return g_w.has_resolver ? g_w.resolver : nullptr;
+  std::fprintf(stderr, "component %llx\n", (unsigned long long)type);
+  std::abort();
+}
+MSABI void* s_contacts(void*, int* count) {
+  *count = g_w.count;
+  return g_w.has_list ? g_w.contacts : nullptr;
+}
+MSABI float s_34588b0() { return g_w.clock_34588b0; }
+MSABI void* s_entity(void*) { return g_w.entity_live ? g_w.entity : nullptr; }
+MSABI double s_entity_clock(void*) { return g_w.entity_clock; }
+
 void fill_frame(Rng& r, Mat4& m, bool rigid) {
   if (rigid) {
     Vec3 axis = Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)});
@@ -185,6 +240,92 @@ int main(int argc, char** argv) {
     float got = Speed(b, c, dt);
     k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1423940 driver", i);
     k.eq_bytes(span_of(&got, 4), span_of(&want, 4), "0x1423940 return", i);
+  }
+
+  // 0x142a110 exit checks, 0x1429e50 assistant pull, 0x1427620 side step (with 0x3676910).
+  o.exe.patch_jump(0x3673d70, (const void*)&s_tis);
+  o.exe.patch_jump(0x29ba760, (const void*)&s_pos);
+  o.exe.patch_jump(0x1138980, (const void*)&s_locked);
+  o.exe.patch_jump(0x29bea20, (const void*)&s_component);
+  o.exe.patch_jump(0x29bd860, (const void*)&s_component);
+  o.exe.patch_jump(0x351f060, (const void*)&s_contacts);
+  o.exe.patch_jump(0x34588b0, (const void*)&s_34588b0);
+  o.exe.patch_jump(0x28a8970, (const void*)&s_entity);
+  o.exe.patch_jump(0x28a5340, (const void*)&s_entity_clock);
+  auto o_exit = o.fn<MSABI void (*)(void*, float, float)>(0x142a110);
+  auto o_pull = o.fn<MSABI void (*)(void*)>(0x1429e50);
+  auto o_side = o.fn<MSABI void (*)(void*, const Vec3*, float, float)>(0x1427620);
+  alignas(16) static WallRunMover mover;
+  alignas(16) static uint8_t mcache[0x100];
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    w.tis = r.chance(5) ? r.any(2) : r.uni(0, 2);
+    w.clock_34588b0 = r.uni(0, 1000);
+    w.has_matrix = !r.chance(10);
+    Mat3 rot = AxisAngleToMat(Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)}), r.uni(-3.2f, 3.2f));
+    for (int j = 0; j < 3; ++j) w.matrix.r[j] = {rot.r[j].x, rot.r[j].y, rot.r[j].z, 0.0f};
+    w.locked = r.chance(30);
+    w.has_resolver = !r.chance(30);
+    w.has_list = !r.chance(20);
+    w.count = int(r.next() % 9) - 1;
+    for (int j = 0; j < 8; ++j) {
+      float f = r.chance(5) ? r.any(1) : r.uni(-1, 1);
+      std::memcpy(w.contacts + 0x134 * j + 0x108, &f, 4);
+    }
+    w.assistant.dir = {r.any(1), r.any(1), r.any(1)};
+    w.assistant.f364 = r.chance(10) ? r.uni(-1e-4f, 1e-4f) : r.chance(5) ? r.any(4) : r.uni(-3, 3);
+    w.assistant.f35c = r.chance(5) ? r.any(6) : r.uni(0, 6);
+    w.assistant.f360 = r.chance(5) ? r.any(6) : r.uni(0, 5);
+    w.entity_live = r.chance(50);
+    w.entity_clock = r.uni(0, 1000);
+    o.exe.ref<double>(0xc10e6e0) = r.uni(0, 1000);
+    o.exe.ref<double>(0xc10e6f8) = r.uni(0, 1000);
+    uint64_t mp = w.has_matrix ? (uint64_t)&w.matrix : 0;
+    std::memcpy(w.actor, &mp, 8);
+    uint16_t nc = r.chance(50);
+    std::memcpy(w.actor + 0x88, &nc, 2);
+
+    mover.grounded = r.chance(60);
+    mover.ground_normal = r.chance(70) ? Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)})
+                                       : Vec3{r.any(1), r.any(1), r.any(1)};
+    uint64_t p = (uint64_t)&mover;
+    std::memcpy(mcache + 0xf8, &p, 8);
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.actor = (uint64_t)w.actor;
+    a.cache = (uint64_t)mcache;
+    a.vel_dir = r.chance(70) ? Norm({r.uni(-1, 1), r.uni(0.3f, 1), r.uni(-1, 1)})
+                             : Vec3{r.any(1), r.any(1), r.any(1)};
+    a.speed = r.chance(5) ? r.any(20) : r.uni(0, 20);
+    a.side_active = r.chance(20);
+    a.dist_check = r.chance(50);
+    a.exit = r.chance(20);
+    a.exit_contact = r.chance(20);
+    a.anim.value = uint8_t(r.next() % 6);
+    a.anim.flags = uint8_t(r.next());
+    w.pos = {a.w3d4.x + r.uni(-3, 3), a.w3d4.y + r.uni(-3, 3), a.w3d4.z + r.uni(-3, 3)};
+    float fa = r.chance(5) ? r.any(1) : r.uni(0, 1), fb = r.chance(5) ? r.any(10) : r.uni(0, 10);
+    b = a;
+    switch (i % 3) {
+      case 0:
+        o_exit(&a, fa, fb);
+        ExitChecks(b, mover, w, fa, fb);
+        break;
+      case 1:
+        o_pull(&a);
+        AssistantPull(b, w);
+        break;
+      case 2: {
+        Vec3 dir = {r.any(1), r.any(1), r.any(1)};
+        float amount = r.chance(20) ? r.uni(-0.3f, 0.3f) : r.any(4), gap = r.chance(5) ? r.any(6) : r.uni(0, 6);
+        o_side(&a, &dir, amount, gap);
+        SideStep(b, dir, amount, gap, w);
+        break;
+      }
+    }
+    static const char* names[] = {"0x142a110", "0x1429e50", "0x1427620"};
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), names[i % 3], i);
   }
   return k.report();
 }
