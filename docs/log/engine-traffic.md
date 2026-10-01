@@ -3,15 +3,15 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (08:20)
+## Handoff (08:56)
 
-State: 2bd07cf. The cruise task's UpdateFSM 0xf87540 is translated (states 0 and 2; states 3-10 are fatal
-liftNotTranslated) and replaces the four per-state translations. tse_cruise_oracle calls the FSM on both sides and
-passes at 20000 cases. traffic.spec hooks the FSM (cruise_fsm, sampled 1/16, with a stack dump) and the host
-calls. tse_cruise_replay replays it per (state, event). The waiter data/scratch/engine-traffic/wait_gta.sh runs
-gta_traffic_session.py traffic_1 as soon as the gta5 lock is free; it also runs engine-ambient's weather_peek.py.
-Next: the per-vehicle AI step 0xe12fa0 (section below), recorded with a heap snapshot and traced, then lifted with
---executed.
+State: 7f6c4d8. The cruise task's UpdateFSM 0xf87540 is translated (states 0 and 2; states 3-10 are fatal
+liftNotTranslated). tse_cruise_oracle passes at 20000 cases; tse_cruise_replay on traffic_1 gives translation vs
+exe 433/0, but no call is complete against the recording (section 08:56). The per-frame AI entry is 0xdd2140,
+not 0xe12fa0. traffic_ai.spec hooks it and tse_vehai_replay runs it plus the drain 0xf7a350 on a snapshot.
+Next: the session traffic_2 (gta_traffic_session.py, queued on the board behind gta-re, launch-port and
+gta-host's demo8). Then `tse_vehai_replay --trace`, then lift 0xdd2140 and 0xf7a350 with `--executed` and the
+.icalls sites.
 
 ## 2026-10-01 04:20 — Closest vehicle node, bit-exact
 
@@ -99,3 +99,25 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   for vehicle types 0xb/0xc, player and network lookups through 0x1b60c10 -> 0x160120, strings and streaming).
   The plan is engine-vehicle's: record 0xe12fa0 calls, fetch a heap snapshot from the live game, trace the original
   on it, then lift with `--executed` so unexecuted code is fatal (liftUnreached).
+
+## 2026-10-01 08:56 — The per-frame AI entry is 0xdd2140; cruise replay on traffic_1
+
+- traffic_1 (90 s at Legion Square, wanted 0) showed that the 08:20 claim was wrong. 0xe12fa0 ran 327 times, against
+  68,615 cruise FSM calls. 0xe12fa0 is the AI step for a newly created car: 0xf09550, which creates ambient cars,
+  calls it.
+- engine/tools/traffic/rec_stacks.py lists the return addresses in recorded stack dumps. The cruise FSM's chain
+  (2971 of 3560 dumps): 0xf87540 < 0xcd5240 < 0xcd5130 < 0xf68a90 < 0xcd46e0 < 0xf68200 < 0xdd4b10 < 0xdd2140.
+  0xdd2140(vehicle, edx, xmm2 dt) is called from the vehicle ProcessControl 0xdbbf90, among lights, damage and
+  audio work. The deferred queues are drained once per frame by 0xf7a350, from the world control pass 0xc50bf0.
+  That pass processes the entity lists (0xfed690(0x40), 0xfed690(0x4000), 0xc7fbf0), then drains. 0xe12fa0 is the
+  same step and drain for one vehicle.
+- Population: 182 of the 235 recorded vehicle creates (factory vf 8 = 0xed0680) come from 0xf09550 with
+  (0xa, 5), and 40 from 0xe12410. 0xf03890 runs both: through 0xf06c10 -> 0xf09550, and 0xe121a0 -> 0xe12410. Its
+  only reference is from the obfuscated section (0x5705e04), so 0xf03890 is the per-frame population entry.
+- tse_cruise_replay on traffic_1. The exe needs the regd-reference stubs (0x33e90 / 0x8ba40 / 0x33580) that the
+  oracle has; otherwise it reaches the reference pool's allocator. Recorded dumps inside ucrtbase (0x180000000, the
+  same module in both processes) are skipped. A side that faults after reading unrecorded input is abandoned.
+  Translation vs exe: 433 calls, 0 mismatches. Against the recording, 3340 of 3367 calls read heap the per-call
+  graph lacks. The other 14 read the MWC state 0x286ad30, which the spec dumped only post; pre dump now added.
+  The replay also does not detect reads of unrecorded .data, which tse_vehai_replay does. Conclusion: verify the
+  AI through 0xdd2140 with a snapshot. traffic_ai.spec and tse_vehai_replay are retargeted (fa30fd9).
