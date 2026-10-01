@@ -186,15 +186,15 @@ def main() -> None:
     send("tp 195 -933 30.7 150", 60)
     frames(60)
     cars = [c.split(":") for c in send("vehicles 90").split(";") if c]
-    plain = host = box = 0
+    plain = host = vehicle_hits = 0
     for handle, name, pos in cars:
         x, y, z = vec(pos)
         r1 = parse(send(f"ray {x} {y} {z + 12} {x} {y} {z - 2} 2 7"))
         r2 = parse(send(f"hostray {x} {y} {z + 12} {x} {y} {z - 2}"))
         plain += r1["hit"] == "1"
         host += r2["hit"] == "1"
-        box += r2.get("vehicle_box") == "1"
-    print(f"traffic cars={len(cars)} shape_test_hits={plain} host_hits={host} host_box_hits={box}")
+        vehicle_hits += r2.get("vehicle") == "1"
+    print(f"traffic cars={len(cars)} shape_test_hits={plain} host_hits={host} host_vehicle_hits={vehicle_hits}")
     print("gather", send("gather 195 -933 30.7 62"))
     assert host == len(cars)
 

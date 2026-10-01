@@ -36,7 +36,7 @@ void WallProbeWorld::cast(Test& t, const Vec3& from, const Vec3& to, float r) {
     if (!t.hit) return;
     const float len = length(from, to);
     t.h.t = len > 0.0f ? h.dist / len : 0.0f;
-    t.h.flags = h.vehicleBox ? kVehicleHitFlags : kMapHitFlags;
+    t.h.flags = h.vehicle ? kVehicleHitFlags : kMapHitFlags;
     t.h.entity = h.entity ? (1u << 24 | (uint32_t(h.entity) & 0xffffff)) : 0;
     t.h.normal = h.normal;
     t.h.pos = h.pos;

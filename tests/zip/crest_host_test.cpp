@@ -72,7 +72,7 @@ struct BlockWorld final : msm2host::World {
     hit.pos = sub(c, mul(hit.normal, r));
     hit.dist = t0 * len(sub(b, a));
     hit.entity = 0;
-    hit.vehicleBox = false;
+    hit.vehicle = false;
     return true;
   }
   void gather(Vec3, float, std::vector<msm2host::Volume>&) override {}

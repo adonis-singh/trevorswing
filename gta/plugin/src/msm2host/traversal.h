@@ -91,7 +91,7 @@ struct RayHit {
     Vec3 pos, normal;
     float dist;
     int entity;  // 0 = map geometry
-    bool vehicleBox;  // hit came from the analytic vehicle box test
+    bool vehicle;  // the hit entity is a vehicle
     bool water = false;  // water surface (MSM2 hit flags 0x120: bit 8, which the web-zip probes skip)
 };
 

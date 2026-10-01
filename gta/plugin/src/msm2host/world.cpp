@@ -32,6 +32,25 @@ Vec3 m(const Vector3& v) { return toMsm2(g(v)); }
 constexpr int kRayFlags = 1 | 2 | 16;
 // Shape-test options: ignore glass, see-through and no-collision surfaces.
 constexpr int kRayOptions = 7;
+constexpr int kVehicleFlag = 2;
+constexpr int kEntityVehicle = 2;  // GET_ENTITY_TYPE
+
+struct LosHit {
+    bool any;
+    Vector3 end, normal;
+    Entity entity;
+};
+
+LosHit los(GVec a, GVec b, int flags, int ignore) {
+    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(a.x, a.y, a.z, b.x, b.y, b.z, flags, ignore,
+                                                                        kRayOptions);
+    BOOL any = 0;
+    LosHit r{};
+    int status = SHAPETEST::GET_SHAPE_TEST_RESULT(h, &any, &r.end, &r.normal, &r.entity);
+    if (status != 2) throw std::runtime_error("shape test status " + std::to_string(status));
+    r.any = any;
+    return r;
+}
 
 // Segment a->b against an oriented box record; returns the entry parameter t in [0,1] and the face normal.
 bool segmentBox(const tsvol::Record& r, Vec3 a, Vec3 b, float grow, float& tOut, Vec3& nOut) {
@@ -95,6 +114,7 @@ void GtaWorld::beginFrame(Vec3 center, float radius, int ignorePed) {
     ignorePed_ = ignorePed;
     vehRecs_.clear();
     vehEntities_.clear();
+    vehRayBox_.clear();
     int arr[1024];
     int cnt = shv::worldGetAllVehicles(arr, 1024);
     vehRecs_.reserve(cnt);
@@ -130,6 +150,10 @@ void GtaWorld::beginFrame(Vec3 center, float radius, int ignorePed) {
         r.flags = tsvol::kSixFaces;
         vehRecs_.push_back(r);
         vehEntities_.push_back(e);
+        // A vehicle with collision is hit by a probe down its box's vertical axis; GTA's dummy traffic is not.
+        GVec top = toGta(c + up * (r.half_extents[1] + 0.5f)), bottom = toGta(c - up * r.half_extents[1]);
+        LosHit h = los(top, bottom, kVehicleFlag, ignorePed);
+        vehRayBox_.push_back(!(h.any && h.entity == e));
     }
 }
 
@@ -211,32 +235,26 @@ bool GtaWorld::sweep(Vec3 a, Vec3 b, float radius, RayHit& hit) { return probe(a
 
 bool GtaWorld::probe(Vec3 a, Vec3 b, float grow, RayHit& hit) {
     HostMxcsr host;
-    GVec ga = toGta(a), gb = toGta(b);
-    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(ga.x, ga.y, ga.z, gb.x, gb.y, gb.z, kRayFlags,
-                                                                        ignorePed_, kRayOptions);
-    BOOL any = 0;
-    Vector3 end{}, normal{};
-    Entity ent = 0;
-    int status = SHAPETEST::GET_SHAPE_TEST_RESULT(h, &any, &end, &normal, &ent);
-    if (status != 2) throw std::runtime_error("shape test status " + std::to_string(status));
+    LosHit l = los(toGta(a), toGta(b), kRayFlags, ignorePed_);
     float segLen = length(b - a);
     float best = 2.0f;
-    if (any) {
-        hit.pos = m(end);
-        hit.normal = m(normal);
+    if (l.any) {
+        int type = l.entity ? ENTITY::GET_ENTITY_TYPE(l.entity) : 0;
+        hit.pos = m(l.end);
+        hit.normal = m(l.normal);
         best = length(hit.pos - a) / segLen;
-        hit.entity = ent && ENTITY::GET_ENTITY_TYPE(ent) != 0 ? ent : 0;
-        hit.vehicleBox = false;
+        hit.entity = type != 0 ? l.entity : 0;
+        hit.vehicle = type == kEntityVehicle;
     }
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
         float t;
         Vec3 n;
-        if (segmentBox(vehRecs_[i], a, b, grow, t, n) && t < best) {
+        if (vehRayBox_[i] && segmentBox(vehRecs_[i], a, b, grow, t, n) && t < best) {
             best = t;
             hit.pos = a + (b - a) * t;
             hit.normal = n;
             hit.entity = vehEntities_[i];
-            hit.vehicleBox = true;
+            hit.vehicle = true;
         }
     }
     if (best > 1.0f) return false;

@@ -1,5 +1,7 @@
 // GTA implementation of msm2host::World: generated swing volumes (.tsvol, volumes/README.md), vehicle
-// bounding boxes as volumes, GTA shape tests plus analytic ray/box tests against those vehicle boxes.
+// bounding boxes as volumes, GTA shape tests for rays, plus analytic ray/box tests against the boxes of vehicles the
+// shape test does not see (GTA's dummy traffic has no collision; a box is wrong for rays where the shape test works:
+// a flatbed's box is cab-high over the bed).
 #pragma once
 #include <string>
 #include <vector>
@@ -52,6 +54,7 @@ private:
     uint32_t stampNow_ = 0;
     std::vector<tsvol::Record> vehRecs_;
     std::vector<int> vehEntities_;
+    std::vector<bool> vehRayBox_;  // rays hit the vehicle's box (the shape test does not see the vehicle)
     int ignorePed_ = 0;
 };
 

@@ -807,8 +807,8 @@ void handle(long id, const std::vector<std::string>& a) {
                 reply(id, "ok", "hit=0");
             } else {
                 GVec hp = toGta(h.pos), hn = toGta(h.normal);
-                reply(id, "ok", fmt("hit=1 pos=%.3f,%.3f,%.3f normal=%.3f,%.3f,%.3f dist=%.3f entity=%d vehicle_box=%d", hp.x,
-                                    hp.y, hp.z, hn.x, hn.y, hn.z, h.dist, h.entity, h.vehicleBox));
+                reply(id, "ok", fmt("hit=1 pos=%.3f,%.3f,%.3f normal=%.3f,%.3f,%.3f dist=%.3f entity=%d vehicle=%d", hp.x,
+                                    hp.y, hp.z, hn.x, hn.y, hn.z, h.dist, h.entity, h.vehicle));
             }
         } else {
             std::vector<Volume> vols;

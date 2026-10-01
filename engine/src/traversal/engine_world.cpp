@@ -41,7 +41,7 @@ bool EngineWorld::ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit)
     hit.dist = h.t * msm2host::length(b - a);
     // GtaWorld reports the entity for object hits (GTA instantiates props as objects) and 0 for map buildings.
     hit.entity = h.entity >= 0 ? h.entity + 1 : 0;
-    hit.vehicleBox = false;
+    hit.vehicle = false;
     return true;
 }
 

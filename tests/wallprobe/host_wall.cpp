@@ -64,7 +64,7 @@ private:
       hit.pos = {c.x - n.x * r, c.y - n.y * r, c.z - n.z * r};
       hit.dist = t0 * len;
       hit.entity = 0;
-      hit.vehicleBox = false;
+      hit.vehicle = false;
     }
     return found;
   }
