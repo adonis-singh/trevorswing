@@ -1,0 +1,446 @@
+// GTA host web zip (gta/plugin/src/msm2host/zip.{h,cpp}), built for Linux and chained over each recorded session:
+// every manager update and state change, air-driver start (TM_TransitionWebZip), zip check, probes, motion and
+// targeting update is replayed into one HostZip in recording order, with the ZipFrame built from the recorded
+// hero, camera, input and HTM values. Each collision query the host issues is checked against the game's next
+// query at the same call site and answered with the game's recorded hit. Compared: the queries, the start
+// decisions, the driver and processor after entry, probes and motion, the zip displacement, the exit jump, and
+// the targeting flags, aim and entry. The engine RNG (.data 0xc149df8) is shared by every MSM2 system, so before
+// each fallback the host's RNG is set to the game's state at that call; the rest of the host state starts from
+// HostZip's constructor and is chained.
+//
+// ZipFrame values the GTA host does not produce yet (macro bits of unhosted states, the tracker state, wall
+// plane and aim assist) come from the recording and are counted. Inputs HostZip does not model are counted, not
+// skipped (a mismatch after one of them is expected): hits the fallback rejects (flags 0 or bit 8), hits with an
+// entity id, the mover plane (macro 0x4000), the HTM, camera and AirTrick2 context queries, the mover +0x2a8
+// height limit, volume heights, and manager state classes outside ZipState.
+#include <algorithm>
+#include <deque>
+#include <map>
+
+#include "msm2/state.h"
+#include "msm2/zip.h"
+#include "msm2/zip_manager.h"
+#include "msm2/zip_target.h"
+#include "zip.h"
+#include "zip_common.h"
+
+using namespace msm2;
+using namespace msm2::zip;
+using msm2host::RayHit;
+
+namespace {
+
+bool al(const ts::Call* c) { return (c->post_regs().rax & 0xff) != 0; }
+
+// Processor +0x128..+0x1c0. The processor is a new heap object on every entry and its constructor 0x1392b30
+// writes only the vtable and +0x108/+0x110, so the fields OnEnter, vf22 and vf23 leave alone hold old memory:
+// +0x128, anim_time and +0x184 (animation side), +0x1be/+0x1bf, and the attach point of a side that is not set.
+// During the zip the attach events (animation side, not hosted) also set +0x12e and +0x1b8..+0x1ba.
+void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> want, uint64_t f, bool entry) {
+  WebZipProc g = got, w = zt::load<WebZipProc>(want);
+  const bool l = got.has168, r = got.has174;
+  for (WebZipProc* p : {&g, &w}) {
+    p->u128 = 0, p->anim_time = 0, p->u184 = 0, p->b1be = p->b1bf = 0;
+    if (!l) p->p168 = {};
+    if (!r) p->p174 = {};
+    if (!entry) p->has168 = p->has174 = p->b1ba = 0;
+  }
+  chk.eq_bytes({(const uint8_t*)&g + 0x128, 0x1c0 - 0x128}, {(const uint8_t*)&w + 0x128, 0x1c0 - 0x128},
+               "processor 0x128..", f);
+}
+
+struct Unmodelled {
+  uint64_t rng_moved = 0, rejected = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, mover2a8 = 0, volume = 0, state_class = 0,
+           mgr_args = 0;
+};
+
+struct RecWorld final : msm2host::World {
+  const ts::Recording& rec;
+  ts::Checker& chk;
+  Unmodelled& um;
+  std::map<uint32_t, std::vector<const ts::Call*>> results;  // zip_cq_result by handle, in recording order
+  std::deque<const ts::Call*> expect;                        // recorded queries of the current call site
+  bool fan = false;
+  uint64_t frame = 0, issued = 0;
+
+  RecWorld(const ts::Recording& r, ts::Checker& c, Unmodelled& u) : rec(r), chk(c), um(u) {}
+
+  bool issue(const Vec3& a, const Vec3& b, float radius, bool sweep, RayHit& hit) {
+    issued++;
+    if (expect.empty()) {
+      chk.eq_u32(1, 0, "host issues a query the game did not", frame);
+      return false;
+    }
+    const ts::Call* c = expect.front();
+    expect.pop_front();
+    chk.eq_u32(sweep, c->hook->name == "zip_cq_sweep", "query kind", frame);
+    zt::eq_vec(chk, a, zt::vec(c->pre_dump("from")), "query from", frame);
+    zt::eq_vec(chk, b, zt::vec(c->pre_dump("to")), "query to", frame);
+    if (sweep) chk.eq_f32(radius, ts::at<float>(c->pre_dump("rad"), 0), "query radius", frame);
+    const uint32_t h = ts::at<uint32_t>(c->post_dump("h"), 0);
+    const ts::Call* r = nullptr;
+    for (const ts::Call* x : results[h])
+      if (zt::idx(rec, x->pre) > zt::idx(rec, c->post)) {
+        r = x;
+        break;
+      }
+    if (!r) return false;  // never read in the recording: the host reads it as no hit
+    const ts::Dump* d = zt::raw(rec, r->post, "hit");
+    if (!d) return false;
+    const HitRecord rh = zt::load<HitRecord>(d->data);
+    if (fan && (rh.flags == 0 || (rh.flags & 0x100))) {
+      um.rejected++;
+      return false;
+    }
+    hit = {rh.pos, {0.0f, 1.0f, 0.0f}, 0.0f, 0, false};
+    return true;
+  }
+  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return issue(a, b, 0.0f, false, hit); }
+  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override { return issue(a, b, r, true, hit); }
+  void gather(Vec3, float, std::vector<msm2host::Volume>&) override { std::abort(); }
+  Mat4 entityTransform(int) override { std::abort(); }
+  void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { std::abort(); }
+};
+
+// Input answers inside one TM_TransitionWebZip call: the recorded zip_tm_down / zip_tm_press calls when the
+// session has them, else the gate's outcome (the call reached the target query 0x1148ac0 at 0x111bb11; the
+// flag and re-zip gates after the input gate are ported, so a pass there means the input gate passed).
+struct RecHost final : msm2host::ZipHost {
+  ts::Checker& chk;
+  const ts::Call* jump = nullptr;  // TM_TransitionSwingJump inside the current zip check
+  std::vector<const ts::Call*> downs, presses;
+  bool hooked = false, reached = false;
+  uint64_t frame = 0, jumps = 0, consumed = 0;
+  explicit RecHost(ts::Checker& c) : chk(c) {}
+  bool answer(const std::vector<const ts::Call*>& v, uint32_t action) {
+    for (auto* x : v)
+      if ((uint32_t)x->pre_regs().rdx == action) return al(x);
+    chk.eq_u32(action, 0, "input query the game did not make", frame);
+    return false;
+  }
+  bool Down(uint32_t action) override { return hooked ? answer(downs, action) : false; }
+  bool Pressed(uint32_t action, float window) override {
+    if (!hooked) return reached;
+    for (auto* x : presses)
+      if ((uint32_t)x->pre_regs().rdx == action) chk.eq_f32(window, x->pre_regs().xmm_f(2), "press window", frame);
+    return answer(presses, action);
+  }
+  void Consume(uint32_t action) override {
+    chk.eq_u32(action, 0xd69724b0u, "consumed action", frame);
+    consumed++;
+  }
+  bool SwingJump(const Vec3& vel, const state::SwingJumpData& td, uint32_t flags) override {
+    jumps++;
+    if (!jump) {
+      chk.eq_u32(1, 0, "host exit jump without a recorded one", frame);
+      return false;
+    }
+    zt::eq_vec(chk, vel, zt::vec(jump->pre_dump("vel")), "exit jump vel", frame);
+    chk.eq_bytes({(const uint8_t*)&td, 0x3f}, jump->pre_dump("data").subspan(0, 0x3f), "exit jump data", frame);
+    chk.eq_bytes({(const uint8_t*)&td + 0x40, 0x18}, jump->pre_dump("data").subspan(0x40, 0x18),
+                 "exit jump data +0x40", frame);
+    chk.eq_u32(flags, ts::at<uint32_t>(jump->pre_dump("stk"), 0x28), "exit jump flags", frame);
+    return (jump->post_regs().rax & 0xff) != 0;
+  }
+};
+
+
+const ts::Call* next_after(const ts::Recording& rec, const std::vector<ts::Call>& v, const ts::Call& c) {
+  for (auto& x : v)
+    if (zt::idx(rec, x.pre) > zt::idx(rec, c.pre)) return &x;
+  return nullptr;
+}
+
+std::vector<const ts::Call*> in_range(const ts::Recording& rec, const std::vector<ts::Call>& v, const ts::Call& c,
+                                      uint64_t lo, uint64_t hi) {
+  std::vector<const ts::Call*> k;
+  for (auto* x : zt::inner_all(rec, v, c)) {
+    const uint64_t r = zt::ret_rva(rec, *x);
+    if (r >= lo && r < hi) k.push_back(x);
+  }
+  return k;
+}
+
+msm2host::ZipState state_of(uint32_t cls, bool isa_jump) {
+  using S = msm2host::ZipState;
+  switch (cls) {
+    case 0xb24b740: return S::Swing;
+    case 0xb2550a0: return S::WebZip;
+    case 0xb245e90: return S::Jump;
+    case 0xb244ea0: return S::Fall;
+    case 0xb2544a0: return S::SwingJump;
+  }
+  return isa_jump ? S::Jump : S::Ground;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 3) return 2;
+  ts::set_game_mxcsr();
+  ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
+  const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
+  uint64_t nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0;
+  Unmodelled um;
+  for (auto& dir : ts::testset(argv[1], argv[2])) {
+    zt::SessionLines lines(dir, q, st, zp, tg);
+    auto rec = ts::Recording::load(dir);
+    if (!rec.hook_by_name("zip_mgr_isa") || !rec.hook_by_name("zip_cq_id") || !rec.hook_by_name("zip_ctx")) continue;
+    auto fallbacks = rec.calls("zip_fallback");
+    uint32_t rng[4] = {};
+    msm2host::HostZip z(tuning, rng);
+    auto seed = [&](const ts::Call& fb) {
+      if (std::memcmp(rng, fb.pre_dump("rng").data(), sizeof rng)) um.rng_moved++;
+      std::memcpy(rng, fb.pre_dump("rng").data(), sizeof rng);
+    };
+
+    RecWorld w(rec, q, um);
+    auto cq_results = rec.calls("zip_cq_result");
+    for (auto& c : cq_results) w.results[ts::at<uint32_t>(c.pre_dump("h"), 0)].push_back(&c);
+    RecHost host(zp);
+    auto rays = rec.calls("zip_cq_ray"), sweeps = rec.calls("zip_cq_sweep");
+    auto cams = rec.calls("cam_matrix"), sticks = rec.calls("stick_world_dir"), aims = rec.calls("zip_aim");
+    auto fans = rec.calls("zip_fan"), d_enters = rec.calls("zip_d_enter");
+    auto jumps = rec.calls("TM_TransitionSwingJump"), vols = rec.calls("swing_volume"), volhs = rec.calls("zip_volh");
+    auto buttons = rec.calls("zip_ctx_btn"), q387 = rec.calls("zip_ctx_387d0"), q389 = rec.calls("zip_ctx_389b0");
+    auto q620 = rec.calls("fn_1138620"), comps = rec.calls("zip_ctx_comp"), states = rec.calls("fn_f2fcd0");
+    auto isas = rec.calls("zip_mgr_isa"), exitvels = rec.calls("zip_exitvel"), ids = rec.calls("zip_cq_id");
+    auto reqs = rec.calls("SSM_RequestState"), queries = rec.calls("zip_target_query");
+    const bool input_hooks = rec.hook_by_name("zip_tm_press") != nullptr;
+    std::vector<ts::Call> tm_downs, tm_presses;
+    if (input_hooks) tm_downs = rec.calls("zip_tm_down"), tm_presses = rec.calls("zip_tm_press");
+    for (auto& c : ids)
+      if (ts::at<uint32_t>(c.post_dump("id"), 0)) um.entity++;
+
+    // Top-level events in recording order.
+    const char* names[] = {"zip_mgr_update", "zip_mgr_state", "zip_tm_webzip", "zip_setup", "zip_check",
+                           "zip_probes",     "zip_motion",    "zip_ctx"};
+    std::vector<std::vector<ts::Call>> lists;
+    for (auto n : names) lists.push_back(rec.calls(n));
+    std::vector<std::pair<int, const ts::Call*>> ev;
+    for (int i = 0; i < (int)lists.size(); i++)
+      for (auto& c : lists[i]) ev.push_back({i, &c});
+    std::sort(ev.begin(), ev.end(),
+              [&](auto& x, auto& y) { return zt::idx(rec, x.second->pre) < zt::idx(rec, y.second->pre); });
+
+    msm2host::ZipFrame f{};
+    Mat4 hero{};  // last hero matrix the targeting saw
+    bool zipping = false;
+    float tis = 0;
+    for (auto& [kind, cp] : ev) {
+      const ts::Call& c = *cp;
+      w.frame = host.frame = c.frame;
+      switch (kind) {
+        case 0: {  // HeroWebZipManager update 0x1161e50
+          auto pre = c.pre_dump("mgr");
+          if (pre[0x25 - 0x18] != 1 || ts::at<float>(pre, 0) != 1.0f) um.mgr_args++;
+          z.frameStart(c.pre_regs().xmm_f(2));
+          break;
+        }
+        case 1: {  // state change 0x1162000
+          const uint32_t cls = (uint32_t)(c.pre_regs().rdx - rec.image_base);
+          if (cls == 0xb23c3e0 || cls == 0xb23f190 || cls == 0xb244c70 || cls == 0xb2472b0) {
+            um.state_class++;
+            break;
+          }
+          bool isa_jump = false;
+          for (auto* x : zt::inner_all(rec, isas, c))
+            if (x->pre_regs().rdx - rec.image_base == kCiHeroStateJump) isa_jump = al(x);
+          z.stateChanged(state_of(cls, isa_jump));
+          break;
+        }
+        case 2: {  // TM_TransitionWebZip (air driver vf36, swing and ground states)
+          const uint32_t flags = (uint32_t)c.pre_regs().rdx;
+          auto tm = c.pre_dump("tm7b0"), tma = c.pre_dump("tma7c");
+          f.now = 0;
+          f.moverVel = zt::vec(tm, 4);
+          f.tm7c0 = ts::at<uint32_t>(tm, 0x7c0 - 0x7b0);
+          f.tm7d0 = ts::at<uint32_t>(tm, 0x7d0 - 0x7b0);
+          f.tm801 = ts::at<uint8_t>(tm, 0x801 - 0x7b0);
+          f.tmA7c = ts::at<uint32_t>(tma, 0);
+          f.tmA8c = ts::at<float>(tma, 0x10);
+          f.cacheD24 = zt::vec(c.pre_dump("d24"));
+          f.tracker76f = c.pre_dump("t76f")[0];
+          const ts::Call* de = next_after(rec, d_enters, c);
+          bool want = false;
+          for (auto* x : zt::inner_all(rec, reqs, c)) want |= zt::ret_rva(rec, *x) == 0x111bd30;
+          host.reached = false;
+          for (auto* x : zt::inner_all(rec, queries, c))
+            if (zt::ret_rva(rec, *x) == 0x111bb11) {
+              host.reached = true;
+              seed(*zt::inner(rec, fallbacks, *x));
+            }
+          host.hooked = input_hooks;
+          if (host.hooked) host.downs = zt::inner_all(rec, tm_downs, c), host.presses = zt::inner_all(rec, tm_presses, c);
+          f.hero = want && de ? zt::load<Mat4>(de->pre_dump("xform")) : hero;
+          const bool got = z.start(flags, (uint32_t)c.pre_regs().r8, f, host, w);
+          st.eq_u32(got, want, "start", c.frame);
+          nstart += got;
+          zipping = got;
+          break;
+        }
+        case 3: {  // after the entry: driver OnEnter (with the effects vf19 inside), processor OnEnter, vf22, vf23
+          if (!zipping) break;
+          const ts::Call* de = nullptr;
+          for (auto& x : d_enters)
+            if (zt::idx(rec, x.pre) < zt::idx(rec, c.pre)) de = &x;
+          // +0x28c: the zip camera modifier handle (the host adds no camera modifier). u28a: written by neither
+          // the constructor nor OnEnter (old memory).
+          WebZipDrv g = z.driver(), w = zt::load<WebZipDrv>(de->post_dump("drv"));
+          g.u28c = w.u28c = 0;
+          g.u28a = w.u28a = 0;
+          const uint8_t *gb = (const uint8_t*)&g, *wb = (const uint8_t*)&w;
+          st.eq_bytes({gb + 0x140, 0x1bc - 0x140}, {wb + 0x140, 0x1bc - 0x140}, "driver 0x140..0x1bc", c.frame);
+          st.eq_bytes({gb + 0x288, 0x318 - 0x288}, {wb + 0x288, 0x318 - 0x288}, "driver 0x288..0x318", c.frame);
+          eq_proc(st, z.processor(), c.post_dump("proc"), c.frame, true);
+          break;
+        }
+        case 4: {  // CheckTransitions 0x1394750
+          auto pre = c.pre_dump("drv");
+          tis = state::TimeInState(zt::load<state::ActorClock>(c.pre_dump("aclock")),
+                                   ts::at<double>(c.pre_dump("gtime"), 0), ts::at<double>(pre, 0xe0));
+          f.now = tis;
+          f.hero = zt::load<Mat4>(c.pre_dump("xform"));
+          host.jump = zt::inner(rec, jumps, c);
+          if (const ts::Call* ts_ = zt::inner(rec, states, c)) f.trackerState = (uint32_t)ts_->post_regs().rax;
+          if (const ts::Call* ev = zt::inner(rec, exitvels, c))
+            f.moverVel = MoverVelocity(zt::mover_kin(ev->pre_dump("mover")), true);
+          const bool got = z.check(f, host);
+          zp.eq_u32(got, al(&c), "zip check", c.frame);
+          nzip++;
+          nexit += got;
+          if (got) zipping = false;
+          break;
+        }
+        case 5: {  // probes 0x1396a30: the host runs them inside motion()
+          tis = state::TimeInState(zt::load<state::ActorClock>(c.pre_dump("aclock")),
+                                   ts::at<double>(c.pre_dump("gtime"), 0), ts::at<double>(c.pre_dump("drv"), 0xe0));
+          auto mv = c.pre_dump("mover");
+          if (ts::at<uint8_t>(mv, 0x2a8 - 0x288)) um.mover2a8++;
+          if (const ts::Call* v = zt::inner(rec, vols, c); v && zt::inner(rec, volhs, c)) um.volume++;
+          if (const ts::Call* cm = zt::inner(rec, cams, c)) f.camera = zt::load<Mat4>(cm->post_dump("m"));
+          w.expect.clear();
+          for (auto* x : zt::inner_all(rec, sweeps, c)) {
+            const uint64_t r = ts::at<uint64_t>(x->pre_dump("ret"), 0) - rec.image_base;
+            if (r >= 0x1396a30 && r < 0x13977e0) w.expect.push_back(x);
+          }
+          w.fan = false;
+          break;
+        }
+        case 6: {  // motion vf25 0x1391b30
+          auto mover = c.pre_dump("mover");
+          auto xform = c.pre_dump("xform");
+          f.now = tis;
+          f.dt = c.pre_regs().xmm_f(2);
+          f.hero = zt::load<Mat4>(xform);
+          f.groundActive = ts::at<uint8_t>(mover, 0x460 - 0x398) != 0;
+          f.groundHeight = ts::at<float>(mover, 0);
+          const Vec3 disp = z.motion(f, w);
+          zp.eq_u32((uint32_t)w.expect.size(), 0, "probe sweeps the host did not issue", c.frame);
+          zt::eq_vec(zp, disp, zt::vec(c.post_dump("disp")), "displacement", c.frame);
+          eq_proc(zp, z.processor(), c.post_dump("proc"), c.frame, false);
+          nmotion++;
+          break;
+        }
+        case 7: {  // targeting: fallback 0x114e8b0, context 0x11414b0 with the aim, fan 0x114c900
+          // The context's macro bits (+0x235..+0x23b, +0x234, +0x247); hosted states set none of them.
+          f.macro = ts::at<uint32_t>(c.pre_dump("macro"), 0);
+          if (f.macro & 0x101d4104u) um.macro++;
+          if (f.macro & 0x4000) um.mover_plane++;
+          std::memcpy(f.trackerWall, c.pre_dump("trk104").data(), sizeof f.trackerWall);
+          if (ts::at<uint64_t>(c.pre_dump("htm"), 0) != 0) {
+            const ts::Call* a = zt::inner(rec, q387, c);
+            const ts::Call* b = zt::inner(rec, q389, c);
+            const ts::Call* d = zt::inner(rec, q620, c);
+            if (al(a) || al(b) || al(d)) um.htm++;
+          } else {
+            um.htm++;
+          }
+          f.rtDown = f.ltDown = false;
+          for (auto* b : in_range(rec, buttons, c, 0x1141fce, 0x11421f2)) {
+            const uint32_t action = (uint32_t)b->pre_regs().rdx;
+            if (action == 0xcd07a28) f.rtDown = al(b);
+            else if (action == 0x514d1888) f.ltDown = al(b);
+            else __builtin_trap();
+          }
+          f.tracker76f = c.pre_dump("t76f")[0];
+          const float t314 = ts::at<float>(c.pre_dump("t314"), 0);
+          f.aimAssist = (c.pre_dump("t770")[0] & 0x18) || !(FloatFromBits(0x38d1b717u) >= t314);
+          um.aim_assist += f.aimAssist;
+          const ts::Dump* v68 = zt::raw(rec, c.pre, "c128v");
+          if (ts::at<uint64_t>(c.pre_dump("c128"), 0) != 0 && v68 && ts::at<uint32_t>(v68->data, 0) != 0)
+            um.cam68++;
+          f.airborne = c.pre_dump("m716")[0] == 2;
+          if (c.pre_dump("m716")[0] != 0 && !f.airborne) um.m716++;
+          f.swingState = f.jumpState = false;
+          for (auto* x : in_range(rec, comps, c, 0x1142206, 0x1142402)) {
+            const uint64_t cls = x->pre_regs().rdx - rec.image_base;
+            const bool has = x->post_regs().rax != 0;
+            if (cls == 0xb24b850) f.swingState = has;
+            else if (cls == 0xb247140) f.jumpState = has;
+            else if (cls == 0xb242f10 && has) um.comp++;
+          }
+          if (f.jumpState) {
+            auto s = in_range(rec, states, c, 0x114234a, 0x11423be);
+            if (s.empty()) __builtin_trap();
+            f.trackerState = (uint32_t)s[0]->post_regs().rax;
+            um.tracker += f.trackerState != 0;
+          }
+          const ts::Call* aim = next_after(rec, aims, c);
+          const ts::Call* fan = next_after(rec, fans, c);
+          if (!aim || !fan) break;  // the session ends inside this frame
+          if (const ts::Call* cm = zt::inner(rec, cams, *aim)) f.camera = zt::load<Mat4>(cm->post_dump("m"));
+          f.stick = {};
+          if (const ts::Call* s = zt::inner(rec, sticks, *aim))
+            f.stick = {zt::vec(s->post_dump("dir")), ts::at<float>(s->post_dump("mag"), 0),
+                       ts::at<float>(s->post_dump("ang"), 0)};
+          f.hero = hero = zt::load<Mat4>(c.post_dump("hero"));
+          w.expect.clear();
+          for (auto* x : zt::inner_all(rec, rays, *fan)) w.expect.push_back(x);
+          for (auto* x : zt::inner_all(rec, sweeps, *fan)) w.expect.push_back(x);
+          std::sort(w.expect.begin(), w.expect.end(),
+                    [&](auto* x, auto* y) { return zt::idx(rec, x->pre) < zt::idx(rec, y->pre); });
+          const ts::Call* fb = nullptr;  // the frame's fallback (0x11512e0), the last one before the context
+          for (auto& x : fallbacks)
+            if (zt::idx(rec, x.pre) < zt::idx(rec, c.pre)) fb = &x;
+          if (fb) seed(*fb);
+          w.fan = true;
+          z.target(f, w);
+          tg.eq_u32((uint32_t)w.expect.size(), 0, "fan queries the host did not issue", c.frame);
+          const TargetingCtx& t = z.targeting();
+          const uint8_t* raw = (const uint8_t*)&t;
+          auto want = c.post_dump("ctx");
+          tg.eq_bytes({raw + (0x234 - 0x40), 0x16}, want.subspan(0x234 - 0x214, 0x16), "context flags", c.frame);
+          if (!t.f237) tg.eq_bytes({raw + (0x214 - 0x40), 0x18}, want.subspan(0, 0x18), "plane", c.frame);
+          zt::eq_vec(tg, t.aim, zt::vec(aim->post_dump("aim")), "aim", c.frame);
+          ZipEntry we = zt::load<ZipEntry>(fan->post_dump("fb"));
+          const ZipEntry* ge = z.entry();
+          tg.eq_u32(ge != nullptr, we.valid != 0, "entry valid", c.frame);
+          if (ge && we.valid) {
+            zt::eq_vec(tg, ge->target, we.target, "entry target", c.frame);
+            zt::eq_vec(tg, ge->left, we.left, "entry left", c.frame);
+            zt::eq_vec(tg, ge->right, we.right, "entry right", c.frame);
+            tg.eq_u32(ge->has_l | ge->has_r << 8, we.has_l | we.has_r << 8, "entry sides", c.frame);
+          }
+          nframes++;
+          break;
+        }
+      }
+    }
+  }
+  std::printf("targeting frames %llu, starts %llu, zip checks %llu (exits %llu), motion frames %llu\n",
+              (unsigned long long)nframes, (unsigned long long)nstart, (unsigned long long)nzip,
+              (unsigned long long)nexit, (unsigned long long)nmotion);
+  std::printf("recorded, not produced by the GTA host yet: context macro bits %llu, aim assist %llu, tracker state "
+              "%llu frames\n",
+              (unsigned long long)um.macro, (unsigned long long)um.aim_assist, (unsigned long long)um.tracker);
+  std::printf("engine RNG moved by other systems before %llu fallbacks\n", (unsigned long long)um.rng_moved);
+  std::printf("unmodelled inputs: rejected hits %llu, hit entity ids %llu, mover plane %llu, htm %llu, "
+              "camera +0x68 %llu, mover +0x716 %llu, AirTrick2 %llu, mover +0x2a8 %llu, "
+              "volume heights %llu, state classes %llu, manager args %llu\n",
+              (unsigned long long)um.rejected, (unsigned long long)um.entity, (unsigned long long)um.mover_plane,
+              (unsigned long long)um.htm, (unsigned long long)um.cam68, (unsigned long long)um.m716,
+              (unsigned long long)um.comp, (unsigned long long)um.mover2a8, (unsigned long long)um.volume,
+              (unsigned long long)um.state_class, (unsigned long long)um.mgr_args);
+  return q.report() | st.report() | zp.report() | tg.report();
+}

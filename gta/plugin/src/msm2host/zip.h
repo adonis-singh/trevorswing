@@ -1,0 +1,122 @@
+// MSM2 web zip on the host, all port code (port/zip): the targeting that runs every frame (HeroTraversalTargeting:
+// fallback 0x114e8b0, context flags 0x11414b0 with the aim 0x1148b20, fan 0x114c900), the re-zip manager
+// (HeroWebZipManager 0x1161e50 / 0x1162000 / 0x1162150), the start from the air driver's vf36 0x12eab40 through
+// TM_TransitionWebZip 0x111b670 (td build, driver OnEnter 0x1394260, entry effects 0x1394c10, processor OnEnter
+// 0x1390520, vf22/vf23), and the zip frame (CheckTransitions 0x1394750 with the exit velocity, probes 0x1396a30,
+// motion vf25 0x1391b30). Measured frame order (testset/zip_wall, dev/port-zip-11):
+//   air frame:  air CheckTransitions -> vf36 -> start() -> motion() ... -> target()
+//   zip frame:  check() (true: left through ZipHost::SwingJump) or motion() ... -> target()
+// Collision queries resolve at issue time over World::ray / World::sweep (MSM2 reads them a frame later).
+// Configs and the first-entry images come from a snapshot of MSM2 recordings (tools/zip_tuning.py).
+//
+// Not MSM2 here (each marked STAND-IN in zip.cpp): the tracker's momentum reward 0xf37ca0 and its 0xf329f0 and
+// 0xf33110 updates (tracker not ported; its state comes in through ZipFrame), the camera side of the entry effects (HeroCameraManager), root motion (no animation
+// graph: +0x1bd zips move without the clip's displacement). Paths the host cannot take throw: the force-return
+// dodge (+0x2fd), zip points and the zip-point list, perches, swimming.
+// MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "msm2/state.h"
+#include "msm2/zip.h"
+#include "msm2/zip_target.h"
+#include "msm2/zip_td.h"
+#include "traversal.h"
+
+namespace msm2host {
+
+struct ZipTuning;
+
+// What the zip reads from the hero, the camera and the HeroTransitionManager this frame.
+struct ZipFrame {
+    double now;
+    float dt;
+    Mat4 hero;                        // hero world matrix (feet origin)
+    Vec3 moverVel;                    // MoverStandard velocity without platform motion (HTM +0x7b4 too)
+    Mat4 camera;                      // gameplay camera (HeroCameraManager vf16)
+    msm2::zip::StickQuery stick;      // StickWorldDirection 0x144e060 with the aim query's arguments
+    bool rtDown, ltDown;              // 0x1056910: swing trigger 0xcd07a28, aim 0x514d1888
+    uint32_t tm7c0;                   // HTM +0x7c0 flag bits
+    uint32_t tm7d0;                   // HTM +0x7d0 flag bits
+    uint8_t tm801;                    // HTM +0x801
+    uint32_t tmA7c;                   // HTM +0xa7c zip kind
+    float tmA8c;                      // HTM +0xa8c seconds since the last ground jump
+    Vec3 cacheD24;                    // [[HTM+0x658]+0xf0]+0xd24 (read with HTM +0x7d0 bit 2)
+    uint8_t tracker76f;               // HeroTraversalTracker +0x76f
+    uint32_t trackerState;            // HeroTraversalTracker +0x130 (0xf2fcd0; 0..4 in free roam)
+    uint8_t trackerWall[0x18];        // HeroTraversalTracker +0x104..+0x11b, the wall plane (read with macro 0x4)
+    bool aimAssist;                   // 0xf310d0(tracker, 0): tracker +0x770 & 0x18 or +0x314 above 1e-4
+    // HeroMacroState +0x4c, set by the hero state (port-zip-13): air states 0x20, Swing 0x1000, WebZip 0x2000,
+    // SwingJump after a zip 0x2020, Idle/Run 0, JumpLandIdle 0x40, wall run 0x4. The context reads 0x4, 0x100,
+    // 0x4000 (with the mover plane, not hosted), 0x10000, 0x40000, 0x80000, 0x100000, 0x10000000.
+    uint32_t macro;
+    bool airborne;                    // MoverStandard +0x716 movement mode: 2 in the air states and the zip, 0 on the ground
+    bool swingState;                  // the hero has a HeroStateSwingLocal driver (targeting +0x23e)
+    bool jumpState;                   // the hero has a HeroStateJumpLocal driver (targeting +0x23f)
+    bool groundActive;                // MoverStandard +0x460: ground under the hero (zip ground clamp)
+    float groundHeight;               // MoverStandard +0x398
+};
+
+// Hero states as the re-zip manager sees them (HTM 0x11396f0 -> 0x1162000 on every state change).
+enum class ZipState { Jump, Fall, SwingJump, Swing, WebZip, Ground };
+
+// The host side the zip calls back into: the hero's input (HeroButtonCache queries) and the exit jump.
+class ZipHost : public msm2::zip::ZipInput {
+public:
+    virtual ~ZipHost() = default;
+    // 0x1056b90(input, action): TM_TransitionWebZip consumes the jump press (0xd69724b0) when the zip starts.
+    virtual void Consume(uint32_t action) = 0;
+    // The zip's exit jump: HTM +0x3c0 TransitionSwingJump(vel, td, 0x12, flags); true when the jump state starts.
+    virtual bool SwingJump(const Vec3& vel, const msm2::state::SwingJumpData& td, uint32_t flags) = 0;
+};
+
+// Air driver vf36 0x12eab40's TM_TransitionWebZip flags.
+inline uint32_t AirZipFlags(uint32_t jumpType, bool tmAe0) {
+    return (jumpType == 0x11 ? 0x10u : 0u) | (tmAe0 ? 0x8000u : 0u);
+}
+
+class HostZip {
+public:
+    // rng: the engine RNG state (.data 0xc149df8, xorshift128 0x307ec20) the zip draws from; MSM2 shares it with
+    // every system that draws a random number, so the host passes the state its other ports draw from.
+    HostZip(const std::string& tuningPath, uint32_t (&rng)[4]);
+    ~HostZip();
+    // Mode entry: fresh targeting and re-zip manager (ctor 0x1161d80) and the snapshot's
+    // driver and processor objects (they persist across zips, as the hero's state objects do).
+    void reset();
+    // Start of every frame: HeroWebZipManager update 0x1161e50 (time scale 1).
+    void frameStart(float dt);
+    // Every hero state change the host makes.
+    void stateChanged(ZipState s);
+    // End of every frame: targeting update.
+    void target(const ZipFrame& f, World& w);
+    // TM_TransitionWebZip 0x111b670 (HTM vf +0x3e0, flags edx, type r8d) and, when it requests HeroStateWebZip,
+    // the driver and processor entry. true: the zip started this frame (call stateChanged(WebZip), then
+    // motion()). The caller runs the transitions 0x111b670 tries before the zip (HTM vf +0x450, +0x458, +0x3d8,
+    // +0x430, +0x440, +0x3f8, +0x400, +0x418, +0x428, +0x410, +0x3e8) and calls start() when they decline.
+    // Past the input and re-zip gates the call runs the fallback target (RNG and entry), so a host state makes
+    // the call wherever its MSM2 state does (flags, type):
+    //   air driver vf36 0x12eab40: AirZipFlags(jump type JumpLocal +0x354, HTM +0xae0 != 0), the jump type
+    //   HeroStateSwingLocal CheckTransitions 0x1330070: (0, 0) while time in state < 0.15, after HTM +0x448
+    //     and +0x3d8 decline
+    //   ground states (Idle 0x1363bf0: (2, 0); Run 0x1304320, Strafe 0x1320370, JumpLand 0x12e61d0, ...)
+    bool start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w);
+    // Zip frame: CheckTransitions 0x1394750. true: the zip ended (through host.SwingJump).
+    bool check(const ZipFrame& f, ZipHost& host);
+    // Zip frame (also the entry frame): probes 0x1396a30, then the motion vf25: the hero's world displacement.
+    Vec3 motion(const ZipFrame& f, World& w);
+
+    const msm2::zip::TargetingCtx& targeting() const;
+    const msm2::zip::WebZipDrv& driver() const;
+    const msm2::zip::WebZipProc& processor() const;
+    // The current target entry (targeting +0x14a30) when valid, else null.
+    const msm2::zip::ZipEntry* entry() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace msm2host

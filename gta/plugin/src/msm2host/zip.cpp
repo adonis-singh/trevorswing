@@ -1,0 +1,357 @@
+#include "zip.h"
+
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+
+#include "msm2/zip.h"
+#include "msm2/zip_manager.h"
+#include "msm2/zip_probes.h"
+#include "msm2/zip_td.h"
+
+namespace msm2host {
+
+namespace z = msm2::zip;
+namespace st = msm2::state;
+
+// ---- tuning snapshot (tools/zip_tuning.py) -----------------------------------------------------------------
+
+struct ZipTuning {
+    z::WebZipSetupConfig air, ground;
+    z::HeroSlingData sling;
+    std::vector<z::HeroSlingFallData> fall;
+    alignas(16) uint8_t slingshot[0x200];
+    alignas(16) uint8_t drv[0x318];
+    alignas(16) uint8_t proc[0x1c0];
+    uint32_t m744;
+    uint32_t camD4, camMode;
+    uint32_t tdType;
+};
+
+namespace {
+
+std::unique_ptr<ZipTuning> loadZipTuning(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("cannot open " + path);
+    std::vector<uint8_t> b;
+    uint8_t chunk[4096];
+    for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) b.insert(b.end(), chunk, chunk + n);
+    fclose(f);
+    size_t o = 0;
+    auto take = [&](void* dst, size_t n) {
+        if (o + n > b.size()) throw std::runtime_error("short zip tuning file " + path);
+        std::memcpy(dst, b.data() + o, n);
+        o += n;
+    };
+    char magic[8];
+    take(magic, 8);
+    if (std::memcmp(magic, "TSZIP002", 8) != 0) throw std::runtime_error("bad zip tuning magic " + path);
+    auto t = std::make_unique<ZipTuning>();
+    take(&t->air, sizeof t->air);
+    take(&t->ground, sizeof t->ground);
+    take(&t->sling, sizeof t->sling);
+    uint32_t n;
+    take(&n, 4);
+    if (n != t->sling.FallDataReZipCount) throw std::runtime_error("re-zip fall data count differs " + path);
+    t->fall.resize(n);
+    take(t->fall.data(), n * sizeof(z::HeroSlingFallData));
+    t->sling.FallDataReZip = t->fall.data();
+    take(t->slingshot, sizeof t->slingshot);
+    take(t->drv, sizeof t->drv);
+    take(t->proc, sizeof t->proc);
+    take(&t->m744, 4);
+    take(&t->camD4, 4);
+    take(&t->camMode, 4);
+    take(&t->tdType, 4);
+    if (o != b.size()) throw std::runtime_error("trailing bytes in zip tuning file " + path);
+    return t;
+}
+
+Vec3 pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
+
+// Collision queries resolved at issue time. Handles are >= 0x10000, so the game's 0xffff (none) and the stale
+// handles of the snapshot images read as no hit; a result is consumed by reading it.
+class Queries {
+public:
+    World* world = nullptr;
+
+    uint32_t issue(const Vec3& from, const Vec3& to, float radius, bool sweep) {
+        RayHit h{};
+        const bool any = sweep ? world->sweep(from, to, radius, h) : world->ray(from, to, h);
+        const uint32_t slot = next_++ & (kSlots - 1);
+        if (slot == 0) gen_ = gen_ == 0xffff ? 0x40 : gen_ + 1;
+        Slot& s = slots_[slot];
+        s.handle = gen_ << 10 | slot;
+        s.any = any;
+        s.hit = {};
+        if (any) {
+            s.hit.flags = 0x43f;  // a static-world material flag value of the recorded hits (bit 8 clear)
+            s.hit.pos = h.pos;
+        }
+        return s.handle;
+    }
+    const z::HitRecord* result(uint32_t& handle) {
+        Slot& s = slots_[handle & (kSlots - 1)];
+        const bool mine = s.handle == handle;
+        handle = 0xffff;
+        if (!mine) return nullptr;
+        s.handle = 0;
+        return s.any ? &s.hit : nullptr;
+    }
+
+private:
+    static constexpr uint32_t kSlots = 1024;
+    struct Slot {
+        uint32_t handle = 0;
+        bool any = false;
+        z::HitRecord hit{};
+    };
+    uint32_t next_ = 0, gen_ = 0x40;
+    Slot slots_[kSlots];
+};
+
+}  // namespace
+
+// ---- HostZip ---------------------------------------------------------------------------------------------------
+
+struct HostZip::Impl final : z::FanWorld,
+                             z::FanQueries,
+                             z::ZipTDWorld,
+                             z::EffectsWorld,
+                             z::ProbeWorld,
+                             z::CheckWorld,
+                             z::StateClass {
+    std::unique_ptr<ZipTuning> tun;
+    Queries q;
+    z::TargetingCtx ctx{};
+    z::ZipEntry entry{};
+    z::TargetingFlags fl{};
+    z::WebZipManager mgr{};
+    uint32_t* rng;  // the host's engine RNG state (.data 0xc149df8)
+    z::WebZipProc p{};
+    z::WebZipDrv d{};
+    double enter = 0;
+    const ZipFrame* f = nullptr;
+    ZipHost* host = nullptr;
+
+    void reset() {
+        ctx = {};
+        for (auto& row : ctx.fan)
+            for (auto& h : row) h = 0xffff;
+        ctx.probe_ray = ctx.probe_sweep = 0xffff;
+        entry = {};
+        fl = {};
+        mgr = {};
+        mgr.reset = mgr.reset_b = -1.0f;
+        mgr.b60 = 1;
+        std::memcpy(&d, tun->drv, sizeof d);
+        std::memcpy(&p, tun->proc, sizeof p);
+    }
+
+    // ---- FanWorld (0x114c900)
+    uint32_t Ray(const Vec3& from, const Vec3& to) override { return q.issue(from, to, 0, false); }
+    uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override { return q.issue(from, to, radius, true); }
+    // 0x146c570: GTA has no registered zip objects (list .data 0xb262fa0).
+    bool ConeTarget(const Vec3&, const Vec3&, float, float, Vec3&) override { return false; }
+    bool HasZipComponent() override { return false; }
+    bool Perch(z::PerchTarget&) override { throw std::runtime_error("web zip from a perch is not hosted"); }
+
+    // ---- FanQueries (0x114e8b0)
+    const z::HitRecord* Result(int i) override {
+        uint32_t& h = i < 36 ? ctx.fan[i / 6][i % 6] : i == 36 ? ctx.probe_ray : ctx.probe_sweep;
+        return q.result(h);
+    }
+    // 0x2bf17e0: hits carry no entity, so the td attach points are world points (handle 0).
+    uint32_t HitId(const z::HitRecord&) override { return 0; }
+
+    // ---- ZipTDWorld (0x111b670)
+    // 0x1148ac0: the fallback builder, then the zip-point list (empty: no zip points on the host) or the entry.
+    const z::ZipEntry* Target() override {
+        z::FallbackTarget(ctx, entry, fl, *this, rng);
+        return entry.valid ? &entry : nullptr;
+    }
+    bool ZipPointEntity(const uint32_t[2]) override { return false; }
+    bool ZipPointFrame(const uint32_t[2], float, Mat4&, Vec3&) override {
+        throw std::runtime_error("zip point without a zip point entity");
+    }
+    uint64_t AttachHandle(uint32_t id) override {
+        if (id) throw std::runtime_error("attach entity id on the host");
+        return 0;
+    }
+    msm2::abilities::EntityTransform AttachEntity(uint32_t) override {
+        throw std::runtime_error("attach entity transform on the host");
+    }
+    uint32_t Random() override { return z::Rand(rng); }
+
+    // ---- EffectsWorld (0x1394c10). STAND-IN camera side until HostCamera: the snapshot's camera modes, no zip
+    // camera mode switch and no modifier.
+    uint32_t CameraModeD4() override { return tun->camD4; }
+    uint32_t CameraMode() override { return tun->camMode; }
+    void CameraZipMode() override {}
+    bool CameraModifier(const z::WebZipDrv&, uint32_t&) override { return false; }
+
+    // ---- ProbeWorld (0x1396a30)
+    const z::HitRecord* Result(uint32_t& handle) override { return q.result(handle); }
+    Mat4 CameraMatrix() override { return f->camera; }
+    // 0x1007ee0: no height-limit volumes on the host.
+    bool VolumeHeight(const Vec3&, float&) override { return false; }
+
+    // ---- CheckWorld (0x1394750)
+    bool TransitionSwim() override { return false; }
+    bool EntityExit() override { throw std::runtime_error("web zip entity exit (+0x2fc) on the host"); }
+    uint32_t ForceReturnTypeId() override { throw std::runtime_error("HeroStateForceReturnWebDodge is not hosted"); }
+    bool RequestForceReturn(const uint8_t (&)[0x33]) override {
+        throw std::runtime_error("HeroStateForceReturnWebDodge is not hosted");
+    }
+    z::ExitResult ExitVelocity(const z::ExitParams& e) override {
+        const uint32_t g = z::SetupConfigGetter(0, false, false, e.ground_cfg != 0);
+        const z::WebZipSetupConfig& c = g == 0x107d390 ? tun->ground : tun->air;
+        Vec3 hv = f->moverVel;
+        hv.y = hv.y - hv.y;
+        return z::ExitVelocity(c, e, *e.dir, pos(f->hero), hv);
+    }
+    // 0x1396590 with w 1 and the standard setup (no TraversalChargeBoostPerk on the host).
+    z::ExitResult LaunchVelocity(const z::ExitParams& e) override {
+        z::SlingshotData zero, full;
+        std::memcpy(&zero, tun->slingshot + 0x40, sizeof zero);
+        std::memcpy(&full, tun->slingshot + 0x68, sizeof full);
+        return z::LaunchVelocity(zero, full, 1.0f, *e.dir);
+    }
+    uint32_t TrackerJumpState() override { return f->trackerState; }
+    void TrackerF329f0() override {}                     // STAND-IN: tracker not ported
+    void MomentumReward(const Vec3&, Vec3&) override {}  // STAND-IN: 0xf37ca0, tracker not ported
+    void SetZipLockout(float lockout) override { z::ManagerSetLockout(mgr, lockout, true); }
+    void ZipLockoutF1162120() override { z::ManagerReZip4(mgr); }
+    bool SwingJump(const Vec3& vel, const st::SwingJumpData& td, uint32_t flags) override {
+        return host->SwingJump(vel, td, flags);
+    }
+    void TrackerAirTime(float) override {}  // STAND-IN: tracker not ported
+
+    // ---- StateClass (0x1162000)
+    uint32_t base = 0;
+    bool IsA(uint32_t b) override {
+        if (b == z::kCiHeroStateJump) return base == z::kCiHeroStateJump;
+        if (b == z::kCiHeroStateWebZip) return rva == z::kCiHeroStateWebZip;
+        throw std::runtime_error("IsA base not modelled");
+    }
+
+    z::ContextInputs contextInputs(const ZipFrame& fr) const {
+        // Not in the hosted states (0 on every port-zip-13 frame): the HTM queries 0x11387d0/0x11389b0/0x1138620,
+        // the camera +0x68 flag, HeroStateAirTrick2Local, and the mover plane (macro 0x4000, wall crawl).
+        z::ContextInputs in{};
+        in.macro = fr.macro;
+        in.mover_716 = fr.airborne ? 2 : 0;
+        in.htm = true;
+        in.rt_down = fr.rtDown;
+        in.lt_down = fr.ltDown;
+        in.tracker_76f = fr.tracker76f;
+        in.aim_assist = fr.aimAssist;
+        std::memcpy(in.tracker_104, fr.trackerWall, sizeof in.tracker_104);
+        in.comp_b24b850 = fr.swingState;
+        in.comp_b247140 = fr.jumpState;
+        in.tracker_state = fr.trackerState;
+        return in;
+    }
+};
+
+HostZip::HostZip(const std::string& tuningPath, uint32_t (&rng)[4]) : m_(std::make_unique<Impl>()) {
+    m_->tun = loadZipTuning(tuningPath);
+    m_->rng = rng;
+    m_->reset();
+}
+
+HostZip::~HostZip() = default;
+
+void HostZip::reset() { m_->reset(); }
+
+void HostZip::frameStart(float dt) { z::ManagerUpdate(m_->mgr, 1, 1.0f, dt); }
+
+void HostZip::stateChanged(ZipState s) {
+    Impl& m = *m_;
+    switch (s) {
+        case ZipState::Jump: m.rva = z::kCiHeroStateJump, m.base = z::kCiHeroStateJump; break;
+        case ZipState::Fall: m.rva = 0xb244ea0, m.base = z::kCiHeroStateJump; break;
+        case ZipState::SwingJump: m.rva = 0xb2544a0, m.base = z::kCiHeroStateJump; break;
+        case ZipState::Swing: m.rva = z::kCiHeroStateSwing, m.base = 0; break;
+        case ZipState::WebZip: m.rva = z::kCiHeroStateWebZip, m.base = 0; break;
+        case ZipState::Ground: m.rva = 0xb246af0, m.base = 0; break;  // HeroStateJumpLand
+    }
+    z::ManagerStateChange(m.mgr, m);
+}
+
+void HostZip::target(const ZipFrame& f, World& w) {
+    Impl& m = *m_;
+    m.q.world = &w;
+    m.f = &f;
+    z::FallbackTarget(m.ctx, m.entry, m.fl, m, m.rng);
+    const z::ContextInputs in = m.contextInputs(f);
+    m.ctx.hero = f.hero;
+    z::ContextFlagsPreAim(m.ctx, m.fl, in);
+    m.ctx.aim = z::Aim(m.ctx, f.camera, f.hero, f.stick, m.fl.f1503f != 0);
+    z::ContextFlagsPostAim(m.ctx, in);
+    z::Fan(m.ctx, m.entry, m.fl, z::FanOrigin(m.ctx, -1.0f), m);
+}
+
+bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w) {
+    Impl& m = *m_;
+    m.q.world = &w;
+    m.f = &f;
+    if (f.tm7d0 >> 24 & 1) return false;  // HTM +0x7d3 bit 0
+    const bool input = z::ZipInputGate(flags, type, host);
+    if (f.tm7c0 >> 28 & 1) return false;
+    if (!input) return false;
+    z::ZipTDInputs in{};
+    in.flags = flags;
+    in.tm_7d0 = f.tm7d0;
+    in.tm_801 = f.tm801;
+    in.tm_7b4 = f.moverVel.x;
+    in.tm_7bc = f.moverVel.z;
+    in.tm_a7c = f.tmA7c;
+    in.tm_a8c = f.tmA8c;
+    in.cache_d24 = f.cacheD24;
+    in.cache_1c0 = false;
+    in.tracker_76f = f.tracker76f;
+    in.rezip = reinterpret_cast<const uint8_t*>(&m.mgr);
+    in.anim = nullptr;
+    in.td_type = m.tun->tdType;
+    z::ZipTD td;
+    if (!z::BuildWebZipTD(in, m, td)) return false;
+    host.Consume(0xd69724b0);  // unless SyncStateMachine +0xe38 (the host has no synced state machine)
+    uint8_t data[0x100] = {};
+    std::memcpy(data, td.b, sizeof td.b);
+    const Vec3 hp = pos(f.hero);
+    z::DriverConstruct(m.d);
+    z::DriverEnter(m.d, data, hp, f.moverVel, static_cast<uint8_t>(m.tun->m744));
+    z::EntryEffects(m.d, m);
+    z::ProcEnter(m.p, data, f.hero, Vec3{0, 1, 0}, f.moverVel);
+    z::SetDuration(m.p, m.tun->sling);
+    z::SetupMotion(m.p, m.tun->sling, hp);
+    m.enter = f.now;
+    return true;
+}
+
+bool HostZip::check(const ZipFrame& f, ZipHost& host) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.host = &host;
+    return z::CheckTransitions(m.d, static_cast<float>(f.now - m.enter), m.p.T, m);
+}
+
+Vec3 HostZip::motion(const ZipFrame& f, World& w) {
+    Impl& m = *m_;
+    m.q.world = &w;
+    m.f = &f;
+    z::ProbeInputs in{f.hero, static_cast<float>(f.now - m.enter), 0, 0};
+    z::UpdateProbes(m.d, in, m);
+    const z::GroundClamp g{f.groundActive, f.groundHeight, f.hero.r[3].y};
+    // STAND-IN: no root motion (+0x1bd zips move without the clip's displacement).
+    return z::Motion(m.p, f.dt, &g, Vec3{0, 0, 0}, f.hero);
+}
+
+const z::TargetingCtx& HostZip::targeting() const { return m_->ctx; }
+const z::WebZipDrv& HostZip::driver() const { return m_->d; }
+const z::WebZipProc& HostZip::processor() const { return m_->p; }
+const z::ZipEntry* HostZip::entry() const { return m_->entry.valid ? &m_->entry : nullptr; }
+
+}  // namespace msm2host

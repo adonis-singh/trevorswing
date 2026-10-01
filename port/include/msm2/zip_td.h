@@ -61,4 +61,18 @@ struct ZipTDWorld {
 // flags bit 1 or 3 is set, the re-zip tracker is not idle (+0x54 >= 1e-4) or there is no target entry.
 bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td);
 
+// 0x111b670's input gate, before the other transitions it tries (HTM vf +0x450, +0x458, +0x3d8, then after the
+// ZipTarget init +0x430, +0x440, +0x3f8, +0x400, +0x418, +0x428, +0x410, +0x3e8). The web-zip branch runs only
+// when it passes.
+constexpr uint32_t kActZip = 0x8eed688b, kActZipBlock = 0x20198eae, kActAim = 0x514d1888;
+struct ZipInput {
+  virtual bool Down(uint32_t action) = 0;                   // 0x1056910(input, action, 1)
+  virtual bool Pressed(uint32_t action, float window) = 0;  // 0x1056720(input, action, window, 0, 0)
+};
+// Press window: 0.2 with flags bit 5, else 0xf3c840(type) (0.2 for the listed jump types, 0 for 0x3d, -1
+// otherwise) with negatives replaced by 0.35.
+float ZipPressWindow(uint32_t flags, uint32_t type);
+// kActZip pressed within the window (or flags bit 0) while kActZipBlock is up, and kActAim up.
+bool ZipInputGate(uint32_t flags, uint32_t type, ZipInput& in);
+
 }  // namespace msm2::zip

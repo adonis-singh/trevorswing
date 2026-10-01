@@ -16,6 +16,13 @@ uint8_t bit(uint32_t f, int n) { return (f >> n) & 1; }
 
 }  // namespace
 
+void DriverConstruct(WebZipDrv& d) {
+  d.h140 = d.h144 = 0xffff;
+  for (uint32_t& h : d.vert_h) h = 0xffff;
+  for (uint32_t& h : d.fan_h) h = 0xffff;
+  d.u28c = 0;
+}
+
 void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Vec3& mover_vel, uint8_t mover_744) {
   const uint8_t* t = td + 0x23;
   uint32_t f = rd<uint32_t>(t, 0x60);

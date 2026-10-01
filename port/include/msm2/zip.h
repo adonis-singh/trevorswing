@@ -226,6 +226,11 @@ static_assert(offsetof(WebZipDrv, probe_low) == 0x168 && offsetof(WebZipDrv, fan
               offsetof(WebZipDrv, f2fc) == 0x2fc && offsetof(WebZipDrv, full_dir) == 0x30d &&
               offsetof(WebZipDrv, f310) == 0x310 && sizeof(WebZipDrv) == 0x318);
 
+// HeroStateWebZipLocal constructor 0x13805e0, the zip fields. The state object is constructed in place on every
+// entry and destroyed on exit (vf5 0x13800d0), so outstanding probe handles are dropped and the fields neither
+// the constructor nor OnEnter write (fan_dir, u28a) hold whatever the memory held before.
+void DriverConstruct(WebZipDrv& d);
+
 // Driver OnEnter 0x1394260, the part that depends only on the transition data (0x100 bytes as passed),
 // hero position, the mover velocity (MoverStandard vf16 with platform excluded) and MoverStandard +0x744.
 // Leaves base, vert_h, fan_dir and the fields written by the driver vf +0x98 untouched.

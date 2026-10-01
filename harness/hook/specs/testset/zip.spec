@@ -202,6 +202,18 @@ hook zip_ctx 11414b0
   post ctx    @rcx+0x214 0x38
   post hero   @rcx+0x54 0x40
   post f3f    @rcx+0x1503f 1
+# TM_TransitionWebZip's input gate: 0x1056910(input, 0x20198eae / 0x514d1888, 1) and
+# 0x1056720(input, 0x8eed688b, window, 0, 0) (also its discarded 0xcd07a28 query).
+hook zip_tm_down 1056910
+  callers 111b670-111bd5f
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook zip_tm_press 1056720
+  callers 111b670-111bd5f
+  pre  ret    rsp 8
+  pre  regs
+  post regs
 hook zip_ctx_btn 1056910
   callers 1141fce-11421f2
   pre  ret    rsp 8

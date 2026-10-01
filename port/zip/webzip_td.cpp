@@ -129,4 +129,35 @@ bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td) {
   return true;
 }
 
+namespace {
+
+// 0xf3c840: the zip press window per jump type.
+float JumpTypeZipWindow(uint32_t type) {
+  switch (type) {
+    case 0x0: case 0x1: case 0x2: case 0x3: case 0x4: case 0x5: case 0xb: case 0xc: case 0xd: case 0xe:
+    case 0xf: case 0x20: case 0x21: case 0x22: case 0x24: case 0x25: case 0x26: case 0x27: case 0x2a:
+    case 0x2d: case 0x31: case 0x32: case 0x35: case 0x36: case 0x37: case 0x39: case 0x3a: case 0x3c:
+      return FloatFromBits(0x3e4ccccd);
+    case 0x3d:
+      return 0.0f;
+    default:
+      return -1.0f;
+  }
+}
+
+}  // namespace
+
+float ZipPressWindow(uint32_t flags, uint32_t type) {
+  if (bit(flags, 5)) return FloatFromBits(0x3e4ccccd);
+  const float x = JumpTypeZipWindow(type);
+  return 0.0f <= x ? x : FloatFromBits(0x3eb33333);
+}
+
+bool ZipInputGate(uint32_t flags, uint32_t type, ZipInput& in) {
+  const float window = ZipPressWindow(flags, type);
+  const bool blocked = in.Down(kActZipBlock);
+  const bool pressed = bit(flags, 0) || (!blocked && in.Pressed(kActZip, window));
+  return pressed && !in.Down(kActAim);
+}
+
 }  // namespace msm2::zip
