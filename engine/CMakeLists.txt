@@ -66,6 +66,10 @@ target_link_libraries(tse_vehicle PUBLIC tse_core msm2port)
 # translation, step loop).
 add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_vehphys_replay tsrec tse_vehicle)
+# The vehicle translations on an engine-built vehicle (mapGtaImage + tse::GtaCapture), no dump.
+add_executable(tse_vehicle_host_replay tests/vehicle_host_replay.cpp src/physics/gta_capture.cpp src/core/gta_image.cpp)
+target_include_directories(tse_vehicle_host_replay PRIVATE include)
+target_link_libraries(tse_vehicle_host_replay tsrec tse_vehicle)
 
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
 add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/lifted.cpp)
