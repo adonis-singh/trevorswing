@@ -6,7 +6,8 @@
 // (TransitionWallRunJump 0x1129240) runs HeroStateWallRunJump here too (msm2/wallrun_jumpstate.h): driver OnEnter
 // 0x141afb0 and processor OnEnter 0x1419aa0, CheckTransitions 0x141b0d0 (back into the wall run through 0x1414610,
 // or Fall), the batches and both OnExits. Measured frame order (dev/wallrun-dev5, dev/wallrun-dev7):
-//   entry frame:  previous state's CheckTransitions -> start() [TransitionWallRun, OnEnter] -> motion() -> batch()
+//   entry frame:  previous state's CheckTransitions -> request() [TransitionWallRun] -> its OnExit -> enter()
+//                 [OnEnter] -> motion() -> batch()
 //   wall run:     check() (true: left, OnExit ran) or motion() -> batch()
 //   jump entry:   check() [wall run CheckTransitions, OnExit, jump OnEnters] -> motion() -> batch() of the jump
 //   jump:         check() [0x141b0d0] -> motion() [batch 0x141b790: motion 0x141ba30, receiver 0x1419ce0] ->
@@ -129,8 +130,10 @@ public:
     // HostWallHunter frame (batch A collect + input update, batch B issue), every frame before the states.
     void hunterFrame(const msm2::wallprobe::HunterInput& in, const msm2::wallprobe::HunterPose& pose);
     // HTM +0x5c8 TransitionWallRun(flags, dir, anim, minSpeed) from another state's CheckTransitions. true: the
-    // wall run state was requested and OnEnter ran (then motion() and batch() this frame).
-    bool start(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f, WallRunHost& h);
+    // wall run state was requested; enter() runs its OnEnter after the old state's OnExit (then motion() and batch()
+    // this frame).
+    bool request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f, WallRunHost& h);
+    void enter(const WallRunFrame& f, WallRunHost& h);
     // CheckTransitions of the current state (wall run 0x1422150, jump 0x141b0d0). true: a transition out was taken
     // through `h` and the OnExits ran. The wall run's jump and the jump's landing back on the wall switch states
     // here and return false.

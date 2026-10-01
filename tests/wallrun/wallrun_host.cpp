@@ -197,7 +197,8 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
     bool moving = false;
     const bool wasJumping = wr.jumping();
     if (!wr.active()) {
-      if (r.exitFrame < 0 && wr.start(0x100, nullptr, 0, 0.0f, f, h)) {
+      if (r.exitFrame < 0 && wr.request(0x100, nullptr, 0, 0.0f, f, h)) {
+        wr.enter(f, h);
         r.startFrame = i;
         r.startY = pos.y;
         moving = true;

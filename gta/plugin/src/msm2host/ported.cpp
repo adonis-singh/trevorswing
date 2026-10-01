@@ -39,6 +39,7 @@
 #include "swing/contact.h"
 #include "swing/motion.h"
 #include "tminput.h"
+#include "wallrun.h"
 #include "wings.h"
 #include "zip.h"
 
@@ -233,8 +234,9 @@ public:
     Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath,
            const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath,
            const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath,
-           const std::string& trickPath, SwingAnim& anim)
+           const std::string& trickPath, const std::string& wallRunPath, SwingAnim& anim)
         : inputPath_(inputPath),
+          wallRunPath_(wallRunPath),
           tun_(std::move(t)),
           airTun_(std::move(at)),
           trickTun_(loadTrickTuning(trickPath)),
@@ -257,6 +259,7 @@ public:
         trackerHost_.o = this;
         timersHost_.o = this;
         frameHost_.o = this;
+        wallRunHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -295,6 +298,10 @@ public:
         launch_.reset();
         launchReq_ = false;
         launchNext_ = LaunchNext::None;
+        if (!wallRun_) wallRun_ = std::make_unique<HostWallRun>(wallRunPath_, world, *ledges_);
+        wallRun_->probeWorld().world = &world;
+        wallRun_->reset();
+        wallNext_ = WallNext::None;
         RayHit h;
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
             groundJump_ = now_;
@@ -318,6 +325,7 @@ public:
     Output step(float dt, const Pad& pad, const Observed& obs, World& world) override {
         world_ = &world;
         cq_.world = &world;
+        wallRun_->probeWorld().world = &world;
         dt_ = dt;
         now_ += dt;
         ++frame_;
@@ -338,6 +346,7 @@ public:
         trackerFrame();
         dropoff_.collect(xf_);
         hunterFrame(dt);
+        wallHunterFrame();
         promptFrame();
 
         const bool wasSwing = move_ == Move::Swing;
@@ -346,7 +355,9 @@ public:
         else if (move_ == Move::Glide) glideFrame(dt);
         else if (move_ == Move::LaunchPull) launchFrame();
         else if (move_ == Move::LedgeCrest) ledgeCrestFrame();
+        else if (move_ == Move::WallRun) wallRunFrame();
         else airFrame(dt);
+        wallRun_->probeFrame(wallRunFrameIn());
         // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
         const bool jumpState = !grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
                                               move_ == Move::SwingJump || move_ == Move::LaunchAir);
@@ -361,7 +372,7 @@ public:
         // MSM2 issues the floor probes on a job after the hero update, from the matrix the next collect reads.
         Mat4 moved = xf_;
         moved.r[3] = {pos_.x + disp_.x, pos_.y + disp_.y, pos_.z + disp_.z, 1};
-        dropoff_.issue({moved, false, move_ == Move::Swing, vel_}, *world_);
+        dropoff_.issue({moved, (macro() & 0x14004) != 0, (macro() & 0x10001000) != 0, vel_}, *world_);
         if (move_ == Move::Glide) wings_.issue(moved, *world_);
         const PerchFrame pf = perchFrameIn(moved);
         perch_.update(pf, *world_);
@@ -704,6 +715,10 @@ private:
             ledgeCrestEnter();
             return;
         }
+        if (r == AirDriver::Result::WallRun) {
+            wallRunEnter();
+            return;
+        }
         airMotion();
     }
 
@@ -715,7 +730,7 @@ private:
     }
 
     bool landSoon() {
-        if (move_ == Move::Swing || vel_.y >= 0) return false;
+        if (move_ == Move::Swing || move_ == Move::WallRun || vel_.y >= 0) return false;
         return groundAbove_ < -vel_.y * kLandClip;
     }
 
@@ -729,6 +744,7 @@ private:
         return wings_.start(tm(), flags, arg, anim, f, *this);
     }
     bool pointLaunch(uint32_t flags) override { return launchStart(flags, 0); }
+    bool wallRun(uint32_t flags) override { return wallRun_->request(flags, nullptr, 0, 0.0f, wallRunFrameIn(), wallRunHost_); }
     AirHooks::Crest ledgeCrest() override {
         switch (crest(false)) {
             case HostZip::Crest::None: return AirHooks::Crest::None;
@@ -772,6 +788,7 @@ private:
         jumpReq_ = nullptr;
         landReq_ = false;
         launchReq_ = false;
+        wallRunReq_ = false;
         if (st::SwingCheckTransitions(s(), tm(), *this)) {
             exitSwing();
             return;
@@ -827,6 +844,10 @@ private:
             ledgeCrestEnter();
             return;
         }
+        if (wallRunReq_) {
+            wallRunEnter();
+            return;
+        }
         if (move_ == Move::Zip) {
             zipMotion();
             return;
@@ -846,13 +867,14 @@ private:
     // ---- web zip (HostZip: TM_TransitionWebZip, HeroStateWebZip, the targeting at the end of every frame)
 
     // HeroMacroState +0x4c as the hosted states set it (port-zip-13): air 0x20, swing 0x1000, zip 0x2000, the swing
-    // jump after a zip 0x2020, glide 0x10000000 (dev/port-abilities-wings7). STAND-IN: the point launch state's
+    // jump after a zip 0x2020, glide 0x10000000 (dev/port-abilities-wings7), wall run and its jump 4 (dev/dropoff-1). STAND-IN: the point launch state's
     // value is not recorded (no TM dump during the launch); it gets the air value.
     uint32_t macro() const {
         switch (move_) {
             case Move::Swing: return 0x1000;
             case Move::Zip: return 0x2000;
             case Move::Glide: return 0x10000000;
+            case Move::WallRun: return 4;
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -883,7 +905,8 @@ private:
         f.macro = macro();
         f.moverMode = 2;
         f.swingState = move_ == Move::Swing;
-        f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull && move_ != Move::LedgeCrest;
+        f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
+                      move_ != Move::LedgeCrest && move_ != Move::WallRun;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -1241,8 +1264,7 @@ private:
         void TrackerFallMode0() override { msm2::tracker::SetFallMode(o->tracker(), o->trackerHost_, 0, 0, false); }
         void TrackerLaunch(float stick, float power) override {
             msm2::tracker::SetReleaseBlend(o->tracker(), o->trackerHost_, 1.0f, 1.0f);
-            const float jb[2] = {-1.0f, 1.0f};  // HTT_SetJumpBlend 0xf33280(-1, 1): +0x3e0, +0x3e4; no lock for -1
-            std::memcpy(o->tun_->trk + 0x3e0, jb, sizeof jb);
+            msm2::tracker::SetJumpBlend(o->tun_->trk, o->timersHost_, -1.0f, 1.0f);
             msm2::tracker::SetF3d0(o->tun_->trk, o->timersHost_, 1.0f);
             msm2::tracker::SetF3d8(o->tun_->trk, o->timersHost_, 1.0f);
             msm2::launch::TrackerLaunchMomentum(o->tracker(), o->trackerHost_, o->momentumCfg(), o->tun_->cfg, stick,
@@ -1257,6 +1279,147 @@ private:
                 o->lockAdd(0x25);
             else
                 msm2::abilitylock::Release(o->lock_, 0x25, 2);
+        }
+    };
+
+    // ---- wall run (HostWallRun: TransitionWallRun from the air and swing checks, HeroStateWallRunMove and
+    // HeroStateWallRunJump, the hero's WallHunter and wall probe every frame)
+
+    WallRunFrame wallRunFrameIn() {
+        float height;
+        std::memcpy(&height, mover_ + 0x6e0, 4);
+        return {now_, dt_, frame_, xf_, moverVel(true), height, cam_, &tm(), input_.get(), this, &perch_.hunter()};
+    }
+
+    // WallHunter input update 0xf5d900. STAND-IN: no [cache+0x108] object (the anim transform is the actor's),
+    // no ground flags (mover +0x2a0 is 0, so fan 7 is off), no platform; the state components fallReact,
+    // ventTransitionWall, zipToVent and wallCrawlEnter are absent because the host runs none of those states.
+    void wallHunterFrame() {
+        msm2::wallprobe::HunterInput in{};
+        in.actor = xf_;
+        in.anim = xf_;
+        const msm2::stick::Args a{true, 0.02f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
+        in.stick = input_->stickWorld(a, &in.stickMag, nullptr, *this);
+        in.vel = moverVel(false);
+        in.vel1 = moverVel(true);
+        in.moveMode = moverMode716();
+        in.groundValid = groundValid_;
+        in.groundHeight = groundAbove_;
+        std::memcpy(&in.tracker104, tun_->trk + 0x104, 12);
+        std::memcpy(&in.tracker110, tun_->trk + 0x110, 12);
+        in.tracker76f = tun_->trk[0x76f];
+        const uint32_t m = macro();
+        in.state4000 = m & 0x4000;
+        in.state10000 = m & 0x10000;
+        in.state4 = m & 4;
+        in.state40000 = m & 0x40000;
+        in.hasShapeConfig = true;
+        in.shapeConfig = kCrawlShapeRadius;
+        msm2::wallprobe::HunterPose pose{};
+        pose.narrow = __builtin_bit_cast(uint32_t, anim_.heroGraph().Var(0x6341694)) == 0x248b72be;
+        wallRun_->hunterFrame(in, pose);
+    }
+
+    // The old state's OnExit has run (swing) or is not hosted (air); OnEnter, Motion and the batch this frame.
+    void wallRunEnter() {
+        wallRunReq_ = false;
+        move_ = Move::WallRun;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        zip_.stateChanged(ZipState::WallRun);
+        const WallRunFrame f = wallRunFrameIn();
+        wallRun_->enter(f, wallRunHost_);
+        wallRunMotion(f);
+    }
+
+    void wallRunFrame() {
+        wallNext_ = WallNext::None;
+        const bool jumping = wallRun_->jumping();
+        const WallRunFrame f = wallRunFrameIn();
+        if (!wallRun_->check(f, wallRunHost_)) {
+            if (wallRun_->jumping() != jumping)
+                zip_.stateChanged(wallRun_->jumping() ? ZipState::WallRunJump : ZipState::WallRun);
+            wallRunMotion(f);
+            return;
+        }
+        const WallNext next = wallNext_;
+        wallNext_ = WallNext::None;
+        air_.stateChanged(now_);
+        switch (next) {
+            case WallNext::Jump:
+                move_ = Move::Jump;
+                zip_.stateChanged(ZipState::Jump);
+                air_.enterJumpData(kJumpWall, wallJump_, airFrame());
+                airMotion();
+                return;
+            case WallNext::Fall: {
+                AirFrame af = airFrame();
+                af.vel = {};
+                air_.enterFall(af, nullptr);
+                move_ = Move::Fall;
+                zip_.stateChanged(ZipState::Fall);
+                airMotion();
+                return;
+            }
+            case WallNext::None: break;
+        }
+        throw std::runtime_error("wall run left for a state the host does not run");
+    }
+
+    void wallRunMotion(const WallRunFrame& f) {
+        const HostWallRun::Motion m = wallRun_->motion(f, wallRunHost_);
+        wallRun_->batch(f, wallRunHost_);
+        disp_ = m.disp;
+        forward_ = normalized(Vec3{m.facing.x, 0, m.facing.z});
+        setActor(pos_, forward_);
+    }
+
+    struct WallRunHostImpl final : WallRunHost {
+        Ported* o = nullptr;
+        uint8_t* trk() { return o->tun_->trk; }
+        bool trackerF3e4() override {
+            float v;
+            std::memcpy(&v, trk() + 0x3e4, 4);
+            return v > 0.0f;
+        }
+        void trackerWallInfo(const Vec3& normal, const Vec3& velDir, const Vec3* dir) override {
+            std::memcpy(trk() + 0x104, &normal, 12);
+            std::memcpy(trk() + 0x110, &velDir, 12);
+            if (dir) std::memcpy(trk() + 0x11c, dir, 12);
+        }
+        float trackerEnterWallInfo(const Vec3& normal, const Vec3& velDir) override {
+            std::memcpy(trk() + 0x104, &normal, 12);
+            std::memcpy(trk() + 0x110, &velDir, 12);
+            float v;
+            std::memcpy(&v, trk() + 0x3bc, 4);
+            return v;
+        }
+        float trackerF128() override {
+            float v;
+            std::memcpy(&v, trk() + 0x128, 4);
+            return v;
+        }
+        void trackerJumpBlend(float t) override { msm2::tracker::SetJumpBlend(trk(), o->timersHost_, t, t); }
+        void trackerJumpExit() override {
+            msm2::tracker::SetReleaseBlend(o->tracker(), o->trackerHost_, 1.0f, 1.0f);
+            msm2::tracker::SetF3d0(trk(), o->timersHost_, 1.0f);
+            msm2::tracker::SetF3d8(trk(), o->timersHost_, 1.0f);
+        }
+        void lock(bool on) override {
+            if (on)
+                msm2::abilitylock::Add(o->lock_, 1, 3, 0.0f, o->now_);
+            else
+                msm2::abilitylock::Release(o->lock_, 1, 3);
+        }
+        float heroGravity() override { return o->tun_->heroGravity; }
+        bool jump(const st::FallData& d) override {
+            o->wallJump_ = d;
+            o->wallNext_ = WallNext::Jump;
+            return true;
+        }
+        bool fall() override {
+            o->wallNext_ = WallNext::Fall;
+            return true;
         }
     };
 
@@ -1454,6 +1617,7 @@ private:
             case Move::LedgeCrest: return "ledge_crest";
             case Move::LaunchPull: return "point_launch";
             case Move::LaunchAir: return "launch_jump";
+            case Move::WallRun: return wallRun_->jumping() ? "wall_run_jump" : "wall_run";
             default: return "?";
         }
     }
@@ -1643,7 +1807,9 @@ private:
     float ProcessorF210() override { return p().arc; }
     float TimeInState() override { return timeInState(); }
     const st::MoverStandard& Mover() override { return smover(); }
-    bool WallRun() override { return false; }
+    bool WallRun() override {
+        return wallRunReq_ = wallRun_->request(0x100, nullptr, 0, 0.0f, wallRunFrameIn(), wallRunHost_);
+    }
     bool WallVault() override { return false; }
     bool LedgeCrest(bool arg) override {
         const HostZip::Crest c = crest(arg);
@@ -1786,6 +1952,7 @@ private:
     void MacroClear(uint32_t) override {}
 
     std::string inputPath_;
+    std::string wallRunPath_;
     std::unique_ptr<HostTmInput> input_;
     double inputNow_ = 0.0;  // MSM2's input clock 0xc10e6f8, from the snapshot's
     std::unique_ptr<Tuning> tun_;
@@ -1870,6 +2037,12 @@ private:
     LaunchNext launchNext_ = LaunchNext::None;
     st::FallData launchJump_{};
     Vec3 launchFallVel_{};
+    std::unique_ptr<HostWallRun> wallRun_;  // built at the first mode entry, which passes the world
+    WallRunHostImpl wallRunHost_;
+    bool wallRunReq_ = false;                // the swing's CheckTransitions requested the wall run
+    enum class WallNext { None, Jump, Fall };  // the exit the wall run's CheckTransitions took
+    WallNext wallNext_ = WallNext::None;
+    st::FallData wallJump_{};  // the wall jump's HeroStateJump request
 };
 
 }  // namespace
@@ -1880,7 +2053,8 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
-                                    dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick", anim);
+                                    dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
+                                    dir + "wallrun.twr", anim);
 }
 
 }  // namespace msm2host

@@ -83,6 +83,14 @@ void SetF3d8(uint8_t* trk, TimersHost& h, float x) {
   trk[0x76f] |= 8;
 }
 
+void SetJumpBlend(uint8_t* trk, TimersHost& h, float a, float b) {
+  S(trk, 0x3e0, a);
+  S(trk, 0x3e4, b);
+  if (!(a > 0.0f) || (trk[0x76f] & 1)) return;
+  h.LockAdd(0x16);
+  trk[0x76f] |= 1;
+}
+
 float ZipLockTime(const uint8_t* trk, const abilitylock::Lock& lock) {
   const bool own = int8_t(trk[0x76e]) < 0;
   bool free = true;

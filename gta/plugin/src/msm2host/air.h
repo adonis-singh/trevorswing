@@ -33,12 +33,15 @@ class SwingAnim;
 
 // MSM2 jump types (JumpLocal +0x354) used by the host.
 // kJumpLaunch is the web zip's exit jump; kJumpPointLaunch is the point launch's jump 0x12df2d0(data, 0x2c); kJumpAirTrick
-// is HeroStateAirTrick2Local.
+// is HeroStateAirTrick2Local; kJumpWall is the wall jump off a wall run (TransitionJump 0x1111680); kJumpOverLedge is
+// HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal.
 enum : uint32_t {
     kJumpGround = 0,
+    kJumpOverLedge = 7,
     kJumpFall = 0xb,
     kJumpSwing = 0x11,
     kJumpLaunch = 0x12,
+    kJumpWall = 0x14,
     kJumpPointLaunch = 0x2c,
     kJumpAirTrick = 0x38
 };
@@ -55,7 +58,7 @@ struct AirTuning {
         msm2::state::AirCfg3 cfg3;
         alignas(16) uint8_t proc[0x4e8];
     };
-    Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick;
+    Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -121,6 +124,8 @@ public:
     // HTM +0x408 vf129(0) (HostZip::crest): which transition it requested.
     enum class Crest { None, LedgeCrest, PointLaunch, Sling };
     virtual Crest ledgeCrest() = 0;
+    // HTM +0x5c8 TransitionWallRun(flags, 0, 0, 0.0f); true when HeroStateWallRunMove was requested.
+    virtual bool wallRun(uint32_t flags) = 0;
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -213,7 +218,7 @@ protected:
 
 class AirDriver {
 public:
-    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest };
+    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun };
     struct Motion {
         Vec3 disp;    // displacement this frame
         Vec3 facing;  // horizontal, unit

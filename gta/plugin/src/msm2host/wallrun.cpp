@@ -567,10 +567,10 @@ void HostWallRun::hunterFrame(const msm2::wallprobe::HunterInput& in, const msm2
     m.hunter.frame(in, pose, m.pw);
 }
 
-bool HostWallRun::start(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f,
-                        WallRunHost& h) {
+bool HostWallRun::request(uint32_t flags, const Vec3* dir, uint32_t anim, float minSpeed, const WallRunFrame& f,
+                          WallRunHost& h) {
     Impl& m = *m_;
-    if (m.on) throw std::logic_error("wall run: start while in the wall run");
+    if (m.on) throw std::logic_error("wall run: request while in the wall run");
     m.bind(f, h);
     const msm2::state::TransitionManager& t = *f.tm;
     wr::WallRunEntryInput in{};
@@ -590,12 +590,17 @@ bool HostWallRun::start(uint32_t flags, const Vec3* dir, uint32_t anim, float mi
     in.g181c = 0.04f;
     in.g1820 = 0.02f;
     m.requested = false;
-    if (!wr::TransitionWallRun(in, flags, dir, anim, minSpeed, m) || !m.requested) return false;
+    return wr::TransitionWallRun(in, flags, dir, anim, minSpeed, m) && m.requested;
+}
+
+void HostWallRun::enter(const WallRunFrame& f, WallRunHost& h) {
+    Impl& m = *m_;
+    if (!m.requested) throw std::logic_error("wall run: enter without a request");
+    m.bind(f, h);
     m.on = true;
     m.enterTime = f.now;
     m.syncProbe();
     wr::OnEnter(m.d, m.req, m);
-    return true;
 }
 
 bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
