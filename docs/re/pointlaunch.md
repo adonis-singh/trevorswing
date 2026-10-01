@@ -262,7 +262,11 @@ Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. ped
   conj(d.q) / ((y^2 + x^2) + (w^2 + z^2))). Then 0x32d0f90({comp, inst, hero}, out, t0, t1, &q0) for
   S `+0x1f0` (now, max(now, t)), S `+0xf8` (a, max(fmin(Window[1], max(now, t)), a)) with a = max(Window[0],
   now), S `+0x174` (b, max(fmin(max(now, t), Window[3]), b)) with b = max(Window[2], now). Returns true.
-  Not decoded yet: 0x32d22b0 (419), 0x32d1e80 (135), 0x32d0f90 (62), 0x32d1120.
+- 0x32d0f90({comp, inst, hero}, out, t0, t1, &q0): d = 0x28cbdd0(comp, inst, t0, t1) (out `+4..+0x13`
+  quaternion, `+0x14..+0x1c` translation); out (0x7c bytes) `+0` = 0, `+4` = d.q, `+0x14` = Rotate(d.t *
+  hero scale, q0), quaternion slots `+0x24`, `+0x40`, `+0x5c` identity (w at `+0x30`, `+0x4c`, `+0x68`), rest 0.
+  So every root motion input of the warp is RootDelta(inst, t0, t1) = 0x28cbdd0.
+  Not decoded yet: 0x32d22b0 (419), 0x32d1e80 (135), 0x32d1120.
 
 vf33 0x139c5c0 (play rate, SetRate 0x28ce590(g, rate, 0) at the end; default rate 1):
 - inst = layer 0 instance (Handle_Get(g+0x70), EntityRegistry_Lookup); dur = LayerDuration(g, 0);
