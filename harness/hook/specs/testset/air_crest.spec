@@ -82,3 +82,38 @@ hook crest_cam1061090 1061090
 hook crest_cam12f4be0 12f4be0
   callers 12f35c0-12f3966
   pre  regs
+
+# TransitionWallRunTopCrest 0x1129d30 (HTM +0x608): the ledge reference rdx, speed xmm2, force r9b, the hero
+# height tm +0x714 and SSM +0xe38; its callees: button, config (+0xf0 block), table rows, tracker momentum, the
+# HeroStateWallRunTopCrest request (SSM vf+0x50 0x3676d30, data r8) and the tracker setters.
+hook crestx 1129d30
+  pre  regs
+  pre  ref    rdx 0x44
+  pre  heroy  rcx+0x714 4
+  pre  e38    [rcx+0x50]+0xe38 1
+  post regs
+hook crestx_pressed 1056720
+  callers 1129d30-112a1e1
+  pre  regs
+  post regs
+hook crestx_cfg 107dd60
+  callers 1129d30-112a1e1
+  post cfg    rax+0xf0 0x3c
+hook crestx_row 1fd18d0
+  callers 1129d30-112a1e1
+  pre  regs
+  post row    rax 0x18
+hook crestx_mom f2f7b0
+  callers 1129d30-112a1e1
+  post regs
+hook crestx_req 3676d30
+  callers 1129d30-112a1e1
+  pre  regs
+  pre  data   r8 0xb0
+  post regs
+hook crestx_release f33110
+  callers 1129d30-112a1e1
+  pre  regs
+hook crestx_consume 1056b90
+  callers 1129d30-112a1e1
+  pre  regs
