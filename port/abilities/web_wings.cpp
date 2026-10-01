@@ -1,5 +1,7 @@
 #include "msm2/abilities_web_wings.h"
 
+#include <initializer_list>
+
 namespace msm2::abilities {
 
 namespace {
@@ -468,6 +470,119 @@ void WingsPitch(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float hf) {
   const bool tiny = q < sf(F(0x26901d7d));
   d.setv(0x530, {float(tiny ? spd : sf(rv.x) * k), float(tiny ? zero : k * sf(rv.y)), float(tiny ? zero : sf(rv.z) * k)});
   d.setv(0x548, Norm(d.v(0x530)));
+}
+
+namespace {
+
+// 0x143f4b0 (tail of the update): smoothed camera heading +0x808 and its rate +0x814.
+void CameraHeading(WingsuitGlideLocal& d, sf dt, WingsFrameEnv& env) {
+  const sf one = 1.0f, zero = 0.0f, eps = F(0x38d1b717);
+  uint8_t fl = d.u8(0x830);
+  if (!(eps >= d.s(0x684))) {
+    fl |= 0x80;
+    d.b[0x830] = fl;
+  } else if ((fl & 0x80) && eps > d.s(0x534)) {
+    fl &= 0x7f;
+    d.b[0x830] = fl;
+  }
+  const Vec3 v0 = d.v(0x530);
+  const sf x = v0.x, z = v0.z, y = (fl & 0x80) ? zero : sf(v0.y);
+  const sf s = Sat(fabs_bits(d.s(0x7dc)) * sf(F(0x3fb6db6e))) * sf(F(0x3f666666)) + sf(F(0x3dcccccd));
+  sf cur = d.s(0x814);
+  if (!(cur < sf(F(0x7149f2ca)) || cur > sf(F(0x7149f2ca)))) {
+    d.setv(0x808, {float(x), float(y), float(z)});
+    d.setf(0x814, s);
+    cur = s;
+  }
+  const sf rate = MoveTowards(float(cur), float(s), s < cur ? 3.0f : 1.5f, float(dt));
+  d.setf(0x814, rate);
+  const Vec3 b = {float(x), float(y), float(z)};
+  const sf L = Len(b);
+  const Vec3 c = d.v(0x808);
+  const sf q = (sf(c.x) * sf(c.x) + y * y) + sf(c.z) * sf(c.z);
+  const sf k = L / sqrt_ss(q);
+  const bool tiny = q < sf(F(0x26901d7d));
+  const Vec3 a = {float(tiny ? L : sf(c.x) * k), float(tiny ? zero : k * y), float(tiny ? zero : sf(c.z) * k)};
+  const sf ang = AngleBetweenUnnorm(a, b);
+  sf t = one;
+  if (!(ang < sf(F(0x3a83126f)))) t = Sat(fmin_sse(rate * sf(F(0x4016cbe4)) * dt, ang) / ang);
+  const Vec3 r = Slerp(a, b, float(t));
+  d.setv(0x808, r);
+  env.CameraHeading(r);
+}
+
+}  // namespace
+
+void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& s, float aero,
+                 float dtf, WingsFrameEnv& env) {
+  using S = WingsFrameEnv::Step;
+  const sf one = 1.0f, zero = 0.0f, dt = dtf, eps = F(0x38d1b717);
+  WingsAeroDragScale(d, s, aero, env);
+  if ((d.u8(0x830) & 0x40) && sf(env.TimeInState()) > sf(F(0x3e4ccccd))) {
+    env.DeployLeveling();
+    d.b[0x830] &= 0xbf;
+  }
+  if (d.s(0x81c) >= zero) {
+    d.setf(0x81c, fmax_sse(d.s(0x81c) - dt, zero));
+    if (!(d.s(0x81c) >= eps)) {
+      env.CameraEffectTimerDone(float(dt));
+      d.setf(0x81c, -1.0f);
+    }
+  }
+
+  const sf t = RampS(fmax_sse(sf(env.TimeInState()) - d.s(0x598), zero), zero, s.s(0x40));
+  sf g = (s.s(0x3c) - s.s(0x38)) * t + s.s(0x38);
+  if (d.u8(0x700) == 3 && d.s(0x778) > d.s(0x7f8)) g = s.s(0x44);
+  d.setf(0x578, g);
+  sf high = zero;
+  if (env.HighAltitude()) {
+    high = Sat((d.s(0x7b8) - sf(400.0f)) * sf(F(0x3c23d70a)));
+    d.setf(0x578, d.s(0x578) - high * sf(20.0f));
+  }
+  d.setf(0x584, high);
+
+  env.Run(S::Collider, d, float(dt));
+  env.Run(S::Input, d, float(dt));
+  env.Run(S::UpdraftPush, d, float(dt));
+  env.Run(S::Impact, d, float(dt));
+  env.Run(S::ViewBasis, d, float(dt));
+  d.setv(0x518, d.v(0x530));
+  d.setv(0x53c, d.v(0x548));
+  if (d.s(0x780) > zero) {
+    if (d.s(0x780) > dt || !(dt >= zero)) {
+      d.setf(0x780, d.s(0x780) - dt);
+    } else {
+      d.setf(0x780, 0.0f);
+      env.TransitionTimerDone();
+    }
+  }
+  d.setf(0x82c, d.s(0x82c) > dt || !(dt >= zero) ? d.s(0x82c) - dt : zero);
+
+  const sf h = dt * sf(0.25f);
+  for (int i = 0; i < 4; i++) {
+    d.setv(0x524, d.v(0x530));
+    d.setf(0x588, h + d.s(0x588));
+    d.setf(0x58c, h + d.s(0x58c));
+    WingsDiveBoost(d, s, float(h), env);
+    WingsDeployDrag(d, H, float(h));
+    WingsAero(d, s, H, float(h), env);
+    WingsUpdraft(d, env);
+    WingsSteer(d, s, float(h), env);
+    WingsPitch(d, s, float(h));
+  }
+
+  for (S step : {S::Look, S::Pose, S::Strafe, S::Anim, S::Wind, S::Slipstream, S::SwingExit, S::Post1440a10})
+    env.Run(step, d, float(dt));
+  if (d.get<uint32_t>(0x818) == 0) d.set<uint32_t>(0x818, env.CreateGlideShake());
+  env.GlideShake(d.get<uint32_t>(0x818),
+                 float(Sat((sf(env.TimeInState()) - sf(F(0x3e99999a))) * sf(F(0x3fb6db6e)))));
+  env.Run(S::Intensity, d, float(dt));
+  env.Run(S::DiveMomentum, d, float(dt));
+  const sf half = 0.5f, mone = -1.0f;
+  const sf a = fmin_sse(fmax_sse(((d.s(0x724) - half) + d.s(0x724)) - half, mone), one);
+  const sf b = fmin_sse(fmax_sse(((d.s(0x730) - half) + d.s(0x730)) - half, mone), one);
+  env.AudioParams(float(a), float(b));
+  CameraHeading(d, dt, env);
 }
 
 }  // namespace msm2::abilities

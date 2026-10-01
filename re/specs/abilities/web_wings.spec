@@ -129,6 +129,10 @@ hook ww_perkdata2 15a23e0
   post pd     rax 0x40
 
 # Updraft volume lookup (0 without a volume nearby).
+# High-altitude flag read by the update (gravity -= 20*Sat((y-400)*0.01) when set).
+hook ww_highalt 34c9f50
+  callers 143fbe0-1440430
+  post regs
 # Camera forward read by steering 0x1441c70 after 0.33 s without stick.
 hook cam_matrix 1059030
   callers 1441c70-1442589

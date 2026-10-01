@@ -78,4 +78,42 @@ void WingsSteer(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float h, Wi
 // velocity about its side axis within the pitch limits, speed kept from the energy balance with gravity +0x578.
 void WingsPitch(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float h);
 
+// What the frame update reaches outside the driver, and the steps that are not ported yet.
+struct WingsFrameEnv : WingsEnv {
+  // Camera leveling (0x105fce0, 0x1061950) and deploy shake 0x143dec0(this, 1), once 0.2 s after entry.
+  virtual void DeployLeveling() = 0;
+  virtual void CameraEffectTimerDone(float dt) = 0;  // 0x143f3b0 when +0x81c runs out
+  virtual bool HighAltitude() = 0;                   // 0x34c9f50(0x34c8e20())
+  virtual void TransitionTimerDone() = 0;            // 0x113a530([this+0x110]) when +0x780 runs out
+  virtual uint32_t CreateGlideShake() = 0;  // HeroCameraManager vf 0xc0 'UpdateGlideShake' while +0x818 == 0
+  virtual void GlideShake(uint32_t handle, float intensity) = 0;  // 0x2986730(handle) +0x270/+0x274
+  // 0x2d38870 on the audio component 0xc0db720 (when the actor has one): 0x652cd104, 0xd28c9b42.
+  virtual void AudioParams(float a, float b) = 0;
+  // HeroCameraManager +0x14c = v, +0x158 = 1, then 0xf74520(+0xc98, &this+0x808).
+  virtual void CameraHeading(const Vec3& v) = 0;
+  enum class Step {
+    Collider,     // 0x146d3b0(this+0x140, dt)
+    Input,        // 0x1440cd0
+    UpdraftPush,  // 0x1442b80
+    Impact,       // 0x143a340
+    ViewBasis,    // 0x1442590
+    Look,         // 0x14387d0
+    Pose,         // 0x143ed00
+    Strafe,       // 0x1442920
+    Anim,         // 0x143e620
+    Wind,         // 0x143c3a0
+    Slipstream,   // 0x14414f0
+    SwingExit,    // 0x1441160
+    Post1440a10,  // 0x1440a10
+    Intensity,    // 0x1440430
+    DiveMomentum  // 0x143f9c0
+  };
+  virtual void Run(Step step, WingsuitGlideLocal& d, float dt) = 0;
+};
+
+// 0x143fbe0 WingsuitGlideLocal::Update after the config reload (the caller passes H and S); aero as in
+// WingsAeroDragScale.
+void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& s, float aero,
+                 float dt, WingsFrameEnv& env);
+
 }  // namespace msm2::abilities

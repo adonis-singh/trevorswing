@@ -90,6 +90,83 @@ void compare(ts::Checker& chk, const char* step, const WingsuitGlideLocal& got, 
   }
 }
 
+// Whole-frame replay of 0x143fbe0: the ported glue and sub-steps run on the driver; every step that is not
+// ported is checked against its recorded input and then replaced by its recorded output.
+struct FrameEnv final : WingsFrameEnv {
+  const st::Node& up;
+  uint64_t img;
+  const WingsuitGlideLocal& pre;
+  std::span<const uint8_t> want;
+  ts::Checker& chk;
+  size_t cursor = 0;
+  WingsPerkData pd{};
+  FrameEnv(const st::Node& up, uint64_t img, const WingsuitGlideLocal& pre, std::span<const uint8_t> want,
+           ts::Checker& chk)
+      : up(up), img(img), pre(pre), want(want), chk(chk) {}
+  const st::Node* find(const char* name) const {
+    for (auto* k : up.kids)
+      for (auto* kk : k->kids)
+        if (kk->name() == name) return kk;
+    return nullptr;
+  }
+  bool HasPerk(uint32_t perk) override {
+    const char* w = perk == kPerkWingsDiveBoost ? "pdive"
+                    : perk == kPerkWingsDrag    ? "pdrag"
+                    : perk == kPerkWingsLift    ? "plift"
+                                                : "psteer";
+    return ab::component_in_window(up.pre_dump(w), img + perk);
+  }
+  const WingsPerkData& PerkData(uint32_t perk) override {
+    const st::Node* k = find(perk == kPerkWingsSteer ? "ww_perkdata2" : "ww_perkdata");
+    if (!k) std::abort();
+    pd = st::load<WingsPerkData>(k->post_dump("pd"));
+    return pd;
+  }
+  float TimeInState() override {
+    auto clk = st::load<state::ActorClock>(up.pre_dump("actor"), 0x90);
+    return state::TimeInState(clk, st::load<double>(up.pre_dump("clock")), pre.get<double>(0xe0));
+  }
+  bool UpdraftHandleLive(uint32_t handle) override {
+    if (handle >> 20) __builtin_trap();
+    return false;
+  }
+  bool UpdraftVolumeAt(const Vec3&) override { return false; }
+  void ClearTrackerUpdraftBit() override {}
+  Vec3 CameraForward() override {
+    const st::Node* k = find("cam_matrix");
+    if (!k) std::abort();
+    return st::load<Vec3>(k->post_dump("m"), 0x20);
+  }
+  void DeployLeveling() override {}
+  void CameraEffectTimerDone(float) override {}
+  bool HighAltitude() override { return st::load<float>(want, 0x584) != 0.0f; }
+  void TransitionTimerDone() override {}
+  uint32_t CreateGlideShake() override { return st::load<uint32_t>(want, 0x818); }
+  void GlideShake(uint32_t, float) override {}
+  void AudioParams(float, float) override {}
+  void CameraHeading(const Vec3&) override {}
+  void Run(Step step, WingsuitGlideLocal& d, float) override {
+    static const char* const names[] = {"ww_coll", "ww_input", "ww_updpush", "ww_impact", "ww_view",
+                                        "ww_look", "ww_pose",  "ww_strafe",  "ww_anim",   "ww_wind",
+                                        "ww_slip", "ww_swexit", "ww_1440a10", "ww_intens", "ww_divemom"};
+    const char* name = names[int(step)];
+    while (cursor < up.kids.size() && up.kids[cursor]->name() != name) cursor++;
+    if (cursor == up.kids.size()) {
+      std::fprintf(stderr, "frame %llu: no recorded %s\n", (unsigned long long)up.frame, name);
+      std::abort();
+    }
+    const st::Node& k = *up.kids[cursor++];
+    const uint32_t base = step == Step::Collider ? 0x140 : 0;
+    const char* dump = step == Step::Collider ? "coll" : "this";
+    auto in = k.pre_dump(dump), out = k.post_dump(dump);
+    WingsuitGlideLocal at = d;
+    std::memcpy(at.b + base, in.data(), sizeof d.b - base < in.size() ? sizeof d.b - base : in.size());
+    std::string label = std::string("frame_in_") + name;
+    compare(chk, label.c_str(), d, {at.b, sizeof at.b}, k.frame);
+    std::memcpy(d.b + base, out.data(), sizeof d.b - base < out.size() ? sizeof d.b - base : out.size());
+  }
+};
+
 // Updraft calls with a live volume handle, a volume found by the lookup, or a nonzero updraft state.
 bool in_volume(const st::Node& c, const WingsuitGlideLocal& pre) {
   if (pre.get<uint32_t>(0x5d0) >> 20 || pre.get<uint32_t>(0x5d8) != 0) return true;
@@ -120,18 +197,39 @@ int main(int argc, char** argv) {
       std::printf("%s: no web wings hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    st::Tree tree(rec, {"ww_update", "ww_cfg", "ww_boost", "ww_ddrag", "ww_aero", "ww_updraft", "ww_steer", "ww_pitch",
-                        "ww_perkdata", "ww_perkdata2", "ww_updvol", "cam_matrix"});
+    st::Tree tree(rec, {"ww_update",  "ww_cfg",       "ww_boost",  "ww_ddrag",   "ww_aero",    "ww_updraft",
+                        "ww_steer",   "ww_pitch",     "ww_coll",   "ww_input",   "ww_updpush", "ww_impact",
+                        "ww_view",    "ww_look",      "ww_pose",   "ww_strafe",  "ww_anim",    "ww_wind",
+                        "ww_slip",    "ww_swexit",    "ww_1440a10", "ww_intens", "ww_divemom", "ww_perkdata",
+                        "ww_perkdata2", "ww_updvol",  "cam_matrix"});
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
     std::map<std::string, int> count, changed;
     g_owned.clear();
-    int updates = 0, cfgs = 0, volume_calls = 0, pitch_cov[3] = {};
+    int updates = 0, cfgs = 0, volume_calls = 0, pitch_cov[3] = {}, frames = 0, frames_vol = 0;
     for (auto* up : tree.calls("ww_update")) {
       Frame f;
       f.up = up;
       f.H = st::load<HeroWingsuitConfig>(up->post_dump("H"));
       f.S = st::load<WingsuitSetupConfig>(up->post_dump("S"));
       updates++;
+      {
+        bool vol = false;
+        for (auto* c : up->kids)
+          if (c->name() == "ww_updraft" && in_volume(*c, st::load<WingsuitGlideLocal>(c->pre_dump("this")))) vol = true;
+        if (vol) {
+          frames_vol++;
+        } else {
+          auto d = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
+          const auto pre = d;
+          auto want = up->post_dump("this");
+          d.set(0x508, st::load<uint64_t>(want, 0x508));
+          d.set(0x510, st::load<uint64_t>(want, 0x510));
+          FrameEnv env(*up, rec.image_base, pre, want, chk);
+          WingsUpdate(d, f.H, f.S, st::load<float>(up->pre_dump("aero")), up->pre_regs().xmm_f(1), env);
+          compare(chk, "ww_frame", d, want, up->frame);
+          frames++;
+        }
+      }
       for (auto* c : up->kids) {
         if (c->name() == "ww_cfg") {
           auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
@@ -165,6 +263,8 @@ int main(int argc, char** argv) {
         }
       }
     }
+    std::printf("%s: %d frames replayed whole (%d with updraft volumes skipped)\n", st::session_name(dir).c_str(),
+                frames, frames_vol);
     std::printf("%s: %d updates, %d config reloads", st::session_name(dir).c_str(), updates, cfgs);
     for (auto& [n, k] : count) std::printf(", %d %s (%d changed the driver)", k, n.c_str(), changed[n]);
     std::printf("; pitch stick forward %d back %d neutral %d", pitch_cov[0], pitch_cov[1], pitch_cov[2]);
