@@ -102,14 +102,29 @@ Done:
   veh-drive-15 recorded ~20:50 (waiter KEEP=1; /tmp/evreg/after15.sh runs the watchpoints into
   data/scratch/engine-vehicle/watch15.log and stops the game after the fetch).
 
+- 441f1787/f53fe16b: CRT declarations in core/lifted/crt.h, one translation TEB core/lifted/teb.h (useTls).
+  5dcd7881 pe::on_unresolved: an unbound import is a call fault, not a tracer abort.
+- veh-drive-16 (21:19, fetch rounds 0-2; a recorder reply took over 30 s): ProcessPhysics vs recording 1,746/14,940.
+  Cause: veh_physics never dumped the collider (veh +0x14c0) per call; the snapshot's (parked, 0.001 m/s) sends
+  0xe74170 down the reversing-timer path (store 0xe743a7 zeroes veh +0x8f0; gdb hardware watchpoint on call 74).
+  veh_post2 11,492/25,992: the .data flag 0x2a9ab0 reads (index 0x2fa6d90, bytes 0x2fa8b78) from the snapshot.
+  Spec fixes (7306e376, 625da859, fbc0cabe): collider pre/post on veh_physics, .data pages on veh_post2,
+  intelligence/task tree on veh_control (0xf4e936 walk), driver list on veh_ai (0xd7b8d0).
+  Re-lift along drive-16's traces: veh_physics --port drive-16 4,980/0, drive-13 2,013/0.
+- 077ce8ef pool alloc/free and regd host services in gta_dump.h (kHostServices, reset_arena), shared with
+  tse_traffic_replay; veh_control on drive-16 208 checks, the pool faults gone.
+- veh-drive-17 (00:01, gta5b): the game stopped answering in frame 169's simulator step (after the wheel contacts,
+  before the last matrix); 2 frames recorded, wait_script timed out. Retry queued
+  (data/scratch/engine-vehicle/q17.sh keeps hook17.log/console17.log).
+
 Next:
-- veh-drive-15: all hooks vs recording, --port, --loop; the watchpoint writers of veh +0xdc/+0xa08/+0xaa4/+0xadc/
-  +0x138c/+0x1d84 and collider +0x3b8/+0x40/+0x264.
-- ProcessControl 0xdbbf90 traces and lift (add to lift_physics.sh); veh_control in --loop and the host replay.
-- One TEB and one 0x1077ec0 lift with engine-world (board 21:0x); drive-12's rand from frame 208.
-- Engine side: the simulator step (0x1049a80) for the vehicle against GTA-layout world bounds (GOAL: nothing
-  approximated, so GTA's narrowphase; ask engine-world), then enter/drive in tse_game with the pad in
-  CControl 0x3d7ec30.
+- veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
+- ProcessControl 0xdbbf90 traces on drive-17 and lift (add to lift_physics.sh, bind 0xdd2140 to
+  tse::traffic::VehicleAIStep); veh_control in --loop and the host replay.
+- The vehicle in engine-ambient's simulator step translation (0x1080ae0, engine/src/physics/simulator): it contains
+  0x1077ec0/0x10768f0/0x10767e0, so vehicle/1077ec0.inc, 10768f0.inc and 10767e0.inc go then; its open indirect sites
+  include the vehicle collision callback (0x103eb11 -> 0xdc2340 -> 0xea58a0).
+- Enter/drive in tse_game with the pad in CControl 0x3d7ec30.
 
 Driving a car in a GTA session: load gta-re/hook/specs/frame.spec (recorder `live` needs frame ticks), spawn with
 plugin `spawn_vehicle sultan x y z h`, seat with `native SET_PED_INTO_VEHICLE v i:<ped> i:<veh> i:-1`, `pad off` in
