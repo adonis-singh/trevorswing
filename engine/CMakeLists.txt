@@ -114,6 +114,12 @@ add_test(NAME weather_oracle COMMAND tse_weather_oracle ${CMAKE_SOURCE_DIR}/data
 add_executable(tse_wanted_oracle tests/wanted_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_wanted_oracle tse_ambient)
 add_test(NAME wanted_oracle COMMAND tse_wanted_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+# Ambient audio zones and rules (src/ambient/ambient_audio.cpp, lift.py translations) vs the exe's code.
+add_library(tse_ambient_audio STATIC src/ambient/ambient_audio.cpp)
+target_link_libraries(tse_ambient_audio PUBLIC tse_core tse_winemath)
+add_executable(tse_ambient_audio_oracle tests/ambient_audio_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_ambient_audio_oracle tse_ambient_audio)
+add_test(NAME ambient_audio_oracle COMMAND tse_ambient_audio_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(tse_wanted_replay tests/wanted_replay.cpp)
 target_link_libraries(tse_wanted_replay tse_ambient tsrec)
 add_executable(tse_ambient_live tests/ambient_live.cpp)
