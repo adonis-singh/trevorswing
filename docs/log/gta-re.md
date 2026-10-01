@@ -24,7 +24,7 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   - `gta/cur_mbr.h`: `UpdateCurrentMbr` = 0x19087f0 (player), sub-calls behind `CurMbrCalls`.
 
   Tests `tests/gta/gta_io_norm`, `gta_mbr_set`, `gta_stick_mbr` and `gta_cur_mbr` run on `tests/gta/testset.txt`
-  (9 sessions `ts_*`, re-recorded 10-01 03:10 with `stickmbr.spec` and `curmbr.spec`). All pass bit for bit:
+  (9 sessions `ts_*`, re-recorded 10-01 03:05-03:08 with `stickmbr.spec` and `curmbr.spec`). All pass bit for bit:
   173,527, 292,064, 26,291 and 47,663 checks.
   Coverage gaps:
   - `gta_mbr_set` covers vector mode; `keep_y` and the clamps are uncovered.
