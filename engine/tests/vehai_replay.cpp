@@ -1,12 +1,13 @@
-// GTA's per-vehicle AI step 0xe12fa0 (traffic_ai.spec veh_ai: intelligence update 0xf68200 through vf 0x38, the
-// deferred-work drain 0xf7a350, 0xeb8a00) run on recorded state, as tse_vehphys_replay does for ProcessPhysics: each
-// call's memory is the snapshot the session fetched after the recording (snap.bin), the call's pre dumps over it,
-// and the image's writable sections restored to the dump's values before every call. The deferred queues' worker
-// counts (+0x4968 of 0x443beb8, 0x4440828, 0x4437478, 0x4445198) are 0, so every queued callback runs on the
-// calling thread in queue order; the job functions 0x141e70 / 0x141f70 are then never reached (a call that
-// reaches one stops and is counted as a fault at rva 0). Outputs (post dumps) are compared with the recording;
-// words only the recording changed or only the replay wrote are counted apart (the game ran the callbacks on
-// workers, and other threads write the vehicle).
+// GTA's vehicle AI update 0xdd2140 (traffic_ai.spec veh_ai: intelligence update 0xf68200 through vf 0x38) run on
+// recorded state, as tse_vehphys_replay does for ProcessPhysics: each call's memory is the snapshot the session
+// fetched after the recording (snap.bin), the call's pre dumps over it, and the image's writable sections restored
+// to the dump's values before every call. Outputs (post dumps) are compared with the recording right after
+// 0xdd2140 returns; words only the recording changed or only the replay wrote are counted apart (other threads
+// write the vehicle). Then the deferred-work drain 0xf7a350 runs on the work that call queued, as 0xe12fa0 does
+// for a new vehicle (the game drains once per frame for all vehicles, in the world control pass 0xc50bf0). The
+// queues' counts are 0 before the call and their worker counts (+0x4968 of 0x443beb8, 0x4440828, 0x4437478,
+// 0x4445198) are 0, so every queued callback runs on the calling thread in queue order; the job functions
+// 0x141e70 / 0x141f70 are then never reached (a call that reaches one stops and is counted as a fault at rva 0).
 // --missing out: heap pages no dump or snapshot page covers and image .data pages no dump or snapshot page covers,
 // as live addresses, for gta_traffic_session.py's snapshot fetch.
 // --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
@@ -24,9 +25,9 @@ namespace {
 
 using namespace gd;
 
-constexpr uint64_t kStep = 0xe12fa0, kJobCreate = 0x141e70, kJobEnqueue = 0x141f70;
+constexpr uint64_t kStep = 0xdd2140, kDrain = 0xf7a350, kJobCreate = 0x141e70, kJobEnqueue = 0x141f70;
 constexpr uint64_t kQueues[] = {0x443beb8, 0x4440828, 0x4437478, 0x4445198};
-constexpr uint64_t kQueueWorkers = 0x4968;
+constexpr uint64_t kQueueCount = 0x3008, kQueueWorkers = 0x4968;
 
 struct SnapPage {
   uint64_t addr;
@@ -110,7 +111,7 @@ void on_trap(int, siginfo_t*, void* ctx) {
 
 struct Args {
   uint64_t rcx, rdx, r8, r9;
-  uint64_t fn, trace;
+  uint64_t fn, trace, xmm2;
 };
 
 // ms_abi call with the recorded argument registers; with a->trace, EFLAGS.TF is set across the call.
@@ -122,6 +123,7 @@ __attribute__((noinline)) void invoke(Args* a) {
       "mov 0x08(%%rbx), %%rdx\n"
       "mov 0x10(%%rbx), %%r8\n"
       "mov 0x18(%%rbx), %%r9\n"
+      "movq 0x30(%%rbx), %%xmm2\n"
       "mov %%rsp, %%r12\n"
       "and $-16, %%rsp\n"
       "sub $0x40, %%rsp\n"
@@ -283,7 +285,7 @@ int main(int argc, char** argv) {
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, one_sided;
   std::map<uint64_t, uint64_t> missing_pages;
   std::set<uint64_t> missing_data;
-  uint64_t calls_missing = 0, complete = 0;
+  uint64_t calls_missing = 0, complete = 0, drain_faults = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   auto calls = rec.calls("veh_ai");
   size_t n = 0;
@@ -291,7 +293,10 @@ int main(int argc, char** argv) {
     if (n++ == max_calls) break;
     for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
     auto heap = place_pre(c);
-    for (uint64_t q : kQueues) std::memset((void*)(g_exe.base + q + kQueueWorkers), 0, 4);
+    for (uint64_t q : kQueues) {
+      std::memset((void*)(g_exe.base + q + kQueueCount), 0, 4);
+      std::memset((void*)(g_exe.base + q + kQueueWorkers), 0, 4);
+    }
     Memory m;
     m.map(snap, heap);
     g_missing_call.clear();
@@ -301,18 +306,31 @@ int main(int argc, char** argv) {
       if (in_live(d->addr))
         for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
           covered.insert(p - g_live + g_exe.base);
-    for (uint64_t q : kQueues) covered.insert((g_exe.base + q + kQueueWorkers) & ~0xfffull);
+    for (uint64_t q : kQueues) {
+      covered.insert((g_exe.base + q + kQueueCount) & ~0xfffull);
+      covered.insert((g_exe.base + q + kQueueWorkers) & ~0xfffull);
+    }
     for (auto& w : writable)
       for (uint64_t p = w.lo & ~0xfffull; p < w.hi; p += 0x1000)
         if (!covered.count(p)) mprotect((void*)p, 0x1000, PROT_NONE);
     auto& r = c.pre_regs();
-    g_in_call = true;
-    bool faulted = sigsetjmp(g_call_jmp, 1) != 0;
+    auto posts = memory_dumps(*c.post);
+    std::vector<std::vector<uint8_t>> gots(posts.size());
+    volatile bool stepped = false;
     g_steps.clear();
     g_icalls_call.clear();
     g_prev = 0;
-    Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), trace_out != nullptr};
-    if (!faulted) invoke(&a);
+    g_in_call = true;
+    bool faulted = sigsetjmp(g_call_jmp, 1) != 0;
+    if (!faulted) {
+      Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), trace_out != nullptr, r.xmm_u(2)};
+      invoke(&a);
+      for (size_t i = 0; i < posts.size(); i++)
+        gots[i].assign((const uint8_t*)posts[i]->addr, (const uint8_t*)posts[i]->addr + posts[i]->data.size());
+      stepped = true;
+      Args d = {0, 0, 0, 0, g_exe.va(kDrain), trace_out != nullptr, 0};
+      invoke(&d);
+    }
     g_in_call = false;
     for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
     for (uint64_t p : g_missing_call) missing_pages[p]++;
@@ -320,18 +338,22 @@ int main(int argc, char** argv) {
     calls_missing += !g_missing_call.empty();
     if (faulted) {
       faults[{g_fault_rip - g_exe.base, g_fault_addr}]++;
+      thread_setup();
+    }
+    if (faulted && !stepped) {
       for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
       g_extra.clear();
       m.unmap();
-      thread_setup();
       continue;
     }
-    complete++;
+    complete += !faulted;
+    drain_faults += faulted;
     executed.insert(g_steps.begin(), g_steps.end());
     icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
-    for (auto* post : memory_dumps(*c.post)) {
+    for (size_t i = 0; i < posts.size(); i++) {
+      auto* post = posts[i];
       std::string label = label_of(c, post->id);
-      std::vector<uint8_t> got((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
+      const std::vector<uint8_t>& got = gots[i];
       std::vector<uint8_t> want = post->data;
       rebase(want.data(), want.size(), post->addr);
       const ts::Dump* pre = nullptr;
@@ -357,10 +379,10 @@ int main(int argc, char** argv) {
     g_extra.clear();
     m.unmap();
   }
-  std::printf("%zu calls, %lu ran to the end, %lu touched %zu unrecorded heap pages, %zu .data pages not covered, "
-              "%zu snapshot pages\n",
-              std::min(n, calls.size()), (unsigned long)complete, (unsigned long)calls_missing, missing_pages.size(),
-              missing_data.size(), snap.size());
+  std::printf("%zu calls, %lu ran to the end (step and drain), %lu faulted in the drain, %lu touched %zu unrecorded "
+              "heap pages, %zu .data pages not covered, %zu snapshot pages\n",
+              std::min(n, calls.size()), (unsigned long)complete, (unsigned long)drain_faults,
+              (unsigned long)calls_missing, missing_pages.size(), missing_data.size(), snap.size());
   if (missing_out) {
     FILE* f = std::fopen(missing_out, "w");
     for (auto& [p, k] : missing_pages) std::fprintf(f, "%lx\n", (unsigned long)p);
