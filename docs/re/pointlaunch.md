@@ -234,7 +234,22 @@ else 0x13a3e40 (basis from the hero-to-target XZ). `+0x4a0`: `+0x2e8` == 0 ? Fli
 motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
 Other phases: FlightUpdate.
 
-StartFlying 0x13a12f0: phase `+0x4a0`, calls ZipSpeedSetup 0x139f910, `+0x460 = 0.1`.
+StartFlying 0x13a12f0 (g = anim graph, kind = LedgePath `+0x87` of entity `+0x100`, else 0):
+1. Restart(0) (0x28cb150). kind 8 / 7: 0x28ce990(g, 0x4548da6, 0xc5de725a / 0xa3460509).
+2. `+0x4fd` or `+0x4fe`, with the tracker `[+0xf0]+0x250`: its LedgeRef (`+0x54`, 0x44 bytes) entity's
+   component 0xae9d900 gets 0xba40e0(comp, hero id, ref t, 0.5 * `[comp+0x390]+0x48`, 0.7, 1, 0, 0, 0).
+3. Request(`+0x4a0`, -1); no instance: return. phase = `+0x4a0`, `+0x4a4` = instance `+0x400`,
+   0x32d1340(`+0x248`, hero, instance, 0, 0) (curve motion from the clip), ZipSpeedSetup 0x139f910.
+4. !`+0x50a` and `+0x50b`: LedgeRef SetRef(handle of `+0x100`, t = `+0x234`), 0xf32d30(tracker, &ref),
+   `+0x50a = 1`.
+5. `+0x460 = 0.1`; 0x28ceaf0(g, 0x65df552d, 0); `+0x4fe`: 0xf32780(`[+0x10]`).
+6. Substate `+0x2e8` not 1 or 2, with `+0x454`: T = vf+0xb0 (rows r0..r2, pos); d = hero - T.pos over XZ,
+   divided by its XZ length (robust, `m = max(max(|z|, 0), |x|)`) when that is > 1; local offset
+   `+0x448 = (r0.x*dx + r0.z*dz, r1.z*dz + r1.x*dx, dz*r2.z + r2.x*dx)`. Substate 1 or 2: L = Len(T.pos -
+   hero pos); k = L >= 1e-4 ? `+0x4b4` / L : 2; `+0x2fc = fmin(fmax(1 - (1 - k)*0.5, 0.6), 1) * +0x2f8`.
+7. Flags in `+0x4f8` mirrored to `[+0xf0]+0xa8` (vf+0x50 set, vf+0x58 clear): 0x80000 = `+0x503` and kind
+   not 0, 2, 3; 0x100000 = `+0x503` and kind 2 or 3; 0x4000 = `+0x50c`; 0x10000 cleared. Hero component
+   0xc0db720: RTPC "CHR_HERO_timeToLedge" (0x13458acf) = vf+0xa0.
 
 ZipSpeedSetup 0x139f910 (high):
 ```
