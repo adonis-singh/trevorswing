@@ -68,3 +68,11 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   0x1ec8f30 from 0x1080ea7 (sim_after_step, `callers 1080eac-1080ead`); smoke-tested on a fake recording. The
   ragdoll session (engine/tools/gta_ragdoll_session.py) captures data/recordings/gta/rag_step when the gta5 lock
   is free. Open: the vtable sites (inst vf +0xf8, broadphase [[level]+0x180] vf +0xb0, bound vfs) from --trace.
+- 22:58 tse::Heightmap (b1fcc9e4): GTA's 0xc86240 on heightmap.tsc, bit-exact on audio_walk's 2766 recorded calls
+  (tse_ambient_replay, which now takes <heightmap.tsc> and answers the call with it). tse_game's ambient audio uses
+  it in place of a collision ray. The live peek of the two map objects (ragdoll session, gta5b) showed the island
+  map 0x42ebe80 disabled (+0x98 = 0), so 0xc85fa0 always returns the main map; layout in docs/re-gta/audio.md.
+- 22:50 gta-re hook `hold_return` (b6c5c3ec): moves the hold of a call held at its entry to its return, for held
+  captures without an after-hook. Untried in GTA. The first rag_step capture died after 20 page rounds when
+  gamescope-wl segfaulted (three gamescopes within 41 s, kernel log 22:45:59); the rag_probe recording and the
+  heightmap peek finished before that.

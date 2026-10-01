@@ -134,6 +134,16 @@ height map, the heap. Dropped: the replay recorder calls, the environment group 
 initialised groups; 0x93f540, which sets group +0xf4 = 0xfffcffff after it, is translated), critical sections.
 Replay playback (0x3e31acc = 2, 0x2e4290) traps.
 
+The height map call 0xc86240(x, y) is answered by tse::Heightmap (engine/src/core/heightmap.cpp) on
+heightmap.tsc. 0xc85fa0 picks the map: the main map 0x42ebd88 (heightmap.dat, 183 x 249 cells of 50 m from
+(-4050, -4050), z 0..816) if (x, y) is in its grid, else the island map 0x42ebe80 (heightmapheistisland.dat, 50 x 50
+from (3500, -6500)) if its enable byte +0x98 is set, else the main map. Peeked live, the island's byte is 0 with
+its data loaded, so the main map answers everywhere. 0xc86240: cell = floor((p - bbMin.xy) x +0x9c), where +0x9c
+= float(width, height) / (bbMax - bbMin).xy (loader 0xc85d60); outside the grid or the row's run
+(+0xb0: u16 start, u16 count, u32 offset per row) the byte is 0, else [+0xc0 + offset + cx] (the second half of the
+data, CodeWalker's MinHeights); the result is byte / 255 x (zmax - zmin) + zmin. tse_ambient_replay checks it
+against every recorded call: audio_walk, 2766 calls, 0 differ.
+
 Oracle tse_ambient_audio_oracle (engine/tests/ambient_audio_oracle.cpp): the exe's 0x1df8970 and the translation
 on one arena and the same globals (the exe is mapped at its preferred base, where gtaAddr points), zones built by the exe's constructor 0x1dfedb0, 1-3 zones per case: in half the cases random zone
 and rule objects sharing rules, in the others the game's zones (one at random and up to two within 400 m) with
