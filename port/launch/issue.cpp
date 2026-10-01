@@ -420,11 +420,109 @@ void SetupTargeting(PerchTargeting& t, const TargetingView& v, float dt, SetupQu
   q.HunterRange(fmax_sse(fmax_sse(t.PriorityRangeOuter, t.PriorityRangeBreak), fmax_sse(t.RangeBreak, t.RangeOuter)));
 }
 
+void MarkupCandidates(PerchTargeting& t, const TargetingView& v, MarkupQueries& q) {
+  const sf one = 1.0f, zero = 0.0f;
+  PerchRecord r;
+  std::memset(&r, 0, sizeof r);
+  sf best = FloatFromBits(0x7149f2ca);
+  const uint32_t n = q.MarkupCount();
+  for (uint32_t i = 0; i < n; i++) {
+    const ZipToPerchMarkup& m = q.Markup(i);
+    if (!q.OwnerActive(m.Owner) || !m.Enabled) continue;
+    const sf minR = fmax_sse(sf(m.MinRange), zero);
+    const sf maxR = sf(m.MaxRange) >= zero ? sf(m.MaxRange) : sf(t.RangeOuter);
+    const sf ang = sf(m.Angle) >= zero ? sf(m.Angle) * t.OverrideScale : sf(t.HorzOuter);
+    const Vec3 p = q.OwnerPosition(m.Owner);
+
+    sf dx = sf(p.x) - v.Eye.x, dy = sf(p.y) - v.Eye.y, dz = sf(p.z) - v.Eye.z;
+    sf mx = fmax_sse(fabs_bits(dx), fmax_sse(fabs_bits(dz), fabs_bits(dy)));
+    sf inv = one / mx;
+    sf ux = inv * dx, uy = inv * dy, uz = inv * dz;
+    sf len = mx * sqrt_ss((ux * ux + uy * uy) + uz * uz);
+    sf dist = zero < mx ? len : zero;
+    if (!(dist >= minR) || dist > maxR) continue;
+
+    sf ex = sf(p.x) - v.AltOrigin.x, ey = sf(p.y) - v.AltOrigin.y, ez = sf(p.z) - v.AltOrigin.z;
+    sf m2 = fmax_sse(fabs_bits(ex), fmax_sse(fabs_bits(ez), fabs_bits(ey)));
+    if (m2 > zero) {
+      sf i2 = one / m2;
+      ez = ez * i2, ey = ey * i2, ex = i2 * ex;
+      sf k = one / sqrt_ss((ex * ex + ey * ey) + ez * ez);
+      ez = ez * k, ey = ey * k, ex = ex * k;
+    }
+    const sf deg = sf(AngleBetween(Vec3{ex.v, ey.v, ez.v}, v.Facing)) * FloatFromBits(0x42652ee0);
+
+    sf fx = dx, fy = dy, fz = dz;
+    sf m3 = fmax_sse(fabs_bits(fx), fmax_sse(fabs_bits(fz), fabs_bits(fy)));
+    if (m3 > zero) {
+      sf i3 = one / m3;
+      fz = i3 * fz, fy = i3 * fy, fx = i3 * fx;
+      sf k = one / sqrt_ss((fx * fx + fy * fy) + fz * fz);
+      fz = fz * k, fy = fy * k, fx = fx * k;
+    }
+    const sf fd = (fy * v.Facing.y + fx * v.Facing.x) + fz * v.Facing.z;
+    const bool behind = !(fd >= sf(FloatFromBits(0x3dcccccd)));
+    if (deg > ang || behind || deg > best) continue;
+
+    const uint64_t ent = q.Entity(m.EntityId);
+    if (!ent) continue;
+    const uint64_t comp = q.LedgePath(ent);
+    if (!comp) continue;
+    best = deg;
+    ledge::Entry e;
+    std::memcpy(&e, reinterpret_cast<uint8_t*>(&r) + offsetof(PerchRecord, LedgeData), sizeof e);
+    q.SetLedge(e, ent, m.T);
+    std::memcpy(reinterpret_cast<uint8_t*>(&r) + offsetof(PerchRecord, LedgeData), &e, sizeof e);
+    r.Id = q.EntityId(ent);
+    r.Segment = 0;
+    r.Target = e.point;
+    const Mat4 w = q.OwnerWorld(m.Owner);
+    const Vec3& l = m.Local;
+    r.Adjusted = {((sf(l.x) * w.r[0].x + sf(l.y) * w.r[1].x) + sf(l.z) * w.r[2].x + w.r[3].x).v,
+                  ((sf(l.x) * w.r[0].y + sf(l.y) * w.r[1].y) + sf(l.z) * w.r[2].y + w.r[3].y).v,
+                  ((sf(l.x) * w.r[0].z + sf(l.y) * w.r[1].z) + sf(l.z) * w.r[2].z + w.r[3].z).v};
+    r.Normal = r.Dir = e.point;
+    r.Dist = r.Facing = 1.0f;
+    r.Type = 2;
+    const LedgePathComponent& lp = q.Component(comp);
+    r.Kind = lp.Kind;
+    r.PathFlags[0] = lp.Flags;
+    r.PathFlags[1] = lp.Flags2;
+    r.Score = r.BuildScore = FloatFromBits(0x461c4000);
+    r.Selected = 1;
+    if (m.Priority) {
+      r.PathFlags[0] |= 0x40000000u;
+      r.PathFlags[1] |= 1u;
+    }
+    q.Insert(t, r);
+  }
+}
+
 void ResolveFrame(PerchTargeting& t, uint32_t frame, float dt, bool debugHits, SweepQueries& sq, ChangeQueries& cq) {
   Resolve(t, frame, debugHits, sq);
   UpdateTargetChange(t, dt, cq);
   std::memset(t.Records, 0, sizeof t.Records);
   t.Count = 0;
+}
+
+void SetupFrame(PerchTargeting& t, const TargetingView& v, float dt, SetupQueries& sq, MarkupQueries& mq) {
+  SetupTargeting(t, v, dt, sq);
+  t.Count = 0;
+  MarkupCandidates(t, v, mq);
+}
+
+void IssueFrame(PerchTargeting& t, const TargetingView& v, const PerchModeSet& set, bool traverseGlobal,
+                uint32_t frame, GatherQueries& gq, IssueQueries& iq) {
+  const Vec3 origin = IssueOrigin(v);
+  Gather(t, v, set, traverseGlobal, gq);
+  IssueSweeps(t, v, origin, frame, iq);
+}
+
+void PerchTargetingFrame(PerchTargeting& t, const TargetingView& v, const PerchModeSet& set, bool traverseGlobal,
+                         uint32_t frame, float dt, bool debugHits, PerchWorld& w) {
+  ResolveFrame(t, frame, dt, debugHits, w.Sweep, w.Change);
+  SetupFrame(t, v, dt, w.Setup, w.Markup);
+  IssueFrame(t, v, set, traverseGlobal, frame, w.Gather, w.Issue);
 }
 
 }  // namespace msm2::launch

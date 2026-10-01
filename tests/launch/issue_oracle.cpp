@@ -340,6 +340,125 @@ struct PortSetup final : SetupQueries {
   }
 };
 
+// ---- Markup candidates fake world ----
+
+struct MarkupEnt {
+  uint8_t raw[0x100];  // +8 / +0xc id words, +0x88 component list selector
+  bool exists, hasLp;
+  LedgePathComponent lp;
+};
+struct MarkupWorld {
+  static constexpr int kMax = 16;
+  struct Entry {
+    uint64_t pad;
+    const ZipToPerchMarkup* comp;
+  } entries[kMax];
+  ZipToPerchMarkup comps[kMax];
+  alignas(16) uint8_t owners[kMax][0x20];  // +0 transform (nullable), +0x10 flags
+  alignas(16) uint8_t transforms[kMax][0x40];
+  Mat4 worlds[kMax];
+  MarkupEnt ents[kMax];
+  uint32_t n;
+  std::vector<Op> log;
+  std::vector<PerchRecord> inserted;
+
+  int owner_index(uint64_t o) const { return int((o - (uint64_t)owners) / sizeof owners[0]); }
+  MarkupEnt* entity(uint32_t id) {
+    return id >= 500 && id < 500 + kMax && ents[id - 500].exists ? &ents[id - 500] : nullptr;
+  }
+  uint64_t handle(const MarkupEnt* e) const { return 0xa000 + uint64_t(e - ents); }
+  void set_ledge(ledge::Entry& e, uint64_t h, float t) {
+    log.push_back({'s', {uint32_t(h), bits(t)}});
+    float k = float(h & 0xff);
+    e.point = {k + t, k * t, t - k};
+    e.side = {t, 1.0f, -t};
+    e.tangent = {k, -t, 0.5f};
+    e.handle = h;
+    e.t = t;
+  }
+};
+MarkupWorld g_mw;
+
+MSABI void o_mk_list(void* sys, uint64_t* out, void* cls, uint64_t, uint64_t) {
+  if (sys != (void*)RVA(0xc0bd340) || cls != (void*)RVA(0xae9eb10)) std::abort();
+  out[0] = (uint64_t)g_mw.entries;
+  ((uint32_t*)out)[2] = g_mw.n;
+}
+MSABI const ZipToPerchMarkup* o_mk_comp(const uint64_t* p) { return (const ZipToPerchMarkup*)*p; }
+MSABI MarkupEnt* o_mk_entity(const uint32_t* id) {
+  g_mw.log.push_back({'e', {*id}});
+  return g_mw.entity(*id);
+}
+const LedgePathComponent* mk_lp(MarkupEnt* e, uint64_t cls) {
+  if (cls != RVA(0xb1f8b70)) std::abort();
+  g_mw.log.push_back({'l', {uint32_t(e - g_mw.ents)}});
+  return e->hasLp ? &e->lp : nullptr;
+}
+MSABI const LedgePathComponent* o_mk_lp80(uint8_t* list, uint64_t cls) { return mk_lp((MarkupEnt*)(list - 0x80), cls); }
+MSABI const LedgePathComponent* o_mk_lp58(uint8_t* list, uint64_t cls) { return mk_lp((MarkupEnt*)(list - 0x58), cls); }
+MSABI uint64_t* o_mk_handle(uint64_t* out, const MarkupEnt* e) {
+  *out = g_mw.handle(e);
+  return out;
+}
+MSABI void o_mk_setledge(ledge::Entry* e, uint64_t h, float t, uint64_t, uint64_t) { g_mw.set_ledge(*e, h, t); }
+MSABI Mat4* o_mk_world(uint64_t owner, Mat4* out) {
+  int k = g_mw.owner_index(owner);
+  g_mw.log.push_back({'w', {uint32_t(k)}});
+  *out = g_mw.worlds[k];
+  return out;
+}
+MSABI void o_mk_insert(PerchTargeting* t, const PerchRecord* r, PerchRecord* recs, uint32_t* count, uint32_t max) {
+  g_mw.log.push_back({'i', {max, recs == t->Records, count == &t->Count}});
+  g_mw.inserted.push_back(*r);
+}
+
+struct PortMarkup final : MarkupQueries {
+  MarkupWorld& w;
+  std::vector<Op> log;
+  std::vector<PerchRecord> inserted;
+  explicit PortMarkup(MarkupWorld& w) : w(w) {}
+  uint32_t MarkupCount() override { return w.n; }
+  const ZipToPerchMarkup& Markup(uint32_t i) override { return *w.entries[i].comp; }
+  bool OwnerActive(uint64_t owner) override { return ((const uint8_t*)owner)[0x10] & 1; }
+  Vec3 OwnerPosition(uint64_t owner) override {
+    uint64_t tr;
+    std::memcpy(&tr, (const void*)owner, 8);
+    return *(const Vec3*)(tr ? tr + 0x30 : RVA(0xa0199b0));
+  }
+  uint64_t Entity(uint32_t id) override {
+    log.push_back({'e', {id}});
+    return (uint64_t)w.entity(id);
+  }
+  uint64_t LedgePath(uint64_t entity) override {
+    const MarkupEnt* e = (const MarkupEnt*)entity;
+    log.push_back({'l', {uint32_t(e - w.ents)}});
+    return e->hasLp ? (uint64_t)&e->lp : 0;
+  }
+  const LedgePathComponent& Component(uint64_t comp) override { return *(const LedgePathComponent*)comp; }
+  uint32_t EntityId(uint64_t entity) override {
+    const uint8_t* raw = ((const MarkupEnt*)entity)->raw;
+    uint16_t w8;
+    uint32_t dc;
+    std::memcpy(&w8, raw + 8, 2);
+    std::memcpy(&dc, raw + 0xc, 4);
+    return uint32_t(w8 & 0x7ff) << 20 | (dc & 0xfffff);
+  }
+  void SetLedge(ledge::Entry& e, uint64_t entity, float t) override {
+    std::swap(log, w.log);
+    w.set_ledge(e, w.handle((const MarkupEnt*)entity), t);
+    std::swap(log, w.log);
+  }
+  Mat4 OwnerWorld(uint64_t owner) override {
+    int k = w.owner_index(owner);
+    log.push_back({'w', {uint32_t(k)}});
+    return w.worlds[k];
+  }
+  void Insert(PerchTargeting& t, const PerchRecord& r) override {
+    log.push_back({'i', {10, 1, 1}});
+    inserted.push_back(r);
+  }
+};
+
 // ---- helpers ----
 
 uint64_t report_first(uint64_t& bad, const char* name, uint64_t i, const void* got, const void* want, size_t n) {
@@ -656,6 +775,103 @@ int main(int argc, char** argv) {
                 "%llu mismatches -> %s\n",
                 (unsigned long long)N, (unsigned long long)nLock, (unsigned long long)nAlt, (unsigned long long)bad,
                 bad ? "FAIL" : "PASS");
+  }
+
+  // ---- markup candidates 0x10c00d0 ----
+  {
+    patch_call(0x10c013b, (void*)&stub_void);
+    patch_call(0x10c0183, (void*)&o_mk_list);
+    patch_call(0x10c01cb, (void*)&o_mk_comp);
+    patch_call(0x10c0421, (void*)&o_mk_entity);
+    patch_call(0x10c044f, (void*)&o_mk_lp80);
+    patch_call(0x10c045a, (void*)&o_mk_lp58);
+    patch_call(0x10c047d, (void*)&o_mk_handle);
+    patch_call(0x10c0495, (void*)&o_mk_setledge);
+    patch_call(0xbbafdf, (void*)&o_mk_world);
+    patch_call(0x10c0584, (void*)&o_mk_insert);
+    patch_call(0x10c059f, (void*)&stub_void);
+    using Markups = MSABI void (*)(PerchTargeting*);
+    auto markups = (Markups)RVA(0x10c00d0);
+    Rng r(5);
+    uint64_t bad = 0, nIns = 0, nMulti = 0;
+    static PerchTargeting tw, tp;
+    static TargetingView v;
+    MarkupWorld& w = g_mw;
+    for (uint64_t i = 0; i < N; i++) {
+      r.bytes(&v, sizeof v);
+      v.Eye = r.v(100);
+      v.Facing = r.chance(90) ? r.unit() : r.v(2);
+      v.AltOrigin = {v.Eye.x + r.f(3), v.Eye.y + r.f(3), v.Eye.z + r.f(3)};
+      r.bytes(&tw, sizeof tw);
+      tw.View = (uint64_t)&v;
+      tw.RangeOuter = r.chance(90) ? r.uni(0, 60) : r.f(100);
+      tw.HorzOuter = r.chance(90) ? r.uni(0, 90) : r.f(100);
+      tw.OverrideScale = r.chance(90) ? r.uni(1, 2) : r.f(3);
+      r.bytes((void*)RVA(0xa0199a0), 0x20);
+      if (r.chance(50)) std::memset((void*)RVA(0xa0199a0), 0, 0x20);
+      w.n = uint32_t(r.next() % (MarkupWorld::kMax + 1));
+      float sc = i % 3 == 0 ? 1.0f : i % 3 == 1 ? 5.0f : 20.0f;
+      for (int k = 0; k < MarkupWorld::kMax; k++) {
+        ZipToPerchMarkup& m = w.comps[k];
+        r.bytes(&m, sizeof m);
+        m.Owner = (uint64_t)w.owners[k];
+        m.EntityId = r.chance(90) ? 500 + uint32_t(r.next() % MarkupWorld::kMax) : uint32_t(r.next());
+        m.T = r.f(1);
+        m.Local = r.v(3);
+        m.MinRange = r.chance(50) ? r.uni(0, 5) : r.f(10);
+        m.MaxRange = r.chance(25) ? -r.uni(0, 5) : r.chance(90) ? r.uni(0, 60) : r.f(100);
+        m.Angle = r.chance(25) ? -1.0f : r.chance(90) ? r.uni(0, 90) : r.f(100);
+        m.Priority = r.chance(30) ? uint8_t(1 + r.next() % 255) : 0;
+        m.Enabled = r.chance(85) ? uint8_t(1 + r.next() % 255) : 0;
+        w.entries[k] = {r.next(), &m};
+
+        r.bytes(w.owners[k], 0x20);
+        w.owners[k][0x10] = uint8_t(r.chance(85) ? r.next() | 1 : r.next() & ~1ull);
+        uint64_t tr = r.chance(90) ? (uint64_t)w.transforms[k] : 0;
+        std::memcpy(w.owners[k], &tr, 8);
+        r.bytes(w.transforms[k], 0x40);
+        float d = r.uni(0, 40);
+        Vec3 p = r.chance(85) ? Vec3{v.Eye.x + v.Facing.x * d + r.f(sc), v.Eye.y + v.Facing.y * d + r.f(sc),
+                                     v.Eye.z + v.Facing.z * d + r.f(sc)}
+                              : r.v(100);
+        if (r.chance(2)) p = v.Eye;
+        std::memcpy(w.transforms[k] + 0x30, &p, 12);
+        Vec3 rows[3] = {r.unit(), r.unit(), r.unit()};
+        for (int j = 0; j < 3; j++) w.worlds[k].r[j] = {rows[j].x, rows[j].y, rows[j].z, r.f(1)};
+        w.worlds[k].r[3] = {p.x + r.f(1), p.y + r.f(1), p.z + r.f(1), r.f(1)};
+
+        MarkupEnt& e = w.ents[k];
+        r.bytes(e.raw, sizeof e.raw);
+        uint16_t sel = r.chance(50) ? uint16_t(1 + r.next() % 0xffff) : 0;
+        std::memcpy(e.raw + 0x88, &sel, 2);
+        e.exists = r.chance(85);
+        e.hasLp = r.chance(85);
+        r.bytes(&e.lp, sizeof e.lp);
+      }
+      std::memcpy(&tp, &tw, sizeof tw);
+      w.log.clear(), w.inserted.clear();
+      markups(&tw);
+      std::vector<Op> want = std::move(w.log);
+      std::vector<PerchRecord> wantIns = std::move(w.inserted);
+      w.log.clear(), w.inserted.clear();
+      PortMarkup q(w);
+      MarkupCandidates(tp, v, q);
+      if (!same_log(q.log, want) || q.inserted.size() != wantIns.size()) {
+        if (bad++ < 8) print_log_diff("MarkupCandidates", i, q.log, want);
+        fails++;
+      } else {
+        uint64_t b = 0;
+        for (size_t k = 0; !b && k < wantIns.size(); k++)
+          b = report_first(bad, "MarkupCandidates record", i, &q.inserted[k], &wantIns[k], sizeof(PerchRecord));
+        if (!b) b = report_first(bad, "MarkupCandidates targeting", i, &tp, &tw, sizeof tw);
+        fails += b;
+      }
+      nIns += wantIns.size(), nMulti += wantIns.size() > 1;
+    }
+    std::printf("issue_oracle MarkupCandidates 0x10c00d0: %llu cases (%llu records inserted, %llu cases with "
+                "several), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nIns, (unsigned long long)nMulti,
+                (unsigned long long)bad, bad ? "FAIL" : "PASS");
   }
   return fails ? 1 : 0;
 }

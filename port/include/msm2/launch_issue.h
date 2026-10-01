@@ -127,7 +127,67 @@ struct SetupQueries {
 // lock timers +0xf90..+0xf9d, and the LedgePathHunter range.
 void SetupTargeting(PerchTargeting& t, const TargetingView& v, float dt, SetupQueries& q);
 
+// ZipToPerchMarkup component (ClassInfo 0xae9eb10, first 0x78 bytes): a LedgePath point the view targets
+// directly when inside its range and angle.
+struct ZipToPerchMarkup {
+  uint8_t pad00[0x10];
+  uint64_t Owner;     // +0x10 owner transform component
+  uint8_t pad18[0x34];
+  uint32_t EntityId;  // +0x4c LedgePath entity
+  float T;            // +0x50 curve parameter of the record ledge
+  uint8_t pad54[4];
+  Vec3 Local;         // +0x58 point in the owner frame (record Adjusted)
+  float MinRange;     // +0x64
+  float MaxRange;     // +0x68 < 0: RangeOuter
+  float Angle;        // +0x6c degrees, scaled by OverrideScale; < 0: HorzOuter
+  uint8_t Priority;   // +0x70 record PathFlags |= 0x1'4000'0000
+  uint8_t Enabled;    // +0x71
+  uint8_t pad72[6];
+};
+static_assert(sizeof(ZipToPerchMarkup) == 0x78 && offsetof(ZipToPerchMarkup, EntityId) == 0x4c &&
+              offsetof(ZipToPerchMarkup, Local) == 0x58 && offsetof(ZipToPerchMarkup, Enabled) == 0x71);
+
+// World queries of the markup candidates, in call order.
+struct MarkupQueries {
+  virtual uint32_t MarkupCount() = 0;  // 0x2cf8190(system 0xc0bd340, &list, ClassInfo 0xae9eb10, 0, 0)
+  virtual const ZipToPerchMarkup& Markup(uint32_t i) = 0;  // 0x29bd7b0(&list[i] + 8)
+  virtual bool OwnerActive(uint64_t owner) = 0;            // owner +0x10 bit 0
+  virtual Vec3 OwnerPosition(uint64_t owner) = 0;          // [owner] +0x30, null: the default transform 0xa0199a0
+  virtual uint64_t Entity(uint32_t id) = 0;                // 0x28a8970, 0 = none
+  virtual uint64_t LedgePath(uint64_t entity) = 0;         // FindComponent ClassInfo 0xb1f8b70
+  virtual const LedgePathComponent& Component(uint64_t comp) = 0;
+  virtual uint32_t EntityId(uint64_t entity) = 0;  // (+8 & 0x7ff) << 20 | (+0xc & 0xfffff)
+  virtual void SetLedge(ledge::Entry& e, uint64_t entity, float t) = 0;  // 0xfaa0a0(&e, handle, t, 0, null)
+  virtual Mat4 OwnerWorld(uint64_t owner) = 0;                           // 0x3967b0
+  virtual void Insert(PerchTargeting& t, const PerchRecord& r) = 0;      // InsertRanked 0x10becc0
+};
+
+// 0x10c00d0: inserts a type-2 record (score 10000) for the enabled markup in range with the smallest angle
+// between the view facing and the direction from view AltOrigin, if it is in front of the eye and its
+// entity has a LedgePath. Markups with a larger angle than the last inserted one are skipped.
+void MarkupCandidates(PerchTargeting& t, const TargetingView& v, MarkupQueries& q);
+
 // Batch update 0x10be6c0 per targeting: Resolve, UpdateTargetChange, then the records and count cleared.
 void ResolveFrame(PerchTargeting& t, uint32_t frame, float dt, bool debugHits, SweepQueries& sq, ChangeQueries& cq);
+// Batch update 0x10be790 / 0x10c5a30 per targeting: SetupTargeting, Count = 0, MarkupCandidates.
+void SetupFrame(PerchTargeting& t, const TargetingView& v, float dt, SetupQueries& sq, MarkupQueries& mq);
+// Batch update 0x10be550 / 0x10c5900 per targeting: Gather from IssueOrigin, then IssueSweeps. The caller
+// opens the collision request (5 queries, the hero +0x3bc filter, the hero ignored) around it.
+void IssueFrame(PerchTargeting& t, const TargetingView& v, const PerchModeSet& set, bool traverseGlobal,
+                uint32_t frame, GatherQueries& gq, IssueQueries& iq);
+
+// One HeroPerchTargeting component's frame in ClassInfo order (+0x00 update, +0x10 setup, +0x20 issue);
+// dt is already scaled by the targeting +0x18 time scale. The sweeps issued at the end are resolved by the
+// next frame's update.
+struct PerchWorld {
+  SweepQueries& Sweep;
+  ChangeQueries& Change;
+  SetupQueries& Setup;
+  MarkupQueries& Markup;
+  GatherQueries& Gather;
+  IssueQueries& Issue;
+};
+void PerchTargetingFrame(PerchTargeting& t, const TargetingView& v, const PerchModeSet& set, bool traverseGlobal,
+                         uint32_t frame, float dt, bool debugHits, PerchWorld& w);
 
 }  // namespace msm2::launch
