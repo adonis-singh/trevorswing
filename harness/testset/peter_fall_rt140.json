@@ -1,6 +1,6 @@
 {
   "save": "peter_tower",
-  "pad": "harness/pads/testset/peter_fall_rt170.pad",
+  "pad": "harness/pads/testset/peter_fall_rt140.pad",
   "hero": "peter",
   "expect_states": {
     "HeroStateFall": 2,

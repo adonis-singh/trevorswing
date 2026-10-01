@@ -37,9 +37,9 @@
 
 ## 2026-10-01 20:55
 
-- Peter fall into swing: `harness/pads/testset/peter_fall_rt170.pad` (RT at script 140; RT 170 lands Peter on a
-  lower roof first). Recorded as dev/peter_fall_rt170 and in the 18:30 test set. Rename to peter_fall_rt140
-  (pad, testset json, `gta/harness/sbs/fall_rt170.json`) once no test set run is in progress.
+- Peter fall into swing: `harness/pads/testset/peter_fall_rt140.pad` (RT at script 140; RT 170 lands Peter on a
+  lower roof first), session `harness/testset/peter_fall_rt140.json`, side-by-side `gta/harness/sbs/peter_fall_rt140.json`
+  over dev/peter_fall_rt140. Test set 1001-1957 still names it peter_fall_rt170.
 - Renders, including the fall side-by-side, are sidebyside's since the user's 20:20 restructure; the lead no longer
   takes the gta5 lock. The GTA host is swing-host's alone.
 - PENDING status rule: traversal rows read 'ported (tests verified; Feel pending)' until the user accepts the

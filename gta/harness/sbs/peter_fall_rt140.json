@@ -1,6 +1,6 @@
 {
-  "msm2": "data/recordings/dev/peter_fall_rt170",
-  "pad": "harness/pads/testset/peter_fall_rt170.pad",
+  "msm2": "data/recordings/dev/peter_fall_rt140",
+  "pad": "harness/pads/testset/peter_fall_rt140.pad",
   "hero": "peter",
   "spot": {
     "x": -337.5,
