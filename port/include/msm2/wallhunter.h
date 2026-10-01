@@ -146,4 +146,14 @@ struct AttachHit {
 // the sweep misses, normal only on a hit).
 bool attach_test(WallHunter& h, World& w, AttachHit& out, const Vec3& dir, const Vec3& vel, float range, bool force);
 
+// WallHunter::ImmediateWallCrawlAttachTest 0xf60c40(h, &point, &entity, &origin, &dir, range): one 0.25 m sweep
+// (preset 3 | 0x200) from origin - 0.2 dir to origin + range dir. True when its first hit has flag 0x200; only
+// then are `point` (the hit) and `entity` (World::entityKey) written.
+bool crawl_attach_test(const WallHunter& h, World& w, Vec3& point, uint32_t& entity, const Vec3& origin,
+                       const Vec3& dir, float range);
+// WallHunter::ValidatePointForWallCrawl 0xf64b70(h, &pos, &off): three 0.2 m sweeps (preset 1) from b = pos + off
+// and b +- 0.47 up, each to its start - 2 off, in that order; true when every first hit has flag 0x200 (stops at
+// the first that does not).
+bool validate_crawl_point(const WallHunter& h, World& w, const Vec3& pos, const Vec3& off);
+
 }  // namespace msm2::wallprobe

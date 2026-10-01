@@ -410,4 +410,29 @@ bool attach_test(WallHunter& h, World& w, AttachHit& out, const Vec3& dir, const
   return true;
 }
 
+bool crawl_attach_test(const WallHunter& h, World& w, Vec3& point, uint32_t& entity, const Vec3& origin,
+                       const Vec3& dir, float range) {
+  const sf ox = origin.x, oy = origin.y, oz = origin.z, dx = dir.x, dy = dir.y, dz = dir.z;
+  const Vec3 from = {float(ox - dx * sf(0.2f)), float(oy - dy * sf(0.2f)), float(oz - dz * sf(0.2f))};
+  const Vec3 to = {float(sf(range) * dx + ox), float(sf(range) * dy + oy), float(sf(range) * dz + oz)};
+  HitList* r = w.sweepNow(from, to, 0.25f, {3, 0x200, 1, h.exclude});
+  if (!r || !(r->hits[0].flags & 0x200)) return false;
+  entity = w.entityKey(r->hits[0].entity);
+  point = r->hits[0].pos;
+  return true;
+}
+
+bool validate_crawl_point(const WallHunter& h, World& w, const Vec3& pos, const Vec3& off) {
+  const sf bx = sf(pos.x) + off.x, by = sf(pos.y) + off.y, bz = sf(pos.z) + off.z;
+  const sf ex = sf(off.x) + off.x, ey = sf(off.y) + off.y, ez = sf(off.z) + off.z;
+  const sf ys[3] = {by, by + sf(0.47f), by - sf(0.47f)};
+  for (const sf y : ys) {
+    const Vec3 from = {float(bx), float(y), float(bz)};
+    const Vec3 to = {float(bx - ex), float(y - ey), float(bz - ez)};
+    HitList* r = w.sweepNow(from, to, 0.2f, {1, 0, 1, h.exclude});
+    if (!r || !(r->hits[0].flags & 0x200)) return false;
+  }
+  return true;
+}
+
 }  // namespace msm2::wallprobe

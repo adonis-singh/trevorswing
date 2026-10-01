@@ -220,6 +220,23 @@ struct TestWorld final : World {
   Vec3 platformPoint(uint32_t platform, const Vec3& p) override {
     return resolves(platform) ? platform_map(platform, p) : p;
   }
+  uint32_t entityKey(uint32_t handle) override {
+    uint8_t rec[0x10];
+    if (!entity_record(handle, rec)) return 0;
+    uint16_t a;
+    uint32_t b;
+    std::memcpy(&a, rec + 8, 2), std::memcpy(&b, rec + 0xc, 4);
+    return uint32_t(a & 0x7ff) << 20 | (b & 0xfffff);
+  }
+  // 0x2bf1720 stand-in: a record for handles with a generation byte that are not multiples of 11.
+  static bool entity_record(uint32_t handle, uint8_t* rec) {
+    if (!(handle >> 24) || handle % 11 == 0) return false;
+    std::memset(rec, 0xee, 0x10);
+    const uint16_t a = uint16_t(handle * 0x9e37u >> 7);
+    const uint32_t b = handle * 0x85ebca6bu;
+    std::memcpy(rec + 8, &a, 2), std::memcpy(rec + 0xc, &b, 4);
+    return true;
+  }
   // 0x3525f20 stand-in: a shift and scale that depend on the handle.
   static Vec3 platform_map(uint32_t platform, const Vec3& p) {
     const float k = float(platform & 0xff) * 0.0625f;
@@ -286,6 +303,12 @@ MSABI uint32_t* s_entity(const HitList* r, uint32_t* out, int i) {
   return out;
 }
 MSABI bool s_live(const uint32_t* h) { return g_world->is_live(*h); }
+alignas(16) uint8_t g_records[8][0x10];
+uint32_t g_recordNext;
+MSABI const uint8_t* s_entity_record(const HitList* r, int i) {
+  uint8_t* rec = g_records[g_recordNext++ & 7];
+  return TestWorld::entity_record(r->hits[i].entity, rec) ? rec : nullptr;
+}
 MSABI void* s_sweep_now(void*, const uint8_t* params, const float* from, const float* to, float radius) {
   uint32_t h = g_world->add('i', {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius, params[0xc],
                             u16_at(params + 6), u16_at(params + 4), params[0x14], 0, u32_at(params));
@@ -400,6 +423,7 @@ void patch_sites() {
       {0x29bd860, (void*)&s_component},  {0x13e21d0, (void*)&s_crawl_frame}, {0x144e060, (void*)&s_stick},
       {0x1098170, (void*)&s_24d0},       {0x10981e0, (void*)&s_24d1},      {0xf5fd80, (void*)&stub_zero},
       {0xf63450, (void*)&stub_void},     {0xf5e050, (void*)&stub_void},    {0x2cf5d60, (void*)&stub_zero},
+      {0x2bf1720, (void*)&s_entity_record},
   };
   const uint64_t native[] = {0x2bf1a40, 0x2bf1960, 0x2bf18b0, 0x2bf1880, 0x2bf1920, 0x2bf1b90, 0x2bce250,
                              0x506fc05, 0x506fc95 /* sinf */, 0x3129880, 0x42a120,  0x424bc0,  0x38a3d0,  0x31297d0,
@@ -1172,6 +1196,58 @@ int test_frame() {
   return k.report();
 }
 
+int test_crawl() {
+  ts::Checker k{"crawl attach"};
+  Rng r(29);
+  HunterRunner run;
+  auto h = std::make_unique<WallHunter>();
+  TestWorld w;
+  uint64_t attached = 0, valid = 0, sweeps = 0;
+  for (uint64_t i = 0; i < 40000; i++) {
+    random_world(r, w);
+    random_hunter(r, *h, w);
+    TestWorld wq = w;
+    if (r.chance(60)) wq.coherent = true, wq.hitPct = r.chance(50) ? 100 : 90, wq.flagPct = r.chance(50) ? 95 : 70;
+    const Vec3 origin = {w.pos.x + r.uni(-1, 1), w.pos.y + r.uni(-1, 2), w.pos.z + r.uni(-1, 1)};
+    const Vec3 dir = r.chance(3) ? Vec3{NAN, 0.0f, 1.0f} : rdir(r);
+    const float range = r.chance(5) ? -1.0f : r.chance(5) ? 0.0f : r.chance(2) ? NAN : r.uni(0.1f, 3.0f);
+    struct Out {
+      Vec3 point;
+      uint32_t entity;
+    };
+    Out oa, ob;
+    for (Out* o : {&oa, &ob}) std::memset(o, 0xcd, sizeof *o);
+    run.run(k, *h, wq, uint32_t(r.next()), [&](WallHunter* x) {
+      using Test = MSABI uint8_t (*)(void*, Vec3*, uint32_t*, const Vec3*, const Vec3*, float);
+      return uint32_t(((Test)RVA(0xf60c40))(x, &oa.point, &oa.entity, &origin, &dir, range));
+    }, [&](WallHunter& x, World& y) {
+      return uint32_t(crawl_attach_test(x, y, ob.point, ob.entity, origin, dir, range));
+    }, "crawl attach test 0xf60c40", i);
+    k.eq_bytes(span_of(&ob, sizeof ob), span_of(&oa, sizeof oa), "crawl attach test outputs", i);
+    attached += std::memcmp(&oa.entity, "\xcd\xcd\xcd\xcd", 4) != 0;
+
+    const Vec3 pos = {w.pos.x + r.uni(-1, 1), w.pos.y + r.uni(-1, 2), w.pos.z + r.uni(-1, 1)};
+    Vec3 off = r.chance(10) ? Vec3{} : Vec3{r.uni(-1, 1), r.uni(-0.5f, 0.5f), r.uni(-1, 1)};
+    if (r.chance(2)) off.y = NAN;
+    if (r.chance(3)) off = {-0.0f, -0.0f, -0.0f};
+    TestWorld wv = w;
+    if (r.chance(70)) wv.coherent = true, wv.hitPct = 100, wv.flagPct = r.chance(50) ? 97 : 80;
+    run.run(k, *h, wv, uint32_t(r.next()), [&](WallHunter* x) {
+      using Test = MSABI uint8_t (*)(void*, const Vec3*, const Vec3*);
+      return uint32_t(((Test)RVA(0xf64b70))(x, &pos, &off));
+    }, [&](WallHunter& x, World& y) {
+      const bool ok = validate_crawl_point(x, y, pos, off);
+      valid += ok;
+      return uint32_t(ok);
+    }, "validate crawl point 0xf64b70", i);
+    sweeps += run.wa.ops.size();
+  }
+  std::printf("crawl attach: %llu cases, %llu attached, %llu valid points, %llu validate sweeps\n",
+              (unsigned long long)run.st.cases, (unsigned long long)attached, (unsigned long long)valid,
+              (unsigned long long)sweeps);
+  return k.report();
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -1187,5 +1263,6 @@ int main(int, char**) {
   }
   rc |= test_hunter();
   rc |= test_frame();
+  rc |= test_crawl();
   return rc;
 }

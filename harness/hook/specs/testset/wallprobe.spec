@@ -44,7 +44,7 @@ hook wp_capsule 2c007d0
   post h      rax 4
 # 0x2c00950(mgr, params, from, to, radius): answered in the call; HitList* in rax.
 hook wp_now 2c00950
-  callers f56a31-f56a59 f60b31-f60b32
+  callers f56a31-f56a59 f60b31-f60b32 f60da2-f60da3 f64cd7-f64cd8
   pre  from   r8 12
   pre  to     r9 12
   pre  rad    rsp+0x28 4
@@ -130,3 +130,22 @@ hook wh_plat 3525f20
   callers f5d4e5-f5d4e6 f62206-f62207
   pre  p      r8 12
   post out    @rdx 12
+# 0xf60c40 ImmediateWallCrawlAttachTest(H, &point, &entity, &origin, &dir, range) and 0xf64b70
+# ValidatePointForWallCrawl(H, &pos, &off); 0x2bf1720(result, 0) is the entity record behind the crawl hit.
+hook wh_crawl f60c40
+  pre  regs
+  pre  origin r9 12
+  pre  dir    [rsp+0x28] 12
+  pre  stk    rsp 0x38
+  post regs
+  post p      @rdx 12
+  post e      @r8 4
+hook wh_valid f64b70
+  pre  pos    rdx 12
+  pre  off    r8 12
+  post regs
+hook sel_hit 2bf1720
+  callers f60dc3-f60dc4
+  pre  regs
+  post regs
+  post info   rax 0x10

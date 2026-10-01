@@ -271,6 +271,10 @@ struct World {
   // WallHunter platform: 0x29bd7b0 resolves the actor handle, 0x3525f20 maps `p` through it; `p` when it does not
   // resolve.
   virtual Vec3 platformPoint(uint32_t platform, const Vec3& p) = 0;
+  // 0x2bf1720 for a hit's entity handle, packed as the wall crawl attach test stores it: the record r (handle with
+  // a generation byte, 0x2cf5d60 entity without flag 0x1000 at +0x5c, its +0x68 found by 0x28a8970) gives
+  // (u16 r+8 & 0x7ff) << 20 | (u32 r+0xc & 0xfffff); 0 without a record.
+  virtual uint32_t entityKey(uint32_t handle) = 0;
   virtual ~World() = default;
 };
 

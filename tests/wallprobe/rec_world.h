@@ -163,6 +163,12 @@ struct RecWorld final : World {
     eq_vec(p, r, "p", "platform point");
     return ts::at<Vec3>(r.post_dump("out"), 0);
   }
+  uint32_t entityKey(uint32_t) override {
+    const ts::Call& r = pop("sel_hit");
+    if (!r.post_regs().rax) return 0;
+    const auto rec = r.post_dump("info");
+    return uint32_t(ts::at<uint16_t>(rec, 8) & 0x7ff) << 20 | (ts::at<uint32_t>(rec, 0xc) & 0xfffff);
+  }
 };
 
 }  // namespace wallrec

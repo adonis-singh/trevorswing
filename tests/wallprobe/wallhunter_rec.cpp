@@ -7,6 +7,7 @@
 //   batch B 0xf5d3c0 (one instance): HunterPose from the recorded graph variable and crawl frame; requests and
 //     the post state.
 //   attach 0xf60490: result, outputs, immediate sweep and the post state.
+//   crawl attach 0xf60c40 and crawl point check 0xf64b70: result, outputs and the immediate sweeps.
 // Fields of the unported shape test and of 0xf5e050 are taken from the recording.
 #include <cmath>
 #include <cstdio>
@@ -75,6 +76,7 @@ HunterInput input_of(const ts::Call& c, const std::vector<const ts::Call*>& kids
 }
 
 struct Stats {
+  uint64_t crawlAttach = 0, crawlTrue = 0, valid = 0, validTrue = 0;
   uint64_t a = 0, b = 0, bMulti = 0, attach = 0, attachTrue = 0, results = 0, hits = 0, shapeResults = 0, crawl = 0,
            fan7 = 0, side = 0, narrow = 0, platform = 0, stick = 0;
 };
@@ -82,14 +84,16 @@ struct Stats {
 int test_session(const ts::Recording& rec, const std::string& s) {
   ts::Checker k{s + " wallhunter"};
   Stats st;
-  const auto as = rec.calls("wh_a"), bs = rec.calls("wh_b"), ts_ = rec.calls("tw_attach");
+  const auto as = rec.calls("wh_a"), bs = rec.calls("wh_b"), ts_ = rec.calls("tw_attach"),
+             cs = rec.calls("wh_crawl"), vs = rec.calls("wh_valid");
   std::vector<std::vector<ts::Call>> engine;
   for (const char* h : {"pi_ray", "pi_sweep", "wp_now", "sel_result", "dh_ready", "zip_cq_id", "wrx_pos", "wrx_stick",
-                        "anim_q28cc260", "wrx_comp_860", "wrx_comp_a20", "wh_crawlxf", "wh_plat"})
+                        "anim_q28cc260", "wrx_comp_860", "wrx_comp_a20", "wh_crawlxf", "wh_plat", "sel_hit"})
     engine.push_back(rec.calls(h));
   std::vector<const std::vector<ts::Call>*> lists;
   for (auto& e : engine) lists.push_back(&e);
-  const auto aKids = children(as, lists), bKids = children(bs, lists), tKids = children(ts_, lists);
+  const auto aKids = children(as, lists), bKids = children(bs, lists), tKids = children(ts_, lists),
+             cKids = children(cs, lists), vKids = children(vs, lists);
   auto h = std::make_unique<WallHunter>(), post = std::make_unique<WallHunter>();
 
   for (size_t i = 0; i < as.size(); i++) {
@@ -172,6 +176,34 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     st.attachTrue += ok;
   }
 
+  for (size_t i = 0; i < cs.size(); i++) {
+    const ts::Call& c = cs[i];
+    const auto stk = c.pre_dump("stk");
+    RecWorld w(k, c, cKids[i]);
+    Vec3 point;
+    uint32_t entity;
+    const bool ok = crawl_attach_test(*h, w, point, entity, ts::at<Vec3>(c.pre_dump("origin"), 0),
+                                      ts::at<Vec3>(c.pre_dump("dir"), 0), ts::at<float>(stk, 0x30));
+    w.finish("crawl attach engine calls");
+    k.eq_u32(ok, c.post_regs().rax & 0xff, "crawl attach result", c.frame);
+    if (ok) {
+      k.eq_bytes(span_of(&point, 12), c.post_dump("p"), "crawl attach point", c.frame);
+      k.eq_bytes(span_of(&entity, 4), c.post_dump("e"), "crawl attach entity", c.frame);
+    }
+    st.crawlAttach++, st.crawlTrue += ok;
+  }
+  for (size_t i = 0; i < vs.size(); i++) {
+    const ts::Call& c = vs[i];
+    RecWorld w(k, c, vKids[i]);
+    const bool ok = validate_crawl_point(*h, w, ts::at<Vec3>(c.pre_dump("pos"), 0), ts::at<Vec3>(c.pre_dump("off"), 0));
+    w.finish("crawl point engine calls");
+    k.eq_u32(ok, c.post_regs().rax & 0xff, "crawl point result", c.frame);
+    st.valid++, st.validTrue += ok;
+  }
+
+  std::printf("%s: crawl attach %llu (%llu true), crawl point %llu (%llu true)\n", s.c_str(),
+              (unsigned long long)st.crawlAttach, (unsigned long long)st.crawlTrue, (unsigned long long)st.valid,
+              (unsigned long long)st.validTrue);
   std::printf("%s: batch A %llu (%llu results, %llu hits, %llu shape results, %llu stick reads), batch B %llu "
               "(%llu skipped with several instances; %llu crawl, %llu fan 7, %llu side issues, %llu narrow, %llu "
               "platform maps), attach %llu (%llu true)\n",
