@@ -1,16 +1,21 @@
-// GTA's CAutomobile::ProcessPhysics 0xdb8a00 (vehicle.spec veh_physics) run on recorded state: each call's memory is
+// GTA's CAutomobile::ProcessPhysics 0xdb8a00 (vehicle.spec veh_physics, or any hook of vehicle.spec with --hook NAME
+// --rva RVA; a pre dump 'arg5' is the fifth argument, on the stack) run on recorded state: each call's memory is
 // the snapshot the session fetched after the drive (snap.bin, fetch_snapshot.py), the call's pre dumps over it, and
 // the image's writable sections restored to the dump's values before every call. The integrator job submission
 // 0x141f70 is a stub that records the job (the port runs the job itself). Outputs (post dumps) are compared with the
-// recording; words only one side wrote (another thread during the call) are counted apart, as in vehicle_replay.
+// recording. Words another thread writes during the call are named with --concurrent label:+off,... and counted apart
+// when only one side changed them; any other difference fails.
 // --missing out: heap pages no dump or snapshot page covers (mapped zeroed) and image .data pages a call touched that
 // neither covers, as live addresses, for fetch_snapshot.py.
 // --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
 // targets of the calls that ran to the end are written to out and out.icalls.
 // --touched out: heap pages the calls that ran to the end accessed: page, calls, first instruction RVA, source
 // (snapshot or the pre dump label).
-//   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]
+//   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--calls N] [--missing out]
+//                      [--trace out]
 //                      [--touched out]
+//                      [--concurrent label:+off,...]
+// Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded.
 #include <setjmp.h>
 #include <signal.h>
 #include <ucontext.h>
@@ -23,7 +28,7 @@ namespace {
 
 using namespace gd;
 
-constexpr uint64_t kProcessPhysics = 0xdb8a00, kEnqueue = 0x141f70;
+constexpr uint64_t kEnqueue = 0x141f70;
 
 struct SnapPage {
   uint64_t addr;
@@ -120,8 +125,8 @@ void on_trap(int, siginfo_t*, void* ctx) {
 
 struct Args {
   uint64_t rcx, rdx, r8, r9;
-  uint8_t xmm1[16];
-  uint64_t fn, trace;
+  uint8_t xmm[4][16];
+  uint64_t fn, trace, arg5;
 };
 
 // ms_abi call with the recorded argument registers; with a->trace, EFLAGS.TF is set across the call.
@@ -129,7 +134,10 @@ __attribute__((noinline)) void invoke(Args* a) {
   asm volatile(
       "push %%rbx\n"
       "mov %0, %%rbx\n"
-      "movdqu 0x20(%%rbx), %%xmm1\n"
+      "movdqu 0x20(%%rbx), %%xmm0\n"
+      "movdqu 0x30(%%rbx), %%xmm1\n"
+      "movdqu 0x40(%%rbx), %%xmm2\n"
+      "movdqu 0x50(%%rbx), %%xmm3\n"
       "mov 0x00(%%rbx), %%rcx\n"
       "mov 0x08(%%rbx), %%rdx\n"
       "mov 0x10(%%rbx), %%r8\n"
@@ -137,13 +145,15 @@ __attribute__((noinline)) void invoke(Args* a) {
       "mov %%rsp, %%r12\n"
       "and $-16, %%rsp\n"
       "sub $0x40, %%rsp\n"
-      "cmpq $0, 0x38(%%rbx)\n"
+      "mov 0x70(%%rbx), %%rax\n"
+      "mov %%rax, 0x20(%%rsp)\n"
+      "cmpq $0, 0x68(%%rbx)\n"
       "je 1f\n"
       "pushfq\n"
       "orq $0x100, (%%rsp)\n"
       "popfq\n"
       "1:\n"
-      "call *0x30(%%rbx)\n"
+      "call *0x60(%%rbx)\n"
       "pushfq\n"
       "andq $-0x101, (%%rsp)\n"
       "popfq\n"
@@ -259,10 +269,28 @@ int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IOLBF, 0);
   size_t max_calls = SIZE_MAX;
   const char* missing_out = nullptr;
+  std::string hook = "veh_physics";
+  std::set<std::pair<std::string, uint32_t>> concurrent_words;
+  uint64_t rva = 0xdb8a00;
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
   for (int i = 3; i + 1 < argc; i += 2) {
-    if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
+    if (!std::strcmp(argv[i], "--hook")) hook = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--concurrent")) {
+      std::string list = argv[i + 1];
+      for (size_t at = 0; at < list.size();) {
+        size_t comma = list.find(',', at), colon = list.find(":+", at);
+        if (comma == std::string::npos) comma = list.size();
+        if (colon == std::string::npos || colon > comma) {
+          std::fprintf(stderr, "bad --concurrent entry %s\n", list.substr(at, comma - at).c_str());
+          return 2;
+        }
+        concurrent_words.insert({list.substr(at, colon - at),
+                                 (uint32_t)std::strtoul(list.substr(colon + 2, comma - colon - 2).c_str(), nullptr, 16)});
+        at = comma + 1;
+      }
+    } else if (!std::strcmp(argv[i], "--rva")) rva = std::strtoull(argv[i + 1], nullptr, 16);
+    else if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
@@ -316,16 +344,17 @@ int main(int argc, char** argv) {
   std::set<uint64_t> executed;
   std::set<std::pair<uint64_t, uint64_t>> icalls;
 
-  ts::Checker vs_rec{"veh_physics original vs recording"};
+  ts::Checker vs_rec{(hook + " original vs recording").c_str()};
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
   std::map<uint64_t, uint64_t> missing_pages;
   std::set<uint64_t> missing_data;
   uint64_t calls_missing = 0, jobs = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
-  auto calls = rec.calls("veh_physics");
+  auto calls = rec.calls(hook);
   size_t n = 0;
   for (auto& c : calls) {
-    if (n++ == max_calls) break;
+    if (n == max_calls) break;
+    n++;
     for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
     auto heap = place_pre(c);
     std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
@@ -350,8 +379,10 @@ int main(int argc, char** argv) {
     g_steps.clear();
     g_icalls_call.clear();
     g_prev = 0;
-    Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(kProcessPhysics), trace_out != nullptr};
-    std::memcpy(a.xmm1, r.xmm[1], 16);
+    Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), trace_out != nullptr, 0};
+    for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
+    for (auto* d : memory_dumps(*c.pre))
+      if (label_of(c, d->id) == "arg5") std::memcpy(&a.arg5, d->data.data(), 8);
     if (!faulted) invoke(&a);
     g_in_call = false;
     g_runs = nullptr;
@@ -392,8 +423,13 @@ int main(int argc, char** argv) {
       rebase(in.data(), in.size(), post->addr);
       for (size_t o = 0; pre && o + 4 <= want.size(); o += 4) {
         bool call_wrote = std::memcmp(&got[o], &in[o], 4) != 0, rec_changed = std::memcmp(&want[o], &in[o], 4) != 0;
-        if (std::memcmp(&want[o], &got[o], 4) == 0 || call_wrote == rec_changed) continue;
-        concurrent[label][(uint32_t)o]++;
+        if (std::memcmp(&want[o], &got[o], 4) == 0 || call_wrote == rec_changed ||
+            !concurrent_words.count({label, (uint32_t)o}))
+          continue;
+        if (concurrent[label][(uint32_t)o]++ < 2)
+          std::printf("    frame %lu %s +%#zx only one side wrote: recorded input %08x, recorded output %08x, replay %08x\n",
+                      (unsigned long)c.frame, label.c_str(), o, *(uint32_t*)&in[o], *(uint32_t*)&want[o],
+                      *(uint32_t*)&got[o]);
         std::memcpy(&want[o], &got[o], 4);
       }
       if (!pre) std::printf("    frame %lu %s: no pre dump\n", (unsigned long)c.frame, label.c_str());
@@ -410,7 +446,7 @@ int main(int argc, char** argv) {
   }
   std::printf("%zu calls, %lu integrator jobs submitted, %lu calls touched %zu unrecorded heap pages, %zu .data pages "
               "not covered, %zu snapshot pages\n",
-              std::min(n, calls.size()), (unsigned long)jobs, (unsigned long)calls_missing, missing_pages.size(),
+              n, (unsigned long)jobs, (unsigned long)calls_missing, missing_pages.size(),
               missing_data.size(), snap.size());
   if (missing_out) {
     FILE* f = std::fopen(missing_out, "w");
