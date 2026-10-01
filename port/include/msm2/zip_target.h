@@ -176,4 +176,29 @@ void ContextFlagsPreAim(TargetingCtx& t, TargetingFlags& fl, const ContextInputs
 // After the aim: +0x23e, +0x23f, +0x240 (+0x23f and tracker state 2 or 4), +0x241, +0x244.
 void ContextFlagsPostAim(TargetingCtx& t, const ContextInputs& in);
 
+// Inputs of the numeric head and the tail of the context snapshot 0x11414b0.
+struct ContextNumericInputs {
+  Mat4 hero;              // [[targeting+0x10]] hero world matrix (null there: the default transform .data 0xa019980)
+  Mat4 cam;               // camera vf+0x88 ([cache+0x108]) world matrix (no camera there: the hero matrix)
+  float fov_rad;          // 0x29851a0(0x9efee10, 0): camera FOV in radians, at most 2.44346
+  float dt;               // second argument
+  uint32_t cfg_9d8, cfg_9dc;  // 0x107df10([cache+0x80]) +0x9d8, +0x9dc
+  bool lock;              // HeroAbilityLock [cache+0x60] present
+  bool locked_1c, locked_20, locked_21;  // its IsLocked 0x33cf2b0(0x1c / 0x20 / 0x21)
+  bool c1c0;              // [cache+0x1c0] present (0x10c9730 on it returns 1)
+  float floor;            // 0x145ec70: max of actor y + component +0x4c over active components of class 0xb2622b0
+                          // with +0x5d set; -1e30 when none
+  uint32_t floor_id;      // id of that actor, 0 when none
+};
+// 0x11414b0 up to its velocity section: hero +0x54, camera +0x94, flat camera forward +0x138, FOV +0x144 (degrees),
+// transposed camera basis +0xd4, camera copy +0xf8 whose position row +0x128 becomes the targeting origin: the
+// camera position (with +0x236 of the previous frame and camera forward y > 0.7 first moved onto the plane through
+// the hero along the camera side row) taken to the point of the 100 m camera ray nearest the hero, from the
+// nearest in XZ to the nearest in 3D by Sat(NegElevation(forward) * 1.63702 - 1.28571).
+void ContextHead(TargetingCtx& t, const ContextNumericInputs& in);
+// 0x11414b0 after its flag section: +0x22c, +0x230, the gather locks +0x250 (lock 0x1c and +0x254 < 0.0001),
+// +0x251 (lock 0x20, cleared with [cache+0x1c0]), +0x252 (lock 0x21), +0x200/+0x204, and the timer +0x260 (counts
+// down by dt; at dt or below it becomes -1 and clears +0x25c).
+void ContextTail(TargetingCtx& t, const ContextNumericInputs& in);
+
 }  // namespace msm2::zip
