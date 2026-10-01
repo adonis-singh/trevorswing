@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
   ts::Checker ck{"ledge_update"};
   uint64_t updates = 0, spheres = 0, camera = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    const auto rec = ts::Recording::load(dir);
+    const auto rec = ts::Recording::load(dir, {"lp_update", "lp_sphere", "lp_cam"});
     const auto upd = rec.calls("lp_update"), sph = rec.calls("lp_sphere"), cam = rec.calls("lp_cam");
     size_t si = 0, ci = 0;
     for (auto& u : upd) {

@@ -49,7 +49,8 @@ int main(int argc, char** argv) {
 
   st::SessionChecks all{"perks"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"zip_launchvel", "HeroStateFall_OnEnter", "HeroStateFall_OnExit", "trk_bonus",
+                                         "fn_1596290", "perk_mod", "pl_speedperk", "ww_perkdata", "ww_perkdata2"});
     ts::Checker chk{"perks " + st::session_name(dir)};
     uint64_t nTab = 0, nData = 0;
     for (auto& [id, h] : rec.hooks) {

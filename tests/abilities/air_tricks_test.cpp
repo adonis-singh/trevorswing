@@ -331,7 +331,13 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   st::SessionChecks all{"abilities_air_tricks"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(
+        dir, {"at_input", "at_tm",      "at_grav",  "at_req",    "at_penter",  "at_dir",    "at_trickon", "at_stickmag",
+              "at_stick", "at_cam",     "at_jstate", "at_chain", "at_ctrick",  "at_override", "at_animok", "at_comp",
+              "at_anim",  "at_ent",     "at_range", "at_done",   "at_phase",   "at_reward", "at_animvar", "at_denter",
+              "at_denterj", "at_lead",  "at_dexit", "at_dexitj", "at_xcfg",    "at_xlead",  "at_xset",    "at_check",
+              "at_vf35",  "at_gate",    "at_jcheck", "at_webzip", "at_tm130",  "at_tm128",  "at_tm3c8",   "at_tm400",
+              "at_pvf28", "at_gnd",     "at_vf29",  "at_vf29p",  "at_vf29n",   "at_fall",   "at_vf29e"});
     if (!rec.hook_by_name("at_tm")) {
       std::printf("%s: no air trick hooks in spec, skipped\n", dir.c_str());
       continue;

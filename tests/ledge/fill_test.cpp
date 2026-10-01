@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
   ts::Checker ck{"ledge_fill"};
   uint64_t bounds = 0, bounds_rejects = 0, null_xform = 0, accepted = 0, rejected = 0, with_bytes = 0, skipped = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    const auto rec = ts::Recording::load(dir);
+    const auto rec = ts::Recording::load(dir, {"lp_bnd", "lp_acc", "lp_dec", "lp_entry"});
 
     for (auto& c : rec.calls("lp_bnd")) {
       const ts::Regs& r = c.pre_regs();

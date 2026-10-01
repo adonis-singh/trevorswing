@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
                              {"spl.x", "spl.y", "spl.z", "spl.t", "spl.dist"},
                              {"ver.x", "ver.y", "ver.z", "ver.t", "ver.dist"}};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    const auto rec = ts::Recording::load(dir);
+    const auto rec = ts::Recording::load(dir, {"lp_cpl", "lp_cps", "lp_cpv", "lp_tan"});
     const char* hooks[4] = {"lp_cpl", "lp_cps", "lp_cpv", "lp_tan"};
     for (int kind = 0; kind < 4; ++kind) {
       for (auto& c : rec.calls(hooks[kind])) {

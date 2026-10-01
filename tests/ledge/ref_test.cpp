@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
   ts::Checker ck{"ledge_ref"};
   uint64_t refs = 0, changed = 0, flipped = 0, offset = 0, skipped = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    const auto rec = ts::Recording::load(dir);
+    const auto rec = ts::Recording::load(dir, {"lp_ref", "lp_refoff"});
     const auto refc = rec.calls("lp_ref"), offc = rec.calls("lp_refoff");
     std::map<uint32_t, std::vector<const ts::Call*>> by_tid;
     for (auto& o : offc) by_tid[o.pre->tid].push_back(&o);

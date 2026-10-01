@@ -100,7 +100,8 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   st::SessionChecks all{"predict_landing"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    auto rec = ts::Recording::load(dir);
+    auto rec = ts::Recording::load(dir, {"fn_1455380", "sel_result", "sel_hitpos", "lp_hitflags", "pld_frac",
+                                         "lp_hitnormal", "sel_hit", "lp_raynow", "lp_allowed", "pi_sweep", "pi_ray"});
     if (!rec.hook_by_name("lp_allowed")) {
       std::printf("%s: no landing predictor hooks in spec, skipped\n", dir.c_str());
       continue;

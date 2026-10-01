@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
   ts::Checker ck{"ledge_build"};
   uint64_t calls = 0, empty = 0, straight = 0, spline = 0, skipped = 0, with_up = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    const auto rec = ts::Recording::load(dir);
+    const auto rec = ts::Recording::load(dir, {"lp_curve"});
     for (auto& c : rec.calls("lp_curve")) {
       ++calls;
       auto src = c.pre_dump("src");
