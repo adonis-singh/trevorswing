@@ -187,6 +187,12 @@ hook veh_contact ea58a0
   pre b r8 0x400
   pre c r9 0x60
   pre veh [rcx+0x128] 0x2000
+# the contact's bound pages and the material manager pages (stale in the veh-drive-6 snapshot), per call
+  pre bnd0 [[rdx+0x38]+0x40] 0x1000
+  pre bnd1 [[rdx+0x38]+0xa0] 0x1000
+  pre mat0 [img+0x4ef0ab8]-0xda0 0x1000
+  pre mat1 [img+0x4ef0ab8]+0x260 0x1000
+  pre wseg [[rcx+0x120]+0x158]-0xe50 0x1000
   post wheel @rcx 0x300
   post a @rdx 0x40
   post b @r8 0x400

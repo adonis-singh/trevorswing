@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pointer paths from the vehicle (rcx) or a .data slot (img+rva) to the heap pages a hook's calls read from the
+"""Pointer paths from an argument register (rcx, rdx, r8, r9 at entry) or a .data slot (img+rva) to the heap pages a hook's calls read from the
 snapshot (tse_vehphys_replay --touched, source snapshot), so they can become per-call dumps that hold in any session.
 
   python3 engine/tools/vehicle/page_paths.py <recording name> <touched file> [hook (veh_physics)] [calls (130,200,300)]
@@ -53,15 +53,16 @@ targets = {int(l.split()[0], 16) for l in touched.read_text().splitlines() if l.
 
 def memory(p):
     mem = {k: bytearray(v) for k, v in snap.items()}
-    rcx = None
+    regs = None
     (nd,) = struct.unpack_from("<H", b, p + 36)
     q = p + 38
     for _ in range(nd):
         _, ok, _, ln2, addr = struct.unpack_from("<HBBIQ", b, q)
         q += 16
         data = b[q:q + ln2]
-        if ok and ln2 == 400 and rcx is None:
-            rcx = struct.unpack_from("<Q", data, 256 + 8)[0]
+        if ok and ln2 == 400 and regs is None:
+            gpr = struct.unpack_from("<16Q", data, 256)
+            regs = {"rcx": gpr[1], "rdx": gpr[2], "r8": gpr[8], "r9": gpr[9]}
         if ok:
             a = addr
             while a < addr + ln2:
@@ -70,7 +71,7 @@ def memory(p):
                 mem.setdefault(pg, bytearray(0x1000))[a - pg:a - pg + n] = data[a - addr:a - addr + n]
                 a += n
         q += ln2
-    return {k: np.frombuffer(bytes(v), "<u8") for k, v in mem.items()}, rcx
+    return {k: np.frombuffer(bytes(v), "<u8") for k, v in mem.items()}, regs
 
 
 def read(mem, a):
@@ -78,8 +79,8 @@ def read(mem, a):
     return None if pg is None or a & 7 else int(pg[(a & 0xfff) >> 3])
 
 
-def search(mem, rcx):
-    roots = [(rcx, "rcx")]
+def search(mem, regs):
+    roots = [(v, r) for r, v in regs.items()]
     for pg, words in mem.items():
         if base <= pg < base + 0x6000000:
             for i in np.nonzero(words)[0]:
@@ -103,7 +104,7 @@ def search(mem, rcx):
     return found
 
 
-def evaluate(mem, rcx, e):
+def evaluate(mem, regs, e):
     stack = []
     i = 0
     val = None
@@ -120,8 +121,8 @@ def evaluate(mem, rcx, e):
             val = val if prev is None else prev + val
         elif t == "+":
             continue
-        elif t == "rcx":
-            val = rcx
+        elif t in regs:
+            val = regs[t]
         elif t.startswith("img"):
             val = base
         else:
