@@ -383,6 +383,23 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   whose valid bytes sit at different distances). mover_oracle adds it as a fifth step: 1M cases, 250k publishes
   (16,955 with the snap delta), 0 mismatches at seeds 1 and 0x9876543210; 7/8 mutations caught (the survivor swaps
   the first two terms of a sum, which is exact).
+- 10-02 01:40. Aim vf13 0x35296e0 and move end vf23 0x350f490 ported; vf13 is the only writer of the probe base
+  proc +0x50 (fieldrefs over 0x3509000..0x3540000), and every grounded landing.spec frame has its ground point under
+  its own target, so the probes are issued when the move is queued and read in the same frame. mover_oracle with
+  both: 1M cases, 0 mismatches at seeds 1 and 0x9876543210; mutations aim 6/6, move end 3/3.
+- HostMover (gta/plugin/src/msm2host/mover.{h,cpp}): MoverWorld over World::ray/sweep, hits flagged 0x6bf (map) /
+  0x43f (vehicle) as in wallprobe.h, GroundMask 0x3f (shared by every recorded ground flag; the filter 8 table
+  entry [0x14be27510] + 8 * 0x20 + 6 is runtime data), ActorFlag true (0x35357e0 finds the hero's mover, so the
+  direct slot-0 issue, never 0x352b550). Frame: target = actor position, +0x150 = 1, GroundAim, GroundCollect,
+  targetDelta, GroundState, EndMove, Publish, +0x77c &= ~3, +0x745 = 0, position = actor, snapshot. Paths the
+  hero's flags never take abort. mingw -fsyntax-only clean.
+- mover_host (tests/host): from each landing.spec mover dump k-1 to the next frame k, world answers from frame k's
+  ground record (sweep at the hit, rays 1 m lower so collect neither merges nor replaces normals: their real hits
+  are not recorded). Inputs from frame k: target, move, move time, up, probe offset, ground offset (air_tricks
+  changes +0x128 every frame; zip_wall changes up and offset leaving the wall). Whole test set: 20,780 pairs,
+  644,180 checks, 0 mismatches. Mutations of the frame order 4/7 (EndMove, +0x150 and the move copy change nothing
+  on these values). Recorded tuning (falls_landings): hitOffset 0 in all 897 grounded frames, stepA 0.51, stepB
+  -0.51, maxSlope 0.7854, speeds 5/10, rates 0.25/3/13, radius 0.18, length 50, filter 8, flags 0x2060010.
 
 ## Notes
 

@@ -1,8 +1,10 @@
 # Hero mover: MoverStandard and its ground processors
 
-Owner: perch-issue. Ground probe, movement mode, ground state and publish ported (port/mover). On the host, `ported.cpp` moverFrame() (ground height +0x1b8, contact time +0x6dc,
-height above ground +0x440/+0x448, +0x6e0 from one ray) and HostWallCrawl's crawlMove (displacement, RotToward to
-the surface normal, feet on a ray hit) stand in for it.
+Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, move end and publish ported
+(port/mover); the move vf24 0x350f4c0 and the proxy 0x3515440 are not. Host: gta/plugin/src/msm2host/mover.{h,cpp}
+HostMover runs the frame below over World::ray/sweep with the host's motion in place of vf24; tests/host/mover_host.cpp
+checks it on the recorded landing dumps. Until ported.cpp uses it, `ported.cpp` moverFrame() (one ray) and
+HostWallCrawl's crawlMove (displacement, RotToward to the surface normal, feet on a ray hit) stand in.
 
 ## Classes
 
@@ -27,6 +29,11 @@ Job 0x3509870, per mover with +0x25 bit 0 (dt' = dt * time scale +0x18):
 2. When +0x2b8: vf11 0x350e940, apply the move (below).
 3. +0x464 = +0x158 (0x164 bytes, +0x158..+0x2bc: the state of the previous frame).
 4. The +0x48 processor's vf10 (+0x50)(dt'). For MoveProcessorGroundStandard that is 0x3529830 (issue probes).
+
+The probes the collect in step 1 reads are issued when the move is queued, from its target: the ground processor's
+vf13 0x35296e0 (below) is the only writer of the probe base proc +0x50 in 0x3509000..0x3540000, and in every grounded
+landing.spec frame of the test set the recorded ground point lies under that frame's own target (falls_landings:
+868 of 868), not under the previous position.
 
 vf12 0x350ebe0 -> 0x3514f20: surface material / audio messages (+0x1b0 ground entity, +0x15c contact entity,
 +0x6dc > 0.001), the 0xedc4b61e message when +0x1a8 and the material changes, the material id +0x63c/+0x638. No
@@ -72,6 +79,14 @@ request filters, m +0x104 up axis, m +0x154 flags (0x8000 no ray, 0x10000 long p
 - +0x123 = +0x124 = 0.
 
 Ported: port/mover/ground.cpp GroundIssue; tests/mover/mover_oracle.cpp runs the exe function against it.
+
+### Aim: vf13 0x35296e0
+
+With the mover's move queued (m +0x150): +0xc0 = +0xc8 = 0, base proc +0x50 = target m +0x2ac - m +0x128 - s up with
+s = (up . m +0x134) / (up . up), 0 when |up . up| <= 1e-15; then vf10 (+0x50)(proc, 1). The parent class has the same
+code at 0x3527b30 with its own offsets.
+
+Ported: port/mover/ground.cpp GroundAim; tests/mover/mover_oracle.cpp.
 
 ### Collect: vf11 0x352a330
 
@@ -135,6 +150,12 @@ dt = 0x29ba820(). mode = vf18 (+0x90) 0x350ec00: 0 standing, 1 unstandable conta
   +0x6ac, +0x6ac = +0x6a0.
 
 Ported: port/mover/standard.cpp GroundState; tests/mover/mover_oracle.cpp.
+
+## Move end: vf23 0x350f490
+
++0x718 = 0 unless 0 > +0x6dc (comiss + jbe: NaN clears too) and +0x77c & 0x30 == 0.
+
+Ported: port/mover/standard.cpp EndMove; tests/mover/mover_oracle.cpp.
 
 ## Publish: 0x3513d10 (end of apply move)
 
