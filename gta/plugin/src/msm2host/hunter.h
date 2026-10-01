@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "msm2/attach.h"
+#include "dropoff.h"
 #include "msm2/attach_point.h"
 #include "traversal.h"
 
@@ -29,6 +30,7 @@ struct HunterFrame {
     float setting5b;             // game setting 0x5b (stored, not read by the hunter)
     const msm2::attach::SwingPointParameters* params;  // HeroTraversalTracker+0x418
     float lenTweak, angTweak;    // tracker +0x37c, +0x380
+    const HostDropoff* dropoff;  // the hero's DropoffHunter after this frame's collect: floor probes 0xf0bb50
 };
 
 // Line tests over World::ray, evaluated at issue time. Handles follow MSM2's layout (generation << 16 | slot,

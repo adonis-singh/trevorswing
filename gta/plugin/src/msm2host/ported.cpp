@@ -9,6 +9,7 @@
 
 #include "air.h"
 #include "coords.h"
+#include "dropoff.h"
 #include "hunter.h"
 #include "msm2/attach_collider.h"
 #include "msm2/state.h"
@@ -200,6 +201,7 @@ public:
         fallSpeed_ = {};
         msm2::tracker::FallSpeedUpdate(fallSpeed_, airTun_->fallSpeed, 0.0f, 0.0f);
         hunter_.reset();
+        dropoff_.reset(xf_);
         air_.reset();
         RayHit h;
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
@@ -233,12 +235,17 @@ public:
         setActorPos(pos_);
         moverFrame();
         msm2::tracker::FallSpeedUpdate(fallSpeed_, airTun_->fallSpeed, moverVel(false).y, moverDt_);
+        dropoff_.collect(xf_);
         hunterFrame(dt);
 
         if (move_ == Move::Swing) swingFrame(dt);
         else airFrame(dt);
         vel_ = disp_ * (1.0f / dt);
         moverDt_ = dt;
+        // MSM2 issues the floor probes on a job after the hero update, from the matrix the next collect reads.
+        Mat4 moved = xf_;
+        moved.r[3] = {pos_.x + disp_.x, pos_.y + disp_.y, pos_.z + disp_.z, 1};
+        dropoff_.issue({moved, false, move_ == Move::Swing, vel_}, *world_);
 
         Output o{};
         o.grounded = grounded_;
@@ -356,6 +363,7 @@ private:
         f.params = reinterpret_cast<const msm2::attach::SwingPointParameters*>(tun_->trk + 0x418);
         f.lenTweak = trk().momentum.LineLengthTweak;
         f.angTweak = trk().momentum.LineAngleTweak;
+        f.dropoff = &dropoff_;
         hunter_.frame(dt, f, *world_);
     }
 
@@ -509,12 +517,7 @@ private:
 
     // ---- SwingWorld / SwingMotionWorld (UpdateMotion's engine services)
 
-    bool FloorPoint(const Vec3& a, Vec3* hit) override {
-        RayHit h;
-        if (!world_->ray(a, a - kUp * 300.0f, h)) return false;
-        *hit = h.pos;
-        return true;
-    }
+    bool FloorPoint(const Vec3& a, Vec3* hit) override { return dropoff_.nearest(a, hit); }
     // 0x145eda0 returned -1e30 (none) on every swing Physics call of the test set.
     float GroundHeight(const Vec3&) override { return -1e30f; }
     Vec3 PlatformVelocity(const Vec3&, const Vec3&) override { throw std::runtime_error("no moving platforms"); }
@@ -847,6 +850,7 @@ private:
     SyncCollisions cq_;
     JumpEnv jumpEnv_;
     HostHunter hunter_;
+    HostDropoff dropoff_;
     msm2::attach::AttachPoint point_{};
     AirDriver air_;
     Move move_ = Move::Fall;

@@ -26,7 +26,7 @@ namespace {
 
 // UpdateInputState's engine queries answered from HunterFrame. Differences from MSM2 (attach-points.md
 // section 2): no stick assist, idle stick and stick override (no-ops on every test-set frame), flag_c6 false
-// (0 on every test-set frame), no tracker floor points (0xf0bb50 finds none), ground height by a 200 m ray.
+// (0 on every test-set frame), ground height by a 200 m ray. Floor probes 0xf0bb50 come from HostDropoff.
 class FrameInput final : public attach::InputHost {
 public:
     FrameInput(const HunterFrame& f, World& w) : f_(f), world_(w) {}
@@ -61,7 +61,9 @@ public:
         *floorBY = f_.floorBY;
         return true;
     }
-    msm2::Vec3 floor_probe(float) override { return {0.0f, 0.0f, 0.0f}; }
+    msm2::Vec3 floor_probe(float maxDist) override {
+        return f_.dropoff->highest({f_.hero.r[3].x, f_.hero.r[3].y, f_.hero.r[3].z}, maxDist, 0.0f);
+    }
     float ground_height(const msm2::Vec3& p) override {
         RayHit h;
         return world_.ray(p, {p.x, p.y - 200.0f, p.z}, h) ? h.pos.y : -1e30f;

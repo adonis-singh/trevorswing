@@ -3,7 +3,8 @@
 // each session against the port called directly with a reference InputHost and line service written from the
 // contract in docs/re/attach-points.md section 2. Compares the whole hunter, every ray the World sees and the
 // attach point read. Host values come from the recorded input state; volumes are the recorded query results;
-// ray hits are a function of the segment.
+// ray hits are a function of the segment. Floor probes come from a HostDropoff run over its own world each frame
+// (collect before the hunter, issue after), read by the reference through msm2::dropoff::highest_point.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -46,7 +47,7 @@ struct RecWorld final : msm2host::World {
   float sphere[4] = {};
   void gather(Vec3, float, std::vector<msm2host::Volume>&) override { std::abort(); }
   Mat4 entityTransform(int) override { std::abort(); }
-  bool sweep(Vec3, Vec3, float, RayHit&) override { std::abort(); }
+  bool sweep(Vec3 a, Vec3 b, float, RayHit& hit) override { return ray(a, b, hit); }
   bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
     rays.push_back({a.x, a.y, a.z, b.x, b.y, b.z});
     const uint32_t h = seg_hash(a, b);
@@ -89,7 +90,10 @@ struct RefInput final : InputHost {
     *v = f->moverVel, *fa = f->floorA, *fay = f->floorAY, *fb = f->floorB, *fby = f->floorBY;
     return true;
   }
-  Vec3 floor_probe(float) override { return {0.0f, 0.0f, 0.0f}; }
+  Vec3 floor_probe(float maxDist) override {
+    return msm2::dropoff::highest_point(f->dropoff->state(), {f->hero.r[3].x, f->hero.r[3].y, f->hero.r[3].z},
+                                        maxDist, 0.0f);
+  }
   float ground_height(const Vec3& p) override {
     RayHit h;
     return world->ray(p, {p.x, p.y - 200.0f, p.z}, h) ? h.pos.y : -1e30f;
@@ -162,14 +166,16 @@ void compare_worlds(ts::Checker& k, const RecWorld& a, const RecWorld& b, uint64
 }
 
 struct Stats {
-  uint64_t frames = 0, rays = 0, queued = 0, selections = 0, points = 0, resets = 0, commits = 0, disabled = 0;
+  uint64_t frames = 0, rays = 0, queued = 0, selections = 0, points = 0, resets = 0, commits = 0, disabled = 0,
+           floorPoints = 0;
 };
 
 void test_session(const ts::Recording& rec, ts::Checker& k, Stats& st) {
   msm2host::HostHunter host;
   auto ref = std::make_unique<Hunter>(), post = std::make_unique<Hunter>();
   init_hunter(*ref);
-  RecWorld wa, wb;
+  RecWorld wa, wb, wd;
+  msm2host::HostDropoff dropoff;
   RefInput in;
   in.world = &wb;
   RefDb db;
@@ -179,7 +185,7 @@ void test_session(const ts::Recording& rec, ts::Checker& k, Stats& st) {
   SwingPointParameters cfg{};
   std::vector<SwingVolume> vols;
   std::vector<const tsvol::Record*> found;
-  wa.found = wb.found = &found;
+  wa.found = wb.found = wd.found = &found;
 
   auto inputs = rec.calls("sph_input");
   auto gathers = rec.calls("sph_gather");
@@ -228,12 +234,19 @@ void test_session(const ts::Recording& rec, ts::Checker& k, Stats& st) {
     f.params = &cfg;
     f.lenTweak = p.lenTweak;
     f.angTweak = p.angTweak;
+    f.dropoff = &dropoff;
     in.f = &f;
 
+    if (n == 0 || n % 1000 == 999) dropoff.reset(f.hero);
     if (n % 1000 == 999) {
       host.reset();
       init_hunter(*ref);
       st.resets++;
+    }
+    dropoff.collect(f.hero);
+    for (float d : {16.0f, 8.0f}) {
+      const Vec3 fp = in.floor_probe(d);
+      st.floorPoints += fp.x != 0.0f || fp.y != 0.0f || fp.z != 0.0f;
     }
     wa.rays.clear(), wb.rays.clear();
     wa.queries = wb.queries = 0;
@@ -246,6 +259,7 @@ void test_session(const ts::Recording& rec, ts::Checker& k, Stats& st) {
     st.queued += ref->queueCount;
     st.disabled += ref->disabled;
     st.selections += ref->selected.clear;
+    dropoff.issue({f.hero, false, n % 7 == 3, f.moverVel}, wd);
 
     if (n % 10 == 4) {
       const Vec3 H = {p.hero[3][0] + 0.25f, p.hero[3][1], p.hero[3][2] - 0.5f};
@@ -316,10 +330,10 @@ int main(int argc, char** argv) {
     Stats st;
     test_session(rec, k, st);
     std::printf("%s host hunter: %llu frames, %llu rays, %llu queued, %llu frames with a selection, %llu attach "
-                "points, %llu commits, %llu resets, %llu disabled\n",
+                "points, %llu commits, %llu resets, %llu disabled, %llu floor probes found a point\n",
                 s.c_str(), (unsigned long long)st.frames, (unsigned long long)st.rays, (unsigned long long)st.queued,
                 (unsigned long long)st.selections, (unsigned long long)st.points, (unsigned long long)st.commits,
-                (unsigned long long)st.resets, (unsigned long long)st.disabled);
+                (unsigned long long)st.resets, (unsigned long long)st.disabled, (unsigned long long)st.floorPoints);
     rc |= k.report();
   }
   return rc;
