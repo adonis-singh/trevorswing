@@ -10,7 +10,11 @@ Output: data/gta/oracle_shots/<camera>/<HHMM>_<WEATHER>.png (1920x1080, gamescop
 data/gta/oracle_shots/oracle_shots.json with, per camera, the cameras.txt parameters, the rotation set and the
 rendered camera read back from the game (GET_FINAL_RENDERED_CAM_*), and per shot the clock and weather read back.
 
-Usage: oracle_shots.py [--cameras NAME,...] [--times 0800,1300,...] [--weathers EXTRASUNNY,...]
+Order: weather, then camera, then time, so no dry-weather shot follows rain (GTA keeps the ground wet after rain
+while the clock is paused; the 2026-09-30 capture, camera-outer, had wet EXTRASUNNY shots from the second camera on).
+Each weather is held --soak seconds before its first shot. GET_RAIN_LEVEL is read back per shot.
+
+Usage: oracle_shots.py [--cameras NAME,...] [--times 0800,1300,...] [--weathers EXTRASUNNY,...] [--out DIR] [--soak S]
 """
 import argparse
 import json
@@ -30,6 +34,7 @@ CAMERAS = ROOT / "engine" / "tools" / "cameras.txt"
 TIMES = ["0800", "1300", "1930", "2300"]
 WEATHERS = ["EXTRASUNNY", "OVERCAST", "RAIN"]
 SETTLE_FRAMES = 90
+SOAK_SECONDS = 30.0
 send, parse = gtactl.send, gtactl.parse
 
 
@@ -62,55 +67,66 @@ def main() -> None:
     ap.add_argument("--cameras", default="")
     ap.add_argument("--times", default=",".join(TIMES))
     ap.add_argument("--weathers", default=",".join(WEATHERS))
+    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--soak", type=float, default=SOAK_SECONDS, help="seconds in each weather before its first shot")
     args = ap.parse_args()
+    out = Path(args.out)
     cams = read_cameras()
     if args.cameras:
         keep = set(args.cameras.split(","))
         cams = [c for c in cams if c["name"] in keep]
     times, weathers = args.times.split(","), args.weathers.split(",")
 
-    OUT.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     send("swing 0")
     send("hud 0")
     send("god 1")
     print("freeze", send("freeze 1"))
     record = {"session": os.environ.get("TS_SESSION_DIR", ""), "cameras_file": str(CAMERAS.relative_to(ROOT)),
-              "settle_frames": SETTLE_FRAMES, "rotation_convention": "GTA cam rot order 2 (pitch, roll, yaw) degrees; "
+              "settle_frames": SETTLE_FRAMES, "soak_seconds": args.soak, "order": "weather, camera, time",
+              "rotation_convention": "GTA cam rot order 2 (pitch, roll, yaw) degrees; "
               "forward = (-sin yaw cos pitch, cos yaw cos pitch, sin pitch); fov is vertical, degrees",
               "cameras": []}
-    for cam in cams:
-        rot = look_rotation(cam["eye"], cam["target"])
-        e, t = cam["eye"], cam["target"]
-        t0 = time.time()
-        r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
-        rc = parse(r)
-        print(f"{cam['name']}: {r} ({time.time() - t0:.1f}s)", flush=True)
-        entry = dict(cam, rotation_set=rot, rendered={"coord": [float(v) for v in rc["coord"].split(",")],
-                     "rot": [float(v) for v in rc["rot"].split(",")], "fov": float(rc["fov"]),
-                     "near": float(rc["near"]), "far": float(rc["far"])},
-                     load_scene={"loaded": rc["loaded"] == "1", "frames": int(rc["frames"])}, shots=[])
-        (OUT / cam["name"]).mkdir(exist_ok=True)
-        for w in weathers:
-            wr = send(f"weather {w}")
+    entries = {}
+    for w in weathers:
+        wr = send(f"weather {w}")
+        time.sleep(args.soak)
+        for cam in cams:
+            e, t = cam["eye"], cam["target"]
+            t0 = time.time()
+            r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
+            rc = parse(r)
+            print(f"{w} {cam['name']}: {r} ({time.time() - t0:.1f}s)", flush=True)
+            rendered = {"coord": [float(v) for v in rc["coord"].split(",")], "rot": [float(v) for v in rc["rot"].split(",")],
+                        "fov": float(rc["fov"]), "near": float(rc["near"]), "far": float(rc["far"])}
+            if cam["name"] not in entries:
+                entries[cam["name"]] = dict(cam, rotation_set=look_rotation(e, t), rendered=rendered,
+                                            load_scene={"loaded": rc["loaded"] == "1", "frames": int(rc["frames"])}, shots=[])
+                record["cameras"].append(entries[cam["name"]])
+            entry = entries[cam["name"]]
+            drift = max(abs(a - b) for k in ("coord", "rot") for a, b in zip(rendered[k], entry["rendered"][k]))
+            assert drift < 1e-3 and rendered["fov"] == entry["rendered"]["fov"], (rendered, entry["rendered"])
+            (out / cam["name"]).mkdir(exist_ok=True)
             for hhmm in times:
                 clock = parse(send(f"time {int(hhmm[:2])} {int(hhmm[2:])} 0 freeze"))["clock"]
                 frames(SETTLE_FRAMES)
-                path = OUT / cam["name"] / f"{hhmm}_{w}.png"
+                path = out / cam["name"] / f"{hhmm}_{w}.png"
                 subprocess.run([str(ROOT / "gta/harness/gta.sh"), "shot", str(path)], check=True)
                 size = Image.open(path).size
                 st = parse(send("state"))
+                rain = gtactl.send("native GET_RAIN_LEVEL f", 10).split()[-1]
                 entry["shots"].append({"file": str(path.relative_to(ROOT)), "time": hhmm, "weather": w,
                                        "weather_readback": parse(wr)["weather"], "clock_readback": clock,
-                                       "clock_after": st["clock"], "frame": int(st["frame"]), "size": list(size)})
+                                       "clock_after": st["clock"], "frame": int(st["frame"]), "rain_level": float(rain),
+                                       "size": list(size)})
                 assert size == (cam["width"], cam["height"]), size
-            print(f"  {w}: {len(times)} shots", flush=True)
-        record["cameras"].append(entry)
-        (OUT / "oracle_shots.json").write_text(json.dumps(record, indent=1))
+            (out / "oracle_shots.json").write_text(json.dumps(record, indent=1))
+        print(f"{w}: {len(cams) * len(times)} shots", flush=True)
     send("oracle_cam off")
     send("freeze 0")
     send("hud 1")
     n = sum(len(c["shots"]) for c in record["cameras"])
-    print(f"oracle shots: {n} images, {len(record['cameras'])} cameras -> {OUT / 'oracle_shots.json'}")
+    print(f"oracle shots: {n} images, {len(record['cameras'])} cameras -> {out / 'oracle_shots.json'}")
 
 
 if __name__ == "__main__":

@@ -93,7 +93,9 @@ sealed class WorldImport
             return (ph, pind);
         }
 
-        // Entities in region (+margin) and their LOD ancestor chains. MLO instances (interiors) are out of scope.
+        // Entities in region (+margin), every LOD / SLOD1-4 entity of the map (what GTA draws in the distance and
+        // what replaces a SLOD parent near the region), and their LOD ancestor chains. MLO instances (interiors) are
+        // out of scope.
         var include = new HashSet<(uint, int)>();
         var inRegion = new HashSet<(uint, int)>();
         foreach (var (yh, y) in files)
@@ -102,9 +104,13 @@ sealed class WorldImport
             for (int i = 0; i < y.AllEntities.Length; i++)
             {
                 var e = y.AllEntities[i];
-                if (!region.ContainsWithMargin(e.Position)) continue;
+                bool inside = region.ContainsWithMargin(e.Position);
+                var lod = e._CEntityDef.lodLevel;
+                bool lowLod = lod != rage__eLodType.LODTYPES_DEPTH_HD && lod != rage__eLodType.LODTYPES_DEPTH_ORPHANHD;
+                if (!inside && !lowLod) continue;
                 if (e.IsMlo) { rep.Count("world", "mlo_instances_skipped"); continue; }
-                inRegion.Add((yh, i));
+                if (inside) inRegion.Add((yh, i));
+                else rep.Count("world", "low_lod_outside_region");
                 (uint, int)? k = (yh, i);
                 while (k != null && include.Add(k.Value)) k = ParentOf(k.Value.Item1, k.Value.Item2);
             }
