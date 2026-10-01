@@ -488,6 +488,45 @@ normal +0x4c in the wall's frame. TransitionData_InitBase 0x3674cd0 leaves +0x1d
   0xf0be60c6, 0) or Fall(0) (TM +0xb0); batch 0x1346520: 0xf331d0(actor, &normal, &(0, 1, 0), null).
 - OnExit 0x1344460: base, a8 exit, mover flags and wall attach cleared, IK released, probe leap flag off.
 
+## HeroStateWallRunAnimToWallRun (processor ported, port/wallrun/animto.cpp, exe oracle)
+
+The jump from a wall run up onto the ledge or ladder top the jump hunt found; 9 entries in testset.1001-1957.
+Processor Hero::HeroStateWallRunAnimToWallRun (ClassInfo 0xb25d4a0, 0x340 bytes, vtable 0x546bd68, base
+HeroStateWallRunScaledAnimToPoint), driver HeroStateWallRunAnimToWallRunLocal (0x330 bytes, vtable 0x546bea8, not
+ported yet). Layout in msm2/wallrun_animto.h. Request 0x98 bytes (ctor 0x1412ae0 on 0x142b280 on 0x1413b30): wall
+ref +0x24, point and normal +0x2c / +0x38 in the wall frame, target ref +0x44, target point and facing +0x4c /
++0x58 in the target frame, l_vel +0x64, anim +0x70, speed +0x74, flags +0x78..+0x7a, ray normal and velocity
++0x7c / +0x88 in the wall frame, anim2 +0x94. Unwritten: +0x1d..+0x20, +0x23, +0x7b.
+
+- TransitionAnimToWallRun 0x112b2b0 (HTM vf198, from the wall run's CheckTransitions): 0xf50970(W) runs the
+  collect 0xf4fd90 and returns W+0x19bc, the jump hunt's +0x48 (the hunt is at W+0x1974). Needs hunt +0xa0. far =
+  maxDist > 2.66. s = clamp((speed - 14) 0.1), g = clamp((maxDist - 1) 2/3); reach = 2 when far, else (|v.y| 1.5 +
+  2g (1 - s)) + (2s + 3); fails if reach < range (+0x54) or NaN. Target = hit point + 0.5 normal (far: the last
+  ladder hit +0x80 / +0x8c / entity +0x7c, else the ledge +0x64 / +0x70 / +0x60), facing TurnAway(vel, n). Anim
+  0x8c9a5be7 far, else 0x8f3b38a1; speed clamp(speed, 10, 10 (s + 1)); rate_by_speed = camera = !far.
+- Frames vf20 0x14127b0: the wall frame (0x1413920), the target frame 0x142ad80 (EntityHandle_Resolve 0x34d2d20,
+  rows / scale, Mat4_Inverse), then 0x142bc30 (frame values to world, 0xf331d0 wall info) and the ray vectors to
+  world. 0x142b910 converts back; l_pos goes both ways without the wall frame's translation (MSM2 bug, harmless).
+- OnEnter 0x14125e0 / 0x142aa10: State::OnEnter, the wall frame, mover attach, the request's fields, l_pos from the
+  actor position, l_fwd = the actor's forward row, the graph var 0x4c4ff823 = (yaw(ray_vel, ray_n) + 90) / 180 (vf23
+  0x1412910), the rate 0x142b2f0, AnimGraph_Request, the clip setup 0x142b630, mover +0x154 bit 0, the event
+  callback 0x142b8a0 for two types; with fwd_from_rays fwd = TurnAway(ray_vel, ray_n); side_step = ray_vel.y < 0.9.
+- Rate 0x142b2f0: dist = |actor - target|; with the clip found and speed > 1e-4: clamp(end speed / dist, 0.33,
+  1.25), end = EntityConfig_Range 0xafea2dde (the clip length when negative); else the clip's own travel q =
+  travel / dist (1 below 0.001), clamp(0.6 (q - 1) + 1, 0.5, 1). 1 without the clip.
+- Clip setup 0x142b630: start / end = the actor events 0x2bb08463 / 0xafea2dde (end: the anim length when not >= 0,
+  then max(start, end)); bone_inv = inverse of the playing clip's bone 0xbc899af4 at start when start > 1e-4 (start
+  -1 without a clip); the IK component id.
+- Motion 0x142c910: done = time >= end. Before end: the move toward the target basis (or bone_inv * basis before
+  start) by the share of the root motion left until the key time that this frame covers (0x142bfe0), or split
+  along fwd and its side when side_step (0x142c2a0); facing from 0x28c8f30. After: mover anim flag off, the root
+  motion since end applied in the basis, rotated facing, held 0.4 off the probe wall (W +0x11b0 / +0x11e0, valid
+  +0x11fc). MoverStandard_Move.
+- Step 0x142c730 (batch 1 0x14129e0 with dt time_scale, then the rays 0x1412c50): world, motion, IK release on the
+  0x430d2232 event, IK grab on 0xc2b52c3b with the higher hand joint (0xa8a6e397 vs 0xbb15a07f) at the hit point,
+  local. Rays: three Coll_IssueRay "UpdateRopeProbe" from 1.66 up and 0.5 out to 5, 3 and 1.5 ray_vel ahead; the
+  first result's hit point replaces hit. Batch 2 0x1412a70: the frames.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`

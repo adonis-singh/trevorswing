@@ -224,3 +224,17 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   and driver CheckTransitions against recorded calls; hooks in data/scratch/swing-port/leap.spec (50 hooks,
   handed to msm2-harness). dev/wallrun-leap-5 (high_swings pad, 3 leaps): 354 transitions, 134 motions,
   9,118 checks, 0 mismatches. corners_turns and air_tricks re-recordings had no leap (runs differ).
+
+## 2026-10-02 — HeroStateWallRunAnimToWallRun
+
+- Transition and processor ported (port/wallrun/animto.cpp, msm2/wallrun_animto.h; RE in docs/re/wallrun.md).
+  wallrun_animto_oracle 200,000 cases, 7,400,000 checks, 0 mismatches. The rate compare is on the float bits
+  (the exe compares with an integer move after the clamp).
+- Mutations 49/63. One case in ten is a NaN storm (NaNs in every input and matrix element), which catches the
+  matrix-first product orders; the 14 survivors are equivalent: the speed, dt and rate NaNs only reach the output
+  through maxss clamps, the forward dot product's payload is overridden by the side one that leads every
+  displacement component, and the rest are exact-equality boundaries or a re-zeroed field.
+- BaseFrame moved from idle.cpp and toledge.cpp into wallrun.h; the idle, toledge and leap oracles pass after it.
+- Hooks for the next test set appended to harness/hook/specs/testset/wallrun.spec (58a3464a): a2w_tr with the
+  hunt and the request setters, a2w_enter / exit / step / rays / frames, and the engine calls (a2wx_*). The event
+  callback is not hooked: its hash comes from the event's own vf+8; grab and release show in a2w_step's this.
