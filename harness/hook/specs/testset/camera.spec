@@ -198,6 +198,29 @@ hook fc_blend f7e8c0
   post ctrl @rcx 0xed0
 hook fc_out f7be60
   pre  ctrl rcx 0xed0
+# FollowController late update 0xf7f6d0(ctrl, dt xmm1), from the mover offset step 0x33435d0 (HeroCameraManager
+# vf31): camera object vf 0x80 / vf 0x120 matrices, mode 3 / 5 module vf 0x10, Blend(0, 0), Output.
+hook fc_late f7f6d0
+  pre  regs
+  pre  ctrl rcx 0xed0
+  post ctrl @rcx 0xed0
+hook fc_late80 f7f6f8
+  pre  m rsp+0x80 0x40
+hook fc_late120 f7f70c
+  pre  m rsp+0x40 0x40
+# Perch late update 0xf7ab40 (mode 3 module vf 0x10): entity points of 0x3536b80 (a) / 0x3536740 (b); pl_comp
+# fires when 0xf7bbf0 finds an actor with component 0xba9e3a0; 0xf7b490 animation offsets (out rdx); pl_stand
+# fires when the actor of module+0x18 is live with [+0x68] == 0.
+hook pl_ab f7ac04
+  pre  a rbp+0x30 12
+  pre  b rbp+0x20 12
+hook pl_comp f7adcb
+  pre  regs
+hook pl_anim f7b490
+  pre  regs
+  post out @rdx 12
+hook pl_stand f7b1cc
+  pre  regs
 # FollowController steps of 0xf7ee30: 0xf7cd10 / 0xf7d710 (mode change, al = result) and 0xf7f790 (before the
 # blend, dt xmm1, r8b).
 hook fc_cd10 f7cd10
