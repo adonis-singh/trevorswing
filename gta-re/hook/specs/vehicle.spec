@@ -196,6 +196,35 @@ hook veh_physics db8a00
   max_calls_per_frame 4
   graph_sample 4
 
+# CAutomobile ProcessControl 0xdbbf90 (once per frame), for the vehicle fields that change between
+# physics steps (veh +0x8, +0xdc, +0x9d4, +0xa08, +0xaa4, +0xadc, +0x138c, +0x1d84 in the drive-13 step loop).
+hook veh_control dbbf90
+  when rcx == [[[img+0x434a958]+8]+0xd10]
+  pre regs
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  post tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  pre stk rsp-0x4000 0x4030
+  pre crt crt 0x40
+  post crt crt 0x40
+  graph reach rcx 0x2000 3 1500
+  pre veh rcx 0x2000
+  pre inst [rcx+0x30] 0x100
+  pre col [rcx+0x14c0] 0x400
+  pre w0 [[rcx+0xc30]] 0x300
+  pre w1 [[rcx+0xc30]+8] 0x300
+  pre w2 [[rcx+0xc30]+0x10] 0x300
+  pre w3 [[rcx+0xc30]+0x18] 0x300
+  pre drvped [rcx+0xca8] 0x2000
+  pre drv10a0 [[rcx+0xca8]+0x10a0] 0xc00
+  post veh @rcx 0x2000
+  post col [@rcx+0x14c0] 0x400
+  post w0 [[@rcx+0xc30]] 0x300
+  post w1 [[@rcx+0xc30]+8] 0x300
+  post w2 [[@rcx+0xc30]+0x10] 0x300
+  post w3 [[@rcx+0xc30]+0x18] 0x300
+  max_calls_per_frame 2
+  graph_sample 4
+
 # Suspension probe per wheel, from 0xddcb90: prepare 0xddd050(wheel, edx), then consume the async shape-test results
 # 0xddd700(wheel, results, collider, vehicle matrix copy, 5*dt on the stack).
 hook veh_probe_prep ddd050

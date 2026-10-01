@@ -20,7 +20,7 @@ from session import REPO, re  # noqa: E402
 
 TRACER = REPO / "build/engine-vehicle/engine/tse_vehphys_replay"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
-HOOKS = {"veh_physics": ("db8a00", []), "veh_probe": ("ddd700", ["--calls", "2400"]),
+HOOKS = {"veh_physics": ("db8a00", []), "veh_control": ("dbbf90", []), "veh_probe": ("ddd700", ["--calls", "2400"]),
          "veh_probe_prep": ("ddd050", ["--calls", "2400"]), "veh_contact": ("ea58a0", ["--calls", "2400"]),
          "veh_vel": ("10768f0", ["--calls", "2400"]), "veh_post": ("e0ad80", ["--calls", "2400"]),
          "veh_post2": ("df1920", ["--calls", "2400"])}  # 4 calls per frame or more: the first 600 frames
