@@ -516,5 +516,37 @@ hook pr_hash 28ce990
   pre  regs
 hook pr_warp 32d1340
   callers 13a1539-13a153a
+  pre  regs
   pre  w     rcx 0xa0
+  pre  stk   rsp 0x30
+  pre  scale [rdx]+0x70 12
+  pre  inst  r8+0x400 4
+  pre  clip  r8+0x42c 4
   post w     @rcx 0xa0
+# Motion warp (pointlaunch.md section 5): update from the two point launch sites, its sample, the clip
+# config lookups of init, and RootDelta from init, sample and the window sampler.
+hook wp_upd 32d21a0
+  callers 139c4f1-139c4f2 13a2e3f-13a2e40
+  pre  regs
+  pre  w     rcx 0xa0
+  pre  inp   r9 12
+  pre  stk   rsp 0x40
+  pre  indir [rsp+0x28] 12
+  pre  hero  [[rdi+0x10]] 0x7c
+  post pos   @rdx 12
+  post dir   @r8 12
+hook wp_samp 32d16f0
+  callers 32d21df-32d21e0
+  post s     @rdx 0x274
+  post regs
+hook wp_cfg 3256e90
+  callers 32d1467-32d1468 32d1479-32d147a 32d148b-32d148c 32d149d-32d149e
+  pre  regs
+  post regs
+hook wp_root 28cbdd0
+  callers 32d1bd0-32d1bd1 32d0fbe-32d0fbf 32d1619-32d161a
+  pre  regs
+  pre  stk   rsp 0x30
+  pre  pose  rcx+0x538 0x78
+  pre  inst  rdx+0x3f0 0x18
+  post d     @r8 0x20
