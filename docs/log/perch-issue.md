@@ -2,11 +2,21 @@
 
 ## Handoff
 
-State (10-01 03:15): ported; oracle 0 mismatches; recorded-session test not run yet.
-- Port: `port/launch/issue.cpp`, `port/include/msm2/launch_issue.h` (commits 31e60c5, 1014206): 0x10c0f70
+State (10-01 03:30): ported; oracle 0 mismatches; recorded-session tests not run yet (lock queue).
+- Port: `port/launch/issue.cpp`, `port/include/msm2/launch_issue.h` (commits 31e60c5, 1014206, 3aa7baf): 0x10c0f70
   IssueSweeps, helpers 0x1457040 SweepOrigin, 0x1458040 StepToward, 0x10bf850 AimSample, 0x10c1e40
   LiftSample, 0xf97c90 CustomLaunchPoint, 0x1457130/0x1457440/0x1457590/0x14578a0, 0x10c5520
-  UpdateTargetChange, batch update tail ResolveFrame (0x10be6c0 / 0x10c59e0), 0x10c5a60 SetupTargeting.
+  UpdateTargetChange, batch update tail ResolveFrame (0x10be6c0 / 0x10c59e0), 0x10c5a60 SetupTargeting,
+  0x10c00d0 MarkupCandidates (ZipToPerchMarkup, MarkupQueries), SetupFrame (0x10be790 / 0x10c5a30),
+  IssueFrame (0x10be550 / 0x10c5900), PerchTargetingFrame over a PerchWorld (all six query interfaces).
+  HeroPerchTargeting ClassInfo 0xb221e50: +0x00 update 0x10be6c0, +0x10 setup 0x10be790, +0x20 issue 0x10be550.
+- Oracle MarkupCandidates: 200,000 cases (134,259 records inserted, 30,426 cases with several), 0 mismatches;
+  mutations (>= best, Adjusted operand order + facing NaN test) 3,526 / 124.
+- Chained test `tests/launch/frame_test.cpp` (`launch_frame`, e8ced8d): carries the port's targeting through
+  the three batch updates; lists the words written outside them (host inputs) and by the gather (resync
+  point). Shared replays: `tests/launch/issue_replay.h`. Needs hooks ptf_* and pm_* (scratch spec).
+- Build: port/launch/post.cpp (launch-port, uncommitted at 03:20) did not compile; `data/tmp/pi/link.sh`
+  links launch_issue / launch_frame / the oracle against msm2port without it.
 - Oracle `launch_issue_oracle` (tests/launch/issue_oracle.cpp): originals from the exe with only world
   queries / collision requests / messages patched to a fake world, random states. Default run (3 s):
   helpers 2,000,000 cases each, IssueSweeps 200,000 cases (708,492 records, 5,169,655 requests),
@@ -19,7 +29,7 @@ State (10-01 03:15): ported; oracle 0 mismatches; recorded-session test not run 
 - Test: `tests/launch/issue_test.cpp` (`launch_issue`).
 - Recording: `data/tmp/rec_issue1.sh` -> dev/perch-issue-1 (point_launch pad, frame + launch + perch_issue specs).
 
-Next: run launch_issue on dev/perch-issue-1, fix mismatches, mutation check, move the spec into testset/.
+Next: run launch_issue and launch_frame on dev/perch-issue-1, fix mismatches, move the spec into testset/.
 
 ## Notes
 
