@@ -24,6 +24,25 @@ hook mv_trig 1615400
   pre ret rsp 8
   pre id rdx 4
   max_calls_per_frame 16
+# GetFlag(helper, &id) -> al: the network's bool output (state entry/exit params, clip events), read from the
+# output buffer [net+0x110]
+hook mv_getflag 16156b0
+  callers 1906000-1910000
+  when [rcx-0x120] == [[img+0x434a958]+8]
+  pre regs
+  pre ret rsp 8
+  pre id rdx 4
+  post regs
+  max_calls_per_frame 64
+# GetFloat(helper, &id) -> xmm0: float output, -1 when absent
+hook mv_getfloat 16157e0
+  callers 1906000-1910000
+  when [rcx-0x120] == [[img+0x434a958]+8]
+  pre regs
+  pre ret rsp 8
+  pre id rdx 4
+  post regs
+  max_calls_per_frame 32
 # (helper, &id, &id2)
 hook mv_pair 16154b0
   callers 1906000-1910000
