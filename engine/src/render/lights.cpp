@@ -426,7 +426,8 @@ void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& 
     constexpr float kDist[3] = {250.0f, 750.0f, 2500.0f}, kFadeLen[3] = {50.0f, 100.0f, 50.0f};
     float rangeScale = lodRangeScale(eye);
     for (const fmt::LodLight& l : lod_) {
-        if (!world.ymapLoaded[l.ymap]) continue;
+        // fn_2c15c0 makes no light for flag bit 25 (nor for bit 31 under a setting bit 0x143d58070 & 2, not traced)
+        if (!world.ymapLoaded[l.ymap] || (l.timeAndStateFlags & (1u << 25))) continue;
         uint32_t type = (l.timeAndStateFlags >> 26) & 0x1f;
         float fade = timeFade(l.timeAndStateFlags & 0xffffff, cond) * (static_cast<float>(l.rgbi >> 24) * 48.0f / 255.0f);
         if (!(fade > 0.0f)) continue;
