@@ -27,6 +27,13 @@ inline void liftHostRange(const void*, size_t) {}
 uint64_t G(uint64_t rva);
 uint64_t liftCode(uint64_t p);
 #endif
+// A translation's register file. lift.py --export/--extern pass it between trees, so those include this header at
+// file scope.
+struct LiftCpu {
+    simd::f32x4 x[16];
+    uint64_t g[16];
+};
+
 [[noreturn]] void liftBadTarget(uint64_t site, uint64_t target);
 [[noreturn]] void liftUnreached(uint64_t rva);  // lift.py --executed: an instruction no trace saw execute
 

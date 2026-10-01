@@ -3,8 +3,8 @@
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
-      [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE] [--qsort CMP_RVA ...]
-      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] > out.inc
+      [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE ...] [--qsort CMP_RVA ...]
+      [--entry RVA=NAME=SIGNATURE ...] [--vtables-global] [--export RVA ...] [--extern RVA ...] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -28,6 +28,11 @@ the caller owns, so stack contents the code reads without writing them are the c
 --executed FILE: RVAs (hex, one per line) of the instructions a trace saw execute (tse_vehphys_replay / tse_ped_dump_trace
 --trace); every other instruction becomes liftUnreached(rva), which the host defines as fatal, and its calls are not
 followed. For trees too large to translate whole: the translation covers the recorded paths and stops elsewhere.
+Repeated, the union of the files.
+--export RVA: the lifted function at RVA is also extern "C" lift_<rva>(LiftCpu&), for other translations' --extern.
+--extern RVA: calls to RVA go to lift_<rva> of the translation that exports it (one copy of a function shared by
+several trees), which is not followed into. The exporter's --executed must include the importers' traces. An entry
+that is --extern gets only its C++ entry function, calling lift_<rva>.
 --probe FUNC_RVA: before every instruction of that lifted function, call extern "C" liftProbe(rva, g, x) with the
 register file (differential debugging against a single-stepped original; not for engine builds).
 --entry RVA=NAME=SIGNATURE: another entry of the same translation (its functions lifted once with the root's).
@@ -206,7 +211,7 @@ def function_insns(im, md, rva, sites=(), executed=None, cuts=(), open_sites=Fal
     pseudo maps the first instruction of a disguised transfer to ("ret",) for the fake return
     'lea rsp,[rsp+8]; jmp [rsp-8]' or ("jmp", target) for the fake jump 'push R; lea R,[rip+d]; xchg [rsp],R; ret'
     (either return ending; the rest of the pattern is in skip, not emitted); tails are jmp instructions to another function's .pdata
-    entry or to a cut (--call) function, which may be a leaf without one (tail calls)."""
+    entry or to a cut (--call or --extern) function, which may be a leaf without one (tail calls)."""
 
     def at(a):
         return next(md.disasm(im.bytes(a, 16), BASE + a))
@@ -300,7 +305,8 @@ class Lifter:
         self.prog, self.im, self.md = prog, prog.im, prog.md
         self.entry = rva
         self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva, prog.sites,
-                                                                        prog.executed, prog.calls, prog.open_sites)
+                                                                        prog.executed, set(prog.calls) | prog.externs,
+                                                                        prog.open_sites)
         self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
         self.probe = rva in prog.probes
@@ -1116,11 +1122,15 @@ class Lifter:
         shared register file (the call pushes its return address ret, the exe's, the callee's ret pops it)."""
         if t in self.calls:
             return self.calls[t] + (" goto Lret;" if tail else "")
-        if not self.prog.follow:
+        if t in self.prog.externs:
+            fn = f"lift_{t:x}"
+        elif not self.prog.follow:
             raise SystemExit(f"call to 0x{t:x} at 0x{rva:x} has no --call statement")
-        self.prog.need(t)
-        return (f"f{t:x}(c); goto Lret;" if tail
-                else f"g[4] -= 8; wr<uint64_t>(g[4], {ret:#x}ull); f{t:x}(c); g[4] += 8;")
+        else:
+            self.prog.need(t)
+            fn = f"f{t:x}"
+        return (f"{fn}(c); goto Lret;" if tail
+                else f"g[4] -= 8; wr<uint64_t>(g[4], {ret:#x}ull); {fn}(c); g[4] += 8;")
 
     def cond(self, c, rva):
         table = {"e": "zf", "z": "zf", "ne": "!zf", "nz": "!zf", "be": "cf || zf", "a": "!cf && !zf", "b": "cf",
@@ -1150,7 +1160,11 @@ def main():
             k += 2
             continue
         if flag == "--executed":
-            prog.executed = {int(x, 16) for x in open(args[k + 1]).read().split()}
+            prog.executed = (prog.executed or set()) | {int(x, 16) for x in open(args[k + 1]).read().split()}
+            k += 2
+            continue
+        if flag in ("--export", "--extern"):
+            getattr(prog, flag[2:] + "s").add(int(args[k + 1], 16))
             k += 2
             continue
         if flag == "--probe":
@@ -1179,14 +1193,20 @@ def main():
         k += 2
     entries = [(rva, name, sig)] + entries
     for e, _, _ in entries:
-        prog.need(e)
+        if e not in prog.externs:
+            prog.need(e)
     bodies = prog.lift_all()
     print(f"// Generated by engine/tools/lift.py from GTA5_Enhanced 0x{rva:x}; regenerate, do not edit.")
     print(f"// python3 engine/tools/lift.py {shlex.join(sys.argv[1:])}")
     if prog.follow:
         print(f"// {len(bodies)} functions: {' '.join(f'{f:x}' for f in bodies)}")
+    missing = prog.exports - set(bodies)
+    if missing:
+        raise SystemExit(f"--export of functions not in the translation: {' '.join(f'{f:x}' for f in sorted(missing))}")
     print(f"namespace f{rva:x} {{")
-    print("struct Cpu {\n    simd::f32x4 x[16];\n    uint64_t g[16];\n};")
+    print("using Cpu = LiftCpu;")
+    for f in sorted(prog.externs):
+        print(f'extern "C" void lift_{f:x}(Cpu& c);')
     if prog.probes:
         print('extern "C" void liftProbe(uint64_t rva, const uint64_t* g, const uint8_t* x);')
     for crva, (cname, size) in sorted(prog.consts.items()):
@@ -1204,6 +1224,8 @@ def main():
         print("Lret:")
         print("    (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;")
         print("}")
+    for f in sorted(prog.exports):
+        print(f'extern "C" void lift_{f:x}(Cpu& c) {{ f{f:x}(c); }}')
     for e in entries:
         emit_entry(prog, *e, stack, rsp_arg)
     print(f"}}  // namespace f{rva:x}")
@@ -1246,7 +1268,7 @@ def emit_entry(prog, rva, name, sig, stack, rsp_arg):
         print(f"    g[4] = reinterpret_cast<uint64_t>(stack) + {stack - 0x1000:#x} + 8;  // entry rsp: return address slot")
     for s in init:
         print("    " + s)
-    print(f"    f{rva:x}(c);")
+    print(f"    lift_{rva:x}(c);" if rva in prog.externs else f"    f{rva:x}(c);")
     print("    (void)x;")
     if ret != "void":
         print(f"    return {rexpr};")
@@ -1266,6 +1288,7 @@ class Program:
         self.consts = {}  # rva -> (name, size)
         self.probes = set()  # --probe: function rvas
         self.qsort_cmps = []  # --qsort: comparator rvas
+        self.exports, self.externs = set(), set()  # --export / --extern: function rvas
         self.executed = None  # --executed: instruction rvas seen executing
         self.todo, self.order = [], []
         self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)
