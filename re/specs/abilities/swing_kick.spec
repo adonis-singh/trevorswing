@@ -295,3 +295,10 @@ hook sk_huntreset f3d7a0
 hook sk_vreset 10537b0
   pre  regs
   callers 1256340-125c000
+
+# Every anim clip request 0x28ce180(hchar, &handle, class hash r8d, ...) with its return address: which class the
+# melee move plays for the kick (the TweakSync code only reads the clip's time and root motion).
+hook sk_clipreq 28ce180
+  pre  regs
+  pre  ret    rsp 8
+  max_calls_per_frame 16
