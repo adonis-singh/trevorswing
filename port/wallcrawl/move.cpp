@@ -294,7 +294,7 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
                        float(sf(R.y) * V80.x - sf(R.x) * V80.y)};
     V80 = Rotate(V80, AxisAngle(axis, F(0x3d0efa35)));
   }
-  const sf k = narrow(sd(e.clockDt)) * d.b.timeScale;
+  const sf k = narrow(sd(e.gameTimeScale)) * d.b.timeScale;
   const float c1 = float(k * e.moverRates.x), c2 = float(k * e.moverRates.y), c3 = float(k * e.moverRates.z);
   if (!(D(V80.y, V70.y, V80.x, V70.x, V80.z, V70.z) >= F(0xbf7d70a4)))
     V80 = RotateAxisAngle(V80, b1, F(0x3c8efa35));

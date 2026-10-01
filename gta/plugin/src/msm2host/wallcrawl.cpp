@@ -339,7 +339,7 @@ struct Core {
         e.tm7c0 = uint32_t(m.f7c0);
         e.altClip = t->altClip != 0;
         e.xform = pose;
-        e.clockDt = f->dt;
+        e.gameTimeScale = 1.0;  // the host has no MSM2 slow motion
         e.mode = t->steerMode;
         e.hasObj = true;
         e.hasTracker = true;
@@ -1592,6 +1592,7 @@ struct HostWallCrawl::Impl : Core {
         st = pend.to;
         entity = pend.entity;
         enterTime = f->now;
+        // Drivers start as the engine Component ctor leaves them: time scale (+0x18) 1, the rest 0.
         switch (st) {
             case State::Enter:
                 // The bit is on from the entry frame (dev/wallcorner-1: WallCornerHunter phase 0 turns on in the frame of
@@ -1605,6 +1606,7 @@ struct HostWallCrawl::Impl : Core {
             case State::Idle:
                 idleS = {};
                 idleD = {};
+                idleD.b.timeScale = 1.0f;
                 wc::IdleActivate(idleD, env(), moveW);
                 wc::IdleOnEnter(idleD, moveW);
                 wc::IdleSharedActivate(idleS, sharedW);
@@ -1613,6 +1615,7 @@ struct HostWallCrawl::Impl : Core {
             case State::Move:
                 moveS = {};
                 moveD = {};
+                moveD.b.timeScale = 1.0f;
                 wc::BaseActivate(moveD.b, false, moveW);
                 wc::OnEnter(moveD, pend.move.flags, env(), moveW);
                 wc::MoveSharedActivate(moveS, sharedW);
@@ -1644,6 +1647,7 @@ struct HostWallCrawl::Impl : Core {
             case State::FromWallRun:
                 fromS = {};
                 fromD = {};
+                fromD.timeScale = 1.0f;
                 wc::BaseActivate(fromD, false, moveW);  // vf10 0x13dbb10 (its vf22 0x11e6190 is false)
                 wc::FromWallRunLocalOnEnter(fromW);
                 wc::SharedActivate(fromS.base, sharedW);
@@ -1652,6 +1656,7 @@ struct HostWallCrawl::Impl : Core {
             case State::Corner:
                 cornerS = {};
                 cornerD = {};
+                cornerD.b.timeScale = 1.0f;
                 wc::BaseActivate(cornerD.b, false, moveW);  // vf10 0x13dbb10
                 wc::CornerLocalOnEnter(cornerD, pend.corner, cornerW);
                 wc::SharedActivate(cornerS.base, sharedW);

@@ -11,7 +11,9 @@
 // crawl must run WallCrawlToWallRun (the hero turned upright on the face, the probe's basis from its states) and
 // re-enter the wall run upward through the host. A fifth starts in the host's wall run up the face, which hands over
 // through TransitionWallCrawl; the crawl must run WallRunToWallCrawl onto the face, hand over to Move and climb to
-// the roof through Corner.
+// the roof through Corner. A sixth climbs 3 m below a camera pitched up the face, then holds the stick sideways; the
+// crawl must turn toward it within 1 s, crawl level to the face's side edge and turn round it through Corner onto the
+// side face.
 // Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir>   (WC_DEBUG=1 prints the crawl state per frame)
 #include <cmath>
 #include <cstdio>
@@ -84,14 +86,18 @@ private:
   }
 };
 
+// Level, looking straight at the face: its forward has no component in the face plane, so the crawl keeps its facing
+// whatever the stick angle (StickRelative 0x144dd70 projects the view forward onto the hero's up plane).
 const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};
+// Pitched 26.6 degrees up the face, as the crawl camera behind a climbing hero: the stick steers on the face.
+const Mat4 kCameraUp = {{{1, 0, 0, 0}, {0, 0.894427f, -0.447214f, 0}, {0, 0.447214f, 0.894427f, 0}, {0, 3, -6, 1}}};
 
 struct InputHost final : TmInputHost {
   int32_t mode = 2;
+  const Mat4* cam = &kCamera;
   msm2::Mat3 camera() override {
-    return {{{kCamera.r[0].x, kCamera.r[0].y, kCamera.r[0].z},
-             {kCamera.r[1].x, kCamera.r[1].y, kCamera.r[1].z},
-             {kCamera.r[2].x, kCamera.r[2].y, kCamera.r[2].z}}};
+    return {{{cam->r[0].x, cam->r[0].y, cam->r[0].z}, {cam->r[1].x, cam->r[1].y, cam->r[1].z},
+             {cam->r[2].x, cam->r[2].y, cam->r[2].z}}};
   }
   msm2::Vec3 up() override { return {0, 1, 0}; }
   uint32_t macroFlags() override { return 0; }
@@ -182,6 +188,10 @@ struct Run {
   bool fromRequested = false;
   HostWallCrawl::State fromNext = HostWallCrawl::State::None;
   Mat4 fromPose{};  // hero at the hand-over out of WallRunToWallCrawl
+  int sideFrame = -1, turnFrame = -1;  // the stick goes sideways; the facing is within 25 degrees of -x
+  float sideMinY = 1e30f, sideMaxY = -1e30f;  // Move between the turn and the Corner
+  HostWallCrawl::State cornerNext = HostWallCrawl::State::None;
+  Mat4 cornerPose{};  // hero in the first state after Corner
   float entryY = 0, topY = -1e30f, maxZ = -1e30f, minZ = 1e30f, minUpDot = 1e30f, bendLo = 1.0f, bendHi = 0.0f,
         bendY = 0.0f;
   Mat4 exitPose{};
@@ -193,12 +203,14 @@ struct Run {
 // host's wall run up the face instead of the jump: its TransitionWallCrawl hands over in the first frame. inputNow is
 // the input clock, which keeps running across runs (the button cache keeps its times).
 Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInput& input, double& inputNow,
-        SwingAnim& anim, Host& h, int pressJumpAfter, int downAfter, int wallRunAfter, bool fromWallRun) {
+        SwingAnim& anim, Host& h, int pressJumpAfter, int downAfter, int wallRunAfter, bool fromWallRun,
+        float startX = 0.0f, int sideAfter = 0, const Mat4& cam = kCamera) {
   InputHost ih;
+  ih.cam = &cam;
   st::TransitionManager tm{};
   wc.reset();
   hunter.reset();
-  Vec3 pos = fromWallRun ? Vec3{0.0f, 5.0f, -0.4f} : Vec3{0.0f, 2.0f, -3.0f};
+  Vec3 pos = fromWallRun ? Vec3{startX, 5.0f, -0.4f} : Vec3{startX, 2.0f, -3.0f};
   Vec3 vel = fromWallRun ? Vec3{0.0f, 6.0f, 0.0f} : Vec3{0.0f, 6.0f, 5.0f}, fwd = {0, 0, 1};
   Mat4 hero = heroMatrix(pos, fwd);
   const float dt = 1.0f / 30.0f;
@@ -209,8 +221,10 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
     now += dt, inputNow += dt;
     const bool pressA = pressJumpAfter > 0 && r.moveFrame >= 0 && i == r.moveFrame + pressJumpAfter;
     const bool down = downAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + downAfter;
-    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, int16_t(down ? -6000 : 0), int16_t(down ? -32000 : 32767),
-                       0, 0},
+    const bool side = sideAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + sideAfter;
+    if (side && r.sideFrame < 0) r.sideFrame = i;
+    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, int16_t(down ? -6000 : side ? 32767 : 0),
+                       int16_t(down ? -32000 : side ? 0 : 32767), 0, 0},
                 inputNow, dt);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
     const Vec3 camFwd = {0, 0, 1};
@@ -245,7 +259,7 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
     hunter.frame(hin, {}, pw);
     h.heroPos = pos;
     h.grantWallRun = wallRunAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + wallRunAfter;
-    WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, kCamera, &tm, &input, &ih};
+    WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, cam, &tm, &input, &ih};
     bool crawling = false;
     if (fromWallRun && i == 0) {
       // TryWallCrawlTransition's wall point 0.5 m above the hero on the face, the run direction up.
@@ -317,6 +331,12 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
       }
       // The turn's root motion ends 0.08 m into the face: nothing here collides the hero capsule with it.
       if (wc.state() == HostWallCrawl::State::ToWallRun) r.towOff += pos.z < -1.5f || pos.z > 0.1f;
+      if (r.sideFrame >= 0 && r.turnFrame < 0 && hero.r[2].x < -0.906f) r.turnFrame = i;
+      if (r.turnFrame >= 0 && r.cornerFrames == 0 && wc.state() == HostWallCrawl::State::Move)
+        r.sideMinY = std::fmin(r.sideMinY, pos.y), r.sideMaxY = std::fmax(r.sideMaxY, pos.y);
+      if (r.cornerFrames > 0 && r.cornerNext == HostWallCrawl::State::None &&
+          wc.state() != HostWallCrawl::State::Corner)
+        r.cornerNext = wc.state(), r.cornerPose = hero;
       if (wc.state() == HostWallCrawl::State::Corner) {
         r.cornerFrames++;
         r.cornerOff += pos.z < -0.5f || (pos.z > 0.01f && pos.y < 29.95f);  // off the face or inside the building
@@ -448,5 +468,21 @@ int main(int argc, char** argv) {
                g.topY > g.entryY + 2.0f,
            1, "then crawls up the face and over the roof edge", 0);
   k.eq_u32(v.falls == 0 && v.locks == 0, 1, "no fall; ability lock released at the hand-over", 0);
+
+  Host s;
+  const Run o = run(wc, hunter, pw, input, inputNow, anim, s, 0, 0, 0, false, 17.0f, 20, kCameraUp);
+  const Mat4& cp = o.cornerPose;
+  std::printf("side: Move from frame %d, stick sideways at %d, facing -x at %d, y %.3f..%.3f along the face, %d Corner "
+              "frames, then %s at (%.3f %.3f %.3f) up (%.2f %.2f %.2f), falls %d\n",
+              o.moveFrame, o.sideFrame, o.turnFrame, o.sideMinY, o.sideMaxY, o.cornerFrames, name(o.cornerNext),
+              cp.r[3].x, cp.r[3].y, cp.r[3].z, cp.r[1].x, cp.r[1].y, cp.r[1].z, s.falls);
+  k.eq_u32(o.turnFrame > o.sideFrame && o.turnFrame < o.sideFrame + 30, 1,
+           "turns toward the sideways stick within 1 s (component time scale 1, game time scale 1)", 0);
+  k.eq_u32(o.sideMaxY - o.sideMinY < 0.5f, 1, "crawls level along the face to its side edge", 0);
+  k.eq_u32(o.cornerFrames > 10 && o.cornerFrames < 90 && o.cornerNext == HostWallCrawl::State::Move, 1,
+           "turns round the outside edge through Corner, then Move", 0);
+  k.eq_u32(std::fabs(cp.r[3].x + 20.0f) < 0.01f && cp.r[3].z > 0.0f && cp.r[3].z < 4.0f && cp.r[1].x < -0.99f, 1,
+           "on the side face, up along its normal", 0);
+  k.eq_u32(s.falls, 0, "no fall", 0);
   return k.report();
 }

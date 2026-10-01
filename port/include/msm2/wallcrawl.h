@@ -112,7 +112,7 @@ struct MoveEnv {
   uint32_t tm7c0;    // [driver+0x110] +0x7c0 (bit 21 blocks the boost)
   bool altClip;      // .data byte 0x99e8375: crawl clip hash 0xd767df82 instead of 0x428afc8e
   Mat4 xform;        // [actor]: the actor transform, identity (0xa019980) when it has none
-  double clockDt;    // .data 0xc10e6a0
+  double gameTimeScale;  // .data 0xc10e6a0: the game time scale (1 outside slow motion; eased by 0x2dafaf0)
   int32_t mode;      // .data 0xb25ad30: camera steer mode (0 blend, 1 pick, 2 stick only)
   bool hasObj;       // driver +0x118 non-null
   bool hasTracker;   // [cache+0x250] non-null

@@ -1506,7 +1506,7 @@ void make_case(Rng& r, Case& c) {
   e.moverRates = {r.uni(0.0f, 20.0f), r.uni(0.0f, 20.0f), r.uni(0.0f, 30.0f)};
   c.hasXform = !r.chance(10);
   e.xform = c.hasXform ? ToMat4(r.rot(), r) : kIdentity;
-  e.clockDt = r.chance(5) ? 0.0 : (double)r.uni(0.005f, 0.05f) + 1e-9 * (double)r.uni(0, 1);
+  e.gameTimeScale = r.chance(5) ? 0.0 : (double)r.uni(0.2f, 1.2f) + 1e-9 * (double)r.uni(0, 1);
   e.mode = int32_t(r.next() % 3);
   e.hasObj = r.chance(50);
   e.hasTracker = r.chance(50);
@@ -1704,7 +1704,7 @@ void setup_original(const Case& c, uint8_t* drv) {
   g_animobj[0xa0] = uint8_t(e.animA0 | 0x10);
   g_animobj[0xa8] = uint8_t(e.animA8 | 0x20);
   put_f(g_crawltrk, 0x50, e.tracker50);
-  std::memcpy((void*)RVA(0xc10e6a0), &e.clockDt, 8);
+  std::memcpy((void*)RVA(0xc10e6a0), &e.gameTimeScale, 8);
   std::memcpy((void*)RVA(0xb25ad30), &e.mode, 4);
 
   p = g_drvvt, std::memcpy(drv, &p, 8);

@@ -311,7 +311,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     e.moverDt = ts::at<float>(mover, 0x44c);
     const ts::Dump* x = dump_if(m, 0, "xform");
     e.xform = x ? ts::at<Mat4>(x->data, 0) : Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
-    e.clockDt = pre_at<double>(m, "clock");
+    e.gameTimeScale = pre_at<double>(m, "clock");
     e.mode = pre_at<int32_t>(m, "mode");
     e.hasObj = pre_at<uint64_t>(m, "o118p") != 0;
     e.hasTracker = pre_at<uint64_t>(m, "trkp") != 0;

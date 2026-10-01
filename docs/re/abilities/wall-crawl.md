@@ -60,7 +60,7 @@ Per frame:
    frame coordinates (Inverse 0x3b4cd0).
 7. Facing V80 turns toward the move direction: reversed when their dot < -0.75 (+0x2a5); a 2 degree random nudge
    (Xorshift128 bit 15 picks the side) when exactly opposite; 1 degree about the frame up when dot < -0.99;
-   RotateToward with the mover rates (+0x5c8..+0x5d0) times (float)clock dt (.data 0xc10e6a0) times +0x18.
+   RotateToward with the mover rates (+0x5c8..+0x5d0) times (float) the game time scale (.data 0xc10e6a0, 1 outside slow motion) times the component time scale +0x18 (1).
    0x10bb390 stores it in [cache+0xf0]+0xeac; faceDir/moveDir are stored back in frame coordinates.
 
 Evidence: `wallcrawl_move_oracle` runs the original 0x13eb1f0 with the real helpers and math leaves, every engine call
