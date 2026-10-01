@@ -64,8 +64,12 @@ oracle and replay tested).
 - Move OnEnter 0x13e9ff0 with base OnEnter 0x13dbc90, vf26 0x13eae80 and clip setup 0x13ed5f0 in
   `port/wallcrawl/enter.cpp`; oracle stage 5 (cases with the object): 625k cases, 0 mismatches;
   mutate_enter.py 30/31.
+- Move OnExit 0x13eadf0 with base OnExit 0x13dbd60 in `port/wallcrawl/exit.cpp`; oracle stage 6: 1M cases,
+  0 mismatches; mutate_exit.py 13/13. OnExit's next argument is a ClassInfo (names via
+  `re/classinfo.py -r`).
 
-Next: Move OnExit 0x13eadf0, the Idle state, TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+Next: the Idle state (OnEnter = base + vf19(0), OnExit = base + [cache+0x50]+0x48 |= 2, batch B 0x13e8960,
+CheckTransitions 0x13e7f10), TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes

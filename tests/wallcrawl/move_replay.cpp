@@ -208,7 +208,7 @@ struct ReplayWorld final : MoveWorld {
   // CheckTransitions only
   bool AnimNearEnd() override { std::abort(); }
   const uint8_t* Contacts(int32_t*) override { std::abort(); }
-  bool Query1454190() override { std::abort(); }
+  bool ActorQuery(uint32_t) override { std::abort(); }
   bool Tm1138880() override { std::abort(); }
   void PostEvent(uint32_t) override { std::abort(); }
   bool TmIdle() override { std::abort(); }
@@ -234,6 +234,26 @@ struct ReplayWorld final : MoveWorld {
   bool Tm113bab0() override { std::abort(); }
   bool TargetTransition() override { std::abort(); }
   bool EdgeRecord(Vec3*, Vec3*, bool*) override { std::abort(); }
+
+  // OnEnter / OnExit only
+  void DriverOnEnter() override { std::abort(); }
+  uint32_t EnterHandle() override { std::abort(); }
+  uint32_t AnimHandle(uint32_t) override { std::abort(); }
+  uint32_t Layer0Handle() override { std::abort(); }
+  const void* Entity(uint32_t) override { std::abort(); }
+  uint8_t EntityFlags(const void*) override { std::abort(); }
+  float EntityLength(const void*) override { std::abort(); }
+  float EntityRange(const void*, uint32_t) override { std::abort(); }
+  void AnimActivate(uint32_t) override { std::abort(); }
+  void ActionMessage(int32_t) override { std::abort(); }
+  bool TrackerReset() override { std::abort(); }
+  void ObjSetup(bool) override { std::abort(); }
+  void TrackerStop() override { std::abort(); }
+  void StateOnExit() override { std::abort(); }
+  bool NextIsA(uint32_t) override { std::abort(); }
+  void CameraExit() override { std::abort(); }
+  void ResetLook() override { std::abort(); }
+  void TrackerRelease() override { std::abort(); }
 };
 
 std::deque<const ts::Call*> within(const std::vector<ts::Call>& calls, size_t& cur, const ts::Call& outer) {

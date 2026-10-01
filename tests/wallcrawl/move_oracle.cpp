@@ -250,6 +250,11 @@ struct Case {
   float range[4][2];   // per entity (3 = null): 0x3bff28c9, 0x372bbe14
   bool trkPresent, q1, q2;
   uint8_t trk58;
+  // OnExit
+  uint32_t next;
+  uint8_t nextIsA;  // bit k: IsA of the k-th class base OnExit asks for
+  int32_t data24;
+  bool trkExit;
 };
 
 Case g_case;
@@ -272,7 +277,8 @@ enum {
   kTrkQuery, kActorPos, kMsg, kSend,
   kStateCb, kWallEnt, kTsm, kTis, kSendB, kLook, kView, kBone, kSetFade, kFacingGet, kStickPolar,
   kTm, kNearEnd, kActorQuery, kTm1138880, kPost, kContacts, kTarget, kEdge,
-  kDrvEnter, kEnterHandle, kAnimHandle, kLookup, kRange, kActivate, kL0Handle, kActionApply, kObjSetup
+  kDrvEnter, kEnterHandle, kAnimHandle, kLookup, kRange, kActivate, kL0Handle, kActionApply, kObjSetup,
+  kStateExit, kIsA, kCamExit, kLookMode, kTrkRelease
 };
 const char* kNames[] = {"PlatformUp", "Stick", "StickAt", "ObjHold", "ObjXform", "AnimTime", "RequestFacing",
                         "TrackerReady", "TrackerSteer", "CameraXform", "Random", "SetFacing", "AnimLayer",
@@ -282,7 +288,8 @@ const char* kNames[] = {"PlatformUp", "Stick", "StickAt", "ObjHold", "ObjXform",
                         "SendPhaseMessage", "SetLook", "ViewXform", "Bone", "SetFade", "Facing", "StickPolar",
                         "Tm", "AnimNearEnd", "ActorQuery", "Tm1138880", "PostEvent", "Contacts",
                         "TargetTransition", "EdgeRecord", "DriverOnEnter", "EnterHandle", "AnimHandle", "Entity",
-                        "EntityRange", "AnimActivate", "Layer0Handle", "ActionApply", "ObjSetup"};
+                        "EntityRange", "AnimActivate", "Layer0Handle", "ActionApply", "ObjSetup",
+                        "StateOnExit", "NextIsA", "CameraExit", "LookMode", "TrackerRelease"};
 
 struct Log {
   std::vector<Call> calls;
@@ -345,7 +352,15 @@ void* const kEntity = (void*)0x5150;
 alignas(16) uint8_t g_enterarg[0x60];
 alignas(16) uint8_t g_ents[3][0x410];
 alignas(16) uint8_t g_actionstate[0x200];
-bool g_inEnter;
+bool g_inEnter, g_inExit;
+alignas(16) uint8_t g_exitdata[0x40];
+bool g_camExit1;
+const uint32_t kExitClasses[7] = {0xb259fe0, 0xb25a4e0, 0xb240fb0, 0xb233850, 0xb234b10, 0xb24e450, 0xb251ae0};
+bool is_a(uint32_t ci) {
+  for (int k = 0; k < 7; ++k)
+    if (kExitClasses[k] == ci) return g_case.nextIsA >> k & 1;
+  std::abort();
+}
 uint32_t handle_for(uint32_t hash) { return hash ^ g_case.handleSalt; }
 int ent_slot(uint32_t h) {
   if (h == handle_for(0x942cec71)) return 0;
@@ -429,7 +444,9 @@ MSABI bool o_trkready(void* t) {
 MSABI void* o_findcomp(void* list, void* ci) {
   const uint64_t c = (uint64_t)ci - g_exe.base;
   if (list != g_actor + 0x58 && list != g_actor + 0x80) std::abort();
-  if (c == 0xb1f4bb0) return g_inEnter && !g_case.trkPresent ? nullptr : g_crawltrk;
+  if (c == 0xb1f4bb0)
+    return (g_inEnter && !g_case.trkPresent) || (g_inExit && !g_case.trkExit) ? nullptr : g_crawltrk;
+  if (c == 0xb220880) return g_lookobj;
   if (c == 0xb21fd70) return &g_camcomp;
   if (c == 0xc22b320) return &g_movercomp;
   if (c == 0xc22ae20) return g_case.compA ? g_compA : nullptr;
@@ -799,8 +816,37 @@ MSABI void o_actionapply(void* state, void*) {
   if (state != g_actionstate) std::abort();
   g_olog.add(kActionApply, {});
 }
+MSABI void o_stateexit(void* drv, void* next, void* data) {
+  if (drv != g_odrv || data != g_exitdata) std::abort();
+  const uint32_t n = next ? uint32_t((uint64_t)next - g_exe.base) : 0;
+  if (n != g_case.next) std::abort();
+  g_olog.add(kStateExit, {});
+}
+MSABI bool o_isa(void* next, void* ci) {
+  if (next != (void*)RVA(g_case.next)) std::abort();
+  const uint32_t c = uint32_t((uint64_t)ci - g_exe.base);
+  g_olog.add(kIsA, {c});
+  return is_a(c);
+}
+MSABI void o_camexit1(void* p) {
+  if (p != (uint8_t*)&g_camcomp + 0x3a8) std::abort();
+  g_camExit1 = true;
+}
+MSABI void o_camexit2(void* p) {
+  if (p != &g_camcomp || !g_camExit1) std::abort();
+  g_camExit1 = false;
+  g_olog.add(kCamExit, {});
+}
+MSABI void o_lookmode(void* obj, uint64_t v) {
+  if (obj != g_lookobj) std::abort();
+  g_olog.add(kLookMode, {b8(v)});
+}
+MSABI void o_trkrelease(void* trk, uint64_t z) {
+  if (trk != g_crawltrk) std::abort();
+  g_olog.add(kTrkRelease, {b32(z)});
+}
 MSABI void o_objsetup(void* obj, uint64_t en, uint64_t a, uint64_t b) {
-  if (obj != &g_obj118) std::abort();
+  if (obj != *(void**)(g_odrv + 0x118)) std::abort();
   g_olog.add(kObjSetup, {b8(en), b8(a), b32(b)});
 }
 MSABI bool o_tm1138880(void* tm) {
@@ -968,6 +1014,19 @@ void patch_all() {
     patch_call(s, (void*)&o_range);
   for (uint64_t s : {0x13ed6a4ull, 0x13ed85dull}) patch_call(s, (void*)&o_activate);
   patch_call(0x13ed6bc, (void*)&o_l0handle);
+
+  for (uint64_t s : {0x13eae21ull, 0x13eae2cull, 0x13dbe5dull, 0x13dbe68ull, 0x13dbe9cull, 0x13dbea7ull, 0x13dbefcull,
+                     0x13dbf07ull})
+    patch_call(s, (void*)&o_findcomp);
+  patch_call(0x13eae5e, (void*)&o_objsetup);
+  patch_call(0x13dbd78, (void*)&o_stateexit);
+  for (uint64_t s : {0x13dbd90ull, 0x13dbda7ull, 0x13dbdbeull, 0x13dbdd5ull, 0x13dbdecull, 0x13dbe03ull, 0x13dbe1aull})
+    patch_call(s, (void*)&o_isa);
+  patch_call(0x13dbe77, (void*)&o_camexit1);
+  patch_call(0x13dbe7f, (void*)&o_camexit2);
+  patch_call(0x13dbeb4, (void*)&o_lookmode);
+  patch_call(0x13dbedf, (void*)&o_look2);
+  patch_call(0x13dbf1b, (void*)&o_trkrelease);
 }
 
 // ---- port-side world ----------------------------------------------------------------------------------------
@@ -1276,6 +1335,27 @@ struct PortWorld : MoveWorld {
     return true;
   }
   void ObjSetup(bool en) override { log.add(kObjSetup, {en, 1, 0}); }
+
+  uint32_t trk50 = 0;
+  bool trk50Set = false;
+  void TrackerStop() override {
+    if (!g_case.trkExit) return;
+    trk58 |= 2;
+    trk50Set = true;
+  }
+  void StateOnExit() override { log.add(kStateExit, {}); }
+  bool NextIsA(uint32_t ci) override {
+    log.add(kIsA, {ci});
+    return is_a(ci);
+  }
+  void CameraExit() override { log.add(kCamExit, {}); }
+  void ResetLook() override {
+    log.add(kLookMode, {0});
+    log.add(kLook, {0, 0x3f800000, 0});
+  }
+  void TrackerRelease() override {
+    if (g_case.trkExit) log.add(kTrkRelease, {0});
+  }
 };
 
 // ---- random cases -------------------------------------------------------------------------------------------
@@ -1484,6 +1564,13 @@ void make_case(Rng& r, Case& c) {
   if (!c.entPresent[1]) c.range[2][0] = r.uni(0.0f, 3.0f);
   c.trkPresent = r.chance(80), c.q1 = r.chance(50), c.q2 = r.chance(50);
   c.trk58 = uint8_t(r.next());
+
+  static const uint32_t others[] = {0xb25a2d0, 0xb232b60, 0xb259fe0, 0xb251ae0, 0xb24e450};
+  c.next = r.chance(10) ? 0 : others[r.next() % 5];
+  c.nextIsA = uint8_t(r.chance(40) ? 0 : r.next() & 0x7f);
+  if (r.chance(30)) c.nextIsA = 0x40;
+  c.data24 = r.chance(50) ? 3 : int32_t(r.next() % 6);
+  c.trkExit = r.chance(80);
 }
 
 void setup_original(const Case& c, uint8_t* drv) {
@@ -1557,6 +1644,7 @@ void setup_original(const Case& c, uint8_t* drv) {
   g_enterarg[0x54] = c.enterFlags;
   for (int k = 0; k < 3; ++k) g_ents[k][4] = c.entFlags[k], put_f(g_ents[k], 0x400, c.entLen[k]);
   g_crawltrk[0x58] = c.trk58;
+  std::memcpy(g_exitdata + 0x24, &c.data24, 4);
 }
 
 std::string fmt_call(const Call& c) {
@@ -1581,7 +1669,8 @@ int main(int argc, char** argv) {
   auto origBase = (MSABI void (*)(void*))RVA(0x13dbf30);
   auto origCheck = (MSABI bool (*)(void*))RVA(0x13ea460);
   auto origEnter = (MSABI void (*)(void*, void*))RVA(0x13e9ff0);
-  long nEnter = 0, nEnterForce = 0, nEnterFlip = 0, nEnterResteer = 0, nEnterAim = 0;
+  long nEnter = 0, nEnterForce = 0, nEnterFlip = 0, nEnterResteer = 0, nEnterAim = 0, nExitReset = 0;
+  auto origExit = (MSABI void (*)(void*, void*, void*))RVA(0x13eadf0);
   long nTaken = 0, nTmCalls = 0, nEdge = 0, nEdgeStick = 0, nEdgeCam = 0, nPost = 0, nReq = 0, nLast = 0;
   long nStickDir = 0;
   long nB = 0, nSendB = 0, nSetFade = 0, nWallId = 0;
@@ -1617,6 +1706,7 @@ int main(int argc, char** argv) {
     origBase(odrv);
     BaseMotion(pd.b, pw);
     const size_t nPre = g_olog.calls.size();
+    bool exitBad = false;
     const bool oTaken = origCheck(odrv);
     const bool pTaken = CheckTransitions(pd, g_case.env, pw);
     nTaken += oTaken;
@@ -1631,6 +1721,18 @@ int main(int argc, char** argv) {
       nEnterFlip += pd.objFlip;
       nEnterResteer += pd.resteer;
       for (size_t k = nPre2; k < g_olog.calls.size(); ++k) nEnterAim += g_olog.calls[k].kind == kObjPos;
+    }
+    {
+      const size_t nPre3 = g_olog.calls.size();
+      put_f(g_crawltrk, 0x50, 1.5f);
+      g_inExit = true;
+      origExit(odrv, g_case.next ? (void*)RVA(g_case.next) : nullptr, g_exitdata);
+      g_inExit = false;
+      OnExit({g_case.next, g_case.data24}, pw);
+      for (size_t k = nPre3; k < g_olog.calls.size(); ++k) nExitReset += g_olog.calls[k].kind == kCamExit;
+      uint32_t t50;
+      std::memcpy(&t50, g_crawltrk + 0x50, 4);
+      exitBad = t50 != (pw.trk50Set ? 0u : 0x3fc00000u);
     }
     for (size_t k = nPre; k < g_olog.calls.size(); ++k) {
       const Call& cl = g_olog.calls[k];
@@ -1666,7 +1768,7 @@ int main(int argc, char** argv) {
 
     bool bad = std::memcmp(odrv, &pd, sizeof pd) != 0 || !(g_olog.calls == pw.log.calls) ||
                obj_word(0x80) != pw.obj80 || obj_word(0x84) != pw.obj84 || xform_fade() != pw.fade ||
-               oTaken != pTaken || g_crawltrk[0x58] != pw.trk58;
+               oTaken != pTaken || g_crawltrk[0x58] != pw.trk58 || exitBad;
     if (bad) {
       if (nBad < 5) {
         std::printf("case %ld mismatch (obj +0x80 %x/%x +0x84 %x/%x, taken %d/%d) look %a %a %a\n", i,
@@ -1705,5 +1807,6 @@ int main(int argc, char** argv) {
   std::printf("wallcrawl move OnEnter 0x13e9ff0 (after the transitions, with an object): %ld cases, %ld forced "
               "facings, %ld aim tests, %ld objFlip, %ld resteers\n",
               nEnter, nEnterForce, nEnterAim, nEnterFlip, nEnterResteer);
+  std::printf("wallcrawl move OnExit 0x13eadf0 (last): %ld cases, %ld camera/look resets\n", N, nExitReset);
   return nBad ? 1 : 0;
 }

@@ -120,7 +120,7 @@ the first that returns true ends the check:
    aligned within 0.75) gives Idle +0x68; else +0x5a8(wall move dir) when unforced and !b5, +0x5a0(1, 0, 0) when
    locked and !b5. Upright or up . platform up >= 0.7: GroundJump +0x2a8(0x18, .., 0.2), Jump +0xe0; else
    unless b5: +0x7a0(1, &moverUp), +0x598, +0x5a0(0, 0, 0). Then +0x260(0, 2), +0x6c0 (unforced), WallRun
-   +0x5c8(0x200, -(frame*wall).r1), the [cache+0x258] target request (RequestTransition .data 0xb232b60), +0x3e0.
+   +0x5c8(0x200, -(frame*wall).r1), the [cache+0x258] target request (RequestTransition HeroStateEnterPortal .data 0xb232b60), +0x3e0.
 5. +0x4c8, +0x728, 0x113bab0(TM, 0x942cec71, crawl entity), +0x280, +0x570(0, 0, 1); +0x538 when (animForce and
    stickMag > 0.02) or reversed; +0x560(wall move dir) when unforced; +0x530(-1, .., 0x942cec71, small) when
    animEnd or mag < 0.02; +0x530(.., 1) when EdgeTurn 0x13ee1f0; else +0x250.
@@ -155,8 +155,22 @@ threshold).
 Evidence: oracle stage after the transitions (cases with the object): 625k of 1M cases, 0 mismatches; 30/31
 mutations caught (the miss is the exact -0.5 boundary).
 
+## Move OnExit 0x13eadf0 and base OnExit 0x13dbd60 (ported, `wallcrawl::OnExit`, `port/wallcrawl/exit.cpp`)
+
+OnExit(driver, next, data): next is the next state's ClassInfo (null when none).
+1. Move: crawl tracker component 0xb1f4bb0, when present and next is not exactly HeroStateWallCrawlCornerLocal
+   (.data 0xb25a2d0): +0x58 |= 2, +0x50 = 0. Then 0x1060870([driver+0x118], 1, 1, 0). Tail-jumps to the base.
+2. Base (all crawl states): HeroStateBaseLocal_OnExit 0x119f330(driver, next, data). Returns when next IsA
+   (0x29ba530) one of WallCrawlBaseLocal 0xb259fe0, WallCrawlEnterLocal 0xb25a4e0, WebYankEnviroCrawlLocal
+   0xb240fb0, InteractWallCrawlLocal 0xb233850, ProximityPickupLocal 0xb234b10, PlayScriptedAnimLocal 0xb24e450,
+   or ObserveLocal 0xb251ae0 with data +0x24 == 3 (the binary reads address 0x2c when data is null). Else camera
+   component 0xb21fd70 (no null test): 0xf7e040(c+0x3a8), 0x105c2e0(c); look component 0xb220880:
+   0x1098320(c, 0), 0x1098300(c, (0,1,0)); tracker 0xb1f4bb0 when present: 0x29ba570(c, 0).
+Evidence: oracle stage after OnEnter (all cases; next null, Corner, EnterPortal, crawl base, Observe or scripted
+anim with random IsA answers): 1M cases, 0 mismatches; mutate_exit.py 13/13.
+
 ## Not ported yet
 
-Move OnExit, the Idle state's batches and CheckTransitions 0x13e7f10, the other states, TransitionWallCrawlEnter,
+The Idle state's batches and CheckTransitions 0x13e7f10, the other states, TransitionWallCrawlEnter,
 WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, and 0x144e4f0 (StickAt: StickDirection of
 CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05, 4, 0)) for the host.

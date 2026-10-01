@@ -119,6 +119,14 @@ struct MoveEnv {
   bool hasXform;     // [actor] non-null (0x378800 gives -1048576 without it)
 };
 
+// OnExit arguments: the next state's ClassInfo (an RVA, 0 = none) and the transition data's +0x24 (read only
+// when the next state is a HeroStateObserveLocal).
+struct ExitArgs {
+  uint32_t next;
+  int32_t data24;
+};
+constexpr uint32_t kCornerLocal = 0xb25a2d0;  // HeroStateWallCrawlCornerLocal ClassInfo
+
 // Engine calls of the HeroStateWallCrawlBaseLocal code shared by the crawl states.
 class BaseWorld {
  public:
@@ -147,6 +155,13 @@ class BaseWorld {
   // Base OnEnter 0x13dbc90.
   virtual void DriverOnEnter() = 0;                       // StateDriverBase vf11 0x3678b70(driver, arg)
   virtual uint32_t EnterHandle() = 0;                     // 0x34d2e50(arg+0x24): entity handle, 0 if unresolved
+
+  // Base OnExit 0x13dbd60.
+  virtual void StateOnExit() = 0;                         // HeroStateBaseLocal_OnExit 0x119f330(driver, next, data)
+  virtual bool NextIsA(uint32_t classInfo) = 0;           // ClassInfo_IsA 0x29ba530(next, classInfo)
+  virtual void CameraExit() = 0;                          // camera component 0xb21fd70: 0xf7e040(c+0x3a8), 0x105c2e0(c)
+  virtual void ResetLook() = 0;                           // component 0xb220880: 0x1098320(c, 0), 0x1098300(c, (0,1,0))
+  virtual void TrackerRelease() = 0;                      // component 0xb1f4bb0: 0x29ba570(c, 0) when present
 };
 
 // Calls the motion makes, in the order the original makes them.
@@ -215,7 +230,7 @@ class MoveWorld : public BaseWorld {
   virtual bool Tm7a0(const Vec3& up) = 0;            // +0x7a0 (1, &up)
   virtual bool Tm113bab0() = 0;                      // 0x113bab0(TM, 0x942cec71, entity 0x28a8970(driver+0x140))
   // Object [cache+0x258] with +0x15040 set and target t = 0x1148a40(obj) non-null: RequestTransition(driver,
-  // .data 0xb232b60, req) with req from 0x11d3400, +0x24 = obj+0x15024, +0x30 = t+4, +0x3c = 1. False without.
+  // HeroStateEnterPortal .data 0xb232b60, req) with req from 0x11d3400, +0x24 = obj+0x15024, +0x30 = t+4, +0x3c = 1. False without.
   virtual bool TargetTransition() = 0;
   // 0xf58b20([cache+0x298], 0): point +0x134, normal +0x158, flip +0x225. False when [cache+0x298] is null
   // or the record's +0x227 is 0.
@@ -234,6 +249,9 @@ class MoveWorld : public BaseWorld {
   virtual void ActionMessage(int32_t speedMode) = 0;
   virtual bool TrackerReset() = 0;                        // component 0xb1f4bb0: +0x58 &= ~2; false without it
   virtual void ObjSetup(bool en) = 0;                     // 0x1060870([driver+0x118], en, 1, 0)
+
+  // Move OnExit 0x13eadf0.
+  virtual void TrackerStop() = 0;                         // component 0xb1f4bb0: +0x58 |= 2, +0x50 = 0 when present
 };
 
 // HeroStateWallCrawlMoveLocal vf19 0x13eb1f0: rebuilds the frame, steers the move direction from the stick or
@@ -261,6 +279,13 @@ void OnEnter(MoveLocal& d, uint8_t flags, const MoveEnv& e, MoveWorld& w);
 void ClipSetup(MoveLocal& d, uint8_t flags, const MoveEnv& e, MoveWorld& w);
 // 0x13ee820: root motion of layer 0 from now to endPhase in world space; object +0x118 aims at it.
 void AimEnd(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w);
+
+// Base OnExit 0x13dbd60 (all crawl states): state OnExit; unless the next state is a crawl, enter, enviro
+// crawl, interact crawl, proximity pickup, scripted anim or (with data +0x24 == 3) observe state: camera exit,
+// look reset to (0,1,0), tracker release.
+void BaseOnExit(const ExitArgs& x, BaseWorld& w);
+// vf13 0x13eadf0: tracker stop unless the next state is exactly the corner, object setup on, base OnExit.
+void OnExit(const ExitArgs& x, MoveWorld& w);
 
 // vf12 0x13ea460: the Move state's transitions, in priority order; true when one was taken.
 bool CheckTransitions(const MoveLocal& d, const MoveEnv& e, MoveWorld& w);

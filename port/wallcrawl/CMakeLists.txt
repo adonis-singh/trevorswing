@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE base.cpp move.cpp frame.cpp check.cpp enter.cpp)
+target_sources(msm2port PRIVATE base.cpp move.cpp frame.cpp check.cpp enter.cpp exit.cpp)
