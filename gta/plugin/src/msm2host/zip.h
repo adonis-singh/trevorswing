@@ -66,7 +66,7 @@ struct ZipFrame {
 };
 
 // Hero states as the re-zip manager sees them (HTM 0x11396f0 -> 0x1162000 on every state change).
-enum class ZipState { Jump, Fall, SwingJump, Swing, WebZip, Ground };
+enum class ZipState { Jump, Fall, SwingJump, Swing, WebZip, Ground, Glide };
 
 // The host side the zip calls back into: the hero's input (HeroButtonCache queries) and the exit jump.
 class ZipHost : public msm2::zip::ZipInput {

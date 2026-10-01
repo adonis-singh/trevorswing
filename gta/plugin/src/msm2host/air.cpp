@@ -96,7 +96,11 @@ public:
     bool Tm490() override { return false; }
     bool Tm128() override { return false; }
     bool WebLineFire() override { return false; }
-    bool WingsuitGlide(uint32_t, const float*, uint32_t) override { return false; }
+    bool WingsuitGlide(uint32_t flags, const float* arg, uint32_t anim) override {
+        if (!h_.wingsuitGlide(flags, arg, anim)) return false;
+        result = AirDriver::Result::Glide;
+        return true;
+    }
     bool SwingCorner() override { return false; }
     bool ChaseZip(const Vec3&, float) override { return false; }
     bool WallRun(uint32_t) override { return false; }
@@ -494,25 +498,32 @@ void AirDriver::enterJump(const AirFrame& f) {
     onEnter(d, f);
 }
 
-void AirDriver::enterFall(const AirFrame& f) {
+void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
     FallStartEnv env(t_, heroGravity_);
     FallData tmpl;
     std::memcpy(&tmpl, t_.fall.data, sizeof tmpl);
-    TransitionFall(tm_, f.vel, true, nullptr, *reinterpret_cast<const FallMover*>(f.mover), tmpl.typeId, env);
+    TransitionFall(tm_, f.vel, true, req, *reinterpret_cast<const FallMover*>(f.mover), tmpl.typeId, env);
     begin(kJumpFall, true, f);
     onEnter(env.data, f);
     if (as<FallDriver>().f358 != 0x3e) unhosted("Fall config for driver +0x358 != 0x3e (vf20 0x12e99e0)");
 }
 
-AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
-    tm_.heroVel = f.vel;
-    tm_.camDir = f.camForward;
-    tm_.f7d4 = f.stickMag;
+namespace {
+FrameClock frameClock(const AirFrame& f) {
     FrameClock clk{};
     clk.now = f.now;
     clk.frameDt = f.dt;
     clk.inputDt = f.dt;
     clk.frameValue = static_cast<float>(f.now);
+    return clk;
+}
+}  // namespace
+
+AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
+    tm_.heroVel = f.vel;
+    tm_.camDir = f.camForward;
+    tm_.f7d4 = f.stickMag;
+    const FrameClock clk = frameClock(f);
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
                  *reinterpret_cast<const AirMover*>(f.mover));
     env.tm = &tm_;
@@ -520,6 +531,14 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     bool taken = fall_ ? FallCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env)
                        : AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
     return taken ? env.result : Result::None;
+}
+
+// TransitionSwing's environment reads nothing of the driver record.
+bool AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks) {
+    const FrameClock clk = frameClock(f);
+    CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
+                 *reinterpret_cast<const AirMover*>(f.mover));
+    return TransitionSwing(tm_, clk, nullptr, env);
 }
 
 AirDriver::Motion AirDriver::motion(const AirFrame& f) {

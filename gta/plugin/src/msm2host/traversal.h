@@ -2,7 +2,7 @@
 // trigger mode is active. Everything here is in MSM2 space (Y up, metres, seconds); host.cpp converts.
 //
 // The ported MSM2 hero states (port/state, port/swing, port/attach, port/zip, port/launch, port/camera) are
-// wrapped behind Traversal (ported.h: swing; air.h: Jump, Fall, SwingJump).
+// wrapped behind Traversal (ported.h: swing; air.h: Jump, Fall, SwingJump; wings.h: glide).
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -50,6 +50,7 @@ enum class Move {
     Zip,           // web zip pull
     LaunchPull,    // point launch: pull to the point
     LaunchAir,     // point launch: airborne after the launch
+    Glide,         // web wings glide
 };
 
 struct AnimState {

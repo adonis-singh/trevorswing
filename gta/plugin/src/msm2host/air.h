@@ -78,6 +78,8 @@ public:
     virtual float groundHeight() = 0;       // MoverStandard +0x440: height of the hero above the ground
     // Air driver vf36 0x12eab40: TM_TransitionWebZip(flags, jump type); true when HeroStateWebZip started.
     virtual bool webZip(uint32_t flags, uint32_t type) = 0;
+    // HTM +0x468 TransitionWingsuitGlide(flags, 0, arg, anim); true when the glide was requested.
+    virtual bool wingsuitGlide(uint32_t flags, const float* arg, uint32_t anim) = 0;
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -169,7 +171,7 @@ protected:
 
 class AirDriver {
 public:
-    enum class Result { None, Swing, Land, Zip };
+    enum class Result { None, Swing, Land, Zip, Glide };
     struct Motion {
         Vec3 disp;    // displacement this frame
         Vec3 facing;  // horizontal, unit
@@ -182,8 +184,12 @@ public:
     void enterSwingJump(const msm2::state::SwingJumpRequest& r, const AirFrame& f);
     // STAND-IN for TransitionGroundJump: the recorded ground jump's data with the ped's horizontal velocity.
     void enterJump(const AirFrame& f);
-    // TransitionFall 0x1103dc0 with the default request (forced), then HeroStateFallLocal OnEnter.
-    void enterFall(const AirFrame& f);
+    // TransitionFall 0x1103dc0 with velocity f.vel and request `req` (null: the default request), forced, then
+    // HeroStateFallLocal OnEnter.
+    void enterFall(const AirFrame& f, const msm2::state::FallRequest* req);
+    // HTM +0x3b8 TransitionSwing(0) from a state outside the driver (the glide); true when the swing was requested
+    // (AirHooks::startSwing ran).
+    bool transitionSwing(const AirFrame& f, AirHooks& hooks);
     // A state change the driver does not see (swing, zip, launch pull): TransitionManager +0xa0.
     void stateChanged(double now);
     // Resets the TransitionManager (host mode entry).
@@ -194,6 +200,9 @@ public:
 
     uint32_t type() const { return drv().type; }
     float vy() const { return drv().vy; }
+    // The driver as a component other states query (it keeps its fields after the state is left).
+    double enterTime() const { return drv().enterTime; }
+    const uint8_t* image() const { return drv_; }
     // The hero's HeroTransitionManager, shared with the swing state.
     msm2::state::TransitionManager& tm() { return tm_; }
     bool fall() const { return fall_; }

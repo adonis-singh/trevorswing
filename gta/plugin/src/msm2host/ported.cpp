@@ -11,7 +11,9 @@
 #include "coords.h"
 #include "dropoff.h"
 #include "hunter.h"
+#include "msm2/abilities_web_wings.h"
 #include "msm2/attach_collider.h"
+#include "msm2/input.h"
 #include "msm2/state.h"
 #include "msm2/state_enter.h"
 #include "msm2/state_swing_proc.h"
@@ -21,6 +23,7 @@
 #include "swing/common.h"
 #include "swing/contact.h"
 #include "swing/motion.h"
+#include "wings.h"
 #include "zip.h"
 
 namespace msm2host {
@@ -160,6 +163,7 @@ private:
 
 class Ported final : public Traversal,
                      private AirHooks,
+                     private WingsHost,
                      private msm2::SwingMotionWorld,
                      private st::SwingEnterEnv,
                      private st::SwingExitEnv,
@@ -168,12 +172,14 @@ class Ported final : public Traversal,
                      private st::SwingOnExitEnv,
                      private st::SwingProcExitEnv {
 public:
-    Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath, SwingAnim& anim)
+    Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath,
+           const std::string& wingsPath, SwingAnim& anim)
         : tun_(std::move(t)),
           airTun_(std::move(at)),
           anim_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)),
-          zip_(zipPath, rng_) {
+          zip_(zipPath, rng_),
+          wings_(wingsPath) {
         jumpEnv_.o = this;
         zipHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
@@ -210,6 +216,10 @@ public:
         air_.reset();
         zip_.reset();
         afterZip_ = false;
+        wings_.reset();
+        glideStart_ = false;
+        glideNext_ = GlideNext::None;
+        btnY_ = btnB_ = {};
         RayHit h;
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
             groundJump_ = now_;
@@ -218,7 +228,7 @@ public:
             zip_.stateChanged(ZipState::Jump);
         } else {
             groundJump_ = -1e30;  // no MSM2 ground jump before a mode entry in the air
-            air_.enterFall(airFrame());
+            air_.enterFall(airFrame(), nullptr);
             move_ = Move::Fall;
             zip_.stateChanged(ZipState::Fall);
         }
@@ -235,7 +245,10 @@ public:
         uint32_t pressed = pad.buttons & ~buttons_;
         buttons_ = pad.buttons;
         if (pressed & Pad::A) lastJump_ = now_;
+        if (pressed & Pad::Y) btnY_.press = now_;
+        if (pressed & Pad::B) btnB_.press = now_;
         pad_ = pad;
+        moveStickFrame(dt);
         grounded_ = false;
         disp_ = {};
         anim_.frameStart(dt);
@@ -245,6 +258,7 @@ public:
         camYaw_ += pad.rx * 2.0f * dt;
         cam_ = followCamera(pos_);
         stickInput();
+        tmInput();
         setActorPos(pos_);
         moverFrame();
         msm2::tracker::FallSpeedUpdate(fallSpeed_, airTun_->fallSpeed, moverVel(false).y, moverDt_);
@@ -253,6 +267,7 @@ public:
 
         if (move_ == Move::Swing) swingFrame(dt);
         else if (move_ == Move::Zip) zipFrame();
+        else if (move_ == Move::Glide) glideFrame(dt);
         else airFrame(dt);
         vel_ = disp_ * (1.0f / dt);
         moverDt_ = dt;
@@ -260,6 +275,7 @@ public:
         Mat4 moved = xf_;
         moved.r[3] = {pos_.x + disp_.x, pos_.y + disp_.y, pos_.z + disp_.z, 1};
         dropoff_.issue({moved, false, move_ == Move::Swing, vel_}, *world_);
+        if (move_ == Move::Glide) wings_.issue(moved, *world_);
         zipTarget(moved);
 
         Output o{};
@@ -322,6 +338,27 @@ private:
         camForward_ = camF;
     }
 
+    // STAND-IN for the HTM input update 0x113d250 (not ported): the fields the glide start and the glide read.
+    // +0x740 camera direction, +0x760 StickWorldDirection, +0x79c the stick when its magnitude (+0x7d4) is at
+    // least 0.02 else +0x740, +0x7a8 hero velocity.
+    void tmInput() {
+        st::TransitionManager& t = tm();
+        st::TmSet<Vec3>(t, 0x740, camForward_);
+        st::TmSet<Vec3>(t, 0x760, stickDir_);
+        t.swingDirScale = stickMag_ >= 0.02f ? stickDir_ : camForward_;
+        t.heroVel = vel_;
+        t.f7d4 = stickMag_;
+    }
+
+    // The move stick as Input_Axis 0x348aad0 averages it (msm2::input, docs/re/input.md).
+    void moveStickFrame(float dt) {
+        auto raw = [](float v) { return static_cast<int16_t>(std::lround(std::fmax(-1.0f, std::fmin(v, 1.0f)) * 32767.0f)); };
+        float x, y;
+        msm2::input::MoveStick(raw(pad_.lx), raw(pad_.ly), &x, &y);
+        axisX_.frame(x, dt);
+        axisY_.frame(y, dt);
+    }
+
     void setActor(Vec3 pos, Vec3 fwd) {
         Vec3 z = normalized(Vec3{fwd.x, 0, fwd.z});
         Vec3 x = cross(kUp, z);
@@ -362,6 +399,7 @@ private:
         mover_[0x460] = 0;
         std::memcpy(mover_ + 0x680, &forward_, 12);
         groundAbove_ = above;
+        groundValid_ = ground;
     }
     Vec3 moverVel(bool excludePlatform) { return st::MoverVelocity(smover(), excludePlatform); }
 
@@ -406,6 +444,10 @@ private:
             zipMotion();
             return;
         }
+        if (r == AirDriver::Result::Glide) {
+            glideEnter();
+            return;
+        }
         airMotion();
     }
 
@@ -426,10 +468,19 @@ private:
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
     bool webZip(uint32_t flags, uint32_t type) override { return zipStart(flags, type); }
+    bool wingsuitGlide(uint32_t flags, const float* arg, uint32_t anim) override {
+        const WingsFrame f = wingsFrame();
+        return wings_.start(tm(), flags, arg, anim, f, *this);
+    }
 
     // TransitionSwing accepted: HeroStateSwing transition data (0x13296d0 + 0x132c1a0, world attach: entity-local
-    // = world), then the driver's and the processor's OnEnter.
+    // = world), then the driver's and the processor's OnEnter. From the glide's CheckTransitions the OnEnter waits
+    // for the glide's OnExit.
     void startSwing(const st::SwingStartData& start) override {
+        if (glideNext_ == GlideNext::Swing) {
+            glideSwing_ = start;
+            return;
+        }
         st::SwingEnterData data;
         std::memcpy(&data, tun_->data, sizeof data);
         std::memset(data.target, 0, sizeof data.target);
@@ -496,6 +547,10 @@ private:
         st::SwingDriverOnExit(s(), o, *this);
         st::SwingProcExitObjects po{mover_, false, false, false, false};
         st::SwingProcOnExit(p(), 0, po, *this);
+        if (glideStart_) {
+            glideEnter();
+            return;
+        }
         if (move_ == Move::Zip) {
             zipMotion();
             return;
@@ -608,6 +663,193 @@ private:
         bool cone(const Vec3&, const Vec3&, float, float, Vec3&) override { return false; }
     };
 
+    // ---- web wings (HostWings: TransitionWingsuitGlide from the air and swing checks, HeroStateWingsuitGlide)
+
+    float trkF(uint32_t off) {
+        float v;
+        std::memcpy(&v, tun_->trk + off, 4);
+        return v;
+    }
+
+    // STAND-IN mover fields the glide reads and the host's mover does not keep: +0x444 ground distance (+0x278
+    // valid) and +0x6e0 are the height above the ground the host probes; movement mode +0x716 (vf18 0x350ec00)
+    // is 0 (standing) within 0.3 m of the ground, else 2 (airborne); no contact (+0x1a8 stays 0).
+    WingsFrame wingsFrame() {
+        std::memcpy(glideMover_, mover_, sizeof glideMover_);
+        std::memcpy(glideMover_ + 0x444, &groundAbove_, 4);
+        std::memcpy(glideMover_ + 0x6e0, &groundAbove_, 4);
+        glideMover_[0x278] = groundValid_;
+        glideMover_[0x716] = groundValid_ && groundAbove_ < 0.3f ? 0 : 2;
+        WingsFrame f{};
+        f.now = now_;
+        f.gameTime = now_;
+        f.dt = dt_;
+        f.xf = xf_;
+        f.camera = cam_;
+        f.mover = glideMover_;
+        f.moverVel = moverVel(true);
+        f.aero = trkF(0x398);
+        f.tracker3f8 = trkF(0x3f8);
+        f.trackerState = 0;  // STAND-IN until the tracker port (zip-port): 0xf2fcd0
+        f.heroGravity = tun_->heroGravity;
+        return f;
+    }
+
+    // The old state's OnExit has run (swing) or is not ported (air: the TM state change only); OnEnter and the
+    // first update this frame.
+    void glideEnter() {
+        glideStart_ = false;
+        air_.stateChanged(now_);
+        const WingsFrame f = wingsFrame();
+        wings_.enter(f, *this);
+        move_ = Move::Glide;
+        zip_.stateChanged(ZipState::Glide);
+        glideMotion(f);
+    }
+
+    void glideFrame(float dt) {
+        glideNext_ = GlideNext::None;
+        const WingsFrame f = wingsFrame();
+        if (!wings_.check(f, *this)) {
+            glideMotion(f);
+            return;
+        }
+        const GlideNext next = glideNext_;
+        glideNext_ = GlideNext::None;
+        switch (next) {
+            case GlideNext::Swing:
+                startSwing(glideSwing_);
+                swingMotion(dt);
+                return;
+            case GlideNext::Zip:
+                zipMotion();
+                return;
+            case GlideNext::Fall: {
+                AirFrame af = airFrame();
+                af.vel = glideFallVel_;
+                air_.enterFall(af, &glideFall_);
+                move_ = Move::Fall;
+                zip_.stateChanged(ZipState::Fall);
+                airMotion();
+                return;
+            }
+            case GlideNext::Land:
+                grounded_ = true;
+                move_ = Move::Fall;
+                return;
+            case GlideNext::None: break;
+        }
+        throw std::runtime_error("glide left for a state the host does not run");
+    }
+
+    void glideMotion(const WingsFrame& f) {
+        const HostWings::Motion m = wings_.update(f, *this);
+        disp_ = m.disp;
+        forward_ = normalized(Vec3{m.facing.x, 0, m.facing.z});
+        setActor(pos_, forward_);
+    }
+
+    // HeroButtonCache press state of one button: last press time and the press a Consume used.
+    struct Button {
+        double press = -1e9, used = -1e9;
+    };
+    Button& button(uint32_t action) {
+        if (action == 0xa8f5e0e4) return btnY_;  // kWingsuit
+        if (action == 0x5f911068) return btnB_;  // kRoll
+        throw std::runtime_error("glide button query for action " + std::to_string(action));
+    }
+
+    // WingsHost
+    float axis(uint32_t action, float window) override {
+        if (action == 0x4453c00) return axisX_.read(window);
+        if (action == 0x73420c96) return axisY_.read(window);
+        throw std::runtime_error("glide axis query for action " + std::to_string(action));
+    }
+    bool pressed(uint32_t action, float buffer) override {
+        const Button& b = button(action);
+        return b.press != b.used && now_ - b.press <= buffer;
+    }
+    bool down(uint32_t action) override {
+        if (action == 0xcd07a28) return pad_.rt > 0.12f;                     // kSwing
+        if (action == 0xa8f5e0e4) return (pad_.buttons & Pad::Y) != 0;       // kWingsuit
+        throw std::runtime_error("glide button held query for action " + std::to_string(action));
+    }
+    void consume(uint32_t action) override {
+        Button& b = button(action);
+        b.used = b.press;
+    }
+    bool divePressed() override { return (pad_.buttons & Pad::LS) != 0; }  // kFallDive held
+    bool floorPoint(const Vec3& from, Vec3* hit) override { return dropoff_.nearest(from, hit); }
+    bool dropoffNear(float a, float b) override {
+        return msm2::abilities::WingsDropoffNear(dropoff_.state(), actorPos(), a, b);
+    }
+    // The air component (HeroStateJumpLocal) answers in Jump, Fall and the swing jumps; the glide starts from the
+    // swing found none (dev/port-abilities-wings6).
+    int airState() override {
+        switch (move_) {
+            case Move::Jump:
+            case Move::Fall:
+            case Move::SwingRelease:
+            case Move::SwingJump: return 2;
+            case Move::Swing: return 0;
+            default: throw std::runtime_error(std::string("glide air state query in ") + stateName());
+        }
+    }
+    float airStateTime() override { return static_cast<float>(now_ - air_.enterTime()); }
+    // 0x12dce10 reads the air processor's landing prediction (+0x3a4 time to land, +0x3a8 a second time),
+    // written by 0x1455380 in the processor's batch A, which the host does not run. STAND-IN: the ballistic time
+    // to the ground the host probes.
+    float airStateAirTime() override {
+        const float g = tun_->heroGravity, vy = vel_.y;
+        return (vy + std::sqrt(vy * vy + 2.0f * g * groundAbove_)) / g;
+    }
+    // STAND-IN: no glide anim graph in the host (phase 0, nothing pending).
+    float graphPhase() override { return 0.0f; }
+    bool graphPending() override { return false; }
+    bool graphBlending() override { return false; }
+    bool graphNearEnd(float) override { return false; }
+    // STAND-IN until the tracker port: no swing momentum to carry (0xf30120 reads tracker +0x338/+0x334), no
+    // handoff.
+    void swingCarry(float* a, float* b, float* rate) override {
+        *a = *b = 0.0f;
+        *rate = 1.0f;
+    }
+    void swingHandoff(float, bool) override {}
+    bool landingEnabled() override { return false; }  // as the swing's LandingEnabled
+    bool landingIdle(float, float) override { return false; }
+    void landingPredict(float, float) override {}
+    bool swing() override {
+        glideNext_ = GlideNext::Swing;
+        if (air_.transitionSwing(airFrame(), *this)) return true;
+        glideNext_ = GlideNext::None;
+        return false;
+    }
+    bool webZip(uint32_t flags) override {
+        if (!zipStart(flags, 0)) return false;
+        glideNext_ = GlideNext::Zip;
+        return true;
+    }
+    bool fall(const Vec3& vel, uint32_t hash, uint32_t hashC, bool flag) override {
+        glideFall_ = st::DefaultFallRequest();
+        glideFall_.anim = hash;
+        glideFall_.f0c = hashC;
+        if (flag) {
+            glideFall_.flags98 |= 0x10;
+            glideFall_.flags99 |= 1;
+        }
+        glideFallVel_ = vel;
+        glideNext_ = GlideNext::Fall;
+        return true;
+    }
+    bool landIdle(const msm2::abilities::WingsLandIdle&) override {
+        glideNext_ = GlideNext::Land;
+        return true;
+    }
+    bool land(const msm2::abilities::WingsLand&) override {
+        glideNext_ = GlideNext::Land;
+        return true;
+    }
+
     Vec3 attachWorld(const Vec3& local) {
         const float* m = s().attachM;
         return {local.x * m[0] + local.y * m[4] + local.z * m[8] + m[12],
@@ -636,6 +878,7 @@ private:
             case Move::SwingRelease: return "swing_release";
             case Move::SwingJump: return "swing_jump";
             case Move::Zip: return "zip";
+            case Move::Glide: return "glide";
             default: return "?";
         }
     }
@@ -847,7 +1090,10 @@ private:
     bool ChaseZip(const Vec3*, float) override { return false; }
     bool WebYank() override { return false; }
     bool WebLineFire() override { return false; }
-    bool WingsuitGlide(uint32_t) override { return false; }
+    bool WingsuitGlide(uint32_t flags) override {
+        const WingsFrame f = wingsFrame();
+        return glideStart_ = wings_.start(tm(), flags, nullptr, 0, f, *this);
+    }
     bool SwingCorner() override { return false; }
     bool Tm1c0() override { return false; }
     bool Tm1f8() override { return false; }
@@ -1001,6 +1247,18 @@ private:
     float fov_ = 55.0f;
     double consumedJump_ = -1e9, groundJump_ = -1e30;
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
+    HostWings wings_;
+    // The state the glide's CheckTransitions requested, entered after its OnExit.
+    enum class GlideNext { None, Swing, Zip, Fall, Land };
+    GlideNext glideNext_ = GlideNext::None;
+    bool glideStart_ = false;  // the swing's CheckTransitions requested the glide
+    st::SwingStartData glideSwing_{};
+    st::FallRequest glideFall_{};
+    Vec3 glideFallVel_{};
+    alignas(16) uint8_t glideMover_[0x780] = {};
+    bool groundValid_ = false;
+    Button btnY_, btnB_;
+    msm2::input::Track axisX_, axisY_;
 };
 
 }  // namespace
@@ -1008,8 +1266,9 @@ private:
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
     if (!tuningPath.ends_with(".tst")) throw std::runtime_error("tuning path does not end in .tst: " + tuningPath);
     std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair";
-    std::string zipPath = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1) + "zip.tzt";
-    return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), zipPath, anim);
+    std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
+    return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
+                                    anim);
 }
 
 }  // namespace msm2host
