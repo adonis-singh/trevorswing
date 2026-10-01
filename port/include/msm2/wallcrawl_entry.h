@@ -1,0 +1,96 @@
+// MSM2 wall crawl entry: HeroTransitionManager TransitionWallCrawlEnter 0x1122ad0 (HTM slot +0x500) and the air
+// entry 0x112bed0 (slot +0x658, air CheckTransitions step 19) that finds the wall with the WallHunter and calls
+// it. RE notes: docs/re/abilities/wall-crawl.md.
+#pragma once
+#include <cstdint>
+
+#include "msm2/math.h"
+
+namespace msm2::wallcrawl {
+
+// HeroTransitionManager velocity history: 60 samples at +0xb0 (stride 0x18), newest at index +0x650.
+struct VelSample {
+  Vec3 dir;     // +0x00
+  float speed;  // +0x0c
+  double time;  // +0x10
+};
+
+// HeroTransitionManager fields and globals the entry reads.
+struct CrawlEntryInput {
+  uint32_t f7c0, f7c8;    // +0x7c0 bit 30 with +0x7c8 bit 9: locked (no entry); bit 30 alone: 30 degree limit
+  float f7d4;             // +0x7d4
+  uint8_t f7ff;           // +0x7ff, bit 5 skips the perch buttons
+  uint8_t f802;           // +0x802, bit 4 blocks the air entry
+  Vec3 f700;              // +0x700, picks the sign of the cylinder tangent
+  Vec3 pos;               // +0x710
+  Vec3 f76c;              // +0x76c
+  float fa8c, faf0;       // +0xa8c, +0xaf0
+  const VelSample* hist;  // +0xb0, 60 samples
+  int32_t head;           // +0x650
+  double now;             // f64 .data 0xc10e6f8
+};
+
+// HeroTraversalConfig 0x107dd60([cache+0x80]) +0x1c0..+0x1d4.
+struct CrawlAirConfig {
+  float maxDist;   // +0x1c0 horizontal distance to the wall point
+  float maxAngle;  // +0x1c4 degrees between +0x76c and the wall, and the history limit
+  float histTime;  // +0x1c8 seconds of history checked
+  float minAf0;    // +0x1cc
+  float maxVy;     // +0x1d0
+  float minVy;     // +0x1d4
+};
+
+// HeroStateWallCrawlEnter request (0xb25a3d0, constructor 0x13e14b0, fill 0x13e22e0).
+struct CrawlEnterRequest {
+  Vec3 point;          // +0x24 in entity space (0x35361d0)
+  Vec3 normal;         // +0x30 in entity space (0x3535ac0); the cylinder direction when on a cylinder
+  uint32_t entity;     // +0x3c handle
+  bool cylinder;       // +0x44 handle (0x34d2ea0) of the hunter's cylinder entity
+  Vec3 up;             // +0x4c argument; the signed cylinder tangent when on a cylinder
+  float f58;           // +0x58 argument (constructor -1)
+  uint32_t u5c;        // +0x5c argument
+  uint8_t type;        // +0x60 by the current state, see TransitionEnter
+  uint8_t jump, zip;   // +0x61, +0x62 from Perch: buttons 0xd69724b0 / 0x5f911068 pressed (and consumed)
+  uint8_t perch;       // +0x64 from Perch
+  Vec3 perchVel;       // +0x68 actor row 2 (unscaled) * [cache+0x310] vf+0x50
+};
+
+// Engine calls of the entry. hunter = [cache+0x288], mover = [cache+0xf8], buttons = [tm+0x60].
+struct CrawlEntryCalls {
+  virtual const CrawlAirConfig& AirConfig() = 0;
+  // 0xf5fd80(hunter, &point, &normal, &entity, 1, 2.0): the crawl surface the hunter's shape test found.
+  virtual bool HunterSurface(Vec3* point, Vec3* normal, uint32_t* entity) = 0;
+  virtual void SetAf4() = 0;                                        // tm byte +0xaf4 = 1
+  virtual Vec3 Mover88() = 0;                                       // *mover vf+0x88()
+  virtual bool NoCrawlVolume(const Vec3& point, const Vec3& normal) = 0;  // 0x146ad80(&point, &normal)
+  virtual bool HasState() = 0;                                      // 0x36743a0([tm+0x50], 0) != null
+  virtual bool StateIsA(uint32_t classInfo) = 0;                    // 0x29ba530(state vf+0x48(), classInfo)
+  virtual bool Tm538() = 0;                                         // tm vf+0x538(0, 0)
+  virtual bool Tm530() = 0;                                         // tm vf+0x530(-1.0, 0, 0, 0, 0, 0)
+  virtual bool HasPerchObj() = 0;                                   // [cache+0x310] != null
+  // [[tm+0x10]]: row 2 (+0x20) and +0x78; false without a transform.
+  virtual bool ActorRow2(Vec3* r2, float* s78) = 0;
+  virtual float PerchObjSpeed() = 0;                                // [cache+0x310] vf+0x50()
+  virtual bool Pressed(uint32_t hash) = 0;                          // 0x1056720(buttons, hash, 0.2, 0, 0)
+  virtual void Consume(uint32_t hash) = 0;                          // 0x1056b90(buttons, hash, 0.0, 0, 0)
+  virtual float MoverF6dc() = 0;                                    // mover f32 +0x6dc
+  virtual Vec3 EntityPoint(uint32_t entity, const Vec3& p) = 0;     // 0x35361d0(&out, &p, 0x28a8970(&entity))
+  virtual Vec3 EntityDir(uint32_t entity, const Vec3& d) = 0;       // 0x3535ac0(&out, &d, 0x28a8970(&entity))
+  // Hunter +0x23e4 (0xf5f120) resolves to an entity whose shape [ent] has type +0x5f == 4: closest point
+  // 0x29e7250(shape, &p, &point, &t, 0, 8) (t from 0) and tangent 0x429df0(shape, &tangent, t).
+  virtual bool Cylinder(const Vec3& point, Vec3* closest, Vec3* tangent) = 0;
+  virtual bool RequestEnter(const CrawlEnterRequest& q) = 0;        // [tm+0x50] vf+0x50(0xb25a3d0, &q)
+};
+
+// 0x1138ab0(tm, &dir, maxDeg, maxAge, slowOk): no sample younger than maxAge points more than maxDeg away
+// from dir; slow samples (speed < 0.05) fail unless slowOk.
+bool HistoryWithin(const CrawlEntryInput& in, const Vec3& dir, float maxDeg, float maxAge, bool slowOk);
+
+// 0x1122ad0(tm, &point, &normal, entity, &up, u5c, f58, 0, 0).
+bool TransitionEnter(const CrawlEntryInput& in, const Vec3& point, const Vec3& normal, uint32_t entity,
+                     const Vec3& up, uint32_t u5c, float f58, CrawlEntryCalls& c);
+
+// 0x112bed0(tm, &vel).
+bool AirEntry(const CrawlEntryInput& in, const Vec3& vel, CrawlEntryCalls& c);
+
+}  // namespace msm2::wallcrawl

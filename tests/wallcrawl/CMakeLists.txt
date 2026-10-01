@@ -8,3 +8,9 @@ difftest(wallcrawl_move_replay move_replay.cpp)
 add_executable(wallcrawl_move_oracle move_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_move_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_move_oracle COMMAND wallcrawl_move_oracle)
+
+# Oracle: the original wall crawl entry (air entry 0x112bed0, TransitionWallCrawlEnter 0x1122ad0, history check
+# 0x1138ab0) vs port/wallcrawl/entry.cpp on random states (needs the game files).
+add_executable(wallcrawl_entry_oracle entry_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_entry_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_entry_oracle COMMAND wallcrawl_entry_oracle)
