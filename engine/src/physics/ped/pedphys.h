@@ -44,6 +44,9 @@ void applyVelocity(uint64_t ped, float dt, uint64_t collider);
 uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9);
 // CPed vf +0x370 0x1b42d00: the write-back after the simulation (heading +0x560, SetMatrix 0xc435e0)
 void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8);
+// CPed vf +0x378 0x1b50640(ped, arg), called by the post-simulation loop 0x1049b30 right after the write-back
+// (0x104aa41): ped +0x15bc (ground height, -1e6 without ground) and +0x340 (ground state the next step reads).
+void groundUpdate(uint64_t ped, uint64_t arg);
 
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 uint64_t motionTask(uint64_t ped);                                        // 0x1b38e00(ped, 1): ped +0x1898

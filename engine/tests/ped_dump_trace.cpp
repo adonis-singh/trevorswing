@@ -11,7 +11,7 @@
 // --snap file: records {u64 live address, u64 1 if unreadable in the game, 4096 bytes}.
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
 // --lifted: runs each call on the original code and on the translation (pedphys::processPhysics, with --hook pp_post
-// pedphys::postPhysics), compares.
+// pedphys::postPhysics, with --hook pp_ground pedphys::groundUpdate), compares.
 // --loop out: the whole physics step on persistent memory (runLoop): which inputs other GTA code writes.
 #include <algorithm>
 #include <csetjmp>
@@ -429,9 +429,11 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         std::memcpy(&dt, r.xmm[1], 4);
         uint8_t al = 0;
         int code = sigsetjmp(g_callJmp, 1);
-        bool post = c.hook->name == "pp_post";
+        bool post = c.hook->name == "pp_post", ground = c.hook->name == "pp_ground";
         if (code == 0 && post) tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
-        if (code == 0 && !post) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
+        if (code == 0 && ground) tse::pedphys::groundUpdate(r.rcx, r.rdx);
+        if (code == 0 && !post && !ground) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
+        post = post || ground;
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
         if (code != 0) {
@@ -510,7 +512,7 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
 
 // --loop out: the player's physics step on persistent memory, in recorded order: ProcessPhysics (translation), the
 // integration job for the player's collider (translation, on a one-collider copy of the job pj_vel ran in), the
-// write-back (translation) and the ground update 0x1b50640 (original). Before each call, memory is compared with
+// write-back and the ground update 0x1b50640 (translations). Before each call, memory is compared with
 // the call's pre dumps (4-byte words), then the dumps are applied. A word that differs was written outside these
 // four functions between the calls: an input the engine's host must produce. Writes per word: hook label +offset
 // calls differing, calls compared, first (previous-step value, recorded value).
@@ -601,12 +603,8 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
         if (code == 0) {
             if (h == "pp_process") tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
             else if (h == "pp_post") tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
-            else if (h == "pp_ground") {
-                Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + c.hook->rva, 0, 0};
-                for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
-                std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
-                invoke(&a);
-            } else {
+            else if (h == "pp_ground") tse::pedphys::groundUpdate(r.rcx, r.rdx);
+            else {
                 counter = 0, index = 0, array = r.rcx, outFlag = 0;
                 auto jb = job->pre_dump("job");
                 std::memcpy(jobCopy, jb.data(), sizeof jobCopy);

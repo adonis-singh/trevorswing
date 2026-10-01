@@ -10,6 +10,7 @@ namespace tse::pedphys {
 namespace {
 
 #include "1b42d00.inc"
+#include "1b50640.inc"
 #include "1b67620.inc"
 
 }  // namespace
@@ -22,6 +23,11 @@ uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9) {
 void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8) {
     tebOnce();
     f1b42d00::liftedPostPhysics(reinterpret_cast<const void*>(ped), rdx, r8);
+}
+
+void groundUpdate(uint64_t ped, uint64_t arg) {
+    tebOnce();
+    f1b50640::liftedGround(reinterpret_cast<const void*>(ped), arg);
 }
 
 }  // namespace tse::pedphys
