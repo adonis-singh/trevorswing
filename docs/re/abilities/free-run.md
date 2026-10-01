@@ -153,6 +153,23 @@ IssueDismountClearableTests (0x10a1a90, by its query name; preset 3 with the act
 above the first target (+0x5d28). It sends a 0.4 sweep 10 m along the stick (+0x61d4), then six 8 m rays straight
 down (flag 0, +0x61d8..+0x61ec) from 1, 2, .. 6 m along it, each step added to the previous ray's ends.
 
+The search phase 0x10a4ca0 (Search) gets the config from 0x10a06c0. Its query box runs along the stick from the
+hero (+0x84, +0xec): along -2..searchAlong + 1, dy +-(searchDy + 1), lateral searchLateral + 1 (searchLateral2
+from the second free run, runCount > 1), flat. Candidates fill cand (max 64) and are scored, then the directed
+candidates are found and scored. It then clears fit found/clear (+0x5c64). Unless perched, the run-launch fit runs
+over cand: {alongNear -0.5, alongMax config +0x20 (+0x24 while pointOverride is nonzero; NaN reads as zero), dy
+-0.25..0.42, facing 0.05, side 0, reach config +0x40..+0x4c, Ahead allowed, both tests, keep point}. It stops at
+the first candidate beyond alongMax. A fit without Ahead or TwoSided ends the loop; otherwise it is copied to
++0x5c24 with found/clear. It ends there unless the candidate's along is at most 0 (so a later fit can replace one
+at or behind the hero). Then comes IssueRunLaunchValidation. The result buffer reuses the query's stack, so the
+fit's unwritten bytes in the copy are query bytes; nothing reads them. SelectStepUp, the target list from the
+hero (+0x5d18, count +0x5ee8) and SelectMeleeVault follow. The dismount tests reset +0x61f4/+0x61f5 and
++0x61f0 = -1. They go out when perched, with targets, and the first target without markup +0x131 is within 2.5
+along the stick and at most 0.36999997 above the hero. Every other target must be within max(along0, 2.5) and,
+when it is, at most 0.36999997 above the first. Then the first target's +0x4c, +0x61f4 = 1 and +0x61f0 = the
+furthest along are set, and IssueDismountClearableTests runs. Last, the second target list (+0x5eec, count
++0x60c8, zeroed first) starts from the step-up target's point (+0x60bc) while stepUp.clear.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

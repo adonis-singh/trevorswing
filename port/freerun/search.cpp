@@ -665,7 +665,7 @@ void TargetList(const FreeRunTargeting& h, const FreeRunConfig& cfg, const Vec3&
     for (uint32_t j = 0; j < seenCount; ++j)
       if (seen[j] == w.entityId(c.e.handle)) known = true;
     rq.alongMax = float(extra + rq.alongMax);
-    FitResult r;
+    FitResult r{};
     const FitStatus status = Fit(h, rq, c, s, i, &r, known, w);
     rq.alongMax = float(sf(rq.alongMax) - extra);
     if (status == kFitTooClose) fallback = w.entityId(c.e.handle);
@@ -832,6 +832,91 @@ void Score(const FreeRunTargeting& h, CandidateScore* score, SegCandidate* cand,
         score[j].flags |= kScoreOpposed;
       }
     }
+  }
+}
+
+void Search(FreeRunTargeting& h, const FreeRunConfig& cfg, SearchWorld& w) {
+  const Vec3 hero{h.frame.r[3].x, h.frame.r[3].y, h.frame.r[3].z};
+  ledge::SegQuery q = ledge::InitQuery();
+  ledge::SetLine(q, hero, h.stickDir);
+  q.alongMax = float(sf(1.0f) + cfg.searchAlong);
+  q.alongMin = -2.0f;
+  q.dyMax = float(sf(1.0f) + cfg.searchDy);
+  q.dyMin = float(-sf(cfg.searchDy) - sf(1.0f));
+  q.lateral = float(sf(1.0f) + (h.runCount <= 1 ? cfg.searchLateral : cfg.searchLateral2));
+  q.flat = 1;
+  h.candCount = Candidates(h, h.cand, kCandidateCap, q, w);
+  std::memset(h.score, 0, sizeof h.score);
+  Score(h, h.score, h.cand, h.candCount, w);
+  DirectedCandidates(h, cfg, w);
+  std::memset(h.score2, 0, sizeof h.score2);
+  Score(h, h.score2, h.cand2, h.cand2Count, w);
+
+  h.fit.found = h.fit.clear = 0;
+  if (!h.perched) {
+    // ucomiss / jne: NaN reads as zero.
+    const auto zero = [](float x) { return !(x < 0.0f) && !(x > 0.0f); };
+    const Vec3& po = h.pointOverride;
+    FitRequest rq{};
+    rq.origin = hero;
+    rq.dir = h.stickDir;
+    rq.alongNear = -0.5f;
+    rq.alongMax = zero(po.x) && zero(po.y) && zero(po.z) ? cfg.launchAlong : cfg.launchAlongOverride;
+    rq.dyMin = -0.25f, rq.dyMax = 0.42f;
+    rq.facingMin = 0.05f, rq.sideMin = 0.0f;
+    rq.reachNear = cfg.reachNear, rq.reachFar = cfg.reachFar, rq.reachDist = cfg.reachDist;
+    rq.reachOblique = cfg.reachOblique;
+    rq.allowAhead = 1, rq.needBoth = 1, rq.keepPoint = 1;
+    FitResult r{};
+    for (uint32_t i = 0; i < h.candCount; ++i) {
+      if (!(rq.alongMax >= h.cand[i].along)) break;
+      if (Fit(h, rq, h.cand[i], h.score[i], i, &r, false, w) != kFit) continue;
+      if (!(h.score[i].flags & (kScoreAhead | kScoreTwoSided))) break;
+      std::memcpy(&h.fit, &r.target, sizeof(FitTarget));
+      h.fit.found = h.fit.clear = 1;
+      if (!(0.0f >= h.cand[i].along)) break;
+    }
+    IssueRunLaunchValidation(h, w);
+  }
+  SelectStepUp(h, cfg, w, w);
+  TargetList(h, cfg, hero, h.stickDir, h.targets, &h.targetCount, w);
+  SelectMeleeVault(h, cfg, w);
+
+  h.dismount = h.dismountClear = 0;
+  h.dismountAlong = -1.0f;
+  if (h.targetCount && h.perched && !h.targets[0].markup[3]) {
+    constexpr float kLevel = 0x1.7ae146p-2f;  // 0.36999997
+    const sf hx = hero.x, hy = hero.y, hz = hero.z;
+    const Vec3& d = h.stickDir;
+    const Vec3& p0 = h.targets[0].point;
+    const sf dy0 = sf(p0.y) - hy;
+    sf furthest = ((sf(p0.x) - hx) * d.x + sf(d.y) * dy0) + (sf(p0.z) - hz) * d.z;
+    if (!(furthest > sf(2.5f)) && !(dy0 > sf(kLevel))) {
+      const sf limit = fmax_sse(furthest, sf(2.5f));
+      bool within = true, level = true;
+      for (uint32_t i = 1; i < h.targetCount; ++i) {
+        const Vec3& p = h.targets[i].point;
+        const sf along = ((sf(p.x) - hx) * d.x + (sf(p.y) - hy) * d.y) + (sf(p.z) - hz) * d.z;
+        const bool beyond = along > limit;
+        furthest = fmax_sse(along, furthest);
+        if (beyond)
+          within = false;
+        else if (sf(p.y) - p0.y > sf(kLevel))
+          level = false;
+      }
+      if (level && within) {
+        h.targets[0].dismount = 1;
+        h.dismount = 1;
+        h.dismountAlong = float(furthest);
+        IssueDismountClearableTests(h, h.stickDir, w);
+      }
+    }
+  }
+
+  h.stepTargetCount = 0;
+  if (h.stepUp.clear) {
+    h.stepTargetOrigin = h.stepUp.point;
+    TargetList(h, cfg, h.stepTargetOrigin, h.stickDir, h.stepTargets, &h.stepTargetCount, w);
   }
 }
 

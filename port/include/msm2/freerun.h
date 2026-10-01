@@ -117,7 +117,10 @@ struct FreeRunConfig {
   float searchAlong;      // +0x10 search box: along the stick up to this + 1; the target list's alongMax
   float targetDyMin;      // +0x14 the target list's dyMin
   float searchDy;         // +0x18 and +-(this + 1) vertically; the target list's dyMax
-  uint8_t _1c[0x24];
+  uint8_t _1c[4];
+  float launchAlong;      // +0x20 the run-launch fit's alongMax (0x10a4ca0)
+  float launchAlongOverride;  // +0x24 the same while the point override is set
+  uint8_t _28[0x18];
   float reachNear;        // +0x40 the fit requests' reach (FitRequest +0x48..+0x54)
   float reachFar;         // +0x44
   float reachDist;        // +0x48
@@ -335,7 +338,7 @@ void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w);
 // 0x10a1ed0 IssueMeleeVaultTargetValidation: stamps meleeVaultFrame; with meleeVault.clear, the step-up
 // validation's sweeps, ray and drop sweeps toward the melee vault target, plus 0.2 sweeps from 1 m above it to
 // 1.2 m above the meleeVaultEntity's position (at least as high) and down to that point.
-struct MeleeVaultWorld : FitWorld, ValidationWorld, EntityWorld {
+struct MeleeVaultWorld : virtual FitWorld, ValidationWorld, virtual EntityWorld {
   virtual uint32_t frameCounter() = 0;  // [0xc10e6f4]
 };
 void IssueMeleeVaultValidation(FreeRunTargeting& h, MeleeVaultWorld& w);
@@ -388,7 +391,7 @@ bool InsertTarget(const FreeRunTargeting& h, const FreeRunConfig& cfg, const Fit
                   TargetRank* ranks, uint32_t cap, uint32_t* count, const FitResult& r);
 
 // The engine calls of MarkupTarget.
-struct MarkupWorld : EntityWorld {
+struct MarkupWorld : virtual EntityWorld {
   virtual uint64_t trackerTarget() = 0;                            // 0xf2fde0([cache+0x250])
   virtual uint64_t markup(uint64_t entity, uint8_t bytes[4]) = 0;  // component 0xb1f0c00 (0 without), +0x12e..+0x131
   virtual uint32_t linkCount(uint64_t markup) = 0;                 // 0xf0f1e0
@@ -407,7 +410,7 @@ struct MarkupWorld : EntityWorld {
 bool MarkupTarget(const FreeRunTargeting& h, const Vec3& origin, uint64_t entity, FitTarget* out, uint32_t* count,
                   MarkupWorld& w);
 
-struct TargetWorld : FitWorld, MarkupWorld {};
+struct TargetWorld : virtual FitWorld, MarkupWorld {};
 
 // 0x109d730: the ranked list (up to 4, InsertTarget) of the candidates that fit from origin heading dir with the
 // target request (alongNear 1, along / dy and reach from the config, facing 0.4, kind 4 allowed, both tests),
@@ -432,5 +435,14 @@ struct ScoreWorld : ledge::RefLookup {
 // kScoreTwoSided and the hero on the side's positive side, the candidate's entry flag is normalized to 0 / 1
 // and the entry refreshed (0xfaa060).
 void Score(const FreeRunTargeting& h, CandidateScore* score, SegCandidate* cand, uint32_t n, ScoreWorld& w);
+
+struct SearchWorld : DirectedWorld, ScoreWorld, TargetWorld, MeleeVaultWorld {};
+
+// 0x10a4ca0, the search phase. Candidates in a box around the stick line (along -2..searchAlong + 1, +-(searchDy +
+// 1), lateral searchLateral(2) + 1, flat) and the directed ones, both scored. Unless perched, the run-launch fit
+// over them (the first Ahead or TwoSided fit is kept at +0x5c24; one at or behind the hero is replaced by a later
+// one) and its validation. Then the step-up, the target list, the melee vault, the dismount tests and the target
+// list from the step-up target.
+void Search(FreeRunTargeting& h, const FreeRunConfig& cfg, SearchWorld& w);
 
 }  // namespace msm2::freerun
