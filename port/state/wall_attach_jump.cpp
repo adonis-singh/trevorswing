@@ -1,7 +1,6 @@
 // HeroTransitionManager vf90 0x1112330 (the wall crawl's jump) and the motion part of 0xf3ba60.
-#include <cstring>
-
 #include "msm2/abilities_swing_corner.h"
+#include "msm2/state_ground_jump.h"
 #include "msm2/state_wall_attach_jump.h"
 
 namespace msm2::state {
@@ -63,17 +62,7 @@ bool TransitionWallAttachJump(const Vec3& up, const Vec3& stick, float f7d4, flo
   const JumpSpeedConfig sc = env.SpeedConfig();
   const sf mag = sf(f7d4) < sf(stickMin) ? sf(F(0x3ea8f5c3)) : sf(f7d4);
 
-  FallData jd;
-  std::memset(&jd, 0, sizeof jd);
-  jd.typeId = typeId;
-  jd.size = 0x9c;
-  jd.minStartY = F(0xf149f2ca);
-  jd.f7c = -1.0f;
-  jd.f80 = -1.0f;
-  jd.f84 = F(0x7149f2ca);
-  jd.f88 = -1.0f;
-  jd.f92 = 0x3e;
-  jd.trk97 = 0xff;
+  FallData jd = JumpDataBase(typeId);
   jd.flags |= 1;
   jd.dir = abilities::JumpDataDirection(out, {0.0f, 1.0f, 0.0f});
   jd.f74 = f7d4;

@@ -305,14 +305,19 @@ struct TransitionManager {
   double stateTime;  // +0xa0 actor time of the last state change (TransitionSwing: p.minAge)
   uint8_t pada8[0x700 - 0xa8];
   Vec3 facing;       // +0x700 TransitionSwingJump: direction used when the release velocity is ~0
-  uint8_t pad70c[0x778 - 0x70c];
+  uint8_t pad70c[0x720 - 0x70c];
+  Mat4 cam;          // +0x720 camera matrix (TransitionGroundJump's stick cone)
+  Vec3 stick;        // +0x760 stick direction in the world
+  uint8_t pad76c[0x778 - 0x76c];
   Vec3 camDir;       // +0x778 TransitionSwing: reference direction for the upward-speed limit
   uint8_t pad784[0x79c - 0x784];
   Vec3 swingDirScale;  // +0x79c TransitionSwing dive request: direction = horizontal speed * this
   Vec3 heroVel;      // +0x7a8 hero velocity (TransitionSwing uses it when the request has no direction)
   uint8_t pad7b4[0x7c0 - 0x7b4];
-  int32_t f7c0;      // +0x7c0 negative: no transitions (swing exit forced, swing start refused)
-  uint8_t pad7c4[0x7d0 - 0x7c4];
+  int32_t f7c0;      // +0x7c0 negative: no transitions (swing exit forced, swing start refused); TransitionGroundJump
+                     //        bits 5 and 6
+  uint32_t f7c4;     // +0x7c4 bit 14 clear: charge input enabled
+  uint8_t pad7c8[0x7d0 - 0x7c8];
   uint32_t f7d0;     // +0x7d0 TransitionSwingJump flag bits 12, 13, 19
   float f7d4;        // +0x7d4 TransitionSwing: > 0.1 enables the upward-speed limit
   uint8_t pad7d8[0x7ff - 0x7d8];
@@ -321,7 +326,13 @@ struct TransitionManager {
   uint8_t pad801;
   uint8_t f802;      // +0x802 bit 5: 0x1138d20 (swing held in assist mode)
   uint8_t f803;      // +0x803 bit 0: swing start blocked
-  uint8_t pad804[0xb20 - 0x804];
+  uint8_t pad804[0x844 - 0x804];
+  uint8_t f844, f845;  // +0x844 with +0x845: TransitionGroundJump forces type 1; +0x845 alone counts as a press
+  uint8_t pad846[0xa8c - 0x846];
+  uint32_t fa8c;     // +0xa8c zeroed by TransitionGroundJump flag 2
+  uint8_t pada90[0xae7 - 0xa90];
+  uint8_t fae7;      // +0xae7 TransitionGroundJump flag 0x8000: limit the stick to 45 degrees of the camera
+  uint8_t pade8[0xb20 - 0xae8];
   double failTime;   // +0xb20 TransitionSwing: time of the last swing-fail event (stores now - previous)
   uint8_t padb28[0xb48 - 0xb28];
   uint64_t fb48;     // +0xb48 cleared by TransitionSwingJump
@@ -338,6 +349,9 @@ struct TransitionManager {
   uint8_t padba8[0xbc0 - 0xba8];
 };
 static_assert(offsetof(TransitionManager, stateTime) == 0xa0 && offsetof(TransitionManager, facing) == 0x700 &&
+              offsetof(TransitionManager, cam) == 0x720 && offsetof(TransitionManager, stick) == 0x760 &&
+              offsetof(TransitionManager, f7c4) == 0x7c4 && offsetof(TransitionManager, f844) == 0x844 &&
+              offsetof(TransitionManager, fa8c) == 0xa8c && offsetof(TransitionManager, fae7) == 0xae7 &&
               offsetof(TransitionManager, camDir) == 0x778 && offsetof(TransitionManager, swingDirScale) == 0x79c &&
               offsetof(TransitionManager, heroVel) == 0x7a8 && offsetof(TransitionManager, f7c0) == 0x7c0 &&
               offsetof(TransitionManager, f7d0) == 0x7d0 && offsetof(TransitionManager, f7d4) == 0x7d4 &&
