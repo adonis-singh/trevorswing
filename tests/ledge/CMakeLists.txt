@@ -12,3 +12,5 @@ target_include_directories(ledge_world PRIVATE ${PROJECT_SOURCE_DIR}/volumes/run
 add_test(NAME ledge_world COMMAND ledge_world ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp)
 difftest(ledge_query_oracle query_oracle.cpp)
 target_link_libraries(ledge_query_oracle PRIVATE swingoracle)
+difftest(ledge_points_oracle points_oracle.cpp)
+target_link_libraries(ledge_points_oracle PRIVATE swingoracle)

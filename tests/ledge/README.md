@@ -17,6 +17,7 @@ validated on:
 | `ledge_fill` | LedgePathHunter filler 0xfa1bb0: bounds precheck against the game's branch; accept decision, entry bytes (side 0xfa5e20 included) and list slot against the entry write 0xfaa110 |
 | `ledge_update` | LedgePathHunter::Update 0xfa24f0: list 3 range in the list config, the nine query spheres 0x30f01e0 (list 3 along the camera's forward row) |
 | `ledge_ref` | LedgeRef refresh 0xfa9d80: whole entry after the call (point at t through the transform 0x394bc0, extra, joint offset read inside the call, tangent with flip, side) |
+| `ledge_points_oracle` | exe oracle (not recorded): Curve::SetFromPoints 0x29e86d0 on 3 and 4 points in the shapes of ScaledAnimToLedge's camera curve and random ones; transform header, curve, coefficients, segment lengths and samples byte for byte |
 | `ledge_world` | not a difftest: `volumes/runtime/ledgeworld.h` on the LS `.tslp` (curve objects vs the file's points, `HunterFrame` entries on their paths and inside their list's height band) |
 
 `slice_rec.py` copies a subset of frames of a recording too large to load.

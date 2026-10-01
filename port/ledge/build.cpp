@@ -1,10 +1,111 @@
-// Loader curve init 0x29e7c90: runtime curve 0x3110b20 and curve transform header 0x2cf5bd0 / 0x3116f10.
+// Curve init: the loader's 0x29e7c90 (runtime curve 0x3110b20) and Curve::SetFromPoints 0x29e8140, both
+// ending in the curve transform header 0x2cf5bd0 / 0x3116f10.
 #include <cstring>
 
 #include "msm2/ledge.h"
 
 namespace msm2::ledge {
 namespace {
+
+// One lane of vfmadd231ps: a * b + c, rounded once.
+sf Fma(sf a, sf b, sf c) { return sf(__builtin_fmaf(a.v, b.v, c.v)); }
+
+// 0x2cf5bd0(x, m, centre + radius, half): the matrix with its w column forced, bounds, matrix class and scale
+// (0x3116f10), and x.f6c = clock (the global at 0xc10e6f4).
+void SetHeader(CurveXform& x, const Mat4& m, const Vec3& center, float radius, const Vec3& half, float clock) {
+  Vec3 scale;
+  const uint8_t cls = MatrixClass(m, &scale);
+  x.m = m;
+  x.m.r[0].w = x.m.r[1].w = x.m.r[2].w = 0.0f;
+  x.m.r[3].w = 1.0f;
+  x.center = center;
+  x.radius = radius;
+  x.half = half;
+  x.scale = scale;
+  x.f5c = (x.f5c & ~0x1fu) | cls;
+  x.f6c = clock;
+}
+
+// 0x3109290 then 0x3108f30: the centripetal Catmull-Rom cubic of segment B-C (k = a, b, c, d; a = B), knot
+// intervals the square roots of the chord lengths A-B, B-C, C-D.
+void CatmullRom(Vec3* k, const Vec3& A, const Vec3& B, const Vec3& C, const Vec3& D) {
+  const sf d0 = sqrt_ss(fmax_sse(sf(Len(A - B)), sf(0.0f)));
+  const sf d1 = sqrt_ss(fmax_sse(sf(Len(B - C)), sf(0.0f)));
+  const sf d2 = sqrt_ss(fmax_sse(sf(Len(C - D)), sf(0.0f)));
+  k[0] = B;
+  // ucomiss / jne: d1 zero or NaN gives a constant segment.
+  if (!(d1 < sf(0.0f) || d1 > sf(0.0f))) {
+    k[1] = k[2] = k[3] = {0.0f, 0.0f, 0.0f};
+    return;
+  }
+  const sf t0 = d0 == sf(0.0f) ? d1 : d0, t2 = d2 == sf(0.0f) ? d1 : d2;
+  const sf s9 = d1 + t2, s10 = -t0;
+  const sf s7 = d1 - s9;
+  const sf s4 = d1 * d1;
+  const sf s12 = s4 / ((d1 - s10) * s10);
+  const sf s13 = -(d1 / (s9 * s10));
+  const sf s14 = sf(1.0f) / ((s10 - d1) * t2);
+  const sf s15 = s4 / (s9 * t2);
+  const sf s6 = d1 / s10 + sf(1.0f);
+  const sf c8 = ((s10 + d1) - s9) - s9, c7 = -s12 - s12;
+  const sf r10 = s10 - s9;
+  const sf c6 = r10 - s9;
+  auto axis = [&](float a, float b, float c, float d, float* ob, float* oc, float* od) {
+    *ob = float((s12 * a - s6 * b) - ((s7 * c) * s10) * s14);
+    *oc = float((((c6 * b) * s13 + c7 * a) + ((c8 * c) * d1) * s14) - s15 * d);
+    *od = float(((s12 * a - (r10 * b) * s13) - ((r10 * c) * d1) * s14) + s15 * d);
+  };
+  axis(A.x, B.x, C.x, D.x, &k[1].x, &k[2].x, &k[3].x);
+  axis(A.y, B.y, C.y, D.y, &k[1].y, &k[2].y, &k[3].y);
+  axis(A.z, B.z, C.z, D.z, &k[1].z, &k[2].z, &k[3].z);
+}
+
+// 0x310ba40 (0x310c5e0 is the same on [0, 1]): length of segment k over [u0, u1] by Simpson's rule on
+// |p'(u)|, 258 intervals (from the step count 0x100: ((0x100 + 5) & ~3) - 2) evaluated four lanes at a time
+// with weights 1 4 2 4 ... 2 4 1, the lanes summed at the end.
+sf SegmentLength(const Vec3* k, sf u0, sf u1) {
+  constexpr int kIntervals = 258;
+  const sf h = (u1 - u0) / sf(float(kIntervals));
+  const sf off[4] = {0.0f, h, h + h, h * sf(3.0f)};
+  const Vec3 &b = k[1], &c = k[2], &d = k[3];
+  auto speed = [&](sf u) {
+    const sf u2 = u + u, u3 = (u * u) * sf(3.0f);
+    const sf x = Fma(d.x, u3, Fma(c.x, u2, b.x));
+    const sf y = Fma(d.y, u3, Fma(c.y, u2, b.y));
+    const sf z = Fma(d.z, u3, Fma(c.z, u2, b.z));
+    return sqrt_ss(Fma(x, x, Fma(y, y, z * z)));
+  };
+  static const float kFirst[4] = {1.0f, 4.0f, 2.0f, 4.0f}, kMid[4] = {2.0f, 4.0f, 2.0f, 4.0f},
+                     kEnd[4] = {0.0f, 0.0f, -1.0f, -4.0f};
+  sf acc[4], last[4];
+  for (int j = 0; j < 4; ++j) {
+    last[j] = speed(u0 + off[j]);
+    acc[j] = last[j] * sf(kFirst[j]);
+  }
+  for (int i = 4; i <= kIntervals; i += 4) {
+    const sf base = sf(float(i)) * h + u0;
+    for (int j = 0; j < 4; ++j) {
+      last[j] = speed(base + off[j]);
+      acc[j] = Fma(last[j], sf(kMid[j]), acc[j]);
+    }
+  }
+  for (int j = 0; j < 4; ++j) acc[j] = Fma(last[j], sf(kEnd[j]), acc[j]);
+  return ((((acc[0] + acc[1]) + acc[2]) + acc[3]) * h) * sf(FloatFromBits(0x3eaaaaab));
+}
+
+// 0x310b840 on the sampler's spans of 1/8 segment: a span ending on a segment boundary ends at u = 1 of the
+// previous segment, so both ends lie on one segment (the original sums the whole segments between the ends
+// otherwise).
+sf ArcLength(const Spline& s, sf a, sf b) {
+  const SegU p = SplineSegment(s, a.v);
+  SegU q = SplineSegment(s, b.v);
+  if (q.seg > p.seg && !(sf(q.u) >= sf(FloatFromBits(0x38d1b717)))) {
+    q.seg--;
+    q.u = 1.0f;
+  }
+  if (q.seg != p.seg) __builtin_trap();
+  return SegmentLength(s.coef + 4 * p.seg, p.u, q.u);
+}
 
 template <class T>
 T rd(const uint8_t* p, size_t off) {
@@ -116,19 +217,69 @@ void InitFromBaked(CurveObject& o, const uint8_t* S, float clock) {
       c.nsamples = uint16_t(nsmp);
     }
   }
-  // 0x2cf5bd0(R, S, S + 0x80, S + 0x90)
-  Mat4 m;
-  std::memcpy(&m, S, sizeof(Mat4));
-  Vec3 scale;
-  const uint8_t cls = MatrixClass(m, &scale);
-  x.m = m;
-  std::memcpy(&x.center, S + 0x80, 16);
-  std::memcpy(&x.half, S + 0x90, 12);
-  x.m.r[0].w = x.m.r[1].w = x.m.r[2].w = 0.0f;
-  x.m.r[3].w = 1.0f;
-  x.scale = scale;
-  x.f5c = (x.f5c & ~0x1fu) | cls;
-  x.f6c = clock;
+  SetHeader(x, rd<Mat4>(S, 0), rd<Vec3>(S, 0x80), rd<float>(S, 0x8c), rd<Vec3>(S, 0x90), clock);
+}
+
+void InitFromPoints(CurveObject& o, const Vec3* pts, int n, float clock) {
+  if (n < 3) __builtin_trap();
+  Vec3 lo = pts[0], hi = pts[0];
+  for (int i = 1; i < n; ++i) {
+    lo = {fmin_sse(pts[i].x, lo.x), fmin_sse(pts[i].y, lo.y), fmin_sse(pts[i].z, lo.z)};
+    hi = {fmax_sse(pts[i].x, hi.x), fmax_sse(pts[i].y, hi.y), fmax_sse(pts[i].z, hi.z)};
+  }
+  const sf half = 0.5f;
+  const Vec3 center{float((sf(hi.x) + lo.x) * half), float((sf(hi.y) + lo.y) * half),
+                    float((sf(hi.z) + lo.z) * half)};
+  const Vec3 ext = hi - center;
+  static const Mat4 kIdentity = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+  SetHeader(o.x, kIdentity, center, Len(ext), ext, clock);
+
+  Curve& c = o.x.curve;
+  o.pts.assign(pts, pts + n);
+  o.up.clear();
+  c.pts = o.pts.data();
+  c.up = nullptr;
+  c.npts = c.f34 = uint16_t(n);
+  c.flags = 0;
+  c.ctype = 0;
+  c.k0 = 0;
+
+  Spline& s = o.spline;
+  s = Spline{};
+  s.n = s.f22 = uint16_t(n);
+  o.coef.assign(4 * n, Vec3{0.0f, 0.0f, 0.0f});
+  for (int i = 0; i < n; ++i) o.coef[4 * i] = pts[i];
+  for (int i = 0; i + 1 < n; ++i) {
+    auto at = [&](int j) -> const Vec3& { return pts[j < 0 ? 0 : j < n ? j : n - 1]; };
+    CatmullRom(&o.coef[4 * i], at(i - 1), pts[i], at(i + 1), at(i + 2));
+  }
+  s.coef = o.coef.data();
+  o.seg.assign(2 * n, 0.0f);
+  sf cum = 0.0f;
+  for (int i = 0; i + 1 < n; ++i) {
+    const sf len = SegmentLength(&o.coef[4 * i], 0.0f, 1.0f);
+    o.seg[2 * i] = len.v;
+    o.seg[2 * i + 1] = cum.v;
+    cum = cum + len;
+  }
+  s.seg = o.seg.data();
+  o.splineUp.clear();
+  c.spline = &s;
+
+  // 0x310b590: 8 samples per segment, each the arc length of 1/8 of a segment (0x3109890 maps segment units
+  // to the spline parameter), accumulated.
+  const int nseg = n - 1;
+  const int nsmp = nseg * 8 + 1;
+  o.samples.assign(nsmp, 0.0f);
+  const sf step = sf(1.0f) / sf(8.0f), segs = sf(float(nseg));
+  sf acc = 0.0f;
+  for (int i = 1; i < nsmp; ++i) {
+    const sf a = Sat((sf(float(i - 1)) * step) / segs), b = Sat((sf(float(i)) * step) / segs);
+    acc = acc + ArcLength(s, a, b);
+    o.samples[i] = acc.v;
+  }
+  c.samples = o.samples.data();
+  c.nsamples = uint16_t(nsmp);
 }
 
 }  // namespace msm2::ledge

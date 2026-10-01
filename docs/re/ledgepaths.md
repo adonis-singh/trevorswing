@@ -46,6 +46,26 @@ Per baked record S (LedgePaths entry +0x60): n `+0x9c`, points `+0x9e`, up `+0xa
 
 Port: `InitFromBaked` (build.cpp). Test `ledge_build`.
 
+### Curve from points (0x29e86d0 -> 0x29e8140)
+
+Curve::SetFromPoints on a curve transform, used by ScaledAnimToLedge's camera motion vf19 (3 or 4 points,
+no up vectors, spline type 0, flags 0). 0x29e8140: bounds of the points (min/max with the point as the first
+operand), centre = (max + min) * 0.5, half = max - centre, radius = Len(half); 0x2cf5bd0 with the identity
+matrix; then the points copied into one block with the samples, 0x31103d0 -> 0x3110600 (curve header, straight
+test for n == 2) -> 0x3110f30 (spline storage, `k0 = min(k0, n-2)`), and 0x310b590 for the samples.
+- **0x310bf90** coefficients, type 0: per segment i (not looping), 0x3109290 on the points
+  `P[clamp(i-1)], P[i], P[min(i+1)], P[min(i+2)]`: knot intervals `sqrt(max(Len(chord), 0))` for A-B, B-C,
+  C-D (centripetal Catmull-Rom), then 0x3108f30 (a = B; b, c, d from the intervals; a zero or NaN middle
+  interval gives a constant segment; a zero outer interval takes the middle one). The last block's b, c, d are 0.
+- **0x310c5e0** segment lengths: Simpson's rule on `|b + 2cu + 3du^2|` over 258 intervals
+  (`((0x100 + 5) & ~3) - 2`), four lanes at a time with FMA, weights 1 4 2 4 ... 2 4 1 (the last group's lanes
+  corrected by 0 0 -1 -4), lanes summed in order, `* h * (1/3)`. Pairs (length, cumulative before adding).
+- **0x310b590** samples: `(n-1) * 8 + 1` (0x310ec00), sample k = sample k-1 + the arc length of segment units
+  [(k-1)/8, k/8] (0x3109890 divides by the segment count and saturates; 0x310b840 splits by 0x31102b0 and
+  moves an end with u < 1e-4 to u = 1 of the previous segment; 0x310ba40 is 0x310c5e0's rule on [u0, u1]).
+
+Port: `InitFromPoints` (build.cpp). Test `ledge_points_oracle` (exe oracle, 200,000 cases).
+
 ## 3 Curve queries
 
 | addr | | port |

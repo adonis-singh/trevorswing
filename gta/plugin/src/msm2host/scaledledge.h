@@ -11,9 +11,10 @@
 // ScaledAnimToLedge clips (wallrun_tuning.py), so its pose is the joint position. Collision queries resolve at issue
 // time over World::sweep and are read on a later frame, as in MSM2.
 //
-// Not MSM2 here (each marked STAND-IN in scaledledge.cpp): the camera curve builder 0x29e86d0 is not ported (the
-// camera takes the straight line), the reswing web line effect and its fx handles, the FreeRunTargeting tick, the
-// indoor test 0x14543b0, and the exits to states the host does not run (WallRun, SprintMount, JumpDown) decline.
+// vf19's camera curve is built by ledge::InitFromPoints (0x29e86d0).
+// Not MSM2 here (each marked STAND-IN in scaledledge.cpp): the reswing web line effect and its fx handles, the
+// FreeRunTargeting tick, the indoor test 0x14543b0, and the exits to states the host does not run (WallRun,
+// SprintMount, JumpDown) decline.
 // LS ledges are static LedgePaths: no path component motion, activation or platform.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once

@@ -12,7 +12,8 @@
 //    (every sweep is clear).
 // Checked: the clip reads (lengths and events exact, bone and root within 1 mm); every run leaves within 6 s with no
 // host query throwing; on clips with a sample time (SyncedAnimConnectEvent 0x2bb08463) the sync bone is within
-// 0.15 m of the ledge point on the first frame at or past it (the processor maps that bone onto the ledge).
+// 0.15 m of the ledge point on the first frame at or past it (the processor maps that bone onto the ledge); every
+// camera position vf19 sets (on a camera curve for the path5 picks, request +0x65) is within 10 m of the ledge point.
 // Printed: entries, runs, the exits.
 // Usage: scaledledge_host <recordings> <test set> <file.tslp> <ledgegrab.tslg> <data/anim/graph>
 #include <cmath>
@@ -166,12 +167,17 @@ struct ClearWorld final : msm2host::World {
 };
 
 struct Camera final : msm2host::ScaledLedgeCamera {
-  Vec3 start{};
+  Vec3 start{}, ledge{};
   int moves = 0;
+  float far = 0.0f;  // largest camera distance from the ledge point (NaN stays)
   Vec3 enter(bool) override { return start; }
   void blend(float) override {}
   void exit() override {}
-  void move(const Vec3&) override { moves++; }
+  void move(const Vec3& p) override {
+    moves++;
+    const float d = len(sub(p, ledge));
+    if (!(d <= far)) far = d;
+  }
 };
 
 const char* ExitName(msm2host::ScaledLedgeExit e) {
@@ -221,7 +227,8 @@ int main(int argc, char** argv) {
   ClearWorld world;
   alignas(16) static TransitionManager tm;
   std::map<std::string, int> exits;
-  int runs = 0, sampled = 0;
+  int runs = 0, sampled = 0, camMoves = 0, curveRuns = 0, lineRuns = 0;
+  float camFar = 0.0f;
   float worst = 0.0f;
   const uint32_t paths = ledges.view().header->path_count;
   for (uint32_t i = 0; i < paths; i += 97) {
@@ -241,6 +248,7 @@ int main(int argc, char** argv) {
         Vec3 facing{-e.side.x, 0.0f, -e.side.z};
         Camera cam;
         cam.start = {hero.x + e.side.x * 3.0f, hero.y + 1.5f, hero.z + e.side.z * 3.0f};
+        cam.ledge = e.point;
         std::memset(static_cast<void*>(&tm), 0, sizeof tm);
         const float dt = 1.0f / 30.0f;
         msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world};
@@ -282,9 +290,12 @@ int main(int argc, char** argv) {
           sampled++;
           worst = std::max(worst, boneErr);
         }
-        if (exit == msm2host::ScaledLedgeExit::None || boneErr > 0.15f) {
-          std::fprintf(stderr, "path %u flag %u clip %08x: exit %s, sync bone %.2f m from the ledge point\n", i + 1,
-                       flag, pk.anim, ExitName(exit), boneErr);
+        camMoves += cam.moves;
+        (pk.path5 ? curveRuns : lineRuns) += cam.moves > 0;
+        camFar = std::max(camFar, cam.far);
+        if (exit == msm2host::ScaledLedgeExit::None || boneErr > 0.15f || !(cam.far < 10.0f)) {
+          std::fprintf(stderr, "path %u flag %u clip %08x: exit %s, sync bone %.2f m, camera up to %.2f m from the ledge point\n",
+                       i + 1, flag, pk.anim, ExitName(exit), boneErr, cam.far);
           fails++;
         }
       }
@@ -294,6 +305,8 @@ int main(int argc, char** argv) {
   for (auto& [k, n] : exits) line += " " + k + " " + std::to_string(n) + ";";
   std::fprintf(stderr, "runs: %d; %d with a sample time, sync bone at most %.3f m from the ledge point there; exits:%s\n",
                runs, sampled, worst, line.c_str());
+  std::fprintf(stderr, "camera motion vf19: %d moves, %d runs on a camera curve, %d on the straight line, camera at most %.2f m from the ledge point\n",
+               camMoves, curveRuns, lineRuns, camFar);
   std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);
   return fails ? 1 : 0;
 }

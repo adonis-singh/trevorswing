@@ -73,6 +73,8 @@ struct HostScaledLedge::Impl {
     st::OverLedgeData overLedge{};
     ScaledLedgeTrackerBlend blend{};
     st::ScaledLedgeJumpData req{};
+    lg::CurveObject camCurve;  // vf19's camera curve, 0x29e86d0
+    uint32_t camCurveHandle = 0, camCurveSerial = 0;
 
     // Collision queries: handle (never 0 or 0xffff) -> result until read; results by id until the next frame.
     struct Line {
@@ -341,11 +343,23 @@ struct HostScaledLedge::Impl {
         void CameraBlend(float rate) override { m.cam->blend(rate); }
         void BaseOnExit() override {}
         void CameraExit() override { m.cam->exit(); }
-        // STAND-IN: the curve builder 0x29e86d0 is not ported; no curve is made and vf19 takes the straight line.
-        void ReleaseCameraCurve(uint32_t) override {}
-        bool CameraCurveLive(uint32_t) override { return false; }
-        uint32_t CameraCurveNew(const Vec3*, uint32_t) override { return 0; }
-        const lg::CurveXform* CameraCurve(uint32_t) override { return nullptr; }
+        // One camera curve at a time (the driver holds one handle); camCurveHandle is 0 with none, else its high
+        // byte is nonzero.
+        bool live(uint32_t h) const { return m.camCurveHandle && h == m.camCurveHandle; }
+        void ReleaseCameraCurve(uint32_t h) override {
+            if (live(h)) m.camCurveHandle = 0;
+        }
+        bool CameraCurveLive(uint32_t h) override { return live(h); }
+        uint32_t CameraCurveNew(const Vec3* pts, uint32_t n) override {
+            // The transform's +0x6c (the engine clock) is not read by vf19.
+            lg::InitFromPoints(m.camCurve, pts, int(n), 0.0f);
+            m.camCurveSerial = (m.camCurveSerial + 1) & 0xffffff;
+            m.camCurveHandle = 0x01000000u | m.camCurveSerial;
+            return m.camCurveHandle;
+        }
+        const lg::CurveXform* CameraCurve(uint32_t h) override {
+            return live(h) ? &m.camCurve.x : nullptr;
+        }
         bool ClipPhase(uint32_t anim, float* phase) override {
             const ag::Instance* in = m.findAnim(anim);
             if (!in) return false;

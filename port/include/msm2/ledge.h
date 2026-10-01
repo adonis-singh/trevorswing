@@ -84,6 +84,11 @@ struct CurveObject {
 // x.f5c, x.f60, x.f64, x.entity and x.f7c are the caller's (the pool sets type 4, 0x04000000); x.f6c = clock
 // (the global at 0xc10e6f4).
 void InitFromBaked(CurveObject& o, const uint8_t* S, float clock);
+// Curve::SetFromPoints on a curve transform, 0x29e86d0 -> 0x29e8140 (n points, no up vectors, spline type 0,
+// flags 0): identity matrix and the points' bounds (0x2cf5bd0), the points copied, centripetal Catmull-Rom
+// coefficients (0x310bf90), Simpson segment lengths (0x310c5e0) and 8 arc-length samples per segment
+// (0x310b590). n >= 3: two points make a straight curve, whose length +0x2c this path never sets.
+void InitFromPoints(CurveObject& o, const Vec3* pts, int n, float clock);
 
 // ---- curve queries (local space unless noted) ------------------------------------------------------
 struct SegU {
