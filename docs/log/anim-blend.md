@@ -232,3 +232,19 @@ What each FallProcEnv call (port/include/msm2/state_fall_proc.h) answers on the 
   (ClipEvent::Field, by the DDL member name hash at +0x164 / +0x138 / +0x138).
 - Anim3256bd0 0x3256bd0: the first n event times of a payload type (Graph::EventsOf; 0xd7b720c7, n 1-3).
 - Anim3257000 = Graph::FirstEvent time or -1 (0xa2db0e32 -> -1, 0x4b4fc056 0.23-0.40).
+
+## Graph calls for the hosted Fall processor (answers to swing-host, 10-02 00:50)
+
+From data/re/decomp. `Handle_Get(graph+0x70, out, i)` is layer i's current instance handle; instance +0x424 is
+class word 16 (the blend-out time).
+- Remove 0x28cae60(graph, cls): for layer i = 0..39, the first layer whose current instance has class cls: 0x28d1a20
+  on it with scale 1, immediate 0; then, if the instance had no 0x200000 and was its layer's current,
+  0x28caf40(graph, layer); return. Only current instances are matched, not ones already blending out.
+- 0x28d1a20(slots, handle, scale, immediate): no instance -> 0; flag 0x80000 clear -> 1 (nothing); immediate:
+  flags = (flags & ~0x380000) | 0x1000000, 0x28d5050, layer update; else if 0x200000 (already blending out) -> 0,
+  else AnimInstance_BlendOut(in, scale * word16, 1) (port BlendOut(in, secs, true)), 0x28d5610, slots +4 |= 0x24.
+- 0x28caf40(graph, layer): 0x28d1a20 on the layer's current (scale 1, immediate 0), then every listener in the
+  bitmask +0xcd0 (slots +0xcd4) gets vf+0x58(layer). From Remove the second blend-out is a no-op.
+- FindLayer 0x28cc1a0(graph, hash): every live handle in slot order (0x28d28a0: bitmask slots+0x30, handles
+  slots+0xe0), the first whose instance has class hash, else null. That includes instances that are blending out,
+  and is not limited to the current one.
