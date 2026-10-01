@@ -137,6 +137,9 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
     st = wait_state(lambda s: s["control"] == "1" and s["switching"] == "0", 300, "player control")
     print(f"{time.time() - t0:6.1f}s in free roam as {st['char']} at {st['pos']}", flush=True)
 
+    # Trevor's switch scene depends on the clock; at night it can be the Vanilla Unicorn one, whose scripted
+    # camera keeps rendering after the switch (sbs_high_swings-20261001-021639, switched at in-game 03:14).
+    gtactl.send("time 12 0 freeze")
     if st["char"] != "trevor":
         switch_to_trevor()
         wait_state(lambda s: s["switching"] == "1", 20, "switch start")
@@ -151,8 +154,12 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
     # After the teleport the gameplay camera keeps a stale orbit; snap it behind Trevor.
     gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
     gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
-    gtactl.send("time 12 0 freeze")
     gtactl.send("weather EXTRASUNNY")
+    time.sleep(2)
+    rendering = gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b")
+    if rendering != "1":
+        sh("shot", shot_path)
+        raise RuntimeError(f"gameplay camera not rendering after boot; screenshot {shot_path}")
     boot = time.time() - t0
     (ROOT / "data" / "gta" / "run" / "boot_time").write_text(f"{boot:.1f}\n")
     time.sleep(2)
