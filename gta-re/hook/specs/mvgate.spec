@@ -24,3 +24,14 @@ hook mv_gate 1fc8080
   pre a12 [[[[[[[[[[[[[rcx+0x10]+0x20]+0x20]+0x20]+0x20]+0x20]+0x20]+0x20]+0x20]+0x20]+0x20]+0x20]+0x20] 0x70
   post regs
   post w @r8 4
+
+# Clip node tag delegate 0x22e1390(rcx clip node, rdx tag, r8b enter, r9b backward, [rsp+0x28] phase delta): every
+# tag the clip player 0x1c687a0 hits, before it is sent as message 0xf000b/c (enter) or 0xf000d to the node's
+# observers [rcx+0x28] (linked by +0x18; MoVE's tag handler 0x1fc6e40 is one of them). Tag: +0x40 start, +0x44 end.
+hook mv_taghit 22e1390
+  pre regs
+  pre c rcx 0x70
+  pre cp rcx+0x40 0x50
+  pre tag rdx 0x50
+  pre o1 [rcx+0x28] 0x20
+  pre o2 [[rcx+0x28]+0x18] 0x20
