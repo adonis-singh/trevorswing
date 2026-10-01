@@ -285,6 +285,21 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   collision in the Linux test; fb0 0.5 is wallrun.twr's).
 - Open: graph +0x54c is read as this frame's translation by the crawl host and as velocity per second by
   animgraph.h / HostLaunch; asked on the board.
+- ef437046: 0x28cc530 (Move's kind-3 rate) is layer 0's root speed, not its duration (swing-port's finding,
+  checked in the disassembly): LayerRootSpeed.
+
+## 10-01 HeroStateWallRunToWallCrawl on the host
+
+- HostWallCrawl State::FromWallRun: requestFromWallRun (TransitionFromWallRun 0x1123280 inside the wall run's
+  check), enterFromWallRun (after the wall run's OnExits). The shared base calls are SharedOnEnter / SharedOnExit /
+  SharedRefresh (vtable 0x546ab28: vf10 0x13da0d0, vf20 0x13da480); the driver is a BaseLocal (BaseActivate,
+  BaseOnEnter, BaseOnExit through MoveW).
+- The driver's batches come from its ClassInfo (0x168870: +0x0 null, +0x18 0x1407910 = PhaseB). 0x3673dc0 reads
+  the anim component's +0xa0/+0xa8 layer bits; false on the host.
+- wallcrawl_host run 5: 12 frames of WallRunToWallCrawl put the hero on the wall point with up -z, then Move
+  climbs to the top; 32/32.
+- Waiting on swing-port: HostWallRun LedgeCheck -> TryWallCrawlTransition -> a WallRunHost call that ported.cpp
+  answers with requestFromWallRun, then a WallNext case for enterFromWallRun.
 
 ## Notes
 

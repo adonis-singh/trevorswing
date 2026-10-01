@@ -22,7 +22,7 @@ Driver sizes come from the class-info registration (`re/classinfo.py`).
 | ToStandLocal | 0x1d8 | 0x1403620 | 0x1403760 | 0x14036f0 | - | |
 | ToZipLocal | | 0x1404560 | 0x14049a0 | 0x1404920 | 0x13dbf30 | |
 | ToWallRunLocal | 0x220 | 0x140dc10 | 0x140dca0 | 0x1414280 | 0x140deb0 | 0x140df10 / 0x140e000 |
-| WallRunToWallCrawlLocal | 0x1e8 | 0x14077d0 | 0x1407820 | 0x13dbd60 | 0x13dbf30 | |
+| WallRunToWallCrawlLocal | 0x1e8 | 0x14077d0 | 0x1407820 | 0x13dbd60 | 0x13dbf30 | - / 0x1407910 (0x13dca40) |
 
 Entry: TransitionWallCrawlEnter 0x1122ad0. Components: WallCrawlTracker (class info 0xb1f4bb0),
 WallCrawlSurfaceProbe (0xb1f4ab0), mover processor MoveProcessorGroundWallCrawl (0x780 bytes, vf10 0x3529830,
@@ -443,7 +443,11 @@ vf20 refresh then vf21, then vf21 again), done 0x14068a0. Local (0xb25c9a0, 0x1e
   blendEnd, split along/across up, gives the fractions of the gap to the target plane and of the rest to cover
   this frame (until blendEnd); rotation MatSlerp(actor, target, root angle fraction); mover +0x104 = up, up,
   +0x628 = 4, pose 0x3514690; HMM facing = target row 2.
-- Done: 0x3673dc0 or time in phase >= end. Local CheckTransitions: done, then TM vf+0x538 (Move) or vf+0x530 (Idle,
+- Done: 0x3673dc0 or time in phase >= end. 0x3673dc0(state, layer) reads the actor's anim component (0xba9e3a0):
+  true without it or when its mask +0xa0 lacks the layer's bit, else that bit of +0xa8 (layer -1: +0xa0 nonzero and
+  equal to +0xa8). The batches are in the ClassInfo (0x168730 / 0x168870 fill +0x0 batch A, +0x18 batch B): the
+  driver has no batch A; its batch B 0x1407910 runs PhaseB 0x13dca40 (dt * +0x18) for drivers with +0x25 bit 0 set
+  and bit 1 clear. Activation: shared vf10 0x13da0d0, driver vf10 0x13dbb10 (its vf22 0x11e6190 returns false). Local CheckTransitions: done, then TM vf+0x538 (Move) or vf+0x530 (Idle,
   rate -1). Local OnEnter: base Local OnEnter, 0xf7e220(cam+0x3a8, 0), cam +0x80 = 1, +0x84 = 2.
 - OnExit: base; with a mover: +0x77c &= ~0xa0, +0x154 &= ~0x4000, when the next state is a crawl state (0xb259ed0)
   mover +0x104 = up, up and facing = target rows 1 and 2, then +0x628 = 2; ground processor +0x778 = 0; HMM
@@ -682,9 +686,11 @@ Facts the host needed, beyond the states above:
 ## Not ported yet
 
 The other states (Perch, Corner, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
-WallRunToWallCrawl is ported and verified by oracle but not wired into the GTA host (the wall run side calls
-TransitionWallCrawl 0x1427930; the host's TransCalls::RequestFromWallRun is unreachable). WallCrawlToWallRun is
-hosted: Move's TransitionWallRun 0x1127070 (HostWallRun::requestFromCrawl through WallCrawlHost), both halves in
+WallRunToWallCrawl is hosted on the crawl side: HostWallCrawl::requestFromWallRun runs TransitionFromWallRun 0x1123280
+and enterFromWallRun both activations, OnEnters and batches (State::FromWallRun, which hands over to Move or Idle);
+the wall run's TryWallCrawlTransition 0x1427930 does not call it yet (HostWallRun's LedgeCheck is false). On the host
+0x3673dc0 is false (the state ends at its clip's 0x3bff28c9 event) and the capsule and entry velocity calls are
+no-ops. WallCrawlToWallRun is hosted: Move's TransitionWallRun 0x1127070 (HostWallRun::requestFromCrawl through WallCrawlHost), both halves in
 HostWallCrawl State::ToWallRun, the re-entry into HostWallRun, the probe basis of phase 3 (HostWallCrawl::wallBasis);
 its TM +0x7a0, +0x5f0, +0x5f8 and +0x630 exits decline.
 

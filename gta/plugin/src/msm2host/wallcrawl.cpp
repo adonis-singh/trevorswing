@@ -14,6 +14,7 @@
 #include "msm2/wallcrawl_enterstate.h"
 #include "msm2/wallcrawl_surfaceprobe.h"
 #include "msm2/wallcrawl_exit.h"
+#include "msm2/wallcrawl_fromwallrun.h"
 #include "msm2/wallcrawl_surface.h"
 #include "msm2/wallcrawl_tofall.h"
 #include "msm2/wallcrawl_tojump.h"
@@ -33,9 +34,10 @@ namespace {
 // ClassInfo RVAs of the drivers (Local) and the shared states.
 constexpr uint32_t kBaseLocal = 0xb259fe0, kEnterLocal = 0xb25a4e0, kIdleLocal = 0xb25ab00, kMoveLocal = 0xb25ad40,
                    kToFallLocal = 0xb25bfa0, kToJumpLocal = 0xb25c1a0, kToStandLocal = 0xb25c3a0,
-                   kToWallRunLocal = 0xb25cea0;
+                   kToWallRunLocal = 0xb25cea0, kFromWallRunLocal = 0xb25c9a0;
 constexpr uint32_t kCrawlBase = 0xb259ed0, kEnter = 0xb25a3d0, kIdle = 0xb25aa00, kMove = 0xb25ac30,
-                   kToFall = 0xb25bea0, kToJump = 0xb25c0a0, kToStand = 0xb25c2a0, kToWallRun = 0xb25cda0;
+                   kToFall = 0xb25bea0, kToJump = 0xb25c0a0, kToStand = 0xb25c2a0, kToWallRun = 0xb25cda0,
+                   kFromWallRun = 0xb25c8a0;
 // Next state of an exit the host takes over (air, ground): no crawl class is-a it.
 constexpr uint32_t kOutside = 1;
 constexpr uint32_t kClipVar = 0xddb2b88c;
@@ -63,11 +65,12 @@ Vec3 cross(const Vec3& a, const Vec3& b) {
 
 const Mat4 kI4 = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
-// IsA over the crawl classes the host runs: Idle and Move derive from the crawl bases, the rest from nothing here.
+// IsA over the crawl classes the host runs: Idle, Move and WallRunToWallCrawl derive from the crawl bases, the rest
+// from nothing here.
 bool isA(uint32_t next, uint64_t cls) {
     if (next == cls) return true;
-    if (cls == kBaseLocal) return next == kIdleLocal || next == kMoveLocal;
-    if (cls == kCrawlBase) return next == kIdle || next == kMove;
+    if (cls == kBaseLocal) return next == kIdleLocal || next == kMoveLocal || next == kFromWallRunLocal;
+    if (cls == kCrawlBase) return next == kIdle || next == kMove || next == kFromWallRun;
     return false;
 }
 
@@ -172,6 +175,8 @@ struct Core {
     // The actor's ToWallRun components live as long as the hero: OnEnter's vf20 reads the last use's local vectors.
     wc::ToWallRunShared towS{};
     wc::ToWallRunLocal towD{};
+    wc::FromWallRunShared fromS{};
+    wc::BaseLocal fromD{};
     wc::SurfaceProc surf{};
     bool surfaceOn = false;
     HostWallCorner corner;
@@ -188,6 +193,7 @@ struct Core {
         wc::MoveRequest move{};
         Vec3 standPoint{};  // ToStand request +0x2c, entity space
         wc::ToWallRunRequest toWallRun{};
+        wc::FromWallRunData fromWallRun{};
         uint32_t entity = 0;
     } pend;
 
@@ -486,7 +492,10 @@ struct TransW final : wc::TransCalls {
         noEntity(h);
         return false;
     }
-    bool RequestFromWallRun(const wc::FromWallRunData&) override { unreachable("the wall run to crawl handover is not wired in the host"); }
+    bool RequestFromWallRun(const wc::FromWallRunData& q) override {
+        m.pend.fromWallRun = q;
+        return m.request(State::FromWallRun, q.entity);
+    }
 };
 
 // The air entry 0x112bed0.
@@ -1237,6 +1246,74 @@ struct ToWallRunW final : wc::ToWallRunCalls {
     bool RequestWallRun(const msm2::wallrun::WallRunReentry& q) override { return m.hostExit(m.h->reenterWallRun(q)); }
 };
 
+// HeroStateWallRunToWallCrawl and its driver: the shared state's base is HeroStateWallCrawlBase (SharedW), the
+// driver's HeroStateWallCrawlBaseLocal (MoveW's base calls).
+struct FromWallRunW final : wc::FromWallRunWorld {
+    Core& m;
+    TransW& tr;
+    MoveW& mw;
+    SharedW& sw;
+    FromWallRunW(Core& c, TransW& t, MoveW& w, SharedW& s) : m(c), tr(t), mw(w), sw(s) {}
+    // ---- shared state
+    void BaseOnEnter() override { wc::SharedOnEnter(m.fromS.base, m.entity, sw); }
+    void BaseOnExit() override { wc::SharedOnExit({true, 0, 0}, sw); }
+    void BaseRefresh() override { wc::SharedRefresh(m.fromS.base, sw); }
+    Mat4 ActorTransform() override { return m.pose; }
+    Vec3 ActorPosition() override { return m.mover.pos; }
+    Vec3 HmmVelocity() override { return m.mover.vel; }
+    void MoverCrawlFlags() override { m.mover.f77c |= 0xa0; }
+    void MoverClearFlags() override {
+        m.mover.f77c &= ~0xa0u;
+        m.mover.f154 &= ~0x4000u;
+    }
+    bool HasMover() override { return true; }
+    void InputMode(bool on) override { m.h->lock(on); }
+    void GraphRestart() override { m.graph.Restart(0); }
+    void GraphVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
+    void GraphRequest(uint32_t anim) override {
+        m.clip = m.graph.ByHandle(m.graph.Request(anim, -1.0f));
+        m.clipProbe = false;
+        if (!m.clip) unreachable("WallRunToWallCrawl without its clip");
+    }
+    float ClipLength() override { return m.clip->duration; }
+    float ActorEvent(uint32_t ev) override { return m.eventTime(current(), ev); }
+    void PostEnter() override {}
+    float TimeInState() override { return m.timeInState(); }
+    bool StateDone() override { return false; }  // STAND-IN: 0x3673dc0(state, 0), the anim component's +0xa0/+0xa8 bits
+    float TimeInPhase() override { return m.graph.LayerTime(0); }
+    bool Sweep(const Vec3& from, const Vec3& to, float radius, Vec3* hit) override {
+        RayHit h{};
+        if (!m.world.sweep(from, to, radius, h)) return false;
+        *hit = h.pos;
+        return true;
+    }
+    void BodySize(float, float, float) override {}  // STAND-IN: no capsule (MoverBodySize, HMM vf+0x80)
+    void HmmCapsule(float) override {}
+    void HeroMove(const Vec3&) override {}  // STAND-IN: HeroMoverManager
+    float AnimTime() override { return m.graph.LayerTime(0); }
+    wc::RootMotion GraphRootMotion(float t0, float t1) override { return toRoot(m.anim.rootMotion(current(), t0, t1)); }
+    void MoverF104(const Vec3&) override {}
+    void MoverUp(const Vec3& up) override { m.mover.up = up; }
+    void MoverMode(int32_t) override {}
+    void MoverPose(const Vec3& disp, const Mat3& rot) override { m.moverPose(disp, rot); }
+    void MoverFacing(const Vec3& f) override { m.mover.facing = f; }
+    void HmmFacing(const Vec3& f) override { m.mover.facing = f; }
+    bool NextIsCrawl() override { return isA(m.nextShared, kCrawlBase); }
+    void GroundProcClear() override {}
+    void HmmExit() override {}
+    // ---- driver
+    void DriverOnEnter() override { wc::BaseOnEnter(m.fromD, mw); }
+    void CameraFromWallRun() override {}
+    bool Tm538() override { return wc::TransitionMove(m.transInput(), false, tr); }
+    bool Tm530() override { return wc::TransitionIdle(m.transInput(), -1.0f, 0, nullptr, 0, false, false, tr); }
+
+    const ag::Instance& current() const {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) unreachable("WallRunToWallCrawl without a layer 0 clip");
+        return *c;
+    }
+};
+
 }  // namespace wcdetail
 
 using namespace wcdetail;
@@ -1253,6 +1330,7 @@ struct HostWallCrawl::Impl : Core {
     ToFallW fallW{*this};
     ToStandW standW{*this};
     ToWallRunW towW{*this};
+    FromWallRunW fromW{*this, trans, moveW, sharedW};
     Vec3 framePrev{};
 
     using Core::Core;
@@ -1312,6 +1390,7 @@ struct HostWallCrawl::Impl : Core {
             case State::ToFall: return wc::ToFallLocalCheckTransitions(fallS, fallW);
             case State::ToStand: return wc::ToStandLocalCheckTransitions(standS, standW);
             case State::ToWallRun: return wc::ToWallRunLocalCheckTransitions(towD, towW);
+            case State::FromWallRun: return wc::FromWallRunLocalCheckTransitions(fromS, fromW);
             case State::None: break;
         }
         unreachable("a check without a crawl state");
@@ -1328,6 +1407,7 @@ struct HostWallCrawl::Impl : Core {
             case State::ToWallRun: nextLocal = kToWallRunLocal, nextShared = kToWallRun; break;
             case State::None: nextLocal = nextShared = kOutside; break;
             case State::Enter: unreachable("a crawl entry from the crawl");
+            case State::FromWallRun: unreachable("a wall run entry from the crawl");
         }
         const wc::ExitArgs x{nextLocal, 0};
         const wc::SharedExit sx{true, 0, 0};
@@ -1359,6 +1439,10 @@ struct HostWallCrawl::Impl : Core {
             case State::ToWallRun:
                 wc::ToWallRunLocalOnExit(towW);
                 wc::ToWallRunOnExit(towS, towW);
+                break;
+            case State::FromWallRun:
+                wc::BaseOnExit(x, moveW);
+                wc::FromWallRunOnExit(fromS, fromW);
                 break;
             case State::None: unreachable("an exit without a crawl state");
         }
@@ -1420,6 +1504,14 @@ struct HostWallCrawl::Impl : Core {
                 towD.batch_flags = towS.batch_flags = 1;
                 wc::ToWallRunLocalOnEnter(towD, pend.toWallRun, towW);
                 wc::ToWallRunOnEnter(towS, pend.toWallRun, towW);
+                break;
+            case State::FromWallRun:
+                fromS = {};
+                fromD = {};
+                wc::BaseActivate(fromD, false, moveW);  // vf10 0x13dbb10 (its vf22 0x11e6190 is false)
+                wc::FromWallRunLocalOnEnter(fromW);
+                wc::SharedActivate(fromS.base, sharedW);
+                wc::FromWallRunOnEnter(fromS, pend.fromWallRun, fromW);
                 break;
             case State::None: unreachable("entering no state");
         }
@@ -1491,14 +1583,25 @@ struct HostWallCrawl::Impl : Core {
                 wc::ToWallRunLocalFrameB(towD, towW);
                 wc::ToWallRunFrameB(towS, towW);
                 break;
+            case State::FromWallRun:  // ClassInfo 0xb25c9a0: no driver batch A, batch B 0x1407910 = PhaseB
+                wc::FromWallRunFrame(fromS, fromW);
+                corner.begin(cornerFrame(pose), pw);
+                corner.issue(pw);
+                wc::PhaseB(fromD, f->dt, pose, moveW);
+                wc::FromWallRunFrameB(fromS, fromW);
+                {
+                    RayHit hit{};
+                    contact(row(pose, 3), row(pose, 1), &hit);
+                }
+                break;
             case State::None: unreachable("a frame without a crawl state");
         }
         corner.end(pw);
         wc::SurfaceProbeFrame(probe, f->dt, probeW);
     }
 
-    bool airEntry(const WallCrawlFrame& fr, WallCrawlHost& host) {
-        if (st != State::None) unreachable("the air entry while crawling");
+    // The mover STAND-IN takes over the hero as it is.
+    void takeHero(const WallCrawlFrame& fr) {
         mover.pos = row(fr.hero, 3);
         mover.up = row(fr.hero, 1);
         mover.normal = mover.up;
@@ -1506,9 +1609,14 @@ struct HostWallCrawl::Impl : Core {
         mover.rot = {{row(fr.hero, 0), row(fr.hero, 1), row(fr.hero, 2)}};
         mover.fwd = mover.facing;
         mover.vel = fr.moverVel;
-        mover.f6dc = -1.0f;  // STAND-IN: off a surface for a second
         mover.angVel = 0.0f;
         pose = fr.hero;
+    }
+
+    bool airEntry(const WallCrawlFrame& fr, WallCrawlHost& host) {
+        if (st != State::None) unreachable("the air entry while crawling");
+        takeHero(fr);
+        mover.f6dc = -1.0f;  // STAND-IN: off a surface for a second
         begin(fr, host);
         const auto& m = tm();
         const wc::CrawlEntryInput in{uint32_t(m.f7c0),
@@ -1533,6 +1641,32 @@ struct HostWallCrawl::Impl : Core {
         batches();
         finish();
         return true;
+    }
+
+    bool requestFromWallRun(const WallCrawlFrame& fr, WallCrawlHost& host, const Vec3& point, const Vec3& normal,
+                            uint32_t entity, const Vec3& dir) {
+        if (st != State::None) unreachable("the wall run entry while crawling");
+        f = &fr;
+        h = &host;
+        pend = Pending{};
+        if (!wc::TransitionFromWallRun(transInput(), point, normal, entity, dir, trans)) return false;
+        if (pend.to != State::FromWallRun) unreachable("a wall run entry without its request");
+        return true;
+    }
+
+    void enterFromWallRun(const WallCrawlFrame& fr, WallCrawlHost& host) {
+        if (pend.to != State::FromWallRun || st != State::None) unreachable("a wall run entry without its request");
+        const Pending p = pend;
+        takeHero(fr);
+        mover.normal = p.fromWallRun.normal;
+        mover.f6dc = 0.0f;  // STAND-IN: on the wall
+        begin(fr, host);
+        pend = p;
+        wc::SurfaceReset(surf);
+        surfaceOn = false;
+        enter();
+        batches();
+        finish();
     }
 
     bool frame(const WallCrawlFrame& fr, WallCrawlHost& host) {
@@ -1594,6 +1728,11 @@ bool HostWallCrawl::wallBasis(const WallCrawlFrame& f, WallCrawlHost& h, msm2::w
     return true;
 }
 bool HostWallCrawl::airEntry(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->airEntry(f, h); }
+bool HostWallCrawl::requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& point, const Vec3& normal,
+                                       uint32_t entity, const Vec3& dir) {
+    return m_->requestFromWallRun(f, h, point, normal, entity, dir);
+}
+void HostWallCrawl::enterFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h) { m_->enterFromWallRun(f, h); }
 bool HostWallCrawl::frame(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->frame(f, h); }
 bool HostWallCrawl::active() const { return m_->st != State::None; }
 HostWallCrawl::State HostWallCrawl::state() const { return m_->st; }

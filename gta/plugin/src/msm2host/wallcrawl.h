@@ -2,8 +2,9 @@
 // CheckTransitions step 19) over the hero's HostWallHunter, HeroStateWallCrawlEnter (shared 0x13e0cd0.. and driver
 // 0x13e2960..), Idle and Move (drivers 0x13e7e60.. / 0x13e9fc0.. and their shared halves 0x13e69e0.. /
 // 0x13e8cd0..), ToJump, ToFall and ToStand (0x1400760.. / 0x13fe370.. / 0x1402360..), WallCrawlToWallRun (shared
-// 0x140b630.., driver 0x140dc10..; the wall run side through WallCrawlHost), the HTM transitions between
-// them (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0), MoveProcessorGroundWallCrawl's surface probes
+// 0x140b630.., driver 0x140dc10..; the wall run side through WallCrawlHost) and WallRunToWallCrawl (shared
+// 0x1405d50.., driver 0x14077d0..; requested by the wall run through requestFromWallRun), the HTM transitions between
+// them (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0, 0x1123280), MoveProcessorGroundWallCrawl's surface probes
 // (0x152db90 / 0x152e1b0), the hero's WallCornerHunter (HostWallCorner) over World::ray and its
 // WallCrawlSurfaceProbe (0xf5bdf0, the bend over an edge into graph variable 0xa1eeb2b6). RE notes:
 // docs/re/abilities/wall-crawl.md, docs/re/abilities/wall-corner.md.
@@ -26,7 +27,8 @@
 // the body processor's +0x160 (0), mover +0x6dc (a signed contact time from a ray along up: seconds on the surface,
 // negative seconds off it; -1 at the air entry) and the HeroCameraManager (driver +0x118: the host camera's matrix;
 // mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear),
-// the Enter state's capsule shape and ToWallRun's HeroState_Move (the hero moves by the displacement and takes the
+// the Enter state's capsule shape, WallRunToWallCrawl's capsule, entry velocity (HeroMoverManager) and its anim
+// component end test 0x3673dc0 (false: the state ends at its clip's 0x3bff28c9 event), and ToWallRun's HeroState_Move (the hero moves by the displacement and takes the
 // facing at once, without capsule collision). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
 // TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
 // transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
@@ -117,7 +119,7 @@ public:
 
 class HostWallCrawl {
 public:
-    enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun };
+    enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun, FromWallRun };
 
     // hunter and probeWorld are the hero's (HostWallRun's): the crawl never resets or frames the hunter.
     HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
@@ -128,6 +130,14 @@ public:
     // Air CheckTransitions step 19 (0x112bed0 with the mover velocity). true: HeroStateWallCrawlEnter was requested
     // and entered, and its batches ran this frame; frame() runs the crawl from the next frame on.
     bool airEntry(const WallCrawlFrame& f, WallCrawlHost& h);
+    // The wall run's TransitionWallCrawl (TM +0x520, 0x1123280) from TryWallCrawlTransition 0x1427930, inside the wall
+    // run's CheckTransitions: true when it requested HeroStateWallRunToWallCrawl (point, normal and dir in entity
+    // space). The host then runs the wall run's OnExits and enterFromWallRun.
+    bool requestFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h, const Vec3& point, const Vec3& normal,
+                            uint32_t entity, const Vec3& dir);
+    // Activation and OnEnter of the requested HeroStateWallRunToWallCrawl (driver, then shared) and its batches, from
+    // the hero as the wall run left it; frame() runs it from the next frame on and hands over to Move or Idle.
+    void enterFromWallRun(const WallCrawlFrame& f, WallCrawlHost& h);
     // One frame of the active crawl. false: the crawl was left through `h` (jump, fall, swing jump or ground; the
     // crawl's OnExit pair ran) and nothing else of the crawl ran this frame.
     bool frame(const WallCrawlFrame& f, WallCrawlHost& h);

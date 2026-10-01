@@ -9,7 +9,8 @@
 // turn around (Crawl_180 with the graph's facing request 0x28c8f30) and leave at the floor through ToStand into the
 // host's ground state, standing. A fourth climbs, then the host's wall run side takes Move's TransitionWallRun; the
 // crawl must run WallCrawlToWallRun (the hero turned upright on the face, the probe's basis from its states) and
-// re-enter the wall run upward through the host.
+// re-enter the wall run upward through the host. A fifth starts in the host's wall run up the face, which hands over
+// through TransitionWallCrawl; the crawl must run WallRunToWallCrawl onto the face and hand over to Move.
 // Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir>   (WC_DEBUG=1 prints the crawl state per frame)
 #include <cmath>
 #include <cstdio>
@@ -169,13 +170,16 @@ Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
 }
 
 const char* name(HostWallCrawl::State s) {
-  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall", "ToStand", "ToWallRun"};
+  static const char* n[] = {"None", "Enter", "Idle", "Move", "ToJump", "ToFall", "ToStand", "ToWallRun", "FromWallRun"};
   return n[int(s)];
 }
 
 struct Run {
   int entryFrame = -1, moveFrame = -1, exitFrame = -1, crawlFrames = 0, farFrames = 0, hunterOn = 0, edgeFrames = 0,
-      edgeOff = 0, standFrames = 0, towFrames = 0, towOff = 0, basisOff = 0;
+      edgeOff = 0, standFrames = 0, towFrames = 0, towOff = 0, basisOff = 0, fromFrames = 0, fromOff = 0;
+  bool fromRequested = false;
+  HostWallCrawl::State fromNext = HostWallCrawl::State::None;
+  Mat4 fromPose{};  // hero at the hand-over out of WallRunToWallCrawl
   float entryY = 0, topY = -1e30f, maxZ = -1e30f, minZ = 1e30f, minUpDot = 1e30f, bendLo = 1.0f, bendHi = 0.0f,
         bendY = 0.0f;
   Mat4 exitPose{};
@@ -183,14 +187,17 @@ struct Run {
 };
 
 // One jump at the face; pressJumpAfter > 0 taps A, downAfter > 0 pulls the stick down and wallRunAfter > 0 lets the
-// host's wall run side take Move's TransitionWallRun that many frames after Move starts. inputNow is the input clock, which keeps running across runs (the button cache keeps its times).
+// host's wall run side take Move's TransitionWallRun that many frames after Move starts. fromWallRun starts in the
+// host's wall run up the face instead of the jump: its TransitionWallCrawl hands over in the first frame. inputNow is
+// the input clock, which keeps running across runs (the button cache keeps its times).
 Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInput& input, double& inputNow,
-        SwingAnim& anim, Host& h, int pressJumpAfter, int downAfter, int wallRunAfter) {
+        SwingAnim& anim, Host& h, int pressJumpAfter, int downAfter, int wallRunAfter, bool fromWallRun) {
   InputHost ih;
   st::TransitionManager tm{};
   wc.reset();
   hunter.reset();
-  Vec3 pos = {0.0f, 2.0f, -3.0f}, vel = {0.0f, 6.0f, 5.0f}, fwd = {0, 0, 1};
+  Vec3 pos = fromWallRun ? Vec3{0.0f, 5.0f, -0.4f} : Vec3{0.0f, 2.0f, -3.0f};
+  Vec3 vel = fromWallRun ? Vec3{0.0f, 6.0f, 0.0f} : Vec3{0.0f, 6.0f, 5.0f}, fwd = {0, 0, 1};
   Mat4 hero = heroMatrix(pos, fwd);
   const float dt = 1.0f / 30.0f;
   double now = 100.0;
@@ -238,7 +245,15 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
     h.grantWallRun = wallRunAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + wallRunAfter;
     WallCrawlFrame f{now, dt, uint32_t(i), hero, vel, kCamera, &tm, &input, &ih};
     bool crawling = false;
-    if (!wc.active()) {
+    if (fromWallRun && i == 0) {
+      // TryWallCrawlTransition's wall point 0.5 m above the hero on the face, the run direction up.
+      r.fromRequested = wc.requestFromWallRun(f, h, {pos.x, pos.y + 0.5f, 0.0f}, {0, 0, -1}, 0, {0, 1, 0});
+      if (!r.fromRequested) break;
+      wc.enterFromWallRun(f, h);
+      r.entryFrame = i;
+      r.entryY = pos.y;
+      crawling = true;
+    } else if (!wc.active()) {
       if (r.exitFrame < 0 && wc.airEntry(f, h)) {
         r.entryFrame = i;
         r.entryY = pos.y;
@@ -269,6 +284,13 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
       r.standFrames += e.roomToStand;
     }
     if (crawling) {
+      if (wc.state() == HostWallCrawl::State::FromWallRun) {
+        r.fromFrames++;
+        r.fromPose = wc.pose();
+        r.fromOff += wc.pose().r[3].z < -0.5f || wc.pose().r[3].z > 0.1f;
+      } else if (r.fromFrames > 0 && r.fromNext == HostWallCrawl::State::None) {
+        r.fromNext = wc.state();
+      }
       if (wc.state() == HostWallCrawl::State::Move && r.moveFrame < 0) r.moveFrame = i;
       r.exitState = wc.state();
       hero = wc.pose();
@@ -326,7 +348,7 @@ int main(int argc, char** argv) {
   double inputNow = input.startTime();
 
   Host h;
-  const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0, 0, 0);
+  const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0, 0, 0, false);
   std::printf("climb: entry frame %d at y %.2f, Move from frame %d, %d crawl frames, top y %.2f, z %.3f..%.3f, %d "
               "frames off the face, min up . -z %.3f, exit frame %d (%s), locks %d, jumps %d, falls %d, grounds %d; "
               "corner hunter on %d frames, roof edge records %d (%d off the edge, %d with room to stand); bend %.3f..%.3f "
@@ -348,7 +370,7 @@ int main(int argc, char** argv) {
   k.eq_u32(a.bendHi > 0.6f && a.bendY > 29.0f && a.bendLo >= 0.5f, 1, "surface probe bends forward at the roof edge", 0);
 
   Host j;
-  const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10, 0, 0);
+  const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10, 0, 0, false);
   std::printf("jump: Move from frame %d, exit frame %d (%s), jumps %d, up (%.2f, %.2f, %.2f), vel (%.2f, %.2f, %.2f), "
               "locks %d\n",
               b.moveFrame, b.exitFrame, name(b.exitState), j.jumps, j.jumpUp.x, j.jumpUp.y, j.jumpUp.z, j.jumpVel.x,
@@ -360,7 +382,7 @@ int main(int argc, char** argv) {
 
 
   Host d;
-  const Run c = run(wc, hunter, pw, input, inputNow, anim, d, 0, 30, 0);
+  const Run c = run(wc, hunter, pw, input, inputNow, anim, d, 0, 30, 0, false);
   std::printf("down: Move from frame %d, top y %.2f, exit frame %d (%s), grounds %d, falls %d, exit pos (%.3f %.3f "
               "%.3f) up (%.2f %.2f %.2f), bend %.3f..%.3f\n",
               c.moveFrame, c.topY, c.exitFrame, name(c.exitState), d.grounds, d.falls, c.exitPose.r[3].x,
@@ -371,7 +393,7 @@ int main(int argc, char** argv) {
   k.eq_u32(std::fabs(c.exitPose.r[3].y) < 0.05f && c.exitPose.r[1].y > 0.95f, 1, "standing on the floor", 0);
 
   Host w;
-  const Run e = run(wc, hunter, pw, input, inputNow, anim, w, 0, 0, 20);
+  const Run e = run(wc, hunter, pw, input, inputNow, anim, w, 0, 0, 20, false);
   const msm2::wallrun::WallRunReentry& q = w.reentry;
   std::printf("wall run: Move from frame %d, exit frame %d (%s), %d ToWallRun frames (%d off the face, %d basis off), "
               "wall runs %d, re-entries %d, falls %d, locks %d, probe walls %d, wall infos %d, exit pos (%.3f %.3f "
@@ -391,5 +413,24 @@ int main(int argc, char** argv) {
            "re-entry on the face, running up", 0);
   k.eq_u32(e.exitPose.r[1].y > 0.9f, 1, "hero upright after the turn", 0);
   k.eq_u32(w.locks, 0, "ability lock released", 0);
+
+  Host v;
+  const Run g = run(wc, hunter, pw, input, inputNow, anim, v, 0, 0, 0, true);
+  const Mat4& hp = g.fromPose;
+  std::printf("from wall run: requested %d, %d WallRunToWallCrawl frames (%d off the face), then %s, Move from frame "
+              "%d, top y %.2f, z %.3f..%.3f, %d frames off the face, min up . -z %.3f, exit frame %d, hand-over pos "
+              "(%.3f %.3f %.3f) up (%.2f %.2f %.2f) fwd (%.2f %.2f %.2f), locks %d, falls %d\n",
+              g.fromRequested, g.fromFrames, g.fromOff, name(g.fromNext), g.moveFrame, g.topY, g.minZ, g.maxZ,
+              g.farFrames, g.minUpDot, g.exitFrame, hp.r[3].x, hp.r[3].y, hp.r[3].z, hp.r[1].x, hp.r[1].y, hp.r[1].z,
+              hp.r[2].x, hp.r[2].y, hp.r[2].z, v.locks, v.falls);
+  k.eq_u32(g.fromRequested, 1, "TransitionWallCrawl requests WallRunToWallCrawl", 0);
+  k.eq_u32(g.fromFrames > 3 && g.fromFrames < 60, 1, "WallRunToWallCrawl runs for its clip", 0);
+  k.eq_u32(g.fromOff, 0, "hero between 0.5 m off and 0.1 m into the face", 0);
+  k.eq_u32(g.fromNext == HostWallCrawl::State::Move, 1, "hands over to Move", 0);
+  k.eq_u32(-hp.r[1].z > 0.9f && hp.r[2].y > 0.9f && std::fabs(hp.r[3].z) < 0.1f, 1,
+           "hero on the face, up along its normal, facing up", 0);
+  k.eq_u32(g.exitFrame < 0 && g.farFrames == 0 && g.minUpDot > 0.9f && g.topY > g.entryY + 2.0f, 1,
+           "then crawls up the face", 0);
+  k.eq_u32(v.falls == 0 && v.locks == 0, 1, "no fall; ability lock released at the hand-over", 0);
   return k.report();
 }

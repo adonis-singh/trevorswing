@@ -1647,6 +1647,7 @@ private:
             case HostWallCrawl::State::ToFall: return ZipState::WallCrawlToFall;
             case HostWallCrawl::State::ToStand: return ZipState::WallCrawlToStand;
             case HostWallCrawl::State::ToWallRun: return ZipState::WallCrawlToWallRun;
+            case HostWallCrawl::State::FromWallRun: return ZipState::WallRunToWallCrawl;
             case HostWallCrawl::State::None: break;
         }
         throw std::logic_error("wall crawl state");
