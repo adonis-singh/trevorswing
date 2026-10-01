@@ -1,0 +1,7 @@
+# Hero mover (port/mover).
+
+# Oracle: the original MoveProcessorGroundStandard probe issue 0x3529830 (with 0x352b260 and RotateAxisAngle real)
+# vs port/mover/ground.cpp on random states (needs the game files).
+add_executable(mover_ground_oracle ground_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(mover_ground_oracle PRIVATE msm2port)
+add_test(NAME mover_ground_oracle COMMAND mover_ground_oracle)

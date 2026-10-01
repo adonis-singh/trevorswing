@@ -354,6 +354,16 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - ToZip and Perch stay unported: Move's web-zip call skips the zip branch (0 uses), and Perch needs interaction
   prompt entities, which LS has none of.
 
+## 10-01 Hero mover
+
+- RE in docs/re/mover.md: MoverStandard frame (batch 0x3510fb0, vf10/vf11/vf12), apply move, the ground processor's
+  issue and collect, ground state vf26, publish 0x3513d10, movement mode vf18.
+- GroundIssue (vf10 0x3529830) ported: port/mover/ground.cpp, port/include/msm2/mover_ground.h. mover_ground_oracle
+  runs the exe function (0x352b260 and RotateAxisAngle real, 18 call sites and vf12/vf14 recorded): 200k cases
+  (400485 issues, 990832 rays) and 1M cases seed 7, 0 mismatches. Two things the decompile hid: the side rays end at
+  (E - S) + from, and the box test is vucomiss + jne, so a NaN box component counts as zero. 0x352b260 is a leaf
+  (m +0x98 by the actor matrix, or m +0xa8 * up), ported inline.
+
 ## Notes
 
 - 0x10c5520 is not a reset. Batch update per targeting: Resolve 0x10c4190, 0x10c5520(T, dt) (target id

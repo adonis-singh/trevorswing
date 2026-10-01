@@ -43,8 +43,8 @@ motion.
 
 ## MoveProcessorGroundStandard
 
-The processor's mover comes from 0x3522da0(proc) (handle); m below. Fields used: m +0x4c (offset base for
-0x352b260), m +0x8c offset (actor space unless m +0xb8), m +0xa4 sweep radius, m +0xac probe length, m +0xb0 / +0xb4
+The processor's mover comes from 0x3522da0(proc) (handle); m below. Fields used: m +0x8c offset (actor space unless
+m +0xb8), m +0x98 second offset (actor space, when m +0xb9), m +0xa4 sweep radius, m +0xa8 second offset along up, m +0xac probe length, m +0xb0 / +0xb4
 request filters, m +0x104 up axis, m +0x154 flags (0x8000 no ray, 0x10000 long probe, 0x20000 eight side rays,
 0x200000 offset added to hits), m +0x190..+0x1a4 a box (min, max) that caps the probe start.
 
@@ -53,8 +53,10 @@ request filters, m +0x104 up axis, m +0x154 flags (0x8000 no ray, 0x10000 long p
 - Base P = proc +0x50 (proc +0x110 when +0x124 set: +0x50 = +0x110 first). Actor position A (0x3967b0). When
   (A - P) . up > 0 and not +0x124, P moves up to A's height along up.
 - +0x121 = 0x35357e0(actor) != 0.
-- Start S = P + offset (world) + 0x352b260(proc, m +0x4c, m +0x8c). With a box: if the box centre's height along up
-  is below S's (relative to proc +0x50) and not +0x124, S drops to it.
+- Start S = (P + offset (world)) + 0x352b260(proc, &out, m +0x4c, m +0x8c), the second offset: m +0x98 rotated by the
+  actor matrix (0x3967b0 again) when m +0xb9, else m +0xa8 * up. With a box (a min component nonzero; the test is
+  vucomiss + jne, so NaN counts as zero): if the box centre's height along up is below S's (relative to proc +0x50)
+  and not +0x124, S drops to it. S is then rebuilt as (S - base) + base either way.
 - End E = P + offset - L up with L = m +0xac, or with flag 0x10000 L = |offset.y| + (+0x121 ? 5 : 2).
 - proc +0x5c = S. Side vector s = actor row 2 without its up part, scaled to m +0xa4 (x = m +0xa4, others 0 when
   shorter than 1e-15 squared).
@@ -62,12 +64,14 @@ request filters, m +0x104 up axis, m +0x154 flags (0x8000 no ray, 0x10000 long p
   0x2bd6bc0(req, actor), +0x13c &= ~1, 0x2bce040(req, m +0xb4, 1), proc vf14 (+0x70)(req).
 - Not while .data 0xc10e6f0 is set (then +0x70 = +0x78 = 0xffff, +0xc0 = +0xc8 = 0):
   - immediate: +0xc0 = sphere sweep 0x2c00950(world, req, S, E, m +0xa4); unless 0x8000, +0xc8 = ray 0x2c00720(S,
-    E); with 0x20000, +0xd0.. = 8 rays S + s_i -> E + s_i, s_i = s turned i * 45 deg about up (RotateAxisAngle).
+    E); with 0x20000, +0xd0.. = 8 rays from S + s_i to (E - S) + from, s_i = s_{i-1} turned i * 45 deg about up (RotateAxisAngle).
     Each result goes through proc vf12 (+0x60).
   - else, when +0x120, +0x121, +0x123 are clear: +0x122 toggles and 0x352b550(proc, req, S, E, s, m +0x4c, +0x122).
   - else: +0x70 = Coll_IssueSweep(S, E, m +0xa4), unless 0x8000 +0x78 = Coll_IssueRay(S, E) and with 0x20000 the
     8 side rays into +0x80..; then with +0x123 and not +0x120, 0x352b550(.., 1) and +0x122 = 1.
 - +0x123 = +0x124 = 0.
+
+Ported: port/mover/ground.cpp GroundIssue; tests/mover/ground_oracle.cpp runs the exe function against it.
 
 ### Collect: vf11 0x352a330
 
