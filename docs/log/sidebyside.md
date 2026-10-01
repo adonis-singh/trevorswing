@@ -11,9 +11,11 @@
   `gta/harness/sbs_host.py run|render`: GTA session + composite. Config `gta/harness/sbs/high_swings.json`.
   `padfile.{h,cpp}`: native-free .pad parser (shared with tse_game).
 - Tested: sessions sbs_high_swings-20261001-015909 (rendered, sync checked), -021109, -021639 (bad boot),
-  -031027 (PortedTraversal, rendered 0-419 and 500-1299; opening ends on a parapet).
-- Next: rerun with the ray-measured start (9a55bb5, queued); re-render when anim-blend (graph-driven clips) and the
-  ported host camera land. Add `sbs/fall_rt170.json` if gta-host wants
+  -031027 (PortedTraversal, opening ends on a parapet), -032007 (ray-measured start: opening matches to the
+  first swing; `sbs_high_swings.mp4` 0-419, `sbs_high_swings_full.mp4` 0-3421).
+- Next: `sbs/corners_turns.json` run queued (after engine-world's rays2 session); re-render when wall run, anim-blend
+  (graph-driven clips) and the ported host camera land in the plugin. Open question to swing-host: host fall 128 ->
+  swing 142 vs MSM2 Fall -> Swing 2 frames after RT (hunter lag is 1 frame, so not the hunter reset). Add `sbs/fall_rt170.json` if gta-host wants
   it (Miles, rooftop drop, lead review 01:47).
 - Lock: gta5 only through `session.py --owner sidebyside`.
 
@@ -66,3 +68,11 @@
   (707, 1115, 1523, 1727, 2747); vz -44 -> 0 in one frame at swing 947.
 - Fix: `run` measures the surface along the heading with 250 downward GTA rays (0.1 m apart, `ray` command) and
   starts `edge_back` m (0.2) before the first drop of > 5 m, on the parapet; `edge` (profile, drop, start) in sbs.json.
+
+## 2026-10-01 03:30 — Ray-measured start (sbs_high_swings-20261001-032007)
+
+- Edge profile (GTA rays): roof 88.5 to 7.0 m, parapet 89.32 (7.0-7.7), coping 89.15 (7.7-8.2), outer ledge 88.5
+  (8.2-8.5), drop at 8.5 m. Start 0.2 m before the drop = outer ledge, beyond the parapet.
+- Events (render json): MSM2 Jump 93, Fall 120, Swing 130, WallRunMove 209, TopCrest 298, WallGrasp 338; host fall
+  128, swing 142, swing_jump 299, gta 388. Speeds track through the first swing (182: 25.5 vs 21.9 m/s).
+- One boot attempt before it failed boot.py's camera check (switch at 292, 191); the retry loop now retries on that.
