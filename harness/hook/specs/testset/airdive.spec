@@ -17,6 +17,7 @@ hook tm_upd 113cf10
   pre  regs
   pre  tm     rcx 0xbc0
   pre  clock  img+0xc10e6e0 0x30
+  pre  m716   [[rcx+0x658]+0xf8]+0x716 1
   post tm     @rcx 0xbc0
 hook tm_upd_isa 29ba530
   callers 113d1c5-113d22c
