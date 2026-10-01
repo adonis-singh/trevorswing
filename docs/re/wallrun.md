@@ -10,7 +10,7 @@ Binary `Spider-Man2.exe` v1.131.0.0, RVAs. `this` = `HeroStateWallRunMoveLocal` 
 | Phase | Batch | Instance function |
 |---|---|---|
 | ClassInfo +0x00 | 0x14231c0 | 0x1428000 Motion(this, dt) |
-| ClassInfo +0x18 | 0x1423230 | 0x1415710 + message (to do) |
+| ClassInfo +0x18 | 0x1423230 | 0x1415710 + message |
 | vf12 | state machine | 0x1422150 CheckTransitions |
 | vf11 / vf13 | | 0x14211e0 OnEnter / 0x1422f60 OnExit |
 
@@ -58,6 +58,21 @@ Binary `Spider-Man2.exe` v1.131.0.0, RVAs. `this` = `HeroStateWallRunMoveLocal` 
 Local helpers in the Motion call tree (20 functions, 24.6 KB): 0x1413b90 0x1414020 0x14233c0 0x14237c0
 0x1423940 0x1423c00 0x14249a0 0x1424b40 0x1424d10 0x1425510 0x1426590 0x1426cc0 0x1427500 0x1427620
 0x1427ce0 0x1428000 0x1429030 0x1429b30 0x1429e50 0x142a110.
+
+## Motion's message receiver HeroStateWallRunMove vf15 0x141fd10 (ported, port/wallrun/receive.cpp)
+
+Motion sends the message through 0x3678bf0, which delivers it synchronously to the remote state's vf15 (`this` =
+the 0x1f0-byte HeroStateWallRunMove, layout `WallRunRemote` in gen_layout.py). The params are found with
+0x3093b20 and read with 0x35051c0; the order: `+0x1dc = -101.0` (0x5becae87 is never sent), 0x7786b7be into
+component 0xc21b590 `+0x48` (0x28a42c0(actor, cls, 0)), normal `+0x1a8`, velocity dir `+0x1c0`, anim hash
+`+0x18c`, `+0x1e1`, rate `+0x1a4`; `+0x1b4` / `+0x1cc` = normal / velocity dir through the frame rows `+0x144`
+(`(y*r1.x + x*r0.x) + z*r2.x`, `(x*r0.y + y*r1.y) + z*r2.y`, `(x*r0.z + y*r1.z) + z*r2.z`); the side `+0x19c`
+only when the sent value is not negative. Then 0x1420730 (graph params, clip request, rate, sound). Facing: the
+sent facing (0xb37847ee) when present, else TurnAway(velocity dir, normal), replaced by -normal when an override
+volume exists (0x145e650 on the actor position) and 0x145e5e0 says it faces the wall. Last,
+MoverStandard_Move([cache+0xf8], &displacement, &facing, 1, 0) 0x35145b0 moves the hero.
+
+StateValue 0x3676910 / 0x3676890 take the entity clock handle by pointer: 0x28a8970(&sv.handle).
 
 ## Small helpers (ported, port/wallrun/frame.cpp)
 
@@ -268,3 +283,6 @@ distance, `+0x34` valid. Scalars: 0xf50990 = `W+0x19c8`, 0xf50b70 = constant 0.3
   every local helper runs except 0x1427620.
 - `dev/wallrun-dev1` (first harness/hook/specs/testset/wallrun.spec, same pad): 382 Motion frames, 14 entries;
   0x1427500 and 0x1427620 not called.
+- `dev/wallrun-dev6` (wallrun.spec with the receiver hooks wr_recv, wr_ranim, wrx_c590, wrx_volfaces, wr_move;
+  same pad): 3,960 frames, 538 Motion frames, 14 OnEnter calls, 11 entries, 391 TransitionJump calls (4 jumps).
+  The reference for wallrun_replay and the host snapshot data/gta/tuning/wallrun.twr.

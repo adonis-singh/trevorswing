@@ -161,3 +161,20 @@
   angle, which a dot product near 1 cannot produce).
 - dev/wallrun-dev3 boot failures (06:08, 06:30) are not caused by wallrun.spec: msm2.py loads the spec after
   boot. record_dev.sh now keeps hook.log and the game log of a failed recording (31d1d1a).
+
+## 2026-10-01 08:20 — receiver, dev6 replay, GTA host wall run
+
+- Receiver 0x141fd10 ported (port/wallrun/receive.cpp, 58dbb02); wallrun_recv_oracle runs the exe's function with
+  8 callees patched: 800,000 checks, 0 mismatches. The -101 constant (+0x1dc) was first written as -100.
+- wallrun_replay replays the receiver inside Motion's send (f8cfcfb). The receiver's own param lookups 0x3093b20
+  sit inside wr_recv and are dropped from the sender's queue; the component +0x48 write follows 0x28a42c0, so
+  the replay checks that call's class (0xc21b590) and argument. dev6: 205,852 checks, 0 mismatches. Mutations
+  (facing TurnAway arguments swapped; run distance x1.0001) give 538 mismatches each.
+- Snapshot: wallrun_tuning.py takes one session; dev5 and dev6 differ in the angle config's pointer bytes.
+- HostWallRun (gta/plugin/src/msm2host/wallrun.{h,cpp}, 91cf3dc) + tests/wallrun/wallrun_host.cpp (box world, a
+  30 m face): the run starts 1.5 m from the face at 5.3 m, runs 52 frames up to the top (31.8 m, 0.5..1.33 m off
+  the face) and leaves with a type 0x14 jump; with the stick pulled back, A jumps off the face (dir 0.08, 0,
+  -1.00) two frames after the tap (the jump slot's 0.05 s press delay). 10 checks, 0 mismatches. MSM2 takes no
+  wall jump running up with the stick into the wall or idle (TransitionJump's dot and 0.02 gates).
+- STAND-INs added: halve action 0xcf8dea56 not passed (HostTmInput has no binding; it read "not held" on all 590
+  calls of dev/harness-stick2), ActionHeld(0x5f911068, bound to B) through the slot's down state.
