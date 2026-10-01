@@ -73,6 +73,16 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   l21.txt, queued on the msm2 lock) re-checks. Next: HostLaunch in gta/plugin/src/msm2host/launch.{h,cpp}
   (TM, driver OnEnter, ProcOnEnter, perch-issue's driver API, BatchStep), test tests/launch/launch_host_test.cpp;
   swing-host's PointLaunch() slots (ported.cpp:1186, air.cpp:113) get a diff, not an edit.
+- 06:55 state. Processor queries (port/launch/query.cpp: IntroGroup, ApproachDone, Window, WindowEnd,
+  CanLaunch, TimeToTarget vf20) and the whole UpdateMotion 0x13ab400 (msm2/launch_motion.h, motion.cpp)
+  ported in 178477f. Test tests/launch/query_oracle.cpp (launch_query_oracle, CMake; direct build: compile
+  it with the objects in data/build-launch/direct plus tests/math/pe.cpp) runs the exe's originals with
+  their real callees: 1,000,000 cases each, 0 mismatches. QueryEngine (HeroMatrix, TimeInPhase, LayerDone,
+  NearEnd, TargetVelocity) is the base of ProcEngine. Tool warning: data/tmp/rawdis.py hides every line
+  with `xmmword ptr [rsp` or `[r11` (real stack stores included); ports checked only by recordings may
+  have been read from filtered listings. Use data/tmp/rawdis_full.py. dev/launch-21 first try timed out at
+  boot (msm2.py 'Changing sound listening mode' 240 s); the retry is queued on the lock. Asked anim-blend
+  (board 06:55) for the launch event types in anim/graph_data.py. Next: HostLaunch as in the 06:30 entry.
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record

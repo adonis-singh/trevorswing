@@ -54,11 +54,26 @@ row 3 position).
    here).
 5. `+0x388`: when it is 1e30, `!(+0x3a5 & 0x20)` and the jump button (hash 0xd69724b0) was pressed in
    the last 0.1 s (`0x1056720`), set to 0; when it is not 1e30, `+= dt`.
-6. Not ported yet (high): `+0x509` processor flag; camera request `+0x37c` ("Point Launch Flight"
-   shake, `SharedHeroConfig+0x107c`, released with `0x1062330(cam, id, 0.25)`); `0x13abba0` writes
-   `+0x380`; when neither `0x13a0000(proc, 0)` nor `0x13a0090(proc)`: `len = |mover vf16 velocity|`
-   (`m = max(max(|z|, |y|), |x|)`), `+0x330 = len < 0.1 ? +0x330 + dt : 0`, `+0x398 += dt`; then
-   `0x113a470(TM, min(TimeInState, [0x99e7ab4] = 0.4))` and `0x13aae70` (flags `+0x3a4`, `+0x3a8`).
+6. The rest (ported as `UpdateMotion` in `msm2/launch_motion.h`; exact against the original in
+   `launch_query_oracle`): the exit probe `0x13ab030` runs only after the stick branch of step 4.
+   Processor `+0x509 = 1` when `+0x388` is not 1e30 or `+0x3a5 & 0x10`. `0x113a4c0(TM, flag)` writes TM
+   `+0xa56 = +0x388 == 1e30 && !(+0x3a5 & 0x20) && !0x13a0090(proc)`. Camera shake `+0x37c`: when 0,
+   and not flying (`0x13a0090`), `+0x384 == 0`, `+0x3a8 & 0x10` and (`!(+0x3a8 & 0x20)` or the window
+   closed): HeroCameraManager `[cache+0x108]` vf+0xc0(&id, `0x107df40([cache+0x80])+0x107c`, "Point Launch
+   Flight", 0, 1) stores the id, then the fade `0x13abba0(this, 0)`. When nonzero: with `+0x3a8 & 0x20`
+   and the window open `0x1062330(cm, id, 0.25)` and `+0x37c = 0`, else `0x13abba0(this, dt)`. Fade
+   (global byte 0x99e8328 = 1): `+0x380 += dt`, object `0x2986730(+0x37c)` gets `+0x270 = +0x274 = 0.25 +
+   0.75 * Sat(+0x380 * 1.81818)`. When neither `0x13a0000(proc, 0)` nor `0x13a0090(proc)`: `len = |mover
+   vf16 velocity|` (`m = max(max(|z|, |y|), |x|)`), `+0x330 = len >= 0.1 ? 0 : +0x330 + dt`, `+0x398 +=
+   dt`. Then `0x113a470(TM, minss(TimeInState, 0.4))` (TM `+0x9c = max(0.2, x)`) and the sounds
+   `0x13aae70` (flags `+0x3a4`, `+0x3a8`; `UpdateSounds`).
+7. Processor queries (ported in `port/launch/query.cpp`, exact in `launch_query_oracle`): 0x13a0090
+   intro group (Phase is Intro, Intro2, Approach2, or Approach without `+0x4e8`); 0x139e890 (true outside
+   the intro group and fly phase; in the fly phase `NearEnd(0.05)`; in the intro group false);
+   0x13a0000(p, check) window;
+   0x13a0fd0 window end; 0x13a0500 can launch; vf20 0x139ab60 time to target (clip times for Substate 1,
+   2; else distance over the zip speed, with a moving target's closing speed from 1/30 s and 1/15 s
+   extrapolation and the drag average with `+0x4e8`).
 
 ## 3. Launch jump: CheckTransitions 0x13a5ae0, block 0x13a6136-0x13a6b9a (exact: `launch_velocity`)
 
