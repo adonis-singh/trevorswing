@@ -199,6 +199,17 @@ static class Program
             Rep.Write(Path.Combine(args[2], "import_report_vehicles.json"));
             return 0;
         }
+        if (args[0] == "--vehmodels")
+        {
+            // tsimport --vehmodels <gta_dir> <out_dir> <model>...: drawables.tsc/textures.tsc with only these vehicles
+            // and <out_dir>/vehmodels.tsc (engine/importer/VehicleModels.cs).
+            Init(args[1]);
+            Directory.CreateDirectory(args[2]);
+            new DrawableImport(Path.Combine(args[2], "drawables.tsc"), Path.Combine(args[2], "textures.tsc"))
+                .Run(new WorldImport(new Region(0, 0, 0, 0)), null, di => new VehicleModelImport(Path.Combine(args[2], "vehmodels.tsc"), args.Skip(3).ToArray()).Run(di));
+            Rep.Write(Path.Combine(args[2], "import_report_vehmodels.json"));
+            return 0;
+        }
         if (args[0] == "--timecycle")
         {
             Init(args[1]);
@@ -221,8 +232,12 @@ static class Program
         collision.RunStatic(world, region);
         Log("static collision done");
         new DrawableImport(Path.Combine(outDir, "drawables.tsc"), Path.Combine(outDir, "textures.tsc"))
-            .Run(world, collision, di => new PedImport(args[7], Path.Combine(outDir, "peds.tsc")).Run(di));
-        Log("drawables + textures + prop collision + player ped written");
+            .Run(world, collision, di =>
+            {
+                new PedImport(args[7], Path.Combine(outDir, "peds.tsc")).Run(di);
+                new VehicleModelImport(Path.Combine(outDir, "vehmodels.tsc"), VehicleModelImport.EngineModels()).Run(di);
+            });
+        Log("drawables + textures + prop collision + player ped + vehicles written");
         collision.Finish();
 
         world.Write(Path.Combine(outDir, "world.tsc"));

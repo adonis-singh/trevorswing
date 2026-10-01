@@ -365,7 +365,9 @@ sealed class DrawableImport
     {
         var rep = Program.Rep; var S = df.Str;
         uint matStart = (uint)mat.Count;
-        var shaders = d.ShaderGroup?.Shaders?.data_items ?? Array.Empty<ShaderFX>();
+        // Fragment child drawables (vehicle wheels) have no shader group; their geometries index the main drawable's
+        // (CodeWalker FragType.AssignChildrenShaders).
+        var shaders = (d.ShaderGroup ?? (d as FragDrawable)?.OwnerDrawable?.ShaderGroup)?.Shaders?.data_items ?? Array.Empty<ShaderFX>();
         foreach (var s in shaders)
         {
             uint pstart = (uint)par.Count;
