@@ -171,12 +171,13 @@ struct BeamIdleCheckEnv {
   virtual bool LocalVfa0() = 0;        // this vf+0xa0 (0x120b040)
 };
 
-// 0x1203c30 RefreshSides(local): finderAhead / finderBehind copied from the BeamPathFinder; ahead / behind = the ledge available from ref up to 5 m along
-// / against its tangent (0xfa9740 / 0xfa9610: AvailableLength with walk flags 0x80, dynamic, turns up to 100
-// degrees, the tangent as direction); along = the tangent . the actor block's forward (+0x16c) > 0.
 // The BeamPathFinder's +0x1c4 / +0x1c8 (0xf96a30 for the perch ref): the ledge available from ref up to 5 m along /
 // against its tangent (0xfa9740 / 0xfa9610 static, turns up to 45 degrees, looping paths whole).
 void BeamFinderSides(const ledge::Entry& ref, launch::SnapWorld& w, float* ahead, float* behind);
+// 0x1203c30 RefreshSides(local): finderAhead / finderBehind copied from the BeamPathFinder; ahead / behind = the
+// ledge available from ref up to 5 m along / against its tangent (0xfa9740 / 0xfa9610: AvailableLength with walk
+// flags 0x80, dynamic, turns up to 100 degrees, the tangent as direction); along = the tangent . the actor block's
+// forward (+0x16c) > 0.
 void BeamRefreshSides(BeamBaseLocal& L, const ledge::Entry& ref, float finderAhead, float finderBehind,
                       launch::SnapWorld& w);
 // 0x1203da0: with the stick held (magnitude >= 0.05; NaN too), the beam tangent flattened and turned toward the

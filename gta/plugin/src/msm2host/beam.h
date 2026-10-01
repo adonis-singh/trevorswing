@@ -1,0 +1,108 @@
+// MSM2 perching on the host, all port code (port/state/beam.cpp, state_beam.h): the air states' perch enter
+// TransitionPerch (HTM vf218 0x112e110, +0x6d0) over the near-ledge record HostZip selects, TransitionBeamIdle
+// (HTM vf219 0x112e540, +0x6d8), HeroStatePerchEnter (processor OnEnter 0x134ca10 and update 0x134d700, Local
+// OnEnter / batch 0x134ea20 / OnExit and CheckTransitions 0x134e2e0) and HeroStateBeamIdle (processor OnEnter
+// 0x1208350 and the motion 0x12099b0 of its update 0x1209580, Local OnEnter / batches 0x1204d00 and 0x120b370 /
+// OnExit and CheckTransitions 0x120a530). RE notes: docs/re/abilities/perch.md.
+//
+// Frame order (assumed, as HostWallCrawl): CheckTransitions of the current state; a transition taken runs the old
+// state's Local OnExit (the processor OnExits are not ported) and the new state's processor, then Local, OnEnter;
+// then the processor update and the Local batches (PerchEnter: update, batch; BeamIdle: batch A, motion, batch B).
+//
+// The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the perch
+// classes and the event payload types the states query (0x3bff28c9, 0xfaac5e2, 0x372bbe14). Not MSM2 here (each
+// marked STAND-IN in beam.cpp): the hero moves by the states' displacement and takes their orientation at once (no
+// mover or capsule), the camera's look-at layer floats, impact effect and jump blend, the hand IK, sounds, the
+// processor OnExits and vfa0 (hand pose), the jump gate of PerchEnter's own jump (0x29deee0, until the input port
+// has it), and the BeamIdle perch mode of [cache+0x278] (-1). The transitions to states the host does not run
+// decline: BeamMove (TransitionPerch kind 2 with the stick held, the BeamIdle moves 0x1204860), the walk-off
+// 0x1204a40, the side exits, the next beam 0x1203f70, the perch-to-perch launch and the other TM slots. LS ledges
+// have no platform and no 0xae9d900 component.
+// MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "msm2/launch_tm.h"
+#include "msm2/state.h"
+#include "msm2/state_beam.h"
+#include "tminput.h"
+#include "traversal.h"
+
+namespace tslp {
+class LedgeWorld;
+}
+
+namespace msm2host {
+
+class SwingAnim;
+
+// tools/beam_tuning.py snapshot.
+struct BeamTuning {
+    msm2::state::BeamWalkConfig walk;  // HeroTraversalConfig.BeamWalkConfig
+    msm2::state::PerchTypeIds ids;     // u32 globals 0xb237e0c, 0xb2378bc, 0xb24d1fc
+};
+std::unique_ptr<BeamTuning> loadBeamTuning(const std::string& path);
+
+// What the perch reads from the hero, the input and the HeroTransitionManager this frame.
+struct BeamFrame {
+    double now;       // game clock 0xc10e6e0
+    float dt;
+    Mat4 hero;        // hero world matrix (feet origin); while a perch state is active, its pose()
+    Vec3 moverVel;    // MoverStandard vf+0x80(m, &v, 0); while a perch state is active, its velocity()
+    float camTurnX, camTurnY;   // HeroCameraManager vf+0x90 / vf+0x98
+    float aimYaw, aimPitch;     // AimAngleGeneratorLocal vf+0x58 / vf+0x50
+    msm2::state::TransitionManager* tm;  // after the HTM input update 0x113d250 of this frame
+    HostTmInput* input;                  // after HostTmInput::frame of this frame
+};
+
+// The host side: the transitions out of the perch states (true when the host took the transition and has left the
+// perch state) and the ability lock.
+class BeamHost {
+public:
+    virtual ~BeamHost() = default;
+    // TransitionGroundJump tm vf+0x2a8(type, flags, dir, d, window) (0x110f620); dir may be null.
+    virtual bool groundJump(uint8_t type, uint32_t flags, const Vec3* dir, const msm2::state::SwingJumpData& d,
+                            float window) = 0;
+    // TransitionJump tm vf+0xe0(window, 0, 1, 0, 0, 0, -1.0, -1).
+    virtual bool jump(float window) = 0;
+    // TransitionFall tm vf+0xb0(&vel, 1, 0).
+    virtual bool fall(const Vec3& vel) = 0;
+    // TransitionWebZip tm vf+0x3e0(flags, 0, 0).
+    virtual bool webZip(uint32_t flags) = 0;
+    // HeroAbilityLock [cache+0x60] vf+0x50(index, set, time).
+    virtual void addLock(uint32_t index, uint32_t set, float time) = 0;
+};
+
+class HostBeam {
+public:
+    enum class State { None, PerchEnter, BeamIdle };
+
+    HostBeam(const std::string& tuningPath, tslp::LedgeWorld& ledges, SwingAnim& anim);
+    ~HostBeam();
+    // Mode entry: no perch.
+    void reset();
+    // The air states' TransitionPerch (HTM vf218, Fall CheckTransitions step 10) on rec, the record
+    // HostZip::nearPerchTarget() selects (null: none). true: PerchEnter or BeamIdle was requested and entered, and
+    // its batches ran this frame; frame() runs it from the next frame on.
+    bool perchEntry(const BeamFrame& f, const msm2::launch::PerchRecord* rec, bool force, BeamHost& h);
+    // TransitionBeamIdle (HTM +0x6d8) on LS path entity (path index + 1) at t: true when BeamIdle was requested and
+    // entered, and its batches ran this frame.
+    bool idleEntry(const BeamFrame& f, uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, BeamHost& h);
+    // One frame of the active perch state. false: the perch was left through `h` (the Local OnExit ran) and nothing
+    // else of it ran this frame.
+    bool frame(const BeamFrame& f, BeamHost& h);
+
+    bool active() const;
+    State state() const;
+    const Mat4& pose() const;   // hero world matrix while active
+    Vec3 velocity() const;      // hero velocity of the last frame while active
+    const msm2::ledge::Entry& ref() const;  // the perched LedgeRef while active
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace msm2host
