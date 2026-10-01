@@ -167,9 +167,10 @@ record test, no reject), 10 no angle reject, 12 anim 0xe01a3c5e at 0.45, 13 neve
 skips the gates. Returns 0 at once on tm +0x7c0 bit 22, and from a crawl while +0x7d4 < [0x99c1820] (0.02).
 
 1. AttachTest 0xf60490(hunter, &P, &N, &handle, dir, vel, 3.0, b17) with dir = override or tm +0x784, vel =
-   override or tm +0x7a8. v = mover vf+0x80(1), stored by 0xf5f170; hdir = (x, 0, z) normalize of v (tm +0x784
-   when all zero or NaN), hspeed its horizontal length. The direction (override, hdir while +0x7d4 < 0.05 and
-   not bit 0, else +0x784) is stored by 0xf5f140.
+   override or tm +0x7a8. v = mover vf+0x80(1), then the hunter getter 0xf5f170(hunter, &v) replaces it with
+   the hunter's dir2 while its useDir is set; hdir = (x, 0, z) normalize of v (tm +0x784 when all zero or NaN),
+   hspeed its horizontal length. The direction (override, hdir while +0x7d4 < 0.05 and not bit 0, else +0x784)
+   is likewise replaced by the hunter's dirOverride through 0xf5f140 while useDir is set.
 2. Angles: a1 = angle(dir, -N), a2 = angle(dir, tw) (tw = horizontal way to P, +0x700 under 1 mm), ahn =
    acosf(|dot(-N, hdir)|), dist = |dot(N, P - pos)|. Reject when a1 > c30 or a2 > c34, unless the head-on case
    (velocity into the wall > c44, dot(tw, hdir) > cos(c48), dist < c4c) under bit 8. From a crawl: no reject,
