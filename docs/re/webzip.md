@@ -384,6 +384,40 @@ sibling issues 0x114b750 / 0x114b8f0 / 0x11520c0 (other threads) own `+0x15038` 
 (at most one, count `+0x14394`; 0x14582a0 zeroes the count and the output Type first), clears the flag;
 returns the record when the count is non-zero.
 
+### 3.4 Near-ledge gather 0x11429c0 (RE only, not ported)
+
+Called by the issue 0x11512e0 (0x1151664) right after its first sweep, before 0x114a550, the slot and type-3
+sweeps and the perch gather 0x1142750. Clears the slot flags `+0x14693` / `+0x148f3`; returns when `+0x252`
+(lock 0x21). Walks LedgePathHunter list 5 (0xfa1840(`[T+0x48]+0x270`, 5, &n); 4 m around the hero, dy -4..4) and
+per entry, while `+0x13310 < 0x80`: entity 0x34d2d20(entry `+0x34`) with its LedgePath component; skips the
+standing entity (0xf2f5b0 `+0x34`), the skipped entity `+0x25c`, component flag bit 16 (`+0x78`), components
+without flag 6 (0xf9b220) and kinds 0 and 5. P = hero position, plus 0.5 * hero up (`+0x64`) when 0x144eba0(up,
+(0,1,0)) (`|d| <` .data 0x99c185c 0.75 for d >= 0, 0x99c1864 0.85 below: the hero is tilted); the entry copy gets
+t = 0x29e7250(path, P, 4) and the refresh 0xfaa060. Then:
+- 0x1150860 (all kinds): type 3, closest point to the hero (kind 4: t = 0.5, curve point 0x310f440 through the
+  path matrix); kept when dxz < `((3(1-a)+1) - ((1-a)+1)/2) b + ((1-a)+1)/2` with a = Sat((|v|xz - 1)/7), b =
+  Sat((|dy| - 1)/7), and -5 < dy < 0.5; SetRef 0xfaa0a0, score 0x1147f70 (w 1), InsertPerch into `+0x13390`
+  (4, count `+0x133b0`).
+- kinds 2, 3: 0x11504f0, type 0xc: closest point to P measured in the hero frame: |up - (tilted ? 0.5 : 0)|
+  <= 0.25 and lateral <= 2; Id packed, score 0x1147f70, best one in `+0x133b8` (count `+0x133c0`).
+- kind 2: 0x114ff00 into the slot `+0x14570` (flag 0); kinds 1-3: into `+0x147d0` (flag 1). Point within 0.35
+  in height, forward dot with `+0x19c` in [-0.2, 1], side `|.+0x1b4|` <= (LinearStep(fwd, -0.2, 1) + 1) 0.3;
+  near an open path's end (< 0.2 m from point 0 or n-1, 0x795640) along-tangent <= 0.5, across <= 0.66 -
+  0.46 LinearStep(along, 0.3, 0.5) and stick-facing >= 0.5 + 0.3 LinearStep(along, 0, 0.5); elsewhere along <=
+  (flag ? 0.25 : 0.15), across <= (flag ? 1 : 0.25). Keeps the horizontally closest (`+0x10c`), sets the slot's
+  `+0x123`, type 0xc, Id.
+
+Score 0x1147f70: `+0x10c` = 3D distance, `+0x114` = facing (XZ direction . stick `+0x184`, 1 when the stick
+magnitude `+0x1d8` < 0.05), `+0x118` = ((1 - Sat(dist 0.2)) 0.5 + Sat((facing - 0.7) 3.333)) 0.6667 w.
+
+Consumers. Slots: sweeps 0x1457670 + 0x14578a0 in the issue (debug bytes .data 0xb223da4/5), selection
+0x114d7a0 (0x14582a0 into `+0x146a0` / `+0x14900`, flags `+0x147c3` / `+0x14a23`), read through 0x11481e0 /
+0x11486a0 by HTM vf213-215 (0x112d700/740/910), which the ground states call (Run, Idle, JumpLand, SlopeSlide,
+AimMode, ...). Type 0xc: 0x114a550 sweeps, HTM vf216 0x112db90 (wall crawl Fire/Move/Perch). Type 3: sweeps in
+the issue, HTM vf217/218 0x112e020/0x112e110 via 0x11486e0; vf218 is the air states' "beam / perch enter"
+(JumpLocal_CheckTransitions order 10, `Tm6d0` in port/state/air_exit.cpp, false on the GTA host). None of the
+target states (BeamIdle and the perches) is hosted, so the gather has no consumer on the GTA host yet.
+
 ## 4. Config
 
 WebZipSetupConfig, WebZipReZipData, HeroSlingData: `webzip-pointlaunch.md` section 4. Only 0x107d430
