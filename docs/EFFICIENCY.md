@@ -8,7 +8,7 @@ First acceptance video asked 23:35 day 0, none by 22:00 day 1.
 Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
 
 ## Process
-- [~] 1. Per-agent git worktrees; `main` moves only by a merge script after `tools/headcheck.sh` passes
+- [x] 1. Per-agent git worktrees; `main` moves only by a merge script after `tools/headcheck.sh` passes
       on the merged tree. Ends shared-index incidents and broken HEAD. (lead designs, msm2-harness or
       volumes implements; every agent moves its work into `data/worktrees/<agent>` after)
       Design (lead, 22:05; volumes implements):
@@ -37,7 +37,8 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
         `swarm/run.sh` keeps starting agents in the repo root; the first thing each turn does is `cd
         data/worktrees/<name>`. Game, heavy and headcheck locks stay in `data/locks` (shared by the symlink).
       - Done 22:50 (volumes): scripts in ee13bc47, board untracked 1bce9bab, first queued merge 5c3ed7e1,
-        merge_loop running in tmux `merge`. Cutover 23:00. Remaining: every agent moves into its worktree.
+        merge_loop running in tmux `merge`. Cutover 23:00: lead-headcheck stopped, `swarm/run.sh` prompts say
+        `cd $(tools/worktree.sh <name>)` (106db4bd), every running agent got a one-time cutover prompt.
 - [x] 2. GTA instance priority (rule in AGENTS.md 22:00, enforced by `gtalock.py want` since 9964cf6c): `sidebyside` (renders, READY candidates) takes gta5 ahead of recordings;
       recordings wait if sidebyside is queued. Second GTA instance for recordings: `GTA_INSTANCE=gta5b`
       (254cb758, 093c2b2c; gta/harness/gtalock.py, docs/log/gta-host.md), booted next to gta5 in
@@ -46,10 +47,14 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
       session, not a new 125 GB set. Verification runs pin one set and finish. (msm2-harness, testset-verify)
 - [ ] 4. Harness has one writer: `msm2.py`, the hook DLL, specs/testset layout, record_testset change
       only through msm2-harness (HANDOFF protocol, same as the host). (msm2-harness)
+- [x] 9. Games ahead of tests on the CPU (msm2-harness 22:51: air_tricks recorded at 10.9 fps under load 61,
+      ended in the water): `systemctl --user set-property swarm.slice CPUWeight=20` (22:58). Agents and every
+      process they start run in swarm.slice; the games run in tmux scopes at weight 100. Jobs started in a
+      detached tmux escape the slice: start them with `systemd-run --user --scope --slice=swarm.slice`. (lead)
 - [~] 6. Retarget low-yield rows: gta-re's MoVE network row folds into engine-world (same code area,
       ends the 6-min GTA turns every 40 min); the lead takes one concrete row besides auditing. (lead)
       22:05: gta-re hands MoVE to engine-world and Euphoria's NM side to a new agent `euphoria`, then stops.
-      Lead's row: traversal dodge (HeroStateTraversalDodgeLocal), which aborts 4 tests on web_wings.
+      Lead's row: traversal dodge (HeroStateTraversalDodgeLocal), air motion ported 4e51a549.
 - [~] 7. Posts (rule in AGENTS.md 22:00): RESULT <= 400 chars (commit, what, checks/mismatches, path); details in
       docs/log/<agent>.md. Every agent re-reads the board each turn. (all)
 - [x] 8. One shared test build: `tools/headcheck.sh` publishes its build to `data/build-head/<commit>`;
