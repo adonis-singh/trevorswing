@@ -23,7 +23,10 @@ struct TweakSync {
   Vec3 target;          // +0x50c warp target (vf27: the enemy's position, or hero + heading * +0x5b8)
   Vec3 dir;             // +0x518
   Vec3 start;           // +0x524 hero position at OnEnter
-  uint8_t pad530[0x30];
+  uint8_t pad530[0x53c - 0x530];
+  Vec3 offset;          // +0x53c approach offset: XZ length back along dir, y down
+  Vec3 approach;        // +0x548 phase 0 approach point (start - dir * |offset.xz| - offset.y)
+  uint8_t pad554[0x560 - 0x554];
   uint8_t phase;        // +0x560 0 windup, 1 warp, 2-4 recovery
   uint8_t prevPhase;    // +0x561
   uint8_t timeFlags;    // +0x562
@@ -53,7 +56,8 @@ struct TweakSync {
   uint8_t flags2;       // +0x5c5
   uint8_t pad5c6[2];
 };
-static_assert(offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
+static_assert(offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
+              offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
               offsetof(TweakSync, probeHit) == 0x42c && offsetof(TweakSync, warp) == 0x45c &&
               offsetof(TweakSync, sweeps) == 0x4fc &&
               offsetof(TweakSync, target) == 0x50c && offsetof(TweakSync, phase) == 0x560 &&
@@ -72,6 +76,16 @@ struct MoverMotion {
   Vec3 normal;  // +0x2ec, the velocity's component along it is removed
 };
 
+// 0x28c8f30 request (phase 0 turn toward dir).
+struct TurnRequest {
+  Vec3 dir;          // +0x00 the target object's locator forward, else heading
+  float f0c;         // +0x0c 100000
+  float f10;         // +0x10 0
+  float time;        // +0x14 startTime
+  uint8_t ahead;     // +0x18 dir . hero forward > 0
+  uint8_t f19, f1a;  // 1, 1
+};
+
 struct Engine {
   virtual float AnimTime() = 0;                         // 0x28cc750(anim, 0)
   virtual void SetAnimRate(float rate) = 0;             // 0x28ce590(anim, rate, 0)
@@ -85,10 +99,13 @@ struct Engine {
   virtual uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) = 0;
   virtual Vec3 AnimRootDelta(float t0, float t1) = 0;   // 0x28cbd60(anim, out, t0, t1) out +0x14
   virtual Vec3 RootPoseT() = 0;                         // 0x425ee0(anim, out) out +0x14 (anim +0x54c)
-  virtual Vec3 RootLocator() = 0;                       // 0x36a0c80(0x29bd7b0(+0x458), out, *0x29ba730) +0x30
+  virtual Mat4 RootLocator() = 0;                       // 0x36a0c80(0x29bd7b0(+0x458), out, *0x29ba730)
   // 0x1455380(actor, +0x188, from, vel, 0, 1e30, 0.3, 0, 0, 0x11): the trajectory probe; fills probePos/probeHit.
   virtual void Trajectory(TweakSync& s, const Vec3& from, const Vec3& vel) = 0;
   virtual bool MoverTarget(Vec3* p) = 0;                // MoverStandard +0x24c set: +0x1b4
+  virtual bool HasTargetObject() = 0;                   // 0x28a8970(+0x13c) != 0
+  virtual Vec3 HeroForward() = 0;                       // [[this+0x10]] row 2 (+0x20)
+  virtual bool AnimTurn(const TurnRequest& r, Vec3* dir) = 0;  // 0x28c8f30(anim, dir, &r)
 };
 
 // 0x32d2100: the warp's position for p at clip time t (p when the sample fails).
@@ -103,6 +120,11 @@ Vec3 CollisionAvoidance(TweakSync& s, float dt, const Vec3& disp, Engine& e);
 // endTime, its hit if any, else the mover target. 2: hero + heading * (remaining + current root XZ distance) *
 // scale, y + both root heights.
 void UpdateTarget(TweakSync& s, Engine& e);
+
+// 0x125b7c0, vf30 phase 0: approach point 0x125a920, Integrate, then with f594 == 1 a move toward the approach
+// point (rate f59c += f598 * dt up to f5a0), with f594 == 0 the root pose translation in the hero-at-dir frame;
+// flag = the anim turn toward the target object's forward (else heading); CollisionAvoidance with flags bit 6.
+void Phase0(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e);
 
 // 0x125b330, vf30 phase 1: playback rate from rate0 to rate1 over rateTime, root motion, and until endTime the
 // warp toward target; with flags bit 3 the motion against dir is faded out by the warp's start..end progress;

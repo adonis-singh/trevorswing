@@ -98,7 +98,8 @@ void UpdateTarget(TweakSync& s, Engine& e) {
   const sf zero = 0.0f, one = 1.0f;
   const int8_t phase = int8_t(s.phase);
   if (s.mode == 0) {
-    s.target = e.RootLocator();
+    const Vec4 t = e.RootLocator().r[3];
+    s.target = {t.x, t.y, t.z};
     return;
   }
   const sf hx = s.heading.x, hy = s.heading.y, hz = s.heading.z;
@@ -157,6 +158,54 @@ void UpdateTarget(TweakSync& s, Engine& e) {
   }
   Vec3 mt;
   if (e.MoverTarget(&mt)) s.target = mt;
+}
+
+void Phase0(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
+  const sf zero = 0.0f, one = 1.0f;
+  {
+    const sf ox = s.offset.x, oy = s.offset.y, oz = s.offset.z;
+    const sf m = fmax_sse(fabs_bits(ox), fabs_bits(oz));
+    const sf i = one / m;
+    const sf z1 = oz * i, x1 = ox * i;
+    const sf len = zero < m ? sqrt_ss(z1 * z1 + x1 * x1) * m : zero;
+    s.approach = {float(sf(s.start.x) - len * sf(s.dir.x)), float(sf(s.start.y) - (len * sf(s.dir.y) + oy)),
+                  float(sf(s.start.z) - len * sf(s.dir.z))};
+  }
+  *flag = true;
+  *disp = Integrate(s, dt);
+  if (s.f594 == 1) {
+    const Vec3 hp = e.HeroPos();
+    const Vec3 d{float(sf(s.approach.x) - sf(hp.x)), float(sf(s.approach.y) - sf(hp.y)),
+                 float(sf(s.approach.z) - sf(hp.z))};
+    const sf old = s.f59c;
+    const sf rate = fmin_sse(sf(dt) * sf(s.f598) + old, sf(s.f5a0));
+    const Vec3 m = MoveTowardsV({0.0f, 0.0f, 0.0f}, d, float((old + rate) * sf(0.5f)), dt);
+    s.f59c = float(rate);
+    *disp = {float(sf(m.x) + sf(disp->x)), float(sf(m.y) + sf(disp->y)), float(sf(m.z) + sf(disp->z))};
+  } else if (s.f594 == 0) {
+    const Mat4 b = BasisFromDirPos(e.HeroPos(), s.dir, {0.0f, 1.0f, 0.0f});
+    const Vec3 t = e.RootPoseT();
+    const sf tx = t.x, ty = t.y, tz = t.z;
+    disp->x = float((sf(b.r[2].x) * tz + tx * sf(b.r[0].x)) + (ty * sf(b.r[1].x) + sf(disp->x)));
+    disp->y = float((sf(b.r[2].y) * tz + tx * sf(b.r[0].y)) + (ty * sf(b.r[1].y) + sf(disp->y)));
+    disp->z = float((sf(b.r[2].z) * tz + tx * sf(b.r[0].z)) + (ty * sf(b.r[1].z) + sf(disp->z)));
+  }
+  Vec3 fwd = s.heading;
+  if (e.HasTargetObject()) {
+    const Vec4 f = e.RootLocator().r[2];
+    fwd = {f.x, f.y, f.z};
+  }
+  const Vec3 hf = e.HeroForward();
+  TurnRequest q{};
+  q.dir = fwd;
+  q.f0c = 100000.0f;
+  q.f10 = 0.0f;
+  q.time = s.startTime;
+  q.ahead = (sf(fwd.y) * sf(hf.y) + sf(fwd.x) * sf(hf.x)) + sf(fwd.z) * sf(hf.z) > zero;
+  q.f19 = 1;
+  q.f1a = 1;
+  *flag = e.AnimTurn(q, dir);
+  if (s.flags & 0x40) *disp = CollisionAvoidance(s, dt, *disp, e);
 }
 
 void Phase1(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
