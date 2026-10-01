@@ -133,12 +133,21 @@ struct PoseOp {
   bool looped = false;
 };
 
-// Duration in seconds of `clip` in the clip set bound to variable `var` of the network.
-using ClipDuration = std::function<float(uint32_t var, uint32_t clip)>;
+// A clip's MoveEvent tag: the network outputs bool `id` in an update whose phase interval meets [start, end].
+struct ClipEvent {
+  float start, end;
+  uint32_t id;
+};
+struct ClipData {
+  float duration;  // seconds
+  std::vector<ClipEvent> events;
+};
+// `clip` in the clip set bound to variable `var` of the network.
+using ClipLookup = std::function<const ClipData&(uint32_t var, uint32_t clip)>;
 
 class Instance {
  public:
-  Instance(const Network& net, ClipDuration duration);
+  Instance(const Network& net, ClipLookup clips);
   ~Instance();
   // Inputs for the next update (the motion task's SetFloat/SetFlag/SendTrigger).
   void setFloat(uint32_t id, float v);
@@ -156,7 +165,7 @@ class Instance {
 
  private:
   const Network& net_;
-  ClipDuration duration_;
+  ClipLookup clips_;
   std::unordered_map<uint32_t, float> floats_;
   std::unordered_map<uint32_t, bool> bools_;
   uint32_t flags_ = 0, triggers_ = 0;

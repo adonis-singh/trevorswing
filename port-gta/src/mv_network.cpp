@@ -508,16 +508,24 @@ struct Eval {
       }
       case NodeType::Clip: {
         if (in.clip.kind != Asset::Literal) return;
-        in.duration = I.duration_(in.clip.dict, in.clip.name);
+        const ClipData& cd = I.clips_(in.clip.dict, in.clip.name);
+        in.duration = cd.duration;
         if (in.phaseSet) in.time = in.phase * in.duration, in.phaseSet = false;
+        float p0 = in.time / in.duration;
         float t = in.time + dt * in.rate;
+        bool wrapped = false;
         if (in.looped) {
-          if (t >= in.duration) event(in, 0), t = std::fmod(t, in.duration);
+          if (t >= in.duration) event(in, 0), t = std::fmod(t, in.duration), wrapped = true;
         } else if (t >= in.duration && in.time < in.duration) {
           event(in, 1);
           t = in.duration;
         }
         in.time = std::min(t, in.duration);
+        float p1 = in.time / in.duration;
+        for (auto& e : cd.events) {
+          bool hit = wrapped ? (e.end >= p0 || e.start <= p1) : (e.end >= p0 && e.start <= p1);
+          if (hit) I.outBools_[e.id] = true;
+        }
         return;
       }
       default:
@@ -632,7 +640,7 @@ struct Eval {
   }
 };
 
-Instance::Instance(const Network& net, ClipDuration duration) : net_(net), duration_(std::move(duration)) {
+Instance::Instance(const Network& net, ClipLookup clips) : net_(net), clips_(std::move(clips)) {
   Eval e{*this, net_};
   root_ = e.make(net_.root, nullptr, nullptr);
 }

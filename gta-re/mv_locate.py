@@ -24,6 +24,15 @@ def peek(expr, n):
     return bytes.fromhex(r[2])
 
 
+BASE = None
+
+
+def at(addr):
+    """Absolute address as a hook expression (it has no number atoms, only img/registers/[...] +- numbers)."""
+    d = addr - BASE
+    return f"img+0x{d:x}" if d >= 0 else f"img-0x{-d:x}"
+
+
 def main():
     session = sys.argv[1]
     ms = sys.argv[2] if len(sys.argv) > 2 else "300"
@@ -32,13 +41,15 @@ def main():
     dl = {d.id: d.label for d in rec.hooks[hid].dumps}
     last = [c for c in rec.calls if c.hook == hid and c.phase == 0][-1]
     helper = R.regs({dl[x.id]: x.data for x in last.dumps}["regs"])["rcx"]
-    ped = struct.unpack("<Q", peek(f"0x{helper - 0x120:x}", 8))[0]
+    global BASE
+    BASE = int(ctl.send("base").split()[1], 16)
+    ped = struct.unpack("<Q", peek(at(helper - 0x120), 8))[0]
     player = struct.unpack("<Q", peek("[img+0x434a958]+8", 8))[0]
     assert ped == player, f"helper {helper:#x} belongs to {ped:#x}, player is {player:#x}"
-    net = struct.unpack("<Q", peek(f"0x{helper + 0x10:x}", 8))[0]
+    net = struct.unpack("<Q", peek(at(helper + 0x10), 8))[0]
     print(f"helper {helper:#x} net {net:#x}")
     for off in (0x110, 8):
-        print(f"net+{off:#x}:", ctl.send("watchw", f"0x{net + off:x}", "4", ms))
+        print(f"net+{off:#x}:", ctl.send("watchw", at(net + off), "4", ms))
 
 
 main()

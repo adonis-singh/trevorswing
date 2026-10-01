@@ -16,9 +16,11 @@
 
 namespace {
 
+constexpr uint32_t kMoveEvent = 0x7ea9dfc4;  // joaat("MoveEvent"): tag name and its hash attribute
+
 struct Clips {
-  std::vector<std::pair<uint32_t, std::map<uint32_t, float>>> dicts;  // clip set search order
-  float duration(uint32_t var, uint32_t clip) const {
+  std::vector<std::pair<uint32_t, std::map<uint32_t, gta::mv::ClipData>>> dicts;  // clip set search order
+  const gta::mv::ClipData& get(uint32_t var, uint32_t clip) const {
     (void)var;
     for (auto& [d, m] : dicts)
       if (auto it = m.find(clip); it != m.end()) return it->second;
@@ -27,6 +29,7 @@ struct Clips {
   }
 };
 
+// mrftool clipinfo output: `clip <dict> <clip> <duration> <name>`, `tag <dict> <clip> <tag> <start> <end> <attrs>`.
 Clips loadClips(const std::string& path) {
   std::ifstream f(path);
   if (!f) {
@@ -37,13 +40,23 @@ Clips loadClips(const std::string& path) {
   for (std::string line; std::getline(f, line);) {
     std::istringstream ss(line);
     std::string k, d, n;
-    float dur;
-    ss >> k;
-    if (k != "clip") continue;
-    ss >> std::hex >> d >> n >> dur;
-    uint32_t dh = std::stoul(d, nullptr, 16);
-    if (c.dicts.empty() || c.dicts.back().first != dh) c.dicts.push_back({dh, {}});
-    c.dicts.back().second[std::stoul(n, nullptr, 16)] = dur;
+    ss >> k >> d >> n;
+    uint32_t dh = std::stoul(d, nullptr, 16), ch = std::stoul(n, nullptr, 16);
+    if (k == "clip") {
+      float dur;
+      ss >> dur;
+      if (c.dicts.empty() || c.dicts.back().first != dh) c.dicts.push_back({dh, {}});
+      c.dicts.back().second[ch] = {dur, {}};
+      continue;
+    }
+    std::string tag;
+    float s, e;
+    ss >> tag >> s >> e;
+    if (std::stoul(tag, nullptr, 16) != kMoveEvent) continue;
+    char want[32];
+    std::snprintf(want, sizeof want, "%08x=#", kMoveEvent);
+    for (std::string a; ss >> a;)
+      if (a.rfind(want, 0) == 0) c.dicts.back().second.at(ch).events.push_back({s, e, uint32_t(std::stoul(a.substr(10), nullptr, 16))});
   }
   return c;
 }
@@ -81,7 +94,7 @@ int main(int argc, char** argv) {
   std::string data = std::string(argv[1]) + "/..";
   auto net = gta::mv::Network::load(data + "/gta-re/mrf/onfoothuman.mvn");
   auto clips = loadClips(data + "/gta-re/mrf/clipinfo_trevor.txt");
-  auto dur = [&](uint32_t var, uint32_t clip) { return clips.duration(var, clip); };
+  auto dur = [&](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return clips.get(var, clip); };
 
   if (std::string(argv[2]) == "trace") {
     auto rec = ts::Recording::load(std::string(argv[1]) + "/" + argv[3]);
@@ -121,10 +134,12 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  return gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
+  gtatest::Coverage cov;
+  int rc = gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
     gta::mv::Instance mv(net, dur);
     auto in = inputs(rec);
     uint64_t updated = ~0ull;
+    std::map<std::pair<uint32_t, float>, int> tally;  // mismatches by (id, GTA's value)
     for (size_t i = 0; i < in.size();) {
       uint64_t f = in[i].frame;
       for (; i < in.size() && in[i].frame == f; i++) {
@@ -134,15 +149,27 @@ int main(int argc, char** argv) {
           case 1: mv.setFlag(x.id, x.b); break;
           case 2: mv.trigger(x.id); break;
           case 3:
-            if (updated + 1 == f) chk.eq_u32(mv.getFlag(x.id), x.b, "GetFlag", f);
+          case 4: {
+            if (updated + 1 != f) break;
+            bool ok = x.kind == 3 ? chk.eq_u32(mv.getFlag(x.id), x.b, "GetFlag", f)
+                                  : chk.eq_u32(gtatest::bits(mv.getFloat(x.id)), gtatest::bits(x.f), "GetFloat", f);
+            cov.add((x.kind == 3 ? "flag_" : "float_") + std::string(x.b || (x.kind == 4 && x.f != -1) ? "set" : "absent"));
+            if (!ok) tally[{x.id, x.kind == 3 ? float(x.b) : x.f}]++;
+            if (!ok && chk.failed <= 30) {
+              std::printf("    id %08x want %g got %g; states", x.id, x.kind == 3 ? double(x.b) : x.f,
+                          x.kind == 3 ? double(mv.getFlag(x.id)) : mv.getFloat(x.id));
+              for (uint32_t s : mv.activeStates()) std::printf(" %08x", s);
+              std::printf("\n");
+            }
             break;
-          case 4:
-            if (updated + 1 == f) chk.eq_u32(gtatest::bits(mv.getFloat(x.id)), gtatest::bits(x.f), "GetFloat", f);
-            break;
+          }
         }
       }
       mv.update(frameDt(rec, f));
       updated = f;
     }
+    for (auto& [k, n] : tally) std::printf("  mismatches id %08x want %g: %d\n", k.first, k.second, n);
   });
+  cov.print();
+  return rc;
 }
