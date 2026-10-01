@@ -56,6 +56,13 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   0x1cb* functions).
 - Controls written by the AI (engine-traffic, docs/re-gta/traffic.md): +0x9dc steer, +0x9e4 throttle, +0x9e8 brake,
   +0x9ec handbrake.
+- 0xddbbd0 fills the job at vehicle+0x14c0 {+0 collider, +8 vehicle, +0x10 out = vehicle+0x14b0, +0x18 dt} and
+  tail-jumps to 0x141f70, the job enqueue (lock-free queue in .data near 0x2e7cf20, cmpxchg; its result is unused).
+- 0xdb8a00 reads the player's controls itself: 0x1b806f0(driver ped) -> 0x4f0c30(1) = CControl at .data 0x3d7ec30
+  (0x3da71f8 when ([..]+0x1098 & 0x700) == 0x100); also the driver's motion task [ped+0x1898] and intelligence
+  [ped+0x10a0]+0x388. 0xdde960 compares the model index [[vehicle+0x20]+0x6c] with a .data list at 0x4714964.
+  0x701cb0 calls vf +0x10 of the object at .data 0x3e0c630 (else 0x12f3b0(0x341d398)).
+- phArchetype vtable 0x26585c0, vf +0x70 = 0xdac9a0 (returns [archetype+0x40]).
 
 ## Engine port
 
@@ -63,5 +70,9 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   tse::veh::integrateJob on GTA-layout objects. Virtual GetType of sub-handling objects goes through
   tse::veh::subHandlingType (checked against every vtable's own getter); CRT imports through port/math (Wine musl,
   checked against Wine ucrtbase). Tests: engine/tests/vehicle_replay.cpp (original and port vs recordings).
+- ProcessPhysics replay: engine/tests/vehicle_physics_replay.cpp (tse_vehphys_replay) runs every recorded veh_physics
+  call on the dump with the session snapshot (snap.bin, engine/tools/vehicle/fetch_snapshot.py), the call's dumps over
+  it and the writable sections reset per call; the job enqueue is a stub. --missing (pages to fetch), --trace
+  (executed instructions, indirect-call targets), --touched (heap pages read, first instruction, source dump).
 - Offline replay of any hooked call: engine/tests/dump_replay.cpp (tse_dump_replay) maps a call's pre dumps, runs the
   original, and lists unrecorded heap pages, .data pages touched, executed instructions and indirect-call targets.
