@@ -42,7 +42,7 @@ struct PerchRecord {  // 0x130
   uint32_t Id;  // +0x9c
   uint8_t padA0[8];
   uint32_t Segment;  // +0xa8 ledge path segment
-  uint8_t padAC[4];
+  uint32_t SweepCount;  // +0xac sweeps issued into Sweeps (0x10c0f70)
   uint32_t PathFlags[2];  // +0xb0 LedgePathComponent +0x78
   uint8_t Kind;           // +0xb8 LedgePathComponent +0x87
   uint8_t padB9[0xb];
