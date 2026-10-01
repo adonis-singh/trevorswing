@@ -93,38 +93,54 @@ Recording Recording::load(const std::string& dir, const std::set<std::string>& k
   std::memcpy(&r.image_base, &b[8], 8);
   std::memcpy(&r.qpc_freq, &b[16], 8);
   std::memcpy(&r.qpc_start, &b[24], 8);
-  size_t o = 32;
+  auto walk = [&](auto&& fn) {
+    size_t o = 32;
+    while (o + 8 <= b.size()) {
+      uint32_t type, len;
+      std::memcpy(&type, &b[o], 4);
+      std::memcpy(&len, &b[o + 4], 4);
+      o += 8;
+      if (o + len > b.size()) break;  // truncated tail of a recording still being written
+      fn(type, Cursor{&b[o], len});
+      o += len;
+    }
+  };
+  // First pass: hook definitions, and the kept records' and dumps' counts, so both are allocated once.
   std::set<uint32_t> skip;
-  while (o + 8 <= b.size()) {
-    uint32_t type, len;
-    std::memcpy(&type, &b[o], 4);
-    std::memcpy(&len, &b[o + 4], 4);
-    o += 8;
-    if (o + len > b.size()) break;  // truncated tail of a recording still being written
-    Cursor c{&b[o], len};
-    o += len;
-    switch (type) {
-      case 1: {
-        HookDef h;
-        h.id = c.get<uint32_t>();
-        h.rva = c.get<uint64_t>();
-        h.frame = c.get<uint8_t>() != 0;
-        h.name = c.str();
-        auto nd = c.get<uint16_t>();
-        for (int i = 0; i < nd; i++) {
-          DumpDef d;
-          d.id = c.get<uint16_t>();
-          d.phase = c.get<uint8_t>();
-          d.kind = c.get<uint8_t>();
-          d.size = c.get<uint32_t>();
-          d.label = c.str();
-          d.expr = c.str();
-          h.dumps.push_back(d);
-        }
-        if (!keep.empty() && !keep.count(h.name)) skip.insert(h.id);
-        r.hooks[h.id] = h;
-        break;
+  size_t nrec = 0, ndump = 0;
+  walk([&](uint32_t type, Cursor c) {
+    if (type == 3) {
+      if (skip.count(c.get<uint32_t>())) return;
+      c.o = 36;  // the dump count after hook, phase, pad, tid, seq, frame, qpc
+      nrec++;
+      ndump += c.get<uint16_t>();
+    } else if (type == 1) {
+      HookDef h;
+      h.id = c.get<uint32_t>();
+      h.rva = c.get<uint64_t>();
+      h.frame = c.get<uint8_t>() != 0;
+      h.name = c.str();
+      auto nd = c.get<uint16_t>();
+      for (int i = 0; i < nd; i++) {
+        DumpDef d;
+        d.id = c.get<uint16_t>();
+        d.phase = c.get<uint8_t>();
+        d.kind = c.get<uint8_t>();
+        d.size = c.get<uint32_t>();
+        d.label = c.str();
+        d.expr = c.str();
+        h.dumps.push_back(d);
       }
+      if (!keep.empty() && !keep.count(h.name)) skip.insert(h.id);
+      r.hooks[h.id] = h;
+    } else if (type < 1 || type > 4) {
+      die("unknown record type " + std::to_string(type) + " in " + dir);
+    }
+  });
+  r.records.reserve(nrec);
+  r.dumps.reserve(ndump);
+  walk([&](uint32_t type, Cursor c) {
+    switch (type) {
       case 2: {
         Frame fr;
         fr.index = c.get<uint64_t>();
@@ -145,6 +161,7 @@ Recording Recording::load(const std::string& dir, const std::set<std::string>& k
         cr.frame = c.get<uint64_t>();
         cr.qpc = c.get<uint64_t>();
         auto nd = c.get<uint16_t>();
+        const size_t first = r.dumps.size();
         for (int i = 0; i < nd; i++) {
           Dump d;
           d.id = c.get<uint16_t>();
@@ -153,9 +170,10 @@ Recording Recording::load(const std::string& dir, const std::set<std::string>& k
           auto dl = c.get<uint32_t>();
           d.addr = c.get<uint64_t>();
           d.data = c.view(dl);
-          cr.dumps.push_back(std::move(d));
+          r.dumps.push_back(d);
         }
-        r.records.push_back(std::move(cr));
+        cr.dumps = std::span<const Dump>(r.dumps.data() + first, nd);
+        r.records.push_back(cr);
         break;
       }
       case 4: {
@@ -173,10 +191,8 @@ Recording Recording::load(const std::string& dir, const std::set<std::string>& k
         r.pads.push_back(p);
         break;
       }
-      default:
-        die("unknown record type " + std::to_string(type) + " in " + dir);
     }
-  }
+  });
   return r;
 }
 

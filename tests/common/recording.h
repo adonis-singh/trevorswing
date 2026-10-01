@@ -65,7 +65,7 @@ struct CallRecord {
   uint8_t phase;
   uint32_t tid;
   uint64_t seq, frame, qpc;
-  std::vector<Dump> dumps;
+  std::span<const Dump> dumps;  // points into Recording::dumps
 };
 
 // One call of a hooked function with its pre and post records joined by sequence number.
@@ -89,12 +89,17 @@ struct Recording {
   std::map<uint32_t, HookDef> hooks;
   std::vector<Frame> frames;
   std::vector<CallRecord> records;
+  std::vector<Dump> dumps;  // every kept record's dumps, in record order
   std::vector<Pad> pads;
   std::shared_ptr<const void> map;  // read-only mapping of rec.bin, page cache rather than process memory
 
   // Loads <dir>/rec.bin. Aborts with a message on malformed input. keep: hook names whose call records are
   // kept (empty keeps all); the others are skipped while reading, which bounds memory on large sessions.
   static Recording load(const std::string& dir, const std::set<std::string>& keep = {});
+  Recording() = default;
+  Recording(Recording&&) = default;
+  Recording& operator=(Recording&&) = default;
+  Recording(const Recording&) = delete;  // records point into dumps
 
   const HookDef* hook_by_name(const std::string& name) const;  // nullptr if absent
   // All complete calls of a hook (every phase that has dumps in the spec is present), in call order.
