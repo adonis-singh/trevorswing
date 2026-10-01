@@ -664,12 +664,15 @@ struct Eval {
         in.tagStart = in.time;
         // A state being left reports no tags (each heel from a leaving layer alone in the sync set is absent in GTA:
         // sync_stick_sweep 3808, sync_terrain 6163/6525/6633, sync_sprint_stop 2115, sync_jump 739).
-        if (leaving || w < kTagWeight) return;
         if (!(p1 > p0) && !(in.looped && wrapped)) return;
         bool wrap = !(p1 > p0);
         for (auto& e : cd.events) {
           bool hit = wrap ? (e.end >= p0 || e.start <= p1) : (e.end >= p0 && e.start <= p1);
-          if (hit) I.outBools_[e.id] = true;
+          if (!hit) continue;
+          if (getenv("MV_DEBUG"))
+            std::fprintf(stderr, "tag %08x clip %08x node %d %.5f..%.5f w=%.4f%s\n", e.id, in.clip.name, in.node, p0, p1,
+                         w, leaving ? " leaving" : "");
+          if (!leaving && w >= kTagWeight) I.outBools_[e.id] = true;
         }
         return;
       }
