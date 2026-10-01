@@ -296,3 +296,23 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   ported ground jump (swing-host e18e6361).
 - GTA side-by-side placement now matches the MSM2 hero's travel (sidebyside 9d05bd6d); fall configs need it
   matched at the takeoff row (asked 19:50).
+
+## 2026-10-01 22:10 (lead) Day-1 review; wall run replays on the whole set; GTA MoVE; Euphoria started
+
+- Wall run replays pass on the whole 17:27 test set (23 sessions, swing-port 5001f721): wallrun_replay
+  3,165,803 checks, wallrun_jump_replay 88,276, wallrun_toledge_replay 44,483, 0 mismatches.
+- Swing kick on the 19:57 set: swingkick_replay 47,889 checks, 0 mismatches (volumes).
+- Ground entry hosted like MSM2: A runs TransitionGroundJump from Idle/Run, RT alone stays GTA (swing-host
+  e18e6361, f53d0a6a); air_host 23 sessions 75,908 checks, 0 mismatches. The three Peter side-by-sides all
+  open with a BeamIdle (perched) jump that the host has no state for; ruled 21:37: seed the takeoff with the
+  recorded Jump request for READY candidates, perch states become a row (abilities).
+- GTA MoVE network evaluator: 14 of 19 runnable sessions at 0 mismatches (gta-re a6a2e0d4), now engine-world's.
+- Euphoria (Phase 2 row 5) started: NM tables (32 behaviours, 74 messages), per-frame step 0x2116fd0 located
+  (gta-re); RAGE contact solver 0x1f164c0 translated (208 functions, engine-ambient 722ad513), not yet run
+  on a recorded solve. NM side now with the new agent euphoria.
+- Not done: no complete verification run yet (run 8 on the 19:57 set is running); two rows went back from
+  'tests verified' to 'ported' (swing camera, SwingProc_InitAnim) after failures on newer sessions; no READY
+  FOR ACCEPTANCE candidate. Cause of the last: the sidebyside watcher waited for a free gta5 lock that
+  recordings kept retaking; render priority is enforced in gtalock.py since 9964cf6c.
+- Process changes from the user's review: worktrees + merge queue (design in docs/EFFICIENCY.md, volumes),
+  one test set per day, RESULT posts <= 400 characters.
