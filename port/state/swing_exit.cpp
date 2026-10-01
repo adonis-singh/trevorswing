@@ -136,7 +136,7 @@ bool SwingCheckTransitions(SwingLocal& s, const TransitionManager& tm, SwingExit
     Release r = ComputeRelease(s, env.SwingConfig(), env.ReleaseParams(), w, jumpRelease, lineBroken, requested);
     s.releaseVel = r.vel;
     s.releaseGravity = r.gravity;
-    uint32_t anim = env.ReleaseAnim(jumpRelease, lineBroken, s.releaseVel, s.releaseGravity);
+    uint32_t anim = SwingChooseReleaseAnim(s, jumpRelease, s.releaseVel, s.releaseGravity, env);
     s.releaseAuto = jumpRelease;
     s.releaseAlt = (uint8_t)(~(env.Random() >> 15) & 1);
     if (!p2e2) s.releaseAlt = p2e1;

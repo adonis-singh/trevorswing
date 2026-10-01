@@ -26,6 +26,7 @@ struct RecordedEnv final : SwingExitEnv {
   float trigger, lead;
   uint8_t proc[0x2f0];
   alignas(16) uint8_t ab[0x28];
+  uint32_t overrideKey;
   std::unique_ptr<st::ReleaseInputs> rel;
 
   RecordedEnv(const st::Node& c, ts::Checker& chk, SwingLocal& s, const ts::Recording& rec)
@@ -191,14 +192,30 @@ struct RecordedEnv final : SwingExitEnv {
   }
   const HeroSwingConfig& SwingConfig() override { return rel->tun; }
   const SwingReleaseParameters& ReleaseParams() override { return rel->trk; }
-  uint32_t ReleaseAnim(bool autoRelease, bool lineBroken, const Vec3& vel, float) override {
-    auto k = take("Swing_ChooseReleaseAnim");
-    if (!k) return 0;
-    const ts::Regs& r = k->pre_regs();
-    arg(k, r.rdx & 0xff, autoRelease, "auto");
-    arg(k, r.r8 & 0xff, lineBroken, "lineBroken");
-    arg(k, r.r9, ptr(&vel), "vel");
-    return (uint32_t)k->post_regs().rax;
+  void ReleaseEvent(uint32_t hash, uint8_t, uint32_t) override {
+    auto k = take("fn_2a3eea0");
+    if (!k) return;
+    auto a = c.pre_dump("actor");
+    uint32_t handle = ((st::load<uint16_t>(a, 8) & 0x7ffu) << 20) | (st::load<uint32_t>(a, 0xc) & 0xfffffu);
+    arg(k, k->pre_regs().rcx, img + 0xbb51c20, "rcx");
+    arg(k, k->pre_regs().rdx & 0xffffffff, hash, "edx");
+    arg(k, k->pre_regs().r8 & 0xffffffff, handle, "r8d");
+  }
+  void DefaultReleaseEvent() override {
+    auto k = take("fn_13311d0");
+    if (!k) return;
+    arg(k, k->pre_regs().rcx, drvAddr, "rcx");
+    chk.eq_f32(k->pre_regs().xmm_f(1), 0.0f, "fn_13311d0 xmm1", c.frame);
+    chk.eq_f32(k->pre_regs().xmm_f(2), 0.0f, "fn_13311d0 xmm2", c.frame);
+  }
+  float ProcessorF2dc() override { return st::load<float>({proc, sizeof proc}, 0x2dc); }
+  const uint32_t* AnimOverrideKey() override {
+    auto k = take("anim_instance");
+    if (!k) return nullptr;
+    arg(k, k->pre_regs().rcx, img + 0xba9da60, "rcx");
+    if (!k->post_regs().rax) return nullptr;
+    overrideKey = st::load<uint32_t>(k->post_dump("inst"));
+    return &overrideKey;
   }
   uint32_t Random() override { return Xorshift128(rng); }
   float HeroGravity() override {
@@ -267,7 +284,7 @@ struct RecordedEnv final : SwingExitEnv {
 }  // namespace
 
 static const std::set<std::string> kHooks = {
-      "HeroStateSwingLocal_CheckTransitions", "Swing_ChooseReleaseAnim", "Swing_ComputeRelease",
+      "HeroStateSwingLocal_CheckTransitions", "Swing_ComputeRelease", "anim_instance", "fn_13311d0", "fn_2a3eea0",
       "TM_TransitionJump", "TM_TransitionSwingCorner", "TM_TransitionSwingJump", "TM_TransitionWallRun",
       "fn_11074a0", "fn_110aa60", "fn_110af30", "fn_110c510", "fn_110c8a0", "fn_110dd50", "fn_111b2c0",
       "fn_111d9d0", "fn_111f540", "fn_111f910", "fn_111fcb0", "fn_1120100", "fn_1120960", "fn_11210b0",

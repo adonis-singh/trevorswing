@@ -40,7 +40,9 @@ struct MoverStandard {
   Vec3 platDisp;  // +0x304 platform displacement this frame
   uint8_t pad310[0x3c4 - 0x310];
   Vec3 prevPos;   // +0x3c4
-  uint8_t pad3d0[0x44c - 0x3d0];
+  uint8_t pad3d0[0x440 - 0x3d0];
+  float groundDist;  // +0x440 height above the ground (TransitionSwing height gate uses |groundDist|)
+  uint8_t pad444[0x44c - 0x444];
   float dt;       // +0x44c
   uint8_t pad450[0x6dc - 0x450];
   float landProbe;  // +0x6dc the swing landing check requires > 0.01
@@ -107,7 +109,7 @@ static_assert(sizeof(SwingJumpRedirectZone) == 0x20);
 struct HeroSwingConfig {
   uint8_t pad0[0x128];
   float ReleaseAngleLowStart, ReleaseAngleLowFinal;  // +0x128
-  uint8_t pad130[0x138 - 0x130];
+  float ReleaseAngleHighStart, ReleaseAngleHighFinal;  // +0x130
   float JumpFromFallHorzDamp, JumpFromFallHorzMin;   // +0x138
   uint8_t pad140[0xbb0 - 0x140];
   float RedirectSpeedSlow, RedirectSpeedFast, RedirectSpeedBias;  // +0xbb0
@@ -460,8 +462,14 @@ struct SwingExitEnv {
   virtual ReleaseWorld ReleaseInputs() = 0;    // what ComputeRelease reads (called before each ComputeRelease)
   virtual const HeroSwingConfig& SwingConfig() = 0;              // 0x107dd00
   virtual const SwingReleaseParameters& ReleaseParams() = 0;     // trk+0x578
-  // 0x1338120(driver, auto, lineBroken, &releaseVel, releaseGravity): release animation id.
-  virtual uint32_t ReleaseAnim(bool autoRelease, bool lineBroken, const Vec3& vel, float gravity) = 0;
+  // Release event of 0x1338120: 0x2a3eea0(0x14bb51c20, hash, actor handle 0x29ba730(driver), 0, 0, 0, 0, 0, 1,
+  // 0.0f, 0.0f, 0, 0), then event +0x138 = f138, +0x13c = f13c, +0x08 and +0x18 |= 0x600.
+  virtual void ReleaseEvent(uint32_t hash, uint8_t f138, uint32_t f13c) = 0;
+  // Same with the event from 0x13311d0(driver, 0.0f, 0.0f) and f138 = f13c = 0.
+  virtual void DefaultReleaseEvent() = 0;
+  virtual float ProcessorF2dc() = 0;           // 0x119f3f0(driver)+0x2dc
+  // 0x28b6720(0x14ba9da60, 0x28d2480([cache+0x50]+0x70)): first dword of the entity entry, null without one.
+  virtual const uint32_t* AnimOverrideKey() = 0;
   virtual uint32_t Random() = 0;               // 0x307ec20
   virtual float HeroGravity() = 0;             // 0xf2fcf0(actor)
   virtual float ProcessorF210() = 0;           // 0x119f3f0(driver)+0x210
@@ -503,6 +511,11 @@ bool SwingCheckTransitions(SwingLocal& s, const TransitionManager& tm, SwingExit
 // ToJumpSpeed), 2 release. Sets apexCap (1e30, or the volume height - 2.5 when it runs ComputeRelease to
 // test the release apex on an upswing).
 int SwingAutoRelease(SwingLocal& s, SwingExitEnv& env);
+
+// 0x1338120(driver, autoRelease, lineBroken (not read), &vel, gravity): release animation id from the arc
+// angle; posts the release event. Overrides +0x700 / +0x704 apply when AnimOverrideKey matches +0x708.
+uint32_t SwingChooseReleaseAnim(const SwingLocal& s, bool autoRelease, const Vec3& vel, float gravity,
+                                SwingExitEnv& env);
 
 // ---- HeroTransitionManager::TransitionSwing 0x1119d70 -----------------------------------------------
 

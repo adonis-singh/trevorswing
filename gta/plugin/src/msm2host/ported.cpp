@@ -677,7 +677,14 @@ private:
     const st::SwingReleaseParameters& ReleaseParams() override {
         return *reinterpret_cast<const st::SwingReleaseParameters*>(tun_->trk + st::kTrackerReleaseParams);
     }
-    uint32_t ReleaseAnim(bool, bool, const Vec3&, float) override { return 0; }  // 0x1338120: animation only
+    void ReleaseEvent(uint32_t, uint8_t, uint32_t) override {}  // MSM2 event system (0x14bb51c20): not in GTA
+    void DefaultReleaseEvent() override {}
+    float ProcessorF2dc() override {
+        float v;
+        std::memcpy(&v, proc_ + 0x2dc, 4);
+        return v;
+    }
+    const uint32_t* AnimOverrideKey() override { return nullptr; }  // no MSM2 entity registry in GTA
     uint32_t Random() override { return st::Xorshift128(rng_); }
     float HeroGravity() override { return tun_->heroGravity; }
     float ProcessorF210() override { return p().arc; }
