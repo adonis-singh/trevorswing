@@ -1,7 +1,12 @@
 # Web wings (wingsuit), wind tunnels, slipstreams, updrafts
 
-Status: located and decompiled (states, entry, per-frame integrator, every sub-step, configs). Not
-ported. Spec: `re/specs/abilities/web_wings.spec`.
+Status: glide driver ported in `port/abilities/web_wings.cpp` (`msm2::abilities`, header
+`port/include/msm2/abilities_web_wings.h`): per-frame update 0x143fbe0 with every step, look-ahead probe
+issue 0x146ca60, collider read 0x146d3b0, OnEnter 0x14370c0, OnExit 0x1437f10, CheckTransitions 0x14378d0
+with the glide landing 0x143d9d0. Test `tests/abilities/web_wings_test.cpp` (`abilities_web_wings`): whole
+frames, each step on its own, every probe issue, entry, exit and transition check replayed against the
+recording. Spec: `re/specs/abilities/web_wings.spec` (copy in `harness/hook/specs/testset/`). Updraft,
+push, view and wind volumes and the wingsuit volume are MSM2 content: the port traps when one is found.
 
 Player text: Web Strike in the air toggles web wings, or hold Swing and tap Web Strike (hold mode).
 
@@ -181,6 +186,44 @@ Ramp(pitch°, PitchMin, PitchMax)`; 0x5c0 moves toward 1 at `t/BuildSpeed` (towa
 SpeedMin/Max over InSpeedMin/Max, InputDeadzone) and the offset 0x568, scaled by
 `Ramp(horizontal speed, InSpeedMin, InSpeedMax)`; both are read by 0x14414f0, and are zero without stick
 input.
+
+## Look-ahead probes
+
+The glide batch job 0x1438200 (registered by a static initialiser, not called from the state update) runs
+`WingsuitCollider::IssueLookAheadTests` 0x146ca60 on the collider at driver +0x140 (+0x78 points back to
+the driver). Origin = actor position + (0, 1, 0) (+0x3b8), length +0x3c4 (40 from OnEnter's 0x146ca40).
+A 3×7 fan of sphere sweeps (Coll_IssueSweep 0x2c00900): start direction = velocity direction yawed by
+0.279253 rad about +Y and pitched by −0.174533 rad about the horizontal side; columns step −0.0930842 rad
+yaw, rows +0.174533 rad pitch; radius 0.65 for the middle column, else 0.2. Handles at +0x00 + k·4, end
+points +0xd4 + k·12, distances +0x80 + k·4 (= length), normals +0x1d0 + k·12 (zeroed). Then 4 right and 4
+left side sweeps (radius 0.2) from `o + 2k·dir` (k = 1..4) to ± length along the side, handles +0x54 /
++0x64. The next frame's update reads them (0x146d3b0 → 0x146d050): Coll_GetResult 0x2beea10 always
+writes the invalid handle 0xffff back; on a hit the horizontal distance to +0x7b4 (max-component
+prescaled), the hit position (0x2bf1a40) and the second result vector (0x2bf1960) go into the slots; the
+side slots are first reset to (length, zero, zero) at +0x2cc/+0x2dc, +0x2ec/+0x31c, +0x34c/+0x37c.
+
+## Entry, exit, transitions
+
+- OnEnter 0x14370c0: State::OnEnter bits, velocity from TransitionData +0x28 into 0x518 and 0x530,
+  actor matrix into 0x784, view basis 0x1442590, game setting 0x5b into 0x59c, direction, ~80 field
+  resets, entry anim (TransitionData +0x24 or 0xe959fe1e, 0x8cf29450 when re-entering, or keeps the graph
+  and reads four anim params), collider init, config reload with aero, pose step with dt 0, swing carry
+  `0x5c0 = max(max(swing +0x338, +0x334) − 2, 0) / max(rate, 1)` (then the swing is ended), deploy camera
+  shake unless fast entry (TransitionData +0x41, or vertical speed below −15 / −40 for swing mode 2 /
+  other) which sets 0x830 bit 6 and 0x81c = 0.35.
+- OnExit 0x1437f10: stops the glide shake (0x818), runs the camera effect timer with dt 100, hands 0x828
+  and 0x831 bit 5 to the swing component, consumes button 0x5f911068 unless 0x831 bit 4, posts the
+  intensity stop events (0x9c5ea59f, 0xed583225) and 0xfe23525a (0x831 bit 6). The updraft phase change
+  0x1441a30 is a no-op while 0x5d8 is 0.
+- CheckTransitions 0x14378d0 tries, in order: +0x7a0; Swing +0x3b8 (0x828 = 0.8 before 0.75 s in state,
+  else 0.5) and WingsuitStop +0x470 when 0x831 bit 0; push volume 0x143d5e0; WebZip +0x3e0 (0x831 |= 0x20)
+  and web line +0x260; SwingCorner +0x3c8 (0x831 |= 0x10); AirTrick +0x808 (after 0x820 s in phase, 0.05 s
+  in state, mover speed ≥ 4, not diving steeply); Jump +0xe0 unless held; drag +0x490; ledge +0x2b0;
+  WallRun +0x5c8; swim +0x700; pickup +0x758; yank +0x270; +0x668; +0x130; +0x128; +0x668; the landing
+  0x143d9d0 (JumpLandIdle 0xb250bc0 or JumpLand 0xb246af0 from the swing tracker's landing prediction with
+  t = 0x5c0·5); finally TransitionFall +0xb0 (anim 0x55e71c34 below mover speed 8, else 0x26a5e4cc) unless
+  the glide is still young (0x554 below 0.25 s, 1e-4 in assist mode) and neither 0x831 bit 1 nor tm
+  +0x7c4 bit 30 forces it.
 
 ## Config
 
