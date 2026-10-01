@@ -2,6 +2,7 @@
 #include <cstring>
 
 #include "msm2/zip.h"
+#include "msm2/zip_crest.h"
 
 namespace msm2::zip {
 namespace {
@@ -186,9 +187,10 @@ ExitResult SlingExitVelocity(const WebZipDrv& d, const Vec3& p) {
   return r;
 }
 
-void LedgeCrestTD(const AutoLaunchSlingDrv& s, uint32_t type_id, uint64_t handle, uint8_t (&td)[0x54]) {
+void LedgeCrestTD(const AutoLaunchSlingDrv& s, uint64_t handle, uint8_t (&td)[0x54]) {
   const WebZipDrv& d = s.z;
   std::memset(td, 0, sizeof td);
+  const uint32_t type_id = kTdTypeLedgeCrest;
   std::memcpy(td, &type_id, 4);
   td[4] = 0x54;
   std::memcpy(td + 0x24, &handle, 8);
@@ -207,7 +209,7 @@ bool SlingCheckTransitions(AutoLaunchSlingDrv& s, float time_in_state, float T, 
   if (!ExitGate(time_in_state, T)) return false;
   if (s.ledge_crest) {
     uint8_t td[0x54];
-    LedgeCrestTD(s, w.LedgeCrestTypeId(), w.TargetEntityHandle(d.td_hdl), td);
+    LedgeCrestTD(s, w.TargetEntityHandle(d.td_hdl), td);
     return w.RequestLedgeCrest(td);
   }
   ExitResult r = SlingExitVelocity(d, hero_pos);

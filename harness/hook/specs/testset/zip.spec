@@ -164,9 +164,10 @@ hook zip_td_right 13934e0
 hook zip_td_point 1393920
   pre  regs
   post zt     @rcx 0x64
-# The request (state machine, ClassInfo rdx, td r8), shared with state-machine.spec.
+# The request (state machine, ClassInfo rdx, td r8), shared with state-machine.spec; also HTM vf129's
+# HeroStateLedgeCrest / HeroStateAutoLaunchSling requests.
 hook SSM_RequestState 3676d30
-  callers 111b670-111bd5f
+  callers 111b670-111bd5f 111d9d0-111de07
   pre  ret    rsp 8
   pre  regs
   pre  data   r8 0x100
@@ -416,6 +417,27 @@ hook zip_cam_mod2 105fce0
   callers 1394c10-1395318
   pre  ret    rsp 8
   post h      rax 4
+# HTM vf129 0x111d9d0 (ledge crest / point launch / AutoLaunchSling, tests/zip/zip_crest_test.cpp): arg dl,
+# position +0x710, +0x7a0..+0xaa0 (velocity +0x7a8, flag words, zip kind +0xa7c, swing exit +0xa90), game time;
+# the swing held query 0x1056430, the perch record 0x1148210, the point launch HTM +0x400 0x111cb10.
+hook zip_crest 111d9d0
+  pre  regs
+  pre  tm710  rcx+0x710 12
+  pre  tm     rcx+0x7a0 0x300
+  pre  gtime  img+0xc10e6e0 8
+  post regs
+hook zip_crest_held 1056430
+  callers 111d9d0-111db08
+  pre  regs
+  post regs
+hook zip_crest_perch 1148210
+  callers 111d9d0-111db08
+  post regs
+  post rec    rax 0x130
+hook zip_crest_pl 111cb10
+  callers 111dcc0-111dce8
+  pre  regs
+  post regs
 # Inputs of the numeric head and tail of 0x11414b0 (tests/zip/zip_ctxnum_test.cpp): FOV, config words,
 # HeroAbilityLock queries 0x1c/0x20/0x21, height query.
 hook ctx_fov 29851a0

@@ -20,16 +20,32 @@
   `data/scratch/port-zip/`: tsnew.txt (7 testset.new), ts13.txt, trk1.txt (dev/tracker-1).
 - dev/tracker-1 (web_zip pad, Miles, 04:20) is the only session with tracker.spec and the first with both the
   manager hooks and the context head/tail dumps: zip_host and tracker pass on it with 0 mismatches.
-- zip_host tuning `data/gta/tuning/zip.tzt` (TSZIP003) from
+- zip_host tuning `data/gta/tuning/zip.tzt` (TSZIP004: no camera values, they are ZipFrame inputs now) from
   `gta/plugin/tools/zip_tuning.py data/gta/tuning/zip.tzt port-zip-13 port-zip-11`.
 - Host inputs still taken from the recording (the GTA host must produce them): macro bits of unhosted states,
-  wall plane, mover plane, mover mode 1, slingshot aim, registered zip points (cone), ability locks.
+  wall plane, mover plane, mover mode 1, slingshot aim, registered zip points (cone), ability locks, the camera
+  modes at entry (ZipFrame camD4/camMode), vf129's swing held query, perch record and point launch (CrestHost).
+- vf129 0x111d9d0 (ledge crest / AutoLaunchSling / point launch): port `CrestTransition`, host `HostZip::crest`
+  (returns the transition taken) with a `CrestHost`; `enterSling` starts the sling from a td. zip_host replays
+  vf129 on sessions with the zip_crest hooks (none yet: dev/crest-1, dev/crest-2 queued) and otherwise starts the
+  sling from the td its OnEnter received (5 slings on the test set, 0 mismatches).
 - Not ported: the zip-point list ranking (0x11512e0/0x114df80/0x1457670/0x14582a0, never used in free roam),
   zip point curve 0x310f440, the perch-entity lookup of the fan (0 occurrences), the vf+0xb0 entity dispatch
   0x13954d0, the animation side of the processor (anim_time, attach events +0x12e/+0x1b8..+0x1ba).
-- Next: tracker.spec and the zip_tm_down/zip_tm_press hooks wait for the next re-record; then run all zip
-  tests and tracker on the full set. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's
+- Next: run zip_host on dev/crest-1/2 when recorded (vf129 path); ask for zip.spec's zip_crest hooks and
+  tracker.spec in the next re-record. Uncovered tracker branches: the +0x76c fall-mode lock, FallMomentum's
   long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 06:10 — vf129 and the AutoLaunchSling in HostZip
+
+- Ported HTM vf129 0x111d9d0 (webzip.md 1.2) as `CrestTransition` (port/zip/webzip_crest.cpp, zip_crest.h); public
+  `ZipTargetInit`/`SetZipPoint` in zip_td.h. LedgeCrestTD takes the type id constant 0x813f2053 (CRC-32 of the
+  class name); zip_check checks the recorded .data value against it.
+- HostZip runs the sling on its driver/processor (SlingCheckTransitions in check()). Two findings from the 5
+  recorded slings: the sling processor's vf10 0x137fee0 sets +0x1b6 = 1 (SetupMotion then caps the distance by the
+  hero position; port `ProcInit`), and the camera +0xd4 at entry is 1 after a swing (3 at every web-zip entry),
+  so the camera modes became ZipFrame inputs.
+- The host launch velocity takes the boosted setup (+0x90) with TraversalChargeBoost (Perks()), per volumes.
 
 ## 2026-10-01 04:35 — Tracker port, context head/tail in HostZip, final camera
 

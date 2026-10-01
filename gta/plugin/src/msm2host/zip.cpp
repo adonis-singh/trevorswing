@@ -6,9 +6,11 @@
 #include <vector>
 
 #include "msm2/zip.h"
+#include "msm2/zip_crest.h"
 #include "msm2/zip_manager.h"
 #include "msm2/zip_probes.h"
 #include "msm2/zip_td.h"
+#include "perks.h"
 
 namespace msm2host {
 
@@ -25,7 +27,6 @@ struct ZipTuning {
     alignas(16) uint8_t drv[0x318];
     alignas(16) uint8_t proc[0x1c0];
     uint32_t m744;
-    uint32_t camD4, camMode;
     uint32_t tdType;
     uint32_t cfg9d8, cfg9dc;  // context config words 0x107df10 +0x9d8/+0x9dc
 };
@@ -47,7 +48,7 @@ std::unique_ptr<ZipTuning> loadZipTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSZIP003", 8) != 0) throw std::runtime_error("bad zip tuning magic " + path);
+    if (std::memcmp(magic, "TSZIP004", 8) != 0) throw std::runtime_error("bad zip tuning magic " + path);
     auto t = std::make_unique<ZipTuning>();
     take(&t->air, sizeof t->air);
     take(&t->ground, sizeof t->ground);
@@ -62,8 +63,6 @@ std::unique_ptr<ZipTuning> loadZipTuning(const std::string& path) {
     take(t->drv, sizeof t->drv);
     take(t->proc, sizeof t->proc);
     take(&t->m744, 4);
-    take(&t->camD4, 4);
-    take(&t->camMode, 4);
     take(&t->tdType, 4);
     take(&t->cfg9d8, 4);
     take(&t->cfg9dc, 4);
@@ -123,7 +122,8 @@ struct HostZip::Impl final : z::FanWorld,
                              z::ZipTDWorld,
                              z::EffectsWorld,
                              z::ProbeWorld,
-                             z::CheckWorld,
+                             z::SlingCheckWorld,
+                             z::CrestWorld,
                              z::StateClass {
     std::unique_ptr<ZipTuning> tun;
     Queries q;
@@ -136,11 +136,14 @@ struct HostZip::Impl final : z::FanWorld,
     msm2::tracker::TrackerHost* trackerHost;
     const msm2::tracker::MomentumConfig* momentum;
     z::WebZipProc p{};
-    z::WebZipDrv d{};
+    z::AutoLaunchSlingDrv sd{};
+    z::WebZipDrv& d = sd.z;
+    bool sling = false;  // the zip is HeroStateAutoLaunchSling
     double enter = 0;
     const ZipFrame* f = nullptr;
     ZipHost* host = nullptr;
     ZipPoints* points = nullptr;
+    CrestHost* crest = nullptr;
 
     void reset() {
         ctx = {};
@@ -181,8 +184,9 @@ struct HostZip::Impl final : z::FanWorld,
         return entry.valid ? &entry : nullptr;
     }
     bool ZipPointEntity(const uint32_t[2]) override { return false; }
-    bool ZipPointFrame(const uint32_t[2], float, Mat4&, Vec3&) override {
-        throw std::runtime_error("zip point without a zip point entity");
+    // Reached only from the perch record of vf129 (ZipPointEntity is false for the fallback entry).
+    bool ZipPointFrame(const uint32_t h[2], float t, Mat4& m, Vec3& local) override {
+        return crest->PerchZipPoint(h, t, m, local);
     }
     uint64_t AttachHandle(uint32_t id) override {
         if (id) throw std::runtime_error("attach entity id on the host");
@@ -195,8 +199,8 @@ struct HostZip::Impl final : z::FanWorld,
 
     // ---- EffectsWorld (0x1394c10). STAND-IN camera side until HostCamera: the snapshot's camera modes, no zip
     // camera mode switch and no modifier.
-    uint32_t CameraModeD4() override { return tun->camD4; }
-    uint32_t CameraMode() override { return tun->camMode; }
+    uint32_t CameraModeD4() override { return f->camD4; }
+    uint32_t CameraMode() override { return f->camMode; }
     void CameraZipMode() override {}
     bool CameraModifier(const z::WebZipDrv&, uint32_t&) override { return false; }
 
@@ -220,11 +224,11 @@ struct HostZip::Impl final : z::FanWorld,
         hv.y = hv.y - hv.y;
         return z::ExitVelocity(c, e, *e.dir, pos(f->hero), hv);
     }
-    // 0x1396590 with w 1 and the standard setup (no TraversalChargeBoostPerk on the host).
+    // 0x1396590 with w 1; the boosted setup with TraversalChargeBoostPerk (0xb6b8510).
     z::ExitResult LaunchVelocity(const z::ExitParams& e) override {
         z::SlingshotData zero, full;
         std::memcpy(&zero, tun->slingshot + 0x40, sizeof zero);
-        std::memcpy(&full, tun->slingshot + 0x68, sizeof full);
+        std::memcpy(&full, tun->slingshot + (Perks().has(Perk::TraversalChargeBoost) ? 0x90 : 0x68), sizeof full);
         return z::LaunchVelocity(zero, full, 1.0f, *e.dir);
     }
     uint32_t TrackerJumpState() override { return (uint32_t)msm2::tracker::JumpState(*trk); }
@@ -239,11 +243,31 @@ struct HostZip::Impl final : z::FanWorld,
     }
     void ReleaseBlend(float a, float b) override { msm2::tracker::SetReleaseBlend(*trk, *trackerHost, a, b); }
 
+    // ---- SlingCheckWorld (0x1380170)
+    uint64_t TargetEntityHandle(uint64_t h) override { return crest->EntityHandle(h); }
+    HostZip::Crest taken = HostZip::Crest::None;  // the transition of the last vf129 call
+    bool RequestLedgeCrest(const uint8_t (&td)[0x54]) override {
+        const bool ok = crest->LedgeCrest(td);
+        if (ok) taken = HostZip::Crest::LedgeCrest;
+        return ok;
+    }
+
+    // ---- CrestWorld (0x111d9d0)
+    bool SwingHeld() override { return crest->SwingHeld(); }
+    const uint8_t* PerchTarget() override { return crest->PerchTarget(); }
+    bool PointLaunch() override {
+        const bool ok = crest->PointLaunch();
+        if (ok) taken = HostZip::Crest::PointLaunch;
+        return ok;
+    }
+    bool RequestSling(const uint8_t (&td)[0xb4]) override;
+    void enterSlingTD(const uint8_t (&td)[0xb4]);
+
     // ---- StateClass (0x1162000)
     uint32_t base = 0;
     bool IsA(uint32_t b) override {
         if (b == z::kCiHeroStateJump) return base == z::kCiHeroStateJump;
-        if (b == z::kCiHeroStateWebZip) return rva == z::kCiHeroStateWebZip;
+        if (b == z::kCiHeroStateWebZip) return rva == z::kCiHeroStateWebZip || rva == z::kCiHeroStateAutoLaunchSling;
         throw std::runtime_error("IsA base not modelled");
     }
 
@@ -293,6 +317,7 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::SwingJump: m.rva = 0xb2544a0, m.base = z::kCiHeroStateJump; break;
         case ZipState::Swing: m.rva = z::kCiHeroStateSwing, m.base = 0; break;
         case ZipState::WebZip: m.rva = z::kCiHeroStateWebZip, m.base = 0; break;
+        case ZipState::Sling: m.rva = z::kCiHeroStateAutoLaunchSling, m.base = 0; break;
         case ZipState::Ground: m.rva = 0xb246af0, m.base = 0; break;  // HeroStateJumpLand
         case ZipState::Glide: m.rva = 0xb25ffc0, m.base = 0; break;  // HeroStateWingsuitGlide
     }
@@ -354,18 +379,73 @@ bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& h
     z::DriverConstruct(m.d);
     z::DriverEnter(m.d, data, hp, f.moverVel, static_cast<uint8_t>(m.tun->m744));
     z::EntryEffects(m.d, m);
+    z::ProcInit(m.p, false);
     z::ProcEnter(m.p, data, f.hero, Vec3{0, 1, 0}, f.moverVel);
     z::SetDuration(m.p, m.tun->sling);
     z::SetupMotion(m.p, m.tun->sling, hp);
     m.enter = f.now;
+    m.sling = false;
     return true;
+}
+
+bool HostZip::Impl::RequestSling(const uint8_t (&td)[0xb4]) {
+    enterSlingTD(td);
+    taken = HostZip::Crest::Sling;
+    return true;
+}
+
+void HostZip::Impl::enterSlingTD(const uint8_t (&td)[0xb4]) {
+    uint8_t data[0x100] = {};
+    std::memcpy(data, td, sizeof td);
+    const Vec3 hp = pos(f->hero);
+    z::DriverConstruct(d);
+    z::AutoLaunchSlingEnter(sd, data);
+    z::DriverEnter(d, data, hp, f->moverVel, static_cast<uint8_t>(tun->m744));
+    z::EntryEffects(d, *this);
+    z::ProcInit(p, true);
+    z::ProcEnter(p, data, f->hero, Vec3{0, 1, 0}, f->moverVel);
+    z::SetDurationAutoLaunchSling(p);
+    z::SetupMotion(p, tun->sling, hp);
+    enter = f->now;
+    sling = true;
+}
+
+HostZip::Crest HostZip::crest(const CrestFrame& c, const ZipFrame& f, CrestHost& ch, World& w) {
+    Impl& m = *m_;
+    m.q.world = &w;
+    m.f = &f;
+    m.crest = &ch;
+    z::CrestInputs in{};
+    in.arg = c.arg;
+    in.tm_7ff = c.tm7ff;
+    in.tm_7c0 = f.tm7c0;
+    in.tm_7c4 = c.tm7c4;
+    in.tm_7d0 = f.tm7d0;
+    in.tm_a90 = c.tmA90;
+    in.now = c.gameTime;
+    in.hero_pos = pos(f.hero);
+    in.vel_x = c.velX;
+    in.vel_z = c.velZ;
+    in.tm_a7c = f.tmA7c;
+    m.taken = Crest::None;
+    z::CrestTransition(in, m, m);
+    return m.taken;
+}
+
+void HostZip::enterSling(const uint8_t (&td)[0xb4], const ZipFrame& f, CrestHost& ch) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.crest = &ch;
+    m.enterSlingTD(td);
 }
 
 bool HostZip::check(const ZipFrame& f, ZipHost& host) {
     Impl& m = *m_;
     m.f = &f;
     m.host = &host;
-    return z::CheckTransitions(m.d, static_cast<float>(f.now - m.enter), m.p.T, m);
+    const float tis = static_cast<float>(f.now - m.enter);
+    if (m.sling) return z::SlingCheckTransitions(m.sd, tis, m.p.T, pos(f.hero), m);
+    return z::CheckTransitions(m.d, tis, m.p.T, m);
 }
 
 Vec3 HostZip::motion(const ZipFrame& f, World& w) {

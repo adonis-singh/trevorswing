@@ -5,6 +5,7 @@
 #include <map>
 
 #include "msm2/state.h"
+#include "msm2/zip_crest.h"
 #include "zip_common.h"
 
 using namespace msm2;
@@ -58,7 +59,6 @@ struct Replay : SlingCheckWorld {
     return (c->post_regs().rax & 0xff) != 0;
   }
   bool RequestForceReturn(const uint8_t (&td)[0x33]) override { return Request(0xb257420, td, {0x1d, 0x21}); }
-  uint32_t LedgeCrestTypeId() override { return ts::at<uint32_t>(check->pre_dump("lctype"), 0); }
   uint64_t TargetEntityHandle(uint64_t h) override {
     const ts::Call* e = entity.next(frame, "0x34d2d20");
     chk.eq_bytes({(const uint8_t*)&h, 8}, e->pre_dump("h"), "target handle", frame);
@@ -171,6 +171,8 @@ int main(int argc, char** argv) {
       w.entity = own("zip_lc_entity", c);
       w.handle = own("zip_lc_handle", c);
       w.check = &c;
+      if (sling)
+        chk.eq_u32(ts::at<uint32_t>(c.pre_dump("lctype"), 0), kTdTypeLedgeCrest, "ledge crest td type id", c.frame);
       w.exitvel = zt::inner(rec, exits, c);
       if (w.exitvel)
         for (auto& v : cfgs)

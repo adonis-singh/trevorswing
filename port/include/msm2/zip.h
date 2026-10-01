@@ -102,6 +102,14 @@ static_assert(offsetof(WebZipProc, rezip_count) == 0x130 && offsetof(WebZipProc,
               offsetof(WebZipProc, rise) == 0x1ac && offsetof(WebZipProc, b1b0) == 0x1b0 &&
               offsetof(WebZipProc, anim_align) == 0x1bc && sizeof(WebZipProc) == 0x1c0);
 
+// Processor vf10 (state creation), after the base init: HeroStateWebZip 0x13904e0 clears +0x1b6, +0x1b7, +0x1be
+// and +0x184; HeroStateAutoLaunchSling 0x137fee0 then sets +0x1b6. OnEnter leaves these bytes alone.
+inline void ProcInit(WebZipProc& p, bool auto_launch_sling) {
+  p.b1b6 = auto_launch_sling;
+  p.b1b7 = 0;
+  p.b1be = 0;
+  p.u184 = 0;
+}
 // Processor OnEnter 0x1390520, the part that feeds the motion: flags and fields from the transition data
 // (0x100 bytes as passed), the XZ direction to the target, attach points (0x13928e0), the mover up vector
 // (MoverStandard +0x600) and the entry velocity (MoverStandard vf16 with platform excluded). Animation
@@ -307,12 +315,12 @@ inline void AutoLaunchSlingEnter(AutoLaunchSlingDrv& d, const uint8_t* td) {
 // Exit velocity 0x1380750: ballistic to the target (+0x2a4) with horizontal speed from the entry velocity along
 // +0x2bc (at least 14), apex 5 m above the target, time to peak <= 0.75; fall gravity 24.
 ExitResult SlingExitVelocity(const WebZipDrv& d, const Vec3& hero_pos);
-// HeroStateLedgeCrest transition data (0x54 bytes, 0x12168c0 on the 0x3674cd0 base): +0 type id, +4 0x54, +0x24
+// HeroStateLedgeCrest transition data (0x54 bytes, 0x12168c0 on the 0x3674cd0 base): +0 type id .data 0xb23845c
+// (kTdTypeLedgeCrest, zip_crest.h), +4 0x54, +0x24
 // the zip target entity's handle, +0x2c +0x2a0, +0x30 +0x30b, +0x34 anim 0xbbf6fd08, +0x38 +0x2bc, +0x44 4,
 // +0x48 0.45, +0x4c +0x318, +0x50 1.5. Bytes +0x1d..+0x20, +0x23 and +0x31..+0x33 are not written and are 0 here.
-void LedgeCrestTD(const AutoLaunchSlingDrv& d, uint32_t type_id, uint64_t handle, uint8_t (&td)[0x54]);
+void LedgeCrestTD(const AutoLaunchSlingDrv& d, uint64_t handle, uint8_t (&td)[0x54]);
 struct SlingCheckWorld : CheckWorld {
-  virtual uint32_t LedgeCrestTypeId() = 0;  // .data 0xb23845c
   // The entity of the handle at +0x290 (0x34d2d20) and that entity's handle (0x34d2ea0, 0 without one).
   virtual uint64_t TargetEntityHandle(uint64_t h) = 0;
   // HeroState_RequestTransition 0x119fac0(this, ClassInfo 0xb2383e0 HeroStateLedgeCrest, td).

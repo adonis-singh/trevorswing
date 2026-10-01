@@ -35,23 +35,6 @@ void SetAttach(uint8_t* zt, size_t off, uint32_t flag, uint32_t id, const Vec3& 
   put(zt, 0x60, get<uint32_t>(zt, 0x60) | flag);
 }
 
-// 0x1393920: zip point handle, flags |= 2, bit 18 = arg, parameter, world point on the zip point object.
-void SetZipPoint(uint8_t* zt, const ZipEntry& e, bool b18, ZipTDWorld& w) {
-  std::memcpy(zt, e.zp_h, 8);
-  uint32_t f = get<uint32_t>(zt, 0x60) | 2;
-  f = b18 ? f | 0x40000 : f & ~0x40000u;
-  put(zt, 0x5c, e.zp_t);
-  put(zt, 0x60, f);
-  Mat4 m;
-  Vec3 p;
-  if (!w.ZipPointFrame(e.zp_h, e.zp_t, m, p)) return;
-  const sf px = p.x, py = p.y, pz = p.z;
-  const Vec3 o{float((py * m.r[1].x + px * m.r[0].x) + (pz * m.r[2].x + m.r[3].x)),
-               float((px * m.r[0].y + py * m.r[1].y) + (pz * m.r[2].y + m.r[3].y)),
-               float((px * m.r[0].z + py * m.r[1].z) + (pz * m.r[2].z + m.r[3].z))};
-  put(zt, 0x38, o);
-}
-
 // 0x1161fe0: re-zip count from the tracker's three counters.
 uint32_t ReZipCount(const uint8_t* t) {
   const uint32_t a = get<uint32_t>(t, 0), b = get<uint32_t>(t, 4), c = get<uint32_t>(t, 8);
@@ -62,11 +45,31 @@ uint32_t ReZipCount(const uint8_t* t) {
 
 }  // namespace
 
-bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td) {
-  // 0x13932f0 ZipTarget init.
-  uint8_t zt[0x64] = {};
+void ZipTargetInit(uint8_t (&zt)[0x64]) {
+  std::memset(zt, 0, sizeof zt);
   put(zt, 0x0c, 0xffffffffu);
   put(zt, 0x4c, 1.0f);
+}
+
+void SetZipPoint(uint8_t (&zt)[0x64], const uint32_t handle[2], float t, bool b18, ZipTDWorld& w) {
+  std::memcpy(zt, handle, 8);
+  uint32_t f = get<uint32_t>(zt, 0x60) | 2;
+  f = b18 ? f | 0x40000 : f & ~0x40000u;
+  put(zt, 0x5c, t);
+  put(zt, 0x60, f);
+  Mat4 m;
+  Vec3 p;
+  if (!w.ZipPointFrame(handle, t, m, p)) return;
+  const sf px = p.x, py = p.y, pz = p.z;
+  const Vec3 o{float((py * m.r[1].x + px * m.r[0].x) + (pz * m.r[2].x + m.r[3].x)),
+               float((px * m.r[0].y + py * m.r[1].y) + (pz * m.r[2].y + m.r[3].y)),
+               float((px * m.r[0].z + py * m.r[1].z) + (pz * m.r[2].z + m.r[3].z))};
+  put(zt, 0x38, o);
+}
+
+bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td) {
+  uint8_t zt[0x64];
+  ZipTargetInit(zt);
   const uint32_t b = in.tm_7d0;
   uint32_t f = 0;
   if (bit(in.flags, 1)) f |= 1u << 3;
@@ -88,7 +91,7 @@ bool BuildWebZipTD(const ZipTDInputs& in, ZipTDWorld& w, ZipTD& td) {
   if (!e) return false;
   const bool zip_point = (e->zp_h[0] | e->zp_h[1]) && w.ZipPointEntity(e->zp_h);
   if (zip_point) {
-    SetZipPoint(zt, *e, false, w);
+    SetZipPoint(zt, e->zp_h, e->zp_t, false, w);
   } else {
     put(zt, 0x38, e->target);
     put(zt, 0x44, e->normal);

@@ -18,5 +18,5 @@ add_test(NAME zip_oracle COMMAND zip_oracle)
 # GTA host web zip (gta/plugin/src/msm2host/zip.cpp) on Linux, chained over each recorded session against the
 # recorded game. Reads the tuning snapshot data/gta/tuning/zip.tzt (gta/plugin/tools/zip_tuning.py).
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
-difftest(zip_host zip_host_test.cpp ${TS_HOST}/zip.cpp)
+difftest(zip_host zip_host_test.cpp ${TS_HOST}/zip.cpp ${TS_HOST}/perks.cpp)
 target_include_directories(zip_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)

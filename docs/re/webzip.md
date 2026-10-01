@@ -73,6 +73,31 @@ with rows of 0x3967b0 (`abilities::WorldMatrix`) : world point and handle 0. Zip
 `((py*m10 + px*m00) + (pz*m20 + m30), (px*m01 + py*m11) + (pz*m21 + m31), ...)` with the object's raw matrix and
 the local point 0x310f440 (curve on obj+0x80, parameter Sat'd; not ported, behind the interface).
 
+### 1.2 HTM vf129 0x111d9d0: ledge crest, point launch or AutoLaunchSling (high; port `CrestTransition`, `port/zip/webzip_crest.cpp`, host `HostZip::crest`, test `zip_host`)
+
+HTM +0x408, called by the swing CheckTransitions (order 3 with dl = early release, 19a with dl = 0). Returns false
+on `HTM+0x7ff & 4`, `+0x7c0` bit 28, `+0x7c4` bit 3 or 2, `+0x7d0` bit 8, on `!held && now > HTM+0xa90` (held =
+0x1056430([HTM+0x60], swing 0xcd07a28, 0.2, -1, 0, 0); now = game time .data 0xc10e6e0; +0xa90 = swing exit time +
+0.25), and without a perch record (0x1148210([[HTM+0x658]+0x258]), the perch target). With record `r`: `d = r+0xc4 -
+HTM+0x710`, `dxz = LenXZ_MaxZX(dx, dz)`, `above = dy > Ramp(dxz, 1, 10)*3 + 2`, `f318 = Ramp(LenXZ_MaxXZ(HTM+0x7a8,
++0x7b0), 14, 26)*10 + 12`.
+- `+0x7d0` bit 12 and !dl: `dy > 2` requests HeroStateLedgeCrest (ClassInfo 0xb2383e0, return 0x111dcc0) with a
+  0x54 td (type 0x813f2053, `+0x24` = r+0x8c (8 bytes), `+0x2c` r+0x94, `+0x30` r[0x98], `+0x34` anim 0x603156fd,
+  `+0x38` Norm(dx, 0, dz), `+0x44` 6, `+0x48` 0.44, `+0x4c` f318, `+0x50` 2); else (dy <= 2 or NaN) the tail.
+- otherwise `dxz >= 6 || dy >= 1.5` (ordered) requests HeroStateAutoLaunchSling (ClassInfo 0xb2539a0, return
+  0x111ddc1; its ClassInfo parent is HeroStateWebZip) with a 0xb4 td: 0x1392790 base, 0x1380040 (type 0x07cc7d15,
+  size 0xb4, `+0xac` 20, `+0xb0` 0); zip target (0x13932f0, SetZipPoint 0x1393920 with r+0x8c, r+0x94, r[0x98],
+  then 0x13934b0: zt+0x2c = r+0x5c, zt+0x24 = 0, flags |= 0x2000) copied to `+0x23`; `+0x93` HTM+0xa7c, `+0x97` 4,
+  `+0x9b` 0, `+0xac` f318, `+0xb0` above. Unwritten: `+0x1d..+0x20`, `+0x3b..+0x46`, `+0xb1..+0xb3`.
+- tail: `dxz >= 4` false, else HTM +0x400 TransitionPointLaunch 0x111cb10(0x601, 0).
+
+The sling then runs on the web-zip driver and processor. Its processor vf10 0x137fee0 calls the web-zip vf10
+0x13904e0 (clears `+0x1b6`, `+0x1b7`, `+0x1be`, `+0x184`) and sets `+0x1b6` = 1, so SetupMotion caps the zip
+distance by the hero position (port `ProcInit`); duration 0.2 (0x137ff10). Entry effects read HeroCameraManager
+`+0xd4` (the mode 0x1061090 last applied): 3 at all 87 recorded web-zip entries, 1 at 4 of the 5 slings.
+Recorded (19-session test set): 26,401 vf129 calls, 5 sling requests, 1 direct ledge crest, 3 ledge crests from the
+sling CheckTransitions.
+
 ## 2. Motion and exit
 
 ### 2.1 Processor (high)

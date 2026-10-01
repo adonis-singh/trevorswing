@@ -3,16 +3,18 @@
 // (HeroWebZipManager 0x1161e50 / 0x1162000 / 0x1162150), the start from the air driver's vf36 0x12eab40 through
 // TM_TransitionWebZip 0x111b670 (td build, driver OnEnter 0x1394260, entry effects 0x1394c10, processor OnEnter
 // 0x1390520, vf22/vf23), and the zip frame (CheckTransitions 0x1394750 with the exit velocity, probes 0x1396a30,
-// motion vf25 0x1391b30). Measured frame order (testset/zip_wall, dev/port-zip-11):
+// motion vf25 0x1391b30), and HTM vf129 0x111d9d0 (ledge crest, point launch or the AutoLaunchSling zip from a
+// perch record, through CrestHost; the sling runs on the same driver and processor). Measured frame order (testset/zip_wall, dev/port-zip-11):
 //   air frame:  air CheckTransitions -> vf36 -> start() -> motion() ... -> target()
 //   zip frame:  check() (true: left through ZipHost::SwingJump) or motion() ... -> target()
 // Collision queries resolve at issue time over World::ray / World::sweep (MSM2 reads them a frame later).
 // Configs and the first-entry images come from a snapshot of MSM2 recordings (tools/zip_tuning.py).
 //
 // Not MSM2 here (each marked STAND-IN in zip.cpp): the tracker's momentum reward 0xf37ca0 and its 0xf329f0 and
-// 0xf33110 updates (tracker not ported; its state comes in through ZipFrame), the camera side of the entry effects (HeroCameraManager), root motion (no animation
-// graph: +0x1bd zips move without the clip's displacement). Paths the host cannot take throw: the force-return
-// dodge (+0x2fd), zip points and the zip-point list, perches, swimming.
+// 0xf33110 updates (tracker not ported; its state comes in through ZipFrame), the camera side of the entry effects
+// (HeroCameraManager; its modes come in through ZipFrame), root motion (no animation graph: +0x1bd zips move
+// without the clip's displacement). Paths the host cannot take throw: the force-return dodge (+0x2fd), zip points
+// and the zip-point list, swimming.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -66,10 +68,42 @@ struct ZipFrame {
     float groundHeight;               // MoverStandard +0x398
     bool contactSet;                  // MoverStandard +0x2a8: a wall contact (normal at +0x290) is set
     float contactHeight;              // MoverStandard +0x288: its height, a cap on the zip ceiling probe
+    // Read by the entry effects. HeroCameraManager +0xd4: the mode 0x1061090 last applied (3 at every recorded
+    // web-zip entry, 1 at 4 of 5 AutoLaunchSling entries after a swing); 0x105cfe0(cam, 0).
+    uint32_t camD4, camMode;
 };
 
 // Hero states as the re-zip manager sees them (HTM 0x11396f0 -> 0x1162000 on every state change).
-enum class ZipState { Jump, Fall, SwingJump, Swing, WebZip, Ground, Glide };
+enum class ZipState { Jump, Fall, SwingJump, Swing, WebZip, Sling, Ground, Glide };
+
+// HTM vf129 0x111d9d0's HTM fields (the rest come from ZipFrame).
+struct CrestFrame {
+    bool arg;          // skips the ledge crest (swing CheckTransitions order 3: early release)
+    uint8_t tm7ff;     // HTM +0x7ff
+    uint32_t tm7c4;    // HTM +0x7c4
+    double tmA90;      // HTM +0xa90: swing exit time + 0.25
+    double gameTime;   // .data 0xc10e6e0
+    float velX, velZ;  // HTM +0x7a8 / +0x7b0 hero velocity
+};
+
+// The host side of vf129 and of the AutoLaunchSling CheckTransitions 0x1380170.
+class CrestHost {
+public:
+    virtual ~CrestHost() = default;
+    // 0x1056430(input, kSwing 0xcd07a28, 0.2, -1.0, 0, 0).
+    virtual bool SwingHeld() = 0;
+    // 0x1148210: the perch record the targeting holds (0x130 bytes, msm2/launch_tm.h PerchRecord), or null.
+    virtual const uint8_t* PerchTarget() = 0;
+    // 0x1393920 on the record's handle: when it resolves to a zip point object (type +0x5f == 4), its matrix and
+    // the local point 0x310f440(obj+0x80, t); false otherwise.
+    virtual bool PerchZipPoint(const uint32_t handle[2], float t, Mat4& m, Vec3& local) = 0;
+    // HeroStateLedgeCrest request (vf129, or the sling's CheckTransitions after the zip).
+    virtual bool LedgeCrest(const uint8_t (&td)[0x54]) = 0;
+    // HTM +0x400 TransitionPointLaunch(0x601, 0).
+    virtual bool PointLaunch() = 0;
+    // 0x34d2d20 + 0x34d2ea0: the handle of the entity behind a perch record handle (sling ledge crest td +0x24).
+    virtual uint64_t EntityHandle(uint64_t h) = 0;
+};
 
 // The host side the zip calls back into: the hero's input (HeroButtonCache queries) and the exit jump.
 class ZipHost : public msm2::zip::ZipInput {
@@ -125,7 +159,16 @@ public:
     //     and +0x3d8 decline
     //   ground states (Idle 0x1363bf0: (2, 0); Run 0x1304320, Strafe 0x1320370, JumpLand 0x12e61d0, ...)
     bool start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w);
-    // Zip frame: CheckTransitions 0x1394750. true: the zip ended (through host.SwingJump).
+    // HTM vf129 0x111d9d0 (HTM +0x408): ledge crest or point launch through `ch`, or the AutoLaunchSling zip
+    // (enterSling; then stateChanged(Sling) and motion()). Called by the swing CheckTransitions 0x1330070 (order
+    // 3 with arg = early release, 19a with arg 0). Without a perch record (the GTA host has none yet): None.
+    enum class Crest { None, LedgeCrest, PointLaunch, Sling };
+    Crest crest(const CrestFrame& c, const ZipFrame& f, CrestHost& ch, World& w);
+    // AutoLaunchSling entry for a granted request (td 0xb4, zip_crest.h): driver OnEnter 0x1380140 + 0x1394260,
+    // effects, processor OnEnter, vf22 0x137ff10 (T 0.2), vf23.
+    void enterSling(const uint8_t (&td)[0xb4], const ZipFrame& f, CrestHost& ch);
+    // Zip frame: CheckTransitions 0x1394750 (AutoLaunchSling: 0x1380170). true: the zip ended (through
+    // host.SwingJump, or the sling's ledge crest through CrestHost::LedgeCrest).
     bool check(const ZipFrame& f, ZipHost& host);
     // Zip frame (also the entry frame): probes 0x1396a30, then the motion vf25: the hero's world displacement.
     Vec3 motion(const ZipFrame& f, World& w);

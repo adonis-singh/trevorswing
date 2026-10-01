@@ -1,6 +1,7 @@
 // GTA host web zip (gta/plugin/src/msm2host/zip.{h,cpp}), built for Linux and chained over each recorded session:
-// every manager update and state change, air-driver start (TM_TransitionWebZip), zip check, probes, motion and
-// targeting update is replayed into one HostZip in recording order, with the ZipFrame built from the recorded
+// every manager update and state change, air-driver start (TM_TransitionWebZip), HTM vf129 (ledge crest, point
+// launch or AutoLaunchSling; sessions without zip_crest start the sling from the td its OnEnter received), zip and
+// sling check, probes, motion and targeting update is replayed into one HostZip in recording order, with the ZipFrame built from the recorded
 // hero, camera, input and HTM values. Each collision query the host issues is checked against the game's next
 // query at the same call site and answered with the game's recorded hit. Compared: the queries, the start
 // decisions, the driver and processor after entry, probes and motion, the zip displacement, the exit jump, and
@@ -10,7 +11,7 @@
 //
 // Host inputs the GTA host does not produce yet (macro bits of unhosted states, the tracker state, wall plane,
 // mover plane, aim assist, mover mode 1, slingshot aim, the mover wall contact height, the registered zip points
-// the cone search finds) come from the recording and are counted. Inputs HostZip does not model are counted, not
+// the cone search finds, the camera modes at entry; vf129's swing held query, perch record and point launch) come from the recording and are counted. Inputs HostZip does not model are counted, not
 // skipped (a mismatch after one of them is expected): hits the fallback rejects (flags 0 or bit 8), hits with an
 // entity id, the HTM and AirTrick2 context queries, volume heights, manager state classes outside
 // ZipState, and the zip point component 0xb2188d0 on the ground entity.
@@ -20,6 +21,7 @@
 
 #include "msm2/state.h"
 #include "msm2/zip.h"
+#include "msm2/zip_crest.h"
 #include "msm2/zip_manager.h"
 #include "msm2/zip_target.h"
 #include "zip.h"
@@ -58,7 +60,7 @@ void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> w
 
 struct Unmodelled {
   uint64_t rng_moved = 0, rejected = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, contact = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
-           mgr_args = 0, lock = 0, floor = 0, numeric = 0;
+           mgr_args = 0, lock = 0, floor = 0, numeric = 0, camera = 0;
 };
 
 struct RecWorld final : msm2host::World {
@@ -162,6 +164,62 @@ struct RecHost final : msm2host::ZipHost {
   }
 };
 
+// HTM vf129 (zip_crest) and the AutoLaunchSling CheckTransitions' ledge crest (zip_sling_check): answers from
+// the calls inside `call`.
+struct RecCrest final : msm2host::CrestHost {
+  const ts::Recording& rec;
+  ts::Checker& chk;
+  const ts::Call* call = nullptr;
+  uint64_t frame = 0;
+  std::vector<ts::Call> helds, perches, points, pls, reqs, hrts, ents, hdls;
+  std::vector<uint8_t> record;
+  uint64_t& perch_points;
+  RecCrest(const ts::Recording& r, ts::Checker& c, uint64_t& n) : rec(r), chk(c), perch_points(n) {}
+  const ts::Call& in(const std::vector<ts::Call>& v, const char* what) {
+    const ts::Call* x = zt::inner(rec, v, *call);
+    if (!x) fail(what, frame);
+    return *x;
+  }
+  bool SwingHeld() override { return al(&in(helds, "no swing held query inside vf129")); }
+  const uint8_t* PerchTarget() override {
+    const ts::Call& x = in(perches, "no perch target call inside vf129");
+    if (!x.post_regs().rax) return nullptr;
+    auto d = x.post_dump("rec");
+    record.assign(d.begin(), d.end());
+    return record.data();
+  }
+  // The zip point object is not recorded: identity frame and the world point 0x1393920 wrote.
+  bool PerchZipPoint(const uint32_t[2], float, Mat4& m, Vec3& local) override {
+    const ts::Call& x = in(points, "no 0x1393920 call inside vf129");
+    m = Mat4{};
+    m.r[0].x = m.r[1].y = m.r[2].z = m.r[3].w = 1.0f;
+    local = zt::vec(x.post_dump("zt"), 0x38);
+    perch_points++;
+    return true;
+  }
+  // The requests compared outside the bytes LedgeCrestTD_Init leaves unwritten.
+  bool LedgeCrest(const uint8_t (&td)[0x54]) override {
+    const bool sling = call->hook->name == "zip_sling_check";
+    const ts::Call& r = in(sling ? hrts : reqs, "no ledge crest request");
+    chk.eq_u32(1, r.pre_regs().rdx == rec.image_base + msm2::zip::kCiHeroStateLedgeCrest, "request class", frame);
+    auto want = r.pre_dump("data");
+    size_t lo = 0;
+    for (auto [a, b] : {std::pair<size_t, size_t>{0x1d, 0x21}, {0x23, 0x24}, {0x31, 0x34}}) {
+      chk.eq_bytes({td + lo, a - lo}, want.subspan(lo, a - lo), "ledge crest td", frame);
+      lo = b;
+    }
+    chk.eq_bytes({td + lo, sizeof td - lo}, want.subspan(lo, sizeof td - lo), "ledge crest td", frame);
+    return al(&r);
+  }
+  bool PointLaunch() override { return al(&in(pls, "no point launch inside vf129")); }
+  uint64_t EntityHandle(uint64_t h) override {
+    const ts::Call& e = in(ents, "no 0x34d2d20 inside the sling CheckTransitions");
+    chk.eq_bytes({(const uint8_t*)&h, 8}, e.pre_dump("h"), "perch entity handle", frame);
+    const ts::Call& k = in(hdls, "no 0x34d2ea0 inside the sling CheckTransitions");
+    return ts::at<uint64_t>(k.post_dump("h"), 0);
+  }
+};
+
 
 const ts::Call* next_after(const ts::Recording& rec, const std::vector<ts::Call>& v, const ts::Call& c) {
   for (auto& x : v)
@@ -187,6 +245,7 @@ msm2host::ZipState state_of(uint32_t cls, bool isa_jump) {
     case 0xb245e90: return S::Jump;
     case 0xb244ea0: return S::Fall;
     case 0xb2544a0: return S::SwingJump;
+    case 0xb2539a0: return S::Sling;
   }
   return isa_jump ? S::Jump : S::Ground;
 }
@@ -198,7 +257,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
-  uint64_t nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0;
+  uint64_t nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
@@ -244,10 +303,27 @@ int main(int argc, char** argv) {
     if (input_hooks) tm_downs = rec.calls("zip_tm_down"), tm_presses = rec.calls("zip_tm_press");
     for (auto& c : ids)
       if (ts::at<uint32_t>(c.post_dump("id"), 0)) um.entity++;
+    RecCrest rc(rec, st, rc_points);
+    rc.reqs = reqs;
+    rc.hrts = rec.calls("hero_request_transition");
+    rc.ents = rec.calls("zip_lc_entity");
+    rc.hdls = rec.calls("zip_lc_handle");
+    // Without vf129 recorded, the AutoLaunchSling starts from the td its OnEnter received.
+    const bool crest_hooks = rec.hook_by_name("zip_crest") != nullptr;
+    if (crest_hooks) {
+      rc.helds = rec.calls("zip_crest_held");
+      rc.perches = rec.calls("zip_crest_perch");
+      rc.points = rec.calls("zip_td_point");
+      rc.pls = rec.calls("zip_crest_pl");
+    }
+    bool sling_started = false;
+    auto effects = rec.calls("zip_effects"), cmodes = rec.calls("zip_cam_mode");
 
     // Top-level events in recording order.
-    const char* names[] = {"zip_mgr_update", "zip_mgr_state", "zip_tm_webzip", "zip_setup", "zip_check",
-                           "zip_probes",     "zip_motion",    "zip_ctx"};
+    std::vector<const char*> names = {"zip_mgr_update", "zip_mgr_state",   "zip_tm_webzip",  "zip_setup",
+                                      "zip_check",      "zip_probes",      "zip_motion",     "zip_ctx",
+                                      "zip_sling_check", "zip_sling_enter"};
+    if (crest_hooks) names.push_back("zip_crest");
     std::vector<std::vector<ts::Call>> lists;
     for (auto n : names) lists.push_back(rec.calls(n));
     std::vector<std::pair<int, const ts::Call*>> ev;
@@ -257,6 +333,15 @@ int main(int argc, char** argv) {
               [&](auto& x, auto& y) { return zt::idx(rec, x.second->pre) < zt::idx(rec, y.second->pre); });
 
     msm2host::ZipFrame f{};
+    // The camera reads of the entry effects inside the driver OnEnter after `c`.
+    auto camera_in = [&](const ts::Call& c) {
+      const ts::Call* e = next_after(rec, effects, c);
+      f.camD4 = ts::at<uint32_t>(e->pre_dump("cmode"), 0);
+      const ts::Call* m = zt::inner(rec, cmodes, *e);
+      if (!m) fail("entry effects without the camera mode read", c.frame);
+      f.camMode = (uint32_t)m->post_regs().rax;
+      um.camera++;
+    };
     Mat4 hero{};  // last hero matrix the targeting saw
     bool zipping = false;
     float tis = 0;
@@ -306,6 +391,7 @@ int main(int argc, char** argv) {
           host.hooked = input_hooks;
           if (host.hooked) host.downs = zt::inner_all(rec, tm_downs, c), host.presses = zt::inner_all(rec, tm_presses, c);
           f.hero = want && de ? zt::load<Mat4>(de->pre_dump("xform")) : hero;
+          if (want) camera_in(c);
           const bool got = z.start(flags, (uint32_t)c.pre_regs().r8, f, host, w);
           st.eq_u32(got, want, "start", c.frame);
           nstart += got;
@@ -329,7 +415,10 @@ int main(int argc, char** argv) {
           eq_proc(st, z.processor(), c.post_dump("proc"), c.frame, true);
           break;
         }
-        case 4: {  // CheckTransitions 0x1394750
+        case 4:    // CheckTransitions 0x1394750
+        case 8: {  // AutoLaunchSling CheckTransitions 0x1380170
+          rc.call = &c;
+          rc.frame = c.frame;
           auto pre = c.pre_dump("drv");
           tis = state::TimeInState(zt::load<state::ActorClock>(c.pre_dump("aclock")),
                                    ts::at<double>(c.pre_dump("gtime"), 0), ts::at<double>(pre, 0xe0));
@@ -346,6 +435,61 @@ int main(int argc, char** argv) {
           nzip++;
           nexit += got;
           if (got) zipping = false;
+          break;
+        }
+        case 9: {  // AutoLaunchSling OnEnter 0x1380140
+          if (crest_hooks) {
+            st.eq_u32(1, sling_started, "sling entered from vf129", c.frame);
+            sling_started = false;
+            break;
+          }
+          const ts::Call* de = next_after(rec, d_enters, c);
+          f.now = 0;
+          f.hero = zt::load<Mat4>(de->pre_dump("xform"));
+          f.moverVel = MoverVelocity(zt::mover_kin(de->pre_dump("mover")), true);
+          camera_in(c);
+          uint8_t td[0xb4];
+          std::memcpy(td, c.pre_dump("td").data(), sizeof td);
+          z.enterSling(td, f, rc);
+          nsling_td++;
+          zipping = true;
+          break;
+        }
+        case 10: {  // HTM vf129 0x111d9d0
+          auto tm = c.pre_dump("tm");  // HTM +0x7a0
+          auto tmu = [&](size_t o) { return ts::at<uint32_t>(tm, o - 0x7a0); };
+          msm2host::CrestFrame cf{};
+          cf.arg = (c.pre_regs().rdx & 0xff) != 0;
+          cf.tm7ff = tm[0x7ff - 0x7a0];
+          cf.tm7c4 = tmu(0x7c4);
+          cf.tmA90 = ts::at<double>(tm, 0xa90 - 0x7a0);
+          cf.gameTime = ts::at<double>(c.pre_dump("gtime"), 0);
+          cf.velX = ts::at<float>(tm, 0x7a8 - 0x7a0);
+          cf.velZ = ts::at<float>(tm, 0x7b0 - 0x7a0);
+          f.now = 0;
+          f.moverVel = zt::vec(tm, 0x7b4 - 0x7a0);
+          f.tm7c0 = tmu(0x7c0);
+          f.tm7d0 = tmu(0x7d0);
+          f.tmA7c = tmu(0xa7c);
+          bool want = false;
+          for (auto* x : zt::inner_all(rec, reqs, c)) want |= zt::ret_rva(rec, *x) == 0x111ddc1;
+          const ts::Call* de = next_after(rec, d_enters, c);
+          f.hero = want && de ? zt::load<Mat4>(de->pre_dump("xform")) : hero;
+          if (want) camera_in(c);
+          if (want)
+            st.eq_bytes({(const uint8_t*)&f.hero.r[3], 12}, c.pre_dump("tm710"), "crest hero position", c.frame);
+          else
+            std::memcpy(&f.hero.r[3], c.pre_dump("tm710").data(), 12);
+          rc.call = &c;
+          rc.frame = c.frame;
+          const auto got = z.crest(cf, f, rc, w);
+          st.eq_u32(got != msm2host::HostZip::Crest::None, al(&c), "crest", c.frame);
+          st.eq_u32(got == msm2host::HostZip::Crest::Sling, want, "crest sling", c.frame);
+          ncrest++;
+          if (got == msm2host::HostZip::Crest::Sling) {
+            nsling++;
+            sling_started = zipping = true;
+          }
           break;
         }
         case 5: {  // probes 0x1396a30: the host runs them inside motion()
@@ -507,12 +651,15 @@ int main(int argc, char** argv) {
   std::printf("targeting frames %llu, starts %llu, zip checks %llu (exits %llu), motion frames %llu\n",
               (unsigned long long)nframes, (unsigned long long)nstart, (unsigned long long)nzip,
               (unsigned long long)nexit, (unsigned long long)nmotion);
+  std::printf("vf129 calls %llu (slings %llu, perch zip points %llu); slings started from the recorded td %llu\n",
+              (unsigned long long)ncrest, (unsigned long long)nsling, (unsigned long long)rc_points,
+              (unsigned long long)nsling_td);
   std::printf("recorded, not produced by the GTA host yet: context macro bits %llu, aim assist %llu, tracker state "
               "%llu, mover mode 1 %llu, slingshot aim %llu, mover plane %llu, mover wall contact %llu, zip points %llu "
-              "frames\n",
+              "frames; entry camera modes %llu\n",
               (unsigned long long)um.macro, (unsigned long long)um.aim_assist, (unsigned long long)um.tracker,
               (unsigned long long)um.m716, (unsigned long long)um.cam68, (unsigned long long)um.mover_plane,
-              (unsigned long long)um.contact, (unsigned long long)um.zip_points);
+              (unsigned long long)um.contact, (unsigned long long)um.zip_points, (unsigned long long)um.camera);
   std::printf("context head/tail checked on %llu frames; ability lock held %llu, height actor %llu\n",
               (unsigned long long)um.numeric, (unsigned long long)um.lock, (unsigned long long)um.floor);
   std::printf("engine RNG moved by other systems before %llu fallbacks\n", (unsigned long long)um.rng_moved);
