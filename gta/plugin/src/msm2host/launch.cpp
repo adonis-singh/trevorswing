@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ledgeworld.h"
+#include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
 #include "msm2/launch_driver.h"
 #include "msm2/launch_enter.h"
@@ -196,6 +197,39 @@ struct HostLaunch::Impl {
         const ag::Graph::RootPose r = anim.rootMotion(in, t0, t1);
         return {r.q, r.t};
     }
+    // Graph +0x538 record (rotation +0x53c, translation +0x54c): layer 0's root motion over this frame's step.
+    // STAND-IN past a loop wrap: the two pieces' translations are summed and the rotation is the second piece's.
+    ag::Graph::RootPose frameRoot() const {
+        const ag::Instance* c = graph.Current(0);
+        if (!c) return {{0, 0, 0, 1}, {0, 0, 0}};
+        const float t0 = c->prevPhase * c->duration, t1 = c->Time();
+        if (t1 >= t0) return anim.rootMotion(*c, t0, t1);
+        const ag::Graph::RootPose a = anim.rootMotion(*c, t0, c->duration), b = anim.rootMotion(*c, 0.0f, t1);
+        return {b.q, a.t + b.t};
+    }
+
+    // 0x28c8f30's graph reads on the host graph's layer 0.
+    struct FacingQ final : msm2::anim::FacingWorld {
+        Impl& m;
+        msm2::anim::ClipClock clock{};
+        explicit FacingQ(Impl& i) : m(i) {}
+        Mat4 ActorMatrix() override { return m.f->hero; }
+        Mat4 ActorTransform() override { return m.f->hero; }
+        float Dt() override { return m.stepDt; }
+        const msm2::anim::ClipClock* Clip() override {
+            const ag::Instance* c = m.graph.Current(0);
+            if (!c) return nullptr;
+            clock = {c->prevPhase, c->phase, c->duration};
+            return &clock;
+        }
+        bool RootHold() override { return false; }  // STAND-IN: graph +0x48 bit 1 is not in the graph port
+        Quat ClipRoot(float t0, float t1) override {
+            const ag::Instance* c = m.graph.Current(0);
+            return c ? m.anim.rootMotion(*c, t0, t1).q : Quat{0, 0, 0, 1};
+        }
+        Quat RootToEnd() override { unreachable("0x28ccbe0 without the graph +0x48 hold"); }
+        Quat FrameRoot() override { return m.frameRoot().q; }
+    };
 
     uint32_t issue(bool hit, const RayHit& h, const Vec3& a, const Vec3& b) {
         const float len = msm2::Dist(a, b);
@@ -460,14 +494,12 @@ struct HostLaunch::Impl {
             *rate = in->rate;
             return true;
         }
-        // STAND-IN: the hero component's root pose (+0x538): flag clear, identity rotation, no translation.
+        // The hero component's +0x538 record; the warp reads its rotation +4 and translation +0x14.
+        uint8_t pose[0x78] = {};
         const uint8_t* RootPose() override {
-            static const uint8_t* pose = [] {
-                static uint8_t b[0x78] = {};
-                const Quat q{0.0f, 0.0f, 0.0f, 1.0f};
-                std::memcpy(b + 4, &q, sizeof q);
-                return b;
-            }();
+            const ag::Graph::RootPose r = m.frameRoot();
+            std::memcpy(pose + 4, &r.q, sizeof r.q);
+            std::memcpy(pose + 0x14, &r.t, sizeof r.t);
             return pose;
         }
         L::RootDelta Root(float t0, float t1) override {
@@ -481,7 +513,8 @@ struct HostLaunch::Impl {
     struct ProcQ final : L::ProcEngine {
         Impl& m;
         WarpQ warp;
-        explicit ProcQ(Impl& i) : m(i), warp(i) {}
+        FacingQ facing;
+        explicit ProcQ(Impl& i) : m(i), warp(i), facing(i) {}
         Mat4 HeroMatrix() override { return m.f->hero; }
         float TimeInPhase() override { return m.graph.LayerTime(0); }
         // !(graph +0xa0 bit 0) || graph +0xa8 bit 0: +0xa0 bit 0 was set on every phase change of dev/launch-19/-20
@@ -535,10 +568,14 @@ struct HostLaunch::Impl {
         void HeroF32780() override { unreachable("BendableLine"); }
         void ObjSetFlag(uint32_t, bool) override {}  // STAND-IN: no listener
         bool TrackerPoint(Vec3*) override { unreachable("BendableLine tracker point"); }
-        Quat LayerRootQuat() override { return {0.0f, 0.0f, 0.0f, 1.0f}; }  // STAND-IN: no root motion in the graph
-        void GraphRootPose(Quat* q, Vec3* t) override {                       // STAND-IN: no root motion in the graph
-            *q = {0.0f, 0.0f, 0.0f, 1.0f};
-            *t = {0.0f, 0.0f, 0.0f};
+        // 0x28ccad0: the graph +0x628 cache of 0x28cbe50 over [0, 1e6] for layer 0's current instance.
+        Quat LayerRootQuat() override { return ClipRootDelta().q; }
+        // Graph +0x5b0 record: layer 0's root motion from its clip start to now.
+        void GraphRootPose(Quat* q, Vec3* t) override {
+            const ag::Instance& in = layer0();
+            const ag::Graph::RootPose r = m.anim.rootMotion(in, 0.0f, in.Time());
+            *q = r.q;
+            *t = r.t;
         }
         bool IntroProbeHit(L::ZipToPointLaunch&) override { return false; }  // STAND-IN: intro probe not issued
         float TimeInState() override { return m.timeInState(); }
@@ -548,9 +585,9 @@ struct HostLaunch::Impl {
             if (!in) throw std::logic_error("HostLaunch: clip root motion with layer 0 empty");
             return m.clipRoot(*in);
         }
-        bool RequestFacing(Vec3* fwd, const L::FacingRequest& r) override {  // STAND-IN: turns at once
-            *fwd = r.Dir;
-            return true;
+        bool RequestFacing(Vec3* fwd, const L::FacingRequest& r) override {
+            const msm2::wallrun::FacingRequest req{r.Dir, r.MaxRate, r.F10, r.F14, r.F18, r.F19, r.F1a};
+            return msm2::anim::RequestFacing(req, fwd, facing);
         }
         void ApplyHold(const L::HoldStep& s) override {
             m.out.disp = s.Vel;

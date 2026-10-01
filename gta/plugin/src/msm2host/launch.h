@@ -14,12 +14,13 @@
 // frame, as in MSM2. Configs and the driver and processor images come from a snapshot of MSM2 recordings
 // (gta/plugin/tools/launch_tuning.py). Clip instances, durations, ranges and events come from the host's hero
 // graph (Graph::Probe, Graph::FirstEvent), the whole-clip root translations from SwingAnim::clipRoot, the root
-// velocity from SwingAnim::rootVelocity and the root deltas 0x28cbdd0 from SwingAnim::rootMotion (clip root tracks,
-// not the engine's codec), so the processor times and moves the clips the host plays.
+// velocity from SwingAnim::rootVelocity and the root deltas 0x28cbdd0 and the graph root records +0x538/+0x5b0/+0x628
+// from SwingAnim::rootMotion (clip root tracks, not the engine's codec), so the processor times and moves the clips the
+// host plays. Facing requests 0x28c8f30 run msm2::anim::RequestFacing on the host graph's layer 0.
 //
 // Not MSM2 here (each marked STAND-IN in launch.cpp): the camera behaviour and the flight shake (no
 // HeroCameraManager on the host), the fade object, sounds, the hero signals and messages, the hint 0x144c390,
-// the intro probe, the plant entity (td +0x48), the graph root pose. The payloads of
+// the intro probe, the plant entity (td +0x48), the graph +0x48 root hold. The payloads of
 // the zip and planted clip events are not decoded and throw. LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone
 // locators or moving target (TargetVelocity false, intercept 0); the paths that need them throw. The exits to
 // states the host does not run (PointLaunchTunnel, ScaledAnimToLedge) decline.
