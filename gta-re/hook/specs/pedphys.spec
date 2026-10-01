@@ -202,12 +202,18 @@ hook pc_d661d0 d661d0
 hook pj_job 1077ec0
   pre regs
   pre job rcx 0x110
+  pre g28d51c0 img+0x28d51c0 0x10
+  pre g2943500 img+0x2943500 0x10
+  pre g481dd60 img+0x481dd60 0x10
+  pre g481fac0 img+0x481fac0 0x20
+  pre g4f06e50 img+0x4f06e50 0x10
   max_calls_per_frame 64
 hook pj_vel 10768f0
   when rcx == [[[[img+0x434a958]+8]+0x50]+0x50]
   pre regs
   pre col rcx 0x320
   pre dtv rdx 0x10
+  pre inst [rcx+0x18] 0x60
   post col @rcx 0x320
   max_calls_per_frame 8
 hook pj_mat 1076ce0
