@@ -3,15 +3,6 @@
 #include "msm2/attach_point.h"
 
 namespace msm2::attach {
-namespace {
-
-float Sqrt(float x) {
-  float r;
-  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
-  return r;
-}
-
-}  // namespace
 
 bool get_attach_point(Hunter& h, const Vec3& H, const LineTestService& lines, AttachPoint* o) {
   if (h.pending) select_best(h, lines);
@@ -37,7 +28,7 @@ bool get_attach_point(Hunter& h, const Vec3& H, const LineTestService& lines, At
       const float k = 1.0f / m;
       z = k * z;
       x = k * x;
-      const float r = 1.0f / Sqrt(z * z + x * x);
+      const float r = 1.0f / simd::sqrt_ss(z * z + x * x);
       x = r * x;
       z = r * z;
     }
@@ -58,7 +49,7 @@ bool get_attach_point(Hunter& h, const Vec3& H, const LineTestService& lines, At
   ex = ke * ex;
   ez = ke * ez;
   const float base = flat ? 0.0f : 1.0f;
-  const float dist = 0.0f < me ? Sqrt(ez * ez + ex * ex) * me : 0.0f;
+  const float dist = 0.0f < me ? simd::sqrt_ss(ez * ez + ex * ex) * me : 0.0f;
   const float amt = fmin_sse(fmax_sse(dist * 0.75f, base), h.setting5b * 5.0f + 1.0f);
   const Vec3 P = h.idealPerp;
   const bool lt = !((P.x * n.x + n.y * P.y) + P.z * n.z >= 0.0f);
@@ -70,7 +61,7 @@ bool get_attach_point(Hunter& h, const Vec3& H, const LineTestService& lines, At
   if (mh > 0.0f) {
     const float k = 1.0f / mh;
     const float z = k * n.z, x = k * n.x;
-    const float r = 1.0f / Sqrt(z * z + x * x);
+    const float r = 1.0f / simd::sqrt_ss(z * z + x * x);
     dir = {r * x, 0.0f, r * z};
   }
 
@@ -84,7 +75,7 @@ bool get_attach_point(Hunter& h, const Vec3& H, const LineTestService& lines, At
     const float m5 = fmax_sse(adx, adz);
     float k = 1.0f / m5;
     float z = dz * k, x = k * dx;
-    const float hd = 0.0f < m5 ? Sqrt(z * z + x * x) * m5 : 0.0f;
+    const float hd = 0.0f < m5 ? simd::sqrt_ss(z * z + x * x) * m5 : 0.0f;
     const float r = Ramp(hd, 6.0f, 12.0f);
     const float kk = 1.0f - ((1.0f - r) * h.W) * 5.0f;
     scale = (amount - kk) * w + kk;
@@ -93,7 +84,7 @@ bool get_attach_point(Hunter& h, const Vec3& H, const LineTestService& lines, At
       k = 1.0f / mz;
       z = dz * k;
       x = k * dx;
-      const float q = 1.0f / Sqrt(z * z + x * x);
+      const float q = 1.0f / simd::sqrt_ss(z * z + x * x);
       dz = z * q;
       dx = x * q;
     }
@@ -103,7 +94,7 @@ bool get_attach_point(Hunter& h, const Vec3& H, const LineTestService& lines, At
     if (mc > 0.0f) {
       const float kc = 1.0f / mc;
       const float y1 = kc * cy, x1 = kc * cx, z1 = kc * cz;
-      const float q = 1.0f / Sqrt((y1 * y1 + x1 * x1) + z1 * z1);
+      const float q = 1.0f / simd::sqrt_ss((y1 * y1 + x1 * x1) + z1 * z1);
       a = {q * x1, q * y1, q * z1};
     }
     dir = SlerpDir(a, dir, w);
