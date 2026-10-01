@@ -1,6 +1,7 @@
 // Oracle test of the HeroFreeRunTargeting fit Fit, IssueRunLaunchValidation, IssueStepUpValidation, SelectStepUp,
-// ClearOfLedgesBeyond and ClearOfLedgesAbove (port/freerun/search.cpp) against the originals 0x10a59f0, 0x10a2590,
-// 0x10a2b10, 0x109ec40, 0x10a5640 and 0x10a6070 in Spider-Man2.exe: random requests, candidate lists, scores and
+// ClearOfLedgesBeyond, ClearOfLedgesAbove and InsertTarget (port/freerun/search.cpp) against the originals
+// 0x10a59f0, 0x10a2590, 0x10a2b10, 0x109ec40, 0x10a5640, 0x10a6070 and 0x10a12e0 in Spider-Man2.exe (the config
+// getter 0x10a06c0 stubbed): random requests, candidate lists, scores and
 // targets (with NaN, infinity and -0 in some fields). The component lookup 0x29bd7b0, the entity ids 0x34d2e50 /
 // 0x34d2d20, Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0 and the query filter calls are stubbed and log
 // their arguments; Normalize 0x38a3d0, LinearStep 0x424bc0, Atan2 0x3126910, the closest point 0x30d4560 and
@@ -82,6 +83,8 @@ MSABI void s_query_mask(uint8_t* q, int type, uint8_t on) {
   q[0x17] = kStepUpMark;
 }
 MSABI void* s_resolve(const uint64_t*) { return nullptr; }
+const FreeRunConfig* g_cfg;
+MSABI const FreeRunConfig* s_config(const FreeRunTargeting*) { return g_cfg; }
 // ucrtbase acosf, except that |x| > 1 returns NaN without its errno path (which needs a Windows TEB); the fit
 // code only compares the result.
 using AcosF = MSABI float (*)(float);
@@ -130,9 +133,8 @@ struct World final : FitWorld, ValidationWorld {
 
 // The bytes of a kept target that the fit leaves unwritten.
 void mask_unwritten(FitTarget& t) {
-  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._2c, 0, sizeof t._2c), std::memset(t._34, 0, sizeof t._34);
-  std::memset(t._48, 0, sizeof t._48);
-  t.blockAlong = 0.0f, t.flag42 = t._43 = 0;
+  std::memset(t._1c, 0, sizeof t._1c), std::memset(t._34, 0, sizeof t._34), std::memset(t._48, 0, sizeof t._48);
+  t.prio = t.blockAlong = 0.0f, t.flag42 = t._43 = 0;
 }
 
 }  // namespace
@@ -380,6 +382,82 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "ClearOfLedgesBeyond: %d cases, %d clear; ClearOfLedgesAbove: %d clear\n", n, beyondPass,
                abovePass);
+
+  // InsertTarget: lists of up to 4 entries and new fits, often in the direction of an entry and near the config's
+  // distance breakpoints.
+  o.exe.patch_jump(0x10a06c0, (const void*)&s_config);
+  g_cfg = &cfg;
+  auto o_insert = o.fn<MSABI uint8_t (*)(const FreeRunTargeting*, const FitRequest*, FitTarget*, TargetRank*, uint32_t,
+                                         uint32_t*, const FitResult*)>(0x10a12e0);
+  int inserted = 0;
+  for (int i = 0; i < n; ++i) {
+    for (size_t b = 0; b < sizeof cfg; ++b) reinterpret_cast<uint8_t*>(&cfg)[b] = uint8_t(r.next());
+    cfg.rankNear = odd(r, r.chance(3) ? r.uni(0, 2e-4f) : r.uni(0.5f, 3));
+    cfg.rankNearScale = odd(r, r.uni(0, 1));
+    cfg.rankFull = odd(r, cfg.rankNear + (r.chance(3) ? r.uni(0, 1e-4f) : r.uni(0, 4)));
+    cfg.rankMid = odd(r, cfg.rankFull + r.uni(0, 5));
+    cfg.rankMidScale = odd(r, r.uni(0.5f, 1.5f));
+    cfg.rankFar = odd(r, cfg.rankMid + r.uni(0, 10));
+    cfg.rankFarScale = odd(r, r.uni(0, 1));
+    const float vy = r.uni(-3.2f, 3.2f), sy = r.uni(-3.2f, 3.2f);
+    h.velDir = {odd(r, std::sin(vy)), 0.0f, odd(r, std::cos(vy))};
+    h.stickDir = {odd(r, std::sin(sy)), 0.0f, odd(r, std::cos(sy))};
+    h.perchHandle = uint32_t(r.next() % 8);
+    FitRequest rq{};
+    rq.origin = {r.uni(-500, 500), r.uni(0, 200), r.uni(-500, 500)};
+    const float yaw = r.uni(-3.2f, 3.2f);
+    rq.dir = {odd(r, std::sin(yaw)), r.chance(80) ? 0.0f : r.uni(-0.3f, 0.3f), odd(r, std::cos(yaw))};
+    const auto around = [&](float d, float ang, float dy) {
+      return Vec3{rq.origin.x + d * std::sin(yaw + ang), rq.origin.y + dy, rq.origin.z + d * std::cos(yaw + ang)};
+    };
+    static FitTarget olist[4], plist[4];
+    static TargetRank oranks[4], pranks[4];
+    const uint32_t cap = r.chance(80) ? 4 : 1 + uint32_t(r.next() % 4);
+    uint32_t ocount = uint32_t(r.next() % (cap + 1)), pcount;
+    for (uint32_t j = 0; j < 4; ++j) {
+      FitTarget& t = olist[j];
+      TargetRank& rk = oranks[j];
+      if (j >= ocount) {
+        t = {}, rk = {-1e30f, -1e30f, 1e30f, 0, {}};
+        continue;
+      }
+      for (size_t b = 0; b < sizeof t; ++b) reinterpret_cast<uint8_t*>(&t)[b] = uint8_t(r.next());
+      t.point = around(r.uni(0.3f, 12), r.uni(-1.2f, 1.2f), r.uni(-1, 4));
+      t.point = {odd(r, t.point.x), odd(r, t.point.y), t.point.z};
+      t.index = uint32_t(r.next() % kCandidateCap);
+      t.entity = uint32_t(r.next() % 8);
+      rk = {odd(r, r.uni(0.55f, 1.05f)), odd(r, r.uni(0, 1.5f)), odd(r, r.uni(0, 12)), uint8_t(r.chance(30)), {}};
+    }
+    for (uint32_t j = 0; j < kCandidateCap; ++j) h.score[j].flags = r.chance(30) ? kScoreAhead : 0;
+    FitResult res;
+    for (size_t b = 0; b < sizeof res; ++b) reinterpret_cast<uint8_t*>(&res)[b] = uint8_t(r.next());
+    if (ocount && r.chance(60)) {
+      const Vec3& e = olist[r.next() % ocount].point;
+      const float f = r.uni(0.5f, 1.6f), lat = r.chance(50) ? 0.0f : r.uni(-0.05f, 0.05f);
+      res.target.point = {rq.origin.x + (e.x - rq.origin.x) * f + lat, e.y + r.uni(-1, 1.5f),
+                          rq.origin.z + (e.z - rq.origin.z) * f - lat};
+    } else {
+      res.target.point = around(r.uni(0.3f, 12), r.uni(-1.2f, 1.2f), r.uni(-1, 4));
+    }
+    res.target.point = {odd(r, res.target.point.x), odd(r, res.target.point.y), res.target.point.z};
+    const float fy = r.uni(-3.2f, 3.2f);
+    res.flatDir = {odd(r, std::sin(fy)), 0.0f, odd(r, std::cos(fy))};
+    const float br[] = {cfg.rankNear * 0.5f, cfg.rankNear, cfg.rankFull, cfg.rankMid, cfg.rankFar};
+    res.flatDist = odd(r, r.chance(30) ? br[r.next() % 5] + r.uni(-0.01f, 0.01f) : r.uni(0, 14));
+    res.target.flagB = r.chance(30) ? 1 : 0;
+    std::memcpy(plist, olist, sizeof olist), std::memcpy(pranks, oranks, sizeof oranks), pcount = ocount;
+    const bool oi = o_insert(&h, &rq, olist, oranks, cap, &ocount, &res) != 0;
+    const bool pi = InsertTarget(h, cfg, rq, plist, pranks, cap, &pcount, res);
+    for (uint32_t j = 0; j < 4; ++j) std::memset(oranks[j]._d, 0, 3), std::memset(pranks[j]._d, 0, 3);
+    k.eq_u32(pi, oi, "insert", i);
+    k.eq_u32(pcount, ocount, "insert count", i);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(plist), sizeof plist},
+               {reinterpret_cast<const uint8_t*>(olist), sizeof olist}, "insert list", i);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(pranks), sizeof pranks},
+               {reinterpret_cast<const uint8_t*>(oranks), sizeof oranks}, "insert ranks", i);
+    inserted += oi;
+  }
+  std::fprintf(stderr, "InsertTarget: %d cases, %d inserted\n", n, inserted);
   k.eq_u32(uint32_t(g_filterErrors), 0, "query filter errors", 0);
   return k.report();
 }

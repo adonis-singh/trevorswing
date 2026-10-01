@@ -76,7 +76,7 @@ struct FitTarget {
   Vec3 point;           // +0x10 the candidate point, or the score point on FlagD paths
   uint8_t _1c[0xc];
   float t;              // +0x28 the curve parameter (0 with the score point)
-  uint8_t _2c[4];
+  float prio;           // +0x2c the target list's priority (InsertTarget)
   float blockAlong;     // +0x30 along of the ledge that blocks it in ClearOfLedgesBeyond, else 1e30
   uint8_t _34[4];
   uint32_t index;       // +0x38 the candidate's index
@@ -129,9 +129,18 @@ struct FreeRunConfig {
   float directedAlong;    // +0xc0 along + 1; negative: the target distance + 1
   uint8_t _c4[4];
   float directedDy;       // +0xc8 +-(this + 1)
-  uint8_t _cc[0x128 - 0xcc];
+  uint8_t _cc[0x1c];
+  float rankFull;         // +0xe8 target ranking (0x10a12e0) by flat distance: scale 1 from here
+  float rankNear;         // +0xec rankNearScale here, 0 at half of it
+  float rankNearScale;    // +0xf0
+  float rankMid;          // +0xf4 rankMidScale here
+  float rankMidScale;     // +0xf8
+  float rankFar;          // +0xfc rankFarScale here
+  float rankFarScale;     // +0x100
+  uint8_t _104[0x128 - 0x104];
 };
-static_assert(sizeof(FreeRunConfig) == 0x128 && offsetof(FreeRunConfig, directedDy) == 0xc8);
+static_assert(sizeof(FreeRunConfig) == 0x128 && offsetof(FreeRunConfig, directedDy) == 0xc8 &&
+              offsetof(FreeRunConfig, rankFarScale) == 0x100);
 
 struct FreeRunTargeting {
   uint8_t _component0[0x10];
@@ -286,6 +295,24 @@ bool ClearOfLedgesBeyond(const FreeRunTargeting& h, const FitRequest& rq, FitTar
 // than 0.25 + 1.75 LinearStep(beyond, 1, 6) (+ |dy| / along * beyond when under 0.05 above the hero), beyond being
 // the target's distance past it along rq.dir.
 bool ClearOfLedgesAbove(const FreeRunTargeting& h, const FitRequest& rq, const FitTarget& t);
+
+// A target list entry's rank (0x10 bytes, beside the list).
+struct TargetRank {
+  float prio;      // +0x00 (1 + max(velDir . flatDir, 0) / 2) * 2/3 (its stick angle term is 0: radians vs 5..45)
+  float scale;     // +0x04 the flat distance scale (rank* in FreeRunConfig)
+  float flatDist;  // +0x08
+  uint8_t flagB;   // +0x0c
+  uint8_t _d[3];   // not written for a new entry (the original's stack)
+};
+static_assert(sizeof(TargetRank) == 0x10);
+
+// 0x10a12e0: inserts the fit r into list / ranks (cap entries, *count used) before the first entry it beats;
+// the entries after it move down and the last falls off. A FlagB fit beats a non-FlagB entry; a non-FlagB fit
+// passes over a FlagB entry that is not pinned (Ahead score, under 4 m, or the perch entity) and over any entry
+// 0.025 or more above it in priority. Otherwise: by priority when the flat directions are 4 degrees or more
+// apart, else by distance scale, with a bonus for the higher (or the nearer) one when their heights differ.
+bool InsertTarget(const FreeRunTargeting& h, const FreeRunConfig& cfg, const FitRequest& rq, FitTarget* list,
+                  TargetRank* ranks, uint32_t cap, uint32_t* count, const FitResult& r);
 
 // The engine reads of 0x10a3a50.
 struct ScoreWorld : ledge::RefLookup {

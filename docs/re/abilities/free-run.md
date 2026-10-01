@@ -106,6 +106,13 @@ ledge's along to target +0x30 and clears +0x41. ClearOfLedgesAbove (0x10a6070) f
 ahead, within 0.15 m of the line and 0.25 m or more above the target, when it is over 0.6 m above the hero or
 higher above the target than 0.25 + 1.75 LinearStep(distance past it, 1, 6).
 
+InsertTarget (0x10a12e0) ranks the kept fits into the 4-entry list with a 16-byte rank each (priority, distance
+scale, flat distance, FlagB). The priority is (1 + max(velDir . flatDir, 0) / 2) * 2/3: its stick-angle term
+clamps (angle - 5) * 0.025 with the angle in radians and is always 0. The distance scale follows config
++0xe8..+0x100: 0 at half of +0xec rising to +0xf0 at +0xec, to 1 at +0xe8, to +0xf8 at +0xf4, to +0x100 at +0xfc.
+The fit goes before the first entry it beats and the last entry falls off; see `InsertTarget` in msm2/freerun.h
+for the comparison. It writes the priority into the target at +0x2c.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

@@ -1,5 +1,6 @@
 // HeroFreeRunTargeting search phase 0x109c4f0 / 0x10a4ca0 (docs/re/abilities/free-run.md).
 #include <cstring>
+#include <utility>
 
 #include "msm2/freerun.h"
 #include "msm2/launch_gather.h"
@@ -357,7 +358,103 @@ void Across(const Vec3& dir, sf* ax, sf* az) {
   }
 }
 
+// The flat direction (dx, 0, dz) normalised by the larger magnitude first; unchanged unless that is positive.
+Vec3 FlatDir(sf dx, sf dz) {
+  const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
+  if (!(m > sf(0.0f))) return {float(dx), 0.0f, float(dz)};
+  const sf k = sf(1.0f) / m;
+  const sf z = k * dz, x = k * dx;
+  const sf inv = sf(1.0f) / sqrt_ss(z * z + x * x);
+  return {float(inv * x), 0.0f, float(inv * z)};
+}
+
+sf Clamp01(sf x) { return fmin_sse(fmax_sse(x, sf(0.0f)), sf(1.0f)); }
+
+// The target ranking's flat distance scale.
+sf DistanceScale(const FreeRunConfig& cfg, sf d) {
+  const sf near = cfg.rankNear, nearScale = cfg.rankNearScale;
+  if (!(d >= near)) {
+    const sf half = near * sf(0.5f), span = near - half;
+    if (fabs_bits(span) > sf(1e-4f)) return Clamp01((d - half) / span) * nearScale;
+    if (!(d >= half)) return sf(0.0f) * nearScale;
+    return (half < d ? sf(1.0f) : sf(0.5f)) * nearScale;
+  }
+  const sf full = cfg.rankFull;
+  if (!(d >= full)) {
+    const sf span = full - near;
+    const sf s = fabs_bits(span) > sf(1e-4f) ? Clamp01((d - near) / span) : near < d ? sf(1.0f) : sf(0.5f);
+    return (sf(1.0f) - nearScale) * s + nearScale;
+  }
+  const sf mid = cfg.rankMid, midScale = cfg.rankMidScale;
+  if (!(d >= mid)) return sf(Ramp(float(d), float(full), float(mid))) * (midScale - sf(1.0f)) + sf(1.0f);
+  return sf(Ramp(float(d), float(mid), cfg.rankFar)) * (sf(cfg.rankFarScale) - midScale) + midScale;
+}
+
 }  // namespace
+
+bool InsertTarget(const FreeRunTargeting& h, const FreeRunConfig& cfg, const FitRequest& rq, FitTarget* list,
+                  TargetRank* ranks, uint32_t cap, uint32_t* count, const FitResult& r) {
+  const sf scale = DistanceScale(cfg, r.flatDist);
+  const Vec3& fd = r.flatDir;
+  const sf vd = (sf(h.velDir.y) * fd.y + sf(h.velDir.x) * fd.x) + sf(h.velDir.z) * fd.z;
+  const sf v = fmax_sse(vd, sf(0.0f)) * sf(0.5f);
+  const sf turn = Clamp01((sf(AngleBetween(h.stickDir, fd)) - sf(5.0f)) * sf(0.025f));
+  const sf prio = ((sf(1.0f) - turn) + v) * sf(0.666666687f);
+  const uint8_t flagB = r.target.flagB;
+  TargetRank rank{float(prio), float(scale), r.flatDist, flagB, {}};
+  FitTarget add = r.target;
+  add.prio = float(prio);
+  add.found = add.clear = 1;
+  const Vec3 o = rq.origin;
+  const sf ndx = sf(add.point.x) - o.x, ndy = sf(add.point.y) - o.y, ndz = sf(add.point.z) - o.z;
+  for (uint32_t i = 0; i < cap; ++i) {
+    const FitTarget& e = list[i];
+    const TargetRank& rk = ranks[i];
+    const bool pinned =
+        (h.score[e.index].flags & kScoreAhead) || sf(4.0f) > sf(rk.flatDist) || e.entity == h.perchHandle;
+    bool take = i == *count || (flagB && !rk.flagB);
+    if (!take) {
+      if (sf(rk.prio) - prio >= sf(0.025f) || (!flagB && rk.flagB && !pinned)) continue;
+      take = prio > sf(rk.prio);
+      const sf tdx = sf(e.point.x) - o.x, tdy = sf(e.point.y) - o.y, tdz = sf(e.point.z) - o.z;
+      const sf angle = sf(AngleBetween(FlatDir(tdx, tdz), FlatDir(ndx, ndz))) * sf(57.2957764f);
+      if (!(angle >= sf(4.0f))) {
+        const sf eScale = rk.scale;
+        const bool higher = scale > eScale;
+        const sf tAlong = (tdy * rq.dir.y + tdx * rq.dir.x) + tdz * rq.dir.z;
+        const sf nAlong = (ndy * rq.dir.y + ndx * rq.dir.x) + ndz * rq.dir.z;
+        const bool nearer = tAlong > nAlong;
+        const sf dyDiff = ndy - tdy;
+        if (higher ? !(dyDiff > sf(-0.25f)) : dyDiff >= sf(0.25f)) {
+          sf bonus = 0.0f;
+          if (nearer != higher) {
+            if (fmin_sse(ndy, tdy) > sf(0.0f))
+              bonus = Clamp01((fabs_bits(dyDiff) - sf(0.33f)) * sf(0.854700863f)) * sf(0.51f) + sf(0.15f);
+          } else {
+            const sf u = Clamp01((fabs_bits(tAlong - nAlong) - sf(1.0f)) * sf(0.5f));
+            const sf lo = sf(0.25f) - u * sf(0.0999999940f);
+            const sf w = Clamp01(fabs_bits(dyDiff) - sf(0.25f));
+            bonus = ((sf(0.75f) - u * sf(0.419999987f)) - lo) * w + lo;
+          }
+          take = (higher ? sf(0.0f) : bonus) + scale > (higher ? bonus : sf(0.0f)) + eScale;
+        } else if (nearer) {
+          take = higher;
+        } else {
+          take = higher || !(fabs_bits(tAlong - nAlong) >= sf(1.1f));
+        }
+      }
+    }
+    if (!take) continue;
+    const uint32_t n = *count + 1;
+    *count = n < cap ? n : cap;
+    for (uint32_t k = i; k < cap; ++k) {
+      std::swap(list[k], add);
+      std::swap(ranks[k], rank);
+    }
+    return true;
+  }
+  return false;
+}
 
 bool ClearOfLedgesBeyond(const FreeRunTargeting& h, const FitRequest& rq, FitTarget& t) {
   t.flag42 = 0;
@@ -365,7 +462,7 @@ bool ClearOfLedgesBeyond(const FreeRunTargeting& h, const FitRequest& rq, FitTar
   const Vec3 o = rq.origin, p = t.point;
   const sf ex = sf(p.x) - o.x, ez = sf(p.z) - o.z;
   const sf flat = FlatLen(ex, ez, fmax_sse(fabs_bits(ez), fabs_bits(ex)));
-  const sf pitch0 = sf(Atan2(float(sf(p.y) - o.y), float(flat))) * sf(-57.2958f);
+  const sf pitch0 = sf(Atan2(float(sf(p.y) - o.y), float(flat))) * sf(-57.2957764f);
   sf ax, az;
   Across(rq.dir, &ax, &az);
   const sf base = ez * az + ex * ax;
@@ -383,7 +480,7 @@ bool ClearOfLedgesBeyond(const FreeRunTargeting& h, const FitRequest& rq, FitTar
     const Vec3 c = ledge::ClosestOnSegment(o, p, q, nullptr, &sc);
     if (fmax_sse(fabs_bits(sf(c.y) - q.y), fabs_bits(dy)) > sf(1.5f)) continue;
     const sf qflat = FlatLen(dx, dz, fmax_sse(fabs_bits(dx), fabs_bits(dz)));
-    const sf pitch = sf(Atan2(float(dy), float(qflat))) * sf(-57.2958f);
+    const sf pitch = sf(Atan2(float(dy), float(qflat))) * sf(-57.2957764f);
     if (!(pitch - pitch0 > sf(20.0f)) || dy >= sf(-0.5f)) {
       t.blockAlong = float(along);
       t.clear = 0;
