@@ -81,8 +81,9 @@ def fetch_snapshot(names, rounds=40):
 PED = "[[img+0x434a958]+8]"
 # words the ped physics translations read that other GTA code writes between their calls (ped_dump_trace --loop
 # and --access on the 08:29 recordings, docs/re-gta/ped-physics.md)
-WATCH = [(f"ped+{o:#x}", f"{PED}+{o:#x}") for o in (0x8, 0xdc, 0x320, 0x564, 0x588, 0x5b0, 0x1090, 0x1134, 0x14a0,
-                                                     0x15c0, 0x1638)] + \
+# ped +0x340..+0x348 and +0x15b4 (the ground position) change between ProcessPhysics and the write-back
+WATCH = [(f"ped+{o:#x}", f"{PED}+{o:#x}") for o in (0x340, 0x348, 0x15b4, 0x8, 0xdc, 0x320, 0x564, 0x588, 0x5b0,
+                                                     0x1090, 0x1134, 0x14a0, 0x15c0, 0x1638)] + \
         [("ped_50+0x0", f"[{PED}+0x50]"), ("ped_50+0x60", f"[{PED}+0x50]+0x60"),
          ("motion_task+0x38", f"[{PED}+0x1898]+0x38"), ("motion_task+0x2ac", f"[{PED}+0x1898]+0x2ac"),
          ("motion_task+0x2b0", f"[{PED}+0x1898]+0x2b0"), ("ped_inst+0x50", f"[{PED}+0x30]+0x50"),
