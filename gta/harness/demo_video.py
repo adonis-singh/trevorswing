@@ -184,17 +184,19 @@ def main() -> None:
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(SDIR / "demo.mkv"),
                             str(SDIR / "demo_frames.csv")], stdout=subprocess.PIPE, text=True)
-    assert cap.stdout.readline().strip() == "capturing"
-    clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
-    send("log demo")
-    with audio.Recorder(SDIR / "demo.wav"):
-        street()
-        zip_launch()
-        truck()
-    send("log off")
-    clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
-    cap.send_signal(signal.SIGINT)
-    cap.wait(60)
+    try:
+        assert cap.stdout.readline().strip() == "capturing"
+        clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
+        send("log demo")
+        with audio.Recorder(SDIR / "demo.wav"):
+            street()
+            zip_launch()
+            truck()
+        send("log off")
+        clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
+    finally:
+        cap.send_signal(signal.SIGINT)
+        cap.wait(60)
     os.replace(ROOT / "data/gta/ctl/demo.csv", SDIR / "demo.csv")
     meta = {"commit": commit, "traversal": parse(send("swing"))["traversal"], "marks": marks, "states": seqs,
             "clocks_mono_raw_ns": clocks, "audio": json.loads((SDIR / "demo.wav.json").read_text())}
