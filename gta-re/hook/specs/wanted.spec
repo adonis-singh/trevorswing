@@ -4,6 +4,7 @@
 # Calls of the callees made inside Update/0x12c89f0/0x12cb8e0 lie between the enclosing pre and post records.
 hook wanted_update 12c8eb0
   pre regs
+  pre args rsp+0x28 8
   pre wanted rcx 0x4f0
   pre pos rdx 0x10
   pre arg_vehicle r8+0x970 0x10
@@ -29,16 +30,34 @@ hook wanted_update 12c8eb0
   post wanted @rcx 0x4f0
   max_calls_per_frame 4
 
+# Also called outside Update (natives, REPORT_CRIME), so these record their own inputs.
 hook wanted_set_level 12c89f0
   pre regs
   pre wanted rcx 0x4f0
   pre pos rdx 0x10
+  pre ped_pos [rcx+0x4e0]+0x90 0x10
+  pre ped_flags [rcx+0x4e0]+0x1080 0x4c0
+  pre timer img+0x2a7dd30 4
+  pre frame img+0x2e97238 0x44
+  pre network img+0x29cb211 1
+  pre g4738fbc img+0x4738fbc 4
+  pre dispatch img+0x4716040 0x1040
+  pre thresholds [img+0x4716f98] 0x18
+  pre points_cap img+0x28e27fc 4
+  pre speeding_speed img+0x47d930c 4
   post wanted @rcx 0x4f0
 
 hook wanted_spotted 12cb8e0
   pre regs
+  pre args rsp+0x28 0x10
   pre wanted rcx 0x4f0
   pre pos r8 0x10
+  pre ped_pos [rcx+0x4e0]+0x90 0x10
+  pre ped_flags [rcx+0x4e0]+0x1080 0x4c0
+  pre timer img+0x2a7dd30 4
+  pre frame img+0x2e97238 0x44
+  pre dispatch img+0x4716040 0x1040
+  pre speeding_speed img+0x47d930c 4
   pre cop_flags rdx+0x1090 0x10
   pre cop_last rdx+0x11c0 0x10
   pre cop_range [rdx+0x10a0]+0xcf0 0x10
