@@ -124,6 +124,13 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   tracker.spec: dev/launch-22 (`zsh data/tmp/rec_launch22.sh`, log data/tmp/l22.txt, list data/tmp/l22.list =
   `dev/launch-22`) adds it; without it, 0xf32450's momentum is off by the perk bonus (k = 1 recorded, 5/8 with 0).
   Not run in GTA yet; the crest point launch (zip CheckTransitions 0x601) is not wired.
+- 09:15 state (ea9dac3). Fly motion 0x13a2eb0 ported as FlyRootPaced (proc.cpp); PhaseMotion calls it for
+  F4b0 > 0 or Substate 2 (TM LedgeNear). Processor +0x47c is RootLift (0 at vf10 0x1399c10). New engine query
+  ProcEngine::ClipRootMotion (0x28ccbe0 out +0x14). Oracle: `launch_query_oracle 1000000` third section, 0
+  mismatches; it now runs the startup initialisers 0x294f60/0x294fa0 (identity 0xa019980 for a null hero).
+  Host: GraphRootVelocity = SwingAnim::rootVelocity (new interface method), ClipRootMotion = clipRoot of the
+  layer 0 instance. Offline tse_game run unchanged (point_launch f110, launch_jump f159). GTA session
+  data/tmp/gta_launch1.sh still waits for the gta5 lock (log data/tmp/gta_launch1.txt).
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
