@@ -37,6 +37,7 @@ hook cruise_fsm f87540
   pre g435f760 img+0x435f760 0x10
   pre g512292c img+0x512292c 0x10
   pre g29250c0 img+0x29250c0 0x10
+  pre g286ad30 img+0x286ad30 8
   pre g42f3950 img+0x42f3950 0x10
   pre g42e40a0 img+0x42e40a0 0x10
   pre g43de120 img+0x43de120 0x10

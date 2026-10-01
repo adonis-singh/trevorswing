@@ -7,10 +7,14 @@
 // aligned allocations) are answered on both sides from the records of those calls inside the replayed call.
 // A call is complete when both sides read only recorded memory and made only recorded host calls, and neither
 // called rand (its state is per thread in ucrt and not recorded). For complete calls the exe's result must equal the
-// recording (the recording is enough) and the translation's must equal both.
+// recording (the recording is enough) and the translation's must equal both; bytes only the recording changed
+// (neither side wrote them) are other threads' writes and are counted apart. Every call neither side abandoned is
+// also compared translation against exe: both sides see the same inputs, unrecorded pages zero on both. Regd references are plain pointers on
+// both sides (0x33e90 / 0x8ba40 / 0x33580 stubbed in the exe, as in tse_cruise_oracle).
 // Only states 0 and 2 are translated; calls in other states are counted per state and event.
 //   tse_cruise_replay <paths.tsc> <GTA5_Enhanced.dump.exe> <recording dir> [max calls]
 #include <asm/prctl.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -73,21 +77,30 @@ struct Incomplete {
 } g_inc;
 std::vector<std::pair<uint64_t, uint64_t>> g_faultPages;  // page, rip
 const char* g_phase = "setup";
+// A side that faults (or reaches an int3 / ud2) after reading unrecorded memory, a missing host record or rand is
+// abandoned: its inputs were not the game's. A fault on recorded state is fatal.
+sigjmp_buf g_sideJmp;
+bool g_inSide = false;
+uint64_t g_abandoned = 0;
 
-void onSegv(int, siginfo_t* si, void* ctx) {
+void onSegv(int sig, siginfo_t* si, void* ctx) {
     uint64_t a = uint64_t(si->si_addr), page = a & ~0xfffull;
     uint64_t rip = uint64_t(static_cast<ucontext_t*>(ctx)->uc_mcontext.gregs[REG_RIP]);
     bool heap = a >= 0x10000 && a < 0x800000000000ull && !(a >= g_exe.base && a < g_exe.base + g_exe.size);
-    if (si->si_code == SEGV_MAPERR && heap && g_faultPages.size() < 4096 &&
+    if (sig == SIGSEGV && si->si_code == SEGV_MAPERR && heap && g_faultPages.size() < 4096 &&
         mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
             (void*)page) {
         g_faultPages.push_back({page, rip});
         g_inc.page = true;
         return;
     }
+    if (g_inSide && g_inc.any()) {
+        g_abandoned++;
+        siglongjmp(g_sideJmp, 1);
+    }
     char buf[200];
-    int n = std::snprintf(buf, sizeof buf, "cruise replay: SIGSEGV in %s at %p, rip %#llx\n", g_phase, si->si_addr,
-                          (unsigned long long)rip);
+    int n = std::snprintf(buf, sizeof buf, "cruise replay: signal %d in %s at %p, rip %#llx\n", sig, g_phase,
+                          si->si_addr, (unsigned long long)rip);
     (void)!write(2, buf, n);
     _exit(3);
 }
@@ -185,6 +198,12 @@ MS void exeProbeCancel(uint64_t probe) { hostProbeCancel(probe); }
 MS uint64_t exePoolAlloc(uint64_t, uint64_t size, uint64_t) { return hostTaskAlloc(size); }
 MS uint64_t exeAlignedAlloc(uint64_t, uint64_t size, uint64_t) { return hostAlignedAlloc(size); }
 MS void exeDeleteTask(uint64_t, uint64_t) {}
+MS void exeRefSet(uint64_t slot, uint64_t e) { std::memcpy((void*)slot, &e, 8); }
+MS uint64_t exeRefCopy(uint64_t d, uint64_t s) {
+    std::memcpy((void*)d, (const void*)s, 2), std::memcpy((void*)(d + 8), (const void*)(s + 8), 8);
+    return d;
+}
+MS void exeRefUnregister(uint64_t, uint64_t) {}
 MS int exeRand() { return g_inc.rand = true, 0; }
 
 void patchJump(uint64_t at, const void* target) {
@@ -208,7 +227,11 @@ struct Heap {
             for (++it; it != pages.end() && it->first == hi; ++it) hi += 0x1000;
             void* m = mmap((void*)lo, hi - lo, PROT_READ | PROT_WRITE,
                            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-            if (m != (void*)lo) tse::fatal("cruise replay: cannot map recorded heap");
+            if (m != (void*)lo) {
+                std::fprintf(stderr, "cruise replay: cannot map recorded heap %#llx-%#llx\n", (unsigned long long)lo,
+                             (unsigned long long)hi);
+                std::exit(3);
+            }
             std::memset(m, 0xcd, hi - lo);
             runs.push_back({lo, hi});
         }
@@ -288,6 +311,8 @@ int main(int argc, char** argv) {
     sa.sa_sigaction = onSegv;
     sa.sa_flags = SA_SIGINFO | SA_NODEFER;
     sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGTRAP, &sa, nullptr);
+    sigaction(SIGILL, &sa, nullptr);
 
     traffic::InitGlobals(pf);
     patchJump(g_exe.va(0xd6ba20), (const void*)&exeCamera);
@@ -300,6 +325,9 @@ int main(int argc, char** argv) {
     patchJump(g_exe.va(0x11320b0), (const void*)&exeNavmesh);
     patchJump(g_exe.va(0x1392b0), (const void*)&exePoolAlloc);
     patchJump(g_exe.va(0xfddad0), (const void*)&exeDeleteTask);
+    patchJump(g_exe.va(0x33e90), (const void*)&exeRefSet);
+    patchJump(g_exe.va(0x8ba40), (const void*)&exeRefCopy);
+    patchJump(g_exe.va(0x33580), (const void*)&exeRefUnregister);
     traffic::gCameraFrame = [](uint64_t f, uint64_t m) { hostCamera(f, m); };
     traffic::gSphereVisible = hostVisible;
     traffic::gNavmeshLoaded = hostNavmesh;
@@ -313,8 +341,8 @@ int main(int argc, char** argv) {
     const uint8_t* regionSlots = nullptr;
     auto calls = rec.calls(hookName);
     Count cExe{"exe_vs_recording"}, cTrans{"translation_vs_recording"}, cSame{"translation_vs_exe"};
-    uint64_t replayed = 0, incRand = 0, incPage = 0, incHost = 0, slotsMissing = 0, dlcSlots = 0;
-    std::map<std::string, uint64_t> labelMismatch, labelMismatchExe;
+    uint64_t replayed = 0, ucrtDumps = 0, incRand = 0, incPage = 0, incHost = 0, slotsMissing = 0, dlcSlots = 0;
+    std::map<std::string, uint64_t> labelMismatch, labelMismatchExe, otherThreads;
     std::map<uint64_t, uint64_t> missingRips;
     std::map<std::pair<uint32_t, uint32_t>, uint64_t> byStateEvent, untranslated;
     for (const ts::Call& call : calls) {
@@ -334,6 +362,8 @@ int main(int argc, char** argv) {
                 uint8_t* dst = (uint8_t*)toMapped(d.addr);
                 std::memcpy(dst, d.data.data(), d.data.size());
                 rebase(dst, d.data.size(), d.addr);
+            } else if (d.addr < ucrt.base + ucrt.size && d.addr + d.data.size() > ucrt.base) {
+                ucrtDumps++;
             } else {
                 heapDumps.push_back(&d);
             }
@@ -389,7 +419,11 @@ int main(int argc, char** argv) {
         g_faultPages.clear();
         g_host.cursor.clear();
         g_phase = "exe";
-        uint32_t exeRet = exeFsm((void*)task, state, event);
+        const uint64_t abandonedBefore = g_abandoned;
+        volatile uint32_t exeRet = 0;
+        g_inSide = true;
+        if (sigsetjmp(g_sideJmp, 1) == 0) exeRet = exeFsm((void*)task, state, event);
+        g_inSide = false;
         Incomplete incExe = g_inc;
         std::vector<std::vector<uint8_t>> exeOut;
         for (auto& d : call.post->dumps)
@@ -401,10 +435,12 @@ int main(int argc, char** argv) {
             std::memcpy((void*)heap.runs[k].first, heapStart[k].data(), heapStart[k].size());
         std::memcpy(at(kDataLo), dataStart.data(), dataStart.size());
         for (auto [p, rip] : g_faultPages) std::memset((void*)p, 0, 0x1000);
-        g_inc = {};
         g_host.cursor.clear();
         g_phase = "translation";
-        uint32_t transRet = traffic::CruiseUpdateFSM(task, state, event);
+        volatile uint32_t transRet = 0;
+        g_inSide = true;
+        if (sigsetjmp(g_sideJmp, 1) == 0) transRet = traffic::CruiseUpdateFSM(task, state, event);
+        g_inSide = false;
         Incomplete incTrans = g_inc;
         // The translation's image ranges back into the mapped image, where the post dumps are compared.
         for (size_t k = 0; k < traffic::kImageGlobalCount; k++) {
@@ -418,7 +454,7 @@ int main(int argc, char** argv) {
         incRand += rand, incPage += page && !rand, incHost += host && !rand && !page;
         for (auto [p, rip] : g_faultPages)
             if (rip) missingRips[rip - g_exe.base < g_exe.size ? rip - g_exe.base : rip]++;
-        bool complete = !rand && !page && !host;
+        bool complete = !rand && !page && !host, abandoned = g_abandoned != abandonedBefore;
         size_t k = 0;
         bool exeEq = exeRet == uint32_t(HostCalls::regs(call.post).rax), transEq = transRet == exeRet,
              transRecEq = transRet == exeRet && exeEq;
@@ -432,6 +468,17 @@ int main(int argc, char** argv) {
                     if (dd.id == d.id) return dd.label;
                 return std::string("?");
             }();
+            // Bytes only the recording changed (neither side wrote them) were written by other threads.
+            for (auto& p : call.pre->dumps) {
+                if (p.kind != 0 || !p.ok || p.addr != d.addr || p.data.size() != d.data.size()) continue;
+                std::vector<uint8_t> in(p.data);
+                rebase(in.data(), in.size(), p.addr);
+                for (size_t b = 0; b < want.size(); b++)
+                    if (want[b] != in[b] && exeOut[k][b] == in[b] && got[b] == in[b]) {
+                        if (complete) otherThreads[label]++;
+                        want[b] = in[b];
+                    }
+            }
             bool e = std::memcmp(exeOut[k].data(), want.data(), want.size()) == 0;
             bool t = std::memcmp(got, want.data(), want.size()) == 0;
             bool s = std::memcmp(got, exeOut[k].data(), want.size()) == 0;
@@ -449,7 +496,7 @@ int main(int argc, char** argv) {
             k++;
         }
         if (complete) cExe.check(exeEq), cTrans.check(transRecEq);
-        cSame.check(transEq);
+        if (!abandoned) cSame.check(transEq);
 
         for (auto [p, rip] : g_faultPages) munmap((void*)p, 0x1000);
         heap.unmap();
@@ -459,11 +506,17 @@ int main(int argc, char** argv) {
                 hookName.c_str(), (unsigned long long)replayed, calls.size(), (unsigned long long)incRand,
                 (unsigned long long)incPage, (unsigned long long)incHost, (unsigned long long)slotsMissing,
                 (unsigned long long)dlcSlots);
+    std::printf("  sides abandoned after a fault on unrecorded input: %llu; recorded dumps inside ucrtbase (the same "
+                "module is mapped there) %llu\n",
+                (unsigned long long)g_abandoned, (unsigned long long)ucrtDumps);
     std::printf("  calls by (state, event):");
     for (auto [se, n] : byStateEvent) std::printf(" (%u,%u):%llu", se.first, se.second, (unsigned long long)n);
     std::printf("\n  not translated:");
     for (auto [se, n] : untranslated) std::printf(" (%u,%u):%llu", se.first, se.second, (unsigned long long)n);
     std::printf("\n");
+    for (auto [label, n] : otherThreads)
+        std::printf("  bytes only the recording changed (other threads), complete calls, %s: %llu\n", label.c_str(),
+                    (unsigned long long)n);
     for (auto [label, n] : labelMismatchExe) std::printf("  exe != recording in %s: %llu\n", label.c_str(), (unsigned long long)n);
     for (auto [label, n] : labelMismatch) std::printf("  translation != recording in %s: %llu\n", label.c_str(), (unsigned long long)n);
     int shown = 0;
