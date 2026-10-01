@@ -9,6 +9,7 @@
 // update and, with the button cache hooks, the cache after every slot update. Reads data/gta/tuning/buttons.tbc.
 #include <algorithm>
 #include <map>
+#include <vector>
 
 #include "kids.h"
 #include "tminput.h"
@@ -72,10 +73,21 @@ struct Host final : TmInputHost {
   bool inAirTrick() override { return st::load<uint64_t>(c.pre_dump("smcls")) == img + 0xb242f10; }
 };
 
-bool compare_cache(ts::Checker& chk, const input::ButtonCache& c, std::span<const uint8_t> want, uint64_t frame,
+// Slot +0x28 (input context, image-relative), +0x30 (cached binding, heap) and +0x38 (the context's generation) are
+// MSM2's addresses and bookkeeping, which change with the image base and when MSM2 rebuilds the context; the host
+// carries the snapshot's and reads only whether +0x30 is set. That is compared; the bytes are not.
+bool compare_cache(ts::Checker& chk, const input::ButtonCache& c, std::span<const uint8_t> wantIn, uint64_t frame,
                    int& prints) {
-  bool ok = chk.eq_bytes({c.b + 0x9d8, 0x27d8 - 0x9d8}, want.subspan(0x9d8, 0x27d8 - 0x9d8), "cache", frame);
-  ok &= chk.eq_bytes({c.b + 0x27dc, 0x2800 - 0x27dc}, want.subspan(0x27dc, 0x2800 - 0x27dc), "cache", frame);
+  std::vector<uint8_t> want(wantIn.begin(), wantIn.end());
+  for (uint32_t s = 0x9d8; s < 0x27d8; s += 0x78) {
+    uint64_t w;
+    std::memcpy(&w, &want[s + 0x30], 8);
+    chk.eq_u32(c.get<uint64_t>(s + 0x30) != 0, w != 0, "cache slot bound", frame);
+    std::memcpy(&want[s + 0x28], c.b + s + 0x28, 0x14);
+  }
+  std::span<const uint8_t> wv(want);
+  bool ok = chk.eq_bytes({c.b + 0x9d8, 0x27d8 - 0x9d8}, wv.subspan(0x9d8, 0x27d8 - 0x9d8), "cache", frame);
+  ok &= chk.eq_bytes({c.b + 0x27dc, 0x2800 - 0x27dc}, wv.subspan(0x27dc, 0x2800 - 0x27dc), "cache", frame);
   if (!ok && prints++ < 12)
     for (uint32_t o = 0x9d8; o < 0x2800; o++)
       if ((o < 0x27d8 || o >= 0x27dc) && c.b[o] != want[o])
