@@ -16,7 +16,28 @@ hook pp_prestep 1b62070
 hook pp_angvel 18f2590
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
+  pre ped [rcx+0x10] 0x1a00
+  pre ped_d0 [[rcx+0x10]+0xd0] 0x100
+  pre ped_10a0 [[rcx+0x10]+0x10a0] 0x400
+  pre ped_10a0_370 [[[rcx+0x10]+0x10a0]+0x370] 0x100
+  pre ped_1298 [[rcx+0x10]+0x1298] 0x100
+  pre g2e97268 img+0x2e97268 0x10
+  pre g2e97518 img+0x2e97518 4
+  pre g3d7ec30 img+0x3d7ec30 8
+  pre g3da71f8 img+0x3da71f8 8
+  pre g3dfea10 img+0x3dfea10 0x18
+  pre g3e0a768 img+0x3e0a768 8
+  pre g434a958 img+0x434a958 8
+  pre g4359470 img+0x4359470 8
+  pre g4360254 img+0x4360254 0x10
+  pre g442b9f6 img+0x442b9f6 1
+  pre g4714374 img+0x4714374 4
+  pre g47a2ac8 img+0x47a2ac8 4
+  pre g47a3000 img+0x47a3000 0x18
+  pre g481dd50 img+0x481dd50 0x10
+  pre g4829760 img+0x4829760 8
   pre task rcx 0x400
+  post task @rcx 0x400
   pre matrix r8 0x40
   post out @rdx 0x10
   max_calls_per_frame 4
@@ -24,7 +45,28 @@ hook pp_angvel 18f2590
 hook pp_desvel 18eff30
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
+  pre ped [rcx+0x10] 0x1a00
+  pre ped_d0 [[rcx+0x10]+0xd0] 0x100
+  pre ped_10a0 [[rcx+0x10]+0x10a0] 0x400
+  pre ped_10a0_370 [[[rcx+0x10]+0x10a0]+0x370] 0x100
+  pre ped_1298 [[rcx+0x10]+0x1298] 0x100
+  pre g2e97268 img+0x2e97268 0x10
+  pre g2e97518 img+0x2e97518 4
+  pre g3d7ec30 img+0x3d7ec30 8
+  pre g3da71f8 img+0x3da71f8 8
+  pre g3dfea10 img+0x3dfea10 0x18
+  pre g3e0a768 img+0x3e0a768 8
+  pre g434a958 img+0x434a958 8
+  pre g4359470 img+0x4359470 8
+  pre g4360254 img+0x4360254 0x10
+  pre g442b9f6 img+0x442b9f6 1
+  pre g4714374 img+0x4714374 4
+  pre g47a2ac8 img+0x47a2ac8 4
+  pre g47a3000 img+0x47a3000 0x18
+  pre g481dd50 img+0x481dd50 0x10
+  pre g4829760 img+0x4829760 8
   pre task rcx 0x400
+  post task @rcx 0x400
   pre matrix r8 0x40
   pre anim_velocity [[rcx+0x10]+0x50] 0x80
   post out @rdx 0x10
