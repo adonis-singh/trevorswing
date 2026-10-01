@@ -7,8 +7,6 @@
 #include "camutil.h"
 #include "msm2/camera.h"
 
-extern "C" float msm2cam_wine_asinf(float x);
-
 namespace msm2::camera {
 using namespace detail;
 namespace {
@@ -106,11 +104,11 @@ Vec3 Direction8(const FollowModTF& m, const FollowModCtx& ctx, const Vec3& t, co
   if (lh >= F(0x3a83126f)) {
     float nw = -wx;
     float a = fmin_sse(fabs_bits(nw), fabs_bits(lh));
-    yaw = msm2cam_wine_asinf((zero <= nw ? a : -a) / lh);
+    yaw = crt_asinf((zero <= nw ? a : -a) / lh);
   }
   if (lr >= F(0x3a83126f)) {
     float a = fmin_sse(fabs_bits(wy), fabs_bits(lr));
-    pitch = msm2cam_wine_asinf((zero <= wy ? a : -a) / lr);
+    pitch = crt_asinf((zero <= wy ? a : -a) / lr);
   }
   const Vec3 d{dx, dy, dz};
   Vec3 res = Rotate(Rotate(d, AxisAngle(Vec3{ax, zero, az}, pitch)), AxisAngle(Vec3{zero, one, zero}, yaw));

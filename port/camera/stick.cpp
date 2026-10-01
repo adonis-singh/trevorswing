@@ -5,8 +5,6 @@
 #include "camutil.h"
 #include "msm2/camera.h"
 
-extern "C" float msm2cam_wine_atan2f(float y, float x);
-
 namespace msm2::camera {
 using namespace detail;
 
@@ -39,7 +37,7 @@ void CameraStick_Speed(const CameraStickConfig& cfg, const CameraStickCurves& cv
     *out_x = 0.0f;
     *out_y = 0.0f;
   } else {
-    float ang = msm2cam_wine_atan2f(ay, ax);
+    float ang = crt_atan2f(ay, ax);
     float ax2 = ax * ax;
     float r = sqrt_ss(fmax_sse(ay * ay + ax2, 0.0f));
     float sel = ay < ax ? ay * ay + 1.0f : ax2 + 1.0f;

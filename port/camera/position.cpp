@@ -5,8 +5,6 @@
 #include "camutil.h"
 #include "msm2/camera.h"
 
-extern "C" float msm2cam_wine_acosf(float x);
-
 namespace msm2::camera {
 using namespace detail;
 namespace {
@@ -46,7 +44,7 @@ void FollowCameraMover_Offset(FollowCameraMover& mv, const Mat4& look, const Vec
   float d = (m.r[2].y * mv.basis.r[1].y + m.r[2].x * mv.basis.r[1].x) + m.r[2].z * mv.basis.r[1].z;
   float a0 = F(0x40a00000) * F(0x3c8efa35);
   bool neg = !(d >= 0.0f);
-  float r = Ramp(msm2cam_wine_acosf(fabs_bits(d)), a0, F(0x3fc90fdb));
+  float r = Ramp(crt_acosf(fabs_bits(d)), a0, F(0x3fc90fdb));
   float e = crt_powf(r, neg ? F(0x3f666666) : F(0x3fc00000));
   float s = (one - Cos(e * F(0x40490fdb))) * half;
   const Vec3& A = neg ? mv.off_neg : mv.off_pos;

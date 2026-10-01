@@ -7,8 +7,6 @@
 #include "camutil.h"
 #include "msm2/camera.h"
 
-extern "C" float msm2cam_wine_acosf(float x);
-
 namespace msm2::camera {
 using namespace detail;
 namespace {
@@ -302,7 +300,7 @@ void Mode2_Update(FollowController& c, float dt, bool snap, const Mode2Game& g, 
   const float d = (b.y * g.m2[4] + b.x * g.m2[3]) + b.z * g.m2[5];
   float down = zero;
   if (d > zero && pitch > zero) {
-    const float r = fmin_sse(F(0x3fc90fdb) - msm2cam_wine_acosf(one), pitch) * F(0x3f22f983);
+    const float r = fmin_sse(F(0x3fc90fdb) - crt_acosf(one), pitch) * F(0x3f22f983);
     down = fmin_sse(fmax_sse(r, zero), one);
   }
   if (g.cm_307 || c.m2_disable) {
