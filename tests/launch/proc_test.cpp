@@ -17,7 +17,39 @@
 // checked against the calls inside the sub-motion, the processor after vf32 byte for byte (TargetSlow taken
 // from the result when the flight runs).
 // vf34 0x139c7c0: replayed with the phase handlers above inside it; checks the processor after it.
+// Play rate also runs on HeroStateZipToWall's processor (derived, same vf33) from the generic batch step
+// 0x13a2210 (return 0x13a226c); sessions recorded before 0x13a226c joined pr_setrate's callers check only
+// its processor bytes, not the SetRate arguments.
 #include "proc_replay.h"
+
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+
+// The `callers lo-hi ...` ranges of `hook <name>` in the session's spec.spec; empty when the hook has none.
+std::vector<std::pair<uint64_t, uint64_t>> specCallers(const std::string& dir, const std::string& name) {
+  std::ifstream f(dir + "/spec.spec");
+  if (!f) fail(0, "no spec.spec in the session");
+  std::vector<std::pair<uint64_t, uint64_t>> r;
+  std::string line;
+  bool in = false;
+  while (std::getline(f, line)) {
+    std::istringstream s(line);
+    std::string w;
+    s >> w;
+    if (w == "hook") {
+      std::string n;
+      s >> n;
+      in = n == name;
+    } else if (in && w == "callers") {
+      for (std::string range; s >> range;) {
+        const size_t dash = range.find('-');
+        r.emplace_back(std::stoull(range.substr(0, dash), nullptr, 16), std::stoull(range.substr(dash + 1), nullptr, 16));
+      }
+    }
+  }
+  return r;
+}
 
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
@@ -36,7 +68,12 @@ int main(int argc, char** argv) {
     auto setup = rec.calls("pr_setup"), request = rec.calls("pr_request"), iflag = rec.calls("pr_iflag");
     auto attach = rec.calls("pr_attach"), height = rec.calls("pr_height"), hash = rec.calls("pr_hash");
     auto warp = rec.calls("pr_warp"), comp = rec.calls("pb_comp"), comp2 = rec.calls("pb_comp2");
-    size_t n[5] = {}, nSetup = 0;
+    const auto rateSites = specCallers(dir, "pr_setrate");
+    // The clip setup 0x139ed80 tail-jumps to PlayRate, whose `ret` is then the harness stub ts_exit; the
+    // filter uses 0x139ed80's own return address, the single caller range of pe_clips.
+    const auto clips = rec.calls("pe_clips");
+    const auto clipSites = specCallers(dir, "pe_clips");
+    size_t n[5] = {}, nSetup = 0, nRateUnrecorded = 0;
     const char* names[5] = {"pr_rate", "pr_intro", "pr_plant", "pr_window", "pr_fly"};
     for (int kind = 0; kind < 5; kind++) {
       for (auto& c : rec.calls(names[kind])) {
@@ -50,9 +87,21 @@ int main(int argc, char** argv) {
         q.setrate.v = inside(setrate, c);
         nSetup += q.setup.v.size();
         switch (kind) {
-          case 0:
+          case 0: {
+            uint64_t site = ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base;
+            if (std::any_of(clips.begin(), clips.end(), [&](const ts::Call& o) {
+                  return o.pre->tid == c.pre->tid && pre_ix(c) > pre_ix(o) && pre_ix(c) < post_ix(o);
+                })) {
+              if (clipSites.size() != 1) fail(c.frame, "play rate inside pe_clips without one pe_clips caller range");
+              site = clipSites[0].first;
+            }
+            q.rateUnrecorded = !rateSites.empty() && std::none_of(rateSites.begin(), rateSites.end(), [&](auto& r) {
+              return site >= r.first && site < r.second;
+            });
             PlayRate(p, q, q);
+            nRateUnrecorded += q.nRateUnrecorded;
             break;
+          }
           case 1:
             q.trk = &raw(c, 0, "trk");
             q.mover = c.pre_dump("mover");
@@ -71,7 +120,7 @@ int main(int argc, char** argv) {
             StartFlying(p, heroAt(c), q, q);
             break;
         }
-        if (!q.done()) fail(c.frame, "recorded calls left over");
+        if (!q.done()) fail(c.frame, (std::string(names[kind]) + ": recorded calls left over: " + q.left()).c_str());
         const uint8_t* got = reinterpret_cast<const uint8_t*>(&p);
         const uint8_t* w = reinterpret_cast<const uint8_t*>(&want);
         for (size_t o = 0; o < sizeof p; o++) {
@@ -198,9 +247,11 @@ int main(int argc, char** argv) {
       }
       }
     }
-    std::printf("%s: %zu play rate, %zu intro exit, %zu planted, %zu window, %zu start flying calls; %zu speed setups; "
+    std::printf("%s: %zu play rate (%zu SetRate not in the spec's pr_setrate callers, unchecked), %zu intro exit, "
+                "%zu planted, %zu window, %zu start flying calls; %zu speed setups; "
                 "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly, %zu follow root; %zu motions, %zu phase changes\n",
-                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly, nRoot, nMotion, nChange);
+                dir.c_str(), n[0], nRateUnrecorded, n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly,
+                nRoot, nMotion, nChange);
     total += chk.checked;
     rc |= chk.report();
   }

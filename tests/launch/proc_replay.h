@@ -177,6 +177,10 @@ struct Replay : anim::AnimGraph, ProcEngine {
   const ts::Dump* trk = nullptr;
   std::span<const uint8_t> mover;
   bool instance = false;
+  // PlayRate tail-jumps to SetRate, so pr_setrate's caller filter sees PlayRate's caller: a PlayRate from a
+  // site outside the filter has a SetRate the recording does not hold.
+  bool rateUnrecorded = false;
+  size_t nRateUnrecorded = 0;
 
   void check(const ts::Call& c, const char* what) {
     auto d = c.pre_dump("proc");
@@ -204,6 +208,10 @@ struct Replay : anim::AnimGraph, ProcEngine {
   bool NearEnd(float, int) override { fail(frame, "NearEnd"); }
   void Restart(int layer) override { chk->eq_u32(uint32_t(layer), 0, "Restart layer", frame); }
   void SetRate(float rate, int layer) override {
+    if (rateUnrecorded) {
+      nRateUnrecorded++;
+      return;
+    }
     const ts::Call* c = setrate.pop(frame, "SetRate not recorded");
     chk->eq_f32(rate, c->pre_regs().xmm_f(1), "SetRate rate", frame);
     chk->eq_u32(uint32_t(layer), uint32_t(c->pre_regs().r8), "SetRate layer", frame);
