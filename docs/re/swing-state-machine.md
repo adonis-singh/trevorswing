@@ -947,7 +947,8 @@ HeroMacroState vf10 0xf1b350(`[cache+0xa8]`, 0x20), mover `+0x154 |= 0x10`. Then
    - Entry anim request when `+0x454 != 0` and (`+0x475` bit 0 or the layer does not play it): data +0x84
      (unless 1e30) restarts layer 0 and sets variable 0x9d1aea3d; request time 1 when data +0x99 == 0 and a
      layer entity exists, else 0; `+0x450 = +0x454` when the request resolves. The request 0x28c7080 sets
-     graph `+0x74` bit 5.
+     graph `+0x74` bit 5; the variable setters 0x28cebc0 (float), 0x28ce990 (int) and 0x28ceaf0 (bool)
+     set bit 2 (`dev/port-state-dev5`: 0x200 -> 0x204, 0x300 -> 0x304).
    - Anim config reader 0x3256630 on the entity: `+0x3e8` = frame time, `+0x448`, `+0x44c` and `+0x46c`
      (StartWebLineEvent), `+0x3c0` (JumpPeakEvent, `+0x474` bit 6), `+0x3c4`, `+0x3ec`, `+0x3cc` (`+0x474`
      bit 7 = `+0x3cc > 0`), `+0x3c8`, `+0x3d0`, `+0x3d4`, `+0x3d8`; graph `+0x74 = (+0x74 & ~0x100) | 4`.

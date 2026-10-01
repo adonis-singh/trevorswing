@@ -254,3 +254,20 @@ and dive1). The dive1 OnEnter mismatches of the 00:40 entry are that bit: 0x28c7
   0x29d8ab0, 0x29618e0), the vf35 web line (0x3093c20, 0xaac7a0, vf36), 0x12deef0 in OnEnter, vf43's
   0x105c6b0, 0x10b4640 and 0x29ba570 in OnExit, the weapon manager vf 0xd8 (0x115a8f0) in OnEnter.
 - The test set sessions in tests/testset.txt predate these hooks; ctest needs them re-recorded.
+
+## 2026-10-01 02:30 — 18-session test set; Fall processor OnEnter graph flag; dev5
+
+- All 15 state tests on the 18-session `tests/testset.txt` (00:50 spec union): 0 mismatches for
+  state_release 79366 checks, state_swing_exit 422993, state_swing_start 33006, state_swing_jump 4347,
+  state_swing_update 45604, state_swing_enter 4655, state_air_exit 1749977, state_air_motion 2288845,
+  state_fall_update 492020 + 185538 + 70758, state_fall_enter 12880, state_transition_fall 50495,
+  state_init_vel 179, state_swing_onexit 4227, state_swing_proc 9959, state_fall_proc 13 of 14 parts.
+  HeroStateFall_OnEnter had 4 mismatches (low_swings 6925, swing_dive, swing_jump_chain, zip_wall): graph
+  `+0x74` bit 2 was set before the anim request by an anim variable setter (unmodelled).
+- Fix cafcd6d: `g74` pre/post dumps on anim_setvar 0x28cebc0, anim_setvari 0x28ce990 and fn_28ceaf0 in
+  state-machine.spec, applied by fall_proc_test. 4d499ca: release.cpp BlendParams/CopyParams per field
+  (math reported the member-indexing UB), fall_proc.cpp uses math's AngleBetweenXZ instead of its copy.
+- `dev/port-state-dev5` (swing_jump_chain.pad, current spec, 3762 frames; 3 setter calls 0x300 -> 0x304 /
+  0x320 -> 0x324): all 15 tests 0 mismatches (state_fall_proc HeroStateFall_OnEnter 972 checks,
+  state_air_motion 140139, state_air_exit 114358, state_swing_exit 32526, ...). state_fall_proc aborts on
+  the current test set (no g74 dumps on the setters) until the next re-record.
