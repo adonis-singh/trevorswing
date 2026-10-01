@@ -84,3 +84,27 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   (hook dump tls_block), and its pages are fetched like the heap's; the DLL's peek_pages reads a round's pages plus
   two pointer levels in one command (12 ms per page per command before). The wanted session at 23:12 failed at boot:
   the worktree's plugin, from before 0f6ea8ee, rejects the TSAIR010 tuning; rebased.
+- 00:20 Third ragdoll session (gta5b, 23:37): both held captures completed. rag_switch: 14,736 pages, held 34.8 s;
+  rag_step: 17,242 pages, held 54.4 s, the original returned with 0 missing pages. GTA kept running past 54 s
+  held. Offline, rag_switch stops in the CRT's thread-safe static init: _Init_thread_footer tail-calls
+  WakeAllConditionVariable through the .data pointer 0x2e97510, now bound after each page placement (Call
+  placed); 10 pages missing after that, for the next live round.
+  Simulator step: the translation traps at the TLS bump allocator 0x16b0 (vf +0x40 0x138dc0: TLS +0x600 aligned,
+  advanced, checked against +0x608), followed now (--site 188f=@138dc0). Following every traced site pulls in
+  3,438 functions (vehicle code from 0x1f1b649 into BCrypt and aesenc), so the step is lifted along its trace
+  (--executed, data/scratch/engine-ambient/exec_1080ae0.txt, 38,580 instructions, 47 sites from
+  icall_sites.py minus the obfuscated `jmp [rsp-8]` returns lift.py resolves itself).
+  held_step.h now runs both on the game's stack: the original through heldEnter with every recorded register and
+  rsp = the game's entry rsp, the translation with lift.py --rsp-arg on the same rsp; the stack below is filled
+  from a seed, and a second original run on another fill marks the words that came from stack memory the call
+  read before writing (the step copies 0xb0 bytes from a 0xa0-byte local, and the w lanes of local matrices).
+  rag_step: the original wrote 6,350 words, 81 from unwritten stack; the translation differs in 0. The original
+  differs from the game in 32 more (NaN w lanes, 0xffffffff here, 0xffc00000 in the game), and the game changed
+  7,066 words the original did not write: other threads wrote during the 54 s hold, so pages read in early
+  rounds were stale. gta_held_step.capture now re-reads every page into pre.bin right before hold_return, and
+  reads all post pages (post.bin had been cut at peek_pages' 10,000-page cap). Needs a recapture.
+  Fresh wanted session (23:50, gta5b): tse_wanted_replay 0 mismatches on wanted_run1/run3/still/crime/shoot (all
+  seven entries recorded there), tse_timer_replay 11,452 updates 0 mismatches. tse_wind_replay on wind_walk had
+  304 mismatches, all the player record's velocity w lane (a denormal 0x00000b33, the game 0): the replay did not
+  run under GTA's MXCSR 0x9f80 (flush-to-zero). Now it does, and so does tse_game: 653 updates, 7,836 checks, 0
+  mismatches (ad02cdf5).
