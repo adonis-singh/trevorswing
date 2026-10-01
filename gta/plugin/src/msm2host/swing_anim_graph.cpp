@@ -176,28 +176,21 @@ void GraphSwingAnim::corners(const Baked& b, ClipPlay& out) const {
     }
 }
 
-std::vector<ClipPlay> GraphSwingAnim::layer0() const {
+ClipPlay GraphSwingAnim::current() const {
     const std::vector<ag::Instance*>& list = graph_.Layer(0);
-    std::vector<ClipPlay> out;
-    float above = 1.0f;  // product of (1 - weight) of the newer instances
-    for (size_t i = list.size(); i-- > 0;) {
-        const ag::Instance& in = *list[i];
-        auto it = baked_.find(in.cls->hash());
-        if (it == baked_.end()) {
-            char m[80];
-            std::snprintf(m, sizeof m, "swing anim: class %08x has no baked clip (anim/bake_classes.py)", in.cls->hash());
-            throw std::runtime_error(m);
-        }
-        bool partial = in.flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld);
-        float w = partial ? in.weight : 1.0f;
-        float phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : in.phase;
-        ClipPlay c{};
-        corners(it->second, c);
-        c.phase = phase, c.weight = w * above, c.blendIn = in.blendSecs, c.handle = in.handle;
-        out.insert(out.begin(), std::move(c));
-        above *= 1.0f - w;
+    if (list.empty()) throw std::runtime_error("swing anim: no graph instance on layer 0");
+    const ag::Instance& in = *list.back();
+    auto it = baked_.find(in.cls->hash());
+    if (it == baked_.end()) {
+        char m[80];
+        std::snprintf(m, sizeof m, "swing anim: class %08x has no baked clip (anim/bake_classes.py)", in.cls->hash());
+        throw std::runtime_error(m);
     }
-    return out;
+    ClipPlay c{};
+    corners(it->second, c);
+    c.phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : in.phase;
+    c.blendIn = in.blendSecs, c.handle = in.handle;
+    return c;
 }
 
 }  // namespace msm2host

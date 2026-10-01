@@ -37,7 +37,8 @@ public:
     explicit AnimDriver(ClipSink& sink) : sink_(sink) {}
     // Requests the dictionaries; true once all are resident.
     bool load();
-    void update(const AnimState& a, const std::vector<ClipPlay>& layer0);
+    // While swinging, plays swing.current(); other states keep GTA-side one-shots and never read the graph clips.
+    void update(const AnimState& a, const GraphSwingAnim& swing);
     // Grounded handback: land_tocrouch, then GTA locomotion takes over when it ends.
     void land();
     // Any other handback: stop the traversal clip.

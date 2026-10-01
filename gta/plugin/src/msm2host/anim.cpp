@@ -60,12 +60,11 @@ void AnimDriver::playBlend(const ClipPlay& c, float blend) {
     ++plays_;
 }
 
-void AnimDriver::update(const AnimState& a, const std::vector<ClipPlay>& layer0) {
+void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
     bool entered = a.move != move_;
     move_ = a.move;
     if (a.move == Move::Swing) {
-        if (layer0.empty()) throw std::runtime_error("swing with no graph instance on layer 0");
-        const ClipPlay& top = layer0.back();
+        const ClipPlay top = swing.current();
         bool sameClips = clip_ == blendClips_[0].c_str() && top.clips[0] == blendClips_[0] &&
                          top.clips[1] == blendClips_[1] && top.clips[2] == blendClips_[2];
         if (top.handle != handle_) playBlend(top, top.blendIn);

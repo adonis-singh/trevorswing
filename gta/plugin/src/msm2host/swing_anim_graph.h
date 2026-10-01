@@ -13,13 +13,12 @@
 
 namespace msm2host {
 
-// One layer-0 instance as up to three baked clips of its class's (X, Lean) grid: the corners of the grid triangle
+// The current layer-0 instance as up to three baked clips of its class's (X, Lean) grid: the corners of the grid triangle
 // holding the graph's values, with barycentric weights (classes without X: the two Lean neighbours, third weight 0).
 struct ClipPlay {
     std::string clips[3];  // clip names in trevorswing@class
     float weights[3];      // sum 1
     float phase;           // 0..1: Swing_Time for classes whose clips follow it, else the instance phase
-    float weight;          // output weight: the instance's blend weight times (1 - weight) of every newer instance
     float blendIn;         // seconds the instance blends in over (0 = cut)
     uint32_t handle;       // graph instance handle; a new handle on top is a new request
 };
@@ -36,11 +35,12 @@ public:
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
-    // Layer 0 oldest first, the current request last. Throws on a class with no baked clip or a fall mode the
-    // class's clip groups have no entry for.
-    std::vector<ClipPlay> layer0() const;
+    // The newest layer-0 instance (the current request). Throws when layer 0 is empty, on a class with no baked clip
+    // or on a fall mode the class's clip groups have no entry for. Other states' classes (fall, zip, ...) have no
+    // baked clips: only the swing reads this.
+    ClipPlay current() const;
     // GraphRootVelocity (graph +0x54c) for HostLaunch: layer 0's instances' Graph::RootVelocity over the clips'
-    // root tracks (peter_root.tsr), weighted as layer0() weights them; hero space per second. Throws on a clip
+    // root tracks (peter_root.tsr), each weighted by its blend weight times (1 - weight) of every newer instance; hero space per second. Throws on a clip
     // with no root track.
     msm2::Vec3 rootVelocity() const;
 

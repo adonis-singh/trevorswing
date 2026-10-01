@@ -175,7 +175,7 @@ void Host::tick(bool canEnter) {
     }
     last_.out = o;
     clips_.ped = p;
-    if (anim_.load()) anim_.update(o.anim, swingAnim_->layer0());
+    if (anim_.load()) anim_.update(o.anim, *swingAnim_);
     {
         GVec pos = toGta(obs.pos), vel = toGta(o.vel);
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
