@@ -676,6 +676,26 @@ vf131 0x111e330 `(HTM, flags)`, zip onto the targeting's wall target (ported: Tr
 2. e = 0x11490d0(targeting): after the update 0x114f3c0, targeting +0x143a0 when +0x143e0 and +0x143e2 are set
    and the handle e+8 resolves; else 0. Fields: +8 entity handle, +0x28 normal, +0x34 point, +0x43 pressed
    input, +0x44 no input needed, +0x45 reuse.
+   The wall target exists only next to a placed ZipToWallMarkup (ClassInfo 0xae9ed10, base 0xae9ec10);
+   there is no free wall probe. Producer `Hero::HeroTraversalTargeting::GatherZipToWallMarkupTarget` 0x1146e20
+   (job chain 0x11405c0 -> 0x11520c0): clears +0x143a8, +0x143e0, +0x143e2; config = 0x107e070(hero); the
+   candidates are every component of type 0xae9ed10 from registry 0xc0bd340 (0x2cf8190), or only the entity at
+   targeting +0x2fc when +0x300 == 6. A candidate needs entity flags bit 0 (`[comp+0x10]+0x10`) and, from its
+   position p (entity matrix row 3, identity without), d = |p - targeting +0x84| (computed over the max-abs
+   component) in [comp+0x5c, comp+0x60] (negative values: -1 and config +0x428), the angle (AngleBetween x
+   57.2958) between Normalize(p - targeting +0xc4) and targeting +0xb4 at most comp+0x64 (negative: config
+   +0x424) x targeting +0x144 / config +0x420, and Normalize(p - targeting +0x84) . +0xb4 >= 0.1 (0x52f7de8);
+   inferred: +0x84 hero position, +0xc4 / +0xb4 view origin and direction. The smallest angle wins (with
+   +0x2fc forced, the first). Winner: +0x143a8 = its entity handle, +0x143b0 = p, +0x143bc = 0xbbbd50(comp)
+   (a direction), +0x143e3 = comp+0x6a, +0x143e1 = 1 (pending), +0x143e4 = +0x143e5 = forced. Then sweep A
+   (Coll_IssueSweep, radius 0.4, filter 5) from Targeting_FanOrigin(+0x54, -1) to q = p + 0.5 x up (up =
+   entity matrix row 1, 0x52f7df0) into +0x143a0, and ray B (filter 0xf | 0x200, 0x2c006d0) from q to
+   q - 1.6 x up (0x5325280) into +0x143a4. No winner: +0x143b0, +0x143c8, +0x143d4 zeroed.
+   Collector 0x114f3c0 (each 0x11490d0 call while +0x143e1): when sweep A is done, +0x143e0 = (no hit or
+   +0x143e5), +0x143e1 = 0; when ray B is done with a hit, +0x143d4 = its position, +0x143c8 = its normal
+   (0x2bf1960), +0x143e2 = 1, and with targeting +0x237 or +0x238 and not +0x143e5, +0x143e0 = 0 when
+   (+0x214) . normal > 0.95 (0x5325090). So the target is the wall point 1.6 m below the markup along its up
+   axis, reachable when the 0.4 m sphere from the fan origin is clear.
 3. Unless e+0x44: 0 unless 0x1048c30(hero, 0x13) (byte `[hero + 0x13*0x34 + 0xbab8]` bit 1).
 4. action = 0x381260(0xac3d400, 0xc); down = action and Input_ActionDown(HTM+0x60, action, 1); press =
    e+0x43 ? HeroButtonCache_Pressed(HTM+0x60, 0x775e96e1, 0.2) : the chord gate 0x1139300(HTM, 0). 0 unless
