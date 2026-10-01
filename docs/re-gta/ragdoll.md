@@ -34,7 +34,7 @@ point at the same object. Its layout, from 0x1ca0aa0, 0x1ca0b10, 0x1b44430 and 0
 
 | offset | contents |
 |---|---|
-| +0x0 | the body type: +0x88 u8 link count, +0x10 u32 per joint (the joint's child link) |
+| +0x0 | the body type: +0x88 u8 link count, +0x10 u32 per joint (the joint's parent link) |
 | +0x8 | u32, rewritten by 0x1ca0920 in 0x1ca0aa0; set to -1 by 0x1cada60 |
 | +0x10 + 8i | link i: +0x30 the link's offset (the lever arm for its point velocity) |
 | +0xc8 + 8k | joint k: +0x20 / +0x30 the child link's angular / linear velocity (0x1ca0b10) |
@@ -43,14 +43,19 @@ point at the same object. Its layout, from 0x1ca0aa0, 0x1ca0b10, 0x1b44430 and 0
 
 The point velocity of link i at its offset r is `linear + angular x r` (0x1ca0aa0).
 
-Joints: three classes, constructors 0x1cb0240 / 0x1cb5380 / 0x1cb7ad0 (vtables 0x270b960 / 0x270b9b0 /
-0x270ba00, which differ only in slot 9); the code switches on the kind byte of the joint type instead. The body is
-built by 0x100d510 (from 0x1001290, from 0xffee00 / 0x100fcf0), which allocates and constructs the joints.
+Joints: 0x100d510 (from 0x1001290, from 0xffee00 / 0x100fcf0) builds the body. Each joint is a base built by
+0x1cb9d30 plus a joint type; the code switches on the type's kind byte (+0x15), not on the vtables:
+
+| kind | joint (size, vtable) | type (size, constructor, vtable) | muscle defaults |
+|---|---|---|---|
+| 0, one axis | 0x210, 0x26555d8 | 0xb0, 0x1cb5380, 0x270b9b0 | +0x1fc 200, +0x200 10, +0x204 / +0x208 0 |
+| 1, three axes | 0x460, 0x26555f8 | 0xf0, 0x1cb0240, 0x270b960 | +0x410 (200 x4), +0x420 (10 x4), +0x430 / +0x440 0 |
+| 2, prismatic | 0x210, 0x26555e8 | 0xc0, 0x1cb7ad0, 0x270ba00 | +0x1f4 200, +0x1f8 10 |
 
 | joint offset | contents |
 |---|---|
-| +0x10 | the joint type: +0x15 kind (0 one axis, 1 three axes, else prismatic), +0x16 parent link, +0x17 child link, +0x20..+0x4c orientation rows, +0xa0 / +0xa4 / +0xa8 limits (two lean angles and the twist for kind 1, set by 0x1cb1f90; min / max angle for kind 0, wrapped to 2 pi by 0x1cb73b0; min / max for prismatic, 0x1cb9510) |
-| +0x20 / +0x30 | the child link's angular / linear velocity (0x1ca0b10) |
+| +0x10 | the joint type: +0x15 kind, +0x16 parent link, +0x17 child link, +0x20..+0x4c orientation rows, +0xa0 / +0xa4 / +0xa8 limits (two lean angles and the twist for kind 1, set by 0x1cb1f90; min / max angle for kind 0, wrapped to 2 pi by 0x1cb73b0; min / max for prismatic, 0x1cb9510) |
+| +0x20 / +0x30 | the parent link's angular / linear velocity (0x1ca0b10, 0x1caca10) |
 | +0xe0..+0x13c | the articulated inertia blocks (0x1ca5850) |
 | +0x180..+0x1bc | the joint axes in the parent link (0x1cb0900) |
 | +0x1e8, +0x1f0, +0x1f4 / +0x1f8 | kind 0 and prismatic: the current angle or offset, the violated side (-1 lower), the soft-limit margins |
@@ -98,9 +103,18 @@ pass 0x1ca5850(body), the joint-limit pass 0x1ca4040(body, collider +0x2d0, ...)
 violations above 0.4 rad are counted at body +0x1ac) and writes the violated limits to the arrays the solver
 reads.
 
+## The muscle drive
+
+0x1ca91e0(body, ...) (from 0x1cac8f0 in the collider job) applies each joint's muscle torque: 0x1cb7560 for kind 0
+(target angle +0x204 times angle strength +0x1fc, target speed +0x208 times speed strength +0x200), 0x1cb27e0 for
+kind 1 (the same per axis: +0x430 x +0x410, +0x440 x +0x420), 0x1cb9960 for prismatic. 0x1ca0b80 resets the
+muscles to the defaults above; it is called from 0x100e9c0, 0x100fcf0, the NM task code 0x175aee0 and fragInstNM
+0x2114ef0. So NM drives the body by writing those target and strength fields; which NM functions write them is
+for the probe (`euphoria.md`).
+
 ## Not located yet
 
-The muscle drive (where NM's targets become joint torques), the articulated body's part of the contact solver
+The articulated body's part of the contact solver
 0x1f17f00, and whether the articulated path of `1077ec0.inc` has ever run on an articulated collider (the ped
 replays only have the capsule). The probe's watchpoints name the writers of the link velocities, link 0, joint 0
 and the inst matrix during a ragdoll, and its per-frame joint dumps show which joint fields NM changes.
