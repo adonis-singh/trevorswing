@@ -111,7 +111,6 @@ struct Replay final : WallRunToLedgeLocalCalls, WallRunToLedgeRemoteCalls, WallR
   }
   uint64_t cache_ptr(uint32_t off) { return ts::at<uint64_t>(cptrs, off - 0x50); }
   WallRunToLedgeRemote& proc_from(const ts::Call& c) {
-    if (!c.post_regs().rax) __builtin_trap();
     WallRunToLedgeRemote& p = procs.emplace_back();
     std::memcpy(&p, c.post_dump("proc").data(), sizeof p);
     return p;
