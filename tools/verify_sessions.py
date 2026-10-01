@@ -11,14 +11,12 @@ data/recordings/testset moves.
 Sessions are the outer loop, so each recording is read from disk once while every test runs on it. Other tests
 (oracle sweeps, the GTA set) run once with their registered command.
 
-A test's peak is its RssAnon (process tree, sampled; the mmapped recording is page cache and does not count),
-scaled by rec.bin size to the session at hand. A test measured below LIGHT_MB runs without the lock; one measured
-above runs through tools/heavy.sh (one memory-heavy process on the machine at a time; a signal then shows as exit
-code 128 + signal). A test with no measurement yet runs without the lock in a systemd scope capped at LIGHT_MB, and
-if the cap kills it, again through heavy.sh. Unlocked runs go LIGHT_JOBS at a time. Sessions run smallest first;
-the run-once tests (oracles, the GTA set) run last, one at a time through the lock.
-Peak per run is in results.json (anon_mb). --resume keeps the runs already in
-results.json, including tests outside -R, so a priority subset can run first and the rest after.
+Sessions run smallest first. A per-session test runs without the lock in a systemd scope capped at LIGHT_MB,
+LIGHT_JOBS at a time. If the cap kills it, it runs again through tools/heavy.sh (one memory-heavy process on the
+machine at a time; a signal then shows as exit code 128 + signal), and on every later session too; the session
+loop does not wait for those. The run-once tests (oracles, the GTA set) run last, through the lock.
+Peak RssAnon per run (process tree, sampled) is in results.json (anon_mb), with the mode. --resume keeps the runs
+already in results.json, including tests outside -R, so a priority subset can run first and the rest after.
 Per run: FAIL if the process died on a signal or any checker line reports mismatches; EMPTY if it exited non-zero
 with no checks (the session has no calls for that test); PART if it exited non-zero with checks and no mismatches
 (some checker of the test has nothing in that session); else PASS. A test is VERIFIED when no run failed and at
@@ -77,16 +75,17 @@ def anon_kb(pid):
 
 def run(cmd, log, cwd, mode):
     t = time.time()
+    """One test run; None if the capped run went over the cap (then it needs heavy.sh)."""
     peak = 0
-    wrap = {"heavy": [str(HEAVY)], "capped": CAPPED, "light": []}[mode]
     with open(log, "w") as f:
-        p = subprocess.Popen([*wrap, *cmd], stdout=f, stderr=subprocess.STDOUT, cwd=cwd)
+        p = subprocess.Popen([*(CAPPED if mode == "capped" else [str(HEAVY)]), *cmd], stdout=f,
+                             stderr=subprocess.STDOUT, cwd=cwd)
         while p.poll() is None:
             peak = max(peak, anon_kb(p.pid))
             time.sleep(0.2)
     rc = p.returncode
     if mode == "capped" and rc in (-9, 137):
-        return run(cmd, log, cwd, "heavy")
+        return None
     text = Path(log).read_text(errors="replace")
     c, mm, any_mism = counts(text)
     if rc < 0 or rc > 128 or any_mism:
@@ -106,10 +105,9 @@ def main():
     ap.add_argument("build")
     ap.add_argument("testset")
     ap.add_argument("out")
-    ap.add_argument("-j", type=int, default=1, help="parallel tests; each still waits for tools/heavy.sh's lock")
+    ap.add_argument("-j", type=int, default=1, help="parallel heavy runs; each still waits for tools/heavy.sh's lock")
     ap.add_argument("-R", help="only tests whose name matches this regex")
     ap.add_argument("--resume", action="store_true", help="keep the runs already in <out>/results.json")
-    ap.add_argument("--anon-from", help="results.json of an earlier run (same loader): its anon_mb peaks count as measured")
     a = ap.parse_args()
     build, out = Path(a.build).resolve(), Path(a.out).resolve()
     sessions = [l.strip() for l in Path(a.testset).read_text().splitlines() if l.strip() and not l.startswith("#")]
@@ -141,22 +139,20 @@ def main():
         res[n] = {"(build)": {"rc": None, "status": "FAIL", "checks": 0, "mismatches": 0, "sec": 0,
                               "first": ["not built"]}}
 
-    prior = json.loads(Path(a.anon_from).read_text()) if a.anon_from else {}
     src = {s: (rec_dir / s).resolve() for s in sessions} if per else {}
-    size_mb = {s.split("/")[-1]: (src[s] / "rec.bin").stat().st_size / 2**20 for s in src}
+    size = {s: (src[s] / "rec.bin").stat().st_size for s in src}
+    # The record index grows with the session, so a test the cap killed needs the lock on every larger session.
+    heavy = {n for n, _, _ in per if any(v.get("mode") == "heavy" for v in res[n].values())}
+    heavy_runs = {}
 
-    def mode(n, name):
-        # The record index grows with the session, so the peak per MB of rec.bin, from runs that got as far as
-        # checking, predicts the peak on this session. Fixed costs make it an overestimate on larger sessions.
-        runs = list(res[n].items()) + list(prior.get(n, {}).items())
-        seen = [v["anon_mb"] / size_mb[k] for k, v in runs if "anon_mb" in v and v["checks"] and k in size_mb]
-        if not seen:
-            return "capped"
-        return "light" if max(seen) * size_mb[name] < LIGHT_MB else "heavy"
+    def collect(wait):
+        for f in [f for f in heavy_runs if wait or f.done()]:
+            n, sn = heavy_runs.pop(f)
+            res[n][sn] = f.result()
 
     t0 = time.time()
     with ThreadPoolExecutor(a.j) as pool, ThreadPoolExecutor(LIGHT_JOBS) as light_pool:
-        for s in sorted(sessions, key=lambda s: size_mb[s.split("/")[-1]]) if per else []:
+        for s in sorted(src, key=size.get):
             name = s.split("/")[-1]
             base = out / "roots" / name
             base.mkdir(parents=True, exist_ok=True)
@@ -170,15 +166,24 @@ def main():
                 link.symlink_to(src[s])
             (base / "testset.txt").write_text(s + "\n")
             (out / "runs" / name).mkdir(parents=True, exist_ok=True)
-            modes = {n: mode(n, name) for n, _, _ in per}
-            batch = {(pool if modes[n] == "heavy" else light_pool).submit(
-                         run, [cmd[0], str(root), str(base / "testset.txt"), *cmd[3:]],
-                         out / "runs" / name / f"{n}.log", cwd, modes[n]): (n, name)
-                     for n, cmd, cwd in per if name not in res[n]}
-            for f, (n, sn) in batch.items():
-                res[n][sn] = f.result()
+            jobs = {n: ([cmd[0], str(root), str(base / "testset.txt"), *cmd[3:]], out / "runs" / name / f"{n}.log", cwd)
+                    for n, cmd, cwd in per if name not in res[n]}
+            capped = {light_pool.submit(run, *jobs[n], "capped"): n for n in jobs if n not in heavy}
+            for n in jobs.keys() & heavy:
+                heavy_runs[pool.submit(run, *jobs[n], "heavy")] = (n, name)
+            for f, n in capped.items():
+                r = f.result()
+                if r is None:
+                    heavy.add(n)
+                    heavy_runs[pool.submit(run, *jobs[n], "heavy")] = (n, name)
+                else:
+                    res[n][name] = r
+            collect(False)
             save()
-            print(f"{time.strftime('%H:%M:%S')} {name} done ({time.time() - t0:.0f} s)", flush=True)
+            print(f"{time.strftime('%H:%M:%S')} {name} capped runs done ({time.time() - t0:.0f} s),"
+                  f" {len(heavy_runs)} heavy runs pending", flush=True)
+        collect(True)
+        save()
         (out / "runs/once").mkdir(parents=True, exist_ok=True)
         for n, cmd, cwd in once:
             if "(once)" not in res[n]:
