@@ -117,4 +117,57 @@ void WallDriverOnExit(ZipToWallLocal& d, WallDriverEngine& e);
 // vf12 0x13b2dc0: does not run the base checks; leaves only when the processor sets Done or Leave.
 bool WallCheckTransitions(ZipToWallLocal& d, const ZipToWall& w, WallDriverEngine& e);
 
+// ---- request: HeroTransitionManager vf131 0x111e330 -------------------------------------------------
+// HeroTraversalTargeting wall target (0x11490d0: targeting +0x143a0 after the update 0x114f3c0, when +0x143e0
+// and +0x143e2 are set and the handle resolves).
+struct WallTargetEntry {
+  uint8_t pad00[8];
+  EntHandle Handle;  // +0x08 wall entity
+  uint8_t pad10[0x18];
+  Vec3 Normal;       // +0x28 world surface normal
+  Vec3 Pos;          // +0x34 world point
+  uint8_t pad40[3];
+  uint8_t Pressed;   // +0x43 input from the button cache press 0x775e96e1 (0.2 s) instead of the chord gate
+  uint8_t NoInput;   // +0x44 neither the ability bit nor an input is needed
+  uint8_t Reuse;     // +0x45 td +0x85 bit 0
+};
+static_assert(offsetof(WallTargetEntry, Normal) == 0x28 && offsetof(WallTargetEntry, Pos) == 0x34 &&
+              offsetof(WallTargetEntry, Pressed) == 0x43 && offsetof(WallTargetEntry, Reuse) == 0x45);
+// The wall entity's component 0xae9ec10 (Actor_FindComponent / 0x29bea20) as vf131 reads it.
+struct WallEntity {
+  bool Comp;           // the component exists
+  uint8_t UseForward;  // +0x68: the reference is the entity's forward (world row 2) in the wall plane
+  Mat4 World;          // [entity] (identity 0xa019980 without one)
+  bool LineLive;       // the entity of handle +0x4c resolves (0x28a8970)
+  EntHandle Line;      // its handle (0x34d2ea0), td +0xa8
+  uint8_t LineAlways;  // +0x69 when the line entity does not resolve, td +0xb0
+  // vf+0x48 is class 0xae9ed10 and 0xbbbf10(comp) is a LedgePath curve (byte +0x5f == 4): vf131 hands the
+  // target to vf132 (TM vf+0x420, not ported).
+  bool Curve;
+};
+// Queries of vf131 beyond TmQueries (Trigger = 0x1056720(TM+0x60, 0x775e96e1, 0.2), Gate = 0x1139300(TM, 0),
+// ToLocal = 0x3535fd0, ToWorld for TdAnims / TdAnim70), in call order.
+struct WallTmQueries : TmQueries {
+  virtual const WallTargetEntry* WallTarget() = 0;  // 0x11490d0([cache+0x258]), null without a target
+  virtual bool Ability13() = 0;                     // 0x1048c30([cache+0x128], 0x13): +0xbab8 + 0x13*0x34 bit 1
+  virtual uint32_t Binding() = 0;                   // 0x381260(0xac3d400, 0xc), 0 when unbound
+  virtual bool ActionDown(uint32_t action) = 0;     // Input_ActionDown 0x1056910(TM+0x60, action, 1)
+  virtual bool TargetEntity(const EntHandle& h, WallEntity* out) = 0;  // false: the entity does not resolve
+  virtual uint32_t HandleId(const EntHandle& h) = 0;  // 0x34d2e50
+  virtual uint32_t ZipTargetId() = 0;                // 0x11486d0: targeting +0x2fc
+  virtual void ZipTargetClear() = 0;                 // 0x1142550: targeting +0x2fc..+0x303 = 0
+  virtual EntHandle EntityOf(uint32_t id) = 0;       // 0x13a0d40: 0x34d2ea0(0x28a8970(&id))
+  virtual Vec3 DirToLocal(const EntHandle& entity, const Vec3& dir) = 0;  // 0x3535910
+  virtual const LedgePathComponent* Ledge(const EntHandle& entity) = 0;  // 0x13a0740's component 0xb1f8b70
+  // State machine [TM+0x50] vf+0x50(0xb2564b0, &td); the class word td +0 (runtime 0xb25652c) is the engine's.
+  virtual bool RequestWall(const ZipToWallTD& td) = 0;
+  virtual void Consume(uint32_t hash) = 0;  // HeroButtonCache_Consume 0x1056b90(TM+0x60, hash, 0.0, 0, 0)
+};
+// 0x13b25a0: TdInit, size 0xb4, Normal / Ref / handles / LineAlways zero (the class word is the engine's).
+ZipToWallTD WallTdInit();
+// vf131 0x111e330(TM, flags): ZipToWall onto the targeting's wall target on the chord (or the button cache press,
+// or the binding 0xc held); ceiling (normal.y < -0.7) anims 0x3255674c / 0x45f0577d, else +0x74 = 0xba600e21;
+// td +0x80 = 2 when flags bit 11 or 12 is set and the target is more than 35 degrees below the hero.
+bool TransitionZipToWall(const TmFields& tm, uint32_t flags, WallTmQueries& q);
+
 }  // namespace msm2::launch
