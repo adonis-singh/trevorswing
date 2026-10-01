@@ -141,18 +141,22 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - gta_mv_network now runs ped.mrf (`port-gta/src/move_ped.cpp`) and needs the mvparams.spec hooks mv_motionnet,
-    mv_tasknet, mv_secondarynet in every session. Re-record all 22 with
-    `setsid nohup data/scratch/gta-re/rerecord.sh ts sync gate < /dev/null &` (waits for the gta5 lock, posts take
-    and release; queued 10-01 20:05). Recordings must have the traversal host disarmed (`swing 0`, in
-    record_testset.py), or the jump input is eaten and taskscriptedanimation plays in the slot.
-  - gate_jump (19:55): 30 mismatches, all after the tag-synced slot clears (flags 2) at 662/875. At 662 GTA runs a
-    dt-0 update after the task (sync_pf first=1 for d5cce08, d5ccb08 and the land sync d5cc208, which sets the new
-    run clips to 0.824); the port, in that update, also runs a third first synchronizer (after entering f6f5cac4 /
-    6e1b8796) whose targets are all new and moves the run clips to 0.432 before the land sync. A dt-0 update in
-    insert frames (`data/scratch/gta-re/dt0_update.patch`) gives 26; check it on the re-recorded sessions first.
-  - gate_strafe_armed stops at 1156: CTaskSwapWeapon puts taskswapweapon.mrf in the task slot through 0x1171d30
-    (caller not recorded: add the outer return [rsp+0x40] to mv_tasknet or find its helper); export and model it.
+  - gta_mv_network (ped.mrf with pedmotion/onfoothuman, taskjump and taskswapweapon in the task slot, the dt-0
+    update `Instance::settle` in insert frames) on the 20:43 re-recordings: 9 of 22 sessions pass with 0 mismatches
+    (gate_jump, gate_turns, sync/ts jump, sprint_stop, turns, walk_stop). sync/ts_strafe_armed: 47/56 mismatches,
+    not investigated. The other 11 stop at a task network the test does not know: generictask.mrf (0x162d150,
+    the generic clip helper 0x162bd40: ts/sync run_stop, stick_sweep, terrain, ts_strafe, gate_stick_sweep) and
+    taskmeleeactionresult.mrf (sync_strafe 4523, a melee from the strafe input), gate_terrain 2879 a secondary
+    task network. The test identifies task networks by definition id (joaat of the .mrf name) from mvparams.spec
+    mv_create / mv_create_generic (ac6553bf, 8108e841); the sessions need re-recording for it
+    (`data/scratch/gta-re/rerecord.sh ts sync gate`, queued 20:50 after the Euphoria probe). Both networks are
+    exported (`data/gta-re/mrf/{generictask,taskmeleeactionresult}.mvn`). Their inputs come from helpers outside the
+    recorded caller ranges, and generictask's six clips are code-set (Param), which the evaluator skips. Next:
+    add them to kTaskNetworks and see what the counts need.
+  - Euphoria (PENDING 5, map in `docs/re-gta/euphoria.md`): tables, objects, activation, the per-frame step
+    0x2116fd0 and the behaviour scheduler 0x217f440 are located. Not located: the message path into a behaviour's
+    vf6, and the switch of ped +0x30 to the ragdoll instance. `data/scratch/gta-re/nm_probe.sh` records
+    `nm_fall_12.5m` / `nm_fall_25.5m` with euphoria.spec (queued behind the gta5 lock).
   - Recording start: sessions should begin with a fresh network (or a dump of its states) so the idle intro does
     not replay (f23a8571 at stick_sweep/strafe starts).
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
