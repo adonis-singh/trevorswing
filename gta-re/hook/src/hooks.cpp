@@ -550,6 +550,7 @@ std::vector<Hook*> hooks_snapshot() {
 std::string hook_hold(const std::string& name) {
     for (Hook* h : hooks_snapshot())
         if (h->name == name) {
+            g_held_seq = 0;
             g_hold = h;
             while (!g_held_seq) Sleep(1);
             return "ok " + std::to_string((long long)g_held_seq);
