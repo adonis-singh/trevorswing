@@ -232,7 +232,7 @@ struct HostZip::Impl final : z::FanWorld,
     bool SwingJump(const Vec3& vel, const st::SwingJumpData& td, uint32_t flags) override {
         return host->SwingJump(vel, td, flags);
     }
-    void TrackerAirTime(float) override {}  // STAND-IN: tracker not ported
+    void ReleaseBlend(float, float) override {}  // STAND-IN: tracker not ported
 
     // ---- StateClass (0x1162000)
     uint32_t base = 0;

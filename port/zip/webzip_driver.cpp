@@ -156,8 +156,8 @@ bool CheckTransitions(WebZipDrv& d, float time_in_state, float T, CheckWorld& w)
   }
   if (!w.SwingJump(r.vel, td, flags)) return false;
   const float h = d.ratio * 0.5f;
-  w.TrackerAirTime(h);
-  w.TrackerAirTime(h);
+  w.ReleaseBlend(h, d.ratio);
+  w.ReleaseBlend(h, d.ratio);
   return true;
 }
 
@@ -224,7 +224,7 @@ bool SlingCheckTransitions(AutoLaunchSlingDrv& s, float time_in_state, float T, 
   td.jumpGravity = r.fall_gravity;
   td.blend = r.ttp;
   if (!w.SwingJump(r.vel, td, 0)) return false;
-  w.TrackerAirTime(d.ratio * 0.5f);
+  w.ReleaseBlend(d.ratio * 0.5f, d.ratio);
   return true;
 }
 

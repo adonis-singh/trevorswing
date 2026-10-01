@@ -284,7 +284,7 @@ struct CheckWorld {
   virtual void ZipLockoutF1162120() = 0;              // 0x1162120(cache+0x260), when +0x2f0 == 4
   // HTM +0x3c0 0x111a4b0 (vel, td, 0x12, flags); from vf+0xc0 0x1395990 for the web zip.
   virtual bool SwingJump(const Vec3& vel, const state::SwingJumpData& td, uint32_t flags) = 0;
-  virtual void TrackerAirTime(float t) = 0;           // 0xf33110(tracker, t)
+  virtual void ReleaseBlend(float a, float b) = 0;    // HTT_SetReleaseBlend 0xf33110(tracker, a, b)
 };
 // CheckTransitions 0x1394750. T: processor duration +0x1a0. The swing-jump data (0xf3b840 defaults) gets
 // anim id, gravity = rise, jumpGravity = fall and, with +0x30d, +0x20 ttp and +0x30

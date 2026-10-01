@@ -112,8 +112,10 @@ struct Replay : SlingCheckWorld {
     chk.eq_u32(flags, ts::at<uint32_t>(c->pre_dump("stk"), 0x28), "jump flags", frame);
     return (c->post_regs().rax & 0xff) != 0;
   }
-  void TrackerAirTime(float t) override {
-    chk.eq_f32(t, airtime.next(frame, "tracker air time")->pre_regs().xmm_f(1), "tracker air time", frame);
+  void ReleaseBlend(float a, float b) override {
+    const auto& r = airtime.next(frame, "tracker release blend")->pre_regs();
+    chk.eq_f32(a, r.xmm_f(1), "release blend a", frame);
+    chk.eq_f32(b, r.xmm_f(2), "release blend b", frame);
   }
 };
 
