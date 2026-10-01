@@ -9,8 +9,9 @@
 // update and, with the button cache hooks, the cache after every slot update. The cache's last pressed slot and its
 // time (+0x27dc, +0x27e0), which only the slot update writes and no input code reads, start from the first recorded
 // update's pre-state: until the first press MSM2 holds slot -1 and an unset time there. Reads
-// data/gta/tuning/buttons.tbc.
+// <recordings>/../gta/tuning/buttons.tbc.
 #include <algorithm>
+#include <filesystem>
 #include <map>
 #include <vector>
 
@@ -134,7 +135,7 @@ int main(int argc, char** argv) {
         if (!inUpdate.count(c)) seq.push_back(c);
     std::sort(seq.begin(), seq.end());  // tree nodes are stored in record order
 
-    HostTmInput h("data/gta/tuning/buttons.tbc");
+    HostTmInput h((std::filesystem::path(argv[1]) / ".." / "gta" / "tuning" / "buttons.tbc").string());
     std::map<std::string, int> n;
     int prints = 0;
     uint64_t lastFrame = ~0ull;
