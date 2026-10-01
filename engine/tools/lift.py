@@ -2,7 +2,7 @@
 """Mechanical translation of one GTA5_Enhanced function (x86-64, SSE subset) into C++ with SSE intrinsics.
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
-      [--global RVA=EXPR ...] > out.inc
+      [--global RVA=EXPR ...] [--site CALL_INSN_RVA=STMT ...] > out.inc
 
 Every instruction of the function's .pdata range becomes one statement over a register file (x[16] __m128,
 g[16] uint64_t in rax rcx rdx rbx rsp rbp rsi rdi r8-r15 order, flags), with a label per jump target, so the
@@ -41,23 +41,43 @@ UTYPE = {8: "uint8_t", 16: "uint16_t", 32: "uint32_t", 64: "uint64_t"}
 STYPE = {8: "int8_t", 16: "int16_t", 32: "int32_t", 64: "int64_t"}
 
 
-class Lifter:
-    def __init__(self, rva, calls, icalls, globals_):
-        self.im = img()
-        self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
-        self.md.detail = True
-        b, e = self.im.func_of(rva, root=False)
+def function_insns(im, md, rva):
+    """The function's instructions: its .pdata range, or for a leaf without unwind data the instructions reachable
+    from rva through jumps that stay below the next .pdata function start."""
+    fi = im.func_index(rva)
+    if fi is not None:
+        b, e = im.func_of(rva, root=False)
         if b != rva:
             raise SystemExit(f"0x{rva:x} is not a function start (range 0x{b:x}-0x{e:x})")
-        self.insns = list(self.md.disasm(self.im.bytes(b, e - b), BASE + b))
-        self.calls, self.icalls, self.globals = calls, icalls, globals_
-        self.consts = {}  # rva -> name
+        return list(md.disasm(im.bytes(b, e - b), BASE + b))
+    seen, todo = {}, [rva]
+    while todo:
+        a = todo.pop()
+        while a not in seen:
+            i = next(md.disasm(im.bytes(a, 16), BASE + a))
+            seen[a] = i
+            if i.group(capstone.CS_GRP_JUMP):
+                op = i.operands[0]
+                if op.type != x86.X86_OP_IMM:
+                    raise SystemExit(f"indirect jump at 0x{a:x}")
+                todo.append(op.imm - BASE)
+                if i.mnemonic == "jmp":
+                    break
+            if i.mnemonic in ("ret", "int3", "ud2"):
+                break
+            a += i.size
+    return [seen[a] for a in sorted(seen)]
+
+
+class Lifter:
+    def __init__(self, prog, rva):
+        self.prog, self.im, self.md = prog, prog.im, prog.md
+        self.insns = function_insns(self.im, self.md, rva)
+        self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
 
     def const(self, rva, size):
-        if rva not in self.consts:
-            self.consts[rva] = (f"k{rva:x}", max(size, 16))
-        return self.consts[rva][0]
+        return self.prog.const(rva, size)
 
     def reg(self, r):
         return self.md.reg_name(r)
@@ -118,7 +138,7 @@ class Lifter:
         return self.xreg(op) if op.type == x86.X86_OP_REG else f"ld128({self.addr(i, op)})"
 
     def xsrc32(self, i, op):
-        return self.xreg(op) if op.type == x86.X86_OP_REG else f"_mm_load_ss(reinterpret_cast<const float*>({self.addr(i, op)}))"
+        return self.xreg(op) if op.type == x86.X86_OP_REG else f"_mm_load_ss(reinterpret_cast<const float*>(P({self.addr(i, op)})))"
 
     def flags_logic(self, res, bits):
         r = f"(({res}) & {MASK[bits]})"
@@ -129,11 +149,18 @@ class Lifter:
 
     def lift(self):
         targets = set()
+        inside = {i.address for i in self.insns}
+        self.tails = set()
         for i in self.insns:
             if i.group(capstone.CS_GRP_JUMP):
                 op = i.operands[0]
                 if op.type != x86.X86_OP_IMM:
                     raise SystemExit(f"indirect jump at 0x{i.address - BASE:x}")
+                if op.imm not in inside:
+                    if i.mnemonic != "jmp" or not self.prog.follow:
+                        raise SystemExit(f"jump out of the function at 0x{i.address - BASE:x} to 0x{op.imm - BASE:x}")
+                    self.tails.add(i.address)
+                    continue
                 targets.add(op.imm)
         for i in self.insns:
             if i.address in targets:
@@ -162,7 +189,7 @@ class Lifter:
             elif d.type == x86.X86_OP_REG:
                 E(f"{self.xreg(d)} = {self.xsrc32(i, s)};")
             else:
-                E(f"_mm_store_ss(reinterpret_cast<float*>({self.addr(i, d)}), {self.xreg(s)});")
+                E(f"_mm_store_ss(reinterpret_cast<float*>(P({self.addr(i, d)})), {self.xreg(s)});")
             return
         packed = {"mulps": "_mm_mul_ps", "addps": "_mm_add_ps", "subps": "_mm_sub_ps", "xorps": "_mm_xor_ps",
                   "andps": "_mm_and_ps", "orps": "_mm_or_ps", "andnps": "_mm_andnot_ps", "divps": "_mm_div_ps",
@@ -207,6 +234,43 @@ class Lifter:
         if m == "shufps":
             d, s, k = ops
             E(f"{self.xreg(d)} = _mm_shuffle_ps({self.xreg(d)}, {self.xsrc128(i, s)}, {k.imm});")
+            return
+        if m == "pshufd":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_shuffle_epi32(_mm_castps_si128({self.xsrc128(i, s)}), {k.imm}));")
+            return
+        if m == "pblendw":
+            d, s, k = ops
+            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_blend_epi16(_mm_castps_si128({self.xreg(d)}), _mm_castps_si128({self.xsrc128(i, s)}), {k.imm}));")
+            return
+        if m in ("movshdup", "movsldup", "cvtdq2ps", "cvttps2dq"):
+            d, s = ops
+            v = self.xsrc128(i, s)
+            E(f"{self.xreg(d)} = " + {"movshdup": f"_mm_movehdup_ps({v})", "movsldup": f"_mm_moveldup_ps({v})",
+                                      "cvtdq2ps": f"_mm_cvtepi32_ps(_mm_castps_si128({v}))",
+                                      "cvttps2dq": f"_mm_castsi128_ps(_mm_cvttps_epi32({v}))"}[m] + ";")
+            return
+        if m in ("movlps", "movhps"):
+            d, s = ops
+            lo = m == "movlps"
+            if d.type == x86.X86_OP_REG:
+                fn = "_mm_loadl_pi" if lo else "_mm_loadh_pi"
+                E(f"{self.xreg(d)} = {fn}({self.xreg(d)}, reinterpret_cast<const __m64*>(P({self.addr(i, s)})));")
+            else:
+                fn = "_mm_storel_pi" if lo else "_mm_storeh_pi"
+                E(f"{fn}(reinterpret_cast<__m64*>(P({self.addr(i, d)})), {self.xreg(s)});")
+            return
+        if m in ("movq", "movd"):
+            d, s = ops
+            bits = 64 if m == "movq" else 32
+            dx = d.type == x86.X86_OP_REG and self.reg(d.reg).startswith("xmm")
+            sx = s.type == x86.X86_OP_REG and self.reg(s.reg).startswith("xmm")
+            if dx and sx:
+                E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_move_epi64(_mm_castps_si128({self.xreg(s)})));")
+            elif dx:
+                E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_cvtsi64_si128(static_cast<int64_t>({self.iread(i, s)})));")
+            else:
+                E(self.iwrite(i, d, f"static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_castps_si128({self.xreg(s)}))) & {MASK[bits]}"))
             return
         if m == "blendps":
             d, s, k = ops
@@ -353,6 +417,9 @@ class Lifter:
             E(f"{{ uint64_t v = rd<uint64_t>(g[4]); g[4] += 8; {self.iwrite(i, d, 'v')} }}")
             return
         if m == "jmp":
+            if i.address in self.tails:
+                E(self.callee(ops[0].imm - BASE, rva, tail=True))
+                return
             E(f"goto L{ops[0].imm - BASE:x};")
             return
         if m.startswith("j"):
@@ -360,11 +427,11 @@ class Lifter:
             return
         if m == "call":
             op = ops[0]
+            if rva in self.sites:
+                E(self.sites[rva])
+                return
             if op.type == x86.X86_OP_IMM:
-                t = op.imm - BASE
-                if t not in self.calls:
-                    raise SystemExit(f"call to 0x{t:x} at 0x{rva:x} has no --call statement")
-                E(self.calls[t])
+                E(self.callee(op.imm - BASE, rva))
                 return
             if op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP:
                 slot = i.address + i.size + op.mem.disp - BASE
@@ -372,11 +439,21 @@ class Lifter:
                     raise SystemExit(f"indirect call through 0x{slot:x} at 0x{rva:x} has no --icall statement")
                 E(self.icalls[slot])
                 return
-            raise SystemExit(f"indirect call at 0x{rva:x}")
+            raise SystemExit(f"indirect call at 0x{rva:x} has no --site statement")
         if m == "ret":
             E("goto Lret;")
             return
         raise SystemExit(f"unsupported instruction at 0x{rva:x}: {m} {i.op_str}")
+
+    def callee(self, t, rva, tail=False):
+        """Direct call (or tail jump) to t: its --call statement, or with --follow the lifted function on the
+        shared register file (the call pushes its return address, the callee's ret pops it)."""
+        if t in self.calls:
+            return self.calls[t] + (" goto Lret;" if tail else "")
+        if not self.prog.follow:
+            raise SystemExit(f"call to 0x{t:x} at 0x{rva:x} has no --call statement")
+        self.prog.need(t)
+        return f"f{t:x}(c); goto Lret;" if tail else f"g[4] -= 8; f{t:x}(c); g[4] += 8;"
 
     def cond(self, c, rva):
         table = {"e": "zf", "z": "zf", "ne": "!zf", "nz": "!zf", "be": "cf || zf", "a": "!cf && !zf", "b": "cf",
@@ -390,16 +467,20 @@ class Lifter:
 def main():
     args = sys.argv[1:]
     rva, name, sig = int(args[0], 16), args[1], args[2]
-    calls, icalls, globals_ = {}, {}, {}
+    prog = Program()
     k = 3
     while k < len(args):
-        flag, spec = args[k], args[k + 1]
-        a, stmt = spec.split("=", 1)
-        {"--call": calls, "--icall": icalls, "--global": globals_}[flag][int(a, 16)] = stmt
+        flag = args[k]
+        if flag == "--follow":
+            prog.follow = True
+            k += 1
+            continue
+        a, stmt = args[k + 1].split("=", 1)
+        {"--call": prog.calls, "--icall": prog.icalls, "--global": prog.globals, "--site": prog.sites}[flag][int(a, 16)] = stmt
         k += 2
     params, ret = sig.split("->")
-    lf = Lifter(rva, calls, icalls, globals_)
-    body = lf.lift()
+    prog.need(rva)
+    bodies = prog.lift_all()
     cty = {"ptr": "const void*", "f32": "float", "u64": "uint64_t", "u32": "uint32_t"}
     plist, init = [], []
     for p in params.split(","):
@@ -419,27 +500,74 @@ def main():
     rexpr = {"al": "static_cast<uint8_t>(g[0])", "eax": "static_cast<uint32_t>(g[0])", "rax": "g[0]",
              "xmm0": "lane0(x[0])", "void": ""}[ret]
     print(f"// Generated by engine/tools/lift.py from GTA5_Enhanced 0x{rva:x}; regenerate, do not edit.")
-    print(f"// {' '.join(sys.argv[1:4])}")
+    print(f"// {' '.join(sys.argv[1:4])}" + (f" --follow: {len(bodies)} functions" if prog.follow else ""))
     print(f"namespace f{rva:x} {{")
-    for crva, (cname, size) in sorted(lf.consts.items()):
-        data = lf.im.bytes(crva, size)
+    print("struct Cpu {\n    __m128 x[16];\n    uint64_t g[16];\n};")
+    for crva, (cname, size) in sorted(prog.consts.items()):
+        data = prog.im.bytes(crva, size)
         print(f"alignas(16) static const uint8_t {cname}[{size}] = {{{', '.join(f'0x{b:02x}' for b in data)}}};")
+    for f in bodies:
+        print(f"static void f{f:x}(Cpu& c);")
+    for f, body in bodies.items():
+        print(f"static void f{f:x}(Cpu& c) {{")
+        print("    __m128* x = c.x;")
+        print("    uint64_t* g = c.g;")
+        print("    bool zf = false, sf = false, cf = false, of = false, pf = false;")
+        for line in body:
+            print(line)
+        print("Lret:")
+        print("    (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;")
+        print("}")
     print(f"{rty} {name}({', '.join(plist)}) {{")
-    print("    __m128 x[16] = {};")
-    print("    uint64_t g[16] = {};")
-    print("    bool zf = false, sf = false, cf = false, of = false, pf = false;")
+    print("    Cpu c{};")
+    print("    __m128* x = c.x;")
+    print("    uint64_t* g = c.g;")
     print("    alignas(16) uint8_t stack[0x2000];")
+    print("    liftHostRange(stack, sizeof stack);")
+    for crva, (cname, size) in sorted(prog.consts.items()):
+        print(f"    liftHostRange({cname}, sizeof {cname});")
     print("    g[4] = reinterpret_cast<uint64_t>(stack) + 0x1000 + 8;  // entry rsp: return address slot")
     for s in init:
         print("    " + s)
-    for line in body:
-        print(line)
-    print("Lret:")
-    print("    (void)zf, (void)sf, (void)cf, (void)of, (void)pf;")
+    print(f"    f{rva:x}(c);")
+    print("    (void)x;")
     if ret != "void":
         print(f"    return {rexpr};")
     print("}")
     print(f"}}  // namespace f{rva:x}")
+
+
+class Program:
+    """The functions of one translation: the root and, with --follow, every direct callee without a --call."""
+
+    def __init__(self):
+        self.im = img()
+        self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        self.md.detail = True
+        self.follow = False
+        self.calls, self.icalls, self.globals, self.sites = {}, {}, {}, {}
+        self.consts = {}  # rva -> (name, size)
+        self.todo, self.order = [], []
+
+    def const(self, rva, size):
+        if rva not in self.consts:
+            self.consts[rva] = (f"k{rva:x}", max(size, 16))
+        return self.consts[rva][0]
+
+    def need(self, rva):
+        if rva not in self.order:
+            self.order.append(rva)
+            self.todo.append(rva)
+
+    def lift_all(self):
+        bodies = {}
+        while self.todo:
+            f = self.todo.pop(0)
+            try:
+                bodies[f] = Lifter(self, f).lift()
+            except SystemExit as e:
+                raise SystemExit(f"in 0x{f:x}: {e}")
+        return {f: bodies[f] for f in self.order}
 
 
 if __name__ == "__main__":

@@ -9,26 +9,11 @@
 
 #include "tse/anim.h"
 
+#include "runtime.h"
+
 namespace tse {
 
 namespace {
-
-template <class T>
-T rd(uint64_t a) {
-    T v;
-    std::memcpy(&v, reinterpret_cast<const void*>(a), sizeof v);
-    return v;
-}
-
-template <class T>
-void wr(uint64_t a, T v) {
-    std::memcpy(reinterpret_cast<void*>(a), &v, sizeof v);
-}
-
-__m128 ld128(uint64_t a) { return _mm_loadu_ps(reinterpret_cast<const float*>(a)); }
-void st128(uint64_t a, __m128 v) { _mm_storeu_ps(reinterpret_cast<float*>(a), v); }
-float lane0(__m128 v) { return _mm_cvtss_f32(v); }
-bool parity8(uint8_t v) { return !__builtin_parity(v); }
 
 #include "1d36810.inc"
 
