@@ -137,10 +137,11 @@ struct ScaledLedgeFrameWorld : ScaledLedgeWorld {
   virtual void Advance(float dt) = 0;     // 0x29ba030(p, 0xb238de0, 0, dt)
   virtual float TimeInPhase() = 0;        // State_TimeInPhase(p, 0)
   virtual void LedgeTick(const Vec3& point) = 0;  // when [cache+0x240]: 0x10a4a60([cache+0x240], &point)
-  // Grab sweeps. Ready: 0x2beead0(&p+0x118). Hit: Coll_GetResult(&handle) != null; HitPosition(result, 0).
+  // Grab sweeps. Ready: 0x2beead0(&p+0x118). Coll_GetResult 0x2beea10(handle): the result, 0 without a hit; it
+  // consumes the handle (*handle = 0xffff). Hit position: CollResult_HitPosition 0x2bf1a40(result, 0).
   virtual bool SweepReady() = 0;
-  virtual bool SweepHit(uint32_t handle) = 0;
-  virtual Vec3 SweepHitPosition(uint32_t handle) = 0;
+  virtual uint64_t SweepResult(uint32_t* handle) = 0;
+  virtual Vec3 SweepHitPosition(uint64_t result) = 0;
   // Query 0x2bcdee0(13) on the actor (0x2be4170, 0x2bd6cd0, 0x2bd6bc0, flag +0x14 bit 0 cleared), then
   // Coll_IssueSweep([0x9f57530], &radius, &query, &from, &to, 0.05, 2, "UpdateGrabOffset"); returns the handle.
   virtual uint32_t Sweep(float radius, const Vec3& from, const Vec3& to) = 0;
@@ -169,10 +170,23 @@ struct ScaledLedgeFrameWorld : ScaledLedgeWorld {
   virtual void ExitEvents() = 0;
 };
 
+// The processor class's constant virtuals the OnEnter and the clip setup call: vf+0xb8 (the OnEnter starts the clip,
+// warp and rate) and vf+0xc8 (rate factor limits and weight; both classes return true). vf+0xc0 does nothing in both.
+struct ScaledLedgeClass {
+  bool startClip;
+  float rateLo, rateHi, rateWeight;
+};
+// HeroStateScaledAnimToLedge and its Jump variant (vtables 0x5446570, 0x54466b0): 0x121c270, 0x121c2a0.
+inline constexpr ScaledLedgeClass kScaledAnimToLedgeClass{true, __builtin_bit_cast(float, 0x3f19999au), 1.0f, 0.5f};
+// HeroStateSprintMount (vtable 0x5459d58), which shares the processor OnEnter: 0x131a080, 0x131a060.
+inline constexpr ScaledLedgeClass kSprintMountClass{false, __builtin_bit_cast(float, 0x3f19999au), 2.0f,
+                                                    __builtin_bit_cast(float, 0x3f333333u)};
+
 Mat4 ScaledLedgeTargetBasis(ScaledLedgeProc& p, ScaledLedgeWorld& w);  // 0x121cd20
 Mat4 ScaledLedgeTargetWorld(ScaledLedgeProc& p, ScaledLedgeWorld& w);  // 0x121cc80
-void ScaledLedgeClipSetup(ScaledLedgeProc& p, ScaledLedgeWorld& w);    // 0x121c520
-void ScaledLedgeOnEnter(ScaledLedgeProc& p, const ScaledLedgeData& d, ScaledLedgeWorld& w);  // 0x121bc90
+void ScaledLedgeClipSetup(ScaledLedgeProc& p, const ScaledLedgeClass& c, ScaledLedgeWorld& w);  // 0x121c520
+void ScaledLedgeOnEnter(ScaledLedgeProc& p, const ScaledLedgeClass& c, const ScaledLedgeData& d,
+                        ScaledLedgeWorld& w);  // 0x121bc90
 
 // Batch 0x121c300 for one processor (dt the batch's, scaled by +0x18): Advance, grab, the phase by time in
 // phase (late after tEnd, early before tGrab unless noEarly, mid while 0 < tMid, else hold), tail, LedgeTick.
@@ -253,8 +267,9 @@ struct ScaledLedgeDriverWorld {
   virtual void BaseUpdateB(float dt) = 0;   // 0x12193c0: 0x29ba030(d, 0xb2386e0, 3, dt), 0x119fae0(d)
   virtual float ExitEventTime() = 0;        // 0x3256ed0(actor, 0x3bff28c9, 0)
   virtual bool LandSweepReady() = 0;        // 0x2beead0(&driver+0x150)
-  // Coll_GetResult(&landSweep[i]); with a result *pos = CollResult_HitPosition(result, 0).
-  virtual bool LandHit(int i, Vec3* pos) = 0;
+  // Coll_GetResult 0x2beea10(handle): the result, 0 without a hit; consumes the handle (*handle = 0xffff).
+  virtual uint64_t LandResult(uint32_t* handle) = 0;
+  virtual Vec3 LandHitPosition(uint64_t result) = 0;  // CollResult_HitPosition 0x2bf1a40(result, 0)
   // 0x28ce180(graph, &h, anim, 0), 0x28b6720(0xba9da60, h); with the instance 0x28d79e0(inst, &out, t, inst+0x400,
   // 0) and *root = out +0x14; then 0x28cc150(graph, h). False without the instance.
   virtual bool ClipRoot(uint32_t anim, float t, Vec3* root) = 0;

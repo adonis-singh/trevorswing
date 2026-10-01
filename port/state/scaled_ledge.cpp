@@ -77,7 +77,7 @@ Mat4 ScaledLedgeTargetWorld(ScaledLedgeProc& p, ScaledLedgeWorld& w) {
   return t;
 }
 
-void ScaledLedgeClipSetup(ScaledLedgeProc& p, ScaledLedgeWorld& w) {
+void ScaledLedgeClipSetup(ScaledLedgeProc& p, const ScaledLedgeClass& c, ScaledLedgeWorld& w) {
   if (!w.Clip(p.anim)) return;
   const float big = F(0x7149f2ca);
   p.fxStart = -1.0f;
@@ -120,8 +120,7 @@ void ScaledLedgeClipSetup(ScaledLedgeProc& p, ScaledLedgeWorld& w) {
   w.ClipDone();
   p.rate = 1.0f;  // global 0x99e7f98
   if (!p.scaleRate) return;
-  // vf+0xc8 0x121c2a0: rate factor limits 0.6 and 1, weight 0.5.
-  const sf lo = F(0x3f19999a), hi = 1.0f, k = 0.5f;
+  const sf lo = c.rateLo, hi = c.rateHi, k = c.rateWeight;
   const Mat4 t = ScaledLedgeTargetWorld(p, w);
   const Mat4 a = w.ActorMatrix();
   const float d = Dist(Xyz(t.r[3]), Xyz(a.r[3]));
@@ -130,7 +129,8 @@ void ScaledLedgeClipSetup(ScaledLedgeProc& p, ScaledLedgeWorld& w) {
   p.rate = float(fmin_sse(fmax_sse(x, lo), hi) * p.rateScale);
 }
 
-void ScaledLedgeOnEnter(ScaledLedgeProc& p, const ScaledLedgeData& d, ScaledLedgeWorld& w) {
+void ScaledLedgeOnEnter(ScaledLedgeProc& p, const ScaledLedgeClass& c, const ScaledLedgeData& d,
+                        ScaledLedgeWorld& w) {
   w.LedgePathOnEnter(d);
   p.ledgeTarget = d.ledgeBasis != 0;
   p.localTarget = d.ledgeBasis == 0;
@@ -149,7 +149,7 @@ void ScaledLedgeOnEnter(ScaledLedgeProc& p, const ScaledLedgeData& d, ScaledLedg
   w.PathFlags(&flag9, &adjust);
   p.pathFlag9 = flag9;
   p.pathAdjust = adjust;
-  ScaledLedgeClipSetup(p, w);
+  ScaledLedgeClipSetup(p, c, w);
   if (p.activate) w.Activate();
   w.GraphReset();
   const Mat4 t = Mul(p.boneInv, ScaledLedgeTargetBasis(p, w));
@@ -163,9 +163,10 @@ void ScaledLedgeOnEnter(ScaledLedgeProc& p, const ScaledLedgeData& d, ScaledLedg
   const sf lz = (dy * inv.r[1].z + dx * inv.r[0].z) + dz * inv.r[2].z;
   const sf yaw = Atan2(float(lx), float(lz));
   w.GraphVar(0xb9381d66, Sat(float((yaw - F(0xc0490fdb)) * F(0x3e22f983))));
-  // vf+0xc0 0x121c280 does nothing; vf+0xb8 0x121c270 returns true.
-  w.StartClip(p.anim, p.rate);
-  if (p.pathAdjust) p.warp.KeepSign = 0;
+  if (c.startClip) {
+    w.StartClip(p.anim, p.rate);
+    if (p.pathAdjust) p.warp.KeepSign = 0;
+  }
   w.Enter();
   p.f2a1 = 0;
   w.Callbacks();
@@ -175,10 +176,10 @@ void ScaledLedgeGrab(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w) {
   if (p.grabDone) return;
   const Mat4 b = ScaledLedgeTargetBasis(p, w);
   if (w.SweepReady()) {
-    const bool down = w.SweepHit(p.sweep[0]);
-    const bool ahead = w.SweepHit(p.sweep[1]);
+    const uint64_t down = w.SweepResult(&p.sweep[0]);
+    const uint64_t ahead = w.SweepResult(&p.sweep[1]);
     if (!down && ahead) {
-      const Vec3 h = w.SweepHitPosition(p.sweep[1]);
+      const Vec3 h = w.SweepHitPosition(ahead);
       const sf gx = sf(h.x) - b.r[3].x, gy = sf(h.y) - b.r[3].y, gz = sf(h.z) - b.r[3].z;
       const sf fx = b.r[2].x, fy = b.r[2].y, fz = b.r[2].z;
       const sf q = (fx * fx + fy * fy) + fz * fz;
@@ -413,14 +414,15 @@ void ScaledLedgeLandRead(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
   d.vault = Xyz(b.r[3]);
   d.landDist = 10.0f;
   const Vec3& P = d.ledge->point;
-  Vec3 h;
-  if (w.LandHit(0, &h)) {
+  if (const uint64_t r = w.LandResult(&d.landSweep[0])) {
+    const Vec3 h = w.LandHitPosition(r);
     const Vec3& N = d.ledge->normal;
     const sf dz = sf(h.z) - P.z, dx = sf(h.x) - P.x, nx = -sf(N.x);
     const sf s = nx * dz + dx * N.z;
     d.vault = {float((dx - s * N.z) + P.x), float((sf(h.y) - P.y) + P.y), float((dz - s * nx) + P.z)};
   }
-  if (w.LandHit(1, &h)) {
+  if (const uint64_t r = w.LandResult(&d.landSweep[1])) {
+    const Vec3 h = w.LandHitPosition(r);
     const sf ex = sf(h.x) - P.x, ez = sf(h.z) - P.z;
     const sf m = fmax_sse(fabs_bits(ez), fabs_bits(ex));
     const sf k = sf(1.0f) / m;

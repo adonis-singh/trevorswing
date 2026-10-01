@@ -186,10 +186,11 @@ MSABI bool s_ready(const uint32_t* h) {
   call(1, kReady);
   return c.ready;
 }
-MSABI void* s_result(const uint32_t* h) {
+MSABI void* s_result(uint32_t* h) {
   need(h == &c.dE->landSweep[0] || h == &c.dE->landSweep[1]);
   const int i = int(h - c.dE->landSweep);
   call(1, kHit), val(1, i), val(1, *h);
+  *h = 0xffff;
   return c.hit[i] ? c.res[i] : nullptr;
 }
 MSABI const Vec3* s_hitpos(uint8_t* res, int k) {
@@ -441,12 +442,18 @@ struct Port final : ScaledLedgeDriverWorld {
     call(0, kReady);
     return c.ready;
   }
-  bool LandHit(int i, Vec3* pos) override {
-    call(0, kHit), val(0, i), val(0, c.dP->landSweep[i]);
-    if (!c.hit[i]) return false;
+  uint64_t LandResult(uint32_t* h) override {
+    need(h == &c.dP->landSweep[0] || h == &c.dP->landSweep[1]);
+    const int i = int(h - c.dP->landSweep);
+    call(0, kHit), val(0, i), val(0, *h);
+    *h = 0xffff;
+    return c.hit[i] ? uint64_t(c.res[i]) : 0;
+  }
+  Vec3 LandHitPosition(uint64_t r) override {
+    need(r == uint64_t(c.res[0]) || r == uint64_t(c.res[1]));
+    const int i = r == uint64_t(c.res[0]) ? 0 : 1;
     call(0, kHitPos), val(0, i);
-    *pos = c.hitPos[i];
-    return true;
+    return c.hitPos[i];
   }
   bool ClipRoot(uint32_t anim, float t, Vec3* root) override {
     call(0, kClip), val(0, anim);

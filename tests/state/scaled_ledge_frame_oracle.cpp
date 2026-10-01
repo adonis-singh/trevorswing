@@ -133,9 +133,10 @@ MSABI bool s_ready(const uint32_t* h) {
   call(1, kReady);
   return c.ready;
 }
-MSABI void* s_result(const uint32_t* h) {
+MSABI void* s_result(uint32_t* h) {
   const int i = hit_index(*h);
   call(1, kHit), val(1, *h);
+  *h = 0xffff;
   return c.hit[i] ? c.res[i] : nullptr;
 }
 MSABI const Vec3* s_hitpos(void* res, int k) {
@@ -275,12 +276,14 @@ struct Port final : ScaledLedgeFrameWorld {
     call(0, kReady);
     return c.ready;
   }
-  bool SweepHit(uint32_t h) override {
-    call(0, kHit), val(0, h);
-    return c.hit[hit_index(h)];
+  uint64_t SweepResult(uint32_t* h) override {
+    const int i = hit_index(*h);
+    call(0, kHit), val(0, *h);
+    *h = 0xffff;
+    return c.hit[i] ? uint64_t(c.res[i]) : 0;
   }
-  Vec3 SweepHitPosition(uint32_t h) override {
-    need(hit_index(h) == 1);
+  Vec3 SweepHitPosition(uint64_t r) override {
+    need(r == uint64_t(c.res[1]));
     call(0, kHitPos);
     return c.hitPos;
   }

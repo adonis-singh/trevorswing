@@ -6,7 +6,8 @@
 // functions the port calls directly (0x121c520, 0x121cc80, 0x121cd20, 0x121f240, 0x121f490) contribute their
 // callees in place. Engine calls that write the object (LedgePath base OnEnter/OnExit, 0x32d1340, 0x32d21a0, fx handles)
 // apply their recorded results. The object after the call (processor +0x108..+0x2d8, driver +0x148..+0x190, the
-// Jump driver to +0x198) and the CheckTransitions results must match.
+// Jump driver to +0x198) and the CheckTransitions results must match. Sessions recorded before the spec dumped the
+// sweep radius ('rad') and the full 0x18-byte binding descriptor do not check those two values.
 // Usage: state_scaled_ledge <recordings> <test set>
 #include <cstdio>
 #include <cstring>
@@ -32,6 +33,13 @@ const std::set<std::string> kInline = {"sal_pclip", "sal_ptarget", "sal_pbasis",
 const std::set<std::string> kPassive = {"lookup", "comp", "compb", "cfgbegin", "now", "dur", "fxobj", "id"};
 
 std::string Suffix(const std::string& name) { return name.substr(name.find('_', 4) + 1); }
+
+// The sweep radius (by value at rsp+0x30) is dumped as 'rad'; sessions recorded before that have no radius.
+std::optional<std::span<const uint8_t>> Radius(const st::Node& k) {
+  for (auto& def : k.hook->dumps)
+    if (def.phase == 0 && def.label == "rad") return k.dump(0, "rad");
+  return std::nullopt;
+}
 
 struct Stream {
   const st::Node& on;
@@ -126,7 +134,6 @@ struct ProcCalls final : ScaledLedgeFrameWorld {
   LedgeRef ledge{};
   std::span<const uint8_t> inst;
   std::span<const uint8_t> enterPost;  // OnEnter's processor after the call (the reswing event fields)
-  std::map<uint32_t, uint64_t> results;
   int n = 0;
 
   explicit ProcCalls(Stream& st) : s(st) {}
@@ -249,23 +256,23 @@ struct ProcCalls final : ScaledLedgeFrameWorld {
   }
   void LedgeTick(const Vec3&) override { s.fail("LedgeTick is batch-only"); }
   bool SweepReady() override { return Stream::al(kid("ready")); }
-  bool SweepHit(uint32_t h) override {
+  uint64_t SweepResult(uint32_t* h) override {
     const st::Node* k = kid("result");
-    if (!k) return false;
-    s.chk.eq_u32(h, st::load<uint32_t>(k->pre_dump("h")), "sweep handle", s.on.frame);
-    results[h] = k->post_regs().rax;
-    return k->post_regs().rax != 0;
+    if (!k) return 0;
+    s.chk.eq_u32(*h, st::load<uint32_t>(k->pre_dump("h")), "sweep handle", s.on.frame);
+    *h = 0xffff;
+    return k->post_regs().rax;
   }
-  Vec3 SweepHitPosition(uint32_t h) override {
+  Vec3 SweepHitPosition(uint64_t r) override {
     const st::Node* k = kid("hitpos");
     if (!k) return {};
-    s.equ(k->pre_regs().rcx, results[h], "hit position result");
+    s.equ(k->pre_regs().rcx, r, "hit position result");
     return st::load<Vec3>(k->post_dump("pos"));
   }
   uint32_t Sweep(float radius, const Vec3& from, const Vec3& to) override {
     const st::Node* k = kid("sweep");
     if (!k) return 0;
-    s.eq(radius, k->pre_dump("radius"), "sweep radius");
+    if (auto r = Radius(*k)) s.eq(radius, *r, "sweep radius");
     s.eq(from, k->pre_dump("from"), "sweep from");
     s.eq(to, k->pre_dump("to"), "sweep to");
     return st::load<uint32_t>(k->post_dump("h"));
@@ -472,16 +479,18 @@ struct DrvCalls final : ScaledLedgeDriverWorld {
     return 0.0f;
   }
   bool LandSweepReady() override { return Stream::al(kid("ready")); }
-  bool LandHit(int i, Vec3* pos) override {
+  uint64_t LandResult(uint32_t* h) override {
     const st::Node* k = kid("result");
-    if (!k) return false;
-    s.chk.eq_u32(d->landSweep[i], st::load<uint32_t>(k->pre_dump("h")), "land sweep handle", s.on.frame);
-    if (!k->post_regs().rax) return false;
-    const st::Node* h = kid("hitpos");
-    if (!h) return false;
-    s.equ(h->pre_regs().rcx, k->post_regs().rax, "land hit result");
-    *pos = st::load<Vec3>(h->post_dump("pos"));
-    return true;
+    if (!k) return 0;
+    s.chk.eq_u32(*h, st::load<uint32_t>(k->pre_dump("h")), "land sweep handle", s.on.frame);
+    *h = 0xffff;
+    return k->post_regs().rax;
+  }
+  Vec3 LandHitPosition(uint64_t r) override {
+    const st::Node* k = kid("hitpos");
+    if (!k) return {};
+    s.equ(k->pre_regs().rcx, r, "land hit result");
+    return st::load<Vec3>(k->post_dump("pos"));
   }
   bool ClipRoot(uint32_t anim, float t, Vec3* root) override {
     const st::Node* c = kid("clip");
@@ -504,7 +513,7 @@ struct DrvCalls final : ScaledLedgeDriverWorld {
   uint32_t LandSweep(float radius, const Vec3& from, const Vec3& to) override {
     const st::Node* k = kid("sweep");
     if (!k) return 0;
-    s.eq(radius, k->pre_dump("radius"), "land sweep radius");
+    if (auto r = Radius(*k)) s.eq(radius, *r, "land sweep radius");
     s.eq(from, k->pre_dump("from"), "land sweep from");
     s.eq(to, k->pre_dump("to"), "land sweep to");
     return st::load<uint32_t>(k->post_dump("h"));
@@ -541,12 +550,15 @@ struct DrvCalls final : ScaledLedgeDriverWorld {
     if (!k) return;
     s.chk.eq_u32(st::load<uint32_t>(k->pre_dump("h")), h, "sound handle", s.on.frame);
     s.chk.eq_u32(uint32_t(k->pre_regs().rdx), h & 0xffffff, "sound id", s.on.frame);
-    if (k->post_regs().rax) kid("soundstop");
+    // OnExit tail-jumps to 0x2cf4590 with the found sound; the hook DLL takes OnExit's caller as its caller,
+    // so the caller filter never records it.
   }
   bool SprintHeld() override {
     const st::Node* b = s.maybe("sal_drv_binding");
     if (!b) return false;
-    s.chk.eq_u32(st::load<uint32_t>(b->pre_dump("desc"), 0x14), 0x83646ce7, "sprint action", s.on.frame);
+    // The descriptor is 0x18 bytes; sessions recorded with a 0x10-byte dump do not have the action at +0x14.
+    if (const auto desc = b->pre_dump("desc"); desc.size() >= 0x18)
+      s.chk.eq_u32(st::load<uint32_t>(desc, 0x14), 0x83646ce7, "sprint action", s.on.frame);
     if (!b->post_regs().rax) return false;
     return Stream::al(kid("held"));
   }
@@ -700,10 +712,17 @@ void replay_proc(Fn f, const st::Node& on, ts::Checker& chk, uint64_t base, int&
   w.p = &p;
   const float dt = on.pre_regs().xmm_f(1);
   switch (f) {
-    case kPEnter:
+    case kPEnter: {
+      const uint64_t vt = st::load<uint64_t>(on.pre_dump("proc")) - base;
+      if (vt != 0x5446570 && vt != 0x54466b0 && vt != 0x5459d58) {
+        chk.eq_u32(uint32_t(vt), 0x5446570, "processor vtable", on.frame);
+        return;
+      }
       w.enterPost = on.post_dump("proc");
-      ScaledLedgeOnEnter(p, st::load<ScaledLedgeData>(on.pre_dump("data")), w);
+      ScaledLedgeOnEnter(p, vt == 0x5459d58 ? kSprintMountClass : kScaledAnimToLedgeClass,
+                         st::load<ScaledLedgeData>(on.pre_dump("data")), w);
       break;
+    }
     case kPGrab: ScaledLedgeGrab(p, w); break;
     case kPEarly: ScaledLedgeEarly(p, dt, w); break;
     case kPHold: ScaledLedgeHold(p, dt, w); break;

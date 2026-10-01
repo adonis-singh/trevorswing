@@ -1,6 +1,7 @@
 // Oracle test of the HeroStateScaledAnimToLedge processor entry (port/state/scaled_ledge.cpp): the originals
 // 0x121cd20 (target basis), 0x121cc80 (world target), 0x121c520 (clip setup) and 0x121bc90 (OnEnter) from
-// Spider-Man2.exe with the real vtable 0x5446570 and the math running for real, and the LedgePath base OnEnter,
+// Spider-Man2.exe with the real vtable (0x5446570, or HeroStateSprintMount's 0x5459d58 in a quarter of the cases)
+// and the math running for real, and the LedgePath base OnEnter,
 // entity/component lookups, clip and config reads, bone sampling, root motion, graph and event calls patched to
 // logging stubs. The port runs on a copy of the same processor with a ScaledLedgeWorld that logs the same way.
 // Compares the returned matrices, the whole 0x2d8-byte processor and the call logs, on random states.
@@ -321,7 +322,9 @@ int main(int argc, char** argv) {
   c.evVt[0x50 / 8] = (const void*)&s_nop;
   c.evVt[0x48 / 8] = (const void*)&s_abort;
   c.evVt[0x38 / 8] = (const void*)&s_abort;
-  const uint8_t* vtable = &o.exe.ref<uint8_t>(0x5446570);
+  const uint8_t* const vtables[2] = {&o.exe.ref<uint8_t>(0x5446570), &o.exe.ref<uint8_t>(0x5459d58)};
+  const ScaledLedgeClass* const classes[2] = {&kScaledAnimToLedgeClass, &kSprintMountClass};
+  int n_sprint = 0;
   void* graph = c.graph;
   std::memcpy(c.cache + 0x50, &graph, 8);
   void* g8 = c.graph + 8;
@@ -378,7 +381,9 @@ int main(int argc, char** argv) {
     // The processor.
     for (size_t b = 0x100; b < sizeof s0; ++b) reinterpret_cast<uint8_t*>(&s0)[b] = uint8_t(r.next());
     std::memset(s0.base, 0, sizeof s0.base);
-    std::memcpy(s0.base, &vtable, 8);
+    const int cls = r.chance(25) ? 1 : 0;
+    n_sprint += cls;
+    std::memcpy(s0.base, &vtables[cls], 8);
     void* actorp = c.actor;
     std::memcpy(s0.base + 0x10, &actorp, 8);
     void* cachep = c.cache;
@@ -451,9 +456,9 @@ int main(int argc, char** argv) {
       Mat4 me{}, mp{};
       if (step == 0) o_basis(&pe, &me), mp = ScaledLedgeTargetBasis(pp, port);
       if (step == 1) o_world(&pe, &me), mp = ScaledLedgeTargetWorld(pp, port);
-      if (step == 2) o_clip(&pe), ScaledLedgeClipSetup(pp, port);
+      if (step == 2) o_clip(&pe), ScaledLedgeClipSetup(pp, *classes[cls], port);
       if (step == 3) {
-        o_enter(&pe, &d), ScaledLedgeOnEnter(pp, d, port);
+        o_enter(&pe, &d), ScaledLedgeOnEnter(pp, *classes[cls], d, port);
         n_start++;
       }
       static const char* names[] = {"0x121cd20", "0x121cc80", "0x121c520", "0x121bc90"};
@@ -475,7 +480,8 @@ int main(int argc, char** argv) {
     }
   }
   std::fprintf(stderr, "%d cases: %d away-direction targets (%d within 0.05), %d path adjusts, %d local targets, "
-               "%d with a clip, %d bone samples, %d rate scales, %d OnEnters; boundaries: %d at 0.05, %d at 1e-4\n",
-               n, n_away, n_short, n_adjust, n_local, n_clip, n_sample, n_scale, n_start, n_b05, n_b1e4);
+               "%d with a clip, %d bone samples, %d rate scales, %d OnEnters, %d as HeroStateSprintMount; boundaries: "
+               "%d at 0.05, %d at 1e-4\n",
+               n, n_away, n_short, n_adjust, n_local, n_clip, n_sample, n_scale, n_start, n_sprint, n_b05, n_b1e4);
   return k.report();
 }

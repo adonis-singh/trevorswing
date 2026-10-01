@@ -404,7 +404,7 @@ hook sal_proc_hitpos 2bf1a40
 hook sal_proc_sweep 2c00900
   callers 121bc90-121ed00
   pre  regs
-  pre  radius rdx 4
+  pre  rad    rsp+0x30 4
   pre  from   r9 0xc
   pre  to     [rsp+0x28] 0xc
   post regs
@@ -553,7 +553,7 @@ hook sal_drv_clipdone 28cc150
 hook sal_drv_sweep 2c00900
   callers 121ed00-1220e00
   pre  regs
-  pre  radius rdx 4
+  pre  rad    rsp+0x30 4
   pre  from   r9 0xc
   pre  to     [rsp+0x28] 0xc
   post regs
@@ -584,7 +584,7 @@ hook sal_drv_soundstop 2cf4590
 hook sal_drv_binding 29e1050
   callers 121ed00-1220e00
   pre  regs
-  pre  desc   rdx 0x10
+  pre  desc   rdx 0x18
   post regs
 hook sal_drv_held 29df9b0
   callers 121ed00-1220e00
