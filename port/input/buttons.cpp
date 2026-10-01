@@ -73,7 +73,7 @@ void ButtonCacheUpdate(ButtonCache& c, double now, double inputDt, ButtonCacheEn
     const uint32_t hash = c.get<uint32_t>(s + kHash);
     if (c.get<uint32_t>(s + kBound) != hash) __builtin_trap();  // rebinding: engine input context
     if (hash == 0) continue;
-    const uint16_t w = c.get<uint64_t>(s + kCtx) ? env.State(i) : 0;
+    const uint16_t w = c.get<uint64_t>(s + kCtx) ? env.State(i).value_or(0) : 0;
     const bool edge = (w & 0xff) != 0, held = (w >> 8) != 0;
     uint32_t f = c.get<uint32_t>(s + kFlags);
     f = held ? (f | 4) : (f & ~4u);

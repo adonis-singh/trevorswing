@@ -6,6 +6,7 @@
 // recording at its first update and after a rebind (+0x2801 or a slot's hash differs from its bound hash).
 #include <algorithm>
 #include <map>
+#include <optional>
 
 #include "kids.h"
 #include "msm2/buttons.h"
@@ -18,7 +19,11 @@ namespace {
 struct Env final : ButtonCacheEnv {
   ab::Kids k;
   Env(const st::Node& c, const std::set<std::string>& names, ts::Checker& chk) : k(c, names, chk) {}
-  uint16_t State(uint32_t) override {
+  std::span<const uint8_t> pre, post;
+  std::optional<uint16_t> State(uint32_t i) override {
+    const uint32_t s = 0x9d8 + i * 0x78;
+    if (st::load<uint32_t>(pre, s + 0x38) != st::load<uint32_t>(post, s + 0x38)) throw 0;  // engine re-lookup
+    if (!st::load<uint64_t>(pre, s + 0x30)) return std::nullopt;
     auto* n = k.take("bc_state");
     if (!n) throw 0;
     return st::load<uint16_t>(n->post_dump("out"));
@@ -103,6 +108,8 @@ int main(int argc, char** argv) {
         ButtonCache& bc = it->second;
         std::memcpy(bc.b, pre.data(), sizeof bc.b);
         Env env(*c, kKids, chk);
+        env.pre = pre;
+        env.post = post;
         try {
           ButtonCacheUpdate(bc, st::load<double>(clk, 0x18), st::load<double>(clk, 0x20), env);
         } catch (int) {

@@ -36,7 +36,9 @@ Cache: +0x27dc last pressed slot, +0x27e0 its time, +0x27ec u32[4] blocked hashe
 Time is f64 0xc10e6f8 (clock +0x18), dt the input dt f64 0xc10e700 (clock +0x20, as float). For each slot with
 a hash: the input state 0x29df650(context, &out, binding, 0) sums the binding's sources: byte 0 = a source rose
 above its threshold this frame, byte 1 = a source is above it (threshold 0 by default, so a trigger counts
-above raw 30, docs/re/input.md). Then:
+above raw 30, docs/re/input.md). The binding is 0x29e1050(context, &slot+0x28): the cached pointer +0x30 while
++0x38 equals the context's generation +0x248, else looked up by hash and cached. A slot without a binding (on
+peter_tower: 0x00d85632 and 0x9207eef4, empty button masks) reads state 0. Then:
 
 - bit 2 = held.
 - Not down: an edge while now > +0x40 starts a press: hold 0, press time -1, down, down time now, release

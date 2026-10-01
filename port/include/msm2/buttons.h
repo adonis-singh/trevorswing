@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <optional>
 
 namespace msm2::input {
 
@@ -33,10 +34,11 @@ struct ButtonCache {
 class ButtonCacheEnv {
  public:
   virtual ~ButtonCacheEnv() = default;
-  // 0x29df650(slot context, &out, binding 0x29e1050(context, hash), 0) for a slot with a context: byte 0 an
-  // input of the binding rose above its threshold this frame, byte 1 one is above it. 0 when the binding
-  // lookup fails.
-  virtual uint16_t State(uint32_t slot) = 0;
+  // 0x29df650(slot context, &out, binding, 0) for a slot with a context: byte 0 an input of the binding rose
+  // above its threshold this frame, byte 1 one is above it. nullopt when the action has no binding
+  // (0x29e1050(context, &slot+0x28) null: cached +0x30 when +0x38 matches the context's generation +0x248,
+  // else looked up by hash and cached).
+  virtual std::optional<uint16_t> State(uint32_t slot) = 0;
   // 0x14777b0(a, b): button ids a and b share a physical input (the player's control bindings).
   virtual bool ShareInput(uint32_t a, uint32_t b) = 0;
 };
