@@ -8,6 +8,9 @@
 hook pc_tm6d0 112e110
   pre  regs
   pre  tm     rcx+0x700 0xe0
+  pre  idmove img+0xb237e0c 4
+  pre  ididle img+0xb2378bc 4
+  pre  identer img+0xb24d1fc 4
   post regs
 hook pc_gather 11486e0
   callers 112e110-112e53f 112e020-112e10a
@@ -195,17 +198,17 @@ hook pc_travcfg 107e070
   callers 120a530-120afc4 120d250-120d91a
   post cfg    rax+0x150 0x28
 hook pc_resolve 34d2d20
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f
   pre  regs
   pre  h      rcx 8
   post regs
 hook pc_comp 29bd860
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f
   pre  regs
   post regs
   post comp   rax 0x80
 hook pc_comp2 29bea20
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f
   pre  regs
   post regs
   post comp   rax 0x80
@@ -274,6 +277,16 @@ hook pc_4780 ba4780
 hook pc_button 1056720
   callers 120a530-120afc4 120d250-120d91a 112e110-112e53f
   pre  regs
+  post regs
+# vf218's LedgePath parameter remap and its state request (SSM vf+0x50, ClassInfo rdx, data r8).
+hook pc_remap ba4520
+  callers 112e110-112e53f
+  pre  regs
+  post regs
+hook pc_req 3676d30
+  callers 112e110-112e53f
+  pre  regs
+  pre  data   r8 0x54
   post regs
 # ---- CheckTransitions callees: HTM transitions (vf offset in the name)
 hook pc_tm0b0 1103dc0

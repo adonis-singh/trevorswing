@@ -99,4 +99,56 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
   return animDone && env.LocalVfa0();
 }
 
+namespace {
+
+PerchRequest PerchData(uint32_t typeId, uint8_t size, const ledge::Entry& ref, float t) {
+  PerchRequest d{};
+  d.typeId = typeId;
+  d.size = size;
+  d.handle = ref.handle;
+  d.extra = ref.extra;
+  d.t = t;
+  d.flag = ref.flag != 0;
+  return d;
+}
+
+}  // namespace
+
+bool TransitionPerch(bool force, const PerchTmInput& tm, const PerchTypeIds& ids, TransitionPerchEnv& env) {
+  const PerchRecord* r = env.Selected();
+  if (!r || r->type != 3) return false;
+  if (!force && !(5.0f >= tm.vel.y)) return false;
+  const uint8_t kind = r->kind;
+  if ((uint8_t(kind - 1) & 0xfd) == 0 && !env.Pressed()) return false;
+  const bool block = tm.f7c4 & 1, noDirect = (tm.f7c4 >> 1) & 1;
+  if ((noDirect || kind != 2) && block) return false;
+  const float dx = r->ref.point.x - tm.pos.x, dy = r->ref.point.y - tm.pos.y, dz = r->ref.point.z - tm.pos.z;
+  if (!force && tm.vel.y * 0.1f > dy) return false;
+  if (!(dy >= -2.5f)) return false;
+  const bool component = env.HasPathComponent(r->ref.handle);
+  const float speed = float(LenXZ_MaxXZ(tm.vel.x, tm.vel.z));
+  if (speed > 18.0f || (!component && speed > 12.0f)) return false;
+  const float horiz = float(LenXZ_MaxXZ(dx, dz));
+  const float w = fmin_sse(fmax_sse((std::fabs(dy) - 0.5f) * 0.285714298f, 0.0f), 1.0f);
+  if (horiz > (w + 1.0f) * 0.5f) return false;
+  if (kind == 2 && !noDirect) {
+    if (!(0.04f >= tm.stickMag)) {
+      PerchRequest d = PerchData(ids.beamMove, 0x44, r->ref, r->ref.t);
+      d.anim = 0x84f42a6a;
+      d.moveF41 = 1;
+      return env.Request(0xb237d90, d);
+    }
+    float t = r->ref.t;
+    env.PathT(r->ref.handle, t, &t);
+    PerchRequest d = PerchData(ids.beamIdle, 0x50, r->ref, t);
+    d.anim = 0x84f42a6a;
+    d.f48 = 0x01000000;
+    return env.Request(0xb237840, d);
+  }
+  if (block) return false;
+  PerchRequest d = PerchData(ids.perchEnter, 0x54, r->ref, r->ref.t);
+  d.f48 = (w + 1.0f) > horiz ? 0x1b4bdf1d : 0x3389e2c7;
+  return env.Request(0xb24d180, d);
+}
+
 }  // namespace msm2::state

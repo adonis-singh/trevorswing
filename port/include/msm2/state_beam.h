@@ -128,4 +128,68 @@ bool BeamJumpDir(const BeamIdleLocal& L, const ledge::Entry& ref, Vec3* out);
 // SwingJumpData +0x28 = Sat(0xba4780). Writes walkoffTime and jumped.
 bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdleCheckEnv& env);
 
+// ---- HTM vf218 0x112e110 (+0x6d0): the air states' perch enter ----------------------------------------------
+
+#pragma pack(push, 1)
+// The zip targeting perch record (0x130) as vf218 reads it.
+struct PerchRecord {
+  uint32_t type;      // +0x00 3 = perch
+  uint8_t f04[0x54];
+  ledge::Entry ref;   // +0x58 the perch point
+  uint8_t f9c[0x1c];
+  uint8_t kind;       // +0xb8 perch mode (LedgePath component 0xb1f8b70 +0x87)
+  uint8_t fb9[7];
+};
+static_assert(offsetof(PerchRecord, ref) == 0x58 && offsetof(PerchRecord, kind) == 0xb8 &&
+              sizeof(PerchRecord) == 0xc0);
+
+// The transition data of HeroStateBeamMove (ctor 0x120be30, 0x44 bytes), HeroStateBeamIdle (0x1209010, 0x50) and
+// HeroStatePerchEnter (0x134cd00, 0x54), all on the LedgePath base 0x1218770 and TransitionData_InitBase 0x3674cd0.
+struct PerchRequest {
+  uint32_t typeId;       // +0x00 u32 global 0xb237e0c / 0xb2378bc / 0xb24d1fc
+  uint8_t size;          // +0x04
+  uint8_t base05[0x1e];  // zero, except +0x1d..+0x20 not written
+  uint64_t handle;       // +0x23 perch entity (0x12189b0 copies the LedgeRef's handle, extra, t, flag)
+  Vec3 extra;            // +0x2b
+  float t;               // +0x37
+  uint8_t flag;          // +0x3b
+  uint32_t anim;         // +0x3c BeamMove / BeamIdle clip hash
+  uint8_t f40;
+  uint8_t moveF41;       // +0x41 BeamMove: 1
+  uint8_t f42[6];
+  uint32_t f48;          // +0x48 PerchEnter clip hash; BeamIdle 0x01000000
+  uint8_t f4c[8];        // BeamIdle +0x4e..+0x4f and PerchEnter +0x51..+0x53 not written
+};
+static_assert(offsetof(PerchRequest, handle) == 0x23 && offsetof(PerchRequest, anim) == 0x3c &&
+              offsetof(PerchRequest, f48) == 0x48 && sizeof(PerchRequest) == 0x54);
+#pragma pack(pop)
+
+// The TM fields vf218 reads.
+struct PerchTmInput {
+  Vec3 pos;          // +0x710
+  Vec3 vel;          // +0x7b4
+  uint32_t f7c4;     // +0x7c4 bit 0 blocks the perch, bit 1 blocks the direct BeamIdle / BeamMove of kind 2
+  float stickMag;    // +0x7d4
+};
+
+struct PerchTypeIds {
+  uint32_t beamMove, beamIdle, perchEnter;  // u32 globals 0xb237e0c, 0xb2378bc, 0xb24d1fc
+};
+
+struct TransitionPerchEnv {
+  virtual const PerchRecord* Selected() = 0;  // 0x11486e0([[tm+0x658]+0x258], null): the swept type-3 record
+  virtual bool Pressed() = 0;                 // HeroButtonCache_Pressed 0x1056720([tm+0x60], 0x10e38fe, 0.2, 0, 0)
+  // 0x34d2d20(handle) (not null-checked) and its LedgePath component 0xae9d900 (none in Los Santos).
+  virtual bool HasPathComponent(uint64_t handle) = 0;
+  // 0x34d2d20(handle), the component 0xae9d900 and 0xba4520(component, t); false when either is missing.
+  virtual bool PathT(uint64_t handle, float t, float* out) = 0;
+  virtual bool Request(uint32_t classInfo, const PerchRequest& d) = 0;  // [tm+0x50] vf+0x50(classInfo, &d)
+};
+
+// Kind 2 goes straight to BeamMove (stick above 0.04, .data 0x99c181c) or BeamIdle unless TM +0x7c4 bit 1; kinds 1
+// and 3 need the button within 0.2 s; every other path requests PerchEnter. The perch point must be at most
+// 2.5 m below the hero, not below 0.1 * vy (unless force), and within (1 + Sat((|dy| - 0.5) / 3.5)) / 2 m
+// horizontally; horizontal speed at most 18 (12 without the 0xae9d900 component); vy at most 5 unless force.
+bool TransitionPerch(bool force, const PerchTmInput& tm, const PerchTypeIds& ids, TransitionPerchEnv& env);
+
 }  // namespace msm2::state

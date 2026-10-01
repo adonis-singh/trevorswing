@@ -1,0 +1,153 @@
+// Differential test of HTM vf218 0x112e110, the air states' perch enter (perch.spec pc_tm6d0). Every recorded call
+// is replayed from its TM fields; the hooked callees (the selected record 0x11486e0, the button, the LedgePath
+// component lookups, 0xba4520 and the state request) answer from the recording and must be called in the same order
+// with the same arguments. The decision and the request data must match.
+#include <cstdio>
+#include <cstring>
+
+#include "msm2/state_beam.h"
+#include "tree.h"
+
+using namespace msm2;
+using namespace msm2::state;
+
+namespace {
+
+uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
+
+constexpr uint32_t kLedgePathComp = 0xae9d900;
+
+struct RecordedEnv final : TransitionPerchEnv {
+  const st::Node& c;
+  ts::Checker& chk;
+  uint64_t img;
+  size_t cur = 0;
+  bool desync = false;
+  PerchRecord rec{};
+  int nRecord = 0, nRequest = 0;
+
+  RecordedEnv(const st::Node& c, ts::Checker& chk, uint64_t img) : c(c), chk(chk), img(img) {}
+
+  bool done() const { return !desync && cur == c.kids.size(); }
+  void fail(const std::string& what) {
+    chk.eq_u32(1, 0, what.c_str(), c.frame);
+    desync = true;
+  }
+  const st::Node* peek() const { return desync || cur >= c.kids.size() ? nullptr : c.kids[cur]; }
+  const st::Node* take(const std::string& name) {
+    if (desync) return nullptr;
+    if (cur >= c.kids.size()) {
+      fail("port calls " + name + ", recording has no more calls");
+      return nullptr;
+    }
+    const st::Node* k = c.kids[cur];
+    if (k->name() != name) {
+      fail("port calls " + name + ", recording calls " + k->name());
+      return nullptr;
+    }
+    cur++;
+    return k;
+  }
+  void arg(const st::Node* k, uint64_t got, uint64_t want, const char* what) {
+    chk.eq_u32(uint32_t(got ^ want) | uint32_t((got ^ want) >> 32), 0, (k->name() + " " + what).c_str(), c.frame);
+  }
+  void argf(const st::Node* k, int xmm, float want, const char* what) {
+    chk.eq_u32(k->pre_regs().xmm_u(xmm), U(want), (k->name() + " " + what).c_str(), c.frame);
+  }
+  uint64_t resolve(uint64_t handle) {
+    const st::Node* k = take("pc_resolve");
+    if (!k) return 0;
+    arg(k, st::load<uint64_t>(k->pre_dump("h")), handle, "handle");
+    return k->post_regs().rax;
+  }
+  uint64_t component(uint64_t e) {
+    const st::Node* k = peek();
+    if (k && k->name() == "pc_comp2") {
+      take("pc_comp2");
+      arg(k, k->pre_regs().rcx, e + 0x58, "entity");
+    } else if ((k = take("pc_comp"))) {
+      arg(k, k->pre_regs().rcx, e + 0x80, "entity");
+    }
+    if (!k) return 0;
+    arg(k, k->pre_regs().rdx, img + kLedgePathComp, "class");
+    return k->post_regs().rax;
+  }
+
+  const PerchRecord* Selected() override {
+    const st::Node* k = take("pc_gather");
+    if (!k) return nullptr;
+    arg(k, k->pre_regs().rdx, 0, "count out");
+    if (!k->post_regs().rax) return nullptr;
+    rec = st::load<PerchRecord>(k->post_dump("rec"));
+    nRecord++;
+    return &rec;
+  }
+  bool Pressed() override {
+    const st::Node* k = take("pc_button");
+    if (!k) return false;
+    arg(k, k->pre_regs().rdx & 0xffffffff, 0x10e38fe, "action");
+    argf(k, 2, 0.2f, "window");
+    arg(k, k->pre_regs().r9 & 0xff, 0, "r9");
+    return (k->post_regs().rax & 0xff) != 0;
+  }
+  bool HasPathComponent(uint64_t handle) override { return component(resolve(handle)) != 0; }
+  bool PathT(uint64_t handle, float t, float* out) override {
+    const uint64_t e = resolve(handle);
+    const uint64_t comp = e ? component(e) : 0;
+    if (!comp) return false;
+    const st::Node* k = take("pc_remap");
+    if (!k) return false;
+    arg(k, k->pre_regs().rcx, comp, "component");
+    argf(k, 1, t, "t");
+    *out = k->post_regs().xmm_f(0);
+    return true;
+  }
+  bool Request(uint32_t classInfo, const PerchRequest& d) override {
+    const st::Node* k = take("pc_req");
+    if (!k) return false;
+    arg(k, k->pre_regs().rdx, img + classInfo, "class");
+    // TransitionData_InitBase leaves +0x1d..+0x20 unwritten; so do the ctors past their last field.
+    const uint8_t* want = k->pre_dump("data").data();
+    const size_t end = d.size == 0x50 ? 0x4e : d.size == 0x54 ? 0x51 : d.size;
+    const uint8_t* got = (const uint8_t*)&d;
+    chk.eq_bytes({got, 0x1d}, {want, 0x1d}, "request data +0x00", c.frame);
+    chk.eq_bytes({got + 0x21, end - 0x21}, {want + 0x21, end - 0x21}, "request data +0x21", c.frame);
+    nRequest++;
+    return (k->post_regs().rax & 0xff) != 0;
+  }
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 3) return 2;
+  ts::set_game_mxcsr();
+  st::SessionChecks all{"state_perch_transition"};
+  for (auto& dir : ts::testset(argv[1], argv[2])) {
+    auto rec = ts::Recording::load(dir);
+    ts::Checker chk{"state_perch_transition"};
+    std::set<std::string> keep;
+    for (auto& [id, h] : rec.hooks)
+      if (h.name.rfind("pc_", 0) == 0) keep.insert(h.name);
+    st::Tree tree(rec, keep);
+    int n = 0, nTrue = 0, nRecord = 0, nRequest = 0;
+    for (const st::Node* on : tree.calls("pc_tm6d0")) {
+      const auto tmDump = on->pre_dump("tm");
+      PerchTmInput tm{st::load<Vec3>(tmDump, 0x10), st::load<Vec3>(tmDump, 0xb4), st::load<uint32_t>(tmDump, 0xc4),
+                      st::load<float>(tmDump, 0xd4)};
+      const PerchTypeIds ids{st::load<uint32_t>(on->pre_dump("idmove")), st::load<uint32_t>(on->pre_dump("ididle")),
+                             st::load<uint32_t>(on->pre_dump("identer"))};
+      RecordedEnv env(*on, chk, rec.image_base);
+      const bool got = TransitionPerch((on->pre_regs().rdx & 0xff) != 0, tm, ids, env);
+      if (!env.desync && !env.done()) env.fail("recording has more calls than the port made");
+      chk.eq_u32(got, uint8_t(on->post_regs().rax), "result", on->frame);
+      n++;
+      nTrue += got;
+      nRecord += env.nRecord, nRequest += env.nRequest;
+    }
+    std::fprintf(stderr, "%s: %d calls of vf218 (%d true), %d perch records, %d requests\n",
+                 st::session_name(dir).c_str(), n, nTrue, nRecord, nRequest);
+    all.add(chk, st::session_name(dir));
+  }
+  return all.report();
+}
