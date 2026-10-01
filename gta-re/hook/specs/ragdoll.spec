@@ -27,3 +27,8 @@ hook sim_artic_prep 1cada60
 hook sim_solve 1f164c0
   pre regs
   max_calls_per_frame 16
+# 0x107eef0(simulator): the step's next call after the first solve (0x1080b55); held there, memory is that solve's
+# result (engine/tools/gta_ragdoll_session.py).
+hook sim_after_solve 107eef0
+  pre regs
+  max_calls_per_frame 8
