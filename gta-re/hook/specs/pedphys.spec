@@ -134,6 +134,9 @@ hook pp_post 1b42d00
   when rcx == [[img+0x434a958]+8]
   pre regs
   pre ped rcx 0x1a00
+  pre ped_50 [rcx+0x50] 0x100
+  pre ped_inst [rcx+0x30] 0x200
+  pre collider [[rcx+0x50]+0x50] 0x400
   post ped @rcx 0x1a00
   max_calls_per_frame 4
 # camera headings that CalcDesiredVelocity 0x18eff30 reads (camera manager [img+0x2e97778] +0x3c0), xmm0 at return
