@@ -9,14 +9,17 @@ BUILD="$REPO/data/scratch/headcheck/build"
 LOG="$REPO/data/scratch/headcheck/build.log"
 REV=$(git -C "$REPO" rev-parse "${1:-HEAD}")
 
-mkdir -p "$(dirname "$WT")"
+# One run at a time: every caller shares this worktree and these ninja dirs.
+mkdir -p "$REPO/data/locks" "$(dirname "$WT")"
+exec 8>"$REPO/data/locks/headcheck.lock"
+flock 8
 if [ -d "$WT" ]; then
   git -C "$WT" checkout -q --detach "$REV"
 else
   git -C "$REPO" worktree add -q --detach "$WT" "$REV"
 fi
 
-cmake -S "$WT" -B "$BUILD" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang > "$LOG" 2>&1
+cmake -S "$WT" -B "$BUILD" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_SCAN_FOR_MODULES=OFF > "$LOG" 2>&1
 cfg=$?
 if [ $cfg -eq 0 ]; then
   cmake --build "$BUILD" -- -k 0 >> "$LOG" 2>&1
@@ -25,7 +28,7 @@ else
   bld=1
 fi
 # Windows plugin (mingw), which links msm2port into TrevorSwingCore.dll.
-cmake -S "$WT" -B "$BUILD-mingw" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WT/cmake/mingw.cmake" >> "$LOG" 2>&1 &&
+cmake -S "$WT" -B "$BUILD-mingw" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WT/cmake/mingw.cmake" -DCMAKE_CXX_SCAN_FOR_MODULES=OFF >> "$LOG" 2>&1 &&
   cmake --build "$BUILD-mingw" --target TrevorSwing TrevorSwingCore -- -k 0 >> "$LOG" 2>&1 || bld=1
 
 short=$(git -C "$REPO" log -1 --format='%h %s' "$REV")
