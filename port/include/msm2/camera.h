@@ -715,4 +715,64 @@ CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, f
 // the active follow camera (cm+0x1a8, cm+0x1ac or cm+0x200). Full right stick right gives -1.
 inline float HeroCameraManager_vf20(const FollowCameraMover& active) { return active.stick_x; }
 
+// FollowController forced mode: 0xf7df50 sets request slot `slot` (+0x3e4 + 4 * slot) to `mode`, 0xf7bfc0 clears
+// it to -1; both then set forced_mode (+0x3f0) to the first slot that is not -1, else -1.
+void FollowController_ForceMode(FollowController& c, int32_t mode, int slot);
+void FollowController_ClearMode(FollowController& c, int slot);
+
+// SwingCam 0xf745f0: Z override (ovr_flags |= 0x13) with the 8 floats p at +0x230..+0x24f; z_ovr = p[0], gain /
+// damp / speed = p[5..7], zo_state = 0, zo_timer = 0.
+void SwingCam_SetZOverride(SwingCam& m, const float (&p)[8]);
+// SwingCam 0xf745e0: pitch = pitch_target.
+inline void SwingCam_PitchToTarget(SwingCam& m) { m.pitch = m.pitch_target; }
+
+// The camera-target description HeroCameraManager 0x105fce0 passes to 0x105fa00 (r9), which builds the
+// FollowModifierTargetSettle of an override camera slot from it.
+struct CameraSettleDesc {
+  Vec3 dir;           // +0x0 target direction (Prius +0x30)
+  float acc, dec;     // +0xc, +0x10 deg/s^2 (Prius +0x64, +0x68: yaw and pitch alike)
+  float vmax;         // +0x14 deg/s (+0x6c)
+  float tolerance;    // +0x18 deg (+0x54)
+  float yaw_off_max;  // +0x1c deg (+0x58)
+  float pitch_off_max;  // +0x20 deg (+0x5c)
+  float off_rate;     // +0x24 deg/s (+0x60)
+  float min_active;   // +0x28 (+0x70; the settle init sets 0)
+  float delay;        // +0x2c settle delay (+0xa8)
+  float timer;        // +0x30 > 1e-4: f1ba = 1, timer = this (0x9ae0d0, 0x9ae160)
+  uint32_t flags;     // +0x34 bit 0 type 2 (else 1); bits 3, 2: Prius +0x84, +0x85 (destroy_on_input); bit 1
+                      // clear: +0x86 (destroy_on_complete); bit 5 clear: +0x87 (f1ba); bit 6: rotate_dir (0x9ae0c0)
+  uint64_t name;      // +0x38 debug name
+  int32_t mode;       // +0x40 settle mode (+0xac)
+  uint32_t pad44;
+};
+static_assert(sizeof(CameraSettleDesc) == 0x48 && offsetof(CameraSettleDesc, tolerance) == 0x18 &&
+              offsetof(CameraSettleDesc, flags) == 0x34 && offsetof(CameraSettleDesc, mode) == 0x40);
+
+// 0x105fa00 for override slot `slot`: the FollowModifierTargetSettlePrius (defaults 0x1a69f60 / 0x1a6a100, priority
+// 5 for slots 0 and 2.., 6 for 2, 7 for 3, 8 for 1 and 4, 9 for 5) from d, the component init 0x9b03d0
+// (FollowModifierTargetFacing init 0x9ad000 with start_time = (float)time, then mode, delay, min_active = 0,
+// moving_time = 2) and the desc setters. Fields the init does not write stay zero; the debug name is not kept.
+FollowModSettle FollowModifierTargetSettle_Create(const CameraSettleDesc& d, int slot, double time);
+
+// HeroStateWebZipLocal vf19 0x1394c10, the camera re-aim it asks of HeroCameraManager 0x105fce0 (slot 0) when
+// 0x105e270 is true and the driver has no +0x30d.
+struct WebZipReaimIn {
+  Vec3 dir;           // driver +0x2bc zip direction
+  bool to_entity;     // driver +0x2fc || +0x2fd: the direction is Norm(+0x2a4 - actor position) instead
+  Vec3 target;        // driver +0x2a4
+  Vec3 actor_pos;     // 0x29ba760
+  bool f305;          // driver +0x305 (slower rates)
+  Mat4 camera;        // HeroCameraManager vf16 (vtable +0x80) matrix; row 2 is read
+  float default_pitch;  // deg: the ground camera asset (0x107d9e0) VelocityFollowData.DefaultPitch (+0x84)
+  bool swing_flag;    // cm+0xf98
+  float sc_w;         // SwingCam pclamp_w (+0x2e4), read through 0xf73970 when swing_flag
+  float sc_pitch;     // SwingCam pclamp_pitch (+0x2e8)
+};
+struct WebZipReaimOut {
+  bool f310;          // driver +0x310 = yaw difference > 135 deg (written whenever the re-aim is evaluated)
+  bool add;           // the yaw or pitch difference is large enough: 0x105fce0 is called with desc
+  CameraSettleDesc desc;
+};
+WebZipReaimOut WebZip_CameraReaim(const WebZipReaimIn& in);
+
 }  // namespace msm2::camera
