@@ -21,8 +21,21 @@ while true; do
   if [ -f "$D/first_prompt" ]; then prompt=$(cat "$D/first_prompt"); rm -f "$D/first_prompt"; touch "$D/started"; fi
   log="$D/logs/run-$(date +%Y%m%d-%H%M%S).jsonl"
   echo "$(date -Is) $NAME run $run chat $(cat "$D/chat_id")" >> "$D/supervisor.log"
-  if systemd-run --user --quiet --scope --slice=swarm.slice --unit="swarm-$NAME-$run-$$" \
-       cursor-agent -p --force --trust --model "$MODEL" --resume "$(cat "$D/chat_id")" --output-format stream-json "$prompt" > "$log" 2>&1; then
+  systemd-run --user --quiet --scope --slice=swarm.slice --unit="swarm-$NAME-$run-$$" \
+       cursor-agent -p --force --trust --model "$MODEL" --resume "$(cat "$D/chat_id")" --output-format stream-json "$prompt" > "$log" 2>&1 &
+  agent=$!
+  # Liveness: a turn that writes nothing for 20 min while running no tool, or nothing for 60 min at all, is dead.
+  while kill -0 "$agent" 2>/dev/null; do
+    sleep 60
+    quiet=$(( $(date +%s) - $(stat -c %Y "$log") ))
+    tool=$(pstree -p "$agent" | grep -v '{' | grep -cE '\-(zsh|bash|sh)\(' || true)
+    if [ "$quiet" -ge 3600 ] || { [ "$quiet" -ge 1200 ] && [ "$tool" -eq 0 ]; }; then
+      echo "$(date -Is) $NAME run $run killed: no output for ${quiet}s, tool shells $tool" >> "$D/supervisor.log"
+      systemctl --user kill --signal=TERM "swarm-$NAME-$run-$$.scope" 2>/dev/null || kill -TERM "$agent"
+      sleep 10; kill -KILL "$agent" 2>/dev/null || true
+    fi
+  done
+  if wait "$agent"; then
     fails=0
   else
     fails=$((fails + 1)); echo "$(date -Is) $NAME run $run exited with error ($fails in a row)" >> "$D/supervisor.log"
