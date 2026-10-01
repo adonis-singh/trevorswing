@@ -784,19 +784,50 @@ float HostAirMotionEnv::TmTurnScale() { return TmGet<float>(tm_, 0xaf8); }
 
 // ---- AirDriver
 
+AirDriver::AirDriver(const AirTuning& t, float heroGravity, const msm2::state::FallMomentumConfig& momentum,
+                     const TrickTuning& trick, TrickAnim& trickAnim, SwingAnim& anim, const uint32_t* animVars)
+    : t_(t), heroGravity_(heroGravity), momentum_(momentum), trick_(trick), trickAnim_(trickAnim), anim_(anim),
+      fallProc_(anim.heroGraph(), predict_, animVars) {
+    std::memcpy(fallImage_, t.fall.proc, sizeof fallImage_);
+}
+
 void AirDriver::reset() {
     tm_ = {};
     diving_ = false;
     overLedge_ = false;
     windup_ = false;
+    inFall_ = false;
 }
 
 void AirDriver::stateChanged(double now) { tm_.stateTime = now; }
 
+namespace {
+// The state class of the driver's jump types.
+uint32_t jumpClass(uint32_t type) {
+    switch (type) {
+        case kJumpSwing:
+        case kJumpLaunch: return kStateSwingJump;
+        case kJumpOverLedge: return kStateJumpOverLedge;
+        case kJumpAirTrick: return kStateAirTrick2;
+        case kJumpMeleeAir: return kStateMeleeAir;
+        default: return kStateJump;
+    }
+}
+}  // namespace
+
+void AirDriver::leaveFall(uint32_t next, const FallData* nextData, const AirFrame& f) {
+    if (!inFall_) return;
+    auto& p = *reinterpret_cast<FallProc*>(proc_);
+    fallProc_.exit(p, next, nextData, f, tm_);
+    std::memcpy(fallImage_, proc_, sizeof fallImage_);
+    inFall_ = false;
+}
+
 void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
+    if (!fall) leaveFall(jumpClass(type), nullptr, f);
     kind_ = &t_.kind(type);
     std::memcpy(drv_, kind_->drv, sizeof kind_->drv);
-    std::memcpy(proc_, kind_->proc, sizeof proc_);
+    std::memcpy(proc_, fall ? fallImage_ : kind_->proc, sizeof proc_);
     as<msm2::state::AirDriver>().enterTime = f.now;
     reinterpret_cast<JumpProcessor*>(proc_)->start = row(f.xf, 3);
     fall_ = fall;
@@ -811,16 +842,17 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
 void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
     JumpEnterGlobals eg{obj_.carry, ag_.airTime};
     EnterEnv env(tm_, f, obj_, eg, ag_.facingBlend);
-    if (fall_) FallOnEnter(as<FallDriver>(), d, env);
-    else JumpOnEnter(as<FallDriver>(), d, env);
-    // HeroStateFall processor OnEnter 0x12d1540 starts with this, before HeroStateJump_OnEnter 0x12db620.
-    if (fall_ && d.trk97 != 0xff)
-        msm2::tracker::SetFallMode(*f.tracker, *f.trackerHost, static_cast<int8_t>(d.trk97), static_cast<int8_t>(d.trk98),
-                                   (d.flags >> 3) & 1);
-    anim_.airEnter(d, static_cast<uint32_t>(msm2::tracker::JumpState(*f.tracker)));
-    // HeroStateJump_OnEnter 0x12db620: 0x1456130(proc +0x108, 1).
-    predict_.reset(true);
-    std::memcpy(proc_ + 0x108, &predict_.result(), sizeof(msm2::predict::TrajectoryResult));
+    if (fall_) {
+        FallOnEnter(as<FallDriver>(), d, env);
+        fallProc_.enter(*reinterpret_cast<FallProc*>(proc_), d, f, tm_);
+        inFall_ = true;
+    } else {
+        JumpOnEnter(as<FallDriver>(), d, env);
+        anim_.airEnter(d, static_cast<uint32_t>(msm2::tracker::JumpState(*f.tracker)));
+        // HeroStateJump_OnEnter 0x12db620: 0x1456130(proc +0x108, 1).
+        predict_.reset(true);
+        std::memcpy(proc_ + 0x108, &predict_.result(), sizeof(msm2::predict::TrajectoryResult));
+    }
     obj_.carry = eg.carry;
     ag_.airTime = eg.lead;
     static constexpr struct { uint32_t off, size; } kVf39[] = {{0x268, 4}, {0x270, 0xc}, {0x294, 0x44}, {0x2d8, 9}};
@@ -889,6 +921,7 @@ void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
     FallData tmpl;
     std::memcpy(&tmpl, t_.fall.data, sizeof tmpl);
     TransitionFall(tm_, f.vel, true, req, *reinterpret_cast<const TransitionFallMover*>(f.mover), tmpl.typeId, env);
+    leaveFall(kStateFall, &env.data, f);
     begin(kJumpFall, true, f);
     onEnter(env.data, f);
 }
@@ -995,10 +1028,6 @@ private:
     bool jump_;
 };
 
-constexpr uint32_t kClassHeroStateAirTrick2 = 0xb242f10;
-
-// A ClassInfo for the host's states outside this driver (swing, zip, glide, ground), none Jump-derived.
-constexpr uint32_t kClassOtherState = 1;
 }  // namespace
 
 AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
@@ -1043,6 +1072,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
         return Result::None;
     }
     if (env.diveRequest) {
+        leaveFall(kStateAirDive, nullptr, f);
         msm2::abilities::AirDiveEnter(dive_, env.diveRequest->vel, env.diveRequest->anim, t_.airDive.exitTime);
         diving_ = true;
         diveEnter_ = f.now;
@@ -1054,14 +1084,16 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
         enterFall(g, &env.fallRequest->second);
         return Result::None;
     }
-    return taken ? env.result : Result::None;
+    const Result r = taken ? env.result : Result::None;
+    if (r != Result::None) leaveFall(r == Result::LedgeCrest ? kStateJumpOverLedge : kStateOther, nullptr, f);
+    return r;
 }
 
 void AirDriver::tmUpdate(float dt, double now, uint8_t mover716, bool airborne) {
-    TmUpdateHost env(!airborne ? kClassOtherState
-                     : diving_  ? kClassHeroStateAirDive
-                     : tricking_ ? kClassHeroStateAirTrick2
-                                 : kClassHeroStateJump,
+    TmUpdateHost env(!airborne ? kStateOther
+                     : diving_  ? kStateAirDive
+                     : tricking_ ? kStateAirTrick2
+                                 : kStateJump,
                      airborne && !diving_);
     TmUpdate(tm_, dt, static_cast<float>(now), mover716, env);
 }
@@ -1133,7 +1165,13 @@ AirDriver::Motion AirDriver::motion(const AirFrame& f) {
     else env.Motion(dt);
     UpdateEnv uenv(d, f);
     JumpLocalUpdate(d, dt, f.now, uenv);
-    predict_.air(*f.world, f.mover, *reinterpret_cast<FallProc*>(proc_), row(f.xf, 3), air.res, f.dt);
+    auto& p = *reinterpret_cast<FallProc*>(proc_);
+    if (fall_) {
+        HostPredict::velocity(p, air.res, f.dt);
+        fallProc_.update(p, f, tm_);
+    } else {
+        predict_.air(*f.world, f.mover, p, row(f.xf, 3), air.res, f.dt);
+    }
     if (tricking_) trick_.frame(proc_, tm_, trickFrame(f), trickAnim_);
     return {air.res, air.facing};
 }

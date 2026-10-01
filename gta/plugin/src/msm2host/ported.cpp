@@ -248,7 +248,7 @@ public:
           trickTun_(loadTrickTuning(trickPath)),
           anim_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40),
-               *trickTun_, dynamic_cast<TrickAnim&>(anim), anim),
+               *trickTun_, dynamic_cast<TrickAnim&>(anim), anim, tun_->animVars),
           zip_(zipPath, rng_, tracker(), trackerHost_, momentumCfg(), zipCamera_),
           wings_(wingsPath),
           camTun_(std::make_unique<CameraTuning>(loadCameraTuning(cameraPath))),

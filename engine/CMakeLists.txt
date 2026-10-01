@@ -152,7 +152,7 @@ add_test(NAME ambient_live COMMAND tse_ambient_live ${CMAKE_SOURCE_DIR}/data/rec
 # Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
 # (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.
 set(TSE_MSM2HOST ${CMAKE_CURRENT_SOURCE_DIR}/../gta/plugin/src/msm2host)
-add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/volume_index.cpp ${TSE_MSM2HOST}/air.cpp ${TSE_MSM2HOST}/predict.cpp ${TSE_MSM2HOST}/airtrick.cpp
+add_library(tse_traversal STATIC src/traversal/engine_world.cpp ${TSE_MSM2HOST}/volume_index.cpp ${TSE_MSM2HOST}/air.cpp ${TSE_MSM2HOST}/fallproc.cpp ${TSE_MSM2HOST}/predict.cpp ${TSE_MSM2HOST}/airtrick.cpp
                                  ${TSE_MSM2HOST}/ported.cpp
                                  ${TSE_MSM2HOST}/hunter.cpp ${TSE_MSM2HOST}/dropoff.cpp ${TSE_MSM2HOST}/attach_world.cpp ${TSE_MSM2HOST}/padfile.cpp
                                  ${TSE_MSM2HOST}/zip.cpp ${TSE_MSM2HOST}/wings.cpp ${TSE_MSM2HOST}/perks.cpp

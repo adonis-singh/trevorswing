@@ -26,13 +26,17 @@ bool HostPredict::predict(World& world, const uint8_t* mover, const mp::PredictA
     return mp::PredictTrajectory(r_, a, *this);
 }
 
-void HostPredict::air(World& world, const uint8_t* mover, msm2::state::FallProc& p, const Vec3& feet, const Vec3& disp,
-                      double frameDt) {
+void HostPredict::velocity(msm2::state::FallProc& p, const Vec3& disp, double frameDt) {
     const float dt = static_cast<float>(frameDt) * p.dtScale;
     const float k = 1.0f / dt;
     const float vy = k * disp.y;
     p.vy = vy - dt * p.f3b8 * 0.5f;
     p.vel = {k * disp.x, vy, k * disp.z};
+}
+
+void HostPredict::air(World& world, const uint8_t* mover, msm2::state::FallProc& p, const Vec3& feet, const Vec3& disp,
+                      double frameDt) {
+    velocity(p, disp, frameDt);
     const auto& m = *reinterpret_cast<const msm2::state::FallMover*>(mover);
     Vec3 v = p.vel;
     if (m.onGround) {

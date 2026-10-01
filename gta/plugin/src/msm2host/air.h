@@ -25,6 +25,7 @@
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
 #include "airtrick.h"
+#include "fallproc.h"
 #include "overledge.h"
 #include "predict.h"
 #include "tminput.h"
@@ -252,9 +253,9 @@ public:
         Vec3 facing;  // horizontal, unit
     };
 
+    // animVars: the anim variable table [[0x9e9ba70]+0x20]+0x88 (64 entries).
     AirDriver(const AirTuning& t, float heroGravity, const msm2::state::FallMomentumConfig& momentum,
-              const TrickTuning& trick, TrickAnim& trickAnim, SwingAnim& anim)
-        : t_(t), heroGravity_(heroGravity), momentum_(momentum), trick_(trick), trickAnim_(trickAnim), anim_(anim) {}
+              const TrickTuning& trick, TrickAnim& trickAnim, SwingAnim& anim, const uint32_t* animVars);
 
     // HeroStateSwingJump from TransitionSwingJump's request (the release frame).
     void enterSwingJump(const msm2::state::SwingJumpRequest& r, const AirFrame& f);
@@ -317,6 +318,9 @@ private:
     void exitOverLedge();
     // Fall runs with the configs of the jump type in driver +0x358 (vf20 0x12e99e0), its own for 0x3e and 0xb.
     const AirTuning::Kind& cfgKind() const;
+    // The HeroStateFall processor's OnExit when Fall is left for state class `next` (fallproc.h), its image kept for
+    // the next Fall entry.
+    void leaveFall(uint32_t next, const msm2::state::FallData* nextData, const AirFrame& f);
 
     const AirTuning& t_;
     float heroGravity_;
@@ -340,6 +344,10 @@ private:
     bool overLedge_ = false;
     uint8_t* camMgr_ = nullptr;
     bool windup_ = false;
+    HostFallProc fallProc_;
+    // The HeroStateFall processor between Fall entries; proc_ while in Fall.
+    alignas(16) uint8_t fallImage_[0x4e8];
+    bool inFall_ = false;  // the Fall processor was entered and not exited
 };
 
 }  // namespace msm2host

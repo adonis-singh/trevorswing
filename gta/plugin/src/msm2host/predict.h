@@ -20,12 +20,13 @@ public:
     // is the host's MoverStandard image (+0x380, +0x394, +0x45f, +0x460 are read).
     bool predict(World& world, const uint8_t* mover, const msm2::predict::PredictArgs& a);
     const msm2::predict::TrajectoryResult& result() const { return r_; }
-    // One air frame of a HeroStateJump-family processor image: the velocity of processor vf15 0x12dc5e0 from the
-    // driver's displacement message 0xcb86ef8f (+0x40c = disp / dt, +0x3dc = disp.y / dt - dt * +0x3b8 * 0.5, dt =
-    // (float)frameDt * +0x18), then batch A 0x12df410's prediction from the feet + 0.05 up with +0x40c (its part along
-    // mover +0x3f4 removed while mover +0x45d), accel -+0x3b8, radius 0.3, flags 1, copied to +0x108 (timeToLand
-    // +0x3a4 is what vf28 0x12dce10 returns). STAND-IN: maxTime 1e30, as MSM2 without a layer-0 entity (the host
-    // plays none).
+    // Processor vf15 0x12dc5e0 from the driver's displacement message 0xcb86ef8f: +0x40c = disp / dt, +0x3dc = disp.y /
+    // dt - dt * +0x3b8 * 0.5, dt = (float)frameDt * +0x18.
+    static void velocity(msm2::state::FallProc& proc, const Vec3& disp, double frameDt);
+    // One air frame of a HeroStateJump processor image other than Fall's (fallproc.h runs that one's batch A whole):
+    // velocity(), then batch A 0x12df410's prediction from the feet + 0.05 up with +0x40c (its part along mover +0x3f4
+    // removed while mover +0x45d), accel -+0x3b8, radius 0.3, flags 1, copied to +0x108 (timeToLand +0x3a4 is what
+    // vf28 0x12dce10 returns). STAND-IN: maxTime 1e30, as MSM2 without a layer-0 entity.
     void air(World& world, const uint8_t* mover, msm2::state::FallProc& proc, const Vec3& feet, const Vec3& disp,
              double frameDt);
 
