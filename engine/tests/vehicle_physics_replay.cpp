@@ -429,6 +429,7 @@ int main(int argc, char** argv) {
   }
   for (auto& slot : tse::veh::gTebStore.slots) slot = (uint64_t)g_tls_block;  // the original's thread-locals
   std::map<uint64_t, uint64_t> port_unreached;
+  size_t calls_faulted = 0;
   uint64_t port_calls = 0;
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
   std::map<uint64_t, uint64_t> missing_pages;
@@ -487,6 +488,10 @@ int main(int argc, char** argv) {
       else missing_data.insert(p - g_exe.base + g_live);
     calls_missing += !g_missing_call.empty();
     if (faulted) {
+      if (faults.empty() || calls_faulted < 3)
+        std::printf("    call %zu (frame %lu) faulted at %#lx\n", n - 1, (unsigned long)c.frame,
+                    (unsigned long)(g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base));
+      calls_faulted++;
       faults[{g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base, g_fault_addr}]++;
       for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
       g_extra.clear();
