@@ -14,7 +14,8 @@ File (little-endian), format "TSAG0002":
       clip:  u32 flags, f32 fps, f32 duration, u32 segments (built header 0x9DF23F77 words 2, 3, 4, byte 0x14),
              u32 event count, per event of a payload type in EVENT_TYPES (in clip order, sorted by time):
              u32 payload type, u32 group, u16 time (clip fraction x 65535), u16 kind, u32 field count,
-             field count x {u32 name hash, u32 value} (f32 bits, integer, or the crc32 of a string)
+             field count x {u32 name hash, u32 value} (f32 bits, integer, or the crc32 of a string; the fields
+             of a nested object follow depth-first under their own name hashes)
       group: u32 default entry (0xffff none), u32 entry count, per entry u32 tag count, tag count x
              {u32 key, u32 value} (sorted by key, value 0xfe3ea8d6 matches any), u32 variant count, variant
              count x u32 clip lookup key
@@ -74,7 +75,7 @@ class TocIndex:
         return self.t.extract(int(self.order[j]))
 
 
-# Payload types of the events the swing processor queries (SwingProc_InitAnim 0x132b040).
+# Payload types of the events the swing processor (SwingProc_InitAnim 0x132b040) and the point launch query.
 EVENT_TYPES = {
     0x3BFF28C9,  # AllowEarlyTransitionEvent
     0xA959982C,  # SwingAllowKickEvent
@@ -85,6 +86,12 @@ EVENT_TYPES = {
     0xBEC67A6F,  # HeroSetSwingRopeHandEvent
     0x430D2232,  # StopWebLineEvent
     0x4B4FC056,  # LandToFallEvent
+    # Point launch (HostLaunch, 0x3257000 first-event search): ranges, then events.
+    0xAFEA2DDE,
+    0x4CA735F3,
+    0x3425FD39,
+    0xC2B52C3B,  # zip payload (+0x138, +0x164)
+    0x9716C2CB,  # (+0x144)
 }
 S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
 # Float members of the payload objects: the deserializer converts integer values to the member type.
@@ -95,8 +102,9 @@ FLOAT_FIELDS = {
 
 
 def payload_fields(d, base, p):
-    """[(name hash, u32 value)] of the serialized object at p (msm2lib.config layout, scalars and strings)."""
-    zero, marker, n, _ = struct.unpack_from("<IIII", d, p)
+    """([(name hash, u32 value)], end) of the serialized object at p (msm2lib.config layout: scalars, strings and
+    nested objects, whose fields follow depth-first under their own name hashes)."""
+    zero, marker, n, dlen = struct.unpack_from("<IIII", d, p)
     assert zero == 0 and marker == 0x03150044, f"payload at {p:#x}"
     heads = [struct.unpack_from("<IHBB", d, p + 16 + 8 * i) for i in range(n)]
     q = p + 16 + 12 * n
@@ -110,6 +118,9 @@ def payload_fields(d, base, p):
             out.append((h, crc))
             q += 16 + ln + 1
             q += -(ln + 1) % 4
+        elif nt == config.T_OBJECT:
+            inner, q = payload_fields(d, base, q)
+            out += inner
         else:
             fmt = config.SCALARS[nt]
             assert struct.calcsize(fmt) <= 4, f"field {h:#x} type {nt:#x}"
@@ -117,7 +128,8 @@ def payload_fields(d, base, p):
             f = nt == config.T_FLOAT or h in FLOAT_FIELDS
             out.append((h, struct.unpack("<I", struct.pack("<f", float(v)))[0] if f else int(v) & 0xFFFFFFFF))
             q += struct.calcsize(fmt)
-    return out
+    assert q <= p + 16 + dlen, f"payload at {p:#x} overruns"
+    return out, p + 16 + dlen
 
 
 def clip_events(d, secs):
@@ -136,7 +148,7 @@ def clip_events(d, secs):
             continue
         assert zero == 0, f"payload at {p:#x}"
         body = p + 16 <= o + z and struct.unpack_from("<I", d, p + 12)[0] == 0x03150044
-        out.append((typ, group, time, kind, payload_fields(d, o, p + 8) if body else []))
+        out.append((typ, group, time, kind, payload_fields(d, o, p + 8)[0] if body else []))
     return out
 
 
