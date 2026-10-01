@@ -1,6 +1,8 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
-//   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --tuning <.tst>
+//   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <GTA dir> --tuning <.tst>
 //            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY]
+// --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
+// the translated GTA systems.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry) at 60 Hz. The player ped starts
 // at the GTA position (ped origin); a fresh RT press hands it to the ported traversal (msm2host::makePorted, tuning
 // from gta/plugin/tools/tuning.py) as the GTA plugin's host does
@@ -22,6 +24,7 @@
 #include "ported.h"
 #include "swing_anim_graph.h"
 #include "tse/ambient.h"
+#include "tse/gta_image.h"
 #include "tse/renderer.h"
 
 using namespace tse;
@@ -48,23 +51,26 @@ mh::Mat4 followCamera(const StandInPed& p) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 14)
-        fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --tuning <.tst> "
+    if (argc < 16)
+        fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
               "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER]");
-    std::string outDir = argv[5], tuning, animGraph;
+    std::string outDir = argv[5], gtaDir, tuning, animGraph;
     int every = 0;
     Conditions cond;
     cond.hour = 13, cond.minute = 0, cond.weather = "EXTRASUNNY";
     for (int i = 10; i + 1 < argc; i += 2) {
         std::string k = argv[i], v = argv[i + 1];
-        if (k == "--tuning") tuning = v;
+        if (k == "--gta") gtaDir = v;
+        else if (k == "--tuning") tuning = v;
         else if (k == "--anim-graph") animGraph = v;
         else if (k == "--frames-every") every = std::stoi(v);
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
         else fatal("unknown option " + k);
     }
+    if (gtaDir.empty()) fatal("--gta is required");
     if (tuning.empty()) fatal("--tuning is required");
     if (animGraph.empty()) fatal("--anim-graph is required");
+    mapGtaImage(gtaDir);
     Cache cache(argv[1]);
     ambient::Ambient ambient(cache.timecycle, ambient::kPeekedSettings, {}, cond);
     auto groups = readIplGroups(argv[2]);
