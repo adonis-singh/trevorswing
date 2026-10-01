@@ -229,3 +229,23 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   running in parallel next to both games. The user restarted PipeWire at 06:40 and set the rule: one
   heavy test at a time. Enforced by `tools/heavy.sh` (abaf963), a machine-wide lock with a 16 GB
   MemAvailable floor.
+
+## 2026-10-01 10:50 — GTA plugin crash root cause fixed; memory limits; new test set (lead)
+
+- The ported-air crashes in GTA (05:35, 06:00, 06:4x, 10:38) come from the compiler, not from the port.
+  gta-host's fault reporter (ceac68e) named core+0xa18d6 in msm2::state Motion. The instruction there is
+  `vmovdqa %ymm0,0xb0(%rsp)`. mingw-gcc does not realign the Win64 stack (16 bytes) for 32-byte AVX spills
+  (GCC PR 54412), so the store raises #GP (logged as addr -1) whenever rsp is 16 mod 32. Fix 108ef68:
+  `-Wa,-muse-unaligned-vector-move` for MINGW. The core goes from 7,059 aligned vector moves to 0, with no
+  change to arithmetic. headcheck PASS. Earlier, offline ASan/UBSan runs of the same host code were clean,
+  which fits this cause.
+- Memory: earlyoom killed PipeWire twice (05:56, 10:01) while heavy tests ran in parallel. The user put
+  every agent in swarm.slice (now MemoryHigh 40G, Max 44G). `tools/heavy.sh` runs heavy commands one at a
+  time and waits for slice headroom (92ba4af). Recording::load now maps rec.bin (6c3e300, attach-port).
+- Test set swapped at 09:54 (msm2-harness): 21 sessions, 73,390 frames, 94.93 GB. `tests/testset.txt`
+  lists 20 (air_tricks, point_launch and web_wings are in; corners_turns ended in the water 3 times).
+  input_pad 4,013,286 and input_stick 2,181,965 checks, 0 mismatches: 'Pad -> Input_Axis' is verified.
+  Run 4 (testset-verify) is pending.
+- Fall handover side-by-side (GOAL): config `gta/harness/sbs/fall_rt170.{json,pad}` (024f2be), queued for
+  the gta5 lock.
+- headcheck: a lock plus no C++ module scanning (68a4a33), after ninja's dyndep assertion gave false FAILs.

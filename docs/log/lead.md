@@ -22,6 +22,13 @@
   worktree) is clean on corners_turns and 6 roof-edge falls, and 64 KB of stack is enough; asked gta-host for a
   crash handler that logs the RVA.
 - Spawned engine-ambient (07:22) for Phase 2 row 6 into state-port's slot.
+- GTA plugin crashes, root cause (10:45): mingw-gcc aligned ymm spills on the 16-byte Win64 stack (#GP, addr -1).
+  Fixed in 108ef68 with `-Wa,-muse-unaligned-vector-move` for MINGW (0 aligned vector moves in the core).
+- Memory: swarm.slice (user, 10:14; now MemoryHigh 40G / Max 44G). heavy.sh waits on slice headroom
+  (memory.high - anon), 92ba4af.
+- Fall handover side-by-side: config `gta/harness/sbs/fall_rt170.{json,pad}` (024f2be); waiter in tmux
+  `lead-sbs-fall` (`data/scratch/lead/sbs_fall.sh`, log `data/scratch/lead/sbs_fall.log`); render with
+  `sbs_host.py render <session> sbs/fall_rt170.json`.
 
 ## 2026-10-01 01:55
 
