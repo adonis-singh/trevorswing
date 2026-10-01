@@ -1125,3 +1125,208 @@ hook wrtlx_ray 2c006d0
   pre  to     [rsp+0x28] 12
   post h      rax 4
   callers 1433220-143394e
+
+# HeroStateWallRunLeap (docs/re/wallrun.md): the transition, the processor's functions with the processor
+# (0x2f0 bytes, cache +0xf0) and the driver's, and each engine call's arguments and results, for
+# wallrun_leap_replay. Ranges: transition 1128640-1128815, leap code 1343e90-13465f5 (OnEnter 1343e90, OnExit
+# 1344460, batch A 1344560, batch B 13445d0, clips 1344a30, landing 1344d10, frames 1344d50, motion 1345ae0,
+# phases 1345860, hands 13460a0, request setters 1345710 / 1345770, driver CheckTransitions 1346430, driver
+# batch 1346520).
+hook lp_tr 1128640
+  pre  regs
+  pre  tm     rcx+0x760 0x80
+  pre  e38    [rcx+0x50]+0xe38 1
+  pre  hero   [[rcx+0x658]+0x100]+0x88 4
+  post regs
+hook lpx_pressed 1056720
+  pre  regs
+  post regs
+  callers 1128640-1128815
+hook lpx_consume 1056b90
+  pre  regs
+  callers 1128640-1128815
+hook lpx_normal f30780
+  post out    @rcx 12
+  callers 1128640-1128815
+hook lpx_target f50c70
+  post regs
+  post pt     @rdx 12
+  post n      @r8 12
+  post h      @r9 4
+  callers 1128640-1128815
+hook lpx_contact f508b0
+  post regs
+  post k      rax+0x30 2
+  callers 1128640-1128815
+hook lpx_ent 28a8970
+  pre  h      rcx 4
+  post regs
+  post slot   rax+8 8
+  callers 1128640-1128815 1343e90-13465f5
+hook lpx_ref 34d2ea0
+  post out    @rcx 8
+  callers 1345710-1345805
+hook lpx_dir 3535ac0
+  pre  v      rdx 12
+  post out    @rcx 12
+  callers 1345710-1345805
+hook lpx_point 35361d0
+  pre  p      rdx 12
+  post out    @rcx 12
+  callers 1345710-1345805
+hook lpx_req 3676d30
+  pre  regs
+  pre  data   r8 0x58
+  post regs
+  callers 1128640-1128815
+
+# Processor.
+hook lp_enter 1343e90
+  pre  regs
+  pre  this   rcx 0x2f0
+  pre  req    rdx 0x58
+  post this   @rcx 0x2f0
+  post probe  [[@rcx+0xf0]+0x290]+0x88 1
+hook lp_exit 1344460
+  pre  this   rcx 0x2f0
+  pre  ik     [rcx+0xf0]+0x2e8 8
+  post this   @rcx 0x2f0
+  post probe  [[@rcx+0xf0]+0x290]+0x88 1
+hook lp_motion 1345ae0
+  pre  regs
+  pre  this   rcx 0x2f0
+  pre  graph  [[rcx+0xf0]+0x50]+0xa0 0x10
+  pre  ik     [rcx+0xf0]+0x2e8 8
+  pre  mgr    [rcx+0xf0]+0xf0 8
+  post this   @rcx 0x2f0
+hook lp_frames 1344d50
+  pre  this   rcx 0x2f0
+  post this   @rcx 0x2f0
+  callers 13445d0-1344650
+hook lp_world 13452c0
+  post this   @rcx 0x2f0
+  callers 13445d0-1344650
+hook lpx_resolve 34d2e50
+  pre  ref    rcx 8
+  post h      @rdx 4
+  callers 1343e90-13465f5
+hook lpx_pos 29ba760
+  post pos    rax 12
+  callers 1343e90-13465f5
+hook lpx_mat 3967b0
+  pre  regs
+  post m      @rdx 64
+  callers 1343e90-13465f5
+hook lpx_attach 119f190
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_fset 119e1c0
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_fclear 119e210
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_detach 119e140
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_animreq 28c7080
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_rate 28ce590
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_cprobe 28ce180
+  pre  regs
+  post id     @rdx 4
+  callers 1343e90-13465f5
+hook lpx_clip 28b6720
+  pre  regs
+  post regs
+  post len    rax+0x400 4
+  callers 1343e90-13465f5
+hook lpx_crel 28cc150
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_wing 3256dd0
+  pre  regs
+  post regs
+  post e      rax 0x10
+  callers 1343e90-13465f5
+hook lpx_hand 30a38f0
+  post hand   @rcx+0x138 4
+  callers 1343e90-13465f5
+hook lpx_range 3257000
+  pre  regs
+  post regs
+  callers 1343e90-13465f5
+hook lpx_mvel 350f0e0
+  pre  regs
+  post v      @rdx 12
+  callers 1343e90-13465f5
+hook lpx_sound 2a3eea0
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_bexit 3674a80
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_rumble 1346690
+  pre  regs
+  callers 1343e90-13465f5
+hook lpx_move 35145b0
+  pre  regs
+  pre  d      rdx 12
+  pre  f      r8 12
+  callers 1343e90-13465f5
+hook lpx_feet_a 350d190
+  pre  v      rdx 12
+  callers 1343e90-13465f5
+hook lpx_feet_b 350d2f0
+  pre  v      rdx 12
+  callers 1343e90-13465f5
+hook lpx_feet_c 350d030
+  pre  v      rdx 12
+  callers 1343e90-13465f5
+hook lpx_tip 3673d20
+  post regs
+  callers 1343e90-13465f5
+hook lpx_reach 1414080
+  post regs
+  callers 1343e90-13465f5
+hook lpx_ikacq aac7a0
+  pre  regs
+  post regs
+  post id     @rdx 4
+  callers 1343e90-13465f5
+hook lpx_iktgt ab5290
+  pre  regs
+  pre  p      r9 12
+  callers 1343e90-13465f5
+hook lpx_ikrel ab25e0
+  pre  id     rdx 4
+  post id     @rdx 4
+  callers 1343e90-13465f5
+hook lpx_fps 2c82a80
+  post regs
+  callers 1343e90-13465f5
+
+# Driver: CheckTransitions (the processor from 0x119f3f0) with its exits, and the batch's wall info.
+hook lp_ct 1346430
+  pre  regs
+  post regs
+hook lpx_proc 119f3f0
+  post p      rax 0x2f0
+  callers 1346430-1346520
+hook lpx_wallrun 1127070
+  pre  regs
+  post regs
+  callers 1346430-1346520
+hook lpx_fall 1103dc0
+  pre  regs
+  pre  v      rdx 12
+  post regs
+  callers 1346430-1346520
+hook lpx_winfo f331d0
+  pre  regs
+  pre  n      rdx 12
+  pre  v      r8 12
+  callers 1346520-13465f5
