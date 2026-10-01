@@ -2714,15 +2714,20 @@ L2a9ad5:
     goto L2a9b15;
 L2a9afe:
     // 2a9afe: mov ecx, dword ptr [rip + 0x2cfd28c]
-    liftUnreached(0x2a9afe);
+    g[1] = (static_cast<uint64_t>(rd<uint32_t>(G(0x2fa6d90ull)))) & 0xffffffffull;
     // 2a9b04: mov eax, 1
-    liftUnreached(0x2a9b04);
+    g[0] = (static_cast<uint64_t>(0x1ull)) & 0xffffffffull;
     // 2a9b09: sub eax, ecx
-    liftUnreached(0x2a9b09);
+    { uint64_t a = (g[0] & 0xffffffffull), b = (g[1] & 0xffffffffull), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+      g[0] = (r) & 0xffffffffull;
+    }
     // 2a9b0b: cmp byte ptr [rip + 0x2cff06c], 0
-    liftUnreached(0x2a9b0b);
+    { uint64_t a = static_cast<uint64_t>(rd<uint8_t>(G(0x2fa8b7eull))), b = (static_cast<uint64_t>(static_cast<int64_t>(0)) & 0xffull), r = (a - b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 7) & 1;
+    }
     // 2a9b12: cmove eax, ecx
-    liftUnreached(0x2a9b12);
+    g[0] = ((zf) ? (g[1] & 0xffffffffull) : (g[0] & 0xffffffffull)) & 0xffffffffull;
 L2a9b15:
     // 2a9b15: cdqe 
     g[0] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(g[0]))) & ~0ull;
