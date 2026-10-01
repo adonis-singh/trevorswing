@@ -26,7 +26,23 @@
   sidebyside (padscript, main.cpp), attach-port (hunter.cpp).
 - Known limits: the stand-in swing drags Trevor along the ground (no ground exit; port-swing); a 22-frame GTA pain
   sound 100 frames after skydive landings (not ours); jolt spread about +-25%.
-- Sessions queued: demo5 (demo_video). Then fall_swing and demo_host on the ported swing.
+- Sessions queued: demo9 = demo_video :: fall_swing :: demo_host on the f5eb465 DLL (first build without aligned
+  vector moves).
+
+## 2026-10-01 11:30: plugin crash root cause: aligned AVX stack spills under MinGW (demo8-20261001-103258)
+
+- Plugin fault reporter (ceac68e): a vectored exception handler writes `evt fatal fault code rip=core+off stack=...`
+  for faults in TrevorSwingCore.dll or stack overflows; the DLL is no longer stripped; session.py copies the DLL
+  next to ctl_out.txt and `gta/harness/fault_sym.py <session>` names the frames from the symbol table.
+- demo8 crash: `vmovdqa %ymm0,0x1b0(%rsp)` in msm2::state::Motion (AirMotion, from the host's Jump motion), access
+  violation at address -1 (#GP). MinGW GCC does not realign the stack to 32 bytes (GCC PR 54412), so aligned ymm
+  spills fault whenever the call path arrives 16- but not 32-byte aligned. That is why demo1, host8 and demo8 died at
+  different places. Fix f5eb465: cmake/mingw.cmake assembles aligned vector moves as unaligned
+  (`-Wa,-muse-unaligned-vector-move`, identical results). The demo8 DLL had 4456 aligned vmov* to stack slots; the
+  rebuilt one has no aligned vmovdqa/vmovaps/vmovapd.
+- Boot builds the DLL from HEAD every time (5e14778), after a tuning-file format change met an older DLL (demo6).
+  build.sh builds HEAD only (71d1e59). init_error and fatal events end boot/scripts at once with the message.
+- PipeWire was down 05:56-07:2x (earlyoom); demo7 failed on it. Orphan capture.py of demo1/demo4 killed.
 
 ## 2026-10-01 03:40: boot camera fix (switchprobe-20261001-030840); ported swing runs in GTA (demo4-20261001-033522)
 
