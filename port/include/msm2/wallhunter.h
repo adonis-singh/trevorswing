@@ -1,5 +1,6 @@
 // WallHunter (hero component at [cache+0x288], 0x2550 bytes, class info 0xb1f4cd0): the wall run entry test
-// ImmediateWallRunAttachTest 0xf60490 and the per-frame fans it scores. docs/re/wall-probe.md.
+// ImmediateWallRunAttachTest 0xf60490 and the per-frame tests it scores. docs/re/wall-probe.md.
+// One frame: batch A (collect_frame) then batch B (issue_frame); the tests issued in B are collected in the next A.
 #pragma once
 #include "msm2/wallprobe.h"
 
@@ -9,8 +10,8 @@ namespace msm2::wallprobe {
 struct WallHunter {
   uint8_t _component[0x48];  // +0x00 component header (+0x10 actor)
   uint64_t cache;            // +0x48 HeroPointerCache
-  // +0x50 issued by 0xf61e90 from `origin` along dirA, dirA + dirB, dirA - dirB, -(dirA - dirB), -(dirA + dirB),
-  // dir5, dir6 (fan 6 is the forward reference of the attach test).
+  // +0x50 issued by 0xf61e90 from the position along forward, right, -right, forward + right, forward - right,
+  // `wanted` and `velDir` (fan 6 is the travel reference of the attach test). Crawl mode issues fan 0 only.
   Fan fan[7];
   uint8_t fansPending;       // +0x195c
   uint8_t _195d[3];
@@ -24,29 +25,109 @@ struct WallHunter {
   FanRay sideB[4];           // +0x1e9c
   uint8_t sidePending;       // +0x1fec
   uint8_t sideDone;          // +0x1fed
-  uint8_t _1fee[0x23c8 - 0x1fee];
-  uint32_t clearHandle[2];   // +0x23c8
+  // +0x1fee..+0x23c3 shape test (0xf61460 issue, 0xf63450 collect; not ported).
+  uint8_t _1fee[0x23c4 - 0x1fee];
+  uint8_t x23c4;             // +0x23c4 cleared by the issue
+  uint8_t shapeIssued;       // +0x23c5 set by 0xf61460 (its tests run only with shapeOn)
+  uint8_t _23c6[2];
+  uint32_t clearHandle[2];   // +0x23c8 two sweeps issued by the crawl fan issue 0xf61a20
   uint8_t clearPending;      // +0x23d0
-  uint8_t clear;             // +0x23d1 no hit on the last clear test (always set while x2549 is 0)
+  uint8_t clear;             // +0x23d1 no hit on the last clear test (always set while crawl is 0)
   uint8_t _23d2[2];
-  uint32_t platform;         // +0x23d4 actor handle: the fan origin is in its space
+  uint32_t platform;         // +0x23d4 actor handle (mover +0x75c): 0x3525f20 maps the fan origin through it
   uint32_t exclude;          // +0x23d8 actor handle left out of the tests
-  uint8_t _23dc[0x2510 - 0x23dc];
-  Vec3 posOverride;          // +0x2510 used instead of the actor position when useOverride
-  uint8_t _251c[4];
+  uint32_t shape;            // +0x23dc physics shape of the shape test (not ported)
+  float shapeRadius;         // +0x23e0
+  uint32_t nearCylinder;     // +0x23e4 nearest LedgePathCylinderCrawl actor (0xf5e050, not ported)
+  uint8_t _23e8[4];          // +0x23e8 written by 0xf5fd80 (not ported)
+  // +0x23ec actor transform (rows right, up, forward, position), or `frameOverride` when useOverride.
+  Mat4 frame;
+  Mat4 anim;                 // +0x242c [cache+0x108] vf 0x80 transform; `frame` without that component
+  Vec3 wanted;               // +0x246c stick direction (forward without stick), `wantedOverride`, or `dirOverride`
+  Vec3 vel;                  // +0x2478 MoverStandard vf 0x80(0)
+  Vec3 vel1;                 // +0x2484 MoverStandard vf 0x80(1)
+  Vec3 velDir;               // +0x2490 vel1 flattened and normalized; `wanted` under 1 mm/s
+  Vec3 tracker104;           // +0x249c [cache+0x250] +0x104: the wall run fall react fan goes along its negative
+  Vec3 tracker110;           // +0x24a8 [cache+0x250] +0x110
+  uint8_t _24b4[0x24cc - 0x24b4];  // +0x24b4/+0x24c0 shape test pose (0xf5fd80, not ported)
+  uint8_t shapeOn;           // +0x24cc 0xf5fd80 (not ported; left as is)
+  uint8_t on;                // +0x24cd 0xf61050, always 1
+  uint8_t fan7On;            // +0x24ce
+  uint8_t sideOn;            // +0x24cf [cache+0x250] +0x76f bit 5
+  uint8_t x24d0;             // +0x24d0 0x1098170([cache+0x2c8])
+  uint8_t x24d1;             // +0x24d1 0x10981e0([cache+0x2c8])
+  uint8_t _24d2[2];
+  Vec3 wantedOverride;       // +0x24d4 used for `wanted` when nonzero
+  Mat4 frameOverride;        // +0x24e0 (position +0x2510)
   uint8_t useOverride;       // +0x2520
-  uint8_t _2521[0x2549 - 0x2521];
-  uint8_t x2549;             // +0x2549 other mode: the fans come from 0xf61a20, the clear test gates the attach test
-  uint8_t _254a;
-  uint8_t x254b;             // +0x254b
-  uint8_t _254c[4];
+  uint8_t _2521[3];
+  float dir2Angle;           // +0x2524 degrees about +y from the actor forward
+  float dir2Scale;           // +0x2528
+  float dirAngle;            // +0x252c degrees about +y from the actor forward
+  Vec3 dirOverride;          // +0x2530 written while useDir
+  Vec3 dir2;                 // +0x253c written while useDir
+  uint8_t useDir;            // +0x2548 `wanted` = dirOverride
+  uint8_t crawl;             // +0x2549 wall crawl: the fans come from 0xf61a20, the clear test gates the attach test
+  uint8_t state10000;        // +0x254a macro state 0x10000 (crawl fan from the forward row instead of up)
+  uint8_t state4;            // +0x254b macro state 4
+  uint8_t fallReact;         // +0x254c state4 with HeroStateWallRunFallReact: the normal fans again
+  uint8_t state40000;        // +0x254d macro state 0x40000
+  uint8_t fan7Standing;      // +0x254e fan 7 also while standing (moveMode 0), then 15 m long
+  uint8_t _254f;
 };
 #pragma pack(pop)
 static_assert(offsetof(WallHunter, fansPending) == 0x195c && offsetof(WallHunter, fan7) == 0x1960);
 static_assert(offsetof(WallHunter, side) == 0x1cf8 && offsetof(WallHunter, sidePending) == 0x1fec);
 static_assert(offsetof(WallHunter, clearHandle) == 0x23c8 && offsetof(WallHunter, exclude) == 0x23d8);
-static_assert(offsetof(WallHunter, useOverride) == 0x2520 && offsetof(WallHunter, x2549) == 0x2549);
-static_assert(sizeof(WallHunter) == 0x2550);
+static_assert(offsetof(WallHunter, frame) == 0x23ec && offsetof(WallHunter, wanted) == 0x246c);
+static_assert(offsetof(WallHunter, shapeOn) == 0x24cc && offsetof(WallHunter, wantedOverride) == 0x24d4);
+static_assert(offsetof(WallHunter, useOverride) == 0x2520 && offsetof(WallHunter, dirOverride) == 0x2530);
+static_assert(offsetof(WallHunter, crawl) == 0x2549 && sizeof(WallHunter) == 0x2550);
+
+// What the per-frame update reads from the hero; the host supplies it.
+struct HunterInput {
+  Mat4 actor;               // [[actor+0x10]] transform
+  bool hasAnim;             // [cache+0x108] present
+  Mat4 anim;                // its vf 0x80 transform
+  // StickWorldDirection 0x144e060(args realign 1, window 0.02, deadzone 0, up (0, 1, 0), kMoveX, kMoveY, 0, snap 1,
+  // 0) and its magnitude; read only without useDir and with a zero wantedOverride.
+  Vec3 stick;
+  float stickMag;
+  Vec3 vel, vel1;           // MoverStandard vf 0x80(out, 0) / (out, 1)
+  uint32_t platform;        // mover +0x75c
+  uint8_t moveMode;         // mover +0x716 (0 standing, 1 unstandable contact, 2 airborne)
+  uint8_t groundValid;      // mover +0x461
+  float groundHeight;       // mover +0x448
+  uint32_t groundFlags;     // mover +0x2a0
+  Vec3 tracker104, tracker110;
+  uint8_t tracker76f;
+  bool x24d0, x24d1;
+  // 0xf61050: HeroMacroState vf 0x60 bits and the hero's state components.
+  bool state4000, state10000, state4, state40000;
+  bool fallReact, ventTransitionWall, zipToVent, wallCrawlEnter;
+};
+
+// What the issue reads besides the component.
+struct HunterPose {
+  bool narrow;    // anim graph [cache+0x50] variable 0x6341694 == 0x248b72be (0x28cc260): the 7 fans are single tests
+  bool hasCrawl;  // HeroStateWallCrawlEnter present
+  Mat4 crawl;     // its 0x13e21d0 (+0x1fc times +0x17c): the crawl fan goes from row 3 + row 1 along -row 1
+};
+
+// 0xf5d900 without its shape test pose (0xf5fd80): platform, frame, anim, wanted, velocities, tracker vectors,
+// mode flags (0xf61050), fan 7 range and switch, sideOn.
+void update_inputs(WallHunter& h, const HunterInput& in);
+// Batch A body 0xf64410 without the shape test (create, 0xf63450) and 0xf5e050: collects fans, clear test, fan 7,
+// side rays, rotates the actor forward into dirOverride / dir2 while useDir, then update_inputs.
+void collect_frame(WallHunter& h, World& w, const HunterInput& in);
+// Fan issue 0xf61e90 (crawl: 0xf61a20, which also issues the clear test).
+void issue_fans(WallHunter& h, World& w, const HunterPose& pose);
+// 0xf625f0: with sideOn and a horizontal speed (vel) of at least 2, a ray 8 m along the flat velocity from 1.25 m
+// above the position, and rays 8 m to either side from 2, 4, 6 and 8 m along it.
+void issue_side(WallHunter& h, World& w);
+// Batch B body 0xf5d3c0: fans, side rays, fan 7 up along frame row 1. The shape test issue 0xf61460 sets
+// shapeIssued only (its tests need shapeOn).
+void issue_frame(WallHunter& h, World& w, const HunterPose& pose);
 
 void collect_fans(WallHunter& h, World& w);   // 0xf63a60
 void collect_clear(WallHunter& h, World& w);  // 0xf639a0

@@ -8,17 +8,75 @@ namespace msm2::wallprobe {
 
 namespace {
 const sf kAngleScale = msm2::detail::F(0x3ef47645);  // 1.5 / pi
+const sf kDeg = msm2::detail::F(0x3c8efa35);
+
+Vec3 row(const Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
+
+Filter fan_filter(const WallHunter& h) { return {3, 0x280, 1, h.exclude}; }
+
+// (a + s * b) normalized the 0xf61e90 way; s = +-1.
+Vec3 norm_sum(const Vec3& a, const Vec3& b, bool minus) {
+  sf x = minus ? sf(a.x) - b.x : sf(a.x) + b.x;
+  sf y = minus ? sf(a.y) - b.y : sf(a.y) + b.y;
+  sf z = minus ? sf(a.z) - b.z : sf(a.z) + b.z;
+  const sf m = fmax_sse(fabs_bits(x), fmax_sse(fabs_bits(z), fabs_bits(y)));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    z = inv * z, y = inv * y, x = inv * x;
+    const sf r = sf(1.0f) / sqrt_ss((x * x + y * y) + z * z);
+    z = r * z, y = r * y, x = r * x;
+  }
+  return {float(x), float(y), float(z)};
+}
+
+// 0xf61a20: crawl fan 0 (raised) into the wall below, and the clear test while the actor is not upright.
+void issue_crawl_fan(WallHunter& h, World& w, const HunterPose& pose) {
+  const Vec3 pos = row(h.frame, 3), up = row(h.frame, 1);
+  Vec3 o = {float(sf(pos.x) + up.x), float((sf(pos.y) + up.y) + sf(0.5f)), float(sf(pos.z) + up.z)};
+  Vec3 d = {-up.x, -up.y, -up.z};
+  if (h.state10000) {
+    const Vec3 f = row(h.frame, 2);
+    o = {float(sf(f.x) + pos.x), float(sf(f.y) + pos.y), float(sf(f.z) + pos.z)};
+    d = {-f.x, -f.y, -f.z};
+  }
+  if (pose.hasCrawl) {
+    const Vec3 a = row(pose.crawl, 1), b = row(pose.crawl, 3);
+    o = {float(sf(a.x) + b.x), float(sf(a.y) + b.y), float(sf(a.z) + b.z)};
+    d = {-a.x, -a.y, -a.z};
+  }
+  const Filter flt = fan_filter(h);
+  issue_fan(h.fan[0], w, d, o, flt, true, false);
+  if (!(fabs_bits(sf(up.y)) >= sf(0.8f))) {
+    sf a = -sf(up.x), b = up.z;
+    const sf m = fmax_sse(fabs_bits(sf(up.z)), fmax_sse(fabs_bits(a), sf(0.0f)));
+    if (m > sf(0.0f)) {
+      const sf inv = sf(1.0f) / m;
+      a = a * inv, b = inv * b;
+      const sf r = sf(1.0f) / sqrt_ss(b * b + a * a);
+      a = a * r, b = b * r;
+    }
+    const sf cz = sf(up.z) * sf(0.6f) + pos.z, cy = sf(up.y) * sf(0.6f) + pos.y, cx = sf(up.x) * sf(0.6f) + pos.x;
+    const Vec3 f1 = {float(cx + b * sf(0.25f)), float(cy + sf(0.0f)), float(a * sf(0.25f) + cz)};
+    const Vec3 t1 = {f1.x, float(sf(f1.y) + sf(1.25f)), f1.z};
+    const Vec3 f2 = {float(cx - b * sf(0.25f)), float(cy - sf(0.0f)), float(cz - a * sf(0.25f))};
+    const Vec3 t2 = {f2.x, float(sf(f2.y) + sf(1.25f)), f2.z};
+    h.clearHandle[0] = w.sweep(f1, t1, 0.25f, flt);
+    h.clearHandle[1] = w.sweep(f2, t2, 0.25f, flt);
+    h.clearPending = 1;
+    h.clear = 0;
+  }
+}
 }  // namespace
 
 void collect_fans(WallHunter& h, World& w) {
   if (!h.fansPending) return;
-  const float limit = h.x2549 ? 0.2f : 0.0f;
+  const float limit = h.crawl ? 0.2f : 0.0f;
   h.fansPending = 0;
   for (Fan& f : h.fan) collect_fan(f, w, limit);
 }
 
 void collect_clear(WallHunter& h, World& w) {
-  if (!h.x2549) {
+  if (!h.crawl) {
     h.clear = 1;
     if (h.clearPending) {
       w.result(h.clearHandle[0]);
@@ -49,7 +107,7 @@ void collect_side(WallHunter& h, World& w) {
 }
 
 bool side_ok(const WallHunter& h, const Vec3& q) {
-  if (h.x2549 || !h.sideDone) return true;
+  if (h.crawl || !h.sideDone) return true;
   const FanRay& s = h.side;
   sf dx = sf(s.end.x) - s.start.x, dy = sf(s.end.y) - s.start.y, dz = sf(s.end.z) - s.start.z;
   const sf m = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
@@ -80,21 +138,199 @@ bool side_ok(const WallHunter& h, const Vec3& q) {
   const FanRay* g = tz * qx + tx * qz > sf(0.0f) ? h.sideA : h.sideB;
   for (int i = 0; i < 4; i++) {
     const FanRay& r = g[i];
-    const sf x48 = std::bit_cast<float>(r.x48);
-    if (!(sf(s.dist) >= x48)) return true;
+    if (!(sf(s.dist) >= sf(r.along))) return true;
     if (!(sf(8.0f) >= sf(r.dist))) return false;
-    if ((dx * r.flat.x + dy * r.flat.y) + dz * r.flat.z > sf(0.5f) && !(x48 >= sf(5.0f))) return false;
+    if ((dx * r.flat.x + dy * r.flat.y) + dz * r.flat.z > sf(0.5f) && !(sf(r.along) >= sf(5.0f))) return false;
   }
   return true;
+}
+
+void update_inputs(WallHunter& h, const HunterInput& in) {
+  h.platform = in.platform;
+  h.frame = h.useOverride ? h.frameOverride : in.actor;
+  h.anim = in.hasAnim ? in.anim : h.frame;
+  const Vec3& o = h.wantedOverride;
+  const auto nonzero = [](float x) { return x < 0.0f || x > 0.0f; };
+  if (h.useDir)
+    h.wanted = h.dirOverride;
+  else if (nonzero(o.x) || nonzero(o.y) || nonzero(o.z))
+    h.wanted = o;
+  else
+    h.wanted = in.stickMag >= 0.0001f ? in.stick : row(h.frame, 2);
+  h.vel = in.vel;
+  h.vel1 = in.vel1;
+
+  const sf x = h.vel1.x, z = h.vel1.z;
+  const sf ax = fabs_bits(x), az = fabs_bits(z);
+  const sf m = fmax_sse(az, ax);
+  const sf inv = sf(1.0f) / m;
+  const sf zs = z * inv, xs = x * inv;
+  const sf len = sqrt_ss(zs * zs + xs * xs) * m;
+  const sf speed = sf(0.0f) < m ? len : sf(0.0f);
+  if (!(speed >= sf(0.001f))) {
+    h.velDir = h.wanted;
+  } else {
+    sf vx = x, vz = z;
+    const sf m2 = fmax_sse(fmax_sse(az, sf(0.0f)), ax);
+    if (m2 > sf(0.0f)) {
+      const sf i2 = sf(1.0f) / m2;
+      const sf z2 = i2 * z, x2 = i2 * x;
+      const sf r = sf(1.0f) / sqrt_ss(z2 * z2 + x2 * x2);
+      vx = r * x2, vz = r * z2;
+    }
+    h.velDir = {float(vx), 0.0f, float(vz)};
+  }
+  h.tracker104 = in.tracker104;
+  h.tracker110 = in.tracker110;
+
+  // 0xf61050
+  h.crawl = in.state4000;
+  h.state10000 = in.state10000;
+  h.state4 = in.state4;
+  h.state40000 = in.state40000;
+  h.fallReact = h.state4 && in.fallReact;
+  if (in.ventTransitionWall || in.zipToVent) h.crawl = 0;
+  if (!h.crawl) h.crawl = in.wallCrawlEnter;
+  h.on = 1;
+
+  h.x24d0 = in.x24d0;
+  h.x24d1 = in.x24d1;
+  const bool standing = in.moveMode == 0;
+  const bool far = h.fan7Standing && standing;
+  h.fan7.range = far ? 15.0f : 0.0f;
+  h.fan7On = (h.fan7Standing || !standing) && in.groundValid && (far ? 15.0f : 4.0f) >= in.groundHeight &&
+             (in.groundFlags & 0x280);
+  h.sideOn = in.tracker76f >> 5 & 1;
+}
+
+void collect_frame(WallHunter& h, World& w, const HunterInput& in) {
+  collect_fans(h, w);
+  collect_clear(h, w);
+  if (h.fan7Pending) {
+    h.fan7Pending = 0;
+    h.fan7Done = 1;
+    collect_fan(h.fan7, w, 0.0f);
+  } else {
+    h.fan7Done = 0;
+  }
+  collect_side(h, w);
+  if (h.useDir) {
+    const Vec3 fwd = row(in.actor, 2), up = {0.0f, 1.0f, 0.0f};
+    h.dirOverride = Rotate(fwd, AxisAngle(up, float(sf(h.dirAngle) * kDeg)));
+    const Vec3 d = Rotate(fwd, AxisAngle(up, float(sf(h.dir2Angle) * kDeg)));
+    const sf s = h.dir2Scale;
+    h.dir2 = {float(s * d.x), float(s * d.y), float(s * d.z)};
+  }
+  update_inputs(h, in);
+}
+
+void issue_fans(WallHunter& h, World& w, const HunterPose& pose) {
+  h.fansPending = 1;
+  if (h.crawl) {
+    issue_crawl_fan(h, w, pose);
+    return;
+  }
+  const Vec3 pos = row(h.frame, 3);
+  const Filter flt = fan_filter(h);
+  if (h.state4 && !h.fallReact) {
+    const Vec3& t = h.tracker104;
+    const Vec3 o = {float(sf(t.x) + pos.x), float(sf(t.y) + pos.y), float(sf(t.z) + pos.z)};
+    issue_fan(h.fan[0], w, {-t.x, -t.y, -t.z}, o, flt, false, false);
+    return;
+  }
+  const Vec3 fwd = row(h.frame, 2), right = row(h.frame, 0);
+  const Vec3 sum = norm_sum(fwd, right, false), diff = norm_sum(fwd, right, true);
+  const Vec3 o = w.platformPoint(h.platform, pos);
+  const bool single = pose.narrow;
+  issue_fan(h.fan[0], w, fwd, o, flt, false, single);
+  issue_fan(h.fan[1], w, right, o, flt, false, single);
+  issue_fan(h.fan[2], w, {-right.x, -right.y, -right.z}, o, flt, false, single);
+  issue_fan(h.fan[3], w, sum, o, flt, false, single);
+  issue_fan(h.fan[4], w, diff, o, flt, false, single);
+  issue_fan(h.fan[5], w, h.wanted, o, flt, false, single);
+  issue_fan(h.fan[6], w, h.velDir, o, flt, false, single);
+}
+
+void issue_side(WallHunter& h, World& w) {
+  h.sideDone = 0;
+  const sf vz = h.vel.z, vx = h.vel.x;
+  const sf az = fabs_bits(vz), ax = fabs_bits(vx);
+  const sf m = fmax_sse(ax, az);
+  const sf zs = vz / m, xs = vx / m;
+  const sf len = sqrt_ss(xs * xs + zs * zs) * m;
+  const sf speed = sf(0.0f) < m ? len : sf(0.0f);
+  if (!h.sideOn || !(speed >= sf(2.0f))) return;
+
+  sf dx = vx, dz = vz;
+  const sf m2 = fmax_sse(ax, fmax_sse(az, sf(0.0f)));
+  if (m2 > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m2;
+    const sf z = inv * vz, x = inv * vx;
+    const sf r = sf(1.0f) / sqrt_ss(x * x + z * z);
+    dz = r * z, dx = r * x;
+  }
+  sf px = dz, pz = -dx;
+  const sf m3 = fmax_sse(fabs_bits(dz), fmax_sse(fabs_bits(pz), sf(0.0f)));
+  if (m3 > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m3;
+    const sf a = inv * pz, b = inv * dz;
+    const sf r = sf(1.0f) / sqrt_ss(b * b + a * a);
+    pz = r * a, px = r * b;
+  }
+  const Vec3 pos = row(h.frame, 3);
+  const sf ox = pos.x, oz = pos.z, oy = sf(pos.y) + sf(1.25f), dy = 0.0f;
+  const Filter flt = {3, 0, 1, h.exclude};
+  const sf eight = 8.0f;
+  h.side.hit = 0;
+  h.side.start = {pos.x, float(oy), pos.z};
+  h.side.end = {float(dx * eight + ox), float(dy * eight + oy), float(dz * eight + oz)};
+  h.side.handle = w.ray(h.side.start, h.side.end, flt, 0);
+  const sf sz8 = pz * eight, sx8 = px * eight;
+  for (uint32_t i = 1; i <= 4; i++) {
+    const sf d = sf(float(i)) + sf(float(i));
+    FanRay& a = h.sideA[i - 1];
+    FanRay& b = h.sideB[i - 1];
+    a.along = float(d);
+    b.along = float(d);
+    const sf sz = oz + dz * d, y = oy + dy * d, sx = dx * d + ox;
+    a.hit = 0;
+    a.start = {float(sx), float(y), float(sz)};
+    a.end = {float(sx8 + sx), float(y), float(sz8 + sz)};
+    a.handle = w.ray(a.start, a.end, flt, 0);
+    b.hit = 0;
+    b.start = a.start;
+    b.end = {float(sx - sx8), float(y), float(sz - sz8)};
+    b.handle = w.ray(b.start, b.end, flt, 0);
+  }
+  h.sidePending = 1;
+}
+
+void issue_frame(WallHunter& h, World& w, const HunterPose& pose) {
+  if (!h.on) {
+    h.sideDone = 0;
+    return;
+  }
+  issue_fans(h, w, pose);
+  if (!h.crawl && (!h.state4 || h.fallReact))
+    issue_side(h, w);
+  else
+    h.sideDone = 0;
+  h.x23c4 = 0;
+  if (!h.crawl) h.shapeIssued = 1;
+  if (h.fan7On) {
+    h.fan7Pending = 1;
+    const Vec3 o = w.platformPoint(h.platform, row(h.frame, 3));
+    issue_fan(h.fan7, w, row(h.frame, 1), o, fan_filter(h), false, false);
+  }
 }
 
 bool attach_test(WallHunter& h, World& w, AttachHit& out, const Vec3& dir, const Vec3& vel, float range, bool force) {
   collect_fans(h, w);
   collect_clear(h, w);
   collect_side(h, w);
-  if (h.x2549 && !h.clear) return false;
-  const sf lift = h.x2549 ? 0.0f : 1.01f;
-  const Vec3 a = h.useOverride ? h.posOverride : w.actorPosition();
+  if (h.crawl && !h.clear) return false;
+  const sf lift = h.crawl ? 0.0f : 1.01f;
+  const Vec3 a = h.useOverride ? row(h.frameOverride, 3) : w.actorPosition();
   const sf px = a.x, py = lift + a.y, pz = a.z;
   if (sf(range) < sf(0.0f)) range = 2.0f;
 
@@ -158,7 +394,7 @@ bool attach_test(WallHunter& h, World& w, AttachHit& out, const Vec3& dir, const
     best = score;
   }
   if (!chosen) return false;
-  if (!force && (F.y * dir.y + F.x * dir.x) + F.z * dir.z > sf(0.9f) && !h.x2549 && !h.x254b &&
+  if (!force && (F.y * dir.y + F.x * dir.x) + F.z * dir.z > sf(0.9f) && !h.crawl && !h.state4 &&
       sf(h.fan[6].minDist) > sf(chosen->minDist) + sf(4.0f))
     return false;
 

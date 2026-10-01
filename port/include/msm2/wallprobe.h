@@ -66,7 +66,7 @@ struct FanRay {
   Vec3 flat;        // +0x2c horizontal hit normal (the normal when that is shorter than sqrt(0.001))
   Vec3 normal;      // +0x38
   int32_t part;     // +0x44
-  uint32_t x48;     // +0x48
+  float along;      // +0x48 WallHunter side rays: distance along the side test (0xf625f0)
   float dist;       // +0x4c (pos - start) . unit ray; 100 without a hit
   uint8_t solid;    // +0x50 hit flags & 3
   uint8_t wall;     // +0x51 hit flags bit 7
@@ -268,6 +268,9 @@ struct World {
   // 0x2c00950: sweep answered in the same call; the hits or null.
   virtual HitList* sweepNow(const Vec3& from, const Vec3& to, float radius, const Filter& f) = 0;
   virtual float moverRadius() = 0;  // MoverStandard [cache+0xf8] +0x78
+  // WallHunter platform: 0x29bd7b0 resolves the actor handle, 0x3525f20 maps `p` through it; `p` when it does not
+  // resolve.
+  virtual Vec3 platformPoint(uint32_t platform, const Vec3& p) = 0;
   virtual ~World() = default;
 };
 

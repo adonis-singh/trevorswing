@@ -217,6 +217,14 @@ struct TestWorld final : World {
   }
   float moverRadius() override { return radius; }
   Vec3 lane(const Vec3&, float) override { return laneDir; }
+  Vec3 platformPoint(uint32_t platform, const Vec3& p) override {
+    return resolves(platform) ? platform_map(platform, p) : p;
+  }
+  // 0x3525f20 stand-in: a shift and scale that depend on the handle.
+  static Vec3 platform_map(uint32_t platform, const Vec3& p) {
+    const float k = float(platform & 0xff) * 0.0625f;
+    return {p.x * 0.5f + k, p.y - k, p.z + 2.0f * k};
+  }
   static uint32_t entity_id(uint32_t handle) { return handle % 7 == 0 ? 0 : handle * 0x9e3779b1u; }
   // 0x29bd7b0: an actor handle resolves when it has a generation byte and is not a multiple of 5.
   static bool resolves(uint32_t handle) { return handle >> 24 && handle % 5 != 0; }
@@ -301,6 +309,66 @@ MSABI Vec3* s_lane(Vec3* out, void*, const Vec3*, float, uint8_t, uint8_t) {
   return out;
 }
 MSABI const uint8_t* s_config(void*) { return g_world->config - 0; }
+
+// WallHunter per-frame inputs: what the engine stubs and fake objects return.
+HunterInput g_in;
+HunterPose g_pose;
+bool g_graph;
+uint32_t g_graphVar;
+MSABI Vec3* s_platform(const uint8_t* actor, Vec3* out, const Vec3* p) {
+  *out = TestWorld::platform_map(u32_at(actor), *p);
+  return out;
+}
+MSABI uint32_t s_graph_var(void*, uint32_t hash) {
+  if (hash != 0x6341694) std::abort();
+  return g_graphVar;
+}
+// Component lookups 0x29bea20(actor+0x58, class) / 0x29bd860(actor+0x80, class).
+alignas(16) uint8_t g_component[0x40];
+MSABI void* s_component(void*, uint64_t cls) {
+  bool has = false;
+  switch (cls - 0x140000000) {
+    case 0xb25dba0: has = g_in.fallReact; break;
+    case 0xb259a80: has = g_in.ventTransitionWall; break;
+    case 0xb25cba0: has = g_in.zipToVent; break;
+    case 0xb25a3d0: has = g_in.wallCrawlEnter; break;
+    default: std::abort();
+  }
+  return has ? g_component : nullptr;
+}
+MSABI Mat4* s_crawl_frame(void*, Mat4* out) {
+  *out = g_pose.crawl;
+  return out;
+}
+MSABI Vec3* s_stick(Vec3* out, void*, float* mag, float* ang, uint8_t realign, float window, float deadzone,
+                    const Vec3* up, uint32_t hx, uint32_t hy, uint8_t noOverride, uint8_t snap, uint32_t halve) {
+  if (ang || realign != 1 || window != 0.02f || deadzone != 0.0f || up->y != 1.0f || hx != 0x4453c00 ||
+      hy != 0x73420c96 || noOverride || snap != 1 || halve)
+    std::abort();
+  *mag = g_in.stickMag;
+  *out = g_in.stick;
+  return out;
+}
+MSABI uint8_t s_24d0(void*) { return g_in.x24d0; }
+MSABI uint8_t s_24d1(void*) { return g_in.x24d1; }
+// Virtual calls: MoverStandard vf 0x80 (velocity), [cache+0x108] vf 0x80 (transform), HeroMacroState vf 0x60.
+MSABI Vec3* s_mover_vel(void*, Vec3* out, uint8_t which) {
+  *out = which ? g_in.vel1 : g_in.vel;
+  return out;
+}
+MSABI Mat4* s_anim(void*, Mat4* out) {
+  *out = g_in.anim;
+  return out;
+}
+MSABI uint8_t s_macro(void*, uint32_t bits) {
+  switch (bits) {
+    case 0x4000: return g_in.state4000;
+    case 0x10000: return g_in.state10000;
+    case 4: return g_in.state4;
+    case 0x40000: return g_in.state40000;
+  }
+  std::abort();
+}
 uint64_t g_bad_target;
 MSABI void s_unknown() {
   std::fprintf(stderr, "probe code called an unstubbed engine function\n");
@@ -327,10 +395,16 @@ void patch_sites() {
       {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&s_exclude},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},    {0x29ba130, (void*)&stub_void},   {0xf56fe0, (void*)&stub_void},
       {0xf55640, (void*)&stub_void},     {0x29bd7b0, (void*)&s_resolve},
+      // WallHunter per-frame update; the shape test (0xf5fd80, 0xf63450, 0x2cf5d60) and 0xf5e050 are not ported.
+      {0x3525f20, (void*)&s_platform},   {0x28cc260, (void*)&s_graph_var}, {0x29bea20, (void*)&s_component},
+      {0x29bd860, (void*)&s_component},  {0x13e21d0, (void*)&s_crawl_frame}, {0x144e060, (void*)&s_stick},
+      {0x1098170, (void*)&s_24d0},       {0x10981e0, (void*)&s_24d1},      {0xf5fd80, (void*)&stub_zero},
+      {0xf63450, (void*)&stub_void},     {0xf5e050, (void*)&stub_void},    {0x2cf5d60, (void*)&stub_zero},
   };
   const uint64_t native[] = {0x2bf1a40, 0x2bf1960, 0x2bf18b0, 0x2bf1880, 0x2bf1920, 0x2bf1b90, 0x2bce250,
                              0x506fc05, 0x506fc95 /* sinf */, 0x3129880, 0x42a120,  0x424bc0,  0x38a3d0,  0x31297d0,
-                             0x3124020, 0x311dad0, 0x3113c10, 0x31272c0 /* AngleBetween */};
+                             0x3124020, 0x311dad0, 0x3113c10, 0x31272c0 /* AngleBetween */,
+                             0x31235c0 /* QuatFromAxisAngle */};
   const size_t pageBytes = 0x8000;
   uint8_t* page = (uint8_t*)mmap((void*)(g_exe.base - 0x20000), pageBytes, PROT_READ | PROT_WRITE | PROT_EXEC,
                                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -368,9 +442,48 @@ void patch_sites() {
 struct Fakes {
   alignas(16) uint8_t cache[0x400]{};
   alignas(16) uint8_t actor[0x100]{};
-  alignas(16) uint8_t mover[0x100]{};
+  alignas(16) uint8_t mover[0x800]{};
+  alignas(16) uint8_t tracker[0x800]{};
+  void* moverVt[0x20]{};
+  void* animVt[0x20]{};
+  void* macroVt[0x20]{};
+  void* anim = animVt;
+  void* macro = macroVt;
+  uint8_t graph[0x10]{};
 };
 Fakes* g_fakes;
+
+template <class T>
+void put(uint8_t* base, size_t off, const T& v) {
+  std::memcpy(base + off, &v, sizeof v);
+}
+
+// The WallHunter's cache and actor as 0xf64410 / 0xf5d3c0 read them, from g_in.
+void wire_hunter(WallHunter& h) {
+  Fakes& f = *g_fakes;
+  h.cache = (uint64_t)f.cache;
+  f.moverVt[0x80 / 8] = (void*)&s_mover_vel;
+  f.animVt[0x80 / 8] = (void*)&s_anim;
+  f.macroVt[0x60 / 8] = (void*)&s_macro;
+  put(f.mover, 0, (uint64_t)f.moverVt);
+  put(f.cache, 0xf8, (uint64_t)f.mover);
+  put(f.cache, 0x108, g_in.hasAnim ? (uint64_t)&f.anim : uint64_t(0));
+  put(f.cache, 0x250, (uint64_t)f.tracker);
+  put(f.cache, 0x2c8, (uint64_t)f.graph);
+  put(f.cache, 0xa8, (uint64_t)&f.macro);
+  put(f.cache, 0x50, g_graph ? (uint64_t)f.graph : uint64_t(0));
+  put(f.cache, 0x80, uint64_t(0));
+  put(f.actor, 0, (uint64_t)&g_in.actor);
+  put(f.actor, 0x88, uint16_t(0));
+  put(f.mover, 0x75c, g_in.platform);
+  put(f.mover, 0x716, g_in.moveMode);
+  put(f.mover, 0x461, g_in.groundValid);
+  put(f.mover, 0x448, g_in.groundHeight);
+  put(f.mover, 0x2a0, g_in.groundFlags);
+  put(f.tracker, 0x104, g_in.tracker104);
+  put(f.tracker, 0x110, g_in.tracker110);
+  put(f.tracker, 0x76f, g_in.tracker76f);
+}
 
 void wire(WallContourProbe& p) {
   const uint64_t actor = (uint64_t)g_fakes->actor, cache = (uint64_t)g_fakes->cache;
@@ -790,13 +903,13 @@ void random_hunter(Rng& r, WallHunter& h, const TestWorld& w) {
     q->end = {q->start.x + sd.x * len, q->start.y + sd.y * len, q->start.z + sd.z * len};
     const float e = r.chance(60) ? 0.1f : 1.0f;
     q->flat = {n.x + r.uni(-e, e), 0.0f, n.z + r.uni(-e, e)};
-    q->x48 = std::bit_cast<uint32_t>(fbits(r, 0.0f, 10.0f));
+    q->along = fbits(r, 0.0f, 10.0f);
     q->dist = r.chance(10) ? 100.0f : fbits(r, 0.0f, 10.0f);
   }
   if (r.chance(10))
-    for (FanRay& q : h.sideA) q.x48 = std::bit_cast<uint32_t>(h.side.dist);
+    for (FanRay& q : h.sideA) q.along = h.side.dist;
   if (r.chance(10))
-    for (FanRay& q : h.sideB) q.x48 = std::bit_cast<uint32_t>(h.side.dist);
+    for (FanRay& q : h.sideB) q.along = h.side.dist;
   h.fansPending = uint8_t(r.chance(40));
   h.fan7Pending = uint8_t(r.chance(40));
   h.sidePending = uint8_t(r.chance(40));
@@ -804,10 +917,10 @@ void random_hunter(Rng& r, WallHunter& h, const TestWorld& w) {
   for (uint32_t& x : h.clearHandle) x = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
   h.clearPending = uint8_t(r.chance(60));
   h.clear = uint8_t(r.chance(60));
-  h.x2549 = uint8_t(r.chance(25));
-  h.x254b = uint8_t(r.chance(20));
+  h.crawl = uint8_t(r.chance(25));
+  h.state4 = uint8_t(r.chance(20));
   h.useOverride = uint8_t(r.chance(20));
-  h.posOverride = {w.pos.x + r.uni(-1, 1), w.pos.y + r.uni(-1, 1), w.pos.z + r.uni(-1, 1)};
+  h.frameOverride.r[3] = {w.pos.x + r.uni(-1, 1), w.pos.y + r.uni(-1, 1), w.pos.z + r.uni(-1, 1), 1.0f};
   h.exclude = r.chance(30) ? 0u : uint32_t(r.next());
   h.platform = r.chance(50) ? 0u : uint32_t(r.next());
 }
@@ -929,6 +1042,136 @@ int test_hunter() {
   return k.report();
 }
 
+// Actor transform rows right, up, forward, position; the tilt reaches lying on a wall.
+Mat4 random_frame(Rng& r, const Vec3& p) {
+  const float yaw = r.uni(-3.2f, 3.2f);
+  const float tilt = r.chance(60) ? 0.0f : r.chance(50) ? r.uni(-0.3f, 0.3f) : r.uni(-1.6f, 1.6f);
+  const float sy = std::sin(yaw), cy = std::cos(yaw), st = std::sin(tilt), ct = std::cos(tilt);
+  Mat4 m;
+  m.r[0] = {cy, 0.0f, -sy, 0.0f};
+  m.r[1] = {-sy * st, ct, -cy * st, 0.0f};
+  m.r[2] = {sy * ct, st, cy * ct, 0.0f};
+  m.r[3] = {p.x + r.uni(-0.5f, 0.5f), p.y + r.uni(-0.5f, 0.5f), p.z + r.uni(-0.5f, 0.5f), 1.0f};
+  if (r.chance(3)) {
+    m.r[1] = {1.0f, -0.0f, 0.0f, 0.0f};
+    m.r[3] = {-0.0f, -0.0f, -0.0f, 1.0f};
+  }
+  if (r.chance(2)) m.r[1].y = NAN;
+  if (r.chance(2)) m.r[1].z = NAN;
+  if (r.chance(1)) m.r[1].x = NAN;
+  if (r.chance(2)) m.r[2].x = NAN;
+  return m;
+}
+
+Vec3 random_vel(Rng& r) {
+  const int k = int(r.next() % 5);
+  const float s = k == 0   ? 0.0f
+                  : k == 1 ? r.uni(0.0f, 0.002f)
+                  : k == 2 ? r.uni(0.0f, 3.0f)
+                  : k == 3 ? r.uni(0.0f, 20.0f)
+                           : 2.0f + r.uni(-2e-6f, 2e-6f);
+  const float a = r.uni(-3.2f, 3.2f);
+  Vec3 v = {std::cos(a) * s, r.uni(-6.0f, 6.0f), std::sin(a) * s};
+  if (r.chance(5)) v.x = 0.0f;
+  if (r.chance(5)) v.z = 0.0f;
+  if (r.chance(1)) v.z = NAN;
+  if (r.chance(1)) v.x = NAN;
+  return v;
+}
+
+void random_inputs(Rng& r, WallHunter& h, const TestWorld& w) {
+  HunterInput& in = g_in;
+  in.actor = random_frame(r, w.pos);
+  in.hasAnim = r.chance(70);
+  in.anim = random_frame(r, w.pos);
+  in.stick = rdir(r);
+  const int k = int(r.next() % 5);
+  in.stickMag = k == 0 ? 0.0f : k == 1 ? 0.00005f : k == 2 ? 0.0001f : k == 3 ? r.uni(0.0f, 1.0f) : NAN;
+  in.vel = random_vel(r);
+  in.vel1 = r.chance(30) ? in.vel : random_vel(r);
+  in.platform = r.chance(50) ? 0u : uint32_t(r.next());
+  in.moveMode = uint8_t(r.next() % 3);
+  in.groundValid = uint8_t(r.chance(70));
+  const int g = int(r.next() % 5);
+  in.groundHeight = g == 0 ? 4.0f : g == 1 ? 15.0f : g == 2 ? NAN : r.uni(0.0f, 20.0f);
+  in.groundFlags = uint32_t(r.next()) & (r.chance(50) ? 0x280u : 0xffffffffu);
+  in.tracker104 = {r.uni(-3, 3), r.uni(-3, 3), r.uni(-3, 3)};
+  in.tracker110 = {r.uni(-3, 3), r.uni(-3, 3), r.uni(-3, 3)};
+  in.tracker76f = uint8_t(r.next());
+  in.x24d0 = r.chance(50), in.x24d1 = r.chance(50);
+  in.state4000 = r.chance(30), in.state10000 = r.chance(30), in.state4 = r.chance(25), in.state40000 = r.chance(25);
+  in.fallReact = r.chance(40), in.ventTransitionWall = r.chance(15), in.zipToVent = r.chance(15);
+  in.wallCrawlEnter = r.chance(20);
+  g_graph = r.chance(70);
+  g_graphVar = r.chance(50) ? 0x248b72beu : uint32_t(r.next());
+  g_pose.narrow = g_graph && g_graphVar == 0x248b72be;
+  g_pose.hasCrawl = in.wallCrawlEnter;
+  g_pose.crawl = random_frame(r, w.pos);
+
+  h.frame = random_frame(r, w.pos);
+  h.frameOverride = random_frame(r, w.pos);
+  h.vel = random_vel(r);
+  h.velDir = rdir(r);
+  h.wanted = rdir(r);
+  h.tracker104 = in.tracker104;
+  h.wantedOverride = {};
+  if (r.chance(30)) h.wantedOverride = rdir(r);
+  if (r.chance(5)) h.wantedOverride = {-0.0f, 0.0f, -0.0f};
+  if (r.chance(3)) h.wantedOverride = {NAN, 0.0f, 0.0f};
+  h.useDir = uint8_t(r.chance(20));
+  h.dirAngle = r.uni(-180.0f, 180.0f), h.dir2Angle = r.uni(-180.0f, 180.0f), h.dir2Scale = r.uni(0.0f, 3.0f);
+  h.fan7Standing = uint8_t(r.chance(40));
+  h.shapeOn = 0;
+  h.on = uint8_t(r.chance(95));
+  h.sideOn = uint8_t(r.chance(70));
+  h.fallReact = uint8_t(r.chance(50));
+  h.state10000 = uint8_t(r.chance(30));
+  h.fan7On = uint8_t(r.chance(60));
+  h.fan7.range = r.chance(50) ? 0.0f : r.uni(0.0f, 15.0f);
+  wire_hunter(h);
+}
+
+int test_frame() {
+  ts::Checker k{"hunter frame"};
+  Rng r(23);
+  HunterRunner run;
+  auto h = std::make_unique<WallHunter>();
+  TestWorld w;
+  uint64_t crawl = 0, fan7 = 0, side = 0;
+  for (uint64_t i = 0; i < 40000; i++) {
+    random_world(r, w);
+    random_hunter(r, *h, w);
+    random_inputs(r, *h, w);
+    TestWorld wf = w;
+    if (r.chance(50)) {
+      wf.coherent = true, wf.hitPct = 100, wf.flagPct = 100, wf.livePct = 100, wf.base = r.uni(0.1f, 0.4f);
+      const Vec3& n = h->fan7.ray[2].normal;
+      wf.wallN = {n.x, 0.0f, n.z};
+      for (const Fan* f : {&h->fan[0], &h->fan[3], &h->fan7})
+        for (const FanRay& q : f->ray) wf.geom[q.handle] = {q.start, q.end};
+    }
+    using Collect = MSABI void (*)(void*, float);
+    run.run(k, *h, wf, uint32_t(r.next()), [](WallHunter* q) { ((Collect)RVA(0xf64410))(q, 0.016f); return 0u; },
+            [](WallHunter& q, World& x) { collect_frame(q, x, g_in); return 0u; }, "collect frame 0xf64410", i);
+    using Issue = MSABI void (*)(void**, uint32_t, float);
+    run.run(k, *h, w, uint32_t(r.next()), [](WallHunter* q) {
+      q->_component[0x25] = 1;
+      void* list[1] = {q};
+      ((Issue)RVA(0xf5d3c0))(list, 1, 0.016f);
+      return 0u;
+    }, [](WallHunter& q, World& x) { issue_frame(q, x, g_pose); return 0u; }, "issue frame 0xf5d3c0", i);
+    crawl += h->on && h->crawl;
+    fan7 += h->on && h->fan7On;
+    side += run.a->sidePending && !h->sidePending;
+  }
+  std::printf("hunter frame: %llu cases, %llu rays, %llu sweeps, %llu results with hits; issues: %llu crawl, "
+              "%llu fan 7, %llu side\n",
+              (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
+              (unsigned long long)run.st.hits, (unsigned long long)crawl, (unsigned long long)fan7,
+              (unsigned long long)side);
+  return k.report();
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -943,5 +1186,6 @@ int main(int, char**) {
     rc |= test_random(run);
   }
   rc |= test_hunter();
+  rc |= test_frame();
   return rc;
 }

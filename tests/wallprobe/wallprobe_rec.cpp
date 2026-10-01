@@ -160,6 +160,7 @@ struct RecWorld final : World {
     return list(r);
   }
   float moverRadius() override { return radius; }
+  Vec3 platformPoint(uint32_t, const Vec3&) override { std::abort(); }  // WallHunter only; not in these recordings
 };
 
 struct Session {
