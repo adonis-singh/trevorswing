@@ -177,7 +177,6 @@ struct OverLedgeEnterCalls {
   virtual void CameraTopCrest() = 0;  // 0x12f4be0(driver): 0x105fce0(cam, &handle, 0, OverLedgeCameraSettle(...))
   virtual void CameraHintSet(const Vec3& v) = 0;  // cam +0x14c = v, +0x158 = 1
 };
-struct OverLedgeEnterEnv : JumpEnterEnv, OverLedgeEnterCalls {};
 
 // 0x12f4be0's TargetSettle description for override slot 0, from the HeroCameraManager vf16 (vtable +0x80) matrix:
 // the flattened camera forward pitched 8 deg about the camera's right row, rates scaled by the forward's pitch.
@@ -187,11 +186,12 @@ camera::CameraSettleDesc OverLedgeCameraSettle(const Mat4& camera);
 // HeroStateJumpOverLedgeLocal OnEnter 0x12f35c0 after its JumpOnEnter 0x12e82d0: s is the jump driver, t its tail
 // at +0x3a0.
 void OverLedgeEnterTail(const FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterCalls& c);
-void OverLedgeOnEnter(FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterEnv& env);
+void OverLedgeOnEnter(FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, JumpEnterEnv& env,
+                      OverLedgeEnterCalls& c);
 // HeroStateWallRunTopCrestLocal OnEnter 0x1434000: OverLedgeOnEnter, then TopCrestEnterTail.
 void TopCrestEnterTail(OverLedgeTail& t, TopCrestTail& tc);
-void TopCrestOnEnter(FallDriver& s, OverLedgeTail& t, TopCrestTail& tc, const OverLedgeData& d,
-                     OverLedgeEnterEnv& env);
+void TopCrestOnEnter(FallDriver& s, OverLedgeTail& t, TopCrestTail& tc, const OverLedgeData& d, JumpEnterEnv& env,
+                     OverLedgeEnterCalls& c);
 
 // Engine calls of CheckTransitions 0x12f3970.
 struct OverLedgeCheckCalls {

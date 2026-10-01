@@ -272,12 +272,13 @@ camera::CameraSettleDesc OverLedgeCameraSettle(const Mat4& camera) {
   return d;
 }
 
-void OverLedgeOnEnter(FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, OverLedgeEnterEnv& env) {
+void OverLedgeOnEnter(FallDriver& s, OverLedgeTail& t, const OverLedgeData& d, JumpEnterEnv& env,
+                      OverLedgeEnterCalls& c) {
   FallData base;
   static_assert(sizeof base == sizeof d);
   std::memcpy(&base, &d, sizeof base);  // JumpOnEnter reads the jump data base (+0x00..+0x9c) only
   JumpOnEnter(s, base, env);
-  OverLedgeEnterTail(s, t, d, env);
+  OverLedgeEnterTail(s, t, d, c);
 }
 
 void TopCrestEnterTail(OverLedgeTail& t, TopCrestTail& tc) {
@@ -286,9 +287,9 @@ void TopCrestEnterTail(OverLedgeTail& t, TopCrestTail& tc) {
   tc.f4f4 = 0;
 }
 
-void TopCrestOnEnter(FallDriver& s, OverLedgeTail& t, TopCrestTail& tc, const OverLedgeData& d,
-                     OverLedgeEnterEnv& env) {
-  OverLedgeOnEnter(s, t, d, env);
+void TopCrestOnEnter(FallDriver& s, OverLedgeTail& t, TopCrestTail& tc, const OverLedgeData& d, JumpEnterEnv& env,
+                     OverLedgeEnterCalls& c) {
+  OverLedgeOnEnter(s, t, d, env, c);
   TopCrestEnterTail(t, tc);
 }
 

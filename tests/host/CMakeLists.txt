@@ -15,6 +15,11 @@ target_include_directories(airdive_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/
 target_link_libraries(airdive_host PRIVATE msm2port tsrec)
 add_test(NAME airdive_host COMMAND airdive_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tsair)
 
+add_executable(overledge_host overledge_host.cpp ${MSM2HOST}/overledge.cpp ${MSM2HOST}/camera.cpp)
+target_include_directories(overledge_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
+target_link_libraries(overledge_host PRIVATE msm2port tsrec)
+add_test(NAME overledge_host COMMAND overledge_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/overledge.tsol)
+
 add_executable(airtrick_host airtrick_host.cpp ${MSM2HOST}/airtrick.cpp)
 target_include_directories(airtrick_host PRIVATE ${MSM2HOST})
 target_link_libraries(airtrick_host PRIVATE msm2port tsrec)
