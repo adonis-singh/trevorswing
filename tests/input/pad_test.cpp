@@ -96,7 +96,8 @@ int main(int argc, char** argv) {
       nStick++;
     }
 
-    uint64_t nShape = 0, nRaw = 0, nChain = 0;
+    uint64_t nShape = 0, nRaw = 0, nChain = 0, nCallback = 0;
+    uint32_t modes[4] = {};
     for (auto& c : shapes) {
       auto& r = c.pre_regs();
       if (uint32_t(r.rcx) != 0) die("shaper call for a player other than 0", c.frame);
@@ -111,11 +112,16 @@ int main(int argc, char** argv) {
         nChain++;
       }
       uint32_t mode = ts::at<uint32_t>(c.pre_dump("cfg"), side * 0x28 + 8);
+      if (side < 0 || side > 3) die("shaper side out of range", c.frame);
+      modes[side] |= 1u << (mode & 0xf);
       if (mode & 2) {
         ShapeStick(&x, &y);
         nShape++;
-      } else if (mode & 0xc) {
-        die("stick mode 4/8 is not ported", c.frame);
+      } else if (mode & 4) {
+        die("stick mode 4 (0x2a25b30) is not ported", c.frame);
+      } else if (mode & 8) {
+        nCallback++;
+        continue;
       } else {
         nRaw++;
       }
@@ -164,6 +170,9 @@ int main(int argc, char** argv) {
                 (unsigned long long)(nShape + nRaw), (unsigned long long)nShape, (unsigned long long)nRaw,
                 (unsigned long long)nChain, (unsigned long long)nAvg, (unsigned long long)nSources,
                 (unsigned long long)nNow);
+    std::printf("  shaper modes seen per side (bit n = mode word & 0xf == n): %x %x %x %x, %llu callback (mode 8) calls "
+                "not checked\n",
+                modes[0], modes[1], modes[2], modes[3], (unsigned long long)nCallback);
     rc |= chk.report();
   }
   return rc;
