@@ -18,6 +18,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <unordered_map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -117,12 +118,16 @@ struct TestWorld final : World {
   uint32_t seed = 0, next = 0;
   int hitPct = 75;
   float radius = 0.4f;
-  Vec3 pos{}, center{}, wallN{};
+  Vec3 pos{}, center{}, wallN{}, laneDir{};
   uint8_t config[0x100]{};
   std::vector<Op> ops;
   std::deque<std::vector<Hit>> hitStore;
   std::deque<HitList> lists;
   uint64_t hits = 0, multi = 0;
+  // Coherent mode: hits of a recorded request lie along it near `base`, mostly flagged as walls.
+  bool coherent = false;
+  float base = 2.0f;
+  std::unordered_map<uint32_t, std::pair<Vec3, Vec3>> geom;
 
   void reset(uint32_t s) {
     seed = s, next = 0;
@@ -133,6 +138,7 @@ struct TestWorld final : World {
   uint32_t add(char kind, const Vec3& from, const Vec3& to, float radius, uint8_t preset, uint16_t mask,
                uint16_t maxHits, uint8_t flags14, uint8_t arg, const Vec3& move = {}) {
     const uint32_t h = ((seed + next++) & 0xfff) | 0x10000;
+    geom[h] = {from, to};
     ops.push_back({kind, h, preset, arg, flags14, mask, maxHits,
                    {from.x, from.y, from.z, to.x, to.y, to.z, radius, move.x, move.y, move.z}});
     return h;
@@ -143,7 +149,7 @@ struct TestWorld final : World {
   HitList* lookup(uint32_t& handle) {
     const uint32_t h = handle;
     handle = kNoProbe;
-    Rng r(uint64_t(seed) << 32 | h);
+    Rng r(Rng(uint64_t(seed) << 32 | h).next());
     if (!is_live(h) || !r.chance(hitPct)) return nullptr;
     const int n = r.chance(50) ? 1 : int(r.next() % 6) + 1;
     std::vector<Hit>& v = hitStore.emplace_back(n);
@@ -156,8 +162,9 @@ struct TestWorld final : World {
       const float a = r.uni(-3.2f, 3.2f), b = r.uni(-1.5f, 1.5f);
       x.normal = {std::cos(a) * std::cos(b), std::sin(b), std::sin(a) * std::cos(b)};
       if (r.chance(50)) {
-        const float e = r.chance(50) ? 0.0f : r.uni(-0.3f, 0.3f);
-        x.normal = {wallN.x + r.uni(-0.3f, 0.3f), wallN.y + e, wallN.z + r.uni(-0.3f, 0.3f)};
+        const float k = r.chance(50) ? 0.03f : 0.3f;
+        const float e = r.chance(50) ? 0.0f : r.uni(-k, k);
+        x.normal = {wallN.x + r.uni(-k, k), wallN.y + e, wallN.z + r.uni(-k, k)};
       }
       if (r.chance(2)) x.normal = {};
       if (r.chance(1)) x.normal.x = NAN;
@@ -165,6 +172,19 @@ struct TestWorld final : World {
       if (r.chance(30) && &x != &v[0]) x.pos = {v[0].pos.x + r.uni(-0.4f, 0.4f), v[0].pos.y + r.uni(-0.4f, 0.4f),
                                                  v[0].pos.z + r.uni(-0.4f, 0.4f)};
       x.part = int16_t(r.next());
+      const auto g = geom.find(h);
+      if (coherent && g != geom.end()) {
+        const Vec3 &a = g->second.first, &b = g->second.second;
+        const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const float d = (base + (r.chance(80) ? r.uni(-0.6f, 0.6f) : r.uni(-3.0f, 3.0f))) / (l > 0 ? l : 1.0f);
+        x.pos = {a.x + dx * d, a.y + dy * d, a.z + dz * d};
+        if (r.chance(85)) x.flags |= 0x280;
+        if (r.chance(80)) {
+          const float k = r.chance(70) ? 0.01f : 0.1f;
+          x.normal = {wallN.x + r.uni(-k, k), wallN.y + r.uni(-k, k), wallN.z + r.uni(-k, k)};
+        }
+      }
     }
     hits++;
     if (n > 1) multi++;
@@ -190,6 +210,7 @@ struct TestWorld final : World {
     return lookup(h);
   }
   float moverRadius() override { return radius; }
+  Vec3 lane(const Vec3&, float) override { return laneDir; }
   static uint32_t entity_id(uint32_t handle) { return handle % 7 == 0 ? 0 : handle * 0x9e3779b1u; }
 
   static uint16_t mask_of(const Filter& f) {
@@ -249,6 +270,10 @@ MSABI void* s_sweep_now(void*, const uint8_t* params, const float* from, const f
   return g_world->lookup(h);
 }
 MSABI const Vec3* s_actor_pos(void*) { return &g_world->pos; }
+MSABI Vec3* s_lane(Vec3* out, void*, const Vec3*, float, uint8_t, uint8_t) {
+  *out = g_world->laneDir;
+  return out;
+}
 MSABI const uint8_t* s_config(void*) { return g_world->config - 0; }
 uint64_t g_bad_target;
 MSABI void s_unknown() {
@@ -269,7 +294,7 @@ const Site kSites[] = {
 void patch_sites() {
   const std::map<uint64_t, void*> stubs = {
       {0x2c006d0, (void*)&s_ray},        {0x2c00900, (void*)&s_sweep},     {0x2beea10, (void*)&s_result},     {0x2bf17e0, (void*)&s_entity},
-      {0x2beead0, (void*)&s_live},       {0x2c007d0, (void*)&s_capsule},       {0x2c00950, (void*)&s_sweep_now},
+      {0x2beead0, (void*)&s_live},       {0x1423c00, (void*)&s_lane},       {0x2c007d0, (void*)&s_capsule},       {0x2c00950, (void*)&s_sweep_now},
       {0x29ba760, (void*)&s_actor_pos},  {0x107dd60, (void*)&s_config},    {0x2bcdee0, (void*)&s_params_init},
       {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&stub_void},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},
@@ -380,6 +405,28 @@ void random_state(Rng& r, WallContourProbe& p) {
   }
 }
 
+void random_fan(Rng& r, Fan& f, const Vec3& n) {
+  uint8_t* b = reinterpret_cast<uint8_t*>(&f);
+  for (size_t i = 0; i + 4 <= sizeof f; i += 4) {
+    const float x = r.uni(-4.0f, 4.0f);
+    std::memcpy(b + i, &x, 4);
+  }
+  for (FanRay& q : f.ray) {
+    q.handle = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
+    q.start = {r.uni(-3, 3), r.uni(-3, 3), r.uni(-3, 3)};
+    q.end = r.chance(5) ? q.start : Vec3{q.start.x + r.uni(-8, 8), q.start.y + r.uni(-8, 8), q.start.z + r.uni(-8, 8)};
+    const float e = r.chance(60) ? 0.03f : 0.6f;
+    q.flat = {n.x + r.uni(-e, e), 0.0f, n.z + r.uni(-e, e)};
+    q.normal = {n.x + r.uni(-e, e), n.y + r.uni(-e, e), n.z + r.uni(-e, e)};
+    q.dist = r.chance(20) ? 100.0f : r.uni(0.0f, 8.0f);
+    q.hit = uint8_t(r.chance(60)), q.wall = uint8_t(r.chance(60));
+    q.flag9 = uint8_t(r.chance(50)), q.solid = uint8_t(r.chance(50));
+  }
+  f.range = r.chance(20) ? 0.0f : r.uni(1.0f, 10.0f);
+  f.minDist = r.chance(30) ? 1e30f : r.uni(0.0f, 10.0f);
+  f.sweepsOnly = uint8_t(r.chance(30));
+}
+
 void random_world(Rng& r, TestWorld& w) {
   w.pos = {r.uni(-500, 500), r.uni(-5, 200), r.uni(-500, 500)};
   w.center = {w.pos.x + r.uni(-2, 2), w.pos.y + r.uni(-2, 4), w.pos.z + r.uni(-2, 2)};
@@ -388,6 +435,7 @@ void random_world(Rng& r, TestWorld& w) {
   std::memcpy(w.config + 0xb0, c, sizeof c);
   w.hitPct = r.chance(20) ? 100 : int(r.next() % 101);
   w.radius = r.chance(3) ? NAN : r.uni(0.2f, 0.6f);
+  w.laneDir = r.chance(10) ? Vec3{0.0f, 1.0f, 0.0f} : rdir(r);
 }
 
 // ---- Comparison -----------------------------------------------------------------------------------------
@@ -447,20 +495,29 @@ struct Runner {
   template <class F>
   void run(ts::Checker& k, const WallContourProbe& in, const TestWorld& w, uint32_t seed, uint64_t rva, F port,
            const char* what, uint64_t i) {
+    run_with(k, in, w, seed, [&](WallContourProbe* q) {
+      if (rva == 0xf56700)
+        ((MSABI void (*)(void*, float))RVA(rva))(q, dt);
+      else
+        ((Fn)RVA(rva))(q);
+    }, port, what, i);
+  }
+
+  template <class O, class F>
+  void run_with(ts::Checker& k, const WallContourProbe& in, const TestWorld& w, uint32_t seed, O orig, F port,
+                const char* what, uint64_t i) {
     *a = in, *b = in;
     wire(*a), wire(*b);
     for (TestWorld* x : {&wa, &wb}) {
-      x->pos = w.pos, x->center = w.center, x->hitPct = w.hitPct, x->wallN = in.normal, x->radius = w.radius;
+      x->pos = w.pos, x->center = w.center, x->hitPct = w.hitPct, x->wallN = w.wallN, x->radius = w.radius;
+      x->laneDir = w.laneDir, x->coherent = w.coherent, x->base = w.base, x->geom = w.geom;
       std::memcpy(x->config, w.config, sizeof x->config);
       x->reset(seed);
       x->hits = x->multi = 0;
     }
     g_world = &wa;
     std::memcpy(g_fakes->mover + 0x78, &w.radius, 4);
-    if (rva == 0xf56700)
-      ((MSABI void (*)(void*, float))RVA(rva))(a.get(), dt);
-    else
-      ((Fn)RVA(rva))(a.get());
+    orig(a.get());
     port(*b, wb);
     if (std::getenv("WALLPROBE_DEBUG") && std::memcmp(&a->tapBase, &b->tapBase, 12)) {
       float c[5];
@@ -485,6 +542,7 @@ int test_random(Runner& run) {
   for (uint64_t i = 0; i < 20000; i++) {
     random_state(r, *p);
     random_world(r, w);
+    w.wallN = p->normal;
     run.run(k, *p, w, uint32_t(r.next()), 0xf53160, [](WallContourProbe& q, World& x) { issue_taps(q, x); },
             "issue taps 0xf53160", i);
     run.run(k, *p, w, uint32_t(r.next()), 0xf55ae0, [](WallContourProbe& q, World& x) { collect_taps(q, x); },
@@ -497,6 +555,43 @@ int test_random(Runner& run) {
             "collect ground 0xf53b60", i);
     run.run(k, *p, w, uint32_t(r.next()), 0xf50f40, [](WallContourProbe& q, World& x) { issue_body(q, x); },
             "issue body 0xf50f40", i);
+    {
+      const Vec3 n = r.chance(50) ? Vec3{p->normal.x, 0.0f, p->normal.z} : rdir(r);
+      random_fan(r, p->fanA, n);
+      TestWorld wf = w;
+      wf.wallN = n;
+      const Vec3 dir = r.chance(50) ? Vec3{-n.x, -n.y, -n.z} : rdir(r);
+      const Vec3 o = {w.pos.x + r.uni(-1, 1), w.pos.y + r.uni(-1, 1), w.pos.z + r.uni(-1, 1)};
+      const bool raised = r.chance(30), single = r.chance(30);
+      const Filter flt = {uint8_t(r.chance(50) ? 3 : 0xf), uint16_t(r.chance(50) ? 0 : 0x280), 1};
+      run.run_with(k, *p, wf, uint32_t(r.next()), [&](WallContourProbe* q) {
+        alignas(16) uint8_t params[0x18];
+        s_params_init(params, flt.preset);
+        params[0x14] = 4;
+        const uint16_t mask = TestWorld::mask_of(flt);
+        std::memcpy(params + 6, &mask, 2);
+        ((MSABI void (*)(void*, const Vec3*, const Vec3*, void*, uint8_t, uint8_t, uint8_t))RVA(0xf62af0))(
+            &q->fanA, &dir, &o, params, raised, single, 0);
+      }, [&](WallContourProbe& q, World& x) { issue_fan(q.fanA, x, dir, o, flt, raised, single); },
+      "issue fan 0xf62af0", i);
+      random_fan(r, p->fanA, n);
+      if (r.chance(80)) std::memset(&p->fanA, 0, sizeof p->fanA);
+      {
+        TestWorld wi = wf;
+        wi.reset(uint32_t(r.next()));
+        issue_fan(p->fanA, wi, dir, o, flt, raised, single);
+        wf.geom = wi.geom;
+      }
+      wf.coherent = r.chance(70);
+      wf.base = r.uni(0.3f, 6.0f);
+      if (wf.coherent) wf.hitPct = r.chance(50) ? 100 : 95;
+      const float limit = r.chance(70) ? 0.0f : r.uni(0.0f, 6.0f);
+      run.run_with(k, *p, wf, uint32_t(r.next()), [&](WallContourProbe* q) {
+        ((MSABI void (*)(void*, float))RVA(0xf5e8c0))(&q->fanA, limit);
+      }, [&](WallContourProbe& q, World& x) { collect_fan(q.fanA, x, limit); }, "collect fan 0xf5e8c0", i);
+      run.run(k, *p, w, uint32_t(r.next()), 0xf51b20, [](WallContourProbe& q, World& x) { issue_lane_fan(q, x); },
+              "lane fan 0xf51b20", i);
+    }
     run.dt = r.chance(5) ? 0.0f : r.uni(0.005f, 0.1f);
     if (r.chance(5)) p->clearTimer = 0.1f - run.dt;
     run.run(k, *p, w, uint32_t(r.next()), 0xf56700,

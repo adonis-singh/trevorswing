@@ -67,7 +67,7 @@ void activate(WallContourProbe& p) {
   p.rawNormal = {0.0f, 0.0f, 1.0f};
   p.normal = p.rawNormal;
   p.offset = {};
-  p.x80 = 0;
+  p.laneAngle = 0.0f;
   p.x84 = 0;
   reset(p);
 }
@@ -90,8 +90,8 @@ void reset(WallContourProbe& p) {
   std::memset(p.contour, 0, sizeof p.contour);
   std::memset(p.range, 0, sizeof p.range);
   std::memset(p.clearHandle, 0, sizeof p - offsetof(WallContourProbe, clearHandle));
-  std::memset(p.fanA, 0, sizeof p.fanA);
-  std::memset(p.fanB, 0, sizeof p.fanB);
+  std::memset(&p.fanA, 0, sizeof p.fanA);
+  std::memset(&p.fanB, 0, sizeof p.fanB);
 }
 
 void sort_hits(HitList& r) {
@@ -385,6 +385,202 @@ void issue_body(WallContourProbe& p, World& w) {
   const Vec3 move = {float(thirty * p.capDir.x), float(thirty * p.capDir.y), float(thirty * p.capDir.z)};
   p.capHandle = w.capsule(bottom, top, p.radius, move, {3, 0, 1});
   p.capPending = 1;
+}
+
+void issue_fan(Fan& f, World& w, const Vec3& dir, const Vec3& o, const Filter& flt, bool raised, bool single) {
+  const sf r = single ? sf(0.35f) : sf(0.4f);
+  sf sx = dir.z, sz = -sf(dir.x);
+  const sf m = fmax_sse(fmax_sse(fabs_bits(sz), sf(0.0f)), fabs_bits(sx));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    const sf z = inv * sz, x = inv * sx;
+    const sf l = sf(1.0f) / sqrt_ss(z * z + x * x);
+    sx = l * x, sz = l * z;
+  }
+  sf loY = (sf(o.y) + r) + sf(0.25f);
+  sf hiY = (sf(1.8f) - r) + o.y;
+  if (raised) {
+    hiY = sf(o.y) + sf(0.5f);
+    loY = sf(o.y) - sf(0.5f);
+  }
+  const Vec3 lo = {o.x, float(loY), o.z}, hi = {o.x, float(hiY), o.z};
+  const sf L = sf(1e-4f) < sf(f.range) ? sf(f.range) : sf(6.5f);
+  const sf s1x = sx * sf(0.1f), s1z = sz * sf(0.1f);
+  const sf Dx = sf(dir.x) * L, Dy = sf(dir.y) * L, Dz = sf(dir.z) * L;
+  f.ray[0].start = lo;
+  f.ray[0].end = {float(sf(lo.x) + Dx), float(loY + Dy), float(sf(lo.z) + Dz)};
+  const sf s2x = sx * sf(0.35f), s2z = sz * sf(0.35f);
+  f.ray[0].hit = 0;
+  f.ray[0].handle = w.sweep(lo, f.ray[0].end, float(r), flt);
+  f.ray[1].hit = 0;
+  if (single) {
+    f.ray[1].handle = kNoProbe;
+    f.dir = dir;
+    return;
+  }
+  f.ray[1].start = hi;
+  f.ray[1].end = {float(Dx + hi.x), float(Dy + hiY), float(Dz + hi.z)};
+  f.ray[1].handle = w.sweep(hi, f.ray[1].end, float(r), flt);
+  const float md = f.minDist;
+  if (f.sweepsOnly && !(md < 1e30f || md > 1e30f)) {
+    f.dir = dir;
+    return;
+  }
+  auto ray = [&](FanRay& q, const Vec3& s, const Vec3& e) {
+    q.start = s;
+    q.end = e;
+    q.hit = 0;
+    q.handle = w.ray(s, e, flt, 0);
+  };
+  Vec3 s = {float(s2x + lo.x), lo.y, float(s2z + lo.z)};
+  ray(f.ray[2], s, {float(Dx + s.x), float(Dy + loY), float(Dz + s.z)});
+  s = {float(s1x + lo.x), lo.y, float(s1z + lo.z)};
+  ray(f.ray[3], s, {float(sf(s.x) + Dx), float(Dy + loY), float(sf(s.z) + Dz)});
+  s = {float(sf(lo.x) - s1x), lo.y, float(sf(lo.z) - s1z)};
+  ray(f.ray[4], s, {float(sf(s.x) + Dx), float(Dy + loY), float(sf(s.z) + Dz)});
+  s = {float(sf(lo.x) - s2x), lo.y, float(sf(lo.z) - s2z)};
+  ray(f.ray[5], s, {float(sf(s.x) + Dx), float(Dy + loY), float(sf(s.z) + Dz)});
+  s = {float(s2x + hi.x), hi.y, float(s2z + hi.z)};
+  ray(f.ray[6], s, {float(sf(s.x) + Dx), float(Dy + hiY), float(sf(s.z) + Dz)});
+  s = {float(s1x + hi.x), hi.y, float(s1z + hi.z)};
+  ray(f.ray[7], s, {float(sf(s.x) + Dx), float(Dy + hiY), float(sf(s.z) + Dz)});
+  s = {float(sf(hi.x) - s1x), hi.y, float(sf(hi.z) - s1z)};
+  ray(f.ray[8], s, {float(sf(s.x) + Dx), float(Dy + hiY), float(sf(s.z) + Dz)});
+  s = {float(sf(hi.x) - s2x), hi.y, float(sf(hi.z) - s2z)};
+  ray(f.ray[9], s, {float(Dx + s.x), float(Dy + hiY), float(Dz + s.z)});
+  f.dir = dir;
+}
+
+void collect_fan_ray(FanRay& r, World& w) {
+  HitList* h = w.live(r.handle) ? w.result(r.handle) : nullptr;
+  if (!h) {
+    r.dist = 100.0f;
+    r.solid = r.wall = r.flag9 = r.hit = 0;
+    return;
+  }
+  sf dx = sf(r.end.x) - r.start.x, dy = sf(r.end.y) - r.start.y, dz = sf(r.end.z) - r.start.z;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    const sf y = inv * dy, z = inv * dz, x = inv * dx;
+    const sf l = sf(1.0f) / sqrt_ss((y * y + x * x) + z * z);
+    dx = l * x, dy = l * y, dz = l * z;
+  }
+  const Hit& a = h->hits[0];
+  r.entity = entity_of(w, a);
+  r.pos = a.pos;
+  sf fx = a.normal.x, fz = a.normal.z;
+  const sf m2 = fmax_sse(fmax_sse(fabs_bits(fz), sf(0.0f)), fabs_bits(fx));
+  if (m2 > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m2;
+    const sf x = inv * fx, z = inv * fz;
+    const sf l = sf(1.0f) / sqrt_ss(z * z + x * x);
+    fx = l * x, fz = l * z;
+  }
+  r.flat = {float(fx), 0.0f, float(fz)};
+  r.normal = a.normal;
+  const sf sq = (fx * fx + sf(0.0f) * sf(0.0f)) + fz * fz;
+  if (!(sq >= sf(0.001f))) r.flat = r.normal;
+  r.dist = float(((sf(r.pos.y) - r.start.y) * dy + (sf(r.pos.x) - r.start.x) * dx) + (sf(r.pos.z) - r.start.z) * dz);
+  r.hit = 1;
+  r.wall = (a.flags >> 7) & 1;
+  r.flag9 = (a.flags >> 9) & 1;
+  r.solid = (a.flags & 3) != 0;
+  r.part = a.part;
+}
+
+void collect_fan(Fan& f, World& w, float limit) {
+  for (FanRay& r : f.ray) collect_fan_ray(r, w);
+  FanRay* R = f.ray;
+  f.part = R[0].part;
+  f.okA = f.okB = 0;
+  f.minDist = 1e30f;
+  sf md = 1e30f;
+  if (R[0].hit) md = fmin_sse(sf(R[0].dist), md), f.minDist = float(md);
+  if (R[1].hit) md = fmin_sse(sf(R[1].dist), md), f.minDist = float(md);
+  bool a = false;
+  if (R[0].hit && R[1].hit && !(fabs_bits(sf(R[0].dist) - R[1].dist) >= sf(1.05f))) {
+    a = R[3].wall && R[4].wall && R[7].wall && R[8].wall;
+    if (a) f.okA = 1;
+    if (R[3].flag9 && R[4].flag9 && R[7].flag9 && R[8].flag9) f.okB = 1;
+  }
+  if (!(md >= sf(limit))) f.okA = 0;
+  auto clear = [](const FanRay& q, uint8_t bit) { return !(q.hit && !bit); };
+  const bool wallLo = clear(R[2], R[2].wall) && clear(R[5], R[5].wall);
+  const bool wallHi = clear(R[6], R[6].wall) && clear(R[9], R[9].wall);
+  const bool f9Lo = clear(R[2], R[2].flag9) && clear(R[5], R[5].flag9);
+  const bool f9Hi = clear(R[6], R[6].flag9) && clear(R[9], R[9].flag9);
+  const sf nearLo = fmin_sse(sf(R[4].dist), sf(R[3].dist)), farLo = fmin_sse(sf(R[5].dist), sf(R[2].dist));
+  const bool openLo = farLo > nearLo - sf(0.4f);
+  const sf farHi = fmin_sse(sf(R[9].dist), sf(R[6].dist)), nearHi = fmin_sse(sf(R[8].dist), sf(R[7].dist));
+  const bool openHi = farHi > nearHi - sf(0.4f);
+  if (!((wallLo || openLo) && (wallHi || openHi))) f.okA = 0;
+  if (!((f9Lo || openLo) && (f9Hi || openHi))) f.okB = 0;
+  const Vec3 s1 = SlerpDir(R[3].flat, R[4].flat, 0.5f), s2 = SlerpDir(R[7].flat, R[8].flat, 0.5f);
+  const Vec3 s3 = SlerpDir(R[3].normal, R[4].normal, 0.5f), s4 = SlerpDir(R[7].normal, R[8].normal, 0.5f);
+  sf ax = sf(s1.x) + s2.x, ay = sf(s1.y) + s2.y, az = sf(s1.z) + s2.z;
+  sf bx = sf(s3.x) + s4.x, by = sf(s3.y) + s4.y, bz = sf(s3.z) + s4.z;
+  sf n = 2.0f;
+  auto add = [&](const FanRay& q) {
+    ax = ax + q.flat.x, ay = ay + q.flat.y, az = az + q.flat.z;
+    bx = bx + q.normal.x, by = by + q.normal.y, bz = bz + q.normal.z;
+  };
+  if (R[2].wall || R[2].flag9) add(R[2]), n = 3.0f;
+  if (R[5].wall || R[5].flag9) add(R[5]), n = n + sf(1.0f);
+  if (R[6].wall || R[6].flag9) add(R[6]), n = n + sf(1.0f);
+  if (R[9].wall || R[9].flag9) add(R[9]), n = n + sf(1.0f);
+  const sf inv = sf(1.0f) / n;
+  const Vec3 n1 = Norm(Vec3{float(ax * inv), float(ay * inv), float(az * inv)});
+  sf x = bx * inv, y = inv * by, z = bz * inv;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+  if (m > sf(0.0f)) {
+    const sf i2 = sf(1.0f) / m;
+    y = i2 * y, z = i2 * z, x = i2 * x;
+    const sf l = sf(1.0f) / sqrt_ss((y * y + x * x) + z * z);
+    x = l * x, y = l * y, z = l * z;
+  }
+  if (fabs_bits(y) > sf(0.68f)) f.okA = 0;
+  auto agrees1 = [&](const Vec3& v) {
+    return ((sf(n1.y) * v.y + sf(n1.x) * v.x) + sf(n1.z) * v.z) >= sf(0.95f);
+  };
+  auto agrees2 = [&](const Vec3& v) { return ((y * v.y + x * v.x) + z * v.z) >= sf(0.95f); };
+  if (agrees1(R[3].flat) && agrees1(R[4].flat) && agrees1(R[7].flat) && agrees1(R[8].flat) &&
+      agrees2(R[3].normal) && agrees2(R[4].normal) && agrees2(R[7].normal) && agrees2(R[8].normal)) {
+    const float d = R[0].dist > R[1].dist ? R[1].dist : R[0].dist;
+    f.dist = d;
+    f.point = {float(sf(d) * f.dir.x + R[0].start.x), float(sf(d) * f.dir.y + R[0].start.y),
+               float(sf(d) * f.dir.z + R[0].start.z)};
+    f.normal = n1;
+    f.normal2 = {float(x), float(y), float(z)};
+    f.entity = R[0].entity;
+  } else {
+    f.okA = f.okB = 0;
+  }
+}
+
+void issue_lane_fan(WallContourProbe& p, World& w) {
+  std::memset(&p.fanB, 0, sizeof p.fanB);
+  const Vec3 v = w.lane(p.normal, p.laneAngle);
+  if (sf(v.y) > sf(0.9f)) return;
+  const Vec3& n = p.normal;
+  const sf vy = sf(v.y) - v.y;
+  const sf d = (sf(v.x) * n.x + vy * n.y) + sf(v.z) * n.z;
+  sf tz = sf(v.z) - d * n.z, ty = vy - d * n.y, tx = sf(v.x) - d * n.x;
+  const sf m = fmax_sse(fabs_bits(tx), fmax_sse(fabs_bits(tz), fabs_bits(ty)));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    const sf z = inv * tz, y = inv * ty, x = tx * inv;
+    const sf l = sf(1.0f) / sqrt_ss((x * x + y * y) + z * z);
+    tz = z * l, ty = y * l, tx = x * l;
+  }
+  const Vec3 dir = {float(tx), float(ty), float(tz)};
+  const Vec3 a = w.actorPosition();
+  const sf k = 0.2f;
+  const Vec3 o = {float((sf(a.x) - p.offset.x) + k * n.x), float((sf(a.y) - p.offset.y) + k * n.y),
+                  float((sf(a.z) - p.offset.z) + k * n.z)};
+  issue_fan(p.fanB, w, dir, o, {3, 0x280, 1}, false, false);
+  p.fanB.dir = dir;
+  p.fanBPending = 1;
 }
 
 void update_clearance(WallContourProbe& p, World& w, float dt) {

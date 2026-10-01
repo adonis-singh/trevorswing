@@ -56,6 +56,47 @@ struct TapHit {
 };
 static_assert(sizeof(TapHit) == 0x38);
 
+// One test of a Fan (0x54 bytes): issued by IssueSingleTest 0xf62af0, collected by 0xf63af0.
+struct FanRay {
+  uint32_t handle;  // +0x00
+  Vec3 start;       // +0x04
+  Vec3 end;         // +0x10
+  uint32_t entity;  // +0x1c
+  Vec3 pos;         // +0x20
+  Vec3 flat;        // +0x2c horizontal hit normal (the normal when that is shorter than sqrt(0.001))
+  Vec3 normal;      // +0x38
+  int32_t part;     // +0x44
+  uint32_t x48;     // +0x48
+  float dist;       // +0x4c (pos - start) . unit ray; 100 without a hit
+  uint8_t solid;    // +0x50 hit flags & 3
+  uint8_t wall;     // +0x51 hit flags bit 7
+  uint8_t flag9;    // +0x52 hit flags bit 9
+  uint8_t hit;      // +0x53
+};
+static_assert(sizeof(FanRay) == 0x54);
+
+// WallHunterTestData (0x394 bytes): a body-high sweep pair (rays 0, 1) and eight rays 0.1 m and 0.35 m to either
+// side at both heights, all along `dir`. The collect 0xf5e8c0 averages the side normals into `normal`/`normal2`
+// and sets okA (wall-runnable, bit 7) or okB (bit 9) when they agree.
+struct Fan {
+  FanRay ray[10];    // +0x000 0, 1 sweeps low/high; 2/5 low +-0.35; 3/4 low +-0.1; 6/9 high +-0.35; 7/8 high +-0.1
+  uint32_t entity;   // +0x348
+  int32_t part;      // +0x34c
+  Vec3 dir;          // +0x350
+  Vec3 point;        // +0x35c ray 0 start + dist * dir
+  Vec3 normal;       // +0x368 mean horizontal normal
+  Vec3 normal2;      // +0x374 mean normal
+  float minDist;     // +0x380 1e30 when neither sweep hit
+  float dist;        // +0x384
+  uint32_t x388;     // +0x388
+  float range;       // +0x38c test length (6.5 when <= 1e-4)
+  uint8_t okA;       // +0x390
+  uint8_t okB;       // +0x391
+  uint8_t sweepsOnly;  // +0x392 with minDist still 1e30 (or NaN), IssueSingleTest issues the sweeps only
+  uint8_t _393;
+};
+static_assert(sizeof(Fan) == 0x394);
+
 struct WallContourProbe {
   uint8_t _component[0x48];  // +0x00 component header (+0x10 actor, +0x18 time scale, +0x25 flags)
   uint64_t cache;            // +0x48 HeroPointerCache
@@ -63,7 +104,7 @@ struct WallContourProbe {
   Vec3 rawNormal;            // +0x5c wall normal as the wall state gives it
   Vec3 normal;               // +0x68 flat wall normal (out of the wall)
   Vec3 offset;               // +0x74 subtracted from the actor position
-  uint32_t x80;              // +0x80
+  float laneAngle;           // +0x80 stick angle for the lane direction (0x1423c00)
   uint32_t x84;              // +0x84
   uint8_t x88;               // +0x88
   uint8_t active;            // +0x89 a wall state is active this frame
@@ -114,10 +155,10 @@ struct WallContourProbe {
   float upDist;              // +0x123c
   uint8_t upHit;             // +0x1240
   uint8_t _1241[3];
-  uint8_t fanA[0x394];       // +0x1244
+  Fan fanA;                  // +0x1244 20 m above the hero along -normal
   uint8_t fanAPending;       // +0x15d8
   uint8_t _15d9[3];
-  uint8_t fanB[0x394];       // +0x15dc
+  Fan fanB;                  // +0x15dc along the lane direction
   uint8_t fanBPending;       // +0x1970
   uint8_t _1971[3];
   uint8_t range[0xa4];       // +0x1974
@@ -166,6 +207,8 @@ struct World {
   // CollResult_HitEntityId 0x2bf17e0 for a handle with a nonzero generation byte: the entity's +0x68, or 0 when
   // the entity is gone or has flag 0x1000 at +0x5c.
   virtual uint32_t entity(uint32_t handle) = 0;
+  // 0x1423c00(out, actor, &normal, angle, 0, 0): the wall run lane direction (msm2::wallrun::Lane).
+  virtual Vec3 lane(const Vec3& normal, float angle) = 0;
   // 0x2beead0: the request behind h exists (index not 0xffff, generation nonzero, found), finished or not.
   virtual bool live(uint32_t h) = 0;
   // 0x2c00950: sweep answered in the same call; the hits or null.
@@ -181,6 +224,13 @@ void collect_taps(WallContourProbe& p, World& w);  // 0xf55ae0
 void issue_ground(WallContourProbe& p, World& w);  // 0xf51430 IssueGroundTest
 void collect_ground(WallContourProbe& p, World& w);  // 0xf53b60
 void issue_body(WallContourProbe& p, World& w);  // 0xf50f40 IssueBodyTest
+// 0xf62af0 WallHunter::IssueSingleTest(f, filter, origin, dir, raised, single): ray 0 sweep from origin + r + 0.25
+// (raised: -0.5), ray 1 sweep from origin + 1.8 - r (raised: +0.5); r = single ? 0.35 : 0.4. Single issues ray 0
+// only.
+void issue_fan(Fan& f, World& w, const Vec3& dir, const Vec3& origin, const Filter& flt, bool raised, bool single);
+void collect_fan_ray(FanRay& r, World& w);         // 0xf63af0
+void collect_fan(Fan& f, World& w, float limit);   // 0xf5e8c0
+void issue_lane_fan(WallContourProbe& p, World& w);  // 0xf51b20
 // 0xf56700 UpdatePillSpaceTest: clearance in front of the hero (+0x1c84..+0x1c9c), five sweeps at +0x1c70.
 void update_clearance(WallContourProbe& p, World& w, float dt);
 void sort_hits(HitList& r);                   // 0x2bf1b90
