@@ -228,7 +228,6 @@ struct FrameEnv final : WingsFrameEnv {
 
   void Run(Step step, WingsuitGlideLocal& d, float) override {
     const char* name = step == Step::Collider      ? "ww_coll"
-                       : step == Step::Look        ? "ww_look"
                        : step == Step::Pose        ? "ww_pose"
                        : step == Step::Anim        ? "ww_anim"
                        : step == Step::Wind        ? "ww_wind"
@@ -276,6 +275,7 @@ int main(int argc, char** argv) {
       {"ww_steer", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsSteer(d, f.S, h, e); }},
       {"ww_pitch", [](WingsuitGlideLocal& d, const Frame& f, float h, Env&) { WingsPitch(d, f.S, h); }},
       {"ww_strafe", [](WingsuitGlideLocal& d, const Frame& f, float dt, Env&) { WingsStrafe(d, f.S, dt); }},
+      {"ww_look", [](WingsuitGlideLocal& d, const Frame&, float dt, Env& e) { WingsLook(d, dt, e); }},
       {"ww_divemom", [](WingsuitGlideLocal& d, const Frame& f, float dt, Env&) { WingsDiveMomentum(d, f.S, dt); }},
       {"ww_impact",
        [](WingsuitGlideLocal& d, const Frame& f, float dt, Env&) {

@@ -528,6 +528,149 @@ void WingsDiveMomentum(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, floa
   d.setf(0x5c4, d.s(0x5c0) * s.s(0x138));
 }
 
+namespace {
+
+// 0x3504580 (x, y, cap, n, start): least-squares slope of y over x through a ring buffer; 0 when degenerate.
+sf FitSlope(const sf* x, const sf* y, uint32_t cap, uint32_t n, uint32_t start) {
+  sf sx = 0.0f, sy = 0.0f, sxy = 0.0f, sxx = 0.0f;
+  for (uint32_t k = 0, i = start; k < n; k++) {
+    sy = sy + y[i];
+    sx = sx + x[i];
+    sxy = sxy + x[i] * y[i];
+    sxx = sxx + x[i] * x[i];
+    i = i + 1 < cap ? i + 1 : i + 1 - cap;
+  }
+  const sf nf = float(n);
+  const sf den = nf * sxx - sx * sx;
+  const sf slope = (nf * sxy - sy * sx) / den;
+  return den == sf(0.0f) ? sf(0.0f) : slope;
+}
+
+// 0x3113e30 (cur, target, up, down, dt): moves toward target at `up` per second when moving away from zero
+// (in the direction of the target's sign, the current value's sign when the target is 0) and `down` otherwise.
+sf MoveTowardsUpDown(sf cur, sf tgt, sf up, sf down, sf dt) {
+  const sf one = 1.0f, zero = 0.0f;
+  const sf sc = zero <= cur ? one : -one;
+  const sf st = zero < tgt ? one : tgt < zero ? -one : zero;
+  const sf s = st == zero ? sc : st;
+  const sf c = cur * s, t = tgt * s;
+  const sf r = t > c ? fmin_sse(up * dt + c, t) : fmax_sse(c - down * dt, t);
+  return r * s;
+}
+
+}  // namespace
+
+void WingsLook(WingsuitGlideLocal& d, float dtf, WingsEnv& env) {
+  const sf one = 1.0f, zero = 0.0f, five = 5.0f, ten = 10.0f, dt = dtf;
+  const sf block = 38.0f, third = F(0x3eaaaaab), tenth = F(0x3dcccccd), mtenth = F(0xbdcccccd);
+  auto G = [&](uint32_t i, uint32_t j) { return d.s(0x1c0 + (i * 7 + j) * 4); };
+  bool blocked = false;
+  sf R[7];
+  for (uint32_t j = 0; j < 7; j++) {
+    const sf a = G(0, j), b = G(1, j), c = G(2, j);
+    blocked = blocked || !(a >= block) || !(b >= block) || !(c >= block);
+    R[j] = ((b + (zero + a)) + c) * third;
+  }
+  sf s1 = zero, s2 = zero;
+  for (uint32_t i = 0; i < 4; i++) {
+    s1 = s1 + d.s(0x40c + i * 4);
+    s2 = s2 + d.s(0x40c + (i + 4) * 4);
+  }
+  const sf k1 = F(0x3d124925), k2 = F(0x3edb6db8), k3 = F(0x3cea0ea1);
+  const sf u1 = fmin_sse(fmax_sse(s1 * k1 - k2, zero), one);
+  const sf l6 = five - u1 * five;
+  const sf u2 = fmin_sse(fmax_sse(s2 * k1 - k2, zero), one);
+  const sf l7 = five - u2 * five;
+  sf p0 = 10.0f, p1 = 8.0f, p2 = 5.0f, q0 = 8.0f, q1 = 5.0f, q2 = 10.0f;
+  if (blocked) {
+    const sf sx = d.s(0x7dc);
+    if (sx > tenth) {
+      p0 = 5.0f;
+      p1 = 4.0f;
+      p2 = 2.5f;
+    } else if (!(sx >= mtenth)) {
+      q0 = 4.0f;
+      q1 = 2.5f;
+      q2 = 5.0f;
+    }
+  }
+  const sf T[7] = {p0 + l6, p1 + l6, p2 + l6, zero, q1 + l7, q0 + l7, q2 + l7};
+  sf W[7];
+  for (uint32_t k = 0; k < 7; k++) {
+    const sf v = fmin_sse(fmax_sse((R[k] - five) * k3, zero), one);
+    W[k] = (ten - v * ten) + (T[k] + zero);
+  }
+  sf Fv[3];
+  for (uint32_t i = 0; i < 3; i++) {
+    const sf g0 = G(i, 0), g1 = G(i, 1), g2 = G(i, 2), g3 = G(i, 3), g4 = G(i, 4), g5 = G(i, 5), g6 = G(i, 6);
+    Fv[i] = (((g6 + g5) + (g4 + g3)) + ((g1 + g2) + (g0 + zero))) * sf(F(0x3e124925));
+  }
+  sf e0 = five, e2 = five;
+  if (blocked) {
+    const sf sy = d.s(0x7e0);
+    if (sy > tenth)
+      e0 = 2.5f;
+    else if (sy < mtenth)
+      e2 = 2.5f;
+  }
+  auto clear = [&](sf f) { return ten - fmin_sse(fmax_sse((f - five) * k3, zero), one) * ten; };
+  const sf B[3] = {clear(Fv[0]) + (zero + e0), zero + clear(Fv[1]), clear(Fv[2]) + (e2 + zero)};
+  const sf X3[3] = {zero, ten, 20.0f};
+  const sf X7[7] = {zero, ten, 20.0f, 30.0f, 40.0f, 50.0f, 60.0f};
+  const sf slopeP = FitSlope(X3, B, 3, 3, 0);
+  const sf slopeY = FitSlope(X7, W, 7, 7, 0);
+  const sf lo = F(0x3c8efa35), hi = F(0x3eb2b8c2);
+  const sf aY = crt_atanf(float(slopeY));
+  const sf sgY = zero < aY ? one : -one;
+  const sf mY = RampS(fabs_bits(aY), lo, hi) * ten * sgY;
+  const sf sx = d.s(0x7dc);
+  const sf qY = !(mY >= zero) ? (sx - sf(F(0x3c23d70a))) * sf(F(0x403c3c3c))
+                              : (sx - sf(F(0xbc23d70a))) * sf(F(0xc03c3c3c));
+  sf yaw = (one - fmin_sse(fmax_sse(qY, zero), one)) * mY;
+  const sf aP = crt_atanf(float(slopeP));
+  const sf sgP = zero < aP ? one : -one;
+  const sf mP = RampS(fabs_bits(aP), lo, hi) * ten * sgP;
+  const sf sy = d.s(0x7e0);
+  const sf qP = !(mP >= zero) ? (sy - sf(F(0xbeb33333))) * sf(F(0xc0d55555))
+                              : (sy - sf(F(0x3eb33333))) * sf(F(0x40d55555));
+  sf pitch = (one - fmin_sse(fmax_sse(qP, zero), one)) * mP;
+  sf len = zero;
+  {
+    const sf m = fmax_sse(fmax_sse(fabs_bits(pitch), zero), fabs_bits(yaw));
+    if (m > zero) {
+      const sf r = one / m;
+      const sf ps = r * pitch, ys = r * yaw;
+      const sf L = sqrt_ss(ps * ps + ys * ys);
+      const sf inv = one / L;
+      yaw = inv * ys;
+      pitch = inv * ps;
+      len = L * m;
+    }
+  }
+  const sf mag = fmin_sse(fmax_sse(sf(env.TimeInState()) - one, zero), one) * len;
+  const sf fwd = zero * mag;
+  d.setf(0x5b0, MoveTowardsUpDown(d.s(0x5b0), yaw * mag, five, ten, dt));
+  d.setf(0x5b4, MoveTowardsUpDown(d.s(0x5b4), pitch * mag, five, ten, dt));
+  const Mat3 b = BasisFromDir(d.v(0x548), {0.0f, 1.0f, 0.0f});
+  const sf ox = d.s(0x5b0), oy = d.s(0x5b4);
+  const sf offx = (oy * sf(b.r[1].x) + ox * sf(b.r[0].x)) + fwd * sf(b.r[2].x);
+  const sf offy = (oy * sf(b.r[1].y) + ox * sf(b.r[0].y)) + fwd * sf(b.r[2].y);
+  const sf offz = (oy * sf(b.r[1].z) + ox * sf(b.r[0].z)) + fwd * sf(b.r[2].z);
+  d.set<uint32_t>(0x5bc, (ox > one || !(ox >= -one)) ? 0x10000 : 0);
+  sf held;
+  if (!(offy < zero || offy > zero)) {
+    d.setf(0x5b8, 0.0f);
+    held = zero;
+  } else {
+    held = dt + d.s(0x5b8);
+    d.setf(0x5b8, held);
+  }
+  const sf k = fmin_sse(fmax_sse(sf(2.0f) - held, zero), one);
+  d.setf(0x5a4, offx * dt);
+  d.setf(0x5a8, k * offy * dt);
+  d.setf(0x5ac, offz * dt);
+}
+
 void WingsInput(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float dtf, WingsFrameEnv& env) {
   const sf one = 1.0f, zero = 0.0f, dt = dtf, eps = F(0x38d1b717), dz = F(0x3dcccccd);
   d.setf(0x7e0, env.Axis(0x73420c96, float(dz)));
@@ -795,7 +938,7 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
     WingsPitch(d, s, float(h));
   }
 
-  env.Run(S::Look, d, float(dt));
+  WingsLook(d, float(dt), env);
   env.Run(S::Pose, d, float(dt));
   WingsStrafe(d, s, float(dt));
   env.Run(S::Anim, d, float(dt));

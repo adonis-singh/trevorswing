@@ -83,6 +83,9 @@ void WingsPitch(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float h);
 void WingsImpact(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, float dt, bool contact, const Vec3& n);
 void WingsStrafe(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float dt);        // 0x1442920
 void WingsDiveMomentum(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float dt);  // 0x143f9c0
+// 0x14387d0: look-ahead avoidance from the collider's probe distances (this+0x1c0, 3x7, and this+0x40c, 2x4):
+// eased yaw/pitch offsets 0x5b0/0x5b4 and the displacement offset 0x5a4..0x5ac.
+void WingsLook(WingsuitGlideLocal& d, float dt, WingsEnv& env);
 
 // What the frame update reaches outside the driver, and the steps that are not ported yet.
 struct WingsFrameEnv : WingsEnv {
@@ -127,7 +130,6 @@ struct WingsFrameEnv : WingsEnv {
 
   enum class Step {
     Collider,     // 0x146d3b0(this+0x140, dt)
-    Look,         // 0x14387d0
     Pose,         // 0x143ed00
     Anim,         // 0x143e620
     Wind,         // 0x143c3a0
