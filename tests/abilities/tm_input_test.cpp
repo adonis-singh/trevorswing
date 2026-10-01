@@ -142,14 +142,14 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   st::SessionChecks all{"abilities_tm_input"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    auto rec = ts::Recording::load(dir);
+    std::set<std::string> keep(kCallees);
+    keep.insert("ti_update");
+    auto rec = ts::Recording::load(dir, keep);
     if (!rec.hook_by_name("ti_update")) {
       std::printf("%s: no HTM input update hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    std::vector<std::string> keep(kCallees.begin(), kCallees.end());
-    keep.push_back("ti_update");
-    st::Tree tree(rec, {keep.begin(), keep.end()});
+    st::Tree tree(rec, keep);
     ts::Checker chk{"abilities_tm_input " + st::session_name(dir)};
     int calls = 0, prints = 0, desync = 0, locks = 0;
     std::map<std::string, int> covered;

@@ -91,16 +91,16 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   st::SessionChecks all{"abilities_tminput_host"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    auto rec = ts::Recording::load(dir);
+    std::set<std::string> names(kKids);
+    for (const char* n : {"ti_update", "ti_swd", "sw_basis", "sw_cam", "bc_update", "bc_pressed",
+                          "bc_down", "bc_consume", "bc_block", "bc_force"})
+      names.insert(n);
+    auto rec = ts::Recording::load(dir, names);
     if (!rec.hook_by_name("ti_update") || !rec.hook_by_name("sw_cam")) {
       std::printf("%s: no HTM input update or stick camera hooks in spec, skipped\n", dir.c_str());
       continue;
     }
     const bool buttons = rec.hook_by_name("bc_update") != nullptr;
-    std::set<std::string> names(kKids);
-    for (const char* n : {"ti_update", "ti_swd", "sw_basis", "sw_cam", "bc_update", "bc_pressed",
-                          "bc_down", "bc_consume", "bc_block", "bc_force"})
-      names.insert(n);
     st::Tree tree(rec, names);
     ts::Checker chk{"abilities_tminput_host " + st::session_name(dir)};
     std::map<uint64_t, const ts::Pad*> pads;

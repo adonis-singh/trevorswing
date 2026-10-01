@@ -48,7 +48,7 @@ double Frame::dt_f64() const {
   return d;
 }
 
-Recording Recording::load(const std::string& dir) {
+Recording Recording::load(const std::string& dir, const std::set<std::string>& keep) {
   std::ifstream f(dir + "/rec.bin", std::ios::binary);
   if (!f) die("cannot open " + dir + "/rec.bin");
   std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -59,6 +59,7 @@ Recording Recording::load(const std::string& dir) {
   std::memcpy(&r.qpc_freq, &b[16], 8);
   std::memcpy(&r.qpc_start, &b[24], 8);
   size_t o = 32;
+  std::set<uint32_t> skip;
   while (o + 8 <= b.size()) {
     uint32_t type, len;
     std::memcpy(&type, &b[o], 4);
@@ -85,6 +86,7 @@ Recording Recording::load(const std::string& dir) {
           d.expr = c.str();
           h.dumps.push_back(d);
         }
+        if (!keep.empty() && !keep.count(h.name)) skip.insert(h.id);
         r.hooks[h.id] = h;
         break;
       }
@@ -99,6 +101,7 @@ Recording Recording::load(const std::string& dir) {
       case 3: {
         CallRecord cr;
         cr.hook = c.get<uint32_t>();
+        if (skip.count(cr.hook)) break;
         cr.phase = c.get<uint8_t>();
         c.get<uint8_t>();
         c.get<uint16_t>();

@@ -67,13 +67,14 @@ int main(int argc, char** argv) {
   st::SessionChecks all{"abilities_buttons"};
   const std::set<std::string> kKids = {"bc_state", "bc_share"};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
-    auto rec = ts::Recording::load(dir);
+    const std::set<std::string> keep = {"bc_update",  "bc_state", "bc_pressed", "bc_down",
+                                        "bc_consume", "bc_share", "bc_block",   "bc_force"};
+    auto rec = ts::Recording::load(dir, keep);
     if (!rec.hook_by_name("bc_update")) {
       std::printf("%s: no button cache hooks in spec, skipped\n", dir.c_str());
       continue;
     }
-    st::Tree tree(rec, {"bc_update", "bc_state", "bc_pressed", "bc_down", "bc_consume", "bc_share", "bc_block",
-                        "bc_force"});
+    st::Tree tree(rec, keep);
     ts::Checker chk{"abilities_buttons " + st::session_name(dir)};
     std::vector<const st::Node*> seq;
     for (const char* n : {"bc_update", "bc_pressed", "bc_down", "bc_consume", "bc_block", "bc_force"})

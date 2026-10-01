@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -89,8 +90,9 @@ struct Recording {
   std::vector<CallRecord> records;
   std::vector<Pad> pads;
 
-  // Loads <dir>/rec.bin. Aborts with a message on malformed input.
-  static Recording load(const std::string& dir);
+  // Loads <dir>/rec.bin. Aborts with a message on malformed input. keep: hook names whose call records are
+  // kept (empty keeps all); the others are skipped while reading, which bounds memory on large sessions.
+  static Recording load(const std::string& dir, const std::set<std::string>& keep = {});
 
   const HookDef* hook_by_name(const std::string& name) const;  // nullptr if absent
   // All complete calls of a hook (every phase that has dumps in the spec is present), in call order.
