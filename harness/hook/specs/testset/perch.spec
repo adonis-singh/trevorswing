@@ -191,7 +191,7 @@ hook pc_9210 1219210
 # ---- CheckTransitions callees: lookups (processor getter, BeamWalkConfig, entity resolve, components, owners,
 # curve length)
 hook pc_proc 119f3f0
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   post regs
   post proc   rax 0x1b8
@@ -199,7 +199,7 @@ hook pc_travcfg 107e070
   callers 120a530-120afc4 120d250-120d91a
   post cfg    rax+0x150 0x28
 hook pc_resolve 34d2d20
-  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f
+  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f 134e2e0-134e564 134e780-134ea11
   pre  regs
   pre  h      rcx 8
   post regs
@@ -279,6 +279,42 @@ hook pc_button 1056720
   callers 120a530-120afc4 120d250-120d91a 112e110-112e53f
   pre  regs
   post regs
+# PerchEnterLocal::CheckTransitions 0x134e2e0 and its jump 0x134e780: phase done, at target, phase / state time,
+# TransitionJump-like tm +0x2f0, the stick, the jump binding and gate.
+hook pc_phase 3673dc0
+  callers 134e2e0-134e564
+  pre  regs
+  post regs
+hook pc_attarget 134d5d0
+  callers 134e2e0-134e564
+  pre  regs
+  post regs
+hook pc_tip 3673d20
+  callers 134e2e0-134e564 134e780-134ea11
+  pre  regs
+  post regs
+hook pc_tis 3673d70
+  callers 134e2e0-134e564 134e780-134ea11
+  pre  regs
+  post regs
+hook pc_tm2f0 1112ca0
+  callers 134e2e0-134e564
+  pre  regs
+  post regs
+hook pc_stick 1136c70
+  callers 134e780-134ea11
+  pre  regs
+  post out    @rdx 12
+hook pc_bind 29e1050
+  callers 134e780-134ea11
+  pre  regs
+  pre  key    rdx 0x18
+  post regs
+hook pc_gate 29deee0
+  callers 134e780-134ea11
+  pre  regs
+  pre  gate   r8 0x14
+  post regs
 # vf218's LedgePath parameter remap and its state request (SSM vf+0x50, ClassInfo rdx, data r8).
 hook pc_remap ba4520
   callers 112e110-112e53f
@@ -305,23 +341,23 @@ hook pc_tm0b0 1103dc0
   pre  v      rdx 12
   post regs
 hook pc_tm0e0 1105420
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   post regs
 hook pc_tm170 1108b50
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   post regs
 hook pc_tm1c0 110aa60
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   post regs
 hook pc_tm1f8 110af30
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   post regs
 hook pc_tm260 110c8a0
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   post regs
 hook pc_tm278 110e4a0
@@ -329,7 +365,7 @@ hook pc_tm278 110e4a0
   pre  regs
   post regs
 hook pc_tm2a8 110f620
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   pre  dir    r9 12
   pre  stk    rsp 0x38
@@ -344,11 +380,11 @@ hook pc_tm340 1114df0
   pre  regs
   post regs
 hook pc_tm3e0 111b670
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   post regs
 hook pc_tm4c0 1121d50
-  callers 120a530-120afc4 120d250-120d91a
+  callers 120a530-120afc4 120d250-120d91a 134e2e0-134e564 134e780-134ea11
   pre  regs
   post regs
 hook pc_tm528 1123350

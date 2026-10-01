@@ -233,4 +233,52 @@ struct TransitionBeamIdleEnv {
 bool TransitionBeamIdle(uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, uint32_t typeId,
                         TransitionBeamIdleEnv& env);
 
+// ---- HeroStatePerchEnter (processor 0xb24d180, 0x1e0; Local 0xb24d280, 0x1e0) -------------------------------
+
+struct PerchEnterLocal {
+  uint8_t base[0x140];  // HeroStateBaseLocal: +0x10 actor, +0x110 TM, +0x130 graph owner
+  uint64_t ref;         // +0x140 the perch LedgeRef (ledge::Entry*)
+  uint8_t f148[0x80];
+  Vec3 entryVel;        // +0x1c8 velocity at the perch enter
+  float minPhaseTime;   // +0x1d4 the phase time before the hand-off to BeamIdle (with waitPhase)
+  uint8_t f1d8[4];
+  uint8_t waitPhase;    // +0x1dc
+  uint8_t f1dd;
+  uint8_t charge;       // +0x1de BeamIdle flags bit 2
+  uint8_t checkLedge;   // +0x1df tm vf+0x4c0 first
+};
+static_assert(offsetof(PerchEnterLocal, entryVel) == 0x1c8 && offsetof(PerchEnterLocal, waitPhase) == 0x1dc &&
+              offsetof(PerchEnterLocal, checkLedge) == 0x1df && sizeof(PerchEnterLocal) == 0x1e0);
+
+// The calls of PerchEnterLocal::CheckTransitions 0x134e2e0 and its jump 0x134e780, in the order they make them.
+struct PerchEnterCheckEnv {
+  virtual uint64_t Processor() = 0;       // 0x119f3f0(this)
+  virtual bool PhaseDone() = 0;           // 0x3673dc0(this, 0)
+  virtual bool AtTarget(uint64_t proc) = 0;  // 0x134d5d0(proc): within 0.01 m and 1 deg of 0x134d2e0's target
+  virtual float TimeInPhase() = 0;        // State_TimeInPhase 0x3673d20(this, 0)
+  virtual bool Tm4c0() = 0;               // tm vf+0x4c0(ref, 1)
+  virtual bool Tm3e0() = 0;               // tm vf+0x3e0(8, 0, 0)
+  virtual bool Tm2f0() = 0;               // tm vf+0x2f0
+  virtual float TimeInState() = 0;        // State_TimeInState 0x3673d70(this)
+  virtual Vec3 StickDir() = 0;            // 0x1136c70(tm)
+  // 0x29e1050 / 0x29deee0 on [[this+0x130]+0x50] for action 0xd69724b0 with gate (0, hold, 0, 0.2, 0.2); false
+  // without the graph or the binding.
+  virtual bool JumpGate(float hold) = 0;
+  // TransitionGroundJump tm vf+0x2a8(type, flags, null direction, d, window).
+  virtual bool GroundJump(uint8_t type, uint32_t flags, const SwingJumpData* d, float window) = 0;
+  virtual bool Jump(float window) = 0;    // TransitionJump tm vf+0xe0(window, 0, 1, ...)
+  virtual bool Tm1c0() = 0;
+  virtual bool Tm1f8() = 0;
+  virtual bool Tm170(float window) = 0;
+  virtual bool Tm260() = 0;               // tm vf+0x260(0, 1)
+  virtual uint64_t Resolve(uint64_t handle) = 0;  // EntityHandle_Resolve 0x34d2d20
+  // TransitionBeamIdle tm vf+0x6d8(entity, t, anim 0, flags, f40).
+  virtual bool BeamIdle(uint64_t entity, float t, uint32_t flags, float f40) = 0;
+};
+
+// 0x134e2e0 (vf12): once the enter is done (PhaseDone or AtTarget; with waitPhase AtTarget alone also needs
+// minPhaseTime of phase time), the exits, the jump 0x134e780 and the hand-off to BeamIdle with flags 0x10 (| 1 with
+// waitPhase, | 4 with charge).
+bool PerchEnterCheckTransitions(const PerchEnterLocal& L, const ledge::Entry& ref, PerchEnterCheckEnv& env);
+
 }  // namespace msm2::state

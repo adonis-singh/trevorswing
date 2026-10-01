@@ -178,4 +178,51 @@ bool TransitionBeamIdle(uint64_t entity, float t, uint32_t anim, uint32_t flags,
   return env.Request(0xb237840, d.head);
 }
 
+namespace {
+
+// 0x134e780: the jump off the perch enter. Early in the phase, with a shallow entry and the stick along the entry
+// velocity, a held jump is a type 0x1e jump with its own SwingJumpData; otherwise the charge jump 0x1c.
+bool PerchEnterJump(const PerchEnterLocal& L, PerchEnterCheckEnv& env) {
+  const float phase = env.TimeInPhase();
+  const Vec3 v = L.entryVel;
+  const float pitch = Atan2(v.y, float(LenXZ_MaxXZ(v.x, v.z)));
+  if (!(std::fabs(pitch) >= 0.523599f) && !(phase - L.minPhaseTime >= 0.66f)) {
+    const Vec3 stick = env.StickDir();
+    const XZ n = NormXZ_MaxZ0X(v.x, v.z);
+    const float along = float(n.z) * stick.z + float(n.x) * stick.x;
+    if (along > 0.5f) {
+      const float hold = fmin_sse(fmax_sse(env.TimeInState() - 0.05f, 0.0f), 0.75f);
+      if (env.JumpGate(hold)) {
+        SwingJumpData jd;
+        jd.anim = 0x53a4e47;
+        jd.f10 = 18.0f, jd.f14 = 8.75f, jd.gravity = 21.875f, jd.jumpGravity = 20.0f;
+        if (env.GroundJump(0x1e, 5, &jd, 0.2f)) return true;
+      }
+    }
+  }
+  return env.GroundJump(0x1c, 0x104, nullptr, 0.2f);
+}
+
+}  // namespace
+
+bool PerchEnterCheckTransitions(const PerchEnterLocal& L, const ledge::Entry& ref, PerchEnterCheckEnv& env) {
+  const uint64_t proc = env.Processor();
+  const bool phaseDone = env.PhaseDone();
+  const bool ready = env.AtTarget(proc) || phaseDone;
+  if (L.waitPhase) {
+    const float wait = L.minPhaseTime;
+    const bool waited = env.TimeInPhase() >= wait && wait >= 0.0f;
+    if (!ready || (!phaseDone && !waited)) return false;
+  } else if (!ready) {
+    return false;
+  }
+  if (L.checkLedge && env.Tm4c0()) return true;
+  if (env.Tm3e0() || env.Tm2f0() || PerchEnterJump(L, env)) return true;
+  if (env.Jump(fmin_sse(env.TimeInState() + 0.2f, 0.75f))) return true;
+  if (env.Tm1c0() || env.Tm1f8() || env.Tm170(0.2f) || env.Tm260()) return true;
+  uint32_t flags = (L.waitPhase != 0) + 0x10;
+  if (L.charge) flags |= 4;
+  return env.BeamIdle(env.Resolve(ref.handle), ref.t, flags, 0.0f);
+}
+
 }  // namespace msm2::state

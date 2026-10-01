@@ -2,7 +2,8 @@
 // is replayed from its TM fields; the hooked callees (the selected record 0x11486e0, the button, the LedgePath
 // component lookups, 0xba4520 and the state request) answer from the recording and must be called in the same order
 // with the same arguments. The decision and the request data must match. Also TransitionBeamIdle 0x112e540
-// (pc_tm6d8), the BeamIdle request of PerchEnter and the moves.
+// (pc_tm6d8), the BeamIdle request of PerchEnter and the moves, and PerchEnterLocal::CheckTransitions 0x134e2e0
+// (pc_pel_check) with its jump 0x134e780.
 #include <cstdio>
 #include <cstring>
 
@@ -152,6 +153,122 @@ struct RecordedBeamIdleEnv final : TransitionBeamIdleEnv {
   bool Request(uint32_t classInfo, const LedgeRequestHead& d) override { return r.Request(classInfo, d); }
 };
 
+// PerchEnterLocal::CheckTransitions 0x134e2e0 (pc_pel_check) and its jump 0x134e780.
+struct RecordedPerchEnterEnv final : PerchEnterCheckEnv {
+  RecordedEnv& r;
+  uint64_t locAddr, tmAddr, refAddr;
+  int nJump = 0, nBeamIdle = 0;
+  RecordedPerchEnterEnv(RecordedEnv& r, const PerchEnterLocal& L) : r(r), locAddr(r.c.dump_addr(0, "loc")) {
+    tmAddr = st::load<uint64_t>(r.c.pre_dump("loc"), 0x110);
+    refAddr = L.ref;
+  }
+  const st::Node* call(const char* name, uint64_t self) {
+    const st::Node* k = r.take(name);
+    if (k) r.arg(k, k->pre_regs().rcx, self, "this");
+    return k;
+  }
+  static bool al(const st::Node* k) { return k && (k->post_regs().rax & 0xff) != 0; }
+  uint64_t Processor() override {
+    const st::Node* k = call("pc_proc", locAddr);
+    return k ? k->post_regs().rax : 0;
+  }
+  bool PhaseDone() override {
+    const st::Node* k = call("pc_phase", locAddr);
+    if (k) r.arg(k, k->pre_regs().rdx & 0xffffffff, 0, "phase");
+    return al(k);
+  }
+  bool AtTarget(uint64_t proc) override { return al(call("pc_attarget", proc)); }
+  float TimeInPhase() override {
+    const st::Node* k = call("pc_tip", locAddr);
+    return k ? k->post_regs().xmm_f(0) : 0.0f;
+  }
+  bool Tm4c0() override {
+    const st::Node* k = call("pc_tm4c0", tmAddr);
+    if (k) r.arg(k, k->pre_regs().rdx, refAddr, "ref"), r.arg(k, k->pre_regs().r8 & 0xff, 1, "r8");
+    return al(k);
+  }
+  bool Tm3e0() override {
+    const st::Node* k = call("pc_tm3e0", tmAddr);
+    if (k) {
+      r.arg(k, k->pre_regs().rdx & 0xffffffff, 8, "flags");
+      r.arg(k, k->pre_regs().r8 & 0xff, 0, "r8");
+      r.arg(k, k->pre_regs().r9 & 0xff, 0, "r9");
+    }
+    return al(k);
+  }
+  bool Tm2f0() override { return al(call("pc_tm2f0", tmAddr)); }
+  float TimeInState() override {
+    const st::Node* k = call("pc_tis", locAddr);
+    return k ? k->post_regs().xmm_f(0) : 0.0f;
+  }
+  Vec3 StickDir() override {
+    const st::Node* k = call("pc_stick", tmAddr);
+    return k ? st::load<Vec3>(k->post_dump("out")) : Vec3{};
+  }
+  bool JumpGate(float hold) override {
+    const st::Node* p = r.peek();
+    if (!p || p->name() != "pc_bind") return false;
+    const st::Node* b = r.take("pc_bind");
+    r.arg(b, st::load<uint32_t>(b->pre_dump("key"), 0x14), 0xd69724b0, "action");
+    if (!b->post_regs().rax) return false;
+    const st::Node* g = r.take("pc_gate");
+    if (!g) return false;
+    r.arg(g, g->pre_regs().rdx, b->post_regs().rax, "binding");
+    const float gate[5] = {0.0f, hold, 0.0f, 0.2f, 0.2f};
+    r.chk.eq_bytes({(const uint8_t*)gate, sizeof gate}, g->pre_dump("gate"), "pc_gate gate", r.c.frame);
+    return al(g);
+  }
+  bool GroundJump(uint8_t type, uint32_t flags, const SwingJumpData* d, float window) override {
+    const st::Node* k = call("pc_tm2a8", tmAddr);
+    if (!k) return false;
+    const ts::Regs& g = k->pre_regs();
+    r.arg(k, g.rdx & 0xff, type, "type");
+    r.arg(k, g.r8 & 0xffffffff, flags, "flags");
+    r.arg(k, g.r9, 0, "dir");
+    const auto stk = k->pre_dump("stk");
+    r.arg(k, st::load<uint64_t>(stk, 0x28) != 0, d != nullptr, "data present");
+    if (d && st::load<uint64_t>(stk, 0x28))
+      r.chk.eq_bytes({(const uint8_t*)d, sizeof *d}, k->pre_dump("jd"), "pc_tm2a8 SwingJumpData", r.c.frame);
+    r.chk.eq_u32(st::load<uint32_t>(stk, 0x30), U(window), "pc_tm2a8 window", r.c.frame);
+    nJump++;
+    return al(k);
+  }
+  bool Jump(float window) override {
+    const st::Node* k = call("pc_tm0e0", tmAddr);
+    if (k) {
+      r.arg(k, k->pre_regs().r8 & 0xff, 0, "r8");
+      r.arg(k, k->pre_regs().r9 & 0xff, 1, "r9");
+      r.argf(k, 1, window, "window");
+    }
+    return al(k);
+  }
+  bool Tm1c0() override { return al(call("pc_tm1c0", tmAddr)); }
+  bool Tm1f8() override { return al(call("pc_tm1f8", tmAddr)); }
+  bool Tm170(float window) override {
+    const st::Node* k = call("pc_tm170", tmAddr);
+    if (k) r.argf(k, 1, window, "window");
+    return al(k);
+  }
+  bool Tm260() override {
+    const st::Node* k = call("pc_tm260", tmAddr);
+    if (k) r.arg(k, k->pre_regs().rdx & 0xff, 0, "rdx"), r.arg(k, k->pre_regs().r8 & 0xff, 1, "r8");
+    return al(k);
+  }
+  uint64_t Resolve(uint64_t handle) override { return r.resolve(handle); }
+  bool BeamIdle(uint64_t entity, float t, uint32_t flags, float f40) override {
+    const st::Node* k = call("pc_tm6d8", tmAddr);
+    if (!k) return false;
+    const auto stk = k->pre_dump("stk");
+    r.arg(k, k->pre_regs().rdx, entity, "entity");
+    r.argf(k, 2, t, "t");
+    r.arg(k, k->pre_regs().r9 & 0xffffffff, 0, "anim");
+    r.arg(k, st::load<uint32_t>(stk, 0x28), flags, "flags");
+    r.chk.eq_u32(st::load<uint32_t>(stk, 0x30), U(f40), "pc_tm6d8 f40", r.c.frame);
+    nBeamIdle++;
+    return al(k);
+  }
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -194,8 +311,25 @@ int main(int argc, char** argv) {
       nBeamTrue += got;
       nRequest += env.nRequest;
     }
-    std::fprintf(stderr, "%s: %d calls of vf218 (%d true), %d perch records, %d calls of 0x112e540 (%d true), %d requests\n",
-                 st::session_name(dir).c_str(), n, nTrue, nRecord, nBeam, nBeamTrue, nRequest);
+    int nEnter = 0, nEnterTrue = 0, nEnterJump = 0, nEnterIdle = 0;
+    for (const st::Node* on : tree.calls("pc_pel_check")) {
+      const PerchEnterLocal L = st::load<PerchEnterLocal>(on->pre_dump("loc"));
+      const ledge::Entry ref = st::load<ledge::Entry>(on->pre_dump("ref"));
+      RecordedEnv env(*on, chk, rec.image_base);
+      RecordedPerchEnterEnv penv(env, L);
+      const bool got = PerchEnterCheckTransitions(L, ref, penv);
+      if (!env.desync && !env.done()) env.fail("recording has more calls than the port made");
+      chk.eq_u32(got, uint8_t(on->post_regs().rax), "0x134e2e0 result", on->frame);
+      chk.eq_bytes({(const uint8_t*)&L, sizeof L}, on->post_dump("loc"), "0x134e2e0 Local out", on->frame);
+      nEnter++;
+      nEnterTrue += got;
+      nEnterJump += penv.nJump, nEnterIdle += penv.nBeamIdle;
+    }
+    std::fprintf(stderr,
+                 "%s: %d calls of vf218 (%d true), %d perch records, %d calls of 0x112e540 (%d true), %d requests, "
+                 "%d PerchEnter checks (%d true, %d jump calls, %d BeamIdle hand-offs)\n",
+                 st::session_name(dir).c_str(), n, nTrue, nRecord, nBeam, nBeamTrue, nRequest, nEnter, nEnterTrue,
+                 nEnterJump, nEnterIdle);
     all.add(chk, st::session_name(dir));
   }
   return all.report();
