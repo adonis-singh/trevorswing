@@ -43,8 +43,66 @@ hook wc_move_off 13eadf0
 hook wc_corner_on 13dd150
   pre  regs
   pre  td     rdx 0x94
+  pre  actor  [[rcx+0x10]] 0x40
   post st     @rcx 0x298
   post attitude [[@rcx+0xf0]+0x2a8]+0x50 4
+# Corner batch A 0x13dd4f0(states, count, dt): actor transform and graph +0x5b0 (clip root motion so far) as read.
+hook wc_corner_a 13dd4f0
+  pre  regs
+  pre  st     [rcx] 0x298
+  pre  actor  [[[rcx]+0x10]] 0x40
+  pre  root   [[[[rcx]+0xf0]+0x50]+0x5b0 0x20
+  post st     [@rcx] 0x298
+# Engine answers inside the Corner code (0x13dd150-0x13dfd10); clip instances and anim time are wrx_anim_inst
+# and wrx_anim_ltime above.
+hook wcc_getvar 28d2a10
+  callers 13dd150-13dfd10
+  pre  regs
+  post v      @rdx 4
+hook wcc_setvar 28cebc0
+  callers 13dd150-13dfd10
+  pre  regs
+hook wcc_clipsel 28ce180
+  callers 13dd150-13dfd10
+  pre  regs
+hook wcc_clipvar 28db050
+  callers 13dd150-13dfd10
+  pre  regs
+hook wcc_event 3257000
+  callers 13dd150-13dfd10
+  pre  regs
+  post regs
+hook wcc_cliproot 28d79e0
+  callers 13dd150-13dfd10
+  pre  regs
+  post out    @rdx 0x20
+hook wcc_bone 28da300
+  callers 13dd150-13dfd10
+  pre  regs
+  pre  stk    rsp 0x38
+  post out    @rdx 64
+hook wcc_release 28cc150
+  callers 13dd150-13dfd10
+  pre  regs
+hook wcc_request 28c7080
+  callers 13dd150-13dfd10
+  pre  regs
+hook wcc_alen 28cc330
+  callers 13dd150-13dfd10
+  post regs
+hook wcc_mup 3509be0
+  callers 13dd150-13dfd10
+  pre  up     rdx 12
+hook wcc_mmove 3514690
+  callers 13dd150-13dfd10
+  pre  d      rdx 12
+  pre  rot    r8 0x24
+hook wcc_mface 3514d60
+  callers 13dd150-13dfd10
+  pre  f      rdx 12
+hook wcc_mstop 3514aa0
+  callers 13dd150-13dfd10
+  pre  regs
 hook wc_cornerl_on 13df780
   pre  drv    rcx 0x208
   post drv    @rcx 0x208
