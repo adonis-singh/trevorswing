@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Records a scripted drive with gta-re/hook/specs/vehicle.spec (engine-vehicle session must be running).
 
-  python3 engine/tools/vehicle/record_drive.py <session name> [pad] [vehicle spec]
-Default pad engine/tools/vehicle/pads/drive1.pad; a vehicle spec from session_spec.py replaces vehicle.spec.
+  python3 engine/tools/vehicle/record_drive.py <session name> [pad]   (default pad engine/tools/vehicle/pads/drive1.pad)
 Spawns a Sultan, seats Trevor, puts the car on the road node near (260,-990), then records the pad script into
 data/recordings/gta/<session name>/.
 """
@@ -16,15 +15,14 @@ from watch_drive import reset  # noqa: E402
 
 name = sys.argv[1]
 pad = Path(sys.argv[2]) if len(sys.argv) > 2 else REPO / "engine/tools/vehicle/pads/drive1.pad"
-spec = Path(sys.argv[3]) if len(sys.argv) > 3 else REPO / "gta-re/hook/specs/vehicle.spec"
 
 ped = gta("native PLAYER_PED_ID i").split()[-1].split("=")[-1]
 v = gta("spawn_vehicle sultan 205 -940 31 150", 60).split("=")[1].strip()
 print("ped", ped, "vehicle", v, gta(f"native SET_PED_INTO_VEHICLE v i:{ped} i:{v} i:-1"))
 (REPO / "data/engine/vehicles/live_veh.txt").write_text(v + "\n")
 gta("pad off")
-print("frame", re(f"load {REPO}/gta-re/hook/specs/frame.spec"))
-print("vehicle", re(f"load {spec}"))
+for s in ("frame", "vehicle"):
+    print(s, re(f"load {REPO}/gta-re/hook/specs/{s}.spec"))
 for lx in (8000, -8000, 0):
     re(f"live 0 0 0 {lx} 0 0 0")
     time.sleep(0.2)

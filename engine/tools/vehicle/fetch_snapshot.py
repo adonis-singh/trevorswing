@@ -2,12 +2,11 @@
 """Pages a recorded hook's calls need beyond their dumps, read from the live game (engine-vehicle session running,
 the same game process that made the recording: heap addresses are that process's).
 
-  python3 engine/tools/vehicle/fetch_snapshot.py <recording name> [rounds (40)] [start recording]
+  python3 engine/tools/vehicle/fetch_snapshot.py <recording name> [rounds (40)]
 
 Runs the recorded calls of HOOKS on the original code (tse_vehphys_replay --missing), reads every page it reports missing with
 the recorder's peek, appends them to data/recordings/gta/<name>/snap.bin and repeats until nothing new is missing.
-The snapshot pages are later than the calls; the calls' own dumps are mapped over them. A start recording from the
-same game process gives the first snapshot.
+The snapshot pages are later than the calls; the calls' own dumps are mapped over them.
 """
 import struct
 import subprocess
@@ -27,8 +26,8 @@ rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 40
 rec = REPO / "data/recordings/gta" / name
 snap, miss = rec / "snap.bin", rec / "missing.txt"
 base = int(re("base").split()[1], 16)
-snap.write_bytes((REPO / "data/recordings/gta" / sys.argv[3] / "snap.bin").read_bytes() if len(sys.argv) > 3 else b"")
-have = {struct.unpack_from("<Q", snap.read_bytes(), o)[0] for o in range(0, snap.stat().st_size, 4112)}
+snap.write_bytes(b"")
+have = set()
 for r in range(rounds):
     want = set()
     for hook, (rva, extra) in HOOKS.items():
