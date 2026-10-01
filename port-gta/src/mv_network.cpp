@@ -311,6 +311,8 @@ struct Instance::Inst {
   float rate = 1, delta = 0;
   // Clip (player 0x1c687a0)
   uint64_t serial = 0;
+  const ClipData* data = nullptr;  // resolved at its last update, through its own network's bindings
+  Instance* sub = nullptr;         // SubNetwork
   float time = 0, duration = 0;
   float advance = 0;   // +0x38: seconds moved this update
   float tagStart = 0;  // +0x34: tags are reported from here to `time`
@@ -338,6 +340,10 @@ static PoseOp op(PoseOp::Kind k, float w = 0) {
 }
 
 static float lit(const Value& v, float def) { return v.kind == Value::Literal ? v.lit : def; }
+
+// Clip serials identify synchronizer targets, which can come from a network and its sub-networks.
+static uint64_t g_serial = 0;
+static uint64_t g_update = 0;  // top-level updates
 
 struct Eval {
   Instance& I;
@@ -396,7 +402,7 @@ struct Eval {
         in->weight = lit(n.weight, 1);
         break;
       case NodeType::Clip:
-        in->serial = ++I.serial_;
+        in->serial = ++g_serial;
         in->clip = n.clip;
         in->rate = lit(n.rate, 1);
         in->delta = lit(n.delta, 0);
@@ -586,7 +592,8 @@ struct Eval {
       }
       case NodeType::Clip: {
         if (in.clip.kind != Asset::Literal) return;
-        const ClipData& cd = I.clips_(in.clip.dict, in.clip.name);
+        in.data = &I.clips_(in.clip.dict, in.clip.name);
+        const ClipData& cd = *in.data;
         const float D = cd.duration;
         in.duration = D;
         if (in.phaseSet) in.time = in.phase * D, in.tagStart = in.time, in.phaseSet = false;
@@ -652,6 +659,14 @@ struct Eval {
         if (in.sync) pairSync(in);
         return;
       }
+      case NodeType::SubNetwork:
+        if (auto it = I.networks_.find(n.subnet_param); it != I.networks_.end()) in.sub = it->second;
+        if (in.sub) {
+          if (in.sub->steppedIn_ == g_update) fail("sub-network updated twice in one update");
+          in.sub->steppedIn_ = g_update;
+          in.sub->step(dt, w);
+        }
+        return;
       default:
         for (auto& k : in.kids) update(*k, dt, w);
         return;
@@ -728,6 +743,9 @@ struct Eval {
       case NodeType::Tail:
         collect(s, *in.tail, w, f);
         return;
+      case NodeType::SubNetwork:
+        if (in.sub) Eval{*in.sub, in.sub->net_}.collect(s, *in.sub->root_, w, f);
+        return;
       case NodeType::StateMachine:
       case NodeType::InlinedStateMachine: {
         size_t L = in.layers.size();
@@ -800,7 +818,7 @@ struct Eval {
   }
 
   static bool skip(const SyncTarget& t) { return t.clip->clip.kind != Asset::Literal; }
-  const ClipData& clipData(const Instance::Inst& c) const { return I.clips_(c.clip.dict, c.clip.name); }
+  static const ClipData& clipData(const Instance::Inst& c) { return *c.data; }
 
   // 0x22d0490
   void synchronize(Synchronizer& s) {
@@ -1331,7 +1349,8 @@ struct Eval {
         out.push_back(op(PoseOp::Empty));
         return;
       case NodeType::SubNetwork:
-        out.push_back(op(PoseOp::SubNetwork));
+        if (in.sub) Eval{*in.sub, in.sub->net_}.pose(*in.sub->root_, out);
+        else out.push_back(op(PoseOp::Empty));
         return;
       case NodeType::Clip: {
         PoseOp p = op(PoseOp::Clip);
@@ -1386,6 +1405,7 @@ struct Eval {
       if (in.fallback) active(*in.fallback, out);
       return;
     }
+    if (n.type == NodeType::SubNetwork && in.sub) Eval{*in.sub, in.sub->net_}.active(*in.sub->root_, out);
     for (auto& k : in.kids) active(*k, out);
   }
 };
@@ -1413,16 +1433,24 @@ void Instance::trigger(uint32_t id) {
 
 void Instance::forceState(uint32_t sm, uint32_t state) { forced_[sm] = state; }
 
+void Instance::setNetwork(uint32_t id, Instance* sub) { networks_[id] = sub; }
+
 void Instance::update(float dt) {
+  ++g_update;
+  step(dt, 1.f);
+}
+
+void Instance::step(float dt, float w) {
   outFloats_.clear();
   prevOutBools_ = std::move(outBools_);
   outBools_.clear();
   Eval e{*this, net_};
-  e.update(*root_, dt, 1.f);
+  e.update(*root_, dt, w);
   triggers_ = 0;
   forced_.clear();
   floats_.clear();
   bools_.clear();
+  networks_.clear();
 }
 
 bool Instance::getFlag(uint32_t id) const {

@@ -126,7 +126,7 @@ struct Network {
 // Pose program of one update, run on a stack of poses: Clip pushes, Empty pushes nothing-animated, Blend/Add/Merge
 // pop two (a below b) and push the result, Filter/Expression modify the top.
 struct PoseOp {
-  enum Kind : uint8_t { Clip, Empty, Blend, Add, Merge, Filter, Expression, SubNetwork } kind = Empty;
+  enum Kind : uint8_t { Clip, Empty, Blend, Add, Merge, Filter, Expression } kind = Empty;
   float weight = 0;  // Blend: a + (b - a) * w; Add: a + b * w; Expression: weight
   Asset asset;       // Clip: clip set variable + clip; Filter/Merge/Blend/Add: frame filter; Expression
   float time = 0;    // Clip: seconds
@@ -167,6 +167,9 @@ class Instance {
   void trigger(uint32_t id);
   // ForceStateChange 0x16154b0: state machine `sm` enters `state` at the next update, without a transition.
   void forceState(uint32_t sm, uint32_t state);
+  // Network parameter: a SubNetwork node reading `id` plays `sub` in place (from the update that receives it), with
+  // sub's own parameters and clip set bindings. `sub` must outlive this instance and is updated only through it.
+  void setNetwork(uint32_t id, Instance* sub);
   void update(float dt);
   // Outputs of the last update (GetFlag 0x16156b0 / GetFloat 0x16157e0).
   bool getFlag(uint32_t id) const;
@@ -184,11 +187,13 @@ class Instance {
   std::unordered_map<uint32_t, bool> bools_;
   uint32_t flags_ = 0, triggers_ = 0;
   std::unordered_map<uint32_t, uint32_t> forced_;  // state machine name -> state name
+  std::unordered_map<uint32_t, Instance*> networks_;
   std::unordered_map<uint32_t, float> outFloats_;
   std::unordered_map<uint32_t, bool> outBools_, prevOutBools_;  // this update's / the previous update's
   std::unique_ptr<Inst> root_;
-  uint64_t serial_ = 0;  // last clip instance serial
+  uint64_t steppedIn_ = 0;  // a sub-network: the top-level update that last updated it
 
+  void step(float dt, float w);
   friend struct Eval;
 };
 

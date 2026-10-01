@@ -45,10 +45,17 @@ const std::map<uint32_t, std::vector<uint32_t>> kClipSets = {
 // weapons@pistol@ idle (1.667 s) and walk (1.1 s); d90143da: aim_2_idle_left/right.
 const std::map<uint32_t, uint32_t> kWeaponBindings = {{0xfa599a03, kPistolDict}, {0xd90143da, kPistolDict}};
 
+// Aim sub-network upperbodyaimpitch.mrf, inserted by 0x1639720 (mvparams.spec mv_aim_insert): onfoothuman gets
+// trigger kAimTrigger and network kAimNetwork; the sub-network's clip set variable `default` is bound to the weapon
+// clip set at aim helper +0x24. 0x1639c40 (mv_aim_pitch) sends it float kAimPitch = aim helper +0x20.
+constexpr uint32_t kAimNetwork = 0xe7d67809, kAimTrigger = 0xc69950e0;
+constexpr uint32_t kAimDefault = 0xe4df46d5, kAimPitch = 0x3f4bb8cc;
+
 struct Clips {
   std::map<uint32_t, std::map<uint32_t, gta::mv::ClipData>> dicts;
-  std::map<uint32_t, uint32_t> bound;  // clip set variable -> clip set
-  const gta::mv::ClipData& get(uint32_t var, uint32_t clip) const {
+  std::map<uint32_t, uint32_t> bound;  // onfoothuman's clip set variable -> clip set
+  const gta::mv::ClipData& get(uint32_t var, uint32_t clip) const { return get(bound, var, clip); }
+  const gta::mv::ClipData& get(const std::map<uint32_t, uint32_t>& bound, uint32_t var, uint32_t clip) const {
     auto b = bound.find(var);
     if (b == bound.end()) {
       std::fprintf(stderr, "clip %08x: unbound clip set variable %08x\n", clip, var);
@@ -112,7 +119,7 @@ struct In {
   size_t index;  // record index (call order across hooks)
   uint64_t frame;
   // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat, 5 force state (id state, id2 state machine),
-  // 6 clip set binding (id variable, id2 clip set)
+  // 6 clip set binding (id variable, id2 clip set), 7 aim insert (id clip set), 8 aim pitch (f)
   int kind;
   uint32_t id;
   float f;
@@ -168,6 +175,12 @@ std::vector<In> inputs(const ts::Recording& rec) {
     for (auto& c : rec.calls("mv_getflag")) v.push_back({ix(c), c.frame, 3, id(c), 0, (c.post_regs().rax & 0xff) != 0});
   if (rec.hook_by_name("mv_getfloat"))
     for (auto& c : rec.calls("mv_getfloat")) v.push_back({ix(c), c.frame, 4, id(c), c.post_regs().xmm_f(0), false});
+  if (rec.hook_by_name("mv_aim_insert")) {
+    for (auto& c : rec.calls("mv_aim_insert"))
+      v.push_back({ix(c), c.frame, 7, ts::at<uint32_t>(c.post_dump("aimh"), 0x24), 0, false});
+    for (auto& c : rec.calls("mv_aim_pitch"))
+      v.push_back({ix(c), c.frame, 8, kAimPitch, ts::at<float>(c.post_dump("aimh"), 0x20), false});
+  }
   std::sort(v.begin(), v.end(), [](const In& a, const In& b) { return a.index < b.index; });
   std::erase_if(v, [&](const In& x) { return x.frame + 1 >= rec.frames.back().index; });
   return v;
@@ -177,22 +190,62 @@ std::vector<In> inputs(const ts::Recording& rec) {
 // parameters sent in frame f runs in frame f+1 (tag synchronizer calls, mvsync.spec): it moves by FRAME f+2's dt.
 float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f + 2).dt, 0); }
 
+// One session's network and the aim sub-networks inserted into it (declared first: `mv` reads them until it goes).
+struct Player {
+  Clips& clips;
+  const gta::mv::Network& aimNet;
+  std::vector<std::unique_ptr<gta::mv::Instance>> aims;
+  gta::mv::Instance mv;
+
+  Player(const gta::mv::Network& net, const gta::mv::Network& aimNet, Clips& c)
+      : clips(c), aimNet(aimNet),
+        mv(net, [&c](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(var, clip); }) {
+    clips.bound = kWeaponBindings;
+  }
+
+  // Every input kind but the reads (3, 4).
+  void apply(const In& x) {
+    switch (x.kind) {
+      case 0: mv.setFloat(x.id, x.f); return;
+      case 1: mv.setFlag(x.id, x.b); return;
+      case 2: mv.trigger(x.id); return;
+      case 5: mv.forceState(x.id2, x.id); return;
+      case 6: clips.bound[x.id] = x.id2; return;
+      case 7: {
+        auto lookup = [&c = clips, b = std::map<uint32_t, uint32_t>{{kAimDefault, x.id}}](
+                          uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(b, var, clip); };
+        aims.push_back(std::make_unique<gta::mv::Instance>(aimNet, lookup));
+        mv.trigger(kAimTrigger);
+        mv.setNetwork(kAimNetwork, aims.back().get());
+        return;
+      }
+      case 8:
+        if (aims.empty()) {
+          std::fprintf(stderr, "frame %llu: aim pitch before an aim insert\n", (unsigned long long)x.frame);
+          std::abort();
+        }
+        aims.back()->setFloat(kAimPitch, x.f);
+        return;
+    }
+  }
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   std::string data = std::string(argv[1]) + "/..";
   auto net = gta::mv::Network::load(data + "/gta-re/mrf/onfoothuman.mvn");
+  auto aimNet = gta::mv::Network::load(data + "/gta-re/mrf/upperbodyaimpitch.mvn");
   auto clips = loadClips(data + "/gta-re/mrf/clipinfo_trevor.txt");
-  auto dur = [&](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return clips.get(var, clip); };
 
   if (std::string(argv[2]) == "trace") {
     auto rec = ts::Recording::load(std::string(argv[1]) + "/" + argv[3]);
     uint64_t a = argc > 5 ? std::stoull(argv[4]) : 0, b = argc > 5 ? std::stoull(argv[5]) : ~0ull;
     std::vector<uint32_t> shown;  // float parameters to print
     for (int i = 6; i < argc; i++) shown.push_back(std::stoul(argv[i], nullptr, 16));
-    clips.bound = kWeaponBindings;
-    gta::mv::Instance mv(net, dur);
+    Player p(net, aimNet, clips);
+    auto& mv = p.mv;
     auto in = inputs(rec);
     std::vector<uint32_t> prev;
     std::map<uint32_t, bool> flags;
@@ -203,19 +256,20 @@ int main(int argc, char** argv) {
       char buf[64];
       for (; i < in.size() && in[i].frame == f; i++) {
         const In& x = in[i];
-        if (x.kind == 0) mv.setFloat(x.id, x.f), std::snprintf(buf, sizeof buf, " %08x=%.3g", x.id, x.f);
+        p.apply(x);
+        if (x.kind == 0 || x.kind == 8) std::snprintf(buf, sizeof buf, " %08x=%.3g", x.id, x.f);
         else if (x.kind == 1) {
-          mv.setFlag(x.id, x.b);
           if (flags.count(x.id) && flags[x.id] == x.b) continue;
           flags[x.id] = x.b;
           std::snprintf(buf, sizeof buf, " %c%08x", x.b ? '+' : '-', x.id);
         }
-        else if (x.kind == 2) mv.trigger(x.id), std::snprintf(buf, sizeof buf, " !%08x", x.id);
-        else if (x.kind == 5) mv.forceState(x.id2, x.id), std::snprintf(buf, sizeof buf, " =%08x/%08x", x.id2, x.id);
-        else if (x.kind == 6) clips.bound[x.id] = x.id2, std::snprintf(buf, sizeof buf, " %08x:%08x", x.id, x.id2);
+        else if (x.kind == 2) std::snprintf(buf, sizeof buf, " !%08x", x.id);
+        else if (x.kind == 5) std::snprintf(buf, sizeof buf, " =%08x/%08x", x.id2, x.id);
+        else if (x.kind == 6) std::snprintf(buf, sizeof buf, " %08x:%08x", x.id, x.id2);
+        else if (x.kind == 7) std::snprintf(buf, sizeof buf, " aim:%08x", x.id);
         else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, mv.getFlag(x.id));
         else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, mv.getFloat(x.id));
-        if ((x.kind == 0 || x.kind == 4) && !std::count(shown.begin(), shown.end(), x.id)) continue;
+        if ((x.kind == 0 || x.kind == 4 || x.kind == 8) && !std::count(shown.begin(), shown.end(), x.id)) continue;
         line += buf;
       }
       mv.update(frameDt(rec, f));
@@ -231,8 +285,8 @@ int main(int argc, char** argv) {
 
   gtatest::Coverage cov;
   int rc = gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
-    clips.bound = kWeaponBindings;
-    gta::mv::Instance mv(net, dur);
+    Player p(net, aimNet, clips);
+    auto& mv = p.mv;
     auto in = inputs(rec);
     uint64_t updated = ~0ull;
     std::map<std::pair<uint32_t, float>, int> tally;  // mismatches by (id, GTA's value)
@@ -241,11 +295,7 @@ int main(int argc, char** argv) {
       for (; i < in.size() && in[i].frame == f; i++) {
         const In& x = in[i];
         switch (x.kind) {
-          case 0: mv.setFloat(x.id, x.f); break;
-          case 1: mv.setFlag(x.id, x.b); break;
-          case 2: mv.trigger(x.id); break;
-          case 5: mv.forceState(x.id2, x.id); break;
-          case 6: clips.bound[x.id] = x.id2; break;
+          default: p.apply(x); break;
           case 3:
           case 4: {
             if (updated + 1 != f) break;
