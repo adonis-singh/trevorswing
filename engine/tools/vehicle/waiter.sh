@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Waits for the gta5 lock (polls every 60 s), then boots the engine-vehicle session, records a drive with
+# record_drive.py and stops the game again (also on failure).
+#   engine/tools/vehicle/waiter.sh <recording name> [pad]   (log: data/engine/vehicles/waiter.log)
+set -u
+cd "$(dirname "$0")/../../.."
+LOG=data/engine/vehicles/waiter.log
+exec >> "$LOG" 2>&1
+echo "$(date +%T) waiter for $1"
+until python3 gta/harness/gtalock.py lock engine-vehicle; do sleep 60; done
+echo "$(date +%T) lock taken"
+trap 'echo "$(date +%T) stopping"; python3 engine/tools/vehicle/session.py stop' EXIT
+python3 engine/tools/vehicle/session.py start || exit 1
+python3 engine/tools/vehicle/record_drive.py "$@"
+echo "$(date +%T) recorded, exit $?"

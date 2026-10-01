@@ -32,7 +32,8 @@ def gta(cmd, timeout=30):
 
 
 def start():
-    subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "lock", OWNER], check=True)
+    if subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "require"], env=ENV, capture_output=True).returncode != 0:
+        subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "lock", OWNER], check=True)
     subprocess.run(["make", "-s", "-C", str(REPO / "gta-re/hook"), "install"], check=True)
     for f in ("in.txt", "out.txt"):
         (ctl.CTL / f).unlink(missing_ok=True)
