@@ -61,6 +61,7 @@ hook wc_move_m 13eb1f0
   pre  alt    img+0x99e8375 1
   pre  o118p  rcx+0x118 8
   pre  objm   [rcx+0x118]+0x80 8
+  pre  spdn   [img+0x9e9ba70]+0xc 4
   pre  spdtbl [[img+0x9e9ba70]+0x20] 0x80
   post drv    @rcx 0x2a8
 hook wc_move_28 13ec700
