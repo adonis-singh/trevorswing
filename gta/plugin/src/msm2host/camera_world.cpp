@@ -79,7 +79,7 @@ const cam::CameraCurve* GtaCameraWorld::curve(const uint8_t* ref) const {
 void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::FollowControllerGame& g) {
     const CameraHero& h = h_;
     g.clock_dt = h.dt;
-    g.time_scale = 1.0f;
+    g.time_scale = h.timeScale;
     g.pos = row3(h.xform, 3);
     cam::ModeSelectGame& s = g.sel;
     s.macro = h.macro;
@@ -138,6 +138,8 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
     g.pivot.out_cam = h.xform;
     g.query_blend = g.query_out = true;
     g.m1_h = t_.m1_h;
+    // The mode 1 component is the HeroTraversalTracker: charge jump charge +0x2fc while +0x76e bit 0 (0xf34cb0).
+    g.m1_target = (h.tracker[0x76e] & 1) ? at<float>(h.tracker, 0x2fc) : 0.0f;
     g.m1_cfg = &t_.m1_cfg;
 }
 
@@ -153,6 +155,7 @@ void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
     g.late.query_blend = g.late.query_out = true;
     if (!collide) return;
     g.coll = &cam_->collision();
+    query_.enable(h_.collision);
     g.cg.query = &query_;
     g.cg.speed = 1.0f;
     g.cg.gdt = h_.dt;

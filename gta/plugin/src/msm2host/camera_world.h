@@ -19,6 +19,10 @@ struct CameraHero {
     double dt = 0;       // frame time 0x14c10e6e8
     float stateDt = 0;   // State_Dt 0x29ba820 of the camera actor (CameraTargetBlender update)
     uint32_t frame = 0;  // frame counters 0x14c10e6f4 / 0x14c10e708
+    float timeScale = 1;  // img+0x9f97430: MSM2's slow motion (ability starts); the GTA host runs at 1
+    // The hero camera's CameraCollisionBase +0x74 (setter 0x105f890): HeroStateSprintMount clears it in vf11
+    // 0x1318650 and sets it in vf13 0x1319690. Off, the line query makes no sweeps.
+    bool collision = true;
     // Camera target: CameraTargetManual (0xae71c80) +0x78, which HeroCameraManager vf 0x120 / 0x58 and CameraTarget
     // return. Hero rotation with the world position of the hero joint "pitch_pivot" (written by 0x1486c00 /
     // 0x1484820 after the hero update); MSM2's animation moves that joint up to ~0.02 above the actor origin.

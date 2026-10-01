@@ -80,6 +80,7 @@ public:
         cam::CameraCollisionLine_Query(line_, cfg_, from, dir, margin, min_dist, d_target, d_limit, sweeps_);
         return line_;
     }
+    void enable(bool on) { cfg_.enabled = on; }
 
 private:
     cam::CollisionLineCfg cfg_;

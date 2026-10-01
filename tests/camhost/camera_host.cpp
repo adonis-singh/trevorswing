@@ -282,6 +282,22 @@ struct RecordedWorld final : msm2host::CameraWorld {
         list[i] = &h;
         continue;
       }
+      // A TargetSettle the host also has (an override slot of the same priority, GTA pass) is compared as the
+      // host's, from the recorded pre-state.
+      if (auto* p = dynamic_cast<camtest::PortSettle*>(list[i])) {
+        msm2host::HostSettle* hs = nullptr;
+        for (int k = 0; k < msm2host::HostCamera::kOverrideSlots; k++)
+          if (msm2host::HostSettle* o = host->overrideSlot(k); o && o->m.tf.priority == p->m.tf.priority) {
+            if (hs) throw std::runtime_error("two host override slots with the recorded TargetSettle's priority");
+            hs = o;
+          }
+        if (hs) {
+          sync(hs->m, p->m, w_mods);
+          hs->g = p->g;
+          list[i] = hs;
+          continue;
+        }
+      }
       auto bytes = mod_bytes(list[i]);
       auto it = mods.find(key);
       if (it != mods.end()) {
@@ -300,10 +316,23 @@ struct RecordedWorld final : msm2host::CameraWorld {
         camtest::eq_words(chk, h->m, camtest::load<FollowModFollower>(post), "follower", frame);
         continue;
       }
+      if (auto* h = dynamic_cast<msm2host::HostSettle*>(list[i])) {
+        camtest::eq_words(chk, h->m, camtest::load<FollowModSettle>(post), "settle", frame);
+        continue;
+      }
       auto bytes = mod_bytes(list[i]);
       chk.checked++;
       if (std::memcmp(bytes.data(), post.data(), bytes.size())) {
-        if (chk.failed < 20) std::printf("  %s frame %llu: modifier %zu differs\n", chk.name.c_str(), (unsigned long long)frame, i);
+        if (chk.failed < 20) {
+          std::printf("  %s frame %llu: modifier %zu differs at", chk.name.c_str(), (unsigned long long)frame, i);
+          int n = 0;
+          for (size_t o = 0; o + 4 <= bytes.size() && n < 6; o += 4)
+            if (std::memcmp(bytes.data() + o, post.data() + o, 4)) {
+              std::printf(" +%#zx got %08x want %08x", o, ts::at<uint32_t>(bytes, o), ts::at<uint32_t>(post, o));
+              n++;
+            }
+          std::printf("\n");
+        }
         chk.failed++;
       }
       mods[in.mod_calls[i]->pre_regs().rcx].assign(bytes.begin(), bytes.end());
@@ -378,6 +407,33 @@ int main(int argc, char** argv) {
     auto fx_ra = camtest::calls_if(rec, "fx_roll"), fx_pa = camtest::calls_if(rec, "fx_pitch"),
          fx_rr = camtest::calls_if(rec, "fx_roll_rm"), fx_pr = camtest::calls_if(rec, "fx_pitch_rm");
     camtest::Hook fx_gate{rec, "fx_active"};
+    // Override cameras 0x105fce0 (cm_ovr_ctx; the first stack word is the return address). The WebZip entry
+    // re-aim's (0x1395284) is hosted: the GTA pass creates the host's slot from the recorded description. The
+    // other callers are not ported: the GTA pass does not host their frames, from the call to the end of the
+    // TargetSettle run (mod_tsettle on consecutive frames) that follows it.
+    auto ovr_ctx = camtest::calls_if(rec, "cm_ovr_ctx");
+    auto zip_reaim = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base == 0x1395284; };
+    std::vector<std::pair<uint64_t, uint64_t>> ovr_off;
+    {
+      std::set<uint64_t> settle_frames;
+      for (auto& c : camtest::calls_if(rec, "mod_tsettle")) settle_frames.insert(c.frame);
+      for (auto& c : ovr_ctx)
+        if (!zip_reaim(c)) {
+          uint64_t e = c.frame;
+          while (settle_frames.count(e + 1)) e++;
+          ovr_off.push_back({c.frame, e});
+        }
+    }
+    auto in_ovr_off = [&](uint64_t f) {
+      for (auto& [a, b] : ovr_off)
+        if (f >= a && f <= b) return true;
+      return false;
+    };
+    // Frames with a combat camera (a CombatCameraMover runs mover_step): the GTA host has none, the GTA pass does
+    // not host them.
+    std::set<uint64_t> combat_frames;
+    for (auto& c : rec.calls("mover_step"))
+      if (ts::at<uint64_t>(c.pre_dump("mv"), 0) - rec.image_base == 0x5380020) combat_frames.insert(c.frame);
     const bool has_mvsel = rec.hook_by_name("mv_sel") != nullptr;
     w.ctb_calls.reserve(6);
     for (auto [n, name] : {std::pair{&w.ctb_dt, "ctb_dt"}, {&w.ctb_p, "ctb_p"}, {&w.ctb_v, "ctb_v"}, {&w.ctb_o, "ctb_o"},
@@ -401,11 +457,22 @@ int main(int argc, char** argv) {
     std::vector<ts::Call> ctb_cam;
     for (auto& c : ctb)
       if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
+    // Frames whose camera target has an offset (CameraTarget vf 0x98): the hero's CameraTarget (0x2983fe0) returns
+    // zero, so the camera tracks another object (abilities_ground 6954..8379); the GTA pass does not host them.
+    std::set<uint64_t> other_target_frames;
+    {
+      camtest::Hook off{rec, "ctb_o"};
+      for (auto& c : ctb_cam)
+        if (const ts::Call* k = off.in(rec, c)) {
+          const Vec3 o = camtest::load<Vec3>(k->pre_dump("o"));
+          if (o.x != 0 || o.y != 0 || o.z != 0) other_target_frames.insert(c.frame);
+        }
+    }
     for (const char* h : {"ctb_s_e10", "ctb_s_e30", "ctb_s_d50", "ctb_s_e60", "ctb_s_e90", "ctb_s_eb0", "ctb_s_f10",
                           "ctb_s_f70", "ctb_s_fc0", "ctb_s_fd0", "ctb_s_fe0", "ctb_s_000"})
       for (auto& c : camtest::calls_if(rec, h))
         if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
-    for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam, &cu.calls, &enters, &resets, &fx_ra, &fx_pa, &fx_rr, &fx_pr})
+    for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam, &cu.calls, &enters, &resets, &fx_ra, &fx_pa, &fx_rr, &fx_pr, &ovr_ctx})
       for (auto& c : *v) seq.push_back({camtest::pre_index(rec, c), &c});
     for (auto* v : {&inow, &fen})
       for (auto& c : *v)
@@ -471,6 +538,7 @@ int main(int argc, char** argv) {
       const FollowControllerGame& g = ci.g;
       hero.time = w.time();
       hero.dt = g.clock_dt;
+      hero.timeScale = g.time_scale;
       hero.xform = w.pivotCamera();
       hero.actor = g.swing.actor_mat;
       hero.vel = g.swing.vel;
@@ -480,6 +548,7 @@ int main(int argc, char** argv) {
       if (g.sel.trk_3ec) std::memcpy(&trk[0x3ec], &one, 4);
       if (g.sel.trk_3f0) std::memcpy(&trk[0x3f0], &one, 4);
       trk[0x770] = g.sel.trk_770;
+      if (g.m1_target != 0.0f) trk[0x76e] = 1, std::memcpy(&trk[0x2fc], &g.m1_target, 4);
       std::memcpy(&trk[0x104], &g.swing_world.air_104, 12);
       std::memcpy(&trk[0x110], &g.swing_world.air_110, 12);
       std::memcpy(&trk[0x11c], &g.swing_world.air_11c, 12);
@@ -547,6 +616,16 @@ int main(int argc, char** argv) {
           host.followerInputNow(t);
         else
           host.followerEnable((r.rdx & 0xff) != 0, (r.r8 & 0xff) != 0, uint32_t(r.r9), t);
+        continue;
+      }
+      if (hn == "cm_ovr_ctx") {
+        if (!gta || !zip_reaim(c)) continue;
+        auto nx = std::upper_bound(upd_idx.begin(), upd_idx.end(), idx);
+        if (nx == upd_idx.end()) continue;
+        w.call = &upd[nx - upd_idx.begin()];
+        CameraSettleDesc d;
+        std::memcpy(&d, c.pre_dump("desc").data(), sizeof d);
+        host.settleSlot(int(c.pre_regs().r8), d, w.time());
         continue;
       }
       if (hn.starts_with("fx_")) {
@@ -662,7 +741,8 @@ int main(int argc, char** argv) {
           // hosted macro states (abilities_ground: mode 6 after a beam, macro 0x20).
           auto world_mode = [](int32_t mode) { return mode != 2 && mode != 6 && mode != 7 && mode != 0xf; };
           hosted = (m == 0 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020) &&
-                   world_mode(host.controller().mode) && world_mode(want.mode);
+                   world_mode(host.controller().mode) && world_mode(want.mode) && !in_ovr_off(c.frame) &&
+                   !combat_frames.count(c.frame) && !other_target_frames.count(c.frame);
           (hosted ? n_hosted : n_off)++;
           if (hosted) {
             hero_update(c);
@@ -755,7 +835,10 @@ int main(int argc, char** argv) {
           hero.xform = pin_m(c);
           sweeps.rec.clear();
           sweeps.next = 0;
-          if ((line = cq_line.in(rec, c))) sweeps.load(rec, sweep_hooks, *line);
+          if ((line = cq_line.in(rec, c))) {
+            sweeps.load(rec, sweep_hooks, *line);
+            hero.collision = line->pre_dump("ext")[0] != 0;
+          }
           gw.frame(hero, host);
         }
         host.frameB(c.pre_regs().xmm_f(1), (c.pre_regs().r8 & 0xff) != 0, world());
