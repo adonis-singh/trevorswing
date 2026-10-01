@@ -4,24 +4,27 @@
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
 - Test set: `data/recordings/testset` is a symlink to `testset.<MMDD-HHMM>` (1c01a41; 3 newest kept).
-  Now testset.1001-0954 = 21 sessions recorded 07:06-09:54 with the committed specs of 07:04 (94.93 GB,
-  73,390 frames). 20 are in tests/testset.txt (981c049): corners_turns ended in the water on all 3 tries;
-  its pad is now 3602 frames (9ac4caa, dev/corners_turns passed). Next run started 10:51 at 1c01a41.
+  Now testset.1001-1306 = 21 sessions with the committed specs of 10:51 (95.59 GB), all 21 in
+  tests/testset.txt (c9953ae); testset.1001-0954 is the previous one. Run started 14:01 at 11457fb: 23
+  sessions (+ peter_swing_jump_chain, peter_fall_rt170; dev copies in data/recordings/dev/peter_*), 41 specs.
 - Memory: the recorder mmaps rec.bin and loads only states.HOOKS for checks (7bcd72b). Anything over
   ~2 GB goes through tools/heavy.sh (lead's rule 10:16; the swarm slice has 36 GB incl. the games).
 - Running a test set: `tmux new-session -d -s harness-rec fish -c 'for i in (seq 5); python3 -u
   harness/record_testset.py >> data/scratch/harness/testset.log 2>&1; and break; sleep 60; end'`. A run
   that dies resumes with its own specs (testset.new/spec_blobs.json); a session failing its check is
-  recorded up to 3 times (7905de6). The DLL allows 16 hooks per address (0b36fca). Kill the recorder only
-  while the log's last line is "msm2 lock: waiting/held by".
-- Hooks sharing an address write posts in pre order, not nested (README); tests/state/tree.h needs
-  volumes' patch .agent/volumes/tree_shared_rva.patch (state-port's file).
-- Works: hook DLL (installed) with `callers` (real return address through tail jumps) + up to 4 hooks per
-  address, recorder starts at a frame boundary; `msm2.py record [--video]`; lock ownership + queue;
+  recorded up to 3 times (7905de6). Kill the recorder only while the log's last line is
+  "msm2 lock: waiting/held by".
+- Hook DLL (installed in ~/Games/MSM2/version.dll): up to 16 hooks per address (0b36fca); posts of hooks
+  sharing an address come in pre order, not nested (README); `callers` uses the real return address
+  through tail jumps and post stubs, and maps return addresses inside a trampoline (calls relocated by a
+  mid-function hook) back to the original call site (11457fb; camera.spec sv_clk_* vs wrx_eclock).
+  tests/state/tree.h needs volumes' patch .agent/volumes/tree_shared_rva.patch (state-port's file).
+- Works: recorder starts at a frame boundary; `msm2.py record [--video]`; lock ownership + queue;
   `record_testset.py`; video capture + map; `sidebyside.py`; `ctest_table.py`.
 - Ports: StickWorldDirection 0x144e060 (docs/re/stick.md) and pad -> Input_Axis (docs/re/input.md,
   msm2::input: XInputStick, ShapeStick, SourceValue, MoveStick + Track for hosts). Tests input_stick_oracle,
-  input_stick, input_pad. Dev sessions: dev/harness-stick1/2, dev/harness-input2.
+  input_stick (13:06 set 2,307,749 / 0), input_pad (4,247,630 / 0). Dev sessions: dev/harness-stick1/2,
+  dev/harness-input2.
 - Build: the shared tree may not configure; I build in the git worktree data/wt-harness (detached HEAD + my
   files copied in), build dir data/build-harness-wt (clang).
 - Lock: none held (the re-record takes it per session).
