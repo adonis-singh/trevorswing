@@ -152,8 +152,9 @@ save). `peter_fall_rt170` is the RT-at-140 pad and is named `peter_fall_rt140` f
 ## How work is split
 
 A swarm of `cursor-agent` processes (`swarm/spawn.sh`, `swarm/status.sh`); claims, results and handoffs on
-`swarm/board.md`. Game locks in `docs/AGENT_BRIEF.md`. HEAD build health: `tools/headcheck.sh` (lead loop
-`tools/headcheck_loop.sh` posts when HEAD stops building).
+`swarm/board.md`. Game locks in `docs/AGENT_BRIEF.md`. Each agent works in `data/worktrees/<name>`
+(`tools/worktree.sh`); `tools/merge.sh` queues a branch and `tools/merge_loop.sh` (tmux `merge`) moves main
+after `tools/headcheck.sh` passes, publishing `data/build-head/<sha>`.
 
 Owners since the user's 20:20 restructure (board 20:50):
 - GTA host integration (`gta/plugin/src/msm2host/*`, incl. ported.cpp, anim_gta.cpp, the GTA camera world): swing-host
