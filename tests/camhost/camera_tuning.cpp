@@ -56,7 +56,7 @@ struct Builder {
     camtest::MoverInputs in(rec, curves);
     camtest::Hook fov{rec, "fov_set"}, outh{rec, "fc_out"}, cu{rec, "cam_update"}, sel{rec, "cam_sel"},
         mvsel{rec, "mv_sel"}, step{rec, "mover_step"}, input{rec, "mover_input"}, mods{rec, "mod_follower"};
-    auto upd = camtest::calls_if(rec, "fc_update"), fa = camtest::calls_if(rec, "mover_frame_a");
+    auto upd = camtest::calls_if(rec, "fc_update"), fa = camtest::follow_mover_calls(rec, "mover_frame_a");
     for (auto& k : camtest::calls_if(rec, "cam_settings"))
       assets.emplace(k.pre_regs().rdx, camtest::load<FollowCameraUserConfig>(k.pre_dump("s")));
     for (auto& k : step.calls)

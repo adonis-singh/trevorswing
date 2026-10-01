@@ -31,7 +31,7 @@ int main(int argc, char** argv) {
       continue;
     }
     auto fov = rec.calls("fov_set"),
-         pm = rec.calls("fc_pivot_m"), fa = rec.calls("mover_frame_a"),
+         pm = rec.calls("fc_pivot_m"), fa = camtest::follow_mover_calls(rec, "mover_frame_a"),
          out_calls = rec.calls("fc_out");
     auto n_fov = camtest::nested(rec, fov), n_pm = camtest::nested(rec, pm);
     ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"}, cu{"ctrl_update"}, cbc{"ctrl_blockcfg"};

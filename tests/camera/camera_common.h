@@ -83,6 +83,17 @@ inline Nested nested(const ts::Recording& rec, const std::vector<ts::Call>& call
   return n;
 }
 
+// Calls of a mover hook with the mover as pre dump "mv" (mover_frame_a / _b, mover_mods, mover_step) made on the hero's
+// FollowCameraMover (vtable 0x537ff18). The mover functions are shared with Camera2::CombatCameraMover (0x5380020),
+// which runs beside it while a combat camera is live (testset air_tricks); those calls are dropped.
+inline std::vector<ts::Call> follow_mover_calls(const ts::Recording& rec, const char* name) {
+  constexpr uint64_t kVtFollowMover = 0x537ff18;
+  std::vector<ts::Call> v;
+  for (auto& c : rec.calls(name))
+    if (ts::at<uint64_t>(c.pre_dump("mv"), 0) - rec.image_base == kVtFollowMover) v.push_back(c);
+  return v;
+}
+
 // The call of an outer hook that encloses a given call (for inputs dumped once per outer call).
 struct Enclosing {
   std::vector<std::pair<size_t, const ts::Call*>> calls;

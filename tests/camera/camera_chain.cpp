@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
       rc = 1;
       continue;
     }
-    auto fov = rec.calls("fov_set"), pm = rec.calls("fc_pivot_m"), fa = rec.calls("mover_frame_a"),
+    auto fov = rec.calls("fov_set"), pm = rec.calls("fc_pivot_m"), fa = camtest::follow_mover_calls(rec, "mover_frame_a"),
          outs = rec.calls("fc_out");
     auto n_fov = camtest::nested(rec, fov), n_pm = camtest::nested(rec, pm), e_fa = camtest::nested(rec, fa),
          n_out = camtest::nested(rec, outs);

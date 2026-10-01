@@ -35,6 +35,19 @@ struct Hook {
   }
 };
 
+// Spring gate 0x2983a60 of a camera effect apply call (hook fx_active nested in it): true without a nested query
+// (the actor lacks component 0xbae3190); every query of one call must agree.
+inline bool fx_gate(const ts::Recording& rec, const Hook& h, const ts::Call& c, ts::Checker& chk) {
+  bool active = true, first = true;
+  for (auto& [i, k] : h.n.all_inside(rec, c)) {
+    const bool a = (k->post_regs().rax & 0xff) != 0;
+    if (!first && a != active) chk.eq_u32(a, active, "gate disagrees within one call", c.frame);
+    active = a;
+    first = false;
+  }
+  return active;
+}
+
 // Blend queries (0x105e270 || 0x105e100 per blend, short-circuit) nested in one fc_blend call (cam_q1a8 /
 // cam_q1ac). skip: snap or frozen (0xf7e8c0 makes no queries then).
 inline std::array<bool, 2> blend_queries(const ts::Recording& rec, const Nested& n_q1, const Nested& n_q2,

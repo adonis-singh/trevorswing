@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
     std::vector<ts::Checker> chk;
     for (auto* n : names) chk.push_back(ts::Checker{n});
     uint64_t missing_a = 0, missing_b = 0;
-    for (auto& c : rec.calls("mover_frame_a")) {
+    for (auto& c : camtest::follow_mover_calls(rec, "mover_frame_a")) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));
       auto cam = camtest::load<CamObj>(c.pre_dump("cam"));
       auto fs = fov.n.all_inside(rec, c);
@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
       camtest::eq_words(chk[1], cam.m, camtest::load<CamObj>(c.post_dump("cam")).m, "cam", c.frame);
       camtest::eq_words(chk[2], lens, ts::at<float>(fs.back().second->post_dump("lens"), 0x74), "fov", c.frame);
     }
-    for (auto& c : rec.calls("mover_frame_b")) {
+    for (auto& c : camtest::follow_mover_calls(rec, "mover_frame_b")) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));
       auto cam = camtest::load<CamObj>(c.pre_dump("cam"));
       const ts::Call* s = step.in(rec, c);

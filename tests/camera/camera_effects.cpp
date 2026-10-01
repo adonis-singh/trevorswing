@@ -12,18 +12,6 @@ using namespace msm2::camera;
 
 namespace {
 
-// The gate result of an apply call: true without a nested query; every query of one call must agree.
-bool gate(const ts::Recording& rec, const camtest::Hook& h, const ts::Call& c, ts::Checker& chk) {
-  bool active = true, first = true;
-  for (auto& [i, k] : h.n.all_inside(rec, c)) {
-    const bool a = (k->post_regs().rax & 0xff) != 0;
-    if (!first && a != active) chk.eq_u32(a, active, "gate disagrees within one call", c.frame);
-    active = a;
-    first = false;
-  }
-  return active;
-}
-
 template <class E, class Apply, class Remove>
 void run(const ts::Recording& rec, const char* apply_hook, const char* remove_hook, ts::Checker& chk, Apply apply,
          Remove remove) {
@@ -36,7 +24,7 @@ void run(const ts::Recording& rec, const char* apply_hook, const char* remove_ho
       continue;
     }
     E e = camtest::load<E>(c.pre_dump("c"));
-    const bool active = gate(rec, gates, c, chk);
+    const bool active = camtest::fx_gate(rec, gates, c, chk);
     n_snap += !active;
     const Mat4 m = apply(e, camtest::load<Mat4>(c.pre_dump("m")), r.xmm_f(2), active);
     camtest::eq_words(chk, e, camtest::load<E>(c.post_dump("c")), "component", c.frame);

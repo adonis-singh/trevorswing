@@ -1,6 +1,7 @@
 // FollowController (HeroCameraManager +0x3a8) camera blocks: mode blend 0xf7e8c0, output blend 0xf7fe80 and the
 // hand-off to the camera 0xf7be60 (lens FOV, mover offsets, pivot 0xf7c1c0).
 #include <stdexcept>
+#include <string>
 #include <cstdlib>
 
 #include "camutil.h"
@@ -245,6 +246,12 @@ bool other_module_mode(int32_t mode) {
   }
 }
 
+// A mode module's config from the game inputs; the world leaves it null for modes it does not host.
+const CamBlockConfig& cfg_of(const CamBlockConfig* cfg, const char* mode) {
+  if (!cfg) throw std::runtime_error(std::string("FollowController_Update: no config for camera ") + mode);
+  return *cfg;
+}
+
 // 0xf72ea0, mode 1 module (ctrl+0x878), active path.
 void Mode1_Update(FollowController& c, float dt, const FollowControllerGame& g) {
   c.m1_h = g.m1_h;
@@ -258,7 +265,7 @@ void Mode1_Update(FollowController& c, float dt, const FollowControllerGame& g) 
   c.m1_z_add = v * F(0x3fc00000);
   c.m1_value = v;
   CamBlock& b = c.mode_blocks[1];
-  b = CamBlock_FromConfig(*g.m1_cfg, nullptr, 0.0f);
+  b = CamBlock_FromConfig(cfg_of(g.m1_cfg, "mode 1"), nullptr, 0.0f);
   b.v[0] = b.v[0] + c.m1_fov_add;
   b.v[6] = fmin_sse(b.v[6] + c.m1_z_add, F(0xbf800000));
   c.m1_was_active = 1;
@@ -312,7 +319,7 @@ void Mode2_Update(FollowController& c, float dt, bool snap, const Mode2Game& g, 
     }
   }
   CamBlock& blk = c.mode_blocks[(0x274 - 0x170) / 0x34];
-  blk = CamBlock_FromConfig(*g.cfg_a, g.cfg_b, c.m2_w1);
+  blk = CamBlock_FromConfig(cfg_of(g.cfg_a, "mode 2"), g.cfg_b, c.m2_w1);
   blk.v[1] = blk.v[1] * c.m2_w2 + blk.v[1];
   out.issued = true;
   out.probe_a = a;
@@ -419,7 +426,7 @@ void Mode6_Update(FollowController& c, float dt, const Mode6Game& g) {
   Mode6_Dir(c, dt, g);
   Mode6_Side(c, dt);
   CamBlock& b = c.mode_blocks[(0x2a8 - 0x170) / 0x34];
-  b = CamBlock_FromConfig(*g.cfg, g.cfg, 0.0f);
+  b = CamBlock_FromConfig(cfg_of(g.cfg, "mode 6 / 7"), g.cfg, 0.0f);
   b.v[4] = c.m6_scale * b.v[4];
   b.v[10] = c.m6_scale * b.v[10];
   b.v[7] = c.m6_scale * b.v[7];
@@ -435,7 +442,7 @@ void ModeF_Update(FollowController& c, float dt, bool active, const ModeFGame& g
     c.mf_idle = 1;
     return;
   }
-  CamBlock b = CamBlock_FromConfig(*g.cfg, nullptr, 0.0f);
+  CamBlock b = CamBlock_FromConfig(cfg_of(g.cfg, "mode 0xf"), nullptr, 0.0f);
   if (c.mf_idle) {
     c.mf_w = one;
     c.mf_idle = 0;

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "camera.h"
@@ -361,8 +362,8 @@ int main(int argc, char** argv) {
     const bool has_ctb = rec.hook_by_name("ctb_update") != nullptr;
 
     std::vector<std::pair<size_t, const ts::Call*>> seq;
-    auto upd = rec.calls("fc_update"), fa = rec.calls("mover_frame_a"), fb = rec.calls("mover_frame_b"),
-         turn = rec.calls("swing_camturn");
+    auto upd = rec.calls("fc_update"), fa = camtest::follow_mover_calls(rec, "mover_frame_a"),
+         fb = camtest::follow_mover_calls(rec, "mover_frame_b"), turn = rec.calls("swing_camturn");
     // HeroCameraManager API calls (cam_api_*, or the census hooks cmapi_* of dev sessions) made outside
     // FollowController::Update.
     camtest::Enclosing in_upd = camtest::enclosing(rec, upd);
@@ -415,6 +416,23 @@ int main(int argc, char** argv) {
     for (auto& c : w.step.calls) step_idx.push_back(camtest::pre_index(rec, c));
     // The next mover step after record index i.
     auto next_step = [&](size_t i) { return &w.step.calls[std::upper_bound(step_idx.begin(), step_idx.end(), i) - step_idx.begin()]; };
+    // The next mover config choice after record index i.
+    auto next_mvsel = [&](size_t i) -> const ts::Call* {
+      auto nx = std::upper_bound(w.mvsel.n.calls.begin(), w.mvsel.n.calls.end(), i, [](size_t v, auto& e) { return v < e.first; });
+      return nx == w.mvsel.n.calls.end() ? nullptr : nx->second;
+    };
+    // Camera resets 0x105f0e0 made while another camera was active: their FollowController update returns to
+    // 0x105f219. cam_api_reset has no post record, so each such update belongs to the last reset before it; the host
+    // runs that reset (resetInactive) at the update.
+    auto inactive_ret = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base == 0x105f219; };
+    std::set<size_t> inactive_resets;
+    for (auto& c : upd)
+      if (inactive_ret(c)) {
+        size_t u = camtest::pre_index(rec, c), r = 0;
+        for (auto& k : resets)
+          if (camtest::pre_index(rec, k) < u) r = std::max(r, camtest::pre_index(rec, k));
+        inactive_resets.insert(r);
+      }
 
     // Starting state: the first recorded pre-states.
     HostCamera host(ctrl_of(upd.front(), false), camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")),
@@ -543,18 +561,17 @@ int main(int argc, char** argv) {
             else host.pitchEffect() = camtest::load<CameraPitchEffect>(c.pre_dump("c"));
             synced = true;
           }
-          for (auto& [i, g] : fx_gate.n.all_inside(rec, c))
-            camtest::eq_words(C(15), uint32_t(g->post_regs().rax & 0xff), 1u, "fx spring gate", c.frame);
+          const bool live = camtest::fx_gate(rec, fx_gate, c, C(15));
           const float dt = c.pre_regs().xmm_f(2);
           if (roll) {
-            host.applyRoll(dt);
+            host.applyRoll(dt, live);
             const auto want = camtest::load<CameraRollEffect>(c.post_dump("c"));
             const auto& e = host.rollEffect();
             camtest::eq_words(C(15), e.roll, want.roll, "roll effect roll", c.frame);
             camtest::eq_words(C(15), e.roll2, want.roll2, "roll effect roll2", c.frame);
             camtest::eq_words(C(15), e.q, want.q, "roll effect q", c.frame);
           } else {
-            host.applyPitch(dt);
+            host.applyPitch(dt, live);
             const auto want = camtest::load<CameraPitchEffect>(c.post_dump("c"));
             const auto& e = host.pitchEffect();
             camtest::eq_words(C(15), e.pitch, want.pitch, "pitch effect pitch", c.frame);
@@ -574,9 +591,8 @@ int main(int argc, char** argv) {
         continue;
       }
       if (hn == "cam_api_reset") {
-        auto nx = std::upper_bound(w.mvsel.n.calls.begin(), w.mvsel.n.calls.end(), idx,
-                                   [](size_t v, auto& e) { return v < e.first; });
-        w.mvsel_call = nx == w.mvsel.n.calls.end() ? nullptr : nx->second;
+        if (inactive_resets.count(idx)) continue;
+        w.mvsel_call = next_mvsel(idx);
         w.step_call = next_step(idx);
         if (gta && hosted) gw.frame(hero, host);
         host.reset(world());
@@ -625,9 +641,10 @@ int main(int argc, char** argv) {
         FollowController want = ctrl_of(c, true);
         const ts::Call* en = in_ent.of(rec, c);
         const bool cut = !en && has_cut && ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base == 0x105c0ba;
-        const ts::Call* outer = en ? en : cut ? &c : in_cu.of(rec, c);
+        const bool inactive = !en && inactive_ret(c);
+        const ts::Call* outer = en ? en : cut || inactive ? &c : in_cu.of(rec, c);
         if (!outer) {
-          unported["fc_update outside HeroCameraManager::Update, CameraEnter and the camera cut"]++;
+          unported["fc_update outside HeroCameraManager::Update, CameraEnter, the camera cut and the reset"]++;
           restarts++;
           host.controller() = want;
           continue;
@@ -641,7 +658,11 @@ int main(int argc, char** argv) {
         }
         if (gta) {
           const uint32_t m = ci.g.sel.macro;
-          hosted = m == 0 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020;
+          // GtaCameraWorld has no module inputs for modes 2, 6 / 7 and 0xf; the camera can hold such a mode into
+          // hosted macro states (abilities_ground: mode 6 after a beam, macro 0x20).
+          auto world_mode = [](int32_t mode) { return mode != 2 && mode != 6 && mode != 7 && mode != 0xf; };
+          hosted = (m == 0 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020) &&
+                   world_mode(host.controller().mode) && world_mode(want.mode);
           (hosted ? n_hosted : n_off)++;
           if (hosted) {
             hero_update(c);
@@ -658,11 +679,14 @@ int main(int argc, char** argv) {
         for (auto& [i, k] : w.mvsel.n.all_inside(rec, *outer))
           if (i < idx) w.mvsel_call = k;
         w.step_call = next_step(idx);
-        if (cut) applies_mark = host.applies();
+        if (cut || inactive) applies_mark = host.applies();
+        if (inactive) w.mvsel_call = next_mvsel(idx);
         if (en)
           host.enter(world());
         else if (cut)
           host.cut(world());
+        else if (inactive)
+          host.resetInactive((c.pre_regs().r8 & 0xff) != 0, world());
         else
           host.update((c.pre_regs().r8 & 0xff) != 0, world());
         // The Follower reads of SwingCam against the recorded results. The recorded 0x105e120 result is also the
@@ -689,8 +713,10 @@ int main(int argc, char** argv) {
             C(12).failed++;
           }
         }
-        if (gta && hosted) diff(host.controller(), want, d_ctrl);
-        camtest::eq_words(C(0), host.controller(), want, "ctrl", c.frame);
+        FollowController got = host.controller();
+        if (gta) got.m1_h = want.m1_h;  // engine component handle: the GTA world's is its own number
+        if (gta && hosted) diff(got, want, d_ctrl);
+        camtest::eq_words(C(0), got, want, "ctrl", c.frame);
         camtest::eq_words(C(1), host.lensFov(), lens_of(fs.post_dump("lens")), "fov", c.frame);
         continue;
       }

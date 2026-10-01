@@ -39,6 +39,11 @@ void HostCamera::reset(CameraWorld& w) {
     stickSelect(w);
 }
 
+void HostCamera::resetInactive(bool snap, CameraWorld& w) {
+    controllerUpdate(snap, w);
+    reset(w);
+}
+
 void HostCamera::stickSelect(CameraWorld& w) {
     cam::MoverConfigSet set;
     cam::MoverConfigState st;

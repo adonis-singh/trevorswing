@@ -110,6 +110,10 @@ public:
     // their camera callbacks inside HeroCameraManager::Update before update()): the settings in force applied
     // again (0x105def0), then the mover stick config choice. The world clears cm+0x1303 (moverConfig st.f1303).
     void reset(CameraWorld& w);
+    // Camera reset 0x105f0e0 while another camera is the active camera (a combat camera ends): FollowController::Update
+    // (the world supplies dt 0.01) with snap when the camera component's 0x29838f0 value is 0, the camera-system
+    // activation (not part of the host camera), then reset().
+    void resetInactive(bool snap, CameraWorld& w);
     // CameraTargetBlender update 0x33343f0 of the camera's blender, between update() and frameA(). The mover pivots
     // on its position (0x3333780) in the frame of the target matrix (camera object vf 0x58).
     void targetUpdate(CameraWorld& w);
@@ -126,9 +130,10 @@ public:
     // (SwingCam 0x9be2c0 when it runs past its early return, Output 0x9bd8a0 on every update). MSM2 applies them
     // after frameB (roll 0x9bdfb0, then pitch 0x9bd580; dt = the frame time as float) and removes them at the
     // start of the next frame before the hero update (0x9bdd90, then 0x9bd370); the transform in between is the
-    // rendered camera. The spring gate 0x2983a60 is true (the recordings never snap).
-    void applyRoll(float dt) { matrix_ = cam::CameraRollEffect_Apply(rollFx_, matrix_, dt, true); }
-    void applyPitch(float dt) { matrix_ = cam::CameraPitchEffect_Apply(pitchFx_, matrix_, dt, true); }
+    // rendered camera. live = the spring gate 0x2983a60, false while another camera (a combat camera) is the active
+    // camera; the springs then snap to their targets.
+    void applyRoll(float dt, bool live) { matrix_ = cam::CameraRollEffect_Apply(rollFx_, matrix_, dt, live); }
+    void applyPitch(float dt, bool live) { matrix_ = cam::CameraPitchEffect_Apply(pitchFx_, matrix_, dt, live); }
     void removeRoll() { matrix_ = cam::CameraRollEffect_Remove(rollFx_, matrix_); }
     void removePitch() { matrix_ = cam::CameraPitchEffect_Remove(pitchFx_, matrix_); }
     cam::CameraRollEffect& rollEffect() { return rollFx_; }

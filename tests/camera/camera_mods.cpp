@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
     std::sort(mods.begin(), mods.end());
     auto n_bq = camtest::nested(rec, bq), n_piv = camtest::nested(rec, piv);
     ts::Checker chk{"mover_mods"}, cctx{"mods_ctx"};
-    for (auto& c : rec.calls("mover_mods")) {
+    for (auto& c : camtest::follow_mover_calls(rec, "mover_mods")) {
       size_t a = camtest::pre_index(rec, c), b = camtest::post_index(rec, c);
       std::vector<RecordedMod> rm;
       for (auto& [i, m] : mods)

@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
     camtest::MoverInputs in(rec, curves);
     camtest::Hook rot{rec, "mover_rot_out"};
     ts::Checker chk{"mover_step"}, cm{"step_mods"}, cr{"step_rot"};
-    for (auto& c : rec.calls("mover_step")) {
+    for (auto& c : camtest::follow_mover_calls(rec, "mover_step")) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));
       const ts::Regs& r = c.pre_regs();
       MoverStepGame g = in.step(c, mv);
