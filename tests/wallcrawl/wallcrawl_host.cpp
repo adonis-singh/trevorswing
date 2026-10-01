@@ -2,7 +2,8 @@
 // (normal -z, 30 m high) and the ground, with the hero graph of GraphSwingAnim(data/anim/graph). The hero jumps at
 // the face holding the stick toward it; the air entry 0x112bed0 must take the face (HeroStateWallCrawlEnter), the
 // crawl must reach Move with the hero's up turned to the face normal, keep the hero on the face and climb it; near the
-// top WallCornerHunter must find the roof edge with room to stand, and the crawl must stop in Idle below the edge
+// top WallCornerHunter must find the roof edge with room to stand, WallCrawlSurfaceProbe must bend the hero forward
+// over it (graph variable 0xa1eeb2b6 above 0.5), and the crawl must stop in Idle below the edge
 // (EdgeTurn holds it; the edge exit is Perch, TM +0x260, not hosted). A second climb taps A and must leave through
 // ToJump into the host's jump, away from the face. A third climbs a little, then pulls the stick down; the crawl must
 // turn around (Crawl_180 with the graph's facing request 0x28c8f30) and leave at the floor through ToStand into the
@@ -139,7 +140,8 @@ const char* name(HostWallCrawl::State s) {
 struct Run {
   int entryFrame = -1, moveFrame = -1, exitFrame = -1, crawlFrames = 0, farFrames = 0, hunterOn = 0, edgeFrames = 0,
       edgeOff = 0, standFrames = 0;
-  float entryY = 0, topY = -1e30f, maxZ = -1e30f, minZ = 1e30f, minUpDot = 1e30f;
+  float entryY = 0, topY = -1e30f, maxZ = -1e30f, minZ = 1e30f, minUpDot = 1e30f, bendLo = 1.0f, bendHi = 0.0f,
+        bendY = 0.0f;
   Mat4 exitPose{};
   HostWallCrawl::State exitState = HostWallCrawl::State::None;
 };
@@ -230,6 +232,9 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
       pos = {hero.r[3].x, hero.r[3].y, hero.r[3].z};
       vel = wc.velocity();
       r.crawlFrames++;
+      const float bend = anim.heroGraph().Var(0xa1eeb2b6);
+      if (bend > r.bendHi) r.bendHi = bend, r.bendY = pos.y;
+      r.bendLo = std::fmin(r.bendLo, bend);
       if (std::getenv("WC_DEBUG"))
         std::fprintf(stderr, "%d %s pos (%.3f %.3f %.3f) up (%.2f %.2f %.2f) fwd (%.2f %.2f %.2f) vel (%.2f %.2f %.2f)\n",
                      i, name(wc.state()), pos.x, pos.y, pos.z, hero.r[1].x, hero.r[1].y, hero.r[1].z, hero.r[2].x,
@@ -279,10 +284,11 @@ int main(int argc, char** argv) {
   const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0, 0);
   std::printf("climb: entry frame %d at y %.2f, Move from frame %d, %d crawl frames, top y %.2f, z %.3f..%.3f, %d "
               "frames off the face, min up . -z %.3f, exit frame %d (%s), locks %d, jumps %d, falls %d, grounds %d; "
-              "corner hunter on %d frames, roof edge records %d (%d off the edge, %d with room to stand)\n",
+              "corner hunter on %d frames, roof edge records %d (%d off the edge, %d with room to stand); bend %.3f..%.3f "
+              "(max at y %.2f)\n",
               a.entryFrame, a.entryY, a.moveFrame, a.crawlFrames, a.topY, a.minZ, a.maxZ, a.farFrames, a.minUpDot,
               a.exitFrame, name(a.exitState), h.locks, h.jumps, h.falls, h.grounds, a.hunterOn, a.edgeFrames,
-              a.edgeOff, a.standFrames);
+              a.edgeOff, a.standFrames, a.bendLo, a.bendHi, a.bendY);
   k.eq_u32(a.entryFrame >= 0, 1, "air entry takes the face", 0);
   k.eq_u32(a.moveFrame > a.entryFrame, 1, "the crawl reaches Move", 0);
   k.eq_u32(a.topY > a.entryY + 2.0f, 1, "hero climbs the face", 0);
@@ -294,6 +300,7 @@ int main(int argc, char** argv) {
   k.eq_u32(a.edgeFrames > 0, 1, "corner hunter finds the roof edge", 0);
   k.eq_u32(a.edgeOff, 0, "roof edge point on the edge", 0);
   k.eq_u32(a.standFrames > 0, 1, "room to stand on the roof", 0);
+  k.eq_u32(a.bendHi > 0.6f && a.bendY > 29.0f && a.bendLo >= 0.5f, 1, "surface probe bends forward at the roof edge", 0);
 
   Host j;
   const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10, 0);
@@ -310,9 +317,10 @@ int main(int argc, char** argv) {
   Host d;
   const Run c = run(wc, hunter, pw, input, inputNow, anim, d, 0, 30);
   std::printf("down: Move from frame %d, top y %.2f, exit frame %d (%s), grounds %d, falls %d, exit pos (%.3f %.3f "
-              "%.3f) up (%.2f %.2f %.2f)\n",
+              "%.3f) up (%.2f %.2f %.2f), bend %.3f..%.3f\n",
               c.moveFrame, c.topY, c.exitFrame, name(c.exitState), d.grounds, d.falls, c.exitPose.r[3].x,
-              c.exitPose.r[3].y, c.exitPose.r[3].z, c.exitPose.r[1].x, c.exitPose.r[1].y, c.exitPose.r[1].z);
+              c.exitPose.r[3].y, c.exitPose.r[3].z, c.exitPose.r[1].x, c.exitPose.r[1].y, c.exitPose.r[1].z, c.bendLo,
+              c.bendHi);
   k.eq_u32(c.exitState == HostWallCrawl::State::ToStand && d.grounds == 1 && d.falls == 0, 1,
            "down to the floor: ToStand, then the ground state", 0);
   k.eq_u32(std::fabs(c.exitPose.r[3].y) < 0.05f && c.exitPose.r[1].y > 0.95f, 1, "standing on the floor", 0);

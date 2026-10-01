@@ -12,6 +12,7 @@
 #include "msm2/animgraph.h"
 #include "msm2/stick.h"
 #include "msm2/wallcrawl_enterstate.h"
+#include "msm2/wallcrawl_surfaceprobe.h"
 #include "msm2/wallcrawl_exit.h"
 #include "msm2/wallcrawl_surface.h"
 #include "msm2/wallcrawl_tofall.h"
@@ -74,6 +75,14 @@ wc::RootMotion toRoot(const ag::Graph::RootPose& p) {
     r.q = p.q;
     r.t = p.t;
     return r;
+}
+
+// WallCrawlSurfaceProbe as the hero's component starts: enabled, time scale 1, off until a crawl state switches it on.
+wc::SurfaceProbe newProbe() {
+    wc::SurfaceProbe p{};
+    p.flags = 1;
+    p.timeScale = 1.0f;
+    return p;
 }
 
 // GTA walls have no entity transform: entity space is world space, and only handle 0 occurs.
@@ -161,6 +170,7 @@ struct Core {
     wc::SurfaceProc surf{};
     bool surfaceOn = false;
     HostWallCorner corner;
+    wc::SurfaceProbe probe = newProbe();
     uint32_t macro = 0;     // HeroMacroState bits: vf+0x50 sets, vf+0x58 clears
     bool hmmCrawl = false;  // HeroMoverManager crawl mode (0x10bb120 on, 0x10baf90 off)
 
@@ -682,7 +692,10 @@ struct SharedW final : wc::SharedWorld {
     uint32_t Layer0Var(uint32_t hash) override { return uint32_t(m.graph.VarInt(hash)); }
     bool AltIdle() override { return m.t->altClip != 0; }
     bool GraphHasAnim(uint32_t a) override { return m.findAnim(a) != nullptr; }
-    void SurfaceProbe(bool on) override { m.surfaceOn = on; }
+    void SurfaceProbe(bool on) override {
+        m.surfaceOn = on;
+        m.probe.on = on;
+    }
     bool TuneMoverCheck() override { return false; }  // STAND-IN: the mover tuning constants are not modelled
     void TuneMover() override { unreachable("the mover tuning"); }
     void UntuneMover() override { unreachable("the mover tuning"); }
@@ -996,6 +1009,16 @@ struct SurfaceW final : wc::SurfaceWorld {
     Mat4 CurveMatrix(const void*) override { unreachable("a crawl cylinder"); }
 };
 
+// WallCrawlSurfaceProbe's engine side: the hunter's records, the hero pose and the hero graph.
+struct SurfaceProbeW final : wc::SurfaceProbeWorld {
+    Core& m;
+    explicit SurfaceProbeW(Core& c) : m(c) {}
+    const msm2::wallcorner::Record& Record(int i) override { return m.corner.record(i, m.f->frame); }
+    Vec3 HunterUp() override { return m.corner.state().prevUp; }
+    const Mat4* ActorTransform() override { return &m.pose; }
+    void SetBend(float v) override { m.graph.SetVar(0xa1eeb2b6, v); }
+};
+
 // The engine side ToJump and ToFall share.
 template <class Base>
 struct ExitW : Base {
@@ -1093,6 +1116,7 @@ struct HostWallCrawl::Impl : Core {
     SharedW sharedW{*this};
     MoveW moveW{*this, trans};
     SurfaceW surfaceW{*this};
+    SurfaceProbeW probeW{*this};
     ToJumpW jumpW{*this};
     ToFallW fallW{*this};
     ToStandW standW{*this};
@@ -1318,6 +1342,7 @@ struct HostWallCrawl::Impl : Core {
             case State::None: unreachable("a frame without a crawl state");
         }
         corner.end(pw);
+        wc::SurfaceProbeFrame(probe, f->dt, probeW);
     }
 
     bool airEntry(const WallCrawlFrame& fr, WallCrawlHost& host) {
@@ -1392,12 +1417,14 @@ void HostWallCrawl::reset() {
     m_->inbox.clear();
     m_->outbox.clear();
     m_->corner.reset();
+    m_->probe = newProbe();
     m_->macro = 0;
     m_->hmmCrawl = false;
 }
 void HostWallCrawl::hunterFrame(const WallCrawlFrame& f) {
     m_->f = &f;
     m_->corner.frame(m_->cornerFrame(f.hero), m_->pw);
+    wc::SurfaceProbeFrame(m_->probe, f.dt, m_->probeW);
 }
 const HostWallCorner& HostWallCrawl::corner() const { return m_->corner; }
 bool HostWallCrawl::airEntry(const WallCrawlFrame& f, WallCrawlHost& h) { return m_->airEntry(f, h); }

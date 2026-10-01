@@ -3,7 +3,8 @@
 // 0x13e2960..), Idle and Move (drivers 0x13e7e60.. / 0x13e9fc0.. and their shared halves 0x13e69e0.. /
 // 0x13e8cd0..), ToJump, ToFall and ToStand (0x1400760.. / 0x13fe370.. / 0x1402360..), the HTM transitions between
 // them (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0), MoveProcessorGroundWallCrawl's surface probes
-// (0x152db90 / 0x152e1b0) and the hero's WallCornerHunter (HostWallCorner) over World::ray. RE notes:
+// (0x152db90 / 0x152e1b0), the hero's WallCornerHunter (HostWallCorner) over World::ray and its
+// WallCrawlSurfaceProbe (0xf5bdf0, the bend over an edge into graph variable 0xa1eeb2b6). RE notes:
 // docs/re/abilities/wall-crawl.md, docs/re/abilities/wall-corner.md.
 //
 // Frame order: CheckTransitions of the current driver; a transition taken runs the old state's OnExit pair (driver,
@@ -11,7 +12,9 @@
 // dev/wallcrawl-5: 0x13e9ff0 returns before 0x13e8d60 starts; assumed for the others); then driver batch A, the
 // driver's message into the shared state, shared batch A, WallCornerHunter phases 0 and 1, the mover (surface
 // collect, MoveProcessorGroundStandard STAND-IN, surface issue), hunter phase 2 and its ray batches, driver batch B,
-// shared batch B, hunter phase 3 (the hunter's place recorded in dev/wallcorner-2; the rest assumed).
+// shared batch B, hunter phase 3 (the hunter's place recorded in dev/wallcorner-2; the rest assumed), the surface
+// probe (not recorded; it reads the hunter's records of this frame). Frames without the crawl run the hunter, then
+// the probe.
 //
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the crawl
 // classes and the event payload types the states query (anim/graph_data.py EVENT_TYPES). Root motion over a time range
@@ -109,8 +112,8 @@ public:
     // One frame of the active crawl. false: the crawl was left through `h` (jump, fall, swing jump or ground; the
     // crawl's OnExit pair ran) and nothing else of the crawl ran this frame.
     bool frame(const WallCrawlFrame& f, WallCrawlHost& h);
-    // WallCornerHunter's frame (all four phases) in every frame in which neither airEntry nor frame returned true;
-    // those run it between the crawl's batches. MSM2 runs the hunter every frame.
+    // WallCornerHunter's frame (all four phases), then WallCrawlSurfaceProbe's, in every frame in which neither
+    // airEntry nor frame returned true; those run both within the crawl's frame. MSM2 runs both every frame.
     void hunterFrame(const WallCrawlFrame& f);
     // The hero's WallCornerHunter: ToStand, the edge turn and the surface collect read it, and so does
     // TransitionWallRun (0x1127070: record +0x226 and +0x194).
