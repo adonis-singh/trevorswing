@@ -16,8 +16,8 @@
   HEAD); binaries in `data/scratch/port-zip/build/tests/`. Check `grep -iE "error|FAILED"` on its output.
   Before posting a commit: `tools/headcheck.sh`.
 - Tests: zip_enter, zip_driver, zip_check, zip_exit, zip_motion, zip_probes, zip_target, zip_td, zip_oracle,
-  zip_mgr, zip_ctx, zip_host (HostZip chained over a session), tracker (tests/tracker). Session lists in
-  `data/scratch/port-zip/`: tsnew.txt (7 testset.new), ts13.txt, trk1.txt (dev/tracker-1).
+  zip_mgr, zip_ctx, zip_ctxnum, zip_perch, zip_lcrest, zip_host (HostZip chained over a session), crest_host
+  (LS scenarios), tracker (tests/tracker). All run on `tests/testset.txt` except crest_host (LS files).
 - dev/tracker-1 (web_zip pad, Miles, 04:20) is the only session with tracker.spec and the first with both the
   manager hooks and the context head/tail dumps: zip_host and tracker pass on it with 0 mismatches.
 - zip_host tuning `data/gta/tuning/zip.tzt` (TSZIP004: no camera values, they are ZipFrame inputs now) from
@@ -27,16 +27,14 @@
   modes at entry (ZipFrame camD4/camMode), vf129's swing held query, perch record and point launch (CrestHost).
 - vf129 0x111d9d0 (ledge crest / AutoLaunchSling / point launch): port `CrestTransition`, host `HostZip::crest`
   (returns the transition taken) with a `CrestHost`; `enterSling` starts the sling from a td. zip_host replays
-  vf129 on sessions with the zip_crest hooks (dev/crest-1; the ~10:30 test set) and otherwise starts the
-  sling from the td its OnEnter received (5 slings on the test set, 0 mismatches).
+  vf129 on the 09:54 test set (26,719 calls, 13 perch records, 5 slings, 0 mismatches).
 - Not ported: the zip-point list ranking (0x11512e0/0x114df80/0x1457670/0x14582a0, never used in free roam),
   zip point curve 0x310f440, the perch-entity lookup of the fan (0 occurrences), the vf+0xb0 entity dispatch
   0x13954d0, the animation side of the processor (anim_time, attach events +0x12e/+0x1b8..+0x1ba).
 - HeroStateLedgeCrest (webzip.md 1.3): port `port/zip/ledge_crest.cpp` / `msm2/zip_ledge_crest.h`, host
   `HostLedgeCrest` (zip.h). zip_oracle runs the original 0xf3ba10, 0x1216e50 and 0x12171e0 with 0xfa5300,
   MoverStandard_Move and 0x28ce590 redirected to stubs. Replay test `zip_lcrest` reads the zip.spec lc_* hooks
-  (fe8a02f, in the ~10:30 test-set union; dev/crest-1 predates them). dev/crest-2 was cancelled (the test set
-  covers it). Private headcheck: `data/scratch/port-zip/headcheck.sh` (own worktree; the shared one races with
+  (3 ledge crests on the 09:54 test set, 631 checks). Private headcheck: `data/scratch/port-zip/headcheck.sh` (own worktree; the shared one races with
   a headcheck loop).
 - Perch candidates (webzip.md 3.3): port `port/zip/webzip_perch.cpp` / `msm2/zip_perch.h`. Oracles
   `zip_perch_oracle` (curve chain, PickLedgePoint, bounds, insert, swing reach) and `zip_perch_issue_oracle`
@@ -53,6 +51,18 @@
   current zip_perch.spec (whole hunter list); run every zip test, zip_lcrest, zip_host and tracker on the next
   test set (through tools/heavy.sh). 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches:
   the +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 12:00 — zip_lcrest and zip_host on the 09:54 test set, wiring checked offline
+
+- zip_lcrest had never run on recorded data: it located MoverStandard_Move (pre dumps only) by its post record
+  and trapped; it now matches by the pre record (16efcf9). Its driver comparison after CheckTransitions read the
+  next driver call's state, where +0x144..+0x14f and +0x170 have been changed by code outside the state's vtable;
+  it now compares the fields the port keeps. 20 sessions: 631 checks, 0 mismatches (3 crests).
+- zip_host at 2e6a2a9 on the 20 sessions: query 4,086,216 / start 93,492 / zip 48,373 / target 890,417, 0
+  mismatches.
+- tse_game with the crest wiring on the high_swings pad: 3422 frames, frames.csv byte-identical to the unwired
+  build (no crest fires on that pad). swing-host applied the patch on 554b987 and runs its offline pads.
+- c5d0dc3: the three exe oracles set MXCSR through ts::set_game_mxcsr (no intrinsics left in my tests).
 
 ## 2026-10-01 11:20 — Crest host side, crest_host, wiring patch
 
