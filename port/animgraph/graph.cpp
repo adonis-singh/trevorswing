@@ -162,6 +162,43 @@ Instance* Graph::CurrentMut(int layer) const {
 
 const Instance* Graph::Current(int layer) const { return CurrentMut(layer); }
 
+const Instance* Graph::CurrentOf(uint32_t cls) const {
+  std::vector<int> layers;
+  for (auto& [layer, h] : current_) layers.push_back(layer);
+  std::sort(layers.begin(), layers.end());
+  for (int layer : layers)
+    if (const Instance* in = CurrentMut(layer); in && in->cls->hash() == cls) return in;
+  return nullptr;
+}
+
+void Graph::SetLayerTime(int layer, float t) {
+  Instance* in = CurrentMut(layer);
+  if (!in) return;
+  float u = MinSS(MaxSS(t / in->duration, 0.0f), 1.0f);
+  if (in->flags & kLoop) {
+    in->loops = uint16_t(int(u));
+    in->phase = u - std::floor(u);
+  } else {
+    in->loops = 0;
+    in->phase = u;
+  }
+  in->prevPhase = in->phase;
+}
+
+void Graph::SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value) {
+  auto it = std::find_if(probes_.begin(), probes_.end(), [&](auto& p) { return p.get() == &probe; });
+  if (it == probes_.end()) Fail("SetInstanceTag on an instance that is not a live probe", key);
+  Instance* in = it->get();
+  if (value)
+    (*in->tags)[key] = value;
+  else
+    in->tags->erase(key);
+  std::fill(in->resolved.begin(), in->resolved.end(), kUnresolved);
+  BindTags(*in);
+  Node(*in, in->cls->root(), false, false);
+  in->duration = At<float>(in->blob, in->cls->root() + kDur);
+}
+
 const std::vector<Instance*>& Graph::Layer(int layer) const {
   static const std::vector<Instance*> kEmpty;
   auto it = layers_.find(layer);
@@ -225,8 +262,9 @@ void Graph::BindTags(Instance& in) const {
     uint16_t values = At<uint16_t>(in.blob, e + 0xc);
     const uint32_t key = At<uint32_t>(in.blob, e + 8);
     if (std::any_of(in.pins.begin(), in.pins.end(), [&](auto& p) { return p.first == key; })) continue;
-    auto it = tags_.find(key);
-    uint32_t v = it == tags_.end() ? 0 : it->second, idx = 0;
+    const auto& set = TagSet(in);
+    auto it = set.find(key);
+    uint32_t v = it == set.end() ? 0 : it->second, idx = 0;
     if (v != 0)
       for (uint32_t k = 0; k < count; ++k) {
         uint32_t x = At<uint32_t>(in.blob, (values + k) * 4u);
@@ -246,9 +284,10 @@ void Graph::BindTags(Instance& in) const {
 
 // ---- clip groups ------------------------------------------------------------------------------------------
 
-const GroupEntry* Graph::Match(const ClipDef& c, const std::vector<std::pair<uint32_t, uint32_t>>& pins) const {
-  std::map<uint32_t, uint32_t> merged(tags_.begin(), tags_.end());  // 0x28f3970: the instance's own tag set
-  for (auto [k, v] : pins) {
+const GroupEntry* Graph::Match(const ClipDef& c, const Instance& in) const {
+  const auto& set = TagSet(in);
+  std::map<uint32_t, uint32_t> merged(set.begin(), set.end());  // 0x28f3970: the instance's own tag set
+  for (auto [k, v] : in.pins) {
     if (v) merged[k] = v;
     else merged.erase(k);
   }
@@ -297,7 +336,7 @@ const ClipDef* Graph::Resolve(const ClipDef& c, Instance& in) const {
     in.subClass = true;
     return nullptr;
   }
-  const GroupEntry* e = Match(c, in.pins);
+  const GroupEntry* e = Match(c, in);
   if (!e) return nullptr;
   int k = 0;
   if (e->variants.size() > 1) {
@@ -929,14 +968,28 @@ void StepBlend(Instance& in, float d) {  // 0x28db420
 
 }  // namespace
 
+Instance* Graph::PickCurrent(const std::vector<Instance*>& list) {
+  Instance* cand[3] = {};
+  float best[3] = {-1.0f, -1.0f, -1.0f};
+  for (Instance* in : list) {
+    if (!(in->flags & kActive)) continue;
+    if (!(in->flags & (kBlendIn | kBlendOut)))
+      cand[0] = in;
+    else if ((in->flags & kBlendIn) && best[1] < in->weight)
+      cand[1] = in, best[1] = in->weight;
+    else if ((in->flags & kBlendOut) && best[2] < in->weight)
+      cand[2] = in, best[2] = in->weight;
+  }
+  for (Instance* c : cand)
+    if (c) return c;
+  return nullptr;
+}
+
 void Graph::UpdateBlends(float dt, bool setCurrent) {
   for (auto it = layers_.begin(); it != layers_.end();) {
     std::vector<Instance*>& list = it->second;
-    Instance* cand[3] = {};
-    float best[3] = {-1.0f, -1.0f, -1.0f};
     for (Instance* in : list) {
       if (!(in->flags & kActive)) continue;
-      float w = 1.0f;
       bool blending = in->flags & (kBlendIn | kBlendOut);
       if (!blending && (in->flags & kAutoOut)) {
         float rem = in->duration - in->duration * in->phase;
@@ -945,26 +998,10 @@ void Graph::UpdateBlends(float dt, bool setCurrent) {
           blending = true;
         }
       }
-      if (blending) {
-        StepBlend(*in, dt * in->blendRate);
-        w = in->weight;
-      } else if (in->flags & kWeightHeld) {
-        w = in->weight;
-      }
-      if (!(in->flags & kActive)) continue;
-      if (!(in->flags & (kBlendIn | kBlendOut)))
-        cand[0] = in;
-      else if ((in->flags & kBlendIn) && best[1] < w)
-        cand[1] = in, best[1] = w;
-      else if ((in->flags & kBlendOut) && best[2] < w)
-        cand[2] = in, best[2] = w;
+      if (blending) StepBlend(*in, dt * in->blendRate);
     }
     if (setCurrent)
-      for (Instance* c : cand)
-        if (c) {
-          current_[it->first] = c->handle;
-          break;
-        }
+      if (const Instance* c = PickCurrent(list)) current_[it->first] = c->handle;
     for (size_t i = 0; i < list.size();) {
       if (list[i]->flags & kActive) {
         ++i;
@@ -990,6 +1027,25 @@ void Graph::Advance(float dt) {
   for (const auto& in : inst_) {
     Bind(*in);
     Clock(*in, dt, false);
+  }
+}
+
+void Graph::StopInstance(Instance& in) {
+  if (!(in.flags & kActive) || (in.flags & kBlendOut)) return;
+  BlendOut(in, in.words[2], true);
+  for (auto& [layer, list] : layers_)
+    if (const Instance* c = PickCurrent(list)) current_[layer] = c->handle;
+}
+
+void Graph::Remove(uint32_t cls) {
+  for (int layer = 0; layer < 0x28; ++layer) {
+    Instance* in = CurrentMut(layer);
+    if (!in || in->cls->hash() != cls) continue;
+    const bool wasCurrent = !(in->flags & kBlendOut);
+    StopInstance(*in);
+    if (wasCurrent)
+      if (Instance* now = CurrentMut(layer)) StopInstance(*now);
+    return;
   }
 }
 
@@ -1019,6 +1075,7 @@ std::unique_ptr<Instance> Graph::Make(const ClassDef& cls) {
 const Instance& Graph::Probe(uint32_t cls) {
   probes_.push_back(Make(data_->Class(cls)));
   Instance& in = *probes_.back();
+  in.tags = tags_;
   Bind(in);
   Clock(in, 0.0f, false);
   return in;

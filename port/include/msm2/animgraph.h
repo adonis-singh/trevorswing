@@ -96,6 +96,9 @@ struct Instance {
   std::vector<uint32_t> resolved;      // per node word: tag version it was resolved with (node +0x30)
   std::vector<uint8_t> varOff;         // per variable binding: bit 7 of entry byte +8 (SetInstanceFlag)
   std::vector<std::pair<uint32_t, uint32_t>> pins;  // +0x36c count, +0x370 {tag, value} sorted, at most 8 (PinTag)
+  // A probe's own tag set, read instead of the actor tags: 0x28d3aa0 copies the actor set (graph +0x158) after the
+  // node blob and points +0x50 at it (the fall's 0x28f3b50 writes e + 0x470 + blob size).
+  std::optional<std::unordered_map<uint32_t, uint32_t>> tags;
   uint32_t handle;
   uint32_t flags;       // +0x04
   int layer;            // +0x1e
@@ -147,14 +150,28 @@ class Graph final : public anim::AnimGraph {
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
   int32_t VarInt(uint32_t hash) const;        // an int variable's value; 0 if never set
 
+  // 0x28ce660: the layer's current instance jumps to instance time t: u = clamp(t / duration, 0, 1) (maxss, minss);
+  // a looping instance takes loops int(u) and phase u - floor(u), others loops 0 and phase u; previous phase =
+  // phase. STAND-IN: the engine also sets +0x8 bit 0, which the port has no field for.
+  void SetLayerTime(int layer, float t);
+  // 0x28f3b50 on a probe's own tag set (value 0 removes the tag), then 0x28d7b40: its clip groups re-resolved with
+  // it and its durations re-evaluated at its phase (no advance). Aborts on an instance that is not a live probe.
+  void SetInstanceTag(const Instance& probe, uint32_t key, uint32_t value);
+  // 0x28cae60: the current instance of the first layer that has class cls blends out over its word 16 seconds
+  // (0x28d1a20 at scale 1: not when inactive or already blending out), then the layer currents are re-picked
+  // (0x28d5610) and, if it was the layer's current and not blending out before, the layer's new current blends out
+  // as well (0x28caf40). Nothing when no layer's current has the class.
+  void Remove(uint32_t cls);
+  // 0x28cc1a0: the current instance of the first layer (in layer order) whose current has class cls, else nullptr.
+  const Instance* CurrentOf(uint32_t cls) const;
   const Instance* Current(int layer) const;
   const Instance* ByHandle(uint32_t handle) const { return Find(handle); }  // nullptr once removed
   const Data& data() const { return *data_; }
   // Instances of a layer in slot order (blending out first, the newest last).
   const std::vector<Instance*>& Layer(int layer) const;
-  // The group entry the actor tags, with an instance's pins over them, select (0x28f70b0): best match, else the
-  // group's default; nullptr if none.
-  const GroupEntry* Match(const ClipDef& group, const std::vector<std::pair<uint32_t, uint32_t>>& pins) const;
+  // The group entry the instance's tag set, with its pins over it, selects (0x28f70b0): best match, else the group's
+  // default; nullptr if none.
+  const GroupEntry* Match(const ClipDef& group, const Instance& in) const;
   // The clip a clip node plays now; nullptr when none.
   const ClipDef* NodeClip(const Instance& in, uint32_t nodeOff) const { return in.clipOf[nodeOff / 4]; }
 
@@ -247,6 +264,7 @@ class Graph final : public anim::AnimGraph {
 
   Instance* Find(uint32_t handle) const;
   Instance* CurrentMut(int layer) const;
+  const std::unordered_map<uint32_t, uint32_t>& TagSet(const Instance& in) const { return in.tags ? *in.tags : tags_; }
   std::unique_ptr<Instance> Make(const ClassDef& cls);  // 0x28d3aa0 instance init
   // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
   bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
@@ -255,6 +273,10 @@ class Graph final : public anim::AnimGraph {
   // A clip node's clip time at instance phase p (0x28dddf0 without a bound phase).
   float ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
+  // The layer's current (0x28d5610 per layer): its last active instance not blending, else the heaviest blending
+  // in, else the heaviest blending out; nullptr when none is active.
+  static Instance* PickCurrent(const std::vector<Instance*>& list);
+  void StopInstance(Instance& in);  // 0x28d1a20(sub, in, 1.0, 0) and its 0x28d5610 on every layer
   void Clock(Instance& in, float dt, bool sync);  // 0x28db140
   void Bind(Instance& in) const;                  // 0x28d4ac0
   void BindTags(Instance& in) const;              // 0x28d9da0 first loop

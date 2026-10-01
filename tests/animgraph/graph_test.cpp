@@ -1,6 +1,7 @@
 // Hero animation graph runtime (port/animgraph) against recorded graph calls (spec:
 // harness/hook/specs/testset/anim.spec). Every recorded call on the hero's graph that changes it (requests,
-// variables, rates, Restart, instance flags, tag pins, actor tags) is replayed into the port in call order, the
+// variables, rates, Restart, instance flags, tag pins, actor tags, the fall's layer time sets 0x28ce660 and removes
+// 0x28cae60) is replayed into the port in call order, the
 // port's graph advances by the frame dt where the game's does (anim_advance), and recorded layer queries
 // (LayerTime, LayerDuration, LayerPhase, NearEnd) must return the recorded value bit-exactly.
 //
@@ -18,6 +19,9 @@
 // per frame.
 // The swing processor's joint reads (anim_joint_a / _b / _anim) are compared with the port's evaluated pose and
 // reported as distances (JointError).
+// The fall's 0x28cc1a0 lookups (found or not) are compared with Graph::CurrentOf on layers with a seen request. Its
+// tag writes to a new 0x28ce180 instance (0x28f3b50 then 0x28d7b40) must target that instance's own tag set and are
+// replayed with Graph::SetInstanceTag; the event times 0x3257000 then reads from that instance must match.
 // Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, <hero>_root.tsr from anim/bake_root.py,
 // <hero>_joints.tsj from anim/bake_joints.py; hero from the session's session.json.
 #include <algorithm>
@@ -158,7 +162,9 @@ struct Stats {
   Count trick;               // trick handler events, each recorded or port event once
   Count fallMode;            // fall mode events, counted per generation frame
   Count root;                // 0x28cbdd0 root deltas of the hero's motion warp, within kRootTolT / kRootTolQ
-  uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0, rootUnknown = 0;
+  Count findLayer;           // 0x28cc1a0 found / not found, on layers with a seen request
+  Count instanceTag;         // 0x28f3b50 targets and 0x3257000 times on the retagged 0x28ce180 instance
+  uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0, rootUnknown = 0, findLayerUnknown = 0;
   float rootMaxT = 0, rootMaxQ = 0;
   JointError chestY, locator, locatorAnim;  // the swing's joint reads (a, b, anim), reported (not a pass criterion)
   uint64_t jointUnposed = 0;   // reads while layer 0 has no clip to pose
@@ -233,13 +239,15 @@ int main(int, char** argv) {
 
   const std::set<std::string> kGraphCalls = {"anim_request", "anim_setvar", "anim_setvari", "anim_setrate",
                                              "anim_restart", "anim_ltime",  "anim_ldur",    "anim_lphase",
-                                             "anim_nearend", "at_anim",     "at_animvar"};
+                                             "anim_nearend", "at_anim",     "at_animvar",   "fn_28ce660",
+                                             "fn_28cae60",   "fn_28cc1a0",  "fn_28ce180"};
   const std::set<std::string> kUsed = {"anim_request", "anim_setvar",  "anim_setvari", "anim_varwrite",
                                        "anim_setrate", "anim_restart", "anim_iflag",   "anim_iflag2",  "anim_ltime",
                                        "anim_ldur",    "anim_lphase",  "anim_nearend",
                                        "fn_3257000",   "anim_root",    "at_anim",      "at_evon",
                                        "at_evoff",     "at_evfall",    "fme_event",    "anim_advance", "at_animvar",  "at_check",
-                                       "anim_joint_a", "anim_joint_b", "anim_joint_anim"};
+                                       "anim_joint_a", "anim_joint_b", "anim_joint_anim", "fn_28ce660", "fn_28cae60",
+                                       "fn_28cc1a0",   "fn_28ce180",   "fn_28f3b50",   "fn_28d7b40"};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -281,7 +289,14 @@ int main(int, char** argv) {
     std::set<uint64_t> trickFrames;            // frames the trick processor checks (receives events)
     // The entity's posed joints (anim_joint_a / _b) are the layer-0 pose of the graph before its latest advance.
     std::map<uint32_t, std::optional<Vec3>> entityPose = {{kChest, std::nullopt}, {kLocator, std::nullopt}};
+    // The newest 0x28ce180 instance and, once 0x28d7b40 re-evaluated it after a tag write, its engine address.
+    const Instance* probe = nullptr;
+    uint64_t probeAddr = 0;
+    std::tuple<uint64_t, uint32_t, uint32_t> tagWrite{};  // 0x28f3b50: set, key, value
+    std::map<uint64_t, uint32_t> findLayer;  // 0x28cc1a0 pre seq -> class
+    std::map<uint64_t, uint32_t> probeEvent; // 0x3257000 on the retagged instance: pre seq -> payload type
     auto advance = [&](uint64_t f) {
+      probe = nullptr, probeAddr = 0;
       auto it = dt.find(f);
       if (it == dt.end()) {
         std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
@@ -431,10 +446,71 @@ int main(int, char** argv) {
         } else if (name == "anim_iflag2") {  // the callers' Handle_Get(graph+0x70, &h, 0): layer 0's newest
           bool have = newHandle ? g.HandleInstance(newHandle) : g.LayerInstance(0);
           if (have) g.PinTag(uint32_t(R->rdx), uint8_t(R->r8) != 0);
+        } else if (name == "fn_28ce660") {
+          g.SetLayerTime(int(uint32_t(R->r8)), R->xmm_f(1));
+        } else if (name == "fn_28cae60") {
+          g.Remove(uint32_t(R->rdx));
+        } else if (name == "fn_28cc1a0") {
+          findLayer[r.seq] = uint32_t(R->rdx);
+        } else if (name == "fn_28ce180") {
+          probe = d.classes.count(uint32_t(R->r8)) ? &g.Probe(uint32_t(R->r8)) : nullptr;
+          probeAddr = 0;
+        } else if (name == "fn_28f3b50") {
+          tagWrite = {R->rcx, uint32_t(R->rdx), uint32_t(R->r8)};
+        } else if (name == "fn_28d7b40") {
+          // The fall's write to a new instance's tag set: the probe's own copy, after its 0x470 bytes and its blob.
+          const auto [set, key, value] = tagWrite;
+          tagWrite = {};
+          probeAddr = R->rcx;
+          ++s.instanceTag.checked;
+          if (!probe || set != probeAddr + 0x470 + probe->blob.size()) {
+            ++s.instanceTag.failed;
+            if (printed++ < 8)
+              std::fprintf(stderr, "  %s frame %llu tag %08x = %08x on %llx, instance %llx, %s\n", dir.c_str(),
+                           (unsigned long long)r.frame, key, value, (unsigned long long)set,
+                           (unsigned long long)probeAddr, probe ? "probe" : "no probe");
+            probeAddr = 0;
+            continue;
+          }
+          g.SetInstanceTag(*probe, key, value);
         } else if (name == "fn_3257000") {
-          if (dump(rec, r, "ent") && dump(rec, r, "ret")) pending[r.seq] = {&r, a};
+          if (probe && probeAddr && R->rdx == probeAddr) probeEvent[r.seq] = uint32_t(R->r8);
+          else if (dump(rec, r, "ent") && dump(rec, r, "ret")) pending[r.seq] = {&r, a};
         } else {
           pending[r.seq] = {&r, a};
+        }
+        continue;
+      }
+      if (auto fl = findLayer.find(r.seq); fl != findLayer.end()) {
+        const uint32_t cls = fl->second;
+        findLayer.erase(fl);
+        auto it = d.classes.find(cls);
+        if (it == d.classes.end() || !bySwing.count(int(it->second.layer()))) {
+          ++s.findLayerUnknown;
+          continue;
+        }
+        const Instance* in = g.CurrentOf(cls);
+        ++s.findLayer.checked;
+        if ((in != nullptr) != (R->rax != 0)) {
+          ++s.findLayer.failed;
+          if (printed++ < 8)
+            std::fprintf(stderr, "  %s frame %llu current of class %08x: port %s, recorded %s\n", dir.c_str(),
+                         (unsigned long long)r.frame, cls, in ? "found" : "none", R->rax ? "found" : "none");
+        }
+        continue;
+      }
+      if (auto pe = probeEvent.find(r.seq); pe != probeEvent.end()) {
+        const uint32_t type = pe->second;
+        probeEvent.erase(pe);
+        const auto ev = g.FirstEvent(*probe, type);
+        const uint32_t got = ev ? bits(ev->time) : bits(-1.0f), want = R->xmm_u(0);
+        ++s.instanceTag.checked;
+        if (got != want) {
+          ++s.instanceTag.failed;
+          if (printed++ < 8)
+            std::fprintf(stderr, "  %s frame %llu retagged class %08x event %08x: port %08x (%g), recorded %08x (%g)\n",
+                         dir.c_str(), (unsigned long long)r.frame, probe->cls->hash(), type, got, fbits(got), want,
+                         fbits(want));
         }
         continue;
       }
@@ -579,6 +655,11 @@ int main(int, char** argv) {
                 (unsigned long long)s.eventUnknown, s.trick.str().c_str(), s.fallMode.str().c_str(),
                 s.root.str().c_str(), s.rootMaxT, s.rootMaxQ,
                 (unsigned long long)s.rootUnknown);
+    std::printf("%s: current of class %s (%llu on unknown layers); retagged instance %s\n", dir.c_str(),
+                s.findLayer.str().c_str(), (unsigned long long)s.findLayerUnknown, s.instanceTag.str().c_str());
+    total.findLayer.add(s.findLayer);
+    total.findLayerUnknown += s.findLayerUnknown;
+    total.instanceTag.add(s.instanceTag);
     total.root.add(s.root);
     total.rootUnknown += s.rootUnknown;
     total.rootMaxT = std::max(total.rootMaxT, s.rootMaxT), total.rootMaxQ = std::max(total.rootMaxQ, s.rootMaxQ);
@@ -615,5 +696,13 @@ int main(int, char** argv) {
   std::printf("animgraph: swing joint reads: chest y %s; 0xe3a5e47f locator %s; in the instance %s; %llu unposed\n",
               total.chestY.str().c_str(), total.locator.str().c_str(), total.locatorAnim.str().c_str(),
               (unsigned long long)total.jointUnposed);
-  return total.swing.failed || total.event.failed || total.trick.failed || total.fallMode.failed || total.root.failed ? 1 : 0;
+  std::printf("animgraph: current of class (0x28cc1a0) %s match (%llu failed, %llu on unknown layers); retagged "
+              "instance (0x28f3b50 + 0x28d7b40) %s (%llu failed)\n",
+              total.findLayer.str().c_str(), (unsigned long long)total.findLayer.failed,
+              (unsigned long long)total.findLayerUnknown, total.instanceTag.str().c_str(),
+              (unsigned long long)total.instanceTag.failed);
+  return total.swing.failed || total.event.failed || total.trick.failed || total.fallMode.failed || total.root.failed ||
+                 total.findLayer.failed || total.instanceTag.failed
+             ? 1
+             : 0;
 }
