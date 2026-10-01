@@ -607,10 +607,42 @@ hook coll 3349f90
 hook coll_query 334a440
   pre  regs
   pre  comp rcx 0x78
+  pre  ext rcx+0x74 0x44
   post comp @rcx 0x78
   post d2 [@rsp+0x30] 4
   post d1 [@rsp+0x38] 4
   post line @rcx+0xb8 0x210
+# CameraCollisionLine vf 0x58 0x334bcd0 (GetMaxAvailableDistance)(line, from rdx, dir r8, margin xmm3, &a, &b,
+# filter, min distance): ext = +0x74 enabled .. +0xb0 / +0xb4 sweep radii. Its sphere sweeps 0x2c00950(world,
+# filter, from r8, to r9, radius) return a result (rax, null = none); cq_n = hit count, cq_pos / cq_flags = hit rdx.
+hook cq_line 334bcd0
+  pre  regs
+  pre  ext rcx+0x74 0x44
+  pre  line rcx+0xb8 0x210
+  pre  from rdx 12
+  pre  dir r8 12
+  pre  mind rsp+0x40 4
+  post a [@rsp+0x28] 4
+  post b [@rsp+0x30] 4
+  post line @rcx+0xb8 0x210
+hook cq_sweep 2c00950
+  callers 334bcd0-334c4b4
+  pre  regs
+  pre  a r8 12
+  pre  b r9 12
+  pre  r rsp+0x28 4
+  post regs
+hook cq_n 2bf18b0
+  callers 334bcd0-334c4b4
+  post regs
+hook cq_pos 2bf1a40
+  callers 334bcd0-334c4b4
+  pre  regs
+  post p rax 12
+hook cq_flags 2bf1880
+  callers 334bcd0-334c4b4
+  pre  regs
+  post regs
 # 0x29838f0 result (xmm0) used for the collision decay rate.
 hook coll_spd 334a1a8
   pre  regs
