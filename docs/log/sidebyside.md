@@ -25,6 +25,8 @@
 - Test set swapped 05:14 (recordings from 03:47): MSM2 timelines changed (high_swings Fall 115, Swing 131, WallRun
   206); the export cache is keyed by the recording's session.json hash. Crashed runs now still render (capture
   frame times line-buffered, run copies the plugin log and writes meta with `crash`).
+- Watcher: `data/scratch/sidebyside/watch.sh` (one cycle per run; restart it after each CYCLE_DONE): waits for a commit
+  to msm2host/{ported,air,zip,camera,host}.cpp, 15 min debounce, runs the 3 configs in one memory-gated session, renders.
 - Next: re-render when wall run, anim-blend
   (graph-driven clips) and the ported host camera land in the plugin. Open question to swing-host: host fall 128 ->
   swing 142 vs MSM2 Fall -> Swing 2 frames after RT (hunter lag is 1 frame, so not the hunter reset). Add `sbs/fall_rt170.json` if gta-host wants
@@ -145,3 +147,9 @@
   earlier GTA deaths were likely memory. swing_jump_chain: Swing 131/163, SwingJump 193/189, Swing 215/216,
   SwingJump 292/288, Swing 330/none, no-input zips 409/504. corners_turns: Swing 131/131, WallRunMove 207 vs host
   swing_release 208.
+
+## 2026-10-01 08:30 — Auto cycle on HEAD 08:12 (sbs-20261001-081235)
+
+- No no-input zips any more; graph-driven clips (web_swing_kick_2rh_a_x50_l50); host camera much closer than MSM2's.
+- Regression: swing_jump_chain has no attach 128-186 (airdive 154), first swing 186 for 13 frames, release 199
+  where MSM2 swing-jumps 193. high_swings release 191 (was 257), corners_turns 216.
