@@ -167,4 +167,15 @@ void FollowRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, bool
 // roof (0xeb7e40 / 0xeb7f10), a driver running task 0x35 and states 3-10 are not translated (fatal).
 uint32_t CruiseUpdateFSM(uint64_t task, uint32_t state, uint32_t event);
 
+// Fake TEB the AI tree translations use for gs operands (+0x58 TLS array).
+extern uint8_t gTeb[0x60];
+
+// 0xdd2140: per-frame vehicle AI update (vehicle, rdx of the ProcessControl call: low byte 1 for a full update,
+// dt), translated along the traced paths (engine/tools/traffic/lift_ai.sh). Full updates run the intelligence
+// (vf 0x38 0xf68200, cars; 0xf75b50 types 8/9): scanners and the task tree, whose deferred work goes to the four
+// AI queues.
+void VehicleAIStep(uint64_t vehicle, uint64_t rdx, float dt);
+// 0xf7a350: drains the AI queues serially, once per frame after every vehicle's step (world control pass).
+void DeferredDrain();
+
 }  // namespace tse::traffic

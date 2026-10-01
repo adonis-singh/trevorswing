@@ -89,6 +89,11 @@ void liftNotTranslated(uint64_t rva) {
     std::fprintf(stderr, "traffic: reached 0x%llx, not translated\n", (unsigned long long)rva);
     std::abort();
 }
+void liftUnreached(uint64_t rva) {
+    std::fprintf(stderr, "traffic: reached 0x%llx, not executed in the trace the translation was made from\n",
+                 (unsigned long long)rva);
+    std::abort();
+}
 void liftBadTarget(uint64_t site, uint64_t target) {
     std::fprintf(stderr, "traffic: call at %#llx reached unlifted %#llx\n", (unsigned long long)site,
                  (unsigned long long)target);
@@ -112,6 +117,8 @@ void followRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, uint
 }
 
 #include "lifted/f87540.inc"
+#include "lifted/dd2140.inc"
+#include "lifted/f7a350.inc"
 
 }  // namespace
 
@@ -164,5 +171,11 @@ void FollowRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, bool
 uint32_t CruiseUpdateFSM(uint64_t task, uint32_t state, uint32_t event) {
     return uint32_t(ff87540::liftedCruiseUpdateFSM(reinterpret_cast<const void*>(task), state, event));
 }
+
+void VehicleAIStep(uint64_t vehicle, uint64_t rdx, float dt) {
+    fdd2140::liftedVehicleAI(reinterpret_cast<const void*>(vehicle), rdx, dt);
+}
+
+void DeferredDrain() { ff7a350::liftedDeferredDrain(); }
 
 }  // namespace tse::traffic

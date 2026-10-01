@@ -17,7 +17,10 @@
 // out.icalls (engine/tools/traffic/icall_sites.py turns them into lift.py --site arguments).
 // --twice: every call that ran to the end on covered memory runs a second time from the same memory, and the whole
 // writable state (heap runs and image sections) must be equal after both.
+// --lifted: the same for the translation (tse::traffic::VehicleAIStep and DeferredDrain, engine/tools/traffic/
+// lift_ai.sh) from the same memory: its whole writable state must equal the original's.
 //   tse_vehai_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out] [--twice]
+//                    [--lifted]
 #include <setjmp.h>
 #include <signal.h>
 #include <sys/time.h>
@@ -26,6 +29,7 @@
 #include <set>
 
 #include "gta_dump.h"
+#include "tse/traffic.h"
 
 namespace {
 
@@ -264,10 +268,10 @@ int main(int argc, char** argv) {
   size_t max_calls = SIZE_MAX;
   const char* missing_out = nullptr;
   const char* trace_out = nullptr;
-  bool twice = false;
+  bool twice = false, lifted = false;
   for (int i = 3; i < argc; i += 2) {
-    if (!std::strcmp(argv[i], "--twice")) {
-      twice = true;
+    if (!std::strcmp(argv[i], "--twice") || !std::strcmp(argv[i], "--lifted")) {
+      (argv[i][2] == 't' ? twice : lifted) = true;
       i--;
       continue;
     }
@@ -285,6 +289,11 @@ int main(int argc, char** argv) {
   }
   auto rec = ts::Recording::load(argv[1]);
   load_images(argv[2]);
+  if (lifted && g_exe.base != kPreferred) {
+    std::fprintf(stderr, "the dump is mapped at %#lx; the translation reads GTA globals at 0x140000000\n",
+                 (unsigned long)g_exe.base);
+    return 2;
+  }
   g_live = rec.image_base;
   auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
   patch_jump(kJobCreate, (const void*)&stub_job);
@@ -328,7 +337,8 @@ int main(int argc, char** argv) {
   std::set<uint64_t> executed;
   std::set<std::pair<uint64_t, uint64_t>> icalls;
 
-  ts::Checker vs_rec{"veh_ai original vs recording"}, vs_self{"veh_ai original vs original (--twice)"};
+  ts::Checker vs_rec{"veh_ai original vs recording"}, vs_self{"veh_ai original vs original (--twice)"},
+      vs_lifted{"veh_ai translation vs original (--lifted)"};
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, one_sided;
   std::map<uint64_t, uint64_t> missing_pages;
   std::set<uint64_t> missing_data;
@@ -435,34 +445,54 @@ int main(int argc, char** argv) {
                         (unsigned long)c.frame, label.c_str(), o, *(uint32_t*)&in[o], *(uint32_t*)&want[o],
                         *(uint32_t*)&got[o]);
     }
-    // --twice: a call that ran to the end on covered memory runs again from the same memory; every byte of the heap
-    // runs and of the writable sections must come out the same.
-    if (twice && !faulted && g_missing_call.empty() && g_data_call.empty()) {
+    // A call that ran to the end without unrecorded heap pages (they stay mapped across the runs) runs again from
+    // the same memory, the original (--twice) or the translation (--lifted); every byte of the heap runs and of the
+    // writable sections must come out the same. Uncovered .data pages hold the dump's values on both sides.
+    if ((twice || lifted) && !faulted && g_missing_call.empty()) {
       std::vector<std::pair<uint64_t, std::vector<uint8_t>>> first;
       for (auto [lo, hi] : m.runs) first.push_back({lo, {(const uint8_t*)lo, (const uint8_t*)hi}});
       for (auto& w : writable) first.push_back({w.lo, {(const uint8_t*)w.lo, (const uint8_t*)w.hi}});
-      m.unmap();
-      prepare();
-      g_in_call = true;
-      bool faulted2 = sigsetjmp(g_call_jmp, 1) != 0;
-      if (!faulted2) {
-        setitimer(ITIMER_REAL, &watchdog, nullptr);
-        Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), 0, r.xmm_u(2)};
-        invoke(&a);
-        Args d = {0, 0, 0, 0, g_exe.va(kDrain), 0, 0};
-        invoke(&d);
+      for (bool translation : {false, true}) {
+        if (!(translation ? lifted : twice)) continue;
+        m.unmap();
+        prepare();
+        g_in_call = true;
+        bool faulted2 = sigsetjmp(g_call_jmp, 1) != 0;
+        if (!faulted2) {
+          setitimer(ITIMER_REAL, &watchdog, nullptr);
+          if (translation) {
+            std::memcpy(tse::traffic::gTeb, g_teb, sizeof tse::traffic::gTeb);
+            uint64_t x = r.xmm_u(2);
+            float dt;
+            std::memcpy(&dt, &x, 4);
+            tse::traffic::VehicleAIStep(r.rcx, r.rdx, dt);
+            tse::traffic::DeferredDrain();
+          } else {
+            Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), 0, r.xmm_u(2)};
+            invoke(&a);
+            Args d = {0, 0, 0, 0, g_exe.va(kDrain), 0, 0};
+            invoke(&d);
+          }
+        }
+        setitimer(ITIMER_REAL, &off, nullptr);
+        g_in_call = false;
+        for (auto& w : writable)
+          mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
+        if (faulted2) {
+          std::printf("    frame %lu %s: fault at %#lx address %#lx\n", (unsigned long)c.frame,
+                      translation ? "translation" : "twice", (unsigned long)g_fault_rip, (unsigned long)g_fault_addr);
+          thread_setup();
+        }
+        uint64_t diff = 0;
+        for (auto& [lo, bytes] : first)
+          for (size_t o = 0; !faulted2 && o < bytes.size(); o++)
+            if (((const uint8_t*)lo)[o] != bytes[o] && diff++ < 4)
+              std::printf("    frame %lu %s: %#lx original %02x %s %02x\n", (unsigned long)c.frame,
+                          translation ? "translation" : "twice", (unsigned long)(lo + o), bytes[o],
+                          translation ? "translation" : "second", ((const uint8_t*)lo)[o]);
+        (translation ? vs_lifted : vs_self)
+            .eq_u32(!faulted2 && g_missing_call.empty() && diff == 0, 1, "whole state", c.frame);
       }
-      setitimer(ITIMER_REAL, &off, nullptr);
-      g_in_call = false;
-      for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
-      if (faulted2) thread_setup();
-      uint64_t diff = 0;
-      for (auto& [lo, bytes] : first)
-        for (size_t o = 0; !faulted2 && o < bytes.size(); o++)
-          if (((const uint8_t*)lo)[o] != bytes[o] && diff++ < 4)
-            std::printf("    frame %lu twice: %#lx first %02x second %02x\n", (unsigned long)c.frame,
-                        (unsigned long)(lo + o), bytes[o], ((const uint8_t*)lo)[o]);
-      vs_self.eq_u32(!faulted2 && g_missing_call.empty() && diff == 0, 1, "whole state", c.frame);
     }
     for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
     g_extra.clear();
@@ -509,5 +539,6 @@ int main(int argc, char** argv) {
   }
   int rc = vs_rec.report();
   if (twice) rc |= vs_self.report();
+  if (lifted) rc |= vs_lifted.report();
   return rc;
 }

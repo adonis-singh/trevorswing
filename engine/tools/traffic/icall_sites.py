@@ -2,7 +2,8 @@
 """lift.py --site arguments from a traced call's indirect calls and jumps (tse_vehai_replay --trace out ->
 out.icalls, lines "SITE rva TARGET" or "SITE ADDRESS" for targets outside the image). One argument per site,
 dispatching on the observed targets: --site SITE=@T1,T2,... Jumps whose targets are all inside the site's own
-function are jump tables (lift.py decodes those itself) and are left out. Targets outside the image (the replay's
+function are jump tables and calls through [rip+slot] are imports or image slots; lift.py handles both itself, so
+they are left out. Targets outside the image (the replay's
 stubs, ucrtbase) are printed to stderr; the caller decides what those sites become.
 
   python3 engine/tools/traffic/icall_sites.py <out.icalls>
@@ -23,6 +24,13 @@ def kind(im, site):
     return {2: "call", 4: "jmp"}[(b[p + 1] >> 3) & 7]
 
 
+def through_slot(im, site):
+    """call/jmp [rip+disp]: an import or image slot, which lift.py resolves itself (--icall, CRT)."""
+    b = im.bytes(site, 3)
+    p = 1 if b[0] & 0xF0 == 0x40 else 0
+    return b[p + 1] & 0xC7 == 0x05
+
+
 def main(path):
     im = img()
     targets, outside = defaultdict(set), defaultdict(set)
@@ -36,6 +44,8 @@ def main(path):
         else:
             outside[site].add(int(f[1], 16))
     for site in sorted(set(targets) | set(outside)):
+        if through_slot(im, site):
+            continue
         if outside[site]:
             print(f"site {site:#x} ({kind(im, site)}): targets outside the image "
                   + ",".join(f"{t:#x}" for t in sorted(outside[site])), file=sys.stderr)

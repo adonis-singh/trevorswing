@@ -100,7 +100,7 @@ add_test(NAME cruise_oracle COMMAND tse_cruise_oracle ${CMAKE_SOURCE_DIR}/data/e
 add_executable(tse_cruise_replay tests/cruise_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_cruise_replay tse_traffic tsrec)
 add_executable(tse_vehai_replay tests/vehai_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_vehai_replay tsrec)
+target_link_libraries(tse_vehai_replay tse_traffic tsrec)
 
 # Game clock, weather, wanted level (src/ambient) vs the exe's code.
 add_library(tse_ambient STATIC src/ambient/clock.cpp src/ambient/weather.cpp src/ambient/weather_load.cpp src/ambient/ambient.cpp src/ambient/wanted.cpp)
