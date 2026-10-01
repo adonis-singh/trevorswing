@@ -278,10 +278,19 @@ struct MoverInputs {
   // mover_step call (0x3345550). The modifiers run by it are in ptrs / mod_calls afterwards.
   MoverStepGame step(const ts::Call& c, const FollowCameraMover& mv) {
     MoverStepGame g{};
-    g.cfg = load<CameraStickConfig>(src.in(rec, c)->pre_dump("cfg"));
-    curve_str(load<FollowCameraMover>(cfgh.in(rec, c)->post_dump("mv")), g.curve_str);
     src_cfg = load<CameraStickConfig>(c.pre_dump("cfg"));
     g.src_cfg = mv.src_cfg ? &src_cfg : nullptr;
+    // Recenter 0x3347250 runs while a request is set and the mover has a source config; the step then only
+    // rotates.
+    auto set = [](float v) { return v < 0.0f || v > 0.0f; };
+    if ((set(mv.recenter.x) || set(mv.recenter.y) || set(mv.recenter.z)) && mv.src_cfg) {
+      own.clear();
+      ptrs.clear();
+      mod_calls.clear();
+      return g;
+    }
+    g.cfg = load<CameraStickConfig>(src.need(rec, c).pre_dump("cfg"));
+    curve_str(load<FollowCameraMover>(cfgh.need(rec, c).post_dump("mv")), g.curve_str);
     g.curves = CameraStickCurves{db.find(mv.stick_cfg.HorizontalSpeedCurve), db.find(mv.stick_cfg.VerticalSpeedCurve),
                                  db.find(mv.stick_cfg.DiagonalSpeedCurve)};
     if (const ts::Call* l = lim.in(rec, c); l && l->pre_regs().rax) {
@@ -289,11 +298,11 @@ struct MoverInputs {
       std::exit(1);
     }
     g.gyro_setting = gyro.in(rec, c) != nullptr;
-    const ts::Call* m = mm.in(rec, c);
+    const ts::Call* m = &mm.need(rec, c);
     double t = ts::at<double>(m->pre_dump("t"), 0);
     uint32_t clk = ts::at<uint32_t>(m->pre_dump("clk"), 0);
     g.mods.frame = ts::at<uint32_t>(m->pre_dump("fc"), 0);
-    g.mods.pivot = load<Vec3>(piv.in(rec, *m)->post_dump("p"));
+    g.mods.pivot = load<Vec3>(piv.need(rec, *m).post_dump("p"));
     if (const ts::Call* b = bq.in(rec, *m)) g.mods.basis_q = load<Quat>(b->pre_dump("q"));
     g.mods.camobj = c.pre_regs().rdx;
     size_t a = pre_index(rec, *m), b = post_index(rec, *m);
@@ -309,7 +318,7 @@ struct MoverInputs {
         auto p = std::make_unique<PortFollower>();
         p->m = load<FollowModFollower>(pre);
         p->g.time = t;
-        p->g.state = st.in(rec, *mc)->pre_regs().rax & 0xff;
+        p->g.state = st.need(rec, *mc).pre_regs().rax & 0xff;
         p->g.cmp_on = cmp.in(rec, *mc) != nullptr;
         if (const ts::Call* v = vel.in(rec, *mc)) p->g.vel = load<Vec3>(v->pre_dump("vel"));
         if (const ts::Call* u = up.in(rec, *mc)) p->g.up = load<Vec3>(u->pre_dump("up"));

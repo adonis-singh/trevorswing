@@ -198,9 +198,12 @@ struct RecordedWorld final : msm2host::CameraWorld {
     st.flag = choice == addr(0x340);
     st.comp = choice == addr(0x320);
   }
-  // The config the step refreshed from (mover_cfg_src) when it is not the mover's +0x50.
+  // The config the step refreshed from (mover_cfg_src) when it is not the mover's +0x50. A recentering step makes
+  // no refresh and reads none.
   const CameraStickConfig* stickOverride() override {
-    CameraStickConfig used = camtest::load<CameraStickConfig>(in.src.need(rec, *step_call).pre_dump("cfg"));
+    const ts::Call* src = in.src.in(rec, *step_call);
+    if (!src) return nullptr;
+    CameraStickConfig used = camtest::load<CameraStickConfig>(src->pre_dump("cfg"));
     if (!std::memcmp(&used, step_call->pre_dump("cfg").data(), sizeof used)) return nullptr;
     over = used;
     return &over;
