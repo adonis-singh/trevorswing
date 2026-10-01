@@ -212,7 +212,8 @@ def run(cfg_path: Path) -> None:
     cap.wait(30)
     start = parse(gtactl.wait_event("padscript_start", pos, 5))
     log = gtactl.CTL / f"sbs_{name}.csv"
-    shutil.copy2(log, sdir / log.name)
+    for f in (log, gtactl.CTL / f"sbs_{name}_bones.csv", gtactl.CTL / f"sbs_{name}_world.csv"):
+        shutil.copy2(f, sdir / f.name)
     core = ROOT / "gta/plugin/build/TrevorSwingCore.dll"
     plugin = {"core_sha1": hashlib.sha1(core.read_bytes()).hexdigest()[:12],
               "core_built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(core.stat().st_mtime))}
@@ -386,6 +387,20 @@ def engine_side(edir: Path) -> tuple[dict, dict]:
     return {s: s for s in track}, track
 
 
+def bone_pose(path: Path, f0: int) -> dict:
+    """frame - f0 -> every bone's world position minus bone 0's (n x 3), from the plugin's <log>_bones.csv or
+    tse_game's bones.csv (columns b<i>_x, b<i>_y, b<i>_z)."""
+    with open(path) as f:
+        head = f.readline().rstrip("\n").split(",")
+        cols = [k for k, h in enumerate(head) if h.endswith(("_x", "_y", "_z"))]
+        pose = {}
+        for line in f:
+            v = line.split(",")
+            p = np.array([float(v[k]) for k in cols]).reshape(-1, 3)
+            pose[int(v[0]) - f0] = p - p[0]
+    return pose
+
+
 def pngs(d: Path, wanted: list[int]):
     for n in wanted:
         yield n, np.asarray(Image.open(d / f"{n:05d}.png").convert("RGB").resize((W, H)))
@@ -538,6 +553,11 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
     if left == "engine":
         info["pivot_diff_m"] = [[t, round(math.dist(mt[t][3], gt[t][4]), 2)] for t in ss[::30]]
         info["camera_eye_diff_m"] = [[t, round(math.dist(mt[t][4], gt[t][5]), 2)] for t in ss[::30]]
+        # the largest bone distance between the two poses, each relative to its bone 0
+        eb = bone_pose(lsrc / "bones.csv", 0)
+        gb = bone_pose(gdir / f"sbs_{name}_bones.csv", meta["padscript_start"]["frame"])
+        info["bone_pose_diff_m"] = [[t, round(float(np.linalg.norm(eb[t] - gb[t], axis=1).max()), 3)]
+                                    for t in ss[::30]]
     out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
 
