@@ -37,7 +37,9 @@ struct Condition {
   float a = 0, b = 0;  // compare value / range
 };
 
-enum class Modifier : uint8_t { Linear, SlowInSlowOut, SlowIn, SlowOut };
+// Transition blend curve by raw value: 0 Linear, 1 SlowOut, 2 SlowIn, 3 (CodeWalker's None; its curve is not located,
+// only ped.mrf's ragdoll exit uses it).
+enum class Modifier : uint8_t { Linear, SlowOut, SlowIn, Modifier3 };
 enum class Sync : uint8_t { Phase, Tag, None };
 enum class Influence : uint8_t { None, Zero, One };
 

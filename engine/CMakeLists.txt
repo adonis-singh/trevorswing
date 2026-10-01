@@ -62,9 +62,6 @@ add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engin
 
 add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/probe.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
 target_link_libraries(tse_vehicle PUBLIC tse_core msm2port)
-# Any recorded GTA5_Enhanced call on the mapped dump: pages the recording misses, executed instructions.
-add_executable(tse_dump_replay tests/dump_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_dump_replay tsrec)
 # Vehicle physics vs GTA5_Enhanced's code: vehicle.spec recordings replayed on the mapped dump (original,
 # translation, step loop).
 add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)

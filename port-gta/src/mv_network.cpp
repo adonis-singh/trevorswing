@@ -135,7 +135,7 @@ Network Network::load(const std::string& path) {
       if (t[5] == "SlowInSlowOut") tr.modifier = Modifier::Linear;
       else if (t[5] == "SlowIn") tr.modifier = Modifier::SlowIn;
       else if (t[5] == "SlowOut") tr.modifier = Modifier::SlowOut;
-      else if (t[5] == "Linear") tr.modifier = Modifier::Linear;
+      else if (t[5] == "None") tr.modifier = Modifier::Modifier3;
       else fail("modifier " + t[5]);
       tr.sync = sync(t[6]);
       tr.tag_flags = std::stoul(t[7]);
@@ -729,9 +729,9 @@ struct Eval {
   static float curve(Modifier m, float t) {
     switch (m) {
       case Modifier::Linear: return t;
-      case Modifier::SlowInSlowOut: return t * t * (3 - 2 * t);
       case Modifier::SlowIn: return t * t;
       case Modifier::SlowOut: return 1 - (1 - t) * (1 - t);
+      case Modifier::Modifier3: fail("transition modifier 3");
     }
     return t;
   }

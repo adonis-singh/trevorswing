@@ -2,7 +2,7 @@
 # Sessions: tests/gta/testset.txt (paths relative to data/recordings/).
 add_library(gtaport STATIC ${CMAKE_SOURCE_DIR}/port-gta/src/input.cpp ${CMAKE_SOURCE_DIR}/port-gta/src/stick_mbr.cpp
             ${CMAKE_SOURCE_DIR}/port-gta/src/cur_mbr.cpp ${CMAKE_SOURCE_DIR}/port-gta/src/mv_params.cpp
-            ${CMAKE_SOURCE_DIR}/port-gta/src/mv_network.cpp)
+            ${CMAKE_SOURCE_DIR}/port-gta/src/mv_network.cpp ${CMAKE_SOURCE_DIR}/port-gta/src/move_ped.cpp)
 target_include_directories(gtaport PUBLIC ${CMAKE_SOURCE_DIR}/port-gta/include)
 
 set(GTA_TESTSET ${CMAKE_CURRENT_SOURCE_DIR}/testset.txt)

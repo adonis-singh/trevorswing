@@ -24,7 +24,7 @@ targets to lift one at a time.
 for stack arguments).
 --rsp-arg: no private stack; the entry takes a leading uint64_t a_rsp, the entry rsp (return address slot) on a stack
 the caller owns, so stack contents the code reads without writing them are the caller's.
---executed FILE: RVAs (hex, one per line) of the instructions a trace saw execute (tse_dump_replay / tse_ped_dump_trace
+--executed FILE: RVAs (hex, one per line) of the instructions a trace saw execute (tse_vehphys_replay / tse_ped_dump_trace
 --trace); every other instruction becomes liftUnreached(rva), which the host defines as fatal, and its calls are not
 followed. For trees too large to translate whole: the translation covers the recorded paths and stops elsewhere.
 --probe FUNC_RVA: before every instruction of that lifted function, call extern "C" liftProbe(rva, g, x) with the
