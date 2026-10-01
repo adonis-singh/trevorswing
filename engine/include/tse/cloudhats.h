@@ -50,12 +50,23 @@ struct HatVertex {
 };
 static_assert(sizeof(HatVertex) == 64);
 
+// cloudkeyframes.xml settings set; fields in fn_b2cd00's output order: piercing, scale diffuse/fill/ambient + wrap,
+// scale fill colours, light colour, colour, ambient, sky, bounce, east, west, density shift/scale + scattering
+struct HatSet {
+    uint32_t name, nameHash;
+    uint32_t keyStart[11], keyCount[11];
+};
+static_assert(sizeof(HatSet) == 96);
+
+struct HatKey {
+    float time, value[4];
+};
+static_assert(sizeof(HatKey) == 20);
+
 }  // namespace fmt
 
 // What fn_b28e90 takes from the game at run time (engine/tools/gta_lights_peek.py hat_state, render buffer side).
 struct CloudHatState {
-    std::array<float, 52> settings{};  // 0x1442d56e0: piercing, scale diffuse/fill/ambient, colour multipliers, colours,
-                                       // density shift/scale, scatter, wrap lighting, sun direction
     struct Frag {
         bool active = false;              // frag +0x9a
         std::array<float, 3> angle{};     // frag +0x150, rotation accumulated from mAngularVelocity

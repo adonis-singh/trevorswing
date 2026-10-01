@@ -2,7 +2,7 @@
 find_package(Vulkan REQUIRED)
 find_program(GLSLC glslc REQUIRED)
 
-add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp src/core/ped.cpp src/core/anim.cpp
+add_library(tse_core STATIC src/core/cache.cpp src/core/world.cpp src/core/lighting.cpp src/core/cloudhats.cpp src/core/ped.cpp src/core/anim.cpp
             src/core/lifted/lifted.cpp src/core/gta_image.cpp)
 target_include_directories(tse_core PUBLIC include)
 
@@ -39,6 +39,8 @@ add_executable(tse_collision_dump tools/collision_dump.cpp)
 target_link_libraries(tse_collision_dump tse_core)
 add_executable(tse_tc_dump tools/tc_dump.cpp)
 target_link_libraries(tse_tc_dump tse_core)
+add_executable(tse_hat_settings tools/hat_settings_check.cpp)
+target_link_libraries(tse_hat_settings tse_core)
 add_executable(tse_ray tools/ray.cpp)
 target_link_libraries(tse_ray tse_physics)
 add_executable(tse_untyped_props tools/untyped_props.cpp)

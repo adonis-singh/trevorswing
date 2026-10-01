@@ -58,9 +58,21 @@ Timecycle::Timecycle(const CacheFile& tc) : tc_(tc) {
     for (const auto& s : tc.get<fmt::TcSample>("samples")) samples_.emplace_back(s.hour, s.duration);
     for (const auto& v : tc.get<fmt::TcVisual>("visual"))
         if (v.valueCount == 1) visual_[tc.str(v.key)] = tc.get<float>("visualvalues")[v.valueStart];
+    std::unordered_map<std::string, std::string> typeName, typeCloud;
+    const std::string typePrefix = "weather.xml:/WeatherTypes[0]/Item[";
     for (const auto& kv : tc.get<std::array<uint32_t, 2>>("xmlkv")) {
         std::string k = tc.str(kv[0]);
         if (k.starts_with("time.xml:")) timeXml_[k] = tc.str(kv[1]);
+        if (!k.starts_with(typePrefix)) continue;
+        size_t close = k.find("]/", typePrefix.size());
+        std::string item = k.substr(typePrefix.size(), close - typePrefix.size()), field = k.substr(close + 2);
+        if (field == "Name[0]") typeName[item] = tc.str(kv[1]);
+        if (field == "CloudSettingsName[0]") typeCloud[item] = tc.str(kv[1]);
+    }
+    for (const auto& [item, name] : typeName) {
+        std::string up = name;
+        std::transform(up.begin(), up.end(), up.begin(), [](unsigned char ch) { return std::toupper(ch); });
+        cloudSettings_[up] = typeCloud.at(item);
     }
     auto modValues = tc.get<fmt::TcModValue>("modvalues");
     for (const auto& m : tc.get<fmt::TcMod>("mods")) {
@@ -126,8 +138,16 @@ const float* Timecycle::keyframe(uint32_t w, int region, int sample) const {
     return &keyframes_[((w * 2 + region) * samples_.size() + sample) * kKfFloats];
 }
 
+const std::string& Timecycle::cloudSettings(std::string_view weather) const {
+    std::string up(weather);
+    std::transform(up.begin(), up.end(), up.begin(), [](unsigned char ch) { return std::toupper(ch); });
+    auto it = cloudSettings_.find(up);
+    if (it == cloudSettings_.end()) fatal("weather.xml has no weather type " + up);
+    return it->second;
+}
+
 // Section 3: fn_cf60f0 (time pair), fn_cf4910 / fn_cf4a00 (weather), fn_cf4870 (region)
-std::vector<float> Timecycle::blend(const Conditions& c) const {
+Timecycle::TimePair Timecycle::timePair(const Conditions& c) const {
     int n = static_cast<int>(samples_.size());
     float t = ((static_cast<float>(c.second) / 3600.0f) + static_cast<float>(c.hour)) + (static_cast<float>(c.minute) / 60.0f);
     t = std::min(t, 23.999f);
@@ -136,9 +156,12 @@ std::vector<float> Timecycle::blend(const Conditions& c) const {
     a.push_back(samples_[0].first + 24.0f), dur.push_back(samples_[0].second);
     int j = n + 1;
     while (t < a[j]) j--;
-    int sa = j == 0 ? n - 1 : j - 1, sb = j == n ? 0 : j;
     float start = a[j] + dur[j];
-    float tt = clamp01((t - start) / (a[j + 1] - start));
+    return {j == 0 ? n - 1 : j - 1, j == n ? 0 : j, clamp01((t - start) / (a[j + 1] - start))};
+}
+
+std::vector<float> Timecycle::blend(const Conditions& c) const {
+    auto [sa, sb, tt] = timePair(c);
 
     uint32_t w1 = weather(c.weather), w2 = weather(c.nextWeather.empty() ? c.weather : c.nextWeather);
     auto region = [&](int r) {
@@ -269,6 +292,9 @@ TimecycleFrame Timecycle::update(const Conditions& c) const {
     TimecycleFrame f;
     f.kf = blend(c);
     f.sm = sunMoon(f.kf, c);
+    TimePair tp = timePair(c);
+    float h0 = samples_[tp.a].first, h1 = tp.a != 0 && tp.b == 0 ? 24.0f : samples_[tp.b].first;
+    f.cloudTime = h0 + (h1 - h0) * tp.t;
     applyMod(f.kf, "nextgen", visual("misc.NextGenModifier"));
     auto& kf = f.kf;
     auto K = [&](const char* n) -> float& { return kf[var(n)]; };

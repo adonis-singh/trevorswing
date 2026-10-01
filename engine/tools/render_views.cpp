@@ -3,9 +3,9 @@
 // cameras.txt lines: name ex ey ez tx ty tz vfov width height [reference]   ('#' comments)
 // sky.txt lines: name HHMM_WEATHER skyTime noisePhaseX noisePhaseY, the sky cloud state GTA had at that shot
 // (engine/tools/gta_lights_peek.py sky_state); with --sky every rendered shot must have a line.
-// hats.txt lines: name HHMM_WEATHER, the 52 cloud settings floats, the frag count, per frag active angle[3] uv[6], the
-// layer count, per layer alpha: GTA's cloud hat state at that shot (gta_lights_peek.py hat_state, decoded by
-// cloud_oracle.py); with --hats every rendered shot must have a line.
+// hats.txt lines: name HHMM_WEATHER, the frag count, per frag active angle[3] uv[6], the layer count, per layer alpha:
+// GTA's cloud hat state at that shot (gta_lights_peek.py hat_state, decoded by cloud_oracle.py); with --hats every
+// rendered shot must have a line.
 // Output: <out_dir>/<name>/<HHMM>_<WEATHER>.png, the layout of data/gta/oracle_shots.
 #include <chrono>
 #include <cstdio>
@@ -48,7 +48,6 @@ int main(int argc, char** argv) {
             haveHats = true;
             readLines(argv[2], [&](const std::string& key, std::istringstream& ss, const std::string& line) {
                 tse::CloudHatState h;
-                for (float& v : h.settings) ss >> v;
                 size_t nf, nl;
                 ss >> nf;
                 h.frags.resize(nf);

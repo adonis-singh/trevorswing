@@ -19,6 +19,9 @@ using SharpDX;
 //   "hatgeoms":  layer, material (global), firstIndex, indexCount, vertexOffset
 //   "hatverts":  position, colour (unorm), normal, texcoord, tangent (16 floats); "hatindices" u32
 //   "textures"/"texdata" as in textures.tsc
+//   "hatsets":   common.rpf/data/cloudkeyframes.xml SettingsMap: name, joaat(name), keyStart[11], keyCount[11] for the
+//                keyframed fields in fn_b2cd00's output order (KeyFields)
+//   "hatkeys":   time (hours), value xyzw
 sealed class CloudHatImport
 {
     const string Dir = "x64b.rpf\\levels\\gta5\\cloudhats\\v_clouds.rpf\\";
@@ -30,6 +33,10 @@ sealed class CloudHatImport
     // gSoftParticleRange (clouds_fast names it softparticlerange); 0xD02B61DF is unnamed, 0.75 in every material.
     static readonly uint SoftRange = JenkHash.GenHash("gsoftparticlerange"), SoftRangeFast = JenkHash.GenHash("softparticlerange");
     const uint EnvAlpha = 0xD02B61DF;
+    static readonly string[] KeyFields = {
+        "CloudPiercingLightPower_Strength_NormalStrength_Thickness", "CloudScaleDiffuseFillAmbient_WrapAmount",
+        "CloudScaleFillColors", "CloudLightColor", "CloudColor", "CloudAmbientColor", "CloudSkyColor", "CloudBounceColor",
+        "CloudEastColor", "CloudWestColor", "CloudDensityShift_Scale_ScatteringConst_Scale" };
     readonly string path;
     public CloudHatImport(string path) { this.path = path; }
 
@@ -172,6 +179,34 @@ sealed class CloudHatImport
             fragIdx++;
         }
         Program.Log($"{frags.Count} frags, {layers.Count} layers, {mats.Count} materials, {geoms.Count} geometries, {verts.Count} vertices, {tex.Count} textures ({bytes >> 20} MB)");
+
+        var kxml = XDocument.Parse(Program.Rpf.GetFileUTF8Text("common.rpf\\data\\cloudkeyframes.xml")).Root;
+        var sets = f.Add("hatsets", 96);
+        var keys = f.Add("hatkeys", 20);
+        foreach (var it in kxml.Element("SettingsMap").Elements("Item"))
+        {
+            string name = it.Element("Name").Value.Trim();
+            var st = it.Element("Settings");
+            var start = new uint[KeyFields.Length]; var count = new uint[KeyFields.Length];
+            for (int k = 0; k < KeyFields.Length; k++)
+            {
+                var kd = st.Element(KeyFields[k]).Element("keyData");
+                var v = Nums(kd, "keyEntryData");
+                int n = (int)Val(kd, "numKeyEntries");
+                if (n == 0 || v.Length != n * 5) throw new Exception($"{name}.{KeyFields[k]}: {n} keys, {v.Length} floats");
+                start[k] = (uint)keys.Count; count[k] = (uint)n;
+                for (int i = 0; i < n; i++)
+                {
+                    for (int j = 0; j < 5; j++) keys.F(v[i * 5 + j]);
+                    keys.End();
+                }
+            }
+            sets.U(S.Get(name)); sets.U(JenkHash.GenHash(name.ToLowerInvariant()));
+            foreach (var s in start) sets.U(s);
+            foreach (var c in count) sets.U(c);
+            sets.End();
+            Program.Log($"cloud settings {name}");
+        }
         f.Finish();
     }
 }

@@ -41,6 +41,7 @@ struct SunMoon {
 struct TimecycleFrame {
     std::vector<float> kf;  // the 429 variables in the game's code index order after the full update
     SunMoon sm;
+    float cloudTime;        // hours: the timecycle sample pair's hours lerped by its fraction (fn_b14c10)
 };
 
 class Timecycle {
@@ -51,8 +52,14 @@ public:
     float visual(std::string_view key) const;          // visualsettings.dat scalar; fatal if unknown
     const std::string& varName(uint32_t i) const { return names_[i]; }
     size_t varCount() const { return names_.size(); }
+    const std::string& cloudSettings(std::string_view weather) const;  // weather.xml CloudSettingsName; fatal if unknown
 
 private:
+    struct TimePair {
+        int a, b;  // sample indices
+        float t;
+    };
+    TimePair timePair(const Conditions& c) const;  // fn_cf60f0
     std::vector<float> blend(const Conditions& c) const;
     SunMoon sunMoon(const std::vector<float>& kf, const Conditions& c) const;
     void applyMod(std::vector<float>& kf, std::string_view name, float strength) const;
@@ -68,6 +75,7 @@ private:
     std::vector<float> keyframes_;                  // [weather][region][sample][kKfFloats], decoded float16
     std::unordered_map<std::string, float> visual_;
     std::unordered_map<std::string, std::string> timeXml_;
+    std::unordered_map<std::string, std::string> cloudSettings_;  // upper-case weather name -> CloudSettingsName
     std::unordered_map<std::string, std::span<const fmt::TcModValue>> mods_;
 };
 
@@ -108,6 +116,12 @@ struct LightingConstants {
 };
 
 LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f, const Conditions& c);
+
+// fn_b14c10 without the script and override branches: the cloud hat settings (0x1442d56e0) from the cloudkeyframes.xml
+// sets of weather and nextWeather (cloudhats.tsc "hatsets"/"hatkeys") at f.cloudTime, lerped by weatherBlend; the light
+// colour from the timecycle sun and moon colours; the sun direction, or the moon's when the sun weight is 0.
+std::array<float, 52> cloudHatSettings(const CacheFile& hats, const Timecycle& tc, const TimecycleFrame& f, const LightingConstants& L,
+                                       const Conditions& c);
 
 // Conditions::region at a camera position: fn_cf5ba0's region loop over the five URBAN boxes CTimeCycle::Init
 // (fn_1c25260) adds with fn_cf6690 (range 750, no hours).

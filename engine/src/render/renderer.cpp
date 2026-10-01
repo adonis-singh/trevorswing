@@ -883,10 +883,10 @@ struct Renderer::Impl {
     // camera at or above mHeightTigger, one draw per geometry. Constants from the cloud settings (0x1442d56e0), the
     // layer alpha and the frag animation state; the world matrix rotates by mRotation plus the accumulated angle times
     // mRotationScale, scales per world axis, and follows the camera by mCamPositionScaler (z by mCamPositionScalerAdjust).
-    void hatDraws(const Vec3& cam, const CloudHatState& hs, std::vector<HatDraw>& out, std::vector<uint32_t>& counts) {
-        if (hs.frags.empty()) return;
+    void hatDraws(const Vec3& cam, const CloudHatState& hs, const std::array<float, 52>& settings, std::vector<HatDraw>& out,
+                  std::vector<uint32_t>& counts) {
         if (hs.frags.size() != hatFrags.size() || hs.layerAlpha.size() != hatLayers.size()) fatal("cloud hat state does not match cloudhats.tsc");
-        const float* S = hs.settings.data();
+        const float* S = settings.data();
         auto v4 = [&](int i) { return Vec4f{S[i], S[i + 1], S[i + 2], S[i + 3]}; };
         auto mul = [](float k, const Vec4f& v) { return Vec4f{k * v[0], k * v[1], k * v[2], k * v[3]}; };
         Vec4f sunDir = v4(48), east = mul(S[10], v4(32)), west = mul(S[11], v4(36));
@@ -999,7 +999,7 @@ struct Renderer::Impl {
         std::vector<DistantSprite> sprites = sceneLights.distantSprites(world, cam.eye, c, distantHours);
         std::vector<HatDraw> hats;
         std::vector<uint32_t> hatCounts;
-        hatDraws(cam.eye, c.hats, hats, hatCounts);
+        if (!c.hats.frags.empty()) hatDraws(cam.eye, c.hats, cloudHatSettings(cache.cloudhats, timecycle, tf, L, c), hats, hatCounts);
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
         for (uint32_t ei : visible) {
