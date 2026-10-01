@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
-pads of gta-re/pads/testset as data/recordings/gta/ew_<pad>, runs engine/tools/gta_framewatch.py and collider_watch,
-stops the game.
+pads of gta-re/pads/testset as data/recordings/gta/ew_<pad>, runs collider_watch, stops the game.
 
   python3 engine/tools/gta_ew_session.py [pad ...]     (default: walk_stop run_stop sprint_stop turns terrain)
 """
@@ -73,9 +72,6 @@ def main():
             ctl.send("script", str(PADS / f"{n}.pad"))
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
-        session.reset()
-        sys.argv = [sys.argv[0]]
-        gta_framewatch.main()
         collider_watch()
     finally:
         session.stop()
