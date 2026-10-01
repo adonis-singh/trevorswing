@@ -40,6 +40,9 @@ Player text: hold Melee while swinging to kick an enemy at the end of the swing.
   runs the warp 0x1258660 (when +0x57c <= 0) or 0x1258e10, and with +0x570 == 1 points the hunter at the enemy
   (0xf3d8f0 with the target handle +0x13c, or 0xf3d860 with the point +0x524). TweakSync is a general
   motion-warped melee state; the swing kick is the mode with the hunter.
+- Input (move list `uimoveslist.config`, text from `loc_en.bin`): "In the air: Hold [ACTION_MELEE]", "Hold
+  [ACTION_MELEE] while in the air to swing kick into an enemy." The combo skill (`skill_swing_kick_combo.config`)
+  adds "On impact with Swing Kick: [ACTION_WEB_STRIKE]", a follow-up that lifts the enemy higher.
 - Range (`heromeleeconfig.config` SwingKickMeleeRange): MaxRangeXZ 9 m, MaxRangeBottom −10 m, snap angle 70° at max
   range and 90° at min range, IgnoreAngleRange 2.
 - So the swing kick is a melee attack that the WAM combat graph picks against an enemy (tag `kSwingKick`), and it
