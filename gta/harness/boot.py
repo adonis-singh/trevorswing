@@ -137,8 +137,6 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
     st = wait_state(lambda s: s["control"] == "1" and s["switching"] == "0", 300, "player control")
     print(f"{time.time() - t0:6.1f}s in free roam as {st['char']} at {st['pos']}", flush=True)
 
-    # Trevor's switch scene depends on the clock; at night it can be the Vanilla Unicorn one, whose scripted
-    # camera keeps rendering after the switch (sbs_high_swings-20261001-021639, switched at in-game 03:14).
     gtactl.send("time 12 0 freeze")
     if st["char"] != "trevor":
         switch_to_trevor()
@@ -149,6 +147,10 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
 
     x, y, z, h = LOCATIONS[location]
     print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
+    # Some switch scenes (131,-1296; 434,-1463; 488,-1342) keep their script camera after the switch completes;
+    # holding W or RENDER_SCRIPT_CAMS off does not end it, these two do (switchprobe-20261001-030840).
+    gtactl.send("native DESTROY_ALL_CAMS v b:1")
+    gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
     # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
     gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
     # After the teleport the gameplay camera keeps a stale orbit; snap it behind Trevor.
