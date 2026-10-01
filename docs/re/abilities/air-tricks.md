@@ -76,6 +76,17 @@ Chain trick 0x12c30d0 (processor, trick 4..7): clip = 0x12c2d80 (AirTrickTransit
 config) or ChainTricks Up/Left/Right/Down name (TrickModeData +0x3c/+0x7c/+0x9c/+0x5c), loop clip queued
 (+0x4c/+0x8c/+0xac/+0x6c), phase 3, events 0x2c38e1a9, 0x8d92bc1b, 0x59718b4f.
 
+AirTrickTransitionOverride 0x12c2d80 (processor, trick), port `TrickOverrideClip`: the anim graph component's
+current entity (Handle_Get `[cache+0x50]+0x70`, EntityRegistry_Lookup; 0 without either) gives the clip time
+`entity+0x400 * entity+0x3f4` and the first-event times (EntityConfig_Range 0x3257000) of the clip events
+AirTrickTransitionOverrideOneTransitionEvent 0x4a199123 and ...TwoTransitionEvent 0x1b3919d9 (a time under 0.0001
+counts as 1e30). The event closer to the clip time (Two when `!(|t - two| >= |t - one|)`) is searched
+(0x3256dd0) and its payload read into a stack event: fields Up +0x138, Down +0x148, Left +0x158, Right +0x168 (crc32
+field names 0x76fcc3ad, 0x2c6f508b, 0x4af727d8, 0xad99b9d5), each a string whose hash word is at +0xc. Trick 4
+returns Up, 5 Left, 6 Right, 7 Down, others 0; 0 when the event or its payload is missing. In dev/air-tricks4/5 it
+returns clips for tricks 5 and 7. The trick anim event payload types are crc32 of the class names:
+TransitionOn 0x2c38e1a9, TransitionOff 0x52cc806a, SetToFallDriver 0xf5731f11, Revolution 0x0d89b467.
+
 ## Driver (HeroStateAirTrick2Local)
 
 | RVA | role |

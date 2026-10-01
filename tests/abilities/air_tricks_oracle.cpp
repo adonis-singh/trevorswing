@@ -7,7 +7,10 @@
 // order with their processor, dt, graph and rate arguments. Also the trick clips' anim event handlers 0x12c3060
 // (AirTrickTransitionOnEvent), 0x12c3020 (Off) and 0x12c2ff0 (SetToFallDriver) against TrickTransitionOn/Off and
 // TrickSetToFall with TrickPhaseAge: the event entity test 0x32582c0 answers from the case, the StateValue age
-// 0x3676890 runs on the clock globals 0xc10e6e0 / 0xc10e6f8; the whole processor is compared.
+// 0x3676890 runs on the clock globals 0xc10e6e0 / 0xc10e6f8; the whole processor is compared. And
+// AirTrickTransitionOverride 0x12c2d80 against TrickOverrideClip: handle, entity, event times and the event search
+// answer from the case, the stack event object and its payload read are stubs writing the case's clip hashes;
+// compared are the result, the Range and search keys in order, and the handle looked up.
 // Needs the game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
@@ -216,6 +219,65 @@ MSABI void o_rate(void* g, float r, uint32_t r8) { g_batch.push_back({3, (uint64
 bool g_suppressed;
 MSABI uint8_t o_supp(void*) { return g_suppressed; }
 
+// AirTrickTransitionOverride 0x12c2d80: graph lookups, event times and the event search answer from the case; the
+// stack event object gets a stub vtable, and its payload read writes the case's four clip hashes.
+struct OverrideCase {
+  uint32_t handle;
+  uint8_t* entity;  // null: the registry has no entity for the handle
+  float one, two;   // EntityConfig_Range answers
+  uint64_t tagged;  // the event search's slot: low bit set = a payload follows
+  bool found;
+  TrickOverride ev;
+};
+OverrideCase* g_ov;
+std::vector<uint32_t> g_ovKeys;  // Range keys, then the searched key
+uint32_t g_ovHandle;
+void* g_evVt[16];
+MSABI void* o_hget(void*, uint32_t* out, uint32_t) {
+  *out = g_ov->handle;
+  return out;
+}
+MSABI void* o_lookup(void*, uint32_t h) {
+  g_ovHandle = h;
+  return g_ov->entity;
+}
+MSABI float o_range(void*, void*, uint32_t key) {
+  g_ovKeys.push_back(key);
+  return key == kOverrideOneKey ? g_ov->one : g_ov->two;
+}
+MSABI void* o_find(void*, void*, uint32_t key) {
+  g_ovKeys.push_back(key);
+  return g_ov->found ? &g_ov->tagged : nullptr;
+}
+MSABI void* o_evctor(uint8_t* e) {
+  std::memset(e, 0, 0x180);
+  void* vt = g_evVt;
+  std::memcpy(e, &vt, 8);
+  return e;
+}
+MSABI void o_deser(uint8_t* e, void*, void*, void*) {
+  std::memcpy(e + 0x144, &g_ov->ev.up, 4);
+  std::memcpy(e + 0x154, &g_ov->ev.down, 4);
+  std::memcpy(e + 0x164, &g_ov->ev.left, 4);
+  std::memcpy(e + 0x174, &g_ov->ev.right, 4);
+}
+
+struct PortOverride : TrickOverrideEnv {
+  uint8_t* comp;
+  std::vector<uint32_t> keys;
+  uint64_t Entity() override { return comp ? (uint64_t)g_ov->entity : 0; }
+  float Phase(uint64_t e) override { return *(const float*)((const uint8_t*)e + 0x400); }
+  float Duration(uint64_t e) override { return *(const float*)((const uint8_t*)e + 0x3f4); }
+  float Range(uint64_t, uint32_t key) override {
+    keys.push_back(key);
+    return key == kOverrideOneKey ? g_ov->one : g_ov->two;
+  }
+  TrickOverride Event(uint64_t, uint32_t key) override {
+    keys.push_back(key);
+    return g_ov->found && (g_ov->tagged & 1) ? g_ov->ev : TrickOverride{};
+  }
+};
+
 void install() {
   patch_call(0x12ea7b3, (void*)&o_proc);
   patch_call(0x12ea7d6, (void*)&o_time);
@@ -225,6 +287,17 @@ void install() {
   patch_call(0x12c293a, (void*)&o_rate);
   patch_call(0x12c3073, (void*)&o_supp);
   patch_call(0x12c302c, (void*)&o_supp);
+  patch_call(0x12c2dc5, (void*)&o_hget);
+  patch_call(0x12c2dd8, (void*)&o_lookup);
+  patch_call(0x12c2e0a, (void*)&o_range);
+  patch_call(0x12c2e23, (void*)&o_range);
+  patch_call(0x12c2e8a, (void*)&o_find);
+  patch_call(0x12c2ea0, (void*)&o_evctor);
+  patch_call(0x12c2eeb, (void*)&stub_void);
+  patch_call(0x12c2f1d, (void*)&o_deser);
+  patch_call(0x12c2f5c, (void*)&stub_void);
+  patch_call(0x12c2f67, (void*)&stub_void);
+  for (auto& f : g_evVt) f = (void*)&stub_zero;
   g_procVt[0xe0 / 8] = (void*)&o_vf28;
   void* vt = g_procVt;
   std::memcpy(g_proc, &vt, 8);
@@ -256,7 +329,7 @@ int main(int argc, char** argv) {
 
   Rng rng(seed);
   uint64_t slotFail = 0, slotTaken = 0, slotCalled = 0, batchFail = 0, rates = 0, checks = 0, eventFail = 0,
-           eventChanged = 0;
+           eventChanged = 0, overrideFail = 0, overrideNonZero = 0, overrideTwo = 0;
   static uint8_t procs[3][0x500] __attribute__((aligned(16)));
   static uint8_t caches[3][0x100] __attribute__((aligned(16)));
   static uint8_t graph[16];
@@ -358,12 +431,57 @@ int main(int argc, char** argv) {
     if (std::memcmp(&pe, orig, sizeof orig) && eventFail++ < 8)
       std::printf("event case %ld: handler %d, flags %02x, age %g, suppressed %d: processors differ\n", i, kind,
                   orig[0x49e], age, g_suppressed);
+
+    auto evTime = [&](float t) {
+      switch (rng.next() % 8) {
+        case 0: return -1.0f;
+        case 1: return 0.0f;
+        case 2: return __builtin_bit_cast(float, 0x38d1b717u + uint32_t(rng.next() % 3) - 1);  // 0.0001 +- 1 ulp
+        case 3: return __builtin_bit_cast(float, 0x7fc00000u | uint32_t(rng.next() & 0x3fffff));
+        case 4: return t;
+        default: return rng.uni(0.0f, 2.0f);
+      }
+    };
+    static uint8_t ovProc[0x100], ovCache[0x60], ovComp[0x80], ovEnt[0x408];
+    const float phase = rng.chance(3) ? __builtin_bit_cast(float, 0x7fc00000u | uint32_t(rng.next() & 0x3fffff))
+                                      : rng.uni(0.0f, 1.0f);
+    const float dur = rng.chance(3) ? __builtin_bit_cast(float, 0xffc00000u | uint32_t(rng.next() & 0x3fffff))
+                                    : rng.uni(0.1f, 2.0f);
+    std::memcpy(ovEnt + 0x400, &phase, 4);
+    std::memcpy(ovEnt + 0x3f4, &dur, 4);
+    const float t = phase * dur;
+    OverrideCase oc{uint32_t(rng.next()), rng.chance(10) ? nullptr : ovEnt, evTime(t), 0.0f,
+                    (rng.next() & ~1ull) | (rng.chance(80) ? 1u : 0u), !rng.chance(10),
+                    {uint32_t(rng.next()), uint32_t(rng.next()), uint32_t(rng.next()), uint32_t(rng.next())}};
+    oc.two = rng.chance(10) ? oc.one : evTime(t);
+    g_ov = &oc;
+    void* comp = rng.chance(10) ? nullptr : (void*)ovComp;
+    std::memcpy(ovCache + 0x50, &comp, 8);
+    void* cp = ovCache;
+    std::memcpy(ovProc + 0xf0, &cp, 8);
+    const int32_t trick = int32_t(rng.next() % 10);
+    g_ovKeys.clear();
+    g_ovHandle = ~oc.handle;
+    using OverrideFn = MSABI uint32_t (*)(void* p, int32_t trick);
+    const uint32_t ovGot = ((OverrideFn)RVA(0x12c2d80))(ovProc, trick);
+    PortOverride po;
+    po.comp = (uint8_t*)comp;
+    const uint32_t ovWant = TrickOverrideClip(trick, po);
+    const bool handleOk = !comp || g_ovHandle == oc.handle;
+    checks += 3;
+    overrideNonZero += ovWant != 0;
+    overrideTwo += !po.keys.empty() && po.keys.back() == kOverrideTwoKey;
+    if ((ovGot != ovWant || g_ovKeys != po.keys || !handleOk) && overrideFail++ < 8)
+      std::printf("override case %ld: trick %d, t %g, one %g, two %g: orig %08x (%zu keys) port %08x (%zu keys)\n", i,
+                  trick, t, oc.one, oc.two, ovGot, g_ovKeys.size(), ovWant, po.keys.size());
   }
-  const bool fail = slotFail || batchFail || eventFail;
+  const bool fail = slotFail || batchFail || eventFail || overrideFail;
   std::printf("air_tricks_oracle: %ld cases (slot: %llu TM calls, %llu taken; batch: %llu rate calls; events: %llu "
-              "changed the processor), %llu checks, %llu slot / %llu batch / %llu event mismatches -> %s\n",
+              "changed the processor; override: %llu clips, %llu from the Two event), %llu checks, %llu slot / %llu "
+              "batch / %llu event / %llu override mismatches -> %s\n",
               n, (unsigned long long)slotCalled, (unsigned long long)slotTaken, (unsigned long long)rates,
-              (unsigned long long)eventChanged, (unsigned long long)checks, (unsigned long long)slotFail,
-              (unsigned long long)batchFail, (unsigned long long)eventFail, fail ? "FAIL" : "PASS");
+              (unsigned long long)eventChanged, (unsigned long long)overrideNonZero, (unsigned long long)overrideTwo,
+              (unsigned long long)checks, (unsigned long long)slotFail, (unsigned long long)batchFail,
+              (unsigned long long)eventFail, (unsigned long long)overrideFail, fail ? "FAIL" : "PASS");
   return fail ? 1 : 0;
 }

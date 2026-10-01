@@ -176,6 +176,29 @@ struct TrickClipEnv {
   virtual float StateClockNow() = 0;          // time source of 0x3676910 for p.phase
 };
 
+// Override clips of an AirTrickTransitionOverrideOne/TwoTransitionEvent payload (+0x138 Up, +0x148 Down, +0x158
+// Left, +0x168 Right; each the hash word at +0xc of the field). Zero without the event or its payload.
+struct TrickOverride {
+  uint32_t up, down, left, right;
+};
+inline constexpr uint32_t kOverrideOneKey = 0x4a199123;  // crc32 "AirTrickTransitionOverrideOneTransitionEvent"
+inline constexpr uint32_t kOverrideTwoKey = 0x1b3919d9;  // crc32 "AirTrickTransitionOverrideTwoTransitionEvent"
+
+struct TrickOverrideEnv {
+  // EntityRegistry_Lookup 0x28b6720(0xba9da60, Handle_Get 0x28d2480([cache+0x50]+0x70)): the anim graph's current
+  // entity; 0 without a graph component or entity.
+  virtual uint64_t Entity() = 0;
+  virtual float Phase(uint64_t entity) = 0;     // entity +0x400
+  virtual float Duration(uint64_t entity) = 0;  // entity +0x3f4
+  virtual float Range(uint64_t entity, uint32_t key) = 0;  // EntityConfig_Range 0x3257000(actor, entity, key)
+  virtual TrickOverride Event(uint64_t entity, uint32_t key) = 0;  // EntityConfig_FindWingsuit 0x3256dd0 + payload
+};
+
+// 0x12c2d80 AirTrickTransitionOverride (TrickClipEnv::OverrideClip): of the One and Two override events of the
+// current clip, the one whose time is closer to the clip time (a time under 0.0001 counts as 1e30) gives the clip
+// for trick 4 (Up), 5 (Left), 6 (Right) or 7 (Down); 0 for other tricks.
+uint32_t TrickOverrideClip(int32_t trick, TrickOverrideEnv& env);
+
 // HeroStateAirTrick2Local (0x3c0 bytes): HeroStateJumpLocal plus the trick fields.
 struct AirTrickLocal {
   state::JumpLocal j;

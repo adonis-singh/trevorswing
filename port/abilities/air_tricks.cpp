@@ -181,6 +181,19 @@ void TrickDirection(AirTrickProcessor& p, float dt, TrickDirEnv& env) {
   p.dirTime = dir == old && dir != 10 ? dt + p.dirTime : 0.0f;
 }
 
+static float OverrideTime(float r) { return r < F(0x38d1b717) ? F(0x7149f2ca) : r; }  // under 0.0001 -> 1e30
+
+uint32_t TrickOverrideClip(int32_t trick, TrickOverrideEnv& env) {
+  const uint64_t ent = env.Entity();
+  if (!ent) return 0;
+  const float t = float(sf(env.Phase(ent)) * sf(env.Duration(ent)));
+  const float one = OverrideTime(env.Range(ent, kOverrideOneKey));
+  const float two = OverrideTime(env.Range(ent, kOverrideTwoKey));
+  const float dOne = fabs_bits(float(sf(t) - sf(one))), dTwo = fabs_bits(float(sf(t) - sf(two)));
+  const TrickOverride o = env.Event(ent, dTwo >= dOne ? kOverrideOneKey : kOverrideTwoKey);
+  return trick == 4 ? o.up : trick == 5 ? o.left : trick == 6 ? o.right : trick == 7 ? o.down : 0;
+}
+
 void ChainTrick(AirTrickProcessor& p, int32_t trick, const HeroTrickConfig& cfg, TrickClipEnv& env) {
   uint32_t clip = env.OverrideClip(trick);
   const TrickModeData* ch = p.chain ? &Chain(p, cfg) : nullptr;
