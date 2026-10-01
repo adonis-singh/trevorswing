@@ -410,7 +410,7 @@ int main(int argc, char** argv) {
     // Override cameras 0x105fce0 (cm_ovr_ctx; the first stack word is the return address). The WebZip entry
     // re-aim's (0x1395284) is hosted: the GTA pass creates the host's slot from the recorded description. The
     // other callers are not ported: the GTA pass does not host their frames, from the call to the end of the
-    // TargetSettle run (mod_tsettle on consecutive frames) that follows it.
+    // TargetSettle run (mod_tsettle on consecutive frames) that follows it, and the write drops the host's slot.
     auto ovr_ctx = camtest::calls_if(rec, "cm_ovr_ctx");
     auto zip_reaim = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base == 0x1395284; };
     std::vector<std::pair<uint64_t, uint64_t>> ovr_off;
@@ -619,7 +619,11 @@ int main(int argc, char** argv) {
         continue;
       }
       if (hn == "cm_ovr_ctx") {
-        if (!gta || !zip_reaim(c)) continue;
+        if (!gta) continue;
+        if (!zip_reaim(c)) {
+          host.foreignOverride(int(c.pre_regs().r8));
+          continue;
+        }
         auto nx = std::upper_bound(upd_idx.begin(), upd_idx.end(), idx);
         if (nx == upd_idx.end()) continue;
         w.call = &upd[nx - upd_idx.begin()];
@@ -815,6 +819,7 @@ int main(int argc, char** argv) {
           hero.frame = rg.clk;
           hero.stickX = rg.input.act_x;
           hero.stickY = rg.input.act_y;
+          hero.targetTurn = rg.cam_q;
           hero.xform = pin_m(c);
           gw.frame(hero, host);
         }

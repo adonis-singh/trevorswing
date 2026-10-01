@@ -163,7 +163,7 @@ void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
 
 void GtaCameraWorld::frameA(const cam::FollowCameraMover&, cam::MoverFrameAGame& g) {
     g.clk = g.clkb = h_.frame;
-    g.cam_q = {0, 0, 0, 1};
+    g.cam_q = h_.targetTurn;
     g.input.act_x = h_.stickX;
     g.input.act_y = h_.stickY;
     g.input.snap = t_.stick_snap != 0;
@@ -178,7 +178,7 @@ void GtaCameraWorld::frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGa
     s.mods.camobj = t_.camobj;
     s.mods.pivot = cam::FollowCameraMover_Pivot(mv, cam_->blender().pos, cam_->targetMatrix());
     s.mods.frame = h_.frame;
-    s.mods.basis_q = {0, 0, 0, 1};
+    s.mods.basis_q = h_.targetTurn;
     cam::TargetFacingGame tg{};
     tg.time = h_.time;
     tg.frame = h_.frame;

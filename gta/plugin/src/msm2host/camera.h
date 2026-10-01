@@ -164,6 +164,9 @@ public:
     // else 0x105fa00 replaces the slot's modifier with a TargetSettle from d. (Its test of slot 1 for slot 0 also
     // needs the comp state [[cm+0x78]+0x120]+0x68 == 2, which the host never has.)
     bool settleSlot(int slot, const cam::CameraSettleDesc& d, double time);
+    // 0x105fce0 from a caller the host does not run: when the write is accepted, 0x105fa00 removes the slot's
+    // modifier (the new one is not the host's).
+    void foreignOverride(int slot);
     // 0x105c380(cm, slot, complete): complete sets the slot modifier's destroy_on_complete, else removes it.
     void clearSlot(int slot, bool complete);
     HostSettle* overrideSlot(int slot) { return live_[slot] ? &ovr_[slot] : nullptr; }
@@ -202,6 +205,7 @@ private:
     void select(CameraWorld& w);
     void stickSelect(CameraWorld& w);
     const cam::FollowCameraUserConfig* slot() const;
+    bool settleRefused(int slot) const;
     void apply(const cam::FollowCameraUserConfig& s, CameraWorld& w);
 
     cam::FollowController ctrl_;

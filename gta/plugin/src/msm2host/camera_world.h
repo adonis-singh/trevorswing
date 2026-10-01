@@ -23,6 +23,10 @@ struct CameraHero {
     // The hero camera's CameraCollisionBase +0x74 (setter 0x105f890): HeroStateSprintMount clears it in vf11
     // 0x1318650 and sets it in vf13 0x1319690. Off, the line query makes no sweeps.
     bool collision = true;
+    // CameraTargetManual +0xc4 (vf 0xa0 0x986010): the turn the mover basis takes once per frame (0x3345320,
+    // 0x3347190). Identity in 17 of the 20 test-set sessions (abilities_ground: up to 0.0076 per axis); the
+    // writer is not found. The GTA host leaves it identity.
+    msm2::Quat targetTurn{0, 0, 0, 1};
     // Camera target: CameraTargetManual (0xae71c80) +0x78, which HeroCameraManager vf 0x120 / 0x58 and CameraTarget
     // return. Hero rotation with the world position of the hero joint "pitch_pivot" (written by 0x1486c00 /
     // 0x1484820 after the hero update); MSM2's animation moves that joint up to ~0.02 above the actor origin.

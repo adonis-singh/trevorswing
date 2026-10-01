@@ -194,12 +194,20 @@ void HostCamera::followerInputClear() {
     if (hasFollower_) cam::FollowModifierFollower_ClearInputTime(follower_.m);
 }
 
+bool HostCamera::settleRefused(int slot) const {
+    return (slot == 0 || slot == 1 || slot == 3) && live_[5] && !ovr_[5].m.tf.destroy_on_complete;
+}
+
 bool HostCamera::settleSlot(int slot, const cam::CameraSettleDesc& d, double time) {
-    if ((slot == 0 || slot == 1 || slot == 3) && live_[5] && !ovr_[5].m.tf.destroy_on_complete) return false;
+    if (settleRefused(slot)) return false;
     ovr_[slot].m = cam::FollowModifierTargetSettle_Create(d, slot, time);
     ovr_[slot].m.tf.comp_flags = 1;
     live_[slot] = true;
     return true;
+}
+
+void HostCamera::foreignOverride(int slot) {
+    if (!settleRefused(slot)) live_[slot] = false;
 }
 
 void HostCamera::clearSlot(int slot, bool complete) {
