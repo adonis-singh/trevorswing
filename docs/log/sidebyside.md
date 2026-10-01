@@ -135,3 +135,13 @@
   (76.42, -843.51, 87.75) right below the roof edge.
 - The old export cache would have paired pre-swap exports with post-swap videos (the render showed MSM2 WallGrasp at
   frame 0); renders before 05:14 were consistent.
+
+## 2026-10-01 07:45 — PipeWire down 05:56-06:40, reruns under a memory gate
+
+- 05:56 earlyoom killed pipewire/wireplumber (mem and swap <= 10%, parallel difftests + both games); captures failed
+  until the user restarted it at 06:40. Rule (user): one heavy difftest at a time, check memory before booting. My
+  loops wait for MemAvailable >= 16 GB. Killed two orphan capture.py of my crashed runs.
+- sbs_swing_jump_chain-20261001-071626 and sbs_corners_turns-20261001-073753 ran to the end (no crash), so the
+  earlier GTA deaths were likely memory. swing_jump_chain: Swing 131/163, SwingJump 193/189, Swing 215/216,
+  SwingJump 292/288, Swing 330/none, no-input zips 409/504. corners_turns: Swing 131/131, WallRunMove 207 vs host
+  swing_release 208.
