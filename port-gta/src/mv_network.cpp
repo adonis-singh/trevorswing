@@ -345,7 +345,6 @@ static float lit(const Value& v, float def) { return v.kind == Value::Literal ? 
 // Clip serials identify synchronizer targets, which can come from a network and its sub-networks.
 static uint64_t g_serial = 0;
 static uint64_t g_update = 0;  // top-level updates
-
 struct Eval {
   Instance& I;
   const Network& net;
@@ -589,8 +588,7 @@ struct Eval {
           // A layer reports no tags on its first update, down to the state machines below it (sync_terrain 5842:
           // a92d8deb's new layer is silent; 5863: a5d0de6f's new layer reports from its inner machines).
           const bool silent = i > 0 && in.layers[i].duration > 0 && in.layers[i].tPrev == 0;
-          float lw = silent ? 0.f : w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
-          for (size_t j = i + 1; j < in.layers.size(); j++) lw *= 1 - curve(in.layers[j].modifier, in.layers[j].t);
+          const float lw = silent ? 0.f : w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
           const bool was = leaving;
           leaving = was || i + 1 < in.layers.size();
           update(*in.layers[i].state, dt, n.type == NodeType::StateMachine && !silent ? 1.f : lw);
@@ -644,7 +642,9 @@ struct Eval {
         in.tagStart = in.time;
         const bool first = !in.updated;
         in.updated = true;
-        if (w < kTagWeight) return;
+        // A state being left reports no tags (each heel from a leaving layer alone in the sync set is absent in GTA:
+        // sync_stick_sweep 3808, sync_terrain 6163/6525/6633, sync_sprint_stop 2115, sync_jump 739).
+        if (leaving || w < kTagWeight) return;
         // A clip that does not loop and is under a tag synchronizer in its state reports no tags on its first update
         // (walktorun_right's phase-0 heel at sync_terrain 5812 and the stop_walk_* BlendN clips are silent; run_turn_r2,
         // which loops, reports at 5863; wstop_quick_l_0 and rstop_r, the root of their states, report at
@@ -654,8 +654,8 @@ struct Eval {
         bool wrap = !(p1 > p0);
         for (auto& e : cd.events) {
           bool hit = wrap ? (e.end >= p0 || e.start <= p1) : (e.end >= p0 && e.start <= p1);
-          // A state being left still reports heels, not MoveEvents.
-          if (hit && (e.foot || !leaving)) I.outBools_[e.id] = true;        }
+          if (hit) I.outBools_[e.id] = true;
+        }
         return;
       }
       case NodeType::Blend:
