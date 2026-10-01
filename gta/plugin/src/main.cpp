@@ -59,7 +59,24 @@ std::string fmtv(V3 a) { return fmt("%.4f,%.4f,%.4f", a.x, a.y, a.z); }
 std::string g_dir;  // Windows path of the control directory
 FILE* g_out = nullptr;
 long g_inOffset = 0;
+// `log <name>`: <name>.csv one row per frame; <name>_bones.csv Trevor's skeleton per frame, world position and world
+// rotation (GET_ENTITY_BONE_ROTATION) by bone index; <name>_world.csv the vehicles and peds within kWorldRadius.
 FILE* g_csv = nullptr;
+FILE* g_bones = nullptr;
+FILE* g_world = nullptr;
+int g_boneCount = 0;
+constexpr float kWorldRadius = 80.0f;
+
+void flushLog() {
+    for (FILE* f : {g_csv, g_bones, g_world})
+        if (f) fflush(f);
+}
+
+void closeLog() {
+    for (FILE* f : {g_csv, g_bones, g_world})
+        if (f) fclose(f);
+    g_csv = g_bones = g_world = nullptr;
+}
 
 void reply(long id, const char* status, const std::string& payload) {
     fprintf(g_out, "%ld %s %s\n", id, status, payload.c_str());
@@ -130,9 +147,14 @@ void logTick() {
     }
     V3 cam = v3(CAMERA::GET_FINAL_RENDERED_CAM_COORD());
     V3 camRot = v3(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
+    Hash weatherFrom = 0, weatherTo = 0;
+    float weatherMix = 0;
+    MISC::GET_CURR_WEATHER_STATE(&weatherFrom, &weatherTo, &weatherMix);
+    int frame = MISC::GET_FRAME_COUNT();
     fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%.3f,%.3f,%.3f,%u,%d,"
-                   "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f\n",
-            MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
+                   "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,0x%08X,"
+                   "0x%08X,%.4f\n",
+            frame, MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
             g_host.active() ? hf.out.state : "gta", hf.pad.rt, hf.pad.lx, hf.pad.ly,
@@ -141,8 +163,31 @@ void logTick() {
             AUDIO::IS_ANY_SPEECH_PLAYING(p), AUDIO::IS_AMBIENT_SPEECH_PLAYING(p), PED::IS_PED_FALLING(p),
             PED::GET_PED_PARACHUTE_STATE(p), PED::IS_PED_ON_FOOT(p), qpcMicros(), g_host.voice().last().c_str(),
             msm2host::painPlaying(p), blend.c_str(), weights, cam.x, cam.y, cam.z, camRot.x, camRot.y, camRot.z,
-            CAMERA::GET_FINAL_RENDERED_CAM_FOV());
-    fflush(g_csv);
+            CAMERA::GET_FINAL_RENDERED_CAM_FOV(), CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(),
+            CLOCK::GET_CLOCK_SECONDS(), weatherFrom, weatherTo, weatherMix);
+
+    int bones = ENTITY::GET_ENTITY_BONE_COUNT(p);
+    if (bones != g_boneCount) throw std::runtime_error(fmt("ped has %d bones, the log has %d", bones, g_boneCount));
+    fprintf(g_bones, "%d", frame);
+    for (int i = 0; i < bones; ++i) {
+        V3 bp = v3(ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(p, i));
+        V3 br = v3(ENTITY::GET_ENTITY_BONE_ROTATION(p, i));
+        fprintf(g_bones, ",%.4f,%.4f,%.4f,%.3f,%.3f,%.3f", bp.x, bp.y, bp.z, br.x, br.y, br.z);
+    }
+    fprintf(g_bones, "\n");
+
+    int arr[1024];
+    for (char kind : {'v', 'p'}) {
+        int cnt = kind == 'v' ? shv::worldGetAllVehicles(arr, 1024) : shv::worldGetAllPeds(arr, 1024);
+        for (int i = 0; i < cnt; ++i) {
+            if (arr[i] == p) continue;
+            V3 ep = v3(ENTITY::GET_ENTITY_COORDS(arr[i], true));
+            if (len(ep - pos) > kWorldRadius) continue;
+            fprintf(g_world, "%d,%c,%d,0x%08X,%.4f,%.4f,%.4f,%.3f\n", frame, kind, arr[i], ENTITY::GET_ENTITY_MODEL(arr[i]),
+                    ep.x, ep.y, ep.z, ENTITY::GET_ENTITY_HEADING(arr[i]));
+        }
+    }
+    flushLog();
 }
 
 // ---------------------------------------------------------------- raycast
@@ -425,13 +470,23 @@ void handle(long id, const std::vector<std::string>& a) {
         setRagdoll(n(a, 1));
         reply(id, "ok", "");
     } else if (c == "log") {
-        if (g_csv) fclose(g_csv);
-        g_csv = nullptr;
+        closeLog();
         if (a.at(1) != "off") {
-            std::string path = g_dir + "\\" + a[1] + ".csv";
-            g_csv = fopen(path.c_str(), "wb");
-            if (!g_csv) throw std::runtime_error("cannot open " + path);
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov\n");
+            auto open = [&](const std::string& suffix) {
+                std::string path = g_dir + "\\" + a[1] + suffix + ".csv";
+                FILE* f = fopen(path.c_str(), "wb");
+                if (!f) throw std::runtime_error("cannot open " + path);
+                return f;
+            };
+            g_csv = open("");
+            g_bones = open("_bones");
+            g_world = open("_world");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov,clock_h,clock_m,clock_s,weather_from,weather_to,weather_mix\n");
+            g_boneCount = ENTITY::GET_ENTITY_BONE_COUNT(p);
+            fprintf(g_bones, "frame");
+            for (int i = 0; i < g_boneCount; ++i) fprintf(g_bones, ",b%d_x,b%d_y,b%d_z,b%d_rx,b%d_ry,b%d_rz", i, i, i, i, i, i);
+            fprintf(g_bones, "\n");
+            fprintf(g_world, "frame,kind,id,model,x,y,z,heading\n");
         }
         reply(id, "ok", a[1]);
     } else if (c == "anim_hold") {
@@ -847,7 +902,7 @@ LONG CALLBACK onFault(EXCEPTION_POINTERS* ep) {
             ep->ContextRecord->Rip - (inCore(ep->ContextRecord->Rip) ? g_coreBase : 0),
             ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull, stack);
     fflush(g_out);
-    if (g_csv) fflush(g_csv);
+    flushLog();
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -909,7 +964,7 @@ extern "C" __declspec(dllexport) int core_tick() {
         logTick();
     } catch (const std::exception& e) {
         reply(0, "evt", fmt("fatal frame=%d %s", MISC::GET_FRAME_COUNT(), e.what()));
-        if (g_csv) fflush(g_csv);
+        flushLog();
         std::abort();
     }
     return g_reload;
@@ -922,6 +977,6 @@ extern "C" __declspec(dllexport) void core_shutdown() {
         CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
         CAMERA::DESTROY_CAM(g_cam, false);
     }
-    if (g_csv) fclose(g_csv);
+    closeLog();
     fclose(g_out);
 }

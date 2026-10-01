@@ -90,9 +90,12 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
   `0 evt fatal frame=.. <what>`.
 - Payloads are `key=value` pairs separated by spaces; vectors are `x,y,z`. `gtactl.send(cmd)` returns the payload
   and raises on `err`; `gtactl.parse()` turns it into a dict.
-- Per-frame log: `log <name>` writes `data/gta/ctl/<name>.csv` with
-  `frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,
-  line,swing_time,anim_clip,anim_playing,anim_time` until `log off`.
+- Per-frame log (the GTA reference of the exit video): `log <name>` writes, until `log off`, in `data/gta/ctl/`:
+  `<name>.csv` one row per frame (Trevor's position, velocity, rotation, host state, pad, clip, speech, camera
+  `cam_*`, clock `clock_h/m/s`, weather `weather_from/to/mix`; the header names every column);
+  `<name>_bones.csv` Trevor's skeleton per frame, world position and world rotation of every bone by index
+  (`b<i>_x..b<i>_rz`); `<name>_world.csv` the vehicles (`v`) and peds (`p`) within 80 m per frame
+  (`frame,kind,id,model,x,y,z,heading`).
 
 | command | effect / reply |
 |---|---|
@@ -105,7 +108,7 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 | `jolt gain back delay lever` | vehicle impulse shape of the cross-game rule (defaults: crossgame.h, gain 9, back 0, lever 0.5) |
 | `trace e n` | per frame for n frames: `frame:dpos:vel:rotvel:rot;...` of entity e |
 | `god 0/1`, `wanted n`, `maxwanted n`, `hud 0/1`, `ragdoll 0/1` | player flags |
-| `log name\|off` | per-frame CSV |
+| `log name\|off` | per-frame CSVs (above) |
 | `ray x1 y1 z1 x2 y2 z2 [flags [opts]]` | LOS probe: `hit pos normal dist material entity type kind model name` |
 | `ray_to_entity e [dx dy dz [flags opts]]`, `ray_cam dist [flags]` | probes toward an entity / along the camera |
 | `clear_lines` | debug lines (red hit + blue normal, green miss) are drawn for 600 frames |
