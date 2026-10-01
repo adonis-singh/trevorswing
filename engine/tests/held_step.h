@@ -3,13 +3,14 @@
 // pre.bin (rounds of --missing), then holds the call at its return and reads the same pages again into post.bin. Here
 // both runs start from pre.bin in the mapped dump (gta_dump.h) with the given job count / inline flag pairs forced to
 // the serial path: the original code, then the translation. Their TLS slots point at the held thread's TLS block (the
-// hook's 8-byte pre dump tls_block, `[teb+0x58]+8*w[img+0x2e97518]`), whose pages are read like the heap's. Reported: the words where the translation's memory differs
-// from the original's, and the words the original wrote that differ from post.bin.
+// hook's 8-byte pre dump tls_block, `[teb+0x58]+8*w[img+0x2e97518]`), whose pages are read like the heap's.
+// Reported: the words where the translation's memory differs from the original's, and the words the original wrote
+// that differ from post.bin.
 //   <test> <dir> [--missing out] [--trace out]
 // <dir>: the recording (its last call of the hook is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
 // unreadable in the game, 4096 bytes} each). --missing out: only the original run; the pages it needed outside
-// pre.bin (live addresses) to out. --trace out (with --missing): single-steps it, executed RVAs to out, indirect call
-// targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
+// pre.bin (live addresses) to out. --trace out: only the original run, single-stepped; executed RVAs to out, indirect
+// call targets in the image to out.icalls ("SITE rva TARGET", for engine/tools/traffic/icall_sites.py).
 // One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
 #pragma once
 #include <csetjmp>
@@ -322,19 +323,19 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
         for (uint64_t p : g_missing) std::fprintf(f, "%lx\n", (unsigned long)p);
         std::fclose(f);
         std::printf("original %s, %zu missing pages\n", code ? "stopped" : "returned", g_missing.size());
-        if (traceOut) {
-            f = std::fopen(traceOut, "w");
-            size_t k = 0;
-            for (uint64_t a = 0; a < g_exe.size; a++)
-                if (g_trace[a >> 3] & (1 << (a & 7))) std::fprintf(f, "%lx\n", (unsigned long)a), k++;
-            std::fclose(f);
-            f = std::fopen((std::string(traceOut) + ".icalls").c_str(), "w");
-            for (auto [site, t] : g_icalls) std::fprintf(f, "%lx rva %lx\n", (unsigned long)site, (unsigned long)t);
-            std::fclose(f);
-            std::printf("trace: %zu instructions, %zu indirect call targets\n", k, g_icalls.size());
-        }
-        return code ? 1 : 0;
     }
+    if (traceOut) {
+        FILE* f = std::fopen(traceOut, "w");
+        size_t k = 0;
+        for (uint64_t a = 0; a < g_exe.size; a++)
+            if (g_trace[a >> 3] & (1 << (a & 7))) std::fprintf(f, "%lx\n", (unsigned long)a), k++;
+        std::fclose(f);
+        f = std::fopen((std::string(traceOut) + ".icalls").c_str(), "w");
+        for (auto [site, t] : g_icalls) std::fprintf(f, "%lx rva %lx\n", (unsigned long)site, (unsigned long)t);
+        std::fclose(f);
+        std::printf("trace: %zu instructions, %zu indirect call targets\n", k, g_icalls.size());
+    }
+    if (missingOut || traceOut) return code ? 1 : 0;
     if (!call.translation) {
         std::printf("%s: no translation yet; only --missing and --trace\n", call.hook);
         return 2;

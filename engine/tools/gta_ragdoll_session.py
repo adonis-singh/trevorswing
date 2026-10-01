@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """engine-ambient's GTA probe of the RAGE side of the player's ragdoll (docs/re-gta/ragdoll.md): under the gta5 lock,
 boots GTA with the TrevorSwingRE hook and loads the frame and ragdoll specs. Trevor (invincible) at Legion Square
-gets SET_PED_TO_RAGDOLL for 20 s; the native's switch to the ragdoll inst is captured for tse_ragswitch_replay
-(data/recordings/gta/rag_switch: the recording with the held call, pre.bin, post.bin). Ragdolled, it records 20
-frames (rag_probe) and captures one simulator step for tse_simulator_replay (rag_step). Then it sets
-one hardware write watchpoint at a time on the articulated body (link velocities, link 0, joint 0 and the joints'
+gets SET_PED_TO_RAGDOLL for 20 s. Each part named on the command line runs, in this order: switch captures the
+native's switch to the ragdoll inst for tse_ragswitch_replay (data/recordings/gta/rag_switch: the recording with
+the held call, pre.bin, post.bin); step records 20 ragdolled frames (rag_probe) and captures one simulator step for
+tse_simulator_replay (rag_step); watch sets one hardware write watchpoint at a time on the articulated body (link velocities, link 0, joint 0 and the joints'
 muscle fields, the ragdoll inst's matrix) and writes the writers with their callers to
 data/recordings/gta/rag_probe/watch.txt. Then it stops the game.
 
-  python3 engine/tools/gta_ragdoll_session.py
+  python3 engine/tools/gta_ragdoll_session.py switch|step|watch ...
 
 Needs build/engine/tse_simulator_replay and tse_ragswitch_replay. Exit code 3 if another agent holds the lock.
 """
@@ -51,7 +51,7 @@ SWITCH = REPO / "data/recordings/gta/rag_switch"
 SWITCH_REPLAY = REPO / "build/engine/tse_ragswitch_replay"
 
 
-def main():
+def main(parts):
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     out = REPO / "data/recordings/gta" / NAME / "watch.txt"
@@ -65,17 +65,23 @@ def main():
         gtactl.send("ragdoll 1")
         ctl.send("wait_frames", "60")
         gtactl.send("native PLAYER_PED_ID i")
-        gta_held_step.capture(SWITCH, "rag_switch", SWITCH_REPLAY, trigger=lambda: print(
-            "ragdoll ->", gtactl.send("native SET_PED_TO_RAGDOLL b l: i:20000 i:20000 i:0 b:0 b:0 b:0", timeout=1200),
-            flush=True))
-        ctl.send("rec_start", NAME)
-        ctl.send("wait_frames", "20")
-        print(NAME, ctl.send("rec_stop"), flush=True)
-        gta_held_step.capture(STEP, "sim_step", REPLAY)
+        ragdoll = "native SET_PED_TO_RAGDOLL b l: i:20000 i:20000 i:0 b:0 b:0 b:0"
+        if "switch" in parts:
+            gta_held_step.capture(SWITCH, "rag_switch", SWITCH_REPLAY, trigger=lambda: print(
+                "ragdoll ->", gtactl.send(ragdoll, timeout=1200), flush=True))
+        else:
+            print("ragdoll ->", gtactl.send(ragdoll), flush=True)
+        if "step" in parts:
+            ctl.send("rec_start", NAME)
+            ctl.send("wait_frames", "20")
+            print(NAME, ctl.send("rec_stop"), flush=True)
+            gta_held_step.capture(STEP, "sim_step", REPLAY)
+        if "watch" not in parts:
+            return
         ctl.send("rec_start", NAME + "_watch")
         lines = []
         for label, expr in WATCHES:
-            reply = ctl.send("watchw", expr, "8", "1500", timeout=30)
+            reply = ctl.send("watchw", expr, "4", "1500", timeout=30)
             print(label, "->", reply[:300], flush=True)
             lines.append(f"{label}\t{expr}\t{reply}")
         ctl.send("wait_frames", "60")
@@ -86,6 +92,9 @@ def main():
 
 
 if __name__ == "__main__":
+    parts = set(sys.argv[1:])
+    if not parts or parts - {"switch", "step", "watch"}:
+        raise SystemExit(__doc__)
     if subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "lock", OWNER]).returncode != 0:
         sys.exit(3)
-    main()
+    main(parts)
