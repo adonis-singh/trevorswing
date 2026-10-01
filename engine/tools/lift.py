@@ -7,7 +7,7 @@
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
-(x[16] __m128, g[16] uint64_t in rax rcx rdx rbx rsp rbp rsi rdi r8-r15 order, flags), with a label per jump
+(x[16] simd::f32x4, g[16] uint64_t in rax rcx rdx rbx rsp rbp rsi rdi r8-r15 order, flags), with a label per jump
 target, so the translation does what the machine code does, operation for operation. rip-relative .rdata operands
 become copies of the image's constant data; other rip operands (game state) address --global RVA=EXPR or G(rva)
 (engine/src/core/lifted/runtime.h). Direct calls (and tail jumps to another .pdata entry) become their --call
@@ -63,11 +63,11 @@ STYPE = {8: "int8_t", 16: "int16_t", 32: "int32_t", 64: "int64_t"}
 
 
 # Wine builtin ucrtbase math (the reference runs under GE-Proton), as statements over the register file.
-CRT = {n: f"x[0] = _mm_set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0])));"
+CRT = {n: f"x[0] = simd::set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0])));"
        for n in ("sinf", "cosf", "tanf", "atanf", "acosf", "asinf", "expf")}
-CRT.update({n: f"x[0] = _mm_set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0]), lane0(x[1])));" for n in ("atan2f", "powf")})
-CRT["fmodf"] = "x[0] = _mm_set_ss(std::fmod(lane0(x[0]), lane0(x[1])));"
-CRT["sqrtf"] = "x[0] = _mm_sqrt_ss(x[0]);"
+CRT.update({n: f"x[0] = simd::set_ss(crt{n[0].upper()}{n[1:]}(lane0(x[0]), lane0(x[1])));" for n in ("atan2f", "powf")})
+CRT["fmodf"] = "x[0] = simd::set_ss(std::fmod(lane0(x[0]), lane0(x[1])));"
+CRT["sqrtf"] = "x[0] = simd::sqrt_ss(x[0]);"
 CRT["memmove"] = CRT["memcpy"] = "g[0] = liftMemmove(g[1], g[2], g[8]);"
 CRT["memset"] = "g[0] = liftMemset(g[1], g[2], g[8]);"
 
@@ -315,7 +315,7 @@ class Lifter:
         return self.xreg(op) if op.type == x86.X86_OP_REG else f"ld128({self.addr(i, op)})"
 
     def xsrc32(self, i, op):
-        return self.xreg(op) if op.type == x86.X86_OP_REG else f"_mm_load_ss(reinterpret_cast<const float*>(P({self.addr(i, op)})))"
+        return self.xreg(op) if op.type == x86.X86_OP_REG else f"simd::load_ss(reinterpret_cast<const float*>(P({self.addr(i, op)})))"
 
     def flags_logic(self, res, bits):
         r = f"(({res}) & {MASK[bits]})"
@@ -393,73 +393,73 @@ class Lifter:
         if m == "movss":
             d, s = ops
             if d.type == x86.X86_OP_REG and s.type == x86.X86_OP_REG:
-                E(f"{self.xreg(d)} = _mm_move_ss({self.xreg(d)}, {self.xreg(s)});")
+                E(f"{self.xreg(d)} = simd::move_ss({self.xreg(d)}, {self.xreg(s)});")
             elif d.type == x86.X86_OP_REG:
                 E(f"{self.xreg(d)} = {self.xsrc32(i, s)};")
             else:
-                E(f"_mm_store_ss(reinterpret_cast<float*>(P({self.addr(i, d)})), {self.xreg(s)});")
+                E(f"simd::store_ss(reinterpret_cast<float*>(P({self.addr(i, d)})), {self.xreg(s)});")
             return
         if m.startswith("lock "):  # translations run single-threaded
             m = m[5:]
         if m == "movsd":
             d, s = ops
             if d.type == x86.X86_OP_REG and s.type == x86.X86_OP_REG:
-                E(f"{self.xreg(d)} = _mm_castpd_ps(_mm_move_sd(_mm_castps_pd({self.xreg(d)}), _mm_castps_pd({self.xreg(s)})));")
+                E(f"{self.xreg(d)} = simd::castpd_ps(simd::move_sd(simd::castps_pd({self.xreg(d)}), simd::castps_pd({self.xreg(s)})));")
             elif d.type == x86.X86_OP_REG:
-                E(f"{self.xreg(d)} = _mm_castpd_ps(_mm_load_sd(reinterpret_cast<const double*>(P({self.addr(i, s)}, 8))));")
+                E(f"{self.xreg(d)} = simd::castpd_ps(simd::load_sd(reinterpret_cast<const double*>(P({self.addr(i, s)}, 8))));")
             else:
-                E(f"_mm_store_sd(reinterpret_cast<double*>(P({self.addr(i, d)}, 8)), _mm_castps_pd({self.xreg(s)}));")
+                E(f"simd::store_sd(reinterpret_cast<double*>(P({self.addr(i, d)}, 8)), simd::castps_pd({self.xreg(s)}));")
             return
         if m == "cmpneqss":
             d, s = ops
-            E(f"{self.xreg(d)} = _mm_cmpneq_ss({self.xreg(d)}, {self.xsrc32(i, s)});")
+            E(f"{self.xreg(d)} = simd::cmpneq_ss({self.xreg(d)}, {self.xsrc32(i, s)});")
             return
-        shifts = {"pslld": "_mm_slli_epi32", "psrld": "_mm_srli_epi32", "psrad": "_mm_srai_epi32",
-                  "psllq": "_mm_slli_epi64", "psrlq": "_mm_srli_epi64", "psllw": "_mm_slli_epi16",
-                  "psrlw": "_mm_srli_epi16"}
+        shifts = {"pslld": "simd::slli_epi32", "psrld": "simd::srli_epi32", "psrad": "simd::srai_epi32",
+                  "psllq": "simd::slli_epi64", "psrlq": "simd::srli_epi64", "psllw": "simd::slli_epi16",
+                  "psrlw": "simd::srli_epi16"}
         if m in shifts:
             d, s = ops
             if s.type != x86.X86_OP_IMM:
                 raise SystemExit(f"{m} by register at 0x{rva:x}")
-            E(f"{self.xreg(d)} = _mm_castsi128_ps({shifts[m]}(_mm_castps_si128({self.xreg(d)}), {s.imm}));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps({shifts[m]}<{s.imm}>(simd::castps_si128({self.xreg(d)})));")
             return
         if m == "palignr":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_alignr_epi8(_mm_castps_si128({self.xreg(d)}), "
-              f"_mm_castps_si128({self.xsrc128(i, s)}), {k.imm}));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::alignr_epi8<{k.imm}>(simd::castps_si128({self.xreg(d)}), "
+              f"simd::castps_si128({self.xsrc128(i, s)})));")
             return
         if m in ("pshuflw", "pshufhw"):
             d, s, k = ops
-            fn = "_mm_shufflelo_epi16" if m == "pshuflw" else "_mm_shufflehi_epi16"
-            E(f"{self.xreg(d)} = _mm_castsi128_ps({fn}(_mm_castps_si128({self.xsrc128(i, s)}), {k.imm}));")
+            fn = "simd::shufflelo_epi16" if m == "pshuflw" else "simd::shufflehi_epi16"
+            E(f"{self.xreg(d)} = simd::castsi128_ps({fn}<{k.imm}>(simd::castps_si128({self.xsrc128(i, s)})));")
             return
         if m == "pinsrw":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_insert_epi16(_mm_castps_si128({self.xreg(d)}), "
-              f"static_cast<int>({self.iread(i, s)} & 0xffffull), {k.imm & 7}));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::insert_epi16<{k.imm & 7}>(simd::castps_si128({self.xreg(d)}), "
+              f"static_cast<int>({self.iread(i, s)} & 0xffffull)));")
             return
         if m.startswith("prefetch"):
             return
         if m == "pinsrb":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_insert_epi8(_mm_castps_si128({self.xreg(d)}), "
-              f"static_cast<int>({self.iread(i, s)} & 0xffull), {k.imm & 15}));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::insert_epi8<{k.imm & 15}>(simd::castps_si128({self.xreg(d)}), "
+              f"static_cast<int>({self.iread(i, s)} & 0xffull)));")
             return
         if m == "pinsrd":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_insert_epi32(_mm_castps_si128({self.xreg(d)}), "
-              f"static_cast<int>({self.iread(i, s)} & 0xffffffffull), {k.imm & 3}));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::insert_epi32<{k.imm & 3}>(simd::castps_si128({self.xreg(d)}), "
+              f"static_cast<int>({self.iread(i, s)} & 0xffffffffull)));")
             return
         if m in ("pextrb", "pextrw", "pextrd"):
             d, s, k = ops
-            fn, n = {"pextrb": ("_mm_extract_epi8", 15), "pextrw": ("_mm_extract_epi16", 7),
-                     "pextrd": ("_mm_extract_epi32", 3)}[m]
-            E(self.iwrite(i, d, f"static_cast<uint64_t>(static_cast<uint32_t>({fn}(_mm_castps_si128({self.xreg(s)}), {k.imm & n})))"))
+            fn, n = {"pextrb": ("simd::extract_epi8", 15), "pextrw": ("simd::extract_epi16", 7),
+                     "pextrd": ("simd::extract_epi32", 3)}[m]
+            E(self.iwrite(i, d, f"static_cast<uint64_t>(static_cast<uint32_t>({fn}<{k.imm & n}>(simd::castps_si128({self.xreg(s)}))))"))
             return
         if m == "ptest":
             d, s = ops
-            a, b = f"_mm_castps_si128({self.xreg(d)})", f"_mm_castps_si128({self.xsrc128(i, s)})"
-            E(f"zf = _mm_testz_si128({a}, {b}); cf = _mm_testc_si128({a}, {b}); sf = of = pf = false;")
+            a, b = f"simd::castps_si128({self.xreg(d)})", f"simd::castps_si128({self.xsrc128(i, s)})"
+            E(f"zf = simd::testz_si128({a}, {b}); cf = simd::testc_si128({a}, {b}); sf = of = pf = false;")
             return
         if m == "mul" and len(ops) == 1:
             (s,) = ops
@@ -475,103 +475,103 @@ class Lifter:
             return
         if m == "pmovsxdq":
             d, s = ops
-            v = (f"_mm_castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
-                 f"_mm_loadl_epi64(reinterpret_cast<const __m128i*>(P({self.addr(i, s)}, 8)))")
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_cvtepi32_epi64({v}));")
+            v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
+                 f"simd::loadl_epi64(reinterpret_cast<const void*>(P({self.addr(i, s)}, 8)))")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtepi32_epi64({v}));")
             return
         if m == "movmskpd":
             d, s = ops
-            E(self.iwrite(i, d, f"static_cast<uint64_t>(_mm_movemask_pd(_mm_castps_pd({self.xreg(s)})))"))
+            E(self.iwrite(i, d, f"static_cast<uint64_t>(simd::movemask_pd(simd::castps_pd({self.xreg(s)})))"))
             return
         if m == "unpckhpd":
             d, s = ops
-            E(f"{self.xreg(d)} = _mm_castpd_ps(_mm_unpackhi_pd(_mm_castps_pd({self.xreg(d)}), _mm_castps_pd({self.xsrc128(i, s)})));")
+            E(f"{self.xreg(d)} = simd::castpd_ps(simd::unpackhi_pd(simd::castps_pd({self.xreg(d)}), simd::castps_pd({self.xsrc128(i, s)})));")
             return
-        packed = {"mulps": "_mm_mul_ps", "addps": "_mm_add_ps", "subps": "_mm_sub_ps", "xorps": "_mm_xor_ps",
-                  "andps": "_mm_and_ps", "orps": "_mm_or_ps", "andnps": "_mm_andnot_ps", "divps": "_mm_div_ps",
-                  "minps": "_mm_min_ps", "maxps": "_mm_max_ps", "pxor": "_mm_xor_ps", "cmpltps": "_mm_cmplt_ps",
-                  "cmpleps": "_mm_cmple_ps", "cmpeqps": "_mm_cmpeq_ps", "unpcklps": "_mm_unpacklo_ps",
-                  "unpckhps": "_mm_unpackhi_ps", "movlhps": "_mm_movelh_ps", "movhlps": "_mm_movehl_ps",
-                  "xorpd": "_mm_xor_ps", "andpd": "_mm_and_ps", "orpd": "_mm_or_ps", "andnpd": "_mm_andnot_ps",
-                  "haddps": "_mm_hadd_ps"}
+        packed = {"mulps": "simd::mul_ps", "addps": "simd::add_ps", "subps": "simd::sub_ps", "xorps": "simd::xor_ps",
+                  "andps": "simd::and_ps", "orps": "simd::or_ps", "andnps": "simd::andnot_ps", "divps": "simd::div_ps",
+                  "minps": "simd::min_ps", "maxps": "simd::max_ps", "pxor": "simd::xor_ps", "cmpltps": "simd::cmplt_ps",
+                  "cmpleps": "simd::cmple_ps", "cmpeqps": "simd::cmpeq_ps", "unpcklps": "simd::unpacklo_ps",
+                  "unpckhps": "simd::unpackhi_ps", "movlhps": "simd::movelh_ps", "movhlps": "simd::movehl_ps",
+                  "xorpd": "simd::xor_ps", "andpd": "simd::and_ps", "orpd": "simd::or_ps", "andnpd": "simd::andnot_ps",
+                  "haddps": "simd::hadd_ps"}
         if m in packed:
             d, s = ops
             if m == "pxor" and d.type == x86.X86_OP_REG and s.type == x86.X86_OP_REG and d.reg == s.reg:
-                E(f"{self.xreg(d)} = _mm_setzero_ps();")
+                E(f"{self.xreg(d)} = simd::setzero_ps();")
                 return
             if m in ("xorps", "xorpd") and s.type == x86.X86_OP_REG and d.reg == s.reg:
-                E(f"{self.xreg(d)} = _mm_setzero_ps();")
+                E(f"{self.xreg(d)} = simd::setzero_ps();")
                 return
             E(f"{self.xreg(d)} = {packed[m]}({self.xreg(d)}, {self.xsrc128(i, s)});")
             return
-        scalar = {"mulss": "_mm_mul_ss", "addss": "_mm_add_ss", "subss": "_mm_sub_ss", "divss": "_mm_div_ss",
-                  "minss": "_mm_min_ss", "maxss": "_mm_max_ss", "cmpltss": "_mm_cmplt_ss", "cmpless": "_mm_cmple_ss",
-                  "cmpeqss": "_mm_cmpeq_ss", "sqrtss": "_mm_sqrt_ss", "rsqrtss": "_mm_rsqrt_ss", "rcpss": "_mm_rcp_ss"}
+        scalar = {"mulss": "simd::mul_ss", "addss": "simd::add_ss", "subss": "simd::sub_ss", "divss": "simd::div_ss",
+                  "minss": "simd::min_ss", "maxss": "simd::max_ss", "cmpltss": "simd::cmplt_ss", "cmpless": "simd::cmple_ss",
+                  "cmpeqss": "simd::cmpeq_ss", "sqrtss": "simd::sqrt_ss", "rsqrtss": "simd::rsqrt_ss", "rcpss": "simd::rcp_ss"}
         if m in scalar:
             d, s = ops
             if m in ("sqrtss", "rsqrtss", "rcpss"):
-                E(f"{self.xreg(d)} = _mm_move_ss({self.xreg(d)}, {scalar[m]}({self.xsrc32(i, s)}));")
+                E(f"{self.xreg(d)} = simd::move_ss({self.xreg(d)}, {scalar[m]}({self.xsrc32(i, s)}));")
             else:
                 E(f"{self.xreg(d)} = {scalar[m]}({self.xreg(d)}, {self.xsrc32(i, s)});")
             return
-        pint = {"pcmpeqd": "_mm_cmpeq_epi32", "pandn": "_mm_andnot_si128", "pand": "_mm_and_si128",
-                "por": "_mm_or_si128", "paddd": "_mm_add_epi32", "psubd": "_mm_sub_epi32",
-                "pcmpgtd": "_mm_cmpgt_epi32", "punpckldq": "_mm_unpacklo_epi32", "punpckhdq": "_mm_unpackhi_epi32",
-                "punpcklqdq": "_mm_unpacklo_epi64", "punpckhqdq": "_mm_unpackhi_epi64", "paddw": "_mm_add_epi16",
-                "psubw": "_mm_sub_epi16", "paddq": "_mm_add_epi64", "psubq": "_mm_sub_epi64",
-                "pcmpeqw": "_mm_cmpeq_epi16", "pcmpgtw": "_mm_cmpgt_epi16", "pmulld": "_mm_mullo_epi32",
-                "pminsd": "_mm_min_epi32", "pmaxsd": "_mm_max_epi32", "pminud": "_mm_min_epu32",
-                "pmaxud": "_mm_max_epu32", "pminsw": "_mm_min_epi16", "pmaxsw": "_mm_max_epi16",
-                "pminuw": "_mm_min_epu16", "pmaxuw": "_mm_max_epu16", "pcmpeqq": "_mm_cmpeq_epi64",
-                "packssdw": "_mm_packs_epi32", "packsswb": "_mm_packs_epi16", "packuswb": "_mm_packus_epi16",
-                "packusdw": "_mm_packus_epi32", "pcmpeqb": "_mm_cmpeq_epi8", "pcmpgtb": "_mm_cmpgt_epi8"}
+        pint = {"pcmpeqd": "simd::cmpeq_epi32", "pandn": "simd::andnot_si128", "pand": "simd::and_si128",
+                "por": "simd::or_si128", "paddd": "simd::add_epi32", "psubd": "simd::sub_epi32",
+                "pcmpgtd": "simd::cmpgt_epi32", "punpckldq": "simd::unpacklo_epi32", "punpckhdq": "simd::unpackhi_epi32",
+                "punpcklqdq": "simd::unpacklo_epi64", "punpckhqdq": "simd::unpackhi_epi64", "paddw": "simd::add_epi16",
+                "psubw": "simd::sub_epi16", "paddq": "simd::add_epi64", "psubq": "simd::sub_epi64",
+                "pcmpeqw": "simd::cmpeq_epi16", "pcmpgtw": "simd::cmpgt_epi16", "pmulld": "simd::mullo_epi32",
+                "pminsd": "simd::min_epi32", "pmaxsd": "simd::max_epi32", "pminud": "simd::min_epu32",
+                "pmaxud": "simd::max_epu32", "pminsw": "simd::min_epi16", "pmaxsw": "simd::max_epi16",
+                "pminuw": "simd::min_epu16", "pmaxuw": "simd::max_epu16", "pcmpeqq": "simd::cmpeq_epi64",
+                "packssdw": "simd::packs_epi32", "packsswb": "simd::packs_epi16", "packuswb": "simd::packus_epi16",
+                "packusdw": "simd::packus_epi32", "pcmpeqb": "simd::cmpeq_epi8", "pcmpgtb": "simd::cmpgt_epi8"}
         if m in pint:
             d, s_ = ops
             fn = pint[m]
-            E(f"{self.xreg(d)} = _mm_castsi128_ps({fn}(_mm_castps_si128({self.xreg(d)}), _mm_castps_si128({self.xsrc128(i, s_)})));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps({fn}(simd::castps_si128({self.xreg(d)}), simd::castps_si128({self.xsrc128(i, s_)})));")
             return
         if m == "blendvps":
             d, s_ = ops[0], ops[1]
-            E(f"{self.xreg(d)} = _mm_blendv_ps({self.xreg(d)}, {self.xsrc128(i, s_)}, x[0]);")
+            E(f"{self.xreg(d)} = simd::blendv_ps({self.xreg(d)}, {self.xsrc128(i, s_)}, x[0]);")
             return
         if m == "pblendvb":
             d, s_ = ops[0], ops[1]
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_blendv_epi8(_mm_castps_si128({self.xreg(d)}), "
-              f"_mm_castps_si128({self.xsrc128(i, s_)}), _mm_castps_si128(x[0])));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::blendv_epi8(simd::castps_si128({self.xreg(d)}), "
+              f"simd::castps_si128({self.xsrc128(i, s_)}), simd::castps_si128(x[0])));")
             return
         if m in ("rsqrtps", "rcpps", "sqrtps"):
             d, s = ops
-            fn = {"rsqrtps": "_mm_rsqrt_ps", "rcpps": "_mm_rcp_ps", "sqrtps": "_mm_sqrt_ps"}[m]
+            fn = {"rsqrtps": "simd::rsqrt_ps", "rcpps": "simd::rcp_ps", "sqrtps": "simd::sqrt_ps"}[m]
             E(f"{self.xreg(d)} = {fn}({self.xsrc128(i, s)});")
             return
         if m == "shufps":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_shuffle_ps({self.xreg(d)}, {self.xsrc128(i, s)}, {k.imm});")
+            E(f"{self.xreg(d)} = simd::shuffle_ps<{k.imm}>({self.xreg(d)}, {self.xsrc128(i, s)});")
             return
         if m == "pshufd":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_shuffle_epi32(_mm_castps_si128({self.xsrc128(i, s)}), {k.imm}));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::shuffle_epi32<{k.imm}>(simd::castps_si128({self.xsrc128(i, s)})));")
             return
         if m == "pblendw":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_blend_epi16(_mm_castps_si128({self.xreg(d)}), _mm_castps_si128({self.xsrc128(i, s)}), {k.imm}));")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::blend_epi16<{k.imm}>(simd::castps_si128({self.xreg(d)}), simd::castps_si128({self.xsrc128(i, s)})));")
             return
         if m in ("movshdup", "movsldup", "cvtdq2ps", "cvttps2dq"):
             d, s = ops
             v = self.xsrc128(i, s)
-            E(f"{self.xreg(d)} = " + {"movshdup": f"_mm_movehdup_ps({v})", "movsldup": f"_mm_moveldup_ps({v})",
-                                      "cvtdq2ps": f"_mm_cvtepi32_ps(_mm_castps_si128({v}))",
-                                      "cvttps2dq": f"_mm_castsi128_ps(_mm_cvttps_epi32({v}))"}[m] + ";")
+            E(f"{self.xreg(d)} = " + {"movshdup": f"simd::movehdup_ps({v})", "movsldup": f"simd::moveldup_ps({v})",
+                                      "cvtdq2ps": f"simd::cvtepi32_ps(simd::castps_si128({v}))",
+                                      "cvttps2dq": f"simd::castsi128_ps(simd::cvttps_epi32({v}))"}[m] + ";")
             return
         if m in ("movlps", "movhps"):
             d, s = ops
             lo = m == "movlps"
             if d.type == x86.X86_OP_REG:
-                fn = "_mm_loadl_pi" if lo else "_mm_loadh_pi"
-                E(f"{self.xreg(d)} = {fn}({self.xreg(d)}, reinterpret_cast<const __m64*>(P({self.addr(i, s)})));")
+                fn = "simd::loadl_pi" if lo else "simd::loadh_pi"
+                E(f"{self.xreg(d)} = {fn}({self.xreg(d)}, reinterpret_cast<const void*>(P({self.addr(i, s)}, 8)));")
             else:
-                fn = "_mm_storel_pi" if lo else "_mm_storeh_pi"
-                E(f"{fn}(reinterpret_cast<__m64*>(P({self.addr(i, d)})), {self.xreg(s)});")
+                fn = "simd::storel_pi" if lo else "simd::storeh_pi"
+                E(f"{fn}(reinterpret_cast<void*>(P({self.addr(i, d)}, 8)), {self.xreg(s)});")
             return
         if m in ("movq", "movd"):
             d, s = ops
@@ -579,56 +579,56 @@ class Lifter:
             dx = d.type == x86.X86_OP_REG and self.reg(d.reg).startswith("xmm")
             sx = s.type == x86.X86_OP_REG and self.reg(s.reg).startswith("xmm")
             if dx and sx:
-                E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_move_epi64(_mm_castps_si128({self.xreg(s)})));")
+                E(f"{self.xreg(d)} = simd::castsi128_ps(simd::move_epi64(simd::castps_si128({self.xreg(s)})));")
             elif dx:
-                E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_cvtsi64_si128(static_cast<int64_t>({self.iread(i, s)})));")
+                E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtsi64_si128(static_cast<int64_t>({self.iread(i, s)})));")
             else:
-                E(self.iwrite(i, d, f"static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_castps_si128({self.xreg(s)}))) & {MASK[bits]}"))
+                E(self.iwrite(i, d, f"static_cast<uint64_t>(simd::cvtsi128_si64(simd::castps_si128({self.xreg(s)}))) & {MASK[bits]}"))
             return
         if m == "blendps":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_blend_ps({self.xreg(d)}, {self.xsrc128(i, s)}, {k.imm});")
+            E(f"{self.xreg(d)} = simd::blend_ps<{k.imm}>({self.xreg(d)}, {self.xsrc128(i, s)});")
             return
         if m == "insertps":
             d, s, k = ops
             if s.type == x86.X86_OP_REG:
-                E(f"{self.xreg(d)} = _mm_insert_ps({self.xreg(d)}, {self.xreg(s)}, {k.imm});")
+                E(f"{self.xreg(d)} = simd::insert_ps<{k.imm}>({self.xreg(d)}, {self.xreg(s)});")
             else:
-                E(f"{self.xreg(d)} = _mm_insert_ps({self.xreg(d)}, {self.xsrc32(i, s)}, {k.imm & 0x3f});")
+                E(f"{self.xreg(d)} = simd::insert_ps<{k.imm & 0x3f}>({self.xreg(d)}, {self.xsrc32(i, s)});")
             return
         if m in ("cmpnltps", "cmpnleps", "cmpneqps", "cmpunordps", "cmpordps"):
             d, s = ops
-            fn = {"cmpnltps": "_mm_cmpnlt_ps", "cmpnleps": "_mm_cmpnle_ps", "cmpneqps": "_mm_cmpneq_ps",
-                  "cmpunordps": "_mm_cmpunord_ps", "cmpordps": "_mm_cmpord_ps"}[m]
+            fn = {"cmpnltps": "simd::cmpnlt_ps", "cmpnleps": "simd::cmpnle_ps", "cmpneqps": "simd::cmpneq_ps",
+                  "cmpunordps": "simd::cmpunord_ps", "cmpordps": "simd::cmpord_ps"}[m]
             E(f"{self.xreg(d)} = {fn}({self.xreg(d)}, {self.xsrc128(i, s)});")
             return
         if m in ("cmpnltss", "cmpnless", "cmpneqss", "cmpunordss", "cmpordss"):
             d, s = ops
-            fn = {"cmpnltss": "_mm_cmpnlt_ss", "cmpnless": "_mm_cmpnle_ss", "cmpneqss": "_mm_cmpneq_ss",
-                  "cmpunordss": "_mm_cmpunord_ss", "cmpordss": "_mm_cmpord_ss"}[m]
+            fn = {"cmpnltss": "simd::cmpnlt_ss", "cmpnless": "simd::cmpnle_ss", "cmpneqss": "simd::cmpneq_ss",
+                  "cmpunordss": "simd::cmpunord_ss", "cmpordss": "simd::cmpord_ss"}[m]
             E(f"{self.xreg(d)} = {fn}({self.xreg(d)}, {self.xsrc32(i, s)});")
             return
         if m == "movddup":
             d, s = ops
-            v = (f"_mm_castpd_ps(_mm_movedup_pd(_mm_castps_pd({self.xreg(s)})))" if s.type == x86.X86_OP_REG else
-                 f"_mm_castpd_ps(_mm_loaddup_pd(reinterpret_cast<const double*>(P({self.addr(i, s)}, 8))))")
+            v = (f"simd::castpd_ps(simd::movedup_pd(simd::castps_pd({self.xreg(s)})))" if s.type == x86.X86_OP_REG else
+                 f"simd::castpd_ps(simd::loaddup_pd(reinterpret_cast<const double*>(P({self.addr(i, s)}, 8))))")
             E(f"{self.xreg(d)} = {v};")
             return
         if m == "roundps":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_round_ps({self.xsrc128(i, s)}, {k.imm});")
+            E(f"{self.xreg(d)} = simd::round_ps<{k.imm}>({self.xsrc128(i, s)});")
             return
         if m == "pmovsxwd":
             d, s = ops
-            v = (f"_mm_castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
-                 f"_mm_loadl_epi64(reinterpret_cast<const __m128i*>(P({self.addr(i, s)}, 8)))")
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_cvtepi16_epi32({v}));")
+            v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
+                 f"simd::loadl_epi64(reinterpret_cast<const void*>(P({self.addr(i, s)}, 8)))")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtepi16_epi32({v}));")
             return
         if m == "pmovsxbd":
             d, s = ops
-            v = (f"_mm_castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
-                 f"_mm_cvtsi32_si128(static_cast<int32_t>(rd<uint32_t>({self.addr(i, s)})))")
-            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_cvtepi8_epi32({v}));")
+            v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
+                 f"simd::cvtsi32_si128(static_cast<int32_t>(rd<uint32_t>({self.addr(i, s)})))")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtepi8_epi32({v}));")
             return
         if m in ("cwde", "cdqe", "cbw"):
             src_bits, dst_bits = {"cbw": (8, 16), "cwde": (16, 32), "cdqe": (32, 64)}[m]
@@ -656,47 +656,47 @@ class Lifter:
             return
         if m == "movmskps":
             d, s = ops
-            E(self.iwrite(i, d, f"static_cast<uint64_t>(_mm_movemask_ps({self.xreg(s)}))"))
+            E(self.iwrite(i, d, f"static_cast<uint64_t>(simd::movemask_ps({self.xreg(s)}))"))
             return
         if m == "pmovmskb":
             d, s = ops
-            E(self.iwrite(i, d, f"static_cast<uint64_t>(static_cast<uint32_t>(_mm_movemask_epi8(_mm_castps_si128({self.xreg(s)}))))"))
+            E(self.iwrite(i, d, f"static_cast<uint64_t>(static_cast<uint32_t>(simd::movemask_epi8(simd::castps_si128({self.xreg(s)}))))"))
             return
         if m == "extractps":
             d, s, k = ops
-            E(self.iwrite(i, d, f"static_cast<uint32_t>(_mm_extract_ps({self.xreg(s)}, {k.imm}))"))
+            E(self.iwrite(i, d, f"static_cast<uint32_t>(simd::extract_ps<{k.imm}>({self.xreg(s)}))"))
             return
         if m == "roundss":
             d, s, k = ops
-            E(f"{self.xreg(d)} = _mm_round_ss({self.xreg(d)}, {self.xsrc32(i, s)}, {k.imm});")
+            E(f"{self.xreg(d)} = simd::round_ss<{k.imm}>({self.xreg(d)}, {self.xsrc32(i, s)});")
             return
-        if m == "ucomiss" or m == "comiss":
+        if m in ("ucomiss", "comiss"):
             a, b = ops
-            E(f"{{ float a = lane0({self.xreg(a)}), b = lane0({self.xsrc32(i, b)}); bool un = a != a || b != b;"
-              f" zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }}")
+            E(f"{{ simd::Flags f = simd::comi_ss({self.xreg(a)}, {self.xsrc32(i, b)});"
+              f" zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }}")
             return
-        if m == "ucomisd" or m == "comisd":
+        if m in ("ucomisd", "comisd"):
             a, b = ops
-            bv = (f"_mm_cvtsd_f64(_mm_castps_pd({self.xreg(b)}))" if b.type == x86.X86_OP_REG
-                  else f"rd<double>({self.addr(i, b)})")
-            E(f"{{ double a = _mm_cvtsd_f64(_mm_castps_pd({self.xreg(a)})), b = {bv}; bool un = a != a || b != b;"
-              f" zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }}")
+            bv = (f"simd::castps_pd({self.xreg(b)})" if b.type == x86.X86_OP_REG
+                  else f"simd::load_sd(reinterpret_cast<const double*>(P({self.addr(i, b)}, 8)))")
+            E(f"{{ simd::Flags f = simd::comi_sd(simd::castps_pd({self.xreg(a)}), {bv});"
+              f" zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }}")
             return
         if m == "cvtss2sd":
             d, s = ops
-            E(f"{self.xreg(d)} = _mm_castpd_ps(_mm_cvtss_sd(_mm_castps_pd({self.xreg(d)}), {self.xsrc32(i, s)}));")
+            E(f"{self.xreg(d)} = simd::castpd_ps(simd::cvtss_sd(simd::castps_pd({self.xreg(d)}), {self.xsrc32(i, s)}));")
             return
         if m in ("cvttss2si", "cvtss2si"):
             d, s = ops
             bits = GPR[self.reg(d.reg)][1]
-            fn = ("_mm_cvttss_si" if m == "cvttss2si" else "_mm_cvtss_si") + ("64" if bits == 64 else "32")
+            fn = ("simd::cvttss_si" if m == "cvttss2si" else "simd::cvtss_si") + ("64" if bits == 64 else "32")
             E(self.iwrite(i, d, f"static_cast<uint64_t>({fn}({self.xsrc32(i, s)}))"))
             return
         if m == "cvtsi2ss":
             d, s = ops
             bits = s.size * 8
             v = f"static_cast<{STYPE[bits]}>({self.iread(i, s)})"
-            fn = "_mm_cvtsi64_ss" if bits == 64 else "_mm_cvtsi32_ss"
+            fn = "simd::cvtsi64_ss" if bits == 64 else "simd::cvtsi32_ss"
             E(f"{self.xreg(d)} = {fn}({self.xreg(d)}, {v});")
             return
         if m in ("mov", "movzx", "movabs"):
@@ -1013,7 +1013,7 @@ def main():
         nm = f"a_{where}"
         plist.append(f"{cty[ty]} {nm}")
         if where.startswith("xmm"):
-            init.append(f"x[{int(where[3:])}] = _mm_set_ss({nm});")
+            init.append(f"x[{int(where[3:])}] = simd::set_ss({nm});")
         elif where.startswith("s"):
             off = int(where[1:], 16)
             store = f"wr<float>(g[4] + {off:#x}, {nm});" if ty == "f32" else f"wr<uint64_t>(g[4] + {off:#x}, reinterpret_cast<uint64_t>({nm}));"
@@ -1029,7 +1029,7 @@ def main():
     if prog.follow:
         print(f"// {len(bodies)} functions: {' '.join(f'{f:x}' for f in bodies)}")
     print(f"namespace f{rva:x} {{")
-    print("struct Cpu {\n    __m128 x[16];\n    uint64_t g[16];\n};")
+    print("struct Cpu {\n    simd::f32x4 x[16];\n    uint64_t g[16];\n};")
     if prog.probes:
         print('extern "C" void liftProbe(uint64_t rva, const uint64_t* g, const uint8_t* x);')
     for crva, (cname, size) in sorted(prog.consts.items()):
@@ -1039,7 +1039,7 @@ def main():
         print(f"static void f{f:x}(Cpu& c);")
     for f, body in bodies.items():
         print(f"static void f{f:x}(Cpu& c) {{")
-        print("    __m128* x = c.x;")
+        print("    simd::f32x4* x = c.x;")
         print("    uint64_t* g = c.g;")
         print("    bool zf = false, sf = false, cf = false, of = false, pf = false;")
         for line in body:
@@ -1049,7 +1049,7 @@ def main():
         print("}")
     print(f"{rty} {name}({', '.join(plist)}) {{")
     print("    Cpu c{};")
-    print("    __m128* x = c.x;")
+    print("    simd::f32x4* x = c.x;")
     print("    uint64_t* g = c.g;")
     print(f"    alignas(16) uint8_t stack[{stack:#x}];")
     print("    liftHostRange(stack, sizeof stack);")
