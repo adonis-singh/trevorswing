@@ -261,3 +261,21 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   Peter recordings of both pads.
 - Run 4 at 90fe24b: session 1 of 20 (abilities_ground) 116 PASS, 2 PART, 20 EMPTY, 5 FAIL of 143; 2.5 h
   per session serialized, runner now parallelizes small tests.
+
+## 2026-10-01 16:25 (lead) Memory fix, Peter sessions, wall run hosting, Feel acceptance
+
+- Recording loader (testset-verify 4b061ba): dump bytes are a span into the mmapped rec.bin. Peak RssAnon
+  per test fell from median 0.9-1.2 GB / max 7.7 GB to 0.2-0.3 GB / 1.8 GB (fall_rt130/170/100), with 399 of
+  399 runs byte-identical. Tests under 2 GB now run 3 at a time without heavy.sh; run 5 (21-session 13:06
+  set) restarted at d8fcd77.
+- Peter recordings of the Miles-only pads (msm2-harness, 14:00): dev/peter_fall_rt170 and
+  dev/peter_swing_jump_chain, with video; sbs/fall_rt170.json (7460ba19) and sbs/swing_jump_chain.json
+  (a636f08) now compare Peter against the Peter host. Both join the next test set (re-record running).
+- Host wall run: HostWallRun in ported.cpp (swing-host ff4c54b/c954da5), WallCrawl (bae8837), ToLedge
+  (swing-port 26d374e9), WallRunIdle ported (b0dff929). The GTA camera's wall-run sub-state is the blocker
+  for GTA runs that reach a wall (camera-port, in progress).
+- PENDING: 12 traversal rows set to 'verified' now read 'ported (tests verified; Feel pending)' (173eca42).
+  The user's acceptance procedure (AGENTS.md 'Feel acceptance', 16:15): READY FOR ACCEPTANCE post, user
+  verdict on the board.
+- Parachute pack: GTA's skydive task ran under the host clips; the host removes GADGET_PARACHUTE in
+  traversal mode (gta-host ce62fc76, GTA check queued).
