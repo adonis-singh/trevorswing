@@ -63,7 +63,9 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
 - veh +0x980 bit 2 (0x4, set in 0xdd89c0) skips the wheel contact block: set without an instance/level index, when
   0xfea500 finds [[veh+0x50]+0x48]+0x5c & 0xf (0xdd89dd; vehicle.spec dumps that object, v50_48), veh +0x2e & 6 or
   veh +0x29; otherwise decided by 0xe8b430 (veh +0x984/+0x987/+0x370/+0x383, vf +0x488), 0x13be620 (+0x978 & 1)
-  and collider [+0x20]+0x14.
+  and collider [+0x20]+0x14. The collider comes from [[veh+0x50]+0x50] (0xc1c3b0); without one (0xdd8a5d) 0xe8b430
+  returning 0 sets the bit. A parked car has none, so veh-drive-13's calls without the graph dump set it from the
+  snapshot (all 67 failing ProcessPhysics calls); vehicle.spec dumps [veh+0x50] per call (v50).
 - veh +0x987 per wheel in 0xdf3000: bit 1 (0x02, at 0xdf3023) when wheel +0x180 (the touched entity) is set and
   wheel +0x78 > 0; bit 2 (0x04, at 0xdf3015) unless the entity's type [+0x28] is 3 with [+0xd8] & 7 == 3, or type 5
   with conditions on +0x3e0/+0x2f8/+0x410. vehicle.spec dumps the wheels and their +0x180 entities for veh_post2.

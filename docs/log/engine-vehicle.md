@@ -95,14 +95,20 @@ Done:
   (ProcessControl 0xdbbf90). veh-drive-14 recorded 20:06; its fetch died in round 3 on InitOnceBeginInitialize
   (bound since, single-thread INIT_ONCE semantics) and the waiter stopped the game, so its snapshot is partial.
 
+- a0c3db3a ProcessPhysics veh +0x980 bit 2: all 159 drive-13 mismatches (67 calls) read the collider
+  [[veh+0x50]+0x50] from the snapshot, where the parked car has none (0xdd8a5d path); per-call dump v50.
+  28a92446 veh_ai (0xdd2140 on the player's car, traffic_ai.spec dumps) in vehicle.spec and the fetch.
+  fcd47ebf one lifted CRT in core (tse_winemath), vehicle crt.h deleted, --bindings checks the core functions.
+  veh-drive-15 recorded ~20:50 (waiter KEEP=1; /tmp/evreg/after15.sh runs the watchpoints into
+  data/scratch/engine-vehicle/watch15.log and stops the game after the fetch).
+
 Next:
-- veh-drive-15 (rebuild build/engine-vehicle first): veh_control with the driver list nodes, veh_ai on the player's
-  car if engine-traffic agrees (board 20:3x), then the write watchpoints on veh +0xdc/+0xa08/+0xaa4/+0xadc/+0x138c/
-  +0x1d84/+0x2c4/+0x290 and collider +0x3b8/+0x40/+0x264 (/tmp/evreg/watch14.sh as a template: watch_drive.py).
+- veh-drive-15: all hooks vs recording, --port, --loop; the watchpoint writers of veh +0xdc/+0xa08/+0xaa4/+0xadc/
+  +0x138c/+0x1d84 and collider +0x3b8/+0x40/+0x264.
 - ProcessControl 0xdbbf90 traces and lift (add to lift_physics.sh); veh_control in --loop and the host replay.
-- ProcessPhysics veh +0x980 bit 2 (drive-13 frame 584) and drive-12's rand from frame 208.
+- One TEB and one 0x1077ec0 lift with engine-world (board 21:0x); drive-12's rand from frame 208.
 - Engine side: the simulator step (0x1049a80) for the vehicle against GTA-layout world bounds (GOAL: nothing
-  approximated, so GTA's narrowphase; ask engine-world, board 20:3x), then enter/drive in tse_game with the pad in
+  approximated, so GTA's narrowphase; ask engine-world), then enter/drive in tse_game with the pad in
   CControl 0x3d7ec30.
 
 Driving a car in a GTA session: load gta-re/hook/specs/frame.spec (recorder `live` needs frame ticks), spawn with
