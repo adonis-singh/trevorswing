@@ -20,7 +20,8 @@ also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugi
 records GTA's gamescope (sbs_<cfg>.mkv). sbs_<cfg>.json: config, padscript_start (GTA frame of script frame 0), clock
 pairs. Several configs can run in one session (session.py `::`); each waits until the previous traversal has ended.
 
-render: MSM2 frames come from the session's video_map.csv (video frame -> script frame). GTA frames: the plugin
+render: the MSM2 reference, hero and window come from the current config, so a GTA run renders against any MSM2
+recording of the same pad. MSM2 frames come from its video_map.csv (video frame -> script frame). GTA frames: the plugin
 row of script frame s is frame padscript_start + s; its qpc_us (Wine QueryPerformanceCounter = CLOCK_MONOTONIC_RAW)
 plus the display latency gives the capture time, and the video frame is the first one captured at or after it
 (capture stamps are CLOCK_MONOTONIC, mapped to RAW through the clock pairs). The latency is measured from the
@@ -313,15 +314,18 @@ def font(size: int):
 
 def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Path | None) -> None:
     meta = json.loads((gdir / f"sbs_{name}.json").read_text())
-    msdir = ROOT / meta["msm2"]
+    cfg = json.loads((Path(__file__).parent / "sbs" / f"{name}.json").read_text())
+    if cfg["pad"] != meta["pad"]:
+        raise RuntimeError(f"sbs/{name}.json pad {cfg['pad']} differs from the run's {meta['pad']}")
+    msdir = ROOT / cfg["msm2"]
     scratch = ROOT / "data/scratch/sidebyside"
     scratch.mkdir(parents=True, exist_ok=True)
     rows = pad_rows(ROOT / meta["pad"])
     turn_row = next(i for i, r in enumerate(rows) if int(r[5]) or int(r[6]))
     mv, mt = msm2_side(msdir, scratch)
     gv, gt, latency_ms = gta_side(gdir, name, meta, turn_row)
-    s_from = meta["window"][0] if s_from is None else s_from
-    s_to = meta["window"][1] if s_to is None else s_to
+    s_from = cfg["window"][0] if s_from is None else s_from
+    s_to = cfg["window"][1] if s_to is None else s_to
     ss = [s for s in range(s_from, s_to) if s in mv and s in gv]
     if not ss:
         raise RuntimeError("no script frames with both videos")
@@ -334,7 +338,7 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
                             "yuv420p", str(out)], stdin=subprocess.PIPE)
     big, small = font(26), font(18)
     vmax = max(max(mt[s][1] for s in ss if s in mt), max(gt[s][1] for s in ss)) * 1.05 + 1
-    hero = meta.get("hero", "peter").capitalize()
+    hero = cfg["hero"].capitalize()
     for s in ss:
         while mcur[0] < mv[s]:
             mcur = next(mframes)
@@ -375,7 +379,7 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
                 ev.append([s, track[s][0], round(track[s][1], 1)])
         return ev
 
-    info = {"out": str(out), "frames": len(ss), "script_frames": [ss[0], ss[-1]], "gta_latency_ms": round(latency_ms, 1),
+    info = {"out": str(out), "msm2": cfg["msm2"], "frames": len(ss), "script_frames": [ss[0], ss[-1]], "gta_latency_ms": round(latency_ms, 1),
             "events": {"msm2": events(mt), "host": events(gt)},
             "camera_m": {k: [[t, round(tr[t][2], 2)] for t in ss[::30] if t in tr and tr[t][2] is not None]
                          for k, tr in (("msm2", mt), ("host", gt))}}
