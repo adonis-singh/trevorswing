@@ -86,3 +86,9 @@ board 22:14).
   (0x1068330 from 11), archetype bounds 0x1c44f50-0x1c46690, and the base activation 0xffdd20 / 0xff0dc0. Each tree
   is checked against the original by itself, so the overlap is duplicated code, not a mismatch. A split needs
   calls between trees (lift.py: a function the other tree exports instead of a body).
+- 01:10 one copy of the shared RAGE functions: 31 of the 43 are called from Euphoria-only functions (the rest
+  only through them); with lift.py --extern on those (engine-ambient's f0b77d2b) the tree has 710 functions and none
+  in common with the simulator tree. Scratch test (simulator tree regenerated from its recorded command plus
+  --export of the 31, linked by hand, harness of d7c0e5df): nm_prestep 303 words and nm_step 645 words, 0 diffs
+  from the original and 0 from the game. Lands when the simulator tree exports them (handoff to engine-ambient);
+  the simulator tree is limited to its traces (--executed), so Euphoria's traces must be among them.
