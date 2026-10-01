@@ -318,3 +318,18 @@ hook aligned_alloc 15a7c0
   callers f87b00-f87b10 f8c690-f8c6a0
   pre regs
   post regs
+# Who updates the vehicle task tree: aiTask update 0xcd5240(rcx tree, rdx task, xmm2 dt) for cruise tasks and the
+# cruise UpdateFSM 0xf87540 (vf 0xa0; rcx task, edx state, r8d event), with the stack top for return addresses.
+hook task_update cd5240
+  when [rdx] == img+0x2648950
+  sample 256
+  pre regs
+  pre stack rsp 0x200
+  pre tree rcx 0x80
+  max_calls_per_frame 1
+hook cruise_fsm f87540
+  when [rcx] == img+0x2648950
+  sample 512
+  pre regs
+  pre stack rsp 0x200
+  max_calls_per_frame 1
