@@ -301,6 +301,22 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Waiting on swing-port: HostWallRun LedgeCheck -> TryWallCrawlTransition -> a WallRunHost call that ported.cpp
   answers with requestFromWallRun, then a WallNext case for enterFromWallRun.
 
+## 10-01 Corner (438e62e8, 2ddff32a, 79069a3f, 0b8a0e28)
+
+- Port: TM +0x560 0x1124820 (TransitionCorner) and HeroStateWallCrawlCorner + CornerLocal (port/wallcrawl/corner.cpp).
+  Oracles: transitions mode 6 1M 0; wallcrawl_corner_oracle 1M cases, 10.8M steps, 0 (NaN payloads compared, so the
+  port keeps the exe's operand order and association; `!(x > y)` forms for the NaN branches).
+- 438e62e8 broke HEAD (new TransCalls pure virtuals without the host); 79069a3f answers them as the host is.
+- Host 0b8a0e28: State::Corner, CornerW over SharedW/MoveW like FromWallRunW; the roof exits (TM +0x2a8, +0xc8, +0x70,
+  +0x68) are the host's ground; 0x113a490 writes TM +0xac8 / +0xad0. wallcrawl_host 35/35: climb turns over the roof at
+  frame 222 (y 29.12), 42 Corner frames, hand-over at (0, 31.1, 0.28) upright.
+- STAND-IN joint 0xbc899af4 at the clip start: identity puts the hero origin, not the joint, on the edge, so the hero
+  ends 1.1 m high. Needs the joint baked (anim/bake_joints.py is someone's uncommitted work) and a SwingAnim joint
+  query on a probe instance.
+- Found: CornerLocal's stick threshold is SpeedConfig +0x20 (0x13e9420 reads [rdx+0x20]), not +0x48.
+- Recordings: dev/wallcrawl-9 (zip_wall start, Miles, crawl Enter from a run at 1816, Move 272 frames, no Corner);
+  dev/wallcrawl-10 holds the stick 2400 frames to reach a roof. Pad frames equal recorded frames.
+
 ## Notes
 
 - 0x10c5520 is not a reset. Batch update per targeting: Resolve 0x10c4190, 0x10c5520(T, dt) (target id

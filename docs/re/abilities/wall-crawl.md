@@ -658,6 +658,44 @@ inverse, basis, cosine and direction tests real, every engine call recorded; 1M 
 data/scratch/perch-issue/mutate_transitions.py 82/113 (the misses are sum/product reorders visible only in NaN
 payloads, branches the result does not depend on, and 1-ulp threshold edges).
 
+## Corner (ported, `port/wallcrawl/corner.cpp`, API `msm2/wallcrawl_corner.h`; transition in `transitions.cpp`)
+
+The anim-driven turn over an edge the crawl cannot bend across: around an outside wall corner, into an inside one,
+or over a roof edge onto the top (`roof`), after which the driver hands over to the ground states.
+
+- TM +0x560 0x1124820(&dir) (Move's Tm560): true at once when +0x568 (TransitionWallCrawlMountToRail 0x1125130)
+  takes it. d = dir unless every |component| <= 1e-4 (then +0x700). WallCornerHunter records 0, 1, 7 (0xf58b20):
+  a record is a roof top when it is not same-side, its second normal is not across world up (0x144eba0) with
+  n.y > 0, and the corner volume 0x14541d0(point) is clear; any other record needs flag bit 9 (0x200). It needs
+  room to stand, or (roof top) clearance[0] > 0. Best record by dir . d. Then dist <= 0.75 + 0.4, angle >
+  hunter max degrees x pi/180, and AngleBetween(d, the normal (negated when same-side) projected off the hunter up)
+  <= pi/4. A roof top uses its second normal for both surfaces and is refused while an interaction prompt is busy
+  ([cache+0x1a0] +0x14a4 > 0). A moving edge entity (0x35357e0) maps the points and normals through its vf+0x50 /
+  vf+0x58. Request 0x13dd7c0 (0x94 bytes): the crawl base fill 0x13db530, then point, normal, walk point, walk
+  normal and the last clearance point in the entity's space, +0x90 inside (same-side), +0x91 TM +0x7ff bit 6 clear.
+- Shared state (0x298, vtable 0x5468838, ClassInfo 0xb25a1d0): vf10 is the crawl base activation 0x13da0d0. OnEnter
+  0x13dd150 runs the base OnEnter, the setup 0x13dd8e0, mover flags (+0x77c |= 0xa0, +0x154 |= 1), the ground
+  processor's +0x778 = 1, graph variable 0x9ddabf5c, and requests the clip (events 0x7dcdc7db ground time and
+  0x3bff28c9 end, 1e30 when absent). Setup: clip by kind (roof: [[cache+0x2a8]+0x50] ? 0x154b6e95 : 0xb7c4bc22;
+  inside: 0xe4f76b4f / 0x30b65490; outside: 0x8fca2511 / 0x5b8b1ace, right from graph variables 0x33655333 /
+  0x0deb9e3f), the corner angle ramp into 0x9ddabf5c, then the target pose on the next surface from the clip's root
+  motion over [0, end] and joint 0xbc899af4 at the clip start (0x28da300), and the rotation and translation the root
+  motion leaves out. Batch A 0x13dd4f0: the motion 0x13deea0 (start pose x clip root, the left-out parts blended in
+  over [0, blendEnd] and [lo, hi]) until a roof clip passes its ground time, then the landing test (ground processor
+  vf+0x60(0x4000)); the clip speed (variable 0x16753237) toward the driver's target at 6/s. Batch B 0x13dd710: base
+  refresh, then on landing 0x13da720 (leave the crawl) and the mover restore 0x13de9f0.
+- Driver CornerLocal (0x208, vtable 0x5468938, ClassInfo 0xb25a2d0): vf10 base activation 0x13dbb10, batch A
+  0x13dfba0 (zip or jump pressed: speed 2 and graph rate 1.3; else 0x13e9420(stick +0x7d4, speed config): above
+  the config's +0x20 (SpeedConfig slowMag) 1..2, below it a 5-key curve), batch B 0x13dfd10 = phase B 0x13dca40.
+  CheckTransitions 0x13df990: done = clip ended (vf16 0x13dd460) or clip time > end; not roof: done -> TM +0x538
+  Move, ended -> +0x530 Idle; roof: done -> +0x2a8 (3, 0x22) / +0xc8 / +0x70, ended -> +0x68. OnExit 0x13df890:
+  tracker +0x58, camera, TM button window 0x113a490 (+0xac8 = now - 1.0, +0xad0 = now + 0.2), base OnExit.
+
+Oracles: `wallcrawl_transitions_oracle` mode 6 (0x1124820 with its fills and the request), 1M cases 0 mismatches;
+`wallcrawl_corner_oracle` (both halves, every function above with the setup and motion math real, NaN payloads
+compared), 1M cases, 10.8M steps, 190,897 roof entries, 0 mismatches; the speed curve 0x13e9420 1M checks 0
+mismatches.
+
 ## GTA host (`gta/plugin/src/msm2host/wallcrawl.{h,cpp}`, HostWallCrawl)
 
 Facts the host needed, beyond the states above:
@@ -685,7 +723,11 @@ Facts the host needed, beyond the states above:
 
 ## Not ported yet
 
-The other states (Perch, Corner, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
+The other states (Perch, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
+Corner is hosted (State::Corner; Move's TM +0x560 runs TransitionCorner, the roof's ground exits are the host's
+ground). STAND-INs there: the roof clip test [[cache+0x2a8]+0x50] (false), joint 0xbc899af4 at the clip start (the
+hero origin; the joint tracks have only the chest and the aim locator), so over a 30 m box roof the hero ends about
+1.1 m above it, and the landed bit (a ray along world up at the feet).
 WallRunToWallCrawl is hosted on the crawl side: HostWallCrawl::requestFromWallRun runs TransitionFromWallRun 0x1123280
 and enterFromWallRun both activations, OnEnters and batches (State::FromWallRun, which hands over to Move or Idle);
 the wall run's TryWallCrawlTransition 0x1427930 does not call it yet (HostWallRun's LedgeCheck is false). On the host
@@ -697,9 +739,8 @@ its TM +0x7a0, +0x5f0, +0x5f8 and +0x630 exits decline.
 Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x4c8 0x1121ef0 dispatches on the interaction
 prompt (HeroPointerCache +0x1a0, 0x10f79f0): type 0x10 goes to +0x518 0x1123160, which requests
 HeroStateWallCrawlPerch (0xb25b030, shared vtable 0x54693f0: OnEnter 0x13ef880, OnExit 0x13efbc0), the stealth perch
-on a prompt entity (TM::WarpToWallPerch 0x113fe60 is the warp entry). Idle's EdgeTurn holds the crawl below a roof
-edge it cannot turn over (Idle CheckTransitions returns false before Tm538), so the host crawl stops there.
-+0x560 0x1124820 requests HeroStateWallCrawlCorner (0xb25a1d0). ToStand (Crawl_To_Floor) is the other end: its
+on a prompt entity (TM::WarpToWallPerch 0x113fe60 is the warp entry). A roof edge is Corner (+0x560), from Move.
+ToStand (Crawl_To_Floor) is the other end: its
 records must have +0x225 set, an edge found by the ray on the hero's up side, which is a concave corner (the floor
 below a wall), never a roof edge. Crawl exits in the test set and dev sessions (harness/states.py): ToJump 82,
 ToWallRun 45, Perch 6 from Idle and 2 from Enter, ToFall 3, Corner 2, ToStand 0.
