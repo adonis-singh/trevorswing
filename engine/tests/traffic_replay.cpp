@@ -128,6 +128,21 @@ void on_segv(int, siginfo_t* si, void* ctx) {
   (void)!write(2, buf, n);
   _exit(2);
 }
+// A division fault or an invalid instruction (stale snapshot data as divisor or jump target) stops the call, counted
+// at its instruction with address ~signal (~8 SIGFPE, ~4 SIGILL).
+void on_insn_fault(int sig, siginfo_t*, void* ctx) {
+  uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+  if (!g_in_call) {
+    char buf[96];
+    int n = std::snprintf(buf, sizeof buf, "signal %d at rip %#lx (rva %#lx)\n", sig, (unsigned long)rip,
+                          (unsigned long)(rip - g_exe.base));
+    (void)!write(2, buf, n);
+    _exit(2);
+  }
+  g_fault_rip = rip;
+  g_fault_addr = ~(uint64_t)sig;
+  siglongjmp(g_call_jmp, 1);
+}
 
 std::vector<uint64_t> g_steps;                          // image RVAs single-stepped in this call
 std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
@@ -224,8 +239,8 @@ MSABI uint64_t exe_ref_copy(uint64_t d, uint64_t s) {
   return d;
 }
 MSABI void exe_ref_unregister(uint64_t, uint64_t) {}
-// rand (import slot 0x512292c): ucrtbase's LCG on the seed the translation uses too (tse::traffic::gRandSeed), 1 at
-// the start of every call as on a fresh thread; the game thread's seed is not in the recording.
+// rand (import slot 0x512292c): ucrtbase's LCG on the seed the translation uses too (tse::traffic::gRandSeed), set at
+// the start of every call to the game thread's seed (the crt dump: Wine's __thread_data, random_seed at +0x1c).
 constexpr uint64_t kRandSlot = 0x512292c;
 MSABI uint64_t exe_rand() {
   uint32_t& s = tse::traffic::gRandSeed;
@@ -412,6 +427,11 @@ int main(int argc, char** argv) {
   sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
   sigaction(SIGSEGV, &sa, nullptr);
   sigaction(SIGBUS, &sa, nullptr);
+  struct sigaction sf = {};
+  sf.sa_sigaction = on_insn_fault;
+  sf.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+  sigaction(SIGFPE, &sf, nullptr);
+  sigaction(SIGILL, &sf, nullptr);
   struct sigaction st = {};
   st.sa_sigaction = on_trap;
   st.sa_flags = SA_SIGINFO | SA_ONSTACK;
@@ -446,7 +466,7 @@ int main(int argc, char** argv) {
       thread_setup();
       std::memset((void*)g_arena, 0xcd, g_arena_top - g_arena);
       g_arena_top = g_arena;
-      tse::traffic::gRandSeed = 1;
+      std::memcpy(&tse::traffic::gRandSeed, c.pre_dump("crt").data() + 0x1c, 4);
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);
       std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
