@@ -2,8 +2,11 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
 #include <fstream>
-#include <iterator>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <xmmintrin.h>
 
 namespace ts {
@@ -39,6 +42,32 @@ struct Cursor {
     return v;
   }
 };
+
+// Read-only map of a file. The pages are page cache, not process memory, so a session of several GB costs only the
+// records copied out of it.
+struct Mapped {
+  const uint8_t* p = nullptr;
+  size_t n = 0;
+  explicit Mapped(const std::string& path) {
+    int fd = open(path.c_str(), O_RDONLY);
+    if (fd < 0) die("cannot open " + path);
+    struct stat st;
+    if (fstat(fd, &st) != 0) die("cannot stat " + path);
+    n = size_t(st.st_size);
+    if (n) {
+      void* m = mmap(nullptr, n, PROT_READ, MAP_PRIVATE, fd, 0);
+      if (m == MAP_FAILED) die("cannot map " + path);
+      madvise(m, n, MADV_SEQUENTIAL);
+      p = static_cast<const uint8_t*>(m);
+    }
+    close(fd);
+  }
+  ~Mapped() {
+    if (p) munmap(const_cast<uint8_t*>(p), n);
+  }
+  Mapped(const Mapped&) = delete;
+  Mapped& operator=(const Mapped&) = delete;
+};
 }  // namespace
 
 double Frame::dt_f64() const {
@@ -49,9 +78,8 @@ double Frame::dt_f64() const {
 }
 
 Recording Recording::load(const std::string& dir, const std::set<std::string>& keep) {
-  std::ifstream f(dir + "/rec.bin", std::ios::binary);
-  if (!f) die("cannot open " + dir + "/rec.bin");
-  std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  const Mapped m(dir + "/rec.bin");
+  const std::span<const uint8_t> b(m.p, m.n);
   if (b.size() < 32 || std::memcmp(b.data(), "TSREC001", 8) != 0) die("bad magic in " + dir);
   Recording r;
   r.path = dir;
