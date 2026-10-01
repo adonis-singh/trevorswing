@@ -183,8 +183,8 @@ add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURC
 target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
 target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
-# tse_ped_host_replay: the translations on an engine-built ped (mapGtaImage + tse::GtaPed capture), no dump.
-add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/ped/gta_ped.cpp
+# tse_ped_host_replay: the translations on an engine-built ped (mapGtaImage + tse::GtaCapture), no dump.
+add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/gta_capture.cpp
                                    src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
                                    src/physics/ped/teb.cpp src/core/lifted/crt.cpp src/core/gta_image.cpp
                                    src/core/cache.cpp)

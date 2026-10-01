@@ -1,12 +1,12 @@
 // Capture format (engine/tools/ped_image.py write_image), little-endian:
-//   "TSPED001", u64 live image base, u32 blocks, relocations, data words, roots
+//   "TSCAP001", u64 live image base, u32 blocks, relocations, data words, roots
 //   block:      u64 live address, u64 size, size bytes
 //   relocation: u32 block, u32 offset, u32 kind (0 into a block, 1 into the image), u32 target block,
 //               u64 target offset (kind 0) or image RVA (kind 1)
 //   data word:  u32 RVA, u32 kind (0 4-byte value, 1 pointer into a block, 2 pointer into the image),
 //               u32 target block, u32 0, u64 value / target offset / RVA
 //   root:       char name[16], u32 block, u32 0, u64 offset
-#include "tse/gta_ped.h"
+#include "tse/gta_capture.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -28,11 +28,11 @@ T rd(std::ifstream& in, const std::string& path) {
 
 }  // namespace
 
-GtaPed::GtaPed(const std::string& path) {
+GtaCapture::GtaCapture(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) fatal("cannot open " + path);
     char magic[8];
-    if (!in.read(magic, 8) || std::memcmp(magic, "TSPED001", 8) != 0) fatal(path + ": not a TSPED001 capture");
+    if (!in.read(magic, 8) || std::memcmp(magic, "TSCAP001", 8) != 0) fatal(path + ": not a TSCAP001 capture");
     liveImage_ = rd<uint64_t>(in, path);
     uint32_t nBlocks = rd<uint32_t>(in, path), nRelocs = rd<uint32_t>(in, path), nData = rd<uint32_t>(in, path),
              nRoots = rd<uint32_t>(in, path);
@@ -76,20 +76,20 @@ GtaPed::GtaPed(const std::string& path) {
     }
 }
 
-uint64_t GtaPed::root(const std::string& name) const {
+uint64_t GtaCapture::root(const std::string& name) const {
     auto it = roots_.find(name);
     if (it == roots_.end()) fatal("ped capture has no root " + name);
     return it->second;
 }
 
-uint64_t GtaPed::map(uint64_t live) const {
+uint64_t GtaCapture::map(uint64_t live) const {
     if (live >= liveImage_ && live < liveImage_ + 0x6000000) return gtaAddr(live - liveImage_);
     for (const Block& b : blocks_)
         if (live >= b.live && live < b.live + b.size) return reinterpret_cast<uint64_t>(b.mem.get()) + (live - b.live);
     return 0;
 }
 
-uint64_t GtaPed::live(uint64_t host) const {
+uint64_t GtaCapture::live(uint64_t host) const {
     if (host >= kGtaImageBase && host < kGtaImageBase + 0x6000000) return liveImage_ + (host - kGtaImageBase);
     for (const Block& b : blocks_) {
         uint64_t m = reinterpret_cast<uint64_t>(b.mem.get());
@@ -98,7 +98,7 @@ uint64_t GtaPed::live(uint64_t host) const {
     return 0;
 }
 
-std::vector<std::pair<uint64_t, uint64_t>> GtaPed::blockRanges() const {
+std::vector<std::pair<uint64_t, uint64_t>> GtaCapture::blockRanges() const {
     std::vector<std::pair<uint64_t, uint64_t>> v;
     for (const Block& b : blocks_) v.push_back({reinterpret_cast<uint64_t>(b.mem.get()), reinterpret_cast<uint64_t>(b.mem.get()) + b.size});
     return v;

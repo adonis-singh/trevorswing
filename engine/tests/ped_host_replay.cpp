@@ -1,5 +1,5 @@
 // The ped physics step on an engine-built ped: the player's GTA5_Enhanced.exe mapped by tse::mapGtaImage, the ped's
-// object graph loaded from a ped_image.py capture (tse::GtaPed), and the four translations (ProcessPhysics, the
+// object graph loaded from a ped_image.py capture (tse::GtaCapture), and the four translations (ProcessPhysics, the
 // collider job, the write-back, the ground update) run in recorded order on that memory, as tse_ped_dump_trace --loop
 // does on the dump, with its rules: bytes no dump covers go back to the capture before each call; the call's memory
 // is compared with its pre dumps (4-byte words at the mapped addresses), then the dumps --loop applies are applied
@@ -30,7 +30,7 @@
 #include "../src/core/lifted/runtime.h"
 #include "../src/physics/ped/pedphys.h"
 #include "tse/gta_image.h"
-#include "tse/gta_ped.h"
+#include "tse/gta_capture.h"
 
 namespace {
 
@@ -157,7 +157,7 @@ simd::f32x4 cameraPitch(uint64_t) { return take(g_pitch, g_pitchNext, "camera pi
 
 // "call <n> hook <name> frame <f>", then "R|W <game address> <value>" per first access, as tse_ped_dump_trace
 // --loop --access writes them (block pointers in the values mapped back to game addresses), for a per-call diff.
-void writeAccess(FILE* f, size_t n, const ts::Call& c, const tse::GtaPed& ped) {
+void writeAccess(FILE* f, size_t n, const ts::Call& c, const tse::GtaCapture& ped) {
     std::fprintf(f, "call %zu hook %s frame %llu\n", n, c.hook->name.c_str(), (unsigned long long)c.frame);
     auto blockLive = [&](uint64_t v) { return v >= g_image.lo && v < g_image.hi ? 0 : ped.live(v); };
     for (auto& [addr, acc] : g_firstAccess) {
@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
         }
         g_dirty.clear();
         g_imageBase.clear();
-        auto pedp = std::make_unique<tse::GtaPed>(capture);
+        auto pedp = std::make_unique<tse::GtaCapture>(capture);
         tse::pedphys::useTls(pedp->root("tls"));
         for (uint64_t page : g_dirty) mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ);
         g_dirty.clear();

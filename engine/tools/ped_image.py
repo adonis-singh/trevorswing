@@ -166,7 +166,7 @@ def main():
 
 
 def write_image(path, pages, base, in_image, data_words, q, starts):
-    """The capture engine/src/physics/ped/gta_ped.cpp loads (format there): every run of contiguous recorded heap pages as
+    """The capture engine/src/physics/gta_capture.cpp loads (format there): every run of contiguous recorded heap pages as
     one block (layout inside a block is kept), qwords that point into a block or into the image as relocations, the
     roots' block offsets, and the .data words whose runtime value is not the exe file's (most common value; heap and
     image pointers relocated)."""
@@ -220,7 +220,7 @@ def write_image(path, pages, base, in_image, data_words, q, starts):
             data.append((rva, 0, 0, c.most_common(1)[0][0]))
     roots = [(k, target(a)) for a, k in sorted(starts.items(), key=lambda x: str(x[1])) if k]
     with open(path, "wb") as f:
-        f.write(b"TSPED001" + struct.pack("<QIIII", base, len(runs), len(relocs), len(data), len(roots)))
+        f.write(b"TSCAP001" + struct.pack("<QIIII", base, len(runs), len(relocs), len(data), len(roots)))
         for lo, hi in runs:
             f.write(struct.pack("<QQ", lo, hi - lo) + b"".join(pages[p] for p in range(lo, hi, 0x1000)))
         for r in relocs:

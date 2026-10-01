@@ -171,10 +171,10 @@ and a write to ped +0x15a8. So a velocity reaches the collider elsewhere, either
   engine-built ped (below, "Engine-built ped"); `engine/tools/ped_access_diff.py <loop log> <host log>` compares
   its first reads with the `--loop` run's, call by call.
 
-## Engine-built ped: the capture (tse::GtaPed)
+## Engine-built ped: the capture (tse::GtaCapture)
 
 `engine/tools/ped_image.py <GTA5_Enhanced.exe> --emit <capture> <loop access logs>` writes the memory the step
-reads as a capture (format in `engine/src/physics/ped/gta_ped.cpp`): runs of recorded heap pages as blocks, the
+reads as a capture (format in `engine/src/physics/gta_capture.cpp`): runs of recorded heap pages as blocks, the
 pointers between them and into the image as relocations (tag bits kept: level entry +0x20 is `instance | state`),
 the .data words whose runtime value is not the exe file's (a logged read is the first 4 bytes of an access, so
 the next 12 bytes come from the page bytes too: ProcessPhysics's yaw-only mask is word +8 of .data 0x481dfd0,
@@ -182,7 +182,7 @@ read with an 8-byte load at +4, and zero in the file), and the roots (ped, p50, 
 bound, motion task, the thread's TLS block). Page bytes are as the first call that touches the page found them. A
 pointer with recorded pages up to 256 KB above it (an array base, such as the level entries `[level+0x50]` +
 index * 0x30) gets every page from its base up to the highest of them in one block, so base + index stays inside
-it. `tse::GtaPed` loads it after `tse::mapGtaImage`, so the translations run on GTA-layout memory with the player's
+it. `tse::GtaCapture` loads it after `tse::mapGtaImage`, so the translations run on GTA-layout memory with the player's
 own exe providing .rdata through .idata (translated code reads import slots). From the 15:32 logs: 41 blocks
 (1,437 pages), 2,267 relocations, 98 .data words. The capture is data from the player's game (data/engine/ped,
 gitignored); deriving it from game files is open.
