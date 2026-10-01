@@ -10,7 +10,7 @@
 // all other queries on layers with a seen request are reported as "other".
 // Queries on an instance whose duration depends on something not ported (phase sync to the previous animation,
 // a random choice, a nested class) are counted apart ("approx").
-// Root deltas (RootDelta 0x28cbdd0, wp_root in launch.spec) of hero classes are compared with Graph::RootMotion on a
+// Root deltas (RootDelta 0x28cbdd0, anim_root) of hero classes are compared with Graph::RootMotion on a
 // probe of the dumped instance's class and tags, within tolerances.
 // Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, hero from the session's session.json.
 #include <algorithm>
@@ -196,7 +196,7 @@ int main(int, char** argv) {
   const std::set<std::string> kUsed = {"anim_request", "anim_setvar",  "anim_setvari", "anim_varwrite",
                                        "anim_setrate", "anim_restart", "anim_iflag",   "anim_ltime",
                                        "anim_ldur",    "anim_lphase",  "anim_nearend", "fn_28f3b50",
-                                       "fn_3257000",   "wp_root"};
+                                       "fn_3257000",   "anim_root"};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -248,7 +248,7 @@ int main(int, char** argv) {
         frame = r.frame;
         newHandle = 0;
       }
-      if (name == "wp_root") {
+      if (name == "anim_root") {
         // The instance is probed from its dump (class +0, tag set +0x58), like the first-event check: warps of
         // pedestrians use classes outside the hero's data, and probes with another duration are not compared.
         if (r.phase == 0) {

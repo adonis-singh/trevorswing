@@ -170,6 +170,14 @@ hook anim_request 28c7080
   pre  regs
   pre  stk    rsp+0x28 16
   post out    @rdx 4
+# RootDelta 0x28cbdd0(comp, instance rdx, &out r8, t0 xmm3, t1 [rsp+0x28]) from the motion warp (point launch,
+# pedestrians) and the wall crawl; the instance dump gives its class (+0), tag set (+0x58) and duration (+0x400).
+hook anim_root 28cbdd0
+  callers 32d1bd0-32d1bd1 32d0fbe-32d0fbf 32d1619-32d161a 13da000-13f4000
+  pre  regs
+  pre  stk    rsp 0x30
+  pre  ent    rdx 0x470
+  post d      @r8 0x20
 # instance bool parameters (instance, hash edx, bool r8b)
 hook anim_iflag 28db0d0
   callers 1328000-1330000
