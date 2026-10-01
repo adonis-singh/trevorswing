@@ -131,7 +131,10 @@ struct Replay final : WallRunToLedgeLocalCalls, WallRunToLedgeRemoteCalls, WallR
     if (opt_dump(*ent, 1, "R").empty()) return nullptr;
     ledgetest::OwnedCurve& o = curves.emplace_back();
     ledgetest::curve_from(o, *ent, 1);
-    if ((o.x.f5c >> 24) == 4 && !o.fits()) no("ledge curve longer than its dumps");
+    if ((o.x.f5c >> 24) == 4 && !o.fits()) {
+      std::fprintf(stderr, "curve: %u points, %u spline segments\n", o.x.curve.npts, o.x.curve.spline ? o.s.n : 0u);
+      no("ledge curve longer than its dumps");
+    }
     return &o.x;
   }
   // The actor does not move inside these calls: the outer call's transform, else the next ledge frame's.
