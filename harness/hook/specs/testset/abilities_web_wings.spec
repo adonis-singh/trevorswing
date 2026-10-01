@@ -1,0 +1,308 @@
+# Web wings (HeroStateWingsuitGlide): port/abilities/web_wings.cpp, docs/re/abilities/web-wings.md.
+# Test: tests/abilities/web_wings_test.cpp (abilities_web_wings). Same hooks as re/specs/abilities/web_wings.spec.
+
+# Web wings (docs/re/abilities/web-wings.md, port/abilities/web_wings.cpp, tests/abilities/web_wings_test.cpp).
+# Glide driver HeroStateWingsuitGlideLocal (rcx, 0x838): H = HeroWingsuitConfig [rcx+0x508] (0x160),
+# S = WingsuitSetupConfig [rcx+0x510] (0x2a0), both reloaded by 0x143f7d0 at the start of the update.
+# Perk component windows: 16 slots of the actor's table [actor+0x80] from the ClassInfo's home slot
+# (DiveBoost 0xb6b9ef0, Drag 0xb6b9ff0, Lift 0xb6ba1f0, Steer 0xb6ba2f0).
+# Drive: pad harness/pads/testset/peter_zip_wings.pad, save peter_tower, hero peter.
+
+# Per-frame update (dt in xmm1).
+hook ww_update 143fbe0
+  pre  regs
+  pre  this   rcx 0x838
+  pre  actor  [rcx+0x10] 0xb0
+  pre  clock  img+0xc10e6e0 0x30
+  pre  ncomp  [rcx+0x10]+0x88 2
+  pre  pdive  [[rcx+0x10]+0x80]+0x1ef0 0x100
+  pre  pdrag  [[rcx+0x10]+0x80]+0x1ff0 0x100
+  pre  plift  [[rcx+0x10]+0x80]+0x21f0 0x100
+  pre  psteer [[rcx+0x10]+0x80]+0x22f0 0x100
+  pre  mover  [[rcx+0x128]+0xf8] 0x720
+  pre  g50cf8 img+0xbb50cf8 4
+  pre  aero   [[rcx+0x128]+0x250]+0x398 4
+  post this   @rcx 0x838
+  post H      [@rcx+0x508] 0x160
+  post S      [@rcx+0x510] 0x2a0
+
+# Config reload and aero drag scale (aero value [[[this+0x128]+0x250]+0x398], dumped as ww_update aero).
+hook ww_cfg 143f7d0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Pre-steps.
+hook ww_coll 146d3b0
+  pre  regs
+  pre  coll   rcx 0x400
+  post coll   @rcx 0x400
+hook ww_input 1440cd0
+  pre  regs
+  pre  this   rcx 0x838
+  pre  tm     [rcx+0x110]+0x760 0xa4
+  pre  xform  [[rcx+0x10]] 0x40
+  post this   @rcx 0x838
+hook ww_updpush 1442b80
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_impact 143a340
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_view 1442590
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Sub-steps (4 per frame, h = dt/4 in xmm1).
+hook ww_boost 143a690
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_ddrag 1439110
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_aero 14395e0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_updraft 143b1f0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_steer 1441c70
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_pitch 143a9e0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Post-steps.
+hook ww_look 14387d0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_pose 143ed00
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_strafe 1442920
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_anim 143e620
+  pre  regs
+  pre  this   rcx 0x838
+  pre  graph  [[rcx+0x128]+0x50]+0xa0 0x10
+  pre  g2600c4 img+0xb2600c4 1
+  post this   @rcx 0x838
+hook ww_wind 143c3a0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_slip 14414f0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_swexit 1441160
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_1440a10 1440a10
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_intens 1440430
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_divemom 143f9c0
+  pre  regs
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Perk data getters (component -> data) called from the wingsuit code.
+hook ww_perkdata 15a13e0
+  callers 1436000-1447000
+  post regs
+  post pd     rax 0x40
+hook ww_perkdata2 15a23e0
+  callers 1436000-1447000
+  post regs
+  post pd     rax 0x40
+
+# Updraft volume lookup (0 without a volume nearby).
+# High-altitude flag read by the update (gravity -= 20*Sat((y-400)*0.01) when set).
+hook ww_highalt 34c9f50
+  callers 143fbe0-1440430
+  post regs
+# Camera forward read by steering 0x1441c70 after 0.33 s without stick.
+hook cam_matrix 1059030
+  callers 1441c70-1442589
+  post m      @rdx 64
+hook ww_updvol 1024da0
+  pre  regs
+  post regs
+
+# Entry: input test 0x1138ee0 (TM in rcx), TransitionWingsuitGlide 0x1120960 (TM in rcx), OnEnter, exits.
+hook ww_intest 1138ee0
+  pre  regs
+  pre  tm     rcx 0xc00
+  post regs
+  max_calls_per_frame 4
+hook ww_transition 1120960
+  pre  regs
+  pre  tm     rcx 0xc00
+  post regs
+  post tm     @rcx 0xc00
+  max_calls_per_frame 4
+hook ww_enter 14370c0
+  pre  regs
+  pre  td     rdx 0x100
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+hook ww_check 14378d0
+  pre  this   rcx 0x838
+  post regs
+hook ww_exit 1437f10
+  pre  this   rcx 0x838
+  post this   @rcx 0x838
+
+# Input step 0x1440cd0 callees.
+hook ww_axis 348aad0
+  callers 1440cd0-1441148
+  pre  regs
+  post regs
+hook ww_floor f0baa0
+  callers 1440cd0-1441148
+  pre  regs
+  post regs
+  post hit    @rdx 12
+hook ww_rolllock 33cf2b0
+  callers 1440cd0-1441148
+  post regs
+hook ww_rollin 12d4a10
+  callers 1440cd0-1441148
+  post regs
+hook ww_invy 162d580
+  callers 1440cd0-1441148
+  post regs
+hook ww_invx 162d5c0
+  callers 1440cd0-1441148
+  post regs
+hook ww_phase 3673d20
+  callers 1440cd0-1441148 143e620-143ecf8
+  post regs
+
+# Placed volumes looked up by view basis (0x102a250), updraft push (0x102c150); slipstream sampling 0x102c870.
+hook ww_viewvol 102a250
+  callers 1442590-1442920
+  post regs
+hook ww_pushvol 102c150
+  callers 1442b80-1442da6
+  post regs
+hook ww_slipsample 102c870
+  callers 14414f0-1441a2d
+  pre  regs
+  pre  pos    rdx 12
+  pre  v      r8 12
+  post out    @rcx 12
+# Move message 0x119f930(driver, &displacement, &facing).
+hook ww_move 119f930
+  callers 14414f0-1441a2d
+  pre  disp   rdx 12
+  pre  facing r8 12
+# Events (0x2a3eea0) posted by the wings steps.
+hook ww_event 2a3eea0
+  callers 1442b80-1442da6 143d240-143d29f 1440430-1440a03 1438320-14383a1 14383b0-1438431 143e020-143e36d
+  pre  regs
+
+# Animation step 0x143e620: anim request helper 0x143d2a0 and engine callees.
+hook ww_animreq 143d2a0
+  pre  regs
+  pre  this   rcx 0x838
+  post regs
+  post this   @rcx 0x838
+  post res    rax+0x3f4 0x10
+hook ww_dodge 1089220
+  callers 143e620-143ecf8
+  pre  regs
+  post regs
+hook ww_dodgestart 1088d40
+  callers 143e020-143e36d
+  pre  regs
+  pre  dir    r9 12
+  post regs
+hook ww_button 1056720
+  callers 143e020-143e36d
+  pre  regs
+  post regs
+hook ww_range 3257000
+  callers 143e620-143ecf8 143e550-143e619
+  pre  regs
+  post regs
+hook ww_stclock 3676910
+  callers 143e620-143ecf8 143e500-143e54b
+  pre  regs
+  post regs
+  post clk    @rcx 8
+hook ww_1438780 1438780
+  callers 143e020-143e36d
+  pre  regs
+  post regs
+hook ww_graphq 28cc750
+  callers 143e620-143ecf8 143ed00-143f275
+  pre  regs
+  post regs
+hook ww_graph2 28cb900
+  callers 143e620-143ecf8
+  pre  regs
+  post regs
+hook ww_graph3 28ce590
+  callers 143e620-143ecf8 143e020-143e36d
+  pre  regs
+  post regs
+hook ww_tm1139290 1139290
+  callers 143e020-143e36d
+  pre  regs
+  post regs
+
+# 0x1440a10 rewards: HeroTraversalConfig ActionRewardData.WingsuitData (+0x1fc0..+0x1fdc) and the two calls.
+hook ww_travcfg 107e070
+  callers 1440a10-1440c02
+  post regs
+  post wr     rax+0x1fc0 0x20
+hook ww_reward1 10f1ed0
+  callers 1440a10-1440c02
+  pre  regs
+hook ww_reward2 10ece70
+  callers 1440a10-1440c02
+  pre  regs
+
+# Swing exit 0x1441160: HeroSwingConfig +0xed8..+0xf2c and the tracker momentum calls.
+hook ww_swingcfg 107dd00
+  callers 1441160-14414ef
+  post regs
+  post sc     rax+0xed8 0x54
+hook ww_fallmom f2d8d0
+  callers 1441160-14414ef
+  pre  regs
+hook ww_mom2 f2d830
+  callers 1441160-14414ef
+  pre  regs
+
+# Wind 0x143c3a0: wind source from the environment manager (0x1148a40); active when non-null with +0x5d set.
+hook ww_windsrc 1148a40
+  callers 143c3a0-143c957
+  post regs
+  post w      rax+0x5c 4
+
+# Pose 0x143ed00: anim graph float params (0x28cebc0(graph, hash, value)).
+hook ww_graphset 28cebc0
+  callers 143ed00-143f275
+  pre  regs

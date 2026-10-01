@@ -1,0 +1,9 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/web_wings.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateWingsuitGlide": 4
+  },
+  "covers": "Peter: web wings glides with the stick released (camera alignment), full reversals, stall, a long low glide (ground lift, impacts), Y again in the glide, LS dives out of it, and barrel rolls (B) neutral, right and left."
+}
