@@ -399,6 +399,22 @@ checks against GTA's outputs:
   first start to the end, where the other sessions play move_p_m_two/move_m@generic. The setter is
   0x15d7850(network player = helper+0x10, &clip set, &variable), obfuscated entry; the default variable id lives
   at .data 0x47a06a0.
+- The bindings live in a hash map on the network player np = [helper+0x10]: bucket array at np+0x1e0, u16 bucket
+  count at np+0x1e8 (11), node {u32 variable, u32 clip set, next at +8}; getter 0x15c95c0 (obfuscated), an
+  unbound variable gives the invalid id at .data 0x47a0698. `mvparams.spec` dumps the first two nodes of every
+  bucket in `mv_float`. A just-created network player has an empty map for one frame (jump landings,
+  action-mode toggles, strafe entry).
+- Clip sets resolve through the clip set manager (sorted {u32 id, ..., fwClipSet* at +8} array at .data
+  0x47a24d0, u16 count at 0x47a24d8); fwClipSet +0x14 is the dictionary, +0x10 the fallback set. Seen live:
+  caa4074f (move_p_m_two) -> 070afdba (move_m@generic, no fallback); 2a8972ae -> d4b513fe
+  (move_action@generic@core) -> 070afdba. Action mode binds Default to 134e66b7
+  (move_action@p_m_two@unarmed@core) and GenericMovement to d4b513fe. A wanted level binds both to 8d428ca5
+  (not looked up yet).
+- Network flags and parameters are messages: SetFlag 0x162d430 and SetBool 0x1630be0 append {index or id, value,
+  type 0x14 / 7} to the network player's per-frame buffer (np + [np+8]*0x80 + 0x10), and the network keeps the
+  flag values. The motion task sends a flag only when it changes, so a recording cannot show flags set before it
+  starts (an equipped weapon sets flag 7 a4c5bc51, which selects the armed walk states c1919d00/e78f8dce of
+  state machine 98719edf).
 - A state being left reports its heel tags but not its MoveEvent tags.
 - **Tag synchronisation** (ported; 23 Merge, 40 BlendN and 82 transitions use Tag sync, all with
   LeftFootHeel|RightFootHeel). The keys are `Foot` tags with `Heel`, told apart by `Right`. A synchronizer runs

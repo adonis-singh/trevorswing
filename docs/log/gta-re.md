@@ -53,9 +53,13 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `data/gta-re/mrf/onfoothuman.mvn` from `gta-re/mrf_export.py` and `clipinfo_trevor.txt` from
   `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
   the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) and ForceStateChange are
-  ported. 8a45484: 683/76557 mismatching outputs on the ts_* set, 1186/67161 on the sync_* set
-  (`data/gta-re/testset_sync.txt`); terrain (ts 282, sync 827) and jump (130/111) are the largest. Terrain is
-  the action-mode clip set (locomotion.md, clip set variables), which the recordings do not carry yet. `MV_DEBUG=1` prints every
+  ported. The test feeds the network player's clip set variable bindings per frame (mvparams.spec mv_float dumps,
+  3730531). On the 07:26 recordings: ts 1081/72527, sync without run_stop/jump 854/61559. Terrain (621/625),
+  turns and walk_stop ran after strafe_armed with the pistol still out: network flag 7 (a4c5bc51, armed walk SM
+  98719edf) was set before the recording, and flags are only sent on change. sync_run_stop/sync_jump carry the
+  fresh boot's wanted level (bindings 8d428ca5, outside the loaded dictionaries; the test aborts on them).
+  5cf243c makes `session.py reset` remove weapons and the wanted level; `data/scratch/gta-re/rerecord.sh` (waiter,
+  log next to it) re-records both sets with it. `MV_DEBUG=1` prints every
   synchronizer's targets and every transition entered per update (`gta-re/mvsync_cmp.py` parses it).
   - Per-clip ground truth: `gta-re/hook/specs/mvsync.spec` hooks 0x22d1e10 for every ped and dumps up to 10
     targets (weight, flags, map, clip time/delta) before and after the move. `record_testset.py --sync` records
@@ -87,9 +91,11 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - gta_mv_network terrain: find the network player's variable -> clip set table live, dump it per frame in
-    mvparams.spec, re-record the test set and feed it to the evaluator. Then jump (130/111) and the transition
-    synchronizer drift (dump more than 10 targets in mvsync.spec to see the full weight list).
+  - gta_mv_network: after the re-record (waiter above), rerun both sets. Jump: after the second landing (ts_jump
+    626, ForceStateChange to df719c6c with phase input 2350eda7=0.1307) GTA fires a right heel at 627, ours
+    fires a footstep at 629 and the heel at 634; read the clean sync_jump to see which clip GTA plays. Armed drift (with flag 7 set from the
+    start, sync_terrain matches to 5748, then a walk->run set-start sync differs) only matters in strafe_armed
+    now. mvsync_rec's player filter also keeps other peds' move_m@generic syncs (sync_sprint_stop 1895-1984).
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
     (add a dump of the two DOF values at buffer+offset).
   - `record_testset.py` sends `<pad>.gtactl` lines to the gta plugin after the reset (used for the pistol in
