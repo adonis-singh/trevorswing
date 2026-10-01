@@ -1,16 +1,16 @@
+#include "tse/simd.h"
 #include "tse/route_search.h"
 
-#include <immintrin.h>
 
 namespace tse::paths {
 namespace {
 
 constexpr float kQuarter = 0.25f, kZScale = 0.03125f;
 
-float sqrtss(float v) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(v))); }
+float sqrtss(float v) { return simd::cvtss_f32(simd::sqrt_ss(simd::set_ss(v))); }
 float absMax(float v) { return -v > v ? -v : v; }  // xorps -0.0 then maxss
 float minss(float a, float b) { return a < b ? a : b; }
-int32_t cvtt(float v) { return _mm_cvttss_si32(_mm_set_ss(v)); }
+int32_t cvtt(float v) { return simd::cvttss_si32(simd::set_ss(v)); }
 
 const Region* loadedRegion(const PathFind& pf, uint32_t addr) {
     uint32_t a = addr & 0xffff;
@@ -381,38 +381,38 @@ bool StoppedVehicleOnLink(const PathFind& pf, const uint8_t* n, uint32_t from, s
     }
     const uint8_t* o = nodeOf(pf, other);
     if (!o || vehicles.empty()) return false;
-    __m128 s = _mm_set_ps(0.0f, pz(n), py(n), px(n));
+    simd::f32x4 s = simd::set_ps(0.0f, pz(n), py(n), px(n));
     float dx = px(o) - px(n), dy = py(o) - py(n), dz = pz(o) - pz(n);
-    __m128 vdx = _mm_set1_ps(dx), vdy = _mm_set1_ps(dy), vdz = _mm_set1_ps(dz);
-    const __m128 half = _mm_set1_ps(0.5f), absMask = _mm_castsi128_ps(_mm_set1_epi32(0x7fffffff));
+    simd::f32x4 vdx = simd::set1_ps(dx), vdy = simd::set1_ps(dy), vdz = simd::set1_ps(dz);
+    const simd::f32x4 half = simd::set1_ps(0.5f), absMask = simd::castsi128_ps(simd::set1_epi32(0x7fffffff));
     for (const PoolVehicle& v : vehicles) {
         if (!(0.25f > v.speedB6c)) continue;
-        __m128 mn = _mm_set_ps(v.bbMin[3], v.bbMin[2] + -0.5f, v.bbMin[1] + -0.5f, v.bbMin[0] + -0.5f);
-        __m128 mx = _mm_set_ps(v.bbMax[3], v.bbMax[2] + 0.5f, v.bbMax[1] + 0.5f, v.bbMax[0] + 0.5f);
-        __m128 a = _mm_loadu_ps(v.matrix), b = _mm_loadu_ps(v.matrix + 4), c = _mm_loadu_ps(v.matrix + 8);
-        __m128 rel = _mm_sub_ps(s, _mm_loadu_ps(v.matrix + 12));
-        __m128 zero = _mm_setzero_ps();
-        __m128 ac0 = _mm_unpacklo_ps(a, c), b0 = _mm_unpacklo_ps(b, zero);
-        __m128 col2 = _mm_unpacklo_ps(_mm_unpackhi_ps(a, c), _mm_unpackhi_ps(b, zero));
-        __m128 col0 = _mm_unpacklo_ps(ac0, b0), col1 = _mm_unpackhi_ps(ac0, b0);
-        __m128 rx = _mm_shuffle_ps(rel, rel, 0x00), ry = _mm_shuffle_ps(rel, rel, 0x55), rz = _mm_shuffle_ps(rel, rel, 0xaa);
-        __m128 ls = _mm_add_ps(_mm_mul_ps(rz, col2), _mm_add_ps(_mm_mul_ps(ry, col1), _mm_mul_ps(rx, col0)));
-        __m128 ld = _mm_add_ps(_mm_mul_ps(col2, vdz), _mm_add_ps(_mm_mul_ps(col1, vdy), _mm_mul_ps(col0, vdx)));
-        __m128 e = _mm_add_ps(ld, ls);
-        __m128 mxh = _mm_mul_ps(mx, half), mnh = _mm_mul_ps(mn, half);
-        __m128 ctr = _mm_add_ps(mnh, mxh), ext = _mm_sub_ps(mxh, mnh);
-        __m128 eh = _mm_mul_ps(e, half), sh = _mm_mul_ps(ls, half);
-        __m128 m = _mm_sub_ps(_mm_add_ps(sh, eh), ctr), d = _mm_sub_ps(eh, sh);
-        __m128 am = _mm_and_ps(m, absMask), ad = _mm_and_ps(d, absMask);
-        __m128 sep = _mm_cmplt_ps(_mm_add_ps(ext, ad), am);
-        __m128 ra = _mm_mul_ps(_mm_shuffle_ps(ad, ad, 0xc9), _mm_shuffle_ps(ext, ext, 0xd2));
-        __m128 rb = _mm_mul_ps(_mm_shuffle_ps(ad, ad, 0xd2), _mm_shuffle_ps(ext, ext, 0xc9));
-        __m128 r = _mm_add_ps(rb, ra);
-        __m128 p1 = _mm_mul_ps(_mm_shuffle_ps(d, d, 0xd2), _mm_shuffle_ps(m, m, 0xc9));
-        __m128 p2 = _mm_mul_ps(_mm_shuffle_ps(d, d, 0xc9), _mm_shuffle_ps(m, m, 0xd2));
-        __m128 q = _mm_and_ps(_mm_sub_ps(p1, p2), absMask);
-        __m128 any = _mm_or_ps(_mm_cmplt_ps(r, q), sep);
-        if ((_mm_movemask_ps(any) & 7) == 0) return true;
+        simd::f32x4 mn = simd::set_ps(v.bbMin[3], v.bbMin[2] + -0.5f, v.bbMin[1] + -0.5f, v.bbMin[0] + -0.5f);
+        simd::f32x4 mx = simd::set_ps(v.bbMax[3], v.bbMax[2] + 0.5f, v.bbMax[1] + 0.5f, v.bbMax[0] + 0.5f);
+        simd::f32x4 a = simd::loadu_ps(v.matrix), b = simd::loadu_ps(v.matrix + 4), c = simd::loadu_ps(v.matrix + 8);
+        simd::f32x4 rel = simd::sub_ps(s, simd::loadu_ps(v.matrix + 12));
+        simd::f32x4 zero = simd::setzero_ps();
+        simd::f32x4 ac0 = simd::unpacklo_ps(a, c), b0 = simd::unpacklo_ps(b, zero);
+        simd::f32x4 col2 = simd::unpacklo_ps(simd::unpackhi_ps(a, c), simd::unpackhi_ps(b, zero));
+        simd::f32x4 col0 = simd::unpacklo_ps(ac0, b0), col1 = simd::unpackhi_ps(ac0, b0);
+        simd::f32x4 rx = simd::shuffle_ps<0x00>(rel, rel), ry = simd::shuffle_ps<0x55>(rel, rel), rz = simd::shuffle_ps<0xaa>(rel, rel);
+        simd::f32x4 ls = simd::add_ps(simd::mul_ps(rz, col2), simd::add_ps(simd::mul_ps(ry, col1), simd::mul_ps(rx, col0)));
+        simd::f32x4 ld = simd::add_ps(simd::mul_ps(col2, vdz), simd::add_ps(simd::mul_ps(col1, vdy), simd::mul_ps(col0, vdx)));
+        simd::f32x4 e = simd::add_ps(ld, ls);
+        simd::f32x4 mxh = simd::mul_ps(mx, half), mnh = simd::mul_ps(mn, half);
+        simd::f32x4 ctr = simd::add_ps(mnh, mxh), ext = simd::sub_ps(mxh, mnh);
+        simd::f32x4 eh = simd::mul_ps(e, half), sh = simd::mul_ps(ls, half);
+        simd::f32x4 m = simd::sub_ps(simd::add_ps(sh, eh), ctr), d = simd::sub_ps(eh, sh);
+        simd::f32x4 am = simd::and_ps(m, absMask), ad = simd::and_ps(d, absMask);
+        simd::f32x4 sep = simd::cmplt_ps(simd::add_ps(ext, ad), am);
+        simd::f32x4 ra = simd::mul_ps(simd::shuffle_ps<0xc9>(ad, ad), simd::shuffle_ps<0xd2>(ext, ext));
+        simd::f32x4 rb = simd::mul_ps(simd::shuffle_ps<0xd2>(ad, ad), simd::shuffle_ps<0xc9>(ext, ext));
+        simd::f32x4 r = simd::add_ps(rb, ra);
+        simd::f32x4 p1 = simd::mul_ps(simd::shuffle_ps<0xd2>(d, d), simd::shuffle_ps<0xc9>(m, m));
+        simd::f32x4 p2 = simd::mul_ps(simd::shuffle_ps<0xc9>(d, d), simd::shuffle_ps<0xd2>(m, m));
+        simd::f32x4 q = simd::and_ps(simd::sub_ps(p1, p2), absMask);
+        simd::f32x4 any = simd::or_ps(simd::cmplt_ps(r, q), sep);
+        if ((simd::movemask_ps(any) & 7) == 0) return true;
     }
     return false;
 }

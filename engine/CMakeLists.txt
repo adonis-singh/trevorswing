@@ -71,10 +71,9 @@ target_link_libraries(tse_vehphys_replay tsrec tse_vehicle)
 
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
 add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/goto_point.cpp src/traffic/route_search.cpp
-            src/traffic/lifted.cpp src/traffic/wine_atan2f.c)
+            src/traffic/lifted.cpp)
 target_link_libraries(tse_traffic PUBLIC tse_core msm2port)
 target_compile_options(tse_traffic PRIVATE -msse4.1)
-set_source_files_properties(src/traffic/wine_atan2f.c PROPERTIES COMPILE_OPTIONS "-fno-builtin;-w")
 # Driving controls vs GTA5_Enhanced's code (mapped dump, CRT bound to the gta5 prefix's ucrtbase.dll).
 add_executable(tse_drive_oracle tests/drive_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_drive_oracle tse_traffic)

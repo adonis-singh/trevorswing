@@ -1,6 +1,6 @@
+#include "tse/simd.h"
 #include "tse/paths.h"
 
-#include <immintrin.h>
 
 #include <cmath>
 #include <span>
@@ -12,8 +12,8 @@ namespace {
 float maxss(float a, float b) { return a > b ? a : b; }
 float minss(float a, float b) { return a < b ? a : b; }
 float absMax(float v) { return maxss(-v, v); }  // xorps -0.0 then maxss, as the exe does
-int32_t cvtt(float v) { return _mm_cvttss_si32(_mm_set_ss(v)); }
-float sqrtss(float v) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(v))); }
+int32_t cvtt(float v) { return simd::cvttss_si32(simd::set_ss(v)); }
+float sqrtss(float v) { return simd::cvtss_f32(simd::sqrt_ss(simd::set_ss(v))); }
 int16_t clampY(float v) { return static_cast<int16_t>(cvtt(minss(32767.0f, maxss(-32768.0f, v)))); }
 
 const uint8_t* regionNodes(const PathFind& pf, uint32_t area) {
@@ -267,10 +267,10 @@ void FindNodeClosestInRegion(const PathFind& pf, uint32_t* out, uint32_t region,
 
 uint32_t FindNodeClosestToCoors(const PathFind& pf, const float pos[3], float maxDist, const ClosestNodeQuery& q) {
     uint32_t out = kNoNode;
-    __m128 c = _mm_mul_ps(_mm_add_ps(_mm_set_ps(0, 0, 8192.0f, 8192.0f), _mm_set_ps(0, 0, pos[1], pos[0])),
-                          _mm_set_ps(0, 0, 0.001953125f, 0.001953125f));
-    __m128i ci = _mm_min_epi32(_mm_max_epi32(_mm_setzero_si128(), _mm_cvttps_epi32(c)), _mm_set_epi32(0, 0, 31, 31));
-    int32_t cx = _mm_cvtsi128_si32(ci), cy = _mm_extract_epi32(ci, 1);
+    simd::f32x4 c = simd::mul_ps(simd::add_ps(simd::set_ps(0, 0, 8192.0f, 8192.0f), simd::set_ps(0, 0, pos[1], pos[0])),
+                          simd::set_ps(0, 0, 0.001953125f, 0.001953125f));
+    simd::i32x4 ci = simd::min_epi32(simd::max_epi32(simd::setzero_si128(), simd::cvttps_epi32(c)), simd::set_epi32(0, 0, 31, 31));
+    int32_t cx = simd::cvtsi128_si32(ci), cy = simd::extract_epi32<1>(ci);
     float edge = pos[0] - (static_cast<float>(cx) * 512.0f + -8192.0f);
     edge = minss(edge, (static_cast<float>(cx + 1) * 512.0f + -8192.0f) - pos[0]);
     float y0 = static_cast<float>(cy) * 512.0f + -8192.0f;
@@ -306,7 +306,7 @@ namespace tse::paths {
 namespace {
 
 float rcpNewton(float v) {
-    float r = _mm_cvtss_f32(_mm_rcp_ps(_mm_set1_ps(v)));
+    float r = simd::cvtss_f32(simd::rcp_ps(simd::set1_ps(v)));
     return (1.0f - v * r) * r + r;
 }
 float laneWidth(const PathFind& pf, uint32_t linkFlags) {

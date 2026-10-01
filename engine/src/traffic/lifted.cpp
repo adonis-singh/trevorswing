@@ -2,7 +2,6 @@
 // engine/tools/traffic/lift.sh). They run on GTA-layout objects (CVehicle images, the task tree, CPathFind) and
 // dispatch virtual calls on the GTA function in the slot (liftCode); the statements in the translations call the
 // functions below for allocation, the host functions (navmesh, camera, viewport) and CRT imports.
-#include <immintrin.h>
 
 #include <cmath>
 #include <cstddef>
@@ -11,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "tse/simd.h"
 #include "msm2/math.h"
 #include "tse/route_search.h"
 #include "tse/traffic.h"

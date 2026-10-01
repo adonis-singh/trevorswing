@@ -2,9 +2,8 @@
 // (legacy SSE; minss/maxss operand order kept). Oracle: engine/tests/drive_oracle.cpp.
 #include <cmath>
 
+#include "msm2/math.h"
 #include "tse/traffic.h"
-
-extern "C" float tse_wine_atan2f(float y, float x);
 
 namespace tse::traffic {
 namespace {
@@ -179,9 +178,9 @@ void HumaniseControls(Vehicle& v, Controls& c, bool humanise, bool slow, float d
 void GoToPointStep(GoToPoint& task, Vehicle& v, const Frame& f) {
     float fx = v.aiForward.x, fy = v.aiForward.y;
     if (task.flags & 0x400) fx = -fx, fy = -fy;
-    const float h = tse_wine_atan2f(fy, fx);
+    const float h = msm2::crt_atan2f(fy, fx);
     const float dx = task.targetX - v.aiPosition.x, dy = task.targetY - v.aiPosition.y;
-    const float t = tse_wine_atan2f(dy, dx);
+    const float t = msm2::crt_atan2f(dy, dx);
     const float t2 = t + (!(0.0f <= dy) ? kTwoPi : 0.0f);
     const float h2 = h + (!(0.0f <= fy) ? kTwoPi : 0.0f);
     float d = t2 - h2;
