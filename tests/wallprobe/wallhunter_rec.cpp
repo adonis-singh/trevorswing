@@ -1,0 +1,218 @@
+// Recorded check of the WallHunter port (port/wallprobe/wallhunter.cpp) on wallprobe.spec sessions, every engine
+// call answered from the recording (rays, sweeps, results, entity ids, live checks, platform maps, the immediate
+// sweep):
+//   batch A 0xf64410: HunterInput from the recorded actor transform, mover and tracker fields and stick; the anim
+//     transform, the velocities, the mode flags and the [cache+0x2c8] bytes from the post state. Collects,
+//     update and the post state.
+//   batch B 0xf5d3c0 (one instance): HunterPose from the recorded graph variable and crawl frame; requests and
+//     the post state.
+//   attach 0xf60490: result, outputs, immediate sweep and the post state.
+// Fields of the unported shape test and of 0xf5e050 are taken from the recording.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+
+#include "msm2/wallhunter.h"
+#include "rec_world.h"
+#include "recording.h"
+
+using namespace msm2;
+using namespace msm2::wallprobe;
+using namespace wallrec;
+
+namespace {
+
+constexpr size_t kBase = 0x48, kSize = sizeof(WallHunter) - kBase;
+// Written only by the shape test (create, 0xf61460, 0xf63450, 0xf5fd80) and 0xf5e050.
+constexpr std::pair<size_t, size_t> kForeign[] = {{0x1fee, 0x23c4}, {0x23dc, 0x23ec}, {0x24b4, 0x24cd}};
+constexpr size_t kShapeRays = 0x1ff0;
+
+uint8_t* bytes(WallHunter& h) { return reinterpret_cast<uint8_t*>(&h); }
+void load(WallHunter& h, std::span<const uint8_t> st) { std::memcpy(bytes(h) + kBase, st.data(), kSize); }
+
+void compare(ts::Checker& k, WallHunter& got, std::span<const uint8_t> want, const char* what, uint64_t f) {
+  for (auto [lo, hi] : kForeign) std::memcpy(bytes(got) + lo, want.data() + lo - kBase, hi - lo);
+  k.eq_bytes(span_of(bytes(got) + kBase, kSize), want, what, f);
+}
+
+const ts::Call* kid(const std::vector<const ts::Call*>& kids, const char* name) {
+  for (auto* x : kids)
+    if (x->hook->name == name) return x;
+  return nullptr;
+}
+
+HunterInput input_of(const ts::Call& c, const std::vector<const ts::Call*>& kids, const WallHunter& post) {
+  HunterInput in{};
+  in.actor = ts::at<Mat4>(c.pre_dump("xf"), 0);
+  in.hasAnim = ts::at<uint64_t>(c.pre_dump("anim"), 0) != 0;
+  in.anim = post.anim;
+  in.stickMag = NAN;
+  if (const ts::Call* s = kid(kids, "wrx_stick")) {
+    in.stick = ts::at<Vec3>(s->post_dump("out"), 0);
+    in.stickMag = ts::at<float>(s->post_dump("mag"), 0);
+  }
+  in.vel = post.vel;
+  in.vel1 = post.vel1;
+  const auto mv = c.pre_dump("mv");  // mover +0x2a0..
+  in.platform = ts::at<uint32_t>(mv, 0x75c - 0x2a0);
+  in.moveMode = ts::at<uint8_t>(mv, 0x716 - 0x2a0);
+  in.groundValid = ts::at<uint8_t>(mv, 0x461 - 0x2a0);
+  in.groundHeight = ts::at<float>(mv, 0x448 - 0x2a0);
+  in.groundFlags = ts::at<uint32_t>(mv, 0);
+  in.tracker104 = ts::at<Vec3>(c.pre_dump("trk"), 0);
+  in.tracker110 = ts::at<Vec3>(c.pre_dump("trk"), 0xc);
+  in.tracker76f = ts::at<uint8_t>(c.pre_dump("trk76f"), 0);
+  in.x24d0 = post.x24d0;
+  in.x24d1 = post.x24d1;
+  in.state4000 = post.crawl;
+  in.state10000 = post.state10000;
+  in.state4 = post.state4;
+  in.state40000 = post.state40000;
+  in.fallReact = post.fallReact;
+  return in;
+}
+
+struct Stats {
+  uint64_t a = 0, b = 0, bMulti = 0, attach = 0, attachTrue = 0, results = 0, hits = 0, shapeResults = 0, crawl = 0,
+           fan7 = 0, side = 0, narrow = 0, platform = 0, stick = 0;
+};
+
+int test_session(const ts::Recording& rec, const std::string& s) {
+  ts::Checker k{s + " wallhunter"};
+  Stats st;
+  const auto as = rec.calls("wh_a"), bs = rec.calls("wh_b"), ts_ = rec.calls("tw_attach");
+  std::vector<std::vector<ts::Call>> engine;
+  for (const char* h : {"pi_ray", "pi_sweep", "wp_now", "sel_result", "dh_ready", "zip_cq_id", "wrx_pos", "wrx_stick",
+                        "anim_q28cc260", "wrx_comp_860", "wrx_comp_a20", "wh_crawlxf", "wh_plat"})
+    engine.push_back(rec.calls(h));
+  std::vector<const std::vector<ts::Call>*> lists;
+  for (auto& e : engine) lists.push_back(&e);
+  const auto aKids = children(as, lists), bKids = children(bs, lists), tKids = children(ts_, lists);
+  auto h = std::make_unique<WallHunter>(), post = std::make_unique<WallHunter>();
+
+  for (size_t i = 0; i < as.size(); i++) {
+    const ts::Call& c = as[i];
+    load(*h, c.pre_dump("st"));
+    load(*post, c.post_dump("st"));
+    const HunterInput in = input_of(c, aKids[i], *post);
+    RecWorld w(k, c, aKids[i]);
+    w.ignore = {"wrx_stick", "wrx_comp_860", "wrx_comp_a20"};
+    const WallHunter pre = *h;
+    collect_frame(*h, w, in);
+    // The shape collect 0xf63450 reads its rays (+0x1ff0, 10 x 0x54) after the side rays.
+    w.skip_entities();
+    while (w.next < aKids[i].size()) {
+      const ts::Call& x = *aKids[i][w.next++];
+      if (x.hook->name != "sel_result") continue;
+      const uint32_t want = ts::at<uint32_t>(x.pre_dump("h"), 0);
+      bool found = false;
+      for (int r = 0; r < 10; r++) {
+        uint32_t got;
+        std::memcpy(&got, reinterpret_cast<const uint8_t*>(&pre) + kShapeRays + r * 0x54, 4);
+        found |= got == want;
+      }
+      k.eq_u32(found, 1, "shape ray result handle", c.frame);
+      st.shapeResults++;
+    }
+    w.finish("batch A engine calls");
+    compare(k, *h, c.post_dump("st"), "batch A state", c.frame);
+    for (auto& l : w.lists) st.hits += l.count;
+    st.results += w.lists.size();
+    st.stick += kid(aKids[i], "wrx_stick") != nullptr;
+    st.a++;
+  }
+
+  for (size_t i = 0; i < bs.size(); i++) {
+    const ts::Call& c = bs[i];
+    if (c.pre_regs().rdx != 1) {
+      st.bMulti++;
+      continue;
+    }
+    load(*h, c.pre_dump("st"));
+    HunterPose pose{};
+    if (const ts::Call* g = kid(bKids[i], "anim_q28cc260")) pose.narrow = uint32_t(g->post_regs().rax) == 0x248b72be;
+    if (const ts::Call* x = kid(bKids[i], "wh_crawlxf")) {
+      pose.hasCrawl = true;
+      pose.crawl = ts::at<Mat4>(x->post_dump("out"), 0);
+    }
+    RecWorld w(k, c, bKids[i]);
+    w.ignore = {"anim_q28cc260", "wrx_comp_860", "wrx_comp_a20", "wh_crawlxf"};
+    st.crawl += h->on && h->crawl;
+    st.fan7 += h->on && h->fan7On;
+    issue_frame(*h, w, pose);
+    w.finish("batch B engine calls");
+    compare(k, *h, c.post_dump("st"), "batch B state", c.frame);
+    st.side += h->sidePending;
+    st.narrow += pose.narrow;
+    st.platform += kid(bKids[i], "wh_plat") != nullptr;
+    st.b++;
+  }
+
+  for (size_t i = 0; i < ts_.size(); i++) {
+    const ts::Call& c = ts_[i];
+    load(*h, c.pre_dump("st"));
+    const auto stk = c.pre_dump("stk");
+    const Vec3 dir = ts::at<Vec3>(c.pre_dump("dir"), 0), vel = ts::at<Vec3>(c.pre_dump("vel"), 0);
+    const float range = ts::at<float>(stk, 0x38);
+    const bool force = ts::at<uint8_t>(stk, 0x40);
+    RecWorld w(k, c, tKids[i]);
+    AttachHit out{};
+    const bool ok = attach_test(*h, w, out, dir, vel, range, force);
+    w.finish("attach engine calls");
+    k.eq_u32(ok, c.post_regs().rax & 0xff, "attach result", c.frame);
+    if (kid(tKids[i], "wp_now")) {
+      k.eq_bytes(span_of(&out.point, 12), c.post_dump("p"), "attach point", c.frame);
+      k.eq_bytes(span_of(&out.entity, 4), c.post_dump("h"), "attach entity", c.frame);
+    }
+    if (ok) k.eq_bytes(span_of(&out.normal, 12), c.post_dump("n"), "attach normal", c.frame);
+    compare(k, *h, c.post_dump("st"), "attach state", c.frame);
+    st.attach++;
+    st.attachTrue += ok;
+  }
+
+  std::printf("%s: batch A %llu (%llu results, %llu hits, %llu shape results, %llu stick reads), batch B %llu "
+              "(%llu skipped with several instances; %llu crawl, %llu fan 7, %llu side issues, %llu narrow, %llu "
+              "platform maps), attach %llu (%llu true)\n",
+              s.c_str(), (unsigned long long)st.a, (unsigned long long)st.results, (unsigned long long)st.hits,
+              (unsigned long long)st.shapeResults, (unsigned long long)st.stick, (unsigned long long)st.b,
+              (unsigned long long)st.bMulti, (unsigned long long)st.crawl, (unsigned long long)st.fan7,
+              (unsigned long long)st.side, (unsigned long long)st.narrow, (unsigned long long)st.platform,
+              (unsigned long long)st.attach, (unsigned long long)st.attachTrue);
+  return k.report();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 3) {
+    std::fprintf(stderr, "usage: %s <recordings dir> <testset file>\n", argv[0]);
+    return 2;
+  }
+  ts::set_game_mxcsr();
+  std::vector<std::string> dirs;
+  if (const char* env = std::getenv("WALLPROBE_SESSIONS")) {
+    std::string s = env;
+    for (size_t at = 0; at <= s.size();) {
+      size_t e = s.find(',', at);
+      if (e == std::string::npos) e = s.size();
+      if (e > at) dirs.push_back(std::string(argv[1]) + "/" + s.substr(at, e - at));
+      at = e + 1;
+    }
+  } else {
+    dirs = ts::testset(argv[1], argv[2]);
+  }
+  int rc = 0;
+  for (auto& dir : dirs) {
+    ts::Recording rec = ts::Recording::load(dir);
+    const std::string s = dir.substr(dir.rfind('/') + 1);
+    if (!rec.hook_by_name("wh_a")) {
+      std::printf("%s: no wallhunter hooks\n", s.c_str());
+      rc = 1;
+      continue;
+    }
+    rc |= test_session(rec, s);
+  }
+  return rc;
+}

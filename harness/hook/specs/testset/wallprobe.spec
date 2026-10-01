@@ -2,11 +2,13 @@
 # component header (+0x48..+0x1ca8).
 #
 # Phase 0: clearance 0xf56700(P, dt xmm1) then collect 0xf4fd90(P) (the wall run also calls the collect).
-# MoverStandard radius [[P+0x48]+0xf8]+0x78. The clearance's post state is the next collect's pre state.
+# MoverStandard radius [[P+0x48]+0xf8]+0x78. A hook without post dumps writes no post record, and the replay
+# needs it to bound the calls made inside.
 hook wp_clear f56700
   pre  regs
   pre  st   rcx+0x48 0x1c60
   pre  rad  [[rcx+0x48]+0xf8]+0x78 4
+  post st   @rcx+0x48 0x1c60
 hook wp_collect f4fd90
   pre  st   rcx+0x48 0x1c60
   post st   @rcx+0x48 0x1c60
@@ -110,8 +112,11 @@ hook tw_attach f60490
 # Engine answers inside WallHunter.
 hook wrx_stick 144e060
   callers f5dad3-f5dad4
+  post out    @rcx 12
+  post mag    @r8 4
 hook anim_q28cc260 28cc260
   callers f62033-f62034
+  post regs
 hook wrx_comp_860 29bd860
   callers f610e6-f61187 f61b6a-f61b6b
 hook wrx_comp_a20 29bea20
