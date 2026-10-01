@@ -61,7 +61,12 @@ struct Clips {
       std::fprintf(stderr, "clip %08x: unbound clip set variable %08x\n", clip, var);
       std::abort();
     }
-    for (uint32_t d : kClipSets.at(b->second))
+    auto s = kClipSets.find(b->second);
+    if (s == kClipSets.end()) {
+      std::fprintf(stderr, "clip %08x: variable %08x bound to unknown clip set %08x\n", clip, var, b->second);
+      std::abort();
+    }
+    for (uint32_t d : s->second)
       if (auto it = dicts.at(d).find(clip); it != dicts.at(d).end()) return it->second;
     std::fprintf(stderr, "clip %08x not in clip set %08x (variable %08x)\n", clip, b->second, var);
     std::abort();
@@ -119,7 +124,8 @@ struct In {
   size_t index;  // record index (call order across hooks)
   uint64_t frame;
   // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat, 5 force state (id state, id2 state machine),
-  // 6 clip set binding (id variable, id2 clip set), 7 aim insert (id clip set), 8 aim pitch (f)
+  // 6 clip set binding (id variable, id2 clip set), 7 aim insert (id clip set), 8 aim pitch (f),
+  // 9 new network player (the motion task created a fresh network; first in its frame)
   int kind;
   uint32_t id;
   float f;
@@ -160,7 +166,14 @@ std::vector<In> inputs(const ts::Recording& rec) {
   auto id = [](const ts::Call& c) { return ts::at<uint32_t>(c.pre_dump("id"), 0); };
   auto ix = [&](const ts::Call& c) { return size_t(c.pre - rec.records.data()); };
   std::map<uint32_t, uint32_t> bound;
+  uint64_t player = 0;  // the network player's clip set map (cs_h dump address)
   for (auto& c : rec.calls("mv_float")) {
+    for (auto& def : c.hook->dumps)
+      for (auto& x : c.pre->dumps)
+        if (x.id == def.id && def.phase == 0 && def.label == "cs_h") {
+          if (player != 0 && x.addr != player) v.push_back({ix(c), c.frame, 9, 0, 0, false});
+          player = x.addr;
+        }
     if (auto b = bindings(c); !b.empty() && b != bound) {
       bound = b;
       for (auto [var, set] : b) v.push_back({ix(c), c.frame, 6, var, 0, false, set});
@@ -181,7 +194,9 @@ std::vector<In> inputs(const ts::Recording& rec) {
     for (auto& c : rec.calls("mv_aim_pitch"))
       v.push_back({ix(c), c.frame, 8, kAimPitch, ts::at<float>(c.post_dump("aimh"), 0x20), false});
   }
-  std::sort(v.begin(), v.end(), [](const In& a, const In& b) { return a.index < b.index; });
+  std::sort(v.begin(), v.end(), [](const In& a, const In& b) {
+    return std::tuple(a.frame, a.kind != 9, a.index) < std::tuple(b.frame, b.kind != 9, b.index);
+  });
   std::erase_if(v, [&](const In& x) { return x.frame + 1 >= rec.frames.back().index; });
   return v;
 }
@@ -194,18 +209,25 @@ float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.f
 struct Player {
   Clips& clips;
   const gta::mv::Network& aimNet;
+  const gta::mv::Network& net;
   std::vector<std::unique_ptr<gta::mv::Instance>> aims;
-  gta::mv::Instance mv;
+  std::unique_ptr<gta::mv::Instance> mv;
 
   Player(const gta::mv::Network& net, const gta::mv::Network& aimNet, Clips& c)
-      : clips(c), aimNet(aimNet),
-        mv(net, [&c](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(var, clip); }) {
+      : clips(c), aimNet(aimNet), net(net) {
     clips.bound = kWeaponBindings;
+    create();
+  }
+  void create() {
+    mv = std::make_unique<gta::mv::Instance>(
+        net, [&c = clips](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(var, clip); });
   }
 
   // Every input kind but the reads (3, 4).
   void apply(const In& x) {
+    auto& mv = *this->mv;
     switch (x.kind) {
+      case 9: create(); return;
       case 0: mv.setFloat(x.id, x.f); return;
       case 1: mv.setFlag(x.id, x.b); return;
       case 2: mv.trigger(x.id); return;
@@ -267,13 +289,13 @@ int main(int argc, char** argv) {
         else if (x.kind == 5) std::snprintf(buf, sizeof buf, " =%08x/%08x", x.id2, x.id);
         else if (x.kind == 6) std::snprintf(buf, sizeof buf, " %08x:%08x", x.id, x.id2);
         else if (x.kind == 7) std::snprintf(buf, sizeof buf, " aim:%08x", x.id);
-        else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, mv.getFlag(x.id));
-        else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, mv.getFloat(x.id));
+        else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, mv->getFlag(x.id));
+        else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, mv->getFloat(x.id));
         if ((x.kind == 0 || x.kind == 4 || x.kind == 8) && !std::count(shown.begin(), shown.end(), x.id)) continue;
         line += buf;
       }
-      mv.update(frameDt(rec, f));
-      auto states = mv.activeStates();
+      mv->update(frameDt(rec, f));
+      auto states = mv->activeStates();
       if (f < a || f > b || (states == prev && line.empty())) continue;
       prev = states;
       std::printf("%llu%s\n  states:", (unsigned long long)f, line.c_str());
@@ -299,21 +321,21 @@ int main(int argc, char** argv) {
           case 3:
           case 4: {
             if (updated + 1 != f) break;
-            bool ok = x.kind == 3 ? chk.eq_u32(mv.getFlag(x.id), x.b, "GetFlag", f)
-                                  : chk.eq_u32(gtatest::bits(mv.getFloat(x.id)), gtatest::bits(x.f), "GetFloat", f);
+            bool ok = x.kind == 3 ? chk.eq_u32(mv->getFlag(x.id), x.b, "GetFlag", f)
+                                  : chk.eq_u32(gtatest::bits(mv->getFloat(x.id)), gtatest::bits(x.f), "GetFloat", f);
             cov.add((x.kind == 3 ? "flag_" : "float_") + std::string(x.b || (x.kind == 4 && x.f != -1) ? "set" : "absent"));
             if (!ok) tally[{x.id, x.kind == 3 ? float(x.b) : x.f}]++;
             if (!ok && chk.failed <= 30) {
               std::printf("    id %08x want %g got %g; states", x.id, x.kind == 3 ? double(x.b) : x.f,
-                          x.kind == 3 ? double(mv.getFlag(x.id)) : mv.getFloat(x.id));
-              for (uint32_t s : mv.activeStates()) std::printf(" %08x", s);
+                          x.kind == 3 ? double(mv->getFlag(x.id)) : mv->getFloat(x.id));
+              for (uint32_t s : mv->activeStates()) std::printf(" %08x", s);
               std::printf("\n");
             }
             break;
           }
         }
       }
-      mv.update(frameDt(rec, f));
+      mv->update(frameDt(rec, f));
       updated = f;
     }
     for (auto& [k, n] : tally) std::printf("  mismatches id %08x want %g: %d\n", k.first, k.second, n);

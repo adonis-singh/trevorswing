@@ -4,9 +4,10 @@
   mvstate_rec.py <session> [first_frame last_frame]
 
 mv_state records every state build of every motion tree: the forced change (0x1fccd60) and transition starts
-(0x1fcda90). A tree's machines share node +0x48 (the network's parameter buffers); the player's tree is the one whose
-+0x48 value the player's network player (mv_float npo) holds. Prints per frame: forced or transition (duration),
-machine id, current state id -> new state id.
+(0x1fcda90). A tree's machines share node +0x48 (the network's parameter buffers); the player's trees are those whose
++0x48 value one of the player's network players (mv_float npo) holds: the motion task makes a new one on landing or
+aiming, numbered by address. Prints per frame: tree, forced or transition (duration), machine id, current state id
+-> new state id.
 """
 import struct
 import sys
@@ -40,12 +41,12 @@ def main():
         elif name == "mv_state" and "sm" in d:
             states.append((c.frame, d))
     trees = {struct.unpack_from("<Q", d["sm"].data, 0x48)[0] for _, d in states}
-    mine = trees & players
-    if len(mine) != 1:
-        sys.exit(f"{session}: {len(mine)} motion trees held by the player's network player ({len(trees)} in total)")
-    tree = mine.pop()
+    mine = sorted(trees & players)
+    if not mine:
+        sys.exit(f"{session}: no motion tree held by the player's network player ({len(trees)} in total)")
     for frame, d in states:
-        if struct.unpack_from("<Q", d["sm"].data, 0x48)[0] != tree or not lo <= frame <= hi:
+        tree = struct.unpack_from("<Q", d["sm"].data, 0x48)[0]
+        if tree not in mine or not lo <= frame <= hi:
             continue
         ret = struct.unpack_from("<Q", d["ret"].data)[0] - rec.image_base
         sm = struct.unpack_from("<I", d["smdef"].data, 4)[0]
@@ -58,7 +59,7 @@ def main():
             how = f"trans {dur:.3f} flags {flags:08x}"
         else:
             sys.exit(f"frame {frame}: mv_state from 0x{ret:x}")
-        print(f"{frame} {how:28} sm {sm:08x}  {cur:08x} -> {new:08x}")
+        print(f"{frame} tree {mine.index(tree)} {how:28} sm {sm:08x}  {cur:08x} -> {new:08x}")
 
 
 if __name__ == "__main__":

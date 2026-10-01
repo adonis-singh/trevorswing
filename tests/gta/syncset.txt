@@ -1,5 +1,7 @@
 # GTA tag synchronizer set: sessions under data/recordings/, recorded by gta-re/record_testset.py --sync
-# (mvsync.spec + mvparams.spec). sync_run_stop, sync_jump and sync_sprint_stop are left out: they ran drunk (8d428ca5).
+# (mvsync.spec + mvparams.spec). sync_run_stop is left out: a story script makes Trevor drunk (8d428ca5) from 1496.
+gta/sync_jump
+gta/sync_sprint_stop
 gta/sync_stick_sweep
 gta/sync_terrain
 gta/sync_turns
