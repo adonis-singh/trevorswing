@@ -67,11 +67,14 @@ int main(int argc, char** argv) {
       eq_vec(chk, SweepOrigin(v, c.pre_regs().xmm_f(2)), vec(c.post_dump("out")), "sweep origin", c.frame);
       nHelp++;
     }
-    for (auto& c : rec.calls("pi_aim")) {
-      Vec3 got = AimSample(vec(c.pre_dump("o")), vec(c.pre_dump("p")), c.pre_regs().xmm_f(3), 0.6f);
-      eq_vec(chk, got, vec(c.post_dump("out")), "aim sample", c.frame);
-      nHelp++;
-    }
+    // The launch driver (caller 0x13aa066) shares the hook with its own c argument; only the issue's calls use 0.6.
+    auto aims = rec.calls("pi_aim");
+    for (auto& i : issues)
+      for (const ts::Call* c : inside(aims, i)) {
+        Vec3 got = AimSample(vec(c->pre_dump("o")), vec(c->pre_dump("p")), c->pre_regs().xmm_f(3), 0.6f);
+        eq_vec(chk, got, vec(c->post_dump("out")), "aim sample", c->frame);
+        nHelp++;
+      }
     for (auto& c : rec.calls("pi_lift")) {
       Vec3 got = LiftSample(vec(c.pre_dump("o")), vec(c.pre_dump("p")), vec(c.pre_dump("n")), vec(c.pre_dump("v")));
       eq_vec(chk, got, vec(c.post_dump("out")), "lift sample", c.frame);
