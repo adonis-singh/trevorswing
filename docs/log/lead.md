@@ -46,3 +46,12 @@
   row's side-by-side; a row whose tests fail on the current set is plain 'ported' with the sessions named.
 - Shared data files change format only under a new versioned name, landed with the reader in one commit.
 - Commit with explicit paths (`git commit -m msg -- <paths>`); the index is shared.
+
+## 10-01 23:45 peter_fall_rt140: host web zip at script frame 104
+
+- peter_fall_rt140 host zip at script frame 104 (sbs-20261001-232441).
+- MSM2 rec: frame 93 zip_tm_press(0x8eed688b, 0.2) = 1, then bc_consume(0xd69724b0) from 0x1110112 (HTM +0x2a8 TransitionGroundJump 0x110f620).
+- Frames 102-114: JumpLocal_vf36 -> 0x111b670(flags 0, type 0x1c) -> press(0x8eed688b, 0.35) = 0 -> returns 0. zip_crest: held(0x28)=0, tm a90 = 0 -> 0.
+- Host: seed swing_enter_jump at row 93 -> Ported::enter(s.jump) with a fresh input, no consume -> press at 93 within 0.35 s at 104 -> zip.
+- Fix 0d5c76ed: seeded jump sets seedConsume_, step() consumes kActJump after the frame's input.
+- Scripts: data/scratch/lead/{vf36_answers,crest_answers,press_consume,window_calls}.py
