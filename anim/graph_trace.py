@@ -9,6 +9,7 @@ values (the weights are barycentric, so this gives back the graph's values clamp
 
   anim/graph_trace.py <msm2 session dir>   one line per frame: frame class X Lean
 """
+import mmap
 import re
 import struct
 import sys
@@ -48,21 +49,54 @@ def layers() -> dict[int, int]:
     return out
 
 
+def pre_calls(sdir: Path, names: set[str]):
+    """(hook name, frame, regs, return rva) of the pre records of the named hooks, in record order. The recording is
+    memory-mapped (sessions are several GB) and only these records are decoded."""
+    with open(sdir / "rec.bin", "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as b:
+        assert b[:8] == b"TSREC001", b[:8]
+        (base,) = struct.unpack_from("<Q", b, 8)
+        hooks, o, n = {}, 32, len(b)  # hook id -> (name, regs dump id, ret dump id)
+        while o + 8 <= n:
+            typ, ln = struct.unpack_from("<II", b, o)
+            o += 8
+            if o + ln > n:
+                break
+            if typ == recording.HOOKDEF:
+                p = b[o:o + ln]
+                hid = struct.unpack_from("<I", p, 0)[0]
+                name, q = recording._str(p, 13)
+                (nd,) = struct.unpack_from("<H", p, q)
+                q, ids = q + 2, {}
+                for _ in range(nd):
+                    did, phase, _, _ = struct.unpack_from("<HBBI", p, q)
+                    label, q = recording._str(p, q + 8)
+                    _, q = recording._str(p, q)
+                    if phase == 0:
+                        ids[label] = did
+                if name in names:
+                    hooks[hid] = (name, ids["regs"], ids["ret"])
+            elif typ == recording.CALL:
+                hid, phase = struct.unpack_from("<IB", b, o)
+                if phase == 0 and hid in hooks:
+                    name, regs_id, ret_id = hooks[hid]
+                    (frame,) = struct.unpack_from("<Q", b, o + 20)
+                    (nd,) = struct.unpack_from("<H", b, o + 36)
+                    q, d = o + 38, {}
+                    for _ in range(nd):
+                        did, _, _, ln2, _ = struct.unpack_from("<HBBIQ", b, q)
+                        d[did] = b[q + 16:q + 16 + ln2]
+                        q += 16 + ln2
+                    yield name, frame, recording.regs(d[regs_id]), struct.unpack_from("<Q", d[ret_id])[0] - base
+            o += ln
+
+
 def msm2(sdir: Path) -> dict[int, tuple[str, float | None, float | None]]:
     """recording frame -> (class name lowercased, X or None, Lean or None), from the first layer-0 swing request on."""
-    rec = recording.load(sdir, {"anim_request", "anim_setvar"})
     grid, layer = baked(), layers()
     names = {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(GRAPH / "peter_classes.tsv"))}
-    dump = {h.id: {d.label: d.id for d in h.dumps if d.phase == 0} for h in rec.hooks.values()}
-    name = {h.id: h.name for h in rec.hooks.values()}
     by_frame: dict[int, list] = {}
-    for c in rec.calls:
-        if c.phase:
-            continue
-        d = {x.id: x.data for x in c.dumps}
-        r = recording.regs(d[dump[c.hook]["regs"]])
-        ret = struct.unpack_from("<Q", d[dump[c.hook]["ret"]])[0] - rec.image_base
-        by_frame.setdefault(c.frame, []).append((name[c.hook], r, ret))
+    for name, frame, r, ret in pre_calls(sdir, {"anim_request", "anim_setvar"}):
+        by_frame.setdefault(frame, []).append((name, r, ret))
     graph, cls, var, out = None, None, {}, {}
     for f in sorted(by_frame):
         for n, r, ret in by_frame[f]:
