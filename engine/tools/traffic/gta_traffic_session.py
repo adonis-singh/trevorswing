@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """engine-traffic's GTA recording session (gta-re/session.py start/reset/stop under the gta5 lock owner engine-traffic):
-loads frame.spec and traffic_ai.spec, teleports Trevor to Legion Square with the wanted level held at 0,
+loads frame.spec, traffic_ai.spec and population.spec, teleports Trevor to Legion Square with the wanted level held at 0,
 waits for the ambient population, records SECONDS of traffic with the pad neutral as data/recordings/gta/<name>, then
 fetches the heap snapshot the veh_ai calls need (tse_vehai_replay --missing, the pages read with the recorder's peek,
 appended to <name>/snap.bin, repeated until nothing new is missing) and stops the game.
@@ -62,7 +62,7 @@ def main(name, seconds):
         subprocess.run(["ninja", "-C", str(BUILD), "tse_vehai_replay"], check=True)
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
         session.start(False)
-        for s in ("frame", "traffic_ai"):
+        for s in ("frame", "traffic_ai", "population"):
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
         print("maxwanted 0 ->", gtactl.send("maxwanted 0"), flush=True)
         session.reset()
