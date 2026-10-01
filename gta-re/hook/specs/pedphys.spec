@@ -45,6 +45,8 @@ hook pp_angvel 18f2590
 hook pp_desvel 18eff30
   when [rcx+0x10] == [[img+0x434a958]+8]
   pre regs
+  pre ctl_3da71f8 img+0x3da71f8+0xa800 0x100
+  pre ctl_3d7ec30 img+0x3d7ec30+0xa800 0x100
   pre ped [rcx+0x10] 0x1a00
   pre ped_d0 [[rcx+0x10]+0xd0] 0x100
   pre ped_10a0 [[rcx+0x10]+0x10a0] 0x400
@@ -94,6 +96,17 @@ hook pp_camheading 15f120
   post regs
   max_calls_per_frame 8
 hook pp_camheading2 15f480
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  post regs
+  max_calls_per_frame 8
+# player camera-mode query 0x1b5f3d0(ped, 0, 1, 1, 1, 1) and player control object 0x1b806f0(ped) of CalcDesiredVelocity
+hook pp_q1b5f3d0 1b5f3d0
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  post regs
+  max_calls_per_frame 8
+hook pp_q1b806f0 1b806f0
   when rcx == [[img+0x434a958]+8]
   pre regs
   post regs
