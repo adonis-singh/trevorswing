@@ -131,13 +131,25 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   Host: GraphRootVelocity = SwingAnim::rootVelocity (new interface method), ClipRootMotion = clipRoot of the
   layer 0 instance. Offline tse_game run unchanged (point_launch f110, launch_jump f159). GTA session
   data/tmp/gta_launch1.sh still waits for the gta5 lock (log data/tmp/gta_launch1.txt).
+- 10:30 state. Ledge snap 0x1457b40 and its walkers ported (5f6fcd6, port/launch/ledge_snap.cpp,
+  msm2/launch_snap.h; SnapWorld is the engine side). Exe oracle `launch_snap_oracle 20000 <repo>` (tests/launch/
+  snap_oracle.cpp; regenerate snap_sites.inc with gen_snap_sites.py) over MSM2 tile i22 and LS LedgePaths:
+  160,000 cases, 0 mismatches. HostPerch uses it (c3f27fb); perch_host grounded pass 1294/1294. HostLaunch
+  ability lock 0x25 (807140e). testset/point_launch (09:54 set): 15 launch tests 0 mismatches (PENDING row).
+  Open: launch_driver 72 mismatches (detail run: `tools/heavy.sh <build>/tests/launch/launch_driver
+  $PWD/data/recordings $PWD/data/tmp/ts_pl.list`, log data/tmp/driver_dbg.txt; ZipToWallLocal 0x54650f0
+  overrides driver slots 1, 2, 5, 9-13, 21, 24-28, so its calls into hooked base functions are suspect).
+  launch_proc: the ZipToWall processor (0x5464f68) runs PlayRate from batch step 0x13a2210 (return 0x13a226c);
+  20a0380 adds that site to pr_setrate's callers, and proc_test reads the session's spec.spec callers so
+  older sessions check those PlayRates without SetRate (counted in its summary line). Re-run log
+  data/tmp/proc_dbg.txt. launch_gate/launch_tracker need the next test-set re-record (spec frozen before
+  launch_gate.spec landed).
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
   with launch.spec from f6fd95c or later (msm2-harness); `launch_segment/gather/post` exit 1 on
   recordings without their hooks.
-- Not ported: 0x1457b40 (ledge snap, 266 lines), 0xfa9840 (standing ledge test), 0x1464c50 (sphere test)
-  are PostQueries; setup 0x10c5a60, sweep issue 0x10c0f70, target change 0x10c5520 and the frame drivers
+- Not ported: 0xfa9840 (standing ledge test), 0x1464c50 (sphere test) are PostQueries; setup 0x10c5a60, sweep issue 0x10c0f70, target change 0x10c5520 and the frame drivers
   are perch-issue's (`issue.cpp`); CheckTransitions exits other than the launch jump; TM vf+0x460.
   ZipSpeedSetupAlt 0x139f5f0 ported but unverified (pl_zipvel never hit with the hook recorded).
 - Build: `sh data/tmp/build_launch.sh` (port/launch without issue.cpp, port/math, port/ledge/curve.cpp,
