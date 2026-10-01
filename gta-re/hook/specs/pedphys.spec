@@ -6,6 +6,10 @@ hook pp_prestep 1b62070
   when rcx == [[img+0x434a958]+8]
   pre regs
   pre ped rcx 0x1a00
+  pre mode img+0x3e31acc 4
+  pre skip img+0x3e31b2e 1
+  pre ped_matrix [rcx+0x180] 0x40
+  pre motion_task [rcx+0x1898] 0x400
   post ped @rcx 0x1a00
   max_calls_per_frame 4
 # CTaskMotionPed CalcDesiredAngularVelocity 0x18f2590(rcx task, rdx out, r8 matrix, xmm3 dt)
