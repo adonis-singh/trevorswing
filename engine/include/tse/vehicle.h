@@ -87,5 +87,8 @@ void automobileVf378(uint64_t rsp, uint64_t vehicle, uint64_t rdx, uint64_t r8, 
 // The collider job 0x1077ec0's velocity update 0x10768f0(collider, dt vector): the accumulated force and torque
 // (collider +0x1e0/+0x1f0) into the velocities, then zeroed.
 void colliderVelocity(uint64_t rsp, uint64_t collider, uint64_t dt);
+// The simulator update's 0x10767e0(collider, flag dl): the instance matrix into collider +0x140 (last matrix) and,
+// by flag and collider +0x265, +0x180.
+void colliderLastMatrix(uint64_t rsp, uint64_t collider, uint64_t flag);
 
 }  // namespace tse::veh
