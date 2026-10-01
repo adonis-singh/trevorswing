@@ -1,0 +1,175 @@
+// The hero's animation graph runtime (engine code): animset classes, per-layer instances, crossfades, the
+// per-frame clock and the node-tree durations the traversal states read back through msm2::anim::AnimGraph.
+// RVAs and derivations: docs/log/anim-blend.md. Data: anim/graph_data.py (the hero's MSM2 animset).
+#pragma once
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "msm2/anim.h"
+
+namespace msm2::animgraph {
+
+// ---- animset data ---------------------------------------------------------------------------------------
+
+// Class record (animset section 0x66CA6C6F, file layout) and its node blob (section 0x73CEE17F).
+struct ClassDef {
+  uint32_t w[20];
+  std::vector<uint8_t> blob;
+  uint32_t hash() const { return w[0]; }
+  uint32_t flags() const { return w[2]; }   // instance +0x04 bits: 4 loop, 0x200 no phase sync
+  uint32_t root() const { return w[4]; }    // root node byte offset
+  uint32_t nodes() const { return w[5]; }
+  uint32_t vars() const { return w[6]; }    // variable bindings, 12 bytes: {u32 hash, u16, u16 target, u8 flags}
+  uint32_t varOff() const { return w[7]; }
+  uint32_t tags() const { return w[8]; }    // tag bindings, 16 bytes
+  uint32_t tagOff() const { return w[9]; }
+  uint32_t transitions() const { return w[10]; }  // sorted {u32 class hash, f32 seconds}
+  uint32_t transOff() const { return w[11]; }
+  uint32_t layer() const { return w[12]; }
+  float word(int i) const;  // words 14..17 as floats (instance +0x41c..+0x428)
+};
+
+struct GroupEntry {
+  std::vector<std::pair<uint32_t, uint32_t>> tags;  // sorted by key; value kTagAny matches anything
+  std::vector<uint32_t> variants;                   // clip lookup keys, one is picked at random
+};
+
+// Clip lookup entry referenced by a clip node (+0x2c).
+struct ClipDef {
+  enum Kind : uint32_t { Clip = 0, Group = 1, SubClass = 2, Missing = 3 } kind;
+  uint32_t key = 0;
+  uint32_t flags = 0;           // built header word 2 (0x40 additive)
+  float fps = 0, duration = 0;  // runtime clip +0x40, +0x44
+  uint32_t segments = 1;        // runtime clip +0x48 byte
+  uint32_t defaultEntry = 0xffff;
+  std::vector<GroupEntry> group;
+};
+
+constexpr uint32_t kTagAny = 0xfe3ea8d6;
+constexpr uint32_t kUnresolved = 0xffffffff;
+
+struct Data {
+  std::unordered_map<uint32_t, ClassDef> classes;
+  std::unordered_map<uint32_t, ClipDef> clips;
+  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0001"; aborts on a bad file
+  const ClassDef& Class(uint32_t hash) const;  // aborts if absent
+};
+
+// ---- runtime ----------------------------------------------------------------------------------------------
+
+// Instance flag bits (+0x04).
+enum : uint32_t {
+  kLoop = 0x4,
+  kNoSync = 0x200,
+  kActive = 0x80000,
+  kBlendIn = 0x100000,
+  kBlendOut = 0x200000,
+  kWeightHeld = 0x400000,
+  kWrapped = 0x800000,
+  kFrozen = 0x2000000,    // Restart: bindings and tags no longer update
+  kAutoOut = 0x8000000,   // blends out by itself word 16 seconds before the end
+};
+
+// One requested class (0x470-byte engine instance). Comments give the engine offsets.
+struct Instance {
+  const ClassDef* cls;
+  std::vector<uint8_t> blob;           // +0x20 node blob copy: bound variables and per-node runtime fields
+  std::vector<const ClipDef*> clipOf;  // per node word: the clip a clip node resolved (node +0x40)
+  std::vector<uint32_t> resolved;      // per node word: tag version it was resolved with (node +0x30)
+  std::vector<uint8_t> varOff;         // per variable binding: bit 7 of entry byte +8 (SetInstanceFlag)
+  uint32_t handle;
+  uint32_t flags;       // +0x04
+  int layer;            // +0x1e
+  uint32_t updates = 0; // +0x3e4
+  float step = 0;       // +0x3e8 dt * rate of the last advance
+  float stepPhase = 0;  // +0x3ec
+  float prevPhase = 0;  // +0x3f0
+  float phase = 0;      // +0x3f4 normalised time
+  uint16_t loops = 0;   // +0x3fc
+  float duration = 0;   // +0x400
+  float rate = 1;       // +0x404
+  float blendRate = 1;  // +0x408
+  float blendElapsed = 0, weight = 0, blendSecs = 0, blendInv = 0;  // +0x40c..+0x418
+  std::array<float, 4> words;  // +0x41c..+0x428 class words 14..17
+  // The engine would phase-sync a clip node to the previous animation here (0x28b9c30, needs the clips' sync
+  // tracks, not ported); the clip starts at 0 instead.
+  bool syncSkipped = false;
+  bool picked = false;    // a random choice was made (Pick)
+  bool subClass = false;  // a clip node plays another class (nested graph, not ported): no clip, 1/30 s
+
+  float Time() const { return phase * duration; }
+};
+
+// Random choices of the engine (its generator at instance +0x3b8): type 7 nodes and group variants.
+// Arguments: number of choices; returns the index picked.
+using Pick = std::function<int(int count)>;
+
+// The hero graph. Advance() once at the start of every frame (before the hero states), then the states call the
+// AnimGraph interface.
+class Graph final : public anim::AnimGraph {
+ public:
+  Graph(std::shared_ptr<const Data> data, Pick pick);
+
+  // Per frame: 0x28d5050 (crossfade weights, finished instances removed, layer currents), then 0x28db140 on
+  // every instance (bindings, tags, durations, phase).
+  void Advance(float dt);
+  // Actor tags (kFallMode etc.) read by tag bindings and clip groups.
+  void SetTag(uint32_t key, uint32_t value);
+  void SetVarInt(uint32_t hash, int32_t v);  // 0x28ce990
+
+  const Instance* Current(int layer) const;
+  // Instances of a layer in slot order (blending out first, the newest last).
+  const std::vector<Instance*>& Layer(int layer) const;
+  // The group entry the actor tags select (0x28f70b0): best match, else the group's default; nullptr if none.
+  const GroupEntry* Match(const ClipDef& group) const;
+  // The clip a clip node plays now; nullptr when none.
+  const ClipDef* NodeClip(const Instance& in, uint32_t nodeOff) const { return in.clipOf[nodeOff / 4]; }
+
+  // anim::AnimGraph
+  void SetVar(uint32_t hash, float v) override;
+  float LayerTime(int layer) override;
+  float LayerDuration(int layer) override;
+  float LayerPhase(int layer) override;
+  bool NearEnd(float thr, int layer) override;
+  void Restart(int layer) override;
+  void SetRate(float rate, int layer) override;
+  uint32_t Request(uint32_t anim, float blend) override;
+  bool LayerInstance(int layer) override;
+  bool HandleInstance(uint32_t handle) override;
+  void SetInstanceFlag(uint32_t hash) override;
+  void TrackerReset() override {}
+
+ private:
+  struct Var {
+    uint8_t type;  // 0 int, 1 float
+    uint32_t bits;
+  };
+  std::shared_ptr<const Data> data_;
+  Pick pick_;
+  std::unordered_map<uint32_t, Var> vars_;
+  std::unordered_map<uint32_t, uint32_t> tags_;
+  std::vector<std::unique_ptr<Instance>> inst_;
+  std::unordered_map<int, std::vector<Instance*>> layers_;  // graph+0x50 slots, at most 6 instances each
+  std::unordered_map<int, uint32_t> current_;               // [graph+0xe0][layer] handle
+  Instance* last_ = nullptr;  // instance of the last LayerInstance / HandleInstance
+  uint32_t nextHandle_ = 1;
+  uint32_t tagsVersion_ = 0;   // bumped when a tag changes; clip groups re-resolve
+  float defaultBlend_ = 1.0f;  // graph+0x68
+
+  Instance* Find(uint32_t handle) const;
+  Instance* CurrentMut(int layer) const;
+  void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
+  void Clock(Instance& in, float dt, bool sync);  // 0x28db140
+  void Bind(Instance& in) const;                  // 0x28d4ac0
+  void BindTags(Instance& in) const;              // 0x28d9da0 first loop
+  void Node(Instance& in, uint32_t off, bool sync, bool ref);  // 0x28da200
+  void ClipNode(Instance& in, uint32_t off, bool sync);         // 0x28dc900
+  const ClipDef* Resolve(const ClipDef& c, Instance& in) const;  // 0x28f87c0 / 0x28f70b0
+};
+
+}  // namespace msm2::animgraph

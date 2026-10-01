@@ -1,0 +1,307 @@
+// Hero animation graph runtime (port/animgraph) against recorded graph calls (spec:
+// harness/hook/specs/testset/anim.spec). Every recorded call on the hero's graph that changes it (requests,
+// variables, rates, Restart, instance flags, actor tags) is replayed into the port in call order, the port's graph
+// advances by the frame dt at the start of every frame, and recorded layer queries (LayerTime, LayerDuration,
+// LayerPhase, NearEnd) must return the recorded value bit-exactly.
+//
+// Requests are recorded only from some callers (the swing processor, the fall and air states), so another
+// state's request can change a layer unseen. The verified scope is therefore the swing processor's own queries
+// (return address 0x1329f00..0x132f400) while the layer's current instance is one the swing processor requested;
+// all other queries on layers with a seen request are reported as "other".
+// Queries on an instance whose duration depends on something not ported (phase sync to the previous animation,
+// a random choice, a nested class) are counted apart ("approx").
+// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py; Peter sessions have "peter" in their name.
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+
+#include "msm2/animgraph.h"
+#include "recording.h"
+
+using namespace msm2;
+using namespace msm2::animgraph;
+
+namespace {
+
+constexpr uint64_t kApiLo = 0x1328000, kApiHi = 0x1330000;    // spec callers of the swing drivers
+constexpr uint64_t kSwingLo = 0x1329f00, kSwingHi = 0x132f400;  // HeroStateSwing processor code
+
+// Actor tags are not recorded (the fall mode comes from the traversal tracker). Before each request the test
+// keeps the current fall mode if every clip group of the class resolves with it, else takes the first of these
+// that does. Classes with a group whose clips differ in duration depend on the unrecorded tag or on a random
+// variant, and their queries are counted as approx.
+constexpr uint32_t kFallMode = 0xcf48f8a7, kIndex = 0x6db5aa73, kIndexOne = 0x0434dc07;
+constexpr uint32_t kFallModes[] = {0xc2b934e1 /* AirPose */, 0x46a67755 /* FastFall */, 0x0e53ce1d /* Skydive */,
+                                   0x2236b6d6 /* Fall */, 0xcc0ac10d /* ReverseFall */,
+                                   0xc09e8794 /* ReverseSkydive */};
+
+bool GroupsResolve(const Graph& g, const Data& d, const ClassDef& c) {
+  for (uint32_t i = 0, off = 0; i < c.nodes(); ++i) {
+    static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};
+    uint8_t t = c.blob[off + 4];
+    if (t == 1) {
+      uint32_t key;
+      std::memcpy(&key, c.blob.data() + off + 0x2c, 4);
+      auto it = d.clips.find(key);
+      if (it != d.clips.end() && it->second.kind == ClipDef::Group && !g.Match(it->second)) return false;
+    }
+    off += kSize[t];
+  }
+  return true;
+}
+
+bool GroupDurationsDiffer(const Data& d, const ClassDef& c) {
+  for (uint32_t i = 0, off = 0; i < c.nodes(); ++i) {
+    static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};
+    uint8_t t = c.blob[off + 4];
+    if (t == 1) {
+      uint32_t key;
+      std::memcpy(&key, c.blob.data() + off + 0x2c, 4);
+      auto it = d.clips.find(key);
+      if (it != d.clips.end() && it->second.kind == ClipDef::Group) {
+        std::set<float> durs;
+        for (auto& e : it->second.group)
+          for (uint32_t v : e.variants) durs.insert(d.clips.at(v).duration);
+        if (durs.size() > 1) return true;
+      }
+    }
+    off += kSize[t];
+  }
+  return false;
+}
+
+void FitFallMode(Graph& g, const Data& d, const ClassDef& c) {
+  if (GroupsResolve(g, d, c)) return;
+  for (uint32_t m : kFallModes) {
+    g.SetTag(kFallMode, m);
+    if (GroupsResolve(g, d, c)) return;
+  }
+}
+
+const ts::Dump* dump(const ts::Recording& rec, const ts::CallRecord& r, const char* label) {
+  const ts::HookDef& h = rec.hooks.at(r.hook);
+  for (auto& def : h.dumps)
+    if (def.label == label && def.phase == r.phase)
+      for (auto& d : r.dumps)
+        if (d.id == def.id) return d.ok ? &d : nullptr;
+  return nullptr;
+}
+
+const ts::Regs* regs(const ts::Recording& rec, const ts::CallRecord& r) {
+  const ts::HookDef& h = rec.hooks.at(r.hook);
+  for (auto& def : h.dumps)
+    if (def.kind == 1 && def.phase == r.phase)
+      for (auto& d : r.dumps)
+        if (d.id == def.id) return reinterpret_cast<const ts::Regs*>(d.data.data());
+  return nullptr;
+}
+
+uint32_t u32(const ts::Dump* d) { return ts::at<uint32_t>(std::span<const uint8_t>(d->data), 0); }
+uint64_t ret(const ts::Recording& rec, const ts::CallRecord& r) {
+  const ts::Dump* d = dump(rec, r, "ret");
+  return d ? ts::at<uint64_t>(std::span<const uint8_t>(d->data), 0) - rec.image_base : 0;
+}
+
+uint32_t bits(float f) {
+  uint32_t u;
+  std::memcpy(&u, &f, 4);
+  return u;
+}
+float fbits(uint32_t u) {
+  float f;
+  std::memcpy(&f, &u, 4);
+  return f;
+}
+
+struct Count {
+  uint64_t checked = 0, failed = 0;
+  void add(const Count& o) {
+    checked += o.checked;
+    failed += o.failed;
+  }
+  std::string str() const {
+    return std::to_string(checked - failed) + "/" + std::to_string(checked);
+  }
+};
+
+struct Stats {
+  Count swing, swingApprox, other, otherApprox;
+  uint64_t unknown = 0, requests = 0, missingClass = 0;
+};
+
+}  // namespace
+
+int main(int, char** argv) {
+  ts::set_game_mxcsr();
+  std::vector<std::string> dirs;
+  for (auto& d : ts::testset(argv[1], argv[2])) dirs.push_back(d);
+  std::filesystem::path dev = std::filesystem::path(argv[1]) / "dev";
+  if (std::filesystem::exists(dev))
+    for (auto& e : std::filesystem::directory_iterator(dev))
+      if (e.path().filename().string().rfind("anim", 0) == 0) dirs.push_back(e.path().string());
+  std::filesystem::path graphDir = std::filesystem::path(argv[1]) / ".." / "anim" / "graph";
+  std::map<std::string, std::shared_ptr<const Data>> data;
+  for (const char* hero : {"miles", "peter"})
+    data[hero] = Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
+
+  const std::set<std::string> kGraphCalls = {"anim_request", "anim_setvar", "anim_setvari", "anim_setrate",
+                                             "anim_restart", "anim_ltime",  "anim_ldur",    "anim_lphase",
+                                             "anim_nearend"};
+  const std::set<std::string> kUsed = {"anim_request", "anim_setvar",  "anim_setvari", "anim_varwrite",
+                                       "anim_setrate", "anim_restart", "anim_iflag",   "anim_ltime",
+                                       "anim_ldur",    "anim_lphase",  "anim_nearend", "fn_28f3b50"};
+  Stats total;
+  for (auto& dir : dirs) {
+    if (!std::filesystem::exists(dir + "/rec.bin")) continue;
+    ts::Recording rec = ts::Recording::load(dir);
+    if (!rec.hook_by_name("anim_request") || !rec.hook_by_name("anim_ltime")) continue;
+    std::string hero = dir.find("peter") != std::string::npos ? "peter" : "miles";
+    const Data& d = *data[hero];
+    std::map<uint64_t, float> dt;
+    for (auto& f : rec.frames)
+      if (f.dt.size() == 8) dt[f.index] = float(f.dt_f64());
+
+    // The hero's graph: the one the swing processor queries.
+    std::map<uint64_t, int> graphs;
+    for (const ts::CallRecord& r : rec.records)
+      if (r.phase == 0 && rec.hooks.at(r.hook).name == "anim_ltime") {
+        uint64_t a = ret(rec, r);
+        if (a >= kSwingLo && a < kSwingHi) ++graphs[regs(rec, r)->rcx];
+      }
+    if (graphs.empty()) {
+      std::printf("%s: no swing processor queries with return addresses, skipped\n", dir.c_str());
+      continue;
+    }
+    uint64_t graph = std::max_element(graphs.begin(), graphs.end(), [](auto& a, auto& b) { return a.second < b.second; })->first;
+
+    Graph g(data[hero], [](int) { return 0; });
+    g.SetTag(kFallMode, kFallModes[0]);
+    g.SetTag(kIndex, kIndexOne);
+    std::map<int, bool> bySwing;  // layer -> its last seen request came from the swing processor
+    uint64_t frame = 0, swingFrame = 0;  // swingFrame: last frame with a swing processor call
+    uint32_t newHandle = 0;  // the request made earlier in this frame (target of the next instance flags)
+    std::map<uint64_t, std::pair<const ts::CallRecord*, uint64_t>> pending;  // seq -> (pre record, return rva)
+    Stats s;
+    int printed = 0;
+    for (const ts::CallRecord& r : rec.records) {
+      const std::string& name = rec.hooks.at(r.hook).name;
+      if (!kUsed.count(name)) continue;
+      if (r.frame != frame) {
+        if (frame != 0)
+          for (uint64_t f = frame + 1; f <= r.frame; ++f) {
+            auto it = dt.find(f);
+            if (it == dt.end()) {
+              std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
+              return 1;
+            }
+            g.Advance(it->second);
+          }
+        frame = r.frame;
+        newHandle = 0;
+      }
+      const ts::Regs* R = regs(rec, r);
+      if (r.phase == 0) {
+        if (kGraphCalls.count(name) && R->rcx != graph) continue;
+        if (name == "anim_varwrite" && R->rcx != graph + 0x70) continue;
+        uint64_t a = ret(rec, r);
+        if (a >= kSwingLo && a < kSwingHi) {
+          // Swing (re)entered: states whose requests are not recorded may have changed the base layer.
+          if (swingFrame + 1 < r.frame) bySwing.clear();
+          swingFrame = r.frame;
+        }
+        if (name == "anim_request") {
+          uint32_t anim = uint32_t(R->r8);
+          float blend = fbits(u32(dump(rec, r, "stk")));
+          ++s.requests;
+          auto it = d.classes.find(anim);
+          if (it == d.classes.end()) {
+            // Not in the hero's animset: its layer is unknown, assume the base layer.
+            if (s.missingClass++ < 3)
+              std::fprintf(stderr, "  %s frame %llu: class %08x not in the data\n", dir.c_str(),
+                           (unsigned long long)r.frame, anim);
+            bySwing.erase(0);
+            continue;
+          }
+          bySwing[int(it->second.layer())] = a >= kSwingLo && a < kSwingHi;
+          FitFallMode(g, d, it->second);
+          newHandle = g.Request(anim, blend);
+        } else if (name == "anim_setvar") {
+          g.SetVar(uint32_t(R->rdx), R->xmm_f(2));
+        } else if (name == "anim_setvari") {
+          g.SetVarInt(uint32_t(R->rdx), int32_t(R->r8));
+        } else if (name == "anim_varwrite") {
+          if (a >= kApiLo && a < kApiHi) {  // direct calls (SetVariable's own write is replayed as anim_setvar)
+            uint32_t v = u32(dump(rec, r, "val"));
+            uint8_t type = uint8_t(R->r9);
+            if (type == 1) g.SetVar(uint32_t(R->r8), fbits(v));
+            else if (type == 0) g.SetVarInt(uint32_t(R->r8), int32_t(v));
+          }
+        } else if (name == "anim_setrate") {
+          g.SetRate(R->xmm_f(1), int(uint32_t(R->r8)));
+        } else if (name == "anim_restart") {
+          g.Restart(int(uint8_t(R->rdx)));
+        } else if (name == "anim_iflag") {
+          if (uint8_t(R->r8) != 1) continue;
+          bool have = newHandle ? g.HandleInstance(newHandle) : g.LayerInstance(0);
+          if (have) g.SetInstanceFlag(uint32_t(R->rdx));
+        } else if (name == "fn_28f3b50") {
+          g.SetTag(uint32_t(R->rdx), uint32_t(R->r8));
+        } else {
+          pending[r.seq] = {&r, a};
+        }
+        continue;
+      }
+      auto pit = pending.find(r.seq);
+      if (pit == pending.end()) continue;
+      const ts::Regs* P = regs(rec, *pit->second.first);
+      bool fromSwing = pit->second.second >= kSwingLo && pit->second.second < kSwingHi;
+      pending.erase(pit);
+      int layer = int(uint32_t(name == "anim_nearend" ? P->r8 : P->rdx));
+      auto bs = bySwing.find(layer);
+      if (bs == bySwing.end()) {
+        ++s.unknown;
+        continue;
+      }
+      uint32_t got, want;
+      if (name == "anim_nearend") {
+        got = g.NearEnd(P->xmm_f(1), layer);
+        want = uint32_t(R->rax & 0xff) != 0;
+      } else {
+        float v = name == "anim_ltime" ? g.LayerTime(layer)
+                  : name == "anim_ldur" ? g.LayerDuration(layer)
+                                        : g.LayerPhase(layer);
+        got = bits(v);
+        want = R->xmm_u(0);
+      }
+      const Instance* cur = g.Current(layer);
+      bool approx = cur && (cur->syncSkipped || cur->picked || cur->subClass || GroupDurationsDiffer(d, *cur->cls));
+      bool swing = fromSwing && bs->second;
+      Count& c = swing ? (approx ? s.swingApprox : s.swing) : (approx ? s.otherApprox : s.other);
+      ++c.checked;
+      if (got != want) {
+        ++c.failed;
+        if (swing && !approx && printed++ < 4)
+          std::fprintf(stderr, "  %s frame %llu %s layer %d: port %08x (%g), recorded %08x (%g); class %08x upd %u dur %g\n",
+                       dir.c_str(), (unsigned long long)r.frame, name.c_str() + 5, layer, got, fbits(got), want,
+                       fbits(want), cur ? cur->cls->hash() : 0, cur ? cur->updates : 0, cur ? cur->duration : 0.0f);
+      }
+    }
+    std::printf("%s (%s): swing %s (approx %s), other %s (approx %s), %llu on unknown layers, %llu requests "
+                "(%llu classes not in the data)\n",
+                dir.c_str(), hero.c_str(), s.swing.str().c_str(), s.swingApprox.str().c_str(), s.other.str().c_str(),
+                s.otherApprox.str().c_str(), (unsigned long long)s.unknown, (unsigned long long)s.requests,
+                (unsigned long long)s.missingClass);
+    total.swing.add(s.swing);
+    total.swingApprox.add(s.swingApprox);
+    total.other.add(s.other);
+    total.otherApprox.add(s.otherApprox);
+  }
+  std::printf("animgraph: swing processor queries %s match (%llu failed); approx %s; other callers %s, approx %s\n",
+              total.swing.str().c_str(), (unsigned long long)total.swing.failed, total.swingApprox.str().c_str(),
+              total.other.str().c_str(), total.otherApprox.str().c_str());
+  return total.swing.failed ? 1 : 0;
+}
