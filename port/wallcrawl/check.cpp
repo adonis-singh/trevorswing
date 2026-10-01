@@ -78,7 +78,7 @@ bool CheckTransitions(const MoveLocal& d, const MoveEnv& e, MoveWorld& w) {
   bool zip = false, zipReady = false;
   if (!locked) {
     zip = e.tm7ff >> 6 & 1;
-    zipReady = w.Query1454190();
+    zipReady = w.ActorQuery(0x1454190);
   }
   const bool b5 = e.tm7ff >> 5 & 1;
   bool animEnd = false;

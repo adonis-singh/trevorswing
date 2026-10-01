@@ -61,7 +61,11 @@ oracle and replay tested).
   mutations mutate_check.py 33/35 (two sum reassociations that only matter within one ulp of a threshold).
   The actor-less 0x378800 static needs a TEB TLS block in the oracle (epoch at +0x160).
 
-Next: Move OnEnter 0x13e9ff0, OnExit 0x13eadf0, the Idle state, TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+- Move OnEnter 0x13e9ff0 with base OnEnter 0x13dbc90, vf26 0x13eae80 and clip setup 0x13ed5f0 in
+  `port/wallcrawl/enter.cpp`; oracle stage 5 (cases with the object): 625k cases, 0 mismatches;
+  mutate_enter.py 30/31.
+
+Next: Move OnExit 0x13eadf0, the Idle state, TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes

@@ -25,6 +25,8 @@ float ClipPhase(MoveWorld& w) {
   return f.y <= f.z ? 0.75f : 0.25f;
 }
 
+}  // namespace
+
 // 0x13ee820: root motion of layer 0 from now to endPhase, in world space; object +0x118 aims at it, at its own
 // position, or stops (mode 1) by where the actor stands between them.
 void AimEnd(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
@@ -60,8 +62,6 @@ void AimEnd(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   w.ObjMode(3);
   w.ObjTarget(c);
 }
-
-}  // namespace
 
 float Approach(float cur, float tgt, float acc, float dec, float dt) {
   const float sc = 0.0f <= cur ? 1.0f : -1.0f;

@@ -241,6 +241,15 @@ struct Case {
   Vec3 edgeP, edgeN;
   uint16_t actor8;
   uint32_t actorC;
+  // OnEnter
+  uint8_t enterFlags;
+  uint32_t enterHandle, handleSalt, l0handle;
+  bool entPresent[3];  // anim 0x942cec71, layer 0, the clip picked by the flags
+  uint8_t entFlags[3];
+  float entLen[3];
+  float range[4][2];   // per entity (3 = null): 0x3bff28c9, 0x372bbe14
+  bool trkPresent, q1, q2;
+  uint8_t trk58;
 };
 
 Case g_case;
@@ -262,7 +271,8 @@ enum {
   kAnimLayer, kPhaseClip, kParam, kLayer0, kRoot, kObjPos, kObjTarget, kFaceMode, kTmBit, kRootMotion,
   kTrkQuery, kActorPos, kMsg, kSend,
   kStateCb, kWallEnt, kTsm, kTis, kSendB, kLook, kView, kBone, kSetFade, kFacingGet, kStickPolar,
-  kTm, kNearEnd, kQuery, kTm1138880, kPost, kContacts, kTarget, kEdge
+  kTm, kNearEnd, kActorQuery, kTm1138880, kPost, kContacts, kTarget, kEdge,
+  kDrvEnter, kEnterHandle, kAnimHandle, kLookup, kRange, kActivate, kL0Handle, kActionApply, kObjSetup
 };
 const char* kNames[] = {"PlatformUp", "Stick", "StickAt", "ObjHold", "ObjXform", "AnimTime", "RequestFacing",
                         "TrackerReady", "TrackerSteer", "CameraXform", "Random", "SetFacing", "AnimLayer",
@@ -270,8 +280,9 @@ const char* kNames[] = {"PlatformUp", "Stick", "StickAt", "ObjHold", "ObjXform",
                         "TmBit802_6", "RootMotion", "TrackerQuery", "ActorPosition", "MessageField",
                         "SendMessage", "StateCallback", "WallMatrix", "TimeSinceMessage", "TimeInState",
                         "SendPhaseMessage", "SetLook", "ViewXform", "Bone", "SetFade", "Facing", "StickPolar",
-                        "Tm", "AnimNearEnd", "Query1454190", "Tm1138880", "PostEvent", "Contacts",
-                        "TargetTransition", "EdgeRecord"};
+                        "Tm", "AnimNearEnd", "ActorQuery", "Tm1138880", "PostEvent", "Contacts",
+                        "TargetTransition", "EdgeRecord", "DriverOnEnter", "EnterHandle", "AnimHandle", "Entity",
+                        "EntityRange", "AnimActivate", "Layer0Handle", "ActionApply", "ObjSetup"};
 
 struct Log {
   std::vector<Call> calls;
@@ -331,6 +342,21 @@ alignas(16) uint8_t g_edgeowner[0x10];     // [cache+0x298]
 alignas(16) uint8_t g_edgerec[0x230];
 uint8_t* g_odrv;
 void* const kEntity = (void*)0x5150;
+alignas(16) uint8_t g_enterarg[0x60];
+alignas(16) uint8_t g_ents[3][0x410];
+alignas(16) uint8_t g_actionstate[0x200];
+bool g_inEnter;
+uint32_t handle_for(uint32_t hash) { return hash ^ g_case.handleSalt; }
+int ent_slot(uint32_t h) {
+  if (h == handle_for(0x942cec71)) return 0;
+  return h == g_case.l0handle ? 1 : 2;
+}
+int ent_index(const void* e) {
+  if (!e) return 3;
+  for (int s = 0; s < 3; ++s)
+    if (e == g_ents[s]) return s;
+  std::abort();
+}
 
 std::vector<uint32_t> stickArgs(const stick::Args& a, bool mag, bool ang) {
   std::vector<uint32_t> w;
@@ -403,7 +429,7 @@ MSABI bool o_trkready(void* t) {
 MSABI void* o_findcomp(void* list, void* ci) {
   const uint64_t c = (uint64_t)ci - g_exe.base;
   if (list != g_actor + 0x58 && list != g_actor + 0x80) std::abort();
-  if (c == 0xb1f4bb0) return g_crawltrk;
+  if (c == 0xb1f4bb0) return g_inEnter && !g_case.trkPresent ? nullptr : g_crawltrk;
   if (c == 0xb21fd70) return &g_camcomp;
   if (c == 0xc22b320) return &g_movercomp;
   if (c == 0xc22ae20) return g_case.compA ? g_compA : nullptr;
@@ -710,8 +736,72 @@ MSABI bool o_nearend(void* anim, float k, uint64_t z) {
 }
 MSABI bool o_query(void* actor) {
   if (actor != g_actor) std::abort();
-  g_olog.add(kQuery, {});
+  g_olog.add(kActorQuery, {0x1454190});
   return g_case.query;
+}
+MSABI bool o_aq1(void* actor) {
+  if (actor != g_actor) std::abort();
+  g_olog.add(kActorQuery, {0x14541f0});
+  return g_case.q1;
+}
+MSABI bool o_aq2(void* actor) {
+  if (actor != g_actor) std::abort();
+  g_olog.add(kActorQuery, {0x14541b0});
+  return g_case.q2;
+}
+MSABI void o_drventer(void* drv, void* arg) {
+  if (drv != g_odrv || arg != g_enterarg) std::abort();
+  g_olog.add(kDrvEnter, {});
+}
+MSABI uint32_t* o_enterhandle(void* src, uint32_t* out) {
+  if (src != g_enterarg + 0x24) std::abort();
+  g_olog.add(kEnterHandle, {});
+  *out = g_case.enterHandle;
+  return out;
+}
+MSABI uint32_t* o_animhandle(void* anim, uint32_t* out, uint64_t hash, uint64_t z) {
+  if (anim != g_animobj) std::abort();
+  g_olog.add(kAnimHandle, {b32(hash), b32(z)});
+  *out = handle_for(b32(hash));
+  return out;
+}
+MSABI void* o_lookup(void* reg, uint64_t h) {
+  if (reg != (void*)RVA(0xba9da60)) std::abort();
+  g_olog.add(kLookup, {b32(h)});
+  const int s = ent_slot(b32(h));
+  return g_case.entPresent[s] ? g_ents[s] : nullptr;
+}
+MSABI float o_range(void* actor, void* ent, uint64_t hash) {
+  if (actor != g_actor) std::abort();
+  const int s = ent_index(ent);
+  g_olog.add(kRange, {uint32_t(s), b32(hash)});
+  return g_case.range[s][b32(hash) == 0x3bff28c9 ? 0 : 1];
+}
+MSABI void o_activate(void* anim, uint64_t h) {
+  if (anim != g_animobj) std::abort();
+  g_olog.add(kActivate, {b32(h)});
+}
+MSABI uint32_t* o_l0handle(void* list, uint32_t* out, uint64_t z) {
+  if (list != g_animobj + 0x70) std::abort();
+  g_olog.add(kL0Handle, {b32(z)});
+  *out = g_case.l0handle;
+  return out;
+}
+MSABI void* o_schemaname(const char* name) {
+  if (std::strcmp(name, "HeroStateWallCrawlMoveAction") != 0) std::abort();
+  return g_schema;
+}
+MSABI void* o_actionstate(void* drv) {
+  if (drv != g_odrv) std::abort();
+  return g_actionstate;
+}
+MSABI void o_actionapply(void* state, void*) {
+  if (state != g_actionstate) std::abort();
+  g_olog.add(kActionApply, {});
+}
+MSABI void o_objsetup(void* obj, uint64_t en, uint64_t a, uint64_t b) {
+  if (obj != &g_obj118) std::abort();
+  g_olog.add(kObjSetup, {b8(en), b8(a), b32(b)});
 }
 MSABI bool o_tm1138880(void* tm) {
   tm_self(tm);
@@ -856,6 +946,28 @@ void patch_all() {
   for (uint64_t s : {0x13ee3f6ull, 0x13ee401ull, 0x13dc324ull, 0x13dc32full}) patch_call(s, (void*)&o_findcomp);
   patch_call(0x13ee505, (void*)&o_stick);
   patch_call(0x13dc34d, (void*)&o_contacts);
+
+  g_drvvt[0xd0 / 8] = (void*)RVA(0x13eae80);
+  patch_call(0x13dbca3, (void*)&o_drventer);
+  patch_call(0x13dbcb4, (void*)&o_enterhandle);
+  patch_call(0x13dbcc4, (void*)&o_wallent);
+  patch_call(0x13dbcd6, (void*)&o_wallmat);
+  for (uint64_t s : {0x13eaf2cull, 0x13ea3b4ull}) patch_call(s, (void*)&o_up);
+  patch_call(0x13ea2aa, (void*)&o_schemaname);
+  patch_call(0x13ea2d9, (void*)&o_field);
+  patch_call(0x13ea2f9, (void*)&o_msgset);
+  patch_call(0x13ea301, (void*)&o_actionstate);
+  patch_call(0x13ea30d, (void*)&o_actionapply);
+  for (uint64_t s : {0x13ea32bull, 0x13ea336ull}) patch_call(s, (void*)&o_findcomp);
+  patch_call(0x13ea360, (void*)&o_aq1);
+  patch_call(0x13ea36d, (void*)&o_aq2);
+  patch_call(0x13ea389, (void*)&o_objsetup);
+  for (uint64_t s : {0x13ed63eull, 0x13ed7d7ull}) patch_call(s, (void*)&o_animhandle);
+  for (uint64_t s : {0x13ed64eull, 0x13ed6ccull, 0x13ed7e9ull}) patch_call(s, (void*)&o_lookup);
+  for (uint64_t s : {0x13ed669ull, 0x13ed6fdull, 0x13ed72dull, 0x13ed807ull, 0x13ed837ull})
+    patch_call(s, (void*)&o_range);
+  for (uint64_t s : {0x13ed6a4ull, 0x13ed85dull}) patch_call(s, (void*)&o_activate);
+  patch_call(0x13ed6bc, (void*)&o_l0handle);
 }
 
 // ---- port-side world ----------------------------------------------------------------------------------------
@@ -1070,9 +1182,9 @@ struct PortWorld : MoveWorld {
     *n = g_case.nContacts;
     return g_case.contactsNull ? nullptr : g_case.contacts;
   }
-  bool Query1454190() override {
-    log.add(kQuery, {});
-    return g_case.query;
+  bool ActorQuery(uint32_t rva) override {
+    log.add(kActorQuery, {rva});
+    return rva == 0x1454190 ? g_case.query : rva == 0x14541f0 ? g_case.q1 : g_case.q2;
   }
   bool Tm1138880() override {
     log.add(kTm1138880, {});
@@ -1126,6 +1238,44 @@ struct PortWorld : MoveWorld {
     *p = g_case.edgeP, *n = g_case.edgeN, *flip = g_case.edgeFlip;
     return true;
   }
+
+  uint8_t trk58 = g_case.trk58;
+  void DriverOnEnter() override { log.add(kDrvEnter, {}); }
+  uint32_t EnterHandle() override {
+    log.add(kEnterHandle, {});
+    return g_case.enterHandle;
+  }
+  uint32_t AnimHandle(uint32_t hash) override {
+    log.add(kAnimHandle, {hash, 0});
+    return handle_for(hash);
+  }
+  uint32_t Layer0Handle() override {
+    log.add(kL0Handle, {0});
+    return g_case.l0handle;
+  }
+  const void* Entity(uint32_t h) override {
+    log.add(kLookup, {h});
+    const int s = ent_slot(h);
+    return g_case.entPresent[s] ? g_ents[s] : nullptr;
+  }
+  uint8_t EntityFlags(const void* e) override { return g_case.entFlags[ent_index(e)]; }
+  float EntityLength(const void* e) override { return g_case.entLen[ent_index(e)]; }
+  float EntityRange(const void* e, uint32_t hash) override {
+    const int s = ent_index(e);
+    log.add(kRange, {uint32_t(s), hash});
+    return g_case.range[s][hash == 0x3bff28c9 ? 0 : 1];
+  }
+  void AnimActivate(uint32_t h) override { log.add(kActivate, {h}); }
+  void ActionMessage(int32_t m) override {
+    log.add(kMsg, {0x8011f4c8, 4, uint32_t(m)});
+    log.add(kActionApply, {});
+  }
+  bool TrackerReset() override {
+    if (!g_case.trkPresent) return false;
+    trk58 &= ~2;
+    return true;
+  }
+  void ObjSetup(bool en) override { log.add(kObjSetup, {en, 1, 0}); }
 };
 
 // ---- random cases -------------------------------------------------------------------------------------------
@@ -1181,14 +1331,14 @@ void make_case(Rng& r, Case& c) {
   e.hasTracker = r.chance(50);
   e.animA0 = r.chance(70);
   e.animA8 = r.chance(30);
-  e.tracker50 = r.uni(0.0f, 0.4f);
+  e.tracker50 = r.chance(10) ? __builtin_bit_cast(float, 0x3e4ccccdu) : r.uni(0.0f, 0.4f);
   c.dt = r.uni(0.005f, 0.05f);
 
   c.up[0] = r.near(e.moverUp);
   c.up[1] = r.chance(80) ? c.up[0] : r.unit();
   if (r.chance(3)) {
-    const float ys[] = {0.25f, -0.25f, 0.85f, -0.85f};
-    const float y = ys[r.next() % 4];
+    const float ys[] = {0.25f, -0.25f, 0.85f, -0.85f, 0.95f, -0.95f};
+    const float y = ys[r.next() % 6];
     e.moverUp = {0.0f, y, std::sqrt(1.0f - y * y)};
     c.up[0] = c.up[1] = {0.0f, 1.0f, 0.0f};
   }
@@ -1321,6 +1471,19 @@ void make_case(Rng& r, Case& c) {
   const float es = r.chance(30) ? r.uni(0.7f, 0.8f) : r.uni(-1.0f, 1.0f);
   const Vec3 et = r.v(1.0f);
   c.edgeP = {pos.x + c.edgeN.x * es + et.x, pos.y + c.edgeN.y * es + et.y, pos.z + c.edgeN.z * es + et.z};
+
+  c.enterFlags = uint8_t(r.next() & (r.chance(30) ? 0xf0 : 0xff));
+  c.enterHandle = uint32_t(r.next()), c.handleSalt = uint32_t(r.next()), c.l0handle = uint32_t(r.next());
+  for (int k = 0; k < 3; ++k) {
+    c.entPresent[k] = r.chance(70);
+    c.entFlags[k] = uint8_t(r.chance(25) ? 4 : r.next() & 0xfb);
+    c.entLen[k] = r.uni(0.1f, 3.0f);
+  }
+  for (auto& rg : c.range)
+    for (float& v : rg) v = r.chance(30) ? -1.0f : r.chance(5) ? __builtin_nanf("") : r.chance(5) ? 0.0f : r.uni(0.0f, 3.0f);
+  if (!c.entPresent[1]) c.range[2][0] = r.uni(0.0f, 3.0f);
+  c.trkPresent = r.chance(80), c.q1 = r.chance(50), c.q2 = r.chance(50);
+  c.trk58 = uint8_t(r.next());
 }
 
 void setup_original(const Case& c, uint8_t* drv) {
@@ -1390,6 +1553,10 @@ void setup_original(const Case& c, uint8_t* drv) {
   g_edgerec[0x227] = c.edge227;
   put_v(g_edgerec, 0x134, c.edgeP);
   put_v(g_edgerec, 0x158, c.edgeN);
+
+  g_enterarg[0x54] = c.enterFlags;
+  for (int k = 0; k < 3; ++k) g_ents[k][4] = c.entFlags[k], put_f(g_ents[k], 0x400, c.entLen[k]);
+  g_crawltrk[0x58] = c.trk58;
 }
 
 std::string fmt_call(const Call& c) {
@@ -1413,6 +1580,8 @@ int main(int argc, char** argv) {
   auto origB = (MSABI void (*)(void*, float))RVA(0x13dca40);
   auto origBase = (MSABI void (*)(void*))RVA(0x13dbf30);
   auto origCheck = (MSABI bool (*)(void*))RVA(0x13ea460);
+  auto origEnter = (MSABI void (*)(void*, void*))RVA(0x13e9ff0);
+  long nEnter = 0, nEnterForce = 0, nEnterFlip = 0, nEnterResteer = 0, nEnterAim = 0;
   long nTaken = 0, nTmCalls = 0, nEdge = 0, nEdgeStick = 0, nEdgeCam = 0, nPost = 0, nReq = 0, nLast = 0;
   long nStickDir = 0;
   long nB = 0, nSendB = 0, nSetFade = 0, nWallId = 0;
@@ -1426,6 +1595,10 @@ int main(int argc, char** argv) {
     setup_original(g_case, odrv);
     g_olog = Log{};
     orig(odrv, g_case.dt);
+    nRev += odrv[0x2a5];
+    int32_t smode;
+    std::memcpy(&smode, odrv + 0x1e8, 4);
+    if (smode >= 0x17 && smode <= 0x19) nSpeed[smode - 0x17]++;
 
     MoveLocal pd;
     std::memcpy((void*)&pd, g_case.drv, sizeof pd);
@@ -1447,6 +1620,18 @@ int main(int argc, char** argv) {
     const bool oTaken = origCheck(odrv);
     const bool pTaken = CheckTransitions(pd, g_case.env, pw);
     nTaken += oTaken;
+    const size_t nPre2 = g_olog.calls.size();
+    if (g_case.env.hasObj) {
+      g_inEnter = true;
+      origEnter(odrv, g_enterarg);
+      g_inEnter = false;
+      OnEnter(pd, g_case.enterFlags, g_case.env, pw);
+      ++nEnter;
+      nEnterForce += pd.forceFace;
+      nEnterFlip += pd.objFlip;
+      nEnterResteer += pd.resteer;
+      for (size_t k = nPre2; k < g_olog.calls.size(); ++k) nEnterAim += g_olog.calls[k].kind == kObjPos;
+    }
     for (size_t k = nPre; k < g_olog.calls.size(); ++k) {
       const Call& cl = g_olog.calls[k];
       nTmCalls += cl.kind == kTm;
@@ -1459,7 +1644,8 @@ int main(int argc, char** argv) {
     }
 
     nCalls += (long)g_olog.calls.size();
-    for (auto& cl : g_olog.calls) {
+    for (size_t k = 0; k < nPre; ++k) {
+      const Call& cl = g_olog.calls[k];
       nSteerStick += cl.kind == kStick && cl.w[0] == 0;
       nRand += cl.kind == kRand;
       nTrk += cl.kind == kTrkSteer;
@@ -1476,15 +1662,11 @@ int main(int argc, char** argv) {
       nStickDir += cl.kind == kStickPolar && g_case.polarMag > 0.4f;
     }
     nSteerCam += g_olog.nCam > 0;
-    nRev += odrv[0x2a5];
     if (g_olog.nCam) nMode[g_case.env.mode]++;
-    int32_t smode;
-    std::memcpy(&smode, odrv + 0x1e8, 4);
-    if (smode >= 0x17 && smode <= 0x19) nSpeed[smode - 0x17]++;
 
     bool bad = std::memcmp(odrv, &pd, sizeof pd) != 0 || !(g_olog.calls == pw.log.calls) ||
                obj_word(0x80) != pw.obj80 || obj_word(0x84) != pw.obj84 || xform_fade() != pw.fade ||
-               oTaken != pTaken;
+               oTaken != pTaken || g_crawltrk[0x58] != pw.trk58;
     if (bad) {
       if (nBad < 5) {
         std::printf("case %ld mismatch (obj +0x80 %x/%x +0x84 %x/%x, taken %d/%d) look %a %a %a\n", i,
@@ -1520,5 +1702,8 @@ int main(int argc, char** argv) {
   std::printf("wallcrawl move transitions 0x13ea460 (last): %ld cases, %ld taken, %ld transition calls, %ld reached "
               "the last, %ld ceiling events, %ld target requests, %ld edge records (steer: stick %ld, camera %ld)\n",
               N, nTaken, nTmCalls, nLast, nPost, nReq, nEdge, nEdgeStick, nEdgeCam);
+  std::printf("wallcrawl move OnEnter 0x13e9ff0 (after the transitions, with an object): %ld cases, %ld forced "
+              "facings, %ld aim tests, %ld objFlip, %ld resteers\n",
+              nEnter, nEnterForce, nEnterAim, nEnterFlip, nEnterResteer);
   return nBad ? 1 : 0;
 }

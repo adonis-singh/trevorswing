@@ -132,8 +132,31 @@ Evidence: the oracle runs it after base motion with a fake TM vtable (answers pe
 mismatches; 33/35 mutations caught (the two misses reassociate a sum and only change results within one ulp of a
 threshold).
 
+## Move OnEnter 0x13e9ff0 (ported, `wallcrawl::OnEnter`, `port/wallcrawl/enter.cpp`)
+
+1. Base OnEnter 0x13dbc90 (all crawl states): StateDriverBase vf11 0x3678b70, +0x140 = 0x34d2e50(arg+0x24)
+   (entity handle), wall = its matrix (identity without one), base = Inverse(wall).
+2. vf26 0x13eae80: ref = moverUp x platformUp, or the actor's row 0 when |platformUp . moverUp| >= 0.95;
+   frame = BasisFromDirY 0x311e700(moverUp, Norm(ref x moverUp)) * Mat3_Inverse(wall 3x3).
+3. moveDir = actor row 2 * Inverse(wall 3x3); faceDir = forcedDir2 = moveDir, forcedDir = 0, angle = 1e30,
+   heldAng/heldMag/angVel/altTime/altAngle/f29c/+0x2a0..+0x2a3/clipHash/f1fc/reversed = 0, speedMode =
+   prevMode = -1. (The binary also stores modeTime = 10; Speed overwrites it with 0 because speedMode is -1.)
+4. 0x13ed5f0 clip setup: animLimit/endPhase/forceEnd = 1000, forceFace = 0; animLimit = config 0x3bff28c9 of
+   the anim 0x942cec71 entity (1000 when negative; 0.5 without the entity), then 0x28cc150 on it. Layer 0 clip
+   without entity flag 4 and arg+0x54 bit 4: forceFace = 1, endPhase = its 0x3bff28c9 config (its length +0x400
+   when negative/NaN), forceEnd = its 0x372bbe14 config (endPhase when negative/NaN), 0x13ee820(dt 0). Else
+   with arg+0x54 bits 0-3 the clip 0x3cea963b / 0x94ec17a6 / 0x80086153 / 0xd7391c3b (lowest bit first) does
+   the same, but the length and the 0x372bbe14 config come from the layer 0 entity (the binary reads it even
+   when null); without those bits and without a usable layer 0 clip endPhase = forceEnd = 0.5.
+5. Speed(dt 0); 'HeroStateWallCrawlMoveAction' message 0x8011f4c8 = speedMode to the action state (+0x194);
+   crawl tracker component 0xb1f4bb0: +0x58 &= ~2 and, when +0x50 >= 0.2, +0x2a0 = +0x2a1 = 1.
+6. 0x1060870(obj, 0x14541f0(actor) && !0x14541b0(actor), 1, 0); objFlip = (obj row 2 . platformUp > 0) and
+   obj row 2 . (frame*wall).r1 < -0.5; object mode 1 (+0x80 = 1, +0x84 = 2).
+Evidence: oracle stage after the transitions (cases with the object): 625k of 1M cases, 0 mismatches; 30/31
+mutations caught (the miss is the exact -0.5 boundary).
+
 ## Not ported yet
 
-Move OnEnter/OnExit, the Idle state's batches and CheckTransitions 0x13e7f10, the other states, TransitionWallCrawlEnter,
+Move OnExit, the Idle state's batches and CheckTransitions 0x13e7f10, the other states, TransitionWallCrawlEnter,
 WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, and 0x144e4f0 (StickAt: StickDirection of
 CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05, 4, 0)) for the host.

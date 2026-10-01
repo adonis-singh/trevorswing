@@ -13,7 +13,8 @@ namespace msm2::wallcrawl {
 struct BaseLocal {
   uint8_t pad0[0x18];
   float timeScale;      // +0x18
-  uint8_t pad1c[0x144 - 0x1c];
+  uint8_t pad1c[0x140 - 0x1c];
+  uint32_t entity;      // +0x140: handle of the entity the hero crawls on (OnEnter, from the transition data)
   Mat4 wall;            // +0x144: world matrix of the entity the hero crawls on (identity when none)
   Mat4 base;            // +0x184: Inverse(wall); the frame is built on its rows
   Vec3 look;            // +0x1c4: look direction (sent by phase B, set on [cache+0x2c8])
@@ -23,7 +24,8 @@ struct BaseLocal {
   uint8_t hidden;       // +0x1dc
   uint8_t pad1dd[0xb];
 };
-static_assert(offsetof(BaseLocal, timeScale) == 0x18 && offsetof(BaseLocal, wall) == 0x144 &&
+static_assert(offsetof(BaseLocal, timeScale) == 0x18 && offsetof(BaseLocal, entity) == 0x140 &&
+              offsetof(BaseLocal, wall) == 0x144 &&
               offsetof(BaseLocal, base) == 0x184 && offsetof(BaseLocal, look) == 0x1c4 &&
               offsetof(BaseLocal, savedFade) == 0x1d8 && offsetof(BaseLocal, hidden) == 0x1dc &&
               sizeof(BaseLocal) == 0x1e8);
@@ -141,6 +143,10 @@ class BaseWorld {
   // With the actor's components 0xc22ae20 and 0xb1e7120 and [B+0x50] non-null: 0x348a940([B+0x50],
   // 0x4453c00, 0x73420c96, 0.02, mag, ang), true. False otherwise, mag and ang untouched.
   virtual bool StickPolar(float* mag, float* ang) = 0;
+
+  // Base OnEnter 0x13dbc90.
+  virtual void DriverOnEnter() = 0;                       // StateDriverBase vf11 0x3678b70(driver, arg)
+  virtual uint32_t EnterHandle() = 0;                     // 0x34d2e50(arg+0x24): entity handle, 0 if unresolved
 };
 
 // Calls the motion makes, in the order the original makes them.
@@ -184,7 +190,7 @@ class MoveWorld : public BaseWorld {
   // are its slots by byte offset, true when the transition was taken.
   virtual bool AnimNearEnd() = 0;                    // 0x28cb900([cache+0x50], 0.05, 0)
   virtual const uint8_t* Contacts(int32_t* n) = 0;   // 0x351f060(component 0xc22b880, &n); null without it
-  virtual bool Query1454190() = 0;                   // 0x1454190(actor)
+  virtual bool ActorQuery(uint32_t rva) = 0;         // rva(actor): 0x1454640(actor, fn) != 0 (0x1454190, ...)
   virtual bool Tm1138880() = 0;                      // 0x1138880(TM)
   virtual void PostEvent(uint32_t actorId) = 0;      // 0x2a3eea0(0xbb51c20, 0x9d2744ef, id, 0,0,0,0,0, 1, 0,0, 0,0)
   virtual bool TmIdle() = 0;                         // +0x68 (1, 0, 0, 1, 0xddf8fe39, 0, 1.0f, 0,0,0,0, 0.0f, 0)
@@ -214,6 +220,20 @@ class MoveWorld : public BaseWorld {
   // 0xf58b20([cache+0x298], 0): point +0x134, normal +0x158, flip +0x225. False when [cache+0x298] is null
   // or the record's +0x227 is 0.
   virtual bool EdgeRecord(Vec3* p, Vec3* n, bool* flip) = 0;
+
+  // OnEnter 0x13e9ff0 and its clip setup 0x13ed5f0. Entities are opaque registry entries.
+  virtual uint32_t AnimHandle(uint32_t hash) = 0;         // 0x28ce180([driver+0x120], &h, hash, 0)
+  virtual uint32_t Layer0Handle() = 0;                    // Handle_Get 0x28d2480([driver+0x120]+0x70, &h, 0)
+  virtual const void* Entity(uint32_t h) = 0;             // EntityRegistry_Lookup 0x28b6720(.data 0xba9da60, h)
+  virtual uint8_t EntityFlags(const void* ent) = 0;       // ent +4
+  virtual float EntityLength(const void* ent) = 0;        // ent +0x400
+  virtual float EntityRange(const void* ent, uint32_t hash) = 0;  // EntityConfig_Range 0x3257000(actor, ent, hash)
+  virtual void AnimActivate(uint32_t h) = 0;              // 0x28cc150([driver+0x120], h)
+  // 'HeroStateWallCrawlMoveAction' message (0x3505f00) with 0x8011f4c8 = speedMode, applied by 0x13e9710 to
+  // the action state 0x3674340([driver+0x48]) (+0x194 = speedMode).
+  virtual void ActionMessage(int32_t speedMode) = 0;
+  virtual bool TrackerReset() = 0;                        // component 0xb1f4bb0: +0x58 &= ~2; false without it
+  virtual void ObjSetup(bool en) = 0;                     // 0x1060870([driver+0x118], en, 1, 0)
 };
 
 // HeroStateWallCrawlMoveLocal vf19 0x13eb1f0: rebuilds the frame, steers the move direction from the stick or
@@ -226,6 +246,21 @@ Vec3 SteerCamera(MoveLocal& d, const MoveEnv& e, MoveWorld& w);
 // 0x13edb70(actor, frame, ang): steer direction for stick angle ang (radians) relative to the camera, on the
 // frame L = frame * wall.
 Vec3 CameraSteer(const Mat4& cam, const Mat3& L, float ang, int32_t mode);
+
+// Base OnEnter 0x13dbc90 (all crawl states): driver OnEnter, entity handle into +0x140, wall and base.
+void BaseOnEnter(BaseLocal& d, BaseWorld& w);
+// vf26 0x13eae80: frame = BasisFromDirY(moverUp, Norm(ref x moverUp)) * Inverse(wall 3x3); ref = the actor's
+// row 0 when the platform up and mover up are within 0.95 of parallel, else moverUp x platform up.
+void RebuildFrame(MoveLocal& d, const MoveEnv& e, MoveWorld& w);
+// vf11 0x13e9ff0: base OnEnter, frame, moveDir from the actor's row 2 in wall coordinates, field reset, clip
+// setup 0x13ed5f0 (flags = transition data +0x54), Speed(0), action message, tracker reset, object setup and
+// objFlip, object mode 1.
+void OnEnter(MoveLocal& d, uint8_t flags, const MoveEnv& e, MoveWorld& w);
+// 0x13ed5f0: animLimit, endPhase, forceEnd and forceFace from the clip configs (0x3bff28c9 end, 0x372bbe14
+// force end) of the anim 0x942cec71, the layer 0 clip (flags bit 4) or the clip picked by flags bits 0-3.
+void ClipSetup(MoveLocal& d, uint8_t flags, const MoveEnv& e, MoveWorld& w);
+// 0x13ee820: root motion of layer 0 from now to endPhase in world space; object +0x118 aims at it.
+void AimEnd(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w);
 
 // vf12 0x13ea460: the Move state's transitions, in priority order; true when one was taken.
 bool CheckTransitions(const MoveLocal& d, const MoveEnv& e, MoveWorld& w);
