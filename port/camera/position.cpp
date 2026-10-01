@@ -90,26 +90,28 @@ float CollisionLine_Clamp(const CollisionLine& l, float s, float tgt) {
   return s;
 }
 
-void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& woff, Vec3& out, float& scale,
-                            const CollisionGame& g) {
+void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& from, const Vec3& woff, float min_dist,
+                            Vec3& out, float& scale, const CollisionGame& g) {
   const float zero = 0.0f, one = F(0x3f800000);
   c.dt = static_cast<float>(g.gdt);
   c.lim_a = g.lim_a;
   c.lim_b = g.lim_b;
   float L = Len(woff);
+  float d_target, d_limit;
+  const CollisionLine& line = g.query->query(from, woff, c.radius, min_dist, d_target, d_limit);
   float s = one;
   if (snap) {
-    if (L < zero || L > zero) s = fmin_sse(fmax_sse(fmin_sse(g.d2, g.d1) / L, zero), one);
+    if (L < zero || L > zero) s = fmin_sse(fmax_sse(fmin_sse(d_target, d_limit) / L, zero), one);
   } else {
     float inv = one / L;
-    float tgt = L >= F(0x38d1b717) ? inv * g.d2 : zero;
+    float tgt = L >= F(0x38d1b717) ? inv * d_target : zero;
     float prev = scale;
     float t = fmin_sse(fmax_sse((g.speed - F(0x3d4ccccd)) * F(0x40555556), zero), one);
     float k = (c.rate_fast - c.rate_slow) * t + c.rate_slow;
     float cur = scale;
     if (cur > tgt)
-      k = crt_powf(Ramp(g.d2, c.in_d0, c.in_d1), c.in_exp) * (c.in_rate_far - c.in_rate_near) + c.in_rate_near;
-    float ns = fmin_sse(inv * g.d1, ExpDecay(cur, tgt, k, c.dt));
+      k = crt_powf(Ramp(d_target, c.in_d0, c.in_d1), c.in_exp) * (c.in_rate_far - c.in_rate_near) + c.in_rate_near;
+    float ns = fmin_sse(inv * d_limit, ExpDecay(cur, tgt, k, c.dt));
     scale = ns;
     float lo = Len(out);
     float r = ns;
@@ -117,7 +119,7 @@ void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& woff, Vec
       r = inv * lo;
       scale = r;
     }
-    s = CollisionLine_Clamp(g.line, r, tgt);
+    s = CollisionLine_Clamp(line, r, tgt);
   }
   scale = s;
   out = SetLen(woff, s * L);
@@ -134,7 +136,7 @@ void FollowCameraMover_Place(FollowCameraMover& mv, const Vec3& prev_world, bool
     mv.offset = mv.off_world;
     return;
   }
-  CameraCollision_Update(*coll, snap, mv.off_world, mv.offset, mv.coll_scale, g);
+  CameraCollision_Update(*coll, snap, mv.pivot, mv.off_world, mv.coll_f364, mv.offset, mv.coll_scale, g);
 }
 
 bool FollowCameraMover_Position(FollowCameraMover& mv, float dt, bool snap, bool collide, const MoverPosGame& g,

@@ -94,12 +94,32 @@ struct MoverInputs {
   Hook gyro{rec, "mover_gyro"}, lim{rec, "mover_limiter"};
   Hook late{rec, "fc_late"}, late80{rec, "fc_late80"}, late120{rec, "fc_late120"}, blend{rec, "fc_blend"};
   Hook pab{rec, "pl_ab"}, pcomp{rec, "pl_comp"}, panim{rec, "pl_anim"}, pstand{rec, "pl_stand"};
-  Hook q1{rec, "cam_q1a8"}, q2{rec, "cam_q1ac"};
+  Hook q1{rec, "cam_q1a8"}, q2{rec, "cam_q1ac"}, cql{rec, "cq_line"};
   bool late_present = rec.hook_by_name("pl_stand") != nullptr;
   std::vector<ts::Call> fol = calls_if(rec, "mod_follower"), set = calls_if(rec, "mod_tsettle"),
                         tfp = plain_tf(rec);
   std::vector<std::pair<size_t, const ts::Call*>> mods;
 
+  // The recorded world query (coll_query); its inputs must be the ones cq_line recorded, when it did.
+  struct ReplayQuery final : CollisionQuery {
+    const ts::Call* qc = nullptr;
+    const ts::Call* lc = nullptr;
+    CollisionLine line{};
+    const CollisionLine& query(const Vec3& from, const Vec3& dir, float margin, float min_dist, float& d_target,
+                               float& d_limit) override {
+      d_target = ts::at<float>(qc->post_dump("d2"), 0);
+      d_limit = ts::at<float>(qc->post_dump("d1"), 0);
+      line = load<CollisionLine>(qc->post_dump("line"));
+      if (lc && (std::memcmp(&from, lc->pre_dump("from").data(), sizeof from) ||
+                 std::memcmp(&dir, lc->pre_dump("dir").data(), sizeof dir) ||
+                 bits(margin) != bits(lc->pre_regs().xmm_f(3)) ||
+                 bits(min_dist) != bits(ts::at<float>(lc->pre_dump("mind"), 0)))) {
+        std::fprintf(stderr, "frame %llu: collision query inputs differ from cq_line\n", (unsigned long long)qc->frame);
+        std::abort();
+      }
+      return line;
+    }
+  } rq;
   CameraCollision comp{};
   FollowController hero{};
   bool late_missing = false;  // last pos(): the late update ran in a session recorded without its input hooks
@@ -177,9 +197,9 @@ struct MoverInputs {
     auto qpre = load<CameraCollision>(qc->pre_dump("comp"));
     g.cg.lim_a = qpre.lim_a;
     g.cg.lim_b = qpre.lim_b;
-    g.cg.d1 = ts::at<float>(qc->post_dump("d1"), 0);
-    g.cg.d2 = ts::at<float>(qc->post_dump("d2"), 0);
-    g.cg.line = load<CollisionLine>(qc->post_dump("line"));
+    rq.qc = qc;
+    rq.lc = cql.in(rec, *qc);
+    g.cg.query = &rq;
     if (const ts::Call* s = spd.in(rec, *k)) g.cg.speed = s->pre_regs().xmm_f(0);
     return g;
   }

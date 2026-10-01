@@ -58,6 +58,23 @@ public:
     virtual void target(cam::CameraTargetGame& g) = 0;
 };
 
+// The camera's CameraCollisionLine query (vf 0x60 with one vf 0x58 call) on the world's sphere sweeps; the world
+// points g.pos.cg.query at it.
+class WorldCollisionQuery final : public cam::CollisionQuery {
+public:
+    WorldCollisionQuery(const cam::CollisionLineCfg& cfg, cam::CollisionSweeps& sweeps) : cfg_(cfg), sweeps_(sweeps) {}
+    const cam::CollisionLine& query(const msm2::Vec3& from, const msm2::Vec3& dir, float margin, float min_dist,
+                                    float& d_target, float& d_limit) override {
+        cam::CameraCollisionLine_Query(line_, cfg_, from, dir, margin, min_dist, d_target, d_limit, sweeps_);
+        return line_;
+    }
+
+private:
+    cam::CollisionLineCfg cfg_;
+    cam::CollisionSweeps& sweeps_;
+    cam::CollisionLine line_{};
+};
+
 // Targets SwingCam (0x9be2c0, CameraRollEffect +0x4c..) and Output (0x9bd8a0, CameraPitchEffect +0x4c..) send
 // to the camera effects: value, gain, damp, speed (-1 = keep).
 struct CameraEffectTarget {

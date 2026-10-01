@@ -2,6 +2,8 @@
 // order; results of engine queries the originals make (component lookups, hero state, clocks) come in
 // through SwingCamWorld, filled by the host (the GTA plugin, or a test from a recording).
 #pragma once
+#include <vector>
+
 #include "msm2/camera_config.h"
 #include "msm2/camera_layout.h"
 #include "msm2/math.h"
@@ -272,8 +274,8 @@ struct TargetSettleGame {
 // also while turning (mode 2), or on stick input; after the delay runs TargetFacing and returns true.
 bool FollowModifierTargetSettle_Update(FollowModSettle& m, FollowModCtx& ctx, bool last, const TargetSettleGame& g);
 
-// CameraCollisionLine +0xb8..+0x2c8 after its world query vf 0x60 (0x334a440): distance samples (scale units)
-// with a hit flag, read by vf 0x68 0x334c4c0.
+// CameraCollisionLine +0xb8..+0x2c8, written by its world query vf 0x58: distance samples (fractions of the
+// offset length) where the line enters (hit 0) or leaves (hit 1) soft geometry, read by vf 0x68 0x334c4c0.
 struct CollisionLine {
   struct Sample {
     float v;
@@ -281,24 +283,63 @@ struct CollisionLine {
     uint8_t pad[3];
   } e[64];
   uint32_t n;
-  uint8_t pad[4];
-  float lim;  // +0x2c0
+  float first;  // +0x2bc first entry sample, 1 without one
+  float lim;    // +0x2c0 last exit sample, 2 without one
   uint8_t pad2[4];
 };
 static_assert(sizeof(CollisionLine) == 0x210 && offsetof(CollisionLine, n) == 0x200 &&
-              offsetof(CollisionLine, lim) == 0x208);
+              offsetof(CollisionLine, first) == 0x204 && offsetof(CollisionLine, lim) == 0x208);
+
+// CameraCollisionLine fields read by its query: +0x74 enabled, sphere sweep radii +0xb0 (target distance and
+// samples) and +0xb4 (limit distance).
+struct CollisionLineCfg {
+  bool enabled = false;
+  float r_target = 0, r_limit = 0;
+};
+// One hit of a sphere sweep: CollResult_HitPosition 0x2bf1a40, CollResult_HitFlags 0x2bf1880 (bit 6: soft
+// geometry the camera may enter).
+struct CollisionHit {
+  Vec3 pos;
+  uint32_t flags;
+};
+// Sphere sweeps 0x2c00950 (world 0x9f57530) with the filter 0x334a440 builds: layer 0xb, flags 0x20, the camera
+// actor's collision group (+0x78), the hero actor and its rigid body ignored.
+class CollisionSweeps {
+public:
+  virtual ~CollisionSweeps() = default;
+  // Every hit of the sweep in result order; false when the sweep returns no result.
+  virtual bool sweep(const Vec3& from, const Vec3& to, float radius, std::vector<CollisionHit>& hits) = 0;
+};
+// vf 0x58 0x334bcd0 (GetMaxAvailableDistance)(line, from, dir, margin, &a, &b, filter, min_dist): a = distance
+// along dir to the nearest hit of the r_target sweep from near `from` out to from + dir, b = the same for the
+// r_limit sweep (only when the first returned a result), both less margin and starting at |dir|; soft geometry
+// counts only within 0.35 of the end and otherwise adds entry samples, and a reverse r_target sweep adds its exit
+// samples; then 0x334c7d0. Hits nearer than min_dist are ignored. Without cfg.enabled only a, b, n, first and lim
+// are reset.
+void CameraCollisionLine_Query(CollisionLine& line, const CollisionLineCfg& cfg, const Vec3& from, const Vec3& dir,
+                               float margin, float min_dist, float& a, float& b, CollisionSweeps& w);
+// 0x334c7d0: sorts the samples, drops the ones nested inside another entry / exit pair, sets first and lim.
+void CollisionLine_Finish(CollisionLine& l);
 
 // 0x334c4c0 (CameraCollisionLine vf 0x68): the non-snap collision scale s adjusted to the samples; tgt is the
 // query target scale.
 float CollisionLine_Clamp(const CollisionLine& l, float s, float tgt);
 
+// World query vf 0x60 0x334a440 of the collision component (vf 0x58 once, twice when the hero's actor has the
+// 0x35357e0 object): from = mv.pivot, dir = mv.off_world, margin = component radius (+0x48), min_dist =
+// mv.coll_f364. Returns the CameraCollisionLine samples it leaves.
+class CollisionQuery {
+public:
+  virtual ~CollisionQuery() = default;
+  virtual const CollisionLine& query(const Vec3& from, const Vec3& dir, float margin, float min_dist, float& d_target,
+                                     float& d_limit) = 0;
+};
 // Game queries of CameraCollisionBase vf 0x50 (0x3349f90).
 struct CollisionGame {
-  float lim_a, lim_b;  // component 0xc200760 +0x2d4/+0x2d8, 0 without it
-  float d1, d2;        // results of the world query vf 0x60 (0x334a440), replayed
-  CollisionLine line;  // samples after the same query
-  float speed;         // 0x29838f0
-  double gdt;          // global 0x14c10e6e8
+  float lim_a, lim_b;     // component 0xc200760 +0x2d4/+0x2d8, 0 without it
+  CollisionQuery* query;  // vf 0x60
+  float speed;            // 0x29838f0
+  double gdt;             // global 0x14c10e6e8
 };
 
 // Engine reads of the mode 3 (WallPerch) late update 0xf7ab40.
@@ -332,10 +373,10 @@ Vec3 FollowCameraMover_Pivot(const FollowCameraMover& mv, const Vec3& target, co
 // vf 0xc0 0x99a0d0 (0x33435d0 + extra distance): off_local blended between off_level and off_neg/off_pos by
 // dot(view z, basis y), pivot, off_world = off_local rotated by look; coll_scale kept from growing the length.
 void FollowCameraMover_Offset(FollowCameraMover& mv, const Mat4& look, const Vec3& target, const Mat4& cam);
-// CameraCollisionBase vf 0x50 0x3349f90: out = woff scaled to the collision-limited length; scale smoothed with
-// ExpDecay unless snap.
-void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& woff, Vec3& out, float& scale,
-                            const CollisionGame& g);
+// CameraCollisionBase vf 0x50 0x3349f90: out = woff scaled to the collision-limited length (query from `from`,
+// hits nearer than min_dist ignored); scale smoothed with ExpDecay unless snap.
+void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& from, const Vec3& woff, float min_dist,
+                            Vec3& out, float& scale, const CollisionGame& g);
 // vf 0xc8 0x3343aa0: without collide, offset rotates with the change of off_world; with it, 0x334ae60.
 void FollowCameraMover_Place(FollowCameraMover& mv, const Vec3& prev_world, bool snap, bool collide,
                              CameraCollision* coll, const CollisionGame& g);
