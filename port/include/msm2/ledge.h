@@ -195,4 +195,33 @@ struct EntityLookup {
 int FillList(const ListLimits& l, const Vec3& P, const CurveXform* const* cands, int n, EntityLookup& world,
              Entry* out);
 
+// A HeroTraversalConfig search block: PoleSwingConfig (+0xd8, list 0) and WallClimbSearchData (+0xc0, list 1).
+struct SearchLimits {
+  float distanceForward;  // +0x08 -> perp
+  float distanceSide;     // +0x0c -> along
+  float heightA;          // +0x10: PoleSwingHeightMax -> dyMax; WallClimb HeightMin -> dyMin
+  float heightB;          // +0x14: PoleSwingHeightMin -> dyMin; WallClimb HeightMax -> dyMax
+};
+
+// LedgePathHunter state a host keeps between frames: hunter +0x4c8b0 .. +0x4c963 and one buffer of lists.
+struct Hunter {
+  float range;          // +0x4c8b0
+  float rangeOverride;  // +0x4c8b4 (used when > 0)
+  ListConfig cfg;
+  int count[kLists];
+  Entry lists[kLists][kListCap];
+};
+// The constructor 0xf9d880's part of it: lists 0 and 1 from the traversal config, lists 2-8 constant
+// (docs/re/ledgepaths.md table), range 50, override -1, every list querying transform type 4.
+void InitHunter(Hunter& h, const SearchLimits& poleSwing, const SearchLimits& wallClimb);
+
+// Candidates of one list: the curve transforms of `type` whose bounds touch `s`. MSM2 gets them from the
+// spatial query job 0x2cf9be0; a host broadphase returns them in its own order. Returns the count (<= cap).
+struct CandidateQuery {
+  virtual int query(const Sphere& s, uint8_t type, const CurveXform** out, int cap) = 0;
+};
+// One LedgePathHunter frame: Update 0xfa24f0 (list 3 range, query spheres), the candidate query per list and
+// the filler 0xfa1bb0. P = hero position, dir as in ListSphere.
+void HunterFrame(Hunter& h, const Vec3& P, const Vec3& dir, CandidateQuery& q, EntityLookup& world);
+
 }  // namespace msm2::ledge

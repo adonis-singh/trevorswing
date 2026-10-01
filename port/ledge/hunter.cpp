@@ -106,4 +106,43 @@ int FillList(const ListLimits& l, const Vec3& P, const CurveXform* const* cands,
   return count;
 }
 
+void InitHunter(Hunter& h, const SearchLimits& pole, const SearchLimits& wall) {
+  struct Row {
+    float along, perp, dyMin, dyMax;
+  };
+  const Row rows[kLists] = {{pole.distanceSide, pole.distanceForward, pole.heightB, pole.heightA},
+                            {wall.distanceSide, wall.distanceForward, wall.heightA, wall.heightB},
+                            {16.0f, 16.0f, -10.0f, 34.0f},
+                            {50.0f, 50.0f, -50.0f, 50.0f},
+                            {4.0f, 4.0f, -2.0f, 32.0f},
+                            {4.0f, 4.0f, -4.0f, 4.0f},
+                            {8.0f, 8.0f, -8.0f, 8.0f},
+                            {8.0f, 8.0f, -8.0f, 8.0f},
+                            {16.0f, 16.0f, -10.0f, 10.0f}};
+  const uint8_t bounds[kLists] = {0, 0, 1, 1, 1, 1, 1, 1, 1}, vertical[kLists] = {0, 1, 0, 0, 1, 0, 0, 1, 0};
+  for (int i = 0; i < kLists; ++i) {
+    h.cfg.along[i] = rows[i].along;
+    h.cfg.perp[i] = rows[i].perp;
+    h.cfg.dyMin[i] = rows[i].dyMin;
+    h.cfg.dyMax[i] = rows[i].dyMax;
+    h.cfg.bounds[i] = bounds[i];
+    h.cfg.vertical[i] = vertical[i];
+    h.cfg.type[i] = 4;
+    h.count[i] = 0;
+  }
+  h.cfg.f4c95a = 0;
+  h.range = 50.0f;
+  h.rangeOverride = -1.0f;
+}
+
+void HunterFrame(Hunter& h, const Vec3& P, const Vec3& dir, CandidateQuery& q, EntityLookup& world) {
+  SetList3Range(h.cfg, h.range, h.rangeOverride);
+  h.cfg.f4c95a = 1;
+  static thread_local const CurveXform* cands[kCandidateCap];
+  for (int i = 0; i < kLists; ++i) {
+    const int n = q.query(ListSphere(h.cfg, i, P, dir), h.cfg.type[i], cands, kCandidateCap);
+    h.count[i] = FillList(Limits(h.cfg, i), P, cands, n, world, h.lists[i]);
+  }
+}
+
 }  // namespace msm2::ledge
