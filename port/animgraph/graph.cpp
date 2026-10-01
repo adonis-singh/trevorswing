@@ -222,7 +222,9 @@ void Graph::BindTags(Instance& in) const {
     uint32_t e = c.tagOff() + 16 * i;
     uint8_t flags = At<uint8_t>(in.blob, e + 6), count = At<uint8_t>(in.blob, e + 7);
     uint16_t values = At<uint16_t>(in.blob, e + 0xc);
-    auto it = tags_.find(At<uint32_t>(in.blob, e + 8));
+    const uint32_t key = At<uint32_t>(in.blob, e + 8);
+    if (std::any_of(in.pins.begin(), in.pins.end(), [&](auto& p) { return p.first == key; })) continue;
+    auto it = tags_.find(key);
     uint32_t v = it == tags_.end() ? 0 : it->second, idx = 0;
     if (v != 0)
       for (uint32_t k = 0; k < count; ++k) {
@@ -243,10 +245,14 @@ void Graph::BindTags(Instance& in) const {
 
 // ---- clip groups ------------------------------------------------------------------------------------------
 
-const GroupEntry* Graph::Match(const ClipDef& c) const {
-  if (tags_.empty()) return nullptr;
-  std::vector<std::pair<uint32_t, uint32_t>> actor(tags_.begin(), tags_.end());
-  std::sort(actor.begin(), actor.end());
+const GroupEntry* Graph::Match(const ClipDef& c, const std::vector<std::pair<uint32_t, uint32_t>>& pins) const {
+  std::map<uint32_t, uint32_t> merged(tags_.begin(), tags_.end());  // 0x28f3970: the instance's own tag set
+  for (auto [k, v] : pins) {
+    if (v) merged[k] = v;
+    else merged.erase(k);
+  }
+  if (merged.empty()) return nullptr;
+  const std::vector<std::pair<uint32_t, uint32_t>> actor(merged.begin(), merged.end());
   // Best tag match: every position equal or a wildcard; score = actor wildcards - entry wildcards + positions.
   const GroupEntry* best = nullptr;
   uint32_t bestScore = 0;
@@ -290,7 +296,7 @@ const ClipDef* Graph::Resolve(const ClipDef& c, Instance& in) const {
     in.subClass = true;
     return nullptr;
   }
-  const GroupEntry* e = Match(c);
+  const GroupEntry* e = Match(c, in.pins);
   if (!e) return nullptr;
   int k = 0;
   if (e->variants.size() > 1) {
@@ -460,12 +466,12 @@ void Graph::Node(Instance& in, uint32_t off, bool sync, bool ref) {
 // clip's events in the query window (0x293e8c0); a two-child blend (0x28ddaa0, 0x28ddc60) that dispatched both
 // children keeps each side's events by the blend command's op (+0xc) and event mode (+0xd) (0x293a7b0,
 // 0x293cc30); with one child its events pass through. False when the node emits nothing.
-bool Graph::NodeEvents(const Instance& in, uint32_t off, float end, std::vector<Event>& out) const {
+bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const {
   const std::vector<uint8_t>& b = in.blob;
   auto blend = [&](uint32_t a, uint32_t c, uint8_t op, uint8_t mode, float w) {
     std::vector<Event> ea, ec;
-    bool ha = a != kNone && NodeEvents(in, a * 4u, end, ea);
-    bool hc = c != kNone && NodeEvents(in, c * 4u, end, ec);
+    bool ha = a != kNone && NodeEvents(in, a * 4u, frame, end, ea);
+    bool hc = c != kNone && NodeEvents(in, c * 4u, frame, end, ec);
     if (!ha || !hc) {
       out.insert(out.end(), ea.begin(), ea.end());
       out.insert(out.end(), ec.begin(), ec.end());
@@ -489,12 +495,34 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, float end, std::vector<
       const float kInv65535 = Bits(0x37800080u);
       float d = c->duration, speed = At<float>(b, off + kSpeed);
       float scale = (d * kInv65535) / speed;
-      auto hi = uint16_t(int32_t(((1.0f / d) * (end * speed)) * 65535.0f + 0.5f));
       float seg = d / float(c->segments);
       float invSeg = 1.0f / seg;
       float start = (in.flags & kLoop) ? 0.0f : At<float>(b, off + 0x60);
+      auto frac = [&](float t) { return uint16_t(int32_t(((1.0f / d) * t) * 65535.0f + 0.5f)); };
+      uint16_t lo = 0, hi;
+      bool wrap = false;
+      if (frame) {
+        uint16_t nflags = At<uint16_t>(b, off + 0x28);
+        if ((At<uint8_t>(b, off + kFlags) & 1) || (nflags & 1)) return true;
+        float p0 = At<float>(b, off + 0x5c), from = At<float>(b, off + 0x60);
+        auto clipTime = [&](float p) {
+          if (nflags & 0x10) return p * d;
+          if (in.flags & kLoop) {
+            float x = (float(in.loops % c->segments) + (p - p0)) * seg + from;
+            x -= std::floor((1.0f / d) * x) * d;
+            return x - std::floor((1.0f / d) * x) * d;
+          }
+          if (!((1.0f - p0) * seg > 1e-5f)) return seg;
+          return MinSS(MaxSS(MaxSS((p - p0) / (1.0f - p0), 0.0f) * (seg - from) + from, 0.0f), seg);
+        };
+        float c0 = clipTime(in.prevPhase), c1 = clipTime(in.phase);
+        lo = frac(c0), hi = frac(c1), wrap = c0 > c1;
+      } else {
+        hi = frac(end * speed);
+      }
       for (const ClipEvent& e : c->events) {
-        if (e.time >= hi) break;
+        if (wrap ? (e.time < lo && e.time >= hi) : e.time < lo) continue;
+        if (!wrap && e.time >= hi) break;
         float t = float(e.time) * scale;
         float a = std::fabs(t);
         float r = a - std::floor(invSeg * a) * seg;
@@ -517,14 +545,14 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, float end, std::vector<
                    uint8_t((At<uint8_t>(b, off + 0x28) & 1) * 2 | 1), 1, At<float>(b, off + 0x38));
     }
     case 7:
-      return At<int16_t>(b, off + 0x30) != -1 && NodeEvents(in, uint16_t(At<int16_t>(b, off + 0x30)) * 4u, end, out);
+      return At<int16_t>(b, off + 0x30) != -1 && NodeEvents(in, uint16_t(At<int16_t>(b, off + 0x30)) * 4u, frame, end, out);
     case 9: {
       uint16_t n = At<uint16_t>(b, off + 0x28);
       int32_t idx = std::min(std::max(At<int32_t>(b, off + 0x2c), 0), int32_t(n) - 1);
-      return NodeEvents(in, At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2u * uint32_t(idx)) * 4u, end, out);
+      return NodeEvents(in, At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2u * uint32_t(idx)) * 4u, frame, end, out);
     }
     case 10:
-      return NodeEvents(in, At<uint16_t>(b, off + 0x28) * 4u, end, out);
+      return NodeEvents(in, At<uint16_t>(b, off + 0x28) * 4u, frame, end, out);
     default:
       Fail("node type not ported", At<uint8_t>(b, off + kType));
   }
@@ -532,10 +560,16 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, float end, std::vector<
 
 std::optional<Graph::Event> Graph::FirstEvent(const Instance& in, uint32_t type) const {
   std::vector<Event> all;
-  NodeEvents(in, in.cls->root(), in.duration - 1e-4f, all);  // 0x28db610: to FLT_MAX, clamped to the duration
+  NodeEvents(in, in.cls->root(), false, in.duration - 1e-4f, all);  // 0x28db610: to FLT_MAX, clamped to the duration
   for (const Event& e : all)
     if (e.ev->type == type) return e;
   return std::nullopt;
+}
+
+std::vector<Graph::Event> Graph::Crossed(const Instance& in) const {
+  std::vector<Event> out;
+  NodeEvents(in, in.cls->root(), true, 0.0f, out);
+  return out;
 }
 
 // ---- root velocity ----------------------------------------------------------------------------------------
@@ -1018,6 +1052,19 @@ void Graph::SetInstanceFlag(uint32_t hash) {
   const ClassDef& c = *last_->cls;
   for (uint32_t i = 0; i < c.vars(); ++i)
     if (At<uint32_t>(c.blob, c.varOff() + 12 * i) == hash) last_->varOff[i] = 1;
+}
+
+void Graph::PinTag(uint32_t key, bool pin) {
+  if (!last_) Fail("PinTag without an instance", key);
+  auto& pins = last_->pins;
+  auto it = std::find_if(pins.begin(), pins.end(), [&](auto& p) { return p.first == key; });
+  if (it != pins.end()) {
+    if (!pin) pins.erase(it);
+    return;
+  }
+  if (!pin || pins.size() >= 8) return;
+  pins.emplace_back(key, Tag(key));  // 0x28f3ac0 on the graph's tag set
+  std::sort(pins.begin(), pins.end());
 }
 
 }  // namespace msm2::animgraph

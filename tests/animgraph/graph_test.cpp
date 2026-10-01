@@ -52,7 +52,7 @@ bool GroupsResolve(const Graph& g, const Data& d, const ClassDef& c) {
       uint32_t key;
       std::memcpy(&key, c.blob.data() + off + 0x2c, 4);
       auto it = d.clips.find(key);
-      if (it != d.clips.end() && it->second.kind == ClipDef::Group && !g.Match(it->second)) return false;
+      if (it != d.clips.end() && it->second.kind == ClipDef::Group && !g.Match(it->second, {})) return false;
     }
     off += kSize[t];
   }
@@ -168,6 +168,33 @@ void ApplyTags(Graph& g, std::span<const uint8_t> set) {
   for (auto& [k, v] : want) g.SetTag(k, v);
 }
 
+// The instance a RootDelta call evaluated: a probe of its class (+0) under its tag set (+0x58) and the variable
+// values bound into its node blob, so that it resolves the clips the game's did, then the recorded blob and
+// duration (+0x400).
+Instance RecordedInstance(const std::shared_ptr<const Data>& data, std::span<const uint8_t> ent,
+                          std::span<const uint8_t> blob) {
+  Graph g(data, [](int) { return 0; });
+  ApplyTags(g, ent.subspan(kInstanceTags));
+  const ClassDef& c = data->classes.at(ts::at<uint32_t>(ent, 0));
+  std::span<const uint8_t> table(c.blob);
+  for (uint32_t i = 0; i < c.vars(); ++i) {
+    const uint32_t e = c.varOff() + 12 * i;
+    const uint8_t flags = table[e + 8];
+    if (flags & 0x80) continue;
+    const uint16_t target = flags & 1 ? ts::at<uint16_t>(table, ts::at<uint16_t>(table, e + 6) * 4u)
+                                      : ts::at<uint16_t>(table, e + 6);
+    g.SetVar(ts::at<uint32_t>(table, e), fbits(ts::at<uint32_t>(blob, target * 4u)));
+  }
+  Instance in = g.Probe(c.hash());
+  std::copy_n(blob.begin(), in.blob.size(), in.blob.begin());
+  in.duration = fbits(ts::at<uint32_t>(ent, 0x400));
+  return in;
+}
+
+// Anim event handlers with their payload type (abilities_air_tricks.spec, fall_mode_event.spec).
+const std::map<std::string, uint32_t> kHandlers = {
+    {"at_evon", 0x2c38e1a9}, {"at_evoff", 0x52cc806a}, {"at_evfall", 0xf5731f11}, {"fme_event", 0xd7b720c7}};
+
 // 0x3257000 callers that query a new instance (SwingProc_InitAnim and 0x1329a90); other callers query the
 // instance their state requested.
 bool ProbeCaller(uint64_t a) { return (a >= 0x132b040 && a < 0x132c017) || (a >= 0x1329a90 && a < 0x1329d6c); }
@@ -192,11 +219,12 @@ int main(int, char** argv) {
 
   const std::set<std::string> kGraphCalls = {"anim_request", "anim_setvar", "anim_setvari", "anim_setrate",
                                              "anim_restart", "anim_ltime",  "anim_ldur",    "anim_lphase",
-                                             "anim_nearend"};
+                                             "anim_nearend", "at_anim",     "at_animvar"};
   const std::set<std::string> kUsed = {"anim_request", "anim_setvar",  "anim_setvari", "anim_varwrite",
-                                       "anim_setrate", "anim_restart", "anim_iflag",   "anim_ltime",
+                                       "anim_setrate", "anim_restart", "anim_iflag",   "anim_iflag2",  "anim_ltime",
                                        "anim_ldur",    "anim_lphase",  "anim_nearend", "fn_28f3b50",
-                                       "fn_3257000",   "anim_root"};
+                                       "fn_3257000",   "anim_root",    "at_anim",      "at_evon",
+                                       "at_evoff",     "at_evfall",    "fme_event",    "anim_advance", "at_animvar"};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -205,7 +233,7 @@ int main(int, char** argv) {
     std::string hero = SessionHero(dir);
     const Data& d = *data[hero];
     const RootTracks& rt = roots.at(hero);
-    std::map<uint64_t, std::pair<const Instance*, const ts::CallRecord*>> pendingRoot;  // seq -> (probe, pre)
+    std::map<uint64_t, std::pair<Instance, const ts::CallRecord*>> pendingRoot;  // seq -> (recorded instance, pre)
     std::map<uint64_t, float> dt;
     for (auto& f : rec.frames)
       if (f.dt.size() == 8) dt[f.index] = float(f.dt_f64());
@@ -230,27 +258,53 @@ int main(int, char** argv) {
     uint64_t frame = 0, swingFrame = 0;  // swingFrame: last frame with a swing processor call
     uint32_t newHandle = 0;  // the request made earlier in this frame (target of the next instance flags)
     std::map<uint64_t, std::pair<const ts::CallRecord*, uint64_t>> pending;  // seq -> (pre record, return rva)
+    // Anim events per payload type and frame: recorded handler calls, and the port's Crossed over the instances
+    // of every layer after the frame's Advance (all of them, and those with weight above 0.5).
+    const bool handlers = rec.hook_by_name("at_evon") || rec.hook_by_name("fme_event");
+    std::map<uint32_t, std::map<uint64_t, int>> recEv, portAll, portHalf;
+    auto advance = [&](uint64_t f) {
+      auto it = dt.find(f);
+      if (it == dt.end()) {
+        std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
+        std::exit(1);
+      }
+      g.Advance(it->second);
+      if (handlers)
+        for (int l = 0; l < 16; ++l)
+          for (const Instance* in : g.Layer(l))
+            for (const Graph::Event& e : g.Crossed(*in))
+              for (auto& [h, type] : kHandlers)
+                if (e.ev->type == type) {
+                  ++portAll[type][f];
+                  if (in->weight > 0.5f) ++portHalf[type][f];
+                }
+    };
+    // With the anim_advance marker the graph advances where the game's does (0x28d4560 on the hero graph), after
+    // the frame's state OnEnter calls; older recordings advance at the start of each frame.
+    const bool marked = rec.hook_by_name("anim_advance") != nullptr;
     Stats s;
     int printed = 0;
     for (const ts::CallRecord& r : rec.records) {
       const std::string& name = rec.hooks.at(r.hook).name;
       if (!kUsed.count(name)) continue;
       if (r.frame != frame) {
-        if (frame != 0)
-          for (uint64_t f = frame + 1; f <= r.frame; ++f) {
-            auto it = dt.find(f);
-            if (it == dt.end()) {
-              std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
-              return 1;
-            }
-            g.Advance(it->second);
-          }
+        if (frame != 0 && !marked)
+          for (uint64_t f = frame + 1; f <= r.frame; ++f) advance(f);
         frame = r.frame;
         newHandle = 0;
       }
+      if (name == "anim_advance") {
+        if (dump(rec, r, "g")->addr == graph) advance(r.frame);
+        continue;
+      }
+      if (auto hd = kHandlers.find(name); hd != kHandlers.end()) {
+        if (r.phase == 0) ++recEv[hd->second][r.frame];
+        continue;
+      }
       if (name == "anim_root") {
-        // The instance is probed from its dump (class +0, tag set +0x58), like the first-event check: warps of
-        // pedestrians use classes outside the hero's data, and probes with another duration are not compared.
+        // The instance is probed from its dump (class +0, tag set +0x58) for its clips, then takes the recorded
+        // node blob (bound variables, blend state) and duration (+0x400). Warps of pedestrians use classes outside
+        // the hero's data; recordings without the blob dump are not compared.
         if (r.phase == 0) {
           const ts::Dump* e = dump(rec, r, "ent");
           if (!e) {
@@ -260,26 +314,22 @@ int main(int, char** argv) {
           std::span<const uint8_t> ent(e->data);
           const uint32_t cls = ts::at<uint32_t>(ent, 0);
           if (!d.classes.count(cls) || !d.classes.at(cls).nodes()) continue;
-          auto saved = g.Tags();
-          ApplyTags(g, ent.subspan(kInstanceTags));
-          const Instance* in = &g.Probe(cls);
-          for (auto& [k, v] : g.Tags()) g.SetTag(k, 0);
-          for (auto& [k, v] : saved) g.SetTag(k, v);
-          if (bits(in->duration) != ts::at<uint32_t>(ent, 0x400)) {
+          const ts::Dump* bl = dump(rec, r, "blob");
+          if (!bl) {
             ++s.rootUnknown;
             continue;
           }
-          pendingRoot[r.seq] = {in, &r};
+          pendingRoot.emplace(r.seq, std::make_pair(RecordedInstance(data[hero], ent, bl->data), &r));
           continue;
         }
         auto pr = pendingRoot.find(r.seq);
         if (pr == pendingRoot.end()) continue;
-        const Instance* in = pr->second.first;
+        const Instance in = std::move(pr->second.first);
         const ts::CallRecord& pre = *pr->second.second;
         pendingRoot.erase(pr);
         std::span<const uint8_t> out(dump(rec, r, "d")->data);
         const float t0 = regs(rec, pre)->xmm_f(3), t1 = ts::at<float>(std::span<const uint8_t>(dump(rec, pre, "stk")->data), 0x28);
-        const Graph::RootPose p = g.RootMotion(*in, t0, t1, [&](uint32_t key, float time) { return rt.At(d, key, time); });
+        const Graph::RootPose p = g.RootMotion(in, t0, t1, [&](uint32_t key, float time) { return rt.At(d, key, time); });
         const Quat q = ts::at<Quat>(out, 4);
         const Vec3 t = ts::at<Vec3>(out, 0x14);
         const float et = std::max({std::fabs(p.t.x - t.x), std::fabs(p.t.y - t.y), std::fabs(p.t.z - t.z)});
@@ -292,7 +342,7 @@ int main(int, char** argv) {
             std::fprintf(stderr,
                          "  %s frame %llu root delta class %08x t %g..%g (dur %g): port t (%g %g %g) q (%g %g %g %g), "
                          "recorded t (%g %g %g) q (%g %g %g %g)\n",
-                         dir.c_str(), (unsigned long long)r.frame, in->cls->hash(), t0, t1, in->duration, p.t.x, p.t.y,
+                         dir.c_str(), (unsigned long long)r.frame, in.cls->hash(), t0, t1, in.duration, p.t.x, p.t.y,
                          p.t.z, p.q.x, p.q.y, p.q.z, p.q.w, t.x, t.y, t.z, q.x, q.y, q.z, q.w);
         }
         continue;
@@ -307,9 +357,10 @@ int main(int, char** argv) {
           if (swingFrame + 1 < r.frame) bySwing.clear();
           swingFrame = r.frame;
         }
-        if (name == "anim_request") {
+        if (name == "anim_request" || name == "at_anim") {
           uint32_t anim = uint32_t(R->r8);
-          float blend = fbits(u32(dump(rec, r, "stk")));
+          std::span<const uint8_t> stk(dump(rec, r, "stk")->data);  // anim_request: rsp+0x28, at_anim: rsp
+          float blend = ts::at<float>(stk, name == "at_anim" ? 0x28 : 0);
           ++s.requests;
           auto it = d.classes.find(anim);
           if (it == d.classes.end()) {
@@ -325,7 +376,7 @@ int main(int, char** argv) {
           newHandle = g.Request(anim, blend);
         } else if (name == "anim_setvar") {
           g.SetVar(uint32_t(R->rdx), R->xmm_f(2));
-        } else if (name == "anim_setvari") {  // 0x28ce990: the graph's tag set (+0x158 via 0x28f3b50), sub-graph fan-out
+        } else if (name == "anim_setvari" || name == "at_animvar") {  // 0x28ce990: the graph's tag set (+0x158 via 0x28f3b50), sub-graph fan-out
           g.SetTag(uint32_t(R->rdx), uint32_t(R->r8));
         } else if (name == "anim_varwrite") {
           if (a >= kApiLo && a < kApiHi) {  // direct calls (SetVariable's own write is replayed as anim_setvar)
@@ -342,6 +393,9 @@ int main(int, char** argv) {
           if (uint8_t(R->r8) != 1) continue;
           bool have = newHandle ? g.HandleInstance(newHandle) : g.LayerInstance(0);
           if (have) g.SetInstanceFlag(uint32_t(R->rdx));
+        } else if (name == "anim_iflag2") {  // the callers' Handle_Get(graph+0x70, &h, 0): layer 0's newest
+          bool have = newHandle ? g.HandleInstance(newHandle) : g.LayerInstance(0);
+          if (have) g.PinTag(uint32_t(R->rdx), uint8_t(R->r8) != 0);
         } else if (name == "fn_28f3b50") {
           g.SetTag(uint32_t(R->rdx), uint32_t(R->r8));
         } else if (name == "fn_3257000") {
@@ -424,9 +478,29 @@ int main(int, char** argv) {
                        fbits(want), cur ? cur->cls->hash() : 0, cur ? cur->updates : 0, cur ? cur->duration : 0.0f);
       }
     }
+    if (handlers)
+      for (auto& [h, type] : kHandlers) {
+        auto total = [](const std::map<uint64_t, int>& m) {
+          uint64_t n = 0;
+          for (auto& [f, k] : m) n += uint64_t(k);
+          return n;
+        };
+        auto matched = [&](const std::map<uint64_t, int>& port, uint64_t lag) {
+          uint64_t n = 0;
+          for (auto& [f, k] : recEv[type])
+            if (auto it = port.find(f - lag); it != port.end()) n += uint64_t(std::min(k, it->second));
+          return n;
+        };
+        std::printf("%s %s: recorded %llu; port all instances %llu (same frame %llu, frame before %llu), weight > 0.5 "
+                    "%llu (same frame %llu, frame before %llu)\n",
+                    dir.c_str(), h.c_str(), (unsigned long long)total(recEv[type]),
+                    (unsigned long long)total(portAll[type]), (unsigned long long)matched(portAll[type], 0),
+                    (unsigned long long)matched(portAll[type], 1), (unsigned long long)total(portHalf[type]),
+                    (unsigned long long)matched(portHalf[type], 0), (unsigned long long)matched(portHalf[type], 1));
+      }
     std::printf("%s (%s): swing %s (approx %s), other %s (approx %s), %llu on unknown layers, %llu requests "
                 "(%llu classes not in the data); events %s (approx %s, %llu on unknown instances); root deltas %s "
-                "(max |dt| %g m, 1-|dot q| %g; %llu without an instance dump or with another probe duration)\n",
+                "(max |dt| %g m, 1-|dot q| %g; %llu without instance and blob dumps)\n",
                 dir.c_str(), hero.c_str(), s.swing.str().c_str(), s.swingApprox.str().c_str(), s.other.str().c_str(),
                 s.otherApprox.str().c_str(), (unsigned long long)s.unknown, (unsigned long long)s.requests,
                 (unsigned long long)s.missingClass, s.event.str().c_str(), s.eventApprox.str().c_str(),
@@ -450,7 +524,7 @@ int main(int, char** argv) {
               total.event.str().c_str(), (unsigned long long)total.event.failed, total.eventApprox.str().c_str(),
               (unsigned long long)total.eventUnknown);
   std::printf("animgraph: root deltas of hero classes %s within tolerance (max |dt| %g m, 1-|dot q| %g); %llu "
-              "without an instance dump or with another probe duration\n",
+              "without instance and blob dumps\n",
               total.root.str().c_str(), total.rootMaxT, total.rootMaxQ, (unsigned long long)total.rootUnknown);
   return total.swing.failed || total.event.failed || total.root.failed ? 1 : 0;
 }

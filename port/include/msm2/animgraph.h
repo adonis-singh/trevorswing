@@ -94,6 +94,7 @@ struct Instance {
   std::vector<const ClipDef*> clipOf;  // per node word: the clip a clip node resolved (node +0x40)
   std::vector<uint32_t> resolved;      // per node word: tag version it was resolved with (node +0x30)
   std::vector<uint8_t> varOff;         // per variable binding: bit 7 of entry byte +8 (SetInstanceFlag)
+  std::vector<std::pair<uint32_t, uint32_t>> pins;  // +0x36c count, +0x370 {tag, value} sorted, at most 8 (PinTag)
   uint32_t handle;
   uint32_t flags;       // +0x04
   int layer;            // +0x1e
@@ -137,6 +138,10 @@ class Graph final : public anim::AnimGraph {
     auto it = tags_.find(key);
     return it == tags_.end() ? 0 : it->second;
   }
+  // 0x28daca0 on the instance of the last LayerInstance / HandleInstance: pin keeps the tag's current value for
+  // that instance (its tag bindings stop updating, its clip groups match the pinned value), unpin drops it. At
+  // most 8 pins; further ones are ignored.
+  void PinTag(uint32_t key, bool pin);
   void SetVarInt(uint32_t hash, int32_t v);  // 0x28ceaf0 (0x28ce990 is the graph's SetTag)
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
   int32_t VarInt(uint32_t hash) const;        // an int variable's value; 0 if never set
@@ -146,8 +151,9 @@ class Graph final : public anim::AnimGraph {
   const Data& data() const { return *data_; }
   // Instances of a layer in slot order (blending out first, the newest last).
   const std::vector<Instance*>& Layer(int layer) const;
-  // The group entry the actor tags select (0x28f70b0): best match, else the group's default; nullptr if none.
-  const GroupEntry* Match(const ClipDef& group) const;
+  // The group entry the actor tags, with an instance's pins over them, select (0x28f70b0): best match, else the
+  // group's default; nullptr if none.
+  const GroupEntry* Match(const ClipDef& group, const std::vector<std::pair<uint32_t, uint32_t>>& pins) const;
   // The clip a clip node plays now; nullptr when none.
   const ClipDef* NodeClip(const Instance& in, uint32_t nodeOff) const { return in.clipOf[nodeOff / 4]; }
 
@@ -161,6 +167,13 @@ class Graph final : public anim::AnimGraph {
     float time;
   };
   std::optional<Event> FirstEvent(const Instance& in, uint32_t type) const;
+  // The clip events the instance's last clock crossed, the per-frame window of the graph evaluation (0x28cde10 ->
+  // executor 0x2938e10 -> 0x293e8c0): per clip node from its clip time at the previous phase (+0x3f0) to the one at
+  // the phase (+0x3f4), the clip command's times (0x28dddf0: 0x28dbc60, laps for loops, phase x duration for
+  // node flag 0x10; nodes with a bound clip phase emit none), events at clip fractions lo <= f < hi as u16
+  // (wrapping when the start passes the end), blends kept as in NodeEvents. A looping clip's previous lap (+0x3fe)
+  // is taken as the current one (+0x3fc). Which crossfading instances deliver their events is the caller's rule.
+  std::vector<Event> Crossed(const Instance& in) const;
   // The instance's root velocity in hero space per second (the graph's +0x54c is the layers' sum): its clip nodes'
   // root slopes (slope(clip key, phase) = d root / d phase of that clip, at the instance phase) combined with the
   // blend factors NodeEvents keeps events by, x negated under mirror nodes, times rate / duration. Not the
@@ -218,7 +231,8 @@ class Graph final : public anim::AnimGraph {
   Instance* Find(uint32_t handle) const;
   Instance* CurrentMut(int layer) const;
   std::unique_ptr<Instance> Make(const ClassDef& cls);  // 0x28d3aa0 instance init
-  bool NodeEvents(const Instance& in, uint32_t off, float end, std::vector<Event>& out) const;
+  // frame: the window of the last clock (+0x3f0 to +0x3f4), else 0 to instance time `end`.
+  bool NodeEvents(const Instance& in, uint32_t off, bool frame, float end, std::vector<Event>& out) const;
   Vec3 NodeRoot(const Instance& in, uint32_t off, const RootSlope& slope) const;
   RootPose NodeMotion(const Instance& in, uint32_t off, float t0, float t1, const RootSample& sample) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
