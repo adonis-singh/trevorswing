@@ -125,9 +125,9 @@ Object fields:
 | +0x1bb4..+0x1be4 | transition over time (cos blend) |
 
 Cycle step in single player:
-1. Add the frame ms to the time in the cycle entry. The frame ms is 0x2e97278 = trunc(timestep x 1000) (written at
-   0x7c418f), not the game timer's delta: the live peek ran 7262 frames at 16.78 timer ms per frame and 16.25 weather
-   ms per frame.
+1. Add the frame ms to the time in the cycle entry. The frame ms is 0x2e97278 = trunc(timestep x 1000) (written by
+   the timer update 0x158d20, and at 0x7c418f during replay playback), not the game timer's delta: the live peek ran
+   7262 frames at 16.78 timer ms per frame and 16.25 weather ms per frame.
 2. Set interp = time / duration.
 3. When the time passes the duration: prev = next, next = cycle[(idx + 1) % count] (or the forced next; rainy types
    skipped while [0x481c334] > 0.5), and duration = TimeMult x base.
@@ -174,3 +174,35 @@ clock update, so the clock is stepped to the timer it last ran on (lastMinuteMs 
 timer or the previous frame's (+8 in the timer block 0x2e97268: timer, frame count, previous timer, timestep, frame ms).
 Weather settings read by the update were constant over the samples: skipRain 0, dryRate 0.59765625, temperature 30,
 windScale 1, cloud transition 30 s (`kPeekedSettings`).
+
+### Recorded check
+
+`gta-re/hook/specs/clockweather.spec` records every clock update 0x12b9010 (statics 0x4712780..0x47128c0, timer,
+pause flags, replay mode) and weather update 0x12cff80 (the object, every frame input, the globals it writes, the CRT
+rand seed at crt+0x1c, the MWC). `tse_clock_weather_replay` (engine/tests/clock_weather_replay.cpp) runs the ports on
+each call's pre dumps and compares the post dumps. The weather update returns at once while any of 0x2e97414..17 is
+set (0x12cff91; Ambient::step does the same) and takes another path in replay playback; those calls are counted, not
+run. It tail-calls the wind update, which changes +0x1b90..+0x1b97 and the MWC on almost every frame (measured on
+tse_wind_oracle's exe runs), so those are not compared; the weather's own MWC draw is checked through windLerpTarget.
+timeGetTime is the post object's overtimeLastSysMs, which the update always stores. Recorded in every session of
+engine/tools/gta_wanted_session.py.
+
+## Game timers (fwTimer)
+
+Update 0x158d20, once per frame (callers 0x10830, 0x12200, 0x50a8a0, 0x6122f0, 0x6b5b20). It reads
+QueryPerformanceCounter twice through 0x12c8a0: the first read against the previous one at 0x2e97220 gives the frame
+time (x seconds per tick 0x2e1dab8, 1.0f / QueryPerformanceFrequency, set at 0x12d311), and the second is stored at
+0x2e97220. From the frame time, the configuration 0x286ba50..0x286ba64 (four floats 1.0, then 1/3000 and 1/15 s,
+probably scales and the step bounds; set by the static initialiser 0x158bf0) and the pause flags 0x2e97414..0x2e97425, it advances nine 0x20-byte timer
+records 0x2e97228..0x2e97344: timer ms +0, frame count +4, previous timer +8, step in seconds +0xc, frame ms +0x10.
+The game timer is the record at 0x2e97268, so step 0x2e97274 and frame ms 0x2e97278. It also writes the frame-rate
+statistics 0x2e1da40..0x2e1daa0 and calls 0x1411bc0 (only with [0x47669a2] set) and 0x1c12480 (one byte at
+0x4819938). During replay playback 0x7c4030 overwrites the records from the replay ([0x3e2d710] vf 0x120).
+
+Translated with lift.py (engine/tools/ambient/lift_timer.sh, `tse::timer`, tse/gta_timer.h): timerInit(frequency)
+is 0x158bf0 plus the seconds per tick, and timerUpdate(TimerHost&) is 0x158d20 with QueryPerformanceCounter as
+TimerHost::counter. 0x1411bc0's virtual call is an open site. `tse_timer_oracle`: 20,000 cases, 1,000,000 updates with
+random configuration, tick rates, pause flags and 60 Hz frames with jitter, stalls and hitches, 0 mismatches.
+`gta-re/hook/specs/timer.spec` + `tse_timer_replay` check it on recordings (the counter reads from the timer_counter
+hook). tse_game runs timerInit(10 MHz) at boot and timerUpdate at the top of every frame on a counter of
+frame x 10^7 / 60, and the clock and weather read the image's timers.
