@@ -88,13 +88,22 @@ Done:
 - Dev builds go to build/engine-vehicle-dev; build/engine-vehicle is the fetch's tracer (rebuild it before a
   recording, never during a fetch).
 
+- 7dc15422 gta_access.h (shared first-access logger), --loop --access; d076e8b7 tse_vehicle_host_replay +
+  capture_loop.h; 75e7baf2/0f9992ca GtaCapture blocks at their game addresses, format TSCAP002 (sultan.tscap
+  regenerated from data/scratch/engine-vehicle/access_d13.txt); 9c1f7daa tse::kGtaMxcsr (DAZ off) everywhere.
+  a8f0f3e2 contact child bounds per contact (the old cbound/cchild read [rdx+0x30], a byte). dff1c541 veh_control
+  (ProcessControl 0xdbbf90). veh-drive-14 recorded 20:06; its fetch died in round 3 on InitOnceBeginInitialize
+  (bound since, single-thread INIT_ONCE semantics) and the waiter stopped the game, so its snapshot is partial.
+
 Next:
-- veh-drive-14 (contact material dumps, fetch with the current tracer), then every hook vs recording and --loop.
-- ProcessPhysics veh +0x980 bit 2 (replay sets it at frame 584 of drive-13, recording does not; conditions in
-  vehicles.md) and drive-12's rand from frame 208.
-- Engine side: a GTA-layout vehicle (engine-world's GtaPed capture path, proposal 16:42 on the board) running
-  processPhysics -> integrateJob per slice, probes fed from tse::CollisionWorld, then enter/drive in tse_game and
-  the control interface for engine-traffic (+0x9dc steer, +0x9e4 throttle, +0x9e8 brake, +0x9ec handbrake).
+- veh-drive-15 (rebuild build/engine-vehicle first): veh_control with the driver list nodes, veh_ai on the player's
+  car if engine-traffic agrees (board 20:3x), then the write watchpoints on veh +0xdc/+0xa08/+0xaa4/+0xadc/+0x138c/
+  +0x1d84/+0x2c4/+0x290 and collider +0x3b8/+0x40/+0x264 (/tmp/evreg/watch14.sh as a template: watch_drive.py).
+- ProcessControl 0xdbbf90 traces and lift (add to lift_physics.sh); veh_control in --loop and the host replay.
+- ProcessPhysics veh +0x980 bit 2 (drive-13 frame 584) and drive-12's rand from frame 208.
+- Engine side: the simulator step (0x1049a80) for the vehicle against GTA-layout world bounds (GOAL: nothing
+  approximated, so GTA's narrowphase; ask engine-world, board 20:3x), then enter/drive in tse_game with the pad in
+  CControl 0x3d7ec30.
 
 Driving a car in a GTA session: load gta-re/hook/specs/frame.spec (recorder `live` needs frame ticks), spawn with
 plugin `spawn_vehicle sultan x y z h`, seat with `native SET_PED_INTO_VEHICLE v i:<ped> i:<veh> i:-1`, `pad off` in
