@@ -1,0 +1,504 @@
+// Oracle test of port/abilities/swing_kick.cpp: runs the original HeroStateMeleeTweakSync phase 1 motion 0x125b330
+// from Spider-Man2.exe (mapped at 0x140000000) with the integrator 0x125aa10, the collision avoidance 0x125a3a0, the
+// warp position 0x32d2100 with its translation 0x32d22b0, SetFrame 0x32d1dc0 and BasisFromDirectionPos real, and
+// every engine call (anim time and rate, phase clock, root motion, hero position, the warp sample 0x32d16f0, sweep
+// results and issues) patched to a recorder that answers from the case; the port answers from the same case.
+// Compared: displacement, direction, flag, the whole 0x5c8-byte state and the ordered call logs with arguments.
+// Needs the game files.
+#include <asm/prctl.h>
+#include <immintrin.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../math/pe.h"
+#include "msm2/abilities_swing_kick.h"
+
+using namespace msm2;
+using namespace msm2::swingkick;
+
+#define MSABI __attribute__((ms_abi))
+
+namespace {
+
+const char* EXE = "/Games/MSM2/Spider-Man2.exe";
+const char* UCRT = "/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll";
+
+pe::Image g_exe, g_ucrt;
+uint64_t RVA(uint64_t rva) { return g_exe.base + rva; }
+
+MSABI uint64_t stub_zero() { return 0; }
+MSABI void stub_void() {}
+thread_local uint8_t t_thread_data[4096];
+MSABI void* stub_tlsget(uint32_t) { return t_thread_data; }
+MSABI void* w_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
+MSABI void* w_memmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
+
+void patch_call(uint64_t site, void* target) {
+  static uint8_t* page = nullptr;
+  static int used = 0;
+  if (!page) {
+    page = (uint8_t*)mmap((void*)(g_exe.base - 0x10000), 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (page != (uint8_t*)(g_exe.base - 0x10000)) {
+      std::perror("trampoline mmap");
+      std::abort();
+    }
+  }
+  uint8_t* t = page + used;
+  used += 16;
+  t[0] = 0x48, t[1] = 0xb8;
+  std::memcpy(t + 2, &target, 8);
+  t[10] = 0xff, t[11] = 0xe0;
+  uint8_t* s = (uint8_t*)RVA(site);
+  if (s[0] != 0xe8) {
+    std::fprintf(stderr, "no call at %llx\n", (unsigned long long)site);
+    std::abort();
+  }
+  int32_t rel = int32_t((uint64_t)t - (uint64_t)(s + 5));
+  std::memcpy(s + 1, &rel, 4);
+}
+
+void load_images() {
+  std::string home = getenv("HOME");
+  g_ucrt = pe::map(home + UCRT);
+  pe::bind_imports(g_ucrt, [](const std::string&, const std::string& n) -> uint64_t {
+    if (n == "GetLastError" || n == "__wine_dbg_get_channel_flags" || n == "IsBadStringPtrA")
+      return (uint64_t)&stub_zero;
+    if (n == "SetLastError") return (uint64_t)&stub_void;
+    if (n == "TlsGetValue") return (uint64_t)&stub_tlsget;
+    return 0;
+  });
+  for (uint8_t* q = (uint8_t*)g_ucrt.base; q + 8 < (uint8_t*)(g_ucrt.base + g_ucrt.size); ++q)
+    if (q[0] == 0xff && std::memcmp(q + 1, "msvcrt", 7) == 0) q[0] = 0;
+  g_exe = pe::map(home + EXE);
+  pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
+    if (dll == "vcruntime140.dll") {
+      if (n == "memset") return (uint64_t)&w_memset;
+      if (n == "memcpy" || n == "memmove") return (uint64_t)&w_memmove;
+      return 0;
+    }
+    if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
+      auto it = g_ucrt.exports.find(n);
+      return it == g_ucrt.exports.end() ? 0 : it->second;
+    }
+    return 0;
+  });
+}
+
+alignas(16) uint8_t g_teb[0x2000];
+alignas(16) uint8_t g_tls[0x200];
+void* g_tlsvec[4];
+void thread_setup() {
+  _mm_setcsr(_mm_getcsr() | 0x8040);
+  uint64_t self = (uint64_t)g_teb;
+  std::memcpy(g_teb + 0x30, &self, 8);
+  *(int32_t*)(g_tls + 0x160) = 0x7fffffff;
+  for (auto& v : g_tlsvec) v = g_tls;
+  void* tv = g_tlsvec;
+  std::memcpy(g_teb + 0x58, &tv, 8);
+  if (syscall(SYS_arch_prctl, ARCH_SET_GS, self) != 0) {
+    std::perror("arch_prctl");
+    std::abort();
+  }
+}
+
+struct Rng {
+  uint64_t s;
+  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  uint64_t next() {
+    uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  float uni(float a, float b) { return a + (b - a) * (float)((next() >> 40) * 0x1p-24); }
+  bool chance(int pct) { return int(next() % 100) < pct; }
+  float f(float scale) {
+    switch (next() % 40) {
+      case 0: return 0.0f;
+      case 1: return -0.0f;
+      case 2: return __builtin_bit_cast(float, (uint32_t)(next() & 0x807fffff));
+      case 3: return (float)(int)(next() % 7) - 3.0f;
+      case 4: return __builtin_bit_cast(float, 0x7fc00000u);
+      default: return uni(-scale, scale);
+    }
+  }
+  Vec3 v(float scale) { return {f(scale), f(scale), f(scale)}; }
+  Vec3 unit() {
+    for (;;) {
+      Vec3 d{uni(-1, 1), uni(-1, 1), uni(-1, 1)};
+      float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      if (l > 1e-2f && l <= 1.0f) return {d.x / l, d.y / l, d.z / l};
+    }
+  }
+  Vec3 dir() { return chance(5) ? v(1.0f) : unit(); }
+};
+
+struct Case {
+  alignas(16) uint8_t state[sizeof(TweakSync)];
+  float dt, elapsed, animTime[2];
+  Vec3 hp, rootDisp, rootDir;
+  bool sampleOk;
+  launch::WarpSample sample;
+  MoverMotion mover;
+  bool hit[4];
+  Vec3 hitPos[4];
+  uint32_t newHandle[4];
+};
+Case g_case;
+
+enum { kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue };
+const char* kNames[] = {"Elapsed", "Rate", "Root", "AnimTime", "Sample", "SweepHit", "Issue"};
+
+struct Call {
+  int kind;
+  std::vector<uint32_t> w;
+  bool operator==(const Call& o) const { return kind == o.kind && w == o.w; }
+};
+template <class T>
+void put(std::vector<uint32_t>& w, const T& v) {
+  static_assert(sizeof(T) % 4 == 0);
+  const uint32_t* p = (const uint32_t*)&v;
+  w.insert(w.end(), p, p + sizeof(T) / 4);
+}
+std::vector<uint32_t> W() { return {}; }
+template <class T, class... R>
+std::vector<uint32_t> W(const T& v, const R&... r) {
+  std::vector<uint32_t> w;
+  put(w, v);
+  auto t = W(r...);
+  w.insert(w.end(), t.begin(), t.end());
+  return w;
+}
+uint32_t fb(float f) { return __builtin_bit_cast(uint32_t, f); }
+
+struct Log {
+  std::vector<Call> calls;
+  int animTimes = 0, issues = 0;
+  void add(int kind, std::vector<uint32_t> w = {}) { calls.push_back({kind, std::move(w)}); }
+};
+Log g_olog;
+
+int hit_index(uint32_t h) {
+  const TweakSync& s = *(const TweakSync*)g_case.state;
+  for (int i = 0; i < 4; ++i)
+    if (s.sweeps[i] == h) return i;
+  std::abort();
+}
+
+// ---- original-side fakes ------------------------------------------------------------------------------------
+
+alignas(16) uint8_t g_this[sizeof(TweakSync)];
+alignas(16) uint8_t g_cache[0x200];
+alignas(16) uint8_t g_mover[0x500];
+alignas(16) uint8_t g_entity[0x80];
+void* g_entityPtr;
+uint8_t g_anim[0x10], g_rootComp[0x10];
+uint32_t g_id = 0x1234;
+uint32_t g_issued;
+
+MSABI void* o_rootcomp(void*) { return g_rootComp; }
+MSABI void* o_handle(void*) { return nullptr; }
+MSABI float o_elapsed(void* p) {
+  if (p != g_this + 0x560) std::abort();
+  g_olog.add(kElapsed);
+  return g_case.elapsed;
+}
+MSABI void o_setrate(void* a, float rate, uint64_t) {
+  if (a != g_anim) std::abort();
+  g_olog.add(kRate, W(fb(rate)));
+}
+MSABI uint32_t* o_id(void* t, void*) {
+  if (t != g_this) std::abort();
+  return &g_id;
+}
+MSABI void o_root(void* comp, uint32_t id, Vec3* disp, Vec3* dir, uint64_t) {
+  if (comp != g_rootComp || id != g_id) std::abort();
+  g_olog.add(kRoot);
+  *disp = g_case.rootDisp;
+  *dir = g_case.rootDir;
+}
+MSABI const Vec3* o_heropos(void* t) {
+  if (t != g_this) std::abort();
+  return &g_case.hp;
+}
+MSABI float o_animtime(void* a, uint64_t) {
+  if (a != g_anim) std::abort();
+  g_olog.add(kAnimTime);
+  return g_case.animTime[g_olog.animTimes++ & 1];
+}
+MSABI bool o_sample(const launch::MotionWarp* w, launch::WarpSample* s, float t) {
+  if ((const uint8_t*)w != g_this + 0x45c) std::abort();
+  g_olog.add(kSample, W(fb(t), *w));
+  if (g_case.sampleOk) *s = g_case.sample;
+  return g_case.sampleOk;
+}
+MSABI void* o_getresult(const uint32_t* h) {
+  g_olog.add(kSweepHit, W(*h));
+  int i = hit_index(*h);
+  return g_case.hit[i] ? (void*)&g_case.hitPos[i] : nullptr;
+}
+MSABI const Vec3* o_hitpos(const Vec3* r, uint64_t) { return r; }
+MSABI void o_builder(void*, uint64_t) {}
+MSABI uint32_t* o_issue(void*, void*, void*, const Vec3* from, const Vec3* to, float radius, uint64_t type,
+                        const char*) {
+  g_olog.add(kIssue, W(*from, *to, fb(radius), uint32_t(type & 0xff)));
+  g_issued = g_case.newHandle[g_olog.issues++];
+  return &g_issued;
+}
+
+void install() {
+  // 0x125b330 phase 1
+  patch_call(0x125b399, (void*)&o_rootcomp);
+  patch_call(0x125b3ab, (void*)&o_handle);
+  patch_call(0x125b3bf, (void*)&o_elapsed);
+  patch_call(0x125b44c, (void*)&o_setrate);
+  patch_call(0x125b45c, (void*)&o_id);
+  patch_call(0x125b475, (void*)&o_root);
+  for (uint64_t s : {0x125b48full, 0x125b513ull, 0x125b61aull}) patch_call(s, (void*)&o_heropos);
+  patch_call(0x125b4cb, (void*)&o_animtime);
+  patch_call(0x125b654, (void*)&o_animtime);
+  // 0x32d2100 warp position
+  patch_call(0x32d2131, (void*)&o_sample);
+  // 0x125a3a0 collision avoidance
+  patch_call(0x125a5b3, (void*)&o_getresult);
+  patch_call(0x125a5c2, (void*)&o_hitpos);
+  patch_call(0x125a6f1, (void*)&o_builder);
+  for (uint64_t s : {0x125a706ull, 0x125a713ull, 0x125a733ull, 0x125a740ull}) patch_call(s, (void*)&o_builder);
+  patch_call(0x125a724, (void*)&o_handle);
+  patch_call(0x125a85b, (void*)&o_issue);
+  patch_call(0x125a875, (void*)&o_builder);
+}
+
+void setup_original(const Case& c) {
+  std::memcpy(g_this, c.state, sizeof g_this);
+  g_olog = {};
+}
+
+// ---- port side ----------------------------------------------------------------------------------------------
+
+struct PortEngine : Engine {
+  const Case& c;
+  Log log;
+  explicit PortEngine(const Case& cs) : c(cs) {}
+  float AnimTime() override {
+    log.add(kAnimTime);
+    return c.animTime[log.animTimes++ & 1];
+  }
+  void SetAnimRate(float rate) override { log.add(kRate, W(fb(rate))); }
+  float PhaseElapsed() override {
+    log.add(kElapsed);
+    return c.elapsed;
+  }
+  void RootMotion(Vec3* disp, Vec3* dir) override {
+    log.add(kRoot);
+    *disp = c.rootDisp;
+    *dir = c.rootDir;
+  }
+  Vec3 HeroPos() override { return c.hp; }
+  bool WarpSample(const launch::MotionWarp& w, launch::WarpSample* s, float t) override {
+    log.add(kSample, W(fb(t), w));
+    if (c.sampleOk) *s = c.sample;
+    return c.sampleOk;
+  }
+  MoverMotion Mover() override { return c.mover; }
+  bool SweepHit(uint32_t h, Vec3* pos) override {
+    log.add(kSweepHit, W(h));
+    int i = hit_index(h);
+    if (c.hit[i]) *pos = c.hitPos[i];
+    return c.hit[i];
+  }
+  uint32_t IssueSweep(const Vec3& from, const Vec3& to, float radius) override {
+    log.add(kIssue, W(from, to, fb(radius), uint32_t(2)));
+    return c.newHandle[log.issues++];
+  }
+};
+
+// ---- cases --------------------------------------------------------------------------------------------------
+
+void fill_floats(Rng& r, void* p, size_t n, float scale) {
+  for (size_t o = 0; o + 4 <= n; o += 4) {
+    float f = r.f(scale);
+    std::memcpy((uint8_t*)p + o, &f, 4);
+  }
+}
+
+void make_case(Rng& r, Case& c) {
+  std::memset(&c, 0, sizeof c);
+  for (size_t o = 0; o < sizeof c.state; ++o) c.state[o] = uint8_t(r.next());
+  TweakSync& s = *(TweakSync*)c.state;
+  fill_floats(r, &s.warp, sizeof s.warp, 5.0f);
+  s.warp.Complete = r.chance(50);
+  s.warp.HasFrame = r.chance(50);
+  s.warp.KeepSign = r.chance(50);
+  s.warp.Heading = r.chance(50);
+  for (auto& h : s.sweeps) h = uint32_t(r.next());
+  s.sweeps[1] = r.chance(5) ? s.sweeps[0] : s.sweeps[1];
+  s.target = r.v(30.0f);
+  s.dir = r.dir();
+  s.start = r.v(30.0f);
+  s.endTime = r.chance(80) ? r.uni(0.2f, 1.0f) : r.f(2.0f);
+  s.startTime = r.chance(10) ? s.endTime : (r.chance(80) ? r.uni(0.0f, 0.5f) : r.f(2.0f));
+  s.vel = r.v(20.0f);
+  s.accel = r.f(30.0f);
+  s.gravity = r.f(30.0f);
+  s.targetSpeed = r.f(30.0f);
+  s.rate0 = r.f(2.0f);
+  s.rate1 = r.f(2.0f);
+  s.rateTime = r.chance(15) ? 0.0f : r.f(1.0f);
+  s.flags = uint8_t(r.next());
+  void* ent = &g_entityPtr;
+  void* cache = g_cache;
+  std::memcpy(c.state + 0x10, &ent, 8);
+  std::memcpy(c.state + 0xf0, &cache, 8);
+
+  c.dt = r.chance(90) ? r.uni(0.005f, 0.05f) : r.f(0.1f);
+  c.elapsed = r.chance(90) ? r.uni(0.0f, 1.0f) : r.f(1.0f);
+  c.animTime[0] = r.chance(85) ? r.uni(0.0f, 1.2f) : r.f(2.0f);
+  c.animTime[1] = r.chance(80) ? c.animTime[0] : r.f(2.0f);
+  if (r.chance(5)) c.animTime[0] = s.endTime;
+  if (r.chance(5)) c.animTime[1] = s.startTime;
+  c.hp = r.chance(90) ? Vec3{s.target.x + r.uni(-10, 10), s.target.y + r.uni(-5, 5), s.target.z + r.uni(-10, 10)}
+                      : r.v(30.0f);
+  c.rootDisp = r.v(0.5f);
+  c.rootDir = r.dir();
+  c.sampleOk = r.chance(80);
+  fill_floats(r, &c.sample, sizeof c.sample, 3.0f);
+  c.sample.PoseFlag = r.chance(50);
+  c.sample.A.F0 = r.chance(50);
+  c.sample.B.F0 = r.chance(50);
+  c.sample.Whole.F0 = r.chance(50);
+  c.mover.move = r.v(0.5f);
+  c.mover.dt = r.chance(85) ? r.uni(0.005f, 0.05f) : r.f(0.1f);
+  c.mover.normal = r.chance(50) ? Vec3{0, 1, 0} : r.dir();
+  for (int i = 0; i < 4; ++i) {
+    c.hit[i] = r.chance(60);
+    c.hitPos[i] = r.chance(85) ? Vec3{c.hp.x + s.dir.x * r.uni(0, 4), c.hp.y + r.uni(-1, 3), c.hp.z + s.dir.z * r.uni(0, 4)}
+                               : r.v(30.0f);
+    c.newHandle[i] = uint32_t(r.next());
+  }
+}
+
+void dump_log(const char* who, const Log& l) {
+  std::fprintf(stderr, "  %s:", who);
+  for (auto& c : l.calls) {
+    std::fprintf(stderr, " %s(", kNames[c.kind]);
+    for (size_t i = 0; i < c.w.size() && i < 6; ++i) std::fprintf(stderr, i ? " %08x" : "%08x", c.w[i]);
+    std::fprintf(stderr, ")");
+  }
+  std::fprintf(stderr, "\n");
+}
+
+using Phase1Fn = MSABI void (*)(void*, Vec3*, Vec3*, uint8_t*, float);
+using TranslateFn = MSABI Vec3* (*)(const void*, Vec3*, const Vec3*, const void*, float, float);
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  long n = argc > 1 ? std::atol(argv[1]) : 1000000;
+  uint64_t seed = argc > 2 ? std::strtoull(argv[2], nullptr, 0) : 1;
+  load_images();
+  thread_setup();
+  install();
+  g_entityPtr = g_entity;
+  void* anim = g_anim;
+  void* mover = g_mover;
+  std::memcpy(g_cache + 0x50, &anim, 8);
+  std::memcpy(g_cache + 0xf8, &mover, 8);
+  Rng r(seed);
+  if (argc > 3 && std::string(argv[3]) == "translate") {
+    long nanOnly[2] = {}, value[2] = {}, total[2] = {};
+    for (long i = 0; i < n; ++i) {
+      make_case(r, g_case);
+      const Case& c = g_case;
+      const TweakSync& s0 = *(const TweakSync*)c.state;
+      const float dtc = float(sf(c.sample.Rate) * sf(c.dt));
+      Vec3 o{};
+      ((TranslateFn)RVA(0x32d22b0))(&s0.warp, &o, &s0.target, &c.sample, s0.endTime, dtc);
+      const Vec3 p = launch::WarpTranslate(s0.warp, c.sample, s0.target, dtc);
+      const int h = s0.warp.Heading;
+      total[h]++;
+      if (!std::memcmp(&o, &p, 12)) continue;
+      bool nan = std::isnan(o.x) == std::isnan(p.x) && std::isnan(o.y) == std::isnan(p.y) &&
+                 std::isnan(o.z) == std::isnan(p.z) && (std::isnan(o.x) || o.x == p.x) &&
+                 (std::isnan(o.y) || o.y == p.y) && (std::isnan(o.z) || o.z == p.z);
+      (nan ? nanOnly : value)[h]++;
+      if (!nan && value[h] <= 3)
+        std::fprintf(stderr, "case %ld heading %d keep %d: orig %g %g %g port %g %g %g\n", i, h, s0.warp.KeepSign,
+                     o.x, o.y, o.z, p.x, p.y, p.z);
+    }
+    std::printf("translate: heading 0: %ld cases, %ld value, %ld NaN-sign mismatches; heading 1: %ld cases, %ld value, "
+                "%ld NaN-sign mismatches\n",
+                total[0], value[0], nanOnly[0], total[1], value[1], nanOnly[1]);
+    return 0;
+  }
+  long bad = 0, warped = 0, faded = 0, avoided = 0, issued = 0, viaTranslate = 0;
+  for (long i = 0; i < n && bad < 10; ++i) {
+    make_case(r, g_case);
+    const Case& c = g_case;
+    std::memcpy(g_entity + 0x30, &c.hp, 12);
+    std::memcpy(g_mover + 0x2bc, &c.mover.move, 12);
+    std::memcpy(g_mover + 0x450, &c.mover.dt, 4);
+    std::memcpy(g_mover + 0x2ec, &c.mover.normal, 12);
+    setup_original(c);
+    Vec3 od{}, odir{}, pd{}, pdir{};
+    uint8_t oflag = 0;
+    bool pflag = false;
+    ((Phase1Fn)RVA(0x125b330))(g_this, &od, &odir, &oflag, c.dt);
+    TweakSync ps;
+    std::memcpy(&ps, c.state, sizeof ps);
+    PortEngine pe(c);
+    Phase1(ps, &pd, &pdir, &pflag, c.dt, pe);
+
+    const TweakSync& s0 = *(const TweakSync*)c.state;
+    for (auto& k : g_olog.calls) warped += k.kind == kSample;
+    faded += (s0.flags & 8) != 0;
+    avoided += (s0.flags & 0x40) != 0;
+    issued += g_olog.issues != 0;
+    std::string why;
+    if (std::memcmp(&od, &pd, 12)) why += " disp";
+    if (std::memcmp(&odir, &pdir, 12)) why += " dir";
+    if ((oflag != 0) != pflag) why += " flag";
+    if (std::memcmp(g_this, &ps, sizeof ps)) why += " state";
+    if (g_olog.calls != pe.log.calls) why += " calls";
+    if (!why.empty()) {
+      bool sampled = false;
+      for (auto& k : g_olog.calls) sampled |= k.kind == kSample;
+      if (sampled && c.sampleOk) {
+        const auto& w = *(const launch::MotionWarp*)(g_this + 0x45c);
+        const float dtc = float(sf(c.sample.Rate) * sf(c.dt));
+        Vec3 o{};
+        ((TranslateFn)RVA(0x32d22b0))(&w, &o, &s0.target, &c.sample, s0.endTime, dtc);
+        const Vec3 p = launch::WarpTranslate(w, c.sample, s0.target, dtc);
+        if (std::memcmp(&o, &p, 12)) {
+          viaTranslate++;
+          continue;
+        }
+      }
+      bad++;
+      std::fprintf(stderr, "case %ld flags %02x sampled %d ok %d:%s\n", i, s0.flags, sampled, c.sampleOk, why.c_str());
+      std::fprintf(stderr, "  disp orig %08x %08x %08x port %08x %08x %08x\n", fb(od.x), fb(od.y), fb(od.z), fb(pd.x),
+                   fb(pd.y), fb(pd.z));
+      for (size_t k = 0; k < sizeof ps; k += 4)
+        if (std::memcmp(g_this + k, (uint8_t*)&ps + k, 4))
+          std::fprintf(stderr, "  +0x%03zx orig %08x port %08x\n", k, *(uint32_t*)(g_this + k),
+                       *(uint32_t*)((uint8_t*)&ps + k));
+      if (why.find("calls") != std::string::npos) {
+        dump_log("orig", g_olog);
+        dump_log("port", pe.log);
+      }
+    }
+  }
+  std::printf("swingkick_motion_oracle: %ld cases (%ld warp samples, %ld with fade, %ld with avoidance, %ld issued "
+              "sweeps), %ld mismatches, %ld more where launch::WarpTranslate alone differs from 0x32d22b0\n",
+              n, warped, faded, avoided, issued, bad, viaTranslate);
+  return bad ? 1 : 0;
+}
