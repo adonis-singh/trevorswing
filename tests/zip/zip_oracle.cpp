@@ -10,6 +10,7 @@
 #include "../math/pe.h"
 #include "msm2/zip.h"
 #include "msm2/zip_ledge_crest.h"
+#include "msm2/zip_stick_lock.h"
 #include "msm2/zip_target.h"
 #include "recording.h"
 
@@ -160,6 +161,67 @@ struct Exits : zip::ExitWorld {
   static MSABI void SwingCam(const void* s) { put(" W%llu", s == cam + 0xc98); }
   void SwingCamExit() override {
     if (cam) put(" W%llu", 1);
+  }
+};
+
+// HeroInputWorldLockToAngle: the component lookups (0x29bd860 / 0x29bea20), its creation 0x28a42c0, the stick reads
+// 0x144e060 / 0x144db50, the removal schedule 0x29b9ef0 and the removal 0x29ba570 log tokens and answer from here.
+struct Locks {
+  static inline std::string log;
+  static inline const void* ci;
+  static inline uint64_t remover;       // 0x145f1a0
+  static inline uint8_t *found, *made;  // what the lookup and the creation return
+  static inline uint8_t* inst[3];       // the batch update's instances
+  static inline float mag[3], angle[3];
+  static void put(const char* fmt, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0, uint64_t d = 0) {
+    char s[96];
+    std::snprintf(s, sizeof s, fmt, (unsigned long long)a, (unsigned long long)b, (unsigned long long)c,
+                  (unsigned long long)d);
+    log += s;
+  }
+  static MSABI void* Find(const void*, const void* c) {
+    put("f%llu ", c == ci);
+    return found;
+  }
+  static MSABI void* Make(const void*, const void* c, uint64_t r8) {
+    put("m%llu,%llu ", c == ci, r8 & 0xffffffff);
+    return made;
+  }
+  static void stick_args(const stick::Args& a) {
+    put("s%llu,%x,%x,%llu ", a.realign, __builtin_bit_cast(uint32_t, a.window), __builtin_bit_cast(uint32_t, a.deadzone),
+        a.up == nullptr);
+    put("%llx,%llx,%llu,%llu ", a.hashX, a.hashY, a.noOverride * 2 + a.snap, a.halveAction);
+  }
+  static MSABI Vec3* Stick(Vec3* out, const void*, float* m, float* an, uint64_t realign, float window, float dz,
+                           const Vec3* up, uint64_t hx, uint64_t hy, uint64_t noov, uint64_t snap, uint64_t halve) {
+    stick_args({(realign & 0xff) != 0, window, dz, up, (uint32_t)hx, (uint32_t)hy, (noov & 0xff) != 0,
+                (snap & 0xff) != 0, (uint32_t)halve});
+    *m = mag[0], *an = angle[0];
+    return out;
+  }
+  static void schedule(const void* c, uint64_t fn, uint64_t delay, uint64_t flags) {
+    put("t%llu,%llu,%llu,%llx ", c == (found ? found : made), fn == remover, delay, flags);
+  }
+  static MSABI uint64_t Schedule(const void* c, const uint8_t* desc) {
+    uint64_t fn, ctx;
+    uint32_t delay, flags;
+    std::memcpy(&fn, desc, 8), std::memcpy(&ctx, desc + 8, 8), std::memcpy(&delay, desc + 0x10, 4);
+    std::memcpy(&flags, desc + 0x28, 4);
+    schedule(c, ctx ? 0 : fn, delay, flags);
+    return 1;
+  }
+  // The instance whose actor (instance + 0x100) is read.
+  static void polar(uint64_t k, uint64_t hx, uint64_t hy) { put("p%llu,%llx,%llx ", k, hx, hy); }
+  static MSABI void Polar(const void* actor, float* m, float* a, uint64_t hx, uint64_t hy) {
+    uint64_t k = 0;
+    while (k < 3 && inst[k] + 0x100 != actor) k++;
+    polar(k, hx & 0xffffffff, hy & 0xffffffff);
+    if (k < 3) *m = mag[k], *a = angle[k];
+  }
+  static MSABI void Remove(const void* c, uint64_t dl) {
+    uint64_t k = 0;
+    while (k < 3 && inst[k] != c) k++;
+    put("r%llu,%llu ", k, dl & 0xff);
   }
 };
 
@@ -365,6 +427,137 @@ int main() {
   }
   std::printf("zip_oracle_lcrest_motion: %llu checks (%llu rate resets), %llu mismatches -> %s\n",
               (unsigned long long)N, (unsigned long long)nreset, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  fails += bad;
+
+  // HeroInputWorldLockToAngle set 0x145f1f0, read 0x145e9d0 and batch update 0x145c210 on random component bytes.
+  // Weights, magnitudes and angles sit around the tests' edges (0, 0.01, 10 degrees).
+  redirect(exe, 0x29bd860, (uint64_t)&Locks::Find);
+  redirect(exe, 0x29bea20, (uint64_t)&Locks::Find);
+  redirect(exe, 0x28a42c0, (uint64_t)&Locks::Make);
+  redirect(exe, 0x144e060, (uint64_t)&Locks::Stick);
+  redirect(exe, 0x29b9ef0, (uint64_t)&Locks::Schedule);
+  redirect(exe, 0x144db50, (uint64_t)&Locks::Polar);
+  redirect(exe, 0x29ba570, (uint64_t)&Locks::Remove);
+  Locks::ci = (const void*)exe.va(0xb2620d0);
+  Locks::remover = (uint64_t)exe.va(0x145f1a0);
+  using LockSet = MSABI void (*)(void*, const Vec3*, float, uint64_t);
+  using LockRead = MSABI bool (*)(void*, Vec3*);
+  using LockBatch = MSABI void (*)(uint8_t**, int, float);
+  const LockSet lock_set = (LockSet)exe.va(0x145f1f0);
+  const LockRead lock_read = (LockRead)exe.va(0x145e9d0);
+  const LockBatch lock_batch = (LockBatch)exe.va(0x145c210);
+  alignas(16) static uint8_t lock_actor[0x100], lock_comp[4][0x200];
+  const auto edge = [&g](float at) {
+    const uint32_t k = g.r() % 4;
+    const uint32_t b = __builtin_bit_cast(uint32_t, at);
+    return k == 0 ? at : k == 1 ? __builtin_bit_cast(float, b + 1) : k == 2 ? __builtin_bit_cast(float, b - 1) : g.f();
+  };
+  const auto randomize = [&g](uint8_t* c) {
+    for (int k = 0; k < 0x200; k++) c[k] = (uint8_t)g.r();
+  };
+  const auto lock_of = [](const uint8_t* c) {
+    zip::StickLock l;
+    std::memcpy(&l, c + 0x48, sizeof l);
+    return l;
+  };
+  const uint64_t NL = 1000000;
+  uint64_t nmade = 0, nsched = 0, nlocked = 0, nremoved = 0;
+  bad = 0;
+  for (uint64_t i = 0; i < NL; i++) {
+    const uint64_t way = i % 3;  // set, read, batch update
+    Locks::log.clear();
+    std::string want;
+    bool ok = true;
+    if (way == 0) {
+      randomize(lock_comp[0]), randomize(lock_comp[1]);
+      const uint16_t sel = g.r() & 1;
+      std::memcpy(lock_actor + 0x88, &sel, 2);
+      Locks::found = g.r() % 4 ? lock_comp[0] : nullptr;
+      Locks::made = lock_comp[1];
+      Locks::mag[0] = edge(0.01f), Locks::angle[0] = g.f();
+      const Vec3 dir = g.v();
+      const float weight = g.r() & 1 ? g.f() : 500.0f;
+      const uint64_t remove = g.r() & 1 ? 0 : (g.r() & 1 ? 1 : 0x100 | (g.r() & 0xfe));
+      lock_set(lock_actor, &dir, weight, remove);
+      want = Locks::log;
+      uint8_t* c = Locks::found ? Locks::found : Locks::made;
+      zip::StickLock wl = lock_of(c);
+      Locks::log.clear();
+      Locks::put("f%llu ", 1);
+      if (!Locks::found) Locks::put("m%llu,%llu ", 1, 0);
+      Locks::stick_args(zip::kStickLockArgs);
+      zip::StickLock l = lock_of(c);
+      zip::StickLockSet(l, dir, weight, Locks::mag[0], Locks::angle[0]);
+      if (remove & 0xff) Locks::schedule(c, Locks::remover, 0, 0x10101);
+      ok = std::memcmp(&l, &wl, sizeof l) == 0;
+      nmade += Locks::found == nullptr;
+      nsched += (remove & 0xff) != 0;
+    } else if (way == 1) {
+      randomize(lock_comp[0]);
+      const float w = edge(0.0f);
+      std::memcpy(lock_comp[0] + 0x58, &w, 4);
+      Locks::found = g.r() % 4 ? lock_comp[0] : nullptr;
+      Vec3 got = g.v(), wd = got;
+      const bool wr = lock_read(lock_actor, &wd);
+      want = Locks::log + (wr ? "1" : "0");
+      Locks::log.clear();
+      Locks::put("f%llu ", 1);
+      const bool gr = Locks::found && zip::StickLockRead(lock_of(Locks::found), got);
+      Locks::log += gr ? "1" : "0";
+      ok = same(got, wd);
+      nlocked += wr;
+    } else {
+      const int n = 1 + (int)(g.r() % 3);
+      uint8_t* list[4];
+      uint8_t saved[3][0x200];
+      const float dt = g.r() % 8 ? std::uniform_real_distribution<float>(0.0f, 0.05f)(g.r) : g.f();
+      for (int k = 0; k < n; k++) {
+        uint8_t* c = lock_comp[k];
+        randomize(c);
+        c[0x25] = g.r() % 4 ? 1 : (uint8_t)g.r();
+        const float scale = g.r() % 4 ? 1.0f : g.f();
+        const float w = g.r() % 4 ? std::uniform_real_distribution<float>(0.0f, 0.1f)(g.r) : edge(dt * scale);
+        uint8_t* actor = c + 0x100;
+        std::memcpy(c + 0x10, &actor, 8);
+        std::memcpy(c + 0x18, &scale, 4), std::memcpy(c + 0x58, &w, 4);
+        float a0;
+        std::memcpy(&a0, c + 0x54, 4);
+        if (g.r() % 4) a0 = g.f() * 3.0f, std::memcpy(c + 0x54, &a0, 4);
+        Locks::inst[k] = c, list[k] = c;
+        Locks::mag[k] = edge(0.01f);
+        const float deg10 = FloatFromBits(0x3e32b8c2);  // 10 / 57.2957764
+        const float turns = (float)((int)(g.r() % 5) - 2) * FloatFromBits(0x40c90fdb);
+        Locks::angle[k] = g.r() % 4 ? a0 + (g.r() & 1 ? 1.0f : -1.0f) * edge(deg10) + turns : g.f() * 4.0f;
+        std::memcpy(saved[k], c, 0x200);
+      }
+      list[n] = lock_comp[3];
+      for (int k = n; k < 3; k++) Locks::inst[k] = nullptr;
+      lock_batch(list, n, dt);
+      want = Locks::log;
+      uint8_t wantc[3][0x200];
+      for (int k = 0; k < n; k++) std::memcpy(wantc[k], lock_comp[k], 0x200), std::memcpy(lock_comp[k], saved[k], 0x200);
+      Locks::log.clear();
+      for (int k = 0; k < n; k++) {
+        uint8_t* c = lock_comp[k];
+        if ((c[0x25] & 2) || !(c[0x25] & 1)) continue;
+        float scale;
+        std::memcpy(&scale, c + 0x18, 4);
+        zip::StickLock l = lock_of(c);
+        Locks::polar(k, stick::kMoveX, stick::kMoveY);
+        const bool keep = zip::StickLockUpdate(l, float(sf(dt) * sf(scale)), Locks::mag[k], Locks::angle[k]);
+        std::memcpy(c + 0x48, &l, sizeof l);
+        if (!keep) Locks::put("r%llu,%llu ", (uint64_t)k, 0), nremoved++;
+      }
+      for (int k = 0; k < n; k++) ok = ok && std::memcmp(wantc[k], lock_comp[k], 0x200) == 0;
+    }
+    if ((Locks::log != want || !ok) && bad++ < 10)
+      std::printf("StickLock %llu (way %llu): got '%s' want '%s'%s\n", (unsigned long long)i, (unsigned long long)way,
+                  Locks::log.c_str(), want.c_str(), ok ? "" : " (state differs)");
+  }
+  std::printf("zip_oracle_stick_lock: %llu checks (%llu created, %llu removals scheduled, %llu locked reads, %llu "
+              "removed), %llu mismatches -> %s\n",
+              (unsigned long long)NL, (unsigned long long)nmade, (unsigned long long)nsched,
+              (unsigned long long)nlocked, (unsigned long long)nremoved, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   fails += bad;
 
   // 0x1394af0(driver, next, data): driver OnExit on random driver bytes; the vf21 slot, actor +0x10 and cache

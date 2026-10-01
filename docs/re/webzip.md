@@ -175,9 +175,8 @@ matrix vf16: `+0x310 = |wrap(yaw(dir) - yaw(cam row 2))| > 135` degrees (0x13950
 with `[cache+0x1b0]` and `+0x30c` 0xf2a4f0(c), `+0x30c = 0` (OnEnter turns them on: td+0xa8 bit 0 -> 0x34717c0(c,
 1, 0), `+0x311 = 1`; bit 1 -> 0xf2a600, `+0x30c = 1`; both start 0). Only when `+0x30e` (the exit jump ran): event
 0x2a3eea0(.data 0xbb51c20, 0x568f249b, id from 0x29ba730(driver), 0, ...), then with `+0x310` 0x145f1f0(actor
-`[driver+0x10]`, &`+0x2bc`, 1.0, 0), the stick override component (class 0xb2620d0, made by 0x28a42c0; dir at
-`+0x48..+0x58`, read by StickOverride 0x145e9d0): after a zip that turned the camera more than 135 degrees the
-stick is held to the zip direction. AutoLaunchSling OnExit 0x1380400 (`SlingExit`): 0x1394af0, then with
+`[driver+0x10]`, &`+0x2bc`, 1.0, 0), the stick lock (2.3): after a zip that turned the camera more than 135
+degrees the stick is held to the zip direction. AutoLaunchSling OnExit 0x1380400 (`SlingExit`): 0x1394af0, then with
 `[cache+0x108]` 0xf73920(cam+0xc98) (SwingCam).
 
 **vf21 0x1395370(driver, next, full)** (`ZipCameraExit`, test `zip_oracle_exit`; OnExit passes full 0): with cm =
@@ -242,6 +241,24 @@ of the zip target entity (0x34d2d20 on `+0x290` -> entity, 0x34d2ea0 -> handle),
 `+0x30b`, `+0x34` = anim 0xbbf6fd08, `+0x38..+0x43` = `+0x2bc`, `+0x44` 4, `+0x48` 0.45, `+0x4c` = `+0x318`, `+0x50`
 1.5; bytes `+0x1d..+0x20`, `+0x23`, `+0x31..+0x33` are left unwritten (port `LedgeCrestTD`). Air zips with the stick
 sideways (`zip_fan.pad`) enter AutoLaunchSling with `+0x31c` (port-zip-9, frame 3261).
+
+### 2.3 Stick lock HeroInputWorldLockToAngle (high; port `msm2/zip_stick_lock.h`, test `zip_oracle_stick_lock`)
+
+Component class 0xb2620d0 (registration 0x16efc0: size 0x60, parent Component 0xbae4830, ctor 0x145daa0, batch
+update A 0x145c210); not MoveInputLock 0xb1f41a0, so StickWorldDirection 0x144e060 does not see it. Fields `+0x48`
+dir, `+0x54` stick angle at the set, `+0x58` weight. Setters: the zip's OnExit (`+0x310`, weight 1, remove 0) and
+the swing's input 0x1333910 (`if 0x145e9d0(actor, &stick): 0x145f1f0(actor, &stick, 500, 1)`, so it only renews a
+lock that exists). Readers 0x145e9d0: swing 0x1333910, air motion 0x12eb300, attach input 0xf41830.
+- Set 0x145f1f0(actor, &dir, weight, remove): find (0x29bd860 / 0x29bea20 by actor +0x88) or create 0x28a42c0(actor,
+  class, 0); StickWorldDirection(actor, &mag, &angle, 1, 0.02, 0, null, kMoveX, kMoveY, 0, 1, 0) with mag and angle
+  0 beforehand; `+0x58 = 0.01 < mag ? weight : 0`, `+0x48 = dir`, `+0x54 = angle`; with `remove` 0x29b9ef0(c,
+  {0x145f1a0 = 0x29ba570(c, 0), delay 0, flags 0x10101}).
+- Read 0x145e9d0(actor, &dir): the component and `!(0 >= +0x58)` -> dir = `+0x48`, true.
+- Batch update 0x145c210(list, n, dt), instances with `+0x25` bit 0 set and bit 1 clear: `+0x58 -= dt * +0x18`;
+  0x144db50(actor, &mag, &angle, kMoveX, kMoveY) (0x348a6b0 on the input component 0xb1e7120's device, 0 without);
+  removal 0x29ba570(c, 0) when `0 >= +0x58`, `!(mag > 0.01)` or `|WrapPi(angle - +0x54) * 57.2957764| > 10`.
+So the zip's lock holds the stick to the zip direction for 1 s while the stick stays within 10 degrees of where it
+was at the exit. None of the 17:27 set's 107 zip exits has `+0x310`.
 
 ## 3. Target selection (HeroTraversalTargeting)
 

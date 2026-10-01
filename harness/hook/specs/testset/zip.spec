@@ -496,3 +496,28 @@ hook ctx_floor 145ec70
   callers 11424e2-11424e3
   post regs
   post fid    @rcx 4
+# HeroInputWorldLockToAngle (msm2/zip_stick_lock.h): set 0x145f1f0(actor, &dir, weight xmm2, remove r9b) with its
+# StickWorldDirection 0x144e060 (mag r8, angle r9), read 0x145e9d0(actor, &dir), batch update 0x145c210(list, n,
+# dt xmm2) on the first instance, its stick read 0x144db50 (mag rdx, angle r8) and removal 0x29ba570.
+hook stk_set 145f1f0
+  pre  regs
+  pre  dir    rdx 12
+hook stk_set_stick 144e060
+  callers 145f2d3-145f2d4
+  post mag    @r8 4
+  post angle  @r9 4
+hook stk_read 145e9d0
+  pre  ret    rsp 8
+  post regs
+  post dir    @rdx 12
+hook stk_update 145c210
+  pre  regs
+  pre  c      [rcx] 0x60
+  post c      [@rcx] 0x60
+hook stk_polar 144db50
+  callers 145c302-145c303
+  post mag    @rdx 4
+  post angle  @r8 4
+hook stk_remove 29ba570
+  callers 145c35d-145c35e
+  pre  regs
