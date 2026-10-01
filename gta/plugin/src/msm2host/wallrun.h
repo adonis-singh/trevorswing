@@ -20,6 +20,13 @@
 //   ToLedge:       check() [0x1432800; true: JumpOverLedge, Fall or declined exits, both OnExits ran] -> motion()
 //                  [layer 0's root motion through the hero's rows] -> batch() [update 0x1432ac0, camera event
 //                  0x1432ed0 with dt]
+// The stop on the wall (the wall run's top exit, request 0x1417d70) runs HeroStateWallRunIdle (msm2/wallrun_idle.h),
+// in the jump's order (no recording enters it, so its frame order is not measured):
+//   Idle entry:    check() [wall run CheckTransitions, OnExit, driver OnEnter 0x1417f90, processor OnEnter
+//                  0x1417a10] -> motion() -> batch()
+//   Idle:          check() [0x14182d0; true: Jump, Fall or declined exits; the re-entry 0x1414610 enters the wall
+//                  run as the landing does] -> motion() [batch 0x1418790: motion 0x1419350, receiver 0x1417be0] ->
+//                  batch() [driver 0x1418800, processor 0x1417c30 (anims on the hero graph), 0x1417d00]
 // From a wall crawl (HostWallCrawl runs HeroStateWallCrawlToWallRun): requestFromCrawl() is the crawl's
 // TransitionWallRun, probeBasis() / probeWall() are that state's probe calls, reenter() is its vf22.
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
@@ -35,10 +42,11 @@
 // message 0xd6f66c29 (its receiver is not located), the in-phase test 0x3673dc0 (false), the facing request
 // 0x28c8f30 (declined), ValidateWallRunPositionForSwing 0x113e080 (true), the HeroMoverManager velocity (zero),
 // the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach
-// and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the HeroMoverManager feet, the
-// camera hint and the probe's basis (inactive). The exits to states the host does not run (leap, top mount, ledge,
-// vault, anim to vaultable, wall run anim entry, corner sling and hook, lane jumps, launch, vent, tunnel,
-// swim, run, idle) decline.
+// and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the
+// HeroMoverManager feet, the camera hint and the probe's basis (inactive); in Idle the same, the mover's ground flag
+// (off) and its first bytes (the jump's base, zeros). The exits to states the host does not run (leap, top mount,
+// ledge, vault, anim to vaultable, wall run anim entry, corner sling and hook, lane jumps, launch, vent, tunnel,
+// swim, run, fall react, yank) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
@@ -131,12 +139,14 @@ public:
     virtual void trackerJumpExit() = 0;
     // HeroAbilityLock [cache+0x60] counted lock 1 of set 3: vf10 0x33cf040(1, 3, 0) on, vf+0x58(1, 3) off.
     virtual void lock(bool on) = 0;
+    // Idle's OnExit: HeroAbilityLock vf10(0x16, 2, t), lock 0x16 of set 2 for t seconds.
+    virtual void timedLock(float t) = 0;
     virtual float heroGravity() = 0;              // 0xf2fcf0(actor)
     // HeroStateJump requested by TransitionJump with jump data `d` (type 0x14); true when the host took it.
     virtual bool jump(const msm2::state::FallData& d) = 0;
-    // HeroStateFall requested by the wall run jump's or ToLedge's CheckTransitions: HTM +0xb0 TransitionFall
-    // 0x1103dc0(tm, &zero3, 1, 0); true when the host took it.
-    virtual bool fall() = 0;
+    // HeroStateFall requested by the CheckTransitions of the wall run jump and ToLedge (vel zero) or Idle (twice the
+    // wall normal): HTM +0xb0 TransitionFall 0x1103dc0(tm, &vel, 1, 0); true when the host took it.
+    virtual bool fall(const Vec3& vel) = 0;
     // HTM +0x600 TransitionJumpOverLedge 0x1129910(tm, speed, handle, t, flag, anim) from ToLedge's
     // CheckTransitions (HostOverLedge::jumpOverLedge, then AirDriver::enterOverLedge); true when the host took it.
     virtual bool jumpOverLedge(float speed, uint32_t handle, float t, bool flag, uint32_t anim) = 0;
@@ -201,9 +211,10 @@ public:
     // The probe as the wall states read it (WallRunProbe), current with the probe.
     const msm2::WallRunProbe& wallRunProbe();
 
-    bool active() const;   // in the wall run, its jump or ToLedge
+    bool active() const;   // in the wall run, its jump, ToLedge or Idle
     bool jumping() const;  // in HeroStateWallRunJump
     bool toLedge() const;  // in HeroStateWallRunToLedge
+    bool idle() const;     // in HeroStateWallRunIdle
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;

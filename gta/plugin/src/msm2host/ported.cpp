@@ -1393,7 +1393,7 @@ private:
                 return;
             case WallNext::Fall: {
                 AirFrame af = airFrame();
-                af.vel = {};
+                af.vel = wallFallVel_;
                 air_.enterFall(af, nullptr);
                 move_ = Move::Fall;
                 zip_.stateChanged(ZipState::Fall);
@@ -1469,10 +1469,12 @@ private:
             o->wallNext_ = WallNext::Jump;
             return true;
         }
-        bool fall() override {
+        bool fall(const Vec3& v) override {
+            o->wallFallVel_ = v;
             o->wallNext_ = WallNext::Fall;
             return true;
         }
+        void timedLock(float t) override { msm2::abilitylock::Add(o->lock_, 0x16, 2, t, o->now_); }
         bool jumpOverLedge(float speed, uint32_t handle, float t, bool flag, uint32_t anim) override {
             if (!o->overLedge_.jumpOverLedge(st::TmGet<float>(o->tm(), 0x714), speed, handle, t, flag, anim,
                                              *o->ledges_, o->overLedgeHero_))
@@ -2366,6 +2368,7 @@ private:
     std::unique_ptr<OverLedgeTuning> overLedgeTun_;
     HostOverLedge overLedge_;  // ToLedge's JumpOverLedge and the wall jump's TopCrest requests
     OverLedgeHeroImpl overLedgeHero_;
+    Vec3 wallFallVel_{};  // the wall run Fall request's velocity
     std::unique_ptr<HostWallCrawl> crawl_;  // built at the first mode entry, after wallRun_ (it shares its hunter)
     CrawlHostImpl crawlHost_;
     HostWallCrawl::State crawlState_ = HostWallCrawl::State::None;  // the crawl state the zip manager last saw

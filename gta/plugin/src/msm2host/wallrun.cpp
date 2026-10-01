@@ -9,6 +9,7 @@
 
 #include "contour.h"
 #include "msm2/animgraph.h"
+#include "msm2/wallrun_idle.h"
 #include "ported.h"
 
 namespace msm2host {
@@ -325,7 +326,6 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool LaneJumpDodge() override { return false; }
     bool LedgeCheck() override { return wr::TryWallCrawlTransition(d, *this); }
     bool RequestCornerHook(const wr::WallRunCornerHookRequest&) override { return false; }
-    bool RequestIdle(uint32_t, const Vec3&, const Vec3&, const Vec3&) override { return false; }
     bool PortalTarget(Vec3*, Vec3*) override { return false; }
     bool RequestPortal(const Vec3&, const Vec3&) override { unreachable("portal"); }
 
@@ -493,7 +493,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     const wr::WallRunJumpRemote& RemoteComponent() override { return jp; }
     float TimeScale() override { return 1.0f; }
     bool InPhase() override { return false; }  // STAND-IN: 0x3673dc0(this, 0), false on every recorded call
-    bool Fall() override { return h->fall(); }
+    bool Fall() override { return h->fall({0.0f, 0.0f, 0.0f}); }
     void CameraJumpEnter() override {}
     uint64_t MessageDesc(const char*) override { return 0; }
     void CameraJumpExit() override {}
@@ -685,7 +685,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         bool TryJumpOverLedge(float speed, uint32_t handle, float t, uint8_t flag, uint32_t anim) override {
             return m.h->jumpOverLedge(speed, handle, t, flag != 0, anim);
         }
-        bool Fall() override { return m.h->fall(); }
+        bool Fall() override { return m.h->fall({0.0f, 0.0f, 0.0f}); }
         void CameraHint(const Vec3&, const Vec3&) override {}  // STAND-IN: no HeroCameraManager
         void CameraHintClear() override {}
         void ManagerExit(float) override {}
@@ -744,6 +744,111 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         wr::ToLedgeProcExit(tl);
         toLedge = false;
     }
+
+    // HeroStateWallRunIdle: the calls of its driver and processor. Its anims play on the hero graph.
+    struct Idle final : wr::WallRunIdleLocalCalls, wr::WallRunIdleRemoteCalls {
+        Impl& m;
+        explicit Idle(Impl& i) : m(i) {}
+        alignas(16) wr::WallRunIdleLocal d{};
+        alignas(16) wr::WallRunIdleRemote p{};
+        wr::WallRunIdleRequest req{};
+        bool requested = false;
+
+        // WallRunReentryCalls
+        bool RequestWallRun(const wr::WallRunReentry& q) override { return m.RequestWallRun(q); }
+
+        // WallRunIdleLocalCalls
+        float TimeInState() override { return m.TimeInState(); }
+        bool CacheActionHeld(uint32_t hash) override { return m.CacheActionHeld(hash); }
+        Vec3 StickWorld(float* mag, float* angle) override { return m.StickWorld(mag, angle); }
+        void AbilityLock() override { m.h->lock(true); }
+        void CameraEnterFlags() override {}
+        uint32_t ResolveHandle(uint64_t ref) override { return static_cast<uint32_t>(ref); }
+        bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
+        void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
+            m.ProbeSetWall(point, normal, disp);
+        }
+        void Cache2d8Enter() override {}
+        bool ManagerFeet(Vec3*) override { return false; }  // STAND-IN: no HeroMoverManager
+        void WallInfo(const Vec3& n, const Vec3& v) override { m.h->trackerWallInfo(n, v, nullptr); }
+        uint64_t MessageDesc(const char*) override { return 0; }
+        bool AssistLocked() override { return m.AssistLocked(); }
+        uint32_t Tm7d0() override { return m.Tm7d0(); }
+        bool JumpButton() override { return m.JumpButton(); }
+        void JumpButtonConsume() override { m.JumpButtonConsume(); }
+        bool JumpPressed(float window) override { return m.f->input->pressed(kJump, window); }
+        bool TryFallReact(const Vec3&, const Vec3&) override { return false; }
+        bool TryJump(const Vec3& velDir, const Vec3& normal, bool a, bool b) override {
+            return m.TryJump(velDir, normal, a, b);
+        }
+        bool Try7a0(const Vec3&) override { return false; }
+        bool LedgePoint(Vec3* p) override {
+            const bool ok = m.probe.ledgePoint(m.pw, p);
+            m.syncProbe();
+            return ok;
+        }
+        bool TransitionWallCrawl(const Vec3&, const Vec3&, uint32_t, const Vec3&) override { return false; }
+        bool Fall(const Vec3& vel) override { return m.h->fall(vel); }
+        bool TryPointLaunch() override { return false; }
+        bool TryYankCollectible() override { return false; }
+        void BaseExit() override {}
+        void AbilityUnlock() override { m.h->lock(false); }
+        void Cache2d8Exit() override {}
+        void TimedLock(float t) override { m.h->timedLock(t); }
+        void ExitSound() override {}
+        bool MoverOnGround() override { return false; }  // STAND-IN: the host's frame has no mover ground flag
+        uint32_t MoverGroundEntity() override { return 0; }
+        float MoverGroundDist() override { unreachable("idle ground platform"); }
+        int32_t ContactCount() override { return 0; }
+        const void* Platform(uint32_t) override { return nullptr; }
+        Vec3 PlatformVelocity(const void*) override { unreachable("idle ground platform"); }
+        float Clearance() override { return m.wprobe.clearance; }
+        void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
+        bool HeroConfigB0(float* v) override {
+            std::memcpy(v, reinterpret_cast<const uint8_t*>(&m.t->run) + 0xb0, 4);
+            return true;
+        }
+        const msm2::WallRunProbe* ProbeComponent() override { return &m.wprobe; }
+        const Mat4* ActorMatrix() override { return &m.f->hero; }
+        void SendAction(const wr::WallRunIdleMessage& msg) override { wr::IdleProcReceive(msg, *this); }
+        double Now() override { return m.f->now; }
+        void SendUpdate(float) override {}  // the receiver moves only with both action fields
+
+        // WallRunIdleRemoteCalls
+        void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
+        void MoverFlagsSet() override {}
+        void MoverFlagsClear() override {}
+        void MoverWallDetach() override {}
+        void ExitA8() override {}
+        void AnimRequest(uint32_t anim) override { m.graph.Request(anim, -1.0f); }
+        bool AnimNearEnd(float t) override { return m.graph.NearEnd(t, 0); }
+        void Move(const Vec3& disp, const Vec3& facing) override { m.MoverMove(disp, facing); }
+    } idl{*this};
+    bool idle = false;
+
+    // The ctor 0x1417d70 and the setters 0x14140a0 / 0x1417eb0 (entity space, which is world space for the host's
+    // walls); the type id 0xb25df7c is not read on the host.
+    bool RequestIdle(uint32_t handle, const Vec3& point, const Vec3& normal, const Vec3& velDir) override {
+        idl.req = wr::NewIdleRequest(0);
+        idl.req.wall_ref = handle;
+        idl.req.point = point;
+        idl.req.normal = normal;
+        idl.req.vel_dir = velDir;
+        idl.requested = true;
+        return true;
+    }
+    void enterIdle() {
+        idle = true;
+        enterTime = f->now;
+        syncProbe();
+        wr::IdleOnEnter(idl.d, idl.req, idl);
+        wr::IdleProcEnter(idl.p, idl.req, idl);
+    }
+    void exitIdle() {
+        wr::IdleOnExit(idl.d, idl);
+        wr::IdleProcExit(idl);
+        idle = false;
+    }
 };
 
 HostWallRun::HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges, SwingAnim& anim)
@@ -760,6 +865,14 @@ void HostWallRun::reset() {
     m.on = false;
     m.jumping = false;
     m.toLedge = false;
+    // No recording enters HeroStateWallRunIdle: its driver and processor bases (to +0x1d8 / +0x184) are the jump's,
+    // which share the layout, and its own fields start at zero (the driver keeps stick_time across entries; its
+    // ctor is not located).
+    m.idl.d = {};
+    std::memcpy(&m.idl.d, &m.t->jumpDrv, offsetof(wr::WallRunIdleLocal, point));
+    m.idl.p = {};
+    std::memcpy(&m.idl.p, &m.t->jumpProc, offsetof(wr::WallRunIdleRemote, to_local) + sizeof(Mat4));
+    m.idle = false;
     m.hunter.reset();
     m.probe.reset();
 }
@@ -860,8 +973,23 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         m.on = false;
         return true;
     }
+    if (m.idle) {
+        m.requested = false;
+        const wr::WallRunReentryTm rt{tmGet<Vec3>(*f.tm, 0xb04), tmGet<float>(*f.tm, 0xb10)};
+        if (!wr::IdleCheckTransitions(m.idl.d, m.wprobe, rt, m.idl)) return false;
+        m.exitIdle();
+        if (!m.requested) {
+            m.on = false;
+            return true;
+        }
+        m.enterTime = f.now;
+        m.syncProbe();
+        wr::OnEnter(m.d, m.req, m);
+        return false;
+    }
     m.jumpRequested = false;
     m.tl.requested = false;
+    m.idl.requested = false;
     if (!wr::CheckTransitions(m.d, m.wprobe, m, m)) return false;
     wr::OnExit(m.d, true, m);
     if (m.jumpRequested) {
@@ -870,6 +998,10 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
     }
     if (m.tl.requested) {
         m.enterToLedge();
+        return false;
+    }
+    if (m.idl.requested) {
+        m.enterIdle();
         return false;
     }
     m.on = false;
@@ -892,7 +1024,9 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
                  (r.t.x * x.z + r.t.y * y.z) + r.t.z * z.z},
                 msm2::Rotate(z, r.q)};
     }
-    if (m.jumping)
+    if (m.idle)
+        wr::IdleUpdate(m.idl.d, f.dt, m.idl);
+    else if (m.jumping)
         wr::JumpUpdate(m.jd, f.dt, m);
     else
         wr::Motion(m.d, m.wprobe, m.mover, m.Configs(m.d.cfg_sel0, m.d.cfg_sel1), f.dt, m);
@@ -909,6 +1043,13 @@ void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
         m.tl.issued.clear();
         wr::ToLedgeUpdate(m.tl.d, m.tl);
         wr::ToLedgeEvent(m.tl.d, f.dt, m.tl);
+        return;
+    }
+    if (m.idle) {
+        // The order of Idle's batches is not measured (no recording enters it).
+        wr::IdleRefresh(m.idl.d, m.idl);
+        wr::IdleProcAnim(m.idl.p, m.idl);
+        wr::IdleProcFrame(m.idl.p, m.idl);
         return;
     }
     if (!m.jumping) {
@@ -932,6 +1073,10 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     } else if (m.jumping) {
         b.up = wr::JumpProbeUp(m.jp);
         b.rawNormal = -m.jp.grav_dir;
+    } else if (m.idle) {
+        // STAND-IN: the probe's basis in HeroStateWallRunIdle is not measured; Idle's wall and direction, no offset.
+        b.up = m.idl.d.vel_dir;
+        b.rawNormal = m.idl.d.normal;
     } else {
         b.up = m.on ? m.d.vel_dir : Vec3{0.0f, 1.0f, 0.0f};
         b.rawNormal = m.d.normal;
@@ -959,6 +1104,7 @@ const msm2::WallRunProbe& HostWallRun::wallRunProbe() {
 bool HostWallRun::active() const { return m_->on; }
 bool HostWallRun::jumping() const { return m_->jumping; }
 bool HostWallRun::toLedge() const { return m_->toLedge; }
+bool HostWallRun::idle() const { return m_->idle; }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }
 const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }

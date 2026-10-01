@@ -114,7 +114,9 @@ struct InputHost final : TmInputHost {
 
 struct Host final : WallRunHost {
   Vec3 info104{}, info110{}, info11c{};
-  int locks = 0, jumpBlends = 0, jumpExits = 0, jumps = 0, falls = 0, overLedges = 0, topCrests = 0;
+  int locks = 0, jumpBlends = 0, jumpExits = 0, jumps = 0, falls = 0, overLedges = 0, topCrests = 0, timedLocks = 0;
+  Vec3 fallVel{};
+  float lockTime = 0.0f;
   float wallTime = 0.0f;  // tracker +0x128: time in the wall run (the wall run jump's press window)
   st::FallData jumpData{};
   bool trackerF3e4() override { return false; }
@@ -136,10 +138,12 @@ struct Host final : WallRunHost {
     jumpData = d;
     return true;
   }
-  bool fall() override {
+  bool fall(const Vec3& v) override {
     falls++;
+    fallVel = v;
     return true;
   }
+  void timedLock(float t) override { timedLocks++, lockTime = t; }
   bool jumpOverLedge(float, uint32_t, float, bool, uint32_t) override {
     overLedges++;
     return true;
@@ -173,11 +177,22 @@ struct Run {
   float jumpY0 = 0, jumpY1 = 0;
   bool reentered = false;  // the jump ended back in the wall run
   int toLedgeFrame = -1, toLedgeFrames = 0;
+  // HeroStateWallRunIdle: first frame and the frame it ended, hero height and depth range in it.
+  int idleFrame = -1, idleEnd = -1;
+  float idleY0 = 0, idleY1 = 0, idleMinZ = 1e30f, idleMaxZ = -1e30f;
+  bool idleReentered = false;  // Idle ended back in the wall run
   Vec3 exitPos{};  // hero position on the exit frame
   std::vector<uint32_t> clips;  // the hero graph's layer 0 classes in the wall run, in order
   // Loop clip 0x3397cc6a frames, and those whose layer 0 rate is not clamp(mover speed / the clip's root speed,
   // 0.15, 1.15) (0x1420730).
   int loopFrames = 0, loopRateOff = 0;
+};
+
+// The pad over one flight, in frames from the wall run's start: A pressed at pressA (> 0), the stick pulled back
+// from backFrom, centred over [stickOff, stickOn), RT released from rtOff; -1 for never. Else the stick is pushed
+// forward (into the face) and RT held.
+struct Script {
+  int pressA = 0, backFrom = -1, stickOff = -1, stickOn = 1 << 30, rtOff = -1;
 };
 
 std::vector<char> readFile(const char* path) {
@@ -186,13 +201,9 @@ std::vector<char> readFile(const char* path) {
   return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
 }
 
-// What happens `at` frames into the wall run (nothing when at is 0): Jump (A), JumpBack (A, the stick pulled back
-// from 5 frames before) or Release (the wall run trigger let go from then on).
-enum class Act { Jump, JumpBack, Release };
-
-// One flight at the face. inputNow is the input clock, which keeps running across flights (the button cache keeps
-// its times).
-Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, Host& h, int at, Act act,
+// One flight at the face, played by `s`. inputNow is the input clock, which keeps running across flights (the
+// button cache keeps its times).
+Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, Host& h, const Script& s,
         tslp::LedgeWorld& lw, msm2::ledge::Hunter& lh) {
   InputHost ih;
   st::TransitionManager tm{};
@@ -204,11 +215,14 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
   for (int i = 0; i < 600; i++) {
     now += dt, inputNow += dt;
     anim.frameStart(dt);
-    const bool pressA = at > 0 && act != Act::Release && r.startFrame >= 0 && i == r.startFrame + at;
-    const bool back = act == Act::JumpBack && r.startFrame >= 0 && i >= r.startFrame + at - 5;
-    const bool released = at > 0 && act == Act::Release && r.startFrame >= 0 && i >= r.startFrame + at;
-    h.wallTime = r.startFrame >= 0 ? float(i - r.startFrame) * dt : 0.0f;
-    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, uint8_t(released ? 0 : 255), 0, int16_t(back ? -32767 : 32767), 0, 0},
+    const int k = r.startFrame >= 0 ? i - r.startFrame : -1;
+    const bool pressA = s.pressA > 0 && k == s.pressA;
+    const bool back = s.backFrom >= 0 && k >= s.backFrom;
+    const bool centred = s.stickOff >= 0 && k >= s.stickOff && k < s.stickOn;
+    const bool rt = !(s.rtOff >= 0 && k >= s.rtOff);
+    const float stick = centred ? 0.0f : back ? -1.0f : 1.0f;
+    h.wallTime = r.startFrame >= 0 ? float(k) * dt : 0.0f;
+    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, uint8_t(rt ? 255 : 0), 0, int16_t(stick * 32767.0f), 0, 0},
                 inputNow, dt);
     const Mat4 hero = heroMatrix(pos, fwd);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
@@ -221,8 +235,8 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
 
     msm2::wallprobe::HunterInput hin{};
     hin.actor = hero;
-    hin.stick = {0, 0, back ? -1.0f : 1.0f};
-    hin.stickMag = 1.0f;
+    hin.stick = {0, 0, stick};
+    hin.stickMag = std::fabs(stick);
     hin.vel = hin.vel1 = vel;
     hin.moveMode = 2;
     hin.groundValid = 1;
@@ -234,7 +248,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
 
     WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih, &lh};
     bool moving = false;
-    const bool wasJumping = wr.jumping();
+    const bool wasJumping = wr.jumping(), wasIdle = wr.idle();
     if (!wr.active()) {
       if (r.exitFrame < 0 && wr.request(0x100, nullptr, 0, 0.0f, f, h)) {
         wr.enter(f, h);
@@ -248,6 +262,8 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
     } else {
       moving = true;
     }
+    if (wr.idle() && !wasIdle && r.idleFrame < 0) r.idleFrame = i, r.idleY0 = pos.y;
+    if (wasIdle && !wr.idle() && r.idleEnd < 0) r.idleEnd = i, r.idleY1 = pos.y, r.idleReentered = wr.active();
     if (wr.jumping() && !wasJumping && r.jumpFrame < 0) r.jumpFrame = i, r.jumpY0 = pos.y;
     if (wasJumping && !wr.jumping()) r.jumpEnd = i, r.jumpY1 = pos.y, r.reentered = wr.active();
     if (wr.jumping()) r.jumpFar += pos.z < -1.5f || pos.z > 0.0f;
@@ -270,6 +286,7 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
           r.loopRateOff += std::fabs(in->rate - std::fmin(std::fmax(Len(f.moverVel) / root, 0.15f), 1.15f)) > 1e-4f;
         }
       }
+      if (wr.idle()) r.idleMinZ = std::fmin(r.idleMinZ, pos.z), r.idleMaxZ = std::fmax(r.idleMaxZ, pos.z);
     } else if (r.exitFrame >= 0) {
       break;
     } else {
@@ -402,7 +419,7 @@ int main(int argc, char** argv) {
 
   Host h;
   double inputNow = input.startTime();
-  const Run a = fly(wr, anim, input, inputNow, h, 0, Act::Jump, ledges, lh);
+  const Run a = fly(wr, anim, input, inputNow, h, {}, ledges, lh);
   std::printf("run: started frame %d at y %.2f, %d wall frames, top y %.2f, z %.2f..%.2f, %d frames > 1.5 m off, "
               "exit frame %d, locks %d, jump blends %d, jumps %d\n",
               a.startFrame, a.startY, a.wallFrames, a.topY, a.minZ, a.maxZ, a.farFrames, a.exitFrame, h.locks,
@@ -426,7 +443,7 @@ int main(int argc, char** argv) {
   k.eq_u32(a.loopFrames >= 5 && a.loopRateOff == 0, 1, "the loop clip runs at the mover speed's rate", 0);
 
   Host j;
-  const Run b = fly(wr, anim, input, inputNow, j, 15, Act::JumpBack, ledges, lh);
+  const Run b = fly(wr, anim, input, inputNow, j, {.pressA = 15, .backFrom = 10}, ledges, lh);
   std::printf("jump: started frame %d, exit frame %d, jumps %d, type %u, dir (%.2f, %.2f, %.2f)\n", b.startFrame,
               b.exitFrame, j.jumps, uint32_t(j.jumpData.type), j.jumpData.dir.x,
               j.jumpData.dir.y, j.jumpData.dir.z);
@@ -437,7 +454,7 @@ int main(int argc, char** argv) {
   k.eq_u32(j.jumpData.dir.z < 0.0f, 1, "wall jump away from the face", 0);
 
   Host u;
-  const Run c = fly(wr, anim, input, inputNow, u, 9, Act::Jump, ledges, lh);
+  const Run c = fly(wr, anim, input, inputNow, u, {.pressA = 9}, ledges, lh);
   std::printf("wall run jump: started frame %d, jump frames %d..%d, y %.2f -> %.2f, %d frames off the face, back in the "
               "wall run %d, exit frame %d, top y %.2f, falls %d, jumps %d, locks %d\n",
               c.startFrame, c.jumpFrame, c.jumpEnd, c.jumpY0, c.jumpY1, c.jumpFar, int(c.reentered), c.exitFrame,
@@ -449,6 +466,32 @@ int main(int argc, char** argv) {
   k.eq_u32(u.falls, 0, "no fall", 0);
   k.eq_u32(u.locks, 0, "ability lock released (wall run jump)", 0);
 
+  Host hi;
+  const Run i = fly(wr, anim, input, inputNow, hi, {.stickOff = 10, .stickOn = 45}, ledges, lh);
+  std::printf("idle: started frame %d, idle frames %d..%d, y %.2f -> %.2f, z %.2f..%.2f, back in the wall run %d, "
+              "exit frame %d, top y %.2f, falls %d, jumps %d, timed locks %d, locks %d\n",
+              i.startFrame, i.idleFrame, i.idleEnd, i.idleY0, i.idleY1, i.idleMinZ, i.idleMaxZ, int(i.idleReentered),
+              i.exitFrame, i.topY, hi.falls, hi.jumps, hi.timedLocks, hi.locks);
+  k.eq_u32(i.idleFrame >= 0 && i.idleFrame < i.startFrame + 45, 1, "the stick released on the face enters Idle", 0);
+  k.eq_u32(i.idleEnd >= i.startFrame + 45 && i.idleReentered, 1, "the stick pushed again re-enters the wall run", 0);
+  k.eq_u32(std::fabs(i.idleY1 - i.idleY0) < 0.5f, 1, "Idle holds the hero's height", 0);
+  k.eq_u32(i.idleMinZ > -1.5f && i.idleMaxZ < 0.0f, 1, "Idle holds the hero at the face", 0);
+  k.eq_u32(i.topY > i.idleY1 + 3.0f, 1, "the run goes on up the face", 0);
+  k.eq_u32(hi.timedLocks, 0, "no timed lock after the re-entry (lock_time 0)", 0);
+
+  Host hf;
+  const Run l = fly(wr, anim, input, inputNow, hf, {.stickOff = 10, .rtOff = 40}, ledges, lh);
+  std::printf("idle fall: idle frames %d..%d, exit frame %d, falls %d, vel (%.2f, %.2f, %.2f), timed locks %d (%.2f s), "
+              "locks %d\n",
+              l.idleFrame, l.idleEnd, l.exitFrame, hf.falls, hf.fallVel.x, hf.fallVel.y, hf.fallVel.z, hf.timedLocks,
+              hf.lockTime, hf.locks);
+  k.eq_u32(l.idleFrame >= 0 && l.idleEnd == l.exitFrame, 1, "RT released in Idle leaves the wall", 0);
+  k.eq_u32(hf.falls, 1, "Idle falls", 0);
+  k.eq_u32(hf.fallVel.x == 0.0f && hf.fallVel.y == 0.0f && hf.fallVel.z == -2.0f, 1,
+           "the fall's velocity is twice the wall normal", 0);
+  k.eq_u32(hf.timedLocks == 1 && hf.lockTime == 0.25f, 1, "OnExit locks ability 0x16 for 0.25 s", 0);
+  k.eq_u32(hf.locks, 0, "ability lock released (Idle)", 0);
+
   BoxWorld over;
   over.boxes = boxes.boxes;
   over.boxes.push_back({{-20.0f, 30.0f, -1.5f}, {20.0f, 31.0f, 4.0f}});
@@ -458,7 +501,7 @@ int main(int argc, char** argv) {
   msm2::ledge::InitHunter(oh, {}, {});
   HostWallRun owr(argv[1], over, overLedges, anim);
   Host o;
-  const Run d = fly(owr, anim, input, inputNow, o, 0, Act::Jump, overLedges, oh);
+  const Run d = fly(owr, anim, input, inputNow, o, {}, overLedges, oh);
   std::printf("to ledge: started frame %d, ToLedge frames %d..%d, exit at (%.2f, %.2f, %.2f), over ledge %d, falls "
               "%d, jumps %d, locks %d\n",
               d.startFrame, d.toLedgeFrame, d.toLedgeFrame + d.toLedgeFrames - 1, d.exitPos.x, d.exitPos.y,
@@ -472,7 +515,7 @@ int main(int argc, char** argv) {
   k.eq_u32(o.locks, 0, "ability lock released (ToLedge)", 0);
 
   Host q;
-  const Run g = fly(wr, anim, input, inputNow, q, 10, Act::Release, ledges, lh);
+  const Run g = fly(wr, anim, input, inputNow, q, {.rtOff = 10}, ledges, lh);
   std::printf("to crawl: started frame %d, exit frame %d at (%.2f, %.2f, %.2f), crawls %d at (%.2f, %.2f, %.2f) "
               "normal (%.2f, %.2f, %.2f) dir (%.2f, %.2f, %.2f), jumps %d, locks %d\n",
               g.startFrame, g.exitFrame, g.exitPos.x, g.exitPos.y, g.exitPos.z, q.crawls, q.crawlPoint.x,
