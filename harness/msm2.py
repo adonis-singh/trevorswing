@@ -40,6 +40,8 @@ INSTANCE = os.environ.get("MSM2_INSTANCE", "msm2")
 assert INSTANCE in INSTANCES, f"MSM2_INSTANCE={INSTANCE} is not one of {list(INSTANCES)}"
 PORT = INSTANCES[INSTANCE]["port"]
 SESSION = INSTANCE
+# tmux also matches a bare -t name as a prefix (msm2 would match msm2b); "=" makes it exact
+TARGET = f"={SESSION}"
 RUNTIME = "/run/user/1000"
 PREFIX = Path.home() / "Games/prefixes" / INSTANCE
 GAME_DIR = Path.home() / "Games/MSM2"
@@ -76,14 +78,14 @@ def environ(pid):
 
 
 def gamescope_pid():
-    pid = int(sh("tmux", "display", "-p", "-t", SESSION, "#{pane_pid}").strip())
+    pid = int(sh("tmux", "display", "-p", "-t", f"{TARGET}:", "#{pane_pid}").strip())
     comm = Path(f"/proc/{pid}/comm").read_text().strip()
     assert comm.startswith("gamescope"), f"pane pid {pid} is {comm}, not gamescope"
     return pid
 
 
 def session_exists():
-    return subprocess.run(["tmux", "has-session", "-t", SESSION], capture_output=True).returncode == 0
+    return subprocess.run(["tmux", "has-session", "-t", TARGET], capture_output=True).returncode == 0
 
 
 def info():
@@ -227,7 +229,7 @@ def start(extra=()):
     sh("tmux", "new-session", "-d", "-s", SESSION, "-x", "200", "-y", "50", cmd)
     t = time.time()
     # The pane process execs into gamescope, so its PID is our gamescope's PID from the start.
-    (LOCK / "gamescope").write_text(sh("tmux", "display", "-p", "-t", SESSION, "#{pane_pid}"))
+    (LOCK / "gamescope").write_text(sh("tmux", "display", "-p", "-t", f"{TARGET}:", "#{pane_pid}"))
     i = wait_info()
     print(f"started at {time.strftime('%H:%M:%S', time.localtime(t))}: {i}")
     return t
@@ -591,7 +593,7 @@ def stop():
                 break
             time.sleep(0.5)
     subprocess.run([str(WINESERVER), "-k"], env=dict(os.environ, WINEPREFIX=str(PREFIX / "pfx")))
-    subprocess.run(["tmux", "kill-session", "-t", SESSION], capture_output=True)
+    subprocess.run(["tmux", "kill-session", "-t", TARGET], capture_output=True)
     (LOCK / "gamescope").unlink()
     print(f"stopped gamescope {gs}")
 
