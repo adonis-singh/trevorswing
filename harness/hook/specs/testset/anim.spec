@@ -328,6 +328,7 @@ hook anim_ia_wing 3256dd0
   pre  icls   rdx 4
   post regs
   post ev     rax 16
+  post pl     [rax]+7 0x40
 # HasClass(graph, class edx) -> al (the loop class of the 0xa5e6644e payload)
 hook anim_ia_hascls 28cd810
   callers 1329a90-1329d6c
