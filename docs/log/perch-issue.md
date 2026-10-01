@@ -345,6 +345,14 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   actor, graph +0x5b0) and wcc_* (callers 13dd150-13dfd10). dev/falls_landings (22:22) has 2 Corner entries and 30
   frames: wallcrawl_corner_replay (67ee4c93) 794 checks 0 mismatches; CornerData is a logical struct, so the test
   reads the request at its offsets; 0x28da300's 5th argument is at entry rsp+0x28.
+- 48c0faac: Corner driver hooks (wc_cornerl_a, wccl_pressed/cfg/stick/rate) for the driver half of the replay
+  (written, uncommitted until a recording has a Corner with them; the 23:03 dev falls_landings had none and ran
+  next to the test set at 22.6 fps, so no dev recordings while a set runs).
+- e9e02f63 (handed to swing-host): the Corner's 'landed' test [cache+0xa8] vf+0x60(0x4000) is HeroMacroState
+  (+0x4c & mask), the crawl bit LeaveCrawl clears, not a ground processor. Landed -> CrawlBit; the host answers from
+  its macro bits instead of a ray at the feet. corner_oracle 200k cases 0 mismatches, wallcrawl_host 40/40.
+- ToZip and Perch stay unported: Move's web-zip call skips the zip branch (0 uses), and Perch needs interaction
+  prompt entities, which LS has none of.
 
 ## Notes
 
