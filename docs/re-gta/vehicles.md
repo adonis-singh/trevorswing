@@ -48,3 +48,20 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   0xf28ae0 calls per wheel 0xf23cb0, 0xf1db20 (forces) and 0xf1e8b0 (tyre; 0xf20010 writes wheel +0x1b8..+0x1c0).
 - Collider integration: velocity written at 0x1077bea (via 0xf29d56 <- 0xf28a71 <- 0xf27ed6) and 0x1076b9e
   (0x10768f0 via 0x1078111); position at 0x10781b9 (0x1077ec0 via 0x141e3a <- 0x14285c).
+- 0xdb8a00 = CAutomobile::ProcessPhysics(vehicle rcx, dt xmm1, canPostpone r8b, timeslice r9d) (12 KB, 44 direct and
+  43 indirect calls); at its end 0xddbbd0(vehicle, collider = 0xc1c3b0(vehicle) = [[vehicle+0x50]+0x50], dt) builds
+  the integrator job at vehicle+0x14c0 (skipped when vehicle +0xc28 == 2).
+- 0x1077ec0 is itself a job over a batch of colliders (rcx = job record: +0x88 count, +0x90/+0xa0/+0xa8 arrays), run
+  from the job dispatcher 0x141e20 (`call [rsi+8]`); its tree includes broadphase/level updates (0x1ca91e0,
+  0x1cb* functions).
+- Controls written by the AI (engine-traffic, docs/re-gta/traffic.md): +0x9dc steer, +0x9e4 throttle, +0x9e8 brake,
+  +0x9ec handbrake.
+
+## Engine port
+
+- Integrator job tree 0xf27cf0 lifted (engine/src/vehicle/f27cf0.inc, engine/tools/vehicle/lift_integrator.sh), run as
+  tse::veh::integrateJob on GTA-layout objects. Virtual GetType of sub-handling objects goes through
+  tse::veh::subHandlingType (checked against every vtable's own getter); CRT imports through port/math (Wine musl,
+  checked against Wine ucrtbase). Tests: engine/tests/vehicle_replay.cpp (original and port vs recordings).
+- Offline replay of any hooked call: engine/tests/dump_replay.cpp (tse_dump_replay) maps a call's pre dumps, runs the
+  original, and lists unrecorded heap pages, .data pages touched, executed instructions and indirect-call targets.
