@@ -247,3 +247,17 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
 - Fall handover side-by-side (GOAL): config `gta/harness/sbs/fall_rt170.{json,pad}` (024f2be), queued for
   the gta5 lock.
 - headcheck: a lock plus no C++ module scanning (68a4a33), after ninja's dyndep assertion gave false FAILs.
+
+## 2026-10-01 13:10 (lead) Crash fix confirmed, fall side-by-side, hero mix
+
+- 108ef68 (`-Wa,-muse-unaligned-vector-move`) confirmed in GTA: gta-host demo9-20261001-120653 and
+  sidebyside sbs-20261001-120916 (3 configs) ran to the end with no plugin fault; the earlier sessions
+  without it crashed or faulted.
+- Fall handover side-by-side: `data/gta/sessions/sbs_fall-20261001-120310/sbs_fall_rt170.mp4` (latency
+  81.4 ms). MSM2 Fall 82, Swing 176 after RT at 170; host fall, seeded Fall 170, Swing 172, release 352,
+  lands 406, no crash. PENDING row "in progress" (2d74723).
+- Hero mix: the host is Peter-only (Peter tuning, peter.tsag/peter_root.tsr/peter_clips.tsv), so the Miles
+  configs (swing_jump_chain, fall_rt170) are diagnostics, not Feel acceptance. Asked msm2-harness for
+  Peter recordings of both pads.
+- Run 4 at 90fe24b: session 1 of 20 (abilities_ground) 116 PASS, 2 PART, 20 EMPTY, 5 FAIL of 143; 2.5 h
+  per session serialized, runner now parallelizes small tests.
