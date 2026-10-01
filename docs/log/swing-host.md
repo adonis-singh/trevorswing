@@ -79,3 +79,23 @@
 - Offline tse_game (rt_forward.pad, high_swings.tst): from 170 -835 30.5 jump 11.2 m/s -> swing at frame 343 ->
   swing_jump 45.9 m/s; from 170 -835 80 fall at 27 m/s^2 -> swing 84 -> swing_jump 227 -> swing 460 -> swing_jump
   491 (76.6 m/s) -> swing 504 -> swing_jump 583.
+
+## 2026-10-01 06:55: ability lock, tracker timers, HTM batch update, swing-fail dive
+
+- HeroAbilityLock (port/abilitylock, 7108 checks / 0 on dev/tracker-upd-1) is one member of the host. The
+  swing-jump zip block is the tracker's counted locks (set 2): 31 from SetReleaseBlend 0xf33110, 28 from
+  SetF3d0 0xf332d0, also 22 0xf33280, 43 0xf32890, 14 at 0xf32879. The tracker timers 0xf35280 (called from
+  the second tracker frame update 0xf348e0) release them; a negative release blend (downward zip exit) keeps 31
+  until the next positive SetReleaseBlend, which in MSM2 comes from TransitionGroundJump 0x110f620 (branch
+  0x111008a: x = 0.5 gives (0.3, 0.57), seen 4x in tracker-upd-1). The host has a STAND-IN for that call.
+- HTM batch update 0x113cf10(tm, dt) from 0x1134bf0 for active actors: +0xb54 swing-fail timer += dt while +0xb7c
+  (TransitionSwing's swingPressTime, the frame value 0xc10e708 when the 0.05 s hold passed) is this frame's
+  value, else 0; +0xb10 -1 once <= 0; +0xb58, +0xa98 max(x - dt, 0); +0xa8c += dt; +0xaa4/+0xaf0 run while
+  +0xaa8/+0xaf4; +0xab0 (one dive per airtime) reset when the state is not Jump-derived (AirDive 0xb2427f0 and
+  0xb2550a0 keep 2). 0x113cc30 inside it is help prompts and sound mixes, plus +0x803 &= ~8.
+- Swing-fail dive: Jump vf34 0x12ea910 (not with driver +0x36d/+0x374, not tracker JumpState 2/4) ->
+  TransitionAirDive 0x111c4e0. Test set: 12 dives (high_swings 4, swing_dive 5, swing_hang 3) of ~2900
+  TransitionAirDive calls; each leaves into Fall 30-31 frames later. Exit time 0x3efffe56 (0.49999), fall
+  request = 0x1134e30 default, +0x00/+0x10 anim 0x5601bf52, +0x58 0xb, +0x5c actor y, +0x60 time in state,
+  +0x68 hero gravity 27, +0x98 &= 0xb9, +0x99 &= 0xfe. vf20 with +0x358 == jump type 0xb takes the same
+  config as +0x358 == 0x3e. Gates 0x1453e60 (false) and 0x11491b0 [cache+0x258] (true) on every call reaching them.
