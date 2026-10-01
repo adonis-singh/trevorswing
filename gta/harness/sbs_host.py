@@ -461,13 +461,19 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
             continue
         t = int(r["qpc_us"]) + latency_us
         vmap[s] = int(vf[min(int(np.searchsorted(vt, t)), len(vf) - 1)][0])
-        v = [float(r[k]) for k in ("vx", "vy", "vz")]
+        nxt = rows.get(f0 + s + 1)
+        if nxt is None:
+            continue
+        # the log's vx/vy/vz is the host's command, which GTA can brake (swing-host 23:38): speed from the motion,
+        # forward difference over this frame's dt as in the MSM2 export
+        p, q = ([float(x[k]) for k in ("x", "y", "z")] for x in (r, nxt))
+        speed = math.dist(p, q) / float(r["dt"])
         graph = graph_trace.gta(r)
         anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"
         # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot sits ~0.02 m above the feet
         pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
         eye = [float(r[k]) for k in ("cam_x", "cam_y", "cam_z")]
-        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), math.dist(eye, pivot), anim, pivot, eye)
+        track[s] = (r["host"], speed, math.dist(eye, pivot), anim, pivot, eye)
     return vmap, track, latency_us / 1000
 
 
