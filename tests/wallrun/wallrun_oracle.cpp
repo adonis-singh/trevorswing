@@ -142,7 +142,7 @@ struct OracleWorld : WallRunWorld {
   float Clock34588b0() override { return clock_34588b0; }
   double Now() override { return ts::Oracle::get().exe.ref<double>(0xc10e6e0); }
   double Now6f8() override { return ts::Oracle::get().exe.ref<double>(0xc10e6f8); }
-  bool EntityClock(uint32_t, double* t) override {
+  bool EntityClock(const uint32_t*, double* t) override {
     if (!entity_live) return false;
     *t = entity_clock;
     return true;

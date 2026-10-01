@@ -274,7 +274,33 @@ ENTERREQ = ("WallRunEnterRequest", 0x78, "wall run OnEnter data", [
     (0x70, "u8", "reverse", "reverse_time = 2, reverse, action_latch"),
 ])
 
-STRUCTS = [STATEVAL, MOVER, ASSIST, PROBEREC, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, ENTERREQ, DRIVER]
+# The state Motion's message goes to (HeroStateWallRunMove, ClassInfo 0xb25edc0): receiver vf15 0x141fd10, its
+# animation part 0x1420730.
+REMOTE = ("WallRunRemote", 0x1f0, "Hero::HeroStateWallRunMove (ClassInfo 0xb25edc0, vtable 0x546d0a8)", [
+    (0x10, "ptr", "actor", ""),
+    (0xf0, "ptr", "cache", "HeroPointerCache: +0x50 animation graph, +0xf8 mover"),
+    (0x144, "Mat4", "frame", "rows +0x144/+0x154/+0x164: l_normal / l_vel_dir = x*row0 + y*row1 + z*row2"),
+    (0x188, "u32", "anim_cur", "0x1420730: clip last requested"),
+    (0x18c, "u32", "anim_hash", "message 0xfaf1bd0"),
+    (0x190, "u32", "anim_first", "0x1420730: first clip requested"),
+    (0x198, "u32", "side_cur", "0x1420730: side parameter last sent to the graph"),
+    (0x19c, "u32", "side_left", "message 0xbcb74ebf; a negative value keeps the previous one"),
+    (0x1a0, "f32", "clip_phase", "0x1420730: one-shot parameter 0x4c4ff823, reset to 1e30"),
+    (0x1a4, "f32", "rate", "message 0xc6d5613e: clip rate when > 0"),
+    (0x1a8, "Vec3", "normal", "message 0x3b88625d"),
+    (0x1b4, "Vec3", "l_normal", "normal through frame"),
+    (0x1c0, "Vec3", "vel_dir", "message 0x8c21510c"),
+    (0x1cc, "Vec3", "l_vel_dir", "vel_dir through frame"),
+    (0x1d8, "f32", "speed", "0x1420730: animation speed"),
+    (0x1dc, "f32", "f1dc", "message 0x5becae87 (Motion does not send it): -101"),
+    (0x1e0, "u8", "anim_started", "0x1420730"),
+    (0x1e1, "u8", "f1f6", "message 0x557ddd2b"),
+    (0x1e3, "u8", "f1e3", "0x1420730 clears"),
+    (0x1e4, "f32", "spring", "0x1420730: SpringStep value"),
+    (0x1e8, "f32", "spring_vel", "0x1420730: SpringStep velocity"),
+])
+
+STRUCTS = [STATEVAL, MOVER, ASSIST, PROBEREC, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, ENTERREQ, DRIVER, REMOTE]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
           "u64": ("uint64_t", 8), "ptr": ("uint64_t", 8), "Vec3": ("Vec3", 12), "Mat4": ("Mat4", 64)}

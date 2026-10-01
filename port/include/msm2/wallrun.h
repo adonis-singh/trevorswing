@@ -88,7 +88,7 @@ struct WallRunWorld {
   virtual float Clock34588b0() = 0;
   virtual double Now() = 0;                           // img+0xc10e6e0
   virtual double Now6f8() = 0;                        // img+0xc10e6f8
-  virtual bool EntityClock(uint32_t handle, double* t) = 0;  // 0x28a8970(handle) != 0, then 0x28a5340
+  virtual bool EntityClock(const uint32_t* handle, double* t) = 0;  // 0x28a8970(handle) != 0, then 0x28a5340
   // Animation (hchar = [cache+0x50]).
   virtual bool CurrentClip(AnimClip* c) = 0;           // 0x28d2480(hchar+0x70) -> 0x28b6720; false: no clip
   // 0x28ce180(hchar, hash) -> 0x28b6720; when found, fills c and plays it (0x28cc150).
@@ -340,5 +340,20 @@ void OnExit(const WallRunMove& d, bool has_next, WallRunExitCalls& x);
 // above RefreshPeriod. 0x3678e20 stamps msg_time with the clock (its 0x7e-byte size limit is far above this
 // message).
 void Batch(WallRunMove& d, WallRunWorld& w);
+
+// The engine side of the receiver 0x141fd10.
+struct WallRunRemoteCalls {
+  virtual void SetF21c(uint8_t v) = 0;   // 0x28a42c0(actor, 0xc21b590, 0): component u32 +0x48 = v
+  virtual void Anim(WallRunRemote& r) = 0;  // 0x1420730(this): animation graph parameters, clip request and rate
+  virtual bool HasVolume() = 0;          // 0x145e650(Driver_ActorPosition(this)) != 0
+  virtual bool VolumeFacesWall() = 0;    // 0x145e5e0(vol)
+  virtual void MoverMove(const Vec3& disp, const Vec3& facing) = 0;  // MoverStandard_Move([cache+0xf8], .., 1, 0)
+};
+
+// 0x141fd10 (HeroStateWallRunMove vf15, this, msg) for Motion's message: stores its fields (f1dc = -101, as
+// Motion does not send 0x5becae87), normal and vel_dir through frame, the side unless negative, Anim, then moves
+// the hero by disp with the message's facing, else TurnAway(vel_dir, normal) (-normal in a volume where
+// 0x145e5e0 holds).
+void Receive(WallRunRemote& r, const WallRunMessage& m, WallRunRemoteCalls& c);
 
 }  // namespace msm2::wallrun

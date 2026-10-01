@@ -7,8 +7,8 @@ harness/hook/specs/testset/wallrun.spec. Each item is the first one found over t
 File (little endian): "TSWR0001", HeroStateWallRunMoveLocal 0x478 and its OnEnter request 0x78 before the first
 OnEnter 0x14211e0, MoverStandard 0x460 at the first Motion 0x1428000, wall run config 0x100 (0x107dd60), u32 n +
 n x (u8 sel0, u8 sel1, 2 pad, speed pair 0x107c6f0 0x90, speed pair 0x107ce90 0x90) by selector, u32 n + n x (u8
-sel, 3 pad, angle config 0x107d060 0x6c) by selector, the engage configs 0x107e1e0 / 0x107e1f0 / 0x107e200 from
-+0x30 (0x50 each), the wall jump config 0x107d020 0x110, the steering assistant component 0xb1f4dc0 0x374, the
+sel, 3 pad, angle config 0x107d060 0x6c) by selector, u32 n + n x (u8 which, 3 pad, engage config from +0x30
+0x50) for the engage configs found (0 0x107e1e0 standard, 1 0x107e1f0 swing, 2 0x107e200 wingsuit), the wall jump config 0x107d020 0x110, the steering assistant component 0xb1f4dc0 0x374, the
 batch refresh period f32 .data 0x99e8388, the jump data type id u32 .data 0xb245f0c, then u32 n + n x clip (u32
 hash, f32 length +0x400, u32 event count, f32 events[4], f32 ranges[4] 0x54638a5f / 0x3889fb34 / 0x39f3330f /
 0x4e54fa8f) for each clip the wall run requested (0x28ce180 -> 0x28b6720, 0x3256bd0, 0x3257000).
@@ -105,7 +105,7 @@ def main():
                 if len(pending[4]) == 4:
                     clips.setdefault(pending[0], pending)
                     pending = None
-    need = ["drv", "req", "mover", "run", "tw_cfg_e0", "tw_cfg_f0", "tw_cfg_200", "jump", "assist", "period", "tid"]
+    need = ["drv", "req", "mover", "run", "jump", "assist", "period", "tid"]
     missing = [k for k in need if k not in found]
     if missing or not speed or not angle or not clips:
         raise SystemExit(f"not in the sessions: {missing} speed {len(speed)} angle {len(angle)} clips {len(clips)}")
@@ -118,7 +118,11 @@ def main():
     b += struct.pack("<I", len(angle))
     for s, a in sorted(angle.items()):
         b += struct.pack("<Bxxx", s) + a
-    for k in ["tw_cfg_e0", "tw_cfg_f0", "tw_cfg_200", "jump", "assist", "period", "tid"]:
+    engage = [(i, found[k]) for i, k in enumerate(["tw_cfg_e0", "tw_cfg_f0", "tw_cfg_200"]) if k in found]
+    b += struct.pack("<I", len(engage))
+    for i, c in engage:
+        b += struct.pack("<Bxxx", i) + c
+    for k in ["jump", "assist", "period", "tid"]:
         b += found[k]
     b += struct.pack("<I", len(clips))
     for h, (_, length, n, ev, ranges) in sorted(clips.items()):
@@ -126,7 +130,7 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(bytes(b))
     print(f"{out}: {len(b)} bytes, speed selectors {sorted(speed)}, angle selectors {sorted(angle)}, "
-          f"{len(clips)} clips {[hex(h) for h in sorted(clips)]}")
+          f"engage {[i for i, _ in engage]}, {len(clips)} clips {[hex(h) for h in sorted(clips)]}")
 
 
 if __name__ == "__main__":

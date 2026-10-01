@@ -72,6 +72,7 @@ struct ReplayWorld final : WallRunWorld {
   const ts::Call& motion;  // the outer call
   uint64_t img;
   uint64_t drv;            // driver address in the game
+  const WallRunMove* port = nullptr;  // the port's driver
   std::map<std::string, std::deque<const ts::Call*>> q;
   std::deque<WallRunAngleConfig> angles;
   WallRunSteeringAssistant assistant{};
@@ -142,9 +143,11 @@ struct ReplayWorld final : WallRunWorld {
   float Clock34588b0() override { return take("wrx_clock").post_regs().xmm_f(0); }
   double Now() override { return pre_at<double>(motion, "g_now"); }
   double Now6f8() override { return pre_at<double>(motion, "g_6f8"); }
-  bool EntityClock(uint32_t handle, double* t) override {
+  bool EntityClock(const uint32_t* handle, double* t) override {
     const ts::Call& c = take("wrx_sidestep2");
-    k.eq_u32(handle, uint32_t(c.pre_regs().rcx), "entity clock handle", motion.frame);
+    if (!port) __builtin_trap();
+    eq64(drv + uint64_t(reinterpret_cast<const uint8_t*>(handle) - reinterpret_cast<const uint8_t*>(port)),
+         c.pre_regs().rcx, "entity clock handle pointer");
     if (!c.post_regs().rax) return false;
     double v;
     std::memcpy(&v, take("wrx_eclock").post_regs().xmm[0], 8);
@@ -853,6 +856,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     alignas(16) static WallRunProbe probe;
     std::memcpy(&probe, probe_d->data.data(), sizeof probe);
     alignas(16) WallRunMove d;
+    w.port = &d;
     std::memcpy(&d, m.pre_dump("this").data(), sizeof d);
     const WallRunMover mover = w.mover;
     Motion(d, probe, mover, {&a, &b, &run, &ang}, m.pre_regs().xmm_f(1), w);
@@ -898,6 +902,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     std::memcpy(&run, blk[2], sizeof run);
     w.configs = {&a, &b, &run, nullptr};
     alignas(16) WallRunMove d;
+    w.port = &d;
     std::memcpy(&d, e.pre_dump("this").data(), sizeof d);
     WallRunEnterRequest req;
     std::memcpy(&req, e.pre_dump("req").data(), sizeof req);
@@ -930,6 +935,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     for (const char* h : kHooks) w.q[h] = within(calls[h], bcur[h], b);
     for (const char* h : kBatchHooks) w.q[h] = within(calls[h], bcur[h], b);
     alignas(16) WallRunMove d;
+    w.port = &d;
     std::memcpy(&d, b.pre_dump("this").data(), sizeof d);
     Batch(d, w);
     k.eq_bytes(span_of(&d, sizeof d), b.post_dump("this"), "batch driver", b.frame);
@@ -951,6 +957,7 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     std::memset(&probe, 0, sizeof probe);
     std::memcpy(reinterpret_cast<uint8_t*>(&probe) + 0x11b0, c.pre_dump("wprobe").data(), 0x94);
     alignas(16) WallRunMove d;
+    w.port = &d;
     std::memcpy(&d, c.pre_dump("this").data(), sizeof d);
     CtExits x(w, c, probe);
     const bool got = CheckTransitions(d, probe, x, w);

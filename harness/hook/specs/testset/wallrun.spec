@@ -691,3 +691,27 @@ hook wj_plat f3b8b0
 hook wj_consume 1056b90
   pre  regs
   callers 1111680-1111fd9
+# Receiver of Motion's message, HeroStateWallRunMove vf15 0x141fd10: the state around it and its animation part
+# 0x1420730, the component it writes, the volume test and the move.
+hook wr_recv 141fd10
+  pre  regs
+  pre  this   rcx 0x1f0
+  post this   @rcx 0x1f0
+hook wr_ranim 1420730
+  pre  this   rcx 0x1f0
+  post this   @rcx 0x1f0
+  callers 141fd10-1420180
+hook wrx_c590 28a42c0
+  pre  regs
+  post regs
+  post f48    rax+0x48 4
+  callers 141fd10-1420180
+hook wrx_volfaces 145e5e0
+  post regs
+  callers 141fd10-1420180
+hook wr_move 35145b0
+  pre  regs
+  pre  disp   rdx 12
+  pre  facing r8 12
+  post mover  @rcx 0x460
+  callers 141fd10-1420180

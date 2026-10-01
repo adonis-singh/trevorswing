@@ -14,7 +14,7 @@ static float StateClock(const WallRunStateValue& sv, WallRunWorld& w) {
   double e;
   if (sv.flags & 2) return w.Clock34588b0();
   if (sv.flags & 4) return float(w.Now6f8());
-  if ((sv.flags & 8) && w.EntityClock(sv.handle, &e)) return float(e);
+  if ((sv.flags & 8) && w.EntityClock(&sv.handle, &e)) return float(e);
   return float(w.Now());
 }
 

@@ -308,6 +308,36 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   Vec3 disp;  // +0x468 displacement toward the wall (world)
   uint8_t pad_474[0x4];
 };
+struct WallRunRemote {  // 0x1f0 bytes, Hero::HeroStateWallRunMove (ClassInfo 0xb25edc0, vtable 0x546d0a8)
+  uint8_t pad_0[0x10];
+  uint64_t actor;  // +0x10
+  uint8_t pad_18[0xd8];
+  uint64_t cache;  // +0xf0 HeroPointerCache: +0x50 animation graph, +0xf8 mover
+  uint8_t pad_f8[0x4c];
+  Mat4 frame;  // +0x144 rows +0x144/+0x154/+0x164: l_normal / l_vel_dir = x*row0 + y*row1 + z*row2
+  uint8_t pad_184[0x4];
+  uint32_t anim_cur;  // +0x188 0x1420730: clip last requested
+  uint32_t anim_hash;  // +0x18c message 0xfaf1bd0
+  uint32_t anim_first;  // +0x190 0x1420730: first clip requested
+  uint8_t pad_194[0x4];
+  uint32_t side_cur;  // +0x198 0x1420730: side parameter last sent to the graph
+  uint32_t side_left;  // +0x19c message 0xbcb74ebf; a negative value keeps the previous one
+  float clip_phase;  // +0x1a0 0x1420730: one-shot parameter 0x4c4ff823, reset to 1e30
+  float rate;  // +0x1a4 message 0xc6d5613e: clip rate when > 0
+  Vec3 normal;  // +0x1a8 message 0x3b88625d
+  Vec3 l_normal;  // +0x1b4 normal through frame
+  Vec3 vel_dir;  // +0x1c0 message 0x8c21510c
+  Vec3 l_vel_dir;  // +0x1cc vel_dir through frame
+  float speed;  // +0x1d8 0x1420730: animation speed
+  float f1dc;  // +0x1dc message 0x5becae87 (Motion does not send it): -101
+  uint8_t anim_started;  // +0x1e0 0x1420730
+  uint8_t f1f6;  // +0x1e1 message 0x557ddd2b
+  uint8_t pad_1e2[0x1];
+  uint8_t f1e3;  // +0x1e3 0x1420730 clears
+  float spring;  // +0x1e4 0x1420730: SpringStep value
+  float spring_vel;  // +0x1e8 0x1420730: SpringStep velocity
+  uint8_t pad_1ec[0x4];
+};
 #pragma pack(pop)
 
 static_assert(offsetof(WallRunStateValue, value) == 0x0);
@@ -543,5 +573,27 @@ static_assert(offsetof(WallRunMove, mover_f18) == 0x459);
 static_assert(offsetof(WallRunMove, l_disp) == 0x45c);
 static_assert(offsetof(WallRunMove, disp) == 0x468);
 static_assert(sizeof(WallRunMove) == 0x478);
+static_assert(offsetof(WallRunRemote, actor) == 0x10);
+static_assert(offsetof(WallRunRemote, cache) == 0xf0);
+static_assert(offsetof(WallRunRemote, frame) == 0x144);
+static_assert(offsetof(WallRunRemote, anim_cur) == 0x188);
+static_assert(offsetof(WallRunRemote, anim_hash) == 0x18c);
+static_assert(offsetof(WallRunRemote, anim_first) == 0x190);
+static_assert(offsetof(WallRunRemote, side_cur) == 0x198);
+static_assert(offsetof(WallRunRemote, side_left) == 0x19c);
+static_assert(offsetof(WallRunRemote, clip_phase) == 0x1a0);
+static_assert(offsetof(WallRunRemote, rate) == 0x1a4);
+static_assert(offsetof(WallRunRemote, normal) == 0x1a8);
+static_assert(offsetof(WallRunRemote, l_normal) == 0x1b4);
+static_assert(offsetof(WallRunRemote, vel_dir) == 0x1c0);
+static_assert(offsetof(WallRunRemote, l_vel_dir) == 0x1cc);
+static_assert(offsetof(WallRunRemote, speed) == 0x1d8);
+static_assert(offsetof(WallRunRemote, f1dc) == 0x1dc);
+static_assert(offsetof(WallRunRemote, anim_started) == 0x1e0);
+static_assert(offsetof(WallRunRemote, f1f6) == 0x1e1);
+static_assert(offsetof(WallRunRemote, f1e3) == 0x1e3);
+static_assert(offsetof(WallRunRemote, spring) == 0x1e4);
+static_assert(offsetof(WallRunRemote, spring_vel) == 0x1e8);
+static_assert(sizeof(WallRunRemote) == 0x1f0);
 
 }  // namespace msm2
