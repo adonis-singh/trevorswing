@@ -49,7 +49,7 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 | Plugin (hot reload, control channel, raycasts), links msm2port, MXCSR handled | done | `gta/plugin/`; `wintests` equal under Wine and native |
 | Mode switch: RT → MSM2 Jump (ground) / Fall (air) → ported air CheckTransitions → swing; grounded → GTA | in progress | works with the stand-in swing; stand-in drags Trevor along the ground (no ground exit) |
 | Ported swing tick driving the ped (replaces stand-in) | in progress | swing-host claim (board 01:37) |
-| Free fall into swing (seed Fall with GTA pos/vel, ragdoll suppressed, blend from fall pose) | in progress | host seeding done; needs port-state Fall state; side-by-side against MSM2 rooftop drop (`testset/fall_rt*`) not made |
+| Free fall into swing (seed Fall with GTA pos/vel, ragdoll suppressed, blend from fall pose) | in progress | host side done: 6 runs (Legion drops, roof jump, heli bail, GTA terminal speed 31.4 m/s) swing 1-3 frames after RT, 0 ragdoll frames; side-by-side against MSM2 `fall_rt170` (RT at 42.5 m/s, swing 8 frames later) and `high_swings`: `data/gta/sessions/voice8-20261001-015536/fall_<run>.mp4`, `fall_compare.json`. Motion after the attach is still the stand-in (swing-host) |
 | Falling screams / landing grunts / near-miss via GTA speech, GTA's conditions | done (host) | `docs/re-gta/speech.md` (code-level rules), `msm2host/voice.cpp`, session voice7 |
 | Attach queries on `.tsvol` + GTA raycasts incl. vehicles | in progress | brute-force query; analytic vehicle boxes (traffic 10/10) |
 | Attach volumes from GTA collision (`.tsvol`) and LS LedgePaths (`.tslp`) | in progress | v1 10,231 volumes; LedgePaths decoder round trip 2,755/2,755, 8,732 LS paths; roof edges 0.49 m above support at p75 vs MSM2 0.01; perch density 13 vs 78 per tile (`docs/log/volumes.md`) |
@@ -73,7 +73,7 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 | Rule table | done | `docs/cross-game.md` |
 | Swing into car → vehicle impulse | calibrated | peaks 0.68–1.20 m/s vs GTA reference 0.73–1.02 (cal11, cross11) |
 | Land on moving truck, zip to heli, wanted level | shown in game | cross3, host2 sessions |
-| Peds panic / ragdoll / film | in progress | ragdoll and watching shown (host2, cross5) |
+| Peds panic / ragdoll / film | shown in game | ragdoll on impact, watching (host2, cross5); no film or flee, as GTA's own `shockingevents.ymt` sets for the weird-ped event it raises (film chance 0; `docs/cross-game.md`) |
 
 ### Step 7: full traversal set (dev exact = 0 mismatches on dev sessions only)
 

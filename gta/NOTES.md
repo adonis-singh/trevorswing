@@ -210,6 +210,15 @@ With RT released nothing starts. A Fall entered after 1 s of GTA fall starts the
   0.24 m/s in MSM2). The stand-in line now catches over 0.3 s (`kCatchTime`) until port-swing's swing start
   replaces it.
 
+- **MSM2 references and the terminal-speed run (voice8, `fall_compare.py`).** MSM2's falls into swing in the test
+  set: `fall_rt170` (Miles' rooftop drop, RT at 42.5 m/s down, swing 8 frames later) and `high_swings` (Peter,
+  RT at 7.8 m/s, swing 2-3 frames later). In `fall_rt100` and `fall_rt130` (RT at 8.2 and 22 m/s) MSM2 does not
+  swing on the press (air dive, then wall run). At 42.5 m/s MSM2's swing start turns the velocity in one frame by
+  19.3 m/s, speed 46.2 to 41.4. GTA's fall reaches 31.4 m/s at most (terminal run: 300 m drop, RT 60 m above the
+  ground), so it cannot match 42.5. Each GTA run is paired with the MSM2 reference nearest in fall speed at the
+  press. voice8: press to swing 1-3 frames (roof_jump 16), 0 ragdoll frames; terminal 31.4 m/s, 3 frames, against
+  fall_rt170 (`fall_terminal.mp4`).
+
 ## Trevor's voice (falls, landings, near misses)
 
 Tools: `gta/harness/speech_probe.py` (renders plus native falls, GTA's audio stream recorded with

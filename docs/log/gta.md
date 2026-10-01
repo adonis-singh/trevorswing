@@ -2,7 +2,7 @@
 
 ## Handoff
 
-(updated 2026-10-01 00:55; recent log header times corrected, they ran about an hour ahead)
+(updated 2026-10-01 02:00, gta-host in the swarm; see swarm/board.md)
 
 - Works: headless boot to Trevor downtown (~75 s); lock `data/locks/gta5` (`gta/harness/gtalock.py`); one-shot
   `gta/harness/session.py --owner O [--name N] script.py [args] [:: script2 ...]` (no Proton log). Build
@@ -20,9 +20,28 @@
   impact frame, gain 9, lever 0.5, split over two frames. Peak 0.68-1.20 m/s against GTA's ragdoll reference
   0.73-1.02 (cal11, cross11). GTA halves about a third of impulses at random (halve1), hence the spread.
 - Oracle shots: `gta/harness/oracle_shots.py`, 132 PNGs in `data/gta/oracle_shots/` (cal1).
+- Peds: watching only, as GTA's tuning sets (film chance 0 for the weird-ped event). Fall references: MSM2
+  fall_rt170 and high_swings; GTA terminal run 31.4 m/s (voice8).
+- Others' claims touching the plugin: swing-host (ported swing, host.cpp/standin.cpp), anim-blend (anim.cpp),
+  sidebyside (padscript, main.cpp), attach-port (hunter.cpp).
 - Known limits: the stand-in swing drags Trevor along the ground (no ground exit; port-swing); a 22-frame GTA pain
   sound 100 frames after skydive landings (not ours); jolt spread about +-25%.
 - Sessions queued: none. Lock: free.
+
+## 2026-10-01 02:00: swarm (gta-host); ped reactions from GTA's tuning; fall references (session voice8-20261001-015536)
+
+- Peds: `shockingevents.ymt` (update.rpf, converted with the new `gta/harness/psoxml`) gives
+  CEventShockingWeirdPed, the event GTA raises for the traversal ped, a filming chance of 0, a 4 m range, 1-2 s of
+  watching and fear 0.25. Watching without filming or fleeing is GTA's own reaction (`docs/cross-game.md`).
+- Fall references: `fall_compare.py` now takes MSM2 `fall_rt170` and `high_swings` (press frames from each pad)
+  and pairs each GTA run by fall speed at the press. `fall_rt100`/`fall_rt130` do not swing on the press.
+  `fall_swing.py` adds `terminal` (300 m, RT 60 m up): GTA's terminal speed is 31.4 m/s; swing 3 frames later,
+  0 ragdoll frames, `fall_terminal.mp4` against fall_rt170. All 6 runs swing 1-3 frames after the press (roof_jump
+  16), 0 ragdoll frames.
+- MSM2 fall_rt170 attach: the velocity turns in one frame by 19.3 m/s, speed 46.2 to 41.4. The stand-in catches
+  over 0.3 s and keeps speeding up after the attach (fall_speed.png); swing-host's port replaces it.
+- PENDING rows (gta) updated. Commit e425803 also contained the lead's uncommitted PENDING.md rewrite (posted on
+  the board).
 
 ## 2026-10-01 00:55: voice on gta-re's rules; skydive cuts PLAY_PAIN (sessions voice6-20261001-004132, pain1-20261001-004729, voice7-20261001-005037); jolt defaults (cal11-20261001-002646, cross11-20261001-003018, halve1-20261001-003245)
 
