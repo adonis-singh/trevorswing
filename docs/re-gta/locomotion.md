@@ -437,9 +437,14 @@ checks against GTA's outputs:
   located.
 - The motion task replaces the whole network player on jump landings (sync_jump 487, 649, 856) and on aiming
   (sync_strafe_armed 5362); seen as a new network player address in the mv_float dumps. The new tree starts in
-  the forced state, with the phase parameter 2350eda7 (0.79003 at jump 649). The parent network pedmotion.mrf
-  crossfades the old network into the new one with a tag synchronizer (GTA sync d5e0988 at jump 649; also the
-  third synchronizer at sync_strafe_armed 5361 below).
+  the forced state, with the phase parameter 2350eda7 (0.79003 at jump 649). On a landing the network that fades
+  out is not the old onfoothuman but CTaskJump's own network taskjump.mrf (`mrftool grep` on its states; tree 8 in
+  gate_jump's mv_state, land state d4d6e7a9 entered at 4613 playing move_jump/jump_land_r, 1.1 s, heels 0.193,
+  0.498, 0.780). It fades out linearly over ~0.35 s (weight down by dt/0.35 per frame) and the new onfoothuman's
+  clips are tag-synced to the land clip (GTA synchronizer d5cf308 at gate_jump 4652, d5e0988 at sync_jump 649).
+  Not located: the slot that plays a task's network over pedmotion and its blend. In the frame of every insert GTA
+  updates the tree once more on a worker after the task, with dt 0 (gate_jump and sync_jump: 4 of 4 inserts); the
+  new tree's clips get their start phases there (gate_jump 4652: 0.30696, then the synchronizers).
 - pedmotion.mrf is played by CTaskMotionPed (functions 0x1910000-0x1920000, helper task+0x160, ped task+0x10;
   `mvparams.spec` records its setters and `mv_subnet`). On foot it is in root 1997df3c state 2be3daad, inlined
   machine 88b50914 (its Tail reads the fallback machine b0fdf753), state f5a638b9, whose root is a SubNetwork
@@ -454,8 +459,7 @@ checks against GTA's outputs:
   0x1631220: 0x15d7d70(child, blend), then SetSubNetwork 0x1630990 in the same frame. gate_turns 1719: trigger
   2e74c622 (0x1914d3f) and a new on-foot task's network inserted into 1ff191e0. A new CTaskMotionPed replaces the
   old one at ts_jump 855. Another motion task of the ped in the same function range (gate_stick_sweep 3159, helper
-  0x551ad90) inserts networks that no on-foot task drives. Not located: what makes the old network fade out
-  linearly at jump 649 when pedmotion stays in f5a638b9 (0x15d7d70 jumps into obfuscated code).
+  0x551ad90) inserts networks that no on-foot task drives.
 - ForceStateChange (0x16154b0, recorded as `mv_pair`) sets the named state machine's state at the next update,
   without a blend. The motion task uses it on state machine b65cba9d for idle after a jump landing and for walking
   after a jump or when aim is released. The state machine update 0x1fccd60 adds dt, runs the current state's

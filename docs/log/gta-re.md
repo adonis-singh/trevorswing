@@ -65,9 +65,13 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   0x1fccd60's order: transitions first, a forced state only when none started and it differs from the current one.
   - The motion task builds a new network player on landing (sync_jump 487/649/856) and on aiming
     (sync_strafe_armed 5362); the test starts a fresh instance when the cs_h dump address changes (input kind 9,
-    fc48b44). The parent network pedmotion.mrf crossfades old -> new with a tag synchronizer (GTA sync d5e0988 at
-    jump 649, also strafe_armed's third sync); not ported, its inputs are not recorded. This is most of jump and
-    strafe_armed.
+    fc48b44). An insert's request names the helper that drives the new player from then on (d808008a). At d808008a
+    all 22 ts_/sync_/gate_ sessions: 449/241,136, all in jump (ts 115, sync 100, gate 97) and strafe_armed (67,
+    70). The jump remainder is CTaskJump's network taskjump.mrf (`data/gta-re/mrf/taskjump.mvn`): on landing it
+    fades out linearly over ~0.35 s and the new onfoothuman is tag-synced to its move_jump/jump_land_r clip
+    (locomotion.md). Next: locate the task-network slot blend, hook CTaskJump's setters, re-record gate_jump,
+    evaluate taskjump next to pedmotion. GTA also runs a dt-0 update after the task in every insert frame;
+    adding it to the test reproduces GTA's post-update phases but changes no counts without taskjump.
   - Transition sync weights (97d80c8, 40ff8aa): a layer whose state's root node is an inlined state machine
     counts twice in its transition synchronizer when it is a direct child of the transition blend (the new layer
     k; the old layer only when k = 1). Inside child 0 of k > 1 it counts once (sync_terrain 5944; this was the
@@ -99,7 +103,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     `sync_<name>` (own game run: a hook address loads once per run, a second load is fatal).
     `gta-re/mvsync_rec.py` keeps the player's syncs (every target's duration and heel phases match a clip of
     `clipinfo_trevor.txt`, called on consecutive frames; generic clips of a nearby male ped can still pass, e.g.
-    sync_run_stop 1249). `gta-re/mvsync_cmp.py <session>` compares
+    sync_run_stop 1249; a clip outside clipinfo_trevor.txt gets the name of one with the same duration and heels:
+    move_jump/jump_land_r prints as 0c698481/run_trans_bwd_-45_lf_fwd_-45). `gta-re/mvsync_cmp.py <session>` compares
     phases with the evaluator.
   - Synchronizer phases (`mvsync_cmp.py <session> 0.0001`, 6c1a480): off by more than 1e-4 at terrain 9 of
     27,810 targets, sprint_stop 8, turns 57, stick_sweep/walk_stop/strafe 0; jump 2,453 and strafe_armed 1,707
