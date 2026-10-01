@@ -1348,7 +1348,7 @@ struct CornerW final : wc::CornerWorld {
     Vec3 ActorPosition() override { return m.mover.pos; }
     float GraphGet(uint32_t hash, uint8_t) override { return m.graph.Var(hash); }
     void GraphVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
-    bool PeerRoof() override { return false; }  // STAND-IN: [[cache+0x2a8]+0x50], component not identified
+    bool AttitudeAlert() override { return false; }  // the host has no MSM2 combat, so Hero::Attitude stays relaxed
     bool SelectClip(uint32_t hash) override { return m.selectClip(hash); }
     // 0x28db050(clip, v, 0x9ddabf5c): the probe again with the corner variable set.
     void ClipVar(float v) override {

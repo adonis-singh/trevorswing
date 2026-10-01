@@ -203,7 +203,7 @@ struct Ans {
   Mat4 A;
   Mat4 E, I;  // the base's entity matrix and inverse, written by the base OnEnter and refresh
   float v33, v0d, speedVar;
-  int32_t peer;
+  int32_t attitude;
   bool clip, reqClip;
   float evEnd, evBlend, evGround, clipLen;
   RootMotion rmClip;
@@ -286,7 +286,7 @@ alignas(16) uint8_t g_body[0x10];
 alignas(16) uint8_t g_track[0x60];
 alignas(16) uint8_t g_audio[0xa0];
 alignas(16) uint8_t g_landed[0x10];
-alignas(16) uint8_t g_peer[0x60];
+alignas(16) uint8_t g_attitude[0x60];
 alignas(16) uint8_t g_tm[0x800];
 alignas(16) uint8_t g_buttons[0x10];
 alignas(16) uint8_t g_inputSrc[0x10];
@@ -624,7 +624,7 @@ void install() {
   p = g_tmvt, std::memcpy(g_tm, &p, 8);
   p = g_buttons, std::memcpy(g_tm + 0x60, &p, 8);
   p = g_landedvt, std::memcpy(g_landed, &p, 8);
-  p = g_peer, std::memcpy(g_cache + 0x2a8, &p, 8);
+  p = g_attitude, std::memcpy(g_cache + 0x2a8, &p, 8);
   p = g_inputSrc, std::memcpy(g_cache + 0x80, &p, 8);
   ((MSABI void (*)())RVA(0x294f60))();
   ((MSABI void (*)())RVA(0x294fa0))();
@@ -646,7 +646,7 @@ void apply(const Ans& a) {
   set_ptr(g_cache, 0xf8, a.mover ? g_mover : nullptr);
   set_ptr(g_cache, 0x108, a.cam ? g_cam : nullptr);
   set_ptr(g_cache, 0x318, a.audio ? g_audio : nullptr);
-  std::memcpy(g_peer + 0x50, &a.peer, 4);
+  std::memcpy(g_attitude + 0x50, &a.attitude, 4);
   *(uint8_t*)RVA(0x99e6ed4) = a.audioFlag;
   std::memcpy(g_clip + 0x400, &a.clipLen, 4);
   std::memcpy(g_clip + 0x42c, &g_relId, 4);
@@ -697,7 +697,7 @@ struct PortWorld : CornerWorld {
     return hash == 0x33655333 ? a.v33 : hash == 0x0deb9e3f ? a.v0d : hash == 0x16753237 ? a.speedVar : NAN;
   }
   void GraphVar(uint32_t hash, float v) override { log.add(kGraphVar, W(hash, fb(v))); }
-  bool PeerRoof() override { return a.peer != 0; }
+  bool AttitudeAlert() override { return a.attitude != 0; }
   bool SelectClip(uint32_t hash) override {
     log.add(kClipId, W(hash, 0u));
     return a.clip;
@@ -893,7 +893,7 @@ void make_ans(Rng& r, Ans& a, int step, const Scene& sc, const CornerShared& s) 
   a.v33 = r.chance(40) ? 0.0f : r.chance(10) ? -0.0f : r.f(1.0f);
   a.v0d = r.chance(40) ? 0.0f : r.f(1.0f);
   a.speedVar = r.chance(80) ? r.uni(0.0f, 2.0f) : r.f(3.0f);
-  a.peer = r.chance(50) ? 0 : int32_t(r.next());
+  a.attitude = r.chance(50) ? 0 : int32_t(r.next());
   a.clip = !r.chance(10);
   a.reqClip = !r.chance(10);
   a.evEnd = event(r), a.evBlend = event(r), a.evGround = event(r);

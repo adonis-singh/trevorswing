@@ -78,7 +78,7 @@ struct CornerWorld {
   virtual Vec3 ActorPosition() = 0;                // [[state+0x10]]+0x30, or .data 0xac3cc60 (-1e6 x3)
   virtual float GraphGet(uint32_t hash, uint8_t mode) = 0;  // 0x28d2a10(graph+0x70, &v, hash, mode), v = 0 first
   virtual void GraphVar(uint32_t hash, float v) = 0;  // 0x28cebc0(graph, hash, v)
-  virtual bool PeerRoof() = 0;                     // [[cache+0x2a8]+0x50] != 0
+  virtual bool AttitudeAlert() = 0;  // [[cache+0x2a8]+0x50] != 0: Hero::Attitude level (0xf09cf0: 0 relaxed, 1, 2)
   // The clip by hash (0x28ce180(graph, &h, anim, 0), 0x28b6720(0xba9da60, h)); false without it.
   virtual bool SelectClip(uint32_t hash) = 0;
   virtual void ClipVar(float v) = 0;                            // 0x28db050(clip, v, 0x9ddabf5c)

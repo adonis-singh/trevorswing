@@ -57,7 +57,7 @@ void Setup(CornerShared& s, const CornerData& d, CornerWorld& w) {
   bool roof = false;
   if (!d.inside && d.turn && !Across(N0, kUp) && 0.0f < N0.y) {
     N0 = N1 = kUp;
-    s.anim = w.PeerRoof() ? 0x154b6e95 : 0xb7c4bc22;
+    s.anim = w.AttitudeAlert() ? 0x154b6e95 : 0xb7c4bc22;
     s.param = Ramp(float(sf(AngleBetween(up, N0)) * kDeg), kAngInside, kAngMax);
     s.roof = 1;
     roof = true;

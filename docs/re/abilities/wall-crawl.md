@@ -676,7 +676,8 @@ or over a roof edge onto the top (`roof`), after which the driver hands over to 
 - Shared state (0x298, vtable 0x5468838, ClassInfo 0xb25a1d0): vf10 is the crawl base activation 0x13da0d0. OnEnter
   0x13dd150 runs the base OnEnter, the setup 0x13dd8e0, mover flags (+0x77c |= 0xa0, +0x154 |= 1), the ground
   processor's +0x778 = 1, graph variable 0x9ddabf5c, and requests the clip (events 0x7dcdc7db ground time and
-  0x3bff28c9 end, 1e30 when absent). Setup: clip by kind (roof: [[cache+0x2a8]+0x50] ? 0x154b6e95 : 0xb7c4bc22;
+  0x3bff28c9 end, 1e30 when absent). Setup: clip by kind (roof: [[cache+0x2a8]+0x50] ? 0x154b6e95 : 0xb7c4bc22, where cache +0x2a8 is Hero::Attitude,
+  registered by its vf0 0xf09960, and +0x50 its level from 0xf09cf0: 0 relaxed, 1 or 2 from the combat timers and flags;
   inside: 0xe4f76b4f / 0x30b65490; outside: 0x8fca2511 / 0x5b8b1ace, right from graph variables 0x33655333 /
   0x0deb9e3f), the corner angle ramp into 0x9ddabf5c, then the target pose on the next surface from the clip's root
   motion over [0, end] and joint 0xbc899af4 at the clip start (0x28da300), and the rotation and translation the root
@@ -726,7 +727,7 @@ Facts the host needed, beyond the states above:
 The other states (Perch, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
 Corner is hosted (State::Corner; Move's TM +0x560 runs TransitionCorner, the roof's ground exits are the host's
 ground; joint 0xbc899af4 'sync' at the clip start is SwingAnim::jointPosition on the probe instance, from the baked
-joint tracks). STAND-INs there: the roof clip test [[cache+0x2a8]+0x50] (false) and the landed bit (a ray along
+joint tracks; the attitude is relaxed, as the host has no MSM2 combat). STAND-IN there: the landed bit (a ray along
 world up at the feet).
 WallRunToWallCrawl is hosted on the crawl side: HostWallCrawl::requestFromWallRun runs TransitionFromWallRun 0x1123280
 and enterFromWallRun both activations, OnEnters and batches (State::FromWallRun, which hands over to Move or Idle);
