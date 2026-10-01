@@ -98,8 +98,9 @@ def jump_table(im, seen, jmp):
     """MSVC's switch 'cmp I32, N; ja D; lea T, [rip+tb]; movsxd R, dword ptr [T + I*4]; add R, T; jmp R' (the
     already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R and xmm register
     moves (0xfb3ade) between add and jmp. Returns (movsxd rva, index register, [(case, target rva)],
-    [add, between..., jmp], [between...]): the movsxd becomes a switch on the index (read before the between instructions, which are emitted there); add,
-    the between instructions and jmp are not emitted at their own addresses."""
+    [add, between..., jmp], [between...]): the movsxd becomes a switch on the index (read before the between
+    instructions, which are emitted there); add, the between instructions and jmp are not emitted at their own
+    addresses."""
     a = jmp.address - BASE
 
     def before(x):
