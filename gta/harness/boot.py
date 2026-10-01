@@ -147,21 +147,24 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
 
     x, y, z, h = LOCATIONS[location]
     print(gtactl.send(f"tp {x} {y} {z} {h}", 60), flush=True)
-    # Some switch scenes (131,-1296; 434,-1463; 488,-1342) keep their script camera after the switch completes;
-    # holding W or RENDER_SCRIPT_CAMS off does not end it, these two do (switchprobe-20261001-030840).
-    gtactl.send("native DESTROY_ALL_CAMS v b:1")
-    gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
     # The save uses first-person on foot; SET_FOLLOW_PED_CAM_VIEW_MODE(1) = third person, medium distance.
     gtactl.send("native SET_FOLLOW_PED_CAM_VIEW_MODE v i:1")
     # After the teleport the gameplay camera keeps a stale orbit; snap it behind Trevor.
     gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
     gtactl.send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
     gtactl.send("weather EXTRASUNNY")
-    time.sleep(2)
-    rendering = gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b")
-    if rendering != "1":
-        sh("shot", shot_path)
-        raise RuntimeError(f"gameplay camera not rendering after boot; screenshot {shot_path}")
+    # Some switch scenes (131,-1296; 434,-1463; 488,-1342; 292,191) keep a script camera after the switch completes,
+    # and some create it a few seconds late. Holding W or RENDER_SCRIPT_CAMS off does not end it; these two do
+    # (switchprobe-20261001-030840), repeated until the gameplay camera renders.
+    deadline = time.time() + 20
+    while gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b") != "1":
+        if time.time() > deadline:
+            sh("shot", shot_path)
+            raise RuntimeError(f"gameplay camera not rendering after boot; screenshot {shot_path}")
+        gtactl.send("native DESTROY_ALL_CAMS v b:1")
+        gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
+        time.sleep(1)
+    print(f"{time.time() - t0:6.1f}s gameplay camera rendering", flush=True)
     boot = time.time() - t0
     (ROOT / "data" / "gta" / "run" / "boot_time").write_text(f"{boot:.1f}\n")
     time.sleep(2)
