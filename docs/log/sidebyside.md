@@ -9,27 +9,29 @@
   frame of row 0.
 - `gta/harness/sbs_spot.py sbs/<cfg>.json`: matches the recording's hero path on the GTA heightmap, prints `spot`.
 - `gta/harness/sbs_host.py run` (in session.py): camera calibration from the opening turn rows, then the rows before
-  the first RT played once to measure GTA's on-foot travel; Trevor starts (MSM2 travel - GTA travel) along the
-  heading so both heroes are level at the hand-over (9d05bd6d). `render`: frames synced on the script frame, GTA
-  display latency from the camera turn's phase-correlation shift (79-82 ms); panels state, speed, camera distance
-  (MSM2 via `sbs_host.py msm2cam`), host graph class/X/Lean. `engine` is the other agent's tse_game side.
+  the first RT played once to measure GTA's on-foot travel up to the first host frame; Trevor starts (MSM2 travel -
+  GTA travel) along the heading so both heroes are level at the hand-over. `render`: frames synced on the script
+  frame, GTA display latency from the camera turn's phase-correlation shift (76-87 ms), refuses a capture with
+  dropped frames; panels state, speed (both from position differences: the log's vx/vy/vz is the host's command,
+  which GTA does not carry out), camera distance, host graph class/X/Lean. `engine` is the other agent's tse_game side.
 - Configs (mine): `sbs/{peter_fall_rt140,high_swings,corners_turns,swing_jump_chain}.json`, all Peter (the host is
   Peter-only); peter_fall_rt140 handed over by the lead 20:50. launch-port owns `sbs/point_launch.json`. Since the
   user's 20:20 guidance I own all renders and READY FOR ACCEPTANCE candidates, with gta5 priority.
 - Takeoff seed (lead ruling 21:37): all openings start with Peter's perch jump (BeamIdle, type 0x1c), which the host
-  does not have. Config key `seed_takeoff` sends `enter_jump <row> <hex>` (Peter's recorded Jump OnEnter request,
-  dir turned onto the GTA heading); the plugin command is swing-host's (proposed 22:52). READY posts using it must
+  does not have. Config key `seed_takeoff` sends `swing_enter_jump <row> <hex>` (Peter's recorded Jump OnEnter
+  FallData, 0xb0 bytes, dir turned onto the GTA heading); the plugin command is swing-host's. READY posts using it must
   say the shown segment starts at the takeoff with MSM2's recorded request.
 - MSM2 caches (data/scratch/sidebyside, keyed by session.json hash): export, `_cam.csv` + `_takeoff.txt` (one
   `sbs_host.py msm2rec` load). Build them before a GTA cycle: `python3 data/scratch/sidebyside/prep.py <cfgs>`
   (detached); otherwise run() waits for the heavy lock while holding gta5.
 - Cycle: `NOW=1 setsid nohup bash data/scratch/sidebyside/watch.sh > data/scratch/sidebyside/cycle.log 2>&1 < /dev/null & disown`
-  (without NOW=1 it first waits for a msm2host commit + 15 min). It refreshes `gtalock.py want sidebyside` while
+  (without NOW=1 it first waits for a gta/plugin/src commit + 15 min). It refreshes `gtalock.py want sidebyside` while
   waiting, runs the configs in one session (stops at the first failure), renders each. Always detached; no
   AwaitShell over 5 min. The run plays the pad only to the window end.
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
-- Next: set seed_takeoff in the configs when enter_jump lands; cycle; READY candidate peter_fall_rt140 first.
-  Open host gaps (swing-host): TopCrest exit 47 m/s up; wall run clip (anim-blend); camera mode 2 (camera-port).
+- Next: GTA does not carry out the host's commanded velocity (lead 23:45 priority for swing-host / gta-host);
+  when their fix lands the watcher cycles; READY candidate peter_fall_rt140 first. Other open gaps: TopCrest exit
+  47 m/s up; wall run clip (anim-blend); camera mode 2 (camera-port); high_swings latency 100.5 ms (235632).
 
 ## 2026-10-01 01:40 — Pipeline
 
@@ -215,3 +217,16 @@
   capture whose 90th percentile frame gap is over 25 ms; the watcher waits for load < 32.
 - swing_jump_chain: 'traversal already active' at the seed (host ground jump fires first).
 - 23:25 cutover: I commit in data/worktrees/sidebyside and merge with tools/merge.sh.
+
+## 2026-10-02 00:05 — Commanded vs moved velocity (sbs-20261001-235632, e8761b82 + e77b1cbf)
+
+- 577c206c: the render's host speed is |p(s+1) - p(s)| / dt(s), as the MSM2 export; vx/vy/vz is the command.
+- 232441 peter_fall_rt140, path moved / integrated command: jump 94-104 0.96, swing_jump 118-160 0.95, swing 166-200
+  0.46, 250-300 0.75 (166-300: 36.8 of 59.4 m), in_air 1 in the swing (board 23:44).
+- 235632, MSM2 / host state rows and moved speed (m/s):
+  - peter_fall_rt140: Jump 93/93 (13.2/8.8), Fall 114/122 (7.9/3.2), Swing 141/142 (18.4/4.3); host wall-runs at 214,
+    Peter swings to SwingJump 312. No zip (e8761b82). Latency 86.6 ms.
+  - corners_turns: Jump 92/92 (13.2/13.1), Fall 110/121 (8.0/2.8); host lands at 147, Peter swings at 142.
+  - swing_jump_chain: Jump 93/93 (13.1/13.1), Fall 115/122 (7.8/2.6); host lands at 148 (Peter JumpLand 155).
+  - high_swings: render refused, latency 100.5 ms.
+- Not READY: speed is lost from the fall on (and at the fall_rt140 takeoff). Blocked on the velocity gap.
