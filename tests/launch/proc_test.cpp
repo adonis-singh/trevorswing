@@ -16,6 +16,7 @@
 // vf32 0x139c090: replayed with all of the above answered from the hooks inside it; the sub-motion effects are
 // checked against the calls inside the sub-motion, the processor after vf32 byte for byte (TargetSlow taken
 // from the result when the flight runs).
+// vf34 0x139c7c0: replayed with the phase handlers above inside it; checks the processor after it.
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -129,6 +130,9 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   const ZipToPointLaunch* want;
   Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres, face, hold, hmove, mmove, tscale;
   const ts::Call* froot = nullptr;
+  const ts::Call* change = nullptr;
+  Queue ghash, wclip, fdone;
+  const std::vector<ts::Call>* wrangeAll;
   Mat4 hero;
   const std::vector<ts::Call>*upAll, *msetAll;
   const ts::Call* align = nullptr;
@@ -230,6 +234,26 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   void MoverMove(const RootStep& s) override {
     checkMoverMove(*chk, s, *mmove.pop(frame, "mover Move not recorded"), "motion");
   }
+  bool LayerDone() override {
+    auto d = change->pre_dump("gdone");
+    return !(d[0] & 1) || (d[8] & 1);
+  }
+  uint32_t GraphHash(uint32_t var) override {
+    const ts::Call* c = ghash.pop(frame, "graph hash not recorded");
+    chk->eq_u32(var, uint32_t(c->pre_regs().rdx), "graph hash var", frame);
+    return uint32_t(c->post_regs().rax);
+  }
+  bool WindowClipRange(uint32_t clip, float* range) override {
+    const ts::Call* c = wclip.pop(frame, "window clip swap not recorded");
+    chk->eq_u32(clip, uint32_t(c->pre_regs().rdx), "window clip", frame);
+    auto r = inside(*wrangeAll, *c);
+    if (r.empty()) return false;
+    *range = r[0]->post_regs().xmm_f(0);
+    return true;
+  }
+  void FlightDoneMessage(uint32_t) override { fdone.pop(frame, "flight done message not recorded"); }
+  Mat4 HeroMatrix() override { fail(frame, "HeroMatrix"); }
+  void TargetNotify() override { fail(frame, "TargetNotify"); }
   void MoverTimeScales() override { tscale.pop(frame, "time scales not recorded"); }
   size_t nFace = 0;
   void GraphRootPose(Quat* q, Vec3* t) override {
@@ -294,7 +318,8 @@ struct Replay final : anim::AnimGraph, ProcEngine {
     return ldur.done() && ttt.done() && setrate.done() && setup.done() && request.done() && iflag.done() &&
            attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done() && tis.done() &&
            pready.done() && pres.done() && face.done() &&
-           hold.done() && hmove.done() && mmove.done() && tscale.done();
+           hold.done() && hmove.done() && mmove.done() && tscale.done() &&
+           ghash.done() && wclip.done() && fdone.done();
   }
 };
 
@@ -362,7 +387,7 @@ int main(int argc, char** argv) {
         n[kind]++;
       }
     }
-    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0, nIfly = 0, nRoot = 0, nMotion = 0;
+    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0, nIfly = 0, nRoot = 0, nMotion = 0, nChange = 0;
     if (rec.hook_by_name("pr_hold")) {
       auto face = rec.calls("pr_face"), up = rec.calls("pr_up"), mset = rec.calls("pr_mset"), tpt = rec.calls("pr_tpt");
       for (auto& c : rec.calls("pr_hold")) {
@@ -443,11 +468,31 @@ int main(int argc, char** argv) {
         checkProc(chk, p, c.post_dump("proc"), "motion processor", c.frame);
         nMotion++;
       }
+      auto intros = rec.calls("pr_intro"), ghash = rec.calls("pr_ghash"), wclip = rec.calls("pr_wclip");
+      auto wrange = rec.calls("pr_wrange"), fdone = rec.calls("pr_fdone");
+      for (auto& c : rec.calls("pr_change")) {
+        ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
+        const ZipToPointLaunch want = load(c.post_dump("proc"), c.frame);
+        Replay q;
+        q.frame = c.frame, q.chk = &chk, q.p = &p, q.want = &want, q.change = &c, q.wrangeAll = &wrange;
+        q.ttt.v = inside(ttt, c), q.setup.v = inside(setup, c), q.request.v = inside(request, c);
+        q.iflag.v = inside(iflag, c), q.attach.v = inside(attach, c), q.height.v = inside(height, c);
+        q.hash.v = inside(hash, c), q.warp.v = inside(warp, c), q.setrate.v = inside(setrate, c);
+        q.ltime.v = inside(ltime, c), q.ghash.v = inside(ghash, c), q.wclip.v = inside(wclip, c);
+        q.fdone.v = inside(fdone, c);
+        auto in = inside(intros, c);
+        if (!in.empty()) q.trk = &raw(*in[0], 0, "trk"), q.mover = in[0]->pre_dump("mover");
+        q.instance = !q.iflag.v.empty() || !q.warp.v.empty();
+        PhaseChange(p, heroAt(c), q, q);
+        if (!q.done()) fail(c.frame, "phase change calls left over");
+        checkProc(chk, p, c.post_dump("proc"), "phase change processor", c.frame);
+        nChange++;
+      }
       }
     }
     std::printf("%s: %zu play rate, %zu intro exit, %zu planted, %zu window, %zu start flying calls; %zu speed setups; "
-                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly, %zu follow root; %zu motions\n",
-                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly, nRoot, nMotion);
+                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly, %zu follow root; %zu motions, %zu phase changes\n",
+                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly, nRoot, nMotion, nChange);
     total += chk.checked;
     rc |= chk.report();
   }

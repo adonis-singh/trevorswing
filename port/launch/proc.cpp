@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cmath>
 
+#include "msm2/anim_zip.h"
 #include "msm2/launch.h"
 
 namespace msm2::launch {
@@ -410,6 +411,74 @@ void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGrap
     std::memcpy(H, &hero, sizeof H);
     e.HeroMove(FlightUpdate(p, H, dt));
   }
+}
+
+void PhaseChange(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, ProcEngine& e) {
+  const float t = g.LayerTime(0);
+  const bool done = e.LayerDone();
+  if (p.WindowSwap && p.Phase != p.PhaseWindow) {
+    const uint8_t s = e.GraphHash(0x5398d53b) == 0xb5f3b93b;
+    if (s != p.WindowAlt) {
+      const bool alt = p.PhaseWindow == 0xa3d840c8 || p.PhaseWindow == 0x248b8f92;
+      const uint32_t clip = s ? (alt ? 0x248b8f92 : 0xedc42226) : (alt ? 0xa3d840c8 : 0xfbb8c77e);
+      if (clip != p.PhaseWindow) {
+        p.PhaseWindow = clip;
+        float r;
+        if (e.WindowClipRange(clip, &r)) p.WindowMinT = fmax_sse(r, 0.0f);
+      }
+      p.WindowAlt = s;
+    }
+  }
+  const uint32_t ph = p.Phase;
+  if (ph == p.PhaseIntro) {
+    if (done || t > p.IntroMaxT) IntroNext(p, hero, g, e);
+    return;
+  }
+  if (ph == p.PhaseIntro2) {
+    if (done) IntroNext(p, hero, g, e);
+    return;
+  }
+  if (ph == p.PhaseApproach) {
+    if (!((p.F4e8 && !p.F504 && !p.F505) || done)) return;
+    if (p.PhaseApproach2 == 0) {
+      StartFlying(p, hero, g, e);
+      return;
+    }
+    if (g.HandleInstance(g.Request(p.PhaseApproach2, -1.0f))) {
+      g.SetInstanceFlag(0xb9381d66);
+      g.SetInstanceFlag(0x9de5bef1);
+    }
+    p.Phase = p.PhaseApproach2;
+    return;
+  }
+  if (ph == p.PhaseApproach2 && done) {
+    StartFlying(p, hero, g, e);
+    return;
+  }
+  if (ph == p.PhaseFly && done) {
+    e.FlightDoneMessage(p.TargetHandle);
+    if (p.F50b && ((0.05f > p.PlantMinT && !p.F509) || (p.PhasePlanted == 0 && p.PhaseWindow != 0)))
+      ArriveWindow(p, g, e);
+    else
+      ArrivePlanted(p, hero, g, e);
+    return;
+  }
+  if (ph == p.PhasePlanted && !p.F509 && p.F50b && t >= p.PlantMinT) ArriveWindow(p, g, e);
+}
+
+void BatchStep(ZipToPointLaunch& p, float dt, anim::AnimGraph& g, ProcEngine& e) {
+  PhaseMotion(p, e.HeroMatrix(), dt * p.TimeScale, g, e);
+  Mat4 target;
+  std::memcpy(&target, p.Target, sizeof target);
+  anim::ZipAnimVars(anim::ZipAnimProcAt(reinterpret_cast<const uint8_t*>(&p)), target, e.HeroMatrix(), p.Phase, g);
+  const uint32_t ph = p.Phase;
+  PhaseChange(p, e.HeroMatrix(), g, e);
+  if (p.Phase != ph) {
+    std::memcpy(&target, p.Target, sizeof target);
+    anim::ZipAnimVars(anim::ZipAnimProcAt(reinterpret_cast<const uint8_t*>(&p)), target, e.HeroMatrix(), p.Phase, g);
+  }
+  PlayRate(p, g, e);
+  e.TargetNotify();
 }
 
 }  // namespace msm2::launch

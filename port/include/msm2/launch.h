@@ -224,7 +224,9 @@ void WarpUpdate(const MotionWarp& w, Vec3* pos, Vec3* dir, const Vec3& inPos, co
                 WarpEngine& e);
 
 struct ZipToPointLaunch {
-  uint8_t base[0x100];
+  uint8_t base[0x18];
+  float TimeScale;           // +0x18 batch A dt scale
+  uint8_t base1c[0x100 - 0x1c];
   uint32_t TargetHandle;     // +0x100 target entity (LedgePath kind at component +0x87)
   uint8_t target104[0x144 - 0x104];
   float TargetLocal[4][4];   // +0x144 planted transform in hero space (0x139d2b0)
@@ -266,7 +268,7 @@ struct ZipToPointLaunch {
   uint8_t pad47c[4];
   uint32_t Phase;            // +0x480 clip id of the current phase
   uint32_t PhaseIntro;       // +0x484 play rate 1.5
-  uint8_t pad488[4];
+  float IntroMaxT;           // +0x488 intro exit at this layer time
   uint32_t PhaseIntro2;      // +0x48c 0: intro goes to PhaseApproach
   float F490;                // +0x490
   uint32_t PhaseApproach;    // +0x494
@@ -282,9 +284,14 @@ struct ZipToPointLaunch {
   uint8_t pad4bc[4];
   float AlignEnd;            // +0x4c0 Align blend end (layer time)
   uint32_t PhasePlanted;     // +0x4c4
-  uint8_t pad4c8[0x4d8 - 0x4c8];
+  uint8_t pad4c8[4];
+  float PlantMinT;           // +0x4cc planted: window after this layer time
+  uint8_t pad4d0[8];
   uint32_t PhaseWindow;      // +0x4d8
-  uint8_t pad4dc[0x4e8 - 0x4dc];
+  float WindowMinT;          // +0x4dc
+  uint8_t WindowAlt;         // +0x4e0 graph 0x5398d53b == 0xb5f3b93b at the last swap
+  uint8_t WindowSwap;        // +0x4e1
+  uint8_t pad4e2[6];
   uint8_t F4e8;              // +0x4e8
   uint8_t pad4e9[0x4f8 - 0x4e9];
   uint32_t ObjFlags;         // +0x4f8 bits mirrored to [+0xf0]+0xa8 (StartFlying)
@@ -310,7 +317,9 @@ static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPoi
               offsetof(ZipToPointLaunch, LocalOffset) == 0x448 && offsetof(ZipToPointLaunch, Phase) == 0x480 &&
               offsetof(ZipToPointLaunch, PhaseWindow) == 0x4d8 && offsetof(ZipToPointLaunch, FaceTargetForward) == 0x510 &&
               offsetof(ZipToPointLaunch, RootBackward) == 0x512 && offsetof(ZipToPointLaunch, Probe) == 0x456 &&
-              offsetof(ZipToPointLaunch, IntroMoved) == 0x438);
+              offsetof(ZipToPointLaunch, IntroMoved) == 0x438 && offsetof(ZipToPointLaunch, TimeScale) == 0x18 &&
+              offsetof(ZipToPointLaunch, IntroMaxT) == 0x488 && offsetof(ZipToPointLaunch, PlantMinT) == 0x4cc &&
+              offsetof(ZipToPointLaunch, WindowMinT) == 0x4dc && offsetof(ZipToPointLaunch, WindowSwap) == 0x4e1);
 
 // ---- processor phases (batch A 0x139e0e0 parts) ---------------------------------------------------
 
@@ -364,6 +373,15 @@ struct ProcEngine {
   virtual void ApplyHold(const HoldStep& s) = 0;  // 0x3509be0 mover up, 0x3514690 mover set
   virtual void HeroMove(const FlightStep& s) = 0;  // HeroState_Move 0x119e880(p, &Disp, &Facing, 0)
   virtual void MoverMove(const RootStep& s) = 0;   // MoverStandard_Move 0x35145b0(mover, &Vel, &Facing, Faced, 0)
+  virtual bool LayerDone() = 0;                  // !(g+0xa0 & 1) || (g+0xa8 & 1)
+  virtual uint32_t GraphHash(uint32_t var) = 0;  // 0x28cc260(g, var)
+  // 0x139e770 without the empty vf+0xf8: h = 0x28ce180(g, clip, 0); instance 0x28b6720(h): *range =
+  // EntityConfig_Range(hero, instance, 0x3bff28c9); 0x28cc150(g, h). False without an instance.
+  virtual bool WindowClipRange(uint32_t clip, float* range) = 0;
+  // Message 0xd351d5b3 (0x2a3eea0, list 0xbb51c20, hero id) with +0x138 = target, flags |= 0x200.
+  virtual void FlightDoneMessage(uint32_t target) = 0;
+  virtual Mat4 HeroMatrix() = 0;  // [[p+0x10]]
+  virtual void TargetNotify() = 0;  // +0x100 entity (0x28a8970), component 0xae9d900: 0xba4e20(comp, hero id)
   virtual void MoverTimeScales() = 0;  // 0x139e660 with +0x500: hero component 0xc22b210 setters 0x350c8e0,
                                        // 0x350cab0, 0x350c7e0, 0x350cbb0 with 3.0
 };
@@ -416,6 +434,15 @@ RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, Proc
 // direction). Fly: FlightUpdate with Substate 0 (the caller supplies TargetSlow); other substates (motion warp
 // curve, 0x13a3a90, 0x13a29a0, 0x13a2eb0) are not ported and abort. Other phases: FlightUpdate.
 void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGraph& g, ProcEngine& e);
+
+// vf34 0x139c7c0: window clip swap with WindowSwap, then the phase change when the layer is done (or a phase
+// condition holds): IntroNext, Request(PhaseApproach2), StartFlying, FlightDoneMessage + ArrivePlanted or
+// ArriveWindow.
+void PhaseChange(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, ProcEngine& e);
+
+// Batch A 0x139e0e0 for one processor (the caller runs it for +0x25 bit 0 set and bit 1 clear): vf32(dt *
+// TimeScale), vf35 ZipAnimVars(Phase), vf34, vf35 again when the phase changed, vf33 PlayRate, TargetNotify.
+void BatchStep(ZipToPointLaunch& p, float dt, anim::AnimGraph& g, ProcEngine& e);
 
 // ---- processor zip flight -----------------------------------------------------------------------
 

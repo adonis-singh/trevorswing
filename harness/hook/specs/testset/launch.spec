@@ -489,11 +489,11 @@ hook pr_intro 13a1af0
   pre  mover [[rcx+0xf0]+0xf8]+0x6dc 8
   post proc  @rcx 0x540
 hook pr_request 28c7080
-  callers 13a1b65-13a1b66 139d2fe-139d2ff 139d5af-139d5b0 13a14e6-13a14e7
+  callers 13a1b65-13a1b66 139d2fe-139d2ff 139d5af-139d5b0 13a14e6-13a14e7 139c96a-139c96b
   pre  regs
   post h     @rdx 4
 hook pr_iflag 28db0d0
-  callers 13a1b9f-13a1ba0
+  callers 13a1b9f-13a1ba0 139c995-139c996 139c9a5-139c9a6
   pre  regs
 hook pr_attach 13a0430
   callers 13a1bde-13a1bdf
@@ -556,7 +556,7 @@ hook pr_align 13a3e40
   pre  proc  rcx 0x540
   post proc  @rcx 0x540
 hook pr_ltime 28cc750
-  callers 13a3eb9-13a3eba
+  callers 13a3eb9-13a3eba 139c7f0-139c7f1
   post regs
 # IntroFly 0x13a2330(p, dt): probes through sel_ready / sel_result, Move through hero_state_move.
 hook pr_ifly 13a2330
@@ -587,6 +587,25 @@ hook pr_motion 139c090
   post proc  @rcx 0x540
 hook pr_tscale 139e660
   callers 139c0e7-139c0e8
+  pre  regs
+# vf34 0x139c7c0 phase change: gdone = graph +0xa0 (bit 0 playing) and +0xa8 (bit 0 done).
+hook pr_change 139c7c0
+  pre  regs
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  pre  gdone [[rcx+0xf0]+0x50]+0xa0 16
+  post proc  @rcx 0x540
+hook pr_ghash 28cc260
+  callers 139c83f-139c840
+  pre  regs
+  post regs
+hook pr_wclip 139e770
+  pre  regs
+hook pr_wrange 3257000
+  callers 139e7d1-139e7d2
+  post regs
+hook pr_fdone 2a3eea0
+  callers 139ca3e-139ca3f
   pre  regs
 hook pr_lroot 28ccad0
   callers 13a3ecc-13a3ecd
