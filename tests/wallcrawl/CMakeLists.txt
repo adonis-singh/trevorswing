@@ -15,6 +15,12 @@ add_executable(wallcrawl_entry_oracle entry_oracle.cpp ${PROJECT_SOURCE_DIR}/tes
 target_link_libraries(wallcrawl_entry_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_entry_oracle COMMAND wallcrawl_entry_oracle)
 
+# Oracle: the original wall crawl HTM transitions (Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall
+# 0x1126250, ToStand 0x11266f0) vs port/wallcrawl/transitions.cpp on random states (needs the game files).
+add_executable(wallcrawl_transitions_oracle transitions_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_transitions_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_transitions_oracle COMMAND wallcrawl_transitions_oracle)
+
 # Oracle: the original HeroStateWallCrawlEnter (OnEnter 0x13e0cd0, motion 0x13e2380, OnExit 0x13e1110) and
 # HeroStateWallCrawlEnterLocal (OnEnter, CheckTransitions, frames, OnExit) vs port/wallcrawl/enterstate.cpp on
 # random step sequences (needs the game files).

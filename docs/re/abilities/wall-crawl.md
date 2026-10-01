@@ -532,6 +532,49 @@ blend 0, bit 2 position constraint). vf23 and vf27/vf28 are shared with three ot
 
 Oracle `wallcrawl_shared_oracle <n> <seed> idle` (real vtable 0x544e090).
 
+## HTM transitions (ported, `port/wallcrawl/transitions.cpp`, API `msm2/wallcrawl_transitions.h`)
+
+The HeroTransitionManager slots the crawl states use to switch between each other. Each builds its request and
+returns `[tm+0x50]` vf+0x50(classInfo, &req) (ToJump/ToFall consume buttons only after it returns true).
+f50 below = the perch velocity (WallCrawlPerchToWallCrawlCustomIKTargets 0x1023b90) dotted with the actor's row
+1 divided by its +0x74 scale ((0,1,0) without a transform, 0 for the scale when it is not > 0); Idle sums x + y,
+Move y + x. The button window is now - TM +0xac8 while now is in [+0xac8, +0xad0], else 0.2.
+
+- +0x530 Idle 0x1123360(rate, entity, pose, clip, any, constrain): false when `!(0.02 > +0x7d4)` without a pose
+  or `any`. Request 0x13e7b70 (pose = identity 0xa019980, filled by the startup initialiser 0x294fa0), flags
+  `constrain << 2`, pose given: copy and bit 0. +0x24 = EntityHandle(entity), +0x50 = f50.
+- +0x538 Move 0x1123510(force, entity = 0): false when `!force && 0.04 >= +0x7d8`. Request 0x13e9380, +0x54 bit 4 =
+  force. 0x13db530 stores pos and +0x6f0 in the space of the crawl entity (0x28a8970([cache+0x100]+0x88)) with
+  its handle 0x34d2ae0, or unchanged without its transform. Unless WallCrawlTracker +0x50 >= 0.2 (or NaN):
+  frame B = BasisFromDirY(mover up U, Norm(ref x U)), ref = actor row 0 when |P.U| >= 0.95 (P = platform up
+  0x13dc6a0), else U x P. |P.U| >= (P.U >= 0 ? 0.25 : 0.85): StickWorldDirection with up = +-B.r1 (sign of P.U;
+  +B.r1 when the camera row 2 faces P and B.r1 . row2 < -0.5), else 0x13edb70(actor, B, +0x7e0). A ready
+  tracker may replace it (0xf31190; magnitude not > 0.04: false). Without force the start clip bits come from
+  the direction against the actor rows: forward under cos 135 -> 1/2 (side right/left), under cos 50 -> 4/8.
+  +0x50 = f50.
+- +0x598 ToJump 0x1125ff0(force, jump): jump = arg or Pressed(0xd69724b0); zip = +0x802 bit 0 and Pressed
+  (0x5f911068). Without force: false when MoveProcessorBodyWallCrawl +0x160 is not <= 0, +0x6f0 opposes the up
+  (0x144eaf0: dot < 0, |dot| >= 0.85), +0x7c0 bit 5, neither button, or +0x6f0 is not across the up (0x144eba0:
+  |dot| < 0.75, 0.85 for a negative dot). Request +0x24 = the crawl entity's handle; then Consume each pressed
+  button unless SSM +0xe38.
+- +0x5a0 ToFall 0x1126250(force, noGate, any): swing = +0x7d0 bit 18, perch = +0x7d0 & 0x50000. go = force, or
+  mover +0x6dc < -0.07 without perch; | NoCrawlVolume(pos, mover +0x600) with MoveProcessorGroundWallCrawl.
+  Gated (noGate 0): false when !go and the body +0x160 is not <= 0; go |= any; Pressed(zip) when swing, opposed
+  or no +0x802 bit 0; a jump press counts only without perch and when opposed. Then swing: tm vf+0x3c0
+  ((-0,-1,-0), SwingJumpData 0xaa782917 with gravity at +0x18/+0x1c, 0xff, 0), consume zip and jump. Perch:
+  Enter request (0x13e14b0, 0x13e22e0 of pos and the normal +0x700 or the perch state's 0x13f0d50), type 3, zip
+  1. Else the ToFall request with the crawl entity's handle.
+- +0x5a8 ToStand 0x11266f0(&dir): false with +0x7ff bit 6. d = dir unless every |component| <= 1e-4 (then
+  +0x700). WallCornerHunter ([cache+0x298]) records 0, 1, 7 (0xf58b20): valid +0x225, +0x214 >= 0.75, normal.y
+  > 0, normal not across the up, best +0x11c . d. Then +0x20c <= 1.15 (NaN fails), max angle (hunter +0x2350
+  deg) < +0x210, flags +0x220 bit 2, and AngleBetween(d, the negated normal projected off the hunter up
+  +0x2344) <= pi/4. Request +0x24 = handle, +0x2c = 0x35361d0 of the record point +0x134.
+
+Oracle `wallcrawl_transitions_oracle <n> <seed>`: the five originals with the request constructors, fills,
+inverse, basis, cosine and direction tests real, every engine call recorded; 1M cases 0 mismatches. Mutations
+data/scratch/perch-issue/mutate_transitions.py 82/113 (the misses are sum/product reorders visible only in NaN
+payloads, branches the result does not depend on, and 1-ulp threshold edges).
+
 ## Not ported yet
 
 The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl

@@ -138,6 +138,23 @@ Shared Idle (e37e4b9): HeroStateWallCrawlIdle activation 0x13e69e0, OnEnter 0x13
 Next: Perch, Corner, ToZip, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
+### 10-01 HTM crawl transitions (claim HostWallCrawl, step 1)
+
+- Ported TransitionWallCrawlIdle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall 0x1126250 and ToStand
+  0x11266f0 (port/wallcrawl/transitions.cpp, msm2/wallcrawl_transitions.h): the slots the crawl states use
+  between each other, so the host can run them.
+- Oracle `wallcrawl_transitions_oracle`: 1M cases, 0 mismatches (seeds 1 and 7). About 151k Idle, 164k Move,
+  95k ToJump, 97k ToFall and 7.4k ToStand requests compared byte for byte.
+- Found by the oracle:
+  - The default pose 0xa019980 is filled by the startup initialiser 0x294fa0.
+  - The body processor gate is `vcomiss 0, f160; jb`, so a NaN +0x160 also refuses.
+- Mutations: mutate_transitions.py 82/113. The misses are equivalent (commuted sums and products that only
+  differ in NaN payloads, the ToJump Opposed test that the later Across test covers, the ref row that only
+  feeds the unused side axis when the ups are parallel) or 1-ulp threshold edges.
+- The RNG seed is now hashed. Before, seed k was seed 1's stream shifted by k-1 steps.
+
+Next: HostWallCrawl (gta/plugin/src/msm2host/wallcrawl.{h,cpp}).
+
 ## Notes
 
 - 0x10c5520 is not a reset. Batch update per targeting: Resolve 0x10c4190, 0x10c5520(T, dt) (target id
