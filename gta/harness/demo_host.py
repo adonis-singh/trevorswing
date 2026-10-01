@@ -4,7 +4,7 @@
 1. host status: volumes loaded; `portcheck`: msm2port self-test inside GTA with and without the game MXCSR
 2. pad injection through GTA's control system: buttons and sticks read back by the host
 3. mode switch: A -> MSM2 Jump, RT -> ported air CheckTransitions/TransitionSwing -> swing; release, reswing,
-   swing jump, zip, launch, landing; clips per state (CSV phase check) and side-view shots
+   swing jump, zip, landing; clips per state (CSV phase check) and side-view shots
 4. host World ray (shape test + analytic vehicle boxes) vs plain shape test on live traffic
 Asserts the checks and prints a summary.
 """
@@ -65,7 +65,7 @@ def main() -> None:
         assert q["query"] == q["brute"] and q["ordered"] == "1", q
 
     # 3. mode switch: GTA -> MSM2 Jump -> (ported air CheckTransitions + TransitionSwing) -> Swing, then the
-    # release, reswing, swing jump, zip, point launch and landing, each with its clip
+    # release, reswing, swing jump, zip and landing, each with its clip
     send("tp 170 -835 30.5 200", 60)
     frames(30)
     send("swing 1")
@@ -101,7 +101,7 @@ def main() -> None:
     send("pad off")
     frames(30)
     # air: GTA ped falling 30 m above the plaza -> RT press -> Fall -> swing, release, reswing, swing jump, zip,
-    # point launch, fall, land
+    # fall, land (Y in the air is the wingsuit glide; launches are demo_video's)
     send("tp 170 -835 60 200", 60)
     # the stick is camera-relative: behind the ped the swing heads 200 into open air; GTA's camera after the tp faced
     # 140, into a 41 m roof at 122,-894 (demo20-20261002-013850 wall-ran there)
@@ -114,7 +114,6 @@ def main() -> None:
     press("A", 1, 0.1, "swingjump")
     run("pad ly=1", 0.3, "swingjump")         # RT released, else the air check reswings
     press("A", 0, 0.8, "zip")
-    press("Y", 0, 1.5, "launch")
     run("pad ly=0.3", 20, "fall")
     s = parse(send("swing"))
     shot("host_zz_landed")
