@@ -7,8 +7,13 @@
 enum : uint32_t { kHookDef = 1, kFrame = 2, kCall = 3, kPad = 4 };
 
 static CRITICAL_SECTION g_cs;
+static const bool g_cs_ready = [] {
+    InitializeCriticalSection(&g_cs);
+    return true;
+}();
 static FILE* g_f;
 static volatile LONG g_active;
+static bool g_pending;  // started; calls are recorded from the first FRAME record on (a frame boundary)
 static uint64_t g_frames;
 static std::vector<uint8_t> g_buf;
 
@@ -62,12 +67,7 @@ static void write_hookdef(const Hook& h) {
 }
 
 void rec_start(const std::string& session) {
-    static bool inited = false;
-    if (!inited) {
-        InitializeCriticalSection(&g_cs);
-        inited = true;
-    }
-    if (g_active) fatal("rec_start while recording");
+    if (g_active || g_pending) fatal("rec_start while recording");
     std::string root = g_repo + "\\data\\recordings";
     CreateDirectoryA(root.c_str(), nullptr);
     std::string dir = root + "\\" + session;
@@ -85,7 +85,7 @@ void rec_start(const std::string& session) {
     fwrite(&start, 8, 1, g_f);
     for (Hook* h : hooks_snapshot()) write_hookdef(*h);
     g_frames = 0;
-    InterlockedExchange(&g_active, 1);
+    g_pending = true;
     LeaveCriticalSection(&g_cs);
     log("recording started: %s", dir.c_str());
 }
@@ -93,6 +93,7 @@ void rec_start(const std::string& session) {
 uint64_t rec_stop() {
     EnterCriticalSection(&g_cs);
     InterlockedExchange(&g_active, 0);
+    g_pending = false;
     fclose(g_f);
     g_f = nullptr;
     uint64_t n = g_frames;
@@ -103,12 +104,16 @@ uint64_t rec_stop() {
 
 void rec_hookdef(const Hook& h) {
     EnterCriticalSection(&g_cs);
-    if (g_active) write_hookdef(h);
+    if (g_active || g_pending) write_hookdef(h);
     LeaveCriticalSection(&g_cs);
 }
 
 void rec_frame(uint64_t frame, const uint8_t* dt, uint32_t dt_len) {
     EnterCriticalSection(&g_cs);
+    if (g_pending) {
+        g_pending = false;
+        InterlockedExchange(&g_active, 1);
+    }
     if (g_active) {
         begin(kFrame);
         put(frame);

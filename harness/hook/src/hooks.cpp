@@ -155,7 +155,7 @@ static bool has_post(const Hook* h) {
 
 void on_frame_tick(const uint8_t* dt, uint32_t dt_len) {
     uint64_t f = (uint64_t)InterlockedIncrement64(&g_frame);
-    if (rec_active()) rec_frame(f, dt, dt_len);
+    rec_frame(f, dt, dt_len);
     pad_on_frame(f);
     scan_on_frame();
     stall_on_frame(f);
@@ -386,7 +386,7 @@ int load_spec(const std::string& path) {
             detoured.push_back(h);
         }
         g_hooks.push_back(h);
-        if (rec_active()) rec_hookdef(*h);
+        rec_hookdef(*h);
     }
     for (Hook* h : detoured)
         if (MH_EnableHook(h->target) != MH_OK) fatal("MH_EnableHook failed for %s", h->name.c_str());

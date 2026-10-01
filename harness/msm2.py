@@ -82,7 +82,7 @@ def info():
     for c in descendants(gs):
         try:
             env = environ(c)
-        except (FileNotFoundError, PermissionError):
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
             continue
         if "GAMESCOPE_WAYLAND_DISPLAY" in env and "DISPLAY" in env:
             return {"pid": gs, "wayland": env["GAMESCOPE_WAYLAND_DISPLAY"], "display": env["DISPLAY"]}
