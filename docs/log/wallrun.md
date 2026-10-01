@@ -220,3 +220,7 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   checks, 0 mismatches after the move.
 - testset.1001-1957: wallrun_replay 3,013,327 checks, wallrun_jump_replay 85,511, 0 mismatches.
   wallrun_toledge_replay stops on peter_swing_jump_chain: a ledge curve longer than wrtlx_f_ent's dumps.
+- wallrun_leap_replay (b3ef960f): the Leap transition, processor (OnEnter, OnExit, motion, frames, world frames)
+  and driver CheckTransitions against recorded calls; hooks in data/scratch/swing-port/leap.spec (50 hooks,
+  handed to msm2-harness). dev/wallrun-leap-5 (high_swings pad, 3 leaps): 354 transitions, 134 motions,
+  9,118 checks, 0 mismatches. corners_turns and air_tricks re-recordings had no leap (runs differ).
