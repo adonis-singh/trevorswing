@@ -145,12 +145,12 @@ def truck() -> None:
     send(f"native SET_VEHICLE_FORWARD_SPEED v i:{veh} f:12")
     seqs["truck"] = []
     mark("truck")
-    # The drop enters Fall with the truck's velocity, which MSM2's air motion slows (12.1 -> 6.9 m/s over the 0.82 s
-    # fall from 4 m), so Trevor falls behind the truck by about 0.2 s x its speed (demo9-20261001-120653); he drops
-    # that far ahead of the bed (-3.3 m; dropped from 6 m on the parked truck he lands on the bed at -3.3 and -0.8).
-    # From 6 m: from 4 m the host exits grounded on the first frame at every offset (truckprobe-20261001-222737).
+    # The drop enters Fall with the truck's velocity, which MSM2's air motion slows, so Trevor falls behind the truck:
+    # from 6 m by 0.33 s x its speed (demo15-20261001-223147: dropped at -0.57 at 13.7 m/s, landed on the bed at
+    # -5.06); he drops that far ahead of the bed middle (-3.0 m). From 6 m: from 4 m the host exits grounded on the
+    # first frame at every offset (truckprobe-20261001-222737).
     speed = float(send(f"native GET_ENTITY_SPEED f i:{veh}"))
-    send(f"swing_drop {veh} 0 {-3.3 + 0.2 * speed:.2f} 6")
+    send(f"swing_drop {veh} 0 {-3.0 + 0.33 * speed:.2f} 6")
     until_grounded("truck", "pad off")
     frames(30)
     rel = parse(send(f"relpos {veh}"))
