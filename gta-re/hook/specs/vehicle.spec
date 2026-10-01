@@ -114,3 +114,24 @@ hook veh_physics db8a00
   post w3 [[@rcx+0xc30]+0x18] 0x300
   max_calls_per_frame 1
   sample 4
+
+# Suspension probe per wheel, from 0xddcb90: prepare 0xddd050(wheel, edx), then consume the async shape-test results
+# 0xddd700(wheel, results, collider, vehicle matrix copy, 5*dt on the stack).
+hook veh_probe_prep ddd050
+  when [rcx+0x128] == [[[img+0x434a958]+8]+0xd10]
+  max_calls_per_frame 8
+  pre regs
+  pre wheel rcx 0x300
+  post wheel @rcx 0x300
+
+hook veh_probe ddd700
+  when [rcx+0x128] == [[[img+0x434a958]+8]+0xd10]
+  max_calls_per_frame 8
+  pre regs
+  pre wheel rcx 0x300
+  pre res rdx 0x800
+  pre col r8 0x300
+  pre mat r9 0x40
+  pre arg5 rsp+0x28 8
+  pre veh [rcx+0x128] 0x2000
+  post wheel @rcx 0x300
