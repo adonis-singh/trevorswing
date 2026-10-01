@@ -276,9 +276,10 @@ struct Renderer::Impl {
             if (mi.diffuse == kNoTex) mi.diffuse = layer0;
             // terrain_cb_* and normal_diffspec* carry only part of the set; their own pixel programs are not ported yet
             if (hasInt) mi.flags |= DF::SpecParams;
-            // ped effects have no specMapIntMask; intensity from the spec map's red channel (inferred, ped pixel
-            // programs not ported)
-            if (mi.spec != kNoTex && !hasMask && shader.starts_with("ped")) mi.specMask[0] = 1, hasMask = true;
+            // ped and vehicle effects have no specMapIntMask; intensity from the spec map's red channel (inferred, their
+            // pixel programs are not ported)
+            if (mi.spec != kNoTex && !hasMask && (shader.starts_with("ped") || shader.starts_with("vehicle")))
+                mi.specMask[0] = 1, hasMask = true;
             if (mi.spec != kNoTex && !hasMask) fatal("material of " + shader + " has a spec map without specMapIntMask");
             if (mi.palette != kNoTex) mi.flags |= shader.starts_with("trees") ? DF::Tint1 : DF::Tint0;
             if (shader == "cpv_only") mi.flags |= DF::Cpv;
@@ -654,7 +655,8 @@ struct Renderer::Impl {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
         c.camZ = cam.eye.z;
-        LightingConstants L = lightingConstants(timecycle, timecycle.update(c), c);
+        TimecycleFrame tf = timecycle.update(c);
+        LightingConstants L = lightingConstants(timecycle, tf, c);
         Globals g = globals(cam, L, W, H);
         Cascades cs = fitCascades(g, L.gDirectionalLight);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
@@ -666,7 +668,9 @@ struct Renderer::Impl {
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
         auto visible = world.visibleEntities(cam.eye);
-        std::vector<DeferredLight> lights = sceneLights.build(world, visible, cam.eye, c, [&](Vec3 p, float r) { return inFrustum(g, p, r); });
+        LightList lightList = sceneLights.build(world, visible, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
+                                                [&](Vec3 p, float r) { return inFrustum(g, p, r); });
+        const std::vector<DeferredLight>& lights = lightList.lights;
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
         streamer.beginFrame();
