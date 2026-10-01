@@ -20,10 +20,12 @@ STORES = {"game": 0x3f3de80, "mixer": 0x3fa0028}
 PIECE = 0x10000
 
 
-def peek(addr: int, size: int) -> bytes:
+def peek(base: int, addr: int, size: int) -> bytes:
+    """size bytes at addr; the DLL's expressions take addresses relative to the image (img+/-offset)."""
     out = b""
     for o in range(0, size, PIECE):
-        reply = ctl.send("peek", f"0x{addr + o:x}", str(min(PIECE, size - o))).split()
+        d = addr + o - base
+        reply = ctl.send("peek", f"img+{d:#x}" if d >= 0 else f"img-{-d:#x}", str(min(PIECE, size - o))).split()
         if reply[0] != "ok":
             raise RuntimeError(f"peek 0x{addr + o:x}: {' '.join(reply)}")
         out += bytes.fromhex(reply[2])
@@ -38,18 +40,18 @@ def main():
     base = int(ctl.send("base").split()[1], 16)
     out = {}
     for name, rva in STORES.items():
-        mgr = peek(base + rva, 0x80)
+        mgr = peek(base, base + rva, 0x80)
         count = u(mgr, 8, 2)
-        records = peek(u(mgr, 0, 8), count * 0x78)
+        records = peek(base, u(mgr, 0, 8), count * 0x78)
         chunks = []
         for i in range(count):
             r = records[i * 0x78:(i + 1) * 0x78]
-            path = peek(u(r, 8, 8), 0x100).split(b"\0")[0].decode() if u(r, 8, 8) else ""
+            path = peek(base, u(r, 8, 8), 0x100).split(b"\0")[0].decode() if u(r, 8, 8) else ""
             chunks.append({
                 "record": r.hex(), "path": path,
-                "data": peek(u(r, 0x10, 8), u(r, 0x18, 4)).hex(),
-                "index": peek(u(r, 0x20, 8), u(r, 0x1c, 4) * 8).hex(),
-                "buckets": peek(u(r, 0x28, 8), 0x800).hex() if u(r, 0x28, 8) else "",
+                "data": peek(base, u(r, 0x10, 8), u(r, 0x18, 4)).hex(),
+                "index": peek(base, u(r, 0x20, 8), u(r, 0x1c, 4) * 8).hex(),
+                "buckets": peek(base, u(r, 0x28, 8), 0x800).hex() if u(r, 0x28, 8) else "",
             })
             print(f"{name} {i}: {path} data {u(r, 0x18, 4)} objects {u(r, 0x1c, 4)}", flush=True)
         out[name] = {"manager": mgr.hex(), "chunks": chunks}
