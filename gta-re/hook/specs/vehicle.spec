@@ -74,6 +74,9 @@ hook veh_physics db8a00
   pre arch [[rcx+0x30]+0x10] 0x100
 # flags at +0x5c tested at 0xdd89dd (veh +0x980 bit 2)
   pre v50_48 [[rcx+0x50]+0x48] 0x100
+# the object at veh +0x50: its collider +0x50 (0xc1c3b0) decides veh +0x980 bit 2 in 0xdd89c0; the snapshot, taken
+# after the drive, has the parked car's collider removed
+  pre v50 [rcx+0x50] 0x100
   pre wheels [rcx+0xc30] 0x50
   pre w0 [[rcx+0xc30]] 0x300
   pre w1 [[rcx+0xc30]+8] 0x300
