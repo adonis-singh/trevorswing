@@ -40,12 +40,24 @@ struct PerchRecord {  // 0x130
   float Dist94;             // +0x94 -> transition data +0x58
   uint8_t pad98[4];
   uint32_t Id;  // +0x9c
-  uint8_t padA0[0x24];
-  Vec3 Target;  // +0xc4
-  uint8_t padD0[0x48];
-  float Score;  // +0x118
-  uint8_t pad11c[7];
-  uint8_t Selected;  // +0x123, meaningful in targeting+0x68 only (targeting+0x18b: a target is set)
+  uint8_t padA0[8];
+  uint32_t Segment;  // +0xa8 ledge path segment
+  uint8_t padAC[4];
+  uint32_t PathFlags[2];  // +0xb0 LedgePathComponent +0x78
+  uint8_t Kind;           // +0xb8 LedgePathComponent +0x87
+  uint8_t padB9[0xb];
+  Vec3 Target;    // +0xc4
+  Vec3 Adjusted;  // +0xd0
+  Vec3 Normal;    // +0xdc
+  Vec3 Dir;       // +0xe8
+  uint8_t padF4[0x18];
+  float Dist;    // +0x10c from the view eye
+  float Facing;  // +0x110 dot of the view direction with view +0x60
+  uint8_t pad114[4];
+  float Score;      // +0x118
+  float BuildScore;  // +0x11c score at build time
+  uint8_t pad120[3];
+  uint8_t Selected;  // +0x123 in acquire range at build; in targeting+0x68 (targeting+0x18b): a target is set
   uint8_t pad124[3];
   uint8_t NoAnim;  // +0x127, set when a sweep hit another entity
   uint8_t Valid;   // +0x128
@@ -53,13 +65,17 @@ struct PerchRecord {  // 0x130
 };
 static_assert(sizeof(PerchRecord) == 0x130 && offsetof(PerchRecord, Handle) == 0x8c && offsetof(PerchRecord, Id) == 0x9c &&
               offsetof(PerchRecord, Target) == 0xc4 && offsetof(PerchRecord, NoAnim) == 0x127 &&
-              offsetof(PerchRecord, AimSweep) == 0x54 && offsetof(PerchRecord, Score) == 0x118);
+              offsetof(PerchRecord, AimSweep) == 0x54 && offsetof(PerchRecord, Score) == 0x118 &&
+              offsetof(PerchRecord, Segment) == 0xa8 && offsetof(PerchRecord, PathFlags) == 0xb0 &&
+              offsetof(PerchRecord, Kind) == 0xb8 && offsetof(PerchRecord, Dir) == 0xe8 &&
+              offsetof(PerchRecord, Dist) == 0x10c && offsetof(PerchRecord, Selected) == 0x123);
 
 // LedgePath entity component (the launch point markup).
 struct LedgePathComponent {  // first 0x90 bytes
   uint8_t pad00[0x78];
-  uint32_t Flags;  // +0x78 bit 15: ledge launch, bit 18: anim override
-  uint8_t pad7c[0xb];
+  uint32_t Flags;  // +0x78 bit 3: no normal test, bit 15: ledge launch, bit 18: anim override, bit 20: priority
+  uint32_t Flags2;  // +0x7c
+  uint8_t pad80[7];
   uint8_t Kind;  // +0x87 2, 9: special kinds
   uint8_t pad88[8];
 };

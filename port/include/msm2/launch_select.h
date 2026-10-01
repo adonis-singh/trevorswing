@@ -15,7 +15,26 @@ struct PerchTargeting {  // first 0xfc0 bytes
   PerchRecord* Ranked[10];    // +0x198 candidates in rank order (point into Records)
   PerchRecord Records[10];    // +0x1e8
   uint32_t Count;             // +0xdc8
-  uint8_t padDcc[0x1e8];
+  uint8_t padDcc[0x15c];
+  uint64_t View;  // +0xf28 TargetingView*
+  // +0xf30 limits from ZipToPerchTargetingRangeData / AngleData (set by 0x10c5520).
+  float RangeInner, RangeOuter, RangeBreak;                     // +0xf30
+  float PriorityRangeInner, PriorityRangeOuter, PriorityRangeBreak;  // +0xf3c
+  float PriorityFalloffAngle, PriorityFalloffValue;             // +0xf48
+  float HorzInner, HorzOuter, HorzBreak;                        // +0xf50
+  float UpInner, UpOuter, UpBreak;                              // +0xf5c
+  float DownInner, DownOuter, DownBreak;                        // +0xf68
+  float BreakTime;                                              // +0xf74
+  uint8_t padF78[0x18];
+  uint32_t LockId;    // +0xf90
+  float LockF94;      // +0xf94
+  uint8_t padF98[4];
+  uint8_t Lock;       // +0xf9c
+  uint8_t padF9d[7];
+  float TargetTime;   // +0xfa4 age of the current target
+  uint8_t padFa8[4];
+  float MinAimAngle;  // +0xfac degrees, > 0: minimum angle to the view aim direction
+  uint8_t padFb0[4];
   uint32_t IssueFrame;        // +0xfb4 frame the sweeps were issued, 0 = none pending
   uint8_t padFb8;
   uint8_t Found;              // +0xfb9
@@ -23,6 +42,8 @@ struct PerchTargeting {  // first 0xfc0 bytes
 };
 static_assert(offsetof(PerchTargeting, Target) == 0x68 && offsetof(PerchTargeting, Ranked) == 0x198 &&
               offsetof(PerchTargeting, Records) == 0x1e8 && offsetof(PerchTargeting, Count) == 0xdc8 &&
+              offsetof(PerchTargeting, View) == 0xf28 && offsetof(PerchTargeting, BreakTime) == 0xf74 &&
+              offsetof(PerchTargeting, LockId) == 0xf90 && offsetof(PerchTargeting, MinAimAngle) == 0xfac &&
               offsetof(PerchTargeting, IssueFrame) == 0xfb4 && offsetof(PerchTargeting, Found) == 0xfb9 &&
               offsetof(PerchTargeting, Target.Selected) == 0x18b && sizeof(PerchTargeting) == 0xfc0);
 
