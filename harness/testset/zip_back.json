@@ -1,0 +1,10 @@
+{
+  "save": "midtown",
+  "pad": "harness/pads/testset/zip_back.pad",
+  "hero": "miles",
+  "expect_states": {
+    "HeroStateWebZip": 1,
+    "HeroStateSwing": 1
+  },
+  "covers": "Miles in Midtown: air web zips with the left stick held back, the zip's exit stick lock HeroInputWorldLockToAngle 0x145f1f0 (+0x310 exits), then held, renewed by swings 0x1333910 and removed by the batch update 0x145c210 or at the swing's exit (port-zip)."
+}
