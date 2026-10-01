@@ -64,7 +64,7 @@ struct RecordedWorld final : msm2host::CameraWorld {
   camtest::Hook input{rec, "mover_input"}, pos{rec, "mover_pos"}, step{rec, "mover_step"}, q{rec, "upd_q"},
       gyro_in{rec, "mover_gyro_in"}, outh{rec, "fc_out"}, pm{rec, "fc_pivot_m"}, late{rec, "fc_late"},
       swingcam{rec, "swingcam"};
-  camtest::Hook sel{rec, "cam_sel"}, mod_fol{rec, "mod_follower"};
+  camtest::Hook sel{rec, "cam_sel"}, mod_fol{rec, "mod_follower"}, pin{rec, "mover_pivot_in"};
   HostCamera* host = nullptr;
   const ts::Call* call = nullptr;  // the recorded call being replayed
   size_t call_idx = 0;             // its record index
@@ -78,7 +78,6 @@ struct RecordedWorld final : msm2host::CameraWorld {
   Where w_ctrl, w_coll, w_fol, w_mods;
   // FollowCameraUserConfig images by asset address (cam_settings dumps; zero when never applied).
   std::map<uint64_t, std::unique_ptr<FollowCameraUserConfig>> assets;
-  std::vector<uint64_t> applied;  // asset addresses the host applied during the call
 
   RecordedWorld(const ts::Recording& r, camtest::CtrlInputs& c, camtest::MoverInputs& i) : rec(r), ci(c), in(i) {
     for (auto& k : camtest::calls_if(rec, "cam_settings"))
@@ -127,8 +126,28 @@ struct RecordedWorld final : msm2host::CameraWorld {
     st.ground_flag = set.ground_flag && gnd == set.ground_flag;
     st.ground_alt = !st.ground_flag && set.ground_alt && gnd == set.ground_alt;
   }
-  void targetTracking(const CameraTargetTrackData& d) override {
-    applied.push_back(address(reinterpret_cast<const uint8_t*>(&d) - offsetof(FollowCameraUserConfig, TargetTrackingData)));
+  // The camera blender's update (call): State_Dt and the CameraTarget reads right after each call, on its thread.
+  camtest::Nested ctb_dt, ctb_p, ctb_v, ctb_o, ctb_v2, ctb_vel;
+  std::vector<std::vector<ts::Call>> ctb_calls;  // the calls those index
+  const ts::Call* inner(const camtest::Nested& n) const {
+    for (auto& [i, k] : n.all_inside(rec, *call))
+      if (k->pre->tid == call->pre->tid) return k;
+    return nullptr;
+  }
+  void target(CameraTargetGame& g) override {
+    g.dt = inner(ctb_dt)->pre_regs().xmm_f(0);
+    g.hold_req = (call->pre_regs().r9 & 0xff) != 0;
+    // The target matrix as the next mover pass reads it (camera object vf 0x58), also when the blender does not.
+    auto nx = std::upper_bound(pin.n.calls.begin(), pin.n.calls.end(), camtest::pre_index(rec, *call),
+                               [](size_t v, auto& e) { return v < e.first; });
+    g.mat = camtest::load<Mat4>(nx->second->pre_dump("m"));
+    if (const ts::Call* k = inner(ctb_p)) g.pos = camtest::load<Vec3>(k->pre_dump("p"));
+    if (const ts::Call* k = inner(ctb_v)) g.up = camtest::load<Vec3>(k->pre_dump("v"));
+    if (const ts::Call* k = inner(ctb_o)) {
+      g.offset = camtest::load<Vec3>(k->pre_dump("o"));
+      g.up = camtest::load<Vec3>(inner(ctb_v2)->pre_dump("v"));
+      g.vel = camtest::load<Vec3>(inner(ctb_vel)->pre_dump("v"));
+    }
   }
   // The next Follower component of the recording, as its first update finds it.
   FollowModFollower newFollower() override {
@@ -223,7 +242,7 @@ int main(int argc, char** argv) {
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
   const char* names[] = {"host_ctrl",  "host_out_fov", "host_a_mv",   "host_a_cam",  "host_a_fov", "host_b_mv",
                          "host_b_cam", "host_b_fov",   "host_b_mods", "host_b_coll", "host_camq",  "host_follow_active",
-                         "host_apply"};
+                         "host_apply", "host_target"};
   std::vector<ts::Checker> total;
   for (auto* n : names) total.push_back(ts::Checker{n});
   int rc = 0;
@@ -245,6 +264,9 @@ int main(int argc, char** argv) {
     camtest::Enclosing in_cu = camtest::enclosing(rec, cu.calls), in_ent = camtest::enclosing(rec, ent.calls);
     // The camera cut hook has no post record; its FollowController update is the one returning to 0x105c0ba.
     const bool has_cut = rec.hook_by_name("cam_cut") != nullptr;
+    // Without the CameraTargetBlender hooks (older recordings) the mover's pivot inputs are replayed into the host's
+    // blender position and target matrix.
+    const bool has_ctb = rec.hook_by_name("ctb_update") != nullptr;
 
     std::vector<std::pair<size_t, const ts::Call*>> seq;
     auto upd = rec.calls("fc_update"), fa = rec.calls("mover_frame_a"), fb = rec.calls("mover_frame_b"),
@@ -257,7 +279,30 @@ int main(int argc, char** argv) {
       return v.empty() ? camtest::calls_if(rec, b) : v;
     };
     auto inow = api("cam_api_inputnow", "cmapi_105f7f0"), fen = api("cam_api_enable", "cmapi_1060870");
-    for (auto* v : {&upd, &fa, &fb, &turn})
+    auto ctb = camtest::calls_if(rec, "ctb_update");
+    w.ctb_calls.reserve(6);
+    for (auto [n, name] : {std::pair{&w.ctb_dt, "ctb_dt"}, {&w.ctb_p, "ctb_p"}, {&w.ctb_v, "ctb_v"}, {&w.ctb_o, "ctb_o"},
+                           {&w.ctb_v2, "ctb_v2"}, {&w.ctb_vel, "ctb_vel"}})
+      if (has_ctb) *n = camtest::nested(rec, w.ctb_calls.emplace_back(rec.calls(name)));
+    // The camera's blender: its owner transform is the camera matrix the next mover pass starts from.
+    std::map<uint64_t, uint64_t> owner_is_cam;
+    {
+      std::vector<size_t> fa_idx;
+      for (auto& c : fa) fa_idx.push_back(camtest::pre_index(rec, c));
+      for (auto& c : ctb) {
+        auto nx = std::upper_bound(fa_idx.begin(), fa_idx.end(), camtest::pre_index(rec, c));
+        if (nx == fa_idx.end()) continue;
+        if (!std::memcmp(c.pre_dump("am").data(), fa[nx - fa_idx.begin()].pre_dump("cam").data(), sizeof(Mat4)))
+          owner_is_cam[c.pre_regs().rcx]++;
+      }
+    }
+    uint64_t cam_blender = 0;
+    for (auto [a, n] : owner_is_cam)
+      if (!cam_blender || n > owner_is_cam[cam_blender]) cam_blender = a;
+    std::vector<ts::Call> ctb_cam;
+    for (auto& c : ctb)
+      if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
+    for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam})
       for (auto& c : *v) seq.push_back({camtest::pre_index(rec, c), &c});
     for (auto* v : {&inow, &fen})
       for (auto& c : *v)
@@ -270,10 +315,11 @@ int main(int argc, char** argv) {
     HostCamera host(ctrl_of(upd.front(), false), camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")),
                     camtest::load<CamObj>(fa.front().pre_dump("cam")).m,
                     lens_of(fov.need(rec, w.outh.need(rec, upd.front())).pre_dump("lens")), CameraCollision{},
-                    w.asset(ts::at<uint64_t>(cu.calls.front().pre_dump("cm"), 0x398)));
+                    w.asset(ts::at<uint64_t>(cu.calls.front().pre_dump("cm"), 0x398)),
+                    ctb_cam.empty() ? CameraTargetBlender{} : camtest::load<CameraTargetBlender>(ctb_cam.front().pre_dump("b")));
     w.host = &host;
-    Where w_mv, w_lens;
-    uint64_t cam_moved = 0, restarts = 0;
+    Where w_mv, w_lens, w_blend;
+    uint64_t cam_moved = 0, cam_moved_ctb = 0, restarts = 0;
     Mat4 cam_rec = host.matrix();
     std::map<std::string, uint64_t> unported;
 
@@ -318,6 +364,15 @@ int main(int argc, char** argv) {
           host.followerEnable((r.rdx & 0xff) != 0, (r.r8 & 0xff) != 0, uint32_t(r.r9), t);
         continue;
       }
+      if (hn == "ctb_update") {
+        sync(host.blender(), camtest::load<CameraTargetBlender>(c.pre_dump("b")), w_blend);
+        Mat4 am = camtest::load<Mat4>(c.pre_dump("am"));
+        if (std::memcmp(&am, &host.matrix(), sizeof(Mat4))) cam_moved_ctb++;
+        host.matrixState() = am;
+        host.targetUpdate(w);
+        camtest::eq_words(chk[13], host.blender(), camtest::load<CameraTargetBlender>(c.post_dump("b")), "blender", c.frame);
+        continue;
+      }
       if (hn == "fc_update") {
         sync(host.controller(), ctrl_of(c, false), w.w_ctrl);
         FollowController want = ctrl_of(c, true);
@@ -341,7 +396,7 @@ int main(int argc, char** argv) {
         sync_lens(lens_of(fs.pre_dump("lens")));
         w.call_idx = idx;
         w.sel_call = w.sel.in(rec, *outer);
-        w.applied.clear();
+        uint32_t applies0 = host.applies();
         if (en)
           host.enter(w);
         else if (cut)
@@ -363,10 +418,10 @@ int main(int argc, char** argv) {
           std::vector<uint64_t> rec_applied;
           for (auto& [i, k] : cs.n.all_inside(rec, *outer)) rec_applied.push_back(k->pre_regs().rdx);
           chk[12].checked++;
-          if (w.applied != rec_applied) {
+          uint32_t n = host.applies() - applies0;
+          if (n != rec_applied.size() || (n && w.address(host.lastApplied()) != rec_applied.back())) {
             if (chk[12].failed < 20)
-              std::printf("  host_apply frame %u: host applied %zu assets, the game %zu\n", c.frame, w.applied.size(),
-                          rec_applied.size());
+              std::printf("  host_apply frame %u: host applied %u assets, the game %zu\n", c.frame, n, rec_applied.size());
             chk[12].failed++;
           }
         }
@@ -375,6 +430,11 @@ int main(int argc, char** argv) {
         continue;
       }
       bool a = hn == "mover_frame_a";
+      if (!has_ctb) {
+        const ts::Call& p = w.pin.need(rec, c);
+        host.blender().pos = camtest::load<Vec3>(p.pre_dump("tp"));
+        host.targetMatrix() = camtest::load<Mat4>(p.pre_dump("m"));
+      }
       auto fs = fov.n.all_inside(rec, c);
       if (a) {
         sync_mover(c, lens_of(fs.front().second->pre_dump("lens")));
@@ -413,8 +473,12 @@ int main(int argc, char** argv) {
     report_where("Follower", w.w_fol);
     report_where("other modifiers", w.w_mods);
     report_where("lens FOV", w_lens);
+    report_where("camera blender", w_blend);
     std::printf("  camera matrix changed outside the camera before %llu passes (not read by them)\n",
                 (unsigned long long)cam_moved);
+    if (has_ctb)
+      std::printf("  camera matrix changed outside the camera before %llu camera blender updates\n",
+                  (unsigned long long)cam_moved_ctb);
     for (size_t i = 0; i < chk.size(); i++) {
       if (!chk[i].checked) continue;
       chk[i].report();

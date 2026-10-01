@@ -1,14 +1,15 @@
 // The ported MSM2 follow camera (port/camera) on the host: HeroCameraManager's FollowController (+0x3a8), the
 // FollowCameraMover of the camera actor, its camera matrix, lens FOV, collision component and Follower modifier,
 // run in MSM2's order. Each frame: update() (camera settings choice 0x1062ef0, FollowController::Update 0xf7ee30
-// and Output 0xf7be60, from HeroCameraManager::Update), after the hero update; then frameA() (mover vf 0x68
-// 0x9999c0) and frameB() (vf 0x70 0x999a50). CameraEnter 0x105ea30 (swing OnEnter) is enter(), inside the hero
+// and Output 0xf7be60, from HeroCameraManager::Update), after the hero update; then targetUpdate() (the camera's
+// CameraTargetBlender), frameA() (mover vf 0x68 0x9999c0) and frameB() (vf 0x70 0x999a50). CameraEnter 0x105ea30 (swing OnEnter) is enter(), inside the hero
 // update. Camera settings (FollowCameraUserConfig) are applied as 0x105def0 does when the choice changes.
 // Engine reads come from a CameraWorld; the hero states call the HeroCameraManager API methods below and write
 // controller and mover fields through controller() and mover(). Everything is MSM2 space; call inside
 // GameMxcsr. Contract: docs/re/swing-camera.md "Host camera".
 #pragma once
 #include "msm2/camera.h"
+#include "msm2/camera_target.h"
 
 namespace msm2host {
 
@@ -45,10 +46,12 @@ public:
     virtual void frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGame& g) = 0;
     // Camera settings choice 0x1062ef0: the assets and every input but the controller mode.
     virtual void settings(cam::CameraSettingsSet& set, cam::CameraSettingsState& st) = 0;
-    // 0x105def0 parts outside the host camera: the CameraTargetBlender settings (0x3333540), and the state of a
-    // Follower component it creates (0x9884b0) before the settings are applied.
-    virtual void targetTracking(const cam::CameraTargetTrackData& d) = 0;
+    // State of a Follower component the settings apply 0x105def0 creates (0x9884b0) before applying to it.
     virtual cam::FollowModFollower newFollower() = 0;
+    // CameraTargetBlender update inputs of the camera's blender (batch 0x3333460): dt (State_Dt), hold_req
+    // (!0x3361940 of the camera actor) and the hero's CameraTarget component reads, vf 0x50 position, 0x58 matrix,
+    // 0x60 up, 0x98 offset, 0x68 velocity. The host sets actor (its camera matrix) and has_target.
+    virtual void target(cam::CameraTargetGame& g) = 0;
 };
 
 // Targets SwingCam (0x9be2c0, CameraRollEffect +0x4c..) and Output (0x9bd8a0, CameraPitchEffect +0x4c..) send
@@ -62,9 +65,10 @@ public:
     // SwingCam's override owner id (global 0x14b1f6c24, set at startup; this is its recorded value).
     static constexpr uint32_t kSwingCamOwner = 0x67f193d0;
 
-    // settings: the asset applied at the start (cm+0x398).
+    // settings: the asset applied at the start (cm+0x398); blender: the camera actor's CameraTargetBlender.
     HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
-               float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings);
+               float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings,
+               const cam::CameraTargetBlender& blender);
 
     // HeroCameraManager::Update: settings choice, then FollowController::Update (with Output).
     void update(bool snap, CameraWorld& w);
@@ -73,6 +77,9 @@ public:
     // Camera cut 0x105bf70 while the camera system's active camera is this one: FollowController::Update with snap
     // (the world supplies dt 0.01). The camera-system blend it starts is not part of the host camera.
     void cut(CameraWorld& w);
+    // CameraTargetBlender update 0x33343f0 of the camera's blender, between update() and frameA(). The mover pivots
+    // on its position (0x3333780) in the frame of the target matrix (camera object vf 0x58).
+    void targetUpdate(CameraWorld& w);
     void frameA(CameraWorld& w);
     void frameB(float dt, bool collide, CameraWorld& w);
 
@@ -105,6 +112,9 @@ public:
     // 0x105c520 with null. Slot 1 is the camera config volumes' (0x1066f40).
     void settingsSlot(int slot, const cam::FollowCameraUserConfig* s, CameraWorld& w);
     const cam::FollowCameraUserConfig* settings() const { return settings_; }
+    // Settings applies (0x105def0) so far and the last asset applied.
+    uint32_t applies() const { return applies_; }
+    const cam::FollowCameraUserConfig* lastApplied() const { return lastApplied_; }
     // Mover pitch limit overrides in degrees (cm+0x12d4 / +0x12d8; kNoLimit = the asset's), then the current asset
     // applied again: 0x10614d0, and 0x105c530 with kNoLimit.
     static constexpr float kNoLimit = 1e30f;
@@ -115,6 +125,8 @@ public:
     cam::CameraCollision& collision() { return coll_; }
     msm2::Mat4& matrixState() { return matrix_; }
     float& lensState() { return lens_; }
+    cam::CameraTargetBlender& blender() { return blender_; }
+    msm2::Mat4& targetMatrix() { return targetMat_; }
 
 private:
     void bind(cam::MoverPosGame& g);
@@ -135,6 +147,10 @@ private:
     const cam::FollowCameraUserConfig* settings_;
     const cam::FollowCameraUserConfig* slots_[3] = {};
     float pitchMin_ = kNoLimit, pitchMax_ = kNoLimit;
+    uint32_t applies_ = 0;
+    const cam::FollowCameraUserConfig* lastApplied_ = nullptr;
+    cam::CameraTargetBlender blender_;
+    msm2::Mat4 targetMat_{};
 };
 
 }  // namespace msm2host

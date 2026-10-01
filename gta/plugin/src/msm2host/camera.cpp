@@ -11,8 +11,9 @@ bool HostFollower::Update(cam::FollowModCtx& ctx, bool last) {
 }
 
 HostCamera::HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
-                       float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings)
-    : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll), settings_(settings) {}
+                       float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings,
+                       const cam::CameraTargetBlender& blender)
+    : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll), settings_(settings), blender_(blender) {}
 
 void HostCamera::update(bool snap, CameraWorld& w) {
     select(w);
@@ -52,7 +53,9 @@ void HostCamera::settingsSlot(int slot, const cam::FollowCameraUserConfig* s, Ca
 }
 
 void HostCamera::apply(const cam::FollowCameraUserConfig& s, CameraWorld& w) {
-    w.targetTracking(s.TargetTrackingData);
+    applies_++;
+    lastApplied_ = &s;
+    cam::CameraTargetBlender_Apply(blender_, s.TargetTrackingData, false);
     if (s.VelocityFollowData.Enabled) {
         if (!hasFollower_) setFollower(w.newFollower());
         cam::FollowModifierFollower_ApplySettings(follower_.m, s.VelocityFollowData);
@@ -109,7 +112,18 @@ void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
     pitch_ = {{v3, -1.0f, -1.0f, -1.0f}};
 }
 
+void HostCamera::targetUpdate(CameraWorld& w) {
+    cam::CameraTargetGame g{};
+    w.target(g);
+    g.has_target = true;
+    g.actor = matrix_;
+    cam::CameraTargetBlender_Update(blender_, g);
+    targetMat_ = g.mat;
+}
+
 void HostCamera::bind(cam::MoverPosGame& g) {
+    g.target = blender_.pos;
+    g.cam = targetMat_;
     if (g.hero) g.hero = &ctrl_;
     if (g.coll) g.coll = &coll_;
 }
