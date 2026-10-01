@@ -2,8 +2,46 @@
 // CWheel, phCollider, CHandlingData from vehicles.tsc), so GTA's code translated by engine/tools/lift.py runs on them.
 #pragma once
 #include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "tse/cache.h"
+#include "tse/ped.h"
+#include "tse/world.h"
 
 namespace tse::veh {
+
+// vehmodels.tsc (engine/importer/VehicleModels.cs).
+namespace fmt {
+struct Model {
+    uint32_t hash, name, body /* drawables.tsc */, partStart, partCount, boneCount, source, pad;
+};
+static_assert(sizeof(Model) == 32);
+enum PartFlags : uint32_t { PartWheel = 1, PartRightWheel = 2 };
+struct Part {
+    uint32_t boneTag, drawable, flags, child;
+    float xform[12];  // part-to-vehicle, row-major 3x4 (frag transform of the child + LOD position offset)
+};
+static_assert(sizeof(Part) == 64);
+}  // namespace fmt
+
+class VehicleModels {
+public:
+    VehicleModels(const Cache& cache, const std::string& path);
+    int find(const std::string& name) const;  // aborts if the model was not imported
+    const fmt::Model& model(int i) const { return models_[i]; }
+    std::span<const fmt::Part> parts(int i) const { return parts_.subspan(models_[i].partStart, models_[i].partCount); }
+    // High LOD of the body and every part in world space. delta[i] (one per part, may be empty = identity) moves part
+    // i in its own frame before its rest rotation: part-to-world = world * T(rest position) * delta[i] * R(rest).
+    void pose(int model, const Mat34& world, std::span<const Mat34> delta, std::vector<SkinnedMesh>& out) const;
+
+private:
+    const Cache& cache_;
+    CacheFile file_;
+    std::span<const fmt::Model> models_;
+    std::span<const fmt::Part> parts_;
+};
 
 constexpr uint64_t kGtaBase = 0x140000000;  // image addresses (vtables) are kept at GTA's preferred base
 

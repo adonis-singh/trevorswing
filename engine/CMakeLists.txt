@@ -44,13 +44,15 @@ add_executable(tse_render_views tools/render_views.cpp)
 target_link_libraries(tse_render_views tse_render)
 add_executable(tse_ped_view tools/ped_view.cpp)
 target_link_libraries(tse_ped_view tse_render)
+add_executable(tse_vehicle_view tools/vehicle_view.cpp)
+target_link_libraries(tse_vehicle_view tse_render tse_vehicle)
 # Clip evaluation vs GTA5_Enhanced's code (mapped runtime dump): data/engine/cache/clips.tsc, data/gta-re dump.
 add_executable(tse_clip_oracle tests/clip_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_clip_oracle tse_core)
 add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
-add_library(tse_vehicle STATIC src/vehicle/integrator.cpp)
+add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/model.cpp)
 target_link_libraries(tse_vehicle PUBLIC tse_core msm2port)
 # Vehicle physics vs GTA5_Enhanced's code: recorded integrator jobs (gta-re/hook/specs/vehicle.spec) replayed on
 # the mapped dump.
