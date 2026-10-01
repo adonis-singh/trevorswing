@@ -31,12 +31,15 @@ PADS = REPO / "gta-re/pads/testset"
 SNAP = REPO / "data/recordings/gta/ew_snapshot.bin"
 TRACER = REPO / "build/ew/engine/tse_ped_dump_trace"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
+# pedphys.spec hooks with no translation yet, run on the exe by the snapshot fetch
+UNTRANSLATED = ["pp_mover"]
 
 
 def fetch_snapshot(names, rounds=40):
     """Pages the ped physics step needs beyond the recordings: run each recording's whole step (tse_ped_dump_trace
-    --loop, the run ped_image.py captures from), read every page it reports missing from the live game with peek,
-    repeat until nothing new is missing. Missing pages are zero-filled while they are missing, so a round can ask
+    --loop, the run ped_image.py captures from) and the untranslated hooks on the exe (UNTRANSLATED, per hook), read
+    every page they report missing from the live game with peek, repeat until nothing new is missing. Missing
+    pages are zero-filled while they are missing, so a round can ask
     for pages a later round no longer needs (the free-list walk at 0x105c341 runs through zero pages). Heap
     addresses are this game process's, so this runs in the session that recorded them."""
     base = int(ctl.send("base").split()[1], 16)
@@ -49,14 +52,15 @@ def fetch_snapshot(names, rounds=40):
     for r in range(rounds):
         want = set()
         for n in names:
-            p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--snap", str(SNAP),
-                                "--loop", str(loop), "--missing", str(miss)],
-                               capture_output=True, text=True, errors="replace", timeout=1800)
-            if p.returncode != 0:
-                print(f"round {r} {n}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
-                return
-            print(f"round {r} {n}: {p.stdout.splitlines()[-1]}", flush=True)
-            want |= {int(x, 16) for x in miss.read_text().split()}
+            for mode in [["--loop", str(loop)]] + [["--hook", h] for h in UNTRANSLATED]:
+                p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--snap",
+                                    str(SNAP), *mode, "--missing", str(miss)],
+                                   capture_output=True, text=True, errors="replace", timeout=1800)
+                if p.returncode != 0:
+                    print(f"round {r} {n} {mode[1]}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
+                    return
+                print(f"round {r} {n} {mode[1]}: {p.stdout.splitlines()[-1]}", flush=True)
+                want |= {int(x, 16) for x in miss.read_text().split()}
         want -= have
         if not want:
             break
