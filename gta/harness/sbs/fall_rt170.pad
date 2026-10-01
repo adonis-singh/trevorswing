@@ -1,9 +1,0 @@
-# harness/pads/testset/fall_rt170.pad for the GTA side of sbs/fall_rt170.json. Identical except rows 2-9: a camera
-# turn (right stick) before any movement, which sbs_host.py needs to measure the camera yaw and GTA's display latency.
-# frames buttons lt rt lx ly rx ry
-2 - 0 0 0 0 0 0
-8 - 0 0 0 0 32767 0
-8 A 0 0 0 32767 0 0
-152 - 0 0 0 32767 0 0
-180 - 0 255 0 32767 0 0
-240 - 0 0 0 32767 0 0

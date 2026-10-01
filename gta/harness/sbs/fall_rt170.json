@@ -1,15 +1,15 @@
 {
   "msm2": "data/recordings/dev/peter_fall_rt170",
-  "pad": "gta/harness/sbs/fall_rt170.pad",
+  "pad": "harness/pads/testset/peter_fall_rt170.pad",
   "hero": "peter",
   "spot": {
-    "x": 74.5,
-    "y": -829.5,
-    "z": 88.5,
-    "heading": 191.2,
-    "edge_back": 0.2
+    "x": -337.5,
+    "y": -809.5,
+    "z": 53.8,
+    "heading": 241.9,
+    "edge_back": 4.0
   },
-  "spot_source": "same roof as sbs/high_swings.json. GOAL free fall into swing: the Peter recording (save peter_tower, harness/testset/peter_fall_rt170.json, msm2-harness 14:00) runs pad fall_rt170: jump off the roof at script frame 13, free fall, RT from 170 while falling, swing 3 s, release, land. The GTA pad adds a camera turn in rows 2-9 before any movement (latency and camera yaw measurement); movement rows are identical",
+  "spot_source": "high_swings' spot (same opening: camera turn, A + stick at script frame 90 off the roof edge); then free fall with RT at 170 (GOAL free fall into swing). Rerun sbs_spot.py once dev/peter_fall_rt170 is re-recorded with this pad",
   "clock": [
     14,
     0
@@ -17,6 +17,6 @@
   "weather": "EXTRASUNNY",
   "window": [
     0,
-    480
+    420
   ]
 }
