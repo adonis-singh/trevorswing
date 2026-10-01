@@ -70,9 +70,12 @@ def fetch_snapshot(names, rounds=40):
     for r in range(rounds):
         want = set()
         for n in names:
-            out = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--snap", str(SNAP),
-                                  "--missing", str(miss)], capture_output=True, text=True).stdout
-            print(f"round {r} {n}: {out.splitlines()[0] if out else 'no output'}", flush=True)
+            p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--snap", str(SNAP),
+                                "--missing", str(miss)], capture_output=True, text=True, errors="replace")
+            if p.returncode != 0:
+                print(f"round {r} {n}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
+                return
+            print(f"round {r} {n}: {p.stdout.splitlines()[0]}", flush=True)
             want |= {int(x, 16) for x in miss.read_text().split()}
         want -= have
         if not want:

@@ -8,6 +8,8 @@
 //   tse_ped_replay <recording dir> [...]
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -82,6 +84,15 @@ Queue g_head, g_pitch, g_mode, g_control;
 // Calls the recording has no answer for (no pp_q* hooks, or the hook's per-frame cap dropped it) get 0; the
 // results of a task call that needed one are not counted.
 bool g_probe = false;
+
+// tse_ped_dump_trace --job output: the collider after the original job, per pj_vel call (TSE_JOB_ORACLE=file).
+struct JobOracle {
+    std::vector<uint8_t> bytes;
+    static constexpr size_t kRecord = 4 + 0x320;
+    bool ok(size_t i) const { return (i + 1) * kRecord <= bytes.size() && bytes[i * kRecord] == 1; }
+    const uint8_t* col(size_t i) const { return bytes.data() + i * kRecord + 4; }
+};
+JobOracle* g_jobOracle = nullptr;
 uint64_t g_unanswered = 0;
 
 bool hasDump(const ts::Call& c, uint8_t phase, const char* label) {
@@ -145,7 +156,12 @@ int main(int argc, char** argv) {
     std::map<uint64_t, uint64_t> applyMisses;
     std::map<std::string, std::map<uint32_t, uint64_t>> applyDiffs;
     ts::Checker jobCheck{"collider_job"};
-    uint64_t jobRuns = 0, jobOutside = 0, jobNoMatrix = 0;
+    uint64_t jobRuns = 0, jobOutside = 0, jobNoMatrix = 0, jobOracleMissing = 0, jobRenorm = 0;
+    std::map<uint32_t, uint64_t> jobOracleDiffs;
+    if (const char* o = std::getenv("TSE_JOB_ORACLE")) {
+        std::ifstream in(o, std::ios::binary);
+        g_jobOracle = new JobOracle{{std::istreambuf_iterator<char>(in), {}}};
+    }
     std::map<uint32_t, uint64_t> jobModes, jobDiffs;
     std::map<uint64_t, uint64_t> jobMisses;
     for (int a = 1; a < argc; a++) {
@@ -293,8 +309,10 @@ int main(int argc, char** argv) {
         bool jobHooks = rec.hook_by_name("pj_vel") != nullptr;
         auto jobCalls = jobHooks ? rec.calls("pj_job") : std::vector<ts::Call>{};
         auto matCalls = jobHooks ? rec.calls("pj_mat") : std::vector<ts::Call>{};
+        size_t velIndex = 0;
         for (const ts::Call& v : jobHooks ? rec.calls("pj_vel") : std::vector<ts::Call>{}) {
             g_frame = v.frame;
+            size_t vi = velIndex++;
             const ts::Call* job = nullptr;
             for (const ts::Call& j : jobCalls)
                 if (j.pre->tid == v.pre->tid && idx(j.pre) < idx(v.pre) && idx(v.post) < idx(j.post)) job = &j;
@@ -329,25 +347,59 @@ int main(int argc, char** argv) {
             put(0xa0, reinterpret_cast<uint64_t>(&index), 8);
             put(0xa8, reinterpret_cast<uint64_t>(&array), 8);
             put(0xe0, reinterpret_cast<uint64_t>(&outFlag), 8);
+            if (!hasDump(v, 0, "sleep")) put(0xd0, 0, 1);  // the sleep tracker update 0x1076270 needs [collider+0x20]
             for (auto [p, n] : {std::pair<const void*, size_t>{&counter, 4}, {&index, 2}, {&array, 8}, {&outFlag, 1},
                                 {jobCopy, sizeof jobCopy}})
                 liftHostRange(p, n);
             pedphys::colliderJob(reinterpret_cast<uint64_t>(jobCopy));
             jobRuns++;
+            if (g_jobOracle) {
+                if (!g_jobOracle->ok(vi)) {
+                    jobOracleMissing++;
+                } else {
+                    const uint8_t* o = g_jobOracle->col(vi);
+                    const uint8_t* t = replay::region(col, 0x320);
+                    for (uint32_t w = 0; w < 0x320; w += 4)
+                        if (std::memcmp(t + w, o + w, 4) != 0 && jobOracleDiffs[w]++ < 3) {
+                            uint32_t a, b;
+                            std::memcpy(&a, t + w, 4);
+                            std::memcpy(&b, o + w, 4);
+                            std::printf("  oracle: collider +0x%x translation %08x original code %08x\n", w, a, b);
+                        }
+                }
+            }
             jobModes[ts::at<uint32_t>(jb, 0x88)]++;
             for (auto& [addr, n] : replay::misses()) jobMisses[addr] += n;
             if (!mat) {
                 jobNoMatrix++;
                 continue;
             }
+            // After the matrix the job sets +0x265 bit 2 and increments +0x264; at 0x21 it re-orthonormalises the orientation (0x1077c20)
+            // and resets the counter, which pj_mat's post state cannot show (pj_job's post dumps can).
+            if (v.pre_dump("col")[0x264] == 0x20) {
+                jobRenorm++;
+                continue;
+            }
             std::vector<uint8_t> want(mat->post_dump("col").begin(), mat->post_dump("col").end());
+            want[0x264]++;
             want[0x265] |= 4;
             const uint8_t* got = replay::region(col, 0x320);
             jobCheck.checked++;
             bool same = true;
             for (uint32_t w = 0; w < 0x320; w += 4)
                 if (std::memcmp(got + w, want.data() + w, 4) != 0) {
-                    jobDiffs[w]++;
+                    if (jobDiffs[w]++ < 3) {
+                        uint32_t g, e, pre;
+                        std::memcpy(&g, got + w, 4);
+                        std::memcpy(&e, want.data() + w, 4);
+                        std::memcpy(&pre, v.pre_dump("col").data() + w, 4);
+                        auto vp = v.post_dump("col");
+                        std::printf("  collider +0x%x: before %08x, translation %08x, game %08x (angular velocity "
+                                    "%g %g %g, dt %g, mat pre %08x)\n",
+                                    w, pre, g, e, ts::at<float>(vp, 0x90), ts::at<float>(vp, 0x94),
+                                    ts::at<float>(vp, 0x98), ts::at<float>(jb, 0xb0),
+                                    ts::at<uint32_t>(mat->pre_dump("col"), w));
+                    }
                     same = false;
                 }
             if (!same) jobCheck.failed++;
@@ -386,8 +438,10 @@ int main(int argc, char** argv) {
                         (unsigned long long)n);
     }
     rc |= applyCheck.report() | (applyMisses.empty() && applyNoLevel == 0 ? 0 : 1);
-    std::printf("pj_vel: %llu job runs (%llu velocity updates outside a recorded job, %llu without a matrix call)\n",
-                (unsigned long long)jobRuns, (unsigned long long)jobOutside, (unsigned long long)jobNoMatrix);
+    std::printf("pj_vel: %llu job runs (%llu velocity updates outside a recorded job, %llu without a matrix call, %llu "
+                "re-orthonormalising, not compared)\n",
+                (unsigned long long)jobRuns, (unsigned long long)jobOutside, (unsigned long long)jobNoMatrix,
+                (unsigned long long)jobRenorm);
     for (auto& [m, n] : jobModes) std::printf("  job mode %u: %llu\n", m, (unsigned long long)n);
     for (auto& [o, n] : jobDiffs) std::printf("  collider +0x%x differs in %llu runs\n", o, (unsigned long long)n);
     for (auto& [addr, n] : jobMisses) {
@@ -398,6 +452,13 @@ int main(int argc, char** argv) {
         else
             std::printf("  read outside the recorded memory: 0x%llx (%llu times)\n", (unsigned long long)addr,
                         (unsigned long long)n);
+    }
+    if (g_jobOracle) {
+        std::printf("oracle (original job code on the same inputs): %llu runs without an oracle result\n",
+                    (unsigned long long)jobOracleMissing);
+        for (auto& [o, n] : jobOracleDiffs)
+            std::printf("  oracle: collider +0x%x differs in %llu runs\n", o, (unsigned long long)n);
+        rc |= jobOracleDiffs.empty() ? 0 : 1;
     }
     if (jobRuns) rc |= jobCheck.report() | (jobMisses.empty() ? 0 : 1);
     return rc;

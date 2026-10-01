@@ -96,6 +96,33 @@ void on_trap(int, siginfo_t*, void* ctx) {
     g_prev = in ? rip : 0;
 }
 
+// Win32 synchronisation and timing imports the calls reach. A call runs alone on this thread, so locks and waits
+// succeed at once.
+MSABI uint64_t stub_wait(uint64_t, uint32_t) { return 0; }  // WAIT_OBJECT_0
+MSABI void stub_cs(void*) {}
+MSABI uint64_t stub_one() { return 1; }
+MSABI uint64_t stub_qpc(int64_t* t) {
+    *t = 0;
+    return 1;
+}
+
+void bindWin32() {
+    pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
+        if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
+            auto it = g_ucrt.exports.find(n);
+            return it == g_ucrt.exports.end() ? 0 : it->second;
+        }
+        if (n == "WaitForSingleObject" || n == "WaitForSingleObjectEx") return (uint64_t)&stub_wait;
+        if (n == "EnterCriticalSection" || n == "LeaveCriticalSection" || n == "AcquireSRWLockExclusive" ||
+            n == "ReleaseSRWLockExclusive" || n == "AcquireSRWLockShared" || n == "ReleaseSRWLockShared")
+            return (uint64_t)&stub_cs;
+        if (n == "TryEnterCriticalSection" || n == "SetEvent" || n == "ResetEvent" || n == "ReleaseSemaphore")
+            return (uint64_t)&stub_one;
+        if (n == "QueryPerformanceCounter") return (uint64_t)&stub_qpc;
+        return 0;
+    });
+}
+
 struct Args {
     uint64_t rcx, rdx, r8, r9;
     uint8_t xmm[4][16];
@@ -190,6 +217,78 @@ struct Memory {
     }
 };
 
+// --job out: the collider integration job 0x1077ec0 on the original code for every pj_vel call, exactly as
+// tse_ped_replay runs its translation (the enclosing pj_job with its work list cut to the player's collider, memory
+// from the job's and pj_vel's pre dumps). Writes per pj_vel call {u32 ran, 0x320 bytes of the collider after}.
+int runJobs(const ts::Recording& rec, const char* out) {
+    auto idx = [&](const ts::CallRecord* r) { return r - rec.records.data(); };
+    auto jobs = rec.calls("pj_job");
+    FILE* f = std::fopen(out, "wb");
+    size_t ran = 0, faulted = 0;
+    for (const ts::Call& v : rec.calls("pj_vel")) {
+        const ts::Call* job = nullptr;
+        for (const ts::Call& j : jobs)
+            if (j.pre->tid == v.pre->tid && idx(j.pre) < idx(v.pre) && idx(v.post) < idx(j.post)) job = &j;
+        uint32_t ok = 0;
+        static uint8_t col[0x320];
+        std::memset(col, 0, sizeof col);
+        if (job) {
+            std::vector<const ts::Dump*> dumps = memory_dumps(*job->pre);
+            for (auto* x : memory_dumps(*v.pre)) dumps.push_back(x);
+            Memory m;
+            m.map({}, dumps);
+            uint64_t c = v.pre_regs().rcx;
+            static uint32_t counter;
+            static uint16_t index;
+            static uint64_t array;
+            static uint8_t outFlag;
+            alignas(16) static uint8_t jobCopy[0x110];
+            counter = 0;
+            index = 0;
+            array = c;
+            outFlag = 0;
+            auto jb = job->pre_dump("job");
+            std::memcpy(jobCopy, jb.data(), sizeof jobCopy);
+            auto put = [](size_t o, uint64_t val, size_t n) { std::memcpy(jobCopy + o, &val, n); };
+            put(0x90, (uint64_t)&counter, 8);
+            put(0x98, 1, 4);
+            put(0xa0, (uint64_t)&index, 8);
+            put(0xa8, (uint64_t)&array, 8);
+            put(0xe0, (uint64_t)&outFlag, 8);
+            bool sleep = false;
+            for (auto& d : v.hook->dumps) sleep |= d.label == "sleep";
+            if (!sleep) put(0xd0, 0, 1);  // the sleep tracker update 0x1076270 needs [collider+0x20]
+            Args a = {(uint64_t)jobCopy, 0, 0, 0, {}, g_exe.base + 0x1077ec0, 0, 0};
+            if (sigsetjmp(g_callJmp, 1) == 0) {
+                invoke(&a);
+                std::memcpy(col, (void*)c, sizeof col);
+                for (size_t o = 0; o + 8 <= sizeof col; o += 8) {  // image pointers back to the recording's base
+                    uint64_t p;
+                    std::memcpy(&p, col + o, 8);
+                    if (p >= kPreferred && p < kPreferred + g_exe.size) {
+                        p = p - kPreferred + g_live;
+                        std::memcpy(col + o, &p, 8);
+                    }
+                }
+                ok = 1;
+                ran++;
+            } else {
+                if (faulted++ < 3)
+                    std::printf("job fault at rva %#lx address %#lx\n", (unsigned long)(g_faultRip - g_exe.base),
+                                (unsigned long)g_faultAddr);
+            }
+            for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
+            g_extra.clear();
+            m.unmap();
+        }
+        std::fwrite(&ok, 4, 1, f);
+        std::fwrite(col, 1, sizeof col, f);
+    }
+    std::fclose(f);
+    std::printf("job: %zu runs, %zu faulted -> %s\n", ran, faulted, out);
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -202,12 +301,13 @@ int main(int argc, char** argv) {
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
     size_t maxCalls = SIZE_MAX;
-    const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr;
+    const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr;
     for (int i = 3; i + 1 < argc; i += 2) {
         if (!std::strcmp(argv[i], "--calls")) maxCalls = std::strtoull(argv[i + 1], nullptr, 0);
         else if (!std::strcmp(argv[i], "--snap")) snapPath = argv[i + 1];
         else if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
         else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--job")) jobOut = argv[i + 1];
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -215,6 +315,7 @@ int main(int argc, char** argv) {
     }
     auto rec = ts::Recording::load(argv[1]);
     load_images(argv[2]);
+    bindWin32();
     g_live = rec.image_base;
     std::vector<SnapPage> snap = snapPath ? loadSnap(snapPath) : std::vector<SnapPage>{};
     std::set<uint64_t> snapData;  // .data pages the snapshot holds (mapped addresses)
@@ -249,6 +350,7 @@ int main(int argc, char** argv) {
                 if (c.pre) nested.push_back(c);
     std::sort(nested.begin(), nested.end(), [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); });
 
+    if (jobOut) return runJobs(rec, jobOut);
     auto calls = rec.calls("pp_process");
     std::map<std::string, uint64_t> reached;
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
