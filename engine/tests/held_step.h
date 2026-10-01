@@ -1,0 +1,353 @@
+// Replay of one translated GTA call against the original code on a held call. The session (engine/tools/
+// gta_held_step.py) holds the game's thread at the call's entry, reads every page the original code needs into
+// pre.bin (rounds of --missing), then holds a later call and reads the same pages again into post.bin. Here both runs
+// start from pre.bin in the mapped dump (gta_dump.h) with the given job count / inline flag pairs forced to the
+// serial path: the original code, then the translation. Reported: the words where the translation's memory differs
+// from the original's, and the words the original wrote that differ from post.bin.
+//   <test> <dir> [--missing out] [--trace out]
+// <dir>: the recording (its last call of the hook is the held one), pre.bin and post.bin ({u64 live page, u64 1 if
+// unreadable in the game, 4096 bytes} each). --missing out: only the original run; the pages it needed outside
+// pre.bin (live addresses) to out. --trace out (with --missing): single-steps it, executed RVAs to out, indirect call
+// targets ("site target", RVAs) to out.icalls.
+// One test per binary: it defines the lift.py runtime hooks (G, liftCode, liftBadTarget, liftUnreached).
+#pragma once
+#include <csetjmp>
+#include <csignal>
+#include <functional>
+#include <set>
+#include <ucontext.h>
+
+#include "gta_dump.h"
+
+namespace held {
+
+using namespace gd;
+
+constexpr uint64_t kDataLo = 0x286a000, kDataHi = 0x4fac000;
+constexpr unsigned kCallSeconds = 10, kTraceCallSeconds = 600;
+
+struct Page {
+    uint64_t live, unreadable;
+    uint8_t data[0x1000];
+};
+
+inline std::vector<Page> loadPages(const std::string& path) {
+    std::vector<Page> v;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        std::fprintf(stderr, "no %s\n", path.c_str());
+        std::exit(2);
+    }
+    Page p;
+    while (std::fread(&p, sizeof p, 1, f) == 1) v.push_back(p);
+    std::fclose(f);
+    return v;
+}
+
+inline uint8_t* mapped(uint64_t live) {
+    return in_live(live) ? (uint8_t*)(g_exe.base + (live - g_live)) : (uint8_t*)live;
+}
+inline bool in_image(uint64_t a) { return a >= g_exe.base && a < g_exe.base + g_exe.size; }
+inline bool in_data(uint64_t a) { return a >= g_exe.base + kDataLo && a < g_exe.base + kDataHi; }
+
+inline std::set<uint64_t> g_missing;         // live pages
+inline std::set<uint64_t> g_extra;           // heap pages a run faulted in, zeroed
+inline std::set<uint64_t> g_opened;          // .data pages outside pre.bin a run faulted in, the dump's values
+inline std::set<uint64_t> g_unreadable;      // mapped pages the game could not read
+inline std::vector<uint8_t> g_dataPristine;  // .data of the mapped dump
+inline std::vector<std::pair<uint64_t, uint64_t>> g_serial;
+inline uint8_t* g_trace = nullptr;
+inline std::set<std::pair<uint64_t, uint64_t>> g_icalls;
+inline uint64_t g_prev = 0;
+inline sigjmp_buf g_callJmp;
+inline uint64_t g_faultRip = 0, g_faultAddr = 0, g_liftSite = 0, g_liftTarget = 0;
+
+inline void on_segv(int, siginfo_t* si, void* ctx) {
+    auto* uc = (ucontext_t*)ctx;
+    uint64_t a = (uint64_t)si->si_addr, page = a & ~0xfffull;
+    if (in_data(a) && !g_unreadable.count(page)) {
+        mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+        g_missing.insert(page - g_exe.base + g_live);
+        g_opened.insert(page);
+        return;
+    }
+    bool heap = a >= 0x10000 && a < 0x800000000000ull && !in_image(a) && !g_unreadable.count(page);
+    if (si->si_code == SEGV_MAPERR && heap &&
+        mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
+            (void*)page) {
+        g_missing.insert(page);
+        g_extra.insert(page);
+        return;
+    }
+    g_faultRip = uc->uc_mcontext.gregs[REG_RIP];
+    g_faultAddr = a;
+    siglongjmp(g_callJmp, 1);
+}
+
+inline void on_fpe(int, siginfo_t*, void* ctx) {
+    g_faultRip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+    g_faultAddr = 0;
+    siglongjmp(g_callJmp, 1);
+}
+
+inline void on_alarm(int, siginfo_t*, void* ctx) {
+    g_faultRip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+    g_faultAddr = 0xdead;
+    siglongjmp(g_callJmp, 1);
+}
+
+inline bool indirect_call(uint64_t at) {
+    const uint8_t* p = (const uint8_t*)at;
+    if ((p[0] & 0xf0) == 0x40) p++;
+    return p[0] == 0xff && (((p[1] >> 3) & 7) == 2 || ((p[1] >> 3) & 7) == 4);  // call / jmp through r/m
+}
+
+inline void on_trap(int, siginfo_t*, void* ctx) {
+    uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+    bool in = in_image(rip);
+    if (in) g_trace[(rip - g_exe.base) >> 3] |= 1 << ((rip - g_exe.base) & 7);
+    if (g_prev && indirect_call(g_prev) && in) g_icalls.insert({g_prev - g_exe.base, rip - g_exe.base});
+    g_prev = in ? rip : 0;
+}
+
+// pre.bin into memory: heap pages at their addresses (mapped once), .data pages into the mapped image, both rebased;
+// the rest of .data as the dump has it and PROT_NONE (a run that reads it faults it in as missing).
+inline std::vector<std::pair<uint64_t, uint64_t>> g_heapRuns;
+inline void place(const std::vector<Page>& pre) {
+    if (g_heapRuns.empty()) {
+        std::set<uint64_t> pages;
+        for (auto& p : pre)
+            if (!in_live(p.live) && !p.unreadable) pages.insert(p.live);
+        for (auto it = pages.begin(); it != pages.end();) {
+            uint64_t lo = *it, hi = lo + 0x1000;
+            for (++it; it != pages.end() && *it == hi; ++it) hi += 0x1000;
+            if (mmap((void*)lo, hi - lo, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1,
+                     0) != (void*)lo) {
+                std::fprintf(stderr, "cannot map recorded heap %#lx-%#lx\n", (unsigned long)lo, (unsigned long)hi);
+                std::exit(2);
+            }
+            g_heapRuns.push_back({lo, hi});
+        }
+        for (auto& p : pre)
+            if (p.unreadable) g_unreadable.insert((uint64_t)mapped(p.live));
+    }
+    std::memcpy((void*)(g_exe.base + kDataLo), g_dataPristine.data(), g_dataPristine.size());
+    for (auto& p : pre) {
+        if (p.unreadable) continue;
+        std::memcpy(mapped(p.live), p.data, 0x1000);
+        rebase(mapped(p.live), 0x1000, p.live);
+    }
+    for (auto [count, flag] : g_serial) {
+        std::memset((void*)(g_exe.base + count), 0, 4);
+        std::memset((void*)(g_exe.base + flag), 1, 1);
+    }
+    mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_NONE);
+    for (auto& p : pre)
+        if (in_live(p.live) && !p.unreadable) mprotect(mapped(p.live), 0x1000, PROT_READ | PROT_WRITE);
+    for (auto [count, flag] : g_serial)
+        for (uint64_t a : {count, flag}) {
+            uint64_t page = (g_exe.base + a) & ~0xfffull;
+            bool have = false;
+            for (auto& p : pre) have |= (uint64_t)mapped(p.live) == page;
+            if (!have) g_missing.insert(page - g_exe.base + g_live), g_opened.insert(page);
+            mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+        }
+}
+
+using Memory = std::map<uint64_t, std::vector<uint8_t>>;  // mapped page -> bytes
+
+// Every page the run could reach, then the run's own pages dropped and .data opened again.
+inline Memory takeDown(const std::vector<Page>& pre) {
+    Memory m;
+    auto add = [&](uint64_t p) { m[p].assign((const uint8_t*)p, (const uint8_t*)p + 0x1000); };
+    for (auto& p : pre)
+        if (!p.unreadable) add((uint64_t)mapped(p.live));
+    for (uint64_t p : g_extra) add(p);
+    for (uint64_t p : g_opened) add(p);
+    for (uint64_t p : g_extra) munmap((void*)p, 0x1000);
+    g_extra.clear();
+    g_opened.clear();
+    mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_READ | PROT_WRITE);
+    return m;
+}
+
+inline std::string where(uint64_t a) {
+    char b[64];
+    if (in_image(a)) std::snprintf(b, sizeof b, "img+%#lx", (unsigned long)(a - g_exe.base));
+    else std::snprintf(b, sizeof b, "%#lx", (unsigned long)a);
+    return b;
+}
+
+inline std::string stopReason(int code) {
+    char b[128];
+    if (code == 1 && in_image(g_faultRip))
+        std::snprintf(b, sizeof b, "fault at rva %#lx address %#lx", (unsigned long)(g_faultRip - g_exe.base),
+                      (unsigned long)g_faultAddr);
+    else if (code == 1)
+        std::snprintf(b, sizeof b, "fault at %#lx address %#lx", (unsigned long)g_faultRip, (unsigned long)g_faultAddr);
+    else if (code == 2) std::snprintf(b, sizeof b, "unreached %#lx", (unsigned long)g_liftSite);
+    else std::snprintf(b, sizeof b, "bad target rva %#lx at %#lx", (unsigned long)g_liftTarget,
+                       (unsigned long)g_liftSite);
+    return b;
+}
+
+// Words of a that differ from b, printed up to `show`; returns the count.
+inline size_t diff(const char* what, const Memory& a, const Memory& b, const Memory* only, size_t show) {
+    size_t n = 0;
+    for (auto& [p, wa] : a) {
+        auto ib = b.find(p);
+        if (ib == b.end()) continue;
+        const Memory::mapped_type* wo = nullptr;
+        if (only) {
+            auto io = only->find(p);
+            if (io == only->end()) continue;
+            wo = &io->second;
+        }
+        for (uint32_t o = 0; o < 0x1000; o += 4) {
+            if (std::memcmp(wa.data() + o, ib->second.data() + o, 4) == 0) continue;
+            if (wo && std::memcmp(wo->data() + o, wa.data() + o, 4) == 0) continue;
+            if (n++ < show) {
+                uint32_t x, y;
+                std::memcpy(&x, wa.data() + o, 4), std::memcpy(&y, ib->second.data() + o, 4);
+                std::printf("  %s %s: %08x vs %08x\n", what, where(p + o).c_str(), x, y);
+            }
+        }
+    }
+    return n;
+}
+
+// The call under test. setup runs once after the images are mapped (import slots, the translation's TEB); original
+// and translation each run the call on the registers of the held call.
+struct Call {
+    const char* hook;
+    std::vector<std::pair<uint64_t, uint64_t>> serial;  // job count (u32 = 0) / inline flag (u8 = 1) rvas
+    std::function<void(const ts::Regs&)> setup, original, translation;
+};
+
+inline int heldStepMain(int argc, char** argv, const Call& call) {
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: %s <dir> [--missing out] [--trace out]\n", argv[0]);
+        return 2;
+    }
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    std::string dir = argv[1];
+    const char *missingOut = nullptr, *traceOut = nullptr;
+    for (int i = 2; i + 1 < argc; i += 2) {
+        if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--trace")) traceOut = argv[i + 1];
+        else {
+            std::fprintf(stderr, "unknown option %s\n", argv[i]);
+            return 2;
+        }
+    }
+    auto rec = ts::Recording::load(dir);
+    auto calls = rec.calls(call.hook);
+    if (calls.empty()) {
+        std::fprintf(stderr, "%s: no %s call\n", dir.c_str(), call.hook);
+        return 2;
+    }
+    const ts::Regs r = calls.back().pre_regs();
+    g_serial = call.serial;
+    load_images(TSE_GTA_DUMP);
+    g_live = rec.image_base;
+    std::vector<Page> pre = loadPages(dir + "/pre.bin");
+    g_dataPristine.assign((const uint8_t*)(g_exe.base + kDataLo), (const uint8_t*)(g_exe.base + kDataHi));
+
+    static char altstack[1 << 16];
+    stack_t ss = {altstack, 0, sizeof altstack};
+    sigaltstack(&ss, nullptr);
+    struct sigaction sa = {};
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+    sa.sa_sigaction = on_segv;
+    sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGBUS, &sa, nullptr);
+    sa.sa_sigaction = on_fpe;
+    sigaction(SIGFPE, &sa, nullptr);
+    sa.sa_sigaction = on_alarm;
+    sigaction(SIGALRM, &sa, nullptr);
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sa.sa_sigaction = on_trap;
+    sigaction(SIGTRAP, &sa, nullptr);
+    thread_setup();
+    call.setup(r);
+    std::printf("%s: %zu pages\n", call.hook, pre.size());
+
+    place(pre);
+    const Memory before = takeDown(pre);
+    place(pre);
+    if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
+    int code = sigsetjmp(g_callJmp, 1);
+    if (code == 0) {
+        alarm(traceOut ? kTraceCallSeconds : kCallSeconds);
+        if (traceOut) asm volatile("pushfq\n orq $0x100, (%%rsp)\n popfq" ::: "cc", "memory");
+        call.original(r);
+        if (traceOut) asm volatile("pushfq\n andq $-0x101, (%%rsp)\n popfq" ::: "cc", "memory");
+    }
+    alarm(0);
+    if (code) std::printf("original: %s\n", stopReason(code).c_str());
+    const Memory orig = takeDown(pre);
+    if (missingOut) {
+        FILE* f = std::fopen(missingOut, "w");
+        for (uint64_t p : g_missing) std::fprintf(f, "%lx\n", (unsigned long)p);
+        std::fclose(f);
+        std::printf("original %s, %zu missing pages\n", code ? "stopped" : "returned", g_missing.size());
+        if (traceOut) {
+            f = std::fopen(traceOut, "w");
+            size_t k = 0;
+            for (uint64_t a = 0; a < g_exe.size; a++)
+                if (g_trace[a >> 3] & (1 << (a & 7))) std::fprintf(f, "%lx\n", (unsigned long)a), k++;
+            std::fclose(f);
+            f = std::fopen((std::string(traceOut) + ".icalls").c_str(), "w");
+            for (auto [site, t] : g_icalls) std::fprintf(f, "%lx %lx\n", (unsigned long)site, (unsigned long)t);
+            std::fclose(f);
+            std::printf("trace: %zu instructions, %zu indirect call targets\n", k, g_icalls.size());
+        }
+        return code ? 1 : 0;
+    }
+    if (code || !g_missing.empty()) {
+        std::printf("the original needs %zu pages outside pre.bin\n", g_missing.size());
+        return 1;
+    }
+
+    place(pre);
+    code = sigsetjmp(g_callJmp, 1);
+    if (code == 0) {
+        alarm(kCallSeconds);
+        call.translation(r);
+    }
+    alarm(0);
+    const Memory lifted = takeDown(pre);
+    if (code) {
+        std::printf("translation: %s\n", stopReason(code).c_str());
+        return 1;
+    }
+
+    Memory post;
+    for (const Page& p : loadPages(dir + "/post.bin")) {
+        if (p.unreadable) continue;
+        auto& v = post[(uint64_t)mapped(p.live)];
+        v.assign(p.data, p.data + 0x1000);
+        rebase(v.data(), 0x1000, p.live);
+    }
+    size_t written = diff("written", orig, before, nullptr, 0);
+    size_t liftDiff = diff("translation vs original", lifted, orig, nullptr, 20);
+    size_t gameDiff = diff("original vs game, written", orig, post, &before, 20);
+    std::printf("%s: original wrote %zu words; translation differs from the original in %zu, the original from the "
+                "game in %zu of its writes\n",
+                call.hook, written, liftDiff, gameDiff);
+    return liftDiff || gameDiff ? 1 : 0;
+}
+
+}  // namespace held
+
+uint64_t G(uint64_t rva) { return held::g_exe.base + rva; }
+uint64_t liftCode(uint64_t p) { return p - held::g_exe.base; }
+[[noreturn]] void liftBadTarget(uint64_t site, uint64_t target) {
+    held::g_liftSite = site;
+    held::g_liftTarget = target;
+    siglongjmp(held::g_callJmp, 3);
+}
+[[noreturn]] void liftUnreached(uint64_t rva) {
+    held::g_liftSite = rva;
+    siglongjmp(held::g_callJmp, 2);
+}

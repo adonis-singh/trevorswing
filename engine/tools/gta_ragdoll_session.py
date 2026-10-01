@@ -12,7 +12,6 @@ data/recordings/gta/rag_probe/watch.txt. Then it stops the game.
 Needs build/ambient/engine/tse_simulator_replay. Exit code 3 if another agent holds the lock.
 """
 import os
-import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -20,7 +19,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "gta/harness"))
 sys.path.insert(0, str(REPO / "gta-re"))
+sys.path.insert(0, str(REPO / "engine/tools"))
 import ctl  # noqa: E402
+import gta_held_step  # noqa: E402
 import gtactl  # noqa: E402
 import session  # noqa: E402
 
@@ -45,63 +46,6 @@ WATCHES = [
 ]
 STEP = REPO / "data/recordings/gta/rag_step"
 REPLAY = REPO / "build/ambient/engine/tse_simulator_replay"
-ROUNDS = 200
-
-
-def peek_pages(pages, base, out):
-    """Appends {u64 page, u64 unreadable, 4096 bytes} per live page to out; returns the readable pages' bytes."""
-    got = {}
-    with out.open("ab") as f:
-        for page in sorted(pages):
-            d = page - base
-            try:
-                data = bytes.fromhex(ctl.send("peek", f"img+{d:#x}" if d >= 0 else f"img-{-d:#x}", "4096").split()[2])
-                f.write(struct.pack("<QQ", page, 0) + data)
-                got[page] = data
-            except RuntimeError as e:
-                if "unreadable" not in str(e):
-                    raise
-                f.write(struct.pack("<QQ", page, 1) + bytes(4096))
-    return got
-
-
-def capture_step():
-    """Holds the simulator step at its entry and reads the pages the original step needs on it (pre.bin, rounds of
-    tse_simulator_replay --missing, each with the heap pages the new pages point to), then holds Update's next call
-    and reads the same pages again (post.bin)."""
-    _, base, size = ctl.send("base").split()
-    base, size = int(base, 16), int(size, 16)
-    pre, post, miss = STEP / "pre.bin", STEP / "post.bin", STEP / "missing.txt"
-    ctl.send("rec_start", STEP.name)
-    print("held sim_step", ctl.send("hold", "sim_step"), flush=True)
-    ctl.send("rec_stop")
-    pre.unlink(missing_ok=True)
-    post.unlink(missing_ok=True)
-    pre.touch()
-    have = set()
-    for r in range(ROUNDS):
-        p = subprocess.run([str(REPLAY), str(STEP), "--missing", str(miss)], capture_output=True, text=True,
-                           timeout=600)
-        if p.returncode not in (0, 1):
-            raise RuntimeError(f"tse_simulator_replay failed ({p.returncode}): {p.stdout[-2000:]} {p.stderr[-2000:]}")
-        print(f"round {r}: {' / '.join(p.stdout.strip().splitlines()[-2:])}", flush=True)
-        want = {int(x, 16) for x in miss.read_text().split()} - have
-        if not want:
-            break
-        fetched = peek_pages(want, base, pre)
-        have |= want
-        ptrs = {v & ~0xfff for data in fetched.values() for v in struct.unpack("<512Q", data)
-                if v % 8 == 0 and 0x10000 <= v < 0x800000000000 and not base <= v < base + size} - have
-        peek_pages(ptrs, base, pre)
-        have |= ptrs
-    else:
-        raise RuntimeError(f"the step still needs pages after {ROUNDS} rounds")
-    ctl.send("rec_start", STEP.name + "_post")
-    print("held sim_after_step", ctl.send("hold", "sim_after_step"), flush=True)
-    peek_pages(have, base, post)
-    ctl.send("release")
-    ctl.send("rec_stop")
-    print(f"step: {len(have)} pages", flush=True)
 
 
 def main():
@@ -123,7 +67,7 @@ def main():
         print("ragdoll ->", gtactl.send("native SET_PED_TO_RAGDOLL b l: i:20000 i:20000 i:0 b:0 b:0 b:0"), flush=True)
         ctl.send("wait_frames", "20")
         print(NAME, ctl.send("rec_stop"), flush=True)
-        capture_step()
+        gta_held_step.capture(STEP, "sim_step", "sim_after_step", REPLAY)
         ctl.send("rec_start", NAME + "_watch")
         lines = []
         for label, expr in WATCHES:
