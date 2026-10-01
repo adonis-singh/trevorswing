@@ -3,13 +3,16 @@
 ## Handoff
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
-- Test set: `data/recordings/testset/` = 21 sessions recorded 07:06-09:54 with the committed specs of
-  07:04 (94.93 GB, 73,390 frames; log data/scratch/harness/testset.log). 20 are in tests/testset.txt
-  (981c049): corners_turns ended in the water on all 3 tries (the 05:13 try did not).
+- Test set: `data/recordings/testset` is a symlink to `testset.<MMDD-HHMM>` (1c01a41; 3 newest kept).
+  Now testset.1001-0954 = 21 sessions recorded 07:06-09:54 with the committed specs of 07:04 (94.93 GB,
+  73,390 frames). 20 are in tests/testset.txt (981c049): corners_turns ended in the water on all 3 tries;
+  its pad is now 3602 frames (9ac4caa, dev/corners_turns passed). Next run started 10:51 at 1c01a41.
+- Memory: the recorder mmaps rec.bin and loads only states.HOOKS for checks (7bcd72b). Anything over
+  ~2 GB goes through tools/heavy.sh (lead's rule 10:16; the swarm slice has 36 GB incl. the games).
 - Running a test set: `tmux new-session -d -s harness-rec fish -c 'for i in (seq 5); python3 -u
   harness/record_testset.py >> data/scratch/harness/testset.log 2>&1; and break; sleep 60; end'`. A run
   that dies resumes with its own specs (testset.new/spec_blobs.json); a session failing its check is
-  recorded up to 3 times (7905de6). The DLL allows 8 hooks per address (9e8a3ba). Kill the recorder only
+  recorded up to 3 times (7905de6). The DLL allows 16 hooks per address (0b36fca). Kill the recorder only
   while the log's last line is "msm2 lock: waiting/held by".
 - Hooks sharing an address write posts in pre order, not nested (README); tests/state/tree.h needs
   volumes' patch .agent/volumes/tree_shared_rva.patch (state-port's file).
