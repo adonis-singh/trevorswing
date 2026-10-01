@@ -50,13 +50,6 @@ target_link_libraries(tse_clip_oracle tse_core)
 add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
-add_library(tse_vehicle STATIC src/vehicle/integrator.cpp)
-target_link_libraries(tse_vehicle PUBLIC tse_core msm2port)
-# Vehicle physics vs GTA5_Enhanced's code: recorded integrator jobs (gta-re/hook/specs/vehicle.spec) replayed on
-# the mapped dump.
-add_executable(tse_vehicle_replay tests/vehicle_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_vehicle_replay tsrec tse_vehicle)
-
 # Traffic and population: GTA's path nodes (paths.tsc) and the AI over them.
 add_library(tse_traffic STATIC src/traffic/paths.cpp src/traffic/goto_point.cpp src/traffic/wine_atan2f.c)
 target_link_libraries(tse_traffic PUBLIC tse_core)
@@ -85,9 +78,3 @@ target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 
 add_executable(tse_game src/game/main.cpp src/game/ped.cpp)
 target_link_libraries(tse_game tse_traversal tse_render)
-
-# GTA on-foot ped physics (src/physics/ped, lift.py translations) replayed on gta-re pedphys.spec recordings with
-# the translations' memory mapped to the recorded dumps (TSE_LIFT_REPLAY).
-add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/prestep.cpp)
-target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY)
-target_link_libraries(tse_ped_replay tsrec)
