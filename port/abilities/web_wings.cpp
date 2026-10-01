@@ -871,9 +871,15 @@ void WingsIssueLookAhead(WingsuitGlideLocal& d, WingsProbeEnv& env) {
 }
 
 void WingsCollide(WingsuitGlideLocal& d, WingsFrameEnv& env) {
+  // Coll_GetResult consumes the handle: it always leaves the invalid handle 0xffff in the slot.
+  auto take = [&d](uint32_t o) {
+    const uint32_t h = d.get<uint32_t>(o);
+    d.set<uint32_t>(o, 0xffffu);
+    return h;
+  };
   Vec3 hit, n;
   for (int k = 0; k < 21; k++)
-    if (env.ProbeResult(k, d.get<uint32_t>(kColl + k * 4), &hit, &n)) {
+    if (env.ProbeResult(k, take(kColl + k * 4), &hit, &n)) {
       d.set(kColl + 0x80 + k * 4, float(ProbeDistXZ(d, hit)));
       d.setv(kColl + 0xd4 + k * 12, hit);
       d.setv(kColl + 0x1d0 + k * 12, n);
@@ -885,7 +891,7 @@ void WingsCollide(WingsuitGlideLocal& d, WingsFrameEnv& env) {
       d.set(dist, d.f(kColl + 0x3c4));
       d.setv(pos, Vec3{0.0f, 0.0f, 0.0f});
       d.setv(nrm, Vec3{0.0f, 0.0f, 0.0f});
-      if (env.ProbeResult(21 + s * 4 + k, d.get<uint32_t>(kColl + 0x54 + s * 0x10 + k * 4), &hit, &n)) {
+      if (env.ProbeResult(21 + s * 4 + k, take(kColl + 0x54 + s * 0x10 + k * 4), &hit, &n)) {
         d.set(dist, float(ProbeDistXZ(d, hit)));
         d.setv(pos, hit);
         d.setv(nrm, n);
@@ -903,8 +909,8 @@ void StateClockSet(WingsuitGlideLocal& d, uint8_t state, WingsFrameEnv& env) {
 }
 
 // 0x143d2a0
-const WingsFrameEnv::AnimClip* AnimRequest(WingsuitGlideLocal& d, uint32_t hash, WingsFrameEnv& env) {
-  const WingsFrameEnv::AnimClip* c = env.AnimRequest(hash, -1.0f);
+const WingsFrameEnv::AnimClip* AnimRequest(WingsuitGlideLocal& d, uint32_t hash, float blend, WingsFrameEnv& env) {
+  const WingsFrameEnv::AnimClip* c = env.AnimRequest(hash, blend);
   if (!c) return nullptr;
   d.set(0x7f8, float(sf(c->length) * sf(c->rate)));
   d.set(0x710, c->exit_phase < 0.0f ? F(0x7149f2ca) : c->exit_phase);
@@ -923,14 +929,14 @@ const WingsFrameEnv::AnimClip* AnimRequest(WingsuitGlideLocal& d, uint32_t hash,
 // 0x143e450: roll anim right after a previous one.
 bool AnimRollAgain(WingsuitGlideLocal& d, WingsFrameEnv& env) {
   if (!(sf(F(0x3d4ccccd)) > d.s(0x77c))) return false;
-  AnimRequest(d, 0x238774ef, env);
+  AnimRequest(d, 0x238774ef, -1.0f, env);
   return true;
 }
 
 // 0x143e500
 bool AnimDive(WingsuitGlideLocal& d, WingsFrameEnv& env) {
   if (!(sf(F(0x38d1b717)) > d.s(0x5f0))) return false;
-  AnimRequest(d, 0xecdcf64e, env);
+  AnimRequest(d, 0xecdcf64e, -1.0f, env);
   StateClockSet(d, 8, env);
   return true;
 }
@@ -938,7 +944,7 @@ bool AnimDive(WingsuitGlideLocal& d, WingsFrameEnv& env) {
 // 0x143e550: push-volume anim.
 bool AnimPush(WingsuitGlideLocal& d, WingsFrameEnv& env) {
   if (!(d.s(0x68c) > d.s(0x690))) return false;
-  const WingsFrameEnv::AnimClip* c = AnimRequest(d, 0xbd1c2fc6, env);
+  const WingsFrameEnv::AnimClip* c = AnimRequest(d, 0xbd1c2fc6, -1.0f, env);
   if (!c) return false;
   const sf zero = 0.0f;
   d.set(0x6a4, float(fmax_sse(sf(env.ClipRange(0x7adfbb7e)), zero)));
@@ -970,7 +976,7 @@ bool AnimDodge(WingsuitGlideLocal& d, const WingsuitSetupConfig& S, WingsFrameEn
   const uint32_t hash = ahead ? 0xbaa0f168 : right ? 0x8c30e62c : 0x763fdb4f;
   d.set<uint8_t>(0x770, ahead ? 3 : right ? 1 : 2);
   d.set(0x774, 0.0f);
-  AnimRequest(d, hash, env);
+  AnimRequest(d, hash, -1.0f, env);
   env.SetGraphSpeed(1.5f);
   env.PostEvent(0x1a0bbbd2);
   const Mat4 m = env.ActorMatrix();
@@ -993,15 +999,15 @@ void WingsAnim(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wingsui
   const sf ph = env.AnimGraphPhase();
   const int8_t state = int8_t(d.u8(0x700));
   auto toIdle = [&] {
-    AnimRequest(d, 0x8cf29450, env);
+    AnimRequest(d, 0x8cf29450, -1.0f, env);
     StateClockSet(d, 1, env);
   };
   auto toDiveIn = [&] {
-    AnimRequest(d, 0xe484d370, env);
+    AnimRequest(d, 0xe484d370, -1.0f, env);
     StateClockSet(d, 6, env);
   };
   auto toDive = [&] {
-    AnimRequest(d, 0x8643e3ab, env);
+    AnimRequest(d, 0x8643e3ab, -1.0f, env);
     StateClockSet(d, 7, env);
   };
   // States 0 and 8 after the roll checks (0x143e706).
@@ -1041,7 +1047,7 @@ void WingsAnim(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wingsui
         }
         if (climb) {
           d.set<uint8_t>(0x830, d.u8(0x830) & 0xef);
-          if (AnimRequest(d, 0xef0d1a69, env)) {
+          if (AnimRequest(d, 0xef0d1a69, -1.0f, env)) {
             const float r = env.ClipRange(0x3889fb34);
             d.set(0x778, r < 0.0f ? F(0x7149f2ca) : r);
           }
@@ -1429,6 +1435,99 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   const sf b = fmin_sse(fmax_sse(((d.s(0x730) - half) + d.s(0x730)) - half, mone), one);
   env.AudioParams(float(a), float(b));
   CameraHeading(d, dt, env);
+}
+
+void WingsEnter(WingsuitGlideLocal& d, const WingsEnterData& a, const WingsuitSetupConfig& s, float aero,
+                WingsFrameEnv& frame, WingsEnterEnv& env) {
+  const sf one = 1.0f, zero = 0.0f;
+  // 0x14367a0 -> 0x3678b70 StateDriverBase::OnEnter -> 0x3673ab0 State::OnEnter.
+  d.b[0xe8] |= 4;
+  d.b[0xe9] = a.u8(0x21);
+  d.b[0x100] = a.u8(0x21);
+  env.BaseEnterNotify();
+
+  d.setv(0x518, a.v(0x28));
+  d.setv(0x530, d.v(0x518));
+  const Mat4 m = frame.ActorMatrix();
+  std::memcpy(d.b + 0x784, &m, sizeof m);
+
+  // 0x143cf00: 0x1442590 (view basis), then nothing more while +0x608 is 0.
+  WingsViewBasis(d, frame);
+
+  d.setf(0x59c, env.GameSetting(0x5b));
+  d.setv(0x548, Norm(d.v(0x530)));
+  d.setv(0x53c, d.v(0x548));
+  d.set<uint32_t>(0x824, a.get<uint32_t>(0x3c));
+  d.b[0x831] = (d.b[0x831] & 0x80) | (a.u8(0x41) & 1) << 2 | (a.u8(0x43) & 1) << 3;
+  d.setf(0x598, (a.u8(0x43) & 1) ? F(0x3fc00000) : 0.0f);
+  d.b[0x830] &= 0x06;
+  d.setf(0x55c, a.f(0x38));
+  d.setf(0x558, a.s(0x38) < sf(F(0x38d1b717)) ? one : zero);
+  for (uint32_t o : {0x554u, 0x728u, 0x744u, 0x590u, 0x804u, 0x818u, 0x74cu, 0x5d8u, 0x5e8u, 0x678u, 0x76cu, 0x6fcu,
+                     0x5e4u, 0x810u, 0x594u, 0x7f8u, 0x70cu, 0x584u, 0x684u})
+    d.set<uint32_t>(o, 0);
+  for (uint32_t o : {0x560u, 0x734u, 0x73cu, 0x7dcu, 0x7e4u, 0x7ecu, 0x570u, 0x588u, 0x568u, 0x7fcu, 0x754u, 0x75cu,
+                     0x5a8u, 0x5c0u, 0x764u, 0x6f4u, 0x5dcu, 0x808u, 0x7d0u, 0x5a0u, 0x5b0u, 0x5b8u, 0x828u, 0x57cu,
+                     0x698u, 0x5d0u})
+    d.set<uint64_t>(o, 0);
+  for (uint32_t o : {0x720u, 0x72cu, 0x67cu, 0x5ecu, 0x5c8u, 0x688u, 0x6a0u})
+    d.set<uint64_t>(o, 0);
+  d.setf(0x720, 0.5f);
+  for (uint32_t o : {0x72cu, 0x778u, 0x710u, 0x690u, 0x6a8u, 0x814u}) d.setf(o, F(0x7149f2ca));
+  for (uint32_t o : {0x67cu, 0x5ecu, 0x5c8u, 0x688u, 0x6a0u, 0x718u, 0x71cu}) d.setf(o, 1.0f);
+  for (uint32_t o : {0x748u, 0x750u, 0x81cu, 0x714u}) d.setf(o, -1.0f);
+  d.b[0x770] = 0;
+  d.setf(0x774, 100.0f);
+  d.setf(0x77c, 100.0f);
+  d.setf(0x780, a.f(0x34));
+
+  const bool inGlide = env.GraphInGlide();
+  const float blend = (d.u8(0x831) & 8) ? 0.0f : 1.0f;
+  if (!a.u8(0x42) && !inGlide && (env.ForceEnterAnim() || a.u8(0x40))) {
+    StateClockSet(d, 0, frame);
+    env.GraphReset();
+    if (!a.u8(0x40)) {
+      const uint32_t h = a.get<uint32_t>(0x24);
+      if ((h && AnimRequest(d, h, blend, frame)) || AnimRequest(d, 0xe959fe1e, blend, frame))
+        env.AnimRequestBool(0xcf48f8a7, true);
+    }
+  } else {
+    StateClockSet(d, 1, frame);
+    if (!inGlide) {
+      env.GraphReset();
+      AnimRequest(d, 0x8cf29450, blend, frame);
+    } else {
+      d.setf(0x738, env.AnimParam(0x7f46ca87));
+      d.setf(0x740, env.AnimParam(0x6339b085));
+      d.setf(0x720, env.AnimParam(0xf8d44865));
+      d.setf(0x72c, env.AnimParam(0x9d1aea3d));
+    }
+  }
+
+  // 0x146ca40 collider init (probe length 40).
+  d.set<uint64_t>(kColl + 0x3b8, 0);
+  d.set<uint32_t>(kColl + 0x3c0, 0);
+  d.setf(kColl + 0x3c4, 40.0f);
+  WingsAeroDragScale(d, s, aero, frame);
+  WingsPose(d, 0.0f, frame);
+
+  const uint32_t mode = env.SwingMode();
+  env.SwingEnd();
+  float ca, cb, rate;
+  env.SwingCarry(&ca, &cb, &rate);
+  d.setf(0x5c0, fmax_sse(fmax_sse(sf(ca), sf(cb)) - sf(2.0f), zero) / fmax_sse(sf(rate), one));
+
+  if (!a.u8(0x41) && !(sf(mode == 2 ? -15.0f : -40.0f) > d.s(0x51c))) {
+    if (!(d.u8(0x831) & 8)) {
+      env.DeployCameraShake();
+      d.b[0x830] &= 0xbf;
+    }
+  } else {
+    env.FastEntryEffect(F(0x3eb33333));
+    d.b[0x830] |= 0x40;
+    d.setf(0x81c, F(0x3eb33333));
+  }
+  env.EnterNotify(d.u8(0x830) & 0x40);
 }
 
 }  // namespace msm2::abilities

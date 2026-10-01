@@ -162,7 +162,14 @@ hook ww_enter 14370c0
   pre  regs
   pre  td     rdx 0x100
   pre  this   rcx 0x838
+  pre  xform  [[rcx+0x10]] 0x40
+  pre  aero   [[rcx+0x128]+0x250]+0x398 4
+  pre  pdive  [[rcx+0x10]+0x80]+0x1ef0 0x100
+  pre  g838c  img+0x99e838c 1
   post this   @rcx 0x838
+  post S      [@rcx+0x510] 0x2a0
+  post tc     [[@rcx+0x128]+0x108]+0x80 8
+  post tcdf   [[@rcx+0x128]+0x108]+0xcdf 1
 hook ww_check 14378d0
   pre  this   rcx 0x838
   post regs
@@ -244,7 +251,7 @@ hook ww_range 3257000
   pre  regs
   post regs
 hook ww_stclock 3676910
-  callers 143e620-143ecf8 143e500-143e54b
+  callers 143e620-143ecf8 143e500-143e54b 14370c0-14378c1
   pre  regs
   post regs
   post clk    @rcx 8
@@ -322,3 +329,44 @@ hook ww_getres 2beea10
   callers 146d050-146d3af
   pre  h      rcx 4
   post regs
+
+# OnEnter 0x14370c0 callees (names shared with state-machine.spec / anim.spec where the hook exists there).
+hook GetGameSetting 3603c70
+  callers 14370c0-14378c1
+  pre  regs
+  pre  key    rdx 4
+  post regs
+hook fn_f2fcd0 f2fcd0
+  callers 14370c0-14378c1
+  pre  regs
+  post regs
+hook anim_instance 28b6720
+  callers 14370c0-14378c1
+  pre  ret    rsp 8
+  post inst   rax 0x20
+hook anim_restart 28cb150
+  callers 14370c0-14378c1
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook anim_iflag2 28daca0
+  callers 14370c0-14378c1
+  pre  ret    rsp 8
+  pre  regs
+  post regs
+hook anim_getvar 28d2a10
+  callers 14370c0-14378c1
+  pre  ret    rsp 8
+  pre  regs
+  post val    @rdx 8
+hook ww_swcarry f30120
+  callers 14370c0-14378c1
+  post a      @rdx 4
+  post b      @r8 4
+  post c      @r9 4
+hook ww_shake 143dec0
+  callers 14370c0-14378c1
+  pre  regs
+hook ww_fastfx 33341a0
+  callers 14370c0-14378c1
+  pre  regs

@@ -210,4 +210,36 @@ void WingsWind(WingsuitGlideLocal& d, WingsFrameEnv& env);
 void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const WingsuitSetupConfig& s, float aero,
                  float dt, WingsFrameEnv& env);
 
+// TransitionData passed to OnEnter (rdx): +0x21 state byte, +0x24 entry anim hash (0 = default), +0x28 velocity,
+// +0x34 -> +0x780, +0x38 -> +0x55c, +0x3c -> +0x824, +0x40 no entry anim, +0x41 fast entry, +0x42 keep the
+// graph, +0x43 bit 0 (no deploy blend).
+using WingsEnterData = Bytes<0x48>;
+
+struct WingsEnterEnv {
+  // 0x14367a0 tail: when [0x107e260(actor+0x80)]+0x280, [[actor]+0x60]->vf10(1, 2, 0.0).
+  virtual void BaseEnterNotify() = 0;
+  virtual float GameSetting(uint32_t id) = 0;  // 0x3603c70(0xb6c9270, id)
+  // The current graph node (Handle_Get [anim+0x70], EntityRegistry_Lookup) has hash 0x8cf29450.
+  virtual bool GraphInGlide() = 0;
+  virtual bool ForceEnterAnim() = 0;  // byte 0x99e838c
+  virtual void GraphReset() = 0;      // 0x28cb150(anim, 0)
+  virtual void AnimRequestBool(uint32_t var, bool v) = 0;  // 0x28daca0 on the request just made
+  virtual float AnimParam(uint32_t hash) = 0;              // 0x28d2a10(anim+0x70, &v = 0, hash, 1)
+  // Swing component [actor comp +0x250]: mode +0x130; 0xf329f0(1, 0, 0) and 0xf32690 end the swing;
+  // 0xf30120 returns +0x338, +0x334 and the rate.
+  virtual uint32_t SwingMode() = 0;
+  virtual void SwingEnd() = 0;
+  virtual void SwingCarry(float* a, float* b, float* rate) = 0;
+  virtual void DeployCameraShake() = 0;     // 0x143dec0(driver, 0)
+  virtual void FastEntryEffect(float v) = 0;  // 0x33341a0(component of the entity [[actor+0x108]+0x1a8], v)
+  // [[actor+0x108]]+0xcdf = fast, +0x80 = 1, +0x84 = 2; 0x1136250([driver+0x110]); [[actor+0x2d8]]+0x240 = 2;
+  // two 0x29b9ef0 message subscriptions.
+  virtual void EnterNotify(bool fast) = 0;
+};
+
+// 0x14370c0 HeroStateWingsuitGlideLocal::OnEnter. The collider's driver pointer (+0x1b8) and the config
+// pointers (+0x508, +0x510) are engine pointers the host owns. s is the setup config 0x143f7d0 loads.
+void WingsEnter(WingsuitGlideLocal& d, const WingsEnterData& a, const WingsuitSetupConfig& s, float aero,
+                WingsFrameEnv& frame, WingsEnterEnv& env);
+
 }  // namespace msm2::abilities

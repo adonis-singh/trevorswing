@@ -192,7 +192,9 @@ struct FrameEnv final : WingsFrameEnv {
   Vec3 TmStickDir() override { return st::load<Vec3>(step("ww_input").pre_dump("tm"), 0); }
   float TmStickIdle() override { return st::load<float>(step("ww_input").pre_dump("tm"), 0x7d4 - 0x760); }
   bool TmBit802_5() override { return st::load<uint8_t>(step("ww_input").pre_dump("tm"), 0x802 - 0x760) & 0x20; }
-  Mat4 ActorMatrix() override { return st::load<Mat4>(step("ww_input").pre_dump("xform")); }
+  Mat4 ActorMatrix() override {
+    return st::load<Mat4>((up.name() == "ww_enter" ? up : step("ww_input")).pre_dump("xform"));
+  }
   float TimeInPhase() override { return next("ww_input", "ww_phase").post_regs().xmm_f(0); }
   bool PitchInputNormal() override { return ret_bool(next("ww_input", "ww_invy")); }
   bool YawInputInverted() override { return ret_bool(next("ww_input", "ww_invx")); }
@@ -244,7 +246,7 @@ struct FrameEnv final : WingsFrameEnv {
     const st::Node& k = next("ww_wind", "ww_windsrc");
     return k.post_regs().rax != 0 && st::load<uint8_t>(k.post_dump("w"), 1) != 0;
   }
-  bool ViewVolume() override { return next("ww_view", "ww_viewvol").post_regs().rax != 0; }
+  bool ViewVolume() override { return frame_next("ww_viewvol").post_regs().rax != 0; }
   bool PushVolume() override { return next("ww_updpush", "ww_pushvol").post_regs().rax != 0; }
   // Calls of hook `name` under the frame's steps, in call order. A direct step replay starts at its step.
   const st::Node* first = nullptr;
@@ -256,17 +258,23 @@ struct FrameEnv final : WingsFrameEnv {
       size_t n = 0;
       for (auto* k : up.kids) {
         if (!first || k == first) break;
+        n += k->name() == name;
         for (auto* g : k->kids) n += g->name() == name;
       }
       it = fcur.emplace(name, n).first;
     }
     size_t seen = 0;
-    for (auto* k : up.kids)
+    for (auto* k : up.kids) {
+      if (k->name() == name && seen++ == it->second) {
+        it->second++;
+        return k;
+      }
       for (auto* g : k->kids)
         if (g->name() == name && seen++ == it->second) {
           it->second++;
           return g;
         }
+    }
     return nullptr;
   }
   const st::Node& frame_next(const char* name) {
@@ -394,6 +402,57 @@ struct ProbeEnv final : WingsProbeEnv {
   }
 };
 
+// OnEnter replay: engine calls are the hooks recorded directly under the ww_enter call, in order.
+struct EnterEnv final : WingsEnterEnv {
+  const st::Node& c;
+  FrameEnv& fe;
+  ts::Checker& chk;
+  EnterEnv(const st::Node& c, FrameEnv& fe, ts::Checker& chk) : c(c), fe(fe), chk(chk) {}
+  void need(bool ok, const char* what) {
+    if (ok) return;
+    std::fprintf(stderr, "frame %llu: enter %s differs from the recording\n", (unsigned long long)c.frame, what);
+    std::abort();
+  }
+  void BaseEnterNotify() override {}
+  float GameSetting(uint32_t id) override {
+    const st::Node& k = fe.frame_next("GetGameSetting");
+    need(st::load<uint32_t>(k.pre_dump("key")) == id, "game setting key");
+    return k.post_regs().xmm_f(0);
+  }
+  bool GraphInGlide() override {
+    const st::Node& k = fe.frame_next("anim_instance");
+    auto inst = k.dump(1, "inst");
+    return inst && st::load<uint32_t>(*inst) == 0x8cf29450u;
+  }
+  bool ForceEnterAnim() override { return c.pre_dump("g838c")[0] != 0; }
+  void GraphReset() override { fe.frame_next("anim_restart"); }
+  void AnimRequestBool(uint32_t var, bool v) override {
+    const st::Node& k = fe.frame_next("anim_iflag2");
+    need(uint32_t(k.pre_regs().rdx) == var && ((k.pre_regs().r8 & 0xff) != 0) == v, "anim request flag");
+  }
+  float AnimParam(uint32_t hash) override {
+    const st::Node& k = fe.frame_next("anim_getvar");
+    need(uint32_t(k.pre_regs().r8) == hash, "anim param hash");
+    return st::load<float>(k.post_dump("val"));
+  }
+  uint32_t SwingMode() override { return uint32_t(fe.frame_next("fn_f2fcd0").post_regs().rax); }
+  void SwingEnd() override {}
+  void SwingCarry(float* a, float* b, float* rate) override {
+    const st::Node& k = fe.frame_next("ww_swcarry");
+    *a = st::load<float>(k.post_dump("a"));
+    *b = st::load<float>(k.post_dump("b"));
+    *rate = st::load<float>(k.post_dump("c"));
+  }
+  void DeployCameraShake() override { fe.frame_next("ww_shake"); }
+  void FastEntryEffect(float v) override {
+    if (const st::Node* k = fe.frame_next_opt("ww_fastfx")) fe.same_f("fast_entry_effect", v, k->pre_regs().xmm_f(1));
+  }
+  void EnterNotify(bool fast) override {
+    need(c.post_dump("tcdf")[0] == uint8_t(fast), "traversal fast flag");
+    need(st::load<uint64_t>(c.post_dump("tc")) == 0x0000000200000001ull, "traversal mode");
+  }
+};
+
 // Updraft calls with a live volume handle, a volume found by the lookup, or a nonzero updraft state.
 bool in_volume(const st::Node& c, const WingsuitGlideLocal& pre) {
   if (pre.get<uint32_t>(0x5d0) >> 20 || pre.get<uint32_t>(0x5d8) != 0) return true;
@@ -443,7 +502,9 @@ int main(int argc, char** argv) {
                         "ww_button",  "ww_range",     "ww_stclock", "ww_graphq", "ww_graph2",  "ww_graph3",
                         "ww_tm1139290", "ww_travcfg", "ww_reward1",
                         "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc", "ww_graphset", "ww_1438780",
-                        "ww_issue", "ww_sweep", "ww_getres"});
+                        "ww_issue", "ww_sweep", "ww_getres", "ww_enter", "GetGameSetting", "fn_f2fcd0",
+                        "anim_instance", "anim_restart", "anim_iflag2", "anim_getvar", "ww_swcarry", "ww_shake",
+                        "ww_fastfx"});
     const bool calls = rec.hook_by_name("ww_axis") != nullptr;
     const bool probes = rec.hook_by_name("ww_getres") != nullptr;
     if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
@@ -549,6 +610,23 @@ int main(int argc, char** argv) {
         }
       }
     }
+    int enters = 0;
+    if (rec.hook_by_name("ww_swcarry"))
+      for (auto* c : tree.calls("ww_enter")) {
+        auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
+        const auto pre = d;
+        auto want = c->post_dump("this");
+        for (uint32_t o : {0x508u, 0x510u, 0x140u + 0x78u}) d.set(o, st::load<uint64_t>(want, o));
+        WingsEnterData a;
+        std::memcpy(a.b, c->pre_dump("td").data(), sizeof a.b);
+        const auto S = st::load<WingsuitSetupConfig>(c->post_dump("S"));
+        FrameEnv fe(*c, rec.image_base, pre, want, chk);
+        EnterEnv ee(*c, fe, chk);
+        WingsEnter(d, a, S, st::load<float>(c->pre_dump("aero")), fe, ee);
+        compare(chk, "ww_enter", d, want, c->frame);
+        enters++;
+      }
+    std::printf("%s: %d enters\n", st::session_name(dir).c_str(), enters);
     int issues = 0;
     if (probes)
       for (auto* c : tree.calls("ww_issue")) {
