@@ -336,6 +336,15 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   grounded handback 279, stands there to the end. Renders data/scratch/perch-issue/crawl/r/strip.png. Needs: A with
   the stick centred (the Run branch never fires offline), a clips.tsc with anim-blend's 348766be classes (scratch
   import in data/scratch/perch-issue/cache), and camera mode 2 (aborts at HEAD; run with a scratch try/return).
+- Sideways offline crawl at the same wall: turns and crawls along the face at 4 m/s; stops ~0.6 m before the wall
+  end (Move -> Idle by EdgeTurn after TransitionCorner declines). Correct: the end face is the wall's 0.6-1.0 m
+  thickness and the hunter needs 1.45 m of pose 0 walk. tse_game's stand-in ped sweep stalls near the end (ped pos
+  steps), the traversal pose is smooth.
+- Recorded Corners: testset.1001-1957 falls_landings 2788 and swing_hang 2564 (first ever). wallcrawl.spec got the
+  Corner replay hooks (99bf4570, fixed e7de06c4: one '[' too many killed the hook load): wc_corner_a (batch A, state,
+  actor, graph +0x5b0) and wcc_* (callers 13dd150-13dfd10). dev/falls_landings (22:22) has 2 Corner entries and 30
+  frames: wallcrawl_corner_replay (67ee4c93) 794 checks 0 mismatches; CornerData is a logical struct, so the test
+  reads the request at its offsets; 0x28da300's 5th argument is at entry rsp+0x28.
 
 ## Notes
 
