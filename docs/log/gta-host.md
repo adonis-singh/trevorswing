@@ -39,3 +39,17 @@ the demo scripts and the GTA reference recordings for the exit video.
   by median 0.004 m (a different bone order would not). The sbs_host compare (bone_pose_diff_m in the engine
   render json, copies of sbs_<name>_bones/_world.csv) is data/scratch/gta-host/sbs_bones.patch, for sidebyside to
   apply with its uncommitted sbs_host.py work.
+
+## 10-02 01:22 demo18 on gta5 (main 83354663)
+
+camera mode 2 (TCT2) is in main, so the full demo ran: demo_video all four segments :: fall_swing :: demo_host,
+data/gta/sessions/demo18-20261002-012225. demo.mp4 41.6 s; states per segment in demo.json, street includes
+wall_run, truck is fall -> gta on the flatbed (contact sheet shows him riding it). Capture gaps p50 16.8 ms,
+p90 23.1, p99 38.0, max 116 ms.
+
+fall_swing: legion_drop/high/short, roof_jump swing; gta_drop and trav_drop land. heli_bail: swing_release from
+98 m, Fall at vz -55..-57; frame 15211 height 0.288 with 0.95 m per frame, no landing, 15212 below the street
+(height column = z, the ray misses). Falls at vz -100 to z -211, GTA's below-world rescue puts him at z 26.4
+(frame 16455), host stays in Fall with vz -100 and never exits. terminal then starts with the host still active:
+its 300 m tp is overridden by coords mode, wait_below returns at once, RT gives fall -> airdive -> fall and the
+assert fails. Root cause is the missing swept landing (swing-host's area).
