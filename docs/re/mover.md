@@ -3,8 +3,8 @@
 Owner: perch-issue. Ground probe (issue, aim, collect), movement mode, ground state, move end and publish ported
 (port/mover); the move vf24 0x350f4c0 and the proxy 0x3515440 are not. Host: gta/plugin/src/msm2host/mover.{h,cpp}
 HostMover runs the frame below over World::ray/sweep with the host's motion in place of vf24; tests/host/mover_host.cpp
-checks it on the recorded landing dumps. Until ported.cpp uses it, `ported.cpp` moverFrame() (one ray) and
-HostWallCrawl's crawlMove (displacement, RotToward to the surface normal, feet on a ray hit) stand in.
+checks it on the recorded landing dumps; `ported.cpp` moverFrame() runs it. During the crawl HostWallCrawl's crawlMove
+(displacement, RotToward to the surface normal, feet on a ray hit) stands in.
 
 ## Classes
 
