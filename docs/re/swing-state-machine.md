@@ -1192,6 +1192,47 @@ time (-1 until read, 1e30 without the event), +0x174 sound, +0x178 camera start,
 Oracle: `state_scaled_ledge_driver_oracle` (13 originals; 100k cases, 7.8M checks; the port world builds request
 data with the game's constructors; exact 0.2 / 1.5 height boundaries).
 
+### TransitionLedgeGrab 0x1110150 (HTM +0x2b0)
+
+Ported in `port/state/ledge_grab.cpp` (msm2/state_ledge_grab.h). Arguments (tm, flags, actor handle); flags bit 0
+fails while TM +0x7d4 is below `0x99c181c` (0.04) and skips the ground-height and wall-run-ledge paths, bit 1
+skips the grab button and the +0x7c0 bit 15 / +0x7d0 bit 1 blocks, bit 2 keeps the TM basis, bit 3 selects the
+config +0x40 range, bit 4 goes to TransitionWallRunLedge.
+
+1. NoTraversalVolume: TM +0x7fe caches `[cache+0x2f8] && 0x33ddbe0(c, 0xae930a0)` as 1 (inside, fail) or 2.
+2. Grab button 0x1056720(cache, 0xd69724b0, 0.2) or the alternate entry (TM +0x802 bit 6 with stick
+   `!(0.04 >= +0x7d4)`), or flags bit 1. With the stick and without bit 2 the query basis is
+   BasisFromDirectionPos(TM position, TM +0x760, up).
+3. LedgePathHunter query 0xf9ede0([cache+0x270], 1, q, hit): defaults 0xfa29b0, include |= 1, config
+   (HeroTraversalConfig 0x107e070([cache+0x80])) +0x44 behind, +0x48 lateral, ahead = +0x38 (button) / +0x40
+   (bit 3) / +0x3c (alternate), maxDy = max(+0x50, +0x4c), minDy 0.25, minDyBehind 1.5, align = cos(deg) of +0x58
+   / +0x5c, fwd +0x60 / +0x64, minFacing 0.3, side/face 0.6 / 0.4 / 0.7 / 0.9, snapBehind. On a miss once more
+   with maxDy = +0x54 and include |= 0x200.
+4. LedgeRef from the hit (0xfa51b0), walked `radius + 0.25` each way (0xfa9000 / 0xfa90f0; on failure 0xfa54e0 by
+   the remainder). With mover +0x45f and not bit 0 the ledge must be 1.2 above mover +0x380.
+5. Fail on a standing ledge (0xfa9840 with radius `0x99e7a90`, 2) or when the hang test 0x10ba5a0 fails.
+   Alternate entry with path flag 9 (not bit 0): TransitionWallRunLedge TM +0x610 and return its result.
+6. Path flags 4 and 5 (5 wins unless 4 is set and TM +0x7ff bit 2); neither fails, as do +0x7c0 bit 18 and
+   +0x7c4 bits 4 / 8.
+7. Clearance (capsule radius `0.8 * radius`): in front (`ahead > -0.25 * radius`, ahead = (P - A) . side) a
+   capsule from the hero at mover height to radius short of the ledge; then over the ledge (`P + reach * side`,
+   1.25 up) and down onto it (`0.95 - radius` behind the edge, skipped with path +0x78 bit 19). Any hit fails.
+8. Behind: probes radius 0.2 from 0.33 and 0.66 of the ledge height toward the ledge, length `max(2 len, 4)`;
+   clear when either misses or the farther hit is beyond `len + 0.6`, near when the nearer hit is short of
+   `len - 0.33` (len = XZ distance hero to ledge).
+9. Height limit: +0x4c when path 5 and clear, else +0x50.
+10. Path 5 (unless not clear with flag 4 and not bit 12): near fails; above 3.5 the Jump variant 0x8753d1dc /
+    0x733000ca only when not clear, behind, and with the button or bit 1; above 2.25 or in front 0xd266076b
+    (front) / 0x96c2951a (clear) / 0x95da7c6d with 0x2ac33e5c and scale; above 1.1 0x8fd9a45b / 0x8cc14d2c with
+    0x2f0fd49d and scale; else 0xb6fab778 / 0xdf4d0c3b. Otherwise with flag 4 and not bit 12: above 3.0 the Jump
+    variant (button or bit 1), behind the mount (TM +0x300 0x1113130 with entity id, side, point, t, flag).
+11. Without the mount: [cache+0x1c0] replaces the anim with 0xe3307ec9 / 0x49a6a98c (Local); RequestTransition
+    ScaledAnimToLedge (Local 0xb238de0 or Jump 0xb238ee0) with the data in the header. On success the grab is
+    consumed (0x1056b90) unless the machine +0xe38 is set.
+
+Oracle: `state_ledge_grab_oracle` (1M random states, 3M checks: result, TM, ordered calls with query, ledge refs,
+capsules, mount and request data; axis-aligned cases for the exact front, 1e-15 and probe-distance boundaries).
+
 ## HeroStateFall processor
 
 Ports `port/state/fall_proc.cpp` (batches and virtuals) and `port/state/fall_proc_enter.cpp` (`FallActivate`,
