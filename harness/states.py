@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Hero state sequence of a recording made with harness/hook/specs/testset/state.spec.
 
-  states.py data/recordings/<session>          one line per frame with state entries: frame, seconds, classes
+  states.py data/recordings/<session>          one line per frame with state entries: frame, seconds, script
+                                               frame, pad script line (index:buttons lt rt lx ly +frame in it), classes
   states.py data/recordings/<session> --count  how often each hero state class was entered
 """
+import bisect
+import json
 import struct
 import sys
 from collections import Counter
@@ -54,13 +57,26 @@ def main():
         for cls, n in Counter(s for _, s in states).most_common():
             print(f"{n:5d} {cls}")
         return
+    meta = json.loads((Path(sys.argv[1]) / "session.json").read_text())
+    s0 = meta["script_start_frame"]
+    lines = [l.split() for l in (Path(__file__).resolve().parent.parent / meta["pad"]).read_text().splitlines()
+             if l.strip() and not l.startswith("#")]
+    starts = [0]
+    for l in lines:
+        starts.append(starts[-1] + int(l[0]))
+
+    def pad_at(f):
+        i = bisect.bisect_right(starts, f) - 1
+        return f"{i}:{' '.join(lines[i][1:6])} +{f - starts[i]}" if 0 <= i < len(lines) else ""
+
     f0 = rec.frames[0].index
     qpc = {f.index: f.qpc for f in rec.frames}
     by_frame = {}
     for f, cls in states:
         by_frame.setdefault(f, []).append(cls.removeprefix("Hero::"))
     for f, cl in by_frame.items():
-        print(f"f{f - f0:5d} {(qpc[f] - rec.qpc_start) / rec.qpc_freq:6.2f}s  {' '.join(cl)}")
+        print(f"f{f - f0:5d} {(qpc[f] - rec.qpc_start) / rec.qpc_freq:6.2f}s  script {f - s0:5d}  "
+              f"pad {pad_at(f - s0):32s}  {' '.join(cl)}")
 
 
 if __name__ == "__main__":
