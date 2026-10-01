@@ -170,11 +170,16 @@ struct WallRunIdleRemoteCalls {
   virtual void MoverWallDetach() = 0;  // 0x119e140(this, 1)
   virtual void ExitA8() = 0;  // [cache+0xa8] ? vf+0x58(o, 4)
   virtual void AnimRequest(uint32_t anim) = 0;  // 0x3673ad0(this, anim, -1.0f)
-  virtual bool InStateFor(float t) = 0;  // 0x3673e50(this, t, 0)
+  // 0x3673e50(this, t, 0): the actor anim component's graph 0x28cb900(graph, t, 0), layer 0's clip within t of its
+  // end (false while it loops); true without the component.
+  virtual bool AnimNearEnd(float t) = 0;
   // 0x3674ba0(this, &msg, 0) with both fields: MoverStandard_Move 0x35145b0(mover, &disp, &facing, 0, 0).
   virtual void Move(const Vec3& disp, const Vec3& facing) = 0;
 };
 
+// The ctor 0x1417d70 (on 0x1413b30, 0x119e0f0, TransitionData_InitBase 0x3674cd0): type, size 0x50, normal
+// (0, 0, 1), vel_dir (0, 1, 0), the rest zero. typeId = u32 global 0xb25df7c.
+WallRunIdleRequest NewIdleRequest(uint32_t typeId);
 // 0x1418f80: the wall frame values to world (feet as a direction, the point with the translation), then
 // WallInfo(normal, vel_dir).
 void IdleFrame(WallRunIdleLocal& d, WallRunIdleLocalCalls& c);
@@ -216,7 +221,7 @@ void IdleProcEnter(WallRunIdleRemote& p, const WallRunIdleRequest& q, WallRunIdl
 void IdleProcExit(WallRunIdleRemoteCalls& c);
 // 0x1417be0 (vf15).
 void IdleProcReceive(const WallRunIdleMessage& m, WallRunIdleRemoteCalls& c);
-// One processor of the batch 0x1417c30 (flags as the driver's): next_anim once 0.05 s in the state.
+// One processor of the batch 0x1417c30 (flags as the driver's): next_anim once the clip is within 0.05 s of its end.
 void IdleProcAnim(WallRunIdleRemote& p, WallRunIdleRemoteCalls& c);
 // One processor of the batch 0x1417d00: vf20 0x1413920, the wall frame.
 void IdleProcFrame(WallRunIdleRemote& p, WallRunIdleRemoteCalls& c);

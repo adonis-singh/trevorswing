@@ -420,8 +420,9 @@ the wall entity's frame.
   time since the last message, 0.05 above 100) through 0x3678d40 / 0x3678e20.
 - Processor OnEnter 0x1417a10: base 0x1413870; v, n = request vel_dir and normal to world; anim 0x2f0e6f14 when
   v.y >= 0.7, else 0x8675ac51 / 0x36b38cfd by the sign of v.z n.x - v.x n.z; next 0xbdac1ab7 when v.y > 0.7, else
-  0x43f683a; 0x3673ad0(this, anim, -1). The batch 0x1417c30 switches to next after 0.05 s (0x3673e50); 0x1417d00 is
-  vf20; the receiver 0x1417be0 is the generic 0x3674ba0 (MoverStandard_Move with both fields).
+  0x43f683a; 0x3673ad0(this, anim, -1). The batch 0x1417c30 switches to next when layer 0's clip is within 0.05 s
+  of its end (0x3673e50 = the anim component's 0x28cb900(graph, 0.05, 0), true without it); 0x1417d00 is vf20;
+  the receiver 0x1417be0 is the generic 0x3674ba0 (MoverStandard_Move with both fields).
 
 ## Wall probe object W = cache+0x290
 

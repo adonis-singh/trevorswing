@@ -86,7 +86,7 @@ enum Call : uint32_t {
   kTis, kStick, kLock, kUnlock, kResolve, kEntity, kProbeSet, kC2d8Enter, kC2d8Exit, kMgrUpdate, kWallInfo, kDesc,
   kAssist, kJumpBtn, kConsume, kPressed, kFallReact, kJump, k7a0, kLedge, kCrawl, kFall, kLaunch, kYank, kRequest,
   kBaseExit, kSound, kContacts, kPlatVel, kClear, kFeet1, kFeet2, kFeet3, kParam, kSend, kUpdInit, kUpdSend,
-  kAttach, kFlagsSet, kFlagsClear, kDetach, kA8, kAnimReq, kInState, kMove
+  kAttach, kFlagsSet, kFlagsClear, kDetach, kA8, kAnimReq, kNearEnd, kMove
 };
 
 struct Ctx {
@@ -125,7 +125,7 @@ struct Ctx {
   // Transition results.
   bool locked = false, jump_btn = false, r_fallreact = false, r_jump[2] = {}, r_7a0 = false, r_ledge = false;
   bool r_crawl = false, r_fall = false, r_launch = false, r_yank = false, r_req = false, r_pressed = false;
-  bool r_instate = false;
+  bool r_near_end = false;
   int n_jump[2] = {};
   struct {
     Vec3 point, normal, vel;
@@ -204,9 +204,9 @@ struct ProcPort final : WallRunIdleRemoteCalls {
     if (c.has_a8) call(0, kA8), val(0, 4u);
   }
   void AnimRequest(uint32_t anim) override { call(0, kAnimReq), val(0, anim), val(0, -1.0f); }
-  bool InStateFor(float t) override {
-    call(0, kInState), val(0, t), val(0, 0u);
-    return c.r_instate;
+  bool AnimNearEnd(float t) override {
+    call(0, kNearEnd), val(0, t), val(0, 0u);
+    return c.r_near_end;
   }
   void Move(const Vec3& disp, const Vec3& facing) override { call(0, kMove), val(0, disp), val(0, facing); }
 };
@@ -620,10 +620,10 @@ MSABI void s_anim_req(const void* self, uint32_t anim, float f) {
   need(self == c.self);
   call(1, kAnimReq), val(1, anim), val(1, f);
 }
-MSABI bool s_instate(const void* self, float t, uint32_t z) {
+MSABI bool s_near_end(const void* self, float t, uint32_t z) {
   need(self == c.self);
-  call(1, kInState), val(1, t), val(1, z);
-  return c.r_instate;
+  call(1, kNearEnd), val(1, t), val(1, z);
+  return c.r_near_end;
 }
 MSABI bool s_msg_get(const uint64_t* msg, uint32_t idx, void* dst, uint32_t size) {
   need(*msg == uint64_t(c.desc) && size == 12);
@@ -771,7 +771,7 @@ int main(int argc, char** argv) {
       {0x3536d00, (const void*)&s_upd_init},   {0x3678e20, (const void*)&s_upd_send},
       {0x119f190, (const void*)&s_wall_attach}, {0x119e1c0, (const void*)&s_flags_set},
       {0x119e210, (const void*)&s_flags_clear}, {0x119e140, (const void*)&s_detach},
-      {0x3673ad0, (const void*)&s_anim_req},   {0x3673e50, (const void*)&s_instate},
+      {0x3673ad0, (const void*)&s_anim_req},   {0x3673e50, (const void*)&s_near_end},
       {0x35051c0, (const void*)&s_msg_get},    {0x35145b0, (const void*)&s_move},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
@@ -1028,7 +1028,7 @@ int main(int argc, char** argv) {
       p.batch_flags = r.chance(80) ? 1 : kFlags[r.next() % 6];
       c.has_a8 = r.chance(70);
       put_ptr(c.cache + 0xa8, c.has_a8 ? c.a8 : nullptr);
-      c.r_instate = r.chance(60);
+      c.r_near_end = r.chance(60);
 
       alignas(8) WallRunIdleRequest q;
       for (auto& b : reinterpret_cast<uint8_t(&)[sizeof q]>(q)) b = uint8_t(r.next());

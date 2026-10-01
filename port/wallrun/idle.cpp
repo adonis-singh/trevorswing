@@ -158,6 +158,16 @@ void IdleMotion(WallRunIdleLocal& d, float dt_, WallRunIdleLocalCalls& c) {
   IdleToLocal(d);
 }
 
+WallRunIdleRequest NewIdleRequest(uint32_t typeId) {
+  WallRunIdleRequest q;
+  std::memset(&q, 0, sizeof q);
+  q.type = typeId;
+  q.size = 0x50;
+  q.normal.z = 1.0f;
+  q.vel_dir.y = 1.0f;
+  return q;
+}
+
 void IdleOnEnter(WallRunIdleLocal& d, const WallRunIdleRequest& q, WallRunIdleLocalCalls& c) {
   BaseOnEnter(d, q.f21, q.wall_ref, q.point, q.normal, c, [&] { BaseFrame(d, c); });
   d.l_point = q.point;
@@ -292,7 +302,7 @@ void IdleProcReceive(const WallRunIdleMessage& m, WallRunIdleRemoteCalls& c) { c
 
 void IdleProcAnim(WallRunIdleRemote& p, WallRunIdleRemoteCalls& c) {
   if ((p.batch_flags & 2) || !(p.batch_flags & 1)) return;
-  if (p.anim == p.next_anim || !c.InStateFor(0.05f)) return;
+  if (p.anim == p.next_anim || !c.AnimNearEnd(0.05f)) return;
   c.AnimRequest(p.next_anim);
   p.anim = p.next_anim;
 }
