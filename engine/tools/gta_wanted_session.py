@@ -7,6 +7,7 @@ Square with the player invincible:
   wanted_run3   3 stars, the same pad
   wanted_still  2 stars standing for 30 s, then the level cleared, 5 s more
   wanted_crime  no stars, REPORT_CRIME twice, then the run pad
+  wanted_shoot  no stars, a pistol fired 16 times among the pedestrians, then 25 s standing (gta-re/pads/wanted/shoot.pad)
 
 into data/recordings/gta/<name>, then stops the game. Exit code 3 if another agent holds the lock.
 
@@ -27,6 +28,7 @@ import session  # noqa: E402
 OWNER = "engine-ambient"
 SPECS = ["frame", "wanted"]
 RUN = REPO / "gta-re/pads/wanted/run_curves.pad"
+SHOOT = REPO / "gta-re/pads/wanted/shoot.pad"
 
 
 def run_pad():
@@ -48,8 +50,15 @@ def crime():
     run_pad()
 
 
+def shoot():
+    print("  PLAYER_PED_ID ->", gtactl.send("native PLAYER_PED_ID i"), flush=True)
+    print("  GIVE_WEAPON_TO_PED ->", gtactl.send("native GIVE_WEAPON_TO_PED v l: u:453432689 i:250 b:0 b:1"), flush=True)
+    ctl.send("script", str(SHOOT))
+    ctl.send("wait_script", timeout=600)
+
+
 SCENARIOS = {"wanted_run1": (1, run_pad), "wanted_run3": (3, run_pad), "wanted_still": (2, still),
-             "wanted_crime": (0, crime)}
+             "wanted_crime": (0, crime), "wanted_shoot": (0, shoot)}
 
 
 def main():

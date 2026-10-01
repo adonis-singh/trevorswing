@@ -27,7 +27,12 @@ hook wanted_update 12c8eb0
   pre points_cap img+0x28e27fc 4
   pre speeding_speed img+0x47d930c 4
   pre search_pool img+0x471b0b8 0x190
+  pre crime_info [img+0x4716660] 0xc00
+  pre crime_mode img+0x4713334 4
+  pre max_level img+0x28e1198 4
+  pre ped_net [rcx+0x4e0]+0xd0 8
   post wanted @rcx 0x4f0
+  post witnesses [@rcx+0xd0] 0x900
   max_calls_per_frame 4
 
 # Also called outside Update (natives, REPORT_CRIME), so these record their own inputs.
@@ -87,9 +92,75 @@ hook wanted_aed0 12caed0
 hook wanted_cb100 12cb100
   pre wanted rcx 0x4f0
   post wanted @rcx 0x4f0
+
+# The crime pipeline (raise to a level, set the level, report a crime), also entered from natives and ped events.
 hook wanted_crime 12be1b0
+  pre regs
+  pre args rsp+0x28 0x18
   pre wanted rcx 0x4f0
+  pre pos rdx 0x10
+  pre ped_pos [rcx+0x4e0]+0x90 0x10
+  pre ped_flags [rcx+0x4e0]+0x1080 0x4c0
+  pre ped_net [rcx+0x4e0]+0xd0 8
+  pre witnesses [rcx+0xd0] 0x900
+  pre timer img+0x2a7dd30 4
+  pre frame img+0x2e97238 0x44
+  pre network img+0x29cb211 1
+  pre g4738fbc img+0x4738fbc 4
+  pre dispatch img+0x4716040 0x1040
+  pre thresholds [img+0x4716f98] 0x18
+  pre points_cap img+0x28e27fc 4
+  pre speeding_speed img+0x47d930c 4
+  pre max_level img+0x28e1198 4
   post wanted @rcx 0x4f0
+  post witnesses [@rcx+0xd0] 0x900
+hook wanted_set 12cca70
+  pre regs
+  pre args rsp+0x28 0x18
+  pre wanted rcx 0x4f0
+  pre pos rdx 0x10
+  pre ped_pos [rcx+0x4e0]+0x90 0x10
+  pre ped_flags [rcx+0x4e0]+0x1080 0x4c0
+  pre ped_net [rcx+0x4e0]+0xd0 8
+  pre witnesses [rcx+0xd0] 0x900
+  pre timer img+0x2a7dd30 4
+  pre frame img+0x2e97238 0x44
+  pre network img+0x29cb211 1
+  pre g4738fbc img+0x4738fbc 4
+  pre dispatch img+0x4716040 0x1040
+  pre thresholds [img+0x4716f98] 0x18
+  pre points_cap img+0x28e27fc 4
+  pre speeding_speed img+0x47d930c 4
+  pre max_level img+0x28e1198 4
+  pre crime_mode img+0x4713334 4
+  post wanted @rcx 0x4f0
+  post witnesses [@rcx+0xd0] 0x900
+hook wanted_report 12cc6b0
+  pre regs
+  pre args rsp+0x28 0x20
+  pre wanted rcx 0x4f0
+  pre pos r8 0x10
+  pre ped_pos [rcx+0x4e0]+0x90 0x10
+  pre ped_flags [rcx+0x4e0]+0x1080 0x4c0
+  pre ped_net [rcx+0x4e0]+0xd0 8
+  pre timer img+0x2a7dd30 4
+  pre frame img+0x2e97238 0x44
+  pre network img+0x29cb211 1
+  pre g4738fbc img+0x4738fbc 4
+  pre dispatch img+0x4716040 0x1040
+  pre thresholds [img+0x4716f98] 0x18
+  pre points_cap img+0x28e27fc 4
+  pre speeding_speed img+0x47d930c 4
+  pre crime_info [img+0x4716660] 0xc00
+  pre crime_mode img+0x4713334 4
+  post wanted @rcx 0x4f0
+# Witness dispatch (the CWanted +0x410 witness manager, not ported): the record before and after.
+hook wanted_witness_report 12d32b0
+  pre wanted rcx-0x410 0x4f0
+  pre record rdx 0x90
+  post wanted @rcx-0x410 0x4f0
+  post record @rdx 0x90
+  callers 12cd760-12cd8e0
 
 # Callees whose results the port takes from the host.
 hook wanted_attach 163d700
