@@ -457,6 +457,8 @@ int main(int argc, char** argv) {
         continue;
       }
       if (hn == "ctb_update") {
+        // The session ends before the mover pass that reads the target matrix.
+        if (idx > w.pin.n.calls.back().first) continue;
         sync(host.blender(), camtest::load<CameraTargetBlender>(c.pre_dump("b")), w_blend);
         Mat4 am = camtest::load<Mat4>(c.pre_dump("am"));
         if (std::memcmp(&am, &host.matrix(), sizeof(Mat4))) cam_moved_ctb++;

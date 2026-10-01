@@ -639,6 +639,7 @@ hook coll_query 334a440
 # CameraCollisionLine vf 0x58 0x334bcd0 (GetMaxAvailableDistance)(line, from rdx, dir r8, margin xmm3, &a, &b,
 # filter, min distance): ext = +0x74 enabled .. +0xb0 / +0xb4 sweep radii. Its sphere sweeps 0x2c00950(world,
 # filter, from r8, to r9, radius) return a result (rax, null = none); cq_n = hit count, cq_pos / cq_flags = hit rdx.
+# a and b are read in the caller (coll_query d2 / d1): the query reuses its stack argument slots once a sweep hits.
 hook cq_line 334bcd0
   pre  regs
   pre  ext rcx+0x74 0x44
@@ -646,8 +647,6 @@ hook cq_line 334bcd0
   pre  from rdx 12
   pre  dir r8 12
   pre  mind rsp+0x40 4
-  post a [@rsp+0x28] 4
-  post b [@rsp+0x30] 4
   post line @rcx+0xb8 0x210
 hook cq_sweep 2c00950
   callers 334bcd0-334c4b4
