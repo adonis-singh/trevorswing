@@ -116,11 +116,18 @@ Done:
 - veh-drive-17 (00:01, gta5b): the game stopped answering in frame 169's simulator step (after the wheel contacts,
   before the last matrix); 2 frames recorded, wait_script timed out. Retry queued
   (data/scratch/engine-vehicle/q17.sh keeps hook17.log/console17.log).
+- 737d9961 ProcessControl 0xdbbf90 lifted along drive-16's trace (52 functions; 0xdd2140 calls
+  tse::traffic::VehicleAIStep). drive-16 has only 26 complete veh_control calls: the rest fault in the task-tree walk
+  0xf4e936 and at 0xf68237, or wait in the thread-safe static at 0xdd4665 (guard 0x4360248, a .data page the
+  recording missed). 462ff5e5 dumps the 43 .data pages those calls read (--touched/--missing) per veh_control call.
+- drive-16 veh_contact's 2 mismatches vs recording (frame 307, wheel +0x200 bit 0x400000 set at 0xea6b90): the calls
+  that touch another object read its bound [[rsi+0x78]+0xf0] (0xea6402, child flags +0x53) from the snapshot only.
+  Translation vs original is 0 on them.
 
 Next:
 - veh-drive-17: why the game stops (hook log); then all hooks vs recording, --port, --loop on it.
-- ProcessControl 0xdbbf90 traces on drive-17 and lift (add to lift_physics.sh, bind 0xdd2140 to
-  tse::traffic::VehicleAIStep); veh_control in --loop and the host replay.
+- veh_control --port on drive-17 (after engine-traffic's CRT change, one rand seed); veh_control in --loop and the
+  host replay.
 - The vehicle in engine-ambient's simulator step translation (0x1080ae0, engine/src/physics/simulator): it contains
   0x1077ec0/0x10768f0/0x10767e0, so vehicle/1077ec0.inc, 10768f0.inc and 10767e0.inc go then; its open indirect sites
   include the vehicle collision callback (0x103eb11 -> 0xdc2340 -> 0xea58a0).
