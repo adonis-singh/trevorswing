@@ -108,7 +108,13 @@ ToFall state (43b8c40): shared HeroStateWallCrawlToFall (OnEnter 0x13fe370, setu
   equivalent. The pull-back branch boundary (dd = 0) needed an end point mirrored about the actor with a
   three-term sum: fl(fl(fl(a+b) - b) + b) == fl(a+b) for floats a, b, so a two-term end point never shows it.
 
-Next: ToStand, then Perch, Corner, ToZip, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+ToStand state (3bcbda4): shared HeroStateWallCrawlToStand (OnEnter 0x1402360, setup 0x1402960, motion 0x1402ff0,
+  refresh batch 0x14027c0, vf16 0x1402690, vf20 0x14026c0, OnExit 0x14025c0) and ToStandLocal
+  (0x1403620/0x1403760/0x14036f0) in port/wallcrawl/tostand.cpp (ToStandWorld : ExitWorld). Oracle
+  tests/wallcrawl/tostand_oracle.cpp 1M cases (seed 7), 0 mismatches, ~7 s. mutate_tostand.py 74/88, misses
+  equivalent. The request carries the ledge point at +0x2c (entity space); who fills it is for the host wiring.
+
+Next: Perch, Corner, ToZip, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes

@@ -387,8 +387,41 @@ motion 0x13ff8c0, vf16 0x13fe5c0, OnExit 0x13fe630. Local (0x150): OnEnter 0x13f
   straight drop). FallRequest leaves +0x15..+0x17, +0x55..+0x57, +0x9a..+0x9f and the high nibble of +0x99
   unwritten.
 
+## ToStand state (ported, `port/wallcrawl/tostand.cpp`, API `msm2/wallcrawl_tostand.h`)
+
+Shared HeroStateWallCrawlToStand (0x250, vtable 0x546a538): OnEnter 0x1402360, setup 0x1402960, batch A 0x1402750
+-> motion 0x1402ff0 (dt unused), batch B 0x14027c0 (entity matrix and inverse), vf16 0x1402690 (done), vf20
+0x14026c0 (may leave), OnExit 0x14025c0. Unlike ToJump/ToFall it keeps the graph and mover as component handles
+(+0x100 = [graph+0x1c], +0x104 = [mover+0x1c], resolved by 0x29bd7b0) and has no velocity. Local (0x1d8):
+OnEnter 0x1403620, CheckTransitions 0x1403760, OnExit 0x14036f0.
+
+- OnEnter: entity handle (request +0x24), entity matrix and Inverse, start = target = A * inv, posOff 0, rotOff
+  I, t0 0, t1 1000, param 0, anim 0; mover +0x154 |= 1, +0x77c |= 0xa0; platform (when 0x35357e0():
+  0x3534390(0x35139d0(mover), h, 1, 0)); graph var 0xddb2b88c = 0; setup with the request's point +0x2c (entity
+  space).
+- Setup: anim 0x43c59335 requested (0x28c7080) and its clip looked up (0x28b6720); nothing more without the clip.
+  W = start * ent; Q = the point in world space; v = (W3 - Q) without its W row 1 part; param =
+  Sat(AngleBetweenUnnorm((0,1,0), v) / 2pi), 2pi - angle unless v.y > 0. Root motion 0x28d7b20; T =
+  BasisYPos(Q + rm.t.y W1, (0,1,0), W1); M1 = R(rm.q) * W3; rotOff = T3 * Inverse(M1); posOff = Inverse(ent)3
+  (T3 - W applied to rm.t); target = T * inv. t0 = max(event 0x3425fd39, 0); t1 = event 0xa2db0e32, clip +0x400
+  unless it is >= 0; length = event 0x3bff28c9 (1e30 when negative). No clip release.
+- Motion: nothing unless 0x28cc1a0(graph, anim) is non-null. k over the window: Sat((time - t0) / (t1 - t0))
+  when |t1 - t0| > 1e-4, else 0 before t0, 0.5 at t0, 1 after; rotation MatSlerp(I, rotOff, k) * R(graph root
+  motion q) * W3; position W applied to the root motion t plus k * ent3 posOff; mover up = rotation row 1, modes
+  (4, 4), pose (P - actor).
+- Done (vf16): !A0 || A8. May leave (vf20): !A0 || A8 || time > length. Local CheckTransitions: may leave and TM
+  vf+0x70 (Move, as the Move state's Tm70) -> true; else done -> TM vf+0x68 (TransitionIdle 0x1103080). OnExit:
+  MoverRelease, base. Local OnEnter: entity handle, matrix and inverse (+0x140/+0x144/+0x184), +0x1d0 = 0; Local
+  OnExit: 0xf7bfc0(cam+0x3a8, 1), 0xf7e040(cam+0x3a8) when the camera is present.
+- Test: `wallcrawl_tostand_oracle` (40 call sites patched, vf16 and vf20 reached through the shared vtable): 1M
+  cases (seed 7), 9.80M steps, 0 mismatches (850k with the clip, 1.80M posed motions, steps with a world up row
+  exactly (0, +-1, 0) so v.y = 0, blend windows at 1e-4 +- 1 ulp, NaN pairs with distinct payloads).
+  mutate_tostand.py 74/88; the 14 misses are equivalent (target equals start when setup reads it, anim is always
+  0x43c59335 after OnEnter, operand orders that only feed param through Sat or whose NaN is hidden by an earlier
+  NaN in the same column, k never NaN, AngleBetweenUnnorm never NaN or negative).
+
 ## Not ported yet
 
-The other states (Perch, Corner, ToStand, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
+The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
 surface 0xf5fd80, and 0x144e4f0 (StickAt: StickDirection of CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05,
 4, 0)) for the host.
