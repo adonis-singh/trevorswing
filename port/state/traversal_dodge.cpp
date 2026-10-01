@@ -41,23 +41,9 @@ namespace {
 constexpr float kDeg = 57.2957763671875f;
 constexpr uint32_t kDodgeAir = 0xbf687ec9;  // 0x307b620("Dodge_Air", 0xedb88320)
 
-// (x, 0, z) scaled by max(max(|z|, 0), |x|), then by 1/sqrt(z^2 + x^2); unchanged when that max is not > 0.
-Vec3 FlatUnit(sf x, sf z) {
-  const sf m = fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x));
-  if (!(m > 0.0f)) return {float(x), 0.0f, float(z)};
-  const sf inv = sf(1.0f) / m;
-  const sf zs = z * inv, xs = x * inv;
-  const sf k = sf(1.0f) / sqrt_ss(zs * zs + xs * xs);
-  return {float(k * xs), 0.0f, float(k * zs)};
-}
-
-// Length of (x, z) scaled by max(|x|, |z|); 0 unless that max is > 0.
-sf FlatLength(sf x, sf z) {
-  const sf m = fmax_sse(fabs_bits(x), fabs_bits(z));
-  const sf inv = sf(1.0f) / m;
-  const sf zs = z * inv, xs = x * inv;
-  const sf s = sqrt_ss(zs * zs + xs * xs) * m;
-  return sf(0.0f) < m ? s : sf(0.0f);
+Vec3 FlatUnit(float x, float z) {
+  const XZ u = NormXZ_MaxZ0X(x, z);
+  return {float(u.x), 0.0f, float(u.z)};
 }
 
 }  // namespace
@@ -70,7 +56,7 @@ bool TransitionTraversalDodge(const TransitionManager& tm, const zip::WebZipMana
   sf vy = fmin_sse(fmax_sse(sf(v.y), sf(-6.0f)), sf(10.0f));
   const Vec3 cam = FlatUnit(tm.cam.r[2].x, tm.cam.r[2].z);
   if (!(sf(AngleBetween(FlatUnit(v.x, v.z), cam)) * kDeg >= 50.0f)) {
-    const sf s = FlatLength(v.x, v.z);
+    const sf s = LenXZ_MaxXZ(v.x, v.z);
     vx = s * cam.x;
     vy = s * cam.y + vy;
     vz = sf(cam.z) * s;
@@ -102,7 +88,7 @@ bool TransitionTraversalDodge(const TransitionManager& tm, const zip::WebZipMana
     if (chained) gravity = fmax_sse(gravity, jumpGravity);
   }
 
-  const sf speed = FlatLength(v.x, v.z);
+  const sf speed = LenXZ_MaxXZ(v.x, v.z);
   if (!(speed >= 4.0f)) return false;
   const Vec3 move = Norm({v.x, 0.0f, v.z});
   if (!((sf(move.x) * dir.x + sf(move.y) * dir.y) + sf(move.z) * dir.z >= -0.7f)) {
@@ -115,7 +101,7 @@ bool TransitionTraversalDodge(const TransitionManager& tm, const zip::WebZipMana
   j.dir = PlaneDirUp(Norm({float(vx), 0.0f, float(vz)}));
   j.f74 = 1.0f;
   j.type = 0x2c;  // 0x12df2d0
-  j.hspeed = float(FlatLength(vx, vz));
+  j.hspeed = float(LenXZ_MaxXZ(vx, vz));
   j.vy = float(vy);
   j.gravity = float(gravity);
   j.jumpGravity = float(jumpGravity);
