@@ -11,6 +11,7 @@ void log(const char* fmt, ...);
 std::string env(const char* name);  // fatal if unset
 extern uintptr_t g_image_base;
 extern std::string g_repo;  // Windows path of the repo, e.g. Z:\home\...\trevorswing
+extern std::string g_hook_dir;  // TS_HOOK_DIR: this instance's hook.log and scan_dt.bin (harness/run-msm2.sh)
 
 // ---- hooks.cpp
 struct Ctx {

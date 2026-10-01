@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Client for the hook DLL's control server (127.0.0.1:27150). See harness/hook/src/ctl.cpp.
+"""Client for the hook DLL's control server (127.0.0.1, the port of MSM2_INSTANCE in harness/msm2.py). See
+harness/hook/src/ctl.cpp.
 
   ctl.py ping | frame | stats | rec_stop | wait_script
   ctl.py script harness/pads/swing.pad       (Linux paths are converted to Z:\\...)
@@ -11,7 +12,7 @@ import socket
 import sys
 from pathlib import Path
 
-PORT = 27150
+from msm2 import PORT
 
 
 def winpath(p):

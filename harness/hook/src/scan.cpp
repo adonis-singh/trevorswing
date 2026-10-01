@@ -2,7 +2,7 @@
 // First frame tick: collect every 4-aligned float and 8-aligned double in [0.004, 0.2] in the exe's
 // .data section. Next <frames> ticks: store the candidates' current values and the tick's QPC.
 // With stall_ms > 0 the game thread sleeps stall_ms on every 10th scanned frame (controlled long frames).
-// Output data\hook\scan_dt.bin: u32 nf, u32 nd, u32 frames, u32 rva[nf], u32 rva[nd],
+// Output <TS_HOOK_DIR>\scan_dt.bin: u32 nf, u32 nd, u32 frames, u32 rva[nf], u32 rva[nd],
 // then per frame: u64 qpc, f32 vals[nf], f64 vals[nd].
 #include <cstdio>
 #include <cstring>
@@ -69,7 +69,7 @@ void scan_on_frame() {
     for (uint32_t r : g_d) put(*(double*)(g_image_base + r));
     if (g_stall_ms && ++g_tick % 10 == 5) Sleep(g_stall_ms);
     if (--g_left == 0) {
-        FILE* f = fopen((g_repo + "\\data\\hook\\scan_dt.bin").c_str(), "wb");
+        FILE* f = fopen((g_hook_dir + "\\scan_dt.bin").c_str(), "wb");
         fwrite(g_out.data(), 1, g_out.size(), f);
         fclose(f);
         InterlockedExchange(&g_req, 0);

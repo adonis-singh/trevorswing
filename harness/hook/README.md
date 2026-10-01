@@ -18,7 +18,8 @@ Environment (set by `run-msm2.sh`):
 | `TS_PAD` | `on`: the hook owns XInput pad 0; `off`: pass through to Wine's XInput |
 | `TS_CTL_PORT` | control server port on 127.0.0.1 (27150) |
 
-Log: `data/hook/hook.log` (load, image base, hooks installed, every control command).
+Log: `<TS_HOOK_DIR>/hook.log` (load, image base, hooks installed, every control command); `data/hook/hook.log` for
+the msm2 instance, `data/hook/msm2b/hook.log` for msm2b (harness/run-msm2.sh).
 Any error (bad spec line, hook failure, unwritable file) calls `fatal`, which logs and exits the game.
 
 ## Spec format
@@ -107,6 +108,6 @@ Swing controls: A jump, RT (255) swing, left stick move.
     load <windows path to spec>
     stall <period> <ms,ms,...>   frame hitches: sleep in the game thread on every frame index that is a
                                  multiple of period, cycling through the durations; 'stall 0' stops
-    scan_dt <frames> [stall_ms]  dt candidate scan -> data/hook/scan_dt.bin (see src/scan.cpp)
+    scan_dt <frames> [stall_ms]  dt candidate scan -> <TS_HOOK_DIR>/scan_dt.bin (see src/scan.cpp)
 
 `harness/ctl.py` converts Linux paths for `script` and `load`.

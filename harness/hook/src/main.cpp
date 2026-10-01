@@ -5,7 +5,7 @@
 #include "common.h"
 
 uintptr_t g_image_base;
-std::string g_repo;
+std::string g_repo, g_hook_dir;
 static FILE* g_log;
 static CRITICAL_SECTION g_log_cs;
 
@@ -51,11 +51,9 @@ extern "C" DWORD WINAPI ts_VerInstallFileW(DWORD, LPCWSTR, LPCWSTR, LPCWSTR, LPC
 
 static void init() {
     g_repo = env("TS_REPO");
-    std::string dir = g_repo + "\\data\\hook";
-    CreateDirectoryA((g_repo + "\\data").c_str(), nullptr);
-    CreateDirectoryA(dir.c_str(), nullptr);
+    g_hook_dir = env("TS_HOOK_DIR");
     InitializeCriticalSection(&g_log_cs);
-    g_log = fopen((dir + "\\hook.log").c_str(), "w");
+    g_log = fopen((g_hook_dir + "\\hook.log").c_str(), "w");
     if (!g_log) TerminateProcess(GetCurrentProcess(), 4);
     g_image_base = (uintptr_t)GetModuleHandleA(nullptr);
     log("trevorswing hook loaded into pid %lu, image base %p", GetCurrentProcessId(), (void*)g_image_base);

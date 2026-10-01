@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Control MSM2 running headless under its own gamescope in tmux session `msm2`.
+"""Control MSM2 running headless under its own gamescope in a tmux session named after the instance.
 
   msm2.py boot [SAVE]      restore data/saves/SAVE (default canonical; midtown), launch, CONTINUE, wait for gameplay
-  msm2.py start            launch (harness/run-msm2.sh) in tmux `msm2`
+  msm2.py start            launch (harness/run-msm2.sh) in tmux `<instance>`
   msm2.py info             print our gamescope PID, Wayland socket and Xwayland display
   msm2.py shot FILE        screenshot of our gamescope
   msm2.py key KEY...       xdotool key presses (e.g. Return, Escape, Down)
@@ -13,10 +13,14 @@
                            boot, load specs, record data/recordings/SESSION while PAD plays, stop,
                            write session.json (with per-hook call counts); --video also captures
                            video.mp4 and its frame map (harness/video.py)
-  msm2.py stop             kill the gamescope started under our lock (PID in data/locks/msm2/gamescope) and
-                           wineserver -k the msm2 prefix (keeps the lock)
-  msm2.py lock OWNER       take data/locks/msm2 (removes it first if stale: owner file > 45 min old, no game)
-  msm2.py unlock           release data/locks/msm2 (the game must be stopped)
+  msm2.py stop             kill the gamescope started under our lock (PID in data/locks/<instance>/gamescope)
+                           and wineserver -k the instance's prefix (keeps the lock)
+  msm2.py lock OWNER       take data/locks/<instance> (removes it first if stale: owner file > 45 min old, no game)
+  msm2.py unlock           release data/locks/<instance> (the game must be stopped)
+
+MSM2_INSTANCE picks the instance (default msm2): msm2 and msm2b run at the same time, each with its own tmux session,
+lock and queue, Wine prefix ~/Games/prefixes/<instance> (saves, game log), hook control port and hook log; the game
+files are shared. harness/run-msm2.sh has the same table.
 
 start, boot, record, stop and unlock require the lock: run `msm2.py lock <workstream>` first and set
 MSM2_OWNER=<workstream>. stop and unlock fail if another workstream holds the lock, so
@@ -29,9 +33,13 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SESSION = "msm2"
+INSTANCES = {"msm2": {"port": 27150, "hook_dir": "data/hook"}, "msm2b": {"port": 27151, "hook_dir": "data/hook/msm2b"}}
+INSTANCE = os.environ.get("MSM2_INSTANCE", "msm2")
+assert INSTANCE in INSTANCES, f"MSM2_INSTANCE={INSTANCE} is not one of {list(INSTANCES)}"
+PORT = INSTANCES[INSTANCE]["port"]
+SESSION = INSTANCE
 RUNTIME = "/run/user/1000"
-PREFIX = Path.home() / "Games/prefixes/msm2"
+PREFIX = Path.home() / "Games/prefixes" / INSTANCE
 GAME_DIR = Path.home() / "Games/MSM2"
 DOCS = PREFIX / "pfx/drive_c/users/steamuser/Documents/Marvel's Spider-Man 2"
 GAME_LOG = DOCS / "Marvel's Spider-Man 2.log"
@@ -100,12 +108,21 @@ def wait_info(timeout=60):
             time.sleep(1)
 
 
-LOCK = REPO / "data/locks/msm2"
+LOCK = REPO / "data/locks" / INSTANCE
 STALE_S = 45 * 60
 
 
 def game_running():
-    return subprocess.run(["pgrep", "-f", "Spider-Man2.exe"], capture_output=True).returncode == 0
+    """True if this instance's gamescope runs Spider-Man2.exe."""
+    if not session_exists():
+        return False
+    for p in descendants(gamescope_pid()):
+        try:
+            if b"Spider-Man2.exe" in Path(f"/proc/{p}/cmdline").read_bytes():
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
 
 
 def lock_owner():
@@ -114,7 +131,7 @@ def lock_owner():
     return owner, float(t.split()[0])
 
 
-QUEUE = REPO / "data/locks/msm2.queue"
+QUEUE = REPO / f"data/locks/{INSTANCE}.queue"
 QUEUE_STALE_S = 180
 
 
@@ -126,7 +143,7 @@ def second_in_line():
 
 
 def queue_ahead(owner, second=False):
-    """FIFO among waiters: refresh owner's ticket (data/locks/msm2.queue/<owner>: first-attempt time; its mtime
+    """FIFO among waiters: refresh owner's ticket (QUEUE/<owner>: first-attempt time; its mtime
     is the heartbeat), drop tickets not refreshed for QUEUE_STALE_S, return the owners queued before us.
     second: join right behind the current head instead of at the end (test set runs, so each of their
     sessions waits for at most one other session)."""
@@ -150,7 +167,7 @@ def queue_ahead(owner, second=False):
 
 def try_lock(owner, second=False):
     """Take the lock; False (with a message) if another owner holds a fresh one or waited longer (FIFO:
-    every attempt keeps the owner's place in data/locks/msm2.queue; retry at least every 3 minutes).
+    every attempt keeps the owner's place in data/locks/<instance>.queue; retry at least every 3 minutes).
     second: see queue_ahead."""
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     ahead = queue_ahead(owner, second)
@@ -203,8 +220,8 @@ def require_lock():
 
 def start(extra=()):
     require_lock()
-    assert not session_exists(), "tmux session msm2 already exists"
-    cmd = " ".join(["exec", str(REPO / "harness/run-msm2.sh"), *extra])
+    assert not session_exists(), f"tmux session {SESSION} already exists"
+    cmd = " ".join(["exec", "env", f"MSM2_INSTANCE={INSTANCE}", str(REPO / "harness/run-msm2.sh"), *extra])
     sh("tmux", "new-session", "-d", "-s", SESSION, "-x", "200", "-y", "50", cmd)
     t = time.time()
     # The pane process execs into gamescope, so its PID is our gamescope's PID from the start.
@@ -322,7 +339,7 @@ def boot(save="canonical"):
             raise TimeoutError("no gameplay HUD after CONTINUE")
         time.sleep(0.5)
     t_play = time.time()
-    shot(REPO / "data/screenshots/boot_gameplay.png")
+    shot(REPO / f"data/screenshots/boot_gameplay_{INSTANCE}.png")
     print(f"boot: menu {t_menu - t0:.1f}s, continue accepted {t_cont - t0:.1f}s, "
           f"gameplay (minimap visible) {t_play - t0:.1f}s after launch")
     return t_play - t0
@@ -333,7 +350,7 @@ def in_gameplay():
     loading screens have almost none there (measured 0.55-0.62 in gameplay vs <= 0.03 otherwise)."""
     import numpy as np
     from PIL import Image
-    im = np.asarray(Image.open(shot("/tmp/msm2_hud_check.png")).convert("RGB")).astype(int)
+    im = np.asarray(Image.open(shot(f"/tmp/{INSTANCE}_hud_check.png")).convert("RGB")).astype(int)
     h, w, _ = im.shape
     r = im[int(h * 0.815):int(h * 0.975), int(w * 0.84):int(w * 0.98)]
     return (r[..., 2] > r[..., 0] + 60).mean() > 0.3
@@ -413,7 +430,7 @@ def save_game(name):
 RECORDINGS = REPO / "data/recordings"
 
 
-HOOK_LOG = REPO / "data/hook/hook.log"
+HOOK_LOG = REPO / INSTANCES[INSTANCE]["hook_dir"] / "hook.log"
 
 
 def hook_fatal():
