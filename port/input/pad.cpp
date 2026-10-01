@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "msm2/math.h"
+#include "msm2/stick.h"
 
 namespace msm2::input {
 
@@ -54,6 +55,22 @@ bool XInputStick(Stick s, int16_t x, int16_t y, bool deadzone, bool rescale, int
   *ox = fx;
   *oy = fy;
   return fabs_bits(fx) > 1e-05f || fabs_bits(fy) > 1e-05f;
+}
+
+bool XInputTrigger(int16_t raw, bool deadzone, bool rescale, int32_t threshold, float* v) {
+  const float k = 0.007874015718698502f, K = 0.010309278033673763f;
+  int32_t r = raw;
+  float f;
+  if (!deadzone)
+    f = float(r) * k;
+  else if (r <= threshold)
+    f = 0.0f;
+  else if (!rescale)
+    f = float(r) * k;
+  else
+    f = fmin_sse(fmax_sse((float(r) - float(threshold)) * K, 0.0f), 1.0f);
+  *v = f;
+  return fabs_bits(f) > 1e-05f;
 }
 
 void ShapeStick(float* px, float* py) {
@@ -116,6 +133,16 @@ void MoveStick(int16_t lx, int16_t ly, float* x, float* y) {
   *y = sy;
   ShapeStick(x, y);
 }
+
+void CameraStick(int16_t rx, int16_t ry, bool radial, float* x, float* y) {
+  float sx, sy;
+  XInputStick(Stick::Right, rx, ry, true, true, 8689, &sx, &sy);
+  *x = -sx;
+  *y = sy;
+  stick::DeadZone(x, y, 0.24f, 0.88f, 0.16f, radial);
+}
+
+bool Trigger(uint8_t raw, float* v) { return XInputTrigger(raw, true, true, 30, v); }
 
 void Track::frame(float value, double dt) {
   if (started_) {

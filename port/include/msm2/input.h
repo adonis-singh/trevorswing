@@ -13,6 +13,11 @@ enum class Stick { Left, Right };
 bool XInputStick(Stick s, int16_t x, int16_t y, bool deadzone, bool rescale, int32_t radius, float* ox,
                  float* oy);
 
+// GamepadXInput 0x3221970 for a trigger (idx 0/1, raw 0..255): deadzone/rescale = flags +0xd8/+0xdc (left)
+// or +0xd9/+0xdd (right), threshold = +0xe0 (XInput's 30); value written to +0xb8/+0xbc. Returns
+// |v| > 1e-5, which is also what GetButtonState 0x31bebe0 reports as pressed (ids 600/601) with rescale on.
+bool XInputTrigger(int16_t raw, bool deadzone, bool rescale, int32_t threshold, float* v);
+
 // 0x2a25780: stick shaper (mode bit 2 of the side's mode word) with the game's constant settings
 // (inner 0, outer 1, axial 0): square clamp at 0.99, zero below length 1e-4, length through LinearStep.
 void ShapeStick(float* x, float* y);
@@ -46,6 +51,15 @@ float SelectAxis(float acc, float v);
 // The move stick as the game's input table holds it (sides 0 and 2): XInputStick with the device
 // settings every recording shows (dead zone and rescale on, radius 7849), x negated, then ShapeStick.
 void MoveStick(int16_t lx, int16_t ly, float* x, float* y);
+
+// The camera stick (sides 1 and 3, mode 8): XInputStick with radius 8689, x negated, then the side's
+// callback 0x33611c0 = DeadZone 0x348ad30(inner 0.24, outer 0.88, dead zone 0.16) under the radial
+// switch 0x14bb50cf9.
+void CameraStick(int16_t rx, int16_t ry, bool radial, float* x, float* y);
+
+// A trigger with the recorded settings (dead zone and rescale on, threshold 30): v = min((raw - 30)/97, 1)
+// above 30, else 0; returns pressed (raw > 30).
+bool Trigger(uint8_t raw, float* v);
 
 // Host-side copy of one input source's history and the input context's frame-dt ring, kept the way the
 // game keeps them: each frame the previous value enters the value ring (capacity 60) at head + 1 and the

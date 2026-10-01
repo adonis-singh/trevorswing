@@ -2,7 +2,8 @@
 //  in_xpad  0x3221970: XInputStick from the raw shorts and the device's dead zone settings, vs the
 //           device's stick floats and the returned flag.
 //  in_shape 0x2a263f0: the shaper input is (-X, Y) of the last converted stick; ShapeStick for mode bit 2,
-//           the raw pair otherwise; vs the axis table entries x, y and the length entry.
+//           the camera stick callback (DeadZone 0.24/0.88/0.16) for mode bit 8, the raw pair otherwise;
+//           vs the axis table entries x, y and the length entry. MoveStick/CameraStick from the raw shorts too.
 //  sw_axis  0x348aad0 (calls made for StickWorldDirection) with window >= 1e-4: SourceValue of every
 //           source walked (in_hist) folded with SelectAxis, vs the returned value.
 #include <algorithm>
@@ -15,6 +16,7 @@
 
 #include "msm2/input.h"
 #include "msm2/math.h"
+#include "msm2/stick.h"
 #include "recording.h"
 
 using namespace msm2;
@@ -79,6 +81,17 @@ int main(int argc, char** argv) {
       auto& r = c.pre_regs();
       int idx = int(r.rdx);
       if (idx < 2) {
+        auto dz = c.pre_dump("dz");
+        float v;
+        bool moved = XInputTrigger(int16_t(r.r8), ts::at<uint8_t>(dz, idx) != 0, ts::at<uint8_t>(dz, 4 + idx) != 0,
+                                   ts::at<int32_t>(dz, 8), &v);
+        chk.eq_f32(v, ts::at<float>(c.post_dump("val"), 4 * idx), "trigger", c.frame);
+        chk.eq_u32(moved, uint32_t(c.post_regs().rax & 0xff), "trigger moved", c.frame);
+        if (ts::at<uint8_t>(dz, idx) && ts::at<uint8_t>(dz, 4 + idx) && ts::at<int32_t>(dz, 8) == 30 && r.r8 < 256) {
+          float hv;
+          chk.eq_u32(Trigger(uint8_t(r.r8), &hv), moved, "Trigger pressed", c.frame);
+          chk.eq_f32(hv, v, "Trigger value", c.frame);
+        }
         nTrigger++;
         continue;
       }
@@ -122,8 +135,17 @@ int main(int argc, char** argv) {
       } else if (mode & 4) {
         die("stick mode 4 (0x2a25b30) is not ported", c.frame);
       } else if (mode & 8) {
+        if (ts::at<uint64_t>(c.pre_dump("cfg"), side * 0x28) != rec.image_base + 0x33611c0)
+          die("stick callback other than 0x33611c0", c.frame);
+        bool radial = ts::at<uint8_t>(c.pre_dump("radial"), 0) != 0;
+        stick::DeadZone(&x, &y, 0.24f, 0.88f, 0.16f, radial);
+        if (const ts::Call* p = last_before(sticks[1], pre_ix(c))) {
+          float hx, hy;
+          CameraStick(int16_t(p->pre_regs().r8), int16_t(p->pre_regs().r9), radial, &hx, &hy);
+          chk.eq_f32(hx, ts::at<float>(c.post_dump("out"), 4 * ix), "CameraStick x", c.frame);
+          chk.eq_f32(hy, ts::at<float>(c.post_dump("out"), 4 * iy), "CameraStick y", c.frame);
+        }
         nCallback++;
-        continue;
       } else {
         nRaw++;
       }
@@ -200,15 +222,15 @@ int main(int argc, char** argv) {
       chk.eq_f32(t.read(c.pre_regs().xmm_f(2)), c.post_regs().xmm_f(0), "host Track Input_Axis", c.frame);
       nHost++;
     }
-    std::printf("%s: %llu stick conversions (%llu trigger skipped), %llu shaper calls (%llu shaped, %llu raw, %llu "
+    std::printf("%s: %llu stick + %llu trigger conversions, %llu shaper calls (%llu shaped, %llu raw, %llu "
                 "chained), %llu Input_Axis averaged over %llu sources (%llu current-value reads not checked)\n",
                 dir.c_str(), (unsigned long long)nStick, (unsigned long long)nTrigger,
                 (unsigned long long)(nShape + nRaw), (unsigned long long)nShape, (unsigned long long)nRaw,
                 (unsigned long long)nChain, (unsigned long long)nAvg, (unsigned long long)nSources,
                 (unsigned long long)nNow);
     std::printf("  host model (MoveStick + Track) vs Input_Axis: %llu reads\n", (unsigned long long)nHost);
-    std::printf("  shaper modes seen per side (bit n = mode word & 0xf == n): %x %x %x %x, %llu callback (mode 8) calls "
-                "not checked\n",
+    std::printf("  shaper modes seen per side (bit n = mode word & 0xf == n): %x %x %x %x, %llu camera stick callback "
+                "(mode 8) calls\n",
                 modes[0], modes[1], modes[2], modes[3], (unsigned long long)nCallback);
     rc |= chk.report();
   }

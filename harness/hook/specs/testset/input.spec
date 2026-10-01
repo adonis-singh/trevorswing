@@ -8,12 +8,14 @@ hook in_xpad 3221970
   pre  dz      rcx+0xd8 0x14
   post regs
   post val     @rcx+0xb8 0x18
-# 0x2a263f0(player, side, ix, x, iy, y, ilen): stick shaper. cfg = per-side mode words of player 0
-# (settings [0x14bb50cf0]+0x10, sides at +0x2f0, 0x28 each); out = the axis table +0xb0 after shaping.
+# 0x2a263f0(player, side, ix, x, iy, y, ilen): stick shaper. cfg = per-side blocks of player 0 (settings
+# [0x14bb50cf0]+0x10, sides at +0x2f0, 0x28 each: +0 callback, +8 mode word); radial = the switch the
+# camera stick's callback (DeadZone) reads; out = the axis table +0xb0 after shaping.
 hook in_shape 2a263f0
   pre  regs
   pre  stk     rsp 0x40
   pre  cfg     [img+0xbb50cf0]+0x300 0xa0
+  pre  radial  img+0xbb50cf9 1
   post out     [img+0xbb50cf0]+0xc0 0xb4
 # 0x29dbdf0(iter, hist, ctx, window, start): Input_Axis history walk (window >= 1e-4 only).
 # hist = the source's history header (+8 current value, +0x10 ring), ring = capacity, count, head,

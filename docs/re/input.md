@@ -24,6 +24,11 @@ Stick conversion, left stick (right stick: flags +0xdb/+0xdf, radius +0xe8, K = 
   circle (pad (32767, 16383) -> (1, 0.51661)).
 - Writes +0xc0/+0xc4; returns |x| > 1e-5 || |y| > 1e-5.
 
+Triggers (idx 0/1, raw 0..255, flags +0xd8/+0xdc and +0xd9/+0xdd, threshold +0xe0 = 30): flag off ->
+raw/127; raw <= 30 -> 0; rescale off -> raw/127; else clamp((raw - 30) * (1/97), 0, 1), so full at raw
+127. Written to +0xb8/+0xbc; returns |v| > 1e-5. GetButtonState 0x31bebe0 for ids 600/601 with rescale on
+reports pressed for the same test, i.e. raw > 30.
+
 `NxInputImpl` (vtable 0x8391320) slot 28 0x31bc170 = axis getter: id 600..605 -> pad +0xb8 + (id-600)*4
 (lt, rt, lx, ly, rx, ry).
 
@@ -40,7 +45,9 @@ Side block +0x2f0 + side*0x28: +0x8 mode word, +0x1c/+0x20 copies of x, y, +0x24
 ## 3. Shaper 0x2a263f0
 
 Stores x, y into the table, then by mode word: bit 2 -> 0x2a25780 (radial), bit 4 -> 0x2a25b30 (axial),
-bit 8 -> callback +0x2f0, none -> unchanged. Then table[ilen] = sqrt(max(y*y + x*x, 0)), and for mode bit 1
+bit 8 -> callback +0x2f0, none -> unchanged. Recorded: sides 0/2 (move stick) mode 2; sides 1/3 (camera
+stick) mode 8 with callback 0x33611c0 = DeadZone 0x348ad30(x, y, inner 0.24, outer 0.88, dead zone 0.16),
+whose radial branch depends on the switch byte 0x14bb50cf9 (1 in every recording). Then table[ilen] = sqrt(max(y*y + x*x, 0)), and for mode bit 1
 the +-0.8 direction bits.
 
 0x2a25780 reads inner/outer/axial through 0x2a28360/0x2a28370/0x2a28350, which return the constants
@@ -97,8 +104,13 @@ compares after 60 frames).
 - `input_stick_oracle`: XInputStick 0x3221970 and ShapeStick 0x2a25780 vs the exe, 2,000,000 random
   inputs each (dead zone circle, saturated and wrapped shorts, random flags and radii, 0.99 edges), 0
   mismatches. Mutations (operand order in the rescale, in the final scale) are caught.
-- `input_pad` on dev/harness-input2 (input.pad: dead zone edges, diagonals, partial deflections, 1-5 frame
-  alternations; 930 frames): 248 stick conversions, 1,860 shaper calls (+ chain x = -stick x), 13,020
-  averaged Input_Axis calls, 14,472 host-model reads (MoveStick + Track from the raw shorts and the frame
-  dt), 40,728 checks, 0 mismatches. Mutations caught: ring index + 1 (2,135), no ring (2,170).
-- Not ported: triggers (idx 0/1), shaper mode 4 0x2a25b30 (never seen), the right stick's mode 8 callback.
+- `input_pad` on dev/harness-input3 (data/scratch/harness/input3.pad: dead zone edges, diagonals, partial
+  deflections, 1-5 frame alternations on the left stick, dead zone edges on the right stick; 907 frames):
+  254 stick + 254 trigger conversions, 1,814 shaper calls (move stick) + 1,814 camera stick callbacks,
+  12,698 averaged Input_Axis calls, 15,246 host-model reads (MoveStick + Track from the raw shorts and the
+  frame dt), 51,490 checks, 0 mismatches. Mutations caught (on dev/harness-input2): ring index + 1 (2,135),
+  no ring (2,170).
+- `input_stick_oracle` XInputTrigger 2,000,000 inputs (random flags and thresholds), 0 mismatches.
+- Host helpers: MoveStick (move stick), CameraStick (camera stick, radial switch as argument), Trigger
+  (pressed = raw > 30), Track (history).
+- Not ported: shaper mode 4 0x2a25b30 (never seen).

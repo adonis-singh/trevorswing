@@ -281,6 +281,29 @@ int main(int argc, char** argv) {
     rc |= c.report();
   }
   {
+    auto f = (F_xpad)RVA(0x3221970);
+    Count c{"XInputTrigger 0x3221970"};
+    alignas(16) uint8_t dev[0x200] = {};
+    for (uint64_t i = 0; i < N; i++) {
+      int side = int(rng.below(2));
+      int16_t raw = rng.below(8) ? int16_t(rng.below(256)) : int16_t(rng.next());
+      bool dz = rng.below(4), rescale = rng.below(4);
+      int32_t thr = rng.below(2) ? 30 : int32_t(rng.below(300)) - 20;
+      dev[0xd8 + side] = dz;
+      dev[0xdc + side] = rescale;
+      std::memcpy(dev + 0xe0, &thr, 4);
+      bool o = f(dev, side, raw, 0);
+      float ov;
+      std::memcpy(&ov, dev + 0xb8 + 4 * side, 4);
+      float pv;
+      bool p = XInputTrigger(raw, dz, rescale, thr, &pv);
+      c.check(o == p && same(ov, pv), std::to_string(side) + " " + std::to_string(raw) + " dz " + std::to_string(dz) +
+                                          " rs " + std::to_string(rescale) + " t " + std::to_string(thr) + ": " +
+                                          hx(ov) + " vs " + hx(pv));
+    }
+    rc |= c.report();
+  }
+  {
     // 0x2a25780(player, &x, &y, side) reads the side's mode byte and x/y from player 0's settings
     // ([0x14bb50cf0] + 0x10, side block at +0x2f0 + side*0x28, x/y at +0x1c/+0x20). The mode byte only
     // selects between getters that return the same constants, so it is random here.
