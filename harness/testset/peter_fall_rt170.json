@@ -1,10 +1,10 @@
 {
   "save": "peter_tower",
-  "pad": "harness/pads/testset/fall_rt170.pad",
+  "pad": "harness/pads/testset/peter_fall_rt170.pad",
   "hero": "peter",
   "expect_states": {
     "HeroStateFall": 2,
     "HeroStateSwing": 1
   },
-  "covers": "Peter: fall_rt170's pad (rooftop drop, RT at script frame 170 while falling): free fall into swing, for the Peter-only fall handover side-by-side."
+  "covers": "Peter: the high_swings opening off the roof edge, then free fall with RT held back until script frame 170: free fall into swing, for the Peter-only fall handover side-by-side."
 }

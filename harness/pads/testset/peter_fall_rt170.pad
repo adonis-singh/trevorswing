@@ -1,0 +1,11 @@
+# Peter (save peter_tower, Midtown rooftop at y=94): the high_swings opening (camera turn, A + stick at script
+# frame 90 takes him off the roof edge, MSM2 Fall from ~120), then free fall with RT held back until script frame
+# 170 (free fall into swing), swing for 3 s, release, fall and land.
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 14000 32767 0 0
+72 - 0 0 14000 32767 0 0
+180 - 0 255 14000 32767 0 0
+240 - 0 0 14000 32767 0 0
