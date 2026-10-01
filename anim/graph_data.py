@@ -102,6 +102,10 @@ EVENT_TYPES = {
     0x4E54FA8F,
     0x07EFF416,
     0xA2DB0E32,
+    # ScaledAnimToLedge (HostScaledLedge): the sync bone sample time, and the motion warp windows 0x32d1340 reads.
+    0x2BB08463,
+    0x7452C742,
+    0x654CD1BC,
 }
 S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
 # Float members of the payload objects: the deserializer converts integer values to the member type.

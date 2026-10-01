@@ -1,0 +1,299 @@
+// GTA host HeroStateScaledAnimToLedge (gta/plugin/src/msm2host/scaledledge.{h,cpp}) on Linux.
+// 1. Clip reads: every recorded processor OnEnter (harness/hook/specs/testset/scaled_ledge.spec) against the host
+//    hero graph (GraphSwingAnim(data/anim/graph)): the clip exists, its length, the five config events (0x430d2232,
+//    0x4ca735f3, 0x3425fd39, 0x2bb08463, 0xafea2dde: event time, -1 without), the sync bone 0xbc899af4 at the
+//    sample times (translation) and the whole root translation 0x28cbd40. Checked for the TransitionLedgeGrab
+//    clips the host serves; the point launch's clips (its ScaledAnimToLedge exit declines on the host) are printed.
+// 2. Runs: every 97th LS LedgePath (data/gta/ledgepaths/gta_ledgepaths.tslp) at t = 0.5, both flags, the hero
+//    0.5 m out along the ledge normal facing the wall, at the height difference each TransitionLedgeGrab clip is
+//    picked for, the request built by LedgeGrabRequestData with the tuning snapshot's type id. Frames at 30 Hz:
+//    enter() and motion() on the first, then graph frameStart, check(), motion() (the hero moves by the step and
+//    turns to the facing). No collision
+//    (every sweep is clear).
+// Checked: the clip reads (lengths and events exact, bone and root within 1 mm); every run leaves within 6 s with no
+// host query throwing; on clips with a sample time (SyncedAnimConnectEvent 0x2bb08463) the sync bone is within
+// 0.15 m of the ledge point on the first frame at or past it (the processor maps that bone onto the ledge).
+// Printed: entries, runs, the exits.
+// Usage: scaledledge_host <recordings> <test set> <file.tslp> <ledgegrab.tslg> <data/anim/graph>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
+#include <stdexcept>
+
+#include "ledgegrab.h"
+#include "ledgeworld.h"
+#include "msm2/animgraph.h"
+#include "msm2/ledge.h"
+#include "scaledledge.h"
+#include "swing_anim_graph.h"
+#include "tree.h"
+
+using namespace msm2;
+using namespace msm2::state;
+namespace ag = msm2::animgraph;
+
+namespace {
+
+constexpr uint32_t kSyncBone = 0xbc899af4;
+constexpr uint32_t kSampleEvent = 0x2bb08463;  // SyncedAnimConnectEvent
+
+float len(Vec3 a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
+Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+
+// TransitionLedgeGrab's clips (port/state/ledge_grab.cpp) and the height difference each is picked at.
+struct Pick {
+  uint32_t anim, second;
+  bool jump, scale, path5;
+  float dy;
+};
+constexpr Pick kPicks[] = {{0x8753d1dc, 0x733000ca, true, false, false, 4.0f},
+                           {0x96c2951a, 0x2ac33e5c, false, true, true, 3.0f},
+                           {0x95da7c6d, 0x2ac33e5c, false, true, false, 3.0f},
+                           {0x8fd9a45b, 0x2f0fd49d, false, true, true, 1.6f},
+                           {0x8cc14d2c, 0x2f0fd49d, false, true, false, 1.6f},
+                           {0xb6fab778, 0xdf4d0c3b, false, false, false, 0.8f}};
+
+bool Served(uint32_t cls) {
+  for (const Pick& p : kPicks)
+    if (p.anim == cls) return true;
+  return false;
+}
+
+struct ClipReads {
+  int entries = 0, noClip = 0, missing = 0, lengthBad = 0, configs = 0, configBad = 0, samples = 0, roots = 0;
+  float boneErr = 0.0f, rootErr = 0.0f;
+  int failures() const { return missing + lengthBad + configBad + (boneErr > 1e-3f) + (rootErr > 1e-3f); }
+  void print(const char* what) const {
+    std::fprintf(stderr, "%s: %d processor OnEnters (%d without a clip), %d missing classes, %d length mismatches, "
+                 "%d/%d events mismatched, bone %d samples max %.2g m, root %d max %.2g m\n", what, entries, noClip,
+                 missing, lengthBad, configBad, configs, samples, boneErr, roots, rootErr);
+  }
+};
+
+void flatten(const st::Node& n, std::vector<const st::Node*>& out) {
+  for (const st::Node* k : n.kids) {
+    if (k->name() == "sal_pclip")
+      flatten(*k, out);
+    else
+      out.push_back(k);
+  }
+}
+
+void clipReads(const st::Node& on, msm2host::GraphSwingAnim& anim, ClipReads& served, ClipReads& other) {
+  std::vector<const st::Node*> seq;
+  flatten(on, seq);
+  ag::Graph& g = anim.heroGraph();
+  const ag::Instance* in = nullptr;
+  uint32_t cls = 0;
+  ClipReads* rp = &other;
+  for (const st::Node* k : seq)
+    if (k->name() == "sal_proc_cliph" && Served(uint32_t(k->pre_regs().r8))) rp = &served;
+  ClipReads& r = *rp;
+  r.entries++;
+  for (const st::Node* k : seq) {
+    const std::string n = k->name();
+    if (n == "sal_proc_cliph") {
+      cls = uint32_t(k->pre_regs().r8);
+      in = g.data().classes.count(cls) ? &g.Probe(cls) : nullptr;
+    } else if (n == "sal_proc_lookup") {
+      if (!k->post_regs().rax) {
+        r.noClip++;
+        if (in) {
+          std::fprintf(stderr, "frame %llu: class %08x has no clip in MSM2\n", (unsigned long long)on.frame, cls);
+          r.missing++;
+        }
+        in = nullptr;
+        continue;
+      }
+      if (!in) {
+        std::fprintf(stderr, "frame %llu: class %08x not in the hero graph\n", (unsigned long long)on.frame, cls);
+        r.missing++;
+        continue;
+      }
+      const float want = st::load<float>(k->post_dump("inst"), 0x10);
+      if (in->duration != want) {
+        std::fprintf(stderr, "frame %llu: clip %08x length %g, recorded %g\n", (unsigned long long)on.frame,
+                     in->cls->hash(), in->duration, want);
+        r.lengthBad++;
+      }
+    } else if (!in) {
+      continue;
+    } else if (n == "sal_proc_config") {
+      const uint32_t hash = uint32_t(k->pre_regs().rdx);
+      const auto e = g.FirstEvent(*in, hash);
+      const float got = e ? e->time : -1.0f, want = k->post_regs().xmm_f(0);
+      r.configs++;
+      if (std::fabs(got - want) > 1e-5f) {
+        std::fprintf(stderr, "frame %llu: clip %08x event %08x at %g, recorded %g\n", (unsigned long long)on.frame,
+                     in->cls->hash(), hash, got, want);
+        r.configBad++;
+      }
+    } else if (n == "sal_proc_sample") {
+      ag::Instance at = *in;
+      at.phase = at.prevPhase = k->pre_regs().xmm_f(3) / at.duration;
+      const Vec3 got = anim.jointPosition(at, kSyncBone);
+      const Mat4 want = st::load<Mat4>(k->post_dump("out"));
+      const float err = len(sub(got, {want.r[3].x, want.r[3].y, want.r[3].z}));
+      if (err > 1e-3f)
+        std::fprintf(stderr, "frame %llu: clip %08x bone at %g (%.3f %.3f %.3f), recorded (%.3f %.3f %.3f)\n",
+                     (unsigned long long)on.frame, cls, k->pre_regs().xmm_f(3), got.x, got.y, got.z, want.r[3].x,
+                     want.r[3].y, want.r[3].z);
+      r.boneErr = std::max(r.boneErr, err);
+      r.samples++;
+    } else if (n == "sal_proc_rootm") {
+      const Vec3 got = anim.rootMotion(*in, 0.0f, 1e6f).t;
+      const Vec3 want = st::load<Vec3>(k->post_dump("out"), 0x14);
+      const float err = len(sub(got, want));
+      if (err > 1e-3f)
+        std::fprintf(stderr, "frame %llu: clip %08x root (%.3f %.3f %.3f), recorded (%.3f %.3f %.3f)\n",
+                     (unsigned long long)on.frame, cls, got.x, got.y, got.z, want.x, want.y, want.z);
+      r.rootErr = std::max(r.rootErr, err);
+      r.roots++;
+    }
+  }
+}
+
+struct ClearWorld final : msm2host::World {
+  void gather(Vec3, float, std::vector<msm2host::Volume>&) override {}
+  bool ray(Vec3, Vec3, msm2host::RayHit&) override { return false; }
+  bool sweep(Vec3, Vec3, float, msm2host::RayHit&) override { return false; }
+  Mat4 entityTransform(int) override { throw std::logic_error("no entities"); }
+  void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
+};
+
+struct Camera final : msm2host::ScaledLedgeCamera {
+  Vec3 start{};
+  int moves = 0;
+  Vec3 enter(bool) override { return start; }
+  void blend(float) override {}
+  void exit() override {}
+  void move(const Vec3&) override { moves++; }
+};
+
+const char* ExitName(msm2host::ScaledLedgeExit e) {
+  switch (e) {
+    case msm2host::ScaledLedgeExit::None: return "none";
+    case msm2host::ScaledLedgeExit::BeamIdle: return "BeamIdle";
+    case msm2host::ScaledLedgeExit::LedgeVault: return "LedgeVault";
+    case msm2host::ScaledLedgeExit::OverLedge: return "OverLedge";
+    case msm2host::ScaledLedgeExit::ScaledLedge: return "ScaledLedge";
+    case msm2host::ScaledLedgeExit::Fall: return "Fall";
+  }
+  return "?";
+}
+
+Mat4 Facing(Vec3 p, Vec3 f) {
+  const float k = 1.0f / std::sqrt(f.x * f.x + f.z * f.z);
+  f = {f.x * k, 0.0f, f.z * k};
+  return {{{f.z, 0, -f.x, 0}, {0, 1, 0, 0}, {f.x, 0, f.z, 0}, {p.x, p.y, p.z, 1}}};
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 6) return 2;
+  ts::set_game_mxcsr();
+  msm2host::GraphSwingAnim anim(argv[5]);
+  int fails = 0;
+
+  ClipReads served, other;
+  for (auto& dir : ts::testset(argv[1], argv[2])) {
+    auto rec = ts::Recording::load(dir);
+    std::set<std::string> keep = {"sal_penter", "sal_pclip"};
+    for (auto& [id, h] : rec.hooks)
+      if (h.name.starts_with("sal_proc_")) keep.insert(h.name);
+    st::Tree tree(rec, keep);
+    for (const st::Node* on : tree.calls("sal_penter")) clipReads(*on, anim, served, other);
+    anim.heroGraph().Advance(0.0f);
+  }
+  served.print("TransitionLedgeGrab clips");
+  other.print("other clips (point launch, not served)");
+  fails += served.failures() + (served.entries == 0);
+
+  std::ifstream f(argv[3], std::ios::binary);
+  const std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  tslp::LedgeWorld ledges(file.data());
+  const auto tuning = msm2host::loadLedgeGrabTuning(argv[4]);
+  ClearWorld world;
+  alignas(16) static TransitionManager tm;
+  std::map<std::string, int> exits;
+  int runs = 0, sampled = 0;
+  float worst = 0.0f;
+  const uint32_t paths = ledges.view().header->path_count;
+  for (uint32_t i = 0; i < paths; i += 97) {
+    for (uint8_t flag : {0, 1}) {
+      for (const Pick& pk : kPicks) {
+        if (!anim.heroGraph().data().classes.count(pk.anim)) continue;
+        msm2host::HostScaledLedge host(*tuning, 0x1234, 22.0f, ledges, 1.8f, anim);
+        ledge::Entry e{};
+        ledge::SetRef(e, i + 1, 0.5f, flag, nullptr, ledges);
+        LedgeGrabRequest q{};
+        q.jump = pk.jump, q.anim = pk.anim, q.second = pk.second, q.scale = pk.scale, q.path5 = pk.path5;
+        q.entity = i + 1, q.t = 0.5f, q.flag = flag;
+        uint8_t handle[8] = {};
+        std::memcpy(handle, &q.entity, 4);
+        const ScaledLedgeJumpData req = LedgeGrabRequestData(q, tuning->typeId, handle);
+        Vec3 hero{e.point.x + e.side.x * 0.5f, e.point.y - pk.dy, e.point.z + e.side.z * 0.5f};
+        Vec3 facing{-e.side.x, 0.0f, -e.side.z};
+        Camera cam;
+        cam.start = {hero.x + e.side.x * 3.0f, hero.y + 1.5f, hero.z + e.side.z * 3.0f};
+        std::memset(static_cast<void*>(&tm), 0, sizeof tm);
+        const float dt = 1.0f / 30.0f;
+        msm2host::ScaledLedgeFrame fr{dt, 1, Facing(hero, facing), 0.35f, &tm, false, &world};
+        msm2host::ScaledLedgeExit exit = msm2host::ScaledLedgeExit::None;
+        const Vec3 ledgePoint = e.point;
+        float boneErr = -1.0f;
+        runs++;
+        try {
+          host.enter(req, pk.jump, fr, cam);
+          for (int n = 0; n < 180; n++) {
+            if (n) {
+              anim.frameStart(dt);
+              fr.frame++;
+              fr.hero = Facing(hero, facing);
+              exit = host.check(fr, cam);
+              if (exit != msm2host::ScaledLedgeExit::None) break;
+            }
+            const auto m = host.motion(fr, cam);
+            hero = {hero.x + m.step.x, hero.y + m.step.y, hero.z + m.step.z};
+            if (m.facing.x != 0.0f || m.facing.z != 0.0f) facing = m.facing;
+            const ag::Instance* c = anim.heroGraph().Current(0);
+            if (boneErr >= 0.0f || !c || c->cls->hash() != pk.anim) continue;
+            const auto e = anim.heroGraph().FirstEvent(*c, kSampleEvent);
+            if (!e || c->Time() < e->time) continue;
+            const Vec3 j = anim.jointPosition(*c, kSyncBone);
+            const Mat4 h = Facing(hero, facing);
+            const Vec3 w{j.x * h.r[0].x + j.y * h.r[1].x + j.z * h.r[2].x + h.r[3].x,
+                         j.x * h.r[0].y + j.y * h.r[1].y + j.z * h.r[2].y + h.r[3].y,
+                         j.x * h.r[0].z + j.y * h.r[1].z + j.z * h.r[2].z + h.r[3].z};
+            boneErr = len(sub(w, ledgePoint));
+          }
+        } catch (const std::exception& x) {
+          std::fprintf(stderr, "path %u flag %u clip %08x: %s\n", i + 1, flag, pk.anim, x.what());
+          fails++;
+          continue;
+        }
+        exits[std::string(ExitName(exit)) + " " + (pk.jump ? "jump" : "local")]++;
+        if (boneErr >= 0.0f) {
+          sampled++;
+          worst = std::max(worst, boneErr);
+        }
+        if (exit == msm2host::ScaledLedgeExit::None || boneErr > 0.15f) {
+          std::fprintf(stderr, "path %u flag %u clip %08x: exit %s, sync bone %.2f m from the ledge point\n", i + 1,
+                       flag, pk.anim, ExitName(exit), boneErr);
+          fails++;
+        }
+      }
+    }
+  }
+  std::string line;
+  for (auto& [k, n] : exits) line += " " + k + " " + std::to_string(n) + ";";
+  std::fprintf(stderr, "runs: %d; %d with a sample time, sync bone at most %.3f m from the ledge point there; exits:%s\n",
+               runs, sampled, worst, line.c_str());
+  std::fprintf(stderr, "%s: %d failures\n", fails ? "FAIL" : "PASS", fails);
+  return fails ? 1 : 0;
+}

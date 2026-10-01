@@ -14,6 +14,7 @@
 
 #include "msm2/state.h"
 #include "msm2/state_ledge_grab.h"
+#include "msm2/state_wall_attach_jump.h"
 #include "traversal.h"
 
 namespace tslp {
@@ -30,6 +31,7 @@ struct LedgeGrabTuning {
     float g181c, g7a90;                // f32 .data 0x99c181c, 0x99e7a90
     bool f1c0;                         // [cache+0x1c0] != null
     uint32_t typeId;                   // u32 .data 0xb238e5c
+    msm2::state::JumpMotionConfig ledgeJump;  // 0xf3c0d0(actor, 7), solved from the recorded 0xf3ba60 results
 };
 std::unique_ptr<LedgeGrabTuning> loadLedgeGrabTuning(const std::string& path);
 

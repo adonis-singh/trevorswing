@@ -40,7 +40,8 @@ std::unique_ptr<LedgeGrabTuning> loadLedgeGrabTuning(const std::string& path) {
     in.read(reinterpret_cast<char*>(&t->g7a90), 4);
     in.read(reinterpret_cast<char*>(&f1c0), 1);
     in.read(reinterpret_cast<char*>(&t->typeId), 4);
-    if (!in || std::memcmp(magic, "TSLG0001", 8) != 0 || in.peek() != EOF) {
+    in.read(reinterpret_cast<char*>(&t->ledgeJump), sizeof t->ledgeJump);
+    if (!in || std::memcmp(magic, "TSLG0002", 8) != 0 || in.peek() != EOF) {
         std::fprintf(stderr, "ledgegrab: bad tuning file %s\n", path.c_str());
         std::abort();
     }
