@@ -89,6 +89,12 @@ struct Task {
 };
 std::vector<Task> g_tasks;
 
+// swing_enter_jump: the request the next padscript starts on the frame that reads `row` (-1: none).
+struct ArmedJump {
+    int row = -1;
+    uint8_t req[0xb0];
+} g_armedJump;
+
 Hash g_trevor, g_michael, g_franklin;
 Cam g_cam = 0;
 bool g_hud = true;
@@ -685,10 +691,18 @@ void handle(long id, const std::vector<std::string>& a) {
         int frames = msm2host::padScriptLoad(path);
         g_tasks.push_back({id, [id, frames]() {
                                bool first = msm2host::g_padScript.next == 0;
-                               bool done = msm2host::padScriptStep(g_host.active(), MISC::GET_FRAME_COUNT());
+                               int frame = MISC::GET_FRAME_COUNT();
+                               bool done = msm2host::padScriptStep(g_host.active(), frame);
                                if (first)
                                    reply(0, "evt", fmt("padscript_start frame=%d frames=%d qpc_us=%lld",
                                                        msm2host::g_padScript.startFrame, frames, qpcMicros()));
+                               if (g_armedJump.row >= 0 && frame == msm2host::g_padScript.startFrame + g_armedJump.row) {
+                                   g_host.forceEnter(nullptr, g_armedJump.req);
+                                   reply(0, "evt", fmt("enter_jump frame=%d row=%d", frame, g_armedJump.row));
+                                   g_armedJump.row = -1;
+                               }
+                               if (done && g_armedJump.row >= 0)
+                                   throw std::runtime_error(fmt("swing_enter_jump: row %d past the script", g_armedJump.row));
                                if (done) reply(id, "ok", fmt("padscript_done frame=%d frames=%d", MISC::GET_FRAME_COUNT(), frames));
                                return done;
                            }});
@@ -699,6 +713,16 @@ void handle(long id, const std::vector<std::string>& a) {
         if (has) v[0] = f(a, 1), v[1] = f(a, 2), v[2] = f(a, 3);
         g_host.forceEnter(has ? v : nullptr);
         reply(id, "ok", g_host.status());
+    } else if (c == "swing_enter_jump") {
+        // swing_enter_jump ROW HEX: for the next padscript, enter traversal mode in HeroStateJump with this request
+        // on the frame that reads row ROW, before the host's step of that frame. HEX: the 0xb0 bytes of a recorded
+        // HeroStateJumpLocal_OnEnter 'data' (FallData) with its world vectors turned into the host's frame.
+        const std::string& h = a.at(2);
+        if (h.size() != 2 * sizeof g_armedJump.req) throw std::runtime_error("swing_enter_jump: want 0xb0 bytes of hex");
+        for (size_t i = 0; i < sizeof g_armedJump.req; ++i)
+            g_armedJump.req[i] = uint8_t(std::stoul(h.substr(2 * i, 2), nullptr, 16));
+        g_armedJump.row = n(a, 1);
+        reply(id, "ok", fmt("armed row=%d", g_armedJump.row));
     } else if (c == "swing_drop") {
         // swing_drop e ox oy oz: put the player at an offset in entity e's frame and enter traversal mode with e's
         // velocity, in the same frame

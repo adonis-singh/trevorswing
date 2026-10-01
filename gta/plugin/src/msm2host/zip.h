@@ -270,6 +270,9 @@ public:
     // AutoLaunchSling entry for a granted request (td 0xb4, zip_crest.h): driver OnEnter 0x1380140 + 0x1394260,
     // effects, processor OnEnter, vf22 0x137ff10 (T 0.2), vf23.
     void enterSling(const uint8_t (&td)[0xb4], const ZipFrame& f, CrestHost& ch);
+    // Zip frame, before check: the batch callbacks 0x1395ad0 (driver) and 0x1392610 (processor) move the zip
+    // with the mover's platform.
+    void platformMoved(msm2::zip::ZipPlatform& w);
     // Zip frame: CheckTransitions 0x1394750 (AutoLaunchSling: 0x1380170). true: the zip ended (through
     // host.SwingJump, or the sling's ledge crest through CrestHost::LedgeCrest).
     bool check(const ZipFrame& f, ZipHost& host);

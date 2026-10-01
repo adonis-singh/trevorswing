@@ -89,7 +89,7 @@ public:
         s.any = any;
         s.hit = {};
         if (any) {
-            s.hit.flags = 0x43f;  // a static-world material flag value of the recorded hits (bit 8 clear)
+            s.hit.flags = h.water ? 0x120 : 0x43f;  // recorded MSM2 hit flags: water, or a static-world value
             s.hit.pos = h.pos;
         }
         return s.handle;
@@ -648,6 +648,11 @@ bool HostZip::check(const ZipFrame& f, ZipHost& host) {
     }
     m.cam->exit(m.exitTweak);
     return true;
+}
+
+void HostZip::platformMoved(z::ZipPlatform& w) {
+    z::DriverPlatformMoved(m_->d, w);
+    z::ProcPlatformMoved(m_->p, w);
 }
 
 Vec3 HostZip::motion(const ZipFrame& f, World& w) {

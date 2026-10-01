@@ -35,8 +35,9 @@ public:
     void init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir);
     void tick();
     void shutdown();
-    // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space).
-    void forceEnter(const float* velGta);
+    // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
+    // in HeroStateJump with `jump` (Seed::jump) when given, else in Fall.
+    void forceEnter(const float* velGta, const uint8_t* jump = nullptr);
 
     bool enabled = true;
     bool active() const { return active_; }
@@ -49,7 +50,7 @@ public:
 
 private:
     Seed seed(const float* velGta) const;
-    void enter(const float* velGta);
+    void enter(const float* velGta, const uint8_t* jump = nullptr);
     void exit(const char* why);
 
     GtaWorld world_;

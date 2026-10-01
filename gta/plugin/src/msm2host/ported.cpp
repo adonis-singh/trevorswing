@@ -334,6 +334,14 @@ public:
             return;
         }
         reset(s, world);
+        if (s.jump) {
+            st::FallData d;
+            std::memcpy(&d, s.jump, sizeof d);
+            air_.enterJumpData(d.type, d, airFrame());
+            move_ = Move::Jump;
+            zip_.stateChanged(ZipState::Jump);
+            return;
+        }
         air_.enterFall(airFrame(), nullptr);
         move_ = Move::Fall;
         zip_.stateChanged(ZipState::Fall);
@@ -1033,8 +1041,16 @@ private:
         return true;
     }
 
+    // STAND-IN: GTA vehicles are not MSM2 platforms; the zip does not move with what it targets.
+    struct FixedPlatform final : msm2::zip::ZipPlatform {
+        Quat PlatformYaw() override { return {0, 0, 0, 1}; }
+        Vec3 PlatformPoint(const Vec3& p) override { return p; }
+    };
+
     void zipFrame() {
         jumpReq_ = nullptr;
+        FixedPlatform platform;
+        zip_.platformMoved(platform);
         if (zip_.check(zipFrameIn(), zipHost_)) {
             if (crestReq_) {
                 ledgeCrestEnter();

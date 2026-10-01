@@ -33,6 +33,7 @@ struct Seed {
     Mat4 camera;  // current gameplay camera: rows X, Y (up), Z (forward), translation
     float cameraFov;
     float airTime;  // seconds GTA's ped has been falling before the mode switch (0 when it was on the ground)
+    const uint8_t* jump = nullptr;  // a HeroStateJump request (FallData, 0xb0 bytes, MSM2 space) to start, or none
 };
 
 // Per-frame observation of the ped after GTA's own collision resolved last frame's motion.
@@ -91,6 +92,7 @@ struct RayHit {
     float dist;
     int entity;  // 0 = map geometry
     bool vehicleBox;  // hit came from the analytic vehicle box test
+    bool water = false;  // water surface (MSM2 hit flags 0x120: bit 8, which the web-zip probes skip)
 };
 
 class World {
@@ -116,7 +118,7 @@ public:
     // One frame of GTA's ped on the ground (`first`: the last frame was not one): MSM2's ground states' jump check.
     // True when it requested a jump; enter() then starts it.
     virtual bool ground(bool first, float dt, const Pad& pad, const Seed& seed, World& world) = 0;
-    // A jump ground() requested, or else a fall from the seed.
+    // A jump ground() requested, else the seed's jump request, else a fall from the seed.
     virtual void enter(const Seed& seed, World& world) = 0;
     virtual Output step(float dt, const Pad& pad, const Observed& obs, World& world) = 0;
 };
