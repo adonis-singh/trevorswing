@@ -206,9 +206,18 @@ hook veh_contact ea58a0
   pre b r8 0x400
   pre c r9 0x60
   pre veh [rcx+0x128] 0x2000
-# the contact's bound pages and the material manager pages (stale in the veh-drive-6 snapshot), per call
-  pre bnd0 [[rdx+0x38]+0x40] 0x1000
-  pre bnd1 [[rdx+0x38]+0xa0] 0x1000
+# per call, what veh-drive-8 read from the snapshot: the contact's bound [rdx+0x30] with its child array at +0xa0
+# (index u8 [rdx+0x53]), the child bound, the object at [rdx+0x40] (+0xc4 read at 0xea63df), the .data pages, and the
+# material manager pages
+  pre a2 rdx+0x40 0x40
+  pre cbound [rdx+0x30] 0x900
+  pre cchild [[rdx+0x30]+0xa0+8*b[rdx+0x53]] 0x100
+  pre c40 [rdx+0x40] 0x100
+  pre d2e97000 img+0x2e97000 0x1000
+  pre d43df000 img+0x43df000 0x1000
+  pre d4714000 img+0x4714000 0x1000
+  pre d4ef0000 img+0x4ef0000 0x1000
+  pre d5121000 img+0x5121000 0x1000
   pre mat0 [img+0x4ef0ab8]-0xda0 0x1000
   pre mat1 [img+0x4ef0ab8]+0x260 0x1000
   pre wseg [[rcx+0x120]+0x158]-0xe50 0x1000
