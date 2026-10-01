@@ -49,7 +49,12 @@ bool in_image(uint64_t a) { return a >= g_exe.base && a < g_exe.base + g_exe.siz
 // (read or write, from the page-fault error code) and the instruction, then opens the page for one single step.
 bool g_accessOn = false;
 std::set<uint64_t> g_accessPages;
-std::map<uint64_t, std::pair<bool, uint64_t>> g_firstAccess;  // address -> (write, rip)
+struct Access {
+    bool write;
+    uint64_t rip;
+    uint32_t value;  // the 4 bytes at the address before the access
+};
+std::map<uint64_t, Access> g_firstAccess;
 std::vector<uint64_t> g_reprotect;
 
 void on_segv(int, siginfo_t* si, void* ctx) {
@@ -59,8 +64,10 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     uint64_t page = a & ~0xfffull;
     if (g_accessOn && g_accessPages.count(page)) {
         bool write = uc->uc_mcontext.gregs[REG_ERR] & 2;
-        g_firstAccess.emplace(a, std::pair{write, rip});
         mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+        uint32_t v = 0;
+        std::memcpy(&v, (void*)a, (a & 0xfff) <= 0xffc ? 4 : 1);
+        g_firstAccess.emplace(a, Access{write, rip, v});
         g_reprotect.push_back(page);
         uc->uc_mcontext.gregs[REG_EFL] |= 0x100;
         return;
@@ -704,8 +711,8 @@ int main(int argc, char** argv) {
                 }
                 for (auto& [addr, wr] : g_firstAccess) {
                     uint64_t live = addr >= g_exe.base && addr < g_exe.base + g_exe.size ? addr - g_exe.base + g_live : addr;
-                    std::fprintf(accessFile, "%c %lx %lx\n", wr.first ? 'W' : 'R', (unsigned long)live,
-                                 (unsigned long)(in_image(wr.second) ? wr.second - g_exe.base : wr.second));
+                    std::fprintf(accessFile, "%c %lx %lx %08x\n", wr.write ? 'W' : 'R', (unsigned long)live,
+                                 (unsigned long)(in_image(wr.rip) ? wr.rip - g_exe.base : wr.rip), wr.value);
                 }
             }
             ran++;
