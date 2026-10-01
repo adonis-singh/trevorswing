@@ -92,11 +92,16 @@ void HumaniseControls(Vehicle& v, Controls& c, bool humanise, bool slow, float d
 // Translated GTA functions (engine/src/traffic/lifted.cpp) on GTA-layout objects, addresses as uint64_t.
 // GTA .data they read, named by RVA: CPathFind (regions +0x1640, recent junctions +0x4be8, empty link +0x4f64),
 // junctions (0x80 x 0x890), road records ([0x43dfe90], count u16 0x43dfe98), 0x43e10b0 (u8, lane width 4.0 for
-// every link), 0x2a7dd30, 0x481dc00 (constants), game timer 0x2e97268 / frame 0x2e9726c, allocator key 0x47b4138,
-// vehicle timeslice table 0x44c14e0.
+// every link), 0x2a7dd30, 0x481dc00 (constants), game timer 0x2e97268 / frame 0x2e9726c, TLS index 0x2e97518,
+// allocator key 0x47b4138, static vec 0.2 0x47b4180 (guard 0x47b4190), vehicle timeslice table 0x44c14e0,
+// network flag 0x29cb211, prefetch stride 0x2e1db70, replay state 0x3e31acc / 0x4a18178 / 0x4a18220, script road
+// speed zones 0x44357c0 (count 0x4437340), task defaults 0x44c1fc0 / 0x47a0694, ped personality table pointer
+// 0x471d3d8 (0xb8 per personality, set by the program), task pool pointer 0x47ac748.
 constexpr size_t kPathFindImageSize = 0x5000;
 extern uint8_t gd4426e10[kPathFindImageSize], gd43e18e0[0x80 * 0x890], gd43dfe90[0x10], gd43e10b0[0x10],
-    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x20], gd47b4130[0x20], gd44c14e0[0x80];
+    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x300], gd47b4130[0x80], gd44c14e0[0x80], gd29cb210[0x10], gd2e1db70[0x10],
+    gd3e31ac0[0x10], gd4a18170[0xc0], gd44357c0[0x1b90], gd44c1fc0[0x10], gd47a0690[0x10], gd471d3d0[0x10],
+    gd47ac740[0x10];
 // The path graph and the route search's world (RouteWorld.timeMs is taken from the game timer before every run).
 extern const paths::PathFind* gPathFind;
 extern paths::RouteWorld gRouteWorld;
@@ -115,6 +120,13 @@ extern ProbeCancelFn gProbeCancel;
 using NavmeshLoadedFn = uint64_t (*)(uint64_t pos, uint64_t b);
 extern NavmeshLoadedFn gNavmeshLoaded;
 
+// Task pool 0x1392b0 (size, 16-byte aligned) and the deleting destructor (vf 0x30) of a subtask replaced by
+// SetSubTask 0xcd45e0. Set by the program.
+using AllocFn = uint64_t (*)(uint64_t size);
+using DeleteTaskFn = void (*)(uint64_t task);
+extern AllocFn gAlloc;
+extern DeleteTaskFn gDeleteTask;
+
 // Sets the globals above for a world without junctions or road records.
 void InitGlobals(const paths::PathFind& pf);
 
@@ -127,5 +139,8 @@ void FollowRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, bool
 // the node list at +0x108 (allocated on first use); OnUpdate 0xf87c30 runs it and builds the follow route.
 uint32_t CruiseState0Enter(uint64_t task);
 uint32_t CruiseState0Update(uint64_t task);
+// State 2 (follow route) OnEnter 0xf87fb0: target speed 0xf8b570 into +0x5b8, creates the goto-with-avoidance
+// subtask (0x1cc, vtable 0x264ae10) through gAlloc and sets it with SetSubTask.
+uint32_t CruiseState2Enter(uint64_t task);
 
 }  // namespace tse::traffic

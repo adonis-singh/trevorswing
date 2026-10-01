@@ -8,6 +8,9 @@
 //   own route search, the translation the engine's port (route_search.cpp), on the same world as tse_route_oracle:
 //   rand import bound to an LCG, MWC 0x286ad30, camera frame / viewport test stubs, no player, empty vehicle pool.
 //   The path server probe (0x16195e0 / 0x1619530 / 0x1618860) is one fake for both sides, with a call log.
+//   State 2 OnEnter 0xf87fb0 on the tasks state 0 left in state 2: target speed, the goto-with-avoidance subtask.
+//   Regd references are plain pointers on both sides (0x33e90 / 0x8ba40 / 0x33580 stubbed in the exe), the task
+//   pool 0x1392b0 allocates from the arena, the replaced subtask's deleting destructor 0xfddad0 goes to the log.
 //   tse_cruise_oracle <paths.tsc> <GTA5_Enhanced.dump.exe> [cases]
 #include <asm/prctl.h>
 #include <signal.h>
@@ -128,6 +131,12 @@ template <class T>
 void put(uint8_t* b, uint32_t off, T v) {
     std::memcpy(b + off, &v, sizeof v);
 }
+template <class T>
+T get(const uint8_t* b, uint32_t off) {
+    T v;
+    std::memcpy(&v, b + off, sizeof v);
+    return v;
+}
 
 constexpr size_t kArena = 1 << 20;
 alignas(16) uint8_t g_arena[kArena], g_saved[kArena], g_exeOut[kArena];
@@ -138,6 +147,17 @@ uint8_t* alloc(size_t n) {
     if (g_used > kArena) fatal("cruise oracle: arena full");
     return p;
 }
+
+uint64_t taskAlloc(uint64_t size) { return uint64_t(alloc(size)); }
+void taskDelete(uint64_t task) { logProbe(5, task); }
+MS void exe_refSet(uint64_t slot, uint64_t e) { std::memcpy((void*)slot, &e, 8); }
+MS uint64_t exe_refCopy(uint64_t d, uint64_t s) {
+    std::memcpy((void*)d, (const void*)s, 2), std::memcpy((void*)(d + 8), (const void*)(s + 8), 8);
+    return d;
+}
+MS void exe_refUnregister(uint64_t, uint64_t) {}
+MS uint64_t exe_poolAlloc(uint64_t, uint64_t size, uint64_t) { return taskAlloc(size); }
+MS void exe_deleteTask(uint64_t task, uint64_t) { taskDelete(task); }
 
 const char* g_phase = "setup";
 void onSegv(int, siginfo_t* si, void* ctx) {
@@ -222,6 +242,15 @@ int main(int argc, char** argv) {
         {0x481dee0, traffic::gd481dc00 + 0x2e0, 0x18},
         {0x2e97268, traffic::gd2e97260 + 8, 8},
         {0x44c14e0, traffic::gd44c14e0, 0x80},
+        {0x2e1db70, traffic::gd2e1db70, 4},
+        {0x3e31acc, traffic::gd3e31ac0 + 0xc, 4},
+        {0x4a18178, traffic::gd4a18170 + 8, 4},
+        {0x4a18220, traffic::gd4a18170 + 0xb0, 4},
+        {0x44357c0, traffic::gd44357c0, 0x1b84},
+        {0x44c1fc0, traffic::gd44c1fc0, 4},
+        {0x47a0694, traffic::gd47a0690 + 4, 8},
+        {0x47b4180, traffic::gd47b4130 + 0x50, 0x14},
+        {0x481dd50, traffic::gd481dc00 + 0x150, 16},
     };
     for (const Global& g : globals) std::memcpy(at(g.rva), g.engine, g.size);
     patchJump(exe.va(0xd6ba20), (const void*)&stub_camera);
@@ -232,6 +261,12 @@ int main(int argc, char** argv) {
     patchJump(exe.va(0x1619530), (const void*)&exe_probePoll);
     patchJump(exe.va(0x1618860), (const void*)&exe_probeCancel);
     patchJump(exe.va(0x11320b0), (const void*)&exe_navmeshLoaded);
+    patchJump(exe.va(0x33e90), (const void*)&exe_refSet);
+    patchJump(exe.va(0x8ba40), (const void*)&exe_refCopy);
+    patchJump(exe.va(0x33580), (const void*)&exe_refUnregister);
+    patchJump(exe.va(0x1392b0), (const void*)&exe_poolAlloc);
+    patchJump(exe.va(0xfddad0), (const void*)&exe_deleteTask);
+    traffic::gAlloc = taskAlloc, traffic::gDeleteTask = taskDelete;
     traffic::gNavmeshLoaded = fakeNavmeshLoaded;
     traffic::gProbeStart = fakeProbeStart, traffic::gProbePoll = fakeProbePoll, traffic::gProbeCancel = fakeProbeCancel;
     alignas(16) static uint8_t playerInfo[0x100], pool[0x40], poolBits[8];
@@ -252,6 +287,7 @@ int main(int argc, char** argv) {
     traffic::gRouteWorld.sphereVisible = [&](const float* p, float) { return portVisCalls++, visible(p); };
     auto fState0Enter = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf87830));
     auto fState0Update = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf87c30));
+    auto fState2Enter = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf87fb0));
     auto build = reinterpret_cast<BuildFn>(exe.va(0x1621d30));
 
     std::vector<uint32_t> ids;
@@ -273,8 +309,10 @@ int main(int argc, char** argv) {
     uint32_t crtRand = 1;
     uint64_t mwc = 0x1234567;
     RecentJunctions rj;
-    Count cBuild{"follow_route_build"}, cState0{"cruise_state0"}, cGlobals{"globals"}, cRand{"rand_mwc_vis_probe"};
-    uint64_t routes = 0, entriesTotal = 0, helperChanged = 0, intelChanged = 0, s0Done = 0, s0States[16] = {};
+    Count cBuild{"follow_route_build"}, cState0{"cruise_state0"}, cState2{"cruise_state2_enter"}, cGlobals{"globals"},
+        cRand{"rand_mwc_vis_probe"};
+    uint64_t routes = 0, entriesTotal = 0, helperChanged = 0, intelChanged = 0, s0Done = 0, s0States[16] = {},
+             s2Speed = 0, s2Zones = 0, s2Driver = 0;
     uint32_t timer = 5000;
 
     struct Scene {
@@ -340,7 +378,29 @@ int main(int argc, char** argv) {
         put<uint64_t>(veh, 0xc10, (uint64_t)intel);
         put<int32_t>(veh, 0xc28, coin(90) ? 0 : int32_t(rng() % 16));
         put<int16_t>(veh, 0x13d4, -1);
-        put<uint8_t>(veh, 0xca0, 0);
+        // driver (70%): ped image with intelligence (+0x10a0, driving ability +0xb58 < 0 = from the personality),
+        // model (+0x20, personality index +0x14a) and the personality table [0x471d3d8] (0xb8 each)
+        uint8_t* personalities = alloc(8 * 0xb8);
+        fill(personalities, 8 * 0xb8);
+        put<uint64_t>(traffic::gd471d3d0, 8, (uint64_t)personalities);
+        put<uint64_t>(at(0x471d3d8), 0, (uint64_t)personalities);
+        if (coin(70)) {
+            uint8_t* ped = alloc(0x1200);
+            uint8_t* pedIntel = alloc(0x1000);
+            uint8_t* pedModel = alloc(0x200);
+            fill(ped, 0x1200), fill(pedModel, 0x200);
+            randFloats(pedIntel, 0x1000, -1, 1);
+            put<uint64_t>(ped, 0x10a0, (uint64_t)pedIntel);
+            put<uint64_t>(ped, 0x20, (uint64_t)pedModel);
+            put<int16_t>(pedModel, 0x14a, int16_t(rng() % 8));
+            uint8_t seats = uint8_t(1 + rng() % 4), driverSeat = uint8_t(rng() % seats);
+            put<uint8_t>(veh, 0xca0, seats);
+            put<uint8_t>(veh, 0xca1, driverSeat);
+            for (int k = 0; k < 16; k++) put<uint64_t>(veh, 0xca8 + 8 * k, 0);
+            put<uint64_t>(veh, 0xca8 + 8 * driverSeat, (uint64_t)ped);
+        } else {
+            put<uint8_t>(veh, 0xca0, 0);
+        }
         put<int32_t>(veh, 0x1370, 0);
         put<uint16_t>(veh, 0xc90, 0);
         put<uint64_t>(intel, 0x7c8, (uint64_t)tm);
@@ -354,8 +414,14 @@ int main(int argc, char** argv) {
         put<uint64_t>(cruise, 0x20, (uint64_t)sub);
         put<uint64_t>(cruise, 0x108, (uint64_t)sc.search);
         put<uint64_t>(sub, 0, 0x14264ae10);
+        put<int16_t>(sub, 0x34, 0x1cc);
+        put<uint8_t>(sub, 0x36, uint8_t(rng() % 6));
+        put<float>(sub, 0xbc, coin(30) ? 0.0f : uni(-20, 30));
+        put<uint64_t>(sub, 0x98, 0);
+        for (int k = 0; k < 3; k++) put<float>(sub, 0xa0 + 4 * k, pos[k] + uni(-40, 40));
         put<uint64_t>(sub, 0x20, (uint64_t)sub2);
         put<uint64_t>(sub2, 0, 0x14264b0c0);
+        put<int16_t>(sub2, 0x34, 0x1cb);
         put<uint64_t>(sub2, 0x20, 0);
         if (coin(50)) put<uint64_t>(sc.laneChange, 0, 0);
         return sc;
@@ -364,7 +430,7 @@ int main(int argc, char** argv) {
         const uint8_t* sn = pf.node(ids[rng() % ids.size()]);
         pos[0] = float(nodeX(sn)) * 0.25f + uni(-3, 3), pos[1] = float(nodeY(sn)) * 0.25f + uni(-3, 3);
         pos[2] = float(nodeZ(sn)) * 0.03125f, pos[3] = 0;
-        float yaw = uni(-3.14159f, 3.14159f), speed = uni(0, 15);
+        float yaw = uni(-3.14159f, 3.14159f), speed = coin(15) ? uni(0, 0.3f) : uni(0, 15);
         dir[0] = std::cos(yaw), dir[1] = std::sin(yaw), dir[2] = dir[3] = 0;
         vel[0] = dir[0] * speed, vel[1] = dir[1] * speed, vel[2] = vel[3] = 0;
     };
@@ -474,6 +540,42 @@ int main(int argc, char** argv) {
         cGlobals.check(globalsEqual());
         cRand.check(eRand == portRand && eMwc == portMwc && eLog == g_probeLog && eVis == portVisCalls);
         g_exeRand = portRand, *exeMwc = portMwc;
+
+        // Cruise state 2 OnEnter on the follow route state 0 built; a pending subtask (+0x28) in some cases, script
+        // road speed zones around the vehicle in some.
+        if (t[0x36] != 2) continue;
+        put<uint64_t>(t, 0x28, coin(80) ? 0 : get<uint64_t>(t, 0x20));
+        uint32_t zones = coin(80) ? 0 : 1 + uint32_t(rng() % 6);
+        s2Zones += zones != 0;
+        s2Driver += sc.veh[0xca0] != 0;
+        for (uint32_t k = 0; k < zones; k++) {
+            uint8_t* z = traffic::gd44357c0 + 0x20 * k;
+            fill(z, 0x20);
+            put<float>(z, 0, pos[0] + uni(-60, 60)), put<float>(z, 4, pos[1] + uni(-60, 60));
+            put<float>(z, 8, pos[2] + uni(-5, 5)), put<float>(z, 0xc, uni(5, 80)), put<float>(z, 0x10, uni(0, 30));
+        }
+        put<uint32_t>(traffic::gd44357c0, 0x1b80, zones);
+        std::memcpy(at(0x44357c0), traffic::gd44357c0, 0x1b84);
+        size_t used = g_used;
+        std::memcpy(g_saved, g_arena, used + 0x1000);
+        log0 = g_probeLog;
+        g_phase = "exe state 2 enter";
+        fState2Enter(t);
+        size_t exeUsed = g_used;
+        std::memcpy(g_exeOut, g_arena, exeUsed);
+        saveGlobals();
+        eLog = g_probeLog;
+        s2Speed += get<float>(g_exeOut + size_t(t - g_arena), 0x5b8) > 0;
+        std::memcpy(g_arena, g_saved, used + 0x1000);
+        g_used = used, g_probeLog = log0;
+        g_phase = "translated state 2 enter";
+        traffic::CruiseState2Enter((uint64_t)t);
+        cState2.check(g_used == exeUsed);
+        compareArena(cState2, i);
+        cGlobals.check(globalsEqual());
+        cRand.check(eLog == g_probeLog);
+        put<uint32_t>(traffic::gd44357c0, 0x1b80, 0);
+        put<uint32_t>(at(0x44357c0), 0x1b80, 0);
     }
     std::printf("follow-route: routes %llu done of %llu, %llu entries; the exe changed the helper in %llu, the "
                 "intelligence in %llu\n",
@@ -483,8 +585,11 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 16; k++)
         if (s0States[k]) std::printf(" %d:%llu", k, (unsigned long long)s0States[k]);
     std::printf("; probe calls %llu\n", (unsigned long long)g_probeCalls);
+    std::printf("state 2 enter: %llu cases, target speed > 0 in %llu, speed zones in %llu, driver in %llu\n",
+                (unsigned long long)cState2.checks / 2, (unsigned long long)s2Speed, (unsigned long long)s2Zones,
+                (unsigned long long)s2Driver);
     bool ok = true;
-    for (const Count* c : {&cBuild, &cState0, &cGlobals, &cRand}) {
+    for (const Count* c : {&cBuild, &cState0, &cState2, &cGlobals, &cRand}) {
         std::printf("%-20s %llu checks, %llu mismatches\n", c->name, (unsigned long long)c->checks,
                     (unsigned long long)c->mismatches);
         ok &= c->mismatches == 0 && c->checks > 0;

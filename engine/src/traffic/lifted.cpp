@@ -19,17 +19,26 @@ namespace tse::traffic {
 #include "../core/lifted/runtime.h"
 
 alignas(16) uint8_t gd4426e10[kPathFindImageSize], gd43e18e0[0x80 * 0x890], gd43dfe90[0x10], gd43e10b0[0x10],
-    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x20], gd47b4130[0x20], gd44c14e0[0x80];
+    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x300], gd47b4130[0x80], gd44c14e0[0x80], gd29cb210[0x10], gd2e1db70[0x10],
+    gd3e31ac0[0x10], gd4a18170[0xc0], gd44357c0[0x1b90], gd44c1fc0[0x10], gd47a0690[0x10], gd471d3d0[0x10],
+    gd47ac740[0x10];
 const paths::PathFind* gPathFind = nullptr;
 paths::RouteWorld gRouteWorld;
 ProbeStartFn gProbeStart = nullptr;
 ProbePollFn gProbePoll = nullptr;
 ProbeCancelFn gProbeCancel = nullptr;
 NavmeshLoadedFn gNavmeshLoaded = nullptr;
+AllocFn gAlloc = nullptr;
+DeleteTaskFn gDeleteTask = nullptr;
+
+// Windows TEB for gs operands: +0x58 TLS array, every slot the same zeroed block (thread static-init epoch 0)
+alignas(16) uint8_t gTeb[0x60], gTlsBlock[0x1000];
+uint8_t* gTlsArray[64];
 
 constexpr uint64_t kGtaBase = 0x140000000;
 
 uint64_t liftCode(uint64_t p) { return p - kGtaBase; }
+const uint64_t* gtaVtable(uint64_t rva) { return reinterpret_cast<const uint64_t*>(kGtaBase + rva); }
 void liftBadTarget(uint64_t site, uint64_t target) {
     std::fprintf(stderr, "traffic: call at %#llx reached unlifted %#llx\n", (unsigned long long)site,
                  (unsigned long long)target);
@@ -74,6 +83,7 @@ void followRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, uint
 
 #include "lifted/f87830.inc"
 #include "lifted/f87c30.inc"
+#include "lifted/f87fb0.inc"
 
 }  // namespace
 
@@ -96,6 +106,14 @@ void InitGlobals(const paths::PathFind& pf) {
     uint32_t up[4] = {0, 0, 0x3f800000, 0}, ee8[4] = {0x3f800000, 0, 0x3f000000, 0x3f000000};
     std::memcpy(gd481dc00 + 0x2e0, up, 8);
     std::memcpy(gd481dc00 + 0x2e8, ee8, 16);
+    uint32_t stride = 0x40, taskDefault = 0x0540bb62;  // values in the runtime dump
+    std::memcpy(gd2e1db70, &stride, 4);
+    std::memcpy(gd44c1fc0, &taskDefault, 4);
+    float fifth[4] = {0.2f, 0.2f, 0.2f, 0.2f};
+    std::memcpy(gd47b4130 + 0x50, fifth, 16);
+    for (uint8_t*& slot : gTlsArray) slot = gTlsBlock;
+    uint8_t* tls = reinterpret_cast<uint8_t*>(gTlsArray);
+    std::memcpy(gTeb + 0x58, &tls, 8);
 }
 
 void FollowRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, bool p4, uint64_t laneChange, bool p6) {
@@ -109,4 +127,10 @@ uint32_t CruiseState0Update(uint64_t task) {
     return uint32_t(ff87c30::liftedCruiseState0Update(reinterpret_cast<const void*>(task)));
 }
 
+}  // namespace tse::traffic
+
+namespace tse::traffic {
+uint32_t CruiseState2Enter(uint64_t task) {
+    return uint32_t(ff87fb0::liftedCruiseState2Enter(reinterpret_cast<const void*>(task)));
+}
 }  // namespace tse::traffic
