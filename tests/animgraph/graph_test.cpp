@@ -10,12 +10,14 @@
 // all other queries on layers with a seen request are reported as "other".
 // Queries on an instance whose duration depends on something not ported (phase sync to the previous animation,
 // a random choice, a nested class) are counted apart ("approx").
-// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py; Peter sessions have "peter" in their name.
+// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, hero from the session's session.json.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
+#include <regex>
 #include <set>
 #include <string>
 
@@ -80,6 +82,17 @@ void FitFallMode(Graph& g, const Data& d, const ClassDef& c) {
     g.SetTag(kFallMode, m);
     if (GroupsResolve(g, d, c)) return;
   }
+}
+
+std::string SessionHero(const std::string& dir) {
+  std::ifstream f(dir + "/session.json");
+  std::string json((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  std::smatch m;
+  if (!std::regex_search(json, m, std::regex("\"hero\": \"(\\w+)\""))) {
+    std::fprintf(stderr, "%s: session.json has no hero\n", dir.c_str());
+    std::abort();
+  }
+  return m[1];
 }
 
 const ts::Dump* dump(const ts::Recording& rec, const ts::CallRecord& r, const char* label) {
@@ -159,7 +172,7 @@ int main(int, char** argv) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
     ts::Recording rec = ts::Recording::load(dir);
     if (!rec.hook_by_name("anim_request") || !rec.hook_by_name("anim_ltime")) continue;
-    std::string hero = dir.find("peter") != std::string::npos ? "peter" : "miles";
+    std::string hero = SessionHero(dir);
     const Data& d = *data[hero];
     std::map<uint64_t, float> dt;
     for (auto& f : rec.frames)

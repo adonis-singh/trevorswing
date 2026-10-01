@@ -3,6 +3,10 @@
 
 usage: data/venv/bin/python anim/graph_data.py <peter|miles> [out]     default out: data/anim/graph/<hero>.tsag
 
+The hero's graph reads a stack of animsets (STACKS): Miles' recorded requests include classes that only the master
+traversal animset has (Trick_Back_To_Back_ReSwing_*, Web_Swing_Kick_2RH_Pull) and fall classes from his base
+animset. A class or clip lookup key comes from the first animset in the stack that has it.
+
 File (little-endian), format "TSAG0001":
   u32 class count, per class: u32 words[20] (the animset's class record, section 0x66CA6C6F), u32 blob size,
       blob bytes (node blob from section 0x73CEE17F)
@@ -24,10 +28,17 @@ import numpy as np
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(REPO, "assets"))
 sys.path.insert(0, os.path.join(REPO, "anim"))
-from animset_nodes import Blobs  # noqa: E402
+from animset_nodes import HEROES, Blobs  # noqa: E402
 from msm2lib import animclip  # noqa: E402
 from msm2lib.core import read_dat1_sections, toc  # noqa: E402
 
+
+MASTER = r"characters\hero\hma_master\spiderman_traversal.animset"
+STACKS = {
+    "miles": [HEROES["miles"][0], MASTER, r"characters\hero\hma_master\miles_spiderman_base.animset"],
+    "peter": [MASTER, r"characters\hero\hma_master\spiderman_base.animset"],
+}
+assert HEROES["peter"][0] == MASTER
 
 # Node byte size by type (table at 0x9efc4c0, read by AnimInstance_Init 0x28d8ef0).
 NODE_SIZE = [0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68]
@@ -65,64 +76,72 @@ def clip_header(t, asset_id):
     return flags, fps, dur, d[o + 0x14]
 
 
+def group_record(bl, k, e):
+    """(default entry, [(tags, variant keys)]) of clip group key k from its animset."""
+    base = bl.secs[0x9FD19C20][0] + e[2]
+    _, secs = read_dat1_sections(bl.d[base:])
+    ro, rz = secs[0x5025990D]
+    default, = struct.unpack_from("<H", bl.d, base + ro + 8)
+    ents = []
+    if 0x51A11F85 not in secs:
+        assert rz == 16, f"group {k:#x}: records without an entry section"
+        return default, ents
+    eo, _ = secs[0x51A11F85]
+    for r in range(ro + 16, ro + rz, 16):
+        off, _, n, _, nv = struct.unpack_from("<IBBHB", bl.d, base + r)
+        words = struct.unpack_from(f"<{2 * n + 2 + nv}I", bl.d, base + eo + off)
+        assert words[2 * n] == 0xffffffff and words[2 * n + 1] == 0xffffffff
+        ents.append(([(words[2 * i], words[2 * i + 1]) for i in range(n)], words[2 * n + 2:]))
+    return default, ents
+
+
 def main():
     hero = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(REPO, "data/anim/graph", f"{hero}.tsag")
-    bl = Blobs(hero)
+    stack = [Blobs(a) for a in STACKS[hero]]
     t = TocIndex()
-    classes = []
+    classes = {}
     keys = set()
-    for name, (b, _) in bl.by_name.items():
-        _, blob = bl.blob(name)
-        classes.append((b, blob))
-        for o, typ in node_types(blob, b[5]):
-            if typ == 1:
-                keys.add(struct.unpack_from("<I", blob, o + 0x2c)[0])
-    class_hashes = {b[0] for b, _ in classes}
+    for bl in stack:
+        for name, (b, _) in bl.by_name.items():
+            if b[0] in classes:
+                continue
+            _, blob = bl.blob(name)
+            classes[b[0]] = (b, blob)
+            for o, typ in node_types(blob, b[5]):
+                if typ == 1:
+                    keys.add(struct.unpack_from("<I", blob, o + 0x2c)[0])
+
+    def lookup(k):
+        for bl in stack:
+            e = bl.set.lookup.get(k)
+            if e is not None:
+                return bl, e
+        return None, None
+
     clips, groups, subclasses, missing = {}, {}, set(), set()
     for k in sorted(keys):
-        e = bl.set.lookup.get(k)
+        bl, e = lookup(k)
         if e is None:
             missing.add(k)
-            continue
-        if e[1] == 1:
-            if k in class_hashes:
-                subclasses.add(k)
-                continue
-            groups[k] = None
-        else:
+        elif e[1] != 1:
             clips[k] = e[3]
-    # Groups: re-read raw (tag hashes, clip key) records.
-    for k in list(groups):
-        e = bl.set.lookup[k]
-        base = bl.secs[0x9FD19C20][0] + e[2]
-        _, secs = read_dat1_sections(bl.d[base:])
-        ro, rz = secs[0x5025990D]
-        default, = struct.unpack_from("<H", bl.d, base + ro + 8)
-        ents = []
-        if 0x51A11F85 not in secs:
-            assert rz == 16, f"group {k:#x}: records without an entry section"
-            groups[k] = (default, ents)
-            continue
-        eo, _ = secs[0x51A11F85]
-        for r in range(ro + 16, ro + rz, 16):
-            off, _, n, _, nv = struct.unpack_from("<IBBHB", bl.d, base + r)
-            words = struct.unpack_from(f"<{2 * n + 2 + nv}I", bl.d, base + eo + off)
-            assert words[2 * n] == 0xffffffff and words[2 * n + 1] == 0xffffffff
-            variants = words[2 * n + 2:]
-            ents.append(([(words[2 * i], words[2 * i + 1]) for i in range(n)], variants))
-            for ck in variants:
-                ce = bl.set.lookup[ck]
-                assert ce[1] != 1, f"group {k:#x} member {ck:#x} is not a clip"
-                clips[ck] = ce[3]
-        groups[k] = (default, ents)
+        elif k in classes:
+            subclasses.add(k)
+        else:
+            groups[k] = group_record(bl, k, e)
+            for _, variants in groups[k][1]:
+                for ck in variants:
+                    _, ce = lookup(ck)
+                    assert ce[1] != 1, f"group {k:#x} member {ck:#x} is not a clip"
+                    clips[ck] = ce[3]
     headers = {k: clip_header(t, aid) for k, aid in sorted(clips.items())}
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "wb") as f:
         f.write(b"TSAG0001")
         f.write(struct.pack("<I", len(classes)))
-        for b, blob in classes:
+        for b, blob in classes.values():
             f.write(struct.pack("<20I", *b))
             f.write(struct.pack("<I", len(blob)))
             f.write(blob)

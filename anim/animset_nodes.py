@@ -20,8 +20,7 @@ HASHNAMES = {int(h, 16): n for h, _, n in (line.partition("\t") for line in open
 
 
 class Blobs:
-    def __init__(self, hero):
-        animset = HEROES[hero][0]
+    def __init__(self, animset):
         d = dag()
         self.clip_names = {crc64_path(d.names[j]): d.names[j].split("\\")[-1]
                            for j in d.dependencies(d.index_of(animset))}
@@ -131,7 +130,7 @@ def variables(blob, off, count):
 
 def main():
     hero = sys.argv[1]
-    bl = Blobs(hero)
+    bl = Blobs(HEROES[hero][0])
     if sys.argv[2] == "--group":
         for name in sys.argv[3:]:
             print(f"== {name}")

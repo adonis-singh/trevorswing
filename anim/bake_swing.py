@@ -26,7 +26,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 import retarget  # noqa: E402
-from animset_nodes import Blobs, parse, variables  # noqa: E402
+from animset_nodes import HEROES, Blobs, parse, variables  # noqa: E402
 
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
 TWISTS = (0.0, 0.5, 1.0)
@@ -239,7 +239,7 @@ def check(g):
 
 def main():
     rt = retarget.Retargeter()
-    bl = Blobs("peter")
+    bl = Blobs(HEROES["peter"][0])
     if "--check" in sys.argv:
         check(Graph(bl, "Web_Swing_RH_A", rt.src))
         return

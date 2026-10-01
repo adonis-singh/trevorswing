@@ -6,15 +6,17 @@ per-frame clock, node-tree durations, the blend-time rule and crossfades. `msm2:
 
 ## Data
 
-`anim/graph_data.py <hero> data/anim/graph/<hero>.tsag` writes the classes and clips of the hero's traversal
-animset (`miles_spiderman_traversal`, `hma_master\spiderman_traversal`) in the format `Data::Load` reads
-("TSAG0001"): per class the 80-byte built header words and the class blob; per clip lookup entry the kind
-(clip, group, sub-class, missing), flags, fps, duration, segment count, and for groups the default entry and
-per entry the sorted tags {key, value} and the variant clip keys.
+`anim/graph_data.py <hero> data/anim/graph/<hero>.tsag` writes the classes and clips of the hero's animset stack
+in the format `Data::Load` reads ("TSAG0001"): per class the 80-byte built header words and the class blob; per
+clip lookup entry the kind (clip, group, sub-class, missing), flags, fps, duration, segment count, and for groups
+the default entry and per entry the sorted tags {key, value} and the variant clip keys.
 
-The hero's graph also uses classes from other animsets (`hma_master\spiderman_traversal` classes in Miles'
-graph, e.g. Trick_Back_To_Back_ReSwing_Intro 0x09519aba; `miles_spiderman_base` / `spiderman_base` classes such
-as 0x053a4e47, 0x40a66ef2). These are not extracted yet; requests for them are reported as "not in the data".
+Stacks (first animset with a class or clip key wins): Miles `miles_spiderman_traversal`,
+`hma_master\spiderman_traversal`, `hma_master\miles_spiderman_base`; Peter `hma_master\spiderman_traversal`,
+`hma_master\spiderman_base`. Miles' swing processor requests classes that only the master traversal has
+(Trick_Back_To_Back_ReSwing_Intro 0x09519aba / _Kick 0x2978633b, Web_Swing_Kick_2RH_Pull 0xf232dd3c), and his
+fall state requests base classes (0x053a4e47, 0x40a66ef2, ...). Miles 1679 classes / 3545 clips / 334 groups,
+Peter 1444 / 3115 / 229. The precedence order between the stacked animsets is inferred, not traced.
 
 ## Functions (RVAs)
 
@@ -56,14 +58,12 @@ test keeps the current fall mode if every group of the requested class resolves 
 fall mode that does. Classes with a group whose clips have different durations (the swing kicks:
 0x568987b1, 0x9b0f4f04, 0xd104919c, 0xff0dd6e7, 0xe6e5760f, 0xa2dc00a0) are counted as approx.
 
-Result on the test set plus dev anim2/anim3 sessions (2026-10-01):
+Result on the test set plus dev anim2/anim3 sessions (2026-10-01, hero from session.json):
 
-- swing processor queries: 30910/30910 bit-exact
-- approx (tag-dependent group, random pick, sync, sub-class): 10867/12167; all 1300 failures are on the six
-  kick classes and match a Reverse fall mode (ReverseFall/ReverseSkydive) in Miles' groups, except
-  Web_Swing_FastFall_Kick_2RH 0x568987b1 in high_swings, recorded 1.8333 s: no Miles group clip has that
-  duration; the `hma_master\spiderman_traversal` class has it (clip 0xd73c878e).
-- other callers (layers last changed by an unrecorded request): 10374/44032, not a verification target.
+- swing processor queries: 33924/33924 bit-exact (high_swings and peter_zip_wings are Peter sessions)
+- approx (tag-dependent group, random pick, sync, sub-class): 9058/10169; all 1111 failures are Miles swing kick
+  classes with fall-mode-dependent groups, consistent with a Reverse fall mode (ReverseFall/ReverseSkydive).
+- other callers (layers last changed by an unrecorded request): 15661/87545, not a verification target.
 
 To make the kicks exact, record the actor's fall-mode tag (0x28f3b50 on all callers, or the tag set at
 graph +0x50 at each request).
