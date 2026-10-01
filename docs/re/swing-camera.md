@@ -672,6 +672,32 @@ The camera reset 0x105f0e0 (15 callers: hero states, teleports) runs FollowContr
 resets the blender and the mover (0x99a5c0), and re-applies the current asset. Not in the host yet; in the
 test its FollowController calls count as unported.
 
+The camera cut 0x105bf70(cm, blend time xmm1, direction r8, r9b) is called by hero states (0x104b8f0,
+0x104c100 twice, 0x1206b20, 0x1206d60, 0x13e3110, 0x13e38e0). When cm is the camera system's active camera,
+it runs FollowController::Update with snap and dt 0.01, then the camera-system blend (0x29873f0, 0x35df670).
+Otherwise it writes the direction to component+0x234 and calls the reset 0x105f0e0. The host has the first
+case as `HostCamera::cut` (hook cam_cut; zip_wall's 8 restarts in dev/camera-set2 are these calls).
+
+### CameraTargetBlender (port/camera/target_blender.cpp, `camera_target.h`)
+
+Camera2::CameraTargetBlender (ClassInfo 0xc1fe940, 0x130 bytes, ctor 0x33336b0) smooths the camera target
+position. The getter 0x3333780(out, actor) returns blender+0x48. Without a blender it uses the Camera
+component's target (vf 0x50), then the actor position. The batch 0x3333460 calls the update
+0x33343f0(b, out, target, hold_req) per blender. The target is the CameraTarget component (ClassInfo
+0xbae3290, Camera+0x88) with vfuncs 0x50 position, 0x58 matrix, 0x60 up, 0x68 velocity, 0x98 offset.
+- Settings 0x3333540(b, TargetTrackingData, snap) copies the CameraTargetTrackData gains and safe zones;
+  with snap the current up / forward gains jump to the new values, otherwise they ease towards them.
+- Update 0x33343f0: with no hold request, no snap / hold flag and no debug flag, it eases the up gains
+  (ExpDecay rate -4) and forward gains (-2.5) and runs the tracking step 0x3334c70. Otherwise it puts the
+  position on the target (plus the hold offset in target space), optionally setting the axis velocities
+  from that jump. Then catch-up, hold-offset decay (MoveTowardsV) and lead interpolation.
+- Tracking step 0x3334c70: adds the target offset, splits the lag (target minus position) into up, forward
+  and left parts in the actor frame, applies the left-angle and forward-distance safe zones (Hermite blend
+  0x3114bd0), springs each part (SpringStep, signed per-axis or by length), lets the up lag follow a falling
+  target after fall_delay, and writes position, delta and to_target.
+Test: tests/camera/camera_target (hooks ctb_update plus the mid-function reads ctb_dt, ctb_p, ctb_m,
+ctb_v, ctb_o, ctb_m2, ctb_v2, ctb_vel in camera.spec).
+
 Remaining external writes (camera_host on the 01:36 set) cover:
 - controller: swingcam vel_ovr, eb0 / eb8, +0x3e8 / +0x3f0, pivot / position fields, and SwingCam z / jump
   hold / aim / pitch overrides set by hero states;
