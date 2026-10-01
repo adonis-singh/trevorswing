@@ -1,0 +1,77 @@
+# Hero mover: MoverStandard and its ground processors
+
+Owner: perch-issue. Not ported yet. On the host, `ported.cpp` moverFrame() (ground height +0x1b8, contact time +0x6dc,
+height above ground +0x440/+0x448, +0x6e0 from one ray) and HostWallCrawl's crawlMove (displacement, RotToward to
+the surface normal, feet on a ray hit) stand in for it.
+
+## Classes
+
+| Class | ClassInfo | size | vtable | parent |
+|---|---|---|---|---|
+| MoverBase | 0xc22ae20 | 0x638 | 0x83cb4f8 | |
+| MoverStandard | 0xc22b320 | 0x780 | 0x83cb718 | MoverBase |
+| MoveProcessorGroundStandard | 0xc22c670 | 0x150 | 0x534b310 | 0xc22c470 |
+| MoveProcessorGroundWallCrawl | 0xb6a8850 | 0x780 | 0x5484538 | MoveProcessorGroundStandard |
+
+MoverStandard is the hero's [cache+0xf8]. Its processors are components found by handle: the active one at +0x760
+(+0x764 when +0x77c bit 23), a second at +0x768, and one at +0x48 that runs after the move.
+
+## Frame
+
+ClassInfo +0x10 batch 0x3510fb0 (MoverBase 0x3509170 is the same code): job 0x3509870 over the movers (parallel
+from 8), then vf12 on each.
+
+Job 0x3509870, per mover with +0x25 bit 0 (dt' = dt * time scale +0x18):
+1. vf10 0x350e8b0(dt'): the active processor's vf11 (+0x58)(dt'), then the +0x768 processor's vf11; +0x154 &= ~0x80;
+   +0x2b8 = +0x150 (a move was queued); +0x150 = 0.
+2. When +0x2b8: vf11 0x350e940, apply the move (below).
+3. +0x464 = +0x158 (0x1e4 bytes: the state of the previous frame).
+4. The +0x48 processor's vf10 (+0x50)(dt'). For MoveProcessorGroundStandard that is 0x3529830 (issue probes).
+
+vf12 0x350ebe0 -> 0x3514f20: surface material / audio messages (+0x1b0 ground entity, +0x15c contact entity,
++0x6dc > 0.001), the 0xedc4b61e message when +0x1a8 and the material changes, the material id +0x63c/+0x638. No
+motion.
+
+## Apply the move: vf11 0x350e940
+
+- Platform: with the 0xc22b980 component, 0x3521bc0(component, &rot, &target +0x2ac, &delta, +0x77c bit 25, &out,
+  +0x1ac); +0x600 = component +0xb8 (12 bytes); the delta (+0x11c..+0x124 minus +0x110..+0x118) is rotated by it and
+  written back.
+- +0x3b8/+0x3bc/+0x3c0 = target +0x2ac - (+0x128 + +0x134 + +0x11c) per axis.
+- vf26 0x350ff60, 0x3515440, vf24 0x350f4c0, vf23 0x350f490, 0x3513d10; then with the 0xc22b770 component
+  0x3518880(component, +0x400); +0x77c &= ~3; +0x745 = 0.
+
+## MoveProcessorGroundStandard
+
+The processor's mover comes from 0x3522da0(proc) (handle); m below. Fields used: m +0x4c (offset base for
+0x352b260), m +0x8c offset (actor space unless m +0xb8), m +0xa4 sweep radius, m +0xac probe length, m +0xb0 / +0xb4
+request filters, m +0x104 up axis, m +0x154 flags (0x8000 no ray, 0x10000 long probe, 0x20000 eight side rays,
+0x200000 offset added to hits), m +0x190..+0x1a4 a box (min, max) that caps the probe start.
+
+### Issue: vf10 0x3529830(proc, immediate)
+
+- Base P = proc +0x50 (proc +0x110 when +0x124 set: +0x50 = +0x110 first). Actor position A (0x3967b0). When
+  (A - P) . up > 0 and not +0x124, P moves up to A's height along up.
+- +0x121 = 0x35357e0(actor) != 0.
+- Start S = P + offset (world) + 0x352b260(proc, m +0x4c, m +0x8c). With a box: if the box centre's height along up
+  is below S's (relative to proc +0x50) and not +0x124, S drops to it.
+- End E = P + offset - L up with L = m +0xac, or with flag 0x10000 L = |offset.y| + (+0x121 ? 5 : 2).
+- proc +0x5c = S. Side vector s = actor row 2 without its up part, scaled to m +0xa4 (x = m +0xa4, others 0 when
+  shorter than 1e-15 squared).
+- Request proc +0x128: 0x2bce260(req, m +0xb0, 1), 0x2bd72c0, exclusions 0x2bd6cd0(req, 0x3522d10(proc)) and
+  0x2bd6bc0(req, actor), +0x13c &= ~1, 0x2bce040(req, m +0xb4, 1), proc vf14 (+0x70)(req).
+- Not while .data 0xc10e6f0 is set (then +0x70 = +0x78 = 0xffff, +0xc0 = +0xc8 = 0):
+  - immediate: +0xc0 = sphere sweep 0x2c00950(world, req, S, E, m +0xa4); unless 0x8000, +0xc8 = ray 0x2c00720(S,
+    E); with 0x20000, +0xd0.. = 8 rays S + s_i -> E + s_i, s_i = s turned i * 45 deg about up (RotateAxisAngle).
+    Each result goes through proc vf12 (+0x60).
+  - else, when +0x120, +0x121, +0x123 are clear: +0x122 toggles and 0x352b550(proc, req, S, E, s, m +0x4c, +0x122).
+  - else: +0x70 = Coll_IssueSweep(S, E, m +0xa4), unless 0x8000 +0x78 = Coll_IssueRay(S, E) and with 0x20000 the
+    8 side rays into +0x80..; then with +0x123 and not +0x120, 0x352b550(.., 1) and +0x122 = 1.
+- +0x123 = +0x124 = 0.
+
+### Collect: vf11 0x352a330
+
+Slot set k = 0 when +0x120 or +0x121, else (+0x122 ? 0 : 1). Results +0xc0.. = Coll_GetResult of the 10 handles of
+set k (sweep, ray, 8 side rays; each through vf12). For the sweep's first hit: the hit position is moved along
+the mover axis m +0x104 onto the line through the probe start (projection of hit - S on up), plus the offset with
+0x200000, and written back into the result (0x2bf1f90). The rest is still being read.
