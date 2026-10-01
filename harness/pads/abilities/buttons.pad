@@ -1,0 +1,35 @@
+# Peter (save peter_tower, standing on the roof): each button, trigger, stick click, d-pad direction and the
+# right stick alone for 20 frames with 40 idle frames between, then A, so the HTM input update's
+# Input_ActionDown queries (0x113d250) can be matched to pad buttons.
+# frames buttons lt rt lx ly rx ry
+60 - 0 0 0 0 0 0
+20 X 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 Y 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 B 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 LB 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 RB 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 LS 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 RS 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 - 255 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 - 0 255 0 0 0 0
+40 - 0 0 0 0 0 0
+20 UP 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 DOWN 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 LEFT 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 RIGHT 0 0 0 0 0 0
+40 - 0 0 0 0 0 0
+20 - 0 0 0 0 32767 0
+40 - 0 0 0 0 0 0
+8 A 0 0 0 0 0 0
+60 - 0 0 0 0 0 0
