@@ -207,7 +207,7 @@ hook pp_impacts 1b53480
   pre collider [[rcx+0x50]+0x50] 0x400
   pre motion_task [rcx+0x1898] 0x400
   pre iter rdx 0x38
-  graph contacts rdx 0x38 5 200
+  graph contacts rdx 0x38 5 64
   post regs
   post ped @rcx 0x1a00
   max_calls_per_frame 4
