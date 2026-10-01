@@ -35,8 +35,14 @@ FALL_MODES = {"kFallModeAirPose": 0xc2b934e1, "kFallModeAirPoseAggro": 0x1740f59
               "kFallModeFastFall": 0x46a67755, "kFallModeReverseFall": 0xcc0ac10d,
               "kFallModeReverseSkydive": 0xc09e8794, "kFallModeSkydive": 0x0e53ce1d}
 
-# Layer-0 classes requested by the swing processor (0x1329f00..0x132f400) in the test set and dev anim sessions.
-CLASSES = """Web_Swing_Intro_2RH Web_Swing_Intro_2LH Web_Swing_Intro_LH Web_Swing_Intro_RH Web_Swing_Kick_2RH_A
+# Layer-0 classes the swing processor (0x1329f00..0x132f400) requests: those in the test set and dev anim sessions
+# (anim/graph_trace.py), the full class names of hero_swinganimconfig's SwingAnimList, and InitAnim's constants
+# (port/anim/swing_initanim.cpp: the jerk-fall swings Web_Swing_FastFall_*).
+CLASSES = """Web_Swing_FastFall_RH Web_Swing_FastFall_LH Web_Swing_FastFall_2RH Web_Swing_Kick_2LH_Cross
+Web_Swing_Kick_2LH_Pull Web_Swing_Kick_LH_Inverted_A Web_Swing_Kick_LH_Spin_C Web_Swing_Kick_RH_Inverted_A
+Web_Swing_Kick_RH_Inverted_B Web_Swing_Kick_RH_Spin_C Web_Swing_Jump_Mid_8_ReSwing_Intro
+Web_Swing_Jump_Mid_8_ReSwing_Kick Web_Swing_Jump_Mid_7_ReSwing_Intro Web_Swing_Jump_Mid_7_ReSwing_Kick
+Web_Swing_Intro_2RH Web_Swing_Intro_2LH Web_Swing_Intro_LH Web_Swing_Intro_RH Web_Swing_Kick_2RH_A
 Web_Swing_Intro_Flop_2RH Web_Swing_2RH_A Web_Swing_Kick_2RH_B Web_Swing_Intro_Flop_LH Web_Swing_Kick_LH_A
 Web_Swing_Intro_Flop_2LH Web_Swing_Intro_Flop_RH Web_Swing_Kick_LH_B Web_Swing_Intro_From_FastFall_RH_A
 Web_Swing_RH_A Web_Swing_Kick_RH_B Web_Swing_LH_A Web_Swing_RH_Side_Intro Web_Swing_LH_Side_Intro

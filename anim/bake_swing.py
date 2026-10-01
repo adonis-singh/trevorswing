@@ -67,8 +67,8 @@ class Graph:
             for f in fields:
                 k = max(s for s in starts if s <= f)
                 self.binding[(k, (f - k) * 4)] = bl.label(h).removeprefix("name ")
-        kids = {c for n in self.nodes.values() for c in (n.get("a"), n.get("b"), n.get("child"), *n.get("children", ()))}
-        self.root, = [k for k, n in self.nodes.items() if n["type"] != 1 and k not in kids]
+        self.root = b[4] // 4  # class record word 4: root node byte offset (some classes hold unreferenced nodes)
+        assert self.root in self.nodes, (cls, b[4])
         self.clips = {}
 
     def members(self, group):
