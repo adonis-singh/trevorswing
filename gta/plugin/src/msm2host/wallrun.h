@@ -37,7 +37,7 @@
 // the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach
 // and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the HeroMoverManager feet, the
 // camera hint and the probe's basis (inactive). The exits to states the host does not run (leap, top mount, ledge,
-// vault, anim to vaultable, wall run anim entry, corner sling and hook, lane jumps, wall crawl, launch, vent, tunnel,
+// vault, anim to vaultable, wall run anim entry, corner sling and hook, lane jumps, launch, vent, tunnel,
 // swim, run, idle) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -57,6 +57,7 @@
 #include "msm2/wallrun_entry.h"
 #include "msm2/wallrun_jump.h"
 #include "msm2/wallrun_jumpstate.h"
+#include "msm2/wallrun_tocrawl.h"
 #include "msm2/wallrun_toledge.h"
 #include "msm2/wallrun_wrjump.h"
 #include "predict.h"
@@ -145,6 +146,10 @@ public:
     // HTM +0x608 TransitionWallRunTopCrest 0x1129d30(tm, &LedgeRef_Build(handle, t, flag), speed, 1) from
     // TransitionWallRunJump (HostOverLedge::topCrest, then AirDriver::enterOverLedge); true when the host took it.
     virtual bool topCrest(uint32_t handle, float t, bool flag, float speed) = 0;
+    // HTM +0x520 TransitionWallCrawl 0x1123280(tm, &point, &normal, handle, &velDir) from TryWallCrawlTransition
+    // 0x1427930 (HostWallCrawl::requestFromWallRun; point, normal and velDir in the wall entity's space); true when
+    // the host took it. The wall run's OnExit runs, then check() returns true.
+    virtual bool wallCrawl(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& velDir) = 0;
 };
 
 class HostWallRun {

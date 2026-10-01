@@ -122,6 +122,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallRunExitCalls,
                                  wr::WallRunRemoteCalls,
                                  wr::WallRunAnimCalls,
+                                 wr::WallRunToCrawlCalls,
                                  wr::WallRunEntryCalls,
                                  wr::WallJumpCalls,
                                  wr::WallRunJumpCalls,
@@ -334,11 +335,27 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     float MoverF6e0() override { return f->moverHeight; }
     bool LaneJump() override { return false; }
     bool LaneJumpDodge() override { return false; }
-    bool LedgeCheck() override { return false; }
+    bool LedgeCheck() override { return wr::TryWallCrawlTransition(d, *this); }
     bool RequestCornerHook(const wr::WallRunCornerHookRequest&) override { return false; }
     bool RequestIdle(uint32_t, const Vec3&, const Vec3&, const Vec3&) override { return false; }
     bool PortalTarget(Vec3*, Vec3*) override { return false; }
     bool RequestPortal(const Vec3&, const Vec3&) override { unreachable("portal"); }
+
+    // WallRunToCrawlCalls (ActorPosition is the jump's)
+    bool LedgePoint(Vec3* p) override {
+        const bool ok = probe.ledgePoint(pw, p);
+        syncProbe();
+        return ok;
+    }
+    void QueryBegin() override {}
+    void QueryEnd() override {}
+    bool SphereHit(const Vec3& from, const Vec3& to, float radius) override {
+        RayHit hit{};
+        return pw.world->sweep(from, to, radius, hit);
+    }
+    bool TransitionWallCrawl(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& velDir) override {
+        return h->wallCrawl(point, normal, handle, velDir);
+    }
 
     // WallRunExitCalls
     void BaseExit() override {}

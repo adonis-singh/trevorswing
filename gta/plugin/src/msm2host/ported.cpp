@@ -1407,6 +1407,12 @@ private:
                 air_.enterOverLedge(overLedge_, airFrame(), *ledges_, camera_, camMgr_);
                 airMotion();
                 return;
+            case WallNext::Crawl:
+                move_ = Move::WallCrawl;
+                crawlState_ = HostWallCrawl::State::None;
+                crawl_->enterFromWallRun(crawlFrameIn(), crawlHost_);
+                crawlPose();
+                return;
             case WallNext::None: break;
         }
         throw std::runtime_error("wall run left for a state the host does not run");
@@ -1479,6 +1485,12 @@ private:
                                         speed, true, o->overLedgeHero_))
                 return false;
             o->wallNext_ = WallNext::OverLedge;
+            return true;
+        }
+        bool wallCrawl(const Vec3& point, const Vec3& normal, uint32_t handle, const Vec3& velDir) override {
+            if (!o->crawl_->requestFromWallRun(o->crawlFrameIn(), o->crawlHost_, point, normal, handle, velDir))
+                return false;
+            o->wallNext_ = WallNext::Crawl;
             return true;
         }
     };
@@ -2348,7 +2360,7 @@ private:
     std::unique_ptr<HostWallRun> wallRun_;  // built at the first mode entry, which passes the world
     WallRunHostImpl wallRunHost_;
     bool wallRunReq_ = false;                // the swing's CheckTransitions requested the wall run
-    enum class WallNext { None, Jump, Fall, OverLedge };  // the exit the wall run's CheckTransitions took
+    enum class WallNext { None, Jump, Fall, OverLedge, Crawl };  // the exit the wall run's CheckTransitions took
     WallNext wallNext_ = WallNext::None;
     st::FallData wallJump_{};  // the wall jump's HeroStateJump request
     std::unique_ptr<OverLedgeTuning> overLedgeTun_;
