@@ -19,8 +19,12 @@
   sbs/high_swings.json :: sbs_host.py run sbs/corners_turns.json`, then `sbs_host.py render <dir> <cfg>` per config.
   Outputs are per config (`sbs_<cfg>.{json,csv,mkv}`); sbs_<cfg>.json records the plugin core hash/build time.
   All four runs so far used the core built 02:19 (traversal msm2swing+standin_air).
-- Batch on the ported-air build (core bde666775b29, 04:37): sbs-20261001-045233. padscript A pulse (f710653) batch
-  queued after it.
+- Batch on the ported-air build (core bde666775b29, 04:37): sbs-20261001-045233. On later builds GTA crashed twice
+  in ported air states (sbs-20261001-053236 swing_jump_chain f3369 Jump landing; sbs-20261001-055126 corners_turns
+  f158 Fall), posted for swing-host; high_swings of 055126 rendered (new test set recording).
+- Test set swapped 05:14 (recordings from 03:47): MSM2 timelines changed (high_swings Fall 115, Swing 131, WallRun
+  206); the export cache is keyed by the recording's session.json hash. Crashed runs now still render (capture
+  frame times line-buffered, run copies the plugin log and writes meta with `crash`).
 - Next: re-render when wall run, anim-blend
   (graph-driven clips) and the ported host camera land in the plugin. Open question to swing-host: host fall 128 ->
   swing 142 vs MSM2 Fall -> Swing 2 frames after RT (hunter lag is 1 frame, so not the hunter reset). Add `sbs/fall_rt170.json` if gta-host wants
@@ -118,3 +122,16 @@
   posted for swing-host / zip-port. The frozen swing_jump entry frame is gone.
 - padscript change (f710653): a held MSM2 A presses INPUT_JUMP on rows 1, 3, 5, ... of the hold, so GTA's jump
   fires on the first frame GTA accepts it (fresh press + moving ped). Plugin rebuilt from HEAD (build.sh).
+
+## 2026-10-01 06:00 — Crashes on the ported-air builds, test set swap
+
+- sbs-20261001-053236 (build f710653): swing_jump_chain died at script frame 3369 on the landing of a ported ground
+  Jump (32.19, -902.15, 30.77, vz -10.3). A pulse works: GTA jump fired ~105, hsp 8.0 at the RT row (Miles 8.0 at
+  his Fall); first attach 158 vs MSM2 130 (camera 23 deg right of the motion here, other GTA buildings in view).
+- Two boots failed on `bad zip tuning magic` (zip.tzt regenerated as TSZIP004 at 05:44, plugin built 05:46 from a
+  HEAD before a0dc234); rebuilt from HEAD 892a868.
+- sbs-20261001-055126: high_swings ran (MSM2 new recording: Jump 93, Fall 115, Swing 131; host fall 128 hsp 8.6,
+  swing 131 at 8.1 m/s vs 13.7, swing_release 257, gta 277); corners_turns died at script frame 158 in Fall
+  (76.42, -843.51, 87.75) right below the roof edge.
+- The old export cache would have paired pre-swap exports with post-swap videos (the render showed MSM2 WallGrasp at
+  frame 0); renders before 05:14 were consistent.
