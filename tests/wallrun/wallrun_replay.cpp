@@ -811,12 +811,12 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
   }
   std::map<std::string, size_t> jcur;
   size_t jumps = 0, jumped = 0;
-  const bool jump_hooks = rec.hook_by_name("TM_TransitionJump");
+  const bool jump_hooks = rec.hook_by_name("TM_WallJump");
   if (jump_hooks)
     for (const char* h : kJumpHooks) calls[h] = rec.calls(h);
   else
     std::printf("%s: no TransitionJump replay hooks\n", dir.c_str());
-  for (const ts::Call& t : jump_hooks ? rec.calls("TM_TransitionJump") : std::vector<ts::Call>{}) {
+  for (const ts::Call& t : jump_hooks ? rec.calls("TM_WallJump") : std::vector<ts::Call>{}) {
     JumpReplay x(k, t, rec.image_base);
     for (const char* h : kJumpHooks) x.q[h] = within(calls[h], jcur[h], t);
     std::span<const uint8_t> f = t.pre_dump("tmf");

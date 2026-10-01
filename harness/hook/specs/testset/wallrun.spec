@@ -651,7 +651,7 @@ hook SSM_RequestState 3676d30
   pre  data   r8 0x100
   post regs
 # TransitionJump 0x1111680 (HTM vf88, every caller) and its engine calls, for wallrun_replay.
-hook TM_TransitionJump 1111680
+hook TM_WallJump 1111680
   pre  regs
   pre  stk    rsp 0x30
   pre  vd     rdx 12
