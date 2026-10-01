@@ -358,8 +358,37 @@ ToFall 0x250 (vtable 0x546a1d8: OnEnter 0x13fe370, vf16 0x13fe5c0, OnExit 0x13fe
   products commuted, sums that only feed Sat or a compare, AngleBetween argument order, Sat before MatSlerp, and
   Sat on param whose largest value float(2pi * 1/2pi) is exactly 1).
 
+## ToFall state (ported, `port/wallcrawl/tofall.cpp`, API `msm2/wallcrawl_tofall.h`)
+
+ToJump and ToFall share OnEnter, motion, refresh and OnExit apart from setup, the motion's position and
+the Local camera (`port/wallcrawl/exit_common.h`, `ExitWorld` in `msm2/wallcrawl_exit.h`). Shared
+HeroStateWallCrawlToFall (0x250, posOff Vec3 +0x204 then rotOff +0x210): OnEnter 0x13fe370, setup 0x13fea10,
+motion 0x13ff8c0, vf16 0x13fe5c0, OnExit 0x13fe630. Local (0x150): OnEnter 0x13fffa0, CheckTransitions
+0x1400170, OnExit 0x1400350.
+
+- Setup: length = 1e30. anim = 0x1b7ed1bf (turning drop) when actor row 1 is misaligned with up by 0x144eba0
+  (d = row 1 . up; misaligned when |d| < 0.75 for d > 0, < 0.85 otherwise, or NaN), else 0xaf59eb07 (straight
+  drop). Without the clip: T = BasisYPos(A3, up, A row 1) moved 0.1 along its row 2, param 0, anim 0. Straight
+  drop: T = BasisYPos(BasisYPos(A3, -up, A row 2) applied to rm.t, up, A row 2); param is not written.
+  Turning drop: B = BasisFromDirY(up, -A row 1); param = Sat(angle / 2pi) as in ToJump with p from A row 2;
+  end point P = A applied to rm.t; f = A row 1 flattened to xz (max-abs prescale); h = 1 - Sat((A1.y + 0.5)
+  2.5); when f . (P - A3) < 0 (or NaN) P is pulled back onto the plane through A3 normal to f, blended by h;
+  P += 0.4 h f; floor probe from (P.x, A3.y - 0.25, P.z) to (P.x, A3.y - 4, P.z) raises P.y to the hit; T = (B, P).
+  Tail (both clips): M1 = R(rm.q) * A3; rotOff = T3 * Inverse(M1); posOff = Inverse(A3) (T3 - A applied to rm.t);
+  length = event 0x3bff28c9 (1e30 when negative).
+- Motion: as ToJump with the position (W applied to rm.t) + k * ent3 posOff.
+- Done (vf16): as ToJump and also done when anim is 0. Local CheckTransitions when done: fall request
+  (0x1134e30) with dir = NormXZ(-row 2 of start * ent), +0x80 = 0.25 row 2, velocity (0, min(max(hero vf+0xb0
+  (0.1).y, -2), 0), 0), then TM vf+0xb0. Local camera as ToJump without the Tm2d0 call.
+- Test: `wallcrawl_tofall_oracle` (54 call sites patched): 1M cases (seed 11), 9.60M steps, 0 mismatches
+  (807k with the clip, 513k turning, 315k floor hits, 320k at the alignment limits +-1 ulp, 320k end points with
+  f . (P - A3) exactly 0). mutate_tofall.py 87/110; the 23 misses are equivalent (compare-only orders, NaN-only
+  operand orders in the normalisations, a y column that is exactly (0,-1,0), and products whose NaN forces the
+  straight drop). FallRequest leaves +0x15..+0x17, +0x55..+0x57, +0x9a..+0x9f and the high nibble of +0x99
+  unwritten.
+
 ## Not ported yet
 
-The other states (Perch, Corner, ToFall, ToStand, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
+The other states (Perch, Corner, ToStand, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
 surface 0xf5fd80, and 0x144e4f0 (StickAt: StickDirection of CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05,
 4, 0)) for the host.

@@ -101,7 +101,14 @@ ToJump state: shared HeroStateWallCrawlToJump (OnEnter 0x1400760, setup 0x1400e0
   (not ToFall). Oracle tests/wallcrawl/tojump_oracle.cpp 1M cases (seed 7), 9.60M steps, 0 mismatches, ~11 s.
   mutate_tojump.py 82/92, misses equivalent; NaN-pair inputs and an exact -0.7 dot were needed for 7 of them.
 
-Next: ToFall, ToStand, then Perch, Corner, ToZip, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+ToFall state (43b8c40): shared HeroStateWallCrawlToFall (OnEnter 0x13fe370, setup 0x13fea10, motion 0x13ff8c0,
+  vf16 0x13fe5c0, OnExit 0x13fe630) and ToFallLocal (0x13fffa0/0x1400170/0x1400350) in port/wallcrawl/tofall.cpp;
+  the code shared with ToJump moved to port/wallcrawl/exit_common.h (ExitWorld). Oracle
+  tests/wallcrawl/tofall_oracle.cpp 1M cases (seed 11), 0 mismatches, ~9 s. mutate_tofall.py 87/110, misses
+  equivalent. The pull-back branch boundary (dd = 0) needed an end point mirrored about the actor with a
+  three-term sum: fl(fl(fl(a+b) - b) + b) == fl(a+b) for floats a, b, so a two-term end point never shows it.
+
+Next: ToStand, then Perch, Corner, ToZip, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes
