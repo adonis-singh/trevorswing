@@ -268,3 +268,14 @@ data/scratch/anim-blend/compose_probe.spec, compose_stack.py). Static follow-up 
   motion), 0x22dd890 (N-way node job: type 13 BlendN 0x1d302f0, 22 0x1d31210, 26 0x1d31ea0), 0x1d2f620 (mover DOFs
   only), 0x1d2f7c0 (bone sampler behind the clip adapter vtable 0x270a680, used by 0xbdcf80 jobs).
 - Frame accessor (0x1d287c0): +0 buffer, +8 layout {+0 6-byte DOF records, +0x10 count, +0x1c signature}.
+
+## Compose weighted commands and NaN order (10-02 01:20)
+
+blend 0x22d4780, add 0x22d34a0, addFill 0x22d5000 lifted without --call options; record layout in tse/compose.h.
+With the native simd path the oracle failed only in NaN payloads (blend 269, add 1389, addFill 980 of 2000):
+0xffc00000 from invalid operations meets the frames' 0xffffffff lanes, and LLVM may swap commutative packed ops
+and fold xor/and sign masks into fneg/fabs. Strict asm for add/mul/logic/blendv/sqrt only moved the failures.
+The same translations built with -DTSE_SIMD_PORTABLE gave 0, so compose.cpp binds `simd` to tse::simd::portable
+inside tse::compose::lifted before including runtime.h (LiftCpu and the helpers are then that namespace's own;
+no shared definition differs). 7 handlers x 20,000 cases, 0 mismatches; replacing the first add_ps by sub_ps in
+each new .inc fails blend 1983, add 1985, addFill 1875 of 2000.
