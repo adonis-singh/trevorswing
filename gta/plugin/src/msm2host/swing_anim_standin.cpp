@@ -85,6 +85,7 @@ public:
     void frameStart(float dt) override { graph_.advance(dt); }
     // The processor's animation fields keep their snapshot values.
     void initAnim(an::SwingAnimProc&, const an::SwingAnimIn&, const InitAnimHero&) override {}
+    void tag(uint32_t, uint32_t) override {}
 
 private:
     Graph graph_;
