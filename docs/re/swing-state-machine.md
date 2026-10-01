@@ -123,7 +123,8 @@ Release inputs computed first:
 - `forced` = `+0x620 != 0` or the attach object's handle `+0x48c` no longer resolves.
 - `lineBroken` = `0x1468470(SwingCollider this+0x140)` is false, or time-in-state > 0.25 and
   `+0x719`, or `+0x4f4 >= 0.1` (collider state).
-- `arc = 0x1339930(this)` returns 0, 1 or 2 (1 = automatic release, 2 = release requested).
+- `arc = 0x1339930(this)` returns 0, 1 or 2 (1 = automatic release, 2 = release requested); see
+  "AutoRelease 0x1339930" below.
 - `allowRelease` is false only while the `+0x72e` hold counter is still positive (it decrements each
   call) and none of the release reasons hold; tm+0x7c0 < 0 or `+0x72d` force it true.
 
@@ -166,9 +167,32 @@ order is exact; the target-state names are the ClassInfos each function referenc
   0x29bd860: table `[actor+0x80]`, 1024 slots of {ClassInfo*, component*}, index
   `(ClassInfo >> 4) & 1023`, linear probing. HeroStateSwing lands in slot byte offset 0x3740.
 - `0x1468470(drv+0x140)` runs the collider update 0x14678c0 with the frame dt, so collider bytes
-  drv+0x1a0..0x1a3 and +0x1c8..+0x1d7 change inside CheckTransitions. `0x1339930` (AutoRelease) writes
-  +0x3d0 and calls ComputeRelease(1, 0, 1). Both are effects of other workstreams' code; the test applies
-  their recorded post-states.
+  drv+0x1a0..0x1a3 and +0x1c8..+0x1d7 change inside CheckTransitions; the test applies the recorded
+  collider post-state. `0x1339930` (AutoRelease) is ported and runs inside the CheckTransitions port.
+
+### AutoRelease 0x1339930 (ported: port/state/swing_autorelease.cpp)
+
+`p` = SwingAutoBreakParams at `[drv+0x3b8]` (tracker +0x548; config.md names the fields).
+
+1. `pivot` = attach matrix +0x490 applied to localA +0x504, x = `(c*R2.x + a*R0.x) + (b*R1.x + T.x)`.
+   `Swing_ArcAngles(pivot, +0x404, +0x5bc, keepSign 0)` gives `tilt` and `arc` (port-swing, arc.h).
+2. `d = +0x404 - pivot`; `lineAngle = Atan2(Norm(d).y, LenXZ_MaxZX(Norm(d))) * -57.295776` (degrees,
+   positive when the hero is above the pivot); `len = Len(d)`.
+3. `t` = `clamp((len - LineLengthMin) / (LineLengthMax - LineLengthMin), 0, 1)` when the span exceeds
+   1e-4; else 0 below LineLengthMin, 1 above, 0.5 at it. `breakAngle = lerp(BreakAngleMin, BreakAngleMax, t)`.
+4. `+0x3d0 apexCap = 1e30`. `result = Len(+0x598) > ToJumpSpeed ? 1 : 2` (2 also when unordered).
+5. Volume test: if `+0x3c8` (volume object) is set, mode `+0x698 == 1` and `!(lineAngle > 60)`:
+   `h = 0x1007ff0(+0x3c8)`, `apexCap = h - 2.5`, ComputeRelease(auto 1, lineBroken 0, requested 1);
+   `ty = vel.y / gravity`; return `result` when `(ty*vel.y - 0.5*gravity*ty*ty) + actor y >= h - 3.5`.
+6. If mode != 3 and (`+0x674 == 0` or `+0x675 != 0`): with `0x1138d30(tm)` (assist mode) `breakAngle =
+   lerp(ToggleBreakMin, ToggleBreakMax, clamp(+0x468, 0, 1))`. Return `result` when
+   (`!(lineAngle >= breakAngle)` and `!(0 >= +0x59c)` and mode != 0) or
+   (`!(tilt > PlaneAngleMax)` and `arc >= 180 - breakAngle`).
+7. Return 0.
+
+Test-set coverage: 11401 calls, 7 return 1 and 4 return 2 (hitches, corners_turns, high_swings, swing_dive,
+peter_zip_wings, web_zip, abilities_ground, swing_hang, swing_walls). Step 5 never runs (+0x3c8 is never set
+in the test set) and the assist-mode angle is never used.
 - The random choice uses xorshift128 0x307ec20 over the 16-byte state at 0xc149df8.
 - TransitionSwingJump data (constructor 0xf3b840, 0x58 bytes): +0x08 0xeef2044b, +0x0c 0x3e,
   +0x10..+0x1c and +0x30 = 1e30 (unset), +0x20/+0x24/+0x2c/+0x34 = -1, rest 0; the swing driver sets
@@ -660,6 +684,14 @@ processor's OnEnter 0x1328600; on exit the driver's OnExit 0x1330b80 runs before
    - +0x76e bit 4 cleared; 0xf32d60: +0xe4 = world attach point (attach matrix +0x490 applied to +0x504),
      +0xf0 = +0x598 velocity.
    - 0x1338550(drv, +0x61c, 4 outputs); when it returns true and +0x729 is 0, 0xf33650(trk, outputs).
+     ReleaseMomentum (ported, port/state/swing_momentum.cpp): false when mode == 3, `[cache+0x80]` is null
+     or the stage count is 0. Config `C` = GetHeroSwingConfig +0xda8: stages (0x40 bytes: +0x08 angle,
+     +0x30..+0x3c values) at the 0x3098730 reference +0xdc0 (manual, count +0xdc8) or +0xdd0 (auto, count
+     +0xdd8). `perk` = 0x1596290(hero component 0xb6b7710) +0xc, 1 without it. With +0x675 and mode 1:
+     outputs `perk*C+0x00, C+0x04, C+0x0c, C+0x08`. Otherwise target = +0x618 + 90; walk the stages from 1
+     while `!(stage.angle > target)` (t = 1, both ends on that stage); at the first larger angle t =
+     clamp((target - prev.angle) / span, 0, 1) (span <= 1e-4: 0 below, 1 above, 0.5 at). Outputs
+     `lerp(+0x30)*perk, lerp(+0x34), lerp(+0x3c), lerp(+0x38)`.
    - With +0x675 and mode 1 (loop), 0xf2d780: +0x398 += clamp(min(cfg +0x1028, +0x1054) - +0x398, 0,
      +0x1050), +0x39c = max(+0x39c, cfg +0x1058) (HeroSwingConfig).
    Each of the first four setters sends tracker event 0x1f, 0x16 (only when jb > 0), 0x1c, 0x2b once per
