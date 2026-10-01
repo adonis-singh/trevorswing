@@ -449,7 +449,6 @@ private:
         input_->update(t, clk, *this);
         stickDir_ = st::TmGet<Vec3>(t, 0x760);
         stickMag_ = t.f7d4;
-        stickAngle_ = st::TmGet<float>(t, 0x7e0);
     }
 
     // TmInputHost
@@ -555,8 +554,9 @@ private:
         f.hero = xf_;
         f.camera = cam_;
         f.hasCamera = true;
-        f.stick = stickDir_;
-        f.stickMag = stickMag_;
+        const msm2::stick::Args a{true, 0.0f, 0.03f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
+        float angle;
+        f.stick = input_->stickWorld(a, &f.stickMag, &angle, *this);
         f.moverVel = moverVel(true);
         f.transitionDisabled = tm().f7c0 < 0;
         f.setting5b = tun_->assist;
@@ -738,7 +738,8 @@ private:
         f.camera = cam_;
         f.cameraFinal = cam_;
         f.fovRad = std::fmin(fov_ * 0.0174532925f, 2.44346f);
-        f.stick = {stickDir_, stickMag_, stickAngle_};
+        const msm2::stick::Args a{true, 0.02f, 0.16f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
+        f.stick.dir = input_->stickWorld(a, &f.stick.mag, &f.stick.ang, *this);
         f.rtDown = input_->down(kActSwing, true);
         f.ltDown = input_->down(msm2::zip::kActAim, true);
         f.tm7c0 = static_cast<uint32_t>(tm().f7c0);
@@ -1378,7 +1379,7 @@ private:
     Vec3 pos_{}, prevPos_{}, vel_{}, forward_{0, 0, 1}, disp_{};
     float moverDt_ = 0.0f;  // dt of the step that moved the hero to pos_
     Vec3 stickDir_{}, camForward_{0, 0, 1};
-    float stickMag_ = 0, stickAngle_ = 0, groundAbove_ = 100.0f;
+    float stickMag_ = 0, groundAbove_ = 100.0f;
     bool grounded_ = false, steep_ = false, landReq_ = false;
     msm2::SwingAction action_{};
     int actions_ = 0;
