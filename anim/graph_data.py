@@ -93,6 +93,12 @@ EVENT_TYPES = {
     0xC2B52C3B,  # zip payload (+0x138, +0x164)
     0x9716C2CB,  # (+0x144)
     0x2C38E1A9,  # air trick chainable range (port/abilities/air_tricks.cpp kTrickRangeKey)
+    # Wall crawl (HostWallCrawl).
+    0x02AE5C33,
+    0x372BBE14,
+    0x4E54FA8F,
+    0x07EFF416,
+    0xA2DB0E32,
 }
 S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
 # Float members of the payload objects: the deserializer converts integer values to the member type.

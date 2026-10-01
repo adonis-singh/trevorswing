@@ -132,11 +132,14 @@ class AnimClip:
 
     def root_motion(self):
         """Root (entity) motion track from section 0xE08AA35F, relative to the clip start, or None for
-        in-place clips (record count 0). Port of 0x28b9150 (16-byte record variant, one track).
-        Header: u8 packing (0 = 16-byte records), u8 track flags (1 = scalar channel, 4 = second track),
-        u16 record count (frame_count, +1 for loop clips), i32 at +0x3c = extra offset; records at
-        0x7c + offset: i16 quat xyzw * 2^-15, i16 translation * 2^-byte14, i8 scalar at byte 15
-        (value * 2/255 + 1/255). Returns rot (N,4) xyzw, trans (N,3), scalar (N,) or None."""
+        in-place clips (record count 0). Port of 0x28b9150 (one track).
+        Header: u8 packing (0 = 16-byte records, else 32-byte), u8 track flags (1 = scalar channel, 4 = second
+        track), u16 record count (frame_count, +1 for loop clips), i32 at +0x3c = extra offset; records at
+        0x7c + offset. 16-byte: i16 quat xyzw * 2^-15, i16 translation * 2^-byte14, i8 scalar at byte 15.
+        32-byte: u64 smallest-three quat (0x31242c0: signed 20-bit fields at bits 0, 20, 40 * 1.3487e-6, bits
+        60..63 the index of the omitted component, sqrt(1 - sum of squares), 0x3123320 then normalises), f32
+        translation at +8, i8 scalar at +0x14. Scalar = value * 2/255 + 1/255. Returns rot (N,4) xyzw,
+        trans (N,3), scalar (N,) or None."""
         o = self._secs.get(S_MOTION)
         if o is None:
             return None
@@ -145,9 +148,21 @@ class AnimClip:
         packing, tflags, n = struct.unpack_from("<BBH", d, o)
         if n == 0:
             return None
-        assert packing == 0, "32-byte float motion records not ported"
         assert not tflags & 4, "second motion track not ported"
         start = o + 0x7c + struct.unpack_from("<i", d, o + 0x3c)[0]
+        if packing:
+            rec = np.frombuffer(d, np.uint8, n * 32, start).reshape(n, 32)
+            q = rec[:, :8].copy().view("<i8")[:, 0]
+            abc = np.stack([(q << s) >> 44 for s in (44, 24, 4)], 1).astype(np.float32) * np.float32(1.3487e-06)
+            omit = (q.view("<u8") >> 60).astype(np.int64)
+            big = np.sqrt(np.maximum(1.0 - (abc.astype(np.float64) ** 2).sum(1), 0.0))
+            rot = np.empty((n, 4))
+            for i in range(n):
+                rot[i] = np.insert(abc[i].astype(np.float64), omit[i], big[i])
+            rot /= np.linalg.norm(rot, axis=1, keepdims=True)
+            trans = rec[:, 8:20].copy().view("<f4").astype(np.float64)
+            scalar = rec[:, 20].view(np.int8) * (2.0 / 255.0) + (1.0 / 255.0) if tflags & 1 else None
+            return rot, trans, scalar
         rec = np.frombuffer(d, np.uint8, n * 16, start).reshape(n, 16)
         v = rec[:, :14].copy().view("<i2").astype(np.float64)
         rot = v[:, 0:4] / 32768.0
