@@ -6,7 +6,7 @@
 // Scenarios as perch_host: every 7th roof-edge path (perch type 3), both sides of its middle point, the hero
 // 14 m out and 8 m below facing it. Frames at 30 Hz in MSM2 order: graph Advance, check() (or start() on the
 // first frame after the target resolves), motion() (the hero moves by its displacement and turns to its
-// facing; the mover velocity is the last displacement over dt), HostPerch::frame(), batchB(). The jump is
+// facing; the mover velocity is the last displacement over dt), HostPerch::update() + issue(), batchB(). The jump is
 // pressed from the launch start: the first press sets processor +0x509, which keeps the window from ending
 // before CanLaunch; without a press the window ends on the ledge perch exit, which this host does not take.
 // Checked: no host query throws; every started launch reaches the launch jump within 6 s, with a finite
@@ -203,7 +203,8 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir,
         const Vec3 cam = add(sub(hero, mul(norm({fwd.x, 0.0f, fwd.z}), 3.0f)), {0.0f, 1.5f, 0.0f});
         const TargetingView view = makeView(hero, norm({fwd.x, 0.0f, fwd.z}), cam, p);
         msm2host::PerchFrame pf{&view, hero, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.5f, dt, frame};
-        perch.frame(pf, cw);
+        perch.update(pf, cw);
+        perch.issue(pf, cw);
         if (launch.active()) launch.batchB(lf, cw);
       }
       const auto* db = reinterpret_cast<const uint8_t*>(&launch.driver());

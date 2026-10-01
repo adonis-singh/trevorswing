@@ -76,6 +76,7 @@ struct HostPerch::Impl {
     alignas(16) L::PerchTargeting t;
     const PerchFrame* f = nullptr;
     World* world = nullptr;
+    float dt = 0.0f;  // this frame's scaled dt, from update() for issue()
 
     // Collision queries of one issue: handle gen << 16 | slot (never 0 or 0xffff), result token slot + 1.
     struct Line {
@@ -324,7 +325,7 @@ HostPerch::~HostPerch() = default;
 
 void HostPerch::reset() { m_->reset(); }
 
-void HostPerch::frame(const PerchFrame& f, World& w) {
+void HostPerch::update(const PerchFrame& f, World& w) {
     Impl& m = *m_;
     m.f = &f;
     m.world = &w;
@@ -332,16 +333,29 @@ void HostPerch::frame(const PerchFrame& f, World& w) {
     t.View = reinterpret_cast<uint64_t>(f.view);
     float scale;
     std::memcpy(&scale, reinterpret_cast<const uint8_t*>(&t) + 0x18, 4);
-    const float dt = f.dt * scale;
-    L::ResolveFrame(t, f.frame, dt, false, m.sweepQ, m.changeQ);
+    m.dt = f.dt * scale;
+    L::ResolveFrame(t, f.frame, m.dt, false, m.sweepQ, m.changeQ);
     lg::HunterFrame(*m.hunter, f.heroPos, f.view->Facing, m.ledges, m.ledges);
-    L::SetupFrame(t, *f.view, dt, m.setupQ, m.markupQ);
+    m.f = nullptr;
+    m.world = nullptr;
+}
+
+void HostPerch::issue(const PerchFrame& f, World& w) {
+    Impl& m = *m_;
+    m.f = &f;
+    m.world = &w;
+    L::PerchTargeting& t = m.t;
+    L::SetupFrame(t, *f.view, m.dt, m.setupQ, m.markupQ);
     m.lines.clear();
     m.gen = m.gen == 0xffff ? 1 : m.gen + 1;
     L::IssueFrame(t, *f.view, m.tun->set, m.tun->traverseGlobal != 0, f.frame, m.gatherQ, m.issueQ);
     m.f = nullptr;
     m.world = nullptr;
 }
+
+const lg::Hunter& HostPerch::hunter() const { return *m_->hunter; }
+
+const L::LedgePathComponent* HostPerch::components() const { return m_->comps.data(); }
 
 const L::PerchRecord* HostPerch::resolvedTarget(uint32_t frame) {
     return L::ResolvedTarget(m_->t, frame, false, m_->sweepQ);

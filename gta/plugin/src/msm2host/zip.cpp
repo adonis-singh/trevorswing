@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "ledgeworld.h"
 #include "msm2/zip.h"
 #include "msm2/zip_crest.h"
 #include "msm2/zip_manager.h"
@@ -113,7 +114,96 @@ private:
     Slot slots_[kSlots];
 };
 
+[[noreturn]] void noCustomLaunch() { throw std::logic_error("HostZip perch sweeps: LS has no CustomPointLaunch"); }
+
+// The perch sweeps 0x1149db0 resolved at issue time over World, read back by 0x1148210 until the next issue.
+// Handles gen << 16 | slot (never 0 or 0xffff), result token slot + 1. Hits carry no entity (id 0 matches no
+// record) and kind 0.
+class PerchLines final : public msm2::launch::IssueQueries, public msm2::launch::SweepQueries {
+public:
+    World* world = nullptr;
+
+    void next() {
+        lines_.clear();
+        gen_ = gen_ == 0xffff ? 1 : gen_ + 1;
+    }
+
+    uint64_t Entity(uint32_t id) override { return id; }
+    uint64_t Component(uint64_t, uint32_t) override { return 0; }
+    uint64_t CustomLaunchIgnore(uint64_t) override { noCustomLaunch(); }
+    bool CustomLaunchActive(uint64_t) override { noCustomLaunch(); }
+    uint64_t CustomLaunchEntity(uint64_t) override { noCustomLaunch(); }
+    const msm2::launch::LaunchShape* Shape(uint64_t) override { noCustomLaunch(); }
+    void Ignore(uint64_t) override { noCustomLaunch(); }
+    void Unignore(uint64_t) override { noCustomLaunch(); }
+    uint32_t Sweep(const Vec3& a, const Vec3& b, float radius) override {
+        RayHit h{};
+        const bool hit = world->sweep(a, b, radius, h);
+        return issue(hit, h);
+    }
+    uint32_t Ray(const Vec3& a, const Vec3& b) override {
+        RayHit h{};
+        const bool hit = world->ray(a, b, h);
+        return issue(hit, h);
+    }
+
+    bool Ready(uint32_t h) override { return line(h) != nullptr; }
+    uint64_t Result(uint32_t h) override {
+        const Line* l = line(h);
+        return l && l->hit ? (h & 0xffff) + 1 : 0;
+    }
+    uint32_t HitKind(uint64_t) override { return 0; }
+    const msm2::launch::CollHitInfo* Hit(uint64_t) override { return &noEntity_; }
+    Vec3 HitPos(uint64_t res) override { return lines_[res - 1].pos; }
+
+private:
+    struct Line {
+        bool hit;
+        Vec3 pos;
+    };
+    uint32_t issue(bool hit, const RayHit& h) {
+        lines_.push_back({hit, h.pos});
+        return gen_ << 16 | uint32_t(lines_.size() - 1);
+    }
+    const Line* line(uint32_t h) const {
+        const uint32_t slot = h & 0xffff;
+        if (h >> 16 != gen_ || slot >= lines_.size()) return nullptr;
+        return &lines_[slot];
+    }
+    std::vector<Line> lines_;
+    uint32_t gen_ = 1;
+    msm2::launch::CollHitInfo noEntity_{};
+};
+
 }  // namespace
+
+// ---- ZipLedgeWorld ---------------------------------------------------------------------------------------------
+
+ZipLedgeWorld::ZipLedgeWorld(tslp::LedgeWorld& paths, const msm2::launch::LedgePathComponent* comps)
+    : paths_(paths), comps_(comps) {
+    const uint32_t n = paths.view().header->path_count;
+    if (n >= 0x100000) throw std::runtime_error("more LedgePaths than a perch record id holds");
+    ents_.resize(n);
+    for (uint32_t i = 0; i < n; i++) ents_[i] = {&paths.xform(i), 0, {}, i + 1};
+}
+
+const z::PerchEntity* ZipLedgeWorld::Standing() { return nullptr; }
+
+const z::PerchEntity* ZipLedgeWorld::Entity(uint64_t h, const msm2::launch::LedgePathComponent** comp) {
+    if (h == 0 || h > ents_.size()) return nullptr;
+    *comp = &comps_[h - 1];
+    return &ents_[h - 1];
+}
+
+const msm2::ledge::CurveXform* ZipLedgeWorld::resolve(uint64_t h, Vec3* joint) { return paths_.resolve(h, joint); }
+
+uint64_t ZipLedgeWorld::PathHandle(const msm2::ledge::CurveXform& x) { return x.entity; }
+
+const msm2::ledge::CurveXform* ZipLedgeWorld::Path(uint64_t h, const msm2::launch::LedgePathComponent** comp) {
+    if (h == 0 || h > ents_.size() || uint8_t(ents_[h - 1].xform->f5c >> 24) != 4) return nullptr;
+    *comp = &comps_[h - 1];
+    return ents_[h - 1].xform;
+}
 
 // ---- HostZip ---------------------------------------------------------------------------------------------------
 
@@ -130,6 +220,9 @@ struct HostZip::Impl final : z::FanWorld,
     z::TargetingCtx ctx{};
     z::ZipEntry entry{};
     z::TargetingFlags fl{};
+    alignas(16) z::PerchPool pool;
+    z::PerchPick pick{};
+    PerchLines perchLines;
     z::WebZipManager mgr{};
     uint32_t* rng;  // the host's engine RNG state (.data 0xc149df8)
     msm2::tracker::Tracker* trk;
@@ -150,8 +243,12 @@ struct HostZip::Impl final : z::FanWorld,
         for (auto& row : ctx.fan)
             for (auto& h : row) h = 0xffff;
         ctx.probe_ray = ctx.probe_sweep = 0xffff;
+        ctx.skip_time = -1.0f;  // 0x1140280
         entry = {};
         fl = {};
+        std::memset(&pool, 0, sizeof pool);
+        pick = {};
+        perchLines.next();
         mgr = {};
         mgr.reset = mgr.reset_b = -1.0f;
         mgr.b60 = 1;
@@ -272,12 +369,15 @@ struct HostZip::Impl final : z::FanWorld,
     }
 
     z::ContextInputs contextInputs(const ZipFrame& fr) const {
-        // Not in the hosted states (0 on every port-zip-13 frame): the HTM queries 0x11387d0/0x11389b0/0x1138620,
-        // the camera +0x68 flag, HeroStateAirTrick2Local, and the mover plane (macro 0x4000, wall crawl).
+        // Not in the hosted states (0 on every port-zip-13 frame): the camera +0x68 flag and the mover plane (macro
+        // 0x4000, wall crawl).
         z::ContextInputs in{};
         in.macro = fr.macro;
         in.mover_716 = fr.moverMode;
         in.htm = true;
+        in.htm_387d0 = fr.htm387d0;
+        in.htm_389b0 = fr.htm389b0;
+        in.htm_38620 = fr.htm38620;
         in.rt_down = fr.rtDown;
         in.lt_down = fr.ltDown;
         in.tracker_76f = fr.tracker76f;
@@ -287,7 +387,13 @@ struct HostZip::Impl final : z::FanWorld,
         in.mover_plane = fr.moverPlane;
         in.comp_b24b850 = fr.swingState;
         in.comp_b247140 = fr.jumpState;
+        in.comp_b242f10 = fr.airTrickState;
         in.tracker_state = (uint32_t)msm2::tracker::JumpState(*trk);
+        in.swing_attach = fr.swingAttach;
+        in.swing_floor = fr.swingFloor;
+        in.swing_tan = fr.swingTan;
+        in.jump_gravity = fr.jumpGravity;
+        in.jump_gravity_target = fr.jumpGravityTarget;
         return in;
     }
 };
@@ -326,7 +432,7 @@ void HostZip::stateChanged(ZipState s) {
     z::ManagerStateChange(m.mgr, m);
 }
 
-void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points) {
+void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLedges& ledges) {
     Impl& m = *m_;
     m.q.world = &w;
     m.points = &points;
@@ -341,14 +447,35 @@ void HostZip::target(const ZipFrame& f, World& w, ZipPoints& points) {
     num.cfg_9dc = m.tun->cfg9dc;
     num.lock = true;  // the HeroAbilityLock exists and holds no lock
     num.floor = -1e30f;  // no actor with component class 0xb2622b0
+    num.vel = f.moverVelPlatform;
+    num.stick_dir = f.stickCtx.dir;
+    num.stick_mag = f.stickCtx.mag;
     z::ContextHead(m.ctx, num);
+    z::ContextMotion(m.ctx, num);
     const z::ContextInputs in = m.contextInputs(f);
     z::ContextFlagsPreAim(m.ctx, m.fl, in);
     m.ctx.aim = z::Aim(m.ctx, f.camera, f.hero, f.stick, m.fl.f1503f != 0);
     z::ContextFlagsPostAim(m.ctx, in);
     z::ContextTail(m.ctx, num);
-    z::Fan(m.ctx, m.entry, m.fl, z::FanOrigin(m.ctx, -1.0f), m);
+    std::memset(&m.pool, 0, sizeof m.pool);  // 0x114d500
+
+    const Vec3 o = z::FanOrigin(m.ctx, -1.0f);
+    z::PerchCtx pc;
+    std::memcpy(&pc, &m.ctx, sizeof pc);
+    z::GatherPerches(pc, m.pool, ledges.list, ledges.count, *ledges.world);
+    m.perchLines.world = &w;
+    m.perchLines.next();
+    z::IssueAltSweeps(m.pool, m.pick, o, m.perchLines);
+    m.perchLines.world = nullptr;
+    z::Fan(m.ctx, m.entry, m.fl, o, m);
 }
+
+const msm2::launch::PerchRecord* HostZip::perchTarget() {
+    Impl& m = *m_;
+    return z::SelectPerch(m.pool, m.pick, m.perchLines);
+}
+
+void HostZip::skipTarget(uint32_t id, float time) { z::SkipTarget(m_->ctx, id, time); }
 
 bool HostZip::start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w) {
     Impl& m = *m_;

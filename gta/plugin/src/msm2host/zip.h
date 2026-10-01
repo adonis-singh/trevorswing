@@ -1,5 +1,6 @@
 // MSM2 web zip on the host, all port code (port/zip): the targeting that runs every frame (HeroTraversalTargeting:
-// fallback 0x114e8b0, context flags 0x11414b0 with the aim 0x1148b20, fan 0x114c900), the re-zip manager
+// fallback 0x114e8b0, context 0x11414b0 with the aim 0x1148b20, perch candidates 0x1142750 / 0x1149db0 / 0x1148210,
+// fan 0x114c900), the re-zip manager
 // (HeroWebZipManager 0x1161e50 / 0x1162000 / 0x1162150), the start from the air driver's vf36 0x12eab40 through
 // TM_TransitionWebZip 0x111b670 (td build, driver OnEnter 0x1394260, entry effects 0x1394c10, processor OnEnter
 // 0x1390520, vf22/vf23), and the zip frame (CheckTransitions 0x1394750 with the exit velocity, probes 0x1396a30,
@@ -21,14 +22,20 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "msm2/state.h"
 #include "msm2/tracker.h"
 #include "msm2/zip.h"
 #include "msm2/zip_ledge_crest.h"
+#include "msm2/zip_perch.h"
 #include "msm2/zip_target.h"
 #include "msm2/zip_td.h"
 #include "traversal.h"
+
+namespace tslp {
+class LedgeWorld;
+}
 
 namespace msm2host {
 
@@ -45,12 +52,17 @@ struct ZipFrame {
                                       // (list +0x78 of .data 0x9efee10: with shake and roll), else as 'camera'
     float fovRad;                     // 0x29851a0: camera FOV in radians, at most 2.44346
     msm2::zip::StickQuery stick;      // StickWorldDirection 0x144e060 with the aim query's arguments
+    msm2::zip::StickQuery stickCtx;   // the same with the context's (third argument 0 instead of 0.16); ang unused
+    Vec3 moverVelPlatform;            // MoverStandard vf+0x80 with platform motion (r8 0), the context's +0x148
     bool rtDown, ltDown;              // 0x1056910: swing trigger 0xcd07a28, aim 0x514d1888
     uint32_t tm7c0;                   // HTM +0x7c0 flag bits
     uint32_t tm7d0;                   // HTM +0x7d0 flag bits
     uint8_t tm801;                    // HTM +0x801
     uint32_t tmA7c;                   // HTM +0xa7c zip kind
     float tmA8c;                      // HTM +0xa8c seconds since the last ground jump
+    // HTM queries of the context: 0x11387d0 (+0x801 bit 6), 0x11389b0 (+0x7ff bit 2), 0x1138620 (air trick input:
+    // hold time +0xaf8 above 0.0001 or +0xb00).
+    bool htm387d0, htm389b0, htm38620;
     Vec3 cacheD24;                    // [[HTM+0x658]+0xf0]+0xd24 (read with HTM +0x7d0 bit 2)
     uint8_t tracker76f;               // HeroTraversalTracker +0x76f
     uint8_t trackerWall[0x18];        // HeroTraversalTracker +0x104..+0x11b, the wall plane (read with macro 0x4)
@@ -66,6 +78,12 @@ struct ZipFrame {
                                       // standable (slope, surface flags), 2 airborne (the air states and the zip)
     bool swingState;                  // the hero has a HeroStateSwingLocal driver (targeting +0x23e)
     bool jumpState;                   // the hero has a HeroStateJumpLocal driver (targeting +0x23f)
+    bool airTrickState;               // the hero has a HeroStateAirTrick2Local driver (targeting +0x241)
+    // With swingState, the SwingDriver's Swing_WorldAttachA 0x1339490, floor height +0x580 and arc tangent +0x5bc.
+    Vec3 swingAttach;
+    float swingFloor;
+    Vec3 swingTan;
+    float jumpGravity, jumpGravityTarget;  // with jumpState: the jump driver's +0x24c and +0x250
     bool groundActive;                // MoverStandard +0x460: ground under the hero (zip ground clamp)
     float groundHeight;               // MoverStandard +0x398
     bool contactSet;                  // MoverStandard +0x2a8: a wall contact (normal at +0x290) is set
@@ -94,7 +112,8 @@ public:
     virtual ~CrestHost() = default;
     // 0x1056430(input, kSwing 0xcd07a28, 0.2, -1.0, 0, 0).
     virtual bool SwingHeld() = 0;
-    // 0x1148210: the perch record the targeting holds (0x130 bytes, msm2/launch_tm.h PerchRecord), or null.
+    // 0x1148210: the perch record the targeting holds (0x130 bytes, msm2/launch_tm.h PerchRecord), or null. The GTA
+    // host returns HostZip::perchTarget(); the replay test the recorded record.
     virtual const uint8_t* PerchTarget() = 0;
     // 0x1393920 on the record's handle: when it resolves to a zip point object (type +0x5f == 4), its matrix and
     // the local point 0x310f440(obj+0x80, t); false otherwise.
@@ -126,6 +145,33 @@ public:
     virtual bool cone(const Vec3& origin, const Vec3& dir, float len, float deg, Vec3& out) = 0;
 };
 
+// The perch candidates' world over the LS LedgePaths (entity handle = path index + 1) and their LedgePath
+// components (by handle - 1, HostPerch's). Entities carry index 0 and serial = handle, so a record's Id
+// (0x114f6c0: index << 20 | serial) is the path handle. The hero never stands on a LedgePath.
+class ZipLedgeWorld final : public msm2::zip::PerchWorld {
+public:
+    ZipLedgeWorld(tslp::LedgeWorld& paths, const msm2::launch::LedgePathComponent* comps);
+    const msm2::zip::PerchEntity* Standing() override;
+    const msm2::zip::PerchEntity* Entity(uint64_t h, const msm2::launch::LedgePathComponent** comp) override;
+    const msm2::ledge::CurveXform* resolve(uint64_t h, Vec3* joint) override;
+    uint64_t PathHandle(const msm2::ledge::CurveXform& x) override;
+    const msm2::ledge::CurveXform* Path(uint64_t h, const msm2::launch::LedgePathComponent** comp) override;
+
+private:
+    tslp::LedgeWorld& paths_;
+    const msm2::launch::LedgePathComponent* comps_;
+    std::vector<msm2::zip::PerchEntity> ents_;
+};
+
+// What the perch gather 0x1142750 reads: LedgePathHunter list 2 (0xfa1840([cache+0x270], 2)) after this frame's
+// hunter update and the entities behind its handles. MSM2 updates the hunter before the targeting (hunter
+// 0xfa24f0, context 0x11414b0, issue 0x11512e0 on all 3,528 frames of testset/high_swings).
+struct ZipLedges {
+    const msm2::ledge::Entry* list;
+    uint32_t count;
+    msm2::zip::PerchWorld* world;
+};
+
 // Air driver vf36 0x12eab40's TM_TransitionWebZip flags.
 inline uint32_t AirZipFlags(uint32_t jumpType, bool tmAe0) {
     return (jumpType == 0x11 ? 0x10u : 0u) | (tmAe0 ? 0x8000u : 0u);
@@ -148,8 +194,15 @@ public:
     void frameStart(float dt);
     // Every hero state change the host makes.
     void stateChanged(ZipState s);
-    // End of every frame: targeting update.
-    void target(const ZipFrame& f, World& w, ZipPoints& points);
+    // End of every frame: targeting update (fallback, context, candidate clear 0x114d500) and issue 0x11512e0 (perch
+    // gather 0x1142750 over ledges, their sweeps 0x1149db0, the fan).
+    void target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLedges& ledges);
+    // 0x1148210: the type-2 perch record whose sweeps from the last target() came back clear, or null. Collects the
+    // sweeps once per issue (the next call returns the same record); the GTA host's CrestHost::PerchTarget.
+    const msm2::launch::PerchRecord* perchTarget();
+    // 0x114f520: the perch gather skips entity id for `time` seconds (0x1204a40, leaving a beam: the perched
+    // entity, 1.25).
+    void skipTarget(uint32_t id, float time);
     // TM_TransitionWebZip 0x111b670 (HTM vf +0x3e0, flags edx, type r8d) and, when it requests HeroStateWebZip,
     // the driver and processor entry. true: the zip started this frame (call stateChanged(WebZip), then
     // motion()). The caller runs the transitions 0x111b670 tries before the zip (HTM vf +0x450, +0x458, +0x3d8,
@@ -163,7 +216,7 @@ public:
     bool start(uint32_t flags, uint32_t type, const ZipFrame& f, ZipHost& host, World& w);
     // HTM vf129 0x111d9d0 (HTM +0x408): ledge crest or point launch through `ch`, or the AutoLaunchSling zip
     // (enterSling; then stateChanged(Sling) and motion()). Called by the swing CheckTransitions 0x1330070 (order
-    // 3 with arg = early release, 19a with arg 0). Without a perch record (the GTA host has none yet): None.
+    // 3 with arg = early release, 19a with arg 0). Without a perch record: None.
     enum class Crest { None, LedgeCrest, PointLaunch, Sling };
     Crest crest(const CrestFrame& c, const ZipFrame& f, CrestHost& ch, World& w);
     // AutoLaunchSling entry for a granted request (td 0xb4, zip_crest.h): driver OnEnter 0x1380140 + 0x1394260,

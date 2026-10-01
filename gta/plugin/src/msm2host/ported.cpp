@@ -356,8 +356,10 @@ public:
         moved.r[3] = {pos_.x + disp_.x, pos_.y + disp_.y, pos_.z + disp_.z, 1};
         dropoff_.issue({moved, false, move_ == Move::Swing, vel_}, *world_);
         if (move_ == Move::Glide) wings_.issue(moved, *world_);
+        const PerchFrame pf = perchFrameIn(moved);
+        perch_.update(pf, *world_);
         zipTarget(moved);
-        perchFrame(moved);
+        perch_.issue(pf, *world_);
         if (move_ == Move::LaunchPull) launch_.batchB(launchIn_, *world_);
         cameraFrame(dt, moved, wasSwing);
 
@@ -820,15 +822,31 @@ private:
         f.fovRad = std::fmin(fov_ * 0.0174532925f, 2.44346f);
         const msm2::stick::Args a{true, 0.02f, 0.16f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
         f.stick.dir = input_->stickWorld(a, &f.stick.mag, &f.stick.ang, *this);
+        const msm2::stick::Args ac{true, 0.02f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
+        f.stickCtx.dir = input_->stickWorld(ac, &f.stickCtx.mag, nullptr, *this);
+        f.moverVelPlatform = moverVel(false);
         f.rtDown = input_->down(kActSwing, true);
         f.ltDown = input_->down(msm2::zip::kActAim, true);
         f.tm7c0 = static_cast<uint32_t>(tm().f7c0);
         f.tm7d0 = tm().f7d0;
         f.tmA8c = static_cast<float>(now_ - groundJump_);  // HTM +0xa8c: TransitionGroundJump zeroes it, 0x113cf10 adds dt
+        const uint8_t* tmb = reinterpret_cast<const uint8_t*>(&tm());
+        f.htm387d0 = (tmb[0x801] >> 6) & 1;
+        f.htm389b0 = (tmb[0x7ff] >> 2) & 1;
+        f.htm38620 = !(0.0001f >= st::TmGet<float>(tm(), 0xaf8)) || tmb[0xb00] != 0;
         f.macro = macro();
         f.moverMode = 2;
         f.swingState = move_ == Move::Swing;
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull;
+        if (f.swingState) {
+            f.swingAttach = msm2::Swing_WorldAttachA(d());
+            f.swingFloor = d().floor_h;
+            f.swingTan = d().tan_dir;
+        }
+        if (f.jumpState) {
+            std::memcpy(&f.jumpGravity, air_.image() + 0x24c, 4);
+            std::memcpy(&f.jumpGravityTarget, air_.image() + 0x250, 4);
+        }
         f.groundActive = mover_[0x460] != 0;
         std::memcpy(&f.groundHeight, mover_ + 0x398, 4);
         f.tracker76f = tun_->trk[0x76f];
@@ -868,7 +886,8 @@ private:
     void zipTarget(const Mat4& moved) {
         ZipFrame f = zipFrameIn();
         f.hero = moved;
-        zip_.target(f, *world_, zipPoints_);
+        const msm2::ledge::Hunter& h = perch_.hunter();
+        zip_.target(f, *world_, zipPoints_, {h.lists[2], uint32_t(h.count[2]), &zipLedges_});
     }
 
     struct ZipHostImpl final : ZipHost {
@@ -1035,11 +1054,10 @@ private:
     // 0x11414b0 (HeroTraversalTargeting +0x54). STAND-IN hero bounds: scale 1 (every recorded frame) and radius
     // 0.22, the median of the pose-dependent hero transform +0x4c over dev/launch-20's 3,312 recorded frames
     // (0.004 to 0.79).
-    void perchFrame(const Mat4& moved) {
+    PerchFrame perchFrameIn(const Mat4& moved) const {
         const auto* view = reinterpret_cast<const msm2::launch::TargetingView*>(
             reinterpret_cast<const uint8_t*>(&zip_.targeting()) + 0x14);
-        const PerchFrame f{view, xyz(moved.r[3]), vel_, {1, 1, 1}, 0.22f, dt_, frame_};
-        perch_.frame(f, *world_);
+        return {view, xyz(moved.r[3]), vel_, {1, 1, 1}, 0.22f, dt_, frame_};
     }
 
     struct LaunchHostImpl final : LaunchHost, msm2::launch::GateQ {
@@ -1702,6 +1720,7 @@ private:
     std::vector<uint8_t> ledgeFile_;
     std::unique_ptr<tslp::LedgeWorld> ledges_;
     HostPerch perch_;
+    ZipLedgeWorld zipLedges_{*ledges_, perch_.components()};
     HostLaunch launch_;
     LaunchHostImpl launchHost_;
     LaunchFrame launchIn_{};                   // this frame's launch inputs (start, check, motion, then batch B)

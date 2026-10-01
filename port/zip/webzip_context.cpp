@@ -170,17 +170,19 @@ void ContextTail(TargetingCtx& t, const ContextNumericInputs& in) {
   *at(0x250) = in.lock && in.locked_1c && FloatFromBits(0x38d1b717) > f254;
   std::memcpy(at(0x200), &in.floor, 4);
   std::memcpy(at(0x204), &in.floor_id, 4);
-  float timer;
-  std::memcpy(&timer, at(0x260), 4);
-  if (timer >= 0.0f) {
-    if (timer > in.dt || !(in.dt >= 0.0f)) {
-      timer = float(sf(timer) - in.dt);
+  if (t.skip_time >= 0.0f) {
+    if (t.skip_time > in.dt || !(in.dt >= 0.0f)) {
+      t.skip_time = float(sf(t.skip_time) - in.dt);
     } else {
-      timer = -1.0f;
-      std::memset(at(0x25c), 0, 4);
+      t.skip_time = -1.0f;
+      t.skip_id = 0;
     }
-    std::memcpy(at(0x260), &timer, 4);
   }
+}
+
+void SkipTarget(TargetingCtx& t, uint32_t id, float time) {
+  t.skip_time = fmax_sse(time, FloatFromBits(0x38d1b717));
+  t.skip_id = id;
 }
 
 }  // namespace msm2::zip

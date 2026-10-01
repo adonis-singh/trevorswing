@@ -19,6 +19,7 @@
 #include <string>
 
 #include "msm2/launch_issue.h"
+#include "msm2/ledge.h"
 #include "traversal.h"
 
 namespace tslp {
@@ -44,8 +45,14 @@ public:
     ~HostPerch();
     // Fresh targeting from the snapshot's image and a fresh LedgePathHunter.
     void reset();
-    // One frame: the three HeroPerchTargeting batch updates and the LedgePathHunter update.
-    void frame(const PerchFrame& f, World& w);
+    // One frame in two calls with the web-zip targeting between them (it gathers from the hunter's list 2 and
+    // writes the view): update = resolve + target change and the LedgePathHunter update, issue = setup + markup
+    // candidates and gather + sweep issue.
+    void update(const PerchFrame& f, World& w);
+    void issue(const PerchFrame& f, World& w);
+    const msm2::ledge::Hunter& hunter() const;
+    // LedgePath components by entity handle - 1.
+    const msm2::launch::LedgePathComponent* components() const;
 
     // ResolvedTarget 0x10c0f10, as the launch TM asks for the target: resolves the sweeps of the last issue
     // when they were issued before `frame` (the next frame's update then finds nothing to resolve). Null: none.

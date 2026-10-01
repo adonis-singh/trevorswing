@@ -103,7 +103,8 @@ Stats run(const char* tuning, tslp::LedgeWorld& world, bool ground, std::vector<
       perch.reset();
       for (int f = 0; f < 4; f++) {
         msm2host::PerchFrame pf{&view, hero, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.5f, 1.0f / 30.0f, frame++};
-        perch.frame(pf, cw);
+        perch.update(pf, cw);
+        perch.issue(pf, cw);
       }
       st.scenarios++;
       const PerchRecord* r = perch.resolvedTarget(frame);

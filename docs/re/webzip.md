@@ -323,6 +323,15 @@ else row 2 of the hero transform `[[targeting+0x10]]`; `+0x190` = flat camera fo
 and `+0x1cc` both of `+0x190` (0x1141fa4 reloads `+0x198`, so `+0x19c` has no side of its own), with the
 max taken as max(|z|, max(|-x|, 0)).
 
+**Skipped entity** `+0x25c` (packed handle `(h+8 & 0x7ff) << 20 | (h+0xc & 0xfffff)`) and `+0x260` (seconds,
+-1 when none; 0x1140280 sets -1): the entity perch gather 0x11429c0 skips it. Only 0x114f520 sets it
+(`+0x260 = max(time, 0.0001)`, a leaf without .pdata), called only by 0x1204a40, the exit request of
+BeamIdle / BeamMove / DynamicSplineMove (vf12 0x120a530, 0x120d250, 0x1212dd0): after a granted transition it
+skips the perched entity (`[state+0x140]+0x34`) for 1.25 s. The context counts it down (`ContextTail`). Port
+`SkipTarget`, `HostZip::skipTarget`; the GTA host has no beam states, so nothing calls it there. Seen once
+in testset.new (peter_zip_wings frame 5358, BeamIdle to Run); `zip_host` applies such game writes through
+`skipTarget` and fails on any other outside write.
+
 The fan clears the entry (`+0x123`) every frame; the next frame's first fallback (inside the TD query or the
 targeting update) sets it again. Engine RNG (.data 0xc149df8, xorshift 0x307ec20) is shared with every
 system, so the side choice (bit 15) depends on draws elsewhere in the frame.

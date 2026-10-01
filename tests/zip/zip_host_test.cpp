@@ -44,10 +44,16 @@ bool al(const ts::Call* c) { return (c->post_regs().rax & 0xff) != 0; }
 // Processor +0x128..+0x1c0. The processor is a new heap object on every entry and its constructor 0x1392b30
 // writes only the vtable and +0x108/+0x110, so the fields OnEnter, vf22 and vf23 leave alone hold old memory:
 // +0x128, anim_time and +0x184 (animation side), +0x1be/+0x1bf, and the attach point of a side that is not set.
-// During the zip the attach events (animation side, not hosted) also set +0x12e and +0x1b8..+0x1ba.
-void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> want, uint64_t f, bool entry) {
+// During the zip the attach events (animation side, not hosted) also set +0x12e and +0x1b8..+0x1ba. A side whose
+// recorded td attach handle (td +0x33 left, +0x47 right) is valid holds an entity-local point; host hits carry no
+// entity, so its point is the world point.
+struct EntityAttach {
+  bool l, r;
+};
+void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> want, uint64_t f, bool entry,
+             EntityAttach ea) {
   WebZipProc g = got, w = zt::load<WebZipProc>(want);
-  const bool l = got.has168, r = got.has174;
+  const bool l = got.has168 && !ea.l, r = got.has174 && !ea.r;
   for (WebZipProc* p : {&g, &w}) {
     p->u128 = 0, p->anim_time = 0, p->u184 = 0, p->b1be = p->b1bf = 0;
     if (!l) p->p168 = {};
@@ -60,7 +66,7 @@ void eq_proc(ts::Checker& chk, const WebZipProc& got, std::span<const uint8_t> w
 
 struct Unmodelled {
   uint64_t rng_moved = 0, rejected = 0, entity = 0, macro = 0, mover_plane = 0, htm = 0, aim_assist = 0, cam68 = 0, m716 = 0, comp = 0, tracker = 0, contact = 0, volume = 0, state_class = 0, zip_points = 0, zip_comp = 0,
-           mgr_args = 0, lock = 0, floor = 0, numeric = 0, camera = 0;
+           mgr_args = 0, lock = 0, floor = 0, numeric = 0, camera = 0, skip = 0;
 };
 
 struct RecWorld final : msm2host::World {
@@ -122,6 +128,19 @@ struct RecPoints final : msm2host::ZipPoints {
     if (!call) fail("cone search the game did not make", frame);
     out = zt::vec(call->post_dump("out"));
     return al(call);
+  }
+};
+
+// The perch gather runs over an empty list: the recordings hold MSM2's LedgePaths, not the host's.
+struct NoLedges final : msm2::zip::PerchWorld {
+  const msm2::zip::PerchEntity* Standing() override { return nullptr; }
+  const msm2::zip::PerchEntity* Entity(uint64_t, const msm2::launch::LedgePathComponent**) override {
+    __builtin_trap();
+  }
+  const msm2::ledge::CurveXform* resolve(uint64_t, Vec3*) override { __builtin_trap(); }
+  uint64_t PathHandle(const msm2::ledge::CurveXform&) override { __builtin_trap(); }
+  const msm2::ledge::CurveXform* Path(uint64_t, const msm2::launch::LedgePathComponent**) override {
+    __builtin_trap();
   }
 };
 
@@ -260,7 +279,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker q{"zip_host_query"}, st{"zip_host_start"}, zp{"zip_host_zip"}, tg{"zip_host_target"};
   const std::string tuning = std::string(argv[1]) + "/../gta/tuning/zip.tzt";
-  uint64_t nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
+  uint64_t nattach = 0, nframes = 0, nstart = 0, nzip = 0, nexit = 0, nmotion = 0, ncrest = 0, nsling = 0, nsling_td = 0, rc_points = 0,
            rc_records = 0;
   Unmodelled um;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
@@ -348,6 +367,7 @@ int main(int argc, char** argv) {
     };
     Mat4 hero{};  // last hero matrix the targeting saw
     bool zipping = false;
+    EntityAttach attach{};
     float tis = 0;
     for (auto& [kind, cp] : ev) {
       const ts::Call& c = *cp;
@@ -416,7 +436,9 @@ int main(int argc, char** argv) {
           const uint8_t *gb = (const uint8_t*)&g, *wb = (const uint8_t*)&w;
           st.eq_bytes({gb + 0x140, 0x1bc - 0x140}, {wb + 0x140, 0x1bc - 0x140}, "driver 0x140..0x1bc", c.frame);
           st.eq_bytes({gb + 0x288, 0x318 - 0x288}, {wb + 0x288, 0x318 - 0x288}, "driver 0x288..0x318", c.frame);
-          eq_proc(st, z.processor(), c.post_dump("proc"), c.frame, true);
+          attach = {ts::at<uint64_t>(de->pre_dump("td"), 0x33) != 0, ts::at<uint64_t>(de->pre_dump("td"), 0x47) != 0};
+          nattach += attach.l || attach.r;
+          eq_proc(st, z.processor(), c.post_dump("proc"), c.frame, true, attach);
           break;
         }
         case 4:    // CheckTransitions 0x1394750
@@ -524,7 +546,7 @@ int main(int argc, char** argv) {
           const Vec3 disp = z.motion(f, w);
           zp.eq_u32((uint32_t)w.expect.size(), 0, "probe sweeps the host did not issue", c.frame);
           zt::eq_vec(zp, disp, zt::vec(c.post_dump("disp")), "displacement", c.frame);
-          eq_proc(zp, z.processor(), c.post_dump("proc"), c.frame, false);
+          eq_proc(zp, z.processor(), c.post_dump("proc"), c.frame, false, attach);
           nmotion++;
           break;
         }
@@ -543,8 +565,12 @@ int main(int argc, char** argv) {
             const ts::Call* a = zt::inner(rec, q387, c);
             const ts::Call* b = zt::inner(rec, q389, c);
             const ts::Call* d = zt::inner(rec, q620, c);
-            if (al(a) || al(b) || al(d)) um.htm++;
+            if (!a || !b || !d) fail("context without its HTM queries", c.frame);
+            f.htm387d0 = al(a);
+            f.htm389b0 = al(b);
+            f.htm38620 = al(d);
           } else {
+            f.htm387d0 = f.htm389b0 = f.htm38620 = false;
             um.htm++;
           }
           f.rtDown = f.ltDown = false;
@@ -563,13 +589,14 @@ int main(int argc, char** argv) {
           um.cam68 += f.slingshotAim;
           f.moverMode = c.pre_dump("m716")[0];
           um.m716 += f.moverMode == 1;
-          f.swingState = f.jumpState = false;
+          f.swingState = f.jumpState = f.airTrickState = false;
           for (auto* x : in_range(rec, comps, c, 0x1142206, 0x1142402)) {
             const uint64_t cls = x->pre_regs().rdx - rec.image_base;
             const bool has = x->post_regs().rax != 0;
             if (cls == 0xb24b850) f.swingState = has;
             else if (cls == 0xb247140) f.jumpState = has;
-            else if (cls == 0xb242f10 && has) um.comp++;
+            else if (cls == 0xb242f10) f.airTrickState = has;
+            um.comp += cls == 0xb242f10 && has;
           }
           if (f.jumpState) {
             auto s = in_range(rec, states, c, 0x114234a, 0x11423be);
@@ -594,6 +621,26 @@ int main(int argc, char** argv) {
             floor_actor = ts::at<uint32_t>(fl->post_dump("fid"), 0) != 0;
             um.lock += lock_held;
             um.floor += floor_actor;
+            // Not dumped: the mover velocity, the context's stick query and the component values; the context
+            // stores them verbatim (the stick only replaced below magnitude 0.05).
+            auto head = c.post_dump("head");
+            f.moverVelPlatform = ts::at<Vec3>(head, 0x148 - 0x54);
+            f.stickCtx = {ts::at<Vec3>(head, 0x184 - 0x54), ts::at<float>(head, 0x1d8 - 0x54), 0.0f};
+            f.swingAttach = ts::at<Vec3>(head, 0x1dc - 0x54);
+            f.swingTan = ts::at<Vec3>(head, 0x1e8 - 0x54);
+            f.swingFloor = ts::at<float>(head, 0x1f4 - 0x54);
+            f.jumpGravity = ts::at<float>(head, 0x1f8 - 0x54);
+            f.jumpGravityTarget = ts::at<float>(head, 0x1fc - 0x54);
+            // Leaving a beam (0x1204a40, not in this test) sets the skip; apply the game's writes the same way.
+            auto preTail = c.pre_dump("tail");
+            const uint32_t skipId = ts::at<uint32_t>(preTail, 0x5c);
+            const float skipTime = ts::at<float>(preTail, 0x60);
+            const TargetingCtx& t0 = z.targeting();
+            if (skipId != t0.skip_id || std::memcmp(&skipTime, &t0.skip_time, 4) != 0) {
+              if (skipTime != 1.25f) fail("skip written outside the context, not by a beam exit", c.frame);
+              z.skipTarget(skipId, skipTime);
+              um.skip++;
+            }
           }
           if (const ts::Call* cm = zt::inner(rec, cams, *aim)) f.camera = zt::load<Mat4>(cm->post_dump("m"));
           f.stick = {};
@@ -615,7 +662,8 @@ int main(int argc, char** argv) {
           pts.call = zt::inner(rec, cones, *fan);
           pts.frame = c.frame;
           um.zip_points += pts.call && al(pts.call);
-          z.target(f, w, pts);
+          NoLedges noLedges;
+          z.target(f, w, pts, {nullptr, 0, &noLedges});
           tg.eq_u32((uint32_t)w.expect.size(), 0, "fan queries the host did not issue", c.frame);
           const TargetingCtx& t = z.targeting();
           const uint8_t* raw = (const uint8_t*)&t;
@@ -627,8 +675,12 @@ int main(int argc, char** argv) {
           tg.eq_bytes({raw + (0x22c - 0x40), 8}, want.subspan(0x22c - 0x214, 8), "+0x22c config", c.frame);
           if (numeric) {
             um.numeric++;
-            tg.eq_bytes({raw + (0x54 - 0x40), 0x148 - 0x54}, c.post_dump("head").subspan(0, 0x148 - 0x54), "head",
-                        c.frame);
+            auto head = c.post_dump("head");
+            tg.eq_bytes({raw + (0x54 - 0x40), 0x148 - 0x54}, head.subspan(0, 0x148 - 0x54), "head", c.frame);
+            tg.eq_bytes({raw + (0x148 - 0x40), 0x1a8 - 0x148}, head.subspan(0x148 - 0x54, 0x1a8 - 0x148),
+                        "+0x148 velocity, stick", c.frame);
+            tg.eq_bytes({raw + (0x1b4 - 0x40), 0x200 - 0x1b4}, head.subspan(0x1b4 - 0x54, 0x200 - 0x1b4),
+                        "+0x1b4 sides, stick magnitude, component values", c.frame);
             auto tail = c.post_dump("tail");
             if (!floor_actor) tg.eq_bytes({raw + (0x200 - 0x40), 8}, tail.subspan(0, 8), "+0x200 height", c.frame);
             if (!lock_held) tg.eq_bytes({raw + (0x250 - 0x40), 3}, tail.subspan(0x50, 3), "+0x250 locks", c.frame);
@@ -660,19 +712,21 @@ int main(int argc, char** argv) {
               (unsigned long long)rc_points,
               (unsigned long long)nsling_td);
   std::printf("recorded, not produced by the GTA host yet: context macro bits %llu, aim assist %llu, tracker state "
-              "%llu, mover mode 1 %llu, slingshot aim %llu, mover plane %llu, mover wall contact %llu, zip points %llu "
-              "frames; entry camera modes %llu\n",
+              "%llu, mover mode 1 %llu, slingshot aim %llu, mover plane %llu, mover wall contact %llu, zip points %llu, "
+              "AirTrick2 driver %llu frames; entry camera modes %llu, zips attached to an entity %llu\n",
               (unsigned long long)um.macro, (unsigned long long)um.aim_assist, (unsigned long long)um.tracker,
               (unsigned long long)um.m716, (unsigned long long)um.cam68, (unsigned long long)um.mover_plane,
-              (unsigned long long)um.contact, (unsigned long long)um.zip_points, (unsigned long long)um.camera);
-  std::printf("context head/tail checked on %llu frames; ability lock held %llu, height actor %llu\n",
-              (unsigned long long)um.numeric, (unsigned long long)um.lock, (unsigned long long)um.floor);
+              (unsigned long long)um.contact, (unsigned long long)um.zip_points, (unsigned long long)um.comp,
+              (unsigned long long)um.camera, (unsigned long long)nattach);
+  std::printf("context head/tail checked on %llu frames; ability lock held %llu, height actor %llu, beam exit skips "
+              "%llu\n",
+              (unsigned long long)um.numeric, (unsigned long long)um.lock, (unsigned long long)um.floor,
+              (unsigned long long)um.skip);
   std::printf("engine RNG moved by other systems before %llu fallbacks\n", (unsigned long long)um.rng_moved);
-  std::printf("unmodelled inputs: rejected hits %llu, hit entity ids %llu, htm %llu, "
-              "AirTrick2 %llu, "
+  std::printf("unmodelled inputs: rejected hits %llu, hit entity ids %llu, no HTM %llu, "
               "volume heights %llu, state classes %llu, manager args %llu, zip point components %llu\n",
               (unsigned long long)um.rejected, (unsigned long long)um.entity, (unsigned long long)um.htm,
-              (unsigned long long)um.comp, (unsigned long long)um.volume,
+              (unsigned long long)um.volume,
               (unsigned long long)um.state_class, (unsigned long long)um.mgr_args,
               (unsigned long long)um.zip_comp);
   return q.report() | st.report() | zp.report() | tg.report();

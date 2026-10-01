@@ -37,7 +37,9 @@ struct TargetingCtx {
   uint8_t u220[0x234 - 0x220];
   uint8_t f234, f235, f236, f237, f238, f239, f23a, f23b, f23c, f23d, f23e, f23f;
   uint8_t f240, f241, f242, f243, f244, f245, f246, f247;
-  uint8_t u248[0x264 - 0x248];
+  uint8_t u248[0x25c - 0x248];
+  uint32_t skip_id;       // +0x25c entity the perch gather 0x11429c0 skips (packed handle), see SkipTarget
+  float skip_time;        // +0x260 seconds left, -1 when none
   uint32_t fan[6][6];     // +0x264 collision handles of the web-zip fan: [row][pair*2 + side]
   uint32_t probe_ray;     // +0x2f4 forward ray
   uint32_t probe_sweep;   // +0x2f8 forward sweep
@@ -49,6 +51,7 @@ static_assert(offsetof(TargetingCtx, hero) == 0x54 - 0x40 && offsetof(TargetingC
               offsetof(TargetingCtx, side) == 0x1b4 - 0x40 && offsetof(TargetingCtx, stick_mag) == 0x1d8 - 0x40 &&
               offsetof(TargetingCtx, swing_floor) == 0x1f4 - 0x40 && offsetof(TargetingCtx, plane_n) == 0x214 - 0x40 &&
               offsetof(TargetingCtx, f234) == 0x234 - 0x40 && offsetof(TargetingCtx, f246) == 0x246 - 0x40 &&
+              offsetof(TargetingCtx, skip_id) == 0x25c - 0x40 &&
               offsetof(TargetingCtx, fan) == 0x264 - 0x40 && offsetof(TargetingCtx, probe_ray) == 0x2f4 - 0x40 &&
               sizeof(TargetingCtx) == 0x300 - 0x40);
 
@@ -220,8 +223,11 @@ void ContextHead(TargetingCtx& t, const ContextNumericInputs& in);
 // flat camera forward and +0x19c the flat hero forward; the sides +0x1b4 of +0x184, +0x1c0 and +0x1cc both of +0x190.
 void ContextMotion(TargetingCtx& t, const ContextNumericInputs& in);
 // 0x11414b0 after its flag section: +0x22c, +0x230, the gather locks +0x250 (lock 0x1c and +0x254 < 0.0001),
-// +0x251 (lock 0x20, cleared with [cache+0x1c0]), +0x252 (lock 0x21), +0x200/+0x204, and the timer +0x260 (counts
-// down by dt; at dt or below it becomes -1 and clears +0x25c).
+// +0x251 (lock 0x20, cleared with [cache+0x1c0]), +0x252 (lock 0x21), +0x200/+0x204, and the skip timer
+// (counts down by dt; at dt or below it becomes -1 and clears the skipped entity).
 void ContextTail(TargetingCtx& t, const ContextNumericInputs& in);
+// 0x114f520: skip entity id (packed handle) for time seconds, at least 0.0001. Its only caller is 0x1204a40, the
+// exit from BeamIdle, BeamMove and DynamicSplineMove (id = the perched entity, time 1.25).
+void SkipTarget(TargetingCtx& t, uint32_t id, float time);
 
 }  // namespace msm2::zip
