@@ -110,3 +110,21 @@
   wrx_refresh_send. wallrun_replay replays the batch when the recording has wr_batch.
 - wallrun_oracle total: 2,373,334 checks, 0 mismatches.
 - dev/wallrun-dev2 re-queued (the earlier waiter had died): log /tmp/rec_wr2.log.
+
+## 2026-10-01 06:10 — TransitionWallRun 0x1127070
+
+- port/wallrun/entry.cpp + msm2/wallrun_entry.h (b61e5b6): the HTM wall run entry with WallRunEntryInput (HTM
+  fields, the .data thresholds 0x99c181c / 0x99c1820) and WallRunEntryCalls (configs, attach test, mover
+  velocity, hunter stores, actor transform, crawl records, lane markup and 0x1423c00, swing validation, 0xa40
+  stamp, volume, both requests, jump consume). Math helpers (SlerpDir, AngleBetween, Atan2, Len) are the
+  ported ones; crt_powf / crt_cosf / crt_acosf for the CRT.
+- tests/wallrun/wallrun_entry_oracle.cpp: the exe's 0x1127070 with 20 callees and 2 vtable slots patched to
+  logging stubs; SlerpDir, AngleBetween, Atan2, RobustLength and the CRT run as they are. 200,000 cases: 33,052
+  enter, 150,588 attach tests passed, 35,978 wall run and 5,473 crawl requests, 13,994 lane calls, 2,636
+  side-on, 11,829 consumes; 600,000 checks, 0 mismatches.
+- Mutations 66 of 88 caught. 19 survivors are equivalent (commutative operand swaps, the symmetric
+  AngleBetween, the y = s*0 term of the velocity normalize, max orders that NaN-propagate the same way, the
+  clamp that turns a NaN nh into -1, a length that is 0 whenever its inputs are NaN, the sign of a zero
+  component SlerpDir ignores). 3 change > to >= on computed angles and dot products, which random inputs
+  essentially never hit exactly.
+- /tmp/crt_head.o rebuilt from the committed port/math/crt.cpp (it predated crt_acosf).
