@@ -160,3 +160,36 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   collision): data/engine/game/run1/swing_street_engine.mp4.
 - HEAD build check (tools/headcheck_loop.sh) caught a break at ede1eea (engine main.cpp, attach
   host_hunter.cpp); fixed at 426c735, 15 min later.
+
+## 2026-10-01 04:10 — Host camera exact on recordings, airborne states ported in the host, first Feel videos (lead, from board evidence)
+
+- Host camera (camera-port): `tests/camhost/camera_loop.cpp` (2c846f7) carries the whole camera frame
+  in MSM2 order over each session: on the 18 sessions loop_ctrl 61,959, loop_b_mods 71,228, all mover,
+  camera and collision checks 61,655, 0 mismatches (76 zip_wall perch passes wait for the 02:52
+  re-record). HostCamera (71758fb) on dev/camera-set1: 12 checks, 0 mismatches; Follower parameter-set
+  switch 0x105def0/0x1062ef0 located and ported. The lead's camera survey (c252877) found mode 8
+  (SwingCam) on every airborne frame and no overrides in the set.
+- Host air (swing-host, 7d10cca): Jump/SwingJump/Fall run the ported OnEnter, air motion vf41 and Update;
+  the stand-in integrator is gone. Evidence: air_host 38,536 checks and tracker_fall_speed 20,742 on 18
+  sessions, 0 mismatches. attach-port wired DropoffHunter into the host (a3ac13e); attach_host 18/18.
+- Feel side-by-side (sidebyside): three renders (high_swings, corners_turns, the wall-free
+  swing_jump_chain in `data/gta/sessions/sbs_*`), all on the 02:19 core. On swing_jump_chain the events
+  match to within about 25 frames through four swings (Swing 130/154, SwingJump 192/189, 291/296,
+  423/410), and the host runs about 20% slower (30.4 vs 24.7 m/s). Gaps: the first attach is late, the
+  host freezes for one frame at swing_jump entry, and there is no reswing at 451. high_swings diverges
+  at frame 209, where MSM2 wall-runs and the host has no wall run. Display latency changes per boot
+  (30–82 ms), so it is measured on every run. Traversal rows stay "ported".
+- New ports, oracle or dev exact: pad -> Input_Axis plus camera stick and triggers (msm2-harness,
+  2M-input oracles); wall run Motion 0x1428000 complete (swing-port, 6,866,667 oracle checks); perch
+  targeting setup, markup candidates and the frame chain (perch-issue, 13,242,752 checks on
+  dev/perch-issue-1); launch segment filter, gather and post filter (launch-port, 9.7M checks on
+  dev/launch-14); LedgeRef refresh (volumes); web wings state machine (abilities, 189,167 checks); MSM2
+  anim graph runtime (anim-blend, 817f195). Air tricks are found on X (volumes).
+- GTA side: the move-network MBR, params and clip rate are exact (gta-re, 75,731 checks on 9 ts_*
+  sessions); a MoVE evaluator for onfoothuman.mrf exists; rage clip evaluation (engine-world:
+  2,617,550,045 checks over 2006 dictionaries) and mover delta 0x1d36810 (73,400) are bit-exact
+  against the original called in-process.
+- Phase 2: engine-world spawned engine-render, engine-vehicle and engine-traffic (rows 2, 4, 5). The
+  renderer oracle shots from 09-30 were wet from a loop-order bug; they were re-captured.
+- Test-set re-record with the 02:52 spec union: 5/19 sessions at 03:28, swap expected around 05:15. The
+  HEAD build broke 02:44–03:08 (state CMake list); the lead fixed it in 4474ba9 and HEAD passes since.
