@@ -130,6 +130,8 @@ public:
     bool active() const;
     const msm2::WallRunMove& driver() const;
     const HostWallHunter& hunter() const;
+    HostWallHunter& hunter();
+    WallProbeWorld& probeWorld();
     const HostWallProbe& probe() const;
 
 private:

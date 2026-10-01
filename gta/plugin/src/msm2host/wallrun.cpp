@@ -511,6 +511,8 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
 bool HostWallRun::active() const { return m_->on; }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }
+HostWallHunter& HostWallRun::hunter() { return m_->hunter; }
+WallProbeWorld& HostWallRun::probeWorld() { return m_->pw; }
 const HostWallProbe& HostWallRun::probe() const { return m_->probe; }
 
 }  // namespace msm2host
