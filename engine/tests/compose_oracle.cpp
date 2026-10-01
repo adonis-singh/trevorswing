@@ -1,8 +1,10 @@
 // Differential test of the engine's motion-tree compose commands (engine/src/core/lifted/compose.cpp) against
 // GTA5_Enhanced's own handlers, mapped from the runtime dump and called in-process (tests/math/pe.h). Each case builds
 // one random command record and its frames, maps and bones in an arena, runs the translation on one copy of the arena
-// and the original on another, and compares the whole arenas.
-//   tse_compose_oracle <GTA5_Enhanced.dump.exe> [cases per command]
+// and the original on another, and compares the whole arenas. The sample command reads a random sequence of a random
+// animation in clips.tsc in place.
+//   tse_compose_oracle <GTA5_Enhanced.dump.exe> <clips.tsc> [cases per command]
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +13,7 @@
 #include <vector>
 
 #include "../../tests/math/pe.h"
+#include "tse/anim.h"
 #include "tse/compose.h"
 
 namespace {
@@ -19,6 +22,8 @@ using HandlerFn = uint8_t(__attribute__((ms_abi)) *)(const void* cmd);
 
 __attribute__((ms_abi)) void* msMemset(void* d, int v, size_t n) { return std::memset(d, v, n); }
 __attribute__((ms_abi)) void* msMemcpy(void* d, const void* s, size_t n) { return std::memcpy(d, s, n); }
+__attribute__((ms_abi)) void* msMemmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
+__attribute__((ms_abi)) float msFmodf(float a, float b) { return std::fmod(a, b); }
 
 uint64_t rngState = 0x2545f4914f6cdd1dull;
 uint32_t rnd() {
@@ -40,9 +45,11 @@ uint32_t lane() {
     return u;
 }
 
-constexpr size_t kArena = 0x10000;
-// Arena layout: record at 0, destination frame at kDst, source frame at kSrc, map at kMap, bones at kBones.
-constexpr size_t kDst = 0x100, kSrc = 0x4100, kMap = 0x8100, kBones = 0xa100;
+constexpr size_t kArena = 0x18200, kRandom = 0x10000;
+// Arena layout: record at 0, destination frame at kDst, source frame at kSrc, map at kMap, bones at kBones, the sample
+// command's track map at kTrackMap (written per case; randomFill covers the first kRandom bytes).
+constexpr size_t kDst = 0x100, kSrc = 0x4100, kMap = 0x8100, kBones = 0xa100, kTrackMap = 0x10000;
+constexpr uint32_t kTrackMapEntries = 0x4000 + 64;
 constexpr uint32_t kFrameBytes = 0x4000;
 
 struct alignas(64) Arena {
@@ -57,7 +64,7 @@ uint32_t ceil4(uint32_t n) { return (n + 3) & ~3u; }
 
 // The template arena: random lanes everywhere; the record's pointer fields are set per arena by `bind`.
 void randomFill(Arena& a) {
-    for (size_t i = 0; i < kArena; i += 4) put32(a.b + i, lane());
+    for (size_t i = 0; i < kRandom; i += 4) put32(a.b + i, lane());
 }
 
 // Frame offsets of a random layout: `vectors` 16-byte DOFs, then `floats` 4-byte DOFs.
@@ -150,16 +157,64 @@ void makeAddFill(Arena& t) {
     put32(t.b + 0x38, below(2) ? 0xffffffffu : rnd());
 }
 
+const tse::ClipSet* clips;
+
+// A time in frames of a sequence with `frames` frames: the ends, whole frames, just inside, or uniform.
+float frameTime(uint32_t frames) {
+    float last = static_cast<float>(frames) - 1.0f;
+    switch (below(8)) {
+    case 0: return 0.0f;
+    case 1: return last;
+    case 2: return static_cast<float>(below(frames));
+    case 3: return last - 0.0001f;
+    case 4: return -0.5f;
+    case 5: return last + 0.5f;
+    default: return last * static_cast<float>(rnd() >> 8) / 16777216.0f;
+    }
+}
+void putFloat(uint8_t* p, float f) { std::memcpy(p, &f, 4); }
+
+void makeSample(Arena& t) {
+    auto anims = clips->anims();
+    // Mostly animations whose sequences carry root motion refs (the mover delta's input).
+    bool mover = below(4) != 0;
+    const tse::fmt::ClipAnim* a;
+    do a = &anims[below(static_cast<uint32_t>(anims.size()))];
+    while (a->seqCount == 0 || (mover && !(a->flags & 0x100)));
+    const uint8_t* seq = clips->seqData(*a, below(a->seqCount));
+    uint32_t frames = seq[0x16] | seq[0x17] << 8;
+    put64(t.b + 8, reinterpret_cast<uint64_t>(seq));
+    put32(t.b + 0x48, below(2) ? 0 : below(64));
+    put32(t.b + 0x70, 16 * below(kFrameBytes / 16 + 1));
+    for (uint32_t i = 0; i < kTrackMapEntries; i++) put16(t.b + kTrackMap + 2 * i, vectorOffset(kFrameBytes / 16));
+    putFloat(t.b + 0x18, frameTime(frames));
+    t.b[0x28] = mover;
+    // Mover delta over the loop [start, end] (at least a frame unless equal), a step up to one (or three) loop lengths.
+    float last = static_cast<float>(frames) - 1.0f, start = 0.0f, end = last;
+    if (below(2)) {
+        start = std::fmax(0.0f, frameTime(frames));
+        end = below(8) == 0 ? start : std::fmin(last, start + 1.0f + (last - start) * static_cast<float>(rnd() >> 8) / 16777216.0f);
+    }
+    float step = (end - start) * (static_cast<float>(rnd() >> 8) / 8388608.0f - 1.0f) * (below(4) ? 1.0f : 3.0f);
+    putFloat(t.b + 0x20, below(8) == 0 ? 0.0f : step);
+    putFloat(t.b + 0x38, start);
+    putFloat(t.b + 0x40, end);
+    put16(t.b + 0x30, below(4) ? vectorOffset(kFrameBytes / 16) : 0xffff);
+    put16(t.b + 0x32, below(4) ? vectorOffset(kFrameBytes / 16) : 0xffff);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::fprintf(stderr, "usage: tse_compose_oracle <GTA5_Enhanced.dump.exe> [cases per command]\n");
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: tse_compose_oracle <GTA5_Enhanced.dump.exe> <clips.tsc> [cases per command]\n");
         return 2;
     }
     pe::Image exe = pe::map(argv[1]);
-    uint32_t cases = argc > 2 ? static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 0)) : 20000;
-    // memset 0x2479f30 and memcpy 0x2479f10 are the CRT's; the handlers call them directly, so patch in jumps.
+    tse::ClipSet clipSet(argv[2]);
+    clips = &clipSet;
+    uint32_t cases = argc > 3 ? static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 0)) : 20000;
+    // memcpy 0x2479f10, memmove 0x2479f20 and memset 0x2479f30 are the CRT's import thunks; patch in jumps.
     auto patchJump = [&](uint32_t rva, void* target) {
         uint8_t* p = reinterpret_cast<uint8_t*>(exe.va(rva));
         p[0] = 0x48, p[1] = 0xb8;  // mov rax, imm64
@@ -168,6 +223,9 @@ int main(int argc, char** argv) {
     };
     patchJump(0x2479f30, reinterpret_cast<void*>(msMemset));
     patchJump(0x2479f10, reinterpret_cast<void*>(msMemcpy));
+    patchJump(0x2479f20, reinterpret_cast<void*>(msMemmove));
+    float(__attribute__((ms_abi)) * fmodSlot)(float, float) = msFmodf;
+    std::memcpy(reinterpret_cast<void*>(exe.va(0x512268c)), &fmodSlot, 8);  // api-ms-win-crt-math fmodf import
 
     const Case all[] = {
         {"invalidate 0x22d5b70", 0x22d5b70, tse::compose::invalidate, makeInvalidate, {{0, kDst}}},
@@ -180,6 +238,7 @@ int main(int argc, char** argv) {
         {"add 0x22d34a0", 0x22d34a0, tse::compose::add, makeWeighted, {{0, kDst}, {8, kSrc}}},
         {"add 0x22d34a0 per-DOF", 0x22d34a0, tse::compose::add, makeWeighted, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
         {"addFill 0x22d5000", 0x22d5000, tse::compose::addFill, makeAddFill, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
+        {"sample 0x22d4580", 0x22d4580, tse::compose::sample, makeSample, {{0, kDst}, {0x10, kTrackMap}}},
     };
     auto* t = new Arena, *mine = new Arena, *theirs = new Arena;
     uint64_t total = 0, bad = 0;

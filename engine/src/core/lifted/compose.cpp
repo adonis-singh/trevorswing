@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "tse/anim.h"
 #include "tse/compose.h"
 #include "tse/simd.h"
 
@@ -16,7 +17,10 @@ namespace lifted {
 
 // Frames carry invalid lanes (0xffffffff) that meet invalid-operation NaNs (0xffc00000); only the portable path keeps
 // x86's NaN operand order, the intrinsics let the compiler swap and fold the operations.
-namespace simd = tse::simd::portable;
+namespace simd {
+using namespace tse::simd::portable;
+using tse::simd::Flags;
+}  // namespace simd
 #include "runtime.h"
 
 #include "22d5b70.inc"
@@ -26,6 +30,7 @@ namespace simd = tse::simd::portable;
 #include "22d4780.inc"
 #include "22d34a0.inc"
 #include "22d5000.inc"
+#include "22d4580.inc"
 
 }  // namespace lifted
 
@@ -36,5 +41,6 @@ void fillInvalid(const uint8_t* cmd) { lifted::f22d6a10::liftedFrameFillInvalid(
 void blend(const uint8_t* cmd) { lifted::f22d4780::liftedFrameBlend(cmd); }
 void add(const uint8_t* cmd) { lifted::f22d34a0::liftedFrameAdd(cmd); }
 void addFill(const uint8_t* cmd) { lifted::f22d5000::liftedFrameAddFill(cmd); }
+void sample(const uint8_t* cmd) { lifted::f22d4580::liftedFrameSample(cmd); }
 
 }  // namespace tse::compose

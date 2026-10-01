@@ -820,11 +820,12 @@ class Lifter:
             fn = "simd::cvtsi64_sd" if bits == 64 else "simd::cvtsi32_sd"
             E(f"{self.xreg(d)} = simd::castpd_ps({fn}(simd::castps_pd({self.xreg(d)}), {v}));")
             return
-        if m == "bsr":
+        if m in ("bsr", "bsf"):
             # zero source: ZF set, destination unchanged
             d, s = ops
+            index = "63 - __builtin_clzll(v)" if m == "bsr" else "__builtin_ctzll(v)"
             E(f"{{ uint64_t v = {self.iread(i, s)}; zf = v == 0;")
-            E("  if (v) " + self.iwrite(i, d, "static_cast<uint64_t>(63 - __builtin_clzll(v))"))
+            E("  if (v) " + self.iwrite(i, d, f"static_cast<uint64_t>({index})"))
             E("}")
             return
         if m == "bswap":

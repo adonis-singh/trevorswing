@@ -33,5 +33,11 @@ void add(const uint8_t* cmd);
 // destination lanes that are invalid while a's are valid become a + w * b (rotations a * b^w), written to destination
 // and a; b becomes the delta used (destination - a where the destination was valid).
 void addFill(const uint8_t* cmd);
+// 0x22d4580: +0 destination, +8 a sequence of the animation (32-byte header + data, as clips.tsc holds it), +0x10 map
+// (u16 destination offset per track, indexed by the sequence's track words >> 2, from entry u32 +0x48; when +0x48 is 0
+// the destination is invalidated over +0x70 bytes first), +0x18 f32 frame time (frame and weight within the
+// sequence). Mover: +0x28 u8 on, +0x20 f32, +0x38/+0x40 f32 times, +0x30/+0x32 u16 destination offsets of its
+// translation and rotation (0xffff: none), invalid when the delta fails.
+void sample(const uint8_t* cmd);
 
 }  // namespace tse::compose
