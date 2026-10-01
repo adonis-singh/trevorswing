@@ -645,7 +645,8 @@ private:
             if (action == msm2::zip::kActZipBlock) return false;  // STAND-IN: binding of 0x20198eae unknown
             throw std::runtime_error("zip input query for action " + std::to_string(action));
         }
-        // The zip and the jump action are both the A press.
+        // The zip and the jump action are both the A press. STAND-IN: MSM2 keeps the zip press after the
+        // swing jump consumes the jump action; the HeroAbilityLock zip lock (TM +0x7c0 bit 28) blocks it instead.
         bool Pressed(uint32_t action, float window) override {
             if (action != msm2::zip::kActZip) throw std::runtime_error("zip press query for action " + std::to_string(action));
             return o->lastJump_ != o->consumedJump_ && o->now_ - o->lastJump_ <= window;
