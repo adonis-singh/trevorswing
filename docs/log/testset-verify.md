@@ -135,3 +135,39 @@ Failures and gaps, with owner:
 - `smoke_dt` cause: `harness/hook/src/recorder.cpp` `rec_start()` sets `g_active` in the middle of a frame, and
   `rec_call()` records calls with the current `g_frame` before `on_frame_tick()` writes the first FRAME record.
   Proposed to msm2-harness: activate in `rec_frame()` right before the first FRAME record.
+
+## 2026-10-01 02:25 — Hooks never called in the test set, by the test that reads them
+
+From `data/recordings/testset/summary.json` (`hooks_never_called`), each hook name searched as a string literal
+in `tests/`. A passing test whose branch reads one of these hooks has that branch untested on the test set;
+the owner either adds a session that reaches it or states in PENDING why free roam cannot.
+
+| Test | Never-called hooks it reads |
+|---|---|
+| abilities_charge_jump, abilities_slingshot | perk_mod |
+| anim_swing | anim_varwrite, anim_q28cc260 |
+| anim_vars | anim_varwrite |
+| camera_frame | mover_gyro_in |
+| camera_integrate | mover_gyro |
+| camera_mods | mover_basis_q |
+| camera (inputs.h, shared) | mover_gyro, mover_basis_q, m3_ok |
+| launch_enter | oe_cplang, oe_cpl190, oe_hint |
+| launch_velocity | pl_set_3a5, pl_set_3a9, pl_speedperk |
+| launch_flight | pl_zipvel |
+| launch_tm | tm_trigger, tm_perchdist, cpl_anim, cpl_f98530, cpl_f97f30, cpl_f98200 |
+| state_swing_exit | fn_f2f010, fn_f37b80, fn_1596290, fn_11074a0 |
+| state_fall_enter | fn_f33690 |
+| state_swing_onexit | fn_10f1ed0 |
+| state_swing_proc | fn_3534390, fn_29ba890 |
+| state_fall_update | fd_wingev, fd_1056720, fd_1056b90, fd_348aad0, fd_cam15, fd_1088d40, fd_focus |
+| state_fall_proc | fn_f37b80, fn_faa920, fn_b9ff30, fn_10b5220, fn_12deef0, fn_29d8a00, fn_29d8ab0, fn_29ba570, fn_10b4640, fn_105c6b0, fn_115a8f0, fn_29618e0 |
+| state_air_motion | JumpLocal_vf62, fn_425ee0, fn_faa7b0, fn_f30380, fn_1136980, fn_f2fce0 |
+| swing_motion (motion_case.cpp, shared by the swing_motion* tests) | swing_stickplat, swing_stickclamp |
+| zip_exit, zip_check | zip_cfg_340, zip_cfg_3e0 |
+| zip_check | zip_lockout4 |
+| zip_probes | zip_volh |
+| zip_driver | zip_cam_mod1 |
+
+Not read by any test: `sph_hunt` (only `tests/attach/call_order.py`; attach-port: HuntNow is reached only by
+scripted swing starts and is covered by `attach_oracle`'s chained stage), `mod_tf_move2`.
+Owners that have already given reasons in PENDING: zip-port (all zip hooks), attach-port (`sph_hunt`).
