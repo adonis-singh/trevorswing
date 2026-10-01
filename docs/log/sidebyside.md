@@ -10,9 +10,10 @@
   row 0 is read. `gta/harness/sbs_spot.py`: LS rooftops matching the Peter opening (collision heightmap).
   `gta/harness/sbs_host.py run|render`: GTA session + composite. Config `gta/harness/sbs/high_swings.json`.
   `padfile.{h,cpp}`: native-free .pad parser (shared with tse_game).
-- Tested: sessions sbs_high_swings-20261001-015909 (rendered, sync checked), -021109, -021639 (bad boot).
-- Next: render the first good run with swing-host's PortedTraversal (42c732a, in the plugin since 02:15); re-render
-  when anim-blend (graph-driven clips) and the ported host camera land. Add `sbs/fall_rt170.json` if gta-host wants
+- Tested: sessions sbs_high_swings-20261001-015909 (rendered, sync checked), -021109, -021639 (bad boot),
+  -031027 (PortedTraversal, rendered 0-419 and 500-1299; opening ends on a parapet).
+- Next: rerun with the ray-measured start (9a55bb5, queued); re-render when anim-blend (graph-driven clips) and the
+  ported host camera land. Add `sbs/fall_rt170.json` if gta-host wants
   it (Miles, rooftop drop, lead review 01:47).
 - Lock: gta5 only through `session.py --owner sidebyside`.
 
@@ -53,3 +54,15 @@
   spinner (the character switch), and after the teleport GTA rendered a fixed camera on a street, not the
   gameplay camera (the turn measured 0 deg, the video shows Trevor only while the host camera is active).
   sbs_host now checks IS_GAMEPLAY_CAM_RENDERING and the camera distance after placing and fails.
+
+## 2026-10-01 03:20 — First PortedTraversal run (sbs_high_swings-20261001-031027)
+
+- Good boot (switch at -437.7, 1595.5). Latency 82.1 ms, camera yaw error -0.14 deg. Videos
+  `sbs_high_swings.mp4` (0-419), `sbs_high_swings_500_1300.mp4`.
+- Opening: fall 128 -> swing 142 -> grounded 144 on top of a ~1 m roof-edge parapet (GTA vaults it on row 90's A);
+  repeats at 332. From 536 swing/swing_jump chains (56-74 m/s low over the street; Peter 25-52 m/s), from 1226 a
+  gta -> jump -> swing -> gta loop of ~200 frames to the end.
+- Host findings posted for swing-host: one frozen frame (velocity 0, position held) at every swing_jump entry
+  (707, 1115, 1523, 1727, 2747); vz -44 -> 0 in one frame at swing 947.
+- Fix: `run` measures the surface along the heading with 250 downward GTA rays (0.1 m apart, `ray` command) and
+  starts `edge_back` m (0.2) before the first drop of > 5 m, on the parapet; `edge` (profile, drop, start) in sbs.json.
