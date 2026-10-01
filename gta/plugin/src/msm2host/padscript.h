@@ -3,8 +3,7 @@
 //
 // Row k is injected on the frame tick before the one where readPad() returns it (SET_CONTROL_VALUE_NEXT_FRAME);
 // `startFrame` is the GTA frame count on which readPad() returns row 0, i.e. script frame = frame - startFrame.
-// Raw values map as XInput does: sticks /32767 (clamped to -1), triggers /255.
-// While GTA drives the ped (no traversal active) MSM2's A also presses INPUT_JUMP: the MSM2 jump button is GTA's
+// File format and value mapping: padfile.h. While GTA drives the ped (no traversal active) MSM2's A also presses INPUT_JUMP: the MSM2 jump button is GTA's
 // jump. Every other button reaches the host through the frontend actions as with the `pad` command.
 #pragma once
 #include <string>
