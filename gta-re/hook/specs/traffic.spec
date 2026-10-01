@@ -8,6 +8,7 @@ hook cruise_fsm f87540
   when [rcx] == img+0x2648950
   sample 16
   pre regs
+  pre stack rsp 0x200
   graph reach rcx 0x600 4 500
   pre task rcx 0x600
   pre veh [rcx+0x10] 0x2000
