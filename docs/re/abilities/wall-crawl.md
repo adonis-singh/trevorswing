@@ -80,7 +80,7 @@ log compared: 0 mismatches. 13 of 15 mutations caught; the two missed only chang
 - Message fields as listed above, then SendMessage 0x3678bf0. The send runs crawl message handlers that read
   fields again (more 0x3093b20 calls from the crawl range after the send).
 
-## Phase B 0x13dca40 (ported, `port/wallcrawl/base.h`, shared by all crawl Locals)
+## Phase B 0x13dca40 (ported, `port/wallcrawl/base.cpp`, shared by all crawl Locals)
 
 1. 0x29ba030(driver, .data 0xb259fe0, 3, dt).
 2. vf23 0x13dc3f0: wall matrix = entity 0x28a8970(driver+0x140) -> 0x3967b0, or the identity .data 0xa019980;
@@ -99,8 +99,41 @@ phase B on 900k (517k messages, 308k fade writes, 271k identity walls); 18/19 ph
 is equivalent). `wallcrawl_move_replay` on dev/wallcrawl-3: 13 batches, 775 checks, 0 mismatches. While crawling,
 the camera component's vf+0x80 is 0x1059030, not 0x2985240.
 
+## Base motion 0x13dbf30 (ported, `wallcrawl::BaseMotion`; vf19 of Idle, Perch, Corner, ToZip, WallRunToWallCrawl)
+
+0x144dd70(actor, &facing 0x10bace0, &moverUp, &view row 2, &out): with components 0xc22ae20 and 0xb1e7120 and
+[B+0x50] non-null, 0x348a940 gives stick magnitude/angle (window 0.02); the angle is snapped (0x3489b70 with 1.05,
+4, 0). Above 0.4 the direction is Norm(sin(ang) * side + cos(ang) * fwd), fwd = Norm(camFwd minus its up part),
+side = Norm(up x fwd); else the facing. look/stickMag/stickAng = the result, then 0x10bb390([cache+0xf0], look, 0).
+Evidence: 1M oracle cases (445k stick directions), 0 mismatches; 10/10 mutations caught.
+
+## Move CheckTransitions 0x13ea460 (ported, `wallcrawl::CheckTransitions`, `port/wallcrawl/check.cpp`)
+
+TM = HeroTransitionManager [driver+0x110] (vtable 0x542ebe0); the calls go through its slots in this order, and
+the first that returns true ends the check:
+1. locked = TM+0x7c0 bit 30 and +0x7c8 bit 9. Unless locked: zip = +0x7ff bit 6, zipReady = 0x1454190(actor).
+   b5 = +0x7ff bit 5. animEnd (forced facing and stickMag <= 0.02): AnimTime >= +0x290 or 0x28cb900(anim, 0.05).
+2. ceiling = !b5 and vf21 0x13dc300 (a contact of component 0xc22b880 with n.y < 0 (NaN counts) and
+   (hit - start) . n > 0.005). TM+0x5a0(ceiling, 1, 0); if taken and ceiling, event 0x9d2744ef with the actor id.
+3. mover +0x460 and actor y - mover +0x398 < 0.5 and !0x1138880(TM): +0x5a0(1, 0, 0).
+4. zip: +0x3e0(0x802) when zipReady, then +0x450(1, 0, 0). Else: Upright (0x13dc960: mover up y > 0 and
+   aligned within 0.75) gives Idle +0x68; else +0x5a8(wall move dir) when unforced and !b5, +0x5a0(1, 0, 0) when
+   locked and !b5. Upright or up . platform up >= 0.7: GroundJump +0x2a8(0x18, .., 0.2), Jump +0xe0; else
+   unless b5: +0x7a0(1, &moverUp), +0x598, +0x5a0(0, 0, 0). Then +0x260(0, 2), +0x6c0 (unforced), WallRun
+   +0x5c8(0x200, -(frame*wall).r1), the [cache+0x258] target request (RequestTransition .data 0xb232b60), +0x3e0.
+5. +0x4c8, +0x728, 0x113bab0(TM, 0x942cec71, crawl entity), +0x280, +0x570(0, 0, 1); +0x538 when (animForce and
+   stickMag > 0.02) or reversed; +0x560(wall move dir) when unforced; +0x530(-1, .., 0x942cec71, small) when
+   animEnd or mag < 0.02; +0x530(.., 1) when EdgeTurn 0x13ee1f0; else +0x250.
+EdgeTurn: record 0xf58b20([cache+0x298]) with +0x227; the actor within 0.755 of its plane (point +0x134, normal
++0x158); steer = CameraSteer when |platform up . mover up| < 0.25 (0.85 when negative), else StickWorldDirection
+about (frame*wall).r1 signed toward the platform up (raw with objFlip); true when |n . steer| >= cos 25 deg and
+it points to the side +0x225 selects.
+Evidence: the oracle runs it after base motion with a fake TM vtable (answers per call index): 1M cases, 0
+mismatches; 33/35 mutations caught (the two misses reassociate a sum and only change results within one ulp of a
+threshold).
+
 ## Not ported yet
 
-Move OnEnter/CheckTransitions/OnExit, base motion 0x13dbf30 (Idle/Perch/Corner), the other states, TransitionWallCrawlEnter,
+Move OnEnter/OnExit, the Idle state's batches and CheckTransitions 0x13e7f10, the other states, TransitionWallCrawlEnter,
 WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, and 0x144e4f0 (StickAt: StickDirection of
 CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05, 4, 0)) for the host.

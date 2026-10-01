@@ -204,6 +204,36 @@ struct ReplayWorld final : MoveWorld {
   Vec3 MoverUp() override { std::abort(); }
   Vec3 Facing() override { std::abort(); }
   bool StickPolar(float*, float*) override { std::abort(); }
+
+  // CheckTransitions only
+  bool AnimNearEnd() override { std::abort(); }
+  const uint8_t* Contacts(int32_t*) override { std::abort(); }
+  bool Query1454190() override { std::abort(); }
+  bool Tm1138880() override { std::abort(); }
+  void PostEvent(uint32_t) override { std::abort(); }
+  bool TmIdle() override { std::abort(); }
+  bool TmJump() override { std::abort(); }
+  bool Tm250() override { std::abort(); }
+  bool Tm260() override { std::abort(); }
+  bool Tm280() override { std::abort(); }
+  bool TmGroundJump() override { std::abort(); }
+  bool TmWebZip() override { std::abort(); }
+  bool Tm450() override { std::abort(); }
+  bool Tm4c8() override { std::abort(); }
+  bool Tm530(bool) override { std::abort(); }
+  bool Tm538() override { std::abort(); }
+  bool Tm560(const Vec3&) override { std::abort(); }
+  bool Tm570() override { std::abort(); }
+  bool Tm598() override { std::abort(); }
+  bool Tm5a0(bool, bool) override { std::abort(); }
+  bool Tm5a8(const Vec3&) override { std::abort(); }
+  bool TmWallRun(const Vec3&) override { std::abort(); }
+  bool Tm6c0() override { std::abort(); }
+  bool Tm728() override { std::abort(); }
+  bool Tm7a0(const Vec3&) override { std::abort(); }
+  bool Tm113bab0() override { std::abort(); }
+  bool TargetTransition() override { std::abort(); }
+  bool EdgeRecord(Vec3*, Vec3*, bool*) override { std::abort(); }
 };
 
 std::deque<const ts::Call*> within(const std::vector<ts::Call>& calls, size_t& cur, const ts::Call& outer) {

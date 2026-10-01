@@ -101,10 +101,17 @@ void load_images() {
 }
 
 alignas(16) uint8_t g_teb[0x2000];
+alignas(16) uint8_t g_tls[0x200];
+void* g_tlsvec[4];
 void thread_setup() {
   _mm_setcsr(_mm_getcsr() | 0x8040);
   uint64_t self = (uint64_t)g_teb;
   std::memcpy(g_teb + 0x30, &self, 8);
+  // TLS slot of .data 0xc349cf0 (0): thread-safe static epoch at +0x160, past every guard.
+  *(int32_t*)(g_tls + 0x160) = 0x7fffffff;
+  for (auto& v : g_tlsvec) v = g_tls;
+  void* tv = g_tlsvec;
+  std::memcpy(g_teb + 0x58, &tv, 8);
   if (syscall(SYS_arch_prctl, ARCH_SET_GS, self) != 0) {
     std::perror("arch_prctl");
     std::abort();
@@ -222,6 +229,18 @@ struct Case {
   bool compA, compB, input;
   Vec3 facing;
   float polarMag, polarAng;
+  // transitions
+  uint8_t tmAns[48];  // answer of the k-th transition call
+  bool nearEnd, query, tm1138880;
+  bool contactComp, contactsNull;
+  int32_t nContacts;
+  alignas(16) uint8_t contacts[3 * 0x134];
+  bool crawlObj, obj15040, target;
+  Vec3 targetPos, obj15024;
+  bool edgeOwner, edge227, edgeFlip;
+  Vec3 edgeP, edgeN;
+  uint16_t actor8;
+  uint32_t actorC;
 };
 
 Case g_case;
@@ -242,18 +261,21 @@ enum {
   kUp, kStick, kStickAt, kHold, kObjX, kAnim, kFace, kTrkReady, kTrkSteer, kCam, kRand, kSetFacing,
   kAnimLayer, kPhaseClip, kParam, kLayer0, kRoot, kObjPos, kObjTarget, kFaceMode, kTmBit, kRootMotion,
   kTrkQuery, kActorPos, kMsg, kSend,
-  kStateCb, kWallEnt, kTsm, kTis, kSendB, kLook, kView, kBone, kSetFade, kFacingGet, kStickPolar
+  kStateCb, kWallEnt, kTsm, kTis, kSendB, kLook, kView, kBone, kSetFade, kFacingGet, kStickPolar,
+  kTm, kNearEnd, kQuery, kTm1138880, kPost, kContacts, kTarget, kEdge
 };
 const char* kNames[] = {"PlatformUp", "Stick", "StickAt", "ObjHold", "ObjXform", "AnimTime", "RequestFacing",
                         "TrackerReady", "TrackerSteer", "CameraXform", "Random", "SetFacing", "AnimLayer",
                         "PhaseClip", "ClipParam", "Layer0", "Root", "ObjPos", "ObjTarget", "FaceMode",
                         "TmBit802_6", "RootMotion", "TrackerQuery", "ActorPosition", "MessageField",
                         "SendMessage", "StateCallback", "WallMatrix", "TimeSinceMessage", "TimeInState",
-                        "SendPhaseMessage", "SetLook", "ViewXform", "Bone", "SetFade", "Facing", "StickPolar"};
+                        "SendPhaseMessage", "SetLook", "ViewXform", "Bone", "SetFade", "Facing", "StickPolar",
+                        "Tm", "AnimNearEnd", "Query1454190", "Tm1138880", "PostEvent", "Contacts",
+                        "TargetTransition", "EdgeRecord"};
 
 struct Log {
   std::vector<Call> calls;
-  int nUp = 0, nStick = 0, nCam = 0, nRoot = 0;
+  int nUp = 0, nStick = 0, nCam = 0, nRoot = 0, nTm = 0;
   void add(int kind, std::vector<uint32_t> w) { calls.push_back({kind, std::move(w)}); }
 };
 Log g_olog;
@@ -301,6 +323,14 @@ uint32_t g_fieldHash[16];
 uint8_t g_fieldIdx[16];
 int g_nField;
 uint32_t& obj_word(size_t off) { return *(uint32_t*)((uint8_t*)&g_obj118 + off); }
+void* g_tmvt[0x100];
+alignas(16) uint8_t g_contactcomp[0x10];
+alignas(16) uint8_t g_crawlobj[0x15050];  // [cache+0x258]
+alignas(16) uint8_t g_target[0x20];
+alignas(16) uint8_t g_edgeowner[0x10];     // [cache+0x298]
+alignas(16) uint8_t g_edgerec[0x230];
+uint8_t* g_odrv;
+void* const kEntity = (void*)0x5150;
 
 std::vector<uint32_t> stickArgs(const stick::Args& a, bool mag, bool ang) {
   std::vector<uint32_t> w;
@@ -378,6 +408,7 @@ MSABI void* o_findcomp(void* list, void* ci) {
   if (c == 0xc22b320) return &g_movercomp;
   if (c == 0xc22ae20) return g_case.compA ? g_compA : nullptr;
   if (c == 0xb1e7120) return g_case.compB ? g_compB : nullptr;
+  if (c == 0xc22b880) return g_case.contactComp ? g_contactcomp : nullptr;
   std::fprintf(stderr, "component %llx\n", (unsigned long long)c);
   std::abort();
 }
@@ -582,6 +613,150 @@ MSABI void o_fadenotify(void* obj, int m) {
   g_olog.add(kSetFade, {uint32_t(uint16_t(xform_fade()))});
 }
 
+uint32_t b8(uint64_t x) { return uint32_t(x & 0xff); }
+uint32_t b32(uint64_t x) { return uint32_t(x); }
+uint32_t fb(float f) { return __builtin_bit_cast(uint32_t, f); }
+void putq(std::vector<uint32_t>& w, uint64_t x) { w.push_back(uint32_t(x)), w.push_back(uint32_t(x >> 32)); }
+bool tm_answer(std::vector<uint32_t> w) {
+  g_olog.add(kTm, std::move(w));
+  return g_case.tmAns[g_olog.nTm++];
+}
+void tm_self(void* s) {
+  if (s != g_tm) std::abort();
+}
+MSABI bool t68(void* s, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, float g, uint64_t h,
+               uint64_t i, uint64_t j, uint64_t k, float l, uint64_t m) {
+  tm_self(s);
+  std::vector<uint32_t> w{0x68, b8(a), b32(b), b32(c), b8(d), b32(e)};
+  putq(w, f);
+  w.insert(w.end(), {fb(g), b8(h), b8(i), b8(j), b8(k), fb(l), b8(m)});
+  return tm_answer(w);
+}
+MSABI bool te0(void* s, float a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, float g, uint64_t h) {
+  tm_self(s);
+  std::vector<uint32_t> w{0xe0, fb(a), b32(b), b32(c), b32(d)};
+  putq(w, e), putq(w, f);
+  w.insert(w.end(), {fb(g), b32(h)});
+  return tm_answer(w);
+}
+MSABI bool t250(void* s) { return tm_self(s), tm_answer({0x250}); }
+MSABI bool t260(void* s, uint64_t a, uint64_t b) { return tm_self(s), tm_answer({0x260, b32(a), b32(b)}); }
+MSABI bool t280(void* s, uint64_t a) { return tm_self(s), tm_answer({0x280, b32(a)}); }
+MSABI bool t2a8(void* s, uint64_t a, uint64_t b, uint64_t c, uint64_t d, float e) {
+  tm_self(s);
+  std::vector<uint32_t> w{0x2a8, b8(a), b32(b), b32(c)};
+  putq(w, d);
+  w.push_back(fb(e));
+  return tm_answer(w);
+}
+MSABI bool t3e0(void* s, uint64_t a, uint64_t b, uint64_t c) {
+  return tm_self(s), tm_answer({0x3e0, b32(a), b32(b), b32(c)});
+}
+MSABI bool t450(void* s, uint64_t a, uint64_t b, uint64_t c) {
+  return tm_self(s), tm_answer({0x450, b8(a), b32(b), b32(c)});
+}
+MSABI bool t4c8(void* s, uint64_t a) { return tm_self(s), tm_answer({0x4c8, b32(a)}); }
+MSABI bool t530(void* s, float a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+  return tm_self(s), tm_answer({0x530, fb(a), b32(b), b32(c), b32(d), b8(e), b8(f)});
+}
+MSABI bool t538(void* s, uint64_t a, uint64_t b) { return tm_self(s), tm_answer({0x538, b32(a), b32(b)}); }
+MSABI bool t560(void* s, const Vec3* v) {
+  tm_self(s);
+  std::vector<uint32_t> w{0x560};
+  put(w, *v);
+  return tm_answer(w);
+}
+MSABI bool t570(void* s, float a, uint64_t b, uint64_t c) {
+  return tm_self(s), tm_answer({0x570, fb(a), b32(b), b8(c)});
+}
+MSABI bool t598(void* s, uint64_t a, uint64_t b) { return tm_self(s), tm_answer({0x598, b32(a), b32(b)}); }
+MSABI bool t5a0(void* s, uint64_t a, uint64_t b, uint64_t c) {
+  return tm_self(s), tm_answer({0x5a0, b8(a), b8(b), b32(c)});
+}
+MSABI bool t5a8(void* s, const Vec3* v) {
+  tm_self(s);
+  std::vector<uint32_t> w{0x5a8};
+  put(w, *v);
+  return tm_answer(w);
+}
+MSABI bool t5c8(void* s, uint64_t a, const Vec3* v, uint64_t c, float d) {
+  tm_self(s);
+  std::vector<uint32_t> w{0x5c8, b32(a)};
+  put(w, *v);
+  w.insert(w.end(), {b32(c), fb(d)});
+  return tm_answer(w);
+}
+MSABI bool t6c0(void* s, uint64_t a, const void* p, uint64_t c, uint64_t d) {
+  return tm_self(s), tm_answer({0x6c0, b32(a), uint32_t(p == (void*)RVA(0x837c640)), b32(c), b8(d)});
+}
+MSABI bool t728(void* s) { return tm_self(s), tm_answer({0x728}); }
+MSABI bool t7a0(void* s, uint64_t a, const Vec3* v) {
+  tm_self(s);
+  std::vector<uint32_t> w{0x7a0, b8(a)};
+  put(w, *v);
+  return tm_answer(w);
+}
+MSABI bool o_113bab0(void* tm, uint64_t h, void* ent) {
+  return tm_self(tm), tm_answer({0x113bab0, b32(h), uint32_t(ent == kEntity)});
+}
+MSABI void* o_entity(void* p) {
+  if (p != g_odrv + 0x140) std::abort();
+  return kEntity;
+}
+MSABI bool o_nearend(void* anim, float k, uint64_t z) {
+  if (anim != g_animobj) std::abort();
+  g_olog.add(kNearEnd, {fb(k), b32(z)});
+  return g_case.nearEnd;
+}
+MSABI bool o_query(void* actor) {
+  if (actor != g_actor) std::abort();
+  g_olog.add(kQuery, {});
+  return g_case.query;
+}
+MSABI bool o_tm1138880(void* tm) {
+  tm_self(tm);
+  g_olog.add(kTm1138880, {});
+  return g_case.tm1138880;
+}
+MSABI void o_post(void* desc, uint64_t h, uint64_t id, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
+                  uint64_t a8, uint64_t a9, float a10, float a11, uint64_t a12, uint64_t a13) {
+  std::vector<uint32_t> w{uint32_t(desc == (void*)RVA(0xbb51c20)), b32(h), b32(id)};
+  putq(w, a4);
+  w.insert(w.end(), {b32(a5), b8(a6)});
+  putq(w, a7);
+  w.insert(w.end(), {b32(a8), b8(a9), fb(a10), fb(a11)});
+  putq(w, a12), putq(w, a13);
+  g_olog.add(kPost, w);
+}
+MSABI const uint8_t* o_contacts(void* comp, int32_t* n) {
+  if (comp != g_contactcomp) std::abort();
+  g_olog.add(kContacts, {});
+  *n = g_case.nContacts;
+  return g_case.contactsNull ? nullptr : g_case.contacts;
+}
+MSABI void* o_target(void* obj) {
+  if (obj != g_crawlobj) std::abort();
+  return g_case.target ? g_target : nullptr;
+}
+MSABI uint8_t* o_reqinit(uint8_t* req) {
+  std::memset(req, 0xcd, 0x40);
+  return req;
+}
+MSABI bool o_request(void* drv, void* desc, const uint8_t* req) {
+  if (drv != g_odrv || desc != (void*)RVA(0xb232b60)) std::abort();
+  std::vector<uint32_t> w(6);
+  std::memcpy(w.data(), req + 0x24, 12);
+  std::memcpy(w.data() + 3, req + 0x30, 12);
+  w.push_back(req[0x3c]);
+  g_olog.add(kTarget, w);
+  return g_case.tmAns[g_olog.nTm++];
+}
+MSABI uint8_t* o_edge(void* owner, uint64_t z) {
+  if (owner != g_edgeowner) std::abort();
+  g_olog.add(kEdge, {b32(z)});
+  return g_edgerec;
+}
+
 void patch_all() {
   for (uint64_t s : {0x13eb37eull, 0x13eec67ull}) patch_call(s, (void*)&o_up);
   for (uint64_t s : {0x13eb781ull, 0x13eedc4ull}) patch_call(s, (void*)&o_stick);
@@ -655,6 +830,32 @@ void patch_all() {
   patch_call(0x13dbfd9, (void*)&o_facing);
   patch_call(0x144de74, (void*)&o_stickpolar);
   patch_call(0x13dc037, (void*)&o_setfacing);
+
+  g_drvvt[0xa8 / 8] = (void*)RVA(0x13dc300);
+  const std::pair<int, void*> tms[] = {
+      {0x68, (void*)&t68},   {0xe0, (void*)&te0},   {0x250, (void*)&t250}, {0x260, (void*)&t260},
+      {0x280, (void*)&t280}, {0x2a8, (void*)&t2a8}, {0x3e0, (void*)&t3e0}, {0x450, (void*)&t450},
+      {0x4c8, (void*)&t4c8}, {0x530, (void*)&t530}, {0x538, (void*)&t538}, {0x560, (void*)&t560},
+      {0x570, (void*)&t570}, {0x598, (void*)&t598}, {0x5a0, (void*)&t5a0}, {0x5a8, (void*)&t5a8},
+      {0x5c8, (void*)&t5c8}, {0x6c0, (void*)&t6c0}, {0x728, (void*)&t728}, {0x7a0, (void*)&t7a0}};
+  for (auto [off, fn] : tms) g_tmvt[off / 8] = fn;
+  void* vt = g_tmvt;
+  std::memcpy(g_tm, &vt, 8);
+  patch_call(0x13ea543, (void*)&o_anim);
+  patch_call(0x13ea560, (void*)&o_nearend);
+  for (uint64_t s : {0x13ea57bull, 0x13ee3a6ull}) patch_call(s, (void*)&o_up);
+  patch_call(0x13ea5b4, (void*)&o_query);
+  patch_call(0x13ea777, (void*)&o_post);
+  patch_call(0x13ea7f9, (void*)&o_tm1138880);
+  patch_call(0x13eab18, (void*)&o_target);
+  patch_call(0x13eab29, (void*)&o_reqinit);
+  patch_call(0x13eab65, (void*)&o_request);
+  patch_call(0x13eac10, (void*)&o_entity);
+  patch_call(0x13eac24, (void*)&o_113bab0);
+  patch_call(0x13ee24c, (void*)&o_edge);
+  for (uint64_t s : {0x13ee3f6ull, 0x13ee401ull, 0x13dc324ull, 0x13dc32full}) patch_call(s, (void*)&o_findcomp);
+  patch_call(0x13ee505, (void*)&o_stick);
+  patch_call(0x13dc34d, (void*)&o_contacts);
 }
 
 // ---- port-side world ----------------------------------------------------------------------------------------
@@ -849,6 +1050,82 @@ struct PortWorld : MoveWorld {
     *ang = g_case.polarAng;
     return true;
   }
+
+  bool tm(std::vector<uint32_t> w) {
+    log.add(kTm, std::move(w));
+    return g_case.tmAns[log.nTm++];
+  }
+  static std::vector<uint32_t> vec(uint32_t slot, const Vec3& v) {
+    std::vector<uint32_t> w{slot};
+    put(w, v);
+    return w;
+  }
+  bool AnimNearEnd() override {
+    log.add(kNearEnd, {fb(0.05f), 0});
+    return g_case.nearEnd;
+  }
+  const uint8_t* Contacts(int32_t* n) override {
+    if (!g_case.contactComp) return nullptr;
+    log.add(kContacts, {});
+    *n = g_case.nContacts;
+    return g_case.contactsNull ? nullptr : g_case.contacts;
+  }
+  bool Query1454190() override {
+    log.add(kQuery, {});
+    return g_case.query;
+  }
+  bool Tm1138880() override {
+    log.add(kTm1138880, {});
+    return g_case.tm1138880;
+  }
+  void PostEvent(uint32_t id) override {
+    log.add(kPost, {1, 0x9d2744ef, id, 0, 0, 0, 0, 0, 0, 0, 1, fb(0.0f), fb(0.0f), 0, 0, 0, 0});
+  }
+  bool TmIdle() override { return tm({0x68, 1, 0, 0, 1, 0xddf8fe39, 0, 0, fb(1.0f), 0, 0, 0, 0, fb(0.0f), 0}); }
+  bool TmJump() override { return tm({0xe0, fb(0.2f), 0, 0, 0, 0, 0, 0, 0, fb(-1.0f), 0xffffffff}); }
+  bool Tm250() override { return tm({0x250}); }
+  bool Tm260() override { return tm({0x260, 0, 2}); }
+  bool Tm280() override { return tm({0x280, 0}); }
+  bool TmGroundJump() override { return tm({0x2a8, 0x18, 0, 0, 0, 0, fb(0.2f)}); }
+  bool TmWebZip() override { return tm({0x3e0, 0x802, 0, 0}); }
+  bool Tm450() override { return tm({0x450, 1, 0, 0}); }
+  bool Tm4c8() override { return tm({0x4c8, 0}); }
+  bool Tm530(bool a) override { return tm({0x530, fb(-1.0f), 0, 0, 0x942cec71, a, 0}); }
+  bool Tm538() override { return tm({0x538, 0, 0}); }
+  bool Tm560(const Vec3& v) override { return tm(vec(0x560, v)); }
+  bool Tm570() override { return tm({0x570, fb(0.0f), 0, 1}); }
+  bool Tm598() override { return tm({0x598, 0, 0}); }
+  bool Tm5a0(bool a, bool b) override { return tm({0x5a0, a, b, 0}); }
+  bool Tm5a8(const Vec3& v) override { return tm(vec(0x5a8, v)); }
+  bool TmWallRun(const Vec3& v) override {
+    std::vector<uint32_t> w = vec(0x5c8, v);
+    w.insert(w.begin() + 1, 0x200);
+    w.insert(w.end(), {0, fb(0.0f)});
+    return tm(w);
+  }
+  bool Tm6c0() override { return tm({0x6c0, 0, 1, 0, 0}); }
+  bool Tm728() override { return tm({0x728}); }
+  bool Tm7a0(const Vec3& v) override {
+    std::vector<uint32_t> w = vec(0x7a0, v);
+    w.insert(w.begin() + 1, 1);
+    return tm(w);
+  }
+  bool Tm113bab0() override { return tm({0x113bab0, 0x942cec71, 1}); }
+  bool TargetTransition() override {
+    if (!(g_case.crawlObj && g_case.obj15040 && g_case.target)) return false;
+    std::vector<uint32_t> w;
+    put(w, g_case.obj15024), put(w, g_case.targetPos);
+    w.push_back(1);
+    log.add(kTarget, w);
+    return g_case.tmAns[log.nTm++];
+  }
+  bool EdgeRecord(Vec3* p, Vec3* n, bool* flip) override {
+    if (!g_case.edgeOwner) return false;
+    log.add(kEdge, {0});
+    if (!g_case.edge227) return false;
+    *p = g_case.edgeP, *n = g_case.edgeN, *flip = g_case.edgeFlip;
+    return true;
+  }
 };
 
 // ---- random cases -------------------------------------------------------------------------------------------
@@ -909,6 +1186,12 @@ void make_case(Rng& r, Case& c) {
 
   c.up[0] = r.near(e.moverUp);
   c.up[1] = r.chance(80) ? c.up[0] : r.unit();
+  if (r.chance(3)) {
+    const float ys[] = {0.25f, -0.25f, 0.85f, -0.85f};
+    const float y = ys[r.next() % 4];
+    e.moverUp = {0.0f, y, std::sqrt(1.0f - y * y)};
+    c.up[0] = c.up[1] = {0.0f, 1.0f, 0.0f};
+  }
   c.stickDir[0] = r.unit();
   c.stickDir[1] = r.unit();
   c.stickWrites = !r.chance(10);
@@ -1002,13 +1285,42 @@ void make_case(Rng& r, Case& c) {
   c.compB = !r.chance(5);
   c.input = !r.chance(5);
   c.facing = r.unit();
-  static const float pmags[] = {0.0f, 0.001f, 0.4f, 0.40000004f, 1.0f, __builtin_nanf("")};
-  c.polarMag = r.chance(30) ? pmags[r.next() % 6] : r.uni(0.0f, 1.0f);
+  static const float pmags[] = {0.0f, 0.001f, 0.4f, 0.40000004f, 1.0f, __builtin_nanf(""), 0.02f, 0.019999f};
+  c.polarMag = r.chance(30) ? pmags[r.next() % 8] : r.uni(0.0f, 1.0f);
   c.polarAng = r.chance(20) ? float(int(r.next() % 9) - 4) * 0.7853982f : r.uni(-3.5f, 3.5f);
   if (r.chance(3)) {
     const float s = r.chance(50) ? 1.0f : -1.0f;
     c.view.r[2] = {c.env.moverUp.x * s, c.env.moverUp.y * s, c.env.moverUp.z * s, 0.0f};
   }
+
+  for (auto& a : c.tmAns) a = r.chance(6);
+  put_f(d, 0x290, r.chance(10) ? c.animTime : r.uni(0.0f, 1.0f));
+  c.nearEnd = r.chance(30), c.query = r.chance(50), c.tm1138880 = r.chance(50);
+  e.tm7c8 = uint32_t(r.next());
+  e.tm7ff = uint8_t(r.next());
+  e.hasXform = c.hasXform;
+  const Vec3 pos = c.hasXform ? Vec3{T.x, T.y, T.z} : Vec3{-1048576.0f, -1048576.0f, -1048576.0f};
+  e.mover460 = r.chance(50);
+  e.mover394 = r.v(5.0f);
+  e.mover394.y = r.chance(10) ? float(sf(pos.y) - 0.5f) : pos.y - r.uni(-0.5f, 1.5f);
+  c.actor8 = uint16_t(r.next()), c.actorC = uint32_t(r.next());
+  e.actorId = uint32_t(c.actor8 & 0x7ff) << 20 | (c.actorC & 0xfffff);
+  c.contactComp = r.chance(80), c.contactsNull = r.chance(10);
+  c.nContacts = int32_t(r.next() % 4);
+  for (auto& b : c.contacts) b = uint8_t(r.next());
+  for (int i = 0; i < 3; ++i) {
+    uint8_t* q = c.contacts + 0x134 * i;
+    const Vec3 n = r.chance(50) ? r.near({0, -1, 0}) : r.unit(), a = r.v(2.0f);
+    const float s = r.chance(10) ? 0.005f : r.uni(-0.02f, 0.05f);
+    put_v(q, 0x104, n), put_v(q, 0x110, a), put_v(q, 0x128, {a.x + n.x * s, a.y + n.y * s, a.z + n.z * s});
+  }
+  c.crawlObj = r.chance(50), c.obj15040 = r.chance(60), c.target = r.chance(60);
+  c.targetPos = r.v(10.0f), c.obj15024 = r.v(10.0f);
+  c.edgeOwner = r.chance(80), c.edge227 = r.chance(80), c.edgeFlip = r.chance(50);
+  c.edgeN = r.chance(10) ? r.v(1.5f) : r.chance(50) ? r.near(c.stickDir[0]) : r.unit();
+  const float es = r.chance(30) ? r.uni(0.7f, 0.8f) : r.uni(-1.0f, 1.0f);
+  const Vec3 et = r.v(1.0f);
+  c.edgeP = {pos.x + c.edgeN.x * es + et.x, pos.y + c.edgeN.y * es + et.y, pos.z + c.edgeN.z * es + et.z};
 }
 
 void setup_original(const Case& c, uint8_t* drv) {
@@ -1060,6 +1372,24 @@ void setup_original(const Case& c, uint8_t* drv) {
   p = g_input, std::memcpy(g_compB + 0x50, &p, 8);
   if (!c.input) std::memset(g_compB + 0x50, 0, 8);
   g_nBone = 0;
+
+  g_odrv = drv;
+  p = g_animobj, std::memcpy(g_cache + 0x50, &p, 8);
+  std::memcpy(g_tm + 0x7c8, &e.tm7c8, 4);
+  g_tm[0x7ff] = e.tm7ff;
+  g_mover[0x460] = e.mover460;
+  put_v(g_mover, 0x394, e.mover394);
+  std::memcpy(g_actor + 8, &c.actor8, 2);
+  std::memcpy(g_actor + 0xc, &c.actorC, 4);
+  p = c.crawlObj ? (void*)g_crawlobj : nullptr, std::memcpy(g_cache + 0x258, &p, 8);
+  g_crawlobj[0x15040] = c.obj15040;
+  put_v(g_crawlobj, 0x15024, c.obj15024);
+  put_v(g_target, 4, c.targetPos);
+  p = c.edgeOwner ? (void*)g_edgeowner : nullptr, std::memcpy(g_cache + 0x298, &p, 8);
+  g_edgerec[0x225] = c.edgeFlip;
+  g_edgerec[0x227] = c.edge227;
+  put_v(g_edgerec, 0x134, c.edgeP);
+  put_v(g_edgerec, 0x158, c.edgeN);
 }
 
 std::string fmt_call(const Call& c) {
@@ -1077,9 +1407,13 @@ int main(int argc, char** argv) {
   thread_setup();
   patch_all();
   *(Mat4*)RVA(0xa019980) = kIdentity;
+  for (int k = 0; k < 3; ++k) *(float*)RVA(0xac3cc60 + 4 * k) = -1048576.0f;
+  if (*(int32_t*)RVA(0xc349cf0) != 0) std::abort();
   auto orig = (MSABI void (*)(void*, float))RVA(0x13ee5e0);
   auto origB = (MSABI void (*)(void*, float))RVA(0x13dca40);
   auto origBase = (MSABI void (*)(void*))RVA(0x13dbf30);
+  auto origCheck = (MSABI bool (*)(void*))RVA(0x13ea460);
+  long nTaken = 0, nTmCalls = 0, nEdge = 0, nEdgeStick = 0, nEdgeCam = 0, nPost = 0, nReq = 0, nLast = 0;
   long nStickDir = 0;
   long nB = 0, nSendB = 0, nSetFade = 0, nWallId = 0;
 
@@ -1109,6 +1443,20 @@ int main(int argc, char** argv) {
     }
     origBase(odrv);
     BaseMotion(pd.b, pw);
+    const size_t nPre = g_olog.calls.size();
+    const bool oTaken = origCheck(odrv);
+    const bool pTaken = CheckTransitions(pd, g_case.env, pw);
+    nTaken += oTaken;
+    for (size_t k = nPre; k < g_olog.calls.size(); ++k) {
+      const Call& cl = g_olog.calls[k];
+      nTmCalls += cl.kind == kTm;
+      nEdge += cl.kind == kEdge && g_case.edge227;
+      nEdgeStick += cl.kind == kStick;
+      nEdgeCam += cl.kind == kCam;
+      nPost += cl.kind == kPost;
+      nReq += cl.kind == kTarget;
+      nLast += cl.kind == kTm && cl.w[0] == 0x250;
+    }
 
     nCalls += (long)g_olog.calls.size();
     for (auto& cl : g_olog.calls) {
@@ -1135,11 +1483,13 @@ int main(int argc, char** argv) {
     if (smode >= 0x17 && smode <= 0x19) nSpeed[smode - 0x17]++;
 
     bool bad = std::memcmp(odrv, &pd, sizeof pd) != 0 || !(g_olog.calls == pw.log.calls) ||
-               obj_word(0x80) != pw.obj80 || obj_word(0x84) != pw.obj84 || xform_fade() != pw.fade;
+               obj_word(0x80) != pw.obj80 || obj_word(0x84) != pw.obj84 || xform_fade() != pw.fade ||
+               oTaken != pTaken;
     if (bad) {
       if (nBad < 5) {
-        std::printf("case %ld mismatch (obj +0x80 %x/%x +0x84 %x/%x) look %a %a %a\n", i, obj_word(0x80), pw.obj80,
-                    obj_word(0x84), pw.obj84, pd.b.look.x, pd.b.look.y, pd.b.look.z);
+        std::printf("case %ld mismatch (obj +0x80 %x/%x +0x84 %x/%x, taken %d/%d) look %a %a %a\n", i,
+                    obj_word(0x80), pw.obj80, obj_word(0x84), pw.obj84, oTaken, pTaken, pd.b.look.x, pd.b.look.y,
+                    pd.b.look.z);
         for (size_t o = 0; o < sizeof pd; o += 4)
           if (std::memcmp(odrv + o, (uint8_t*)&pd + o, 4)) {
             uint32_t a, b;
@@ -1167,5 +1517,8 @@ int main(int argc, char** argv) {
               "identity walls\n",
               nB, nSendB, nSetFade, nWallId);
   std::printf("wallcrawl base motion 0x13dbf30 (after phase B): %ld cases, %ld stick directions\n", N, nStickDir);
+  std::printf("wallcrawl move transitions 0x13ea460 (last): %ld cases, %ld taken, %ld transition calls, %ld reached "
+              "the last, %ld ceiling events, %ld target requests, %ld edge records (steer: stick %ld, camera %ld)\n",
+              N, nTaken, nTmCalls, nLast, nPost, nReq, nEdge, nEdgeStick, nEdgeCam);
   return nBad ? 1 : 0;
 }

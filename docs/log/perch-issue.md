@@ -55,8 +55,13 @@ oracle and replay tested).
   hooks (TimeSinceMessage, TimeInState, bones, fade notify, look target) are not in the spec yet.
 - Private build dir data/scratch/perch-issue/build (the shared build/ is often mid-write by others).
 
-Next: Move OnEnter 0x13e9ff0, CheckTransitions 0x13ea460, OnExit 0x13eadf0, base motion 0x13dbf30, the Idle
-state, TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+- Base motion 0x13dbf30 and phase B moved to `port/wallcrawl/base.cpp` (1b12bcd); Move CheckTransitions
+  0x13ea460 with vf21 contacts, 0x13dc960 Upright and 0x13ee1f0 EdgeTurn in `port/wallcrawl/check.cpp`. The
+  oracle runs it last with a fake HeroTransitionManager vtable (answers by call index): 1M cases, 0 mismatches;
+  mutations mutate_check.py 33/35 (two sum reassociations that only matter within one ulp of a threshold).
+  The actor-less 0x378800 static needs a TEB TLS block in the oracle (epoch at +0x160).
+
+Next: Move OnEnter 0x13e9ff0, OnExit 0x13eadf0, the Idle state, TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes

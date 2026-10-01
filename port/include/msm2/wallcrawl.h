@@ -55,7 +55,7 @@ struct MoveLocal {
   float angVel;         // +0x284: RotateToward angular velocity
   float animLimit;      // +0x288
   float endPhase;       // +0x28c: clip time the forced facing aims at
-  uint8_t pad290[4];
+  float forceEnd;       // +0x290: anim time at which the forced facing has ended (CheckTransitions)
   float altTime;        // +0x294: time left to prefer the previous steer angle
   float altAngle;       // +0x298
   uint32_t f29c;        // +0x29c
@@ -109,6 +109,12 @@ struct MoveEnv {
   bool animA0;       // [driver+0x120]+0xa0 bit 0
   bool animA8;       // [driver+0x120]+0xa8 bit 0
   float tracker50;   // WallCrawlTracker (component 0xb1f4bb0) +0x50
+  uint32_t tm7c8;    // [driver+0x110] +0x7c8 (bit 9 with +0x7c0 bit 30: locked)
+  uint8_t tm7ff;     // [driver+0x110] +0x7ff (bit 6 zip, bit 5 0x1138980)
+  bool mover460;     // mover +0x460
+  Vec3 mover394;     // mover +0x394
+  uint32_t actorId;  // 0x29ba730(driver): ([actor+8] & 0x7ff) << 20 | ([actor+0xc] & 0xfffff)
+  bool hasXform;     // [actor] non-null (0x378800 gives -1048576 without it)
 };
 
 // Engine calls of the HeroStateWallCrawlBaseLocal code shared by the crawl states.
@@ -173,6 +179,41 @@ class MoveWorld : public BaseWorld {
   // 0xf31e30(actor, disp, dir, 0, target, offset, 1, 0.3, &v2f8): dir in/out, target and offset out.
   virtual bool TrackerQuery(Vec3* disp, Vec3* dir, Vec3* target, Vec3* offset, const Vec3& v2f8) = 0;
   virtual void SendMessage() = 0;                         // StateDriver_SendMessageA 0x3678bf0
+
+  // CheckTransitions 0x13ea460. TM is HeroTransitionManager [driver+0x110] (vtable 0x542ebe0); the Tm calls
+  // are its slots by byte offset, true when the transition was taken.
+  virtual bool AnimNearEnd() = 0;                    // 0x28cb900([cache+0x50], 0.05, 0)
+  virtual const uint8_t* Contacts(int32_t* n) = 0;   // 0x351f060(component 0xc22b880, &n); null without it
+  virtual bool Query1454190() = 0;                   // 0x1454190(actor)
+  virtual bool Tm1138880() = 0;                      // 0x1138880(TM)
+  virtual void PostEvent(uint32_t actorId) = 0;      // 0x2a3eea0(0xbb51c20, 0x9d2744ef, id, 0,0,0,0,0, 1, 0,0, 0,0)
+  virtual bool TmIdle() = 0;                         // +0x68 (1, 0, 0, 1, 0xddf8fe39, 0, 1.0f, 0,0,0,0, 0.0f, 0)
+  virtual bool TmJump() = 0;                         // +0xe0 (0.2f, 0, 0, 0, 0, 0, -1.0f, -1)
+  virtual bool Tm250() = 0;                          // +0x250 ()
+  virtual bool Tm260() = 0;                          // +0x260 (0, 2)
+  virtual bool Tm280() = 0;                          // +0x280 (0)
+  virtual bool TmGroundJump() = 0;                   // +0x2a8 (0x18, 0, 0, 0, 0.2f)
+  virtual bool TmWebZip() = 0;                       // +0x3e0 (0x802, 0, 0)
+  virtual bool Tm450() = 0;                          // +0x450 (1, 0, 0)
+  virtual bool Tm4c8() = 0;                          // +0x4c8 (0)
+  virtual bool Tm530(bool a) = 0;                    // +0x530 (-1.0f, 0, 0, 0x942cec71, a, 0)
+  virtual bool Tm538() = 0;                          // +0x538 (0, 0)
+  virtual bool Tm560(const Vec3& dir) = 0;           // +0x560 (&dir)
+  virtual bool Tm570() = 0;                          // +0x570 (0.0f, 0, 1)
+  virtual bool Tm598() = 0;                          // +0x598 (0, 0)
+  virtual bool Tm5a0(bool a, bool b) = 0;            // +0x5a0 (a, b, 0)
+  virtual bool Tm5a8(const Vec3& dir) = 0;           // +0x5a8 (&dir)
+  virtual bool TmWallRun(const Vec3& dir) = 0;       // +0x5c8 (0x200, &dir, 0, 0.0f)
+  virtual bool Tm6c0() = 0;                          // +0x6c0 (0, .rdata 0x837c640, 0, 0)
+  virtual bool Tm728() = 0;                          // +0x728 ()
+  virtual bool Tm7a0(const Vec3& up) = 0;            // +0x7a0 (1, &up)
+  virtual bool Tm113bab0() = 0;                      // 0x113bab0(TM, 0x942cec71, entity 0x28a8970(driver+0x140))
+  // Object [cache+0x258] with +0x15040 set and target t = 0x1148a40(obj) non-null: RequestTransition(driver,
+  // .data 0xb232b60, req) with req from 0x11d3400, +0x24 = obj+0x15024, +0x30 = t+4, +0x3c = 1. False without.
+  virtual bool TargetTransition() = 0;
+  // 0xf58b20([cache+0x298], 0): point +0x134, normal +0x158, flip +0x225. False when [cache+0x298] is null
+  // or the record's +0x227 is 0.
+  virtual bool EdgeRecord(Vec3* p, Vec3* n, bool* flip) = 0;
 };
 
 // HeroStateWallCrawlMoveLocal vf19 0x13eb1f0: rebuilds the frame, steers the move direction from the stick or
@@ -185,6 +226,16 @@ Vec3 SteerCamera(MoveLocal& d, const MoveEnv& e, MoveWorld& w);
 // 0x13edb70(actor, frame, ang): steer direction for stick angle ang (radians) relative to the camera, on the
 // frame L = frame * wall.
 Vec3 CameraSteer(const Mat4& cam, const Mat3& L, float ang, int32_t mode);
+
+// vf12 0x13ea460: the Move state's transitions, in priority order; true when one was taken.
+bool CheckTransitions(const MoveLocal& d, const MoveEnv& e, MoveWorld& w);
+// vf21 0x13dc300: a contact whose normal points down (n.y < 0) with the hit past the probe start along it.
+bool CeilingContact(MoveWorld& w);
+// 0x13dc960: mover up with y > 0 and |dot with the world up| not under 0.75 (0.85 for a negative dot).
+bool Upright(const Vec3& moverUp);
+// 0x13ee1f0: the hero is within 0.755 of the edge record's plane and steers (camera or stick) across it,
+// within 25 degrees of the edge normal, toward its side.
+bool EdgeTurn(const MoveLocal& d, const Mat3& m, const MoveEnv& e, MoveWorld& w);
 
 // Argument of 0x13ed250.
 struct BlendArgs {
