@@ -1,66 +1,29 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
-//   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading [--frames-every N] [--hhmm_weather 1300_EXTRASUNNY]
+//   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --tuning <.tst> [--frames-every N]
+//            [--cond 1300_EXTRASUNNY]
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry) at 60 Hz. The player ped starts
-// at the GTA position (ped origin); a fresh RT press hands it to the traversal as the GTA plugin's host does
+// at the GTA position (ped origin); a fresh RT press hands it to the ported traversal (msm2host::makePorted, tuning
+// from gta/plugin/tools/tuning.py) as the GTA plugin's host does
 // (gta/plugin/src/msm2host/host.cpp); grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
 // frames, <out_dir>/frames/NNNNN.png rendered from the active camera.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <vector>
 
 #include "coords.h"
 #include "engine_world.h"
 #include "mxcsr.h"
+#include "padfile.h"
 #include "ped.h"
+#include "ported.h"
 #include "tse/renderer.h"
 
 using namespace tse;
 namespace mh = msm2host;
 
 namespace {
-
-uint32_t buttons(const std::string& s) {
-    if (s == "-") return 0;
-    static const std::pair<const char*, uint32_t> names[] = {
-        {"UP", mh::Pad::Up}, {"DOWN", mh::Pad::Down}, {"LEFT", mh::Pad::Left}, {"RIGHT", mh::Pad::Right}, {"START", mh::Pad::Start},
-        {"BACK", mh::Pad::Back}, {"LS", mh::Pad::LS}, {"RS", mh::Pad::RS}, {"LB", mh::Pad::LB}, {"RB", mh::Pad::RB},
-        {"A", mh::Pad::A}, {"B", mh::Pad::B}, {"X", mh::Pad::X}, {"Y", mh::Pad::Y}};
-    uint32_t v = 0;
-    std::istringstream ss(s);
-    for (std::string part; std::getline(ss, part, '+');) {
-        bool found = false;
-        for (auto& [n, b] : names)
-            if (part == n) v |= b, found = true;
-        if (!found) fatal("unknown button " + part);
-    }
-    return v;
-}
-
-std::vector<mh::Pad> readPad(const std::string& path) {
-    std::ifstream f(path);
-    if (!f) fatal("cannot open pad script " + path);
-    std::vector<mh::Pad> rows;
-    std::string line;
-    auto stick = [](long v) { return std::fmax(-1.0f, static_cast<float>(v) / 32767.0f); };
-    for (int lineno = 1; std::getline(f, line); ++lineno) {
-        if (auto k = line.find('#'); k != std::string::npos) line.resize(k);
-        std::istringstream ls(line);
-        long n, lt, rt, lx, ly, rx, ry;
-        std::string b;
-        if (!(ls >> n)) continue;
-        if (!(ls >> b >> lt >> rt >> lx >> ly >> rx >> ry)) fatal(path + ":" + std::to_string(lineno) + ": bad pad line");
-        mh::Pad p;
-        p.buttons = buttons(b);
-        p.lt = lt / 255.0f, p.rt = rt / 255.0f;
-        p.lx = stick(lx), p.ly = stick(ly), p.rx = stick(rx), p.ry = stick(ry);
-        rows.insert(rows.end(), static_cast<size_t>(n), p);
-    }
-    return rows;
-}
 
 mh::Vec3 m(Vec3 g) { return mh::toMsm2({g.x, g.y, g.z}); }
 Vec3 g(mh::Vec3 v) {
@@ -81,23 +44,27 @@ mh::Mat4 followCamera(const StandInPed& p) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 10) fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading [--frames-every N] [--cond HHMM_WEATHER]");
-    std::string outDir = argv[5];
+    if (argc < 12)
+        fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --tuning <.tst> [--frames-every N] "
+              "[--cond HHMM_WEATHER]");
+    std::string outDir = argv[5], tuning;
     int every = 0;
     Conditions cond;
     cond.hour = 13, cond.minute = 0, cond.weather = "EXTRASUNNY";
     for (int i = 10; i + 1 < argc; i += 2) {
         std::string k = argv[i], v = argv[i + 1];
-        if (k == "--frames-every") every = std::stoi(v);
+        if (k == "--tuning") tuning = v;
+        else if (k == "--frames-every") every = std::stoi(v);
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
         else fatal("unknown option " + k);
     }
+    if (tuning.empty()) fatal("--tuning is required");
     Cache cache(argv[1]);
     auto groups = readIplGroups(argv[2]);
     WorldView view(cache, groups);
     CollisionWorld collision(cache, view, groups);
     EngineWorld world(collision, argv[3]);
-    std::vector<mh::Pad> pads = readPad(argv[4]);
+    std::vector<mh::Pad> pads = mh::loadPadFile(argv[4]);
     std::unique_ptr<Renderer> renderer;
     if (every > 0) {
         renderer = std::make_unique<Renderer>(cache, groups);
@@ -111,7 +78,8 @@ int main(int argc, char** argv) {
     StandInPed ped;
     ped.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
     ped.heading = std::stof(argv[9]);
-    auto trav = mh::makeStandIn();
+    auto swingAnim = mh::makeSwingAnimStandIn();
+    auto trav = mh::makePorted(tuning.c_str(), *swingAnim);
     bool active = false;
     float rtPrev = 1, airTime = 0;
     const float dt = 1.0f / 60.0f;
