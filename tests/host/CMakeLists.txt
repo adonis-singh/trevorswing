@@ -24,3 +24,8 @@ add_executable(airtrick_host airtrick_host.cpp ${MSM2HOST}/airtrick.cpp)
 target_include_directories(airtrick_host PRIVATE ${MSM2HOST})
 target_link_libraries(airtrick_host PRIVATE msm2port tsrec)
 add_test(NAME airtrick_host COMMAND airtrick_host ${TS_RECORDINGS_DIR} ${TS_TESTSET} ${CMAKE_SOURCE_DIR}/data/gta/tuning/air_tricks.tstrick)
+
+add_executable(surface_host surface_host.cpp ${MSM2HOST}/surface.cpp)
+target_include_directories(surface_host PRIVATE ${MSM2HOST})
+target_link_libraries(surface_host PRIVATE msm2port)
+add_test(NAME surface_host COMMAND surface_host)
