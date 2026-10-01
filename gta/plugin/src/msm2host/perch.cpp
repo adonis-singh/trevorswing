@@ -166,7 +166,10 @@ struct HostPerch::Impl {
         bool CustomBlocked(uint64_t) override { unreachable("LedgePathCylinderCrawl"); }
         bool TargetingOverride(uint64_t, float*, float*) override { return false; }
         uint64_t CustomLaunch(uint64_t) override { return 0; }
-        bool CustomLaunchPoint(Vec3&, uint64_t) override { unreachable("CustomPointLaunch"); }
+        bool CustomLaunchPoint(Vec3&, uint64_t cpl) override {
+            if (cpl != 0) unreachable("CustomPointLaunch");
+            return true;  // 0x10c5ec0 without a component
+        }
         void LedgeAdjust(Vec3&, Vec3&, Vec3&) override { unreachable("LedgePathCylinderCrawl"); }
         bool Blocked(const Vec3&) override { unreachable("LedgePathCylinderCrawl"); }
         bool CustomLaunchForward(uint64_t, Vec3*) override { unreachable("CustomPointLaunch"); }
