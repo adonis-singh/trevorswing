@@ -26,6 +26,7 @@ double scalbn(double, int);
 float atanf(float);
 float fabsf(float);
 float sqrtf(float);
+float expm1f(float);
 
 typedef double matherr_t(int, const char *, double, double, double);
 static inline double math_error(int type, const char *name, double arg1, double arg2, double retval)

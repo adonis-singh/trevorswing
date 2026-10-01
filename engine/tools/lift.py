@@ -76,6 +76,10 @@ CRT["fmodf"] = "x[0] = simd::set_ss(std::fmod(lane0(x[0]), lane0(x[1])));"
 CRT["sqrtf"] = "x[0] = simd::sqrt_ss(x[0]);"
 CRT["memmove"] = CRT["memcpy"] = "g[0] = liftMemmove(g[1], g[2], g[8]);"
 CRT["memset"] = "g[0] = liftMemset(g[1], g[2], g[8]);"
+CRT["strcpy"] = "g[0] = liftStrcpy(g[1], g[2]);"
+CRT["strncpy"] = "g[0] = liftStrncpy(g[1], g[2], g[8]);"
+CRT["strlen"] = "g[0] = liftStrlen(g[1]);"
+CRT["tolower"] = "g[0] = liftTolower(g[1]);"
 
 _imports = None
 
@@ -90,6 +94,14 @@ def imports():
         pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
         _imports = {imp.address - pe.OPTIONAL_HEADER.ImageBase: imp.name.decode()
                     for d in pe.DIRECTORY_ENTRY_IMPORT for imp in d.imports if imp.name}
+        # the code also calls through a second resolved IAT in .rdata (0x283c720-0x283ddc8, e.g. sqrtf 0x283db60):
+        # its slots hold the same DLL addresses as the import directory's (0x51212bc-0x512299c)
+        im = img()
+        by_address = {im.u64(slot): name for slot, name in _imports.items()}
+        va, vs = im.section(".rdata")
+        for k, (v,) in enumerate(struct.iter_unpack("<Q", im.bytes(va, vs - vs % 8))):
+            if v in by_address:
+                _imports[va + 8 * k] = by_address[v]
     return _imports
 
 
@@ -136,10 +148,19 @@ def jump_table(im, seen, jmp):
     # between ja (which consumed the flags) and movsxd: the table base's lea, register moves, loads and leas into
     # registers other than the base and index (0xf7add2, 0x10541c2, movzx 0x1c57bde), register adds that leave the index
     # alone and xmm loads; without a lea there, the base is the function's one lea of it
+    # or, instead of cmp / ja, the index capped by 'mov I, N; cmovCC I, R' (0x183e5d): cases 0..N, others abort
     lea = None
+    bound = None
     ja = before(mov)
     while ja.mnemonic != "ja":
         ops = ja.operands
+        if ja.mnemonic.startswith("cmov") and GPR[ja.reg_name(ops[0].reg)][0] == GPR[ja.reg_name(mm.index)][0]:
+            cap = before(ja)
+            if not (cap.mnemonic == "mov" and cap.operands[0].reg == ops[0].reg
+                    and cap.operands[1].type == x86.X86_OP_IMM):
+                raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
+            bound = cap.operands[1].imm
+            break
         if ja.mnemonic == "lea" and ops[0].reg == mm.base and lea is None:
             lea = ja
         elif not ((ja.mnemonic == "mov" and all(o.type == x86.X86_OP_REG for o in ops))
@@ -156,19 +177,22 @@ def jump_table(im, seen, jmp):
         if len(leas) != 1:
             raise SystemExit(f"indirect jump at 0x{a:x}: no unique lea of the table base")
         lea = leas[0]
-    cmp = before(ja)
-    while cmp.mnemonic == "mov":  # stores and moves between cmp and ja leave the flags alone
-        cmp = before(cmp)
+    if bound is None:
+        cmp = before(ja)
+        while cmp.mnemonic == "mov":  # stores and moves between cmp and ja leave the flags alone
+            cmp = before(cmp)
+        if not (cmp.mnemonic == "cmp" and cmp.operands[1].type == x86.X86_OP_IMM):
+            raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
+        bound = cmp.operands[1].imm
     r = jmp.operands[0].reg
     if add.mnemonic != "add":
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     if not (add.operands[0].reg == r and mov.operands[0].reg == r and lea.operands[1].mem.base == x86.X86_REG_RIP
-            and mm.base == lea.operands[0].reg and add.operands[1].reg == mm.base and mm.scale == 4 and not mm.disp
-            and ja.mnemonic == "ja" and cmp.mnemonic == "cmp" and cmp.operands[1].type == x86.X86_OP_IMM):
+            and mm.base == lea.operands[0].reg and add.operands[1].reg == mm.base and mm.scale == 4 and not mm.disp):
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     tb = lea.address + lea.size + lea.operands[1].mem.disp - BASE
     cases = []
-    for k in range(cmp.operands[1].imm + 1):
+    for k in range(bound + 1):
         e = struct.unpack("<i", im.bytes(tb + 4 * k, 4))[0]
         cases.append((k, tb + e))
     return mov.address - BASE, mm.index, cases, [add] + between + [jmp], between
@@ -566,7 +590,9 @@ class Lifter:
         pint = {"pcmpeqd": "simd::cmpeq_epi32", "pandn": "simd::andnot_si128", "pand": "simd::and_si128",
                 "por": "simd::or_si128", "paddd": "simd::add_epi32", "psubd": "simd::sub_epi32",
                 "pcmpgtd": "simd::cmpgt_epi32", "punpckldq": "simd::unpacklo_epi32", "punpckhdq": "simd::unpackhi_epi32",
-                "punpcklqdq": "simd::unpacklo_epi64", "punpckhqdq": "simd::unpackhi_epi64", "paddw": "simd::add_epi16",
+                "punpcklqdq": "simd::unpacklo_epi64", "punpckhqdq": "simd::unpackhi_epi64",
+                "punpcklbw": "simd::unpacklo_epi8", "punpckhbw": "simd::unpackhi_epi8",
+                "punpcklwd": "simd::unpacklo_epi16", "punpckhwd": "simd::unpackhi_epi16", "paddw": "simd::add_epi16",
                 "psubw": "simd::sub_epi16", "paddq": "simd::add_epi64", "psubq": "simd::sub_epi64",
                 "pcmpeqw": "simd::cmpeq_epi16", "pcmpgtw": "simd::cmpgt_epi16", "pmulld": "simd::mullo_epi32",
                 "pmuludq": "simd::mul_epu32", "pminsd": "simd::min_epi32", "pmaxsd": "simd::max_epi32",

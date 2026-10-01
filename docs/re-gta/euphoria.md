@@ -8,8 +8,8 @@ Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.
 
 - Behaviours: 34 names at .data 0x29490c0, indexed by behaviour id (32 behaviours, then `invalid`, `directInvoke`).
   `gta-re/nm_tables.py behaviours` prints id, name, vtable and the activate / deactivate / tick / parameter-update
-  slots. pointGun (27) has no object in the per-agent constructor; highFall (20) and smartFall (31) have two-entry
-  vtables (0x2731b20, 0x2731d70) whose slots are not resolved yet.
+  slots. The vtables are 0x40 apart from 0x2731660; highFall (20, 0x2731ae0) and smartFall (31, 0x2731d30) also store
+  a member's vtable at +0x40, pointGun (27, 0x2731c30) is built by its own constructor 0x21e0790.
 - Messages: 74 messages with 1,174 parameters, name pointers from .data 0x29261f0 to `nmstring_end` (0x2928b40); each
   message name is followed by an empty entry, then its parameter names (`gta-re/nm_tables.py messages`). GTA's NM
   tasks (code 0x1711d80-0x175a7d0, also 0x1828490, 0x186d4c0, 0x186fa40, 0xc45300, 0xc458a0) read the names through
@@ -88,16 +88,11 @@ dump (all pages reachable from a root) from the character and the instance at th
 
 ## Lift scope
 
-`engine/tools/lift.py 0x2116fd0 nmStep 'rcx:ptr,xmm1:f32->void' --follow --check --open-sites --gs ...` with the
-scheduler's tick call mapped to the 29 behaviour ticks (`--site 217f5ec=@<vf5>,...` from `nm_tables.py
-behaviours`; carried, animPose, pointArm and the two-entry vtables have none) reaches 395 functions. 38 do not
-translate yet:
-
-- imports: `tanhf` (character step 0x2127c29), `qsort` (braceForImpact), `strcpy` (behaviour activation 0x213f9e0),
-  and critical sections, events and semaphores inside the RAGE physics queries the behaviours issue (catchFall
-  0x21abc00 -> 0x1eca140, injuredOnGround, balancerCollisionsReaction);
-- 11 indirect jumps that are not jump tables (shot, armsWindmill, yanked, animPose, fallOverWall, grab, ...);
-- instructions lift.py lacks: psadbw (0x218cc79, character step), punpcklbw, unpcklpd, cvtps2pd, cvtsi2sd, pause.
-
-The calls out of Euphoria into RAGE (shape tests, the level) are the replay's boundary: their results come from the
-recording. Without the behaviours the step is 35 functions, two of them blocked (`tanhf`, psadbw).
+`engine/tools/euphoria/lift.sh` translates the step 0x2116fd0 into `engine/src/euphoria/2116fd0.inc`: the
+scheduler's tick call 0x217f5ec dispatches to the 32 behaviour ticks (vf5 from `nm_tables.py behaviours`), the
+other virtual calls to the targets the held step's trace saw, and every other indirect target aborts
+(`--open-sites`). The thread-static allocator paths trap, the profiler calls are no-ops, and the vtables the tree
+stores into objects are the game's addresses (`--global`). `tse_nm_step_replay` runs it against the original on
+the held step `data/recordings/gta/nm_step` (bodyFoetal, bodyWrithe and smartFall active). The calls out of
+Euphoria into RAGE (shape tests, the level, the articulated body) are inside the tree until lift.py's `--entry`
+splits them at the boundary with `ragdoll.md`.

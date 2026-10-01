@@ -21,6 +21,17 @@ hook nm_behaviour_on 213f9e0
   pre behaviour rcx 0x40
   pre stack rsp 0x800
   max_calls_per_frame 64
+# 0x2112c50(ragdoll inst, message name, params): GTA's message post (fragInstNM). Hashes the name (h*0x1003f + c),
+# takes the character [engine+0x1c0+8*inst+0xd0] and, when character +0x2614 is 1..12, tail-jumps to the dispatcher
+# 0x2169fc0(character, hash, params), which calls the handler of the reflection entry with that hash.
+hook nm_post 2112c50
+  pre regs
+  pre name rdx 0x40
+  pre params r8 0x100
+  max_calls_per_frame 64
+hook nm_message 2169fc0
+  pre regs
+  max_calls_per_frame 64
 # catchFall vf6: its parameters from a message; the stack gives the path from GTA's NM tasks (0x1711d80-0x175a7d0).
 hook nm_params_catchfall 214aef0
   pre regs
@@ -33,7 +44,12 @@ hook nm_prestep 2116e00
   max_calls_per_frame 8
 hook nm_step 2116fd0
   pre regs
-  post regs
+  max_calls_per_frame 8
+# 0x1831730 from 0x104aadb, the physics update's next call after the step (0x2116fc0 at 0x104aad2); held there, memory
+# is the step's result (engine/tools/gta_nm_session.py).
+hook nm_after_step 1831730
+  callers 104aae0-104aae1
+  pre regs
   max_calls_per_frame 8
 hook nm_char_step 21275c0
   pre regs

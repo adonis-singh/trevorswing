@@ -7,6 +7,7 @@
 float crtSinf(float x);
 float crtCosf(float x);
 float crtTanf(float x);
+float crtTanhf(float x);
 float crtAtanf(float x);
 float crtAcosf(float x);
 float crtAsinf(float x);

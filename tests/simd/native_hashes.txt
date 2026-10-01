@@ -806,6 +806,7 @@ b6b018ea82eab3b5 round_ss<8>
 fbc65efed4efc7f5 rsqrt_ps
 ada9826b81bc959d rsqrt_ps (all inputs)
 6421b58345894e6d rsqrt_ss
+bc68036c23960da5 sad_epu8
 56e5e11266dab2c5 set1_epi32
 56e5e11266dab2c5 set1_ps
 882f671eed8d13b5 set_epi32
@@ -2330,12 +2331,16 @@ c6ae593616ba239c sub_sd(double)
 e456344b7e884411 sub_ss(float)
 33536152b03f4665 testc_si128
 da219d91a920c0a5 testz_si128
+dd401c239c6c420d unpackhi_epi16
 43b03edd0ab536ad unpackhi_epi32
 437f0960bbfe1fcd unpackhi_epi64
+4b8df9ff1bc7aafd unpackhi_epi8
 437f0960bbfe1fcd unpackhi_pd
 43b03edd0ab536ad unpackhi_ps
+a4f9cc9d524d90fd unpacklo_epi16
 263d8f6bd4aab54d unpacklo_epi32
 2f4c7b9e949fe8d unpacklo_epi64
+1e7ca40ed59b5a05 unpacklo_epi8
 2f4c7b9e949fe8d unpacklo_pd
 263d8f6bd4aab54d unpacklo_ps
 17f21aacac58856d xor_ps

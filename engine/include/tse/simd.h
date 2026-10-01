@@ -429,6 +429,19 @@ inline i32x4 unpacklo_epi32(i32x4 a, i32x4 b) { return {{a.u[0], b.u[0], a.u[1],
 inline i32x4 unpackhi_epi32(i32x4 a, i32x4 b) { return {{a.u[2], b.u[2], a.u[3], b.u[3]}}; }
 inline i32x4 unpacklo_epi64(i32x4 a, i32x4 b) { return {{a.u[0], a.u[1], b.u[0], b.u[1]}}; }
 inline i32x4 unpackhi_epi64(i32x4 a, i32x4 b) { return {{a.u[2], a.u[3], b.u[2], b.u[3]}}; }
+template <class T>
+inline i32x4 unpack_epi(i32x4 a, i32x4 b, int from) {
+  i32x4 r;
+  for (int i = 0; i < int(8 / sizeof(T)); ++i) {
+    setlane<T>(r, 2 * i, lane<T>(a, from + i));
+    setlane<T>(r, 2 * i + 1, lane<T>(b, from + i));
+  }
+  return r;
+}
+inline i32x4 unpacklo_epi8(i32x4 a, i32x4 b) { return unpack_epi<uint8_t>(a, b, 0); }
+inline i32x4 unpackhi_epi8(i32x4 a, i32x4 b) { return unpack_epi<uint8_t>(a, b, 8); }
+inline i32x4 unpacklo_epi16(i32x4 a, i32x4 b) { return unpack_epi<uint16_t>(a, b, 0); }
+inline i32x4 unpackhi_epi16(i32x4 a, i32x4 b) { return unpack_epi<uint16_t>(a, b, 4); }
 template <int imm>
 inline f32x4 shuffle_ps(f32x4 a, f32x4 b) {
   return {{a.u[imm & 3], a.u[imm >> 2 & 3], b.u[imm >> 4 & 3], b.u[imm >> 6 & 3]}};
@@ -662,6 +675,18 @@ inline i32x4 madd_epi16(i32x4 a, i32x4 b) {
              uint32_t(int32_t(lane<int16_t>(a, 2 * i + 1)) * lane<int16_t>(b, 2 * i + 1));
   return r;
 }
+inline i32x4 sad_epu8(i32x4 a, i32x4 b) {
+  i32x4 r{};
+  for (int h = 0; h < 2; ++h) {
+    uint64_t s = 0;
+    for (int i = 8 * h; i < 8 * h + 8; ++i) {
+      int d = int(lane<uint8_t>(a, i)) - int(lane<uint8_t>(b, i));
+      s += uint64_t(d < 0 ? -d : d);
+    }
+    setlane<uint64_t>(r, h, s);
+  }
+  return r;
+}
 
 // ---- strict scalars ----
 inline float add_ss(float a, float b) { return bits<float>(add32(bits<uint32_t>(a), bits<uint32_t>(b))); }
@@ -841,6 +866,10 @@ TSE_SIMD_I2(f64x2, shuffle_pd, f64x2, f64x2)
 TSE_SIMD_2(i32x4, unpacklo_epi32, i32x4, i32x4)
 TSE_SIMD_2(i32x4, unpackhi_epi32, i32x4, i32x4)
 TSE_SIMD_2(i32x4, unpacklo_epi64, i32x4, i32x4)
+TSE_SIMD_2(i32x4, unpacklo_epi8, i32x4, i32x4)
+TSE_SIMD_2(i32x4, unpackhi_epi8, i32x4, i32x4)
+TSE_SIMD_2(i32x4, unpacklo_epi16, i32x4, i32x4)
+TSE_SIMD_2(i32x4, unpackhi_epi16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, unpackhi_epi64, i32x4, i32x4)
 TSE_SIMD_I2(f32x4, shuffle_ps, f32x4, f32x4)
 TSE_SIMD_I1(i32x4, shuffle_epi32, i32x4)
@@ -906,6 +935,7 @@ TSE_SIMD_1(i32x4, cvtepi32_epi64, i32x4)
 TSE_SIMD_1(i32x4, cvtepu8_epi32, i32x4)
 TSE_SIMD_1(i32x4, cvtepu16_epi32, i32x4)
 TSE_SIMD_2(i32x4, madd_epi16, i32x4, i32x4)
+TSE_SIMD_2(i32x4, sad_epu8, i32x4, i32x4)
 
 #undef TSE_SIMD_0
 #undef TSE_SIMD_1

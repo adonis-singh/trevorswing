@@ -59,6 +59,28 @@ inline uint64_t liftMemset(uint64_t d, uint64_t c, uint64_t n) {
     for (uint64_t k = 0; k < n; ++k) wr<uint8_t>(d + k, static_cast<uint8_t>(c));
     return d;
 }
+inline uint64_t liftStrcpy(uint64_t d, uint64_t s) {
+    uint64_t k = 0;
+    for (uint8_t c; (c = rd<uint8_t>(s + k)) != 0; ++k) wr<uint8_t>(d + k, c);
+    wr<uint8_t>(d + k, 0);
+    return d;
+}
+inline uint64_t liftStrncpy(uint64_t d, uint64_t s, uint64_t n) {
+    uint64_t k = 0;
+    for (uint8_t c; k < n && (c = rd<uint8_t>(s + k)) != 0; ++k) wr<uint8_t>(d + k, c);
+    for (; k < n; ++k) wr<uint8_t>(d + k, 0);
+    return d;
+}
+inline uint64_t liftStrlen(uint64_t s) {
+    uint64_t n = 0;
+    while (rd<uint8_t>(s + n)) ++n;
+    return n;
+}
+// Wine msvcrt tolower in the initial "C" locale (the exe imports no setlocale): ASCII only.
+inline uint64_t liftTolower(uint64_t c) {
+    int32_t v = static_cast<int32_t>(c);
+    return static_cast<uint32_t>(v >= 'A' && v <= 'Z' ? v - 'A' + 'a' : v);
+}
 
 // qsort as Wine msvcrt misc.c quick_sort / small_sort (ucrtbase qsort -> qsort_s): the same comparisons in the same
 // order, so elements a comparator does not order consistently (0x10a7db0 never returns 0) end where the game's do.

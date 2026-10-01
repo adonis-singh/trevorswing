@@ -379,6 +379,10 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(I, unpacklo_epi32, I, I);
   OP(I, unpackhi_epi32, I, I);
   OP(I, unpacklo_epi64, I, I);
+  OP(I, unpacklo_epi8, I, I);
+  OP(I, unpackhi_epi8, I, I);
+  OP(I, unpacklo_epi16, I, I);
+  OP(I, unpackhi_epi16, I, I);
   OP(I, unpackhi_epi64, I, I);
   OPI(0, 255, F, shuffle_ps, F, F);
   OPI(0, 255, I, shuffle_epi32, I);
@@ -444,6 +448,7 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(I, cvtepu8_epi32, I);
   OP(I, cvtepu16_epi32, I);
   OP(I, madd_epi16, I, I);
+  OP(I, sad_epu8, I, I);
   OP(tse::simd::Flags, comi_ss, F, F);
   OP(tse::simd::Flags, comi_sd, D, D);
 

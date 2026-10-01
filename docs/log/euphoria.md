@@ -1,0 +1,60 @@
+# euphoria log (PENDING row 5, NM side)
+
+Owns the Euphoria agent runtime: NM pre-step 0x2116e00, step 0x2116fd0 (behaviour scheduler 0x217f440, behaviour
+ticks, character step 0x21275c0, articulated body write 0x212b980), activation 0x2114060, incoming transforms
+0x2112cc0, fragInstNM, and GTA's message path into the behaviours. Code `engine/src/euphoria`, test
+`engine/tests/nm_step_replay.cpp`, session `engine/tools/gta_nm_session.py`, spec `gta-re/hook/specs/euphoria.spec`,
+map `docs/re-gta/euphoria.md`. engine-ambient owns the RAGE side (`docs/re-gta/ragdoll.md`): the simulator step
+0x1080ae0, the ragdoll switch 0x1b44430 and the articulated body code 0x1c9f000-0x1cd2000. The step's calls into the
+body (0x1ca2240, 0x1cade40, 0x1ca2eb0) are lifted inside this tree until lift.py has multi-root lifts (engine-ambient,
+board 22:14).
+
+## 2026-10-01
+
+- 22:05 taken over from gta-re (handoff in docs/log/gta-re.md).
+- The step without behaviours (`lift.py 2116fd0 ... --follow --open-sites --gs gTeb --stack 0x10000`) is 42
+  functions. It was blocked by two things, both fixed:
+  - the `tanhf` import (character step 0x2127c29): Wine's libs/musl tanhf.c and expm1f.c at GE-Proton 11-3's wine
+    commit 9578fa36, vendored in port/math/wine; `crtTanhf` == ucrtbase `tanhf` on all 2^32 inputs under GTA's MXCSR
+    0x9f80 (scratch check, 0 mismatches);
+  - `psadbw` (0x218cc79, the byte sum of the four flags at character +0x1f8c): simd::sad_epu8 in simd.h, lift.py maps
+    psadbw to it.
+- Open sites in the step (named by the held step's --trace): the scheduler's bracket 0x217f5ce (`[[beh+0x38]]` vf1)
+  and tick 0x217f5ec (vf5), the character step's virtual calls 0x212765e, 0x21280c3..0x212824c.
+- nm_behaviours' tick slots from `gta-re/nm_tables.py behaviours` are wrong for smartFall and highFall: their
+  "vtables" 0x2731d70 / 0x2731b20 overlap the next behaviour's (spineTwist 0x2731d80). The trace gives the real
+  targets.
+- Held step: `engine/tools/gta_nm_session.py <tse_nm_step_replay>` drops Trevor 25.5 m over Legion Square, waits for
+  the engine's active count (engine +0x1b8), records nm_drop (activation and behaviour stacks for the message path),
+  then holds nm_step and captures data/recordings/gta/nm_step through engine/tools/gta_held_step.py; post state at
+  nm_after_step (0x1831730 from 0x104aadb, the next call after the step).
+- Full step tree with the 29 behaviour ticks as `--site 217f5ec=@...` targets (engine/tools/euphoria/lift.sh): 394
+  functions, 1,732 open sites; needs `strcpy`, `strlen`, `tolower` (lift.py CRT entries over runtime.h's
+  liftStrcpy/liftStrlen/liftTolower; Wine's tolower in the "C" locale, the exe calls no setlocale) and punpck{l,h}{bw,wd}
+  (simd::unpack{lo,hi}_epi{8,16}). The six thread-local allocator calls (0x141e70, 0x142280, 0x142360, 0x241a5bc,
+  0x241a624, 0x241a7bc) trap; the four profiler calls (0x1388f0, 0x138920, 0x138150, 0x1381b0) are no-ops.
+- Message path: GTA's tasks call 0x2112c50(ped +0x1430 inst, name, params); params are filled by helpers such as
+  0x2113550. It hashes the name (h*0x1003f + c), takes the character [engine +0x1c0 + 8*inst +0xd0] and, if character
+  +0x2614 is 1..12, tail-jumps to the dispatcher 0x2169fc0(character, hash, params), which compares the hash with the
+  reflection entries (0x4f4d260 ...) and calls that message's handler(params, character). Lifts whole in 147
+  functions with `--call '241a7bc=__builtin_trap();'`. Capture: hold nm_message, post state at the next nm_post (a
+  second hold on the same hook deadlocks).
+- First GTA turn (gta5, 22:43): the drop activated one character in 129 frames and nm_step held, but the replay found
+  no nm_step call. `Recording::calls` drops a call whose post record is missing when the hook has a post dump, and a
+  held call has none yet; nm_step's `post regs` is removed (the step returns void).
+- Second turn (gta5b, 22:49): data/recordings/gta/nm_step, 783 pages in 8 rounds, engine 0xaace270, dt 0.0164781.
+  The original runs 7,467 instructions and 74 indirect call targets (trace); the active behaviours are bodyFoetal
+  0x219fef0, bodyWrithe 0x21a0180 and smartFall 0x22096a0.
+- nm_tables had highFall and smartFall wrong (they also store a member's vtable at +0x40, and the scan took the last
+  lea) and pointGun missing (its own constructor 0x21e0790): now highFall 0x2731ae0 (tick 0x21d3b30), smartFall
+  0x2731d30 (0x22096a0), pointGun 0x2731c30 (0x21e2920). lift.sh takes the ticks from nm_tables.
+- lift.py: `jump_table` also takes an index capped by `mov I, N; cmovCC I, R` (matrix to quaternion 0x183e20; cases
+  0..N, others abort); `imports()` also names the second resolved IAT in .rdata (0x283c720-0x283ddc8, sqrtf 0x283db60
+  from pointGun 0x21ebfbb); `strncpy` (bodyWrithe's parameters 0x2142db0).
+- `lea` of a .rdata vtable gave the address of the translation's copy (k24835e0), which the step stores into
+  objects: the 13 lea'd constants whose first slot is a function are `--global ...=G(...)` (the ambient pattern).
+- Result on nm_step: the original wrote 697 words, the translation differs from it in 0, the original differs from
+  the game in 1 (0x13e6145c, the high dword of the qword at 0x13e61458: pre 0x6fff00000000, game 0x6fffffffffff,
+  replay 0xffffffff). Other threads run while the step is held and post.bin is taken at the next call
+  (nm_after_step), so this may be another thread's write; capture at the step's return (gta_held_step's
+  hold_return, engine-ambient 2cd5648b) will tell.
