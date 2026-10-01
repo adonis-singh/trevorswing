@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# Regenerates engine/src/vehicle/db8a00.inc: CAutomobile::ProcessPhysics 0xdb8a00(vehicle, dt, canPostpone, timeslice)
-# translated by engine/tools/lift.py along the instructions tse_vehphys_replay --trace saw execute
-# (data/scratch/engine-vehicle/exec_db8a00.txt) and the virtual call targets it saw (exec_db8a00.txt.icalls).
-# The job enqueue 0x141f70 hands the integrator job to the engine (enqueueJob); the external module query 0x701cb0
-# returns 0 (the replay's binding: the player's CControl).
+# Regenerates engine/src/vehicle/db8a00.inc and ea58a0.inc, translated by engine/tools/lift.py along the instructions
+# tse_vehphys_replay --trace saw execute (data/scratch/engine-vehicle/exec_<rva>.txt) and the virtual call targets it
+# saw (exec_<rva>.txt.icalls):
+#   0xdb8a00 CAutomobile::ProcessPhysics(vehicle, dt, canPostpone, timeslice). The job enqueue 0x141f70 hands the
+#     integrator job to the engine (enqueueJob); the external module query 0x701cb0 returns 0 (the replay's binding:
+#     the player's CControl).
+#   0xea58a0 wheel contact(wheel, contact, results, matrix) from the simulator's collision step (0xdc2340).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/scratch/engine-vehicle
 LOCKS=(--icall '5121374=(void)0;' --icall '51215ac=(void)0;')
-SITES=()
-while read -r site targets; do SITES+=(--site "$site=@$targets"); done < <(
-  awk '$2 == "rva" { t[$1] = t[$1] ? t[$1] "," $3 : $3 } END { for (s in t) print s, t[s] }' $T/exec_db8a00.txt.icalls)
-python3 engine/tools/lift.py db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' --follow \
-  --open-sites --gs gTeb --stack 0x10000 --executed $T/exec_db8a00.txt "${LOCKS[@]}" "${SITES[@]}" \
-  --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);' --call '141f70=g[0] = enqueueJob(g[1]);' \
-  --call '701cb0=g[0] = 0;' "$@" > engine/src/vehicle/db8a00.inc
+lift() {  # rva name signature [lift.py args]
+  local rva=$1 name=$2 sig=$3 sites=()
+  shift 3
+  while read -r site targets; do sites+=(--site "$site=@$targets"); done < <(
+    awk '$2 == "rva" { t[$1] = t[$1] ? t[$1] "," $3 : $3 } END { for (s in t) print s, t[s] }' $T/exec_$rva.txt.icalls)
+  python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --gs gTeb --stack 0x10000 \
+    --executed $T/exec_$rva.txt "${LOCKS[@]}" "${sites[@]}" "$@" > engine/src/vehicle/$rva.inc
+}
+lift db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' \
+  --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);' \
+  --call '141f70=g[0] = enqueueJob(g[1]);' --call '701cb0=g[0] = 0;'
+lift ea58a0 liftedWheelContact 'rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->void'

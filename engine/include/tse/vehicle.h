@@ -70,4 +70,8 @@ void probeConsume(uint64_t wheel, uint64_t results, uint64_t collider, uint64_t 
 // Translated where the recordings executed (liftUnreached elsewhere).
 void processPhysics(uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice, std::vector<uint64_t>& jobs);
 
+// 0xea58a0 wheel contact(wheel, contact 0x40, shape-test results, matrix 0x60), per wheel from the simulator's
+// collision step 0xdc2340: ground contact, material flags (+0x20a) and compression (+0x160).
+void wheelContact(uint64_t wheel, uint64_t contact, uint64_t results, uint64_t matrix);
+
 }  // namespace tse::veh

@@ -1,5 +1,6 @@
-// GTA's CAutomobile::ProcessPhysics 0xdb8a00 and its call tree, translated along the executed paths (db8a00.inc;
-// regenerate with engine/tools/vehicle/lift_physics.sh). .data reads go through G() (defined by the program).
+// GTA's CAutomobile::ProcessPhysics 0xdb8a00 and the wheel contact 0xea58a0 with their call trees, translated along
+// the executed paths (db8a00.inc, ea58a0.inc; regenerate with engine/tools/vehicle/lift_physics.sh). .data reads go
+// through G() (defined by the program).
 #include <immintrin.h>
 
 #include <cstdint>
@@ -39,12 +40,18 @@ uint64_t bsearchHash(uint64_t key, uint64_t base, uint64_t n, uint64_t width) {
 }
 
 #include "db8a00.inc"
+#include "ea58a0.inc"
 
 }  // namespace
 
 void processPhysics(uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice, std::vector<uint64_t>& jobs) {
     g_jobs = &jobs;
     fdb8a00::liftedProcessPhysics(reinterpret_cast<const void*>(vehicle), dt, canPostpone, timeslice);
+}
+
+void wheelContact(uint64_t wheel, uint64_t contact, uint64_t results, uint64_t matrix) {
+    fea58a0::liftedWheelContact(reinterpret_cast<const void*>(wheel), reinterpret_cast<const void*>(contact),
+                                reinterpret_cast<const void*>(results), reinterpret_cast<const void*>(matrix));
 }
 
 }  // namespace tse::veh

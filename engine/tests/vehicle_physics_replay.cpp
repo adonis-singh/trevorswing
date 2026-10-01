@@ -74,6 +74,7 @@ const std::map<uint64_t, Port> kPorts = {
        std::memcpy(&dt, r.xmm[1], 4);
        tse::veh::processPhysics(r.rcx, dt, r.r8, r.r9, g_port_jobs);
      }},
+    {0xea58a0, [](const ts::Regs& r, uint64_t) { tse::veh::wheelContact(r.rcx, r.rdx, r.r8, r.r9); }},
 };
 
 // Wine ucrtbase's rand seed in its per-thread data (msvcrt.h struct __thread_data: tid, handle, errno, doserrno,
