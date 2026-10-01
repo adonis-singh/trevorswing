@@ -14,9 +14,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   426,522 checks on point_launch, 0 mismatches. Next: (1) dev/ztw-2 (`zsh data/tmp/rec_ztw2.sh`, log
   data/tmp/ztw2.txt, queued for the msm2 lock) records `harness/hook/specs/testset/launch_wall.spec`
   (uncommitted until that session shows its pz_*/zd_*/zt_* hooks fire); then a replay test for the ZipToWall
-  enter at pad frame ~961. (2) HTM vf131 0x111e330 (wall requests, decoded in the 11:3x board post) and vf130
-  0x111de10 (pointlaunch.md 6b). (3) The ZipToWall exits go to perch-issue's wall crawl (HTM +0x540/+0x530)
-  and swing-port's wall run (+0x5c8) on the host.
+  enter at pad frame ~961. (2) Done 12:40: HTM vf131 (TransitionZipToWall) and vf130 (TransitionZipToFloor,
+  incl. the ZipToGround TD) in `port/launch/wall_request.cpp`, `launch_wall_request_oracle` 0 mismatches
+  (f067f0a, 9d1d618; pointlaunch.md 6b corrected: vf130's early exit tests entry +0x125, not the ceiling).
+  (3) Host: call vf130/vf131 where HostLaunch runs the TM (TransitionWebZip's prelude +0x418/+0x410 order),
+  run ZipToWall on the host; ZipToGround has no port state yet. The ZipToWall exits go to perch-issue's wall
+  crawl (HTM +0x540/+0x530) and swing-port's wall run (+0x5c8).
 - State (03:45, swarm agent launch-port): everything below is exact (0 mismatches) on the sessions named.
   Driver and launch: `launch_velocity`, `launch_motion`, `launch_flight`, `launch_tm`, `launch_enter`
   (test set of 00:50 and dev/launch-1..-5). HeroPerchTargeting: resolve `launch_select`; builders
