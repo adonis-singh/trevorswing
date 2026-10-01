@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Waits for the gta5 lock (polls every 3 s), then boots the engine-vehicle session, records a drive with
+# Waits for the gta5b lock (the recordings instance; polls every 3 s), then boots the engine-vehicle session, records a drive with
 # record_drive.py, fetches the pages the recorded vehicle hooks still miss (fetch_snapshot.py) and stops the game
 # again (also on failure). With KEEP=1 the game keeps running after a successful fetch (stop it with
 # engine/tools/vehicle/session.py stop).
 #   [KEEP=1] engine/tools/vehicle/waiter.sh <recording name> [pad]   (log: data/engine/vehicles/waiter.log)
 set -u
 cd "$(dirname "$0")/../../.."
+export GTA_INSTANCE=gta5b
 LOG=data/engine/vehicles/waiter.log
 exec >> "$LOG" 2>&1
 echo "$(date +%T) waiter for $1"

@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from session import REPO, re  # noqa: E402
 
-TRACER = REPO / "build/engine-vehicle/engine/tse_vehphys_replay"
+TRACER = (REPO / "data/build-head/latest/build/engine/tse_vehphys_replay").resolve()
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 HOOKS = {"veh_physics": ("db8a00", []), "veh_control": ("dbbf90", []), "veh_ai": ("dd2140", []), "veh_probe": ("ddd700", ["--calls", "2400"]),
          "veh_probe_prep": ("ddd050", ["--calls", "2400"]), "veh_contact": ("ea58a0", ["--calls", "2400"]),
@@ -52,7 +52,9 @@ for r in range(rounds):
             for page in sorted(want):
                 d = page - base
                 try:
-                    data = bytes.fromhex(re(f"peek {f'img+{d:#x}' if d >= 0 else f'img-{-d:#x}'} 4096").split()[2])
+                    # at load 50 a reply can take longer than 30 s
+                    data = bytes.fromhex(re(f"peek {f'img+{d:#x}' if d >= 0 else f'img-{-d:#x}'} 4096",
+                                            timeout=300).split()[2])
                     f.write(struct.pack("<QQ", page, 0) + data)
                     fetched[page] = data
                 except RuntimeError as e:

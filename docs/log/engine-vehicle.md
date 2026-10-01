@@ -85,8 +85,8 @@ Done:
   --lifted byte-identical on drive-13 (29,854 events). Original vs recording 0 on integrator, probes, vel, post,
   post2, last matrix; ProcessPhysics 159/6039 (992 calls fault on the fragType child array page, never fetched:
   the fetch ran a tracer built before the TLS pointing), contact 181/22548 (material entries, now dumped).
-- Dev builds go to build/engine-vehicle-dev; build/engine-vehicle is the fetch's tracer (rebuild it before a
-  recording, never during a fetch).
+- Dev builds go to data/worktrees/engine-vehicle/build. The fetch's tracer is the head build
+  (data/build-head/latest, resolved when the fetch starts); drives record on gta5b (waiter.sh).
 
 - 7dc15422 gta_access.h (shared first-access logger), --loop --access; d076e8b7 tse_vehicle_host_replay +
   capture_loop.h; 75e7baf2/0f9992ca GtaCapture blocks at their game addresses, format TSCAP002 (sultan.tscap

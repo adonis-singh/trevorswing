@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """GTA session for the engine-vehicle workstream: the gta-re recorder (TrevorSwingRE.asi) plus the TrevorSwing plugin.
 
-  engine/tools/vehicle/session.py start    take the gta5 lock, install TrevorSwingRE.asi(+.ini), boot (Trevor downtown)
+  engine/tools/vehicle/session.py start    take the GTA_INSTANCE's lock (gtalock.py; recordings run on gta5b), install
+                                           TrevorSwingRE.asi(+.ini), boot (Trevor downtown)
   engine/tools/vehicle/session.py stop     gta.sh stop, remove TrevorSwingRE.asi(+.ini), release the lock
 
 Python use: `from session import re, gta` -> re("peek img+0x10 4") (recorder), gta("native PLAYER_PED_ID i") (plugin).
@@ -15,12 +16,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 OWNER = "engine-vehicle"
 HARNESS = REPO / "gta/harness"
-GTA = Path.home() / "Games/GTAV"
 ENV = dict(os.environ, GTA_OWNER=OWNER)
 sys.path.insert(0, str(REPO / "gta-re"))
 sys.path.insert(0, str(HARNESS))
 import ctl  # noqa: E402
 import gtactl  # noqa: E402
+
+GTA = ctl.gtalock.GAME
 
 
 def re(cmd, timeout=30):
