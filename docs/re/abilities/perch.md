@@ -76,6 +76,16 @@ when it moves away. Otherwise MoveTowardsV(pos, point, 8, dt). Except clip-drive
 Then the mover: up 0x3509be0, +0x628 = +0x624 = 4, +0x104 = up, +0x77c |= 4, 0x3514690(disp, BasisFromDir(dir, up));
 the clip rate goes to 1 once 0x28cc750 >= +0x1c8.
 
+OnEnter 0x134ca10(proc, request) (ported, `PerchEnterOnEnter`): BeamBase OnEnter 0x1202d90, start = the actor
+transform, +0x1d7 = setup 0x134cda0(proc, request +0x48), +0x1d8 = +0x1d7 && request +0x4f, +0x1b4 = request
++0x3c..+0x47, rate 1 when request +0x4e or +0x1d8; when +0x1d7, AnimGraph_Request 0x28c7080 and SetRate 0x28ce590.
+Then +0x1d4 = 1, 0x13daca0(actor) and the actor transform's z-bias word +0x9c = -81 (0x2cf6400 when it changes).
+Setup 0x134cda0 (`PerchEnterSetup`): false without a clip (0x28ce180 + 0x28b6720). duration = EntityConfig_Range
+of 0xfaac5e2 or the clip length, +0x1cc = range of 0x3bff28c9 or 1e30. From the mover velocity and the target point:
+flight time tt = clamp(dist / max(along, 30), T/2, 3T); horizontal h0 = max(speed along, 1.25 avg), decel = (2h0 -
+2avg) / tt; vertical vy = the mover's vy if it points toward the target height, else 0, gravity = 2(dy - vy tt) /
+tt^2; rate = T / tt when T >= 0.05; +0x1d6 when gravity opposes vy and |vy / g| > T.
+
 ## Tests
 
 `state_beam_idle` (tests/state/beam_idle_test.cpp) replays every recorded callee of each CheckTransitions call
@@ -90,9 +100,11 @@ checks, 0 mismatches. No perch landing in them, so the requests and PerchEnter w
 `state_perch_enter_oracle` (tests/state/perch_enter_oracle.cpp): the exe's 0x134d2e0, 0x134d5d0 and 0x134d700 (engine
 calls stubbed) against the port, 1,000,000 random cases each (update: 339,958 clip-driven, 329,397 ballistic,
 330,645 move toward), 0 mismatches. Mutations caught: Opposed branch skipped 64,986 / 200,000, 0.011 m 37, speed
-floor 2.1 4,729, Across inverted 39,161, no height clamp 29,220, +0x1d6 ignored 9,809.
+floor 2.1 4,729, Across inverted 39,161, no height clamp 29,220, +0x1d6 ignored 9,809. OnEnter with the setup
+(0x134ca10, 0x134cda0): 1,000,000 cases (902,353 with a flight), 0 mismatches, comparing the whole processor, call
+counts and the z-bias. Mutations caught per 200,000: speed floor 25 5,725, 2.9T clamp 1,576, 1.2 avg 102,407, dy > 0
+8,677, rate floor 0.06 364, no 1e30 53,846, +0x4f ignored 90,160, +0x4e ignored 31,733.
 
 ## Not ported
 
-RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, PerchEnter OnEnter 0x134cda0 (sets
-the start frame, velocity and mode bytes), the BeamIdle processor (OnEnter, update, vfb8), BeamMove, BeamIdleChargeJump vf12.
+RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, the BeamIdle processor (OnEnter, update, vfb8), BeamMove, BeamIdleChargeJump vf12.

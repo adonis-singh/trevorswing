@@ -1,5 +1,6 @@
 // HeroStateBeamIdleLocal::CheckTransitions 0x120a530 and its beam helpers.
 #include <cmath>
+#include <cstring>
 
 #include "msm2/camera.h"
 #include "msm2/state_beam.h"
@@ -260,7 +261,73 @@ Vec3 Xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
 float Sign(float x) { return 0.0f <= x ? 1.0f : -1.0f; }
 }  // namespace
 
-void PerchEnterUpdate(PerchEnterProc& p, float dt, PerchEnterUpdateEnv& env) {
+bool PerchEnterSetup(PerchEnterProc& p, uint32_t anim, PerchEnterEnv& env) {
+  float length;
+  if (!anim || !env.ProbeClip(anim, &length)) return false;
+  const float end = env.EventTime(0xfaac5e2);
+  p.duration = end >= 0.0f ? end : length;
+  const float f1cc = env.EventTime(0x3bff28c9);
+  p.f1cc = f1cc < 0.0f ? 1e30f : f1cc;
+  p.vel = env.MoverVelocity();
+  const Mat4 M = env.Actor();
+  Vec3 point, normal;
+  env.PathPoint(&point, &normal);
+  const sf dx = sf(point.x) - sf(M.r[3].x), dy = sf(point.y) - sf(M.r[3].y), dz = sf(point.z) - sf(M.r[3].z);
+  const sf ax = fabs_bits(dx), az = fabs_bits(dz);
+  const sf m = fmax_sse(ax, fmax_sse(fabs_bits(dy), az));
+  sf nx = dx, ny = dy, nz = dz;
+  if (m > 0.0f) {
+    const sf s = sf(1.0f) / m;
+    const sf x = s * dx, y = s * dy, z = s * dz;
+    const sf k = sf(1.0f) / sqrt_ss((y * y + x * x) + z * z);
+    nx = k * x, ny = k * y, nz = k * z;
+  }
+  const sf hm = fmax_sse(ax, fmax_sse(az, sf(0.0f)));
+  sf hx = dx, hz = dz;
+  if (hm > 0.0f) {
+    const sf s = sf(1.0f) / hm;
+    const sf x = dx * s, z = dz * s;
+    const sf k = sf(1.0f) / sqrt_ss(z * z + x * x);
+    hx = k * x, hz = k * z;
+  }
+  const sf vx = p.vel.x, vy0 = p.vel.y, vz = p.vel.z, T = p.duration;
+  const sf s = sf(1.0f) / m;
+  const sf dist = sf(0.0f) < m ? sqrt_ss(((dy * s) * (dy * s) + (dx * s) * (dx * s)) + (dz * s) * (dz * s)) * m : sf(0.0f);
+  const sf along = (ny * vy0 + vx * nx) + vz * nz;
+  const sf tt = fmin_sse(fmax_sse(dist / fmax_sse(along, sf(30.0f)), T * sf(0.5f)), T * sf(3.0f));
+  const sf hs = sf(1.0f) / hm;
+  const sf hdist = sf(0.0f) < hm ? sqrt_ss((dz * hs) * (dz * hs) + (dx * hs) * (dx * hs)) * hm : sf(0.0f);
+  const sf inv = sf(1.0f) / tt;
+  const sf avg = hdist * inv;
+  const sf h0 = fmax_sse(hz * vz + hx * vx, avg * sf(1.25f));
+  p.decel = float((h0 - ((avg + avg) - h0)) * inv);
+  const sf vy = dy >= 0.0f ? fmax_sse(vy0, sf(0.0f)) : fmin_sse(vy0, sf(0.0f));
+  const sf rise = dy - vy * tt;
+  p.gravity = float((rise + rise) / (tt * tt));
+  p.vel = {float(hx * h0), float(vy), float(hz * h0)};
+  p.rate = T >= 0.05f ? float(T * inv) : 1.0f;
+  p.snapY = Sign(p.gravity) != Sign(float(vy)) && float(fabs_bits(vy) / fabs_bits(sf(p.gravity))) > p.duration;
+  env.ReleaseClip();
+  return true;
+}
+
+void PerchEnterOnEnter(PerchEnterProc& p, const PerchEnterRequest& q, PerchEnterEnv& env) {
+  env.BaseEnter();
+  p.start = env.Actor();
+  const bool ballistic = PerchEnterSetup(p, q.anim, env);
+  p.ballistic = ballistic;
+  p.clipDriven = ballistic && q.f4c[3];
+  std::memcpy(p.f1b4, q.f3c, sizeof p.f1b4);
+  if (q.f4c[2] || p.clipDriven) p.rate = 1.0f;
+  if (ballistic) {
+    env.RequestClip(q.anim);
+    env.SetAnimRate(p.rate);
+  }
+  p.f1d4 = 1;
+  env.ActorEnter();
+}
+
+void PerchEnterUpdate(PerchEnterProc& p, float dt, PerchEnterEnv& env) {
   const Mat4 M = env.Actor();
   const Vec3 pos = Xyz(M.r[3]);
   Vec3 point, normal;

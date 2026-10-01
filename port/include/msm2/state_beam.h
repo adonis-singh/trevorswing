@@ -289,28 +289,41 @@ Vec3 PerchEnterTargetDir(const Mat4& actor, const Vec3& point, const Vec3& norma
 // 0x134d5d0(proc): the actor is within 0.01 m of the target point and 1 degree of the target dir.
 bool PerchEnterAtTarget(const Mat4& actor, const Vec3& point, const Vec3& dir);
 
-// The processor fields its update 0x134d700 reads (+0x10 actor, +0xf0 cache: +0x50 graph, +0xf8 mover; +0x100 ref).
+// HeroStatePerchEnter processor fields (+0x10 actor, +0xf0 cache: +0x50 graph, +0xf8 mover; +0x100 ref).
 struct PerchEnterProc {
   uint8_t f0[0x168];
-  Mat4 start;          // +0x168 rows side, up (+0x178), forward (+0x188), position (+0x198)
+  Mat4 start;          // +0x168 the actor's transform at OnEnter: up +0x178, forward +0x188, position +0x198
   Vec3 vel;            // +0x1a8
-  uint8_t f1b4[0xc];
+  uint8_t f1b4[0xc];   // request +0x3c
   float gravity;       // +0x1c0
-  float decel;         // +0x1c4 horizontal speed lost per second, down to 2
-  float duration;      // +0x1c8 clip time of the alignment
-  uint8_t f1cc[0xa];
+  float decel;         // +0x1c4 horizontal speed lost per second
+  float duration;      // +0x1c8 clip time of the alignment (event 0xfaac5e2, else the clip length)
+  float f1cc;          // +0x1cc event 0x3bff28c9 (1e30 without)
+  float rate;          // +0x1d0 clip rate
+  uint16_t f1d4;       // +0x1d4
   uint8_t snapY;       // +0x1d6
   uint8_t ballistic;   // +0x1d7
   uint8_t clipDriven;  // +0x1d8
   uint8_t f1d9[7];
 };
 static_assert(offsetof(PerchEnterProc, vel) == 0x1a8 && offsetof(PerchEnterProc, gravity) == 0x1c0 &&
-              offsetof(PerchEnterProc, snapY) == 0x1d6 && sizeof(PerchEnterProc) == 0x1e0);
+              offsetof(PerchEnterProc, rate) == 0x1d0 && offsetof(PerchEnterProc, snapY) == 0x1d6 &&
+              sizeof(PerchEnterProc) == 0x1e0);
 
-// The calls of 0x134d700, in the order it makes them.
-struct PerchEnterUpdateEnv {
+// The engine calls of the PerchEnter processor functions, each in the order its function makes them.
+struct PerchEnterEnv {
   virtual Mat4 Actor() = 0;  // [[proc+0x10]] (identity 0xa019980 without one)
   virtual void PathPoint(Vec3* point, Vec3* normal) = 0;  // 0x1203340(actor, ref.handle, ref.t, point, normal, 0, 0)
+  // ---- OnEnter 0x134ca10 and its setup 0x134cda0
+  virtual void BaseEnter() = 0;  // HeroStateBeamBase vf11 0x1202d90: ref, perched entity off the mover's collision
+  // 0x28ce180(graph, &h, anim, 0) and its instance (0x28b6720); false without one, else *length = instance +0x400.
+  virtual bool ProbeClip(uint32_t anim, float* length) = 0;
+  virtual float EventTime(uint32_t tag) = 0;  // EntityConfig_Range 0x3257000(actor, probed instance, tag)
+  virtual Vec3 MoverVelocity() = 0;           // mover vf+0x80(&out, 0)
+  virtual void ReleaseClip() = 0;             // 0x28cc150(graph, h)
+  virtual void RequestClip(uint32_t anim) = 0;  // AnimGraph_Request 0x28c7080(graph, &h, anim, 0, -1.0, 0)
+  virtual void ActorEnter() = 0;  // 0x13daca0(actor), then the actor's z bias word +0x9c = -81 (0x2cf6400 on change)
+  // ---- update 0x134d700
   virtual float ClipTime() = 0;  // layer 0 instance (Handle_Get(graph+0x70), 0x28b6720) +0x3f4 * +0x400
   virtual launch::RootDelta Root(float t0, float t1) = 0;  // 0x28cbd60(graph, &out, t0, t1)
   virtual void MoverUp(const Vec3& up) = 0;                 // 0x3509be0(mover+0x5f4, &up)
@@ -320,11 +333,21 @@ struct PerchEnterUpdateEnv {
   virtual void SetAnimRate(float rate) = 0;                 // 0x28ce590(graph, rate, 0)
 };
 
+// 0x134cda0(proc, anim): false without anim or its clip. Otherwise the flight to the target (0x134d2e0) over
+// tt = clamp(dist / max(speed toward it, 30), duration / 2, 3 duration): horizontal speed from max(current toward
+// it, 1.25 x the average) decelerating to land on time, vertical speed signed like the height difference, gravity
+// for the height; rate = duration / tt (1 under 0.05 s); snapY when vertical speed and gravity differ in sign and
+// the apex comes after duration.
+bool PerchEnterSetup(PerchEnterProc& p, uint32_t anim, PerchEnterEnv& env);
+// 0x134ca10(proc, request): start = the actor's transform; ballistic = PerchEnterSetup(request anim); clipDriven
+// = ballistic and request +0x4f; rate 1 with request +0x4e or clipDriven; the clip requested when ballistic.
+void PerchEnterOnEnter(PerchEnterProc& p, const PerchEnterRequest& q, PerchEnterEnv& env);
+
 // 0x134d700(proc, dt): moves the hero onto the perch target (0x134d2e0). clipDriven: the clip's root motion from
 // the start frame, blended toward the target by clip time / duration (position linearly, rotation by MatSlerp
 // from the identity). ballistic: the velocity under gravity with the horizontal speed decaying to 2 and the step
 // limited to the target. Otherwise MoveTowardsV at 8 m/s. Never below the target's height except clipDriven.
 // The clip rate goes to 1 once the clip time reaches duration.
-void PerchEnterUpdate(PerchEnterProc& p, float dt, PerchEnterUpdateEnv& env);
+void PerchEnterUpdate(PerchEnterProc& p, float dt, PerchEnterEnv& env);
 
 }  // namespace msm2::state

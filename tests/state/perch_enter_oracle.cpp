@@ -1,8 +1,9 @@
 // Oracle test of the HeroStatePerchEnter processor functions (port/state/beam.cpp): the target 0x134d2e0, the
-// at-target test 0x134d5d0 and the update 0x134d700. The exe runs on a fake processor, actor, graph, clip instance and
-// mover; its engine calls (0x1203340 ledge point, the layer 0 instance lookup, 0x28cbd60 root motion, 0x3509be0 /
-// 0x3514690 mover, 0x28cc750 / 0x28ce590 clip time and rate) go to stubs that answer and record, and the port runs on
-// the same random poses, points, processor states and answers. Needs the game files.
+// at-target test 0x134d5d0, OnEnter 0x134ca10 with its setup 0x134cda0, and the update 0x134d700. The exe runs on a
+// fake processor, actor, graph, clip instance and mover; its engine calls (0x1203340 ledge point, the clip probe,
+// events and requests, the layer 0 instance lookup, 0x28cbd60 root motion, the mover, 0x28cc750 / 0x28ce590 clip
+// time and rate) go to stubs that answer and record, and the port runs on the same random poses, points, requests,
+// processor states and answers. Needs the game files.
 //
 //   state_perch_enter_oracle [cases]
 #include <immintrin.h>
@@ -38,9 +39,11 @@ struct Rng {
 Vec3 unit(Rng& r) { return Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)}); }
 
 // The game objects: proc +0x10 actor (its +0 the transform), +0xf0 cache (+0x50 graph, +0xf8 mover), +0x100 ref.
+// The actor's transform object: the matrix at +0, a flag at +0x5f and the z bias word at +0x9c.
 alignas(16) uint8_t g_proc[0x1e0];
-alignas(16) Mat4 g_xform;
-const Mat4* g_actor[1] = {&g_xform};
+alignas(16) uint8_t g_xobj[0x100];
+Mat4& g_xform = *reinterpret_cast<Mat4*>(g_xobj);
+const void* g_actor[1] = {g_xobj};
 alignas(16) uint8_t g_cache[0x100];
 alignas(16) uint8_t g_graph[0x100];
 alignas(16) uint8_t g_inst[0x410];
@@ -60,7 +63,14 @@ struct World {
   int upCalls, poseCalls;
   float rate;
   int rateCalls;
+  // OnEnter
+  bool hasClip;
+  float length, eventEnd, event2;  // instance +0x400, EntityConfig_Range of 0xfaac5e2 / 0x3bff28c9
+  Vec3 moverVel;
+  uint32_t requested;
+  int baseCalls, probeCalls, eventCalls, velCalls, releaseCalls, requestCalls, actorCalls, biasCalls;
 } g_w;
+void* g_moverVt[0x20];
 
 bool same(const void* a, const void* b, size_t n) { return std::memcmp(a, b, n) == 0; }
 
@@ -76,7 +86,47 @@ MSABI void* s_handle(const void* at, uint32_t* out, uint64_t r8) {
 }
 MSABI void* s_lookup(const void*, uint32_t handle) {
   if (handle != kHandle) std::abort();
-  return g_inst;
+  return g_w.hasClip ? g_inst : nullptr;
+}
+MSABI void s_baseEnter(const void* proc, const void*) {
+  if (proc != g_proc) std::abort();
+  g_w.baseCalls++;
+}
+MSABI void* s_probe(const void* graph, uint32_t* out, uint32_t anim, uint64_t r9) {
+  if (graph != g_graph || !anim || r9) std::abort();
+  *out = kHandle;
+  g_w.probeCalls++;
+  return out;
+}
+MSABI float s_event(const void* actor, const void* inst, uint32_t tag) {
+  if (actor != g_actor || inst != g_inst) std::abort();
+  g_w.eventCalls++;
+  if (tag == 0xfaac5e2) return g_w.eventEnd;
+  if (tag == 0x3bff28c9) return g_w.event2;
+  std::abort();
+}
+MSABI const Vec3* s_moverVel(const void* mover, Vec3* out, uint64_t r8) {
+  if (mover != g_mover || r8) std::abort();
+  *out = g_w.moverVel;
+  g_w.velCalls++;
+  return out;
+}
+MSABI void s_release(const void* graph, uint32_t h) {
+  if (graph != g_graph || h != kHandle) std::abort();
+  g_w.releaseCalls++;
+}
+MSABI void s_request(const void* graph, void* h, uint32_t anim, uint64_t r9, float f, uint64_t a6) {
+  if (graph != g_graph || !h || r9 || f != -1.0f || a6) std::abort();
+  g_w.requested = anim;
+  g_w.requestCalls++;
+}
+MSABI void s_actorEnter(const void* actor) {
+  if (actor != g_actor) std::abort();
+  g_w.actorCalls++;
+}
+MSABI void s_bias(const void* obj, int32_t v) {
+  if (obj != g_xobj || v != -1) std::abort();
+  g_w.biasCalls++;
 }
 MSABI void* s_root(const void* graph, uint8_t* out, float t0, float t1) {
   const float time = g_w.phase * g_w.duration;
@@ -105,13 +155,25 @@ MSABI void s_rate(const void* graph, float rate, uint32_t r8) {
   g_w.rateCalls++;
 }
 
-struct PortEnv final : PerchEnterUpdateEnv {
+struct PortEnv final : PerchEnterEnv {
   Vec3 up{}, disp{}, poseUp{};
   Mat3 rot{};
   float rate = 0.0f;
   int upCalls = 0, poseCalls = 0, rateCalls = 0;
+  uint32_t requested = 0;
+  int baseCalls = 0, releaseCalls = 0, requestCalls = 0, actorCalls = 0;
   Mat4 Actor() override { return g_xform; }
   void PathPoint(Vec3* point, Vec3* normal) override { *point = g_w.point, *normal = g_w.normal; }
+  void BaseEnter() override { baseCalls++; }
+  bool ProbeClip(uint32_t, float* length) override {
+    *length = g_w.length;
+    return g_w.hasClip;
+  }
+  float EventTime(uint32_t tag) override { return tag == 0xfaac5e2 ? g_w.eventEnd : g_w.event2; }
+  Vec3 MoverVelocity() override { return g_w.moverVel; }
+  void ReleaseClip() override { releaseCalls++; }
+  void RequestClip(uint32_t anim) override { requested = anim, requestCalls++; }
+  void ActorEnter() override { actorCalls++; }
   float ClipTime() override { return g_w.phase * g_w.duration; }
   launch::RootDelta Root(float, float) override { return g_w.root; }
   void MoverUp(const Vec3& u) override { up = u, upCalls++; }
@@ -158,6 +220,15 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x3514690, (const void*)&s_moverPose);
   o.exe.patch_jump(0x28cc750, (const void*)&s_animTime);
   o.exe.patch_jump(0x28ce590, (const void*)&s_rate);
+  o.exe.patch_jump(0x1202d90, (const void*)&s_baseEnter);
+  o.exe.patch_jump(0x28ce180, (const void*)&s_probe);
+  o.exe.patch_jump(0x3257000, (const void*)&s_event);
+  o.exe.patch_jump(0x28cc150, (const void*)&s_release);
+  o.exe.patch_jump(0x28c7080, (const void*)&s_request);
+  o.exe.patch_jump(0x13daca0, (const void*)&s_actorEnter);
+  o.exe.patch_jump(0x2cf6400, (const void*)&s_bias);
+  g_moverVt[0x80 / 8] = (void*)&s_moverVel;
+  const auto onEnter = o.fn<MSABI void (*)(void*, const void*)>(0x134ca10);
   const Mat3 identity{{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}};
   o.exe.ref<Mat3>(0xa019950) = identity;  // filled by a static initializer in the game
   const auto target = o.fn<MSABI void (*)(void*, Vec3*, Vec3*)>(0x134d2e0);
@@ -172,7 +243,7 @@ int main(int argc, char** argv) {
   std::memcpy(g_cache + 0xf8, &mover, 8);
   Rng r(1);
   long targetFailed = 0, updateFailed = 0, opposed = 0, at = 0;
-  long modes[3] = {}, rated = 0;
+  long modes[3] = {}, rated = 0, enterFailed = 0, entered = 0, snapped = 0;
   for (long n = 0; n < cases; n++) {
     Vec3 f178, f188;
     random_case(r, &f178, &f188);
@@ -194,9 +265,59 @@ int main(int argc, char** argv) {
     opposed += f178.y < -0.85f;
     at += want;
 
+    // OnEnter: a request for a clip (sometimes none or missing), the clip's events and the hero's velocity.
+    {
+      PerchEnterRequest q{};
+      q.anim = r.chance(5) ? 0u : uint32_t(r.next()) | 1u;
+      for (uint8_t& b : q.f3c) b = uint8_t(r.next());
+      q.f4c[2] = r.chance(30), q.f4c[3] = r.chance(50);
+      g_w.hasClip = r.chance(95);
+      g_w.length = r.uni(0.2f, 2.0f);
+      g_w.eventEnd = r.chance(20) ? -1.0f : r.chance(5) ? r.uni(0, 0.04f) : r.uni(0.05f, 1.5f);
+      g_w.event2 = r.chance(30) ? -1.0f : r.uni(0, 2);
+      g_w.moverVel = {r.uni(-25, 25), r.uni(-25, 25), r.uni(-25, 25)};
+      if (r.chance(5)) g_w.moverVel = {};
+      std::memcpy(&g_inst[0x400], &g_w.length, 4);
+      std::memset(g_proc + 0x168, 0, 0x1e0 - 0x168);
+      std::memset(g_mover, 0, sizeof g_mover);
+      const uint64_t vt = (uint64_t)g_moverVt;
+      std::memcpy(g_mover, &vt, 8);
+      const int16_t bias0 = r.chance(50) ? int16_t(-81) : int16_t(0);
+      std::memcpy(g_xobj + 0x9c, &bias0, 2);
+      g_xobj[0x5f] = 0;
+      PerchEnterProc p;
+      std::memcpy(&p, g_proc, sizeof p);
+      g_w.pathCalls = g_w.rateCalls = 0;
+      g_w.baseCalls = g_w.probeCalls = g_w.eventCalls = g_w.velCalls = g_w.releaseCalls = 0;
+      g_w.requestCalls = g_w.actorCalls = g_w.biasCalls = 0;
+      g_w.requested = 0;
+      onEnter(g_proc, &q);
+      PortEnv env;
+      PerchEnterOnEnter(p, q, env);
+      int16_t bias;
+      std::memcpy(&bias, g_xobj + 0x9c, 2);
+      const bool ok = same(g_proc, &p, sizeof p) && g_w.baseCalls == 1 && env.baseCalls == 1 &&
+                      g_w.releaseCalls == env.releaseCalls && g_w.requestCalls == env.requestCalls &&
+                      g_w.requested == env.requested && g_w.rateCalls == env.rateCalls &&
+                      (!env.rateCalls || same(&g_w.rate, &env.rate, 4)) && g_w.actorCalls == 1 &&
+                      env.actorCalls == 1 && bias == -81 && g_w.biasCalls == (bias0 != -81);
+      entered += p.ballistic, snapped += p.snapY;
+      if (!ok && enterFailed++ < 10) {
+        const PerchEnterProc& e = *reinterpret_cast<const PerchEnterProc*>(g_proc);
+        std::fprintf(stderr,
+                     "case %ld OnEnter: vel exe (%a %a %a) port (%a %a %a), gravity %a / %a, decel %a / %a, "
+                     "duration %a / %a, rate %a / %a, flags %d%d%d / %d%d%d, requests %d/%d\n",
+                     n, e.vel.x, e.vel.y, e.vel.z, p.vel.x, p.vel.y, p.vel.z, e.gravity, p.gravity, e.decel, p.decel,
+                     e.duration, p.duration, e.rate, p.rate, e.ballistic, e.clipDriven, e.snapY, p.ballistic,
+                     p.clipDriven, p.snapY, g_w.requestCalls, env.requestCalls);
+      }
+    }
+
     // Update: the start frame is a pose near the perch (its up and forward are +0x178 / +0x188 above).
     PerchEnterProc p;
     std::memcpy(&p, g_proc, sizeof p);
+    std::memcpy(&p.start.r[1], &f178, 12);
+    std::memcpy(&p.start.r[2], &f188, 12);
     const Vec3 side = unit(r);
     const Vec3 spos{g_w.point.x + r.uni(-2, 2), g_w.point.y + r.uni(-3, 1), g_w.point.z + r.uni(-2, 2)};
     p.start.r[0] = {side.x, side.y, side.z, 0.0f};
@@ -222,6 +343,7 @@ int main(int argc, char** argv) {
     std::memcpy(&g_inst[0x400], &g_w.duration, 4);
     std::memset(g_mover, 0, sizeof g_mover);
     g_w.pathCalls = g_w.rootCalls = g_w.upCalls = g_w.poseCalls = g_w.rateCalls = 0;
+    g_w.hasClip = true;
     std::memcpy(g_proc, &p, sizeof p);
     update(g_proc, dt);
 
@@ -246,8 +368,10 @@ int main(int argc, char** argv) {
   }
   std::printf("perch enter target: %ld cases (%ld with the processor up down, %ld at target), %ld mismatches\n", cases,
               opposed, at, targetFailed);
+  std::printf("perch enter OnEnter: %ld cases (%ld with the flight set up, %ld snapping), %ld mismatches\n", cases,
+              entered, snapped, enterFailed);
   std::printf("perch enter update: %ld cases (%ld clip-driven, %ld ballistic, %ld move toward; %ld rate resets), "
               "%ld mismatches\n",
               cases, modes[0], modes[1], modes[2], rated, updateFailed);
-  return targetFailed || updateFailed;
+  return targetFailed || enterFailed || updateFailed;
 }
