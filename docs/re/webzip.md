@@ -98,6 +98,38 @@ distance by the hero position (port `ProcInit`); duration 0.2 (0x137ff10). Entry
 Recorded (19-session test set): 26,401 vf129 calls, 5 sling requests, 1 direct ledge crest, 3 ledge crests from the
 sling CheckTransitions.
 
+### 1.3 HeroStateLedgeCrest (high; port `port/zip/ledge_crest.cpp`, `msm2/zip_ledge_crest.h`, tests `zip_oracle`, `zip_lcrest`)
+
+ClassInfo 0xb2383e0. Processor vt 0x5445eb0 (0x198): OnEnter vf11 0x12161a0, OnExit vf13 0x1216580 (hand IK
+cleanup), batch motion 0x1216670 (registered by lea in 0x13ba80; for each processor with `+0x25 & 1` and not
+`+0x25 & 2` it calls 0x12171e0(p, dt * p+0x18)). Driver HeroStateLedgeCrestLocal vt 0x5446020 (0x188): OnEnter vf11
+0x1217830, CheckTransitions vf12 0x12178f0, OnExit vf13 0x1217a50. 0x12169b0 repeats the OnEnter solve (no caller found).
+- Ledge reference 0xfa5300(out, handle, t, flag, 0): point `+4`, direction `+0x10` (LedgePath, 0xfa9d80 for entity
+  type 4). 0x1216d30(p, out, 1) = BasisFromDirPos(point + 0.8 dir + (0, `+0x194`, 0), `+0x17c`, up); callers read
+  its translation only.
+- Processor OnEnter: copies td `+0x24` handle → `+0x108`, `+0x2c` → `+0x110`, `+0x30` → `+0x114`, anim `+0x34` →
+  `+0x160`, dir `+0x38` → `+0x17c`, H `+0x44` → `+0x188`, T `+0x48` → `+0x18c`, speed `+0x4c` → `+0x190`, yoff
+  `+0x50` → `+0x194`; actor matrix → `+0x118` (identity .data 0xa019980 without one); `+0x168` 0.5, `+0x164` 0.25,
+  `+0x170` -1 (8 bytes), `+0x178` 0xffff. With the clip entity (0x28ce180 + EntityRegistry_Lookup): `+0x168` =
+  EntityConfig_Range 0x3257000(clip event 0x4ca735f3), else clip `+0x400` * 0.5; `+0x164` = range(0xafea2dde),
+  else `+0x168` * 0.5. Then 0xf3ba10(T, H, end.y - `+0x14c`) → g `+0x158`, v `+0x15c`; `+0x18c` = v/g; rate
+  `+0x16c` = `+0x164` / TimeToEnd, set on the graph by 0x28ce590.
+- 0xf3ba10(T, H, dy, &g, &v): `x = H > 0 ? (dy/H)*(T*0.66) : 0; k = 1/(x + T); v = 2(H + dy)k; g = v*k`.
+- TimeToEnd 0x1216e50 (inline in OnEnter and 0x12169b0): 0 when `end.y - hero.y` < 0 or v < -1 (or NaN), else the
+  smaller root of `-0.5g t² + v t - (dy + yoff) = 0` in the cancellation-free form (q = -0.5(v ± s), roots q/a and
+  c/q); FLT_MAX without a root; linear case `(-1/v)*c`.
+- Motion 0x12171e0: `v1 = v - dt*g`, rise `((v + v1)*0.5)*dt`. With B = basis at the ledge point, sh/st = hero/end
+  distance along B's forward row: below the end and behind it, push `min(max(st - sh, 0)*f, 12dt)` along forward,
+  f = Sat(rise / (ledge.y - (mover `+0x78` + `+0x74` + hero.y))) (1 under 1e-4); past `st + 0.01`, push
+  `min(max(sh - st, 0)*f*0.98, 20dt)` along the horizontal hero→end direction, f = Sat(rise / (end.y - hero.y)).
+  MoverStandard_Move(disp, facing `+0x17c`). Once falling, the clip rate goes back to 1.
+- Driver OnEnter: `+0x174` dir, `+0x180` speed, `+0x140` anim, `+0x184` 1, `+0x170` 0; camera `[cache+0x108]`
+  `+0x80` 1, `+0x84` 2, 0xf74520(cam+0xc98, speed*dir). CheckTransitions: false while 1e-4 < TimeToEnd < 1000;
+  else `+0x184` = 2v/g and HeroStateJump 0xb245e90 with JumpData (0x12dec80) dir `+0x34` = SetDirection(dir, up),
+  type 0x2c, anim `+0x2c`, v `+0x58`, speed `+0x5c`, g `+0x60`, 22 `+0x64`, 1 `+0x74`, 0.2 `+0x78`. OnExit:
+  HTT_SetReleaseBlend(0.7 * `+0x184`, `+0x184`), camera 0xf73920.
+- Not ported: the clip request and event callbacks, hand IK, the camera calls.
+
 ## 2. Motion and exit
 
 ### 2.1 Processor (high)

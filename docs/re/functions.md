@@ -313,6 +313,17 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x13934b0 | ZipTarget_SetPerch | zt+0x2c = rec+0x5c, zt+0x24 = 0, flags \|= 0x2000 | high |
 | 0x137fee0 | AutoLaunchSlingProc_Init | processor vf10: 0x13904e0 then +0x1b6 = 1 | high |
 | 0x13904e0 | WebZipProc_Init | processor vf10: base init, +0x1b6/+0x1b7/+0x1be/+0x184 = 0 | high |
+| 0x12161a0 | LedgeCrestProc_OnEnter | HeroStateLedgeCrest processor vf11: td copy, clip event times, arc solve, clip rate | high |
+| 0x1216580 | LedgeCrestProc_OnExit | processor vf13: hand IK cleanup | high |
+| 0x1216670 | LedgeCrest_BatchMotion | batch: 0x12171e0(p, dt*p+0x18) for active processors | high |
+| 0x1216d30 | LedgeCrest_EndBasis | (p, out, flag): BasisFromDirPos(ledge point + 0.8 dir (+ yoff), p+0x17c, up) | high |
+| 0x1216e50 | LedgeCrest_TimeToEnd | time until the arc reaches the end height; 0 below it, FLT_MAX without a root | high |
+| 0x12171e0 | LedgeCrestProc_Motion | (p, dt): gravity step and push toward the ledge, MoverStandard_Move | high |
+| 0x1217830 | LedgeCrestDrv_OnEnter | driver vf11: dir/speed/anim, blend 1, camera mode | high |
+| 0x12178f0 | LedgeCrestDrv_CheckTransitions | driver vf12: HeroStateJump once the arc is done | high |
+| 0x1217a50 | LedgeCrestDrv_OnExit | driver vf13: HTT_SetReleaseBlend(0.7*blend, blend) | high |
+| 0xf3ba10 | JumpArcSolve | (T, H, dy, &g, &v): launch speed and gravity of a rise-H arc ending dy higher | high |
+| 0xfa5300 | LedgeRef_Build | (out, handle, t, flag, 0): ledge point +4, direction +0x10 | high |
 
 ## Animation graph engine (`anim.md`)
 
