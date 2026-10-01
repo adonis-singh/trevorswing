@@ -21,6 +21,10 @@ constexpr uint32_t kLodOrphanHd = 5;  // rage::eLodType of light entities
 // lights.cutoff.{distance, shadow.distance, specular.distance, volumetric.distance} (fn_3fc450; the keys are absent from
 // visualsettings.dat, the values are those of the process dump at 0x143d3ef70)
 constexpr float kCutoff[4] = {1000.0f, 1001.0f, 1002.0f, 1003.0f};
+// fn_3f4600's light cutoff for a light with an owner (+0xe8), outside interiors, without a light fade distance and
+// without flags 0x6000018 (0x14288866c, 50 in the dump; lights_peek persp_street_level 2300: GTA's 6 lights are within 43 m)
+constexpr float kOwnedCutoff = 50.0f;
+constexpr uint32_t kOwnedCutoffExempt = 0x6000018;
 constexpr float kFadeRange = 10.0f;  // 0x1425e9fe0
 // LOD light distance scale of fn_404210: max(1, 0.5 x [0x143d39ec0] + 0x1008); +0x1008 read 1.0 at every oracle camera
 constexpr float kLodDistScale = 1.0f;
@@ -267,8 +271,10 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
 
             float dist = std::sqrt(dot(sub(pos, eye), sub(pos, eye)));
             const uint8_t fadeBytes[4] = {at.lightFadeDistance, at.shadowFadeDistance, at.specularFadeDistance, at.volumetricFadeDistance};
+            float cutoff[4] = {kCutoff[0], kCutoff[1], kCutoff[2], kCutoff[3]};
+            if (!(flags & kOwnedCutoffExempt)) cutoff[0] = kOwnedCutoff;
             float fades[4];
-            for (int i = 0; i < 4; i++) fades[i] = std::clamp(((fadeBytes[i] > 0 ? fadeBytes[i] : kCutoff[i]) - dist) / kFadeRange, 0.0f, 1.0f);
+            for (int i = 0; i < 4; i++) fades[i] = std::clamp(((fadeBytes[i] > 0 ? fadeBytes[i] : cutoff[i]) - dist) / kFadeRange, 0.0f, 1.0f);
             // fn_3fa6b0 (light entity +0xc0 bit 7 clear on every light entity of the visscan): the owning entity's alpha
             // (0x1428b1370 = i/255) fades lights with a light fade distance and lights in an interior (CLightSource flag
             // 1, not ported); it returns 1 for the others
