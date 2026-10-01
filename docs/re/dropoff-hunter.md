@@ -91,7 +91,7 @@ Who writes the requested direction, the overrides and the direction override is 
 
 | Call | Port |
 |---|---|
-| HeroMacroState vf 0x60(0x14004), vf 0x60(0x10001000) | `DropoffHost::suspended`, `airborne` |
+| HeroMacroState vf 0x60 0x3480020 = `(bits +0x4c & mask) != 0`, masks 0x14004 and 0x10001000; a null macro state counts as not suspended | `DropoffHost::suspended`, `airborne` |
 | MoverStandard::GetVelocity 0x350f0e0 | `DropoffHost::velocity` |
 | Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0 | `ProbeService::sweep`, `ray` |
 | 0x2beead0 ready: false for slot 0xffff or generation 0 | `ProbeService::ready` |

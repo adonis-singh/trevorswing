@@ -1,10 +1,11 @@
 # DropoffHunter (hero component +0xe8, docs/re/dropoff-hunter.md, owner attach-port). D = rcx.
 #
-# AsyncRequestCollision 0xf0af60(D): state before/after, hero matrix, HeroMacroState vf 0x60 address.
+# AsyncRequestCollision 0xf0af60(D): state before/after, hero matrix, HeroMacroState bits +0x4c
+# (vf 0x60 0x3480020 = (bits & mask) != 0: suspended 0x14004, airborne 0x10001000).
 hook dh_issue f0af60
   pre  st   rcx 0x4a0
   pre  m    [[rcx+0x10]] 64
-  pre  vf60 [[[rcx+0x48]+0xa8]]+0x60 8
+  pre  macro [[rcx+0x48]+0xa8]+0x4c 4
   post st   @rcx 0x4a0
 # MoverStandard::GetVelocity(this, out, excludePlatform) called by the issue.
 hook dh_vel 350f0e0
