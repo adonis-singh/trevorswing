@@ -1,0 +1,22 @@
+{
+  "msm2": "data/recordings/testset/swing_jump_chain",
+  "pad": "harness/pads/testset/swing_jump_chain.pad",
+  "hero": "miles",
+  "spot": {
+    "x": 74.5,
+    "y": -829.5,
+    "z": 88.5,
+    "heading": 191.2,
+    "edge_back": 0.2
+  },
+  "spot_source": "same roof as sbs/high_swings.json: save midtown starts Miles on the same Midtown roof as peter_tower (182.0, 93.7, -26.1) with the same opening (camera turn, A + stick at row 90, RT at 128); MSM2 frames 0-519 have no wall state (4 swings with swing jumps), the lead review 03:35 asked for such a stretch",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    560
+  ]
+}
