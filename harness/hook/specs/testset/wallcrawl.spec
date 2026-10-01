@@ -38,6 +38,19 @@ hook wc_move_off 13eadf0
   pre  regs
   pre  drv    rcx 0x2a8
   post drv    @rcx 0x2a8
+# Corner: shared OnEnter (request 0x94 bytes; +0x274 clip, +0x290 roof; peer = the roof clip test of 0x13dd8e0),
+# driver OnEnter and CheckTransitions.
+hook wc_corner_on 13dd150
+  pre  regs
+  pre  td     rdx 0x94
+  post st     @rcx 0x298
+  post peer   [[@rcx+0xf0]+0x2a8]+0x50 4
+hook wc_cornerl_on 13df780
+  pre  drv    rcx 0x208
+  post drv    @rcx 0x208
+hook wc_cornerl_check 13df990
+  pre  drv    rcx 0x208
+  post regs
 
 # Per frame. Move batch A instance 0x13ee5e0 = vf19 0x13eb1f0, vf28 0x13ec700, vf29 0x13ec820, then the
 # processor message; base vf19 0x13dbf30 (Idle, Corner, Perch, ToZip, WallRunToWallCrawl); batch B step
@@ -180,10 +193,10 @@ hook wc_trkquery f31e30
   post dir    @r8 12
   post tgt    [@rsp+0x28] 12
   post off    [@rsp+0x30] 12
-# Speed config (driver vf30).
+# Speed config (driver vf30) and the stick full threshold +0x48 CornerLocal reads (0x13dfba0).
 hook wc_cfg 13ed0b0
   callers 13da000-13f4000
-  post cfg    rax 0x48
+  post cfg    rax 0x4c
 # Host tuning: air entry config (WallRunConfig GroundEngage.WallCrawlAir*, 0x112bed0), Move shared OnEnter's
 # HeroTraversalConfig.WallClimbConfig and the actor override 0x1452f60 (0x13e8d60).
 hook wc_aircfg 107dd60
