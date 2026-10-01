@@ -7,16 +7,19 @@
 // call, in order (0 / a zeroed block when the recording has none left). A fault outside that memory ends the call
 // and is counted by RVA.
 //   tse_ped_dump_trace <recording dir> <GTA5_Enhanced.dump.exe> [--hook name (pp_process)] [--snap file]
-//                      [--missing out] [--trace out] [--calls N]
+//                      [--missing out] [--trace out] [--calls N] [--lifted]
 // --snap file: records {u64 live address, u64 1 if unreadable in the game, 4096 bytes}.
 // --trace out: single-steps the calls and writes one executed RVA per line; prints the indirect call targets.
+// --lifted: runs each call on the original code and on the translation pedphys::processPhysics, compares.
 #include <algorithm>
 #include <csetjmp>
+#include <dlfcn.h>
 #include <csignal>
 #include <set>
 #include <ucontext.h>
 
 #include "gta_dump.h"
+#include "../src/physics/ped/pedphys.h"
 
 namespace {
 
@@ -30,6 +33,7 @@ alignas(16) uint8_t g_zeroControl[0x10000];
 
 std::vector<std::pair<uint64_t, uint64_t>> g_extra;
 std::set<uint64_t> g_missing;  // live addresses
+std::set<uint64_t> g_touched;  // .data pages (mapped addresses) the fault handler opened during the call
 uint8_t* g_trace = nullptr;
 std::map<uint64_t, std::set<uint64_t>> g_icalls;
 uint64_t g_prev = 0;
@@ -48,6 +52,7 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     if (a >= g_exe.base + kDataLo && a < g_exe.base + kDataHi) {
         mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
         g_missing.insert(page - g_exe.base + g_live);
+        g_touched.insert(page);
         return;
     }
     bool heap = a >= 0x10000 && a < 0x800000000000ull && !in_image(a);
@@ -66,7 +71,7 @@ void on_segv(int, siginfo_t* si, void* ctx) {
 bool indirect_call(uint64_t at) {
     const uint8_t* p = (const uint8_t*)at;
     if ((p[0] & 0xf0) == 0x40) p++;
-    return p[0] == 0xff && ((p[1] >> 3) & 7) == 2;
+    return p[0] == 0xff && (((p[1] >> 3) & 7) == 2 || ((p[1] >> 3) & 7) == 4);  // call / jmp through r/m
 }
 
 // Single steps, and the int3 written at the two stubbed entries (rip is one past it): return the next answer.
@@ -82,7 +87,12 @@ void on_trap(int, siginfo_t*, void* ctx) {
             uint64_t sp = gr[REG_RSP];
             gr[REG_RIP] = (long long)*(uint64_t*)sp;
             gr[REG_RSP] = (long long)(sp + 8);
-            if (g_trace) g_trace[entry >> 3] |= 1 << (entry & 7);
+            // the next trap comes after the instruction at the return address: mark it here
+            uint64_t back = *(uint64_t*)sp - g_exe.base;
+            if (g_trace) {
+                g_trace[entry >> 3] |= 1 << (entry & 7);
+                g_trace[back >> 3] |= 1 << (back & 7);
+            }
             g_prev = 0;
             return;
         }
@@ -127,6 +137,7 @@ struct Args {
     uint64_t rcx, rdx, r8, r9;
     uint8_t xmm[4][16];
     uint64_t fn, trace, ret;
+    uint8_t xmmHi[12][16];  // xmm4..xmm15: the callee-saved ones reach memory through prologue saves
 };
 
 __attribute__((noinline)) void invoke(Args* a) {
@@ -137,6 +148,18 @@ __attribute__((noinline)) void invoke(Args* a) {
         "movdqu 0x30(%%rbx), %%xmm1\n"
         "movdqu 0x40(%%rbx), %%xmm2\n"
         "movdqu 0x50(%%rbx), %%xmm3\n"
+        "movdqu 0x78(%%rbx), %%xmm4\n"
+        "movdqu 0x88(%%rbx), %%xmm5\n"
+        "movdqu 0x98(%%rbx), %%xmm6\n"
+        "movdqu 0xa8(%%rbx), %%xmm7\n"
+        "movdqu 0xb8(%%rbx), %%xmm8\n"
+        "movdqu 0xc8(%%rbx), %%xmm9\n"
+        "movdqu 0xd8(%%rbx), %%xmm10\n"
+        "movdqu 0xe8(%%rbx), %%xmm11\n"
+        "movdqu 0xf8(%%rbx), %%xmm12\n"
+        "movdqu 0x108(%%rbx), %%xmm13\n"
+        "movdqu 0x118(%%rbx), %%xmm14\n"
+        "movdqu 0x128(%%rbx), %%xmm15\n"
         "mov 0x00(%%rbx), %%rcx\n"
         "mov 0x08(%%rbx), %%rdx\n"
         "mov 0x10(%%rbx), %%r8\n"
@@ -295,7 +318,213 @@ int runJobs(const ts::Recording& rec, const char* out) {
     return 0;
 }
 
+uint64_t g_liftSite = 0, g_liftTarget = 0;
+std::vector<uint8_t> g_dataPristine;  // .data of the mapped dump before any call
+
+// .data pages a run opened or the snapshot rewrites, back to the dump's values
+void restoreData(const std::set<uint64_t>& snapData) {
+    for (const std::set<uint64_t>* s : {static_cast<const std::set<uint64_t>*>(&g_touched), &snapData})
+        for (uint64_t p : *s) std::memcpy((void*)p, g_dataPristine.data() + (p - g_exe.base - kDataLo), 0x1000);
+    g_touched.clear();
+}
+
+// every page a run can reach: the heap runs, heap misses mapped zeroed, and the open .data pages
+std::map<uint64_t, std::vector<uint8_t>> capture(const std::vector<std::pair<uint64_t, uint64_t>>& runs,
+                                                 const std::set<uint64_t>& snapData) {
+    std::map<uint64_t, std::vector<uint8_t>> st;
+    auto add = [&](uint64_t lo, uint64_t hi) {
+        for (uint64_t p = lo; p < hi; p += 0x1000) st[p].assign((const uint8_t*)p, (const uint8_t*)p + 0x1000);
+    };
+    for (auto [lo, hi] : runs) add(lo, hi);
+    for (auto [lo, hi] : g_extra) add(lo, hi);
+    for (uint64_t p : g_touched) add(p, p + 0x1000);
+    for (uint64_t p : snapData) add(p, p + 0x1000);
+    return st;
+}
+
+// --lifted: each call on the original code, then on the translation (pedphys::processPhysics) from the same memory
+// (snapshot, dumps, the dump's .data); compares al and every page either run can reach.
+int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, const std::vector<ts::Call>& nested,
+              const std::vector<SnapPage>& snap, const std::set<uint64_t>& snapData, size_t maxCalls) {
+    auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
+    uint64_t entry = calls.empty() ? 0 : calls[0].hook->rva;
+    size_t n = 0, origFault = 0, same = 0;
+    std::map<std::string, uint64_t> liftStops;
+    std::map<std::string, uint64_t> diffWords;
+    size_t shown = 0;
+    for (auto& c : calls) {
+        if (n++ == maxCalls) break;
+        std::vector<const ts::Dump*> dumps;
+        std::vector<uint64_t> modes, controls;
+        for (auto& d : nested) {
+            if (d.pre->tid != c.pre->tid || idx(d.pre) < idx(c.pre) || idx(d.pre) > idx(c.post)) continue;
+            if (d.hook->name == "pp_q1b5f3d0" && d.post) modes.push_back(d.post_regs().rax & 0xff);
+            if (d.hook->name == "pp_q1b806f0" && d.post) controls.push_back(d.post_regs().rax);
+            for (auto* x : memory_dumps(*d.pre)) dumps.push_back(x);
+        }
+        for (auto* x : memory_dumps(*c.pre)) dumps.push_back(x);
+        auto& r = c.pre_regs();
+        Memory m;
+        auto setUp = [&] {
+            restoreData(snapData);
+            m.map(snap, dumps);
+            g_modeAnswers = modes;
+            g_controlAnswers = controls;
+            g_modeNext = g_controlNext = 0;
+            std::memset(g_zeroControl, 0, sizeof g_zeroControl);
+            tse::pedphys::g_3e31acc = *(uint32_t*)(g_exe.base + 0x3e31acc);
+            tse::pedphys::g_3e31b2e = *(uint8_t*)(g_exe.base + 0x3e31b2e);
+            mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_NONE);
+            for (uint64_t p : snapData) mprotect((void*)p, 0x1000, PROT_READ | PROT_WRITE);
+        };
+        auto tearDown = [&] {
+            mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_READ | PROT_WRITE | PROT_EXEC);
+            for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
+            g_extra.clear();
+            m.unmap();
+        };
+        setUp();
+        Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + entry, 0, 0};
+        for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
+        std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
+        bool ok = sigsetjmp(g_callJmp, 1) == 0;
+        if (ok) invoke(&a);
+        auto want = ok ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
+        tearDown();
+        if (!ok) {
+            origFault++;
+            continue;
+        }
+        setUp();
+        float dt;
+        std::memcpy(&dt, r.xmm[1], 4);
+        uint8_t al = 0;
+        int code = sigsetjmp(g_callJmp, 1);
+        if (code == 0) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
+        auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
+        tearDown();
+        if (code != 0) {
+            char k[96];
+            Dl_info dl{};
+            if (code == 1 && !in_image(g_faultRip)) dladdr((void*)g_faultRip, &dl);
+            if (code == 1 && in_image(g_faultRip))
+                std::snprintf(k, sizeof k, "fault at rva %#lx address %#lx", (unsigned long)(g_faultRip - g_exe.base),
+                              (unsigned long)g_faultAddr);
+            else if (code == 1)
+                std::snprintf(k, sizeof k, "fault at %s+%#lx address %#lx", dl.dli_fname ? dl.dli_fname : "?",
+                              (unsigned long)(g_faultRip - (uint64_t)dl.dli_fbase), (unsigned long)g_faultAddr);
+            else if (code == 2) std::snprintf(k, sizeof k, "unreached %#lx", (unsigned long)g_liftSite);
+            else std::snprintf(k, sizeof k, "bad target %#lx at %#lx", (unsigned long)g_liftTarget, (unsigned long)g_liftSite);
+            liftStops[k]++;
+            continue;
+        }
+        bool eq = al == (uint8_t)a.ret;
+        if (!eq) diffWords["al"]++;
+        for (auto& [p, w] : want) {
+            auto it = got.find(p);
+            if (it == got.end()) {
+                diffWords["page only in the original run"]++;
+                eq = false;
+                continue;
+            }
+            for (uint32_t o = 0; o < 0x1000; o += 4)
+                if (std::memcmp(w.data() + o, it->second.data() + o, 4) != 0) {
+                    eq = false;
+                    uint64_t addr = p + o;
+                    std::string where;
+                    for (auto* d : memory_dumps(*c.pre)) {
+                        uint64_t lo = in_live(d->addr) ? d->addr - g_live + g_exe.base : d->addr;
+                        if (addr >= lo && addr < lo + d->data.size()) {
+                            char b[64];
+                            std::snprintf(b, sizeof b, "%s+0x%lx", label_of(c, d->id).c_str(), (unsigned long)(addr - lo));
+                            where = b;
+                        }
+                    }
+                    if (where.empty()) {
+                        char b[64];
+                        std::snprintf(b, sizeof b, in_image(addr) ? "img+0x%lx" : "0x%lx",
+                                      (unsigned long)(in_image(addr) ? addr - g_exe.base : addr));
+                        where = b;
+                    }
+                    diffWords[where]++;
+                    if (shown++ < 20) {
+                        uint32_t x, y;
+                        std::memcpy(&x, w.data() + o, 4);
+                        std::memcpy(&y, it->second.data() + o, 4);
+                        std::printf("frame %lu: %s original %08x translation %08x\n", (unsigned long)c.frame,
+                                    where.c_str(), x, y);
+                    }
+                }
+        }
+        for (auto& [p, w] : got)
+            if (!want.count(p)) {
+                diffWords["page only in the translation run"]++;
+                eq = false;
+            }
+        if (eq) same++;
+    }
+    size_t total = std::min(maxCalls, calls.size());
+    size_t stopped = 0;
+    for (auto& [k, v] : liftStops) stopped += v;
+    std::printf("%zu calls: original faulted in %zu; translation stopped in %zu; of the rest %zu equal, %zu differ\n",
+                total, origFault, stopped, same, total - origFault - stopped - same);
+    for (auto& [k, v] : liftStops) std::printf("  translation %s: %lu calls\n", k.c_str(), (unsigned long)v);
+    std::vector<std::pair<uint64_t, std::string>> top;
+    for (auto& [k, v] : diffWords) top.push_back({v, k});
+    std::sort(top.rbegin(), top.rend());
+    for (size_t i = 0; i < top.size() && i < 40; i++)
+        std::printf("  differs: %s in %lu calls\n", top[i].second.c_str(), (unsigned long)top[i].first);
+    return same == total - origFault ? 0 : 1;
+}
+
 }  // namespace
+
+// Host side of the translations in this process: the dump's code and memory are mapped natively, so translated
+// code addresses GTA memory directly (engine build of the lifted runtime, no TSE_LIFT_REPLAY).
+uint64_t G(uint64_t rva) { return g_exe.base + rva; }
+uint64_t liftCode(uint64_t p) { return p - g_exe.base; }
+[[noreturn]] void liftBadTarget(uint64_t site, uint64_t target) {
+    g_liftSite = site;
+    g_liftTarget = target;
+    siglongjmp(g_callJmp, 3);
+}
+[[noreturn]] void liftUnreached(uint64_t rva) {
+    g_liftSite = rva;
+    siglongjmp(g_callJmp, 2);
+}
+
+namespace tse::pedphys {
+
+typedef __m128(MSABI* CameraAngle)(uint64_t);
+
+uint64_t slot(uint64_t obj, uint32_t off) { return *(uint64_t*)(*(uint64_t*)obj + off) - g_exe.base; }
+
+uint64_t motionTask(uint64_t ped) {
+    uint64_t task = *(uint64_t*)(ped + 0x1898);
+    if ((*(uint8_t*)(ped + 0x1092) & 4) || !task) liftBadTarget(0x1b38e00, 0);
+    return task;
+}
+void angVel(uint64_t task, uint64_t out, uint64_t matrix, float dt) {
+    if (slot(task, 0x2c0) != 0x18f2590) liftBadTarget(0x1b62201, slot(task, 0x2c0));
+    desiredAngularVelocity(task, out, matrix, dt);
+}
+void desVel(uint64_t task, uint64_t out, uint64_t matrix, float dt) {
+    uint64_t f = slot(task, 0x248);
+    if (f == 0x18eff30) desiredVelocity(task, out, matrix, dt);
+    else if (f == 0x1910bc0) rootDesiredVelocity(task, out, matrix, dt);
+    else liftBadTarget(0x1b62349, f);
+}
+uint64_t platformVf398(uint64_t p) { liftBadTarget(0x1b6223c, slot(p, 0x398)); }
+__m128 cameraHeading(uint64_t ped) { return ((CameraAngle)(g_exe.base + 0x15f120))(ped); }
+__m128 cameraPitch(uint64_t ped) { return ((CameraAngle)(g_exe.base + 0x15f480))(ped); }
+uint64_t cameraModeQuery(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) {
+    return g_modeNext < g_modeAnswers.size() ? g_modeAnswers[g_modeNext++] : 0;
+}
+uint64_t playerControl(uint64_t) {
+    return g_controlNext < g_controlAnswers.size() ? g_controlAnswers[g_controlNext++] : (uint64_t)g_zeroControl;
+}
+
+}  // namespace tse::pedphys
 
 int main(int argc, char** argv) {
     if (argc < 3) {
@@ -309,7 +538,17 @@ int main(int argc, char** argv) {
     size_t maxCalls = SIZE_MAX;
     const char *snapPath = nullptr, *missingOut = nullptr, *traceOut = nullptr, *jobOut = nullptr;
     std::string hookName = "pp_process";
-    for (int i = 3; i + 1 < argc; i += 2) {
+    bool lifted = false;
+    for (int i = 3; i < argc; i += 2) {
+        if (!std::strcmp(argv[i], "--lifted")) {
+            lifted = true;
+            i--;
+            continue;
+        }
+        if (i + 1 == argc) {
+            std::fprintf(stderr, "option %s needs a value\n", argv[i]);
+            return 2;
+        }
         if (!std::strcmp(argv[i], "--calls")) maxCalls = std::strtoull(argv[i + 1], nullptr, 0);
         else if (!std::strcmp(argv[i], "--snap")) snapPath = argv[i + 1];
         else if (!std::strcmp(argv[i], "--missing")) missingOut = argv[i + 1];
@@ -349,6 +588,10 @@ int main(int argc, char** argv) {
         *p = 0xcc;
     }
     thread_setup();
+    _mm_setcsr(tse::pedphys::kGtaMxcsr);
+    tse::pedphys::tebOnce();
+    std::memcpy(tse::pedphys::g_teb + 0x58, gd::g_teb + 0x58, 8);
+    g_dataPristine.assign((const uint8_t*)(g_exe.base + kDataLo), (const uint8_t*)(g_exe.base + kDataHi));
 
     auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
     std::vector<ts::Call> nested;
@@ -360,10 +603,16 @@ int main(int argc, char** argv) {
 
     if (jobOut) return runJobs(rec, jobOut);
     auto calls = rec.calls(hookName);
+    if (lifted) return runLifted(rec, calls, nested, snap, snapData, maxCalls);
     uint64_t entry = calls.empty() ? 0 : calls[0].hook->rva;
     std::map<std::string, uint64_t> reached;
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
     std::map<uint64_t, std::vector<uint64_t>> faultRing;
+    struct PostCmp {
+        uint64_t calls = 0, differ = 0;
+        std::map<uint32_t, uint64_t> words;
+    };
+    std::map<std::string, PostCmp> postCmp;  // returned calls: memory after the original code vs the post dumps
     size_t n = 0, ran = 0;
     for (auto& c : calls) {
         if (n++ == maxCalls) break;
@@ -388,11 +637,27 @@ int main(int argc, char** argv) {
         auto& r = c.pre_regs();
         Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + entry, traceOut != nullptr, 0};
         for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
+        std::memcpy(a.xmmHi, r.xmm[4], sizeof a.xmmHi);
         std::memset(g_zeroControl, 0, sizeof g_zeroControl);
         g_prev = 0;
         if (sigsetjmp(g_callJmp, 1) == 0) {
             invoke(&a);
             ran++;
+            if (c.post)
+                for (auto* d : memory_dumps(*c.post)) {
+                    std::vector<uint8_t> want = d->data;
+                    const uint8_t* got = in_live(d->addr) ? (uint8_t*)(g_exe.base + (d->addr - g_live)) : (uint8_t*)d->addr;
+                    rebase(want.data(), want.size(), d->addr);
+                    PostCmp& pc = postCmp[label_of(c, d->id)];
+                    pc.calls++;
+                    bool same = true;
+                    for (uint32_t w = 0; w + 4 <= want.size(); w += 4)
+                        if (std::memcmp(got + w, want.data() + w, 4) != 0) {
+                            pc.words[w]++;
+                            same = false;
+                        }
+                    if (!same) pc.differ++;
+                }
         } else {
             uint64_t rva = g_faultRip - g_exe.base;
             if (faults[{rva, g_faultAddr}]++ == 0)
@@ -407,6 +672,16 @@ int main(int argc, char** argv) {
     std::printf("%zu calls, %zu returned, %zu snapshot pages, %zu missing pages\n", total, ran, snap.size(),
                 g_missing.size());
     for (auto& [name, k] : reached) std::printf("hook %s inside %lu calls\n", name.c_str(), (unsigned long)k);
+    for (auto& [label, pc] : postCmp) {
+        std::printf("post %s: %lu returned calls, %lu differ from the recording", label.c_str(), (unsigned long)pc.calls,
+                    (unsigned long)pc.differ);
+        std::vector<std::pair<uint64_t, uint32_t>> top;
+        for (auto [w, k] : pc.words) top.push_back({k, w});
+        std::sort(top.rbegin(), top.rend());
+        for (size_t i = 0; i < top.size() && i < 12; i++)
+            std::printf("%s +0x%x:%lu", i ? "" : ";", top[i].second, (unsigned long)top[i].first);
+        std::printf("\n");
+    }
     for (auto& [key, k] : faults)
         std::printf("fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
                     (unsigned long)key.second, (unsigned long)k);

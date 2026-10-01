@@ -121,5 +121,11 @@ target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_link_libraries(tse_ped_replay tsrec tse_winemath)
 target_compile_options(tse_ped_replay PRIVATE -g)
-add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
-target_link_libraries(tse_ped_dump_trace tsrec)
+# tse_ped_dump_trace: the original code on recorded calls; --lifted also runs the translations (engine build of the
+# lifted runtime, on the natively mapped dump memory) and compares.
+add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
+                                  src/physics/ped/prestep.cpp src/physics/ped/motion_task.cpp src/physics/ped/apply.cpp
+                                  src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
+                                  src/core/lifted/crt.cpp)
+target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
+target_compile_options(tse_ped_dump_trace PRIVATE -g)

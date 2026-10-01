@@ -214,6 +214,7 @@ def function_insns(im, md, rva, sites=(), executed=None):
 class Lifter:
     def __init__(self, prog, rva):
         self.prog, self.im, self.md = prog, prog.im, prog.md
+        self.entry = rva
         self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva, prog.sites, prog.executed)
         self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
@@ -312,6 +313,10 @@ class Lifter:
                 targets.add(i.operands[0].imm - BASE)
         if targets - inside or targets & self.skip:
             raise SystemExit(f"jump targets outside the decoded code: {sorted(targets - inside | targets & self.skip)}")
+        # chunks below the entry come first in address order
+        if self.insns[0].address - BASE != self.entry:
+            targets.add(self.entry)
+            self.out.append(f"    goto L{self.entry:x};")
         for i in self.insns:
             a = i.address - BASE
             if a in targets:
@@ -860,7 +865,7 @@ class Lifter:
     def cond(self, c, rva):
         table = {"e": "zf", "z": "zf", "ne": "!zf", "nz": "!zf", "be": "cf || zf", "a": "!cf && !zf", "b": "cf",
                  "ae": "!cf", "nb": "!cf", "p": "pf", "np": "!pf", "s": "sf", "ns": "!sf", "l": "sf != of",
-                 "ge": "sf == of", "le": "zf || sf != of", "g": "!zf && sf == of"}
+                 "ge": "sf == of", "le": "zf || sf != of", "g": "!zf && sf == of", "o": "of", "no": "!of"}
         if c not in table:
             raise SystemExit(f"condition {c} at 0x{rva:x}")
         return table[c]

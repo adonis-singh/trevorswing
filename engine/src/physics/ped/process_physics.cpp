@@ -1,0 +1,21 @@
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+
+#include "../../core/lifted/runtime.h"
+#include "pedphys.h"
+
+namespace tse::pedphys {
+namespace {
+
+#include "1b67620.inc"
+
+}  // namespace
+
+uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9) {
+    tebOnce();
+    return f1b67620::liftedProcessPhysics(reinterpret_cast<const void*>(ped), dt, r8, r9);
+}
+
+}  // namespace tse::pedphys

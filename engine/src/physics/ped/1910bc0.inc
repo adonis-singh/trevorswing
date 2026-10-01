@@ -227,6 +227,7 @@ static void f1b826c0(Cpu& c) {
     __m128* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
+    goto L1b826c0;
 Lc420c0:
     // c420c0: mov rax, qword ptr [rcx + 0x50]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[1] + 0x50ull)));
@@ -264,6 +265,7 @@ Lc420d7:
     g[0] = (!zf) ? (g[1] & ~0ull) : (g[0] & ~0ull);
     // c420f0: ret 
     goto Lret;
+L1b826c0:
     // 1b826c0: push rsi
     { uint64_t v = (g[6] & ~0ull); g[4] -= 8; wr<uint64_t>(g[4], v); }
     // 1b826c1: sub rsp, 0x20

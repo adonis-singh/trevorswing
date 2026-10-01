@@ -39,6 +39,10 @@ constexpr uint64_t kRootMotionTaskVtable = 0x26da780;  // image RVA
 // inactive physics object (0x107d180).
 void applyVelocity(uint64_t ped, float dt, uint64_t collider);
 
+// CPed vf +0x3b8 ProcessPhysics 0x1b67620(ped, dt, r8, r9) -> al, translated where the traces of the original
+// (tse_ped_dump_trace) executed; elsewhere liftUnreached. Calls preStep and applyVelocity.
+uint8_t processPhysics(uint64_t ped, float dt, uint64_t r8, uint64_t r9);
+
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 uint64_t motionTask(uint64_t ped);                                        // 0x1b38e00(ped, 1): ped +0x1898
 void angVel(uint64_t task, uint64_t out, uint64_t matrix, float dt);      // task vf +0x2c0, 0x18f2590
