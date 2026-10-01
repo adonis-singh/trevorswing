@@ -1,6 +1,6 @@
 # Tag synchronizer per-frame step 0x22d1e10(sync rcx, firstEver dl) of every motion tree
 # (port-gta/src/mv_network.cpp perFrame). Nothing in one hop ties a sync to its ped, so all are recorded and
-# gta-re/mvsync_rec.py keeps the player's by clip name and duration (clips.txt from gta-re/mvsync_clips.py).
+# gta-re/mvsync_rec.py keeps the player's by clip duration and heel phases.
 # Sync and targets are crmt observers, +0x10 the observed node. Targets newest first: head [sync+0x20], next +0x28; target +0x10 clip
 # node, +0x30 weight, +0x34 zero weight, +0x35 skip, +0x36 new, +0x38 fresh, +0x39 set start, +0x3a immutable,
 # +0x40 map (phase, tag position) pairs, +0x50 min, +0x54 max. Node dump from +0x40: +0 clip, +0x28 time,

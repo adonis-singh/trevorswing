@@ -392,8 +392,14 @@ checks against GTA's outputs:
   after a jump or when aim is released.
 - Clip set variables: Default e4df46d5 = move_p_m_two, then move_m@generic; GenericMovement 7bbe09ee =
   move_m@generic; fa599a03 and d90143da = the equipped weapon's set (weapons@pistol@ idle 1.667 s and walk 1.1 s
-  in sync_strafe_armed; d90143da holds aim_2_idle_left/right). Read off the clip names and durations of GTA's
-  synchronizer targets (`gta-re/mvsync_rec.py`, clip names from `gta-re/mvsync_clips.py`).
+  in sync_strafe_armed; d90143da holds aim_2_idle_left/right). Read off the durations and heel phases of GTA's
+  synchronizer targets (`gta-re/mvsync_rec.py`).
+- The bindings change at run time: in sync_terrain the player plays move_action@generic@core (d4b513fe, the
+  action-mode movement set: run 1.267 s, run_down 0.6 s, walk_turn_l3 2.233 s, rstart_r_180 1.233 s) from the
+  first start to the end, where the other sessions play move_p_m_two/move_m@generic. The setter is
+  0x15d7850(network player = helper+0x10, &clip set, &variable), obfuscated entry; the default variable id lives
+  at .data 0x47a06a0.
+- A state being left reports its heel tags but not its MoveEvent tags.
 - **Tag synchronisation** (ported; 23 Merge, 40 BlendN and 82 transitions use Tag sync, all with
   LeftFootHeel|RightFootHeel). The keys are `Foot` tags with `Heel`, told apart by `Right`. A synchronizer runs
   after its node's children, in the update's post-order (message 0x10004):

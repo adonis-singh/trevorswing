@@ -6,8 +6,8 @@
 Per frame and synchronizer call: the sync address, firstEver, then one line per target (newest first): clip,
 phase before -> after the move, delta before -> after, weight, flags (N new, F fresh, S set start, I immutable,
 K skip, Z zero weight), tag position range and the phase -> tag map. The recording holds every ped's syncs;
-only calls whose target clips are all Trevor's (name and duration in data/gta-re/mrf/clipinfo_trevor.txt,
-clip names from the session's clips.txt written by gta-re/mvsync_clips.py) are printed, as <dict>/<name>.
+only calls whose target clips are all in data/gta-re/mrf/clipinfo_trevor.txt are printed, as <dict>/<name>. A
+target is identified by its duration and its map phases, which include the clip's heel tags.
 """
 import struct
 import sys
@@ -18,20 +18,36 @@ sys.path.insert(0, str(REPO / "harness"))
 import recording as R  # noqa: E402
 
 
-def clip_names(path):
-    """clip ptr -> short name (`pack:/walk.clip` -> `walk`)."""
-    lines = (path / "clips.txt").read_text().splitlines()
-    return {int(a, 16): b.removeprefix("pack:/").removesuffix(".clip") for a, b in (l.split(None, 1) for l in lines)}
+FOOT, HEEL = "b82e430b", "2bc03824"
 
 
-def trevor_clips():
-    """(name, duration rounded to 1e-3) -> `<clip hash> <dict hash>/<name>`."""
-    out = {}
+def known_clips():
+    """duration rounded to 1e-3 -> [(heel phases rounded to 1e-3, `<clip hash> <dict hash>/<name>`)]."""
+    durs, names, heels = {}, {}, {}
     for l in (REPO / "data/gta-re/mrf/clipinfo_trevor.txt").read_text().splitlines():
         f = l.split()
+        k = (f[1], f[2])
         if f[0] == "clip":
-            out[(f[4], round(float(f[3]), 3))] = f"{f[2]} {f[1]}/{f[4]}"
+            durs[k], names[k] = float(f[3]), f"{f[2]} {f[1]}/{f[4]}"
+            heels[k] = set()
+        elif f[0] == "tag" and f[3] == FOOT and f"{HEEL}=1" in f[6:]:
+            heels[k].add(round(float(f[4]), 3))
+    out = {}
+    for k in names:
+        out.setdefault(round(durs[k], 3), []).append((heels[k], names[k]))
     return out
+
+
+def identify(known, x):
+    """The clip of target x: same duration, map phases on most of its heels (a map also holds 0, 1 and
+    extrapolated phases); None when no clip fits."""
+    ph = {round(p, 3) for p, _ in x.get("map", [])}
+    best, score = None, 0
+    for heels, name in known.get(round(x["dur"], 3), []):
+        s = len(heels & ph) if heels else (1 if not ph - {0.0, 1.0} else 0)
+        if s > score:
+            best, score = name, s
+    return best
 
 
 def targets(dumps, phase_pre):
@@ -68,7 +84,7 @@ def main():
     rec = R.load(str(path), {"sync_pf"})
     hook = next(h for h in rec.hooks.values() if h.name == "sync_pf")
     label = {d.id: d.label for d in hook.dumps}
-    names, trevor = clip_names(path), trevor_clips()
+    known = known_clips()
     pre, calls = {}, []
     for c in rec.calls:
         if not a <= c.frame <= b:
@@ -79,7 +95,7 @@ def main():
             continue
         c0, d0 = pre.pop((c.tid, c.seq))
         t0, t1 = targets(d0, True), targets(dumps, False)
-        nms = [trevor.get((names.get(x["clip"], "-"), round(x["dur"], 3))) for x in t0]
+        nms = [identify(known, x) for x in t0]
         if not t0 or None in nms:
             continue
         sync_addr = next(x.addr for x in c0.dumps if label[x.id] == "sync")

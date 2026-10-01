@@ -4,7 +4,7 @@
 // goes into one evaluator update with the frame's time step; the network outputs the motion task reads in the next
 // frame (mv_getflag 0x16156b0, mv_getfloat 0x16157e0) must equal the evaluator's outputs.
 // Data (gitignored): data/gta-re/mrf/onfoothuman.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
-// (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@).
+// (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@ move_action@generic@core).
 //   gta_mv_network <recordings dir> <testset>              compare
 //   gta_mv_network <recordings dir> trace <session> [a b [float ids]]  per frame: inputs, active states, outputs
 #include <algorithm>
