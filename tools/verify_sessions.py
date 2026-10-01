@@ -10,8 +10,11 @@ Sessions are the outer loop, so each recording is read from disk once while ever
 (oracle sweeps, the GTA set) run once with their registered command.
 
 Tests run through tools/heavy.sh (one memory-heavy process on the machine at a time; a signal then shows as
-exit code 128 + signal) until every run of the test so far peaked below LIGHT_MB resident; after that it runs
-without the lock, LIGHT_JOBS at a time. Peak RSS per run is in results.json (rss_mb).
+exit code 128 + signal) until every run of the test so far peaked below LIGHT_MB anonymous memory (RssAnon of
+the process tree, sampled; the mmapped recording is page cache and does not count); after that it runs without
+the lock, LIGHT_JOBS at a time. Sessions run largest rec.bin first, so the first measurement bounds the rest.
+Peak per run is in results.json (anon_mb). --resume keeps the runs already in
+results.json, including tests outside -R, so a priority subset can run first and the rest after.
 Per run: FAIL if the process died on a signal or any checker line reports mismatches; EMPTY if it exited non-zero
 with no checks (the session has no calls for that test); PART if it exited non-zero with checks and no mismatches
 (some checker of the test has nothing in that session); else PASS. A test is VERIFIED when no run failed and at
@@ -29,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HEAVY = Path(__file__).resolve().parent / "heavy.sh"
-LIGHT_MB = 512
+LIGHT_MB = 2048
 LIGHT_JOBS = 3
 CHECK = re.compile(r"(\d+) checks,? +(\d+) mismatches|(?<![\w.])(\d+)\s+inputs\s+(\d+)\s+mismatches"
                    r"|(?:inputs|checks)\s+(\d+)\s+mismatches (\d+)|(\d+) cases\b.*?(\d+) mismatches")
@@ -52,14 +55,31 @@ def counts(text):
     return c, mm, any_mism
 
 
+def anon_kb(pid):
+    """RssAnon of pid and all its descendants (processes exit while we walk the tree)."""
+    total, todo = 0, [pid]
+    while todo:
+        q = todo.pop()
+        try:
+            total += next(int(l.split()[1]) for l in open(f"/proc/{q}/status") if l.startswith("RssAnon:"))
+            for task in os.listdir(f"/proc/{q}/task"):
+                todo += [int(c) for c in open(f"/proc/{q}/task/{task}/children").read().split()]
+        except (FileNotFoundError, ProcessLookupError, StopIteration):
+            pass
+    return total
+
+
 def run(cmd, log, cwd, heavy):
     t = time.time()
+    peak = 0
     with open(log, "w") as f:
         p = subprocess.Popen([str(HEAVY), *cmd] if heavy else cmd, stdout=f, stderr=subprocess.STDOUT, cwd=cwd)
-        _, status, ru = os.wait4(p.pid, 0)
+        while p.poll() is None:
+            peak = max(peak, anon_kb(p.pid))
+            time.sleep(0.2)
     text = Path(log).read_text(errors="replace")
     c, mm, any_mism = counts(text)
-    rc = os.waitstatus_to_exitcode(status)
+    rc = p.returncode
     if rc < 0 or rc > 128 or any_mism:
         status = "FAIL"
     elif rc != 0:
@@ -69,7 +89,7 @@ def run(cmd, log, cwd, heavy):
     first = [l.strip()[:220] for l in text.splitlines() if "got " in l and "want " in l or "abort" in l.lower()
              or "missing" in l or "no frame" in l][:2]
     return {"rc": rc, "status": status, "checks": c, "mismatches": mm, "sec": round(time.time() - t, 1),
-            "rss_mb": ru.ru_maxrss // 1024, "heavy": heavy, "first": first}
+            "anon_mb": peak // 1024, "heavy": heavy, "first": first}
 
 
 def main():
@@ -101,24 +121,27 @@ def main():
     once.sort(key=lambda o: o[0] not in setup)
     rec_dir = Path(per[0][1][1]) if per else None
     res = {n: {} for n, _, _ in per + once}
-    if a.resume:
-        for n, r in json.loads((out / "results.json").read_text()).items():
-            if n in res:
-                res[n] = r
+    kept = json.loads((out / "results.json").read_text()) if a.resume else {}
+    for n in res.keys() & kept.keys():
+        res[n] = kept[n]
+
+    def save():
+        (out / "results.json").write_text(json.dumps({**kept, **res}, indent=1))
     for n in missing:
         res[n] = {"(build)": {"rc": None, "status": "FAIL", "checks": 0, "mismatches": 0, "sec": 0,
                               "first": ["not built"]}}
 
     def light(n):
-        rss = [v["rss_mb"] for v in res[n].values() if "rss_mb" in v]
-        return bool(rss) and max(rss) < LIGHT_MB
+        anon = [v["anon_mb"] for v in res[n].values() if "anon_mb" in v]
+        return bool(anon) and max(anon) < LIGHT_MB
 
     t0 = time.time()
     with ThreadPoolExecutor(a.j) as pool, ThreadPoolExecutor(LIGHT_JOBS) as light_pool:
         (out / "runs/once").mkdir(parents=True, exist_ok=True)
         futs = {pool.submit(run, cmd, out / "runs/once" / f"{n}.log", cwd, True): (n, "(once)")
                 for n, cmd, cwd in once if "(once)" not in res[n]}
-        for s in sessions if per else []:
+        by_size = sorted(sessions, key=lambda s: -(rec_dir / s / "rec.bin").stat().st_size) if per else []
+        for s in by_size:
             name = s.split("/")[-1]
             base = out / "roots" / name
             base.mkdir(parents=True, exist_ok=True)
@@ -141,11 +164,11 @@ def main():
             for f, (n, sn) in futs.items():
                 if f.done():
                     res[n][sn] = f.result()
-            (out / "results.json").write_text(json.dumps(res, indent=1))
+            save()
             print(f"{time.strftime('%H:%M:%S')} {name} done ({time.time() - t0:.0f} s)", flush=True)
         for f, (n, sn) in futs.items():
             res[n][sn] = f.result()
-    (out / "results.json").write_text(json.dumps(res, indent=1))
+    save()
     names = [s.split("/")[-1] for s in sessions]
     tally = {}
     for n in sorted(res):
