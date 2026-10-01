@@ -436,7 +436,8 @@ void ScaledLedgeLandProbe(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
   ScaledLedgeProc& p = w.Processor();
   const Mat4 b = ScaledLedgeTargetBasis(p, w.ProcessorWorld());
   const Vec3& P = d.ledge->point;
-  const sf radius = p.f2a1 == 0 ? F(0x3f266666) : F(0x3dcccccd);
+  const sf ahead = p.f2a1 == 0 ? F(0x3f266666) : F(0x3dcccccd);
+  const float radius = F(0x3dcccccd);
   Vec3 root;
   sf px = P.x, py = P.y, pz = P.z;
   if (w.ClipRoot(d.anim, p.tEnd, &root)) {
@@ -446,11 +447,11 @@ void ScaledLedgeLandProbe(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
     px = ((x * b.r[0].x + y * b.r[1].x) + z * b.r[2].x) + P.x;
   }
   const Vec4& f = b.r[2];
-  const sf ez = pz + radius * f.z, ey = py + radius * f.y, ex = radius * f.x + px;
-  d.landSweep[0] = w.LandSweep(float(radius), {float(ex), float(ey + 0.5f), float(ez)},
+  const sf ez = pz + ahead * f.z, ey = py + ahead * f.y, ex = ahead * f.x + px;
+  d.landSweep[0] = w.LandSweep(radius, {float(ex), float(ey + 0.5f), float(ez)},
                                {float(ex), float(ey - 4.0f), float(ez)});
   const sf y1 = py + 1.0f;
-  d.landSweep[1] = w.LandSweep(float(radius), {float(px), float(y1), float(pz)},
+  d.landSweep[1] = w.LandSweep(radius, {float(px), float(y1), float(pz)},
                                {float(sf(10.0f) * f.x + px), float(sf(10.0f) * f.y + y1), float(sf(10.0f) * f.z + pz)});
 }
 

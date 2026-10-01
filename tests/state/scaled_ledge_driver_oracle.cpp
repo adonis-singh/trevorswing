@@ -219,9 +219,9 @@ MSABI void s_clipdone(void* graph, uint32_t h) {
   call(1, kClipDone), val(1, h);
 }
 MSABI void* s_dummy() { return c.dummy; }
-MSABI uint32_t* s_sweep(void*, const float* radius, void*, const Vec3* from, const Vec3* to, float e, int two,
+MSABI uint32_t* s_sweep(void*, uint32_t*, void*, const Vec3* from, const Vec3* to, float radius, int two,
                         const char*) {
-  call(1, kSweep), val(1, *radius), val(1, *from), val(1, *to), val(1, e), val(1, uint8_t(two));
+  call(1, kSweep), val(1, radius), val(1, *from), val(1, *to), val(1, uint8_t(two));
   return &c.sweepH[c.nSweep[1]++ & 1];
 }
 MSABI float s_duration(void* graph, int k) {
@@ -467,7 +467,7 @@ struct Port final : ScaledLedgeDriverWorld {
     return c.hasInst;
   }
   uint32_t LandSweep(float radius, const Vec3& from, const Vec3& to) override {
-    call(0, kSweep), val(0, radius), val(0, from), val(0, to), val(0, 0.1f), val(0, uint8_t(2));
+    call(0, kSweep), val(0, radius), val(0, from), val(0, to), val(0, uint8_t(2));
     return c.sweepH[c.nSweep[0]++ & 1];
   }
   float LayerDuration() override {

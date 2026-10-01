@@ -178,7 +178,8 @@ struct ScaledLedgeClass {
 };
 // HeroStateScaledAnimToLedge and its Jump variant (vtables 0x5446570, 0x54466b0): 0x121c270, 0x121c2a0.
 inline constexpr ScaledLedgeClass kScaledAnimToLedgeClass{true, __builtin_bit_cast(float, 0x3f19999au), 1.0f, 0.5f};
-// HeroStateSprintMount (vtable 0x5459d58), which shares the processor OnEnter: 0x131a080, 0x131a060.
+// HeroStateSprintMount and HeroStateSprintMountToVault (vtables 0x5459d58, 0x545a100), which share the processor
+// OnEnter: 0x131a080, 0x131a060.
 inline constexpr ScaledLedgeClass kSprintMountClass{false, __builtin_bit_cast(float, 0x3f19999au), 2.0f,
                                                     __builtin_bit_cast(float, 0x3f333333u)};
 
@@ -273,8 +274,8 @@ struct ScaledLedgeDriverWorld {
   // 0x28ce180(graph, &h, anim, 0), 0x28b6720(0xba9da60, h); with the instance 0x28d79e0(inst, &out, t, inst+0x400,
   // 0) and *root = out +0x14; then 0x28cc150(graph, h). False without the instance.
   virtual bool ClipRoot(uint32_t anim, float t, Vec3* root) = 0;
-  // Query 0x2bcdee0(8) on the actor, Coll_IssueSweep([0x9f57530], &radius, &query, &from, &to, 0.1, 2,
-  // "IssueLandProbe"); returns the handle.
+  // Query 0x2bcdee0(8) on the actor, Coll_IssueSweep([0x9f57530], &h, &query, &from, &to, radius, 2,
+  // "IssueLandProbe"); returns h.
   virtual uint32_t LandSweep(float radius, const Vec3& from, const Vec3& to) = 0;
   virtual float LayerDuration() = 0;        // 0x28cc330(graph, 0)
   virtual float LayerTime() = 0;            // 0x28cc750(graph, 0)

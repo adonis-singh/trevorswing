@@ -714,12 +714,13 @@ void replay_proc(Fn f, const st::Node& on, ts::Checker& chk, uint64_t base, int&
   switch (f) {
     case kPEnter: {
       const uint64_t vt = st::load<uint64_t>(on.pre_dump("proc")) - base;
-      if (vt != 0x5446570 && vt != 0x54466b0 && vt != 0x5459d58) {
+      const bool sprint = vt == 0x5459d58 || vt == 0x545a100;
+      if (!sprint && vt != 0x5446570 && vt != 0x54466b0) {
         chk.eq_u32(uint32_t(vt), 0x5446570, "processor vtable", on.frame);
         return;
       }
       w.enterPost = on.post_dump("proc");
-      ScaledLedgeOnEnter(p, vt == 0x5459d58 ? kSprintMountClass : kScaledAnimToLedgeClass,
+      ScaledLedgeOnEnter(p, sprint ? kSprintMountClass : kScaledAnimToLedgeClass,
                          st::load<ScaledLedgeData>(on.pre_dump("data")), w);
       break;
     }

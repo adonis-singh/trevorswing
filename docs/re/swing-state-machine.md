@@ -1171,8 +1171,8 @@ time (-1 until read, 1e30 without the event), +0x174 sound, +0x178 camera start,
   event 0x3bff28c9 into +0x170 (1e30 when negative). Beam: vf20 0x1220520 camera blend once layer time reaches
   `max(min(exit, duration) - 0.5, 0.05)`, rate `clamp(0.5 / left, 0.2, 1)` (1 below 0.001 left). Else land read
   0x1220ba0 (vault = target basis r3 or the forward-probe hit projected onto the ledge plane; distance = xz length
-  to the second hit, 10 without) and land probe 0x1220840 (two sweeps radius 0.65, or 0.1 with proc +0x2a1, at the
-  clip's root at proc +0x2ac in the target basis: down 0.5 / -4 and forward 10 at +1). Batch B 0x1220750 /
+  to the second hit, 10 without) and land probe 0x1220840 (two sweeps of radius 0.1 from the clip's root at proc +0x2ac in
+  the target basis: down 0.5 / -4 at 0.65 ahead along basis r2, or 0.1 with proc +0x2a1, and forward 10 at +1). Batch B 0x1220750 /
   0x121f170: 0x12193c0.
 - OnExit 0x121f740: 0x1219040, camera exit, stop the sound when its high byte is set.
 - CheckTransitions 0x121f7b0 once the layer is done or layer time >= exit time. Beam: BeamIdle 0xb237840 (timed
