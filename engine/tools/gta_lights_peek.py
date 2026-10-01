@@ -7,8 +7,8 @@ clock, the oracle camera (the cut re-takes the light direction under PAUSE_CLOCK
 
 Per shot (output JSON): timecycle region weights (.data 0x144819f80: GLOBAL, URBAN) and region box count (+0x870),
 the CLightSource list of the frame (count .data 0x143d39ecc, array [0x142888638], 0x1c0 bytes each; decoded fields
-and raw hex), a two-frame recording of the visible and light entity lists (gta-re/hook/specs/visscan.spec, under
-data/recordings/gta/<visscan_recording>), the sky dome height 0x1441526a4, the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the corona records and LOD scale (see coronas), the
+and raw hex), a two-frame recording of the visible and light entity lists (gta-re/hook/specs/visscan.spec) and of the
+full-screen quad draws (quad.spec, engine/tools/quad_rec.py), under data/recordings/gta/<visscan_recording>, the sky dome height 0x1441526a4, the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the corona records and LOD scale (see coronas), the
 occlusion buffers, viewports and occluder lists (see occlusion), the lights
 state at [0x143d39ec0]+0x1000 (+0x1008, +0x100c scale LOD light distances) and the timecycle frame's
 light_falloff_mult / lodlight_range_mult ([0x14481c8c0]+0x68c). Once: lights.cutoff defaults 0x143d3ef70, the fade multipliers at
@@ -330,7 +330,7 @@ def main():
         base = ctl.send("base", timeout=60)
         print("TrevorSwingRE:", base, flush=True)
         IMG[0] = int(base.split()[1], 16)
-        for spec in ("frame", "visscan"):
+        for spec in ("frame", "visscan", "quad"):
             ctl.send("load", str(ROOT / f"gta-re/hook/specs/{spec}.spec"))
         session(a.shots.split(","), out)
     finally:
