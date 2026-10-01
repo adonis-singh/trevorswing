@@ -116,8 +116,10 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     return;
   }
   if (g_in_call) {
-    g_fault_rip = rip;
-    g_fault_addr = a;
+    // A call through a null pointer is counted at its return address, with address ~1.
+    const uint64_t rsp = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RSP];
+    g_fault_rip = rip ? rip : *(const uint64_t*)rsp;
+    g_fault_addr = rip ? a : ~1ull;
     siglongjmp(g_call_jmp, 1);
   }
   char buf[160];
