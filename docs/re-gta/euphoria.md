@@ -69,3 +69,19 @@ agent's behaviour block and its 32 behaviour objects, the engine fields above, t
 articulated body of the ragdoll instance, and the messages delivered that frame. The capture is the hook `graph`
 dump (all pages reachable from a root) from the character and the instance at the entry and exit of the step
 0x2116fd0 (and of the pre-step 0x2116e00).
+
+## Lift scope
+
+`engine/tools/lift.py 0x2116fd0 nmStep 'rcx:ptr,xmm1:f32->void' --follow --check --open-sites --gs ...` with the
+scheduler's tick call mapped to the 29 behaviour ticks (`--site 217f5ec=@<vf5>,...` from `nm_tables.py
+behaviours`; carried, animPose, pointArm and the two-entry vtables have none) reaches 395 functions. 38 do not
+translate yet:
+
+- imports: `tanhf` (character step 0x2127c29), `qsort` (braceForImpact), `strcpy` (behaviour activation 0x213f9e0),
+  and critical sections, events and semaphores inside the RAGE physics queries the behaviours issue (catchFall
+  0x21abc00 -> 0x1eca140, injuredOnGround, balancerCollisionsReaction);
+- 11 indirect jumps that are not jump tables (shot, armsWindmill, yanked, animPose, fallOverWall, grab, ...);
+- instructions lift.py lacks: psadbw (0x218cc79, character step), punpcklbw, unpcklpd, cvtps2pd, cvtsi2sd, pause.
+
+The calls out of Euphoria into RAGE (shape tests, the level) are the replay's boundary: their results come from the
+recording. Without the behaviours the step is 35 functions, two of them blocked (`tanhf`, psadbw).
