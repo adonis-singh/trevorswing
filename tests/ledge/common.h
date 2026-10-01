@@ -29,9 +29,8 @@ inline Vec3 v3(std::span<const uint8_t> d, size_t off = 0) {
   return {ts::at<float>(d, off), ts::at<float>(d, off + 4), ts::at<float>(d, off + 8)};
 }
 
-// A curve transform whose curve points at copies of the dumped arrays. Dumps hold 128 points / segments;
-// longer curves do not fit (fits() false).
-// The curve points into the object itself: not copyable.
+// A curve transform whose curve points at copies of the dumped arrays. Curves longer than the dumps do not
+// fit (fits() false). The curve points into the object itself: not copyable.
 struct OwnedCurve {
   CurveXform x;
   Spline s;
@@ -40,7 +39,8 @@ struct OwnedCurve {
   OwnedCurve() = default;
   OwnedCurve(const OwnedCurve&) = delete;
   bool fits() const {
-    return x.curve.npts <= 128 && (!x.curve.spline || s.n <= 128);
+    return x.curve.npts * sizeof(Vec3) <= pts.size() &&
+           (!x.curve.spline || (s.n * 4 * sizeof(Vec3) <= coef.size() && (!s.seg || s.n * 2 * sizeof(float) <= seg.size())));
   }
 };
 

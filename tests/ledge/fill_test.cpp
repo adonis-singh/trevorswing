@@ -1,13 +1,14 @@
-// Differential test of the LedgePathHunter list filler 0xfa1bb0 (BoundsCheck, Accept, Side 0xfa5e20, entry
-// 0xfaa110). Each filler job is replayed per thread from its records: the job context (hero position), the
-// hunter (list config, candidate arrays), then per candidate that passed the transform flag test: the
-// entity resolve (lp_ent, with the entity transform), the closest-point call if the candidate passed the
-// bounds check and has a LedgePath component, and the entry if it was accepted. Compared: the bounds
-// decision, the accept decision, every entry field from +0x04, and the list slot the entry went to.
-// The flag-12 skip and the component lookup are not observable here.
-#include <algorithm>
+// Differential test of the LedgePathHunter list filler 0xfa1bb0 on sampled records
+// (harness/hook/specs/testset/ledge.spec):
+//  - lp_bnd, at the bounds precheck branch: BoundsCheck against the game's decision (vcomiss xmm3, xmm0; ja).
+//  - lp_dec, after the closest point and tangent: Accept from the candidate curve, list config and hero
+//    position. The candidate was accepted iff the entry write 0xfaa110 (lp_acc, every call) went to its list
+//    slot (buffer, list, current count) with its candidate index; the entry bytes +0x04..+0x40 (side 0xfa5e20
+//    included) are compared where the sampled lp_entry recorded them.
 #include <cstdio>
 #include <map>
+#include <tuple>
+#include <vector>
 
 #include "common.h"
 
@@ -15,156 +16,97 @@ using namespace ledgetest;
 
 namespace {
 
-struct Ev {
-  const ts::Call* c;
-  int kind;  // 0 fill, 1 hunter, 2 entity, 3 closest point, 4 entry
-};
+using Key = std::pair<uint64_t, uint64_t>;  // entry address, candidate index
 
-struct ThreadState {
-  bool live = false;
-  Vec3 P;
-  uint64_t hunter = 0;
+// Address a dump was taken at (for size-0 dumps: the register value).
+uint64_t addr(const ts::Call& c, const char* label, int phase = 0) {
+  for (auto& def : c.hook->dumps)
+    if (def.phase == phase && def.label == label)
+      for (auto& d : (phase ? c.post : c.pre)->dumps)
+        if (d.id == def.id) return d.addr;
+  std::fprintf(stderr, "hook %s has no dump %s\n", c.hook->name.c_str(), label);
+  std::abort();
+}
+
+ListConfig config(const ts::Call& c) {
   ListConfig cfg;
-  int32_t ncand[kLists];
-  std::vector<uint64_t> cand;  // 9 * 512
-  int list = 0, pos = 0;       // cursor in the candidate arrays
-  int count = 0;               // port entries in the current list
-  // pending candidate
-  bool havePending = false, boundsPass = false, sawClosest = false, accepted = false, nullXform = false;
-  uint64_t candPtr = 0;
-  Entry entry;
-};
+  std::memcpy(&cfg, c.pre_dump("cfg").data() + 8, sizeof(cfg));
+  return cfg;
+}
+
+// The call at `key` in frame f or f + 1 (a filler job can straddle the frame tick; the list buffer alternates
+// per frame, so the same address and index in those two frames are the same job's). Null if none; aborts on two.
+const ts::Call* find(const std::map<Key, std::vector<const ts::Call*>>& m, const Key& key, uint64_t frame) {
+  const ts::Call* hit = nullptr;
+  if (auto f = m.find(key); f != m.end())
+    for (auto* c : f->second)
+      if (c->frame == frame || c->frame == frame + 1) {
+        if (hit) {
+          std::fprintf(stderr, "frame %llu: two entry writes at one slot\n", (unsigned long long)frame);
+          std::abort();
+        }
+        hit = c;
+      }
+  return hit;
+}
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 2) return 2;
+  if (argc < 3) return 2;
   ts::set_game_mxcsr();
-  const auto rec = ts::Recording::load(std::string(argv[1]) + "/dev/ledge-1s");
   ts::Checker ck{"ledge_fill"};
+  uint64_t bounds = 0, bounds_rejects = 0, null_xform = 0, accepted = 0, rejected = 0, with_bytes = 0, skipped = 0;
+  for (auto& dir : ts::testset(argv[1], argv[2])) {
+    const auto rec = ts::Recording::load(dir);
 
-  const auto fill = rec.calls("lp_fill"), hun = rec.calls("lp_hun"), ent = rec.calls("lp_ent");
-  const auto cpl = rec.calls("lp_cpl"), cps = rec.calls("lp_cps"), cpv = rec.calls("lp_cpv"), entry = rec.calls("lp_entry");
-  std::map<uint32_t, std::vector<Ev>> by_tid;
-  auto add = [&](const std::vector<ts::Call>& v, int kind) {
-    for (auto& c : v) by_tid[c.pre->tid].push_back({&c, kind});
-  };
-  add(fill, 0);
-  add(hun, 1);
-  add(ent, 2);
-  add(cpl, 3);
-  add(cps, 3);
-  add(cpv, 3);
-  add(entry, 4);
-
-  uint64_t candidates = 0, bounds_rejects = 0, no_component = 0, null_xform = 0, entries = 0, lost = 0;
-  for (auto& [tid, evs] : by_tid) {
-    std::sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) { return a.c->pre < b.c->pre; });
-    ThreadState st;
-    // Closes the pending candidate: the port's bounds decision against whether a closest-point call came.
-    auto close = [&](uint64_t frame) {
-      if (!st.havePending) return;
-      st.havePending = false;
-      ++candidates;
-      if (!st.boundsPass) {
-        ++bounds_rejects;
-        ck.eq_u32(st.sawClosest, 0, "bounds reject but closest point called", frame);
-      } else if (!st.sawClosest) {
-        ++no_component;
-        null_xform += st.nullXform;
-      } else if (st.accepted) {
-        ck.eq_u32(1, 0, "accepted but no entry written", frame);
-      }
-    };
-    for (auto& ev : evs) {
-      const ts::Call& c = *ev.c;
-      if (ev.kind == 0) {
-        close(c.frame);
-        st = ThreadState{};
-        st.live = true;
-        st.P = v3(c.pre_dump("ctx"), 0x34);
-        continue;
-      }
-      if (!st.live) {
-        ++lost;
-        continue;
-      }
-      if (ev.kind == 1) {
-        st.hunter = c.post_regs().rax;
-        std::memcpy(&st.cfg, c.post_dump("cfg").data() + 8, sizeof(ListConfig));
-        std::memcpy(st.ncand, c.post_dump("cnt").data(), sizeof(st.ncand));
-        auto cd = c.post_dump("cand");
-        st.cand.resize(kLists * kCandidateCap);
-        std::memcpy(st.cand.data(), cd.data(), st.cand.size() * 8);
-        continue;
-      }
-      if (ev.kind == 2) {
-        close(c.frame);
-        // rbx (callee-saved) holds list * 512 + candidate index across the resolve call, rsi the list.
-        const ts::Regs& r = c.post_regs();
-        const int i = int(r.rsi), k = int(r.rbx - r.rsi * kCandidateCap);
-        if (r.rdi != st.hunter || i >= kLists || k < st.pos * (i == st.list) || k >= st.ncand[i] || i < st.list) {
-          std::fprintf(stderr, "frame %llu: resolve outside the candidate order (list %d, index %d)\n",
-                       (unsigned long long)c.frame, i, k);
-          return 1;
-        }
-        const uint64_t ptr = st.cand[i * kCandidateCap + k];
-        if (i != st.list) st.count = 0;
-        st.list = i;
-        st.pos = k + 1;
-        auto xd = opt_dump(c, 1, "R");
-        CurveXform xf;
-        if (!xd.empty()) std::memcpy(&xf, xd.data(), sizeof(xf));
-        const ListLimits l = Limits(st.cfg, i);
-        st.havePending = true;
-        st.candPtr = ptr;
-        st.nullXform = xd.empty();
-        st.boundsPass = !l.bounds || BoundsCheck(xd.empty() ? nullptr : &xf, st.P, l);
-        st.sawClosest = st.accepted = false;
-        continue;
-      }
-      if (ev.kind == 3) {
-        if (!st.havePending || c.pre_regs().rcx != st.candPtr) {
-          std::fprintf(stderr, "frame %llu: closest-point call without its candidate\n", (unsigned long long)c.frame);
-          return 1;
-        }
-        st.sawClosest = true;
-        OwnedCurve o;
-        curve_from(o, c, 0);
-        if (!o.fits()) {
-          std::fprintf(stderr, "frame %llu: curve over 128 points\n", (unsigned long long)c.frame);
-          return 1;
-        }
-        st.accepted = Accept(o.x, st.P, Limits(st.cfg, st.list), 0, &st.entry);
-        continue;
-      }
-      // entry
-      if (!st.havePending || !st.sawClosest) {
-        std::fprintf(stderr, "frame %llu: entry without its candidate\n", (unsigned long long)c.frame);
-        return 1;
-      }
-      ++entries;
-      if (!ck.eq_u32(st.accepted, 1, "entry written but port rejects", c.frame)) {
-        st.havePending = false;
-        continue;
-      }
-      st.accepted = false;
-      st.havePending = false;
-      ++candidates;
-      const uint64_t slot = (c.pre_regs().rcx - st.hunter - 0x60) / sizeof(Entry);
-      ck.eq_u32(uint32_t(slot / kListCap % kLists), st.list, "entry list", c.frame);
-      ck.eq_u32(uint32_t(slot % kListCap), st.count, "entry index", c.frame);
-      ++st.count;
-      st.entry.handle = c.pre_regs().rdx;
-      auto want = c.post_dump("e");
-      // +0x04 .. +0x40; 0xfaa110 does not write +0x00 and +0x41..+0x43.
-      ck.eq_bytes({reinterpret_cast<const uint8_t*>(&st.entry) + 4, 0x3d}, want.subspan(4, 0x3d), "entry", c.frame);
+    for (auto& c : rec.calls("lp_bnd")) {
+      const ts::Regs& r = c.pre_regs();
+      const ListLimits l = Limits(config(c), int(r.rsi));
+      ck.eq_u32(l.bounds, 1, "bounds flag", c.frame);
+      auto xd = opt_dump(c, 0, "X");
+      CurveXform xf;
+      if (!xd.empty()) std::memcpy(&xf, xd.data(), sizeof(xf));
+      const bool want = !(r.xmm_f(3) > r.xmm_f(0));
+      ck.eq_u32(BoundsCheck(xd.empty() ? nullptr : &xf, v3(c.pre_dump("P")), l), want, "bounds", c.frame);
+      ++bounds;
+      bounds_rejects += !want;
+      null_xform += xd.empty();
     }
-    close(0);
+
+    const auto acc = rec.calls("lp_acc"), ent = rec.calls("lp_entry");
+    std::map<Key, std::vector<const ts::Call*>> by_acc, by_ent;
+    for (auto& a : acc) by_acc[{addr(a, "e"), ts::at<uint64_t>(a.pre_dump("k"), 0)}].push_back(&a);
+    for (auto& e : ent) by_ent[{addr(e, "e", 1), ts::at<uint64_t>(e.pre_dump("k"), 0)}].push_back(&e);
+
+    for (auto& c : rec.calls("lp_dec")) {
+      OwnedCurve o;
+      curve_from(o, c, 0);
+      if (!o.fits()) {
+        ++skipped;
+        continue;
+      }
+      const uint64_t hunter = addr(c, "hun"), bl = addr(c, "bl");
+      const uint64_t slot = hunter + 0x60 + (bl * kListCap + ts::at<uint32_t>(c.pre_dump("cnt"), bl * 4)) * sizeof(Entry);
+      const Key key{slot, ts::at<uint64_t>(c.pre_dump("k"), 0)};
+      Entry e;
+      const bool got = Accept(o.x, v3(c.pre_dump("P")), Limits(config(c), int(addr(c, "ls"))), 0, &e);
+      const bool want = find(by_acc, key, c.frame) != nullptr;
+      accepted += want;
+      rejected += !want;
+      if (!ck.eq_u32(got, want, "accept", c.frame) || !want) continue;
+      const ts::Call* w = find(by_ent, key, c.frame);
+      if (!w) continue;
+      ++with_bytes;
+      e.handle = addr(*w, "h");
+      // +0x04 .. +0x40; 0xfaa110 does not write +0x00 and +0x41..+0x43.
+      ck.eq_bytes({reinterpret_cast<const uint8_t*>(&e) + 4, 0x3d}, w->post_dump("e").subspan(4, 0x3d), "entry", c.frame);
+    }
   }
-  std::printf("ledge_fill: %zu jobs, %llu candidates (%llu bounds rejects, %llu without closest point, %llu of them without an "
-              "entity transform), %llu entries, %llu records outside a job\n",
-              fill.size(), (unsigned long long)candidates, (unsigned long long)bounds_rejects,
-              (unsigned long long)no_component, (unsigned long long)null_xform, (unsigned long long)entries, (unsigned long long)lost);
+  std::printf("ledge_fill: %llu bounds checks (%llu rejects, %llu without an entity transform); %llu accept decisions "
+              "(%llu accepted, %llu of them with entry bytes; %llu rejected), %llu curves over the dumps\n",
+              (unsigned long long)bounds, (unsigned long long)bounds_rejects, (unsigned long long)null_xform,
+              (unsigned long long)(accepted + rejected), (unsigned long long)accepted, (unsigned long long)with_bytes,
+              (unsigned long long)rejected, (unsigned long long)skipped);
   return ck.report();
 }

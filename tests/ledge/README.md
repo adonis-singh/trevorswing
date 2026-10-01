@@ -1,18 +1,21 @@
 # LedgePath runtime tests
 
-The tests replay `data/recordings/dev/ledge-1s`, a slice of the dev session `dev/ledge-1`
-(midtown save, Miles, `harness/pads/testset/point_launch.pad`, specs `frame.spec` + `ledge_dev.spec`).
-The full session is 14 GB; the slice keeps all `lp_curve` calls and 20-frame windows every 300 frames:
+The difftests read the hooks of `harness/hook/specs/testset/ledge.spec` (sampled with
+`max_calls_per_frame`; every record carries its own inputs) on every session of the test set file given
+as the second argument (`tests/testset.txt` under ctest). `dev.txt` lists the dev session the spec was
+validated on:
 
-    MSM2_OWNER=<name> harness/msm2.py record dev/ledge-1 --save midtown --hero miles \
+    MSM2_OWNER=<name> harness/msm2.py record dev/ledge-3 --save midtown --hero miles \
         --pad harness/pads/testset/point_launch.pad \
-        --spec harness/hook/specs/testset/frame.spec --spec tests/ledge/ledge_dev.spec
-    python3 tests/ledge/slice_rec.py data/recordings/dev/ledge-1 data/recordings/dev/ledge-1s \
-        --every 300 --window 20 --all-frames-hook lp_curve
+        --spec harness/hook/specs/testset/frame.spec --spec harness/hook/specs/testset/ledge.spec
+    .agent/build/tests/ledge/ledge_fill data/recordings tests/ledge/dev.txt
 
 | Test | Covers |
 |---|---|
 | `ledge_build` | loader curve init 0x29e7c90 (0x3110b20 runtime curve, 0x2cf5bd0 header, 0x3116f10 matrix class) from the baked record |
 | `ledge_curve` | closest point 0x29e7400 / 0x29e7250 / 0x29e75a0 (and the curve functions below them), tangent 0x310f410 |
-| `ledge_fill` | LedgePathHunter list filler 0xfa1bb0 per thread and job: bounds precheck, closest point + tangent + along/perpendicular/vertical tests, side 0xfa5e20, entry 0xfaa110 and its list slot |
-| `ledge_update` | LedgePathHunter::Update 0xfa24f0: list 3 range in the list config, the nine query spheres 0x30f01e0 (list 3: radius only, its centre needs the camera matrix) |
+| `ledge_fill` | LedgePathHunter filler 0xfa1bb0: bounds precheck against the game's branch; accept decision, entry bytes (side 0xfa5e20 included) and list slot against the entry write 0xfaa110 |
+| `ledge_update` | LedgePathHunter::Update 0xfa24f0: list 3 range in the list config, the nine query spheres 0x30f01e0 (list 3 along the camera's forward row) |
+| `ledge_world` | not a difftest: `volumes/runtime/ledgeworld.h` on the LS `.tslp` (curve objects vs the file's points, `HunterFrame` entries on their paths and inside their list's height band) |
+
+`slice_rec.py` copies a subset of frames of a recording too large to load.
