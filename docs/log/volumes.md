@@ -235,3 +235,22 @@ Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`
   calls (heading, +0x454, vf35 platform follow, hunter, a KickLocator outside the step), sweep results paired by
   record index (seq counts per hook), the warp block compared only after WarpInit (leftovers before).
 - STAND-IN: RootMotion on the two steps where phase 1 ends includes MSM2's root frame alignment (up to 0.22 m).
+
+## 2026-10-01 Worktrees, merge queue, shared head build (EFFICIENCY 1 and 8)
+
+- `tools/configure.sh <src> [mingw]`: one configure for every checkout, build in `<src>/build` (`build-mingw`),
+  ccache in `data/ccache` with `CCACHE_BASEDIR` = repo root and `CCACHE_NOHASHDIR`, so all checkouts share
+  objects. A fresh worktree's full build: 6.7 s, 719/724 compiles from the cache.
+- `tools/headcheck.sh <rev>`: builds `<rev>` in `data/scratch/headcheck/src`; on PASS publishes
+  `data/build-head/<rev>` (source tree from `git archive`, `build/` reflinked, ctest paths rewritten,
+  `data` symlinked; keeps the newest 4 plus `latest`). Checked: ctest -N lists 241 tests from
+  `data/build-head/latest/build`, math_oracle passes from there.
+- `tools/worktree.sh <agent>`: `data/worktrees/<agent>` on branch `<agent>`, symlinks `data`, `.agent`,
+  `volumes/.venv`, `swarm/board.md`. `swarm/board.md` is untracked (1bce9bab).
+- `tools/merge.sh` (in your worktree): refuses uncommitted changes, rebases on main, queues `<branch> <sha>`;
+  `tools/merge.sh status` shows your last result. `tools/merge_loop.sh` (tmux `merge`) cherry-picks the queue
+  onto main in `data/scratch/merge/src`, headchecks, `merge --ff-only` in the main checkout; FAIL with several
+  entries retries them one by one. A dirty main checkout file that a merge touches blocks the fast-forward
+  (posted once as MERGE BLOCKED, retried every minute).
+- Scenarios checked in a scratch repo: plain merge, uncommitted refusal, conflict rejection, one broken entry in a
+  batch of three, re-queue after merge, dirty main blocking then merging.
