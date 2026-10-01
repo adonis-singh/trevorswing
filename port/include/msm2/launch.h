@@ -335,6 +335,8 @@ struct ProcEngine {
   // Tracker ([+0xf0]+0x250) ledge point: tracker +0x54..+0x97 copied, entity 0x34d2d20(tracker +0x88) live,
   // point = 0xfaa060 (+4); also sends 0xba40e0 to the entity's component 0xae9d900. False without either.
   virtual bool TrackerPoint(Vec3* pt) = 0;
+  virtual Quat LayerRootQuat() = 0;                // 0x28ccad0(g, &out): out +4, layer 0 root rotation
+  virtual void GraphRootPose(Quat* q, Vec3* t) = 0;  // g +0x5b4, +0x5c4
 };
 
 // vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
@@ -361,6 +363,10 @@ struct HoldStep {
   Vec3 Vel;       // 0x3514690(mover, &Vel, &Basis)
 };
 HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e);
+// 0x13a3e40(p, dt, T, basis, a, b): moves the hero onto T with the clip's root pose; the turn toward `basis`
+// is blended in over LayerTime(0) in [a, b]. Face is false, SetUp is true, Vel = new position - hero position.
+HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, float b, anim::AnimGraph& g,
+               ProcEngine& e);
 
 // ---- processor zip flight -----------------------------------------------------------------------
 

@@ -8,9 +8,12 @@
 // Hold 0x13a4630: replayed from the processor and hero matrix; the tracker ledge point comes from the 0xfaa060
 // hook inside it. Checked: the facing request (0x28c8f30 forward and request bytes +0..+0x1a), the mover up
 // (0x3509be0), the mover set (0x3514690 velocity and basis) and that the processor is unchanged.
+// Align 0x13a3e40: replayed from the processor, hero matrix, T, basis and window, LayerTime and the layer root
+// rotation 0x28ccad0 from hooks inside it, the graph root pose (graph +0x5b4) at entry; checked as Hold.
 #include <cstdio>
 #include <cstring>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "msm2/launch.h"
@@ -67,7 +70,8 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   ts::Checker* chk;
   ZipToPointLaunch* p;
   const ZipToPointLaunch* want;
-  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt;
+  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot;
+  const ts::Call* align = nullptr;
   const ts::Call* ldurCall = nullptr;
   const ts::Dump* trk = nullptr;
   std::span<const uint8_t> mover;
@@ -86,7 +90,10 @@ struct Replay final : anim::AnimGraph, ProcEngine {
 
   // AnimGraph
   void SetVar(uint32_t, float) override { fail(frame, "SetVar"); }
-  float LayerTime(int) override { fail(frame, "LayerTime"); }
+  float LayerTime(int layer) override {
+    if (layer != 0) fail(frame, "LayerTime layer");
+    return ltime.pop(frame, "LayerTime not recorded")->post_regs().xmm_f(0);
+  }
   float LayerDuration(int layer) override {
     if (layer != 0) fail(frame, "LayerDuration layer");
     ldurCall = ldur.pop(frame, "LayerDuration not recorded");
@@ -121,6 +128,16 @@ struct Replay final : anim::AnimGraph, ProcEngine {
     if (!d.ok) return false;
     *phase = ts::at<float>(d.data, 0);
     return true;
+  }
+  Quat LayerRootQuat() override {
+    Quat q;
+    std::memcpy(&q, lroot.pop(frame, "layer root not recorded")->post_dump("pose").data() + 4, sizeof q);
+    return q;
+  }
+  void GraphRootPose(Quat* q, Vec3* t) override {
+    auto d = align->pre_dump("gpose");
+    std::memcpy(q, d.data(), sizeof *q);
+    std::memcpy(t, d.data() + 0x10, sizeof *t);
   }
   float RequestedDuration() override { return want->ZipTime; }
   void ZipSpeedSetup() override {
@@ -177,7 +194,7 @@ struct Replay final : anim::AnimGraph, ProcEngine {
 
   bool done() const {
     return ldur.done() && ttt.done() && setrate.done() && setup.done() && request.done() && iflag.done() &&
-           attach.done() && height.done() && hash.done() && warp.done() && tpt.done();
+           attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done();
   }
 };
 
@@ -186,6 +203,24 @@ Mat4 heroAt(const ts::Call& c) {
   auto d = c.pre_dump("hero");
   std::memcpy(&m, d.data(), sizeof m);
   return m;
+}
+
+void checkMover(ts::Checker& chk, const HoldStep& h, const std::vector<const ts::Call*>& u,
+                const std::vector<const ts::Call*>& m, const ts::Call& c, const ZipToPointLaunch& p, const char* what) {
+  std::string w = what;
+  chk.eq_u32(h.SetUp, uint32_t(u.size()), (w + " mover up").c_str(), c.frame);
+  if (h.SetUp && u.size() == 1) {
+    auto d = u[0]->pre_dump("up");
+    for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Up)[o], d[o], (w + " up").c_str(), c.frame);
+  }
+  if (m.size() != 1) fail(c.frame, "without one mover set");
+  auto vel = m[0]->pre_dump("vel"), basis = m[0]->pre_dump("basis");
+  for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Vel)[o], vel[o], (w + " vel").c_str(), c.frame);
+  for (size_t o = 0; o < sizeof h.Basis; o++)
+    chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Basis)[o], basis[o], (w + " basis").c_str(), c.frame);
+  auto post = c.post_dump("proc");
+  for (size_t o = 0; o < sizeof p; o++)
+    chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], post[o], (w + " processor").c_str(), c.frame);
 }
 
 }  // namespace
@@ -252,7 +287,7 @@ int main(int argc, char** argv) {
         n[kind]++;
       }
     }
-    size_t nHold = 0, nFace = 0, nTrk = 0;
+    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0;
     if (rec.hook_by_name("pr_hold")) {
       auto face = rec.calls("pr_face"), up = rec.calls("pr_up"), mset = rec.calls("pr_mset"), tpt = rec.calls("pr_tpt");
       for (auto& c : rec.calls("pr_hold")) {
@@ -278,25 +313,28 @@ int main(int argc, char** argv) {
             chk.eq_u32(reinterpret_cast<const uint8_t*>(&hm.r[2])[o], fwd[o], "hold facing fwd", c.frame);
           nFace++;
         }
-        chk.eq_u32(h.SetUp, uint32_t(u.size()), "hold mover up", c.frame);
-        if (h.SetUp && u.size() == 1) {
-          auto w = u[0]->pre_dump("up");
-          for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Up)[o], w[o], "hold up", c.frame);
-        }
-        if (m.size() != 1) fail(c.frame, "hold without one mover set");
-        auto vel = m[0]->pre_dump("vel"), basis = m[0]->pre_dump("basis");
-        for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Vel)[o], vel[o], "hold vel", c.frame);
-        for (size_t o = 0; o < sizeof h.Basis; o++)
-          chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Basis)[o], basis[o], "hold basis", c.frame);
-        auto post = c.post_dump("proc");
-        for (size_t o = 0; o < sizeof p; o++)
-          chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], post[o], "hold processor", c.frame);
+        checkMover(chk, h, u, m, c, p, "hold");
         nHold++;
+      }
+      auto ltime = rec.calls("pr_ltime"), lroot = rec.calls("pr_lroot");
+      for (auto& c : rec.calls("pr_align")) {
+        const ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
+        Replay q;
+        q.frame = c.frame, q.chk = &chk, q.align = &c, q.ltime.v = inside(ltime, c), q.lroot.v = inside(lroot, c);
+        Mat4 T;
+        Mat3 basis;
+        std::memcpy(&T, c.pre_dump("t").data(), sizeof T);
+        std::memcpy(&basis, c.pre_dump("basis").data(), sizeof basis);
+        auto stk = c.pre_dump("stk");
+        HoldStep h = Align(heroAt(c), T, basis, ts::at<float>(stk, 0x28), ts::at<float>(stk, 0x30), q, q);
+        if (!q.done()) fail(c.frame, "align calls left over");
+        checkMover(chk, h, inside(up, c), inside(mset, c), c, p, "align");
+        nAlign++;
       }
     }
     std::printf("%s: %zu play rate, %zu intro exit, %zu planted, %zu window, %zu start flying calls; %zu speed setups; "
-                "%zu holds (%zu facing, %zu tracker)\n",
-                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk);
+                "%zu holds (%zu facing, %zu tracker), %zu aligns\n",
+                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign);
     total += chk.checked;
     rc |= chk.report();
   }

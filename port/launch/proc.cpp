@@ -8,6 +8,17 @@ namespace msm2::launch {
 
 namespace {
 
+// 0x8a2460 (also MulMat3 in the camera port): out[i][j] = (a[i].x*b[0][j] + a[i].y*b[1][j]) + a[i].z*b[2][j].
+Mat3 MulM3(const Mat3& a, const Mat3& b) {
+  Mat3 o;
+  for (int i = 0; i < 3; i++) {
+    o.r[i].x = (a.r[i].x * b.r[0].x + a.r[i].y * b.r[1].x) + a.r[i].z * b.r[2].x;
+    o.r[i].y = (a.r[i].x * b.r[0].y + a.r[i].y * b.r[1].y) + a.r[i].z * b.r[2].y;
+    o.r[i].z = (a.r[i].x * b.r[0].z + a.r[i].y * b.r[1].z) + a.r[i].z * b.r[2].z;
+  }
+  return o;
+}
+
 constexpr float kOne = 1.0f;
 
 Vec3 TargetPos(const ZipToPointLaunch& p) { return {p.Target[3][0], p.Target[3][1], p.Target[3][2]}; }
@@ -248,6 +259,35 @@ HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e) {
   s.Basis = BasisFromDir(fwd, up);
   Vec3 pt;
   if (p.F504 && (p.F4fd || p.F4fe) && e.TrackerPoint(&pt)) s.Vel = {pt.x - pos.x, pt.y - pos.y, pt.z - pos.z};
+  return s;
+}
+
+HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, float b, anim::AnimGraph& g,
+               ProcEngine& e) {
+  float t = g.LayerTime(0);
+  Quat lq = e.LayerRootQuat();
+  Quat pq;
+  Vec3 pv;
+  e.GraphRootPose(&pq, &pv);
+  Mat3 T3 = {{{T.r[0].x, T.r[0].y, T.r[0].z}, {T.r[1].x, T.r[1].y, T.r[1].z}, {T.r[2].x, T.r[2].y, T.r[2].z}}};
+  Mat3 c = MulM3(Inverse(MulM3(QuatToMat(lq), T3)), basis);
+  Mat3 d = MulM3(QuatToMat(pq), T3);
+  float w = b - a, f;
+  if (fabs_bits(w) > FloatFromBits(0x38d1b717))
+    f = fmin_sse(fmax_sse((t - a) / w, 0.0f), 1.0f);
+  else if (!(t >= a))
+    f = 0.0f;
+  else
+    f = a < t ? 1.0f : 0.5f;
+  const Mat3 id = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+  HoldStep s{};
+  s.Basis = MulM3(d, MatSlerp(id, c, f));
+  s.SetUp = true;
+  s.Up = s.Basis.r[1];
+  Vec3 pos = {(pv.z * T.r[2].x + T.r[0].x * pv.x) + (T.r[3].x + pv.y * T.r[1].x),
+              (pv.y * T.r[1].y + T.r[3].y) + (pv.x * T.r[0].y + pv.z * T.r[2].y),
+              (pv.x * T.r[0].z + pv.z * T.r[2].z) + (pv.y * T.r[1].z + T.r[3].z)};
+  s.Vel = {pos.x - hero.r[3].x, pos.y - hero.r[3].y, pos.z - hero.r[3].z};
   return s;
 }
 

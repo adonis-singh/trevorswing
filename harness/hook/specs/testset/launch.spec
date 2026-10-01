@@ -534,15 +534,30 @@ hook pr_face 28c8f30
   pre  fwd   rdx 12
   pre  req   r8 0x1c
 hook pr_up 3509be0
-  callers 13a493d-13a493e
+  callers 13a493d-13a493e 13a42a2-13a42a3
   pre  up    rdx 12
 hook pr_mset 3514690
-  callers 13a4ac8-13a4ac9
+  callers 13a4ac8-13a4ac9 13a42b4-13a42b5
   pre  vel   rdx 12
   pre  basis r8 0x24
 hook pr_tpt faa060
   callers 13a4a04-13a4a05
   post pt    @rcx 0x10
+# Align 0x13a3e40(p, dt, T r8, basis r9, a [rsp+0x28], b [rsp+0x30]) with its LayerTime and layer root.
+hook pr_align 13a3e40
+  pre  stk   rsp 0x38
+  pre  t     r8 64
+  pre  basis r9 0x24
+  pre  hero  [[rcx+0x10]] 64
+  pre  gpose [[rcx+0xf0]+0x50]+0x5b4 0x1c
+  pre  proc  rcx 0x540
+  post proc  @rcx 0x540
+hook pr_ltime 28cc750
+  callers 13a3eb9-13a3eba
+  post regs
+hook pr_lroot 28ccad0
+  callers 13a3ecc-13a3ecd
+  post pose  @rdx 0x14
 # Motion warp (pointlaunch.md section 5): update from every caller (point launch uses it only with
 # substate 1-2; peds and other states use the same code), its sample with the hero matrix and instance
 # lookup inside it (r15 = hero entity), the clip config lookups of init, and RootDelta from init, sample
