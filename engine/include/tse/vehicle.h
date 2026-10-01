@@ -79,4 +79,10 @@ void processPhysics(uint64_t rsp, uint64_t vehicle, float dt, uint64_t canPostpo
 // collision step 0xdc2340: ground contact, material flags (+0x20a) and compression (+0x160).
 void wheelContact(uint64_t rsp, uint64_t wheel, uint64_t contact, uint64_t results, uint64_t matrix);
 
+// After the simulator update (0x1049b30): CAutomobile vf +0x370 0xe0ad80(vehicle, matrix) sets the vehicle's matrix
+// (SetMatrix 0xc435e0) and its attachments'; vf +0x378 0xdf1920(vehicle, rdx), also called from ProcessPhysics,
+// resets wheel state (+0x200 flags, +0x68, +0x170, +0x1ac).
+void writeBackMatrix(uint64_t rsp, uint64_t vehicle, uint64_t matrix, uint64_t r8, uint64_t r9);
+void automobileVf378(uint64_t rsp, uint64_t vehicle, uint64_t rdx, uint64_t r8, uint64_t r9);
+
 }  // namespace tse::veh

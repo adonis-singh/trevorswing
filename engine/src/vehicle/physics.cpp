@@ -1,5 +1,6 @@
-// GTA's CAutomobile::ProcessPhysics 0xdb8a00 and the wheel contact 0xea58a0 with their call trees, translated along
-// the executed paths (db8a00.inc, ea58a0.inc; regenerate with engine/tools/vehicle/lift_physics.sh). .data reads go
+// GTA's CAutomobile::ProcessPhysics 0xdb8a00, the wheel contact 0xea58a0 and the post-simulator vfuncs 0xe0ad80 /
+// 0xdf1920 with their call trees, translated along the executed paths (<rva>.inc; regenerate with
+// engine/tools/vehicle/lift_physics.sh). .data reads go
 // through G() (defined by the program).
 
 #include <cstdint>
@@ -41,6 +42,8 @@ uint64_t bsearchHash(uint64_t key, uint64_t base, uint64_t n, uint64_t width) {
 
 #include "db8a00.inc"
 #include "ea58a0.inc"
+#include "e0ad80.inc"
+#include "df1920.inc"
 
 }  // namespace
 
@@ -53,6 +56,15 @@ void processPhysics(uint64_t rsp, uint64_t vehicle, float dt, uint64_t canPostpo
 void wheelContact(uint64_t rsp, uint64_t wheel, uint64_t contact, uint64_t results, uint64_t matrix) {
     fea58a0::liftedWheelContact(rsp, reinterpret_cast<const void*>(wheel), reinterpret_cast<const void*>(contact),
                                 reinterpret_cast<const void*>(results), reinterpret_cast<const void*>(matrix));
+}
+
+void writeBackMatrix(uint64_t rsp, uint64_t vehicle, uint64_t matrix, uint64_t r8, uint64_t r9) {
+    fe0ad80::liftedWriteBackMatrix(rsp, reinterpret_cast<const void*>(vehicle), reinterpret_cast<const void*>(matrix),
+                                   r8, r9);
+}
+
+void automobileVf378(uint64_t rsp, uint64_t vehicle, uint64_t rdx, uint64_t r8, uint64_t r9) {
+    fdf1920::liftedVf378(rsp, reinterpret_cast<const void*>(vehicle), reinterpret_cast<const void*>(rdx), r8, r9);
 }
 
 }  // namespace tse::veh

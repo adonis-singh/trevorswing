@@ -13,6 +13,7 @@
 #define atanf msm2_wine_atanf
 #define atan2f msm2_wine_atan2f
 #define acosf msm2_wine_acosf
+#define asinf msm2_wine_asinf
 #define fabsf msm2_wine_fabsf
 #define sqrtf msm2_wine_sqrtf
 #define __rsqrt_tab msm2_wine___rsqrt_tab

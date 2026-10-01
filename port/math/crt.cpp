@@ -18,6 +18,7 @@ float msm2_wine_tanf(float);
 float msm2_wine_atanf(float);
 float msm2_wine_atan2f(float, float);
 float msm2_wine_acosf(float);
+float msm2_wine_asinf(float);
 }
 
 namespace msm2 {
@@ -40,6 +41,7 @@ float crt_atan2f(float y, float x) {
     return msm2_wine_atan2f(y, x);
 }
 float crt_acosf(float x) { return msm2_wine_acosf(x); }
+float crt_asinf(float x) { return msm2_wine_asinf(x); }
 
 // MSVCRT_sqrtf (msvcrt/math.c): _fdclass classifies by bits (a denormal is not zero under DAZ); zero, NaN and
 // infinity return x; negative inputs return math_error's ret_nan(TRUE), the 0/0 the CPU produces at run time.

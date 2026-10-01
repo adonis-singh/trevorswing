@@ -6,6 +6,7 @@
 #     integrator job to the engine (enqueueJob); the external module query 0x701cb0 returns 0 (the replay's binding:
 #     the player's CControl).
 #   0xea58a0 wheel contact(wheel, contact, results, matrix) from the simulator's collision step (0xdc2340).
+#   0xe0ad80 / 0xdf1920 CAutomobile vf +0x370 / +0x378 after the simulator update.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/scratch/engine-vehicle
@@ -22,3 +23,5 @@ lift db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' \
   --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);' \
   --call '141f70=g[0] = enqueueJob(g[1]);' --call '701cb0=g[0] = 0;'
 lift ea58a0 liftedWheelContact 'rcx:ptr,rdx:ptr,r8:ptr,r9:ptr->void'
+lift e0ad80 liftedWriteBackMatrix 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
+lift df1920 liftedVf378 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
