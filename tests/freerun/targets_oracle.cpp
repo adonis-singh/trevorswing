@@ -1,11 +1,12 @@
 // Oracle test of the HeroFreeRunTargeting target lists (port/freerun/search.cpp) against the originals in
-// Spider-Man2.exe: MarkupTarget 0x10a0a70 and TargetList 0x109d730 (which runs the original Fit, ClearOfLedges*
-// and InsertTarget), over fake entities, markup components and path objects in memory and generated candidate
-// lists (with NaN, infinity and -0 in some coordinates). The tracker target 0xf2fde0, the entity of an id
-// 0x28a8970, the component lookups 0x29bea20 / 0x29bd860 / 0x29bd7b0, the entity ids 0x34d2e50, the markup links
-// 0xf0f1e0 / 0xf0f150, the position 0x378800, the curve point 0x310f440, the handle 0x34d2b10, LedgeRef_Build
-// 0xfa5300 and the config getter 0x10a06c0 are stubbed over that memory and log their arguments; AngleBetween
-// 0x31272c0 runs for real.
+// Spider-Man2.exe: MarkupTarget 0x10a0a70, TargetList 0x109d730 (which runs the original Fit, ClearOfLedges*
+// and InsertTarget) and the sweeps phase 0x109c570 (PostProcessChainTarget 0x10a3150 on both lists), over fake
+// entities, markup components and path objects in memory and generated candidate lists (with NaN, infinity and
+// -0 in some coordinates). The tracker target 0xf2fde0, the entity of an id 0x28a8970, the component lookups
+// 0x29bea20 / 0x29bd860 / 0x29bd7b0, the entity ids 0x34d2e50, the markup links 0xf0f1e0 / 0xf0f150 / 0xf0f250,
+// the position 0x378800, the curve point 0x310f440, the handle 0x34d2b10, LedgeRef_Build 0xfa5300, the config
+// getter 0x10a06c0, Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0 and the query filter calls are stubbed over
+// that memory and log their arguments; AngleBetween 0x31272c0 runs for real.
 // Needs the game files. Usage: freerun_targets_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -183,7 +184,53 @@ void scene(Rng& r, const Vec3& origin, bool square) {
   }
 }
 
-struct World : TargetWorld {
+// 0xf0f250: whether the markup links the entity id.
+bool linked(const Markup* m, uint32_t id) { return (id + uint32_t(m - g_markup)) % 3 == 0; }
+MSABI uint8_t s_linked(const Markup* m, uint32_t id) {
+  val(0, m), val(0, id);
+  return linked(m, id);
+}
+uint8_t g_actor[0x100], g_actorColl[0x10];
+uint32_t g_nextSweep;
+int g_filterErrors;
+const void* g_sweepWorld;
+MSABI void s_query_init(uint8_t* q, int preset) {
+  std::memset(q, 0xff, 0x18);
+  g_filterErrors += preset != 3;
+}
+MSABI void* s_coll_object(const void* actor) { return actor == g_actor ? g_actorColl : nullptr; }
+MSABI void s_query_exclude_coll(uint8_t*, const void* obj) { g_filterErrors += obj != g_actorColl; }
+MSABI void s_query_exclude_actor(uint8_t*, const void* actor) { g_filterErrors += actor != g_actor; }
+MSABI void s_query_free(uint8_t*) {}
+MSABI uint32_t* s_sweep(const void* world, uint32_t* out, const uint8_t* q, const Vec3* from, const Vec3* to,
+                        float radius, uint8_t type, const char* name) {
+  g_filterErrors += world != g_sweepWorld || type != 2 || (q[0x14] & 1) || !std::strstr(name, "PostProcessChainTarget");
+  val(0, int(Validation::ChainTarget)), val(0, *from), val(0, *to), val(0, radius);
+  *out = ++g_nextSweep;
+  return out;
+}
+MSABI uint32_t* s_ray(const void* world, uint32_t* out, const uint8_t* q, const Vec3* from, const Vec3* to,
+                      uint8_t flag, uint8_t type, const char* name) {
+  g_filterErrors += world != g_sweepWorld || type != 2 || flag != 0 || (q[0x14] & 1) ||
+                    !std::strstr(name, "PostProcessChainTarget");
+  val(0, int(Validation::ChainTarget) | 0x100), val(0, *from), val(0, *to);
+  *out = ++g_nextSweep;
+  return out;
+}
+
+struct World : TargetWorld, ChainWorld {
+  uint32_t issueSweep(Validation v, const Vec3& from, const Vec3& to, float radius) override {
+    val(1, int(v)), val(1, from), val(1, to), val(1, radius);
+    return ++g_nextSweep;
+  }
+  uint32_t issueRay(Validation v, const Vec3& from, const Vec3& to) override {
+    val(1, int(v) | 0x100), val(1, from), val(1, to);
+    return ++g_nextSweep;
+  }
+  bool linked(uint64_t m, uint32_t id) override {
+    val(1, reinterpret_cast<const Markup*>(m)), val(1, id);
+    return ::linked(reinterpret_cast<const Markup*>(m), id);
+  }
   uint32_t entityId(uint64_t handle) override {
     val(1, handle);
     return entity_id(handle);
@@ -391,5 +438,72 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "TargetList: %d cases, by count %d/%d/%d/%d/%d, %d markup targets\n", n, listed[0], listed[1],
                listed[2], listed[3], listed[4], fallbacks);
+
+  // The sweeps phase over one component (the batch passes an array of components and prefetches the next).
+  o.exe.patch_jump(0xf0f250, (const void*)&s_linked);
+  o.exe.patch_jump(0x2bcdee0, (const void*)&s_query_init);
+  o.exe.patch_jump(0x2be4170, (const void*)&s_coll_object);
+  o.exe.patch_jump(0x2bd6cd0, (const void*)&s_query_exclude_coll);
+  o.exe.patch_jump(0x2bd6bc0, (const void*)&s_query_exclude_actor);
+  o.exe.patch_jump(0x2bd6b90, (const void*)&s_query_free);
+  o.exe.patch_jump(0x2c00900, (const void*)&s_sweep);
+  o.exe.patch_jump(0x2c006d0, (const void*)&s_ray);
+  g_sweepWorld = o.exe.ref<const void*>(0x9f57530);
+  auto o_sweeps = o.fn<MSABI void (*)(FreeRunTargeting* const*, int)>(0x109c570);
+  static FreeRunTargeting oh, ph;
+  int swept = 0, chains = 0, trackers = 0, markups = 0;
+  for (int i = 0; i < n; ++i) {
+    for (size_t b = 0; b < sizeof oh; ++b) reinterpret_cast<uint8_t*>(&oh)[b] = uint8_t(r.next());
+    scene(r, {0, 0, 0}, false);
+    oh.actor = reinterpret_cast<uint64_t>(g_actor);
+    oh.cache = reinterpret_cast<uint64_t>(g_cache);
+    oh.compFlags = r.chance(85) ? 1 : uint8_t(r.next());
+    const Vec3 hero{odd(r, r.uni(-500, 500)), odd(r, r.uni(0, 200)), odd(r, r.uni(-500, 500))};
+    oh.frame.r[3] = {hero.x, hero.y, hero.z, 1.0f};
+    oh.stepUp.clear = r.chance(50) ? 0 : uint8_t(1 + r.next() % 255);
+    oh.stepUp.point = {odd(r, hero.x + r.uni(-3, 3)), odd(r, hero.y + r.uni(-1, 3)), odd(r, hero.z + r.uni(-3, 3))};
+    oh.candCount = r.chance(5) ? 0 : 1 + uint32_t(r.next() % 24);
+    float along = r.uni(-0.5f, 1.5f);
+    for (uint32_t j = 0; j < oh.candCount; ++j) {
+      along += r.chance(20) ? 0.0f : r.uni(0, 3);
+      oh.cand[j].along = odd(r, along);
+      oh.cand[j].compHandle = uint32_t(r.next() % 4);
+    }
+    oh.targetCount = uint32_t(r.next() % 5), oh.stepTargetCount = uint32_t(r.next() % 5);
+    for (FitTarget* list : {oh.targets, oh.stepTargets}) {
+      const Vec3& o = list == oh.targets ? hero : oh.stepUp.point;
+      for (int j = 0; j < 4; ++j) {
+        FitTarget& t = list[j];
+        const float a = r.uni(-3.2f, 3.2f), d = r.chance(3) ? 0.0f : r.uni(0, 6);
+        t.point = {odd(r, o.x + d * std::sin(a)), odd(r, o.y + (r.chance(50) ? r.uni(-1, 0.5f) : r.uni(0, 4))),
+                   odd(r, o.z + d * std::cos(a))};
+        if (r.chance(3)) t.point.x = o.x;
+        if (r.chance(3)) t.point.z = o.z;
+        t.clear = r.chance(20) ? 0 : uint8_t(1 + r.next() % 255);
+        t.twoSided = r.chance(30) ? uint8_t(1 + r.next() % 255) : 0;
+        t.index = oh.candCount && r.chance(95) ? uint32_t(r.next() % oh.candCount) : oh.candCount;
+        t.entity = r.chance(70) ? link_id(&g_ent[r.next() % kEntities]) : uint32_t(r.next());
+      }
+    }
+    g_tracker = r.chance(40) ? nullptr : &g_ent[r.next() % kEntities];
+    std::memcpy(&ph, &oh, sizeof oh);
+    FreeRunTargeting* const comps[3] = {&oh, &oh, &oh};
+    g_log[0].clear(), g_log[1].clear();
+    g_nextSweep = 0;
+    o_sweeps(comps, 1);
+    g_nextSweep = 0;
+    SweepsPhase(ph, world);
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&ph), sizeof ph}, {reinterpret_cast<const uint8_t*>(&oh), sizeof oh},
+               "sweeps state", i);
+    k.eq_bytes(g_log[1], g_log[0], "sweeps calls", i);
+    swept += oh.swept == 1 && ph.swept == 1 && !((oh.compFlags & 2) || !(oh.compFlags & 1));
+    for (const ChainValidation* c : {oh.targetChains, oh.stepTargetChains})
+      for (int j = 0; j < 4; ++j) chains += c[j].issued == 1;
+    trackers += g_tracker != nullptr;
+    markups += g_tracker && g_tracker->at<Markup*>(0xc0);
+  }
+  k.eq_u32(uint32_t(g_filterErrors), 0, "query filter errors", 0);
+  std::fprintf(stderr, "SweepsPhase: %d cases, %d swept, %d chains issued, %d with a tracker target (%d with a markup)\n",
+               n, swept, chains, trackers, markups);
   return k.report();
 }

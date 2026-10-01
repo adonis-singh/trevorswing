@@ -170,6 +170,19 @@ when it is, at most 0.36999997 above the first. Then the first target's +0x4c, +
 furthest along are set, and IssueDismountClearableTests runs. Last, the second target list (+0x5eec, count
 +0x60c8, zeroed first) starts from the step-up target's point (+0x60bc) while stepUp.clear.
 
+The sweeps phase 0x109c570 (SweepsPhase) checks compFlags like the others. It calls PostProcessChainTarget 0x10a3150
+(by its query name; preset 3 with the actor filters) for the targets from the hero (+0x5d18, results +0x5e58, 0x24
+each). While stepUp.clear it does the same for the targets from the step-up point (+0x5eec, +0x602c, origin
++0x5b40), then sets +0x6322. Per target: a target that is not clear, or whose entity the markup of the tracker's
+target links (0xf0f250), gets issued 0. The link test reads the entity from +0x5d18 for both lists. Otherwise the
+reach is 0.25 for TwoSided targets. Else it is half the along gap from the target's candidate to the next candidate
+of the same LedgePath component in cand (10 when there is none), clamped to 0.25..1. The 0.2 sweeps run from
+1 m above the origin to 1 m above the target, and from there on by the reach along the flat direction. Then they go
+from above the origin up to the lift height and across to above the target. When the target is higher, the lift is
+min(rise, 1.5) blended toward 0.25 by clamp((flat distance - 1) * 2/3, 0, 1), and at most the rise. +0x1c gets
+reach / 3. Without TwoSided, three 3 m rays go down from the lifted point above the origin, at 1, 2 and 3 thirds of
+the reach toward the target (the third written as 0 + y).
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

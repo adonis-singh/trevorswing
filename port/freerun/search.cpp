@@ -920,4 +920,80 @@ void Search(FreeRunTargeting& h, const FreeRunConfig& cfg, SearchWorld& w) {
   }
 }
 
+void PostProcessChainTarget(const FreeRunTargeting& h, const FitTarget* list, ChainValidation* out, uint32_t count,
+                            const Vec3& origin, ChainWorld& w) {
+  const uint64_t tracker = w.trackerTarget();
+  uint8_t bytes[4];
+  const uint64_t markup = tracker ? w.markup(tracker, bytes) : 0;
+  const Validation v = Validation::ChainTarget;
+  for (uint32_t i = 0; i < count; ++i) {
+    const FitTarget& t = list[i];
+    ChainValidation& c = out[i];
+    // The link test reads the entity of the hero's list for either list.
+    if (!t.clear || (markup && w.linked(markup, h.targets[i].entity))) {
+      c.issued = 0;
+      continue;
+    }
+    sf step = 0.25f;
+    if (!t.twoSided) {
+      sf gap = 10.0f;
+      for (uint32_t j = t.index + 1; j < h.candCount; ++j) {
+        if (h.cand[j].compHandle == h.cand[t.index].compHandle) {
+          gap = sf(h.cand[j].along) - h.cand[t.index].along;
+          break;
+        }
+      }
+      step = fmax_sse(fmin_sse(gap * sf(0.5f), sf(1.0f)), sf(0.25f));
+    }
+    const Vec3& p = t.point;
+    sf dx = sf(p.x) - origin.x, dz = sf(p.z) - origin.z;
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
+    if (m > sf(0.0f)) {
+      const sf k0 = sf(1.0f) / m;
+      const sf z = dz * k0, x = dx * k0;
+      const sf k = sf(1.0f) / sqrt_ss(x * x + z * z);
+      dz = z * k, dx = x * k;
+    }
+    const Vec3 from{origin.x, float(sf(1.0f) + origin.y), origin.z};
+    const Vec3 to{p.x, float(sf(p.y) + sf(1.0f)), p.z};
+    c.sweeps[0] = w.issueSweep(v, from, to, 0.2f);
+    c.sweeps[1] = w.issueSweep(v, to, {float(dx * step + p.x), to.y, float(dz * step + p.z)}, 0.2f);
+    const Vec3 above{p.x, float(sf(1.0f) + p.y), p.z};
+    Vec3 over = from;
+    if (sf(above.y) > sf(from.y)) {
+      const sf rise = sf(above.y) - from.y;
+      const sf ox = sf(origin.x) - p.x, oz = sf(origin.z) - p.z;
+      const sf mo = fmax_sse(fabs_bits(ox), fabs_bits(oz));
+      const sf ko = sf(1.0f) / mo;
+      const sf zo = ko * oz, xo = ko * ox;
+      const sf dist = sf(0.0f) < mo ? sqrt_ss(xo * xo + zo * zo) * mo : sf(0.0f);
+      const sf far = fmin_sse(fmax_sse((dist - sf(1.0f)) * sf(0.666666687f), sf(0.0f)), sf(1.0f));
+      const sf cap = fmin_sse(rise, sf(1.5f));
+      over.y = float(fmin_sse((sf(0.25f) - cap) * far + cap, rise) + sf(from.y));
+    }
+    c.sweeps[2] = w.issueSweep(v, from, over, 0.2f);
+    c.sweeps[3] = w.issueSweep(v, over, above, 0.2f);
+    c.step = float(step * sf(0.333333343f));
+    if (!t.twoSided) {
+      const sf k[3] = {c.step, sf(c.step) + c.step, sf(3.0f) * c.step};
+      const float y[3] = {over.y, over.y, float(sf(0.0f) + over.y)};
+      for (int j = 0; j < 3; ++j) {
+        const Vec3 a{float(dx * k[j] + over.x), y[j], float(dz * k[j] + over.z)};
+        c.rays[j] = w.issueRay(v, a, {a.x, float(sf(y[j]) - sf(3.0f)), a.z});
+      }
+    }
+    c.issued = 1;
+  }
+}
+
+void SweepsPhase(FreeRunTargeting& h, ChainWorld& w) {
+  if ((h.compFlags & 2) || !(h.compFlags & 1)) return;
+  const Vec3 hero{h.frame.r[3].x, h.frame.r[3].y, h.frame.r[3].z};
+  PostProcessChainTarget(h, h.targets, h.targetChains, h.targetCount, hero, w);
+  if (h.stepUp.clear)
+    PostProcessChainTarget(h, h.stepTargets, h.stepTargetChains, h.stepTargetCount, h.stepUp.point, w);
+  h.swept = 1;
+}
+
 }  // namespace msm2::freerun
+

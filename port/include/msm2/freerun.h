@@ -109,6 +109,16 @@ struct FitResult {
 };
 static_assert(sizeof(FitResult) == 0x7c && offsetof(FitResult, ahead) == 0x78);
 
+// The chain validation of one listed target (0x24), PostProcessChainTarget 0x10a3150.
+struct ChainValidation {
+  uint32_t sweeps[4];  // +0x00 above the origin to above the target and on past it; up over the origin and across
+  uint32_t rays[3];    // +0x10 3 m down from over the origin, 1, 2 and 3 steps toward the target
+  float step;          // +0x1c a third of the reach past the target
+  uint8_t issued;      // +0x20
+  uint8_t _21[3];
+};
+static_assert(sizeof(ChainValidation) == 0x24);
+
 // HeroTraversalConfig free-run block (0x10a06c0: config +0x30, or +0x158 while basemiles is set).
 struct FreeRunConfig {
   uint8_t _00[8];
@@ -202,10 +212,10 @@ struct FreeRunTargeting {
   uint8_t launchIssued;                   // +0x5d14
   uint8_t _5d15[3];
   FitTarget targets[4];                   // +0x5d18 the target list (0x109d730 from the hero along the stick)
-  uint8_t _5e58[0x90];
+  ChainValidation targetChains[4];        // +0x5e58 PostProcessChainTarget of the targets
   uint32_t targetCount;                   // +0x5ee8
   FitTarget stepTargets[4];               // +0x5eec the target list from the step-up target, while it is clear
-  uint8_t _602c[0x90];
+  ChainValidation stepTargetChains[4];    // +0x602c and of the step-up target's list
   Vec3 stepTargetOrigin;                  // +0x60bc the step-up target's point
   uint32_t stepTargetCount;               // +0x60c8
   uint8_t _60cc[0x61d4 - 0x60cc];
@@ -231,7 +241,9 @@ struct FreeRunTargeting {
   Vec3 directedDir;                       // +0x630c its flat direction (written toward the target)
   uint32_t meleeVaultFrame;               // +0x6318 frame counter 0xc10e6f4 at the last melee vault validation
   uint32_t runCount;                      // +0x631c free runs so far
-  uint8_t _6320[4];
+  uint8_t _6320[2];
+  uint8_t swept;                          // +0x6322 set by the sweeps phase
+  uint8_t _6323;
   uint8_t perched;                        // +0x6324 the search checks the perch instead of fitting
   uint8_t perchFlagB;                     // +0x6325 the perch path's flag 0xb
   uint8_t _6326[2];
@@ -317,7 +329,7 @@ struct EntityWorld {
 // The collision queries of the validations: preset 3 (0x2bcdee0) leaving out the actor's collision object
 // (0x2be4170, 0x2bd6cd0) and the actor (0x2bd6bc0), +0x14 bit 0 cleared; the step-up's also gets 0x2bce000(5, 1)
 // (+0xc |= 0x20, a mask of 1 cleared first).
-enum class Validation { RunLaunch, StepUp, MeleeVault, DismountClearable };
+enum class Validation { RunLaunch, StepUp, MeleeVault, DismountClearable, ChainTarget };
 struct ValidationWorld {
   // Coll_IssueSweep([0x9f57530], .., radius, 2, name of the validation): the handle.
   virtual uint32_t issueSweep(Validation v, const Vec3& from, const Vec3& to, float radius) = 0;
@@ -338,7 +350,7 @@ void IssueStepUpValidation(FreeRunTargeting& h, ValidationWorld& w);
 // 0x10a1ed0 IssueMeleeVaultTargetValidation: stamps meleeVaultFrame; with meleeVault.clear, the step-up
 // validation's sweeps, ray and drop sweeps toward the melee vault target, plus 0.2 sweeps from 1 m above it to
 // 1.2 m above the meleeVaultEntity's position (at least as high) and down to that point.
-struct MeleeVaultWorld : virtual FitWorld, ValidationWorld, virtual EntityWorld {
+struct MeleeVaultWorld : virtual FitWorld, virtual ValidationWorld, virtual EntityWorld {
   virtual uint32_t frameCounter() = 0;  // [0xc10e6f4]
 };
 void IssueMeleeVaultValidation(FreeRunTargeting& h, MeleeVaultWorld& w);
@@ -410,7 +422,7 @@ struct MarkupWorld : virtual EntityWorld {
 bool MarkupTarget(const FreeRunTargeting& h, const Vec3& origin, uint64_t entity, FitTarget* out, uint32_t* count,
                   MarkupWorld& w);
 
-struct TargetWorld : virtual FitWorld, MarkupWorld {};
+struct TargetWorld : virtual FitWorld, virtual MarkupWorld {};
 
 // 0x109d730: the ranked list (up to 4, InsertTarget) of the candidates that fit from origin heading dir with the
 // target request (alongNear 1, along / dy and reach from the config, facing 0.4, kind 4 allowed, both tests),
@@ -445,4 +457,21 @@ struct SearchWorld : DirectedWorld, ScoreWorld, TargetWorld, MeleeVaultWorld {};
 // list from the step-up target.
 void Search(FreeRunTargeting& h, const FreeRunConfig& cfg, SearchWorld& w);
 
+struct ChainWorld : virtual ValidationWorld, virtual MarkupWorld {
+  virtual bool linked(uint64_t markup, uint32_t entity) = 0;  // 0xf0f250: the markup links the entity id
+};
+
+// 0x10a3150 PostProcessChainTarget: for each clear target of list (count of them) not linked by the markup of the
+// tracker's target, 0.2 sweeps from 1 m above origin to 1 m above the target and on past it by the reach (half
+// the gap to the path's next candidate, 0.25..1; 0.25 for TwoSided), then up over origin (by up to 1.5 m, less
+// within a metre and a half of the target) and across to above the target; without TwoSided, three 3 m rays down
+// from over origin at a third of the reach and its multiples toward the target.
+void PostProcessChainTarget(const FreeRunTargeting& h, const FitTarget* list, ChainValidation* out, uint32_t count,
+                            const Vec3& origin, ChainWorld& w);
+
+// 0x109c570 for one component: with compFlags bit 0 set and bit 1 clear, PostProcessChainTarget for the targets
+// from the hero and, while stepUp.clear, for those from the step-up target; then swept.
+void SweepsPhase(FreeRunTargeting& h, ChainWorld& w);
+
 }  // namespace msm2::freerun
+
