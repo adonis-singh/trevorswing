@@ -228,8 +228,8 @@ vf34 0x139c7c0 (phase change). g = `[+0xf0]+0x50` (anim graph); `t` = LayerTime(
 vf32 0x139c090 (per-phase motion, dt): `+0x438 = 0`; if `+0x460 > 0`: `+0x460 -= dt`, at or below 0
 0x139e660. By phase: `+0x484`: `+0x4ff` ? 0x13a3e40(dt, &T (vf+0xc0), basis from the target forward's XZ,
 0, `+0x4c0`) : 0x13a4630(dt). `+0x494` / `+0x48c`: `+0x504` ? 0x13a4630 : `+0x505` ? 0x13a4310(dt, 0) :
-0x13a2330(dt). `+0x4b8`: `+0x500` or `+0x484` != 0 ? 0x13a4310(dt, 1) : `+0x4ff` ? 0x13a3e40 (basis from the
-hero-to-target XZ) : 0x13a4630. `+0x4a0`: `+0x2e8` == 0 ? FlightUpdate 0x13a4b10 : TimeInPhase > `+0x4a8` ?
+0x13a2330(dt). `+0x4b8`: `+0x500`: 0x13a4310(dt, 1); else !`+0x4ff`: 0x13a4630; else `+0x484` != 0: 0x13a4310(dt, 1);
+else 0x13a3e40 (basis from the hero-to-target XZ). `+0x4a0`: `+0x2e8` == 0 ? FlightUpdate 0x13a4b10 : TimeInPhase > `+0x4a8` ?
 0x13a3a90(dt, 0) : TimeInPhase < `+0x4ac` ? 0x13a29a0(dt) : (0 >= `+0x4b0` and `+0x2e8` != 2) ? curve
 motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
 Other phases: FlightUpdate.
