@@ -92,7 +92,10 @@ EVENT_TYPES = {
     0x3425FD39,
     0xC2B52C3B,  # zip payload (+0x138, +0x164)
     0x9716C2CB,  # (+0x144)
-    0x2C38E1A9,  # air trick chainable range (port/abilities/air_tricks.cpp kTrickRangeKey)
+    0x2C38E1A9,  # AirTrickTransitionOnEvent, the chainable range (port/abilities/air_tricks.cpp kTrickRangeKey)
+    0x52CC806A,  # AirTrickTransitionOffEvent
+    0xF5731F11,  # AirTrickSetToFallDriverEvent
+    0xD7B720C7,  # HeroSetFallModeEvent (tracker::OnSetFallModeEvent)
     # Wall crawl (HostWallCrawl).
     0x02AE5C33,
     0x372BBE14,
