@@ -29,6 +29,7 @@ inline uint64_t g_live = 0;
 
 inline MSABI uint64_t stub_zero() { return 0; }
 inline MSABI void stub_void() {}
+inline MSABI uint64_t stub_one() { return 1; }
 inline uint8_t g_thread_data[4096];
 inline MSABI void* stub_tlsget(uint32_t) { return g_thread_data; }
 inline MSABI void* vc_memcpy(void* d, const void* s, size_t n) { return std::memcpy(d, s, n); }
@@ -54,6 +55,11 @@ inline void load_images(const std::string& exe) {
       if (n == "memset") return (uint64_t)&vc_memset;
       return 0;
     }
+    // Locks: the replay runs one thread.
+    if (n == "EnterCriticalSection" || n == "LeaveCriticalSection" || n == "AcquireSRWLockExclusive" ||
+        n == "ReleaseSRWLockExclusive" || n == "AcquireSRWLockShared" || n == "ReleaseSRWLockShared")
+      return (uint64_t)&stub_void;
+    if (n == "TryEnterCriticalSection") return (uint64_t)&stub_one;
     if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
       auto it = g_ucrt.exports.find(n);
       return it == g_ucrt.exports.end() ? 0 : it->second;

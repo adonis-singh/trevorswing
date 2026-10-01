@@ -15,8 +15,10 @@
 //                      [--trace out]
 //                      [--touched out]
 //                      [--concurrent label:+off,...]
-// Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded.
+// Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 5 s (120 s with --trace) is stopped
+// and reported as a fault at address ~0 (loops over stale snapshot data).
 #include <setjmp.h>
+#include <sys/time.h>
 #include <signal.h>
 #include <ucontext.h>
 
@@ -103,6 +105,13 @@ void on_segv(int, siginfo_t* si, void* ctx) {
                         (unsigned long)(rip - g_exe.base));
   (void)!write(2, buf, n);
   _exit(2);
+}
+
+void on_alarm(int, siginfo_t*, void* ctx) {
+  if (!g_in_call) return;
+  g_fault_rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+  g_fault_addr = ~0ull;
+  siglongjmp(g_call_jmp, 1);
 }
 
 std::vector<uint64_t> g_steps;                      // image RVAs single-stepped in this call
@@ -334,6 +343,11 @@ int main(int argc, char** argv) {
   st.sa_sigaction = on_trap;
   st.sa_flags = SA_SIGINFO | SA_ONSTACK;
   sigaction(SIGTRAP, &st, nullptr);
+  struct sigaction sal = {};
+  sal.sa_sigaction = on_alarm;
+  sal.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigaction(SIGALRM, &sal, nullptr);
+  const itimerval watchdog = {{0, 0}, {trace_out ? 120 : 5, 0}}, off = {};
   thread_setup();
   g_touch = touched_out != nullptr;
   struct Touched {
@@ -383,7 +397,11 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
     for (auto* d : memory_dumps(*c.pre))
       if (label_of(c, d->id) == "arg5") std::memcpy(&a.arg5, d->data.data(), 8);
-    if (!faulted) invoke(&a);
+    if (!faulted) {
+      setitimer(ITIMER_REAL, &watchdog, nullptr);
+      invoke(&a);
+    }
+    setitimer(ITIMER_REAL, &off, nullptr);
     g_in_call = false;
     g_runs = nullptr;
     for (auto [lo, hi] : m.runs) mprotect((void*)lo, hi - lo, PROT_READ | PROT_WRITE);
