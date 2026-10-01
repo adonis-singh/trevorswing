@@ -102,8 +102,8 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 
 | Item | Status | Notes |
 |---|---|---|
-| Side-by-side pipeline (MSM2 video + GTA host video, synced by pad-script frame) | in progress | sidebyside claim; `harness/sidebyside.py`, `gta/harness/sbs_host.py` |
-| Feel side-by-side (GOAL "Feel") | not started | needs swing-host + anim-blend live |
+| Side-by-side pipeline (MSM2 video + GTA host video, synced by pad-script frame) | done | `gta/harness/sbs_host.py run/render` + `sbs/high_swings.json`; plugin `padscript`; sync within 1 frame (camera-turn onset), GTA latency 81.8 ms measured per run; start spot measured with GTA rays (9a55bb5) |
+| Feel side-by-side (GOAL "Feel") | in progress | first with PortedTraversal: `data/gta/sessions/sbs_high_swings-20261001-032007/sbs_high_swings_full.mp4` (3422 script frames); opening matches to the first swing (MSM2 Swing 130, host 142); missing in the host: wall run, graph-driven clips, ported camera |
 | Fall handover side-by-side vs MSM2 rooftop drop | not started | |
 | Headless demo video (swing, zip, point launch, traffic landing) | not started | |
 
