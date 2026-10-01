@@ -3,6 +3,7 @@
 
   gta_rays.py gen [out.json]              ray set around downtown spots (ground z from the engine) -> data/engine/rays/
   gta_rays.py gen2 [out.json]             second set: 14 spots, the traversal's probe on short segments, option bits alone
+  gta_rays.py gen3 [out.json]             third set: props with untyped collision, static and dynamic, flags 1/16/256 alone
   gta_rays.py run <rayset.json>           session script (gta/harness/session.py): tp to each spot, fire every ray through
                                           the plugin's `ray` command, write $TS_SESSION_DIR/rays_gta.tsv
   gta_rays.py compare <rayset.json> <rays_gta.tsv>   runs tse_ray on the same rays and reports the differences
@@ -115,6 +116,56 @@ def gen2(out):
     print(f"{out}: {sum(len(s['rays']) for s in spots)} rays at {len(spots)} spots")
 
 
+def gen3(out):
+    """Probes onto props whose collision is untyped (tse_untyped_props), static (archetype without flag 0x20000, GTA
+    places them as buildings) and dynamic (objects): per prop a segment whose first engine surface (all flags) is that
+    prop, fired with include flags 1, 16, 256 and 1|16|256 alone. 12 spots = the 90 m cells with the most distinct
+    static untyped archetypes."""
+    rng = random.Random(20261003)
+    lines = subprocess.run([str(BIN.parent / "tse_untyped_props"), str(CACHE), str(IPL)], capture_output=True, text=True,
+                           check=True).stdout.splitlines()
+    props = [(int(d), n, float(x), float(y), float(z)) for d, n, x, y, z in (line.split() for line in lines)]
+    cells = {}
+    for p in props:
+        cells.setdefault((math.floor(p[2] / 90), math.floor(p[3] / 90)), []).append(p)
+    best = sorted(cells.items(), key=lambda kv: -len({p[1] for p in kv[1] if not p[0]}))[:12]
+    spots = []
+    for (cx, cy), ps in best:
+        x, y = (cx + 0.5) * 90.0, (cy + 0.5) * 90.0
+        chosen = []
+        for dyn, limit in ((0, 30), (1, 8)):
+            by_name = {}
+            for p in ps:
+                if p[0] == dyn:
+                    by_name.setdefault(p[1], []).append(p)
+            names = sorted(by_name)
+            rng.shuffle(names)
+            chosen += [rng.choice(by_name[n]) for n in names[:limit]]
+        cands = []
+        for _, n, px, py, pz in chosen:
+            cands.append((n, [((px, py, pz + 6.0), (px, py, pz - 1.0))] +
+                          [((px + 3.0 * dx, py + 3.0 * dy, pz + h), (px - 0.5 * dx, py - 0.5 * dy, pz + h))
+                           for h in (0.3, 1.0) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]))
+        flat = [(a, b, -1, 0) for _, segs in cands for a, b in segs]
+        hits = tse_ray(flat)
+        rays, k = [], 0
+        for n, segs in cands:
+            pick = None
+            for a, b in segs:
+                if pick is None and hits[k].get("hit") == "1" and hits[k].get("bound") == n:
+                    pick = (a, b)
+                k += 1
+            if pick:
+                rays += [(pick[0], pick[1], f, 0) for f in (1, 16, 256, 1 | 16 | 256)]
+        ground = tse_ray([((x, y, 400.0), (x, y, -50.0), 1, 7)])[0]
+        z = vec(ground["pos"])[2]
+        rays = [(tuple(round(v, 3) for v in a), tuple(round(v, 3) for v in b), f, o) for a, b, f, o in rays]
+        spots.append({"name": f"u{cx}_{cy}", "tp": [x, y, round(z + 1.0, 3)], "rays": rays})
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"spots": spots}))
+    print(f"{out}: {sum(len(s['rays']) for s in spots)} rays at {len(spots)} spots")
+
+
 def run(path):
     sys.path.insert(0, str(ROOT / "gta" / "harness"))
     import gtactl as g
@@ -187,6 +238,8 @@ if __name__ == "__main__":
         gen(Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "data" / "engine" / "rays" / "rayset1.json")
     elif cmd == "gen2":
         gen2(Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "data" / "engine" / "rays" / "rayset2.json")
+    elif cmd == "gen3":
+        gen3(Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "data" / "engine" / "rays" / "rayset3.json")
     elif cmd == "run":
         run(sys.argv[2])
     elif cmd == "compare":
