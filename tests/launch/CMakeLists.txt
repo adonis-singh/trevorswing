@@ -18,3 +18,12 @@ difftest(launch_post post_test.cpp)
 add_executable(launch_issue_oracle issue_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(launch_issue_oracle PRIVATE msm2port)
 add_test(NAME launch_issue_oracle COMMAND launch_issue_oracle)
+
+# GTA host perch targeting (gta/plugin/src/msm2host/perch.cpp) over the LS LedgePaths with the tuning snapshot
+# data/gta/tuning/perch.tpt (gta/plugin/tools/perch_tuning.py).
+add_executable(perch_host perch_host_test.cpp ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host/perch.cpp)
+target_link_libraries(perch_host PRIVATE msm2port tsrec)
+target_include_directories(perch_host PRIVATE ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host
+                                              ${PROJECT_SOURCE_DIR}/volumes/runtime)
+add_test(NAME perch_host COMMAND perch_host ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
+                                            ${PROJECT_SOURCE_DIR}/data/gta/tuning/perch.tpt)

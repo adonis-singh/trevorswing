@@ -1,0 +1,59 @@
+// MSM2 perch targeting on the host (HeroPerchTargeting, all port code in port/launch): the frame of
+// msm2::launch::PerchTargetingFrame (resolve + target change, setup + markup candidates, gather + sweep issue) over
+// LS LedgePaths (.tslp through tslp::LedgeWorld and a LedgePathHunter for its list 3) and World::sweep / World::ray.
+// The point launch reads target(). Frame order assumed: update, setup, hunter, issue (to be checked on
+// dev/perch-issue-1, hook pi_lpupd).
+// Collision queries resolve at issue time over World (MSM2 reads them a frame later, in the next update).
+// Configs come from a snapshot of MSM2 recordings (tools/perch_tuning.py).
+//
+// Not MSM2 here (each marked STAND-IN in perch.cpp): the range / angle data are the first recorded ones per mode
+// (0x107d590 / 0x107d480 look them up by position), the post filter's sphere test 0x1464c50 passes (it passed on
+// all 7,216 calls of dev/launch-12), the alternate builder's ledge snap 0x1457b40 never snaps (14 of 600 on
+// launch-12), hit kinds are 0 (the sand ray rejects kind 0x40), target change messages have no listener. LS has no
+// ZipToPerchMarkup, CustomPointLaunch, LedgePathCylinderCrawl or BendableLine components and the hero never stands
+// on a LedgePath; the paths that need them throw.
+// MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "msm2/launch_issue.h"
+#include "traversal.h"
+
+namespace tslp {
+class LedgeWorld;
+}
+
+namespace msm2host {
+
+// What the perch targeting reads from the hero and the camera this frame.
+struct PerchFrame {
+    const msm2::launch::TargetingView* view;  // HeroTraversalTargeting +0x54: the context snapshot 0x11414b0
+    Vec3 heroPos;                             // Driver_ActorPosition 0x29ba760
+    Vec3 moverVel;                            // MoverStandard GetVelocity, without platform motion
+    Vec3 heroScale;                           // hero transform +0x70 (post filter)
+    float heroRadius;                         // hero transform +0x4c (post filter)
+    float dt;                                 // frame dt (the targeting's +0x18 time scale is applied here)
+    uint32_t frame;                           // frame counter 0xc10e708
+};
+
+class HostPerch {
+public:
+    HostPerch(const std::string& tuningPath, tslp::LedgeWorld& ledges);
+    ~HostPerch();
+    // Fresh targeting from the snapshot's image and a fresh LedgePathHunter.
+    void reset();
+    // One frame: the three HeroPerchTargeting batch updates and the LedgePathHunter update.
+    void frame(const PerchFrame& f, World& w);
+
+    const msm2::launch::PerchTargeting& targeting() const;
+    // The resolved target (targeting +0x68) when selected, else null.
+    const msm2::launch::PerchRecord* target() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace msm2host
