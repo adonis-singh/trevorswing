@@ -193,6 +193,12 @@ target_compile_definitions(tse_simulator_replay PRIVATE
 target_include_directories(tse_simulator_replay PRIVATE include)
 target_link_libraries(tse_simulator_replay tsrec tse_winemath)
 target_compile_options(tse_simulator_replay PRIVATE -g)
+# tse_ragswitch_replay: the ragdoll switch 0x1b44430 on a held GTA call (capture and trace for its lift).
+add_executable(tse_ragswitch_replay tests/ragswitch_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_compile_definitions(tse_ragswitch_replay PRIVATE
+                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
+target_include_directories(tse_ragswitch_replay PRIVATE include)
+target_link_libraries(tse_ragswitch_replay tsrec tse_winemath)
 # tse_ped_host_replay: the translations on an engine-built ped (mapGtaImage + tse::GtaCapture), no dump.
 add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/gta_capture.cpp
                                    src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp

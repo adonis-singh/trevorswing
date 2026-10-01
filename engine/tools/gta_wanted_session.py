@@ -38,7 +38,7 @@ import session  # noqa: E402
 
 OWNER = "engine-ambient"
 SPECS = ["frame", "wanted", "timer", "clockweather"]
-BUILD = REPO / "build/ambient"
+BUILD = REPO / "build"
 AMBIENT_REPLAY = BUILD / "engine/tse_ambient_replay"
 WIND_REPLAY = BUILD / "engine/tse_wind_replay"
 HEIGHTMAP = REPO / "data/engine/cache/heightmap.tsc"

@@ -217,7 +217,8 @@ inline size_t diff(const char* what, const Memory& a, const Memory& b, const Mem
 }
 
 // The call under test. setup runs once after the images are mapped (import slots, the translation's TEB); original
-// and translation each run the call on the registers of the held call.
+// and translation each run the call on the registers of the held call. A call without a translation yet (lifted from
+// its --trace) runs only --missing and --trace.
 struct Call {
     const char* hook;
     std::vector<std::pair<uint64_t, uint64_t>> serial;  // job count (u32 = 0) / inline flag (u8 = 1) rvas
@@ -303,6 +304,10 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
             std::printf("trace: %zu instructions, %zu indirect call targets\n", k, g_icalls.size());
         }
         return code ? 1 : 0;
+    }
+    if (!call.translation) {
+        std::printf("%s: no translation yet; only --missing and --trace\n", call.hook);
+        return 2;
     }
     if (code || !g_missing.empty()) {
         std::printf("the original needs %zu pages outside pre.bin\n", g_missing.size());

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """engine-ambient's GTA probe of the RAGE side of the player's ragdoll (docs/re-gta/ragdoll.md): under the gta5 lock,
-boots GTA with the TrevorSwingRE hook, loads the frame and ragdoll specs and records rag_probe: Trevor (invincible)
-at Legion Square, SET_PED_TO_RAGDOLL for 20 s. Once he is ragdolled it captures one simulator step for
-tse_simulator_replay (data/recordings/gta/rag_step: the recording with the held call, pre.bin, post.bin). Then it sets
+boots GTA with the TrevorSwingRE hook and loads the frame and ragdoll specs. Trevor (invincible) at Legion Square
+gets SET_PED_TO_RAGDOLL for 20 s; the native's switch to the ragdoll inst is captured for tse_ragswitch_replay
+(data/recordings/gta/rag_switch: the recording with the held call, pre.bin, post.bin). Ragdolled, it records 20
+frames (rag_probe) and captures one simulator step for tse_simulator_replay (rag_step). Then it sets
 one hardware write watchpoint at a time on the articulated body (link velocities, link 0, joint 0 and the joints'
 muscle fields, the ragdoll inst's matrix) and writes the writers with their callers to
 data/recordings/gta/rag_probe/watch.txt. Then it stops the game.
 
   python3 engine/tools/gta_ragdoll_session.py
 
-Needs build/ambient/engine/tse_simulator_replay. Exit code 3 if another agent holds the lock.
+Needs build/engine/tse_simulator_replay and tse_ragswitch_replay. Exit code 3 if another agent holds the lock.
 """
 import os
 import subprocess
@@ -45,7 +46,9 @@ WATCHES = [
     ("active inst ped +0x30", f"{PED}+0x30"),
 ]
 STEP = REPO / "data/recordings/gta/rag_step"
-REPLAY = REPO / "build/ambient/engine/tse_simulator_replay"
+REPLAY = REPO / "build/engine/tse_simulator_replay"
+SWITCH = REPO / "data/recordings/gta/rag_switch"
+SWITCH_REPLAY = REPO / "build/engine/tse_ragswitch_replay"
 
 
 def main():
@@ -58,19 +61,17 @@ def main():
         for s in ("frame", "ragdoll"):
             ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec"))
         session.reset()
-        # the height maps 0xc85fa0 picks from (0x42ebd88 the last type-0x73 data file, 0x42ebe80): +0x50 dims, +0x60 bounds
-        for hm in ("0x42ebd88", "0x42ebe80"):
-            print("heightmap", hm, ctl.send("peek", f"img+{hm}", "0xc8"), flush=True)
         gtactl.send("god 1")
         gtactl.send("ragdoll 1")
         ctl.send("wait_frames", "60")
-        ctl.send("rec_start", NAME)
-        ctl.send("wait_frames", "30")
         gtactl.send("native PLAYER_PED_ID i")
-        print("ragdoll ->", gtactl.send("native SET_PED_TO_RAGDOLL b l: i:20000 i:20000 i:0 b:0 b:0 b:0"), flush=True)
+        gta_held_step.capture(SWITCH, "rag_switch", SWITCH_REPLAY, trigger=lambda: print(
+            "ragdoll ->", gtactl.send("native SET_PED_TO_RAGDOLL b l: i:20000 i:20000 i:0 b:0 b:0 b:0", timeout=1200),
+            flush=True))
+        ctl.send("rec_start", NAME)
         ctl.send("wait_frames", "20")
         print(NAME, ctl.send("rec_stop"), flush=True)
-        gta_held_step.capture(STEP, "sim_step", "sim_after_step", REPLAY)
+        gta_held_step.capture(STEP, "sim_step", REPLAY)
         ctl.send("rec_start", NAME + "_watch")
         lines = []
         for label, expr in WATCHES:
