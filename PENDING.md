@@ -23,7 +23,8 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 | MSM2 headless harness (boot ~52 s, consistent start), hook DLL, pad injection, recorder, locks + queue | done | `docs/log/msm2-harness.md`, `harness/` |
 | Caller filters (`callers`), `max_calls_per_frame`, video capture, `sidebyside.py` | done | `harness/hook/README.md`, `harness/SIDEBYSIDE.md` |
 | Differential test set, 18 sessions, union of all testset specs | done | `tests/testset.txt`; recorded 00:50–01:36 by `record_testset.py --loop`, 0 sessions failed |
-| Caller filter drops tail calls from hooked functions (returns to `ts_exit`) | open | reported in `docs/log/anim.md`; fix in `harness/hook/src/hooks.cpp` `ts_on_pre` |
+| Caller filter drops tail calls from hooked functions (returns to `ts_exit`) | done | faffed4: `callers` uses the real return address from the shadow stack; dev/harness-stick2: 637 anim_setvar tail calls from anim_swing_bend recorded (were dropped). Recordings start at a frame boundary (ce071b7) |
+| StickWorldDirection 0x144e060 (stick -> world direction, magnitude, angle) | ported | msm2-harness, `docs/re/stick.md`: `input_stick_oracle` 20M inputs x 5 helpers vs the exe, 0 mismatches; `input_stick` dev/harness-stick1/2 71,184 + 65,882 checks, 0 mismatches; test set after the 02:52 re-record. Input_Axis 0x348aad0 is an input of the port |
 | MSM2 static RE tooling, codegen (AVX scalar, no FMA, FTZ/DAZ), config dumps | done | `re/`, `docs/re/codegen.md`, `docs/re/config.md` |
 
 ### Step 3: core traversal port
