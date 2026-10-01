@@ -72,17 +72,16 @@ namespace {
 struct Queue {
     std::vector<const ts::Call*> calls;
     size_t next = 0;
-    const ts::Call* take(const char* what) {
-        if (next >= calls.size()) {
-            std::printf("frame %llu: translation calls %s more often than the game\n", (unsigned long long)g_frame, what);
-            return nullptr;
-        }
+    const ts::Call* take() {
+        if (next >= calls.size()) return nullptr;
         return calls[next++];
     }
 };
 
 Queue g_head, g_pitch, g_mode, g_control;
-bool g_probe = false;  // recording without the pp_q* hooks: those answers are 0 and the results are not counted
+// Calls the recording has no answer for (no pp_q* hooks, or the hook's per-frame cap dropped it) get 0; the
+// results of a task call that needed one are not counted.
+bool g_probe = false;
 uint64_t g_unanswered = 0;
 
 bool hasDump(const ts::Call& c, uint8_t phase, const char* label) {
@@ -103,28 +102,26 @@ uint64_t liftImageBase = 0;
 
 namespace tse::pedphys {
 
+const ts::Call* recorded(Queue& q) {
+    const ts::Call* c = g_probe ? nullptr : q.take();
+    if (!c) g_unanswered++;
+    return c;
+}
+
 __m128 cameraHeading(uint64_t) {
-    const ts::Call* c = g_head.take("cameraHeading");
+    const ts::Call* c = recorded(g_head);
     return c ? xmm0Of(c) : _mm_setzero_ps();
 }
 __m128 cameraPitch(uint64_t) {
-    const ts::Call* c = g_pitch.take("cameraPitch");
+    const ts::Call* c = recorded(g_pitch);
     return c ? xmm0Of(c) : _mm_setzero_ps();
 }
 uint64_t cameraModeQuery(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) {
-    if (g_probe) {
-        g_unanswered++;
-        return 0;
-    }
-    const ts::Call* c = g_mode.take("cameraModeQuery");
+    const ts::Call* c = recorded(g_mode);
     return c ? c->post_regs().rax : 0;
 }
 uint64_t playerControl(uint64_t) {
-    if (g_probe) {
-        g_unanswered++;
-        return 0;
-    }
-    const ts::Call* c = g_control.take("playerControl");
+    const ts::Call* c = recorded(g_control);
     return c ? c->post_regs().rax : 0;
 }
 

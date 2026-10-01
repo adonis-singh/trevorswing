@@ -144,12 +144,12 @@ hook pp_q1b5f3d0 1b5f3d0
   when rcx == [[img+0x434a958]+8]
   pre regs
   post regs
-  max_calls_per_frame 8
+  max_calls_per_frame 64
 hook pp_q1b806f0 1b806f0
   when rcx == [[img+0x434a958]+8]
   pre regs
   post regs
-  max_calls_per_frame 8
+  max_calls_per_frame 64
 # ProcessPhysics 0x1b67620 callees, call counts only (which paths the player takes)
 hook pc_1b43ae0 1b43ae0
   when rcx == [[img+0x434a958]+8]
