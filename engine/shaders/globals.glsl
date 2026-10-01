@@ -56,6 +56,7 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 effectsConstants, speedConstants, lunarCycle, noiseParams0, noiseParams1;
     vec4 skyVariant, skyTextures;
     vec4 sunDisc;               // xyz sunDiscColorHdr, w moonIntensity; disc radii are disc size * 250 (skyParams.zw)
+    vec4 skyStars;              // x starfieldIntensity (0 when the variant has no stars), y bindless slot of starfield
     // coronas (fn_b22640's im_cbuffer): x occlusionSizeScale, y occlusionSizeMax x 2 / screen width (GeneralParams0),
     // z screenEdgeMinDistForFade (refMipBlurParams.x), w bindless slot of corona; coronaBase xyz baseValueRGB
     vec4 coronaParams, coronaBase;

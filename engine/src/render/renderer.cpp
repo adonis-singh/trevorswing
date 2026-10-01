@@ -145,7 +145,7 @@ constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, Spe
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
 // fxtextures.tsc order (engine/importer/FxTextures.cs)
 constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kFxPerlinBase = 3, kFxNoise16 = 4, kFxDither = 5, kFxMoon = 6,
-                   kFxCorona = 7;
+                   kFxCorona = 7, kFxStarfield = 8;
 constexpr uint32_t kPerlinRes = 512;  // PERLIN_NOISE_MAP (fn_b745e0)
 
 // engine/shaders/globals.glsl
@@ -180,7 +180,7 @@ struct Globals {
     Vec4f cloudDetailConstants, cloudConstants1, cloudConstants2, cloudConstants3, smallCloudConstants, smallCloudColorHdr;
     Vec4f effectsConstants, speedConstants, lunarCycle, noiseParams0, noiseParams1;
     Vec4f skyVariant, skyTextures;
-    Vec4f sunDisc;
+    Vec4f sunDisc, skyStars;
     Vec4f coronaParams, coronaBase;
 };
 
@@ -255,7 +255,7 @@ struct Renderer::Impl {
     uint32_t lightFalloffVar, lodlightRangeVar;
     uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
     uint32_t spriteBrightnessVar, spriteTwinkleVar;
-    uint32_t skySunHdrVar, skyMoonItenVar, skySunDiscSizeVar, skyMoonDiscSizeVar;
+    uint32_t skySunHdrVar, skyMoonItenVar, skyStarsItenVar, skySunDiscSizeVar, skyMoonDiscSizeVar;
     DistantHours distantHours;
 
     vk::Context ctx;
@@ -301,6 +301,7 @@ struct Renderer::Impl {
           spriteTwinkleVar(timecycle.var("sprite_distant_light_twinkle")),
           skySunHdrVar(timecycle.var("sky_sun_hdr")),
           skyMoonItenVar(timecycle.var("sky_moon_iten")),
+          skyStarsItenVar(timecycle.var("sky_stars_iten")),
           skySunDiscSizeVar(timecycle.var("sky_sun_disc_size")),
           skyMoonDiscSizeVar(timecycle.var("sky_moon_disc_size")),
           distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
@@ -900,7 +901,8 @@ struct Renderer::Impl {
 
     // sky_system_locals cloud constants and fn_b1cca0's technique variant: clouds when sky_cloud_density_mult >
     // sky_cloud_density_bias or (small cloud detail strength > 0 and small density_mult > density_bias), sun when
-    // sky_sun_hdr >= 1e-4 and the sun direction z >= -0.1, moon likewise with sky_moon_iten
+    // sky_sun_hdr >= 1e-4 and the sun direction z >= -0.1, moon likewise with sky_moon_iten, stars when sky_stars_iten >=
+    // 1e-4; starfieldIntensity is sky_stars_iten (fn_1c2cd60 sky table +0x4f4, uploaded by fn_b75d00)
     void skyConstants(Globals& g, const LightingConstants& L, const TimecycleFrame& tf) {
         g.skyMoonDir = {tf.sm.moonDir[0], tf.sm.moonDir[1], tf.sm.moonDir[2], 0.0f};
         g.sunColor = L.sunColor, g.moonColor = L.moonColor;
@@ -921,6 +923,8 @@ struct Renderer::Impl {
         // fn_b1cca0: sun radius sky_sun_disc_size x [sky + 0x668] (250), moon radius sky_moon_disc_size x 250
         g.skyParams[2] = tf.kf[skySunDiscSizeVar] * 250.0f, g.skyParams[3] = tf.kf[skyMoonDiscSizeVar] * 250.0f;
         g.sunDisc = {L.sunDiscColorHdr[0], L.sunDiscColorHdr[1], L.sunDiscColorHdr[2], L.moonIntensity};
+        float stars = tf.kf[skyStarsItenVar];
+        g.skyStars = {stars >= 1e-4f ? stars : 0.0f, static_cast<float>(streamer.fxTexture(kFxStarfield)), 0.0f, 0.0f};
     }
 
     // fn_b28320 / fn_b28e90 (main pass): every active frag's layers that have alpha > 0 and, when height triggered, the

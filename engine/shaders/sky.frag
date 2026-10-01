@@ -5,8 +5,9 @@
 // equals ps_sky_normal_sun_moon_clouds 09750). fn_b1cca0 picks the technique variant: clouds when
 // sky_cloud_density_mult > density_bias, or small clouds with detail strength > 0 and density_mult > density_bias;
 // sun when sky_sun_hdr >= 1e-4 and the sun is above z -0.1; moon likewise with sky_moon_iten. The variants without
-// them drop the cloud coverage, the sun scattering and the moon scattering terms (skyVariant). The sun and moon
-// discs are skydisc.vert / skydisc.frag. Not reproduced: stars, the sky plane.
+// them drop the cloud coverage, the sun scattering and the moon scattering terms (skyVariant); stars as
+// ps_sky_velocity_all (09767), the starfield at the second uv x 12 (skyStars). The sun and moon discs are
+// skydisc.vert / skydisc.frag. Not reproduced: the sky plane.
 #include "globals.glsl"
 
 layout(set = 0, binding = 2) uniform sampler samp;
@@ -53,13 +54,16 @@ void main() {
     vec3 withSmall = (G.smallCloudColorHdr.xyz - sky) * smallA + sky;
     float thin = clamp(1.0 - big, 0.0, 1.0);
     float sunS = ((1.0 - clamp(((1.0 - clamp(-c, 0.0, 1.0)) / G.effectsConstants.x) * 100.0, 0.0, 1.0)) * scatter) * thin;
-    float moonS = ((1.0 - clamp(((1.0 - dot(n, vMoonDir)) / G.effectsConstants.z) * 100.0, 0.0, 1.0)) * scatter) * thin;
+    float moonC = 1.0 - dot(n, vMoonDir);
+    float moonS = ((1.0 - clamp((moonC / G.effectsConstants.z) * 100.0, 0.0, 1.0)) * scatter) * thin;
     sunS *= sunS;
     moonS *= moonS;
     float sunI = (sunS * sunS) * G.effectsConstants.y * G.skyVariant.x;
     float moonI = ((moonS * moonS) * G.effectsConstants.w) * ((G.lunarCycle.y * 0.5) + 0.5) * G.skyVariant.y;
     vec3 cloud = (G.cloudShadowMinusBaseColourTimesShadowStrength.xyz * shade + G.cloudBaseMinusMidColour.xyz) * dens + G.cloudMidColour.xyz;
-    vec3 col = ((cloud * c2.w - withSmall) * bigA + withSmall) + G.sunColor.xyz * sunI + moonI * G.moonColor.xyz;
+    vec3 starTex = texture(sampler2D(textures[uint(G.skyStars.y)], samp), vSmall.xy * 0.1875).xyz;
+    vec3 stars = ((1.0 - scatter) * (moonC < 0.00054475 ? 0.0 : 1.0)) * clamp(starTex * 2.0 - 0.1, 0.0, 1.0) * G.skyStars.x;
+    vec3 col = ((cloud * c2.w - withSmall) * bigA + withSmall) + G.sunColor.xyz * sunI + moonI * G.moonColor.xyz + stars;
     float dither = (texture(sampler2D(textures[ditherTex], samp), vSmall.xy).x - 0.5) * 1e-4;
     outColor = vec4(((col + dither) + (vFog.xyz - col) * vFog.w) * G.globalScalars3.z, clamp(vWorld.w - fade * (small2 + cover2), 0.0, 1.0));
 }
