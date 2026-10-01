@@ -8,6 +8,8 @@
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/wallrun_layout.h"
+#include "msm2/wallrun_reentry.h"
 
 namespace msm2::wallrun {
 
@@ -48,17 +50,29 @@ struct WallRunJumpRemote {  // 0x480 bytes
   uint8_t pad_42d[0x53];
 };
 
-struct WallRunJumpLocalCalls {
+struct WallRunJumpLocalCalls : WallRunReentryCalls {
   virtual const WallRunJumpRemote& Remote() = 0;  // 0x119f3f0(this) = 0x3674340([this+0x48])
+  // Component 0xb25e260 of actor a = [this+0x10]: u16 a+0x88 ? Actor_FindComponent(a+0x80) : 0x29bea20(a+0x58).
+  virtual const WallRunJumpRemote& RemoteComponent() = 0;
   virtual Vec3 Position() = 0;  // Driver_ActorPosition 0x29ba760(this)
   // 0x28a8970(&handle) -> entity -> [entity]: matrix at +0, scale at +0x70. False without entity or transform.
   virtual bool WallTransform(uint32_t handle, Mat4* m, Vec3* scale) = 0;
+  virtual const Mat4* ActorMatrix() = 0;  // **(this+0x10); null: the identity 0x14a019980
+  virtual Vec3 MoverVelocity() = 0;  // [cache+0xf8] vf+0x80(m, &v, 0)
+  virtual float TimeScale() = 0;  // 0x2c82a80(0x14c0b28b0)
+  virtual bool InPhase() = 0;  // 0x3673dc0(this, 0)
+  virtual bool Fall() = 0;  // [this+0x110] vf+0xb0 (TransitionFall 0x1103dc0)(tm, &zero3, 1, 0)
 };
 
 // 0x141ba30(this, &out, dt): one step of the arc; returns the displacement. Past the apex (velocity along
 // grav_dir) gravity becomes grav_down; when the remote predicts a landing, the displacement along grav_dir stops
 // at the landing plane. Also calls 0x107dd60([cache+0x80]) and drops the result.
 Vec3 JumpMotion(WallRunJumpLocal& d, float dt, WallRunJumpLocalCalls& c);
+// 0x141b0d0 (vf12): landed (0x141bf00) on a valid probe wall: back to the wall run (vf22 0x1414610) at the
+// actor's foot on the wall plane plus the mover velocity along the wall (at least 8, divided by the time scale);
+// landed without a wall, or 0.12 s of InPhase: Fall. W = [cache+0x290], tm = [this+0x110].
+bool JumpCheckTransitions(WallRunJumpLocal& d, const WallRunProbe& W, const WallRunReentryTm& tm,
+                          WallRunJumpLocalCalls& c);
 // 0x141b5f0 (vf19): the wall frame 0x14142d0, then vel and grav_dir from the wall frame values.
 void JumpFrame(WallRunJumpLocal& d, WallRunJumpLocalCalls& c);
 

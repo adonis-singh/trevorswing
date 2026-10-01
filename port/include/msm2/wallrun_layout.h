@@ -56,7 +56,8 @@ struct WallRunProbe {  // 0x1d00 bytes, wall probe object (cache+0x290)
   uint8_t pad_8cc[0x894];
   float f1160;  // +0x1160 0x14233c0: turn boost ramp 3..8
   uint8_t f1164;  // +0x1164 0x14233c0: turn boost active
-  uint8_t pad_1165[0x4b];
+  uint8_t pad_1165[0x47];
+  uint32_t wall_handle;  // +0x11ac entity handle of the wall
   Vec3 point;  // +0x11b0 0x1425510: wall point
   Vec3 slot[3];  // +0x11bc CheckTransitions: points within 2 of the wall plane for a ledge (flags +0x11fc..+0x11fe)
   Vec3 normal;  // +0x11e0 0x1425510: wall normal
@@ -69,7 +70,8 @@ struct WallRunProbe {  // 0x1d00 bytes, wall probe object (cache+0x290)
   uint8_t f11fe;  // +0x11fe
   uint8_t pad_11ff[0x25];
   float top_y;  // +0x1224 CheckTransitions: wall top height (with +0x1240)
-  uint8_t pad_1228[0x18];
+  uint8_t pad_1228[0x14];
+  float top_gap;  // +0x123c 0x1414610: no re-entry below 2.3 (with has_top)
   uint8_t has_top;  // +0x1240
   uint8_t pad_1241[0x787];
   float range;  // +0x19c8 0xf50990: probe range of the samples
@@ -366,6 +368,7 @@ static_assert(sizeof(WallRunProbeRecord) == 0x38);
 static_assert(offsetof(WallRunProbe, rec) == 0x38c);
 static_assert(offsetof(WallRunProbe, f1160) == 0x1160);
 static_assert(offsetof(WallRunProbe, f1164) == 0x1164);
+static_assert(offsetof(WallRunProbe, wall_handle) == 0x11ac);
 static_assert(offsetof(WallRunProbe, point) == 0x11b0);
 static_assert(offsetof(WallRunProbe, slot) == 0x11bc);
 static_assert(offsetof(WallRunProbe, normal) == 0x11e0);
@@ -375,6 +378,7 @@ static_assert(offsetof(WallRunProbe, valid) == 0x11fc);
 static_assert(offsetof(WallRunProbe, f11fd) == 0x11fd);
 static_assert(offsetof(WallRunProbe, f11fe) == 0x11fe);
 static_assert(offsetof(WallRunProbe, top_y) == 0x1224);
+static_assert(offsetof(WallRunProbe, top_gap) == 0x123c);
 static_assert(offsetof(WallRunProbe, has_top) == 0x1240);
 static_assert(offsetof(WallRunProbe, range) == 0x19c8);
 static_assert(offsetof(WallRunProbe, clearance) == 0x1c84);
