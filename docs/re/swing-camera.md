@@ -809,7 +809,13 @@ What the hero values are in MSM2:
   CameraEnter runs at the swing entry before that write, so its settings choice sees the state the hero left
   (12 / 12 enters in camera-set7 choose the airborne asset, then the update chooses the swing asset).
 - Pivot follow vectors (`CameraHero::move`): the hero movement component (type 0xc22b320) +0x2d4 (frame
-  displacement), +0x3c4, +0x304. Pivot q is identity and target (0, 1, 0) in the hosted states.
+  displacement), +0x3c4, +0x304. Pivot q is identity and target (0, 1, 0) in the hosted states. After the
+  hero update MSM2's MoverStandard holds these frame-relative (+0x2d4 = the frame's displacement), not as world
+  positions. In the hosted states of the 20-session set +0x304 is always 0 and +0x3c4 is 0 except in the Jump
+  out of HeroStateWallCrawlToJump (low_swings, 15 frames: +0x3c4 = (0, -0.003, 0)); zeroing them there gives
+  15 gta_ctrl mismatches, elsewhere none.
+- Landing flag (`CameraHero::landing`): procFlags bit 3 of the hero's state, which the ported fall processor
+  sets (`FallUpdate`, port/state/fall_proc.cpp) for the states the air driver runs.
 - Time scale (`CameraHero::timeScale`): img+0x9f97430, MSM2's slow motion at ability starts (FollowController
   dt = clock / scale). The GTA host runs at 1.
 - Mode 1 block target (`g.m1_target`): the mode 1 module's component is the HeroTraversalTracker (ClassInfo
