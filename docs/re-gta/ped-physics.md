@@ -161,10 +161,12 @@ and a write to ped +0x15a8. So a velocity reaches the collider elsewhere, either
 ## Tests
 
 - `tse_ped_dump_trace <rec> <dump> --snap <s> --hook pp_process|pp_post|pp_ground --lifted`: the exe and the
-  translation on identical memory per call (below). On the five 12:36 recordings every returned call is equal:
-  ProcessPhysics 7,955 (the exe hangs in 15 more), write-back 4,906, ground update 4,906.
+  translation on identical memory per call (below). On the five 15:32 recordings every returned call is equal:
+  ProcessPhysics 6,015 of 6,442 (the exe faults in the rest: 396 on the list at `[ped+0x10a0]+0xbb8` the
+  snapshot holds garbage for, 20 in terrain at 0x16435cc, 11 on the level wake-up path), write-back 5,606 of
+  5,606, ground update 5,606 of 5,606.
 - `tse_ped_replay data/recordings/gta/ew_{walk_stop,run_stop,sprint_stop,turns,terrain}`: the collider job
-  (below), 4,157 checks, 0 mismatches.
+  (below), 4,645 checks, 0 mismatches.
 - `tse_ped_host_replay <capture> <GTA dir> <out> [--inputs f] [--access f] <rec>...`: the four translations on an
   engine-built ped (below, "Engine-built ped"); `engine/tools/ped_access_diff.py <loop log> <host log>` compares
   its first reads with the `--loop` run's, call by call.
@@ -174,22 +176,26 @@ and a write to ped +0x15a8. So a velocity reaches the collider elsewhere, either
 `engine/tools/ped_image.py <GTA5_Enhanced.exe> --emit <capture> <loop access logs>` writes the memory the step
 reads as a capture (format in `engine/src/physics/ped/gta_ped.cpp`): runs of recorded heap pages as blocks, the
 pointers between them and into the image as relocations (tag bits kept: level entry +0x20 is `instance | state`),
-the .data words whose runtime value is not the exe file's, and the roots (ped, p50, collider, instance, archetype,
+the .data words whose runtime value is not the exe file's (a logged read is the first 4 bytes of an access, so
+the next 12 bytes come from the page bytes too: ProcessPhysics's yaw-only mask is word +8 of .data 0x481dfd0,
+read with an 8-byte load at +4, and zero in the file), and the roots (ped, p50, collider, instance, archetype,
 bound, motion task, the thread's TLS block). Page bytes are as the first call that touches the page found them. A
 pointer with recorded pages up to 256 KB above it (an array base, such as the level entries `[level+0x50]` +
 index * 0x30) gets every page from its base up to the highest of them in one block, so base + index stays inside
 it. `tse::GtaPed` loads it after `tse::mapGtaImage`, so the translations run on GTA-layout memory with the player's
-own exe providing .rdata through .idata (translated code reads import slots). From the 12:36 logs: 40 blocks (924
-pages), 1,412 relocations, 34 .data words. The capture is data from the player's game (data/engine/ped,
+own exe providing .rdata through .idata (translated code reads import slots). From the 15:32 logs: 41 blocks
+(1,437 pages), 2,267 relocations, 98 .data words. The capture is data from the player's game (data/engine/ped,
 gitignored); deriving it from game files is open.
 
 `tse_ped_host_replay` runs the recorded calls in order on it with `--loop`'s rules: bytes some dump covers carry
 over, the rest (blocks, and image pages a call wrote) goes back to the capture before each call; the collider job
 gets only its image dumps, ProcessPhysics also the dumps of the hooks inside it. With `--inputs` only the listed
-words are applied. The ground update gets the matrix copy 0x1049b30 makes. All dumps, 12:36 recordings: the job,
-write-back and ground update run in every call; ProcessPhysics in 1117 of 1121 (walk_stop; the 4 the loop hangs
-in), 1498 of 1501 (turns). The first reads differ from the loop's at 5..12 addresses, two of them byte reads
-next to a relocated pointer.
+words are applied. The ground update gets the matrix copy 0x1049b30 makes. All dumps, 15:32 recordings: the job,
+write-back and ground update run in every call; ProcessPhysics in exactly the calls the exe returns from (walk_stop
+1118, run_stop 712, sprint_stop 717, turns 1653, terrain 1815). The first reads differ from the loop's at 4
+addresses in walk_stop and turns: two 4-byte reads that overlap a relocated pointer (ped +0x2e, +0x109f) and two
+exe pointers in a heap object (+0x10473e0, +0xbc6a30, which the host holds at its own image address). run_stop
+and sprint_stop add one word in the calls the exe faults in; terrain adds collider words in 2..15 of 8,245 calls.
 
 ## TLS
 
