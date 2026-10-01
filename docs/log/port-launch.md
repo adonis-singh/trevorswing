@@ -6,12 +6,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- Current (10-01 14:00, launch-port). (a) GTA: launch2-20261001-130605 swung but never launched. The gameplay
-  camera kept the boot heading (146 deg, the ped faced 200), so the swing went another way than in tse_game.
-  f06d9ad adds the plugin command `gamecam <rel heading> <rel pitch>`; demo_launch.py now sends `gamecam 0 0`
-  and `swing 1` right after the tp and feeds launch_swing.pad by frame count. launch3 (`data/tmp/gta_launch3.sh`,
-  log data/tmp/gta_launch3.txt) takes the gta5 lock, runs gta/plugin/tools/build.sh, then the session. Offline
-  reference: data/tmp/lp_tg/launch_rm (point_launch 110, launch_jump 159). (b) HostLaunch root deltas come from
+- Current (10-01 14:45, launch-port). (a) GTA works: launch4-20261001-143121 has two point launches with
+  launch jumps and a grounded hand-back (PENDING row 53). Needed: the plugin command `gamecam <rel heading>
+  <rel pitch>` (f06d9ad; the gameplay camera otherwise keeps the boot heading) and the LT chord pulsed with RT
+  held (dc6fd3c; GTA's variable frame time moves the swing off the offline path, one chord frame missed in
+  launch3). Waiter pattern: `data/tmp/gta_launch4.sh` (lock, gta/plugin/tools/build.sh, session). Offline
+  reference: data/tmp/lp_tg/launch_pulse (point_launch 88, launch_jump 143). (b) HostLaunch root deltas come from
   SwingAnim::rootMotion (3834357). (c) ZipToWall: the wall target exists only near a ZipToWallMarkup
   (0x1146e20, pointlaunch.md 6b), so dev/ztw-2/-3 have none. dev/ztw-4 (`data/tmp/rec_ztw4.sh`, point_launch
   pad prefix) records the zm_gather/zm_comp markup hooks of the still uncommitted launch_wall.spec. Next:
