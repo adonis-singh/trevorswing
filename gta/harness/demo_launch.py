@@ -32,28 +32,32 @@ def frames(n: int) -> None:
 
 def main() -> None:
     send("tp 170 -835 80 200", 60)
-    frames(20)
+    send("gamecam 0 0")  # tse_game's camera starts behind the ped along its heading
     send("swing 1")
     send("log launch")
     seen: list[str] = []
 
-    def run(pad: str, secs: float, tag: str) -> None:
+    def run(pad: str, n: int, tag: str) -> None:
         send(pad)
-        t = time.time()
+        end = int(parse(send("ping"))["frame"]) + n
         shots = 0
-        while time.time() - t < secs:
+        while int(parse(send("ping"))["frame"]) < end:
             s = parse(send("swing"))
             if not seen or seen[-1] != s["state"]:
                 seen.append(s["state"])
                 if shots < 2:
                     shot(f"launch_{len(list(SDIR.glob('launch_*.png'))):02d}_{tag}_{s['state']}")
                     shots += 1
-            time.sleep(0.05)
+            time.sleep(0.01)
 
-    run("pad rt=1 ly=1", 1.7, "swing")
-    run("pad rt=1 lt=1 ly=1", 0.17, "chord")
-    run("pad rt=1 ly=1", 0.6, "launch")
-    run("pad ly=1", 4.0, "jump")
+    # data/tmp/lp_tg/launch_swing.pad, frame for frame
+    run("pad off", 10, "start")
+    run("pad rt=1 ly=1", 100, "swing")
+    run("pad rt=1 lt=1 ly=1", 10, "chord")
+    run("pad rt=1 ly=1", 40, "launch")
+    run("pad ly=1", 10, "air")
+    run("pad rt=1 lt=1 ly=1", 6, "chord2")
+    run("pad ly=1", 200, "jump")
     t = time.time()
     while parse(send("swing"))["active"] == "1" and time.time() - t < 15:
         time.sleep(0.1)

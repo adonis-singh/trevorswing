@@ -738,6 +738,11 @@ void handle(long id, const std::vector<std::string>& a) {
             CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
         }
         reply(id, "ok", "");
+    } else if (c == "gamecam") {
+        // gamecam heading pitch: the gameplay camera relative to the player ped, degrees
+        CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(f(a, 1));
+        CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(f(a, 2), 1.0f);
+        reply(id, "ok", "");
     } else if (c == "anim") {
         // anim dict name [flags [ped]]
         std::string dict = a.at(1), name = a.at(2);
