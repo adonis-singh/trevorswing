@@ -16,7 +16,8 @@ target_link_libraries(wallcrawl_entry_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_entry_oracle COMMAND wallcrawl_entry_oracle)
 
 # Oracle: the original wall crawl HTM transitions (Idle 0x1123360, Move 0x1123510, ToJump 0x1125ff0, ToFall
-# 0x1126250, ToStand 0x11266f0, FromWallRun 0x1123280) vs port/wallcrawl/transitions.cpp on random states (needs the game files).
+# 0x1126250, ToStand 0x11266f0, FromWallRun 0x1123280, Corner 0x1124820) vs port/wallcrawl/transitions.cpp on random
+# states (needs the game files).
 add_executable(wallcrawl_transitions_oracle transitions_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_transitions_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_transitions_oracle COMMAND wallcrawl_transitions_oracle)
@@ -70,6 +71,13 @@ add_test(NAME wallcrawl_shared_idle_oracle COMMAND wallcrawl_shared_oracle 20000
 add_executable(wallcrawl_fromwallrun_oracle fromwallrun_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_fromwallrun_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_fromwallrun_oracle COMMAND wallcrawl_fromwallrun_oracle)
+
+# Oracle: the original HeroStateWallCrawlCorner (OnEnter 0x13dd150, OnExit 0x13dd320, batches 0x13dd4f0 / 0x13dd710,
+# done 0x13dd820) and HeroStateWallCrawlCornerLocal (OnEnter, CheckTransitions, batch A with the speed curve
+# 0x13e9420, OnExit) vs port/wallcrawl/corner.cpp on random step sequences (needs the game files).
+add_executable(wallcrawl_corner_oracle corner_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_corner_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_corner_oracle COMMAND wallcrawl_corner_oracle)
 
 # Oracle: the original HeroStateWallCrawlToWallRun (OnEnter 0x140b630, OnExit 0x140bbf0, batches 0x140bde0 /
 # 0x140be80) and HeroStateWallCrawlToWallRunLocal (OnEnter, CheckTransitions, OnExit, batches) vs

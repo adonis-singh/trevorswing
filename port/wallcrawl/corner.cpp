@@ -26,13 +26,6 @@ constexpr uint32_t kSpeedVar = 0x16753237, kJump = 0xd69724b0, kZip = 0x5f911068
 
 float TimeScale(const CornerShared& s) { return *reinterpret_cast<const float*>(s.base.base + 0x18); }
 
-// The inline LinearStep: |b-a| > 1e-4 ? Sat((x-a)/(b-a)) : (a <= x ? (a < x ? 1 : 0.5) : 0).
-float Step(float x, float a, float b) {
-  const sf d = sf(b) - a;
-  if (Abs(float(d)) <= F(0x38d1b717)) return a <= x ? (a < x ? 1.0f : 0.5f) : 0.0f;
-  return Sat(float((sf(x) - a) / d));
-}
-
 // D(v.x, r0, v.y, r1, v.z, r2) over the rows of m's 3x3.
 Vec3 Rot(const Vec3& v, const Mat4& m) {
   return {D(v.x, m.r[0].x, v.y, m.r[1].x, v.z, m.r[2].x), D(v.x, m.r[0].y, v.y, m.r[1].y, v.z, m.r[2].y),
@@ -47,18 +40,18 @@ void Setup(CornerShared& s, const CornerData& d, CornerWorld& w) {
   s.roof = 0;
   const Mat4& E = s.base.ent;
   const Vec3 &p = d.point, &q = d.walkPoint;
-  const Vec3 P0 = {float(((sf(p.x) * E.r[0].x + sf(p.y) * E.r[1].x) + sf(p.z) * E.r[2].x) + E.r[3].x),
-                   float(((sf(E.r[2].y) * p.z + sf(E.r[0].y) * p.x) + sf(p.y) * E.r[1].y) + E.r[3].y),
-                   float(((sf(E.r[2].z) * p.z + sf(E.r[0].z) * p.x) + sf(E.r[1].z) * p.y) + E.r[3].z)};
-  const Vec3 P1 = {float(((sf(q.z) * E.r[2].x + sf(q.x) * E.r[0].x) + sf(q.y) * E.r[1].x) + E.r[3].x),
-                   float(((sf(q.z) * E.r[2].y + sf(q.x) * E.r[0].y) + sf(q.y) * E.r[1].y) + E.r[3].y),
-                   float(((sf(q.z) * E.r[2].z + sf(q.x) * E.r[0].z) + sf(q.y) * E.r[1].z) + E.r[3].z)};
+  const Vec3 P0 = {float((sf(p.x) * E.r[0].x + sf(p.y) * E.r[1].x) + (sf(p.z) * E.r[2].x + E.r[3].x)),
+                   float((sf(E.r[2].y) * p.z + sf(E.r[0].y) * p.x) + (sf(p.y) * E.r[1].y + E.r[3].y)),
+                   float((sf(E.r[2].z) * p.z + sf(E.r[0].z) * p.x) + (sf(E.r[1].z) * p.y + E.r[3].z))};
+  const Vec3 P1 = {float((sf(q.z) * E.r[2].x + sf(q.x) * E.r[0].x) + (sf(q.y) * E.r[1].x + E.r[3].x)),
+                   float((sf(q.z) * E.r[2].y + sf(q.x) * E.r[0].y) + (sf(q.y) * E.r[1].y + E.r[3].y)),
+                   float((sf(q.z) * E.r[2].z + sf(q.x) * E.r[0].z) + (sf(q.y) * E.r[1].z + E.r[3].z))};
   Vec3 N0 = Rot(d.normal, E), N1 = Rot(d.walkNormal, E);
   const Vec3 up = V(A.r[1]);
   const float deg = float(sf(AngleBetween(up, N0)) * kDeg);
   const float v33 = w.GraphGet(0x33655333, 0);
   const float v0d = w.GraphGet(0x0deb9e3f, 1);
-  bool right = v33 != 0.0f;
+  bool right = __builtin_bit_cast(uint32_t, v33) != 0;
   if (Abs(v0d) > F(0x3f000000)) right = 0.0f <= v0d;
 
   bool roof = false;
@@ -72,17 +65,17 @@ void Setup(CornerShared& s, const CornerData& d, CornerWorld& w) {
   if (!roof) {
     if (d.inside) {
       s.anim = right ? 0xe4f76b4f : 0x30b65490;
-      s.param = Step(deg, kAngInside, kAngMax);
+      s.param = Ramp(deg, kAngInside, kAngMax);
     } else {
       s.anim = right ? 0x8fca2511 : 0x5b8b1ace;
-      s.param = Step(deg, kAngOutside, kAngMax);
+      s.param = Ramp(deg, kAngOutside, kAngMax);
     }
   }
 
   const Vec3& l = d.last;
-  Vec3 e = {float((((sf(l.x) * E.r[0].x + sf(l.z) * E.r[2].x) + sf(l.y) * E.r[1].x) + E.r[3].x) - P0.x),
-            float((((sf(l.z) * E.r[2].y + sf(l.x) * E.r[0].y) + sf(l.y) * E.r[1].y) + E.r[3].y) - P0.y),
-            float((((sf(l.z) * E.r[2].z + sf(l.x) * E.r[0].z) + sf(l.y) * E.r[1].z) + E.r[3].z) - P0.z)};
+  Vec3 e = {float(((sf(l.x) * E.r[0].x + sf(l.z) * E.r[2].x) + (sf(l.y) * E.r[1].x + E.r[3].x)) - P0.x),
+            float(((sf(l.z) * E.r[2].y + sf(l.x) * E.r[0].y) + (sf(l.y) * E.r[1].y + E.r[3].y)) - P0.y),
+            float(((sf(l.z) * E.r[2].z + sf(l.x) * E.r[0].z) + (sf(l.y) * E.r[1].z + E.r[3].z)) - P0.z)};
   sf k = sf(D(e.x, N0.x, e.y, N0.y, e.z, N0.z));
   e = {float(sf(e.x) - k * N0.x), float(sf(e.y) - k * N0.y), float(sf(e.z) - k * N0.z)};
   const sf m = fmax_sse(fmax_sse(sf(Abs(e.z)), sf(Abs(e.y))), sf(Abs(e.x)));
@@ -98,7 +91,7 @@ void Setup(CornerShared& s, const CornerData& d, CornerWorld& w) {
   if (!w.SelectClip(s.anim)) return;
   w.ClipVar(s.param);
   float end = w.ClipEvent(0x3bff28c9);
-  if (end < 0.0f) end = w.ClipLength();
+  if (!(end >= 0.0f)) end = w.ClipLength();
   const RootMotion rm = w.ClipRootMotion(0.0f, end);
   const Vec3 bt = V(w.ClipBone().r[3]);
 
@@ -125,12 +118,12 @@ void Setup(CornerShared& s, const CornerData& d, CornerWorld& w) {
               float(sf(D(g.y, x1.y, g.x, x1.x, g.z, x1.z)) - bt.y),
               float(sf(D(g.y, x2.y, g.x, x2.x, g.z, x2.z)) - bt.z)};
   const float be = w.ClipEvent(0xbbdfd32d);
-  s.blendEnd = be < 0.0f ? fmin_sse(w.ClipLength(), F(0x3e800000)) : be;
+  s.blendEnd = be >= 0.0f ? be : fmin_sse(w.ClipLength(), F(0x3e800000));
 
   const Vec3& t = rm.t;
-  const Vec3 re = {float(sf(D(t.y, x1.x, t.x, x0.x, t.z, x2.x)) + off.x),
-                   float(sf(D(t.y, x1.y, t.x, x0.y, t.z, x2.y)) + off.y),
-                   float(sf(D(x1.z, t.y, t.x, x0.z, t.z, x2.z)) + off.z)};
+  const Vec3 re = {float((sf(x1.x) * t.y + sf(x0.x) * t.x) + (sf(x2.x) * t.z + off.x)),
+                   float((sf(t.y) * x1.y + sf(t.x) * x0.y) + (sf(t.z) * x2.y + off.y)),
+                   float((sf(x1.z) * t.y + sf(t.x) * x0.z) + (sf(t.z) * x2.z + off.z))};
   const sf e1x = sf(P1.x) - P0.x, e1z = sf(P1.z) - P0.z, e1y = sf(P1.y) - P0.y;
   const sf rx = sf(re.x) - P0.x, ry = sf(re.y) - P0.y, rz = sf(re.z) - P0.z;
   const float lim = fmin_sse(float(SqrtSS((ry * ry + rx * rx) + rz * rz)), float(sf(reach) - kEdgeMargin));
@@ -177,7 +170,7 @@ void Motion(CornerShared& s, CornerWorld& w) {
   const float len = w.AnimLength();
   const float eps = F(0x38d1b717);
   float k1;
-  if (Abs(s.blendEnd) <= eps)
+  if (!(Abs(s.blendEnd) > eps))
     k1 = 0.0f <= t ? (0.0f < t ? 1.0f : 0.5f) : 0.0f;
   else
     k1 = Sat(float(sf(t) / s.blendEnd));
@@ -187,9 +180,9 @@ void Motion(CornerShared& s, CornerWorld& w) {
   const float hi = fmax_sse(
       fmin_sse(float(sf(len) - fmax_sse(float(sf(len) - s.end), F(0x3e19999a))), s.groundTime), lo);
   float k2 = 1.0f;
-  if (lo < hi) {
+  if (!(lo >= hi)) {
     const sf span = sf(hi) - lo;
-    if (Abs(float(span)) <= eps)
+    if (!(Abs(float(span)) > eps))
       k2 = lo <= t ? (lo < t ? 1.0f : 0.5f) : 0.0f;
     else
       k2 = Sat(float((sf(t) - lo) / span));
@@ -200,9 +193,9 @@ void Motion(CornerShared& s, CornerWorld& w) {
   const Vec3 &p2 = s.posOff2, &rt = fr.t;
   const float ox = float((sf(k2) * p2.x + ax) + rt.x), oy = float((sf(k2) * p2.y + ay) + rt.y),
               oz = float((sf(k2) * p2.z + sf(k1) * s.posOff.z) + rt.z);
-  const Vec3 P = {float(sf(D(oy, M1.r[1].x, ox, M1.r[0].x, oz, M1.r[2].x)) + S.r[3].x),
-                  float(sf(D(oy, M1.r[1].y, ox, M1.r[0].y, oz, M1.r[2].y)) + S.r[3].y),
-                  float(sf(D(oy, M1.r[1].z, ox, M1.r[0].z, oz, M1.r[2].z)) + S.r[3].z)};
+  const Vec3 P = {float((sf(oy) * M1.r[1].x + sf(ox) * M1.r[0].x) + (sf(oz) * M1.r[2].x + S.r[3].x)),
+                  float((sf(oy) * M1.r[1].y + sf(ox) * M1.r[0].y) + (sf(oz) * M1.r[2].y + S.r[3].y)),
+                  float((sf(oy) * M1.r[1].z + sf(ox) * M1.r[0].z) + (sf(oz) * M1.r[2].z + S.r[3].z))};
   const Mat3 R2 = MatSlerp(kI3, s.rotOff2, k2);
   const Mat3 rot = MulMat3(QuatToMat(fr.q), MulMat3(MulMat3(R1, R2), S3));
   const Vec3 A = w.ActorPosition();
@@ -211,7 +204,7 @@ void Motion(CornerShared& s, CornerWorld& w) {
   const sf uu = (sf(f.x) * f.x + sf(f.y) * f.y) + sf(f.z) * f.z;
   const sf num = sf(D(d.y, f.y, d.x, f.x, d.z, f.z)) / uu;
   const sf kb = sf(F(0x26901d7d)) < sf(Abs(float(uu))) ? num : sf(0.0f);
-  if ((sf(f.y) * f.y * kb + sf(f.x) * f.x * kb) + sf(f.z) * f.z * kb < sf(0.0f))
+  if (!((sf(f.y) * (sf(f.y) * kb) + sf(f.x) * (sf(f.x) * kb)) + sf(f.z) * (sf(f.z) * kb) >= sf(0.0f)))
     d = {float(sf(d.x) - sf(f.x) * kb), float(sf(d.y) - sf(f.y) * kb), float(sf(d.z) - sf(f.z) * kb)};
   s.resid = {float((sf(d.x) + A.x) - P.x), float((sf(d.y) + A.y) - P.y), float((sf(d.z) + A.z) - P.z)};
   w.MoverUp(rot.r[1]);
@@ -257,7 +250,7 @@ void CornerOnExit(CornerShared& s, CornerWorld& w) {
 
 void CornerFrame(CornerShared& s, float dt, CornerWorld& w) {
   const float dts = float(sf(dt) * TimeScale(s));
-  if (!s.roof || w.AnimTime() <= s.groundTime) {
+  if (!s.roof || !(w.AnimTime() > s.groundTime)) {
     Motion(s, w);
   } else {
     if (w.Landed()) {
@@ -282,7 +275,7 @@ bool CornerDone(const CornerShared& s, CornerWorld& w) {
   const bool ended = w.ClipEnded();
   float len, phase;
   const bool inst = w.ClipInstance(&len, &phase);
-  return ended || (inst && !(float(sf(len) * phase) <= s.end));
+  return ended || (inst && float(sf(len) * phase) > s.end);
 }
 
 void CornerLocalOnEnter(CornerLocal& d, const CornerData& q, CornerWorld& w) {
@@ -323,9 +316,9 @@ void CornerLocalOnExit(const CornerLocal& d, CornerWorld& w) {
 }
 
 float CornerSpeed(float mag, float full) {
-  if (!(mag <= full)) {
+  if (mag > full) {
     const sf span = sf(1.0f) - full;
-    if (Abs(float(span)) <= F(0x38d1b717)) return 2.0f;
+    if (!(Abs(float(span)) > F(0x38d1b717))) return 2.0f;
     return float(sf(Sat(float((sf(mag) - full) / span))) + 1.0f);
   }
   // 0x3504750 over the keys 0x13e9420 builds, in order: the first key not below mag and the one before it.
