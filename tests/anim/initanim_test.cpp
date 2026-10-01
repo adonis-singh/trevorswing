@@ -160,6 +160,48 @@ bool TagDependent(const animgraph::Data& d, const animgraph::ClassDef& c) {
   return false;
 }
 
+// Graph variable writes from the swing drivers (anim.spec: SetVariable 0x28cebc0, SetVarInt 0x28ce990, direct
+// variable-table writes 0x28d4340 at graph +0x70) with their index in rec.records (hook seqs are per hook). New instances bind the graph's variables, and
+// a blend's weights decide which child's events count (e.g. Web_Swing_Kick_RH_A's SwingTroughEvent is on the
+// Twist blend's middle child).
+struct GraphVarWrite {
+  size_t index;
+  uint64_t graph;
+  uint32_t hash;
+  bool isFloat;
+  uint32_t bits;
+};
+std::vector<GraphVarWrite> GraphVarWrites(const ts::Recording& rec) {
+  constexpr uint64_t kApiLo = 0x1328000, kApiHi = 0x1330000;
+  auto dump = [&](const ts::CallRecord& r, const char* label) -> std::span<const uint8_t> {
+    for (auto& def : rec.hooks.at(r.hook).dumps)
+      if (def.phase == r.phase && def.label == label)
+        for (auto& d : r.dumps)
+          if (d.id == def.id) return d.data;
+    std::fprintf(stderr, "%s: no dump %s\n", rec.hooks.at(r.hook).name.c_str(), label);
+    std::abort();
+  };
+  std::vector<GraphVarWrite> out;
+  for (size_t i = 0; i < rec.records.size(); ++i) {
+    const ts::CallRecord& r = rec.records[i];
+    if (r.phase != 0) continue;
+    const std::string& name = rec.hooks.at(r.hook).name;
+    if (name != "anim_setvar" && name != "anim_setvari" && name != "anim_varwrite") continue;
+    const ts::Regs& R = *reinterpret_cast<const ts::Regs*>(dump(r, "regs").data());
+    if (name == "anim_setvar") {
+      out.push_back({i, R.rcx, uint32_t(R.rdx), true, R.xmm_u(2)});
+    } else if (name == "anim_setvari") {
+      out.push_back({i, R.rcx, uint32_t(R.rdx), false, uint32_t(R.r8)});
+    } else {
+      uint64_t a = st::load<uint64_t>(dump(r, "ret"), 0) - rec.image_base;
+      uint8_t type = uint8_t(R.r9);
+      if (a < kApiLo || a >= kApiHi || type > 1) continue;  // SetVariable's own write is anim_setvar
+      out.push_back({i, R.rcx - 0x70, uint32_t(R.r8), type == 1, st::load<uint32_t>(dump(r, "val"), 0)});
+    }
+  }
+  return out;
+}
+
 // The host's env: graph instances, events and payloads from the hero's .tsag; the hero answers recorded. New
 // instances copy the actor's tags, so every probe of a call runs under the first instance tag set recorded in it
 // (fn_3257000 ent, anim_ia_wing itags; dev/anim-blend-ia2: one set per call in all 19 calls). Without one, a probe
@@ -300,6 +342,9 @@ int main(int, char** argv) {
     }
     const auto& heroData = SessionHero(dir) == "peter" ? peterData : milesData;
     st::Tree tree(rec, kKeep);
+    const std::vector<GraphVarWrite> writes = GraphVarWrites(rec);
+    std::map<uint64_t, std::map<uint32_t, std::pair<bool, uint32_t>>> vars;  // graph -> hash -> (float, bits)
+    size_t nextWrite = 0;
     ts::Checker ck{"anim_initanim"}, tck{"anim_initanim_table"};
     ts::Checker gck{"anim_initanim_graph"}, gck_approx{"anim_initanim_graph_approx"};
     int shown = 0, gshown = 0;
@@ -335,6 +380,23 @@ int main(int, char** argv) {
         SwingAnimProc gp = p;
         SwingAnimSelectState gg = g;
         animgraph::Graph graph(heroData, [](int) { return 0; });
+        for (; nextWrite < writes.size() && writes[nextWrite].index < size_t(c->pre - rec.records.data()); ++nextWrite) {
+          const GraphVarWrite& w = writes[nextWrite];
+          vars[w.graph][w.hash] = {w.isFloat, w.bits};
+        }
+        for (const st::Node* k : c->kids)
+          if (k->name() == "anim_ia_inst") {
+            for (auto& [h, v] : vars[k->pre_regs().rcx]) {
+              if (v.first) {
+                float f;
+                std::memcpy(&f, &v.second, 4);
+                graph.SetVar(h, f);
+              } else {
+                graph.SetVarInt(h, int32_t(v.second));
+              }
+            }
+            break;
+          }
         GraphEnv genv(graph, *c);
         SwingInitAnim(gp, in, gg, genv);
         ts::Checker& gc = genv.approx ? gck_approx : gck;

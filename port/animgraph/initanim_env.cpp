@@ -1,3 +1,4 @@
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,15 +37,13 @@ float GraphInitAnimEnv::EventTime(uint32_t cls, uint32_t hash) {
 bool GraphInitAnimEnv::KickEvent(uint32_t cls, float* time, float* f138, float* f13c) {
   auto e = g_.FirstEvent(At(cls), kTroughEvent);
   if (!e) return false;
+  // Members the payload does not set keep the SwingTroughEvent object's -1 (Web_Swing_Kick_RH_A/LH_A's events have
+  // no payload: recorded +0x238/+0x23c = -1 with the event's time at +0x234).
   const uint32_t* a = e->ev->Field(kMaxRiseAngle);
   const uint32_t* b = e->ev->Field(kStartRiseTime);
-  if (!a || !b) {  // the game reads the event object's +0x138/+0x13c uninitialised
-    std::fprintf(stderr, "InitAnim: class %08x SwingTroughEvent without MaxRiseAngle/StartRiseTime\n", cls);
-    std::abort();
-  }
   *time = e->time;
-  std::memcpy(f138, a, 4);
-  std::memcpy(f13c, b, 4);
+  *f138 = a ? std::bit_cast<float>(*a) : -1.0f;
+  *f13c = b ? std::bit_cast<float>(*b) : -1.0f;
   return true;
 }
 
