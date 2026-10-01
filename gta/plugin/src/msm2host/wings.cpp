@@ -161,7 +161,6 @@ struct HostWings::Impl {
     std::unique_ptr<WingsTuning> tun;
     ab::WingsuitGlideLocal d{};
     Queries q;
-    double enterTime = 0;
     uint32_t lastClip = 0;
     ab::WingsEnterData request{};
     Motion motion{};
@@ -196,7 +195,7 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
         if (perk == ab::kPerkWingsSteer) return o.tun->steer;
         unhosted("perk data");
     }
-    float TimeInState() override { return static_cast<float>(f().now - o.enterTime); }
+    float TimeInState() override { return static_cast<float>(f().now - o.d.get<double>(0xe0)); }
     // MSM2 resolves the stale updraft handle of the snapshot to no volume; Los Santos has no updrafts.
     bool UpdraftHandleLive(uint32_t) override { return false; }
     bool UpdraftVolumeAt(const Vec3&) override { return false; }
@@ -422,7 +421,7 @@ bool HostWings::start(st::TransitionManager& tm, uint32_t flags, const float* ar
     o.host = &host;
     Impl::TransitionEnv te(o);
     if (!ab::WingsTransition(tm, flags, nullptr, arg, anim, te)) return false;
-    o.enterTime = f.now;
+    o.d.set(0xe0, f.now);  // State base OnEnter: enter time (actor clock)
     Impl::FrameEnv fe(o);
     Impl::EnterEnv ee(o);
     ab::WingsEnter(o.d, o.request, o.tun->S, f.aero, fe, ee);

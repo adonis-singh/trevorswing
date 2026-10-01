@@ -4,3 +4,8 @@ difftest(abilities_slingshot slingshot_test.cpp)
 difftest(abilities_charge_jump charge_jump_test.cpp)
 difftest(abilities_dive dive_test.cpp)
 difftest(abilities_web_wings web_wings_test.cpp)
+
+# GTA host web wings (gta/plugin/src/msm2host/wings.cpp) on Linux, chained over each recorded session.
+set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
+difftest(abilities_wings_host wings_host_test.cpp ${TS_HOST}/wings.cpp)
+target_include_directories(abilities_wings_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
