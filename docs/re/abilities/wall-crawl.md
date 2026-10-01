@@ -420,6 +420,40 @@ OnEnter 0x1403620, CheckTransitions 0x1403760, OnExit 0x14036f0.
   0x43c59335 after OnEnter, operand orders that only feed param through Sat or whose NaN is hidden by an earlier
   NaN in the same column, k never NaN, AngleBetweenUnnorm never NaN or negative).
 
+## Wall run to crawl (ported, `port/wallcrawl/fromwallrun.cpp`, API `msm2/wallcrawl_fromwallrun.h`)
+
+Shared HeroStateWallRunToWallCrawl (ClassInfo 0xb25c8a0, 0x2c8, vtable 0x546ab28): OnEnter 0x1405d50, OnExit
+0x1406220, vf21 0x1406360 (world poses from the local ones), batch A 0x1406550, batch B 0x1406610 (0x13dbab0:
+vf20 refresh then vf21, then vf21 again), done 0x14068a0. Local (0xb25c9a0, 0x1e8, vtable 0x546ac98): OnEnter
+0x14077d0, CheckTransitions 0x1407820; OnExit and vf19 are the base's. Requested by TM +0x520 (below). The poses
+(start, target, rest, entry velocity) are kept in the wall entity's space between frames (0x14068e0).
+
+- OnEnter: base OnEnter; P = the request point through the entity matrix, N and U = the normal and the run
+  direction through its rows; start = actor transform, target = BasisFromDirPos(P, U, N) (rows side, up = N,
+  forward = U-ish, P); rest = target3 - start3; clearance 1e30; mover +0x77c |= 0xa0; vel = HMM +0xd24; input
+  vf+0x50(1, 3, 0); graph restart, var 0x4c4ff823 = Sat((yaw + 90) / 180) with yaw = Atan2 of the forward in
+  BasisFromDir((0,1,0), up) in degrees; clip 0xd7ab2a8d (looked up, not null-tested); end = event 0x3bff28c9 (1e30
+  when negative); blendEnd = event 0xafea2dde, else end, else 0.8 of the clip when end is unset; post 0xd3d581ab.
+- Batch A: clearance 0x1406a90, once: sweeps (query 0x2bcdee0(3), actor ignored) from start3 + f up to target3 +
+  (0.25 + f) up with radius f for f = 0.25, 0.4, 0.525, 0.66; the first hit sets clearance = max(0.66, (hit -
+  target3) . up), each miss 2f + 0.25. Body 0x1406d50: v = vel (1 - Sat(6.667 tis)); a capsule of radius
+  min(0.4 + 0.26 Sat((tis - 0.05) 3.333), half the room left under the clearance) lifted by max(0.25 - v.up - e,
+  0) (e = actor height over the target along up) to MoverBodySize 0x10bb290 + HMM vf+0x80, HMM capsule
+  +0xd98..+0xdac, LiftFeet 0x350d190(v). Motion 0x1407060: root motion since the last step against what is left to
+  blendEnd, split along/across up, gives the fractions of the gap to the target plane and of the rest to cover
+  this frame (until blendEnd); rotation MatSlerp(actor, target, root angle fraction); mover +0x104 = up, up,
+  +0x628 = 4, pose 0x3514690; HMM facing = target row 2.
+- Done: 0x3673dc0 or time in phase >= end. Local CheckTransitions: done, then TM vf+0x538 (Move) or vf+0x530 (Idle,
+  rate -1). Local OnEnter: base Local OnEnter, 0xf7e220(cam+0x3a8, 0), cam +0x80 = 1, +0x84 = 2.
+- OnExit: base; with a mover: +0x77c &= ~0xa0, +0x154 &= ~0x4000, when the next state is a crawl state (0xb259ed0)
+  mover +0x104 = up, up and facing = target rows 1 and 2, then +0x628 = 2; ground processor +0x778 = 0; HMM
+  0x10ba890; input vf+0x58(1, 3).
+- The poses' x components sum y first (`RotPose`); OnEnter's normal and direction sum x first.
+- Test: `wallcrawl_fromwallrun_oracle` (42 call sites patched, the real vtable with vf20 recorded): 400k cases on
+  each of seeds 1, 1000 and 777777, 3.2M steps each, 0 mismatches (887k sweeps, 335k frames before blendEnd).
+  11 of 12 hand mutations caught; the miss (velLocal summed x first) differs only in NaN payloads seen about once
+  in 20k cases.
+
 ## Shared Base and Move (ported, `port/wallcrawl/shared.cpp`, API `msm2/wallcrawl_shared.h`)
 
 The Locals above are the driver halves. Each crawl state also has a shared half, which runs on every peer. It
@@ -569,8 +603,12 @@ Move y + x. The button window is now - TM +0xac8 while now is in [+0xac8, +0xad0
   > 0, normal not across the up, best +0x11c . d. Then +0x20c <= 1.15 (NaN fails), max angle (hunter +0x2350
   deg) < +0x210, flags +0x220 bit 2, and AngleBetween(d, the negated normal projected off the hunter up
   +0x2344) <= pi/4. Request +0x24 = handle, +0x2c = 0x35361d0 of the record point +0x134.
+- +0x520 FromWallRun 0x1123280(&point, &normal, handle, &dir), from the wall run (TryWallCrawlTransition 0x1427930
+  and the wall run Idle): false with +0x7c0 bit 30, a no-crawl volume at the point (0x146ad80(&point, null)), or a
+  WallRunShaftLane (0x145e650(pos)) whose config byte +0x1a is set. Request 0x14066b0: 0x13db530 of the point and
+  the normal with the handle, then 0x13db7c0 puts dir in the space of EntityHandle_Resolve(+0x24) (raw without it).
 
-Oracle `wallcrawl_transitions_oracle <n> <seed>`: the five originals with the request constructors, fills,
+Oracle `wallcrawl_transitions_oracle <n> <seed>`: the six originals with the request constructors, fills,
 inverse, basis, cosine and direction tests real, every engine call recorded; 1M cases 0 mismatches. Mutations
 data/scratch/perch-issue/mutate_transitions.py 82/113 (the misses are sum/product reorders visible only in NaN
 payloads, branches the result does not depend on, and 1-ulp threshold edges).
@@ -602,8 +640,9 @@ Facts the host needed, beyond the states above:
 
 ## Not ported yet
 
-The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent;
-a STAND-IN on the host).
+The other states (Perch, Corner, ToZip, ToWallRun), WallCrawlToWallRun, MoveProcessorGroundStandard (parent; a
+STAND-IN on the host). WallRunToWallCrawl is ported and verified by oracle but not wired into the GTA host (the
+wall run side calls TransitionWallCrawl 0x1427930; the host's TransCalls::RequestFromWallRun is unreachable).
 
 Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x4c8 0x1121ef0 dispatches on the interaction
 prompt (HeroPointerCache +0x1a0, 0x10f79f0): type 0x10 goes to +0x518 0x1123160, which requests

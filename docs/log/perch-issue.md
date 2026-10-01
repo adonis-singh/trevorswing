@@ -249,6 +249,18 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   fail; the 0x30d52c0 skew test is equivalent here (both lines lie in the plane across the edge). Its getters
   0xf5c880/0xf5c8e0 have no callers; the only output is graph variable 0xa1eeb2b6 (in Peter's graph, not Miles').
 - Host (57bd276f): probe after hunter phase 3 and in hunterFrame; wallcrawl_host 17/17, bend 0.707 at the roof edge.
+- Perch is not the roof-edge exit: HeroStateWallCrawlPerch is requested by TM +0x518 0x1123160 from the prompt
+  dispatch +0x4c8 (type 0x10) and WarpToWallPerch; +0x260 is the web line fire. Dropped the claim.
+- TM +0x520 FromWallRun 0x1123280 ported into transitions.cpp (6a7a8f90), the 0x13db530 fill shared with Move as
+  Fill. transitions oracle mode 5: 1M cases 0 mismatches over all six; mutations on the bit-30 test and the dir
+  rotation fail.
+- HeroStateWallRunToWallCrawl shared + Local ported (port/wallcrawl/fromwallrun.cpp, eafafc63). Exe oracle
+  tests/wallcrawl/fromwallrun_oracle.cpp drives the real batches 0x1406550/0x1406610 with the real vtable (vf20
+  recorded): 3 x 400k cases 0 mismatches after three NaN operand-order fixes (the pose x components sum y first,
+  OnEnter's point y/z multiply the matrix first, the plane distance sums y first). 11/12 hand mutations fail.
+  A mutation loop whose builds failed silently (another build in the tree) first reported survivors; check the
+  build exit code in such loops.
+- Rng in the oracles: seed n+1 is seed n shifted by one draw; use seeds far apart.
 
 ## Notes
 
