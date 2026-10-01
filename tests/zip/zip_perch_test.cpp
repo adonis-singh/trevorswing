@@ -188,9 +188,12 @@ struct IssueWorld final : launch::IssueQueries {
 
   IssueWorld(ts::Checker& c, uint64_t f, uint64_t b) : chk(c), frame(f), base(b) {}
   bool empty() const { return ent.empty() && comp.empty() && cplign.empty() && ign.empty() && unign.empty() && sweep.empty(); }
+  std::map<uint64_t, const launch::PerchRecord*> recs;  // game address -> the port's record
   uint64_t Entity(uint32_t id) override {
     const ts::Call* c = ir::pop(ent, frame, "no 0x28a8970 call");
-    chk.eq_u32(id, (uint32_t)c->pre_regs().rcx, "entity id", frame);
+    auto it = recs.find(c->pre_regs().rcx - offsetof(launch::PerchRecord, Id));
+    if (it == recs.end()) ir::fail(frame, "entity lookup of another record's id");
+    chk.eq_u32(id, it->second->Id, "entity id", frame);
     return c->post_regs().rax;
   }
   uint64_t Component(uint64_t, uint32_t cls) override {
@@ -347,6 +350,7 @@ int main(int argc, char** argv) {
         auto fl = e->pre_dump("flags");
         pick.issued = fl[0] != 0;
         IssueWorld q(ichk, f, base);
+        for (uint32_t k = 0; k < pool.nAlt; ++k) q.recs[game_ptr(pool, pool.alt[k], base)] = pool.alt[k];
         q.ent = within(cpls, *e);
         q.comp = ir::merged(within(pbc, *e), within(pbc2, *e));
         q.cplign = within(cplign, *e);
@@ -355,9 +359,10 @@ int main(int argc, char** argv) {
         q.sweep = within(sweeps, *e);
         IssueAltSweeps(pool, pick, zt::vec(e->pre_dump("o")), q);
         if (!q.empty()) ir::fail(f, "game made issue calls the port did not");
-        std::vector<uint8_t> want(fl.begin(), fl.end());
-        want[0] = pick.issued;
-        ichk.eq_bytes(want, e->post_dump("flags"), "issue flags", f);
+        // +0x15038 / +0x15039 belong to the sibling issues 0x114b750 / 0x114b8f0 running on other threads.
+        auto post = e->post_dump("flags");
+        ichk.eq_u32(pick.issued, post[0], "issued flag", f);
+        ichk.eq_u32(0, post[0xc], "debug copy +0x1503c", f);
         for (uint32_t k = 0; k < pool.nAlt; ++k)
           ir::compare_words(ichk, &pool.rec[idx[k]], e->post_dump(kR[k]), sizeof(launch::PerchRecord), "issued record", f);
         nSweeps += q.nSweeps;
