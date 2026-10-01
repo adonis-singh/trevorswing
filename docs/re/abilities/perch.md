@@ -65,6 +65,16 @@ Target 0x134d2e0(proc, point, dir): point and normal from 0x1203340(actor, ref.h
 flattened forward, or the flattened way to point beyond 0.3 m; when Opposed(proc +0x178, up), -(proc +0x188) without
 its normal component. AtTarget 0x134d5d0: within 0.01 m of point and 1 deg of dir.
 
+Path point 0x1203340(actor, handle, t, point, tangent, fwd, platform) (ported, `PerchPathPoint`): fwd defaults to the
+actor's row 2 (identity 0xa019980 without an actor); 0x1203420(handle, t, fwd, point, dir, tangent) gives the world
+point (0x310f440 through the curve transform) and the world unit tangent (0x310f410 rotated); "normal" in the target
+is this tangent. Point 0 and tangent untouched without the entity, its type-4 transform or its LedgePath component.
+dir = fwd, or with perch mode 2 (component +0x87) the tangent's horizontal perpendicular (z, 0, -x) flipped to fwd's
+side; then component vf+0x58 (LedgePath 0xf98f20: false) gates vf+0x60(point, dir). 0x1203340 drops dir and with
+`platform` subtracts 0x3535670(entity, point). Oracle section in state_beam_oracle (exe's 0x1203340 restored for the
+section, curve evaluation native): 1,000,000 cases (770,992 on a path, 501,685 perch mode 2, 230,948 adjusted), 0
+mismatches; 14 of 14 mutations caught.
+
 Update 0x134d700(proc, dt) (ported, `PerchEnterUpdate`): start frame S = proc +0x168 (Mat4: up +0x178, forward
 +0x188, position +0x198). +0x1d8 clip-driven: time = instance +0x3f4 * +0x400, root = 0x28cbd60(graph, 0, time),
 k = Sat(time / +0x1c8); the root translation in BasisFromDir(Across(S.up, Y) ? Y : -dir, S.up) plus S's position,
@@ -138,6 +148,6 @@ mismatches; 10 of 10 mutations caught.
 
 ## Not ported
 
-NextBeam, the rest of the BeamIdle
+NextBeam 0x1203f70 (Los Santos has no beam links, component 0xb1f8a50: the host answers false), the rest of the BeamIdle
 processor (OnEnter 0x1208350, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove,
 BeamIdleChargeJump vf12.

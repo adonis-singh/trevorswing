@@ -30,3 +30,10 @@ set sessions with a PerchEnter: air_tricks, low_swings, peter_zip_wings, swing_d
 Next: HANDOFF to swing-host: HostZip::target runs GatherNearLedges (hunter list 5, NearLedgeWorld::Handle) before
 GatherPerches, clears NearLedges and the slots with the pool, runs IssueNearPerchSweeps; Tm6d0 in air_exit.cpp ->
 TransitionPerch with SelectNearPerch. Then the BeamIdle processor (OnEnter 0x1208350, vfb8 0x1208ab0).
+
+## 10-02 01:2x  perch path point
+PerchPathPoint 0x1203340 / PerchPathFrame 0x1203420 (port/state/beam.cpp): the PerchEnter target's point and world
+tangent at ref.t (curve 0x310f440 / 0x310f410 through the path transform), perch mode 2's flattened side direction and
+the LedgePath component's vf+0x58 / +0x60 adjust (false for the base LedgePath 0xf98f20, the only class in LS).
+state_beam_oracle section (exe 0x1203340 bytes swapped back in for the section): 1M cases, 0 mismatches, 14/14
+mutations (data/scratch/abilities/path_mut.sh). Needed by the host PerchEnter (env PathPoint).

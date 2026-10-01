@@ -305,6 +305,24 @@ struct PerchEnterCheckEnv {
 // waitPhase, | 4 with charge).
 bool PerchEnterCheckTransitions(const PerchEnterLocal& L, const ledge::Entry& ref, PerchEnterCheckEnv& env);
 
+// The perched entity's path for 0x1203420 / 0x1203340.
+struct PerchPathEnv {
+  // EntityHandle_Resolve(handle), its curve transform ([entity] with type byte +0x5f == 4) and its LedgePath component
+  // 0xb1f8b70: null when any of them is missing, else the transform and *mode = the component's byte +0x87.
+  virtual const ledge::CurveXform* Path(uint64_t handle, uint8_t* mode) = 0;
+  virtual bool Custom(uint64_t handle) = 0;                          // component vf+0x58 (LedgePath 0xf98f20: false)
+  virtual void Adjust(uint64_t handle, Vec3* point, Vec3* dir) = 0;  // component vf+0x60(point, dir)
+  virtual Vec3 PlatformMotion(uint64_t handle, const Vec3& p) = 0;   // 0x3535670(EntityHandle_Resolve(handle), &p)
+};
+// 0x1203420(handle, t, fwd, point, dir, tangent): the path's point and unit tangent at t in world space (point 0 and
+// tangent untouched without the path). dir = fwd, or with perch mode 2 the tangent's horizontal perpendicular on fwd's
+// side; then the component's Adjust when Custom.
+void PerchPathFrame(uint64_t handle, float t, const Vec3& fwd, Vec3* point, Vec3* dir, Vec3* tangent, PerchPathEnv& env);
+// 0x1203340(actor, handle, t, point, tangent, fwd, platform): PerchPathFrame with fwd = the actor's forward when null
+// (actor: identity 0xa019980 without one), dir dropped; platform: the platform motion taken out of point.
+void PerchPathPoint(const Mat4& actor, uint64_t handle, float t, Vec3* point, Vec3* tangent, const Vec3* fwd,
+                    bool platform, PerchPathEnv& env);
+
 // 0x134d2e0(proc, point out, dir out): point and normal come from 0x1203340(proc +0x10 actor, ref.handle, ref.t) with
 // ref = proc +0x100. dir is the actor's flattened forward, or the flattened way to point when that is more than 0.3 m;
 // when Opposed(proc +0x178, up), it is -(proc +0x188) without its normal component, normalized.

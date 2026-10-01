@@ -1,6 +1,7 @@
 // Oracle test of the HeroStatePerchEnter and HeroStateBeamIdle processor functions (port/state/beam.cpp): the
 // PerchEnter target 0x134d2e0, at-target test 0x134d5d0, OnEnter 0x134ca10 with its setup 0x134cda0 and update
-// 0x134d700, and the BeamIdle motion 0x12099b0 with its platform helpers 0x1203770 / 0x12037e0. The exe runs on a
+// 0x134d700, the BeamIdle motion 0x12099b0 with its platform helpers 0x1203770 / 0x12037e0, RefreshSides 0x1203c30 and
+// the perch path point 0x1203340 / 0x1203420 (curve evaluation native in the exe). The exe runs on a
 // fake processor, actor, graph, clip instance and mover; its engine calls (0x1203340 ledge point, the clip probe,
 // events and requests, the layer 0 instance lookup, 0x28cbd60 root motion, the mover, 0x28cc750 / 0x28ce590 clip
 // time and rate, the platform queries 0x3535670 / 0x35357e0, HeroState_Move 0x119e880) go to stubs that answer and
@@ -254,8 +255,72 @@ MSABI bool s_walk(const ledge::Entry* ref, int dir, const uint64_t* q, float d, 
   g_walkCalls++;
   return launch::WalkLength(*ref, dir, *q, d, dynamic, avail, dirOverride, maxAngle, first, g_sides);
 }
+// PathPoint: g_ent +0 the curve transform (or null) and +0x88 the component lookup's selector; the LedgePath component
+// g_comp (+0 its vtable, +0x87 the perch mode). The platform motion is asked at the computed point.
+bool g_pathSection;
+const void* g_compCls;
+alignas(16) uint8_t g_comp[0x90];
+void* g_compVt[0x10];
+bool g_hasComp, g_custom;
+struct Adjusted {
+  Vec3 point, dir;
+  int calls;
+};
+Adjusted g_adj;
+Vec3 g_shiftAt;
+
+MSABI const void* s_compActor(const void* at, const void* cls) {
+  uint16_t sel;
+  std::memcpy(&sel, g_ent + 0x88, 2);
+  if (at != g_ent + 0x80 || cls != g_compCls || sel == 0) std::abort();
+  return g_hasComp ? g_comp : nullptr;
+}
+MSABI const void* s_compList(const void* at, const void* cls) {
+  uint16_t sel;
+  std::memcpy(&sel, g_ent + 0x88, 2);
+  if (at != g_ent + 0x58 || cls != g_compCls || sel != 0) std::abort();
+  return g_hasComp ? g_comp : nullptr;
+}
+void adjust(Adjusted& a, Vec3* p, Vec3* d) {
+  a.point = *p, a.dir = *d, a.calls++;
+  *p = {p->x + 0.5f, p->y - 0.25f, p->z + 1.0f};
+  *d = {d->z, d->x * 2.0f, -d->y};
+}
+MSABI bool s_custom(const void* comp) {
+  if (comp != g_comp) std::abort();
+  return g_custom;
+}
+MSABI void s_adjust(const void* comp, Vec3* p, Vec3* d) {
+  if (comp != g_comp) std::abort();
+  adjust(g_adj, p, d);
+}
+
+struct PathEnv final : PerchPathEnv {
+  const ledge::CurveXform* xform;
+  Adjusted adj{};
+  int shifts = 0;
+  Vec3 shiftAt{};
+  const ledge::CurveXform* Path(uint64_t, uint8_t* mode) override {
+    if (!g_entLive || !xform || uint8_t(xform->f5c >> 24) != 4 || !g_hasComp) return nullptr;
+    *mode = g_comp[0x87];
+    return xform;
+  }
+  bool Custom(uint64_t) override { return g_custom; }
+  void Adjust(uint64_t, Vec3* p, Vec3* d) override { adjust(adj, p, d); }
+  Vec3 PlatformMotion(uint64_t, const Vec3& p) override {
+    shifts++;
+    shiftAt = p;
+    return g_b.shift;
+  }
+};
+
 MSABI Vec3* s_shift(Vec3* out, const void* ent, const Vec3* p) {
-  if (ent != g_ent || !same(p, &g_beamRef.point, 12)) std::abort();
+  if (g_pathSection) {
+    if (ent != (g_entLive ? g_ent : nullptr)) std::abort();
+    g_shiftAt = *p;
+  } else if (ent != g_ent || !same(p, &g_beamRef.point, 12)) {
+    std::abort();
+  }
   *out = g_b.shift;
   g_b.shiftCalls++;
   return out;
@@ -318,7 +383,22 @@ int main(int argc, char** argv) {
   const long cases = argc > 1 ? std::atol(argv[1]) : 1000000;
   _mm_setcsr(_mm_getcsr() | 0x8040);
   ts::Oracle& o = ts::Oracle::get();
+  uint8_t pathCode[12], pathStub[12];
+  std::memcpy(pathCode, o.exe.at(0x1203340), sizeof pathCode);
   o.exe.patch_jump(0x1203340, (const void*)&s_path);
+  std::memcpy(pathStub, o.exe.at(0x1203340), sizeof pathStub);
+  const auto pathPoint = o.fn<MSABI void (*)(const void*, uint64_t, float, Vec3*, Vec3*, const Vec3*, uint8_t)>(0x1203340);
+  o.exe.patch_jump(0x29bd860, (const void*)&s_compActor);
+  o.exe.patch_jump(0x29bea20, (const void*)&s_compList);
+  g_compCls = o.exe.at(0xb1f8b70);
+  g_compVt[0x58 / 8] = (void*)&s_custom;
+  g_compVt[0x60 / 8] = (void*)&s_adjust;
+  const void* compVt = g_compVt;
+  std::memcpy(g_comp, &compVt, 8);
+  Mat4 identity4{};
+  for (int i = 0; i < 4; i++) (&identity4.r[i].x)[i] = 1.0f;
+  o.exe.ref<Mat4>(0xa019980) = identity4;  // filled by a static initializer in the game
+  perchtest::TestCurve pathCurve;
   o.exe.patch_jump(0x28d2480, (const void*)&s_handle);
   o.exe.patch_jump(0x28b6720, (const void*)&s_lookup);
   o.exe.patch_jump(0x28cbd60, (const void*)&s_root);
@@ -362,6 +442,7 @@ int main(int argc, char** argv) {
   Rng r(1);
   long beamFailed = 0, beamHeld = 0, beamDrops = 0, beamTurns = 0;
   long sidesFailed = 0, sidesShort = 0, sidesLoops = 0, sidesDead = 0, sidesCrossed = 0;
+  long pathFailed = 0, pathFound = 0, pathMode2 = 0, pathCustom = 0;
   long targetFailed = 0, updateFailed = 0, opposed = 0, at = 0;
   long modes[3] = {}, rated = 0, enterFailed = 0, entered = 0, snapped = 0;
   for (long n = 0; n < cases; n++) {
@@ -609,7 +690,64 @@ int main(int argc, char** argv) {
                      marks ? "same" : "differ");
       g_entLive = true;
     }
+
+    // PathPoint 0x1203340: a random path (sometimes no entity, transform, type-4 byte or component), perch mode 2 or
+    // another, a custom component or not, the actor's forward (or none) or an override, with or without the platform
+    // motion.
+    {
+      g_pathSection = true;
+      std::memcpy(o.exe.at(0x1203340), pathCode, sizeof pathCode);
+      const Vec3 a{r.uni(-50, 50), r.uni(0, 30), r.uni(-50, 50)};
+      if (r.chance(3))
+        pathCurve.line(a, Vec3{a.x, r.uni(0, 30), a.z});
+      else if (r.chance(30))
+        pathCurve.line(a, Vec3{r.uni(-50, 50), r.uni(0, 30), r.uni(-50, 50)});
+      else
+        pathCurve.make(cg);
+      pathCurve.o.x.f5c = (r.chance(90) ? 4u : 3u) << 24;
+      const ledge::CurveXform* xp = r.chance(5) ? nullptr : &pathCurve.o.x;
+      std::memcpy(g_ent, &xp, 8);
+      const uint16_t sel = r.chance(50) ? uint16_t(1 + r.next() % 4) : uint16_t(0);
+      std::memcpy(g_ent + 0x88, &sel, 2);
+      g_entLive = !r.chance(5);
+      g_hasComp = !r.chance(5);
+      g_custom = r.chance(30);
+      g_comp[0x87] = r.chance(60) ? 2 : uint8_t(r.next() % 8);
+      g_beamRef.handle = r.next();
+      const float t = r.chance(5) ? float(r.next() % 2) : r.chance(5) ? r.uni(-0.1f, 1.1f) : r.uni(0, 1);
+      Vec3 fwd = unit(r);
+      if (r.chance(5)) fwd = {0.0f, r.uni(-1, 1), 0.0f};
+      const bool over = r.chance(40), platform = r.chance(50), noActor = r.chance(5);
+      g_b.shift = {r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+      const void* actorObj[1] = {noActor ? nullptr : g_xobj};
+      const Vec3 junk{r.uni(-9, 9), r.uni(-9, 9), r.uni(-9, 9)};
+      Vec3 ep = junk, et = junk, pp = junk, pt = junk;
+      g_adj = {};
+      g_b.shiftCalls = 0;
+      pathPoint(actorObj, g_beamRef.handle, t, &ep, &et, over ? &fwd : nullptr, platform);
+      PathEnv env;
+      env.xform = xp;
+      PerchPathPoint(noActor ? identity4 : g_xform, g_beamRef.handle, t, &pp, &pt, over ? &fwd : nullptr, platform, env);
+      const bool ok = same(&ep, &pp, 12) && same(&et, &pt, 12) && g_adj.calls == env.adj.calls &&
+                      (!g_adj.calls || (same(&g_adj.point, &env.adj.point, 12) && same(&g_adj.dir, &env.adj.dir, 12))) &&
+                      g_b.shiftCalls == env.shifts && (!env.shifts || same(&g_shiftAt, &env.shiftAt, 12));
+      uint8_t mode;
+      const bool found = env.Path(0, &mode) != nullptr;
+      pathFound += found;
+      pathMode2 += found && mode == 2;
+      pathCustom += env.adj.calls;
+      if (!ok && pathFailed++ < 10)
+        std::fprintf(stderr, "case %ld PathPoint: point exe (%a %a %a) port (%a %a %a), tangent exe (%a %a %a) port (%a "
+                     "%a %a), adjust %d/%d dir exe (%a %a %a) port (%a %a %a), shifts %d/%d\n", n, ep.x, ep.y, ep.z,
+                     pp.x, pp.y, pp.z, et.x, et.y, et.z, pt.x, pt.y, pt.z, g_adj.calls, env.adj.calls, g_adj.dir.x,
+                     g_adj.dir.y, g_adj.dir.z, env.adj.dir.x, env.adj.dir.y, env.adj.dir.z, g_b.shiftCalls, env.shifts);
+      std::memcpy(o.exe.at(0x1203340), pathStub, sizeof pathStub);
+      g_pathSection = false;
+      g_entLive = true;
+    }
   }
+  std::printf("perch path point: %ld cases (%ld on a path, %ld perch mode 2, %ld adjusted), %ld mismatches\n", cases,
+              pathFound, pathMode2, pathCustom, pathFailed);
   std::printf("beam refresh sides: %ld cases (%ld with a side under 5 m, %ld onto a next ledge, %ld loops, %ld dead handles), %ld "
               "mismatches\n", cases, sidesShort, sidesCrossed, sidesLoops, sidesDead, sidesFailed);
   std::printf("beam idle motion: %ld cases (%ld held, %ld dropping, %ld platform turns), %ld mismatches\n", cases,
@@ -621,5 +759,5 @@ int main(int argc, char** argv) {
   std::printf("perch enter update: %ld cases (%ld clip-driven, %ld ballistic, %ld move toward; %ld rate resets), "
               "%ld mismatches\n",
               cases, modes[0], modes[1], modes[2], rated, updateFailed);
-  return targetFailed || enterFailed || updateFailed || beamFailed || sidesFailed;
+  return targetFailed || enterFailed || updateFailed || beamFailed || sidesFailed || pathFailed;
 }

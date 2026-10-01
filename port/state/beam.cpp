@@ -300,6 +300,56 @@ bool PerchEnterCheckTransitions(const PerchEnterLocal& L, const ledge::Entry& re
   return env.BeamIdle(env.Resolve(ref.handle), ref.t, flags, 0.0f);
 }
 
+void PerchPathFrame(uint64_t handle, float t, const Vec3& fwd, Vec3* point, Vec3* dir, Vec3* tangent, PerchPathEnv& env) {
+  *point = {0.0f, 0.0f, 0.0f};
+  *dir = fwd;
+  uint8_t mode;
+  const ledge::CurveXform* x = env.Path(handle, &mode);
+  if (!x) return;
+  const Mat4& M = x->m;
+  const Vec3 v = ledge::Eval(x->curve, t);
+  *point = {float((sf(v.y) * M.r[1].x + sf(v.x) * M.r[0].x) + (sf(v.z) * M.r[2].x + M.r[3].x)),
+            float((sf(v.y) * M.r[1].y + sf(v.x) * M.r[0].y) + (sf(v.z) * M.r[2].y + M.r[3].y)),
+            float((sf(v.y) * M.r[1].z + sf(v.x) * M.r[0].z) + (sf(v.z) * M.r[2].z + M.r[3].z))};
+  const Vec3 u = ledge::Tangent(x->curve, t);
+  const sf tx = (sf(u.x) * M.r[0].x + sf(u.y) * M.r[1].x) + sf(u.z) * M.r[2].x;
+  const sf ty = (sf(u.y) * M.r[1].y + sf(u.x) * M.r[0].y) + sf(u.z) * M.r[2].y;
+  const sf tz = (sf(u.y) * M.r[1].z + sf(u.x) * M.r[0].z) + sf(u.z) * M.r[2].z;
+  *tangent = {float(tx), float(ty), float(tz)};
+  if (mode == 2) {
+    sf x1 = tx, z1 = tz;
+    const sf m1 = fmax_sse(fmax_sse(fabs_bits(tz), sf(0.0f)), fabs_bits(tx));
+    if (m1 > sf(0.0f)) {
+      const sf s = sf(1.0f) / m1;
+      const sf zs = tz * s, xs = tx * s;
+      const sf k = sf(1.0f) / sqrt_ss(zs * zs + xs * xs);
+      x1 = k * xs, z1 = k * zs;
+    }
+    sf a = -x1, b = z1;
+    const sf m2 = fmax_sse(fmax_sse(fabs_bits(a), sf(0.0f)), fabs_bits(b));
+    if (m2 > sf(0.0f)) {
+      const sf s = sf(1.0f) / m2;
+      const sf as = a * s, bs = s * b;
+      const sf k = sf(1.0f) / sqrt_ss(as * as + bs * bs);
+      b = k * bs, a = k * as;
+    }
+    *dir = {float(b), 0.0f, float(a)};
+    if (!((sf(dir->y) * fwd.y + sf(dir->x) * fwd.x) + sf(dir->z) * fwd.z >= sf(0.0f)))
+      *dir = {-dir->x, -dir->y, -dir->z};
+  }
+  if (env.Custom(handle)) env.Adjust(handle, point, dir);
+}
+
+void PerchPathPoint(const Mat4& actor, uint64_t handle, float t, Vec3* point, Vec3* tangent, const Vec3* fwd,
+                    bool platform, PerchPathEnv& env) {
+  const Vec3 f = fwd ? *fwd : Vec3{actor.r[2].x, actor.r[2].y, actor.r[2].z};
+  Vec3 dir;
+  PerchPathFrame(handle, t, f, point, &dir, tangent, env);
+  if (!platform) return;
+  const Vec3 m = env.PlatformMotion(handle, *point);
+  *point = {float(sf(point->x) - m.x), float(sf(point->y) - m.y), float(sf(point->z) - m.z)};
+}
+
 Vec3 PerchEnterTargetDir(const Mat4& actor, const Vec3& point, const Vec3& normal, const Vec3& f178, const Vec3& f188) {
   const Vec4& fwd = actor.r[2];
   const Vec4& pos = actor.r[3];
