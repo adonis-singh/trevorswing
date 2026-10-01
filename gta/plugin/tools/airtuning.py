@@ -5,15 +5,16 @@ state's first OnEnter, and answers the config calls with what MSM2 returned in t
 
   airtuning.py <out> <session>...   each part from the first listed session that has it
 
-File (little endian): "TSAIR009", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+File (little endian): "TSAIR010", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
 HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter), the web zip's exit jump (SwingJump
 type 0x12), the point launch's jump (Jump type 0x2c, testset/point_launch), the air trick (HeroStateAirTrick2Local
 type 0x38, testset/air_tricks; its OnEnter 0x12c3ba0 calls HeroStateJumpLocal_OnEnter), the wall jump (Jump type 0x14,
 testset/swing_walls), HeroStateJumpOverLedgeLocal (type 7, dev/corners_turns; its OnEnter 0x12f35c0 calls
 HeroStateJumpLocal_OnEnter), the wall crawl's jump (Jump type 0x18, TM vf90 0x1112330, testset/zip_wall), the swing
 kick's windup HeroStateMeleeAirLocal (type 0x39, dev/swingkick-1; its OnEnter 0x12444a0 calls
-HeroStateJumpLocal_OnEnter), the sprint jump (Jump type 1, testset/air_tricks) and the standing jump (Jump type 3,
-Idle vf20 0x1363bf0, testset/abilities_ground) in that order:
+HeroStateJumpLocal_OnEnter), the sprint jump (Jump type 1, testset/air_tricks), the standing jump (Jump type 3,
+Idle vf20 0x1363bf0, testset/abilities_ground) and the perch jump (Jump type 0x1c, HeroStateBeamIdle vf12 0x120a530,
+testset/swing_jump_chain) in that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
   vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: driver +0x358 0x3e or 0xb)
@@ -50,7 +51,8 @@ KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLoca
          (0x2c, "HeroStateJumpLocal_OnEnter", 0x5446e00), (0x38, "HeroStateJumpLocal_OnEnter", 0x54531e0),
          (0x14, "HeroStateJumpLocal_OnEnter", 0x5446e00), (7, "HeroStateJumpLocal_OnEnter", 0x5457808),
          (0x18, "HeroStateJumpLocal_OnEnter", 0x5446e00), (0x39, "HeroStateJumpLocal_OnEnter", 0x5449158),
-         (1, "HeroStateJumpLocal_OnEnter", 0x5446e00), (3, "HeroStateJumpLocal_OnEnter", 0x5446e00)]
+         (1, "HeroStateJumpLocal_OnEnter", 0x5446e00), (3, "HeroStateJumpLocal_OnEnter", 0x5446e00),
+         (0x1c, "HeroStateJumpLocal_OnEnter", 0x5446e00)]
 # Fall (0xb) runs with the config of jump type driver +0x358 (vf20 0x12e99e0, vf21 0x12e9a80); +0x358 == 0x3e
 # (TransitionFall's default request) and +0x358 == 0xb (the swing-fail dive's fall) both select the Fall config.
 FALL_OWN_CONFIG = (0x3e, 0xb)
@@ -149,7 +151,7 @@ def main():
         sys.exit(f"not in these sessions: {missing}")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAIR009")
+        f.write(b"TSAIR010")
         for t, _, _ in KINDS:
             drv, data = entry[t]
             f.write(drv + data + cfgblock[t])

@@ -39,7 +39,8 @@ class SwingAnim;
 // is HeroStateAirTrick2Local; kJumpWall is the wall jump off a wall run (TransitionJump 0x1111680); kJumpOverLedge is
 // HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal; kJumpWallAttach is the jump off a wall crawl (TM vf90
 // 0x1112330); kJumpMeleeAir is HeroStateMeleeAirLocal, the swing kick's windup. kJumpGround, kJumpSprint and kJumpStand are
-// TransitionGroundJump's from Run (vf45 0x1305920) and Idle (vf20 0x1363bf0).
+// TransitionGroundJump's from Run (vf45 0x1305920) and Idle (vf20 0x1363bf0), kJumpPerch from HeroStateBeamIdle (vf12
+// 0x120a530).
 enum : uint32_t {
     kJumpGround = 0,
     kJumpSprint = 1,
@@ -50,6 +51,7 @@ enum : uint32_t {
     kJumpLaunch = 0x12,
     kJumpWall = 0x14,
     kJumpWallAttach = 0x18,
+    kJumpPerch = 0x1c,
     kJumpPointLaunch = 0x2c,
     kJumpAirTrick = 0x38,
     kJumpMeleeAir = 0x39
@@ -68,7 +70,7 @@ struct AirTuning {
         alignas(16) uint8_t proc[0x4e8];
     };
     Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
-        sprintJump, standJump;
+        sprintJump, standJump, perchJump;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;

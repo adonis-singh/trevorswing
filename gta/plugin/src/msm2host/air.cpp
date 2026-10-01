@@ -664,6 +664,7 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpMeleeAir: return meleeAir;
         case kJumpSprint: return sprintJump;
         case kJumpStand: return standJump;
+        case kJumpPerch: return perchJump;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
@@ -695,11 +696,11 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR009", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR010", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
     for (AirTuning::Kind* k :
          {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick, &t->wallJump,
-          &t->overLedge, &t->wallAttach, &t->meleeAir, &t->sprintJump, &t->standJump}) {
+          &t->overLedge, &t->wallAttach, &t->meleeAir, &t->sprintJump, &t->standJump, &t->perchJump}) {
         take(k->drv, sizeof k->drv);
         take(k->data, sizeof k->data);
         take(k->cfg39, sizeof k->cfg39);
