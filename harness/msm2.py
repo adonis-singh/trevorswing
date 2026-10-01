@@ -243,7 +243,7 @@ def shot(path, i=None):
         path.unlink()
     env = dict(os.environ, XDG_RUNTIME_DIR=RUNTIME, GAMESCOPE_WAYLAND_DISPLAY=i["wayland"])
     subprocess.run(["gamescopectl", "screenshot", str(path)], env=env, check=True, capture_output=True)
-    for _ in range(50):
+    for _ in range(300):  # gamescope takes over 5 s under a loaded machine
         if path.exists() and path.stat().st_size > 0:
             time.sleep(0.2)
             return path
