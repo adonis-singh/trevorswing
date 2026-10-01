@@ -4,13 +4,16 @@ playback (gta/plugin/src/msm2host/anim.cpp).
 Usage: data/venv/bin/python anim/bake_classes.py
 
 Each class is evaluated from its root node with anim/bake_swing.py's evaluator over the frames of its duration
-clip. Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar); every other variable is 0.5.
-For classes whose clips follow Swing_Time the plugin plays the clip at that graph variable, for the others at the
-layer phase. Clip groups pick the entry whose tags all match kFallMode=kFallModeAirPose, kIndex=kIndexOne (kAny
-matches anything), the most specific one first, else the group's first entry; variant 0.
+clip, on a grid over Lean (every class) and the class's other blend variable X (Twist, Swing_Angle or Flop, when
+it has one): one clip per grid point. Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar);
+every other variable is 0.5. The plugin blends the three clips of the grid triangle holding the graph's (X, Lean)
+with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
+others at the layer phase. Clip groups pick the entry whose tags all match kFallMode=kFallModeAirPose,
+kIndex=kIndexOne (kAny matches anything), the most specific one first, else the group's first entry; variant 0.
 
-Writes data/anim/ycd/trevorswing@class.ycd (clip = lower-case class name) and data/anim/graph/peter_clips.tsv:
-class hash, clip name, phase variable hash (0 = layer time), frames.
+Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_x<X%>]_l<Lean%>) and
+data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time), frames, X variable
+hash (0 = none), X grid values, Lean variable hash, Lean grid values (comma-separated).
 """
 import os
 import struct
@@ -50,10 +53,25 @@ class ClassGraph(Graph):
 FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/anim.md section 5)
 
 
-def variables(g):
-    """Binding name -> value: FRAME_VARS follow the frame, every other variable sits at 0.5 (Twist, Lean, Bend,
-    Pitch_Offset 0.5 are the neutral pose; the class blobs store 0)."""
-    return {name: "phase" if name in FRAME_VARS else 0.5 for name in g.binding.values()}
+# Grid values. Flop steps at 0.5 (the flop groups switch clips there), so both sides are baked.
+LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
+X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0)}
+
+
+def variables(g, grid):
+    """Binding name -> value: FRAME_VARS follow the frame, the grid variables take the grid point, every other
+    variable sits at 0.5 (Twist, Lean, Bend, Pitch_Offset 0.5 are the neutral pose; the class blobs store 0)."""
+    return {name: "phase" if name in FRAME_VARS else grid.get(name, 0.5) for name in g.binding.values()}
+
+
+def x_var(g):
+    """The class's blend variable besides Lean: the first of X_GRID bound to a 1-D blend input, else None."""
+    blend = {name for (k, off), name in g.binding.items() if g.nodes[k]["type"] == 5 and off == 0x30}
+    return next((v for v in X_GRID if v in blend), None)
+
+
+def pct(v):
+    return f"{round(v * 100):d}"
 
 
 def phase_var(g):
@@ -72,17 +90,27 @@ def main():
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
         g = ClassGraph(bl, name, rt.src, tags)
+        assert "Lean" in g.binding.values(), name
         clip = name.lower()
-        baked = bake(g, g.root, variables(g))
+        xv = x_var(g)
+        xs = X_GRID[xv] if xv else (None,)
+        for x in xs:
+            for lean in LEANS:
+                grid = {"Lean": lean} | ({xv: x} if xv else {})
+                cname = clip + (f"_x{pct(x)}" if xv else "") + f"_l{pct(lean)}"
+                baked = bake(g, g.root, variables(g, grid))
+                sources.append((cname, baked, f"class {name} {grid}", False))
         pv = phase_var(g)
-        sources.append((clip, baked, f"class {name}", False))
-        rows.append((b[0], clip, inv[pv] if pv else 0, len(baked["rot"])))
+        rows.append((b[0], clip, inv[pv] if pv else 0, len(baked["rot"]), inv[xv] if xv else 0,
+                     xs if xv else (), inv["Lean"]))
     retarget.build(rt, DICT, sources)
     out = os.path.join(REPO, "data/anim/graph/peter_clips.tsv")
     with open(out, "w") as f:
-        for h, clip, pv, frames in rows:
-            f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\n")
-    print(f"{out}: {len(rows)} classes")
+        for h, clip, pv, frames, xh, xs, lh in rows:
+            xl = ",".join(f"{x:g}" for x in xs) or "-"
+            f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t"
+                    f"{','.join(f'{v:g}' for v in LEANS)}\n")
+    print(f"{out}: {len(rows)} classes, {len(sources)} clips")
 
 
 if __name__ == "__main__":

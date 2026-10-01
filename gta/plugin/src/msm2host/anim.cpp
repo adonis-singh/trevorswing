@@ -10,7 +10,8 @@ namespace {
 constexpr const char* kClassDict = "trevorswing@class";
 constexpr const char* kDicts[] = {kClassDict, "trevorswing@release", "trevorswing@zip", "trevorswing@launch",
                                   "trevorswing@land"};
-constexpr float kBlend = 0.25f;  // one-shots
+constexpr float kBlend = 0.25f;   // one-shots
+constexpr float kRegrid = 0.1f;   // crossfade when the graph's variables move into another grid triangle
 
 struct Clip {
     const char* dict;
@@ -51,17 +52,26 @@ void AnimDriver::play(const char* dict, const char* clip, float blend, int flags
     ++plays_;
 }
 
+void AnimDriver::playBlend(const ClipPlay& c, float blend) {
+    for (int i = 0; i < 3; i++) blendClips_[i] = c.clips[i];
+    sink_.playBlend(kClassDict, blendClips_, c.weights, blend, kBlend, kAnimHoldLast | kAnimSecondary);
+    dict_ = kClassDict;
+    clip_ = blendClips_[0].c_str();
+    ++plays_;
+}
+
 void AnimDriver::update(const AnimState& a, const std::vector<ClipPlay>& layer0) {
     bool entered = a.move != move_;
     move_ = a.move;
     if (a.move == Move::Swing) {
         if (layer0.empty()) throw std::runtime_error("swing with no graph instance on layer 0");
         const ClipPlay& top = layer0.back();
-        if (top.handle != handle_) {
-            clipName_ = top.clip;
-            play(kClassDict, clipName_.c_str(), top.blendIn, kAnimHoldLast);
-            handle_ = top.handle;
-        }
+        bool sameClips = clip_ == blendClips_[0].c_str() && top.clips[0] == blendClips_[0] &&
+                         top.clips[1] == blendClips_[1] && top.clips[2] == blendClips_[2];
+        if (top.handle != handle_) playBlend(top, top.blendIn);
+        else if (!sameClips) playBlend(top, kRegrid);
+        handle_ = top.handle;
+        sink_.setWeights(top.weights);
         sink_.setRate(0.0f);
         sink_.setTime(top.phase);
         return;

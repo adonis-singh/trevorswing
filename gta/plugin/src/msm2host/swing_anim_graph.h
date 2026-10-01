@@ -13,13 +13,15 @@
 
 namespace msm2host {
 
-// One layer-0 instance as a baked clip.
+// One layer-0 instance as up to three baked clips of its class's (X, Lean) grid: the corners of the grid triangle
+// holding the graph's values, with barycentric weights (classes without X: the two Lean neighbours, third weight 0).
 struct ClipPlay {
-    std::string clip;  // clip name in trevorswing@class
-    float phase;       // 0..1: Swing_Time for classes whose clips follow it, else the instance phase
-    float weight;      // output weight: the instance's blend weight times (1 - weight) of every newer instance
-    float blendIn;     // seconds the instance blends in over (0 = cut)
-    uint32_t handle;   // graph instance handle; a new handle on top is a new request
+    std::string clips[3];  // clip names in trevorswing@class
+    float weights[3];      // sum 1
+    float phase;           // 0..1: Swing_Time for classes whose clips follow it, else the instance phase
+    float weight;          // output weight: the instance's blend weight times (1 - weight) of every newer instance
+    float blendIn;         // seconds the instance blends in over (0 = cut)
+    uint32_t handle;       // graph instance handle; a new handle on top is a new request
 };
 
 class GraphSwingAnim final : public SwingAnim {
@@ -39,9 +41,14 @@ public:
 
 private:
     struct Baked {
-        std::string clip;
+        std::string clip;  // clip name prefix
         uint32_t phaseVar;  // 0: instance phase
+        uint32_t xVar;      // 0: Lean grid only
+        std::vector<float> xs, leans;
+        uint32_t leanVar;
     };
+    void corners(const Baked& b, ClipPlay& out) const;
+
     msm2::animgraph::Graph graph_;
     std::unordered_map<uint32_t, Baked> baked_;
     std::vector<msm2::anim::SwingAnimEntry> list_;

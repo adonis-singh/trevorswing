@@ -2,6 +2,8 @@
 
 #include "msm2/animgraph_initanim.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -41,11 +43,20 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
     std::ifstream f(dir + "/peter_clips.tsv");
     if (!f) throw std::runtime_error("cannot read " + dir + "/peter_clips.tsv");
     std::string line;
+    auto hex = [](const std::string& v) { return uint32_t(std::stoul(v, nullptr, 16)); };
+    auto floats = [](const std::string& v) {
+        std::vector<float> out;
+        if (v == "-") return out;
+        std::istringstream s(v);
+        for (std::string x; std::getline(s, x, ',');) out.push_back(std::stof(x));
+        return out;
+    };
     while (std::getline(f, line)) {
         std::istringstream s(line);
-        std::string cls, clip, var;
-        s >> cls >> clip >> var;
-        baked_[uint32_t(std::stoul(cls, nullptr, 16))] = {clip, uint32_t(std::stoul(var, nullptr, 16))};
+        std::string cls, clip, var, frames, xVar, xs, leanVar, leans;
+        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans;
+        if (leans.empty()) throw std::runtime_error("peter_clips.tsv: old format, rerun anim/bake_classes.py");
+        baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar)};
     }
 }
 
@@ -71,6 +82,41 @@ void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::Sw
     msm2::anim::SwingInitAnim(p, ii, select_, env);
 }
 
+namespace {
+
+std::string pct(float v) { return std::to_string(int(std::lround(v * 100))); }
+
+// Grid interval holding v (clamped to the grid) and the fraction along it.
+std::pair<size_t, float> cell(const std::vector<float>& g, float v) {
+    size_t i = 0;
+    while (i + 2 < g.size() && v > g[i + 1]) ++i;
+    float u = (v - g[i]) / (g[i + 1] - g[i]);
+    return {i, std::clamp(u, 0.0f, 1.0f)};
+}
+
+}  // namespace
+
+void GraphSwingAnim::corners(const Baked& b, ClipPlay& out) const {
+    auto name = [&](int xi, size_t li) {
+        return b.clip + (b.xVar ? "_x" + pct(b.xs[xi]) : std::string()) + "_l" + pct(b.leans[li]);
+    };
+    auto [j, v] = cell(b.leans, graph_.Var(b.leanVar));
+    if (!b.xVar) {
+        out.clips[0] = name(0, j);
+        out.clips[1] = out.clips[2] = name(0, j + 1);
+        out.weights[0] = 1 - v, out.weights[1] = v, out.weights[2] = 0;
+        return;
+    }
+    auto [i, u] = cell(b.xs, graph_.Var(b.xVar));
+    if (u + v <= 1) {
+        out.clips[0] = name(i, j), out.clips[1] = name(i + 1, j), out.clips[2] = name(i, j + 1);
+        out.weights[0] = 1 - u - v, out.weights[1] = u, out.weights[2] = v;
+    } else {
+        out.clips[0] = name(i + 1, j + 1), out.clips[1] = name(i, j + 1), out.clips[2] = name(i + 1, j);
+        out.weights[0] = u + v - 1, out.weights[1] = 1 - u, out.weights[2] = 1 - v;
+    }
+}
+
 std::vector<ClipPlay> GraphSwingAnim::layer0() const {
     const std::vector<ag::Instance*>& list = graph_.Layer(0);
     std::vector<ClipPlay> out;
@@ -85,7 +131,10 @@ std::vector<ClipPlay> GraphSwingAnim::layer0() const {
         bool partial = in.flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld);
         float w = partial ? in.weight : 1.0f;
         float phase = it->second.phaseVar ? graph_.Var(it->second.phaseVar) : in.phase;
-        out.insert(out.begin(), {it->second.clip, phase, w * above, in.blendSecs, in.handle});
+        ClipPlay c{};
+        corners(it->second, c);
+        c.phase = phase, c.weight = w * above, c.blendIn = in.blendSecs, c.handle = in.handle;
+        out.insert(out.begin(), std::move(c));
         above *= 1.0f - w;
     }
     return out;

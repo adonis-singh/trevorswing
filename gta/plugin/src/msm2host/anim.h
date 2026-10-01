@@ -1,7 +1,7 @@
 // Plays the retargeted MSM2 clips (trevorswing@* dictionaries, installed by anim/pack.py) on the player. While the
-// traversal swings, the ported hero graph decides: its newest layer-0 instance plays as the class's baked clip
-// (trevorswing@class, anim/bake_classes.py), crossfading in over the instance's blend time from the graph's
-// blend rule, held at the instance's phase every frame. Release / jump / zip / launch / land clips are one-shots
+// traversal swings, the ported hero graph decides: its newest layer-0 instance plays as a blend of its class's
+// baked grid clips (trevorswing@class, anim/bake_classes.py) weighted by the graph's variables, crossfading in over
+// the instance's blend time from the graph's blend rule, held at the instance's phase every frame. Release / jump / zip / launch / land clips are one-shots
 // started on state changes, blended in over 0.25 s, running on time (the ported states that request them do not
 // drive the graph yet). The traversal moves the ped; the clips have no mover tracks. No GTA natives here: the
 // clips go to a ClipSink (GTA: anim_gta.h; engine: engine/src/game).
@@ -21,7 +21,11 @@ struct ClipSink {
     virtual ~ClipSink() = default;
     // Starts dict/clip, replacing the playing one. Blend times in seconds, 0 = cut. flags: kAnim* bits.
     virtual void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) = 0;
-    virtual void setTime(float phase) = 0;  // the playing clip's phase, 0..1
+    // Starts a blend of three clips of dict (weights sum to 1), replacing the playing clip or blend.
+    virtual void playBlend(const char* dict, const std::string (&clips)[3], const float (&weights)[3], float blendIn,
+                           float blendOut, int flags) = 0;
+    virtual void setWeights(const float (&weights)[3]) = 0;  // the playing blend's weights
+    virtual void setTime(float phase) = 0;  // the playing clip's (or blend's) phase, 0..1
     virtual void setRate(float rate) = 0;
     virtual void stop(float blendOut) = 0;
     // Requests the dictionary; true once it is resident.
@@ -44,11 +48,12 @@ public:
 
 private:
     void play(const char* dict, const char* clip, float blend, int flags);
+    void playBlend(const ClipPlay& c, float blend);
 
     ClipSink& sink_;
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
-    std::string clipName_;  // storage for clip_ while a graph clip plays
+    std::string blendClips_[3];  // the graph blend playing; clip_ points at the first
     Move move_ = Move::Fall;
     uint32_t handle_ = 0;  // graph instance playing (swing)
     int plays_ = 0;
