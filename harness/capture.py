@@ -85,6 +85,9 @@ def main():
         # A frame's line is written when it enters the muxer: frames h264parse drops (seen as encoded frames
         # with an earlier PTS) and frames still in the pipeline at EOS get none.
         pts = info.get_buffer().pts
+        if pts == Gst.CLOCK_TIME_NONE:  # matroskamux drops buffers without a timestamp
+            print("capture: h264parse sent a buffer without PTS", file=sys.stderr, flush=True)
+            return Gst.PadProbeReturn.OK
         while encoded_q and encoded_q[0][0] < pts:
             print(f"capture: encoded frame at PTS {encoded_q.popleft()[0]} did not reach the muxer",
                   file=sys.stderr, flush=True)
