@@ -28,6 +28,8 @@ translation). World space is GTA's: metres, Z up, right-handed.
 | `textures.tsc` | `textures` (64), `texdata` (bytes) |
 | `collision.tsc` | `bounds` (60), `parts` (112), `polys` (32), `verts` (12, float3), `materialnames` (4, string per BoundsMaterialType index) |
 | `timecycle.tsc` | `samples` (16), `regions` (4), `tcvars` (4), `weathers` (24), `weatherfields` (8), `tcvalues` (4), `mods` (24), `modvalues` (12), `visual` (12), `visualvalues` (4), `xmlkv` (8) |
+| `peds.tsc` | `ped` (24), `bones` (100), `components` (32), `skin` (12) |
+| `clips.tsc` | `clips` (28), `anims` (48), `tracks` (12), `seqs` (16), `trackops` (8), `ops` (6), `seqdata` (bytes) |
 | `import_report.json` | counts, sources, every failure with its asset |
 
 ## World
@@ -92,3 +94,29 @@ translation). World space is GTA's: metres, Z up, right-handed.
   value (var, v1, v2).
 - `visual` / `visualvalues`: visualsettings.dat keys and their floats. `xmlkv`: every weather.xml field as
   (name string, float).
+
+## Player ped
+
+Written by the full import when its 8th argument (the outfit JSON from `engine/tools/gta_outfit.py`) is given.
+
+- `PedHeader`: model hash and name, bone and component counts, the ped's vertex range in `skin`.
+- `PedBone`: skeleton tag, name, parent index, parent-relative rest pose (rotation xyzw, translation, scale) and
+  the bind pose's model-to-bone matrix.
+- `PedComponent`: component slot 0-11 with the outfit's drawable / texture / palette indices, the drawable in
+  `drawables.tsc` (`kNone` when the slot is empty), the source files and the chosen diffuse texture.
+- `SkinVertex`: per vertex of the ped's component drawables, four skeleton bone indices and weights (/255).
+
+## Clips
+
+`tsimport --clips <gta> <out> <dict|file.ycd>...` (or the full import, for Trevor's clip sets). The sequence data is
+GTA's own, so the engine evaluates it with the ported rage code (`engine/src/core/anim.cpp`).
+
+- `Clip`: dictionary hash and name, clip hash and name, duration in seconds, animation range.
+- `ClipAnim`: the clip's start, end, rate, the crAnimation's duration, frame count, frames per sequence, flag bytes
+  +0x10 | +0x11 << 8 (0x10 has a mover, 0x100 sequences carry root motion refs), sequence and track ranges.
+- `ClipTrack`: bone tag, track (0 bone translation, 1 rotation, 2 scale, 5/6 mover translation/rotation),
+  quaternion flag.
+- `ClipSeq`: byte range of one sequence in `seqdata` (its 32-byte header followed by its data, 16-byte aligned) and
+  the first `ClipTrackOps` of the sequence (one per track of the animation).
+- `ClipTrackOps` / `ClipOp` (6 bytes, packed): the channel ops of one track in one sequence, in channel-type order:
+  type 0-8, component (for cached quaternions the reconstructed component), data dword offset, frame bit offset.
