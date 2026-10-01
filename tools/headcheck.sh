@@ -34,12 +34,14 @@ if [ $cfg -eq 0 ] && [ $bld -eq 0 ]; then
   exit 0
 fi
 [ $cfg -ne 0 ] && echo "FAIL configure at $short" || echo "FAIL build at $short"
+grep -oE '^FAILED: \[code=[0-9]+\] [^ ]+' "$LOG" | sed 's/^FAILED: \[code=[0-9]*\] /  failed target: /' | sort -u | head -12
 # Files named in compiler/CMake errors, relative to the worktree, with the commit that last touched them.
-grep -oE "$WT/[^:( ]+(:[0-9]+)?[:(].*(error|Error)[^\n]*" "$LOG" | sed "s#$WT/##" | sort -u | head -20 |
+grep -E "$WT/[^:( ]+(:[0-9]+)?[:(].*(error|Error)" "$LOG" | grep -oE "$WT/[^:( ]+(:[0-9]+:[0-9]+)?[:(].{0,160}" |
+  sed "s#$WT/##" | sort -u | head -12 |
 while IFS= read -r line; do
   f=${line%%:*}; f=${f%%(*}
-  blame=$(git -C "$REPO" log -1 --format='%h %an %s' "$REV" -- "$f" 2>/dev/null)
   echo "  $line"
-  echo "    last change: $blame"
+  echo "    last change: $(git -C "$REPO" log -1 --format='%h %s' "$REV" -- "$f" 2>/dev/null)"
 done
+grep -oE 'undefined reference to `[^'"'"']+' "$LOG" | sed 's/^/  /' | sort -u | head -8
 exit 1
