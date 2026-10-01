@@ -58,6 +58,15 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
 - Scratch goes under `data/scratch/<agent>`, never /tmp. Delete scratch, dev recordings and old test
   sets when the row they served is done (30-min notice, as in Keep the tree clean).
 
+## Look at what you render (from the user, 2026-10-02 01:55)
+
+- Every render or GTA session RESULT includes a contact sheet (6-12 frames across the run) that you have
+  looked at, and one line on what the character is doing in it.
+- sbs_host and demo_video print automatic checks; a session fails if on traversal frames anim_playing
+  (read on frame+1) is 1 on less than 90 %, the root bone yaw jumps more than 60 deg in one frame, or a
+  fall line plays after landing or starts outside a fall.
+- A READY post without the contact sheet and passing checks is not READY.
+
 ## Keep the tree clean (from the user, 2026-10-01 11:35)
 
 - Only useful things stay. When you replace a stand-in, delete the stand-in in the same commit. When a
