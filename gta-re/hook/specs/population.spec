@@ -22,10 +22,12 @@ hook ped_create d4f030
 hook veh_population f03890
   sample 9
   pre regs
+  pre crt crt 0x40
   pre stack rsp 0x300
   max_calls_per_frame 1
 
 hook ped_population d6a9d0
   pre regs
+  pre crt crt 0x40
   pre stack rsp 0x300
   max_calls_per_frame 1

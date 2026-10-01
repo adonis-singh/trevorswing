@@ -8,10 +8,14 @@
 # 200 pages one or two hops out in every traffic_3 call (tse_traffic_replay --touched + snap_paths.py). Intelligence
 # +0x20/+0x28/+0x30/+0x2b0 are other vehicles; 0xf68200 writes [[+0x2b0]+0xc10]+0x768. Intelligence +0x7c8 task
 # manager: active tree index +0x10, task pointers +0x20. dl = 1 is the full update (0xf68200 skips the scanners and
-# task tree with 0); traffic_3 had dl = 1 in 284 of 2640 calls.
+# task tree with 0); traffic_3 had dl = 1 in 284 of 2640 calls. The dumps after slices are the objects traffic_4's
+# faulting calls read only from the snapshot (snap_paths.py --faulted), by pointer path: vehicle +0x960/+0x570
+# (+0x150), +0x50 (+0x48), +0x30 (+0x10, +0x20), the driver [veh+0xca8] +0x20, intelligence +0x28/+0x8d0 (+0x20),
+# and the objects behind 0x434a958, 0x435f238, 0x435f760, 0x2e97700 and 0x4816998.
 hook veh_ai dd2140
   sample 131
   pre regs
+  pre crt crt 0x40
   pre stack rsp 0x400
   graph veh rcx 0x2000 1 160
   graph intel [rcx+0xc10] 0x1000 1 100
@@ -19,6 +23,24 @@ hook veh_ai dd2140
   pre near_intel [[[rcx+0xc10]+0x2b0]+0xc10] 0x1000
   pre timer img+0x2e97260 0x20
   pre slices img+0x44c14e0 0xc0
+  pre v960 [[rcx+0x960]+0x150] 0x1000
+  pre v570 [[rcx+0x570]+0x150] 0x1000
+  pre v50 [[rcx+0x50]+0x48] 0x1000
+  pre v30 [[rcx+0x30]+0x10] 0x1000
+  pre v30_20 [[[rcx+0x30]+0x10]+0x20] 0x1000
+  pre driver20 [[rcx+0xca8]+0x20] 0x1000
+  pre intel28 [[[rcx+0xc10]+0x28]+0x20] 0x1000
+  pre intel8d0 [[[rcx+0xc10]+0x8d0]+0x20] 0x1000
+  pre g434a958 [img+0x434a958] 0x1000
+  pre g435f238 [img+0x435f238] 0x1000
+  pre g435f238_38 [[img+0x435f238]+0x38] 0x1000
+  pre g435f238_8 [[img+0x435f238]+0x8] 0x1000
+  pre g435f760 [img+0x435f760] 0x1000
+  pre g435f760_28 [[img+0x435f760]+0x28] 0x1000
+  pre g435f760_30 [[img+0x435f760]+0x30] 0x1000
+  pre g2e97700 [img+0x2e97700] 0x1000
+  pre g2e97700_50 [[img+0x2e97700]+0x50] 0x1000
+  pre g4816998_28 [[img+0x4816998]+0x28] 0x1000
   post regs
   post veh @rcx 0x2000
   post intel [@rcx+0xc10] 0x1000
