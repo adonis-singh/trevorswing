@@ -63,6 +63,17 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   [ped+0x10a0]+0x388. 0xdde960 compares the model index [[vehicle+0x20]+0x6c] with a .data list at 0x4714964.
   0x701cb0 calls vf +0x10 of the object at .data 0x3e0c630 (else 0x12f3b0(0x341d398)).
 - phArchetype vtable 0x26585c0, vf +0x70 = 0xdac9a0 (returns [archetype+0x40]).
+- CAutomobile vtable 0x263bf70: +0x370 = 0xe0ad80, +0x378 = 0xdf1920 (post-simulation), +0x3b8 = 0xdb8a00.
+- Order per physics slice (2 slices per frame, vehicle.spec recordings): ProcessPhysics 0xdb8a00, integrator job
+  0xf27cf0 (worker thread), probe prepare 0xddd050 x4 then consume 0xddd700 x4, collider jobs 0x1077ec0 on several
+  workers (the vehicle's collider through 0x10768f0, twice), wheel contact 0xea58a0 x4, 0xe0ad80 x1, 0xdf1920 x2.
+- rand in ProcessPhysics: the import call at 0xdba11d (branch at 0xdba15d, revs veh +0x8c8 above handling
+  +0xbc + +0xdc) draws an engine-shake factor; the force goes into veh +0xb80 at 0xdbb520. Wine's ucrtbase rand
+  (RVA 0x6d200) keeps its seed in the thread data at +0x1c; the recorder term `crt` is that thread data pointer, so
+  vehicle.spec dumps the seed before and after.
+- 0xea58a0 reads stack it never writes: `insertps xmm13, [rsp+0xec], 0x30` fills the w lane with whatever the stack
+  held, stored at 0xea7c96 `movaps [rax+0x20], xmm13`. Translations take the caller's stack (lift.py --rsp-arg);
+  vehicle.spec dumps 0x4030 bytes below the entry rsp (`stk`).
 
 ## Engine port
 
@@ -79,7 +90,11 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   seed, thread-locals): ProcessPhysics 0xdb8a00 (tse::veh::processPhysics, 107 functions), wheel contact 0xea58a0
   (wheelContact), probes 0xddd050/0xddd700 (probePrep/probeConsume). Imports bound in the translation: bsearch at
   0x1ea85b1 (0x1ea8580: a .data table {u8 valid, entries*, u16 count} of 16-byte {u32 hash, ..., ptr} entries sorted
-  unsigned, comparator 0xae8f00), rand (crt.h, one seed shared with the integrator).
+  unsigned, comparator 0xae8f00), rand (crt.h, one seed shared with the integrator). Entries take the entry rsp
+  first: the caller owns the stack (0x10000 below, 0x30 above), as in the game.
+- tse_vehphys_replay --loop OUT [--lifted] runs the recorded step (the order above) on one persistent memory, the
+  first ProcessPhysics graph as start state, and compares each call's pre dumps with memory before applying them:
+  a word that differs was written by something outside these functions, an input the engine's host must produce.
 - Replay inputs: the snapshot is later than the calls, so whatever a call reads from it is stale (the player's
   CControl at .data 0x3d7ec30 read after the pad was released left the drive force at veh +0xb80 zero). --touched
   lists those pages; vehicle.spec dumps them per call: .data pages directly, heap pages by pointer paths that hold
