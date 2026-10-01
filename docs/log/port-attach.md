@@ -32,9 +32,9 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   ported in `port/dropoff/`, API `msm2/dropoff.h`, notes `docs/re/dropoff-hunter.md`. Tests `dropoff_oracle`
   (original code, random + recorded states) and `dropoff_rec` (recorded engine answers + chain), 0 mismatches
   on dev/dropoff-1; `dropoff.spec` is in testset/ from the 02:52 re-record on, so run `dropoff_rec` on the new
-  test set. GTA adapters: `msm2host/hunter.{h,cpp}` (HostHunter) and `msm2host/dropoff.{h,cpp}` (HostDropoff);
-  HostHunter's floor_probe still answers 0 until HostDropoff is wired into swing-host's ported.cpp (proposal on
-  the board 02:38).
+  test set. GTA adapters: `msm2host/hunter.{h,cpp}` (HostHunter) and `msm2host/dropoff.{h,cpp}` (HostDropoff),
+  both run every frame in `msm2host/ported.cpp` (a3ac13e): dropoff collect, hunter frame, move, dropoff issue.
+  HostHunter's floor_probe and swing physics' FloorPoint read HostDropoff.
 
 ## 2026-09-30 19:30 — Start, flag bits confirmed in code, recording spec
 
@@ -234,3 +234,16 @@ nearest-point finds. Two fixes found by the oracle: the issue arithmetic follows
 Mutation check: reference point from `point[i-1]` 5,553 mismatches, drop threshold 0.5 145 mismatches.
 Spec `harness/hook/specs/testset/dropoff.spec` (10 hooks, merges with the test set specs); dev recording
 `dev/dropoff-1` queued for the recorded stage.
+
+## 2026-10-01 04:10 (attach-port)
+
+DropoffHunter verified on recordings: `dropoff_rec` (recorded probe answers, issue/collect/highest/nearest and
+the chain in call order) 0 mismatches on dev/dropoff-1 (476,354 checks; 3 issues where the job thread read the
+hero matrix while the main thread moved it, replayed from the recorded start) and on the 9 re-recorded test-set
+sessions finished by 04:00 (2,252,714 checks). Activation 0xf0a980 ported (`activate_dropoff`), in
+`dropoff_oracle`. Wired into the GTA host (a3ac13e, edit to swing-host's ported.cpp announced on the board):
+`attach_host` 18/18 PASS with floor probes found; offline tse_game from 170,-835,30.5 swings at frame 343 and
+reaches 45.8 m/s, the same as the stand-in run. On the same 9 sessions every attach test is 0 mismatches:
+attach_rec 72 stages, attach_oracle 45, attach_point_oracle 9, attach_host 10, dropoff_oracle 10.
+demo4's swing held at street + 3 m is MSM2's floor rule (floor point + floor_offset 3.0) with RT released
+before the hero passes under the anchor; the offline run holds there for 90 frames too (board 04:08).
