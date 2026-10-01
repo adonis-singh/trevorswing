@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BIN = ROOT / "build" / "engine-world" / "engine" / "tse_ray"
+BIN = ROOT / "build" / "ew" / "engine" / "tse_ray"
 CACHE = Path(os.environ.get("TSE_CACHE", ROOT / "data" / "engine" / "cache"))
 IPL = ROOT / "data" / "engine" / "ipl_active.txt"
 

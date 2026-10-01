@@ -190,7 +190,7 @@ static_assert(sizeof(Texture) == 64);
 enum BoundKind : uint32_t { BoundStatic = 0 /* ybn, world space */, BoundArchetype = 1 /* prop, local space */ };
 enum BoundFlags : uint32_t {
     BoundInterior = 1, BoundMapGroup = 2, BoundHiDetail = 4 /* hi@ */, BoundMa = 8 /* ma@ */,
-    BoundSuperseded = 16 /* base-game ybn in an RPF a dlc_patch RPF replaced; CodeWalker drops these */
+    BoundSuperseded = 16 /* base-game ybn kept because the dlc_patch RPF replacing it is not in the DLC's own content.xml */
 };
 
 struct Bound {
