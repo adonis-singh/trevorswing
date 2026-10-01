@@ -31,7 +31,7 @@ DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 
 
 def fetch_snapshot(names, rounds=40):
-    """Pages ProcessPhysics and the write-back need beyond the recordings: run the recorded pp_process and pp_post
+    """Pages ProcessPhysics, the write-back and 0x1b50640 need beyond the recordings: run the recorded pp_process, pp_post and pp_ground
     calls on the original code
     (tse_ped_dump_trace), read every page it reports missing from the live game with peek, repeat until nothing new
     is missing. Heap addresses are this game process's, so this runs in the session that recorded them."""
@@ -44,7 +44,7 @@ def fetch_snapshot(names, rounds=40):
     for r in range(rounds):
         want = set()
         for n in names:
-            for hook in ("pp_process", "pp_post"):
+            for hook in ("pp_process", "pp_post", "pp_ground"):
                 p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--hook", hook,
                                     "--snap", str(SNAP), "--missing", str(miss)],
                                    capture_output=True, text=True, errors="replace", timeout=300)
