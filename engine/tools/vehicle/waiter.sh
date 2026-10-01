@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Waits for the gta5 lock (polls every 3 s), then boots the engine-vehicle session, records a drive with
-# record_drive.py, fetches the pages veh_physics still misses (fetch_snapshot.py), watches the writers of the vehicle
-# controls (+0x9dc steer, +0x9e4 throttle, +0x9e8 brake, +0x9ec handbrake) while the player drives, and stops the game
-# again (also on failure).
-#   engine/tools/vehicle/waiter.sh <recording name> [pad]   (log: data/engine/vehicles/waiter.log)
+# record_drive.py, fetches the pages the recorded vehicle hooks still miss (fetch_snapshot.py) and stops the game
+# again (also on failure). With KEEP=1 the game keeps running after a successful fetch (stop it with
+# engine/tools/vehicle/session.py stop).
+#   [KEEP=1] engine/tools/vehicle/waiter.sh <recording name> [pad]   (log: data/engine/vehicles/waiter.log)
 set -u
 cd "$(dirname "$0")/../../.."
 LOG=data/engine/vehicles/waiter.log
@@ -13,9 +13,11 @@ until python3 gta/harness/gtalock.py lock engine-vehicle; do sleep 3; done
 echo "$(date +%T) lock taken"
 trap 'echo "$(date +%T) stopping"; python3 engine/tools/vehicle/session.py stop' EXIT
 python3 engine/tools/vehicle/session.py start || exit 1
-python3 engine/tools/vehicle/record_drive.py "$@"
-echo "$(date +%T) recorded, exit $?"
-python3 engine/tools/vehicle/fetch_snapshot.py "$1"
-echo "$(date +%T) snapshot, exit $?"
-for off in 9dc 9e4 9e8 9ec; do python3 engine/tools/vehicle/watch_drive.py veh $off 4 1000; done
-python3 engine/tools/weather_peek.py 13 10
+python3 engine/tools/vehicle/record_drive.py "$@" || exit 1
+echo "$(date +%T) recorded"
+python3 -u engine/tools/vehicle/fetch_snapshot.py "$1" || exit 1
+echo "$(date +%T) snapshot fetched"
+if [ "${KEEP:-0}" = 1 ]; then
+  trap - EXIT
+  echo "$(date +%T) game kept running"
+fi
