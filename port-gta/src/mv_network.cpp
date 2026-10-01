@@ -855,14 +855,21 @@ struct Eval {
   // A direct child that is a state whose root is an inlined machine counts twice (GTA's weights: walk a9696a25 as the
   // old side at sync_terrain 5812 and sync_turns 7555, as the new side at sync_terrain 5934; both sides of
   // 279eb820->2ff5e9c0 at sync_sprint_stop 2094). Inside child 0 of k > 1 it counts once (a9696a25 at sync_terrain
-  // 5944). The crmt cause is not located.
+  // 5944). An inner layer whose transition has finished leaves the layers below it out, and child 0 then counts as
+  // direct (walk 83504c9c twice and runtowalk absent at gate_terrain 3291). The crmt cause is not located.
   void transitionSync(Instance::Inst& sm, size_t k) {
     Synchronizer& s = *sm.layers[k].sync;
     float ck = curve(sm.layers[k].modifier, sm.layers[k].tPrev);
     beginCollect(s);
     auto dbl = [&](size_t i) { return inlinedRoot(*sm.layers[i].state) ? 2.f : 1.f; };
-    for (size_t i = 0; i < k; i++) {
-      float lw = (k == 1 ? dbl(i) : 1.f) * (1.f - ck);
+    size_t first = 0;
+    for (size_t j = k - 1; j > 0; j--)
+      if (curve(sm.layers[j].modifier, sm.layers[j].t) >= 1.f) {
+        first = j;
+        break;
+      }
+    for (size_t i = first; i < k; i++) {
+      float lw = (k - first == 1 ? dbl(i) : 1.f) * (1.f - ck);
       for (size_t j = k - 1; j > i; j--) lw = (1.f - curve(sm.layers[j].modifier, sm.layers[j].t)) * lw;
       if (i > 0) lw = curve(sm.layers[i].modifier, sm.layers[i].t) * lw;
       collect(s, *sm.layers[i].state, lw, {s.synced, true, false, false});
@@ -1470,6 +1477,14 @@ struct Eval {
     if (n.type == NodeType::SubNetwork && in.sub) Eval{*in.sub, in.sub->net_}.active(*in.sub->root_, out);
     for (auto& k : in.kids) active(*k, out);
   }
+  void clips(const Instance::Inst& in, std::vector<Instance::ClipPhase>& out) const {
+    const Node& n = net.nodes[in.node];
+    if (n.type == NodeType::Clip && in.duration > 0) out.push_back({in.clip.name, in.time / in.duration});
+    for (auto& l : in.layers) clips(*l.state, out);
+    if (in.fallback) clips(*in.fallback, out);
+    if (n.type == NodeType::SubNetwork && in.sub) Eval{*in.sub, in.sub->net_}.clips(*in.sub->root_, out);
+    for (auto& k : in.kids) clips(*k, out);
+  }
 };
 
 Instance::Instance(const Network& net, ClipLookup clips) : net_(net), clips_(std::move(clips)) {
@@ -1540,6 +1555,12 @@ std::vector<PoseOp> Instance::pose() const {
 std::vector<uint32_t> Instance::activeStates() const {
   std::vector<uint32_t> out;
   Eval{const_cast<Instance&>(*this), net_}.active(*root_, out);
+  return out;
+}
+
+std::vector<Instance::ClipPhase> Instance::activeClips() const {
+  std::vector<ClipPhase> out;
+  Eval{const_cast<Instance&>(*this), net_}.clips(*root_, out);
   return out;
 }
 

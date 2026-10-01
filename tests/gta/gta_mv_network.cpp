@@ -518,6 +518,8 @@ int main(int argc, char** argv) {
       prev = states;
       std::printf("%llu%s\n  states:", (unsigned long long)f, line.c_str());
       for (uint32_t s : states) std::printf(" %08x", s);
+      std::printf("\n  clips:");
+      for (const auto& c : p.ped.activeClips()) std::printf(" %08x@%.7f", c.clip, c.phase);
       std::printf("\n");
     }
     return 0;

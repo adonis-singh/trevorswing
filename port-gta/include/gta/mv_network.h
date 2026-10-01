@@ -184,6 +184,12 @@ class Instance {
   std::vector<PoseOp> pose() const;
   // Active state names from the root down, for diagnostics.
   std::vector<uint32_t> activeStates() const;
+  // Clips of every active state and transition layer with their phases, for diagnostics.
+  struct ClipPhase {
+    uint32_t clip;
+    float phase;
+  };
+  std::vector<ClipPhase> activeClips() const;
 
   struct Inst;
 
