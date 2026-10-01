@@ -308,6 +308,12 @@ struct Replay : anim::AnimGraph, ProcEngine {
   }
   void TargetNotify() override { fail(frame, "TargetNotify"); }
   void MoverTimeScales() override { tscale.pop(frame, "time scales not recorded"); }
+  Layer0Inst Layer0Instance() override { fail(frame, "0x28b6720 layer 0 instance not recorded"); }
+  RootDelta ClipRootDelta() override { fail(frame, "0x28cbcf0 not recorded"); }
+  RootDelta Layer0Root(float, float) override { fail(frame, "0x28cbdd0 not recorded"); }
+  RootDelta GraphRoot(float, float) override { fail(frame, "0x28cbd60 not recorded"); }
+  Vec3 ActorPosition() override { fail(frame, "0x29ba760 not recorded"); }
+  void WallNormalSet(const Vec3&) override { fail(frame, "0x10bb390 not recorded"); }
   size_t nFace = 0;
   void GraphRootPose(Quat* q, Vec3* t) override {
     auto d = align->pre_dump("gpose");

@@ -62,3 +62,9 @@ add_test(NAME launch_host COMMAND launch_host ${PROJECT_SOURCE_DIR}/data/gta/led
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/perch.tpt
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/launch.tpl
                                               ${PROJECT_SOURCE_DIR}/data/anim/graph)
+
+# Oracle: HeroStateZipToWall processor and driver overrides (port/launch/wall.cpp) and the root motions 0x13a32d0 /
+# 0x13a3a90 (port/launch/proc.cpp) against the originals on random states (needs the game files).
+add_executable(launch_wall_oracle wall_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(launch_wall_oracle PRIVATE msm2port)
+add_test(NAME launch_wall_oracle COMMAND launch_wall_oracle)

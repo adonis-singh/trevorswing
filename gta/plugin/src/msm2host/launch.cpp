@@ -579,6 +579,26 @@ struct HostLaunch::Impl {
         L::WarpEngine& Warp() override { return warp; }
         void TargetNotify() override {}     // no BendableLine component on LS LedgePaths
         void MoverTimeScales() override {}  // STAND-IN: hero component 0xc22b210 not on the host
+        const ag::Instance& layer0() {
+            const ag::Instance* in = m.graph.Current(0);
+            if (!in) throw std::logic_error("HostLaunch: root motion with layer 0 empty");
+            return *in;
+        }
+        L::Layer0Inst Layer0Instance() override {
+            const ag::Instance& in = layer0();
+            return {in.phase, in.duration, in.rate};
+        }
+        L::RootDelta ClipRootDelta() override { return {{0.0f, 0.0f, 0.0f, 1.0f}, m.clipRoot(layer0())}; }
+        // STAND-IN: root motion linear in time over the layer 0 clip's whole-clip translation, no rotation.
+        L::RootDelta Layer0Root(float t0, float t1) override {
+            const ag::Instance& in = layer0();
+            const Vec3 r = m.clipRoot(in);
+            const float k = (t1 - t0) / in.duration;
+            return {{0.0f, 0.0f, 0.0f, 1.0f}, {r.x * k, r.y * k, r.z * k}};
+        }
+        L::RootDelta GraphRoot(float t0, float t1) override { return Layer0Root(t0, t1); }
+        Vec3 ActorPosition() override { return m.heroPos(); }
+        void WallNormalSet(const Vec3&) override {}  // STAND-IN: hero component +0xea0 not on the host
     };
 
     struct PEnterQ final : L::EnterEngine {

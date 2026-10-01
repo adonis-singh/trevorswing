@@ -170,6 +170,12 @@ struct RootDelta {
   Quat q;
   Vec3 t;
 };
+// Layer 0 clip instance fields read by 0x13a32d0.
+struct Layer0Inst {
+  float Phase;     // +0x3f0 fraction of the duration played
+  float Duration;  // +0x400
+  float Rate;      // +0x404
+};
 
 // One root-motion window of the sample (0x32d0f90 output, 0x7c bytes with the remaining time).
 struct WarpWindow {
@@ -303,7 +309,8 @@ struct ZipToPointLaunch {
   uint8_t pad4e2[2];
   uint32_t F4e4;             // +0x4e4 td +0x7c
   uint8_t F4e8;              // +0x4e8
-  uint8_t pad4e9[0x4f8 - 0x4e9];
+  uint8_t pad4e9[0x4ec - 0x4e9];
+  Vec3 LateOffset;           // +0x4ec added by LateRoot 0x13a3a90 (0 at vf10 0x1399c10, no other writer)
   uint32_t ObjFlags;         // +0x4f8 bits mirrored to [+0xf0]+0xa8 (StartFlying)
   uint8_t AltSetup;          // +0x4fc ZipSpeedSetup uses 0x139f5f0
   uint8_t F4fd, F4fe, F4ff, F500, F501, F502, F503, F504, F505, F506, F507;  // +0x4fd..+0x507
@@ -413,8 +420,9 @@ struct ProcEngine : QueryEngine {
   virtual void HeroMove(const FlightStep& s) = 0;  // HeroState_Move 0x119e880(p, &Disp, &Facing, 0)
   virtual void MoverMove(const RootStep& s) = 0;   // MoverStandard_Move 0x35145b0(mover, &Vel, &Facing, Faced, 0)
   virtual uint32_t GraphHash(uint32_t var) = 0;  // 0x28cc260(g, var)
-  // 0x139e770 without the empty vf+0xf8: h = 0x28ce180(g, clip, 0); instance 0x28b6720(h): *range =
-  // EntityConfig_Range(hero, instance, 0x3bff28c9); 0x28cc150(g, h). False without an instance.
+  // 0x139e770: h = 0x28ce180(g, clip, 0); instance 0x28b6720(h): *range = EntityConfig_Range(hero, instance,
+  // 0x3bff28c9), vf+0xf8(p, instance, clip) (empty in the base, WallClipStarted for ZipToWall); 0x28cc150(g, h).
+  // False without an instance.
   virtual bool WindowClipRange(uint32_t clip, float* range) = 0;
   // Message 0xd351d5b3 (0x2a3eea0, list 0xbb51c20, hero id) with +0x138 = target, flags |= 0x200.
   virtual void FlightDoneMessage(uint32_t target) = 0;
@@ -422,6 +430,13 @@ struct ProcEngine : QueryEngine {
   virtual void TargetNotify() = 0;  // +0x100 entity (0x28a8970), component 0xae9d900: 0xba4e20(comp, hero id)
   virtual void MoverTimeScales() = 0;  // 0x139e660 with +0x500: hero component 0xc22b210 setters 0x350c8e0,
                                        // 0x350cab0, 0x350c7e0, 0x350cbb0 with 3.0
+  // Root motion reads of 0x13a32d0 / 0x13a3a90.
+  virtual Layer0Inst Layer0Instance() = 0;  // 0x28d2480(g+0x70) -> 0x28b6720 (not null-checked)
+  virtual RootDelta ClipRootDelta() = 0;    // 0x28cbcf0(g, &out) = 0x28cbe50(g, layer 0, out, 0, 1e6)
+  virtual RootDelta Layer0Root(float t0, float t1) = 0;  // 0x28cbdd0(g, layer 0 instance, &out, t0, t1)
+  virtual RootDelta GraphRoot(float t0, float t1) = 0;   // 0x28cbd60(g, &out, t0, t1) on layer 0
+  virtual Vec3 ActorPosition() = 0;         // Driver_ActorPosition 0x29ba760(p)
+  virtual void WallNormalSet(const Vec3& n) = 0;  // 0x10bb390([[p+0xf0]+0xf0], &n, 1): its +0xeac and +0xea0
 };
 
 // vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
@@ -450,6 +465,12 @@ HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e);
 // is blended in over LayerTime(0) in [a, b]. SetUp is true, Vel = new position - hero position.
 HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, float b, anim::AnimGraph& g,
                ProcEngine& e);
+// vf+0xc0 0x139b230: Mul(PlantedWorld, PlantWorld).
+Mat4 PlantedTarget(const ZipToPointLaunch& p);
+// 0x13a3a90(p, dt, frame): the clip's root motion since t0 (F4d0 in PhasePlanted, else FlyMaxT) applied in
+// `frame` (p.Target when null) plus LateOffset: Vel = that point - ActorPosition, Basis = BasisFromDirY(up,
+// row 2 of QuatToMat(root q) * frame) with up its row 1, or (0, 1, 0) when that row's y > 0.995. SetUp is true.
+HoldStep LateRoot(const ZipToPointLaunch& p, const Mat4* frame, anim::AnimGraph& g, ProcEngine& e);
 struct FlightStep {
   Vec3 Disp, Facing;  // arguments of Move 0x119e880
 };
@@ -478,7 +499,7 @@ FlightStep FlyRootPaced(ZipToPointLaunch& p, const Mat4& hero, const Vec3& vel, 
 // direction). Fly: FlightUpdate with Substate 0 (the caller supplies TargetSlow); else with TimeInPhase in
 // [FlyMinT, FlyMaxT]: FlyRootPaced with F4b0 > 0 or Substate 2, else the motion warp curve (SetFrame
 // 0x32d1dc0 to the hero position facing the target forward, WarpUpdate toward the target with t = FlyMaxT, Move
-// by the difference). The fly motions 0x13a3a90 (past FlyMaxT) and 0x13a29a0 (before FlyMinT) abort.
+// by the difference); past FlyMaxT LateRoot(p.Target). The fly motion 0x13a29a0 (before FlyMinT) aborts.
 // Other phases: FlightUpdate.
 void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGraph& g, ProcEngine& e);
 

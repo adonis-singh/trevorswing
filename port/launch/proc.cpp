@@ -265,16 +265,16 @@ HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e) {
   return s;
 }
 
-HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, float b, anim::AnimGraph& g,
-               ProcEngine& e) {
-  float t = g.LayerTime(0);
-  Quat lq = e.LayerRootQuat();
-  Quat pq;
-  Vec3 pv;
-  e.GraphRootPose(&pq, &pv);
-  Mat3 T3 = {{{T.r[0].x, T.r[0].y, T.r[0].z}, {T.r[1].x, T.r[1].y, T.r[1].z}, {T.r[2].x, T.r[2].y, T.r[2].z}}};
-  Mat3 c = MulM3(Inverse(MulM3(QuatToMat(lq), T3)), basis);
-  Mat3 d = MulM3(QuatToMat(pq), T3);
+static Mat3 Rot3(const Mat4& m) {
+  return {{{m.r[0].x, m.r[0].y, m.r[0].z}, {m.r[1].x, m.r[1].y, m.r[1].z}, {m.r[2].x, m.r[2].y, m.r[2].z}}};
+}
+
+// The turn of 0x13a3e40 / 0x13a32d0: (QuatToMat(pq) * T3) * MatSlerp(I, Inverse(QuatToMat(lq) * T3) * basis, f),
+// f = (t - a) / (b - a) saturated (|b - a| <= 1e-4: 0 before a, 0.5 at a, 1 after).
+static Mat3 AlignTurn(const Quat& lq, const Quat& pq, const Mat4& T, const Mat3& basis, float t, float a, float b) {
+  const Mat3 T3 = Rot3(T);
+  const Mat3 c = MulM3(Inverse(MulM3(QuatToMat(lq), T3)), basis);
+  const Mat3 d = MulM3(QuatToMat(pq), T3);
   float w = b - a, f;
   if (fabs_bits(w) > FloatFromBits(0x38d1b717))
     f = fmin_sse(fmax_sse((t - a) / w, 0.0f), 1.0f);
@@ -283,14 +283,72 @@ HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, floa
   else
     f = a < t ? 1.0f : 0.5f;
   const Mat3 id = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+  return MulM3(d, MatSlerp(id, c, f));
+}
+
+HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, float b, anim::AnimGraph& g,
+               ProcEngine& e) {
+  float t = g.LayerTime(0);
+  Quat lq = e.LayerRootQuat();
+  Quat pq;
+  Vec3 pv;
+  e.GraphRootPose(&pq, &pv);
   HoldStep s{};
-  s.Basis = MulM3(d, MatSlerp(id, c, f));
+  s.Basis = AlignTurn(lq, pq, T, basis, t, a, b);
   s.SetUp = true;
   s.Up = s.Basis.r[1];
   Vec3 pos = {(pv.z * T.r[2].x + T.r[0].x * pv.x) + (T.r[3].x + pv.y * T.r[1].x),
               (pv.y * T.r[1].y + T.r[3].y) + (pv.x * T.r[0].y + pv.z * T.r[2].y),
               (pv.x * T.r[0].z + pv.z * T.r[2].z) + (pv.y * T.r[1].z + T.r[3].z)};
   s.Vel = {pos.x - hero.r[3].x, pos.y - hero.r[3].y, pos.z - hero.r[3].z};
+  return s;
+}
+
+HoldStep LateRoot(const ZipToPointLaunch& p, const Mat4* frame, anim::AnimGraph& g, ProcEngine& e) {
+  const float t = g.LayerTime(0);
+  const RootDelta r = e.GraphRoot(p.Phase == p.PhasePlanted ? p.F4d0 : p.FlyMaxT, t);
+  Mat4 M;
+  if (frame)
+    M = *frame;
+  else
+    std::memcpy(&M, p.Target, sizeof M);
+  const Vec3 a = e.ActorPosition();
+  const Vec3& v = r.t;
+  HoldStep s{};
+  s.Vel = {((((M.r[0].x * v.x + M.r[1].x * v.y) + M.r[2].x * v.z) + M.r[3].x) + p.LateOffset.x) - a.x,
+           ((((M.r[0].y * v.x + M.r[1].y * v.y) + M.r[2].y * v.z) + M.r[3].y) + p.LateOffset.y) - a.y,
+           ((((M.r[0].z * v.x + M.r[1].z * v.y) + M.r[2].z * v.z) + M.r[3].z) + p.LateOffset.z) - a.z};
+  const Mat3 F = MulM3(QuatToMat(r.q), Rot3(M));
+  s.Up = F.r[1].y > 0.995f ? Vec3{0.0f, 1.0f, 0.0f} : F.r[1];
+  s.Basis = BasisFromDirY(s.Up, F.r[2]);
+  s.SetUp = true;
+  return s;
+}
+
+HoldStep WarpToFrame(const ZipToPointLaunch& p, const Mat4& hero, float dt, const Mat4& frame, float end,
+                     anim::AnimGraph& g, ProcEngine& e) {
+  const Layer0Inst in = e.Layer0Instance();
+  const float t = g.LayerTime(0);
+  const float now = in.Duration * in.Phase, dtr = dt * in.Rate, te = fmin_sse(in.Duration, end);
+  if (t >= te) return LateRoot(p, &frame, g, e);
+  const Vec3 v = e.GraphRootVelocity();
+  Quat pq;
+  Vec3 pv;
+  e.GraphRootPose(&pq, &pv);
+  const RootDelta whole = e.ClipRootDelta();
+  const RootDelta rest = e.Layer0Root(now, te);
+  const float lenRest = Len(rest.t), lenWhole = Len(whole.t);
+  float k;
+  if (lenRest >= 0.001f)
+    k = Len(v) / lenRest;
+  else
+    k = 0.001f < lenWhole ? 1.0f : dtr / (te - t);
+  k = Sat(k);
+  HoldStep s{};
+  s.Vel = {k * (frame.r[3].x - hero.r[3].x), k * (frame.r[3].y - hero.r[3].y), k * (frame.r[3].z - hero.r[3].z)};
+  s.Basis = AlignTurn(whole.q, pq, PlantedTarget(p), Rot3(frame), t, 0.0f, te);
+  s.SetUp = true;
+  s.Up = s.Basis.r[1];
   return s;
 }
 
@@ -440,9 +498,12 @@ void PhaseMotion(ZipToPointLaunch& p, const Mat4& hero, float dt, anim::AnimGrap
   } else {
     const float tip = ph == p.PhaseFly ? e.TimeInPhase() : 0.0f;
     if (ph == p.PhaseFly && p.Substate != 0) {
-      const char* missing = tip > p.FlyMaxT ? "0x13a3a90" : !(tip >= p.FlyMinT) ? "0x13a29a0" : nullptr;
-      if (missing) {
-        std::fprintf(stderr, "PhaseMotion: fly motion %s not ported\n", missing);
+      if (tip > p.FlyMaxT) {
+        e.ApplyHold(LateRoot(p, nullptr, g, e));
+        return;
+      }
+      if (!(tip >= p.FlyMinT)) {
+        std::fprintf(stderr, "PhaseMotion: fly motion 0x13a29a0 not ported\n");
         std::abort();
       }
       if (!(0.0f >= p.F4b0) || p.Substate == 2) {
