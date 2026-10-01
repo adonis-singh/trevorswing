@@ -185,7 +185,10 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     zt::SessionLines lines(dir, q, st, zp, tg);
     auto rec = ts::Recording::load(dir);
-    if (!rec.hook_by_name("zip_mgr_isa") || !rec.hook_by_name("zip_cq_id") || !rec.hook_by_name("zip_ctx")) continue;
+    if (!rec.hook_by_name("zip_mgr_isa") || !rec.hook_by_name("zip_cq_id") || !rec.hook_by_name("zip_ctx")) {
+      std::printf("%s: skipped, recorded without the zip_mgr_isa/zip_cq_id/zip_ctx hooks\n", dir.c_str());
+      continue;
+    }
     auto fallbacks = rec.calls("zip_fallback");
     uint32_t rng[4] = {};
     msm2host::HostZip z(tuning, rng);
