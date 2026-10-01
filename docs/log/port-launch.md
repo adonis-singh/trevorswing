@@ -24,6 +24,24 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   coverage session reaches. Coverage session: `zsh data/tmp/rec_launchcov1.sh` (data/tmp/launch_cov.spec,
   counts per function + the phase block; queued for the msm2 lock behind msm2-harness). Step 2: HostLaunch
   in gta/plugin/src/msm2host/launch.{h,cpp} over perch-issue's HostPerch target.
+- 04:20 state. Ported (9407086, 71a9df3): port/launch/proc.cpp PlayRate (vf33), IntroNext (0x13a1af0),
+  ArrivePlanted/ArriveWindow (0x139d2b0/0x139d570), StartFlying (0x13a12f0) over anim::AnimGraph + ProcEngine
+  (launch.h); vf35 = anim::ZipAnimVars (anim's). Test tests/launch/proc_test.cpp (pr_* hooks in launch.spec),
+  direct build `sh data/tmp/build_launch.sh` makes data/build-launch/direct/launch_proc. Recording dev/launch-15
+  (`zsh data/tmp/rec_launch15.sh`, queued for the msm2 lock) is the first with pr_* hooks: run
+  `launch_proc data/recordings data/tmp/l15.txt` (create l15.txt = `dev/launch-15`) and fix mismatches.
+  Circular inputs in the test (stated in its header): mover velocity of 0x13a1af0, fly clip duration.
+  Fail-fast cases: tracker velocity branch (+0x502 with a tracker), target kind unknown with +0x503.
+- Motion warp (engine, proc +0x248; StartFlying init, sub-motions update 824x per session): decoded init
+  0x32d1340, update 0x32d21a0, sample 0x32d16f0, root sampler 0x32d0f90 (pointlaunch.md section 5). Every root
+  motion input is RootDelta = 0x28cbdd0(comp, inst, t0, t1) -> 0x28d79e0 (anim runtime clip evaluation).
+  Asked anim/anim-blend on the board (04:03) whether runtime clip root sampling is on their list; no answer
+  yet. Plan: port the warp (port/anim/warp.cpp or port/launch/warp.cpp) against a RootDelta query, difftest
+  with hooks on 0x28cbdd0 from the warp call sites. Still to decode: 0x32d22b0 (translation warp: target
+  point into S+0x40 space; with W+0x9f the root heading is turned toward it by QuatFromTo of the XZ
+  directions, decoded to line 210 of data/tmp/p_32d22b0.txt), 0x32d1e80 (rotation), 0x32d1120.
+- Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
+  0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
   with launch.spec from f6fd95c or later (msm2-harness); `launch_segment/gather/post` exit 1 on
   recordings without their hooks.
