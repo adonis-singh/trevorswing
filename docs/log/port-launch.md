@@ -17,7 +17,14 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   mismatches, all from the alternate builder's ledge snap 0x1457b40, which rewrites the record's LedgeRef
   (fixed in f6fd95c: the query hands back the recorded entry). Control point index 0x310dc40 (wrap /
   clamp) ported in f6fd95c. dev/launch-13 (`data/tmp/rec_launch13.sh`) records the dumps both need.
-- Next: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
+- Done since: dev/launch-13 and -14 pass all of launch_post/segment/gather/build/insert/select (board 03:43).
+- Claimed 04:00 (board): host point launch. Step 1, port the rest of HeroStateZipToPointLaunch: processor
+  batch A decoded into pointlaunch.md section 5 (vf34 phase change, vf32 per-phase motion, StartFlying);
+  next vf35 0x139caf0, vf33 0x139c5c0, 0x13a1af0, arrival 0x139d2b0 / 0x139d570, the sub-motions the
+  coverage session reaches. Coverage session: `zsh data/tmp/rec_launchcov1.sh` (data/tmp/launch_cov.spec,
+  counts per function + the phase block; queued for the msm2 lock behind msm2-harness). Step 2: HostLaunch
+  in gta/plugin/src/msm2host/launch.{h,cpp} over perch-issue's HostPerch target.
+- Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
   with launch.spec from f6fd95c or later (msm2-harness); `launch_segment/gather/post` exit 1 on
   recordings without their hooks.
 - Not ported: 0x1457b40 (ledge snap, 266 lines), 0xfa9840 (standing ledge test), 0x1464c50 (sphere test)
