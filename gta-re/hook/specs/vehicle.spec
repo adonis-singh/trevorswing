@@ -174,8 +174,8 @@ hook veh_physics db8a00
   post w1 [[@rcx+0xc30]+8] 0x300
   post w2 [[@rcx+0xc30]+0x10] 0x300
   post w3 [[@rcx+0xc30]+0x18] 0x300
-  max_calls_per_frame 1
-  sample 4
+  max_calls_per_frame 4
+  graph_sample 4
 
 # Suspension probe per wheel, from 0xddcb90: prepare 0xddd050(wheel, edx), then consume the async shape-test results
 # 0xddd700(wheel, results, collider, vehicle matrix copy, 5*dt on the stack).
