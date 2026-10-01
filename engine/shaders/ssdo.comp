@@ -1,0 +1,87 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+// Directional obscurance, ported from GTA V Enhanced CS_DirectionalObscurance_6samples_dualRadii_2SSROSamples
+// (fxdb 12251; SSDO_Compute pass 3, the technique byte 0x142fa61e4; fn_34e540 "SSDO Process"), at the SSDO
+// resolution (1/4 per axis). Per pixel: the nearest (checkerboard: farthest) of the 2 x 2 depths under the pixel and
+// its normal; 6 directions in a spiral rotated by blue noise, each sampled both ways at two screen radii in the
+// linear depth of ssdo_downscale.comp; per sample saturate(N.v) * a / (|v|^2 + a) with a the radius' disc area; the
+// obscurance (1 - sum / 2 * k) * (1 - saturate(sunDirection . bent vector * k)), k = gSSAOParams5.y / 12, raised to
+// gSSAOParams0.x. Output as GTA packs it: x = obscurance byte | half depth << 16, y = the normal's bytes. Byte 1 of x
+// (the specular occlusion of the 2 SSRO samples) feeds only the AO target's y, which no ported shader reads, and is 0.
+#include "globals.glsl"
+#include "ssdo.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 8) uniform sampler clampSamp;
+layout(set = 2, binding = 1) uniform texture2D gbuf1;
+layout(set = 2, binding = 4) uniform texture2D depthTex;
+layout(set = 2, binding = 9) uniform texture2D ssdoDepth;
+layout(set = 2, binding = 13, rg32ui) uniform writeonly uimage2D outPacked;
+
+const vec2 kGatherOffset[4] = vec2[](vec2(-1.0, 1.0), vec2(1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0));
+// direction k = rotate((c, s), A_k + i B_k) at length (k + 1) / 6
+const vec2 kSpiral[6] = vec2[](vec2(0.14433758, 0.08333332), vec2(0.28867513, -0.16666669), vec2(-4e-8, -0.5),
+                               vec2(-0.5773503, -0.33333328), vec2(-0.7216879, 0.4166666), vec2(1.7e-7, 1.0));
+
+// PointTexture1: the linear depth at the texel under uv, clamped to the edge
+float sampleDepth(vec2 uv) {
+    ivec2 size = textureSize(ssdoDepth, 0);
+    return texelFetch(ssdoDepth, clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1), 0).x;
+}
+
+void main() {
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(id, uvec2(imageSize(outPacked))))) return;
+    vec2 pc = vec2(id) + 0.5;
+    vec2 uv = G.ssdoResultSize.zw * pc;
+
+    vec4 g = textureGather(sampler2D(depthTex, clampSamp), uv);
+    float far = max(max(g.x, g.y), max(g.z, g.w));
+    float pick = ((id.x ^ id.y) & 1u) == 0u ? min(min(g.x, g.y), min(g.z, g.w)) : far;
+    uint i = pick == g.y ? 1u : pick == g.z ? 2u : pick == g.w ? 3u : 0u;
+    float d = g[i];
+    if (d == 0.0 || far == 0.0) return;
+    vec2 off = kGatherOffset[i] * 0.5 * G.ssdoResultSize.zw * G.gSSAOParams5.x;
+    vec4 nTex = texelFetch(gbuf1, ivec2(floor((uv + off) * G.screenSize.xy)), 0);
+    vec3 n = nTex.xyz * 2.0 - 1.0;
+    float D = linearDepth(d);
+    float phase = fract(blueNoise(id) + float(kFrame & 15u) * kGolden);
+    vec3 nv = vec3(dot(G.viewInverse[0].xyz, n), -dot(G.viewInverse[1].xyz, n), -dot(G.viewInverse[2].xyz, n));
+    float angle = phase * 6.2831855 + 0.45;
+    float s = sin(angle), c = cos(angle);
+
+    float ax = 2.0 / G.ssdoProj.x, ay = 2.0 / G.ssdoProj.y, bx = -1.0 / G.ssdoProj.x, by = -1.0 / G.ssdoProj.y;
+    vec2 P = vec2(bx + ax * uv.x, by + ay * uv.y) * D;
+    float Dc = max(0.01, D);
+    float radius[2] = float[](clamp(G.ssdoProj.x * G.gSSAOParams5.z / Dc, G.gSSAOParams0.z, G.gSSAOParams0.w),
+                              clamp(G.ssdoProj.x * G.gSSAOParams5.w / Dc, G.gSSAOParams0.z, G.gSSAOParams0.w));
+    float sum = 0.0;
+    vec3 bent = vec3(0.0);
+    for (int r = 0; r < 2; r++) {
+        float w = ax * D * radius[r];
+        float area = w * w * 3.1415927;
+        for (int k = 0; k < 6; k++) {
+            vec2 dir = radius[r] * vec2(c * kSpiral[k].x - s * kSpiral[k].y, c * kSpiral[k].y + s * kSpiral[k].x);
+            for (int side = 0; side < 2; side++) {
+                vec2 q = side == 0 ? uv + dir : uv - dir;
+                float L = sampleDepth(q);
+                vec3 v = vec3(L * (q.x * ax + bx) - P.x, L * (q.y * ay + by) - P.y, L - D);
+                float l2 = dot(v, v);
+                vec3 vh = v * inversesqrt(l2);
+                float o = clamp(dot(nv, vh), 0.0, 1.0) * area / (l2 + area);
+                sum += o;
+                bent += o * vh;
+            }
+        }
+    }
+    bent *= vec3(0.5, -0.5, -0.5);
+    float k12 = G.gSSAOParams5.y * 0.083333336;
+    vec3 bentWorld = bent.x * G.viewInverse[0].xyz + bent.y * G.viewInverse[1].xyz + bent.z * G.viewInverse[2].xyz;
+    float base = (1.0 - sum * 0.5 * k12) * (1.0 - clamp(dot(G.gDirectionalLight.xyz, k12 * bentWorld), 0.0, 1.0));
+    float ao = max(exp2(log2(base) * G.gSSAOParams0.x), 0.003921569);
+
+    uint x = uint(clamp(ao, 0.0, 1.0) * 255.0) | (packHalf2x16(vec2(d, 0.0)) << 16u);
+    uvec3 nb = uvec3(clamp(nTex.xyz, 0.0, 1.0) * 255.0);
+    imageStore(outPacked, ivec2(id), uvec4(x, nb.x + (nb.y << 8u) + (nb.z << 16u), 0u, 0u));
+}

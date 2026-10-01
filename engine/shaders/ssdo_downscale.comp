@@ -1,0 +1,21 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+// SSDO input, ported from GTA V Enhanced CS_DownscaleInputRandom (fxdb 12271; pass 25 "SSDO Downscale Input" of
+// fn_4a41c0): the linear depth of one texel per SSDO texel's block (GTA's 4 x 4; here ssdoParams.y wide, the engine's
+// target being supersampled), at a blue-noise offset ("Linear Depth Sixteenth").
+#include "globals.glsl"
+#include "ssdo.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 2, binding = 4) uniform texture2D depthTex;
+layout(set = 2, binding = 12, r32f) uniform writeonly image2D outDepth;
+
+void main() {
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(id, uvec2(imageSize(outDepth))))) return;
+    float n = fract(blueNoise(id) + float(kFrame) * kGolden);
+    float block = G.ssdoParams.y;
+    uvec2 p = uvec2(uint(n * block), uint(fract(n + kGolden) * block)) + id * uint(block);
+    imageStore(outDepth, ivec2(id), vec4(linearDepth(texelFetch(depthTex, ivec2(p), 0).x)));
+}

@@ -4,7 +4,8 @@
 // data/engine/shaders_glsl/*PS_directional_standard*). Inputs are the G-buffer targets written by gbuffer.frag.
 // Reproduced: GTA's specular exponent remap, Schlick-style fresnel on N.V and L.H, normalised Blinn-Phong,
 // natural / artificial ambient with the push/scale on N.z and the directional ambient term, emissive, the 4-tap
-// depth-aware shadow filter. Not reproduced (documented in docs/engine/RENDER_VERIFICATION.md): SSAO (1), ray-traced
+// depth-aware shadow filter, the SSAO target (x) on both ambient occlusions when gb3.a > 0.5 (raytracingFlags.y 1).
+// Not reproduced (documented in docs/engine/RENDER_VERIFICATION.md): ray-traced
 // shadows/AO/reflections, indirect light, the multi-bounce AO fit (taken only when gb3.a <= 0.5, never for world
 // shaders), the reflection probe (paraboloid reflection map; black until it is rendered), interiors (stencil bit 8).
 #include "globals.glsl"
@@ -14,6 +15,7 @@ layout(set = 2, binding = 1) uniform texture2D gbuf1;
 layout(set = 2, binding = 2) uniform texture2D gbuf2;
 layout(set = 2, binding = 3) uniform texture2D gbuf3;
 layout(set = 2, binding = 4) uniform texture2D depthTex;
+layout(set = 2, binding = 11) uniform texture2D aoTex;
 
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 outColor;
@@ -50,7 +52,8 @@ void main() {
     float shadow = gb2Shadow(p, depth);
 
     float reflFlag = g3.w > 0.5 ? clamp((g3.w - 0.5) * 2.0, 0.0, 1.0) : clamp(g3.w * 2.0, 0.0, 1.0);
-    float natA = g3.x, artA = g3.y;  // SSAO = 1
+    float ao = g3.w > 0.5 ? texelFetch(aoTex, p, 0).x : 1.0;
+    float natA = g3.x * ao, artA = g3.y * ao;
     float nat = (natA * natA * 2.0) * (natA * natA * 2.0);
     float art = (artA * artA * 2.0) * (artA * artA * 2.0);
 

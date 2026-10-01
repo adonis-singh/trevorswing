@@ -56,6 +56,15 @@ static const uint32_t kBloomFrag[] = {
 static const uint32_t kExposureComp[] = {
 #include "exposure.comp.inc"
 };
+static const uint32_t kSsdoDownscaleComp[] = {
+#include "ssdo_downscale.comp.inc"
+};
+static const uint32_t kSsdoComp[] = {
+#include "ssdo.comp.inc"
+};
+static const uint32_t kSsdoUpscaleComp[] = {
+#include "ssdo_upscale.comp.inc"
+};
 static const uint32_t kShadowVert[] = {
 #include "shadow.vert.inc"
 };
@@ -154,8 +163,9 @@ constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, Spe
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
 // fxtextures.tsc order (engine/importer/FxTextures.cs)
 constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kFxPerlinBase = 3, kFxNoise16 = 4, kFxDither = 5, kFxMoon = 6,
-                   kFxCorona = 7, kFxStarfield = 8;
+                   kFxCorona = 7, kFxStarfield = 8, kFxBlueNoise = 9;
 constexpr uint32_t kPerlinRes = 512;  // PERLIN_NOISE_MAP (fn_b745e0)
+constexpr uint32_t kSsdoDivisor = 4;  // SSDO targets: screen / table 0x1424a6658[0x142fa61e0] (fn_339fe0), index 0 in the dump
 
 // engine/shaders/globals.glsl
 struct Globals {
@@ -191,6 +201,8 @@ struct Globals {
     Vec4f skyVariant, skyTextures;
     Vec4f sunDisc, skyStars;
     Vec4f coronaParams, coronaBase;
+    Vec4f ssdoProjParams, gSSAOParams0, gSSAOParams5, ssdoResultSize, ssdoProj, ssdoParams;
+    std::array<Vec4f, 3> viewInverse;
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -267,7 +279,7 @@ struct Renderer::Impl {
     uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
     uint32_t spriteBrightnessVar, spriteTwinkleVar;
     uint32_t skySunHdrVar, skyMoonItenVar, skyStarsItenVar, skySunDiscSizeVar, skyMoonDiscSizeVar;
-    uint32_t lodMultVar;
+    uint32_t lodMultVar, ssaoIntenVar;
     std::array<uint32_t, 7> lodMultLevelVar;  // per rage::eLodType
     DistantHours distantHours;
 
@@ -282,7 +294,8 @@ struct Renderer::Impl {
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
                pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
-               pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE;
+               pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE, pSsdoDownscale = VK_NULL_HANDLE, pSsdo = VK_NULL_HANDLE,
+               pSsdoUpscale = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf;
     uint32_t skyIndexCount = 0;
@@ -320,6 +333,7 @@ struct Renderer::Impl {
           skySunDiscSizeVar(timecycle.var("sky_sun_disc_size")),
           skyMoonDiscSizeVar(timecycle.var("sky_moon_disc_size")),
           lodMultVar(timecycle.var("lod_mult")),
+          ssaoIntenVar(timecycle.var("ssao_inten")),
           lodMultLevelVar{timecycle.var("lod_mult_hd"), timecycle.var("lod_mult_lod"), timecycle.var("lod_mult_slod1"),
                           timecycle.var("lod_mult_slod2"), timecycle.var("lod_mult_slod3"), timecycle.var("lod_mult_orphanhd"),
                           timecycle.var("lod_mult_slod4")},
@@ -367,7 +381,7 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
-                             pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow})
+                             pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow, pSsdoDownscale, pSsdo, pSsdoUpscale})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
@@ -498,27 +512,32 @@ struct Renderer::Impl {
         lci.bindingCount = 12;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
-        VkDescriptorSetLayoutBinding tb[9];  // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain
-        for (uint32_t i = 0; i < 9; i++) tb[i] = {i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, i == 8 ? kBloomTargets : 1, all, nullptr};
+        // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain; SSDO linear depth, packed result and AO
+        // sampled (9-11) and as storage images (12-14)
+        VkDescriptorSetLayoutBinding tb[15];
+        for (uint32_t i = 0; i < 15; i++)
+            tb[i] = {i, i >= 12 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, i == 8 ? kBloomTargets : 1, all, nullptr};
         // the bloom chain is indexed by a push constant; partially bound so only the image a pass reads must be in
         // the shader-read layout
-        VkDescriptorBindingFlags tflags[9] = {0, 0, 0, 0, 0, 0, 0, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT};
+        VkDescriptorBindingFlags tflags[15] = {};
+        tflags[8] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
         VkDescriptorSetLayoutBindingFlagsCreateInfo tfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-        tfi.bindingCount = 9;
+        tfi.bindingCount = 15;
         tfi.pBindingFlags = tflags;
         lci.pNext = &tfi;
-        lci.bindingCount = 9;
+        lci.bindingCount = 15;
         lci.pBindings = tb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
         lci.pNext = nullptr;
 
-        VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
+        VkDescriptorPoolSize sizes[5] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 3},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 8 + kBloomTargets}};
+                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 11 + kBloomTargets},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.maxSets = 2;
-        dpi.poolSizeCount = 4;
+        dpi.poolSizeCount = 5;
         dpi.pPoolSizes = sizes;
         VK(vkCreateDescriptorPool(ctx.dev, &dpi, nullptr, &descPool));
         VkDescriptorSetLayout sl[2] = {frameLayout, targetLayout};
@@ -709,15 +728,23 @@ struct Renderer::Impl {
         // PS_BloomComposite's blend state is not decoded; additive, since an overwrite would discard every level but the smallest
         pBloomAdd = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {add}});
 
-        VkShaderModule cs = ctx.shader(kExposureComp, sizeof(kExposureComp));
-        VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        cpi.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-        cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        cpi.stage.module = cs;
-        cpi.stage.pName = "main";
-        cpi.layout = layout;
-        VK(vkCreateComputePipelines(ctx.dev, VK_NULL_HANDLE, 1, &cpi, nullptr, &pExposure));
-        vkDestroyShaderModule(ctx.dev, cs, nullptr);
+        auto compute = [&](const uint32_t* code, size_t bytes) {
+            VkShaderModule cs = ctx.shader(code, bytes);
+            VkComputePipelineCreateInfo cpi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+            cpi.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+            cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+            cpi.stage.module = cs;
+            cpi.stage.pName = "main";
+            cpi.layout = layout;
+            VkPipeline p;
+            VK(vkCreateComputePipelines(ctx.dev, VK_NULL_HANDLE, 1, &cpi, nullptr, &p));
+            vkDestroyShaderModule(ctx.dev, cs, nullptr);
+            return p;
+        };
+        pExposure = compute(kExposureComp, sizeof(kExposureComp));
+        pSsdoDownscale = compute(kSsdoDownscaleComp, sizeof(kSsdoDownscaleComp));
+        pSsdo = compute(kSsdoComp, sizeof(kSsdoComp));
+        pSsdoUpscale = compute(kSsdoUpscaleComp, sizeof(kSsdoUpscaleComp));
 
         PipeDesc sd{kShadowVert, kShadowFrag, sizeof(kShadowVert), sizeof(kShadowFrag), true, true, true, true, {}, {}};
         sd.shadowDepth = true;
@@ -909,6 +936,30 @@ struct Renderer::Impl {
                              static_cast<float>(streamer.fxTexture(kFxCloudNoise))};
     }
 
+    // ssdo_locals of the SSDO passes, for the dump's state 0x142fa61e0 (resolution index 0: 1/4 per axis, the divisor
+    // table 0x1424a6658 of fn_339fe0 and the scale table 0x1425e7570 of fn_34e540) and a perspective view
+    // (fn_346e30's g_projParams with the engine's infinite far plane). The SSDO targets are 1/4 of the output size, as
+    // GTA's of its (not supersampled) target; gSSAOParams5.x, the SSDO size over the screen size, is 1/4 of that. fn_34e540: gSSAOParams0 = (ssao_inten x 0.25
+    // (fn_33e5e0), ssdo.reflection_occlusion_strength, ssdo.screen_space_width_min, _max), gSSAOParams5 = (scale,
+    // ssdo.obscurance_normalizer_exterior (the interior lerp weight is 0), ssdo.obscurance_radius_min, _max), each width
+    // and radius times 1 (0x1428863f8); fn_34f620: the upscale's gSSAOParams0.x = ssdo.upscale_dither_radius.
+    void ssdoConstants(Globals& g, const TimecycleFrame& tf, uint32_t W, uint32_t H) {
+        float th = std::sqrt(g.camRight[0] * g.camRight[0] + g.camRight[1] * g.camRight[1] + g.camRight[2] * g.camRight[2]);
+        float tv = std::sqrt(g.camUp[0] * g.camUp[0] + g.camUp[1] * g.camUp[1] + g.camUp[2] * g.camUp[2]);
+        g.ssdoProjParams = {th, tv, -kNear, -1.0f};
+        g.gSSAOParams0 = {tf.kf[ssaoIntenVar] * 0.25f, timecycle.visual("ssdo.reflection_occlusion_strength"),
+                          timecycle.visual("ssdo.screen_space_width_min"), timecycle.visual("ssdo.screen_space_width_max")};
+        g.gSSAOParams5 = {1.0f / (kSsdoDivisor * kSupersample), timecycle.visual("ssdo.obscurance_normalizer_exterior"), timecycle.visual("ssdo.obscurance_radius_min"),
+                          timecycle.visual("ssdo.obscurance_radius_max")};
+        float w = static_cast<float>(W / kSupersample / kSsdoDivisor), h = static_cast<float>(H / kSupersample / kSsdoDivisor);
+        g.ssdoResultSize = {w, h, 1.0f / w, 1.0f / h};
+        g.ssdoProj = {1.0f / th, 1.0f / tv, static_cast<float>(streamer.fxTexture(kFxBlueNoise)), 0.0f};
+        g.ssdoParams = {timecycle.visual("ssdo.upscale_dither_radius"), static_cast<float>(kSsdoDivisor * kSupersample), 0.0f, 0.0f};
+        g.viewInverse = {Vec4f{g.camRight[0] / th, g.camRight[1] / th, g.camRight[2] / th, 0.0f},
+                         Vec4f{g.camUp[0] / tv, g.camUp[1] / tv, g.camUp[2] / tv, 0.0f},
+                         Vec4f{-g.camForward[0], -g.camForward[1], -g.camForward[2], 0.0f}};
+    }
+
     // fn_b405d0's GeneralParams for the main view. GeneralParams0.x = 2 size x k, k = 1 below sizeDistStart, else
     // 1 + min(1, (z - sizeDistStart) / sizeDist), z the camera height (viewport 0x142e978d8, read live = eye z); .w =
     // 0x1442d5e38 (distantlights HDR intensity, 2.0 for both street and car lights) x sprite_brightness.
@@ -1065,6 +1116,7 @@ struct Renderer::Impl {
         Globals g = globals(cam, L, W, H);
         streamer.beginFrame();
         cloudShadows(g, tf, c);
+        ssdoConstants(g, tf, W, H);
         distantLightConstants(g, tf, cam.eye.z);
         skyConstants(g, L, tf);
         // fn_b22640's im_cbuffer; the occlusion radius limit is in units of the 1 / width of GTA's (not supersampled) target
@@ -1261,11 +1313,26 @@ struct Renderer::Impl {
             bloom[i].img = ctx.image(kHdr, bloomSize[i].width, bloomSize[i].height, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
             bi[i] = {VK_NULL_HANDLE, bloom[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         }
-        VkWriteDescriptorSet wt[2]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
-        wt[0].dstSet = targetSet, wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, wt[0].pImageInfo = ti;
-        wt[1].dstSet = targetSet, wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-        wt[1].pImageInfo = bi;
-        vkUpdateDescriptorSets(ctx.dev, 2, wt, 0, nullptr);
+        // SSDO targets ("Linear Depth Sixteenth", "SSDO Result Packed", "CP/QS mix SSAO final" of fn_339fe0), kept in
+        // the general layout for both uses
+        const VkImageUsageFlags su = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        uint32_t sw = cam.width / kSsdoDivisor, sh = cam.height / kSsdoDivisor;
+        Target ssdoDepth, ssdoPacked, ao;
+        ssdoDepth.img = ctx.image(VK_FORMAT_R32_SFLOAT, sw, sh, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
+        ssdoPacked.img = ctx.image(VK_FORMAT_R32G32_UINT, sw, sh, 1, su | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        ao.img = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, W, H, 1, su, VK_IMAGE_ASPECT_COLOR_BIT);
+        VkDescriptorImageInfo si3[3] = {{VK_NULL_HANDLE, ssdoDepth.img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                        {VK_NULL_HANDLE, ssdoPacked.img.view, VK_IMAGE_LAYOUT_GENERAL},
+                                        {VK_NULL_HANDLE, ao.img.view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet wt[8];
+        for (auto& w : wt) w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, targetSet, 0, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE};
+        wt[0].dstBinding = 0, wt[0].descriptorCount = 8, wt[0].pImageInfo = ti;
+        wt[1].dstBinding = 8, wt[1].descriptorCount = kBloomTargets, wt[1].pImageInfo = bi;
+        for (uint32_t i = 0; i < 3; i++) {
+            wt[2 + i].dstBinding = 9 + i, wt[2 + i].pImageInfo = &si3[i];
+            wt[5 + i].dstBinding = 12 + i, wt[5 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, wt[5 + i].pImageInfo = &si3[i];
+        }
+        vkUpdateDescriptorSets(ctx.dev, 8, wt, 0, nullptr);
 
         vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -1377,7 +1444,7 @@ struct Renderer::Impl {
         vkCmdEndRendering(cb);
 
         // shadow resolve into GBuffer2.a
-        layoutTo(cb, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
+        layoutTo(cb, depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG | COMPUTE, SAMPLED);
         layoutTo(cb, gbuf[2], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, COLOR_OUT, COLOR_W, COLOR_OUT, COLOR_W);
         VkRenderingAttachmentInfo g2a = attach(gbuf[2], VK_ATTACHMENT_LOAD_OP_LOAD);
         ri.colorAttachmentCount = 1;
@@ -1388,8 +1455,38 @@ struct Renderer::Impl {
         vkCmdDraw(cb, 3, 1, 0, 0);
         vkCmdEndRendering(cb);
 
+        for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG | COMPUTE, SAMPLED);
+
+        // SSDO (fn_346e30): input downscale, directional obscurance, unpack and upscale into the AO target
+        const auto STORAGE_W = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        auto computeDone = [&](VkPipelineStageFlags2 dst) {
+            VkMemoryBarrier2 b{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+            b.srcStageMask = COMPUTE | VK_PIPELINE_STAGE_2_CLEAR_BIT;
+            b.srcAccessMask = STORAGE_W | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            b.dstStageMask = dst;
+            b.dstAccessMask = SAMPLED | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+            VkDependencyInfo d{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            d.memoryBarrierCount = 1;
+            d.pMemoryBarriers = &b;
+            vkCmdPipelineBarrier2(cb, &d);
+        };
+        for (Target* t : {&ssdoDepth, &ssdoPacked, &ao})
+            layoutTo(cb, *t, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_NONE, 0, COMPUTE | VK_PIPELINE_STAGE_2_CLEAR_BIT, STORAGE_W | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        // sky texels are not written by the DO pass; the upscale rejects them by their depth
+        VkClearColorValue zeroColor{};
+        VkImageSubresourceRange whole{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdClearColorImage(cb, ssdoPacked.img.img, VK_IMAGE_LAYOUT_GENERAL, &zeroColor, 1, &whole);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoDownscale);
+        vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
+        computeDone(COMPUTE);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdo);
+        vkCmdDispatch(cb, (sw + 7) / 8, (sh + 7) / 8, 1);
+        computeDone(COMPUTE);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pSsdoUpscale);
+        vkCmdDispatch(cb, (W + 7) / 8, (H + 7) / 8, 1);
+        computeDone(FRAG);
+
         // sun, local lights, sky, fog and cloud hats into the HDR target
-        for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
         layoutTo(cb, hdr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
         VkRenderingAttachmentInfo ha = attach(hdr, VK_ATTACHMENT_LOAD_OP_CLEAR);
         ri.pColorAttachments = &ha;
@@ -1513,7 +1610,7 @@ struct Renderer::Impl {
         const float* ex = static_cast<const float*>(exposureBuf.mapped);
 
         for (auto& t : gbuf) ctx.destroy(t.img);
-        for (Target* t : {&depth, &hdr, &ldr}) ctx.destroy(t->img);
+        for (Target* t : {&depth, &hdr, &ldr, &ssdoDepth, &ssdoPacked, &ao}) ctx.destroy(t->img);
         for (auto& t : bloom) ctx.destroy(t.img);
         ctx.destroy(readback);
         ctx.destroy(drawBuf);

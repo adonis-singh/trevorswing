@@ -60,6 +60,14 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     // coronas (fn_b22640's im_cbuffer): x occlusionSizeScale, y occlusionSizeMax x 2 / screen width (GeneralParams0),
     // z screenEdgeMinDistForFade (refMipBlurParams.x), w bindless slot of corona; coronaBase xyz baseValueRGB
     vec4 coronaParams, coronaBase;
+    // SSDO (ssdo_locals of fn_346e30, fn_34e540, fn_34f620): g_projParams (x, y tan(fov/2), z -near, w -1);
+    // gSSAOParams0 (x ssao_inten / 4, z, w ssdo.screen_space_width_min/max); gSSAOParams5 (x SSDO resolution scale,
+    // y ssdo.obscurance_normalizer_exterior, z, w ssdo.obscurance_radius_min/max); ssdoResultSize
+    // cs_gSSAOResultTextureSize; ssdoProj (x gProj[0].x, y gProj[1].y, z bindless slot of blue_noise_64); ssdoParams
+    // (x the upscale's gSSAOParams0.x, ssdo.upscale_dither_radius; y screen texels per SSDO texel); viewInverse
+    // gViewInverse rows (right, up, back)
+    vec4 ssdoProjParams, gSSAOParams0, gSSAOParams5, ssdoResultSize, ssdoProj, ssdoParams;
+    vec4 viewInverse[3];
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.

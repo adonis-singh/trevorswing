@@ -1,0 +1,44 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+// SSDO result at full resolution, ported from GTA V Enhanced CS_UnpackUpscale (fxdb 12254; SSDO_Compute pass 9 of
+// fn_34f620 "SSDO Unpack and Upscale"): of 4 packed texels at blue-noise offsets of up to gSSAOParams0.x / 2
+// (ssdo.upscale_dither_radius) SSDO texels, the one whose depth and normal are closest to the pixel's; 0 on the sky.
+// GTA uses this pass on the first frame; afterwards CS_UnpackUpscaleTemporal (pass 10, 12257) blends it with the
+// reprojected history.
+#include "globals.glsl"
+#include "ssdo.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 2, binding = 1) uniform texture2D gbuf1;
+layout(set = 2, binding = 4) uniform texture2D depthTex;
+layout(set = 2, binding = 10) uniform utexture2D ssdoPacked;
+layout(set = 2, binding = 14, rgba8) uniform writeonly image2D outAo;
+
+const vec2 kSide[4] = vec2[](vec2(-1.0, 1.0), vec2(1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0));
+
+vec3 unpackNormal(uint b) { return vec3(uvec3(b, b >> 8u, b >> 16u) & 255u) * 0.007843138 - 1.0; }
+
+void main() {
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(id, uvec2(G.screenSize.xy)))) return;
+    float d = texelFetch(depthTex, ivec2(id), 0).x;
+    float ao = 0.0;
+    if (d != 0.0) {
+        vec2 size = G.gSSAOParams5.x * G.screenSize.xy;
+        vec2 p = size * (G.screenSize.zw * (vec2(id) + 0.5));
+        float n1 = blueNoise(id), n2 = blueNoise(id.yx);
+        vec3 n = texelFetch(gbuf1, ivec2(id), 0).xyz * 2.0 - 1.0;
+        float best = 0.0, bestCost = 0.0;
+        for (uint i = 0u; i < 4u; i++) {
+            float gi = float(kFrame + i) * kGolden;
+            vec2 r = vec2(max(G.ssdoParams.x * fract(n1 + gi), 1.0), max(G.ssdoParams.x * fract(n2 + gi), 1.0)) * 0.5;
+            vec2 q = clamp(p + kSide[i] * r, vec2(0.0), size - 1.0);
+            uvec2 t = texelFetch(ssdoPacked, ivec2(uvec2(ivec2(q))), 0).xy;
+            float cost = (1.0 - clamp(dot(unpackNormal(t.y), n), 0.0, 1.0)) * 0.001 + abs(unpackHalf2x16(t.x >> 16u).x - d);
+            if (i == 0u || cost < bestCost) best = float(t.x & 255u) * 0.003921569, bestCost = cost;
+        }
+        ao = best;
+    }
+    imageStore(outAo, ivec2(id), vec4(ao));
+}
