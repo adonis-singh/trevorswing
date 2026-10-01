@@ -108,6 +108,7 @@ def main():
     ap.add_argument("-j", type=int, default=1, help="parallel heavy runs; each still waits for tools/heavy.sh's lock")
     ap.add_argument("-R", help="only tests whose name matches this regex")
     ap.add_argument("--resume", action="store_true", help="keep the runs already in <out>/results.json")
+    ap.add_argument("--no-once", action="store_true", help="skip the run-once tests (oracles, the GTA set)")
     a = ap.parse_args()
     build, out = Path(a.build).resolve(), Path(a.out).resolve()
     sessions = [l.strip() for l in Path(a.testset).read_text().splitlines() if l.strip() and not l.startswith("#")]
@@ -123,7 +124,7 @@ def main():
             missing.append(t["name"])
         elif len(cmd) >= 3 and cmd[1].endswith("/recordings") and cmd[2].endswith("/tests/testset.txt"):
             per.append((t["name"], cmd, cwd))
-        else:
+        elif not a.no_once:
             once.append((t["name"], cmd, cwd))
     setup = {t["name"] for t in info["tests"] if any(p["name"] == "FIXTURES_SETUP" for p in t.get("properties", []))}
     once.sort(key=lambda o: o[0] not in setup)
