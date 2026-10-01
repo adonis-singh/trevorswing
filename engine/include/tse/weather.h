@@ -84,6 +84,10 @@ struct WeatherGlobals {
     uint8_t cloudRequest = 0;   // 0x42d58c5
     float water[19] = {};       // 0x2fa6a74: the water block, for the water shaders
     float waterWind = 0;        // 0x2fa6ac0
+    // Set when a type is applied at once and differs from prev or next: 0x2faa7ac = 1 (0x367a40) and
+    // 0x2884d68 = 3 (renderer code sets it to 3 too).
+    uint8_t typeCut = 0;
+    int32_t cutFrames = 0;
 };
 
 // The random sources: the CRT rand() (MSVC's per-thread LCG) and the multiply-with-carry generator at 0x286ad40.
@@ -113,5 +117,9 @@ void weatherLoad(Weather& w, std::vector<std::string>& names, const CacheFile& t
 void weatherUpdate(Weather& w, WeatherGlobals& g, WeatherRng& r, const WeatherFrame& f);  // 0x12cff80
 void weatherSetNow(Weather& w, uint32_t type);   // 0x12d2350 (SET_WEATHER_TYPE_NOW)
 void weatherRandom(Weather& w, WeatherGlobals& g, WeatherRng& r);  // 0x12d24c0 (SET_RANDOM_WEATHER_TYPE)
+// 0x12d2250: the type's sun/rain/snow/snow mist/fog/wind/lightning/sandstorm at once, and a cloud change.
+void weatherApplyType(Weather& w, WeatherGlobals& g, uint32_t type, bool quiet, bool dry);
+void weatherSetNowPersist(Weather& w, WeatherGlobals& g, uint32_t type);  // 0x12d1fe0 single player (SET_WEATHER_TYPE_NOW_PERSIST)
+void weatherSetOverride(Weather& w, WeatherGlobals& g, uint32_t type);    // 0x12d23e0 (SET_OVERRIDE_WEATHER)
 
 }  // namespace tse::ambient

@@ -316,4 +316,33 @@ void weatherRandom(Weather& w, WeatherGlobals& g, WeatherRng& r) {
     requestCloudChange(g, 0, 1);
 }
 
+void weatherApplyType(Weather& w, WeatherGlobals& g, uint32_t type, bool quiet, bool dry) {
+    if (!quiet && (w.next != type || w.prev != type)) {
+        g.typeCut = 1;
+        g.cutFrames = 3;
+    }
+    if (dry) w.wetness = 0;
+    const WeatherType& t = w.types[type];
+    w.wind = (t.windMax - t.windMin) * w.windLerp + t.windMin;
+    w.sun = t.sun;
+    w.rain = t.rain;
+    w.snow = t.snow;
+    w.snowMist = t.snowMist;
+    w.fog = t.fog;
+    g.lightning = t.lightning ? 1.0f : 0.0f;
+    w.sandstorm = t.sandstorm ? 1.0f : 0.0f;
+    requestCloudChange(g, 0, 1);
+}
+
+void weatherSetNowPersist(Weather& w, WeatherGlobals& g, uint32_t type) {
+    weatherApplyType(w, g, type, false, false);
+    w.prev = w.next = type;
+    w.forcedNext = static_cast<int32_t>(type);
+}
+
+void weatherSetOverride(Weather& w, WeatherGlobals& g, uint32_t type) {
+    weatherApplyType(w, g, type, false, false);
+    w.forcedType = static_cast<int32_t>(type);
+}
+
 }  // namespace tse::ambient

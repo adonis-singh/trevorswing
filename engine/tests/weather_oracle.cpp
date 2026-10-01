@@ -2,7 +2,9 @@
 // CWeather code, mapped from the runtime dump and called in-process (tests/math/pe.h) on the same GTA-layout object.
 // Random weather objects (types, cycles, overrides, over-time transitions, water fades) and frame inputs are given
 // to both; the whole 0x1cb0-byte object, the globals the code writes (lightning, cloud change request, water shader
-// block) and both random generators are compared after every call. Sequences run hundreds of frames from one state.
+// block, the type-cut flags) and both random generators are compared after every call. Sequences run hundreds of
+// frames from one state. Besides the update: SET_WEATHER_TYPE_NOW, SET_RANDOM_WEATHER_TYPE, the apply-type step
+// 0x12d2250, SET_WEATHER_TYPE_NOW_PERSIST 0x12d1fe0 and SET_OVERRIDE_WEATHER 0x12d23e0.
 // Stubbed: rand/cosf/timeGetTime (bound to the same generators as the port), the network event 0xbc550 and the
 // wind-field update 0x12d1690 the update tail-calls (its arguments are checked).
 //   tse_weather_oracle <GTA5_Enhanced.dump.exe> [cases]
@@ -23,6 +25,8 @@ namespace {
 #define MS __attribute__((ms_abi))
 using UpdateFn = void(MS*)(Weather*);
 using SetNowFn = void(MS*)(Weather*, uint32_t);
+using ApplyFn = void(MS*)(Weather*, uint32_t, bool, bool);
+using TypeFlagFn = void(MS*)(Weather*, uint32_t, bool);
 
 uint32_t gCrt = 1, gSysTime = 0;
 void* gWindArg = nullptr;
@@ -108,6 +112,8 @@ void storeGlobals(const pe::Image& e, const WeatherGlobals& g, const WeatherRng&
     *G(e, 0x42d58c5) = g.cloudRequest;
     std::memcpy(G(e, 0x2fa6a74), g.water, sizeof g.water);
     put(e, 0x2fa6ac0, g.waterWind);
+    *G(e, 0x2faa7ac) = g.typeCut;
+    put(e, 0x2884d68, g.cutFrames);
     put(e, 0x286ad40, r.mwc);
     gCrt = r.crt;
 }
@@ -119,6 +125,8 @@ void loadGlobals(const pe::Image& e, WeatherGlobals& g, WeatherRng& r) {
     g.cloudRequest = *G(e, 0x42d58c5);
     std::memcpy(g.water, G(e, 0x2fa6a74), sizeof g.water);
     g.waterWind = get<float>(e, 0x2fa6ac0);
+    g.typeCut = *G(e, 0x2faa7ac);
+    g.cutFrames = get<int32_t>(e, 0x2884d68);
     r.mwc = get<uint64_t>(e, 0x286ad40);
     r.crt = gCrt;
 }
@@ -126,7 +134,8 @@ void loadGlobals(const pe::Image& e, WeatherGlobals& g, WeatherRng& r) {
 bool sameGlobals(const WeatherGlobals& a, const WeatherGlobals& b) {
     return std::memcmp(&a.lightning, &b.lightning, 4) == 0 && a.cloudStarted == b.cloudStarted &&
            a.cloudArg == b.cloudArg && a.cloudRequest == b.cloudRequest &&
-           std::memcmp(a.water, b.water, sizeof a.water) == 0 && std::memcmp(&a.waterWind, &b.waterWind, 4) == 0;
+           std::memcmp(a.water, b.water, sizeof a.water) == 0 && std::memcmp(&a.waterWind, &b.waterWind, 4) == 0 &&
+           a.typeCut == b.typeCut && a.cutFrames == b.cutFrames;
 }
 
 // Byte offsets where two objects differ, with both values as floats.
@@ -150,9 +159,10 @@ std::string diff(const Weather& a, const Weather& b) {
 
 std::string diffGlobals(const WeatherGlobals& a, const WeatherGlobals& b) {
     char buf[256];
-    std::snprintf(buf, sizeof buf, "\n  globals exe light %.9g cloud %d/%d/%d wind %.9g | port light %.9g cloud %d/%d/%d wind %.9g",
-                  a.lightning, a.cloudStarted, a.cloudArg, a.cloudRequest, a.waterWind, b.lightning, b.cloudStarted,
-                  b.cloudArg, b.cloudRequest, b.waterWind);
+    std::snprintf(buf, sizeof buf,
+                  "\n  globals exe light %.9g cloud %d/%d/%d wind %.9g cut %d/%d | port light %.9g cloud %d/%d/%d wind %.9g cut %d/%d",
+                  a.lightning, a.cloudStarted, a.cloudArg, a.cloudRequest, a.waterWind, a.typeCut, a.cutFrames, b.lightning,
+                  b.cloudStarted, b.cloudArg, b.cloudRequest, b.waterWind, b.typeCut, b.cutFrames);
     return buf;
 }
 
@@ -277,11 +287,15 @@ int main(int argc, char** argv) {
     auto update = reinterpret_cast<UpdateFn>(exe.va(0x12cff80));
     auto setNow = reinterpret_cast<SetNowFn>(exe.va(0x12d2350));
     auto random = reinterpret_cast<UpdateFn>(exe.va(0x12d24c0));
+    auto applyType = reinterpret_cast<ApplyFn>(exe.va(0x12d2250));
+    auto persist = reinterpret_cast<TypeFlagFn>(exe.va(0x12d1fe0));
+    auto override = reinterpret_cast<TypeFlagFn>(exe.va(0x12d23e0));
 
     Rng r(20261001);
     Count cUpd{"weather_update"}, cSeq{"weather_sequence"}, cNow{"set_weather_type_now"}, cRnd{"set_random_weather_type"},
-        cWind{"wind_field_call"};
-    uint64_t wraps = 0, cloudReq = 0, overtimeEnds = 0, mwcSteps = 0, rainSkips = 0, seqFrames = 0;
+        cWind{"wind_field_call"}, cApply{"apply_type"}, cPersist{"set_weather_type_now_persist"},
+        cOverride{"set_override_weather"};
+    uint64_t cuts = 0, wraps = 0, cloudReq = 0, overtimeEnds = 0, mwcSteps = 0, rainSkips = 0, seqFrames = 0;
     Weather* port = static_cast<Weather*>(std::aligned_alloc(16, sizeof(Weather)));
 
     auto runUpdate = [&](Weather* w, WeatherGlobals& g, WeatherRng& rg, const WeatherFrame& f, Count& c, uint64_t i) {
@@ -327,10 +341,24 @@ int main(int argc, char** argv) {
             mwcSteps += rg.mwc != mwc0;
         } else if (kind == 5) {
             uint32_t type = static_cast<uint32_t>(r.range(0, static_cast<int>(w->numTypes) - 1));
+            if (r.chance(30)) type = r.chance(50) ? w->prev : w->next;
+            g.typeCut = 0, g.cutFrames = r.range(0, 2);
             std::memcpy(port, w, sizeof(Weather));
-            setNow(w, type);
-            weatherSetNow(*port, type);
-            cNow.check(std::memcmp(w, port, sizeof(Weather)) == 0, diff(*w, *port), i);
+            WeatherGlobals pg = g;
+            WeatherRng pr = rg;
+            storeGlobals(exe, g, rg);
+            put(exe, 0x4710ad8, w->numTypes);
+            int op = r.range(0, 3);
+            bool quiet = r.chance(50), dry = r.chance(50);
+            if (op == 0) setNow(w, type), weatherSetNow(*port, type);
+            if (op == 1) applyType(w, type, quiet, dry), weatherApplyType(*port, pg, type, quiet, dry);
+            if (op == 2) persist(w, type, 0), weatherSetNowPersist(*port, pg, type);
+            if (op == 3) override(w, type, 0), weatherSetOverride(*port, pg, type);
+            loadGlobals(exe, g, rg);
+            bool ok = std::memcmp(w, port, sizeof(Weather)) == 0 && sameGlobals(g, pg);
+            Count& c = op == 0 ? cNow : op == 1 ? cApply : op == 2 ? cPersist : cOverride;
+            c.check(ok, ok ? "" : diff(*w, *port) + diffGlobals(g, pg), i);
+            cuts += g.typeCut;
         } else if (kind == 6) {
             std::memcpy(port, w, sizeof(Weather));
             WeatherGlobals pg = g;
@@ -358,16 +386,17 @@ int main(int argc, char** argv) {
     }
 
     bool pass = true;
-    for (Count* c : {&cUpd, &cSeq, &cNow, &cRnd, &cWind}) {
+    for (Count* c : {&cUpd, &cSeq, &cNow, &cRnd, &cWind, &cApply, &cPersist, &cOverride}) {
         std::printf("%-26s %8llu checks %6llu mismatches\n", c->name, static_cast<unsigned long long>(c->checks),
                     static_cast<unsigned long long>(c->bad));
         pass = pass && c->bad == 0 && c->checks > 0;
     }
     std::printf("coverage: %llu sequence frames, %llu entry changes, %llu rain skips, %llu cloud requests, "
-                "%llu over-time ends, %llu wind walk steps\n",
+                "%llu over-time ends, %llu wind walk steps, %llu type cuts\n",
                 static_cast<unsigned long long>(seqFrames), static_cast<unsigned long long>(wraps),
                 static_cast<unsigned long long>(rainSkips), static_cast<unsigned long long>(cloudReq),
-                static_cast<unsigned long long>(overtimeEnds), static_cast<unsigned long long>(mwcSteps));
+                static_cast<unsigned long long>(overtimeEnds), static_cast<unsigned long long>(mwcSteps),
+                static_cast<unsigned long long>(cuts));
     std::printf(pass ? "PASS\n" : "FAIL\n");
     std::free(port);
     return pass ? 0 : 1;
