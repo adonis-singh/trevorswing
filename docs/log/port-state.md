@@ -15,11 +15,16 @@
     JumpLocal_Update 0x12f08d0, DiveInput 0x12d3750, ...); TransitionFall 0x1103dc0; Jump/Fall driver
     OnEnter 0x12e82d0 / 0x12d2db0; HeroStateFall processor (activation, OnEnter 0x12d1540, OnExit
     0x12d1740, batches 0x12df410 / 0x12df970).
+  - Release chain inside CheckTransitions / OnExit: AutoRelease 0x1339930, ChooseReleaseAnim 0x1338120,
+    ReleaseMomentum 0x1338550 (2026-10-01 03:00 entry).
 - Status on the 18-session test set (2026-10-01 01:45-02:15): all 15 tests 0 mismatches except
   state_fall_proc HeroStateFall_OnEnter (4 mismatches: graph +0x74 bit 2 set by an anim var setter before
   the anim request). Fix cafcd6d (g74 dumps on anim_setvar / anim_setvari / fn_28ceaf0) needs the next
   test-set re-record; until then state_fall_proc aborts on the missing dump. Verify on
   `dev/port-state-dev5`.
+- 2026-10-01 03:00: the release chain needs the `ab` (CheckTransitions), `smc0/sms0/sma0` (OnExit) dumps
+  and the ChooseReleaseAnim hooks from 4da1c80, so state_swing_exit and state_swing_onexit abort on test-set
+  recordings made before the 02:52 re-record. All 15 pass on `dev/port-state-ar1`.
 - Host Fall seeding: docs/re/swing-state-machine.md "Host seeding of a Fall entry", "Seeding a Fall
   entry: processor fields", and "Free fall into swing, as recorded".
 - Not recorded: see the per-function lists in the dated entries below (e.g. OnEnter flags 2 / 0x100,
@@ -271,3 +276,27 @@ and dive1). The dive1 OnEnter mismatches of the 00:40 entry are that bit: 0x28c7
   0x320 -> 0x324): all 15 tests 0 mismatches (state_fall_proc HeroStateFall_OnEnter 972 checks,
   state_air_motion 140139, state_air_exit 114358, state_swing_exit 32526, ...). state_fall_proc aborts on
   the current test set (no g74 dumps on the setters) until the next re-record.
+
+## 2026-10-01 03:00 — AutoRelease, ReleaseMomentum, ChooseReleaseAnim (port-state-ar1)
+
+- AutoRelease 0x1339930 (ac5883e): `SwingAutoRelease`, called by `SwingCheckTransitions`. Uses port-swing's
+  `Swing_ArcAngles`. SwingExitEnv: `AutoBreak()` ([driver+0x3b8], tracker +0x548), `VolumeHeight()`
+  (0x1007ff0). Test set (scratch variant with the AutoBreak params from the swing_physics tracker dump):
+  state_swing_exit 422993 checks, 0 mismatches. 11401 calls: 0 x11390, 1 x7, 2 x4. Not reached: volume/apex
+  branch (+0x3c8 never set), assist-mode break angle.
+- ReleaseMomentum 0x1338550 (f60d448): `SwingReleaseMomentum`, called by `SwingDriverOnExit`.
+  SwingOnExitEnv: `MomentumConfig()` (HeroSwingConfig +0xda8), `MomentumStages(auto)`, `MomentumPerk()`.
+  Not reached: the loop-completed branch (+0x675 and mode 1), the perk (no component in the test saves).
+- ChooseReleaseAnim 0x1338120 (0aba863): `SwingChooseReleaseAnim`, called by `SwingCheckTransitions`.
+  SwingExitEnv: `ReleaseEvent`, `DefaultReleaseEvent`, `ProcessorF2dc`, `AnimOverrideKey`. Test set (scratch
+  variant, events matched to the recorded call, override inferred from the result): 422769 checks, 0
+  mismatches; 112 releases, every branch except the manual fast-rise id and the facing-mode-4 ids; 17 with
+  the override.
+- Spec: ac5883e (ab, zip_volh pre regs), 8a20880 (OnExit momentum dumps, fn_1596290 perkm), 4da1c80
+  (fn_2a3eea0 / anim_instance callers, fn_13311d0).
+- `dev/port-state-ar1` (hitches pad, 3353 frames): all 15 tests 0 mismatches; state_swing_exit 24733,
+  state_swing_onexit 232 (momentum on all 10 exits).
+- Host (`gta/plugin/src/msm2host/ported.cpp`, swing-host's): AutoBreak from the tuning tracker, VolumeHeight
+  throws (no volumes), momentum STAND-IN with zero stages until tools/tuning.py snapshots the stage arrays,
+  release events no-ops, override key null.
+
