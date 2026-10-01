@@ -6,11 +6,6 @@ namespace {
 
 float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
 float Neg(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) ^ 0x80000000u); }
-float Sqrt(float x) {
-  float r;
-  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
-  return r;
-}
 bool In24(uint32_t s) { return s == 2 || s == 4; }
 
 constexpr float kRad2Deg = 0x1.ca5dcp+5f;  // 0x42652ee0
@@ -41,7 +36,7 @@ void FallLean(FallProc& p, float dt, FallProcEnv& env) {
   float m = fmax_sse(fabs_bits(vx), fabs_bits(vz));
   float i = 1.0f / m;
   float sx = vx * i, sz = vz * i;
-  float h = 0.0f < m ? Sqrt(sz * sz + sx * sx) * m : 0.0f;
+  float h = 0.0f < m ? simd::sqrt_ss(sz * sz + sx * sx) * m : 0.0f;
   float a = Atan2(p.vel.y, h);
   float k = fmin_sse(fmax_sse(a * F(0xbf5189f1), 0.0f), 1.0f);
   float tgt = k * 0.75f + 0.25f;

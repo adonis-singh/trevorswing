@@ -1,6 +1,4 @@
 // Wine builtin ucrtbase.dll math (GE-Proton 11-3): musl libm from Wine libs/musl, vendored in wine/.
-#include <immintrin.h>
-
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -34,10 +32,7 @@ float crt_atanf(float x) { return msm2_wine_atanf(x); }
 // musl's NaN case `return x+y`: Wine's build adds y into x, so x's NaN wins when both are NaN (the compiler is
 // free to commute the C addition).
 float crt_atan2f(float y, float x) {
-    if (std::isnan(x) || std::isnan(y)) {
-        asm("addss %1, %0" : "+x"(x) : "x"(y));
-        return x;
-    }
+    if (std::isnan(x) || std::isnan(y)) return simd::add_ss(x, y);
     return msm2_wine_atan2f(y, x);
 }
 float crt_acosf(float x) { return msm2_wine_acosf(x); }
@@ -55,7 +50,7 @@ float crt_sqrtf(float x) {
         return static_cast<float>((one - one) / (one - one));
     }
     if (mag == 0x7f800000) return x;
-    return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x)));
+    return simd::sqrt_ss(x);
 }
 
 }  // namespace msm2

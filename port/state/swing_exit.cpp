@@ -5,18 +5,13 @@ namespace msm2::state {
 namespace {
 
 float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
-float Sqrt(float x) {
-  float r;
-  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
-  return r;
-}
 
 // |v| with the max-component prescale used inline by the driver: 0 when every component is 0.
 float ScaledLen3(Vec3 v) {
   float m = fmax_sse(fmax_sse(fabs_bits(v.z), fabs_bits(v.y)), fabs_bits(v.x));
   float i = 1.0f / m;
   float x = i * v.x, y = i * v.y, z = i * v.z;
-  float l = Sqrt((y * y + x * x) + z * z) * m;
+  float l = simd::sqrt_ss((y * y + x * x) + z * z) * m;
   return 0.0f < m ? l : 0.0f;
 }
 
@@ -93,7 +88,7 @@ bool SwingCheckTransitions(SwingLocal& s, const TransitionManager& tm, SwingExit
     float x = i * s.vel.x, z = i * s.vel.z;
     uint8_t hit[0x40];
     if (env.WallHit(hit)) {
-      float h = Sqrt(x * x + z * z) * m;
+      float h = simd::sqrt_ss(x * x + z * z) * m;
       if ((0.0f < m ? h : 0.0f) > 5.0f && env.WallGrasp(&s.vel, hit)) return true;
     }
   }

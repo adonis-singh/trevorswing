@@ -7,11 +7,6 @@ namespace msm2::state {
 namespace {
 
 float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
-float Sqrt(float x) {
-  float r;
-  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
-  return r;
-}
 float Neg(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) ^ 0x80000000u); }
 
 // 0xf2ec10: dst.f = (b.f - a.f) * t + a.f for the nine fields +0x08..+0x28.
@@ -58,13 +53,6 @@ Vec3 MoverVelocity(const MoverStandard& m, bool excludePlatform) {
   return {d.x * inv, d.y * inv, d.z * inv};
 }
 
-Vec3 MoverPlanarVelocity(const MoverStandard& m) {
-  const Vec3 v = MoverVelocity(m, true);
-  const Vec3& n = m.normal;
-  const float dot = (v.x * n.x + v.y * n.y) + v.z * n.z;
-  return {v.x - dot * n.x, v.y - dot * n.y, v.z - dot * n.z};
-}
-
 float EvalRedirect(float x, const SwingJumpRedirectZone* zones, uint32_t count) {
   for (uint32_t i = 0; i < count; i++) {
     const SwingJumpRedirectZone& z = zones[i];
@@ -99,7 +87,7 @@ Release ComputeRelease(SwingLocal& s, const HeroSwingConfig& tun, const SwingRel
     if (m > 0.0f) {
       float i = 1.0f / m;
       float z = out.z * i, y = out.y * i, x = out.x * i;
-      float q = 1.0f / Sqrt((x * x + y * y) + z * z);
+      float q = 1.0f / simd::sqrt_ss((x * x + y * y) + z * z);
       nz = q * z;
       nx = q * x;
     }

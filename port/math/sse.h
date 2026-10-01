@@ -1,7 +1,5 @@
 // Private helpers for port/math: exact SSE instruction semantics.
 #pragma once
-#include <immintrin.h>
-
 #include <cstdint>
 
 #include "msm2/math.h"
@@ -12,11 +10,13 @@ constexpr float F(uint32_t bits) { return FloatFromBits(bits); }
 inline double D(uint64_t bits) { return __builtin_bit_cast(double, bits); }
 
 // Float versions (used by other ports; plain float arithmetic around them is not NaN-exact).
-inline float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
-inline double sqrt_sd(double x) { return _mm_cvtsd_f64(_mm_sqrt_sd(_mm_setzero_pd(), _mm_set_sd(x))); }
-inline float floor_ss(float x) { return _mm_cvtss_f32(_mm_round_ss(_mm_setzero_ps(), _mm_set_ss(x), _MM_FROUND_FLOOR)); }
+using simd::sqrt_ss;
+using simd::sqrt_sd;
+inline float floor_ss(float x) {
+  return simd::cvtss_f32(simd::round_ss<simd::kRoundFloor>(simd::setzero_ps(), simd::set_ss(x)));
+}
 inline double floor_sd(double x) {
-  return _mm_cvtsd_f64(_mm_round_sd(_mm_setzero_pd(), _mm_set_sd(x), _MM_FROUND_FLOOR));
+  return simd::cvtsd_f64(simd::round_sd<simd::kRoundFloor>(simd::setzero_pd(), simd::set_sd(x)));
 }
 inline double dabs_bits(double x) {
   return __builtin_bit_cast(double, __builtin_bit_cast(uint64_t, x) & 0x7fffffffffffffffull);
@@ -29,16 +29,8 @@ using msm2::sqrt_ss;
 using msm2::sqrt_sd;
 
 // vroundss/vroundsd mode 1 (floor).
-inline sf floor_ss(sf x) {
-  float r;
-  __asm__("vroundss $1, %1, %1, %0" : "=x"(r) : "x"(x.v));
-  return r;
-}
-inline sd floor_sd(sd x) {
-  double r;
-  __asm__("vroundsd $1, %1, %1, %0" : "=x"(r) : "x"(x.v));
-  return r;
-}
+inline sf floor_ss(sf x) { return floor_ss(x.v); }
+inline sd floor_sd(sd x) { return floor_sd(x.v); }
 
 inline sd dabs_bits(sd x) {
   return __builtin_bit_cast(double, __builtin_bit_cast(uint64_t, x.v) & 0x7fffffffffffffffull);

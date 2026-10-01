@@ -2,15 +2,11 @@
 // 0x310ce70, 0x310c8d0, 0x310d2d0) and their world-space wrappers (0x29e7400, 0x29e7250, 0x29e75a0).
 #include "msm2/ledge.h"
 
+#include "../math/sse.h"
+
 namespace msm2::ledge {
 namespace {
 
-// vroundss mode 1.
-sf Floor(sf x) {
-  float r;
-  __asm__("vroundss $1, %1, %1, %0" : "=x"(r) : "x"(x.v));
-  return r;
-}
 sf F(int32_t i) { return sf(float(i)); }
 // jne after vucomiss: unordered counts as equal.
 bool Ne(sf a, sf b) { return a < b || a > b; }
@@ -51,9 +47,9 @@ SegU SplineSegment(const Spline& s, float tf) {
   const int32_t n = s.n;
   if (n == 0) return {0, 0.0f};
   if (s.loop & 1) {
-    const sf x = s.k0 == 0 ? t - Floor(t) : fmax_sse(t, sf(0.0f));
+    const sf x = s.k0 == 0 ? t - detail::floor_ss(t) : fmax_sse(t, sf(0.0f));
     const sf y = F(n) * x;
-    const sf fy = Floor(y);
+    const sf fy = detail::floor_ss(y);
     SegU r{int32_t(fy.v), float(y - fy)};
     if (r.seg >= s.k0) {
       const int32_t m = r.seg > 0 ? r.seg : 0;
@@ -63,7 +59,7 @@ SegU SplineSegment(const Spline& s, float tf) {
     return r;
   }
   const sf y = Sat(t) * F(n - 1);
-  const sf fy = Floor(y);
+  const sf fy = detail::floor_ss(y);
   const bool one = t == sf(1.0f);
   return {int32_t((one ? fy - sf(1.0f) : fy).v), float(one ? sf(1.0f) : y - fy)};
 }

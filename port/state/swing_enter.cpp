@@ -5,11 +5,6 @@ namespace msm2::state {
 namespace {
 
 float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
-float Sqrt(float x) {
-  float r;
-  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
-  return r;
-}
 
 // Inline (x, 0, z) normalisation: m = max(max(|z|, 0), |x|); unchanged when m <= 0 or NaN.
 Vec3 HorizDir(const Vec3& v) {
@@ -19,7 +14,7 @@ Vec3 HorizDir(const Vec3& v) {
     float i = 1.0f / m;
     x = i * x;
     z = i * z;
-    float k = 1.0f / Sqrt(z * z + x * x);
+    float k = 1.0f / simd::sqrt_ss(z * z + x * x);
     x = k * x;
     z = k * z;
   }
@@ -64,7 +59,7 @@ void SwingOnEnter(SwingLocal& s, const SwingEnterData& d, SwingEnterEnv& env) {
   float m = fmax_sse(fmax_sse(fabs_bits(dy), fabs_bits(dz)), fabs_bits(dx));
   float i = 1.0f / m;
   float x = dx * i, y = dy * i, z = i * dz;
-  float r = Sqrt((y * y + x * x) + z * z) * m;
+  float r = simd::sqrt_ss((y * y + x * x) + z * z) * m;
   s.lineLen = 0.0f < m ? r : 0.0f;
   s.floorDown = 0.0f;
   s.floorLiftVel = 0.0f;

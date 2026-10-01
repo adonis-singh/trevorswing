@@ -5,11 +5,6 @@ namespace msm2::state {
 namespace {
 
 float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
-float Sqrt(float x) {
-  float r;
-  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
-  return r;
-}
 
 }  // namespace
 
@@ -74,7 +69,7 @@ bool TransitionSwing(TransitionManager& tm, const FrameClock& clk, const SwingRe
   float m = fmax_sse(fabs_bits(d.x), fabs_bits(d.z));
   float inv = 1.0f / m;
   float z = d.z * inv, x = d.x * inv;
-  float hs = Sqrt(z * z + x * x) * m;
+  float hs = simd::sqrt_ss(z * z + x * x) * m;
   hs = 0.0f < m ? hs : 0.0f;
   float y = d.y;
   if (hs > 0.5f && !(F(0x3dcccccd) >= tm.f7d4)) {  // 0.1; jae

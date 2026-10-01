@@ -5,11 +5,6 @@ namespace msm2::state {
 namespace {
 
 float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
-float Sqrt(float x) {
-  float r;
-  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
-  return r;
-}
 bool Small(const Vec3& v) {  // every |component| <= 0.01 (ja: ordered >)
   float e = F(0x3c23d70a);
   return !(fabs_bits(v.x) > e) && !(fabs_bits(v.y) > e) && !(fabs_bits(v.z) > e);
@@ -25,7 +20,7 @@ bool TransitionSwingJump(TransitionManager& tm, const Vec3& vel, const SwingJump
   if (m > 0.0f) {
     float i = 1.0f / m;
     float zi = i * z, xi = i * x;
-    float r = 1.0f / Sqrt(zi * zi + xi * xi);
+    float r = 1.0f / simd::sqrt_ss(zi * zi + xi * xi);
     dir = {r * xi, 0.0f, r * zi};
   }
   if (Small(dir)) dir = tm.facing;
@@ -51,7 +46,7 @@ bool TransitionSwingJump(TransitionManager& tm, const Vec3& vel, const SwingJump
 
   float i = 1.0f / m;
   float zi = i * z, xi = i * x;
-  float hs = Sqrt(zi * zi + xi * xi) * m;
+  float hs = simd::sqrt_ss(zi * zi + xi * xi) * m;
   r.hspeed = 0.0f < m ? hs : 0.0f;
   r.gravity = d.gravity;
   r.f7c = d.f20;

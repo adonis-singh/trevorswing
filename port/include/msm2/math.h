@@ -9,6 +9,8 @@
 #pragma once
 #include <cstdint>
 
+#include "tse/simd.h"
+
 namespace msm2 {
 
 struct Vec3 {
@@ -32,7 +34,7 @@ static_assert(sizeof(Vec3) == 12 && sizeof(Quat) == 16 && sizeof(Mat3) == 36 && 
 
 // ---- strict arithmetic ----------------------------------------------------------------------------
 // sf / sd: float / double whose + - * / each compile to one AVX instruction with the operands in source
-// order (inline asm). With two NaN operands x86 returns the first source operand's NaN (quieted), and a
+// order (the strict scalars of tse/simd.h). With two NaN operands x86 returns the first source operand's NaN (quieted), and a
 // NaN sign survives only if negations are not folded into adds/subtracts. Plain float arithmetic gives
 // the compiler both freedoms, so NaN-exact code does all arithmetic through sf/sd. `a op b` below is
 // `vopss dst, a, b` in Intel operand order.
@@ -48,21 +50,17 @@ struct sd {
   constexpr sd(double x) : v(x) {}
   explicit operator double() const { return v; }
 };
-#define MSM2_STRICT_OP(T, W, op, ins)                                   \
-  inline T operator op(T a, T b) {                                      \
-    W r;                                                                \
-    __asm__(ins " %2, %1, %0" : "=x"(r) : "x"(a.v), "x"(b.v));          \
-    return r;                                                           \
-  }                                                                     \
+#define MSM2_STRICT_OP(T, op, fn)                                     \
+  inline T operator op(T a, T b) { return simd::fn(a.v, b.v); }       \
   inline T& operator op##=(T& a, T b) { return a = a op b; }
-MSM2_STRICT_OP(sf, float, +, "vaddss")
-MSM2_STRICT_OP(sf, float, -, "vsubss")
-MSM2_STRICT_OP(sf, float, *, "vmulss")
-MSM2_STRICT_OP(sf, float, /, "vdivss")
-MSM2_STRICT_OP(sd, double, +, "vaddsd")
-MSM2_STRICT_OP(sd, double, -, "vsubsd")
-MSM2_STRICT_OP(sd, double, *, "vmulsd")
-MSM2_STRICT_OP(sd, double, /, "vdivsd")
+MSM2_STRICT_OP(sf, +, add_ss)
+MSM2_STRICT_OP(sf, -, sub_ss)
+MSM2_STRICT_OP(sf, *, mul_ss)
+MSM2_STRICT_OP(sf, /, div_ss)
+MSM2_STRICT_OP(sd, +, add_sd)
+MSM2_STRICT_OP(sd, -, sub_sd)
+MSM2_STRICT_OP(sd, *, mul_sd)
+MSM2_STRICT_OP(sd, /, div_sd)
 #undef MSM2_STRICT_OP
 // Unary minus is the vxorps sign flip.
 inline sf operator-(sf a) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, a.v) ^ 0x80000000u); }
@@ -82,27 +80,11 @@ inline bool operator>=(sd a, sd b) { return a.v >= b.v; }
 inline bool operator==(sd a, sd b) { return a.v == b.v; }
 inline bool operator!=(sd a, sd b) { return a.v != b.v; }
 // vcvtss2sd / vcvtsd2ss.
-inline sd widen(sf a) {
-  double r;
-  __asm__("vcvtss2sd %1, %1, %0" : "=x"(r) : "x"(a.v));
-  return r;
-}
-inline sf narrow(sd a) {
-  float r;
-  __asm__("vcvtsd2ss %1, %1, %0" : "=x"(r) : "x"(a.v));
-  return r;
-}
+inline sd widen(sf a) { return simd::cvtss_sd(a.v); }
+inline sf narrow(sd a) { return simd::cvtsd_ss(a.v); }
 // vsqrtss / vsqrtsd.
-inline sf sqrt_ss(sf a) {
-  float r;
-  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(a.v));
-  return r;
-}
-inline sd sqrt_sd(sd a) {
-  double r;
-  __asm__("vsqrtsd %1, %1, %0" : "=x"(r) : "x"(a.v));
-  return r;
-}
+inline sf sqrt_ss(sf a) { return simd::sqrt_ss(a.v); }
+inline sd sqrt_sd(sd a) { return simd::sqrt_sd(a.v); }
 
 // Float with the given bit pattern (constants are written as the bits the binary loads; signalling NaNs
 // are kept).
