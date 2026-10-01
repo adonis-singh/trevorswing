@@ -176,6 +176,7 @@ add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/phy
 target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_link_libraries(tse_ped_replay tsrec tse_winemath)
+target_include_directories(tse_ped_replay PRIVATE include)
 target_compile_options(tse_ped_replay PRIVATE -g)
 # tse_ped_dump_trace: the original code on recorded calls; --lifted also runs the translations (engine build of the
 # lifted runtime, on the natively mapped dump memory) and compares.
@@ -183,4 +184,13 @@ add_executable(tse_ped_dump_trace tests/ped_dump_trace.cpp ${CMAKE_CURRENT_SOURC
                                   src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
                                   src/physics/ped/teb.cpp src/core/lifted/crt.cpp)
 target_link_libraries(tse_ped_dump_trace tsrec tse_winemath)
+target_include_directories(tse_ped_dump_trace PRIVATE include)
 target_compile_options(tse_ped_dump_trace PRIVATE -g)
+# tse_ped_host_replay: the translations on an engine-built ped (mapGtaImage + tse::GtaPed capture), no dump.
+add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/ped/gta_ped.cpp
+                                   src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp
+                                   src/physics/ped/teb.cpp src/core/lifted/crt.cpp src/core/gta_image.cpp
+                                   src/core/cache.cpp)
+target_include_directories(tse_ped_host_replay PRIVATE include)
+target_link_libraries(tse_ped_host_replay tsrec tse_winemath)
+target_compile_options(tse_ped_host_replay PRIVATE -g)

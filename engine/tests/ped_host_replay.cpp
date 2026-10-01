@@ -1,0 +1,279 @@
+// The ped physics step on an engine-built ped: the player's GTA5_Enhanced.exe mapped by tse::mapGtaImage, the ped's
+// object graph loaded from a ped_image.py capture (tse::GtaPed), and the four translations (ProcessPhysics, the
+// collider job, the write-back, the ground update) run in recorded order on that memory, as tse_ped_dump_trace --loop
+// does on the dump. Before each call the memory is compared with the call's pre dumps (4-byte words at the mapped
+// addresses), then dumps are applied: all of them, or with --inputs only the words listed in the inputs file
+// (lines "label +offset", ped_dump_trace --loop labels); the rest has to come out of the previous steps.
+//
+//   tse_ped_host_replay <capture> <GTA dir> <out> [--inputs file] <recording dir>...
+// <out> gets the differing words as --loop writes them. Camera heading and pitch (the engine camera's input) are
+// answered from the calls recorded inside the ProcessPhysics call.
+#include <sys/mman.h>
+#include <ucontext.h>
+
+#include <algorithm>
+#include <csetjmp>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "tse/simd.h"
+#include "../../tests/common/recording.h"
+#include "../src/core/lifted/runtime.h"
+#include "../src/physics/ped/pedphys.h"
+#include "tse/gta_image.h"
+#include "tse/gta_ped.h"
+
+namespace {
+
+sigjmp_buf g_jmp;
+uint64_t g_faultRip = 0, g_faultAddr = 0, g_liftSite = 0, g_liftTarget = 0;
+std::vector<simd::f32x4> g_heading, g_pitch;
+size_t g_headingNext, g_pitchNext;
+
+void on_segv(int, siginfo_t* si, void* ctx) {
+    g_faultRip = static_cast<ucontext_t*>(ctx)->uc_mcontext.gregs[REG_RIP];
+    g_faultAddr = reinterpret_cast<uint64_t>(si->si_addr);
+    siglongjmp(g_jmp, 1);
+}
+
+std::vector<const ts::Dump*> memoryDumps(const ts::CallRecord& r) {
+    std::vector<const ts::Dump*> v;
+    for (auto& d : r.dumps)
+        if (d.ok && d.kind == 0) v.push_back(&d);
+    return v;
+}
+
+std::string labelOf(const ts::Call& c, uint16_t id) {
+    for (auto& dd : c.hook->dumps)
+        if (dd.id == id) return dd.label;
+    return "?";
+}
+
+const char* g_extraCall = nullptr;
+
+template <class T>
+T take(const std::vector<T>& v, size_t& next, const char* what) {
+    if (next >= v.size()) {
+        g_extraCall = what;
+        siglongjmp(g_jmp, 4);
+    }
+    return v[next++];
+}
+
+}  // namespace
+
+uint64_t G(uint64_t rva) { return tse::gtaAddr(rva); }
+uint64_t liftCode(uint64_t p) { return p - tse::kGtaImageBase; }
+[[noreturn]] void liftBadTarget(uint64_t site, uint64_t target) {
+    g_liftSite = site, g_liftTarget = target;
+    siglongjmp(g_jmp, 3);
+}
+[[noreturn]] void liftUnreached(uint64_t rva) {
+    g_liftSite = rva;
+    siglongjmp(g_jmp, 2);
+}
+
+namespace tse::pedphys {
+simd::f32x4 cameraHeading(uint64_t) { return take(g_heading, g_headingNext, "camera heading"); }
+simd::f32x4 cameraPitch(uint64_t) { return take(g_pitch, g_pitchNext, "camera pitch"); }
+}  // namespace tse::pedphys
+
+int main(int argc, char** argv) {
+    if (argc < 5) {
+        std::fprintf(stderr, "usage: %s <capture> <GTA dir> <out> [--inputs file] <recording dir>...\n", argv[0]);
+        return 2;
+    }
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    std::string capture = argv[1], gtaDir = argv[2], outPath = argv[3];
+    int a = 4;
+    std::set<std::string> inputs;
+    bool inputsOnly = false;
+    if (std::string(argv[a]) == "--inputs") {
+        inputsOnly = true;
+        std::ifstream in(argv[a + 1]);
+        for (std::string l; std::getline(in, l);)
+            if (!l.empty() && l[0] != '#') inputs.insert(l);
+        a += 2;
+    }
+    tse::mapGtaImage(gtaDir);
+    simd::setcsr(tse::pedphys::kGtaMxcsr);
+    tse::pedphys::tebOnce();
+    struct sigaction sa{};
+    sa.sa_sigaction = on_segv;
+    sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGBUS, &sa, nullptr);
+
+    struct Word {
+        uint64_t differ = 0, compared = 0;
+        uint32_t got = 0, want = 0;
+        uint64_t frame = 0;
+    };
+    std::map<std::string, Word> words;
+    std::map<std::string, uint64_t> stops, ran;
+    uint64_t unmapped = 0;
+    for (; a < argc; a++) {
+        auto rec = ts::Recording::load(argv[a]);
+        // With all dumps applied each call starts from a fresh capture, as --loop resets the bytes no dump covers to
+        // the snapshot; with --inputs the ped carries over from call to call.
+        auto pedp = std::make_unique<tse::GtaPed>(capture);
+        auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
+        std::vector<ts::Call> events, nested, jobs = rec.calls("pj_job");
+        for (const char* h : {"pp_process", "pj_vel", "pp_post", "pp_ground"})
+            for (auto& c : rec.calls(h)) events.push_back(c);
+        for (const char* h : {"pp_camheading", "pp_camheading2"})
+            for (auto& c : rec.calls(h)) nested.push_back(c);
+        auto byIdx = [&](auto& x, auto& y) { return idx(x.pre) < idx(y.pre); };
+        std::sort(events.begin(), events.end(), byIdx);
+        std::sort(nested.begin(), nested.end(), byIdx);
+        // Pointers in dumped bytes (8-byte aligned words, tag bits kept) to this process's addresses.
+        auto put = [&](const ts::Dump* d, uint32_t o, uint32_t n) {
+            for (uint32_t k = o; k < o + n; k += 4) {
+                uint64_t at = pedp->map(d->addr + k);
+                if (!at) {
+                    unmapped++;
+                    continue;
+                }
+                std::memcpy(reinterpret_cast<void*>(at), d->data.data() + k, 4);
+            }
+            for (uint32_t k = (8 - d->addr % 8) % 8; k + 8 <= d->data.size(); k += 8) {
+                if (k + 8 <= o || k >= o + n) continue;
+                uint64_t v, at = pedp->map(d->addr + k);
+                std::memcpy(&v, d->data.data() + k, 8);
+                if (uint64_t m = pedp->map(v); m && at) std::memcpy(reinterpret_cast<void*>(at), &m, 8);
+            }
+        };
+        auto key = [](const ts::Call& c, const ts::Dump* d, uint32_t o) {
+            char k[96];
+            std::snprintf(k, sizeof k, "%s %s +0x%x", c.hook->name.c_str(), labelOf(c, d->id).c_str(), o);
+            return std::string(k);
+        };
+        auto inputKey = [](const ts::Call& c, const ts::Dump* d, uint32_t o) {
+            char k[64];
+            std::snprintf(k, sizeof k, "%s +0x%x", labelOf(c, d->id).c_str(), o);
+            return std::string(k);
+        };
+        auto compare = [&](const ts::Call& c, const ts::Dump* d) {
+            for (uint32_t o = 0; o + 4 <= d->data.size(); o += 4) {
+                uint64_t at = pedp->map(d->addr + o);
+                if (!at) continue;
+                uint32_t want, got;
+                std::memcpy(&want, d->data.data() + o, 4);
+                uint64_t v8;
+                if ((d->addr + o) % 8 == 0 && o + 8 <= d->data.size()) {
+                    std::memcpy(&v8, d->data.data() + o, 8);
+                    if (uint64_t m = pedp->map(v8)) want = static_cast<uint32_t>(m);
+                } else if ((d->addr + o) % 8 == 4 && o >= 4) {
+                    std::memcpy(&v8, d->data.data() + o - 4, 8);
+                    if (uint64_t m = pedp->map(v8)) want = static_cast<uint32_t>(m >> 32);
+                }
+                std::memcpy(&got, reinterpret_cast<void*>(at), 4);
+                Word& w = words[key(c, d, o)];
+                w.compared++;
+                if (got != want && w.differ++ == 0) w.got = got, w.want = want, w.frame = c.frame;
+            }
+        };
+        auto apply = [&](const ts::Call& c, const ts::Dump* d) {
+            if (!inputsOnly) return put(d, 0, d->data.size() & ~3u);
+            for (uint32_t o = 0; o + 4 <= d->data.size(); o += 4)
+                if (inputs.count(inputKey(c, d, o))) put(d, o, 4);
+        };
+        alignas(16) static uint8_t jobCopy[0x110];
+        static uint32_t counter;
+        static uint16_t index;
+        static uint64_t array;
+        static uint8_t outFlag;
+        for (auto& c : events) {
+            if (!inputsOnly) pedp = std::make_unique<tse::GtaPed>(capture);
+            const std::string& h = c.hook->name;
+            const ts::Regs& r = c.pre_regs();
+            const ts::Call* job = nullptr;
+            if (h == "pj_vel") {
+                for (const ts::Call& j : jobs)
+                    if (j.pre->tid == c.pre->tid && idx(j.pre) < idx(c.pre) && idx(c.post) < idx(j.post)) job = &j;
+                if (!job) {
+                    stops["pj_vel outside a recorded job"]++;
+                    continue;
+                }
+                for (auto* d : memoryDumps(*job->pre)) compare(*job, d), apply(*job, d);
+            } else {
+                for (auto* d : memoryDumps(*c.pre)) compare(c, d), apply(c, d);
+            }
+            g_heading.clear(), g_pitch.clear();
+            g_headingNext = g_pitchNext = 0;
+            if (h == "pp_process")
+                for (auto& d : nested) {
+                    if (d.pre->tid != c.pre->tid || idx(d.pre) < idx(c.pre) || idx(d.pre) > idx(c.post)) continue;
+                    const ts::Regs& pr = d.post_regs();
+                    simd::f32x4 x0;
+                    std::memcpy(&x0, pr.xmm[0], 16);
+                    if (d.hook->name == "pp_camheading") g_heading.push_back(x0);
+                    else g_pitch.push_back(x0);
+                }
+            uint64_t rcx = pedp->map(r.rcx);
+            // 0x1049b30 passes the ground update a stack copy of the ped matrix (+0x60..+0x9f); the 16 bytes after it
+            // are stale stack the update reads with one 16-byte load
+            alignas(16) static uint8_t groundArg[0x50];
+            int code = sigsetjmp(g_jmp, 1);
+            if (code == 0) {
+                if (h == "pp_process") tse::pedphys::processPhysics(rcx, r.xmm_f(1), r.r8, r.r9);
+                else if (h == "pp_post") tse::pedphys::postPhysics(rcx, pedp->map(r.rdx), r.r8);
+                else if (h == "pp_ground") {
+                    std::memcpy(groundArg, reinterpret_cast<const void*>(rcx + 0x60), 0x40);
+                    tse::pedphys::groundUpdate(rcx, reinterpret_cast<uint64_t>(groundArg));
+                }
+                else {
+                    counter = 0, index = 0, array = rcx, outFlag = 0;
+                    auto jb = job->pre_dump("job");
+                    std::memcpy(jobCopy, jb.data(), sizeof jobCopy);
+                    for (size_t o = 0; o < sizeof jobCopy; o += 8) {
+                        uint64_t v;
+                        std::memcpy(&v, jobCopy + o, 8);
+                        if (uint64_t m = pedp->map(v)) std::memcpy(jobCopy + o, &m, 8);
+                    }
+                    auto set = [](size_t o, uint64_t val, size_t n) { std::memcpy(jobCopy + o, &val, n); };
+                    set(0x90, reinterpret_cast<uint64_t>(&counter), 8), set(0x98, 1, 4);
+                    set(0xa0, reinterpret_cast<uint64_t>(&index), 8), set(0xa8, reinterpret_cast<uint64_t>(&array), 8);
+                    set(0xe0, reinterpret_cast<uint64_t>(&outFlag), 8);
+                    tse::pedphys::colliderJob(reinterpret_cast<uint64_t>(jobCopy));
+                }
+                ran[h]++;
+            } else {
+                char k[160];
+                if (code == 1)
+                    std::snprintf(k, sizeof k, "%s fault at %#lx address %#lx", h.c_str(), (unsigned long)g_faultRip,
+                                  (unsigned long)g_faultAddr);
+                else if (code == 2)
+                    std::snprintf(k, sizeof k, "%s unreached %#lx", h.c_str(), (unsigned long)g_liftSite);
+                else if (code == 4)
+                    std::snprintf(k, sizeof k, "%s more %s calls than recorded", h.c_str(), g_extraCall);
+                else
+                    std::snprintf(k, sizeof k, "%s bad target %#lx at %#lx", h.c_str(), (unsigned long)g_liftTarget,
+                                  (unsigned long)g_liftSite);
+                stops[k]++;
+            }
+        }
+    }
+    FILE* f = std::fopen(outPath.c_str(), "w");
+    uint64_t differ = 0;
+    for (auto& [k, w] : words) {
+        if (!w.differ) continue;
+        differ++;
+        std::fprintf(f, "%s %lu %lu %08x %08x %lu\n", k.c_str(), (unsigned long)w.differ, (unsigned long)w.compared,
+                     w.got, w.want, (unsigned long)w.frame);
+    }
+    std::fclose(f);
+    for (auto& [k, v] : ran) std::printf("ran %s: %lu\n", k.c_str(), (unsigned long)v);
+    for (auto& [k, v] : stops) std::printf("stopped: %s: %lu\n", k.c_str(), (unsigned long)v);
+    std::printf("%zu words compared, %lu differ at least once, %lu dumped words outside the capture -> %s\n",
+                words.size(), (unsigned long)differ, (unsigned long)unmapped, outPath.c_str());
+    return 0;
+}

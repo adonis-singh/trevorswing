@@ -3,7 +3,7 @@
 // 18 functions: 1b42d00 c435e0 1ec9400 1ec7750 ff9e40 c1bec0 1ec78a0 1388f0 ff9b60 c1a450 105b670 105bdc0 c15630 c15190 105c1a0 1059c40 1b849c0 105c3a0
 namespace f1b42d00 {
 struct Cpu {
-    __m128 x[16];
+    simd::f32x4 x[16];
     uint64_t g[16];
 };
 alignas(16) static const uint8_t k247b3b0[16] = {0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
@@ -56,7 +56,7 @@ static void f1059c40(Cpu& c);
 static void f1b849c0(Cpu& c);
 static void f105c3a0(Cpu& c);
 static void f1b42d00(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 1b42d00: push r14
@@ -113,17 +113,17 @@ static void f1b42d00(Cpu& c) {
     // 1b42d43: movaps xmm0, xmmword ptr [rsi + 0x4e0]
     x[0] = ld128((g[6] + 0x4e0ull));
     // 1b42d4a: mulps xmm0, xmm0
-    x[0] = _mm_mul_ps(x[0], x[0]);
+    x[0] = simd::mul_ps(x[0], x[0]);
     // 1b42d4d: movshdup xmm1, xmm0
-    x[1] = _mm_movehdup_ps(x[0]);
+    x[1] = simd::movehdup_ps(x[0]);
     // 1b42d51: addss xmm1, xmm0
-    x[1] = _mm_add_ss(x[1], x[0]);
+    x[1] = simd::add_ss(x[1], x[0]);
     // 1b42d55: movhlps xmm0, xmm0
-    x[0] = _mm_movehl_ps(x[0], x[0]);
+    x[0] = simd::movehl_ps(x[0], x[0]);
     // 1b42d58: addss xmm0, xmm1
-    x[0] = _mm_add_ss(x[0], x[1]);
+    x[0] = simd::add_ss(x[0], x[1]);
     // 1b42d5c: ucomiss xmm0, dword ptr [rip + 0x9387bd]
-    { float a = lane0(x[0]), b = lane0(_mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b520))))); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[0], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b520))))); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 1b42d63: ja 0x141b42d72
     if (!cf && !zf) goto L1b42d72;
     // 1b42d65: test byte ptr [rsi + 0x1091], 1
@@ -216,13 +216,13 @@ L1b42dfb:
     // 1b42e0c: movaps xmm0, xmmword ptr [r14 + 0x20]
     x[0] = ld128((g[14] + 0x20ull));
     // 1b42e11: blendps xmm0, xmmword ptr [rbx + 0x40], 8
-    x[0] = _mm_blend_ps(x[0], ld128((g[3] + 0x40ull)), 8);
+    x[0] = simd::blend_ps<8>(x[0], ld128((g[3] + 0x40ull)));
     // 1b42e18: movaps xmmword ptr [rbx + 0x40], xmm0
     st128((g[3] + 0x40ull), x[0]);
     // 1b42e1c: movaps xmm0, xmmword ptr [r14 + 0x30]
     x[0] = ld128((g[14] + 0x30ull));
     // 1b42e21: blendps xmm0, xmmword ptr [rbx + 0x50], 8
-    x[0] = _mm_blend_ps(x[0], ld128((g[3] + 0x50ull)), 8);
+    x[0] = simd::blend_ps<8>(x[0], ld128((g[3] + 0x50ull)));
     // 1b42e28: movaps xmmword ptr [rbx + 0x50], xmm0
     st128((g[3] + 0x50ull), x[0]);
     // 1b42e2c: cmp ax, -1
@@ -290,113 +290,113 @@ L1b42e44:
     goto L1b4302d;
 L1b42e80:
     // 1b42e80: movss xmm0, dword ptr [rsi + 0x64]
-    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P((g[6] + 0x64ull))));
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[6] + 0x64ull))));
     // 1b42e85: movss xmm1, dword ptr [rsi + 0x74]
-    x[1] = _mm_load_ss(reinterpret_cast<const float*>(P((g[6] + 0x74ull))));
+    x[1] = simd::load_ss(reinterpret_cast<const float*>(P((g[6] + 0x74ull))));
     // 1b42e8a: call qword ptr [rip + 0x35df7b4]
-    x[0] = _mm_set_ss(crtAtan2f(lane0(x[0]), lane0(x[1])));
+    x[0] = simd::set_ss(crtAtan2f(lane0(x[0]), lane0(x[1])));
     // 1b42e90: movss dword ptr [rsi + 0x560], xmm0
-    _mm_store_ss(reinterpret_cast<float*>(P((g[6] + 0x560ull))), x[0]);
+    simd::store_ss(reinterpret_cast<float*>(P((g[6] + 0x560ull))), x[0]);
     // 1b42e98: movaps xmm3, xmmword ptr [rsi + 0x70]
     x[3] = ld128((g[6] + 0x70ull));
     // 1b42e9c: movaps xmm0, xmm3
     x[0] = x[3];
     // 1b42e9f: mulps xmm0, xmm3
-    x[0] = _mm_mul_ps(x[0], x[3]);
+    x[0] = simd::mul_ps(x[0], x[3]);
     // 1b42ea2: movaps xmm1, xmm0
     x[1] = x[0];
     // 1b42ea5: shufps xmm1, xmm0, 0
-    x[1] = _mm_shuffle_ps(x[1], x[0], 0);
+    x[1] = simd::shuffle_ps<0>(x[1], x[0]);
     // 1b42ea9: shufps xmm0, xmm0, 0x55
-    x[0] = _mm_shuffle_ps(x[0], x[0], 85);
+    x[0] = simd::shuffle_ps<85>(x[0], x[0]);
     // 1b42ead: addps xmm0, xmm1
-    x[0] = _mm_add_ps(x[0], x[1]);
+    x[0] = simd::add_ps(x[0], x[1]);
     // 1b42eb0: sqrtps xmm1, xmm0
-    x[1] = _mm_sqrt_ps(x[0]);
+    x[1] = simd::sqrt_ps(x[0]);
     // 1b42eb3: movaps xmm0, xmmword ptr [rsi + 0x80]
     x[0] = ld128((g[6] + 0x80ull));
     // 1b42eba: xorps xmm2, xmm2
-    x[2] = _mm_setzero_ps();
+    x[2] = simd::setzero_ps();
     // 1b42ebd: cmpltps xmm0, xmm2
-    x[0] = _mm_cmplt_ps(x[0], x[2]);
+    x[0] = simd::cmplt_ps(x[0], x[2]);
     // 1b42ec1: shufps xmm0, xmm0, 0xaa
-    x[0] = _mm_shuffle_ps(x[0], x[0], 170);
+    x[0] = simd::shuffle_ps<170>(x[0], x[0]);
     // 1b42ec5: subps xmm2, xmm1
-    x[2] = _mm_sub_ps(x[2], x[1]);
+    x[2] = simd::sub_ps(x[2], x[1]);
     // 1b42ec8: blendvps xmm1, xmm2, xmm0
-    x[1] = _mm_blendv_ps(x[1], x[2], x[0]);
+    x[1] = simd::blendv_ps(x[1], x[2], x[0]);
     // 1b42ecd: shufps xmm3, xmm3, 0xaa
-    x[3] = _mm_shuffle_ps(x[3], x[3], 170);
+    x[3] = simd::shuffle_ps<170>(x[3], x[3]);
     // 1b42ed1: rcpps xmm4, xmm1
-    x[4] = _mm_rcp_ps(x[1]);
+    x[4] = simd::rcp_ps(x[1]);
     // 1b42ed4: movaps xmm5, xmm4
     x[5] = x[4];
     // 1b42ed7: mulps xmm5, xmm1
-    x[5] = _mm_mul_ps(x[5], x[1]);
+    x[5] = simd::mul_ps(x[5], x[1]);
     // 1b42eda: movaps xmm0, xmmword ptr [rip + 0x9385af]
     x[0] = ld128(reinterpret_cast<uint64_t>(k247b490));
     // 1b42ee1: movaps xmm2, xmm0
     x[2] = x[0];
     // 1b42ee4: subps xmm2, xmm5
-    x[2] = _mm_sub_ps(x[2], x[5]);
+    x[2] = simd::sub_ps(x[2], x[5]);
     // 1b42ee7: mulps xmm2, xmm4
-    x[2] = _mm_mul_ps(x[2], x[4]);
+    x[2] = simd::mul_ps(x[2], x[4]);
     // 1b42eea: addps xmm2, xmm4
-    x[2] = _mm_add_ps(x[2], x[4]);
+    x[2] = simd::add_ps(x[2], x[4]);
     // 1b42eed: mulps xmm2, xmm3
-    x[2] = _mm_mul_ps(x[2], x[3]);
+    x[2] = simd::mul_ps(x[2], x[3]);
     // 1b42ef0: movaps xmm5, xmmword ptr [rip + 0x9384d9]
     x[5] = ld128(reinterpret_cast<uint64_t>(k247b3d0));
     // 1b42ef7: movaps xmm3, xmmword ptr [rip + 0x9385c2]
     x[3] = ld128(reinterpret_cast<uint64_t>(k247b4c0));
     // 1b42efe: andps xmm3, xmm2
-    x[3] = _mm_and_ps(x[3], x[2]);
+    x[3] = simd::and_ps(x[3], x[2]);
     // 1b42f01: rcpps xmm4, xmm2
-    x[4] = _mm_rcp_ps(x[2]);
+    x[4] = simd::rcp_ps(x[2]);
     // 1b42f04: movaps xmm6, xmm4
     x[6] = x[4];
     // 1b42f07: mulps xmm6, xmm2
-    x[6] = _mm_mul_ps(x[6], x[2]);
+    x[6] = simd::mul_ps(x[6], x[2]);
     // 1b42f0a: movaps xmm7, xmm0
     x[7] = x[0];
     // 1b42f0d: subps xmm7, xmm6
-    x[7] = _mm_sub_ps(x[7], x[6]);
+    x[7] = simd::sub_ps(x[7], x[6]);
     // 1b42f10: mulps xmm7, xmm4
-    x[7] = _mm_mul_ps(x[7], x[4]);
+    x[7] = simd::mul_ps(x[7], x[4]);
     // 1b42f13: addps xmm7, xmm4
-    x[7] = _mm_add_ps(x[7], x[4]);
+    x[7] = simd::add_ps(x[7], x[4]);
     // 1b42f16: xorps xmm7, xmm5
-    x[7] = _mm_xor_ps(x[7], x[5]);
+    x[7] = simd::xor_ps(x[7], x[5]);
     // 1b42f19: cmpltps xmm0, xmm3
-    x[0] = _mm_cmplt_ps(x[0], x[3]);
+    x[0] = simd::cmplt_ps(x[0], x[3]);
     // 1b42f1d: movaps xmm4, xmm2
     x[4] = x[2];
     // 1b42f20: blendvps xmm4, xmm7, xmm0
-    x[4] = _mm_blendv_ps(x[4], x[7], x[0]);
+    x[4] = simd::blendv_ps(x[4], x[7], x[0]);
     // 1b42f25: movaps xmm3, xmm4
     x[3] = x[4];
     // 1b42f28: mulss xmm3, xmm4
-    x[3] = _mm_mul_ss(x[3], x[4]);
+    x[3] = simd::mul_ss(x[3], x[4]);
     // 1b42f2c: movaps xmm7, xmm3
     x[7] = x[3];
     // 1b42f2f: mulss xmm7, xmm4
-    x[7] = _mm_mul_ss(x[7], x[4]);
+    x[7] = simd::mul_ss(x[7], x[4]);
     // 1b42f33: movss xmm6, dword ptr [rip + 0x9551d5]
-    x[6] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498110))));
+    x[6] = simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498110))));
     // 1b42f3b: mulss xmm6, xmm3
-    x[6] = _mm_mul_ss(x[6], x[3]);
+    x[6] = simd::mul_ss(x[6], x[3]);
     // 1b42f3f: addss xmm6, dword ptr [rip + 0x9551cd]
-    x[6] = _mm_add_ss(x[6], _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498114)))));
+    x[6] = simd::add_ss(x[6], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498114)))));
     // 1b42f47: mulss xmm6, xmm3
-    x[6] = _mm_mul_ss(x[6], x[3]);
+    x[6] = simd::mul_ss(x[6], x[3]);
     // 1b42f4b: addss xmm6, dword ptr [rip + 0x9551c5]
-    x[6] = _mm_add_ss(x[6], _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498118)))));
+    x[6] = simd::add_ss(x[6], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498118)))));
     // 1b42f53: mulss xmm6, xmm7
-    x[6] = _mm_mul_ss(x[6], x[7]);
+    x[6] = simd::mul_ss(x[6], x[7]);
     // 1b42f57: extractps eax, xmm0, 0
-    g[0] = (static_cast<uint32_t>(_mm_extract_ps(x[0], 0))) & 0xffffffffull;
+    g[0] = (static_cast<uint32_t>(simd::extract_ps<0>(x[0]))) & 0xffffffffull;
     // 1b42f5d: xorps xmm0, xmm0
-    x[0] = _mm_setzero_ps();
+    x[0] = simd::setzero_ps();
     // 1b42f60: test al, 1
     { uint64_t a = (g[0] & 0xffull), b = (static_cast<uint64_t>(static_cast<int64_t>(1)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
@@ -404,7 +404,7 @@ L1b42e80:
     // 1b42f62: jne 0x141b42f69
     if (!zf) goto L1b42f69;
     // 1b42f64: xorps xmm2, xmm2
-    x[2] = _mm_setzero_ps();
+    x[2] = simd::setzero_ps();
     // 1b42f67: jmp 0x141b42f73
     goto L1b42f73;
 L1b42f69:
@@ -414,70 +414,70 @@ L1b42f69:
     liftUnreached(0x1b42f6c);
 L1b42f73:
     // 1b42f73: addss xmm2, xmm4
-    x[2] = _mm_add_ss(x[2], x[4]);
+    x[2] = simd::add_ss(x[2], x[4]);
     // 1b42f77: addss xmm2, xmm6
-    x[2] = _mm_add_ss(x[2], x[6]);
+    x[2] = simd::add_ss(x[2], x[6]);
     // 1b42f7b: movaps xmm6, xmm3
     x[6] = x[3];
     // 1b42f7e: mulss xmm6, xmm3
-    x[6] = _mm_mul_ss(x[6], x[3]);
+    x[6] = simd::mul_ss(x[6], x[3]);
     // 1b42f82: mulss xmm6, xmm6
-    x[6] = _mm_mul_ss(x[6], x[6]);
+    x[6] = simd::mul_ss(x[6], x[6]);
     // 1b42f86: movss xmm5, dword ptr [rip + 0x95518e]
-    x[5] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k249811c))));
+    x[5] = simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k249811c))));
     // 1b42f8e: mulss xmm5, xmm3
-    x[5] = _mm_mul_ss(x[5], x[3]);
+    x[5] = simd::mul_ss(x[5], x[3]);
     // 1b42f92: addss xmm5, dword ptr [rip + 0x955186]
-    x[5] = _mm_add_ss(x[5], _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498120)))));
+    x[5] = simd::add_ss(x[5], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498120)))));
     // 1b42f9a: mulss xmm6, xmm4
-    x[6] = _mm_mul_ss(x[6], x[4]);
+    x[6] = simd::mul_ss(x[6], x[4]);
     // 1b42f9e: mulss xmm5, xmm3
-    x[5] = _mm_mul_ss(x[5], x[3]);
+    x[5] = simd::mul_ss(x[5], x[3]);
     // 1b42fa2: addss xmm5, dword ptr [rip + 0x95517a]
-    x[5] = _mm_add_ss(x[5], _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498124)))));
+    x[5] = simd::add_ss(x[5], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498124)))));
     // 1b42faa: mulss xmm5, xmm3
-    x[5] = _mm_mul_ss(x[5], x[3]);
+    x[5] = simd::mul_ss(x[5], x[3]);
     // 1b42fae: addss xmm5, dword ptr [rip + 0x955172]
-    x[5] = _mm_add_ss(x[5], _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498128)))));
+    x[5] = simd::add_ss(x[5], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2498128)))));
     // 1b42fb6: mulss xmm5, xmm3
-    x[5] = _mm_mul_ss(x[5], x[3]);
+    x[5] = simd::mul_ss(x[5], x[3]);
     // 1b42fba: addss xmm5, dword ptr [rip + 0x95516a]
-    x[5] = _mm_add_ss(x[5], _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k249812c)))));
+    x[5] = simd::add_ss(x[5], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k249812c)))));
     // 1b42fc2: mulss xmm5, xmm6
-    x[5] = _mm_mul_ss(x[5], x[6]);
+    x[5] = simd::mul_ss(x[5], x[6]);
     // 1b42fc6: addss xmm5, xmm2
-    x[5] = _mm_add_ss(x[5], x[2]);
+    x[5] = simd::add_ss(x[5], x[2]);
     // 1b42fca: movaps xmm2, xmm1
     x[2] = x[1];
     // 1b42fcd: cmpltss xmm2, xmm0
-    x[2] = _mm_cmplt_ss(x[2], x[0]);
+    x[2] = simd::cmplt_ss(x[2], x[0]);
     // 1b42fd2: movss xmm3, dword ptr [rsi + 0x78]
-    x[3] = _mm_load_ss(reinterpret_cast<const float*>(P((g[6] + 0x78ull))));
+    x[3] = simd::load_ss(reinterpret_cast<const float*>(P((g[6] + 0x78ull))));
     // 1b42fd7: xor eax, eax
     { uint64_t a = (g[0] & 0xffffffffull), b = (g[0] & 0xffffffffull), r = (a ^ b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
       g[0] = (r) & 0xffffffffull;
     }
     // 1b42fd9: ucomiss xmm0, xmm3
-    { float a = lane0(x[0]), b = lane0(x[3]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[0], x[3]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 1b42fdc: seta al
     g[0] = (g[0] & ~0xffull) | (((!cf && !zf) ? 1ull : 0ull) & 0xffull);
     // 1b42fdf: lea rcx, [rip + 0x95514a]
     g[1] = reinterpret_cast<uint64_t>(k2498130);
     // 1b42fe6: movss xmm4, dword ptr [rcx + rax*4]
-    x[4] = _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + g[0] * 4))));
+    x[4] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + g[0] * 4))));
     // 1b42feb: andps xmm4, xmm2
-    x[4] = _mm_and_ps(x[4], x[2]);
+    x[4] = simd::and_ps(x[4], x[2]);
     // 1b42fee: movss xmm6, dword ptr [rip + 0x946ffa]
-    x[6] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2489ff0))));
+    x[6] = simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2489ff0))));
     // 1b42ff6: andnps xmm2, xmm6
-    x[2] = _mm_andnot_ps(x[2], x[6]);
+    x[2] = simd::andnot_ps(x[2], x[6]);
     // 1b42ff9: orps xmm2, xmm4
-    x[2] = _mm_or_ps(x[2], x[4]);
+    x[2] = simd::or_ps(x[2], x[4]);
     // 1b42ffc: addss xmm2, xmm5
-    x[2] = _mm_add_ss(x[2], x[5]);
+    x[2] = simd::add_ss(x[2], x[5]);
     // 1b43000: cmpeqss xmm1, xmm0
-    x[1] = _mm_cmpeq_ss(x[1], x[0]);
+    x[1] = simd::cmpeq_ss(x[1], x[0]);
     // 1b43005: movaps xmm4, xmm1
     x[4] = x[1];
     // 1b43008: xor eax, eax
@@ -486,21 +486,21 @@ L1b42f73:
       g[0] = (r) & 0xffffffffull;
     }
     // 1b4300a: ucomiss xmm3, xmm0
-    { float a = lane0(x[3]), b = lane0(x[0]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[3], x[0]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 1b4300d: andnps xmm4, xmm2
-    x[4] = _mm_andnot_ps(x[4], x[2]);
+    x[4] = simd::andnot_ps(x[4], x[2]);
     // 1b43010: seta al
     g[0] = (g[0] & ~0xffull) | (((!cf && !zf) ? 1ull : 0ull) & 0xffull);
     // 1b43013: lea rcx, [rip + 0x95511e]
     g[1] = reinterpret_cast<uint64_t>(k2498138);
     // 1b4301a: movss xmm0, dword ptr [rcx + rax*4]
-    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + g[0] * 4))));
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + g[0] * 4))));
     // 1b4301f: andps xmm0, xmm1
-    x[0] = _mm_and_ps(x[0], x[1]);
+    x[0] = simd::and_ps(x[0], x[1]);
     // 1b43022: orps xmm0, xmm4
-    x[0] = _mm_or_ps(x[0], x[4]);
+    x[0] = simd::or_ps(x[0], x[4]);
     // 1b43025: movss dword ptr [rsi + 0x56c], xmm0
-    _mm_store_ss(reinterpret_cast<float*>(P((g[6] + 0x56cull))), x[0]);
+    simd::store_ss(reinterpret_cast<float*>(P((g[6] + 0x56cull))), x[0]);
 L1b4302d:
     // 1b4302d: mov eax, dword ptr [rip + 0xd91b2d]
     g[0] = (static_cast<uint64_t>(rd<uint32_t>(G(0x28d4b60ull)))) & 0xffffffffull;
@@ -545,7 +545,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void fc435e0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     goto Lc435e0;
@@ -594,17 +594,17 @@ Lc435e0:
     // c4362a: movaps xmm1, xmm0
     x[1] = x[0];
     // c4362d: shufps xmm1, xmm0, 0xe1
-    x[1] = _mm_shuffle_ps(x[1], x[0], 225);
+    x[1] = simd::shuffle_ps<225>(x[1], x[0]);
     // c43631: movaps xmm4, xmmword ptr [rip + 0x183bbe8]
     x[4] = ld128(reinterpret_cast<uint64_t>(k247f220));
     // c43638: andps xmm1, xmm4
-    x[1] = _mm_and_ps(x[1], x[4]);
+    x[1] = simd::and_ps(x[1], x[4]);
     // c4363b: pcmpeqd xmm1, xmm4
-    x[1] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[1]), _mm_castps_si128(x[4])));
+    x[1] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[1]), simd::castps_si128(x[4])));
     // c4363f: pmovsxdq xmm1, xmm1
-    x[1] = _mm_castsi128_ps(_mm_cvtepi32_epi64(_mm_castps_si128(x[1])));
+    x[1] = simd::castsi128_ps(simd::cvtepi32_epi64(simd::castps_si128(x[1])));
     // c43644: movmskpd eax, xmm1
-    g[0] = (static_cast<uint64_t>(_mm_movemask_pd(_mm_castps_pd(x[1])))) & 0xffffffffull;
+    g[0] = (static_cast<uint64_t>(simd::movemask_pd(simd::castps_pd(x[1])))) & 0xffffffffull;
     // c43648: test al, 2
     { uint64_t a = (g[0] & 0xffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
@@ -618,7 +618,7 @@ Lc435e0:
     // c43652: jne 0x140c43888
     if (!zf) goto Lc43888;
     // c43658: extractps eax, xmm0, 2
-    g[0] = (static_cast<uint32_t>(_mm_extract_ps(x[0], 2))) & 0xffffffffull;
+    g[0] = (static_cast<uint32_t>(simd::extract_ps<2>(x[0]))) & 0xffffffffull;
     // c4365e: and eax, 0x7f800000
     { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2139095040)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -635,15 +635,15 @@ Lc435e0:
     // c43672: movaps xmm2, xmm1
     x[2] = x[1];
     // c43675: shufps xmm2, xmm1, 0xe1
-    x[2] = _mm_shuffle_ps(x[2], x[1], 225);
+    x[2] = simd::shuffle_ps<225>(x[2], x[1]);
     // c43679: andps xmm2, xmm4
-    x[2] = _mm_and_ps(x[2], x[4]);
+    x[2] = simd::and_ps(x[2], x[4]);
     // c4367c: pcmpeqd xmm2, xmm4
-    x[2] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[2]), _mm_castps_si128(x[4])));
+    x[2] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[2]), simd::castps_si128(x[4])));
     // c43680: pmovsxdq xmm2, xmm2
-    x[2] = _mm_castsi128_ps(_mm_cvtepi32_epi64(_mm_castps_si128(x[2])));
+    x[2] = simd::castsi128_ps(simd::cvtepi32_epi64(simd::castps_si128(x[2])));
     // c43685: movmskpd eax, xmm2
-    g[0] = (static_cast<uint64_t>(_mm_movemask_pd(_mm_castps_pd(x[2])))) & 0xffffffffull;
+    g[0] = (static_cast<uint64_t>(simd::movemask_pd(simd::castps_pd(x[2])))) & 0xffffffffull;
     // c43689: test al, 2
     { uint64_t a = (g[0] & 0xffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
@@ -657,7 +657,7 @@ Lc435e0:
     // c43693: jne 0x140c43888
     if (!zf) goto Lc43888;
     // c43699: extractps eax, xmm1, 2
-    g[0] = (static_cast<uint32_t>(_mm_extract_ps(x[1], 2))) & 0xffffffffull;
+    g[0] = (static_cast<uint32_t>(simd::extract_ps<2>(x[1]))) & 0xffffffffull;
     // c4369f: and eax, 0x7f800000
     { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2139095040)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -674,15 +674,15 @@ Lc435e0:
     // c436b3: movaps xmm2, xmm7
     x[2] = x[7];
     // c436b6: shufps xmm2, xmm7, 0xe1
-    x[2] = _mm_shuffle_ps(x[2], x[7], 225);
+    x[2] = simd::shuffle_ps<225>(x[2], x[7]);
     // c436ba: andps xmm2, xmm4
-    x[2] = _mm_and_ps(x[2], x[4]);
+    x[2] = simd::and_ps(x[2], x[4]);
     // c436bd: pcmpeqd xmm2, xmm4
-    x[2] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[2]), _mm_castps_si128(x[4])));
+    x[2] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[2]), simd::castps_si128(x[4])));
     // c436c1: pmovsxdq xmm2, xmm2
-    x[2] = _mm_castsi128_ps(_mm_cvtepi32_epi64(_mm_castps_si128(x[2])));
+    x[2] = simd::castsi128_ps(simd::cvtepi32_epi64(simd::castps_si128(x[2])));
     // c436c6: movmskpd eax, xmm2
-    g[0] = (static_cast<uint64_t>(_mm_movemask_pd(_mm_castps_pd(x[2])))) & 0xffffffffull;
+    g[0] = (static_cast<uint64_t>(simd::movemask_pd(simd::castps_pd(x[2])))) & 0xffffffffull;
     // c436ca: test al, 2
     { uint64_t a = (g[0] & 0xffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
@@ -696,7 +696,7 @@ Lc435e0:
     // c436d4: jne 0x140c43888
     if (!zf) goto Lc43888;
     // c436da: extractps eax, xmm7, 2
-    g[0] = (static_cast<uint32_t>(_mm_extract_ps(x[7], 2))) & 0xffffffffull;
+    g[0] = (static_cast<uint32_t>(simd::extract_ps<2>(x[7]))) & 0xffffffffull;
     // c436e0: and eax, 0x7f800000
     { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2139095040)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -713,15 +713,15 @@ Lc435e0:
     // c436f5: movaps xmm2, xmm11
     x[2] = x[11];
     // c436f9: shufps xmm2, xmm11, 0xe1
-    x[2] = _mm_shuffle_ps(x[2], x[11], 225);
+    x[2] = simd::shuffle_ps<225>(x[2], x[11]);
     // c436fe: andps xmm2, xmm4
-    x[2] = _mm_and_ps(x[2], x[4]);
+    x[2] = simd::and_ps(x[2], x[4]);
     // c43701: pcmpeqd xmm2, xmm4
-    x[2] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[2]), _mm_castps_si128(x[4])));
+    x[2] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[2]), simd::castps_si128(x[4])));
     // c43705: pmovsxdq xmm2, xmm2
-    x[2] = _mm_castsi128_ps(_mm_cvtepi32_epi64(_mm_castps_si128(x[2])));
+    x[2] = simd::castsi128_ps(simd::cvtepi32_epi64(simd::castps_si128(x[2])));
     // c4370a: movmskpd eax, xmm2
-    g[0] = (static_cast<uint64_t>(_mm_movemask_pd(_mm_castps_pd(x[2])))) & 0xffffffffull;
+    g[0] = (static_cast<uint64_t>(simd::movemask_pd(simd::castps_pd(x[2])))) & 0xffffffffull;
     // c4370e: test al, 2
     { uint64_t a = (g[0] & 0xffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
@@ -735,7 +735,7 @@ Lc435e0:
     // c43718: jne 0x140c43888
     if (!zf) goto Lc43888;
     // c4371e: extractps eax, xmm11, 2
-    g[0] = (static_cast<uint32_t>(_mm_extract_ps(x[11], 2))) & 0xffffffffull;
+    g[0] = (static_cast<uint32_t>(simd::extract_ps<2>(x[11]))) & 0xffffffffull;
     // c43725: and eax, 0x7f800000
     { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(2139095040)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -750,161 +750,161 @@ Lc435e0:
     // c43735: movaps xmm4, xmm0
     x[4] = x[0];
     // c43738: mulps xmm4, xmm0
-    x[4] = _mm_mul_ps(x[4], x[0]);
+    x[4] = simd::mul_ps(x[4], x[0]);
     // c4373b: movaps xmm2, xmm4
     x[2] = x[4];
     // c4373e: shufps xmm2, xmm4, 0xaa
-    x[2] = _mm_shuffle_ps(x[2], x[4], 170);
+    x[2] = simd::shuffle_ps<170>(x[2], x[4]);
     // c43742: movaps xmm5, xmm4
     x[5] = x[4];
     // c43745: shufps xmm5, xmm4, 0x55
-    x[5] = _mm_shuffle_ps(x[5], x[4], 85);
+    x[5] = simd::shuffle_ps<85>(x[5], x[4]);
     // c43749: shufps xmm4, xmm4, 0
-    x[4] = _mm_shuffle_ps(x[4], x[4], 0);
+    x[4] = simd::shuffle_ps<0>(x[4], x[4]);
     // c4374d: addps xmm4, xmm5
-    x[4] = _mm_add_ps(x[4], x[5]);
+    x[4] = simd::add_ps(x[4], x[5]);
     // c43750: addps xmm4, xmm2
-    x[4] = _mm_add_ps(x[4], x[2]);
+    x[4] = simd::add_ps(x[4], x[2]);
     // c43753: movaps xmm10, xmmword ptr [rip + 0x184bd35]
     x[10] = ld128(reinterpret_cast<uint64_t>(k248f490));
     // c4375b: addps xmm4, xmm10
-    x[4] = _mm_add_ps(x[4], x[10]);
+    x[4] = simd::add_ps(x[4], x[10]);
     // c4375f: movaps xmm8, xmmword ptr [rip + 0x1837d59]
     x[8] = ld128(reinterpret_cast<uint64_t>(k247b4c0));
     // c43767: andps xmm4, xmm8
-    x[4] = _mm_and_ps(x[4], x[8]);
+    x[4] = simd::and_ps(x[4], x[8]);
     // c4376b: movaps xmm9, xmmword ptr [rip + 0x19e4e0d]
     x[9] = ld128(reinterpret_cast<uint64_t>(k2628580));
     // c43773: cmpleps xmm4, xmm9
-    x[4] = _mm_cmple_ps(x[4], x[9]);
+    x[4] = simd::cmple_ps(x[4], x[9]);
     // c43778: movaps xmm5, xmm1
     x[5] = x[1];
     // c4377b: mulps xmm5, xmm1
-    x[5] = _mm_mul_ps(x[5], x[1]);
+    x[5] = simd::mul_ps(x[5], x[1]);
     // c4377e: movaps xmm2, xmm5
     x[2] = x[5];
     // c43781: shufps xmm2, xmm5, 0xaa
-    x[2] = _mm_shuffle_ps(x[2], x[5], 170);
+    x[2] = simd::shuffle_ps<170>(x[2], x[5]);
     // c43785: movaps xmm6, xmm5
     x[6] = x[5];
     // c43788: shufps xmm6, xmm5, 0x55
-    x[6] = _mm_shuffle_ps(x[6], x[5], 85);
+    x[6] = simd::shuffle_ps<85>(x[6], x[5]);
     // c4378c: shufps xmm5, xmm5, 0
-    x[5] = _mm_shuffle_ps(x[5], x[5], 0);
+    x[5] = simd::shuffle_ps<0>(x[5], x[5]);
     // c43790: addps xmm5, xmm6
-    x[5] = _mm_add_ps(x[5], x[6]);
+    x[5] = simd::add_ps(x[5], x[6]);
     // c43793: addps xmm5, xmm2
-    x[5] = _mm_add_ps(x[5], x[2]);
+    x[5] = simd::add_ps(x[5], x[2]);
     // c43796: addps xmm5, xmm10
-    x[5] = _mm_add_ps(x[5], x[10]);
+    x[5] = simd::add_ps(x[5], x[10]);
     // c4379a: andps xmm5, xmm8
-    x[5] = _mm_and_ps(x[5], x[8]);
+    x[5] = simd::and_ps(x[5], x[8]);
     // c4379e: cmpleps xmm5, xmm9
-    x[5] = _mm_cmple_ps(x[5], x[9]);
+    x[5] = simd::cmple_ps(x[5], x[9]);
     // c437a3: movaps xmm2, xmm7
     x[2] = x[7];
     // c437a6: mulps xmm2, xmm7
-    x[2] = _mm_mul_ps(x[2], x[7]);
+    x[2] = simd::mul_ps(x[2], x[7]);
     // c437a9: movaps xmm6, xmm2
     x[6] = x[2];
     // c437ac: shufps xmm6, xmm2, 0xaa
-    x[6] = _mm_shuffle_ps(x[6], x[2], 170);
+    x[6] = simd::shuffle_ps<170>(x[6], x[2]);
     // c437b0: movaps xmm3, xmm2
     x[3] = x[2];
     // c437b3: shufps xmm3, xmm2, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[2], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[2]);
     // c437b7: shufps xmm2, xmm2, 0
-    x[2] = _mm_shuffle_ps(x[2], x[2], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[2]);
     // c437bb: addps xmm2, xmm3
-    x[2] = _mm_add_ps(x[2], x[3]);
+    x[2] = simd::add_ps(x[2], x[3]);
     // c437be: addps xmm2, xmm6
-    x[2] = _mm_add_ps(x[2], x[6]);
+    x[2] = simd::add_ps(x[2], x[6]);
     // c437c1: addps xmm2, xmm10
-    x[2] = _mm_add_ps(x[2], x[10]);
+    x[2] = simd::add_ps(x[2], x[10]);
     // c437c5: andps xmm2, xmm8
-    x[2] = _mm_and_ps(x[2], x[8]);
+    x[2] = simd::and_ps(x[2], x[8]);
     // c437c9: cmpleps xmm2, xmm9
-    x[2] = _mm_cmple_ps(x[2], x[9]);
+    x[2] = simd::cmple_ps(x[2], x[9]);
     // c437ce: movaps xmm6, xmm0
     x[6] = x[0];
     // c437d1: mulps xmm6, xmm1
-    x[6] = _mm_mul_ps(x[6], x[1]);
+    x[6] = simd::mul_ps(x[6], x[1]);
     // c437d4: movaps xmm10, xmm6
     x[10] = x[6];
     // c437d8: shufps xmm10, xmm6, 0xaa
-    x[10] = _mm_shuffle_ps(x[10], x[6], 170);
+    x[10] = simd::shuffle_ps<170>(x[10], x[6]);
     // c437dd: movaps xmm3, xmm6
     x[3] = x[6];
     // c437e0: shufps xmm3, xmm6, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[6], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[6]);
     // c437e4: shufps xmm6, xmm6, 0
-    x[6] = _mm_shuffle_ps(x[6], x[6], 0);
+    x[6] = simd::shuffle_ps<0>(x[6], x[6]);
     // c437e8: addps xmm6, xmm3
-    x[6] = _mm_add_ps(x[6], x[3]);
+    x[6] = simd::add_ps(x[6], x[3]);
     // c437eb: addps xmm6, xmm10
-    x[6] = _mm_add_ps(x[6], x[10]);
+    x[6] = simd::add_ps(x[6], x[10]);
     // c437ef: andps xmm6, xmm8
-    x[6] = _mm_and_ps(x[6], x[8]);
+    x[6] = simd::and_ps(x[6], x[8]);
     // c437f3: cmpleps xmm6, xmm9
-    x[6] = _mm_cmple_ps(x[6], x[9]);
+    x[6] = simd::cmple_ps(x[6], x[9]);
     // c437f8: andps xmm6, xmm2
-    x[6] = _mm_and_ps(x[6], x[2]);
+    x[6] = simd::and_ps(x[6], x[2]);
     // c437fb: mulps xmm0, xmm7
-    x[0] = _mm_mul_ps(x[0], x[7]);
+    x[0] = simd::mul_ps(x[0], x[7]);
     // c437fe: movaps xmm2, xmm0
     x[2] = x[0];
     // c43801: shufps xmm2, xmm0, 0xaa
-    x[2] = _mm_shuffle_ps(x[2], x[0], 170);
+    x[2] = simd::shuffle_ps<170>(x[2], x[0]);
     // c43805: movaps xmm3, xmm0
     x[3] = x[0];
     // c43808: shufps xmm3, xmm0, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[0], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[0]);
     // c4380c: shufps xmm0, xmm0, 0
-    x[0] = _mm_shuffle_ps(x[0], x[0], 0);
+    x[0] = simd::shuffle_ps<0>(x[0], x[0]);
     // c43810: addps xmm0, xmm3
-    x[0] = _mm_add_ps(x[0], x[3]);
+    x[0] = simd::add_ps(x[0], x[3]);
     // c43813: addps xmm0, xmm2
-    x[0] = _mm_add_ps(x[0], x[2]);
+    x[0] = simd::add_ps(x[0], x[2]);
     // c43816: andps xmm0, xmm8
-    x[0] = _mm_and_ps(x[0], x[8]);
+    x[0] = simd::and_ps(x[0], x[8]);
     // c4381a: cmpleps xmm0, xmm9
-    x[0] = _mm_cmple_ps(x[0], x[9]);
+    x[0] = simd::cmple_ps(x[0], x[9]);
     // c4381f: mulps xmm7, xmm1
-    x[7] = _mm_mul_ps(x[7], x[1]);
+    x[7] = simd::mul_ps(x[7], x[1]);
     // c43822: movaps xmm1, xmm7
     x[1] = x[7];
     // c43825: shufps xmm1, xmm7, 0xaa
-    x[1] = _mm_shuffle_ps(x[1], x[7], 170);
+    x[1] = simd::shuffle_ps<170>(x[1], x[7]);
     // c43829: movaps xmm2, xmm7
     x[2] = x[7];
     // c4382c: shufps xmm2, xmm7, 0x55
-    x[2] = _mm_shuffle_ps(x[2], x[7], 85);
+    x[2] = simd::shuffle_ps<85>(x[2], x[7]);
     // c43830: shufps xmm7, xmm7, 0
-    x[7] = _mm_shuffle_ps(x[7], x[7], 0);
+    x[7] = simd::shuffle_ps<0>(x[7], x[7]);
     // c43834: addps xmm7, xmm2
-    x[7] = _mm_add_ps(x[7], x[2]);
+    x[7] = simd::add_ps(x[7], x[2]);
     // c43837: addps xmm7, xmm1
-    x[7] = _mm_add_ps(x[7], x[1]);
+    x[7] = simd::add_ps(x[7], x[1]);
     // c4383a: andps xmm7, xmm8
-    x[7] = _mm_and_ps(x[7], x[8]);
+    x[7] = simd::and_ps(x[7], x[8]);
     // c4383e: cmpleps xmm7, xmm9
-    x[7] = _mm_cmple_ps(x[7], x[9]);
+    x[7] = simd::cmple_ps(x[7], x[9]);
     // c43843: andps xmm7, xmm0
-    x[7] = _mm_and_ps(x[7], x[0]);
+    x[7] = simd::and_ps(x[7], x[0]);
     // c43846: andps xmm7, xmm4
-    x[7] = _mm_and_ps(x[7], x[4]);
+    x[7] = simd::and_ps(x[7], x[4]);
     // c43849: andps xmm7, xmm6
-    x[7] = _mm_and_ps(x[7], x[6]);
+    x[7] = simd::and_ps(x[7], x[6]);
     // c4384c: andps xmm7, xmm5
-    x[7] = _mm_and_ps(x[7], x[5]);
+    x[7] = simd::and_ps(x[7], x[5]);
     // c4384f: pcmpeqd xmm0, xmm0
-    x[0] = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(x[0]), _mm_castps_si128(x[0])));
+    x[0] = simd::castsi128_ps(simd::cmpeq_epi32(simd::castps_si128(x[0]), simd::castps_si128(x[0])));
     // c43853: pxor xmm0, xmm7
-    x[0] = _mm_xor_ps(x[0], x[7]);
+    x[0] = simd::xor_ps(x[0], x[7]);
     // c43857: pslld xmm0, 0x1f
-    x[0] = _mm_castsi128_ps(_mm_slli_epi32(_mm_castps_si128(x[0]), 31));
+    x[0] = simd::castsi128_ps(simd::slli_epi32<31>(simd::castps_si128(x[0])));
     // c4385c: movmskps eax, xmm0
-    g[0] = (static_cast<uint64_t>(_mm_movemask_ps(x[0]))) & 0xffffffffull;
+    g[0] = (static_cast<uint64_t>(simd::movemask_ps(x[0]))) & 0xffffffffull;
     // c4385f: test eax, eax
     { uint64_t a = (g[0] & 0xffffffffull), b = (g[0] & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -912,17 +912,17 @@ Lc435e0:
     // c43861: jne 0x140c43888
     if (!zf) goto Lc43888;
     // c43863: mulps xmm11, xmm11
-    x[11] = _mm_mul_ps(x[11], x[11]);
+    x[11] = simd::mul_ps(x[11], x[11]);
     // c43867: movshdup xmm0, xmm11
-    x[0] = _mm_movehdup_ps(x[11]);
+    x[0] = simd::movehdup_ps(x[11]);
     // c4386c: addss xmm0, xmm11
-    x[0] = _mm_add_ss(x[0], x[11]);
+    x[0] = simd::add_ss(x[0], x[11]);
     // c43871: movhlps xmm11, xmm11
-    x[11] = _mm_movehl_ps(x[11], x[11]);
+    x[11] = simd::movehl_ps(x[11], x[11]);
     // c43875: addss xmm11, xmm0
-    x[11] = _mm_add_ss(x[11], x[0]);
+    x[11] = simd::add_ss(x[11], x[0]);
     // c4387a: ucomiss xmm11, dword ptr [rip + 0x19e4d0e]
-    { float a = lane0(x[11]), b = lane0(_mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2628590))))); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[11], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k2628590))))); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // c43882: jbe 0x140c43ac4
     if (cf || zf) goto Lc43ac4;
 Lc43888:
@@ -1229,9 +1229,9 @@ Lc43ac4:
     // c43acb: mov rax, qword ptr [rax + 0x20]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[0] + 0x20ull)));
     // c43acf: movss xmm6, dword ptr [rax + 0x14]
-    x[6] = _mm_load_ss(reinterpret_cast<const float*>(P((g[0] + 0x14ull))));
+    x[6] = simd::load_ss(reinterpret_cast<const float*>(P((g[0] + 0x14ull))));
     // c43ad4: ucomiss xmm6, xmm6
-    { float a = lane0(x[6]), b = lane0(x[6]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[6], x[6]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // c43ad7: jp 0x140c43afd
     if (pf) goto Lc43afd;
     // c43ad9: test byte ptr [r14 + 0x18a], 0x80
@@ -1243,11 +1243,11 @@ Lc43ac4:
     // c43ae7: mov rax, qword ptr [r14 + 0x20]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[14] + 0x20ull)));
     // c43aeb: movss xmm0, dword ptr [rax + 0x2c]
-    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P((g[0] + 0x2cull))));
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[0] + 0x2cull))));
     // c43af0: mulss xmm0, dword ptr [rip + 0x18378b8]
-    x[0] = _mm_mul_ss(x[0], _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b3b0)))));
+    x[0] = simd::mul_ss(x[0], simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b3b0)))));
     // c43af8: ucomiss xmm6, xmm0
-    { float a = lane0(x[6]), b = lane0(x[0]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[6], x[0]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // c43afb: jbe 0x140c43b7a
     if (cf || zf) goto Lc43b7a;
 Lc43afd:
@@ -1428,7 +1428,7 @@ Lc43c19:
     // c43c2e: movaps xmm1, xmmword ptr [r14 + 0x70]
     x[1] = ld128((g[14] + 0x70ull));
     // c43c33: blendps xmm1, xmm0, 7
-    x[1] = _mm_blend_ps(x[1], x[0], 7);
+    x[1] = simd::blend_ps<7>(x[1], x[0]);
     // c43c39: movaps xmmword ptr [r14 + 0x70], xmm0
     st128((g[14] + 0x70ull), x[0]);
     // c43c3e: movaps xmm0, xmmword ptr [rdi + 0x40]
@@ -1436,7 +1436,7 @@ Lc43c19:
     // c43c42: movaps xmm2, xmmword ptr [r14 + 0x80]
     x[2] = ld128((g[14] + 0x80ull));
     // c43c4a: blendps xmm2, xmm0, 7
-    x[2] = _mm_blend_ps(x[2], x[0], 7);
+    x[2] = simd::blend_ps<7>(x[2], x[0]);
     // c43c50: movaps xmmword ptr [r14 + 0x80], xmm0
     st128((g[14] + 0x80ull), x[0]);
     // c43c58: movaps xmm0, xmmword ptr [rdi + 0x50]
@@ -1627,7 +1627,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f1ec9400(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 1ec9400: movzx eax, word ptr [rdx + 0x18]
@@ -1695,7 +1695,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f1ec7750(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     goto L1ec7750;
@@ -1926,7 +1926,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void fff9e40(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // ff9e40: push r15
@@ -2170,47 +2170,47 @@ Lff9fa1:
     // ffa024: movdqa xmm2, xmmword ptr [rax + 0x50]
     x[2] = ld128((g[0] + 0x50ull));
     // ffa029: pxor xmm2, xmmword ptr [rip + 0x148139f]
-    x[2] = _mm_xor_ps(x[2], ld128(reinterpret_cast<uint64_t>(k247b3d0)));
+    x[2] = simd::xor_ps(x[2], ld128(reinterpret_cast<uint64_t>(k247b3d0)));
     // ffa031: movaps xmm5, xmm6
     x[5] = x[6];
     // ffa034: unpcklps xmm5, xmm1
-    x[5] = _mm_unpacklo_ps(x[5], x[1]);
+    x[5] = simd::unpacklo_ps(x[5], x[1]);
     // ffa037: xorps xmm3, xmm3
-    x[3] = _mm_setzero_ps();
+    x[3] = simd::setzero_ps();
     // ffa03a: movaps xmm4, xmm0
     x[4] = x[0];
     // ffa03d: unpcklps xmm4, xmm3
-    x[4] = _mm_unpacklo_ps(x[4], x[3]);
+    x[4] = simd::unpacklo_ps(x[4], x[3]);
     // ffa040: unpckhps xmm6, xmm1
-    x[6] = _mm_unpackhi_ps(x[6], x[1]);
+    x[6] = simd::unpackhi_ps(x[6], x[1]);
     // ffa043: unpckhps xmm0, xmm3
-    x[0] = _mm_unpackhi_ps(x[0], x[3]);
+    x[0] = simd::unpackhi_ps(x[0], x[3]);
     // ffa046: unpcklps xmm6, xmm0
-    x[6] = _mm_unpacklo_ps(x[6], x[0]);
+    x[6] = simd::unpacklo_ps(x[6], x[0]);
     // ffa049: movaps xmmword ptr [rsp + 0x80], xmm6
     st128((g[4] + 0x80ull), x[6]);
     // ffa051: movaps xmm3, xmm5
     x[3] = x[5];
     // ffa054: unpcklps xmm3, xmm4
-    x[3] = _mm_unpacklo_ps(x[3], x[4]);
+    x[3] = simd::unpacklo_ps(x[3], x[4]);
     // ffa057: unpckhps xmm5, xmm4
-    x[5] = _mm_unpackhi_ps(x[5], x[4]);
+    x[5] = simd::unpackhi_ps(x[5], x[4]);
     // ffa05a: pshufd xmm1, xmm2, 0
-    x[1] = _mm_castsi128_ps(_mm_shuffle_epi32(_mm_castps_si128(x[2]), 0));
+    x[1] = simd::castsi128_ps(simd::shuffle_epi32<0>(simd::castps_si128(x[2])));
     // ffa05f: pshufd xmm0, xmm2, 0x55
-    x[0] = _mm_castsi128_ps(_mm_shuffle_epi32(_mm_castps_si128(x[2]), 85));
+    x[0] = simd::castsi128_ps(simd::shuffle_epi32<85>(simd::castps_si128(x[2])));
     // ffa064: pshufd xmm2, xmm2, 0xaa
-    x[2] = _mm_castsi128_ps(_mm_shuffle_epi32(_mm_castps_si128(x[2]), 170));
+    x[2] = simd::castsi128_ps(simd::shuffle_epi32<170>(simd::castps_si128(x[2])));
     // ffa069: movdqa xmmword ptr [rsp + 0x30], xmm2
     st128((g[4] + 0x30ull), x[2]);
     // ffa06f: movaps xmmword ptr [rsp + 0xa0], xmm3
     st128((g[4] + 0xa0ull), x[3]);
     // ffa077: mulps xmm1, xmm3
-    x[1] = _mm_mul_ps(x[1], x[3]);
+    x[1] = simd::mul_ps(x[1], x[3]);
     // ffa07a: movaps xmmword ptr [rsp + 0xb0], xmm5
     st128((g[4] + 0xb0ull), x[5]);
     // ffa082: mulps xmm0, xmm5
-    x[0] = _mm_mul_ps(x[0], x[5]);
+    x[0] = simd::mul_ps(x[0], x[5]);
     // ffa085: mov rcx, qword ptr [rsi + 0x160]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x160ull)));
     // ffa08c: movzx eax, word ptr [rcx + 8]
@@ -2279,11 +2279,11 @@ Lffa0d1:
     liftUnreached(0xffa0d3);
 Lffa0d8:
     // ffa0d8: addps xmm0, xmm1
-    x[0] = _mm_add_ps(x[0], x[1]);
+    x[0] = simd::add_ps(x[0], x[1]);
     // ffa0db: movaps xmm1, xmmword ptr [rsp + 0x30]
     x[1] = ld128((g[4] + 0x30ull));
     // ffa0e0: mulps xmm1, xmmword ptr [rsp + 0x80]
-    x[1] = _mm_mul_ps(x[1], ld128((g[4] + 0x80ull)));
+    x[1] = simd::mul_ps(x[1], ld128((g[4] + 0x80ull)));
     // ffa0e8: movaps xmmword ptr [rsp + 0x30], xmm1
     st128((g[4] + 0x30ull), x[1]);
     // ffa0ed: mov rax, qword ptr [rsi + 0x118]
@@ -2327,7 +2327,7 @@ Lffa127:
     // ffa127: movaps xmm1, xmmword ptr [rsp + 0x30]
     x[1] = ld128((g[4] + 0x30ull));
     // ffa12c: addps xmm1, xmm0
-    x[1] = _mm_add_ps(x[1], x[0]);
+    x[1] = simd::add_ps(x[1], x[0]);
     // ffa12f: movaps xmmword ptr [rsp + 0x30], xmm1
     st128((g[4] + 0x30ull), x[1]);
     // ffa134: mov rax, qword ptr [rsp + 0x10]
@@ -2364,85 +2364,85 @@ Lffa160:
     // ffa185: movaps xmm6, xmm3
     x[6] = x[3];
     // ffa188: shufps xmm6, xmm3, 0
-    x[6] = _mm_shuffle_ps(x[6], x[3], 0);
+    x[6] = simd::shuffle_ps<0>(x[6], x[3]);
     // ffa18c: movaps xmm2, xmm3
     x[2] = x[3];
     // ffa18f: shufps xmm2, xmm3, 0x55
-    x[2] = _mm_shuffle_ps(x[2], x[3], 85);
+    x[2] = simd::shuffle_ps<85>(x[2], x[3]);
     // ffa193: shufps xmm3, xmm3, 0xaa
-    x[3] = _mm_shuffle_ps(x[3], x[3], 170);
+    x[3] = simd::shuffle_ps<170>(x[3], x[3]);
     // ffa197: mulps xmm6, xmm5
-    x[6] = _mm_mul_ps(x[6], x[5]);
+    x[6] = simd::mul_ps(x[6], x[5]);
     // ffa19a: mulps xmm2, xmm4
-    x[2] = _mm_mul_ps(x[2], x[4]);
+    x[2] = simd::mul_ps(x[2], x[4]);
     // ffa19d: addps xmm2, xmm6
-    x[2] = _mm_add_ps(x[2], x[6]);
+    x[2] = simd::add_ps(x[2], x[6]);
     // ffa1a0: mulps xmm3, xmm8
-    x[3] = _mm_mul_ps(x[3], x[8]);
+    x[3] = simd::mul_ps(x[3], x[8]);
     // ffa1a4: addps xmm3, xmm2
-    x[3] = _mm_add_ps(x[3], x[2]);
+    x[3] = simd::add_ps(x[3], x[2]);
     // ffa1a7: movaps xmm2, xmm0
     x[2] = x[0];
     // ffa1aa: shufps xmm2, xmm0, 0
-    x[2] = _mm_shuffle_ps(x[2], x[0], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[0]);
     // ffa1ae: movaps xmm6, xmm0
     x[6] = x[0];
     // ffa1b1: shufps xmm6, xmm0, 0x55
-    x[6] = _mm_shuffle_ps(x[6], x[0], 85);
+    x[6] = simd::shuffle_ps<85>(x[6], x[0]);
     // ffa1b5: shufps xmm0, xmm0, 0xaa
-    x[0] = _mm_shuffle_ps(x[0], x[0], 170);
+    x[0] = simd::shuffle_ps<170>(x[0], x[0]);
     // ffa1b9: mulps xmm2, xmm5
-    x[2] = _mm_mul_ps(x[2], x[5]);
+    x[2] = simd::mul_ps(x[2], x[5]);
     // ffa1bc: mulps xmm6, xmm4
-    x[6] = _mm_mul_ps(x[6], x[4]);
+    x[6] = simd::mul_ps(x[6], x[4]);
     // ffa1bf: addps xmm6, xmm2
-    x[6] = _mm_add_ps(x[6], x[2]);
+    x[6] = simd::add_ps(x[6], x[2]);
     // ffa1c2: mulps xmm0, xmm8
-    x[0] = _mm_mul_ps(x[0], x[8]);
+    x[0] = simd::mul_ps(x[0], x[8]);
     // ffa1c6: addps xmm0, xmm6
-    x[0] = _mm_add_ps(x[0], x[6]);
+    x[0] = simd::add_ps(x[0], x[6]);
     // ffa1c9: movaps xmm2, xmm1
     x[2] = x[1];
     // ffa1cc: shufps xmm2, xmm1, 0
-    x[2] = _mm_shuffle_ps(x[2], x[1], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[1]);
     // ffa1d0: movaps xmm6, xmm1
     x[6] = x[1];
     // ffa1d3: shufps xmm6, xmm1, 0x55
-    x[6] = _mm_shuffle_ps(x[6], x[1], 85);
+    x[6] = simd::shuffle_ps<85>(x[6], x[1]);
     // ffa1d7: shufps xmm1, xmm1, 0xaa
-    x[1] = _mm_shuffle_ps(x[1], x[1], 170);
+    x[1] = simd::shuffle_ps<170>(x[1], x[1]);
     // ffa1db: mulps xmm2, xmm5
-    x[2] = _mm_mul_ps(x[2], x[5]);
+    x[2] = simd::mul_ps(x[2], x[5]);
     // ffa1de: mulps xmm6, xmm4
-    x[6] = _mm_mul_ps(x[6], x[4]);
+    x[6] = simd::mul_ps(x[6], x[4]);
     // ffa1e1: addps xmm6, xmm2
-    x[6] = _mm_add_ps(x[6], x[2]);
+    x[6] = simd::add_ps(x[6], x[2]);
     // ffa1e4: mulps xmm1, xmm8
-    x[1] = _mm_mul_ps(x[1], x[8]);
+    x[1] = simd::mul_ps(x[1], x[8]);
     // ffa1e8: addps xmm1, xmm6
-    x[1] = _mm_add_ps(x[1], x[6]);
+    x[1] = simd::add_ps(x[1], x[6]);
     // ffa1eb: movaps xmm2, xmm7
     x[2] = x[7];
     // ffa1ee: shufps xmm2, xmm7, 0
-    x[2] = _mm_shuffle_ps(x[2], x[7], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[7]);
     // ffa1f2: movaps xmm6, xmm7
     x[6] = x[7];
     // ffa1f5: shufps xmm6, xmm7, 0x55
-    x[6] = _mm_shuffle_ps(x[6], x[7], 85);
+    x[6] = simd::shuffle_ps<85>(x[6], x[7]);
     // ffa1f9: shufps xmm7, xmm7, 0xaa
-    x[7] = _mm_shuffle_ps(x[7], x[7], 170);
+    x[7] = simd::shuffle_ps<170>(x[7], x[7]);
     // ffa1fd: mulps xmm2, xmm5
-    x[2] = _mm_mul_ps(x[2], x[5]);
+    x[2] = simd::mul_ps(x[2], x[5]);
     // ffa200: addps xmm2, xmmword ptr [r11 + rdx + 0x30]
-    x[2] = _mm_add_ps(x[2], ld128((g[11] + g[2] * 1 + 0x30ull)));
+    x[2] = simd::add_ps(x[2], ld128((g[11] + g[2] * 1 + 0x30ull)));
     // ffa206: mulps xmm6, xmm4
-    x[6] = _mm_mul_ps(x[6], x[4]);
+    x[6] = simd::mul_ps(x[6], x[4]);
     // ffa209: addps xmm6, xmm2
-    x[6] = _mm_add_ps(x[6], x[2]);
+    x[6] = simd::add_ps(x[6], x[2]);
     // ffa20c: mulps xmm7, xmm8
-    x[7] = _mm_mul_ps(x[7], x[8]);
+    x[7] = simd::mul_ps(x[7], x[8]);
     // ffa210: addps xmm7, xmm6
-    x[7] = _mm_add_ps(x[7], x[6]);
+    x[7] = simd::add_ps(x[7], x[6]);
     // ffa213: movaps xmmword ptr [r8], xmm3
     st128((g[8]), x[3]);
     // ffa217: movaps xmmword ptr [r11 + r15 + 0x10], xmm0
@@ -2796,95 +2796,95 @@ Lffa419:
     // ffa440: mov rdi, rax
     g[7] = (g[0] & ~0ull);
     // ffa443: addps xmm13, xmmword ptr [rsp + 0x90]
-    x[13] = _mm_add_ps(x[13], ld128((g[4] + 0x90ull)));
+    x[13] = simd::add_ps(x[13], ld128((g[4] + 0x90ull)));
     // ffa44c: movaps xmm2, xmm1
     x[2] = x[1];
     // ffa44f: shufps xmm2, xmm1, 0
-    x[2] = _mm_shuffle_ps(x[2], x[1], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[1]);
     // ffa453: movaps xmm5, xmm0
     x[5] = x[0];
     // ffa456: shufps xmm5, xmm0, 0
-    x[5] = _mm_shuffle_ps(x[5], x[0], 0);
+    x[5] = simd::shuffle_ps<0>(x[5], x[0]);
     // ffa45a: movaps xmm15, xmm4
     x[15] = x[4];
     // ffa45e: shufps xmm15, xmm4, 0
-    x[15] = _mm_shuffle_ps(x[15], x[4], 0);
+    x[15] = simd::shuffle_ps<0>(x[15], x[4]);
     // ffa463: movaps xmm7, xmmword ptr [rsp + 0xa0]
     x[7] = ld128((g[4] + 0xa0ull));
     // ffa46b: mulps xmm2, xmm7
-    x[2] = _mm_mul_ps(x[2], x[7]);
+    x[2] = simd::mul_ps(x[2], x[7]);
     // ffa46e: movaps xmm3, xmmword ptr [rsp + 0xb0]
     x[3] = ld128((g[4] + 0xb0ull));
     // ffa476: mulps xmm5, xmm3
-    x[5] = _mm_mul_ps(x[5], x[3]);
+    x[5] = simd::mul_ps(x[5], x[3]);
     // ffa479: addps xmm5, xmm2
-    x[5] = _mm_add_ps(x[5], x[2]);
+    x[5] = simd::add_ps(x[5], x[2]);
     // ffa47c: movaps xmm2, xmmword ptr [rsp + 0x80]
     x[2] = ld128((g[4] + 0x80ull));
     // ffa484: mulps xmm15, xmm2
-    x[15] = _mm_mul_ps(x[15], x[2]);
+    x[15] = simd::mul_ps(x[15], x[2]);
     // ffa488: addps xmm15, xmm5
-    x[15] = _mm_add_ps(x[15], x[5]);
+    x[15] = simd::add_ps(x[15], x[5]);
     // ffa48c: movaps xmm5, xmm1
     x[5] = x[1];
     // ffa48f: shufps xmm5, xmm1, 0x55
-    x[5] = _mm_shuffle_ps(x[5], x[1], 85);
+    x[5] = simd::shuffle_ps<85>(x[5], x[1]);
     // ffa493: movaps xmm6, xmm0
     x[6] = x[0];
     // ffa496: shufps xmm6, xmm0, 0x55
-    x[6] = _mm_shuffle_ps(x[6], x[0], 85);
+    x[6] = simd::shuffle_ps<85>(x[6], x[0]);
     // ffa49a: movaps xmm12, xmm4
     x[12] = x[4];
     // ffa49e: shufps xmm12, xmm4, 0x55
-    x[12] = _mm_shuffle_ps(x[12], x[4], 85);
+    x[12] = simd::shuffle_ps<85>(x[12], x[4]);
     // ffa4a3: mulps xmm5, xmm7
-    x[5] = _mm_mul_ps(x[5], x[7]);
+    x[5] = simd::mul_ps(x[5], x[7]);
     // ffa4a6: mulps xmm6, xmm3
-    x[6] = _mm_mul_ps(x[6], x[3]);
+    x[6] = simd::mul_ps(x[6], x[3]);
     // ffa4a9: addps xmm6, xmm5
-    x[6] = _mm_add_ps(x[6], x[5]);
+    x[6] = simd::add_ps(x[6], x[5]);
     // ffa4ac: mulps xmm12, xmm2
-    x[12] = _mm_mul_ps(x[12], x[2]);
+    x[12] = simd::mul_ps(x[12], x[2]);
     // ffa4b0: addps xmm12, xmm6
-    x[12] = _mm_add_ps(x[12], x[6]);
+    x[12] = simd::add_ps(x[12], x[6]);
     // ffa4b4: shufps xmm1, xmm1, 0xaa
-    x[1] = _mm_shuffle_ps(x[1], x[1], 170);
+    x[1] = simd::shuffle_ps<170>(x[1], x[1]);
     // ffa4b8: shufps xmm0, xmm0, 0xaa
-    x[0] = _mm_shuffle_ps(x[0], x[0], 170);
+    x[0] = simd::shuffle_ps<170>(x[0], x[0]);
     // ffa4bc: shufps xmm4, xmm4, 0xaa
-    x[4] = _mm_shuffle_ps(x[4], x[4], 170);
+    x[4] = simd::shuffle_ps<170>(x[4], x[4]);
     // ffa4c0: mulps xmm1, xmm7
-    x[1] = _mm_mul_ps(x[1], x[7]);
+    x[1] = simd::mul_ps(x[1], x[7]);
     // ffa4c3: mulps xmm0, xmm3
-    x[0] = _mm_mul_ps(x[0], x[3]);
+    x[0] = simd::mul_ps(x[0], x[3]);
     // ffa4c6: addps xmm0, xmm1
-    x[0] = _mm_add_ps(x[0], x[1]);
+    x[0] = simd::add_ps(x[0], x[1]);
     // ffa4c9: mulps xmm4, xmm2
-    x[4] = _mm_mul_ps(x[4], x[2]);
+    x[4] = simd::mul_ps(x[4], x[2]);
     // ffa4cc: addps xmm4, xmm0
-    x[4] = _mm_add_ps(x[4], x[0]);
+    x[4] = simd::add_ps(x[4], x[0]);
     // ffa4cf: movaps xmm0, xmm13
     x[0] = x[13];
     // ffa4d3: shufps xmm0, xmm13, 0
-    x[0] = _mm_shuffle_ps(x[0], x[13], 0);
+    x[0] = simd::shuffle_ps<0>(x[0], x[13]);
     // ffa4d8: movaps xmm1, xmm13
     x[1] = x[13];
     // ffa4dc: shufps xmm1, xmm13, 0x55
-    x[1] = _mm_shuffle_ps(x[1], x[13], 85);
+    x[1] = simd::shuffle_ps<85>(x[1], x[13]);
     // ffa4e1: shufps xmm13, xmm13, 0xaa
-    x[13] = _mm_shuffle_ps(x[13], x[13], 170);
+    x[13] = simd::shuffle_ps<170>(x[13], x[13]);
     // ffa4e6: mulps xmm0, xmm7
-    x[0] = _mm_mul_ps(x[0], x[7]);
+    x[0] = simd::mul_ps(x[0], x[7]);
     // ffa4e9: addps xmm0, xmmword ptr [rsp + 0x30]
-    x[0] = _mm_add_ps(x[0], ld128((g[4] + 0x30ull)));
+    x[0] = simd::add_ps(x[0], ld128((g[4] + 0x30ull)));
     // ffa4ee: mulps xmm1, xmm3
-    x[1] = _mm_mul_ps(x[1], x[3]);
+    x[1] = simd::mul_ps(x[1], x[3]);
     // ffa4f1: addps xmm1, xmm0
-    x[1] = _mm_add_ps(x[1], x[0]);
+    x[1] = simd::add_ps(x[1], x[0]);
     // ffa4f4: mulps xmm13, xmm2
-    x[13] = _mm_mul_ps(x[13], x[2]);
+    x[13] = simd::mul_ps(x[13], x[2]);
     // ffa4f8: addps xmm13, xmm1
-    x[13] = _mm_add_ps(x[13], x[1]);
+    x[13] = simd::add_ps(x[13], x[1]);
     // ffa4fc: shl rcx, 6
     { uint64_t a = (g[1] & ~0ull), c = (static_cast<uint64_t>(0x6ull) & 63); if (c) { uint64_t r = (a << c) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       g[1] = r; } }
@@ -2899,49 +2899,49 @@ Lffa419:
     // ffa51d: movdqa xmm0, xmmword ptr [rax + 0xe0]
     x[0] = ld128((g[0] + 0xe0ull));
     // ffa525: pxor xmm0, xmmword ptr [rip + 0x1480ea3]
-    x[0] = _mm_xor_ps(x[0], ld128(reinterpret_cast<uint64_t>(k247b3d0)));
+    x[0] = simd::xor_ps(x[0], ld128(reinterpret_cast<uint64_t>(k247b3d0)));
     // ffa52d: movaps xmm5, xmm8
     x[5] = x[8];
     // ffa531: unpcklps xmm5, xmm1
-    x[5] = _mm_unpacklo_ps(x[5], x[1]);
+    x[5] = simd::unpacklo_ps(x[5], x[1]);
     // ffa534: movaps xmm7, xmm3
     x[7] = x[3];
     // ffa537: xorps xmm14, xmm14
-    x[14] = _mm_setzero_ps();
+    x[14] = simd::setzero_ps();
     // ffa53b: unpcklps xmm7, xmm14
-    x[7] = _mm_unpacklo_ps(x[7], x[14]);
+    x[7] = simd::unpacklo_ps(x[7], x[14]);
     // ffa53f: movaps xmm2, xmm8
     x[2] = x[8];
     // ffa543: unpckhps xmm2, xmm1
-    x[2] = _mm_unpackhi_ps(x[2], x[1]);
+    x[2] = simd::unpackhi_ps(x[2], x[1]);
     // ffa546: movaps xmm6, xmm3
     x[6] = x[3];
     // ffa549: unpckhps xmm6, xmm14
-    x[6] = _mm_unpackhi_ps(x[6], x[14]);
+    x[6] = simd::unpackhi_ps(x[6], x[14]);
     // ffa54d: unpcklps xmm2, xmm6
-    x[2] = _mm_unpacklo_ps(x[2], x[6]);
+    x[2] = simd::unpacklo_ps(x[2], x[6]);
     // ffa550: movaps xmm6, xmm5
     x[6] = x[5];
     // ffa553: unpcklps xmm6, xmm7
-    x[6] = _mm_unpacklo_ps(x[6], x[7]);
+    x[6] = simd::unpacklo_ps(x[6], x[7]);
     // ffa556: unpckhps xmm5, xmm7
-    x[5] = _mm_unpackhi_ps(x[5], x[7]);
+    x[5] = simd::unpackhi_ps(x[5], x[7]);
     // ffa559: pshufd xmm7, xmm0, 0
-    x[7] = _mm_castsi128_ps(_mm_shuffle_epi32(_mm_castps_si128(x[0]), 0));
+    x[7] = simd::castsi128_ps(simd::shuffle_epi32<0>(simd::castps_si128(x[0])));
     // ffa55e: mulps xmm7, xmm6
-    x[7] = _mm_mul_ps(x[7], x[6]);
+    x[7] = simd::mul_ps(x[7], x[6]);
     // ffa561: pshufd xmm6, xmm0, 0x55
-    x[6] = _mm_castsi128_ps(_mm_shuffle_epi32(_mm_castps_si128(x[0]), 85));
+    x[6] = simd::castsi128_ps(simd::shuffle_epi32<85>(simd::castps_si128(x[0])));
     // ffa566: mulps xmm6, xmm5
-    x[6] = _mm_mul_ps(x[6], x[5]);
+    x[6] = simd::mul_ps(x[6], x[5]);
     // ffa569: addps xmm6, xmm7
-    x[6] = _mm_add_ps(x[6], x[7]);
+    x[6] = simd::add_ps(x[6], x[7]);
     // ffa56c: pshufd xmm7, xmm0, 0xaa
-    x[7] = _mm_castsi128_ps(_mm_shuffle_epi32(_mm_castps_si128(x[0]), 170));
+    x[7] = simd::castsi128_ps(simd::shuffle_epi32<170>(simd::castps_si128(x[0])));
     // ffa571: mulps xmm7, xmm2
-    x[7] = _mm_mul_ps(x[7], x[2]);
+    x[7] = simd::mul_ps(x[7], x[2]);
     // ffa574: addps xmm7, xmm6
-    x[7] = _mm_add_ps(x[7], x[6]);
+    x[7] = simd::add_ps(x[7], x[6]);
     // ffa577: mov rax, qword ptr [rsp + 0x18]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[4] + 0x18ull)));
     // ffa57c: movaps xmm11, xmmword ptr [rax + rcx]
@@ -2953,167 +2953,167 @@ Lffa419:
     // ffa58d: movaps xmm0, xmm8
     x[0] = x[8];
     // ffa591: shufps xmm0, xmm8, 0
-    x[0] = _mm_shuffle_ps(x[0], x[8], 0);
+    x[0] = simd::shuffle_ps<0>(x[0], x[8]);
     // ffa596: movaps xmm2, xmm3
     x[2] = x[3];
     // ffa599: shufps xmm2, xmm3, 0
-    x[2] = _mm_shuffle_ps(x[2], x[3], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[3]);
     // ffa59d: movaps xmm5, xmm1
     x[5] = x[1];
     // ffa5a0: shufps xmm5, xmm1, 0
-    x[5] = _mm_shuffle_ps(x[5], x[1], 0);
+    x[5] = simd::shuffle_ps<0>(x[5], x[1]);
     // ffa5a4: mulps xmm0, xmm11
-    x[0] = _mm_mul_ps(x[0], x[11]);
+    x[0] = simd::mul_ps(x[0], x[11]);
     // ffa5a8: mulps xmm2, xmm10
-    x[2] = _mm_mul_ps(x[2], x[10]);
+    x[2] = simd::mul_ps(x[2], x[10]);
     // ffa5ac: addps xmm2, xmm0
-    x[2] = _mm_add_ps(x[2], x[0]);
+    x[2] = simd::add_ps(x[2], x[0]);
     // ffa5af: mulps xmm5, xmm9
-    x[5] = _mm_mul_ps(x[5], x[9]);
+    x[5] = simd::mul_ps(x[5], x[9]);
     // ffa5b3: addps xmm5, xmm2
-    x[5] = _mm_add_ps(x[5], x[2]);
+    x[5] = simd::add_ps(x[5], x[2]);
     // ffa5b6: movaps xmm0, xmm8
     x[0] = x[8];
     // ffa5ba: shufps xmm0, xmm8, 0x55
-    x[0] = _mm_shuffle_ps(x[0], x[8], 85);
+    x[0] = simd::shuffle_ps<85>(x[0], x[8]);
     // ffa5bf: movaps xmm2, xmm3
     x[2] = x[3];
     // ffa5c2: shufps xmm2, xmm3, 0x55
-    x[2] = _mm_shuffle_ps(x[2], x[3], 85);
+    x[2] = simd::shuffle_ps<85>(x[2], x[3]);
     // ffa5c6: mulps xmm0, xmm11
-    x[0] = _mm_mul_ps(x[0], x[11]);
+    x[0] = simd::mul_ps(x[0], x[11]);
     // ffa5ca: mulps xmm2, xmm10
-    x[2] = _mm_mul_ps(x[2], x[10]);
+    x[2] = simd::mul_ps(x[2], x[10]);
     // ffa5ce: addps xmm2, xmm0
-    x[2] = _mm_add_ps(x[2], x[0]);
+    x[2] = simd::add_ps(x[2], x[0]);
     // ffa5d1: movaps xmm0, xmm1
     x[0] = x[1];
     // ffa5d4: shufps xmm0, xmm1, 0x55
-    x[0] = _mm_shuffle_ps(x[0], x[1], 85);
+    x[0] = simd::shuffle_ps<85>(x[0], x[1]);
     // ffa5d8: mulps xmm0, xmm9
-    x[0] = _mm_mul_ps(x[0], x[9]);
+    x[0] = simd::mul_ps(x[0], x[9]);
     // ffa5dc: addps xmm0, xmm2
-    x[0] = _mm_add_ps(x[0], x[2]);
+    x[0] = simd::add_ps(x[0], x[2]);
     // ffa5df: shufps xmm8, xmm8, 0xaa
-    x[8] = _mm_shuffle_ps(x[8], x[8], 170);
+    x[8] = simd::shuffle_ps<170>(x[8], x[8]);
     // ffa5e4: shufps xmm3, xmm3, 0xaa
-    x[3] = _mm_shuffle_ps(x[3], x[3], 170);
+    x[3] = simd::shuffle_ps<170>(x[3], x[3]);
     // ffa5e8: mulps xmm8, xmm11
-    x[8] = _mm_mul_ps(x[8], x[11]);
+    x[8] = simd::mul_ps(x[8], x[11]);
     // ffa5ec: mulps xmm3, xmm10
-    x[3] = _mm_mul_ps(x[3], x[10]);
+    x[3] = simd::mul_ps(x[3], x[10]);
     // ffa5f0: addps xmm3, xmm8
-    x[3] = _mm_add_ps(x[3], x[8]);
+    x[3] = simd::add_ps(x[3], x[8]);
     // ffa5f4: shufps xmm1, xmm1, 0xaa
-    x[1] = _mm_shuffle_ps(x[1], x[1], 170);
+    x[1] = simd::shuffle_ps<170>(x[1], x[1]);
     // ffa5f8: mulps xmm1, xmm9
-    x[1] = _mm_mul_ps(x[1], x[9]);
+    x[1] = simd::mul_ps(x[1], x[9]);
     // ffa5fc: addps xmm1, xmm3
-    x[1] = _mm_add_ps(x[1], x[3]);
+    x[1] = simd::add_ps(x[1], x[3]);
     // ffa5ff: movaps xmm2, xmm7
     x[2] = x[7];
     // ffa602: shufps xmm2, xmm7, 0
-    x[2] = _mm_shuffle_ps(x[2], x[7], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[7]);
     // ffa606: mulps xmm2, xmm11
-    x[2] = _mm_mul_ps(x[2], x[11]);
+    x[2] = simd::mul_ps(x[2], x[11]);
     // ffa60a: movaps xmm3, xmm7
     x[3] = x[7];
     // ffa60d: shufps xmm3, xmm7, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[7], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[7]);
     // ffa611: addps xmm2, xmmword ptr [rax + rcx + 0x30]
-    x[2] = _mm_add_ps(x[2], ld128((g[0] + g[1] * 1 + 0x30ull)));
+    x[2] = simd::add_ps(x[2], ld128((g[0] + g[1] * 1 + 0x30ull)));
     // ffa616: mulps xmm3, xmm10
-    x[3] = _mm_mul_ps(x[3], x[10]);
+    x[3] = simd::mul_ps(x[3], x[10]);
     // ffa61a: addps xmm3, xmm2
-    x[3] = _mm_add_ps(x[3], x[2]);
+    x[3] = simd::add_ps(x[3], x[2]);
     // ffa61d: shufps xmm7, xmm7, 0xaa
-    x[7] = _mm_shuffle_ps(x[7], x[7], 170);
+    x[7] = simd::shuffle_ps<170>(x[7], x[7]);
     // ffa621: mulps xmm7, xmm9
-    x[7] = _mm_mul_ps(x[7], x[9]);
+    x[7] = simd::mul_ps(x[7], x[9]);
     // ffa625: addps xmm7, xmm3
-    x[7] = _mm_add_ps(x[7], x[3]);
+    x[7] = simd::add_ps(x[7], x[3]);
     // ffa628: movaps xmm2, xmm5
     x[2] = x[5];
     // ffa62b: shufps xmm2, xmm5, 0
-    x[2] = _mm_shuffle_ps(x[2], x[5], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[5]);
     // ffa62f: movaps xmm3, xmm5
     x[3] = x[5];
     // ffa632: shufps xmm3, xmm5, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[5], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[5]);
     // ffa636: shufps xmm5, xmm5, 0xaa
-    x[5] = _mm_shuffle_ps(x[5], x[5], 170);
+    x[5] = simd::shuffle_ps<170>(x[5], x[5]);
     // ffa63a: mulps xmm2, xmm15
-    x[2] = _mm_mul_ps(x[2], x[15]);
+    x[2] = simd::mul_ps(x[2], x[15]);
     // ffa63e: mulps xmm3, xmm12
-    x[3] = _mm_mul_ps(x[3], x[12]);
+    x[3] = simd::mul_ps(x[3], x[12]);
     // ffa642: addps xmm3, xmm2
-    x[3] = _mm_add_ps(x[3], x[2]);
+    x[3] = simd::add_ps(x[3], x[2]);
     // ffa645: mulps xmm5, xmm4
-    x[5] = _mm_mul_ps(x[5], x[4]);
+    x[5] = simd::mul_ps(x[5], x[4]);
     // ffa648: addps xmm5, xmm3
-    x[5] = _mm_add_ps(x[5], x[3]);
+    x[5] = simd::add_ps(x[5], x[3]);
     // ffa64b: movaps xmm2, xmm0
     x[2] = x[0];
     // ffa64e: shufps xmm2, xmm0, 0
-    x[2] = _mm_shuffle_ps(x[2], x[0], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[0]);
     // ffa652: movaps xmm3, xmm0
     x[3] = x[0];
     // ffa655: shufps xmm3, xmm0, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[0], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[0]);
     // ffa659: shufps xmm0, xmm0, 0xaa
-    x[0] = _mm_shuffle_ps(x[0], x[0], 170);
+    x[0] = simd::shuffle_ps<170>(x[0], x[0]);
     // ffa65d: mulps xmm2, xmm15
-    x[2] = _mm_mul_ps(x[2], x[15]);
+    x[2] = simd::mul_ps(x[2], x[15]);
     // ffa661: mulps xmm3, xmm12
-    x[3] = _mm_mul_ps(x[3], x[12]);
+    x[3] = simd::mul_ps(x[3], x[12]);
     // ffa665: addps xmm3, xmm2
-    x[3] = _mm_add_ps(x[3], x[2]);
+    x[3] = simd::add_ps(x[3], x[2]);
     // ffa668: mulps xmm0, xmm4
-    x[0] = _mm_mul_ps(x[0], x[4]);
+    x[0] = simd::mul_ps(x[0], x[4]);
     // ffa66b: addps xmm0, xmm3
-    x[0] = _mm_add_ps(x[0], x[3]);
+    x[0] = simd::add_ps(x[0], x[3]);
     // ffa66e: movaps xmm2, xmm1
     x[2] = x[1];
     // ffa671: shufps xmm2, xmm1, 0
-    x[2] = _mm_shuffle_ps(x[2], x[1], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[1]);
     // ffa675: movaps xmm3, xmm1
     x[3] = x[1];
     // ffa678: shufps xmm3, xmm1, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[1], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[1]);
     // ffa67c: mulps xmm2, xmm15
-    x[2] = _mm_mul_ps(x[2], x[15]);
+    x[2] = simd::mul_ps(x[2], x[15]);
     // ffa680: mulps xmm3, xmm12
-    x[3] = _mm_mul_ps(x[3], x[12]);
+    x[3] = simd::mul_ps(x[3], x[12]);
     // ffa684: addps xmm3, xmm2
-    x[3] = _mm_add_ps(x[3], x[2]);
+    x[3] = simd::add_ps(x[3], x[2]);
     // ffa687: shufps xmm1, xmm1, 0xaa
-    x[1] = _mm_shuffle_ps(x[1], x[1], 170);
+    x[1] = simd::shuffle_ps<170>(x[1], x[1]);
     // ffa68b: mulps xmm1, xmm4
-    x[1] = _mm_mul_ps(x[1], x[4]);
+    x[1] = simd::mul_ps(x[1], x[4]);
     // ffa68e: addps xmm1, xmm3
-    x[1] = _mm_add_ps(x[1], x[3]);
+    x[1] = simd::add_ps(x[1], x[3]);
     // ffa691: movaps xmm2, xmm7
     x[2] = x[7];
     // ffa694: shufps xmm2, xmm7, 0
-    x[2] = _mm_shuffle_ps(x[2], x[7], 0);
+    x[2] = simd::shuffle_ps<0>(x[2], x[7]);
     // ffa698: mulps xmm2, xmm15
-    x[2] = _mm_mul_ps(x[2], x[15]);
+    x[2] = simd::mul_ps(x[2], x[15]);
     // ffa69c: addps xmm2, xmm13
-    x[2] = _mm_add_ps(x[2], x[13]);
+    x[2] = simd::add_ps(x[2], x[13]);
     // ffa6a0: movaps xmm3, xmm7
     x[3] = x[7];
     // ffa6a3: shufps xmm3, xmm7, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[7], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[7]);
     // ffa6a7: mulps xmm3, xmm12
-    x[3] = _mm_mul_ps(x[3], x[12]);
+    x[3] = simd::mul_ps(x[3], x[12]);
     // ffa6ab: addps xmm3, xmm2
-    x[3] = _mm_add_ps(x[3], x[2]);
+    x[3] = simd::add_ps(x[3], x[2]);
     // ffa6ae: shufps xmm7, xmm7, 0xaa
-    x[7] = _mm_shuffle_ps(x[7], x[7], 170);
+    x[7] = simd::shuffle_ps<170>(x[7], x[7]);
     // ffa6b2: mulps xmm7, xmm4
-    x[7] = _mm_mul_ps(x[7], x[4]);
+    x[7] = simd::mul_ps(x[7], x[4]);
     // ffa6b5: addps xmm7, xmm3
-    x[7] = _mm_add_ps(x[7], x[3]);
+    x[7] = simd::add_ps(x[7], x[3]);
     // ffa6b8: movaps xmmword ptr [r8], xmm5
     st128((g[8]), x[5]);
     // ffa6bc: movaps xmmword ptr [r11 + r15 + 0x10], xmm0
@@ -3127,9 +3127,9 @@ Lffa419:
     // ffa6d2: movaps xmm3, xmm11
     x[3] = x[11];
     // ffa6d6: cmpeqps xmm3, xmm14
-    x[3] = _mm_cmpeq_ps(x[3], x[14]);
+    x[3] = simd::cmpeq_ps(x[3], x[14]);
     // ffa6db: movmskps eax, xmm3
-    g[0] = (static_cast<uint64_t>(_mm_movemask_ps(x[3]))) & 0xffffffffull;
+    g[0] = (static_cast<uint64_t>(simd::movemask_ps(x[3]))) & 0xffffffffull;
     // ffa6de: not al
     { uint64_t a = (g[0] & 0xffull), r = (~a) & 0xffull;
       g[0] = (g[0] & ~0xffull) | ((r) & 0xffull);
@@ -3145,77 +3145,77 @@ Lffa419:
     // ffa6ee: movaps xmm15, xmmword ptr [r11 + rdx + 0x20]
     x[15] = ld128((g[11] + g[2] * 1 + 0x20ull));
     // ffa6f4: subps xmm7, xmmword ptr [r11 + rdx + 0x30]
-    x[7] = _mm_sub_ps(x[7], ld128((g[11] + g[2] * 1 + 0x30ull)));
+    x[7] = simd::sub_ps(x[7], ld128((g[11] + g[2] * 1 + 0x30ull)));
     // ffa6fa: movaps xmm3, xmm11
     x[3] = x[11];
     // ffa6fe: mulps xmm3, xmm5
-    x[3] = _mm_mul_ps(x[3], x[5]);
+    x[3] = simd::mul_ps(x[3], x[5]);
     // ffa701: movaps xmm4, xmm5
     x[4] = x[5];
     // ffa704: mulps xmm4, xmm10
-    x[4] = _mm_mul_ps(x[4], x[10]);
+    x[4] = simd::mul_ps(x[4], x[10]);
     // ffa708: movsldup xmm12, xmm4
-    x[12] = _mm_moveldup_ps(x[4]);
+    x[12] = simd::moveldup_ps(x[4]);
     // ffa70d: movaps xmm13, xmm4
     x[13] = x[4];
     // ffa711: unpckhps xmm13, xmm4
-    x[13] = _mm_unpackhi_ps(x[13], x[4]);
+    x[13] = simd::unpackhi_ps(x[13], x[4]);
     // ffa715: mulps xmm5, xmm15
-    x[5] = _mm_mul_ps(x[5], x[15]);
+    x[5] = simd::mul_ps(x[5], x[15]);
     // ffa719: movaps xmm14, xmm11
     x[14] = x[11];
     // ffa71d: mulps xmm14, xmm0
-    x[14] = _mm_mul_ps(x[14], x[0]);
+    x[14] = simd::mul_ps(x[14], x[0]);
     // ffa721: movaps xmm6, xmm0
     x[6] = x[0];
     // ffa724: mulps xmm6, xmm10
-    x[6] = _mm_mul_ps(x[6], x[10]);
+    x[6] = simd::mul_ps(x[6], x[10]);
     // ffa728: mulps xmm0, xmm15
-    x[0] = _mm_mul_ps(x[0], x[15]);
+    x[0] = simd::mul_ps(x[0], x[15]);
     // ffa72c: movaps xmm8, xmm11
     x[8] = x[11];
     // ffa730: mulps xmm8, xmm1
-    x[8] = _mm_mul_ps(x[8], x[1]);
+    x[8] = simd::mul_ps(x[8], x[1]);
     // ffa734: movaps xmm9, xmm1
     x[9] = x[1];
     // ffa738: mulps xmm9, xmm10
-    x[9] = _mm_mul_ps(x[9], x[10]);
+    x[9] = simd::mul_ps(x[9], x[10]);
     // ffa73c: mulps xmm1, xmm15
-    x[1] = _mm_mul_ps(x[1], x[15]);
+    x[1] = simd::mul_ps(x[1], x[15]);
     // ffa740: mulps xmm11, xmm7
-    x[11] = _mm_mul_ps(x[11], x[7]);
+    x[11] = simd::mul_ps(x[11], x[7]);
     // ffa744: mulps xmm10, xmm7
-    x[10] = _mm_mul_ps(x[10], x[7]);
+    x[10] = simd::mul_ps(x[10], x[7]);
     // ffa748: mulps xmm7, xmm15
-    x[7] = _mm_mul_ps(x[7], x[15]);
+    x[7] = simd::mul_ps(x[7], x[15]);
     // ffa74c: movaps xmm15, xmm3
     x[15] = x[3];
     // ffa750: unpckhps xmm15, xmm5
-    x[15] = _mm_unpackhi_ps(x[15], x[5]);
+    x[15] = simd::unpackhi_ps(x[15], x[5]);
     // ffa754: unpcklps xmm15, xmm13
-    x[15] = _mm_unpacklo_ps(x[15], x[13]);
+    x[15] = simd::unpacklo_ps(x[15], x[13]);
     // ffa758: movaps xmm2, xmm3
     x[2] = x[3];
     // ffa75b: unpcklps xmm2, xmm5
-    x[2] = _mm_unpacklo_ps(x[2], x[5]);
+    x[2] = simd::unpacklo_ps(x[2], x[5]);
     // ffa75e: unpcklps xmm2, xmm12
-    x[2] = _mm_unpacklo_ps(x[2], x[12]);
+    x[2] = simd::unpacklo_ps(x[2], x[12]);
     // ffa762: insertps xmm5, xmm3, 0x4c
-    x[5] = _mm_insert_ps(x[5], x[3], 76);
+    x[5] = simd::insert_ps<76>(x[5], x[3]);
     // ffa768: movshdup xmm3, xmm4
-    x[3] = _mm_movehdup_ps(x[4]);
+    x[3] = simd::movehdup_ps(x[4]);
     // ffa76c: unpcklps xmm5, xmm3
-    x[5] = _mm_unpacklo_ps(x[5], x[3]);
+    x[5] = simd::unpacklo_ps(x[5], x[3]);
     // ffa76f: addps xmm5, xmm2
-    x[5] = _mm_add_ps(x[5], x[2]);
+    x[5] = simd::add_ps(x[5], x[2]);
     // ffa772: movsldup xmm2, xmm6
-    x[2] = _mm_moveldup_ps(x[6]);
+    x[2] = simd::moveldup_ps(x[6]);
     // ffa776: addps xmm5, xmm15
-    x[5] = _mm_add_ps(x[5], x[15]);
+    x[5] = simd::add_ps(x[5], x[15]);
     // ffa77a: movaps xmm3, xmm6
     x[3] = x[6];
     // ffa77d: unpckhps xmm3, xmm6
-    x[3] = _mm_unpackhi_ps(x[3], x[6]);
+    x[3] = simd::unpackhi_ps(x[3], x[6]);
     // ffa780: mov rax, qword ptr [rsp + 0x68]
     g[0] = static_cast<uint64_t>(rd<uint64_t>((g[4] + 0x68ull)));
     // ffa785: movaps xmmword ptr [rax], xmm5
@@ -3223,85 +3223,85 @@ Lffa419:
     // ffa788: movaps xmm4, xmm14
     x[4] = x[14];
     // ffa78c: unpckhps xmm4, xmm0
-    x[4] = _mm_unpackhi_ps(x[4], x[0]);
+    x[4] = simd::unpackhi_ps(x[4], x[0]);
     // ffa78f: unpcklps xmm4, xmm3
-    x[4] = _mm_unpacklo_ps(x[4], x[3]);
+    x[4] = simd::unpacklo_ps(x[4], x[3]);
     // ffa792: movaps xmm3, xmm14
     x[3] = x[14];
     // ffa796: unpcklps xmm3, xmm0
-    x[3] = _mm_unpacklo_ps(x[3], x[0]);
+    x[3] = simd::unpacklo_ps(x[3], x[0]);
     // ffa799: unpcklps xmm3, xmm2
-    x[3] = _mm_unpacklo_ps(x[3], x[2]);
+    x[3] = simd::unpacklo_ps(x[3], x[2]);
     // ffa79c: insertps xmm0, xmm14, 0x4c
-    x[0] = _mm_insert_ps(x[0], x[14], 76);
+    x[0] = simd::insert_ps<76>(x[0], x[14]);
     // ffa7a3: movshdup xmm2, xmm6
-    x[2] = _mm_movehdup_ps(x[6]);
+    x[2] = simd::movehdup_ps(x[6]);
     // ffa7a7: unpcklps xmm0, xmm2
-    x[0] = _mm_unpacklo_ps(x[0], x[2]);
+    x[0] = simd::unpacklo_ps(x[0], x[2]);
     // ffa7aa: addps xmm0, xmm3
-    x[0] = _mm_add_ps(x[0], x[3]);
+    x[0] = simd::add_ps(x[0], x[3]);
     // ffa7ad: movsldup xmm2, xmm9
-    x[2] = _mm_moveldup_ps(x[9]);
+    x[2] = simd::moveldup_ps(x[9]);
     // ffa7b2: addps xmm0, xmm4
-    x[0] = _mm_add_ps(x[0], x[4]);
+    x[0] = simd::add_ps(x[0], x[4]);
     // ffa7b5: movaps xmm3, xmm9
     x[3] = x[9];
     // ffa7b9: unpckhps xmm3, xmm9
-    x[3] = _mm_unpackhi_ps(x[3], x[9]);
+    x[3] = simd::unpackhi_ps(x[3], x[9]);
     // ffa7bd: movaps xmmword ptr [r13 + r15 + 0x10], xmm0
     st128((g[13] + g[15] * 1 + 0x10ull), x[0]);
     // ffa7c3: movaps xmm0, xmm8
     x[0] = x[8];
     // ffa7c7: unpckhps xmm0, xmm1
-    x[0] = _mm_unpackhi_ps(x[0], x[1]);
+    x[0] = simd::unpackhi_ps(x[0], x[1]);
     // ffa7ca: unpcklps xmm0, xmm3
-    x[0] = _mm_unpacklo_ps(x[0], x[3]);
+    x[0] = simd::unpacklo_ps(x[0], x[3]);
     // ffa7cd: movaps xmm3, xmm8
     x[3] = x[8];
     // ffa7d1: unpcklps xmm3, xmm1
-    x[3] = _mm_unpacklo_ps(x[3], x[1]);
+    x[3] = simd::unpacklo_ps(x[3], x[1]);
     // ffa7d4: unpcklps xmm3, xmm2
-    x[3] = _mm_unpacklo_ps(x[3], x[2]);
+    x[3] = simd::unpacklo_ps(x[3], x[2]);
     // ffa7d7: insertps xmm1, xmm8, 0x4c
-    x[1] = _mm_insert_ps(x[1], x[8], 76);
+    x[1] = simd::insert_ps<76>(x[1], x[8]);
     // ffa7de: movshdup xmm2, xmm9
-    x[2] = _mm_movehdup_ps(x[9]);
+    x[2] = simd::movehdup_ps(x[9]);
     // ffa7e3: unpcklps xmm1, xmm2
-    x[1] = _mm_unpacklo_ps(x[1], x[2]);
+    x[1] = simd::unpacklo_ps(x[1], x[2]);
     // ffa7e6: addps xmm1, xmm3
-    x[1] = _mm_add_ps(x[1], x[3]);
+    x[1] = simd::add_ps(x[1], x[3]);
     // ffa7e9: movsldup xmm2, xmm10
-    x[2] = _mm_moveldup_ps(x[10]);
+    x[2] = simd::moveldup_ps(x[10]);
     // ffa7ee: addps xmm1, xmm0
-    x[1] = _mm_add_ps(x[1], x[0]);
+    x[1] = simd::add_ps(x[1], x[0]);
     // ffa7f1: movaps xmm0, xmm10
     x[0] = x[10];
     // ffa7f5: unpckhps xmm0, xmm10
-    x[0] = _mm_unpackhi_ps(x[0], x[10]);
+    x[0] = simd::unpackhi_ps(x[0], x[10]);
     // ffa7f9: movaps xmmword ptr [r13 + r15 + 0x20], xmm1
     st128((g[13] + g[15] * 1 + 0x20ull), x[1]);
     // ffa7ff: movaps xmm1, xmm11
     x[1] = x[11];
     // ffa803: unpckhps xmm1, xmm7
-    x[1] = _mm_unpackhi_ps(x[1], x[7]);
+    x[1] = simd::unpackhi_ps(x[1], x[7]);
     // ffa806: unpcklps xmm1, xmm0
-    x[1] = _mm_unpacklo_ps(x[1], x[0]);
+    x[1] = simd::unpacklo_ps(x[1], x[0]);
     // ffa809: movaps xmm0, xmm11
     x[0] = x[11];
     // ffa80d: unpcklps xmm0, xmm7
-    x[0] = _mm_unpacklo_ps(x[0], x[7]);
+    x[0] = simd::unpacklo_ps(x[0], x[7]);
     // ffa810: unpcklps xmm0, xmm2
-    x[0] = _mm_unpacklo_ps(x[0], x[2]);
+    x[0] = simd::unpacklo_ps(x[0], x[2]);
     // ffa813: insertps xmm7, xmm11, 0x4c
-    x[7] = _mm_insert_ps(x[7], x[11], 76);
+    x[7] = simd::insert_ps<76>(x[7], x[11]);
     // ffa81a: movshdup xmm2, xmm10
-    x[2] = _mm_movehdup_ps(x[10]);
+    x[2] = simd::movehdup_ps(x[10]);
     // ffa81f: unpcklps xmm7, xmm2
-    x[7] = _mm_unpacklo_ps(x[7], x[2]);
+    x[7] = simd::unpacklo_ps(x[7], x[2]);
     // ffa822: addps xmm7, xmm0
-    x[7] = _mm_add_ps(x[7], x[0]);
+    x[7] = simd::add_ps(x[7], x[0]);
     // ffa825: addps xmm7, xmm1
-    x[7] = _mm_add_ps(x[7], x[1]);
+    x[7] = simd::add_ps(x[7], x[1]);
     // ffa828: mov rax, r13
     g[0] = (g[13] & ~0ull);
     // ffa82b: jmp 0x140ffa226
@@ -3360,7 +3360,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void fc1bec0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // c1bec0: push rsi
@@ -3516,7 +3516,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f1ec78a0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 1ec78a0: push rsi
@@ -3579,15 +3579,15 @@ static void f1ec78a0(Cpu& c) {
     // 1ec792f: movaps xmm9, xmm1
     x[9] = x[1];
     // 1ec7933: subps xmm9, xmm12
-    x[9] = _mm_sub_ps(x[9], x[12]);
+    x[9] = simd::sub_ps(x[9], x[12]);
     // 1ec7937: movaps xmm0, xmmword ptr [rip + 0x5b3aa2]
     x[0] = ld128(reinterpret_cast<uint64_t>(k247b3e0));
     // 1ec793e: mulps xmm9, xmm0
-    x[9] = _mm_mul_ps(x[9], x[0]);
+    x[9] = simd::mul_ps(x[9], x[0]);
     // 1ec7942: addps xmm12, xmm1
-    x[12] = _mm_add_ps(x[12], x[1]);
+    x[12] = simd::add_ps(x[12], x[1]);
     // 1ec7946: mulps xmm12, xmm0
-    x[12] = _mm_mul_ps(x[12], x[0]);
+    x[12] = simd::mul_ps(x[12], x[0]);
     // 1ec794a: test r8, r8
     { uint64_t a = (g[8] & ~0ull), b = (g[8] & ~0ull), r = (a & b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = of = false;
@@ -4424,79 +4424,79 @@ L1ec7fe0:
     // 1ec7ff3: movaps xmm0, xmm12
     x[0] = x[12];
     // 1ec7ff7: shufps xmm0, xmm12, 0
-    x[0] = _mm_shuffle_ps(x[0], x[12], 0);
+    x[0] = simd::shuffle_ps<0>(x[0], x[12]);
     // 1ec7ffc: mulps xmm0, xmm4
-    x[0] = _mm_mul_ps(x[0], x[4]);
+    x[0] = simd::mul_ps(x[0], x[4]);
     // 1ec7fff: andps xmm4, xmm2
-    x[4] = _mm_and_ps(x[4], x[2]);
+    x[4] = simd::and_ps(x[4], x[2]);
     // 1ec8002: movaps xmm5, xmm9
     x[5] = x[9];
     // 1ec8006: shufps xmm5, xmm9, 0
-    x[5] = _mm_shuffle_ps(x[5], x[9], 0);
+    x[5] = simd::shuffle_ps<0>(x[5], x[9]);
     // 1ec800b: mulps xmm5, xmm4
-    x[5] = _mm_mul_ps(x[5], x[4]);
+    x[5] = simd::mul_ps(x[5], x[4]);
     // 1ec800e: movaps xmm4, xmm12
     x[4] = x[12];
     // 1ec8012: shufps xmm4, xmm12, 0x55
-    x[4] = _mm_shuffle_ps(x[4], x[12], 85);
+    x[4] = simd::shuffle_ps<85>(x[4], x[12]);
     // 1ec8017: mulps xmm4, xmm3
-    x[4] = _mm_mul_ps(x[4], x[3]);
+    x[4] = simd::mul_ps(x[4], x[3]);
     // 1ec801a: andps xmm3, xmm2
-    x[3] = _mm_and_ps(x[3], x[2]);
+    x[3] = simd::and_ps(x[3], x[2]);
     // 1ec801d: movaps xmm6, xmm9
     x[6] = x[9];
     // 1ec8021: shufps xmm6, xmm9, 0x55
-    x[6] = _mm_shuffle_ps(x[6], x[9], 85);
+    x[6] = simd::shuffle_ps<85>(x[6], x[9]);
     // 1ec8026: mulps xmm6, xmm3
-    x[6] = _mm_mul_ps(x[6], x[3]);
+    x[6] = simd::mul_ps(x[6], x[3]);
     // 1ec8029: addps xmm6, xmm5
-    x[6] = _mm_add_ps(x[6], x[5]);
+    x[6] = simd::add_ps(x[6], x[5]);
     // 1ec802c: andps xmm2, xmm1
-    x[2] = _mm_and_ps(x[2], x[1]);
+    x[2] = simd::and_ps(x[2], x[1]);
     // 1ec802f: shufps xmm9, xmm9, 0xaa
-    x[9] = _mm_shuffle_ps(x[9], x[9], 170);
+    x[9] = simd::shuffle_ps<170>(x[9], x[9]);
     // 1ec8034: mulps xmm9, xmm2
-    x[9] = _mm_mul_ps(x[9], x[2]);
+    x[9] = simd::mul_ps(x[9], x[2]);
     // 1ec8038: addps xmm9, xmm6
-    x[9] = _mm_add_ps(x[9], x[6]);
+    x[9] = simd::add_ps(x[9], x[6]);
     // 1ec803c: movaps xmm2, xmm9
     x[2] = x[9];
     // 1ec8040: unpckhpd xmm2, xmm9
-    x[2] = _mm_castpd_ps(_mm_unpackhi_pd(_mm_castps_pd(x[2]), _mm_castps_pd(x[9])));
+    x[2] = simd::castpd_ps(simd::unpackhi_pd(simd::castps_pd(x[2]), simd::castps_pd(x[9])));
     // 1ec8045: shufps xmm12, xmm12, 0xaa
-    x[12] = _mm_shuffle_ps(x[12], x[12], 170);
+    x[12] = simd::shuffle_ps<170>(x[12], x[12]);
     // 1ec804a: addps xmm0, xmmword ptr [rax + 0x50]
-    x[0] = _mm_add_ps(x[0], ld128((g[0] + 0x50ull)));
+    x[0] = simd::add_ps(x[0], ld128((g[0] + 0x50ull)));
     // 1ec804e: addps xmm4, xmm0
-    x[4] = _mm_add_ps(x[4], x[0]);
+    x[4] = simd::add_ps(x[4], x[0]);
     // 1ec8051: mulps xmm12, xmm1
-    x[12] = _mm_mul_ps(x[12], x[1]);
+    x[12] = simd::mul_ps(x[12], x[1]);
     // 1ec8055: addps xmm12, xmm4
-    x[12] = _mm_add_ps(x[12], x[4]);
+    x[12] = simd::add_ps(x[12], x[4]);
     // 1ec8059: movaps xmm0, xmm12
     x[0] = x[12];
     // 1ec805d: unpckhpd xmm0, xmm12
-    x[0] = _mm_castpd_ps(_mm_unpackhi_pd(_mm_castps_pd(x[0]), _mm_castps_pd(x[12])));
+    x[0] = simd::castpd_ps(simd::unpackhi_pd(simd::castps_pd(x[0]), simd::castps_pd(x[12])));
     // 1ec8062: movaps xmm1, xmm9
     x[1] = x[9];
     // 1ec8066: addps xmm1, xmm12
-    x[1] = _mm_add_ps(x[1], x[12]);
+    x[1] = simd::add_ps(x[1], x[12]);
     // 1ec806a: movlps qword ptr [rsp + 0x30], xmm1
-    _mm_storel_pi(reinterpret_cast<__m64*>(P((g[4] + 0x30ull))), x[1]);
+    simd::storel_pi(reinterpret_cast<void*>(P((g[4] + 0x30ull), 8)), x[1]);
     // 1ec806f: movaps xmm1, xmm2
     x[1] = x[2];
     // 1ec8072: addss xmm1, xmm0
-    x[1] = _mm_add_ss(x[1], x[0]);
+    x[1] = simd::add_ss(x[1], x[0]);
     // 1ec8076: movss dword ptr [rsp + 0x38], xmm1
-    _mm_store_ss(reinterpret_cast<float*>(P((g[4] + 0x38ull))), x[1]);
+    simd::store_ss(reinterpret_cast<float*>(P((g[4] + 0x38ull))), x[1]);
     // 1ec807c: subps xmm12, xmm9
-    x[12] = _mm_sub_ps(x[12], x[9]);
+    x[12] = simd::sub_ps(x[12], x[9]);
     // 1ec8080: movlps qword ptr [rsp + 0x40], xmm12
-    _mm_storel_pi(reinterpret_cast<__m64*>(P((g[4] + 0x40ull))), x[12]);
+    simd::storel_pi(reinterpret_cast<void*>(P((g[4] + 0x40ull), 8)), x[12]);
     // 1ec8086: subss xmm0, xmm2
-    x[0] = _mm_sub_ss(x[0], x[2]);
+    x[0] = simd::sub_ss(x[0], x[2]);
     // 1ec808a: movss dword ptr [rsp + 0x48], xmm0
-    _mm_store_ss(reinterpret_cast<float*>(P((g[4] + 0x48ull))), x[0]);
+    simd::store_ss(reinterpret_cast<float*>(P((g[4] + 0x48ull))), x[0]);
     // 1ec8090: mov rcx, qword ptr [rdi + 0x180]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[7] + 0x180ull)));
     // 1ec8097: mov rax, qword ptr [rcx]
@@ -4559,7 +4559,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f1388f0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 1388f0: cmp qword ptr [rcx], 0
@@ -4577,7 +4577,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void fff9b60(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // ff9b60: push r15
@@ -4958,7 +4958,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void fc1a450(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // c1a450: push rsi
@@ -5001,7 +5001,7 @@ static void fc1a450(Cpu& c) {
     // c1a49f: mov qword ptr [rdi], rcx
     wr<uint64_t>((g[7]), static_cast<uint64_t>((g[1] & ~0ull)));
     // c1a4a2: xorps xmm0, xmm0
-    x[0] = _mm_setzero_ps();
+    x[0] = simd::setzero_ps();
     // c1a4a5: movaps xmmword ptr [rsp + 0x30], xmm0
     st128((g[4] + 0x30ull), x[0]);
     // c1a4aa: movaps xmmword ptr [rsp + 0x20], xmm0
@@ -5031,7 +5031,7 @@ static void fc1a450(Cpu& c) {
     // c1a4d5: movaps xmm2, xmmword ptr [rsp + 0x40]
     x[2] = ld128((g[4] + 0x40ull));
     // c1a4da: insertps xmm2, xmm0, 0x30
-    x[2] = _mm_insert_ps(x[2], x[0], 48);
+    x[2] = simd::insert_ps<48>(x[2], x[0]);
     // c1a4e0: cmp byte ptr [rsi + 0x28], 0xb
     { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[6] + 0x28ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(11)) & 0xffull), r = (a - b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = a < b; of = (((a ^ b) & (a ^ r)) >> 7) & 1;
@@ -5254,112 +5254,112 @@ Lc1a667:
     // c1a686: movaps xmm0, xmm4
     x[0] = x[4];
     // c1a689: addps xmm0, xmm1
-    x[0] = _mm_add_ps(x[0], x[1]);
+    x[0] = simd::add_ps(x[0], x[1]);
     // c1a68c: mulps xmm0, xmmword ptr [rip + 0x1860d4d]
-    x[0] = _mm_mul_ps(x[0], ld128(reinterpret_cast<uint64_t>(k247b3e0)));
+    x[0] = simd::mul_ps(x[0], ld128(reinterpret_cast<uint64_t>(k247b3e0)));
 Lc1a693:
     // c1a693: subps xmm1, xmm4
-    x[1] = _mm_sub_ps(x[1], x[4]);
+    x[1] = simd::sub_ps(x[1], x[4]);
     // c1a696: mulps xmm1, xmmword ptr [rip + 0x1860d43]
-    x[1] = _mm_mul_ps(x[1], ld128(reinterpret_cast<uint64_t>(k247b3e0)));
+    x[1] = simd::mul_ps(x[1], ld128(reinterpret_cast<uint64_t>(k247b3e0)));
     // c1a69d: subps xmm3, xmm0
-    x[3] = _mm_sub_ps(x[3], x[0]);
+    x[3] = simd::sub_ps(x[3], x[0]);
     // c1a6a0: movaps xmm4, xmm0
     x[4] = x[0];
     // c1a6a3: subps xmm4, xmm2
-    x[4] = _mm_sub_ps(x[4], x[2]);
+    x[4] = simd::sub_ps(x[4], x[2]);
     // c1a6a6: shufps xmm2, xmm2, 0xff
-    x[2] = _mm_shuffle_ps(x[2], x[2], 255);
+    x[2] = simd::shuffle_ps<255>(x[2], x[2]);
     // c1a6aa: mulps xmm4, xmm4
-    x[4] = _mm_mul_ps(x[4], x[4]);
+    x[4] = simd::mul_ps(x[4], x[4]);
     // c1a6ad: movaps xmm5, xmm4
     x[5] = x[4];
     // c1a6b0: shufps xmm5, xmm4, 0xaa
-    x[5] = _mm_shuffle_ps(x[5], x[4], 170);
+    x[5] = simd::shuffle_ps<170>(x[5], x[4]);
     // c1a6b4: movaps xmm6, xmm4
     x[6] = x[4];
     // c1a6b7: shufps xmm6, xmm4, 0x55
-    x[6] = _mm_shuffle_ps(x[6], x[4], 85);
+    x[6] = simd::shuffle_ps<85>(x[6], x[4]);
     // c1a6bb: shufps xmm4, xmm4, 0
-    x[4] = _mm_shuffle_ps(x[4], x[4], 0);
+    x[4] = simd::shuffle_ps<0>(x[4], x[4]);
     // c1a6bf: addps xmm4, xmm6
-    x[4] = _mm_add_ps(x[4], x[6]);
+    x[4] = simd::add_ps(x[4], x[6]);
     // c1a6c2: addps xmm4, xmm5
-    x[4] = _mm_add_ps(x[4], x[5]);
+    x[4] = simd::add_ps(x[4], x[5]);
     // c1a6c5: sqrtps xmm4, xmm4
-    x[4] = _mm_sqrt_ps(x[4]);
+    x[4] = simd::sqrt_ps(x[4]);
     // c1a6c8: addps xmm4, xmm2
-    x[4] = _mm_add_ps(x[4], x[2]);
+    x[4] = simd::add_ps(x[4], x[2]);
     // c1a6cb: insertps xmm1, xmm4, 0x30
-    x[1] = _mm_insert_ps(x[1], x[4], 48);
+    x[1] = simd::insert_ps<48>(x[1], x[4]);
     // c1a6d1: movzx r8d, word ptr [rdi + 0x3e]
     g[8] = (static_cast<uint64_t>(rd<uint16_t>((g[7] + 0x3eull)))) & 0xffffffffull;
     // c1a6d6: xorps xmm4, xmm4
-    x[4] = _mm_setzero_ps();
+    x[4] = simd::setzero_ps();
     // c1a6d9: blendps xmm0, xmm4, 8
-    x[0] = _mm_blend_ps(x[0], x[4], 8);
+    x[0] = simd::blend_ps<8>(x[0], x[4]);
     // c1a6df: blendps xmm3, xmm4, 8
-    x[3] = _mm_blend_ps(x[3], x[4], 8);
+    x[3] = simd::blend_ps<8>(x[3], x[4]);
     // c1a6e5: movaps xmm2, xmm1
     x[2] = x[1];
     // c1a6e8: pblendw xmm2, xmm4, 0xaa
-    x[2] = _mm_castsi128_ps(_mm_blend_epi16(_mm_castps_si128(x[2]), _mm_castps_si128(x[4]), 170));
+    x[2] = simd::castsi128_ps(simd::blend_epi16<170>(simd::castps_si128(x[2]), simd::castps_si128(x[4])));
     // c1a6ee: movdqa xmm5, xmmword ptr [rip + 0x186f86a]
     x[5] = ld128(reinterpret_cast<uint64_t>(k2489f60));
     // c1a6f6: paddd xmm2, xmm5
-    x[2] = _mm_castsi128_ps(_mm_add_epi32(_mm_castps_si128(x[2]), _mm_castps_si128(x[5])));
+    x[2] = simd::castsi128_ps(simd::add_epi32(simd::castps_si128(x[2]), simd::castps_si128(x[5])));
     // c1a6fa: pblendw xmm4, xmm3, 0x55
-    x[4] = _mm_castsi128_ps(_mm_blend_epi16(_mm_castps_si128(x[4]), _mm_castps_si128(x[3]), 85));
+    x[4] = simd::castsi128_ps(simd::blend_epi16<85>(simd::castps_si128(x[4]), simd::castps_si128(x[3])));
     // c1a700: paddd xmm4, xmm5
-    x[4] = _mm_castsi128_ps(_mm_add_epi32(_mm_castps_si128(x[4]), _mm_castps_si128(x[5])));
+    x[4] = simd::castsi128_ps(simd::add_epi32(simd::castps_si128(x[4]), simd::castps_si128(x[5])));
     // c1a704: packssdw xmm2, xmm4
-    x[2] = _mm_castsi128_ps(_mm_packs_epi32(_mm_castps_si128(x[2]), _mm_castps_si128(x[4])));
+    x[2] = simd::castsi128_ps(simd::packs_epi32(simd::castps_si128(x[2]), simd::castps_si128(x[4])));
     // c1a708: psrld xmm3, 0x10
-    x[3] = _mm_castsi128_ps(_mm_srli_epi32(_mm_castps_si128(x[3]), 16));
+    x[3] = simd::castsi128_ps(simd::srli_epi32<16>(simd::castps_si128(x[3])));
     // c1a70d: psrld xmm1, 0x10
-    x[1] = _mm_castsi128_ps(_mm_srli_epi32(_mm_castps_si128(x[1]), 16));
+    x[1] = simd::castsi128_ps(simd::srli_epi32<16>(simd::castps_si128(x[1])));
     // c1a712: paddd xmm1, xmm5
-    x[1] = _mm_castsi128_ps(_mm_add_epi32(_mm_castps_si128(x[1]), _mm_castps_si128(x[5])));
+    x[1] = simd::castsi128_ps(simd::add_epi32(simd::castps_si128(x[1]), simd::castps_si128(x[5])));
     // c1a716: paddd xmm3, xmm5
-    x[3] = _mm_castsi128_ps(_mm_add_epi32(_mm_castps_si128(x[3]), _mm_castps_si128(x[5])));
+    x[3] = simd::castsi128_ps(simd::add_epi32(simd::castps_si128(x[3]), simd::castps_si128(x[5])));
     // c1a71a: packssdw xmm1, xmm3
-    x[1] = _mm_castsi128_ps(_mm_packs_epi32(_mm_castps_si128(x[1]), _mm_castps_si128(x[3])));
+    x[1] = simd::castsi128_ps(simd::packs_epi32(simd::castps_si128(x[1]), simd::castps_si128(x[3])));
     // c1a71e: movdqa xmm3, xmmword ptr [rip + 0x186f80a]
     x[3] = ld128(reinterpret_cast<uint64_t>(k2489f30));
     // c1a726: pand xmm3, xmm1
-    x[3] = _mm_castsi128_ps(_mm_and_si128(_mm_castps_si128(x[3]), _mm_castps_si128(x[1])));
+    x[3] = simd::castsi128_ps(simd::and_si128(simd::castps_si128(x[3]), simd::castps_si128(x[1])));
     // c1a72a: movdqa xmm4, xmmword ptr [rip + 0x186f81e]
     x[4] = ld128(reinterpret_cast<uint64_t>(k2489f50));
     // c1a732: pcmpgtw xmm4, xmm3
-    x[4] = _mm_castsi128_ps(_mm_cmpgt_epi16(_mm_castps_si128(x[4]), _mm_castps_si128(x[3])));
+    x[4] = simd::castsi128_ps(simd::cmpgt_epi16(simd::castps_si128(x[4]), simd::castps_si128(x[3])));
     // c1a736: pcmpgtw xmm3, xmmword ptr [rip + 0x186f832]
-    x[3] = _mm_castsi128_ps(_mm_cmpgt_epi16(_mm_castps_si128(x[3]), _mm_castps_si128(ld128(reinterpret_cast<uint64_t>(k2489f70)))));
+    x[3] = simd::castsi128_ps(simd::cmpgt_epi16(simd::castps_si128(x[3]), simd::castps_si128(ld128(reinterpret_cast<uint64_t>(k2489f70)))));
     // c1a73e: psrlw xmm2, 0xd
-    x[2] = _mm_castsi128_ps(_mm_srli_epi16(_mm_castps_si128(x[2]), 13));
+    x[2] = simd::castsi128_ps(simd::srli_epi16<13>(simd::castps_si128(x[2])));
     // c1a743: movdqa xmm5, xmm1
     x[5] = x[1];
     // c1a747: psllw xmm5, 3
-    x[5] = _mm_castsi128_ps(_mm_slli_epi16(_mm_castps_si128(x[5]), 3));
+    x[5] = simd::castsi128_ps(simd::slli_epi16<3>(simd::castps_si128(x[5])));
     // c1a74c: por xmm5, xmm2
-    x[5] = _mm_castsi128_ps(_mm_or_si128(_mm_castps_si128(x[5]), _mm_castps_si128(x[2])));
+    x[5] = simd::castsi128_ps(simd::or_si128(simd::castps_si128(x[5]), simd::castps_si128(x[2])));
     // c1a750: paddw xmm5, xmmword ptr [rip + 0x186f828]
-    x[5] = _mm_castsi128_ps(_mm_add_epi16(_mm_castps_si128(x[5]), _mm_castps_si128(ld128(reinterpret_cast<uint64_t>(k2489f80)))));
+    x[5] = simd::castsi128_ps(simd::add_epi16(simd::castps_si128(x[5]), simd::castps_si128(ld128(reinterpret_cast<uint64_t>(k2489f80)))));
     // c1a758: pxor xmm5, xmmword ptr [rip + 0x186f830]
-    x[5] = _mm_xor_ps(x[5], ld128(reinterpret_cast<uint64_t>(k2489f90)));
+    x[5] = simd::xor_ps(x[5], ld128(reinterpret_cast<uint64_t>(k2489f90)));
     // c1a760: por xmm5, xmm3
-    x[5] = _mm_castsi128_ps(_mm_or_si128(_mm_castps_si128(x[5]), _mm_castps_si128(x[3])));
+    x[5] = simd::castsi128_ps(simd::or_si128(simd::castps_si128(x[5]), simd::castps_si128(x[3])));
     // c1a764: pandn xmm4, xmm5
-    x[4] = _mm_castsi128_ps(_mm_andnot_si128(_mm_castps_si128(x[4]), _mm_castps_si128(x[5])));
+    x[4] = simd::castsi128_ps(simd::andnot_si128(simd::castps_si128(x[4]), simd::castps_si128(x[5])));
     // c1a768: movdqa xmm2, xmmword ptr [rip + 0x186f7c0]
     x[2] = ld128(reinterpret_cast<uint64_t>(k2489f30));
     // c1a770: pand xmm4, xmm2
-    x[4] = _mm_castsi128_ps(_mm_and_si128(_mm_castps_si128(x[4]), _mm_castps_si128(x[2])));
+    x[4] = simd::castsi128_ps(simd::and_si128(simd::castps_si128(x[4]), simd::castps_si128(x[2])));
     // c1a774: pandn xmm2, xmm1
-    x[2] = _mm_castsi128_ps(_mm_andnot_si128(_mm_castps_si128(x[2]), _mm_castps_si128(x[1])));
+    x[2] = simd::castsi128_ps(simd::andnot_si128(simd::castps_si128(x[2]), simd::castps_si128(x[1])));
     // c1a778: por xmm2, xmm4
-    x[2] = _mm_castsi128_ps(_mm_or_si128(_mm_castps_si128(x[2]), _mm_castps_si128(x[4])));
+    x[2] = simd::castsi128_ps(simd::or_si128(simd::castps_si128(x[2]), simd::castps_si128(x[4])));
     // c1a77c: pxor xmm2, xmmword ptr [rip + 0x186f81c]
-    x[2] = _mm_xor_ps(x[2], ld128(reinterpret_cast<uint64_t>(k2489fa0)));
+    x[2] = simd::xor_ps(x[2], ld128(reinterpret_cast<uint64_t>(k2489fa0)));
     // c1a784: movaps xmmword ptr [rdi + 0x20], xmm0
     st128((g[7] + 0x20ull), x[0]);
     // c1a788: movdqa xmmword ptr [rdi + 0x30], xmm2
@@ -5830,7 +5830,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f105b670(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 105b670: mov r9, qword ptr [rcx + 0x68]
@@ -5888,7 +5888,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f105bdc0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     goto L105bdc0;
@@ -5935,79 +5935,79 @@ L105bdc0:
     // 105bde9: mov esi, edx
     g[6] = ((g[2] & 0xffffffffull)) & 0xffffffffull;
     // 105bdeb: movss xmm0, dword ptr [r8 + 8]
-    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P((g[8] + 0x8ull))));
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[8] + 0x8ull))));
     // 105bdf1: movss xmm1, dword ptr [r9 + 8]
-    x[1] = _mm_load_ss(reinterpret_cast<const float*>(P((g[9] + 0x8ull))));
+    x[1] = simd::load_ss(reinterpret_cast<const float*>(P((g[9] + 0x8ull))));
     // 105bdf7: movaps xmm2, xmm0
     x[2] = x[0];
     // 105bdfa: minss xmm2, xmm1
-    x[2] = _mm_min_ss(x[2], x[1]);
+    x[2] = simd::min_ss(x[2], x[1]);
     // 105bdfe: maxss xmm0, xmm1
-    x[0] = _mm_max_ss(x[0], x[1]);
+    x[0] = simd::max_ss(x[0], x[1]);
     // 105be02: movss xmm3, dword ptr [rcx + 0x28]
-    x[3] = _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + 0x28ull))));
+    x[3] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x28ull))));
     // 105be07: movaps xmm4, xmm3
     x[4] = x[3];
     // 105be0a: maxss xmm4, xmm2
-    x[4] = _mm_max_ss(x[4], x[2]);
+    x[4] = simd::max_ss(x[4], x[2]);
     // 105be0e: movaps xmm2, xmm3
     x[2] = x[3];
     // 105be11: maxss xmm2, xmm0
-    x[2] = _mm_max_ss(x[2], x[0]);
+    x[2] = simd::max_ss(x[2], x[0]);
     // 105be15: movss xmm0, dword ptr [rcx + 0x38]
-    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + 0x38ull))));
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x38ull))));
     // 105be1a: movaps xmm1, xmm0
     x[1] = x[0];
     // 105be1d: minss xmm1, xmm4
-    x[1] = _mm_min_ss(x[1], x[4]);
+    x[1] = simd::min_ss(x[1], x[4]);
     // 105be21: minss xmm0, xmm2
-    x[0] = _mm_min_ss(x[0], x[2]);
+    x[0] = simd::min_ss(x[0], x[2]);
     // 105be25: subss xmm1, xmm3
-    x[1] = _mm_sub_ss(x[1], x[3]);
+    x[1] = simd::sub_ss(x[1], x[3]);
     // 105be29: movss xmm8, dword ptr [rcx + 0x48]
-    x[8] = _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + 0x48ull))));
+    x[8] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x48ull))));
     // 105be2f: mulss xmm1, xmm8
-    x[1] = _mm_mul_ss(x[1], x[8]);
+    x[1] = simd::mul_ss(x[1], x[8]);
     // 105be34: subss xmm0, xmm3
-    x[0] = _mm_sub_ss(x[0], x[3]);
+    x[0] = simd::sub_ss(x[0], x[3]);
     // 105be38: movsd xmm3, qword ptr [r8]
-    x[3] = _mm_castpd_ps(_mm_load_sd(reinterpret_cast<const double*>(P((g[8]), 8))));
+    x[3] = simd::castpd_ps(simd::load_sd(reinterpret_cast<const double*>(P((g[8]), 8))));
     // 105be3d: movsd xmm4, qword ptr [r9]
-    x[4] = _mm_castpd_ps(_mm_load_sd(reinterpret_cast<const double*>(P((g[9]), 8))));
+    x[4] = simd::castpd_ps(simd::load_sd(reinterpret_cast<const double*>(P((g[9]), 8))));
     // 105be42: movaps xmm5, xmm3
     x[5] = x[3];
     // 105be45: minps xmm5, xmm4
-    x[5] = _mm_min_ps(x[5], x[4]);
+    x[5] = simd::min_ps(x[5], x[4]);
     // 105be48: movsd xmm6, qword ptr [rcx + 0x20]
-    x[6] = _mm_castpd_ps(_mm_load_sd(reinterpret_cast<const double*>(P((g[1] + 0x20ull), 8))));
+    x[6] = simd::castpd_ps(simd::load_sd(reinterpret_cast<const double*>(P((g[1] + 0x20ull), 8))));
     // 105be4d: movaps xmm7, xmm6
     x[7] = x[6];
     // 105be50: maxps xmm7, xmm5
-    x[7] = _mm_max_ps(x[7], x[5]);
+    x[7] = simd::max_ps(x[7], x[5]);
     // 105be53: movsd xmm2, qword ptr [rcx + 0x30]
-    x[2] = _mm_castpd_ps(_mm_load_sd(reinterpret_cast<const double*>(P((g[1] + 0x30ull), 8))));
+    x[2] = simd::castpd_ps(simd::load_sd(reinterpret_cast<const double*>(P((g[1] + 0x30ull), 8))));
     // 105be58: movaps xmm5, xmm2
     x[5] = x[2];
     // 105be5b: minps xmm5, xmm7
-    x[5] = _mm_min_ps(x[5], x[7]);
+    x[5] = simd::min_ps(x[5], x[7]);
     // 105be5e: subps xmm5, xmm6
-    x[5] = _mm_sub_ps(x[5], x[6]);
+    x[5] = simd::sub_ps(x[5], x[6]);
     // 105be61: movsd xmm7, qword ptr [rcx + 0x40]
-    x[7] = _mm_castpd_ps(_mm_load_sd(reinterpret_cast<const double*>(P((g[1] + 0x40ull), 8))));
+    x[7] = simd::castpd_ps(simd::load_sd(reinterpret_cast<const double*>(P((g[1] + 0x40ull), 8))));
     // 105be66: mulps xmm5, xmm7
-    x[5] = _mm_mul_ps(x[5], x[7]);
+    x[5] = simd::mul_ps(x[5], x[7]);
     // 105be69: cvttps2dq xmm5, xmm5
-    x[5] = _mm_castsi128_ps(_mm_cvttps_epi32(x[5]));
+    x[5] = simd::castsi128_ps(simd::cvttps_epi32(x[5]));
     // 105be6d: pshuflw xmm5, xmm5, 0xe8
-    x[5] = _mm_castsi128_ps(_mm_shufflelo_epi16(_mm_castps_si128(x[5]), 232));
+    x[5] = simd::castsi128_ps(simd::shufflelo_epi16<232>(simd::castps_si128(x[5])));
     // 105be72: pand xmm5, xmmword ptr [rip + 0x15fbc16]
-    x[5] = _mm_castsi128_ps(_mm_and_si128(_mm_castps_si128(x[5]), _mm_castps_si128(ld128(reinterpret_cast<uint64_t>(k2657a90)))));
+    x[5] = simd::castsi128_ps(simd::and_si128(simd::castps_si128(x[5]), simd::castps_si128(ld128(reinterpret_cast<uint64_t>(k2657a90)))));
     // 105be7a: mulss xmm0, xmm8
-    x[0] = _mm_mul_ss(x[0], x[8]);
+    x[0] = simd::mul_ss(x[0], x[8]);
     // 105be7f: movd dword ptr [rsp + 0x50], xmm5
-    wr<uint32_t>((g[4] + 0x50ull), static_cast<uint32_t>(static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_castps_si128(x[5]))) & 0xffffffffull));
+    wr<uint32_t>((g[4] + 0x50ull), static_cast<uint32_t>(static_cast<uint64_t>(simd::cvtsi128_si64(simd::castps_si128(x[5]))) & 0xffffffffull));
     // 105be85: cvttss2si eax, xmm1
-    g[0] = (static_cast<uint64_t>(_mm_cvttss_si32(x[1]))) & 0xffffffffull;
+    g[0] = (static_cast<uint64_t>(simd::cvttss_si32(x[1]))) & 0xffffffffull;
     // 105be89: and eax, 0xfffe
     { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(65534)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -6016,27 +6016,27 @@ L105bdc0:
     // 105be8e: mov word ptr [rsp + 0x54], ax
     wr<uint16_t>((g[4] + 0x54ull), static_cast<uint16_t>((g[0] & 0xffffull)));
     // 105be93: maxps xmm3, xmm4
-    x[3] = _mm_max_ps(x[3], x[4]);
+    x[3] = simd::max_ps(x[3], x[4]);
     // 105be96: movaps xmm1, xmm6
     x[1] = x[6];
     // 105be99: maxps xmm1, xmm3
-    x[1] = _mm_max_ps(x[1], x[3]);
+    x[1] = simd::max_ps(x[1], x[3]);
     // 105be9c: minps xmm2, xmm1
-    x[2] = _mm_min_ps(x[2], x[1]);
+    x[2] = simd::min_ps(x[2], x[1]);
     // 105be9f: subps xmm2, xmm6
-    x[2] = _mm_sub_ps(x[2], x[6]);
+    x[2] = simd::sub_ps(x[2], x[6]);
     // 105bea2: mulps xmm2, xmm7
-    x[2] = _mm_mul_ps(x[2], x[7]);
+    x[2] = simd::mul_ps(x[2], x[7]);
     // 105bea5: cvttps2dq xmm1, xmm2
-    x[1] = _mm_castsi128_ps(_mm_cvttps_epi32(x[2]));
+    x[1] = simd::castsi128_ps(simd::cvttps_epi32(x[2]));
     // 105bea9: pshuflw xmm1, xmm1, 0xe8
-    x[1] = _mm_castsi128_ps(_mm_shufflelo_epi16(_mm_castps_si128(x[1]), 232));
+    x[1] = simd::castsi128_ps(simd::shufflelo_epi16<232>(simd::castps_si128(x[1])));
     // 105beae: por xmm1, xmmword ptr [rip + 0x15fbbea]
-    x[1] = _mm_castsi128_ps(_mm_or_si128(_mm_castps_si128(x[1]), _mm_castps_si128(ld128(reinterpret_cast<uint64_t>(k2657aa0)))));
+    x[1] = simd::castsi128_ps(simd::or_si128(simd::castps_si128(x[1]), simd::castps_si128(ld128(reinterpret_cast<uint64_t>(k2657aa0)))));
     // 105beb6: movd dword ptr [rsp + 0x58], xmm1
-    wr<uint32_t>((g[4] + 0x58ull), static_cast<uint32_t>(static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_castps_si128(x[1]))) & 0xffffffffull));
+    wr<uint32_t>((g[4] + 0x58ull), static_cast<uint32_t>(static_cast<uint64_t>(simd::cvtsi128_si64(simd::castps_si128(x[1]))) & 0xffffffffull));
     // 105bebc: cvttss2si eax, xmm0
-    g[0] = (static_cast<uint64_t>(_mm_cvttss_si32(x[0]))) & 0xffffffffull;
+    g[0] = (static_cast<uint64_t>(simd::cvttss_si32(x[0]))) & 0xffffffffull;
     // 105bec0: or eax, 1
     { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(1)) & 0xffffffffull), r = (a | b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -6484,7 +6484,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void fc15630(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // c15630: push r15
@@ -6646,71 +6646,71 @@ Lc1572f:
     // c15746: movaps xmm5, xmm0
     x[5] = x[0];
     // c15749: addps xmm5, xmm1
-    x[5] = _mm_add_ps(x[5], x[1]);
+    x[5] = simd::add_ps(x[5], x[1]);
     // c1574c: movaps xmm9, xmmword ptr [rip + 0x1865c8c]
     x[9] = ld128(reinterpret_cast<uint64_t>(k247b3e0));
     // c15754: mulps xmm5, xmm9
-    x[5] = _mm_mul_ps(x[5], x[9]);
+    x[5] = simd::mul_ps(x[5], x[9]);
     // c15758: movaps xmm3, xmm5
     x[3] = x[5];
     // c1575b: shufps xmm3, xmm5, 0
-    x[3] = _mm_shuffle_ps(x[3], x[5], 0);
+    x[3] = simd::shuffle_ps<0>(x[3], x[5]);
     // c1575f: movaps xmm4, xmm5
     x[4] = x[5];
     // c15762: shufps xmm4, xmm5, 0x55
-    x[4] = _mm_shuffle_ps(x[4], x[5], 85);
+    x[4] = simd::shuffle_ps<85>(x[4], x[5]);
     // c15766: shufps xmm5, xmm5, 0xaa
-    x[5] = _mm_shuffle_ps(x[5], x[5], 170);
+    x[5] = simd::shuffle_ps<170>(x[5], x[5]);
     // c1576a: mulps xmm3, xmm7
-    x[3] = _mm_mul_ps(x[3], x[7]);
+    x[3] = simd::mul_ps(x[3], x[7]);
     // c1576d: addps xmm3, xmmword ptr [r14 + 0x90]
-    x[3] = _mm_add_ps(x[3], ld128((g[14] + 0x90ull)));
+    x[3] = simd::add_ps(x[3], ld128((g[14] + 0x90ull)));
     // c15775: mulps xmm4, xmm2
-    x[4] = _mm_mul_ps(x[4], x[2]);
+    x[4] = simd::mul_ps(x[4], x[2]);
     // c15778: addps xmm4, xmm3
-    x[4] = _mm_add_ps(x[4], x[3]);
+    x[4] = simd::add_ps(x[4], x[3]);
     // c1577b: mulps xmm5, xmm6
-    x[5] = _mm_mul_ps(x[5], x[6]);
+    x[5] = simd::mul_ps(x[5], x[6]);
     // c1577e: addps xmm5, xmm4
-    x[5] = _mm_add_ps(x[5], x[4]);
+    x[5] = simd::add_ps(x[5], x[4]);
     // c15781: subps xmm0, xmm1
-    x[0] = _mm_sub_ps(x[0], x[1]);
+    x[0] = simd::sub_ps(x[0], x[1]);
     // c15784: mulps xmm0, xmm9
-    x[0] = _mm_mul_ps(x[0], x[9]);
+    x[0] = simd::mul_ps(x[0], x[9]);
     // c15788: movaps xmm8, xmmword ptr [rip + 0x1865d30]
     x[8] = ld128(reinterpret_cast<uint64_t>(k247b4c0));
     // c15790: andps xmm7, xmm8
-    x[7] = _mm_and_ps(x[7], x[8]);
+    x[7] = simd::and_ps(x[7], x[8]);
     // c15794: andps xmm2, xmm8
-    x[2] = _mm_and_ps(x[2], x[8]);
+    x[2] = simd::and_ps(x[2], x[8]);
     // c15798: andps xmm6, xmm8
-    x[6] = _mm_and_ps(x[6], x[8]);
+    x[6] = simd::and_ps(x[6], x[8]);
     // c1579c: movaps xmm1, xmm0
     x[1] = x[0];
     // c1579f: shufps xmm1, xmm0, 0
-    x[1] = _mm_shuffle_ps(x[1], x[0], 0);
+    x[1] = simd::shuffle_ps<0>(x[1], x[0]);
     // c157a3: mulps xmm1, xmm7
-    x[1] = _mm_mul_ps(x[1], x[7]);
+    x[1] = simd::mul_ps(x[1], x[7]);
     // c157a6: movaps xmm3, xmm0
     x[3] = x[0];
     // c157a9: shufps xmm3, xmm0, 0x55
-    x[3] = _mm_shuffle_ps(x[3], x[0], 85);
+    x[3] = simd::shuffle_ps<85>(x[3], x[0]);
     // c157ad: mulps xmm3, xmm2
-    x[3] = _mm_mul_ps(x[3], x[2]);
+    x[3] = simd::mul_ps(x[3], x[2]);
     // c157b0: addps xmm3, xmm1
-    x[3] = _mm_add_ps(x[3], x[1]);
+    x[3] = simd::add_ps(x[3], x[1]);
     // c157b3: shufps xmm0, xmm0, 0xaa
-    x[0] = _mm_shuffle_ps(x[0], x[0], 170);
+    x[0] = simd::shuffle_ps<170>(x[0], x[0]);
     // c157b7: mulps xmm0, xmm6
-    x[0] = _mm_mul_ps(x[0], x[6]);
+    x[0] = simd::mul_ps(x[0], x[6]);
     // c157ba: addps xmm0, xmm3
-    x[0] = _mm_add_ps(x[0], x[3]);
+    x[0] = simd::add_ps(x[0], x[3]);
     // c157bd: movaps xmm4, xmm5
     x[4] = x[5];
     // c157c0: subps xmm4, xmm0
-    x[4] = _mm_sub_ps(x[4], x[0]);
+    x[4] = simd::sub_ps(x[4], x[0]);
     // c157c3: addps xmm0, xmm5
-    x[0] = _mm_add_ps(x[0], x[5]);
+    x[0] = simd::add_ps(x[0], x[5]);
     // c157c6: movaps xmmword ptr [r15], xmm4
     st128((g[15]), x[4]);
     // c157ca: movaps xmmword ptr [r15 + 0x10], xmm0
@@ -7009,29 +7009,29 @@ Lc159e5:
     // c159fd: movaps xmm2, xmm0
     x[2] = x[0];
     // c15a00: subps xmm2, xmm4
-    x[2] = _mm_sub_ps(x[2], x[4]);
+    x[2] = simd::sub_ps(x[2], x[4]);
     // c15a03: mulps xmm2, xmmword ptr [rip + 0x18659d6]
-    x[2] = _mm_mul_ps(x[2], ld128(reinterpret_cast<uint64_t>(k247b3e0)));
+    x[2] = simd::mul_ps(x[2], ld128(reinterpret_cast<uint64_t>(k247b3e0)));
     // c15a0a: movaps xmm3, xmm1
     x[3] = x[1];
     // c15a0d: subps xmm3, xmm2
-    x[3] = _mm_sub_ps(x[3], x[2]);
+    x[3] = simd::sub_ps(x[3], x[2]);
     // c15a10: movaps xmm5, xmm3
     x[5] = x[3];
     // c15a13: minps xmm5, xmm4
-    x[5] = _mm_min_ps(x[5], x[4]);
+    x[5] = simd::min_ps(x[5], x[4]);
     // c15a16: maxps xmm3, xmm0
-    x[3] = _mm_max_ps(x[3], x[0]);
+    x[3] = simd::max_ps(x[3], x[0]);
     // c15a19: addps xmm2, xmm1
-    x[2] = _mm_add_ps(x[2], x[1]);
+    x[2] = simd::add_ps(x[2], x[1]);
     // c15a1c: movaps xmm4, xmm2
     x[4] = x[2];
     // c15a1f: minps xmm4, xmm5
-    x[4] = _mm_min_ps(x[4], x[5]);
+    x[4] = simd::min_ps(x[4], x[5]);
     // c15a22: movaps xmmword ptr [r15], xmm4
     st128((g[15]), x[4]);
     // c15a26: maxps xmm2, xmm3
-    x[2] = _mm_max_ps(x[2], x[3]);
+    x[2] = simd::max_ps(x[2], x[3]);
     // c15a29: movaps xmmword ptr [r15 + 0x10], xmm2
     st128((g[15] + 0x10ull), x[2]);
     // c15a2e: movaps xmm0, xmm2
@@ -7130,7 +7130,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void fc15190(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // c15190: push r15
@@ -7190,7 +7190,7 @@ Lc151c4:
     // c151e0: movaps xmm6, xmmword ptr [rcx + 0x40]
     x[6] = ld128((g[1] + 0x40ull));
     // c151e4: insertps xmm6, dword ptr [rcx + 0x14], 0x30
-    x[6] = _mm_insert_ps(x[6], _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + 0x14ull)))), 48);
+    x[6] = simd::insert_ps<48>(x[6], simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x14ull)))));
     // c151eb: test eax, 0x100
     { uint64_t a = (g[0] & 0xffffffffull), b = (static_cast<uint64_t>(static_cast<int64_t>(256)) & 0xffffffffull), r = (a & b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
       cf = of = false;
@@ -7316,52 +7316,52 @@ Lc152e8:
     // c152e8: movaps xmm1, xmm6
     x[1] = x[6];
     // c152eb: shufps xmm1, xmm6, 0
-    x[1] = _mm_shuffle_ps(x[1], x[6], 0);
+    x[1] = simd::shuffle_ps<0>(x[1], x[6]);
     // c152ef: movaps xmm2, xmm6
     x[2] = x[6];
     // c152f2: shufps xmm2, xmm6, 0x55
-    x[2] = _mm_shuffle_ps(x[2], x[6], 85);
+    x[2] = simd::shuffle_ps<85>(x[2], x[6]);
     // c152f6: movaps xmm0, xmm6
     x[0] = x[6];
     // c152f9: mulps xmm1, xmmword ptr [r15 + 0x20]
-    x[1] = _mm_mul_ps(x[1], ld128((g[15] + 0x20ull)));
+    x[1] = simd::mul_ps(x[1], ld128((g[15] + 0x20ull)));
     // c152fe: addps xmm1, xmmword ptr [r15 + 0x50]
-    x[1] = _mm_add_ps(x[1], ld128((g[15] + 0x50ull)));
+    x[1] = simd::add_ps(x[1], ld128((g[15] + 0x50ull)));
     // c15303: shufps xmm0, xmm6, 0xaa
-    x[0] = _mm_shuffle_ps(x[0], x[6], 170);
+    x[0] = simd::shuffle_ps<170>(x[0], x[6]);
     // c15307: mulps xmm2, xmmword ptr [r15 + 0x30]
-    x[2] = _mm_mul_ps(x[2], ld128((g[15] + 0x30ull)));
+    x[2] = simd::mul_ps(x[2], ld128((g[15] + 0x30ull)));
     // c1530c: addps xmm2, xmm1
-    x[2] = _mm_add_ps(x[2], x[1]);
+    x[2] = simd::add_ps(x[2], x[1]);
     // c1530f: mulps xmm0, xmmword ptr [r15 + 0x40]
-    x[0] = _mm_mul_ps(x[0], ld128((g[15] + 0x40ull)));
+    x[0] = simd::mul_ps(x[0], ld128((g[15] + 0x40ull)));
     // c15314: addps xmm0, xmm2
-    x[0] = _mm_add_ps(x[0], x[2]);
+    x[0] = simd::add_ps(x[0], x[2]);
     // c15317: blendps xmm0, xmm6, 8
-    x[0] = _mm_blend_ps(x[0], x[6], 8);
+    x[0] = simd::blend_ps<8>(x[0], x[6]);
 Lc1531d:
     // c1531d: movaps xmmword ptr [r14], xmm0
     st128((g[14]), x[0]);
     // c15321: movaps xmm1, xmm0
     x[1] = x[0];
     // c15324: subps xmm1, xmmword ptr [r12 + 0x90]
-    x[1] = _mm_sub_ps(x[1], ld128((g[12] + 0x90ull)));
+    x[1] = simd::sub_ps(x[1], ld128((g[12] + 0x90ull)));
     // c1532d: mulps xmm1, xmm1
-    x[1] = _mm_mul_ps(x[1], x[1]);
+    x[1] = simd::mul_ps(x[1], x[1]);
     // c15330: movshdup xmm2, xmm1
-    x[2] = _mm_movehdup_ps(x[1]);
+    x[2] = simd::movehdup_ps(x[1]);
     // c15334: addss xmm2, xmm1
-    x[2] = _mm_add_ss(x[2], x[1]);
+    x[2] = simd::add_ss(x[2], x[1]);
     // c15338: movhlps xmm1, xmm1
-    x[1] = _mm_movehl_ps(x[1], x[1]);
+    x[1] = simd::movehl_ps(x[1], x[1]);
     // c1533b: addss xmm1, xmm2
-    x[1] = _mm_add_ss(x[1], x[2]);
+    x[1] = simd::add_ss(x[1], x[2]);
     // c1533f: sqrtss xmm1, xmm1
-    x[1] = _mm_move_ss(x[1], _mm_sqrt_ss(x[1]));
+    x[1] = simd::move_ss(x[1], simd::sqrt_ss(x[1]));
     // c15343: shufps xmm0, xmm0, 0xff
-    x[0] = _mm_shuffle_ps(x[0], x[0], 255);
+    x[0] = simd::shuffle_ps<255>(x[0], x[0]);
     // c15347: addss xmm0, xmm1
-    x[0] = _mm_add_ss(x[0], x[1]);
+    x[0] = simd::add_ss(x[0], x[1]);
     // c1534b: movaps xmm6, xmmword ptr [rsp + 0x20]
     x[6] = ld128((g[4] + 0x20ull));
     // c15350: add rsp, 0x38
@@ -7387,7 +7387,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f105c1a0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 105c1a0: push r15
@@ -7716,7 +7716,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f1059c40(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 1059c40: push r15
@@ -7912,35 +7912,36 @@ L1059d10:
     // 1059d5b: jle 0x141059da0
     if (zf || sf != of) goto L1059da0;
     // 1059d5d: movzx eax, word ptr [r12 + r14*2]
-    liftUnreached(0x1059d5d);
+    g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[12] + g[14] * 2)))) & 0xffffffffull;
     // 1059d62: movzx eax, word ptr [rbx + rax*4]
-    liftUnreached(0x1059d62);
+    g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[3] + g[0] * 4)))) & 0xffffffffull;
     // 1059d66: cmp eax, dword ptr [rsp + 0xe0]
-    liftUnreached(0x1059d66);
+    { uint64_t a = (g[0] & 0xffffffffull), b = static_cast<uint64_t>(rd<uint32_t>((g[4] + 0xe0ull))), r = (a - b) & 0xffffffffull; zf = ((r) & 0xffffffffull) == 0; sf = (((r) & 0xffffffffull) >> 31) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffffffull)));
+      cf = a < b; of = (((a ^ b) & (a ^ r)) >> 31) & 1;
+    }
     // 1059d6d: ja 0x141059da0
-    liftUnreached(0x1059d6d);
+    if (!cf && !zf) goto L1059da0;
     // 1059d6f: mov rcx, qword ptr [rsp + 0x58]
-    liftUnreached(0x1059d6f);
+    g[1] = static_cast<uint64_t>(rd<uint64_t>((g[4] + 0x58ull)));
     // 1059d74: mov edx, dword ptr [rsp + 0x24]
-    liftUnreached(0x1059d74);
+    g[2] = (static_cast<uint64_t>(rd<uint32_t>((g[4] + 0x24ull)))) & 0xffffffffull;
     // 1059d78: mov r15d, r9d
-    liftUnreached(0x1059d78);
+    g[15] = ((g[9] & 0xffffffffull)) & 0xffffffffull;
     // 1059d7b: mov r13, r11
-    liftUnreached(0x1059d7b);
+    g[13] = (g[11] & ~0ull);
     // 1059d7e: call 0x14105c3a0
-    liftUnreached(0x1059d7e);
+    g[4] -= 8; f105c3a0(c); g[4] += 8;
     // 1059d83: mov r11, r13
-    liftUnreached(0x1059d83);
+    g[11] = (g[13] & ~0ull);
     // 1059d86: mov r13, qword ptr [rsp + 0x40]
-    liftUnreached(0x1059d86);
+    g[13] = static_cast<uint64_t>(rd<uint64_t>((g[4] + 0x40ull)));
     // 1059d8b: mov r9d, r15d
-    liftUnreached(0x1059d8b);
+    g[9] = ((g[15] & 0xffffffffull)) & 0xffffffffull;
     // 1059d8e: mov r15, qword ptr [rsp + 0x48]
-    liftUnreached(0x1059d8e);
+    g[15] = static_cast<uint64_t>(rd<uint64_t>((g[4] + 0x48ull)));
     // 1059d93: mov rbx, qword ptr [rsp + 0x50]
-    liftUnreached(0x1059d93);
+    g[3] = static_cast<uint64_t>(rd<uint64_t>((g[4] + 0x50ull)));
     // 1059d98: nop dword ptr [rax + rax]
-    liftUnreached(0x1059d98);
 L1059da0:
     // 1059da0: movzx eax, si
     g[0] = ((g[6] & 0xffffull)) & 0xffffffffull;
@@ -8038,7 +8039,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f1b849c0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 1b849c0: mov rax, qword ptr [rcx + 0x1430]
@@ -8049,7 +8050,7 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void f105c3a0(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 105c3a0: push r15
@@ -8311,7 +8312,7 @@ Lret:
 }
 void liftedPostPhysics(const void* a_rcx, uint64_t a_rdx, uint64_t a_r8) {
     Cpu c{};
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     alignas(16) uint8_t stack[0x10000];
     liftHostRange(stack, sizeof stack);

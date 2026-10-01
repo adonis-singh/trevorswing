@@ -39,7 +39,7 @@ bool hasDump(const ts::Call& c, uint8_t phase, const char* label) {
 
 int main(int argc, char** argv) {
     using namespace tse;
-    _mm_setcsr(pedphys::kGtaMxcsr);
+    simd::setcsr(pedphys::kGtaMxcsr);
     JobOracle* oracle = nullptr;
     if (const char* o = std::getenv("TSE_JOB_ORACLE")) {
         std::ifstream in(o, std::ios::binary);

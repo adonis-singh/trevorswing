@@ -3,7 +3,7 @@
 // 2 functions: 1b50640 dac980
 namespace f1b50640 {
 struct Cpu {
-    __m128 x[16];
+    simd::f32x4 x[16];
     uint64_t g[16];
 };
 alignas(16) static const uint8_t k247b360[16] = {0x00, 0x00, 0x80, 0xbf, 0x00, 0x00, 0x20, 0xc1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
@@ -12,7 +12,7 @@ alignas(16) static const uint8_t k247b4a8[16] = {0x0a, 0xd7, 0x23, 0x3c, 0x9a, 0
 static void f1b50640(Cpu& c);
 static void fdac980(Cpu& c);
 static void f1b50640(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // 1b50640: push r15
@@ -244,27 +244,27 @@ L1b50807:
     wr<uint32_t>((g[6] + 0x1448ull), static_cast<uint32_t>((g[0] & 0xffffffffull)));
 L1b50824:
     // 1b50824: movss xmm0, dword ptr [r14 + 0x28]
-    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P((g[14] + 0x28ull))));
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[14] + 0x28ull))));
     // 1b5082a: movss xmm1, dword ptr [rip + 0x92ab2e]
-    x[1] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b360))));
+    x[1] = simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b360))));
     // 1b50832: addss xmm1, xmm0
-    x[1] = _mm_add_ss(x[1], x[0]);
+    x[1] = simd::add_ss(x[1], x[0]);
     // 1b50836: movaps xmm2, xmmword ptr [rip + 0x92ab93]
     x[2] = ld128(reinterpret_cast<uint64_t>(k247b3d0));
     // 1b5083d: xorps xmm2, xmm1
-    x[2] = _mm_xor_ps(x[2], x[1]);
+    x[2] = simd::xor_ps(x[2], x[1]);
     // 1b50840: maxss xmm2, xmm1
-    x[2] = _mm_max_ss(x[2], x[1]);
+    x[2] = simd::max_ss(x[2], x[1]);
     // 1b50844: movss xmm1, dword ptr [rip + 0x92ac5c]
-    x[1] = _mm_load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b4a8))));
+    x[1] = simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b4a8))));
     // 1b5084c: ucomiss xmm1, xmm2
-    { float a = lane0(x[1]), b = lane0(x[2]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[1], x[2]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 1b5084f: jbe 0x141b50861
     if (cf || zf) goto L1b50861;
     // 1b50851: movss xmm7, dword ptr [rsi + 0x15b4]
-    x[7] = _mm_load_ss(reinterpret_cast<const float*>(P((g[6] + 0x15b4ull))));
+    x[7] = simd::load_ss(reinterpret_cast<const float*>(P((g[6] + 0x15b4ull))));
     // 1b50859: subss xmm7, dword ptr [r14 + 0x38]
-    x[7] = _mm_sub_ss(x[7], _mm_load_ss(reinterpret_cast<const float*>(P((g[14] + 0x38ull)))));
+    x[7] = simd::sub_ss(x[7], simd::load_ss(reinterpret_cast<const float*>(P((g[14] + 0x38ull)))));
     // 1b5085f: jmp 0x141b508ad
     goto L1b508ad;
 L1b50861:
@@ -337,7 +337,7 @@ L1b508ad:
       g[2] = (g[2] & ~0xffull) | ((r) & 0xffull); } }
 L1b508df:
     // 1b508df: ucomiss xmm7, xmm0
-    { float a = lane0(x[7]), b = lane0(x[0]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[7], x[0]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 1b508e2: mov rcx, qword ptr [rsi + 0x1298]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x1298ull)));
     // 1b508e9: seta bl
@@ -349,11 +349,11 @@ L1b508df:
     // 1b508ee: jne 0x141b50910
     if (!zf) goto L1b50910;
     // 1b508f0: movss xmm0, dword ptr [rcx + 0x1c]
-    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + 0x1cull))));
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x1cull))));
     // 1b508f5: xorps xmm0, xmmword ptr [rip + 0x92aad4]
-    x[0] = _mm_xor_ps(x[0], ld128(reinterpret_cast<uint64_t>(k247b3d0)));
+    x[0] = simd::xor_ps(x[0], ld128(reinterpret_cast<uint64_t>(k247b3d0)));
     // 1b508fc: ucomiss xmm7, xmm0
-    { float a = lane0(x[7]), b = lane0(x[0]); bool un = a != a || b != b; zf = un || a == b; pf = un; cf = un || a < b; of = sf = false; }
+    { simd::Flags f = simd::comi_ss(x[7], x[0]); zf = f.zf; pf = f.pf; cf = f.cf; of = sf = false; }
     // 1b508ff: ja 0x141b50910
     if (!cf && !zf) goto L1b50910;
     // 1b50901: mov dword ptr [rsi + 0x15bc], 0xc9742400
@@ -362,7 +362,7 @@ L1b508df:
     goto L1b509db;
 L1b50910:
     // 1b50910: movss dword ptr [rsi + 0x15bc], xmm7
-    _mm_store_ss(reinterpret_cast<float*>(P((g[6] + 0x15bcull))), x[7]);
+    simd::store_ss(reinterpret_cast<float*>(P((g[6] + 0x15bcull))), x[7]);
     // 1b50918: test byte ptr [rsi + 0x1092], 8
     { uint64_t a = static_cast<uint64_t>(rd<uint8_t>((g[6] + 0x1092ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(8)) & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
@@ -2307,15 +2307,15 @@ Lret:
     (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;
 }
 static void fdac980(Cpu& c) {
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     bool zf = false, sf = false, cf = false, of = false, pf = false;
     // dac980: movss xmm0, dword ptr [rcx + 0x1c]
-    x[0] = _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + 0x1cull))));
+    x[0] = simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x1cull))));
     // dac985: addss xmm0, dword ptr [rcx + 0x78]
-    x[0] = _mm_add_ss(x[0], _mm_load_ss(reinterpret_cast<const float*>(P((g[1] + 0x78ull)))));
+    x[0] = simd::add_ss(x[0], simd::load_ss(reinterpret_cast<const float*>(P((g[1] + 0x78ull)))));
     // dac98a: xorps xmm0, xmmword ptr [rip + 0x16cea3f]
-    x[0] = _mm_xor_ps(x[0], ld128(reinterpret_cast<uint64_t>(k247b3d0)));
+    x[0] = simd::xor_ps(x[0], ld128(reinterpret_cast<uint64_t>(k247b3d0)));
     // dac991: ret 
     goto Lret;
 Lret:
@@ -2323,7 +2323,7 @@ Lret:
 }
 void liftedGround(const void* a_rcx, uint64_t a_rdx) {
     Cpu c{};
-    __m128* x = c.x;
+    simd::f32x4* x = c.x;
     uint64_t* g = c.g;
     alignas(16) uint8_t stack[0x10000];
     liftHostRange(stack, sizeof stack);

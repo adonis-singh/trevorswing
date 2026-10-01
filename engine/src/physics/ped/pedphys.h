@@ -3,9 +3,10 @@
 // functions below them are what a translation calls, defined by its host (the engine's ports, or a replay test's
 // recorded answers).
 #pragma once
-#include <immintrin.h>
 
 #include <cstdint>
+
+#include "tse/simd.h"
 
 namespace tse::pedphys {
 
@@ -24,11 +25,8 @@ void postPhysics(uint64_t ped, uint64_t rdx, uint64_t r8);
 void groundUpdate(uint64_t ped, uint64_t arg);
 
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
-__m128 cameraHeading(uint64_t ped);  // 0x15f120: heading of the camera that follows the ped (xmm0)
-__m128 cameraPitch(uint64_t ped);    // 0x15f480: pitch of that camera (asin of its forward z)
-// 0x1b5f3d0(ped, a, b, c, d, e) -> al: the player's camera mode test (first person / aim camera classes)
-uint64_t cameraModeQuery(uint64_t ped, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e);
-uint64_t playerControl(uint64_t ped);  // 0x1b806f0: the CControl that drives the player (ioValues +0xa850/+0xa898)
+simd::f32x4 cameraHeading(uint64_t ped);  // 0x15f120: heading of the camera that follows the ped (xmm0)
+simd::f32x4 cameraPitch(uint64_t ped);    // 0x15f480: pitch of that camera (asin of its forward z)
 
 // Windows TEB stand-in for gs:[0x58] (TLS array): every slot's init epoch (+0x634) is INT32_MAX, so the
 // function-local statics of the translations count as initialised and their values come from G().

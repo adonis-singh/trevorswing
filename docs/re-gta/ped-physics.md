@@ -27,8 +27,14 @@ is the ped's physics instance `[ped+0x30]`.
 
 `engine/src/physics/ped/1b67620.inc` (`pedphys::processPhysics`) and `1b42d00.inc` (`pedphys::postPhysics`) are
 lift.py translations of the instructions the recorded calls executed (`--executed`, union of the four 05:58
-recordings; the rest is `liftUnreached`). Virtual calls dispatch on the slot's GTA function (`--site`). The camera
-mode query 0x1b5f3d0 and the player control 0x1b806f0 are host calls (answered from the recording in the test).
+recordings; the rest is `liftUnreached`). Virtual calls dispatch on the slot's GTA function (`--site`). The only
+host calls are the camera heading 0x15f120 and pitch 0x15f480 (`pedphys::cameraHeading/cameraPitch`, the engine
+camera's input; answered from the recording in the tests). The camera-mode query 0x1b5f3d0 and the player control
+lookup 0x1b806f0 are translated: 0x1b5f3d0 returns 0 for a ped without player info (`[ped+0x10a8]`), otherwise
+reads `[ped+0xd0]`, ped +0x1090 and the camera director `[0x2e97778]` (+0x8e5, then 0x15f340 / 0x1c2600 on the
+director's cameras); 0x1b806f0 -> 0x4f0c30 picks one of the CControl objects in .data (0x3da71f8, ...) from the
+player info (+0x274, `[+0x240]+0x1098`). The query has 7 call sites in the translation (in 0x1b6bff0, 0x18eff30,
+0x1b623b0 and four in 0x1b68500); the `pp_q1b5f3d0` hook records only the first two.
 The physics-level critical section (0x1388f0, 0x1ec7750) is a no-op.
 
 Test: `tse_ped_dump_trace <rec> <dump> --snap <snapshot> --lifted [--hook pp_post]` runs each recorded call on the
@@ -51,11 +57,12 @@ of the force vector at [rsp+0x50] in 0x1b623b0, which only writes 12 bytes of it
 
 ## What ProcessPhysics reads (inputs of an engine-built ped)
 
-`tse_ped_dump_trace <rec> <dump> --snap <s> --access <out>` runs the original with the call's heap and .data pages
-protected and logs the first access of every address (read or write, instruction, value before), plus the pages
-of the first call. `engine/tools/access_summary.py <out>` groups the addresses by object and
-`engine/tools/access_paths.py <out> [--spec]` finds pointer paths from the ped to the rest (and prints spec dumps
-for them, now in `pp_process`). On walk_stop + turns, read before written:
+`tse_ped_dump_trace <rec> <dump> --snap <s> --loop <out> --access <log>` runs the whole step (below) with each
+call's heap and .data pages protected and logs, per call, the first access of every address (read or write,
+instruction, value before) and every page the first time a call touches it. `engine/tools/access_summary.py <log>`
+groups the addresses by object and `engine/tools/access_paths.py <log> [--spec]` finds pointer paths from the ped
+to the rest (and prints spec dumps for them, now in `pp_process`). On walk_stop + turns (08:29, ProcessPhysics
+alone), read before written:
 
 | object | inputs | varying across calls (distinct values) |
 |---|---|---|
@@ -154,9 +161,31 @@ and a write to ped +0x15a8. So a velocity reaches the collider elsewhere, either
 ## Tests
 
 - `tse_ped_dump_trace <rec> <dump> --snap <s> --hook pp_process|pp_post|pp_ground --lifted`: the exe and the
-  translation on identical memory per call (below). On the five 08:29 recordings every returned call is equal.
+  translation on identical memory per call (below). On the five 12:36 recordings every returned call is equal:
+  ProcessPhysics 7,955 (the exe hangs in 15 more), write-back 4,906, ground update 4,906.
 - `tse_ped_replay data/recordings/gta/ew_{walk_stop,run_stop,sprint_stop,turns,terrain}`: the collider job
-  (below), 4,342 checks, 0 mismatches.
+  (below), 4,157 checks, 0 mismatches.
+- `tse_ped_host_replay <capture> <GTA dir> <out> [--inputs f] <rec>...`: the four translations on an engine-built
+  ped (below, "Engine-built ped"). Not clean yet.
+
+## Engine-built ped: the capture (tse::GtaPed)
+
+`engine/tools/ped_image.py <GTA5_Enhanced.exe> --emit <capture> <loop access logs>` writes the memory the step
+reads as a capture (format in `engine/src/physics/ped/gta_ped.cpp`): runs of recorded heap pages as blocks, the
+pointers between them and into the image as relocations (tag bits kept: level entry +0x20 is `instance | state`),
+the .data words whose runtime value is not the exe file's, and the roots (ped, p50, collider, instance, archetype,
+bound, motion task). A pointer up to 256 KB below a recorded page (an array base, such as the level entries
+`[level+0x50]` + index * 0x30) pulls in the pages from its base up. `tse::GtaPed` loads it after
+`tse::mapGtaImage`, so the translations run on GTA-layout memory with the player's own exe providing .rdata/.data.
+From the 12:36 logs: 53 blocks (706 pages), 1,411 relocations, 34 .data words. The capture is data from the
+player's game (data/engine/ped, gitignored); deriving it from game files is open.
+
+`tse_ped_host_replay` runs the recorded calls in order on it, as `--loop` does: with all dumps applied each call
+starts from a fresh capture (the `--loop` reset); with `--inputs` only the listed words are applied and the ped
+carries over. The ground update gets the matrix copy 0x1049b30 makes. All dumps, 12:36 recordings: ground update
+and write-back run in 99..100% of calls; ProcessPhysics in 41..58%. The rest fault reading image RVAs
+0x512265c / 0x512268c (past the mapped .data) or reach 0x1b61833; the job faults on the sleep object
+`[collider+0x20]` in run_stop / sprint_stop.
 
 ## Collider integration job 0x1077ec0 (job)
 
@@ -218,9 +247,11 @@ Writers of the per-frame words: `gta_ew_session.py watch` (hardware write watchp
 
 `tse_ped_dump_trace <recording> <dump> [--snap f] [--missing f] [--trace f]` runs every recorded `pp_process` call
 on the original code in the mapped dump (`engine/tests/gta_dump.h`). The memory is the snapshot pages, then the
-pre dumps of the call and of every hook call recorded inside it. 0x1b5f3d0 and 0x1b806f0 are int3 stubs that
-return the recorded answers. Pages nothing covers are listed as missing, and `gta_ew_session.py fetch_snapshot`
-reads them from the live game (peek) and reruns until none are missing. The snapshot is
+pre dumps of the call and of every hook call recorded inside it. Pages nothing covers are listed as missing, and
+`gta_ew_session.py fetch_snapshot` reads them from the live game (peek) and reruns until none are missing or a
+round makes no more calls return. Missing pages are zero-filled while they are missing, so the first rounds can
+ask for whole pools: the free-list walk at 0x105c341 (in 0x105bdc0) runs linearly through 29 MB of zero pages
+until the real ones are fetched (7,283 pages in round 1 of the 12:36 session). The snapshot is
 `data/recordings/gta/ew_snapshot.bin` and is only valid with the recordings of the same session. Without a
 snapshot (the 04:38 walk_stop), 309 of 1,122 calls return. The others fault reading the ped bound
 (`[[[ped+0x30]+0x10]+0x20]` +0x70) at 0x1b69625/0x1b69629, in the task tree 0xd661f2, at 0x1b676b8 and at 0x1b6c0b7.

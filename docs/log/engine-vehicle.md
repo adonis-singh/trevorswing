@@ -55,18 +55,12 @@ Done:
 - A second `load` of the same spec in one game process is fatal (no unload), so per-session two-pass recording
   does not work; heap dump paths must be session-independent.
 
-- veh-drive-9 (old spec): contact vs recording 8/23848, ProcessPhysics 20/1985 (the rest is rand at veh +0xb80).
-  Recorder additions (gta-re/hook): `*b[` byte index, `crt` (Wine rand seed thread data), `graph_sample n`.
-  vehicle.spec (7936f7cd): crt dumps, `stk` (stack below rsp), every ProcessPhysics call with its graph every 4th,
-  loop hooks veh_post 0xe0ad80, veh_post2 0xdf1920, veh_coljob 0x1077ec0, veh_vel 0x10768f0.
-- 3e53da7f simd:: and caller-owned stacks (lift.py --rsp-arg); 15 regression runs 0 mismatches (integrator drive-1,
-  ProcessPhysics/contact 6-9, probes 5/8/9). --loop on veh-drive-10 (old sampling): runs; veh_post faults at
-  0x116857b (arrays at [rsi+0x28..0x38] not fetched; fetch_snapshot covers veh_post/post2/vel since 32125151).
-
 Next:
-- veh-drive-11 (14:04, 12 GB, full spec): fetch with the post hooks (rounds keep finding 2-10 physics pages, it
-  does not converge; 15 rounds), then original vs recording for every hook, --touched + page_paths.py, and --loop.
-- Lift 0xe0ad80 and 0xdf1920; run the loop with --lifted.
+- veh-drive-8 (queued with 5951b7e's spec): --touched, page_paths.py over veh-drive-6/7/8, more per-call dumps until
+  ProcessPhysics and the contact are 0 vs the recording; the remaining no-path readers are 0xdd6879 (driver
+  [ped+0x1898], dumped now), 0x1c44f6b (quaternion argument), 0x329e5, 0xf47d40, 0x1034cd1, 0x1e35780. The
+  veh_contact bound pages came from the snapshot too (bnd0/bnd1 dumps added); its pages at ([rsi+0x4c]<<32 |
+  [rsi+0x5c])+0x28 need an expression the spec does not have.
 - Real TLS: the replay's thread-locals are 0x7f-filled (thread statics read as initialised); GTA's physics thread
   values at +0x590/+0x638 pick paths. A recorder expression for gs:[0x58] would let the spec dump them.
 - Engine side: a GTA-layout vehicle image (CVehicle, wheels, collider, handling from vehicles.tsc) to run

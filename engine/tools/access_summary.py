@@ -22,6 +22,8 @@ for line in open(sys.argv[1]):
         base = int(kv["base"], 16)
         roots = {k: int(kv[k], 16) for k in SIZE}
         continue
+    if f[0] not in ("R", "W"):
+        continue
     w, a, rip = f[0] == "W", int(f[1], 16), int(f[2], 16)
     obj = None
     for k, r in roots.items():
