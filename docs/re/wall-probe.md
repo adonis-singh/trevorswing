@@ -98,7 +98,7 @@ Two batches, each for every active component (+0x25 bit 0 set, bit 1 clear):
 
 | batch | body | port |
 |---|---|---|
-| A (class info +0x10, 0xf5d5d0) | 0xf64410: shape create (when +0x23dc does not resolve), collect fans 0xf63a60, clear 0xf639a0, fan 7 (0xf5e8c0, limit 0), side rays 0xf63da0, shape 0xf63450; while useDir +0x2548 rotate the actor forward about +y by +0x252c degrees into +0x2530 and by +0x2524 degrees (times +0x2528) into +0x253c; input update 0xf5d900; tail 0xf5e050 | `collect_frame(h, world, input)` |
+| A (class info +0x10, 0xf5d5d0) | 0xf64410: shape create (when +0x23dc does not resolve), collect fans 0xf63a60, clear 0xf639a0, fan 7 (0xf5e8c0, limit 0), side rays 0xf63da0, shape 0xf63450; while useDir +0x2548 rotate the actor forward about +y by +0x252c degrees into +0x2530 and by +0x2524 degrees (times +0x2528) into +0x253c; input update 0xf5d900 (ends with the crawl surface test 0xf5fd80); tail 0xf5e050 (not ported) | `collect_frame(h, world, input)` |
 | B (class info +0x20, 0xf5d3c0) | if `on` +0x24cd (0xf61050 returns 1 always): fan issue 0xf61e90; side issue 0xf625f0 unless crawl or (state4 and not fallReact) (else sideDone = 0); +0x23c4 = 0; shape issue 0xf61460 unless crawl; fan 7 when +0x24ce: from the position (through the platform) along frame row 1 (up). Without `on`: sideDone = 0 | `issue_frame(h, world, pose)` |
 
 A runs before B in a frame, so A collects what B issued the frame before. The attach test re-runs the three
@@ -121,6 +121,39 @@ collects itself (they are no-ops once collected).
   height limit 15, else range 0 (6.5 at issue) and limit 4; fan7On +0x24ce = (fan7Standing or not standing) and
   mover +0x461 and limit >= mover +0x448 (NaN: false) and mover +0x2a0 & 0x280.
 - +0x24d0 / +0x24d1 = 0x1098170 / 0x10981e0 on [cache+0x2c8] (no reader on the wall run path).
+- Last: shapeOn +0x24cc = 0xf5fd80(H, &crawlPoint +0x24b4, &crawlNormal +0x24c0, &crawlEntity +0x23e8,
+  needShape 0, range 2) (`crawl_surface_test`, below), with the actor transform row 1 as up.
+
+## Crawl surface test 0xf5fd80, fan 7 test 0xf5ddb0 (`crawl_surface_test`, `fan7_crawl_test`)
+
+0xf5fd80(H, &point, &normal, &entity, needShape, range), also called by the wall crawl transitions with
+needShape 1: runs the collects (fans, clear, fan 7 only when pending else fan7Done = 0, side, shape); false with
+needShape and no shapeHits. up = frameOverride row 1 / position row 3 with useOverride, else actor row 1 /
+Driver_ActorPosition; c = up + position. A point q is near when its distance from the line through c along up
+is not >= range. Candidates: fan 5 (`wanted`) when okB and its point is near: crawl attach test 0xf60c40 from c
+along its dir, 5 m, and the hit near (normal = fan normal2), else 0xf5ddb0(2); then fans 0..6 but 5 whose dir
+dots fan 5's >= 0.1, okB and point near (same attach test); then 0xf5ddb0(2). True when the final point is near.
+0xf5ddb0(H, &point, &normal, &entity, range): fan7Done, fan7Standing or moveMode (mover +0x716) nonzero, fan 7
+okB and range > its dist: crawl attach test from position + (0, 1, 0) along fan 7's dir, max(range + 0.25, 5)
+long; normal = fan 7 normal2.
+
+## Clearance shape (create in 0xf64410, issue 0xf61460, collect 0xf63450)
+
+Create (start of batch A, while +0x23dc has no generation byte or 0x2cf5d60 does not find it, and [cache+0x80]
+and its config record 0x107c610(_, 6) exist): shapeRadius +0x23e0 = record +8 (0.3 in every recorded frame);
+shape +0x23dc = 0x2ce6290 instance of `\objects\test\jnb\ross_cylinder.model` (static resource 0xb1f4cc0) with
+the transform diag(0.75, 0.8 - r, 0.75), then 0x2cf61a0 / 0x2cf47d0 and 0x2c0c780(world +0x1ead8, h, 9, ...).
+Port: `World::createShape(scale)`; `HunterInput::hasShapeConfig` / `shapeConfig`.
+
+IssueCrawlCollisionClearanceTest 0xf61460 (batch B unless crawl): shapeIssued +0x23c5 = 1; then only with
+shapeOn, the shape found and 0x144eba0(crawlNormal, (0, 1, 0)) (|n.y| under 0.75, 0.85 for negative n.y):
+u = normalize(-n.z, 0, n.x), r = shapeRadius, s = crawlPoint + r n - 0.75 u; placement = 0x311dec0 (BasisFromDirY
+(n, 0x3127690 perpendicular of n) rows, s), so the cylinder axis is n. For k = 0..4: castPoint[k] = position,
+shapeCast[k] = 0x2c00760 overlap cast of the shape (from and to the placement position, preset 3 | 0x200),
+rays 2k / 2k+1 (+0x1ff0, stride 0x54) from position - r n -+ 0.73 u + 0.25 n to 0.5 m along -n; position
+moves 0.375 u. Collect 0xf63450 (`collect_shape`): a pair counts when both rays hit with flag bit 9 and flat
+normals that dot crawlNormal above 0.8; each live cast without hits whose pair counts adds castPoint[k] to
+shapeHit +0x2388 (count +0x23c4). The wall crawl transitions read shapeHits through 0xf5fd80(needShape 1).
 
 ## Issues
 
@@ -167,21 +200,25 @@ b + 0.47 up, b - 0.47 up, each to its start - (off + off); false at the first wi
 
 ## Not ported
 
-- Shape test: physics shape +0x23dc (created in 0xf64410 from [cache+0x80] config 0x107c610(6)), its issue
-  0xf61460 (5 shape casts 0x2c00760 + 10 rays at +0x1ff0..+0x2338 while shapeOn), collect 0xf63450, pose 0xf5fd80
-  (shapeOn +0x24cc, +0x24b4/+0x24c0/+0x23e8). Readers are WallHunter accessors and crawl states, not the wall
-  run entry. The port leaves shapeOn as it is and only sets shapeIssued +0x23c5.
-- 0xf5e050: nearest LedgePathCylinderCrawl actor into +0x23e4 (read by crawl code).
+- 0xf5e050 (tail of batch A): nearest LedgePathCylinderCrawl actor into +0x23e4 (read by crawl code).
 
 ## Test
 
 `wallprobe_oracle` hunter part (WALLPROBE_HUNTER_ONLY=1 skips the probe part): collects, side check and attach
 test on random components, 200,000 cases, 707,390 checks; per-frame part runs the exe's 0xf64410 and 0xf5d3c0
 with the engine stubbed (component lookups, macro state and mover/anim vtables, stick, graph variable, crawl
-frame, platform map, 0x2c8 getters; shape test and 0xf5e050 stubbed out) on random hero inputs (upright and
-wall frames, -0 and NaN components, speeds at 2 m/s +- 2e-6): 80,000 cases, 7,965,510 checks, 0 mismatches.
-Mutations: 41 on the attach test all caught; 56 on the per-frame code, 47 caught, 9 equivalent (NaN orderings
-that the speed blend or a NaN coordinate hides, -0 in an offset that cannot be -0, a bool rewrite).
+frame, platform map, 0x2c8 getters, shape resolve / config / create / cast; 0xf5e050 stubbed out; 0x311dec0,
+0x3127690 and 0x144eba0 run natively) on random hero inputs (upright and wall frames, -0 and NaN components,
+speeds at 2 m/s +- 2e-6), plus 0xf61460 called directly with axis, tied, vertical, NaN and -0 crawl normals and
+0xf64410 with shapes that do not resolve: 124,000 cases, 13,906,612 checks (47,735 frame shape casts, 53,210
+direct, 2,140 creates), 0 mismatches. Crawl surface part: 0xf5fd80 called directly (random okB, fan 7 pending,
+coherent hits for fan 7 and the shape rays, needShape, range incl. NaN): 40,000 cases, 331,388 checks, 0
+mismatches. Mutations: 41 on the attach test all caught; 56 on the per-frame code, 47 caught, 9 equivalent
+(NaN orderings that the speed blend or a NaN coordinate hides, -0 in an offset that cannot be -0, a bool
+rewrite); shape collect 15/15; crawl surface and fan 7 all caught but equivalents (range is always 2 for the
+fan 7 reach); shape create and issue 25/34, the 9 misses equivalent (commutative adds, bit-identical constants
+0.75 - 0.02 = 0.73f and 0.75 * 2 * 0.25 = 0.375, NaN branches of the perpendicular unreachable behind
+0x144eba0).
 Wall crawl part: the exe's 0xf60c40 and 0xf64b70 (0x2bf1720 stubbed with fake entity records) on random
 origins, directions (NaN components), ranges (-1, 0, NaN) and offsets (0, -0, NaN y), coherent and random hit
 worlds: 80,000 cases (23,066 attachments, 17,702 valid points), 922,640 checks, 0 mismatches; 21/21 mutations
@@ -204,7 +241,10 @@ that line) found the clearance's single hero config read (fixed in 8ef1a9e).
 segment length, flags 0x6bf for map hits (0x80 wall-runnable, 0x200 crawlable) and 0x43f for vehicle boxes,
 entity = 1 << 24 | GTA handle (0 for the map), `entityKey`/`entity` = the handle's low 24 bits, capsule = the
 nearest of three spheres (ends and middle) swept by `move`, heroConfig = the recorded floats at +0xa0..+0xcc,
-`laneDir` bound by the host to `msm2::wallrun::Lane(n, angle, 0, wall run world)`, platformPoint = identity.
+`laneDir` bound by the host to `msm2::wallrun::Lane(n, angle, 0, wall run world)`, platformPoint = identity,
+one clearance shape (handle 0x01000001) whose cast is 7 line probes inside the cylinder (axis, 4 rim lines along
+it, 2 diameters at mid height; the model's extent along its axis, taken as 0..1, is to be confirmed from the
+wh_shape object dump). Pass `kCrawlShapeRadius` (0.3) as `HunterInput::shapeConfig`.
 MSM2 sweep hits report the contact point (deferred sweeps in testset.new/air_tricks: 23,002 of 25,427 hits are
 one radius from the sphere centre along the normal), so the host's sweep must return the surface point.
 `HostWallHunter`: reset (constructor + activation), frame (collect then issue, MSM2 order), attach, crawlAttach,
