@@ -685,14 +685,14 @@ void handle(long id, const std::vector<std::string>& a) {
         reply(id, "ok", s);
     } else if (c == "portcheck") {
         // msm2port self-test with the game MXCSR (as the host runs port code) and with GTA's own
-        unsigned host = _mm_getcsr(), inside;
+        unsigned host = simd::getcsr(), inside;
         msm2host::SelfTest game, plain = msm2host::portSelfTest();
         {
             msm2host::GameMxcsr guard;
-            inside = _mm_getcsr();
+            inside = simd::getcsr();
             game = msm2host::portSelfTest();
         }
-        reply(id, "ok", fmt("mxcsr_host=0x%04X mxcsr_port=0x%04X mxcsr_after=0x%04X game: ", host, inside, _mm_getcsr()) +
+        reply(id, "ok", fmt("mxcsr_host=0x%04X mxcsr_port=0x%04X mxcsr_after=0x%04X game: ", host, inside, simd::getcsr()) +
                             game.str() + " host: " + plain.str());
     } else if (c == "padread") {
         // pad as the host reads it this frame (after injection)
