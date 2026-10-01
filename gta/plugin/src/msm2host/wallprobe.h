@@ -16,6 +16,8 @@ namespace msm2host {
 // Hit flags of GTA hits. MSM2 building walls report 0x6bf (bit 7 wall-runnable, bit 9 crawlable; most frequent
 // value on walls in the recorded test set), vehicle boxes get 0x43f (neither).
 constexpr uint32_t kMapHitFlags = 0x6bf, kVehicleHitFlags = 0x43f;
+// HunterInput::shapeConfig: hero config record 6 +8 in every recorded frame (dev/wallprobe-3).
+constexpr float kCrawlShapeRadius = 0.3f;
 
 // The engine side of both components. Rays, sweeps and capsules are evaluated at issue time (nearest hit only),
 // so every request is finished when collected. Handles follow MSM2's layout (generation << 16 | slot, slot <
@@ -49,8 +51,17 @@ public:
     uint32_t entityKey(uint32_t handle) override { return handle & 0xffffff; }
     // The host issues no contour searches (0xf55ff0 is not ported), so the contour collect never asks.
     bool contourPlatform(uint32_t) override { std::abort(); }
+    // One clearance shape (handle 0x01000001): a cylinder of radius scale.x about the placement's row 1, from its
+    // position to scale.y along row 1. The cast is line probes inside it (axis, 4 rim lines along the axis, 2
+    // diameters at mid height); any hit is a hit.
+    uint32_t createShape(const Vec3& scale) override;
+    bool shapeLive(uint32_t shape) override { return shape == kShape && hasShape_; }
+    uint32_t shapeCast(uint32_t shape, const Mat4& xf, const msm2::wallprobe::Filter& f) override;
 
 private:
+    static constexpr uint32_t kShape = 0x01000001;
+    bool hasShape_ = false;
+    Vec3 shapeScale_{};
     struct Test {
         bool hit;
         msm2::wallprobe::Hit h;

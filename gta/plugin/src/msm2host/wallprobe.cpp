@@ -75,6 +75,33 @@ uint32_t WallProbeWorld::capsule(const Vec3& a, const Vec3& b, float r, const Ve
     return store(best);
 }
 
+uint32_t WallProbeWorld::createShape(const Vec3& scale) {
+    hasShape_ = true;
+    shapeScale_ = scale;
+    return kShape;
+}
+
+uint32_t WallProbeWorld::shapeCast(uint32_t shape, const Mat4& xf, const wp::Filter&) {
+    if (shape != kShape || !hasShape_) std::abort();
+    const Vec3 x = {xf.r[0].x, xf.r[0].y, xf.r[0].z}, y = {xf.r[1].x, xf.r[1].y, xf.r[1].z},
+               z = {xf.r[2].x, xf.r[2].y, xf.r[2].z}, p = {xf.r[3].x, xf.r[3].y, xf.r[3].z};
+    const float r = shapeScale_.x, h = shapeScale_.y;
+    const auto at = [&](float a, float b, float c) {
+        return Vec3{p.x + x.x * a + y.x * b + z.x * c, p.y + x.y * a + y.y * b + z.y * c,
+                    p.z + x.z * a + y.z * b + z.z * c};
+    };
+    const Vec3 lines[7][2] = {{at(0, 0, 0), at(0, h, 0)},          {at(r, 0, 0), at(r, h, 0)},
+                              {at(-r, 0, 0), at(-r, h, 0)},        {at(0, 0, r), at(0, h, r)},
+                              {at(0, 0, -r), at(0, h, -r)},        {at(-r, h * 0.5f, 0), at(r, h * 0.5f, 0)},
+                              {at(0, h * 0.5f, -r), at(0, h * 0.5f, r)}};
+    Test t{};
+    for (const auto& l : lines) {
+        cast(t, l[0], l[1], 0.0f);
+        if (t.hit) break;
+    }
+    return store(t);
+}
+
 bool WallProbeWorld::live(uint32_t h) {
     const uint32_t slot = h & 0xffff;
     return slot < kSlots && (h >> 16) != 0 && gen_[slot] == h >> 16;

@@ -300,6 +300,15 @@ struct World {
   virtual uint32_t entityKey(uint32_t handle) = 0;
   // 0x29bd7b0(&handle) in the contour collect 0xf55640: the handle resolves and bit 19 of the object's +0x78 is set.
   virtual bool contourPlatform(uint32_t handle) = 0;
+  // WallHunter crawl clearance shape: 0x2ce6290 instance of the collision model
+  // \objects\test\jnb\ross_cylinder.model (a cylinder about its y axis) scaled by diag(scale), registered with the
+  // collision world (0x2cf61a0 / 0x2cf47d0, 0x2c0c780 group 9); its handle.
+  virtual uint32_t createShape(const Vec3& scale) = 0;
+  // 0x2cf5d60(&shape, shape & 0xffffff) for a handle with a generation byte: the shape still exists.
+  virtual bool shapeLive(uint32_t shape) = 0;
+  // 0x2c00760 from xf to xf row 3: an overlap test of the shape placed by xf (rows 0..2 its axes, row 3 the
+  // position); a request handle as for ray.
+  virtual uint32_t shapeCast(uint32_t shape, const Mat4& xf, const Filter& f) = 0;
   virtual ~World() = default;
 };
 

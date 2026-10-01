@@ -104,12 +104,14 @@ std::span<const uint8_t> span_of(const void* p, size_t n) { return {static_cast<
 // ---- Collision world shared by the original (through the stubs) and the port --------------------------
 
 struct Op {
-  char kind;  // 'r' ray, 's' sweep, 'i' immediate sweep, 'c' capsule
+  char kind;  // 'r' ray, 's' sweep, 'i' immediate sweep, 'c' capsule, 'x' shape cast, 'n' shape create
   uint32_t handle;
   uint8_t preset, arg, flags14;
   uint16_t mask, maxHits;
   uint32_t exclude;  // actor handle left out of the request, 0xffffffff: none
   float v[10];  // from, to, radius, capsule move
+  uint32_t shape = 0;
+  Mat4 xf{};  // shape cast placement, shape create scale
 };
 
 constexpr uint16_t kPresetMask[16] = {0x11, 0x22, 0x33, 0x0013, 0x44, 0x55, 0x66, 0x77,
@@ -128,7 +130,7 @@ struct TestWorld final : World {
   // Coherent mode: hits of a recorded request lie along it near `base`, mostly flagged as walls.
   bool coherent = false;
   float base = 2.0f, baseUp = 2.0f;  // hit distance along mostly horizontal / mostly vertical requests
-  int livePct = 90, flagPct = 85;
+  int livePct = 90, flagPct = 85, normalPct = 80;
   std::unordered_map<uint32_t, std::pair<Vec3, Vec3>> geom;
   std::vector<uint32_t> none;  // handles without hits
   std::unordered_map<uint32_t, Vec3> fixedPos;  // handles whose hits are all at one point
@@ -187,7 +189,7 @@ struct TestWorld final : World {
         const float d = (b0 + (r.chance(80) ? r.uni(-0.6f, 0.6f) : r.uni(-3.0f, 3.0f))) / (l > 0 ? l : 1.0f);
         x.pos = {a.x + dx * d, a.y + dy * d, a.z + dz * d};
         if (r.chance(flagPct)) x.flags |= 0x280;
-        if (r.chance(80)) {
+        if (r.chance(normalPct)) {
           const float k = r.chance(70) ? 0.01f : 0.1f;
           x.normal = {wallN.x + r.uni(-k, k), wallN.y + r.uni(-k, k), wallN.z + r.uni(-k, k)};
         }
@@ -232,6 +234,29 @@ struct TestWorld final : World {
     return uint32_t(a & 0x7ff) << 20 | (b & 0xfffff);
   }
   bool contourPlatform(uint32_t handle) override { return resolves(handle) && (actor_word78(handle) >> 19 & 1); }
+  uint32_t createShape(const Vec3& s) override {
+    Mat4 m{};
+    m.r[0].x = s.x, m.r[1].y = s.y, m.r[2].z = s.z, m.r[3].w = 1.0f;
+    return add_shape(m);
+  }
+  bool shapeLive(uint32_t shape) override { return shape_found(shape); }
+  uint32_t shapeCast(uint32_t shape, const Mat4& xf, const Filter& f) override {
+    return add_cast(shape, xf, f.preset, mask_of(f), f.maxHits, 4, exclude_of(f));
+  }
+  uint32_t add_shape(const Mat4& scale) {
+    const uint32_t h = 0x5a000000u | ((seed + next++) & 0xffffff);
+    ops.push_back({'n', h, 0, 0, 0, 0, 0, 0, {}, 0, scale});
+    return h;
+  }
+  uint32_t add_cast(uint32_t shape, const Mat4& xf, uint8_t preset, uint16_t mask, uint16_t maxHits, uint8_t flags14,
+                    uint32_t exclude) {
+    const Vec3 p = {xf.r[3].x, xf.r[3].y, xf.r[3].z};
+    const uint32_t h = add('x', p, p, 0.0f, preset, mask, maxHits, flags14, 0, exclude);
+    ops.back().shape = shape, ops.back().xf = xf;
+    return h;
+  }
+  // 0x2cf5d60 stand-in: a shape handle that is not a multiple of 3 exists (the callers check the generation byte).
+  static bool shape_found(uint32_t h) { return h % 3 != 0; }
   // +0x78 of the fake actor 0x29bd7b0 returns for a handle.
   static uint32_t actor_word78(uint32_t handle) { return handle * 0x9e3779b1u; }
   // 0x2bf1720 stand-in: a record for handles with a generation byte that are not multiples of 11.
@@ -400,6 +425,36 @@ MSABI uint8_t s_macro(void*, uint32_t bits) {
   }
   std::abort();
 }
+// Clearance shape: [cache+0x80] (null without g_shapeOwner), its config record 6 (+8 the radius), the shape
+// object 0x2cf5d60 returns (the handle at +0).
+bool g_shapeOwner;
+alignas(16) uint8_t g_shapeCfg[0x10];
+alignas(16) uint8_t g_shapeObj[0x40];
+MSABI const uint8_t* s_shape_cfg(const uint8_t* owner, uint32_t id) {
+  if (owner != g_shapeCfg || id != 6) std::abort();
+  if (!g_in.hasShapeConfig) return nullptr;
+  std::memcpy(g_shapeCfg + 8, &g_in.shapeConfig, 4);
+  return g_shapeCfg;
+}
+MSABI void* s_shape(const uint32_t* h, uint32_t index) {
+  if (index != (*h & 0xffffff)) std::abort();
+  if (!TestWorld::shape_found(*h)) return nullptr;
+  std::memcpy(g_shapeObj, h, 4);
+  return g_shapeObj;
+}
+MSABI uint32_t* s_shape_new(void*, uint32_t* out, const void* model, const Mat4* scale, uint8_t) {
+  if ((uint64_t)model != RVA(0xb1f4cc0)) std::abort();
+  *out = g_world->add_shape(*scale);
+  return out;
+}
+MSABI uint32_t* s_shape_cast(void*, uint32_t* out, const uint8_t* params, const uint8_t* shape, uint32_t zero,
+                             const Mat4* xf, const Vec3* to, uint8_t two) {
+  if (zero || two != 2 || std::memcmp(to, &xf->r[3], 12)) std::abort();
+  *out = g_world->add_cast(u32_at(shape), *xf, params[0xc], u16_at(params + 6), u16_at(params + 4), params[0x14],
+                           u32_at(params));
+  return out;
+}
+
 uint64_t g_bad_target;
 MSABI void s_unknown() {
   std::fprintf(stderr, "probe code called an unstubbed engine function\n");
@@ -426,12 +481,16 @@ void patch_sites() {
       {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&s_exclude},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},    {0x29ba130, (void*)&stub_void},   {0xf56fe0, (void*)&stub_void},
       {0x29bd7b0, (void*)&s_resolve},
-      // WallHunter per-frame update; the shape create 0x2cf5d60, the crawl attach test 0xf5fd80 and 0xf5e050 are
-      // not ported.
+      // WallHunter per-frame update; 0xf5e050 is not ported.
       {0x3525f20, (void*)&s_platform},   {0x28cc260, (void*)&s_graph_var}, {0x29bea20, (void*)&s_component},
       {0x29bd860, (void*)&s_component},  {0x13e21d0, (void*)&s_crawl_frame}, {0x144e060, (void*)&s_stick},
-      {0x1098170, (void*)&s_24d0},       {0x10981e0, (void*)&s_24d1},      {0xf5fd80, (void*)&stub_zero},
-      {0xf5e050, (void*)&stub_void},     {0x2cf5d60, (void*)&stub_zero},
+      {0x1098170, (void*)&s_24d0},       {0x10981e0, (void*)&s_24d1},
+      {0xf5e050, (void*)&stub_void},
+      // Clearance shape: resolve, config, create (desc init 0x2b122f0, matrix class 0x3116f10, object 0x2cf61a0
+      // and its activation, registration 0x2c0c780 belong to World::createShape), cast.
+      {0x2cf5d60, (void*)&s_shape},      {0x107c610, (void*)&s_shape_cfg}, {0x2ce6290, (void*)&s_shape_new},
+      {0x2b122f0, (void*)&stub_void},    {0x3116f10, (void*)&stub_zero},   {0x2cf61a0, (void*)&stub_zero},
+      {0x2c0c780, (void*)&stub_void},    {0x2c00760, (void*)&s_shape_cast},
       {0x2bf1720, (void*)&s_entity_record},
       // Constructor 0xf5d640 and vf0 0xf5d140: component base init and the cache lookup (no cache).
       {0x2d695d0, (void*)&stub_void},    {0xf230a0, (void*)&stub_zero},
@@ -439,7 +498,7 @@ void patch_sites() {
   const uint64_t native[] = {0x2bf1a40, 0x2bf1960, 0x2bf18b0, 0x2bf1880, 0x2bf1920, 0x2bf1b90, 0x2bce250,
                              0x506fc05, 0x506fc95 /* sinf */, 0x3129880, 0x42a120,  0x424bc0,  0x38a3d0,  0x31297d0,
                              0x3124020, 0x311dad0, 0x3113c10, 0x31272c0 /* AngleBetween */,
-                             0x31235c0 /* QuatFromAxisAngle */};
+                             0x31235c0 /* QuatFromAxisAngle */, 0x311dec0, 0x3127690, 0x144eba0};
   const size_t pageBytes = 0x8000;
   uint8_t* page = (uint8_t*)mmap((void*)(g_exe.base - 0x20000), pageBytes, PROT_READ | PROT_WRITE | PROT_EXEC,
                                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -507,7 +566,7 @@ void wire_hunter(WallHunter& h) {
   put(f.cache, 0x2c8, (uint64_t)f.graph);
   put(f.cache, 0xa8, (uint64_t)&f.macro);
   put(f.cache, 0x50, g_graph ? (uint64_t)f.graph : uint64_t(0));
-  put(f.cache, 0x80, uint64_t(0));
+  put(f.cache, 0x80, g_shapeOwner ? (uint64_t)g_shapeCfg : uint64_t(0));
   put(f.actor, 0, (uint64_t)&g_in.actor);
   put(f.actor, 0x88, uint16_t(0));
   put(f.mover, 0x75c, g_in.platform);
@@ -668,6 +727,8 @@ void compare_ops(ts::Checker& k, const std::vector<Op>& a, const std::vector<Op>
     k.eq_u32(y.handle, x.handle, what, i);
     k.eq_u32(y.exclude, x.exclude, what, i);
     k.eq_bytes(span_of(y.v, sizeof y.v), span_of(x.v, sizeof x.v), what, i);
+    k.eq_u32(y.shape, x.shape, what, i);
+    k.eq_bytes(span_of(&y.xf, sizeof y.xf), span_of(&x.xf, sizeof x.xf), what, i);
     static int shown = 0;
     if (std::getenv("WALLPROBE_DEBUG") && shown < 6 && std::memcmp(x.v, y.v, sizeof x.v)) {
       shown++;
@@ -715,7 +776,7 @@ struct Runner {
       x->pos = w.pos, x->center = w.center, x->hitPct = w.hitPct, x->wallN = w.wallN, x->radius = w.radius;
       x->laneDir = w.laneDir, x->coherent = w.coherent, x->base = w.base, x->baseUp = w.baseUp, x->geom = w.geom, x->none = w.none;
       x->fixedPos = w.fixedPos;
-      x->livePct = w.livePct, x->flagPct = w.flagPct;
+      x->livePct = w.livePct, x->flagPct = w.flagPct, x->normalPct = w.normalPct;
       std::memcpy(x->config, w.config, sizeof x->config);
       x->reset(seed);
       x->hits = x->multi = 0;
@@ -1089,6 +1150,10 @@ void random_hunter(Rng& r, WallHunter& h, const TestWorld& w) {
   const float e = r.chance(70) ? 0.1f : 0.8f;
   h.crawlNormal = r.chance(85) ? Vec3{n.x + r.uni(-e, e), r.uni(-e, e), n.z + r.uni(-e, e)} : rdir(r);
   if (r.chance(2)) h.crawlNormal.x = NAN;
+  h.crawlPoint = {p.x - n.x * r.uni(0.0f, 1.0f), p.y + r.uni(-1.0f, 2.0f), p.z - n.z * r.uni(0.0f, 1.0f)};
+  h.shape = r.chance(15) ? 0u : uint32_t(r.next()) & (r.chance(10) ? 0xffffffu : 0xffffffffu);
+  h.shapeRadius = r.chance(3) ? NAN : r.uni(0.05f, 0.6f);
+  h.shapeOn = uint8_t(r.chance(70));
 }
 
 struct HunterRunner {
@@ -1268,6 +1333,9 @@ void random_inputs(Rng& r, WallHunter& h, const TestWorld& w) {
   in.state4000 = r.chance(30), in.state10000 = r.chance(30), in.state4 = r.chance(25), in.state40000 = r.chance(25);
   in.fallReact = r.chance(40), in.ventTransitionWall = r.chance(15), in.zipToVent = r.chance(15);
   in.wallCrawlEnter = r.chance(20);
+  g_shapeOwner = r.chance(85);
+  in.hasShapeConfig = g_shapeOwner && r.chance(85);
+  in.shapeConfig = r.chance(3) ? NAN : r.uni(0.05f, 0.6f);
   g_graph = r.chance(70);
   g_graphVar = r.chance(50) ? 0x248b72beu : uint32_t(r.next());
   g_pose.narrow = g_graph && g_graphVar == 0x248b72be;
@@ -1287,7 +1355,6 @@ void random_inputs(Rng& r, WallHunter& h, const TestWorld& w) {
   h.useDir = uint8_t(r.chance(20));
   h.dirAngle = r.uni(-180.0f, 180.0f), h.dir2Angle = r.uni(-180.0f, 180.0f), h.dir2Scale = r.uni(0.0f, 3.0f);
   h.fan7Standing = uint8_t(r.chance(40));
-  h.shapeOn = 0;
   h.on = uint8_t(r.chance(95));
   h.sideOn = uint8_t(r.chance(70));
   h.fallReact = uint8_t(r.chance(50));
@@ -1303,7 +1370,9 @@ int test_frame() {
   HunterRunner run;
   auto h = std::make_unique<WallHunter>();
   TestWorld w;
-  uint64_t crawl = 0, fan7 = 0, side = 0, shapeCollects = 0, shapeHits = 0;
+  uint64_t crawl = 0, fan7 = 0, side = 0, shapeCollects = 0, shapeHits = 0, shapeCasts = 0, shapeIssues = 0,
+           creates = 0;
+  using Collect = MSABI void (*)(void*, float);
   for (uint64_t i = 0; i < 40000; i++) {
     random_world(r, w);
     random_hunter(r, *h, w);
@@ -1320,7 +1389,6 @@ int test_frame() {
       for (uint32_t c : h->shapeCast)
         if (r.chance(60)) wf.none.push_back(c);
     }
-    using Collect = MSABI void (*)(void*, float);
     run.run(k, *h, wf, uint32_t(r.next()), [](WallHunter* q) { ((Collect)RVA(0xf64410))(q, 0.016f); return 0u; },
             [](WallHunter& q, World& x) { collect_frame(q, x, g_in); return 0u; }, "collect frame 0xf64410", i);
     shapeCollects += h->shapeIssued;
@@ -1335,12 +1403,34 @@ int test_frame() {
     crawl += h->on && h->crawl;
     fan7 += h->on && h->fan7On;
     side += run.a->sidePending && !h->sidePending;
+    for (const Op& o : run.wa.ops) shapeCasts += o.kind == 'x';
+
+    const int sn = int(r.next() % 12);
+    const float c = r.uni(-1.0f, 1.0f);
+    const Vec3 special[] = {{1, 0, 0}, {0, 0, -1}, {0.6f, 0, 0.8f}, {c, c, c}, {c, 0.5f, c}, {0, 1, 0},
+                            {0, -0.8f, 0.6f}, {0.5f, 0.75f, 0.5f}, {NAN, 0, 1}, {0, 0, 0}, {-0.0f, 0.2f, 0.0f}};
+    if (sn < 11) h->crawlNormal = special[sn];
+    if (r.chance(10)) h->crawlPoint.y = -0.0f, h->crawlNormal.y = -0.0f;
+    run.run(k, *h, w, uint32_t(r.next()), [](WallHunter* q) { ((Fn)RVA(0xf61460))(q); return 0u; },
+            [](WallHunter& q, World& x) { issue_shape(q, x); return 0u; }, "shape issue 0xf61460", i);
+    for (const Op& o : run.wa.ops) shapeIssues += o.kind == 'x';
+  }
+  for (uint64_t i = 0; i < 4000; i++) {
+    random_world(r, w);
+    random_hunter(r, *h, w);
+    random_inputs(r, *h, w);
+    if (r.chance(50)) h->shape &= 0xffffff;
+    run.run(k, *h, w, uint32_t(r.next()), [](WallHunter* q) { ((Collect)RVA(0xf64410))(q, 0.016f); return 0u; },
+            [](WallHunter& q, World& x) { collect_frame(q, x, g_in); return 0u; }, "shape create 0xf64410", i);
+    for (const Op& o : run.wa.ops) creates += o.kind == 'n';
   }
   std::printf("hunter frame: %llu cases, %llu rays, %llu sweeps, %llu results with hits; issues: %llu crawl, "
-              "%llu fan 7, %llu side; %llu shape collects with %llu clear casts\n",
+              "%llu fan 7, %llu side; %llu shape collects with %llu clear casts; %llu frame shape casts, %llu direct "
+              "shape issue casts, %llu shape creates\n",
               (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
               (unsigned long long)run.st.hits, (unsigned long long)crawl, (unsigned long long)fan7,
-              (unsigned long long)side, (unsigned long long)shapeCollects, (unsigned long long)shapeHits);
+              (unsigned long long)side, (unsigned long long)shapeCollects, (unsigned long long)shapeHits,
+              (unsigned long long)shapeCasts, (unsigned long long)shapeIssues, (unsigned long long)creates);
   return k.report();
 }
 
@@ -1438,6 +1528,55 @@ int test_crawl() {
   return k.report();
 }
 
+// 0xf5fd80 called directly (the per-frame update passes needShape 0, range 2).
+int test_surface() {
+  ts::Checker k{"crawl surface"};
+  Rng r(31);
+  HunterRunner run;
+  auto h = std::make_unique<WallHunter>();
+  TestWorld w;
+  uint64_t found = 0, attempts = 0, fan7 = 0;
+  for (uint64_t i = 0; i < 40000; i++) {
+    random_world(r, w);
+    random_hunter(r, *h, w);
+    random_inputs(r, *h, w);
+    for (Fan& f : h->fan) f.okB = uint8_t(r.chance(60));
+    h->fan7Pending = uint8_t(r.chance(60));
+    TestWorld wq = w;
+    if (r.chance(70)) {
+      wq.coherent = true, wq.hitPct = r.chance(50) ? 100 : 90, wq.flagPct = r.chance(50) ? 100 : 70;
+      wq.livePct = r.chance(50) ? 100 : 90, wq.base = r.uni(0.1f, 3.0f), wq.normalPct = r.chance(70) ? 100 : 80;
+      const Vec3& n = h->fan7.ray[2].normal;
+      wq.wallN = {n.x, 0.0f, n.z};
+      for (const FanRay& q : h->fan7.ray) wq.geom[q.handle] = {q.start, q.end};
+      for (const FanRay& q : h->shapeRay) wq.geom[q.handle] = {q.start, q.end};
+      wq.none.clear();
+      for (uint32_t c : h->shapeCast)
+        if (r.chance(60)) wq.none.push_back(c);
+    }
+    const bool needShape = r.chance(30);
+    const float range = r.chance(3) ? NAN : r.chance(50) ? 2.0f : r.uni(0.1f, 4.0f);
+    AttachHit oa, ob;
+    std::memset(&oa, 0xcd, sizeof oa), std::memset(&ob, 0xcd, sizeof ob);
+    run.run(k, *h, wq, uint32_t(r.next()), [&](WallHunter* x) {
+      using Test = MSABI uint8_t (*)(void*, Vec3*, Vec3*, uint32_t*, uint8_t, float);
+      return uint32_t(((Test)RVA(0xf5fd80))(x, &oa.point, &oa.normal, &oa.entity, needShape, range));
+    }, [&](WallHunter& x, World& y) {
+      const Vec3 up = {g_in.actor.r[1].x, g_in.actor.r[1].y, g_in.actor.r[1].z};
+      const bool ok = crawl_surface_test(x, y, ob, up, g_in.moveMode, needShape, range);
+      found += ok;
+      return uint32_t(ok);
+    }, "crawl surface test 0xf5fd80", i);
+    k.eq_bytes(span_of(&ob, sizeof ob), span_of(&oa, sizeof oa), "crawl surface test outputs", i);
+    for (const Op& o : run.wa.ops) attempts += o.kind == 'i';
+    fan7 += run.a->fan7Done && run.a->fan7.okB;
+  }
+  std::printf("crawl surface: %llu cases, %llu found, %llu crawl attach sweeps, %llu with fan 7 usable\n",
+              (unsigned long long)run.st.cases, (unsigned long long)found, (unsigned long long)attempts,
+              (unsigned long long)fan7);
+  return k.report();
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -1454,6 +1593,7 @@ int main(int, char**) {
   rc |= test_hunter();
   rc |= test_frame();
   rc |= test_crawl();
+  rc |= test_surface();
   rc |= test_lifecycle();
   return rc;
 }

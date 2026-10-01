@@ -22,7 +22,7 @@ hook wp_issue f56370
 # Engine answers inside the probe (callers: return addresses of the probe's own call sites, without the
 # contour searches 0xf52650 and the contour collect 0xf55640).
 hook pi_ray 2c006d0
-  callers f516b0-f52361 f533ea-f53507 f62d70-f63342 f6290d-f62a73
+  callers f516b0-f52361 f533ea-f53507 f62d70-f63342 f6290d-f62a73 f61836-f61837 f61946-f61947
   pre  ret    rsp 8
   pre  from   r9 12
   pre  to     [rsp+0x28] 12
@@ -52,7 +52,7 @@ hook wp_now 2c00950
   post hl     rax 0x10
   post hits   [rax] 0x100
 hook sel_result 2beea10
-  callers f4fe13-f4ff72 f53ba2-f54cb9 f556eb-f55a28 f55bde-f56c10 f63b15-f63b16 f639d4-f63a12 f63e5a-f63e5b
+  callers f4fe13-f4ff72 f53ba2-f54cb9 f556eb-f55a28 f55bde-f56c10 f63b15-f63b16 f639d4-f63a12 f63e5a-f63e5b f637ce-f63949
   pre  h      rcx 4
   post regs
   post h      @rcx 4
@@ -66,7 +66,7 @@ hook fn_29bd7b0 29bd7b0
   post regs
   post m78    rax+0x78 4
 hook dh_ready 2beead0
-  callers f56bfe-f56bff f63b05-f63b06 f63e49-f63e4a
+  callers f56bfe-f56bff f63b05-f63b06 f63e49-f63e4a f637b8-f63934
   pre  h    rcx 4
   post regs
 hook zip_cq_id 2bf17e0
@@ -74,7 +74,7 @@ hook zip_cq_id 2bf17e0
   pre  ret    rsp 8
   post id     @rdx 4
 hook wrx_pos 29ba760
-  callers f50108-f5680c f60573-f60574
+  callers f50108-f5680c f60573-f60574 f5fec4-f5fec5 f5de40-f5de41
   post regs
   post pos    rax 12
 hook wr_cfg_dd60 107dd60
@@ -157,3 +157,25 @@ hook sel_hit 2bf1720
   pre  regs
   post regs
   post info   rax 0x10
+# Shape test (crawl clearance box): shape resolve 0x2cf5d60(&handle, handle & 0xffffff) in the create check of
+# 0xf64410 and in the issue 0xf61460; hero config 0x107c610([cache+0x80], 6) and shape create
+# 0x2ce6290(mgr, out, template, scale*, 0) in 0xf64410; shape cast 0x2c00760(mgr, out, params, shape, 0, xf*, to*,
+# 2, name) in 0xf61460.
+hook wh_shape 2cf5d60
+  callers f64458-f64459 f61556-f61557
+  pre  h      rcx 4
+  post regs
+  post obj    rax 0x100
+hook wh_shapecfg 107c610
+  callers f64487-f64488
+  post regs
+  post cfg    rax 0x10
+hook wh_shapenew 2ce6290
+  callers f6457e-f6457f
+  pre  scale  r9 0x40
+  post h      @rdx 4
+hook wh_shapecast 2c00760
+  callers f61721-f61722
+  pre  xf     [rsp+0x28] 0x40
+  pre  to     [rsp+0x30] 12
+  post h      rax 4

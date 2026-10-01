@@ -40,10 +40,10 @@ struct WallHunter {
   uint8_t _23d2[2];
   uint32_t platform;         // +0x23d4 actor handle (mover +0x75c): 0x3525f20 maps the fan origin through it
   uint32_t exclude;          // +0x23d8 actor handle left out of the tests
-  uint32_t shape;            // +0x23dc physics shape of the shape test (not ported)
-  float shapeRadius;         // +0x23e0
+  uint32_t shape;            // +0x23dc clearance shape of the shape test (World::createShape)
+  float shapeRadius;         // +0x23e0 HunterInput::shapeConfig when the shape was created
   uint32_t nearCylinder;     // +0x23e4 nearest LedgePathCylinderCrawl actor (0xf5e050, not ported)
-  uint32_t crawlEntity;      // +0x23e8 0xf5fd80 entity output
+  uint32_t crawlEntity;      // +0x23e8 crawl_surface_test entity
   // +0x23ec actor transform (rows right, up, forward, position), or `frameOverride` when useOverride.
   Mat4 frame;
   Mat4 anim;                 // +0x242c [cache+0x108] vf 0x80 transform; `frame` without that component
@@ -53,7 +53,7 @@ struct WallHunter {
   Vec3 velDir;               // +0x2490 vel1 flattened and normalized; `wanted` under 1 mm/s
   Vec3 tracker104;           // +0x249c [cache+0x250] +0x104: the wall run fall react fan goes along its negative
   Vec3 tracker110;           // +0x24a8 [cache+0x250] +0x110
-  // Per-frame crawl attach test 0xf5fd80 (called by 0xf5d900; not ported): point, normal, entity and result.
+  // crawl_surface_test from update_inputs: point, normal, entity and result.
   Vec3 crawlPoint;           // +0x24b4
   Vec3 crawlNormal;          // +0x24c0 the shape collect keeps pairs whose flat normals are within ~37 degrees
   uint8_t shapeOn;           // +0x24cc
@@ -113,6 +113,10 @@ struct HunterInput {
   // 0xf61050: HeroMacroState vf 0x60 bits and the hero's state components.
   bool state4000, state10000, state4, state40000;
   bool fallReact, ventTransitionWall, zipToVent, wallCrawlEnter;
+  // Read only while the shape does not exist: [cache+0x80] and its hero config record 0x107c610(_, 6) present,
+  // and the record's +8 (the shape radius).
+  bool hasShapeConfig;
+  float shapeConfig;
 };
 
 // What the issue reads besides the component.
@@ -129,19 +133,24 @@ void init_hunter(WallHunter& h);
 // dirOverride and dir2 become (0, 0, 1). The exclude handle comes from vf7 0xf5d2c0 (actor of component 0xbe27550).
 void activate_hunter(WallHunter& h);
 
-// 0xf5d900 without its shape test pose (0xf5fd80): platform, frame, anim, wanted, velocities, tracker vectors,
-// mode flags (0xf61050), fan 7 range and switch, sideOn.
-void update_inputs(WallHunter& h, const HunterInput& in);
-// Batch A body 0xf64410 without the shape create and 0xf5e050: collects fans, clear test, fan 7, side rays, shape
-// test, rotates the actor forward into dirOverride / dir2 while useDir, then update_inputs.
+// 0xf5d900: platform, frame, anim, wanted, velocities, tracker vectors, mode flags (0xf61050), fan 7 range and
+// switch, sideOn, then shapeOn = crawl_surface_test(crawlPoint, crawlNormal, crawlEntity, actor row 1, 0, 2).
+void update_inputs(WallHunter& h, World& w, const HunterInput& in);
+// Batch A body 0xf64410 without 0xf5e050: while the shape does not exist and the config is present, creates it
+// (radius r = shapeConfig, scale (0.75, 0.8 - r, 0.75)); collects fans, clear test, fan 7, side rays, shape test,
+// rotates the actor forward into dirOverride / dir2 while useDir, then update_inputs.
 void collect_frame(WallHunter& h, World& w, const HunterInput& in);
 // Fan issue 0xf61e90 (crawl: 0xf61a20, which also issues the clear test).
 void issue_fans(WallHunter& h, World& w, const HunterPose& pose);
 // 0xf625f0: with sideOn and a horizontal speed (vel) of at least 2, a ray 8 m along the flat velocity from 1.25 m
 // above the position, and rays 8 m to either side from 2, 4, 6 and 8 m along it.
 void issue_side(WallHunter& h, World& w);
-// Batch B body 0xf5d3c0: fans, side rays, fan 7 up along frame row 1. The shape test issue 0xf61460 sets
-// shapeIssued only (its tests need shapeOn).
+// WallHunter::IssueCrawlCollisionClearanceTest 0xf61460: sets shapeIssued; with shapeOn, the shape existing and
+// crawlNormal n off vertical (0x144eba0: |n.y| under 0.75, 0.85 when n.y < 0), five shape casts placed by
+// BasisFromDirY(n, perpendicular of n) at s + k 0.375 u, s = crawlPoint + r n - 0.75 u, u the unit (-n.z, 0, n.x),
+// r = shapeRadius; per cast, rays 2k and 2k+1 0.5 m along -n from cast - r n -+ 0.73 u + 0.25 n.
+void issue_shape(WallHunter& h, World& w);
+// Batch B body 0xf5d3c0: fans, side rays, the shape test (outside crawl), fan 7 up along frame row 1.
 void issue_frame(WallHunter& h, World& w, const HunterPose& pose);
 
 void collect_fans(WallHunter& h, World& w);   // 0xf63a60
@@ -175,6 +184,20 @@ bool hunter_dir2(const WallHunter& h, Vec3& out);
 // then are `point` (the hit) and `entity` (World::entityKey) written.
 bool crawl_attach_test(const WallHunter& h, World& w, Vec3& point, uint32_t& entity, const Vec3& origin,
                        const Vec3& dir, float range);
+// 0xf5ddb0(h, &point, &normal, &entity, range): with fan 7 collected this frame (fan7Done), standing allowed
+// (fan7Standing or moveMode, mover +0x716, nonzero), fan 7 okB and its dist under `range`: crawl_attach_test
+// from the position (frameOverride row 3 with useOverride) raised 1 m along fan 7's dir, max(range + 0.25, 5)
+// long; on success normal = fan 7 normal2. `out` as crawl_attach_test leaves it.
+bool fan7_crawl_test(const WallHunter& h, World& w, AttachHit& out, float range, uint8_t moveMode);
+// Per-frame wall crawl surface test 0xf5fd80(h, &point, &normal, &entity, needShape, range): runs the five collects
+// (fan 7 only if pending, else fan7Done = 0); with needShape false without shapeHits. Candidates are fan points
+// within `range` of the axis through c = position + up along up (up = actorUp, the row 1 of [[h+0x10]], or
+// frameOverride rows 1 / 3 with useOverride): fan 5 (`wanted`), then if its crawl_attach_test from c (5 m) fails
+// fan7_crawl_test(2); then fans 0..6 but 5 whose dir dots fan 5's at least 0.1; then fan7_crawl_test(2). A crawl
+// attach hit counts when it is also within `range` of the axis (normal = the fan's normal2). True when the final
+// point is within `range`. point/entity are written by every crawl_attach_test hit, normal only on success.
+bool crawl_surface_test(WallHunter& h, World& w, AttachHit& out, const Vec3& actorUp, uint8_t moveMode,
+                        bool needShape, float range);
 // WallHunter::ValidatePointForWallCrawl 0xf64b70(h, &pos, &off): three 0.2 m sweeps (preset 1) from b = pos + off
 // and b +- 0.47 up, each to its start - 2 off, in that order; true when every first hit has flag 0x200 (stops at
 // the first that does not).

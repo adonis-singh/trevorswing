@@ -178,6 +178,24 @@ struct RecWorld final : World {
     k.eq_u32(handle, ts::at<uint32_t>(r.pre_dump("h"), 0), "contour platform handle", c.frame);
     return r.post_regs().rax && (ts::at<uint32_t>(r.post_dump("m78"), 0) >> 19 & 1);
   }
+  uint32_t createShape(const Vec3& s) override {
+    const ts::Call& r = pop("wh_shapenew");
+    Mat4 m{};
+    m.r[0].x = s.x, m.r[1].y = s.y, m.r[2].z = s.z, m.r[3].w = 1.0f;
+    k.eq_bytes(span_of(&m, sizeof m), r.pre_dump("scale"), "shape scale", c.frame);
+    return ts::at<uint32_t>(r.post_dump("h"), 0);
+  }
+  bool shapeLive(uint32_t shape) override {
+    const ts::Call& r = pop("wh_shape");
+    k.eq_u32(shape, ts::at<uint32_t>(r.pre_dump("h"), 0), "shape handle", c.frame);
+    return r.post_regs().rax != 0;
+  }
+  uint32_t shapeCast(uint32_t, const Mat4& xf, const Filter&) override {
+    const ts::Call& r = pop("wh_shapecast");
+    k.eq_bytes(span_of(&xf, sizeof xf), r.pre_dump("xf"), "shape cast placement", c.frame);
+    k.eq_bytes(span_of(&xf.r[3], 12), r.pre_dump("to"), "shape cast to", c.frame);
+    return ts::at<uint32_t>(r.post_dump("h"), 0);
+  }
   uint32_t entityKey(uint32_t) override {
     const ts::Call& r = pop("sel_hit");
     if (!r.post_regs().rax) return 0;

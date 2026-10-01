@@ -106,6 +106,8 @@ int main() {
     in.groundValid = 1;
     in.groundHeight = 0.0f;
     in.tracker76f = 0x20;
+    in.hasShapeConfig = true;
+    in.shapeConfig = msm2host::kCrawlShapeRadius;
     w.actor = pos;
     hunter.frame(in, {}, w);
     wp::AttachHit hit{};
