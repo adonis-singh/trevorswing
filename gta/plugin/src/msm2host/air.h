@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 
+#include "msm2/abilities_dive.h"
 #include "msm2/ability_lock.h"
 #include "msm2/state_air.h"
 #include "msm2/state_air_motion.h"
@@ -47,9 +48,18 @@ struct AirTuning {
     float fallCfgF10;  // 0xf3c610(actor, 0xb) +0x10
     msm2::tracker::FallSpeedConfig fallSpeed;  // HeroTraversalConfig +0x68..+0x77
     alignas(16) uint8_t mover[0x690];
+    // tools/airdive_tuning.py snapshot (.tad next to the .tsair).
+    struct Dive {
+        msm2::abilities::SwingFailDiveData cfg;  // HeroTraversalConfig +0x7b0
+        uint32_t requestType;  // .data 0xb24286c
+        float exitTime;        // Air_ToDive early-transition event time (HeroStateAirDiveLocal +0x144)
+    } airDive;
     const Kind& kind(uint32_t type) const;
 };
 std::unique_ptr<AirTuning> loadAirTuning(const std::string& path);
+
+// The fall request HeroStateAirDiveLocal CheckTransitions 0x12bd530 builds for TM +0xb0 TransitionFall.
+msm2::state::FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& x);
 
 // What the host knows each airborne frame.
 struct AirFrame {
@@ -204,9 +214,14 @@ public:
     void stateChanged(double now);
     // Resets the TransitionManager (host mode entry).
     void reset();
+    // Jump and Fall: CheckTransitions; the swing-fail dive HeroStateAirDive (entered from vf34) runs inside the
+    // driver until its fall transition.
     Result check(const AirFrame& f, AirHooks& hooks);
-    // Motion (Fall: batch A) and Update of this frame.
+    // Motion (Fall: batch A) and Update of this frame; the AirDive motion batch 0x12bd6e0 while diving.
     Motion motion(const AirFrame& f);
+    // HTM batch update 0x113cf10 after the states of the frame. airborne: the hero is in a state this driver runs.
+    void tmUpdate(float dt, double now, uint8_t mover716, bool airborne);
+    bool diving() const { return diving_; }
 
     uint32_t type() const { return drv().type; }
     float vy() const { return drv().vy; }
@@ -235,6 +250,9 @@ private:
     msm2::state::AirMotionGlobals ag_{};
     uint8_t camFlag_ = 0;  // HeroCameraManager +0x1261
     bool fall_ = false;
+    bool diving_ = false;
+    msm2::abilities::AirDiveLocal dive_{};
+    double diveEnter_ = 0;
 };
 
 }  // namespace msm2host

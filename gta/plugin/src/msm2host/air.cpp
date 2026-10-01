@@ -3,10 +3,13 @@
 #include <cfloat>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
 #include "coords.h"
+#include "msm2/airdive_motion.h"
+#include "msm2/tm_update.h"
 #include "msm2/tracker_timers.h"
 #include "msm2/zip_target.h"
 #include "perks.h"
@@ -34,6 +37,8 @@ public:
     AirDriver::Result result = AirDriver::Result::None;
     TransitionManager* tm = nullptr;
     const FrameClock* clk = nullptr;
+    const AirTuning::Dive* dive = nullptr;
+    std::optional<msm2::abilities::AirDiveRequest> diveRequest;
 
     // ---- AirExitEnv
     void StickDirection(Vec3* dir, float* mag, float) override {
@@ -68,7 +73,16 @@ public:
     void Vf31(SwingRequest&) override {}
     bool Vf32(bool) override { return false; }
     bool Vf33() override { return false; }
-    bool Vf34() override { return false; }
+    // HeroStateJumpLocal vf34 0x12ea910.
+    bool Vf34() override {
+        if (d_.swingHeld || reinterpret_cast<const uint8_t*>(&d_)[0x374]) return false;
+        const int32_t state = msm2::tracker::JumpState(*f_.tracker);
+        if (state == 2 || state == 4) return false;
+        DiveEnv env(*this);
+        return msm2::abilities::TransitionAirDive(*tm, f_.now, dive->cfg,
+                                                  *reinterpret_cast<const msm2::abilities::AirDiveMover*>(f_.mover),
+                                                  dive->requestType, env);
+    }
     bool Vf35() override { return false; }
     bool Vf36() override {
         if (!h_.webZip(AirZipFlags(d_.type, f_.tmAe0), d_.type)) return false;
@@ -148,6 +162,23 @@ public:
     void CommitHistory() override {}
 
 private:
+    // TransitionAirDive 0x111c4e0. STAND-IN: the volume query 0x1453e60 and the [cache+0x258] gate 0x11491b0 are
+    // answered as on every test-set call that reached them (false, true).
+    class DiveEnv final : public msm2::abilities::AirDiveEnv {
+    public:
+        explicit DiveEnv(CheckEnv& o) : o_(o) {}
+        bool AssistMode() override { return o_.AssistMode(); }
+        bool BlockedByVolume() override { return false; }
+        bool Ready258() override { return true; }
+        bool Request(const msm2::abilities::AirDiveRequest& r) override {
+            o_.diveRequest = r;
+            return true;
+        }
+
+    private:
+        CheckEnv& o_;
+    };
+
     const JumpLocal& d_;
     const AirFrame& f_;
     AirHooks& h_;
@@ -346,6 +377,19 @@ private:
 
 }  // namespace
 
+FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& x) {
+    FallRequest r = DefaultFallRequest();
+    r.anim = x.entity;
+    r.f10 = x.entity;
+    r.f58 = x.type;
+    r.minStartY = x.startY;
+    r.f60 = x.time;
+    r.jumpGravity = x.f68;
+    r.flags98 &= 0xb9;
+    r.flags99 &= 0xfe;
+    return r;
+}
+
 // ---- tuning
 
 const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
@@ -357,6 +401,18 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
+
+namespace {
+void loadAirDive(const std::string& path, AirTuning::Dive& d) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("cannot open " + path);
+    uint8_t b[8 + sizeof d + 1];
+    size_t n = fread(b, 1, sizeof b, f);
+    fclose(f);
+    if (n != 8 + sizeof d || std::memcmp(b, "TSDIVE01", 8) != 0) throw std::runtime_error("bad air dive tuning " + path);
+    std::memcpy(&d, b + 8, sizeof d);
+}
+}  // namespace
 
 std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     FILE* f = fopen(path.c_str(), "rb");
@@ -395,6 +451,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(&t->fallSpeed, sizeof t->fallSpeed);
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
+    loadAirDive(path.substr(0, path.size() - 6) + ".tad", t->airDive);
     return t;
 }
 
@@ -442,7 +499,10 @@ float HostAirMotionEnv::TmTurnScale() { unhosted("0x1136980 turn scale"); }
 
 // ---- AirDriver
 
-void AirDriver::reset() { tm_ = {}; }
+void AirDriver::reset() {
+    tm_ = {};
+    diving_ = false;
+}
 
 void AirDriver::stateChanged(double now) { tm_.stateTime = now; }
 
@@ -453,6 +513,7 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
     as<msm2::state::AirDriver>().enterTime = f.now;
     reinterpret_cast<JumpProcessor*>(proc_)->start = row(f.xf, 3);
     fall_ = fall;
+    diving_ = false;
     tm_.stateTime = f.now;
 }
 
@@ -522,7 +583,8 @@ void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
     TransitionFall(tm_, f.vel, true, req, *reinterpret_cast<const FallMover*>(f.mover), tmpl.typeId, env);
     begin(kJumpFall, true, f);
     onEnter(env.data, f);
-    if (as<FallDriver>().f358 != 0x3e) unhosted("Fall config for driver +0x358 != 0x3e (vf20 0x12e99e0)");
+    const FallDriver& fd = as<FallDriver>();
+    if (fd.f358 != 0x3e && fd.f358 != kJumpFall) unhosted("Fall config for driver +0x358 (vf20 0x12e99e0)");
 }
 
 namespace {
@@ -534,9 +596,60 @@ FrameClock frameClock(const AirFrame& f) {
     clk.frameValue = static_cast<float>(f.now);
     return clk;
 }
+
+// HeroStateAirDiveLocal CheckTransitions 0x12bd530. STAND-IN: the Air_ToDive anim is not played; its local time is
+// the time in state.
+class DiveCheckEnv final : public msm2::abilities::AirDiveCheckEnv {
+public:
+    DiveCheckEnv(const AirFrame& f, double enterTime, uint32_t anim, float gravity)
+        : f_(f), enterTime_(enterTime), anim_(anim), gravity_(gravity) {
+        h50_.fa0 = 1;
+    }
+    std::optional<msm2::abilities::AirDiveFall> fall;
+
+    const HeroObj50& Hero50() override { return h50_; }
+    float Hero50Time() override { return TimeInState(); }
+    uint32_t EntityId() override { return anim_; }
+    float StartY() override { return row(f_.xf, 3).y; }
+    float TimeInState() override { return static_cast<float>(f_.now - enterTime_); }
+    float F2fcf0() override { return gravity_; }
+    bool Fall(const msm2::abilities::AirDiveFall& x) override {
+        fall = x;
+        return true;
+    }
+
+private:
+    const AirFrame& f_;
+    double enterTime_;
+    uint32_t anim_;
+    float gravity_;
+    HeroObj50 h50_{};
+};
+
+class TmUpdateHost final : public TmUpdateEnv {
+public:
+    explicit TmUpdateHost(uint32_t cls) : cls_(cls) {}
+    uint32_t StateClass() override { return cls_; }
+    bool StateIsJump() override { return cls_ == kClassHeroStateJump; }
+
+private:
+    uint32_t cls_;
+};
+
+// A ClassInfo for the host's states outside this driver (swing, zip, glide, ground), none Jump-derived.
+constexpr uint32_t kClassOtherState = 1;
 }  // namespace
 
 AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
+    if (diving_) {
+        DiveCheckEnv env(f, diveEnter_, dive_.anim, heroGravity_);
+        if (!msm2::abilities::AirDiveCheckTransitions(dive_, env)) return Result::None;
+        const FallRequest req = airDiveFallRequest(*env.fall);
+        AirFrame g = f;
+        g.vel = env.fall->vel;
+        enterFall(g, &req);
+        return Result::None;
+    }
     tm_.heroVel = f.vel;
     tm_.camDir = f.camForward;
     tm_.f7d4 = f.stickMag;
@@ -545,9 +658,21 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
                  *reinterpret_cast<const AirMover*>(f.mover));
     env.tm = &tm_;
     env.clk = &clk;
+    env.dive = &t_.airDive;
     bool taken = fall_ ? FallCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env)
                        : AirCheckTransitions(as<JumpLocal>(), tm_, clk, kCheckGlobals, env);
+    if (env.diveRequest) {
+        msm2::abilities::AirDiveEnter(dive_, env.diveRequest->vel, env.diveRequest->anim, t_.airDive.exitTime);
+        diving_ = true;
+        diveEnter_ = f.now;
+        tm_.stateTime = f.now;
+    }
     return taken ? env.result : Result::None;
+}
+
+void AirDriver::tmUpdate(float dt, double now, uint8_t mover716, bool airborne) {
+    TmUpdateHost env(!airborne ? kClassOtherState : diving_ ? kClassHeroStateAirDive : kClassHeroStateJump);
+    TmUpdate(tm_, dt, static_cast<float>(now), mover716, env);
 }
 
 // TransitionSwing's environment reads nothing of the driver record.
@@ -559,6 +684,12 @@ bool AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks) {
 }
 
 AirDriver::Motion AirDriver::motion(const AirFrame& f) {
+    if (diving_) {
+        // STAND-IN: the batch's anim time 0x28cc750 is the time in state; driver +0x18 is 1.
+        const Vec3 disp = msm2::airdive::Motion(dive_, f.dt, 1.0f, static_cast<float>(f.now - diveEnter_));
+        const Vec3 fwd = row(f.xf, 2);
+        return {disp, normalized(Vec3{fwd.x, 0, fwd.z})};
+    }
     ag_.stickMin = t_.stickMin;
     ag_.stickDeadzone = t_.stickDeadzone;
     ag_.ceilMargin = t_.ceilMargin;
