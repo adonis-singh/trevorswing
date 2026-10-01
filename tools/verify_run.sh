@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Full differential test run of one commit on the current test set, every test once per session.
-# Builds <commit> (default HEAD) in a detached worktree with clang, links the repo's data/ into it, snapshots the
+# Builds <commit> (default HEAD) in a detached worktree with clang, links the repo's data/ and volumes/.venv into it, snapshots the
 # repo's working tests/testset.txt (the set the harness last swapped in), then runs tools/verify_sessions.py.
 # Output: data/scratch/testset-verify/<short>/{build.log,head,testset.txt,table.txt,results.json,runs/}.
 #   tools/verify_run.sh [commit] [N jobs] [test name regex] [verify_sessions.py options, e.g. --resume]
@@ -21,6 +21,7 @@ else
   git -C "$REPO" worktree add -q --detach "$WT" "$REV"
 fi
 ln -sfn "$REPO/data" "$WT/data"
+ln -sfn "$REPO/volumes/.venv" "$WT/volumes/.venv"  # the wallrun_box_ledge fixture's interpreter (open3d)
 cp "$REPO/tests/testset.txt" "$OUT/testset.txt"
 echo "$REV" > "$OUT/head"
 

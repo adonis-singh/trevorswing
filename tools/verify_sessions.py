@@ -131,7 +131,7 @@ def main():
     res = {n: {} for n, _, _ in per + once}
     kept = json.loads((out / "results.json").read_text()) if a.resume else {}
     for n in res.keys() & kept.keys():
-        res[n] = kept[n]
+        res[n] = {k: v for k, v in kept[n].items() if k != "(build)"}
 
     def save():
         (out / "results.json").write_text(json.dumps({**kept, **res}, indent=1))
