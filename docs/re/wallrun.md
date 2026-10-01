@@ -219,6 +219,40 @@ fails; otherwise sweeps shifted by +-0.33 (s.z, 0, s.x) fail only when both hit.
 L.y) (second position call) and [tm] vf+0x520 0x1123280(tm, &L, &+0x374, +0x140 handle, &+0x24c vel_dir)
 decides. The filter destructor 0x2bd6b90 runs on every exit after the filter is built.
 
+## TransitionJump 0x1111680(tm, &vel_dir, &normal, force, keep) (ported, port/wallrun/jump.cpp)
+
+HeroTransitionManager vf88, the wall jump off a wall run (TryJump slot +0x2c0). Returns false, with no request,
+when tm+0x7c0 bit 5 is set; when Pressed(0xd69724b0, 0.2) is false and not force; when tm+0x7ff bit 5 is set and
+not force; and, when vel_dir.y > 0.5 and not force, when stick(+0x760) . normal < -0.5 or 0.02 > tm+0x7d4.
+
+- Config: 0x107dd60 then 0x107d020 on cache+0x80 (layout `WallJumpConfig`, 0x110 bytes). v = mover vf+0x80(1),
+  speed = |v| (scaled length). Request HeroStateJump data, constructor 0x12dec80 (0x9c bytes; +0x1d..+0x20,
+  +0x23, +0x93, +0x9b and +0x9a bits 2..7 stay unwritten), SetType 0x12df2d0(0x14), +0x74 = 1, +0x30 =
+  0x25270fc4, +0x34 jump gravity = 0xf2fcf0(actor).
+- keep: gravity = max(v.y / Lerp(time_lo, time_hi, Ramp(v.y, vy_lo, vy_hi)), min_gravity); v += normal *
+  min(|v.xz| * push_k, push_max).
+- Otherwise 0x1136720 blends cfg rows +0x60/+0x90/+0xc0 by vel_dir.y (rows 0..1 below 0.7071, 1..2 above) into
+  T[9]: speed += min(max(T4 - speed, 0), Lerp(T3, T2, Ramp(speed, T0, T1)) (x0.25 with force); v is rescaled to
+  speed (to (speed, 0, 0) when |v|^2 < 1e-15); v.y += Lerp(T5, T6, b), gravity = v.y / Lerp(T7, T8, b).
+  The direction is 0x1136d10(cfg, vel_dir, normal, stick79c, cam+0x740):
+  side = vel_dir minus its normal part in xz, normalized; h = cam.xz normalized. Unless side or h is all zero
+  (ucomiss, NaN counts as equal), when angle(side, h) > 0.01 degrees and h . normal < 0, the stick is rotated
+  about h x side by (1 - Sat((ang - 12) / 18)) * ang. a = atan2(P . r0, P . r2) of the rotated stick in the
+  basis of side, in degrees, negated when side.z n.x - side.x n.z < 0; r = turn_lo if a >= turn_cap, else
+  Lerp(turn_lo, turn_max, Ramp(a, turn_lo, turn_hi)); the result is side rotated about up by +-r.
+  The target dd = stick(+0x760), or with 0.05 > tm+0x7d4 the flattened vel_dir (vel_dir.y < 0.95) or tm+0x700;
+  s = Ramp(-elevation(vel_dir) degrees, elev_lo, elev_hi), u = Norm(SlerpDir(dir, dd, s)). The horizontal speed
+  goes along u scaled by Lerp(1, into_k, Ramp(max(u . normal, 0), 0.34, 1)), plus u * up_k * s.
+- Animation 0xf9aa9ac0, or 0x0b978139 when speed > 16 (with force also TimeInState > 0.35) and tm+0x7d0 bit 8
+  is clear, or 0x7a76da3b when vel_dir.y > 0.85.
+- Platform carry 0xf3b8b0: hd = v.xz normalized, hs = |v.xz|; with a platform velocity p, hs = max(p . hd + hs,
+  hs / 4) and +0x40 = p - (p . hd) hd (the two dot products sum in different orders, which shows in NaN
+  payloads). The data also gets direction 0x29bea20(v, up), vy, hspeed, gravity and the animation.
+- SSM vf+0x50(0xb245e90, &data); on success Consume(0xd69724b0) unless ssm+0xe38, then tm+0xb48 = 0.
+
+TransitionWallRunJump 0x1129240 (HeroStateWallRunJump 0xb25e260 or HTM +0x608) is not ported: the host does not
+run those states.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`

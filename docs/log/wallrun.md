@@ -148,3 +148,16 @@
   sphere sweeps, tm vf+0x520): 200,000 cases, 219,454 sweeps, 50,178 crawl transitions; the oracle total is
   1,200,000 checks, 0 mismatches. Mutations 20 of 27 caught, 7 equivalent (commutative sums, max orders that
   only differ on NaN normals, which the distance gate already rejects). Exact gate and NaN position cases added.
+
+## 2026-10-01 07:05 — wall jump TransitionJump 0x1111680
+
+- port/wallrun/jump.cpp + msm2/wallrun_jump.h (9d2411f): TransitionJump (HTM vf88) with the jump-off row blend
+  0x1136720, the direction 0x1136d10 and the platform carry 0xf3b8b0 inlined; WallJumpCalls for the button,
+  config, mover velocity, gravity, time in state, platform velocity, request and consume.
+- tests/wallrun/wallrun_jump_oracle.cpp: the exe's 0x1111680 with 11 callees and 3 vtable slots stubbed; the
+  real JumpData constructor, SetType, SetDirection and math helpers run. 200,000 cases (gate values, extreme
+  and NaN vectors, the exact |v|^2 = 1e-15 tie): 600,000 checks, 0 mismatches. Mutations 30 of 41 caught, 11
+  equivalent (operand orders and NaN payloads that do not reach the request, sign of zero, the exact 0.01 degree
+  angle, which a dot product near 1 cannot produce).
+- dev/wallrun-dev3 boot failures (06:08, 06:30) are not caused by wallrun.spec: msm2.py loads the spec after
+  boot. record_dev.sh now keeps hook.log and the game log of a failed recording (31d1d1a).
