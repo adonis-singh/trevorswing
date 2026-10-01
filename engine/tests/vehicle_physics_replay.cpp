@@ -414,9 +414,16 @@ void writeTrace(const char* out, const std::set<uint64_t>& executed, const std::
   std::printf("trace: %zu distinct instructions, %zu indirect-call targets -> %s\n", executed.size(), icalls.size(), out);
 }
 
+typedef MSABI int (*Compare)(const void*, const void*);
+MSABI int keyThreeWay(const void* a, const void* b) {
+  uint16_t x, y;
+  std::memcpy(&x, (const uint8_t*)a + 8, 2), std::memcpy(&y, (const uint8_t*)b + 8, 2);
+  return (x > y) - (x < y);
+}
+
 // --bindings: what the translations call instead of the exe: subHandlingType vs each sub-handling vtable's slot 2,
 // and the lifted runtime's CRT functions vs ucrtbase (every float pattern in steps of 997; a 2048x2048 grid for two
-// arguments).
+// arguments; liftQsort on 12,040 random arrays per comparator).
 int checkBindings() {
   ts::Checker types{"subHandlingType vs vtable slot 2"};
   for (uint64_t vt : {0x2643ff0, 0x263dfc0, 0x263dfe0, 0x263e020, 0x263e000, 0x263e060, 0x263e080, 0x263e0a0, 0x263e040,
@@ -465,6 +472,33 @@ int checkBindings() {
   f1("expf", crtExpf);
   f2("atan2f", crtAtan2f);
   f2("powf", crtPowf);
+  // qsort: liftQsort vs ucrtbase on 16-byte elements (u16 key at +8, index at +0) with the game's 0x10a7db0, which
+  // never returns 0, and with a three-way compare of the key (Wine's equal-element skip).
+  auto ucrtQsort = (MSABI void (*)(void*, size_t, size_t, Compare))g_ucrt.exports.at("qsort");
+  uint32_t seed = 1;
+  auto next = [&] { return seed = seed * 1664525 + 1013904223; };
+  for (Compare cmp : {(Compare)(g_exe.base + 0x10a7db0), &keyThreeWay}) {
+    uint64_t bad = 0, cases = 0;
+    for (uint32_t keys : {1u, 2u, 3u, 8u, 1000u})
+      for (uint64_t n = 0; n <= 300; ++n)
+        for (int rep = 0; rep < 8; ++rep, ++cases) {
+          std::vector<uint8_t> want(n * 16), got;
+          for (uint64_t i = 0; i < n; ++i) {
+            uint16_t k = next() >> 16 & 0xffff;
+            k %= keys;
+            std::memcpy(&want[i * 16], &i, 8);
+            std::memcpy(&want[i * 16 + 8], &k, 2);
+          }
+          got = want;
+          ucrtQsort(want.data(), n, 16, cmp);
+          liftQsort((uint64_t)got.data(), n, 16, [&](uint64_t a, uint64_t b) { return cmp((void*)a, (void*)b); });
+          bad += want != got;
+        }
+    char what[64];
+    std::snprintf(what, sizeof what, "qsort %s, %lu arrays", cmp == &keyThreeWay ? "three-way" : "0x10a7db0",
+                  (unsigned long)cases);
+    crt.eq_bytes({(const uint8_t*)&bad, 8}, std::vector<uint8_t>(8, 0), what, 0);
+  }
   return types.report() | crt.report();
 }
 
