@@ -3,22 +3,21 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (18:55)
+## Handoff (23:10)
 
-State: 4460caec. The AI step 0xdd2140 and the drain 0xf7a350 are translated along the union of the traffic_3 and
-traffic_4 traces (data/scratch/engine-traffic/ai_trace and ai_trace.icalls, the default T of lift_ai.sh): 287
-functions, the cruise FSM and route search inside. `tse_traffic_replay REC DUMP veh_ai --lifted`: traffic_3
-2,099/0, traffic_4 2,069/0, traffic_5 1,985/0. Since bfaf3fce rand starts from the recorded thread seed (the `crt`
-dump), so only traffic_5 and later replay. tse_traffic is paths.cpp (loader) + lifted.cpp. The replay runs one of
-three hooks (veh_ai, veh_population, ped_population), run directly through data/scratch/engine-traffic/run_capped.sh
-(kills at 7 GB; peak 3.6 GB). The population replays don't complete yet: traffic_5's fetch stopped early (a SIGFPE
-in the replay, now a call fault), and traffic_6's snapshot is inconsistent because the game ran on during the
-13 fetch rounds. The hook's new `hold <hook>` / `release` (4460caec) keep the main thread in the last recorded
-veh_population call while gta_traffic_session.py fetches. 0x701cb0 (an object of another module) is a host service
-returning 0. wait_gta.sh traffic_7 waits for the gta5 lock (log wait_gta7.log). Next, on traffic_7:
-`veh_population --twice --trace`, `ped_population --twice --trace`, then lift the population entries (extend
-lift_ai.sh, '->void' both; add `--call '701cb0=g[0]=0;'`) and `--lifted`; re-run veh_ai `--lifted`. The driving
-controls 0xfabbd0/0xfac350/0xf79a40 were not reached in any recording.
+State: 2fca12f1 (branch engine-traffic, queued in merge). The AI step 0xdd2140 and the drain 0xf7a350 are translated
+along the union of the traffic_3 and traffic_4 traces (data/scratch/engine-traffic/ai_trace and ai_trace.icalls,
+the default T of lift_ai.sh): 287 functions. `tse_traffic_replay REC DUMP veh_ai --lifted`: traffic_3 2,099/0,
+traffic_4 2,069/0, traffic_5 1,985/0; rand starts from the recorded thread seed (the `crt` dump), so only
+traffic_5 and later replay. The replay loads only its hook's calls (veh-drive-15's 16 GB rec.bin peaks at 3.5 GB).
+The population replays still need a consistent snapshot. traffic_7's fetch held the main thread and GTA stopped
+answering after ~1 min (hold_test on gta5b: answers at 10 s and 40 s, none at 70 s). Since 2fca12f1 a `hold` with
+no recording running holds the next call, and gta_traffic_session.py moves the hold one frame on every 15 s.
+wait_gta.sh traffic_8 waits for the gta5b lock (log wait_gta8.log, runs the worktree's script). Next, on
+traffic_8: `veh_population --twice --trace`, `ped_population --twice --trace`, then lift the population entries
+(extend lift_ai.sh, '->void' both; add `--call '701cb0=g[0]=0;'`) and `--lifted`; re-run veh_ai `--lifted`. The
+player car's veh_ai (veh-drive-15) faults at 0xd7b8d0 until the drvintel graph is dumped (engine-vehicle). The
+driving controls 0xfabbd0/0xfac350/0xf79a40 were not reached in any recording.
 
 ## 2026-10-01 04:20 — Closest vehicle node, bit-exact
 
@@ -205,3 +204,14 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   the pool flags and the slots were fetched minutes apart while the game ran. Hence the hook's hold.
 - ped_population's pool walk 0xd6c270 (pool r13: +0x8 storage, +0x10 flags, +0x1c stride) calls the model-hash map
   lookup 0xfe9a20 (buckets [0x444aff0], count [0x444aff8], key [archetype+0x18], value at entry+4).
+
+## 2026-10-01 23:10 — traffic_7: how long GTA survives a hold
+
+- traffic_7 (19:50): the hold took the last recorded veh_population call (seq 3474), rec_stop and round 0 (177 pages)
+  went through, and round 1's peeks got no reply after 60 s. hold_test.py on gta5b, holding veh_population with no
+  other traffic: gtactl and the hook's ctl answered at 10 s and 40 s, and nothing answered at 70 s.
+- So the session holds the main thread for at most 15 s plus one replay round (~24 s), then sends `hold` again: the
+  held call goes on, one frame runs, and the next veh_population call waits. Each round prints how many frames ran.
+- veh-drive-15 (engine-vehicle's, player car): its rec.bin is 16 GB, and the replay was killed at 7.4 GB.
+  `Recording::load(dir, {hook})` keeps only the hook's calls (peak 3.5 GB). veh_ai then faults at 0xd7b8d0 on the
+  driver's intelligence graph, which that recording does not dump.
