@@ -6,7 +6,8 @@
 // equal the evaluator's outputs.
 // Data (gitignored): data/gta-re/mrf/{pedmotion,onfoothuman}.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
 // (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@ move_action@generic@core
-// move_action@p_m_two@unarmed@core).
+// move_action@p_m_two@unarmed@core move_m@drunk@moderatedrunk move_m@drunk@slightlydrunk move_strafe@generic
+// weapons@pistol@pistol weapons@holster_1h), data/gta-re/mrf/clipsets.txt (mrftool clipsets <gta>).
 //   gta_mv_network <recordings dir> <testset>              compare
 //   gta_mv_network <recordings dir> trace <session> [a b [float ids]]  per frame: inputs, active states, outputs
 #include <algorithm>
@@ -28,24 +29,11 @@ constexpr uint32_t kLeftHeel = 0x1c2b5199, kRightHeel = 0xd97c4c50;
 // Clip property that sets a tag synchronizer's zero weight (0x22d0510); the port assumes no clip has it.
 constexpr uint32_t kSynchronizerProp = 0x210160ac;
 
-constexpr uint32_t kTrevorDict = 0xcaa4074f, kGenericDict = 0x07e333c8;  // move_p_m_two, move_m@generic
-constexpr uint32_t kActionDict = 0xd4b513fe;        // move_action@generic@core
-constexpr uint32_t kTrevorActionDict = 0x134e66b7;  // move_action@p_m_two@unarmed@core
-constexpr uint32_t kPistolDict = 0xfcc8a599;        // weapons@pistol@
-// Clip sets: the set's dictionary, then its fallback sets' (fwClipSet +0x14 dictionary, +0x10 fallback set, read
-// from the live clip set manager at .data 0x47a24d0).
-const std::map<uint32_t, std::vector<uint32_t>> kClipSets = {
-    {0xcaa4074f, {kTrevorDict, kGenericDict}},
-    {0x070afdba, {kGenericDict}},
-    {0xd4b513fe, {kActionDict, kGenericDict}},
-    {0x134e66b7, {kTrevorActionDict, kActionDict, kGenericDict}},
-    {kPistolDict, {kPistolDict}},
-    {0xb89fc21d, {kPistolDict}},
-};
+constexpr uint32_t kPistolSet = 0xfcc8a599;  // weapons@pistol@
 // The weapon clip set variables are bound in the network player's table in some sessions only (mvparams.spec
 // mv_float); the test set's only weapon is the pistol. fa599a03: GTA's targets in sync_strafe_armed are
 // weapons@pistol@ idle (1.667 s) and walk (1.1 s); d90143da: aim_2_idle_left/right.
-const std::map<uint32_t, uint32_t> kWeaponBindings = {{0xfa599a03, kPistolDict}, {0xd90143da, kPistolDict}};
+const std::map<uint32_t, uint32_t> kWeaponBindings = {{0xfa599a03, kPistolSet}, {0xd90143da, kPistolSet}};
 
 // Aim sub-network upperbodyaimpitch.mrf, inserted by 0x1639720 (mvparams.spec mv_aim_insert): onfoothuman gets
 // trigger kAimTrigger and network kAimNetwork; the sub-network's clip set variable `default` is bound to the weapon
@@ -56,34 +44,45 @@ constexpr uint32_t kAimDefault = 0xe4df46d5, kAimPitch = 0x3f4bb8cc;
 
 struct Clips {
   std::map<uint32_t, std::map<uint32_t, gta::mv::ClipData>> dicts;
-  // `bound`: a network player's clip set variable -> clip set
-  const gta::mv::ClipData& get(const std::map<uint32_t, uint32_t>& bound, uint32_t var, uint32_t clip) const {
+  std::map<uint32_t, std::pair<uint32_t, uint32_t>> sets;  // clip set -> (dictionary, fallback set or 0)
+  // `bound`: a network player's clip set variable -> clip set. A clip comes from the set's dictionary, else from its
+  // fallback sets'; null when none has it (ts_strafe_armed: idle_intro in move_ped_strafing).
+  const gta::mv::ClipData* get(const std::map<uint32_t, uint32_t>& bound, uint32_t var, uint32_t clip) const {
     auto b = bound.find(var);
     if (b == bound.end()) {
       std::fprintf(stderr, "clip %08x: unbound clip set variable %08x\n", clip, var);
       std::abort();
     }
-    auto s = kClipSets.find(b->second);
-    if (s == kClipSets.end()) {
-      std::fprintf(stderr, "clip %08x: variable %08x bound to unknown clip set %08x\n", clip, var, b->second);
-      std::abort();
+    for (uint32_t s = b->second; s != 0; s = sets.at(s).second) {
+      const uint32_t d = sets.at(s).first;
+      auto dict = dicts.find(d);
+      if (dict == dicts.end()) {
+        std::fprintf(stderr, "clip %08x: dictionary %08x of clip set %08x not in the clip info\n", clip, d, s);
+        std::abort();
+      }
+      if (auto it = dict->second.find(clip); it != dict->second.end()) return &it->second;
     }
-    for (uint32_t d : s->second)
-      if (auto it = dicts.at(d).find(clip); it != dicts.at(d).end()) return it->second;
-    std::fprintf(stderr, "clip %08x not in clip set %08x (variable %08x)\n", clip, b->second, var);
-    std::abort();
+    return nullptr;
   }
 };
 
-// mrftool clipinfo output: `clip <dict> <clip> <duration> <name>`, `tag <dict> <clip> <tag> <start> <end> <attrs>`
-// (in tag list order), `prop <dict> <clip> <property> <attrs>`.
-Clips loadClips(const std::string& path) {
+std::ifstream open(const std::string& path) {
   std::ifstream f(path);
   if (!f) {
     std::fprintf(stderr, "cannot open %s\n", path.c_str());
     std::abort();
   }
+  return f;
+}
+
+// mrftool clipinfo output: `clip <dict> <clip> <duration> <name>`, `tag <dict> <clip> <tag> <start> <end> <attrs>`
+// (in tag list order), `prop <dict> <clip> <property> <attrs>`; mrftool clipsets: `clipset <set> <dict> <fallback>`.
+Clips loadClips(const std::string& clipinfo, const std::string& clipsets) {
   Clips c;
+  std::ifstream s = open(clipsets);
+  for (std::string k, set, dict, fallback; s >> k >> set >> dict >> fallback;)
+    c.sets[std::stoul(set, nullptr, 16)] = {std::stoul(dict, nullptr, 16), std::stoul(fallback, nullptr, 16)};
+  std::ifstream f = open(clipinfo);
   for (std::string line; std::getline(f, line);) {
     std::istringstream ss(line);
     std::string k, d, n;
@@ -306,12 +305,12 @@ struct Player {
       case 9: {
         auto& b = bound[x.np] = kWeaponBindings;
         ofh[x.np] = std::make_unique<gta::mv::Instance>(
-            net, [&c = clips, &b](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(b, var, clip); });
+            net, [&c = clips, &b](uint32_t var, uint32_t clip) -> const gta::mv::ClipData* { return c.get(b, var, clip); });
         return;
       }
       case 11:
         pm = (pms[x.pmh] = std::make_unique<gta::mv::Instance>(
-                  pmNet, [](uint32_t var, uint32_t clip) -> const gta::mv::ClipData& {
+                  pmNet, [](uint32_t var, uint32_t clip) -> const gta::mv::ClipData* {
                     std::fprintf(stderr, "pedmotion clip %08x (variable %08x)\n", clip, var);
                     std::abort();
                   })).get();
@@ -324,7 +323,7 @@ struct Player {
       case 6: bound.at(x.np)[x.id] = x.id2; return;
       case 7: {
         auto lookup = [&c = clips, b = std::map<uint32_t, uint32_t>{{kAimDefault, x.id}}](
-                          uint32_t var, uint32_t clip) -> const gta::mv::ClipData& { return c.get(b, var, clip); };
+                          uint32_t var, uint32_t clip) -> const gta::mv::ClipData* { return c.get(b, var, clip); };
         aims.push_back(std::make_unique<gta::mv::Instance>(aimNet, lookup));
         of(x.np).trigger(kAimTrigger);
         of(x.np).setNetwork(kAimNetwork, aims.back().get());
@@ -349,7 +348,7 @@ int main(int argc, char** argv) {
   auto pmNet = gta::mv::Network::load(data + "/gta-re/mrf/pedmotion.mvn");
   auto net = gta::mv::Network::load(data + "/gta-re/mrf/onfoothuman.mvn");
   auto aimNet = gta::mv::Network::load(data + "/gta-re/mrf/upperbodyaimpitch.mvn");
-  auto clips = loadClips(data + "/gta-re/mrf/clipinfo_trevor.txt");
+  auto clips = loadClips(data + "/gta-re/mrf/clipinfo_trevor.txt", data + "/gta-re/mrf/clipsets.txt");
 
   if (std::string(argv[2]) == "trace") {
     auto rec = ts::Recording::load(std::string(argv[1]) + "/" + argv[3]);

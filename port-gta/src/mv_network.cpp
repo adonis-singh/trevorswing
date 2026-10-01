@@ -612,7 +612,8 @@ struct Eval {
       case NodeType::Clip: {
         if (in.clip.kind != Asset::Literal) return;
         if (n.clip_set) fail("clip from a named clip set");
-        in.data = &I.clips_(in.clip.dict, in.clip.name);
+        in.data = I.clips_(in.clip.dict, in.clip.name);
+        if (!in.data) return;
         const ClipData& cd = *in.data;
         const float D = cd.duration;
         in.duration = D;
@@ -865,7 +866,7 @@ struct Eval {
     endCollect(s);
   }
 
-  static bool skip(const SyncTarget& t) { return t.clip->clip.kind != Asset::Literal; }
+  static bool skip(const SyncTarget& t) { return t.clip->clip.kind != Asset::Literal || !t.clip->data; }
   static const ClipData& clipData(const Instance::Inst& c) { return *c.data; }
 
   // 0x22d0490

@@ -155,8 +155,9 @@ struct ClipData {
   std::vector<float> tag_phases;  // start phase of every tag, in tag list order
   std::vector<SyncTag> sync_tags; // in tag list order
 };
-// `clip` in the clip set bound to variable `var` of the network.
-using ClipLookup = std::function<const ClipData&(uint32_t var, uint32_t clip)>;
+// `clip` in the clip set bound to variable `var` of the network; null when the set (with its fallbacks) has no such
+// clip.
+using ClipLookup = std::function<const ClipData*(uint32_t var, uint32_t clip)>;
 
 class Instance {
  public:
