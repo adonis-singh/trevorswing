@@ -1,9 +1,10 @@
 // Runtime of the engine/tools/lift.py translations (include before the .inc files, inside the namespace that
 // holds them). Every memory access of translated code goes through P(). In the engine build P is the identity.
 // With TSE_LIFT_REPLAY (replay tests) it maps GTA addresses to recorded copies of GTA memory and passes the
-// translation's own stack and constants (liftHostRange) through unchanged.
+// translation's own stack and constants (liftHostRange) through unchanged. A file that includes it inside a
+// namespace includes tse/simd.h at file scope first.
 #pragma once
-#include <immintrin.h>
+#include "tse/simd.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -51,9 +52,9 @@ void wr(uint64_t a, T v) {
     std::memcpy(reinterpret_cast<void*>(P(a, sizeof v)), &v, sizeof v);
 }
 
-inline __m128 ld128(uint64_t a) { return _mm_loadu_ps(reinterpret_cast<const float*>(P(a, 16))); }
-inline void st128(uint64_t a, __m128 v) { _mm_storeu_ps(reinterpret_cast<float*>(P(a, 16)), v); }
-inline float lane0(__m128 v) { return _mm_cvtss_f32(v); }
+inline simd::f32x4 ld128(uint64_t a) { return simd::loadu_ps(reinterpret_cast<const float*>(P(a, 16))); }
+inline void st128(uint64_t a, simd::f32x4 v) { simd::storeu_ps(reinterpret_cast<float*>(P(a, 16)), v); }
+inline float lane0(simd::f32x4 v) { return simd::cvtss_f32(v); }
 inline bool parity8(uint8_t v) { return !__builtin_parity(v); }
 
 // CRT memory functions on GTA addresses, byte by byte through P() (memmove semantics for overlaps).
