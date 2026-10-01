@@ -374,11 +374,11 @@ fn_b73f70 and fn_b75d00 (s = 1 in the main pass) give, from the sky_cloud_* time
 - fn_1c2d2c0: `noiseFrequency, noiseScale, noiseThreshold, noiseSoftness, noiseDensityOffset` =
   `sky_cloud_gen_{frequency, scale, threshold, softness, density_offset}`
 
-Time-dependent entries (game state, not timecycle; read per shot by `gta_lights_peek.py` sky_state):
-- `speedConstants = fmod(t * cloud.speed.{small, overall, edge} / 11 + 0.5, 1)`, `.w = .x`, with t the float at table
-  +0x4c8 (the render frame's double at +0x728).
+Time-dependent entries (t = float of the render frame's double +0x728 = timecycle +0x2488, the day count of section 5:
+days from 2000-01-01 to the clock date (fn_1412b8140) plus the time of day / 24; table +0x4c8 holds its float):
+- `speedConstants = fmod(t * cloud.speed.{small, overall, edge} / 11 + 0.5, 1)`, `.w = .x`.
 - `lunarCycle = (-sin a, cos a, 0, sin a)`, `a = fmod(t, 27) / 26 * 5.6 - 2.9` (frame +0x724 overrides when >= 0).
-- `noisePhase += frametime * cloud.speed.large * 1e-4 * normalised wind xy`, mod 1 (fn_b77b80).
+- (game state, read per shot by `gta_lights_peek.py` sky_state) `noisePhase += frametime * cloud.speed.large * 1e-4 * normalised wind xy`, mod 1 (fn_b77b80).
 
 fn_b1cca0 picks the technique variant: clouds when `density_mult > density_bias` or (`small detail_strength > 0` and
 `small density_mult > small density_bias`); sun when sky_sun_hdr >= 1e-4 and the sun direction z >= -0.1; moon likewise
