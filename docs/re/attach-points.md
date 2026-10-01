@@ -116,8 +116,36 @@ What the host implements:
   excluded) and returns a handle. `hit(handle)` is read once, in the next frame's SelectBest, and the hunter
   then drops the handle. A synchronous host can run the test in `issue` and store the answer by handle.
   Records whose target is not finite get no test and keep handle 0; `hit(0)` is still called for them.
+  The game getter (0x2beea10 -> 0x2bf3110 on the pool at 0xbea8440+0x90) reads handles as
+  `generation << 16 | slot`: a slot >= 0x1000 (so kNoLineTest) is no hit, a generation that differs from
+  the slot's current one is no hit. Handle 0 reads pool slot 0 if its generation is 0, so its answer
+  depends on the pool state; a host may answer no hit.
 - `InputHost`: config, camera, stick, hero matrix, mover velocity/floor, floor probes, ground height, dive
   and transition flags (section 3.1). An inactive hunter (component disabled) runs nothing that frame.
+
+### 2.1 GTA host adapter (`gta/plugin/src/msm2host/hunter.{h,cpp}`)
+
+`HostHunter` owns one Hunter: `reset()` = init_hunter, `frame(dt, HunterFrame, World&)` = hunter_frame,
+`attachPoint(H, &AttachPoint)` = get_attach_point 0xf475b0 (what TransitionSwing reads), `commit()` =
+commit_history, `state()`. `HunterFrame` carries what UpdateInputState reads from the engine (hero and
+camera matrices, stick direction and magnitude, camera turn, mover velocity and floors, dive, transition
+disabled, setting 0x5b, SwingPointParameters, tweaks). Volumes: `World::spheres` through
+`GtaVolumeDatabase`. Line tests: `HunterLines`, `World::ray` run at issue time, handles laid out as in the
+game (slot < 0x1000, generation >= 1, a replaced slot reads as no hit).
+
+Where the adapter answers differently from MSM2:
+
+| Query | MSM2 | Adapter | Evidence |
+|---|---|---|---|
+| flag_c6 0x14543b0 | actor component lookup | false | `fbc6` is 0 on all 65693 recorded frames of the 18-session test set |
+| stick_idle 0xf30200, stick_override 0x145e9d0 | tracker bit +0x76e&0x20 / override actor | no-op | on all 15315 test set frames with stick magnitude < 0.05 the stick stays the flat camera forward |
+| stick_assist 0xf310d0 | on when tracker +0x770 & 0x18 or tracker +0x314 > 0.0001 | off | not checked (the raw stick is not recorded) |
+| floor_probe 0xf0bb50 | highest of the tracker's remembered floor points (+0x290, count +0x488) within `dist` horizontally | none (keeps the mover floor) | the GTA host keeps no floor point list |
+| ground_height 0x145eda0 | ground under the point, -1e30 none | first hit of World::ray from p to p - (0, 200, 0) | |
+
+Offline check: `tests/attach/host_hunter.cpp` (`attach_host`, Linux build of hunter.cpp against a recorded
+World) chains HostHunter against the port called directly with a reference InputHost and line service written
+from this section, over every test set session.
 
 ## 3. Input state
 

@@ -201,3 +201,13 @@ Total 274118732 checks, 0 mismatches.
 Recorded collider coverage over the set: 11401 issues (27 with wall plant rays), 8 frames with the line blocked,
 1 line broken (swing_walls), 1 wall normal (corners_turns), 0 stuck. Stuck and custom-anchor paths are
 covered by the oracle only. Log `data/scratch/port-attach/tests-18.log`.
+
+## 2026-10-01 02:30 (attach-port)
+
+GTA host adapter for swing-host (board 01:51): `gta/plugin/src/msm2host/hunter.{h,cpp}` (HunterFrame,
+HostHunter, HunterLines with the game's handle layout). Builds into TrevorSwingCore.dll (mingw).
+`attach_host` (tests/attach/host_hunter.cpp, Linux build of hunter.cpp against a recorded World, against the
+port called directly): line handles 4101 checks 0 mismatches; 18/18 sessions PASS, 7,879,045 checks,
+0 mismatches. Adapter differences from MSM2 and their evidence: attach-points.md 2.1 (flag_c6 0 on all 65693
+test set frames; idle stick unchanged on all 15315 idle frames; floor_probe 0xf0bb50 is the tracker's floor
+point list, which the host does not have).
