@@ -239,3 +239,19 @@ With volumes' `.agent/volumes/tree_shared_rva.patch` applied in the worktree onl
 ZERO (hooks not in this set): launch_driver/frame/gather/issue/post/proc/segment/warp, tracker, tracker_update,
 predict_landing, wallrun_replay, zip_ctxnum, camera_collquery, camera_target, anim_initanim, animgraph, anim_vars,
 abilities_air_tricks/tm_input/web_wings/wings_host, input_pad, ledge_ref.
+
+## 2026-10-01 15:30 — Recording loader without per-dump copies (4b061ba), runner by anonymous memory
+
+Run 4 (90fe24b, 09:54 set) stopped after session 1: every test ran through `tools/heavy.sh`, 2.5 h per session,
+because each test held 1.2x the session in anonymous memory (peak RssAnon on web_zip, 3.85 GB: smoke_dt 4762 MB,
+state_air_motion 4778, camera_frame 4775). Recording::load mapped rec.bin but copied every dump into a vector.
+4b061ba makes `Dump::data` a span into the mapping, owned by `Recording::map`. Unmodified vs patched build of the
+same commit, every per-session test except `_oracle`, one at a time (`data/scratch/testset-verify/{base,span}/`):
+399/399 runs on fall_rt130, fall_rt170, fall_rt100 have byte-identical output and exit codes. Peak RssAnon
+median/max per test: 867/7737 -> 194/1782 MB (fall_rt130), 1217/7737 -> 292/1808 (fall_rt170), 1003/7737 ->
+234/1791 (fall_rt100); swing_walls (2.7 GB) 133 tests median 771, max 1808 MB.
+
+`tools/verify_sessions.py` (2e4c4d6) samples RssAnon of each test's process tree, runs the largest session first
+through heavy.sh, and runs tests whose every measured run stayed under 2 GB without the lock, 3 at a time.
+Run 5 (2e4c4d6, 13:06 set, 21 sessions): priority pass (swing, state, air, zip, camera, attach, abilities,
+tracker) then the rest with `--resume`; logs `data/scratch/testset-verify/run5{a,b}.log`.
