@@ -12,15 +12,49 @@ common=(
   $(D 43dfe90 43dfe90 0) $(D 43dfe98 43dfe90 8)
   $(D 43e10b0 43e10b0 0) $(D 2a7dd30 2a7dd30 0)
   $(D 481dc74 481dc00 0x74) $(D 481dd30 481dc00 0x130) $(D 481dd80 481dc00 0x180) $(D 481dd84 481dc00 0x184)
+  $(D 481dee0 481dc00 0x2e0) $(D 481dee8 481dc00 0x2e8)
+  # vehicle timeslice table (0xf8a7c0 with p3 = 0)
+  $(D 44c14e0 44c14e0 0) $(D 44c1520 44c14e0 0x40)
+  # game timer 0x2e97268 (ms), frame counter 0x2e9726c; allocator key 0x47b4138..0x47b4148
+  $(D 2e97268 2e97260 8) $(D 2e9726c 2e97260 0xc)
+  $(D 47b4138 47b4130 8) $(D 47b4140 47b4130 0x10) $(D 47b4148 47b4130 0x18)
   --icall '512265c=x[0]=_mm_set_ss(crtCosf(lane0(x[0])));'
   --icall '51226e4=x[0]=_mm_set_ss(crtSinf(lane0(x[0])));'
   --icall '5122644=x[0]=_mm_set_ss(crtAtan2f(lane0(x[0]),lane0(x[1])));'
   --icall '51226fc=x[0]=_mm_set_ss(crtSqrtf(lane0(x[0])));'
+  # regd entity reference [rcx+8] (0x8baa0 resolves network ids only when 0x29cb211 is set, never offline)
+  --call '8baa0=g[0]=rd<uint64_t>(g[1]+8);'
+  # engine route search port (route_search.cpp) and the follow-route translation
+  --call '1619eb0=routeConstruct(g[1]);'
+  --call '161b5b0=routeStart(g[1],g[2],g[8],g[9],rd<uint64_t>(g[4]+0x20),rd<uint32_t>(g[4]+0x28),rd<uint64_t>(g[4]+0x30));'
+  --call '16150f0=g[0]=routeRun(g[1]);'
+  --call '1621d30=followRouteBuild(g[1],g[2],g[8],g[9],rd<uint64_t>(g[4]+0x20),rd<uint64_t>(g[4]+0x28));'
+  # operator new (key in rcx, size in rdx)
+  --call '15a7c0=g[0]=allocAligned(g[2]);'
+  # navmesh path server line test of the three-point-turn check (probe at CTaskVehicleCruiseNew +0x58c)
+  --call '16195e0=g[0]=gProbeStart(g[1],g[2],g[8],lane0(x[3]),rd<uint64_t>(g[4]+0x20),rd<uint64_t>(g[4]+0x28),rd<uint64_t>(g[4]+0x30),rd<uint64_t>(g[4]+0x38),rd<uint64_t>(g[4]+0x40),rd<uint64_t>(g[4]+0x48));'
+  --call '1619530=g[0]=gProbePoll(g[1],g[2],g[8],g[9],rd<uint64_t>(g[4]+0x20),rd<uint64_t>(g[4]+0x28));'
+  --call '1618860=gProbeCancel(g[1]);'
+  # navmesh loaded at a position (0x11320b0(pos, b) -> bool)
+  --call '11320b0=g[0]=gNavmeshLoaded(g[1],g[2]);'
 )
-# task vf 0x240 (node list) and vf 0x250 (follow-route helper) on the vehicle's task tree
+# virtual calls: task vf 0x240 (node list), 0x250 (follow-route helper), 0x230 (target), 0x2a8 (search flags),
+# 0x2b8, 0x2c0 (preferred node list), 0x90 (0 for vehicle tasks); vehicle 0x1b0/0x1d0 (CEntity bound radius /
+# bounding box max) and their 0x78 (frag instance)
 tasks=(
-  $(for s in f47fc6 f66fb6; do echo "--site $s=g[0]=taskNodeList(g[1]);"; done)
+  $(for s in f47fc6 f66fb6 f879c6 f87b19 f61f46; do echo "--site $s=g[0]=taskNodeList(g[1]);"; done)
   $(for s in f47cc6 f47cde f47cf4; do echo "--site $s=g[0]=taskFollowRoute(g[1]);"; done)
+  $(for s in f878d5 f87d7d f87e39 f8a833; do echo "--site $s=cruiseTarget(g[1],g[2],g[8]);"; done)
+  $(for s in f87852 f87c7e f8a7eb; do echo "--site $s=g[0]=cruiseSearchFlags(g[1]);"; done)
+  $(for s in f87890 f87ec0; do echo "--site $s=g[0]=cruiseVf2b8(g[1]);"; done)
+  --site 'f87900=g[0]=cruisePreferred(g[1]);'
+  --site 'cd40b6=g[0]=taskVf90(g[1]);' --site 'cd40c7=__builtin_trap();' --site 'cd40db=__builtin_trap();'
+  --site 'f8a918=@c153c0' --site 'f8ab36=@c14d80' --site 'c14d8b=@f33740' --site 'c153cb=@f33740'
+  # vehicle gadgets (+0xc88): only with driving flag 0x100000
+  --site 'ddf521=__builtin_trap();'
 )
-python3 engine/tools/lift.py 1621d30 liftedFollowRouteBuild 'rcx:ptr,rdx:ptr,r8:ptr,r9:u32,s28:ptr,s30:ptr->void' \
-  --follow "${common[@]}" "${tasks[@]}" > engine/src/traffic/lifted/1621d30.inc
+lift() { python3 engine/tools/lift.py "$@" --follow "${common[@]}" "${tasks[@]}"; }
+lift 1621d30 liftedFollowRouteBuild 'rcx:ptr,rdx:ptr,r8:ptr,r9:u32,s28:ptr,s30:ptr->void' \
+  > engine/src/traffic/lifted/1621d30.inc
+lift f87830 liftedCruiseState0Enter 'rcx:ptr->eax' > engine/src/traffic/lifted/f87830.inc
+lift f87c30 liftedCruiseState0Update 'rcx:ptr->eax' > engine/src/traffic/lifted/f87c30.inc

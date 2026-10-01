@@ -4,6 +4,10 @@
 // is saved, the exe runs, the result is kept, the arena is restored and the translation runs; the two arenas must
 // be equal byte for byte. The exe's globals are the engine's (InitGlobals) copied into the dump.
 //   0x1621d30 follow-route build, on node lists from the engine's route search (wander).
+//   CTaskVehicleCruiseNew state 0: OnEnter 0xf87830, then OnUpdate 0xf87c30 while the state stays 0. The exe runs its
+//   own route search, the translation the engine's port (route_search.cpp), on the same world as tse_route_oracle:
+//   rand import bound to an LCG, MWC 0x286ad30, camera frame / viewport test stubs, no player, empty vehicle pool.
+//   The path server probe (0x16195e0 / 0x1619530 / 0x1618860) is one fake for both sides, with a call log.
 //   tse_cruise_oracle <paths.tsc> <GTA5_Enhanced.dump.exe> [cases]
 #include <asm/prctl.h>
 #include <signal.h>
@@ -12,6 +16,7 @@
 #include <unistd.h>
 
 #include <climits>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -41,6 +46,79 @@ MS void stub_void() {}
 MS void* stub_tlsget(uint32_t) { return t_thread_data; }
 MS void* ms_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
 MS void* ms_memcpy(void* d, const void* s, size_t n) { return std::memcpy(d, s, n); }
+
+uint32_t g_exeRand = 1;
+MS int exe_rand() {
+    g_exeRand = g_exeRand * 214013u + 2531011u;
+    return int(g_exeRand >> 16 & 0x7fff);
+}
+int32_t g_cam1c = 0;
+MS void stub_camera(uint8_t* frame, int) { std::memcpy(frame + 0x1c, &g_cam1c, 4); }
+uint32_t g_visSalt = 0;
+bool visible(const float p[3]) {
+    uint32_t h = g_visSalt;
+    for (int k = 0; k < 3; k++) {
+        uint32_t b;
+        std::memcpy(&b, p + k, 4);
+        h = (h ^ b) * 0x9e3779b1u;
+    }
+    return (h >> 29) & 1;
+}
+uint64_t g_exeVisCalls = 0;
+MS uint8_t stub_visible(const float* p, float) { return g_exeVisCalls++, visible(p); }
+MS void* stub_alloc(uint64_t, uint64_t) { fatal("cruise oracle: the exe allocated"); }
+
+// One fake path server for both sides: a request is accepted when a hash of its arguments (positions without w,
+// which the callers leave uninitialised) says so; polls report "pending". The log hashes every call.
+uint64_t g_probeLog = 0, g_probeCalls = 0;
+void logProbe(uint64_t a, uint64_t b) { g_probeLog = (g_probeLog ^ a) * 0x100000001b3ull ^ b, g_probeCalls++; }
+uint64_t fakeProbeStart(uint64_t probe, uint64_t from, uint64_t to, float radius, uint64_t p5, uint64_t p6,
+                        uint64_t p7, uint64_t p8, uint64_t p9, uint64_t p10) {
+    uint32_t r;
+    std::memcpy(&r, &radius, 4);
+    uint64_t h = 0;
+    auto u32at = [](uint64_t a) { return uint64_t(*reinterpret_cast<const uint32_t*>(a)); };
+    for (uint64_t v : {u32at(from), u32at(from + 4), u32at(from + 8), u32at(to), u32at(to + 4), u32at(to + 8),
+                       uint64_t(r), p5 & 0xff, p6 & 0xff, p7 & 0xff, p8 & 0xffffffff, p9, p10 & 0xffffffff})
+        h = (h ^ v) * 0x100000001b3ull;
+    logProbe(1, h);
+    bool ok = h >> 63;
+    *reinterpret_cast<uint8_t*>(probe) = ok;
+    *reinterpret_cast<uint32_t*>(probe + 4) = ok ? 7 : 0;
+    return ok;
+}
+uint64_t fakeProbePoll(uint64_t probe, uint64_t status, uint64_t, uint64_t out2, uint64_t p5, uint64_t p6) {
+    logProbe(2, *reinterpret_cast<uint32_t*>(probe + 4) ^ p5 << 32 ^ p6);
+    *reinterpret_cast<uint8_t*>(out2) = 0;
+    *reinterpret_cast<int32_t*>(status) = 0;
+    return 0;
+}
+void fakeProbeCancel(uint64_t probe) {
+    logProbe(3, *reinterpret_cast<uint32_t*>(probe + 4));
+    *reinterpret_cast<uint8_t*>(probe) = 0;
+    *reinterpret_cast<uint32_t*>(probe + 4) = 0;
+}
+MS uint64_t exe_probeStart(uint64_t probe, uint64_t from, uint64_t to, float radius, uint64_t p5, uint64_t p6,
+                           uint64_t p7, uint64_t p8, uint64_t p9, uint64_t p10) {
+    return fakeProbeStart(probe, from, to, radius, p5, p6, p7, p8, p9, p10);
+}
+MS uint64_t exe_probePoll(uint64_t probe, uint64_t status, uint64_t o1, uint64_t o2, uint64_t p5, uint64_t p6) {
+    return fakeProbePoll(probe, status, o1, o2, p5, p6);
+}
+MS void exe_probeCancel(uint64_t probe) { fakeProbeCancel(probe); }
+uint64_t fakeNavmeshLoaded(uint64_t pos, uint64_t b) {
+    uint64_t h = std::bit_cast<uint64_t>(*(const double*)pos) * 0x9e3779b97f4a7c15ull ^ (b & 0xff);
+    logProbe(4, h);
+    return (h >> 60) != 0;
+}
+MS uint8_t exe_navmeshLoaded(uint64_t pos, uint64_t b) { return uint8_t(fakeNavmeshLoaded(pos, b)); }
+
+void patchJump(uint64_t at, const void* target) {
+    uint8_t* p = reinterpret_cast<uint8_t*>(at);
+    p[0] = 0x48, p[1] = 0xb8;
+    std::memcpy(p + 2, &target, 8);
+    p[10] = 0xff, p[11] = 0xe0;
+}
 
 alignas(16) uint8_t g_teb[0x2000];
 alignas(16) uint8_t g_tls[0x1000];
@@ -102,6 +180,7 @@ int main(int argc, char** argv) {
     pe::bind_imports(exe, [&](const std::string& dll, const std::string& n) -> uint64_t {
         if (n == "memset") return (uint64_t)&ms_memset;
         if (n == "memcpy") return (uint64_t)&ms_memcpy;
+        if (n == "rand") return (uint64_t)&exe_rand;
         if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
             auto it = ucrt.exports.find(n);
             return it == ucrt.exports.end() ? 0 : it->second;
@@ -140,8 +219,39 @@ int main(int argc, char** argv) {
         {0x481dc74, traffic::gd481dc00 + 0x74, 4},
         {0x481dd30, traffic::gd481dc00 + 0x130, 16},
         {0x481dd80, traffic::gd481dc00 + 0x180, 12},
+        {0x481dee0, traffic::gd481dc00 + 0x2e0, 0x18},
+        {0x2e97268, traffic::gd2e97260 + 8, 8},
+        {0x44c14e0, traffic::gd44c14e0, 0x80},
     };
     for (const Global& g : globals) std::memcpy(at(g.rva), g.engine, g.size);
+    patchJump(exe.va(0xd6ba20), (const void*)&stub_camera);
+    patchJump(exe.va(0x160e10), (const void*)&stub_visible);
+    patchJump(exe.va(0xf4dd70), (const void*)&stub_void);  // path region streaming request
+    patchJump(exe.va(0x15a7c0), (const void*)&stub_alloc);
+    patchJump(exe.va(0x16195e0), (const void*)&exe_probeStart);
+    patchJump(exe.va(0x1619530), (const void*)&exe_probePoll);
+    patchJump(exe.va(0x1618860), (const void*)&exe_probeCancel);
+    patchJump(exe.va(0x11320b0), (const void*)&exe_navmeshLoaded);
+    traffic::gNavmeshLoaded = fakeNavmeshLoaded;
+    traffic::gProbeStart = fakeProbeStart, traffic::gProbePoll = fakeProbePoll, traffic::gProbeCancel = fakeProbeCancel;
+    alignas(16) static uint8_t playerInfo[0x100], pool[0x40], poolBits[8];
+    uint8_t* playerInfoPtr = playerInfo;
+    std::memcpy(at(0x434a958), &playerInfoPtr, 8);
+    *at(0x29cb211) = 0;
+    put<int32_t>(at(0x43ddf10), 0, 0);
+    uint8_t* poolBitsPtr = poolBits;
+    std::memcpy(pool + 0x38, &poolBitsPtr, 8);
+    static uint8_t* poolHolder = pool;
+    uint8_t* holderPtr = reinterpret_cast<uint8_t*>(&poolHolder);
+    std::memcpy(at(0x435f240), &holderPtr, 8);
+    uint32_t portRand = 1;
+    uint64_t* exeMwc = reinterpret_cast<uint64_t*>(at(0x286ad30));
+    uint64_t portMwc = *exeMwc;
+    uint64_t portVisCalls = 0;
+    traffic::gRouteWorld.crtRand = &portRand, traffic::gRouteWorld.mwc = &portMwc;
+    traffic::gRouteWorld.sphereVisible = [&](const float* p, float) { return portVisCalls++, visible(p); };
+    auto fState0Enter = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf87830));
+    auto fState0Update = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf87c30));
     auto build = reinterpret_cast<BuildFn>(exe.va(0x1621d30));
 
     std::vector<uint32_t> ids;
@@ -163,41 +273,30 @@ int main(int argc, char** argv) {
     uint32_t crtRand = 1;
     uint64_t mwc = 0x1234567;
     RecentJunctions rj;
-    Count cBuild{"follow_route_build"}, cGlobals{"globals"};
-    uint64_t routes = 0, entriesTotal = 0, helperChanged = 0, intelChanged = 0;
+    Count cBuild{"follow_route_build"}, cState0{"cruise_state0"}, cGlobals{"globals"}, cRand{"rand_mwc_vis_probe"};
+    uint64_t routes = 0, entriesTotal = 0, helperChanged = 0, intelChanged = 0, s0Done = 0, s0States[16] = {};
+    uint32_t timer = 5000;
 
-    for (uint64_t i = 0; i < cases; i++) {
-        // A wandered route from a random node, as the cruise task's state 0 starts it.
-        uint32_t startNode = ids[rng() % ids.size()];
-        const uint8_t* sn = pf.node(startNode);
-        float pos[4] = {float(nodeX(sn)) * 0.25f + uni(-3, 3), float(nodeY(sn)) * 0.25f + uni(-3, 3),
-                        float(nodeZ(sn)) * 0.03125f, 0};
-        float yaw = uni(-3.14159f, 3.14159f);
-        float dir[4] = {std::cos(yaw), std::sin(yaw), 0, 0}, vel[4] = {dir[0] * uni(0, 15), dir[1] * uni(0, 15), 0, 0};
-        float target[4] = {pos[0], pos[1], pos[2], 0};
-        RouteSearch rs;
-        RouteSearchConstruct(rs);
-        RouteSearchStart(rs, pos, target, dir, vel, 0xa, nullptr);
-        RouteWorld w;
-        w.crtRand = &crtRand, w.mwc = &mwc;
-        w.sphereVisible = [&](const float*, float) { return coin(50); };
-        RouteSearchRun(pf, rj, rs, w);
-        routes += rs.state == 5;
-        entriesTotal += rs.result;
-
+    struct Scene {
+        uint8_t *veh, *intel, *cruise, *search, *laneChange;
+    };
+    // Vehicle image at pos heading dir, its intelligence with a task tree cruise (0x2648950) -> 0x1cc -> 0x1cb, model
+    // info, handling with AI handling curves, wheels; unmodelled bytes random.
+    auto makeScene = [&](const float pos[4], const float dir[4], const float vel[4]) {
         g_used = 0;
         std::memset(g_arena, 0, kArena);
-        uint8_t* veh = alloc(0x2000);
-        uint8_t* intel = alloc(0xc00);
-        uint8_t* model = alloc(0x400);
+        Scene sc;
+        uint8_t* veh = sc.veh = alloc(0x2000);
+        uint8_t* intel = sc.intel = alloc(0xc00);
+        uint8_t* model = alloc(0x600);
         uint8_t* handling = alloc(0x400);
         uint8_t* matrix = alloc(0x40);
         uint8_t* tm = alloc(0x100);
-        uint8_t* cruise = alloc(0x5f0);
+        uint8_t* cruise = sc.cruise = alloc(0x5f0);
         uint8_t* sub = alloc(0x1b0);
         uint8_t* sub2 = alloc(0x110);
-        uint8_t* search = alloc(0x160);
-        uint8_t* laneChange = alloc(0x20);
+        sc.search = alloc(0x160);
+        sc.laneChange = alloc(0x20);
         uint8_t* aiHandling = alloc(0x40);
         uint8_t* curves = alloc(8 * 8);
         uint16_t curveCount = uint16_t(rng() % 9);
@@ -209,17 +308,23 @@ int main(int argc, char** argv) {
             put<float>(c, 8, angle), put<float>(c, 0xc, uni(3, 60));
             put<uint64_t>(curves, 8 * k, (uint64_t)c);
         }
-        fill(veh, 0x2000), fill(intel, 0xc00), fill(model, 0x400), fill(handling, 0x400);
-        fill(tm, 0x100), fill(cruise, 0x5f0), fill(sub, 0x1b0), fill(sub2, 0x110), fill(laneChange, 0x20);
-        randFloats(model, 0x400, -4, 4);
+        fill(veh, 0x2000), fill(intel, 0xc00), fill(tm, 0x100), fill(cruise, 0x5f0), fill(sub, 0x1b0);
+        fill(sub2, 0x110), fill(sc.laneChange, 0x20), fill(model, 0x600);
+        randFloats(model, 0x80, -4, 4);
         randFloats(handling, 0x400, -4, 4);
         float m[16] = {dir[1], -dir[0], 0, 0, dir[0], dir[1], 0, 0, 0, 0, 1, 0, pos[0], pos[1], pos[2], 1};
         std::memcpy(matrix, m, sizeof m);
         std::memcpy(veh + 0x60, m, sizeof m);
         std::memcpy(veh + 0xb60, vel, 16);
+        put<uint64_t>(veh, 0, 0x14263ee40);
         put<uint64_t>(veh, 0x20, (uint64_t)model);
+        put<uint64_t>(veh, 0x30, 0);
+        uint8_t* ext50 = alloc(0x80);
+        randFloats(ext50, 0x80, -1, 1);
+        put<uint64_t>(veh, 0x50, coin(50) ? 0 : (uint64_t)ext50);
         put<uint64_t>(veh, 0x180, (uint64_t)matrix);
         put<uint64_t>(veh, 0x960, (uint64_t)handling);
+        put<uint64_t>(veh, 0x9c0, 0);
         put<uint64_t>(handling, 0x150, (uint64_t)aiHandling);
         int wheelCount = coin(90) ? 4 : int(rng() % 7);
         uint8_t* wheelPtrs = alloc(8 * 8);
@@ -234,6 +339,10 @@ int main(int argc, char** argv) {
         put<uint16_t>(aiHandling, 0x28, curveCount);
         put<uint64_t>(veh, 0xc10, (uint64_t)intel);
         put<int32_t>(veh, 0xc28, coin(90) ? 0 : int32_t(rng() % 16));
+        put<int16_t>(veh, 0x13d4, -1);
+        put<uint8_t>(veh, 0xca0, 0);
+        put<int32_t>(veh, 0x1370, 0);
+        put<uint16_t>(veh, 0xc90, 0);
         put<uint64_t>(intel, 0x7c8, (uint64_t)tm);
         put<int32_t>(intel, 0x790, 0);
         for (uint32_t o : {0x8c0u, 0x8c8u, 0x8d0u, 0x8d8u, 0x8e0u, 0x8e8u}) put<uint64_t>(intel, o, 0);
@@ -241,51 +350,141 @@ int main(int argc, char** argv) {
         for (int k = 0; k < 8; k++) put<uint64_t>(tm, 0x20 + 8 * k, 0);
         put<uint64_t>(tm, 0x20 + 8 * *reinterpret_cast<int32_t*>(tm + 0x10), (uint64_t)cruise);
         put<uint64_t>(cruise, 0, 0x142648950);
+        put<uint64_t>(cruise, 0x10, (uint64_t)veh);
         put<uint64_t>(cruise, 0x20, (uint64_t)sub);
-        std::memcpy(search, &rs, sizeof rs);
-        put<uint64_t>(cruise, 0x108, (uint64_t)search);
+        put<uint64_t>(cruise, 0x108, (uint64_t)sc.search);
         put<uint64_t>(sub, 0, 0x14264ae10);
         put<uint64_t>(sub, 0x20, (uint64_t)sub2);
         put<uint64_t>(sub2, 0, 0x14264b0c0);
         put<uint64_t>(sub2, 0x20, 0);
-        if (coin(50)) put<uint64_t>(laneChange, 0, 0);
-        uint8_t* helper = cruise + 0x120;
-        const uint8_t* nodeList = search + 0xe8;
-        bool p4 = coin(50), p6 = coin(30);
-        uint8_t* lc = coin(70) ? laneChange : nullptr;
-
-        std::memcpy(g_saved, g_arena, g_used);
-        g_phase = "exe";
-        build(helper, veh, nodeList, p4, lc, p6);
-        std::memcpy(g_exeOut, g_arena, g_used);
-        size_t hOff = size_t(helper - g_arena), iOff = size_t(intel - g_arena);
-        helperChanged += std::memcmp(g_exeOut + hOff, g_saved + hOff, 0x460) != 0;
-        intelChanged += std::memcmp(g_exeOut + iOff, g_saved + iOff, 0xc00) != 0;
-        std::vector<uint8_t> exeGlobals;
+        if (coin(50)) put<uint64_t>(sc.laneChange, 0, 0);
+        return sc;
+    };
+    auto randomStart = [&](float pos[4], float dir[4], float vel[4]) {
+        const uint8_t* sn = pf.node(ids[rng() % ids.size()]);
+        pos[0] = float(nodeX(sn)) * 0.25f + uni(-3, 3), pos[1] = float(nodeY(sn)) * 0.25f + uni(-3, 3);
+        pos[2] = float(nodeZ(sn)) * 0.03125f, pos[3] = 0;
+        float yaw = uni(-3.14159f, 3.14159f), speed = uni(0, 15);
+        dir[0] = std::cos(yaw), dir[1] = std::sin(yaw), dir[2] = dir[3] = 0;
+        vel[0] = dir[0] * speed, vel[1] = dir[1] * speed, vel[2] = vel[3] = 0;
+    };
+    // Runs fn on the exe, keeps the result, restores the arena, runs the translation; compares arenas and globals.
+    std::vector<uint8_t> exeGlobals;
+    auto saveGlobals = [&] {
+        exeGlobals.clear();
         for (const Global& g : globals) exeGlobals.insert(exeGlobals.end(), at(g.rva), at(g.rva) + g.size);
-        std::memcpy(g_arena, g_saved, g_used);
-        g_phase = "translation";
-        traffic::FollowRouteBuild((uint64_t)helper, (uint64_t)veh, (uint64_t)nodeList, p4, (uint64_t)lc, p6);
-        g_phase = "compare";
-        if (!cBuild.check(std::memcmp(g_arena, g_exeOut, g_used) == 0) && cBuild.mismatches <= 5) {
-            size_t k = 0;
-            while (g_arena[k] == g_exeOut[k]) k++;
-            std::printf("build mismatch case %llu: first byte arena+%#zx exe %02x translation %02x\n",
-                        (unsigned long long)i, k, g_exeOut[k], g_arena[k]);
-        }
+    };
+    auto globalsEqual = [&] {
         size_t off = 0;
-        bool geq = true;
+        bool eq = true;
         for (const Global& g : globals) {
-            geq &= std::memcmp(exeGlobals.data() + off, g.engine, g.size) == 0;
+            eq &= std::memcmp(exeGlobals.data() + off, g.engine, g.size) == 0;
             off += g.size;
         }
-        cGlobals.check(geq);
+        return eq;
+    };
+    auto compareArena = [&](Count& c, uint64_t i) {
+        if (!c.check(std::memcmp(g_arena, g_exeOut, g_used) == 0) && c.mismatches <= 5) {
+            size_t k = 0;
+            while (g_arena[k] == g_exeOut[k]) k++;
+            std::printf("%s mismatch case %llu: first byte arena+%#zx exe %02x translation %02x\n", c.name,
+                        (unsigned long long)i, k, g_exeOut[k], g_arena[k]);
+        }
+    };
+
+    for (uint64_t i = 0; i < cases; i++) {
+        float pos[4], dir[4], vel[4];
+        // Follow-route build on a wandered route, as the cruise task's state 0 builds it.
+        randomStart(pos, dir, vel);
+        RouteSearch rs;
+        RouteSearchConstruct(rs);
+        RouteSearchStart(rs, pos, pos, dir, vel, 0xa, nullptr);
+        RouteWorld w;
+        w.crtRand = &crtRand, w.mwc = &mwc;
+        w.sphereVisible = [&](const float*, float) { return coin(50); };
+        RouteSearchRun(pf, rj, rs, w);
+        routes += rs.state == 5;
+        entriesTotal += rs.result;
+        Scene sc = makeScene(pos, dir, vel);
+        std::memcpy(sc.search, &rs, sizeof rs);
+        uint8_t* helper = sc.cruise + 0x120;
+        const uint8_t* nodeList = sc.search + 0xe8;
+        bool p4 = coin(50), p6 = coin(30);
+        uint8_t* lc = coin(70) ? sc.laneChange : nullptr;
+        std::memcpy(g_saved, g_arena, g_used);
+        g_phase = "exe follow-route build";
+        build(helper, sc.veh, nodeList, p4, lc, p6);
+        std::memcpy(g_exeOut, g_arena, g_used);
+        size_t hOff = size_t(helper - g_arena), iOff = size_t(sc.intel - g_arena);
+        helperChanged += std::memcmp(g_exeOut + hOff, g_saved + hOff, 0x460) != 0;
+        intelChanged += std::memcmp(g_exeOut + iOff, g_saved + iOff, 0xc00) != 0;
+        saveGlobals();
+        std::memcpy(g_arena, g_saved, g_used);
+        g_phase = "translated follow-route build";
+        traffic::FollowRouteBuild((uint64_t)helper, (uint64_t)sc.veh, (uint64_t)nodeList, p4, (uint64_t)lc, p6);
+        compareArena(cBuild, i);
+        cGlobals.check(globalsEqual());
+
+        // Cruise state 0: OnEnter, then OnUpdate while the state stays 0 (at most 3 frames, 30-300 ms apart).
+        randomStart(pos, dir, vel);
+        sc = makeScene(pos, dir, vel);
+        RouteSearchConstruct(*reinterpret_cast<RouteSearch*>(sc.search));
+        uint8_t* t = sc.cruise;
+        put<uint32_t>(t, 0x34, uint32_t(rng()) & 0xff00ffff);
+        uint32_t style = coin(60) ? 0xc00ab : uint32_t(rng());
+        put<uint32_t>(t, 0xb4, style & ~0x100000u);
+        put<int32_t>(t, 0x5cc, coin(70) ? 0 : int32_t(timer - uint32_t(rng() % 30000)));
+        put<int32_t>(t, 0x5c4, coin(70) ? -1 : int32_t(rng() % 20));
+        put<uint64_t>(t, 0x98, 0);
+        randFloats(t + 0xa0, 16, -3000, 3000);
+        put<uint64_t>(t, 0x100, 0);
+        put<uint64_t>(t, 0x598, coin(70) ? 0 : (uint64_t)sc.laneChange);
+        std::memset(t + 0x58c, 0, 8);
+        int frames = 1 + int(rng() % 3);
+        std::vector<uint32_t> times(frames);
+        for (int k = 0; k < frames; k++) times[k] = timer += 30 + uint32_t(rng() % 270);
+        uint32_t r0 = g_exeRand, salt = uint32_t(rng());
+        uint64_t m0 = *exeMwc, log0 = g_probeLog, vis0 = g_exeVisCalls;
+        g_cam1c = coin(10), g_visSalt = salt;
+        std::memcpy(g_saved, g_arena, g_used);
+        auto runState0 = [&](bool exeSide) {
+            for (int k = 0; k < frames; k++) {
+                put<uint32_t>(at(0x2e97268), 0, times[k]);
+                std::memcpy(traffic::gd2e97260 + 8, &times[k], 4);
+                if (k == 0) {
+                    g_phase = exeSide ? "exe state 0 enter" : "translated state 0 enter";
+                    exeSide ? fState0Enter(t) : traffic::CruiseState0Enter((uint64_t)t);
+                }
+                if (t[0x36] != 0) break;
+                g_phase = exeSide ? "exe state 0 update" : "translated state 0 update";
+                exeSide ? fState0Update(t) : traffic::CruiseState0Update((uint64_t)t);
+            }
+        };
+        runState0(true);
+        std::memcpy(g_exeOut, g_arena, g_used);
+        saveGlobals();
+        uint32_t eRand = g_exeRand;
+        uint64_t eMwc = *exeMwc, eLog = g_probeLog, eVis = g_exeVisCalls - vis0;
+        s0States[g_exeOut[size_t(t - g_arena) + 0x36] & 15]++;
+        s0Done += reinterpret_cast<RouteSearch*>(g_exeOut + size_t(sc.search - g_arena))->state == 5;
+        std::memcpy(g_arena, g_saved, g_used);
+        portRand = r0, portMwc = m0, g_probeLog = log0, portVisCalls = 0;
+        runState0(false);
+        compareArena(cState0, i);
+        cGlobals.check(globalsEqual());
+        cRand.check(eRand == portRand && eMwc == portMwc && eLog == g_probeLog && eVis == portVisCalls);
+        g_exeRand = portRand, *exeMwc = portMwc;
     }
-    std::printf("routes %llu done of %llu, %llu entries; the exe changed the helper in %llu, the intelligence in %llu\n",
+    std::printf("follow-route: routes %llu done of %llu, %llu entries; the exe changed the helper in %llu, the "
+                "intelligence in %llu\n",
                 (unsigned long long)routes, (unsigned long long)cases, (unsigned long long)entriesTotal,
                 (unsigned long long)helperChanged, (unsigned long long)intelChanged);
+    std::printf("state 0: route search done in %llu; task state after:", (unsigned long long)s0Done);
+    for (int k = 0; k < 16; k++)
+        if (s0States[k]) std::printf(" %d:%llu", k, (unsigned long long)s0States[k]);
+    std::printf("; probe calls %llu\n", (unsigned long long)g_probeCalls);
     bool ok = true;
-    for (const Count* c : {&cBuild, &cGlobals}) {
+    for (const Count* c : {&cBuild, &cState0, &cGlobals, &cRand}) {
         std::printf("%-20s %llu checks, %llu mismatches\n", c->name, (unsigned long long)c->checks,
                     (unsigned long long)c->mismatches);
         ok &= c->mismatches == 0 && c->checks > 0;

@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "tse/paths.h"
+#include "tse/route_search.h"
 
 namespace tse::traffic {
 
@@ -90,12 +90,30 @@ void HumaniseControls(Vehicle& v, Controls& c, bool humanise, bool slow, float d
                       uint32_t gameTimer);
 
 // Translated GTA functions (engine/src/traffic/lifted.cpp) on GTA-layout objects, addresses as uint64_t.
-// GTA .data they read, named by RVA: CPathFind (regions +0x1640, empty link +0x4f64), junctions (0x80 x 0x890),
-// road records ([0x43dfe90], count u16 0x43dfe98), 0x43e10b0 (u8, lane width 4.0 for every link), 0x2a7dd30,
-// 0x481dc00 (constants +0x74 sign mask, +0x130 (1,0,0,0), +0x180/+0x184 1e-6).
+// GTA .data they read, named by RVA: CPathFind (regions +0x1640, recent junctions +0x4be8, empty link +0x4f64),
+// junctions (0x80 x 0x890), road records ([0x43dfe90], count u16 0x43dfe98), 0x43e10b0 (u8, lane width 4.0 for
+// every link), 0x2a7dd30, 0x481dc00 (constants), game timer 0x2e97268 / frame 0x2e9726c, allocator key 0x47b4138,
+// vehicle timeslice table 0x44c14e0.
 constexpr size_t kPathFindImageSize = 0x5000;
 extern uint8_t gd4426e10[kPathFindImageSize], gd43e18e0[0x80 * 0x890], gd43dfe90[0x10], gd43e10b0[0x10],
-    gd2a7dd30[0x10], gd481dc00[0x200];
+    gd2a7dd30[0x10], gd481dc00[0x400], gd2e97260[0x20], gd47b4130[0x20], gd44c14e0[0x80];
+// The path graph and the route search's world (RouteWorld.timeMs is taken from the game timer before every run).
+extern const paths::PathFind* gPathFind;
+extern paths::RouteWorld gRouteWorld;
+
+// Navmesh path server line test of the three-point-turn check 0xf8a7c0, on the probe at CTaskVehicleCruiseNew
+// +0x58c {u8 active, u32 handle}, with GTA's arguments: start 0x16195e0(probe, from, to, radius, p5..p10) -> started,
+// poll 0x1619530(probe, int* status, u8* out, u8* out, p5, p6) -> done, cancel 0x1618860(probe). Set by the program.
+using ProbeStartFn = uint64_t (*)(uint64_t, uint64_t, uint64_t, float, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+                                  uint64_t);
+using ProbePollFn = uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+using ProbeCancelFn = void (*)(uint64_t);
+extern ProbeStartFn gProbeStart;
+extern ProbePollFn gProbePoll;
+extern ProbeCancelFn gProbeCancel;
+// 0x11320b0(pos, b): the navmesh around pos is loaded. Set by the program.
+using NavmeshLoadedFn = uint64_t (*)(uint64_t pos, uint64_t b);
+extern NavmeshLoadedFn gNavmeshLoaded;
 
 // Sets the globals above for a world without junctions or road records.
 void InitGlobals(const paths::PathFind& pf);
@@ -104,5 +122,10 @@ void InitGlobals(const paths::PathFind& pf);
 // search +0xe8) for the vehicle, copies it into the vehicle intelligence (+0x2c0..) and updates its junctions.
 // laneChange: CTaskVehicleCruiseNew +0x598 (flagged when the helper had bit 0 of +0x2c set) or 0.
 void FollowRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, bool p4, uint64_t laneChange, bool p6);
+
+// CTaskVehicleCruiseNew (vtable 0x2648950) state 0 (find route): OnEnter 0xf87830 starts the route search into
+// the node list at +0x108 (allocated on first use); OnUpdate 0xf87c30 runs it and builds the follow route.
+uint32_t CruiseState0Enter(uint64_t task);
+uint32_t CruiseState0Update(uint64_t task);
 
 }  // namespace tse::traffic
