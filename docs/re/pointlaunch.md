@@ -629,6 +629,93 @@ Both reorders retry the same index after a move.
   (NegElev) within that (i pitch < j pitch) or `fov/90 * 5 deg` (fov = view `+0xf0`), angle differences
   wrapped with floor.
 
+## 6b. HeroStateZipToWall: point launch onto a wall spot (medium, from disassembly; mostly not ported)
+
+Classes: processor HeroStateZipToWall (vtable 0x5464f68, 0x5f0 bytes, derives from HeroStateZipToPointLaunch),
+driver HeroStateZipToWallLocal (vtable 0x54650f0, 0x410 bytes, derives from ZipToPointLaunchLocal). ClassInfo
+0xb2564b0 (parent PointLaunch 0xb255bb0), registered by 0x160aa0 with ctor 0x13b2b40 and processor batches
+0x13b24c0 / 0x13b2530; the batch calls the generic step 0x13a2210 per processor (vf32, vf35, vf34, vf35 again
+on a phase change, vf33 PlayRate, then a component update). Not to be confused with HeroStateZipToWallCrack
+0xb258c80 (ctor 0x13c9350, the TM's LedgePath kind 9 request, section 6 step 11).
+
+Requested by HTM vf130 0x111de10, vf131 0x111e330 (and vf132 0x111ea60 from it), which TransitionWebZip
+0x111b670 tries in its prelude (`+0x418`, `+0x410`), and by 0x13bb560 (HeroStateForceReturnLocal vf12) and
+0x13bf030.
+
+vf130 0x111de10 `(HTM, flags)`, zip onto a floor or ceiling spot:
+1. 0 when HTM `+0x7c0` bit 28 or `+0x7c4` bit 10.
+2. entry = `0x11488b0(HTM+0x658 -> +0x258, 0)` (traversal targeting); 0 when none, or when `0x11490c0` of
+   the same list is non-null with kind (`[rax]`) 0x10.
+3. c = entry `+0xe0` (cosine of the surface normal with up). floor = c > T with T = 0.71 (0x532b098) when
+   entry `+0x125` == 0, else 0.9 (0x53059a8) with flags bit 11, else 0.85 (0x530cc58); ceiling = c < -0.8
+   (0x5335e90). Neither: HTM `+0xa5c` = 0, return 0.
+4. Unless the hero component `[HTM+0x658]+0x128` passes 0x1049190 for 6, 8, 0xe or 0x13: HTM `+0xa5c` =
+   0x28 (ceiling), 0x29 (floor) or 0x27.
+5. 0 on flags bit 20; unless flags bit 0, 0 when the chord gate 0x1139300(HTM, 0) is false.
+6. wall = ceiling, or floor and (0x14541d0(entry+0xc4) or entry `+0x126` == 0); w = floor and that
+   condition (selects the anim). Not wall: go to 8.
+7. ZipToWall transition data (init 0x13b25a0; entity `0x13a0d40(entry+0x9c)`, local target
+   `0x13a0dc0(entry+0xc4)`, local normal `0x13b2c00(entry+0xdc)`; td+0x80 = 0, td+0x82 / +0x83 bit fields
+   from flags bits 0/1/6/11/12/13 and HTM `+0x7d0` bits 11/19/20; anims 0x13a08d0 / 0x13a0740 on HTM+0x6e0;
+   td+0x70 = 0x3255674c on ceiling; td+0x74 = 0xff52b934 if w, else 0x45f0577d on ceiling, else 0xba600e21);
+   request 0xb2564b0 (state machine `HTM+0x50` vf+0x50); taken -> 1.
+8. HeroStateZipToGround (ClassInfo 0xb2559b0, registrar 0x15fd00, 0x548 bytes, vf9 0x13990c0): its
+   transition data at rsp+0x50 (init 0x1399340) with the same entity and target, td+0x88 = 0x8720d319
+   (0xa3d840c8 when hero `+0x78` 0x1069260 == 0x3634a525), td+0x82..+0x84 bit fields, td+0x80 = 2 when td+0x82
+   bit 5 or 6 and the angle 0x4c15d0(0x38a3d0(target - HTM `+0x710`)) exceeds 35 degrees (x 57.2958 at
+   0x530c2a0, 35 at 0x53086f4); request 0xb2559b0, result returned. Not ported.
+
+Transition data (0xb4, init 0x13b25a0 = point launch init 0x139e3a0 then): `+0x00` type word (.data
+0xb256530), `+0x04` size 0xb4, `+0x88` wall normal in the target entity's space (0x3535910: world direction
+to local), `+0x94` a second vector (zeroed; set by vf131/vf132, not decoded), `+0xa0` / `+0xa8` handles,
+`+0xb0` byte.
+
+Processor overrides (base in parentheses):
+- vf10 0x13b1f70 reset: base 0x1399c10, `+0x5e8` = 1e30, `+0x5ec` u16 = 0, `+0x540` = 0.
+- vf11 0x13b1fb0 OnEnter: base 0x1399e70, then `+0x5c4` = td+0x88, `+0x5dc` = td+0x94, `+0x540` = handle of
+  td+0xa0 (0x34d2e50), `+0x544` (Mat4) = 0x13b2630, vf27, `+0x50b` u16 = 0x100, `+0x503` = 1.
+- 0x13b2630 `(proc, Mat4* out)` surface frame: P = translation of vf+0xb0's matrix, d = P - translation of
+  vf+0xc0's; n = `+0x5c4` through the rows `+0x104/+0x114/+0x124`; f = `+0x5dc` through the same rows when
+  any of its components exceeds 1e-4 (0x52f7dd4) in magnitude, else d minus its n part normalized
+  (max-abs scale, then length) when |n.y| > 0.8 (0x530ba68), else (0, 1, 0). When `+0x540`
+  resolves to a LedgePath with `+0x5f` == 4: closest parameter 0x29e7250(path, P, 8), tangent
+  0x310f410(path+0x80, t) through the path's rows, sign-flipped to agree with f (or with d when `+0x5dc` is
+  zero) -> f. out = 0x31151c0(0x311dec0(P, n, f), `+0x144`).
+- vf21 0x13b20a0: 0 when 0x13a0000(this, 0), else vf20.
+- vf27 0x13b2360: base 0x139b4d0, then `+0x584` = 0x31151c0(`+0x544`, `+0x104`) and `+0x5d0` = `+0x5c4`
+  through the rows `+0x104/+0x114/+0x124` (world normal).
+- vf31 0x13b2310 anim event: when the event's phase is `+0x4c4`: `+0x5e8` = 0x3257000(`+0x10`, 0x669c4718),
+  negative -> the constant at 0x52f96b8.
+- vf32 0x13b20d0 motion: in phase `+0x4c4` the wall approach 0x10bb390(graph, `+0x584` matrix, 1) then
+  0x13a32d0(this, dt, matrix, `+0x4d0`); otherwise the base 0x139c090.
+- vf34 0x13b2160 phase change: in phase `+0x4c4`: t = TimeInPhase 0x3673d20, `+0x5ec` = layer done
+  (0x3673dc0) or t >= `+0x4d4`; `+0x5ed` = `+0x5ec` or t >= `+0x5e8`; otherwise the base 0x139c7c0.
+- vf40 0x13b21f0 surface normal query: (0, 1, 0) unless the query object is of class 0xb25a0d0 (0x29ba530);
+  then the world normal `+0x5c4` through `+0x104..`.
+- vf41 0x13b2450 arrival planted: base 0x139d2b0, then `[[+0xf0]+0xf8]+0x154 |= 4` (vf3 0x13b2070 clears it).
+- vf1/vf2 0x29ba570(this, 0); vf5 deleting dtor (0x5f0); vf9 ClassInfo.
+
+Driver overrides:
+- vf10 0x13b2c70 reset: base 0x13a5200, `+0x3a8` = (`+0x3a8` & 0xaf) | 0x20, `+0x3e0` = -2, `+0x3e5` = 0,
+  `+0x3e6` = 1, `+0x3a6` &= ~8, `+0x3e7` = 0.
+- vf11 0x13b2cc0 OnEnter: `+0x3b4` = td+0x88, `+0x3b0` = handle td+0xa0, `+0x3e8` = handle td+0xa8,
+  `+0x3e5` = 1 when that entity resolves or td+0xb0; base OnEnter 0x13a5300; `+0x3a5` |= 0x20, `+0x3c0` =
+  td+0x74, `+0x3e4` = 1; when `+0x3b0` resolves: hero component C = `[+0x128]+0x108`, C+0x308 = 1,
+  0x1060870(C, 0, 1, 0), C+0x866 = 1, `+0x372` = 0.
+- vf12 0x13b2dc0 CheckTransitions: nothing unless the processor's `+0x5ec` or `+0x5ed`; n = -(TargetWorld
+  `+0x1dc` x `+0x3b4`); `+0x5ed`: HTM (`+0x110`) vf+0x5c8(0x200, &n, 0, 0) taken -> 1; `+0x5ec`: entity
+  `+0x3b0` resolves -> HTM vf+0x540(`+0x3b0`, `+0x3c0`, 1), else HTM vf+0x530(...) -> 1.
+- vf13 0x13b2f90 OnExit: base 0x13a6ba0, then on C: +0x308 = 0, 0x1060870(C, 1, 1, 0), +0x866 = 0,
+  0x105c530(C), and 0xf7e040(C+0x3a8) when `+0x3a8` bit 2.
+- vf21 0x13b3000: base 0x13a7290, then (while `+0x3e5`) the web line effect of the target entity `+0x3e8`
+  (0x105aac0 / 0x1060330 or 0x105fce0) and the hero orientation component (0x3346b90 / 0x3346a40 /
+  0x3347110) toward the wall frame `+0x584`.
+- vf24 0x13b4050, vf25 0x13b3bf0, vf27 0x13b3a60, vf28 0x13b4040: hand placement on C+0x3a8 (0xf7c1c0,
+  0xf7de70, 0xf7e5f0, 0xf7c1b0, 0xf7a310) from the wall point `+0x3c4..` / `+0x3d0..`; vf27 writes the
+  world point and normal to C+0x488..+0x49c and `+0x3e0` (15 or -1 from C+0x3e0 == 15).
+- vf26 0x13b39b0 aim offset: 0.5 * `+0x3b4` through TargetWorld `+0x1dc` (ported: WallAimOffset,
+  `launch_driver_oracle`).
+
 ## 7. Launch points in level data
 
 Launch points are not SwingVolumes. They are **LedgePath markup** on level geometry (GDC note: "point
