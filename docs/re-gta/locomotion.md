@@ -375,18 +375,20 @@ checks against GTA's outputs:
   set the entry/exit parameters.
 - Clip tags (MoveEvent, heels) are reported for the phase range from the tag start (+0x34) to the new time, only if
   the phase went forward or a looped clip wrapped this update. The tag messages (0xf000b, 0xf000d) are handled
-  by 0x1fc6e40, which branches on the tag type: 7ea9dfc4 (MoveEvent) and 511e56c2 go through the weight gate
-  0x1fc8080 with threshold 0.01 (or the tag's float attribute 368d9c33; no Trevor clip has one) and mode 0, then
-  output the tag's 7ea9dfc4 hash attribute as a bool. a31d8f23 and b80c6ae8 tags are gated only when they carry
-  368d9c33 (mode 1). Foot tags (b82e430b) are NOT gated: Heel (2bc03824, bool) set gives the heel output picked by
-  Right (b8ccc339) from the table at .rdata 0x2722dd4. The gate walks from the clip up the crmt parents ([+0x20])
-  multiplying only at type 5 (Blend: 1 − w for child 0, w for child 1, read at +0x60; skipped when the node has a
-  filter at +0x50) and type 13 (the child record weight at +0x40 + 16·index); types 30/31/32 end the walk
-  depending on the mode; every other type passes the weight through. The port still gates every tag at pose
-  weight 0.01: with heels ungated it reports heels of clips weighing 1e-5..8e-4 that GTA does not (e.g.
-  sync_terrain 5807, 5843), so GTA must skip updating such clips (crmt pruning, not located), while it does report
-  walk_turn_l3's heel and MoveEvent at weight 0.0015 (sync_terrain 5830). Neither a product threshold nor a
-  per-node threshold on the blend weights fits better than the 0.01 gate. The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
+  by 0x1fc6e40, which branches on the tag type: a31d8f23 and b80c6ae8 tags are gated only when they carry the
+  float attribute 368d9c33 (mode 1). Every other tag goes through the weight gate 0x1fc8080 at 0x1fc749a with
+  threshold 0.01 (or 368d9c33; no Trevor clip has one) and mode 0, and only then branches: MoveEvent (7ea9dfc4)
+  outputs its 7ea9dfc4 hash attribute as a bool; Foot (b82e430b) with Heel (2bc03824, bool) set outputs the heel
+  picked by Right (b8ccc339) from the table at .rdata 0x2722dd4. The gate walks from the clip up the crmt parents
+  ([+0x20]) multiplying only at type 5 (Blend: 1 − w for child 0, w for child 1, read at +0x60; skipped when the
+  node has a filter at +0x50) and type 13 (BlendN: the child record weight at +0x40 + 16·index); every other type
+  passes the weight through (Merge 0x18, AddSubtract). Types 30 and 31 end the walk in mode 0 and type 32 in mode 1;
+  these are MoVE's own crmt nodes, registered with their factories in 0x1fd0ea0 (30: 0x1fc0690/0x1fce440, 31:
+  0x1fcc7b0, whose Update 0x1fce410 picks one of two children, 32: 0x1fc0b50, 33: 0x1fcb7f0). So a tag's gate weight
+  is the product of blend weights below the nearest type 30/31 node, not the pose weight. The port gates every tag
+  at pose weight 0.01, which matches better than ungated heels or tiny thresholds but misses cases such as
+  walk_turn_l3's heel at pose weight 0.0015 (sync_terrain 5830). Where types 30/31 sit in the tree is being
+  recorded (`mvgate.spec`). The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
   into the next update's tag range. The range test is the tag iterator 0x1c68f90 (range p0 at iterator +0x20, p1
   at +0x24; tag start/end at record +0x40/+0x44): a tag is hit when its start or end is in [p0, p1) or it spans
   p0 or p1; a wrapping tag (start > end) gets +1 on its end, and on the range when needed; p1 == 1 with p0 == 0
@@ -399,15 +401,19 @@ checks against GTA's outputs:
   frame's timer step).
 - The state a transition is leaving gets no parameter inputs: its clip rate stays at the value it had while the
   rate parameter keeps changing.
-- A layer entered by a transition with a duration and no synchronizer reports no tags on its first update (walk
-  start from idle); a Tag-synced transition's new layer usually does (run to walk; phase-0 heels of fresh clips in
-  279eb820->2ff5e9c0 at sync_sprint_stop 2094 and df719c6c->930ca7f2 at 2228). Walk->run (a9696a25->404a4f59)
-  never does (sync_terrain 5812 and 5942, sync_sprint_stop 1995, sync_turns 7555). Cause not located.
-- Doubled old side: in some transition synchronizers GTA's old-layer weights are 2(1 − w) instead of 1 − w, every
-  frame of the transition: walk->run at sync_terrain 5812-5826 and sync_sprint_stop 1995 (both while 84dc271f->
-  df719c6c is still blending df719c6c in) and at sync_turns 7555 (no parent transition), but not at terrain 5942.
-  279eb820->2ff5e9c0 (sync_sprint_stop 2094, 2115) gives old = 2 − w instead. The crmt cause is not located. The
-  port doubles when the machine is the root of a state its parent's transition is blending in.
+- A layer entered by a transition with a duration reports no tags on its first update when the transition has no
+  synchronizer (walk start from idle) or the new state's root node is not an inlined state machine (walk->run,
+  a9696a25->404a4f59, at sync_terrain 5812 and 5942, sync_sprint_stop 1995, sync_turns 7555; 404a4f59's root is a
+  plain state machine). Tag-synced transitions into states rooted in an inlined machine report phase-0 heels on the
+  first update (279eb820->2ff5e9c0 at sync_sprint_stop 2094, df719c6c->930ca7f2 at 2228).
+- Doubled layers: in a transition synchronizer, a layer whose state's root node is an inlined state machine counts
+  twice: walk a9696a25 (root InlinedStateMachine 8b9141b9) as the old side, 2(1 − w), at sync_terrain 5812-5826,
+  sync_sprint_stop 1995 and sync_turns 7555, and as the new side, 2w, at sync_terrain 5934 (f4d7ce02->a9696a25);
+  both sides of 279eb820->2ff5e9c0 (both roots inlined; old + new = 2) at sync_sprint_stop 2094. States rooted in a
+  plain state machine (run 404a4f59, f4d7ce02) count once. Not the Merge's second path: the walk state's Merge
+  d4b70207 has Child0InfluenceOverride Zero, and crmt Merge's child weight 0x22e6260 (byte [node+0x5c+i] & 0xfd ?
+  0 : 1, set from MRF flag bits 2-3/4-5 by 0x1fc9990) gives that child 0 in GTA too. The crmt mechanism is not
+  located.
 - The motion task replaces the whole network player on jump landings (sync_jump 487, 649, 856) and on aiming
   (sync_strafe_armed 5362); seen as a new network player address in the mv_float dumps. The new tree starts in
   the forced state, with the phase parameter 2350eda7 (0.79003 at jump 649). The parent network pedmotion.mrf
