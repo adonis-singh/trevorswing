@@ -8,7 +8,7 @@ using CodeWalker.GameFiles;
 //   mrftool grep <gta_dir> <hex u32>...             .mrf files whose raw data contain all the given u32 values (LE)
 //   mrftool dump <gta_dir> <name> <out_dir>         <name>.mrf raw, CodeWalker XML, tree and state DOT graphs
 //   mrftool clipnames <gta_dir> <path substring>    clip short names and dictionary names of every .ycd under the path
-//   mrftool clipinfo <gta_dir> <dict>...            joaat-keyed clip durations and tags of the named clip dictionaries
+//   mrftool clipinfo <gta_dir> <dict>...            joaat-keyed clip durations, tags and properties of the named clip dictionaries
 static class Program
 {
     static RpfManager Rpfs(string gta)
@@ -22,6 +22,16 @@ static class Program
 
     static RpfFileEntry[] Mrfs(RpfManager m) =>
         m.AllRpfs.SelectMany(r => r.AllEntries ?? new()).OfType<RpfFileEntry>().Where(e => e.NameLower.EndsWith(".mrf")).ToArray();
+
+    static string Attrs(ClipProperty p) => string.Join(" ",
+        (p.Attributes?.data_items ?? Array.Empty<ClipPropertyAttribute>()).Select(a => a switch
+        {
+            ClipPropertyAttributeBool b => $"{(uint)a.NameHash:x8}={b.Value}",
+            ClipPropertyAttributeFloat f => $"{(uint)a.NameHash:x8}={f.Value:R}",
+            ClipPropertyAttributeInt i => $"{(uint)a.NameHash:x8}={i.Value}",
+            ClipPropertyAttributeHashString h => $"{(uint)a.NameHash:x8}=#{(uint)h.Value:x8}",
+            _ => $"{(uint)a.NameHash:x8}=?{a.Type}",
+        }));
 
     static bool Contains(byte[] d, uint v)
     {
@@ -65,7 +75,8 @@ static class Program
             }
             case "clipinfo":
             {
-                // clip <dict> <clip> <duration s>; tag <dict> <clip> <tag> <start phase> <end phase> {<attr>=<value>}
+                // clip <dict> <clip> <duration s>; tag <dict> <clip> <tag> <start phase> <end phase> {<attr>=<value>};
+                // prop <dict> <clip> <property> {<attr>=<value>}
                 foreach (var dict in args.Skip(2))
                 {
                     var e = m.AllRpfs.SelectMany(r => r.AllEntries ?? new()).OfType<RpfFileEntry>()
@@ -83,17 +94,9 @@ static class Program
                         };
                         Console.WriteLine($"clip {dh:x8} {ch:x8} {dur:R} {c.Clip.ShortName}");
                         foreach (var t in c.Clip.Tags?.AllTags ?? Array.Empty<ClipTag>())
-                        {
-                            var attrs = (t.Attributes?.data_items ?? Array.Empty<ClipPropertyAttribute>()).Select(a => a switch
-                            {
-                                ClipPropertyAttributeBool b => $"{(uint)a.NameHash:x8}={b.Value}",
-                                ClipPropertyAttributeFloat f => $"{(uint)a.NameHash:x8}={f.Value:R}",
-                                ClipPropertyAttributeInt i => $"{(uint)a.NameHash:x8}={i.Value}",
-                                ClipPropertyAttributeHashString h => $"{(uint)a.NameHash:x8}=#{(uint)h.Value:x8}",
-                                _ => $"{(uint)a.NameHash:x8}=?{a.Type}",
-                            });
-                            Console.WriteLine($"tag {dh:x8} {ch:x8} {(uint)t.NameHash:x8} {t.StartPhase:R} {t.EndPhase:R} {string.Join(" ", attrs)}");
-                        }
+                            Console.WriteLine($"tag {dh:x8} {ch:x8} {(uint)t.NameHash:x8} {t.StartPhase:R} {t.EndPhase:R} {Attrs(t)}");
+                        foreach (var p in c.Clip.Properties?.AllProperties ?? Array.Empty<ClipProperty>())
+                            Console.WriteLine($"prop {dh:x8} {ch:x8} {(uint)p.NameHash:x8} {Attrs(p)}");
                     }
                 }
                 return 0;
@@ -110,6 +113,9 @@ static class Program
                 File.WriteAllText(b + ".mrf.xml", MrfXml.GetXml(mrf));
                 File.WriteAllText(b + ".tree.dot", mrf.DebugTreeGraph ?? "");
                 File.WriteAllText(b + ".state.dot", mrf.DebugStateGraph ?? "");
+                // raw node flags (bits the XML drops, e.g. N-way bits 7..18 = per-child immutable mask): <type> <name> <flags>
+                File.WriteAllLines(b + ".flags", mrf.AllNodes.OfType<MrfNodeWithFlagsBase>()
+                    .Select(n => $"{n.NodeType} {(uint)n.Name.Hash:x8} {n.Flags:x8}"));
                 Console.WriteLine($"{e.Path} nodes={mrf.AllNodes.Length}");
                 return 0;
             }
