@@ -127,12 +127,13 @@ Clips loadClips(const std::string& clipinfo, const std::string& clipsets) {
   return c;
 }
 
-// The networks a task in the ped's task slot plays (ped.mrf b9fcbe75, port-gta move_ped.h setTaskNetwork), by
+// The networks a task plays in the ped's task or secondary slot (ped.mrf b9fcbe75 / c9b4499c, move_ped.h), by
 // network definition id (joaat of the .mrf name, mvparams.spec mv_create).
 const std::map<uint32_t, const char*> kTaskNetworks = {{0x3138e83f, "taskjump"},
                                                        {0x8ec81d4a, "taskswapweapon"},
                                                        {0x8d0e389d, "generictask"},
-                                                       {0x5b8e8321, "taskmeleeactionresult"}};
+                                                       {0x5b8e8321, "taskmeleeactionresult"},
+                                                       {0x51f366f1, "taskscriptedanimation"}};
 
 struct In {
   size_t index;  // record index (call order across hooks)
@@ -141,8 +142,8 @@ struct In {
   // 6 clip set binding (id variable, id2 clip set), 7 aim insert (id clip set), 8 aim pitch (f),
   // 9 new network player `np` (onfoothuman, or the task network `net`), 10 pedmotion SubNetwork parameter `id` =
   // network player `np`, 11 new pedmotion for CTaskMotionPed helper `pmh`, 12 the ped's motion network = `pmh`'s
-  // pedmotion (f duration, id flags), 13 the ped's task network = `np` or none (f duration, id flags), 14 the ped's
-  // secondary task network cleared (f duration, id flags)
+  // pedmotion (f duration, id flags), 13 the ped's task network = `np` or none (f duration, id flags), 14 the same
+  // for the ped's secondary task network
   int kind;
   uint32_t id;
   float f;
@@ -327,12 +328,13 @@ std::vector<In> inputs(const ts::Recording& rec) {
     }
   for (auto& c : rec.calls("mv_secondarynet"))
     if (c.pre_regs().rcx == move) {
-      if (c.pre_regs().rdx) {
-        std::fprintf(stderr, "frame %llu: secondary task network player %llx\n", (unsigned long long)c.frame,
-                     (unsigned long long)c.pre_regs().rdx);
+      const uint64_t n = c.pre_regs().rdx;
+      if (const uint32_t d = created(n, ix(c)).second; n && !kTaskNetworks.count(d)) {
+        std::fprintf(stderr, "frame %llu: secondary task network player %llx plays network %08x\n",
+                     (unsigned long long)c.frame, (unsigned long long)n, d);
         std::abort();
       }
-      v.push_back({ix(c), c.frame, 14, uint32_t(c.pre_regs().r9), c.pre_regs().xmm_f(2), false});
+      v.push_back({ix(c), c.frame, 14, uint32_t(c.pre_regs().r9), c.pre_regs().xmm_f(2), false, 0, false, n});
     }
   for (auto& c : rec.calls("mv_getflag"))
     v.push_back({ix(c), c.frame, 3, id(c), 0, (c.post_regs().rax & 0xff) != 0, 0, false, ofh(c)});
@@ -433,7 +435,7 @@ struct Player {
         return;
       case 12: gta::setMotionTaskNetwork(ped, x.pmh ? pms.at(x.pmh) : nullptr, x.f, x.id); return;
       case 13: gta::setTaskNetwork(ped, x.np ? &of(x.np) : nullptr, x.f, x.id); return;
-      case 14: gta::setSecondaryTaskNetwork(ped, nullptr, x.f, x.id); return;
+      case 14: gta::setSecondaryTaskNetwork(ped, x.np ? &of(x.np) : nullptr, x.f, x.id); return;
       case 10: to(x).setNetwork(x.id, &of(x.np)); return;
       case 0: to(x).setFloat(x.id, x.f); return;
       case 1: to(x).setFlag(x.id, x.b); return;
@@ -502,7 +504,7 @@ int main(int argc, char** argv) {
         else if (x.kind == 11) std::snprintf(buf, sizeof buf, " newpm:%llx", (unsigned long long)x.pmh);
         else if (x.kind == 12) std::snprintf(buf, sizeof buf, " motion:%llx/%.3g/%x", (unsigned long long)x.pmh, x.f, x.id);
         else if (x.kind == 13) std::snprintf(buf, sizeof buf, " task:%llx/%.3g/%x", (unsigned long long)x.np, x.f, x.id);
-        else if (x.kind == 14) std::snprintf(buf, sizeof buf, " secondary:-/%.3g/%x", x.f, x.id);
+        else if (x.kind == 14) std::snprintf(buf, sizeof buf, " secondary:%llx/%.3g/%x", (unsigned long long)x.np, x.f, x.id);
         else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, p.of(x.np).getFlag(x.id));
         else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, p.of(x.np).getFloat(x.id));
         if ((x.kind == 0 || x.kind == 4 || x.kind == 8) && !std::count(shown.begin(), shown.end(), x.id)) continue;
