@@ -331,6 +331,11 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   turned toward the stick (only Crawl_180's forced facing turned it). Now it turns in 0.4 s; wallcrawl_host run 6
   (camera pitched up the face, stick sideways) crawls to x = -19.16 and takes an outside Corner (25 frames) onto the
   x = -20 face, up (-1, 0, 0). move_oracle's game time scale range is now 0.2..1.2 (was a frame-dt range).
+- Offline tse_game at HEAD 9eb64940, Legion wall (185.80 -873.05 31.5, heading 145), pad crawl/wall_a.pad: jump 93,
+  wall_crawl 135, Corner at the top edge 228 (ped grounded on the top, z 36.70), clip moves it 0.4 m onto the top,
+  grounded handback 279, stands there to the end. Renders data/scratch/perch-issue/crawl/r/strip.png. Needs: A with
+  the stick centred (the Run branch never fires offline), a clips.tsc with anim-blend's 348766be classes (scratch
+  import in data/scratch/perch-issue/cache), and camera mode 2 (aborts at HEAD; run with a scratch try/return).
 
 ## Notes
 
