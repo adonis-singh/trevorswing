@@ -64,6 +64,12 @@ def name(e, tag="Name"):
     return hsh(t) if t else "-"
 
 
+def param(e, tag):
+    """A parameter name; CodeWalker writes hash 0 as empty (onfootaiming.mrf state 166 inputs)."""
+    t = e.findtext(tag)
+    return hsh(t) if t else "00000000"
+
+
 def ival(e, tag):
     return int(e.find(tag).attrib["value"])
 
@@ -74,7 +80,7 @@ def fval(e, tag):
     if c is None or not c.attrib:
         return "-"
     if "parameter" in c.attrib:
-        return "$" + hsh(c.attrib["parameter"])
+        return "$" + (hsh(c.attrib["parameter"]) if c.attrib["parameter"] else "00000000")  # hash 0, as in param()
     v = c.attrib["value"]
     return {"True": "1", "False": "0"}[v] if v in ("True", "False") else repr(float(v))
 
@@ -244,7 +250,7 @@ class Export:
     def state_records(self, s, g):
         o = self.out
         for it in s.findall("InputParameters/Item"):
-            o.append(f"input {g} {name(it, 'SourceParameterName')} {self.node_in(s, ival(it, 'TargetNodeIndex'))} "
+            o.append(f"input {g} {param(it, 'SourceParameterName')} {self.node_in(s, ival(it, 'TargetNodeIndex'))} "
                      f"{ival(it, 'TargetNodeParameterId')} {ival(it, 'TargetNodeParameterExtraArg')}")
         for it in s.findall("OutputParameters/Item"):
             o.append(f"output {g} {name(it, 'TargetParameterName')} {self.node_in(s, ival(it, 'SourceNodeIndex'))} "

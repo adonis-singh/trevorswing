@@ -19,7 +19,6 @@
 #include <deque>
 #include <map>
 
-#include "msm2/camera.h"
 #include "msm2/state.h"
 #include "msm2/zip.h"
 #include "msm2/zip_crest.h"
@@ -169,35 +168,6 @@ struct RecHost final : msm2host::ZipHost {
     chk.eq_u32(action, 0xd69724b0u, "consumed action", frame);
     consumed++;
   }
-  // The recorded stick lock sets and their StickWorldDirection (stk_set, stk_set_stick, absent before the 19:08
-  // zip.spec): the exit's is the frame's weight 1.
-  const std::vector<ts::Call>* locks = nullptr;
-  const std::vector<ts::Call>* lockSticks = nullptr;
-  const ts::Call* lockSet = nullptr;  // the recorded set of this zip check's StickLockPolar
-  const ts::Call* lockStick = nullptr;
-  static inline uint64_t nlocks = 0;
-  void StickLockPolar(float* mag, float* angle) override {
-    nlocks++;
-    *mag = *angle = 0.0f;
-    if (locks)
-      for (auto& c : *locks)
-        if (c.frame == frame && c.pre_regs().xmm_f(2) == 1.0f) lockSet = &c;
-    if (!lockSet) {
-      chk.eq_u32(1, 0, "host stick lock without a recorded one", frame);
-      return;
-    }
-    for (auto& x : *lockSticks)
-      if (x.frame == frame && x.pre->tid == lockSet->pre->tid && x.pre > lockSet->pre) {
-        lockStick = &x;
-        break;
-      }
-    if (!lockStick) {
-      chk.eq_u32(1, 0, "stick lock set without its StickWorldDirection call", frame);
-      return;
-    }
-    *mag = ts::at<float>(lockStick->post_dump("mag"), 0);
-    *angle = ts::at<float>(lockStick->post_dump("angle"), 0);
-  }
   bool SwingJump(const Vec3& vel, const state::SwingJumpData& td, uint32_t flags) override {
     jumps++;
     if (!jump) {
@@ -211,27 +181,6 @@ struct RecHost final : msm2host::ZipHost {
     chk.eq_u32(flags, ts::at<uint32_t>(jump->pre_dump("stk"), 0x28), "exit jump flags", frame);
     return (jump->post_regs().rax & 0xff) != 0;
   }
-};
-
-// The camera at the entry effects vf19: 0x105e270 is true when vf19 read the camera matrix (cam_matrix, the only
-// one inside); +0x310 from camera::WebZip_CameraReaim on it, the slot handle from zip_cam_mod2. vf21 at the exit
-// is not recorded and changes no driver byte: there the camera answers inactive.
-struct RecCamera final : msm2host::ZipCameraHost {
-  const ts::Call *matrix = nullptr, *mod2 = nullptr;
-  uint64_t frame = 0;
-  static inline uint64_t reaims = 0, exits = 0;
-  void entry() override {}
-  bool active() override { return matrix != nullptr; }
-  EffectsWorld::Reaim reaim(const Vec3& dir, bool toEntity, bool) override {
-    if (toEntity) fail("re-aim toward an entity target", frame);
-    camera::WebZipReaimIn in{};
-    in.dir = dir;
-    in.camera = zt::load<Mat4>(matrix->post_dump("m"));
-    reaims++;
-    return {camera::WebZip_CameraReaim(in).f310, mod2 != nullptr, mod2 ? ts::at<uint32_t>(mod2->post_dump("h"), 0) : 0};
-  }
-  uint32_t followMode() override { fail("vf21's follow mode is not recorded", frame); }
-  void exit(bool) override { exits++; }
 };
 
 // HTM vf129 (zip_crest) and the AutoLaunchSling CheckTransitions' ledge crest (zip_sling_check): answers from
@@ -337,8 +286,7 @@ int main(int argc, char** argv) {
     zt::SessionLines lines(dir, q, st, zp, tg);
     auto rec = ts::Recording::load(dir, {"SSM_RequestState", "TM_TransitionSwingJump", "cam_matrix", "ctx_floor",
                                          "ctx_fov", "ctx_lock", "fn_1138620", "fn_f2fcd0", "hero_request_transition",
-                                         "stick_world_dir", "stk_set", "stk_set_stick", "swing_volume", "zip_aim", "zip_cam_mod2",
-                                         "zip_cam_mode", "zip_check",
+                                         "stick_world_dir", "swing_volume", "zip_aim", "zip_cam_mode", "zip_check",
                                          "zip_cone", "zip_cq_id", "zip_cq_ray", "zip_cq_result", "zip_cq_sweep",
                                          "zip_crest", "zip_crest_held", "zip_crest_perch", "zip_crest_pl", "zip_ctx",
                                          "zip_ctx_387d0", "zip_ctx_389b0", "zip_ctx_btn", "zip_ctx_comp", "zip_d_enter",
@@ -362,8 +310,7 @@ int main(int argc, char** argv) {
       float BonusSum(uint32_t) override { return 0.0f; }
     } trk_host;
     const msm2::tracker::MomentumConfig momentum{};
-    RecCamera cam;
-    msm2host::HostZip z(tuning, rng, trk, trk_host, momentum, cam);
+    msm2host::HostZip z(tuning, rng, trk, trk_host, momentum);
     auto seed = [&](const ts::Call& fb) {
       if (std::memcmp(rng, fb.pre_dump("rng").data(), sizeof rng)) um.rng_moved++;
       std::memcpy(rng, fb.pre_dump("rng").data(), sizeof rng);
@@ -373,10 +320,6 @@ int main(int argc, char** argv) {
     auto cq_results = rec.calls("zip_cq_result");
     for (auto& c : cq_results) w.results[ts::at<uint32_t>(c.pre_dump("h"), 0)].push_back(&c);
     RecHost host(zp);
-    std::vector<ts::Call> stk_sets, stk_sticks;
-    if (rec.hook_by_name("stk_set"))
-      stk_sets = rec.calls("stk_set"), stk_sticks = rec.calls("stk_set_stick"), host.locks = &stk_sets,
-      host.lockSticks = &stk_sticks;
     auto rays = rec.calls("zip_cq_ray"), sweeps = rec.calls("zip_cq_sweep");
     auto cams = rec.calls("cam_matrix"), sticks = rec.calls("stick_world_dir"), aims = rec.calls("zip_aim");
     auto fans = rec.calls("zip_fan"), d_enters = rec.calls("zip_d_enter"), cones = rec.calls("zip_cone");
@@ -407,7 +350,7 @@ int main(int argc, char** argv) {
       rc.pls = rec.calls("zip_crest_pl");
     }
     bool sling_started = false;
-    auto effects = rec.calls("zip_effects"), cmodes = rec.calls("zip_cam_mode"), mod2s = rec.calls("zip_cam_mod2");
+    auto effects = rec.calls("zip_effects"), cmodes = rec.calls("zip_cam_mode");
 
     // Top-level events in recording order.
     std::vector<const char*> names = {"zip_mgr_update", "zip_mgr_state",   "zip_tm_webzip",  "zip_setup",
@@ -431,11 +374,6 @@ int main(int argc, char** argv) {
       if (!m) fail("entry effects without the camera mode read", c.frame);
       f.camMode = (uint32_t)m->post_regs().rax;
       um.camera++;
-      auto mats = zt::inner_all(rec, cams, *e);
-      if (mats.size() > 1) fail("two camera matrix reads inside vf19", c.frame);
-      cam.matrix = mats.empty() ? nullptr : mats[0];
-      cam.mod2 = zt::inner(rec, mod2s, *e);
-      cam.frame = c.frame;
     };
     Mat4 hero{};  // last hero matrix the targeting saw
     bool zipping = false;
@@ -499,8 +437,11 @@ int main(int argc, char** argv) {
           const ts::Call* de = nullptr;
           for (auto& x : d_enters)
             if (zt::idx(rec, x.pre) < zt::idx(rec, c.pre)) de = &x;
-          // u28a and +0x317: written by neither the constructor nor OnEnter (old memory).
+          // +0x28c and +0x310: the camera re-aim's handle and yaw flag (the host runs no re-aim). u28a and +0x317:
+          // written by neither the constructor nor OnEnter (old memory).
           WebZipDrv g = z.driver(), w = zt::load<WebZipDrv>(de->post_dump("drv"));
+          g.u28c = w.u28c = 0;
+          g.f310 = w.f310 = 0;
           g.u28a = w.u28a = 0;
           g.f317 = w.f317 = 0;
           const uint8_t *gb = (const uint8_t*)&g, *wb = (const uint8_t*)&w;
@@ -526,15 +467,8 @@ int main(int argc, char** argv) {
           if (auto ss = zt::inner_all(rec, states, c); !ss.empty()) trk.fallMode = (int32_t)ss[0]->post_regs().rax;
           if (const ts::Call* ev = zt::inner(rec, exitvels, c))
             f.moverVel = MoverVelocity(zt::mover_kin(ev->pre_dump("mover")), true);
-          cam.matrix = nullptr;
           const bool got = z.check(f, host);
           zp.eq_u32(got, al(&c), "zip check", c.frame);
-          if (host.lockStick) {
-            const msm2::zip::StickLock* l = z.stickLock().lock();
-            zt::eq_vec(zp, l->dir, zt::vec(host.lockSet->pre_dump("dir")), "stick lock dir", c.frame);
-            zp.eq_f32(l->angle, ts::at<float>(host.lockStick->post_dump("angle"), 0), "stick lock angle", c.frame);
-          }
-          host.lockSet = host.lockStick = nullptr;
           nzip++;
           nexit += got;
           if (got) zipping = false;
@@ -783,8 +717,6 @@ int main(int argc, char** argv) {
   std::printf("targeting frames %llu, starts %llu, zip checks %llu (exits %llu), motion frames %llu\n",
               (unsigned long long)nframes, (unsigned long long)nstart, (unsigned long long)nzip,
               (unsigned long long)nexit, (unsigned long long)nmotion);
-  std::printf("camera re-aims %llu, camera exits %llu, stick locks %llu\n", (unsigned long long)RecCamera::reaims,
-              (unsigned long long)RecCamera::exits, (unsigned long long)RecHost::nlocks);
   std::printf("vf129 calls %llu (perch records %llu, slings %llu, perch zip points %llu); slings started from the "
               "recorded td %llu\n",
               (unsigned long long)ncrest, (unsigned long long)rc_records, (unsigned long long)nsling,

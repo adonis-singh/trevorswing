@@ -21,7 +21,6 @@
 #pragma once
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,7 +29,6 @@
 #include "msm2/zip.h"
 #include "msm2/zip_ledge_crest.h"
 #include "msm2/zip_perch.h"
-#include "msm2/zip_stick_lock.h"
 #include "msm2/zip_target.h"
 #include "msm2/zip_td.h"
 #include "traversal.h"
@@ -132,29 +130,6 @@ public:
     virtual uint64_t EntityHandle(uint64_t h) = 0;
 };
 
-// The hero's HeroInputWorldLockToAngle (msm2/zip_stick_lock.h), one for all states (HostZip::stickLock): set by the
-// zip's exit and renewed by the swing's input, read through 0x145e9d0 by the swing, the air motion and the attach
-// input. Frame order (dev/zip_back): the hero state (its reads and sets), update(), the attach input's read.
-class HostStickLock {
-public:
-    // 0x145f1f0; mag / angle: StickWorldDirection with msm2::zip::kStickLockArgs. remove (the swing's renewal)
-    // schedules the removal 0x29ba570 through 0x29b9ef0: it runs at the first state change after this frame's
-    // update (dev/zip_back2: the swing's exit to SwingJump; the swing's renewal in its own OnEnter survives).
-    void set(const Vec3& dir, float weight, float mag, float angle, bool remove);
-    // 0x145e9d0.
-    bool read(Vec3& dir) const { return lock_ && msm2::zip::StickLockRead(*lock_, dir); }
-    // Batch update 0x145c210 with the frame dt; mag / angle: 0x348a6b0 on kMoveX / kMoveY.
-    void update(float dt, float mag, float angle);
-    // Every hero state change (HostZip::stateChanged).
-    void stateChanged();
-    const msm2::zip::StickLock* lock() const { return lock_ ? &*lock_ : nullptr; }
-
-private:
-    enum class Removal { None, Scheduled, Due };
-    std::optional<msm2::zip::StickLock> lock_;
-    Removal removal_ = Removal::None;
-};
-
 // The host side the zip calls back into: the hero's input (HeroButtonCache queries) and the exit jump.
 class ZipHost : public msm2::zip::ZipInput {
 public:
@@ -163,21 +138,6 @@ public:
     virtual void Consume(uint32_t action) = 0;
     // The zip's exit jump: HTM +0x3c0 TransitionSwingJump(vel, td, 0x12, flags); true when the jump state starts.
     virtual bool SwingJump(const Vec3& vel, const msm2::state::SwingJumpData& td, uint32_t flags) = 0;
-    // StickWorldDirection 0x144e060 with msm2::zip::kStickLockArgs: the stick lock's magnitude and angle for the
-    // exit after a re-aim of more than 135 degrees (+0x310, 0x145f1f0(actor, &dir, 1.0, 0)).
-    virtual void StickLockPolar(float* mag, float* angle) = 0;
-};
-
-// The zip's HeroCameraManager calls (vf19 entry effects, vf21 exit) on the host camera: camera_world.h ZipCamera.
-class ZipCameraHost {
-public:
-    virtual ~ZipCameraHost() = default;
-    virtual void entry() = 0;   // vf19 0xf7df50: ZipCamera::entry
-    virtual bool active() = 0;  // 0x105e270(cm, 0)
-    // vf19's re-aim: ZipCamera::reaim (toEntity: +0x2fc / +0x2fd).
-    virtual msm2::zip::EffectsWorld::Reaim reaim(const Vec3& dir, bool toEntity, bool f305) = 0;
-    virtual uint32_t followMode() = 0;  // cm +0x788
-    virtual void exit(bool tweak) = 0;  // vf21: ZipCamera::exit
 };
 
 // MSM2's registered zip points: 0x146c570 returns the closest point of the list at .data 0xb262fa0 within `deg`
@@ -228,8 +188,7 @@ public:
     // trk: the hero's HeroTraversalTracker ([cache+0x250]), shared with the host's other states; momentum:
     // HeroSwingConfig +0xc00..+0xcc3.
     HostZip(const std::string& tuningPath, uint32_t (&rng)[4], msm2::tracker::Tracker& trk,
-            msm2::tracker::TrackerHost& trackerHost, const msm2::tracker::MomentumConfig& momentum,
-            ZipCameraHost& camera);
+            msm2::tracker::TrackerHost& trackerHost, const msm2::tracker::MomentumConfig& momentum);
     ~HostZip();
     // Mode entry: fresh targeting and re-zip manager (ctor 0x1161d80). The driver and processor start from the
     // snapshot images; MSM2 constructs both on every zip entry, so only the fields neither the constructors nor
@@ -237,11 +196,8 @@ public:
     void reset();
     // Start of every frame: HeroWebZipManager update 0x1161e50 (time scale 1).
     void frameStart(float dt);
-    // Every hero state change the host makes (also the stick lock's).
+    // Every hero state change the host makes.
     void stateChanged(ZipState s);
-    // The hero's stick lock: the host's swing and air states read it, the swing renews it, the host updates it after
-    // the hero state every frame. Fresh at reset().
-    HostStickLock& stickLock();
     // End of every frame: targeting update (fallback, context, candidate clear 0x114d500) and issue 0x11512e0 (perch
     // gather 0x1142750 over ledges, their sweeps 0x1149db0, the fan).
     void target(const ZipFrame& f, World& w, ZipPoints& points, const ZipLedges& ledges);

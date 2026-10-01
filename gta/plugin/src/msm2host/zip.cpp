@@ -225,9 +225,6 @@ struct HostZip::Impl final : z::FanWorld,
     z::PerchPick pick{};
     PerchLines perchLines;
     z::WebZipManager mgr{};
-    ZipCameraHost* cam;
-    HostStickLock stickLock;
-    bool exitTweak = false;  // vf21 reached its SwingCam Z override (ZipCamera::exit does it with the mode clear)
     uint32_t* rng;  // the host's engine RNG state (.data 0xc149df8)
     msm2::tracker::Tracker* trk;
     msm2::tracker::TrackerHost* trackerHost;
@@ -258,7 +255,6 @@ struct HostZip::Impl final : z::FanWorld,
         mgr.b60 = 1;
         std::memcpy(&d, tun->drv, sizeof d);
         std::memcpy(&p, tun->proc, sizeof p);
-        stickLock = {};
     }
 
     // ---- FanWorld (0x114c900)
@@ -299,18 +295,16 @@ struct HostZip::Impl final : z::FanWorld,
     }
     uint32_t Random() override { return z::Rand(rng); }
 
-    // ---- EffectsWorld (0x1394c10) over the ZipCameraHost. STAND-IN: the snapshot's camera modes, no zip camera
-    // mode switch 0x1061090 (neither is part of the host camera).
-    void CameraForcedMode() override { cam->entry(); }
-    void CameraHold() override { throw std::runtime_error("web zip +0x304 camera call 0x105f970 is not hosted"); }
+    // ---- EffectsWorld (0x1394c10). STAND-IN camera side until HostCamera (camera_world.h ZipCamera): the
+    // snapshot's camera modes, no zip camera mode switch, 0x105e270 false (no re-aim).
     uint32_t CameraModeD4() override { return f->camD4; }
     uint32_t CameraMode() override { return f->camMode; }
     void CameraZipMode() override {}
     uint32_t EntityModifier(const z::WebZipDrv&) override {
         throw std::runtime_error("web zip entity camera modifier (+0x309) on the host");
     }
-    bool CameraActive() override { return cam->active(); }
-    Reaim CameraReaim(const z::WebZipDrv& d) override { return cam->reaim(d.dir, d.f2fc || d.f2fd, d.f305); }
+    bool CameraActive() override { return false; }
+    Reaim CameraReaim(const z::WebZipDrv&) override { throw std::logic_error("re-aim without an active camera"); }
 
     // ---- ProbeWorld (0x1396a30)
     const z::HitRecord* Result(uint32_t& handle) override { return q.result(handle); }
@@ -351,25 +345,22 @@ struct HostZip::Impl final : z::FanWorld,
     }
     void ReleaseBlend(float a, float b) override { msm2::tracker::SetReleaseBlend(*trk, *trackerHost, a, b); }
 
-    // ---- ExitWorld (0x1394af0, 0x1380400). vf21's forced mode clear and Z override go to the ZipCameraHost as one
-    // exit(tweak) after the exit. STAND-IN: no base state flags (+0x138) on the host; the camera shake, the sling's
-    // SwingCam 0xf73920 and the exit event 0x2a3eea0 not hosted. The host turns on neither cache component.
+    // ---- ExitWorld (0x1394af0, 0x1380400). STAND-IN: no base state flags (+0x138) on the host, the camera calls
+    // (vf21 0x1395370's forced mode clear, SwingCam 0xf73920) and the exit event 0x2a3eea0 not hosted; with
+    // CameraActive false vf21 stops before its Z override. The host turns on neither cache component and never sets
+    // +0x310 (no re-aim), so their calls do not happen.
     void BaseExit() override {}
     bool CameraPresent() override { return true; }
-    void ClearForcedMode() override { exitTweak = false; }
+    void ClearForcedMode() override {}
     void ReleaseTarget() override { throw std::logic_error("web zip camera target release (+0x309) on the host"); }
-    bool HtmF7ffBit2() override { return f->htm389b0; }
-    uint32_t FollowMode() override { return cam->followMode(); }
-    void SwingCamZOverride() override { exitTweak = true; }
-    void ExitShake() override {}
+    bool HtmF7ffBit2() override { throw std::logic_error("zip camera exit tweak without an active camera"); }
+    uint32_t FollowMode() override { throw std::logic_error("zip camera exit tweak without an active camera"); }
+    void SwingCamZOverride() override { throw std::logic_error("zip camera exit tweak without an active camera"); }
+    void ExitShake() override { throw std::logic_error("zip camera exit tweak without an active camera"); }
     bool Component88Off() override { throw std::logic_error("web zip +0x311 component on the host"); }
     bool Component1b0Off() override { throw std::logic_error("web zip +0x30c component on the host"); }
     void ExitEvent() override {}
-    void StickClamp(const Vec3& dir) override {
-        float mag, angle;
-        host->StickLockPolar(&mag, &angle);
-        stickLock.set(dir, 1.0f, mag, angle, false);
-    }
+    void StickClamp(const Vec3&) override { throw std::runtime_error("stick override 0x145f1f0 is not hosted"); }
     void SwingCamExit() override {}
 
     // ---- SlingCheckWorld (0x1380170)
@@ -430,27 +421,10 @@ struct HostZip::Impl final : z::FanWorld,
     }
 };
 
-void HostStickLock::set(const Vec3& dir, float weight, float mag, float angle, bool remove) {
-    if (!lock_) lock_ = z::StickLock{};
-    z::StickLockSet(*lock_, dir, weight, mag, angle);
-    if (remove && removal_ == Removal::None) removal_ = Removal::Scheduled;
-}
-
-void HostStickLock::update(float dt, float mag, float angle) {
-    if (removal_ == Removal::Scheduled) removal_ = Removal::Due;
-    if (lock_ && !z::StickLockUpdate(*lock_, dt, mag, angle)) lock_.reset(), removal_ = Removal::None;
-}
-
-void HostStickLock::stateChanged() {
-    if (removal_ == Removal::Due) lock_.reset(), removal_ = Removal::None;
-}
-
 HostZip::HostZip(const std::string& tuningPath, uint32_t (&rng)[4], msm2::tracker::Tracker& trk,
-                 msm2::tracker::TrackerHost& trackerHost, const msm2::tracker::MomentumConfig& momentum,
-                 ZipCameraHost& camera)
+                 msm2::tracker::TrackerHost& trackerHost, const msm2::tracker::MomentumConfig& momentum)
     : m_(std::make_unique<Impl>()) {
     m_->tun = loadZipTuning(tuningPath);
-    m_->cam = &camera;
     m_->rng = rng;
     m_->trk = &trk;
     m_->trackerHost = &trackerHost;
@@ -462,13 +436,10 @@ HostZip::~HostZip() = default;
 
 void HostZip::reset() { m_->reset(); }
 
-HostStickLock& HostZip::stickLock() { return m_->stickLock; }
-
 void HostZip::frameStart(float dt) { z::ManagerUpdate(m_->mgr, 1, 1.0f, dt); }
 
 void HostZip::stateChanged(ZipState s) {
     Impl& m = *m_;
-    m.stickLock.stateChanged();
     switch (s) {
         case ZipState::Jump: m.rva = z::kCiHeroStateJump, m.base = z::kCiHeroStateJump; break;
         case ZipState::Fall: m.rva = 0xb244ea0, m.base = z::kCiHeroStateJump; break;
@@ -642,11 +613,10 @@ bool HostZip::check(const ZipFrame& f, ZipHost& host) {
     if (m.sling) {
         if (!z::SlingCheckTransitions(m.sd, tis, m.p.T, pos(f.hero), m)) return false;
         z::SlingExit(m.d, m);
-    } else {
-        if (!z::CheckTransitions(m.d, tis, m.p.T, m)) return false;
-        z::DriverExit(m.d, m);
+        return true;
     }
-    m.cam->exit(m.exitTweak);
+    if (!z::CheckTransitions(m.d, tis, m.p.T, m)) return false;
+    z::DriverExit(m.d, m);
     return true;
 }
 

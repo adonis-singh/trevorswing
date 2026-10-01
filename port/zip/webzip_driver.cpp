@@ -232,8 +232,6 @@ bool SlingCheckTransitions(AutoLaunchSlingDrv& s, float time_in_state, float T, 
 }
 
 void EntryEffects(WebZipDrv& d, EffectsWorld& w) {
-  w.CameraForcedMode();
-  if (d.f304) w.CameraHold();
   if (!d.f313) {
     const uint32_t d4 = w.CameraModeD4();
     const uint32_t mode = w.CameraMode();

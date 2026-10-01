@@ -120,7 +120,6 @@ struct ZipInputs final : msm2host::ZipHost {
     swingJump = true;
     return true;
   }
-  void StickLockPolar(float*, float*) override { __builtin_trap(); }  // no camera, so no re-aim sets +0x310
 };
 
 struct Body {
@@ -186,14 +185,6 @@ struct Run {
     float BonusSum(uint32_t) override { return 0.0f; }
   } trkHost;
   msm2::tracker::MomentumConfig momentum{};
-  // The scenarios have no camera: 0x105e270 answers inactive, so vf19 skips the re-aim and vf21 its Z override.
-  struct : msm2host::ZipCameraHost {
-    void entry() override {}
-    bool active() override { return false; }
-    msm2::zip::EffectsWorld::Reaim reaim(const msm2::Vec3&, bool, bool) override { __builtin_trap(); }
-    uint32_t followMode() override { __builtin_trap(); }
-    void exit(bool) override {}
-  } camera;
   msm2host::HostZip zip;
   msm2host::ZipLedgeWorld ledges;
   NoZipPoints points;
@@ -203,7 +194,7 @@ struct Run {
   std::vector<uint8_t> out;
 
   Run(tslp::LedgeWorld& lw, const char* perchTuning, const char* zipTuning)
-      : v(lw.view()), perch(perchTuning, lw), zip(zipTuning, rng, trk, trkHost, momentum, camera),
+      : v(lw.view()), perch(perchTuning, lw), zip(zipTuning, rng, trk, trkHost, momentum),
         ledges(lw, perch.components()) {}
 
   void log(const void* p, size_t n) {

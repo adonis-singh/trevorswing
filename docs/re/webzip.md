@@ -260,16 +260,6 @@ lock that exists). Readers 0x145e9d0: swing 0x1333910, air motion 0x12eb300, att
 So the zip's lock holds the stick to the zip direction for 1 s while the stick stays within 10 degrees of where it
 was at the exit. None of the 17:27 set's 107 zip exits has `+0x310`.
 
-Timing (dev/zip_back, dev/zip_back2; zip.spec `stk_*`, state.spec `state_enter`). Per frame: the hero state's reads
-and sets, then the batch update, then the attach input's read; a lock set at the zip's exit is updated in the same
-frame. The swing renews the lock every frame (weight 500) from its first one, inside its OnEnter between the
-driver's and the processor's enters. The removal the renewal schedules does not run at the frame's end: the lock
-lives until the batch update removes it (angle or stick released) or the hero's first state change after the
-renewal's frame (4 times in dev/zip_back2: the swing's exit to SwingJump, the lock gone before SwingJump's enter).
-The host (`HostStickLock`, `gta/plugin/src/msm2host/zip.h`) arms the removal at the renewal frame's update and runs
-it at the next state change; `zip_stick_lock` replays it over both sessions (17,620 checks, 0 mismatches; arming
-it at the set instead gives 18).
-
 ## 3. Target selection (HeroTraversalTargeting)
 
 Update 0x1151b60 -> 0x11414b0 (context snapshot `+0x40..+0x264`, aim via 0x1148b20) -> 0x114df80 (gather;

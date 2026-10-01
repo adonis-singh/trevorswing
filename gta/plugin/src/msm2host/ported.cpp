@@ -247,7 +247,7 @@ public:
           anim_(anim),
           air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40),
                *trickTun_, dynamic_cast<TrickAnim&>(anim), anim),
-          zip_(zipPath, rng_, tracker(), trackerHost_, momentumCfg(), zipCamera_),
+          zip_(zipPath, rng_, tracker(), trackerHost_, momentumCfg()),
           wings_(wingsPath),
           camTun_(std::make_unique<CameraTuning>(loadCameraTuning(cameraPath))),
           camWorld_(*camTun_, 0x140000000, camSweeps_),
@@ -262,7 +262,6 @@ public:
         groundEnv_.o = this;
         launchHost_.o = this;
         zipHost_.o = this;
-        zipCamera_.o = this;
         crestHost_.o = this;
         trackerUpdateHost_.o = this;
         trackerHost_.o = this;
@@ -462,12 +461,8 @@ public:
     }
 
 private:
-    // MSM2 runs the HTM batch update 0x113cf10, the stick lock's 0x145c210 and the tracker frame update 0xf348e0
-    // after the hero state's motion.
+    // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
     void batchFrame(bool jumpState) {
-        float stickAngle;
-        const float stickMag = input_->stickPolar(&stickAngle);
-        zip_.stickLock().update(dt_, stickMag, stickAngle);
         air_.tmUpdate(dt_, now_, moverMode716(), jumpState);
         float mover6dc;
         std::memcpy(&mover6dc, mover_ + 0x6dc, 4);
@@ -755,7 +750,7 @@ private:
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), false, &lock_, input_.get(), world_,
-                &camera_.blender(), tun_->cfg, tun_->graphA0, &zip_.stickLock()};
+                &camera_.blender(), tun_->cfg, tun_->graphA0};
     }
 
     void airFrame(float dt) {
@@ -1148,23 +1143,6 @@ private:
         bool SwingJump(const Vec3& vel, const st::SwingJumpData& td, uint32_t flags) override {
             return st::TransitionSwingJump(o->tm(), vel, td, kJumpLaunch, flags, kUp, o->jumpEnv_);
         }
-        void StickLockPolar(float* mag, float* angle) override {
-            o->input_->stickWorld(msm2::zip::kStickLockArgs, mag, angle, *o);
-        }
-    };
-
-    // The host camera is the active HeroCameraManager camera, so 0x105e270 is always true.
-    struct ZipCameraImpl final : ZipCameraHost {
-        Ported* o = nullptr;
-        ZipCamera cam() { return ZipCamera(o->camera_, *o->camTun_); }
-        void entry() override { cam().entry(); }
-        bool active() override { return true; }
-        msm2::zip::EffectsWorld::Reaim reaim(const Vec3& dir, bool toEntity, bool f305) override {
-            const ZipCamera::Reaim r = cam().reaim(dir, toEntity, f305, o->now_);
-            return {r.f310, r.called, r.handle};
-        }
-        uint32_t followMode() override { return o->camera_.controller().mode; }
-        void exit(bool tweak) override { cam().exit(tweak); }
     };
 
     void lockAdd(uint32_t index) { msm2::abilitylock::Add(lock_, index, 2, 0.0f, now_); }
@@ -2041,12 +2019,8 @@ private:
     void StickObject(uint32_t handle, Vec3*) override {
         if (handle) throw std::runtime_error("stick redirect object not supported");
     }
-    bool StickOverride(Vec3* stick) override { return zip_.stickLock().read(*stick); }
-    void StickClamp(Vec3* stick, float weight, bool remove) override {
-        float mag, angle;
-        input_->stickWorld(msm2::zip::kStickLockArgs, &mag, &angle, *this);
-        zip_.stickLock().set(*stick, weight, mag, angle, remove);
-    }
+    bool StickOverride(Vec3*) override { return false; }
+    void StickClamp(Vec3*, float, bool) override { throw std::runtime_error("StickClamp without StickOverride"); }
     float GameSetting(uint32_t id) override {
         if (id != 0x5b) throw std::runtime_error("game setting " + std::to_string(id) + " not in the snapshot");
         return tun_->assist;
@@ -2510,7 +2484,6 @@ private:
     TimersHostImpl timersHost_;
     FrameHostImpl frameHost_;
     msm2::abilitylock::Lock lock_{};  // HeroAbilityLock [cache+0x60]
-    ZipCameraImpl zipCamera_;
     HostZip zip_;
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;

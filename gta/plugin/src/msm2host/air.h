@@ -95,8 +95,6 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path);
 // The fall request HeroStateAirDiveLocal CheckTransitions 0x12bd530 builds for TM +0xb0 TransitionFall.
 msm2::state::FallRequest airDiveFallRequest(const msm2::abilities::AirDiveFall& x);
 
-class HostStickLock;
-
 // What the host knows each airborne frame.
 struct AirFrame {
     double now;  // host clock, seconds
@@ -123,7 +121,6 @@ struct AirFrame {
     msm2::camera::CameraTargetBlender* blender;  // the camera actor's blender (air trick lead)
     const uint8_t* swingCfg;              // HeroSwingConfig, 0x10a0 bytes
     const uint8_t* heroA0;                // [cache+0x50] +0xa0..+0xaf (character bytes; vf27 reads +0xa0, +0xa8)
-    const HostStickLock* stickLock;       // the hero's HeroInputWorldLockToAngle (HostZip::stickLock)
 };
 
 // What the swing side provides to the checks.
@@ -190,7 +187,7 @@ public:
     Vec3 StickWorldDir(float) override { return f_.stickDir; }
     Mat4 CameraMatrix() override { return f_.camera; }
     Vec3 StickTurn(const Vec3& dir, const Mat4& cam) override;
-    void StickOverride(Vec3* dir) override;  // 0x145e9d0
+    void StickOverride(Vec3*) override {}  // 0x145e9d0: HeroInputWorldLockToAngle, a volume Los Santos has none of
     void Track(const Vec3&, Vec3*, float*) override {}  // 0xf31190: unchanged outside MSM2's traversal volumes
     void CameraAirVel(const Vec3&) override {}
     uint64_t Platform() override { return 0; }

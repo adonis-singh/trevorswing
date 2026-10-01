@@ -246,8 +246,6 @@ void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Ve
 
 // Driver vf19 0x1394c10 (entry effects on HeroCameraManager), the driver state it writes.
 struct EffectsWorld {
-  virtual void CameraForcedMode() = 0;   // 0xf7df50(cm+0x3a8, cm+0x788, 1): forced-mode slot 1 = the current mode
-  virtual void CameraHold() = 0;         // with +0x304: 0x105f970(cm, 0, 1, 0)
   virtual uint32_t CameraModeD4() = 0;   // HeroCameraManager +0xd4 (read before the call below)
   virtual uint32_t CameraMode() = 0;     // 0x105cfe0(cam, 0)
   virtual void CameraZipMode() = 0;      // cam +0x80 = 3, +0x84 = 2, 0x1061090(cam, 0, hero pos, 0)
