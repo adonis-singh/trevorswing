@@ -296,7 +296,8 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   Vec3 pull_dir;  // +0x448 0x1429e50: steering assistant pull direction (horizontal)
   float pull_rate;  // +0x454 0x1429e50: >= 0.5
   uint8_t pull_valid;  // +0x458 0x1429e50
-  uint8_t pad_459[0x3];
+  uint8_t mover_f18;  // +0x459 ctor 0x1420fe0: mover +0x154 bit 18 (0x40000); OnExit sets it again
+  uint8_t pad_45a[0x2];
   Vec3 l_disp;  // +0x45c local of +0x468
   Vec3 disp;  // +0x468 displacement toward the wall (world)
   uint8_t pad_474[0x4];
@@ -528,6 +529,7 @@ static_assert(offsetof(WallRunMove, side_active) == 0x444);
 static_assert(offsetof(WallRunMove, pull_dir) == 0x448);
 static_assert(offsetof(WallRunMove, pull_rate) == 0x454);
 static_assert(offsetof(WallRunMove, pull_valid) == 0x458);
+static_assert(offsetof(WallRunMove, mover_f18) == 0x459);
 static_assert(offsetof(WallRunMove, l_disp) == 0x45c);
 static_assert(offsetof(WallRunMove, disp) == 0x468);
 static_assert(sizeof(WallRunMove) == 0x478);

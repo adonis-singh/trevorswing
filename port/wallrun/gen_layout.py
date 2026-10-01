@@ -126,6 +126,7 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x448, "Vec3", "pull_dir", "0x1429e50: steering assistant pull direction (horizontal)"),
     (0x454, "f32", "pull_rate", "0x1429e50: >= 0.5"),
     (0x458, "u8", "pull_valid", "0x1429e50"),
+    (0x459, "u8", "mover_f18", "ctor 0x1420fe0: mover +0x154 bit 18 (0x40000); OnExit sets it again"),
     (0x45c, "Vec3", "l_disp", "local of +0x468"),
     (0x468, "Vec3", "disp", "displacement toward the wall (world)"),
 ])

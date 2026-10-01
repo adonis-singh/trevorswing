@@ -986,6 +986,95 @@ MSABI void* s_ct_1148a40(void* x) {
   return ct.p_ok ? ct.pobj : nullptr;
 }
 
+// OnExit 0x1422f60. Both sides log the engine calls into ex.log[who]; field writes go to per-side copies of the
+// cache objects. has[] says which cache slots are set.
+enum ExCall : uint32_t { kXBase, kXUnlock, kX2d8, kXMgr, kXCam, kXJumpBlend, kXRelease, kX3d0, kX3d8, kXHandle, kXSound };
+enum ExSlot { kSLock, kS2d8, kSD8, kSMover, kSMgr, kSCam, kSTrk, kSlots };
+struct ExCtx {
+  std::vector<uint8_t> log[2];
+  uint64_t next = 0;
+  uint32_t handle = 0;
+  bool has[kSlots] = {};
+  alignas(16) uint8_t cache[0x300] = {}, lock[0x10] = {}, c2d8[0x10] = {}, mgr[0x10] = {}, trk[0x10] = {};
+  alignas(16) uint8_t d8[2][0x880] = {}, mover[2][0x160] = {}, cam[2][0xe70] = {};
+  const void* lock_vtable[0x10] = {};
+  const void* mgr_vtable[0x10] = {};
+} ex;
+template <class T>
+void ex_val(int who, T v) {
+  auto* b = reinterpret_cast<const uint8_t*>(&v);
+  ex.log[who].insert(ex.log[who].end(), b, b + sizeof v);
+}
+void ex_check(const void* p, const void* want) {
+  if (p != want) std::abort();
+}
+MSABI void s_ex_base(void*, uint64_t next) { ex_val(1, kXBase), ex_val(1, next); }
+MSABI void s_ex_unlock(void* l, uint32_t a, uint32_t b) { ex_check(l, ex.lock), ex_val(1, kXUnlock), ex_val(1, a), ex_val(1, b); }
+MSABI void s_ex_2d8(void* c) { ex_check(c, ex.c2d8), ex_val(1, kX2d8); }
+MSABI void s_ex_mgr(void* m, float t) { ex_check(m, ex.mgr), ex_val(1, kXMgr), ex_val(1, t); }
+MSABI void s_ex_cam(void* c, const Vec3* v) { ex_check(c, ex.cam[1]), ex_val(1, kXCam), ex_val(1, *v); }
+MSABI void s_ex_jump_blend(void* t, float a, float b) { ex_check(t, ex.trk), ex_val(1, kXJumpBlend), ex_val(1, a), ex_val(1, b); }
+MSABI void s_ex_release(void* t, float a, float b) { ex_check(t, ex.trk), ex_val(1, kXRelease), ex_val(1, a), ex_val(1, b); }
+MSABI void s_ex_3d0(void* t, float a) { ex_check(t, ex.trk), ex_val(1, kX3d0), ex_val(1, a); }
+MSABI void s_ex_3d8(void* t, float a) { ex_check(t, ex.trk), ex_val(1, kX3d8), ex_val(1, a); }
+MSABI uint32_t* s_ex_handle(void*, uint32_t* out) {
+  ex_val(1, kXHandle);
+  *out = ex.handle;
+  return out;
+}
+MSABI void s_ex_sound(const uint8_t* list, uint32_t hash, uint32_t h, uint64_t a4, uint32_t a5, uint8_t a6, uint64_t a7,
+                      uint32_t a8, uint8_t a9, float a10, float a11, uint64_t a12, uint64_t a13) {
+  ex_val(1, kXSound), ex_val(1, uint64_t(list - ts::Oracle::get().exe.base)), ex_val(1, hash), ex_val(1, h);
+  ex_val(1, a4), ex_val(1, a5), ex_val(1, a6), ex_val(1, a7), ex_val(1, a8), ex_val(1, a9), ex_val(1, a10);
+  ex_val(1, a11), ex_val(1, a12), ex_val(1, a13);
+}
+struct ExPort final : WallRunExitCalls {
+  void BaseExit() override { ex_val(0, kXBase), ex_val(0, ex.next); }
+  void AbilityUnlock() override {
+    if (ex.has[kSLock]) ex_val(0, kXUnlock), ex_val(0, 1u), ex_val(0, 3u);
+  }
+  void Cache2d8Exit() override {
+    if (ex.has[kS2d8]) ex_val(0, kX2d8);
+  }
+  void ClearD8870() override {
+    if (ex.has[kSD8]) std::memset(ex.d8[0] + 0x870, 0, 4);
+  }
+  void MoverSetFlag(uint32_t bit) override {
+    if (ex.has[kSMover]) *reinterpret_cast<uint32_t*>(ex.mover[0] + 0x154) |= bit;
+  }
+  void MoverClearFlag(uint32_t bit) override {
+    if (ex.has[kSMover]) *reinterpret_cast<uint32_t*>(ex.mover[0] + 0x154) &= ~bit;
+  }
+  void ManagerExit(float t) override {
+    if (ex.has[kSMgr]) ex_val(0, kXMgr), ex_val(0, t);
+  }
+  void CameraExit() override {
+    if (!ex.has[kSCam]) return;
+    ex.cam[0][0xd0] &= 0x5f;
+    std::memset(ex.cam[0] + 0x13c, 0, 8);
+    std::memset(ex.cam[0] + 0x144, 0, 4);
+    ex_val(0, kXCam), ex_val(0, Vec3{0.0f, 0.0f, 0.0f});
+  }
+  void CameraClearE64() override {
+    if (ex.has[kSCam]) ex.cam[0][0xe64] = 0;
+  }
+  void TrackerJumpBlend(float t) override {
+    if (ex.has[kSTrk]) ex_val(0, kXJumpBlend), ex_val(0, t), ex_val(0, t);
+  }
+  void TrackerJumpExit() override {
+    if (!ex.has[kSTrk]) return;
+    ex_val(0, kXRelease), ex_val(0, 1.0f), ex_val(0, 1.0f);
+    ex_val(0, kX3d0), ex_val(0, 1.0f);
+    ex_val(0, kX3d8), ex_val(0, 1.0f);
+  }
+  void ExitSound() override {
+    ex_val(0, kXHandle);
+    ex_val(0, kXSound), ex_val(0, uint64_t(0xbb51c20)), ex_val(0, 0x9d2744efu), ex_val(0, ex.handle);
+    ex_val(0, uint64_t(0)), ex_val(0, 0u), ex_val(0, uint8_t(0)), ex_val(0, uint64_t(0)), ex_val(0, 0u);
+    ex_val(0, uint8_t(1)), ex_val(0, 0.0f), ex_val(0, 0.0f), ex_val(0, uint64_t(0)), ex_val(0, uint64_t(0));
+  }
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2284,5 +2373,73 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "0x1422150: %d of %d leave; requests corner hook %d, idle %d, portal %d; third jump tried %d\n",
                n_true, n, g_ct_req[0], g_ct_req[1], g_ct_req[2], n_jump3);
+
+  // 0x1422f60 OnExit with its base 0x1414280; 0x14156a0 runs as it is.
+  {
+    const std::pair<uint32_t, const void*> patches[] = {
+        {0x119f330, (const void*)&s_ex_base},       {0xf20c50, (const void*)&s_ex_2d8},
+        {0x1060790, (const void*)&s_ex_cam},        {0xf33280, (const void*)&s_ex_jump_blend},
+        {0xf33110, (const void*)&s_ex_release},     {0xf332d0, (const void*)&s_ex_3d0},
+        {0xf32890, (const void*)&s_ex_3d8},         {0x29ba730, (const void*)&s_ex_handle},
+        {0x2a3eea0, (const void*)&s_ex_sound},
+    };
+    for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
+    ex.lock_vtable[0x58 / 8] = (const void*)&s_ex_unlock;
+    ex.mgr_vtable[0x70 / 8] = (const void*)&s_ex_mgr;
+    const uint64_t lv = (uint64_t)ex.lock_vtable, mv = (uint64_t)ex.mgr_vtable;
+    std::memcpy(ex.lock, &lv, 8);
+    std::memcpy(ex.mgr, &mv, 8);
+  }
+  auto o_onexit = o.fn<MSABI void (*)(void*, uint64_t)>(0x1422f60);
+  int n_sounds = 0, n_blend = 0;
+  for (int i = 0; i < n; ++i) {
+    for (bool& h : ex.has) h = !r.chance(15);
+    const std::pair<ExSlot, std::pair<uint32_t, const void*>> slots[] = {
+        {kSLock, {0x60, ex.lock}},   {kS2d8, {0x2d8, ex.c2d8}},     {kSD8, {0xd8, ex.d8[1]}},  {kSMover, {0xf8, ex.mover[1]}},
+        {kSMgr, {0xf0, ex.mgr}},     {kSCam, {0x108, ex.cam[1]}},   {kSTrk, {0x250, ex.trk}},
+    };
+    for (auto [s, at] : slots) {
+      const uint64_t p = ex.has[s] ? (uint64_t)at.second : 0;
+      std::memcpy(ex.cache + at.first, &p, 8);
+    }
+    for (auto* m : {ex.d8[0], ex.mover[0], ex.cam[0]}) {
+      const size_t sz = m == ex.d8[0] ? sizeof ex.d8[0] : m == ex.mover[0] ? sizeof ex.mover[0] : sizeof ex.cam[0];
+      for (size_t j = 0; j < sz; ++j) m[j] = uint8_t(r.next());
+    }
+    std::memcpy(ex.d8[1], ex.d8[0], sizeof ex.d8[0]);
+    std::memcpy(ex.mover[1], ex.mover[0], sizeof ex.mover[0]);
+    std::memcpy(ex.cam[1], ex.cam[0], sizeof ex.cam[0]);
+    ex.next = r.chance(30) ? 0 : r.next();
+    ex.handle = uint32_t(r.next());
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    std::memcpy(&a, &drv_vtable, 8);
+    a.cache = (uint64_t)ex.cache;
+    a.mover_f18 = r.chance(50) ? uint8_t(r.next()) : 0;
+    a.f300 = r.chance(50) ? uint8_t(r.next()) : 0;
+    a.jump_exit = r.chance(50) ? uint8_t(r.next()) : 0;
+    a.exit_contact = r.chance(50) ? uint8_t(r.next()) : 0;
+    switch (r.next() % 6) {
+      case 0: a.exit_blend = 0.0001f; break;
+      case 1: a.exit_blend = std::nextafter(0.0001f, 1.0f); break;
+      case 2: a.exit_blend = std::nanf(""); break;
+      case 3: a.exit_blend = r.chance(50) ? 0.0f : -0.0f; break;
+      default: a.exit_blend = r.any(1);
+    }
+    b = a;
+    ex.log[0].clear(), ex.log[1].clear();
+    o_onexit(&a, ex.next);
+    static ExPort xp;
+    OnExit(b, ex.next != 0, xp);
+    n_sounds += a.exit_contact && ex.next;
+    n_blend += ex.has[kSTrk] && a.exit_blend > 0.0001f;
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1422f60", i);
+    k.eq_bytes(ex.log[0], ex.log[1], "0x1422f60 calls", i);
+    k.eq_bytes(span_of(ex.d8[0], sizeof ex.d8[0]), span_of(ex.d8[1], sizeof ex.d8[1]), "0x1422f60 cache+0xd8", i);
+    k.eq_bytes(span_of(ex.mover[0], sizeof ex.mover[0]), span_of(ex.mover[1], sizeof ex.mover[1]), "0x1422f60 mover", i);
+    k.eq_bytes(span_of(ex.cam[0], sizeof ex.cam[0]), span_of(ex.cam[1], sizeof ex.cam[1]), "0x1422f60 camera", i);
+  }
+  std::fprintf(stderr, "0x1422f60: %d of %d exit sounds, %d jump blends\n", n_sounds, n, n_blend);
   return k.report();
 }

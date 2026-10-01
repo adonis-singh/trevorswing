@@ -305,4 +305,28 @@ struct WallRunExits {
 // (exit_blend and jump_exit say how). probe = [cache+0x290].
 bool CheckTransitions(WallRunMove& d, const WallRunProbe& probe, WallRunExits& x, WallRunWorld& w);
 
+// The engine side of OnExit 0x1422f60. Each call does nothing when its cache slot is null.
+struct WallRunExitCalls {
+  virtual void BaseExit() = 0;                  // HeroStateBaseLocal::OnExit 0x119f330(this, next)
+  virtual void AbilityUnlock() = 0;             // HeroAbilityLock [cache+0x60] vf+0x58(1, 3)
+  virtual void Cache2d8Exit() = 0;              // [cache+0x2d8] 0xf20c50: u32 +0x24c decremented down to 0
+  virtual void ClearD8870() = 0;                // [cache+0xd8] u32 +0x870 = 0
+  virtual void MoverSetFlag(uint32_t bit) = 0;  // [cache+0xf8] +0x154 |= bit
+  virtual void MoverClearFlag(uint32_t bit) = 0;  // [cache+0xf8] +0x154 &= ~bit
+  virtual void ManagerExit(float t) = 0;        // 0x14156a0: HeroMoverManager [cache+0xf0] vf+0x70(m, t)
+  // HeroCameraManager [cache+0x108]: +0xd0 &= 0x5f, u64 +0x13c = 0, u32 +0x144 = 0, 0x1060790(c, &zero).
+  virtual void CameraExit() = 0;
+  virtual void CameraClearE64() = 0;            // HeroCameraManager byte +0xe64 = 0
+  virtual void TrackerJumpBlend(float t) = 0;   // HeroTraversalTracker [cache+0x250]: HTT_SetJumpBlend 0xf33280(trk, t, t)
+  // HTT_SetReleaseBlend 0xf33110(trk, 1, 1), HTT_SetF3d0 0xf332d0(trk, 1), HTT_SetF3d8 0xf32890(trk, 1).
+  virtual void TrackerJumpExit() = 0;
+  // 0x29ba730(this, &h); 0x2a3eea0(0x14bb51c20, 0x9d2744ef, h, 0, 0, 0, 0, 0, 1, 0.0f, 0.0f, 0, 0).
+  virtual void ExitSound() = 0;
+};
+
+// 0x1422f60 (vf13, this, next): base 0x1414280 (base exit, unlock, [cache+0x2d8] exit), mover flags, manager
+// exit, unlock again, camera reset, tracker blends from exit_blend / jump_exit, and the exit sound after a
+// character contact when there is a next state.
+void OnExit(const WallRunMove& d, bool has_next, WallRunExitCalls& x);
+
 }  // namespace msm2::wallrun
