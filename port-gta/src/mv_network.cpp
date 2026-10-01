@@ -530,18 +530,21 @@ struct Eval {
     }
   }
 
-  // `w`: the weight of this node in the pose (product of blend weights from the root); clip tags below
-  // kTagWeight are not reported (0x1fc8080).
+  // `w`: the weight of this node for tag reporting, the product of blend and transition weights up to the nearest
+  // enclosing state machine; a state machine restarts it at 1 for its layers that have weight, an inlined machine
+  // passes it through (heels in ts_run_stop, sync_sprint_stop and sync_terrain). Clip tags below kTagWeight are not
+  // reported (0x1fc8080).
   static constexpr float kTagWeight = 0.01f;
 
   void update(Instance::Inst& in, float dt, float w) {
     const Node& n = net.nodes[in.node];
     switch (n.type) {
-      case NodeType::State:
+      case NodeType::State: {
         if (!leaving) applyState(in);
         update(*in.kids[0], dt, w);
         outputs(in);
         return;
+      }
       case NodeType::StateMachine:
       case NodeType::InlinedStateMachine: {
         if (in.fallback) update(*in.fallback, dt, w);
@@ -583,7 +586,7 @@ struct Eval {
           for (size_t j = i + 1; j < in.layers.size(); j++) lw *= 1 - curve(in.layers[j].modifier, in.layers[j].t);
           const bool was = leaving;
           leaving = was || i + 1 < in.layers.size();
-          update(*in.layers[i].state, dt, lw);
+          update(*in.layers[i].state, dt, n.type == NodeType::StateMachine && lw > 0 ? 1.f : lw);
           leaving = was;
           if (in.layers[i].sync) transitionSync(in, i);
         }
