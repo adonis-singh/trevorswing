@@ -319,7 +319,6 @@ struct Instance::Inst {
   bool phaseSet = false;
   float phase = 0;
   std::unique_ptr<Synchronizer> sync;  // Blend, AddSubtract, Merge, BlendN with Tag sync
-  bool arriving = false;  // the root of a state its machine's transition is blending in
   // state machines: layers[0] oldest; layer i > 0 blends in over its transition; the last is the active state
   struct Layer {
     std::unique_ptr<Inst> state;
@@ -575,15 +574,13 @@ struct Eval {
           l.t = l.duration > 0 ? std::min(1.f, l.t + dt / l.duration) : 1.f;
         }
         for (size_t i = 0; i < in.layers.size(); i++) {
-          // A layer reports no tags on its first update when its transition has no synchronizer or its machine is
-          // arriving (sync_terrain 5812, sync_sprint_stop 1995).
-          const bool silent = i > 0 && (!in.layers[i].sync || in.arriving) && in.layers[i].duration > 0 &&
-                              in.layers[i].tPrev == 0;
+          // A layer reports no tags on its first update when its transition has no synchronizer or its state's root
+          // is not an inlined machine (walk->run at sync_terrain 5812 and 5942; 279eb820->2ff5e9c0 at sync_sprint_stop
+          // 2094 reports).
+          const bool silent = i > 0 && (!in.layers[i].sync || !inlinedRoot(*in.layers[i].state)) &&
+                              in.layers[i].duration > 0 && in.layers[i].tPrev == 0;
           float lw = silent ? 0.f : w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
           for (size_t j = i + 1; j < in.layers.size(); j++) lw *= 1 - curve(in.layers[j].modifier, in.layers[j].t);
-          Instance::Inst* root = in.layers[i].state.get();
-          while (net.nodes[root->node].type == NodeType::State) root = root->kids[0].get();
-          root->arriving = i > 0;
           const bool was = leaving;
           leaving = was || i + 1 < in.layers.size();
           update(*in.layers[i].state, dt, lw);
@@ -811,22 +808,28 @@ struct Eval {
     endCollect(s);
   }
 
+  // A state whose root node is an inlined state machine.
+  bool inlinedRoot(const Instance::Inst& state) const {
+    const Node& st = net.nodes[state.node];
+    return st.type == NodeType::State && net.nodes[st.child].type == NodeType::InlinedStateMachine;
+  }
+
   // Transition blend k: child 0 is the blend of layers 0..k-1, child 1 the state of layer k (0x1fc3a10 sets split).
-  // A machine that is itself arriving over its parent's transition counts its old layers twice (GTA's weights in
-  // sync_terrain 5812-5826, sync_sprint_stop 1995). Approximate: GTA also doubles walk->run at sync_turns 7555 with
-  // no parent transition, and doubles the first frame of 279eb820->2ff5e9c0 (sprint_stop 2094); the crmt cause is
-  // not located.
+  // A layer whose state's root is an inlined machine counts twice (GTA's weights: walk a9696a25 as the old side at
+  // sync_terrain 5812 and sync_turns 7555, as the new side at sync_terrain 5934; both sides of 279eb820->2ff5e9c0 at
+  // sync_sprint_stop 2094). The crmt cause is not located.
   void transitionSync(Instance::Inst& sm, size_t k) {
     Synchronizer& s = *sm.layers[k].sync;
     float ck = curve(sm.layers[k].modifier, sm.layers[k].tPrev);
     beginCollect(s);
+    auto dbl = [&](size_t i) { return inlinedRoot(*sm.layers[i].state) ? 2.f : 1.f; };
     for (size_t i = 0; i < k; i++) {
-      float lw = (sm.arriving ? 2.f : 1.f) * (1.f - ck);
+      float lw = dbl(i) * (1.f - ck);
       for (size_t j = k - 1; j > i; j--) lw = (1.f - curve(sm.layers[j].modifier, sm.layers[j].t)) * lw;
       if (i > 0) lw = curve(sm.layers[i].modifier, sm.layers[i].t) * lw;
       collect(s, *sm.layers[i].state, lw, {s.synced, true, false, false});
     }
-    collect(s, *sm.layers[k].state, ck, {s.synced || s.split, true, false, s.split});
+    collect(s, *sm.layers[k].state, dbl(k) * ck, {s.synced || s.split, true, false, s.split});
     endCollect(s);
   }
 
