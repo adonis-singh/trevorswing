@@ -7,6 +7,7 @@ namespace msm2::launch {
 uint32_t CollectSwept(PerchRecord* const* ranked, uint32_t n, PerchRecord* out, uint32_t max, bool debugHits,
                       SweepQueries& q) {
   uint32_t count = 0;
+  out->Type = 0;
   for (uint32_t k = 0; k < n; k++) {
     PerchRecord& r = *ranked[k];
     r.Valid = 0;

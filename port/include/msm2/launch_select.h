@@ -76,7 +76,8 @@ struct SweepQueries {
   virtual Vec3 HitPos(uint64_t result) = 0;             // CollResult_HitPosition 0x2bf1a40(result, 0)
 };
 
-// 0x14582a0: copies the candidates whose sweeps are done and clear to out (at most max), returns the count.
+// 0x14582a0: out->Type = 0, then copies the candidates whose sweeps are done and clear to out (at most max);
+// returns the count.
 uint32_t CollectSwept(PerchRecord* const* ranked, uint32_t n, PerchRecord* out, uint32_t max, bool debugHits,
                       SweepQueries& q);
 
