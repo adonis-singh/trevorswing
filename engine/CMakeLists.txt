@@ -98,14 +98,19 @@ add_executable(tse_cruise_replay tests/cruise_replay.cpp ${CMAKE_CURRENT_SOURCE_
 target_link_libraries(tse_cruise_replay tse_traffic tsrec)
 
 # Game clock, weather, wanted level (src/ambient) vs the exe's code.
-add_library(tse_ambient STATIC src/ambient/clock.cpp src/ambient/weather.cpp)
-target_include_directories(tse_ambient PUBLIC include)
+add_library(tse_ambient STATIC src/ambient/clock.cpp src/ambient/weather.cpp src/ambient/weather_load.cpp src/ambient/ambient.cpp src/ambient/wanted.cpp)
+target_link_libraries(tse_ambient PUBLIC tse_core)
 add_executable(tse_clock_oracle tests/clock_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_clock_oracle tse_ambient)
 add_test(NAME clock_oracle COMMAND tse_clock_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(tse_weather_oracle tests/weather_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_weather_oracle tse_ambient)
 add_test(NAME weather_oracle COMMAND tse_weather_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_wanted_oracle tests/wanted_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_wanted_oracle tse_ambient)
+add_test(NAME wanted_oracle COMMAND tse_wanted_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_ambient_live tests/ambient_live.cpp)
+target_link_libraries(tse_ambient_live tse_ambient)
 
 # Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
 # (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.

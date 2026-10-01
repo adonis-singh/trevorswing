@@ -4,6 +4,12 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
+
+namespace tse {
+class CacheFile;
+}
 
 namespace tse::ambient {
 
@@ -100,6 +106,9 @@ struct WeatherFrame {
     float windScale;           // 0x481c350
     float cloudTransitionSec;  // [0x42d5a48] + 0x38
 };
+
+// weather.xml from the timecycle cache; names[i] = WeatherType i's Name.
+void weatherLoad(Weather& w, std::vector<std::string>& names, const CacheFile& timecycle);
 
 void weatherUpdate(Weather& w, WeatherGlobals& g, WeatherRng& r, const WeatherFrame& f);  // 0x12cff80
 void weatherSetNow(Weather& w, uint32_t type);   // 0x12d2350 (SET_WEATHER_TYPE_NOW)
