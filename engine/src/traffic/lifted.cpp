@@ -85,6 +85,10 @@ uint64_t crtRand() {
     *gRouteWorld.crtRand = *gRouteWorld.crtRand * 214013u + 2531011u;
     return *gRouteWorld.crtRand >> 16 & 0x7fff;
 }
+void liftNotTranslated(uint64_t rva) {
+    std::fprintf(stderr, "traffic: reached 0x%llx, not translated\n", (unsigned long long)rva);
+    std::abort();
+}
 void liftBadTarget(uint64_t site, uint64_t target) {
     std::fprintf(stderr, "traffic: call at %#llx reached unlifted %#llx\n", (unsigned long long)site,
                  (unsigned long long)target);
@@ -107,10 +111,7 @@ void followRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, uint
                                      reinterpret_cast<const void*>(laneChange), reinterpret_cast<const void*>(p6));
 }
 
-#include "lifted/f87830.inc"
-#include "lifted/f87c30.inc"
-#include "lifted/f87fb0.inc"
-#include "lifted/f881d0.inc"
+#include "lifted/f87540.inc"
 
 }  // namespace
 
@@ -160,23 +161,8 @@ void FollowRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, bool
     followRouteBuild(helper, vehicle, nodeList, p4, laneChange, p6);
 }
 
-uint32_t CruiseState0Enter(uint64_t task) {
-    return uint32_t(ff87830::liftedCruiseState0Enter(reinterpret_cast<const void*>(task)));
-}
-uint32_t CruiseState0Update(uint64_t task) {
-    return uint32_t(ff87c30::liftedCruiseState0Update(reinterpret_cast<const void*>(task)));
+uint32_t CruiseUpdateFSM(uint64_t task, uint32_t state, uint32_t event) {
+    return uint32_t(ff87540::liftedCruiseUpdateFSM(reinterpret_cast<const void*>(task), state, event));
 }
 
-}  // namespace tse::traffic
-
-namespace tse::traffic {
-uint32_t CruiseState2Enter(uint64_t task) {
-    return uint32_t(ff87fb0::liftedCruiseState2Enter(reinterpret_cast<const void*>(task)));
-}
-}  // namespace tse::traffic
-
-namespace tse::traffic {
-uint32_t CruiseState2Update(uint64_t task) {
-    return uint32_t(ff881d0::liftedCruiseState2Update(reinterpret_cast<const void*>(task)));
-}
 }  // namespace tse::traffic

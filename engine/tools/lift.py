@@ -94,8 +94,10 @@ def is_entry(im, rva):
 
 def jump_table(im, seen, jmp):
     """MSVC's switch 'cmp I32, N; ja D; lea T, [rip+tb]; movsxd R, dword ptr [T + I*4]; add R, T; jmp R' (the
-    already decoded instructions before jmp R). Returns (movsxd rva, index register, [(case, target rva)], [add, jmp]):
-    the movsxd becomes a switch on the index, add and jmp are not emitted."""
+    already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R between add and
+    jmp. Returns (movsxd rva, index register, [(case, target rva)], [add, between..., jmp], [between...]): the
+    movsxd becomes a switch on the index (read before the between instructions, which are emitted there); add,
+    the between instructions and jmp are not emitted at their own addresses."""
     a = jmp.address - BASE
 
     def before(x):
@@ -105,6 +107,11 @@ def jump_table(im, seen, jmp):
         raise SystemExit(f"jump table at 0x{a:x}: no instruction before 0x{x.address - BASE:x}")
 
     add = before(jmp)
+    between = []
+    while (add.mnemonic == "mov" and add.operands[1].type == x86.X86_OP_IMM and add.operands[0].type == x86.X86_OP_REG
+           and add.operands[0].reg != jmp.operands[0].reg):
+        between.insert(0, add)
+        add = before(add)
     mov = before(add)
     lea = before(mov)
     ja = before(lea)
@@ -124,7 +131,7 @@ def jump_table(im, seen, jmp):
     for k in range(cmp.operands[1].imm + 1):
         e = struct.unpack("<i", im.bytes(tb + 4 * k, 4))[0]
         cases.append((k, tb + e))
-    return mov.address - BASE, mm.index, cases, [add, jmp]
+    return mov.address - BASE, mm.index, cases, [add] + between + [jmp], between
 
 
 def function_insns(im, md, rva, sites=(), executed=None):
@@ -337,7 +344,11 @@ class Lifter:
                     r = GPR[self.reg(i.operands[0].reg)][0]
                     x = f"g[{GPR[self.reg(p[1])][0]}]"
                     cases = " ".join(f"case {k}: g[{r}] = G({t:#x}ull); goto L{t:x};" for k, t in p[2])
-                    self.emit(f"switch ({x}) {{ {cases} default: liftBadTarget({a:#x}, {x}); }}")
+                    self.emit(f"{{ uint64_t jtIndex = {x};")
+                    for k in p[4]:
+                        self.out.append(f"    // {k.address - BASE:x}: {k.mnemonic} {k.op_str}")
+                        self.one(k)
+                    self.emit(f"switch (jtIndex) {{ {cases} default: liftBadTarget({a:#x}, jtIndex); }} }}")
                     continue
                 self.emit("goto Lret;" if p[0] == "ret" else f"goto L{p[1]:x};")
                 continue
@@ -744,6 +755,19 @@ class Lifter:
             else:
                 expr = f"static_cast<uint64_t>(static_cast<int64_t>(static_cast<{STYPE[bits]}>(a)) >> c)"
             E(f"{{ uint64_t a = {a}, c = {cnt}; if (c) {{ uint64_t r = {expr} & {MASK[bits]}; {self.flags_logic('r', bits)}")
+            E("  " + self.iwrite(i, d, "r") + " } }")
+            return
+        if m in ("shld", "shrd"):
+            d, s, c = ops
+            bits = d.size * 8
+            cnt = f"({self.iread(i, c)} & {63 if bits == 64 else 31})"
+            a, b = self.iread(i, d), self.iread(i, s)
+            if m == "shld":
+                expr, cf = f"((a << c) | (b >> ({bits} - c)))", f"cf = (a >> ({bits} - c)) & 1;"
+            else:
+                expr, cf = f"((a >> c) | (b << ({bits} - c)))", "cf = (a >> (c - 1)) & 1;"
+            E(f"{{ uint64_t a = {a}, b = {b}, c = {cnt}; if (c) {{ uint64_t r = {expr} & {MASK[bits]}; "
+              f"{self.flags_logic('r', bits)} {cf}")
             E("  " + self.iwrite(i, d, "r") + " } }")
             return
         if m in ("rol", "ror"):

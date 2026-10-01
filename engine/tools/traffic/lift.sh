@@ -123,6 +123,10 @@ tasks=(
   $(for s in 1615155 1615186 1615195 16151ac 16151cb 16151e8 1615202; do echo "--site $s=@1619fd0"; done)
   # vehicle gadgets (+0xc88): only with driving flag 0x100000
   --site 'ddf521=__builtin_trap();'
+  # cruise UpdateFSM 0xf87540: restart vf 0x2a0; states 3-10 (OnEnter / OnUpdate / OnExit) not translated yet
+  --site 'f875b6=@f86a90'
+  $(for f in f89030 f89180 f89710 f89850 f89950 f89b30 f89d00 f89e10 f89e50 f89fa0 f8a090 f8a1f0 f8a220 f8a370 \
+      f8a440 f8a550 f8a5b0; do echo "--call $f=liftNotTranslated(0x$f);"; done)
 )
 lift() { python3 engine/tools/lift.py "$@" --follow "${common[@]}" "${tasks[@]}"; }
 # G(rva) is left only for code addresses (.text ends at 0x247a400: jump tables); any other G( is an unmapped global
@@ -137,8 +141,5 @@ if [ "${1:-}" = check ]; then lift "$2" x 'rcx:ptr->eax' --check "${@:3}" | tail
 if [ "${1:-}" = open ]; then lift "$2" x 'rcx:ptr->eax' --open-sites "${@:3}"; exit; fi
 lift 1621d30 liftedFollowRouteBuild 'rcx:ptr,rdx:ptr,r8:ptr,r9:u32,s28:ptr,s30:ptr->void' \
   > engine/src/traffic/lifted/1621d30.inc
-lift f87830 liftedCruiseState0Enter 'rcx:ptr->eax' > engine/src/traffic/lifted/f87830.inc
-lift f87c30 liftedCruiseState0Update 'rcx:ptr->eax' > engine/src/traffic/lifted/f87c30.inc
-lift f87fb0 liftedCruiseState2Enter 'rcx:ptr->eax' > engine/src/traffic/lifted/f87fb0.inc
-lift f881d0 liftedCruiseState2Update 'rcx:ptr->eax' > engine/src/traffic/lifted/f881d0.inc
+lift f87540 liftedCruiseUpdateFSM 'rcx:ptr,rdx:u32,r8:u32->eax' > engine/src/traffic/lifted/f87540.inc
 for f in engine/src/traffic/lifted/*.inc; do unmapped "$f"; done

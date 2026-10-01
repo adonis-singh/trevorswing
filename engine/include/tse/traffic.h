@@ -159,15 +159,12 @@ void InitGlobals(const paths::PathFind& pf);
 // laneChange: CTaskVehicleCruiseNew +0x598 (flagged when the helper had bit 0 of +0x2c set) or 0.
 void FollowRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, bool p4, uint64_t laneChange, bool p6);
 
-// CTaskVehicleCruiseNew (vtable 0x2648950) state 0 (find route): OnEnter 0xf87830 starts the route search into
-// the node list at +0x108 (allocated on first use); OnUpdate 0xf87c30 runs it and builds the follow route.
-uint32_t CruiseState0Enter(uint64_t task);
-uint32_t CruiseState0Update(uint64_t task);
-// State 2 (follow route) OnEnter 0xf87fb0: target speed 0xf8b570 into +0x5b8, creates the goto-with-avoidance
-// subtask (0x1cc, vtable 0x264ae10) through gAlloc and sets it with SetSubTask.
-uint32_t CruiseState2Enter(uint64_t task);
-// State 2 OnUpdate 0xf881d0: follow-route progress, lane change, target speed, obstruction checks; the convertible
-// roof (0xeb7e40 / 0xeb7f10) and a driver running task 0x35 are traps.
-uint32_t CruiseState2Update(uint64_t task);
+// CTaskVehicleCruiseNew (vtable 0x2648950) UpdateFSM 0xf87540 (vf 0xa0; event 0 OnEnter, 1 OnUpdate). State 0
+// (find route): OnEnter 0xf87830 starts the route search into the node list at +0x108 (allocated on first use),
+// OnUpdate 0xf87c30 runs it and builds the follow route. State 2 (follow route): OnEnter 0xf87fb0 sets the target
+// speed 0xf8b570 into +0x5b8 and creates the goto-with-avoidance subtask (0x1cc, vtable 0x264ae10) through gAlloc;
+// OnUpdate 0xf881d0 does follow-route progress, lane change, target speed and obstruction checks. The convertible
+// roof (0xeb7e40 / 0xeb7f10), a driver running task 0x35 and states 3-10 are not translated (fatal).
+uint32_t CruiseUpdateFSM(uint64_t task, uint32_t state, uint32_t event);
 
 }  // namespace tse::traffic

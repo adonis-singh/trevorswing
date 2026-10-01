@@ -8,7 +8,8 @@
 // A call is complete when both sides read only recorded memory and made only recorded host calls, and neither
 // called rand (its state is per thread in ucrt and not recorded). For complete calls the exe's result must equal the
 // recording (the recording is enough) and the translation's must equal both.
-//   tse_cruise_replay <paths.tsc> <GTA5_Enhanced.dump.exe> <recording dir> [hook (cruise_s2)] [max calls]
+// Only states 0 and 2 are translated; calls in other states are counted per state and event.
+//   tse_cruise_replay <paths.tsc> <GTA5_Enhanced.dump.exe> <recording dir> [max calls]
 #include <asm/prctl.h>
 #include <signal.h>
 #include <sys/mman.h>
@@ -232,9 +233,9 @@ struct Count {
 
 int main(int argc, char** argv) {
     if (argc < 4)
-        fatal("usage: tse_cruise_replay <paths.tsc> <GTA5_Enhanced.dump.exe> <recording dir> [hook] [max calls]");
-    const std::string hookName = argc > 4 ? argv[4] : "cruise_s2";
-    const uint64_t maxCalls = argc > 5 ? std::strtoull(argv[5], nullptr, 0) : ~0ull;
+        fatal("usage: tse_cruise_replay <paths.tsc> <GTA5_Enhanced.dump.exe> <recording dir> [max calls]");
+    const std::string hookName = "cruise_fsm";
+    const uint64_t maxCalls = argc > 4 ? std::strtoull(argv[4], nullptr, 0) : ~0ull;
     paths::PathFind pf(argv[1]);
     std::string home = getenv("HOME");
     pe::Image ucrt = pe::map(home + UCRT);
@@ -306,18 +307,7 @@ int main(int argc, char** argv) {
     traffic::gAlloc = hostTaskAlloc, traffic::gAllocAligned = hostAlignedAlloc, traffic::gDeleteTask = hostDeleteTask;
     traffic::gRouteWorld.mwc = &g_mwcTranslation, traffic::gRouteWorld.crtRand = &g_randTranslation;
 
-    using StateFn = uint32_t(MS*)(void*);
-    using TransFn = uint32_t (*)(uint64_t);
-    const std::map<std::string, std::pair<uint32_t, TransFn>> fns = {
-        {"cruise_s2", {0xf881d0, traffic::CruiseState2Update}},
-        {"cruise_s2e", {0xf87fb0, traffic::CruiseState2Enter}},
-        {"cruise_s0", {0xf87c30, traffic::CruiseState0Update}},
-        {"cruise_s0e", {0xf87830, traffic::CruiseState0Enter}},
-    };
-    auto fn = fns.find(hookName);
-    if (fn == fns.end()) fatal("cruise replay: unknown hook " + hookName);
-    auto exeFn = reinterpret_cast<StateFn>(g_exe.va(fn->second.first));
-    TransFn transFn = fn->second.second;
+    auto exeFsm = reinterpret_cast<uint32_t(MS*)(void*, uint32_t, uint32_t)>(g_exe.va(0xf87540));
 
     std::vector<uint8_t> pristine(at(kDataLo), at(kDataHi));
     const uint8_t* regionSlots = nullptr;
@@ -326,8 +316,15 @@ int main(int argc, char** argv) {
     uint64_t replayed = 0, incRand = 0, incPage = 0, incHost = 0, slotsMissing = 0, dlcSlots = 0;
     std::map<std::string, uint64_t> labelMismatch, labelMismatchExe;
     std::map<uint64_t, uint64_t> missingRips;
+    std::map<std::pair<uint32_t, uint32_t>, uint64_t> byStateEvent, untranslated;
     for (const ts::Call& call : calls) {
         if (replayed >= maxCalls) break;
+        const uint32_t state = uint32_t(call.pre_regs().rdx), event = uint32_t(call.pre_regs().r8);
+        byStateEvent[{state, event}]++;
+        if (state != 0 && state != 2) {
+            untranslated[{state, event}]++;
+            continue;
+        }
         replayed++;
         std::memcpy(at(kDataLo), pristine.data(), pristine.size());
         std::vector<const ts::Dump*> heapDumps;
@@ -392,7 +389,7 @@ int main(int argc, char** argv) {
         g_faultPages.clear();
         g_host.cursor.clear();
         g_phase = "exe";
-        uint32_t exeRet = exeFn((void*)task);
+        uint32_t exeRet = exeFsm((void*)task, state, event);
         Incomplete incExe = g_inc;
         std::vector<std::vector<uint8_t>> exeOut;
         for (auto& d : call.post->dumps)
@@ -407,7 +404,7 @@ int main(int argc, char** argv) {
         g_inc = {};
         g_host.cursor.clear();
         g_phase = "translation";
-        uint32_t transRet = transFn(task);
+        uint32_t transRet = traffic::CruiseUpdateFSM(task, state, event);
         Incomplete incTrans = g_inc;
         // The translation's image ranges back into the mapped image, where the post dumps are compared.
         for (size_t k = 0; k < traffic::kImageGlobalCount; k++) {
@@ -462,6 +459,11 @@ int main(int argc, char** argv) {
                 hookName.c_str(), (unsigned long long)replayed, calls.size(), (unsigned long long)incRand,
                 (unsigned long long)incPage, (unsigned long long)incHost, (unsigned long long)slotsMissing,
                 (unsigned long long)dlcSlots);
+    std::printf("  calls by (state, event):");
+    for (auto [se, n] : byStateEvent) std::printf(" (%u,%u):%llu", se.first, se.second, (unsigned long long)n);
+    std::printf("\n  not translated:");
+    for (auto [se, n] : untranslated) std::printf(" (%u,%u):%llu", se.first, se.second, (unsigned long long)n);
+    std::printf("\n");
     for (auto [label, n] : labelMismatchExe) std::printf("  exe != recording in %s: %llu\n", label.c_str(), (unsigned long long)n);
     for (auto [label, n] : labelMismatch) std::printf("  translation != recording in %s: %llu\n", label.c_str(), (unsigned long long)n);
     int shown = 0;

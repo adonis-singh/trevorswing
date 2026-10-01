@@ -4,9 +4,10 @@
 // is saved, the exe runs, the result is kept, the arena is restored and the translation runs; the two arenas must
 // be equal byte for byte. The exe's globals are the engine's (InitGlobals) copied into the dump.
 //   0x1621d30 follow-route build, on node lists from the engine's route search (wander).
-//   CTaskVehicleCruiseNew state 0: OnEnter 0xf87830, then OnUpdate 0xf87c30 while the state stays 0, both with the
-//   route search translated, on the same world as tse_route_oracle: rand import bound to an LCG, MWC 0x286ad30,
-//   camera frame / viewport test fakes, no player, empty vehicle pool.
+//   CTaskVehicleCruiseNew through its UpdateFSM 0xf87540 on both sides: state 0 OnEnter 0xf87830, then OnUpdate
+//   0xf87c30 while the state stays 0, both with the route search translated, on the same world as
+//   tse_route_oracle: rand import bound to an LCG, MWC 0x286ad30, camera frame / viewport test fakes, no player,
+//   empty vehicle pool.
 //   The path server probe (0x16195e0 / 0x1619530 / 0x1618860) is one fake for both sides, with a call log.
 //   State 2 OnEnter 0xf87fb0 on the tasks state 0 left in state 2: target speed, the goto-with-avoidance subtask.
 //   Regd references are plain pointers on both sides (0x33e90 / 0x8ba40 / 0x33580 stubbed in the exe), the task
@@ -311,10 +312,7 @@ int main(int argc, char** argv) {
     uint64_t& portVisCalls = g_portVisCalls;
     traffic::gSphereVisible = portVisible, traffic::gCameraFrame = portCamera;
     traffic::gRouteWorld.crtRand = &portRand, traffic::gRouteWorld.mwc = &portMwc;
-    auto fState0Enter = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf87830));
-    auto fState0Update = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf87c30));
-    auto fState2Enter = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf87fb0));
-    auto fState2Update = reinterpret_cast<uint32_t(MS*)(void*)>(exe.va(0xf881d0));
+    auto fsm = reinterpret_cast<uint32_t(MS*)(void*, uint32_t, uint32_t)>(exe.va(0xf87540));
     auto build = reinterpret_cast<BuildFn>(exe.va(0x1621d30));
 
     std::vector<uint32_t> ids;
@@ -478,6 +476,7 @@ int main(int argc, char** argv) {
         put<uint64_t>(cruise, 0x10, (uint64_t)veh);
         put<uint64_t>(cruise, 0x20, (uint64_t)sub);
         put<uint64_t>(cruise, 0x108, (uint64_t)sc.search);
+        cruise[0xf1] = uint8_t((cruise[0xf1] & ~1) | coin(10));  // restart request (UpdateFSM -> vf 0x2a0)
         put<uint64_t>(sub, 0, 0x14264ae10);
         put<int16_t>(sub, 0x34, 0x1cc);
         put<uint8_t>(sub, 0x36, uint8_t(rng() % 6));
@@ -626,11 +625,11 @@ int main(int argc, char** argv) {
                 std::memcpy(traffic::gd2e97260 + 8, &times[k], 4);
                 if (k == 0) {
                     g_phase = exeSide ? "exe state 0 enter" : "translated state 0 enter";
-                    exeSide ? fState0Enter(t) : traffic::CruiseState0Enter((uint64_t)t);
+                    exeSide ? fsm(t, 0, 0) : traffic::CruiseUpdateFSM((uint64_t)t, 0, 0);
                 }
                 if (t[0x36] != 0) break;
                 g_phase = exeSide ? "exe state 0 update" : "translated state 0 update";
-                exeSide ? fState0Update(t) : traffic::CruiseState0Update((uint64_t)t);
+                exeSide ? fsm(t, 0, 1) : traffic::CruiseUpdateFSM((uint64_t)t, 0, 1);
             }
         };
         runState0(true);
@@ -667,7 +666,7 @@ int main(int argc, char** argv) {
         std::memcpy(g_saved, g_arena, used + 0x1000);
         log0 = g_probeLog;
         g_phase = "exe state 2 enter";
-        fState2Enter(t);
+        fsm(t, 2, 0);
         size_t exeUsed = g_used;
         std::memcpy(g_exeOut, g_arena, exeUsed);
         saveGlobals();
@@ -676,7 +675,7 @@ int main(int argc, char** argv) {
         std::memcpy(g_arena, g_saved, used + 0x1000);
         g_used = used, g_probeLog = log0;
         g_phase = "translated state 2 enter";
-        traffic::CruiseState2Enter((uint64_t)t);
+        traffic::CruiseUpdateFSM((uint64_t)t, 2, 0);
         cState2.check(g_used == exeUsed);
         compareArena(cState2, i);
         cGlobals.check(globalsEqual());
@@ -708,7 +707,7 @@ int main(int argc, char** argv) {
                     put<uint32_t>(at(0x2e97268), 0, times2[k]), put<uint32_t>(at(0x2e9726c), 0, frame0 + k);
                     put<uint32_t>(traffic::gd2e97260, 8, times2[k]), put<uint32_t>(traffic::gd2e97260, 0xc, frame0 + k);
                     g_phase = exeSide ? "exe state 2 update" : "translated state 2 update";
-                    exeSide ? fState2Update(t) : traffic::CruiseState2Update((uint64_t)t);
+                    exeSide ? fsm(t, 2, 1) : traffic::CruiseUpdateFSM((uint64_t)t, 2, 1);
                     if (t[0x36] != 2) break;
                 }
             };
