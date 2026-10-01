@@ -69,10 +69,10 @@ uint32_t mix(uint32_t a, uint32_t b) {
     uint32_t h = a * 0x9e3779b1u ^ b * 0x85ebca77u;
     return h ^ (h >> 15);
 }
-// water height 0xb0c0c0: type 0 none, 1 ocean, 2 river from the position's bits; height near the position's z
-uint32_t fakeWaterHeight(uint64_t position, uint64_t height) {
+// water depth 0xb0c080: type 0 none, 1 ocean, 2 river from the position's bits; depth 0 in a quarter of them
+uint32_t fakeWaterDepth(uint64_t position, uint64_t depth) {
     uint32_t h = mix(get<uint32_t>(position), get<uint32_t>(position + 4));
-    put<float>(height, get<float>(position + 8) + float(int(h >> 8 & 0xff) - 128) * 0.05f);
+    put<float>(depth, (h >> 8 & 3) ? float(h >> 10 & 0xff) * 0.05f : 0.0f);
     return h % 3;
 }
 // river flow 0x3340d0: (x, y) from the position's bits
@@ -82,12 +82,12 @@ void fakeRiverFlow(uint64_t position, uint64_t flow) {
     put<float>(flow + 4, float(int(h >> 16) - 0x8000) * 1e-4f);
 }
 MS uint64_t exe_windAlloc(uint64_t size, uint64_t align) { return arenaAlloc(size, align); }
-MS uint32_t exe_windWaterHeight(uint64_t position, uint64_t height) { return fakeWaterHeight(position, height); }
+MS uint32_t exe_windWaterDepth(uint64_t position, uint64_t depth) { return fakeWaterDepth(position, depth); }
 MS void exe_riverFlow(uint64_t position, uint64_t flow) { fakeRiverFlow(position, flow); }
 
 struct OracleWindHost final : tse::wind::WindHost {
     uint64_t alloc(uint64_t size, uint64_t align) override { return arenaAlloc(size, align); }
-    uint32_t waterHeight(uint64_t position, uint64_t height) override { return fakeWaterHeight(position, height); }
+    uint32_t waterDepth(uint64_t position, uint64_t depth) override { return fakeWaterDepth(position, depth); }
     void riverFlow(uint64_t position, uint64_t flow) override { fakeRiverFlow(position, flow); }
 } g_windHost;
 
@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
     Exe ex = mapExe(argv[1]);
     auto at = [&](uint64_t rva) { return ex.at(rva); };
     patchJump(at(0x16b0), (const void*)&exe_windAlloc);
-    patchJump(at(0xb0c0c0), (const void*)&exe_windWaterHeight);
+    patchJump(at(0xb0c080), (const void*)&exe_windWaterDepth);
     patchJump(at(0x3340d0), (const void*)&exe_riverFlow);
     tse::wind::gWindHost = &g_windHost;
     auto exeInit = reinterpret_cast<void(MS*)(uint64_t, uint32_t)>(at(0x12cf3f0));

@@ -10,6 +10,8 @@ Square with the player invincible:
   wanted_shoot  no stars, a pistol fired 16 times among the pedestrians, then 25 s standing (gta-re/pads/wanted/shoot.pad)
   audio_walk    no stars, with audio.spec loaded (engine/tools/ambient/audio_spec.py): the run pad, then 20 s standing
                 on Del Perro Pier over the ocean; then the snapshot of the memory tse_ambient_replay misses (snap.bin)
+  wind_walk     no stars, thunder, with wind.spec loaded: the run pad, then 20 s on the pier; then the snapshot of the
+                memory tse_wind_replay misses
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
 Exit code 3 if another agent holds the lock.
@@ -32,7 +34,8 @@ import session  # noqa: E402
 OWNER = "engine-ambient"
 SPECS = ["frame", "wanted"]
 BUILD = REPO / "build/ambient"
-REPLAY = BUILD / "engine/tse_ambient_replay"
+AMBIENT_REPLAY = BUILD / "engine/tse_ambient_replay"
+WIND_REPLAY = BUILD / "engine/tse_wind_replay"
 RUN = REPO / "gta-re/pads/wanted/run_curves.pad"
 SHOOT = REPO / "gta-re/pads/wanted/shoot.pad"
 
@@ -69,15 +72,21 @@ def audio_walk():
     ctl.send("wait_frames", "1200", timeout=120)
 
 
-def fetch_snapshot(name, rounds=40):
-    """snap.bin: the game pages tse_ambient_replay misses on the recording, fetched until it misses none."""
+def wind_walk():
+    print("  thunder ->", gtactl.send("native SET_WEATHER_TYPE_NOW_PERSIST v s:THUNDER"), flush=True)
+    audio_walk()
+    print("  clear weather ->", gtactl.send("native CLEAR_WEATHER_TYPE_PERSIST v"), flush=True)
+
+
+def fetch_snapshot(name, replay, rounds=40):
+    """snap.bin: the game pages the replay misses on the recording, fetched until it misses none."""
     rec = REPO / "data/recordings/gta" / name
     snap, miss = rec / "snap.bin", rec / "missing.txt"
     base = int(ctl.send("base").split()[1], 16)
     snap.write_bytes(b"")
     have = set()
     for r in range(rounds):
-        p = subprocess.run([str(REPLAY), str(rec), "--calls", "400", "--missing", str(miss)], capture_output=True,
+        p = subprocess.run([str(replay), str(rec), "--calls", "400", "--missing", str(miss)], capture_output=True,
                            text=True, errors="replace", timeout=1800)
         if p.returncode not in (0, 1):
             sys.exit(f"snapshot round {r}: replay failed ({p.returncode}): {p.stderr.strip()[-2000:]}")
@@ -102,7 +111,9 @@ def fetch_snapshot(name, rounds=40):
 # name -> (wanted level, body, spec loaded before the recording, run after it while the game is up)
 SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad, None, None),
              "wanted_still": (2, still, None, None), "wanted_crime": (0, crime, None, None),
-             "wanted_shoot": (0, shoot, None, None), "audio_walk": (0, audio_walk, "audio", fetch_snapshot)}
+             "wanted_shoot": (0, shoot, None, None),
+             "audio_walk": (0, audio_walk, "audio", lambda n: fetch_snapshot(n, AMBIENT_REPLAY)),
+             "wind_walk": (0, wind_walk, "wind", lambda n: fetch_snapshot(n, WIND_REPLAY))}
 
 
 def main():
@@ -112,7 +123,7 @@ def main():
     try:
         # the plugin from HEAD, built while this session holds the gta5 lock (no game has the DLL loaded)
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
-        subprocess.run(["cmake", "--build", str(BUILD), "--target", "tse_ambient_replay"], check=True)
+        subprocess.run(["cmake", "--build", str(BUILD), "--target", "tse_ambient_replay", "tse_wind_replay"], check=True)
         session.start(False)
         for s in SPECS:
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)

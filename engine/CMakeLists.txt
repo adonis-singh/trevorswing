@@ -139,6 +139,12 @@ target_compile_definitions(tse_ambient_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_ambient_replay PRIVATE include)
 target_link_libraries(tse_ambient_replay tsrec tse_winemath)
+# The wind update translation on gta-re wind.spec recordings.
+add_executable(tse_wind_replay tests/wind_replay.cpp tests/lift_replay.cpp src/ambient/wind.cpp)
+target_compile_definitions(tse_wind_replay PRIVATE TSE_LIFT_REPLAY
+                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
+target_include_directories(tse_wind_replay PRIVATE include)
+target_link_libraries(tse_wind_replay tsrec tse_winemath)
 add_executable(tse_wanted_replay tests/wanted_replay.cpp)
 target_link_libraries(tse_wanted_replay tse_ambient tsrec)
 add_executable(tse_ambient_live tests/ambient_live.cpp)

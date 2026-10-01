@@ -13,7 +13,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -347,31 +346,6 @@ struct ReplayHost : AmbientHost {
     }
 };
 
-// Adds the byte ranges as regions, ranges that touch or overlap joined into one (graph pages, snapshot pages and
-// region dumps are read across their edges); later ranges overwrite earlier ones.
-void addJoined(const std::vector<std::pair<uint64_t, std::span<const uint8_t>>>& parts) {
-    std::vector<std::pair<uint64_t, uint64_t>> spans;
-    for (auto& [a, b] : parts) spans.push_back({a, a + b.size()});
-    std::sort(spans.begin(), spans.end());
-    std::vector<std::pair<uint64_t, std::vector<uint8_t>>> runs;
-    uint64_t end = 0;
-    for (auto [a, e] : spans) {
-        if (runs.empty() || a > end) runs.push_back({a, {}}), end = a;
-        end = std::max(end, e);
-        runs.back().second.resize(end - runs.back().first);
-    }
-    for (auto& [a, b] : parts) {
-        auto r = std::upper_bound(runs.begin(), runs.end(), a, [](uint64_t x, auto& run) { return x < run.first; });
-        std::memcpy((r - 1)->second.data() + (a - (r - 1)->first), b.data(), b.size());
-    }
-    for (auto& [a, bytes] : runs) tse::replay::addRegion(a, bytes);
-}
-
-std::vector<uint8_t> readFile(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -393,14 +367,7 @@ int main(int argc, char** argv) {
     }
     tse::replay::setImage(rec.image_base);
     tse::audio::liftImageBase = rec.image_base;
-    // snap.bin: {u64 page, u64 unreadable, 4096 bytes} per page, the game's memory after the session
-    std::vector<std::pair<uint64_t, std::span<const uint8_t>>> snapPages;
-    std::vector<uint8_t> snap = readFile(dir + "/snap.bin");
-    for (size_t o = 0; o + 16 + 4096 <= snap.size(); o += 16 + 4096) {
-        uint64_t page, unreadable;
-        std::memcpy(&page, snap.data() + o, 8), std::memcpy(&unreadable, snap.data() + o + 8, 8);
-        if (!unreadable) snapPages.push_back({page, {snap.data() + o + 16, 4096}});
-    }
+    const tse::replay::Snapshot snap = tse::replay::loadSnapshot(dir + "/snap.bin");
 
     std::map<std::pair<uint32_t, uint64_t>, const ts::CallRecord*> posts;
     for (const ts::CallRecord& r : rec.records)
@@ -428,10 +395,10 @@ int main(int argc, char** argv) {
         }
 
         tse::replay::clearMemory();
-        std::vector<std::pair<uint64_t, std::span<const uint8_t>>> parts = snapPages;
+        std::vector<tse::replay::Bytes> parts = snap.pages;
         for (const ts::Dump& d : pre.dumps)
             if (d.ok && d.kind == 0) parts.push_back({d.addr, d.data});
-        addJoined(parts);
+        tse::replay::addJoined(parts);
         const ts::Regs& r = regs(&pre);
         updates++;
         bool ok = true;

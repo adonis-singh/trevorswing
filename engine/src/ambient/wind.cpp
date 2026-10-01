@@ -17,10 +17,20 @@ namespace tse::wind {
 #include "../core/lifted/runtime.h"
 #include "lift_host.inc"
 
+#ifdef TSE_LIFT_REPLAY
+}  // namespace tse::wind
+uint64_t liftMap(uint64_t a, size_t n);
+void liftHostRange(const void* p, size_t n);
+namespace tse::wind {
+uint64_t liftImageBase = 0;
+uint64_t liftMap(uint64_t a, size_t n) { return ::liftMap(a, n); }
+void liftHostRange(const void* p, size_t n) { ::liftHostRange(p, n); }
+#endif
+
 WindHost* gWindHost = nullptr;
 
 uint64_t hostAlloc(uint64_t size, uint64_t align) { return gWindHost->alloc(size, align); }
-uint64_t hostWaterHeight(uint64_t position, uint64_t height) { return gWindHost->waterHeight(position, height); }
+uint64_t hostWaterDepth(uint64_t position, uint64_t depth) { return gWindHost->waterDepth(position, depth); }
 void hostRiverFlow(uint64_t position, uint64_t flow) { gWindHost->riverFlow(position, flow); }
 
 namespace {
@@ -28,7 +38,13 @@ namespace {
 #include "lifted/12d1690.inc"
 }  // namespace
 
-void windInit(ambient::Weather& w) { f12cf417::liftedWindInit(&w); }
-void windUpdate(ambient::Weather& w) { f12d1690::liftedWindUpdate(w.windField, w.windSpeed); }
+void windInit(ambient::Weather& w) {
+    liftHostTeb();
+    f12cf417::liftedWindInit(&w);
+}
+void windUpdate(ambient::Weather& w) {
+    liftHostTeb();
+    f12d1690::liftedWindUpdate(w.windField, w.windSpeed);
+}
 
 }  // namespace tse::wind

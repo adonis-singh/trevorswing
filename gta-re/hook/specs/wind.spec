@@ -1,0 +1,59 @@
+# The wind update 0x12d1690 (engine/src/ambient/lifted/12d1690.inc, owner engine-ambient, docs/re-gta/clock-weather.md);
+# replay engine/tests/wind_replay.cpp. Regions are the globals the translation reads; the field [0x3d73c30] with its
+# six groups' entry arrays (entries pointer at the field's +0x20 +0x48 +0x70 +0x98 +0xc0 +0x110, capacities 4 16 8 8
+# 16 64 from the weather init, strides 0x60 0x60 0x50 0x60 0x60 0x60); the player ped's velocity sources; the
+# thread's TLS block (+0x590 thread flags, +0x638). The water depth and river flow hooks record only the wind's calls.
+hook wind_update 12d1690
+  sample 4
+  pre regs
+  pre rng img+0x286ad40 0x10
+  pre noise img+0x29427e0 0x200
+  pre timers img+0x2e97200 0x480
+  pre viewport img+0x2fa6d90 0x10
+  pre buffers img+0x2fa8b60 0x20
+  pre wind img+0x3d73c30 0x8
+  pre replay img+0x3e31ac0 0x10
+  pre camera img+0x4152470 0x10
+  pre scale img+0x42eaaf0 0x10
+  pre origin img+0x42eb690 0x10
+  pre player img+0x434a958 0x8
+  pre weather img+0x4710ad8 0x1cb0
+  pre zero img+0x481dd50 0x10
+  pre grid img+0x481e6fc 0x10
+  pre imports img+0x5122650 0xb0
+  pre field [img+0x3d73c30] 0xc290
+  pre group08 [[img+0x3d73c30]+0x20] 0x180
+  pre group30 [[img+0x3d73c30]+0x48] 0x600
+  pre group58 [[img+0x3d73c30]+0x70] 0x280
+  pre group80 [[img+0x3d73c30]+0x98] 0x300
+  pre groupa8 [[img+0x3d73c30]+0xc0] 0x600
+  pre groupd0 [[img+0x3d73c30]+0x110] 0x1800
+  pre ped [[img+0x434a958]+0x8] 0x1500
+  pre pedModel [[[img+0x434a958]+0x8]+0x20] 0x60
+  pre pedInst [[[img+0x434a958]+0x8]+0x50] 0x60
+  pre pedArch [[[[img+0x434a958]+0x8]+0x50]+0x48] 0x60
+  pre pedCollider [[[[img+0x434a958]+0x8]+0x50]+0x50] 0x90
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  post regs
+  post rng img+0x286ad40 0x10
+  post noise img+0x29427e0 0x200
+  post weather img+0x4710ad8 0x1cb0
+  post grid img+0x481e6fc 0x10
+  post field [img+0x3d73c30] 0xc290
+  post group08 [[img+0x3d73c30]+0x20] 0x180
+  post group30 [[img+0x3d73c30]+0x48] 0x600
+  post group58 [[img+0x3d73c30]+0x70] 0x280
+  post group80 [[img+0x3d73c30]+0x98] 0x300
+  post groupa8 [[img+0x3d73c30]+0xc0] 0x600
+  post groupd0 [[img+0x3d73c30]+0x110] 0x1800
+hook wind_water_depth b0c080
+  pre regs
+  pre pos rcx 0x10
+  post regs
+  post depth @rdx 4
+  callers 12d1a3a-12d1a3b
+hook wind_river_flow 3340d0
+  pre regs
+  pre pos rcx 0x10
+  post flow @rdx 8
+  callers 12d1a5d-12d1a5e

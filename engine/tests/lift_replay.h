@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <map>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "../../tests/common/recording.h"
@@ -21,6 +22,17 @@ void clearMemory();                                        // drops regions (not
 void addRegion(uint64_t gtaAddr, std::span<const uint8_t> bytes);
 void addDumps(const ts::CallRecord& rec);                  // every readable memory dump of the record
 uint8_t* region(uint64_t gtaAddr, size_t n);               // copy of [gtaAddr, gtaAddr+n), nullptr if absent
+using Bytes = std::pair<uint64_t, std::span<const uint8_t>>;
+// Adds the byte ranges as regions, ranges that touch or overlap joined into one (graph pages, snapshot pages and
+// region dumps are read across their edges); later ranges overwrite earlier ones.
+void addJoined(const std::vector<Bytes>& parts);
+// A session's snap.bin, {u64 page, u64 unreadable, 4096 bytes} per page of game memory fetched after the recording;
+// pages holds the readable ones (spans into file).
+struct Snapshot {
+    std::vector<uint8_t> file;
+    std::vector<Bytes> pages;
+};
+Snapshot loadSnapshot(const std::string& path);
 const std::map<uint64_t, uint64_t>& misses();              // address -> count since the last clearMemory
 
 }  // namespace tse::replay

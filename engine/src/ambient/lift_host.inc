@@ -30,3 +30,8 @@ struct TebInit {
         gTlsBlock[0x638] = 1;
     }
 } gTebInit;
+// the TEB as host memory the replay builds' translations may address
+void liftHostTeb() {
+    liftHostRange(gTeb, sizeof gTeb), liftHostRange(gTlsArray, sizeof gTlsArray);
+    liftHostRange(gTlsBlock, sizeof gTlsBlock);
+}

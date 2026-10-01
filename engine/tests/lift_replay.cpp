@@ -100,6 +100,35 @@ uint8_t* region(uint64_t a, size_t n) {
 
 const std::map<uint64_t, uint64_t>& misses() { return g_misses; }
 
+void addJoined(const std::vector<Bytes>& parts) {
+    std::vector<std::pair<uint64_t, uint64_t>> spans;
+    for (auto& [a, b] : parts) spans.push_back({a, a + b.size()});
+    std::sort(spans.begin(), spans.end());
+    std::vector<std::pair<uint64_t, std::vector<uint8_t>>> runs;
+    uint64_t end = 0;
+    for (auto [a, e] : spans) {
+        if (runs.empty() || a > end) runs.push_back({a, {}}), end = a;
+        end = std::max(end, e);
+        runs.back().second.resize(end - runs.back().first);
+    }
+    for (auto& [a, b] : parts) {
+        auto r = std::upper_bound(runs.begin(), runs.end(), a, [](uint64_t x, auto& run) { return x < run.first; });
+        std::memcpy((r - 1)->second.data() + (a - (r - 1)->first), b.data(), b.size());
+    }
+    for (auto& [a, bytes] : runs) addRegion(a, bytes);
+}
+
+Snapshot loadSnapshot(const std::string& path) {
+    Snapshot s;
+    std::ifstream in(path, std::ios::binary);
+    s.file.assign(std::istreambuf_iterator<char>(in), {});
+    for (size_t o = 0; o + 16 + 4096 <= s.file.size(); o += 16 + 4096) {
+        uint64_t page = at<uint64_t>(s.file, o), unreadable = at<uint64_t>(s.file, o + 8);
+        if (!unreadable) s.pages.push_back({page, {s.file.data() + o + 16, 4096}});
+    }
+    return s;
+}
+
 }  // namespace tse::replay
 
 void liftHostRange(const void* p, size_t n) {

@@ -15,8 +15,9 @@ namespace tse::wind {
 struct WindHost {
     // the allocator 0x16b0 (size, alignment)
     virtual uint64_t alloc(uint64_t size, uint64_t align) = 0;
-    // water height at the position into *height 0xb0c0c0: 0 no water, 1 ocean, 2 river
-    virtual uint32_t waterHeight(uint64_t position, uint64_t height) = 0;
+    // water depth at the position into *depth (water height minus z, at least 0) 0xb0c080: 0 no water, 1 ocean,
+    // 2 river
+    virtual uint32_t waterDepth(uint64_t position, uint64_t depth) = 0;
     // river flow (x, y) at the position into *flow 0x3340d0
     virtual void riverFlow(uint64_t position, uint64_t flow) = 0;
 };

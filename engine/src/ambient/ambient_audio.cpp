@@ -110,10 +110,7 @@ void zoneUpdate(uint64_t zone, uint32_t timeMs, uint64_t listener, bool rain, fl
                                rain, maxDistance, minute);
 }
 void entityUpdate(uint64_t entity, uint32_t timeMs) {
-#ifdef TSE_LIFT_REPLAY
-    liftHostRange(gTeb, sizeof gTeb), liftHostRange(gTlsArray, sizeof gTlsArray);
-    liftHostRange(gTlsBlock, sizeof gTlsBlock);
-#endif
+    liftHostTeb();
     f1df37d0::liftedEntityUpdate(reinterpret_cast<const void*>(entity), timeMs);
 }
 

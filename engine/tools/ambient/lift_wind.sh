@@ -22,7 +22,7 @@ init=(
 )
 update=(
   # water height at a position into *rdx (0 no water, 1 ocean, 2 river); the river flow there
-  --call 'b0c0c0=g[0]=hostWaterHeight(g[1],g[2]);'
+  --call 'b0c080=g[0]=hostWaterDepth(g[1],g[2]);'
   --call '3340d0=hostRiverFlow(g[1],g[2]);'
   # the player ped's velocity: CPed vf 0x388 GetVelocity
   --site '12d18e5=@1b826c0'
