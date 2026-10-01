@@ -127,3 +127,34 @@
   AirTrick2 both; ZipToPointLaunch and WaterSkid 8 only; Swing and SwingJump neither; 0x10 never set.
 - ported.cpp calls tracker::Frame in place of tracker::Timers. Offline tse_game (rt_forward swing at Legion, 300 m
   drop with RT held): position and state identical frame by frame to the build before.
+
+## 2026-10-01 10:45: fall modes, landing predictor, clip-event fall modes, air trick in AirDriver
+
+- Tracker fall mode (4c33cdc): the host's Fall entry sets it from FallData trk97/trk98 and flags bit 3 (as the Fall
+  processor OnEnter 0x12d1540 does), and the swing release from the swing's start data; JumpState 0xf2fcd0 and the
+  arg/flip readers come from the tracker.
+- Landing predictor (0c8b085): HostPredict reset at every air OnEnter and run after each air motion; Jump vf28
+  reads it (0.55 s from 78 m at -80 m/s, 2.97 s from 271 m at -40.8 m/s).
+- HeroSetFallModeEvent handler 0xf30d10 and the pending apply 0xf32640 (adb4c77): tracker_fall_event on
+  dev/fall-event-1..2: 92 events (modes 0..5), 3 suppressed, 39 pending applies, 62,880 checks, 0 mismatches.
+  Delivery waits for the hero graph's clip events.
+- Air trick (HeroStateAirTrick2, type 0x38) in AirDriver: Jump vf32 slot -> enterTrick (JumpOnEnter on the
+  request's first 0xa0 bytes, AirTrickEnterTail, HostAirTrick::enterProcessor), CheckTransitions 0x12c3cf0 with the
+  Jump checks inside (the trick's vf36 0x12c43d0 zips with flags 0; its anim id pair is not passed), vf29 into
+  Fall, trick frame after batch A, OnExit tail. JumpLocal OnExit 0x12e8050 is not hosted for any air state.
+  TrickAnim is anim-blend's GraphSwingAnim. airtuning TSAIR005 adds the 0x38 kind; air_host compares the trick's
+  motion and the Falls after a trick: 20 sessions, 54,236 checks, 0 mismatches (AirTrick 0x38 437 calls).
+- The host's StickTurn passed 0.785398f (0x3f490fd8) to StickCone; 0x12ebd23 loads 0x3f490fdb. Equal results
+  until the stick turn is in use with the cone binding, as in a trick and the Fall after it (196 of 396 calls in
+  air_tricks were 1..5 ulp off). Fixed to 0.7853982f.
+- HTM vf12 0x1102720 +0x802 bit 3 (X is trick mode in the air) is now computed in ported.cpp tmInput from tracker
+  +0x76f bit 5; with it TM +0xb02 arms in tse_game when X is held after a swing release.
+- Offline, the trick still never starts after a swing release, for two host gaps: AirCheckTransitions gates Jump
+  vf32 on entity time >= f2a4 (SwingJump 0x11: 1.133 s, the release clip's duration), and the entity (layer-0
+  current instance of the hero graph, +0x3f4 phase * +0x400 duration) is null in the host; and the SwingJump ->
+  Fall exit is JumpLocal vf27 0x12e9f30, which the host answers false. Next: port vf27, answer the entity from
+  the hero graph.
+- tracker_update on the 20-session set: the 60 mismatches were all +0x118 in hitches, peter_zip_wings and
+  swing_jump_chain. +0x104..+0x127 are written only by the ctor and 0xf331d0, whose callers are the wall-run
+  processors (HeroStateWallRunJump vf20, HeroStateWallRunToLedge vf11, ...) on another job thread; the test now
+  counts those words when MSM2's post differs from its pre instead of comparing them.

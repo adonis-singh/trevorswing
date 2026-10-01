@@ -230,12 +230,15 @@ class Ported final : public Traversal,
 public:
     Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath,
            const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath,
-           const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath, SwingAnim& anim)
+           const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath,
+           const std::string& trickPath, SwingAnim& anim)
         : inputPath_(inputPath),
           tun_(std::move(t)),
           airTun_(std::move(at)),
+          trickTun_(loadTrickTuning(trickPath)),
           anim_(anim),
-          air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)),
+          air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40),
+               *trickTun_, dynamic_cast<TrickAnim&>(anim), anim),
           zip_(zipPath, rng_, tracker(), trackerHost_, momentumCfg()),
           wings_(wingsPath),
           camTun_(std::make_unique<CameraTuning>(loadCameraTuning(cameraPath))),
@@ -500,6 +503,13 @@ private:
         st::TmSet<Mat4>(t, 0x6e0, xf_);
         st::TmSet<Vec3>(t, 0x740, camForward_);
         t.heroVel = vel_;
+        // HTM vf12 0x1102720: +0x802 bit 3 (airborne, X is trick mode rather than melee) = tracker +0x76f bit 5 (set
+        // by the tracker frame after a swing, ground jump or glide) && !bit 4 && !(+0x7d0 bit 14). STAND-IN: bit 4,
+        // an enemy within melee range (the actor loop at 0x1102c20), is 0: the host has no enemies.
+        uint8_t& f802 = reinterpret_cast<uint8_t*>(&t)[0x802];
+        const bool air = (reinterpret_cast<const uint8_t*>(&tracker())[0x76f] & 0x20) && !(f802 & 0x10) &&
+                         !((t.f7d0 >> 14) & 1);
+        f802 = static_cast<uint8_t>((f802 & 0xf7) | (air ? 8 : 0));
         st::FrameClock clk{};
         clk.now = now_;
         clk.frameDt = dt_;
@@ -627,6 +637,12 @@ private:
         f.lenTweak = trk().momentum.LineLengthTweak;
         f.angTweak = trk().momentum.LineAngleTweak;
         f.dropoff = &dropoff_;
+        f.floorA = groundValid_;
+        std::memcpy(&f.floorAY, mover_ + 0x1b8, 4);
+        const msm2::camera::FollowCameraMover& mv = camera_.mover();
+        f.camTurnActive = mv.stick_x;
+        f.camTurnRate = mv.turn_vx;
+        f.dive = move_ == Move::Fall && air_.image()[0x3a8] != 0;
         hunter_.frame(dt, f, *world_);
     }
 
@@ -639,14 +655,17 @@ private:
                 stickDir_, stickMag_, input_->stickPolar(&angle),
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
-                zip_.speedStacks(), false, &lock_, input_.get(), world_};
+                zip_.speedStacks(), false, &lock_, input_.get(), world_,
+                &camera_.blender(), tun_->cfg};
     }
 
     void airFrame(float dt) {
-        const bool diving = air_.diving();
+        const bool diving = air_.diving(), tricking = air_.tricking();
         AirDriver::Result r = air_.check(airFrame(), *this);
         if (!diving && air_.diving()) zip_.stateChanged(ZipState::AirDive);
-        if (diving && !air_.diving()) {
+        // HeroStateAirTrick2 is a HeroStateJump, the only class test the zip manager makes for it.
+        if (!tricking && air_.tricking()) zip_.stateChanged(ZipState::Jump);
+        if ((diving && !air_.diving()) || (tricking && !air_.tricking() && air_.fall())) {
             move_ = Move::Fall;
             zip_.stateChanged(ZipState::Fall);
         }
@@ -793,7 +812,6 @@ private:
         move_ = s().releaseAuto ? Move::SwingJump : Move::SwingRelease;
         zip_.stateChanged(ZipState::SwingJump);
         air_.enterSwingJump(*jumpReq_, airFrame());
-        anim_.jumpEnter(*jumpReq_);
         airMotion();
     }
 
@@ -1313,6 +1331,7 @@ private:
 
     const char* stateName() const {
         if (air_.diving()) return "airdive";
+        if (air_.tricking()) return "air_trick";
         switch (move_) {
             case Move::Jump: return "jump";
             case Move::Fall: return "fall";
@@ -1655,6 +1674,7 @@ private:
     double inputNow_ = 0.0;  // MSM2's input clock 0xc10e6f8, from the snapshot's
     std::unique_ptr<Tuning> tun_;
     std::unique_ptr<AirTuning> airTun_;
+    std::unique_ptr<TrickTuning> trickTun_;
     SwingAnim& anim_;
     alignas(16) uint8_t drv_[0x730];
     alignas(16) uint8_t proc_[0x2f0];
@@ -1740,7 +1760,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
-                                    dir + "../ledgepaths/gta_ledgepaths.tslp", anim);
+                                    dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick", anim);
 }
 
 }  // namespace msm2host

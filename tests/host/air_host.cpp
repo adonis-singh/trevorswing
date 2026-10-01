@@ -1,12 +1,13 @@
 // Differential test of the host's air motion answers (gta/plugin/src/msm2host/air.cpp HostAirMotionEnv): every
-// recorded vf41 0x12eb300 of the states the host runs (Jump type 0, SwingJump 0x11 and 0x12, Fall 0xb) is replayed from its
+// recorded vf41 0x12eb300 of the states the host runs (Jump types 0 and 0x2c, SwingJump 0x11 and 0x12, AirTrick 0x38,
+// Fall 0xb) is replayed from its
 // driver pre-state with the host's answers to MSM2's engine calls. Only what the host gets from outside is taken
 // from the recording: stick (InputQueryByHash, StickWorldDirection, jump button), camera matrix, MoverStandard,
 // state clock, tracker gravity (0xf30e80, 0xf2fce0), HTM air trick input (0x1138620), and the answers the host stands in for (anim layer clock and root rotation, root motion, processor,
 // anim entity, tracker speed scale and gravity, mover mode, turn scale, the re-zip count 0x1161fd0 and the fall
 // assist component 0xf14c70). The driver post-state, the facing blend
 // global and the displacement and facing of the update message must match MSM2. Calls in situations the host does
-// not enter (moving platform, air combat handle, Fall after an air trick) are counted, not compared. Separately counted: whether the
+// not enter (moving platform, air combat handle) are counted, not compared. Separately counted: whether the
 // host's snapshot (data/gta/tuning/<x>.tsair) matches the configs and globals MSM2 used on each call. The
 // terminal speed is the host's tracker update (port/tracker) run from the value MSM2 read the frame before.
 //
@@ -32,8 +33,9 @@ constexpr uint32_t kJumpAirTrick = 0x38;
 // (vtable, jump type) -> name, driver size
 const std::map<std::pair<uint32_t, uint32_t>, std::pair<const char*, size_t>> kHosted = {
     {{0x5462ca8, 0x11}, {"SwingJump 0x11", 0x3a0}}, {{0x5446e00, 0}, {"Jump 0", 0x3a0}}, {{kFallVt, 0xb}, {"Fall 0xb", 0x3c0}},
-    {{0x5462ca8, 0x12}, {"SwingJump 0x12", 0x3a0}}, {{0x5446e00, 0x2c}, {"Jump 0x2c", 0x3a0}}};
-const std::set<uint32_t> kSnapshotTypes = {0, 0xb, 0x11, 0x12, 0x2c};
+    {{0x5462ca8, 0x12}, {"SwingJump 0x12", 0x3a0}}, {{0x5446e00, 0x2c}, {"Jump 0x2c", 0x3a0}},
+    {{0x54531e0, kJumpAirTrick}, {"AirTrick 0x38", 0x3c0}}};
+const std::set<uint32_t> kSnapshotTypes = {0, 0xb, 0x11, 0x12, 0x2c, kJumpAirTrick};
 
 const std::set<std::string> kDriverFns = {
     "JumpLocal_vf49", "FallLocal_vf49", "JumpLocal_vf40", "JumpLocal_vf24", "JumpLocal_vf22", "JumpLocal_vf46",
@@ -385,10 +387,9 @@ int main(int argc, char** argv) {
         auto b = answersBefore.find(env.type + what);
         return n != answerDiff.end() && (b == answersBefore.end() || b->second != n->second);
       };
-      // The host has no moving platforms, no air tricks and no air combat.
+      // The host has no moving platforms and no air combat.
       const char* unhosted = answerChanged("Platform 0x35135e0 (nonzero)")    ? "MSM2 on a moving platform"
                              : answerChanged("HasVertical 0x29bd7b0")          ? "Fall with an AirCombatMotion handle (+0x3bc)"
-                             : vt == kFallVt && drv.f358 == kJumpAirTrick ? "Fall after an air trick (+0x358 0x38)"
                                                                                : nullptr;
       if (unhosted) {
         unanswered[std::string("not compared: ") + unhosted]++;

@@ -22,15 +22,26 @@
 #include "msm2/state_fall_enter.h"
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
+#include "airtrick.h"
 #include "predict.h"
 #include "tminput.h"
 #include "traversal.h"
 
 namespace msm2host {
 
+class SwingAnim;
+
 // MSM2 jump types (JumpLocal +0x354) used by the host.
-// kJumpLaunch is the web zip's exit jump; kJumpPointLaunch is the point launch's jump 0x12df2d0(data, 0x2c).
-enum : uint32_t { kJumpGround = 0, kJumpFall = 0xb, kJumpSwing = 0x11, kJumpLaunch = 0x12, kJumpPointLaunch = 0x2c };
+// kJumpLaunch is the web zip's exit jump; kJumpPointLaunch is the point launch's jump 0x12df2d0(data, 0x2c); kJumpAirTrick
+// is HeroStateAirTrick2Local.
+enum : uint32_t {
+    kJumpGround = 0,
+    kJumpFall = 0xb,
+    kJumpSwing = 0x11,
+    kJumpLaunch = 0x12,
+    kJumpPointLaunch = 0x2c,
+    kJumpAirTrick = 0x38
+};
 
 // tools/airtuning.py snapshot.
 struct AirTuning {
@@ -44,7 +55,7 @@ struct AirTuning {
         msm2::state::AirCfg3 cfg3;
         alignas(16) uint8_t proc[0x4e8];
     };
-    Kind swingJump, jump, fall, launchJump, pointLaunchJump;
+    Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -87,6 +98,8 @@ struct AirFrame {
     const msm2::abilitylock::Lock* lock;  // HeroAbilityLock [cache+0x60]
     const HostTmInput* input;             // HeroButtonCache [TM+0x60] and the input clock
     World* world;                         // the landing predictor's sweeps and rays
+    msm2::camera::CameraTargetBlender* blender;  // the camera actor's blender (air trick lead)
+    const uint8_t* swingCfg;              // HeroSwingConfig, 0x10a0 bytes
 };
 
 // What the swing side provides to the checks.
@@ -114,6 +127,7 @@ struct AirEnterObjects {
     uint32_t camModes[2] = {3, 2};          // HeroCameraManager +0x80 (recorded 3, 2)
     msm2::state::CameraEnterBytes camBytes{};
     uint8_t shakerF7c = 0;
+    uint8_t cameraCd8 = 0;  // HeroCameraManager +0xcd8 (air trick)
 };
 
 // vf41's engine services as the host answers them. Virtual so tests/host/air_host.cpp can answer the inputs the
@@ -200,8 +214,9 @@ public:
         Vec3 facing;  // horizontal, unit
     };
 
-    AirDriver(const AirTuning& t, float heroGravity, const msm2::state::FallMomentumConfig& momentum)
-        : t_(t), heroGravity_(heroGravity), momentum_(momentum) {}
+    AirDriver(const AirTuning& t, float heroGravity, const msm2::state::FallMomentumConfig& momentum,
+              const TrickTuning& trick, TrickAnim& trickAnim, SwingAnim& anim)
+        : t_(t), heroGravity_(heroGravity), momentum_(momentum), trick_(trick), trickAnim_(trickAnim), anim_(anim) {}
 
     // HeroStateSwingJump from TransitionSwingJump's request (the release frame).
     void enterSwingJump(const msm2::state::SwingJumpRequest& r, const AirFrame& f);
@@ -222,13 +237,14 @@ public:
     // Resets the TransitionManager (host mode entry).
     void reset();
     // Jump and Fall: CheckTransitions; the swing-fail dive HeroStateAirDive (entered from vf34) runs inside the
-    // driver until its fall transition.
+    // driver until its fall transition, the air trick HeroStateAirTrick2 (entered from vf32) until it leaves.
     Result check(const AirFrame& f, AirHooks& hooks);
     // Motion (Fall: batch A) and Update of this frame; the AirDive motion batch 0x12bd6e0 while diving.
     Motion motion(const AirFrame& f);
     // HTM batch update 0x113cf10 after the states of the frame. airborne: the hero is in a state this driver runs.
     void tmUpdate(float dt, double now, uint8_t mover716, bool airborne);
     bool diving() const { return diving_; }
+    bool tricking() const { return tricking_; }
 
     uint32_t type() const { return drv().type; }
     float vy() const { return drv().vy; }
@@ -247,6 +263,13 @@ private:
     T& as() { return *reinterpret_cast<T*>(drv_); }
     void begin(uint32_t type, bool fall, const AirFrame& f);
     void onEnter(const msm2::state::FallData& d, const AirFrame& f);
+    // HeroStateAirTrick2 from the vf32 slot's request: driver OnEnter 0x12c3ba0, processor OnEnter 0x12c2680.
+    void enterTrick(const AirFrame& f);
+    // HeroStateAirTrick2Local OnExit 0x12c3ee0's tail.
+    void exitTrick(const AirFrame& f);
+    Result checkTrick(const AirFrame& f, AirHooks& hooks);
+    // Fall runs with the configs of the jump type in driver +0x358 (vf20 0x12e99e0), its own for 0x3e and 0xb.
+    const AirTuning::Kind& cfgKind() const;
 
     const AirTuning& t_;
     float heroGravity_;
@@ -263,6 +286,10 @@ private:
     msm2::abilities::AirDiveLocal dive_{};
     double diveEnter_ = 0;
     HostPredict predict_;
+    HostAirTrick trick_;
+    TrickAnim& trickAnim_;
+    SwingAnim& anim_;
+    bool tricking_ = false;
 };
 
 }  // namespace msm2host

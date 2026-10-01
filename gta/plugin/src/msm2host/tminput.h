@@ -87,6 +87,8 @@ public:
 
     const msm2::input::ButtonCache& cache() const { return cache_; }
     double now() const { return now_; }
+    // 0x3603cd0(.data 0xb6c9270, &id): the game setting from the snapshot; throws for one the snapshot lacks.
+    uint8_t setting(uint32_t id) const;
 
 private:
     double startTime_ = 0.0;

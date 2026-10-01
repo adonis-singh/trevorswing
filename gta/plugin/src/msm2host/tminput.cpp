@@ -118,11 +118,7 @@ struct TmEnv final : st::TmInputEnv {
     void LockMask(uint32_t out[4]) override { host.lockMask(out); }
     float CameraStick() override { return magnitude(h.axis(kCamX, 0.0f), h.axis(kCamY, 0.0f)); }
     bool Down(uint32_t hash, bool b) override { return h.down(hash, b); }
-    uint8_t GameSetting(uint32_t id) override {
-        auto it = h.settings_.find(id);
-        if (it == h.settings_.end()) throw std::runtime_error("game setting " + std::to_string(id) + " not in snapshot");
-        return it->second;
-    }
+    uint8_t GameSetting(uint32_t id) override { return h.setting(id); }
     bool Pressed(uint32_t hash, float window, bool a4) override { return h.pressed(hash, window, a4, false); }
     void Consume(uint32_t hash) override { h.consume(hash, 0.0f, 0, false); }
     bool LocalF134Clear() override { return host.localF134Clear(); }
@@ -187,6 +183,12 @@ void HostTmInput::frame(const RawPad& pad, double now, double inputDt) {
 void HostTmInput::update(st::TransitionManager& tm, const st::FrameClock& clk, TmInputHost& host) {
     TmEnv env(*this, host);
     st::TmUpdateInput(tm, clk, now_, env);
+}
+
+uint8_t HostTmInput::setting(uint32_t id) const {
+    auto it = settings_.find(id);
+    if (it == settings_.end()) throw std::runtime_error("game setting " + std::to_string(id) + " not in snapshot");
+    return it->second;
 }
 
 float HostTmInput::axis(uint32_t action, float window) const {
