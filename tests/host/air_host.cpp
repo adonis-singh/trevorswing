@@ -42,7 +42,7 @@ const std::map<std::pair<uint32_t, uint32_t>, std::pair<const char*, size_t>> kH
     {{0x54531e0, kJumpAirTrick}, {"AirTrick 0x38", 0x3c0}}, {{0x5446e00, 0x14}, {"Jump 0x14", 0x3a0}},
     {{0x5446e00, 0x18}, {"Jump 0x18", 0x3a0}}, {{0x5446e00, 1}, {"Jump 1", 0x3a0}}, {{0x5446e00, 3}, {"Jump 3", 0x3a0}},
     {{0x5446e00, 0x1c}, {"Jump 0x1c", 0x3a0}}};
-const std::set<uint32_t> kSnapshotTypes = {0, 1, 3, 0xb, 0x11, 0x12, 0x14, 0x18, 0x1c, 0x2c, kJumpAirTrick};
+const std::set<uint32_t> kSnapshotTypes = {0, 1, 3, 7, 0xb, 0x11, 0x12, 0x14, 0x18, 0x1c, 0x2c, kJumpAirTrick, 0x39};
 
 const std::set<std::string> kDriverFns = {
     "JumpLocal_vf49", "FallLocal_vf49", "JumpLocal_vf40", "JumpLocal_vf24", "JumpLocal_vf22", "JumpLocal_vf46",
