@@ -278,3 +278,7 @@ flips (78,252 checks), 0 mismatches; 0xf5e050 mutations 29/47 caught, the rest e
 (09:15): `wallprobe_rec` 181,159 checks 0 mismatches; `wallhunter_rec` cannot replay its shape casts (spec read
 the cast arguments one slot early, fixed e7dddcd), so dev/wallprobe-5 is queued. The wh_shape dump confirms
 the host's cylinder (model radius 1, y 0..1).
+dev/wallprobe-5 (spec e7dddcd): `wallhunter_rec` 468,290 checks 0 mismatches (2,270 frames, 1,570 shape casts,
+1,589 attach tests), `wallprobe_rec` 68,897 checks 0 mismatches. testset.new (union spec 07:06) cannot replay
+either test (no contour collect results, no wh_shape hooks); asked msm2-harness / testset-verify for a re-record
+with wallprobe.spec >= e7dddcd. The contour searches went to swing-port (claimed 09:22).
