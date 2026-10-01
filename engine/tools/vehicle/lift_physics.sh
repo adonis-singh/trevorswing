@@ -15,13 +15,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/scratch/engine-vehicle
 LOCKS=(--icall '5121374=(void)0;' --icall '51215ac=(void)0;')
+# regd reference set 0x33e90 as a plain pointer, the host service of gta_dump.h and engine/tools/traffic/lift_ai.sh
+HOST=(--call '33e90=wr<uint64_t>(g[1],g[2]);')
 lift() {  # rva name signature [lift.py args]
   local rva=$1 name=$2 sig=$3 sites=()
   shift 3
   while read -r site targets; do sites+=(--site "$site=@$targets"); done < <(
     awk '$2 == "rva" { t[$1] = t[$1] ? t[$1] "," $3 : $3 } END { for (s in t) print s, t[s] }' $T/exec_$rva.txt.icalls)
   python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --gs gTeb --rsp-arg \
-    --executed $T/exec_$rva.txt "${LOCKS[@]}" "${sites[@]}" "$@" > engine/src/vehicle/$rva.inc
+    --executed $T/exec_$rva.txt "${LOCKS[@]}" "${HOST[@]}" "${sites[@]}" "$@" > engine/src/vehicle/$rva.inc
 }
 lift db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' \
   --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);' \
