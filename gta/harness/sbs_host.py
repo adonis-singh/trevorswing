@@ -43,6 +43,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "anim"))
+import graph_trace  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 W, H = 1280, 720          # capture size of both harnesses
 PW, PH = 960, 540         # panel size in the output
@@ -256,7 +259,9 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
         t = int(r["qpc_us"]) + latency_us
         vmap[s] = int(vf[min(int(np.searchsorted(vt, t)), len(vf) - 1)][0])
         v = [float(r[k]) for k in ("vx", "vy", "vz")]
-        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), float(r["z"]), r["anim_clip"])
+        graph = graph_trace.gta(r)
+        anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"
+        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), float(r["z"]), anim)
     return vmap, track, latency_us / 1000
 
 
@@ -301,9 +306,9 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
         img.paste(Image.fromarray(gcur[1]).resize((PW, PH)), (PW, 0))
         d = ImageDraw.Draw(img)
         mstate, mspeed, _ = mt.get(s, ("-", 0.0, 0.0))
-        gstate, gspeed, _, gclip = gt[s]
+        gstate, gspeed, _, ganim = gt[s]
         for x, title, st, sp, extra in ((0, f"MSM2 (real game), {hero}", mstate, mspeed, ""),
-                                         (PW, "Host build: Trevor in GTA V", gstate, gspeed, f"clip {gclip}")):
+                                         (PW, "Host build: Trevor in GTA V", gstate, gspeed, ganim)):
             d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0))
             d.text((x + 20, 16), title, font=big, fill=(255, 255, 255))
             d.text((x + 20, 52), f"{st}   {sp:5.1f} m/s", font=small, fill=(255, 220, 120))
