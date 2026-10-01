@@ -655,8 +655,7 @@ struct Renderer::Impl {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
         c.camZ = cam.eye.z;
-        TimecycleFrame tf = timecycle.update(c);
-        LightingConstants L = lightingConstants(timecycle, tf, c);
+        LightingConstants L = lightingConstants(timecycle, timecycle.update(c), c);
         Globals g = globals(cam, L, W, H);
         Cascades cs = fitCascades(g, L.gDirectionalLight);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
@@ -668,9 +667,7 @@ struct Renderer::Impl {
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
         auto visible = world.visibleEntities(cam.eye);
-        LightList lightList = sceneLights.build(world, visible, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
-                                                [&](Vec3 p, float r) { return inFrustum(g, p, r); });
-        const std::vector<DeferredLight>& lights = lightList.lights;
+        std::vector<DeferredLight> lights = sceneLights.build(world, visible, cam.eye, c, [&](Vec3 p, float r) { return inFrustum(g, p, r); });
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
         streamer.beginFrame();
