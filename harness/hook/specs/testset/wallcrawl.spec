@@ -193,10 +193,10 @@ hook wc_trkquery f31e30
   post dir    @r8 12
   post tgt    [@rsp+0x28] 12
   post off    [@rsp+0x30] 12
-# Speed config (driver vf30) and the stick full threshold +0x48 CornerLocal reads (0x13dfba0).
+# Speed config (driver vf30).
 hook wc_cfg 13ed0b0
   callers 13da000-13f4000
-  post cfg    rax 0x4c
+  post cfg    rax 0x48
 # Host tuning: air entry config (WallRunConfig GroundEngage.WallCrawlAir*, 0x112bed0), Move shared OnEnter's
 # HeroTraversalConfig.WallClimbConfig and the actor override 0x1452f60 (0x13e8d60).
 hook wc_aircfg 107dd60

@@ -129,7 +129,7 @@ struct CornerWorld {
   virtual void DriverOnExit() = 0;                 // HeroStateWallCrawlBaseLocal::OnExit 0x13dbd60
   virtual bool Pressed(uint32_t hash) = 0;         // 0x1056720([TM+0x60], hash, 0.2, 0, 0)
   virtual float StickMag() = 0;                    // 0x1136cb0(TM): TM +0x7d4
-  virtual float StickFull() = 0;                   // +0x48 of the type 7 input layer 0x107d010([cache+0x80])
+  virtual float StickFull() = 0;  // +0x20 of the crawl speed config 0x107d010([cache+0x80]) (SpeedConfig slowMag)
   virtual void GraphRate(float r) = 0;             // 0x28ce590(graph, r, 0)
   virtual bool Tm2a8() = 0;                        // tm vf+0x2a8(3, 0x22, 0, 0, 0.2)
   virtual bool TmC8() = 0;                         // tm vf+0xc8(0.2, 0, 0)

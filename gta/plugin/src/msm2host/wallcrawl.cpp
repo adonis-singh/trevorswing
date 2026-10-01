@@ -11,6 +11,7 @@
 #include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
 #include "msm2/stick.h"
+#include "msm2/wallcrawl_corner.h"
 #include "msm2/wallcrawl_enterstate.h"
 #include "msm2/wallcrawl_surfaceprobe.h"
 #include "msm2/wallcrawl_exit.h"
@@ -34,10 +35,10 @@ namespace {
 // ClassInfo RVAs of the drivers (Local) and the shared states.
 constexpr uint32_t kBaseLocal = 0xb259fe0, kEnterLocal = 0xb25a4e0, kIdleLocal = 0xb25ab00, kMoveLocal = 0xb25ad40,
                    kToFallLocal = 0xb25bfa0, kToJumpLocal = 0xb25c1a0, kToStandLocal = 0xb25c3a0,
-                   kToWallRunLocal = 0xb25cea0, kFromWallRunLocal = 0xb25c9a0;
+                   kToWallRunLocal = 0xb25cea0, kFromWallRunLocal = 0xb25c9a0, kCornerLocal = 0xb25a2d0;
 constexpr uint32_t kCrawlBase = 0xb259ed0, kEnter = 0xb25a3d0, kIdle = 0xb25aa00, kMove = 0xb25ac30,
                    kToFall = 0xb25bea0, kToJump = 0xb25c0a0, kToStand = 0xb25c2a0, kToWallRun = 0xb25cda0,
-                   kFromWallRun = 0xb25c8a0;
+                   kFromWallRun = 0xb25c8a0, kCorner = 0xb25a1d0;
 // Next state of an exit the host takes over (air, ground): no crawl class is-a it.
 constexpr uint32_t kOutside = 1;
 constexpr uint32_t kClipVar = 0xddb2b88c;
@@ -65,12 +66,13 @@ Vec3 cross(const Vec3& a, const Vec3& b) {
 
 const Mat4 kI4 = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
-// IsA over the crawl classes the host runs: Idle, Move and WallRunToWallCrawl derive from the crawl bases, the rest
-// from nothing here.
+// IsA over the crawl classes the host runs: Idle, Move, WallRunToWallCrawl and Corner derive from the crawl bases,
+// the rest from nothing here.
 bool isA(uint32_t next, uint64_t cls) {
     if (next == cls) return true;
-    if (cls == kBaseLocal) return next == kIdleLocal || next == kMoveLocal || next == kFromWallRunLocal;
-    if (cls == kCrawlBase) return next == kIdle || next == kMove || next == kFromWallRun;
+    if (cls == kBaseLocal)
+        return next == kIdleLocal || next == kMoveLocal || next == kFromWallRunLocal || next == kCornerLocal;
+    if (cls == kCrawlBase) return next == kIdle || next == kMove || next == kFromWallRun || next == kCorner;
     return false;
 }
 
@@ -177,6 +179,8 @@ struct Core {
     wc::ToWallRunLocal towD{};
     wc::FromWallRunShared fromS{};
     wc::BaseLocal fromD{};
+    wc::CornerShared cornerS{};
+    wc::CornerLocal cornerD{};
     wc::SurfaceProc surf{};
     bool surfaceOn = false;
     HostWallCorner corner;
@@ -194,6 +198,7 @@ struct Core {
         Vec3 standPoint{};  // ToStand request +0x2c, entity space
         wc::ToWallRunRequest toWallRun{};
         wc::FromWallRunData fromWallRun{};
+        wc::CornerData corner{};
         uint32_t entity = 0;
     } pend;
 
@@ -481,7 +486,10 @@ struct TransW final : wc::TransCalls {
     }
     Vec3 MovingPoint(const Vec3&) override { unreachable("a moving platform"); }
     Vec3 MovingDir(const Vec3&, const Vec3&) override { unreachable("a moving platform"); }
-    bool RequestCorner(const wc::CornerData&) override { unreachable("the Corner request"); }
+    bool RequestCorner(const wc::CornerData& q) override {
+        m.pend.corner = q;
+        return m.request(State::Corner, q.entity);
+    }
     bool RequestIdle(const wc::IdleTransRequest& q) override {
         m.pend.idle = q;
         return m.request(State::Idle, q.entity);
@@ -961,7 +969,7 @@ struct MoveW final : wc::MoveWorld {
         return wc::TransitionIdle(m.transInput(), -1.0f, 0, nullptr, 0x942cec71, a, false, tr);
     }
     bool Tm538() override { return wc::TransitionMove(m.transInput(), false, tr); }
-    bool Tm560(const Vec3&) override { return false; }
+    bool Tm560(const Vec3& dir) override { return wc::TransitionCorner(m.transInput(), dir, tr); }
     bool Tm570(float) override { return false; }
     bool Tm598() override { return wc::TransitionToJump(m.transInput(), false, false, tr); }
     bool Tm5a0(bool a, bool b) override { return wc::TransitionToFall(m.transInput(), a, b, false, tr); }
@@ -1325,6 +1333,110 @@ struct FromWallRunW final : wc::FromWallRunWorld {
     }
 };
 
+// HeroStateWallCrawlCorner and its driver: bases as in FromWallRunW; the roof landing's ground states are the host's.
+struct CornerW final : wc::CornerWorld {
+    Core& m;
+    TransW& tr;
+    MoveW& mw;
+    SharedW& sw;
+    CornerW(Core& c, TransW& t, MoveW& w, SharedW& s) : m(c), tr(t), mw(w), sw(s) {}
+    // ---- shared state
+    void BaseOnEnter() override { wc::SharedOnEnter(m.cornerS.base, m.entity, sw); }
+    void BaseOnExit() override { wc::SharedOnExit({true, 0, 0}, sw); }
+    void BaseRefresh() override { wc::SharedRefresh(m.cornerS.base, sw); }
+    Mat4 ActorTransform() override { return m.pose; }
+    Vec3 ActorPosition() override { return m.mover.pos; }
+    float GraphGet(uint32_t hash, uint8_t) override { return m.graph.Var(hash); }
+    void GraphVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
+    bool PeerRoof() override { return false; }  // STAND-IN: [[cache+0x2a8]+0x50], component not identified
+    bool SelectClip(uint32_t hash) override { return m.selectClip(hash); }
+    // 0x28db050(clip, v, 0x9ddabf5c): the probe again with the corner variable set.
+    void ClipVar(float v) override {
+        if (!m.clipProbe) unreachable("the corner variable on the current clip");
+        m.graph.SetVar(0x9ddabf5c, v);
+        m.clip = &m.graph.Probe(m.clipHash);
+    }
+    float ClipEvent(uint32_t ev) override { return m.eventTime(*m.clip, ev); }
+    float ClipLength() override { return m.clip->duration; }
+    wc::RootMotion ClipRootMotion(float t0, float t1) override { return toRoot(m.anim.rootMotion(*m.clip, t0, t1)); }
+    Mat4 ClipBone() override { return kI4; }  // STAND-IN: joint 0xbc899af4 at the clip start, as the hero origin
+    void ClipRelease() override { m.clip = nullptr; }
+    void MoverFlags(bool set) override {
+        if (set) {
+            m.mover.f77c |= 0xa0;
+            m.mover.f154 |= 1;
+        } else {
+            m.mover.f77c &= ~0xa0u;
+            m.mover.f154 &= ~1u;
+        }
+    }
+    void GroundProcOn() override { m.surf.off = 1; }
+    void GroundProcOff() override { m.surf.off = 0; }
+    void GraphMode(bool) override {}
+    bool GraphRequest(uint32_t anim) override {
+        m.clip = m.graph.ByHandle(m.graph.Request(anim, -1.0f));
+        m.clipProbe = false;
+        return m.clip != nullptr;
+    }
+    float ActorEvent(uint32_t ev) override { return m.eventTime(*m.clip, ev); }
+    bool HasGraph() override { return true; }
+    void GraphRestart() override { m.graph.Restart(0); }
+    bool NextIsCrawl() override { return isA(m.nextShared, kCrawlBase); }
+    void BodyProcExit() override {}
+    void AudioOff() override {}
+    void MoverRelease() override {}
+    void MoverUp(const Vec3& up) override { m.mover.up = up; }
+    void MoverModes(int32_t, int32_t) override {}
+    void MoverF104(const Vec3&) override {}
+    void MoverFacing(const Vec3& f) override { m.mover.facing = f; }
+    void MoverMove(const Vec3& d, const Mat3& rot) override { m.moverPose(d, rot); }
+    void HmmFacing(const Vec3& f) override { m.mover.facing = f; }
+    bool HasMover() override { return true; }
+    bool ClipEnded() override {
+        const ag::Instance* c = m.findAnim(m.cornerS.anim);
+        return !c || (c->flags >> 24) & 1;
+    }
+    bool ClipInstance(float* len, float* phase) override {
+        const ag::Instance* c = m.findAnim(m.cornerS.anim);
+        if (!c) return false;
+        *len = c->duration;
+        *phase = c->phase;
+        return true;
+    }
+    float AnimTime() override { return m.graph.LayerTime(0); }
+    float AnimLength() override { return m.graph.LayerDuration(0); }
+    wc::RootMotion GraphFrameRoot() override { return m.clipSoFar(); }
+    // STAND-IN for the ground processor's landed bit: a ray 0.5 m either side of the feet along world up.
+    bool Landed() override {
+        RayHit hit{};
+        return m.world.ray(m.mover.pos + Vec3{0, 0.5f, 0}, m.mover.pos - Vec3{0, 0.5f, 0}, hit);
+    }
+    void LandAudio() override {}
+    void MoverStop() override {}
+    void LeaveCrawl() override { wc::LeaveCrawl({false, 0, 0}, sw); }
+    // ---- driver
+    void DriverOnEnter() override { wc::BaseOnEnter(m.cornerD.b, mw); }
+    void Tracker58(bool) override {}
+    void CameraCallback() override {}
+    void CameraExit(bool) override {}
+    // 0x113a490(TM, 1.0, 0.2): TM +0xac8 = now - 1.0, +0xad0 = now + 0.2.
+    void TmWindow() override {
+        tmSet<double>(m.tm(), 0xac8, m.f->now - double(1.0f));
+        tmSet<double>(m.tm(), 0xad0, double(0.2f) + m.f->now);
+    }
+    void DriverOnExit() override { wc::BaseOnExit({m.nextLocal, 0}, mw); }
+    bool Pressed(uint32_t hash) override { return m.pressed(hash, 0.2f); }
+    float StickMag() override { return m.tm().f7d4; }
+    float StickFull() override { return m.t->speed.slowMag; }
+    void GraphRate(float r) override { m.graph.SetRate(r, 0); }
+    bool Tm2a8() override { return m.hostExit(m.h->ground()); }
+    bool TmC8() override { return m.hostExit(m.h->ground()); }
+    bool Tm70() override { return m.hostExit(m.h->ground()); }
+    bool Tm68() override { return m.hostExit(m.h->ground()); }
+    bool Tm538() override { return wc::TransitionMove(m.transInput(), false, tr); }
+    bool Tm530() override { return wc::TransitionIdle(m.transInput(), -1.0f, 0, nullptr, 0, false, false, tr); }
+};
+
 }  // namespace wcdetail
 
 using namespace wcdetail;
@@ -1342,6 +1454,7 @@ struct HostWallCrawl::Impl : Core {
     ToStandW standW{*this};
     ToWallRunW towW{*this};
     FromWallRunW fromW{*this, trans, moveW, sharedW};
+    CornerW cornerW{*this, trans, moveW, sharedW};
     Vec3 framePrev{};
 
     using Core::Core;
@@ -1402,6 +1515,7 @@ struct HostWallCrawl::Impl : Core {
             case State::ToStand: return wc::ToStandLocalCheckTransitions(standS, standW);
             case State::ToWallRun: return wc::ToWallRunLocalCheckTransitions(towD, towW);
             case State::FromWallRun: return wc::FromWallRunLocalCheckTransitions(fromS, fromW);
+            case State::Corner: return wc::CornerLocalCheckTransitions(cornerS, cornerW);
             case State::None: break;
         }
         unreachable("a check without a crawl state");
@@ -1416,6 +1530,7 @@ struct HostWallCrawl::Impl : Core {
             case State::ToFall: nextLocal = kToFallLocal, nextShared = kToFall; break;
             case State::ToStand: nextLocal = kToStandLocal, nextShared = kToStand; break;
             case State::ToWallRun: nextLocal = kToWallRunLocal, nextShared = kToWallRun; break;
+            case State::Corner: nextLocal = kCornerLocal, nextShared = kCorner; break;
             case State::None: nextLocal = nextShared = kOutside; break;
             case State::Enter: unreachable("a crawl entry from the crawl");
             case State::FromWallRun: unreachable("a wall run entry from the crawl");
@@ -1454,6 +1569,10 @@ struct HostWallCrawl::Impl : Core {
             case State::FromWallRun:
                 wc::BaseOnExit(x, moveW);
                 wc::FromWallRunOnExit(fromS, fromW);
+                break;
+            case State::Corner:
+                wc::CornerLocalOnExit(cornerD, cornerW);
+                wc::CornerOnExit(cornerS, cornerW);
                 break;
             case State::None: unreachable("an exit without a crawl state");
         }
@@ -1523,6 +1642,14 @@ struct HostWallCrawl::Impl : Core {
                 wc::FromWallRunLocalOnEnter(fromW);
                 wc::SharedActivate(fromS.base, sharedW);
                 wc::FromWallRunOnEnter(fromS, pend.fromWallRun, fromW);
+                break;
+            case State::Corner:
+                cornerS = {};
+                cornerD = {};
+                wc::BaseActivate(cornerD.b, false, moveW);  // vf10 0x13dbb10
+                wc::CornerLocalOnEnter(cornerD, pend.corner, cornerW);
+                wc::SharedActivate(cornerS.base, sharedW);
+                wc::CornerOnEnter(cornerS, pend.corner, cornerW);
                 break;
             case State::None: unreachable("entering no state");
         }
@@ -1600,6 +1727,18 @@ struct HostWallCrawl::Impl : Core {
                 corner.issue(pw);
                 wc::PhaseB(fromD, f->dt, pose, moveW);
                 wc::FromWallRunFrameB(fromS, fromW);
+                {
+                    RayHit hit{};
+                    contact(row(pose, 3), row(pose, 1), &hit);
+                }
+                break;
+            case State::Corner:  // ClassInfo 0xb25a2d0: batch B 0x13dfd10 = PhaseB
+                wc::CornerLocalFrame(cornerD, cornerS, cornerW);
+                wc::CornerFrame(cornerS, f->dt, cornerW);
+                corner.begin(cornerFrame(pose), pw);
+                corner.issue(pw);
+                wc::PhaseB(cornerD.b, f->dt, pose, moveW);
+                wc::CornerFrameB(cornerS, cornerW);
                 {
                     RayHit hit{};
                     contact(row(pose, 3), row(pose, 1), &hit);

@@ -3,8 +3,9 @@
 // 0x13e2960..), Idle and Move (drivers 0x13e7e60.. / 0x13e9fc0.. and their shared halves 0x13e69e0.. /
 // 0x13e8cd0..), ToJump, ToFall and ToStand (0x1400760.. / 0x13fe370.. / 0x1402360..), WallCrawlToWallRun (shared
 // 0x140b630.., driver 0x140dc10..; the wall run side through WallCrawlHost) and WallRunToWallCrawl (shared
-// 0x1405d50.., driver 0x14077d0..; requested by the wall run through requestFromWallRun), the HTM transitions between
-// them (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0, 0x1123280), MoveProcessorGroundWallCrawl's surface probes
+// 0x1405d50.., driver 0x14077d0..; requested by the wall run through requestFromWallRun), Corner (shared 0x13dd150..,
+// driver 0x13df780..; over a roof edge it hands over to the host's ground), the HTM transitions between them
+// (0x1123360, 0x1123510, 0x1125ff0, 0x1126250, 0x11266f0, 0x1123280, 0x1124820), MoveProcessorGroundWallCrawl's surface probes
 // (0x152db90 / 0x152e1b0), the hero's WallCornerHunter (HostWallCorner) over World::ray and its
 // WallCrawlSurfaceProbe (0xf5bdf0, the bend over an edge into graph variable 0xa1eeb2b6). RE notes:
 // docs/re/abilities/wall-crawl.md, docs/re/abilities/wall-corner.md.
@@ -28,12 +29,12 @@
 // negative seconds off it; -1 at the air entry) and the HeroCameraManager (driver +0x118: the host camera's matrix;
 // mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear),
 // the Enter state's capsule shape, WallRunToWallCrawl's capsule, entry velocity (HeroMoverManager) and its anim
-// component end test 0x3673dc0 (false: the state ends at its clip's 0x3bff28c9 event), and ToWallRun's HeroState_Move (the hero moves by the displacement and takes the
-// facing at once, without capsule collision). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
+// component end test 0x3673dc0 (false: the state ends at its clip's 0x3bff28c9 event), ToWallRun's HeroState_Move (the hero moves by the displacement and takes the
+// facing at once, without capsule collision), and Corner's roof clip test [[cache+0x2a8]+0x50] (false), its clip
+// joint 0xbc899af4 (the hero origin) and the ground processor's landed bit (a ray along world up at the feet). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
 // TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
 // transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
-// decline: perch (TM +0x260, the roof edge exit: the crawl stops in Idle below an edge it cannot turn over), corner
-// (+0x560), web zip, ground jump and the rest of Move's and Idle's TM slots, and ToWallRun's TM +0x7a0, top mount
+// decline: perch (TM +0x260), web zip, ground jump and the rest of Move's and Idle's TM slots, and ToWallRun's TM +0x7a0, top mount
 // (+0x5f0), to ledge (+0x5f8) and anim to wall run (+0x630).
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
@@ -119,7 +120,7 @@ public:
 
 class HostWallCrawl {
 public:
-    enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun, FromWallRun };
+    enum class State { None, Enter, Idle, Move, ToJump, ToFall, ToStand, ToWallRun, FromWallRun, Corner };
 
     // hunter and probeWorld are the hero's (HostWallRun's): the crawl never resets or frames the hunter.
     HostWallCrawl(const std::string& tuningPath, World& world, SwingAnim& anim, HostWallHunter& hunter,
