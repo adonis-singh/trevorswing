@@ -81,9 +81,13 @@ WallBasis basis_from(const WallContourProbe& pre, const WallContourProbe& post) 
   return b;
 }
 
-int test_session(const ts::Recording& rec, const std::string& s) {
+int test_session(const ts::Recording& rec, const std::string& s, uint64_t& total) {
   ts::Checker k{s};
   Session S(rec);
+  if (S.clears.empty() && S.collects.empty() && S.walls.empty() && S.issues.empty()) {
+    std::printf("%s: the wall probe never runs\n", s.c_str());
+    return 0;
+  }
   Stats st;
   auto p = std::make_unique<WallContourProbe>();
   auto q = std::make_unique<WallContourProbe>();
@@ -187,6 +191,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
               (unsigned long long)st.wallValid, S.walls.size(), (unsigned long long)st.active,
               (unsigned long long)st.timed, S.issues.size(), (unsigned long long)st.fanA,
               (unsigned long long)st.chain, (unsigned long long)st.external, (unsigned long long)st.externalContour);
+  total += k.checked;
   return k.report();
 }
 
@@ -211,6 +216,7 @@ int main(int argc, char** argv) {
     dirs = ts::testset(argv[1], argv[2]);
   }
   int rc = 0;
+  uint64_t total = 0;
   for (auto& dir : dirs) {
     std::set<std::string> keep = {"wp_clear", "wp_collect", "wp_wall", "wp_issue"};
     keep.insert(std::begin(kEngine), std::end(kEngine));
@@ -221,7 +227,11 @@ int main(int argc, char** argv) {
       rc = 1;
       continue;
     }
-    rc |= test_session(rec, s);
+    rc |= test_session(rec, s, total);
+  }
+  if (!total) {
+    std::printf("wallprobe_rec: no checks in any session -> FAIL\n");
+    return 1;
   }
   return rc;
 }
