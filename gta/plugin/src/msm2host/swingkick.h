@@ -1,0 +1,94 @@
+// MSM2 swing kick on the host: HeroStateMeleeTweakSync's motion (port/abilities/swing_kick.cpp, docs/re/abilities/
+// swing-kick.md) for the no-target kick (target mode 2: hero position plus the heading, the hero's forward at the
+// start), the kick every recorded no-target kick plays. Frame order (dev/swingkick-3/4):
+//   kick frame:   begin() [melee OnEnter fields, vf27 0x1257030 at clip time 0], then step()
+//   later frames: exit() when transitionAllowed() (AllowHeroTransitionEvent, 1.7 s) or the hero lands, else step()
+// step() advances the clip clock by dt * the playback rate the previous step set (MSM2's anim update runs between
+// the states' steps), then runs vf30 0x1257310. exit() runs vf13 0x1256430.
+// The clip is aggro_melee_swingkick_far_spiderman (2.0 s): clip time, root deltas between two clip times (linear
+// between the root track's frames), the root pose (root delta over the last clock advance), the root motion (that
+// delta in the hero's basis) and the kick locator (the clip's 'sync' joint at max(time, warp end)) come from its
+// tracks in the snapshot (tools/swingkick_tuning.py), and so do the state template, the move's answers (flag 11,
+// the anim tag, windup damp, rate lock) and the event times. The motion warp is port/launch/warp.cpp over that clip.
+// Sweeps resolve at issue time over World::sweep and are read on the next frame, as in MSM2.
+// Not MSM2 here (STAND-IN in swingkick.cpp): the root pose at vf27 (the previous anim's in MSM2, zero here), the
+// root motion while the kick frame alignment is active (only the last phase-1 frame uses it), no vertical
+// component offset (MSM2 answers 0 in every recorded frame) and no ceiling cushion (it never changed the
+// displacement in the recordings), and the melee, hunter, damage and channel calls, which go to MSM2's combat
+// systems. Target modes 0 and 1 (an enemy, a trajectory probe) throw. MSM2 space; call inside GameMxcsr. No GTA
+// natives.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "msm2/abilities_swing_kick.h"
+#include "traversal.h"
+
+namespace msm2host {
+
+// tools/swingkick_tuning.py snapshot (.tssk).
+struct KickTuning {
+    alignas(16) uint8_t state[sizeof(msm2::swingkick::TweakSync)];  // state at vf27 entry
+    uint8_t fresh[sizeof(msm2::swingkick::TweakSync)];  // 1: OnEnter sets the byte to state[]; 0: previous kick's
+    uint32_t move;        // move +0xd0
+    uint32_t tag;         // AnimTag(0x7e41973b)
+    float windupDamp;     // .data 0x99e8044
+    bool rateLocked;      // .data 0xb216100
+    uint32_t bandCount;   // 0: the recordings never asked
+    msm2::swingkick::RateBand bands[4];
+    float fps, duration;
+    float allowTransition;      // last AllowHeroTransitionEvent
+    float damageStart, damageEnd;  // AnimDamageEvent, AnimDamageClearEvent
+    std::vector<msm2::Vec3> root;  // per clip frame, clip space relative to the start
+    std::vector<msm2::Quat> rootRot;
+    std::vector<msm2::Vec3> sync;  // 'sync' joint, clip space
+};
+std::unique_ptr<KickTuning> loadKickTuning(const std::string& path);
+
+// What the kick reads from the hero and its mover this frame.
+struct KickFrame {
+    double now;    // the hero actor's clock (StateValue times; the game clock 0xc10e6e0 in every recording)
+    float dt;      // step dt
+    Mat4 hero;     // hero world matrix (feet origin)
+    msm2::swingkick::MoverMotion mover;  // MoverStandard +0x2bc move, +0x450 dt, +0x2ec normal, +0x6dc height
+    Vec3 moverVel;  // MoverStandard vf16(out, 1)
+};
+
+struct KickMotion {
+    Vec3 disp;           // hero displacement this frame
+    Vec3 dir;            // hero facing
+    bool flag;
+    uint32_t moverKeep;  // AND mask for MoverStandard +0x77c (0xffffffff: unchanged)
+    bool vyLimitSet;
+    float vyLimit;       // MoverStandard +0x718
+};
+
+class HostSwingKick {
+public:
+    explicit HostSwingKick(const std::string& tuningPath);
+    ~HostSwingKick();
+    void begin(const KickFrame& f, World& w);
+    KickMotion step(const KickFrame& f, World& w);
+    void exit(const KickFrame& f, World& w);
+
+    bool active() const;
+    bool transitionAllowed() const;  // clip time past AllowHeroTransitionEvent
+    bool damageWindow() const;       // AnimDamageEvent <= clip time < AnimDamageClearEvent
+    float clipTime() const;
+    float rate() const;
+    // The hunter's web anchor request at vf27 (MeleeSwingPointHunter 0xf3d860), for the web line.
+    Vec3 huntPoint() const;
+    const msm2::swingkick::TweakSync& state() const;
+    // For writes MSM2 makes outside the motion: vf35's moving-platform follow (target, start, dir; the hero in the
+    // air has no platform in LS) and the hunter's anchor (+0x530, +0x570 = 2).
+    msm2::swingkick::TweakSync& state();
+    const KickTuning& tuning() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace msm2host
