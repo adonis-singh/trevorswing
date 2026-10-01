@@ -3,18 +3,18 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (11:45)
+## Handoff (13:05)
 
-State: 433d0c6. 0xdd2140 and 0xf7a350 are translated along the traffic_2 trace (engine/tools/traffic/lift_ai.sh;
-`T=<trace> lift_ai.sh` regenerates them from another trace). `tse_vehai_replay REC DUMP --twice --lifted` passes
-564/0 on traffic_2 for both sides, but that trace is mostly the light (dl=0) path. The waiter
-data/scratch/engine-traffic/wait_gta.sh records traffic_3 (90 s, sample 131) when gta5 has been free for 60 s. Next:
-`tse_vehai_replay traffic_3 DUMP --twice` (are the full-update calls complete now that partly dumped .data pages
-are fetched?), then `--trace data/scratch/engine-traffic/t3/trace`, then `T=.../t3/trace lift_ai.sh`, then `--lifted`.
-Then rec_stacks.py on traffic_3's ped_create / veh_create stacks for the ped population entry. When the tree
-lift covers the cruise task, delete the f87540 / 1621d30 translations, goto_point.cpp, route_search.cpp and their
-oracles in the same commit (AGENTS.md "Keep the tree clean"). Move route_search.cpp, paths.cpp and lifted.cpp behind
-tse/simd.h once it exists.
+State: 80dac09. The AI step 0xdd2140 and the drain 0xf7a350 are translated along traffic_3's trace
+(`lift_ai.sh`, default T=data/scratch/engine-traffic/t3/trace). `tse_vehai_replay REC DUMP --lifted` gives 2,099/0 on
+traffic_3. Pools and regd references are host services on both sides. The waiter data/scratch/engine-traffic/
+wait_gta.sh records traffic_4 with the shallow graphs of cf411d2. Next, on traffic_4: `--touched t4/touched` (do
+the faulting calls still read snapshot pages? run `snap_paths.py veh_ai traffic_4 t4/touched --faulted` for what
+is left), then `--trace t4/trace`, `T=.../t4/trace lift_ai.sh`, `--lifted`. Check that the cruise FSM 0xf87540 is in
+the trace; when it is, delete the old f87540 / 1621d30 lifts, goto_point.cpp, route_search.cpp and their oracles
+(AGENTS.md cleanup). Also on traffic_4: rec_stacks.py ped_population (callers of 0xd6a9d0) and its per-frame count
+(`stats`). Then the population translation and engine hosting (engine-world's GtaPed proposal at 11:55, which I
+asked to support many instances).
 
 Earlier state (11:10): the waiter ran traffic_2. Its full-update calls faulted at 0x33f38 on the pool key page.
 
@@ -166,3 +166,25 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
   memory with the translation, and every byte of the heap runs and the writable sections is compared with the
   original's run. Uncovered .data pages hold the dump's values on both sides, so they don't exclude a call here.
   traffic_2: --twice 564/0, --lifted 564/0.
+
+## 2026-10-01 13:05 — traffic_3: host services, the stale-page sources, the ped population entry
+
+- traffic_3: 90 s, 2,701 frames, 2,640 veh_ai calls (sample 131), 302 vehicle and 89 ped creates. Snapshot: 1,370
+  pages after 12 rounds.
+- Translation vs original: 2,099 / 0 for both the traffic_2 translation and the regenerated one. 284 calls are full
+  updates (rdx low byte 1).
+- Host services on both sides: pool allocation 0x1392b0(pool, size) from a bump arena (reset per side, compared with
+  the rest) and pool free 0x139650 as a no-op. Regd set 0x33e90, copy 0x8ba40 and unregister 0x33580 are plain
+  pointers. Faults in the pool code went from 60 to 4 calls, and complete calls from 2,317 to 2,345. The engine host
+  will need its own reference registry to null references when an entity is deleted.
+- `--touched`: 2,215 of the 2,317 complete calls read no snapshot-only heap page. The 230 faulting calls with
+  touches read about 16 each. snap_paths.py ranks the pointer paths to those pages: intelligence +0x820 (the active
+  task: CTaskVehicleCruiseNew vtable 0x2648950 or others), its +0x10 (driver, read by ped code 0x17dd..0x191d..), +0x20
+  (subtask), +0x108 (node list); intelligence +0x8c8 (read by 0xf4e952 / 0xf87369); neighbour vehicles at
+  intelligence +0x20/+0x28/+0x30/+0x2b0 (0xf68237 writes [[+0x2b0]+0xc10]+0x768). The rest are static path data
+  (0x44291d0 / 0x44292d0 near CPathFind), which the snapshot holds correctly.
+- The one-hop pointee pages per call are 90-144 from the vehicle, 24-80 from the intelligence and about 50 from the
+  task, hence the new graph caps of 160 / 100 / 200.
+- Ped creation stacks (stack scan, so some frames are leftovers): 0xd6a9d0 -> {0xd6e310 -> 0xe8dfc0 -> 0xd70120,
+  0xd6e980 -> 0xc0a0f0 -> 0xc0b700 -> 0xcaffa0, 0xd6e590 -> 0x17bd400 -> 0x17b1bd0 -> 0x17bd710 -> 0xd695f0} ->
+  0xd6f0b0 -> factory vf 8 0xd4f030. Drivers: 0xe8a690 -> 0xe2db20 -> 0xd70120.
