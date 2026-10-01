@@ -35,6 +35,8 @@ Peter 1444 / 3115 / 229. The precedence order between the stacked animsets is in
 | 0x28db0d0 | `SetInstanceFlag` | disables a variable binding on the last requested instance |
 | 0x28daca0 | `PinTag` | (instance, tag, pin): keeps the tag's graph value (0x28f3ac0) for that instance in a list at +0x370 (count +0x36c, at most 8); while pinned, 0x28d9da0 skips the tag's bindings and 0x28dbef0 matches groups on the instance's merged set +0x58 (0x28f3970). The tracker (fall mode) and the jump states (0xe2e03384, 0x6db5aa73) pin layer 0's current instance (Handle_Get(graph+0x70, &h, 0)) before changing the graph tag |
 | 0x28d8330 | `IsPinned` | (instance, tag) |
+| 0x28d4b80 (blend at 0x28d4f8a), 0x291f940, 0x293cc30 | `Graph::LayerEvents` | a layer's crossfade: AnimCmd_EmitBlend (channel 0x7f, mode 1, force = instance flag 0x100); the event keep rule 0x293cc30 (from 0x293a7b0) keeps side a's events when 1-w > 0.498039, side c's when w > 0.501961, and at any weight events whose kind has bit 1 or with force. Cross-layer blends (0x28d4ce2) not ported |
+| 0x28f3b50 from 0x12d2ca9 | (not replayed) | the fall state writes the fall mode into a probe instance's own tag set (instance from 0x28ce180), not the hero graph's |
 
 Blend time T for a request: no current instance on the layer -> class word 15; same class -> word 17; the
 current class's transition table has an entry for the new class -> its seconds; else word 14. Seconds =
