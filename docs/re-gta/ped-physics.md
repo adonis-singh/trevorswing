@@ -254,6 +254,7 @@ in more than 3% of calls are the same in all five recordings:
 | mover `[ped+0x50]` | +0x0..+0x8 (zeroed between steps), +0x60 | 10..60% | animation (extracted mover motion) |
 | `[ped+0x1290]` | +0x104..+0x124, +0x300..+0x31c (matrices) | 3..21% | animation |
 | ped (at the write-back) | +0x1090 bit 0x80000, set between ProcessPhysics and the write-back | 97..99% | simulator |
+| ped (at the write-back) | +0x340..+0x348 and +0x15b4, the ground position (z 29.7 m where the loop has -1e6), written between ProcessPhysics and the write-back | 97% (terrain, 15:32) | not known yet (watch queued) |
 | ped instance `[ped+0x30]` (at the write-back) | +0x20..+0x58 (matrix) | 4..24% | job runs outside a recorded `pj_job` (not run by the loop) or the simulator |
 
 Writers from `gta_ew_session.py watch` (15:32 session, `data/engine/re/pedwatch.txt`; a hardware watchpoint
