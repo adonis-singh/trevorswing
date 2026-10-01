@@ -2,7 +2,8 @@
 """Mechanical translation of one GTA5_Enhanced function (x86-64, SSE subset) into C++ with SSE intrinsics.
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
-      [--global RVA=EXPR ...] [--site CALL_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--gs EXPR] [--stack BYTES] > out.inc
+      [--global RVA=EXPR ...] [--site CALL_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
+      [--stack BYTES] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -14,7 +15,9 @@ statement, or with --follow the lifted callee on the shared register file; calls
 --icall statement or the Wine ucrtbase function (CRT); --site maps any call instruction (virtual calls) to a
 statement or, as @RVA,RVA,..., to whichever of those lifted functions its target is at run time (liftCode of the
 loaded code pointer; any other target is fatal). Anything else (unmapped indirect calls, jump tables, unsupported
-instructions) aborts; --check lists every function of the tree that does not translate.
+instructions) aborts; --check lists every function of the tree that does not translate. --open-sites turns every
+unmapped indirect call into liftBadTarget, which names its run-time target and aborts: a replay then lists the
+targets to lift one at a time.
 
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
@@ -550,6 +553,21 @@ class Lifter:
             E(f"{{ uint64_t a = {a}, c = {cnt}; if (c) {{ uint64_t r = {expr} & {MASK[bits]}; {self.flags_logic('r', bits)}")
             E("  " + self.iwrite(i, d, "r") + " } }")
             return
+        if m in ("rol", "ror"):
+            d, s = ops
+            bits = d.size * 8
+            cnt = f"({self.iread(i, s)} & {63 if bits == 64 else 31})"
+            a = self.iread(i, d)
+            if m == "rol":
+                rot = f"((a << k) | (a >> ({bits} - k)))"
+                fl = f"cf = r & 1; of = ((r >> {bits - 1}) & 1) ^ cf;"
+            else:
+                rot = f"((a >> k) | (a << ({bits} - k)))"
+                fl = f"cf = (r >> {bits - 1}) & 1; of = cf ^ ((r >> {bits - 2}) & 1);"
+            E(f"{{ uint64_t a = {a}, c = {cnt}; if (c) {{ uint64_t k = c % {bits}; "
+              f"uint64_t r = (k ? {rot} : a) & {MASK[bits]}; {fl}")
+            E("  " + self.iwrite(i, d, "r") + " } }")
+            return
         if m == "imul":
             if len(ops) == 2:
                 d, s = ops
@@ -632,6 +650,11 @@ class Lifter:
             if op.type == x86.X86_OP_REG and self.reg(op.reg) in self.slotregs:
                 E(self.icall(self.slotregs[self.reg(op.reg)], rva))
                 return
+            if self.prog.open_sites:
+                target = (f"rd<uint64_t>({self.addr(i, op)})" if op.type == x86.X86_OP_MEM
+                          else self.iread(i, op))
+                E(f"liftBadTarget({rva:#x}, liftCode({target}));")
+                return
             raise SystemExit(f"indirect call at 0x{rva:x} has no --site statement")
         if m == "ret":
             E("goto Lret;")
@@ -674,8 +697,8 @@ def main():
     k = 3
     while k < len(args):
         flag = args[k]
-        if flag in ("--follow", "--check"):
-            setattr(prog, flag[2:], True)
+        if flag in ("--follow", "--check", "--open-sites"):
+            setattr(prog, flag[2:].replace("-", "_"), True)
             k += 1
             continue
         if flag == "--gs":
@@ -764,6 +787,7 @@ class Program:
         self.calls, self.icalls, self.globals, self.sites = {}, {}, {}, {}
         self.consts = {}  # rva -> (name, size)
         self.todo, self.order = [], []
+        self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 
