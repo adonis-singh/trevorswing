@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Reads GTA's scene light list and the renderer globals the engine's light and timecycle ports take from the dump,
+live, at oracle cameras (engine/tools/cameras.txt) and times. Takes the gta5 lock as engine-render, installs
+TrevorSwingRE.asi (gta-re/hook) for `peek`, boots with gta/harness/boot.py, then per shot: weather, freeze, the
+oracle camera, the clock; waits; peeks. Stops the game, removes the .asi and unlocks in every case.
+
+Per shot (output JSON): timecycle region weights (.data 0x144819f80: GLOBAL, URBAN) and region box count (+0x870),
+the CLightSource list of the frame (count .data 0x143d39ecc, array [0x142888638], 0x1c0 bytes each; decoded fields
+and raw hex), the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the lights
+state at [0x143d39ec0]+0x1000 (+0x1008, +0x100c scale LOD light distances) and the timecycle frame's
+light_falloff_mult / lodlight_range_mult ([0x14481c8c0]+0x68c). Once: lights.cutoff defaults 0x143d3ef70, the fade multipliers at
+[0x143d39ec0]+0x1410, globals 0x142888668..0x142888688, 0x14481c36c, 0x14481c3a0, 0x1447125b4.
+
+Usage: gta_lights_peek.py --out data/engine/oracle/lights_peek.json [--shots persp_street_level:2300:EXTRASUNNY,...]
+"""
+import argparse
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+HARNESS = ROOT / "gta/harness"
+GTA = Path.home() / "Games/GTAV"
+OWNER = "engine-render"
+ENV = dict(os.environ, GTA_OWNER=OWNER)
+sys.path.insert(0, str(HARNESS))
+sys.path.insert(0, str(ROOT / "gta-re"))
+import ctl  # noqa: E402
+import gtactl  # noqa: E402
+
+CAMERAS = ROOT / "engine/tools/cameras.txt"
+DEFAULT_SHOTS = "persp_street_level:2300:EXTRASUNNY,gta_raycast_overview:2300:EXTRASUNNY,persp_mazebank_close:2300:EXTRASUNNY," \
+                "persp_from_south:2300:EXTRASUNNY,persp_street_level:1300:EXTRASUNNY,persp_street_level:2300:RAIN"
+LIGHT_SIZE = 0x1c0
+
+
+def peek(expr, n):
+    r = ctl.send("peek", expr, str(n), timeout=60)
+    _, addr, hexs = r.split()
+    return bytes.fromhex(hexs)
+
+
+def floats(b):
+    return list(struct.unpack(f"<{len(b) // 4}f", b))
+
+
+def decode_light(b):
+    f = floats(b)
+    u = struct.unpack(f"<{len(b) // 4}I", b)
+    return {"pos": f[0:3], "colour": f[4:7], "dir": f[8:11], "tangent": f[12:15], "type": u[0x18], "flags": hex(u[0x19]),
+            "intensity": f[0x1a], "time_flags": hex(u[0x1b]), "radius": f[0x26], "falloff_exp": f[0x27], "plane": f[0x28:0x2c],
+            "cos_inner": f[0x2c], "cos_outer": f[0x2d], "fade_bytes": list(b[0xd0:0xd4]), "hex": b.hex()}
+
+
+def lod_lights():
+    """Both buffers of the LOD light visible list (u16 bucket, u16 light; count .data 0x143d57ec0[b], pairs
+    0x143d4bec0 + b * 0x6000) and, per listed bucket of the store [0x1442df960], the CDistantLODLight arrays."""
+    render_buf = struct.unpack("<i", peek("img+0x3d4bdd8", 4))[0]
+    counts = struct.unpack("<2I", peek("img+0x3d57ec0", 8))
+    lists = [list(struct.unpack(f"<{2 * c}H", peek(f"img+{hex(0x3d4bec0 + b * 0x6000)}", 4 * c))) if c else [] for b, c in enumerate(counts)]
+    buckets = {}
+    for b in sorted({p for l in lists for p in l[0::2]}):
+        slot = f"[[img+0x42df960]+{hex(b * 8)}]"
+        n = struct.unpack("<H", peek(f"{slot}+0x10", 2))[0]
+        dist = f"[{slot}+0x8]"
+        num_street, category = struct.unpack("<2H", peek(f"{dist}+0x28", 4))
+        buckets[b] = {"count": n, "num_street": num_street, "category": category,
+                      "positions": floats(peek(f"[{dist}+0x8]", 12 * n)),
+                      "rgbi": list(struct.unpack(f"<{n}I", peek(f"[{dist}+0x18]", 4 * n))),
+                      "falloff": floats(peek(f"[[{slot}]+0x18]", 4 * n)),
+                      "flags": list(struct.unpack(f"<{n}I", peek(f"[[{slot}]+0x38]", 4 * n)))}
+    return {"render_buffer": render_buf, "counts": counts, "lists": lists, "buckets": buckets,
+            "lights_state_1000": floats(peek("[img+0x3d39ec0]+0x1000", 32)),
+            "tc_falloff_lodrange": floats(peek("[img+0x481c8c0]+0x68c", 8))}
+
+
+def read_cameras():
+    cams = {}
+    for line in CAMERAS.read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        p = line.split()
+        cams[p[0]] = {"eye": [float(v) for v in p[1:4]], "target": [float(v) for v in p[4:7]], "vfov": float(p[7])}
+    return cams
+
+
+def session(shots, out):
+    cams = read_cameras()
+    send, parse = gtactl.send, gtactl.parse
+    send("swing 0")
+    send("hud 0")
+    send("god 1")
+    send("freeze 1")
+    record = {"globals": {}, "shots": []}
+    g = record["globals"]
+    g["cutoff_3d3ef70"] = floats(peek("img+0x3d3ef70", 16))
+    g["fade_mult_heap_1410"] = floats(peek("[img+0x3d39ec0]+0x1410", 16))
+    g["g_2888668"] = floats(peek("img+0x2888668", 36))
+    g["g_481c36c"] = floats(peek("img+0x481c36c", 4))
+    g["g_481c3a0"] = floats(peek("img+0x481c3a0", 16))
+    g["lightning_47125b4"] = floats(peek("img+0x47125b4", 4))
+    weather = None
+    for s in shots:
+        name, hhmm, w = s.split(":")
+        cam = cams[name]
+        if w != weather:
+            send(f"weather {w}")
+            time.sleep(20)
+            weather = w
+        e, t = cam["eye"], cam["target"]
+        r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
+        clock = parse(send(f"time {int(hhmm[:2])} {int(hhmm[2:])} 0 freeze"))["clock"]
+        time.sleep(4)
+        n = struct.unpack("<i", peek("img+0x3d39ecc", 4))[0]
+        lights = []
+        for i in range(0, n, 16):
+            k = min(16, n - i)
+            b = peek(f"[img+0x2888638]+{hex(i * LIGHT_SIZE)}", k * LIGHT_SIZE)
+            lights += [decode_light(b[j * LIGHT_SIZE:(j + 1) * LIGHT_SIZE]) for j in range(k)]
+        shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r,
+                "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
+                "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
+                "lod_lights": lod_lights()}
+        print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, region {shot['region_weights']}, "
+              f"boxes {shot['region_boxes']}", flush=True)
+        record["shots"].append(shot)
+        out.write_text(json.dumps(record, indent=1))
+    send("oracle_cam off")
+    send("freeze 0")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--shots", default=DEFAULT_SHOTS)
+    a = ap.parse_args()
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    while subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "lock", OWNER]).returncode != 0:
+        time.sleep(10)
+    try:
+        subprocess.run(["make", "-s", "-C", str(ROOT / "gta-re/hook"), "install"], check=True)
+        for f in ("in.txt", "out.txt"):
+            (ctl.CTL / f).unlink(missing_ok=True)
+        subprocess.run([sys.executable, str(HARNESS / "boot.py")], check=True, cwd=HARNESS, env=ENV)
+        for _ in range(600):
+            if (ctl.CTL / "out.txt").exists():
+                break
+            time.sleep(0.5)
+        print("TrevorSwingRE:", ctl.send("base", timeout=60), flush=True)
+        session(a.shots.split(","), out)
+    finally:
+        subprocess.run([str(HARNESS / "gta.sh"), "stop"], env=ENV)
+        for f in ("TrevorSwingRE.asi", "TrevorSwingRE.ini"):
+            (GTA / f).unlink(missing_ok=True)
+        subprocess.run([sys.executable, str(HARNESS / "gtalock.py"), "unlock"], env=ENV)
+
+
+if __name__ == "__main__":
+    main()
