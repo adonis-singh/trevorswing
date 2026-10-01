@@ -101,9 +101,13 @@ target_link_libraries(tse_cruise_replay tse_traffic tsrec)
 add_executable(tse_vehai_replay tests/vehai_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_vehai_replay tse_traffic tsrec)
 
-# Game clock, weather, wanted level (src/ambient) vs the exe's code.
-add_library(tse_ambient STATIC src/ambient/clock.cpp src/ambient/weather.cpp src/ambient/weather_load.cpp src/ambient/ambient.cpp src/ambient/wanted.cpp)
-target_link_libraries(tse_ambient PUBLIC tse_core)
+# Game clock, weather, wind field, wanted level (src/ambient) vs the exe's code.
+add_library(tse_ambient STATIC src/ambient/clock.cpp src/ambient/weather.cpp src/ambient/weather_load.cpp src/ambient/ambient.cpp src/ambient/wanted.cpp
+                               src/ambient/wind.cpp)
+target_link_libraries(tse_ambient PUBLIC tse_core tse_winemath)
+add_executable(tse_wind_oracle tests/wind_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_wind_oracle tse_ambient)
+add_test(NAME wind_oracle COMMAND tse_wind_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(tse_clock_oracle tests/clock_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_clock_oracle tse_ambient)
 add_test(NAME clock_oracle COMMAND tse_clock_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)

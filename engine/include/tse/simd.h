@@ -619,6 +619,8 @@ inline i32x4 widen_epi(i32x4 a) {
 inline i32x4 cvtepi8_epi32(i32x4 a) { return widen_epi<int8_t, int32_t>(a); }
 inline i32x4 cvtepi16_epi32(i32x4 a) { return widen_epi<int16_t, int32_t>(a); }
 inline i32x4 cvtepi32_epi64(i32x4 a) { return widen_epi<int32_t, int64_t>(a); }
+inline i32x4 cvtepu8_epi32(i32x4 a) { return widen_epi<uint8_t, int32_t>(a); }
+inline i32x4 cvtepu16_epi32(i32x4 a) { return widen_epi<uint16_t, int32_t>(a); }
 
 // ---- strict scalars ----
 inline float add_ss(float a, float b) { return bits<float>(add32(bits<uint32_t>(a), bits<uint32_t>(b))); }
@@ -843,6 +845,8 @@ TSE_SIMD_2(i32x4, packus_epi32, i32x4, i32x4)
 TSE_SIMD_1(i32x4, cvtepi8_epi32, i32x4)
 TSE_SIMD_1(i32x4, cvtepi16_epi32, i32x4)
 TSE_SIMD_1(i32x4, cvtepi32_epi64, i32x4)
+TSE_SIMD_1(i32x4, cvtepu8_epi32, i32x4)
+TSE_SIMD_1(i32x4, cvtepu16_epi32, i32x4)
 
 #undef TSE_SIMD_0
 #undef TSE_SIMD_1

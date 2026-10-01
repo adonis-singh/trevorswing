@@ -630,6 +630,18 @@ class Lifter:
                  f"simd::cvtsi32_si128(static_cast<int32_t>(rd<uint32_t>({self.addr(i, s)})))")
             E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtepi8_epi32({v}));")
             return
+        if m == "pmovzxwd":
+            d, s = ops
+            v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
+                 f"simd::loadl_epi64(reinterpret_cast<const void*>(P({self.addr(i, s)}, 8)))")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtepu16_epi32({v}));")
+            return
+        if m == "pmovzxbd":
+            d, s = ops
+            v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
+                 f"simd::cvtsi32_si128(static_cast<int32_t>(rd<uint32_t>({self.addr(i, s)})))")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtepu8_epi32({v}));")
+            return
         if m in ("cwde", "cdqe", "cbw"):
             src_bits, dst_bits = {"cbw": (8, 16), "cwde": (16, 32), "cdqe": (32, 64)}[m]
             v = f"static_cast<uint64_t>(static_cast<int64_t>(static_cast<{STYPE[src_bits]}>(g[0])))"
@@ -706,6 +718,8 @@ class Lifter:
                 if (m == "mov" and s.type == x86.X86_OP_MEM and s.mem.base == x86.X86_REG_RIP
                         and self.im.section_of(i.address + i.size + s.mem.disp - BASE) == ".idata"):
                     self.slotregs[self.reg(d.reg)] = i.address + i.size + s.mem.disp - BASE
+                if m == "mov" and s.type == x86.X86_OP_REG and self.reg(s.reg) in self.slotregs:
+                    self.slotregs[self.reg(d.reg)] = self.slotregs[self.reg(s.reg)]
             E(self.iwrite(i, d, self.iread(i, s)))
             return
         if m in ("movsx", "movsxd"):

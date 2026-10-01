@@ -51,7 +51,7 @@ struct Weather {
     float windSpeed, unk1af8, fog, wetness, sandstorm, night;
     float temperature, temperatureHere;  // 0x1b0c, 0x1b10 (less with camera height)
     float water[19];
-    uint8_t windField[0x40];  // 0x1b60: argument of the wind-field update 0x12d1690
+    uint8_t windField[0x40];  // 0x1b60: the wind field's six group pointers and gust angles (tse/wind.h)
     float windOverride, rainOverride, snowOverride, snowMistOverride;  // < 0 none
     int32_t forcedType;  // -1 none
     uint32_t overtimeMs, overtimeLeftMs;

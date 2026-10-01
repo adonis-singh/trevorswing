@@ -6,7 +6,7 @@
 // frames from one state. Besides the update: SET_WEATHER_TYPE_NOW, SET_RANDOM_WEATHER_TYPE, the apply-type step
 // 0x12d2250, SET_WEATHER_TYPE_NOW_PERSIST 0x12d1fe0 and SET_OVERRIDE_WEATHER 0x12d23e0.
 // Stubbed: rand/cosf/timeGetTime (bound to the same generators as the port), the network event 0xbc550 and the
-// wind-field update 0x12d1690 the update tail-calls (its arguments are checked).
+// wind-field update 0x12d1690 the update tail-calls (its arguments are checked; tse_wind_oracle tests it).
 //   tse_weather_oracle <GTA5_Enhanced.dump.exe> [cases]
 #include <cmath>
 #include <cstdio>
@@ -345,7 +345,6 @@ int main(int argc, char** argv) {
             g.typeCut = 0, g.cutFrames = r.range(0, 2);
             std::memcpy(port, w, sizeof(Weather));
             WeatherGlobals pg = g;
-            WeatherRng pr = rg;
             storeGlobals(exe, g, rg);
             put(exe, 0x4710ad8, w->numTypes);
             int op = r.range(0, 3);

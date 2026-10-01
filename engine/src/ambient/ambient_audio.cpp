@@ -14,6 +14,7 @@
 namespace tse::audio {
 
 #include "../core/lifted/runtime.h"
+#include "lift_host.inc"
 
 AmbientHost* gAmbientHost = nullptr;
 
@@ -25,34 +26,7 @@ namespace tse::audio {
 uint64_t liftImageBase = 0;
 uint64_t liftMap(uint64_t a, size_t n) { return ::liftMap(a, n); }
 void liftHostRange(const void* p, size_t n) { ::liftHostRange(p, n); }
-#else
-uint64_t G(uint64_t rva) { return gtaAddr(rva); }
-uint64_t liftCode(uint64_t p) { return p - kGtaImageBase; }
 #endif
-void liftBadTarget(uint64_t site, uint64_t target) {
-    std::fprintf(stderr, "ambient audio: call at %#llx reached unlifted %#llx\n", (unsigned long long)site,
-                 (unsigned long long)target);
-    std::abort();
-}
-
-float crtSinf(float x) { return msm2::crt_sinf(x); }
-float crtCosf(float x) { return msm2::crt_cosf(x); }
-float crtAcosf(float x) { return msm2::crt_acosf(x); }
-float crtAtan2f(float y, float x) { return msm2::crt_atan2f(y, x); }
-float crtPowf(float x, float y) { return msm2::crt_powf(x, y); }
-
-// Windows TEB for gs operands: +0x58 TLS array, every slot the same block; +0x638 thread statics initialised,
-// +0x7bc viewport index 0
-alignas(16) uint8_t gTeb[0x60], gTlsBlock[0x1000];
-uint8_t* gTlsArray[64];
-struct TebInit {
-    TebInit() {
-        for (uint8_t*& s : gTlsArray) s = gTlsBlock;
-        uint8_t** a = gTlsArray;
-        std::memcpy(gTeb + 0x58, &a, sizeof a);
-        gTlsBlock[0x638] = 1;
-    }
-} gTebInit;
 
 uint64_t hostObject(uint64_t hash, uint64_t type) { return gAmbientHost->object(uint32_t(hash), uint8_t(type)); }
 uint64_t hostVariable(uint64_t hash) { return gAmbientHost->variable(uint32_t(hash)); }

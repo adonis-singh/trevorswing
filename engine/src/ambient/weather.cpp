@@ -1,5 +1,5 @@
 // GTA V's weather state machine (CWeather), docs/re-gta/clock-weather.md. The update ends by tail-calling the
-// wind-field update 0x12d1690 (object +0x1b60, wind speed), which is not part of this file.
+// wind-field update 0x12d1690 (object +0x1b60, wind speed), tse::wind::windUpdate (tse/wind.h).
 #include "tse/weather.h"
 
 #include <cmath>
