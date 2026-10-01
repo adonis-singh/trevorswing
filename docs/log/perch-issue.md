@@ -124,8 +124,18 @@ Shared Base and Move (7983487): HeroStateWallCrawlBase (activation 0x13da0d0, On
   then r into +0x1b4, so it always springs r to r with zero velocity), side-sign reassociation (only reachable
   when the angle is already 0).
 
-Next: shared Idle (aim 0x13e7210/0x1459690, motion vf28 0x13e74d0), Perch, Corner, ToZip,
-WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+Shared Idle (e37e4b9): HeroStateWallCrawlIdle activation 0x13e69e0, OnEnter 0x13e6ab0 (rate pick from the
+  controller clip, pending/idle clip request, start pose, position constraint), OnExit 0x13e70a0, aim vf23
+  0x13e7210 with 0x1459690 (head share after bone 0x78d9813a), pending clip vf27 0x13e73f0, idle motion vf28
+  0x13e74d0 (3 snap frames, else root motion through the scaled actor rows plus the 0xf31e30 sweep) in
+  shared.cpp. Oracle `wallcrawl_shared_oracle <n> <seed> idle` 1M cases (seed 7), 9.17M steps, 0 mismatches,
+  13 s. mutate_idle.py 94/108 after adding NaN controller parameters and a facing that projects to exactly
+  zero; the rest are equivalent (|0.5 - v2| can never be exactly 0.1f, tag stores vs the probe call, s.b.inv ==
+  Inverse(ent), max operand swaps where minss already removed the NaN, the pitch clamp hidden by the Ramp,
+  commuted products, the uninitialised local of the dropped *oPitch = 0). The default constraint position is
+  a guarded static (0xac3cc60, -1048576 x3) the oracle seeds; xobj +0x5f must be 0 for the z bias.
+
+Next: Perch, Corner, ToZip, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes
