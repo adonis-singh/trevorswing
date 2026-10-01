@@ -71,8 +71,9 @@ int main(int argc, char** argv) {
       auto xf = c.pre_dump("xform");
       in.HeroPos = {ts::at<float>(xf, 0x30), ts::at<float>(xf, 0x34), ts::at<float>(xf, 0x38)};
       in.Dt = c.pre_regs().xmm_f(1);
-      in.Window = (wn->post_regs().rax & 0xff) != 0;
-      if (in.Window && !(d0.Flags3a7 & 0x40)) {
+      const bool window = (wn->post_regs().rax & 0xff) != 0;
+      chk.eq_u32(WindowPhase(p), window, "0x13a0000(p, 0) window", c.frame);
+      if (window && !(d0.Flags3a7 & 0x40)) {
         const ts::Call* st = first_inside(sticks, c);
         if (!st || pre_ix(*st) < pre_ix(*wn)) {
           std::fprintf(stderr, "frame %llu: open window without a stick query\n", (unsigned long long)c.frame);
@@ -85,12 +86,12 @@ int main(int argc, char** argv) {
       }
       const float k1e30 = __builtin_bit_cast(float, 0x7149f2cau);
       in.Pressed = d0.PressTimer == k1e30 && d1.PressTimer == 0.0f;
-      nWindow += in.Window;
+      nWindow += window;
       nPress += in.Pressed;
 
       ZipToPointLaunchLocal d = d0;
       UpdateExitDir(d, p, in);
-      if (in.Window && !(d0.Flags3a7 & 0x40) && in.StickMag > 0.05f) {
+      if (window && !(d0.Flags3a7 & 0x40) && in.StickMag > 0.05f) {
         if (d.Stick < 0) nBack++;
         else if (!std::memcmp(&d.ExitDir, &in.StickDir, 12)) nSteer++;
         else nClamp++;

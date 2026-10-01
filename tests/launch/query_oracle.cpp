@@ -1,0 +1,651 @@
+// Oracle test of port/launch/query.cpp and UpdateMotion (port/launch/motion.cpp): runs the original point launch
+// processor queries 0x13a0090, 0x139e890, 0x13a0000, 0x13a0fd0, 0x13a0500, 0x139ab60 and the driver's
+// UpdateMotion 0x13ab400 (with its real exit probe 0x13ab030, fade 0x13abba0, sounds 0x13aae70, SetExitDir
+// 0x13a0630, TM writes 0x113a4c0 / 0x113a470 and math) from Spider-Man2.exe (mapped at 0x140000000, CRT imports
+// bound to Wine's ucrtbase.dll), and the port on the same random states. Patched: the hero graph queries
+// (TimeInPhase, LayerDone, NearEnd), the target mover and its velocity, the processor resolve and its vf+0xb0, the
+// stick query, the jump press, the camera shake request / release, the fade object, the mover velocity,
+// TimeInState, sound and owner calls, collision results (none) and sweeps. Compared: the query results; for
+// UpdateMotion the driver, the processor, the TM, the fade object, the sweeps and the ordered engine calls.
+// Needs the game files.
+#include <asm/prctl.h>
+#include <immintrin.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../math/pe.h"
+#include "msm2/launch_motion.h"
+
+using namespace msm2;
+using namespace msm2::launch;
+
+#define MSABI __attribute__((ms_abi))
+
+namespace {
+
+const char* EXE = "/Games/MSM2/Spider-Man2.exe";
+const char* UCRT = "/Games/prefixes/msm2/pfx/drive_c/windows/system32/ucrtbase.dll";
+
+pe::Image g_exe, g_ucrt;
+uint64_t RVA(uint64_t rva) { return g_exe.base + rva; }
+
+MSABI uint64_t stub_zero() { return 0; }
+MSABI void stub_void() {}
+thread_local uint8_t t_thread_data[4096];
+MSABI void* stub_tlsget(uint32_t) { return t_thread_data; }
+MSABI void* w_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
+MSABI void* w_memmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
+
+void patch_call(uint64_t site, void* target) {
+  static uint8_t* page = nullptr;
+  static int used = 0;
+  if (!page) {
+    page = (uint8_t*)mmap((void*)(g_exe.base - 0x10000), 0x1000, PROT_READ | PROT_WRITE | PROT_EXEC,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (page != (uint8_t*)(g_exe.base - 0x10000)) {
+      std::perror("trampoline mmap");
+      std::abort();
+    }
+  }
+  uint8_t* t = page + used;
+  used += 16;
+  t[0] = 0x48, t[1] = 0xb8;
+  std::memcpy(t + 2, &target, 8);
+  t[10] = 0xff, t[11] = 0xe0;
+  uint8_t* s = (uint8_t*)RVA(site);
+  if (s[0] != 0xe8) {
+    std::fprintf(stderr, "no call at %llx\n", (unsigned long long)site);
+    std::abort();
+  }
+  int32_t rel = int32_t((uint64_t)t - (uint64_t)(s + 5));
+  std::memcpy(s + 1, &rel, 4);
+}
+
+void load_images() {
+  std::string home = getenv("HOME");
+  g_ucrt = pe::map(home + UCRT);
+  pe::bind_imports(g_ucrt, [](const std::string&, const std::string& n) -> uint64_t {
+    if (n == "GetLastError" || n == "__wine_dbg_get_channel_flags" || n == "IsBadStringPtrA")
+      return (uint64_t)&stub_zero;
+    if (n == "SetLastError") return (uint64_t)&stub_void;
+    if (n == "TlsGetValue") return (uint64_t)&stub_tlsget;
+    return 0;
+  });
+  for (uint8_t* q = (uint8_t*)g_ucrt.base; q + 8 < (uint8_t*)(g_ucrt.base + g_ucrt.size); ++q)
+    if (q[0] == 0xff && std::memcmp(q + 1, "msvcrt", 7) == 0) q[0] = 0;
+  g_exe = pe::map(home + EXE);
+  pe::bind_imports(g_exe, [](const std::string& dll, const std::string& n) -> uint64_t {
+    if (dll == "vcruntime140.dll") {
+      if (n == "memset") return (uint64_t)&w_memset;
+      if (n == "memcpy" || n == "memmove") return (uint64_t)&w_memmove;
+      return 0;
+    }
+    if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
+      auto it = g_ucrt.exports.find(n);
+      return it == g_ucrt.exports.end() ? 0 : it->second;
+    }
+    return 0;
+  });
+  *(int*)RVA(0xaabb8b0) = 6;
+}
+
+alignas(16) uint8_t g_teb[0x2000];
+void thread_setup() {
+  _mm_setcsr(_mm_getcsr() | 0x8040);
+  uint64_t self = (uint64_t)g_teb;
+  std::memcpy(g_teb + 0x30, &self, 8);
+  if (syscall(SYS_arch_prctl, ARCH_SET_GS, self) != 0) {
+    std::perror("arch_prctl");
+    std::abort();
+  }
+}
+
+struct Rng {
+  uint64_t s;
+  explicit Rng(uint64_t seed) : s(seed * 0x9e3779b97f4a7c15ull + 0x632be59bd9b4e019ull) {}
+  uint64_t next() {
+    uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  float uni(float a, float b) { return a + (b - a) * (float)((next() >> 40) * 0x1p-24); }
+  bool chance(int pct) { return int(next() % 100) < pct; }
+  // Mostly ordinary values, with zeros, signed zeros, exact small integers, denormals and NaN mixed in.
+  float f(float scale) {
+    switch (next() % 50) {
+      case 0: return 0.0f;
+      case 1: return -0.0f;
+      case 2: return __builtin_bit_cast(float, (uint32_t)(next() & 0x807fffff));
+      case 3: return (float)(int)(next() % 7) - 3.0f;
+      case 4: return __builtin_nanf("");
+      default: return uni(-scale, scale);
+    }
+  }
+  float pos(float scale) { return chance(4) ? f(scale) : uni(0.0f, scale); }
+  Vec3 v(float scale) { return {f(scale), f(scale), f(scale)}; }
+  Vec3 unit() {
+    Vec3 d{uni(-1, 1), uni(-1, 1), uni(-1, 1)};
+    float l = __builtin_sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (l < 1e-3f) return {0, 1, 0};
+    return {d.x / l, d.y / l, d.z / l};
+  }
+};
+
+uint32_t bits(float f) { return __builtin_bit_cast(uint32_t, f); }
+
+uint64_t report_first(uint64_t& bad, const char* name, uint64_t i, const void* got, const void* want, size_t n) {
+  if (std::memcmp(got, want, n) == 0) return 0;
+  if (bad++ < 8) {
+    for (size_t o = 0; o < n; o += 4) {
+      uint32_t a, b;
+      std::memcpy(&a, (const uint8_t*)got + o, 4);
+      std::memcpy(&b, (const uint8_t*)want + o, std::min<size_t>(4, n - o));
+      if (a != b)
+        std::printf("%s case %llu +0x%zx: got %08x (%g) want %08x (%g)\n", name, (unsigned long long)i, o, a,
+                    __builtin_bit_cast(float, a), b, __builtin_bit_cast(float, b));
+    }
+  }
+  return 1;
+}
+
+// ---- fake engine -------------------------------------------------------------------------------------------
+
+struct Ev {
+  uint64_t op, a, b;
+  bool operator==(const Ev&) const = default;
+};
+struct SweepRec {
+  Vec3 from, to;
+  float radius;
+  bool operator==(const SweepRec& o) const { return std::memcmp(this, &o, sizeof o) == 0; }
+};
+
+// One world both sides read.
+struct World {
+  Mat4 hero;
+  bool heroLive;
+  float tip;          // TimeInPhase / LayerTime(0)
+  uint8_t a0, a8;     // graph +0xa0 / +0xa8 layer masks
+  bool near;          // NearEnd(0.05, 0)
+  bool moving;        // target entity has a mover
+  Vec3 vel;           // its velocity
+  // UpdateMotion
+  Vec3 stickDir;
+  float stickMag;
+  bool input, pressed;
+  uint32_t shakeId;
+  uint64_t shake;     // SharedHeroConfig +0x107c
+  bool fadeLive;
+  Vec3 moverVel;
+  float tis;
+  std::vector<Ev> log;
+  std::vector<SweepRec> sweeps;
+  uint32_t nextHandle;
+  float nearThr;
+  int sounds;
+  alignas(16) uint8_t snd[4][0x150];
+  alignas(16) uint8_t fade[0x280];
+} g_w;
+
+bool LayerDone(const World& w) { return !(w.a0 & 1) || (w.a8 & 1); }
+
+alignas(16) uint8_t g_proc[0x540];
+alignas(16) uint8_t g_drv[0x3b0];
+alignas(16) uint8_t g_tm[0xb00];
+alignas(16) uint8_t g_graph[0x100];
+alignas(16) uint8_t g_cache[0x200];
+alignas(16) uint8_t g_cfg[0x1100];
+void* g_procVt[0x40];
+void* g_moverVt[0x40];
+void* g_cmVt[0x40];
+struct VObj {
+  void** vt;
+} g_mover{g_moverVt}, g_cm{g_cmVt};
+void* g_heroSlot;  // [p+0x10] points here; it holds the hero matrix pointer or null
+uint8_t g_ent[16], g_root[16], g_input[16];
+
+template <class T>
+void put(uint8_t* base, int off, T v) {
+  std::memcpy(base + off, &v, sizeof v);
+}
+
+MSABI Mat4* o_proctarget(void* p, Mat4* out) {
+  std::memcpy(out, (uint8_t*)p + 0x1f4, sizeof *out);
+  return out;
+}
+MSABI void* o_resolve(const uint32_t*) { return g_proc; }
+MSABI float o_tip(void*, int layer) {
+  if (layer != 0) std::abort();
+  return g_w.tip;
+}
+MSABI float o_ltime(void* g, int layer) {
+  if (g != g_graph || layer != 0) std::abort();
+  return g_w.tip;
+}
+MSABI uint8_t o_layerdone(void*, int layer) {
+  if (layer != 0) std::abort();
+  return LayerDone(g_w);
+}
+MSABI uint8_t o_nearend(void* g, float thr, int layer) {
+  if (g != g_graph || layer != 0) std::abort();
+  g_w.nearThr = thr;
+  return g_w.near;
+}
+MSABI void* o_entity(const uint32_t*) { return g_ent; }
+MSABI void* o_root(void* e) {
+  if (e != g_ent) std::abort();
+  return g_w.moving ? g_root : nullptr;
+}
+MSABI Vec3* o_rootvel(void* r, Vec3* out) {
+  if (r != g_root) std::abort();
+  *out = g_w.vel;
+  return out;
+}
+
+MSABI uint8_t o_stick(Vec3* dir, void*, float* mag) {
+  *dir = g_w.stickDir;
+  *mag = g_w.stickMag;
+  return 1;
+}
+MSABI uint8_t o_pressed(void* in, uint32_t hash, float buf, uint32_t, uint8_t) {
+  if (in != g_input || hash != 0xd69724b0 || bits(buf) != 0x3dcccccd) std::abort();
+  return g_w.pressed;
+}
+MSABI void* o_cfg(void*) { return g_cfg; }
+MSABI uint32_t* o_shake(void* cm, uint32_t* out, uint64_t shake, const char* what, uint8_t a5, uint8_t a6) {
+  if (cm != &g_cm || shake != g_w.shake || std::strcmp(what, "Point Launch Flight") || a5 != 0 || a6 != 1) std::abort();
+  g_w.log.push_back({0xc0, 0, 0});
+  *out = g_w.shakeId;
+  return out;
+}
+MSABI void o_release(void* cm, uint32_t id, float t) {
+  if (cm != &g_cm) std::abort();
+  g_w.log.push_back({0x1062330, id, bits(t)});
+}
+MSABI void* o_fadeobj(const uint32_t* h) {
+  g_w.log.push_back({0x2986730, *h, 0});
+  return g_w.fadeLive ? g_w.fade : nullptr;
+}
+MSABI Vec3* o_movervel(void* m, Vec3* out, uint8_t exclude) {
+  if (m != &g_mover || exclude != 1) std::abort();
+  *out = g_w.moverVel;
+  return out;
+}
+MSABI float o_tis(void* d) {
+  if (d != g_drv) std::abort();
+  return g_w.tis;
+}
+uint32_t g_owner;
+MSABI uint32_t* o_owner(void*, uint32_t* out) {
+  g_owner = 0x1234;
+  *out = g_owner;
+  return &g_owner;
+}
+MSABI void* o_sound(void* sys, uint32_t hash, uint32_t owner) {
+  if (sys != (void*)RVA(0xbb51c20) || owner != 0x1234) std::abort();
+  uint8_t* s = g_w.snd[g_w.sounds++ & 3];
+  std::memset(s, 0, 0x150);
+  g_w.log.push_back({0x2a3eea0, hash, 0});
+  return s;
+}
+MSABI const Vec3* o_result(uint32_t* h) {
+  *h = 0xffff;
+  return nullptr;
+}
+MSABI uint32_t* o_sweep(void*, uint32_t* out, void*, const Vec3* from, const Vec3* to, float radius, uint8_t,
+                        const char*) {
+  g_w.sweeps.push_back({*from, *to, radius});
+  *out = ++g_w.nextHandle;
+  return out;
+}
+
+struct PortEngine final : MotionWorld, QueryEngine {
+  World& w;
+  const ZipToPointLaunch* p = nullptr;
+  std::vector<Ev> log;
+  std::vector<SweepRec> sweeps;
+  uint32_t next = 0;
+  float nearThr = 0;
+  explicit PortEngine(World& world) : w(world) {}
+  // QueryEngine
+  Mat4 HeroMatrix() override { return w.heroLive ? w.hero : Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}}; }
+  float TimeInPhase() override { return w.tip; }
+  bool LayerDone() override { return ::LayerDone(w); }
+  bool NearEnd(float thr) override {
+    nearThr = thr;
+    return w.near;
+  }
+  bool TargetVelocity(Vec3* v) override {
+    if (!w.moving) return false;
+    *v = w.vel;
+    return true;
+  }
+  // ProbeQueries
+  Mat4 ProcTarget() override {
+    Mat4 m;
+    std::memcpy(&m, p->Target, sizeof m);
+    return m;
+  }
+  bool HitPos(uint32_t, Vec3*) override { return false; }
+  uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override {
+    sweeps.push_back({from, to, radius});
+    return ++next;
+  }
+  // DriverFx
+  bool ProcFlying() override { return IntroGroup(*p); }
+  void Sound(uint32_t hash) override { log.push_back({0x2a3eea0, hash, 0}); }
+  void SoundParam(uint32_t hash, uint32_t value) override { log.push_back({0x2a3eea0, hash, value}); }
+  void Fade(uint32_t handle, float v) override {
+    log.push_back({0x2986730, handle, 0});
+    if (!w.fadeLive) return;
+    put(fadeObj, 0x270, v);
+    put(fadeObj, 0x274, v);
+  }
+  // MotionWorld
+  uint32_t FlightShake() override {
+    log.push_back({0xc0, 0, 0});
+    return w.shakeId;
+  }
+  void ReleaseShake(uint32_t id) override { log.push_back({0x1062330, id, bits(0.25f)}); }
+  Vec3 MoverVelocity() override { return w.moverVel; }
+  float TimeInState() override { return w.tis; }
+  alignas(16) uint8_t fadeObj[0x280];
+};
+
+// Sound results: the original writes +0x138 into the object it got back; the log takes it from there.
+void soundValues(World& w) {
+  int k = 0;
+  for (auto& e : w.log)
+    if (e.op == 0x2a3eea0) {
+      uint8_t* s = w.snd[k++ & 3];
+      uint32_t v, f8, f18;
+      std::memcpy(&v, s + 0x138, 4);
+      std::memcpy(&f8, s + 8, 4);
+      std::memcpy(&f18, s + 0x18, 4);
+      if ((f8 & 0x200) && (f18 & 0x200)) e.b = v;
+    }
+}
+
+const uint32_t kPhases[] = {0x7b02a7a4, 0x85d56a60, 0x921c68f4, 0x9c31e260, 0xa3d840c8, 0xe2926c};
+
+// A random processor: phase slots from a small pool so that Phase matches some of them.
+void randomProc(Rng& r, ZipToPointLaunch& p) {
+  std::memset(&p, 0, sizeof p);
+  auto pick = [&] { return r.chance(15) ? 0u : kPhases[r.next() % 6]; };
+  p.PhaseIntro = pick(), p.PhaseIntro2 = pick(), p.PhaseApproach = pick(), p.PhaseFly = pick();
+  p.PhaseApproach2 = pick(), p.PhasePlanted = pick(), p.PhaseWindow = pick();
+  p.Phase = r.chance(5) ? (uint32_t)r.next() : pick();
+  p.F4e8 = r.chance(30), p.F509 = r.chance(20), p.F513 = r.chance(15), p.WindowAlt = r.chance(50);
+  p.Substate = r.chance(5) ? (uint32_t)r.next() : (uint32_t)(r.next() % 4);
+  p.F4d0 = r.f(2.0f), p.WindowMinT = r.f(2.0f), p.FlyMaxT = r.pos(3.0f), p.FlyRate = r.pos(2.0f);
+  p.IntroTime = r.pos(1.0f), p.Approach2Time = r.pos(1.0f);
+  p.Speed = r.pos(60.0f), p.Intercept = r.chance(70) ? 0.0f : r.pos(10.0f), p.TargetSlow = r.chance(70) ? 0.0f : r.f(5.0f);
+  p.Drag = r.pos(40.0f), p.SpeedFloor = r.pos(30.0f);
+  const Vec3 t = r.chance(5) ? r.v(5.0f) : Vec3{r.uni(-300, 300), r.uni(-10, 200), r.uni(-300, 300)};
+  const Vec3 f = r.unit();
+  p.Target[0][0] = f.z, p.Target[0][2] = -f.x, p.Target[1][1] = 1.0f;
+  p.Target[2][0] = f.x, p.Target[2][1] = f.y, p.Target[2][2] = f.z;
+  p.Target[3][0] = t.x, p.Target[3][1] = t.y, p.Target[3][2] = t.z, p.Target[3][3] = 1.0f;
+  for (int i = 0; i < 4; i++)
+    for (int j = 0; j < 4; j++) p.TargetLocal[i][j] = r.chance(50) ? (i == j ? 1.0f : 0.0f) : r.f(1.0f);
+  p.UseTargetForward = r.chance(40);
+}
+
+void randomWorld(Rng& r, const ZipToPointLaunch& p) {
+  World& w = g_w;
+  w.heroLive = r.chance(95);
+  const Vec3 h = r.chance(10) ? Vec3{p.Target[3][0], p.Target[3][1], p.Target[3][2]}
+                              : Vec3{p.Target[3][0] + r.f(80.0f), p.Target[3][1] + r.f(30.0f), p.Target[3][2] + r.f(80.0f)};
+  const Vec3 f = r.unit();
+  w.hero = {{{f.z, 0, -f.x, 0}, {0, 1, 0, 0}, {f.x, f.y, f.z, 0}, {h.x, h.y, h.z, 1}}};
+  w.tip = r.chance(15) ? (r.chance(50) ? p.WindowMinT : r.chance(50) ? p.F4d0 : p.FlyMaxT) : r.f(3.0f);
+  w.a0 = (uint8_t)r.next(), w.a8 = (uint8_t)r.next();
+  w.near = r.chance(50);
+  w.moving = r.chance(40);
+  w.vel = r.chance(20) ? Vec3{0, 0, 0} : r.v(20.0f);
+  w.log.clear();
+  w.sweeps.clear();
+  w.sounds = 0;
+  w.nearThr = 0;
+}
+
+void setPtr(uint8_t* base, int off, const void* p) { std::memcpy(base + off, &p, 8); }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  setvbuf(stdout, nullptr, _IONBF, 0);
+  uint64_t N = argc > 1 ? strtoull(argv[1], nullptr, 0) : 1000000;
+  load_images();
+  thread_setup();
+  uint64_t fails = 0;
+
+  g_procVt[0xb0 / 8] = (void*)&o_proctarget;
+  setPtr(g_cache, 0x50, g_graph);
+  // processor queries
+  patch_call(0x139e8e9, (void*)&o_nearend);
+  for (uint64_t site : {0x13a0032, 0x13a0061, 0x13a053d, 0x139b04d}) patch_call(site, (void*)&o_tip);
+  patch_call(0x13a100e, (void*)&o_ltime);
+  patch_call(0x13a0519, (void*)&o_layerdone);
+  patch_call(0x139adbd, (void*)&o_entity);
+  patch_call(0x139adc5, (void*)&o_root);
+  patch_call(0x139addb, (void*)&o_rootvel);
+  using Q = MSABI uint8_t (*)(void*);
+  using QW = MSABI uint8_t (*)(void*, uint8_t);
+  using QT = MSABI float (*)(void*);
+  auto intro = (Q)RVA(0x13a0090), approach = (Q)RVA(0x139e890), windowEnd = (Q)RVA(0x13a0fd0);
+  auto canLaunch = (Q)RVA(0x13a0500);
+  auto window = (QW)RVA(0x13a0000);
+  auto ttt = (QT)RVA(0x139ab60);
+  {
+    Rng r(11);
+    uint64_t bad = 0, nIntro = 0, nWin = 0, nTime = 0, nDist = 0, nMoving = 0, nDrag = 0;
+    for (uint64_t i = 0; i < N; i++) {
+      ZipToPointLaunch p;
+      randomProc(r, p);
+      randomWorld(r, p);
+      std::memcpy(g_proc, &p, sizeof p);
+      setPtr(g_proc, 0, g_procVt);
+      g_heroSlot = g_w.heroLive ? (void*)&g_w.hero : nullptr;
+      setPtr(g_proc, 0x10, &g_heroSlot);
+      setPtr(g_proc, 0xf0, g_cache);
+      g_graph[0xa0] = g_w.a0, g_graph[0xa8] = g_w.a8;
+      PortEngine e(g_w);
+      e.p = &p;
+      uint64_t f = 0;
+      auto cmp = [&](const char* what, bool got, uint8_t want) {
+        uint8_t g = got;
+        f |= report_first(bad, what, i, &g, &want, 1);
+      };
+      cmp("0x13a0090 IntroGroup", IntroGroup(p), intro(g_proc));
+      g_w.nearThr = e.nearThr = 0;
+      cmp("0x139e890 ApproachDone", ApproachDone(p, e), approach(g_proc));
+      f |= report_first(bad, "0x139e890 NearEnd threshold", i, &e.nearThr, &g_w.nearThr, 4);
+      cmp("0x13a0000 Window(0)", Window(p, false, e), window(g_proc, 0));
+      cmp("0x13a0000 Window(1)", Window(p, true, e), window(g_proc, 1));
+      cmp("0x13a0fd0 WindowEnd", WindowEnd(p, e), windowEnd(g_proc));
+      cmp("0x13a0500 CanLaunch", CanLaunch(p, e), canLaunch(g_proc));
+      const float got = TimeToTarget(p, e), want = ttt(g_proc);
+      f |= report_first(bad, "0x139ab60 TimeToTarget", i, &got, &want, 4);
+      f |= report_first(bad, "processor unchanged", i, g_proc + 0x100, reinterpret_cast<uint8_t*>(&p) + 0x100,
+                        sizeof p - 0x100);
+      nIntro += IntroGroup(p);
+      nWin += Window(p, true, e);
+      const bool timed = p.Substate - 1u <= 1u;
+      nTime += timed && want != 0.0f;
+      nDist += !timed && want != 0.0f;
+      nMoving += !timed && g_w.moving && want != 0.0f;
+      nDrag += !timed && p.F4e8 && want != 0.0f;
+      fails += f;
+    }
+    std::printf("query_oracle processor queries: %llu cases (%llu intro group, %llu window open, TimeToTarget %llu "
+                "from clip times, %llu from distance, %llu moving targets, %llu with drag), %llu mismatches -> %s\n",
+                (unsigned long long)N, (unsigned long long)nIntro, (unsigned long long)nWin, (unsigned long long)nTime,
+                (unsigned long long)nDist, (unsigned long long)nMoving, (unsigned long long)nDrag,
+                (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+
+  // UpdateMotion
+  patch_call(0x13ab468, (void*)&o_resolve);
+  patch_call(0x13ab74c, (void*)&o_stick);
+  patch_call(0x13ab906, (void*)&o_pressed);
+  patch_call(0x13ab9c6, (void*)&o_cfg);
+  patch_call(0x13aba45, (void*)&o_release);
+  patch_call(0x13abbea, (void*)&o_fadeobj);
+  patch_call(0x13abb44, (void*)&o_tis);
+  for (uint64_t site : {0x13aaeb1, 0x13aaf2d, 0x13aafc9}) patch_call(site, (void*)&o_owner);
+  for (uint64_t site : {0x13aaef5, 0x13aaf71, 0x13ab00d}) patch_call(site, (void*)&o_sound);
+  patch_call(0x13aafad, (void*)&o_resolve);
+  patch_call(0x13ab072, (void*)&o_resolve);
+  for (uint64_t site : {0x13ab118, 0x13ab172}) patch_call(site, (void*)&o_result);
+  for (uint64_t site : {0x13ab22c, 0x13ab23d, 0x13ab24a, 0x13ab3bf}) patch_call(site, (void*)&stub_void);
+  for (uint64_t site : {0x13ab2d1, 0x13ab396}) patch_call(site, (void*)&o_sweep);
+  g_moverVt[0x80 / 8] = (void*)&o_movervel;
+  g_cmVt[0xc0 / 8] = (void*)&o_shake;
+  setPtr(g_cache, 0xf8, &g_mover);
+  setPtr(g_cache, 0x108, &g_cm);
+  setPtr(g_cache, 0x80, g_cfg);
+  using UM = MSABI void (*)(void*, float);
+  auto updateMotion = (UM)RVA(0x13ab400);
+  {
+    Rng r(12);
+    uint64_t bad = 0, nStick = 0, nProbe = 0, nShake = 0, nRelease = 0, nFade = 0, nSlow = 0, nPress = 0, nSound = 0;
+    const float k1e30 = __builtin_bit_cast(float, 0x7149f2cau);
+    for (uint64_t i = 0; i < N; i++) {
+      ZipToPointLaunch p;
+      randomProc(r, p);
+      if (r.chance(50)) p.Phase = r.chance(50) ? p.PhaseWindow : p.PhasePlanted;
+      randomWorld(r, p);
+      World& w = g_w;
+      w.heroLive = r.chance(98);
+      w.stickDir = r.chance(80) ? [&] { Vec3 u = r.unit(); return Vec3{u.x, 0.0f, u.z}; }() : r.v(1.0f);
+      w.stickMag = r.chance(20) ? r.f(0.1f) : r.uni(0.0f, 1.0f);
+      w.input = r.chance(95), w.pressed = r.chance(30);
+      w.shakeId = (uint32_t)r.next() | 1, w.shake = r.next();
+      w.fadeLive = r.chance(80);
+      w.moverVel = r.chance(30) ? r.v(0.1f) : r.v(30.0f);
+      w.tis = r.f(1.0f);
+      w.nextHandle = 0x10000 + (uint32_t)(r.next() % 0x1000);
+      std::memset(w.fade, 0, sizeof w.fade);
+
+      ZipToPointLaunchLocal d;
+      std::memset(&d, 0, sizeof d);
+      d.UpHandle = (uint32_t)r.next() | 1;
+      for (auto& h : d.ProbeHandle) h = (uint32_t)r.next() | 1;
+      for (int k = 0; k < 8; k++) d.ProbeHeight[k] = float(k) + 2.0f;
+      for (auto& x : d.PathDist) x = r.f(10.0f);
+      d.WallDist = r.f(10.0f), d.LedgeHeight = r.f(10.0f), d.F1ac = r.f(10.0f);
+      d.F1b0 = r.chance(50);
+      d.DirToTarget = r.chance(50) ? Vec3{0, 0, 0} : r.unit();
+      d.BaseExitDir = r.chance(30) ? Vec3{0, 0, 0} : r.unit();
+      d.ExitDir = r.unit();
+      d.Stick = r.f(1.0f);
+      d.PressTimer = r.chance(60) ? k1e30 : r.f(1.0f);
+      d.SlowTime = r.pos(2.0f), d.Time = r.pos(5.0f);
+      d.MaxExitAngle = r.chance(10) ? r.f(90.0f) : r.uni(10.0f, 80.0f);
+      d.F37c[0] = r.chance(50) ? 0 : (uint32_t)r.next();
+      d.F37c[1] = bits(r.f(1.0f));
+      d.F384 = r.chance(70) ? 0 : (uint32_t)r.next() % 3;
+      d.F3a4 = (uint8_t)r.next();
+      d.Flags3a5 = (uint8_t)r.next(), d.Flags3a7 = (uint8_t)r.next(), d.Flags3a8 = (uint8_t)r.next();
+      d.Flags3aa = (uint8_t)r.next();
+      d.TargetDistXZ = r.f(50.0f);
+      put(g_cfg, 0x107c, w.shake);
+      for (int k = 0; k < (int)sizeof g_tm; k++) g_tm[k] = (uint8_t)r.next();
+
+      // original
+      std::memcpy(g_proc, &p, sizeof p);
+      setPtr(g_proc, 0, g_procVt);
+      std::memcpy(g_drv, &d, sizeof d);
+      g_heroSlot = w.heroLive ? (void*)&w.hero : nullptr;
+      setPtr(g_drv, 0x10, &g_heroSlot);
+      setPtr(g_drv, 0x110, g_tm);
+      setPtr(g_drv, 0x128, g_cache);
+      setPtr(g_cache, 0x68, w.input ? g_input : nullptr);
+      alignas(16) uint8_t tm0[sizeof g_tm];
+      std::memcpy(tm0, g_tm, sizeof g_tm);
+      const float dt = r.chance(10) ? r.f(0.1f) : r.uni(0.001f, 0.05f);
+      const uint32_t firstHandle = w.nextHandle;
+      updateMotion(g_drv, dt);
+      soundValues(w);
+
+      // port
+      ZipToPointLaunchLocal pd = d;
+      std::memcpy(reinterpret_cast<uint8_t*>(&pd) + 0x10, g_drv + 0x10, 8);
+      std::memcpy(reinterpret_cast<uint8_t*>(&pd) + 0x110, g_drv + 0x110, 8);
+      std::memcpy(reinterpret_cast<uint8_t*>(&pd) + 0x128, g_drv + 0x128, 8);
+      ZipToPointLaunch pp = p;
+      PortEngine e(w);
+      e.p = &pp;
+      e.next = firstHandle;
+      std::memset(e.fadeObj, 0, sizeof e.fadeObj);
+      MotionInputs in{};
+      const Mat4 H = e.HeroMatrix();
+      in.HeroPos = {H.r[3].x, H.r[3].y, H.r[3].z};
+      in.Dt = dt;
+      in.StickDir = w.stickDir;
+      in.StickMag = w.stickMag;
+      in.Pressed = w.input && w.pressed;
+      const MotionTm mt = UpdateMotion(pd, pp, in, e);
+      std::memcpy(tm0 + 0xa56, &mt.A56, 1);
+      std::memcpy(tm0 + 0x9c, &mt.F9c, 4);
+
+      uint64_t f = 0;
+      f |= report_first(bad, "UpdateMotion driver", i, &pd, g_drv, sizeof pd);
+      f |= report_first(bad, "UpdateMotion processor", i, reinterpret_cast<uint8_t*>(&pp) + 8, g_proc + 8,
+                        sizeof pp - 8);
+      f |= report_first(bad, "UpdateMotion TM", i, tm0, g_tm, sizeof g_tm);
+      f |= report_first(bad, "UpdateMotion fade object", i, e.fadeObj, w.fade, sizeof w.fade);
+      if (e.log != w.log || e.sweeps != w.sweeps) {
+        if (bad++ < 8) {
+          std::printf("UpdateMotion case %llu: engine calls differ (%zu/%zu calls, %zu/%zu sweeps)\n",
+                      (unsigned long long)i, e.log.size(), w.log.size(), e.sweeps.size(), w.sweeps.size());
+          for (size_t k = 0; k < std::max(e.log.size(), w.log.size()); k++) {
+            auto show = [](const std::vector<Ev>& l, size_t k) {
+              if (k < l.size())
+                std::printf(" %8llx %8llx %8llx", (unsigned long long)l[k].op, (unsigned long long)l[k].a,
+                            (unsigned long long)l[k].b);
+              else
+                std::printf(" %26s", "-");
+            };
+            show(e.log, k);
+            std::printf("  |");
+            show(w.log, k);
+            std::printf("\n");
+          }
+        }
+        f = 1;
+      }
+      fails += f;
+      const auto* want = reinterpret_cast<const ZipToPointLaunchLocal*>(g_drv);
+      const bool stick = WindowPhase(p) && !(d.Flags3a7 & 0x40);
+      nStick += stick && w.stickMag > 0.05f;
+      nProbe += !w.sweeps.empty();
+      nPress += d.PressTimer == k1e30 && want->PressTimer == 0.0f;
+      nSlow += want->SlowTime != 0.0f && want->SlowTime != d.SlowTime;
+      for (auto& ev : w.log) {
+        nShake += ev.op == 0xc0;
+        nRelease += ev.op == 0x1062330;
+        nFade += ev.op == 0x2986730;
+        nSound += ev.op == 0x2a3eea0;
+      }
+    }
+    std::printf("query_oracle UpdateMotion 0x13ab400: %llu cases (%llu stick steers, %llu exit probes, %llu presses, "
+                "%llu slow-time steps, %llu shake requests, %llu releases, %llu fades, %llu sounds), %llu mismatches "
+                "-> %s\n",
+                (unsigned long long)N, (unsigned long long)nStick, (unsigned long long)nProbe,
+                (unsigned long long)nPress, (unsigned long long)nSlow, (unsigned long long)nShake,
+                (unsigned long long)nRelease, (unsigned long long)nFade, (unsigned long long)nSound,
+                (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  }
+  return fails ? 1 : 0;
+}

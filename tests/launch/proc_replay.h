@@ -290,6 +290,8 @@ struct Replay : anim::AnimGraph, ProcEngine {
   }
   void FlightDoneMessage(uint32_t) override { fdone.pop(frame, "flight done message not recorded"); }
   Mat4 HeroMatrix() override { fail(frame, "HeroMatrix"); }
+  bool NearEnd(float) override { fail(frame, "NearEnd"); }
+  bool TargetVelocity(Vec3*) override { fail(frame, "TargetVelocity"); }
   float TimeInPhase() override { return tip.pop(frame, "TimeInPhase not recorded")->post_regs().xmm_f(0); }
   WarpEngine& Warp() override {
     if (!warpSet) fail(frame, "warp update not recorded");

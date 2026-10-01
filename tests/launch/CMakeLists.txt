@@ -29,6 +29,11 @@ add_executable(launch_driver_oracle driver_oracle.cpp ${PROJECT_SOURCE_DIR}/test
 target_link_libraries(launch_driver_oracle PRIVATE msm2port)
 add_test(NAME launch_driver_oracle COMMAND launch_driver_oracle)
 
+# Processor queries (port/launch/query.cpp) and the whole UpdateMotion 0x13ab400 against the originals.
+add_executable(launch_query_oracle query_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(launch_query_oracle PRIVATE msm2port)
+add_test(NAME launch_query_oracle COMMAND launch_query_oracle)
+
 # GTA host perch targeting (gta/plugin/src/msm2host/perch.cpp) over the LS LedgePaths with the tuning snapshot
 # data/gta/tuning/perch.tpt (gta/plugin/tools/perch_tuning.py).
 add_executable(perch_host perch_host_test.cpp ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host/perch.cpp)

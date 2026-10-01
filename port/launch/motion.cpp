@@ -1,8 +1,8 @@
-// Point launch UpdateMotion exit direction. Operation order follows the disassembly of 0x13ab400 and
-// 0x13a0630 (docs/re/pointlaunch.md section 2).
+// Point launch UpdateMotion 0x13ab400. Operation order follows the disassembly of 0x13ab400 and 0x13a0630
+// (docs/re/pointlaunch.md section 2).
 #include <immintrin.h>
 
-#include "msm2/launch.h"
+#include "msm2/launch_motion.h"
 
 namespace msm2::launch {
 namespace {
@@ -24,7 +24,7 @@ void SetExitDir(ZipToPointLaunch& p, const Vec3& dir) {
   p.ExitDirLocal = {ox, oy, oz};
 }
 
-void UpdateExitDir(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionInputs& in) {
+bool UpdateExitDir(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionInputs& in) {
   const float tx = p.Target[3][0], ty = p.Target[3][1], tz = p.Target[3][2];
   const Vec3 fwd{p.Target[2][0], p.Target[2][1], p.Target[2][2]};
   const Vec3 h = in.HeroPos;
@@ -76,7 +76,8 @@ void UpdateExitDir(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionIn
     d.BaseExitDir = {ox, 0.0f, oz};
   }
 
-  if (!in.Window || (d.Flags3a7 & 0x40)) {
+  const bool stick = WindowPhase(p) && !(d.Flags3a7 & 0x40);
+  if (!stick) {
     d.ExitDir = d.BaseExitDir;
   } else {
     d.Stick = in.StickMag;
@@ -107,6 +108,36 @@ void UpdateExitDir(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionIn
   } else {
     d.PressTimer = d.PressTimer + in.Dt;
   }
+  return stick;
+}
+
+MotionTm UpdateMotion(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionInputs& in, MotionWorld& w) {
+  if (UpdateExitDir(d, p, in)) ExitProbe(d, w);
+  MotionTm tm;
+  const float k1e30 = F(0x7149f2ca);
+  const bool unpressed = ueq(d.PressTimer, k1e30);
+  if (!unpressed || (d.Flags3a5 & 0x10)) p.F509 = 1;
+  tm.A56 = unpressed && !(d.Flags3a5 & 0x20) && !IntroGroup(p);
+  if (d.F37c[0] == 0) {
+    if (!IntroGroup(p) && d.F384 == 0 && (d.Flags3a8 & 0x10) && (!(d.Flags3a8 & 0x20) || !WindowPhase(p))) {
+      d.F37c[0] = w.FlightShake();
+      UpdateFade(d, 0.0f, w);
+    }
+  } else if ((d.Flags3a8 & 0x20) && WindowPhase(p)) {
+    w.ReleaseShake(d.F37c[0]);
+    d.F37c[0] = 0;
+  } else {
+    UpdateFade(d, in.Dt, w);
+  }
+  if (!WindowPhase(p) && !IntroGroup(p)) {
+    const Vec3 v = w.MoverVelocity();
+    const float slow = Len(v) >= 0.1f ? 0.0f : in.Dt + d.SlowTime;
+    d.Time = in.Dt + d.Time;
+    d.SlowTime = slow;
+  }
+  tm.F9c = fmax_sse(F(0x3e4ccccd), fmin_sse(w.TimeInState(), F(0x3ecccccd)));
+  UpdateSounds(d, w);
+  return tm;
 }
 
 }  // namespace msm2::launch

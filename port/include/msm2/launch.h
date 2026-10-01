@@ -362,7 +362,17 @@ struct FacingRequest {
   float MaxRate = 1e5f, F10 = 0.0f, F14 = 1e30f;
   uint8_t F18, F19 = 1, F1a = 1;
 };
-struct ProcEngine {
+// Engine reads of the processor queries (below) shared with the phase functions.
+struct QueryEngine {
+  virtual Mat4 HeroMatrix() = 0;   // [[p+0x10]]
+  virtual float TimeInPhase() = 0;  // 0x3673d20(p, 0): layer 0 time of the hero graph (0x28cc750)
+  virtual bool LayerDone() = 0;    // !(g+0xa0 & 1) || (g+0xa8 & 1) (0x3673dc0(p, 0))
+  virtual bool NearEnd(float thr) = 0;  // 0x28cb900(g, thr, 0)
+  // The mover 0x35357e0 of entity +0x100 (0x28a8970): its velocity 0x352f6f0. False without one.
+  virtual bool TargetVelocity(Vec3* v) = 0;
+};
+
+struct ProcEngine : QueryEngine {
   virtual float TimeToTarget() = 0;           // vf+0xa0 0x139ab60
   virtual bool Layer0Phase(float* phase) = 0;  // layer 0 instance +0x3f0 (false: no instance)
   virtual float RequestedDuration() = 0;      // +0x400 of the instance of the last Request
@@ -401,15 +411,12 @@ struct ProcEngine {
   virtual void ApplyHold(const HoldStep& s) = 0;  // 0x3509be0 mover up, 0x3514690 mover set
   virtual void HeroMove(const FlightStep& s) = 0;  // HeroState_Move 0x119e880(p, &Disp, &Facing, 0)
   virtual void MoverMove(const RootStep& s) = 0;   // MoverStandard_Move 0x35145b0(mover, &Vel, &Facing, Faced, 0)
-  virtual bool LayerDone() = 0;                  // !(g+0xa0 & 1) || (g+0xa8 & 1)
   virtual uint32_t GraphHash(uint32_t var) = 0;  // 0x28cc260(g, var)
   // 0x139e770 without the empty vf+0xf8: h = 0x28ce180(g, clip, 0); instance 0x28b6720(h): *range =
   // EntityConfig_Range(hero, instance, 0x3bff28c9); 0x28cc150(g, h). False without an instance.
   virtual bool WindowClipRange(uint32_t clip, float* range) = 0;
   // Message 0xd351d5b3 (0x2a3eea0, list 0xbb51c20, hero id) with +0x138 = target, flags |= 0x200.
   virtual void FlightDoneMessage(uint32_t target) = 0;
-  virtual Mat4 HeroMatrix() = 0;  // [[p+0x10]]
-  virtual float TimeInPhase() = 0;  // 0x3673d20(p, 0)
   virtual WarpEngine& Warp() = 0;   // the motion warp's engine queries
   virtual void TargetNotify() = 0;  // +0x100 entity (0x28a8970), component 0xae9d900: 0xba4e20(comp, hero id)
   virtual void MoverTimeScales() = 0;  // 0x139e660 with +0x500: hero component 0xc22b210 setters 0x350c8e0,
@@ -477,6 +484,27 @@ void PhaseChange(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, Proc
 // TimeScale), vf35 ZipAnimVars(Phase), vf34, vf35 again when the phase changed, vf33 PlayRate, TargetNotify.
 void BatchStep(ZipToPointLaunch& p, float dt, anim::AnimGraph& g, ProcEngine& e);
 
+// ---- processor queries (called by the driver) -----------------------------------------------------
+
+inline bool ProcDone(const ZipToPointLaunch& p) { return p.F513 != 0; }  // 0x139ffd0
+inline uint8_t ProcF509(const ZipToPointLaunch& p) { return p.F509; }     // 0x139ffe0
+inline uint8_t ProcWindowAlt(const ZipToPointLaunch& p) { return p.WindowAlt; }  // 0x139ffc0
+// 0x13a0090: Phase is PhaseIntro, PhaseIntro2, PhaseApproach2, or PhaseApproach without F4e8.
+bool IntroGroup(const ZipToPointLaunch& p);
+// 0x139e890: true outside the intro group and the fly phase; in the fly phase NearEnd(0.05).
+bool ApproachDone(const ZipToPointLaunch& p, QueryEngine& e);
+// 0x13a0000(p, 0): Phase is PhasePlanted or PhaseWindow.
+inline bool WindowPhase(const ZipToPointLaunch& p) { return p.Phase == p.PhasePlanted || p.Phase == p.PhaseWindow; }
+// 0x13a0000(p, check): WindowPhase; with check also TimeInPhase >= F4d0 (planted) and >= WindowMinT (window).
+bool Window(const ZipToPointLaunch& p, bool check, QueryEngine& e);
+// 0x13a0fd0: window phase, !F509, !F513 and (TimeInPhase >= WindowMinT or the layer is done).
+bool WindowEnd(const ZipToPointLaunch& p, QueryEngine& e);
+// 0x13a0500: planted with the layer done, or the window phase past WindowMinT.
+bool CanLaunch(const ZipToPointLaunch& p, QueryEngine& e);
+// vf+0xa0 0x139ab60: seconds to the target. Substate 1, 2: from the clip times; else distance over the zip
+// speed (corrected for a moving target entity; with F4e8 the mean of the current and the dragged speed).
+float TimeToTarget(const ZipToPointLaunch& p, QueryEngine& e);
+
 // (dx, 0, dz) normalized over XZ (max-component prescale); unchanged when both are 0.
 Vec3 DirXZ(float dx, float dz);
 // sqrt((s*z)^2 + (s*x)^2)*m, s = 1/m, 0 unless 0 < m.
@@ -502,16 +530,15 @@ FlightStep FlightUpdate(ZipToPointLaunch& p, const float (&hero)[4][4], float dt
 struct MotionInputs {
   Vec3 HeroPos;     // hero transform translation ([[driver+0x10]] + 0x30)
   float Dt;         // xmm1
-  bool Window;      // 0x13a0000(processor, 0): launch window open
   Vec3 StickDir;    // 0x144e060 world stick direction (read when the window is open)
   float StickMag;   // 0x144e060 magnitude (dead zone 0.02), written to driver +0x324
   bool Pressed;     // 0x1056720(jump 0xd69724b0, 0.1 s buffer) when PressTimer is 1e30
 };
 
 // Writes TargetDistXZ, DirToTarget (once), BaseExitDir, ExitDir, Stick, PressTimer and, when the window is
-// open, processor ExitDir/ExitDirLocal. The rest of UpdateMotion (anim events, camera, +0x330/+0x398) is not
-// ported here.
-void UpdateExitDir(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionInputs& in);
+// open (WindowPhase), processor ExitDir/ExitDirLocal. Returns whether the stick branch ran (the exit probe
+// follows it). The whole of UpdateMotion is in msm2/launch_motion.h.
+bool UpdateExitDir(ZipToPointLaunchLocal& d, ZipToPointLaunch& p, const MotionInputs& in);
 
 // 0x13a0630: processor ExitDir = dir, ExitDirLocal = dir * TargetLocal.
 void SetExitDir(ZipToPointLaunch& p, const Vec3& dir);
