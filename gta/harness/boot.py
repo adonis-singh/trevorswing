@@ -155,14 +155,19 @@ def boot(location: str = "legion", shot_path: str = str(ROOT / "data/screenshots
     gtactl.send("weather EXTRASUNNY")
     # Some switch scenes (131,-1296; 434,-1463; 488,-1342; 292,191) keep a script camera after the switch completes,
     # and some create it a few seconds late. Holding W or RENDER_SCRIPT_CAMS off does not end it; these two do
-    # (switchprobe-20261001-030840), repeated until the gameplay camera renders.
-    deadline = time.time() + 20
-    while gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b") != "1":
+    # (switchprobe-20261001-030840), repeated until the gameplay camera has rendered for 3 s in a row.
+    deadline = time.time() + 30
+    steady = 0
+    while steady < 3:
         if time.time() > deadline:
             sh("shot", shot_path)
             raise RuntimeError(f"gameplay camera not rendering after boot; screenshot {shot_path}")
-        gtactl.send("native DESTROY_ALL_CAMS v b:1")
-        gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
+        if gtactl.send("native IS_GAMEPLAY_CAM_RENDERING b") == "1":
+            steady += 1
+        else:
+            steady = 0
+            gtactl.send("native DESTROY_ALL_CAMS v b:1")
+            gtactl.send("native STOP_CUTSCENE_IMMEDIATELY v")
         time.sleep(1)
     print(f"{time.time() - t0:6.1f}s gameplay camera rendering", flush=True)
     boot = time.time() - t0
