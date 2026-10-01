@@ -1,15 +1,18 @@
 # Move-network parameters the player's on-foot motion task (functions 0x1906000-0x1910000, helper = task+0x130,
 # ped = task+0x10) sends to onfoothuman.mrf, CTaskMotionPed (functions 0x1910000-0x1920000, helper = task+0x160,
-# ped = task+0x10) to pedmotion.mrf, its parent network (docs/re-gta/locomotion.md, Move network), and CTaskJump
-# (functions 0x19d0000-0x19e4000, helper = task+0x128, ped = task+0x10) to taskjump.mrf. id = the joaat hash.
+# ped = task+0x10) to pedmotion.mrf, its parent network (docs/re-gta/locomotion.md, Move network), CTaskJump
+# (functions 0x19d0000-0x19e4000, helper = task+0x128, ped = task+0x10) to taskjump.mrf and CTaskSwapWeapon (vtable
+# .rdata 0x2705100, functions 0x1ba9e80-0x1bad180, helper = task+0xa8, ped = task+0x10) to taskswapweapon.mrf.
+# id = the joaat hash.
 # SetFloat(helper, &id, xmm2 value). Also the network player's clip set variable bindings (getter 0x15c95c0,
 # setter 0x15d7850): cs_h = bucket array, u16 bucket count at [helper+0x10]+0x1e0; cs<i> / cs<i>n = first and
 # second node {u32 variable, u32 clip set, next} of bucket i (11 buckets seen live).
 hook mv_float 162d380
-  callers 1906000-1920000 19d0000-19e4000
+  callers 1906000-1920000 19d0000-19e4000 1ba9e80-1bad180
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
+  when [rcx-0x98] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -41,10 +44,11 @@ hook mv_float 162d380
   max_calls_per_frame 64
 # SetFlag(helper, dl value, &id)
 hook mv_flag 162d430
-  callers 1906000-1920000 19d0000-19e4000
+  callers 1906000-1920000 19d0000-19e4000 1ba9e80-1bad180
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
+  when [rcx-0x98] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -109,10 +113,11 @@ hook mv_insert 1631220
   max_calls_per_frame 16
 # SendTrigger(helper, &id)
 hook mv_trig 1615400
-  callers 1906000-1920000 19d0000-19e4000
+  callers 1906000-1920000 19d0000-19e4000 1ba9e80-1bad180
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
+  when [rcx-0x98] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -141,6 +146,7 @@ hook mv_getfloat 16157e0
 # network player, to tell the onfoothuman helper from other tasks' helpers at the same offset.
 hook mv_clip 162d2c0
   when [rcx-0x120] == [[img+0x434a958]+8]
+  when [rcx-0x98] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id r8 4
@@ -186,10 +192,11 @@ hook mv_aim_release 162d110
   max_calls_per_frame 16
 # (helper, &id, &id2)
 hook mv_pair 16154b0
-  callers 1906000-1920000 19d0000-19e4000
+  callers 1906000-1920000 19d0000-19e4000 1ba9e80-1bad180
   when [rcx-0x120] == [[img+0x434a958]+8]
   when [rcx-0x150] == [[img+0x434a958]+8]
   when [rcx-0x118] == [[img+0x434a958]+8]
+  when [rcx-0x98] == [[img+0x434a958]+8]
   pre regs
   pre ret rsp 8
   pre id rdx 4
@@ -207,6 +214,8 @@ hook mv_motionnet 11707d0
 hook mv_tasknet 1171d60
   pre regs
   pre ret rsp 8
+  # the task's return address when called through the wrapper 0x1171d30 (ret 0x1171d52, frame 0x38)
+  pre outer rsp+0x40 8
   max_calls_per_frame 16
 hook mv_secondarynet 1172cc0
   pre regs
