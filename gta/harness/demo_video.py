@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Phase 1 demo video (GOAL step 8): Trevor traversing downtown in the host build, captured headless (run through
-session.py; files go to $TS_SESSION_DIR). `demo_video.py render <session dir>` renders demo.mp4 again from demo.json.
+session.py; files go to $TS_SESSION_DIR). `demo_video.py [segment...]` runs the named segments in this order (default
+all four); `demo_video.py render <session dir>` renders demo.mp4 again from demo.json.
 
 Segments, each one continuous take:
   street      A on Legion Square, RT in the air: swing, release, reswing twice, landing
   air_zip     falling 30 m above the square: swing, swing jump, web zips (A taps), landing
   launch      demo_launch.py's inputs from 80 m above the square: swing, RT + LT point launch, launch jump, landing
-  truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops from 4 m onto the point its bed reaches
+  truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops from 6 m onto the point its bed reaches
               when he lands, and rides it on GTA physics after the grounded handback
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV run for the whole
 session. demo.mp4 joins the segments with a title and the host state sequence each, GTA's audio, and a footer naming
@@ -178,7 +179,8 @@ def render(sdir: Path, meta: dict) -> list[dict]:
     footer = esc(f"GTA V host build {meta['commit']}, traversal {meta['traversal']}")
     font = "fontcolor=white:box=1:boxcolor=black@0.5"
     font2 = font.replace("fontcolor=white", "fontcolor=yellow")
-    for k, seg in enumerate(TITLES):
+    segs = list(meta["states"])
+    for k, seg in enumerate(segs):
         a, b = by[seg]["qpc_us"], by[seg + "_end"]["qpc_us"]
         raw = [q - wav["offset_us"] for q in (a, b)]
         mono = [r * 1000 + mono_minus_raw + LATENCY_NS for r in raw]
@@ -191,7 +193,7 @@ def render(sdir: Path, meta: dict) -> list[dict]:
                      f"drawtext=text='{esc(' > '.join(meta['states'][seg]))}':fontsize=24:x=40:y=100:enable='lt(t,4)':{font2},"
                      f"drawtext=text='{footer}':fontsize=20:x=20:y=h-36:{font}[v{k}];"
                      f"[1:a]atrim=start={t0}:end={t0 + (v1 - v0) / 60},asetpts=PTS-STARTPTS[a{k}];")
-    n = len(TITLES)
+    n = len(segs)
     fc = "".join(parts) + "".join(f"[v{k}][a{k}]" for k in range(n)) + f"concat=n={n}:v=1:a=1[v][a]"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(sdir / "demo.mkv"), "-i", str(sdir / "demo.wav"),
                     "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "18",
@@ -199,7 +201,7 @@ def render(sdir: Path, meta: dict) -> list[dict]:
     return cuts
 
 
-def main() -> None:
+def main(segments: list[str]) -> None:
     send("swing 1")
     send("god 1")
     send("wanted 0")
@@ -215,10 +217,8 @@ def main() -> None:
         clocks = [(time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW))]
         send("log demo")
         with audio.Recorder(SDIR / "demo.wav"):
-            street()
-            air_zip()
-            launch()
-            truck()
+            for seg in segments:
+                SEGMENTS[seg]()
         send("log off")
         clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
     finally:
@@ -233,6 +233,9 @@ def main() -> None:
     rerender(SDIR)
 
 
+SEGMENTS = {"street": street, "air_zip": air_zip, "launch": launch, "truck": truck}
+
+
 def rerender(sdir: Path) -> None:
     meta = json.loads((sdir / "demo.json").read_text())
     meta["cuts"] = render(sdir, meta)
@@ -244,4 +247,4 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["render"]:
         rerender(Path(sys.argv[2]))
     else:
-        main()
+        main(sys.argv[1:] or list(SEGMENTS))
