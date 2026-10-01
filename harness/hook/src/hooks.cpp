@@ -188,6 +188,17 @@ void xinput_frame_tick() {
     on_frame_tick(dt, dt_len);
 }
 
+// A function reached by a tail jump from a hooked function with post dumps returns to ts_exit; its real
+// return address is the one saved by that function's pending entry (or further down for chained tail jumps),
+// so filtering does not depend on which other functions are hooked.
+static uint64_t real_ret(uint64_t ret) {
+    if (ret != (uint64_t)&ts_exit) return ret;
+    Shadow* s = shadow();
+    for (int i = s->n - 1; i >= 0; i--)
+        if (s->e[i].ret != (uint64_t)&ts_exit) return s->e[i].ret;
+    fatal("return address ts_exit without a pending hooked call");
+}
+
 static bool from_callers(const Hook* h, uint64_t ret) {
     if (h->callers.empty()) return true;
     uint64_t rva = ret - g_image_base;
@@ -217,8 +228,9 @@ extern "C" void* ts_on_pre(Hook* first, Ctx* c) {
     for (Hook* h = first; h; h = h->next) {
         if (h->frame) frame_hook_tick(h, c);
     }
+    uint64_t caller = real_ret(*ret);
     for (Hook* h = first; h; h = h->next) {
-        if (!from_callers(h, *ret)) continue;
+        if (!from_callers(h, caller)) continue;
         uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
         if (!rec_active() || !take_slot(h)) continue;
         rec_call(*h, 0, seq, *c, *c);

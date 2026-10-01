@@ -79,7 +79,9 @@ A hook with `callers <lo>-<hi> ...` sees only calls whose return address at entr
 lies in one of the half-open ranges. Other calls are invisible to that hook: they are not recorded, not
 counted in `calls` (ctl `calls`, `session.json` `hooks.<name>.calls`) and do not consume sequence numbers.
 A call reached by a tail jump from another hooked function with post dumps has the stub `ts_exit` as its
-return address and is therefore filtered out. Several hooks (different names) can share an RVA; each has
+return address (also in its `rsp` dumps); the filter then uses the return address saved for that function
+(the one the call would have without the outer hook), so results do not depend on which other functions
+are hooked. Recordings made before 2026-10-01 02:25 dropped such calls instead. Several hooks (different names) can share an RVA; each has
 its own HOOKDEF, id, sequence numbers and CALL records, so one call can produce CALL records for each of
 them.
 
