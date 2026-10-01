@@ -358,4 +358,31 @@ struct WallRunRemoteCalls {
 // 0x145e5e0 holds).
 void Receive(WallRunRemote& r, const WallRunMessage& m, WallRunRemoteCalls& c);
 
+// The engine side of the receiver's animation part 0x1420730 (graph = [cache+0x50]).
+struct WallRunAnimCalls {
+  virtual void Restart() = 0;                            // 0x28cb150(graph, 0)
+  virtual void SetVar(uint32_t hash, float v) = 0;       // 0x28cebc0(graph, hash, v)
+  virtual void SetVarInt(uint32_t hash, int32_t v) = 0;  // 0x28ceaf0(graph, hash, v)
+  // MoverStandard [cache+0xf8] vf16 0x350f0e0(m, &v, 1), inlined: (+0x2d4 - +0x3c4 - +0x304) times 1 / +0x44c
+  // (0 unless +0x44c > 0).
+  virtual Vec3 MoverVelocity() = 0;
+  virtual float StateDt() = 0;                           // 0x29ba820(this)
+  // vol = 0x145e650(Driver_ActorPosition(this)); vol && 0x145ea30(vol, &c1, &c2, &max_rate, &lo, &hi).
+  virtual bool VolumeSpring(float* c1, float* c2, float* max_rate, float* lo, float* hi) = 0;
+  // 0x28c7080(graph, &h, anim, 0, -1, 0), then EntityRegistry_Lookup(h); false without the instance.
+  virtual bool Request(uint32_t anim) = 0;
+  virtual void SetInstanceFlag(uint32_t hash) = 0;       // 0x28db0d0(the requested instance, hash, 1)
+  // 0x2a3eea0(list 0xbb51c20, 0xd6f66c29, actor id 0x29ba730(this), ...) with +0x138 = side, +0x08 / +0x18 |= 0x200.
+  virtual void ClipMessage(uint8_t side) = 0;
+  virtual float RootSpeed() = 0;                         // 0x28cc530(graph): layer 0's root speed
+  virtual void SetRate(float rate) = 0;                  // 0x28ce590(graph, rate, 0)
+};
+
+// 0x1420730(this): the side variables (0x5a9c8ddf, 0xd2a5efb7), the turn variable 0x4c4ff823 (a spring on the
+// yaw of vel_dir about the normal, as a fraction of the volume's or the -90..90 degree range, or the one-shot
+// clip_phase), the clip request when the clip or the side changed (variable 0xbcb74ebf), and the clip rate:
+// rate when > 0, else speed / root speed in 0.15..1.15 on the loop clip 0x3397cc6a, 1 on the others. The speed is
+// the mover's unless f1dc >= -100.
+void ReceiverAnim(WallRunRemote& r, WallRunAnimCalls& c);
+
 }  // namespace msm2::wallrun

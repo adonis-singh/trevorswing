@@ -24,18 +24,18 @@
 // TransitionWallRun, probeBasis() / probeWall() are that state's probe calls, reenter() is its vf22.
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
 // queries resolve at issue time over World::sweep and are read on a later frame, as in MSM2. The driver, its
-// OnEnter request, the receiver state, the mover, the configs and the clips come from a snapshot of MSM2
-// recordings (gta/plugin/tools/wallrun_tuning.py).
+// OnEnter request, the receiver state, the mover and the configs come from a snapshot of MSM2 recordings
+// (gta/plugin/tools/wallrun_tuning.py). The clips, their events and ranges, times and rates are the hero's anim
+// graph (SwingAnim::heroGraph()), driven by the receiver's animation part 0x1420730 and the jump's clip calls.
 //
 // What MSM2's engine answered inside these functions on the dev/wallrun sessions is answered the same way here:
 // no override volumes, lane markups, side-step records, character contacts or assist mode; the hero bytes
 // +0xa0/+0xa8 1/0; the SSM byte +0xe38 0; the wall entity has no transform (the wall frame is the identity). Not
-// MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the anim graph
-// (the clip player times the snapshot's clips, the receiver's animation part 0x1420730 only switches clips), the
-// facing request 0x28c8f30 (declined), ValidateWallRunPositionForSwing 0x113e080 (true), the HeroMoverManager
-// velocity (zero), the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the
-// MSM2 mover attach and flags, the anim events and landing effects (none fire) and the jump clip's time (it
-// advances at the rate the processor sets); in ToLedge the mover attach and flags, the HeroMoverManager feet, the
+// MSM2 here (each marked STAND-IN in wallrun.cpp): the steering assistant pull (its +0x364 is 0), the clip
+// message 0xd6f66c29 (its receiver is not located), the in-phase test 0x3673dc0 (false), the facing request
+// 0x28c8f30 (declined), ValidateWallRunPositionForSwing 0x113e080 (true), the HeroMoverManager velocity (zero),
+// the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the MSM2 mover attach
+// and flags, the anim events and landing effects (none fire); in ToLedge the mover attach and flags, the HeroMoverManager feet, the
 // camera hint and the probe's basis (inactive). The exits to states the host does not run (leap, top mount, ledge,
 // vault, anim to vaultable, wall run anim entry, corner sling and hook, lane jumps, wall crawl, launch, vent, tunnel,
 // swim, run, idle) decline.

@@ -167,6 +167,10 @@ struct Run {
   bool reentered = false;  // the jump ended back in the wall run
   int toLedgeFrame = -1, toLedgeFrames = 0;
   Vec3 exitPos{};  // hero position on the exit frame
+  std::vector<uint32_t> clips;  // the hero graph's layer 0 classes in the wall run, in order
+  // Loop clip 0x3397cc6a frames, and those whose layer 0 rate is not clamp(mover speed / the clip's root speed,
+  // 0.15, 1.15) (0x1420730).
+  int loopFrames = 0, loopRateOff = 0;
 };
 
 std::vector<char> readFile(const char* path) {
@@ -246,6 +250,14 @@ Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, 
       r.maxZ = std::fmax(r.maxZ, pos.z);
       r.minZ = std::fmin(r.minZ, pos.z);
       r.farFrames += pos.z < -1.5f;
+      if (const msm2::animgraph::Instance* in = anim.heroGraph().Current(0); in && !wr.jumping() && !wr.toLedge()) {
+        if (r.clips.empty() || r.clips.back() != in->cls->hash()) r.clips.push_back(in->cls->hash());
+        if (in->cls->hash() == 0x3397cc6a) {
+          const float root = Len(anim.rootMotion(*in, 0.0f, in->duration - 1e-4f).t) / in->duration;
+          r.loopFrames++;
+          r.loopRateOff += std::fabs(in->rate - std::fmin(std::fmax(Len(f.moverVel) / root, 0.15f), 1.15f)) > 1e-4f;
+        }
+      }
     } else if (r.exitFrame >= 0) {
       break;
     } else {
@@ -394,6 +406,12 @@ int main(int argc, char** argv) {
   k.eq_u32(a.ledgeFrame >= 0, 1, "contour 1 finds the roof edge", 0);
   k.eq_u32(std::fabs(a.ledgePos.y - 30.0f) < 0.5f && std::fabs(a.ledgePos.z - 0.1f) < 0.5f, 1, "contour 1 on the edge", 0);
   k.eq_u32(a.toLedgeFrame, uint32_t(-1), "no ToLedge on the plain box", 0);
+  std::printf("graph: layer 0 classes");
+  for (uint32_t c : a.clips) std::printf(" %08x", c);
+  std::printf(", %d loop clip frames, %d off the speed rate\n", a.loopFrames, a.loopRateOff);
+  k.eq_u32(a.clips.size() >= 2 && a.clips[0] != 0x3397cc6a && a.clips.back() == 0x3397cc6a, 1,
+           "the graph plays an entry clip, then the loop clip", 0);
+  k.eq_u32(a.loopFrames >= 5 && a.loopRateOff == 0, 1, "the loop clip runs at the mover speed's rate", 0);
 
   Host j;
   const Run b = fly(wr, anim, input, inputNow, j, 15, true, ledges, lh);

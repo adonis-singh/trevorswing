@@ -15,12 +15,12 @@ namespace msm2host {
 
 namespace ag = msm2::animgraph;
 namespace wr = msm2::wallrun;
+using msm2::sf;
 using msm2::WallRunMove;
 
 namespace {
 
 constexpr uint32_t kJump = 0xd69724b0;
-constexpr uint32_t kLoopClip = 0x3397cc6a;
 
 [[noreturn]] void unreachable(const char* what) {
     throw std::logic_error(std::string("wall run: ") + what + " is not reached on the host");
@@ -121,6 +121,7 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallRunExits,
                                  wr::WallRunExitCalls,
                                  wr::WallRunRemoteCalls,
+                                 wr::WallRunAnimCalls,
                                  wr::WallRunEntryCalls,
                                  wr::WallJumpCalls,
                                  wr::WallRunJumpCalls,
@@ -145,12 +146,6 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool on = false;
     bool jumping = false;
     double enterTime = 0;
-    // Clip player (STAND-IN for the anim graph): the clip last started, when, and its time at the last rate change.
-    uint32_t clipHash = 0;
-    float clipLength = 1.0f;
-    double clipStart = 0;
-    float clipT0 = 0.0f;
-    float clipRate = 1.0f;
     // This call's frame and host.
     const WallRunFrame* f = nullptr;
     WallRunHost* h = nullptr;
@@ -180,14 +175,6 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         pw.actor = row(fr.hero, 3);
     }
     const msm2::state::TransitionManager& tm() const { return *f->tm; }
-    void startClip(uint32_t hash, float length) {
-        clipHash = hash;
-        clipLength = length;
-        clipStart = f->now;
-        clipT0 = 0.0f;
-        clipRate = 1.0f;
-    }
-    float clipElapsed() const { return clipT0 + static_cast<float>(f->now - clipStart) * clipRate; }
     void syncProbe() { std::memcpy(&wprobe, &probe.state(), sizeof(msm2::wallprobe::WallContourProbe)); }
 
     // WallRunWorld
@@ -205,18 +192,24 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         return true;
     }
     bool CurrentClip(wr::AnimClip* c) override {
-        if (!clipHash) return false;
-        const float e = clipElapsed();
-        c->hash = clipHash;
-        c->length = clipLength;
-        c->phase = clipHash == kLoopClip ? std::fmod(e, clipLength) / clipLength : std::fmin(e / clipLength, 1.0f);
+        const ag::Instance* in = graph.Current(0);
+        if (!in) return false;
+        *c = {in->cls->hash(), in->duration, in->phase};
         return true;
     }
+    // 0x1424b40's probe instance: its duration, the times of its first four events 0x3bff28c9 (0x3256bd0) and
+    // the ranges (EntityConfig_Range 0x3257000: the first event of the key, -1 without one).
     bool RequestClip(uint32_t hash, wr::AnimClipInfo* c) override {
-        auto it = t->clips.find(hash);
-        if (it == t->clips.end()) throw std::runtime_error("wall run clip " + std::to_string(hash) + " not in the snapshot");
-        *c = it->second;
-        startClip(hash, c->length);
+        const ag::Instance& in = graph.Probe(hash);
+        c->length = in.duration;
+        const std::vector<ag::Graph::Event> ev = graph.EventsOf(in, 0x3bff28c9);
+        c->n_events = uint32_t(std::min<size_t>(ev.size(), 4));
+        for (uint32_t i = 0; i < c->n_events; i++) c->events[i] = ev[i].time;
+        const uint32_t keys[4] = {0x54638a5f, 0x3889fb34, 0x39f3330f, 0x4e54fa8f};
+        for (int i = 0; i < 4; i++) {
+            const auto e = graph.FirstEvent(in, keys[i]);
+            c->range[i] = e ? e->time : -1.0f;
+        }
         return true;
     }
     bool HasVolume() override { return false; }
@@ -225,15 +218,12 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     float VolumeAngle() override { unreachable("override volume"); }
     uint8_t HeroA0() override { return 1; }
     uint8_t HeroA8() override { return 0; }
-    float AnimTime() override {
-        const float e = clipElapsed();
-        return clipHash == kLoopClip ? std::fmod(e, clipLength) : std::fmin(e, clipLength);
-    }
+    float AnimTime() override { return graph.LayerTime(0); }
     // STAND-IN: the facing request is declined (the slerp toward the target runs instead).
     bool RequestFacing(Vec3*, const wr::FacingRequest&) override { return false; }
     float StateDt() override { return f->dt; }
     Vec3 RootMotion() override { unreachable("root motion 0x425ee0"); }
-    float TimeInPhase() override { return AnimTime(); }  // STAND-IN: 0x3673d20 is the animation time here
+    float TimeInPhase() override { return graph.LayerTime(0); }
     const msm2::WallRunAngleConfig& AngleConfig(uint8_t sel) override { return angle(sel); }
     const msm2::WallRunAngleConfig& LaneAngleConfig(uint8_t sel) override { return angle(sel); }
     const msm2::WallRunAngleConfig& angle(uint8_t sel) const {
@@ -365,19 +355,31 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
 
     // WallRunRemoteCalls
     void SetF21c(uint8_t) override {}
-    // STAND-IN for 0x1420730: the clip switch only (the graph parameters, clip rate and sound are not run).
-    void Anim(msm2::WallRunRemote& r) override {
-        if (r.anim_hash && r.anim_hash != r.anim_cur) {
-            r.anim_cur = r.anim_hash;
-            if (r.anim_hash != clipHash) {
-                auto it = t->clips.find(r.anim_hash);
-                startClip(r.anim_hash, it == t->clips.end() ? 1.0f : it->second.length);
-            }
-        }
-        if (!r.anim_first) r.anim_first = r.anim_cur;
-        r.anim_started = 1;
-        r.f1e3 = 0;
+    void Anim(msm2::WallRunRemote& r) override { wr::ReceiverAnim(r, *this); }
+
+    // WallRunAnimCalls
+    void Restart() override { graph.Restart(0); }
+    void SetVar(uint32_t hash, float v) override { graph.SetVar(hash, v); }
+    void SetVarInt(uint32_t hash, int32_t v) override { graph.SetVarInt(hash, v); }
+    bool VolumeSpring(float*, float*, float*, float*, float*) override { return false; }
+    bool Request(uint32_t anim) override { return graph.HandleInstance(graph.Request(anim, -1.0f)); }
+    void SetInstanceFlag(uint32_t hash) override { graph.SetInstanceFlag(hash); }
+    void ClipMessage(uint8_t) override {}  // STAND-IN: message 0xd6f66c29's receiver is not located
+    // 0x28cc530: |root translation of layer 0's instance over 0..duration - 1e-4| / duration (0x28d79e0); 0
+    // without an instance or with a duration <= 1e-4.
+    float RootSpeed() override {
+        const ag::Instance* in = graph.Current(0);
+        if (!in) return 0.0f;
+        const sf d = in->duration;
+        const Vec3 p = anim.rootMotion(*in, 0.0f, float(fmin_sse(d - sf(0.0001f), sf(1e6f)))).t;
+        const sf x = p.x, y = p.y, z = p.z;
+        const sf m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+        const sf k = sf(1.0f) / m;
+        const sf xs = x * k, ys = y * k, zs = z * k;
+        const sf len = sf(0.0f) < m ? sqrt_ss((ys * ys + xs * xs) + zs * zs) * m : sf(0.0f);
+        return d > sf(0.0001f) ? float(len / d) : 0.0f;
     }
+    void SetRate(float rate) override { graph.SetRate(rate, 0); }
     bool VolumeFacesWall() override { unreachable("override volume"); }
     void MoverMove(const Vec3& disp, const Vec3& facing) override {
         moved = {disp, facing};
@@ -521,26 +523,21 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     void MoverWallDetach() override {}
     void ExitA8() override {}
     void WallInfo(const Vec3& n, const Vec3& v) override { h->trackerWallInfo(n, v, nullptr); }
-    uint64_t ClipLookup(uint32_t anim) override {
-        if (!t->jumpClips.count(anim)) throw std::runtime_error("wall run jump clip " + std::to_string(anim) + " not in the snapshot");
-        return anim;
-    }
+    // The clip is the probe instance (it lives until the next Graph::Advance).
+    uint64_t ClipLookup(uint32_t anim) override { return reinterpret_cast<uint64_t>(&graph.Probe(anim)); }
     float ClipRange(uint64_t clip, uint32_t hash) override {
-        const std::array<float, 2>& r = t->jumpClips.at(static_cast<uint32_t>(clip));
-        if (hash == 0x4ca735f3) return r[0];
-        if (hash == 0x85074850) return r[1];
-        unreachable("jump clip range");
+        const auto e = graph.FirstEvent(*reinterpret_cast<const ag::Instance*>(clip), hash);
+        return e ? e->time : -1.0f;
     }
-    float ClipLength(uint64_t) override { unreachable("jump clip length (its land range is set)"); }
-    // STAND-IN: the jump clip's length is not in the snapshot; its end range is set, so AnimLength is not read.
-    void AnimRequest(uint32_t anim) override { startClip(anim, INFINITY); }
-    float AnimRate() override { return clipRate; }
-    float AnimLength() override { unreachable("jump clip length (its end range is set)"); }
-    void SetAnimRate(float rate) override {
-        clipT0 = clipElapsed();
-        clipStart = f->now;
-        clipRate = rate;
+    float ClipLength(uint64_t clip) override { return reinterpret_cast<const ag::Instance*>(clip)->duration; }
+    void AnimRequest(uint32_t anim) override { graph.Request(anim, -1.0f); }
+    // 0x28cc700: layer 0's instance rate, 1 without one.
+    float AnimRate() override {
+        const ag::Instance* in = graph.Current(0);
+        return in ? in->rate : 1.0f;
     }
+    float AnimLength() override { return graph.LayerDuration(0); }
+    void SetAnimRate(float rate) override { graph.SetRate(rate, 0); }
     void RegisterEvents() override {}  // STAND-IN: no anim graph events, so JumpEvent never runs
     void Move(const Vec3& disp, const Vec3& forward) override { MoverMove(disp, forward); }
     float Dt() override { return f->dt; }
@@ -758,7 +755,6 @@ void HostWallRun::reset() {
     m.on = false;
     m.jumping = false;
     m.toLedge = false;
-    m.clipHash = 0;
     m.hunter.reset();
     m.probe.reset();
 }
