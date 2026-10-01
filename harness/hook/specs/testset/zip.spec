@@ -384,7 +384,7 @@ hook zip_mgr_isa 29ba530
 # vf+0xb8 0x1395940 (HeroStateForceReturnWebDodge) and AutoLaunchSling CheckTransitions (HeroStateLedgeCrest), and
 # the target entity lookup for the latter: 0x34d2d20(&+0x290) -> entity, 0x34d2ea0(&out, entity) -> handle.
 hook hero_request_transition 119fac0
-  callers 1380170-1380400 1395940-139598e
+  callers 1380170-1380400 1395940-139598e 12178f0-1217a44
   pre  regs
   pre  data  r8 0x100
   pre  ret   rsp 8
@@ -417,7 +417,7 @@ hook zip_cam_mod2 105fce0
   callers 1394c10-1395318
   pre  ret    rsp 8
   post h      rax 4
-# HTM vf129 0x111d9d0 (ledge crest / point launch / AutoLaunchSling, tests/zip/zip_crest_test.cpp): arg dl,
+# HTM vf129 0x111d9d0 (ledge crest / point launch / AutoLaunchSling, tests/zip/zip_host_test.cpp): arg dl,
 # position +0x710, +0x7a0..+0xaa0 (velocity +0x7a8, flag words, zip kind +0xa7c, swing exit +0xa90), game time;
 # the swing held query 0x1056430, the perch record 0x1148210, the point launch HTM +0x400 0x111cb10.
 hook zip_crest 111d9d0
@@ -438,6 +438,48 @@ hook zip_crest_pl 111cb10
   callers 111dcc0-111dce8
   pre  regs
   post regs
+# HeroStateLedgeCrest (tests/zip/zip_lcrest_test.cpp). Processor OnEnter 0x12161a0 (td 0x54; the clip event
+# times come from EntityConfig_Range 0x3257000), batch motion 0x12171e0 (this, dt) with MoverStandard_Move, the
+# ledge reference 0xfa5300(out, handle, t, flag, 0) from both, driver OnEnter 0x1217830, CheckTransitions 0x12178f0
+# (requests HeroStateJump through 0x119fac0), driver OnExit 0x1217a50.
+hook lc_penter 12161a0
+  pre  regs
+  pre  td     rdx 0x54
+  pre  proc   rcx 0x198
+  pre  xform  [[rcx+0x10]] 64
+  post proc   @rcx 0x198
+hook fn_3257000 3257000
+  callers 12161a0-12163dc
+  pre  ret    rsp 8
+  pre  regs
+  pre  ent    rdx 0x404
+  post regs
+hook lc_ledge fa5300
+  callers 1216d30-1216e50 12171e0-1217600
+  pre  regs
+  post out    @rcx 0x48
+hook lc_motion 12171e0
+  pre  regs
+  pre  proc   rcx 0x198
+  pre  xform  [[rcx+0x10]] 64
+  pre  mover  [[rcx+0xf0]+0xf8]+0x70 0x10
+  post proc   @rcx 0x198
+hook lc_move 35145b0
+  callers 12171e0-1217600
+  pre  regs
+  pre  disp   rdx 12
+  pre  face   r8 12
+hook lc_d_enter 1217830
+  pre  td     rdx 0x54
+  pre  drv    rcx 0x188
+  post drv    @rcx 0x188
+hook lc_ct 12178f0
+  pre  regs
+  pre  drv    rcx 0x188
+  pre  xform  [[rcx+0x10]] 64
+  post regs
+hook lc_d_exit 1217a50
+  pre  drv    rcx 0x188
 # Inputs of the numeric head and tail of 0x11414b0 (tests/zip/zip_ctxnum_test.cpp): FOV, config words,
 # HeroAbilityLock queries 0x1c/0x20/0x21, height query.
 hook ctx_fov 29851a0
