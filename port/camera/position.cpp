@@ -91,11 +91,11 @@ float CollisionLine_Clamp(const CollisionLine& l, float s, float tgt) {
 }
 
 void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& from, const Vec3& woff, float min_dist,
-                            Vec3& out, float& scale, const CollisionGame& g) {
+                            float lim_a, float lim_b, Vec3& out, float& scale, const CollisionGame& g) {
   const float zero = 0.0f, one = F(0x3f800000);
   c.dt = static_cast<float>(g.gdt);
-  c.lim_a = g.lim_a;
-  c.lim_b = g.lim_b;
+  c.lim_a = lim_a;
+  c.lim_b = lim_b;
   float L = Len(woff);
   float d_target, d_limit;
   const CollisionLine& line = g.query->query(from, woff, c.radius, min_dist, d_target, d_limit);
@@ -136,7 +136,8 @@ void FollowCameraMover_Place(FollowCameraMover& mv, const Vec3& prev_world, bool
     mv.offset = mv.off_world;
     return;
   }
-  CameraCollision_Update(*coll, snap, mv.pivot, mv.off_world, mv.coll_f364, mv.offset, mv.coll_scale, g);
+  CameraCollision_Update(*coll, snap, mv.pivot, mv.off_world, mv.coll_f364, mv.turn_vx, mv.turn_vy, mv.offset,
+                         mv.coll_scale, g);
 }
 
 bool FollowCameraMover_Position(FollowCameraMover& mv, float dt, bool snap, bool collide, const MoverPosGame& g,

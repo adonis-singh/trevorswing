@@ -805,8 +805,8 @@ struct CameraCollision {  // 0x78 bytes
   float in_exp;  // +0x5c powf exponent on LinearStep(hit, in_d0, in_d1)
   float rate_fast;  // +0x60 decay rate at speed >= 0.35
   float rate_slow;  // +0x64 decay rate at speed <= 0.05
-  float lim_a;  // +0x68 component 0xc200760 +0x2d4 (0 without it)
-  float lim_b;  // +0x6c component 0xc200760 +0x2d8
+  float lim_a;  // +0x68 LookCameraMover 0xc200760 +0x2d4: the mover's turn_vx
+  float lim_b;  // +0x6c LookCameraMover +0x2d8: turn_vy
   float dt;  // +0x70 (float) global 0x14c10e6e8
   uint8_t pad_74[0x4];
 };

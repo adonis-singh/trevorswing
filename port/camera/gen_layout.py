@@ -241,8 +241,8 @@ CAMCOLLISION = (0x78, [
     (0x5c, "f32", "in_exp", "powf exponent on LinearStep(hit, in_d0, in_d1)"),
     (0x60, "f32", "rate_fast", "decay rate at speed >= 0.35"),
     (0x64, "f32", "rate_slow", "decay rate at speed <= 0.05"),
-    (0x68, "f32", "lim_a", "component 0xc200760 +0x2d4 (0 without it)"),
-    (0x6c, "f32", "lim_b", "component 0xc200760 +0x2d8"),
+    (0x68, "f32", "lim_a", "LookCameraMover 0xc200760 +0x2d4: the mover's turn_vx"),
+    (0x6c, "f32", "lim_b", "LookCameraMover +0x2d8: turn_vy"),
     (0x70, "f32", "dt", "(float) global 0x14c10e6e8"),
 ])
 

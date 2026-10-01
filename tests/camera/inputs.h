@@ -194,9 +194,6 @@ struct MoverInputs {
     g.coll = &comp;
     g.cg.gdt = ts::at<double>(k->pre_dump("gdt"), 0);
     const ts::Call* qc = cq.in(rec, *k);
-    auto qpre = load<CameraCollision>(qc->pre_dump("comp"));
-    g.cg.lim_a = qpre.lim_a;
-    g.cg.lim_b = qpre.lim_b;
     rq.qc = qc;
     rq.lc = cql.in(rec, *qc);
     g.cg.query = &rq;

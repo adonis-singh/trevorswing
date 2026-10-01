@@ -336,7 +336,6 @@ public:
 };
 // Game queries of CameraCollisionBase vf 0x50 (0x3349f90).
 struct CollisionGame {
-  float lim_a, lim_b;     // component 0xc200760 +0x2d4/+0x2d8, 0 without it
   CollisionQuery* query;  // vf 0x60
   float speed;            // 0x29838f0
   double gdt;             // global 0x14c10e6e8
@@ -374,9 +373,10 @@ Vec3 FollowCameraMover_Pivot(const FollowCameraMover& mv, const Vec3& target, co
 // dot(view z, basis y), pivot, off_world = off_local rotated by look; coll_scale kept from growing the length.
 void FollowCameraMover_Offset(FollowCameraMover& mv, const Mat4& look, const Vec3& target, const Mat4& cam);
 // CameraCollisionBase vf 0x50 0x3349f90: out = woff scaled to the collision-limited length (query from `from`,
-// hits nearer than min_dist ignored); scale smoothed with ExpDecay unless snap.
+// hits nearer than min_dist ignored); scale smoothed with ExpDecay unless snap. lim_a / lim_b: +0x2d4 / +0x2d8 of the
+// camera actor's LookCameraMover component 0xc200760, which is the mover (turn_vx / turn_vy).
 void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& from, const Vec3& woff, float min_dist,
-                            Vec3& out, float& scale, const CollisionGame& g);
+                            float lim_a, float lim_b, Vec3& out, float& scale, const CollisionGame& g);
 // vf 0xc8 0x3343aa0: without collide, offset rotates with the change of off_world; with it, 0x334ae60.
 void FollowCameraMover_Place(FollowCameraMover& mv, const Vec3& prev_world, bool snap, bool collide,
                              CameraCollision* coll, const CollisionGame& g);
