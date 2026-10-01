@@ -248,6 +248,7 @@ msm2host::ZipState state_of(uint32_t cls, bool isa_jump) {
     case 0xb244ea0: return S::Fall;
     case 0xb2544a0: return S::SwingJump;
     case 0xb2539a0: return S::Sling;
+    case 0xb2427f0: return S::AirDive;
   }
   return isa_jump ? S::Jump : S::Ground;
 }
