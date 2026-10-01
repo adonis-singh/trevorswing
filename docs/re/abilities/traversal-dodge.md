@@ -3,7 +3,7 @@
 An airborne dodge that is a HeroStateJump child: it adds a velocity along a requested direction on top of
 the Jump air motion, with air control off. Miles enters it on `web_wings` at frame 7102 (test set 17:27 and
 19:57), where the air state tests stopped on its unknown driver vtable. Static RE from the exe (lead,
-2026-10-01). Every driver and processor override is ported (see Port and tests); the entry vf33 is not.
+2026-10-01). Every driver and processor override and the entry vf33 are ported (see Port and tests).
 
 ## Classes (RTTI)
 
@@ -19,11 +19,28 @@ ClassInfo: processor 0xb2547a0 (vf9 0x1387de0), driver 0xb2548a0 (vf9 0x13883f0)
 
 Requested (processor ClassInfo 0xb2547a0) by two HeroTransitionManager functions:
 
-- vf33 0x1106930 (HTM +0x108, 1.8 KB): gates on TM +0x802 bit 2 (input bits of 0x1102720), not TM +0x7c0
-  bits 14/10 and not +0x7d0 bit 9; uses the hero velocity (+0x7a8..+0x7b0, y clamped to -6..10) and the
-  camera forward (+0x740/+0x748) normalized in XZ, AngleBetween tests, jump data via JumpData_SetDirection 0x12ded50 and
-  JumpData_SetType 0x12df2d0 (type 0x2c), 0x13882d0 builds the dodge data, and it ends with
-  HeroButtonCache_Consume(0x5f911068). Not yet mapped call by call.
+- vf33 0x1106930 (HTM +0x108, 1.8 KB), TransitionTraversalDodge, ported:
+  1. Gate: TM +0x802 bit 2 (input bits of 0x1102720), not TM +0x7c0 bits 14/10, not +0x7d0 bit 9.
+  2. v = hero velocity +0x7a8, vy = clamp(v.y, -6, 10). cam = camera forward (+0x740, +0x748) as a unit XZ
+     vector. When the angle between v's XZ direction and cam is under 50 degrees, the velocity turns onto cam:
+     (s cam.x, vy, s cam.z) with s = |v.xz|.
+  3. Direction: cam; with the input +0x790 more than 150 degrees off cam, -cam; between 20 and 150 degrees, the
+     camera right axis (+0x720, negated when it points away from the input) flattened and normalized. Then
+     HeroDodgeManager 0x1085810([cache+0x168]) may replace it: it scans its 0xa0-byte entries (count +0xa58)
+     for flags +0xe0 bit 25 with +0xe4 bit 3 and hands the first to 0x1085330.
+  4. Chained dodge: web-zip manager +0x4c (dodges) != 0, or the counter sum 0x1161fd0 > 1, or input within 20
+     degrees with a counter set. Then vy = min(v.y, 10) (unclamped below) and the jump gravity is the hero's
+     0xf2fcf0 (else 8). Gravity = vy * 2.857143 when vy > 0 (at least the jump gravity when chained), else the
+     jump gravity.
+  5. |v.xz| < 4: false. Velocity XZ direction against the dodge direction below -0.7 (more than ~134 degrees):
+     tracker 0xf2ed10([cache+0x250], 0, HeroSwingConfig +0xec8, 1, 0), false.
+  6. Request 0x13882d0 (jump data, size 0xc4, type 0x2c, +0x74 = 1, anim 0x307b620("Dodge_Air") = 0xbf687ec9,
+     direction = the turned velocity's XZ, +0x58 vy, +0x5c its XZ length, +0x60 gravity, +0x64 jump gravity,
+     +0x9c hero handle, +0xa4 dodge direction). Scale k = |sin(angle(velocity, direction))| * 0.95 + 0.05, raised
+     toward 1 by 1 - LinearStep(|v.xz|, 8, 15); chained dodges cap it at 0.35 (the original compares the angle in
+     radians with 30, so the cap always applies). +0xb0..+0xc0 = k * the five floats at 0x107db10([cache+0x80])
+     +0x10c8. RequestState(0xb2547a0); unless SSM +0xe38, HeroButtonCache_Consume(0x5f911068). Returns the
+     request's result.
 - vf227 0x112f330 (HTM +0x718): only caller is HeroStateWaterSkidLocal vf12 0x1348ee0 (water skid); gated on
   HeroButtonCache_Pressed(0x5f911068, 0.2) or 0x11382a0.
 
@@ -96,7 +113,16 @@ stubbed and 0x119ed90 real: with the driver functions, 1,000,000 cases, 14,000,0
 processor mutations 18/19 (survivor: the limit 0.707 one ulp higher). `state_direction_oracle`: 0x119ed90 with
 0x119e950 stubbed (the local direction it passes), 0x119ed90 whole, and 0x119e950 alone, 1,000,000 cases,
 9,000,000 checks, 0 mismatches, mutations 9/10 (survivor equivalent: `m > 0` vs `m >= 0`, both zero return North
-first). state_air_exit
+first).
+
+The entry vf33 0x1106930 is `TransitionTraversalDodge` in the same file (TM +0x790 is `dodgeInput`).
+`state_dodge_transition_oracle` runs it from the exe with the request constructor, jump data setters, name hash,
+counter sum and math real and the other callees stubbed, comparing the result and the call logs with the request
+bytes: 1,000,000 cases, 2,000,000 checks, 0 mismatches, mutations 29/30 (survivor equivalent: the zero-length
+guard of the XZ length matters only below the 4 m/s floor). The inputs have no denormals: under the game's
+flush-to-zero `vminss` returns 0 for a denormal velocity, which the port's `fmin_sse` select does not.
+
+state_air_exit
 runs dodge frames (dev/air_dodge 57,893 checks, 0 mismatches). state_fall_update runs them too (the prologue
 `DodgeFaceStick` before the hooked base vf41, with +0x3cc tracked per driver from OnEnter 0x1388420, which clears
 it): dev/air_dodge 73 Motion and 73 Update dodge calls, 0 mismatches. The prologue is untested in effect: on every

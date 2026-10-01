@@ -318,7 +318,8 @@ struct TransitionManager {
   Vec3 stick;        // +0x760 stick direction in the world
   uint8_t pad76c[0x778 - 0x76c];
   Vec3 camDir;       // +0x778 TransitionSwing: reference direction for the upward-speed limit
-  uint8_t pad784[0x79c - 0x784];
+  uint8_t pad784[0x790 - 0x784];
+  Vec3 dodgeInput;   // +0x790 TransitionTraversalDodge: the dodge's input direction, against the camera forward
   Vec3 swingDirScale;  // +0x79c TransitionSwing dive request: direction = horizontal speed * this
   Vec3 heroVel;      // +0x7a8 hero velocity (TransitionSwing uses it when the request has no direction)
   uint8_t pad7b4[0x7c0 - 0x7b4];

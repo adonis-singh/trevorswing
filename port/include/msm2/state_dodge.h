@@ -42,6 +42,36 @@ struct DodgeLeaveCalls {
 // OnExit 0x13884f0.
 void DodgeOnExit(DodgeLeaveCalls& c);
 
+// ---- Entry HeroTransitionManager vf33 0x1106930 -----------------------------------------------------------------
+
+// The request: the jump data base, then the driver tail's first 0x20 bytes (DodgeOnEnter).
+struct DodgeRequest {
+  uint8_t jump[0x9c];  // FallData +0x00..+0x9b: 0x13882d0 on JumpData_Ctor 0x12dec80, type id global 0xb25481c, size 0xc4
+  uint8_t entity[8];   // +0x9c EntityHandle_FromEntity 0x34d2ea0(hero)
+  Vec3 dir;            // +0xa4
+  float speed, target, target2, rate, rate2;  // +0xb0 DodgeTuning x the turn scale
+};
+static_assert(offsetof(DodgeRequest, dir) == 0xa4 && sizeof(DodgeRequest) == 0xc4);
+
+// 0x107db10([cache+0x80]) +0x10c8.
+struct DodgeTuning {
+  float speed, target, target2, rate, rate2;
+};
+
+struct DodgeTransitionCalls {
+  virtual Vec3 DodgeDirection(const Vec3& dir) = 0;  // HeroDodgeManager 0x1085810([cache+0x168], &out, &dir)
+  virtual float JumpGravity() = 0;                   // 0xf2fcf0(actor)
+  virtual void TrackerSpeedLimit() = 0;              // 0xf2ed10([cache+0x250], 0, HeroSwingConfig +0xec8, 1, 0)
+  virtual uint64_t HeroHandle() = 0;                 // EntityHandle_FromEntity 0x34d2ea0(&out, hero)
+  virtual const DodgeTuning& Tuning() = 0;
+  virtual bool Request(const DodgeRequest& r) = 0;   // [tm+0x50] vf+0x50(HeroStateTraversalDodge 0xb2547a0, &r)
+  virtual bool InputHeld() = 0;                      // [[tm+0x50]+0xe38]
+  virtual void Consume() = 0;                        // HeroButtonCache_Consume 0x1056b90([tm+0x60], 0x5f911068, 0, 0, 0)
+};
+// vf33 0x1106930 TransitionTraversalDodge. typeId: global 0xb25481c.
+bool TransitionTraversalDodge(const TransitionManager& tm, const zip::WebZipManager& zm, uint32_t typeId,
+                              DodgeTransitionCalls& c);
+
 // ---- Processor HeroStateTraversalDodge (vtable 0x5462fd0; HeroStateJump's 0x498 bytes, then the tail) ----
 
 // HeroTraversalDodgeData (vtable 0x57da5f8, class hash 0xc5043bf2).

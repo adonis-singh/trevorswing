@@ -364,7 +364,9 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   Recorded: state_air_exit and state_fall_update run the dodge on dev/air_dodge (57,893 and 26,510 checks,
   0 mismatches), the 19:57 set unchanged. Exe oracles: state_dodge_oracle 1M cases, 14M checks;
   state_direction_oracle 1M cases, 9M checks; 0 mismatches; 37 of 39 mutations fail (one equivalent, one
-  one-ulp limit). Not ported: the entry, HTM vf33 0x1106930. Not hosted.
+  one-ulp limit). The entry HTM vf33 0x1106930 (TransitionTraversalDodge) is ported too:
+  state_dodge_transition_oracle 1M cases, 2M checks, 0 mismatches, 29 of 30 mutations fail (one equivalent).
+  Not hosted.
 - Correction to the 00:35 entry: the Fall's vertical-speed gap at peter_fall_rt140 is the time base, not
   the Fall. MSM2 ran ~26 ms per pad row and GTA 16.7 ms (sidebyside 01:30); per second the two match. The
   side-by-side host will step each row with MSM2's recorded dt.
