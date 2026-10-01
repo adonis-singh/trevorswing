@@ -339,9 +339,10 @@ std::vector<Writable> writable_sections(const std::string& exe) {
 // --loop out: the vehicle's physics step on persistent memory, in recorded order: ProcessPhysics, the integrator job,
 // probe prepare and consume, the collider integration of the vehicle's collider (0x1077ec0 modes 0 and 1 on a
 // one-collider copy of the job the recorded veh_vel ran in, compared with the job's post dumps after it), the wheel
-// contacts, the simulator's matrix copy 0x10767e0 and the post-simulation calls 0xe0ad80 / 0xdf1920. Memory is the
-// snapshot and every heap dump, with the first ProcessPhysics call's graph as the start state. Before each call its
-// pre dumps are compared word by word with memory (graph and stack dumps are not), then applied; a word that
+// contacts, the simulator's matrix copy 0x10767e0 and write-back SetMatrix 0xc435e0, and the post-simulation calls
+// 0xe0ad80 / 0xdf1920. Memory is the snapshot and every heap dump, with the first ProcessPhysics call's graph as the
+// start state. Before each call its pre dumps are compared word by word with memory (graph and stack dumps are not),
+// then applied; a word that
 // differs was written outside these functions between the calls: an input the engine's host must produce. With
 // --lifted the translations run where there is one. out lists per word: hook label +offset, calls differing, calls
 // compared, the first difference (frame, memory, recorded). Dumps on the calling thread's stack (within 64 KB of
@@ -353,10 +354,10 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
   static const std::map<std::string, uint64_t> kHooks = {
       {"veh_physics", 0xdb8a00}, {"veh_integrate", 0xf27cf0}, {"veh_probe_prep", 0xddd050}, {"veh_probe", 0xddd700},
       {"veh_contact", 0xea58a0}, {"veh_vel", 0x1077ec0},      {"veh_post", 0xe0ad80},        {"veh_post2", 0xdf1920},
-      {"veh_lastmat", 0x10767e0}};
+      {"veh_lastmat", 0x10767e0}, {"veh_setmat", 0xc435e0}};
   std::vector<ts::Call> events, jobs = rec.calls("veh_coljob");
   for (auto& [h, rva_] : kHooks)
-    for (auto& c : rec.calls(h))
+    for (auto& c : rec.hook_by_name(h) ? rec.calls(h) : std::vector<ts::Call>{})  // veh_lastmat, veh_setmat from veh-drive-13
       if (c.pre && c.post) events.push_back(c);
   std::sort(events.begin(), events.end(), [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); });
   // the vehicle's graph (ProcessPhysics) is state, the start state only; other hooks' graphs (the contact's

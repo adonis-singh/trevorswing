@@ -279,6 +279,17 @@ hook veh_coljob 1077ec0
   post col [[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50] 0x400
   post inst [[[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50]+0x18] 0x60
   max_calls_per_frame 128
+# the simulator's write-back of the vehicle's matrix, CEntity SetMatrix 0xc435e0(entity, matrix, flags r8b r9b) from
+# 0x1049b30
+hook veh_setmat c435e0
+  when rcx == [[[img+0x434a958]+8]+0xd10]
+  pre regs
+  pre veh rcx 0x2000
+  pre mat rdx 0x40
+  pre inst [rcx+0x30] 0x100
+  post veh @rcx 0x2000
+  post inst [@rcx+0x30] 0x100
+  max_calls_per_frame 8
 # the simulator's copy of the instance matrix into the collider (+0x140 current, +0x180 last), per active collider
 # from 0x1080ae0 in phSimulator::Update 0x1049a80, after the wheel contacts
 hook veh_lastmat 10767e0
