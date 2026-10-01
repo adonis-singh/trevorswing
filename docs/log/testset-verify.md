@@ -7,9 +7,11 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 ## Handoff
 
 - Tools: `tools/verify_run.sh [commit] [-j N]` builds the commit in a detached worktree
-  (`data/scratch/testset-verify/src`, `data/` symlinked, the repo's working `tests/testset.txt` copied in) and runs
-  `ctest -V` into `data/scratch/testset-verify/<short>/`; `tools/verify_table.py <dir> [--md]` prints the table and
-  writes `table.json`. A full run takes about 31 min at `-j 6` (each test reads the 31 GB test set).
+  (`data/scratch/testset-verify/src`, `data/` symlinked), snapshots the repo's working `tests/testset.txt`, and runs
+  `tools/verify_sessions.py`: every test once per session against a recordings root holding only that session
+  (data/ mirrored by symlinks, no `dev/`), sessions in the outer loop so each recording is read once. Output in
+  `data/scratch/testset-verify/<short>/` (`table.txt`, `results.json`, per-run logs in `runs/<session>/<test>.log`).
+  `-R regex` on verify_sessions.py reruns a subset. Run 1 and 2 used ctest plus a log parser (removed since).
 - Runs 1 and 2 done (below). Next: run 3 at HEAD right after msm2-harness swaps in the 02:52 re-record
   (19 sessions incl. fall_rt150n), then a run after every re-record. Tests that do not compile show as
   `Not Run` (FAIL) rather than stopping the run.
@@ -151,6 +153,19 @@ Table `data/scratch/testset-verify/e40b77d/table.json`, log `.../e40b77d/ctest.l
   `sweep`/`spheres`).
 - New tests, passing on this set: `ledge_build` 192,719, `ledge_curve` 430,336, `ledge_fill` 161,945,
   `ledge_update` 8,160 checks, 0 mismatches (totals only).
+
+## 2026-10-01 04:40 — Per-session runner, checked against run 2
+
+`tools/verify_sessions.py` on the run 2 build (e40b77d) and the same 18 sessions, -j 6: 1568 s (run 2 with ctest
+1596 s; the gain is for the 19-session set, ~55 GB, which no longer fits in the page cache). Totals equal run 2's
+for every test that reads only the test set (e.g. swing_shadow 1,495,159,989, attach_oracle 261,364,550,
+state_swing_exit 422,993, zip_target 5,510,051, launch_tm 269,043), and every test now has a per-session count
+(swing_motion_shadow 18/18, the zip tests 12-18/18, anim_swing 18/18 with 102,788 checks).
+Findings it adds:
+- `ledge_build`, `ledge_curve`, `ledge_fill`, `ledge_update` (volumes) open `dev/ledge-1s/rec.bin` from the
+  recordings root and abort without it: their run 2 checks came from that dev session, not from the test set.
+- The camera stick/step/position/frame tests read `<recordings>/../msm2/configs`, so the per-session roots mirror
+  data/.
 
 ## 2026-10-01 02:25 — Hooks never called in the test set, by the test that reads them
 
