@@ -3,8 +3,8 @@
 
 1. host status: volumes loaded; `portcheck`: msm2port self-test inside GTA with and without the game MXCSR
 2. pad injection through GTA's control system: buttons and sticks read back by the host
-3. mode switch: A -> MSM2 Jump, RT -> ported air CheckTransitions/TransitionSwing -> swing; release, reswing,
-   swing jump, zip, landing; clips per state (CSV phase check) and side-view shots
+3. mode switch: A -> MSM2 Jump, RT -> ported air CheckTransitions/TransitionSwing -> swing, release, landing; in the
+   air swing, swing jump, zips, landing; clips per state (CSV phase check) and side-view shots
 4. host World ray (shape test + analytic vehicle boxes) vs plain shape test on live traffic
 Asserts the checks and prints a summary.
 """
@@ -100,20 +100,17 @@ def main() -> None:
         time.sleep(0.1)
     send("pad off")
     frames(30)
-    # air: GTA ped falling 30 m above the plaza -> RT press -> Fall -> swing, release, reswing, swing jump, zip,
-    # fall, land (Y in the air is the wingsuit glide; launches are demo_video's)
+    # air: GTA ped falling 30 m above the plaza -> RT press -> Fall -> swing, swing jump, zips, fall, land: the inputs
+    # of demo_video's air_zip. 30 m leaves no room for a release and reswing before the street (host22-20261002-015347).
     send("tp 170 -835 60 200", 60)
-    # the stick is camera-relative: behind the ped the swing heads 200 into open air; GTA's camera after the tp faced
-    # 140, into a 41 m roof at 122,-894 (demo20-20261002-013850 wall-ran there)
-    send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+    send("gamecam 0 0")
     frames(20)
     # RT is held past MSM2's swing floor hold (3 m above the street until the hero passes under the anchor).
     run("pad rt=1 ly=1", 3.0, "air", 2)
-    run("pad ly=1", 0.4, "release")
-    run("pad rt=1 ly=1", 2.5, "reswing", 2)
-    press("A", 1, 0.1, "swingjump")
-    run("pad ly=1", 0.3, "swingjump")         # RT released, else the air check reswings
-    press("A", 0, 0.8, "zip")
+    press("A", 1, 0, "swingjump")
+    run("pad ly=1", 0.57, "swingjump")        # RT released, else the air check reswings
+    for _ in range(2):
+        press("A", 0, 0.87, "zip")
     run("pad ly=0.3", 20, "fall")
     s = parse(send("swing"))
     shot("host_zz_landed")
@@ -142,7 +139,8 @@ def main() -> None:
     air = seq[seq.index("gta", 1):]
     print("air sequence", " ".join(air))
     assert air[:3] == ["gta", "fall", "swing"], air
-    for st in ("swing_release", "swing_jump", "zip"):
+    assert "swing_release" in seq[:seq.index("gta", 1)], seq
+    for st in ("swing_jump", "zip"):
         assert st in air, (st, air)
 
     # clips: swing phase = Swing_Time on the frames the swing clip plays; one-shots on their states
