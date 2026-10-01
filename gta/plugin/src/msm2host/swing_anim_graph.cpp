@@ -143,8 +143,9 @@ std::vector<ClipPlay> GraphSwingAnim::layer0() const {
         const ag::Instance& in = *list[i];
         auto it = baked_.find(in.cls->hash());
         if (it == baked_.end()) {
-            std::fprintf(stderr, "swing anim: class %08x has no baked clip (anim/bake_classes.py)\n", in.cls->hash());
-            std::abort();
+            char m[80];
+            std::snprintf(m, sizeof m, "swing anim: class %08x has no baked clip (anim/bake_classes.py)", in.cls->hash());
+            throw std::runtime_error(m);
         }
         bool partial = in.flags & (ag::kBlendIn | ag::kBlendOut | ag::kWeightHeld);
         float w = partial ? in.weight : 1.0f;
