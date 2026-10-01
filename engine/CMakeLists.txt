@@ -119,7 +119,8 @@ add_library(tse_ambient_audio STATIC src/ambient/ambient_audio.cpp src/ambient/m
 target_link_libraries(tse_ambient_audio PUBLIC tse_core tse_winemath)
 add_executable(tse_ambient_audio_oracle tests/ambient_audio_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_ambient_audio_oracle tse_ambient_audio)
-add_test(NAME ambient_audio_oracle COMMAND tse_ambient_audio_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_test(NAME ambient_audio_oracle COMMAND tse_ambient_audio_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
+         ${CMAKE_SOURCE_DIR}/data/engine/audio/rel)
 # Audio metadata stores (src/ambient/metadata.cpp) vs the exe's chunk loader, on the audiotool export.
 add_executable(tse_audio_metadata_oracle tests/audio_metadata_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_audio_metadata_oracle tse_ambient_audio)

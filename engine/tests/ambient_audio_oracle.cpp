@@ -1,14 +1,15 @@
 // Differential test of the translated ambient zone update (engine/src/ambient/ambient_audio.cpp, 0x1df8970 and its
 // callees) against GTA5_Enhanced's own code, mapped from the runtime dump and called in-process (tests/math/pe.h).
-// Zones are built by the exe's constructor 0x1dfedb0 from random dat151 zone and rule objects (layouts in
-// docs/re-gta/audio.md) in one arena, then updated for a sequence of frames (listener, time, minute of day, rain,
-// distance, network flag, timers random). Each frame: the arena and the exe's globals are saved, the exe runs, the
+// Zones are built by the exe's constructor 0x1dfedb0 in one arena, in half the cases from random dat151 zone and rule
+// objects (layouts in docs/re-gta/audio.md), in the others from the game's own zones and their rules (copies out of
+// the audiotool export, loaded with tse::audio::MetadataStore), then updated for a sequence of frames (listener around
+// the first zone, time, minute of day, rain, distance, network flag, timers random). Each frame: the arena and the exe's globals are saved, the exe runs, the
 // result is kept, the arena is restored, the saved globals go into tse::audio::gAmbient and the translation runs;
 // arena, globals and the host's call log must be equal byte for byte.
 // The calls the translation leaves to the AmbientHost are one fake for both sides (the exe's are patched to it):
 // its answers come from an RNG in its state, so the same call sequence gets the same answers; every call and its
 // arguments go into the log (CreateSound with the init params fields the zone code writes).
-//   tse_ambient_audio_oracle <GTA5_Enhanced.dump.exe> [cases]
+//   tse_ambient_audio_oracle <GTA5_Enhanced.dump.exe> <export dir, data/engine/audio/rel> [cases]
 #include <asm/prctl.h>
 #include <signal.h>
 #include <sys/syscall.h>
@@ -19,12 +20,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "../../tests/math/pe.h"
 #include "tse/ambient_audio.h"
+#include "tse/audio_metadata.h"
 
 using namespace tse::audio;
 
@@ -252,6 +256,28 @@ MS uint64_t exe_alloc(uint64_t size, uint64_t align) { return g_fake.alloc(size,
 MS uint64_t exe_alloc16(uint64_t size) { return g_fake.alloc(size, 16); }
 MS void exe_free(uint64_t p) { g_fake.free(p); }
 
+// the .rel file the exe's metadata loader 0xa95510 reads: open 0x1012c0 returns it, read 0x1037e0 copies from it
+struct Stream {
+    const std::vector<uint8_t>* bytes;
+    size_t at;
+} g_stream;
+MS uint64_t stub_one() { return 1; }
+MS uint64_t exe_open() {
+    g_stream.at = 0;
+    return reinterpret_cast<uint64_t>(&g_stream);
+}
+MS int32_t exe_read(Stream* s, void* dst, int32_t n) {
+    if (s->at + size_t(n) > s->bytes->size()) fatal("ambient oracle: exe reads past the file");
+    std::memcpy(dst, s->bytes->data() + s->at, size_t(n));
+    s->at += size_t(n);
+    return n;
+}
+MS void* exe_heap(uint64_t size, uint64_t align) {
+    return std::aligned_alloc(align < 16 ? 16 : align, (size + 15) & ~15ull);
+}
+MS void* exe_heap16(uint64_t size) { return exe_heap(size, 16); }
+MS void exe_heapFree(void* p) { std::free(p); }
+
 void patchJump(uint64_t at, const void* target) {
     uint8_t* p = reinterpret_cast<uint8_t*>(at);
     p[0] = 0x48, p[1] = 0xb8;
@@ -276,8 +302,48 @@ void onSegv(int, siginfo_t* si, void* ctx) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) fatal("usage: tse_ambient_audio_oracle <GTA5_Enhanced.dump.exe> [cases]");
-    const uint64_t cases = argc > 2 ? std::strtoull(argv[2], nullptr, 0) : 2000;
+    if (argc < 3) fatal("usage: tse_ambient_audio_oracle <GTA5_Enhanced.dump.exe> <export dir> [cases]");
+    const uint64_t cases = argc > 3 ? std::strtoull(argv[3], nullptr, 0) : 2000;
+
+    // the game's zones (type 0x25) and rules (0x26); an object's bytes run to the next object in its chunk
+    MetadataStore store;
+    for (size_t n = 0;; n++) {
+        std::filesystem::path p = std::filesystem::path(argv[2]) / (std::to_string(n) + ".rel");
+        if (!std::filesystem::exists(p)) break;
+        std::ifstream f(p, std::ios::binary);
+        std::vector<uint8_t> rel{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+        if (get<uint32_t>(uint64_t(rel.data())) == 151) store.load(rel, p.filename().string());
+    }
+    if (store.chunks.empty()) fatal("ambient oracle: no dat151 files in " + std::string(argv[2]));
+    auto extent = [&](const uint8_t* obj) {
+        for (const MetadataChunk& ch : store.chunks) {
+            if (obj < ch.data.data() || obj >= ch.data.data() + ch.data.size()) continue;
+            uint32_t off = uint32_t(obj - ch.data.data()), end = uint32_t(ch.data.size());
+            for (size_t i = 0; i < ch.index.size(); i += 2)
+                if (ch.index[i] > off && ch.index[i] < end) end = ch.index[i];
+            return size_t(end - off);
+        }
+        fatal("ambient oracle: object outside the store");
+    };
+    struct RealZone {
+        uint32_t hash;
+        const uint8_t* obj;
+        float x, y;
+    };
+    std::vector<RealZone> realZones;
+    for (const MetadataChunk& ch : store.chunks)
+        for (size_t i = 0; i < ch.index.size(); i += 2) {
+            const uint8_t* obj = store.object(ch.index[i + 1], 0x25);
+            if (obj != ch.data.data() + ch.index[i]) continue;
+            bool rulesFound = true;
+            for (uint32_t r = 0; r < obj[0xe6]; r++)
+                rulesFound &= store.object(get<uint32_t>(uint64_t(obj) + 0xe8 + 4 * r), 0x26) != nullptr;
+            if (rulesFound)
+                realZones.push_back({ch.index[i + 1], obj, get<float>(uint64_t(obj) + 0x10),
+                                     get<float>(uint64_t(obj) + 0x14)});
+        }
+    if (realZones.empty()) fatal("ambient oracle: no zones in the export");
+    uint64_t realCases = 0, realRules = 0;
     std::string home = getenv("HOME");
     pe::Image ucrt = pe::map(home + UCRT);
     pe::bind_imports(ucrt, [](const std::string&, const std::string& n) -> uint64_t {
@@ -315,6 +381,35 @@ int main(int argc, char** argv) {
     sa.sa_flags = SA_SIGINFO;
     sigaction(SIGSEGV, &sa, nullptr);
 
+    // the curves (dat16) manager 0x3f9ffb0, which zone construction and curve instances read, loaded by the exe's own
+    // 0xa95510 from the export with a heap of its own; the rest of the exe gets the fake host's heap below
+    {
+        const struct {
+            uint32_t rva;
+            const void* fn;
+        } loader[] = {
+            {0x6ebdb0, (const void*)&stub_void},  {0x101e00, (const void*)&stub_one},
+            {0x1012c0, (const void*)&exe_open},   {0x1037e0, (const void*)&exe_read},
+            {0x1014c0, (const void*)&stub_void},  {0x18b0, (const void*)&exe_heap},
+            {0x18a0, (const void*)&exe_heap16},   {0x18d0, (const void*)&exe_heapFree},
+            {0x1388f0, (const void*)&stub_void},  {0x138920, (const void*)&stub_void},
+        };
+        for (auto& p : loader) patchJump(at(p.rva), p.fn);
+        auto load = reinterpret_cast<uint64_t(MS*)(uint64_t, const char*, const char*, uint64_t, uint32_t)>(
+            at(0xa95510));
+        std::memset(reinterpret_cast<void*>(at(0x3f9ffb0)), 0, 0x40);
+        for (size_t n = 0;; n++) {
+            std::string name = std::to_string(n) + ".rel";
+            std::filesystem::path p = std::filesystem::path(argv[2]) / name;
+            if (!std::filesystem::exists(p)) break;
+            std::ifstream f(p, std::ios::binary);
+            std::vector<uint8_t> rel{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+            if (get<uint32_t>(uint64_t(rel.data())) != 16) continue;
+            g_stream.bytes = &rel;
+            if (!load(at(0x3f9ffb0), name.c_str(), name.c_str(), 0, 0)) fatal("ambient oracle: curves not loaded");
+        }
+        if (get<uint16_t>(at(0x3f9ffb8)) == 0) fatal("ambient oracle: no dat16 files in the export");
+    }
     const struct {
         uint32_t rva;
         const void* fn;
@@ -429,18 +524,55 @@ int main(int argc, char** argv) {
         put<uint8_t>(emitterKind + 8, coin(80) ? 5 : 1);
         put<uint64_t>(at(0x3f58890 + 0x158), coin(80) ? emitterKind : 0);
 
-        // variables
-        size_t nvar = rng() % 6;
-        g_variables = arenaAlloc(4 * 8, 16);
-        for (size_t k = 0; k < nvar; k++) {
-            g_variableHashes.push_back(uint32_t(rng()) | 1);
-            put<float>(g_variables + 4 * k, uni(-5, 5));
+        // the game's zones: the first at random, the others within 400 m of it; copies of them and their rules
+        bool real = coin(50);
+        std::vector<const RealZone*> picks;
+        if (real) {
+            const RealZone& z0 = realZones[rng() % realZones.size()];
+            picks.push_back(&z0);
+            std::vector<const RealZone*> near;
+            for (const RealZone& z : realZones)
+                if (&z != &z0 && std::abs(z.x - z0.x) < 400 && std::abs(z.y - z0.y) < 400) near.push_back(&z);
+            uint32_t more = uint32_t(rng() % 3);
+            for (uint32_t k = 0; k < more && !near.empty(); k++) {
+                size_t i = rng() % near.size();
+                picks.push_back(near[i]);
+                near.erase(near.begin() + long(i));
+            }
+            realCases++;
         }
+        auto copyObject = [&](uint32_t hash, uint32_t type, const uint8_t* obj) {
+            for (const Object& o : g_objects)
+                if (o.hash == hash && o.type == type) return o.addr;
+            size_t size = extent(obj);
+            uint64_t a = arenaAlloc(size, 16);
+            std::memcpy(reinterpret_cast<void*>(a), obj, size);
+            g_objects.push_back({hash, type, a});
+            return a;
+        };
+
+        // variables: random hashes, and the condition variables of the game's rules
+        size_t nvar = rng() % 6;
+        g_variables = arenaAlloc(4 * 64, 16);
+        for (size_t k = 0; k < nvar; k++) g_variableHashes.push_back(uint32_t(rng()) | 1);
+        for (const RealZone* z : picks)
+            for (uint32_t r = 0; r < z->obj[0xe6]; r++) {
+                const uint8_t* rule = store.object(get<uint32_t>(uint64_t(z->obj) + 0xe8 + 4 * r), 0x26);
+                for (uint32_t k = 0; k < rule[0x4e] && g_variableHashes.size() < 64; k++)
+                    if (coin(70)) g_variableHashes.push_back(get<uint32_t>(uint64_t(rule) + 0x50 + 12 * k));
+            }
+        for (size_t k = 0; k < g_variableHashes.size(); k++) put<float>(g_variables + 4 * k, uni(-5, 5));
 
         // rules
         float cx = uni(-500, 500), cy = uni(-500, 500), cz = uni(-20, 80);
         float sx = uni(10, 300), sy = uni(10, 300), sz = uni(10, 120);
-        uint32_t nrule = 1 + uint32_t(rng() % 10);
+        if (real) {
+            uint64_t a = uint64_t(picks[0]->obj);
+            cx = get<float>(a + 0x10), cy = get<float>(a + 0x14), cz = get<float>(a + 0x18);
+            sx = std::max(get<float>(a + 0x20), 1.0f), sy = std::max(get<float>(a + 0x24), 1.0f);
+            sz = std::max(get<float>(a + 0x28), 1.0f);
+        }
+        uint32_t nrule = real ? 0 : 1 + uint32_t(rng() % 10);
         std::vector<uint32_t> ruleHashes;
         for (uint32_t r = 0; r < nrule; r++) {
             uint32_t ncond = coin(60) ? 0 : 1 + uint32_t(rng() % 5);
@@ -516,10 +648,26 @@ int main(int argc, char** argv) {
 
         // zones from random subsets of the rules; the ambient entity's active list (+0x4550 = 0x49e33f0) holds the
         // active zones and the one being updated (the update reads the rule arrays of every other listed zone)
-        uint32_t nzone = 1 + uint32_t(rng() % 3);
+        uint32_t nzone = real ? uint32_t(picks.size()) : 1 + uint32_t(rng() % 3);
         std::vector<uint64_t> zones;
         uint64_t activeList = arenaAlloc(8 * nzone, 16);
-        for (uint32_t z = 0; z < nzone; z++) {
+        for (uint32_t z = 0; z < nzone && real; z++) {
+            const RealZone& rz = *picks[z];
+            for (uint32_t r = 0; r < rz.obj[0xe6]; r++) {
+                uint32_t hash = get<uint32_t>(uint64_t(rz.obj) + 0xe8 + 4 * r);
+                copyObject(hash, 0x26, store.object(hash, 0x26));
+                realRules++;
+            }
+            uint64_t data = copyObject(rz.hash, 0x25, rz.obj);
+            uint64_t zone = arenaAlloc(0x1a0, 16);
+            g_phase = "construct";
+            uint8_t interior = coin(15);
+            float rotation = coin(30) ? uni(0, 360) : 0.0f;
+            construct(zone, data, rz.hash, interior, rotation);
+            if (coin(40)) put<uint8_t>(zone + 0x196, get<uint8_t>(zone + 0x196) | 0x10);
+            zones.push_back(zone);
+        }
+        for (uint32_t z = 0; z < nzone && !real; z++) {
             std::vector<uint32_t> picked;
             for (uint32_t r = 0; r < nrule; r++)
                 if (z == 0 || coin(50)) picked.push_back(ruleHashes[r]);
@@ -562,6 +710,10 @@ int main(int argc, char** argv) {
         uint64_t listener = arenaAlloc(16, 16);
 
         uint32_t timeMs = uint32_t(rng() % 100000000), minute = uint32_t(rng() % 1440);
+        // the game's rules as a running game has them: last played (+0x28) within twice their repeat time (+0x44 s)
+        for (const Object& o : g_objects)
+            if (real && o.type == 0x26)
+                put<uint32_t>(o.addr + 0x28, timeMs - uint32_t(rng() % (2000ull * get<uint16_t>(o.addr + 0x44) + 1)));
         uint32_t nframes = 1 + uint32_t(rng() % 40);
         for (uint32_t f = 0; f < nframes; f++) {
             timeMs += uint32_t(rng() % 3000);
@@ -585,6 +737,14 @@ int main(int argc, char** argv) {
                     if (other == zone || (get<uint8_t>(other + 0x196) & 2))
                         put<uint64_t>(activeList + 8 * listed++, other);
                 put<uint16_t>(at(0x49e33f8), listed);
+                // dynamic bank requests of an active zone (+0x150 per rule, made by 0x1df8000 before the update for
+                // rules with a bank +0x2c near the listener)
+                if (uint64_t banks = get<uint64_t>(zone + 0x150))
+                    for (uint32_t i = 0; i < get<uint8_t>(zone + 0x194); i++) {
+                        uint64_t rule = get<uint64_t>(get<uint64_t>(zone + 0x140) + 8 * i);
+                        if (rule && get<uint32_t>(rule + 0x2c) != 0xffff && !get<uint64_t>(banks + 8 * i) && coin(30))
+                            put<uint64_t>(banks + 8 * i, arenaAlloc(0x20, 16));
+                    }
                 // playing slots: +0x43 (position from the sound) is set outside the zone update
                 for (uint32_t k = 0; k < get<uint16_t>(zone + 0x168); k++)
                     if (coin(15)) put<uint8_t>(get<uint64_t>(zone + 0x160) + 0x50 * k + 0x43, coin(50));
@@ -666,10 +826,11 @@ int main(int argc, char** argv) {
         totals.envGroups += g_host.envGroups, totals.zoneAdds += g_host.zoneAdds, totals.frees += g_host.frees;
         totals.calls += g_host.calls;
     }
-    std::printf("ambient audio oracle: %llu cases, %llu zone updates (%llu with the zone active, %llu with slots), "
-                "%llu host calls: %u sounds created, %u prepared, %u wave slots, %u scenes, %u environment groups, "
-                "%u zone list adds, %u frees; %llu mismatches\n",
-                (unsigned long long)cases, (unsigned long long)frames, (unsigned long long)active,
+    std::printf("ambient audio oracle: %llu cases (%llu with the game's zones, %llu rules), %llu zone updates (%llu "
+                "with the zone active, %llu with slots), %llu host calls: %u sounds created, %u prepared, %u wave slots, "
+                "%u scenes, %u environment groups, %u zone list adds, %u frees; %llu mismatches\n",
+                (unsigned long long)cases, (unsigned long long)realCases, (unsigned long long)realRules,
+                (unsigned long long)frames, (unsigned long long)active,
                 (unsigned long long)playing, (unsigned long long)totals.calls, totals.created, totals.prepared,
                 totals.slotsAllocated, totals.scenes, totals.envGroups, totals.zoneAdds, totals.frees,
                 (unsigned long long)mismatches);
