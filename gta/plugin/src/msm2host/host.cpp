@@ -93,6 +93,8 @@ void Host::enter(const float* velGta) {
     // has taken the high-fall branch (drops of 8-15 m, 0.2 s in; voice3 legion_short), and on the ground the on-foot
     // task's horizontal velocity (demo13 street: the jump rose, x/y stayed). The clips blend over the pose.
     TASK::CLEAR_PED_TASKS(p);
+    // The first step's vehicle contact compares the ped's velocity with cmdPrev_.
+    if (velGta) ENTITY::SET_ENTITY_VELOCITY(p, velGta[0], velGta[1], velGta[2]);
     voice_.entered(p);
     world_.beginFrame(s.pos, 150.0f, p);
     {
