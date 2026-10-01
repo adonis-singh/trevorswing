@@ -199,6 +199,29 @@ Next: dev/wallcrawl-6 -> TSWC0003 snapshot and the ctest; then WallCornerHunter/
 
 Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the host, EdgeRecord and MaxAngleDeg.
 
+## 10-01 WallCornerHunter recording (dev/wallcorner-1, zip_wall.pad, scratch wallcorner.spec)
+
+- Frame order in a crawl frame: driver CheckTransitions (one getter call: ToStand / EdgeRecord), driver batch A,
+  message, shared batch A, hunter phase 0, phase 1, the mover's surface collect (reads +0x2350), phase 2, the ray
+  batches on worker threads, driver batch B (wc_phaseb / wc_idle_b), shared batch B (wc_base_20), phase 3, another
+  getter call. Phase 0 runs every frame (3573/3573); phases 1-3 in the 145 frames that start with the hunter on: from
+  the frame after the toggle on (air entry frame 4156, Enter state) through the toggle-off frame (4301, Move -> out).
+- Batches: 510, each on one worker thread, rays in order, never overlapping; the batch stops at the first false
+  callback (patterns (1,0) 304, (0) 130, sixteen 1s 48). The three poses of a record run in parallel on different
+  threads; they share fwd2 (all poses write it) and pose 0 writes fwd / normal, which the others read: a race in the
+  engine. The replay starts every callback from its own snapshot (wcn_cbh), so it is exact anyway.
+- +0x2350 is 40 from the first frame (no spline crawl in the session). Request params: +4 hit limit, +6 preset mask
+  with 0x200 (0x207 for preset 3), +0xc is 4, not the preset (the oracle stub's guess was wrong, harmless there).
+- Coll_GetResult 0x2beea10 tail-jumps into the release 0x2bff6f0, so the release hook sees the hunter's return
+  address: every take is followed by a release of the same handle. Handles are 32 bits (0x103e09fc).
+- MoverStandard +0x70/+0x74 (the hunter's "radius/height"): 0.86/1.3 off the crawl, 0.3/0.775 from the Idle entry
+  (HmmMode crawl, 4180) to the exit (4301). In the Enter state they rise from -0.039 to 0.885 with +0x74 = +0x70 +
+  0.001, not linear in the hero's climb; the mover dump in dev/wallcorner-2 is to find out what they are.
+- The spec's callers range stopped at 0xf5b3c0; f5af70 has a second chunk to 0xf5bacd with the entity lookup
+  0xf5b3da, so wcn_entity recorded nothing. Fixed to 0xf5bad0 for dev/wallcorner-2.
+- Replay tests/wallcorner/wallcorner_rec: phases 0 and 1 replay with the whole component equal on wallcorner-1;
+  phase 2 needs the entity answers (wallcorner-2).
+
 ## Notes
 
 - 0x10c5520 is not a reset. Batch update per targeting: Resolve 0x10c4190, 0x10c5520(T, dt) (target id
