@@ -298,7 +298,10 @@ Host answers: configs, perk data, clip data, anim params and settings from `data
 (`gta/plugin/tools/wings_tuning.py`, format TSWNG001, snapshot of dev wings5/6); updraft, push and view
 volumes, wind and the high-altitude zone are absent; the slipstream sample 0x102c870 returns its input (it
 did on all 2622 calls in wings6); the TM writes 0x113a530, 0x113a610, 0x113a520 go to the shared HTM; the
-enter time sits at driver `+0xe0` as in MSM2's State base; the ability table is idle and setting 0x5a is 0.
+enter time sits at driver `+0xe0` as in MSM2's State base; the ability table is idle; game setting 0x5a comes
+from the snapshot (1 in the Peter save: every recorded start leaves HTM `+0xae6` = 1 and `+0xaec` = 0.7, and
+the pad deploys with Y alone, RT released, about 4 frames after the press: `kWingsuit` 0xa8f5e0e4 is Y, `kRoll`
+0x5f911068 is B, `kFallDive` 0xce39bb4c is LS).
 STAND-INs: camera leveling and shakes, audio, render parameters, rewards, events, dodge. Sweeps resolve at
 issue time through `World::sweep`. The rest comes from the host through `WingsHost` (input, anim graph
 phase, air state, dropoff hunter, swing tracker carry, landing prediction, exit states).

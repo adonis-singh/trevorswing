@@ -9,6 +9,8 @@
 //   glide frame:     check() (true: OnExit ran, the new state takes the frame) -> update() -> move -> issue()
 // Sweeps resolve at issue time over World::sweep (MSM2 reads them a frame later).
 // Configs, perk data, clip data and the driver image come from a snapshot of MSM2 recordings (tools/wings_tuning.py).
+// The snapshot also carries game setting 0x5a (1, toggle mode, in the Peter save: every recorded glide start leaves
+// HTM +0xae6 = 1, +0xaec = 0.7).
 //
 // Not MSM2 here (each marked STAND-IN in wings.cpp): camera effects (deploy leveling and shake, glide shake,
 // heading hint), audio and render parameters, rewards and the glide meter, events; the anim graph (clip data from

@@ -27,6 +27,7 @@ struct WingsTuning {
     ab::WingsuitGlideLocal drv;
     float setting5b;
     uint8_t pitchNormal, yawInverted, rampIn, rateLocked;
+    bool toggleMode;  // game setting 0x5a == 1
     std::map<uint32_t, float> params;
     struct Clip {
         bool found;
@@ -53,7 +54,7 @@ std::unique_ptr<WingsTuning> loadWingsTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSWNG001", 8) != 0) throw std::runtime_error("bad wings tuning magic " + path);
+    if (std::memcmp(magic, "TSWNG002", 8) != 0) throw std::runtime_error("bad wings tuning magic " + path);
     auto t = std::make_unique<WingsTuning>();
     take(t->H.b, sizeof t->H.b);
     take(t->S.b, sizeof t->S.b);
@@ -68,6 +69,9 @@ std::unique_ptr<WingsTuning> loadWingsTuning(const std::string& path) {
     take(&t->yawInverted, 1);
     take(&t->rampIn, 1);
     take(&t->rateLocked, 1);
+    uint8_t s5a[4];
+    take(s5a, 4);
+    t->toggleMode = s5a[0] != 0;
     uint32_t n;
     take(&n, 4);
     for (uint32_t i = 0; i < n; i++) {
@@ -212,8 +216,9 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
     void DeployLeveling() override {}  // STAND-IN: camera leveling and deploy shake (HeroCameraManager)
     void CameraEffectTimerDone(float) override {}  // STAND-IN: camera effect
     bool HighAltitude() override { return false; }  // 0x34c9f50: no high-altitude zone in Los Santos
-    void TransitionTimerDone() override {  // 0x113a530 with game setting 0x5a = 0
+    void TransitionTimerDone() override {  // 0x113a530
         st::TmSet<float>(*o.tm, 0xaec, 0.5f);
+        if (!st::TmGet<uint8_t>(*o.tm, 0xae6) && o.tun->toggleMode) st::TmSet<uint8_t>(*o.tm, 0xae6, 1);
     }
     uint32_t CreateGlideShake() override { return 1; }  // STAND-IN: glide camera shake
     void GlideShake(uint32_t, float) override {}         // STAND-IN
@@ -326,7 +331,7 @@ struct HostWings::Impl::CheckEnv final : ab::WingsCheckEnv {
     explicit CheckEnv(Impl& o) : o(o) {}
     double FrameDt() override { return o.f->dt; }
     bool TmF7c4Bit30() override { return (st::TmGet<uint32_t>(*o.tm, 0x7c4) >> 30) & 1; }
-    bool AssistMode() override { return false; }  // game setting 0x5a = 0
+    bool AssistMode() override { return o.tun->toggleMode; }
     float StateClockSince() override {
         return msm2::fmax_sse(static_cast<float>(o.f->gameTime) - o.d.f(0x704), 0.0f);
     }
@@ -373,7 +378,7 @@ struct HostWings::Impl::TransitionEnv final : ab::WingsTransitionEnv {
     explicit TransitionEnv(Impl& o) : o(o) {}
     int GameSetting(uint32_t id) override {
         if (id != 0x5a) unhosted("transition game setting");
-        return 0;
+        return o.tun->toggleMode ? 1 : 0;
     }
     int InputMode() override { return 0; }
     bool ButtonTap(uint32_t, float) override { unhosted("input mode 1"); }
