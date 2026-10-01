@@ -375,6 +375,49 @@ by the clip's root motion; no ToLedge function computes a displacement. Test set
     maxLateral 0.2, minDy 0, maxDy 5, keepT 1, flat 1. A hit sets +0x234 the entity's handle ((u16 [e+8] & 0x7ff)
     << 20 | ([e+0xc] & 0xfffff)), +0x23c hit flag, +0x238 t, +0x23d = 1.
 
+## HeroStateWallRunIdle (ported, port/wallrun/idle.cpp, exe oracle)
+
+The stop at the top of a wall run: the wall run's CheckTransitions requests it (0xb25df00, ctor 0x1417d70) when the
+top is within 2. Never entered in the 13:06 test set, so only the exe oracle (wallrun_idle_oracle) covers it.
+Driver HeroStateWallRunIdleLocal (0x248 bytes, vtable 0x546c540; vf19 0x14142d0, vf20 0x1414470, vf21 0x1414570,
+vf22 0x1414610 are the base's), processor HeroStateWallRunIdle (0x190 bytes, vtable 0x546c438; vf20 base 0x1413920).
+Layout in msm2/wallrun_idle.h. Request 0x50 bytes: wall ref +0x24, point +0x2c, normal +0x38, vel_dir +0x44, all in
+the wall entity's frame.
+
+- Frame 0x1418f80 / 0x1418cf0: point, normal, vel_dir and the feet offset between the wall frame (+0x1e4..) and
+  world (+0x1d8..); then 0xf331d0(actor, &normal, &vel_dir, null). Each component sums its three products in its
+  own order ((X + Y) + Z, (Y + X) + Z, matrix entry first in some products); the port lists them per call site.
+- OnEnter 0x1417f90: base 0x1414180, the request's locals, lock_time 0.25, leave/exit_event 0, feet 0, hover 1e30;
+  feet from the HeroMoverManager [cache+0xf0] (0x10ba910, then +0xd24) when there is one; the frame; vel_dir =
+  the flattened (-n.z, n.x) signed along the old vel_dir when 0.7 > vel_dir.y, else (0, 1, 0); descriptors
+  "HeroStateWallRunIdleAction" (+0xf8) and "HeroStateWallRunIdleUpdate" (+0xf0).
+- Motion 0x1419350 (batch 0x1418790, dt * time_scale): the frame, vf20; leave + exit_event when the mover is on the
+  ground for over 0.05 s or the CVCResolver (0xc22b880) has contacts; leave alone when the ground entity has a
+  platform component 0xc22cbe0 with |mover +0x440| < 1 rising (0x352f760 y > 0). hover = MoveTowards(hover,
+  0x1414020(cache), 10, dt) (the clearance at once while hover is 1e30); feet = blend toward the flattened normal
+  * hover by min(max(TimeInState * 5, 0), 1) (1 when the feet are zero), into LiftFeet 0x350d190 / 0x350d2f0 /
+  0x350d030; action message (0xcb86ef8f displacement = pull 0x14189e0, 0xb37847ee facing = vel_dir, or -normal
+  when vel_dir.y > 0.5); stick_time grows with dt while the stick is above 0.05.
+- Hover 0x1413e00(actor, &point, &normal, k): r = hero config 0x107dd60 +0xb0 (0.5 without); r - min(min(s, k /
+  tan(AngleBetween(up, normal))), 0.75 r), the slope term 0 when normal.y <= 1e-4, s = the nearest of the wall
+  probe component's (0xb1f48c0) slots 1 / 2 along the flattened normal, from 0 (0 when neither slot is set).
+- Pull 0x14189e0: toward point + flattened normal * hover(0.65) (y: point.y), at most 2 dt long; (L, 0, 0) when
+  the squared distance is below 1e-15.
+- CheckTransitions 0x14182d0: FallReact; unlocked (0x1138980 false): jump straight up, slot +0x7a0; with the jump
+  button, the input bit 8 of tm +0x7d0 and kWallRun held all clear, the wall crawl from 0.75 above the point
+  (vf21); jump off (Fall with 2 normal) on the jump button (or kWallRun released without bit 8) when unlocked, or
+  on leave; PointLaunch, Yank; stick above 0.95 or held over 0.12 s: the wall run again (vf22, speed mag * 3 + 1,
+  options +0xc..+0x14 = vel_dir, alt_anim); a jump press in the last 0.25 s: wall jump along vel_dir. lock_time 1
+  after a jump or leave fall and after the wall jump, 0 after the re-entry.
+- OnExit 0x14186a0: base 0x1414280; ability 0x16 locked for lock_time when above 1e-4; exit event 0x9d2744ef
+  (0x2a3eea0) when exit_event.
+- Batch 0x1418800: vf19, the frame; after 0.005 s in the state, every 0.25 s the update message (0xe3c752bb =
+  time since the last message, 0.05 above 100) through 0x3678d40 / 0x3678e20.
+- Processor OnEnter 0x1417a10: base 0x1413870; v, n = request vel_dir and normal to world; anim 0x2f0e6f14 when
+  v.y >= 0.7, else 0x8675ac51 / 0x36b38cfd by the sign of v.z n.x - v.x n.z; next 0xbdac1ab7 when v.y > 0.7, else
+  0x43f683a; 0x3673ad0(this, anim, -1). The batch 0x1417c30 switches to next after 0.05 s (0x3673e50); 0x1417d00 is
+  vf20; the receiver 0x1417be0 is the generic 0x3674ba0 (MoverStandard_Move with both fields).
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
