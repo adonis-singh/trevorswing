@@ -11,6 +11,7 @@
 //   airtrick_host <recordings> <testset> <.tstrick>
 #include <algorithm>
 #include <cstring>
+#include <set>
 
 #include "../abilities/kids.h"
 #include "airtrick.h"
@@ -170,7 +171,11 @@ int main(int argc, char** argv) {
     std::memset(&tm, 0, sizeof tm);
     uint64_t live = 0, recCfg = 0;
     const uint64_t hostCfg = reinterpret_cast<uint64_t>(&tun->cfg);
-    int nEnter = 0, nFrame = 0, nRates = 0, nEvent = 0, nEventChanged = 0;
+    int nEnter = 0, nFrame = 0, nRates = 0, nEvent = 0, nEventChanged = 0, nEventAfter = 0, nEventBefore = 0;
+    uint64_t lastTrickFrame = ~0ull;
+    std::set<uint64_t> trickFrames;
+    for (auto* c : seq)
+      if (c->name() == "at_chain" || c->name() == "at_penter") trickFrames.insert(c->frame);
     const st::Node* pendingDir = nullptr;
 
     // TM fields from the direction call's accessor answers.
@@ -237,6 +242,7 @@ int main(int argc, char** argv) {
         host.enterProcessor(img, st::load<AirTrickData>(c->pre_dump("td")), tm, frameOf(*ch, jumpState(*d)), anim);
         anim.finish();
         compare(c->post_dump("this"), "processor OnEnter trick fields", c->frame);
+        lastTrickFrame = c->frame;
         nEnter++;
         continue;
       }
@@ -268,6 +274,8 @@ int main(int argc, char** argv) {
         nEventChanged += std::memcmp(before, img, sizeof before) != 0;
         chk.eq_u32(img[0x475], c->post_dump("this")[0x475], "event processor +0x475", c->frame);
         compare(c->post_dump("this"), "event trick fields", c->frame);
+        nEventAfter += c->frame == lastTrickFrame;
+        nEventBefore += c->frame != lastTrickFrame && trickFrames.count(c->frame);
         nEvent++;
         continue;
       }
@@ -293,11 +301,13 @@ int main(int argc, char** argv) {
       host.frame(img, tm, f, anim);
       anim.finish();
       compare(c->post_dump("this"), "frame trick fields", c->frame);
+      lastTrickFrame = c->frame;
       nRates += anim.rates;
       nFrame++;
     }
-    std::printf("%s: %d processor OnEnter, %d frames (%d pose rate sets), %d anim events (%d changed the processor)\n",
-                st::session_name(dir).c_str(), nEnter, nFrame, nRates, nEvent, nEventChanged);
+    std::printf("%s: %d processor OnEnter, %d frames (%d pose rate sets), %d anim events (%d changed the processor, "
+                "%d after and %d before the same frame's trick update)\n",
+                st::session_name(dir).c_str(), nEnter, nFrame, nRates, nEvent, nEventChanged, nEventAfter, nEventBefore);
     all.add(chk, st::session_name(dir));
   }
   return all.report();
