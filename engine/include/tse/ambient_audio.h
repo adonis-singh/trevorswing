@@ -1,11 +1,10 @@
 // GTA's ambient audio zones and rules (docs/re-gta/audio.md), translated from GTA5_Enhanced by engine/tools/lift.py
 // (engine/src/ambient/lifted/*.inc, regenerate with engine/tools/ambient/lift.sh). The translations run on
 // GTA-layout memory: zones (0x1a0), the dat151 zone and rule objects in place (rules carry their last play time),
-// sounds with their requested settings, and the game's globals, which live in the buffers of AmbientGlobals at
-// their GTA offsets. The audio engine and world behind the cut calls are an AmbientHost.
+// sounds with their requested settings, and the game's globals in the mapped GTA image (tse/gta_image.h). The audio
+// engine and world behind the cut calls are an AmbientHost.
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 
 namespace tse::audio {
@@ -19,7 +18,7 @@ struct AmbientHost {
     // 0xa821c0: the category object with this name hash
     virtual uint64_t category(uint32_t hash) = 0;
     // 0x20e8370 on the ambient entity: create the sound and store it in *ref (0 when it cannot); the sound object
-    // keeps ref at +0x28 and its requested settings at bucket +0x62 / index +0x80 of AmbientGlobals::settings
+    // keeps ref at +0x28 and its requested settings at bucket +0x62 / index +0x80 of the settings table [0x4f1c920]
     virtual void createSound(uint32_t hash, uint64_t ref, uint64_t initParams) = 0;
     // 0x1fab840: prepare (load) the sound's waves
     virtual void prepare(uint64_t sound) = 0;
@@ -90,40 +89,6 @@ struct AmbientHost {
     virtual void free(uint64_t p) = 0;
 };
 
-// The game's globals that the translations read and write, each region at its GTA offsets.
-struct AmbientGlobals {
-    alignas(16) uint8_t audio[0x65a00];    // 0x3f3de00: metadata manager, listener, wave slots, RNG 0x3fa337c
-    alignas(16) uint8_t entity[0x11b00];   // 0x49dee80: the ambient entity 0x49deea0 and its statics
-    alignas(16) uint8_t audioConfig[0x1300];  // 0x289c000
-    alignas(16) uint8_t interiorZones[0x20];  // 0x28ba980
-    alignas(16) uint8_t occlusion[0x700];  // 0x2943f00
-    alignas(16) uint8_t recorder[0x10];    // 0x289dc90: replay recorder (calls through it are no-ops)
-    alignas(16) uint8_t locale[0x20];      // 0x29c8800: printf options
-    alignas(16) uint8_t network[0x10];     // 0x29cb210: network game flag 0x29cb211
-    alignas(16) uint8_t timers[0x1100];    // 0x2e97200: game timer 0x2e97268, TLS index 0x2e97518
-    alignas(16) uint8_t camera[0x1e10];    // 0x2fa6d80
-    alignas(16) uint8_t water[0x20];       // 0x3d73c20
-    alignas(16) uint8_t replay[0x100];     // 0x3e31ac0: replay mode 0x3e31acc
-    alignas(16) uint8_t hashSpaces[0x60];  // 0x41518b0: hash-string namespaces
-    alignas(16) uint8_t interior[0x10];    // 0x42eab70
-    alignas(16) uint8_t player[0x10];      // 0x434a950: player info pointer 0x434a958
-    alignas(16) uint8_t phone[0x60];       // 0x43528c0
-    alignas(16) uint8_t pools[0x80];       // 0x444af80
-    alignas(16) uint8_t population[0x1f00];  // 0x4710a00
-    alignas(16) uint8_t conversation[0x10];  // 0x471d3d0
-    alignas(16) uint8_t consts[0x2500];    // 0x481c300: vector constants, river geometry
-    alignas(16) uint8_t weather[0x10];     // 0x499e080
-    alignas(16) uint8_t settings[0x40];    // 0x4f1c8f0: requested settings stride 0x4f1c8fc, table 0x4f1c920
-    alignas(16) uint8_t soundQueue[0x10];  // 0x4f2eb00
-    alignas(16) uint8_t imports[0xb0];     // 0x5122650
-};
-struct AmbientRegion {
-    uint64_t rva;
-    size_t offset, size;  // in AmbientGlobals
-};
-extern const AmbientRegion kAmbientRegions[];
-extern const size_t kAmbientRegionCount;
-extern AmbientGlobals gAmbient;
 extern AmbientHost* gAmbientHost;
 
 // 0x1df8970 audAmbientZone update: zone (0x1a0), time ms, listener position, rain (rules with flag 0xc = 4 do not

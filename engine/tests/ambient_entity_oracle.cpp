@@ -7,9 +7,9 @@
 // the zone and shore line trees, the rules' dynamic banks, the bank map. Every case starts from that state with a
 // listener in one of the game's zones, at a shore line or anywhere, the player near it, a random clock and time, and
 // runs frames. Each frame: the arena, the copies and the exe's globals are saved, the exe runs, the result is kept,
-// all is restored, the saved globals go into tse::audio::gAmbient (pointers between them moved to gAmbient) and the
-// translation runs; arena, globals and the host's call log must be equal byte for byte. The calls the translation
-// leaves to the AmbientHost go to one fake for both sides (ambient_fake_host.h).
+// all is restored and the translation runs on the same memory (its globals are the mapped image's); arena, globals
+// and the host's call log must be equal byte for byte. The calls the translation leaves to the AmbientHost go to one
+// fake for both sides (ambient_fake_host.h).
 //   tse_ambient_entity_oracle <GTA5_Enhanced.dump.exe> <export dir, data/engine/audio/rel> [cases]
 #include <algorithm>
 #include <cmath>
@@ -57,58 +57,6 @@ uint64_t copyOnLookup(uint32_t hash, uint32_t type) {
     std::memcpy(reinterpret_cast<void*>(a), obj, size);
     g_copies[key] = a;
     return a;
-}
-
-// The globals the translation keeps in gAmbient hold pointers to each other (the entity's lists, its curve
-// instances), and Init builds them with the exe's addresses: before the translation runs, the aligned words of the
-// arena and of gAmbient that point into one of the exe's regions are moved to gAmbient's copy, and back after. In
-// the arena Init allocated only the words that were pointers after Init: a float next to a set flag byte (the shore
-// lines' +0x38/+0x3c) also reads as an address in the exe's .data.
-struct Relocation {
-    uint64_t exe, engine, size;
-};
-std::vector<Relocation> g_relocations;
-uint64_t g_exeLo = ~0ull, g_exeHi = 0, g_engineLo = ~0ull, g_engineHi = 0;
-void relocations(const Exe& ex) {
-    for (size_t k = 0; k < kAmbientRegionCount; k++) {
-        Relocation r{ex.at(kAmbientRegions[k].rva), reinterpret_cast<uint64_t>(&gAmbient) + kAmbientRegions[k].offset,
-                     kAmbientRegions[k].size};
-        g_relocations.push_back(r);
-        g_exeLo = std::min(g_exeLo, r.exe), g_exeHi = std::max(g_exeHi, r.exe + r.size);
-        g_engineLo = std::min(g_engineLo, r.engine), g_engineHi = std::max(g_engineHi, r.engine + r.size);
-    }
-}
-uint64_t toEngine(uint64_t v) {
-    if (v < g_exeLo || v >= g_exeHi) return v;
-    for (const Relocation& r : g_relocations)
-        if (v >= r.exe && v < r.exe + r.size) return v - r.exe + r.engine;
-    return v;
-}
-uint64_t toExe(uint64_t v) {
-    if (v < g_engineLo || v >= g_engineHi) return v;
-    for (const Relocation& r : g_relocations)
-        if (v >= r.engine && v < r.engine + r.size) return v - r.engine + r.exe;
-    return v;
-}
-size_t g_initUsed = 0;
-std::vector<size_t> g_initPointers;
-void relocateWord(uint8_t* p, uint64_t (*to)(uint64_t)) {
-    uint64_t v;
-    std::memcpy(&v, p, 8);
-    v = to(v);
-    std::memcpy(p, &v, 8);
-}
-void relocate(uint8_t* p, size_t from, size_t n, uint64_t (*to)(uint64_t)) {
-    for (size_t k = from; k + 8 <= n; k += 8) relocateWord(p + k, to);
-}
-void relocateAll(uint8_t* regions, uint64_t (*to)(uint64_t)) {
-    if (to == toEngine) {
-        for (size_t k : g_initPointers) relocateWord(g_arena + k, to);
-        relocate(g_arena, g_initUsed, g_host.used, to);
-    } else {
-        relocate(g_arena, 0, g_host.used, to);
-    }
-    relocate(regions, 0, regionBytes(), to);
 }
 
 // pool allocations 0x15a7c0(pool, size), made by Init only (shore-line tree nodes)
@@ -174,8 +122,6 @@ int main(int argc, char** argv) {
     patchJump(at(0x15a7c0), (const void*)&exe_poolNew);
     patchJump(at(0xa59da0), (const void*)&exe_waveSlotByName);
     g_objectMiss = copyOnLookup;
-    relocations(ex);
-    g_logPointer = toExe;
 
     std::mt19937_64 rng(4243);
     auto coin = [&](int pct) { return int(rng() % 100) < pct; };
@@ -260,10 +206,6 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> initRegions(regionBytes()), savedRegions(regionBytes()), exeRegions(regionBytes()),
         engineRegions(regionBytes());
     regionsOut(ex, initRegions.data());
-    g_initUsed = g_host.used & ~size_t(7);
-    for (size_t k = 0; k < g_initUsed; k += 8)
-        if (toEngine(get<uint64_t>(uint64_t(g_arena) + k)) != get<uint64_t>(uint64_t(g_arena) + k))
-            g_initPointers.push_back(k);
     Snapshot init, saved, exeOut;
     save(init);
 
@@ -368,14 +310,11 @@ int main(int argc, char** argv) {
             regionsOut(ex, exeRegions.data());
 
             restore(saved);
-            engineRegions = savedRegions;
-            relocateAll(engineRegions.data(), toEngine);
-            regionsToEngine(engineRegions.data());
+            regionsIn(ex, savedRegions.data());
             g_phase = "translation";
             g_trace.clear();
-            entityUpdate(toEngine(entity), timeMs);
-            regionsFromEngine(engineRegions.data());
-            relocateAll(engineRegions.data(), toExe);
+            entityUpdate(entity, timeMs);
+            regionsOut(ex, engineRegions.data());
             frames++;
             activeFrames += get<uint16_t>(entity + 0x4558) != 0;
             for (size_t k : stackW) std::memcpy(g_arena + k, exeOut.arena.data() + k, 4);
@@ -404,17 +343,7 @@ int main(int argc, char** argv) {
                             std::printf(", arena +%#zx exe %02x port %02x", k, exeOut.arena[k], g_arena[k]);
                             break;
                         }
-                    size_t off = 0;
-                    for (size_t r = 0; r < kAmbientRegionCount; r++) {
-                        for (size_t k = 0; k < kAmbientRegions[r].size; k++)
-                            if (engineRegions[off + k] != exeRegions[off + k]) {
-                                std::printf(", global %#llx exe %02x port %02x",
-                                            (unsigned long long)(kAmbientRegions[r].rva + k), exeRegions[off + k],
-                                            engineRegions[off + k]);
-                                break;
-                            }
-                        off += kAmbientRegions[r].size;
-                    }
+                    printRegionDiff(exeRegions, engineRegions);
                     std::printf("\n");
                 }
                 restore(exeOut);

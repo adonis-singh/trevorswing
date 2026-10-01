@@ -1,6 +1,6 @@
 // GTA's ambient audio zone code translated instruction by instruction (lifted/*.inc, regenerate with
 // engine/tools/ambient/lift.sh). The statements in the translations call the functions below, which forward to
-// the AmbientHost; G() places the game's globals in gAmbient.
+// the AmbientHost; the game's globals are those of the mapped GTA image (G(rva) = gtaAddr(rva)).
 #include "tse/ambient_audio.h"
 
 #include <cstdio>
@@ -15,36 +15,7 @@ namespace tse::audio {
 
 #include "../core/lifted/runtime.h"
 
-AmbientGlobals gAmbient;
 AmbientHost* gAmbientHost = nullptr;
-
-const AmbientRegion kAmbientRegions[] = {
-    {0x3f3de00, offsetof(AmbientGlobals, audio), sizeof gAmbient.audio},
-    {0x49dee80, offsetof(AmbientGlobals, entity), sizeof gAmbient.entity},
-    {0x289c000, offsetof(AmbientGlobals, audioConfig), sizeof gAmbient.audioConfig},
-    {0x28ba980, offsetof(AmbientGlobals, interiorZones), sizeof gAmbient.interiorZones},
-    {0x2943f00, offsetof(AmbientGlobals, occlusion), sizeof gAmbient.occlusion},
-    {0x289dc90, offsetof(AmbientGlobals, recorder), sizeof gAmbient.recorder},
-    {0x29c8800, offsetof(AmbientGlobals, locale), sizeof gAmbient.locale},
-    {0x29cb210, offsetof(AmbientGlobals, network), sizeof gAmbient.network},
-    {0x2e97200, offsetof(AmbientGlobals, timers), sizeof gAmbient.timers},
-    {0x2fa6d80, offsetof(AmbientGlobals, camera), sizeof gAmbient.camera},
-    {0x3d73c20, offsetof(AmbientGlobals, water), sizeof gAmbient.water},
-    {0x3e31ac0, offsetof(AmbientGlobals, replay), sizeof gAmbient.replay},
-    {0x41518b0, offsetof(AmbientGlobals, hashSpaces), sizeof gAmbient.hashSpaces},
-    {0x42eab70, offsetof(AmbientGlobals, interior), sizeof gAmbient.interior},
-    {0x434a950, offsetof(AmbientGlobals, player), sizeof gAmbient.player},
-    {0x43528c0, offsetof(AmbientGlobals, phone), sizeof gAmbient.phone},
-    {0x444af80, offsetof(AmbientGlobals, pools), sizeof gAmbient.pools},
-    {0x4710a00, offsetof(AmbientGlobals, population), sizeof gAmbient.population},
-    {0x471d3d0, offsetof(AmbientGlobals, conversation), sizeof gAmbient.conversation},
-    {0x481c300, offsetof(AmbientGlobals, consts), sizeof gAmbient.consts},
-    {0x499e080, offsetof(AmbientGlobals, weather), sizeof gAmbient.weather},
-    {0x4f1c8f0, offsetof(AmbientGlobals, settings), sizeof gAmbient.settings},
-    {0x4f2eb00, offsetof(AmbientGlobals, soundQueue), sizeof gAmbient.soundQueue},
-    {0x5122650, offsetof(AmbientGlobals, imports), sizeof gAmbient.imports},
-};
-const size_t kAmbientRegionCount = sizeof kAmbientRegions / sizeof *kAmbientRegions;
 
 #ifdef TSE_LIFT_REPLAY
 }  // namespace tse::audio
@@ -55,16 +26,7 @@ uint64_t liftImageBase = 0;
 uint64_t liftMap(uint64_t a, size_t n) { return ::liftMap(a, n); }
 void liftHostRange(const void* p, size_t n) { ::liftHostRange(p, n); }
 #else
-constexpr uint64_t kTextEnd = 0x247a400;
-
-uint64_t G(uint64_t rva) {
-    if (rva < kTextEnd) return gtaAddr(rva);
-    for (const AmbientRegion& r : kAmbientRegions)
-        if (rva >= r.rva && rva < r.rva + r.size)
-            return reinterpret_cast<uint64_t>(&gAmbient) + r.offset + (rva - r.rva);
-    std::fprintf(stderr, "ambient audio: global 0x%llx has no region\n", (unsigned long long)rva);
-    std::abort();
-}
+uint64_t G(uint64_t rva) { return gtaAddr(rva); }
 uint64_t liftCode(uint64_t p) { return p - kGtaImageBase; }
 #endif
 void liftBadTarget(uint64_t site, uint64_t target) {

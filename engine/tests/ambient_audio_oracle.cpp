@@ -4,8 +4,8 @@
 // objects (layouts in docs/re-gta/audio.md), in the others from the game's own zones and their rules (copies out of
 // the audiotool export, loaded with tse::audio::MetadataStore), then updated for a sequence of frames (listener around
 // the first zone, time, minute of day, rain, distance, network flag, timers random). Each frame: the arena and the exe's globals are saved, the exe runs, the
-// result is kept, the arena is restored, the saved globals go into tse::audio::gAmbient and the translation runs;
-// arena, globals and the host's call log must be equal byte for byte.
+// result is kept, the arena and the globals are restored and the translation runs on the same memory (its globals are
+// the mapped image's); arena, globals and the host's call log must be equal byte for byte.
 // The calls the translation leaves to the AmbientHost go to one fake for both sides (ambient_fake_host.h).
 //   tse_ambient_audio_oracle <GTA5_Enhanced.dump.exe> <export dir, data/engine/audio/rel> [cases]
 #include <algorithm>
@@ -389,12 +389,12 @@ int main(int argc, char** argv) {
 
                 std::memcpy(g_arena, g_saved, savedHost.used);
                 g_host = savedHost;
-                regionsToEngine(savedRegions.data());
+                regionsIn(ex, savedRegions.data());
                 g_phase = "translation";
                 g_trace.clear();
                 zoneUpdate(zone, timeMs, listener, rain, maxDist, minute);
                 std::vector<uint8_t> engineRegions(regionBytes());
-                regionsFromEngine(engineRegions.data());
+                regionsOut(ex, engineRegions.data());
                 frames++;
                 bool same = std::memcmp(&g_host, &exeHost, sizeof g_host) == 0 &&
                             std::memcmp(g_arena, g_exeOut, g_host.used) == 0 && engineRegions == exeRegions;
@@ -421,22 +421,13 @@ int main(int argc, char** argv) {
                                 std::printf(", arena +%#zx exe %02x port %02x", k, g_exeOut[k], g_arena[k]);
                                 break;
                             }
-                        size_t off = 0;
-                        for (size_t r = 0; r < kAmbientRegionCount; r++) {
-                            for (size_t k = 0; k < kAmbientRegions[r].size; k++)
-                                if (engineRegions[off + k] != exeRegions[off + k]) {
-                                    std::printf(", global %#llx exe %02x port %02x",
-                                                (unsigned long long)(kAmbientRegions[r].rva + k),
-                                                exeRegions[off + k], engineRegions[off + k]);
-                                    break;
-                                }
-                            off += kAmbientRegions[r].size;
-                        }
+                        printRegionDiff(exeRegions, engineRegions);
                         std::printf("\n");
                     }
                     std::memcpy(g_arena, g_exeOut, exeHost.used);
                     g_host = exeHost;
                 }
+                regionsIn(ex, exeRegions.data());
                 active += (get<uint8_t>(zone + 0x196) & 2) != 0;
                 playing += get<uint16_t>(zone + 0x168) != 0;
             }

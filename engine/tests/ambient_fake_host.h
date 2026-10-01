@@ -93,10 +93,7 @@ struct Call {
     uint64_t v[4];
 };
 inline std::vector<Call> g_trace;  // this run's calls, for the mismatch report
-// pointers into tse::audio::gAmbient as the exe's addresses of the same globals, or none
-inline uint64_t (*g_logPointer)(uint64_t) = nullptr;
 inline void logCall(uint64_t kind, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) {
-    if (g_logPointer) a = g_logPointer(a), b = g_logPointer(b), c = g_logPointer(c);
     for (uint64_t v : {kind, a, b, c}) g_host.log = (g_host.log ^ v) * 0x100000001b3ull;
     g_trace.push_back({{kind, a, b, c}});
     g_host.calls++;
@@ -579,35 +576,59 @@ inline void patchCuts(const Exe& e) {
     gAmbientHost = &g_fake;
 }
 
-// The regions of tse::audio::AmbientGlobals: out of the exe, into the translation, out of the translation.
+// The globals the translations read and write (rva, size, label in gta-re/hook/specs/audio.spec): the oracles save,
+// restore and compare them around each run.
+constexpr struct {
+    uint64_t rva, size;
+    const char* label;
+} kRegions[] = {
+    {0x3f3de00, 0x65a00, "audio"},        // metadata managers, listener, wave slots, RNG 0x3fa337c
+    {0x49dee80, 0x11b00, "entity"},       // the ambient entity 0x49deea0 and its statics
+    {0x289c000, 0x1300, "audioConfig"},
+    {0x28ba980, 0x20, "interiorZones"},
+    {0x2943f00, 0x700, "occlusion"},
+    {0x289dc90, 0x10, "recorder"},        // replay recorder (calls through it are no-ops)
+    {0x29c8800, 0x20, "locale"},          // printf options
+    {0x29cb210, 0x10, "network"},         // network game flag 0x29cb211
+    {0x2e97200, 0x1100, "timers"},        // game timer 0x2e97268, TLS index 0x2e97518
+    {0x2fa6d80, 0x1e10, "camera"},
+    {0x3d73c20, 0x20, "water"},
+    {0x3e31ac0, 0x100, "replay"},         // replay mode 0x3e31acc
+    {0x41518b0, 0x60, "hashSpaces"},      // hash-string namespaces
+    {0x42eab70, 0x10, "interior"},
+    {0x434a950, 0x10, "player"},          // player info pointer 0x434a958
+    {0x43528c0, 0x60, "phone"},
+    {0x444af80, 0x80, "pools"},
+    {0x4710a00, 0x1f00, "population"},
+    {0x471d3d0, 0x10, "conversation"},
+    {0x481c300, 0x2500, "consts"},        // vector constants, river geometry
+    {0x499e080, 0x10, "weather"},
+    {0x4f1c8f0, 0x40, "settings"},        // requested settings stride 0x4f1c8fc, table 0x4f1c920
+    {0x4f2eb00, 0x10, "soundQueue"},
+    {0x5122650, 0xb0, "imports"},
+};
 inline size_t regionBytes() {
     size_t n = 0;
-    for (size_t k = 0; k < kAmbientRegionCount; k++) n += kAmbientRegions[k].size;
+    for (auto& r : kRegions) n += r.size;
     return n;
 }
 inline void regionsOut(const Exe& e, uint8_t* dst) {
-    for (size_t k = 0; k < kAmbientRegionCount; k++) {
-        std::memcpy(dst, reinterpret_cast<const void*>(e.at(kAmbientRegions[k].rva)), kAmbientRegions[k].size);
-        dst += kAmbientRegions[k].size;
-    }
+    for (auto& r : kRegions) std::memcpy(dst, reinterpret_cast<const void*>(e.at(r.rva)), r.size), dst += r.size;
 }
 inline void regionsIn(const Exe& e, const uint8_t* src) {
-    for (size_t k = 0; k < kAmbientRegionCount; k++) {
-        std::memcpy(reinterpret_cast<void*>(e.at(kAmbientRegions[k].rva)), src, kAmbientRegions[k].size);
-        src += kAmbientRegions[k].size;
-    }
+    for (auto& r : kRegions) std::memcpy(reinterpret_cast<void*>(e.at(r.rva)), src, r.size), src += r.size;
 }
-inline void regionsToEngine(const uint8_t* src) {
-    for (size_t k = 0; k < kAmbientRegionCount; k++) {
-        std::memcpy(reinterpret_cast<uint8_t*>(&gAmbient) + kAmbientRegions[k].offset, src, kAmbientRegions[k].size);
-        src += kAmbientRegions[k].size;
-    }
-}
-inline void regionsFromEngine(uint8_t* dst) {
-    for (size_t k = 0; k < kAmbientRegionCount; k++) {
-        std::memcpy(dst, reinterpret_cast<const uint8_t*>(&gAmbient) + kAmbientRegions[k].offset,
-                    kAmbientRegions[k].size);
-        dst += kAmbientRegions[k].size;
+// the first differing byte of two regionsOut copies, or none
+inline void printRegionDiff(const std::vector<uint8_t>& exe, const std::vector<uint8_t>& port) {
+    size_t off = 0;
+    for (auto& r : kRegions) {
+        for (size_t k = 0; k < r.size; k++)
+            if (exe[off + k] != port[off + k]) {
+                std::printf(", global %#llx exe %02x port %02x", (unsigned long long)(r.rva + k), exe[off + k],
+                            port[off + k]);
+                return;
+            }
+        off += r.size;
     }
 }
 
