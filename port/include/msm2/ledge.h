@@ -187,6 +187,20 @@ bool Accept(const CurveXform& cand, const Vec3& P, const ListLimits& l, uint64_t
 // and the joint resolves, else 0 (also 0 without a LedgePath component).
 void RefreshEntry(Entry& e, const CurveXform& x, const Vec3& jointOffset);
 
+// A LedgeRef handle (entry +0x34) as the LedgeRef operations see it: 0x34d2d20 resolves it to an entity whose
+// transform (entity +0x00) is returned, null for none; *jointOffset gets 0xf9bf20 of its LedgePath component
+// (see RefreshEntry).
+struct RefLookup {
+  virtual const CurveXform* resolve(uint64_t handle, Vec3* jointOffset) = 0;
+};
+// 0xfaa060: RefreshEntry when the handle resolves to a transform with byte +0x5f == 4 (f5c >> 24).
+void UpdateRef(Entry& e, RefLookup& world);
+// 0xfaa0a0: handle, t, flag, extra (0 when null), then UpdateRef.
+void SetRef(Entry& e, uint64_t handle, float t, uint8_t flag, const Vec3* extra, RefLookup& world);
+// 0xfa5260 (LedgeRef assignment): handle, flag, t, extra from src, UpdateRef, byte +0x00 = 0. The release of
+// dst's old handle (0x34d2b30) is the host's.
+void AssignRef(Entry& dst, const Entry& src, RefLookup& world);
+
 // The candidate's entity as the filler sees it: 0x28a8970 resolves the handle at R +0x68, the LedgePath
 // component lookup 0x29becd0 (ClassInfo 0xb1f8b70), and the entity handle 0x34d2b10.
 struct CandidateEntity {

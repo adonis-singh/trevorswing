@@ -2,7 +2,8 @@
 //  - every path's curve object, built by InitFromBaked from the embedded MSM2 records, has the file's point
 //    count and world points (tslp::Point, within 1e-3 m);
 //  - HunterFrame (Update spheres, LedgeWorld candidate query, filler) above sampled paths: every entry lies on
-//    its path (tslp::View::closest within 1e-3 m) and satisfies its list's limits.
+//    its path (tslp::View::closest within 1e-3 m) and satisfies its list's limits; AssignRef of the entry
+//    (LedgeRef refresh) puts it back on its path at the same point, with a unit tangent along the entry's.
 // Usage: ledge_world <file.tslp>
 #include <cmath>
 #include <cstdio>
@@ -60,6 +61,22 @@ int main(int argc, char** argv) {
         ck.eq_u32(c.dist2 <= 1e-6f, 1, "entry point on its path", i);
         const float dy = std::fabs(e.point.y - P.y);
         ck.eq_u32(dy > lim.dyMin && dy < lim.dyMax, 1, "entry height band", i);
+        Entry r;
+        std::memset(&r, 0xff, sizeof(r));
+        AssignRef(r, e, world);
+        const float rp[3] = {r.point.x, r.point.y, r.point.z};
+        ck.eq_u32(v.closest(uint32_t(e.handle - 1), rp).dist2 <= 1e-6f, 1, "refreshed point on its path", i);
+        const float dx = r.point.x - e.point.x, dyr = r.point.y - e.point.y, dz = r.point.z - e.point.z;
+        ck.eq_u32(dx * dx + dyr * dyr + dz * dz <= 1e-6f, 1, "refreshed point at the entry", i);
+        const Vec3& T = r.tangent;
+        const float tl = std::sqrt(T.x * T.x + T.y * T.y + T.z * T.z);
+        ck.eq_u32(std::fabs(tl - 1.0f) <= 1e-5f, 1, "refreshed tangent unit", i);
+        if (!lim.vertical) {
+          const Vec3& E = e.tangent;
+          const float el = std::sqrt(E.x * E.x + E.y * E.y + E.z * E.z);
+          ck.eq_u32((E.x * T.x + E.y * T.y + E.z * T.z) / el >= 0.9999f, 1, "refreshed tangent along the entry's", i);
+        }
+        ck.eq_u32(r.f00 & 0xff, 0, "assigned byte 0", i);
       }
     }
   }

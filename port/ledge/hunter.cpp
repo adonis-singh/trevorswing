@@ -106,6 +106,29 @@ void RefreshEntry(Entry& e, const CurveXform& x, const Vec3& jointOffset) {
   e.side = Side(T);
 }
 
+void UpdateRef(Entry& e, RefLookup& world) {
+  Vec3 o;
+  const CurveXform* x = world.resolve(e.handle, &o);
+  if (x && x->f5c >> 24 == 4) RefreshEntry(e, *x, o);
+}
+
+void SetRef(Entry& e, uint64_t handle, float t, uint8_t flag, const Vec3* extra, RefLookup& world) {
+  e.flag = flag;
+  e.handle = handle;
+  e.t = t;
+  e.extra = extra ? *extra : Vec3{0.0f, 0.0f, 0.0f};
+  UpdateRef(e, world);
+}
+
+void AssignRef(Entry& dst, const Entry& src, RefLookup& world) {
+  dst.handle = src.handle;
+  dst.flag = src.flag;
+  dst.t = src.t;
+  dst.extra = src.extra;
+  UpdateRef(dst, world);
+  dst.f00 &= ~0xffu;
+}
+
 int FillList(const ListLimits& l, const Vec3& P, const CurveXform* const* cands, int n, EntityLookup& world,
              Entry* out) {
   int count = 0;

@@ -1,7 +1,7 @@
 // LedgePath runtime objects for a host, built from the MSM2 LedgePaths body embedded in a .tslp file: one
 // msm2::ledge::CurveObject per path (the loader's curve init, port/ledge/build.cpp), the candidate query that
-// stands in for the LedgePathHunter's spatial query, and the entity lookup its filler uses
-// (docs/re/ledgepaths.md). Entity handles are path index + 1; list entries carry the same value as `handle`,
+// stands in for the LedgePathHunter's spatial query, the entity lookup its filler uses and the handle lookup of
+// the LedgeRef operations (docs/re/ledgepaths.md). Entity handles are path index + 1; list entries carry the same value as `handle`,
 // so a consumer finds the path's component values in tslp::View::paths[handle - 1]. Needs msm2port.
 #pragma once
 #include <cstdint>
@@ -14,7 +14,9 @@
 
 namespace tslp {
 
-class LedgeWorld final : public msm2::ledge::CandidateQuery, public msm2::ledge::EntityLookup {
+class LedgeWorld final : public msm2::ledge::CandidateQuery,
+                         public msm2::ledge::EntityLookup,
+                         public msm2::ledge::RefLookup {
 public:
     // `file`: a whole .tslp file. The objects copy what they need; the file may be freed afterwards.
     explicit LedgeWorld(const void* file) : view_(file) {
@@ -66,6 +68,13 @@ public:
         out->ledgePath = true;
         out->handle = entityHandle;
         return true;
+    }
+
+    // Static paths: no joint offset.
+    const msm2::ledge::CurveXform* resolve(uint64_t handle, msm2::Vec3* jointOffset) override {
+        *jointOffset = {0.0f, 0.0f, 0.0f};
+        if (handle == 0 || handle > objs_.size()) return nullptr;
+        return &objs_[handle - 1]->x;
     }
 
 private:
