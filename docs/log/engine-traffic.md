@@ -5,20 +5,26 @@ driving AI and ambient peds.
 
 ## Handoff
 
-- **State (2026-10-01 06:10):** paths, node queries, node pair, driving controls and the route search wander
-  are ported and bit-exact against the mapped exe. RE: `docs/re-gta/paths.md`, `docs/re-gta/traffic.md`.
-  - Build dir I use: `data/scratch/engine-traffic/build` (`ninja -C ... tse_route_oracle`). Paths cache:
-    `data/engine/cache/paths.tsc` (base x64e + update.rpf ynds, 274 regions; matches the live game, 256/259
-    regions byte-identical, the 3 others differ in runtime bits).
-  - Route search (b5e9352): `tse_route_oracle data/engine/cache/paths.tsc data/gta-re/GTA5_Enhanced.dump.exe
-    1000000` = 1M searches, 0 mismatches on all 8 checks (helper bytes, NextNode direct 936,761, TurnClass 1M,
-    StoppedVehicle 1M, rand, MWC, junction list, viewport calls), 12 s. Mutations caught: F3 class compare,
-    sharp threshold.
+- **State (2026-10-01 06:32):** paths, node queries, node pair, driving controls and the route search wander
+  are ported and bit-exact against the mapped exe. Since 06:30 the cruise task is translated with
+  `engine/tools/lift.py` (as engine-world and engine-vehicle do) instead of ported by hand: GTA-layout objects,
+  every GTA global named by RVA (`gdXXXXXXX` arrays in `engine/src/traffic/lifted.cpp`), virtual calls bound to
+  functions there, the route search calls bound to my port. RE: `docs/re-gta/paths.md`, `docs/re-gta/traffic.md`.
+  - Build dir: `data/scratch/engine-traffic/build2` (repo-root CMake; the old `build` dir has no msm2port).
+    Paths cache: `data/engine/cache/paths.tsc`.
+  - Route search (b5e9352): `tse_route_oracle ... 1000000` = 1M searches, 0 mismatches on all 8 checks.
+  - Cruise task (4dfbb21, 96d5bda): `tse_cruise_oracle data/engine/cache/paths.tsc
+    data/gta-re/GTA5_Enhanced.dump.exe 20000`: follow-route build 0x1621d30 20,000/0, state 0 OnEnter 0xf87830 +
+    OnUpdate 0xf87c30 20,000/0 (exe with its own route search vs translation on the port; states after: 2
+    cruising 14,584, 5: 2,956, 10: 2,460), arena + globals + rand/MWC/viewport/probe log equal. Mutations caught
+    in all three translations. Regenerate with `engine/tools/traffic/lift.sh`.
+  - Host functions the program sets: `gProbeStart/Poll/Cancel` (navmesh path server line test, three-point-turn
+    check 0xf8a7c0) and `gNavmeshLoaded` (0x11320b0). The engine has no navmesh yet.
   - Not ported (fatal when reached): state 4 route to target (0x161ae70), flags 0x200080 next node (0x161faf0),
-    flags 0x20 keep-ahead in state 0, f5e2d0 lane pass. The hint link [0x442bd74] is taken as none.
-- **Next:** the cruise task CTaskVehicleCruiseNew (0xf87830/0xf87c30 start the search with flags from
-  0xf8ac20), follow-route 0x1621d30, target speed 0xf8b570, lane change 0xf86ae0, avoidance 0xf78d50/0xf97c20;
-  then vehicle population and ambient peds.
+    flags 0x20 keep-ahead in state 0, f5e2d0 lane pass, vehicle gadgets (driving flag 0x100000).
+- **Next:** cruise state 2: OnEnter 0xf87fb0 (creates subtask 0x1cc, allocator), OnUpdate 0xf881d0 (target speed
+  0xf8b570, follow-route progress 0x1626e40/0x1626fa0/0x1627080), then the 0x1cc avoidance task and 0x1cb goto
+  (lift instead of the hand port), lane change 0xf86ae0; then vehicle population and ambient peds.
 
 ### Older state (2026-10-01 04:20)
 
@@ -71,3 +77,19 @@ driving AI and ambient peds.
 - First full run: 14/2000 searches differed. A direct NextNode test showed the cause: the take-at-once condition
   in pass 2 is `(lanesDiffer || notOuterLane) && (laneP < straightLanes) == (link is the straight one)` in the asm
   (0x161cfe3); Ghidra printed it as `lanesDiffer || (notOuterLane && ...)`. After that: 0 mismatches.
+
+## 2026-10-01 06:32 — Cruise task state 0 and follow-route build, translated
+
+- Switched from hand ports to lift.py translations for the cruise task: the rest of the vehicle AI is large
+  (0x1621d30 alone is 19 functions, 7,200 lines translated) and the swarm already runs translated GTA code on
+  GTA-layout objects.
+- `engine/src/traffic/lifted.cpp`: the runtime header is included inside `tse::traffic`, so `liftCode` /
+  `liftBadTarget` are defined there without clashing with other modules. Task vfuncs (0x240 node list, 0x250
+  follow route, 0x230 target, 0x2a8 search flags = 0xa, 0x2b8, 0x2c0, 0x90) switch on the vtable and trap on unknown
+  ones. Vehicle vfuncs 0x1b0 / 0x1d0 / 0x78 are the same in every automobile vtable (0x263bf70, 0x263e0f0,
+  0x263ee40: 0xc14d80, 0xc153c0, 0xf33740), dispatched with `@`.
+- Findings: 0x8baa0 (regd entity ref) returns [ref+8] unless the network flag 0x29cb211 is set. 0xe90870 is the
+  vehicle's road record or the handling's AI handling (+0x150: curves +0x20, count u16 +0x28; record +8 angle in
+  degrees, +0xc speed). The three-point-turn check 0xf8a7c0 calls the navmesh path server (0x112ebf0 request,
+  0x112ff40 status, 0x1130d60/0x1131040 results, 0x1131cc0 cancel) through 0x16195e0/0x1619530/0x1618860, and
+  0x11320b0 before it. Callers leave the w lane of probe positions uninitialised.
