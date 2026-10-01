@@ -176,7 +176,7 @@ def main() -> None:
         native("SET_GAMEPLAY_CAM_RELATIVE_HEADING", "v", "f:0")
         frames(30)
         mark("roof_jump_run")
-        send("pad ly=1 buttons=A")  # sprint (INPUT_SPRINT is A on the pad)
+        send("pad ly=1")  # GTA's run; A would start MSM2's ground jump
         wait_airtime(0.6)
         runs["roof_jump"] = hold_rt("roof_jump", 2.0, False)
 

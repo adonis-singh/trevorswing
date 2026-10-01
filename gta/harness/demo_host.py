@@ -3,7 +3,7 @@
 
 1. host status: volumes loaded; `portcheck`: msm2port self-test inside GTA with and without the game MXCSR
 2. pad injection through GTA's control system: buttons and sticks read back by the host
-3. mode switch: RT press -> MSM2 Jump -> ported air CheckTransitions/TransitionSwing -> swing; release, reswing,
+3. mode switch: A -> MSM2 Jump, RT -> ported air CheckTransitions/TransitionSwing -> swing; release, reswing,
    swing jump, zip, launch, landing; clips per state (CSV phase check) and side-view shots
 4. host World ray (shape test + analytic vehicle boxes) vs plain shape test on live traffic
 Asserts the checks and prints a summary.
@@ -91,7 +91,8 @@ def main() -> None:
         frames(3)
         run(f"pad rt={rt} ly=1", secs, tag)
 
-    # ground: RT press on the plaza -> Jump -> swing; release and land
+    # ground: A on the plaza -> Jump, RT -> swing; release and land
+    press("A", 0, 0, "ground")
     run("pad rt=1 ly=1", 1.5, "ground", 2)
     run("pad ly=0", 0.2, "release")
     t = time.time()
@@ -163,6 +164,8 @@ def main() -> None:
     # side view of the clip on the line
     send("tp 170 -835 30.5 200", 60)
     frames(30)
+    send("pad ly=0.6 buttons=A")
+    frames(3)
     send("pad rt=1 ly=0.6")
     t = time.time()
     while parse(send("swing"))["state"] != "swing" and time.time() - t < 5:

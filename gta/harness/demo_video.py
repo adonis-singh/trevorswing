@@ -3,7 +3,7 @@
 session.py; files go to $TS_SESSION_DIR). `demo_video.py render <session dir>` renders demo.mp4 again from demo.json.
 
 Segments, each one continuous take:
-  street      RT on Legion Square: jump into a swing, release, reswing twice, landing
+  street      A on Legion Square, RT in the air: swing, release, reswing twice, landing
   air_zip     falling 30 m above the square: swing, swing jump, web zips (A taps), landing
   launch      demo_launch.py's inputs from 80 m above the square: swing, RT + LT point launch, launch jump, landing
   truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops from 4 m onto the point its bed reaches
@@ -77,15 +77,18 @@ def until_grounded(seg: str, cmd: str) -> dict:
 
 
 def street() -> None:
-    # heading 146: the first jump finds an anchor (offline tse_game: jump 60, swing 97, release 266, swing 296, wall
-    # run); at 200 it lands without one
+    # heading 146: the first jump finds an anchor (offline tse_game: jump 63, swing 82, release 286, swing 316, wall
+    # run 392, jump 411, swing 474, swing 528, landed 810); at 200 it lands without one
     send(f"tp {LX} {LY} {LZ - 0.5} 146", 60)
     send("gamecam 0 0")
     frames(60)
     seqs["street"] = []
     mark("street")
-    # MSM2's swing floor holds the hero 3 m above the street until they pass under the anchor, about 100-190
-    # frames from street level (attach-port 04:08); RT is held past that so the arc rises.
+    # On the ground A jumps (MSM2's ground states; RT alone stays GTA's), then RT in the air swings. MSM2's swing
+    # floor holds the hero 3 m above the street until they pass under the anchor, about 100-190 frames from street
+    # level (attach-port 04:08); RT is held past that so the arc rises.
+    pad("street", "pad ly=1 buttons=A", 8)
+    pad("street", "pad ly=1", 12)
     pad("street", "pad rt=1 ly=1", 204)
     pad("street", "pad ly=1", 30)
     pad("street", "pad rt=1 ly=1", 180)
