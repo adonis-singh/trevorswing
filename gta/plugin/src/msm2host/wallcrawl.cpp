@@ -1892,6 +1892,7 @@ bool HostWallCrawl::active() const { return m_->st != State::None; }
 HostWallCrawl::State HostWallCrawl::state() const { return m_->st; }
 const Mat4& HostWallCrawl::pose() const { return m_->pose; }
 Vec3 HostWallCrawl::velocity() const { return m_->mover.vel; }
+uint32_t HostWallCrawl::macro() const { return m_->macro; }
 const msm2::wallcrawl::MoveLocal& HostWallCrawl::move() const { return m_->moveD; }
 
 }  // namespace msm2host

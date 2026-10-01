@@ -984,9 +984,9 @@ private:
             case Move::Zip: return 0x2000;
             case Move::Glide: return 0x10000000;
             case Move::WallRun: return 4;
-            // STAND-IN: 0x4000 is the bit the crawl base activation 0x13da0d0 sets; the crawl states' own bits are
-            // not recorded.
-            case Move::WallCrawl: return 0x4000;
+            // The crawl's own bits (testset zip_wall, falls_landings: 0 in Enter/ToJump/ToFall, 0x4000 in Idle/Move/Corner);
+            // ToWallRun has the wall run's 4 (swing_jump_chain 17/17 frames).
+            case Move::WallCrawl: return crawl_->state() == HostWallCrawl::State::ToWallRun ? 4 : crawl_->macro();
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }

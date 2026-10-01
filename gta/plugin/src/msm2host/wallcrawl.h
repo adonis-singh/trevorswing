@@ -159,6 +159,7 @@ public:
     const Mat4& pose() const;       // hero world matrix while active
     Vec3 velocity() const;          // hero velocity of the last frame while active
     const msm2::wallcrawl::MoveLocal& move() const;
+    uint32_t macro() const;         // HeroMacroState +0x4c bits the crawl states set (vf+0x50) and LeaveCrawl clears
 
 private:
     struct Impl;
