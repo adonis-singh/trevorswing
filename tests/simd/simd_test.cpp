@@ -1,0 +1,521 @@
+// engine/include/tse/simd.h: the portable path against the x86 instructions, bit for bit. Every op runs on random
+// and special inputs (NaN payloads, signalling NaNs, denormals, +-0, inf, results near the smallest normal,
+// out-of-range integers) in the four MXCSR modes default 0x1f80, FTZ 0x9f80, DAZ 0x1fc0 and the game's FTZ|DAZ
+// 0x9fc0; the unary float ops also run on every one of the 2^32 inputs.
+#include <array>
+#include <cstdio>
+#include <random>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <vector>
+
+#include "tse/simd.h"
+
+namespace N = tse::simd::native;
+namespace P = tse::simd::portable;
+
+namespace {
+
+using Reg = std::array<uint8_t, 16>;
+struct In {
+  Reg r[4];
+};
+constexpr uint32_t kModes[] = {0x1f80, 0x9f80, 0x1fc0, 0x9fc0};
+
+struct Portable {
+  template <class T>
+  static T of(T);
+  static P::f32x4 of(__m128);
+  static P::f64x2 of(__m128d);
+  static P::i32x4 of(__m128i);
+};
+template <class T>
+using ToP = decltype(Portable::of(std::declval<T>()));
+
+template <class T>
+T arg(const Reg& r) {
+  T t;
+  std::memcpy(&t, r.data(), sizeof t);
+  return t;
+}
+template <class R>
+Reg out(const R& v) {
+  Reg o{};
+  std::memcpy(o.data(), &v, sizeof v);
+  return o;
+}
+
+// ---- inputs ----
+const uint32_t kSpecial32[] = {
+    0x00000000, 0x80000000, 0x3f800000, 0xbf800000, 0x3f000000, 0xbf000000, 0x3fc00000, 0xbfc00000, 0x40200000,
+    0x40000000, 0x00000001, 0x80000001, 0x007fffff, 0x807fffff, 0x00400000, 0x80400000, 0x00800000, 0x80800000,
+    0x00800001, 0x3f7fffff, 0x3f7ffffe, 0x3f800001, 0x7f7fffff, 0xff7fffff, 0x7f800000, 0xff800000, 0x7fc00000,
+    0xffc00000, 0x7f800001, 0xff800001, 0x7fa00000, 0x7fc12345, 0xff812345, 0x7fffffff, 0xffffffff, 0x4f000000,
+    0xcf000000, 0x4effffff, 0xceffffff, 0x5f000000, 0xdf000000, 0x5effffff, 0x4b000000, 0x4b000001, 0x4affffff,
+    0x4b7fffff, 0x3effffff, 0x1f800000, 0x1f000000, 0x20000000, 0x00000005, 0x7fffffff, 0x00007fff, 0x00008000,
+    0x0000ffff, 0x000000ff, 0x00000080, 0x0000007f, 0xffff8000, 0xffff7fff, 0x80000000, 0x7ffffffe, 0x00010000};
+const uint64_t kSpecial64[] = {0x0000000000000000, 0x8000000000000000, 0x3ff0000000000000, 0xbff0000000000000,
+                               0x0000000000000001, 0x800fffffffffffff, 0x0010000000000000, 0x8010000000000000,
+                               0x0010000000000001, 0x3fefffffffffffff, 0x7fefffffffffffff, 0x7ff0000000000000,
+                               0xfff0000000000000, 0x7ff8000000000000, 0xfff8000000000000, 0x7ff0000000000001,
+                               0x7ff4000012345678, 0xfff0000012345678, 0x380fffffffffffff, 0x3810000000000000,
+                               0x380fffffe0000000, 0x380ffffff0000000, 0x36a0000000000000, 0x47efffffe0000000,
+                               0x47efffffefffffff, 0x47effffff0000000, 0x7fffffffffffffff, 0x3fe0000000000000};
+
+struct Gen {
+  std::mt19937_64 rng{12345};
+  uint64_t u64() { return rng(); }
+  uint32_t u32() { return uint32_t(rng()); }
+  bool chance(int pct) { return int(rng() % 100) < pct; }
+  uint32_t f32() {
+    const uint32_t k = u32() % 8;
+    if (k < 3) return kSpecial32[u32() % std::size(kSpecial32)];
+    if (k < 4) return u32();
+    // random sign and mantissa, exponent near 1.0, near the denormal range or anywhere
+    const uint32_t e = k < 6 ? 112 + u32() % 32 : k < 7 ? u32() % 32 : u32() % 255;
+    return (u32() & 0x80000000u) | e << 23 | (u32() & 0x7fffffu);
+  }
+  uint64_t f64() {
+    const uint32_t k = u32() % 8;
+    if (k < 3) return kSpecial64[u32() % std::size(kSpecial64)];
+    if (k < 4) return u64();
+    // near 1.0, near float's denormal range (for cvtsd_ss), near double's denormal range, anywhere
+    const uint64_t e = k < 5 ? 1008 + u64() % 32 : k < 6 ? 874 + u64() % 32 : k < 7 ? u64() % 32 : u64() % 2047;
+    return (u64() & 0x8000000000000000ull) | e << 52 | (u64() & 0xfffffffffffffull);
+  }
+  // b chosen so that a*b or a/b lands within a few ulps of the smallest normal
+  uint32_t near_min32(uint32_t a, bool div) {
+    const double x = P::bits<float>(a), t = 0x1p-126 * (1 + std::ldexp(double(int(u32() % 65) - 32), -24));
+    const uint32_t b = P::bits<uint32_t>(float(div ? x / t : t / x));
+    return b + (u32() % 5) - 2;
+  }
+  uint64_t near_min64(uint64_t a, bool div) {
+    const double x = P::bits<double>(a), t = 0x1p-1022 * (1 + std::ldexp(double(int(u32() % 65) - 32), -53));
+    const uint64_t b = P::bits<uint64_t>(div ? x / t : t / x);
+    return b + (u64() % 5) - 2;
+  }
+  In make() {
+    In in;
+    for (Reg& r : in.r) {
+      if (chance(25)) {
+        const uint64_t d[2] = {f64(), f64()};
+        std::memcpy(r.data(), d, 16);
+      } else if (chance(10)) {
+        for (int i = 0; i < 16; ++i) r[i] = uint8_t(chance(30) ? (chance(50) ? 0x80 : 0x7f) : u32());
+      } else {
+        const uint32_t f[4] = {f32(), f32(), f32(), f32()};
+        std::memcpy(r.data(), f, 16);
+      }
+    }
+    if (chance(20)) {
+      for (int i = 0; i < 4; ++i) {
+        uint32_t a;
+        std::memcpy(&a, in.r[0].data() + 4 * i, 4);
+        const uint32_t b = near_min32(a, chance(50));
+        std::memcpy(in.r[1].data() + 4 * i, &b, 4);
+      }
+    }
+    if (chance(10)) {
+      for (int i = 0; i < 2; ++i) {
+        uint64_t a;
+        std::memcpy(&a, in.r[0].data() + 8 * i, 8);
+        const uint64_t b = near_min64(a, chance(50));
+        std::memcpy(in.r[1].data() + 8 * i, &b, 8);
+      }
+    }
+    return in;
+  }
+};
+
+// ---- comparison ----
+long g_checks = 0, g_fail = 0;
+int g_ops = 0;
+
+std::string hex(const Reg& r, int n) {
+  std::string s;
+  char b[12];
+  for (int i = n / 4 - 1; i >= 0; --i) {
+    uint32_t v;
+    std::memcpy(&v, r.data() + 4 * i, 4);
+    std::snprintf(b, sizeof b, "%08x", v);
+    s += b;
+    if (i) s += '_';
+  }
+  return s;
+}
+
+template <class F>
+[[gnu::noinline]] void batch(const std::vector<In>& ins, std::vector<Reg>& outs, F f) {
+  for (size_t i = 0; i < ins.size(); ++i) outs[i] = f(ins[i]);
+}
+
+// fn / fp map an input to the result's bytes; the first `size` bytes are compared.
+template <class FN, class FP>
+void compare(const std::string& name, const std::vector<In>& ins, int size, int nargs, FN fn, FP fp) {
+  ++g_ops;
+  std::vector<Reg> on(ins.size()), op(ins.size());
+  long fails = 0;
+  for (uint32_t mode : kModes) {
+    N::setcsr(mode);
+    batch(ins, on, fn);
+    N::setcsr(0x1f80);
+    P::mxcsr = mode;
+    batch(ins, op, fp);
+    P::mxcsr = 0x1f80;
+    for (size_t i = 0; i < ins.size(); ++i) {
+      ++g_checks;
+      if (std::memcmp(on[i].data(), op[i].data(), size) == 0) continue;
+      if (fails++ < 3) {
+        std::printf("  %s mxcsr %04x:", name.c_str(), mode);
+        for (int k = 0; k < nargs; ++k) std::printf(" %s", hex(ins[i].r[k], 16).c_str());
+        std::printf(" -> native %s portable %s\n", hex(on[i], size < 4 ? 4 : size).c_str(),
+                    hex(op[i], size < 4 ? 4 : size).c_str());
+      }
+    }
+  }
+  if (fails) std::printf("%s: %ld mismatches\n", name.c_str(), fails);
+  g_fail += fails;
+}
+
+// run<R, A...>: native fn(A...) -> R against portable fp(ToP<A>...).
+template <class R, class... A, class FN, class FP>
+void run(const std::string& name, const std::vector<In>& ins, FN fn, FP fp) {
+  compare(
+      name, ins, int(sizeof(R)), int(sizeof...(A)),
+      [fn](const In& in) {
+        return [&]<size_t... I>(std::index_sequence<I...>) { return out(fn(arg<A>(in.r[I])...)); }(
+                   std::index_sequence_for<A...>{});
+      },
+      [fp](const In& in) {
+        return [&]<size_t... I>(std::index_sequence<I...>) {
+          return out(fp(arg<ToP<A>>(in.r[I])...));
+        }(std::index_sequence_for<A...>{});
+      });
+}
+
+template <int lo, int hi, class F>
+void imms(F f) {
+  [&]<int... I>(std::integer_sequence<int, I...>) {
+    (f(std::integral_constant<int, lo + I>{}), ...);
+  }(std::make_integer_sequence<int, hi - lo + 1>{});
+}
+
+#define OP(R, name, ...) \
+  run<R, ##__VA_ARGS__>(#name, ins, [](auto... a) { return N::name(a...); }, [](auto... a) { return P::name(a...); })
+#define OPI(lo, hi, R, name, ...)                                                                       \
+  imms<lo, hi>([&](auto c) {                                                                            \
+    constexpr int imm = decltype(c)::value;                                                             \
+    run<R, __VA_ARGS__>(#name "<" + std::to_string(imm) + ">", few, [](auto... a) { return N::name<imm>(a...); }, \
+                        [](auto... a) { return P::name<imm>(a...); });                                  \
+  })
+
+void ops(const std::vector<In>& ins, const std::vector<In>& few) {
+  using F = __m128;
+  using D = __m128d;
+  using I = __m128i;
+
+  OP(F, castsi128_ps, I);
+  OP(I, castps_si128, F);
+  OP(D, castps_pd, F);
+  OP(F, castpd_ps, D);
+  OP(float, cvtss_f32, F);
+  OP(double, cvtsd_f64, D);
+  // loads read the first input's bytes, stores write over the second's
+#define LOAD(name, T)                                                                                       \
+  compare(#name, ins, 16, 1, [](const In& in) { return out(N::name(reinterpret_cast<const T*>(in.r[0].data()))); }, \
+          [](const In& in) { return out(P::name(reinterpret_cast<const T*>(in.r[0].data()))); })
+  LOAD(load_ss, float);
+  LOAD(load_sd, double);
+  LOAD(loaddup_pd, double);
+  LOAD(load_ps, float);
+  LOAD(loadu_ps, float);
+  LOAD(loadl_epi64, void);
+#undef LOAD
+#define LOADV(name)                                                                                             \
+  compare(#name, ins, 16, 2, [](const In& in) { return out(N::name(arg<F>(in.r[1]), in.r[0].data())); },     \
+          [](const In& in) { return out(P::name(arg<P::f32x4>(in.r[1]), in.r[0].data())); })
+  LOADV(loadl_pi);
+  LOADV(loadh_pi);
+#undef LOADV
+#define STORE(name, T, V, PV)                                                         \
+  compare(#name, ins, 16, 2,                                                          \
+          [](const In& in) {                                                          \
+            Reg m = in.r[1];                                                          \
+            N::name(reinterpret_cast<T*>(m.data()), arg<V>(in.r[0]));                 \
+            return m;                                                                 \
+          },                                                                          \
+          [](const In& in) {                                                          \
+            Reg m = in.r[1];                                                          \
+            P::name(reinterpret_cast<T*>(m.data()), arg<P::PV>(in.r[0]));             \
+            return m;                                                                 \
+          })
+  STORE(store_ss, float, F, f32x4);
+  STORE(store_sd, double, D, f64x2);
+  STORE(store_ps, float, F, f32x4);
+  STORE(storeu_ps, float, F, f32x4);
+  STORE(storel_pi, void, F, f32x4);
+  STORE(storeh_pi, void, F, f32x4);
+#undef STORE
+  OP(F, set_ss, float);
+  OP(F, set1_ps, float);
+  OP(F, set_ps, float, float, float, float);
+  OP(F, setzero_ps);
+  OP(D, set_sd, double);
+  OP(D, setzero_pd);
+  OP(I, setzero_si128);
+  OP(I, set1_epi32, int);
+  OP(I, set_epi32, int, int, int, int);
+  OP(I, cvtsi32_si128, int);
+  OP(I, cvtsi64_si128, int64_t);
+  OP(int, cvtsi128_si32, I);
+  OP(int64_t, cvtsi128_si64, I);
+
+  OP(F, add_ps, F, F);
+  OP(F, sub_ps, F, F);
+  OP(F, mul_ps, F, F);
+  OP(F, div_ps, F, F);
+  OP(F, min_ps, F, F);
+  OP(F, max_ps, F, F);
+  OP(F, add_ss, F, F);
+  OP(F, sub_ss, F, F);
+  OP(F, mul_ss, F, F);
+  OP(F, div_ss, F, F);
+  OP(F, min_ss, F, F);
+  OP(F, max_ss, F, F);
+  OP(F, hadd_ps, F, F);
+  OP(F, sqrt_ps, F);
+  OP(F, rcp_ps, F);
+  OP(F, rsqrt_ps, F);
+  OP(F, sqrt_ss, F);
+  OP(F, rcp_ss, F);
+  OP(F, rsqrt_ss, F);
+  OP(D, sqrt_sd, D, D);
+  OPI(0, 15, F, round_ps, F);
+  OPI(0, 15, F, round_ss, F, F);
+  OPI(0, 15, D, round_sd, D, D);
+
+  OP(F, cmpeq_ps, F, F);
+  OP(F, cmplt_ps, F, F);
+  OP(F, cmple_ps, F, F);
+  OP(F, cmpunord_ps, F, F);
+  OP(F, cmpneq_ps, F, F);
+  OP(F, cmpnlt_ps, F, F);
+  OP(F, cmpnle_ps, F, F);
+  OP(F, cmpord_ps, F, F);
+  OP(F, cmpeq_ss, F, F);
+  OP(F, cmplt_ss, F, F);
+  OP(F, cmple_ss, F, F);
+  OP(F, cmpunord_ss, F, F);
+  OP(F, cmpneq_ss, F, F);
+  OP(F, cmpnlt_ss, F, F);
+  OP(F, cmpnle_ss, F, F);
+  OP(F, cmpord_ss, F, F);
+
+  OP(F, cvtsi32_ss, F, int);
+  OP(F, cvtsi64_ss, F, int64_t);
+  OP(D, cvtss_sd, D, F);
+  OP(int, cvttss_si32, F);
+  OP(int64_t, cvttss_si64, F);
+  OP(int, cvtss_si32, F);
+  OP(int64_t, cvtss_si64, F);
+  OP(I, cvttps_epi32, F);
+  OP(F, cvtepi32_ps, I);
+
+  OP(F, and_ps, F, F);
+  OP(F, or_ps, F, F);
+  OP(F, xor_ps, F, F);
+  OP(F, andnot_ps, F, F);
+  OP(I, and_si128, I, I);
+  OP(I, or_si128, I, I);
+  OP(I, andnot_si128, I, I);
+  OP(F, move_ss, F, F);
+  OP(D, move_sd, D, D);
+  OP(I, move_epi64, I);
+  OP(F, movehl_ps, F, F);
+  OP(F, movelh_ps, F, F);
+  OP(F, moveldup_ps, F);
+  OP(F, movehdup_ps, F);
+  OP(D, movedup_pd, D);
+  OP(F, unpacklo_ps, F, F);
+  OP(F, unpackhi_ps, F, F);
+  OP(D, unpackhi_pd, D, D);
+  OP(I, unpacklo_epi32, I, I);
+  OP(I, unpackhi_epi32, I, I);
+  OP(I, unpacklo_epi64, I, I);
+  OP(I, unpackhi_epi64, I, I);
+  OPI(0, 255, F, shuffle_ps, F, F);
+  OPI(0, 255, I, shuffle_epi32, I);
+  OPI(0, 255, I, shufflelo_epi16, I);
+  OPI(0, 255, I, shufflehi_epi16, I);
+  OPI(0, 15, F, blend_ps, F, F);
+  OPI(0, 255, I, blend_epi16, I, I);
+  OP(F, blendv_ps, F, F, F);
+  OP(I, blendv_epi8, I, I, I);
+  OPI(0, 255, F, insert_ps, F, F);
+  OPI(0, 3, int, extract_ps, F);
+  OPI(0, 15, I, insert_epi8, I, int);
+  OPI(0, 7, I, insert_epi16, I, int);
+  OPI(0, 3, I, insert_epi32, I, int);
+  OPI(0, 15, int, extract_epi8, I);
+  OPI(0, 7, int, extract_epi16, I);
+  OPI(0, 3, int, extract_epi32, I);
+  OPI(0, 33, I, alignr_epi8, I, I);
+  OP(int, movemask_ps, F);
+  OP(int, movemask_pd, D);
+  OP(int, movemask_epi8, I);
+  OP(int, testz_si128, I, I);
+  OP(int, testc_si128, I, I);
+
+  OP(I, add_epi16, I, I);
+  OP(I, add_epi32, I, I);
+  OP(I, add_epi64, I, I);
+  OP(I, sub_epi16, I, I);
+  OP(I, sub_epi32, I, I);
+  OP(I, sub_epi64, I, I);
+  OP(I, mullo_epi32, I, I);
+  OP(I, cmpeq_epi8, I, I);
+  OP(I, cmpeq_epi16, I, I);
+  OP(I, cmpeq_epi32, I, I);
+  OP(I, cmpeq_epi64, I, I);
+  OP(I, cmpgt_epi8, I, I);
+  OP(I, cmpgt_epi16, I, I);
+  OP(I, cmpgt_epi32, I, I);
+  OP(I, min_epi16, I, I);
+  OP(I, max_epi16, I, I);
+  OP(I, min_epu16, I, I);
+  OP(I, max_epu16, I, I);
+  OP(I, min_epi32, I, I);
+  OP(I, max_epi32, I, I);
+  OP(I, min_epu32, I, I);
+  OP(I, max_epu32, I, I);
+  OPI(0, 65, I, slli_epi16, I);
+  OPI(0, 65, I, slli_epi32, I);
+  OPI(0, 65, I, slli_epi64, I);
+  OPI(0, 65, I, srli_epi16, I);
+  OPI(0, 65, I, srli_epi32, I);
+  OPI(0, 65, I, srli_epi64, I);
+  OPI(0, 65, I, srai_epi32, I);
+  OP(I, packs_epi16, I, I);
+  OP(I, packs_epi32, I, I);
+  OP(I, packus_epi16, I, I);
+  OP(I, packus_epi32, I, I);
+  OP(I, cvtepi8_epi32, I);
+  OP(I, cvtepi16_epi32, I);
+  OP(I, cvtepi32_epi64, I);
+  OP(tse::simd::Flags, comi_ss, F, F);
+  OP(tse::simd::Flags, comi_sd, D, D);
+
+  // the strict scalar overloads
+  run<float, float, float>("add_ss(float)", ins, [](float a, float b) { return N::add_ss(a, b); },
+                           [](float a, float b) { return P::add_ss(a, b); });
+  run<float, float, float>("sub_ss(float)", ins, [](float a, float b) { return N::sub_ss(a, b); },
+                           [](float a, float b) { return P::sub_ss(a, b); });
+  run<float, float, float>("mul_ss(float)", ins, [](float a, float b) { return N::mul_ss(a, b); },
+                           [](float a, float b) { return P::mul_ss(a, b); });
+  run<float, float, float>("div_ss(float)", ins, [](float a, float b) { return N::div_ss(a, b); },
+                           [](float a, float b) { return P::div_ss(a, b); });
+  run<float, float>("sqrt_ss(float)", ins, [](float a) { return N::sqrt_ss(a); }, [](float a) { return P::sqrt_ss(a); });
+  run<double, double, double>("add_sd(double)", ins, [](double a, double b) { return N::add_sd(a, b); },
+                              [](double a, double b) { return P::add_sd(a, b); });
+  run<double, double, double>("sub_sd(double)", ins, [](double a, double b) { return N::sub_sd(a, b); },
+                              [](double a, double b) { return P::sub_sd(a, b); });
+  run<double, double, double>("mul_sd(double)", ins, [](double a, double b) { return N::mul_sd(a, b); },
+                              [](double a, double b) { return P::mul_sd(a, b); });
+  run<double, double, double>("div_sd(double)", ins, [](double a, double b) { return N::div_sd(a, b); },
+                              [](double a, double b) { return P::div_sd(a, b); });
+  run<double, double>("sqrt_sd(double)", ins, [](double a) { return N::sqrt_sd(a); },
+                      [](double a) { return P::sqrt_sd(a); });
+  run<double, float>("cvtss_sd(float)", ins, [](float a) { return N::cvtss_sd(a); },
+                     [](float a) { return P::cvtss_sd(a); });
+  run<float, double>("cvtsd_ss(double)", ins, [](double a) { return N::cvtsd_ss(a); },
+                     [](double a) { return P::cvtsd_ss(a); });
+}
+
+// ---- every float input for the unary ops ----
+// The compiler may move SSE operations across an inlined setcsr, so each side runs in its own non-inlined call.
+template <class T, class F>
+[[gnu::noinline]] void chunk(uint64_t begin, Reg* outs, F f) {
+  for (int k = 0; k < 4096; ++k) {
+    const uint64_t x = begin + 4 * k;
+    const uint32_t v[4] = {uint32_t(x), uint32_t(x + 1), uint32_t(x + 2), uint32_t(x + 3)};
+    outs[k] = out(f(arg<T>(out(v))));
+  }
+}
+
+template <class FN, class FP>
+long sweep(uint32_t mode, uint64_t begin, uint64_t end, FN fn, FP fp, uint32_t* first) {
+  long fails = 0;
+  std::vector<Reg> on(4096), op(4096);
+  for (uint64_t x = begin; x < end; x += 4 * 4096) {
+    N::setcsr(mode);
+    chunk<__m128>(x, on.data(), fn);
+    N::setcsr(0x1f80);
+    P::mxcsr = mode;
+    chunk<P::f32x4>(x, op.data(), fp);
+    P::mxcsr = 0x1f80;
+    for (int k = 0; k < 4096; ++k)
+      if (on[k] != op[k] && fails++ == 0) *first = uint32_t(x + 4 * k);
+  }
+  return fails;
+}
+
+template <class FN, class FP>
+void exhaustive(const char* name, FN fn, FP fp) {
+  const unsigned nt = 16;
+  for (uint32_t mode : kModes) {
+    std::vector<long> fails(nt);
+    std::vector<uint32_t> first(nt);
+    std::vector<std::thread> th;
+    for (unsigned t = 0; t < nt; ++t)
+      th.emplace_back([&, t] {
+        const uint64_t span = (1ull << 32) / nt;
+        fails[t] = sweep(mode, t * span, (t + 1) * span, fn, fp, &first[t]);
+      });
+    for (auto& t : th) t.join();
+    long total = 0;
+    for (unsigned t = 0; t < nt; ++t) {
+      if (fails[t] && !total) std::printf("  %s mxcsr %04x: first mismatch at %08x\n", name, mode, first[t]);
+      total += fails[t];
+    }
+    g_checks += 1ll << 30;
+    if (total) std::printf("%s (all inputs) mxcsr %04x: %ld mismatching groups of 4\n", name, mode, total);
+    g_fail += total;
+  }
+  ++g_ops;
+}
+
+}  // namespace
+
+int main() {
+  Gen gen;
+  std::vector<In> ins(1 << 16), few(1 << 10);
+  for (In& in : ins) in = gen.make();
+  for (In& in : few) in = gen.make();
+  ops(ins, few);
+
+#define ALL(name)                                                                     \
+  exhaustive(#name, [](__m128 a) { return N::name(a); }, [](P::f32x4 a) { return P::name(a); })
+#define ALLI(name, imm)                                                                \
+  exhaustive(#name "<" #imm ">", [](__m128 a) { return N::name<imm>(a); }, [](P::f32x4 a) { return P::name<imm>(a); })
+  ALL(rcp_ps);
+  ALL(rsqrt_ps);
+  ALL(sqrt_ps);
+  ALL(cvttps_epi32);
+  ALLI(round_ps, 0);
+  ALLI(round_ps, 1);
+  ALLI(round_ps, 2);
+  ALLI(round_ps, 3);
+  exhaustive(
+      "cvtepi32_ps", [](__m128 a) { return N::cvtepi32_ps(_mm_castps_si128(a)); },
+      [](P::f32x4 a) { return P::cvtepi32_ps(P::castps_si128(a)); });
+  exhaustive(
+      "cvtss_sd", [](__m128 a) { return N::cvtss_sd(_mm_setzero_pd(), a); },
+      [](P::f32x4 a) { return P::cvtss_sd(P::setzero_pd(), a); });
+  exhaustive(
+      "cvtss_si32", [](__m128 a) { return N::set1_epi32(N::cvtss_si32(a)); },
+      [](P::f32x4 a) { return P::set1_epi32(P::cvtss_si32(a)); });
+
+  std::printf("simd: %d ops, %ld checks, %ld mismatches -> %s\n", g_ops, g_checks, g_fail, g_fail ? "FAIL" : "PASS");
+  return g_fail ? 1 : 0;
+}
