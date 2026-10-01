@@ -74,5 +74,16 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   call on the dump with the session snapshot (snap.bin, engine/tools/vehicle/fetch_snapshot.py), the call's dumps over
   it and the writable sections reset per call; the job enqueue is a stub. --missing (pages to fetch), --trace
   (executed instructions, indirect-call targets), --touched (heap pages read, first instruction, source dump).
+- Translated along the recorded paths (engine/tools/vehicle/lift_probe.sh, lift_physics.sh; liftUnreached elsewhere),
+  each 0 mismatches vs the original on the same inputs (tse_vehphys_replay --port: all memory, submitted jobs, rand
+  seed, thread-locals): ProcessPhysics 0xdb8a00 (tse::veh::processPhysics, 107 functions), wheel contact 0xea58a0
+  (wheelContact), probes 0xddd050/0xddd700 (probePrep/probeConsume). Imports bound in the translation: bsearch at
+  0x1ea85b1 (0x1ea8580: a .data table {u8 valid, entries*, u16 count} of 16-byte {u32 hash, ..., ptr} entries sorted
+  unsigned, comparator 0xae8f00), rand (crt.h, one seed shared with the integrator).
+- Replay inputs: the snapshot is later than the calls, so whatever a call reads from it is stale (the player's
+  CControl at .data 0x3d7ec30 read after the pad was released left the drive force at veh +0xb80 zero). --touched
+  lists those pages; vehicle.spec dumps them per call: .data pages directly, heap pages by pointer paths that hold
+  in several recordings (engine/tools/vehicle/page_paths.py), the driver ped [veh+0xca8] and its list
+  [[ped+0x10a0]+0xbb8] (next +0x10, walked at 0xdcf280).
 - Offline replay of any hooked call: engine/tests/dump_replay.cpp (tse_dump_replay) maps a call's pre dumps, runs the
   original, and lists unrecorded heap pages, .data pages touched, executed instructions and indirect-call targets.
