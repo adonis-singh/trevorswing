@@ -434,9 +434,17 @@ struct Eval {
         std::fprintf(stderr, "enter %08x -> %08x dur=%.3f sync=%d flags=%d\n", net.nodes[sm.layers.back().state->node].name,
                      net.nodes[gid].name, l.duration, int(tr->sync), int(tr->tag_flags));
     } else {
-      sm.layers.clear();
+      drop(sm, sm.layers.size());
     }
     sm.layers.push_back(std::move(l));
+  }
+
+  // A state sets its exit parameter when its layer is removed, not when the transition out of it starts
+  // (sync_stick_sweep 3210: start's layer ends with moving's 0.4 s transition, 9 frames into moving -> stop).
+  void drop(Instance::Inst& sm, size_t n) {
+    for (size_t i = 0; i < n; i++)
+      if (uint32_t x = net.nodes[sm.layers[i].state->node].exit) I.outBools_[x] = true;
+    sm.layers.erase(sm.layers.begin(), sm.layers.begin() + n);
   }
 
   bool cond(const Condition& c, float time) {
@@ -560,7 +568,6 @@ struct Eval {
           if (!all) continue;
           if (std::find(n.states.begin(), n.states.end(), tr.to) == n.states.end())
             fail("transition to a state outside its machine");
-          if (uint32_t x = net.nodes[curNode].exit) I.outBools_[x] = true;
           enter(in, tr.to, &tr);
           started = true;
           break;
@@ -568,7 +575,6 @@ struct Eval {
         if (auto f = I.forced_.find(n.name); !started && f != I.forced_.end() && f->second != net.nodes[curNode].name) {
           auto s = std::find_if(n.states.begin(), n.states.end(), [&](int g) { return net.nodes[g].name == f->second; });
           if (s == n.states.end()) fail("forced state outside its machine");
-          if (uint32_t x = net.nodes[curNode].exit) I.outBools_[x] = true;
           enter(in, *s, nullptr);
         }
         for (size_t i = 1; i < in.layers.size(); i++) {
@@ -590,7 +596,7 @@ struct Eval {
         }
         for (size_t i = in.layers.size(); i-- > 1;)
           if (in.layers[i].t >= 1) {
-            in.layers.erase(in.layers.begin(), in.layers.begin() + i);
+            drop(in, i);
             in.layers[0].t = 0;
             in.layers[0].sync.reset();
             break;
