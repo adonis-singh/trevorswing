@@ -440,9 +440,11 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
         uint8_t al = 0;
         int code = sigsetjmp(g_callJmp, 1);
         bool post = c.hook->name == "pp_post", ground = c.hook->name == "pp_ground";
+        if (code == 0) alarm(kCallSeconds);
         if (code == 0 && post) tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
         if (code == 0 && ground) tse::pedphys::groundUpdate(r.rcx, r.rdx);
         if (code == 0 && !post && !ground) al = tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
+        alarm(0);
         post = post || ground;
         auto got = code == 0 ? capture(m.runs, snapData) : decltype(capture(m.runs, snapData)){};
         tearDown();
@@ -545,6 +547,56 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
     Memory m;
     m.map(snap, all);
     auto dst = [](uint64_t live) { return in_live(live) ? (uint8_t*)(g_exe.base + (live - g_live)) : (uint8_t*)live; };
+    // Only bytes some dump covers carry over between calls; the rest (level and broadphase internals the frame's
+    // other code maintains, e.g. the deferred-update bitset 0x1ec7750 sets) go back to the snapshot before each
+    // call, and .data pages neither the snapshot nor a dump holds to the dump exe's.
+    struct Tracked {
+        std::vector<uint8_t> base, covered;
+        std::vector<std::pair<uint32_t, uint32_t>> free;  // uncovered runs (offset, length)
+    };
+    std::map<uint64_t, Tracked> tracked;
+    auto track = [&](uint64_t page) -> Tracked& {
+        Tracked& t = tracked[page];
+        if (t.base.empty()) t.base.assign((uint8_t*)page, (uint8_t*)page + 0x1000), t.covered.assign(0x1000, 0);
+        return t;
+    };
+    for (auto [lo, hi] : m.runs)
+        for (uint64_t p = lo; p < hi; p += 0x1000) track(p);
+    for (auto& s : snap)
+        if (in_live(s.addr)) track((uint64_t)dst(s.addr));
+    for (auto* d : all)
+        for (size_t k = 0; k < d->data.size();) {
+            uint64_t a = (uint64_t)dst(d->addr) + k;
+            size_t o = a & 0xfff, n = std::min<size_t>(0x1000 - o, d->data.size() - k);
+            std::memset(track(a & ~0xfffull).covered.data() + o, 1, n);
+            k += n;
+        }
+    for (auto& [page, t] : tracked)
+        for (uint32_t o = 0; o < 0x1000;) {
+            if (t.covered[o]) {
+                o++;
+                continue;
+            }
+            uint32_t e = o;
+            while (e < 0x1000 && !t.covered[e]) e++;
+            t.free.push_back({o, e - o});
+            o = e;
+        }
+    auto protectData = [&] {
+        mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_NONE);
+        for (auto& [page, t] : tracked)
+            if (in_image(page)) mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+    };
+    auto reset = [&] {
+        for (auto& [page, t] : tracked)
+            for (auto [o, n] : t.free) std::memcpy((uint8_t*)page + o, t.base.data() + o, n);
+        for (uint64_t p : g_touched) {
+            std::memcpy((void*)p, g_dataPristine.data() + (p - g_exe.base - kDataLo), 0x1000);
+            mprotect((void*)p, 0x1000, PROT_NONE);
+        }
+        g_touched.clear();
+    };
+    protectData();
     auto apply = [&](const ts::Dump* d) {
         std::memcpy(dst(d->addr), d->data.data(), d->data.size());
         rebase(dst(d->addr), d->data.size(), d->addr);
@@ -577,6 +629,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
     static uint64_t array;
     static uint8_t outFlag;
     for (auto& c : events) {
+        reset();
         const std::string& h = c.hook->name;
         auto& r = c.pre_regs();
         const ts::Call* job = nullptr;
@@ -611,6 +664,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
         std::memcpy(&dt, r.xmm[1], 4);
         int code = sigsetjmp(g_callJmp, 1);
         if (code == 0) {
+            alarm(kCallSeconds);
             if (h == "pp_process") tse::pedphys::processPhysics(r.rcx, dt, r.r8, r.r9);
             else if (h == "pp_post") tse::pedphys::postPhysics(r.rcx, r.rdx, r.r8);
             else if (h == "pp_ground") tse::pedphys::groundUpdate(r.rcx, r.rdx);
@@ -623,6 +677,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
                 put(0xa8, (uint64_t)&array, 8), put(0xe0, (uint64_t)&outFlag, 8);
                 tse::pedphys::colliderJob((uint64_t)jobCopy);
             }
+            alarm(0);
             ran[h]++;
         } else {
             char k[160];
@@ -853,6 +908,9 @@ int main(int argc, char** argv) {
                              "call %zu frame %llu base %lx ped %lx p50 %lx col %lx inst %lx arch %lx bound %lx task %lx\n",
                              n - 1, (unsigned long long)c.frame, (unsigned long)g_live, ped, p50, col, inst, arch, bound,
                              task);
+                for (auto* d : memory_dumps(*c.pre))
+                    std::fprintf(accessFile, "D %s %lx %zx\n", label_of(c, d->id).c_str(), (unsigned long)d->addr,
+                                 d->data.size());
                 static bool pagesOut = false;
                 if (!pagesOut) {  // memory of every page the first call touched, for pointer paths
                     pagesOut = true;
