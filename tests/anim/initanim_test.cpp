@@ -160,10 +160,11 @@ bool TagDependent(const animgraph::Data& d, const animgraph::ClassDef& c) {
   return false;
 }
 
-// Graph variable writes from the swing drivers (anim.spec: SetVariable 0x28cebc0, SetVarInt 0x28ce990, direct
-// variable-table writes 0x28d4340 at graph +0x70) with their index in rec.records (hook seqs are per hook). New instances bind the graph's variables, and
-// a blend's weights decide which child's events count (e.g. Web_Swing_Kick_RH_A's SwingTroughEvent is on the
-// Twist blend's middle child).
+// Graph variable writes from the swing drivers (anim.spec: SetVariable 0x28cebc0, direct variable-table writes
+// 0x28d4340 at graph +0x70) with their index in rec.records (hook seqs are per hook). New instances bind the
+// graph's variables, and a blend's weights decide which child's events count (e.g. Web_Swing_Kick_RH_A's
+// SwingTroughEvent is on the Twist blend's middle child). anim_setvari (0x28ce990) sets tags, which come from the
+// recorded tag set.
 struct GraphVarWrite {
   size_t index;
   uint64_t graph;
@@ -186,12 +187,10 @@ std::vector<GraphVarWrite> GraphVarWrites(const ts::Recording& rec) {
     const ts::CallRecord& r = rec.records[i];
     if (r.phase != 0) continue;
     const std::string& name = rec.hooks.at(r.hook).name;
-    if (name != "anim_setvar" && name != "anim_setvari" && name != "anim_varwrite") continue;
+    if (name != "anim_setvar" && name != "anim_varwrite") continue;
     const ts::Regs& R = *reinterpret_cast<const ts::Regs*>(dump(r, "regs").data());
     if (name == "anim_setvar") {
       out.push_back({i, R.rcx, uint32_t(R.rdx), true, R.xmm_u(2)});
-    } else if (name == "anim_setvari") {
-      out.push_back({i, R.rcx, uint32_t(R.rdx), false, uint32_t(R.r8)});
     } else {
       uint64_t a = st::load<uint64_t>(dump(r, "ret"), 0) - rec.image_base;
       uint8_t type = uint8_t(R.r9);

@@ -262,8 +262,8 @@ int main(int, char** argv) {
           newHandle = g.Request(anim, blend);
         } else if (name == "anim_setvar") {
           g.SetVar(uint32_t(R->rdx), R->xmm_f(2));
-        } else if (name == "anim_setvari") {
-          g.SetVarInt(uint32_t(R->rdx), int32_t(R->r8));
+        } else if (name == "anim_setvari") {  // 0x28ce990: the graph's tag set (+0x158 via 0x28f3b50), sub-graph fan-out
+          g.SetTag(uint32_t(R->rdx), uint32_t(R->r8));
         } else if (name == "anim_varwrite") {
           if (a >= kApiLo && a < kApiHi) {  // direct calls (SetVariable's own write is replayed as anim_setvar)
             uint32_t v = u32(dump(rec, r, "val"));

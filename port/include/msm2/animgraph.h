@@ -137,7 +137,7 @@ class Graph final : public anim::AnimGraph {
     auto it = tags_.find(key);
     return it == tags_.end() ? 0 : it->second;
   }
-  void SetVarInt(uint32_t hash, int32_t v);  // 0x28ce990
+  void SetVarInt(uint32_t hash, int32_t v);  // 0x28ceaf0 (0x28ce990 is the graph's SetTag)
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
 
   const Instance* Current(int layer) const;
