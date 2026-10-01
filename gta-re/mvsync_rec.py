@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Tag synchronizer steps of the player's motion tree in a GTA recording (spec mvsync, hook 0x22d1e10).
+"""Tag synchronizer steps of the player's motion trees in a GTA recording (spec mvsync, hook 0x22d1e10).
 
   mvsync_rec.py <session> [a b]
 
 Per frame and synchronizer call: the sync address, firstEver, then one line per target (newest first): clip,
 phase before -> after the move, delta before -> after, weight, flags (N new, F fresh, S set start, I immutable,
-K skip, Z zero weight), tag position range and the phase -> tag map. Clip names come from
-data/gta-re/mvsync_clips.txt (`<clip ptr hex> <name>`, written in the session), else the pointer is shown.
+K skip, Z zero weight), tag position range and the phase -> tag map. The recording holds every ped's syncs;
+only calls whose target clips are all Trevor's (name and duration in data/gta-re/mrf/clipinfo_trevor.txt,
+clip names from the session's clips.txt written by gta-re/mvsync_clips.py) are printed, as <dict>/<name>.
 """
 import struct
 import sys
@@ -17,11 +18,20 @@ sys.path.insert(0, str(REPO / "harness"))
 import recording as R  # noqa: E402
 
 
-def clip_names():
-    p = REPO / "data/gta-re/mvsync_clips.txt"
-    if not p.exists():
-        return {}
-    return {int(a, 16): b for a, b in (l.split(None, 1) for l in p.read_text().splitlines() if l.strip())}
+def clip_names(path):
+    """clip ptr -> short name (`pack:/walk.clip` -> `walk`)."""
+    lines = (path / "clips.txt").read_text().splitlines()
+    return {int(a, 16): b.removeprefix("pack:/").removesuffix(".clip") for a, b in (l.split(None, 1) for l in lines)}
+
+
+def trevor_clips():
+    """(name, duration rounded to 1e-3) -> <dict hash>/<name>."""
+    out = {}
+    for l in (REPO / "data/gta-re/mrf/clipinfo_trevor.txt").read_text().splitlines():
+        f = l.split()
+        if f[0] == "clip":
+            out[(f[4], round(float(f[3]), 3))] = f"{f[1]}/{f[4]}"
+    return out
 
 
 def targets(dumps, phase_pre):
@@ -58,7 +68,7 @@ def main():
     rec = R.load(str(path), {"sync_pf"})
     hook = next(h for h in rec.hooks.values() if h.name == "sync_pf")
     label = {d.id: d.label for d in hook.dumps}
-    names = clip_names()
+    names, trevor = clip_names(path), trevor_clips()
     pre = {}
     for c in rec.calls:
         if not a <= c.frame <= b:
@@ -68,12 +78,14 @@ def main():
             pre[(c.tid, c.seq)] = (c, dumps)
             continue
         c0, d0 = pre.pop((c.tid, c.seq))
+        t0, t1 = targets(d0, True), targets(dumps, False)
+        nms = [trevor.get((names[x["clip"]], round(x["dur"], 3))) for x in t0]
+        if not t0 or None in nms:
+            continue
         regs = R.regs(d0["regs"])
         sync_addr = next(x.addr for x in c0.dumps if label[x.id] == "sync")
         print(f"{c.frame} sync {sync_addr:x} first={regs['rdx'] & 0xff}")
-        t0, t1 = targets(d0, True), targets(dumps, False)
-        for x, y in zip(t0, t1):
-            nm = names.get(x["clip"], f"{x['clip']:x}")
+        for nm, x, y in zip(nms, t0, t1):
             ph0, ph1 = x["time"] / x["dur"], y["time"] / y["dur"]
             mp = " ".join(f"{p:.3f}:{q:.3f}" for p, q in x.get("map", []))
             print(f"  {nm:24} ph {ph0:.5f}->{ph1:.5f} d {x['delta']:.4f}->{y['delta']:.4f} w={x['weight']:.3f} "

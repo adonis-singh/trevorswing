@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Record the GTA locomotion test set under inline hooks, and log hook health between sessions.
 
-  gta-re/record_testset.py [name ...]     (default: every gta-re/pads/testset/*.pad)
+  gta-re/record_testset.py [--sync] [name ...]     (default: every gta-re/pads/testset/*.pad)
 
 Needs a running gta-re session (gta-re/session.py start). Loads frame, loco, mbr and phys specs once, then per pad
 script: session.py reset, the gta plugin commands in <name>.gtactl if present (one per line), rec_start ts_<name>,
 script, wait_script, rec_stop. Sessions land in
 data/recordings/gta/ts_<name>. Health lines (GTA frame counter, hook call counts, CRC of the hooked prologues) go to
-data/gta-re/hooktest.log.
+data/gta-re/hooktest.log. --sync also loads mvsync (every tag synchronizer step) and records sync_<name>; hooks
+load once per game run, so --sync and plain runs need separate games.
 """
 import os
 import subprocess
@@ -40,11 +41,15 @@ def health(tag):
 def main():
     subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "require"], check=True,
                    env=dict(os.environ, GTA_OWNER="gta-re"))
-    names = sys.argv[1:] or sorted(p.stem for p in PADS.glob("*.pad"))
+    args = sys.argv[1:]
+    sync = "--sync" in args
+    names = [a for a in args if a != "--sync"] or sorted(p.stem for p in PADS.glob("*.pad"))
+    prefix = "sync_" if sync else "ts_"
     loaded = ctl.send("stats")
+    assert ("sync_pf=" in loaded) == sync or "io_norm=" not in loaded, f"hooks of the other mode loaded: {loaded}"
     if "io_norm=" not in loaded:
         health("before-hooks")
-        for s in SPECS:
+        for s in SPECS + ["mvsync"] * sync:
             ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec"))
         health("hooks-installed")
     for n in names:
@@ -55,7 +60,7 @@ def main():
                 print(" ", line, "->", gtactl.send(line), flush=True)
         ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
         ctl.send("wait_frames", "30")
-        ctl.send("rec_start", f"ts_{n}")
+        ctl.send("rec_start", f"{prefix}{n}")
         ctl.send("script", str(PADS / f"{n}.pad"))
         ctl.send("wait_script")
         print(n, ctl.send("rec_stop"), flush=True)
