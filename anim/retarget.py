@@ -43,24 +43,11 @@ S = np.diag([-1.0, 1, 1])
 
 # dictionary -> [(clip name in GTA, MSM2 clip path under CLIPS without extension, mirrored)]
 DICTS = {
-    "trevorswing@swing": [
-        ("web_swing_rh_a", "swing/web_swing_rh_a_spiderman", False),
-        ("web_swing_lh_a", "swing/web_swing_rh_a_spiderman", True),
-    ],
-    "trevorswing@release": [
-        ("web_swing_release_mid", "swing_release/web_swing_release_mid_spiderman", False),
-        ("web_swing_jump_mid", "swing_jump/web_swing_jump_mid_spiderman", False),
-    ],
-    "trevorswing@kick": [
-        ("web_swing_kick_rh", "swing_kick/web_swing_kick_rh_spiderman", False),
-        ("web_swing_kick_lh", "swing_kick/web_swing_kick_rh_spiderman", True),
-    ],
     "trevorswing@zip": [
         ("web_zip_fwd", "web_zip/web_zip_fwd_spiderman", False),
     ],
     "trevorswing@launch": [
         ("webzip_tohandplant_fwd_short", "point_launch/webzip_tohandplant_fwd_short_spiderman", False),
-        ("handspring_fwd", "point_launch/handspring_fwd_spiderman", False),
     ],
     "trevorswing@land": [
         ("air_toland", "landing/air_toland_spiderman", False),

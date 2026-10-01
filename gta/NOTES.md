@@ -62,31 +62,26 @@ Proven by the anim workstream (docs/anim.md sections 1 and 4): generated `.ycd` 
 - **Track-ordering rule: `BoneIds` must be sorted by (track, bone id)**, as in every stock clip. In skeleton order
   the game loads and plays the clip but silently drops some tracks (the web arm stayed down and the `SKEL_ROOT`
   translation was ignored); CodeWalker accepts either order. `anim/ycdxml.py` sorts them.
-- Dictionaries (all 30 fps): `trevorswing@swing` web_swing_rh_a / web_swing_lh_a (181 frames),
-  `trevorswing@release` web_swing_release_mid (81) / web_swing_jump_mid (93), `trevorswing@kick`
-  web_swing_kick_rh / _lh (18), `trevorswing@zip` web_zip_fwd (81), `trevorswing@launch`
-  webzip_tohandplant_fwd_short (11) / handspring_fwd (34), `trevorswing@land` air_toland (14) / land_tocrouch (17).
+- Dictionaries (all 30 fps): `trevorswing@class` (the graph's baked classes, anim/bake_classes.py),
+  `trevorswing@zip` web_zip_fwd (81 frames), `trevorswing@launch` webzip_tohandplant_fwd_short (11),
+  `trevorswing@land` air_toland (14) / land_tocrouch (17).
 - The clips keep the body offset relative to the MSM2 entity: the MSM2 origin is at the feet, the GTA ped origin
   about 1 m above them, so a swing pose shows the body up to about 1 m above the ped origin.
 
 Runtime in the host (`gta/plugin/src/msm2host/anim.cpp`, docs/anim.md section 5):
 
 - The dictionaries are requested at host init and every traversal frame until resident.
-- Swing: `web_swing_rh_a` or `_lh_a` (web line to the right or left of the facing when the line attaches),
-  looped, `SET_ENTITY_ANIM_SPEED` 0 and `SET_ENTITY_ANIM_CURRENT_TIME` = Swing_Time every frame.
-  Swing_Time = sat(arc angle / 180), kept monotonic with a 0.002 minimum step as MSM2's fn_132c290. The arc angle
-  comes from the ported `msm2::Swing_ArcAngles` (0x132a410) on the stand-in rope.
-- One-shots on state changes, blended in over 0.25 s and holding their last frame while airborne:
-  - SwingRelease: web_swing_release_mid
-  - SwingJump: web_swing_jump_mid
-  - Zip: web_zip_fwd
-  - LaunchPull: webzip_tohandplant_fwd_short
-  - LaunchAir: handspring_fwd
-- Kick: web_swing_kick_rh/_lh blended in over 0.15 s. The stand-in fires it when the swing passes the bottom
-  (arc 90) with the stick pushed, once per line.
-- air_toland: when falling and the ground is less than the clip length (0.47 s) away at the current speed.
-  land_tocrouch: at the grounded handback. GTA locomotion takes over when it ends.
-- Jump and Fall have no retargeted clip. The last one-shot holds, or GTA's own pose shows if none played.
+- Swing and every Jump / Fall state (SwingRelease, SwingJump, LaunchAir included): the ported hero graph's newest
+  layer-0 instance plays as up to three baked grid clips of its class from `trevorswing@class`
+  (TASK_SCRIPTED_ANIMATION with the graph's weights), crossfaded in over the instance's blend time and held at the
+  instance's phase every frame. Jump and Fall get their class from SwingAnim::airEnter (HeroStateJump_OnEnter's
+  request).
+- One-shots on state changes, blended in over 0.25 s, running on time: Zip web_zip_fwd, LaunchPull
+  webzip_tohandplant_fwd_short.
+- air_toland: when falling and the ground is less than the clip length (0.47 s) away at the current speed; it holds
+  until the next state. land_tocrouch: at the grounded handback. GTA locomotion takes over when it ends.
+- A new anim task is forced to start on the frame it is requested (FORCE_PED_AI_AND_ANIMATION_UPDATE), so GTA's
+  own pose never shows between two clips.
 
 ## (b) Vehicles, attachment, ped reactions
 

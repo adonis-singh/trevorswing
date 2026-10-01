@@ -116,15 +116,8 @@ source within 3 cm on the landing clips, so no foot IK is applied. Hand position
 
 | dictionary | clip | MSM2 source | frames at 30 fps |
 |---|---|---|---|
-| trevorswing@swing | web_swing_rh_a | swing/web_swing_rh_a_spiderman | 181 |
-| trevorswing@swing | web_swing_lh_a | same, mirrored | 181 |
-| trevorswing@release | web_swing_release_mid | swing_release/web_swing_release_mid_spiderman | 81 |
-| trevorswing@release | web_swing_jump_mid | swing_jump/web_swing_jump_mid_spiderman | 93 |
-| trevorswing@kick | web_swing_kick_rh | swing_kick/web_swing_kick_rh_spiderman | 18 |
-| trevorswing@kick | web_swing_kick_lh | same, mirrored | 18 |
 | trevorswing@zip | web_zip_fwd | web_zip/web_zip_fwd_spiderman | 81 |
 | trevorswing@launch | webzip_tohandplant_fwd_short | point_launch/webzip_tohandplant_fwd_short_spiderman | 11 |
-| trevorswing@launch | handspring_fwd | point_launch/handspring_fwd_spiderman | 34 |
 | trevorswing@land | air_toland | landing/air_toland_spiderman | 14 |
 | trevorswing@land | land_tocrouch | landing/land_tocrouch_spiderman | 17 |
 
@@ -136,16 +129,14 @@ Files: `data/anim/ycd/<dict>.ycd` (+ `.ycd.xml`, `.roundtrip.xml`).
 per clip, `data/anim/renders/<clip>.png`: 5 frames x (front, side) views, MSM2 source left, GTA retarget right,
 left side blue, right side red.
 
-`web_swing_release_mid` and `web_zip_fwd` look alike: the two MSM2 source clips are identical from frame 20 on
-(same flip), and differ only in the first 20 frames.
-
 ### In game
 
 `data/venv/bin/python anim/ingame_shots.py 5` plays every clip on Trevor (flag 1, looped), holds it at phases
 0, 0.24, 0.48, 0.73, 0.97 with `anim_hold` and shoots from a script camera 4.5 m in front of and beside the ped.
 Sheets: `data/screenshots/anim/<clip>_ingame.png` (single shots `<clip>_p<phase%>_{front,side}.png`).
-All 11 clips play (`anim_playing` 1 on 109 of 110 shots; the one miss is the last side shot of
-`web_swing_rh_a`, which caught the ped back in idle, while the front shot at the same phase played).
+All 11 clips of the first pack played (`anim_playing` 1 on 109 of 110 shots; the one miss was the last side shot
+of `web_swing_rh_a`, which caught the ped back in idle, while the front shot at the same phase played). The swing,
+release, kick and handspring clips have since been replaced by the graph's baked classes (section 5).
 
 Reviewed against the Blender renders and an FK prediction from the same camera positions:
 - `web_swing_rh_a` at phase 0.48: right arm straight up the web line, left arm out and down, knees bent back,
@@ -263,8 +254,9 @@ arc, and the angle poses line up with the timeline.
    `anim/bake_swing.py --check`: this blend is within 1.1 degrees (local joint rotation) of the exact tree at
    off-grid points. Renders: `data/anim/renders/swingvar/sheet_f090.png`. Twist moves Trevor's web hand by up
    to 1.07 m, Lean by 1.8 m at the extremes. The wiggle layer is not baked (time-based, 12 degrees max).
-4. Transitions: release / jump / kick / zip / launch / land clips are one-shots started on state changes with the
-   graph's blend times (0.15 s into kicks, 0.25 s otherwise); their phase runs on time.
+4. Transitions: swing, Jump and Fall states play the graph's layer-0 class (the release, jump and kick classes
+   included); zip / launch pull / land clips are one-shots started on state changes, blended in over 0.25 s, their
+   phase running on time.
 5. Root motion: the port moves the ped (the swing is physics-driven in MSM2 too); clips stay in place. The
    rootmotion JSON is only needed for one-shots whose travel is authored (launch, handspring, zip ends).
 
