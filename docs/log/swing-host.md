@@ -2,6 +2,23 @@
 
 ## Handoff
 
+(2026-10-01 04:00)
+- Air states hosted on the ported code (7d10cca): `msm2host/air.{h,cpp}` runs the ported Jump/SwingJump/Fall
+  OnEnter, air motion vf41 and Update on one 0x3c0 driver image + 0x4e8 processor per state, from
+  `gta/plugin/tools/airtuning.py` (TSAIR002 `.tsair`, must sit next to the `.tst`: `makePorted` derives the path).
+  Regenerate: `python3 gta/plugin/tools/airtuning.py data/gta/tuning/high_swings.tsair testset/high_swings
+  testset/falls_landings`.
+- Tracker fall speed 0xf34660 ported (dcdc3a7, `port/tracker/fall_speed.cpp`), run once per host frame after the
+  mover with the previous frame's mover dt.
+- Tests: `tests/host/air_host` (host answers + driver post-state vs recordings, 38536 checks 0 mismatches, 18
+  sessions), `tests/tracker/tracker_fall_speed` (20742 checks 0 mismatches). airtest.{cpp,sh} removed.
+- STAND-INs left in the air host: anim answers (AnimDuration/Time/Rot), Root, Entity, TrackerSpeedScale,
+  MoverMode, SpeedStacks = 0 (no web-zip yet), fall assist 0xf14c70 (Target367) no-op, no platforms, Jump entered
+  from a template (no TransitionGroundJump). Fall is only entered with +0x358 = 0x3e (own config); other
+  values call `unhosted`.
+- Next: GTA session, HostZip wiring (zip-port), tracker fall mode/momentum (zip-port offered), the side-by-side
+  gaps from sidebyside 03:49.
+
 (2026-10-01 02:25)
 - Claim: replace the stand-in swing in the GTA plugin with the ported MSM2 swing states.
 - Done: `gta/plugin/src/msm2host/ported.{h,cpp}` (PortedTraversal, commit 42c732a), plugin uses it
@@ -37,3 +54,18 @@
   handles read as no hit like MSM2's getter).
 - Offline run over LS (swing_street.pad): jump at frame 30, swings at 43, 225, 426, 695 with anchors on
   buildings, releases at 212, 404, 596, landing on a roof at 750.
+
+## 2026-10-01 04:00: air states on the ported motion
+
+- One 0x3c0 driver image serves the JumpLocal/AirDriver/AirMotionDriver/FallDriver port views; frame order
+  CT -> Motion (Fall: FallFrameA) -> Update; release frame Swing CT -> TransitionSwingJump -> OnExit ->
+  JumpOnEnter -> Motion -> vf41 -> Update.
+- Terminal speed (0xf2fd50 reads tracker +0x154) is written by the tracker update 0xf34660 from HeroTraversalConfig
+  +0x68..+0x77 (fall gravity 27, terminal 55, terminal max 100, accel 10) and the mover velocity. Its dt is the
+  mover's +0x44c (previous frame): with the frame clock dt ~280 checks failed.
+- Fall config (vf20 0x12e99e0 / vf21 0x12e9a80): tracker override first, else for types 0xb/0x38 the config of the
+  jump type in driver +0x358 unless 0xf3c920(+0x358) or +0x358 == 0x3e. The host enters Fall only by a default
+  TransitionFall request (+0x358 = 0x3e).
+- Offline tse_game (rt_forward.pad, high_swings.tst): from 170 -835 30.5 jump 11.2 m/s -> swing at frame 343 ->
+  swing_jump 45.9 m/s; from 170 -835 80 fall at 27 m/s^2 -> swing 84 -> swing_jump 227 -> swing 460 -> swing_jump
+  491 (76.6 m/s) -> swing 504 -> swing_jump 583.
