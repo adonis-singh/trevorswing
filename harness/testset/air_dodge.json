@@ -1,0 +1,9 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/air_dodge.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateTraversalDodge": 3
+  },
+  "covers": "Peter: traversal dodges (B while falling or right after a swing jump) with the stick neutral, right, left, forward, back and diagonal, between swings that regain height."
+}
