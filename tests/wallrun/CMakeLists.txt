@@ -17,6 +17,8 @@ difftest(wallrun_wrjump_oracle wallrun_wrjump_oracle.cpp)
 target_link_libraries(wallrun_wrjump_oracle PRIVATE swingoracle)
 difftest(wallrun_jumpstate_oracle wallrun_jumpstate_oracle.cpp)
 target_link_libraries(wallrun_jumpstate_oracle PRIVATE swingoracle)
+difftest(wallrun_contour_oracle wallrun_contour_oracle.cpp)
+target_link_libraries(wallrun_contour_oracle PRIVATE swingoracle)
 
 # GTA host wall run (gta/plugin/src/msm2host/wallrun.cpp) on Linux over a box world.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
