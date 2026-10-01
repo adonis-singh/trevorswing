@@ -64,6 +64,12 @@ class Image:
                 return n
         return None
 
+    def section_end(self, rva):
+        for n, va, vs in self.sections:
+            if va <= rva < va + vs:
+                return va + vs
+        raise KeyError(hex(rva))
+
     # --- raw reads -------------------------------------------------------------------------------
     def bytes(self, rva, n):
         return bytes(self.mem[rva:rva + n])

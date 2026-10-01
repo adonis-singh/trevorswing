@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/vehicle/f27cf0.inc: GTA's vehicle wheel/body integrator job 0xf27cf0 and its whole call tree,
 # translated by engine/tools/lift.py. The names in the statements are defined in engine/src/vehicle/integrator.cpp.
+# Extra arguments go to lift.py (--probe FUNC_RVA for tse_vehicle_replay TSE_PROBE_CALL; never commit a probed .inc).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 D() { echo "--global $1=(gd$2+$3)"; }
@@ -36,4 +37,4 @@ args=(
   $(D 471d920 471d920 0)
   $(for o in 74 150 154 158 160 170 174 180 184 2e0 2e4 2e8 380 384 388; do printf -- '--global %x=(gd481dc00+0x%s) ' $((0x481dc00 + 0x$o)) $o; done)
 )
-python3 engine/tools/lift.py "${args[@]}" > engine/src/vehicle/f27cf0.inc
+python3 engine/tools/lift.py "${args[@]}" "$@" > engine/src/vehicle/f27cf0.inc

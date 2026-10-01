@@ -3,7 +3,7 @@
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
-      [--stack BYTES] > out.inc
+      [--stack BYTES] [--probe FUNC_RVA ...] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -22,6 +22,8 @@ targets to lift one at a time.
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
 for stack arguments).
+--probe FUNC_RVA: before every instruction of that lifted function, call extern "C" liftProbe(rva, g, x) with the
+register file (differential debugging against a single-stepped original; not for engine builds).
 
 <signature>: comma-separated parameters and return, e.g. 'rcx:ptr,rdx:ptr,xmm2:f32,xmm3:f32,s28:f32,s30:f32,s38:ptr->al'
 (sNN: stack argument at [entry rsp + 0xNN]; return al, eax, rax, xmm0 or void).
@@ -35,6 +37,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import capstone  # noqa: E402
 from capstone import x86  # noqa: E402
 from gta5 import BASE, img  # noqa: E402
+
+RDATA_WINDOW = 0x1000
 
 GPR64 = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"] + [f"r{i}" for i in range(8, 16)]
 GPR = {}
@@ -163,6 +167,7 @@ class Lifter:
         self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva)
         self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
+        self.probe = rva in prog.probes
         self.slotregs = {}  # register -> import slot it was loaded from (mov r, [rip+slot]; call r)
 
     def const(self, rva, size):
@@ -171,7 +176,7 @@ class Lifter:
     def reg(self, r):
         return self.md.reg_name(r)
 
-    def addr(self, i, op):
+    def addr(self, i, op, taken=False):
         m = op.mem
         if m.base == x86.X86_REG_RIP:
             target = i.address + i.size + m.disp - BASE
@@ -179,7 +184,9 @@ class Lifter:
                 return f"reinterpret_cast<uint64_t>({self.globals[target]})"
             if self.im.section_of(target) != ".rdata":
                 return f"G({target:#x}ull)"
-            return f"reinterpret_cast<uint64_t>({self.const(target, op.size)})"
+            # an address taken with lea is indexed (tables): copy the RDATA_WINDOW bytes from it, not the operand size
+            size = min(RDATA_WINDOW, self.im.section_end(target) - target) if taken else op.size
+            return f"reinterpret_cast<uint64_t>({self.const(target, size)})"
         parts = []
         if m.base:
             parts.append(f"g[{GPR[self.reg(m.base)][0]}]")
@@ -260,6 +267,8 @@ class Lifter:
             if a in self.skip:
                 continue
             self.out.append(f"    // {a:x}: {i.mnemonic} {i.op_str}")
+            if self.probe:
+                self.emit(f"liftProbe({a:#x}, g, reinterpret_cast<const uint8_t*>(x));")
             if a in self.pseudo:
                 p = self.pseudo[a]
                 self.emit("goto Lret;" if p[0] == "ret" else f"goto L{p[1]:x};")
@@ -551,7 +560,7 @@ class Lifter:
             return
         if m == "lea":
             d, s = ops
-            E(self.iwrite(i, d, self.addr(i, s)))
+            E(self.iwrite(i, d, self.addr(i, s, taken=True)))
             return
         if m in ("add", "sub", "cmp", "and", "or", "xor", "test"):
             d, s = ops
@@ -772,6 +781,10 @@ def main():
             prog.gs = args[k + 1]
             k += 2
             continue
+        if flag == "--probe":
+            prog.probes.add(int(args[k + 1], 16))
+            k += 2
+            continue
         if flag == "--stack":
             stack = int(args[k + 1], 0)
             k += 2
@@ -806,6 +819,8 @@ def main():
         print(f"// {len(bodies)} functions: {' '.join(f'{f:x}' for f in bodies)}")
     print(f"namespace f{rva:x} {{")
     print("struct Cpu {\n    __m128 x[16];\n    uint64_t g[16];\n};")
+    if prog.probes:
+        print('extern "C" void liftProbe(uint64_t rva, const uint64_t* g, const uint8_t* x);')
     for crva, (cname, size) in sorted(prog.consts.items()):
         data = prog.im.bytes(crva, size)
         print(f"alignas(16) static const uint8_t {cname}[{size}] = {{{', '.join(f'0x{b:02x}' for b in data)}}};")
@@ -853,14 +868,14 @@ class Program:
         self.gs = None  # --gs: address expression of the gs segment base (Windows TEB)
         self.calls, self.icalls, self.globals, self.sites = {}, {}, {}, {}
         self.consts = {}  # rva -> (name, size)
+        self.probes = set()  # --probe: function rvas
         self.todo, self.order = [], []
         self.open_sites = False  # --open-sites: unmapped indirect calls become liftBadTarget (fatal at run time)
         self.check = False  # --check: report every function that does not translate, then fail
         self.caller, self.current = {}, None
 
     def const(self, rva, size):
-        if rva not in self.consts:
-            self.consts[rva] = (f"k{rva:x}", max(size, 16))
+        self.consts[rva] = (f"k{rva:x}", max(size, 16, self.consts.get(rva, ("", 0))[1]))
         return self.consts[rva][0]
 
     def need(self, rva):
