@@ -16,10 +16,10 @@ x, y, roof z, heading: where the hero path starts and the direction it leaves in
 run: Trevor stands on the spot facing its heading (GTA turns a moving ped towards the stick direction gradually, so
 he must already face it). The script's opening rows up to the first left-stick or button row (MSM2's camera turn) are
 played once with the camera behind him to measure GTA's camera yaw change; the camera then starts at the relative
-heading after which that turn leaves the first stick row's direction on the spot heading. On foot is GTA's own
-movement, which covers a different distance than the MSM2 hero's before the first RT row (the hand-over to the
-host), so the rows before it are played once from the spot and Trevor then starts the difference further along
-the heading (on GTA's collision there, from a downward ray), level with the hero at the hand-over. Then the
+heading after which that turn leaves the first stick row's direction on the spot heading. Trevor's on-foot
+movement (GTA's) covers a different distance than the MSM2 hero's before the first RT row (the hand-over to the
+traversal), so the rows before it are played once from the spot and Trevor then starts the difference further
+along the heading (on GTA's collision there, from a downward ray), level with the hero at the hand-over. Then the
 whole script plays through the plugin's `padscript` command (msm2host/padscript.h: one row per frame, MSM2's A is
 also GTA's jump while GTA drives the ped, RT is the mode switch) while the plugin logs sbs_<cfg>.csv and capture.py
 records GTA's gamescope (sbs_<cfg>.mkv). sbs_<cfg>.json: config, padscript_start (GTA frame of script frame 0), clock
@@ -116,12 +116,14 @@ def run(cfg_path: Path) -> None:
             raise RuntimeError(f"no ground {d:.2f} m ahead of the spot")
         return {"x": x, "y": y, "z": float(r["pos"].split(",")[2]), "heading": sp["heading"]}
 
-    for _ in range(60):
-        if parse(send("swing"))["active"] == "0":
-            break
-        frames(10)
-    else:
-        raise RuntimeError("traversal still active 600 frames after the previous run")
+    def idle() -> None:
+        for _ in range(60):
+            if parse(send("swing"))["active"] == "0":
+                return
+            frames(10)
+        raise RuntimeError("traversal still active after 600 frames")
+
+    idle()
     s = ahead(0)
 
     def place(cam_rel: float) -> float:
@@ -171,6 +173,7 @@ def run(cfg_path: Path) -> None:
     export, s0 = msm2_export(ROOT / cfg["msm2"])
     ex = {int(r["frame"]) - s0: r for r in csv.DictReader(open(export))}
     msm2_m = math.dist(*[(float(ex[f]["px"]), float(ex[f]["pz"])) for f in (0, rt)])
+    idle()
     s = ahead(msm2_m - gta_m)
     print(f"by the RT row {rt}: MSM2 hero {msm2_m:.2f} m, Trevor {gta_m:.2f} m from the spot; start {s}", flush=True)
     cam_err = place(cam_rel)
