@@ -95,9 +95,17 @@ hook wh_b f5d3c0
   pre  lst    rcx 0x10
   pre  st     [rcx]+0x48 0x2508
   post st     [@rcx]+0x48 0x2508
-# Attach test (outer hook also in wallrun.spec): the component around it.
+# Attach test 0xf60490(H, &point, &normal, &entity, dir*, vel*, range, force) (also in wallrun.spec).
 hook tw_attach f60490
+  pre  regs
+  pre  stk    rsp 0x48
+  pre  dir    [rsp+0x28] 12
+  pre  vel    [rsp+0x30] 12
   pre  st     rcx+0x48 0x2508
+  post regs
+  post p      @rdx 12
+  post n      @r8 12
+  post h      @r9 4
   post st     @rcx+0x48 0x2508
 # Engine answers inside WallHunter.
 hook wrx_stick 144e060
