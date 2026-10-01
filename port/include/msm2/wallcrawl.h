@@ -9,8 +9,8 @@
 
 namespace msm2::wallcrawl {
 
-// HeroStateWallCrawlMoveLocal (0x2a8 bytes), the fields the motion reads and writes.
-struct MoveLocal {
+// HeroStateWallCrawlBaseLocal (0x1e8 bytes): the start of every crawl Local.
+struct BaseLocal {
   uint8_t pad0[0x18];
   float timeScale;      // +0x18
   uint8_t pad1c[0x144 - 0x1c];
@@ -22,6 +22,15 @@ struct MoveLocal {
   float savedFade;      // +0x1d8: [actor] +0x9c / 16384 kept while the camera hides the hero
   uint8_t hidden;       // +0x1dc
   uint8_t pad1dd[0xb];
+};
+static_assert(offsetof(BaseLocal, timeScale) == 0x18 && offsetof(BaseLocal, wall) == 0x144 &&
+              offsetof(BaseLocal, base) == 0x184 && offsetof(BaseLocal, look) == 0x1c4 &&
+              offsetof(BaseLocal, savedFade) == 0x1d8 && offsetof(BaseLocal, hidden) == 0x1dc &&
+              sizeof(BaseLocal) == 0x1e8);
+
+// HeroStateWallCrawlMoveLocal (0x2a8 bytes), the fields the motion reads and writes.
+struct MoveLocal {
+  BaseLocal b;
   int32_t speedMode;    // +0x1e8: 0x17 slow, 0x18 fast, 0x19 boost
   int32_t prevMode;     // +0x1ec: speedMode after the last frame
   float modeTime;       // +0x1f0: time a lower requested mode has waited
@@ -58,9 +67,7 @@ struct MoveLocal {
   uint8_t reversed;     // +0x2a5
   uint8_t pad2a6[2];
 };
-static_assert(offsetof(MoveLocal, wall) == 0x144 && offsetof(MoveLocal, base) == 0x184 &&
-              offsetof(MoveLocal, look) == 0x1c4 && offsetof(MoveLocal, hidden) == 0x1dc &&
-              offsetof(MoveLocal, stickMag) == 0x1d0 && offsetof(MoveLocal, speedMode) == 0x1e8 &&
+static_assert(offsetof(MoveLocal, speedMode) == 0x1e8 &&
               offsetof(MoveLocal, clipHash) == 0x1f8 && offsetof(MoveLocal, disp) == 0x204 &&
               offsetof(MoveLocal, frame) == 0x21c && offsetof(MoveLocal, endPhase) == 0x28c &&
               offsetof(MoveLocal, f29c) == 0x29c &&
@@ -120,6 +127,14 @@ class BaseWorld {
   virtual Mat4 Bone(uint32_t hash) = 0;                   // 0x2b15dc0([actor], buf, hash)
   virtual int16_t Fade() = 0;                             // [actor] +0x9c
   virtual void SetFade(int16_t v) = 0;                    // [actor] +0x9c = v, 0x2cf6400([actor], -1)
+  virtual void SetFacing(const Vec3& v) = 0;              // 0x10bb390([cache+0xf0], v, 0)
+
+  // Base motion 0x13dbf30.
+  virtual Vec3 MoverUp() = 0;                             // [cache+0xf8] +0x60c
+  virtual Vec3 Facing() = 0;                              // 0x10bace0([cache+0xf0], buf)
+  // With the actor's components 0xc22ae20 and 0xb1e7120 and [B+0x50] non-null: 0x348a940([B+0x50],
+  // 0x4453c00, 0x73420c96, 0.02, mag, ang), true. False otherwise, mag and ang untouched.
+  virtual bool StickPolar(float* mag, float* ang) = 0;
 };
 
 // Calls the motion makes, in the order the original makes them.
@@ -137,7 +152,6 @@ class MoveWorld : public BaseWorld {
   virtual void TrackerSteer(Vec3* dir, float* mag, float k, const Vec3& v2f8, float ang) = 0;
   virtual Mat4 CameraXform() = 0;                                       // HeroCameraManager vf+0x80
   virtual uint32_t Random() = 0;                                        // 0x307ec20
-  virtual void SetFacing(const Vec3& v) = 0;                            // 0x10bb390([cache+0xf0], v, 0)
 
   // Batch 0x13ee5e0 after the motion.
   virtual bool AnimLayer(uint32_t hash) = 0;              // 0x28cc1a0([driver+0x120], hash) != 0
@@ -198,9 +212,23 @@ float Approach(float cur, float tgt, float acc, float dec, float dt);
 // Phase B step 0x13dca40 (Move's batch B 0x13ed1e0): state callback, vf23 0x13dc3f0 (wall = entity matrix,
 // base = its inverse), every 0.1 s (or in the first frame) the look message (look, stickMag), the look
 // direction (Norm(look), or xform row 2 when every |component| <= 0.01) and vf20 0x13dc060.
-void PhaseB(MoveLocal& d, float dt, const Mat4& xform, BaseWorld& w);
+void PhaseB(BaseLocal& d, float dt, const Mat4& xform, BaseWorld& w);
+// vf23 0x13dc3f0: wall = the crawl entity's matrix (identity without one), base = Inverse(wall).
+void UpdateWall(BaseLocal& d, BaseWorld& w);
 // vf20 0x13dc060 (all crawl states): distance from the view to 7 hero bones; under 1 the hero's fade is saved
 // and zeroed, over 1.1 it is restored.
-void CameraFade(MoveLocal& d, const Mat4& xform, BaseWorld& w);
+void CameraFade(BaseLocal& d, const Mat4& xform, BaseWorld& w);
+
+// Output of 0x144dd70.
+struct StickFacing {
+  Vec3 dir;
+  float mag, ang;
+};
+// 0x144dd70(actor, &face, &up, &camFwd, &out): stick magnitude/angle (angle snapped to the 4 axes); above 0.4
+// the direction at that angle from camFwd projected on the plane of up, else face.
+StickFacing StickRelative(const Vec3& face, const Vec3& up, const Vec3& camFwd, BaseWorld& w);
+// vf19 0x13dbf30 (Idle, Perch, Corner, ToZip, WallRunToWallCrawl): look/stickMag/stickAng from StickRelative
+// with the view's row 2 and the mover up; the look becomes the facing.
+void BaseMotion(BaseLocal& d, BaseWorld& w);
 
 }  // namespace msm2::wallcrawl

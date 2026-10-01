@@ -14,13 +14,13 @@ Vec3 ToFrame(const Vec3& s, const Mat3& m) {
 }
 // moveDir in world space, the grouping of the two steer helpers' alternate-angle test.
 Vec3 MoveWorldAlt(const MoveLocal& d) {
-  const Vec3 p = d.moveDir, r0 = V(d.wall.r[0]), r1 = V(d.wall.r[1]), r2 = V(d.wall.r[2]);
+  const Vec3 p = d.moveDir, r0 = V(d.b.wall.r[0]), r1 = V(d.b.wall.r[1]), r2 = V(d.b.wall.r[2]);
   return {D(p.y, r1.x, p.x, r0.x, p.z, r2.x), D(p.y, r1.y, p.x, r0.y, p.z, r2.y),
           D(p.y, r1.z, p.x, r0.z, p.z, r2.z)};
 }
 // moveDir in world space, the grouping of the helpers' return value.
 Vec3 MoveWorldOut(const MoveLocal& d) {
-  const Vec3 p = d.moveDir, r0 = V(d.wall.r[0]), r1 = V(d.wall.r[1]), r2 = V(d.wall.r[2]);
+  const Vec3 p = d.moveDir, r0 = V(d.b.wall.r[0]), r1 = V(d.b.wall.r[1]), r2 = V(d.b.wall.r[2]);
   return {D(p.x, r0.x, p.y, r1.x, p.z, r2.x), D(p.y, r1.y, p.x, r0.y, p.z, r2.y),
           D(p.y, r1.z, p.x, r0.z, p.z, r2.z)};
 }
@@ -139,7 +139,7 @@ Vec3 SteerCamera(MoveLocal& d, const MoveEnv& e, MoveWorld& w) {
 }
 
 void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
-  const Vec3 r0 = V(d.wall.r[0]), r1 = V(d.wall.r[1]), r2 = V(d.wall.r[2]);
+  const Vec3 r0 = V(d.b.wall.r[0]), r1 = V(d.b.wall.r[1]), r2 = V(d.b.wall.r[2]);
   const Mat3 Lo = MulMat3(d.frame, Wall(d));
   const Vec3 U = w.PlatformUp();
   const Vec3 G = e.moverUp;
@@ -153,7 +153,7 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
                   float(sf(A.x) * G.y - sf(A.y) * G.x)};
   const bool flip = !(D(A.x, Lo.r[0].x, A.y, Lo.r[0].y, A.z, Lo.r[0].z) >= 0.0f);
   const Mat3 Bs = BasisFromDirY(G, Norm(S));
-  d.frame = MulMat3(Bs, Mat3{{V(d.base.r[0]), V(d.base.r[1]), V(d.base.r[2])}});
+  d.frame = MulMat3(Bs, Mat3{{V(d.b.base.r[0]), V(d.b.base.r[1]), V(d.b.base.r[2])}});
 
   // Facing projected off the new frame up.
   const Vec3 f = d.faceDir;
@@ -166,9 +166,9 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   const Vec3 Fd = Nonzero(pr) ? Norm(pr) : x2;
 
   const stick::Args sa{true, F(0x3ca3d70a), 0.0f, nullptr, stick::kMoveX, stick::kMoveY, false, true, 0xcf8dea56};
-  w.Stick(sa, &d.stickMag, &d.stickAng);
+  w.Stick(sa, &d.b.stickMag, &d.b.stickAng);
   const bool hold = e.hasObj && w.ObjHold() >= F(0x3d23d70a);
-  float mag = d.stickMag;
+  float mag = d.b.stickMag;
   bool low = F(0x3ca3d70a) > mag;
   if (low) {
     const float rt = float(sf(dt) + d.releaseTime);
@@ -176,8 +176,8 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
     if (!(rt >= F(0x3d4ccccd))) {
       mag = d.heldMag;
       low = false;
-      d.stickMag = mag;
-      d.stickAng = d.heldAng;
+      d.b.stickMag = mag;
+      d.b.stickAng = d.heldAng;
     }
   } else {
     d.releaseTime = 0.0f;
@@ -241,16 +241,16 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   int steer = 0;  // 1 stick, 2 camera
   if (absUG >= thr) {
     if (!low && (!d.resteer || F(0x3e4ccccd) > e.tracker50 || forced)) steer = 1;
-  } else if (!(F(0x3ca3d70a) >= d.stickMag) && (F(0x3e4ccccd) > e.tracker50 || forced || hold || trk)) {
+  } else if (!(F(0x3ca3d70a) >= d.b.stickMag) && (F(0x3e4ccccd) > e.tracker50 || forced || hold || trk)) {
     steer = 2;
   }
   if (steer) {
     d.altTime = float(sf(d.altTime) - dt);
     d.resteer = 0;
-    d.angle = d.stickAng;
+    d.angle = d.b.stickAng;
     V70 = steer == 1 ? SteerStick(d, w) : SteerCamera(d, e, w);
   } else {
-    if (!std::islessgreater(d.angle, F(0x7149f2ca))) d.angle = d.stickAng;
+    if (!std::islessgreater(d.angle, F(0x7149f2ca))) d.angle = d.b.stickAng;
     if (!(absUG >= thr)) d.resteer = 1;
     d.altAngle = d.angle;
     d.altTime = 0.5f;
@@ -259,9 +259,9 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
 
   if (trk) {
     Vec3 dir = V70;
-    float m = d.stickMag;
-    w.TrackerSteer(&dir, &m, F(0x3e99999a), e.mover2f8, d.stickAng);
-    d.stickMag = m;
+    float m = d.b.stickMag;
+    w.TrackerSteer(&dir, &m, F(0x3e99999a), e.mover2f8, d.b.stickAng);
+    d.b.stickMag = m;
     d.mag = m;
     V70 = dir;
   }
@@ -270,7 +270,7 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
       d.forcedDir = ToFrame(V70, Bs);
       d.forcedDir2 = d.forcedDir;
     }
-    if (!(F(0x3ca3d70a) >= d.stickMag)) {
+    if (!(F(0x3ca3d70a) >= d.b.stickMag)) {
       const Vec3 q = d.forcedDir;
       const Vec3 qw = {D(q.x, Bs.r[0].x, q.y, Bs.r[1].x, q.z, Bs.r[2].x),
                        D(q.x, Bs.r[0].y, q.y, Bs.r[1].y, q.z, Bs.r[2].y),
@@ -294,7 +294,7 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
                        float(sf(R.y) * V80.x - sf(R.x) * V80.y)};
     V80 = Rotate(V80, AxisAngle(axis, F(0x3d0efa35)));
   }
-  const sf k = narrow(sd(e.clockDt)) * d.timeScale;
+  const sf k = narrow(sd(e.clockDt)) * d.b.timeScale;
   const float c1 = float(k * e.moverRates.x), c2 = float(k * e.moverRates.y), c3 = float(k * e.moverRates.z);
   if (!(D(V80.y, V70.y, V80.x, V70.x, V80.z, V70.z) >= F(0xbf7d70a4)))
     V80 = RotateAxisAngle(V80, b1, F(0x3c8efa35));

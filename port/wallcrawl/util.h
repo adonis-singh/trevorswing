@@ -20,7 +20,7 @@ inline Vec3 V(const Vec4& v) { return {v.x, v.y, v.z}; }
 inline float Abs(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) & 0x7fffffffu); }
 // vmaxss(vmaxss(|z|,|y|),|x|) > 0: the test of the inline Norm.
 inline bool Nonzero(const Vec3& v) { return fmax_sse(fmax_sse(Abs(v.z), Abs(v.y)), Abs(v.x)) > 0.0f; }
-inline Mat3 Wall(const MoveLocal& d) { return {{V(d.wall.r[0]), V(d.wall.r[1]), V(d.wall.r[2])}}; }
+inline Mat3 Wall(const MoveLocal& d) { return {{V(d.b.wall.r[0]), V(d.b.wall.r[1]), V(d.b.wall.r[2])}}; }
 inline bool Eq0(float x) { return !std::islessgreater(x, 0.0f); }
 
 }  // namespace msm2::wallcrawl::util

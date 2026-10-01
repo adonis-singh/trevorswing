@@ -201,6 +201,9 @@ struct ReplayWorld final : MoveWorld {
   Mat4 Bone(uint32_t) override { std::abort(); }
   int16_t Fade() override { std::abort(); }
   void SetFade(int16_t) override { std::abort(); }
+  Vec3 MoverUp() override { std::abort(); }
+  Vec3 Facing() override { std::abort(); }
+  bool StickPolar(float*, float*) override { std::abort(); }
 };
 
 std::deque<const ts::Call*> within(const std::vector<ts::Call>& calls, size_t& cur, const ts::Call& outer) {

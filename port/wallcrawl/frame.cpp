@@ -1,6 +1,6 @@
 // HeroStateWallCrawlMoveLocal move batch 0x13ee5e0: vf28 0x13ec700 (with 0x13e7c20, 0x13ee820), vf29 0x13ec820
 // (with 0x13ed940, 0x3113e30) and the frame message.
-#include "base.h"
+#include "util.h"
 
 namespace msm2::wallcrawl {
 namespace {
@@ -125,7 +125,7 @@ void Clip(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   d.clipPhase = F(0x7149f2ca);
   d.clipHash = 0;
   const uint32_t h = e.altClip ? 0xd767df82 : 0x428afc8e;
-  if (w.AnimLayer(h) && kIdle > d.stickMag) {
+  if (w.AnimLayer(h) && kIdle > d.b.stickMag) {
     const float f = ClipPhase(w);
     if (f >= 0.0f) {
       d.clipPhase = f;
@@ -137,7 +137,7 @@ void Clip(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   AimEnd(d, dt, e, w);
   if (!d.forceFace) return;
   const float t = w.AnimTime();
-  if ((t > d.endPhase && kIdle < d.stickMag) || !e.animA0 || e.animA8) {
+  if ((t > d.endPhase && kIdle < d.b.stickMag) || !e.animA0 || e.animA8) {
     d.forceFace = 0;
     d.clipHash = h;
     w.ObjMode(1);
@@ -155,7 +155,7 @@ void Displace(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   const Vec3 v{float(vx - sf(n.x) * k), float(vy - sf(n.y) * k), float(vz - sf(n.z) * k)};
   const float speed = Approach(fmin_sse(Len(v), e.cfg.maxSpeed), tgt, 10.0f, 15.0f, dt);
 
-  const Vec3 F0 = d.faceDir, r0 = V(d.wall.r[0]), r1 = V(d.wall.r[1]), r2 = V(d.wall.r[2]);
+  const Vec3 F0 = d.faceDir, r0 = V(d.b.wall.r[0]), r1 = V(d.b.wall.r[1]), r2 = V(d.b.wall.r[2]);
   const Vec3 fw{D(F0.y, r1.x, F0.x, r0.x, F0.z, r2.x), D(F0.y, r1.y, F0.x, r0.y, F0.z, r2.y),
                 D(F0.y, r1.z, F0.x, r0.z, F0.z, r2.z)};
   d.disp = {float(sf(fw.x) * speed * dt), float(sf(fw.y) * speed * dt), float(sf(fw.z) * speed * dt)};
@@ -218,7 +218,5 @@ void Frame(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   d.prevMode = d.speedMode;
 }
 
-void PhaseB(MoveLocal& d, float dt, const Mat4& xform, BaseWorld& w) { base::PhaseB(d, dt, xform, w); }
-void CameraFade(MoveLocal& d, const Mat4& xform, BaseWorld& w) { base::CameraFade(d, xform, w); }
 
 }  // namespace msm2::wallcrawl
