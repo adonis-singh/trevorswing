@@ -10,6 +10,43 @@
 namespace msm2 {
 
 #pragma pack(push, 1)
+struct WallRunSpeedSetup {  // 0x40 bytes, Hero::WallRunSpeedSetup (vtable 0x5829330)
+  uint64_t vtable;  // +0x0
+  float total_min;  // +0x8 TotalSpeedMin (0)
+  float settle_min;  // +0xc SettleSpeedMin (5)
+  float settle_max;  // +0x10 SettleSpeedMax (7)
+  float settle_accel;  // +0x14 SettleAccel (10)
+  float decel_min;  // +0x18 SettleDecelMin (10)
+  float decel_max;  // +0x1c SettleDecelMax (10)
+  float decel_gap_min;  // +0x20 SettleDecelGapMin (5)
+  float decel_gap_max;  // +0x24 SettleDecelGapMax (20)
+  float total_max;  // +0x28 TotalSpeedMax (50)
+  float f2c;  // +0x2c (50)
+  float f30;  // +0x30 (0)
+  float f34;  // +0x34 (0)
+  float f38;  // +0x38 (0.5)
+  float f3c;  // +0x3c (0.5)
+};
+struct WallRunSpeedPair {  // 0x90 bytes, speed setup config (0x107c6f0 / 0x107ce90)
+  uint8_t pad_0[0x10];
+  WallRunSpeedSetup lo;  // +0x10 stick magnitude at WallRunConfig.stick_lo
+  WallRunSpeedSetup hi;  // +0x50 stick magnitude at WallRunConfig.stick_hi
+};
+struct WallRunConfig {  // 0xb8 bytes, wall run config (0x107dd60)
+  uint8_t pad_0[0x90];
+  float stick_lo;  // +0x90 speed setup blend: stick magnitude ramp start
+  float stick_hi;  // +0x94 ramp end
+  uint8_t pad_98[0x18];
+  float fb0;  // +0xb0 0x1414020
+  float fb4;  // +0xb4 0x1414020
+};
+struct WallRunAngleConfig {  // 0x6c bytes, wall run config (0x107d060)
+  uint8_t pad_0[0x5c];
+  float angle_min;  // +0x5c degrees: speed_angle ramp start
+  float angle_max;  // +0x60 ramp end
+  float target_scale;  // +0x64 speed target scale at angle_max
+  float rate_scale;  // +0x68 settle deceleration scale at angle_max
+};
 struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x546d1b8)
   uint8_t pad_0[0x10];
   uint64_t actor;  // +0x10 component actor (transform at [+0])
@@ -30,20 +67,29 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   uint8_t pad_21c[0x4];
   float timer220;  // +0x220 counts down
   float timer224;  // +0x224 counts down
-  uint8_t pad_228[0x10];
+  uint8_t pad_228[0x4];
+  uint8_t speed_init;  // +0x22c set once the entry speed floor TotalSpeedMin is applied
+  uint8_t pad_22d[0xb];
   float timer238;  // +0x238 counts down
   uint8_t pad_23c[0x4];
   Vec3 l_vel_dir;  // +0x240 local of +0x24c
   Vec3 vel_dir;  // +0x24c velocity direction (world)
   float speed;  // +0x258
   float speed_target;  // +0x25c
-  uint8_t pad_260[0x14];
+  float settle_hold;  // +0x260 counts down; the speed settles while 0 or below target
+  float settle_time;  // +0x264 += dt while settling
+  float settle_ramp;  // +0x268 deceleration ramp time
+  uint8_t pad_26c[0x8];
   Vec3 w274;  // +0x274 world of +0x280
   Vec3 l280;  // +0x280
   uint8_t pad_28c[0xc];
   Vec3 l298;  // +0x298
   Vec3 w2a4;  // +0x2a4
-  uint8_t pad_2b0[0x54];
+  uint8_t pad_2b0[0x41];
+  uint8_t cfg_sel1;  // +0x2f1 config selector (0x107c6f0 / 0x107ce90)
+  uint8_t pad_2f2[0x1];
+  uint8_t cfg_sel0;  // +0x2f3 config selector (0x107c6f0 / 0x107ce90 / 0x107d060)
+  uint8_t pad_2f4[0x10];
   Vec3 l_vel;  // +0x304 local of +0x310
   Vec3 vel;  // +0x310 blended velocity (world)
   uint8_t pad_31c[0x4];
@@ -65,13 +111,44 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   Vec3 stick_dir;  // +0x3f8 StickWorldDirection
   float stick_mag;  // +0x404
   float stick_angle;  // +0x408
-  uint8_t pad_40c[0x50];
+  uint8_t pad_40c[0x8];
+  float speed_angle;  // +0x414 radians; scales the speed target and settle rate (0x107d060 config)
+  uint8_t pad_418[0x44];
   Vec3 l_disp;  // +0x45c local of +0x468
   Vec3 disp;  // +0x468 displacement toward the wall (world)
   uint8_t pad_474[0x4];
 };
 #pragma pack(pop)
 
+static_assert(offsetof(WallRunSpeedSetup, vtable) == 0x0);
+static_assert(offsetof(WallRunSpeedSetup, total_min) == 0x8);
+static_assert(offsetof(WallRunSpeedSetup, settle_min) == 0xc);
+static_assert(offsetof(WallRunSpeedSetup, settle_max) == 0x10);
+static_assert(offsetof(WallRunSpeedSetup, settle_accel) == 0x14);
+static_assert(offsetof(WallRunSpeedSetup, decel_min) == 0x18);
+static_assert(offsetof(WallRunSpeedSetup, decel_max) == 0x1c);
+static_assert(offsetof(WallRunSpeedSetup, decel_gap_min) == 0x20);
+static_assert(offsetof(WallRunSpeedSetup, decel_gap_max) == 0x24);
+static_assert(offsetof(WallRunSpeedSetup, total_max) == 0x28);
+static_assert(offsetof(WallRunSpeedSetup, f2c) == 0x2c);
+static_assert(offsetof(WallRunSpeedSetup, f30) == 0x30);
+static_assert(offsetof(WallRunSpeedSetup, f34) == 0x34);
+static_assert(offsetof(WallRunSpeedSetup, f38) == 0x38);
+static_assert(offsetof(WallRunSpeedSetup, f3c) == 0x3c);
+static_assert(sizeof(WallRunSpeedSetup) == 0x40);
+static_assert(offsetof(WallRunSpeedPair, lo) == 0x10);
+static_assert(offsetof(WallRunSpeedPair, hi) == 0x50);
+static_assert(sizeof(WallRunSpeedPair) == 0x90);
+static_assert(offsetof(WallRunConfig, stick_lo) == 0x90);
+static_assert(offsetof(WallRunConfig, stick_hi) == 0x94);
+static_assert(offsetof(WallRunConfig, fb0) == 0xb0);
+static_assert(offsetof(WallRunConfig, fb4) == 0xb4);
+static_assert(sizeof(WallRunConfig) == 0xb8);
+static_assert(offsetof(WallRunAngleConfig, angle_min) == 0x5c);
+static_assert(offsetof(WallRunAngleConfig, angle_max) == 0x60);
+static_assert(offsetof(WallRunAngleConfig, target_scale) == 0x64);
+static_assert(offsetof(WallRunAngleConfig, rate_scale) == 0x68);
+static_assert(sizeof(WallRunAngleConfig) == 0x6c);
 static_assert(offsetof(WallRunMove, actor) == 0x10);
 static_assert(offsetof(WallRunMove, state_start) == 0xe0);
 static_assert(offsetof(WallRunMove, msgdesc) == 0xf8);
@@ -83,15 +160,21 @@ static_assert(offsetof(WallRunMove, to_local) == 0x184);
 static_assert(offsetof(WallRunMove, time) == 0x218);
 static_assert(offsetof(WallRunMove, timer220) == 0x220);
 static_assert(offsetof(WallRunMove, timer224) == 0x224);
+static_assert(offsetof(WallRunMove, speed_init) == 0x22c);
 static_assert(offsetof(WallRunMove, timer238) == 0x238);
 static_assert(offsetof(WallRunMove, l_vel_dir) == 0x240);
 static_assert(offsetof(WallRunMove, vel_dir) == 0x24c);
 static_assert(offsetof(WallRunMove, speed) == 0x258);
 static_assert(offsetof(WallRunMove, speed_target) == 0x25c);
+static_assert(offsetof(WallRunMove, settle_hold) == 0x260);
+static_assert(offsetof(WallRunMove, settle_time) == 0x264);
+static_assert(offsetof(WallRunMove, settle_ramp) == 0x268);
 static_assert(offsetof(WallRunMove, w274) == 0x274);
 static_assert(offsetof(WallRunMove, l280) == 0x280);
 static_assert(offsetof(WallRunMove, l298) == 0x298);
 static_assert(offsetof(WallRunMove, w2a4) == 0x2a4);
+static_assert(offsetof(WallRunMove, cfg_sel1) == 0x2f1);
+static_assert(offsetof(WallRunMove, cfg_sel0) == 0x2f3);
 static_assert(offsetof(WallRunMove, l_vel) == 0x304);
 static_assert(offsetof(WallRunMove, vel) == 0x310);
 static_assert(offsetof(WallRunMove, l_point) == 0x320);
@@ -111,6 +194,7 @@ static_assert(offsetof(WallRunMove, w3ec) == 0x3ec);
 static_assert(offsetof(WallRunMove, stick_dir) == 0x3f8);
 static_assert(offsetof(WallRunMove, stick_mag) == 0x404);
 static_assert(offsetof(WallRunMove, stick_angle) == 0x408);
+static_assert(offsetof(WallRunMove, speed_angle) == 0x414);
 static_assert(offsetof(WallRunMove, l_disp) == 0x45c);
 static_assert(offsetof(WallRunMove, disp) == 0x468);
 static_assert(sizeof(WallRunMove) == 0x478);

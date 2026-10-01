@@ -19,4 +19,18 @@ float Clearance(float cfg_b0, float cfg_b4, float mover_78, const float* w_1c84)
 // (saturated), returns SlerpDir(-b, side, t).
 Vec3 TurnAway(const Vec3& a, const Vec3& b);
 
+// Config blocks the speed step looks up through cache+0x80.
+struct SpeedConfigs {
+  const WallRunSpeedPair* a;       // 0x107c6f0(cfg_sel0, cfg_sel1)
+  const WallRunSpeedPair* b;       // 0x107ce90(cfg_sel0, cfg_sel1)
+  const WallRunConfig* run;        // 0x107dd60
+  const WallRunAngleConfig* angle; // 0x107d060(cfg_sel0)
+};
+// 0x14249a0: Lerp14(Lerp14(a.lo, a.hi, s), Lerp14(b.lo, b.hi, s), max(vel_dir.y, 0)),
+// s = Ramp(stick_mag, run.stick_lo, run.stick_hi). The vtable field of the result is 0.
+WallRunSpeedSetup SpeedSetup(const WallRunMove& d, const SpeedConfigs& c);
+// 0x1423940(this, dt): entry floor, settle target (scaled by the speed_angle ramp), settle hold timer, and
+// MoveTowards of speed at SettleAccel (below target) or the gap/ramp-scaled deceleration. Returns the speed.
+float Speed(WallRunMove& d, const SpeedConfigs& c, float dt);
+
 }  // namespace msm2::wallrun

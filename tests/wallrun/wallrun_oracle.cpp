@@ -45,6 +45,14 @@ struct Rng {
 
 std::span<const uint8_t> span_of(const void* p, size_t n) { return {static_cast<const uint8_t*>(p), n}; }
 
+WallRunSpeedPair g_a, g_b;
+WallRunConfig g_run;
+WallRunAngleConfig g_angle;
+MSABI const void* cfg_a(void*, uint8_t, uint8_t) { return &g_a; }
+MSABI const void* cfg_b(void*, uint8_t, uint8_t) { return &g_b; }
+MSABI const void* cfg_run(void*) { return &g_run; }
+MSABI const void* cfg_angle(void*, uint8_t) { return &g_angle; }
+
 void fill_frame(Rng& r, Mat4& m, bool rigid) {
   if (rigid) {
     Vec3 axis = Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)});
@@ -137,6 +145,46 @@ int main(int argc, char** argv) {
     float want = o_clear(cache);
     float got = Clearance(b0, b4, m78, has_w ? &w84 : nullptr);
     k.eq_bytes(span_of(&got, 4), span_of(&want, 4), "0x1414020", i);
+  }
+
+  // 0x1423940 / 0x14249a0 with the config getters answered by test blocks.
+  o.exe.patch_jump(0x107c6f0, (const void*)&cfg_a);
+  o.exe.patch_jump(0x107ce90, (const void*)&cfg_b);
+  o.exe.patch_jump(0x107dd60, (const void*)&cfg_run);
+  o.exe.patch_jump(0x107d060, (const void*)&cfg_angle);
+  auto o_speed = o.fn<MSABI float (*)(void*, float)>(0x1423940);
+  alignas(16) static uint8_t cache[0x100];
+  for (int i = 0; i < n; ++i) {
+    for (WallRunSpeedPair* p : {&g_a, &g_b})
+      for (WallRunSpeedSetup* s : {&p->lo, &p->hi}) {
+        auto* f = &s->total_min;
+        for (int j = 0; j < 14; ++j) f[j] = r.chance(3) ? r.any(50) : r.uni(0, 30);
+      }
+    g_run.stick_lo = r.chance(10) ? r.any(1) : r.uni(0, 0.5f);
+    g_run.stick_hi = r.chance(10) ? g_run.stick_lo : r.uni(0.5f, 1);
+    g_angle.angle_min = r.chance(5) ? r.any(90) : r.uni(0, 45);
+    g_angle.angle_max = r.chance(10) ? g_angle.angle_min : r.uni(45, 90);
+    g_angle.target_scale = r.chance(5) ? r.any(2) : r.uni(0.5f, 1.5f);
+    g_angle.rate_scale = r.chance(5) ? r.any(2) : r.uni(0.5f, 1.5f);
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.cache = (uint64_t)cache;
+    a.speed_init = r.chance(20) ? 0 : 1;
+    a.speed = r.chance(5) ? r.any(50) : r.uni(0, 30);
+    a.settle_hold = r.chance(50) ? 0.0f : r.chance(5) ? r.any(1) : r.uni(-0.1f, 0.5f);
+    a.settle_time = r.chance(10) ? 0.0f : r.chance(5) ? r.any(1) : r.uni(0, 2);
+    a.settle_ramp = r.chance(20) ? (r.chance(50) ? 0.0f : 1e-5f) : r.chance(5) ? r.any(1) : r.uni(0, 1);
+    a.speed_angle = r.chance(5) ? r.any(4) : r.uni(-1.6f, 1.6f);
+    a.vel_dir.y = r.chance(5) ? r.any(1) : r.uni(-1, 1);
+    a.stick_mag = r.chance(5) ? r.any(1) : r.uni(0, 1);
+    float dt = r.chance(10) ? 0.0f : r.chance(5) ? r.any(0.1f) : r.uni(0, 0.05f);
+    if (r.chance(5)) a.settle_time = -dt;
+    b = a;
+    float want = o_speed(&a, dt);
+    SpeedConfigs c{&g_a, &g_b, &g_run, &g_angle};
+    float got = Speed(b, c, dt);
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1423940 driver", i);
+    k.eq_bytes(span_of(&got, 4), span_of(&want, 4), "0x1423940 return", i);
   }
   return k.report();
 }

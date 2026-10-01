@@ -4,7 +4,9 @@
 //   lerp14 0x14237c0                                the 14 output floats
 //   1413b90 TurnAway                                the returned direction
 //   1414020 Clearance                               return value, with W from the enclosing Motion entry
+//   speed 0x1423940                                 whole driver, configs from the wr_cfg_* calls inside it
 // Usage: wallrun_helpers <recordings dir> <test set file> [session dir]
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -17,6 +19,10 @@ using namespace msm2::wallrun;
 namespace {
 
 std::span<const uint8_t> span_of(const void* p, size_t n) { return {static_cast<const uint8_t*>(p), n}; }
+
+bool inside(const ts::Call& inner, const ts::Call& outer) {
+  return inner.pre > outer.pre && inner.pre < outer.post && inner.pre->tid == outer.pre->tid;
+}
 
 // The pre dump `label` of c, or nullptr when the game could not read it (a null pointer in the chain).
 const ts::Dump* pre_dump_if_readable(const ts::Call& c, const std::string& label) {
@@ -75,6 +81,27 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     std::memcpy(&w1c84, w->data.data() + 0x1c84, 4);
     float got = Clearance(0, 0, 0, &w1c84);
     k.eq_bytes(span_of(&got, 4), span_of(c.post_regs().xmm[0], 4), "1414020", c.frame);
+  }
+  // 0x1423940 with the config blocks returned to it (first wr_cfg_* call of each kind inside the call).
+  std::vector<ts::Call> cfg[4] = {rec.calls("wr_cfg_c6f0"), rec.calls("wr_cfg_ce90"), rec.calls("wr_cfg_dd60"),
+                                  rec.calls("wr_cfg_d060")};
+  for (const ts::Call& c : rec.calls("wr_speed")) {
+    const uint8_t* blk[4];
+    for (int i = 0; i < 4; ++i) {
+      auto it = std::find_if(cfg[i].begin(), cfg[i].end(), [&](const ts::Call& x) { return inside(x, c); });
+      if (it == cfg[i].end()) __builtin_trap();
+      blk[i] = it->post_dump("ret").data();
+    }
+    WallRunSpeedPair a, b;
+    WallRunConfig run;
+    WallRunAngleConfig ang;
+    std::memcpy(&a, blk[0], sizeof a);
+    std::memcpy(&b, blk[1], sizeof b);
+    std::memcpy(&run, blk[2], sizeof run);
+    std::memcpy(&ang, blk[3], sizeof ang);
+    WallRunMove m = load(c.pre_dump("this"));
+    Speed(m, {&a, &b, &run, &ang}, c.pre_regs().xmm_f(1));
+    k.eq_bytes(span_of(&m, sizeof m), c.post_dump("this"), "speed", c.frame);
   }
   std::printf("%s: %llu checks\n", dir.c_str(), (unsigned long long)(k.checked - before));
   return k.checked - before;

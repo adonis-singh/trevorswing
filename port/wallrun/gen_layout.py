@@ -25,15 +25,21 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x218, "f32", "time", "time in the wall run, += (float)g_dt"),
     (0x220, "f32", "timer220", "counts down"),
     (0x224, "f32", "timer224", "counts down"),
+    (0x22c, "u8", "speed_init", "set once the entry speed floor TotalSpeedMin is applied"),
     (0x238, "f32", "timer238", "counts down"),
     (0x240, "Vec3", "l_vel_dir", "local of +0x24c"),
     (0x24c, "Vec3", "vel_dir", "velocity direction (world)"),
     (0x258, "f32", "speed", ""),
     (0x25c, "f32", "speed_target", ""),
+    (0x260, "f32", "settle_hold", "counts down; the speed settles while 0 or below target"),
+    (0x264, "f32", "settle_time", "+= dt while settling"),
+    (0x268, "f32", "settle_ramp", "deceleration ramp time"),
     (0x274, "Vec3", "w274", "world of +0x280"),
     (0x280, "Vec3", "l280", ""),
     (0x298, "Vec3", "l298", ""),
     (0x2a4, "Vec3", "w2a4", ""),
+    (0x2f1, "u8", "cfg_sel1", "config selector (0x107c6f0 / 0x107ce90)"),
+    (0x2f3, "u8", "cfg_sel0", "config selector (0x107c6f0 / 0x107ce90 / 0x107d060)"),
     (0x304, "Vec3", "l_vel", "local of +0x310"),
     (0x310, "Vec3", "vel", "blended velocity (world)"),
     (0x320, "Vec3", "l_point", "local of +0x32c"),
@@ -53,25 +59,68 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x3f8, "Vec3", "stick_dir", "StickWorldDirection"),
     (0x404, "f32", "stick_mag", ""),
     (0x408, "f32", "stick_angle", ""),
+    (0x414, "f32", "speed_angle", "radians; scales the speed target and settle rate (0x107d060 config)"),
     (0x45c, "Vec3", "l_disp", "local of +0x468"),
     (0x468, "Vec3", "disp", "displacement toward the wall (world)"),
 ])
 
-STRUCTS = [DRIVER]
+# Hero::WallRunSpeedSetup (reflected; vf10 0x1fd2e20 sets the defaults given here). Field names from
+# HeroWallRunConfig VertSpeedOutdoor/VertSpeedIndoor.
+SPEEDSETUP = ("WallRunSpeedSetup", 0x40, "Hero::WallRunSpeedSetup (vtable 0x5829330)", [
+    (0x0, "ptr", "vtable", ""),
+    (0x8, "f32", "total_min", "TotalSpeedMin (0)"),
+    (0xc, "f32", "settle_min", "SettleSpeedMin (5)"),
+    (0x10, "f32", "settle_max", "SettleSpeedMax (7)"),
+    (0x14, "f32", "settle_accel", "SettleAccel (10)"),
+    (0x18, "f32", "decel_min", "SettleDecelMin (10)"),
+    (0x1c, "f32", "decel_max", "SettleDecelMax (10)"),
+    (0x20, "f32", "decel_gap_min", "SettleDecelGapMin (5)"),
+    (0x24, "f32", "decel_gap_max", "SettleDecelGapMax (20)"),
+    (0x28, "f32", "total_max", "TotalSpeedMax (50)"),
+    (0x2c, "f32", "f2c", "(50)"),
+    (0x30, "f32", "f30", "(0)"),
+    (0x34, "f32", "f34", "(0)"),
+    (0x38, "f32", "f38", "(0.5)"),
+    (0x3c, "f32", "f3c", "(0.5)"),
+])
+# Config returned by 0x107c6f0 / 0x107ce90 (cache+0x80, this+0x2f3, this+0x2f1): two setups blended by stick
+# magnitude.
+SPEEDPAIR = ("WallRunSpeedPair", 0x90, "speed setup config (0x107c6f0 / 0x107ce90)", [
+    (0x10, "WallRunSpeedSetup", "lo", "stick magnitude at WallRunConfig.stick_lo"),
+    (0x50, "WallRunSpeedSetup", "hi", "stick magnitude at WallRunConfig.stick_hi"),
+])
+# Config returned by 0x107dd60 (cache+0x80) = [[cache+0x80]+0x48]+0x6c0 (only the fields read so far).
+RUNCFG = ("WallRunConfig", 0xb8, "wall run config (0x107dd60)", [
+    (0x90, "f32", "stick_lo", "speed setup blend: stick magnitude ramp start"),
+    (0x94, "f32", "stick_hi", "ramp end"),
+    (0xb0, "f32", "fb0", "0x1414020"),
+    (0xb4, "f32", "fb4", "0x1414020"),
+])
+# Config returned by 0x107d060 (cache+0x80, this+0x2f3) (only the fields read so far).
+ANGLECFG = ("WallRunAngleConfig", 0x6c, "wall run config (0x107d060)", [
+    (0x5c, "f32", "angle_min", "degrees: speed_angle ramp start"),
+    (0x60, "f32", "angle_max", "ramp end"),
+    (0x64, "f32", "target_scale", "speed target scale at angle_max"),
+    (0x68, "f32", "rate_scale", "settle deceleration scale at angle_max"),
+])
+
+STRUCTS = [SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, DRIVER]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
           "u64": ("uint64_t", 8), "ptr": ("uint64_t", 8), "Vec3": ("Vec3", 12), "Mat4": ("Mat4", 64)}
 
 
-def ctype(t):
+def ctype(t, sizes):
     """(declaration prefix, array suffix, size) for a field type."""
     if "[" in t:
         base, n = t[:-1].split("[")
         n = int(n, 0)
         c, s = SIMPLE[base]
         return c, f"[{n}]", s * n
-    c, s = SIMPLE[t]
-    return c, "", s
+    if t in SIMPLE:
+        c, s = SIMPLE[t]
+        return c, "", s
+    return t, "", sizes[t]
 
 
 def main():
@@ -81,6 +130,7 @@ def main():
            "#pragma once", "#include <cstddef>", "#include <cstdint>", "", '#include "msm2/math.h"', "",
            "namespace msm2 {", "", "#pragma pack(push, 1)"]
     asserts = []
+    sizes = {}
     for name, size, what, fields in STRUCTS:
         out.append(f"struct {name} {{  // 0x{size:x} bytes, {what}")
         pos = 0
@@ -88,7 +138,7 @@ def main():
             assert off >= pos, f"{name}.{fname} overlaps"
             if off > pos:
                 out.append(f"  uint8_t pad_{pos:x}[0x{off - pos:x}];")
-            c, arr, fs = ctype(t)
+            c, arr, fs = ctype(t, sizes)
             out.append(f"  {c} {fname}{arr};  // +0x{off:x}" + (f" {comment}" if comment else ""))
             asserts.append(f"static_assert(offsetof({name}, {fname}) == 0x{off:x});")
             pos = off + fs
@@ -97,6 +147,7 @@ def main():
             out.append(f"  uint8_t pad_{pos:x}[0x{size - pos:x}];")
         out.append("};")
         asserts.append(f"static_assert(sizeof({name}) == 0x{size:x});")
+        sizes[name] = size
     out += ["#pragma pack(pop)", ""] + asserts + ["", "}  // namespace msm2", ""]
     OUT.write_text("\n".join(out))
     print(f"wrote {OUT}")
