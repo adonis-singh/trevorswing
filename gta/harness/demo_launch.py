@@ -3,7 +3,7 @@
 
 From 80 m above Legion Square (170 -835, heading 200): RT press -> fall -> swing; with RT held, an LT press (the
 chord gate 0x1139300: RT held + LT pressed within 0.33 s) -> HostLaunch TM -> point_launch -> launch_jump ->
-landing. The same inputs as the offline tse_game run of data/tmp/lp_tg/launch_swing.pad. Asserts that the host
+landing. The same inputs as the offline tse_game run of data/tmp/lp_tg/launch_pulse.pad. Asserts that the host
 went through point_launch and launch_jump and handed the ped back on the ground.
 """
 import csv
@@ -50,13 +50,15 @@ def main() -> None:
                     shots += 1
             time.sleep(0.01)
 
-    # data/tmp/lp_tg/launch_swing.pad, frame for frame
+    # data/tmp/lp_tg/launch_pulse.pad, frame for frame: LT pulsed with RT held, so the chord also lands on a
+    # frame with a perch target when GTA's frame times move the swing
     run("pad off", 10, "start")
-    run("pad rt=1 ly=1", 100, "swing")
-    run("pad rt=1 lt=1 ly=1", 10, "chord")
+    run("pad rt=1 ly=1", 70, "swing")
+    for i in range(4):
+        run("pad rt=1 lt=1 ly=1", 10, f"chord{i}")
+        if i < 3:
+            run("pad rt=1 ly=1", 10, f"gap{i}")
     run("pad rt=1 ly=1", 40, "launch")
-    run("pad ly=1", 10, "air")
-    run("pad rt=1 lt=1 ly=1", 6, "chord2")
     run("pad ly=1", 200, "jump")
     t = time.time()
     while parse(send("swing"))["active"] == "1" and time.time() - t < 15:
