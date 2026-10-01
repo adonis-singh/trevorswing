@@ -6,15 +6,20 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 
 ## Handoff
 
-- Tools: `tools/verify_run.sh [commit] [-j N]` builds the commit in a detached worktree
+- Tools: `tools/verify_run.sh [commit] [N jobs] [test regex]` builds the commit in a detached worktree
   (`data/scratch/testset-verify/src`, `data/` symlinked), snapshots the repo's working `tests/testset.txt`, and runs
   `tools/verify_sessions.py`: every test once per session against a recordings root holding only that session
   (data/ mirrored by symlinks, no `dev/`), sessions in the outer loop so each recording is read once. Output in
   `data/scratch/testset-verify/<short>/` (`table.txt`, `results.json`, per-run logs in `runs/<session>/<test>.log`).
   `-R regex` on verify_sessions.py reruns a subset. Run 1 and 2 used ctest plus a log parser (removed since).
-- Runs 1 and 2 done (below). Next: run 3 at HEAD right after msm2-harness swaps in the 02:52 re-record
-  (19 sessions incl. fall_rt150n), then a run after every re-record. Tests that do not compile show as
-  `Not Run` (FAIL) rather than stopping the run.
+- Runs 1 to 3 done (below). Next: run 4 at HEAD right after msm2-harness swaps in the next re-record (adds
+  input.spec, lp_ref, the current wallprobe.spec), then a run after every re-record. Tests that do not compile
+  show as "not built" (FAIL) rather than stopping the run. Per-session tests are those whose 2nd and 3rd ctest
+  arguments are `data/recordings` and `tests/testset.txt` (extra arguments are passed through); everything
+  else (oracles, `gta_*` on `tests/gta/testset.txt`) runs once.
+- Verdicts in `table.txt`: per session FAIL (signal or mismatches), EMPTY (nonzero exit, no checks), PART
+  (nonzero exit, checks, 0 mismatches), PASS. Per test: VERIFIED (no FAIL session, checks in at least one),
+  ZERO (no checks), ONCE (run-once test with checks and no failure), FAIL.
 - No game lock used.
 
 ## Verdicts
@@ -202,3 +207,33 @@ the owner either adds a session that reaches it or states in PENDING why free ro
 Not read by any test: `sph_hunt` (only `tests/attach/call_order.py`; attach-port: HuntNow is reached only by
 scripted swing starts and is covered by `attach_oracle`'s chained stage), `mod_tf_move2`.
 Owners that have already given reasons in PENDING: zip-port (all zip hooks), attach-port (`sph_hunt`).
+
+## 2026-10-01 06:50 — Run 3: commit 4493828, test set recorded 05:13:21 (18 sessions, point_launch excluded)
+
+`tools/verify_run.sh 4493828 6`: FAIL 13, VERIFIED 67, ONCE 8, ZERO 34 of 122 tests
+(`data/scratch/testset-verify/4493828/table.txt`). That run counted the `gta_*` tests per MSM2 session and missed
+the `N cases ... M mismatches` oracle lines. Rerun of those with the fixed runner
+(`4493828-extra/table.txt`): gta_cur_mbr 47,677, gta_io_norm 173,568, gta_mbr_set 290,702, gta_mv_params 75,529,
+gta_stick_mbr 24,809 checks, 0 mismatches; gta_mv_network 1,780 mismatches of 76,781; launch_driver_oracle
+2.6M, launch_issue_oracle 8.8M, predict_landing_oracle 220k, wallcrawl_move_oracle 200k cases, 0 mismatches;
+perch_host prints no counts.
+
+Failures rerun at HEAD 4d71a4d (`tools/verify_run.sh HEAD 6 '<13 names>'`, `4d71a4d/table.txt`):
+
+| test | at 4d71a4d | cause, owner |
+|---|---|---|
+| state_release, state_air_motion, state_fall_update | VERIFIED 18/18, 59,862 / 2,148,537 / 724,379 | fixed by 3ad05b1 (state-port) |
+| abilities_charge_jump, _dive, _slingshot, _swing_corner | abort on 18/18 | `unbalanced post record for hook 312 seq 321`: lp_cam (ledge.spec) and cam_matrix share 0x1059030; the DLL writes same-address posts in pre order and `tests/state/tree.h` needs LIFO (state-port) |
+| anim_swing | 90,571 checks, mismatches on 18/18 | `[anim_swing_bend] missing call anim_setvar`: the Bend tail call is recorded since the 02:25 DLL (anim-blend) |
+| camera_frame, camera_step | segfault on fall_rt170, 17/18 pass (441,807 / 196,175) | camera-port |
+| camera_host | ZERO | `no camera update hooks in this session` on all 18 (needs re-record) |
+| zip_host | abort on zip_wall, 17/18 pass (3,774,862) | `frame 4704: macro 0x4000 with 0x10000: mover plane not recoverable` (zip-port) |
+| gta_mv_network | 734 of 76,557 | open work (gta-re) |
+
+With volumes' `.agent/volumes/tree_shared_rva.patch` applied in the worktree only (reverted afterwards;
+`4d71a4d-treepatch/`): abilities_charge_jump 310,769 (18/18), abilities_dive 44,005 (18/18), abilities_slingshot
+5,292 (2/18), abilities_swing_corner 105,222 (18/18) checks, 0 mismatches.
+
+ZERO (hooks not in this set): launch_driver/frame/gather/issue/post/proc/segment/warp, tracker, tracker_update,
+predict_landing, wallrun_replay, zip_ctxnum, camera_collquery, camera_target, anim_initanim, animgraph, anim_vars,
+abilities_air_tricks/tm_input/web_wings/wings_host, input_pad, ledge_ref.

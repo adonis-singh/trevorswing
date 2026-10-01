@@ -3,11 +3,12 @@
 # Builds <commit> (default HEAD) in a detached worktree with clang, links the repo's data/ into it, snapshots the
 # repo's working tests/testset.txt (the set the harness last swapped in), then runs tools/verify_sessions.py.
 # Output: data/scratch/testset-verify/<short>/{build.log,head,testset.txt,table.txt,results.json,runs/}.
-#   tools/verify_run.sh [commit] [-j N]
+#   tools/verify_run.sh [commit] [N jobs] [test name regex]
 set -eu
 REPO="$HOME/Projects/trevorswing"
 REV=$(git -C "$REPO" rev-parse "${1:-HEAD}")
 J=${2:-6}
+FILTER=(${3:+-R "$3"})
 SHORT=${REV:0:7}
 WT="$REPO/data/scratch/testset-verify/src"
 OUT="$REPO/data/scratch/testset-verify/$SHORT"
@@ -25,4 +26,4 @@ echo "$REV" > "$OUT/head"
 
 cmake -S "$WT" -B "$BUILD" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang > "$OUT/build.log" 2>&1
 cmake --build "$BUILD" -- -k 0 >> "$OUT/build.log" 2>&1 || grep -E "^FAILED: " "$OUT/build.log"
-python3 "$REPO/tools/verify_sessions.py" "$BUILD" "$OUT/testset.txt" "$OUT" -j "$J" | tee "$OUT/table.txt"
+python3 "$REPO/tools/verify_sessions.py" "$BUILD" "$OUT/testset.txt" "$OUT" -j "$J" "${FILTER[@]}" | tee "$OUT/table.txt"

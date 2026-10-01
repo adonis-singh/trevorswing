@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 CHECK = re.compile(r"(\d+) checks,? +(\d+) mismatches|(?<![\w.])(\d+)\s+inputs\s+(\d+)\s+mismatches"
-                   r"|(?:inputs|checks)\s+(\d+)\s+mismatches (\d+)")
+                   r"|(?:inputs|checks)\s+(\d+)\s+mismatches (\d+)|(\d+) cases\b.*?(\d+) mismatches")
 
 
 def counts(text):
@@ -84,7 +84,7 @@ def main():
         cwd = next((p["value"] for p in t.get("properties", []) if p["name"] == "WORKING_DIRECTORY"), str(build))
         if not cmd:
             missing.append(t["name"])
-        elif len(cmd) == 3 and cmd[1].endswith("/recordings") and cmd[2].endswith("testset.txt"):
+        elif len(cmd) >= 3 and cmd[1].endswith("/recordings") and cmd[2].endswith("/tests/testset.txt"):
             per.append((t["name"], cmd, cwd))
         else:
             once.append((t["name"], cmd, cwd))
@@ -97,7 +97,7 @@ def main():
     with ThreadPoolExecutor(a.j) as pool:
         (out / "runs/once").mkdir(parents=True, exist_ok=True)
         futs = {pool.submit(run, cmd, out / "runs/once" / f"{n}.log", cwd): (n, "(once)") for n, cmd, cwd in once}
-        for s in sessions:
+        for s in sessions if per else []:
             name = s.split("/")[-1]
             base = out / "roots" / name
             base.mkdir(parents=True, exist_ok=True)
@@ -111,7 +111,7 @@ def main():
                 link.symlink_to(rec_dir / s)
             (base / "testset.txt").write_text(s + "\n")
             (out / "runs" / name).mkdir(parents=True, exist_ok=True)
-            batch = {pool.submit(run, [cmd[0], str(root), str(base / "testset.txt")],
+            batch = {pool.submit(run, [cmd[0], str(root), str(base / "testset.txt"), *cmd[3:]],
                                  out / "runs" / name / f"{n}.log", cwd): (n, name) for n, cmd, cwd in per}
             for f, (n, sn) in batch.items():
                 res[n][sn] = f.result()
