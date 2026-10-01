@@ -38,6 +38,7 @@
 #include "gta_access.h"
 #include "gta_dump.h"
 #include "msm2/math.h"
+#include "tse/traffic.h"
 #include "tse/vehicle.h"
 #include "../src/core/lifted/runtime.h"
 #include "../src/core/lifted/teb.h"
@@ -84,6 +85,7 @@ const std::map<uint64_t, Port> kPorts = {
        tse::veh::processPhysics(rsp, r.rcx, dt, r.r8, r.r9, g_port_jobs);
      }},
     {0xea58a0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::wheelContact(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
+    {0xdbbf90, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::processControl(rsp, r.rcx, g_port_jobs); }},
     {0xe0ad80, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::writeBackMatrix(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0xdf1920, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::automobileVf378(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
     {0x10768f0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::colliderVelocity(rsp, r.rcx, r.rdx); }},
@@ -839,6 +841,7 @@ int main(int argc, char** argv) {
   patch_jump(kEnqueue, (const void*)&stub_enqueue);
   patch_jump(kExternalQuery, (const void*)&stub_zero);
   for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
+  tse::traffic::gAlloc = &arena_alloc;
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);

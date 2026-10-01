@@ -66,7 +66,7 @@ target_link_libraries(tse_compose_oracle tse_core)
 add_test(NAME compose_oracle COMMAND tse_compose_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
 add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/probe.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
-target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath msm2port)
+target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath tse_traffic msm2port)
 # Vehicle physics vs GTA5_Enhanced's code: vehicle.spec recordings replayed on the mapped dump (original,
 # translation, step loop).
 add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)

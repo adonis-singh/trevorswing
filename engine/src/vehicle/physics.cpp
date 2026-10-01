@@ -1,4 +1,4 @@
-// GTA's CAutomobile::ProcessPhysics 0xdb8a00, the wheel contact 0xea58a0 and the post-simulator vfuncs 0xe0ad80 /
+// GTA's CAutomobile::ProcessPhysics 0xdb8a00, ProcessControl 0xdbbf90, the wheel contact 0xea58a0 and the post-simulator vfuncs 0xe0ad80 /
 // 0xdf1920 with their call trees, translated along the executed paths (<rva>.inc; regenerate with
 // engine/tools/vehicle/lift_physics.sh). .data reads go
 // through G() (defined by the program).
@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "tse/simd.h"
+#include "tse/traffic.h"
 #include "tse/vehicle.h"
 
 #include "../core/lifted/runtime.h"
@@ -46,6 +47,7 @@ uint64_t bsearchHash(uint64_t key, uint64_t base, uint64_t n, uint64_t width) {
 #include "10768f0.inc"
 #include "10767e0.inc"
 #include "1077ec0.inc"
+#include "dbbf90.inc"
 
 }  // namespace
 
@@ -53,6 +55,11 @@ void processPhysics(uint64_t rsp, uint64_t vehicle, float dt, uint64_t canPostpo
                     std::vector<uint64_t>& jobs) {
     g_jobs = &jobs;
     fdb8a00::liftedProcessPhysics(rsp, reinterpret_cast<const void*>(vehicle), dt, canPostpone, timeslice);
+}
+
+void processControl(uint64_t rsp, uint64_t vehicle, std::vector<uint64_t>& jobs) {
+    g_jobs = &jobs;
+    fdbbf90::liftedProcessControl(rsp, reinterpret_cast<const void*>(vehicle));
 }
 
 void wheelContact(uint64_t rsp, uint64_t wheel, uint64_t contact, uint64_t results, uint64_t matrix) {

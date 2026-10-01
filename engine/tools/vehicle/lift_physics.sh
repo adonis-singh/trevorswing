@@ -11,6 +11,8 @@
 #   0x10767e0 collider last matrix(collider, flag dl) from the simulator update (0x1080ae0).
 #   0x1077ec0 collider job(job): exec_1077ec0.txt from tse_vehphys_replay --loop --hook veh_vel --trace (the
 #     vehicle's collider alone).
+#   0xdbbf90 CAutomobile::ProcessControl(vehicle), once per frame; its AI step 0xdd2140 is engine-traffic's
+#     translation (tse::traffic::VehicleAIStep).
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 T=data/scratch/engine-vehicle
@@ -34,3 +36,7 @@ lift df1920 liftedVf378 'rcx:ptr,rdx:ptr,r8:u64,r9:u64->void'
 lift 10768f0 liftedColliderVelocity 'rcx:ptr,rdx:ptr->void'
 lift 10767e0 liftedColliderLastMatrix 'rcx:ptr,rdx:u64->void'
 lift 1077ec0 liftedColliderJob 'rcx:ptr->void'
+lift dbbf90 liftedProcessControl 'rcx:ptr->void' \
+  --icall '512292c=g[0] = static_cast<uint32_t>(crtRand());' --icall '512291c=g[0] = bsearchHash(g[1], g[2], g[8], g[9]);' \
+  --call '141f70=g[0] = enqueueJob(g[1]);' --call '701cb0=g[0] = 0;' \
+  --call 'dd2140=tse::traffic::VehicleAIStep(g[1], g[2], lane0(x[2]));'
