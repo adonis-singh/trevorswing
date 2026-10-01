@@ -200,18 +200,11 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     Mat4 LaneCamera() override { return f->camera; }
     wr::LaneMarkup Markup() override { return {false, false, 0.0f}; }
     Vec3 ActorForward() override { return row(f->hero, 2); }
-    bool ActionHeld(uint32_t hash) override {
-        // STAND-IN for 0x5f911068 (bound to B): HostTmInput::value has no analog value for button sources, so the
-        // slot's down state answers.
-        if (hash == 0x5f911068) return f->input->down(hash, false);
-        return f->input->value(hash) > 0.0f;
-    }
+    bool ActionHeld(uint32_t hash) override { return f->input->analogAbove(hash, 0.0f); }
     bool AssistActive() override { return false; }
     bool AssistHeld() override { return false; }
     Vec3 StickWorld(float* mag, float* angle) override {
-        // STAND-IN: MSM2 passes halve action 0xcf8dea56; HostTmInput has no binding for it. Its binding read was
-        // "not held" on all 590 calls of dev/harness-stick2.
-        const msm2::stick::Args a{true, 0.02f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
+        const msm2::stick::Args a{true, 0.02f, 0.0f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0xcf8dea56};
         float ang = angle ? *angle : 0.0f;
         const Vec3 v = f->input->stickWorld(a, mag, &ang, *f->inputHost);
         if (angle) *angle = ang;
