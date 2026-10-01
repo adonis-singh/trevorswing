@@ -819,13 +819,21 @@ What the hero values are in MSM2:
   sets 1; setter 0x334af70 through 0x105f890(cm, on), on the camera of cm+0x1b8). Only HeroStateSprintMount
   calls it: vf11 0x1318650 clears it, vf13 0x1319690 sets it. While clear, the line query vf 0x58 returns
   before any sweep (testset.new air_tricks frames 6499-6525). The GTA host leaves it on.
+- Target turn (`CameraHero::targetTurn`): CameraTargetManual vf 0xa0 0x986010 returns its quaternion +0xc4
+  (identity from the constructor 0x985ea0); the mover multiplies its basis by it once per frame (0x3345320 /
+  0x3347190, hook upd_q). Non-identity in 3 of the 20 test-set sessions (abilities_ground 335 frames, up to
+  0.0076 per axis; falls_landings 314; point_launch 41). The writer is not found (no direct store to +0xc4 in
+  the CameraTargetManual users 0x1057dc0 / 0x1484820 / 0x1486c00 / 0x1487010). The GTA host leaves it identity.
 
 GTA pass frames that are not hosted (recorded world, checks counted apart): override cameras from callers other
 than WebZip's re-aim (0x1395284), from the cm_ovr_ctx call to the end of the TargetSettle run that follows it;
 frames with a Camera2::CombatCameraMover (vtable 0x5380020) step; frames where the camera blender's target is
 another object (ctb_o nonzero). The WebZip re-aim is hosted: the pass creates the host's slot with
-`settleSlot(slot, desc)` from the recorded description. camera_host on testset.new (7 sessions): both passes 0
-mismatches (GTA pass: ctrl 12,621, b_coll 90,579, b_mods 12,786, fx 110,817 checks).
+`settleSlot(slot, desc)` from the recorded description. A write from another caller replaces the slot's
+modifier in MSM2 (0x105fa00 removes it first), so the pass calls `HostCamera::foreignOverride(slot)`, which
+drops the host's slot unless the write is refused (low_swings: a zip re-aim at 4869 replaced at 4896). camera_host
+on the 09:5x test set (20 sessions): both passes 0 mismatches (GTA pass: ctrl 48,084, b_mods 50,176, b_coll
+343,467, fx 424,913 checks).
 
 Override cameras. 0x1060630(cm, out, slot, desc) adds a FollowModifierTargetFacing (0xae74670) to the camera
 actor and stores its handle in cm+0x220 + 4 * slot; 0x1060ae0 does the same for slot 0. While any of the six

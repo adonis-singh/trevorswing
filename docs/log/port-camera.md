@@ -2,6 +2,13 @@
 
 ## Handoff
 
+Update 2026-10-01 12:45 (camera-port). Full 09:5x test set (20 sessions, 981c049): all 19 camera tests and
+both camera_host passes 0 mismatches (counts in PENDING). Two more GTA-pass fixes: `HostCamera::foreignOverride`
+(an override written by a caller the host does not run replaces the host's slot) and `CameraHero::targetTurn`
+(CameraTargetManual +0xc4, the per-frame basis turn; identity in the GTA host, writer not found). Next: per-frame
+host vs MSM2 camera once a GTA side-by-side run has the cam_* CSV columns; optional: camera shaker, cm+0x1ac
+branch, the +0xc4 writer.
+
 Update 2026-10-01 10:30 (camera-port). camera_host GTA pass at 0 mismatches on all 7 testset.new sessions
 (ctrl 12,621, b_coll 90,579, b_mods 12,786, fx 110,817 checks; recorded-world pass still 0 everywhere). New GTA
 world inputs (docs/re/swing-camera.md 5b): `CameraHero::timeScale` (img+0x9f97430, default 1),
