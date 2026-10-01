@@ -524,7 +524,7 @@ class Lifter:
                 "pmaxud": "_mm_max_epu32", "pminsw": "_mm_min_epi16", "pmaxsw": "_mm_max_epi16",
                 "pminuw": "_mm_min_epu16", "pmaxuw": "_mm_max_epu16", "pcmpeqq": "_mm_cmpeq_epi64",
                 "packssdw": "_mm_packs_epi32", "packsswb": "_mm_packs_epi16", "packuswb": "_mm_packus_epi16",
-                "packusdw": "_mm_packus_epi32"}
+                "packusdw": "_mm_packus_epi32", "pcmpeqb": "_mm_cmpeq_epi8", "pcmpgtb": "_mm_cmpgt_epi8"}
         if m in pint:
             d, s_ = ops
             fn = pint[m]
@@ -533,6 +533,11 @@ class Lifter:
         if m == "blendvps":
             d, s_ = ops[0], ops[1]
             E(f"{self.xreg(d)} = _mm_blendv_ps({self.xreg(d)}, {self.xsrc128(i, s_)}, x[0]);")
+            return
+        if m == "pblendvb":
+            d, s_ = ops[0], ops[1]
+            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_blendv_epi8(_mm_castps_si128({self.xreg(d)}), "
+              f"_mm_castps_si128({self.xsrc128(i, s_)}), _mm_castps_si128(x[0])));")
             return
         if m in ("rsqrtps", "rcpps", "sqrtps"):
             d, s = ops
@@ -618,6 +623,12 @@ class Lifter:
             v = (f"_mm_castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
                  f"_mm_loadl_epi64(reinterpret_cast<const __m128i*>(P({self.addr(i, s)}, 8)))")
             E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_cvtepi16_epi32({v}));")
+            return
+        if m == "pmovsxbd":
+            d, s = ops
+            v = (f"_mm_castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
+                 f"_mm_cvtsi32_si128(static_cast<int32_t>(rd<uint32_t>({self.addr(i, s)})))")
+            E(f"{self.xreg(d)} = _mm_castsi128_ps(_mm_cvtepi8_epi32({v}));")
             return
         if m in ("cwde", "cdqe", "cbw"):
             src_bits, dst_bits = {"cbw": (8, 16), "cwde": (16, 32), "cdqe": (32, 64)}[m]
