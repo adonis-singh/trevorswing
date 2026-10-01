@@ -19,7 +19,9 @@
   sbs/high_swings.json :: sbs_host.py run sbs/corners_turns.json`, then `sbs_host.py render <dir> <cfg>` per config.
   Outputs are per config (`sbs_<cfg>.{json,csv,mkv}`); sbs_<cfg>.json records the plugin core hash/build time.
   All four runs so far used the core built 02:19 (traversal msm2swing+standin_air).
-- Next: a watcher reruns the batch on the next plugin build (swing-host's ported air motion); re-render when wall run, anim-blend
+- Batch on the ported-air build (core bde666775b29, 04:37): sbs-20261001-045233. padscript A pulse (f710653) batch
+  queued after it.
+- Next: re-render when wall run, anim-blend
   (graph-driven clips) and the ported host camera land in the plugin. Open question to swing-host: host fall 128 ->
   swing 142 vs MSM2 Fall -> Swing 2 frames after RT (hunter lag is 1 frame, so not the hunter reset). Add `sbs/fall_rt170.json` if gta-host wants
   it (Miles, rooftop drop, lead review 01:47).
@@ -96,3 +98,13 @@
   opening; MSM2 frames 0-519 are swing/swing-jump only. Same GTA roof and start.
 - Events MSM2/host: Swing 130/154, SwingJump 192/189, Swing 215/215, SwingJump 291/296, Swing 331/321,
   SwingJump 423/410, Swing 451/none (host swing_jump to 535). Speeds 256: 30.4/24.7, 386: 41.5/34.1 m/s.
+
+## 2026-10-01 05:05 — Ported air build (sbs-20261001-045233)
+
+- Core bde666775b29 (built 04:37, msm2swing+msm2air), all three configs in one boot.
+- First attach: high_swings 130/131, corners_turns 131/131 (was 142); swing_jump_chain 130/165: Trevor did not
+  leave the ledge (GTA no standstill jump, 0.1 m/s until RT) and fell along the facade at 1.5 m/s horizontal.
+- Host zips ~12 frames into every swing_jump with no input (swing_jump_chain 189 -> 201 with rows 196-211 empty);
+  posted for swing-host / zip-port. The frozen swing_jump entry frame is gone.
+- padscript change (f710653): a held MSM2 A presses INPUT_JUMP on rows 1, 3, 5, ... of the hold, so GTA's jump
+  fires on the first frame GTA accepts it (fresh press + moving ped). Plugin rebuilt from HEAD (build.sh).
