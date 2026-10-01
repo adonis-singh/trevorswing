@@ -437,6 +437,9 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
     raw_of = lambda m: r0 + (m - m0) * (r1 - r0) / (m1 - m0)
     vf = [(int(r["video_frame"]), raw_of(int(r["mono_ns"])) / 1000) for r in csv.DictReader(open(sdir / f"sbs_{name}_frames.csv"))]
     vt = np.array([t for _, t in vf])
+    gap = np.percentile(np.diff(vt), 90) / 1000
+    if gap > 25:  # capture.py drops frames when the machine is loaded; neither the sync nor the video holds then
+        raise RuntimeError(f"capture dropped frames: 90th percentile frame gap {gap:.1f} ms")
     # latency: the camera turn's first video frame, the first whose horizontal image shift (camera_shift) is
     # >= 0.5 px in the turn's direction with the next two in that direction and growing; frame differences fail
     # where the background moves (sbs-20261001-180244 high_swings)
