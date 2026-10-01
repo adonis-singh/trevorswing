@@ -283,6 +283,31 @@ side slots are first reset to (length, zero, zero) at +0x2cc/+0x2dc, +0x2ec/+0x3
 
 Web wings themselves (glide, dive, steer, stall) need none of these.
 
+What MSM2 places, from `levels\i20_city\openarea\open_world\i30_slipstreams.zone` (instance section 0x06ABCAB2):
+
+- 36 slipstream splines (record type 4). Each record is the LedgePath curve object (`volumes/MSM2_LEDGEPATHS.md`:
+  magic 0x04000010 at +0x5c, offset table at +0x9c, points at +0xb4), curve type 0 (cubic), arc-length table
+  resampled to 33 entries. 31.4 km in total, 53-1625 m each (median 0.88 km), 3-14 control points, control
+  points at world height y 2-85 m (median 35 m), height change along one
+  spline median 15 m, arc length within 1.2% of the polyline.
+- 120 `fx_windstreamholder` props (the ring markers), 74 `gbl_antenna_slingshot_01_anim` and 37
+  `gbl_antenna_platform` props.
+- 172 box records (type 2). Not decoded; matrix scales median 4 x 15 x 4, largest 828 x 400 x 663.
+
+## What to do about wind tunnels in Los Santos (GOAL "Full traversal set")
+
+- Web wings first ship without any of it: glide, dive, steer and stall are complete without wind content, and the
+  host answers what MSM2 answers outside it (no updraft, no wind, the slipstream sample returns its input).
+- Slipstreams: generate them for Los Santos after the core rows are accepted, the same way the ledge paths are
+  generated. Placement follows MSM2's numbers above: long open corridors (the Downtown and Vinewood avenues
+  between high-rises, the LS River channel, the freeways for the `highway` setup), 0.5-1.6 km, at 10-60 m
+  (MSM2's 10th-90th percentile), below the roofs on both sides. They are LedgePath curves, so the `.tslp` encoder
+  (`volumes/lpformat.py`) and the ported curve queries (`port/ledge/curve.cpp`) carry them. What is left is
+  HeroStateSlipstream, the glide's slipstream sampling 0x14414f0 / 0x102c870 and the generator (42 functions,
+  17 KB). The holder rings are visuals only.
+- Updrafts, wind generators and WebTunnels: skipped. MSM2 places them as level design (the box volumes above,
+  Sandman's web tunnel configs), and nothing in Los Santos' geometry says where they would go.
+
 ## What Los Santos must provide
 
 - Plain gliding: nothing beyond ground height (0x800) and look-ahead collision (async line tests against
