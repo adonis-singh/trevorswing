@@ -192,3 +192,21 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
   without stick uses the camera forward (HeroCameraManager vf16 0x1059030 row 2), or in an updraft the
   sub-step start velocity 0x524; 0x524..0x52c is the whole velocity, copied before each sub-step.
 - Spec additions for the next recording: `cam_matrix` callers 1441c70-1442589, `ww_highalt` 0x34c9f50.
+
+## 2026-10-01 04:05 — abilities (swarm): web wings entry, exit, transitions, glide start, GTA host
+
+- Ported and replayed on dev wings4 + wings6 (`abilities_web_wings` 189,167 checks, 0 mismatches): OnEnter
+  0x14370c0 (5 entries), OnExit 0x1437f10 (5), CheckTransitions 0x14378d0 with the landing 0x143d9d0 (874
+  checks, 5 taken: 3 landings), the probe issue 0x146ca60 and the collider read 0x146d3b0 (874 frames
+  whole). Test fix: callee stack arguments are at the caller's `[rsp+X]` + 8 (jump_38 at 0x40, wall_run_f at
+  0x28; wall_run_f mismatched on all 874 checks before).
+- Glide start ported: TransitionWingsuitGlide 0x1120960, input test 0x1138ee0, deploy velocity 0x1135b90
+  (web-wings.md "Input and entry"). Spec hooks added (ww_setting, ww_btntap, ww_btnheld, ww_findcomp/2,
+  ww_timein, ww_nearground, ww_ssmreq and dumps on ww_intest/ww_transition); replay waits for dev wings7.
+- Pole swing: the only HTM caller of the pole-type LedgePath query 0xf9e500 (0x113ed30) requests
+  FlyToPerch/BeamIdle. Treated as unused (pole-swing.md).
+- GTA host: `gta/plugin/src/msm2host/wings.{h,cpp}` HostWings, `gta/plugin/tools/wings_tuning.py`
+  (data/gta/tuning/wings.twt), chained offline check `tests/abilities/wings_host_test.cpp`
+  (`abilities_wings_host`). Frame order from wings6: transition → OnEnter → update → move → probe issue in
+  the start frame; check → update → move → issue afterwards; the issue uses the moved transform. The
+  recorded env answers moved to `tests/abilities/web_wings_rec.h` for both tests.
