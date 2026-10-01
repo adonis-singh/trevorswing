@@ -83,9 +83,12 @@ int main(int argc, char** argv) {
         chk.eq_f32(st::load<float>(*d, 4), one.momentumBonusSum(0xc), "SwingMomentumBoost FullPercentBoost", b->frame);
         nData++;
       }
-      // Each sum reads every component once, so a frame's helper calls are a multiple of the level count.
+      // Each sum reads every component once, so a frame's helper calls are a multiple of the level count. The
+      // recording can stop inside its last frame, between a sum's calls.
+      const uint64_t last = rec.frames.back().index;
       for (auto* m : {&sums8, &sumsC})
-        for (auto [frame, n] : *m) chk.eq_u32(n % momentumLevels, 0, "SwingMomentumBoost components summed", frame);
+        for (auto [frame, n] : *m)
+          if (frame != last) chk.eq_u32(n % momentumLevels, 0, "SwingMomentumBoost components summed", frame);
     }
     if (rec.hook_by_name("fn_1596290"))
       for (auto& c : rec.calls("fn_1596290")) {
