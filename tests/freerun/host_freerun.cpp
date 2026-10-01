@@ -9,7 +9,12 @@
 // Checked: no host query throws; every target a getter returns names a LedgePath (entity = path handle) and lies
 // within 0.5 m of it; two runs give the same targeting bytes. Printed: per scenario kind, how often each getter
 // returns a target and how often it is the aimed path.
-// Usage: freerun_host <file.tslp> <perch.tpt> <freerun.tsfr>
+// Then the mount (gta/plugin/src/msm2host/mount.{h,cpp}) with the jump held from frame 3 and RT held
+// (buttons.tbc): TransitionFreeRun as air.cpp's Tm308 calls it requests SprintMount on the step-up target or
+// nothing; the mount with b = 0 on the step-up target requests at most one state, a vault with a variant in range;
+// TransitionLedgeGrab's mount on that target always requests SprintMount with its entity, t and side. The requests
+// are part of the determinism bytes.
+// Usage: freerun_host <file.tslp> <perch.tpt> <freerun.tsfr> <buttons.tbc>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -20,11 +25,14 @@
 
 #include "freerun.h"
 #include "ledgeworld.h"
+#include "mount.h"
 #include "perch.h"
 #include "recording.h"
+#include "tminput.h"
 
 using msm2::Vec3;
 namespace fr = msm2::freerun;
+namespace st = msm2::state;
 
 namespace {
 
@@ -79,7 +87,67 @@ constexpr Kind kKinds[] = {{"step-up 1.5 m out, 1.2 m up", 1.5f, 1.2f},
 
 struct Stats {
   uint64_t scenarios = 0, first = 0, step = 0, stepUp = 0, launch = 0, aimed = 0;
+  uint64_t freeRun = 0, vault = 0, ledge = 0;
 };
+
+[[noreturn]] void fail(const char* what) {
+  std::fprintf(stderr, "freerun_host: %s -> FAIL\n", what);
+  std::abort();
+}
+
+struct TestMountHost final : msm2host::MountHost {
+  int vaults = 0, mounts = 0;
+  st::VaultRequest v{};
+  st::SprintMountRequest r{};
+  bool requestVault(const st::VaultRequest& q) override { vaults++, v = q; return true; }
+  bool requestSprintMount(const st::SprintMountRequest& q) override { mounts++, r = q; return true; }
+  int vaultVariants(uint32_t anim, uint8_t out[0x14]) override {
+    if (anim != 0xb687045a && anim != 0x51afbda8) fail("variant list of another anim");
+    std::memset(out, 0, 0x14);
+    out[0] = out[1] = out[2] = 1;
+    return 3;
+  }
+  void clear() { vaults = mounts = 0; }
+};
+
+template <class T>
+void append(std::vector<uint8_t>& out, const T& v) {
+  const auto* b = reinterpret_cast<const uint8_t*>(&v);
+  out.insert(out.end(), b, b + sizeof v);
+}
+
+// After a scenario's frames, with the jump just pressed: TransitionFreeRun as air.cpp's Tm308 calls it, the mount
+// on the step-up target with b = 0 (the vault path) and TransitionLedgeGrab's mount on the same target.
+void mountChecks(msm2host::HostFreeRun& run, msm2host::HostMount& mount, TestMountHost& host, Vec3 fwd,
+                 Stats& st, std::vector<uint8_t>& out) {
+  const fr::FitTarget* p = run.stepUpTarget();
+  host.clear();
+  const bool a = mount.transitionFreeRun(false, &fwd, 0.785398f, true, true);
+  if (a != (host.mounts == 1) || host.vaults) fail("TransitionFreeRun result vs requests");
+  if (a) {
+    if (!p || host.r.entity != p->entity || host.r.t != p->t) fail("TransitionFreeRun request is not the step-up target");
+    st.freeRun++;
+    append(out, host.r);
+  }
+  if (!p) return;
+  st::MountTarget t;
+  std::memcpy(&t, p, sizeof t);
+  host.clear();
+  const bool m = mount.mount(t, false, false, true);
+  if (m != (host.mounts + host.vaults == 1)) fail("mount result vs requests");
+  if (host.vaults) {
+    if (host.v.variant < 0x22 || host.v.variant >= 0x25 || host.v.base.entity != t.entity) fail("vault request");
+    st.vault++;
+    append(out, host.v);
+  }
+  host.clear();
+  const st::LedgeMountData d{t.entity, t.normal, t.point, t.t, t.flag};
+  const bool l = mount.mount(d);
+  if (!l || host.mounts != 1 || host.vaults) fail("ledge mount did not request SprintMount");
+  if (host.r.entity != d.id || host.r.t != d.t || host.r.flag != d.flag) fail("ledge mount request fields");
+  st.ledge++;
+  append(out, host.r);
+}
 
 void check(const fr::FitTarget* t, const tslp::View& v, uint32_t aimed, uint64_t& count, Stats& st) {
   if (!t) return;
@@ -97,11 +165,15 @@ void check(const fr::FitTarget* t, const tslp::View& v, uint32_t aimed, uint64_t
   if (t->entity == aimed) st.aimed++;
 }
 
-void run(const char* perchTuning, const char* tuning, tslp::LedgeWorld& world, std::vector<Stats>& stats,
-         std::vector<uint8_t>& out) {
+void run(const char* perchTuning, const char* tuning, const char* buttons, tslp::LedgeWorld& world,
+         std::vector<Stats>& stats, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::HostPerch perch(perchTuning, world);
   msm2host::HostFreeRun run(tuning);
+  TestMountHost host;
+  msm2host::HostMount mount(run, host);
+  uint32_t rng[4] = {1, 2, 3, 4};
+  double inputNow = 100.0;
   msm2host::TslpFreeRunPaths paths(world, perch.components());
   stats.assign(std::size(kKinds), {});
   uint32_t frame = 1000;
@@ -128,6 +200,7 @@ void run(const char* perchTuning, const char* tuning, tslp::LedgeWorld& world, s
         msm2::launch::TargetingView view{};
         perch.reset();
         run.reset();
+        msm2host::HostTmInput input(buttons);
         for (int f = 0; f < 6; f++) {
           const Vec3 cam = add(sub(hero, mul(fwd, 3.0f)), {0.0f, 1.5f, 0.0f});
           const Vec3 cf = norm(sub(p, cam));
@@ -159,6 +232,16 @@ void run(const char* perchTuning, const char* tuning, tslp::LedgeWorld& world, s
           ff.frame = frame++;
           run.frame(ff, paths, pw);
           perch.issue(pf, pw);
+          inputNow += 1.0 / 30.0;
+          input.frame(msm2host::RawPad{uint16_t(f >= 3 ? 0x1000 : 0), 0, 255, 0, 0, 0, 0}, inputNow, 1.0 / 30.0);
+          msm2host::MountFrame mf{};
+          mf.in.pos = hero;
+          mf.in.f7d4 = 1.0f;
+          mf.in.g181c = 0.04f;
+          mf.in.hunter = true;
+          mf.input = &input;
+          mf.rng = rng;
+          mount.frame(mf, 1.0 / 30.0);
           hero = add(hero, mul(fwd, 7.0f / 30.0f));
           pw.groundY = hero.y - 0.02f;
         }
@@ -168,6 +251,7 @@ void run(const char* perchTuning, const char* tuning, tslp::LedgeWorld& world, s
         check(run.firstStepTarget(false), v, i + 1, st.step, st);
         check(run.stepUpTarget(), v, i + 1, st.stepUp, st);
         check(run.runLaunchTarget(), v, i + 1, st.launch, st);
+        mountChecks(run, mount, host, fwd, st, out);
         const auto* bytes = reinterpret_cast<const uint8_t*>(&run.state());
         out.insert(out.end(), bytes, bytes + sizeof(fr::FreeRunTargeting));
       }
@@ -178,8 +262,8 @@ void run(const char* perchTuning, const char* tuning, tslp::LedgeWorld& world, s
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: freerun_host <file.tslp> <perch.tpt> <freerun.tsfr>\n");
+  if (argc != 5) {
+    std::fprintf(stderr, "usage: freerun_host <file.tslp> <perch.tpt> <freerun.tsfr> <buttons.tbc>\n");
     return 2;
   }
   ts::set_game_mxcsr();
@@ -188,8 +272,8 @@ int main(int argc, char** argv) {
   tslp::LedgeWorld world(bytes.data());
   std::vector<Stats> a, b;
   std::vector<uint8_t> ra, rb;
-  run(argv[2], argv[3], world, a, ra);
-  run(argv[2], argv[3], world, b, rb);
+  run(argv[2], argv[3], argv[4], world, a, ra);
+  run(argv[2], argv[3], argv[4], world, b, rb);
   if (ra != rb) {
     std::fprintf(stderr, "freerun_host: two runs differ -> FAIL\n");
     return 1;
@@ -201,6 +285,8 @@ int main(int argc, char** argv) {
                 kKinds[k].name, (unsigned long long)s.scenarios, (unsigned long long)s.first,
                 (unsigned long long)s.step, (unsigned long long)s.stepUp, (unsigned long long)s.launch,
                 (unsigned long long)s.aimed);
+    std::printf("%-28s mount: TransitionFreeRun %llu, vault %llu, ledge mount %llu\n", "",
+                (unsigned long long)s.freeRun, (unsigned long long)s.vault, (unsigned long long)s.ledge);
     total += s.scenarios;
     found += s.first + s.step + s.stepUp + s.launch;
   }
