@@ -50,13 +50,37 @@ and +0x54 handles both carry 0xb1f8b70, for a beam connected within 0.6 m; the c
 the stick (0.3 / 0.2 tests). Los Santos has no such links, so in the host NextBeam is false and a mode-4 perch takes
 the along-end path: no jump direction, no move, only the side exits.
 
+## PerchEnterLocal CheckTransitions 0x134e2e0 (ported)
+
+Ready when PhaseDone 0x3673dc0(this, 0) or AtTarget 0x134d5d0 (the processor from 0x119f3f0 is fetched before
+PhaseDone); with waitPhase (+0x1dc), AtTarget alone also needs TimeInPhase >= minPhaseTime (+0x1d4). Then +0x4c0
+(when +0x1df), +0x3e0(8), +0x2f0, the jump-out 0x134e780, +0xe0(min(time in state + 0.2, 0.75)), +0x1c0, +0x1f8,
++0x170(0.2), +0x260(0, 1), and finally TransitionBeamIdle +0x6d8 on the ref's entity and t with flags
+0x10 | waitPhase | (charge +0x1de ? 4 : 0). Jump-out: while the entry velocity +0x1c8 pitches under 30 deg, the phase is
+within 0.66 s of minPhaseTime, the stick agrees with the flattened velocity (> 0.5) and the jump binding 0xd69724b0
+passes its gate (hold min(max(t - 0.05, 0), 0.75)): GroundJump(0x1e, 5) with anim 0x53a4e47 (18, 8.75, gravity
+21.875 / 20); otherwise GroundJump(0x1c, 0x104, 0.2).
+
+Target 0x134d2e0(proc, point, dir): point and normal from 0x1203340(actor, ref.handle, ref.t); dir = the actor's
+flattened forward, or the flattened way to point beyond 0.3 m; when Opposed(proc +0x178, up), -(proc +0x188) without
+its normal component. AtTarget 0x134d5d0: within 0.01 m of point and 1 deg of dir.
+
 ## Tests
 
 `state_beam_idle` (tests/state/beam_idle_test.cpp) replays every recorded callee of each CheckTransitions call
 (arguments, results, the whole Local after) and checks JumpDir against the recorded output. dev/abilities-perch1 +
-perch3: 2,195 checks, 0 mismatches (37 checks, 37 TransitionGroundJump calls; no jump direction or move yet).
+perch3 (23:17 takes): 2,441 checks, 0 mismatches (41 checks, 41 TransitionGroundJump calls; no jump direction or
+move yet).
+
+`state_perch_transition` (tests/state/perch_transition_test.cpp) replays vf218, TransitionBeamIdle and PerchEnter's
+CheckTransitions with their callees. The 23:17 takes: 1,741 vf218 calls, 101 perch records, all rejected; 3,704
+checks, 0 mismatches. No perch landing in them, so the requests and PerchEnter wait for a set with perch.spec 9cfd7e27.
+
+`state_perch_target_oracle` (tests/state/perch_target_oracle.cpp): the exe's 0x134d2e0 and 0x134d5d0 (0x1203340
+stubbed) against the port on 1,000,000 random poses, 0 mismatches; skipping the Opposed branch gives 64,986 / 200,000,
+a 0.011 m threshold 37 / 200,000.
 
 ## Not ported
 
-RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, vf218, PerchEnter, the BeamIdle
-processor (OnEnter, update, vfb8), BeamMove, BeamIdleChargeJump vf12.
+RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, the PerchEnter processor update
+0x134d700, the BeamIdle processor (OnEnter, update, vfb8), BeamMove, BeamIdleChargeJump vf12.

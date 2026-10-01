@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "msm2/state_beam.h"
+#include "msm2/wallcrawl_transitions.h"
 
 namespace msm2::state {
 
@@ -186,7 +187,7 @@ bool PerchEnterJump(const PerchEnterLocal& L, PerchEnterCheckEnv& env) {
   const float phase = env.TimeInPhase();
   const Vec3 v = L.entryVel;
   const float pitch = Atan2(v.y, float(LenXZ_MaxXZ(v.x, v.z)));
-  if (!(std::fabs(pitch) >= 0.523599f) && !(phase - L.minPhaseTime >= 0.66f)) {
+  if (!(std::fabs(pitch) >= 0.52359879f) && !(phase - L.minPhaseTime >= 0.66f)) {
     const Vec3 stick = env.StickDir();
     const XZ n = NormXZ_MaxZ0X(v.x, v.z);
     const float along = float(n.z) * stick.z + float(n.x) * stick.x;
@@ -223,6 +224,34 @@ bool PerchEnterCheckTransitions(const PerchEnterLocal& L, const ledge::Entry& re
   uint32_t flags = (L.waitPhase != 0) + 0x10;
   if (L.charge) flags |= 4;
   return env.BeamIdle(env.Resolve(ref.handle), ref.t, flags, 0.0f);
+}
+
+Vec3 PerchEnterTargetDir(const Mat4& actor, const Vec3& point, const Vec3& normal, const Vec3& f178, const Vec3& f188) {
+  const Vec4& fwd = actor.r[2];
+  const Vec4& pos = actor.r[3];
+  const XZ f = NormXZ_MaxZ0X(fwd.x, fwd.z);
+  Vec3 dir{float(f.x), 0.0f, float(f.z)};
+  const sf dx = sf(point.x) - sf(pos.x), dz = sf(point.z) - sf(pos.z);
+  if (LenXZ_MaxZX(dx, dz) > 0.3f) {
+    const XZ d = NormXZ_MaxZ0X(dx, dz);
+    dir = {float(d.x), 0.0f, float(d.z)};
+  }
+  if (!wallcrawl::Opposed(f178, {0.0f, 1.0f, 0.0f})) return dir;
+  const sf nx = -sf(f188.x), ny = -sf(f188.y), nz = -sf(f188.z);
+  const sf dot = (ny * sf(normal.y) + nx * sf(normal.x)) + nz * sf(normal.z);
+  return Norm({float(nx - dot * sf(normal.x)), float(ny - dot * sf(normal.y)), float(nz - dot * sf(normal.z))});
+}
+
+bool PerchEnterAtTarget(const Mat4& actor, const Vec3& point, const Vec3& dir) {
+  const Vec4& pos = actor.r[3];
+  const sf x = sf(pos.x) - sf(point.x), y = sf(pos.y) - sf(point.y), z = sf(pos.z) - sf(point.z);
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+  const sf s = sf(1.0f) / m;
+  const sf xs = x * s, ys = y * s, zs = z * s;
+  const float angle = AngleBetween(dir, {actor.r[2].x, actor.r[2].y, actor.r[2].z});
+  const sf len = sqrt_ss((xs * xs + ys * ys) + zs * zs) * m;
+  const sf dist = sf(0.0f) < m ? len : sf(0.0f);
+  return !(dist >= 0.01f) && !(angle >= 0.017453292f);
 }
 
 }  // namespace msm2::state

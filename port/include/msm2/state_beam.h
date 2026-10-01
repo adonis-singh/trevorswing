@@ -281,4 +281,11 @@ struct PerchEnterCheckEnv {
 // waitPhase, | 4 with charge).
 bool PerchEnterCheckTransitions(const PerchEnterLocal& L, const ledge::Entry& ref, PerchEnterCheckEnv& env);
 
+// 0x134d2e0(proc, point out, dir out): point and normal come from 0x1203340(proc +0x10 actor, ref.handle, ref.t) with
+// ref = proc +0x100. dir is the actor's flattened forward, or the flattened way to point when that is more than 0.3 m;
+// when Opposed(proc +0x178, up), it is -(proc +0x188) without its normal component, normalized.
+Vec3 PerchEnterTargetDir(const Mat4& actor, const Vec3& point, const Vec3& normal, const Vec3& f178, const Vec3& f188);
+// 0x134d5d0(proc): the actor is within 0.01 m of the target point and 1 degree of the target dir.
+bool PerchEnterAtTarget(const Mat4& actor, const Vec3& point, const Vec3& dir);
+
 }  // namespace msm2::state
