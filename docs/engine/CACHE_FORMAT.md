@@ -75,7 +75,7 @@ translation). World space is GTA's: metres, Z up, right-handed.
   consecutive from largest, each with D3D pitch (BC formats in 4x4 blocks).
 - `fxtextures.tsc` has the same two sections, with the engine-global textures the renderer reads by index from
   `update\update.rpf\x64\textures\graphics.ytd`: 0 `cloudnoise` (cloud shadows), 1 `distant_light` (LOD light
-  sprites).
+  sprites), 2 `waternoise` (LOD light sprite twinkle).
 
 ## Collision
 
