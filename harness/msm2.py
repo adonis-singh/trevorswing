@@ -568,9 +568,9 @@ def _record_run(c, out, session, save, pad, specs, stall, hero, cap, syncs, shot
     commit = sh("git", "-C", str(REPO), "rev-parse", "HEAD").strip()
     dirty = bool(sh("git", "-C", str(REPO), "status", "--porcelain", "--", "harness").strip())
     meta = {
-        "session": session, "save": save, "hero": hero, "pad": str(Path(pad).resolve().relative_to(REPO)),
+        "session": session, "save": save, "hero": hero, "pad": str(Path(pad).absolute().relative_to(REPO)),
         "pad_frames": n, "script_start_frame": start_frame,
-        "specs": [str(Path(s).resolve().relative_to(REPO)) for s in specs], "stall": stall,
+        "specs": [str(Path(s).absolute().relative_to(REPO)) for s in specs], "stall": stall,
         "git_commit": commit, "harness_dirty": dirty,
         "image_base": f"{int.from_bytes(head[8:16], 'little'):#x}", "frames": frames,
         "boot_s": round(boot_s, 1), "recorded_at": time.strftime("%Y-%m-%d %H:%M:%S"),
