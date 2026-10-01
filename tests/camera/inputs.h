@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 
@@ -215,6 +216,8 @@ struct MoverInputs {
   std::vector<std::unique_ptr<FollowModifier>> own;
   std::vector<FollowModifier*> ptrs;
   std::vector<const ts::Call*> mod_calls;
+  // The camera object's velocity (vf 0x68) when a modifier of the last step read it (fol_vel / set_vel).
+  std::optional<Vec3> obj_vel;
 
   MoverInputs(const ts::Recording& r, const std::string& curves) : rec(r), db(curves) {
     for (auto* v : {&fol, &set, &tfp})
@@ -301,6 +304,7 @@ struct MoverInputs {
       own.clear();
       ptrs.clear();
       mod_calls.clear();
+      obj_vel.reset();
       return g;
     }
     g.cfg = load<CameraStickConfig>(src.need(rec, c).pre_dump("cfg"));
@@ -323,6 +327,7 @@ struct MoverInputs {
     own.clear();
     ptrs.clear();
     mod_calls.clear();
+    obj_vel.reset();
     for (auto& [i, mc] : mods) {
       if (i <= a || i >= b) continue;
       auto pre = mc->pre_dump("mod");
@@ -334,7 +339,7 @@ struct MoverInputs {
         p->g.time = t;
         p->g.state = st.need(rec, *mc).pre_regs().rax & 0xff;
         p->g.cmp_on = cmp.in(rec, *mc) != nullptr;
-        if (const ts::Call* v = vel.in(rec, *mc)) p->g.vel = load<Vec3>(v->pre_dump("vel"));
+        if (const ts::Call* v = vel.in(rec, *mc)) obj_vel = p->g.vel = load<Vec3>(v->pre_dump("vel"));
         if (const ts::Call* u = up.in(rec, *mc)) p->g.up = load<Vec3>(u->pre_dump("up"));
         if (const ts::Call* k = tgt.in(rec, *mc)) {
           p->g.cam = load<Mat4>(k->pre_dump("m"));
@@ -347,7 +352,7 @@ struct MoverInputs {
         auto p = std::make_unique<PortSettle>();
         p->m = load<FollowModSettle>(pre);
         p->g.time = t;
-        if (const ts::Call* v = svel.in(rec, *mc)) p->g.vel = load<Vec3>(v->pre_dump("vel"));
+        if (const ts::Call* v = svel.in(rec, *mc)) obj_vel = p->g.vel = load<Vec3>(v->pre_dump("vel"));
         p->g.tf = tf_game(tfc, t, clk);
         ptrs.push_back(p.get());
         own.push_back(std::move(p));

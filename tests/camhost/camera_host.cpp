@@ -166,9 +166,9 @@ struct RecordedWorld final : msm2host::CameraWorld {
   double time() override { return ts::at<double>(swingcam.need(rec, *call).pre_dump("time"), 0); }
 
   // SwingCam's calls answered from the recording; the host's Follower gets BaseOffset's 0x105f7f0, and the host's own
-  // 0x105e120 is kept (HostCamera::followerReads) for the comparison with the recorded read. In the GTA pass the
-  // wall-run aim is also created in and released from the host's slots, so that the host has it when it hosts the
-  // following updates (SwingCam's handle is then the host's).
+  // 0x105e120 is kept (HostCamera::followerReads) for the comparison with the recorded read. In the GTA pass outside
+  // combat frames the wall-run aim is also created in and released from the host's slots, so that the host has it
+  // when it hosts the following updates (SwingCam's handle is then the host's).
   struct Calls final : SwingCamCalls {
     SwingCamCalls* rec = nullptr;
     msm2host::HostCamera* host = nullptr;
@@ -457,7 +457,6 @@ int main(int argc, char** argv) {
     camtest::MoverInputs in(rec, curves);
     RecordedWorld w(rec, ci, in);
     if (gta) w.tun = tun.get();
-    w.calls.gta = gta;
     camtest::Hook fov{rec, "fov_set"}, sc_pitch{rec, "swingcam_pitch"}, follow{rec, "cam_follow_active"},
         camq{rec, "swingcam_camq"}, cu{rec, "cam_update"}, ent{rec, "fn_105ea30"}, cs{rec, "cam_settings"};
     std::vector<ts::Checker> chk, off;
@@ -490,9 +489,25 @@ int main(int argc, char** argv) {
     // re-aim's (0x1395284) is hosted: the GTA pass creates the host's slot from the recorded description. SwingCam's
     // wall-run aim context is the host camera's own call; it is made at the aim_new hook (0xf78368), so its return
     // address is the hook's and it is found by the aim_new call before it (same frame, same description). The other
-    // callers are not ported: the GTA pass
-    // does not host their frames, from the call to the end of the TargetSettle run (mod_tsettle on consecutive
-    // frames) that follows it, and the write drops the host's slot.
+    // callers are not ported: the GTA pass does not host their frames, from the call to the end of the TargetSettle
+    // run (mod_tsettle on consecutive frames) that follows it, and the write drops the host's slot. 0x105fce0 puts the
+    // override on the main camera cm+0x1a8 only while it is the active camera, else on cm+0x1ac (slots cm+0x238): a
+    // wall-run aim made in a combat frame is the combat camera's, and the GTA pass does not host the frames from it
+    // to SwingCam's release of it (m.h_120 changes).
+    // Frames with a combat camera (a CombatCameraMover runs mover_step): the GTA host has none, the GTA pass does
+    // not host them.
+    std::set<uint64_t> combat_frames;
+    for (auto& c : rec.calls("mover_step"))
+      if (ts::at<uint64_t>(c.pre_dump("mv"), 0) - rec.image_base == 0x5380020) combat_frames.insert(c.frame);
+    // Frames with the hero on a moving platform (0x35357e0 finds the actor's root): vf 0x60 0x334a440 then makes a
+    // second line query against the platform alone, and the clamp reads that query's line. The GTA world has no
+    // platforms; the GTA pass does not host them.
+    std::set<uint64_t> platform_frames;
+    {
+      camtest::Hook line{rec, "cq_line"};
+      for (auto& c : camtest::calls_if(rec, "coll_query"))
+        if (line.n.all_inside(rec, c).size() > 1) platform_frames.insert(c.frame);
+    }
     auto ovr_ctx = camtest::calls_if(rec, "cm_ovr_ctx");
     auto ovr_from = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base; };
     auto zip_reaim = [&](const ts::Call& c) { return ovr_from(c) == 0x1395284; };
@@ -515,17 +530,24 @@ int main(int argc, char** argv) {
           while (settle_frames.count(e + 1)) e++;
           ovr_off.push_back({c.frame, e});
         }
+      for (auto& c : ovr_ctx) {
+        if (!combat_frames.count(c.frame) || !wallrun_aim(c)) continue;
+        uint64_t e = c.frame, h = 0;
+        for (auto& u : upd) {
+          if (u.frame < c.frame) continue;
+          const uint32_t now = ctrl_of(u, true).swingcam.h_120;
+          if (!h) h = now;
+          else if (now != h) break;
+          e = u.frame;
+        }
+        ovr_off.push_back({c.frame, e});
+      }
     }
     auto in_ovr_off = [&](uint64_t f) {
       for (auto& [a, b] : ovr_off)
         if (f >= a && f <= b) return true;
       return false;
     };
-    // Frames with a combat camera (a CombatCameraMover runs mover_step): the GTA host has none, the GTA pass does
-    // not host them.
-    std::set<uint64_t> combat_frames;
-    for (auto& c : rec.calls("mover_step"))
-      if (ts::at<uint64_t>(c.pre_dump("mv"), 0) - rec.image_base == 0x5380020) combat_frames.insert(c.frame);
     const bool has_mvsel = rec.hook_by_name("mv_sel") != nullptr;
     w.ctb_calls.reserve(6);
     for (auto [n, name] : {std::pair{&w.ctb_dt, "ctb_dt"}, {&w.ctb_p, "ctb_p"}, {&w.ctb_v, "ctb_v"}, {&w.ctb_o, "ctb_o"},
@@ -841,6 +863,7 @@ int main(int argc, char** argv) {
         continue;
       }
       if (hn == "fc_update") {
+        w.calls.gta = gta && !combat_frames.count(c.frame);
         FollowController pre = ctrl_of(c, false);
         if (gta) keep_handles(pre, host.controller());
         sync(host.controller(), pre, w.w_ctrl);
@@ -876,7 +899,7 @@ int main(int argc, char** argv) {
           hosted = (m == 0 || m == 4 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020 ||
                     m == 0x4000 || m == 0x10000000) &&
                    !ci.g.swing.ws_flag && world_mode(host.controller().mode) && world_mode(want.mode) && !in_ovr_off(c.frame) &&
-                   !combat_frames.count(c.frame) && !other_target_frames.count(c.frame);
+                   !combat_frames.count(c.frame) && !platform_frames.count(c.frame) && !other_target_frames.count(c.frame);
           (hosted ? n_hosted : n_off)++;
           n_wall += hosted && m == 4;
           n_crawl += hosted && want.mode == 2;
@@ -974,7 +997,8 @@ int main(int argc, char** argv) {
           MoverFrameBGame rg{};
           w.frameB(host.mover(), rg);
           hero.frameGap = rg.step.mods.frame - hero.frame;
-          if (const msm2host::HostFollower* f = host.follower()) hero.time = f->g.time, hero.vel = f->g.vel;
+          if (const msm2host::HostFollower* f = host.follower()) hero.time = f->g.time;
+          if (in.obj_vel) hero.vel = *in.obj_vel;
           if (rg.pos.coll) hero.dt = rg.pos.cg.gdt;
           hero.xform = pin_m(c);
           sweeps.rec.clear();
