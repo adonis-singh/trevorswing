@@ -13,7 +13,12 @@
   ownership + queue (test set sessions second in line); `record_testset.py`; video capture + map;
   `sidebyside.py` (`--seed`, `--export`); `ctest_table.py`.
 - Fall handover: fall_rt100/130/170 in the set; only fall_rt170 goes Fall -> Swing (short swing, then a wall).
-  Next: a cleaner variant (RT with the stick neutral) as a dev recording.
+  fall_rt150n (stick neutral, Fall -> Swing 24 frames after RT) is committed and joins the next re-record.
+- StickWorldDirection 0x144e060 ported (port/input/stick.cpp, docs/re/stick.md), tests input_stick_oracle and
+  input_stick; harness/hook/specs/testset/stick.spec joins the next re-record.
+- DLL installed 02:25: recorder starts at a frame boundary; `callers` uses the real return address for calls
+  reached by tail jumps from hooked functions. Verify with dev/harness-stick2 (stick + anim specs), then
+  re-record the test set (due: stick.spec, abilities in_down callers, recorder fix).
 - Lock: none held.
 
 ## 2026-09-30 15:45 — Headless boot to free roam, save file
@@ -348,3 +353,20 @@ Dev recordings (frame + state + swing specs, video), same rooftop drop as fall_r
   lower buildings) dives; at y <= ~70 on this drop it swings.
 - Side-by-side: `data/sidebyside/fall_rt150n-selfcheck.mp4` (frames 3651-4011), track
   `data/sidebyside/fall_rt150n_game.csv`. `fall_rt150n` added to harness/testset (recorded in the next run).
+
+## 2026-10-01 02:25 — StickWorldDirection port, recorder and caller filter fixes
+
+- Claimed swing-host's request (board 01:54): 0x144e060 StickWorldDirection. Port `msm2::stick` in
+  `port/input/stick.cpp` / `port/include/msm2/stick.h`, notes `docs/re/stick.md`. Input_Axis 0x348aad0 (the
+  input system's history average) stays an input of the port (`Source::axis`).
+- `input_stick_oracle` maps the exe and Wine's ucrtbase (tests/math/pe.cpp) and runs 0x348ad30, 0x3489b70,
+  0x348b030, 0xdec1d0 and 0x144d500 (fake actor without camera component) against the port: 20M random finite
+  inputs each, 0 mismatches. Mutation checks (basis threshold 0.97, step value 0.4) give mismatches.
+- `input_stick` on dev/harness-stick1 (swing_walls pad, frame + state + stick specs, 2191 frames, 76 MB):
+  21,645 calls from 18 call sites, 71,184 checks, 0 mismatches. Argument 13 is an input action hash
+  (0xcf8dea56 at 0x14291d7 and 0x1414545): its held binding halves the magnitude; hook sw_held added.
+- Shared tree did not configure (another agent's tests/zip/CMakeLists.txt names a missing file); built in a
+  private worktree `data/wt-harness` at HEAD plus my files, build dir `data/build-harness-wt`.
+- Fixes: recorder.cpp starts recording at the first FRAME after `rec_start` (testset-verify's smoke_dt
+  report); msm2.py info() catches ProcessLookupError (swing-port); hooks.cpp `callers` resolves `ts_exit`
+  return addresses through the shadow stack (PENDING open item from anim).
