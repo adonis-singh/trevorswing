@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
-pads of gta-re/pads/testset as data/recordings/gta/ew_<pad>, runs engine/tools/gta_framewatch.py, stops the game.
+pads of gta-re/pads/testset as data/recordings/gta/ew_<pad>, runs engine/tools/gta_framewatch.py and collider_watch,
+stops the game.
 
   python3 engine/tools/gta_ew_session.py [pad ...]     (default: walk_stop run_stop sprint_stop turns terrain)
 """
 import os
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +24,33 @@ import session  # noqa: E402
 OWNER = "engine-world"
 SPECS = ["frame", "loco", "phys", "mover", "clipeval", "pedphys"]
 PADS = REPO / "gta-re/pads/testset"
+
+
+def collider_watch():
+    """Writers of the walking player's physics state: write watchpoints (1.5 s each, all threads) on the collider
+    [[player+0x50]+0x50] position +0x70 / velocity +0x80 and the entity matrix position ped +0x90, while walk_stop
+    runs. Output: data/engine/re/colliderwatch.txt."""
+    session.reset()
+    setup = PADS / "walk_stop.gtactl"
+    if setup.exists():
+        for line in setup.read_text().splitlines():
+            gtactl.send(line)
+    ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
+    ctl.send("wait_frames", "30")
+    ped = gta_framewatch.peek("[img+0x434a958]+8", 8)
+    col = gta_framewatch.peek("[[[img+0x434a958]+8]+0x50]+0x50", 8)
+    ped, col = struct.unpack("<Q", ped)[0], struct.unpack("<Q", col)[0]
+    gta_framewatch.BASE = int(ctl.send("base").split()[1], 16)
+    ctl.send("script", str(PADS / "walk_stop.pad"))
+    ctl.send("wait_frames", "60")
+    lines = [f"player {ped:#x} collider {col:#x}"]
+    for name, addr in (("collider+0x70", col + 0x70), ("collider+0x80", col + 0x80), ("ped+0x90", ped + 0x90)):
+        reply = ctl.send("watchw", gta_framewatch.at(addr), "4", "1500", timeout=60)
+        lines.append(f"{name} {addr:#x}: {reply}")
+    ctl.send("wait_script", timeout=600)
+    text = "\n".join(lines)
+    print(text, flush=True)
+    (REPO / "data/engine/re/colliderwatch.txt").write_text(text + "\n")
 
 
 def main():
@@ -47,6 +76,7 @@ def main():
         session.reset()
         sys.argv = [sys.argv[0]]
         gta_framewatch.main()
+        collider_watch()
     finally:
         session.stop()
 
