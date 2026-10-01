@@ -29,3 +29,8 @@ add_executable(surface_host surface_host.cpp ${MSM2HOST}/surface.cpp)
 target_include_directories(surface_host PRIVATE ${MSM2HOST})
 target_link_libraries(surface_host PRIVATE msm2port)
 add_test(NAME surface_host COMMAND surface_host)
+
+add_executable(mover_host mover_host.cpp ${MSM2HOST}/mover.cpp)
+target_include_directories(mover_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/volumes/runtime)
+target_link_libraries(mover_host PRIVATE msm2port tsrec)
+add_test(NAME mover_host COMMAND mover_host ${TS_RECORDINGS_DIR} ${TS_TESTSET})

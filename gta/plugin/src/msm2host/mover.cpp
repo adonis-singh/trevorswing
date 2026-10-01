@@ -1,0 +1,81 @@
+#include "mover.h"
+
+#include <cstdlib>
+#include <cstring>
+
+#include "wallprobe.h"
+
+namespace msm2host {
+
+namespace mv = msm2::mover;
+
+uint32_t HostMover::cast(const Vec3& from, const Vec3& to, float radius) {
+    const uint32_t slot = next_;
+    next_ = (next_ + 1) % kSlots;
+    RayHit h{};
+    Hit& out = hits_[slot];
+    out.any = radius > 0.0f ? world->sweep(from, to, radius, h) : world->ray(from, to, h);
+    out.pos = h.pos;
+    out.normal = h.normal;
+    out.flags = h.vehicle ? kVehicleHitFlags : kMapHitFlags;
+    // MSM2 entity id ((generation & 0x7ff) << 20) | index: GTA handle, generation 1.
+    out.entity = h.entity ? (1u << 20 | (uint32_t(h.entity) & 0xfffff)) : 0;
+    return slot;
+}
+
+uint64_t HostMover::Sweep(const Vec3& from, const Vec3& to, float radius) {
+    const uint32_t slot = cast(from, to, radius);
+    return hits_[slot].any ? slot + 1 : 0;
+}
+
+uint64_t HostMover::Ray(const Vec3& from, const Vec3& to) {
+    const uint32_t slot = cast(from, to, 0.0f);
+    return hits_[slot].any ? slot + 1 : 0;
+}
+
+uint32_t HostMover::IssueSweep(const Vec3& from, const Vec3& to, float radius) { return cast(from, to, radius); }
+
+uint32_t HostMover::IssueRay(const Vec3& from, const Vec3& to) { return cast(from, to, 0.0f); }
+
+uint64_t HostMover::Result(uint32_t& handle) {
+    const uint32_t slot = handle;
+    handle = 0xffff;
+    return slot < kSlots && hits_[slot].any ? slot + 1 : 0;
+}
+
+// Paths the hero's mover flags (+0x154 0x2060010 / 0x3060010 in every recorded frame) never take: 0x352b550 needs
+// ActorFlag false, materials a material component, the actor body flag 4, path and platform lookups flag 0x10000000.
+void HostMover::IssueSet(const Vec3&, const Vec3&, const Vec3&, bool) { std::abort(); }
+void HostMover::SetMaterialEntry(int) { std::abort(); }
+bool HostMover::ActorBody(Vec3*, float*) { std::abort(); }
+bool HostMover::PathEntity(int16_t, uint8_t*, uint32_t*) { std::abort(); }
+void HostMover::PathRelease() { std::abort(); }
+bool HostMover::Platform(uint32_t) { std::abort(); }
+bool HostMover::PlatformFind(uint64_t, const Vec3&, const Vec3&, uint8_t*, int16_t*, uint32_t*) { std::abort(); }
+
+void HostMover::step(const Vec3& move, float dt) {
+    mv::MoverStandard& m = *mover;
+    dt_ = dt;
+    ++frame_;
+    m.move = move;
+    m.moveTime = dt;
+    m.target = ActorPosition();
+    m.active = 1;
+    mv::GroundAim(proc, *this);
+    mv::GroundCollect(proc, *this);
+    m.flags &= ~0x80u;
+    m.active = 0;
+    const Vec3 base = {m.groundOffset.x + m.groundLift.x + m.fixedGround.x,
+                       m.groundOffset.y + m.groundLift.y + m.fixedGround.y,
+                       m.groundOffset.z + m.groundLift.z + m.fixedGround.z};
+    m.targetDelta = {m.target.x - base.x, m.target.y - base.y, m.target.z - base.z};
+    mv::GroundState(m, *this);
+    mv::EndMove(m);
+    mv::Publish(m, *this);
+    m.flags2 &= ~3u;
+    m.f745 = 0;
+    m.position = ActorPosition();
+    std::memcpy(m.saved, &m.contactValue, sizeof m.saved);
+}
+
+}  // namespace msm2host
