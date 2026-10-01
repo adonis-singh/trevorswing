@@ -2,7 +2,7 @@
 
 ## Handoff
 
-State (10-01 03:30): ported; oracle 0 mismatches; recorded-session tests not run yet (lock queue).
+State (10-01 04:00): ported; oracle 0 mismatches; recorded-session tests not run yet (lock queue).
 - Port: `port/launch/issue.cpp`, `port/include/msm2/launch_issue.h` (commits 31e60c5, 1014206, 3aa7baf): 0x10c0f70
   IssueSweeps, helpers 0x1457040 SweepOrigin, 0x1458040 StepToward, 0x10bf850 AimSample, 0x10c1e40
   LiftSample, 0xf97c90 CustomLaunchPoint, 0x1457130/0x1457440/0x1457590/0x14578a0, 0x10c5520
@@ -29,7 +29,22 @@ State (10-01 03:30): ported; oracle 0 mismatches; recorded-session tests not run
 - Test: `tests/launch/issue_test.cpp` (`launch_issue`).
 - Recording: `data/tmp/rec_issue1.sh` -> dev/perch-issue-1 (point_launch pad, frame + launch + perch_issue specs).
 
-Next: run launch_issue and launch_frame on dev/perch-issue-1, fix mismatches, move the spec into testset/.
+- Build: post.cpp compiles since 12f2163; the shared CMake builds msm2port again (link.sh no longer needed).
+- Host perch targeting (86bc85d): `gta/plugin/src/msm2host/perch.{h,cpp}` HostPerch (resolve, setup, hunter
+  frame, issue; sweeps answered at issue time from World, read by the next resolve; STAND-INs in perch.h),
+  tuning tool `gta/plugin/tools/perch_tuning.py` -> `data/gta/tuning/perch.tpt` (needs dev/perch-issue-1:
+  pi_range/pi_angle/ptf_* hooks), check `tests/launch/perch_host_test.cpp` (target perch_host, LS roof edges,
+  no collision). Not run yet: no tuning file.
+- 0x11414b0 numeric part (6dda1d3, handed over by zip-port, they keep the file): ContextHead / ContextTail in
+  `port/zip/webzip_context.cpp`. Consistency check on dev/launch-12 gt_gather view dumps
+  (`data/tmp/pi/ctxhead_l12.cpp`): 3,518 frames, 0 differences, 115 side-plane frames; the XZ->3D blend
+  weight is 0 on all of them. Difftest `tests/zip/zip_ctxnum_test.cpp` needs the dumps committed in testset
+  zip.spec (0faf76b) and in the scratch spec (so dev/perch-issue-1 has them).
+- The recorder died once with my earlier shell; restarted detached (setsid) at 03:36.
+
+Next: on dev/perch-issue-1: launch_issue, launch_frame, zip_ctxnum (list file with the session name), then
+perch_tuning.py and perch_host; move the scratch spec into testset/. Then HostZip/HostPerch wiring with zip-port
+and swing-host (the view is the zip context +0x54).
 
 ## Notes
 
