@@ -227,7 +227,7 @@ bool TransitionToStand(const TransInput& in, const Vec3& dir, TransCalls& c) {
   float best = -1.0f;
   for (uint32_t id : {0u, 1u, 7u}) {
     const CornerRecord& r = c.Corner(id);
-    if (!r.valid || F(0x3f400000) > r.f214) continue;
+    if (!r.sameSide || F(0x3f400000) > r.clearance[0]) continue;
     const float s = D(r.dir.x, d.x, r.dir.y, d.y, r.dir.z, d.z);
     if (!(r.normal.y > 0.0f) || Across(r.normal, kUp) || !(s > best)) continue;
     sel = id;
@@ -235,10 +235,10 @@ bool TransitionToStand(const TransInput& in, const Vec3& dir, TransCalls& c) {
   }
   if (sel == 0xffffffffu) return false;
   const CornerRecord& r = c.Corner(sel);
-  if (!(float(sf(F(0x3f400000)) + F(0x3ecccccd)) >= r.f20c)) return false;
-  if (float(sf(c.CornerMaxDeg()) * F(0x3c8efa35)) >= r.f210) return false;
+  if (!(float(sf(F(0x3f400000)) + F(0x3ecccccd)) >= r.dist)) return false;
+  if (float(sf(c.CornerMaxDeg()) * F(0x3c8efa35)) >= r.angle) return false;
   if (!((r.flags >> 2) & 1)) return false;
-  const Vec3 n = r.valid ? Vec3{-r.normal.x, -r.normal.y, -r.normal.z} : r.normal;
+  const Vec3 n = r.sameSide ? Vec3{-r.normal.x, -r.normal.y, -r.normal.z} : r.normal;
   const Vec3 h = c.CornerUp();
   const sf k = D(n.x, h.x, n.y, h.y, h.z, n.z);
   const sf py = sf(n.y) - k * h.y, px = sf(n.x) - sf(h.x) * k, pz = sf(n.z) - sf(h.z) * k;

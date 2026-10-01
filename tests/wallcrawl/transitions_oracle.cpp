@@ -859,13 +859,13 @@ void make_case(Rng& r, Case& c) {
     k.dir = r.dir();
     k.point = r.v(100.0f);
     k.normal = r.chance(60) ? r.updot() : r.dir();
-    k.f20c = r.chance(70) ? r.uni(0.0f, 1.5f) : r.f(2.0f);
-    if (r.chance(3)) k.f20c = 1.15f;
-    k.f210 = r.chance(70) ? r.uni(0.0f, 1.5f) : r.f(2.0f);
-    k.f214 = r.chance(70) ? r.uni(0.5f, 2.0f) : r.f(2.0f);
-    if (r.chance(3)) k.f214 = 0.75f;
+    k.dist = r.chance(70) ? r.uni(0.0f, 1.5f) : r.f(2.0f);
+    if (r.chance(3)) k.dist = 1.15f;
+    k.angle = r.chance(70) ? r.uni(0.0f, 1.5f) : r.f(2.0f);
+    k.clearance[0] = r.chance(70) ? r.uni(0.5f, 2.0f) : r.f(2.0f);
+    if (r.chance(3)) k.clearance[0] = 0.75f;
     k.flags = uint32_t(r.next());
-    k.valid = r.chance(70) ? uint8_t(1 + r.next() % 255) : 0;
+    k.sameSide = r.chance(70) ? uint8_t(1 + r.next() % 255) : 0;
   }
   if (c.mode == 4 && r.chance(70)) {
     // Records that pass the selection: upward normal, standable, the direction near the projected -normal.
@@ -874,9 +874,9 @@ void make_case(Rng& r, Case& c) {
       float h = std::sqrt(1.0f - y * y), a = r.uni(0.0f, 6.2831853f);
       k.normal = {h * std::cos(a), y, h * std::sin(a)};
       if (r.chance(70)) k.flags |= 4;
-      if (r.chance(70)) k.f214 = r.uni(0.75f, 2.0f);
-      if (r.chance(70)) k.f20c = r.uni(0.0f, 1.15f);
-      if (r.chance(70)) k.f210 = r.uni(1.4f, 3.0f);
+      if (r.chance(70)) k.clearance[0] = r.uni(0.75f, 2.0f);
+      if (r.chance(70)) k.dist = r.uni(0.0f, 1.15f);
+      if (r.chance(70)) k.angle = r.uni(1.4f, 3.0f);
     }
     if (r.chance(50)) c.cornerUp = {0, 1, 0};
     if (r.chance(15)) c.rec[1 + r.next() % 2].dir = c.rec[0].dir;  // equal scores: the first record wins
@@ -886,7 +886,7 @@ void make_case(Rng& r, Case& c) {
   }
   c.cornerUp = r.chance(60) ? Vec3{0, 1, 0} : r.dir();
   c.cornerDeg = r.chance(70) ? r.uni(10.0f, 80.0f) : r.f(90.0f);
-  if (r.chance(3)) c.cornerDeg = c.rec[r.next() % 3].f210 / 0.0174533f;
+  if (r.chance(3)) c.cornerDeg = c.rec[r.next() % 3].angle / 0.0174533f;
   c.reqRet = r.chance(80);
 }
 

@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "msm2/math.h"
+#include "msm2/wallcorner.h"
 #include "msm2/wallcrawl_entry.h"
 #include "msm2/wallcrawl_shared.h"
 
@@ -47,25 +48,8 @@ struct IdleTransRequest {
   IdleRequest r;
 };
 
-// WallCornerHunter record (0xf58b20, 0x228 bytes), the fields ToStand reads.
-struct CornerRecord {
-  uint8_t pad0[0x118];
-  uint32_t entity;  // +0x118 handle
-  Vec3 dir;         // +0x11c
-  uint8_t pad128[0xc];
-  Vec3 point;  // +0x134
-  uint8_t pad140[0x18];
-  Vec3 normal;  // +0x158
-  uint8_t pad164[0xa8];
-  float f20c, f210, f214;  // +0x20c distance, +0x210 angle (radians), +0x214
-  uint8_t pad218[8];
-  uint32_t flags;  // +0x220, bit 2 standable
-  uint8_t f224;
-  uint8_t valid;  // +0x225 (also negates the normal)
-  uint8_t pad226[2];
-};
-static_assert(sizeof(CornerRecord) == 0x228 && offsetof(CornerRecord, normal) == 0x158 &&
-              offsetof(CornerRecord, f20c) == 0x20c && offsetof(CornerRecord, valid) == 0x225);
+// WallCornerHunter record (0xf58b20); ToStand reads +0x225 (edge on the up side), +0x214, +0x20c, +0x210, +0x220.
+using CornerRecord = msm2::wallcorner::Record;
 
 // Engine calls. actor = [tm+0x10], cache = [tm+0x658], mover = [cache+0xf8], buttons = [tm+0x60], the state
 // machine [tm+0x50]. Components are the actor's (Actor_FindComponent).
