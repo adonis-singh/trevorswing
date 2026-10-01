@@ -114,6 +114,8 @@ add_test(NAME weather_oracle COMMAND tse_weather_oracle ${CMAKE_SOURCE_DIR}/data
 add_executable(tse_wanted_oracle tests/wanted_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_wanted_oracle tse_ambient)
 add_test(NAME wanted_oracle COMMAND tse_wanted_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+add_executable(tse_wanted_replay tests/wanted_replay.cpp)
+target_link_libraries(tse_wanted_replay tse_ambient tsrec)
 add_executable(tse_ambient_live tests/ambient_live.cpp)
 target_link_libraries(tse_ambient_live tse_ambient)
 add_test(NAME ambient_live COMMAND tse_ambient_live ${CMAKE_SOURCE_DIR}/data/recordings/gta/weather_peek.json ${CMAKE_SOURCE_DIR}/data/engine/cache/timecycle.tsc)
