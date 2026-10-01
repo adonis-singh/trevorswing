@@ -32,14 +32,17 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   `launch_proc data/recordings data/tmp/l15.txt` (create l15.txt = `dev/launch-15`) and fix mismatches.
   Circular inputs in the test (stated in its header): mover velocity of 0x13a1af0, fly clip duration.
   Fail-fast cases: tracker velocity branch (+0x502 with a tracker), target kind unknown with +0x503.
-- Motion warp (engine, proc +0x248; StartFlying init, sub-motions update 824x per session): decoded init
-  0x32d1340, update 0x32d21a0, sample 0x32d16f0, root sampler 0x32d0f90 (pointlaunch.md section 5). Every root
-  motion input is RootDelta = 0x28cbdd0(comp, inst, t0, t1) -> 0x28d79e0 (anim runtime clip evaluation).
-  Asked anim/anim-blend on the board (04:03) whether runtime clip root sampling is on their list; no answer
-  yet. Plan: port the warp (port/anim/warp.cpp or port/launch/warp.cpp) against a RootDelta query, difftest
-  with hooks on 0x28cbdd0 from the warp call sites. Still to decode: 0x32d22b0 (translation warp: target
-  point into S+0x40 space; with W+0x9f the root heading is turned toward it by QuatFromTo of the XZ
-  directions, decoded to line 210 of data/tmp/p_32d22b0.txt), 0x32d1e80 (rotation), 0x32d1120.
+- 04:37 state. dev/launch-15 done: launch_proc 460,946 checks, 0 mismatches; 11 other launch tests 0
+  mismatches. Gap: 4 SetRate calls (one per launch) come from the derived vf33 0x1408860 (returns to
+  0x140886e, added to pr_setrate callers in launch.spec); not hit: pr_iflag, pr_attach, pr_hash.
+  data/tmp/build_launch.sh builds port/math from a HEAD snapshot (git archive) because math has uncommitted
+  wine files in the tree.
+- Motion warp: fully decoded (pointlaunch.md section 5) and ported in ca27d41 (port/launch/warp.cpp,
+  WarpEngine in launch.h). Test tests/launch/warp_test.cpp (launch_warp): wp_upd/wp_samp/wp_cfg/wp_root hooks
+  plus extra pr_warp dumps in launch.spec. dev/launch-16 (`zsh data/tmp/rec_launch16.sh`, l16.txt) is the
+  first recording with them; run `launch_warp` and `launch_proc` on l16.txt. RootDelta 0x28cbdd0 ->
+  0x28d79e0 (clip root sampling, anim runtime) is unowned (engine-world 04:09); claim it next or give the host
+  baked root tracks from anim/loader.
 - Then: the sub-motions reached (13a3e40, 13a4630, 13a4310, 13a2330, 139e660), vf34 0x139c7c0 and vf32
   0x139c090 as code, batch A 0x139e0e0; HostLaunch. perch-issue owns the driver side (board 04:00).
 - Earlier next steps: run `launch_post`, `launch_segment`, `launch_gather` on dev/launch-13; then the test set re-record
