@@ -36,7 +36,8 @@ public:
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
-    // Layer 0 oldest first, the current request last. Aborts on a class with no baked clip.
+    // Layer 0 oldest first, the current request last. Aborts on a class with no baked clip, throws on a fall mode
+    // the class's clip groups have no entry for.
     std::vector<ClipPlay> layer0() const;
 
 private:
@@ -46,6 +47,7 @@ private:
         uint32_t xVar;      // 0: Lean grid only
         std::vector<float> xs, leans;
         uint32_t leanVar;
+        std::vector<uint32_t> fallModes;  // clip sets per kFallMode value; empty: one set
     };
     void corners(const Baked& b, ClipPlay& out) const;
 

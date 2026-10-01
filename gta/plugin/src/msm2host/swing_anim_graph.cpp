@@ -36,8 +36,7 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
     select_.rng[1] = 362436069;
     select_.rng[2] = 521288629;
     select_.rng[3] = 88675123;
-    // Actor tags: MSM2's fall state sets kFallMode from the traversal tracker (not hosted); the host flies in
-    // the air pose.
+    // Actor tags: the tracker's SetFallMode sets kFallMode through tag(); AirPose is its mode 0.
     graph_.SetTag(kFallMode, kFallModeAirPose);
     graph_.SetTag(kIndex, kIndexOne);
     std::ifstream f(dir + "/peter_clips.tsv");
@@ -51,12 +50,19 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
         for (std::string x; std::getline(s, x, ',');) out.push_back(std::stof(x));
         return out;
     };
+    auto hexes = [&](const std::string& v) {
+        std::vector<uint32_t> out;
+        if (v == "-") return out;
+        std::istringstream s(v);
+        for (std::string x; std::getline(s, x, ',');) out.push_back(hex(x));
+        return out;
+    };
     while (std::getline(f, line)) {
         std::istringstream s(line);
-        std::string cls, clip, var, frames, xVar, xs, leanVar, leans;
-        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans;
-        if (leans.empty()) throw std::runtime_error("peter_clips.tsv: old format, rerun anim/bake_classes.py");
-        baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar)};
+        std::string cls, clip, var, frames, xVar, xs, leanVar, leans, modes;
+        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> modes;
+        if (modes.empty()) throw std::runtime_error("peter_clips.tsv: old format, rerun anim/bake_classes.py");
+        baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), hexes(modes)};
     }
 }
 
@@ -97,8 +103,20 @@ std::pair<size_t, float> cell(const std::vector<float>& g, float v) {
 }  // namespace
 
 void GraphSwingAnim::corners(const Baked& b, ClipPlay& out) const {
+    std::string set = b.clip;
+    if (!b.fallModes.empty()) {
+        uint32_t mode = graph_.Tag(kFallMode);
+        if (std::find(b.fallModes.begin(), b.fallModes.end(), mode) == b.fallModes.end()) {
+            char m[96];
+            std::snprintf(m, sizeof m, "swing anim: %s has no clips for fall mode %08x", b.clip.c_str(), mode);
+            throw std::runtime_error(m);
+        }
+        char f[12];
+        std::snprintf(f, sizeof f, "_f%08x", mode);
+        set += f;
+    }
     auto name = [&](int xi, size_t li) {
-        return b.clip + (b.xVar ? "_x" + pct(b.xs[xi]) : std::string()) + "_l" + pct(b.leans[li]);
+        return set + (b.xVar ? "_x" + pct(b.xs[xi]) : std::string()) + "_l" + pct(b.leans[li]);
     };
     auto [j, v] = cell(b.leans, graph_.Var(b.leanVar));
     if (!b.xVar) {

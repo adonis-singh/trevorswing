@@ -8,12 +8,16 @@ clip, on a grid over Lean (every class) and the class's other blend variable X (
 it has one): one clip per grid point. Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar);
 every other variable is 0.5. The plugin blends the three clips of the grid triangle holding the graph's (X, Lean)
 with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
-others at the layer phase. Clip groups pick the entry whose tags all match kFallMode=kFallModeAirPose,
-kIndex=kIndexOne (kAny matches anything), the most specific one first, else the group's first entry; variant 0.
+others at the layer phase. Clip groups pick the entry whose tags all match the actor tags (kAny matches
+anything), the most specific one first, else the group's first entry; variant 0. The actor tags are
+kIndex=kIndexOne and the fall mode: classes with clip groups keyed by kFallMode are baked once per fall mode that
+every such group of the class has (the game re-resolves the groups when the actor's fall mode changes), the others
+with kFallModeAirPose.
 
-Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_x<X%>]_l<Lean%>) and
+Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_f<fall mode hash>][_x<X%>]_l<Lean%>) and
 data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time), frames, X variable
-hash (0 = none), X grid values, Lean variable hash, Lean grid values (comma-separated).
+hash (0 = none), X grid values, Lean variable hash, Lean grid values, fall mode hashes ("-" = baked with AirPose
+only; values comma-separated, hashes hex).
 """
 import os
 import struct
@@ -27,6 +31,9 @@ from bake_swing import Graph, bake  # noqa: E402
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DICT = "trevorswing@class"
 ACTOR_TAGS = {"kFallMode": "kFallModeAirPose", "kIndex": "kIndexOne"}
+FALL_MODES = {"kFallModeAirPose": 0xc2b934e1, "kFallModeAirPoseAggro": 0x1740f591, "kFallModeFall": 0x2236b6d6,
+              "kFallModeFastFall": 0x46a67755, "kFallModeReverseFall": 0xcc0ac10d,
+              "kFallModeReverseSkydive": 0xc09e8794, "kFallModeSkydive": 0x0e53ce1d}
 
 # Layer-0 classes requested by the swing processor (0x1329f00..0x132f400) in the test set and dev anim sessions.
 CLASSES = """Web_Swing_Intro_2RH Web_Swing_Intro_2LH Web_Swing_Intro_LH Web_Swing_Intro_RH Web_Swing_Kick_2RH_A
@@ -43,11 +50,26 @@ Web_Swing_Kick_2RH_Pull Web_Swing_Kick_RH_Spin_B""".split()
 
 
 class ClassGraph(Graph):
+    def __init__(self, bl, cls, sk, actor):
+        super().__init__(bl, cls, sk)
+        self.actor = actor
+
     def members(self, group):
         entries = self.bl.group(group)
         fit = [(sum(v != "kAny" for _, v in tags), i) for i, (tags, _) in enumerate(entries)
-               if all(v == "kAny" or ACTOR_TAGS.get(k) == v for k, v in tags)]
+               if all(v == "kAny" or self.actor.get(k) == v for k, v in tags)]
         return [entries[max(fit)[1] if fit else 0][1]]
+
+
+def fall_modes(g):
+    """Fall modes that every clip group of the class keyed by kFallMode has an entry for; [] if none is keyed."""
+    sets = []
+    for n in g.nodes.values():
+        if n["type"] == 1 and n["clip"].startswith("class "):
+            modes = {v for tags, _ in g.bl.group(n["clip"].removeprefix("class ")) for k, v in tags if k == "kFallMode"}
+            if modes:
+                sets.append(modes)
+    return sorted(set.intersection(*sets), key=FALL_MODES.get) if sets else []
 
 
 FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/anim.md section 5)
@@ -83,33 +105,38 @@ def phase_var(g):
 def main():
     rt = retarget.Retargeter()
     bl = Blobs(HEROES["peter"][0])
-    tags = {f"{k}={v}" for k, v in ACTOR_TAGS.items()}
     inv = {v: k for k, v in bl.set.names.items()}
     sources, rows = [], []
     for name in CLASSES:
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
-        g = ClassGraph(bl, name, rt.src, tags)
+        g = ClassGraph(bl, name, rt.src, ACTOR_TAGS)
         assert "Lean" in g.binding.values(), name
         clip = name.lower()
         xv = x_var(g)
         xs = X_GRID[xv] if xv else (None,)
-        for x in xs:
-            for lean in LEANS:
-                grid = {"Lean": lean} | ({xv: x} if xv else {})
-                cname = clip + (f"_x{pct(x)}" if xv else "") + f"_l{pct(lean)}"
-                baked = bake(g, g.root, variables(g, grid))
-                sources.append((cname, baked, f"class {name} {grid}", False))
+        modes = fall_modes(g)
+        for mode in modes or (None,):
+            if mode:
+                g = ClassGraph(bl, name, rt.src, ACTOR_TAGS | {"kFallMode": mode})
+            for x in xs:
+                for lean in LEANS:
+                    grid = {"Lean": lean} | ({xv: x} if xv else {})
+                    cname = (clip + (f"_f{FALL_MODES[mode]:08x}" if mode else "") + (f"_x{pct(x)}" if xv else "")
+                             + f"_l{pct(lean)}")
+                    baked = bake(g, g.root, variables(g, grid))
+                    sources.append((cname, baked, f"class {name} {mode or ''} {grid}", False))
         pv = phase_var(g)
         rows.append((b[0], clip, inv[pv] if pv else 0, len(baked["rot"]), inv[xv] if xv else 0,
-                     xs if xv else (), inv["Lean"]))
+                     xs if xv else (), inv["Lean"], [FALL_MODES[m] for m in modes]))
     retarget.build(rt, DICT, sources)
     out = os.path.join(REPO, "data/anim/graph/peter_clips.tsv")
     with open(out, "w") as f:
-        for h, clip, pv, frames, xh, xs, lh in rows:
+        for h, clip, pv, frames, xh, xs, lh, fm in rows:
             xl = ",".join(f"{x:g}" for x in xs) or "-"
+            fl = ",".join(f"{m:08x}" for m in fm) or "-"
             f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t"
-                    f"{','.join(f'{v:g}' for v in LEANS)}\n")
+                    f"{','.join(f'{v:g}' for v in LEANS)}\t{fl}\n")
     print(f"{out}: {len(rows)} classes, {len(sources)} clips")
 
 

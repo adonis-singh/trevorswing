@@ -133,6 +133,10 @@ class Graph final : public anim::AnimGraph {
   // Actor tags (kFallMode etc.) read by tag bindings and clip groups; value 0 removes the tag (0x28f3b50).
   void SetTag(uint32_t key, uint32_t value);
   std::vector<std::pair<uint32_t, uint32_t>> Tags() const { return {tags_.begin(), tags_.end()}; }
+  uint32_t Tag(uint32_t key) const {  // 0 if unset
+    auto it = tags_.find(key);
+    return it == tags_.end() ? 0 : it->second;
+  }
   void SetVarInt(uint32_t hash, int32_t v);  // 0x28ce990
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
 
