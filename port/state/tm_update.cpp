@@ -61,4 +61,15 @@ void TmUpdate(TransitionManager& tm, float dt, float frameValue, uint8_t mover71
   if (cls == 0 || !env.StateIsJump()) TmSet<uint8_t>(tm, 0xab0, 0);
 }
 
+void TmClearDiveState(TransitionManager& tm) {
+  if (B(tm, 0xb00)) {
+    TmSet<uint8_t>(tm, 0xb00, 0);
+    TmSet<uint32_t>(tm, 0xaf8, 0);
+  }
+  TmSet<uint8_t>(tm, 0x803, B(tm, 0x803) & 0xfb);
+  TmSet<uint8_t>(tm, 0xae6, 0);
+  TmSet<uint32_t>(tm, 0xaec, 0);
+  TmSet<uint64_t>(tm, 0xa0, 0);
+}
+
 }  // namespace msm2::state

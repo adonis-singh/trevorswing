@@ -300,9 +300,19 @@ public:
     const ActorTransform& Transform() override { return xf_; }
     Mat4 Joint(uint32_t) override { return identity(); }  // STAND-IN: no skeleton; feet at the origin
     void LiftFeet(const Vec3&) override {}
-    // Jump's vf45 0x12ed170 adds dive gravity only while the dive input 0x12d4a10 is held; Fall's 0x12d3750 is the
-    // dive input itself. The host has no dive input.
-    void Vf45(float) override {}
+    // Fall 0x12d3750; Jump and SwingJump 0x12ed170 (vf19 0x12e9910).
+    void Vf45(float dt) override {
+        DiveEnv e(*this);
+        const uint8_t trk76d = reinterpret_cast<const uint8_t*>(f_.tracker)[0x76d];
+        const uint32_t tm7c0 = TmGet<uint32_t>(tm_, 0x7c0);
+        if (fall_) {
+            msm2::abilities::FallDiveUpdate(*reinterpret_cast<msm2::abilities::FallDiveLocal*>(&d_), dt, trk76d, tm7c0,
+                                            kDiveMinHeight, e);
+        } else {
+            msm2::abilities::JumpDiveUpdate(reinterpret_cast<uint8_t*>(&d_)[0x374], d_.gravity, d_.vy, d_.f29c, trk76d,
+                                            tm7c0, kDiveMinHeight, e);
+        }
+    }
     bool HasTracker() override { return true; }
     bool TrackerF310d0() override { return false; }  // false on every test-set call
     float TimeInState() override { return timeInState(); }
@@ -337,6 +347,32 @@ public:
     float ProcessorVf28() override { return FallProcessorVf28(proc()); }
 
 private:
+    static constexpr float kDiveMinHeight = 16.0f;  // .data 0x99c1880
+
+    class DiveEnv final : public msm2::abilities::JumpDiveEnv {
+    public:
+        explicit DiveEnv(FrameEnv& o) : o_(o) {}
+        float ProcessorF3a4() override { return o_.proc().f3a4; }
+        void ProcessorSetDive() override { o_.proc_[0x4d1] = 1; }
+        bool HasInput() override { return true; }
+        bool Pressed(uint32_t action, float window) override {
+            return msm2::input::ButtonPressed(in().cache(), action, window, false, false, in().now());
+        }
+        bool Held(uint32_t action, float minHold, float maxAge, bool evenConsumed) override {
+            return msm2::input::ButtonHeld(in().cache(), action, minHold, maxAge, evenConsumed, false, in().now());
+        }
+        float HoldTime(uint32_t action) override { return msm2::input::ButtonHoldTime(in().cache(), action, in().now()); }
+        float TimeInState() override { return o_.timeInState(); }
+        float HeightAboveGround() override { return o_.load<float>(0x6e0); }
+        // STAND-IN: no HeroTraversalCameraShaker for 0xf81160 to set +0x7c on.
+        void DiveEnterEffects() override { TmClearDiveState(o_.tm_); }
+        float TimeInPhase() override { return o_.timeInState(); }
+
+    private:
+        const HostTmInput& in() const { return *o_.f_.input; }
+        FrameEnv& o_;
+    };
+
     template <class T>
     T load(uint32_t off) const {
         T v;

@@ -1,0 +1,36 @@
+# Miles (save midtown, rooftop at y=94): short swings released with A (swing jump), then LS (kFallDive) held through
+# the rising part of each swing jump (HeroStateJumpLocal vf45 0x12ed170: dive latch +0x374 and gravity boost), then
+# RT again. LS hold lengths vary; the last two releases fall on with LS held (Fall dive, TM_ClearDiveState).
+# frames buttons lt rt lx ly rx ry
+20 - 0 0 0 0 0 0
+60 - 0 0 0 0 32767 0
+10 - 0 0 0 0 0 0
+8 A 0 0 -14000 32767 0 0
+30 - 0 0 -14000 32767 0 0
+60 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+36 LS 0 0 -14000 32767 0 0
+75 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+24 LS 0 0 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+90 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+2 - 0 0 -14000 32767 0 0
+44 LS 0 0 -14000 32767 0 0
+70 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+30 LS 0 0 0 32767 0 0
+80 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+90 LS 0 0 0 32767 0 0
+40 - 0 0 0 0 0 0
+100 - 0 255 -14000 32767 0 0
+8 A 0 255 -14000 32767 0 0
+4 - 0 0 -14000 32767 0 0
+120 LS 0 0 0 32767 0 0
+60 - 0 0 0 0 0 0

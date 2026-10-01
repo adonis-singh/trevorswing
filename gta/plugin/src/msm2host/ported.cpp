@@ -637,7 +637,7 @@ private:
                 stickDir_, stickMag_, input_->stickPolar(&angle),
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
-                zip_.speedStacks(), false, &lock_};
+                zip_.speedStacks(), false, &lock_, input_.get()};
     }
 
     void airFrame(float dt) {

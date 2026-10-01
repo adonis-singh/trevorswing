@@ -58,6 +58,26 @@ struct FallDiveEnv {
 // 0x12d3290 vf19: tm7c0 = TM +0x7c0, minHeight = global 0x99c1880 (16).
 bool FallCanAutoDive(const FallDiveLocal& d, uint32_t tm7c0, float minHeight, FallDiveEnv& env);
 
+// kFallDive pressed within 0.25 s, held 0.35 s, or held 0.35 s even if consumed and for more than 0.6 s; the input
+// part of 0x12d4a10 and of 0x12d3750.
+bool DiveButton(FallDiveEnv& env);
+// 0x12d4a10(actor): tracker +0x76d bit 1 (0xf30fc0), else DiveButton; false without a HeroButtonCache.
+bool DiveInput(uint8_t trk76d, FallDiveEnv& env);
+
+struct JumpDiveEnv : FallDiveEnv {
+  virtual float TimeInPhase() = 0;  // State_TimeInPhase 0x3673d20(drv, 0)
+};
+
+// HeroStateJumpLocal vf19 0x12e9910 (17 classes; HeroStateFallLocal and StrafeFallLocal have 0x12d3290).
+// f29c = driver +0x29c.
+bool JumpCanDive(float f29c, uint32_t tm7c0, float minHeight, JumpDiveEnv& env);
+
+// HeroStateJumpLocal vf45 0x12ed170 with vf19 = JumpCanDive: once the dive input and the dive test hold after
+// 0.3 s in the state, latches driver +0x374 (the air motion's extra gravity) and, while rising faster than 0.1,
+// adds max(1.5 gravity, 30) to the gravity +0x24c once; +0x374 is cleared while either is false.
+void JumpDiveUpdate(uint8_t& f374, float& gravity, float vy, float f29c, uint8_t trk76d, uint32_t tm7c0,
+                    float minHeight, JumpDiveEnv& env);
+
 // 0x12d3750 vf45. trk76d = traversal tracker +0x76d (bit 1: 0xf30fc0, dive test without the input check;
 // bit 2: 0xf30e80, no fall update).
 void FallDiveUpdate(FallDiveLocal& d, float dt, uint8_t trk76d, uint32_t tm7c0, float minHeight, FallDiveEnv& env);

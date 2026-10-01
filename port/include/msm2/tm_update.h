@@ -23,4 +23,7 @@ class TmUpdateEnv {
 // frameValue: global 0xc10e708 (compared bit for bit with +0xb78 and +0xb7c). mover716: [[tm+0x658]+0xf8] +0x716.
 void TmUpdate(TransitionManager& tm, float dt, float frameValue, uint8_t mover716, TmUpdateEnv& env);
 
+// TM_ClearDiveState 0x1136110 (the value it reads with 0x3603cd0 is discarded).
+void TmClearDiveState(TransitionManager& tm);
+
 }  // namespace msm2::state

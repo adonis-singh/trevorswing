@@ -22,6 +22,7 @@
 #include "msm2/state_fall_enter.h"
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
+#include "tminput.h"
 #include "traversal.h"
 
 namespace msm2host {
@@ -83,6 +84,7 @@ struct AirFrame {
     uint32_t speedStacks;  // HeroWebZipManager 0x1161fd0: re-zip count
     bool tmAe0;            // HTM +0xae0 != 0 (air driver vf36 zip flag 0x8000)
     const msm2::abilitylock::Lock* lock;  // HeroAbilityLock [cache+0x60]
+    const HostTmInput* input;             // HeroButtonCache [TM+0x60] and the input clock
 };
 
 // What the swing side provides to the checks.

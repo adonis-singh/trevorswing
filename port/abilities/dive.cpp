@@ -23,15 +23,46 @@ bool FallCanAutoDive(const FallDiveLocal& d, uint32_t tm7c0, float minHeight, Fa
   return env.HeightAboveGround() >= minHeight;
 }
 
+bool DiveButton(FallDiveEnv& env) {
+  bool pressed = env.Pressed(kActionFallDive, kPressWindow);
+  bool held = env.Held(kActionFallDive, kHoldMin, -1.0f, false);
+  bool longHeld = env.Held(kActionFallDive, kHoldMin, -1.0f, true) && env.HoldTime(kActionFallDive) > kLongHold;
+  return held || longHeld || pressed;
+}
+
+bool DiveInput(uint8_t trk76d, FallDiveEnv& env) {
+  if (trk76d >> 1 & 1) return true;
+  return env.HasInput() && DiveButton(env);
+}
+
+bool JumpCanDive(float f29c, uint32_t tm7c0, float minHeight, JumpDiveEnv& env) {
+  if ((tm7c0 >> 8 & 1) || (tm7c0 >> 7 & 1)) return false;
+  if (!(env.HeightAboveGround() >= minHeight)) return false;
+  if (!(env.TimeInPhase() > f29c)) return false;
+  if (!(env.TimeInState() > 0.3f)) return false;
+  return !(0.8f >= env.ProcessorF3a4());
+}
+
+void JumpDiveUpdate(uint8_t& f374, float& gravity, float vy, float f29c, uint8_t trk76d, uint32_t tm7c0,
+                    float minHeight, JumpDiveEnv& env) {
+  if (f374) return;
+  if (!(env.TimeInState() >= 0.3f)) return;
+  const bool input = DiveInput(trk76d, env);
+  const bool can = JumpCanDive(f29c, tm7c0, minHeight, env);
+  if (!input || !can) {
+    f374 = 0;
+    return;
+  }
+  f374 = 1;
+  if (0.1f >= vy) return;
+  const sf g = gravity;
+  gravity = float(fmax_sse(g * sf(1.5f), sf(30.0f)) + g);
+}
+
 void FallDiveUpdate(FallDiveLocal& d, float dt, uint8_t trk76d, uint32_t tm7c0, float minHeight, FallDiveEnv& env) {
   d.procF3a4 = env.ProcessorF3a4();
   bool input = d.skipInput || (trk76d >> 1 & 1);
-  if (!input && env.HasInput()) {
-    bool pressed = env.Pressed(kActionFallDive, kPressWindow);
-    bool held = env.Held(kActionFallDive, kHoldMin, -1.0f, false);
-    bool longHeld = env.Held(kActionFallDive, kHoldMin, -1.0f, true) && env.HoldTime(kActionFallDive) > kLongHold;
-    input = held || longHeld || pressed;
-  }
+  if (!input && env.HasInput()) input = DiveButton(env);
   bool autoDive = FallCanAutoDive(d, tm7c0, minHeight, env);
   if (input && (d.diveEntered || autoDive)) {
     d.noWallRun = 1;
