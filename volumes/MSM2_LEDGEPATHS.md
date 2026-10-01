@@ -178,14 +178,15 @@ dominant combination for each kind:
 | `roof_edge` | PerchType 3, flags 0xed, flags2 0 | See below |
 | `light_perch` | PerchType 1, flags 0x140048, flags2 0x40, link 0 | Street-light and signal props: a 0.44 m 2-point path on the prop top |
 | `pole_perch` | PerchType 4, flags 0x410004c, flags2 0x40 | Other candidate poles (vertical collision primitives, flag and CCTV poles): a 0.2 m path on the top |
+| `roof_perch` | as `pole_perch` | Free-standing rooftop objects (HVAC units, chimneys, roof access boxes): blobs 1 to 6 m above the grey opening (7 m window) of a 0.5 m height grid, at most 36 m², with nothing higher within 2 m and a drop on both sides along x or y; a 0.2 m path at the centre of the top |
 
 How `roof_edge` paths are built:
 
 - One path per candidate roof-edge chain, with points at the corners (the intersection of consecutive runs).
   Closed chains become loops.
 - A coarse snap moves each segment onto its edge with the probe from section 4, at 3 points per segment.
-- A fine snap resamples at 4 m or less and snaps each sample (corners along the normal bisector). The result is
-  simplified to 0.1 m.
+- A fine snap resamples at 2 m or less and snaps each sample (corners along the normal bisector) to 0.1 m inside
+  the edge, at the height of the surface under it. The result is simplified to 0.1 m.
 - Samples without an edge under them cut the path.
 
 All paths are linear, with identity rotation, translation = first point and up = +Y. CustomPointLaunch perches,
@@ -197,20 +198,23 @@ Comparison on the same metrics (`volumes/compare_ledgepaths.md`; LS = 144 urban 
 |---|---|---|
 | roof-edge cells per tile p50 | 1,485 | 583 |
 | roof-edge cells covered by roof-edge paths p50 | 0.55 | 0.53 |
-| roof-edge paths per tile p50 / length per tile p50 | 55 / 1,769 m | 25 / 523 m |
-| roof-edge path length p25 / p50 / p75 | 4.5 / 14.9 / 36.7 m | 5.8 / 12.2 / 25.6 m |
-| roof-edge points per path p50 / looping | 3 / 0.22 | 3 / 0.09 |
-| roof-edge support p50 / p75 | 0.00 / 0.01 m | 0.00 / 0.49 m |
-| roof-edge open sky / drop ≥ 6 m | 0.78 / 0.66 | 0.88 / 0.58 |
+| roof-edge paths per tile p50 / length per tile p50 | 55 / 1,769 m | 27 / 577 m |
+| roof-edge path length p25 / p50 / p75 | 4.5 / 14.9 / 36.7 m | 5.9 / 12.8 / 26.8 m |
+| roof-edge points per path p50 / looping | 3 / 0.22 | 4 / 0.08 |
+| roof-edge support p50 / p75 | 0.00 / 0.01 m | 0.00 / 0.01 m |
+| roof-edge open sky / drop ≥ 6 m | 0.78 / 0.66 | 0.89 / 0.56 |
 | street-light perches per tile p50 | 8 | 10 |
-| point perches per tile p50 | 78 (mostly rooftop HVAC, umbrellas) | 13 (poles only) |
+| point perches per tile p50 | 78 (mostly rooftop HVAC, umbrellas) | 36 (poles and rooftop objects) |
+| point perches: drop 1 m out, smaller side p50 / open sky | 1.66 m / 0.86 | 1.04 m / 0.87 |
 
 - LS downtown has 2.5 times fewer roof-edge cells per tile than Midtown, and roof-edge coverage matches (0.53 vs
   0.55).
 - The loop share is lower because edge-less samples cut loops.
-- A quarter of LS roof-edge paths are still up to 0.5 m or more off their surface at the arc midpoint. These are
-  mostly curved and faceted edges and interrupted parapets.
-- LS point perches are sparser: rooftop HVAC and other roof props are not candidates yet.
+- Roof-edge support matches since the path height is taken from the surface under the path (it was the surface
+  0.3 m inside, which on thin parapets is the roof behind them) and samples are 2 m apart (4 m let straight
+  segments leave curved edges): p75 0.49 -> 0.01 m.
+- LS point perches are about half as dense: LS downtown roofs carry fewer small objects than Midtown's, and the
+  height grid does not resolve objects under about 0.7 m across.
 
 Runtime file `.tslp` and its C++ view: `volumes/gen_ledgepaths.py` docstring, `volumes/runtime/tslp.h`, checked
 by `volumes/runtime/tslp_check.cpp`.
