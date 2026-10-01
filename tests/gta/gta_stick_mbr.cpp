@@ -1,5 +1,5 @@
 // Stick -> desired MBR 0x18c1b90 (hook stick_mbr, gta-re/hook/specs/stickmbr.spec). Inputs from the stick_mbr pre
-// dumps; the sub-calls the port makes are answered from the sm_* calls recorded between stick_mbr pre and post, in
+// dumps, the stick from the CControl the recorded control getter call (sm_1b806f0) returned; the sub-calls the port makes are answered from the sm_* calls recorded between stick_mbr pre and post, in
 // order, and must match them one to one. Compared bit for bit: task+0x98 and task+0xa0 after the call, and xmm2 of
 // the mbr_set call (mbr.spec) with out = ped+0x58c in the same bracket when it was recorded (max_calls_per_frame).
 #include <algorithm>
@@ -73,6 +73,7 @@ int main(int argc, char** argv) {
         subs.push_back({index(c), what, &c});
       }
     std::sort(subs.begin(), subs.end(), [](const Sub& a, const Sub& b) { return a.index < b.index; });
+    auto controls = rec.calls("sm_1b806f0");
 
     for (auto& s : sticks) {
       size_t lo = index(s), hi = (size_t)(s.post - rec.records.data());
@@ -85,13 +86,26 @@ int main(int argc, char** argv) {
       auto g387 = s.pre_dump("g_29387c8");
       uint64_t ped = gtatest::dump_if_read(s, 0, "ped_530")->addr - 0x530;
 
+      auto ctl = std::find_if(controls.begin(), controls.end(), [&](const ts::Call& c) {
+        return index(c) > lo && index(c) < hi && c.pre->tid == s.pre->tid;
+      });
+      if (ctl == controls.end()) {
+        std::fprintf(stderr, "frame %llu: no control getter call\n", (unsigned long long)s.frame);
+        std::abort();
+      }
+      uint64_t control = ctl->post_regs().rax - rec.image_base;
+      if (control != 0x3d7ec30 && control != 0x3da71f8) {
+        std::fprintf(stderr, "frame %llu: control %llx\n", (unsigned long long)s.frame, (unsigned long long)control);
+        std::abort();
+      }
+      std::string c = control == 0x3d7ec30 ? "ctl0" : "ctl1";
       gta::IoValue lr, ud;
-      std::memcpy(&lr, s.pre_dump("ctl0_lr").data(), sizeof lr);
-      std::memcpy(&ud, s.pre_dump("ctl0_ud").data(), sizeof ud);
+      std::memcpy(&lr, s.pre_dump(c + "_lr").data(), sizeof lr);
+      std::memcpy(&ud, s.pre_dump(c + "_ud").data(), sizeof ud);
       gta::StickMbrIn in{};
       in.stick_x = gta::IoValue_GetNorm(lr, stick_opts);
       in.stick_y = gta::IoValue_GetNorm(ud, stick_opts);
-      in.keyboard = ts::at<int32_t>(s.pre_dump("ctl0_mode"), 0) == -4;
+      in.keyboard = ts::at<int32_t>(s.pre_dump(c + "_mode"), 0) == -4;
       auto* anim = gtatest::dump_if_read(s, 0, "anim_flags");
       in.has_anim_flags = anim != nullptr;
       in.anim_flags = anim ? ts::at<uint32_t>(anim->data, 0) : 0;
