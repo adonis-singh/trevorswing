@@ -6,7 +6,18 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- Current (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
+- Current (10-01 14:00, launch-port). (a) GTA: launch2-20261001-130605 swung but never launched. The gameplay
+  camera kept the boot heading (146 deg, the ped faced 200), so the swing went another way than in tse_game.
+  f06d9ad adds the plugin command `gamecam <rel heading> <rel pitch>`; demo_launch.py now sends `gamecam 0 0`
+  and `swing 1` right after the tp and feeds launch_swing.pad by frame count. launch3 (`data/tmp/gta_launch3.sh`,
+  log data/tmp/gta_launch3.txt) takes the gta5 lock, runs gta/plugin/tools/build.sh, then the session. Offline
+  reference: data/tmp/lp_tg/launch_rm (point_launch 110, launch_jump 159). (b) HostLaunch root deltas come from
+  SwingAnim::rootMotion (3834357). (c) ZipToWall: the wall target exists only near a ZipToWallMarkup
+  (0x1146e20, pointlaunch.md 6b), so dev/ztw-2/-3 have none. dev/ztw-4 (`data/tmp/rec_ztw4.sh`, point_launch
+  pad prefix) records the zm_gather/zm_comp markup hooks of the still uncommitted launch_wall.spec. Next:
+  find the markup the test set's frame-961 ZipToWall used, record a ZipToWall next to it, run `launch_wall`
+  (54faafc) on it, then commit launch_wall.spec. GTA has no markups, so ZipToWall is not hosted.
+- Earlier (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
   `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
   vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
   mismatches (counts in PENDING). The oracle runs the startup initialisers 0x294f60/0x294fa0 because the
