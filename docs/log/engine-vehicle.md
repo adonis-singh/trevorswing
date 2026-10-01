@@ -27,10 +27,19 @@ Done:
   applied). Commit lesson: shared files (renderer.cpp, CMakeLists, Program.cs) change under you between diff and
   commit; d610cc2/b0438f1 swept others' hunks and were fixed by b518995/f71446d. Stage only your hunk.
 
+- Integrator verified on veh-drive-1 (drive1.pad, 1199 calls): tse_vehicle_replay port vs original 8393 checks 0
+  mismatches, original vs recording 8393/0, original vs original (0x00/0xff stack fills) 8393/0 (bd4d9d7). Words
+  only another thread wrote during the call (wheel +0x160/+0x164 suspension history, veh +0x2d4, collider
+  +0x80..0x12c/+0x1e0..0x1f8) are counted, not compared. The port bug was lift.py's 16-byte copy of lea'd .rdata
+  tables (rsqrt table 0x2489dd0); efcf1b7 copies a 4 KB window. Debugging tool: lift_integrator.sh --probe <func>
+  plus TSE_PROBE_CALL=<call> tse_vehicle_replay (port's register file before every instruction vs the original
+  single-stepped; first diverging instruction).
+- ec44abe recorder `graph <label> <expr> <size> <depth> <max_pages>` (pages reachable from an object);
+  vehicle.spec: veh_integrate model info, veh_physics graph from the vehicle (depth 3, 400 pages, 1 call/frame).
+
 Next:
-- GTA session (queue after engine-traffic): engine/tools/vehicle/record_drive.py with vehicle.spec (veh_integrate,
-  veh_physics); then tse_vehicle_replay (original and port vs recording) and tse_dump_replay on veh_physics to list
-  missing pages/.data and executed code of 0xdb8a00.
+- veh-drive-2 (waiter.sh queued 06:03) with the graph dumps; tse_dump_replay veh_physics db8a00 --trace for the
+  missing pages/.data and executed code of 0xdb8a00 (veh-drive-1 stops at once: driver ped [veh] -> 0x1b38e00).
 - Lift 0xdb8a00 along its executed paths; suspension probes 0xddcb90/0xddd700 fed from tse::CollisionWorld;
   collider integration 0x10768f0/0x1077ec0; enter/exit and driving in tse_game.
 
