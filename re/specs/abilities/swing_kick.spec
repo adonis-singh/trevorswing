@@ -130,6 +130,12 @@ hook tws_anim_root 28cbd60
 hook tws_anim_rate 28ce590
   pre  regs
   callers 1256340-125c000
+# vf13's anim graph layer restart (rbx = the state): state +0x34 changed inside it at dev/swingkick-3 frame 4112.
+hook sk_animrestart 28cb150
+  pre  regs
+  pre  st     rbx+0x28 0x10
+  post st     @rbx+0x28 0x10
+  callers 1256430-12565ae
 
 # Replay of the TweakSync code (tests/swingkick/replay_test.cpp): every engine call the ported Begin / Step / Exit
 # make (msm2::swingkick::Engine), from the TweakSync code only. Hooks that share an address are split by call site.

@@ -29,7 +29,7 @@ const char* kInner[] = {
     "sk_move",       "sk_tag",        "sk_kickvalid",  "sk_kickloc",   "sk_tsentry",     "sk_tsquery",
     "sk_damage",     "sk_hunttarget", "sk_huntpoint",  "sk_meleeend",  "sk_meleeflag",   "sk_vrelease",
     "sk_animreq",    "sk_movervel",   "sk_mgrvel",     "sk_stateexit", "sk_basebegin",   "sk_baseexit",
-    "sk_cushrel",    "sk_channel",    "sk_attackend",  "sk_huntreset", "sk_vreset"};
+    "sk_cushrel",    "sk_channel",    "sk_attackend",  "sk_huntreset", "sk_vreset",     "sk_animrestart"};
 // Reads the port answers without a call of its own (hero matrix) or that only the original makes (0x378800 for
 // the probe origin is the hero position; the phase set is applied from the clock).
 const char* kUnmatched[] = {"sk_heropos", "sk_entpos"};
@@ -40,7 +40,7 @@ struct RecEngine : Engine {
   uint64_t frame;
   std::map<std::string, std::vector<const ts::Call*>> q;
   std::map<std::string, size_t> at;
-  std::span<const uint8_t> xf, mv, glob, damp, clock;
+  std::span<const uint8_t> xf, mv, glob, damp, clock, post;
   RateBand bands[8];
   TweakSync* cur = nullptr;
   uint32_t moverFlags = 0;
@@ -60,6 +60,7 @@ struct RecEngine : Engine {
     glob = opt("glob");
     damp = opt("damp");
     clock = opt("clock");
+    if (const ts::Dump* d = zt::raw(rec, outer.post, "this")) post = d->data;
     if (!mv.empty()) moverFlags = ts::at<uint32_t>(mv, 0x77c);
   }
   // The bytes of the state an engine call outside the port changed (melee base begin / exit, vf36).
@@ -268,16 +269,18 @@ struct RecEngine : Engine {
   }
   void ReleaseRateWindow() override { comp(kRateWindow); }
   void DeliverDamage() override { pop("sk_damage"); }
-  // StateValue::Set 0x3676910 with the game clock (state flags +0x562 bits 1-3 clear).
+  // StateValue::Set 0x3676910: the game clock with state flags +0x562 bits 1-3 clear; with bit 3 the clock of the
+  // actor of handle +0x568 (0x28a8970, 0x28a5340), which is not recorded: its value is the recorded +0x564 after the
+  // call.
   void SetPhase(TweakSync& s, uint8_t v) override {
     uint8_t* sv = (uint8_t*)&s + 0x560;
-    if (sv[2] & 0x0e) {
+    if (sv[2] & 0x06) {
       std::fprintf(stderr, "frame %llu: phase clock flags %02x\n", (unsigned long long)frame, sv[2]);
       std::abort();
     }
     if (sv[0] != v) sv[1] = sv[0];
     sv[2] |= 1;
-    const float t = float(ts::at<double>(clock, 0));
+    const float t = sv[2] & 8 ? ts::at<float>(post, 0x564) : float(ts::at<double>(clock, 0));
     std::memcpy(sv + 4, &t, 4);
     sv[0] = v;
   }
@@ -287,10 +290,13 @@ struct RecEngine : Engine {
     return c ? uint32_t(c->post_regs().rax) : 0;
   }
   float WindupDamp() override { return ts::at<float>(damp, 0); }
+  // Both follow Actor_FindComponent(actor, 0xb1f40b0).
   void HuntTarget(uint32_t handle) override {
+    comp(0xb1f40b0);
     if (auto* c = pop("sk_hunttarget")) chk.eq_u32(handle, uint32_t(c->pre_regs().rdx), "hunt target", frame);
   }
   void HuntPoint(const Vec3& p) override {
+    comp(0xb1f40b0);
     if (auto* c = pop("sk_huntpoint")) eq_vec(p, c->pre_dump("p"), "hunt point");
   }
   void MeleeEnd() override { pop("sk_meleeend"); }
@@ -316,7 +322,16 @@ struct RecEngine : Engine {
     if (auto* c = pop("sk_animreq")) chk.eq_u32(0x28320e0e, uint32_t(c->pre_regs().rdx), "land clip", frame);
   }
   void BaseExit() override { apply(pop("sk_baseexit")); }
-  void ExitAnim() override { SetAnimRate(1.0f); }
+  // 0x28ce590(graph, 1.0, 0), then the layer restart 0x28cb150(graph, 0), whose listeners can change state
+  // +0x28..+0x37 (handles).
+  void ExitAnim() override {
+    SetAnimRate(1.0f);
+    const ts::Call* c = pop("sk_animrestart");
+    if (!c) return;
+    const auto a = c->pre_dump("st"), b = c->post_dump("st");
+    for (size_t i = 0; i < 0x10; ++i)
+      if (a[i] != b[i]) ((uint8_t*)cur)[0x28 + i] = b[i];
+  }
   void ReleaseCushion() override { pop("sk_cushrel"); }
   void ExitChannel(uint32_t a, uint32_t b) override {
     if (auto* c = pop("sk_channel")) {
@@ -325,7 +340,11 @@ struct RecEngine : Engine {
     }
   }
   void AttackEnd() override { pop("sk_attackend"); }
-  void HuntReset() override { pop("sk_huntreset"); }
+  // Actor_FindComponent(actor, 0xb1f40b0), then 0xf3d7a0 on the component when there is one.
+  void HuntReset() override {
+    const ts::Call* c = comp(0xb1f40b0);
+    if (c && c->post_regs().rax) pop("sk_huntreset");
+  }
   void ExitNotify(uint32_t) override {}
   void ClearTargetingFlag() override {}
   void VerticalReset() override { pop("sk_vreset"); }
@@ -351,7 +370,7 @@ int main(int argc, char** argv) {
   uint64_t total[3] = {}, phases[5] = {};
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir, keep);
-    if (!rec.hook_by_name("sk_findcomp")) {
+    if (!rec.hook_by_name("sk_animrestart")) {
       std::printf("%s: skipped, recorded without the swing kick replay hooks\n", dir.c_str());
       continue;
     }
