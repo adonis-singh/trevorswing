@@ -10,6 +10,25 @@ the object (first byte = type) or null. Types used here (CodeWalker `Dat151RelTy
 0x26 AmbientRule, 0x27 AmbientZoneList, 0x29 AmbientBankMap, 0x47 DirectionalAmbience. Offsets below include
 the 4-byte RelData header, so they match CodeWalker's field order plus 4.
 
+Metadata managers (0x80 bytes): game objects 0x3f3de80 (dat151), mixer 0x3fa0028 (dat15), curves 0x3f9ffb0
+(dat16). +0 chunk array, +8 u16 count, +0xa capacity, +0x70 type (4 for all three), +0x74 buckets on, +0x75 keep
+the references to type 0x1a objects (game objects only). In the dump both the game objects and the mixer have 21
+chunks; CodeWalker's file set (audio_rel.rpf, update.rpf, every DLC rpf) has 53 dat151 and 43 dat15 files, so
+the game loads a subset (engine/tools/audio_peek.py reads the chunk paths from a running game).
+Chunk (0x78): +0 name hash, +8 path, +0x10 data, +0x18 size, +0x1c object count, +0x20 index of {offset, hash}
+(the file's {hash, offset, length} without the length), +0x28 buckets {first, count} per low byte of the hash
+(the files' indexes are sorted by (low byte, hash)), +0x30 type 0x1a references, +0x40..+0x58 name table,
++0x71 enabled. Load 0xa95510 -> 0xa958d0 (type >= 3): data, name table, index, buckets, then the file's hash
+table: each listed u32 (at file offset - 8) is a name hash and becomes (chunk << 24 | offset) of that object as
+found so far, or ~0; for types 0 and 3 the object's name offset gets a base. dat151 zones (0x25) and rules (0x26)
+have no hash table entries; no dat151 or dat15 file has a pack table. Lookup 0xa96e60(mgr, hash, &chunk,
+&offset): the chunks from the last to the first, binary search in the hash's bucket; 0xa97770 adds the type
+check. Ported in engine/src/ambient/metadata.cpp (tse::audio::MetadataStore); tse_audio_metadata_oracle loads
+every exported dat151 and dat15 file with the exe's 0xa95510 (file device stubbed) and the port: all chunks
+equal (data with fixed-up references, index, buckets), 166,378 lookups equal, 0 mismatches.
+Export: `audiotool export ~/Games/GTAV data/engine/audio/rel` writes every .rel file in CodeWalker's load order
+plus manifest.json (250 files, 12.6 MB, 0.9 GB peak).
+
 AmbientRule (type 0x26): +4 flags, +0x10 position, +0x20 child sound, +0x24 category, **+0x28 last play time
 (written at run time)**, +0x2c dynamic bank id (0xffff = none), +0x30 dynamic slot type, +0x34 weight,
 +0x38 min dist, +0x3c max dist, +0x40/+0x42 min/max time (minutes of day), +0x44 min repeat (s),
@@ -107,8 +126,13 @@ height map, the heap. Dropped: the replay recorder calls, the environment group 
 host returns initialised groups), critical sections. Replay playback (0x3e31acc = 2, 0x2e4290) traps.
 
 Oracle tse_ambient_audio_oracle (engine/tests/ambient_audio_oracle.cpp): the exe's 0x1df8970 and the translation
-on one arena, zones built by the exe's constructor 0x1dfedb0 from random zone and rule objects, 1-3 zones per
-case sharing rules, random shore line trees, curves, scene registry; every zone update compared byte for byte
-(arena, all 12 global regions, the host's call log with the CreateSound init params). 20,000 cases, 815,417 zone
-updates, 10,810 sounds created, 0 mismatches; 89.8% of the translated instructions executed (gcov; the rest is
-the polygon test the callback never reaches, array regrowth with old contents, the recorder branch).
+on one arena, zones built by the exe's constructor 0x1dfedb0, 1-3 zones per case: in half the cases random zone
+and rule objects sharing rules, in the others the game's zones (one at random and up to two within 400 m) with
+their rules, copied from the export; the curves manager loaded by the exe's 0xa95510 from the export (the
+constructor initialises the ped density curve instance from it); random shore line trees, curves, scene
+registry; per frame the bank requests 0x1df8000 would make (+0x150) and the real rules' last play times as a
+running game has them. Every zone update compared byte for byte (arena, all 12 global regions, the host's call
+log with the CreateSound init params). 20,000 cases (10,108 on the game's zones, 97,031 rules), 812,987 zone
+updates, 15,498 sounds created, 0 mismatches; 91.2% of the translated instructions executed (gcov; the rest is
+the polygon test the callback never reaches, array regrowth with old contents, the recorder branch). The game's
+zones alone reach 89.9%. Without the bank requests no real rule plays: every one has a dynamic bank.
