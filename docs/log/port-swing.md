@@ -12,11 +12,10 @@
   behind `SwingWorld`/`SwingMotionWorld` (motion.h); the SwingCollider update runs port-attach's
   `msm2::attach::collider_update` on `d.collider` (+0x140), only the collision results are a service.
   Swarm name: swing-port (board swarm/board.md).
-- Test set (`tests/testset.txt`, 17 sessions, swapped in 00:42; swing_dive left out, its state check failed
-  "in the water"): all six tests 0 mismatches — swing_physics 3,938,728 checks, swing_motion 3,991,134,
-  swing_motion_oracle 4,121,722, swing_physics_oracle 3,938,728, swing_motion_shadow 8,226,016,
-  swing_motion_variants 63,597,882. Dev sessions port-swing-* (miles1, motion-*, hang1-4, dive1-5,
-  walls1-2) also 0 mismatches.
+- Test set (`tests/testset.txt`, 18 sessions, recorded 01:36): all seven tests 0 mismatches — swing_physics
+  5,153,252 checks, swing_motion 5,221,811, swing_motion_oracle 5,392,673, swing_physics_oracle 5,153,252,
+  swing_motion_shadow 10,762,544, swing_motion_variants 83,445,413, swing_shadow 1,495,159,989. Dev sessions
+  port-swing-* (miles1, motion-*, hang1-6, dive1-5, walls1-2) also 0 mismatches.
 - `swing_motion_variants`: original (oracle) vs port on recorded cases with mutated pre states (facing modes
   1-4, hanging bit, animation stages 0-2, swing modes 1-3, loop-de-loop, stick turn, mover contact against
   the velocity for the impact message, hero at rest under the attach points for the facing-mode-2
@@ -29,10 +28,8 @@
 - Lock: none held by this workstream unless `data/locks/msm2/owner` says `port-swing`. Record only with
   `tests/swing/tools/record_dev.sh` (waits for the lock, backs off if a game it did not start exists,
   stops only a game session created after it took the lock, unlocks only its own lock).
-- Next: dev/port-swing-hang5 (hang pad on the dive route, data/scratch/rec13.log): run the six tests and
-  `COVER_FRAMES=1 swing_motion` (prints swing starts and transitions); it should reach animation stage 1 /
-  facing mode 1. The harness re-records the test set only when committed specs change; the next re-record
-  picks up the new swing_dive / swing_hang pads — then rerun all six tests on `tests/testset.txt`.
+- Next: the test-set swing_hang (01:36) was recorded with the hang4 pad (no stage changes); the next
+  spec-triggered re-record uses the current pad (hang6 version). Then rerun the six tests on the test set.
 - Build in your own dir: `cmake -S . -B data/build-swing -G Ninja -DCMAKE_CXX_COMPILER=clang++`.
 
 ## 2026-09-30 19:25 — Lock incident
@@ -183,3 +180,15 @@
   are not needed; the hang pad now follows the dive route with the swing after each dive released (6104
   frames); hang5 recording.
 - `COVER_FRAMES=1` makes swing_motion print each swing start (loop flag, vel.y) and each state transition.
+
+## 2026-10-01 02:45 — 18-session test set, hang6, steer.cpp fix
+
+- Test set recorded 01:36 (18 sessions incl. swing_dive with the 6-cycle pad, state check passed): all seven
+  tests 0 mismatches (totals in the Handoff). Coverage there: swing_dive loop active 56 frames, mover
+  contact; swing_hang (hang4 pad) no stage changes; swing_walls pull-back 164 frames.
+- hang5 (released swing right after the dive) is a loop-de-loop swing (facing mode 4), so 0x133a500 never
+  reaches the stage branch. hang6 releases the stick on the swing after a swing jump: animation stage 0->1,
+  facing mode 0->1->0, swing mode 1->3 (frames 6198-6252); 1192 calls; swing_physics 538,784, swing_motion
+  545,949, oracle 563,816, physics_oracle 538,784, motion_shadow 1,125,248, variants 8,626,578, all 0.
+- steer.cpp P0 returned a Vec3 reference into the Vec4 row (aliasing, reported by math); now by value.
+- msm2.py info() does not catch ProcessLookupError (first hang6 attempt died at boot); reported on the board.
