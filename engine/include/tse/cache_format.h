@@ -162,6 +162,7 @@ struct Vertex {
     uint8_t col0[4], col1[4];  // as stored (R8G8B8A8 order of the D3D declaration)
     int8_t tan[4];    // snorm8 xyz + handedness
 };
+// trees_lod2 vertices (billboards) instead hold uv0 = (uv0 - 0.5) * uv2, col1 = float uv2.x, tan = float uv3.x.
 static_assert(sizeof(Vertex) == 48);
 
 // Light of a drawable or fragment: GTA's CLightAttr as stored in the resource (CodeWalker LightAttributes; the

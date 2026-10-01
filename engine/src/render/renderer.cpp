@@ -62,6 +62,12 @@ static const uint32_t kShadowVert[] = {
 static const uint32_t kShadowFrag[] = {
 #include "shadow.frag.inc"
 };
+static const uint32_t kBillboardVert[] = {
+#include "billboard.vert.inc"
+};
+static const uint32_t kBillboardShadowVert[] = {
+#include "billboard_shadow.vert.inc"
+};
 static const uint32_t kShadowResolveFrag[] = {
 #include "shadow_resolve.frag.inc"
 };
@@ -118,8 +124,9 @@ struct DrawData {
     float specParams[4];
     float specMask[4];
     float tree[4];
+    float billboard[4], billboardNormal[4];
 };
-static_assert(sizeof(DrawData) == 128);
+static_assert(sizeof(DrawData) == 160);
 
 // sky.tsc "skyverts" (engine/importer/Sky.cs)
 struct SkyVertex {
@@ -141,7 +148,8 @@ struct HatDraw {
 static_assert(sizeof(HatDraw) == 448);
 
 namespace DF {
-constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024;
+constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024,
+                   Billboard = 2048;
 }
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
 // fxtextures.tsc order (engine/importer/FxTextures.cs)
@@ -214,6 +222,7 @@ struct MatInfo {
     float specMask[4] = {0, 0, 0, 0};
     float shadowFalloff = 0;
     float tree[4] = {0, 0, 0, 0};
+    float billboard[4] = {0, 0, 0, 0}, billboardNormal[4] = {0, 0, 0, 0};
     MatClass cls = MatClass::Opaque;
 };
 
@@ -272,7 +281,8 @@ struct Renderer::Impl {
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pCorona = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
-               pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE;
+               pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE, pGbufferTwoSided = VK_NULL_HANDLE,
+               pBillboard = VK_NULL_HANDLE, pBillboardShadow = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf;
     uint32_t skyIndexCount = 0;
@@ -357,7 +367,7 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pCorona, pPerlin,
-                             pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided})
+                             pBloom, pBloomAdd, pHat, pSkyDisc, pGbufferTwoSided, pBillboard, pBillboardShadow})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
@@ -378,18 +388,18 @@ struct Renderer::Impl {
     // Textures and parameters are the effect's own (see the deferred pixel shaders listed in gbuffer.frag): diffuse
     // (first terrain layer for terrain effects), bump, spec, tint palette; specularIntensityMult, specularFalloffMult,
     // specularFresnel, specMapIntMask, Bumpiness, emissiveMultiplier. Effects that write no albedo (shadow proxies,
-    // normal/spec/ambient/emissive-only decals), cables, distance maps, water and trees_lod2 billboards (built from
-    // TEXCOORD2/3, which the cache does not keep) are not drawn.
+    // normal/spec/ambient/emissive-only decals), cables, distance maps and water are not drawn. Tree effects (cutout
+    // bucket) clip in their own programs, not by gAlphaRefVec0.
     void classifyMaterials() {
         static const std::unordered_set<std::string> skip = {"trees_shadow_proxy", "decal_shadow_only", "decal_normal_only", "decal_spec_only",
                                                              "decal_amb_only", "spec_decal", "decal_emissive_only", "decal_emissivenight_only",
-                                                             "distance_map", "cable", "trees_lod2"};
+                                                             "distance_map", "cable"};
         const uint32_t hDiffuse = joaat("diffusesampler"), hLayer0 = joaat("texturesampler_layer0"), hBump = joaat("bumpsampler"),
                        hSpec = joaat("specsampler"), hPalette = joaat("tintpalettesampler"), hSpecInt = joaat("specularintensitymult"),
                        hFalloff = joaat("specularfalloffmult"), hFresnel = joaat("specularfresnel"), hMask = joaat("specmapintmask"),
                        hBumpiness = joaat("bumpiness"), hEmissive = joaat("emissivemultiplier"), hSelfShadow = joaat("selfshadowing"),
                        hTreeNormals = joaat("usetreenormals"), hAlphaScale = joaat("alphascale"), hAlphaTest = joaat("alphatest"),
-                       hShadowFalloff = joaat("shadowfalloff");
+                       hShadowFalloff = joaat("shadowfalloff"), hLod2Params = joaat("treelod2params"), hLod2Normal = joaat("treelod2normal");
         mats.resize(materials.size());
         auto texOf = [](uint32_t t) { return (t == fmt::kTexNull || t == fmt::kTexUnresolved) ? kNoTex : t; };
         for (size_t m = 0; m < materials.size(); m++) {
@@ -421,6 +431,8 @@ struct Renderer::Impl {
                 else if (pa.hash == hAlphaScale) mi.tree[2] = v[0];
                 else if (pa.hash == hAlphaTest) mi.tree[3] = v[0];
                 else if (pa.hash == hShadowFalloff) mi.shadowFalloff = v[0];
+                else if (pa.hash == hLod2Params) std::copy(v, v + 4, mi.billboard);
+                else if (pa.hash == hLod2Normal) std::copy(v, v + 4, mi.billboardNormal);
             }
             if (mi.diffuse == kNoTex) mi.diffuse = layer0;
             // terrain_cb_* and normal_diffspec* carry only part of the set; their own pixel programs are not ported yet
@@ -432,12 +444,13 @@ struct Renderer::Impl {
             if (mi.spec != kNoTex && !hasMask) fatal("material of " + shader + " has a spec map without specMapIntMask");
             if (mi.palette != kNoTex) mi.flags |= shader.starts_with("trees") ? DF::Tint1 : DF::Tint0;
             if (shader == "cpv_only") mi.flags |= DF::Cpv;
-            if (shader.starts_with("trees")) mi.flags |= shader.starts_with("trees_lod") ? DF::Tree | DF::TreeLod : DF::Tree;
+            if (shader == "trees_lod2") mi.flags |= DF::Billboard;
+            else if (shader.starts_with("trees")) mi.flags |= shader.starts_with("trees_lod") ? DF::Tree | DF::TreeLod : DF::Tree;
             if (shader.starts_with("emissive") || shader.find("_emissive") != std::string::npos) mi.flags |= DF::Emissive;
             if (shader.find("emissivenight") != std::string::npos) mi.flags |= DF::EmissiveNight;
             switch (ma.renderBucket) {
                 case 0: mi.cls = MatClass::Opaque; break;
-                case 3: mi.cls = MatClass::Opaque; mi.flags |= DF::AlphaTest; break;
+                case 3: mi.cls = MatClass::Opaque; mi.flags |= shader.starts_with("trees") ? 0 : DF::AlphaTest; break;
                 case 2: mi.cls = MatClass::Decal; mi.flags |= DF::Decal; break;
                 case 6: mi.cls = MatClass::Skip; break;
                 default: mi.cls = MatClass::Alpha; mi.flags |= DF::Decal; break;
@@ -553,6 +566,7 @@ struct Renderer::Impl {
         std::vector<VkPipelineColorBlendAttachmentState> blend;
         bool shadowDepth = false;  // standard depth (0 at the sun end), slope-scaled bias
         bool cullBack = false;
+        bool billboard = false;  // col1 and tan read as one float each (trees_lod2 vertices, cache_format.h)
     };
 
     VkPipeline graphics(const PipeDesc& d) {
@@ -568,6 +582,7 @@ struct Renderer::Impl {
                                                    {4, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(fmt::Vertex, col0)},
                                                    {5, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(fmt::Vertex, col1)},
                                                    {6, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(fmt::Vertex, tan)}};
+        if (d.billboard) va[5].format = va[6].format = VK_FORMAT_R32_SFLOAT;
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         if (d.vertexInput) {
             vi.vertexBindingDescriptionCount = 1;
@@ -647,6 +662,9 @@ struct Renderer::Impl {
         // is not decoded)
         PipeDesc gd{kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, true, false, gb, {opaque, opaque, opaque, opaque}};
         pGbufferTwoSided = graphics(gd);
+        PipeDesc bd = gd;
+        bd.vs = kBillboardVert, bd.vsBytes = sizeof(kBillboardVert), bd.billboard = true;
+        pBillboard = graphics(bd);
         gd.cullBack = true;
         pGbuffer = graphics(gd);
         PipeDesc dd{kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, false, true, gb, {over, over, over, none}};
@@ -704,6 +722,8 @@ struct Renderer::Impl {
         PipeDesc sd{kShadowVert, kShadowFrag, sizeof(kShadowVert), sizeof(kShadowFrag), true, true, true, true, {}, {}};
         sd.shadowDepth = true;
         pShadow = graphics(sd);
+        sd.vs = kBillboardShadowVert, sd.vsBytes = sizeof(kBillboardShadowVert), sd.billboard = true;
+        pBillboardShadow = graphics(sd);
         // the resolve multiplies into GB2.a, which holds the material's self-shadowing (1, trees SelfShadowing); inferred
         VkPipelineColorBlendAttachmentState alphaOnly{};
         alphaOnly.blendEnable = VK_TRUE;
@@ -1058,9 +1078,9 @@ struct Renderer::Impl {
 
         // draw list: LOD walk, frustum cull, stream in what the frame uses
         std::vector<DrawData> draws;
-        std::vector<VkDrawIndexedIndirectCommand> opaque, twoSided, decal;
+        std::vector<VkDrawIndexedIndirectCommand> opaque, twoSided, billboard, decal;
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
-        std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
+        std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades], shadowBillboard[kCascades];
         auto visible = world.visibleEntities(cam.eye, lodScale);
         // fn_c79240: a time archetype (kind 1) exists during the hours whose bit is set in its time flags
         std::erase_if(visible, [&](const VisibleEntity& v) {
@@ -1122,16 +1142,20 @@ struct Renderer::Impl {
                     std::memcpy(dd.specParams, mat.specParams, sizeof(dd.specParams));
                     std::memcpy(dd.specMask, mat.specMask, sizeof(dd.specMask));
                     std::memcpy(dd.tree, mat.tree, sizeof(dd.tree));
+                    std::memcpy(dd.billboard, mat.billboard, sizeof(dd.billboard));
+                    std::memcpy(dd.billboardNormal, mat.billboardNormal, sizeof(dd.billboardNormal));
                     dd.shadowFalloff = mat.shadowFalloff;
                     VkDrawIndexedIndirectCommand cmd{geo.indexCount, 1, places[k].firstIndex, places[k].vertexOffset, static_cast<uint32_t>(draws.size())};
+                    bool isBillboard = mat.flags & DF::Billboard;
                     if (drawView) {
                         if (mat.cls == MatClass::Alpha) alpha.push_back({dist, cmd});
+                        else if (isBillboard) billboard.push_back(cmd);
                         else (mat.cls == MatClass::Decal ? decal : (mat.flags & DF::Tree) ? twoSided : opaque).push_back(cmd);
                         tris += geo.indexCount / 3;
                     }
                     if (drawShadow)
                         for (int i = 0; i < kCascades; i++)
-                            if (inCascade[i]) shadow[i].push_back(cmd);
+                            if (inCascade[i]) (isBillboard ? shadowBillboard : shadow)[i].push_back(cmd);
                     draws.push_back(dd);
                 }
             }
@@ -1174,14 +1198,15 @@ struct Renderer::Impl {
                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(drawBuf.mapped, draws.data(), draws.size() * sizeof(DrawData));
         const size_t cmdSize = sizeof(VkDrawIndexedIndirectCommand);
-        std::vector<VkDrawIndexedIndirectCommand> allCmds = opaque;
-        allCmds.insert(allCmds.end(), twoSided.begin(), twoSided.end());
-        allCmds.insert(allCmds.end(), decal.begin(), decal.end());
-        size_t shadowFirst[kCascades];
-        for (int i = 0; i < kCascades; i++) {
-            shadowFirst[i] = allCmds.size();
-            allCmds.insert(allCmds.end(), shadow[i].begin(), shadow[i].end());
-        }
+        std::vector<VkDrawIndexedIndirectCommand> allCmds;
+        auto put = [&](const std::vector<VkDrawIndexedIndirectCommand>& l) {
+            size_t first = allCmds.size();
+            allCmds.insert(allCmds.end(), l.begin(), l.end());
+            return first;
+        };
+        size_t opaqueFirst = put(opaque), twoSidedFirst = put(twoSided), billboardFirst = put(billboard), decalFirst = put(decal);
+        size_t shadowFirst[kCascades], shadowBillboardFirst[kCascades];
+        for (int i = 0; i < kCascades; i++) shadowFirst[i] = put(shadow[i]), shadowBillboardFirst[i] = put(shadowBillboard[i]);
         vk::Buffer cmdBuf = ctx.buffer(std::max<size_t>(cmdSize, allCmds.size() * cmdSize), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(cmdBuf.mapped, allCmds.data(), allCmds.size() * cmdSize);
@@ -1271,6 +1296,9 @@ struct Renderer::Impl {
             vkCmdBindVertexBuffers(cb, 0, 1, &vb, &zero);
             vkCmdBindIndexBuffer(cb, streamer.indexBuffer(), 0, VK_INDEX_TYPE_UINT16);
         };
+        auto drawList = [&](size_t first, const std::vector<VkDrawIndexedIndirectCommand>& l) {
+            if (!l.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, first * cmdSize, static_cast<uint32_t>(l.size()), cmdSize);
+        };
 
         // sun shadow atlas: one viewport per cascade
         Target atlas{shadowAtlas, VK_IMAGE_LAYOUT_UNDEFINED};
@@ -1283,15 +1311,17 @@ struct Renderer::Impl {
         sri.layerCount = 1;
         sri.pDepthAttachment = &sa;
         vkCmdBeginRendering(cb, &sri);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pShadow);
         for (uint32_t i = 0; i < kCascades; i++) {
             VkViewport svp{0, static_cast<float>(i * kShadowRes), static_cast<float>(kShadowRes), static_cast<float>(kShadowRes), 0, 1};
             VkRect2D ssc{{0, static_cast<int32_t>(i * kShadowRes)}, {kShadowRes, kShadowRes}};
             vkCmdSetViewport(cb, 0, 1, &svp);
             vkCmdSetScissor(cb, 0, 1, &ssc);
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &i);
-            if (!shadow[i].empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, shadowFirst[i] * cmdSize, static_cast<uint32_t>(shadow[i].size()), cmdSize);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pShadow);
+            drawList(shadowFirst[i], shadow[i]);
             drawDyn(dynShadow);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pBillboardShadow);
+            drawList(shadowBillboardFirst[i], shadowBillboard[i]);
         }
         vkCmdEndRendering(cb);
         layoutTo(cb, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
@@ -1335,13 +1365,14 @@ struct Renderer::Impl {
         ri.pDepthAttachment = &da;
         vkCmdBeginRendering(cb, &ri);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbuffer);
-        if (!opaque.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, 0, static_cast<uint32_t>(opaque.size()), cmdSize);
+        drawList(opaqueFirst, opaque);
         drawDyn(dynOpaque);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pGbufferTwoSided);
-        if (!twoSided.empty()) vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, opaque.size() * cmdSize, static_cast<uint32_t>(twoSided.size()), cmdSize);
+        drawList(twoSidedFirst, twoSided);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pBillboard);
+        drawList(billboardFirst, billboard);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDecal);
-        if (!decal.empty())
-            vkCmdDrawIndexedIndirect(cb, cmdBuf.buf, (opaque.size() + twoSided.size()) * cmdSize, static_cast<uint32_t>(decal.size()), cmdSize);
+        drawList(decalFirst, decal);
         drawDyn(dynDecal);
         vkCmdEndRendering(cb);
 

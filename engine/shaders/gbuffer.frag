@@ -9,7 +9,8 @@
 // Trees follow PS_PropFoliageDeferredNC (06105 trees, 06143 trees_normal_spec) and PS_PropFoliageDeferredLod (06122):
 // alpha test on 2 * alpha * AlphaScale, normal blended towards +z by UseTreeNormals, spec intensity not squared,
 // gb2.a SelfShadowing (the shadow resolve multiplies into it), gb3.a ShadowFalloff * 0.496 (< 0.5 selects the
-// foliage lighting branch).
+// foliage lighting branch). Billboards (trees_lod2) follow PS_PropFoliageDeferredLod2 (06221, 06222): the same alpha
+// test, normal as interpolated, gb2 (0, 1, 0.4999, 1).
 // Not reproduced: wetness (rain), parallax, detail maps, tessellation, the GBuffer0 alpha flag bits, the +1 that
 // PS_PropFoliageDeferredLod adds to albedo r and b.
 #include "globals.glsl"
@@ -38,6 +39,16 @@ void main() {
     vec4 diffuse = d.diffuse != NO_TEX ? tex(d.diffuse) : vec4(1);
     if ((d.flags & DF_ALPHA_TEST) != 0u && diffuse.a * G.globalScalars.x <= d.alphaRef) discard;  // gAlphaRefVec0.x
     vec3 albedo = (d.flags & DF_CPV) != 0u ? vCol.rgb : diffuse.rgb * vTint;
+    if ((d.flags & DF_BILLBOARD) != 0u) {
+        if (diffuse.a * 2.0 * G.globalScalars.x * d.tree.z <= d.tree.w) discard;
+        gb0 = vec4(albedo, 1.0);
+        gb1 = vec4(vNormal * 0.5 + 0.5, 0.0);
+        gb2 = vec4(0.0, 1.0, 0.4999, 1.0);
+        gb3 = vec4(sqrt(vCol.r * 0.5 * G.globalScalars.z),
+                   sqrt(vCol.g * 0.5 * G.globalScalars.y * clamp(G.globalScalars2.z + G.gDirectionalAmbientColour.w, 0.0, 1.0)), 0.0,
+                   d.shadowFalloff * 0.496078431);
+        return;
+    }
     if ((d.flags & DF_TREE) != 0u) {
         if (diffuse.a * 2.0 * G.globalScalars.x * d.tree.z <= d.tree.w) discard;
         vec3 tn = normalize(vNormal);

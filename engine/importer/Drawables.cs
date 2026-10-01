@@ -290,7 +290,9 @@ sealed class DrawableImport
     static short Sn16(float v) => (short)Math.Round(Math.Clamp(v, -1f, 1f) * 32767f);
     static sbyte Sn8(float v) => (sbyte)Math.Round(Math.Clamp(v, -1f, 1f) * 127f);
 
-    bool WriteGeometry(DrawableGeometry g, uint material, string what)
+    // billboard (trees_lod2): uv0 holds the corner offset (uv0 - 0.5) * uv2, col1 the float bits of uv2.x and tan
+    // those of uv3.x, the inputs of VS_PropFoliageDeferredLod2 / VS_Cascade_PropFoliageLod2 (fxdb 01275, 01281)
+    bool WriteGeometry(DrawableGeometry g, uint material, bool billboard, string what)
     {
         var rep = Program.Rep;
         var vd = g.VertexData; var ib = g.IndexBuffer?.Indices;
@@ -298,12 +300,15 @@ sealed class DrawableImport
         var info = vd.Info; uint flags = info.Flags;
         bool Has(int s) => ((flags >> s) & 1) != 0;
         if (!Has(0)) { rep.Fail("geometry_no_position", what); return false; }
+        if (billboard && !(Has(6) && Has(8) && Has(9))) throw new Exception($"trees_lod2 vertex flags {flags:x} in {what}");
         int stride = vd.VertexStride, n = vd.VertexCount;
         var b = vd.VertexBytes;
         int oP = info.GetComponentOffset(0), oN = info.GetComponentOffset(3), oC0 = info.GetComponentOffset(4), oC1 = info.GetComponentOffset(5);
         int oT0 = info.GetComponentOffset(6), oT1 = info.GetComponentOffset(7), oTg = info.GetComponentOffset(14);
         var tP = info.GetComponentType(0); var tN = info.GetComponentType(3); var tC0 = info.GetComponentType(4); var tC1 = info.GetComponentType(5);
         var tT0 = info.GetComponentType(6); var tT1 = info.GetComponentType(7); var tTg = info.GetComponentType(14);
+        int oT2 = info.GetComponentOffset(8), oT3 = info.GetComponentOffset(9);
+        var tT2 = info.GetComponentType(8); var tT3 = info.GetComponentType(9);
         bool normalUnorm = tN == VertexComponentType.Colour || tN == VertexComponentType.UByte4;
         bool tanUnorm = tTg == VertexComponentType.Colour || tTg == VertexComponentType.UByte4;
         var mn = new Vector3(float.MaxValue); var mx = new Vector3(float.MinValue);
@@ -325,19 +330,24 @@ sealed class DrawableImport
             {
                 float u = Comp(b, o + oT0, tT0, 0), w = Comp(b, o + oT0, tT0, 1);
                 if (float.IsNaN(u) || float.IsNaN(w)) rep.Count("vertex_source_nan", $"uv0 {tT0}");
+                if (billboard) { u = (u - 0.5f) * Comp(b, o + oT2, tT2, 0); w = (w - 0.5f) * Comp(b, o + oT2, tT2, 1); }
                 vtx.F(u); vtx.F(w);
             }
             else { vtx.F(0); vtx.F(0); }
             if (Has(7)) { vtx.F(Comp(b, o + oT1, tT1, 0)); vtx.F(Comp(b, o + oT1, tT1, 1)); } else { vtx.F(0); vtx.F(0); }
             if (Has(4)) vtx.W.Write(b, o + oC0, 4); else vtx.U(0xFFFFFFFF);
-            if (Has(5)) vtx.W.Write(b, o + oC1, 4); else vtx.U(0xFFFFFFFF);
-            if (Has(14))
+            if (billboard) { vtx.F(Comp(b, o + oT2, tT2, 0)); vtx.F(Comp(b, o + oT3, tT3, 0)); }
+            else
             {
-                float x = Comp(b, o + oTg, tTg, 0), y = Comp(b, o + oTg, tTg, 1), z = Comp(b, o + oTg, tTg, 2), w = Comp(b, o + oTg, tTg, 3);
-                if (tanUnorm) { x = x * 2 - 1; y = y * 2 - 1; z = z * 2 - 1; w = w * 2 - 1; }
-                vtx.W.Write(Sn8(x)); vtx.W.Write(Sn8(y)); vtx.W.Write(Sn8(z)); vtx.W.Write(Sn8(w));
+                if (Has(5)) vtx.W.Write(b, o + oC1, 4); else vtx.U(0xFFFFFFFF);
+                if (Has(14))
+                {
+                    float x = Comp(b, o + oTg, tTg, 0), y = Comp(b, o + oTg, tTg, 1), z = Comp(b, o + oTg, tTg, 2), w = Comp(b, o + oTg, tTg, 3);
+                    if (tanUnorm) { x = x * 2 - 1; y = y * 2 - 1; z = z * 2 - 1; w = w * 2 - 1; }
+                    vtx.W.Write(Sn8(x)); vtx.W.Write(Sn8(y)); vtx.W.Write(Sn8(z)); vtx.W.Write(Sn8(w));
+                }
+                else vtx.U(0);
             }
-            else vtx.U(0);
             vtx.End();
         }
         nVerts += (uint)n;
@@ -414,7 +424,8 @@ sealed class DrawableImport
                 foreach (var g in m.Geometries ?? Array.Empty<DrawableGeometry>())
                 {
                     if (g.ShaderID >= shaders.Length) { rep.Fail("geometry_bad_shader", $"{src} shader {g.ShaderID}/{shaders.Length}"); continue; }
-                    if (WriteGeometry(g, matStart + g.ShaderID, $"{src} lod{l} model{mi}")) geom?.Invoke(g);
+                    bool billboard = Program.Name(shaders[g.ShaderID].Name) == "trees_lod2";
+                    if (WriteGeometry(g, matStart + g.ShaderID, billboard, $"{src} lod{l} model{mi}")) geom?.Invoke(g);
                     rep.Count("drawables", "geometries");
                 }
                 mdl.M34(xf[mi]); mdl.U(gstart); mdl.U((uint)geo.Count - gstart); mdl.U(m.RenderMaskFlags); mdl.U(m.HasSkin != 0 ? 1u : 0u);

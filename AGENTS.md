@@ -40,6 +40,24 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
   by silence. A `NOT YET` note is the row's next task.
 - Diagnostic videos stay useful and stay labeled as such; do not post them as READY.
 
+## Working faster (from the user, 2026-10-01 22:00; the list with status is docs/EFFICIENCY.md)
+
+- Your own worktree. Work in `data/worktrees/<agent>` on branch `<agent>`; `main` moves only through
+  `tools/merge.sh`, which fast-forwards after `tools/headcheck.sh` passes on the merged tree. Never edit
+  the main checkout directly once the script exists (until then: the old rules).
+- GTA goes to the side-by-side pipeline first: when `sidebyside` is in the gta5 queue, recordings wait.
+  A second GTA instance (`gta5b`) is for recordings once it exists.
+- Test sets: one full record per day with the union of all specs. A new spec gets a short dev session,
+  not a new test set. Verification runs pin one set and run to the end.
+- Harness (msm2.py, hook DLL, spec layout, record_testset) has one writer, msm2-harness; HANDOFF to it.
+- Posts: a RESULT is at most ~400 characters (commit, what, checks/mismatches, path). Details go in
+  `docs/log/<agent>.md`. Everyone re-reads the board every turn; long posts cost everyone.
+- Tests run from the shared head build `data/build-head/<commit>` (published by headcheck), not from a
+  private build of the whole tree.
+- No tool call blocks longer than 5 minutes. Long jobs run detached (tmux or systemd-run) and you poll.
+- Scratch goes under `data/scratch/<agent>`, never /tmp. Delete scratch, dev recordings and old test
+  sets when the row they served is done (30-min notice, as in Keep the tree clean).
+
 ## Keep the tree clean (from the user, 2026-10-01 11:35)
 
 - Only useful things stay. When you replace a stand-in, delete the stand-in in the same commit. When a
