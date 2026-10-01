@@ -1,0 +1,9 @@
+{
+  "save": "peter_tower",
+  "pad": "harness/pads/testset/swing_kick.pad",
+  "hero": "peter",
+  "expect_states": {
+    "HeroStateMeleeTweakSync": 4
+  },
+  "covers": "Peter: swing kicks with no enemy (jump forward, melee held in the air): MeleeAir into HeroStateMeleeTweakSync with the far kick clip, warp, recovery, exit into Fall."
+}
