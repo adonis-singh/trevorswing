@@ -1166,6 +1166,8 @@ hook anim_setvar 28cebc0
   pre  ret    rsp 8
   pre  regs
   post regs
+  pre  g74    rcx+0x74 4
+  post g74    @rcx+0x74 4
 hook anim_getvar 28d2a10
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1176,6 +1178,8 @@ hook anim_setvari 28ce990
   pre  ret    rsp 8
   pre  regs
   post regs
+  pre  g74    rcx+0x74 4
+  post g74    @rcx+0x74 4
 hook anim_setrate 28ce590
   callers 12d1540-12d2d80 12db620-12dfcb0
   pre  ret    rsp 8
@@ -1224,6 +1228,8 @@ hook fn_28ceaf0 28ceaf0
   pre  ret    rsp 8
   pre  regs
   post regs
+  pre  g74    rcx+0x74 4
+  post g74    @rcx+0x74 4
 hook fn_28f3b50 28f3b50
   callers 12d1540-12d2d80
   pre  ret    rsp 8

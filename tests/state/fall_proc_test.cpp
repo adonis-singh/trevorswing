@@ -190,6 +190,7 @@ struct RecordedEnv final : FallProcEnv {
     if (!k) return;
     arg(k, R(k).rdx & 0xffffffff, hash, "hash");
     argf(k, R(k).xmm_f(2), v, "value");
+    graphEffect(k);
   }
   float AnimGetVar(uint32_t hash) override {
     auto k = take("anim_getvar");
@@ -522,12 +523,14 @@ struct RecordedEnv final : FallProcEnv {
     if (!k) return;
     arg(k, R(k).rdx & 0xffffffff, hash, "hash");
     arg(k, R(k).r8 & 0xffffffff, v, "value");
+    graphEffect(k);
   }
   void AnimSetBool(uint32_t hash, bool v) override {
     auto k = take("fn_28ceaf0");
     if (!k) return;
     arg(k, R(k).rdx & 0xffffffff, hash, "hash");
     arg(k, R(k).r8 & 0xff, v, "value");
+    graphEffect(k);
   }
   uint32_t AnimVarTable(int8_t i) override {
     if (i < 0) {
