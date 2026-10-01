@@ -71,6 +71,11 @@ Not ported (abort): the task lookup 0x1b46a50 under ped +0x144c & 2, and the mag
 - The physics-level spin lock (0x138150 acquire, 0x1381b0 release) is a no-op in the translation. It is
   balanced and holds no simulation state.
 
+In the walking recordings, 0x1b610b0 never takes the gravity or SetVelocity branches. Its only effects are a
+force added to the collider's accumulator at +0x1e0 (0x1cae5b0 -> 0x1077ba0, mostly the z component at +0x1e8)
+and a write to ped +0x15a8. So a velocity reaches the collider elsewhere, either in the task-tree physics
+0xd661d0 or in the simulator.
+
 The hook grammar cannot address the level entry (an index times 0x30). The replay therefore gives the entry
 state 2 (active), so the activation branch is untested.
 
@@ -80,3 +85,11 @@ state 2 (active), so the activation branch is untested.
 
 - Pre-step: 3,968 calls, 11,904 checks (matrix, the calls made, ped bytes after), 0 mismatches.
 - Mutations are caught: π/2 add→sub gives 7,936 mismatches; writing +0x310 to +0x320 gives 3,617.
+- 0x1b610b0 on the 05:05 re-recording:
+  - walk_stop 936 calls and turns 1,307 calls: 6,729 checks (ped 0x1a00, collider 0x400, motion task 0x400 after
+    the call, per 4-byte word), 0 mismatches.
+  - run_stop, sprint_stop and terrain fail in 313 calls: they take the 0x13029a0 branch (ped +0x1454 bit
+    0x80000), whose entity behind ped +0xef0 is not in that recording (its dumps are added to the spec).
+  - Mutations caught: the +0x1e0 force accumulate (936 / 1,307 calls) and the ped +0x15a8 lane (936 / 1,307).
+  - Mutations not caught, because those branches are not taken: the gravity multiply at 0x1b61609 and
+    0x1077bf0's store.
