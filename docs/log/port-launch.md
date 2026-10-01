@@ -6,6 +6,17 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
+- Current (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
+  `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
+  vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
+  mismatches (counts in PENDING). The oracle runs the startup initialisers 0x294f60/0x294fa0 because the
+  3x3 identity at 0xa019950 is incomplete in the file. Test set: launch_proc 1,885,915 and launch_driver
+  426,522 checks on point_launch, 0 mismatches. Next: (1) dev/ztw-2 (`zsh data/tmp/rec_ztw2.sh`, log
+  data/tmp/ztw2.txt, queued for the msm2 lock) records `harness/hook/specs/testset/launch_wall.spec`
+  (uncommitted until that session shows its pz_*/zd_*/zt_* hooks fire); then a replay test for the ZipToWall
+  enter at pad frame ~961. (2) HTM vf131 0x111e330 (wall requests, decoded in the 11:3x board post) and vf130
+  0x111de10 (pointlaunch.md 6b). (3) The ZipToWall exits go to perch-issue's wall crawl (HTM +0x540/+0x530)
+  and swing-port's wall run (+0x5c8) on the host.
 - State (03:45, swarm agent launch-port): everything below is exact (0 mismatches) on the sessions named.
   Driver and launch: `launch_velocity`, `launch_motion`, `launch_flight`, `launch_tm`, `launch_enter`
   (test set of 00:50 and dev/launch-1..-5). HeroPerchTargeting: resolve `launch_select`; builders
