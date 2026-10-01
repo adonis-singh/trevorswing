@@ -9,6 +9,7 @@ hook tp_gather 1142750
   pre  regs
   pre  ctx    rcx+0x40 0x228
   pre  lists  rcx+0x13310 0xf0
+  pre  dbg    img+0xb223da9 2
   post lists  @rcx+0x13310 0xf0
 hook tp_list fa1840
   callers 1142750-11429b5
@@ -49,12 +50,14 @@ hook tp_b2 114f6c0
   pre  ent    r8 0x44
   pre  comp   r9 0x90
   pre  stk    rsp 0x30
+  pre  ent5   [rsp+0x28] 0x10
   post regs
   post rec    @rdx 0x130
   post lists  @rcx+0x13310 0xf0
 hook tp_bounds 39c130
   callers 114f6c0-114fef6
   pre  regs
+  pre  x      [rcx] 0x80
   post out    @rdx 16
 hook tp_accept fa1470
   callers 1150be0-1150f14 114f6c0-114fef6
@@ -64,6 +67,23 @@ hook tp_accept fa1470
   pre  p      r8 12
   pre  dir    r9 12
   pre  stk    rsp 0x38
+  post regs
+  post e      @rcx 0x44
+# 0xfa1530 from 0xfa1470 (all of 0xfa1470's callers; the test pairs it with tp_accept): out rcx, src rdx,
+# LedgePath component r8, path transform r9 with its curve (32 points, 256 samples).
+hook tp_ledgeat fa1530
+  callers fa1514-fa1515
+  max_calls_per_frame 32
+  pre  regs
+  pre  comp   r8 0x90
+  pre  R      r9 0xc0
+  pre  pts    [r9+0x80] 0x180
+  pre  up     [r9+0x88] 0x180
+  pre  spl    [r9+0x90] 0x30
+  pre  coef   [[r9+0x90]] 0x600
+  pre  sup    [[r9+0x90]+8] 0x180
+  pre  seg    [[r9+0x90]+0x10] 0x100
+  pre  smp    [r9+0xa0] 0x400
   post regs
   post e      @rcx 0x44
 hook tp_ref faa060
