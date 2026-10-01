@@ -3,13 +3,17 @@
 // TransitionWingsuitGlide 0x1120960 (the TM from the recording) and enter(), then per glide frame check() (with OnExit),
 // update() and issue(), on its own driver from the tuning snapshot (tools/wings_tuning.py). Its configs, perk
 // data, clip data, settings, ability table, volumes, slipstream and TM writes are the host's own; the WingsHost
-// side (input, anim graph phase/pending, air state, dropoff hunter, swing tracker, exit states) and the live TM
-// regions (+0x760..+0x804 at the update, +0x7c0..+0x808 at the check) come from the recording. Each sweep the
+// side (input, anim graph phase/pending/clip variant, air state, dropoff hunter, swing tracker, exit states), the
+// TM after each HTM input update 0x113d250 (verified as abilities_tm_input) and the live TM regions (+0x760..+0x804
+// at the update, +0x7c0..+0x808 at the check) come from the recording. MSM2 allocates the driver per glide: each
+// enter() starts from the recorded pre-OnEnter object. Exits to states the host does not have are counted. Each sweep the
 // host issues is checked against the game's sweep at that slot and answered with the result the game's collider
 // read for it in the next frame. Compared: the start results and TM, the driver after each call (pointer and
 // handle words masked), and the motion. Reads the tuning snapshot data/gta/tuning/wings.twt.
 #include <algorithm>
+#include <bit>
 #include <deque>
+#include <map>
 #include <optional>
 
 #include "web_wings_rec.h"
@@ -25,6 +29,10 @@ void mask(WingsuitGlideLocal& got, std::span<const uint8_t> want) {
   auto copy = [&](uint32_t o, uint32_t n) { std::memcpy(got.b + o, want.data() + o, n); };
   copy(0x0, 8);              // vtable
   copy(0x10, 8);             // actor
+  copy(0xe9, 1);             // transition id byte (OnEnter data +0x21, set by the state machine)
+  copy(0x100, 1);            // the same byte
+  copy(0x28, 4);             // engine handles, replaced between glide calls outside the glide's functions
+  copy(0x34, 4);
   copy(0x110, 0x28);         // HTM, camera manager, ..., hero pointer cache, button cache
   copy(0x140, 0x74);         // collider sweep handles (21 look-ahead + 8 side)
   copy(0x140 + 0x78, 8);     // collider driver pointer
@@ -127,6 +135,20 @@ struct RecHost final : msm2host::WingsHost {
     if (action != 0xcd07a28) std::abort();
     return FrameEnv::ret_bool(fe->frame_next("ww_tm1139290"));
   }
+  // The variant the recorded 0x143d2a0 got from the anim graph.
+  size_t clipVariant(uint32_t clip, std::span<const WingsFrameEnv::AnimClip> variants) override {
+    const WingsFrameEnv::AnimClip* r = fe->AnimRequest(clip, 0.0f);
+    if (!r) std::abort();
+    auto bits = [](float x) { return std::bit_cast<uint32_t>(x); };
+    for (size_t i = 0; i < variants.size(); i++) {
+      const auto& v = variants[i];
+      if (bits(v.rate) == bits(r->rate) && bits(v.length) == bits(r->length) &&
+          bits(v.exit_phase) == bits(r->exit_phase) && bits(v.range820) == bits(r->range820) && v.vars == r->vars &&
+          v.vars_id == r->vars_id && (!v.vars || bits(v.vars_f) == bits(r->vars_f)))
+        return i;
+    }
+    return variants.size();
+  }
   void consume(uint32_t action) override {
     if (te) return te->ConsumeButton(action);
     if (uint32_t(xfe->frame_next("fd_1056b90").pre_regs().rdx) != action) std::abort();
@@ -187,7 +209,8 @@ void clocks(msm2host::WingsFrame& f, const st::Node& c) {
   const double g = st::load<double>(c.pre_dump("clock"));
   f.now = st_::ActorTime(clk, g);
   f.gameTime = g;
-  f.dt = st::load<double>(c.pre_dump("clock"), 0x20);
+  f.dt = st::load<double>(c.pre_dump("clock"), 0x8);
+  f.inputDt = st::load<double>(c.pre_dump("clock"), 0x20);
 }
 
 Mat4 identity() {
@@ -197,6 +220,23 @@ Mat4 identity() {
 }
 
 int g_diffs = 0;
+// HTM slots the host declines (the states are not in the host); the glide exit the game took through one of them.
+const char* unhosted_exit(const st::Node& check) {
+  static const std::pair<const char*, const char*> slots[] = {
+      {"ww_tm7a0", "+0x7a0"},          {"ww_tmstop", "WingsuitStop"},       {"fn_110c8a0", "WebLineFire"},
+      {"TM_TransitionSwingCorner", "SwingCorner"}, {"ww_airtrick", "AirTrick"}, {"TM_TransitionJump", "Jump"},
+      {"fn_11210b0", "Drag"},          {"fn_1110150", "LedgeGrab"},         {"TM_TransitionWallRun", "WallRun"},
+      {"fn_112ede0", "Swim"},          {"fn_1130c50", "Pickup"},            {"fn_110dd50", "WebYank"},
+      {"ww_tm668", "WallGrasp"},       {"fn_1107910", "PowerJump"},         {"fn_11076e0", "VenomDash"}};
+  for (auto& [hook, state] : slots)
+    if (auto* k = kid(check, hook); k && (k->post_regs().rax & 0xff)) return state;
+  return nullptr;
+}
+
+[[noreturn]] void die(const char* why, uint64_t frame) {
+  std::fprintf(stderr, "frame %llu: %s\n", (unsigned long long)frame, why);
+  std::abort();
+}
 void compare_masked(ts::Checker& chk, const char* what, const WingsuitGlideLocal& d, std::span<const uint8_t> want,
                     uint64_t frame) {
   WingsuitGlideLocal got = d;
@@ -236,10 +276,10 @@ int main(int argc, char** argv) {
                         "fn_1130c50", "fn_110dd50", "ww_tm668", "fn_1107910", "fn_11076e0", "TM_TransitionFall",
                         "fn_f30f70", "fn_f37b80", "fn_f2f010", "hero_request_transition", "ww_intest",
                         "ww_transition", "ww_setting", "ww_btntap", "ww_btnheld", "ww_findcomp", "ww_findcomp2",
-                        "ww_timein", "ww_nearground", "ww_ssmreq"});
+                        "ww_timein", "ww_nearground", "ww_ssmreq", "ti_update"});
     ts::Checker chk{"abilities_wings_host " + st::session_name(dir)};
     std::vector<const st::Node*> seq;
-    for (const char* n : {"ww_transition", "ww_enter", "ww_check", "ww_update", "ww_exit", "ww_issue"})
+    for (const char* n : {"ww_transition", "ww_enter", "ww_check", "ww_update", "ww_exit", "ww_issue", "ti_update"})
       for (auto* c : tree.calls(n)) seq.push_back(c);
     std::sort(seq.begin(), seq.end());  // tree nodes are stored in record order
     msm2host::HostWings host(tuning);
@@ -248,7 +288,9 @@ int main(int argc, char** argv) {
     st_::TransitionManager tm{};
     const WingsuitGlideLocal none{};
     bool gliding = false;
-    int starts = 0, entered = 0, with_vel = 0, checks = 0, exits = 0, updates = 0, issues = 0, skipped_enters = 0;
+    std::map<std::string, int> unhosted;
+    int starts = 0, entered = 0, with_vel = 0, checks = 0, exits = 0, updates = 0, issues = 0,
+        skipped_enters = 0;
     WingsuitGlideLocal want_issue{};
     for (size_t i = 0; i < seq.size(); i++) {
       const st::Node& c = *seq[i];
@@ -263,7 +305,7 @@ int main(int argc, char** argv) {
         tm = st::load<st_::TransitionManager>(c.pre_dump("tm"));
         const bool rec_r = (c.post_regs().rax & 0xff) != 0;
         const st::Node* en = rec_r && after && after->name() == "ww_enter" ? after : nullptr;
-        if (rec_r && !en) std::abort();
+        if (rec_r && !en) die("start succeeded but no ww_enter follows", c.frame);
         msm2host::WingsFrame f{};
         f.mover = c.pre_dump("mover").data();
         f.tracker3f8 = st::load<float>(c.pre_dump("trk"));
@@ -296,6 +338,11 @@ int main(int argc, char** argv) {
                      "start tm", c.frame);
         starts++;
         if (r && en) {
+          // MSM2 allocates the driver per glide; what OnEnter does not write is the allocation's old content.
+          host.setDriver(st::load<WingsuitGlideLocal>(en->pre_dump("this")));
+          if (auto* q = kid(c, "ww_ssmreq"))
+            chk.eq_bytes({host.request().b + 4, sizeof host.request().b - 4}, q->pre_dump("data").subspan(4, 0x44),
+                         "glide request", c.frame);  // word 0: tag of the game's request constructor
           host.enter(f, rh);
           compare_masked(chk, "enter", host.driver(), en->post_dump("this"), en->frame);
           entered++;
@@ -310,9 +357,20 @@ int main(int argc, char** argv) {
         continue;
       }
       if (!gliding) continue;
+      // HTM input update 0x113d250 (abilities_tm_input): the TM bytes the glide wrote must be what the game's
+      // update starts from; its result is the recorded one.
+      if (n == "ti_update") {
+        auto pre = c.pre_dump("tm");
+        const auto* h = reinterpret_cast<const uint8_t*>(&tm);
+        for (auto [o, len] : {std::pair{0xae0u, 4u}, {0xae4u, 1u}, {0xae6u, 1u}, {0xaecu, 4u}, {0xb1du, 1u}})
+          chk.eq_bytes({h + o, len}, pre.subspan(o, len), "glide tm write", c.frame);
+        auto post = c.post_dump("tm");
+        std::memcpy(&tm, post.data(), std::min(sizeof tm, post.size()));
+        continue;
+      }
       if (n == "ww_update") {
         auto in = kid(c, "ww_input");
-        if (!in) std::abort();
+        if (!in) die("glide update without ww_input", c.frame);
         auto tmr = in->pre_dump("tm");
         std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x760, tmr.data(), 0xa4);
         msm2host::WingsFrame f{};
@@ -370,8 +428,16 @@ int main(int argc, char** argv) {
         rh.fe = nullptr;
         rh.ce = nullptr;
         rh.xfe = nullptr;
+        if (!r && ex) {
+          const char* to = unhosted_exit(c);
+          if (!to) die("game exits the glide, the host does not", c.frame);
+          unhosted[to]++;
+          gliding = false;
+          i++;
+          continue;
+        }
+        if (r && !ex) die("host exits the glide, the game does not", c.frame);
         chk.eq_u32(uint32_t(r), uint32_t(c.post_regs().rax & 0xff), "check result", c.frame);
-        if (r != bool(ex)) std::abort();
         compare_masked(chk, ex ? "exit" : "check", host.driver(), (ex ? *ex : c).post_dump("this"), c.frame);
         checks++;
         if (ex) {
@@ -386,6 +452,8 @@ int main(int argc, char** argv) {
                 "%d updates, %d issues (%llu hits, %llu never read), %d checks, %d exits\n",
                 st::session_name(dir).c_str(), starts, entered, with_vel, skipped_enters, updates, issues,
                 (unsigned long long)world.hits, (unsigned long long)world.unread, checks, exits);
+    for (auto& [state, n] : unhosted)
+      std::printf("  %d exits to %s (not in the host)\n", n, state.c_str());
     all.add(chk, st::session_name(dir));
   }
   return all.report();

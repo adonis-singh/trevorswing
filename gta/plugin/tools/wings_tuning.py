@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Web-wings tuning snapshot for the GTA host (HostWings, msm2host/wings.h), taken from MSM2 recordings made with
 re/specs/abilities/web_wings.spec (harness/hook/specs/testset/abilities_web_wings.spec). Each item is the first one
-found over the sessions in the order given; clips and anim params collect every hash seen.
+found over the sessions in the order given; clips and anim params collect every hash seen. AnimGraph_Request
+0x28c7080 resolves a requested clip to one of its variants (a pick the glide does not make), so a clip hash has every
+variant seen, in first-seen order.
 
   wings_tuning.py <out> <session> [<session> ...]      e.g. data/gta/tuning/wings.twt dev/port-abilities-wings6
 
-File (little endian): "TSWNG002", HeroWingsuitConfig 0x160 and WingsuitSetupConfig 0x2a0 (ww_update post H, S),
+File (little endian): "TSWNG003", HeroWingsuitConfig 0x160 and WingsuitSetupConfig 0x2a0 (ww_update post H, S),
 perks owned u8[4] (dive boost, drag, lift, steer: the ClassInfo in the actor's component window), perk data 0x40
 of the dive boost (0x15a13e0) and of the steer perk (0x15a23e0) (zero when not owned), HeroSwingConfig
 +0xed8 0x54 (0x107dd00), ActionRewardData.WingsuitData 0x20 (0x107e070 +0x1fc0), the driver
@@ -13,8 +15,8 @@ HeroStateWingsuitGlideLocal 0x838 before the first OnEnter, game setting 0x5b (f
 (PlayerSettingsSystemGame vf63 0x162d580 and vf64 0x162d5c0, bytes 0xbb50cf8 and 0xb2600c4), u8 game setting
 0x5a == 1 (toggle mode: 0x11392d0 in CheckTransitions) + pad[3], then
 u32 n + n x {hash u32, value f32} anim graph params (0x28d2a10 at OnEnter), u32 n + n x {hash u32, found u8,
-pad[3], length*rate f32, exit phase f32, range 0x6d366ecc f32, vars id u32, vars f32} clips (0x143d2a0), u32 n +
-n x {clip u32, hash u32, value f32} clip ranges (0x3257000).
+pad[3], length*rate f32, exit phase f32, range 0x6d366ecc f32, vars id u32, vars f32} clip variants (0x143d2a0;
+a hash repeats once per variant), u32 n + n x {clip u32, variant u32, hash u32, value f32} clip ranges (0x3257000).
 """
 import struct
 import sys
@@ -97,8 +99,9 @@ def main():
                 req["clip"] = recording.regs(d["pre regs"])["rdx"] & 0xffffffff
             elif name == "ww_animreq" and phase == 1:
                 h = req.pop("clip")
+                vs = clips.setdefault(h, [])
                 if recording.regs(d["post regs"])["rax"] == 0:
-                    clips.setdefault(h, struct.pack("<IB3xfffIf", h, 0, 0, 0, 0, 0, 0))
+                    v = struct.pack("<IB3xfffIf", h, 0, 0, 0, 0, 0, 0)
                 else:
                     t = d["post this"]
                     length, exit_phase, r820, vid, vf = (struct.unpack_from("<f", t, 0x7f8)[0],
@@ -106,8 +109,12 @@ def main():
                                                          struct.unpack_from("<f", t, 0x820)[0],
                                                          struct.unpack_from("<I", t, 0x714)[0],
                                                          struct.unpack_from("<f", t, 0x718)[0])
-                    clips.setdefault(h, struct.pack("<IB3xfffIf", h, 1, length, exit_phase, r820, vid, vf))
-                    last_clip = h
+                    if vid == 0xbf800000:  # no anim vars: +0x718 is not written
+                        vf = 0.0
+                    v = struct.pack("<IB3xfffIf", h, 1, length, exit_phase, r820, vid, vf)
+                if v not in vs:
+                    vs.append(v)
+                last_clip = (h, vs.index(v))
             elif name == "ww_range" and phase == 0:
                 req["range"] = recording.regs(d["pre regs"])["r8"] & 0xffffffff
             elif name == "ww_range" and phase == 1:
@@ -122,22 +129,22 @@ def main():
         if has and k not in found:
             raise SystemExit(f"perk {k} owned but its data is not in the sessions")
         found.setdefault(k, bytes(0x40))
-    b = bytearray(b"TSWNG002")
+    b = bytearray(b"TSWNG003")
     for k in ["H", "S", "owned", "pdive", "psteer", "swingcfg", "reward", "drv", "s5b", "ww_invy", "ww_invx", "g50cf8",
               "g2600c4", "s5a"]:
         b += found[k]
     b += struct.pack("<I", len(params))
     for h, v in sorted(params.items()):
         b += struct.pack("<I", h) + v
-    b += struct.pack("<I", len(clips))
+    b += struct.pack("<I", sum(len(vs) for vs in clips.values()))
     for h in sorted(clips):
-        b += clips[h]
+        b += b"".join(clips[h])
     b += struct.pack("<I", len(ranges))
-    for (c, h), v in sorted(ranges.items()):
-        b += struct.pack("<II", c, h) + v
+    for ((c, vi), h), v in sorted(ranges.items()):
+        b += struct.pack("<III", c, vi, h) + v
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(bytes(b))
-    print(f"wrote {out}: {len(b)} bytes, perks {list(found['owned'])}, {len(params)} params, {len(clips)} clips, "
+    print(f"wrote {out}: {len(b)} bytes, perks {list(found['owned'])}, {len(params)} params, {len(clips)} clips ({sum(len(vs) for vs in clips.values())} variants), "
           f"{len(ranges)} ranges")
 
 

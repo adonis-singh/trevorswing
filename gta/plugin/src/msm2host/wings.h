@@ -20,6 +20,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 
 #include "msm2/abilities_web_wings.h"
@@ -34,7 +35,8 @@ struct WingsTuning;
 struct WingsFrame {
     double now;            // actor time 0x28a5340, seconds (TimeInState 0x3673d70)
     double gameTime;       // g_now 0xc10e6e0 (StateValue clock 0x3676910, as float)
-    double dt;             // frame dt 0xc10e700 (the update gets it as float)
+    double dt;             // frame dt 0xc10e6e8 (the update gets it as float)
+    double inputDt;        // input hold timer dt 0xc10e700 (CheckTransitions)
     Mat4 xf;               // actor transform, origin at the feet
     Mat4 camera;           // HeroCameraManager vf16 matrix
     const uint8_t* mover;  // MoverStandard image: +0x16c contact normal, +0x1a8 contact, +0x278 ground valid,
@@ -71,6 +73,9 @@ public:
     virtual bool graphPending() = 0;
     virtual bool graphBlending() = 0;
     virtual bool graphNearEnd(float window) = 0;
+    // AnimGraph_Request 0x28c7080 resolves a requested clip to one of its variants (the snapshot's, in first-seen
+    // order); the index of the one it picked.
+    virtual size_t clipVariant(uint32_t clip, std::span<const msm2::abilities::WingsFrameEnv::AnimClip> variants) = 0;
     // Swing component [actor comp +0x250]: 0xf30120 (+0x338, +0x334, rate) at OnEnter; at OnExit +0x771 =
     // (x & ~8) | 0x10, 0xf33500(carry), then 0xf33090(0.5, 1.25) when flag20 else 0xf330b0.
     virtual void swingCarry(float* a, float* b, float* rate) = 0;
@@ -116,6 +121,9 @@ public:
     void issue(const Mat4& xf, World& w);
 
     const msm2::abilities::WingsuitGlideLocal& driver() const;
+    const msm2::abilities::WingsEnterData& request() const;  // the last glide request start() made
+    // Replaces the driver object (the tuning snapshot is MSM2's object before its first OnEnter).
+    void setDriver(const msm2::abilities::WingsuitGlideLocal& d);
 
 private:
     struct Impl;

@@ -692,6 +692,7 @@ private:
         f.now = now_;
         f.gameTime = now_;
         f.dt = dt_;
+        f.inputDt = dt_;
         f.xf = xf_;
         f.camera = cam_;
         f.mover = glideMover_;
@@ -816,6 +817,7 @@ private:
     bool graphPending() override { return false; }
     bool graphBlending() override { return false; }
     bool graphNearEnd(float) override { return false; }
+    size_t clipVariant(uint32_t, std::span<const msm2::abilities::WingsFrameEnv::AnimClip>) override { return 0; }
     // STAND-IN until the tracker port: no swing momentum to carry (0xf30120 reads tracker +0x338/+0x334), no
     // handoff.
     void swingCarry(float* a, float* b, float* rate) override {

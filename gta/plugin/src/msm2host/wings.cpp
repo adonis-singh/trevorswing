@@ -5,6 +5,7 @@
 #include <cstring>
 #include <map>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -31,10 +32,10 @@ struct WingsTuning {
     std::map<uint32_t, float> params;
     struct Clip {
         bool found;
-        ab::WingsFrameEnv::AnimClip c;
+        std::vector<ab::WingsFrameEnv::AnimClip> variants;
     };
     std::map<uint32_t, Clip> clips;
-    std::map<std::pair<uint32_t, uint32_t>, float> ranges;  // (clip, hash)
+    std::map<std::tuple<uint32_t, uint32_t, uint32_t>, float> ranges;  // (clip, variant, hash)
 };
 
 namespace {
@@ -54,7 +55,7 @@ std::unique_ptr<WingsTuning> loadWingsTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSWNG002", 8) != 0) throw std::runtime_error("bad wings tuning magic " + path);
+    if (std::memcmp(magic, "TSWNG003", 8) != 0) throw std::runtime_error("bad wings tuning magic " + path);
     auto t = std::make_unique<WingsTuning>();
     take(t->H.b, sizeof t->H.b);
     take(t->S.b, sizeof t->S.b);
@@ -94,16 +95,19 @@ std::unique_ptr<WingsTuning> loadWingsTuning(const std::string& path) {
         take(&r820, 4);
         take(&varsId, 4);
         take(&varsF, 4);
-        t->clips[h] = {found[0] != 0, {1.0f, length, exitPhase, r820, varsId != 0xbf800000u, varsId, varsF}};
+        WingsTuning::Clip& c = t->clips[h];
+        c.found = found[0] != 0;
+        if (c.found) c.variants.push_back({1.0f, length, exitPhase, r820, varsId != 0xbf800000u, varsId, varsF});
     }
     take(&n, 4);
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t c, h;
+        uint32_t c, vi, h;
         float v;
         take(&c, 4);
+        take(&vi, 4);
         take(&h, 4);
         take(&v, 4);
-        t->ranges[{c, h}] = v;
+        t->ranges[{c, vi, h}] = v;
     }
     if (o != b.size()) throw std::runtime_error("trailing bytes in wings tuning file " + path);
     return t;
@@ -166,6 +170,7 @@ struct HostWings::Impl {
     ab::WingsuitGlideLocal d{};
     Queries q;
     uint32_t lastClip = 0;
+    size_t lastVariant = 0;
     ab::WingsEnterData request{};
     Motion motion{};
     st::TransitionManager* tm = nullptr;
@@ -264,11 +269,15 @@ struct HostWings::Impl::FrameEnv final : ab::WingsFrameEnv {
             unhosted(b);
         }
         if (!it->second.found) return nullptr;
+        const auto& vs = it->second.variants;
+        const size_t v = o.host->clipVariant(hash, vs);
+        if (v >= vs.size()) unhosted("clip variant not in the snapshot");
         o.lastClip = hash;
-        return &it->second.c;
+        o.lastVariant = v;
+        return &vs[v];
     }
     float ClipRange(uint32_t hash) override {
-        auto it = o.tun->ranges.find({o.lastClip, hash});
+        auto it = o.tun->ranges.find({o.lastClip, uint32_t(o.lastVariant), hash});
         if (it == o.tun->ranges.end()) unhosted("clip range not in the snapshot");
         return it->second;
     }
@@ -300,7 +309,7 @@ struct HostWings::Impl::EnterEnv final : ab::WingsEnterEnv {
         return o.tun->setting5b;
     }
     bool GraphInGlide() override { return false; }  // STAND-IN: the host graph has no glide node
-    bool ForceEnterAnim() override { return false; }  // debug byte 0x99e838c
+    bool ForceEnterAnim() override { return true; }  // byte 0x99e838c: 1 in the executable and in every recording
     void GraphReset() override {}
     void AnimRequestBool(uint32_t, bool) override {}
     float AnimParam(uint32_t hash) override {
@@ -329,7 +338,7 @@ struct HostWings::Impl::ExitEnv final : ab::WingsExitEnv {
 struct HostWings::Impl::CheckEnv final : ab::WingsCheckEnv {
     Impl& o;
     explicit CheckEnv(Impl& o) : o(o) {}
-    double FrameDt() override { return o.f->dt; }
+    double FrameDt() override { return o.f->inputDt; }
     bool TmF7c4Bit30() override { return (st::TmGet<uint32_t>(*o.tm, 0x7c4) >> 30) & 1; }
     bool AssistMode() override { return o.tun->toggleMode; }
     float StateClockSince() override {
@@ -468,5 +477,7 @@ void HostWings::issue(const Mat4& xf, World& w) {
 }
 
 const ab::WingsuitGlideLocal& HostWings::driver() const { return m_->d; }
+const ab::WingsEnterData& HostWings::request() const { return m_->request; }
+void HostWings::setDriver(const ab::WingsuitGlideLocal& d) { m_->d = d; }
 
 }  // namespace msm2host
