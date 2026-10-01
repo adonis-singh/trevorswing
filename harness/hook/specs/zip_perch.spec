@@ -16,7 +16,7 @@ hook tp_list fa1840
   pre  regs
   post regs
   post n      @r8 4
-  post ents   rax 0x1100
+  post ents   rax 0x4400
 hook tp_stand f2f5b0
   callers 1142750-11429b5
   post regs
