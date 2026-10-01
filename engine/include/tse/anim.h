@@ -35,6 +35,12 @@ bool moverAt(const uint8_t* anim, float t, float out[8]);
 // Mover change from time - delta to time, looping in [start, end], 0x1d36810 (machine translation,
 // src/core/lifted): out = rotation, translation as moverAt. False when a mover sample fails.
 bool moverDelta(const uint8_t* anim, float time, float delta, float start, float end, float out[8]);
+// Mover extraction 0x15c7340 (machine translation): extractor (0x50 bytes, GTA layout: +0x20 -> {frame pointer
+// array}, +0x38/+0x44 cached {u32 layout signature, u16 byte offset, u16 dof id, u8 track} of the mover translation /
+// rotation DOFs, refreshed from the frame layout when the signature differs) reads the current frame's mover DOFs
+// (frame +0x48 -> {+0 buffer, +8 layout, +0x1c signature}); out (0x70 bytes): +0 translation / dt, +0x60 yaw / dt.
+// dt below 1e-6 in magnitude gives zeros.
+void extractMover(uint8_t* extractor, float dt, float* out);
 
 class ClipSet {
 public:

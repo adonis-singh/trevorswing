@@ -32,10 +32,15 @@ bool parity8(uint8_t v) { return !__builtin_parity(v); }
 
 #include "1d36810.inc"
 
+uint32_t g_frameIndex = 0;  // .data 0x4829760: which of the extractor's frames is current
+#include "15c7340.inc"
+
 }  // namespace
 
 bool moverDelta(const uint8_t* anim, float time, float delta, float start, float end, float out[8]) {
-    return liftedMoverDelta(nullptr, anim, time, delta, start, end, out) != 0;
+    return f1d36810::liftedMoverDelta(nullptr, anim, time, delta, start, end, out) != 0;
 }
+
+void extractMover(uint8_t* extractor, float dt, float* out) { f15c7340::liftedMoverExtract(extractor, dt, out); }
 
 }  // namespace tse
