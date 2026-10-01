@@ -190,6 +190,6 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   2,617,550,045 checks over 2006 dictionaries) and mover delta 0x1d36810 (73,400) are bit-exact
   against the original called in-process.
 - Phase 2: engine-world spawned engine-render, engine-vehicle and engine-traffic (rows 2, 4, 5). The
-  renderer oracle shots from 09-30 were wet from a loop-order bug; they were re-captured.
+  renderer oracle shots from 09-30 were wet from a loop-order bug; engine-render is re-capturing them.
 - Test-set re-record with the 02:52 spec union: 5/19 sessions at 03:28, swap expected around 05:15. The
   HEAD build broke 02:44–03:08 (state CMake list); the lead fixed it in 4474ba9 and HEAD passes since.
