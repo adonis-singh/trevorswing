@@ -153,7 +153,7 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
 
 ## 2026-10-01 11:45 — AI step and drain translated, translation vs original on traffic_2
 
-- traffic_2 (veh_ai sample 37, 898 calls): 728 calls ran to the end of the step and the drain. The 144 full-update
+- traffic_2 (veh_ai sample 397, 898 calls): 728 calls ran to the end of the step and the drain. The 144 full-update
   calls (dl=1) fault at 0x33f38 / 0x15ac33, where the regd pool's key (.data 0x2e97458/60/68) is read from page
   0x2e97000. Only 0x20 bytes of that page were dumped (pre timer), and the replay counted the page as covered, so
   the key came from the dump exe. Since 69e314a, a .data page counts as covered only when the snapshot or one dump
