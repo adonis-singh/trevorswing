@@ -67,8 +67,8 @@ struct ValueSet {
 void hooks_init();  // called once from DLL init, before the control channel starts
 int load_spec(const std::string& path);  // installs hooks; returns number of new hooks
 std::vector<Hook*> hooks_snapshot();
-// The next recorded call of the hook waits in its entry, after its pre dumps, until hook_release; hook_hold returns
-// "ok <seq>" once that call waits.
+// The hook's next recorded call (its next call when no recording runs) waits in its entry, after its pre dumps, until
+// hook_release; hook_hold returns "ok <seq>" once that call waits.
 std::string hook_hold(const std::string& name);
 // The call held in its entry runs to its return and waits there, after its post dumps, until hook_release.
 std::string hook_hold_return();

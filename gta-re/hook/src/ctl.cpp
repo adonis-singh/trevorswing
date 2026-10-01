@@ -19,8 +19,9 @@
 //   base                                  -> ok <image base> <image size>
 //   watchw|watchrw <expr> <len> <ms>      -> ok addr= threads= hits=rva <rip>:<count>:t<tid>:<value>,...
 //                                            (DR0 write / read-write breakpoint on all threads for <ms>)
-//   hold <hook>                           -> ok <seq>        (blocks until the hook's next recorded call waits in its
-//                                            entry, after its pre dumps; that thread stays there until release;
+//   hold <hook>                           -> ok <seq>        (blocks until the hook's next recorded call, or next call
+//                                            when not recording, waits in its entry after its pre dumps; that
+//                                            thread stays there until release;
 //                                            a hold while another is held releases that call and waits for this one)
 //   release                               -> ok              (the held call continues)
 //   stats                                 -> pad status and per-hook call counts

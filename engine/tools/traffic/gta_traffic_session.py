@@ -5,7 +5,8 @@ waits for the ambient population, records SECONDS of traffic with the pad neutra
 holds the main thread in the last recorded vehicle population call (the hook's hold), so the pools and the objects in
 them stay fixed while it fetches the heap snapshot the calls of HOOKS need (tse_traffic_replay --missing on each, the
 pages read with the recorder's peek, appended to <name>/snap.bin, repeated until nothing new is missing), and stops
-the game. For the memory the main thread writes, the snapshot is then the starting memory of that last call.
+the game. GTA stops answering 40-70 s into a hold of its main thread, so every HOLD_STEP seconds the hold moves to the
+next population call (one frame runs); the snapshot is the memory of the frames around the last recorded call.
 
   python3 engine/tools/traffic/gta_traffic_session.py <name> [seconds (90)]
 """
@@ -13,6 +14,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -23,13 +25,26 @@ import ctl  # noqa: E402
 import gtactl  # noqa: E402
 
 OWNER = "engine-traffic"
-BUILD = REPO / "data/scratch/engine-traffic/build2"
-REPLAY = BUILD / "engine/tse_traffic_replay"
+REPLAY = (REPO / "data/build-head/latest").resolve() / "build/engine/tse_traffic_replay"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 HOOKS = ("veh_ai", "veh_population", "ped_population")
+HOLD_STEP = 15
 
 
-def fetch_snapshot(name, rounds=40):
+class Hold:
+    def __init__(self):
+        print("hold", ctl.send("hold", "veh_population", timeout=60), flush=True)
+        self.since = time.monotonic()
+        self.steps = 0
+
+    def step(self):
+        if time.monotonic() - self.since > HOLD_STEP:
+            ctl.send("hold", "veh_population", timeout=60)
+            self.since = time.monotonic()
+            self.steps += 1
+
+
+def fetch_snapshot(name, hold, rounds=40):
     rec = REPO / "data/recordings/gta" / name
     snap = rec / "snap.bin"
     base = int(ctl.send("base").split()[1], 16)
@@ -37,13 +52,17 @@ def fetch_snapshot(name, rounds=40):
     have = set()
     for r in range(rounds):
         want = set()
+        hold.step()
         # the hooks' replays run in parallel (3.6 GB each), so a round takes about as long as one replay
         runs = {hook: subprocess.Popen([str(REPLAY), str(rec), str(DUMP), hook, "--calls", "400", "--missing",
                                         str(rec / f"missing_{hook}.txt")],
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
                 for hook in HOOKS}
         for hook, p in runs.items():
-            out, err = p.communicate(timeout=1800)
+            while p.poll() is None:
+                time.sleep(1)
+                hold.step()
+            out, err = p.communicate()
             if p.returncode not in (0, 1):
                 sys.exit(f"snapshot round {r} {hook}: replay failed ({p.returncode}): {err.strip()[-2000:]}")
             print(f"snapshot round {r} {hook}: {next(l for l in out.splitlines() if ' calls, ' in l)}", flush=True)
@@ -53,6 +72,7 @@ def fetch_snapshot(name, rounds=40):
             break
         with snap.open("ab") as f:
             for page in sorted(want):
+                hold.step()
                 d = page - base
                 try:
                     data = bytes.fromhex(ctl.send("peek", f"img+{d:#x}" if d >= 0 else f"img-{-d:#x}", "4096").split()[2])
@@ -62,14 +82,14 @@ def fetch_snapshot(name, rounds=40):
                         raise
                     f.write(struct.pack("<QQ", page, 1) + bytes(4096))
         have |= want
-        print(f"snapshot round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
+        print(f"snapshot round {r}: fetched {len(want)} pages, {len(have)} in the snapshot, {hold.steps} frames run",
+              flush=True)
 
 
 def main(name, seconds):
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     try:
-        subprocess.run(["ninja", "-C", str(BUILD), "tse_traffic_replay"], check=True)
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
         session.start(False)
         for s in ("frame", "traffic_ai", "population"):
@@ -81,10 +101,10 @@ def main(name, seconds):
         ctl.send("wait_frames", "600", timeout=120)
         print("rec_start", ctl.send("rec_start", name), flush=True)
         ctl.send("wait_frames", str(30 * seconds), timeout=30 + 4 * seconds)
-        print("hold", ctl.send("hold", "veh_population", timeout=60), flush=True)
+        hold = Hold()
         print("rec_stop", ctl.send("rec_stop", timeout=300), flush=True)
         print("stats", ctl.send("stats"), flush=True)
-        fetch_snapshot(name)
+        fetch_snapshot(name, hold)
         ctl.send("release")
     finally:
         session.stop()

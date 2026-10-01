@@ -315,16 +315,15 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
         }
         on_frame_tick(dt, dt_len);
     }
-    const bool record = rec_active() && !(h->sample && seq % h->sample) && take_slot(h);
+    const bool active = rec_active();
+    const bool record = active && !(h->sample && seq % h->sample) && take_slot(h);
     bool held = false;
-    if (record) {
-        rec_call(*h, 0, seq, *c, *c);
-        if (g_hold == h) {
-            held = true;
-            g_held_seq = seq;
-            while (g_hold == h) Sleep(1);
-            g_held_seq = 0;
-        }
+    if (record) rec_call(*h, 0, seq, *c, *c);
+    if (g_hold == h && (record || !active)) {
+        held = true;
+        g_held_seq = seq;
+        while (g_hold == h) Sleep(1);
+        g_held_seq = 0;
     }
     if ((record && has_post(h)) || !h->keep_post.empty() || held) {
         Shadow* s = shadow();
