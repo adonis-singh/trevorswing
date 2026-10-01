@@ -631,7 +631,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
     std::map<std::string, Word> words;
     std::map<std::string, uint64_t> stops, ran;
     auto compare = [&](const ts::Call& c, const ts::Dump* d) {
-        std::vector<uint8_t> want = d->data;
+        std::vector<uint8_t> want(d->data.begin(), d->data.end());
         rebase(want.data(), want.size(), d->addr);
         const uint8_t* got = dst(d->addr);
         for (uint32_t o = 0; o + 4 <= want.size(); o += 4) {
@@ -887,7 +887,7 @@ int main(int argc, char** argv) {
             ran++;
             if (c.post)
                 for (auto* d : memory_dumps(*c.post)) {
-                    std::vector<uint8_t> want = d->data;
+                    std::vector<uint8_t> want(d->data.begin(), d->data.end());
                     const uint8_t* got = in_live(d->addr) ? (uint8_t*)(g_exe.base + (d->addr - g_live)) : (uint8_t*)d->addr;
                     rebase(want.data(), want.size(), d->addr);
                     PostCmp& pc = postCmp[label_of(c, d->id)];

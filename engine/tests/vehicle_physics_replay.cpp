@@ -394,7 +394,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
   };
   std::map<std::string, Word> words;
   auto compare = [&](const ts::Call& c, const ts::Dump* d) {
-    std::vector<uint8_t> want = d->data;
+    std::vector<uint8_t> want(d->data.begin(), d->data.end());
     rebase(want.data(), want.size(), d->addr);
     const uint8_t* got = dst(d->addr);
     std::string label = label_of(c, d->id);
@@ -708,12 +708,12 @@ int main(int argc, char** argv) {
       std::string label = label_of(c, post->id);
       std::vector<uint8_t> got((const uint8_t*)post->addr, (const uint8_t*)post->addr + post->data.size());
       if (label == "crt") std::memcpy(&got[0x1c], &wine_rand_seed(), 4);
-      std::vector<uint8_t> want = post->data;
+      std::vector<uint8_t> want(post->data.begin(), post->data.end());
       rebase(want.data(), want.size(), post->addr);
       const ts::Dump* pre = nullptr;
       for (auto* d : memory_dumps(*c.pre))
         if (d->addr == post->addr && d->data.size() == want.size()) pre = d;
-      std::vector<uint8_t> in = pre ? pre->data : std::vector<uint8_t>(want.size());
+      std::vector<uint8_t> in = pre ? std::vector<uint8_t>(pre->data.begin(), pre->data.end()) : std::vector<uint8_t>(want.size());
       rebase(in.data(), in.size(), post->addr);
       for (size_t o = 0; pre && o + 4 <= want.size(); o += 4) {
         bool call_wrote = std::memcmp(&got[o], &in[o], 4) != 0, rec_changed = std::memcmp(&want[o], &in[o], 4) != 0;

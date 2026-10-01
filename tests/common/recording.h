@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 #include <span>
 #include <string>
@@ -37,7 +38,7 @@ struct Dump {
   bool ok;
   uint8_t kind;
   uint64_t addr;
-  std::vector<uint8_t> data;
+  std::span<const uint8_t> data;  // points into Recording::map
 };
 
 // Register context layout of a kind-1 dump (400 bytes).
@@ -89,6 +90,7 @@ struct Recording {
   std::vector<Frame> frames;
   std::vector<CallRecord> records;
   std::vector<Pad> pads;
+  std::shared_ptr<const void> map;  // read-only mapping of rec.bin, page cache rather than process memory
 
   // Loads <dir>/rec.bin. Aborts with a message on malformed input. keep: hook names whose call records are
   // kept (empty keeps all); the others are skipped while reading, which bounds memory on large sessions.

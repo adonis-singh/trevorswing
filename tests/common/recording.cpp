@@ -41,10 +41,16 @@ struct Cursor {
     o += len;
     return v;
   }
+  std::span<const uint8_t> view(size_t len) {
+    if (o + len > n) die("truncated bytes");
+    std::span<const uint8_t> v(p + o, len);
+    o += len;
+    return v;
+  }
 };
 
 // Read-only map of a file. The pages are page cache, not process memory, so a session of several GB costs only the
-// records copied out of it.
+// record index; dump bytes are read in place.
 struct Mapped {
   const uint8_t* p = nullptr;
   size_t n = 0;
@@ -78,11 +84,12 @@ double Frame::dt_f64() const {
 }
 
 Recording Recording::load(const std::string& dir, const std::set<std::string>& keep) {
-  const Mapped m(dir + "/rec.bin");
-  const std::span<const uint8_t> b(m.p, m.n);
+  auto m = std::make_shared<const Mapped>(dir + "/rec.bin");
+  const std::span<const uint8_t> b(m->p, m->n);
   if (b.size() < 32 || std::memcmp(b.data(), "TSREC001", 8) != 0) die("bad magic in " + dir);
   Recording r;
   r.path = dir;
+  r.map = m;
   std::memcpy(&r.image_base, &b[8], 8);
   std::memcpy(&r.qpc_freq, &b[16], 8);
   std::memcpy(&r.qpc_start, &b[24], 8);
@@ -145,7 +152,7 @@ Recording Recording::load(const std::string& dir, const std::set<std::string>& k
           d.kind = c.get<uint8_t>();
           auto dl = c.get<uint32_t>();
           d.addr = c.get<uint64_t>();
-          d.data = c.bytes(dl);
+          d.data = c.view(dl);
           cr.dumps.push_back(std::move(d));
         }
         r.records.push_back(std::move(cr));

@@ -344,12 +344,12 @@ int main(int argc, char** argv) {
       // Other threads run during the call (suspension probes, the simulator): a word the call left at its input
       // value while the recording changed it, or that the recording left at its input while the call wrote it, was
       // written by another thread between the pre and post dumps. Those words are counted, not compared.
-      std::vector<uint8_t> r = posts[i]->data;
+      std::vector<uint8_t> r(posts[i]->data.begin(), posts[i]->data.end());
       rebase(r.data(), r.size(), posts[i]->addr);
       const ts::Dump* pre = nullptr;
       for (auto* d : memory_dumps(*c.pre))
         if (d->addr == posts[i]->addr && d->data.size() == r.size()) pre = d;
-      std::vector<uint8_t> in = pre ? pre->data : std::vector<uint8_t>(r.size());
+      std::vector<uint8_t> in = pre ? std::vector<uint8_t>(pre->data.begin(), pre->data.end()) : std::vector<uint8_t>(r.size());
       rebase(in.data(), in.size(), posts[i]->addr);
       for (size_t o = 0; pre && o + 4 <= r.size(); o += 4) {
         bool call_wrote = std::memcmp(&want[i][o], &in[o], 4) != 0, rec_changed = std::memcmp(&r[o], &in[o], 4) != 0;

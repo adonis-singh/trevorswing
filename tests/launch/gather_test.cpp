@@ -98,7 +98,7 @@ struct Replay final : GatherQueries {
   void entity(const ts::Call* c) {
     auto& e = raw(*c, 1, "ent");
     if (!e.ok) return;
-    ent[e.addr] = e.data;
+    ent[e.addr].assign(e.data.begin(), e.data.end());
   }
 
   uint64_t Standing() override {

@@ -460,7 +460,7 @@ int main(int argc, char** argv) {
              transRecEq = transRet == exeRet && exeEq;
         for (auto& d : call.post->dumps) {
             if (d.kind != 0 || !d.ok) continue;
-            std::vector<uint8_t> want(d.data);
+            std::vector<uint8_t> want(d.data.begin(), d.data.end());
             rebase(want.data(), want.size(), d.addr);
             const uint8_t* got = (const uint8_t*)toMapped(d.addr);
             const std::string label = [&] {
@@ -471,7 +471,7 @@ int main(int argc, char** argv) {
             // Bytes only the recording changed (neither side wrote them) were written by other threads.
             for (auto& p : call.pre->dumps) {
                 if (p.kind != 0 || !p.ok || p.addr != d.addr || p.data.size() != d.data.size()) continue;
-                std::vector<uint8_t> in(p.data);
+                std::vector<uint8_t> in(p.data.begin(), p.data.end());
                 rebase(in.data(), in.size(), p.addr);
                 for (size_t b = 0; b < want.size(); b++)
                     if (want[b] != in[b] && exeOut[k][b] == in[b] && got[b] == in[b]) {
