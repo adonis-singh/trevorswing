@@ -1270,8 +1270,10 @@ private:
         f.dt = dt_;
         f.frame = frame_;
         f.hero = xf_;
-        f.moverVel = moverVel(true);
-        f.moverVelPlatform = moverVel(false);
+        // The crawl moves the hero with its own mover; the host's is not stepped then.
+        const bool crawling = move_ == Move::WallCrawl;
+        f.moverVel = crawling ? crawl_->velocity() : moverVel(true);
+        f.moverVelPlatform = crawling ? crawl_->velocity() : moverVel(false);
         f.moverSpeed = length(f.moverVel);  // STAND-IN for 0x350bac0's speed over the last 0.2 s: the last step's
         std::memcpy(&f.moverHeight, mover_ + 0x6e0, 4);  // the host's probe is both 0x35139b0 and +0x6e0
         std::memcpy(&f.moverF6dc, mover_ + 0x6dc, 4);
@@ -1337,13 +1339,18 @@ private:
 
     void launchMotion() {
         const HostLaunch::Motion m = launch_.motion(launchIn_, launchHost_, *world_);
-        if (m.setUp && (m.up.x != 0.0f || m.up.y != 1.0f || m.up.z != 0.0f))
-            throw std::runtime_error("point launch hold sets a mover up axis the host does not keep");
         st::TmSet<uint8_t>(tm(), 0xa56, m.tmA56);
         st::TmSet<float>(tm(), 0x9c, m.tm9c);
         disp_ = m.disp;
-        forward_ = normalized(Vec3{m.facing.x, 0, m.facing.z});
-        setActor(pos_, forward_);
+        // The hero keeps its up axis (the wall's after a crawl) until a hold step sets one.
+        const Vec3 up = m.setUp ? m.up : xyz(xf_.r[1]);
+        const Vec3 z = normalized(m.facing - up * dot(m.facing, up));
+        const Vec3 x = cross(up, z);
+        xf_.r[0] = {x.x, x.y, x.z, 0};
+        xf_.r[1] = {up.x, up.y, up.z, 0};
+        xf_.r[2] = {z.x, z.y, z.z, 0};
+        xf_.r[3] = {pos_.x, pos_.y, pos_.z, 1};
+        forward_ = pedForward(xf_);
     }
 
     // HeroPerchTargeting after this frame's motion, from the moved hero, over the zip targeting's context snapshot
@@ -1670,6 +1677,9 @@ private:
                 grounded_ = true;
                 move_ = Move::Fall;
                 return;
+            case CrawlNext::PointLaunch:
+                launchEnter();
+                return;
             case CrawlNext::WallRun: {
                 move_ = Move::WallRun;
                 zip_.stateChanged(ZipState::WallRun);
@@ -1751,8 +1761,12 @@ private:
         disp_ = xyz(p.r[3]) - pos_;
         xf_ = p;
         xf_.r[3] = {pos_.x, pos_.y, pos_.z, 1};
-        const Vec4& f = std::fabs(p.r[1].y) < 0.7f ? Vec4{-p.r[1].x, 0, -p.r[1].z, 0} : p.r[2];
-        forward_ = normalized(Vec3{f.x, 0, f.z});
+        forward_ = pedForward(xf_);
+    }
+
+    static Vec3 pedForward(const Mat4& m) {
+        const Vec4& f = std::fabs(m.r[1].y) < 0.7f ? Vec4{-m.r[1].x, 0, -m.r[1].z, 0} : m.r[2];
+        return normalized(Vec3{f.x, 0, f.z});
     }
 
     static ZipState zipCrawlState(HostWallCrawl::State s) {
@@ -1814,6 +1828,11 @@ private:
         }
         bool ground() override {
             o->crawlNext_ = CrawlNext::Ground;
+            return true;
+        }
+        bool webZip(uint32_t flags) override {
+            if (!o->webZipLaunch(flags)) return false;
+            o->crawlNext_ = CrawlNext::PointLaunch;
             return true;
         }
         bool wallRunFromCrawl(const Vec3& dir, msm2::wallcorner::Hunter& corner,
@@ -2300,15 +2319,19 @@ private:
     // -> TM_TransitionPointLaunch +0x400 (flags, 0) every frame, before the ground jump in vf20. 0x111b670's zip
     // input gate only sets a zip target flag; it decides nothing until the web-zip branch after +0x400.
 
-    bool groundLaunchCheck() {
-        // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run (0x102) with the stick out of the
-        // dead zone, else Idle (2).
-        const uint32_t flags = tm().f7d4 > airTun_->stickMin ? 0x102 : 0x2;
+    // TM +0x3e0 TransitionWebZip 0x111b670(flags, 0, 0) up to its point launch +0x400.
+    bool webZipLaunch(uint32_t flags) {
         if (tm().f7d0 >> 24 & 1) return false;  // HTM +0x7d3 bit 0
         // STAND-IN: the transitions 0x111b670 tries before +0x400 are not run: +0x450 tunnels (none in LS), +0x458
         // ZipToGround, +0x3d8 web zip, +0x430 VehicleAttach, +0x440 SyncedAnim, +0x3f8 vf127 (needs prompt slot 8,
-        // which the host never fills).
+        // which the host never fills); nor the web zip branch after it.
         return launchStart(flags, 0);
+    }
+
+    bool groundLaunchCheck() {
+        // STAND-IN for MSM2's choice of ground state, as in groundJumpCheck: Run (0x102) with the stick out of the
+        // dead zone, else Idle (2).
+        return webZipLaunch(tm().f7d4 > airTun_->stickMin ? 0x102 : 0x2);
     }
 
     // ---- ground jump: HeroStateRun vf45 0x1305920 and HeroStateIdle vf20 0x1363bf0 -> TransitionGroundJump 0x110f620
@@ -2597,7 +2620,7 @@ private:
     std::unique_ptr<HostWallCrawl> crawl_;  // built at the first mode entry, after wallRun_ (it shares its hunter)
     CrawlHostImpl crawlHost_;
     HostWallCrawl::State crawlState_ = HostWallCrawl::State::None;  // the crawl state the zip manager last saw
-    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, WallRun };  // the exit the crawl took
+    enum class CrawlNext { None, Jump, Fall, SwingJump, Ground, PointLaunch, WallRun };  // the exit the crawl took
     CrawlNext crawlNext_ = CrawlNext::None;
     st::FallData crawlJump_{};  // the crawl jump's HeroStateJump request
     st::FallRequest crawlFall_{};

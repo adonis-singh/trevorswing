@@ -962,7 +962,7 @@ struct MoveW final : wc::MoveWorld {
     bool Tm260() override { return false; }
     bool Tm280() override { return false; }
     bool TmGroundJump() override { return false; }
-    bool TmWebZip() override { return false; }
+    bool TmWebZip() override { return m.hostExit(m.h->webZip(0x802)); }
     bool Tm450() override { return false; }
     bool Tm4c8() override { return false; }
     bool Tm530(bool a) override {

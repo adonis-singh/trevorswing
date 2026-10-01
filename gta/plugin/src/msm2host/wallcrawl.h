@@ -101,6 +101,8 @@ public:
     // Move's TM +0x68 and Idle's TM +0x70 when the hero stands upright on the floor: the ground idle / move
     // states (HeroStateIdle, HeroStateMove).
     virtual bool ground() = 0;
+    // Idle's and Move's TM +0x3e0 TransitionWebZip 0x111b670(flags, 0, 0): true when the host took the point launch.
+    virtual bool webZip(uint32_t flags) = 0;
     // The wall run side (HostWallRun) of crawl to wall run.
     // Move's TM +0x5c8 TransitionWallRun(0x200, &dir, 0, 0.0) (0x1127070 from a crawl; it reads the corner hunter's
     // records 0xf58b20): true when it requested HeroStateWallCrawlToWallRun, with the request's wall ref, point,
