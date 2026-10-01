@@ -465,3 +465,15 @@ f329f0	Tracker_SetFallMode	void(trk, int mode, int arg, bool flip): +0x130/+0x13
 f37ca0	Tracker_MomentumReward	void(trk, Vec3* vin, Vec3* vel): turn penalties on +0x338/+0x33c, else FallMomentum when +0x340 < 1e-4
 f2fe00	Tracker_BonusCap8	float(trk): lerp(cfg+0xc00, cfg+0xc08, Sat(sum +8 of components 0xb6b7910))
 f30000	Tracker_BonusCapC	float(trk): lerp(cfg+0xc04, cfg+0xc0c, Sat(sum +0xc of components 0xb6b7910))
+1106930	HTM_TransitionTraversalDodge	HTM vf33 +0x108: TM +0x802 bit 2, requests HeroStateTraversalDodge (docs/re/abilities/traversal-dodge.md)
+112f330	HTM_TransitionTraversalDodgeWaterSkid	HTM vf227 +0x718: from HeroStateWaterSkidLocal vf12 only
+1387e10	HeroStateTraversalDodge_OnEnter	processor vf11
+1387ff0	HeroStateTraversalDodge_OnExit	processor vf13
+1388160	HeroStateTraversalDodge_DodgeStart	processor vf37: HeroDodgeManager_Start(mgr, 9, 0, +0x4a8, 1)
+1388420	HeroStateTraversalDodgeLocal_OnEnter	driver vf11: request +0xa4..+0xc0 -> +0x3a0..+0x3bc
+13884f0	HeroStateTraversalDodgeLocal_OnExit	driver vf13
+1388630	HeroStateTraversalDodgeLocal_AirMotion	driver vf41: facing from +0x150 once, then JumpLocal vf41
+13885d0	HeroStateTraversalDodgeLocal_PlatformDisp	driver vf49: JumpLocal vf49 minus dodge velocity
+1388550	HeroStateTraversalDodgeLocal_vf50	driver vf50: JumpLocal vf50 minus half the dodge velocity
+1388670	HeroStateTraversalDodgeLocal_AirDisplacement	driver vf56: JumpLocal vf56 plus the dodge velocity (MoveTowards speed)
+13888e0	HeroStateTraversalDodgeLocal_Gravity	driver vf60: JumpLocal vf60 through 0x145a970; vy -1e-4 when stopped falling
