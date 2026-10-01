@@ -235,6 +235,13 @@ static class Program
             Log("fx textures written");
             return 0;
         }
+        if (args[0] == "--sky")
+        {
+            Init(args[1]);
+            new SkyImport(Path.Combine(args[2], "sky.tsc")).Run();
+            Log("sky dome written");
+            return 0;
+        }
         var gta = args[0]; var outDir = args[1];
         var region = new Region(float.Parse(args[2]), float.Parse(args[3]), float.Parse(args[4]), float.Parse(args[5]));
         Directory.CreateDirectory(outDir);

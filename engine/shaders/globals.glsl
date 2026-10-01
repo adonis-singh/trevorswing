@@ -45,6 +45,15 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     // GeneralParams1 (x size growth with view depth, y flicker floor, z twinkle phase, w twinkle floor), and the
     // bindless slots of distant_light (x) and waternoise (y)
     vec4 distantLightParams0, distantLightParams1, distantLightTextures;
+    // sky_system_locals cloud terms (sky.vert, sky.frag, perlin.frag); skyMoonDir xyz timecycle moon direction;
+    // noiseParams0 (noiseFrequency, noiseScale, noiseThreshold, noiseSoftness), noiseParams1 (noiseDensityOffset,
+    // noisePhase.xy); skyVariant x sun, y moon, z clouds (1 when fn_b1cca0's technique variant has them);
+    // skyTextures bindless slots of basePerlinNoise3Channel, NOISE16_p, dither
+    vec4 skyMoonDir, sunColor, moonColor;
+    vec4 cloudBaseMinusMidColour, cloudMidColour, cloudShadowMinusBaseColourTimesShadowStrength;
+    vec4 cloudDetailConstants, cloudConstants1, cloudConstants2, cloudConstants3, smallCloudConstants, smallCloudColorHdr;
+    vec4 effectsConstants, speedConstants, lunarCycle, noiseParams0, noiseParams1;
+    vec4 skyVariant, skyTextures;
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.

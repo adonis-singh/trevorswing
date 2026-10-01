@@ -400,6 +400,39 @@ LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f
     float g = -0.49f - k("sky_sun_miephase") * 0.5f, g2 = g * g;
     L.sunConstants = {g + g, g2 + 1.0f, (((1.0f - g2) / (g2 + 2.0f)) * 1.5f) * (k("sky_sun_miescatter") / 1000.0f), k("sky_sun_mie_intensity_mult")};
 
+    // Clouds: fn_1c2cd60 and fn_1c2d2c0 copy colours as (r, g, b, r), fn_b73f70 derives the cloud terms, fn_b75d00 uploads
+    // cloudMidColour, sunColor and moonColor squared (fn_b78370) and the rest as stored (s = 1 in the main pass).
+    auto rgbr = [&](const std::string& p) { return Vec4f{k(p + "_r"), k(p + "_g"), k(p + "_b"), k(p + "_r")}; };
+    auto sq4 = [](Vec4f v) { return Vec4f{v[0] * v[0], v[1] * v[1], v[2] * v[2], v[3] * v[3]}; };
+    Vec4f base = sq4(rgbr("sky_cloud_base_col")), shadow = sq4(rgbr("sky_cloud_shadow_col"));
+    L.cloudMidColour = sq4(rgbr("sky_cloud_mid_col"));
+    float shadowStrength = k("sky_cloud_shadow_strength"), cloudHdr = k("sky_cloud_hdr");
+    Vec4f small = rgbr("sky_small_cloud_col");
+    for (int i = 0; i < 4; i++) {
+        L.cloudShadowMinusBaseColourTimesShadowStrength[i] = (shadow[i] - base[i]) * shadowStrength;
+        L.cloudBaseMinusMidColour[i] = base[i] - L.cloudMidColour[i];
+        L.smallCloudColorHdr[i] = cloudHdr * small[i];
+    }
+    L.sunColor = sq4(rgbr("sky_sun_col"));
+    L.moonColor = sq4(rgbr("sky_moon_col"));
+    L.cloudDetailConstants = {k("sky_cloud_edge_strength"), tc.visual("cloudgen.edge.detail.scale"), k("sky_cloud_overall_strength"),
+                              tc.visual("cloudgen.overlay.detail.scale")};
+    L.cloudConstants1 = {k("sky_cloud_base_strength"), k("sky_cloud_density_mult"), k("sky_cloud_density_bias"), k("sky_cloud_fadeout")};
+    L.cloudConstants2 = {shadowStrength, k("sky_cloud_offset"), k("sky_cloud_overall_color"), cloudHdr};
+    L.cloudConstants3 = {k("sky_cloud_dither_strength") * 0.0009765625f, 0.0f, 0.0f, 0.0f};
+    L.smallCloudConstants = {k("sky_small_cloud_detail_scale"), k("sky_small_cloud_detail_strength"), k("sky_small_cloud_density_mult"),
+                             k("sky_small_cloud_density_bias")};
+    L.effectsConstants = {k("sky_sun_influence_radius"), k("sky_sun_scatter_inten"), k("sky_moon_influence_radius"), k("sky_moon_scatter_inten")};
+    L.noiseParams0 = {k("sky_cloud_gen_frequency"), k("sky_cloud_gen_scale"), k("sky_cloud_gen_threshold"), k("sky_cloud_gen_softness")};
+    L.noiseParams1 = {k("sky_cloud_gen_density_offset"), c.noisePhase[0], c.noisePhase[1], 0.0f};
+    // speedConstants = fmod(t * cloud.speed.{small, overall, edge} / 11 + 0.5, 1); lunarCycle from the phase
+    // p = fmod(t, 27) / 26 (the frame's override at +0x724 is negative), a = 5.6 p - 2.9: (-sin a, cos a, 0, sin a)
+    float t = c.skyTime;
+    auto speed = [&](const char* key) { return std::fmod((tc.visual(key) * t) / 11.0f + 0.5f, 1.0f); };
+    L.speedConstants = {speed("cloud.speed.small"), speed("cloud.speed.overall"), speed("cloud.speed.edge"), speed("cloud.speed.small")};
+    float a = (std::fmod(t, 27.0f) / 26.0f) * 5.6000004f + -2.9f;
+    L.lunarCycle = {-std::sin(a), std::cos(a), 0.0f, std::sin(a)};
+
     // Not traced (section 11); values chosen here are inferred:
     // globalScalars: alpha, artificial ambient, natural ambient and emissive scales, 1 = unscaled.
     L.globalScalars = {1.0f, 1.0f, 1.0f, 1.0f};

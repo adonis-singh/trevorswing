@@ -1,65 +1,65 @@
 #version 460
+#extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
-// Sky where no geometry was drawn, ported from GTA V Enhanced vs_sky_normal_sun_moon (03007) and
-// ps_sky_normal_sun_moon (09748) and evaluated per pixel. The game draws its dome mesh scaled by 20000 and centred at
-// (camera x, camera y, horizonLevel) (fn_b1cca0); here the dome point of a pixel is where its eye ray leaves that
-// sphere. Not reproduced: clouds, sun and moon discs, stars, the +-5e-5 dither noise, and interpolation across the
-// dome mesh's triangles (the vertex terms are evaluated per pixel).
+// Sky where no geometry was drawn, ported from GTA V Enhanced ps_sky_velocity_sun_moon_clouds (09766; the colour
+// equals ps_sky_normal_sun_moon_clouds 09750). fn_b1cca0 picks the technique variant: clouds when
+// sky_cloud_density_mult > density_bias, or small clouds with detail strength > 0 and density_mult > density_bias;
+// sun when sky_sun_hdr >= 1e-4 and the sun is above z -0.1; moon likewise with sky_moon_iten. The variants without
+// them drop the cloud coverage, the sun scattering and the moon scattering terms (skyVariant). Not reproduced: sun
+// and moon discs, stars, the moon, the sky plane.
 #include "globals.glsl"
 
+layout(set = 0, binding = 2) uniform sampler samp;
+layout(set = 1, binding = 0) uniform texture2D textures[];
 layout(set = 2, binding = 4) uniform texture2D depthTex;
+layout(set = 2, binding = 7) uniform texture2D perlinTex;
 
-layout(location = 0) in vec2 uv;
+layout(location = 0) in vec4 vUv;
+layout(location = 1) in vec4 vWorld;
+layout(location = 2) in vec3 vSky;
+layout(location = 3) in vec4 vDetail;
+layout(location = 4) in vec4 vSmall;
+layout(location = 5) in vec4 vFog;
+layout(location = 6) in vec3 vSunDir;
+layout(location = 7) in vec3 vMoonDir;
 layout(location = 0) out vec4 outColor;
-
-const float kDomeRadius = 20000.0;
 
 void main() {
     if (texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).x != 0.0) discard;
-    vec3 cam = G.camPos.xyz;
-    float horizon = G.skyParams.y;
-    vec3 ray = normalize(eyeRay(uv));
-    vec3 o = vec3(0.0, 0.0, cam.z - horizon);
-    float b = dot(o, ray);
-    vec3 P = cam + (-b + sqrt(b * b - (dot(o, o) - kDomeRadius * kDomeRadius))) * ray;  // dome point, world space
-
-    // vertex shader: fog colour and alpha (as fog.frag), sky gradient
-    vec3 v = P - cam;
-    float dist = length(v);
-    float d = max(0.0, dist - G.globalFogParams[0].x);
-    float h = (d / dist) * v.z;
-    float hk = G.globalFogParams[2].z * h;
-    vec3 dir = v * inversesqrt(dot(v, v));
-    float moonT = exp2(log2(clamp(dot(dir, G.globalFogParams[4].xyz), 0.0, 1.0)) * G.globalFogParams[4].w);
-    float sunT = exp2(log2(clamp(dot(dir, G.globalFogParams[3].xyz), 0.0, 1.0)) * G.globalFogParams[3].w);
-    float farT = 1.0 - exp2((d * -1.442695) * G.globalFogParams[1].z);
-    vec3 east = mix(G.globalFogColorE.xyz, G.globalFogColorMoon.xyz, moonT);
-    vec3 fogCol = ((east - G.globalFogColorN.xyz) + (G.globalFogColor.xyz - east) * sunT) * farT + G.globalFogColorN.xyz;
-    float fogA = clamp(G.globalFogParams[2].y *
-                       (1.0 - clamp(exp2(min(1.0, ((abs(h) > 0.01 ? (1.0 - exp2(hk * -1.442695)) / hk : 1.0) * d) * G.globalFogParams[1].w) * 1.442695), 0.0, 1.0)),
-                       0.0, 1.0);
-
-    float hz = P.z - horizon;
-    float rq = inversesqrt(dot(vec3(v.xy, hz), vec3(v.xy, hz)));
-    float az = sqrt(max(0.5 - (rq * v.x) * 0.5, 0.0));
-    float up = abs(hz * rq);
-    float atp = G.azimuthTransitionColor.w;
-    vec3 azCol = az < atp ? (G.azimuthTransitionColor.xyz - G.azimuthEastColor.xyz) * (az / atp) + G.azimuthEastColor.xyz
-                          : (G.azimuthWestColor.xyz - G.azimuthTransitionColor.xyz) * ((az - atp) / (1.0 - atp)) + G.azimuthTransitionColor.xyz;
-    vec4 zc = G.zenithConstants;
-    vec3 toZt = ((zc.z - zc.y) * az + zc.y) * (G.zenithTransitionColor.xyz - azCol);
-    vec3 zt = toZt + azCol;
-    float zb = clamp(clamp((up - zc.x) / (1.0 - zc.x), 0.0, 1.0) / zc.w, 0.0, 1.0);
-    vec3 sky = (up < zc.x ? (up / zc.x) * toZt + azCol : (G.zenithColor.xyz - zt) * zb + zt) * G.skyParams.x;
-    float pn = inversesqrt(dot(P, P));
-    float w = clamp(clamp(dot(P * pn, vec3(0.0, 0.0, 1.0)), 0.0, 1.0) * 5.0, 0.0, 1.0);
-
-    // pixel shader: sun glow (Cornette-Shanks phase with sunConstants), fog
-    vec3 sunDir = normalize(G.skySunDir.xyz * kDomeRadius + vec3(cam.xy, horizon));
-    float r = inversesqrt(dot(vec4(P, w), vec4(P, w)));
-    float c = dot(P * r, -sunDir);
+    uint detailTex = uint(G.skyTextures.y), ditherTex = uint(G.skyTextures.z);
+    vec4 m0 = texture(sampler2D(perlinTex, samp), vUv.xy);
+    vec4 m1 = texture(sampler2D(perlinTex, samp), vUv.zw);
+    float overlay = texture(sampler2D(textures[detailTex], samp), vDetail.zw).x - 0.5;
+    vec3 n = vWorld.xyz * inversesqrt(dot(vWorld, vWorld));
+    float c = dot(n, -vSunDir);
     vec4 sc = G.sunConstants;
     float glow = sc.z * ((c * c + 1.0) / exp2(log2(abs(sc.y - sc.x * c)) * 1.5));
-    vec3 col = clamp(1.0 - glow, 0.0, 1.0) * sky + (G.sunColorHdr.xyz * clamp(glow, 0.0, 1.0)) * sc.w;
-    outColor = vec4((col + (fogCol - col) * fogA) * G.globalScalars3.z, clamp(w, 0.0, 1.0));
+    vec3 sky = clamp(1.0 - glow, 0.0, 1.0) * vSky + (G.sunColorHdr.xyz * clamp(glow, 0.0, 1.0)) * sc.w;
+
+    vec4 c1 = G.cloudConstants1, c2 = G.cloudConstants2, cd = G.cloudDetailConstants, scc = G.smallCloudConstants;
+    float dens = (c1.x * m0.x) * (((c2.z * overlay) * cd.z) + m1.x);
+    float edgeMask = clamp(1.0 - dens * 2.0, 0.0, 1.0);
+    float detail = (((texture(sampler2D(textures[detailTex], samp), vDetail.xy).x - 0.5) * m0.z) * cd.x) * edgeMask + cd.z * overlay;
+    float big = detail + m0.x;
+    float cover = clamp(big * c1.y - c1.z, 0.0, 1.0);
+    float smallCover = clamp(((((texture(sampler2D(textures[detailTex], samp), vSmall.zw).x - 0.5) * m0.z) * scc.y) * edgeMask +
+                              scc.y * (1.0 - m0.z)) * scc.z - scc.w,
+                             0.0, 1.0);
+    float cover2 = cover * cover * G.skyVariant.z, small2 = smallCover * smallCover * G.skyVariant.z;
+    float fade = clamp(n.z * 5.0 - c1.w, 0.0, 1.0);
+    float bigA = fade * cover2, smallA = fade * small2;
+    float shade = detail + m1.y;
+    float scatter = (smallA * 0.3) * clamp(1.0 - bigA, 0.0, 1.0) + bigA;
+    vec3 withSmall = (G.smallCloudColorHdr.xyz - sky) * smallA + sky;
+    float thin = clamp(1.0 - big, 0.0, 1.0);
+    float sunS = ((1.0 - clamp(((1.0 - clamp(-c, 0.0, 1.0)) / G.effectsConstants.x) * 100.0, 0.0, 1.0)) * scatter) * thin;
+    float moonS = ((1.0 - clamp(((1.0 - dot(n, vMoonDir)) / G.effectsConstants.z) * 100.0, 0.0, 1.0)) * scatter) * thin;
+    sunS *= sunS;
+    moonS *= moonS;
+    float sunI = (sunS * sunS) * G.effectsConstants.y * G.skyVariant.x;
+    float moonI = ((moonS * moonS) * G.effectsConstants.w) * ((G.lunarCycle.y * 0.5) + 0.5) * G.skyVariant.y;
+    vec3 cloud = (G.cloudShadowMinusBaseColourTimesShadowStrength.xyz * shade + G.cloudBaseMinusMidColour.xyz) * dens + G.cloudMidColour.xyz;
+    vec3 col = ((cloud * c2.w - withSmall) * bigA + withSmall) + G.sunColor.xyz * sunI + moonI * G.moonColor.xyz;
+    float dither = (texture(sampler2D(textures[ditherTex], samp), vSmall.xy).x - 0.5) * 1e-4;
+    outColor = vec4(((col + dither) + (vFog.xyz - col) * vFog.w) * G.globalScalars3.z, clamp(vWorld.w - fade * (small2 + cover2), 0.0, 1.0));
 }

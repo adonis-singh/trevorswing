@@ -379,7 +379,34 @@ def sky(tc, kf):
     g2 = f32(g * g)
     mie = f32(f32(f32(f32(f32(1.0) - g2) / f32(g2 + f32(2.0))) * f32(1.5)) * f32(k("sky_sun_miescatter") / f32(1000.0)))
     sun_hdr = k("sky_sun_hdr")
-    return {
+
+    def rgbr(p):  # fn_1c2cd60 copies colours as (r, g, b, r)
+        return [k(p + "_r"), k(p + "_g"), k(p + "_b"), k(p + "_r")]
+
+    def sq(v):
+        return [f32(x * x) for x in v]
+    base, shadow, mid = sq(rgbr("sky_cloud_base_col")), sq(rgbr("sky_cloud_shadow_col")), sq(rgbr("sky_cloud_mid_col"))
+    shadow_strength, cloud_hdr = k("sky_cloud_shadow_strength"), k("sky_cloud_hdr")
+    clouds = {  # fn_b73f70; fn_b75d00 squares cloudMidColour, sunColor and moonColor (fn_b78370)
+        "sunColor": v4(*sq(rgbr("sky_sun_col"))),
+        "moonColor": v4(*sq(rgbr("sky_moon_col"))),
+        "cloudBaseMinusMidColour": v4(*[f32(b - m) for b, m in zip(base, mid)]),
+        "cloudMidColour": v4(*mid),
+        "cloudShadowMinusBaseColourTimesShadowStrength": v4(*[f32(f32(s - b) * shadow_strength) for s, b in zip(shadow, base)]),
+        "cloudDetailConstants": v4(k("sky_cloud_edge_strength"), tc.vis("cloudgen.edge.detail.scale"), k("sky_cloud_overall_strength"),
+                                   tc.vis("cloudgen.overlay.detail.scale")),
+        "cloudConstants1": v4(k("sky_cloud_base_strength"), k("sky_cloud_density_mult"), k("sky_cloud_density_bias"), k("sky_cloud_fadeout")),
+        "cloudConstants2": v4(shadow_strength, k("sky_cloud_offset"), k("sky_cloud_overall_color"), cloud_hdr),
+        "cloudConstants3": v4(f32(k("sky_cloud_dither_strength") * f32(0.0009765625)), 0, 0, 0),
+        "smallCloudConstants": v4(k("sky_small_cloud_detail_scale"), k("sky_small_cloud_detail_strength"), k("sky_small_cloud_density_mult"),
+                                  k("sky_small_cloud_density_bias")),
+        "smallCloudColorHdr": v4(*[f32(cloud_hdr * x) for x in rgbr("sky_small_cloud_col")]),
+        "effectsConstants": v4(k("sky_sun_influence_radius"), k("sky_sun_scatter_inten"), k("sky_moon_influence_radius"),
+                               k("sky_moon_scatter_inten")),
+        "noiseParams0": v4(k("sky_cloud_gen_frequency"), k("sky_cloud_gen_scale"), k("sky_cloud_gen_threshold"), k("sky_cloud_gen_softness")),
+        "noiseDensityOffset": float(k("sky_cloud_gen_density_offset")),
+    }
+    return clouds | {
         "azimuthEastColor": col("sky_azimuth_east_col", k("sky_azimuth_east_col_inten")),
         "azimuthWestColor": col("sky_azimuth_west_col", k("sky_azimuth_west_col_inten")),
         "azimuthTransitionColor": col("sky_azimuth_transition_col", k("sky_azimuth_transition_col_inten")),

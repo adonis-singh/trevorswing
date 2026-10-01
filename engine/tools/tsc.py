@@ -48,6 +48,7 @@ DTYPES = {
     "modvalues": [("var", u4), ("v1", f4), ("v2", f4)],
     "visual": [("key", u4), ("valueStart", u4), ("valueCount", u4)], "visualvalues": [("v", f4)],
     "xmlkv": [("key", u4), ("value", u4)],
+    "skyverts": [("pos", f4, 3), ("uv0", f4, 2), ("uv1", f4, 2)], "skyindices": [("i", u4)],
 }
 
 

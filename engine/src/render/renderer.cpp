@@ -27,8 +27,14 @@ static const uint32_t kFullscreenVert[] = {
 static const uint32_t kLightingFrag[] = {
 #include "lighting.frag.inc"
 };
+static const uint32_t kSkyVert[] = {
+#include "sky.vert.inc"
+};
 static const uint32_t kSkyFrag[] = {
 #include "sky.frag.inc"
+};
+static const uint32_t kPerlinFrag[] = {
+#include "perlin.frag.inc"
 };
 static const uint32_t kFogFrag[] = {
 #include "fog.frag.inc"
@@ -92,11 +98,18 @@ struct DrawData {
 };
 static_assert(sizeof(DrawData) == 128);
 
+// sky.tsc "skyverts" (engine/importer/Sky.cs)
+struct SkyVertex {
+    float pos[3], uv0[2], uv1[2];
+};
+
 namespace DF {
 constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024;
 }
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
-constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2;  // fxtextures.tsc order (engine/importer/FxTextures.cs)
+// fxtextures.tsc order (engine/importer/FxTextures.cs)
+constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kFxPerlinBase = 3, kFxNoise16 = 4, kFxDither = 5;
+constexpr uint32_t kPerlinRes = 512;  // PERLIN_NOISE_MAP (fn_b745e0)
 
 // engine/shaders/globals.glsl
 struct Globals {
@@ -124,6 +137,11 @@ struct Globals {
     Vec4f skyParams, skySunDir;
     Vec4f cloudShadowParams, fogShadowParams;
     Vec4f distantLightParams0, distantLightParams1, distantLightTextures;
+    Vec4f skyMoonDir, sunColor, moonColor;
+    Vec4f cloudBaseMinusMidColour, cloudMidColour, cloudShadowMinusBaseColourTimesShadowStrength;
+    Vec4f cloudDetailConstants, cloudConstants1, cloudConstants2, cloudConstants3, smallCloudConstants, smallCloudColorHdr;
+    Vec4f effectsConstants, speedConstants, lunarCycle, noiseParams0, noiseParams1;
+    Vec4f skyVariant, skyTextures;
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -186,6 +204,7 @@ struct Renderer::Impl {
     uint32_t lightFalloffVar, lodlightRangeVar;
     uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
     uint32_t spriteBrightnessVar, spriteTwinkleVar;
+    uint32_t skySunHdrVar, skyMoonItenVar;
     DistantHours distantHours;
 
     vk::Context ctx;
@@ -197,9 +216,10 @@ struct Renderer::Impl {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
-               pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE;
-    vk::Image shadowAtlas;
-    vk::Buffer globalsBuf, exposureBuf;
+               pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE;
+    vk::Image shadowAtlas, perlinMap;
+    vk::Buffer globalsBuf, exposureBuf, skyBuf;
+    uint32_t skyIndexCount = 0;
 
     Impl(const Cache& c, const std::unordered_set<std::string>& ipl)
         : cache(c),
@@ -222,6 +242,8 @@ struct Renderer::Impl {
           fogShadowBaseVar(timecycle.var("fog_shadow_base_height")),
           spriteBrightnessVar(timecycle.var("sprite_brightness")),
           spriteTwinkleVar(timecycle.var("sprite_distant_light_twinkle")),
+          skySunHdrVar(timecycle.var("sky_sun_hdr")),
+          skyMoonItenVar(timecycle.var("sky_moon_iten")),
           distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
                        timecycle.visual("distantlights.streetLightHourStart"), timecycle.visual("distantlights.streetLighthourEnd")},
           streamer(ctx, c, StreamBudget{}) {
@@ -232,15 +254,29 @@ struct Renderer::Impl {
                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
         shadowAtlas = ctx.image(kDepth, kShadowRes, kShadowRes * kCascades, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                 VK_IMAGE_ASPECT_DEPTH_BIT);
+        perlinMap = ctx.image(VK_FORMAT_R8G8B8A8_UNORM, kPerlinRes, kPerlinRes, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                              VK_IMAGE_ASPECT_COLOR_BIT);
+        // sky.vert's storage buffer: index count, the u32 indices, then position, uv0, uv1 per vertex
+        auto skyVerts = c.sky.get<SkyVertex>("skyverts");
+        auto skyIdx = c.sky.get<uint32_t>("skyindices");
+        skyIndexCount = static_cast<uint32_t>(skyIdx.size());
+        size_t skyBytes = 4 + skyIdx.size_bytes() + skyVerts.size_bytes();
+        skyBuf = ctx.buffer(skyBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        auto* sb = static_cast<uint8_t*>(skyBuf.mapped);
+        std::memcpy(sb, &skyIndexCount, 4);
+        std::memcpy(sb + 4, skyIdx.data(), skyIdx.size_bytes());
+        std::memcpy(sb + 4 + skyIdx.size_bytes(), skyVerts.data(), skyVerts.size_bytes());
         createLayouts();
         createPipelines();
     }
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights})
+        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pPerlin})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
+        ctx.destroy(perlinMap);
+        ctx.destroy(skyBuf);
         vkDestroySampler(ctx.dev, shadowSampler, nullptr);
         vkDestroyPipelineLayout(ctx.dev, layout, nullptr);
         vkDestroyDescriptorPool(ctx.dev, descPool, nullptr);
@@ -342,27 +378,28 @@ struct Renderer::Impl {
         VK(vkCreateSampler(ctx.dev, &ssi, nullptr, &shadowSampler));
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[7] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[8] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {4, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
-                                              {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},   // scene lights
-                                              {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // LOD light sprites
+                                              {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // scene lights
+                                              {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // LOD light sprites
+                                              {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}}; // sky dome
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 7;
+        lci.bindingCount = 8;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
-        VkDescriptorSetLayoutBinding tb[7];
-        for (uint32_t i = 0; i < 7; i++) tb[i] = {i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, all, nullptr};
-        lci.bindingCount = 7;
+        VkDescriptorSetLayoutBinding tb[8];  // G-buffer 0-3, depth, HDR, shadow atlas, perlin map
+        for (uint32_t i = 0; i < 8; i++) tb[i] = {i, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, all, nullptr};
+        lci.bindingCount = 8;
         lci.pBindings = tb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
 
         VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 2},
-                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7}};
+                                         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 8}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.maxSets = 2;
         dpi.poolSizeCount = 4;
@@ -378,15 +415,16 @@ struct Renderer::Impl {
         frameSet = sets[0];
         targetSet = sets[1];
 
-        VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE};
+        VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE}, ki{skyBuf.buf, 0, VK_WHOLE_SIZE};
         VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, ssi2{shadowSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        VkWriteDescriptorSet w[4]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        VkWriteDescriptorSet w[5]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         w[0].dstSet = frameSet, w[0].dstBinding = 0, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w[0].pBufferInfo = &gi;
         w[1].dstSet = frameSet, w[1].dstBinding = 2, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[1].pImageInfo = &si;
         w[2].dstSet = frameSet, w[2].dstBinding = 3, w[2].descriptorCount = 1, w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[2].pBufferInfo = &ei;
         w[3].dstSet = frameSet, w[3].dstBinding = 4, w[3].descriptorCount = 1, w[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[3].pImageInfo = &ssi2;
-        vkUpdateDescriptorSets(ctx.dev, 4, w, 0, nullptr);
+        w[4].dstSet = frameSet, w[4].dstBinding = 7, w[4].descriptorCount = 1, w[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[4].pBufferInfo = &ki;
+        vkUpdateDescriptorSets(ctx.dev, 5, w, 0, nullptr);
 
         VkDescriptorSetLayout all3[3] = {frameLayout, streamer.textureSetLayout(), targetLayout};
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -496,7 +534,9 @@ struct Renderer::Impl {
         pGbuffer = graphics({kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, true, false, gb, {opaque, opaque, opaque, opaque}});
         pDecal = graphics({kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, false, true, gb, {over, over, over, none}});
         pLighting = graphics({kFullscreenVert, kLightingFrag, sizeof(kFullscreenVert), sizeof(kLightingFrag), false, false, false, false, {kHdr}, {opaque}});
-        pSky = graphics({kFullscreenVert, kSkyFrag, sizeof(kFullscreenVert), sizeof(kSkyFrag), false, false, false, false, {kHdr}, {opaque}});
+        pSky = graphics({kSkyVert, kSkyFrag, sizeof(kSkyVert), sizeof(kSkyFrag), false, false, false, false, {kHdr}, {opaque}});
+        pPerlin = graphics({kFullscreenVert, kPerlinFrag, sizeof(kFullscreenVert), sizeof(kPerlinFrag), false, false, false, false,
+                            {VK_FORMAT_R8G8B8A8_UNORM}, {opaque}});
         VkPipelineColorBlendAttachmentState fog = over;
         fog.colorWriteMask = 0xF;
         fog.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
@@ -730,6 +770,28 @@ struct Renderer::Impl {
                                   0.0f};
     }
 
+    // sky_system_locals cloud constants and fn_b1cca0's technique variant: clouds when sky_cloud_density_mult >
+    // sky_cloud_density_bias or (small cloud detail strength > 0 and small density_mult > density_bias), sun when
+    // sky_sun_hdr >= 1e-4 and the sun direction z >= -0.1, moon likewise with sky_moon_iten
+    void skyConstants(Globals& g, const LightingConstants& L, const TimecycleFrame& tf) {
+        g.skyMoonDir = {tf.sm.moonDir[0], tf.sm.moonDir[1], tf.sm.moonDir[2], 0.0f};
+        g.sunColor = L.sunColor, g.moonColor = L.moonColor;
+        g.cloudBaseMinusMidColour = L.cloudBaseMinusMidColour, g.cloudMidColour = L.cloudMidColour;
+        g.cloudShadowMinusBaseColourTimesShadowStrength = L.cloudShadowMinusBaseColourTimesShadowStrength;
+        g.cloudDetailConstants = L.cloudDetailConstants;
+        g.cloudConstants1 = L.cloudConstants1, g.cloudConstants2 = L.cloudConstants2, g.cloudConstants3 = L.cloudConstants3;
+        g.smallCloudConstants = L.smallCloudConstants, g.smallCloudColorHdr = L.smallCloudColorHdr;
+        g.effectsConstants = L.effectsConstants, g.speedConstants = L.speedConstants, g.lunarCycle = L.lunarCycle;
+        g.noiseParams0 = L.noiseParams0, g.noiseParams1 = L.noiseParams1;
+        const Vec4f &c1 = L.cloudConstants1, &sc = L.smallCloudConstants;
+        bool clouds = c1[1] > c1[2] || (sc[1] > 0.0f && sc[2] > sc[3]);
+        bool sun = tf.kf[skySunHdrVar] >= 1e-4f && g.skySunDir[2] >= -0.1f;
+        bool moon = tf.kf[skyMoonItenVar] >= 1e-4f && tf.sm.moonDir[2] >= -0.1f;
+        g.skyVariant = {sun ? 1.0f : 0.0f, moon ? 1.0f : 0.0f, clouds ? 1.0f : 0.0f, 0.0f};
+        g.skyTextures = {static_cast<float>(streamer.fxTexture(kFxPerlinBase)), static_cast<float>(streamer.fxTexture(kFxNoise16)),
+                         static_cast<float>(streamer.fxTexture(kFxDither)), 0.0f};
+    }
+
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
@@ -741,6 +803,7 @@ struct Renderer::Impl {
         streamer.beginFrame();
         cloudShadows(g, tf, c);
         distantLightConstants(g, tf, cam.eye.z);
+        skyConstants(g, L, tf);
         Cascades cs = fitCascades(g, L.gDirectionalLight);
         std::memcpy(globalsBuf.mapped, &g, sizeof(g));
         StreamStats before = streamer.stats();
@@ -886,13 +949,14 @@ struct Renderer::Impl {
         depth.img = ctx.image(kDepth, W, H, 1, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
         hdr.img = ctx.image(kHdr, W, H, 1, rt, VK_IMAGE_ASPECT_COLOR_BIT);
         ldr.img = ctx.image(kLdr, W, H, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        VkDescriptorImageInfo ti[7];
+        VkDescriptorImageInfo ti[8];
         for (int i = 0; i < 4; i++) ti[i] = {VK_NULL_HANDLE, gbuf[i].img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         ti[4] = {VK_NULL_HANDLE, depth.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         ti[5] = {VK_NULL_HANDLE, hdr.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         ti[6] = {VK_NULL_HANDLE, shadowAtlas.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        ti[7] = {VK_NULL_HANDLE, perlinMap.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet wt{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        wt.dstSet = targetSet, wt.dstBinding = 0, wt.descriptorCount = 7, wt.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, wt.pImageInfo = ti;
+        wt.dstSet = targetSet, wt.dstBinding = 0, wt.descriptorCount = 8, wt.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, wt.pImageInfo = ti;
         vkUpdateDescriptorSets(ctx.dev, 1, &wt, 0, nullptr);
 
         vk::Buffer readback = ctx.buffer(VkDeviceSize(W) * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -948,6 +1012,25 @@ struct Renderer::Impl {
         }
         vkCmdEndRendering(cb);
         layoutTo(cb, atlas, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES, DEPTH_RW, FRAG, SAMPLED);
+
+        // PERLIN_NOISE_MAP for the sky clouds
+        Target perlin{perlinMap, VK_IMAGE_LAYOUT_UNDEFINED};
+        layoutTo(cb, perlin, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
+        VkRenderingAttachmentInfo pa = attach(perlin, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+        VkRenderingInfo pri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        pri.renderArea = {{0, 0}, {kPerlinRes, kPerlinRes}};
+        pri.layerCount = 1;
+        pri.colorAttachmentCount = 1;
+        pri.pColorAttachments = &pa;
+        VkViewport pvp{0, 0, static_cast<float>(kPerlinRes), static_cast<float>(kPerlinRes), 0, 1};
+        VkRect2D psc{{0, 0}, {kPerlinRes, kPerlinRes}};
+        vkCmdSetViewport(cb, 0, 1, &pvp);
+        vkCmdSetScissor(cb, 0, 1, &psc);
+        vkCmdBeginRendering(cb, &pri);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pPerlin);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+        vkCmdEndRendering(cb);
+        layoutTo(cb, perlin, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
         vkCmdSetViewport(cb, 0, 1, &vpt);
         vkCmdSetScissor(cb, 0, 1, &sc);
 
@@ -1000,10 +1083,10 @@ struct Renderer::Impl {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pLight);
             vkCmdDraw(cb, 36, static_cast<uint32_t>(lights.size()), 0, 0);
         }
-        for (VkPipeline p : {pSky, pFog}) {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-            vkCmdDraw(cb, 3, 1, 0, 0);
-        }
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pSky);
+        vkCmdDraw(cb, skyIndexCount, 1, 0, 0);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFog);
+        vkCmdDraw(cb, 3, 1, 0, 0);
         if (!sprites.empty()) {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDistantLights);
             vkCmdDraw(cb, 6, static_cast<uint32_t>(sprites.size()), 0, 0);

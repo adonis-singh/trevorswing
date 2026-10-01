@@ -46,7 +46,7 @@ private:
 // The whole imported cache of one region.
 struct Cache {
     explicit Cache(const std::string& dir);
-    CacheFile world, drawables, textures, collision, timecycle, heightmap, fxtextures;
+    CacheFile world, drawables, textures, collision, timecycle, heightmap, fxtextures, sky;
 };
 
 }  // namespace tse

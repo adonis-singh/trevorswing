@@ -271,7 +271,7 @@ sealed class DrawableImport
         }
     }
 
-    static float Comp(byte[] b, int off, VertexComponentType t, int k)
+    internal static float Comp(byte[] b, int off, VertexComponentType t, int k)
     {
         switch (t)
         {

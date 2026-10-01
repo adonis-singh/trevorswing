@@ -85,6 +85,14 @@ int main(int argc, char** argv) {
         std::printf(",\"hdrIntensity\":"), num(L.hdrIntensity);
         std::printf(",\"sunColorHdr\":"), arr(L.sunColorHdr, 3);
         std::printf(",\"sunConstants\":"), arr(L.sunConstants, 4);
+        const std::pair<const char*, const tse::Vec4f*> clouds[] = {
+            {"sunColor", &L.sunColor}, {"moonColor", &L.moonColor}, {"cloudBaseMinusMidColour", &L.cloudBaseMinusMidColour},
+            {"cloudMidColour", &L.cloudMidColour}, {"cloudShadowMinusBaseColourTimesShadowStrength", &L.cloudShadowMinusBaseColourTimesShadowStrength},
+            {"cloudDetailConstants", &L.cloudDetailConstants}, {"cloudConstants1", &L.cloudConstants1}, {"cloudConstants2", &L.cloudConstants2},
+            {"cloudConstants3", &L.cloudConstants3}, {"smallCloudConstants", &L.smallCloudConstants},
+            {"smallCloudColorHdr", &L.smallCloudColorHdr}, {"effectsConstants", &L.effectsConstants}, {"noiseParams0", &L.noiseParams0}};
+        for (const auto& [name, v] : clouds) std::printf(",\"%s\":", name), arr(*v, 4);
+        std::printf(",\"noiseDensityOffset\":"), num(L.noiseParams1[0]);
         std::printf("},\"timecycle\":{");
         for (size_t i = 0; i < tc.varCount(); i++) std::printf("%s\"%s\":", i ? "," : "", tc.varName(i).c_str()), num(f.kf[i]);
         std::printf("}}\n");

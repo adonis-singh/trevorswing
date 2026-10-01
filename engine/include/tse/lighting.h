@@ -26,6 +26,8 @@ struct Conditions {
     float camZ = 0.0f;                // camera height: fog height terms and the visualsettings height multipliers
     bool lowSun = false;              // settings byte 0x481c940: minimum light z 0.03 instead of 0.33
     uint32_t timerMs = 0;             // game timer (global 0x142a7dd30, ms): light flashiness patterns
+    float skyTime = 0.0f;             // sky timer (sky table +0x4c8 = timecycle frame +0x728, s): cloud scroll, lunar cycle
+    std::array<float, 2> noisePhase{};  // sky table noisePhase (+0x450), the wind-driven offset fn_b77b80 accumulates
 };
 
 // State of fn_1c2b4a0 (sun and moon).
@@ -92,6 +94,14 @@ struct LightingConstants {
     Vec4f zenithColor, zenithTransitionColor, zenithConstants;
     Vec4f sunColorHdr, sunConstants;
     float hdrIntensity;
+    // sky_system_locals cloud terms (main pass)
+    Vec4f sunColor, moonColor;
+    Vec4f cloudBaseMinusMidColour, cloudMidColour, cloudShadowMinusBaseColourTimesShadowStrength;
+    Vec4f cloudDetailConstants, cloudConstants1, cloudConstants2, cloudConstants3, smallCloudConstants, smallCloudColorHdr;
+    Vec4f effectsConstants;
+    Vec4f noiseParams0;  // noiseFrequency, noiseScale, noiseThreshold, noiseSoftness
+    Vec4f noiseParams1;  // noiseDensityOffset, noisePhase.xy, 0
+    Vec4f speedConstants, lunarCycle;  // from Conditions::skyTime
 };
 
 LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f, const Conditions& c);

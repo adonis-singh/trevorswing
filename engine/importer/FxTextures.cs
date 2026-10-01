@@ -3,26 +3,31 @@ using CodeWalker.GameFiles;
 
 // Textures the renderer binds by name rather than through a material: cloudnoise (gCSMCloudTexture, the cloud shadow
 // map fn_426470 looks up for cascadeshadows), distant_light (LOD light sprite, fn_b405d0) and waternoise (the sprite
-// twinkle noise, fn_354500 -> 0x142fa95c0), all from x64/textures/graphics.ytd.
+// twinkle noise, fn_354500 -> 0x142fa95c0) from graphics.ytd; basePerlinNoise3Channel, NOISE16_p and dither (the
+// sky_system noiseTexture, highDetailNoiseTex and ditherTex, looked up in the skydome dictionary by fn_b745e0).
 // Same layout as textures.tsc ("textures" fmt::Texture, "texdata"), in the order of Names.
 sealed class FxTextureImport
 {
-    public static readonly string[] Names = { "cloudnoise", "distant_light", "waternoise" };
+    const string Graphics = "update\\update.rpf\\x64\\textures\\graphics.ytd";
+    const string Skydome = "x64a.rpf\\textures\\skydome.ytd";
+    public static readonly (string ytd, string name)[] Names = {
+        (Graphics, "cloudnoise"), (Graphics, "distant_light"), (Graphics, "waternoise"),
+        (Skydome, "basePerlinNoise3Channel"), (Skydome, "NOISE16_p"), (Skydome, "dither"),
+    };
     readonly string path;
     public FxTextureImport(string path) { this.path = path; }
 
     public void Run()
     {
-        const string rel = "update\\update.rpf\\x64\\textures\\graphics.ytd";
-        var entry = Program.Rpf.GetEntry(rel) as RpfFileEntry ?? throw new Exception("missing " + rel);
-        var ytd = Program.Rpf.GetFile<YtdFile>(entry) ?? throw new Exception("cannot load " + rel);
         var f = new CacheFile(path);
         var tex = f.Add("textures", 64);
         var texdata = f.Add("texdata", 1);
         long bytes = 0;
-        foreach (var name in Names)
+        foreach (var (rel, name) in Names)
         {
-            var t = ytd.TextureDict.Lookup(JenkHash.GenHash(name)) ?? throw new Exception(name + " not in " + rel);
+            var entry = Program.Rpf.GetEntry(rel) as RpfFileEntry ?? throw new Exception("missing " + rel);
+            var ytd = Program.Rpf.GetFile<YtdFile>(entry) ?? throw new Exception("cannot load " + rel);
+            var t = ytd.TextureDict.Lookup(JenkHash.GenHash(name.ToLowerInvariant())) ?? throw new Exception(name + " not in " + rel);
             var fmt = t.G9_Format;
             uint vk = DrawableImport.VkFormat(fmt, out var swz);
             if (vk == 0) throw new Exception($"{name}: unsupported format {fmt}");
