@@ -1,73 +1,76 @@
-# Wall crawl
+# Wall crawl (Hero::HeroStateWallCrawl*)
 
-Status: located at summary level (entry, states, per-frame, mover processors, config). Spec:
-`re/specs/abilities/wall_crawl.spec`.
-
-The hero sticks to any wall or ceiling and walks on it. Entered by jumping or dodging into a wall,
-running into a wall, landing on one from the air, or zipping to a wall.
-
-## Entry
-
-HTM slot 160 (+0x500) 0x1122ad0 (TransitionWallCrawlEnter, 1.5 KB):
-1. Surface check 0x146ad80(point, normal) and the current wall target (pointer cache +0x288,
-   `WallHunter`, 0xf5f120).
-2. Branches on the current state: InteractWallTunnelEnter goes to HTM +0x538 (WallCrawlMove) / +0x530
-   instead; BeamBase, WallCrawlPerch, CeilingHang and WallGrasp have their own cases.
-3. `kJump` / `kRoll` held checks and consumption (jump-into-wall and dodge-into-wall entries, inside the
-   state-specific branches).
-4. Builds the enter data (0x13e14b0, 0x13e22e0) and requests HeroStateWallCrawlEnter (0xb25a3d0).
-
-Other entries: WallCrawlPerch (+0x190 from Fall/Run/AirTrick), WallRunToWallCrawl (+0x520),
-ZipToWall, PerchToWallCrawl. Wall probes: `WallHunter::ImmediateWallCrawlAttachTest` 0xf60c40,
-`ValidatePointForWallCrawl` 0xf64b70.
+Owner: perch-issue. Port: `port/wallcrawl/`, API `msm2/wallcrawl.h`, tests `tests/wallcrawl/`, hooks
+`harness/hook/specs/testset/wallcrawl.spec`. RVAs are Spider-Man2.exe v1.131 (base 0x140000000).
 
 ## States
 
-| Class | ClassInfo | vtable | notes |
-|---|---|---|---|
-| HeroStateWallCrawlBase / Local | 0xb259ed0 / 0xb259fe0 | 0x5442818 / 0x5442a00 | base; Local phaseB 0x13dca40 |
-| HeroStateWallCrawlEnter / Local | 0xb25a3d0 / 0xb25a4e0 | 0x5468a30 / 0x5468b00 | transition onto the wall: OnEnter 0x13e0cd0, phaseA 0x13e2380, Local phaseA 0x13e38e0, CheckTransitions 0x13e2ac0 → Move +0x538 / SplineMove / Perch |
-| HeroStateWallCrawlIdle / Local | | | idle on wall, CheckTransitions 0x13e7f10 |
-| HeroStateWallCrawlMove / Local | 0xb25ac30 / 0xb25ad40 | 0x5469078 / 0x5469198 | moving |
-| HeroStateWallCrawlCorner, Perch, ToJump, ToStand, ToFall, Spline* | | | sub-states |
+Each state has a shared part (`HeroStateWallCrawlX`) and a per-hero driver (`...Local`). Slots: vf11 OnEnter,
+vf12 CheckTransitions, vf13 OnExit; on the Local classes vf19 is the motion, vf20 phase B (0x13dc060), vf23 0x13dc3f0.
+Driver sizes come from the class-info registration (`re/classinfo.py`).
 
-WallCrawlMoveLocal:
+| Local class | size | OnEnter | CheckTransitions | OnExit | motion vf19 | batches A / B |
+|---|---|---|---|---|---|---|
+| BaseLocal | 0x1e8 | 0x13dbc90 | - | 0x13dbd60 | 0x13dbf30 | |
+| EnterLocal | 0x160 | 0x13e2960 | 0x13e2ac0 | 0x13e2db0 | - | 0x13e2f00 (0x13e38e0) / 0x13e2f70 (0x13e28b0) |
+| IdleLocal | 0x1f0 | 0x13e7eb0 | 0x13e7f10 | 0x13e7ee0 | 0x13dbf30 | 0x13e88e0 / 0x13e8960 |
+| MoveLocal | 0x2a8 | 0x13e9ff0 | 0x13ea460 | 0x13eadf0 | 0x13eb1f0 | 0x13ed170 (0x13ee5e0) / 0x13ed1e0 (0x13dca40) |
+| PerchLocal | 0x220 | 0x13f19f0 | 0x13f2080 | 0x13f2670 | 0x13dbf30 | |
+| CornerLocal | 0x208 | 0x13df780 | 0x13df990 | 0x13df890 | 0x13dbf30 | |
+| ToJumpLocal | 0x150 | 0x1401e30 | 0x1401fc0 | 0x1402060 | - | |
+| ToFallLocal | 0x150 | 0x13fffa0 | 0x1400170 | 0x1400350 | - | |
+| ToStandLocal | 0x1d8 | 0x1403620 | 0x1403760 | 0x14036f0 | - | |
+| ToZipLocal | | 0x1404560 | 0x14049a0 | 0x1404920 | 0x13dbf30 | |
+| ToWallRunLocal | 0x220 | 0x140dc10 | 0x140dca0 | 0x1414280 | 0x140deb0 | |
+| WallRunToWallCrawlLocal | 0x1e8 | 0x14077d0 | 0x1407820 | 0x13dbd60 | 0x13dbf30 | |
 
-| RVA | role |
-|---|---|
-| 0x13e9ff0 | OnEnter |
-| 0x13ee5e0 | phaseA: movement input |
-| 0x13dca40 | phaseB (shared with base): surface tracking |
-| 0x13eb1f0 | vf19 (5.4 KB): main per-frame move on the surface (WallCrawlTracker, WallCrawlSurfaceProbe, WallCornerHunter) |
-| 0x13ea460 | CheckTransitions: +0x5a0 (Perch/Enter/ToFall), +0x68 Idle, +0x5a8 ToStand, +0x598 ToJump, +0x2a8 ground jump, WallRun +0x5c8, … |
-| 0x13eadf0 | OnExit |
+Entry: TransitionWallCrawlEnter 0x1122ad0. Components: WallCrawlTracker (class info 0xb1f4bb0),
+WallCrawlSurfaceProbe (0xb1f4ab0), mover processor MoveProcessorGroundWallCrawl (0x780 bytes, vf10 0x3529830,
+IssueProbes 0x152db90).
 
-Mover: the hero mover switches to `MoveProcessorGroundWallCrawl` (IssueProbes 0x152db90) and
-`MoveProcessorBodyWallCrawl`, i.e. the engine mover follows the surface normal. That is engine code
-shared with the Lizard boss (`LizardWallCrawlMoveProcessorGround`).
+Test-set coverage: zip_wall (Move, Idle, Perch), abilities_ground and low_swings (Idle, ~120 frames per visit),
+corners_turns, hitches, swing_jump_chain (Enter, ToWallRun). Pad replays drift: dev/wallcrawl-1 (abilities_ground.pad)
+never left wall run.
 
-## Config
+## Move motion 0x13eb1f0 (ported, `wallcrawl::Move`)
 
-No dedicated asset. Tuning comes from:
-- HeroTraversalConfig: `WallClimbConfig` (+0x90: TurnSpeedGain -1.5, TurnSpeedDamp -15, TurnSpeedMax 300,
-  Lean*), `WallClimbSearchData` (+0xc0), `WallGraspConfig` (+0x78: FallDelay 1).
-- HeroMoverConfig (`heromoverconfig_peterparker` / `_firsthero`): `GroundOverrideWallCrawl` (+0x90:
-  GoodGroundSlope 80, OrientGain -7, OrientDamp -20, Step heights -100), BodySizeList `kWallCrawl`.
-- UniqueHeroConfig speed tables (shared with ground movement).
-- Camera: `AimContextWallCrawl`, `AimContextWallCrawlCeiling`, `AimContextWallCrawlGround` in
-  SharedHeroConfig.
+Batch A 0x13ee5e0 calls vf19 0x13eb1f0, vf28 0x13ec700 and vf29 0x13ec820, then builds the state message (fields
+0xcb86ef8f +0x204, 0xb37847ee +0x210, 0xaed29f20 +0x1f8, 0xa8ee1a0a +0x200, 0x8011f4c8 +0x1e8, 0xbcb74ebf +0x29c,
+0xc6d5613e +0x1fc), vf27 and SendMessage; then +0x1ec = +0x1e8.
 
-## What Los Santos must provide
+Per frame:
 
-Collision on walls and ceilings that probes can walk: the surface probe casts short rays around the hero
-along the current normal every frame and needs continuous surfaces with usable normals. GTA building
-collision is coarse and often has gaps, slanted proxies or missing undersides, so crawling will follow
-the collision shell, not the visual building. Corners work if the probes find the next face.
+1. Frame. W = wall rows +0x144/+0x154/+0x164 (local to world), Lo = frame(+0x21c) * W. Side A = mover up (+0x60c)
+   x platform up (0x13dc6a0: HeroCameraManager +0x1a8 entity's FollowCameraMover row 1, (0,1,0) without it) unless
+   |up . mover up| >= 0.95, then Lo row 0. New frame = BasisFromDirY(mover up, Norm(A x up)) * base rows (+0x184..).
+   `flip` = A . Lo row 0 < 0 (NaN counts).
+2. Facing Fd = faceDir (+0x24c) in world, projected off the new frame up and normalized; the actor transform's row 2
+   when that is zero (identity row 2 without a transform).
+3. Stick (0x144e060, window 0.02, snap, halve action 0xcf8dea56) into +0x1d0/+0x1d4. Below 0.02 for less than 0.05 s
+   (+0x278) the held magnitude/angle (+0x274/+0x270) are used.
+4. Desired direction in old-frame coordinates: from moveDir (+0x240) when the stick is >= 0.02, else from Fd; an
+   anim-driven force (+0x2a3: anim time 0x28cc750 < +0x288, anim flags) or a facing request (+0x2a2: 0x28c8f30 with
+   +0x264 in the new frame) replaces it. The +0x118 object's row 2 against the platform up toggles +0x2a4.
+5. Steering: when |up . mover up| >= 0.25 (0.85 if up . mover up < 0) the stick steer 0x13eec30 (stick relative to the
+   frame up, with a previous-angle preference while +0x294 > 0 via 0x144e4f0); else the camera steer 0x13ef150 ->
+   0x13edb70 (camera matrix from HeroCameraManager vf+0x80; blends 0x13ed250 of the frame rows by the stick angle,
+   then mode .data 0xb25ad30: 0 slerp by the camera pitch, 1 pick, 2 stick only). Without a steer the desired
+   direction is mapped through the new frame and normalized.
+6. Tracker steer 0xf31670 when [cache+0x250] is ready (0xf310a0). Forced directions +0x258/+0x264 are latched in
+   frame coordinates (Inverse 0x3b4cd0).
+7. Facing V80 turns toward the move direction: reversed when their dot < -0.75 (+0x2a5); a 2 degree random nudge
+   (Xorshift128 bit 15 picks the side) when exactly opposite; 1 degree about the frame up when dot < -0.99;
+   RotateToward with the mover rates (+0x5c8..+0x5d0) times (float)clock dt (.data 0xc10e6a0) times +0x18.
+   0x10bb390 stores it in [cache+0xf0]+0xeac; faceDir/moveDir are stored back in frame coordinates.
 
-## Port size
+Evidence: `wallcrawl_move_oracle` runs the original 0x13eb1f0 with the real helpers and math leaves, every engine call
+patched to a recorder. 1,000,000 random cases, 6.45M engine calls (stick steer 473k, camera steer 213k across the
+three modes, forced facing 187k, random nudges 3.8k, tracker steers 300k, reversed 102k), whole driver + ordered call
+log compared: 0 mismatches. 13 of 15 mutations caught; the two missed only change exact-zero dot products.
 
-`ability HeroStateWallCrawlBase HeroStateWallCrawlEnter HeroStateWallCrawlIdle HeroStateWallCrawlMove
-HeroStateWallCrawlCorner HeroStateWallCrawlPerch 1122ad0 -x HeroStateIdle HeroStateRun HeroStateJump`:
-247 functions, 138 KB (includes combat and interaction checks reachable from Idle). The mover processors
-(MoveProcessorGroundWallCrawl / BodyWallCrawl) come on top and are engine code; a GTA port would replace
-them with its own surface-following using GTA shape tests.
+## Not ported yet
+
+Move batch A wrapper 0x13ee5e0 (vf28 0x13ec700, vf29 0x13ec820, message), phase B 0x13dca40, Move OnEnter/
+CheckTransitions/OnExit, base motion 0x13dbf30 (Idle/Perch/Corner), the other states, TransitionWallCrawlEnter,
+WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, and 0x144e4f0 (StickAt: StickDirection of
+CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05, 4, 0)) for the host.

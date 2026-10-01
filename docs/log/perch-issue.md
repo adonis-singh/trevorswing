@@ -2,8 +2,8 @@
 
 ## Handoff
 
-State (10-01 04:55): perch targeting ported and host-verified; the ZipToPointLaunch driver side (claimed from
-launch-port at 04:03) is ported and tested.
+State (10-01 05:10): perch targeting ported and host-verified; the ZipToPointLaunch driver side (claimed from
+launch-port at 04:03) is ported and tested; wall crawl in progress (Move motion ported and oracle-verified).
 - Perch port: `port/launch/issue.cpp`, `port/include/msm2/launch_issue.h`: 0x10c0f70 IssueSweeps and helpers
   (0x1457040, 0x1458040, 0x10bf850, 0x10c1e40, 0xf97c90, 0x1457130/0x1457440/0x1457590/0x14578a0), 0x10c5520
   UpdateTargetChange, ResolveFrame (0x10be6c0), 0x10c5a60 SetupTargeting, 0x10c00d0 MarkupCandidates,
@@ -38,8 +38,18 @@ launch-port at 04:03) is ported and tested.
 - Build: when msm2port does not build because of someone else's file, build the test object with ninja and
   link it by hand against build/port/libmsm2port.a and build/tests/libtsrec.a (data/tmp/pi/).
 
-Next: wire CheckExits/BatchB/ExitProbe/UpdateSounds/UpdateFade/OnExit into HostLaunch with launch-port; re-run
-launch_driver on the re-recorded test set.
+- Wall crawl (claimed 04:40; swing-port keeps the wall run states, attach-port WallContourProbe/WallHunter):
+  survey and per-frame notes in docs/re/abilities/wall-crawl.md. Ported: Move motion 0x13eb1f0 with
+  0x13eec30, 0x13ef150, 0x13edb70, 0x13ed250 (`port/wallcrawl/move.cpp`, `msm2/wallcrawl.h`: MoveLocal layout,
+  MoveEnv memory, MoveWorld calls). `wallcrawl_move_oracle` (tests/wallcrawl/move_oracle.cpp): 1M cases,
+  0 mismatches. Commit 475f31b (with harness/hook/specs/testset/wallcrawl.spec).
+- Recordings: dev/wallcrawl-1 (abilities_ground.pad) never reached crawl; dev/wallcrawl-2 (zip_wall.pad,
+  data/tmp/rec_wc2.sh, tmux pi-rec2, log data/scratch/perch-issue/rec_wc2.log) queued.
+- Private build dir data/scratch/perch-issue/build (the shared build/ is often mid-write by others).
+
+Next: a replay test of Move on dev/wallcrawl-2 (hook wc_move_m dumps drv 0x2a8, mover, xform, +0x118, mode);
+then Move batch A 0x13ee5e0 (vf28/vf29/message), phase B 0x13dca40, base motion 0x13dbf30, CheckTransitions and
+the other states. Launch driver: wire into HostLaunch with launch-port (no answer yet).
 
 ## Notes
 
