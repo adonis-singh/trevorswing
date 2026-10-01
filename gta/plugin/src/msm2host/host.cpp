@@ -72,6 +72,11 @@ void Host::forceEnter(const float* velGta, const uint8_t* jump) {
     enter(velGta, jump);
 }
 
+void Host::forceExit() {
+    if (!active_) throw std::runtime_error("traversal not active");
+    exit("command");
+}
+
 Seed Host::seed(const float* velGta) const {
     Ped p = player();
     Seed s;

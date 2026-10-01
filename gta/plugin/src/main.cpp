@@ -714,6 +714,11 @@ void handle(long id, const std::vector<std::string>& a) {
         if (has) v[0] = f(a, 1), v[1] = f(a, 2), v[2] = f(a, 3);
         g_host.forceEnter(has ? v : nullptr);
         reply(id, "ok", g_host.status());
+    } else if (c == "swing_exit") {
+        // swing_exit: end traversal mode now if it is active (sbs_host between configs)
+        const bool was = g_host.active();
+        if (was) g_host.forceExit();
+        reply(id, "ok", fmt("was_active=%d ", was) + g_host.status());
     } else if (c == "swing_enter_jump") {
         // swing_enter_jump ROW HEX: for the next padscript, enter traversal mode in HeroStateJump with this request
         // on the frame that reads row ROW, before the host's step of that frame; until then the host takes no ground

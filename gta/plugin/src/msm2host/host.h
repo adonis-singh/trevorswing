@@ -38,6 +38,8 @@ public:
     // Enter traversal mode now (scripted start, as MSM2's 0x113f010), optionally seeding this velocity (GTA space),
     // in HeroStateJump with `jump` (Seed::jump) when given, else in Fall.
     void forceEnter(const float* velGta, const uint8_t* jump = nullptr);
+    // End traversal mode now and hand the ped back to GTA with the traversal's last velocity.
+    void forceExit();
 
     bool enabled = true;
     // MSM2's ground jump check on foot (Traversal::ground); off while a scripted entry waits for its frame.

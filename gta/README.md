@@ -124,6 +124,7 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 | `reload` | hot-reload the core DLL; `0 evt started` follows |
 | `swing [0\|1]` | arm/disarm the mode switch (ground jump, RT in the air); host status (`active traversal state line anchor rt ... volumes vehicles`) |
 | `swing_enter [vx vy vz]`, `swing_drop e ox oy oz` | enter traversal now (optionally with a seed velocity / at an offset of entity e with its velocity) |
+| `swing_exit` | end traversal now if active (reply `was_active=0/1`), the ped back to GTA with the traversal's last velocity |
 | `pad off`, `pad rt= lt= lx= ly= rx= ry= buttons=A,B,..` | inject pad values through `SET_CONTROL_VALUE_NEXT_FRAME` every frame |
 | `padread` | the pad as the host reads it, plus unbound readings of lx, rx, rt |
 | `hostray x1 y1 z1 x2 y2 z2`, `gather x y z r` | the host World's ray (shape test + vehicle boxes) and volume gather |
