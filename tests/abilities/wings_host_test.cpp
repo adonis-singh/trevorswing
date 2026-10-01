@@ -7,9 +7,9 @@
 // TM after each HTM input update 0x113d250 (verified as abilities_tm_input) and the live TM regions (+0x760..+0x804
 // at the update, +0x7c0..+0x808 at the check) come from the recording. MSM2 allocates the driver per glide: each
 // enter() starts from the recorded pre-OnEnter object. Exits to states the host does not have are counted, and so are
-// glides whose setup config changes (a wingsuit volume; comparison resumes at the next glide). Each sweep the
-// host issues is checked against the game's sweep at that slot and answered with the result the game's collider
-// read for it in the next frame. Compared: the start results and TM, the driver after each call (pointer and
+// glides whose setup config changes (a wingsuit volume) or that find an updraft volume (comparison resumes at the next
+// glide). Each sweep the host issues is checked against the game's sweep at that slot and answered with the result
+// the game's collider read for it in the next frame. Compared: the start results and TM, the driver after each call (pointer and
 // handle words masked), and the motion. Reads the tuning snapshot data/gta/tuning/wings.twt.
 #include <algorithm>
 #include <array>
@@ -294,7 +294,7 @@ int main(int argc, char** argv) {
     bool gliding = false;
     std::map<std::string, int> unhosted;
     int starts = 0, entered = 0, with_vel = 0, checks = 0, exits = 0, updates = 0, issues = 0,
-        skipped_enters = 0, volume_glides = 0;
+        skipped_enters = 0, volume_glides = 0, updraft_glides = 0;
     uint64_t glide_setup = 0;
     WingsuitGlideLocal want_issue{};
     for (size_t i = 0; i < seq.size(); i++) {
@@ -393,6 +393,12 @@ int main(int argc, char** argv) {
           gliding = false;
           continue;
         }
+        // An updraft volume (0x143b1f0 resolves its handle into +0x5d0) is authored MSM2 content too.
+        if (st::load<uint32_t>(c.post_dump("this"), 0x5d0)) {
+          updraft_glides++;
+          gliding = false;
+          continue;
+        }
         auto in = kid(c, "ww_input");
         if (!in) die("glide update without ww_input", c.frame);
         auto tmr = in->pre_dump("tm");
@@ -480,6 +486,7 @@ int main(int argc, char** argv) {
       std::printf("  %d exits to %s (not in the host)\n", n, state.c_str());
     if (volume_glides)
       std::printf("  %d glides left at a wingsuit volume's setup config (not in Los Santos)\n", volume_glides);
+    if (updraft_glides) std::printf("  %d glides left in an updraft volume (not in Los Santos)\n", updraft_glides);
     all.add(chk, st::session_name(dir));
   }
   return all.report();
