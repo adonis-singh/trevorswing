@@ -78,13 +78,23 @@ def run(cfg_path: Path) -> None:
     def cam_yaw() -> float:
         return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
 
-    def place(cam_rel: float) -> None:
+    def place(cam_rel: float) -> float:
+        """Trevor on the spot, camera yaw at spot heading + cam_rel (read back and corrected). Returns the yaw error."""
         s = cfg["spot"]
         send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
         frames(90)
-        send(f"native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:{cam_rel}")
-        send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
-        frames(30)
+        want = s["heading"] + cam_rel
+        arg = cam_rel
+        for _ in range(4):
+            send(f"native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:{arg}")
+            send("native SET_GAMEPLAY_CAM_RELATIVE_PITCH v f:0 f:1")
+            frames(30)
+            err = (cam_yaw() - want + 540) % 360 - 180
+            print(f"camera yaw error {err:.2f} deg after relative heading {arg:.2f}", flush=True)
+            if abs(err) < 1:
+                return err
+            arg -= err
+        raise RuntimeError(f"camera yaw stays {err:.2f} deg off")
 
     for c in ("swing 1", "god 1", "wanted 0", "maxwanted 0", "hud 0", f"time {cfg['clock'][0]} {cfg['clock'][1]} 0 1",
               f"weather {cfg['weather']}"):
@@ -96,7 +106,7 @@ def run(cfg_path: Path) -> None:
     cam_rel = (stick_deg - turn + 540) % 360 - 180
     print(f"camera turn over {first} rows: {turn:.2f} deg, stick {stick_deg:.2f} deg right, camera relative heading "
           f"{cam_rel:.2f}", flush=True)
-    place(cam_rel)
+    cam_err = place(cam_rel)
 
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(sdir / "sbs.mkv"),
@@ -114,7 +124,7 @@ def run(cfg_path: Path) -> None:
     cap.send_signal(signal.SIGINT)
     cap.wait(30)
     meta = {"config": str(cfg_path), **cfg, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
-            "camera_relative_heading": cam_rel, "padscript_start": {k: int(v) for k, v in start.items()},
+            "camera_relative_heading": cam_rel, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "padscript_done": {k: int(v) for k, v in done.items()}, "clocks_mono_raw_ns": clocks,
             "final_state": parse(send("state")), "host": parse(send("swing"))}
     (sdir / "sbs.json").write_text(json.dumps(meta, indent=1))
