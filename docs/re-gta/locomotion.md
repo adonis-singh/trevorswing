@@ -1,4 +1,4 @@
-# GTA V Enhanced player locomotion: per-frame update (located; stick input, stick → desired MBR and MBR setter ported and verified)
+# GTA V Enhanced player locomotion: per-frame update (located; stick input, stick → desired MBR, current MBR and MBR setter ported and verified)
 
 RVAs are in `GTA5_Enhanced.exe` 1.0.1158.13; structure offsets are in `structures.md`.
 
@@ -85,8 +85,34 @@ order, 0xc50bf0 runs:
         [min, max]. Ported as `gta::SetMoveBlendRatio`.
      Steps 3-10 are ported as `gta::StickToDesiredMbr` (`port-gta/src/stick_mbr.cpp`). The ped+0x623 flag update
      (0xd86dd0, 0xd87300) and the 0x1b88fc0/0x1b88940 calls after the setter are not ported.
-   - **Current MBR** (ped+0x584/+0x588) follows the desired MBR at 4.0 per second (linear), written through the
-     same 0xd692d0 from callers 0x19064a2 and 0x1908c95 (the motion task's update).
+   - **Current MBR** (ped+0x584/+0x588) is written through the same 0xd692d0 from 0x19087f0 (call return 0x1908c95;
+     the motion task's per-frame update, rcx = task, ped = task+0x10) and 0x19063f0 (return 0x19064a2: move-network
+     flag 0x47d4fac raises it to at least 2.0, flag 0x47d4fa8 caps it at 1.0). The 0x19087f0 steps, after its calls
+     to 0x190e310 and 0x190e470:
+     1. It returns at once when ped+0x5e0 bit 6 (vector MBR) is set.
+     2. The rate per second {up, down} is .data 0x47d4bb0 (2, 2) when ped+0x5e0 bit 1 is clear and
+        ped+0x1090 & 3 != 3, else 0x47d4ba8 (4, 4). The player has ped+0x5e0 = 6 in the test set, so 4.0. The rate
+        is multiplied by 0.5 (0x47d4bb8) when task+0x36 == 8, and is 1000 when 0x1b5f3d0(ped, 0, 0, 0, 1, 1) is
+        true (auto-move).
+     3. The target is the desired MBR, per component min(ped+0x5a4, |d|) × sign(d). When the rate is the 4.0 one and
+        byte 0x29cb211 is set, 0x190f570 may rewrite it (byte 0x29cb211 was 0 in the test set).
+     4. The target's forward value is capped at 2.0 (no sprint) when any of these holds:
+        - ped+0x5e0 bit 5 (this also copies playerinfo+0x1e4 to task+0x258);
+        - ped+0x1456 bit 4, or task+0x248 > 0, or the ped+0x10b8 object's flag [o+0x901] bit 3, where
+          o = 0x18623e0([ped+0x10b8]) → [o+0x40], or else [[ped+0x10b8]+0x68 / +0x70];
+        - ped+0x18a bit 6 with ped+0x230 ≠ 0 and ped+0x248 > 0.2 (this also stores the game time in ms, .data
+          0x2e97268, to task+0x2c0);
+        - less than 250 ms since task+0x2c0;
+        - ped+0x14aa bit 3;
+        - auto-move with ped+0xc0 bit 7, ped+0x1479 bit 3 clear and not 0xc6b6f0([ped+0x108]+0x30).
+     5. The forward value moves linearly toward the target: up at rate × dt (dt = .data 0x42f3950), never past
+        min(target, 3.0); down at rate × dt, never below max(target, 0).
+     6. It calls 0xd692d0(ped+0x530, ped+0x584, max(0, y), 0, keep), where keep means word
+        [[[ped+0x10a0]+0x380]+0x28]+0x34 == 0x22. It then sets ped+0x5ac = [[ped+0x50]+0x60] and
+        ped+0x5e4 += 2·dt·(ped+0x5e8 − ped+0x5e4).
+
+     Ported as `gta::UpdateCurrentMbr`
+     (`port-gta/src/cur_mbr.cpp`); the task+0x254 blend and the task+0x258 copy are not ported.
    - Stick sweep (ts_stick_sweep, forward deflection held 90 frames from standstill): 0.3, 0.4 and 0.5 never
      start moving (0.5 remaps to 0.254 < 0.35). 0.6 gives desired MBR 0.401, 0.7 gives 0.553, 0.8 gives 0.706,
      0.9 gives 0.859 and 1.0 gives 1.0. The current MBR still rises to 1.0 in every moving case, and the speed is
@@ -269,5 +295,13 @@ order, 0xc50bf0 runs:
   - the 0xd82b60 kind 3 call;
   - keyboard input;
   - vector MBR (0xd878c0).
-- The GTA recorder has the MSM2 `callers` filter (`gta-re/hook/README.md`), so hooks on hot helpers record only the
-  calls from one site.
+- `gta_cur_mbr` (0x19087f0 → `gta::UpdateCurrentMbr`, player only): 6,809 calls, 47,663 checks, 0 mismatches.
+  Each call checks:
+  - ped+0x584/+0x588 after the call, through `gta::SetMoveBlendRatio`;
+  - ped+0x5ac, ped+0x5e4 and task+0x2c0;
+  - the sequence of the replayed sub-calls 0x1b5f3d0 and 0x18623e0.
+
+  Coverage: 523 rising, 512 falling, 5,774 at target; 1,005 calls moved the value. The early return, 0x190f570,
+  0xc6b6f0, keep, the 0.5 rate scale and auto-move never occur in the test set.
+- The GTA recorder has the MSM2 `callers` filter and a `when <expr> == <expr>` filter (`gta-re/hook/README.md`),
+  so hooks on hot helpers record only one call site and only the player.

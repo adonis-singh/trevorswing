@@ -124,6 +124,22 @@ The fall_2m/3m/4m/5m sessions (2.7-5.7 m) had no scream and a landing grunt 2-4 
   - In real falls it fires 1-2 frames before landing: reason 3 at landing-2 in fall_7m/10m/10m_mortal/12m/15m and
     landing-1 in fall_7.5m. The scream's pain sound keeps playing until the grunt.
   - Frozen in the air after a scream, it fired 57-58 frames after the scream ended.
+  - **Skydive** (session skydive_pain, `gta-re/skydive_pain.py`, spec `skypain.spec`): PLAY_PAIN(ped, 1) during
+    skydive from 60 m up was queued at frame +1. The line started at +2 (0x9e4780 → say_core). The watcher stopped
+    it at +3 through 0x9d11d0 (return 0x9d7e90). The watcher was called from 0x1617430 (return 0x16174c9), which
+    was called from 0x18a7820.
+    - The watcher stops the sound on the first frame its "not free-falling" test passes (0x9d7c99, when entity+0x1a5
+      is set). That happens when any of these holds:
+      - `bl`: ped+0x144c bit 1, or else ped+0x188 bit 0;
+      - `r15b`: ped+0x14ac bit 3 with no task of type 0x18c in the task tree at [[ped+0x10a0]+0xbb8];
+      - vz > −1.0 (.data 0x289c700);
+      - 0x1b43f30: ped+0x144b bit 4, or ped+0x15bc > −[[ped+0x1298]+0x1c];
+      - the downward probe finds ground within the speed-dependent distance from curve 0x3f7bcc8.
+    - No follow-up pain request came. The watcher skips it only when `bl` or `r15b` is set, so in skydive one of
+      those two holds. Which one is not recorded.
+    - Only the pain path arms the watcher. After 0x9e4780 says line 0x23 HIGH_FALL or 0x24 SUPER_HIGH_FALL, it
+      calls 0x9e3590 when entity+0x1a3 is clear and sets entity+0x1a5/+0x1a6 = 1 (0x9e48a9-0x9e48c2). The host's
+      direct PLAY_PED_AMBIENT_SPEECH_WITH_VOICE_NATIVE does not go through 0x9e4780, so skydive does not cut it.
 - **Damage:** mortal runs add a damage pain request at touchdown (type 0, f32 = damage, from 0x1b08646). Health went
   200 -> 150 in fall_10m_mortal with no extra line.
 - **Get-up:** GET_UP_FROM_FALL (TREVOR_NORMAL voice, ambient speech from ret 0x9df068) came 26-49 frames after

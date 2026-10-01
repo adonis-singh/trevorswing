@@ -21,17 +21,23 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Port and tests.** `port-gta/`:
   - `gta/input.h`: `IoValue_GetNorm` = 0x6d7ee0 and `SetMoveBlendRatio` = 0xd692d0;
   - `gta/stick_mbr.h`: `StickToDesiredMbr` = 0x18c1b90, with the sub-calls behind the `StickMbrCalls` interface.
+  - `gta/cur_mbr.h`: `UpdateCurrentMbr` = 0x19087f0 (player), sub-calls behind `CurMbrCalls`.
 
-  Tests `tests/gta/gta_io_norm`, `gta_mbr_set` and `gta_stick_mbr` run on `tests/gta/testset.txt` (9 sessions
-  `ts_*`, re-recorded 10-01 01:53 with `stickmbr.spec`). All pass bit for bit: 173,520, 286,580 and 25,841 checks.
+  Tests `tests/gta/gta_io_norm`, `gta_mbr_set`, `gta_stick_mbr` and `gta_cur_mbr` run on `tests/gta/testset.txt`
+  (9 sessions `ts_*`, re-recorded 10-01 03:10 with `stickmbr.spec` and `curmbr.spec`). All pass bit for bit:
+  173,527, 292,064, 26,291 and 47,663 checks.
   Coverage gaps:
   - `gta_mbr_set` covers vector mode; `keep_y` and the clamps are uncovered.
   - `gta_stick_mbr` does not cover the pi+0x1060 hold, auto-move, keyboard or vector MBR.
+  - `gta_cur_mbr` does not cover auto-move, 0x190f570, 0xc6b6f0, keep or the 0.5 rate scale.
 
   Build: `CC=clang CXX=clang++ cmake -S . -B data/build-gtare -G Ninja` (tests/math requires clang), then
   `cmake --build data/build-gtare --target gta_io_norm gta_mbr_set gta_stick_mbr` and `ctest -R ^gta_`.
-- The recorder has the `callers <lo>-<hi>` filter (one hook per address still). Use it for hot helpers: 0x1b5f3d0
-  runs about 550 times per frame.
+- The recorder has the `callers <lo>-<hi>` and `when <expr> == <expr>` filters (one hook per address still). Use
+  them for hot helpers (0x1b5f3d0 runs about 550 times per frame) and per-ped functions. The player ped is
+  `[[img+0x434a958]+8]`.
+- `session.py stop` and `record_testset.py` exit unless gta-re holds the gta5 lock. On 10-01 02:21 a failed start
+  piped into `tail` let the cleanup kill the gta workstream's booting game. Check exit codes and don't pipe start.
 - **Docs.** `docs/re-gta/protection.md`, `structures.md`, `locomotion.md` (stick → MBR, motion-task states,
   physics slicing, mover extraction, jump rule).
 - **Speech.** `docs/re-gta/speech.md`: fall scream trigger and line choice, landing grunt and interrupt, get-up and
@@ -51,8 +57,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Next.**
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
     (add a dump of the two DOF values at buffer+offset).
-  - Current MBR: how the motion task moves ped+0x584 toward the desired MBR (0xd692d0 from 0x19064a2 and
-    0x1908c95). Then the move network's MBR → clip weights (row 3 of PENDING).
+  - The move network's MBR → clip weights (row 3 of PENDING): what CTaskMotionPed state 4 writes into the move
+    network from ped+0x584.
   - `record_testset.py` sends `<pad>.gtactl` lines to the gta plugin after the reset (used for the pistol in
     `strafe_armed`).
 
