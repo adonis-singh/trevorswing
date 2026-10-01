@@ -2,7 +2,8 @@
 """Records the differential test set.
 
   record_testset.py              record every harness/testset/*.json session into data/recordings/testset.new/,
-                                 then swap it with data/recordings/testset/ and rewrite tests/testset.txt
+                                 rename it to testset.<MMDD-HHMM>, point the data/recordings/testset symlink
+                                 at it and rewrite tests/testset.txt (the 3 newest sets stay on disk)
   record_testset.py --dev NAME   record one session into data/recordings/dev/NAME (no swap), for tuning
   record_testset.py --check      fail if the committed specs do not merge; exit 1 if they differ from those
                                  the current test set used
@@ -28,7 +29,6 @@ The MSM2 lock is taken for each recording and released after it, so other workst
 each session joins the lock queue right behind its head (msm2.queue_ahead second=True), so test set
 sessions alternate with other workstreams' sessions.
 """
-import ctypes
 import json
 import os
 import shutil
@@ -148,11 +148,28 @@ def check_set(metas):
             {"hooks_never_called": uncalled, "dumps_never_readable": dead})
 
 
-def exchange(a, b):
-    """Atomically swap two directories (renameat2 RENAME_EXCHANGE)."""
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.renameat2(-100, str(a).encode(), -100, str(b).encode(), 2) != 0:
-        raise OSError(ctypes.get_errno(), f"renameat2 {a} <-> {b}")
+KEEP_SETS = 3
+
+
+def set_dir(summary):
+    recorded = time.strptime(json.loads(summary.read_text())["recorded"], "%Y-%m-%d %H:%M:%S")
+    return REC / f"testset.{time.strftime('%m%d-%H%M', recorded)}"
+
+
+def publish(new, cur):
+    """new becomes testset.<MMDD-HHMM> and the testset symlink switches to it in one rename. The sets it
+    replaces stay on disk (a reader that resolved the link keeps reading one consistent set) except all but
+    the KEEP_SETS newest."""
+    final = set_dir(new / "summary.json")
+    new.rename(final)
+    if cur.exists() and not cur.is_symlink():
+        cur.rename(set_dir(cur / "summary.json"))
+    link = REC / ".testset.link"
+    link.unlink(missing_ok=True)
+    link.symlink_to(final.name)
+    os.replace(link, cur)
+    for old in sorted(REC.glob("testset.[0-9]*"))[:-KEEP_SETS]:
+        shutil.rmtree(old)
 
 
 def main():
@@ -243,11 +260,7 @@ def record_set(sources):
         "hooks": hooks,
     }
     (new / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    if cur.exists():
-        exchange(new, cur)
-        shutil.rmtree(new)
-    else:
-        new.rename(cur)
+    publish(new, cur)
     TESTSET_TXT.write_text(
         "# Recording sessions (directories under data/recordings/) that every differential test runs on.\n"
         "# A system is verified only when its test passes on every session listed here.\n"
