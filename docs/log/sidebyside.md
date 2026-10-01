@@ -15,7 +15,11 @@
   first swing; `sbs_high_swings.mp4` 0-419, `sbs_high_swings_full.mp4` 0-3421).
 - Also tested: sbs_corners_turns-20261001-034027 (`sbs_corners_turns.mp4` 0-599), sbs_swing_jump_chain-20261001-034537
   (`sbs_swing_jump_chain.mp4` 0-559, wall-free MSM2 reference, Miles).
-- Next: re-render when wall run, anim-blend
+- Batch: `session.py --owner sidebyside --name sbs sbs_host.py run sbs/swing_jump_chain.json :: sbs_host.py run
+  sbs/high_swings.json :: sbs_host.py run sbs/corners_turns.json`, then `sbs_host.py render <dir> <cfg>` per config.
+  Outputs are per config (`sbs_<cfg>.{json,csv,mkv}`); sbs_<cfg>.json records the plugin core hash/build time.
+  All four runs so far used the core built 02:19 (traversal msm2swing+standin_air).
+- Next: a watcher reruns the batch on the next plugin build (swing-host's ported air motion); re-render when wall run, anim-blend
   (graph-driven clips) and the ported host camera land in the plugin. Open question to swing-host: host fall 128 ->
   swing 142 vs MSM2 Fall -> Swing 2 frames after RT (hunter lag is 1 frame, so not the hunter reset). Add `sbs/fall_rt170.json` if gta-host wants
   it (Miles, rooftop drop, lead review 01:47).
