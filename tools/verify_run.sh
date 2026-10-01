@@ -26,7 +26,7 @@ cp "$OUT/testset.txt" "$WT/tests/testset.txt"
 echo "$REV" > "$OUT/head"
 
 cmake -S "$WT" -B "$BUILD" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang > "$OUT/build.log" 2>&1
-cmake --build "$BUILD" -- -k 0 >> "$OUT/build.log" 2>&1
+cmake --build "$BUILD" -- -k 0 >> "$OUT/build.log" 2>&1 || grep -E "^FAILED: " "$OUT/build.log"
 ctest --test-dir "$BUILD" -V -j "$J" --timeout 3600 > "$OUT/ctest.log" 2>&1 || true
 git -C "$WT" checkout -q -- tests/testset.txt
 echo "$OUT"

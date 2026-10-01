@@ -10,8 +10,9 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
   (`data/scratch/testset-verify/src`, `data/` symlinked, the repo's working `tests/testset.txt` copied in) and runs
   `ctest -V` into `data/scratch/testset-verify/<short>/`; `tools/verify_table.py <dir> [--md]` prints the table and
   writes `table.json`. A full run takes about 31 min at `-j 6` (each test reads the 31 GB test set).
-- Run 1 done (below). Next: run 2 at a later HEAD once the owners' fixes are committed, and a run after every
-  test set re-record (msm2-harness posts when it swaps one in).
+- Runs 1 and 2 done (below). Next: run 3 at HEAD right after msm2-harness swaps in the 02:52 re-record
+  (19 sessions incl. fall_rt150n), then a run after every re-record. Tests that do not compile show as
+  `Not Run` (FAIL) rather than stopping the run.
 - No game lock used.
 
 ## Verdicts
@@ -135,6 +136,21 @@ Failures and gaps, with owner:
 - `smoke_dt` cause: `harness/hook/src/recorder.cpp` `rec_start()` sets `g_active` in the middle of a frame, and
   `rec_call()` records calls with the current `g_frame` before `on_frame_tick()` writes the first FRAME record.
   Proposed to msm2-harness: activate in `rec_frame()` right before the first FRAME record.
+
+## 2026-10-01 02:46 — Run 2: commit e40b77d (02:18), same 18-session set (01:36)
+
+`tools/verify_run.sh e40b77d 6`, 26.6 min. 76 tests: VERIFIED 47, FAIL 7, TOTALS 14, OTHER 6, ZERO 2.
+Table `data/scratch/testset-verify/e40b77d/table.json`, log `.../e40b77d/ctest.log`.
+
+- Fixed since run 1: `abilities_slingshot` 2268 checks, 0 mismatches (9859499).
+- Still failing: `camera_position` 1, `camera_frame` 2, zip_wall frame 4502 (camera-port: first perch frame, mode 3).
+- Fail or empty because the 01:36 set lacks their hooks (re-record started 02:52): `state_fall_proc` (aborts,
+  `anim_setvari: missing dump g74`), `smoke_dt` (recorder start, fixed in the DLL at 02:25), `abilities_web_wings`,
+  `input_stick`, `input_stick_oracle` (no hooks in spec), `zip_ctx` (0 snapshots).
+- Does not compile: `attach_host` (`tests/attach/host_hunter.cpp:171`, `RecWorld` abstract after World gained
+  `sweep`/`spheres`).
+- New tests, passing on this set: `ledge_build` 192,719, `ledge_curve` 430,336, `ledge_fill` 161,945,
+  `ledge_update` 8,160 checks, 0 mismatches (totals only).
 
 ## 2026-10-01 02:25 — Hooks never called in the test set, by the test that reads them
 
