@@ -30,11 +30,16 @@ the engine at cd6d78e8: 132 shots
 ssim 0.7692, mae 0.0420 (0.7344 / 0.0796 on the 04:41 set), tier 1 28/132, tier 2 72/132 (5 and 36 on the 04:41
 set); tier 1 fails on grad_corr in 104 shots.
 
-GTA's shots are larger than its own projection by a uniform 1.0025-1.005 (SIFT matches, no radial term, no shift
-over 1 px): the live viewport has the reported eye and the exact vfov projection (0x142e97800 block: view matrix,
-1 / tan(fov / 2) at +0x60 / +0x74, TAA jitter at +0x80), the engine matches that projection, and the game window
-is 1920 x 1080 at 0, 0 on the gamescope display, so the scale is added in GTA's post chain (not located; the
-composite's QuadTexCoords is the candidate). It costs about 0.03 ssim per shot.
+GTA draws its scene slightly larger than the requested camera's projection, by an amount that depends on the
+camera: against the ideal camera its visible LOD lights sit at x / y scale 1.0018 / 1.0039 (persp_from_south, 1517
+lights), 1.0010 / 1.0012 (persp_mazebank_close), 1.0005 / 1.0021 (persp_street_level), the same in two sessions,
+while the engine's sit at 1.0000 / 1.0001; SIFT matches of geometry give 1.003-1.005 horizontally, 1.006-1.017
+vertically. A forward eye offset of 0.2-2 m fits GTA's lights better than a scale. Not the cause: the game viewport
+(eye, 1 / tan(fov / 2) at 0x142e97860 / 0x142e97874), GET_FINAL_RENDERED_CAM_COORD and the occlusion viewports all
+have the requested camera; every full-screen quad of the frame samples (0, 0)..(1, 1) (gta-re/hook/specs/quad.spec);
+GTA renders at 1920 x 1080 and the window is 1920 x 1080 at 0, 0. Rescaling the engine render by 1.003 gives ssim
++0.04 and grad_corr +0.085 on 33 shots (grad_corr >= 0.6 in 23 instead of 11), so most tier 1 grad_corr failures
+come from this offset, not from shading.
 
 Game settings of the capture (from the prefix's `settings.xml`, read only): 1920x1080, TAA (AAType 2, sharpen 1.0),
 anisotropic filtering 4x, shadow quality High with soft shadows level 2, SSAO type 2, depth of field on, motion
