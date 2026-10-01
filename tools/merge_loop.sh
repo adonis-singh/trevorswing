@@ -6,10 +6,10 @@
 # Every minute it takes data/merge/queue as one batch (the last entry of each branch), cherry-picks each
 # entry's main..<sha> onto main in queue order in data/scratch/merge/src (an entry that conflicts is rejected
 # alone), runs tools/headcheck.sh on the result and fast-forwards main to it on PASS. On FAIL with more than
-# Uncommitted edits in the main checkout to files a merge touches are carried onto the new version (ff()).
 # one entry it retries the entries one at a time in order and keeps those that pass. Results go to
 # data/merge/results ("<branch> <sha> merged <main sha>" or "<branch> <sha> rejected <reason>"); each
 # rejection is also posted on the board.
+# Uncommitted edits in the main checkout to files a merge touches are carried onto the new version (ff()).
 set -u
 REPO=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")
 TOOLS=$(realpath "$(dirname "$0")")
