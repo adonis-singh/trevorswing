@@ -119,9 +119,28 @@ def corners():
     p.write("corners")
 
 
+def stall():
+    p = Pad("Peter (save peter_tower): web wings stalls (Wingsuit_Stall ef0d1a69: pitch back past vy 7, then\n"
+            "down to vy 6). Each glide dives (stick forward) for a different time, then holds the stick fully back\n"
+            "for 200 frames without steering, then LS out of the glide and swings back up; circling right.",
+            bias=12000)
+    p.turn_around().tap("A").air(30)
+    for dive in (0, 30, 60, 90, 45, 20):
+        p.swing(120).swing_jump().air(15)
+        p.tap("Y").air(10, lx=0)
+        if dive:
+            p.air(dive, lx=0, ly=F)
+        p.air(200, lx=0, ly=-F)
+        p.hold(8, "LS").air(40)
+        p.swing(120).swing_jump().air(25)
+    p.hold(30)
+    p.write("stall")
+
+
 if __name__ == "__main__":
     explore()
     ground()
     testset_ground()
     corners()
     dives()
+    stall()
