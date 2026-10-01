@@ -225,7 +225,7 @@ hook ww_animreq 143d2a0
   pre  this   rcx 0x838
   post regs
   post this   @rcx 0x838
-  post res    rax+0x400 4
+  post res    rax+0x3f4 0x10
 hook ww_dodge 1089220
   callers 143e620-143ecf8
   pre  regs
