@@ -48,6 +48,7 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x22a, "u8", "f22a", "0x1425510: probe f11fd && f11fe while following"),
     (0x22b, "u8", "exit_contact", "0x142a110: left because of a character contact"),
     (0x22c, "u8", "speed_init", "set once the entry speed floor TotalSpeedMin is applied"),
+    (0x230, "f32", "run_dist", "0x1428000: += |displacement| each frame"),
     (0x238, "f32", "timer238", "counts down"),
     (0x240, "Vec3", "l_vel_dir", "local of +0x24c"),
     (0x24c, "Vec3", "vel_dir", "velocity direction (world)"),
@@ -73,6 +74,7 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x300, "u8", "f300", ""),
     (0x304, "Vec3", "l_vel", "local of +0x310"),
     (0x310, "Vec3", "vel", "blended velocity (world)"),
+    (0x31c, "f32", "clear_smooth", "0x1428000: clearance 0x1414020 moved toward at 10/s unless 1e30"),
     (0x320, "Vec3", "l_point", "local of +0x32c"),
     (0x32c, "Vec3", "point", "wall point (world)"),
     (0x338, "Vec3", "l338", "local point"),
@@ -207,7 +209,7 @@ STATEVAL = ("WallRunStateValue", 0xc, "StateValue (setter 0x3676910)", [
 # MoverStandard (cache+0xf8), fields read by the wall run.
 MOVER = ("WallRunMover", 0x460, "MoverStandard (cache+0xf8)", [
     (0x78, "f32", "f78", "0x1414020"),
-    (0x154, "u32", "flags154", "bit 0 cleared by Motion's speed hold"),
+    (0x154, "u32", "flags154", "bit 0 cleared by Motion when the side step ends"),
     (0x3f4, "Vec3", "ground_normal", "0x142a110"),
     (0x45d, "u8", "grounded", "0x142a110"),
 ])

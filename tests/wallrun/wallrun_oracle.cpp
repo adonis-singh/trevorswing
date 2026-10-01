@@ -91,6 +91,28 @@ struct OracleWorld final : WallRunWorld {
   // 0xf331d0 calls seen: [0] port, [1] original.
   int n_info[2] = {};
   Vec3 info[2][3] = {};
+  // Motion: side record (+0 handle, f4, f8, fc) and the slot 0x28a8970 returns for it.
+  bool has_side = false, side_has_matrix = false, vol_up_ok = false;
+  alignas(16) uint8_t side_rec[0x10] = {};
+  alignas(16) Mat4 side_matrix{};
+  uint64_t side_slot = 0;
+  float vol_up = 0;
+  // [0] port, [1] original.
+  alignas(16) WallRunMover mover[2]{};
+  alignas(16) uint8_t cam_mgr[2][0x1000] = {};
+  alignas(16) uint8_t mover_mgr[0x10] = {};
+  int n_feet[2] = {};
+  Vec3 feet[2][3] = {};
+  static constexpr uint32_t kMsgHash[9] = {0xcb86ef8f, 0x7786b7be, 0x3b88625d, 0x8c21510c, 0xbcb74ebf,
+                                           0xfaf1bd0,  0x557ddd2b, 0xc6d5613e, 0xb37847ee};
+  bool msg_has[9] = {};
+  uint8_t msg_idx[9] = {};
+  struct Param {
+    uint32_t idx, size;
+    uint8_t bytes[12];
+  };
+  int n_param[2] = {}, n_sent[2] = {};
+  Param params[2][9] = {};
 
   float TimeInState() override { return tis; }
   Vec3 Position() override { return pos; }
@@ -178,6 +200,58 @@ struct OracleWorld final : WallRunWorld {
   Vec3 RootMotion() override { return root_motion; }
   void WallInfo(const Vec3& normal, const Vec3& vel_dir, const Vec3& dir) override {
     wall_info(0, &normal, &vel_dir, &dir);
+  }
+  double GameDt() override { return ts::Oracle::get().exe.ref<double>(0xc10e6e8); }
+  bool ReadSideRecord(SideRecord* s) override {
+    if (!has_side) return false;
+    std::memcpy(s, side_rec + 4, 12);
+    return true;
+  }
+  Vec3 SideAxis() override {
+    if (!side_has_matrix) return {1.0f, 0.0f, 0.0f};
+    return {side_matrix.r[0].x, side_matrix.r[0].y, side_matrix.r[0].z};
+  }
+  bool VolumeUpSpeed(float* v) override {
+    *v = vol_up;
+    return vol_up_ok;
+  }
+  void MoverClearFlag() override { mover[0].flags154 &= ~1u; }
+  void MoverFeet(const Vec3& v) override {
+    for (Vec3& f : feet[0]) f = v;
+    n_feet[0] += 3;
+  }
+  void CameraPush(const Vec3& v) override {
+    std::memcpy(cam_mgr[0] + 0x13c, &v, 12);
+    std::memset(cam_mgr[0] + 0x148, 0, 2);
+  }
+  void CameraClearE64() override { cam_mgr[0][0xe64] = 0; }
+  void SendMotion(const WallRunMessage& m) override {
+    param(0, 0xcb86ef8f, &m.disp, 12);
+    param(0, 0x7786b7be, &m.f21c, 1);
+    param(0, 0x3b88625d, &m.normal, 12);
+    param(0, 0x8c21510c, &m.vel_dir, 12);
+    param(0, 0xbcb74ebf, &m.side_left, 4);
+    param(0, 0xfaf1bd0, &m.anim_hash, 4);
+    param(0, 0x557ddd2b, &m.f1f6, 1);
+    param(0, 0xc6d5613e, &m.f1f0, 4);
+    if (m.turned) param(0, 0xb37847ee, &m.facing, 12);
+    ++n_sent[0];
+  }
+
+  const uint8_t* msg_index(uint32_t hash) {
+    for (int i = 0; i < 9; ++i)
+      if (kMsgHash[i] == hash) return msg_has[i] ? &msg_idx[i] : nullptr;
+    std::abort();
+  }
+  void param(int who, uint32_t hash, const void* p, uint32_t size) {
+    const uint8_t* ix = msg_index(hash);
+    record_param(who, ix ? *ix : 0xffffffffu, p, size);
+  }
+  void record_param(int who, uint32_t idx, const void* p, uint32_t size) {
+    if (n_param[who] == 9 || size > 12) std::abort();
+    Param& q = params[who][n_param[who]++];
+    q.idx = idx, q.size = size;
+    std::memcpy(q.bytes, p, size);
   }
 
   void wall_info(int who, const Vec3* n, const Vec3* v, const Vec3* d) {
@@ -298,7 +372,33 @@ MSABI void* s_contacts(void*, int* count) {
   return g_w.has_list ? g_w.contacts : nullptr;
 }
 MSABI float s_34588b0() { return g_w.clock_34588b0; }
-MSABI void* s_entity(void*) { return g_w.entity_live ? g_w.entity : nullptr; }
+MSABI void* s_entity(void* p) {
+  if (p == g_w.side_rec) return &g_w.side_slot;
+  return g_w.entity_live ? g_w.entity : nullptr;
+}
+MSABI void* s_side_record(void* comp) {
+  if (comp != &g_w.assistant) std::abort();
+  return g_w.has_side ? g_w.side_rec : nullptr;
+}
+MSABI bool s_vol_up(void* vol, float* out) {
+  if (vol != g_w.vol) std::abort();
+  *out = g_w.vol_up;
+  return g_w.vol_up_ok;
+}
+void feet(int k, void* mm, const Vec3* v, uint8_t a, float b, uint8_t c) {
+  if (mm != g_w.mover_mgr || a != 1 || __builtin_bit_cast(uint32_t, b) != 0 || c != 1) std::abort();
+  g_w.feet[1][k] = *v;
+  ++g_w.n_feet[1];
+}
+MSABI void s_feet0(void* mm, const Vec3* v, uint8_t a, float b, uint8_t c, uint8_t e) {
+  if (e != 0) std::abort();
+  feet(0, mm, v, a, b, c);
+}
+MSABI void s_feet1(void* mm, const Vec3* v, uint8_t a, float b, uint8_t c) { feet(1, mm, v, a, b, c); }
+MSABI void s_feet2(void* mm, const Vec3* v, uint8_t a, float b, uint8_t c) { feet(2, mm, v, a, b, c); }
+MSABI const uint8_t* s_msg_index(void*, uint32_t hash) { return g_w.msg_index(hash); }
+MSABI void s_msg_set(void*, uint32_t idx, const void* p, uint32_t size) { g_w.record_param(1, idx, p, size); }
+MSABI void s_send(void*, void*) { ++g_w.n_sent[1]; }
 MSABI double s_entity_clock(void*) { return g_w.entity_clock; }
 
 void fill_frame(Rng& r, Mat4& m, bool rigid) {
@@ -915,5 +1015,288 @@ int main(int argc, char** argv) {
     k.eq_bytes(span_of(w.info[0], sizeof w.info[0]), span_of(w.info[1], sizeof w.info[1]), "0x1425510 wall info", i);
     k.eq_bytes(span_of(&w.n_info[0], 4), span_of(&w.n_info[1], 4), "0x1425510 wall info calls", i);
   }
+
+  // 0x1428000 motion: all of the above in one frame.
+  o.exe.patch_jump(0xf65510, (const void*)&s_side_record);
+  o.exe.patch_jump(0x145f0e0, (const void*)&s_vol_up);
+  o.exe.patch_jump(0x350d190, (const void*)&s_feet0);
+  o.exe.patch_jump(0x350d2f0, (const void*)&s_feet1);
+  o.exe.patch_jump(0x350d030, (const void*)&s_feet2);
+  o.exe.patch_jump(0x3093b20, (const void*)&s_msg_index);
+  o.exe.patch_jump(0x3505730, (const void*)&s_msg_set);
+  o.exe.patch_jump(0x3678bf0, (const void*)&s_send);
+  auto o_motion = o.fn<MSABI void (*)(void*, float)>(0x1428000);
+  {
+    uint64_t p = (uint64_t)g_w.mover_mgr;
+    std::memcpy(mcache + 0xf0, &p, 8);
+    p = (uint64_t)g_w.cam_mgr[1];
+    std::memcpy(mcache + 0x108, &p, 8);
+    p = (uint64_t)&g_w.mover[1];
+    std::memcpy(mcache + 0xf8, &p, 8);
+  }
+  int n_ran = 0, n_side = 0;
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    o.exe.ref<double>(0xc10e6e0) = r.uni(0, 1000);
+    o.exe.ref<double>(0xc10e6e8) = r.chance(10) ? 0.0 : r.chance(5) ? double(r.any(0.1f)) : r.uni(0, 0.05f);
+    o.exe.ref<double>(0xc10e6f8) = r.uni(0, 1000);
+    w.tis = r.chance(10) ? (r.chance(50) ? 0.0f : 1e-5f) : r.uni(0.001f, 3);
+    w.clock_34588b0 = r.uni(0, 1000);
+    w.entity_live = r.chance(50);
+    w.entity_clock = r.uni(0, 1000);
+    // Actor.
+    w.has_matrix = !r.chance(5);
+    fill_frame(r, w.matrix, !r.chance(10));
+    uint64_t mp = w.has_matrix ? (uint64_t)&w.matrix : 0;
+    std::memcpy(w.actor, &mp, 8);
+    uint16_t nc = r.chance(50);
+    std::memcpy(w.actor + 0x88, &nc, 2);
+    // Exit checks: contacts and the mover.
+    w.locked = r.chance(10);
+    w.has_resolver = !r.chance(30);
+    w.has_list = !r.chance(20);
+    w.count = r.chance(85) ? 0 : int(r.next() % 9) - 1;
+    for (int j = 0; j < 8; ++j) {
+      float f = r.chance(5) ? r.any(1) : r.uni(-1, 1);
+      std::memcpy(w.contacts + 0x134 * j + 0x108, &f, 4);
+    }
+    w.mover[1].grounded = r.chance(10);
+    w.mover[1].ground_normal = dir(-1, 1);
+    w.mover[1].f78 = r.chance(5) ? r.any(500) : r.uni(0, 2);
+    w.mover[1].flags154 = uint32_t(r.next());
+    w.mover[0] = w.mover[1];
+    // Steering assistant and its side record.
+    w.assistant.dir = dir(-1, 1);
+    w.assistant.f364 = r.chance(30) ? r.uni(-1e-4f, 1e-4f) : r.chance(5) ? r.any(4) : r.uni(-3, 3);
+    w.assistant.f35c = r.chance(5) ? r.any(6) : r.uni(0, 6);
+    w.assistant.f360 = r.chance(5) ? r.any(6) : r.uni(0, 5);
+    w.assistant.f36c = r.chance(5) ? r.any(5) : r.uni(0, 5);
+    w.assistant.f370 = r.chance(5) ? r.any(2) : r.uni(0, 2);
+    w.has_side = r.chance(60);
+    {
+      float f4 = r.chance(5) ? r.any(3) : r.uni(0, 2);
+      float f8 = r.chance(5) ? r.any(3) : (r.chance(50) ? 1.0f : -1.0f) * (f4 + r.uni(-0.6f, 0.6f));
+      float fc = r.chance(5) ? r.any(6) : r.uni(0, 5);
+      std::memcpy(w.side_rec + 4, &f4, 4);
+      std::memcpy(w.side_rec + 8, &f8, 4);
+      std::memcpy(w.side_rec + 0xc, &fc, 4);
+    }
+    w.side_has_matrix = r.chance(80);
+    fill_frame(r, w.side_matrix, !r.chance(10));
+    w.side_slot = w.side_has_matrix ? (uint64_t)&w.side_matrix : 0;
+    // Input.
+    w.has_input = r.chance(90);
+    uint64_t ip = w.has_input ? (uint64_t)w.input_obj : 0;
+    std::memcpy(w.owner + 0x50, &ip, 8);
+    w.entry_run = r.chance(90), w.entry_act = r.chance(90);
+    w.held_run = r.chance(60), w.held_act = r.chance(60);
+    w.assist_active = r.chance(15), w.assist_held = r.chance(50);
+    w.stick = dir(-1, 1);
+    w.stick_mag = r.chance(10) ? 0.0f : r.chance(5) ? r.any(1) : r.uni(0, 1);
+    w.stick_angle = r.chance(5) ? r.any(4) : r.uni(-3.2f, 3.2f);
+    w.input_query = r.chance(50) ? 0.0f : r.uni(0, 1);
+    w.vol_floor = r.chance(5) ? r.any(2) : r.uni(-0.2f, 1.2f);
+    {
+      Vec3 fwd = unit(-1, 1);
+      Vec3 side = Norm(cross({0, 1, 0}, fwd));
+      Vec3 up = cross(fwd, side);
+      w.camera.r[0] = {side.x, side.y, side.z, 0};
+      w.camera.r[1] = {up.x, up.y, up.z, 0};
+      w.camera.r[2] = {fwd.x, fwd.y, fwd.z, 0};
+      w.camera.r[3] = {r.uni(-100, 100), r.uni(-100, 100), r.uni(-100, 100), 1};
+      w.cam = w.camera;
+    }
+    w.cache_markup = r.chance(30);
+    uint64_t cm = w.cache_markup ? (uint64_t)w.cmarkup : 0;
+    std::memcpy(mcache + 0x2f8, &cm, 8);
+    w.has_markup_comp = r.chance(60);
+    w.has_markup = r.chance(70);
+    // Input reads the record without a null check.
+    w.has_record = w.cache_markup || r.chance(70);
+    float mk_angle = r.chance(30) ? r.uni(89, 91) : r.uni(0, 120);
+    std::memcpy(w.record + 8, &mk_angle, 4);
+    w.record[0xe] = r.chance(50);
+    w.forward = dir(-1, 1);
+    // Animation.
+    static const uint32_t hashes[] = {0xf5b6c18d, 0xf0be60c6, 0xfb9fcee, 0x3397cc6a, 0x12345678};
+    w.has_clip = r.chance(80);
+    uint32_t ch = r.chance(30) ? 0 : hashes[r.next() % 5];
+    float len = r.uni(0, 3), phase = r.uni(0, 1);
+    std::memcpy(w.clip_cur, &ch, 4);
+    std::memcpy(w.clip_cur + 0x400, &len, 4);
+    std::memcpy(w.clip_cur + 0x3f4, &phase, 4);
+    w.has_req = r.chance(80);
+    float rlen = r.uni(0, 3);
+    std::memcpy(w.clip_req + 0x400, &rlen, 4);
+    w.n_events = uint32_t(r.next() % 5);
+    for (float& e : w.events) e = r.uni(-1, 3);
+    for (float& e : w.range) e = r.chance(30) ? -1.0f : r.uni(0, 3);
+    w.req_hash = w.o_req_hash = 0;
+    w.hchar[0xa0] = uint8_t(r.next());
+    w.hchar[0xa8] = uint8_t(r.next());
+    // Volume.
+    w.has_vol = r.chance(40);
+    w.vol_anim = r.chance(50) ? 0 : uint32_t(r.next());
+    w.vol_limits = r.chance(60);
+    w.vol_angle = r.chance(20) ? 0.0f : r.uni(0, 1.6f);
+    w.vol_up_ok = r.chance(50);
+    w.vol_up = r.chance(5) ? r.any(10) : r.uni(-5, 10);
+    w.time_in_phase = r.uni(0, 2);
+    // Facing.
+    w.anim_time = r.uni(0, 2);
+    w.state_dt = r.chance(5) ? r.any(0.1f) : r.uni(0, 0.05f);
+    w.root_motion = r.chance(10) ? Vec3{} : Vec3{r.uni(-0.2f, 0.2f), r.uni(-0.2f, 0.2f), r.uni(-0.2f, 0.2f)};
+    w.facing_ok = r.chance(50);
+    w.facing_writes = r.chance(30);
+    w.facing_set = dir(-1, 1);
+    // Configs.
+    for (WallRunSpeedPair* p : {&g_a, &g_b})
+      for (WallRunSpeedSetup* s : {&p->lo, &p->hi}) {
+        auto* f = &s->total_min;
+        for (int j = 0; j < 14; ++j) f[j] = r.uni(0, 30);
+      }
+    g_run.stick_lo = r.uni(0, 0.5f), g_run.stick_hi = r.uni(0.5f, 1);
+    g_run.fb0 = r.uni(0, 1), g_run.fb4 = r.chance(5) ? r.any(50) : r.uni(0, 2);
+    g_run.pull_start = r.uni(0.5f, 2), g_run.lost_dist = r.uni(2, 5), g_run.pull_stop = r.uni(0, 0.5f);
+    g_run.pull_speed_lo = r.uni(0, 10), g_run.pull_speed_hi = r.uni(10, 30);
+    g_run.pull_rate_lo = r.uni(-5, 5), g_run.pull_rate_hi = r.uni(-5, 10);
+    g_run.pull_accel_lo = r.uni(-5, 20), g_run.pull_accel_hi = r.uni(-5, 20);
+    g_angle.angle_min = r.uni(0, 45), g_angle.angle_max = r.uni(45, 90);
+    g_angle.target_scale = r.uni(0.5f, 1.5f), g_angle.rate_scale = r.uni(0.5f, 1.5f);
+    for (WallRunAngleConfig* a : {&g_angle, &g_lane_angle}) {
+      a->turn_c1_lo = r.uni(0.5f, 20), a->turn_c1_hi = r.uni(0.5f, 20);
+      a->turn_c2_lo = r.uni(0.5f, 20), a->turn_c2_hi = r.uni(0.5f, 20);
+      a->turn_rate_lo = r.uni(30, 720), a->turn_rate_hi = r.uni(30, 720);
+      a->turn_speed_lo = r.uni(0, 10), a->turn_speed_hi = r.uni(10, 20);
+      a->max_down_pitch = r.uni(0, 90);
+      a->steer_ramp_lo = r.uni(0, 0.2f), a->steer_ramp_hi = r.uni(0.2f, 0.6f);
+    }
+    // Probe.
+    Vec3 pn = r.chance(85) ? unit(-0.6f, 0.6f) : dir(-1, 1);
+    probe.normal = pn;
+    probe.point = {r.uni(-1000, 1000), r.uni(-50, 300), r.uni(-1000, 1000)};
+    probe.valid = r.chance(95);
+    probe.flags = uint8_t(r.chance(95) ? 0x80 | r.next() : r.next() & 0x7f);
+    probe.f11ec = uint8_t(r.next());
+    probe.f11fd = r.chance(50), probe.f11fe = r.chance(50);
+    probe.range = r.uni(0, 2.5f);
+    probe.f1164 = r.chance(50);
+    probe.f1160 = r.uni(0, 10);
+    probe.clearance = r.chance(5) ? r.any(10) : r.uni(0, 3);
+    float cur = r.uni(-0.5f, 2);
+    for (WallRunProbeRecord& rec : probe.rec) {
+      rec.hit = r.chance(95);
+      rec.flags = uint8_t(r.chance(95) ? 0x80 | r.next() : r.next() & 0x7f);
+      rec.normal = Norm(pn + Vec3{r.uni(-0.4f, 0.4f), r.uni(-0.4f, 0.4f), r.uni(-0.4f, 0.4f)});
+      rec.dist = -cur + r.uni(-0.2f, 0.6f);
+    }
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.actor = (uint64_t)w.actor;
+    a.cache = (uint64_t)mcache;
+    a.owner = (uint64_t)w.owner;
+    a.assist = (uint64_t)w.resolver;
+    Vec3 hn = Norm({pn.x, 0.0f, pn.z});
+    a.normal = r.chance(85) ? Norm({hn.x + r.uni(-0.3f, 0.3f), 0.0f, hn.z + r.uni(-0.3f, 0.3f)}) : dir(-1, 1);
+    a.point = probe.point + a.normal * (g_run.fb0 + r.uni(-1, 6)) + Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+    a.disp = {r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f)};
+    w.pos = probe.point + a.disp + hn * cur;
+    a.w3d4 = w.pos + Vec3{r.uni(-3, 3), r.uni(-3, 3), r.uni(-3, 3)} * (r.chance(70) ? 0.1f : 1.0f);
+    a.vel_dir = r.chance(30) ? unit(0.5f, 1) : dir(-1, 1);
+    a.l380 = dir(-1, 1), a.l38c = dir(-1, 1);
+    a.w374 = dir(-1, 1);
+    a.speed = r.chance(5) ? r.any(50) : r.uni(0, 30);
+    a.speed_init = r.chance(20) ? 0 : 1;
+    a.settle_hold = r.chance(50) ? 0.0f : r.uni(-0.1f, 0.5f);
+    a.settle_time = r.uni(0, 2), a.settle_ramp = r.uni(0, 1);
+    a.speed_angle = r.uni(-1.6f, 1.6f);
+    a.stick_mag = r.uni(0, 1), a.stick_angle = r.uni(-3.5f, 3.5f), a.stick_dir = dir(-1, 1);
+    a.timer220 = r.chance(30) ? 0.0f : r.uni(-0.1f, 0.2f);
+    a.timer224 = r.chance(30) ? 0.0f : r.uni(-0.1f, 0.2f);
+    a.timer238 = r.chance(60) ? 0.0f : r.uni(0, 0.2f);
+    a.side_active = r.chance(30);
+    a.side_time = r.chance(30) ? r.uni(0, 0.0002f) : r.uni(0, 0.5f);
+    a.side_dir = dir(-1, 1);
+    a.side_speed = r.uni(-5, 10);
+    a.pull_valid = r.chance(40);
+    a.pull_dir = dir(-1, 1);
+    a.pull_rate = r.uni(-5, 10);
+    a.dist_check = r.chance(20);
+    a.exit = 0;
+    a.exit_contact = r.chance(10);
+    a.anim.value = uint8_t(r.chance(80) ? (r.chance(50) ? 1 : 4) : r.next() % 6);
+    a.anim.flags = uint8_t(r.next());
+    a.anim.time = r.uni(0, 1000);
+    a.anim_start = r.chance(70);
+    a.anim_keep_clip = r.chance(50);
+    a.anim_override = r.chance(70) ? 0 : hashes[r.next() % 5];
+    a.anim_hash = r.chance(50) ? ch : hashes[r.next() % 5];
+    a.anim_event = r.uni(0, 3);
+    a.anim_range0 = r.uni(0, 2), a.anim_range1 = r.chance(10) ? -1.0f : r.uni(0, 2), a.anim_range2 = r.uni(0, 2);
+    a.f214 = r.chance(30);
+    a.f1f8 = r.chance(40) ? 1e30f : r.any(10);
+    a.f42c = r.chance(30);
+    a.f428 = r.uni(0, 0.4f);
+    a.action_latch = r.chance(50);
+    a.release_time = r.chance(10) ? 0.0f : r.uni(0, 0.05f);
+    a.nostick_time = r.chance(50) ? 0.0f : r.uni(0, 0.06f);
+    a.released = r.chance(30);
+    a.backoff_ramp = r.uni(0, 0.7f), a.backoff_time = r.uni(0, 0.15f);
+    a.reverse = r.chance(30);
+    a.reverse_time = r.chance(70) ? 0.0f : r.uni(0, 0.5f);
+    a.steer_time = r.uni(0, 1);
+    a.steer_blocked = r.chance(30);
+    a.cfg_sel0 = uint8_t(r.next());
+    a.pull_speed = r.chance(30) ? 0.0f : r.uni(-10, 10);
+    a.dist_vel = r.uni(-5, 5);
+    a.vel = r.chance(20) ? Vec3{r.chance(50) ? 0.0f : -0.0f, 0.0f, 0.0f} : Vec3{r.any(5), r.any(5), r.any(5)};
+    a.clear_smooth = r.chance(30) ? 1e30f : r.chance(5) ? r.any(5) : r.uni(0, 3);
+    a.w3ec = r.chance(80) ? dir(-1, 1) : Vec3{r.any(2), r.any(2), r.any(2)};
+    a.f300 = r.chance(50);
+    a.f2fc = r.chance(30) ? r.uni(0, 0.0002f) : r.uni(0, 0.5f);
+    {
+      // Motion starts with ToWorld: the world-space setup above goes in through the local fields.
+      const Mat4& m = a.to_world;
+      auto ld = [&](Vec3 v) {
+        return Vec3{v.x * m.r[0].x + v.y * m.r[0].y + v.z * m.r[0].z, v.x * m.r[1].x + v.y * m.r[1].y + v.z * m.r[1].z,
+                    v.x * m.r[2].x + v.y * m.r[2].y + v.z * m.r[2].z};
+      };
+      auto lp = [&](Vec3 p) { return ld(p - Vec3{m.r[3].x, m.r[3].y, m.r[3].z}); };
+      a.l_point = lp(a.point), a.l3c8 = lp(a.w3d4);
+      a.l_normal = ld(a.normal), a.l368 = ld(a.w374), a.l3e0 = ld(a.w3ec), a.l_vel_dir = ld(a.vel_dir);
+      a.l_disp = ld(a.disp), a.l_vel = ld(a.vel);
+    }
+    for (int j = 0; j < 9; ++j) w.msg_has[j] = !r.chance(5), w.msg_idx[j] = uint8_t(r.next());
+    float dt = r.chance(10) ? 0.0f : r.chance(3) ? 1e-41f : r.uni(0, 0.05f);
+    b = a;
+    std::memset(w.cam_mgr, 0, sizeof w.cam_mgr);
+    w.cam_mgr[0][0xe64] = w.cam_mgr[1][0xe64] = 1;
+    w.n_feet[0] = w.n_feet[1] = 0;
+    std::memset(w.feet, 0, sizeof w.feet);
+    w.n_param[0] = w.n_param[1] = w.n_sent[0] = w.n_sent[1] = 0;
+    std::memset(w.params, 0, sizeof w.params);
+    w.n_info[0] = w.n_info[1] = 0;
+    std::memset(w.info, 0, sizeof w.info);
+    w.n_req[0] = w.n_req[1] = 0;
+    std::memset(w.req, 0, sizeof w.req);
+    o_motion(&a, dt);
+    SpeedConfigs c{&g_a, &g_b, &g_run, &g_angle};
+    Motion(b, probe, w.mover[0], c, dt, w);
+    n_ran += w.n_sent[1] > 0;
+    n_side += w.n_sent[1] > 0 && b.side_active;
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1428000", i);
+    k.eq_bytes(span_of(&w.mover[0], sizeof w.mover[0]), span_of(&w.mover[1], sizeof w.mover[1]), "0x1428000 mover", i);
+    k.eq_bytes(span_of(w.cam_mgr[0], sizeof w.cam_mgr[0]), span_of(w.cam_mgr[1], sizeof w.cam_mgr[1]), "0x1428000 camera", i);
+    k.eq_bytes(span_of(w.feet[0], sizeof w.feet[0]), span_of(w.feet[1], sizeof w.feet[1]), "0x1428000 feet", i);
+    k.eq_bytes(span_of(&w.n_feet[0], 4), span_of(&w.n_feet[1], 4), "0x1428000 feet calls", i);
+    k.eq_bytes(span_of(w.params[0], sizeof w.params[0]), span_of(w.params[1], sizeof w.params[1]), "0x1428000 message", i);
+    k.eq_bytes(span_of(&w.n_param[0], 4), span_of(&w.n_param[1], 4), "0x1428000 message params", i);
+    k.eq_bytes(span_of(&w.n_sent[0], 4), span_of(&w.n_sent[1], 4), "0x1428000 sends", i);
+    k.eq_bytes(span_of(w.info[0], sizeof w.info[0]), span_of(w.info[1], sizeof w.info[1]), "0x1428000 wall info", i);
+    k.eq_bytes(span_of(w.req[0], sizeof w.req[0]), span_of(w.req[1], sizeof w.req[1]), "0x1428000 facing request", i);
+    k.eq_bytes(span_of(&w.req_hash, 4), span_of(&w.o_req_hash, 4), "0x1428000 requested hash", i);
+  }
+  std::fprintf(stderr, "0x1428000: %d of %d frames past the exit checks, %d side-stepping\n", n_ran, n, n_side);
   return k.report();
 }

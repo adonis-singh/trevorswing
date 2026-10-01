@@ -45,6 +45,27 @@ struct CacheMarkup {
   uint8_t back_off;  // record+0xe: back-off allowed
 };
 
+// Side-step record 0xf65510(steering assistant component 0xb1f4dc0): floats at +4, +8, +0xc; the entity handle
+// at +0 gives the step axis.
+struct SideRecord {
+  float f4, f8, fc;
+};
+
+// Message Motion sends to its own state (StateDriver_SendMessageA with descriptor [this+0xf8]); parameters in
+// this order, facing only when turned.
+struct WallRunMessage {
+  Vec3 disp;           // 0xcb86ef8f
+  uint8_t f21c;        // 0x7786b7be
+  Vec3 normal;         // 0x3b88625d
+  Vec3 vel_dir;        // 0x8c21510c
+  uint32_t side_left;  // 0xbcb74ebf
+  uint32_t anim_hash;  // 0xfaf1bd0
+  uint8_t f1f6;        // 0x557ddd2b
+  uint32_t f1f0;       // 0xc6d5613e
+  bool turned;
+  Vec3 facing;         // 0xb37847ee
+};
+
 // Engine state and queries the wall run reads (answered by the host, or replayed from a recording).
 struct WallRunWorld {
   virtual float TimeInState() = 0;                    // 0x3673d70(this)
@@ -94,6 +115,18 @@ struct WallRunWorld {
   virtual CacheMarkup BackOffMarkup() = 0;
   // 0xf331d0(actor, &normal, &vel_dir, &dir): copies the vectors to component 0xb1f3990 +0x104/+0x110/+0x11c.
   virtual void WallInfo(const Vec3& normal, const Vec3& vel_dir, const Vec3& dir) = 0;
+  virtual double GameDt() = 0;                         // img+0xc10e6e8
+  virtual bool ReadSideRecord(SideRecord* r) = 0;         // 0xf65510(component 0xb1f4dc0); false: none
+  // Row 0 of the side record entity's matrix (0x28a8970(record) -> [entity]; the identity 0x14a019980 without
+  // one).
+  virtual Vec3 SideAxis() = 0;
+  virtual bool VolumeUpSpeed(float* v) = 0;            // 0x145f0e0(vol, v), *v preset to 0
+  virtual void MoverClearFlag() = 0;                   // [cache+0xf8]+0x154 &= ~1
+  // HeroMoverManager [cache+0xf0]: 0x350d190(m, &v, 1, 0, 1, 0), 0x350d2f0(m, &v, 1, 0, 1), 0x350d030(m, &v, 1, 0, 1).
+  virtual void MoverFeet(const Vec3& v) = 0;
+  virtual void CameraPush(const Vec3& v) = 0;          // HeroCameraManager [cache+0x108]: +0x13c = v, u16 +0x148 = 0
+  virtual void CameraClearE64() = 0;                   // HeroCameraManager byte +0xe64 = 0
+  virtual void SendMotion(const WallRunMessage& m) = 0;
 };
 
 // ActorMatrix, or the identity 0x14a019980 when the actor has no transform.
@@ -169,5 +202,12 @@ WallRunSpeedSetup SpeedSetup(const WallRunMove& d, const SpeedConfigs& c);
 // 0x1423940(this, dt): entry floor, settle target (scaled by the speed_angle ramp), settle hold timer, and
 // MoveTowards of speed at SettleAccel (below target) or the gap/ramp-scaled deceleration. Returns the speed.
 float Speed(WallRunMove& d, const SpeedConfigs& c, float dt);
+
+// 0x1428000 (vf of HeroStateWallRunMoveLocal, this, dt): one wall run frame: timers, Input, Anim, Speed, Follow,
+// side step from the assistant record or its countdown, ExitChecks; unless exiting: velocity (volume up speed),
+// Facing, side step / pull, displacement toward the wall, Steer, AssistantPull, clearance, mover feet, camera
+// push, the motion message, run_dist, f300 countdown, ToLocal. probe = [cache+0x290], m = [cache+0xf8].
+void Motion(WallRunMove& d, const WallRunProbe& probe, const WallRunMover& m, const SpeedConfigs& c, float dt,
+            WallRunWorld& w);
 
 }  // namespace msm2::wallrun

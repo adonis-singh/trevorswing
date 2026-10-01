@@ -22,7 +22,7 @@ struct WallRunMover {  // 0x460 bytes, MoverStandard (cache+0xf8)
   uint8_t pad_0[0x78];
   float f78;  // +0x78 0x1414020
   uint8_t pad_7c[0xd8];
-  uint32_t flags154;  // +0x154 bit 0 cleared by Motion's speed hold
+  uint32_t flags154;  // +0x154 bit 0 cleared by Motion when the side step ends
   uint8_t pad_158[0x29c];
   Vec3 ground_normal;  // +0x3f4 0x142a110
   uint8_t pad_400[0x5d];
@@ -177,7 +177,9 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   uint8_t f22a;  // +0x22a 0x1425510: probe f11fd && f11fe while following
   uint8_t exit_contact;  // +0x22b 0x142a110: left because of a character contact
   uint8_t speed_init;  // +0x22c set once the entry speed floor TotalSpeedMin is applied
-  uint8_t pad_22d[0xb];
+  uint8_t pad_22d[0x3];
+  float run_dist;  // +0x230 0x1428000: += |displacement| each frame
+  uint8_t pad_234[0x4];
   float timer238;  // +0x238 counts down
   uint8_t pad_23c[0x4];
   Vec3 l_vel_dir;  // +0x240 local of +0x24c
@@ -210,7 +212,7 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   uint8_t pad_301[0x3];
   Vec3 l_vel;  // +0x304 local of +0x310
   Vec3 vel;  // +0x310 blended velocity (world)
-  uint8_t pad_31c[0x4];
+  float clear_smooth;  // +0x31c 0x1428000: clearance 0x1414020 moved toward at 10/s unless 1e30
   Vec3 l_point;  // +0x320 local of +0x32c
   Vec3 point;  // +0x32c wall point (world)
   Vec3 l338;  // +0x338 local point
@@ -377,6 +379,7 @@ static_assert(offsetof(WallRunMove, dist_check) == 0x229);
 static_assert(offsetof(WallRunMove, f22a) == 0x22a);
 static_assert(offsetof(WallRunMove, exit_contact) == 0x22b);
 static_assert(offsetof(WallRunMove, speed_init) == 0x22c);
+static_assert(offsetof(WallRunMove, run_dist) == 0x230);
 static_assert(offsetof(WallRunMove, timer238) == 0x238);
 static_assert(offsetof(WallRunMove, l_vel_dir) == 0x240);
 static_assert(offsetof(WallRunMove, vel_dir) == 0x24c);
@@ -402,6 +405,7 @@ static_assert(offsetof(WallRunMove, f2fc) == 0x2fc);
 static_assert(offsetof(WallRunMove, f300) == 0x300);
 static_assert(offsetof(WallRunMove, l_vel) == 0x304);
 static_assert(offsetof(WallRunMove, vel) == 0x310);
+static_assert(offsetof(WallRunMove, clear_smooth) == 0x31c);
 static_assert(offsetof(WallRunMove, l_point) == 0x320);
 static_assert(offsetof(WallRunMove, point) == 0x32c);
 static_assert(offsetof(WallRunMove, l338) == 0x338);
