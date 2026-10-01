@@ -32,7 +32,9 @@ Peter 1444 / 3115 / 229. The precedence order between the stacked animsets is in
 | 0x28ce990 | `Graph::SetTag` | the graph's tag write: 0x28f3b50 on graph +0x158, then the sub-graph fan-out (+0xcd0 mask). Hooked as `anim_setvari` (the name predates this); it writes no variable |
 | 0x28ceaf0 | `Graph::SetVarInt` | VarWrite(graph +0x70, hash, &v, type 0), dirty word +0x6a0 = -1 on a change, sub-graph fan-out |
 | 0x28cb150 | `Restart` | sets instance flag 0x2000000 (bindings and tags frozen) |
-| 0x28daca0 | `SetInstanceFlag` | disables a variable binding on the last requested instance |
+| 0x28db0d0 | `SetInstanceFlag` | disables a variable binding on the last requested instance |
+| 0x28daca0 | `PinTag` | (instance, tag, pin): keeps the tag's graph value (0x28f3ac0) for that instance in a list at +0x370 (count +0x36c, at most 8); while pinned, 0x28d9da0 skips the tag's bindings and 0x28dbef0 matches groups on the instance's merged set +0x58 (0x28f3970). The tracker (fall mode) and the jump states (0xe2e03384, 0x6db5aa73) pin layer 0's current instance (Handle_Get(graph+0x70, &h, 0)) before changing the graph tag |
+| 0x28d8330 | `IsPinned` | (instance, tag) |
 
 Blend time T for a request: no current instance on the layer -> class word 15; same class -> word 17; the
 current class's transition table has an entry for the new class -> its seconds; else word 14. Seconds =
