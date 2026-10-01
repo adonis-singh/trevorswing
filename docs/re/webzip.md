@@ -15,8 +15,25 @@ Port: `port/zip/`, `port/include/msm2/zip.h`, `zip_target.h`. Hooks: `harness/ho
 | targeting `Hero::HeroTraversalTargeting` | | | ~0x15050 |
 
 The processor owns the motion (it calls the mover), the driver owns the probes and the exit jump.
+Both are constructed on every zip entry and destroyed on exit (high, port-zip-13: driver pointer constant,
+processor pointer new each zip): driver ctor 0x13805e0 sets the probe handles `+0x140..+0x164` and
+`+0x178..+0x1b8` to 0xffff and `+0x28c = 0` (port `DriverConstruct`), processor ctor 0x1392b30 only the vtable
+and `+0x108/+0x110 = 0`, dtor vf5 0x13800d0. Fields neither the ctor nor OnEnter write (driver `+0x1bc..+0x287`
+fan directions, `+0x28a`; processor `+0x184`, `+0x1be/+0x1bf`, the attach point of an unset side) hold old heap
+memory. Host: `gta/plugin/src/msm2host/zip.{h,cpp}` (HostZip), test `zip_host`.
 
 ## 1. Transition in
+
+**TM_TransitionWebZip 0x111b670 prelude** (high, port `ZipInputGate` + HostZip::start, test `zip_host`):
+return 0 when HTM `+0x7d3` bit 0. Press window: 0.2 with edx bit 5, else 0xf3c840(r8d) (0.2 for the listed
+jump types, 0 for 0x3d, -1 otherwise; negative -> 0.35). Input: zip action 0x8eed688b pressed within the
+window (0x1056720) unless 0x20198eae is down (0x1056910), or edx bit 0; and aim 0x514d1888 not down. Then the
+other transitions in order: vf +0x450, +0x458, +0x3d8, (ZipTarget init) +0x430, +0x440, +0x3f8, +0x400,
++0x418, 0x1139300, +0x428, +0x410, +0x3e8; HTM `+0x7c0` bit 28 returns 0; then the web-zip branch below.
+Callers (edx, r8d): air driver vf36 0x12eab40 `(type == 0x11 ? 0x10 : 0) | (HTM+0xae0 ? 0x8000 : 0)`, jump
+type; HeroStateSwingLocal CheckTransitions 0x1330070 (0, 0) while time in state < 0.15; Idle 0x1363bf0 (2);
+Run 0x1304320, Strafe 0x1320370, JumpLand 0x12e61d0, SprintMount 0x131b6a0, the wall states. Recorded edx in
+port-zip-13: 0/0x10 (air), 0 (swing), 0x48, 0x2, 0x22, 0x102, 0x3; only the air calls started zips.
 
 **TM_TransitionWebZip 0x111b670** (medium): after the other traversal transitions decline, and when
 the tracker (`cache+0x260`) allows it, takes the first targeting entry `0x1148ac0(targeting, 0)` and builds
@@ -215,6 +232,30 @@ Not set in any recording.
 Not resolved: how 0x11512e0/0x114df80 rank the zip point list against HeroWebZipTargetSelection. In every
 recorded query (dev sessions 3-5, test set) the returned entry is the fallback `+0x14a30` or null, never the
 list `+0x13410`.
+
+### 3.1 Context flag inputs (0x11414b0, high, port `ContextFlagsPreAim/PostAim`, tests `zip_ctx`, `zip_host`)
+
+- `+0x23c = MoverStandard +0x716 == 0`. +0x716 is the low byte of MoverStandard vf18 0x350ec00, stored by
+  0x350ff60: 0 standing, 1 touching ground that is not standable (surface flags, normal below the limit;
+  3-frame runs before landings), 2 airborne (air states and the zip).
+- Macro bits: HeroMacroState `+0x4c` & mask (vf +0x60). Values per state (port-zip-13): air states 0x20,
+  Swing 0x1000, WebZip 0x2000, SwingJump after a zip 0x2020, Idle/Run/SprintMount 0, JumpLandIdle 0x40,
+  WallRunMove 0x4, WallGrasp 0x20000, WallCrawlMove 0x4000. The context reads 0x101d4104.
+- `+0x243 = [cache+0x128] && [cache+0x128]+0x68 != 0`: set for 24 frames per ground slingshot aim
+  (abilities_ground); the same word gates TransitionSwing.
+- `+0x214` plane: the tracker wall plane (+0x235), the mover plane MoverStandard vf+0x88 (+0x237, wall crawl)
+  or hero row 2 (+0x238); not cleared when the state ends.
+- Tracker state 0xf2fcd0 = tracker `+0x130` (0..4), read with component 0xb247140.
+
+The fan clears the entry (`+0x123`) every frame; the next frame's first fallback (inside the TD query or the
+targeting update) sets it again. Engine RNG (.data 0xc149df8, xorshift 0x307ec20) is shared with every
+system, so the side choice (bit 15) depends on draws elsewhere in the frame.
+
+### 3.2 HeroWebZipManager (high, port `port/zip/webzip_manager.cpp`, test `zip_mgr`)
+
+ctor 0x1161d80; update 0x1161e50 (per manager of the update list, `dt * scale`); state change 0x1162000
+(from HTM 0x11396f0 on every state change, ClassInfo IsA 0x29ba530); lockout/re-zip count 0x1162150; 0x1162120
+(`+0x5c` 3 or 4); gate 0x1161f70 (`+0x54 < 1e-4`); re-zip count 0x1161fe0. Field layout in `zip_manager.h`.
 
 ## 4. Config
 

@@ -287,6 +287,19 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0x1468470 | SwingCollider_LineBroken | bool (collider): stuck > 0.05 or blocked > 0.1 | high |
 | 0x1467aa0 | SwingCollider_WallHit | bool (collider, Vec3* normal): averaged normal of the 3x3 wall ray hits (0x1466b70 jumps here) | high |
 | 0x111b670 | TM_TransitionWebZip | HTM +0x3e0: web-zip td build (flags, attach/zip-point builders, kind, re-zip count) and request 0xb2550a0 | high |
+| 0x1161d80 | WebZipManager_Ctor | HeroWebZipManager: counters 0, timers -1, +0x60 = 1 | high |
+| 0x1161e50 | WebZipManager_Update | timers and lockout per update-list manager (dt * scale) | high |
+| 0x1162000 | WebZipManager_StateChange | from HTM 0x11396f0 on every hero state change | high |
+| 0x1162150 | WebZipManager_SetLockout | +0x48 += inc, +0x54 = lockout | high |
+| 0x1162120 | WebZipManager_SetStage | +0x5c = 3 or 4 by +0x48 | high |
+| 0x1457040 | Targeting_FanOrigin | origin of the auto-dive probes and the fan | high |
+| 0x12eab40 | HeroStateAirLocal_vf36 | calls TM_TransitionWebZip with the air flags and the jump type | high |
+| 0xf3c840 | JumpTypeZipWindow | web-zip press window per jump type | high |
+| 0xf2fcd0 | Tracker_JumpState | tracker +0x130 | high |
+| 0x13805e0 | HeroStateWebZipLocal_Ctor | probe handles 0xffff, +0x28c = 0, every zip entry | high |
+| 0x1392b30 | HeroStateWebZip_Ctor | processor: vtable, +0x108/+0x110 = 0 | high |
+| 0x350ec00 | MoverStandard_MovementMode | vf18: 0 standing, 1 unstandable contact, 2 airborne (+0x716) | medium |
+| 0x11414b0 | Targeting_Context | context snapshot and flags +0x234..+0x248 | high |
 | 0x1457950 | StickCone | stick direction limited to 10/45 deg around the camera XZ forward (oracle-tested) | high |
 | 0x1394c10 | WebZipLocal_EntryEffects | driver vf19: camera zip mode, +0x2e0, camera modifier handle +0x28c | high |
 | 0x1396590 | WebZipLocal_LaunchVelocity | slingshot / +0x30d launch solver from HeroSlingshotConfig | high |

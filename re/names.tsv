@@ -420,3 +420,18 @@ f0c700	Dropoff_Collect	forward distance, floor points, first drop-off
 f0bb50	Dropoff_HighestPoint	void(D, &out, maxDist, minDistSq)
 f0baa0	Dropoff_NearestPointForActor	bool(A, &out, flag, actor) -> 0xf0b700
 f0b700	Dropoff_NearestPoint	bool(D, &a, &out, unused)
+1161d80	WebZipManager_Ctor	HeroWebZipManager ctor: counters 0, timers -1, +0x60 = 1
+1161e50	WebZipManager_Update	void(mgr, flags, scale, dt): timers and lockout per update-list manager
+1162000	WebZipManager_StateChange	void(mgr, ClassInfo*): from HTM 0x11396f0 on every hero state change
+1162150	WebZipManager_SetLockout	float(mgr, lockout, inc): +0x48 += inc, +0x54 = lockout
+1162120	WebZipManager_SetStage	+0x5c = +0x48 < 3 ? 3 : 4
+1457040	Targeting_FanOrigin	Vec3*(out, targeting+0x54, h): origin of the auto-dive probes and the fan
+12eab40	HeroStateAirLocal_vf36	air driver: TM_TransitionWebZip(flags (type==0x11?0x10:0)|(HTM+0xae0?0x8000:0), jump type)
+f3c840	JumpTypeZipWindow	float(type): web-zip press window per jump type (0.2, 0 for 0x3d, -1)
+f2fcd0	Tracker_JumpState	uint(tracker): tracker +0x130 (0..4)
+13805e0	HeroStateWebZipLocal_Ctor	probe handles 0xffff, +0x28c = 0; constructed on every zip entry
+1392b30	HeroStateWebZip_Ctor	processor ctor: vtable, +0x108/+0x110 = 0
+13800d0	HeroStateWebZipLocal_Dtor	vf5, size 0x318
+350ec00	MoverStandard_MovementMode	vf18: 0 standing, 1 unstandable contact, 2 airborne (stored at +0x716 by 0x350ff60)
+11414b0	Targeting_Context	context snapshot +0x40..+0x264 and flags +0x234..+0x248
+1056910	Input_ActionDown	bool(input, action, 1)

@@ -2,30 +2,48 @@
 
 ## Handoff
 
-- Workstream `port-zip`: MSM2 web-zip port. Owns `port/zip/`, `port/include/msm2/zip*.h`, `tests/zip/`,
-  `harness/hook/specs/testset/zip.spec`, `harness/pads/testset/zip_*`, `harness/testset/zip_*.json`,
-  `docs/re/webzip.md`, this log.
+- Swarm agent `zip-port` (was workstream `port-zip`): MSM2 web-zip port and the GTA host web zip. Owns
+  `port/zip/`, `port/include/msm2/zip*.h`, `tests/zip/`, `harness/hook/specs/testset/zip.spec`,
+  `harness/pads/testset/zip_*`, `harness/testset/zip_*.json`, `docs/re/webzip.md`, this log, and
+  `gta/plugin/src/msm2host/zip.{h,cpp}`, `gta/plugin/tools/zip_tuning.py`. swing-host owns `ported.cpp` /
+  `air.cpp`, where HostZip gets wired in (contract on the board 10-01 ~03:50 and in the zip.h comments).
 - Lock: none held. Recording: `data/scratch/port-zip/record_when_free.sh <session> <pad> <hero>` (waits for
-  the lock; run it with the shell in the background, a nohup'd copy dies). Pad: `harness/pads/testset/zip_wall.pad`
-  (generator `zip_pads.py`): wall zips, +0x246, slingshot launches.
-- Build privately (other workstreams' uncommitted files replaced by HEAD): `data/scratch/port-zip/mybuild.sh
-  <targets>`; binaries in `data/scratch/port-zip/build/tests/zip/`. All tests on a session list:
-  `data/scratch/port-zip/runall.sh <testset file>` (dev lists `data/scratch/port-zip/ts{3,4,5}.txt`).
-- Tests: zip_enter, zip_driver (OnEnter, gate, air time, entry effects vf19), zip_check (CheckTransitions end
-  to end), zip_exit (exit velocity, launch solver 0x1396590), zip_motion, zip_probes (0x1396a30/0x1397510/
-  0x1396d00), zip_target (aim incl. 0x1457950, fan, fallback), zip_td (td build 0x111b670), zip_oracle
-  (0x1457950 original machine code vs port, 4M inputs).
-- Ported: everything in the task list except the zip-point list ranking (0x11512e0/0x114df80/0x1457670/0x14582a0:
-  never used in free-roam recordings, the query always returns the fallback entry +0x14a30), the zip point
-  curve 0x310f440 and the perch-entity lookup of the fan (interfaces; 0 recorded occurrences), the vf+0xb0
-  entity dispatch 0x13954d0 (+0x2fc never set).
-- In progress: nothing recording. Dev sessions: port-zip-8 (zip_wall.pad: +0x246, slingshots, ground config),
-  port-zip-10 (zip_fan.pad: fan probes, ledge crest).
-- Dev session lists: `data/scratch/port-zip/ts{3,5,7,8,9,10}.txt`. port-zip-10 (zip_fan.pad) is the reference for
-  the fan probes and the ledge crest request; port-zip-9 predates the ledge crest hooks (zip_check stops there).
-- Caller filters (harness `callers`): on the zip_cq_* collision hooks, cam_matrix, stick_world_dir, the
-  CheckTransitions world calls, SSM_RequestState and the camera mode hooks. Merged with specs that hook the
-  same function unfiltered, the merged hook records every call (harness/hook/README.md).
+  the lock; run it with the shell in the background). Pads: `harness/pads/testset/zip_wall.pad`, `zip_fan.pad`.
+- Build privately: `data/scratch/port-zip/mybuild.sh <targets>` (other agents' modified files replaced by
+  HEAD, except engine/ and tests/camhost/ whose CMake lists untracked files); binaries in
+  `data/scratch/port-zip/build/tests/zip/`. Before committing shared files: `tools/headcheck.sh`.
+- Tests: zip_enter, zip_driver, zip_check, zip_exit, zip_motion, zip_probes, zip_target, zip_td, zip_oracle,
+  zip_mgr (HeroWebZipManager), zip_ctx (context flags 0x11414b0), zip_host (HostZip chained over a session).
+- zip_host: `zip_host data/recordings <list>`; tuning `data/gta/tuning/zip.tzt` from
+  `gta/plugin/tools/zip_tuning.py data/gta/tuning/zip.tzt port-zip-13 port-zip-11`. Passes on port-zip-13
+  and on the re-recorded testset.new sessions done at 03:45 (abilities_ground, corners_turns, fall_rt100,
+  fall_rt130). The 01:36 test set lacks the manager hooks (sessions print skipped).
+- Host inputs still taken from the recording (the GTA host must produce them): macro bits of unhosted states,
+  tracker state 0xf2fcd0, wall plane, mover plane, mover mode 1, slingshot aim, registered zip points (cone).
+- Not ported: the zip-point list ranking (0x11512e0/0x114df80/0x1457670/0x14582a0, never used in free roam),
+  zip point curve 0x310f440, the perch-entity lookup of the fan (0 occurrences), the vf+0xb0 entity dispatch
+  0x13954d0, the animation side of the processor (anim_time, attach events +0x12e/+0x1b8..+0x1ba).
+- Next: zip_tm_down/zip_tm_press hooks (button gate of TM_TransitionWebZip) are in zip.spec since e321cfe and
+  need the next re-record; until then zip_host derives the press from the call reaching the query. Run all
+  zip tests on the promoted 02:52 set.
+
+## 2026-10-01 03:50 — HostZip, constructors, host inputs
+
+- HostZip (gta/plugin/src/msm2host/zip.{h,cpp}): manager update/state change, TM_TransitionWebZip prelude
+  (HTM +0x7d3 bit 0, ZipInputGate 0xf3c840 press window, HTM +0x7c0 bit 28), TD build, driver/processor entry,
+  CheckTransitions, probes + motion, targeting (fallback, context, aim, fan). RNG external (MSM2 shares one).
+- The driver and processor are constructed on every zip entry (0x13805e0 sets every probe handle to 0xffff and
+  +0x28c = 0; 0x1392b30 sets only the vtable and +0x108/+0x110). Before: outstanding vert_h handles and stale
+  attach points at the next entry. Port: DriverConstruct.
+- MoverStandard +0x716 = vf18 0x350ec00: 0 standing, 1 touching ground that is not standable, 2 airborne
+  (3 frames before a landing in abilities_ground). [cache+0x128]+0x68: 24 frames per ground slingshot aim.
+- Plane +0x214 keeps the wall-crawl mover plane after the crawl ends; the host now takes the mover plane.
+- CheckTransitions reads the tracker state once for the exit anim id; a second read inside
+  TM_TransitionSwingJump sees the state after 0xf329f0.
+- corners_turns: 34 frames where the cone search 0x146c570 finds a registered zip point; HostZip asks
+  ZipPoints::cone (the GTA world has none yet).
+- Results: port-zip-13 query 342,976 / start 1,651 / zip 2,437 / target 22,574; testset.new (4 sessions)
+  query 647,020 / start 6,815 / zip 479 / target 78,764; 0 mismatches.
 
 ## 2026-10-01 00:20 — port-zip-8: ground config and wall zips
 
