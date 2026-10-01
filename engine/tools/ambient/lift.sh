@@ -8,8 +8,8 @@ cd "$(dirname "$0")/../../.."
 mkdir -p engine/src/ambient/lifted
 sv='=hostSoundSetVariable(g[1],g[2],lane0(x[2]));'
 host=(
-  # metadata objects, game variables, categories
-  --call 'a97770=g[0]=hostObject(g[2],g[8]);'
+  # metadata objects (the game objects 0x3f3de80 or the mixer's scenes 0x3fa0028), game variables, categories
+  --call 'a97770=g[0]=hostObject(g[1],g[2],g[8]);'
   --call 'a9a080=g[0]=hostVariable(g[2]);'
   --call 'a821c0=g[0]=hostCategory(g[2]);'
   # sounds: create on the ambient entity (rcx), prepare, built-in parameter / variable of a sound
@@ -23,14 +23,13 @@ host=(
   --call '975f00=g[0]=hostSlot(g[2]);'
   --call '975ec0=hostSlotReference(g[2]);'
   --call '975f20=hostSlotRelease(g[2]);'
-  # dynamic banks, environment groups, audio scenes (dat15 object 0x3fa0028, start 0x1dcca20 into the registry slot
+  # dynamic banks, environment groups, audio scenes (start 0x1dcca20 into the registry slot
   # 0x49e6280, stop), the positioned zone list 0x3f72040
   --call '98ff00=g[0]=hostBankLoaded(g[1]);'
   --call '98eba0=hostBankRelease(g[1]);'
   --call '1da2f30=g[0]=hostEnvironmentGroup();'
   --call 'a917e0=(void)0;'
   --call '1dd1bc0=hostEnvironmentGroupInterior(g[1],g[2],g[8]);'
-  --site '1e0a621=g[0]=hostSceneObject(g[2]);'
   --call '1dcca20=g[0]=hostSceneStart(g[2],g[8]);'
   --call '1dc6140=hostSceneStop(g[1]);'
   --call 'a20c10=hostZoneListAdd(g[2],g[8]);'
@@ -121,6 +120,16 @@ if [ "${1:-}" = check ]; then lift "$2" x "$3" "${frame[@]}" --check | tail -40;
 lift 1df8970 liftedZoneUpdate 'rcx:ptr,rdx:u32,r8:ptr,r9:u32,s28:f32,s30:u64->void' "${frame[@]}" \
   > engine/src/ambient/lifted/1df8970.inc
 lift 1df37d0 liftedEntityUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" > engine/src/ambient/lifted/1df37d0.inc
+# the weather audio entity 0x3f58fe0: constructor 0xa31d00 (from the audio init 0xa51980), Init (vf 0x38, from
+# 0x958800) and update (vf 0x50). Its sound variable by name tail-calls the sound's vf 1; thunder shakes the pad
+# (0x4e95f0), which the engine does not have; the vtables the constructor stores are the game's addresses
+weather=(--site '1fac5b3=hostSoundSetVariable(g[1],g[2],lane0(x[2]));' --call '4e95f0=(void)0;')
+for vt in 2618380 2713730 272d5f0; do weather+=(--global "$vt=reinterpret_cast<const uint64_t*>(G(0x$vt))"); done
+lift a31d00 liftedWeatherAudioConstruct 'rcx:ptr->void' "${frame[@]}" "${weather[@]}" \
+  > engine/src/ambient/lifted/a31d00.inc
+lift 958ee0 liftedWeatherAudioInit 'rcx:ptr->void' "${frame[@]}" "${weather[@]}" > engine/src/ambient/lifted/958ee0.inc
+lift a31ea0 liftedWeatherAudioUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" "${weather[@]}" \
+  > engine/src/ambient/lifted/a31ea0.inc
 lift 1e09d50 liftedStaticSetup '->void' "${setup[@]}" > engine/src/ambient/lifted/1e09d50.inc
 lift 1df1e30 liftedInit 'rcx:ptr->void' "${setup[@]}" > engine/src/ambient/lifted/1df1e30.inc
 lift a95510 liftedMetadataLoad 'rcx:ptr,rdx:ptr,r8:ptr,r9:u64,s28:u32->al' "${loader[@]}" \

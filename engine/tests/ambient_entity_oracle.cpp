@@ -1,12 +1,13 @@
 // Differential test of the translated ambient entity update (engine/src/ambient/ambient_audio.cpp, 0x1df37d0 and its
 // callees: script and stream slots, walla, alarms, shore lines, the zone lists with their bank requests 0x1df8000,
-// the zone updates 0x1df8970, interior zones, scenes) against GTA5_Enhanced's own code, mapped from the runtime dump
-// and called in-process (tests/math/pe.h). The exe's own static setup 0x1e09d50 and Init 0x1df1e30 build the entity
-// once from the game's data (dat151 objects copied into the arena on lookup out of the audiotool export, game.dat151
+// the zone updates 0x1df8970, interior zones, scenes) and the weather audio entity's update 0xa31ea0 (rain, wind and
+// thunder) against GTA5_Enhanced's own code, mapped from the runtime dump and called in-process (tests/math/pe.h).
+// The exe's own weather audio constructor 0xa31d00 and Init 0x958ee0, static setup 0x1e09d50 and Init 0x1df1e30
+// build both entities once from the game's data (dat151 objects copied into the arena on lookup out of the audiotool export, game.dat151
 // as chunk 0; curves, sounds, game objects and mixer loaded into the exe's metadata managers by its loader 0xa95510):
 // the zone and shore line trees, the rules' dynamic banks, the bank map. Every case starts from that state with a
 // listener in one of the game's zones, at a shore line or anywhere, the player near it, a random clock and time, and
-// runs frames. Each frame: the arena, the copies and the exe's globals are saved, the exe runs, the result is kept,
+// runs frames with random rain and wind. Each frame: the arena, the copies and the exe's globals are saved, the exe runs, the result is kept,
 // all is restored and the translation runs on the same memory (its globals are the mapped image's); arena, globals
 // and the host's call log must be equal byte for byte. The calls the translation leaves to the AmbientHost go to one
 // fake for both sides (ambient_fake_host.h).
@@ -179,12 +180,14 @@ int main(int argc, char** argv) {
     for (uint32_t o = 0x160; o < 0x600; o += 4) put<float>(field + o, uni(-1, 1));
     put<uint64_t>(at(0x3d73c30), field);
 
-    // the entity and its statics up to the zones-enabled flag 0x49e6188, built by the static setup 0x1e09d50 (bank
-    // map, walla curve and banks) and Init 0x1df1e30: by the exe with stack fills 0x00 and 0xff, then by the
-    // translation (entitySetup) from the same state; the image's writable sections, arena, copies and host calls
-    // must be equal
-    const uint64_t entity = at(0x49deea0);
+    // the weather audio entity (0x3f58fe0..0x3f59690), built by its constructor 0xa31d00 and Init 0x958ee0, and the
+    // ambient entity with its statics up to the zones-enabled flag 0x49e6188, built by the static setup 0x1e09d50
+    // (bank map, walla curve and banks) and Init 0x1df1e30: by the exe with stack fills 0x00 and 0xff, then by the
+    // translation (weatherAudioSetup, entitySetup) from the same state; the image's writable sections, arena, copies
+    // and host calls must be equal
+    const uint64_t entity = at(0x49deea0), weather = at(0x3f58fe0);
     std::memset(reinterpret_cast<void*>(entity), 0, at(0x49e6188) - entity);
+    std::memset(reinterpret_cast<void*>(weather), 0, 0x6b0);
     const auto sections = writableSections(ex);
     Snapshot preSetup;
     save(preSetup);
@@ -201,6 +204,10 @@ int main(int argc, char** argv) {
         g_trace.clear();
         g_stackFill = r == &exeSetup ? 0x00 : 0xff;
         fillStack();
+        reinterpret_cast<void(MS*)(uint64_t)>(at(0xa31d00))(weather);
+        fillStack();
+        reinterpret_cast<void(MS*)(uint64_t)>(at(0x958ee0))(weather);
+        fillStack();
         reinterpret_cast<void(MS*)()>(at(0x1e09d50))();
         fillStack();
         reinterpret_cast<void(MS*)(uint64_t)>(at(0x1df1e30))(entity);
@@ -215,6 +222,7 @@ int main(int argc, char** argv) {
     sectionsIn(ex, sections, preImage);
     g_phase = "translated setup";
     g_trace.clear();
+    weatherAudioSetup();
     entitySetup(entity);
     const std::vector<uint8_t> portImage = sectionsOut(ex, sections);
     std::printf("ambient entity oracle: setup:");
@@ -278,6 +286,7 @@ int main(int argc, char** argv) {
     g_host = counted;
 
     auto update = reinterpret_cast<void(MS*)(uint64_t, uint32_t)>(at(0x1df37d0));
+    auto weatherUpdate = reinterpret_cast<void(MS*)(uint64_t, uint32_t)>(at(0xa31ea0));
     std::vector<uint8_t> initRegions(regionBytes()), savedRegions(regionBytes()), exeRegions(regionBytes()),
         engineRegions(regionBytes());
     regionsOut(ex, initRegions.data());
@@ -310,6 +319,11 @@ int main(int argc, char** argv) {
         put<uint64_t>(at(0x3fa337c), rng());
         put<uint8_t>(at(0x3f508d5), coin(30));
         put<uint64_t>(player + 0x240, coin(40) ? pedData : 0);
+        // CWeather 0x4710ad8: interpolation +0x1ab4, rain +0x1adc, wind speed +0x1af4, +0x1b00
+        put<float>(at(0x471258c), uni(0, 1));
+        put<float>(at(0x47125b4), coin(50) ? uni(0, 1) : 0.0f);
+        put<float>(at(0x47125cc), uni(0, 12));
+        put<float>(at(0x47125d8), uni(0, 1));
 
         // script emitters: requests at entity +0x110 + buffer * 0x1800 (0x30 each: position, +0x10 entity, +0x18
         // key, +0x20 sound hash, +0x24, +0x28; count +0x4510 + buffer * 4, buffer ~[+0x4518] & 1) that the slots
@@ -379,6 +393,7 @@ int main(int argc, char** argv) {
             regionsOut(ex, savedRegions.data());
             g_phase = "exe";
             g_trace.clear();
+            weatherUpdate(weather, timeMs);
             update(entity, timeMs);
             save(exeOut);
             std::vector<Call> exeTrace = g_trace;
@@ -388,6 +403,7 @@ int main(int argc, char** argv) {
             regionsIn(ex, savedRegions.data());
             g_phase = "translation";
             g_trace.clear();
+            weatherAudioUpdate(timeMs);
             entityUpdate(entity, timeMs);
             regionsOut(ex, engineRegions.data());
             frames++;

@@ -353,6 +353,7 @@ d3dc07ce87e3a6e5 cvtepi32_ps
 d9feb15b96aa4a65 cvtepi8_epi32
 e5e80c74def314c5 cvtepu16_epi32
 a0b92e1e167d7be5 cvtepu8_epi32
+237879fe6c811101 cvtpd_ps
 f63487edfaf0c725 cvtsd_f64
 fbbba02114a8659 cvtsd_ss(double)
 42e10431584c4df5 cvtsi128_si32
@@ -2305,6 +2306,7 @@ efddf1f7e60d099d store_ss
 87c3d5b3dbee5915 sub_epi16
 73aaf15a6c73dbad sub_epi32
 d485db89ff4f0655 sub_epi64
+dcbc12ae1cf69df sub_pd
 9751e76f0f53a075 sub_ps
 c6ae593616ba239c sub_sd(double)
 13407dcf3133497d sub_ss

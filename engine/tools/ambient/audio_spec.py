@@ -22,7 +22,6 @@ ZONES, SHORES = 16, 8
 # host function -> (hook name, rva, dumps); the sound vtables' vf 1 (SetVariable) is 0x1fac5c0
 HOOKS = {
     "hostObject": ("amb_object", 0xa97770, ["pre regs", "post regs"]),
-    "hostSceneObject": ("amb_object", 0xa97770, ["pre regs", "post regs"]),
     "hostVariable": ("amb_variable", 0xa9a080, ["pre regs", "post regs"]),
     "hostCategory": ("amb_category", 0xa821c0, ["pre regs", "post regs"]),
     "hostCreateSound": ("amb_create", 0x20e8370, ["pre regs", "pre init r9 0xb0", "post ref @r8 8"]),

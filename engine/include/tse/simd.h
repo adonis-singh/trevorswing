@@ -333,6 +333,7 @@ inline f32x4 sqrt_ss(f32x4 a) { return {{sqrt32(a.u[0]), a.u[1], a.u[2], a.u[3]}
 inline f32x4 rcp_ss(f32x4 a) { return {{rcp32(a.u[0]), a.u[1], a.u[2], a.u[3]}}; }
 inline f32x4 rsqrt_ss(f32x4 a) { return {{rsqrt32(a.u[0]), a.u[1], a.u[2], a.u[3]}}; }
 inline f64x2 sqrt_sd(f64x2 a, f64x2 b) { return {{sqrt64(b.u[0]), a.u[1]}}; }
+inline f64x2 sub_pd(f64x2 a, f64x2 b) { return {{arith64(a.u[0], b.u[0], kSub), arith64(a.u[1], b.u[1], kSub)}}; }
 template <int imm>
 inline f32x4 round_ps(f32x4 a) {
   return map1_ps(a, [](uint32_t x) { return round32(x, imm); });
@@ -374,6 +375,7 @@ inline f32x4 cvtsi64_ss(f32x4 a, int64_t b) {
   return a;
 }
 inline f64x2 cvtss_sd(f64x2 a, f32x4 b) { return {{widen32(b.u[0]), a.u[1]}}; }
+inline f32x4 cvtpd_ps(f64x2 a) { return {{narrow64(a.u[0]), narrow64(a.u[1]), 0, 0}}; }
 inline int cvttss_si32(f32x4 a) { return cvtt<int32_t>(a.u[0]); }
 inline int64_t cvttss_si64(f32x4 a) { return cvtt<int64_t>(a.u[0]); }
 inline int cvtss_si32(f32x4 a) { return cvtn<int32_t>(a.u[0]); }
@@ -743,6 +745,7 @@ TSE_SIMD_1(f32x4, sqrt_ss, f32x4)
 TSE_SIMD_1(f32x4, rcp_ss, f32x4)
 TSE_SIMD_1(f32x4, rsqrt_ss, f32x4)
 TSE_SIMD_2(f64x2, sqrt_sd, f64x2, f64x2)
+TSE_SIMD_2(f64x2, sub_pd, f64x2, f64x2)
 TSE_SIMD_I1(f32x4, round_ps, f32x4)
 TSE_SIMD_I2(f32x4, round_ss, f32x4, f32x4)
 TSE_SIMD_I2(f64x2, round_sd, f64x2, f64x2)
@@ -763,6 +766,7 @@ TSE_SIMD_CMP(ord)
 TSE_SIMD_2(f32x4, cvtsi32_ss, f32x4, int)
 TSE_SIMD_2(f32x4, cvtsi64_ss, f32x4, int64_t)
 TSE_SIMD_2(f64x2, cvtss_sd, f64x2, f32x4)
+TSE_SIMD_1(f32x4, cvtpd_ps, f64x2)
 TSE_SIMD_1(int, cvttss_si32, f32x4)
 TSE_SIMD_1(int64_t, cvttss_si64, f32x4)
 TSE_SIMD_1(int, cvtss_si32, f32x4)

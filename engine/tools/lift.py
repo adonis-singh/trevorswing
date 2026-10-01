@@ -511,6 +511,14 @@ class Lifter:
             d, s = ops
             E(f"{self.xreg(d)} = simd::castpd_ps(simd::unpackhi_pd(simd::castps_pd({self.xreg(d)}), simd::castps_pd({self.xsrc128(i, s)})));")
             return
+        if m == "subpd":
+            d, s = ops
+            E(f"{self.xreg(d)} = simd::castpd_ps(simd::sub_pd(simd::castps_pd({self.xreg(d)}), simd::castps_pd({self.xsrc128(i, s)})));")
+            return
+        if m == "cvtpd2ps":
+            d, s = ops
+            E(f"{self.xreg(d)} = simd::cvtpd_ps(simd::castps_pd({self.xsrc128(i, s)}));")
+            return
         packed = {"mulps": "simd::mul_ps", "addps": "simd::add_ps", "subps": "simd::sub_ps", "xorps": "simd::xor_ps",
                   "andps": "simd::and_ps", "orps": "simd::or_ps", "andnps": "simd::andnot_ps", "divps": "simd::div_ps",
                   "minps": "simd::min_ps", "maxps": "simd::max_ps", "pxor": "simd::xor_ps", "cmpltps": "simd::cmplt_ps",
@@ -588,9 +596,9 @@ class Lifter:
                                       "cvtdq2ps": f"simd::cvtepi32_ps(simd::castps_si128({v}))",
                                       "cvttps2dq": f"simd::castsi128_ps(simd::cvttps_epi32({v}))"}[m] + ";")
             return
-        if m in ("movlps", "movhps"):
+        if m in ("movlps", "movhps", "movlpd", "movhpd"):
             d, s = ops
-            lo = m == "movlps"
+            lo = m in ("movlps", "movlpd")
             if d.type == x86.X86_OP_REG:
                 fn = "simd::loadl_pi" if lo else "simd::loadh_pi"
                 E(f"{self.xreg(d)} = {fn}({self.xreg(d)}, reinterpret_cast<const void*>(P({self.addr(i, s)}, 8)));")
@@ -660,6 +668,12 @@ class Lifter:
             v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
                  f"simd::loadl_epi64(reinterpret_cast<const void*>(P({self.addr(i, s)}, 8)))")
             E(f"{self.xreg(d)} = simd::castsi128_ps(simd::cvtepu16_epi32({v}));")
+            return
+        if m == "pmovzxdq":
+            d, s = ops
+            v = (f"simd::castps_si128({self.xreg(s)})" if s.type == x86.X86_OP_REG else
+                 f"simd::loadl_epi64(reinterpret_cast<const void*>(P({self.addr(i, s)}, 8)))")
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::unpacklo_epi32({v}, simd::setzero_si128()));")
             return
         if m == "pmovzxbd":
             d, s = ops

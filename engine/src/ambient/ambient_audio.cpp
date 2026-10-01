@@ -32,7 +32,14 @@ uint64_t liftMap(uint64_t a, size_t n) { return ::liftMap(a, n); }
 void liftHostRange(const void* p, size_t n) { ::liftHostRange(p, n); }
 #endif
 
-uint64_t hostObject(uint64_t hash, uint64_t type) { return gAmbientHost->object(uint32_t(hash), uint8_t(type)); }
+uint64_t hostObject(uint64_t manager, uint64_t hash, uint64_t type) {
+    if (manager == G(0x3fa0028)) {
+        if (type != 2) fatal("ambient audio: mixer object type " + std::to_string(type));
+        return gAmbientHost->sceneObject(uint32_t(hash));
+    }
+    if (manager != G(0x3f3de80)) fatal("ambient audio: object lookup in another metadata manager");
+    return gAmbientHost->object(uint32_t(hash), uint8_t(type));
+}
 uint64_t hostVariable(uint64_t hash) { return gAmbientHost->variable(uint32_t(hash)); }
 uint64_t hostCategory(uint64_t hash) { return gAmbientHost->category(uint32_t(hash)); }
 void hostCreateSound(uint64_t hash, uint64_t ref, uint64_t init) {
@@ -56,7 +63,6 @@ uint64_t hostEnvironmentGroup() { return gAmbientHost->environmentGroup(); }
 void hostEnvironmentGroupInterior(uint64_t group, uint64_t interior, uint64_t room) {
     gAmbientHost->environmentGroupInterior(group, interior, int32_t(room));
 }
-uint64_t hostSceneObject(uint64_t hash) { return gAmbientHost->sceneObject(uint32_t(hash)); }
 uint64_t hostSceneStart(uint64_t object, uint64_t out) { return gAmbientHost->sceneStart(object, out); }
 void hostSceneStop(uint64_t scene) { gAmbientHost->sceneStop(scene); }
 void hostZoneListAdd(uint64_t position, uint64_t zone) { gAmbientHost->zoneListAdd(position, zone); }
@@ -143,6 +149,9 @@ namespace {
 #include "lifted/a9a080.inc"
 #include "lifted/a9a0c0.inc"
 #include "lifted/1fac280.inc"
+#include "lifted/a31d00.inc"
+#include "lifted/958ee0.inc"
+#include "lifted/a31ea0.inc"
 template <class T>
 void store(uint64_t rva, T v) {
     std::memcpy(reinterpret_cast<void*>(gtaAddr(rva)), &v, sizeof v);
@@ -161,11 +170,9 @@ void setGameVariable(uint32_t hash, float value) {
 uint32_t soundParameterOf(uint32_t hash) { return f1fac280::liftedSoundParameter(nullptr, hash); }
 
 namespace {
-// the game variables the audio engine's game update 0x9611b0 and the weather audio 0xa32380 set, in the order they
-// first set them (the order of the table 0x3fa00a0): player x, y, z (0x961e3d), player speed (0x961ebf), listener
-// x, y, z (0x961f5d), wind (0xa3291d)
-constexpr uint32_t kVariables[] = {0xa39016e6, 0x91297215, 0x7ee44d8b, 0x8ce50515,
-                                   0xe67cf42f, 0xa3c06eb7, 0x85e73305, 0xcd89bafa};
+// the game variables the audio engine's game update 0x9611b0 sets, in the order it first sets them (the order of
+// the table 0x3fa00a0): player x, y, z (0x961e3d), player speed (0x961ebf), listener x, y, z (0x961f5d)
+constexpr uint32_t kVariables[] = {0xa39016e6, 0x91297215, 0x7ee44d8b, 0x8ce50515, 0xe67cf42f, 0xa3c06eb7, 0x85e73305};
 template <class T>
 T image(uint64_t rva) {
     T v;
@@ -181,11 +188,12 @@ AmbientAudio::AmbientAudio(const std::string& exportDir, EngineAudio::World& wor
     loadMetadata(exportDir);
     entityStartState(host.settings, 1);
     for (uint32_t h : kVariables) setGameVariable(h, 0);
+    weatherAudioSetup();
     entitySetup(gtaAddr(0x49deea0));
 }
 
 // 0x9611b0: the player's position and speed (the distance from the previous position 0x3f585a0 over the time step
-// 0x2e97274), the listener's position; 0xa32909: the wind speed (CWeather 0x4710ad8 +0x1af4) over [0x266c198]
+// 0x2e97274), the listener's position
 void AmbientAudio::setVariables(const AudioFrame& f) {
     uint64_t ped;
     std::memcpy(&ped, reinterpret_cast<const void*>(image<uint64_t>(0x434a958) + 8), 8);
@@ -197,7 +205,6 @@ void AmbientAudio::setVariables(const AudioFrame& f) {
     store(0x3f585a0, p[0]), store(0x3f585a4, p[1]), store(0x3f585a8, p[2]);
     setGameVariable(0xe67cf42f, f.position[0]), setGameVariable(0xa3c06eb7, f.position[1]);
     setGameVariable(0x85e73305, f.position[2]);
-    setGameVariable(0xcd89bafa, image<float>(0x47125cc) / image<float>(0x266c198));
 }
 
 // the viewport's two listener matrices (rows +0/+0x10/+0x20, position +0x30) at 0x3fa0750 and 0x3fa0790; the audio
@@ -213,6 +220,7 @@ void AmbientAudio::update(const AudioFrame& f) {
     store(0x3fa02a0, timeMs);
     setVariables(f);
     host.nowMs = timeMs;
+    weatherAudioUpdate(timeMs);
     entityUpdate(gtaAddr(0x49deea0), timeMs);
     host.endFrame();
 }
@@ -250,6 +258,16 @@ void entitySetup(uint64_t entity) {
     liftHostTeb();
     f1e09d50::liftedStaticSetup();
     f1df1e30::liftedInit(reinterpret_cast<const void*>(entity));
+}
+void weatherAudioSetup() {
+    liftHostTeb();
+    const void* weather = reinterpret_cast<const void*>(gtaAddr(0x3f58fe0));
+    fa31d00::liftedWeatherAudioConstruct(weather);
+    f958ee0::liftedWeatherAudioInit(weather);
+}
+void weatherAudioUpdate(uint32_t timeMs) {
+    liftHostTeb();
+    fa31ea0::liftedWeatherAudioUpdate(reinterpret_cast<const void*>(gtaAddr(0x3f58fe0)), timeMs);
 }
 
 std::vector<MetadataFile> metadataFiles(const std::string& exportDir, const MetadataManager& m) {

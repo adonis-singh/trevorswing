@@ -108,6 +108,11 @@ void entityUpdate(uint64_t entity, uint32_t timeMs);
 // the entity's static setup 0x1e09d50 (bank map, walla curve and banks) and Init 0x1df1e30 (curves, zones, shore
 // lines, the rules' dynamic banks from the dat54 sound trees), on the metadata managers in the mapped image
 void entitySetup(uint64_t entity);
+// GTA's weather audio entity 0x3f58fe0: its constructor 0xa31d00 and Init (vf 0x38, 0x958ee0), and its update (vf
+// 0x50, 0xa31ea0): the rain, wind and thunder sounds and the game variables 0x93c9a4a0 (rain where the player is not
+// covered), 0x2930166a (rain smoothed), 0xb6749cc4 (CWeather +0x1b00) and 0xcd89bafa (wind)
+void weatherAudioSetup();
+void weatherAudioUpdate(uint32_t timeMs);
 
 // GTA's audio metadata managers (0x78 bytes in the image's zero-filled .data) and the export's files for each
 // (audiotool export: manifest.json, N.rel): the game's main file update.rpf x64/audio/config/<main>.dat<N>.rel as
@@ -249,9 +254,10 @@ struct AudioFrame {
     float right[3], forward[3], up[3], position[3];
 };
 
-// GTA's ambient audio entity 0x49deea0 in the engine: the metadata loaded from the export, the start state,
-// the game variables Init and the rules read, the entity's static setup and Init, then one update per frame. The
-// player is the image's ([0x434a958], tse::GtaPlayer) and the wind field must exist (tse::wind::windInit).
+// GTA's ambient and weather audio entities (0x49deea0, 0x3f58fe0) in the engine: the metadata loaded from the
+// export, the start state, the game variables Init and the rules read, both entities' setup, then per frame the
+// weather entity's update and the ambient entity's (their order in GTA is not located). The player is the image's
+// ([0x434a958], tse::GtaPlayer) and the wind field must exist (tse::wind::windInit).
 class AmbientAudio {
 public:
     AmbientAudio(const std::string& exportDir, EngineAudio::World& world);

@@ -312,6 +312,7 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(F, rcp_ss, F);
   OP(F, rsqrt_ss, F);
   OP(D, sqrt_sd, D, D);
+  OP(D, sub_pd, D, D);
   OPI(0, 15, F, round_ps, F);
   OPI(0, 15, F, round_ss, F, F);
   OPI(0, 15, D, round_sd, D, D);
@@ -336,6 +337,7 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(F, cvtsi32_ss, F, int);
   OP(F, cvtsi64_ss, F, int64_t);
   OP(D, cvtss_sd, D, F);
+  OP(F, cvtpd_ps, D);
   OP(int, cvttss_si32, F);
   OP(int64_t, cvttss_si64, F);
   OP(int, cvtss_si32, F);
