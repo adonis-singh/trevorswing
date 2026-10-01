@@ -181,13 +181,17 @@ int main(int argc, char** argv) {
       nMissing += 2 - (size_t)inside(worlds, c).size();
       compare(chk, d, c.post_dump("drv"), "0x13abe50", c.frame);
     }
-    int nLedge = 0, nCpl = 0, nSound = 0;
+    int nLedge = 0, nCpl = 0, nSound = 0, nWall = 0;
     for (auto& c : enters) {
       uint64_t f = c.frame;
       auto d0 = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
       uint64_t vt;
       std::memcpy(&vt, &d0, 8);
-      if (vt != rec.image_base + 0x5464838) fail(f, "driver vtable is not HeroStateZipToPointLaunchLocal");
+      // HeroStateZipToWallLocal (0x54650f0) OnEnter 0x13b2cc0 runs this OnEnter as its base.
+      if (vt == rec.image_base + 0x54650f0)
+        nWall++;
+      else if (vt != rec.image_base + 0x5464838)
+        fail(f, "driver vtable is neither HeroStateZipToPointLaunchLocal nor HeroStateZipToWallLocal");
       auto td = load<PointLaunchTD>(c.pre_dump("td"));
       auto tm = load<TmFields>(c.pre_dump("tm"));
       auto xf = c.pre_dump("xform");
@@ -210,9 +214,9 @@ int main(int argc, char** argv) {
       compare(chk, d, c.post_dump("drv"), "return", f);
       nLedge += q.ledge != nullptr, nCpl += q.cpl != nullptr, nSound += q.nSound;
     }
-    std::printf("%s: %zu OnEnter calls, %d with a LedgePath, %d with a CustomPointLaunch, %d sounds; %zu 0x13abe50 "
-                "calls (%zu missing entities)\n",
-                dir.c_str(), enters.size(), nLedge, nCpl, nSound, paths.size(), nMissing);
+    std::printf("%s: %zu OnEnter calls (%d from HeroStateZipToWallLocal), %d with a LedgePath, %d with a "
+                "CustomPointLaunch, %d sounds; %zu 0x13abe50 calls (%zu missing entities)\n",
+                dir.c_str(), enters.size(), nWall, nLedge, nCpl, nSound, paths.size(), nMissing);
     if (enters.empty() && paths.empty()) continue;
     total += chk.checked;
     rc |= chk.report();
