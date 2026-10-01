@@ -176,8 +176,8 @@ hook wh_shapenew 2ce6290
   post h      @rdx 4
 hook wh_shapecast 2c00760
   callers f61721-f61722
-  pre  xf     [rsp+0x28] 0x40
-  pre  to     [rsp+0x30] 12
+  pre  xf     [rsp+0x30] 0x40
+  pre  to     [rsp+0x38] 12
   post h      rax 4
 # Nearest crawl cylinder 0xf5e050, per ledge path entry with an entity, path object and component:
 # 0x29e7250(path rcx, &closest, &pos, &t, 0, 8) with the component in r14 (+0xa0 radius, +0xb0 flags) and the

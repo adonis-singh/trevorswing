@@ -261,8 +261,9 @@ entity = 1 << 24 | GTA handle (0 for the map), `entityKey`/`entity` = the handle
 nearest of three spheres (ends and middle) swept by `move`, heroConfig = the recorded floats at +0xa0..+0xcc,
 `laneDir` bound by the host to `msm2::wallrun::Lane(n, angle, 0, wall run world)`, platformPoint = identity,
 one clearance shape (handle 0x01000001) whose cast is 7 line probes inside the cylinder (axis, 4 rim lines along
-it, 2 diameters at mid height; the model's extent along its axis, taken as 0..1, is to be confirmed from the
-wh_shape object dump). Pass `kCrawlShapeRadius` (0.3) as `HunterInput::shapeConfig`.
+it, 2 diameters at mid height; the model is a radius 1 cylinder from y 0 to 1: the wh_shape object in
+dev/wallprobe-4 holds the scale diag(0.75, 0.5, 0.75) at +0, model bounds centre (0, 0.5, 0) and sphere radius
+1.118 at +0x40, half extents (1, 0.5, 1) at +0x50). Pass `kCrawlShapeRadius` (0.3) as `HunterInput::shapeConfig`.
 MSM2 sweep hits report the contact point (deferred sweeps in testset.new/air_tricks: 23,002 of 25,427 hits are
 one radius from the sphere centre along the normal), so the host's sweep must return the surface point.
 `HostWallHunter`: reset (constructor + activation), frame (collect then issue, MSM2 order), attach, crawlAttach,
