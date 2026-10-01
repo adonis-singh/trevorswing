@@ -180,7 +180,7 @@ void Host::tick() {
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
         // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
-        bool ground = ready && !airborne;
+        bool ground = ready && !airborne && groundEntry;
         if (ground) {
             Seed s = seed(nullptr);
             world_.beginFrame(s.pos, 150.0f, p);
