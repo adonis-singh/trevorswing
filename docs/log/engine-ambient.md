@@ -34,3 +34,7 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   same callees to stubs that log their arguments and return scripted values, and compares the whole CWanted object
   and the call log. The 400.0 static at 0x4716688 is behind a TLS guard (gs:[0x58] -> [tls_index] + 0x634 vs
   0x471668c): the oracle needs a fake TEB via arch_prctl(ARCH_SET_GS). Then 0x12c89f0 (level from points).
+- 08:46 CWanted::Update 0x12c8eb0 ported (wantedUpdate, WantedHost for every callee but 0x12cdd30). tse_wanted_oracle
+  patches the callees to logging stubs with seeded results, sets a fake TEB (arch_prctl ARCH_SET_GS) for the 0x4716688
+  static guard, and compares the object, the call log and rand(): 993,817 frames, 0 mismatches; 26/26 mutations caught
+  after adding exact boundaries (escape time, cooldown expiry, NaN +0x4cc, difficulty period). Next 0x12c89f0.
