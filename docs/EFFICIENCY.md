@@ -76,7 +76,8 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
       row it served. (each owner)
 - [~] S6. /tmp (stale files >6 h deleted 22:05; rule in AGENTS.md): 7.4 GB of agent files (vol_arm 1.6, er 1.1, dlc_test.rpf 0.7). Agents write scratch under
       data/scratch/<agent>, not /tmp; /tmp is cleaned at boot only. (all)
-- [ ] S7. 13 build dirs (~4.5 GB) go away with item 8.
+- [x] S7. 13 build dirs (~4.5 GB) go away with item 8. (volumes, 00:01: 31 stale build dirs deleted, 2.1 GB, plus
+      the old headcheck build dirs 0.5 GB; dev builds are data/worktrees/<agent>/build)
 - [ ] S8. Agent logs .agent 1.1 GB: rotate logs older than 2 days.
 
 ## Hardware (nothing unhealthy; two things to fix)
