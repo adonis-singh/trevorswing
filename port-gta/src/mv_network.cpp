@@ -316,6 +316,7 @@ struct Instance::Inst {
   float time = 0, duration = 0;
   float advance = 0;   // +0x38: seconds moved this update
   float tagStart = 0;  // +0x34: tags are reported from here to `time`
+  bool updated = false;
   bool phaseSet = false;
   float phase = 0;
   std::unique_ptr<Synchronizer> sync;  // Blend, AddSubtract, Merge, BlendN with Tag sync
@@ -531,9 +532,9 @@ struct Eval {
   }
 
   // `w`: the weight of this node for tag reporting, the product of blend and transition weights up to the nearest
-  // enclosing state machine; a state machine restarts it at 1 for its layers that have weight, an inlined machine
-  // passes it through (heels in ts_run_stop, sync_sprint_stop and sync_terrain). Clip tags below kTagWeight are not
-  // reported (0x1fc8080).
+  // enclosing state machine. A state machine gives each of its layers 1, whatever its own weight; an inlined machine
+  // passes its weight through (heels in ts_run_stop, sync_sprint_stop and sync_terrain 5830). Clip tags below
+  // kTagWeight are not reported (0x1fc8080).
   static constexpr float kTagWeight = 0.01f;
 
   void update(Instance::Inst& in, float dt, float w) {
@@ -576,16 +577,14 @@ struct Eval {
           l.t = l.duration > 0 ? std::min(1.f, l.t + dt / l.duration) : 1.f;
         }
         for (size_t i = 0; i < in.layers.size(); i++) {
-          // A layer reports no tags on its first update when its transition has no synchronizer or its state's root
-          // is not an inlined machine (walk->run at sync_terrain 5812 and 5942; 279eb820->2ff5e9c0 at sync_sprint_stop
-          // 2094 reports).
-          const bool silent = i > 0 && (!in.layers[i].sync || !inlinedRoot(*in.layers[i].state)) &&
-                              in.layers[i].duration > 0 && in.layers[i].tPrev == 0;
+          // A layer reports no tags on its first update, down to the state machines below it (sync_terrain 5842:
+          // a92d8deb's new layer is silent; 5863: a5d0de6f's new layer reports from its inner machines).
+          const bool silent = i > 0 && in.layers[i].duration > 0 && in.layers[i].tPrev == 0;
           float lw = silent ? 0.f : w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
           for (size_t j = i + 1; j < in.layers.size(); j++) lw *= 1 - curve(in.layers[j].modifier, in.layers[j].t);
           const bool was = leaving;
           leaving = was || i + 1 < in.layers.size();
-          update(*in.layers[i].state, dt, n.type == NodeType::StateMachine && lw > 0 ? 1.f : lw);
+          update(*in.layers[i].state, dt, n.type == NodeType::StateMachine && !silent ? 1.f : lw);
           leaving = was;
           if (in.layers[i].sync) transitionSync(in, i);
         }
@@ -634,7 +633,12 @@ struct Eval {
         };
         float p0 = phase(in.tagStart), p1 = phase(in.time);
         in.tagStart = in.time;
+        const bool first = !in.updated;
+        in.updated = true;
         if (w < kTagWeight) return;
+        // A clip that does not loop reports no tags on its first update (walktorun_right's phase-0 heel at sync_terrain
+        // 5812 is not reported, run_turn_r2's at 5863 is). Measured; the exe's cause is not located.
+        if (first && !in.looped) return;
         if (!(p1 > p0) && !(in.looped && wrapped)) return;
         bool wrap = !(p1 > p0);
         for (auto& e : cd.events) {
