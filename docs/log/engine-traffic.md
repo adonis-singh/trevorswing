@@ -3,68 +3,13 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff
+## Handoff (07:28)
 
-- **State (2026-10-01 07:12):** paths, node queries, node pair, driving controls and the route search wander
-  are ported and bit-exact against the mapped exe. Since 06:30 the cruise task is translated with
-  `engine/tools/lift.py` (as engine-world and engine-vehicle do) instead of ported by hand: GTA-layout objects,
-  every GTA global named by RVA (`gdXXXXXXX` arrays in `engine/src/traffic/lifted.cpp`), virtual calls dispatched
-  on the slot's GTA function (`--site X=@RVA,...`), the route search calls bound to my port. RE:
-  `docs/re-gta/paths.md`, `docs/re-gta/traffic.md`.
-  - Build dir: `data/scratch/engine-traffic/build2` (repo-root CMake; the old `build` dir has no msm2port).
-    Paths cache: `data/engine/cache/paths.tsc`.
-  - Route search (b5e9352): `tse_route_oracle ... 1000000` = 1M searches, 0 mismatches on all 8 checks.
-  - Cruise task (4dfbb21, 96d5bda, c1017a4, 9579055): `tse_cruise_oracle data/engine/cache/paths.tsc
-    data/gta-re/GTA5_Enhanced.dump.exe 20000`: follow-route build 0x1621d30 20,000/0; state 0 OnEnter 0xf87830 +
-    OnUpdate 0xf87c30 20,000/0 (states after: 2 cruising 14,589, 5: 2,952, 10: 2,459); state 2 OnEnter 0xf87fb0
-    on the tasks state 0 left in state 2, 29,178 checks / 0 (drivers in 10,221, speed zones in 2,903); arena +
-    globals + rand/MWC/viewport/probe-and-delete log equal. Changed statements are caught in every translation.
-    Regenerate with `engine/tools/traffic/lift.sh`; `lift.sh check RVA` lists what in a tree does not translate.
-  - Host functions the program sets: `gProbeStart/Poll/Cancel` (navmesh path server line test, three-point-turn
-    check 0xf8a7c0), `gNavmeshLoaded` (0x11320b0), `gAlloc` (task pool 0x1392b0), `gDeleteTask` (deleting
-    destructor of a subtask replaced by SetSubTask). The ped personality table pointer `gd471d3d0+8` must be set
-    by the program (pedpersonality.meta, 0xb8 per entry; driving ability min/max at +0x7a/+0x7b).
-  - Objects hold GTA vtable addresses (0x14xxxxxxx; `gtaVtable(rva)` in lifted.cpp). The oracle has the dump
-    mapped there. **The engine program still has to map the vtables it uses at their GTA addresses** (cruise
-    0x2648950, 0x264ae10, 0x264b0c0, 0x264cb20, 0x262d9a0, 0x26a8dc0, automobile 0x263bf70/0x263e0f0/0x263ee40).
-  - Not ported (fatal when reached): state 4 route to target (0x161ae70), flags 0x200080 next node (0x161faf0),
-    flags 0x20 keep-ahead in state 0, f5e2d0 lane pass, vehicle gadgets (driving flag 0x100000).
-- **Next:** cruise state 2 OnUpdate 0xf881d0 (114 functions; `lift.sh check f881d0` lists 21 open items: lane
-  change 0xf86ae0, rand in the route code, jump tables 0xeb7e40/0xeb7f10/0xf7acc0, critical sections in
-  0x1168c30), then the 0x1cc / 0x1cb subtasks (lift, replacing the hand port), the vtable mapping, vehicle
-  population and ambient peds.
-
-### Older state (2026-10-01 04:20)
-
-- The path graph and the closest-vehicle-node search are ported and bit-exact against the mapped GTA5_Enhanced
-  dump.
-  - Import: `dotnet <tsimport>/tsimport.dll --paths ~/Games/GTAV <out_dir>` writes `paths.tsc` and
-    `import_report_paths.json`. Current output: 274 regions, 77,437 nodes, 161,630 links, 3,111 junctions.
-    My scratch copy is in `data/scratch/engine-traffic/cache/`.
-  - Build: `cmake -S build/engine-only-src -B <build> -G Ninja -DCMAKE_CXX_COMPILER=clang++
-    -DCMAKE_C_COMPILER=clang && cmake --build <build> --target tse_paths_oracle`.
-  - Test: `<build>/engine/tse_paths_oracle <paths.tsc> data/gta-re/GTA5_Enhanced.dump.exe [queries]`.
-    ctest `paths_oracle` expects `data/engine/cache/paths.tsc`, which is not written there yet.
-- **Verified (in-process against the exe, 5,000,000 random queries, 89 s):**
-  - node_position: 75,640 checks, 0 mismatches
-  - segment_dist: 2,000,000 checks, 0 mismatches
-  - node_link_dist: 75,640 checks, 0 mismatches
-  - axis_alignment: 75,640 checks, 0 mismatches
-  - closest_in_region: 5,000,000 checks, 0 mismatches
-  - closest_to_coors: 5,000,000 checks, 0 mismatches. 2,182,207 of these queries returned a node.
-- **Open:**
-  - Which .ynd set the game loads (update.rpf or mpvalentines). `engine/tools/gta_paths_probe.py <out>` needs
-    the gta5 lock. It dumps the live region table and records GET_CLOSEST_VEHICLE_NODE and
-    GET_NTH_CLOSEST_VEHICLE_NODE_ID_WITH_HEADING results.
-  - Not ported: the zone filter (0x12d5070) and the z <= -200 ground path.
-- **Driving controls (2026-10-01 04:40):** the GoToPointAutomobile batch step and its control functions are
-  ported in `engine/src/traffic/goto_point.cpp`. `tse_drive_oracle <dump> [cases]` ran 3,000,000 cases with 0
-  mismatches on all five checks, and 6 of 6 mutations were caught. The task chain is in
-  `docs/re-gta/traffic.md`.
-- **Next:**
-  - GoToPointWithAvoidance (0x1cc, batch 0x443bec0 via 0xf78a20).
-  - The cruise task's route: node list 0x161b5b0, follow-route helper, target coords and speed 0xf8b570.
-  - Then vehicle population and ambient peds.
+State: 07f3752. The cruise task's state 0 OnEnter/OnUpdate (0xf87830/0xf87c30), the follow-route build 0x1621d30, the state 2
+OnEnter 0xf87fb0 and the state 2 OnUpdate 0xf881d0 (with the route search 0x16150f0) are translated with lift.py through
+engine/tools/traffic/lift.sh, and tse_cruise_oracle passes them at 20000 cases. engine/tools/traffic/coverage.sh shows
+which translated blocks the oracle reaches. Next: traffic.spec recording (real states and tunables), replay test, then
+the engine-side GTA vtable mapping and the cruise FSM dispatch. The gta5 lock was held by gta-re at 07:27.
 
 ## 2026-10-01 04:20 — Closest vehicle node, bit-exact
 
@@ -118,3 +63,13 @@ driving AI and ambient peds.
   stationary branch at 0xf8b831), a pending subtask at +0x28 in 20% (deleted through the log), script speed zones
   around the vehicle in 20%. Changed statements caught: f8b708 25 cases of 1470, f8b831 391, f41029 1, the
   removed delete 293 (2000-case runs).
+
+## Cruise state 2 OnUpdate, translated (07:28)
+
+0xf881d0 calls the route search 0x16150f0 itself, so the hand port (route_search.cpp) is no longer bound into the
+translation; the whole search is translated. New host functions: gCameraFrame (0xd6ba20) and gSphereVisible
+(0x160e10). Scene fixes the update needed (each found as an exe-side crash on random bytes): the scanner lists in the
+intelligence (+0x20 count +0xa0, +0xc8 count +0x148), the lane-change entity at cruise +0x598 (an entity pointer, not a
+pointer to the lane-change block), intelligence +0x8a0 (another entity), and the attachment chain entity +0x50 -> +0x48
+(node: flags +0x5c, parent +0). The table at 0x44c14e0 is 0xc0 bytes: the second half at 0x44c1520 is indexed up to
+31*4+3, so 0x44c159c is inside it (gd44c1590 is gone). Results: see the board post at 07:28.
