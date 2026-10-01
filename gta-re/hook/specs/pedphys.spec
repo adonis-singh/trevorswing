@@ -138,22 +138,26 @@ hook pp_camheading 15f120
   when rcx == [[img+0x434a958]+8]
   pre regs
   post regs
+  callers 18f0a6f-18f0a70
   max_calls_per_frame 8
 hook pp_camheading2 15f480
   when rcx == [[img+0x434a958]+8]
   pre regs
   post regs
+  callers 18f0cc9-18f0cca
   max_calls_per_frame 8
 # player camera-mode query 0x1b5f3d0(ped, 0, 1, 1, 1, 1) and player control object 0x1b806f0(ped) of CalcDesiredVelocity
 hook pp_q1b5f3d0 1b5f3d0
   when rcx == [[img+0x434a958]+8]
   pre regs
   post regs
+  callers 18f0219-18f021a 1b6c00f-1b6c010
   max_calls_per_frame 64
 hook pp_q1b806f0 1b806f0
   when rcx == [[img+0x434a958]+8]
   pre regs
   post regs
+  callers 18f09ea-18f09eb 18f0bc4-18f0bc5
   max_calls_per_frame 64
 # ProcessPhysics 0x1b67620 callees, call counts only (which paths the player takes)
 hook pc_1b43ae0 1b43ae0
