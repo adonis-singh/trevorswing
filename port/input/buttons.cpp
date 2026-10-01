@@ -136,6 +136,28 @@ bool ButtonPressed(const ButtonCache& c, uint32_t hash, float window, bool evenC
   return p >= now - static_cast<double>(window);
 }
 
+bool ButtonHeld(const ButtonCache& c, uint32_t hash, float minHold, float maxAge, bool evenConsumed, bool inputHeld,
+                double now) {
+  const int i = lookup(c, hash);
+  if (i < 0) return false;
+  const uint32_t s = slot(uint32_t(i));
+  if (!evenConsumed && c.get<double>(s + kSupp) >= c.get<double>(s + kDown)) return false;
+  const double p = c.get<double>(s + kPress);
+  if (!inputHeld && 0.0 > p) return false;
+  const uint32_t f = c.get<uint32_t>(s + kFlags);
+  const bool down = f >> 1 & 1, held = inputHeld && (f & 4);
+  const bool recent = static_cast<double>(maxAge) >= now - c.get<double>(s + kRel);
+  const bool pressedNow = !(now < p || now > p);
+  if (!(down || held || recent || pressedNow)) return false;
+  return !(minHold > c.get<float>(s + kHold));
+}
+
+float ButtonHoldTime(const ButtonCache& c, uint32_t hash, double now) {
+  const int i = lookup(c, hash);
+  if (i < 0) return 0.0f;
+  return static_cast<float>(now - c.get<double>(slot(uint32_t(i)) + kSupp));
+}
+
 bool ButtonDown(const ButtonCache& c, uint32_t hash, bool downOnly) {
   const int i = lookup(c, hash);
   if (i < 0) return false;

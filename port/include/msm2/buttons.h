@@ -49,6 +49,13 @@ void ButtonCacheUpdate(ButtonCache& c, double now, double inputDt, ButtonCacheEn
 // (sinceDown: went down within it) and, unless evenConsumed, not consumed since.
 bool ButtonPressed(const ButtonCache& c, uint32_t hash, float window, bool evenConsumed, bool sinceDown,
                    double now);
+// 0x1056430(cache, hash, minHold, maxAge, evenConsumed, inputHeld): unless evenConsumed, not consumed since it went
+// down; down (or, with inputHeld, its input held), released within maxAge or pressed this instant, and held for at
+// least minHold. Without inputHeld a pending or cancelled press is not held.
+bool ButtonHeld(const ButtonCache& c, uint32_t hash, float minHold, float maxAge, bool evenConsumed, bool inputHeld,
+                double now);
+// 0x1056290(cache, hash): now - the slot's +0x40, 0 for an unbound or blocked action.
+float ButtonHoldTime(const ButtonCache& c, uint32_t hash, double now);
 // Input_ActionDown 0x1056910(cache, hash, downOnly).
 bool ButtonDown(const ButtonCache& c, uint32_t hash, bool downOnly);
 // HeroButtonCache_Consume 0x1056b90(cache, hash, window, skipHash, shared): suppresses new presses of the

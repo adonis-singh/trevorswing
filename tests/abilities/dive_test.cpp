@@ -5,9 +5,9 @@
 #include <cstdio>
 #include <cstring>
 
-#include "input_model.h"
 #include "kids.h"
 #include "msm2/abilities_dive.h"
+#include "msm2/buttons.h"
 
 using namespace msm2;
 using namespace msm2::abilities;
@@ -23,14 +23,15 @@ float time_in_state(const st::Node& c, std::span<const uint8_t> drv) {
 struct FallEnv final : FallDiveEnv {
   Kids& k;
   const st::Node& c;
-  std::span<const uint8_t> in;
+  input::ButtonCache in;
   double now;
   float f3a4;
   bool probe;
   int nSetDive = 0;
   FallEnv(Kids& k, const st::Node& c, float f3a4, bool probe)
-      : k(k), c(c), in(c.pre_dump("input")), now(st::load<double>(c.pre_dump("clock"), 0x18)), f3a4(f3a4),
-        probe(probe) {}
+      : k(k), c(c), now(st::load<double>(c.pre_dump("clock"), 0x18)), f3a4(f3a4), probe(probe) {
+    std::memcpy(in.b, c.pre_dump("input").data(), sizeof in.b);
+  }
   float ProcessorF3a4() override { return f3a4; }
   void ProcessorSetDive() override { nSetDive++; }
   bool HasInput() override { return true; }
@@ -39,7 +40,7 @@ struct FallEnv final : FallDiveEnv {
     if (auto p = c.dump(0, "inptr")) k.u32(q, (uint32_t)q->pre_regs().rcx, (uint32_t)st::load<uint64_t>(*p), "input object");
   }
   bool Pressed(uint32_t action, float window) override {
-    const bool r = ab::action_pressed(in, now, action, window, false, false);
+    const bool r = input::ButtonPressed(in, action, window, false, false, now);
     if (probe)
       if (auto* q = k.take("in_pressed")) {
         check_query(q, action);
@@ -49,7 +50,7 @@ struct FallEnv final : FallDiveEnv {
     return r;
   }
   bool Held(uint32_t action, float minHold, float maxAge, bool mode) override {
-    const bool r = ab::action_held(in, now, action, minHold, maxAge, mode, false);
+    const bool r = input::ButtonHeld(in, action, minHold, maxAge, mode, false, now);
     if (probe)
       if (auto* q = k.take("in_held")) {
         check_query(q, action);
@@ -63,7 +64,7 @@ struct FallEnv final : FallDiveEnv {
     return r;
   }
   float HoldTime(uint32_t action) override {
-    const float r = ab::action_hold_time(in, now, action);
+    const float r = input::ButtonHoldTime(in, action, now);
     if (probe)
       if (auto* q = k.take("in_holdtime")) {
         check_query(q, action);
