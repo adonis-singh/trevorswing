@@ -23,7 +23,6 @@ hook wanted_update 12c8eb0
   pre dispatch img+0x4716040 0x1040
   pre thresholds [img+0x4716f98] 0x18
   pre sp_radius [img+0x4716fa8] 0x18
-  pre mp_radius [img+0x4716fb8] 0x18
   pre points_cap img+0x28e27fc 4
   pre speeding_speed img+0x47d930c 4
   pre search_pool img+0x471b0b8 0x190
@@ -31,6 +30,7 @@ hook wanted_update 12c8eb0
   pre crime_mode img+0x4713334 4
   pre max_level img+0x28e1198 4
   pre ped_net [rcx+0x4e0]+0xd0 8
+  pre crime_hash img+0x4713270 0xc4
   post wanted @rcx 0x4f0
   post witnesses [@rcx+0xd0] 0x900
   max_calls_per_frame 4
@@ -50,7 +50,11 @@ hook wanted_set_level 12c89f0
   pre thresholds [img+0x4716f98] 0x18
   pre points_cap img+0x28e27fc 4
   pre speeding_speed img+0x47d930c 4
+  pre ped_net [rcx+0x4e0]+0xd0 8
+  pre witnesses [rcx+0xd0] 0x900
+  pre max_level img+0x28e1198 4
   post wanted @rcx 0x4f0
+  post witnesses [@rcx+0xd0] 0x900
 
 hook wanted_spotted 12cb8e0
   pre regs
@@ -63,6 +67,13 @@ hook wanted_spotted 12cb8e0
   pre frame img+0x2e97238 0x44
   pre dispatch img+0x4716040 0x1040
   pre speeding_speed img+0x47d930c 4
+  pre network img+0x29cb211 1
+  pre g4738fbc img+0x4738fbc 4
+  pre thresholds [img+0x4716f98] 0x18
+  pre points_cap img+0x28e27fc 4
+  pre ped_net [rcx+0x4e0]+0xd0 8
+  pre witnesses [rcx+0xd0] 0x900
+  pre max_level img+0x28e1198 4
   pre cop_flags rdx+0x1090 0x10
   pre cop_last rdx+0x11c0 0x10
   pre cop_range [rdx+0x10a0]+0xcf0 0x10
@@ -70,6 +81,7 @@ hook wanted_spotted 12cb8e0
   pre cop_vehicle_ptr rdx+0x1530 8
   pre cop_pos rdx+0x90 0x10
   post wanted @rcx 0x4f0
+  post witnesses [@rcx+0xd0] 0x900
 
 hook wanted_9c50 12c9c50
   pre wanted rcx 0x4f0
@@ -79,7 +91,9 @@ hook wanted_9d40 12c9d40
   post wanted @rdx 0x4f0
 hook wanted_a870 12ca870
   pre wanted rcx-0x410 0x4f0
+  pre witnesses [rcx-0x340] 0x900
   post wanted @rcx-0x410 0x4f0
+  post witnesses [@rcx-0x340] 0x900
 hook wanted_a8e0 12ca8e0
   pre wanted rcx 0x4f0
   post wanted @rcx 0x4f0
@@ -153,7 +167,11 @@ hook wanted_report 12cc6b0
   pre speeding_speed img+0x47d930c 4
   pre crime_info [img+0x4716660] 0xc00
   pre crime_mode img+0x4713334 4
+  pre crime_hash img+0x4713270 0xc4
+  pre witnesses [rcx+0xd0] 0x900
+  pre max_level img+0x28e1198 4
   post wanted @rcx 0x4f0
+  post witnesses [@rcx+0xd0] 0x900
 # Witness dispatch (the CWanted +0x410 witness manager, not ported): the record before and after.
 hook wanted_witness_report 12d32b0
   pre wanted rcx-0x410 0x4f0

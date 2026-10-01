@@ -1,14 +1,17 @@
-// Replays CWanted::Update 0x12c8eb0, the level from points 0x12c89f0 and the spotted report 0x12cb8e0 (the port,
-// engine/src/ambient/wanted.cpp) on recordings made with gta-re/hook/specs/wanted.spec. For every recorded call, the
-// recorded object, arguments and globals go into the port. Each host call takes the next recorded call of that callee
-// inside the same call (by record order and thread): the port's object must equal that callee's pre dump, and then
-// becomes its post dump. The rand() draw of a difficulty refresh is found from the recorded result (0x12cdd30's pre
-// object and return value). Checked: every intermediate object, the calls made, and the object after the call.
+// Replays the CWanted port (engine/src/ambient/wanted.cpp) on recordings made with gta-re/hook/specs/wanted.spec:
+// Update 0x12c8eb0, the level from points 0x12c89f0, the spotted report 0x12cb8e0, raise to a level 0x12be1b0, set
+// the level 0x12cca70 and report a crime 0x12cc6b0, each where the game entered it outside the others. The recorded
+// object, witness records, arguments and globals go into the port. Each host call takes the next recorded call of
+// that callee inside the same call (by record order and thread): the port's object (and the witness records, where
+// the callee dumps them) must equal that callee's pre dump, and then becomes its post dump. The rand() draw of a
+// difficulty refresh is found from the recorded result (0x12cdd30's pre object and return value). Checked: every
+// intermediate object, the calls made, and the object and witness records after the call.
 //
 //   tse_wanted_replay <recording dir> [...]
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -26,6 +29,11 @@ namespace {
     std::exit(2);
 }
 
+bool has(const ts::Call& c, int phase, const char* label) {
+    for (const auto& def : c.hook->dumps)
+        if (def.phase == phase && def.label == label) return true;
+    return false;
+}
 std::optional<std::span<const uint8_t>> dump(const ts::Call& c, int phase, const char* label) {
     const ts::CallRecord* cr = phase ? c.post : c.pre;
     for (const auto& def : c.hook->dumps)
@@ -48,11 +56,30 @@ Wanted toWanted(std::span<const uint8_t> d) {
     return w;
 }
 
-// The hooks whose calls the port makes through WantedHost, and the ported functions (entered, not answered).
-const std::set<std::string> kPorted = {"wanted_update", "wanted_set_level", "wanted_spotted", "wanted_difficulty"};
+// The first differing byte of n bytes, or an empty string.
+std::string firstDiff(const void* port, const void* game, size_t n) {
+    const uint8_t* a = static_cast<const uint8_t*>(port);
+    const uint8_t* b = static_cast<const uint8_t*>(game);
+    for (size_t o = 0; o < n; o++)
+        if (a[o] != b[o]) {
+            char buf[64];
+            std::snprintf(buf, sizeof buf, "+0x%zx (port %02x, game %02x)", o, a[o], b[o]);
+            return buf;
+        }
+    return {};
+}
+
+constexpr int kWitnesses = 16;  // the 0x900-byte witnesses dumps
+
+// The ported functions: the replay enters them and skips their records inside other calls.
+const std::set<std::string> kPorted = {"wanted_update", "wanted_set_level", "wanted_spotted", "wanted_difficulty",
+                                       "wanted_crime",  "wanted_set",       "wanted_report",  "wanted_a8e0"};
+const std::set<std::string> kEntries = {"wanted_update", "wanted_set_level", "wanted_spotted",
+                                        "wanted_crime",  "wanted_set",       "wanted_report"};
 const std::set<std::string> kAll = {"wanted_update", "wanted_set_level", "wanted_spotted", "wanted_difficulty",
+                                    "wanted_crime", "wanted_set", "wanted_report", "wanted_witness_report",
                                     "wanted_9c50", "wanted_9d40", "wanted_a870", "wanted_a8e0", "wanted_ab80",
-                                    "wanted_aed0", "wanted_cb100", "wanted_crime", "wanted_attach", "wanted_d3ff30",
+                                    "wanted_aed0", "wanted_cb100", "wanted_attach", "wanted_d3ff30",
                                     "wanted_area_add", "wanted_stats_ready", "wanted_character", "wanted_create3f8",
                                     "wanted_a0fac0", "wanted_dispatch_delay"};
 
@@ -83,17 +110,19 @@ struct Replay {
 };
 
 struct Stats {
-    uint64_t calls = 0, failed = 0, callees = 0, refreshes = 0, levelChanges = 0;
+    uint64_t calls = 0, failed = 0, callees = 0, refreshes = 0, levelChanges = 0, crimes = 0, witnessReports = 0;
 };
 
-// Answers the port's host calls from the calls recorded inside one call.
+// Answers the port's host calls from the calls recorded inside one call. The port's object points at the replay's
+// copy of the witness records; the game's pointer is put back for every comparison.
 struct RecordedHost : WantedHost {
     std::vector<const Entry*> nested;
     size_t cursor = 0;
-    Wanted* w = nullptr;
     const uint64_t* pool = nullptr;
+    WantedWitness* local = nullptr;
+    WantedWitness* gameWitnesses = nullptr;
     std::string error;
-    uint64_t callees = 0;
+    uint64_t callees = 0, witnessReports = 0;
 
     void fail(const std::string& m) {
         if (error.empty()) error = m;
@@ -129,20 +158,29 @@ struct RecordedHost : WantedHost {
         while (cursor < nested.size() && kPorted.count(*nested[cursor]->name)) cursor++;
         if (cursor < nested.size()) fail("the game also called " + *nested[cursor]->name);
     }
+    void checkObject(const char* what, const Wanted& obj, std::span<const uint8_t> game) {
+        Wanted p = obj, g = toWanted(game);
+        p.witnesses = gameWitnesses;
+        if (auto d = firstDiff(&p, &g, sizeof g); !d.empty())
+            fail(std::string("object ") + what + " differs at " + d);
+    }
+    void takeObject(Wanted& obj, std::span<const uint8_t> game) {
+        obj = toWanted(game);
+        if (obj.witnesses != gameWitnesses) fail("the game moved the witness records");
+        obj.witnesses = local;
+    }
     void objectCall(const char* name, Wanted& obj) {
         const Entry* e = next(name);
         if (!e) return;
-        Wanted pre = toWanted(need(e->call, 0, "wanted"));
-        if (std::memcmp(&pre, &obj, sizeof obj) != 0) {
-            const uint8_t* a = reinterpret_cast<const uint8_t*>(&obj);
-            const uint8_t* b = reinterpret_cast<const uint8_t*>(&pre);
-            size_t o = 0;
-            while (a[o] == b[o]) o++;
-            char buf[160];
-            std::snprintf(buf, sizeof buf, "object before %s differs at +0x%zx (port %02x, game %02x)", name, o, a[o], b[o]);
-            fail(buf);
+        checkObject((std::string("before ") + name).c_str(), obj, need(e->call, 0, "wanted"));
+        takeObject(obj, need(e->call, 1, "wanted"));
+        if (has(e->call, 0, "witnesses")) {
+            auto pre = dump(e->call, 0, "witnesses"), post = dump(e->call, 1, "witnesses");
+            if (!pre || !post) return;
+            if (auto d = firstDiff(local, pre->data(), pre->size()); !d.empty())
+                fail(std::string("witness records before ") + name + " differ at " + d);
+            std::memcpy(local, post->data(), post->size());
         }
-        obj = toWanted(need(e->call, 1, "wanted"));
     }
     uint8_t al(const char* name) {
         const Entry* e = next(name);
@@ -159,7 +197,6 @@ struct RecordedHost : WantedHost {
         float v = pending("wanted_crime") ? 1e4f : 0.0f;
         out[0] = v, out[1] = 0.0f, out[2] = 0.0f;
     }
-    void reportCrime(Wanted& obj) override { objectCall("wanted_crime", obj); }
     void markVehicle() override {}
     bool attachedPosition(float out[4]) override {
         const Entry* e = next("wanted_attach");
@@ -185,8 +222,8 @@ struct RecordedHost : WantedHost {
     void statOp(uint32_t, int32_t, float, int32_t) override {}
     void perFrame(uint32_t fn, Wanted& obj) override {
         static const std::pair<uint32_t, const char*> kNames[] = {{0x12c9c50, "wanted_9c50"}, {0x12c9d40, "wanted_9d40"},
-                                                                   {0x12ca870, "wanted_a870"}, {0x12ca8e0, "wanted_a8e0"},
-                                                                   {0x12cab80, "wanted_ab80"}, {0x12caed0, "wanted_aed0"}};
+                                                                   {0x12ca870, "wanted_a870"}, {0x12cab80, "wanted_ab80"},
+                                                                   {0x12caed0, "wanted_aed0"}};
         for (const auto& [f, n] : kNames)
             if (f == fn) return objectCall(n, obj);
         fatal("unknown per-frame callee");
@@ -201,11 +238,50 @@ struct RecordedHost : WantedHost {
         return e ? static_cast<int32_t>(e->call.post_regs().rax) : 0;
     }
     void cb100(Wanted& obj) override { objectCall("wanted_cb100", obj); }
+    void witnessReport(Wanted& obj, WantedWitness& r) override {
+        const Entry* e = next("wanted_witness_report");
+        if (!e) return;
+        witnessReports++;
+        checkObject("before wanted_witness_report", obj, need(e->call, 0, "wanted"));
+        if (auto d = firstDiff(&r, need(e->call, 0, "record").data(), sizeof r); !d.empty())
+            fail("witness record before wanted_witness_report differs at " + d);
+        takeObject(obj, need(e->call, 1, "wanted"));
+        std::memcpy(&r, need(e->call, 1, "record").data(), sizeof r);
+    }
 };
 
-WantedTuning tuning(const ts::Call& c, bool radii) {
-    auto d = need(c, 0, "dispatch");  // 0x4716040
+// Everything one entry call reads besides the object, from that call's dumps.
+struct Inputs {
+    WantedFrame f{};
     WantedTuning t{};
+    WantedCrimeInfo crimeInfo[0xc00 / sizeof(WantedCrimeInfo)];
+    uint64_t pool[0x32];
+    WantedWitness witnesses[kWitnesses];
+    bool witnessesRead = false;
+};
+
+void inputs(const ts::Call& c, const Wanted& w, Inputs& in) {
+    WantedFrame& f = in.f;
+    WantedTuning& t = in.t;
+    std::memcpy(f.pedPos, need(c, 0, "ped_pos").data(), 16);
+    auto p = need(c, 0, "ped_flags");  // ped +0x1080
+    f.pedAttached = at<uint8_t>(p, 0x14a2 - 0x1080) & 2;
+    f.pedType2 = (at<uint8_t>(p, 0x1090 - 0x1080) & 3) == 2;
+    f.inVehicle = at<uint8_t>(p, 0x144b - 0x1080) & 0x40;
+    f.hasVehicle = at<uint64_t>(p, 0x1530 - 0x1080) != 0;
+    f.hasPlayerInfo = at<uint64_t>(p, 0x10a8 - 0x1080) != 0;
+    if (at<uint64_t>(need(c, 0, "ped_net"), 0) != 0) fatal("the ped has a network object (story mode only)");
+    f.timerMs = at<uint32_t>(need(c, 0, "timer"), 0);
+    auto fr = need(c, 0, "frame");  // 0x2e97238
+    f.statFrameMs = at<uint32_t>(fr, 0);
+    f.gameTimerMs = at<uint32_t>(fr, 0x30);
+    f.timestep = at<float>(fr, 0x3c);
+    f.frameMs = at<uint32_t>(fr, 0x40);
+    if (at<uint8_t>(need(c, 0, "network"), 0) != 0) fatal("0x29cb211 is set (story mode only)");
+    f.g4738fbc = at<int32_t>(need(c, 0, "g4738fbc"), 0) != 0;
+    f.maxLevel = at<int32_t>(need(c, 0, "max_level"), 0);
+
+    auto d = need(c, 0, "dispatch");  // 0x4716040
     auto g = [&](uint64_t rva) { return rva - 0x4716040; };
     for (int l = 0; l < 6; l++) {
         WantedDifficulty& x = t.difficulty[l];
@@ -223,32 +299,27 @@ WantedTuning tuning(const ts::Call& c, bool radii) {
     t.hiddenDecayMs = at<int32_t>(d, g(0x4716648));
     t.speedingDelayMs = at<uint32_t>(d, g(0x4716640));
     t.evasionBaseSec = at<float>(d, g(0x4716654));
-    t.speedingSpeed = at<float>(need(c, 0, "speeding_speed"), 0);
+    t.graceMs = at<uint32_t>(d, g(0x4716644));
     if (at<uint16_t>(d, g(0x4716fa0)) != 6) fatal("WantedLevelThresholds count is not 6");
-    if (radii) {
-        std::memcpy(t.spRadius, need(c, 0, "sp_radius").data(), sizeof t.spRadius);
-        std::memcpy(t.mpRadius, need(c, 0, "mp_radius").data(), sizeof t.mpRadius);
+    t.speedingSpeed = at<float>(need(c, 0, "speeding_speed"), 0);
+    std::memcpy(t.thresholds, need(c, 0, "thresholds").data(), sizeof t.thresholds);
+    t.pointsCap = at<int32_t>(need(c, 0, "points_cap"), 0);
+    if (has(c, 0, "crime_mode") && at<int32_t>(need(c, 0, "crime_mode"), 0) != 0) fatal("0x4713334 is not 0");
+    if (has(c, 0, "crime_info")) {
+        t.crimeInfoCount = at<uint16_t>(d, g(0x4716668));
+        if (t.crimeInfoCount > std::size(in.crimeInfo)) fatal("more crime infos than the crime_info dump holds");
+        if (t.crimeInfoCount) std::memcpy(in.crimeInfo, need(c, 0, "crime_info").data(), t.crimeInfoCount * sizeof in.crimeInfo[0]);
+        t.crimeInfo = in.crimeInfo;
+        std::memcpy(t.crimeHash, need(c, 0, "crime_hash").data(), sizeof t.crimeHash);
     }
-    return t;
-}
 
-void pedInputs(const ts::Call& c, WantedFrame& f) {
-    std::memcpy(f.pedPos, need(c, 0, "ped_pos").data(), 16);
-    auto p = need(c, 0, "ped_flags");  // ped +0x1080
-    f.pedAttached = at<uint8_t>(p, 0x14a2 - 0x1080) & 2;
-    f.pedType2 = (at<uint8_t>(p, 0x1090 - 0x1080) & 3) == 2;
-    f.inVehicle = at<uint8_t>(p, 0x144b - 0x1080) & 0x40;
-    f.hasVehicle = at<uint64_t>(p, 0x1530 - 0x1080) != 0;
-    f.hasPlayerInfo = at<uint64_t>(p, 0x10a8 - 0x1080) != 0;
-}
-
-void timers(const ts::Call& c, WantedFrame& f) {
-    f.timerMs = at<uint32_t>(need(c, 0, "timer"), 0);
-    auto fr = need(c, 0, "frame");  // 0x2e97238
-    f.statFrameMs = at<uint32_t>(fr, 0);
-    f.gameTimerMs = at<uint32_t>(fr, 0x30);
-    f.timestep = at<float>(fr, 0x3c);
-    f.frameMs = at<uint32_t>(fr, 0x40);
+    if (w.witnessCount > kWitnesses) fatal("more witness records than the witnesses dump holds");
+    if (auto r = dump(c, 0, "witnesses")) {
+        std::memcpy(in.witnesses, r->data(), sizeof in.witnesses);
+        in.witnessesRead = true;
+    } else if (w.witnessCount > 0) {
+        fatal("witness records unreadable at frame " + std::to_string(c.frame));
+    }
 }
 
 // The rand() state whose next step is `next`.
@@ -262,9 +333,8 @@ uint32_t seedBefore(uint32_t next) {
 std::optional<uint32_t> difficultySeed(const Entry& d, const WantedFrame& f, const WantedTuning& t, bool inHeli) {
     Wanted w = toWanted(need(d.call, 0, "wanted"));
     float want = d.call.post_regs().xmm_f(0);
-    WantedDifficultyIn in{w.level,     w.searchCentre[0], w.searchCentre[1], w.decaySec, w.ped != 0,
-                          f.pedPos[0], f.pedPos[1],       inHeli,            f.useRadius, f.network,
-                          f.decayGate};
+    WantedDifficultyIn in{w.level,     w.searchCentre[0], w.searchCentre[1], w.decaySec,  w.ped != 0,
+                          f.pedPos[0], f.pedPos[1],       inHeli,            f.useRadius, f.decayGate};
     for (int r = 0; r < 32768; r++) {
         uint32_t seed = seedBefore(static_cast<uint32_t>(r) << 16);
         uint32_t s = seed;
@@ -292,78 +362,53 @@ void report(Stats& st, const ts::Call& c, const char* what, const std::string& e
     std::printf("\n");
 }
 
-void replayUpdate(const Replay& rp, const Entry& e, Stats& st) {
+void replay(const Replay& rp, const Entry& e, Stats& st) {
     const ts::Call& c = e.call;
     const ts::Regs& regs = c.pre_regs();
-    WantedFrame f{};
-    std::memcpy(f.pos, need(c, 0, "pos").data(), 16);
-    auto veh = dump(c, 0, "arg_vehicle");  // r8 + 0x970
-    f.vehicleSeen = regs.r8 && veh && (at<uint8_t>(*veh, 7) & 2);
-    f.local = static_cast<uint8_t>(regs.r9);
-    f.singlePlayer = at<uint8_t>(need(c, 0, "args"), 0);
-    pedInputs(c, f);
-    if (f.hasPlayerInfo) f.playerInfo274 = at<int32_t>(need(c, 0, "player_info"), 4);
-    if (f.hasVehicle) f.vehicleType = at<uint32_t>(need(c, 0, "ped_vehicle"), 8);
-    timers(c, f);
-    auto cd = need(c, 0, "cooldowns");  // 0x47107c8
-    f.cooldownMs[0] = at<uint32_t>(cd, 8), f.cooldownMs[1] = at<uint32_t>(cd, 0x14), f.cooldownMs[2] = at<uint32_t>(cd, 0);
-    f.useRadius = at<uint8_t>(need(c, 0, "use_radius"), 0);
-    f.network = at<uint8_t>(need(c, 0, "network"), 0);
-    f.decayGate = at<uint8_t>(need(c, 0, "decay_gate"), 0);
-    f.g4738fbc = at<int32_t>(need(c, 0, "g4738fbc"), 0) != 0;
-    WantedTuning t = tuning(c, true);
-    std::memcpy(t.thresholds, need(c, 0, "thresholds").data(), sizeof t.thresholds);
-    t.pointsCap = at<int32_t>(need(c, 0, "points_cap"), 0);
-    uint64_t pool[0x32];
-    std::memcpy(pool, need(c, 0, "search_pool").data(), sizeof pool);
-
     Wanted w = toWanted(need(c, 0, "wanted"));
-    RecordedHost h;
-    h.nested = rp.inside(e);
-    h.pool = pool;
-    uint32_t seed = 0;
-    for (const Entry* n : h.nested)
-        if (*n->name == "wanted_difficulty") {
-            bool inHeli = f.inVehicle && f.hasVehicle && (f.vehicleType & ~1u) == 8;
-            auto s = difficultySeed(*n, f, t, inHeli);
-            if (!s) h.fail("no rand() value reproduces the recorded difficulty");
-            else seed = *s;
-            st.refreshes++;
-        }
-    int32_t level0 = w.level;
-    wantedUpdate(w, f, t, h, seed);
-    h.finish();
-    Wanted game = toWanted(need(c, 1, "wanted"));
-    st.calls++;
-    st.callees += h.callees;
-    st.levelChanges += game.level != level0;
-    if (!h.error.empty() || std::memcmp(&w, &game, sizeof w) != 0) report(st, c, "wanted_update", h.error, w, game);
-}
-
-// 0x12c89f0 and 0x12cb8e0 called outside Update (natives, crime reports), from their own dumps.
-void replayDirect(const Replay& rp, const Entry& e, Stats& st) {
-    const ts::Call& c = e.call;
-    const ts::Regs& regs = c.pre_regs();
-    bool setLevel = *e.name == "wanted_set_level";
-    WantedFrame f{};
-    pedInputs(c, f);
-    timers(c, f);
-    WantedTuning t = tuning(c, false);
-    if (setLevel) {
-        f.network = at<uint8_t>(need(c, 0, "network"), 0);
-        f.g4738fbc = at<int32_t>(need(c, 0, "g4738fbc"), 0) != 0;
-        std::memcpy(t.thresholds, need(c, 0, "thresholds").data(), sizeof t.thresholds);
-        t.pointsCap = at<int32_t>(need(c, 0, "points_cap"), 0);
-    }
+    Inputs in;
+    inputs(c, w, in);
+    WantedFrame& f = in.f;
+    const WantedTuning& t = in.t;
     float pos[4];
     std::memcpy(pos, need(c, 0, "pos").data(), 16);
-    Wanted w = toWanted(need(c, 0, "wanted"));
+
     RecordedHost h;
     h.nested = rp.inside(e);
+    h.pool = in.pool;
+    h.local = in.witnesses;
+    h.gameWitnesses = w.witnesses;
+    w.witnesses = in.witnesses;
     int32_t level0 = w.level;
-    if (setLevel) {
+    uint32_t crimes0 = w.crimeCount;
+    const std::string& name = *e.name;
+    if (name == "wanted_update") {
+        std::memcpy(f.pos, pos, 16);
+        auto veh = dump(c, 0, "arg_vehicle");  // r8 + 0x970
+        f.vehicleSeen = regs.r8 && veh && (at<uint8_t>(*veh, 7) & 2);
+        f.local = static_cast<uint8_t>(regs.r9);
+        f.singlePlayer = at<uint8_t>(need(c, 0, "args"), 0);
+        if (f.hasPlayerInfo) f.playerInfo274 = at<int32_t>(need(c, 0, "player_info"), 4);
+        if (f.hasVehicle) f.vehicleType = at<uint32_t>(need(c, 0, "ped_vehicle"), 8);
+        auto cd = need(c, 0, "cooldowns");  // 0x47107c8
+        f.cooldownMs[0] = at<uint32_t>(cd, 8), f.cooldownMs[1] = at<uint32_t>(cd, 0x14), f.cooldownMs[2] = at<uint32_t>(cd, 0);
+        f.useRadius = at<uint8_t>(need(c, 0, "use_radius"), 0);
+        f.decayGate = at<uint8_t>(need(c, 0, "decay_gate"), 0);
+        std::memcpy(in.t.spRadius, need(c, 0, "sp_radius").data(), sizeof in.t.spRadius);
+        std::memcpy(in.pool, need(c, 0, "search_pool").data(), sizeof in.pool);
+        uint32_t seed = 0;
+        for (const Entry* n : h.nested)
+            if (*n->name == "wanted_difficulty") {
+                bool inHeli = f.inVehicle && f.hasVehicle && (f.vehicleType & ~1u) == 8;
+                auto s = difficultySeed(*n, f, t, inHeli);
+                if (!s) h.fail("no rand() value reproduces the recorded difficulty");
+                else seed = *s;
+                st.refreshes++;
+            }
+        wantedUpdate(w, f, t, h, seed);
+    } else if (name == "wanted_set_level") {
         wantedSetLevelFromPoints(w, f, t, h, pos, static_cast<uint8_t>(regs.r8), static_cast<uint8_t>(regs.r9));
-    } else {
+    } else if (name == "wanted_spotted") {
         WantedCop cop{};
         if (regs.rdx) {
             cop.cop = (at<uint32_t>(need(c, 0, "cop_flags"), 8) & 0x1fc000) == 0x18000;
@@ -376,13 +421,29 @@ void replayDirect(const Replay& rp, const Entry& e, Stats& st) {
         auto args = need(c, 0, "args");
         wantedSpotted(w, f, t, h, regs.rdx ? &cop : nullptr, pos, static_cast<int32_t>(regs.r9), at<uint8_t>(args, 0),
                       at<uint8_t>(args, 8));
+    } else if (name == "wanted_crime" || name == "wanted_set") {
+        auto args = need(c, 0, "args");  // reason, an unused byte, team
+        auto fn = name == "wanted_crime" ? wantedRaiseLevel : wantedSetLevel;
+        fn(w, f, t, h, pos, static_cast<int32_t>(regs.r8), static_cast<uint32_t>(regs.r9), at<int32_t>(args, 0),
+           at<uint8_t>(args, 0x10));
+    } else {
+        auto args = need(c, 0, "args");  // an unused byte, points, victim, team
+        wantedReportCrime(w, f, t, h, static_cast<int32_t>(regs.rdx), pos, static_cast<uint8_t>(regs.r9) != 0,
+                          at<int32_t>(args, 8), at<uint64_t>(args, 0x10), at<uint8_t>(args, 0x18));
     }
     h.finish();
+    w.witnesses = h.gameWitnesses;
     Wanted game = toWanted(need(c, 1, "wanted"));
+    if (h.error.empty() && in.witnessesRead) {
+        auto post = need(c, 1, "witnesses");
+        if (auto d = firstDiff(in.witnesses, post.data(), post.size()); !d.empty()) h.fail("witness records after differ at " + d);
+    }
     st.calls++;
     st.callees += h.callees;
+    st.witnessReports += h.witnessReports;
     st.levelChanges += game.level != level0;
-    if (!h.error.empty() || std::memcmp(&w, &game, sizeof w) != 0) report(st, c, e.name->c_str(), h.error, w, game);
+    st.crimes += game.crimeCount != crimes0;
+    if (!h.error.empty() || std::memcmp(&w, &game, sizeof w) != 0) report(st, c, name.c_str(), h.error, w, game);
 }
 
 }  // namespace
@@ -393,29 +454,27 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         ts::Recording rec = ts::Recording::load(argv[i], kAll);
         Replay rp(rec);
-        Stats up, direct;
-        std::vector<std::pair<size_t, size_t>> updates;  // record positions spanned by Update calls
-        for (const Entry& e : rp.all)
-            if (*e.name == "wanted_update") {
-                replayUpdate(rp, e, up);
-                updates.push_back({e.prePos, e.postPos});
-            }
+        std::map<std::string, Stats> stats;
+        std::map<uint32_t, size_t> openUntil;  // by thread: the end of the entry call being replayed
         for (const Entry& e : rp.all) {
-            if (*e.name != "wanted_set_level" && *e.name != "wanted_spotted") continue;
-            bool nested = false;
-            for (const auto& [a, b] : updates) nested |= e.prePos > a && e.prePos < b;
-            for (const Entry& o : rp.all)
-                if (&o != &e && (*o.name == "wanted_set_level" || *o.name == "wanted_spotted") && e.prePos > o.prePos &&
-                    e.prePos < o.postPos && o.call.pre->tid == e.call.pre->tid)
-                    nested = true;
-            if (!nested) replayDirect(rp, e, direct);
+            if (!kEntries.count(*e.name)) continue;
+            size_t& end = openUntil[e.call.pre->tid];
+            if (e.prePos < end) continue;
+            end = e.postPos;
+            replay(rp, e, stats[*e.name]);
         }
+        std::printf("%s:\n", argv[i]);
         auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
-        std::printf("%s: wanted_update %llu calls (%llu callee answers, %llu difficulty refreshes, %llu level changes), "
-                    "%llu mismatches; set level / spotted outside Update %llu calls (%llu level changes), %llu mismatches\n",
-                    argv[i], u(up.calls), u(up.callees), u(up.refreshes), u(up.levelChanges), u(up.failed), u(direct.calls),
-                    u(direct.levelChanges), u(direct.failed));
-        if (up.failed || direct.failed || !up.calls) rc = 1;
+        uint64_t updates = 0;
+        for (const auto& [name, s] : stats) {
+            std::printf("  %s: %llu calls (%llu callee answers, %llu difficulty refreshes, %llu witness dispatches, "
+                        "%llu level changes, %llu crime count changes), %llu mismatches\n",
+                        name.c_str(), u(s.calls), u(s.callees), u(s.refreshes), u(s.witnessReports), u(s.levelChanges),
+                        u(s.crimes), u(s.failed));
+            if (s.failed) rc = 1;
+            if (name == "wanted_update") updates = s.calls;
+        }
+        if (!updates) rc = 1;
     }
     return rc;
 }

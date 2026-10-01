@@ -13,10 +13,21 @@ struct WantedDifficulty {
     uint8_t decayGated;              // apply the decay only while 0x472daa0 is set
 };
 
-// dispatch.meta CDispatchData, the wanted tunables and the difficulty tables.
+// One crime type's entry in the crime info array (0x4716660, sorted by hash, count 0x4716668).
+struct WantedCrimeInfo {
+    uint32_t hash;            // 0x4713270[crime]
+    uint8_t unk4[0xc];
+    int32_t points;           // 0x10 (0x14 is the multiplayer value)
+    uint8_t unk14[8];
+    uint32_t reportDelayMs;   // 0x1c: a witnessed crime is reported this long after +0x78 (10 s without an entry)
+    uint8_t unk20[8];
+};
+static_assert(sizeof(WantedCrimeInfo) == 0x28);
+
+// dispatch.meta CDispatchData, the wanted tunables and the difficulty tables. Story mode only: the port requires
+// 0x29cb211 (network session) to be 0 and the crime info mode 0x4713334 to be 0 (single player).
 struct WantedTuning {
     float spRadius[6];        // 0x4716fa8 SingleplayerWantedLevelRadius
-    float mpRadius[6];        // 0x4716fb8 MultiplayerWantedLevelRadius
     float heliRadiusScale;    // 0x4717060 InHeliRadiusMultiplier
     WantedDifficulty difficulty[6];
     uint32_t knownMs;         // 0x471664c: how long the police know the position after seeing the player
@@ -30,7 +41,43 @@ struct WantedTuning {
     uint32_t speedingDelayMs;  // 0x4716640: at level 1, a cop seeing a fast vehicle this long after first reports it
     float speedingSpeed;      // 0x47d930c
     float evasionBaseSec;     // 0x4716654
+    uint32_t graceMs;         // 0x4716644: after a level set to 0 for reason 4 or 5, crimes below 2 stars are ignored
+    uint32_t crimeHash[49];   // 0x4713270, by crime type
+    const WantedCrimeInfo* crimeInfo;
+    uint16_t crimeInfoCount;
 };
+
+// A crime in CWanted's ring at +0xe8, newest at +0x3ec + 1 (0x12cc6b0).
+struct WantedCrime {
+    uint64_t victim;          // the report's argument 7
+    int32_t crime;
+    uint32_t gameTimerMs;
+    int32_t points;
+    uint8_t unk14[4];
+};
+
+// A witnessed crime: CWanted +0xd0 holds +0xd8 of these.
+struct WantedWitness {
+    uint64_t unk0;            // compared with +0x60 by 0x12cd760
+    uint8_t unk8[0x38];
+    int32_t unk40;
+    uint8_t unk44[0xc];
+    float pos[4];             // 0x50
+    uint64_t ref;             // 0x60: reference set through 0x33e90
+    int32_t crime;            // 0x68: 0 for a free record
+    int32_t state;            // 0x6c: 2 once reported or given up (0x12cd760)
+    uint64_t victim;          // 0x70
+    uint32_t startMs, durationMs;  // 0x78, 0x7c
+    uint8_t unk80[4];
+    int32_t points;           // 0x84: 0 computes them (0x12cbd40)
+    uint8_t reported;         // 0x88
+    uint8_t thirdPoints;      // 0x89: the report's a
+    uint8_t viaWitnesses;     // 0x8a: reported once the witness manager is done (0x12cd760)
+    uint8_t unk8b;
+    uint8_t unk8c[4];
+};
+static_assert(sizeof(WantedWitness) == 0x90 && offsetof(WantedWitness, crime) == 0x68);
+static_assert(offsetof(WantedWitness, reported) == 0x88 && offsetof(WantedWitness, points) == 0x84);
 
 // CPlayerInfo +0x830. Fields the ported functions touch, at their GTA offsets.
 struct alignas(16) Wanted {
@@ -38,14 +85,15 @@ struct alignas(16) Wanted {
     int32_t pointsToApply;    // 0x20
     int32_t unk24;
     uint32_t unk28;           // 0x28: timer when the level last changed (unless 0x4738fbc)
-    uint32_t pendingNowMs;    // 0x2c: SET_PLAYER_WANTED_LEVEL_NOW applies at this timer (0 none)
+    uint32_t pendingNowMs;    // 0x2c: the pending level (+0xc0) applies at this timer (0 none)
     int32_t msOutsideRadius;  // 0x30
     uint32_t lastCrimeMs;     // 0x34
-    uint8_t unk38[4];
+    float crimeScale;         // 0x38: points of most crime types are this times a per-type factor (0x12cbd40)
     float difficulty;         // 0x3c (0x12cdd30)
     float difficultyAgeSec;   // 0x40
     uint8_t unk44;            // 0x44, 0x404, 0xa0: per-level values set with the level (1/1/0 at level 1 ... 3/10/30 at 5)
-    uint8_t unk45[0xb];
+    uint8_t unk45;            // 0x45: 0xff, or the reporting player's index in a network game
+    uint8_t unk46[0xa];
     float lastSeen[4];        // 0x50: player position when last seen, w = 0
     float searchCentre[4];    // 0x60
     float seenPedPos[4];      // 0x70: the ped's (or its attachment's) position when last seen
@@ -67,29 +115,38 @@ struct alignas(16) Wanted {
     uint8_t outsideFlag;      // 0xb2
     uint8_t unkb3[5];
     int32_t level;            // 0xb8
-    int32_t points;           // 0xbc
+    int32_t points;           // 0xbc: a deferred level, applied by the next crime pipeline call (0x12cce70)
     int32_t pendingPoints;    // 0xc0
     int32_t character;        // 0xc4: stats character (5 = the current one)
     uint64_t searchArea;      // 0xc8: reference set through 0x33e90
-    uint8_t* witnesses;       // 0xd0: records of 0x90 bytes; +0x68 int, +0x88 byte
+    WantedWitness* witnesses;  // 0xd0
     int32_t witnessCount;     // 0xd8
-    uint8_t unkdc[0x3e8 - 0xdc];
-    uint64_t unk3e8;
-    uint32_t unk3f0;
+    uint8_t unkdc[8];
+    uint32_t unke4;
+    WantedCrime crimes[32];   // 0xe8
+    uint32_t crimeTail, crimeHead, crimeCount;  // 0x3e8, 0x3ec (next write, counts down), 0x3f0
     uint8_t unk3f4[4];
     uint64_t obj3f8;          // 0x3f8: created by 0x1a16da0(ped) while wanted, released by 0x1a16cd0
     float unk400;             // 0x400: seconds, += timestep; 1e8 when the level drops to 0
     uint8_t unk404;
-    uint8_t unk405[0x4c0 - 0x405];
+    uint8_t unk405[0xb];
+    struct {
+        uint8_t unk0[0x20];
+        uint8_t active;
+        uint8_t unk21[0xf];
+    } witnessSlots[3];        // 0x410: the witness manager's three slots (0x12ca870)
+    uint64_t witnessOwner;    // 0x4a0: the witness manager's CWanted, this object
+    uint8_t unk4a8[0x18];
     uint8_t levelFlagsSeen;   // 0x4c0: (flagsA2 & 7) != 0 at the last re-evaluation
     uint8_t unk4c1;           // 0x4c1: set by every level change
     uint8_t unk4c2, unk4c3;
-    uint8_t unk4c4[4];
+    uint32_t graceUntilMs;    // 0x4c4: see WantedTuning::graceMs
     uint32_t unk4c8;          // 0x4c8: game timer when the level dropped to 0
     float unk4cc;             // 0x4cc: on a gain from 0, 0x4716654 (+ 0x12cb770 if +0x4c1); -1 when a cop sees
     uint8_t unk4d0[4];
-    int32_t unk4d4;           // 0x4d4: 3 or 5 run the ped/audio resets when the level drops to 0
-    uint8_t unk4d8[8];
+    int32_t unk4d4;           // 0x4d4: the reason of the last level set; 3 or 5 run the ped/audio resets on a drop to 0
+    uint32_t unk4d8;          // 0x4d8: game timer of the last level set to 0 for reason 5
+    uint8_t unk4dc[4];
     uint64_t ped;             // 0x4e0
     uint8_t unk4e8[8];
 };
@@ -98,8 +155,11 @@ static_assert(offsetof(Wanted, lastSeen) == 0x50 && offsetof(Wanted, knownUntilM
 static_assert(offsetof(Wanted, flags) == 0xa3 && offsetof(Wanted, level) == 0xb8 && offsetof(Wanted, searchArea) == 0xc8);
 static_assert(offsetof(Wanted, witnessCount) == 0xd8 && offsetof(Wanted, obj3f8) == 0x3f8);
 static_assert(offsetof(Wanted, levelFlagsSeen) == 0x4c0 && offsetof(Wanted, unk4cc) == 0x4cc && offsetof(Wanted, ped) == 0x4e0);
-static_assert(offsetof(Wanted, unkac) == 0xac && offsetof(Wanted, unk3e8) == 0x3e8 && offsetof(Wanted, unk404) == 0x404);
+static_assert(offsetof(Wanted, unkac) == 0xac && offsetof(Wanted, unk404) == 0x404);
 static_assert(offsetof(Wanted, unk4c8) == 0x4c8 && offsetof(Wanted, unk4d4) == 0x4d4 && sizeof(Wanted) == 0x4f0);
+static_assert(offsetof(Wanted, crimeScale) == 0x38 && offsetof(Wanted, unke4) == 0xe4 && offsetof(Wanted, crimes) == 0xe8);
+static_assert(offsetof(Wanted, crimeTail) == 0x3e8 && offsetof(Wanted, witnessSlots) == 0x410);
+static_assert(offsetof(Wanted, witnessOwner) == 0x4a0 && offsetof(Wanted, graceUntilMs) == 0x4c4);
 
 // What CWanted::Update reads besides the object: its arguments, the player ped and the globals.
 struct WantedFrame {
@@ -121,9 +181,9 @@ struct WantedFrame {
     float timestep;           // 0x2e97274
     uint32_t cooldownMs[3];   // 0x47107d0, 0x47107dc, 0x47107c8: 0 or a timer, 600 s
     bool useRadius;           // 0x471603e
-    bool network;             // 0x29cb211
     bool decayGate;           // 0x472daa0
     bool g4738fbc;            // 0x4738fbc != 0: a level change does not stamp +0x28
+    int32_t maxLevel;         // 0x28e1198 (SET_MAX_WANTED_LEVEL)
 };
 
 // The ped reporting the player to 0x12cb8e0.
@@ -140,15 +200,16 @@ struct WantedCop {
 class WantedHost {
 public:
     virtual ~WantedHost() = default;
-    // Callees whose effects are outside CWanted (audio, speech, ped tasks, the network), with their integer
-    // arguments: 0xb4a1c0, 0xc84030, 0x1b03790, 0x1832930, 0x1888040 (ped resets on a drop to 0), 0x15a420 (network),
-    // 0x7889f0 (a, b, c), 0x9999f0 (scanner: old level, a, far), 0x12cb630, 0x1b7b910 (SUSPECT_SPOTTED), 0x9bae80.
+    // Callees whose effects are outside CWanted (audio, speech, ped tasks, events), with their integer arguments:
+    // 0xb4a1c0, 0xc84030, 0x1b03790, 0x1832930, 0x1888040 (ped resets on a drop to 0), 0x7889f0 (a, b, c),
+    // 0x9999f0 (scanner: old level, a, far), 0x12cb630, 0x1b7b910 (SUSPECT_SPOTTED), 0x9bae80,
+    // 0x1b20bc0 (crime event: crime, level rose), 0x997900 (crime scanner report: crime, -1).
     virtual void sideEffect(uint32_t fn, uint32_t a, uint32_t b, uint32_t c) = 0;
     // 0x12c89f0 on a rise to 4 stars: the first cop among the ped's nearby peds says REQUEST_NOOSE (0x9c9d70).
     virtual void requestNoose() = 0;
     virtual float dispatchDelay() = 0;              // 0x12cb770(0x4717e90): resets the dispatch services' timers
     virtual void vehicleVelocity(float out[3]) = 0;  // the ped's vehicle's virtual +0x388
-    virtual void reportCrime(Wanted& w) = 0;        // 0x12be1b0(w, w + 0x60, 2, 0, 0x10, 1, 0xff)
+    virtual void witnessReport(Wanted& w, WantedWitness& r) = 0;  // 0x12d32b0(w + 0x410, r)
     virtual void markVehicle() = 0;                 // the ped's vehicle +0x97c |= 8
     virtual bool attachedPosition(float out[4]) = 0;                                       // 0x163d700(ped, out)
     virtual bool d3ff30(float range) = 0;                                                  // 0xd3ff30(ped, 5.0)
@@ -160,7 +221,7 @@ public:
     virtual int32_t currentCharacter() = 0;                                                // 0x1c3a430
     virtual int32_t statIndex(uint32_t table, int32_t character) = 0;                      // 0x1ea5610(table, character)
     virtual void statOp(uint32_t fn, int32_t index, float value, int32_t mode) = 0;        // 0x1c3b070 / 0x1c3b090 / 0x1c3aaa0
-    virtual void perFrame(uint32_t fn, Wanted& w) = 0;  // 0x12c9c50, 0x12c9d40, 0x12ca870(+0x410), 0x12ca8e0, 0x12cab80, 0x12caed0
+    virtual void perFrame(uint32_t fn, Wanted& w) = 0;  // 0x12c9c50, 0x12c9d40, 0x12ca870(+0x410), 0x12cab80, 0x12caed0
     virtual uint64_t create3f8() = 0;                                                      // 0x1a16da0(ped)
     virtual void release3f8(uint64_t obj) = 0;                                             // 0x1a16cd0(obj)
     virtual int32_t a0fac0() = 0;                                                          // 0x1a0fac0([0x47d95e0] + 0x28, ped, 3, 0, 0)
@@ -180,6 +241,20 @@ void wantedSetLevelFromPoints(Wanted& w, const WantedFrame& f, const WantedTunin
 void wantedSpotted(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, const WantedCop* cop,
                    const float pos[4], int32_t oldLevel, bool a, bool seenByCop);
 
+// The crime pipeline. team is the reporting player's index or 0xff; in story mode the ped has no network object
+// (+0xd0), so 0xff is what the game stores at +0x45 for it.
+// 0x12cca70: sets the level (capped at maxLevel) for reason, now or after delayMs. Clears the witness records.
+void wantedSetLevel(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, const float pos[4],
+                    int32_t level, uint32_t delayMs, int32_t reason, uint8_t team);
+// 0x12be1b0: wantedSetLevel unless the level, the points or the pending level already reach it.
+void wantedRaiseLevel(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, const float pos[4],
+                      int32_t level, uint32_t delayMs, int32_t reason, uint8_t team);
+// 0x12cc6b0: a crime of type crime at pos; points 0 computes them (thirdPoints divides most by 3).
+void wantedReportCrime(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h, int32_t crime,
+                       const float pos[4], bool thirdPoints, int32_t points, uint64_t victim, uint8_t team);
+// 0x12ca8e0: reports the witnessed crimes whose delay has passed and frees the finished records.
+void wantedWitnesses(Wanted& w, const WantedFrame& f, const WantedTuning& t, WantedHost& h);
+
 // What 0x12cdd30 reads.
 struct WantedDifficultyIn {
     int32_t level;            // CWanted +0xb8
@@ -189,7 +264,6 @@ struct WantedDifficultyIn {
     float pedX, pedY;         // ped +0x90
     bool inHeli;              // ped +0x144b bit 0x40 and its vehicle's type (+0xc28) is 8 or 9
     bool useRadius;           // 0x471603e
-    bool network;             // 0x29cb211
     bool decayGate;           // 0x472daa0
 };
 

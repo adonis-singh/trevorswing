@@ -63,7 +63,7 @@ struct alignas(16) Fakes {
     uint8_t wanted[0x600];
     uint8_t ped[0x1600];
     uint8_t vehicle[0xd00];
-    float sp[6], mp[6];
+    float sp[6];
 };
 
 // Weights and positions with exact edge values mixed in.
@@ -89,10 +89,11 @@ uint64_t gPool[0x40];
 
 uint8_t* gPed = nullptr;  // the player ped, for the REQUEST_NOOSE scan
 
-void crimeEffect(Script& s, Wanted& w) {
-    s.add(0x12be1b0);
-    if (s.chance(50)) w.points += static_cast<int32_t>(s.pick(100));
-    if (s.chance(30)) w.flags |= 1;
+void witnessEffect(Script& s, Wanted& w, WantedWitness& r) {
+    s.add(0x12d32b0, static_cast<uint64_t>(reinterpret_cast<uint8_t*>(&r) - s.base));
+    r.state = static_cast<int32_t>(s.pick(3));
+    if (s.chance(30)) r.reported ^= 1;
+    if (s.chance(20)) w.witnessSlots[s.pick(3)].active ^= 1;
 }
 void velocityEffect(Script& s, float out[3]) {
     s.add(0x388);
@@ -146,7 +147,7 @@ struct PortHost : WantedHost {
     }
     float dispatchDelay() override { return delayEffect(s); }
     void vehicleVelocity(float out[3]) override { velocityEffect(s, out); }
-    void reportCrime(Wanted& w) override { crimeEffect(s, w); }
+    void witnessReport(Wanted& w, WantedWitness& r) override { witnessEffect(s, w, r); }
     void markVehicle() override { marked = true; }
     bool attachedPosition(float out[4]) override { return attachEffect(s, out); }
     bool d3ff30(float range) override {
@@ -206,7 +207,18 @@ MS void x_9c9d70(uint8_t* speech) {
     fatal("REQUEST_NOOSE from an unknown ped");
 }
 MS float x_12cb770(void*) { return delayEffect(*gS); }
-MS void x_12be1b0(void* w, void*, int, int, int, int, int) { crimeEffect(*gS, *W(w)); }
+MS void x_12d32b0(uint8_t* manager, WantedWitness* r) { witnessEffect(*gS, *W(manager - 0x410), *r); }
+MS void* x_crimeEvent(void* evt, int32_t crime, uint8_t rose) {
+    gS->add(0x1b20bc0, static_cast<uint32_t>(crime), rose);
+    return evt;
+}
+MS void x_addEvent(void*, void*) {}
+uint64_t gEventVtable[2] = {0, reinterpret_cast<uint64_t>(&x_addEvent)};
+uint64_t gEventManager[1] = {reinterpret_cast<uint64_t>(gEventVtable)};
+MS void* x_eventManager() { return gEventManager; }
+MS void x_crimeScanner(void*, const float*, int32_t crime, int32_t b, uint8_t) {
+    gS->add(0x997900, static_cast<uint32_t>(crime), static_cast<uint32_t>(b));
+}
 float gVelocity[4];
 MS float* x_velocity(void*) {
     velocityEffect(*gS, gVelocity);
@@ -243,7 +255,6 @@ MS void x_statAA(int32_t* index, float v, int32_t mode) { gS->add(0x1c3aaa0, sta
 MS void x_c50(void* w) { perFrameEffect(*gS, *W(w), 0x12c9c50); }
 MS void x_d40(void*, void* w) { perFrameEffect(*gS, *W(w), 0x12c9d40); }
 MS void x_870(uint8_t* sub) { perFrameEffect(*gS, *W(sub - 0x410), 0x12ca870); }
-MS void x_8e0(void* w) { perFrameEffect(*gS, *W(w), 0x12ca8e0); }
 MS void x_b80(void*, void* w) { perFrameEffect(*gS, *W(w), 0x12cab80); }
 MS void x_ed0(void* w) { perFrameEffect(*gS, *W(w), 0x12caed0); }
 MS uint64_t x_create3f8(void*) {
@@ -271,20 +282,29 @@ namespace {
 using UpdateFn = void(MS*)(void*, const float*, void*, uint8_t, uint8_t);
 using SetLevelFn = void(MS*)(void*, const float*, uint8_t, uint8_t);
 using SpottedFn = void(MS*)(void*, void*, const float*, int32_t, uint8_t, uint8_t);
+using SetFn = void(MS*)(void*, const float*, int32_t, uint32_t, int32_t, uint8_t, uint8_t);
+using ReportFn = void(MS*)(void*, int32_t, const float*, uint8_t, uint8_t, int32_t, uint64_t, uint8_t);
+using WitnessesFn = void(MS*)(void*);
+
+// One side's CWanted with its witness records right behind it, so field offsets in the call logs agree.
+struct alignas(16) Side {
+    Wanted w;
+    WantedWitness witnesses[8];
+};
 
 struct alignas(16) UpdateFakes {
-    Wanted exe, port;
+    Side exe, port;
     float pos[4];
     uint8_t ped[0x1600];
     uint8_t playerInfo[0x300];
     uint8_t vehicle[0xd00];   // the ped's vehicle (+0xc28 type)
     uint8_t argVehicle[0xa00];  // argument 3 (+0x977)
-    uint8_t witnesses[8 * 0x90];
     uint8_t teb[0x100];
     uint64_t tls[4];
     uint8_t tlsBlock[0x700];
-    float sp[6], mp[6];
+    float sp[6];
     int32_t thresholds[6];
+    WantedCrimeInfo crimeInfo[64];
     alignas(16) uint8_t intel[0x700];  // player ped +0x10a0: nearby peds at +0x618, count +0x698
     alignas(16) uint8_t nearby[4][0x1600];
     alignas(16) uint8_t cop[0x1600];
@@ -310,13 +330,14 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         {0x1b03790, reinterpret_cast<const void*>(&x_side<0x1b03790>)},
         {0x1832930, reinterpret_cast<const void*>(&x_side<0x1832930>)},
         {0x1888040, reinterpret_cast<const void*>(&x_side<0x1888040>)},
-        {0x15a420, reinterpret_cast<const void*>(&x_side<0x15a420>)},
         {0x12cb630, reinterpret_cast<const void*>(&x_side<0x12cb630>)},
         {0x1b7b910, reinterpret_cast<const void*>(&x_side<0x1b7b910>)},
         {0x9bae80, reinterpret_cast<const void*>(&x_side<0x9bae80>)},
         {0x7889f0, reinterpret_cast<const void*>(&x_7889f0)},     {0x9999f0, reinterpret_cast<const void*>(&x_9999f0)},
         {0x9c9d70, reinterpret_cast<const void*>(&x_9c9d70)},     {0x12cb770, reinterpret_cast<const void*>(&x_12cb770)},
-        {0x12be1b0, reinterpret_cast<const void*>(&x_12be1b0)},   {0x163d700, reinterpret_cast<const void*>(&x_attach)},
+        {0x12d32b0, reinterpret_cast<const void*>(&x_12d32b0)},   {0x163d700, reinterpret_cast<const void*>(&x_attach)},
+        {0x1afe900, reinterpret_cast<const void*>(&x_eventManager)}, {0x1b20bc0, reinterpret_cast<const void*>(&x_crimeEvent)},
+        {0x1b1d450, reinterpret_cast<const void*>(&x_nop)},       {0x997900, reinterpret_cast<const void*>(&x_crimeScanner)},
         {0xd3ff30, reinterpret_cast<const void*>(&x_d3ff30)},     {0x12ec670, reinterpret_cast<const void*>(&x_searchCtor)},
         {0x12c98a0, reinterpret_cast<const void*>(&x_searchAdd)}, {0x33e90, reinterpret_cast<const void*>(&x_assign)},
         {0x33580, reinterpret_cast<const void*>(&x_nop)},         {0xe35d0, reinterpret_cast<const void*>(&x_nop)},
@@ -325,7 +346,7 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         {0x1c3b070, reinterpret_cast<const void*>(&x_stat70)},    {0x1c3b090, reinterpret_cast<const void*>(&x_stat90)},
         {0x1c3aaa0, reinterpret_cast<const void*>(&x_statAA)},    {0x12c9c50, reinterpret_cast<const void*>(&x_c50)},
         {0x12c9d40, reinterpret_cast<const void*>(&x_d40)},       {0x12ca870, reinterpret_cast<const void*>(&x_870)},
-        {0x12ca8e0, reinterpret_cast<const void*>(&x_8e0)},       {0x12cab80, reinterpret_cast<const void*>(&x_b80)},
+        {0x12cab80, reinterpret_cast<const void*>(&x_b80)},
         {0x12caed0, reinterpret_cast<const void*>(&x_ed0)},       {0x1a16da0, reinterpret_cast<const void*>(&x_create3f8)},
         {0x1a16cd0, reinterpret_cast<const void*>(&x_release3f8)}, {0x1a0fac0, reinterpret_cast<const void*>(&x_a0fac0)},
         {0x12cb100, reinterpret_cast<const void*>(&x_cb100)},
@@ -334,6 +355,15 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
     auto update = reinterpret_cast<UpdateFn>(exe.va(0x12c8eb0));
     auto setLevel = reinterpret_cast<SetLevelFn>(exe.va(0x12c89f0));
     auto spotted = reinterpret_cast<SpottedFn>(exe.va(0x12cb8e0));
+    auto setWanted = reinterpret_cast<SetFn>(exe.va(0x12cca70));
+    auto raise = reinterpret_cast<SetFn>(exe.va(0x12be1b0));
+    auto report = reinterpret_cast<ReportFn>(exe.va(0x12cc6b0));
+    auto witnesses = reinterpret_cast<WitnessesFn>(exe.va(0x12ca8e0));
+    uint32_t crimeHash[49];
+    std::memcpy(crimeHash, G(exe, 0x4713270), sizeof crimeHash);
+    *G(exe, 0x29cb211) = 0;
+    put(exe, 0x4713334, int32_t{0});
+    put(exe, 0x4716660, reinterpret_cast<uint64_t>(fk.crimeInfo));
     gPed = fk.ped;
     fk.vtable[0x388 / 8] = reinterpret_cast<uint64_t>(&x_velocity);
     put(fk.vehicle, reinterpret_cast<uint64_t>(fk.vtable));
@@ -344,13 +374,13 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
     put(exe, 0x4716fa0, uint16_t{6});
 
     Rng r(20261002);
-    uint64_t bad = 0, seen = 0, hidden = 0, levelChanges = 0, noose = 0, crimeReports = 0, scanner = 0, marked = 0,
-             crimeCleared = 0, statCalls = 0, refreshes = 0, frames = 0, ops[3] = {};
+    uint64_t bad = 0, seen = 0, hidden = 0, levelChanges = 0, noose = 0, speeding = 0, scanner = 0, marked = 0,
+             crimeCleared = 0, statCalls = 0, refreshes = 0, frames = 0, ops[7] = {}, crimes = 0, crimeEvents = 0,
+             witnessReports = 0, delayed = 0, freed = 0;
     for (uint64_t i = 0; i < cases; i++) {
         WantedTuning t{};
         for (int l = 0; l < 6; l++) {
             t.spRadius[l] = pick(r, 0, 900, {0.0f, 145.0f, 850.0f});
-            t.mpRadius[l] = pick(r, 0, 900, {0.0f, 300.0f});
             WantedDifficulty& d = t.difficulty[l];
             d.base = r.f(0, 1), d.baseWeight = r.f(0, 1), d.radiusWeight = r.f(0, 1), d.randomWeight = r.f(0, 1);
             d.decayMaxSec = r.f(1, 300), d.decayWeight = r.f(0, 1), d.decayGated = r.chance(40);
@@ -369,6 +399,22 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         t.speedingDelayMs = static_cast<uint32_t>(r.range(0, 10000));
         t.speedingSpeed = pick(r, 0, 60, {1.25f});
         t.evasionBaseSec = pick(r, 0, 60, {30.0f});
+        t.graceMs = static_cast<uint32_t>(r.range(0, 5000));
+        std::memcpy(t.crimeHash, crimeHash, sizeof crimeHash);
+        // Crime info: most crime types plus foreign hashes, sorted by hash as the game keeps it.
+        int ninfo = r.chance(5) ? 0 : r.range(1, 64);
+        for (int k = 0; k < ninfo; k++) {
+            WantedCrimeInfo& e = fk.crimeInfo[k];
+            for (size_t b = 0; b < sizeof e; b++) reinterpret_cast<uint8_t*>(&e)[b] = static_cast<uint8_t>(r.u32());
+            e.hash = k < 49 && r.chance(85) ? crimeHash[k] : r.u32();
+            e.points = r.chance(15) ? 0 : r.range(-20, 400);
+            e.reportDelayMs = static_cast<uint32_t>(r.range(0, 20000));
+        }
+        std::sort(fk.crimeInfo, fk.crimeInfo + ninfo, [](const WantedCrimeInfo& a, const WantedCrimeInfo& b) { return a.hash < b.hash; });
+        t.crimeInfo = fk.crimeInfo;
+        t.crimeInfoCount = static_cast<uint16_t>(ninfo);
+        put(exe, 0x4716668, t.crimeInfoCount);
+        put(exe, 0x4716644, t.graceMs);
         std::memcpy(fk.thresholds, t.thresholds, sizeof t.thresholds);
         put(exe, 0x28e27fc, t.pointsCap);
         put(exe, 0x4716650, t.knownMsUnseen);
@@ -379,9 +425,6 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         put(exe, 0x4716fa8, reinterpret_cast<uint64_t>(fk.sp));
         std::memcpy(fk.sp, t.spRadius, sizeof t.spRadius);
         put(exe, 0x4716fb0, uint16_t{6});
-        put(exe, 0x4716fb8, reinterpret_cast<uint64_t>(fk.mp));
-        std::memcpy(fk.mp, t.mpRadius, sizeof t.mpRadius);
-        put(exe, 0x4716fc0, uint16_t{6});
         put(exe, 0x4717060, t.heliRadiusScale);
         put(exe, 0x471664c, t.knownMs);
         put(exe, 0x4716688, t.hiddenRadiusSq);
@@ -398,7 +441,7 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         std::memcpy(G(exe, 0x471b0b8), gPool, sizeof gPool);
 
         // The object: random bytes, then the fields Update reads set to useful values.
-        Wanted& w = fk.exe;
+        Wanted& w = fk.exe.w;
         for (size_t k = 0; k < sizeof w; k++) reinterpret_cast<uint8_t*>(&w)[k] = static_cast<uint8_t>(r.u32());
         uint32_t now = r.chance(5)   ? r.u32()
                        : r.chance(5) ? static_cast<uint32_t>(r.range(0, 2500))
@@ -422,9 +465,29 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         w.wantedTimed = r.chance(50), w.fiveStarTimed = r.chance(50), w.outsideFlag = static_cast<uint8_t>(r.u32());
         w.character = r.chance(40) ? 5 : r.range(0, 4);
         w.searchArea = r.chance(50) ? 0 : (static_cast<uint64_t>(r.u32()) << 32 | r.u32());
-        w.witnesses = fk.witnesses;
+        w.witnesses = fk.exe.witnesses;
         w.witnessCount = r.chance(30) ? 0 : r.range(-1, 8);
-        for (uint8_t& b : fk.witnesses) b = static_cast<uint8_t>(r.chance(70) ? 0 : r.u32());
+        for (WantedWitness& e : fk.exe.witnesses) {
+            for (size_t b = 0; b < sizeof e; b++)
+                reinterpret_cast<uint8_t*>(&e)[b] = static_cast<uint8_t>(r.chance(70) ? 0 : r.u32());
+            e.crime = r.chance(30) ? 0 : r.range(0, 48);
+            e.state = r.chance(50) ? 1 : r.range(0, 3);
+            e.startMs = near(now, 20000), e.durationMs = static_cast<uint32_t>(r.range(0, 20000));
+            if (r.chance(10)) e.startMs = now - e.durationMs - static_cast<uint32_t>(r.range(0, 1));
+            e.reported = r.chance(30), e.thirdPoints = r.chance(30), e.viaWitnesses = r.chance(40), e.unk8b = r.chance(30);
+            e.unk40 = r.chance(20) ? r.range(-1, 40) : r.range(0, 2);
+            e.ref = r.chance(30) ? 0 : (static_cast<uint64_t>(r.u32()) << 32 | r.u32());
+            e.unk0 = r.chance(50) ? e.ref : (static_cast<uint64_t>(r.u32()) << 32 | r.u32());
+            e.points = r.chance(50) ? 0 : r.range(-50, 500);
+            for (int c = 0; c < 4; c++) e.pos[c] = r.f(-3000, 3000);
+        }
+        w.crimeScale = r.chance(10) ? 0.0f : r.chance(5) ? std::nanf("") : r.f(-2, 20);
+        w.crimeTail = static_cast<uint32_t>(r.range(0, 31)), w.crimeHead = static_cast<uint32_t>(r.range(0, 31));
+        w.crimeCount = static_cast<uint32_t>(r.chance(20) ? 32 : r.range(0, 32));
+        w.points = r.chance(70) ? 0 : r.range(-1, 6);
+        w.graceUntilMs = near(now, 5000);
+        for (auto& s : w.witnessSlots) s.active = static_cast<uint8_t>(r.chance(70) ? 0 : r.chance(80) ? 1 : r.u32());
+        w.witnessOwner = reinterpret_cast<uint64_t>(&fk.exe.w);
         w.obj3f8 = r.chance(50) ? 0 : (static_cast<uint64_t>(r.u32()) << 32 | r.u32());
         w.levelFlagsSeen = static_cast<uint8_t>(r.range(0, 2));
         w.unk4c2 = r.chance(50) ? 0 : 1, w.unk4c3 = r.chance(70) ? 0 : 1;
@@ -463,9 +526,11 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         f.statFrameMs = r.chance(5) ? r.u32() : static_cast<uint32_t>(r.range(0, 40));
         f.timestep = r.f(0, 0.05f);
         for (uint32_t& c : f.cooldownMs) c = r.chance(70) ? 0 : f.gameTimerMs - static_cast<uint32_t>(r.range(0, 1200000));
-        f.useRadius = r.chance(80), f.network = r.chance(20), f.decayGate = r.chance(50);
+        f.useRadius = r.chance(80), f.decayGate = r.chance(50);
         f.g4738fbc = r.chance(30);
+        f.maxLevel = r.chance(80) ? 5 : r.range(-1, 6);
         put(exe, 0x4738fbc, int32_t{f.g4738fbc});
+        put(exe, 0x28e1198, f.maxLevel);
         if (r.chance(10)) w.msOutsideRadius = t.escapeMs - static_cast<int32_t>(f.frameMs);
         if (r.chance(20)) {
             for (uint32_t& c : f.cooldownMs) c = 0;
@@ -483,6 +548,7 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
         }
 
         put(fk.ped + 0x10a8, reinterpret_cast<uint64_t>(fk.playerInfo));
+        put(fk.ped + 0xd0, uint64_t{0});
         put(fk.playerInfo + 0x274, f.playerInfo274);
         int nframes = r.chance(70) ? 1 : r.range(2, 60);
         uint32_t crt = r.u32();
@@ -512,27 +578,38 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             put(exe, 0x47107dc, f.cooldownMs[1]);
             put(exe, 0x47107c8, f.cooldownMs[2]);
             *G(exe, 0x471603e) = f.useRadius;
-            *G(exe, 0x29cb211) = f.network;
             *G(exe, 0x472daa0) = f.decayGate;
 
             uint64_t seed = (static_cast<uint64_t>(r.u32()) << 32) | r.u32();
             Script se, sp;
             se.g.seed(seed), sp.g.seed(seed);
             se.base = reinterpret_cast<uint8_t*>(&fk.exe), sp.base = reinterpret_cast<uint8_t*>(&fk.port);
-            uint8_t flags0 = fk.exe.flags;
-            int32_t level0 = fk.exe.level, points0 = fk.exe.points;
-            float age0 = fk.exe.difficultyAgeSec;
+            Wanted& we = fk.exe.w;
+            uint8_t flags0 = we.flags;
+            int32_t level0 = we.level, lastCrime0 = static_cast<int32_t>(we.lastCrimeMs), reason0 = we.unk4d4;
+            uint32_t head0 = we.crimeHead;
+            float age0 = we.difficultyAgeSec;
+            int live0 = 0;
+            for (int c = 0; c < std::max(we.witnessCount, 0); c++) live0 += fk.exe.witnesses[c].crime != 0;
             fk.vehicle[0x97c] = static_cast<uint8_t>(r.u32() & ~8u);
-            int op = r.range(0, 9);
+            enum Op { Update, Points, Spotted, Set, Raise, Report, Witnesses };
+            static constexpr Op kOps[16] = {Update, Update, Update, Update, Update, Update, Points, Points,
+                                            Spotted, Spotted, Set, Set, Raise, Report, Report, Witnesses};
+            Op op = kOps[r.range(0, 15)];
             bool a = r.chance(50), b = r.chance(60);
+            int32_t level = r.range(-1, 7), reason = r.chance(50) ? r.range(3, 5) : r.range(0, 16);
+            uint32_t delay = r.chance(50) ? 0 : static_cast<uint32_t>(r.range(0, 10000));
+            uint8_t team = r.chance(80) ? 0xff : static_cast<uint8_t>(r.u32());
+            int32_t crime = r.range(0, 48), points = r.chance(50) ? 0 : r.range(-50, 500);
+            uint64_t victim = static_cast<uint64_t>(r.u32()) << 32 | r.u32();
             int32_t oldLevel = r.range(-1, 5);
             WantedCop cop{};
             uint32_t copType = r.chance(60) ? 0x18000u : r.u32() & 0x1fc000u;
             put(fk.cop + 0x1098, copType | (r.u32() & ~0x1fc000u));
             cop.cop = copType == 0x18000;
             cop.lastMs = f.gameTimerMs - static_cast<uint32_t>(r.range(-100, 6000));
-            if (fk.exe.unkac > 0 && r.chance(10))
-                cop.lastMs = f.gameTimerMs - static_cast<uint32_t>(fk.exe.unkac) + static_cast<uint32_t>(r.range(0, 1));
+            if (we.unkac > 0 && r.chance(10))
+                cop.lastMs = f.gameTimerMs - static_cast<uint32_t>(we.unkac) + static_cast<uint32_t>(r.range(0, 1));
             cop.range = r.chance(10) ? 80.0f : r.f(0, 200);
             bool copBit = r.chance(50), copVehicle = r.chance(70);
             cop.inVehicle = copBit && copVehicle;
@@ -543,31 +620,52 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             put(fk.cop + 0x1530, copVehicle ? reinterpret_cast<uint64_t>(fk.argVehicle) : uint64_t{0});
             std::memcpy(fk.cop + 0x90, cop.pos, 16);
             bool withCop = r.chance(70);
-            if (op >= 6 && r.chance(20)) fk.exe.seenMs = f.timerMs - 2000 - static_cast<uint32_t>(r.range(0, 2));
-            if (op >= 8 && r.chance(30)) fk.exe.level = 1;
-            if (op >= 8 && r.chance(30)) fk.exe.unk88 = f.timerMs - t.speedingDelayMs - static_cast<uint32_t>(r.range(0, 1));
+            if (op != Update && r.chance(20)) we.seenMs = f.timerMs - 2000 - static_cast<uint32_t>(r.range(0, 2));
+            if (op == Spotted && r.chance(30)) we.level = 1;
+            if (op == Witnesses && r.chance(50)) we.level = 0;
+            if (op == Spotted && r.chance(30)) we.unk88 = f.timerMs - t.speedingDelayMs - static_cast<uint32_t>(r.range(0, 1));
+            int32_t target = static_cast<uint32_t>(level - 1) <= 4 ? t.thresholds[level] + 20 : 0;
+            if (op == Raise && r.chance(20)) we.pointsToApply = target + r.range(-1, 1);
+            if ((op == Raise || op == Set) && r.chance(20)) we.pendingPoints = target + r.range(-1, 1);
             fk.port = fk.exe;
+            Wanted& wp = fk.port.w;
+            wp.witnesses = fk.port.witnesses;
             gS = &se;
             gCrt = crt;
-            if (op < 6) update(&fk.exe, fk.pos, argVehicle ? fk.argVehicle : nullptr, f.local, f.singlePlayer);
-            else if (op < 8) setLevel(&fk.exe, fk.pos, a, b);
-            else spotted(&fk.exe, withCop ? fk.cop : nullptr, fk.pos, oldLevel, a, b);
+            switch (op) {
+            case Update: update(&we, fk.pos, argVehicle ? fk.argVehicle : nullptr, f.local, f.singlePlayer); break;
+            case Points: setLevel(&we, fk.pos, a, b); break;
+            case Spotted: spotted(&we, withCop ? fk.cop : nullptr, fk.pos, oldLevel, a, b); break;
+            case Set: setWanted(&we, fk.pos, level, delay, reason, a, team); break;
+            case Raise: raise(&we, fk.pos, level, delay, reason, a, team); break;
+            case Report: report(&we, crime, fk.pos, b, a, points, victim, team); break;
+            case Witnesses: witnesses(&we); break;
+            }
             uint32_t crtExe = gCrt;
             bool markedExe = fk.vehicle[0x97c] & 8;
             PortHost host(sp);
-            if (op < 6) wantedUpdate(fk.port, f, t, host, crt);
-            else if (op < 8) wantedSetLevelFromPoints(fk.port, f, t, host, f.pos, a, b);
-            else wantedSpotted(fk.port, f, t, host, withCop ? &cop : nullptr, f.pos, oldLevel, a, b);
-            ops[op < 6 ? 0 : op < 8 ? 1 : 2]++;
-            bool ok = std::memcmp(&fk.exe, &fk.port, sizeof(Wanted)) == 0 && se.log == sp.log && crtExe == crt &&
+            switch (op) {
+            case Update: wantedUpdate(wp, f, t, host, crt); break;
+            case Points: wantedSetLevelFromPoints(wp, f, t, host, f.pos, a, b); break;
+            case Spotted: wantedSpotted(wp, f, t, host, withCop ? &cop : nullptr, f.pos, oldLevel, a, b); break;
+            case Set: wantedSetLevel(wp, f, t, host, f.pos, level, delay, reason, team); break;
+            case Raise: wantedRaiseLevel(wp, f, t, host, f.pos, level, delay, reason, team); break;
+            case Report: wantedReportCrime(wp, f, t, host, crime, f.pos, b, points, victim, team); break;
+            case Witnesses: wantedWitnesses(wp, f, t, host); break;
+            }
+            ops[op]++;
+            wp.witnesses = we.witnesses;
+            bool ok = std::memcmp(&fk.exe, &fk.port, sizeof(Side)) == 0 && se.log == sp.log && crtExe == crt &&
                       markedExe == host.marked;
             if (!ok) {
                 if (bad++ < 10) {
-                    std::printf("MISMATCH wanted_update case %llu frame %d (level %d):", static_cast<unsigned long long>(i), k,
-                                level0);
+                    static const char* kNames[] = {"update", "level from points", "spotted", "set level", "raise level",
+                                                   "report crime", "witnesses"};
+                    std::printf("MISMATCH %s case %llu frame %d (level %d):", kNames[op], static_cast<unsigned long long>(i),
+                                k, level0);
                     const uint8_t* a = reinterpret_cast<const uint8_t*>(&fk.exe);
                     const uint8_t* b = reinterpret_cast<const uint8_t*>(&fk.port);
-                    for (size_t o = 0; o < sizeof(Wanted); o += 4)
+                    for (size_t o = 0; o < sizeof(Side); o += 4)
                         if (std::memcmp(a + o, b + o, 4) != 0) {
                             uint32_t x, y;
                             std::memcpy(&x, a + o, 4), std::memcpy(&y, b + o, 4);
@@ -589,27 +687,37 @@ bool updateOracle(const pe::Image& exe, uint64_t cases) {
             }
             frames++;
             seen += level0 > 0 && ((flags0 & 2) || f.vehicleSeen);
-            hidden += !(flags0 & 0x10) && (fk.exe.flags & 0x10);
-            levelChanges += fk.exe.level != level0;
+            hidden += !(flags0 & 0x10) && (we.flags & 0x10);
+            levelChanges += we.level != level0;
             auto logged = [&](uint64_t fn) {
                 return std::any_of(se.log.begin(), se.log.end(), [fn](const auto& e) { return e[0] == fn; });
             };
             noose += logged(0x9c9d70);
-            crimeReports += logged(0x12be1b0);
+            speeding += op == Spotted && we.unk4d4 == 0x10 && reason0 != 0x10;
             scanner += logged(0x9999f0);
             marked += markedExe;
-            crimeCleared += fk.exe.points == 0 && points0 != 0;
+            crimeCleared += we.lastCrimeMs == 0 && lastCrime0 != 0;
             statCalls += std::count_if(se.log.begin(), se.log.end(),
                                        [](const auto& e) { return e[0] == 0x1c3b070 || e[0] == 0x1c3b090 || e[0] == 0x1c3aaa0; });
-            refreshes += fk.exe.difficultyAgeSec == 0.0f && age0 != 0.0f;
+            refreshes += we.difficultyAgeSec == 0.0f && age0 != 0.0f;
+            crimes += we.crimeHead != head0;
+            crimeEvents += logged(0x1b20bc0);
+            witnessReports += logged(0x12d32b0);
+            delayed += (op == Set || op == Raise) && we.pendingNowMs != 0;
+            int live = 0;
+            for (int c = 0; c < std::max(we.witnessCount, 0); c++) live += fk.exe.witnesses[c].crime != 0;
+            freed += live < live0;
         }
     }
     auto u = [](uint64_t v) { return static_cast<unsigned long long>(v); };
-    std::printf("wanted_update: %llu calls (update %llu, set level %llu, spotted %llu), %llu mismatches (seen %llu, "
-                "became hidden %llu, level changes %llu, REQUEST_NOOSE %llu, scanner %llu, speeding reports %llu, "
-                "vehicle marked %llu, crime memory cleared %llu, stat calls %llu, difficulty refreshes %llu)\n",
-                u(frames), u(ops[0]), u(ops[1]), u(ops[2]), u(bad), u(seen), u(hidden), u(levelChanges), u(noose),
-                u(scanner), u(crimeReports), u(marked), u(crimeCleared), u(statCalls), u(refreshes));
+    std::printf("wanted_update: %llu calls (update %llu, level from points %llu, spotted %llu, set level %llu, raise "
+                "level %llu, report crime %llu, witnesses %llu), %llu mismatches (seen %llu, became hidden %llu, level "
+                "changes %llu, REQUEST_NOOSE %llu, scanner %llu, speeding reports %llu, vehicle marked %llu, crime memory "
+                "cleared %llu, stat calls %llu, difficulty refreshes %llu, crimes recorded %llu, crime events %llu, "
+                "witness dispatches %llu, delayed sets %llu, witness records freed %llu)\n",
+                u(frames), u(ops[0]), u(ops[1]), u(ops[2]), u(ops[3]), u(ops[4]), u(ops[5]), u(ops[6]), u(bad), u(seen),
+                u(hidden), u(levelChanges), u(noose), u(scanner), u(speeding), u(marked), u(crimeCleared), u(statCalls),
+                u(refreshes), u(crimes), u(crimeEvents), u(witnessReports), u(delayed), u(freed));
     return bad == 0 && frames > 0;
 }
 
@@ -628,8 +736,7 @@ int main(int argc, char** argv) {
     static Fakes fk;
     put(exe, 0x4716fa8, reinterpret_cast<uint64_t>(fk.sp));
     put(exe, 0x4716fb0, uint16_t{6});
-    put(exe, 0x4716fb8, reinterpret_cast<uint64_t>(fk.mp));
-    put(exe, 0x4716fc0, uint16_t{6});
+    *G(exe, 0x29cb211) = 0;
 
     Rng r(20261001);
     uint64_t checks = 0, bad = 0, early = 0, radiusUsed = 0, heli = 0, decayed = 0, clampHi = 0, clampLo = 0;
@@ -637,7 +744,6 @@ int main(int argc, char** argv) {
         WantedTuning t{};
         for (int l = 0; l < 6; l++) {
             t.spRadius[l] = pick(r, -50, 900, {0.0f, 145.0f, 850.0f});
-            t.mpRadius[l] = pick(r, -50, 900, {0.0f, 300.0f});
             WantedDifficulty& d = t.difficulty[l];
             d.base = pick(r, -0.5f, 1.5f, {0.0f, 0.75f, 1.0f});
             d.baseWeight = pick(r, -0.5f, 1.5f, {0.0f, 1.0f});
@@ -657,7 +763,6 @@ int main(int argc, char** argv) {
         in.pedX = r.chance(10) ? in.centreX : pick(r, -3000, 3000, {0.0f});
         in.pedY = r.chance(10) ? in.centreY : pick(r, -3000, 3000, {0.0f});
         in.useRadius = r.chance(70);
-        in.network = r.chance(30);
         in.decayGate = r.chance(50);
         bool flag = r.chance(60), hasVehicle = r.chance(70);
         uint32_t vtype = static_cast<uint32_t>(r.range(6, 11));
@@ -678,10 +783,8 @@ int main(int argc, char** argv) {
         put(fk.ped + 0x1530, hasVehicle ? reinterpret_cast<uint64_t>(fk.vehicle) : uint64_t{0});
         put(fk.vehicle + 0xc28, vtype);
         std::memcpy(fk.sp, t.spRadius, sizeof fk.sp);
-        std::memcpy(fk.mp, t.mpRadius, sizeof fk.mp);
         put(exe, 0x4717060, t.heliRadiusScale);
         *G(exe, 0x471603e) = in.useRadius;
-        *G(exe, 0x29cb211) = in.network;
         *G(exe, 0x472daa0) = in.decayGate;
         for (int l = 0; l < 6; l++) {
             const WantedDifficulty& d = t.difficulty[l];
