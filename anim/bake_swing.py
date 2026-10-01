@@ -4,7 +4,8 @@ Usage: data/venv/bin/python anim/bake_swing.py [dict ...] [--check]
 
 The tree is evaluated the way the MSM2 graph does (docs/anim.md section 5, port/animgraph/graph.cpp): 1-D blends
 lerp the first child whose [lo, hi) range holds the input with the next one when its range holds it too, lerp
-BiBlends lerp, additive BiBlends apply b onto a as q = nlerp(qa, qb * qa, w), t = ta + w tb, mirror nodes swap
+BiBlends lerp, additive BiBlends apply b onto a as q = nlerp(qa, qb * qa, w), t = ta + w tb (combine-additive ones
+with w = 1), mirror nodes swap
 sides, random selects take their first child, clip groups pick the member whose tags match. Bound clips take their phase from the variable, unbound clips run
 on the class's time (the duration source follows the BiBlend duration byte). Each grid point becomes one clip
 over the duration source's frames, retargeted with anim/retarget.py.
@@ -134,7 +135,10 @@ class Graph:
             a, b, w = self.eval(n["a"], var), self.eval(n["b"], var), n["w"]
             if n["mode"] == "lerp":
                 return Pose(nlerp(a.q, b.q, w), (1 - w) * a.t + w * b.t)
-            assert n["mode"] == "additive", n
+            if n["mode"] == "combine-additive":  # b at weight 1 whatever w (graph.cpp NodeEvents' op 3 weights)
+                w = 1.0
+            else:
+                assert n["mode"] == "additive", n
             return Pose(nlerp(a.q, qmul(b.q, a.q), w), a.t + w * b.t)
         if n["type"] == 5:
             b = self.binding.get((k, 0x30))

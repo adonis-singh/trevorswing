@@ -46,9 +46,6 @@ DICTS = {
     "trevorswing@zip": [
         ("web_zip_fwd", "web_zip/web_zip_fwd_spiderman", False),
     ],
-    "trevorswing@launch": [
-        ("webzip_tohandplant_fwd_short", "point_launch/webzip_tohandplant_fwd_short_spiderman", False),
-    ],
     "trevorswing@land": [
         ("air_toland", "landing/air_toland_spiderman", False),
         ("land_tocrouch", "landing/land_tocrouch_spiderman", False),

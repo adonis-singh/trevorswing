@@ -63,6 +63,23 @@ Trick_Back_To_Back_ReSwing_Intro Trick_Back_To_Back_ReSwing_Kick Web_Swing_FastF
 Web_Swing_FastFall_Kick_LH Web_Swing_Intro_From_FastFall_2LH_A Web_Swing_Kick_RH_Splits Web_Swing_FastFall_Loop_1LH
 Web_Swing_Kick_LH_Splits Web_Swing_Kick_2RH_Cross Web_Swing_Kick_LH_Inverted_B Web_Swing_Kick_LH_Spin_B
 Web_Swing_Kick_2RH_Pull Web_Swing_Kick_RH_Spin_B""".split()
+# Then the other playable layer-0 classes testset.1001-1957 requests on the hero graph (anim_request 0x28c7080):
+# hashes the states take from the animset and config data rather than from constants (wall-run leaps, corners and
+# outros, wall-grasp entries, JumpOnEnter entry classes, ground and perch states).
+REQUESTED = """AggroStand_To_Stand Air_Sling_2H Air_Sling_LH Beam_Idle Beam_Land Beam_Move Beam_Move_Intro
+Beam_Move_Intro_FromPerch Beam_Move_Outro Corner_Swing_Intro Corner_Swing_Outro Crawl_ToLedgePerch_090 Dismount_Land
+Fall_Land_Roll_ToHandspring Fastfall_Land_Roll Fastfall_Land_ToGroundPound Idle Idle_Fidget JumpReleaseHigh_Sling_RH
+Jump_ToCeilingCrawl Jump_ToCeilingCrawl_Land Land Land_Roll_ToAggroCrouch LedgePerch_Idle
+Ledge_Overhang_ToWallRunUp_Back1m_Up3m_Sling Ledge_Overhang_ToWallRunUp_Back1m_Up3m_Zip
+Ledge_Overhang_ToWallRunUp_Back1m_Up6m_Sling Ledge_Overhang_ToWallRunUp_Back1m_Up6m_Zip Ledge_Perch_Idle_Fidget
+Move_Outro Perch_ChargeJump_Intro Perch_Enter_AirPose_Over_Short Slingshot_Charge_Ground Slingshot_Charge_Idle_Ground
+Sprint_VaultOver_Land Sprint_Vault_ToWallRun_Up_L Sprint_Vault_ToWallRun_Up_R Stand_ChargeJump_Intro
+Stand_Pivot_ToSling_2H Stand_ToPerch WallCrawl_Enter_WallGrasp WallGrasp_Enter_AirPose WallGrasp_JumpUp
+WallGrasp_ToFall WallRun_Corner_Glance WallRun_Corner_Glance_Release WallRun_Corner_Release WallRun_JumpOff_Corner
+WallRun_Leap_Fly WallRun_Leap_Sling WallRun_Leap_ToRun WallRun_Leap_Yank WallRun_Up_Mount_R
+Wall_Run_Corner_Int_ToHoriz Wall_Run_Corner_Int_ToUp Wall_Run_Corner_ToWallRun_4m Wall_Run_Out_2m Water_Slide
+Web_Reswing_FromHighJump_RH Web_Swing_Jump_Mid_Long_8_ReSwing_Intro_Mirror
+Web_Swing_Jump_Mid_Long_8_ReSwing_Kick_Mirror Web_Swing_Spin_Jump_Mid_Long_LH Web_Swing_Spin_Jump_Mid_Long_RH""".split()
 # Then every class of the stack named Trick_* or Fastfall_Trick_* that has nodes and no clip node with a key missing
 # from the clip lookup (Trick_Fail_*, Trick_Mode, Trick_Mode_to_Air play no clip in the engine): the air trick clips
 # (port/abilities/air_tricks.cpp: hero_trickconfig_peter's names and AirTrickTransitionOverride's combinations such
@@ -127,7 +144,7 @@ def phase_var(g):
     return "Swing_Time" if "Swing_Time" in bound else None
 
 
-HEX = re.compile(r"0x([0-9a-fA-F]{8})u?\b")
+HEX = re.compile(r"0x([0-9a-fA-F]{1,8})u?\b")
 
 
 def ported_classes(stack, skip):
@@ -153,11 +170,11 @@ def main():
             node["clip"] for node in ClassGraph(animset(n), n, rt.src, ACTOR_TAGS).nodes.values() if node["type"] == 1)
 
     tricks = [n for n in sorted({n for bl in stack for n in bl.by_name if n.startswith(TRICK_PREFIXES)})
-              if n not in CLASSES and playable(n)]
-    ported = [n for n in ported_classes(stack, CLASSES + tricks) if playable(n)]
+              if n not in CLASSES + REQUESTED and playable(n)]
+    ported = [n for n in ported_classes(stack, CLASSES + REQUESTED + tricks) if playable(n)]
     print(f"{len(ported)} classes named in the ported code")
     sources, rows = [], []
-    for name in CLASSES + tricks + ported:
+    for name in CLASSES + REQUESTED + tricks + ported:
         bl = animset(name)
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
