@@ -34,36 +34,32 @@ DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
 
 
 def fetch_snapshot(names, rounds=40):
-    """Pages ProcessPhysics, the write-back and 0x1b50640 need beyond the recordings: run the recorded pp_process,
-    pp_post and pp_ground calls on the original code (tse_ped_dump_trace), read every page it reports missing from
-    the live game with peek, repeat until nothing new is missing or a round makes no more calls return (calls that
-    hang end at a different point each round and keep asking for new pages). Heap addresses are this game process's,
-    so this runs in the session that recorded them."""
+    """Pages the ped physics step needs beyond the recordings: run each recording's whole step (tse_ped_dump_trace
+    --loop, the run ped_image.py captures from), read every page it reports missing from the live game with peek,
+    repeat until nothing new is missing. Missing pages are zero-filled while they are missing, so a round can ask
+    for pages a later round no longer needs (the free-list walk at 0x105c341 runs through zero pages). Heap
+    addresses are this game process's, so this runs in the session that recorded them."""
     base = int(ctl.send("base").split()[1], 16)
     have = set()
     if SNAP.exists():
         SNAP.unlink()
-    miss = REPO / "data/scratch/engine-world/miss.txt"
-    miss.parent.mkdir(parents=True, exist_ok=True)
-    returned = None
+    scratch = REPO / "data/scratch/engine-world"
+    scratch.mkdir(parents=True, exist_ok=True)
+    miss, loop = scratch / "miss.txt", scratch / "loop.txt"
     for r in range(rounds):
         want = set()
-        now = {}
         for n in names:
-            for hook in ("pp_process", "pp_post", "pp_ground"):
-                p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--hook", hook,
-                                    "--snap", str(SNAP), "--missing", str(miss)],
-                                   capture_output=True, text=True, errors="replace", timeout=300)
-                if p.returncode != 0:
-                    print(f"round {r} {n} {hook}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
-                    return
-                print(f"round {r} {n} {hook}: {p.stdout.splitlines()[0]}", flush=True)
-                now[n, hook] = int(p.stdout.split()[2])
-                want |= {int(x, 16) for x in miss.read_text().split()}
+            p = subprocess.run([str(TRACER), str(REPO / f"data/recordings/gta/ew_{n}"), str(DUMP), "--snap", str(SNAP),
+                                "--loop", str(loop), "--missing", str(miss)],
+                               capture_output=True, text=True, errors="replace", timeout=1800)
+            if p.returncode != 0:
+                print(f"round {r} {n}: tracer failed ({p.returncode}): {p.stderr.strip()}", flush=True)
+                return
+            print(f"round {r} {n}: {p.stdout.splitlines()[-1]}", flush=True)
+            want |= {int(x, 16) for x in miss.read_text().split()}
         want -= have
-        if not want or now == returned:
+        if not want:
             break
-        returned = now
         with SNAP.open("ab") as f:
             for p in sorted(want):
                 d = p - base
@@ -147,7 +143,7 @@ def main():
             ctl.send("script", str(PADS / f"{n}.pad"))
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
-        fetch_snapshot([n for n in pads if n in ("walk_stop", "turns", "terrain")])
+        fetch_snapshot(pads)
         for r in rays:
             out = REPO / "data/engine/rays" / f"{r.stem}_session"
             out.mkdir(parents=True, exist_ok=True)

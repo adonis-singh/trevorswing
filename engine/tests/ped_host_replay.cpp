@@ -38,8 +38,10 @@ uint64_t g_faultRip = 0, g_faultAddr = 0, g_liftSite = 0, g_liftTarget = 0;
 std::vector<simd::f32x4> g_heading, g_pitch;
 size_t g_headingNext, g_pitchNext;
 
+extern "C" char __executable_start;
+
 void on_segv(int, siginfo_t* si, void* ctx) {
-    g_faultRip = static_cast<ucontext_t*>(ctx)->uc_mcontext.gregs[REG_RIP];
+    g_faultRip = static_cast<ucontext_t*>(ctx)->uc_mcontext.gregs[REG_RIP] - reinterpret_cast<uint64_t>(&__executable_start);
     g_faultAddr = reinterpret_cast<uint64_t>(si->si_addr);
     siglongjmp(g_jmp, 1);
 }
@@ -249,7 +251,7 @@ int main(int argc, char** argv) {
             } else {
                 char k[160];
                 if (code == 1)
-                    std::snprintf(k, sizeof k, "%s fault at %#lx address %#lx", h.c_str(), (unsigned long)g_faultRip,
+                    std::snprintf(k, sizeof k, "%s fault at binary +%#lx address %#lx", h.c_str(), (unsigned long)g_faultRip,
                                   (unsigned long)g_faultAddr);
                 else if (code == 2)
                     std::snprintf(k, sizeof k, "%s unreached %#lx", h.c_str(), (unsigned long)g_liftSite);

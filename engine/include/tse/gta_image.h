@@ -1,5 +1,6 @@
-// GTA5_Enhanced.exe's constant and initialised data (.rdata, .data and its zero-filled tail) mapped read-write at
-// the exe's preferred base, from the player's own exe (1.0.1158.13). Translated GTA code (engine/tools/lift.py) then
+// GTA5_Enhanced.exe's data sections from .rdata to the import table (.rdata, .data and its zero-filled tail, .pdata,
+// .tls, .rsrc, .reloc, .idata; no code) mapped read-write at the exe's preferred base, from the player's own exe
+// (1.0.1158.13). Translated GTA code (engine/tools/lift.py) then
 // finds vtables, constant tables and the statically initialised globals at kGtaImageBase + RVA, as the game does;
 // the globals GTA's init code sets at runtime are written by the engine systems that own them.
 #pragma once

@@ -81,6 +81,10 @@ void on_segv(int, siginfo_t* si, void* ctx) {
             (void*)page) {
         g_missing.insert(page);
         g_extra.push_back({page, page + 0x1000});
+        if (g_accessOn) {
+            g_accessPages.insert(page);
+            mprotect((void*)page, 0x1000, PROT_NONE);
+        }
         return;
     }
     g_faultRip = rip;
@@ -539,6 +543,13 @@ void accessEnd(FILE* f, size_t n, const ts::Call& c, const std::vector<const ts:
 // the call's pre dumps (4-byte words), then the dumps are applied. A word that differs was written outside these
 // four functions between the calls: an input the engine's host must produce. Writes per word: hook label +offset
 // calls differing, calls compared, first (previous-step value, recorded value).
+void writeMissing(const char* path) {
+    if (!path) return;
+    FILE* f = std::fopen(path, "w");
+    for (uint64_t p : g_missing) std::fprintf(f, "%lx\n", (unsigned long)p);
+    std::fclose(f);
+}
+
 int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const char* out, FILE* accessFile) {
     auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
     std::vector<ts::Call> events, nested, jobs = rec.calls("pj_job");
@@ -723,7 +734,8 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, const c
     std::fclose(f);
     for (auto& [k, v] : ran) std::printf("ran %s: %lu\n", k.c_str(), (unsigned long)v);
     for (auto& [k, v] : stops) std::printf("stopped: %s: %lu\n", k.c_str(), (unsigned long)v);
-    std::printf("%zu words compared, %lu differ at least once -> %s\n", words.size(), (unsigned long)differ, out);
+    std::printf("%zu words compared, %lu differ at least once, %zu pages missing (zero-filled) -> %s\n", words.size(),
+                (unsigned long)differ, g_missing.size(), out);
     if (accessFile) std::fclose(accessFile);
     return 0;
 }
@@ -831,7 +843,11 @@ int main(int argc, char** argv) {
     std::sort(nested.begin(), nested.end(), [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); });
 
     if (jobOut) return runJobs(rec, jobOut);
-    if (loopOut) return runLoop(rec, snap, loopOut, accessOut ? std::fopen(accessOut, "w") : nullptr);
+    if (loopOut) {
+        int rc = runLoop(rec, snap, loopOut, accessOut ? std::fopen(accessOut, "w") : nullptr);
+        writeMissing(missingOut);
+        return rc;
+    }
     auto calls = rec.calls(hookName);
     if (lifted) return runLifted(rec, calls, nested, snap, snapData, maxCalls);
     uint64_t entry = calls.empty() ? 0 : calls[0].hook->rva;
@@ -911,11 +927,7 @@ int main(int argc, char** argv) {
     for (auto& [key, k] : faults)
         std::printf("fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
                     (unsigned long)key.second, (unsigned long)k);
-    if (missingOut) {
-        FILE* f = std::fopen(missingOut, "w");
-        for (uint64_t p : g_missing) std::fprintf(f, "%lx\n", (unsigned long)p);
-        std::fclose(f);
-    }
+    writeMissing(missingOut);
     if (traceOut) {
         FILE* f = std::fopen(traceOut, "w");
         uint64_t count = 0;
