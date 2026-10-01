@@ -47,8 +47,8 @@
   `tests/zip/crest_host_test.cpp` drives it over HostPerch with a block world per roof edge. swing-host wired it
   into ported.cpp / air.cpp (3a97736). Offline crest starts: `data/scratch/port-zip/crest-pad/search.py` (tse_game
   from 0.6 m outside each LS roof edge near peter_tower, facing out) and `recheck.py` (the 10 crest runs twice).
-- Next: swing-host's TargetAlt fix (the vf129 point-launch tail aborts the host); a side-by-side candidate for the
-  crest; run every zip test, zip_perch (zip_perch.spec is in the test-set union since 194ccea), zip_lcrest,
+- Next: rerun the crest search when the two wall-run aborts are fixed (swing-port's wallrun.twr, camera-port's
+  air sub-state); a side-by-side candidate for the crest; run every zip test, zip_perch (zip_perch.spec is in the test-set union since 194ccea), zip_lcrest,
   zip_host and tracker on the next test set (through tools/heavy.sh). 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches:
   the +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
 
@@ -65,7 +65,23 @@
   `fieldrefs.py -w` drops vector stores (capstone gives no write access on them); grep its unfiltered output.
   +0xae0: state change 0x11396f0 (3 -> 2; IsA HeroStateJump 0xb245e90 -> decrement; else 0), HTM input update
   0x113d250, TM_TransitionWingsuitGlide 0x1120960 (0), reset. +0x801: 0x11022e0 and HTM vf12 0x1102720.
-- The writer of +0xa7c = 1 needs a write watchpoint in a recording; the harness has none.
+- The writer of +0xa7c = 1 needs a write watchpoint in a recording; the harness has none. A wider scan (14:30)
+  rules out the other static forms: no store of any width covering +0xa7c in 0x10f0000-0x1170000 except the two
+  zero stores, no `lea` of +0xa7c anywhere, no indexed store in that range with a displacement 0x800-0xa7c (one,
+  +0x824). The `lea rcx, [rsi+0xa70]` in 0x11381b0 only feeds the handle lookup 0x28a8970 (no store). Outside
+  the range the non-zero stores belong to other classes (SandmanFocusTrackingManager vf0 0x7d3890's
+  `mov word [rbx+0xa7c], 1`; the config copy 0x46d2c0).
+
+## 2026-10-01 14:30 — Offline crests at HEAD 943674d
+
+- bae8837 (swing-host) took both ported.cpp lines: TargetAlt returns `zip_.perchTarget()`, zipFrameIn copies
+  tracker +0x104..+0x11b into trackerWall.
+- search.py now clears each run's output directory and passes absolute pad paths (a failed run had left the
+  previous frames.csv, and tse_game opens the pad relative to its own working directory).
+- 248 runs: the two TargetAlt runs go swing 41, point_launch 81, launch_jump 114, fall, handed back on the roof at
+  z 138.3, exit 0. 126 runs abort, all in the wall run: 64 'wall run speed configs 0/1 not in the snapshot', 62
+  'GtaCameraWorld: SwingCam airborne sub-state (wall run) is not hosted'. 7 runs reach ledge_crest, 3 of them
+  exit 0 (p1756_a_hold, p1756_b_chain, p1785_b_chain); the other 4 abort on the wall run after the crest.
 
 ## 2026-10-01 12:25 — Offline ledge crests in tse_game
 
