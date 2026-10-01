@@ -104,6 +104,53 @@ in-process with every engine call patched to a recorder; 5 x 1M random cases, 0 
   attack end 0x10b6c30, hunter reset 0xf3d7a0, [cache+0xa8] vf11(+0x5c0), targeting +0x1503e = 0, vertical reset
   0x10537b0, root component handle +0x458 released and zeroed.
 
+## The no-target kick (dev/swingkick-3/4, 10-01)
+
+All 11 kicks in dev/swingkick-3/4 have no target: object 0, mode 2 (target = hero + heading), f56c 3, hunter 1,
+endTime 0.7, startTime 0.336, scale 1, exitId 0x20. The heading is the hero matrix row 2 at OnEnter. They all play
+`characters\hero\hero_spiderman\animations\combat\aggro_melee_swingkick_far_spiderman.animclip` (61 frames at
+30 fps, 2.0 s, whole-clip root (-0.153, -0.357, 12.425)). The close variant `aggro_melee_swingkick_close_spiderman`
+is 2.07 s with a 10.69 m root. Clip events (time = u16 * duration / 65535): StartWebLineEvent 0.1 s,
+AnimDamageEvent 0.533 s, AnimDamageClearEvent 0.9 s, EarlyTransitionOnMissEvent 1.067 s, AllowHeroTransitionEvent
+0, 1.2 and 1.7 s. Full-length kicks exit at clip time 1.705 s.
+
+What the engine answers, read off the recordings:
+
+- The clip clock starts at 0 in Begin; each step first advances it by dt * the rate the previous step set, then
+  runs vf30. AnimRootDelta(t0, t1) = root(t1) - root(t0) with the root track linearly interpolated between frames
+  (max error 6e-7). RootPoseT is the root delta over the last advance. RootMotion is that delta in the hero basis,
+  except on the step where phase 1 ends and the one after it, where the root frame alignment (SetRootFrame) is
+  still in it.
+- KickLocator = the 'sync' joint's clip-space position at max(time, endTime): (-0.0391, -0.1719, 1.086) at 0.7 s.
+- AnimTurn returns false with dir = hero forward; VerticalOffset returns true with dy 0; CeilingCushion passes the
+  displacement through; no AnimRateWindowController; AnimTag(0x7e41973b) = 0x3b482ae0; move bit 11 set, so mode 2
+  never asks for rate bands.
+- The phase clock (StateValue +0x562 = 0x09, bit 3) is the hero actor's clock, equal to the game clock (double at
+  0xc10e6e0) in every recording.
+
+Writes to the state between the calls, by code outside the port: the base melee heading +0x144, +0x454 (bit 7
+cleared before the exit), vf35 0x1257890 (after the base vf35 0x1248540, with platform [[this+0xf0]+0x100]:
+Platform_TransformPoint 0x3533c10 on target +0x50c when mode != 0 and on start +0x524, fn_3533ae0 on dir +0x518),
+the hunter 0x125af80 (anchor +0x530..+0x53b, +0x570 = 2), and a KickLocator call outside the step that stores the
+locator at the current time once past endTime. The state object is reused from kick to kick; bytes the OnEnter
+does not set keep the previous kick's values. TweakSync vtable 0x544b390: vf11 0x1256340 OnEnter (calls Begin),
+vf13 0x1256430, vf27 0x1257030, vf30 0x1257310, vf35 0x1257890, vf36 0x1248590.
+
+## GTA host (`gta/plugin/src/msm2host/swingkick.{h,cpp}`, 00d432d)
+
+`HostSwingKick` runs `Begin`/`Step`/`Exit` over a host `swingkick::Engine` that answers the anim calls from the
+clip tracks in `data/gta/tuning/swing_kick.tssk` (written by `gta/plugin/tools/swingkick_tuning.py` from
+dev/swingkick-3/4: state template with a fresh-byte mask, move, tag, damp, root translation/rotation and sync joint
+per frame, event times). Sweeps go to `World::sweep`. Target-object and mode 0/1 paths throw. STAND-INs: the root
+pose at Begin is zero (the previous anim's pose in MSM2), and RootMotion is the bare clip delta on the two steps
+where phase 1 ends. `transitionAllowed()` (clip past 1.7 s) and `damageWindow()` (0.533..0.9 s) are for the
+driver and the GTA ped hit.
+
+Replay `swingkick_host` (tests/swingkick/host_test.cpp): one host over all 11 kicks, anim from the snapshot,
+hero/mover/clock and sweep results from the recording, the outside writes applied as recorded. 630 steps, 11 exits,
+73,763 checks, 0 mismatches (state max error 2.4e-7, motion 3.4e-4, warp 3.7e-4, sweep arguments bit-exact). The 12
+steps at the end of phase 1 are measured, not checked: up to 0.22 m.
+
 ## What Los Santos must provide
 
 GTA peds as targets (position, velocity, a hit reaction). That is combat-port territory: a GTA version

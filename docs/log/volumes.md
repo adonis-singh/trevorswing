@@ -226,3 +226,12 @@ Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`
   parapets) and 2 m fine-snap samples: roof-edge support p75 0.49 -> 0.01 m. roof_perch: free-standing rooftop
   objects on a 0.5 m ray height grid (grey opening 7 m, 1-6 m raised, <= 36 m^2, nothing higher within 2 m, drop
   on both sides along x or y): point perches 13 -> 36 per urban tile, open sky 0.87 (MSM2 0.86). 13,513 paths.
+
+## 2026-10-01 Swing kick GTA host
+
+- HostSwingKick (00d432d): ported Begin/Step/Exit over a host Engine; anim answers from the swingkick_far clip
+  (root track lerp, sync joint for the kick locator, clock = sum of dt * previous rate).
+- Replay swingkick_host (dev/swingkick-3/4): 73,763 checks, 0 mismatches. Needed: the recorded writes between
+  calls (heading, +0x454, vf35 platform follow, hunter, a KickLocator outside the step), sweep results paired by
+  record index (seq counts per hook), the warp block compared only after WarpInit (leftovers before).
+- STAND-IN: RootMotion on the two steps where phase 1 ends includes MSM2's root frame alignment (up to 0.22 m).
