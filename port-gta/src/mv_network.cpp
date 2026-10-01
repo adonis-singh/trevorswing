@@ -67,7 +67,8 @@ static NodeType nodeType(const std::string& s) {
       {"InlinedStateMachine", NodeType::InlinedStateMachine}, {"Tail", NodeType::Tail},
       {"Invalid", NodeType::Invalid}, {"Clip", NodeType::Clip}, {"Blend", NodeType::Blend},
       {"AddSubtract", NodeType::AddSubtract}, {"Merge", NodeType::Merge}, {"BlendN", NodeType::BlendN},
-      {"Filter", NodeType::Filter}, {"Expression", NodeType::Expression}, {"SubNetwork", NodeType::SubNetwork}};
+      {"Filter", NodeType::Filter}, {"Expression", NodeType::Expression}, {"SubNetwork", NodeType::SubNetwork},
+      {"Frame", NodeType::Frame}, {"Pose", NodeType::Pose}};
   for (auto& [n, t] : k)
     if (s == n) return t;
   fail("node type " + s);
@@ -411,6 +412,8 @@ struct Eval {
         break;
       case NodeType::Invalid:
       case NodeType::SubNetwork:
+      case NodeType::Frame:
+      case NodeType::Pose:
         break;
     }
     return in;
@@ -682,7 +685,7 @@ struct Eval {
         return;
       }
       case NodeType::SubNetwork:
-        if (auto it = I.networks_.find(n.subnet_param); it != I.networks_.end()) in.sub = it->second;
+        if (auto it = I.networks_.find(n.subnet_param); !leaving && it != I.networks_.end()) in.sub = it->second;
         if (in.sub) {
           if (in.sub->steppedIn_ == g_update) fail("sub-network updated twice in one update");
           in.sub->steppedIn_ = g_update;
@@ -1394,6 +1397,9 @@ struct Eval {
         if (in.sub) Eval{*in.sub, in.sub->net_}.pose(*in.sub->root_, out);
         else out.push_back(op(PoseOp::Empty));
         return;
+      case NodeType::Frame:
+      case NodeType::Pose:
+        fail("pose of a Frame or Pose node");
       case NodeType::Clip: {
         PoseOp p = op(PoseOp::Clip);
         p.asset = in.clip;

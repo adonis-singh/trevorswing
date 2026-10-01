@@ -27,6 +27,7 @@ Values: a float literal, `$<hash>` for a parameter, `-` for none. Assets (clip, 
   event <state gid> <node gid> <event id> <param>
   op <state gid> <node gid> <param id> <extra> <program>   program tokens: push <hash> | lit <v> | add | mul |
                                        remap <min> <max> <n> (<percent> <min> <length>)*n ; Finish is dropped
+Frame (a pose parameter) and Pose (the ped's current pose) have their node record only.
 """
 import sys
 import xml.etree.ElementTree as ET
@@ -102,7 +103,7 @@ class Export:
         self.out.append(f"root {self.gid[id(root.find('RootState'))]}")
         self.owner = {}
         self.ctx = {}
-        self.assign_owners(root.find("RootState"))
+        self.state_ctx(root.find("RootState"))
         for e in self.order:
             own = self.owner.get(id(e))
             self.out.append(f"node {self.gid[id(e)]} {e.attrib['type']} {name(e)} {ival(e, 'NodeIndex')} "
@@ -221,7 +222,7 @@ class Export:
         elif t == "SubNetwork":
             o.append(f"subnet {g} {name(e, 'SubNetworkParameterName')}")
         else:
-            assert t in STATES + ("Tail", "Invalid"), t
+            assert t in STATES + ("Tail", "Invalid", "Frame", "Pose"), t
 
     @staticmethod
     def tagflags(e):
