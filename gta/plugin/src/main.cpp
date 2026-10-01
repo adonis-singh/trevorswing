@@ -989,24 +989,31 @@ extern "C" __declspec(dllexport) void core_init() {
     reply(0, "evt", fmt("started frame=%d version=%d", MISC::GET_FRAME_COUNT(), shv::getGameVersion()));
 }
 
+// An exception must not leave the script fiber: it would abort GTA with no message.
 extern "C" __declspec(dllexport) int core_tick() {
-    pollCommands();
-    for (size_t i = 0; i < g_tasks.size();) {
-        if (g_tasks[i].poll())
-            g_tasks.erase(g_tasks.begin() + static_cast<long>(i));
-        else
-            ++i;
+    try {
+        pollCommands();
+        for (size_t i = 0; i < g_tasks.size();) {
+            if (g_tasks[i].poll())
+                g_tasks.erase(g_tasks.begin() + static_cast<long>(i));
+            else
+                ++i;
+        }
+        g_host.tick(g_drive.mode == Mode::None);
+        driveTick();
+        drawTick();
+        if (!g_hud) {
+            HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
+            HUD::THEFEED_HIDE_THIS_FRAME();
+            HUD::HIDE_HELP_TEXT_THIS_FRAME();
+        }
+        freezeTick();
+        logTick();
+    } catch (const std::exception& e) {
+        reply(0, "evt", fmt("fatal frame=%d %s", MISC::GET_FRAME_COUNT(), e.what()));
+        if (g_csv) fflush(g_csv);
+        std::abort();
     }
-    g_host.tick(g_drive.mode == Mode::None);
-    driveTick();
-    drawTick();
-    if (!g_hud) {
-        HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
-        HUD::THEFEED_HIDE_THIS_FRAME();
-        HUD::HIDE_HELP_TEXT_THIS_FRAME();
-    }
-    freezeTick();
-    logTick();
     return g_reload;
 }
 

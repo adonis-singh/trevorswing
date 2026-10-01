@@ -42,6 +42,8 @@ def send(command: str, timeout: float = 30.0) -> str:
     while time.time() < deadline:
         lines, pos = out_lines(pos)
         for line in lines:
+            if line.startswith("0 evt fatal"):
+                raise GtaError(f"{command!r}: plugin {line[6:]}")
             rid, status, *rest = line.split(" ", 2)
             if int(rid) == cid:
                 payload = rest[0] if rest else ""
@@ -59,6 +61,8 @@ def wait_event(prefix: str, since: int, timeout: float) -> str:
     while time.time() < deadline:
         lines, pos = out_lines(pos)
         for line in lines:
+            if line.startswith("0 evt fatal"):
+                raise GtaError(f"waiting for {prefix!r}: plugin {line[6:]}")
             if line.startswith(f"0 evt {prefix}"):
                 return line[6:]
         time.sleep(0.1)
