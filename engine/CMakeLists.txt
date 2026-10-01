@@ -164,7 +164,7 @@ file(GLOB TSE_WINE_MATH ${CMAKE_CURRENT_SOURCE_DIR}/../port/math/wine/*.c)
 add_library(tse_winemath STATIC ${TSE_WINE_MATH} ../port/math/crt.cpp ../port/camera/wine_atan2f.c
                                 ../port/camera/wine_acosf.c ../port/camera/wine_asinf.c)
 set_source_files_properties(${TSE_WINE_MATH} PROPERTIES COMPILE_OPTIONS "-fno-builtin;-w")
-target_include_directories(tse_winemath PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../port/include)
+target_include_directories(tse_winemath PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../port/include ${CMAKE_CURRENT_SOURCE_DIR}/include)
 add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/collider_job.cpp
                               src/physics/ped/teb.cpp src/core/lifted/crt.cpp)
 target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY
