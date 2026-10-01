@@ -16,15 +16,6 @@ float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
 
 const Mat4 kIdentity = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
 
-// The base wall frames 0x1413920 (processor vf20) and 0x14142d0 (driver vf19).
-template <class S, class C>
-void BaseFrame(S& s, C& c) {
-  Mat4 x;
-  Vec3 sc;
-  const bool ok = c.WallTransform(s.wall_handle, &x, &sc);
-  WallFrameOf(ok ? &x : nullptr, sc, &s.to_world, &s.to_local);
-}
-
 bool Nonzero(float v) { return sf(v) < sf(0.0f) || sf(v) > sf(0.0f); }
 
 }  // namespace

@@ -244,6 +244,15 @@ void Motion(WallRunMove& d, const WallRunProbe& probe, const WallRunMover& m, co
 void WallFrame(WallRunMove& d, WallRunWorld& w);
 // The matrices of 0x14142d0 from the wall entity's matrix x (null without one) and scale s.
 void WallFrameOf(const Mat4* x, const Vec3& s, Mat4* to_world, Mat4* to_local);
+// The base wall frames 0x1413920 (processor vf20) and 0x14142d0 (driver vf19) of a state s with wall_handle,
+// to_world and to_local; C has bool WallTransform(uint32_t handle, Mat4*, Vec3* scale).
+template <class S, class C>
+void BaseFrame(S& s, C& c) {
+  Mat4 x;
+  Vec3 sc;
+  const bool ok = c.WallTransform(s.wall_handle, &x, &sc);
+  WallFrameOf(ok ? &x : nullptr, sc, &s.to_world, &s.to_local);
+}
 // 0x14245e0: head-on entry: vel_dir.y <= 0.8, the mover velocity at least 12 (unless f2f0) and horizontally
 // at least 0.1, and both it and the camera forward point into the wall (dot <= -0.5 against the normal, l398
 // and l3a4 in world space).
