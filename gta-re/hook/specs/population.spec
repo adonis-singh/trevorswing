@@ -18,7 +18,9 @@ hook ped_create d4f030
   max_calls_per_frame 4
 
 hook veh_population f03890
+  sample 9
   pre regs
+  pre stack rsp 0x400
   max_calls_per_frame 1
 
 hook ped_population d6a9d0
