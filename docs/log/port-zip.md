@@ -47,10 +47,12 @@
   `tests/zip/crest_host_test.cpp` drives it over HostPerch with a block world per roof edge. swing-host wired it
   into ported.cpp / air.cpp (3a97736). Offline crest starts: `data/scratch/port-zip/crest-pad/search.py` (tse_game
   from 0.6 m outside each LS roof edge near peter_tower, facing out) and `recheck.py` (the 10 crest runs twice).
-- Next: rerun the crest search when the two wall-run aborts are fixed (swing-port's wallrun.twr, camera-port's
-  air sub-state); a side-by-side candidate for the crest; run every zip test, zip_perch (zip_perch.spec is in the test-set union since 194ccea), zip_lcrest,
-  zip_host and tracker on the next test set (through tools/heavy.sh). 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches:
-  the +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
+- Next: the HostZip camera side (ZipHost CameraActive / Reaim / CameraEntry / CameraExit / SwingCamExit over
+  camera-port's ZipCamera, proposed on the board 16:2x; needs the ported.cpp side), then zip_host exact on +0x310 /
+  +0x28c; the stick override component 0x145f1f0 once the re-aim is hosted; a side-by-side candidate for the crest;
+  every zip test, zip_perch (zip_perch.spec is in the test-set union since 194ccea), zip_lcrest, zip_host and tracker
+  on the next test set. 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches: the
+  +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
 
 ## 2026-10-01 13:05 — HTM +0xa7c / +0x801 / +0xae0 as zip inputs
 
@@ -71,6 +73,13 @@
   +0x824). The `lea rcx, [rsi+0xa70]` in 0x11381b0 only feeds the handle lookup 0x28a8970 (no store). Outside
   the range the non-zero stores belong to other classes (SandmanFocusTrackingManager vf0 0x7d3890's
   `mov word [rbx+0xa7c], 1`; the config copy 0x46d2c0).
+
+## 2026-10-01 17:00 — Offline crests at HEAD ff433806
+
+- With the TSWR0004 loader and the wall-run camera (59dc080f) in HEAD: 248 runs, 2 aborts (both 'wall run: Motion
+  sent no displacement' at the wall-run re-entry from a fall, p1372_a_chain and p1562_a_hold, sent to swing-port),
+  9 ledge crests (p1374_a hold+chain, p1730_b chain, p1756_a hold, p1756_b chain, p1785_b chain, p2064_b
+  hold+chain), all via launch_jump. No run aborts in the zip or its OnExit.
 
 ## 2026-10-01 16:15 — Driver OnExit 0x1394af0, sling OnExit 0x1380400
 
