@@ -11,7 +11,9 @@
 namespace msm2::swingkick {
 
 struct TweakSync {
-  uint8_t pad0[0x144];
+  uint8_t pad0[0x13c];
+  uint32_t object;      // +0x13c target object handle (0x28a8970 resolves it)
+  uint8_t pad140[4];
   Vec3 heading;         // +0x144 target modes 1/2 move along it
   uint8_t pad150[0x3d4 - 0x150];
   Vec3 probePos;        // +0x3d4 trajectory probe (state at +0x188) hit position
@@ -56,7 +58,7 @@ struct TweakSync {
   uint8_t flags2;       // +0x5c5
   uint8_t pad5c6[2];
 };
-static_assert(offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
+static_assert(offsetof(TweakSync, object) == 0x13c && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
               offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
               offsetof(TweakSync, probeHit) == 0x42c && offsetof(TweakSync, warp) == 0x45c &&
               offsetof(TweakSync, sweeps) == 0x4fc &&
@@ -69,11 +71,12 @@ static_assert(offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approa
 // returns the frame displacement (old + new velocity) / 2 * dt.
 Vec3 Integrate(TweakSync& s, float dt);
 
-// MoverStandard ([cache+0xf8]) fields the collision avoidance reads.
+// MoverStandard ([cache+0xf8]) fields the collision avoidance and phases 2-4 read.
 struct MoverMotion {
   Vec3 move;    // +0x2bc
   float dt;     // +0x450, <= 0: no velocity
   Vec3 normal;  // +0x2ec, the velocity's component along it is removed
+  float f6dc;   // +0x6dc, < 0 keeps the phase 2-4 ceiling and vertical adjustments with f56c == 2
 };
 
 // 0x28c8f30 request (phase 0 turn toward dir).
@@ -106,6 +109,14 @@ struct Engine {
   virtual bool HasTargetObject() = 0;                   // 0x28a8970(+0x13c) != 0
   virtual Vec3 HeroForward() = 0;                       // [[this+0x10]] row 2 (+0x20)
   virtual bool AnimTurn(const TurnRequest& r, Vec3* dir) = 0;  // 0x28c8f30(anim, dir, &r)
+  virtual float AnimRate() = 0;                         // 0x28cc700(anim, 0), 1 without the anim
+  virtual Vec3 TargetObjectPos() = 0;                   // 0x378800(0x28a8970(+0x13c))
+  // The hero's AnimRateWindowController (ClassInfo 0xad68900) exists and its +0x158 is set; Hold sets it.
+  virtual bool RateWindowHeld() = 0;
+  virtual void HoldRateWindow() = 0;
+  virtual bool VerticalOffset(float* dy) = 0;           // 0x1053150([cache+0x228], dy), *dy = 0 first
+  // The hero's CeilingCushioner (ClassInfo 0xae90720) exists: *out = 0xafa230(cushioner, out, dt, disp).
+  virtual bool CeilingCushion(float dt, const Vec3& disp, Vec3* out) = 0;
 };
 
 // 0x32d2100: the warp's position for p at clip time t (p when the sample fails).
@@ -130,5 +141,11 @@ void Phase0(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e
 // warp toward target; with flags bit 3 the motion against dir is faded out by the warp's start..end progress;
 // plus Integrate, plus CollisionAvoidance with flags bit 6.
 void Phase1(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e);
+
+// 0x125bb60, vf30 phases 2-4: playback rate toward 1 at 8/s (1 with flags bit 4) unless the rate window holds,
+// root motion with XZ times scale; with flags2 bit 2 the motion toward the target object stops 0.5 m short of it;
+// with f56c == 2 and mover f6dc >= 0 the rate is set to 1, otherwise without a target object the vertical offset
+// and the ceiling cushion; the rate window holds once the rate is 1; CollisionAvoidance with flags bit 6.
+void Phase2(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e);
 
 }  // namespace msm2::swingkick

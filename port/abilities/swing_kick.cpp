@@ -208,6 +208,53 @@ void Phase0(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e
   if (s.flags & 0x40) *disp = CollisionAvoidance(s, dt, *disp, e);
 }
 
+void Phase2(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
+  const sf zero = 0.0f, one = 1.0f;
+  *flag = true;
+  if (!e.RateWindowHeld()) {
+    const float cur = e.AnimRate();
+    e.SetAnimRate((s.flags & 0x10) ? 1.0f : MoveTowards(cur, 1.0f, 8.0f, dt));
+  }
+  e.RootMotion(disp, dir);
+  disp->x = float(sf(disp->x) * sf(s.scale));
+  disp->z = float(sf(s.scale) * sf(disp->z));
+  if ((s.flags2 & 4) && e.HasTargetObject()) {
+    const Vec3 hp = e.HeroPos();
+    const Vec3 tp = e.TargetObjectPos();
+    sf dz = sf(tp.z) - sf(hp.z), dx = sf(tp.x) - sf(hp.x);
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), zero), fabs_bits(dx));
+    sf dist = zero;
+    if (m > zero) {
+      const sf i = one / m;
+      const sf z1 = dz * i, x1 = dx * i;
+      const sf l = sqrt_ss(z1 * z1 + x1 * x1);
+      const sf k = one / l;
+      dx = x1 * k;
+      dz = z1 * k;
+      dist = l * m;
+    }
+    const sf x = disp->x, y = disp->y, z = disp->z;
+    const sf ahead = (y * zero + x * dx) + z * dz;
+    const sf room = dist - fmin_sse(dist, sf(0.5f));
+    if (ahead > room) {
+      const sf over = ahead - room;
+      *disp = {float(x - dx * over), float(y - zero * over), float(z - dz * over)};
+    }
+  }
+  if (s.f56c == 2 && !(zero > sf(e.Mover().f6dc))) {
+    if (!e.RateWindowHeld()) e.SetAnimRate(1.0f);
+  } else if (s.object == 0) {
+    float dy = 0.0f;
+    if (e.VerticalOffset(&dy)) disp->y = float(sf(dy) + sf(disp->y));
+    Vec3 c;
+    if (e.CeilingCushion(dt, *disp, &c)) *disp = c;
+  }
+  const sf rate = e.AnimRate();
+  // vucomiss + jne: a NaN rate counts as 1.
+  if (!(rate < one) && !(rate > one)) e.HoldRateWindow();
+  if (s.flags & 0x40) *disp = CollisionAvoidance(s, dt, *disp, e);
+}
+
 void Phase1(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
   const sf zero = 0.0f, one = 1.0f, half = 0.5f;
   *flag = true;
