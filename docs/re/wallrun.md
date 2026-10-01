@@ -283,8 +283,32 @@ bit 2. ok needs vel_dir.y >= 0.4, and below 0.75 also tm +0x7d4 >= 0.05; then -d
   HeroStateWallRunTopCrest) with the ledge reference LedgeRef_Build(handle of the ledge's entity +0x00, t = f32
   +0x04, +0x08 != 0, 0) and v.
 
-The host's probe issues no contour searches (0xf55ff0 is not ported), so the ledge is never valid there.
-HeroStateWallRunJump (processor 0x480 bytes, local 0x218) and HeroStateWallRunTopCrest are not ported.
+The contour searches are in port/wallprobe/contour.cpp; on the host they run over the LS LedgePaths
+(msm2host/contour.cpp). HeroStateWallRunTopCrest's transition is abilities' (port/state/air_crest.cpp); the host
+declines it for now.
+
+## HeroStateWallRunJump (ported, port/wallrun/jumpstate.cpp, jumpproc.cpp; hosted in msm2host/wallrun.cpp)
+
+Driver HeroStateWallRunJumpLocal (0x218 bytes, vtable 0x546c7f8), processor HeroStateWallRunJump (0xb25e260, 0x480
+bytes, vtable 0x546c6f0). Measured order on dev/wallrun-dev7 (one jump, 26 frames):
+- entry frame: wall run CheckTransitions 0x1422150 -> TransitionWallRunJump -> request 0x3676d30 -> wall run OnExit
+  0x1422f60 -> driver OnEnter 0x141afb0 (vf19 twice inside) -> processor OnEnter 0x1419aa0 (vf20 twice inside) ->
+  the jump's batches in the same frame.
+- jump frames: driver CheckTransitions 0x141b0d0 -> batch 0x141b790 (motion 0x141ba30, the action message to the
+  processor's receiver 0x1419ce0) -> processor phase A 0x141a8b0 -> processor vf20 0x1419f70 -> driver vf19
+  0x141b5f0 (batch 0x141b990) -> processor vf20.
+- landing frame: 0x141b0d0 -> re-entry 0x1414610 -> request 0x119fac0 -> driver OnExit 0x141b5a0 -> wall run OnEnter
+  0x14211e0 -> wall run Motion and batch in the same frame. The next frame left the wall run through the top crest.
+
+The wall probe keeps running in the jump (W valid on every frame, its wall point following the hero): 0xf56fe0
+takes the basis from the processor, normal = -(+0x434 grav_dir), up = 0x141a4a0 = Norm(vel - grav_dir *
+(grav_dir . vel)) (sum (gx vx + gy vy) + gz vz), offset 0. 0x3673dc0(this, 0) (InPhase in the port): true without
+the actor component .data 0xba9e3a0 or when its mask +0xa0 lacks bit 0, else flag bit 0 of +0xa8; false on all 25
+recorded calls. The jump's hero config (0x107dd60 +0xb0, LandOffset) is the same block as the wall run config's.
+
+The enter request's first 0x24 bytes (with +0x21, which goes to state_e9 / driver_f100) are not written by ctor
+0x141a320 (stack bytes); the host copies dev7's. The processor's clip 0x3292ba7a has ranges 0x4ca735f3 = 0.5348
+and 0x85074850 = 0.9667, so neither clip length is read.
 
 ## Wall probe object W = cache+0x290
 
@@ -301,3 +325,7 @@ distance, `+0x34` valid. Scalars: 0xf50990 = `W+0x19c8`, 0xf50b70 = constant 0.3
 - `dev/wallrun-dev6` (wallrun.spec with the receiver hooks wr_recv, wr_ranim, wrx_c590, wrx_volfaces, wr_move;
   same pad): 3,960 frames, 538 Motion frames, 14 OnEnter calls, 11 entries, 391 TransitionJump calls (4 jumps).
   The reference for wallrun_replay and the host snapshot data/gta/tuning/wallrun.twr.
+- `dev/wallrun-dev7` (wallrun.spec at f34868c with the wrj_* jump hooks): one HeroStateWallRunJump (26 frames, 123
+  TransitionWallRunJump calls with the ledge ok, 3 top crest tries). The reference for wallrun_jump_replay and the
+  jump part of wallrun.twr (TSWR0003, wallrun_tuning.py dev/wallrun-dev6 dev/wallrun-dev7; dev5's configs differ
+  from dev6's only in heap pointers, which the tool's equality check rejects).
