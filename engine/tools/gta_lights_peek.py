@@ -146,17 +146,21 @@ def frame_6c0():
     return frame(0x6c0, 0x58)
 
 
-def frame(off, n):
-    """Floats of the render timecycle frame [0x14481c8c0] + off; the pointer is unreadable for a few frames after a
+def frame_bytes(off, n):
+    """Bytes of the render timecycle frame [0x14481c8c0] + off; the pointer is unreadable for a few frames after a
     clock change, so up to 2 s of retries."""
     for _ in range(40):
         try:
-            return floats(peek(f"[img+0x481c8c0]+{hex(off)}", n))
+            return peek(f"[img+0x481c8c0]+{hex(off)}", n)
         except RuntimeError as e:
             if "unreadable" not in str(e):
                 raise
             time.sleep(0.05)
     raise RuntimeError("[0x14481c8c0] unreadable for 2 s")
+
+
+def frame(off, n):
+    return floats(frame_bytes(off, n))
 
 
 def sun_csm():
@@ -185,7 +189,7 @@ def sky_state():
     as floats (the uploaded sky constants, for comparison with lighting.cpp)."""
     table = 0x415e6e0
     raw = floats(peek(f"img+{hex(table)}", 0x620))
-    fr = peek("[img+0x481c8c0]+0x720", 0x10)
+    fr = frame_bytes(0x720, 0x10)
     return {"noisePhase": raw[0x450 // 4:][:4], "speedConstants": raw[0x490 // 4:][:4],
             "time": raw[0x4c8 // 4], "lunarCycle": raw[0x580 // 4:][:4], "table_000_620": raw,
             "frame_724": struct.unpack("<f", fr[4:8])[0], "frame_728": struct.unpack("<d", fr[8:16])[0]}
