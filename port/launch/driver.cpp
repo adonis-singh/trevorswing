@@ -1,6 +1,8 @@
 // Point launch driver side: CheckTransitions 0x13a5ae0 exits, path block flags 0x13aa810, batch B 0x13a8b30
-// with Update 0x13aa320.
+// with Update 0x13aa320, path clear 0x13a9b50 and vf+0xd0 0x13a8810.
 #include "msm2/launch_driver.h"
+
+#include "msm2/launch_issue.h"
 
 #include <cstring>
 
@@ -73,6 +75,105 @@ Exit CheckExits(ZipToPointLaunchLocal& d, ExitQueries& q) {
   return Exit::Launch;
 }
 
+namespace {
+
+// Inline XZ normalize: m = max(max(|z|, 0), |x|); m > 0: v/m, then * 1/sqrt(x^2 + z^2); else unchanged.
+void NormXZ(sf& x, sf& z) {
+  const sf zero = 0.0f, one = 1.0f;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), zero), fabs_bits(x));
+  if (!(m > zero)) return;
+  const sf s = one / m, zs = s * z, xs = s * x;
+  const sf r = one / sqrt_ss(xs * xs + zs * zs);
+  z = r * zs, x = r * xs;
+}
+
+// Inline 3D normalize of b - a: m = max(|x|, max(|z|, |y|)); m > 0: v/m, then * 1/sqrt((x^2 + y^2) + z^2).
+Vec3 DirTo(const Vec3& a, const Vec3& b) {
+  const sf zero = 0.0f, one = 1.0f;
+  sf x = sf(b.x) - a.x, y = sf(b.y) - a.y, z = sf(b.z) - a.z;
+  const sf m = fmax_sse(fabs_bits(x), fmax_sse(fabs_bits(z), fabs_bits(y)));
+  if (m > zero) {
+    const sf s = one / m;
+    z = z * s, y = y * s, x = s * x;
+    const sf r = one / sqrt_ss((x * x + y * y) + z * z);
+    z = z * r, y = y * r, x = x * r;
+  }
+  return {x.v, y.v, z.v};
+}
+
+}  // namespace
+
+Vec3 AimOffset(const Vec3& d, const Vec3& s) {
+  const sf zero = 0.0f, one = 1.0f;
+  const sf x = d.x, z = d.z;
+  const sf az = fabs_bits(z), ax = fabs_bits(x);
+  const sf m = fmax_sse(az, ax);
+  const sf zs = z * (one / m), xs = x * (one / m);
+  const sf hl = zero < m ? sqrt_ss(zs * zs + xs * xs) * m : zero;
+  if (!(hl > sf(F(0x3a83126f)))) return {0.0f, F(0x3f4ccccd), 0.0f};
+  sf nx = x, nz = z;
+  const sf m2 = fmax_sse(fmax_sse(az, zero), ax);
+  if (m2 > zero) {
+    const sf inv = one / m2;
+    const sf zz = inv * z, xx = inv * x;
+    const sf r = one / sqrt_ss(zz * zz + xx * xx);
+    nx = r * xx, nz = r * zz;
+  }
+  const sf ox = -nx, oz = -nz;
+  if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f) return {ox.v, F(0x3f4ccccd), oz.v};
+  const sf a = s.x, sy = s.y, sz = s.z;
+  const sf d1 = (sy * d.y + a * x) + sz * z;
+  const sf k = fmax_sse((sf(F(0x3e4ccccd)) - fabs_bits(d1)) - fabs_bits(a * nx + sz * nz), zero);
+  const sf sel = zero <= d1 ? k : -k;
+  return {(a * sel + ox).v, (sy * sel + F(0x3f4ccccd)).v, (sz * sel + oz).v};
+}
+
+void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i, BatchQueries& q) {
+  const sf zero = 0.0f, one = 1.0f;
+  const Mat4 T = q.ProcTarget();
+  const sf k = d.F334;
+  const Vec3 tgt{(sf(T.r[3].x) - k * T.r[2].x).v, (sf(T.r[3].y) - k * T.r[2].y).v, (sf(T.r[3].z) - k * T.r[2].z).v};
+  const Vec3 dv{tgt.x - p.x, tgt.y - p.y, tgt.z - p.z};
+  const float dist = Len(dv);
+  if (dist < 3.0f) return;
+  const sf w = Sat((sf(d.Time) - F(0x3ecccccd)) * 2.5f);
+  sf c = 0.5f;
+  const sf s = sf(0.75f) - w * 0.5f;
+  sf lift = (one - w) * F(0x3ecccccc);
+  Vec3 side{0.0f, 0.0f, 0.0f};
+  const ledge::CurveXform* x = q.TargetPath();
+  if (x && (x->f5c >> 24) == 4 && (d.Flags3a6 & 4)) {
+    const Vec3 tan = q.PathTangent(*x, q.PathClosestT(*x, tgt));
+    sf a = (sf(tan.y) * x->m.r[1].z + sf(tan.x) * x->m.r[0].z) + sf(tan.z) * x->m.r[2].z;
+    sf b = -((sf(tan.y) * x->m.r[1].x + sf(tan.x) * x->m.r[0].x) + sf(tan.z) * x->m.r[2].x);
+    NormXZ(a, b);
+    side = {a.v, 0.0f, b.v};
+  }
+  const Vec3 off = AimOffset(dv, side);
+  const Vec3 aim{tgt.x + off.x, tgt.y + off.y, tgt.z + off.z};
+  Vec3 from{p.x, ((lift + p.y) + F(0x3f19999a)).v, p.z};
+  const float h = Len2(dv);
+  const sf deg = sf(Atan2(dv.y, h)) * F(0xc2652ee0);
+  lift = Sat((deg - -5.0f) * F(0x3d23d70a)) * 0.25f + F(0x3dcccccd);
+  if (!(deg >= zero)) {
+    const sf u = Sat((deg - -45.0f) * F(0x3cea0ea1));
+    const sf down = u * F(0x3e19999a) - F(0x3e19999a);
+    lift = fmin_sse(-fmax_sse(sf(F(0x3e99999a)) - h, zero), down);
+    c = sf(F(0x3f333333)) - u * F(0x3e4ccccc);
+  }
+  sf nx = sf(tgt.x) - from.x, nz = sf(tgt.z) - from.z;
+  NormXZ(nx, nz);
+  from = {(sf(from.x) + nx * lift).v, (zero + from.y).v, (sf(from.z) + nz * lift).v};
+  const Vec3 sample = AimSample(from, aim, s.v, c.v);
+  const Vec3 a = DirTo(from, sample), b = DirTo(from, aim);
+  const sf wd = Sat((sf(dist) - 4.0f) * F(0x3e2aaaab));
+  const sf cw = w * F(0x3f666666);
+  const Vec3 dir = SlerpDir(a, b, (cw + (sf(0.75f) - cw) * (one - wd)).v);
+  const sf L = fmin_sse(fmax_sse(sf(dist) - one, sf(F(0x3dcccccd))), sf(2.0f));
+  const Vec3 to{(L * dir.x + from.x).v, (L * dir.y + from.y).v, (sf(from.z) + L * dir.z).v};
+  d.PathHandle[i] = q.Sweep(from, to, F(0x3d4ccccd));
+}
+
 void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q) {
   for (auto& h : d.PathHandle) h = 0xffff;
   if (q.ProcFlying() || q.Window0() || int8_t(d.Flags3a7) < 0) return;
@@ -84,7 +185,7 @@ void Update(ZipToPointLaunchLocal& d, float dt, BatchQueries& q) {
   const Vec3 s = SetLen(to, step);
   Vec3 p = hp;
   for (int i = 0; i < 3; i++) {
-    q.PathClear(d, p, i);
+    PathClear(d, p, i, q);
     p = {p.x + s.x, p.y + s.y, p.z + s.z};
     if (Len({p.x - tp.x, p.y - tp.y, p.z - tp.z}) < 3.0f) break;
   }

@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "msm2/launch.h"
+#include "msm2/ledge.h"
 
 namespace msm2::launch {
 
@@ -66,12 +67,26 @@ struct BatchQueries {
   virtual bool Window0() = 0;      // 0x13a0000(proc, 0)
   virtual Mat4 ProcTarget() = 0;   // processor vf+0xb0 (target transform +0x1f4)
   virtual Vec3 MoverVelocity() = 0;  // [[driver+0x128]+0xf8] vf16 (excludePlatform 1)
-  virtual void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i) = 0;  // 0x13a9b50
+  // Path clear test 0x13a9b50: the curve transform of the target entity (entity of +0x1d4, then its first
+  // word; null without either), 0x29e7250(x, p, &t, null, 8) and 0x310f410(x.curve, t), and the sweep
+  // 0x2c00900 (request type 5 excluding the hero, flags 2, "IssuePathClearTest").
+  virtual const ledge::CurveXform* TargetPath() = 0;
+  virtual float PathClosestT(const ledge::CurveXform& x, const Vec3& p) = 0;
+  virtual Vec3 PathTangent(const ledge::CurveXform& x, float t) = 0;
+  virtual uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) = 0;
   virtual void EntityMatrices(ZipToPointLaunchLocal& d) = 0;  // 0x13abe50 (UpdateEntityMatrices, launch_enter.h)
   // [cache+0x300] camera behaviour 7 with {0xf, 0, 0xf, 0, range, 0, 1.2, 0}: 0x3392de0(.., -1.0) when start,
   // else 0x3393130.
   virtual void Camera(bool start, float range) = 0;
 };
+
+// Driver vf+0xd0 0x13a8810: aim offset (-dir, 0.8) from the XZ direction of to-target d, pushed along the path
+// side s by the signed max(0.2 - |s.d| - |s.dir|, 0); (0, 0.8, 0) when |d|xz <= 0.001.
+Vec3 AimOffset(const Vec3& d, const Vec3& s);
+
+// 0x13a9b50: sweep test i (radius 0.05) from near p toward the processor target minus +0x334 along its row 2,
+// bent by the aim sample and the path side; nothing when p is within 3 m. Handle -> +0x1c8 + 4i.
+void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i, BatchQueries& q);
 
 // 0x13aa320 (dt already scaled): path handles reset, then up to three path clear tests stepping from the hero
 // toward the processor target by min(|mover velocity| * dt, distance * 0.49975), stopping within 3 m.

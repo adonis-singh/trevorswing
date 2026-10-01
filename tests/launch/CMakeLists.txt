@@ -21,6 +21,12 @@ add_executable(launch_issue_oracle issue_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/
 target_link_libraries(launch_issue_oracle PRIVATE msm2port)
 add_test(NAME launch_issue_oracle COMMAND launch_issue_oracle)
 
+# Oracle: original path clear test 0x13a9b50 and aim offset 0x13a8810 vs port/launch/driver.cpp on random
+# states (needs the game files).
+add_executable(launch_driver_oracle driver_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(launch_driver_oracle PRIVATE msm2port)
+add_test(NAME launch_driver_oracle COMMAND launch_driver_oracle)
+
 # GTA host perch targeting (gta/plugin/src/msm2host/perch.cpp) over the LS LedgePaths with the tuning snapshot
 # data/gta/tuning/perch.tpt (gta/plugin/tools/perch_tuning.py).
 add_executable(perch_host perch_host_test.cpp ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host/perch.cpp)

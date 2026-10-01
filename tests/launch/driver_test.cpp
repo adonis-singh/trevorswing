@@ -126,16 +126,17 @@ struct ExitReplay final : ExitQueries {
 };
 
 // Batch B / Update callees inside one recorded call: pld_sphere, pld_flying, pl_window, pl_target, pl_zipvel,
-// pld_path (with its pi_sweep). The path clear test itself is replaced by its recorded sweep handle; the
-// entity matrices are taken from the driver dump at return (launch_enter covers 0x13abe50).
+// and per path clear test pm_ent, pld_lpclose, pld_lptan, pi_sweep. The entity matrices are taken from the
+// driver dump at return (launch_enter covers 0x13abe50). Without the LedgePath call the target's curve
+// transform is given as a non-LedgePath one (the first recordings do not dump its type byte).
 struct BatchReplay final : BatchQueries {
   ts::Checker* chk;
   uint64_t frame;
-  size_t end;
   Mat4 hero;
   std::span<const uint8_t> post;
-  std::deque<const ts::Call*> sphere, flying, window, target, vel, path, sweep;
-  int nPaths = 0, nCamera = 0;
+  std::deque<const ts::Call*> sphere, flying, window, target, vel, ent, lpclose, lptan, sweep;
+  ledge::CurveXform path{};
+  int nPaths = 0, nLedge = 0, nCamera = 0;
 
   const char* left() const {
     if (!sphere.empty()) return "dodge sphere";
@@ -143,7 +144,9 @@ struct BatchReplay final : BatchQueries {
     if (!window.empty()) return "0x13a0000";
     if (!target.empty()) return "processor target";
     if (!vel.empty()) return "mover velocity";
-    if (!path.empty()) return "path clear";
+    if (!ent.empty()) return "entity lookup";
+    if (!lpclose.empty() || !lptan.empty()) return "LedgePath call";
+    if (!sweep.empty()) return "path sweep";
     return nullptr;
   }
   Mat4 Hero() override { return hero; }
@@ -165,17 +168,35 @@ struct BatchReplay final : BatchQueries {
     return m;
   }
   Vec3 MoverVelocity() override { return vec(pop(vel, frame, "no mover velocity call")->post_dump("v")); }
-  // A path clear call spans up to the next one or the end of the outer call (pld_path has no post record in
-  // the first recordings); its own processor target reads are dropped.
-  void PathClear(ZipToPointLaunchLocal& d, const Vec3& p, int i) override {
-    auto c = pop(path, frame, "no path clear call");
-    eq_vec(*chk, p, vec(c->pre_dump("p")), "path clear point", frame);
-    chk->eq_u32(uint32_t(i), uint32_t(c->pre_regs().r8), "path clear index", frame);
-    const size_t lo = pre_ix(*c), hi = path.empty() ? end : pre_ix(*path.front());
-    for (auto s : sweep)
-      if (pre_ix(*s) > lo && pre_ix(*s) < hi) d.PathHandle[i] = ts::at<uint32_t>(s->post_dump("h"), 0);
-    while (!target.empty() && pre_ix(*target.front()) > lo && pre_ix(*target.front()) < hi) target.pop_front();
+  const ledge::CurveXform* TargetPath() override {
+    auto e = pop(ent, frame, "no entity lookup");
+    if (!e->post_regs().rax) return nullptr;
+    path = {};
+    const size_t hi = ent.empty() ? SIZE_MAX : pre_ix(*ent.front());
+    if (!lpclose.empty() && pre_ix(*lpclose.front()) < hi) {
+      auto d = lpclose.front()->pre_dump("path");
+      std::memcpy(&path, d.data(), 0x80);
+    }
+    return &path;
+  }
+  float PathClosestT(const ledge::CurveXform&, const Vec3& p) override {
+    auto c = pop(lpclose, frame, "no 0x29e7250 call");
+    eq_vec(*chk, p, vec(c->pre_dump("p")), "LedgePath closest point query", frame);
+    nLedge++;
+    return ts::at<float>(c->post_dump("d"), 0);
+  }
+  Vec3 PathTangent(const ledge::CurveXform&, float t) override {
+    auto c = pop(lptan, frame, "no 0x310f410 call");
+    chk->eq_f32(t, c->pre_regs().xmm_f(2), "LedgePath tangent t", frame);
+    return vec(c->post_dump("out"));
+  }
+  uint32_t Sweep(const Vec3& from, const Vec3& to, float radius) override {
+    auto c = pop(sweep, frame, "no path sweep");
+    eq_vec(*chk, from, vec(c->pre_dump("from")), "path sweep from", frame);
+    eq_vec(*chk, to, vec(c->pre_dump("to")), "path sweep to", frame);
+    chk->eq_f32(radius, ts::at<float>(c->pre_dump("rad"), 0), "path sweep radius", frame);
     nPaths++;
+    return ts::at<uint32_t>(c->post_dump("h"), 0);
   }
   void EntityMatrices(ZipToPointLaunchLocal& d) override {
     std::memcpy(reinterpret_cast<uint8_t*>(&d) + 0x1dc, post.data() + 0x1dc, 0x2e0 - 0x1dc);
@@ -260,15 +281,15 @@ int main(int argc, char** argv) {
                 dir.c_str(), checks.size(), count[0], count[1], count[2], nBlocked);
 
     auto batches = rec.calls("pld_batch"), updates = rec.calls("pld_update"), sphere = rec.calls("pld_sphere");
-    auto target = rec.calls("pl_target"), path = rec.calls("pld_path"), sweep = rec.calls("pi_sweep");
+    auto target = rec.calls("pl_target"), sweep = rec.calls("pi_sweep");
+    auto lpclose = rec.calls("pld_lpclose"), lptan = rec.calls("pld_lptan");
     auto replay = [&](const ts::Call& c, BatchReplay& q) {
-      q.chk = &chk, q.frame = c.frame, q.end = post_ix(c), q.hero = hero_of(c), q.post = c.post_dump("drv");
-      auto u = inside(updates, c);
-      if (!u.empty()) q.end = post_ix(*u.front());
+      q.chk = &chk, q.frame = c.frame, q.hero = hero_of(c), q.post = c.post_dump("drv");
       q.sphere = inside(sphere, c), q.flying = inside(flying, c), q.window = inside(window, c);
-      q.target = inside(target, c), q.vel = inside(vel, c), q.path = inside(path, c), q.sweep = inside(sweep, c);
+      q.target = inside(target, c), q.vel = inside(vel, c), q.ent = inside(ent, c);
+      q.lpclose = inside(lpclose, c), q.lptan = inside(lptan, c), q.sweep = inside(sweep, c);
     };
-    int nPaths = 0, nCamera = 0;
+    int nPaths = 0, nLedge = 0, nCamera = 0;
     for (auto& c : updates) {
       auto d = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
       BatchReplay q;
@@ -276,7 +297,7 @@ int main(int argc, char** argv) {
       Update(d, c.pre_regs().xmm_f(1), q);
       compare_words(chk, &d, q.post, sizeof d, "driver after Update", c.frame);
       if (q.left()) fail(c.frame, (std::string("recorded calls left after Update: ") + q.left()).c_str());
-      nPaths += q.nPaths;
+      nPaths += q.nPaths, nLedge += q.nLedge;
     }
     for (auto& c : batches) {
       if (c.pre_regs().rdx != 1) fail(c.frame, "batch B with more than one driver");
@@ -288,8 +309,8 @@ int main(int argc, char** argv) {
       if (q.left()) fail(c.frame, (std::string("recorded calls left after batch B: ") + q.left()).c_str());
       nCamera += q.nCamera;
     }
-    std::printf("%s: %zu Update (%d path clear tests), %zu batch B (%d camera requests)\n", dir.c_str(),
-                updates.size(), nPaths, batches.size(), nCamera);
+    std::printf("%s: %zu Update (%d path clear sweeps, %d with the LedgePath side), %zu batch B (%d camera "
+                "requests)\n", dir.c_str(), updates.size(), nPaths, nLedge, batches.size(), nCamera);
     if (checks.empty()) continue;
     total += chk.checked;
     rc |= chk.report();
