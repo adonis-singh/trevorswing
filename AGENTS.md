@@ -28,6 +28,18 @@ Read `GOAL.md` first, then `docs/ENVIRONMENT.md`, `PROGRESS.md` and `PENDING.md`
 - If you are stuck on something only the user can do, write it to `BLOCKED.md` and keep working on
   anything else.
 
+## Feel acceptance (how the user accepts, 2026-10-01 16:15)
+
+- A traversal row becomes `verified` only when the user has accepted its side-by-side. The user does not
+  browse sessions: post `READY FOR ACCEPTANCE <row>: <path to mp4>` on the board when a side-by-side meets
+  GOAL's Feel section (same input script, real MSM2 left, host right, ported physics, graph-driven clips,
+  ported camera, same hero both sides, no stand-in in the shown segment). Say in one line what the viewer
+  should look at.
+- The watcher checks it against that list and hands it to the user. The user's verdict comes back on the
+  board as a `user` post, verbatim: `ACCEPTED <row>` or `NOT YET <row>: <what is off>`. Nothing is accepted
+  by silence. A `NOT YET` note is the row's next task.
+- Diagnostic videos stay useful and stay labeled as such; do not post them as READY.
+
 ## Keep the tree clean (from the user, 2026-10-01 11:35)
 
 - Only useful things stay. When you replace a stand-in, delete the stand-in in the same commit. When a
