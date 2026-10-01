@@ -7,17 +7,25 @@ The hero's graph reads a stack of animsets (STACKS): Miles' recorded requests in
 traversal animset has (Trick_Back_To_Back_ReSwing_*, Web_Swing_Kick_2RH_Pull) and fall classes from his base
 animset. A class or clip lookup key comes from the first animset in the stack that has it.
 
-File (little-endian), format "TSAG0001":
+File (little-endian), format "TSAG0002":
   u32 class count, per class: u32 words[20] (the animset's class record, section 0x66CA6C6F), u32 blob size,
       blob bytes (node blob from section 0x73CEE17F)
   u32 clip count, per clip-lookup key referenced by a clip node: u32 key, u32 kind (0 clip, 1 group), then
-      clip:  u32 flags, f32 fps, f32 duration, u32 segments (built header 0x9DF23F77 words 2, 3, 4, byte 0x14)
+      clip:  u32 flags, f32 fps, f32 duration, u32 segments (built header 0x9DF23F77 words 2, 3, 4, byte 0x14),
+             u32 event count, per event of a payload type in EVENT_TYPES (in clip order, sorted by time):
+             u32 payload type, u32 group, u16 time (clip fraction x 65535), u16 kind, u32 field count,
+             field count x {u32 name hash, u32 value} (f32 bits, integer, or the crc32 of a string)
       group: u32 default entry (0xffff none), u32 entry count, per entry u32 tag count, tag count x
              {u32 key, u32 value} (sorted by key, value 0xfe3ea8d6 matches any), u32 variant count, variant
              count x u32 clip lookup key
 Group members are written as clips too. Every class's clip nodes (type 1, key at +0x2c) that name neither a clip
 nor a group are written with no payload: kind 2 a sub-class, kind 3 a key missing from the clip lookup (the engine
 gives such a clip node no clip and a 1/30 s duration, 0x28dc900).
+
+Clip events: section 0xDBF17DE9 {u16 group count, u16 event count, u32 table offset}; section 0x6962F7DE holds
+group count x {u32 hash, u32 -1}, the payload objects, and at 8 x group count + table offset the events, 16 bytes
+{u32 hash, u32 group, u16 kind, u16 time, u32 payload offset / 4 from the section start}. A payload object is
+{u32 0, u32 type} followed, when the event has fields, by a serialized object (msm2lib.config layout).
 """
 import os
 import struct
@@ -30,6 +38,7 @@ sys.path.insert(0, os.path.join(REPO, "assets"))
 sys.path.insert(0, os.path.join(REPO, "anim"))
 from animset_nodes import HEROES, Blobs  # noqa: E402
 from msm2lib import animclip  # noqa: E402
+from msm2lib import config  # noqa: E402
 from msm2lib.core import read_dat1_sections, toc  # noqa: E402
 
 
@@ -65,6 +74,66 @@ class TocIndex:
         return self.t.extract(int(self.order[j]))
 
 
+# Payload types of the events the swing processor queries (SwingProc_InitAnim 0x132b040).
+EVENT_TYPES = {
+    0x3BFF28C9,  # AllowEarlyTransitionEvent
+    0xA959982C,  # SwingAllowKickEvent
+    0xBE47E933,  # SwingAllowFlopEvent
+    0x54638A5F,  # FinalizeRotationEvent
+    0x875E46A8,  # SwingTroughEvent
+    0xA5E6644E,  # SwingAllowLoopEvent
+    0xBEC67A6F,  # HeroSetSwingRopeHandEvent
+    0x430D2232,  # StopWebLineEvent
+    0x4B4FC056,  # LandToFallEvent
+}
+S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
+
+
+def payload_fields(d, base, p):
+    """[(name hash, u32 value)] of the serialized object at p (msm2lib.config layout, scalars and strings)."""
+    zero, marker, n, _ = struct.unpack_from("<IIII", d, p)
+    assert zero == 0 and marker == 0x03150044, f"payload at {p:#x}"
+    heads = [struct.unpack_from("<IHBB", d, p + 16 + 8 * i) for i in range(n)]
+    q = p + 16 + 12 * n
+    if n:
+        q += -(q - base) % 4
+    out = []
+    for h, flags, _, nt in heads:
+        assert not flags & 1, f"array field {h:#x}"
+        if nt == config.T_STRING:
+            ln, crc = struct.unpack_from("<II", d, q)
+            out.append((h, crc))
+            q += 16 + ln + 1
+            q += -(ln + 1) % 4
+        else:
+            fmt = config.SCALARS[nt]
+            assert struct.calcsize(fmt) <= 4, f"field {h:#x} type {nt:#x}"
+            v = struct.unpack_from(fmt, d, q)[0]
+            out.append((h, struct.unpack("<I", struct.pack("<f", v))[0] if nt == config.T_FLOAT else int(v) & 0xFFFFFFFF))
+            q += struct.calcsize(fmt)
+    return out
+
+
+def clip_events(d, secs):
+    if S_EVENT_HEAD not in secs:
+        return []
+    ng, ne, toff = struct.unpack_from("<HHI", d, secs[S_EVENT_HEAD][0])
+    o, z = secs[S_EVENT_DATA]
+    out = []
+    for i in range(ne):
+        _, group, kind, time, pl = struct.unpack_from("<IIHHI", d, o + 8 * ng + toff + 16 * i)
+        p = o + pl * 4
+        if p + 8 > o + z:
+            continue
+        zero, typ = struct.unpack_from("<II", d, p)
+        if typ not in EVENT_TYPES:
+            continue
+        assert zero == 0, f"payload at {p:#x}"
+        body = p + 16 <= o + z and struct.unpack_from("<I", d, p + 12)[0] == 0x03150044
+        out.append((typ, group, time, kind, payload_fields(d, o, p + 8) if body else []))
+    return out
+
+
 def clip_header(t, asset_id):
     asset = t.extract(asset_id)
     _, _, pairs, extra = struct.unpack_from("<IBBH", asset, 0)
@@ -73,7 +142,7 @@ def clip_header(t, asset_id):
     _, secs = read_dat1_sections(d)
     o, _ = secs[animclip.S_BUILT]
     flags, fps, dur = struct.unpack_from("<Iff", d, o + 8)
-    return flags, fps, dur, d[o + 0x14]
+    return flags, fps, dur, d[o + 0x14], clip_events(d, secs)
 
 
 def group_record(bl, k, e):
@@ -139,15 +208,19 @@ def main():
 
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAG0001")
+        f.write(b"TSAG0002")
         f.write(struct.pack("<I", len(classes)))
         for b, blob in classes.values():
             f.write(struct.pack("<20I", *b))
             f.write(struct.pack("<I", len(blob)))
             f.write(blob)
         f.write(struct.pack("<I", len(headers) + len(groups) + len(subclasses) + len(missing)))
-        for k, (flags, fps, dur, segs) in headers.items():
-            f.write(struct.pack("<IIIffI", k, 0, flags, fps, dur, segs))
+        for k, (flags, fps, dur, segs, events) in headers.items():
+            f.write(struct.pack("<IIIffII", k, 0, flags, fps, dur, segs, len(events)))
+            for typ, group, time, kind, fields in events:
+                f.write(struct.pack("<IIHHI", typ, group, time, kind, len(fields)))
+                for name, value in fields:
+                    f.write(struct.pack("<II", name, value))
         for k, (default, ents) in groups.items():
             f.write(struct.pack("<IIII", k, 1, default, len(ents)))
             for tags, variants in ents:
@@ -159,7 +232,7 @@ def main():
             f.write(struct.pack("<II", k, 2))
         for k in sorted(missing):
             f.write(struct.pack("<II", k, 3))
-    print(f"{out}: {len(classes)} classes, {len(headers)} clips, {len(groups)} groups, {len(subclasses)} sub-classes, {len(missing)} missing")
+    print(f"{out}: {len(classes)} classes, {len(headers)} clips ({sum(len(h[4]) for h in headers.values())} events), {len(groups)} groups, {len(subclasses)} sub-classes, {len(missing)} missing")
 
 
 if __name__ == "__main__":

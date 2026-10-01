@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -39,6 +40,16 @@ struct GroupEntry {
   std::vector<uint32_t> variants;                   // clip lookup keys, one is picked at random
 };
 
+// A clip event of one of the payload types the swing processor queries (anim/graph_data.py EVENT_TYPES).
+struct ClipEvent {
+  uint32_t type = 0;   // payload class hash
+  uint32_t group = 0;
+  uint16_t time = 0;   // clip fraction x 65535
+  uint16_t kind = 0;
+  std::vector<std::pair<uint32_t, uint32_t>> fields;  // payload {name hash, f32 bits / integer / string hash}
+  const uint32_t* Field(uint32_t name) const;          // nullptr if the payload does not set it
+};
+
 // Clip lookup entry referenced by a clip node (+0x2c).
 struct ClipDef {
   enum Kind : uint32_t { Clip = 0, Group = 1, SubClass = 2, Missing = 3 } kind;
@@ -46,6 +57,7 @@ struct ClipDef {
   uint32_t flags = 0;           // built header word 2 (0x40 additive)
   float fps = 0, duration = 0;  // runtime clip +0x40, +0x44
   uint32_t segments = 1;        // runtime clip +0x48 byte
+  std::vector<ClipEvent> events;  // sorted by time
   uint32_t defaultEntry = 0xffff;
   std::vector<GroupEntry> group;
 };
@@ -56,7 +68,7 @@ constexpr uint32_t kUnresolved = 0xffffffff;
 struct Data {
   std::unordered_map<uint32_t, ClassDef> classes;
   std::unordered_map<uint32_t, ClipDef> clips;
-  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0001"; aborts on a bad file
+  static std::shared_ptr<const Data> Load(const std::string& path);  // "TSAG0002"; aborts on a bad file
   const ClassDef& Class(uint32_t hash) const;  // aborts if absent
 };
 
@@ -118,8 +130,9 @@ class Graph final : public anim::AnimGraph {
   // Per frame: 0x28d5050 (crossfade weights, finished instances removed, layer currents), then 0x28db140 on
   // every instance (bindings, tags, durations, phase).
   void Advance(float dt);
-  // Actor tags (kFallMode etc.) read by tag bindings and clip groups.
+  // Actor tags (kFallMode etc.) read by tag bindings and clip groups; value 0 removes the tag (0x28f3b50).
   void SetTag(uint32_t key, uint32_t value);
+  std::vector<std::pair<uint32_t, uint32_t>> Tags() const { return {tags_.begin(), tags_.end()}; }
   void SetVarInt(uint32_t hash, int32_t v);  // 0x28ce990
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
 
@@ -130,6 +143,17 @@ class Graph final : public anim::AnimGraph {
   const GroupEntry* Match(const ClipDef& group) const;
   // The clip a clip node plays now; nullptr when none.
   const ClipDef* NodeClip(const Instance& in, uint32_t nodeOff) const { return in.clipOf[nodeOff / 4]; }
+
+  // A new instance of a class outside the layers (0x28ce180 / 0x28d3aa0), bound and clocked once; it lives
+  // until the next Advance.
+  const Instance& Probe(uint32_t cls);
+  // The first event of a payload type over the whole instance (0x28d7820 from time 0 to the end), with its
+  // instance time.
+  struct Event {
+    const ClipEvent* ev;
+    float time;
+  };
+  std::optional<Event> FirstEvent(const Instance& in, uint32_t type) const;
 
   // anim::AnimGraph
   void SetVar(uint32_t hash, float v) override;
@@ -155,6 +179,7 @@ class Graph final : public anim::AnimGraph {
   std::unordered_map<uint32_t, VarValue> vars_;
   std::unordered_map<uint32_t, uint32_t> tags_;
   std::vector<std::unique_ptr<Instance>> inst_;
+  std::vector<std::unique_ptr<Instance>> probes_;
   std::unordered_map<int, std::vector<Instance*>> layers_;  // graph+0x50 slots, at most 6 instances each
   std::unordered_map<int, uint32_t> current_;               // [graph+0xe0][layer] handle
   Instance* last_ = nullptr;  // instance of the last LayerInstance / HandleInstance
@@ -164,6 +189,8 @@ class Graph final : public anim::AnimGraph {
 
   Instance* Find(uint32_t handle) const;
   Instance* CurrentMut(int layer) const;
+  std::unique_ptr<Instance> Make(const ClassDef& cls);  // 0x28d3aa0 instance init
+  bool NodeEvents(const Instance& in, uint32_t off, float end, std::vector<Event>& out) const;
   void UpdateBlends(float dt, bool setCurrent);  // 0x28d5050
   void Clock(Instance& in, float dt, bool sync);  // 0x28db140
   void Bind(Instance& in) const;                  // 0x28d4ac0

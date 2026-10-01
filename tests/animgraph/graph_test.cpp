@@ -143,8 +143,40 @@ struct Count {
 
 struct Stats {
   Count swing, swingApprox, other, otherApprox;
-  uint64_t unknown = 0, requests = 0, missingClass = 0;
+  Count event, eventApprox;  // 0x3257000 first-event times
+  uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0;
 };
+
+// A clip group with more than one entry: which clips play depends on the actor tags.
+bool TagDependent(const Data& d, const ClassDef& c) {
+  static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};
+  for (uint32_t i = 0, off = 0; i < c.nodes(); ++i) {
+    uint8_t t = c.blob[off + 4];
+    if (t == 1) {
+      uint32_t key;
+      std::memcpy(&key, c.blob.data() + off + 0x2c, 4);
+      auto it = d.clips.find(key);
+      if (it != d.clips.end() && it->second.kind == ClipDef::Group && it->second.group.size() > 1) return true;
+    }
+    off += kSize[t];
+  }
+  return false;
+}
+
+// The graph's tags replaced by an instance's tag set (instance +0x4e0: u16 flags, u16 count, at +0xc count x
+// {u32 key, u32 value}).
+void ApplyTags(Graph& g, std::span<const uint8_t> set) {
+  uint16_t n = ts::at<uint16_t>(set, 2);
+  std::map<uint32_t, uint32_t> want;
+  for (uint16_t i = 0; i < n; ++i) want[ts::at<uint32_t>(set, 0xc + 8u * i)] = ts::at<uint32_t>(set, 0x10 + 8u * i);
+  for (auto& [k, v] : g.Tags())
+    if (!want.count(k)) g.SetTag(k, 0);
+  for (auto& [k, v] : want) g.SetTag(k, v);
+}
+
+// 0x3257000 callers that query a new instance (SwingProc_InitAnim and 0x1329a90); other callers query the
+// instance their state requested.
+bool ProbeCaller(uint64_t a) { return (a >= 0x132b040 && a < 0x132c017) || (a >= 0x1329a90 && a < 0x1329d6c); }
 
 }  // namespace
 
@@ -166,7 +198,8 @@ int main(int, char** argv) {
                                              "anim_nearend"};
   const std::set<std::string> kUsed = {"anim_request", "anim_setvar",  "anim_setvari", "anim_varwrite",
                                        "anim_setrate", "anim_restart", "anim_iflag",   "anim_ltime",
-                                       "anim_ldur",    "anim_lphase",  "anim_nearend", "fn_28f3b50"};
+                                       "anim_ldur",    "anim_lphase",  "anim_nearend", "fn_28f3b50",
+                                       "fn_3257000"};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -263,6 +296,8 @@ int main(int, char** argv) {
           if (have) g.SetInstanceFlag(uint32_t(R->rdx));
         } else if (name == "fn_28f3b50") {
           g.SetTag(uint32_t(R->rdx), uint32_t(R->r8));
+        } else if (name == "fn_3257000") {
+          if (dump(rec, r, "ent") && dump(rec, r, "ret")) pending[r.seq] = {&r, a};
         } else {
           pending[r.seq] = {&r, a};
         }
@@ -272,6 +307,52 @@ int main(int, char** argv) {
       if (pit == pending.end()) continue;
       const ts::Regs* P = regs(rec, *pit->second.first);
       bool fromSwing = pit->second.second >= kSwingLo && pit->second.second < kSwingHi;
+      if (name == "fn_3257000") {
+        const ts::CallRecord& pre = *pit->second.first;
+        uint64_t caller = pit->second.second;
+        pending.erase(pit);
+        std::span<const uint8_t> ent(dump(rec, pre, "ent")->data);
+        uint32_t cls = ts::at<uint32_t>(ent, 0), iflags = ts::at<uint32_t>(ent, 4);
+        uint32_t recDur = ts::at<uint32_t>(ent, 0x400), type = uint32_t(P->r8);
+        auto it = d.classes.find(cls);
+        const ts::Dump* itags = dump(rec, pre, "itags");
+        const Instance* in = nullptr;
+        bool tagsKnown = true;
+        if (it == d.classes.end() || (iflags & 0x10000000)) {
+          // not in the data, or the instance takes the 0x3256d20 path
+        } else if (ProbeCaller(caller)) {
+          if (itags) {
+            auto saved = g.Tags();
+            ApplyTags(g, itags->data);
+            in = &g.Probe(cls);
+            for (auto& [k, v] : g.Tags()) g.SetTag(k, 0);
+            for (auto& [k, v] : saved) g.SetTag(k, v);
+          } else {
+            FitFallMode(g, d, it->second);
+            in = &g.Probe(cls);
+            tagsKnown = !TagDependent(d, it->second);
+          }
+        } else if (const Instance* cur = g.Current(int(it->second.layer())); cur && cur->cls->hash() == cls) {
+          in = cur;
+        }
+        if (!in) {
+          ++s.eventUnknown;
+          continue;
+        }
+        auto ev = g.FirstEvent(*in, type);
+        uint32_t got = ev ? bits(ev->time) : bits(-1.0f), want = R->xmm_u(0);
+        bool approx = !tagsKnown || in->syncSkipped || in->picked || in->subClass || bits(in->duration) != recDur;
+        Count& c = approx ? s.eventApprox : s.event;
+        ++c.checked;
+        if (got != want) {
+          ++c.failed;
+          if (!approx && printed++ < 8)
+            std::fprintf(stderr, "  %s frame %llu event %08x class %08x (%s, dur %g): port %08x (%g), recorded %08x (%g)\n",
+                         dir.c_str(), (unsigned long long)r.frame, type, cls, ProbeCaller(caller) ? "new" : "current",
+                         in->duration, got, fbits(got), want, fbits(want));
+        }
+        continue;
+      }
       pending.erase(pit);
       int layer = int(uint32_t(name == "anim_nearend" ? P->r8 : P->rdx));
       auto bs = bySwing.find(layer);
@@ -304,17 +385,24 @@ int main(int, char** argv) {
       }
     }
     std::printf("%s (%s): swing %s (approx %s), other %s (approx %s), %llu on unknown layers, %llu requests "
-                "(%llu classes not in the data)\n",
+                "(%llu classes not in the data); events %s (approx %s, %llu on unknown instances)\n",
                 dir.c_str(), hero.c_str(), s.swing.str().c_str(), s.swingApprox.str().c_str(), s.other.str().c_str(),
                 s.otherApprox.str().c_str(), (unsigned long long)s.unknown, (unsigned long long)s.requests,
-                (unsigned long long)s.missingClass);
+                (unsigned long long)s.missingClass, s.event.str().c_str(), s.eventApprox.str().c_str(),
+                (unsigned long long)s.eventUnknown);
     total.swing.add(s.swing);
     total.swingApprox.add(s.swingApprox);
     total.other.add(s.other);
     total.otherApprox.add(s.otherApprox);
+    total.event.add(s.event);
+    total.eventApprox.add(s.eventApprox);
+    total.eventUnknown += s.eventUnknown;
   }
   std::printf("animgraph: swing processor queries %s match (%llu failed); approx %s; other callers %s, approx %s\n",
               total.swing.str().c_str(), (unsigned long long)total.swing.failed, total.swingApprox.str().c_str(),
               total.other.str().c_str(), total.otherApprox.str().c_str());
-  return total.swing.failed ? 1 : 0;
+  std::printf("animgraph: event times %s match (%llu failed); approx %s; %llu on unknown instances\n",
+              total.event.str().c_str(), (unsigned long long)total.event.failed, total.eventApprox.str().c_str(),
+              (unsigned long long)total.eventUnknown);
+  return total.swing.failed || total.event.failed ? 1 : 0;
 }

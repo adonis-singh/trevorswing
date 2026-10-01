@@ -71,6 +71,12 @@ struct Reader {
 
 float ClassDef::word(int i) const { return Bits(w[i]); }
 
+const uint32_t* ClipEvent::Field(uint32_t name) const {
+  for (auto& [k, v] : fields)
+    if (k == name) return &v;
+  return nullptr;
+}
+
 std::shared_ptr<const Data> Data::Load(const std::string& path) {
   FILE* f = std::fopen(path.c_str(), "rb");
   if (!f) Fail(("cannot open " + path).c_str());
@@ -80,7 +86,7 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
   std::fseek(f, 0, SEEK_SET);
   if (std::fread(r.d.data(), 1, r.d.size(), f) != r.d.size()) Fail("short read");
   std::fclose(f);
-  if (r.d.size() < 8 || std::memcmp(r.d.data(), "TSAG0001", 8) != 0) Fail("not a TSAG0001 file");
+  if (r.d.size() < 8 || std::memcmp(r.d.data(), "TSAG0002", 8) != 0) Fail("not a TSAG0002 file");
   r.o = 8;
   auto data = std::make_shared<Data>();
   for (uint32_t n = r.U32(); n; --n) {
@@ -100,6 +106,19 @@ std::shared_ptr<const Data> Data::Load(const std::string& path) {
       c.fps = Bits(r.U32());
       c.duration = Bits(r.U32());
       c.segments = r.U32();
+      c.events.resize(r.U32());
+      for (ClipEvent& e : c.events) {
+        e.type = r.U32();
+        e.group = r.U32();
+        uint32_t tk = r.U32();
+        e.time = uint16_t(tk);
+        e.kind = uint16_t(tk >> 16);
+        e.fields.resize(r.U32());
+        for (auto& [k, v] : e.fields) {
+          k = r.U32();
+          v = r.U32();
+        }
+      }
     } else if (c.kind == ClipDef::Group) {
       c.defaultEntry = r.U32();
       c.group.resize(r.U32());
@@ -151,6 +170,10 @@ const std::vector<Instance*>& Graph::Layer(int layer) const {
 // ---- variables and tags -----------------------------------------------------------------------------------
 
 void Graph::SetTag(uint32_t key, uint32_t value) {
+  if (value == 0) {
+    if (tags_.erase(key)) ++tagsVersion_;
+    return;
+  }
   auto [it, added] = tags_.emplace(key, value);
   if (added || it->second != value) ++tagsVersion_;
   it->second = value;
@@ -424,6 +447,89 @@ void Graph::Node(Instance& in, uint32_t off, bool sync, bool ref) {
   }
 }
 
+// ---- events -----------------------------------------------------------------------------------------------
+
+// The events a node's commands carry (0x28d75c0 dispatch, merged by the executor 0x293c830): a clip node its
+// clip's events in the query window (0x293e8c0); a two-child blend (0x28ddaa0, 0x28ddc60) that dispatched both
+// children keeps each side's events by the blend command's op (+0xc) and event mode (+0xd) (0x293a7b0,
+// 0x293cc30); with one child its events pass through. False when the node emits nothing.
+bool Graph::NodeEvents(const Instance& in, uint32_t off, float end, std::vector<Event>& out) const {
+  const std::vector<uint8_t>& b = in.blob;
+  auto blend = [&](uint32_t a, uint32_t c, uint8_t op, uint8_t mode, float w) {
+    std::vector<Event> ea, ec;
+    bool ha = a != kNone && NodeEvents(in, a * 4u, end, ea);
+    bool hc = c != kNone && NodeEvents(in, c * 4u, end, ec);
+    if (!ha || !hc) {
+      out.insert(out.end(), ea.begin(), ea.end());
+      out.insert(out.end(), ec.begin(), ec.end());
+      return ha || hc;
+    }
+    float fa = (op == 2 || op == 3) ? 1.0f : 1.0f - w, fc = op == 3 ? 1.0f : w;
+    float ta = Bits(0x3efefeffu), tc = Bits(0x3f008080u);
+    bool keepA = true, keepC = true;
+    if (mode == 2) ta = -1.0f, keepC = false;
+    else if (mode == 3) keepA = false, tc = -1.0f;
+    else if (mode == 5) ta = tc = -1.0f;
+    if (keepA && ta < fa) out.insert(out.end(), ea.begin(), ea.end());
+    if (keepC && tc < fc) out.insert(out.end(), ec.begin(), ec.end());
+    return true;
+  };
+  switch (At<uint8_t>(b, off + kType)) {
+    case 1: {
+      const ClipDef* c = in.clipOf[off / 4];
+      if (!c) return false;
+      const float kInv65535 = Bits(0x37800080u);
+      float d = c->duration;
+      float scale = d * kInv65535;
+      auto hi = uint16_t(int32_t(((1.0f / d) * end) * 65535.0f + 0.5f));
+      float seg = d / float(c->segments);
+      float invSeg = 1.0f / seg;
+      float start = (in.flags & kLoop) ? 0.0f : At<float>(b, off + 0x60);
+      for (const ClipEvent& e : c->events) {
+        if (e.time >= hi) break;
+        float t = float(e.time) * scale;
+        float a = std::fabs(t);
+        float r = a - std::floor(invSeg * a) * seg;
+        if (!(0.0f <= t)) r = -r;
+        float x = r - start;
+        x -= std::floor(invSeg * x) * seg;
+        float len = (in.flags & kLoop) ? seg : MaxSS(seg - start, 1e-5f);
+        out.push_back(Event{&e, (x / len + 0.0f) * in.duration});
+      }
+      return true;
+    }
+    case 2:
+      return blend(At<uint16_t>(b, off + 0x28), At<uint16_t>(b, off + 0x2a), At<uint8_t>(b, off + 0x2c),
+                   At<uint8_t>(b, off + 0x2e), MinSS(MaxSS(At<float>(b, off + 0x34), 0.0f), 1.0f));
+    case 5: {
+      uint32_t kids = At<uint16_t>(b, off + 0x2c) * 4u;
+      int8_t a = At<int8_t>(b, off + 0x34), c = At<int8_t>(b, off + 0x35);
+      return blend(a != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(a)) : kNone,
+                   c != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(c)) : kNone,
+                   uint8_t((At<uint8_t>(b, off + 0x28) & 1) * 2 | 1), 1, At<float>(b, off + 0x38));
+    }
+    case 7:
+      return At<int16_t>(b, off + 0x30) != -1 && NodeEvents(in, uint16_t(At<int16_t>(b, off + 0x30)) * 4u, end, out);
+    case 9: {
+      uint16_t n = At<uint16_t>(b, off + 0x28);
+      int32_t idx = std::min(std::max(At<int32_t>(b, off + 0x2c), 0), int32_t(n) - 1);
+      return NodeEvents(in, At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2u * uint32_t(idx)) * 4u, end, out);
+    }
+    case 10:
+      return NodeEvents(in, At<uint16_t>(b, off + 0x28) * 4u, end, out);
+    default:
+      Fail("node type not ported", At<uint8_t>(b, off + kType));
+  }
+}
+
+std::optional<Graph::Event> Graph::FirstEvent(const Instance& in, uint32_t type) const {
+  std::vector<Event> all;
+  NodeEvents(in, in.cls->root(), in.duration - 1e-4f, all);  // 0x28db610: to FLT_MAX, clamped to the duration
+  for (const Event& e : all)
+    if (e.ev->type == type) return e;
+  return std::nullopt;
+}
+
 // ---- clock ------------------------------------------------------------------------------------------------
 
 void Graph::Clock(Instance& in, float dt, bool sync) {
@@ -556,11 +662,43 @@ void Graph::UpdateBlends(float dt, bool setCurrent) {
 }
 
 void Graph::Advance(float dt) {
+  probes_.clear();
   UpdateBlends(dt, true);
   for (const auto& in : inst_) {
     Bind(*in);
     Clock(*in, dt, false);
   }
+}
+
+std::unique_ptr<Instance> Graph::Make(const ClassDef& cls) {
+  auto own = std::make_unique<Instance>();
+  Instance& in = *own;
+  in.cls = &cls;
+  in.blob = cls.blob;
+  in.clipOf.assign(in.blob.size() / 4 + 1, nullptr);
+  in.resolved.assign(in.blob.size() / 4 + 1, kUnresolved);
+  in.varOff.assign(cls.vars(), 0);
+  in.handle = nextHandle_++;
+  in.flags = cls.flags() | kActive;
+  in.layer = int(cls.layer());
+  for (int i = 0; i < 4; ++i) in.words[size_t(i)] = cls.word(14 + i);
+  uint32_t off = 0;
+  static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};  // 0x9efc4c0
+  for (uint32_t i = 0; i < cls.nodes(); ++i) {
+    uint8_t t = in.blob[off + kType];
+    if (t >= sizeof kSize || !kSize[t]) Fail("bad node type", t);
+    if (t == 7) At<uint16_t>(in.blob, off + 0x30) = kNone;
+    off += kSize[t];
+  }
+  return own;
+}
+
+const Instance& Graph::Probe(uint32_t cls) {
+  probes_.push_back(Make(data_->Class(cls)));
+  Instance& in = *probes_.back();
+  Bind(in);
+  Clock(in, 0.0f, false);
+  return in;
 }
 
 uint32_t Graph::Request(uint32_t anim, float blend) {
@@ -578,27 +716,8 @@ uint32_t Graph::Request(uint32_t anim, float blend) {
     if (drop != list.end()) list.erase(drop);
   }
 
-  auto own = std::make_unique<Instance>();
+  auto own = Make(cls);
   Instance& in = *own;
-  in.cls = &cls;
-  in.blob = cls.blob;
-  in.clipOf.assign(in.blob.size() / 4 + 1, nullptr);
-  in.resolved.assign(in.blob.size() / 4 + 1, kUnresolved);
-  in.varOff.assign(cls.vars(), 0);
-  in.handle = nextHandle_++;
-  in.flags = cls.flags() | kActive;
-  in.layer = layer;
-  for (int i = 0; i < 4; ++i) in.words[size_t(i)] = cls.word(14 + i);
-  {
-    uint32_t off = 0;
-    static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};  // 0x9efc4c0
-    for (uint32_t i = 0; i < cls.nodes(); ++i) {
-      uint8_t t = in.blob[off + kType];
-      if (t >= sizeof kSize || !kSize[t]) Fail("bad node type", t);
-      if (t == 7) At<uint16_t>(in.blob, off + 0x30) = kNone;
-      off += kSize[t];
-    }
-  }
 
   // Blend time (0x28cff60): the new class's word 15 with no current instance, word 17 for the same class, the
   // current class's transition entry, else the new class's word 14.
