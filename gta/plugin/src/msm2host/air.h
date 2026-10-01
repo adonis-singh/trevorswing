@@ -27,7 +27,8 @@
 namespace msm2host {
 
 // MSM2 jump types (JumpLocal +0x354) used by the host.
-enum : uint32_t { kJumpGround = 0, kJumpFall = 0xb, kJumpSwing = 0x11, kJumpLaunch = 0x12 };
+// kJumpLaunch is the web zip's exit jump; kJumpPointLaunch is the point launch's jump 0x12df2d0(data, 0x2c).
+enum : uint32_t { kJumpGround = 0, kJumpFall = 0xb, kJumpSwing = 0x11, kJumpLaunch = 0x12, kJumpPointLaunch = 0x2c };
 
 // tools/airtuning.py snapshot.
 struct AirTuning {
@@ -41,7 +42,7 @@ struct AirTuning {
         msm2::state::AirCfg3 cfg3;
         alignas(16) uint8_t proc[0x4e8];
     };
-    Kind swingJump, jump, fall, launchJump;
+    Kind swingJump, jump, fall, launchJump, pointLaunchJump;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;

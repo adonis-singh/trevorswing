@@ -30,8 +30,8 @@ constexpr uint32_t kFallVt = 0x5454e08;
 // (vtable, jump type) -> name, driver size
 const std::map<std::pair<uint32_t, uint32_t>, std::pair<const char*, size_t>> kHosted = {
     {{0x5462ca8, 0x11}, {"SwingJump 0x11", 0x3a0}}, {{0x5446e00, 0}, {"Jump 0", 0x3a0}}, {{kFallVt, 0xb}, {"Fall 0xb", 0x3c0}},
-    {{0x5462ca8, 0x12}, {"SwingJump 0x12", 0x3a0}}};
-const std::set<uint32_t> kSnapshotTypes = {0, 0xb, 0x11, 0x12};
+    {{0x5462ca8, 0x12}, {"SwingJump 0x12", 0x3a0}}, {{0x5446e00, 0x2c}, {"Jump 0x2c", 0x3a0}}};
+const std::set<uint32_t> kSnapshotTypes = {0, 0xb, 0x11, 0x12, 0x2c};
 
 const std::set<std::string> kDriverFns = {
     "JumpLocal_vf49", "FallLocal_vf49", "JumpLocal_vf40", "JumpLocal_vf24", "JumpLocal_vf22", "JumpLocal_vf46",

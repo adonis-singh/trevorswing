@@ -99,3 +99,19 @@
   request = 0x1134e30 default, +0x00/+0x10 anim 0x5601bf52, +0x58 0xb, +0x5c actor y, +0x60 time in state,
   +0x68 hero gravity 27, +0x98 &= 0xb9, +0x99 &= 0xfe. vf20 with +0x358 == jump type 0xb takes the same
   config as +0x358 == 0x3e. Gates 0x1453e60 (false) and 0x11491b0 [cache+0x258] (true) on every call reaching them.
+
+## 2026-10-01 07:35: dive and HTM batch update in the host, airtuning regenerates
+
+- Mover +0x6e0 at TransitionAirDive is the height above ground capped at 50 (max 50.09 over 3,870 recorded calls
+  in high_swings, swing_dive, swing_hang, falls_landings, fall_rt100); +0x278 is 0 on all of them. ported.cpp
+  (d1700b6) writes both, runs AirDriver::tmUpdate (0x113cf10) and then the tracker timers 0xf35280 after the
+  hero state's motion, as MSM2 does, and names the dive 'airdive'.
+- Offline tse_game_ported over Legion (170, -835): drop from z 300 with RT held -> no anchor, airdive 23 frames
+  after the press (0.38 s), 30 frames, fall, swing at z 55. Drop from z 90 with RT at frame 40: airdive, fall,
+  swing.
+- airtuning.py took Fall configs only with driver +0x358 == 0x3e; the swing-fail dive's falls have 0xb, which
+  vf20 0x12e99e0 treats the same way. Accepting both (a5e9711) regenerates the snapshot from high_swings,
+  swing_dive, web_zip, swing_jump_chain; air_host on it: 18 sessions, 52,208 checks, 0 mismatches.
+- Point-launch jump type 0x2c (0x12df2d0(data, 0x2c)): testset/point_launch has 2 HeroStateJumpLocal OnEnters
+  on the plain Jump vtable 0x5446e00 with vf39 and vf41 configs (one distinct value each). Added as a fifth
+  snapshot kind (TSAIR004, kJumpPointLaunch).
