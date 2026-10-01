@@ -1,6 +1,8 @@
 // Host-side LedgePaths check on the Los Santos file (volumes/runtime/ledgeworld.h over port/ledge):
 //  - every path's curve object, built by InitFromBaked from the embedded MSM2 records, has the file's point
 //    count and world points (tslp::Point, within 1e-3 m);
+//  - the candidate query (an XZ grid) returns what a scan of every path's world bounding sphere returns, in path
+//    order, for spheres of 1 to 300 m around sampled paths;
 //  - HunterFrame (Update spheres, LedgeWorld candidate query, filler) above sampled paths: every entry lies on
 //    its path (tslp::View::closest within 1e-3 m) and satisfies its list's limits; AssignRef of the entry
 //    (LedgeRef refresh) puts it back on its path at the same point, with a unit tangent along the entry's.
@@ -41,6 +43,32 @@ int main(int argc, char** argv) {
     }
   }
 
+  uint64_t queries = 0, hits = 0;
+  std::vector<const CurveXform*> got(512), want;
+  for (uint32_t i = 0; i < npaths; i += 7)
+    for (float r : {1.0f, 6.0f, 40.0f, 300.0f}) {
+      const tslp::Path& p = v.paths[i];
+      Sphere s{};
+      s.center = {p.center[0] + 3.0f, p.center[1], p.center[2] - 2.0f};
+      s.radius = r;
+      const int n = world.query(s, 4, got.data(), 512);
+      want.clear();
+      for (uint32_t k = 0; k < npaths && want.size() < 512; ++k) {
+        const CurveXform& x = world.xform(k);
+        const Mat4& m = x.m;
+        const float sc = std::fmax(std::fmax(x.scale.x, x.scale.y), x.scale.z) * x.radius;
+        const float c[3] = {m.r[0].x * x.center.x + m.r[1].x * x.center.y + m.r[2].x * x.center.z + m.r[3].x,
+                            m.r[0].y * x.center.x + m.r[1].y * x.center.y + m.r[2].y * x.center.z + m.r[3].y,
+                            m.r[0].z * x.center.x + m.r[1].z * x.center.y + m.r[2].z * x.center.z + m.r[3].z};
+        const float dx = c[0] - s.center.x, dy = c[1] - s.center.y, dz = c[2] - s.center.z, reach = r + sc;
+        if (dx * dx + dy * dy + dz * dz <= reach * reach) want.push_back(&x);
+      }
+      if (!ck.eq_u32(uint32_t(n), uint32_t(want.size()), "query count", i)) continue;
+      for (int k = 0; k < n; ++k) ck.eq_u32(got[k] == want[k], 1, "query path order", i);
+      ++queries;
+      hits += uint64_t(n);
+    }
+
   auto* h = new Hunter;
   InitHunter(*h, {8.0f, 0.5f, 4.0f, -2.0f}, {3.0f, 1.0f, 0.1f, 12.0f});
   uint64_t frames = 0, entries[kLists] = {};
@@ -80,8 +108,9 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("ledge_world: %u paths (%llu straight), %llu hunter frames, entries per list:", npaths,
-              (unsigned long long)straight, (unsigned long long)frames);
+  std::printf("ledge_world: %u paths (%llu straight), %llu queries (%llu paths found), %llu hunter frames, entries per "
+              "list:", npaths, (unsigned long long)straight, (unsigned long long)queries, (unsigned long long)hits,
+              (unsigned long long)frames);
   for (int l = 0; l < kLists; ++l) std::printf(" %llu", (unsigned long long)entries[l]);
   std::printf("\n");
   delete h;

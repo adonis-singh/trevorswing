@@ -5,6 +5,8 @@
 // so a consumer finds the path's component values in tslp::View::paths[handle - 1]. Needs msm2port.
 #pragma once
 #include <cstdint>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -43,6 +45,7 @@ public:
             objs_.push_back(std::move(o));
             e = S + (size & 0x7fffffff) + ((flags >> 25) & 1 ? 0x78 : 0) + ((flags >> 24) & 1 ? 4 : 0);
         }
+        buildGrid();
     }
 
     const View& view() const { return view_; }
@@ -51,14 +54,27 @@ public:
     // Paths whose world bounding sphere (the filler's bounds precheck centre and radius) touches the sphere, in
     // path order.
     int query(const msm2::ledge::Sphere& s, uint8_t type, const msm2::ledge::CurveXform** out, int cap) override {
+        if (type != 4 || bounds_.empty()) return 0;
+        ++stamp_;
+        hits_.clear();
+        const int x0 = cellX(s.center.x - s.radius), x1 = cellX(s.center.x + s.radius);
+        const int z0 = cellZ(s.center.z - s.radius), z1 = cellZ(s.center.z + s.radius);
+        for (int z = z0; z <= z1; ++z)
+            for (int x = x0; x <= x1; ++x) {
+                const size_t c = size_t(z) * nx_ + x;
+                for (uint32_t k = cellStart_[c]; k < cellStart_[c + 1]; ++k) {
+                    const uint32_t i = cellItems_[k];
+                    if (seen_[i] == stamp_) continue;
+                    seen_[i] = stamp_;
+                    const Bound& b = bounds_[i];
+                    const float dx = b.c[0] - s.center.x, dy = b.c[1] - s.center.y, dz = b.c[2] - s.center.z;
+                    const float reach = s.radius + b.r;
+                    if (dx * dx + dy * dy + dz * dz <= reach * reach) hits_.push_back(i);
+                }
+            }
+        std::sort(hits_.begin(), hits_.end());
         int n = 0;
-        if (type != 4) return 0;
-        for (size_t i = 0; i < bounds_.size() && n < cap; ++i) {
-            const Bound& b = bounds_[i];
-            const float dx = b.c[0] - s.center.x, dy = b.c[1] - s.center.y, dz = b.c[2] - s.center.z;
-            const float reach = s.radius + b.r;
-            if (dx * dx + dy * dy + dz * dz <= reach * reach) out[n++] = &objs_[i]->x;
-        }
+        for (size_t k = 0; k < hits_.size() && n < cap; ++k) out[n++] = &objs_[hits_[k]]->x;
         return n;
     }
 
@@ -81,9 +97,48 @@ private:
     struct Bound {
         float c[3], r;
     };
+    // XZ grid over the bounds: a path is listed, in path order, in every cell its sphere's XZ square overlaps.
+    static constexpr float kCell = 64.0f;
+    int cellX(float x) const { return std::clamp(int(std::floor((x - x0_) / kCell)), 0, nx_ - 1); }
+    int cellZ(float z) const { return std::clamp(int(std::floor((z - z0_) / kCell)), 0, nz_ - 1); }
+    void buildGrid() {
+        if (bounds_.empty()) return;
+        float x1 = bounds_[0].c[0], z1 = bounds_[0].c[2];
+        x0_ = x1, z0_ = z1;
+        for (const Bound& b : bounds_) {
+            x0_ = std::min(x0_, b.c[0] - b.r), x1 = std::max(x1, b.c[0] + b.r);
+            z0_ = std::min(z0_, b.c[2] - b.r), z1 = std::max(z1, b.c[2] + b.r);
+        }
+        nx_ = int((x1 - x0_) / kCell) + 1, nz_ = int((z1 - z0_) / kCell) + 1;
+        cellStart_.assign(size_t(nx_) * nz_ + 1, 0);
+        for (int pass = 0; pass < 2; ++pass) {
+            std::vector<uint32_t> fill(cellStart_.begin(), cellStart_.end() - 1);
+            if (pass) cellItems_.resize(cellStart_.back());
+            for (uint32_t i = 0; i < bounds_.size(); ++i) {
+                const Bound& b = bounds_[i];
+                for (int z = cellZ(b.c[2] - b.r); z <= cellZ(b.c[2] + b.r); ++z)
+                    for (int x = cellX(b.c[0] - b.r); x <= cellX(b.c[0] + b.r); ++x) {
+                        const size_t c = size_t(z) * nx_ + x;
+                        if (pass)
+                            cellItems_[fill[c]++] = i;
+                        else
+                            ++cellStart_[c + 1];
+                    }
+            }
+            if (!pass)
+                for (size_t c = 1; c < cellStart_.size(); ++c) cellStart_[c] += cellStart_[c - 1];
+        }
+        seen_.assign(bounds_.size(), 0);
+    }
+
     View view_;
     std::vector<std::unique_ptr<msm2::ledge::CurveObject>> objs_;
     std::vector<Bound> bounds_;
+    float x0_ = 0.0f, z0_ = 0.0f;
+    int nx_ = 0, nz_ = 0;
+    std::vector<uint32_t> cellStart_, cellItems_;
+    std::vector<uint32_t> seen_, hits_;
+    uint32_t stamp_ = 0;
 };
 
 }  // namespace tslp
