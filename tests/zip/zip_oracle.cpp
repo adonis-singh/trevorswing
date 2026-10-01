@@ -72,6 +72,54 @@ struct Moves : Ledges {
   }
 };
 
+// The driver OnExit's calls as tokens: the exe's callees are redirected to Stubs, the port's ExitWorld writes
+// the same tokens.
+struct Exits : zip::ExitWorld {
+  static inline std::string log;
+  static inline const void *drv, *next, *actor, *c88, *c1b0, *events;
+  static inline uint32_t id = 0x5a17e1du;
+  static void put(const char* fmt, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0, uint64_t d = 0) {
+    char s[96];
+    std::snprintf(s, sizeof s, fmt, (unsigned long long)a, (unsigned long long)b, (unsigned long long)c,
+                  (unsigned long long)d);
+    log += s;
+  }
+  static MSABI void Base(const void* d, const void* n) { put("B%llu ", d == drv && n == next); }
+  static MSABI void Camera(const void* d, const void* n, uint64_t r8) { put("C%llu,%llu ", d == drv && n == next, r8 & 0xff); }
+  static MSABI void Off88(const void* c, uint64_t dl, uint64_t r8) { put("8%llu,%llu,%llu ", c == c88, dl & 0xff, r8 & 0xff); }
+  static MSABI void Off1b0(const void* c) { put("1%llu ", c == c1b0); }
+  static MSABI const uint32_t* Id(const void* d, void*) { return d == drv ? &id : nullptr; }
+  static MSABI void Event(const void* g, uint64_t e, uint64_t who, uint64_t r9) {
+    put("E%llu,%llx,%llx,%llu ", g == events, e & 0xffffffff, who & 0xffffffff, r9);
+  }
+  static MSABI void Clamp(const void* a, const Vec3* dir, float lim, uint64_t flag) {
+    put("S%llu,%llx,%llx,%llx", a == actor, __builtin_bit_cast(uint32_t, dir->x) | (uint64_t)__builtin_bit_cast(uint32_t, dir->y) << 32,
+        __builtin_bit_cast(uint32_t, dir->z) | (uint64_t)__builtin_bit_cast(uint32_t, lim) << 32, flag & 0xff);
+  }
+  void BaseExit() override { put("B%llu ", 1); }
+  void CameraExit() override { put("C%llu,%llu ", 1, 0); }
+  bool Component88Off() override {
+    if (!c88) return false;
+    put("8%llu,%llu,%llu ", 1, 0, 0);
+    return true;
+  }
+  bool Component1b0Off() override {
+    if (!c1b0) return false;
+    put("1%llu ", 1);
+    return true;
+  }
+  void ExitEvent() override { put("E%llu,%llx,%llx,%llu ", 1, 0x568f249b, id, 0); }
+  void StickClamp(const Vec3& dir) override {
+    put("S%llu,%llx,%llx,%llx", 1, __builtin_bit_cast(uint32_t, dir.x) | (uint64_t)__builtin_bit_cast(uint32_t, dir.y) << 32,
+        __builtin_bit_cast(uint32_t, dir.z) | (uint64_t)0x3f800000u << 32, 0);
+  }
+  static inline const uint8_t* cam;
+  static MSABI void SwingCam(const void* s) { put(" W%llu", s == cam + 0xc98); }
+  void SwingCamExit() override {
+    if (cam) put(" W%llu", 1);
+  }
+};
+
 void redirect(pe::Image& exe, uint64_t rva, uint64_t to) {
   uint8_t* at = (uint8_t*)exe.va(rva);
   at[0] = 0x48, at[1] = 0xb8, at[10] = 0xff, at[11] = 0xe0;  // movabs rax, to; jmp rax
@@ -274,6 +322,67 @@ int main() {
   }
   std::printf("zip_oracle_lcrest_motion: %llu checks (%llu rate resets), %llu mismatches -> %s\n",
               (unsigned long long)N, (unsigned long long)nreset, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  fails += bad;
+
+  // 0x1394af0(driver, next, data): driver OnExit on random driver bytes; the vf21 slot, actor +0x10 and cache
+  // +0x128 point at fakes, the 0x88 / 0x1b0 components are present or not, the flag bytes random.
+  redirect(exe, 0x119f330, (uint64_t)&Exits::Base);
+  redirect(exe, 0x34717c0, (uint64_t)&Exits::Off88);
+  redirect(exe, 0xf2a4f0, (uint64_t)&Exits::Off1b0);
+  redirect(exe, 0x29ba730, (uint64_t)&Exits::Id);
+  redirect(exe, 0x2a3eea0, (uint64_t)&Exits::Event);
+  redirect(exe, 0x145f1f0, (uint64_t)&Exits::Clamp);
+  redirect(exe, 0xf73920, (uint64_t)&Exits::SwingCam);
+  using OnExit = MSABI void (*)(zip::WebZipDrv*, const void*, const void*);
+  const OnExit on_exit = (OnExit)exe.va(0x1394af0), sling_exit = (OnExit)exe.va(0x1380400);
+  alignas(16) static uint8_t camera[0x1000];
+  Exits::events = (const void*)exe.va(0xbb51c20);
+  uint64_t vt[0x20] = {};
+  vt[0xa8 / 8] = (uint64_t)&Exits::Camera;
+  alignas(16) uint8_t cache[0x200] = {}, actor[0x10] = {}, comp[2][0x10] = {}, next[0x10] = {};
+  const uint64_t NE = 200000;
+  uint64_t nclamp = 0, nevent = 0, nsling = 0;
+  bad = 0;
+  for (uint64_t i = 0; i < NE; i++) {
+    zip::WebZipDrv d;
+    auto* db = (uint8_t*)&d;
+    for (size_t k = 0; k < sizeof d; k++) db[k] = (uint8_t)g.r();
+    const uint64_t pvt = (uint64_t)vt, pa = (uint64_t)actor, pc = (uint64_t)cache;
+    std::memcpy(db, &pvt, 8);
+    std::memcpy(db + 0x10, &pa, 8);
+    std::memcpy(db + 0x128, &pc, 8);
+    const uint8_t pick[4] = {0, 1, 0x80, (uint8_t)g.r()};
+    d.f311 = pick[g.r() % 4], d.f30c = pick[g.r() % 4], d.exited = pick[g.r() % 4], d.f310 = pick[g.r() % 4];
+    d.dir = g.v();
+    Exits::c88 = g.r() & 1 ? comp[0] : nullptr;
+    Exits::c1b0 = g.r() & 1 ? comp[1] : nullptr;
+    std::memcpy(cache + 0x88, &Exits::c88, 8);
+    std::memcpy(cache + 0x1b0, &Exits::c1b0, 8);
+    Exits::cam = g.r() & 1 ? camera : nullptr;
+    std::memcpy(cache + 0x108, &Exits::cam, 8);
+    Exits::drv = &d, Exits::next = next, Exits::actor = actor;
+    zip::WebZipDrv q = d;
+    const bool sl = i % 2;
+    Exits::log.clear();
+    (sl ? sling_exit : on_exit)(&d, next, nullptr);
+    const std::string want = Exits::log;
+    Exits w;
+    Exits::log.clear();
+    if (sl)
+      zip::SlingExit(q, w);
+    else
+      zip::DriverExit(q, w);
+    nsling += sl && Exits::cam;
+    nclamp += want.find('S') != std::string::npos;
+    nevent += want.find('E') != std::string::npos;
+    if ((Exits::log != want || std::memcmp(&d, &q, sizeof d) != 0) && bad++ < 10)
+      std::printf("DriverExit %llu: got '%s' want '%s'%s\n", (unsigned long long)i, Exits::log.c_str(), want.c_str(),
+                  std::memcmp(&d, &q, sizeof d) ? " (driver differs)" : "");
+  }
+  std::printf("zip_oracle_exit: %llu checks (%llu exit events, %llu stick clamps, %llu sling SwingCam exits), %llu "
+              "mismatches -> %s\n",
+              (unsigned long long)NE, (unsigned long long)nevent, (unsigned long long)nclamp, (unsigned long long)nsling,
+              (unsigned long long)bad, bad ? "FAIL" : "PASS");
   fails += bad;
   return fails ? 1 : 0;
 }

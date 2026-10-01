@@ -213,6 +213,7 @@ struct HostZip::Impl final : z::FanWorld,
                              z::EffectsWorld,
                              z::ProbeWorld,
                              z::SlingCheckWorld,
+                             z::ExitWorld,
                              z::CrestWorld,
                              z::StateClass {
     std::unique_ptr<ZipTuning> tun;
@@ -343,6 +344,17 @@ struct HostZip::Impl final : z::FanWorld,
         return host->SwingJump(vel, td, flags);
     }
     void ReleaseBlend(float a, float b) override { msm2::tracker::SetReleaseBlend(*trk, *trackerHost, a, b); }
+
+    // ---- ExitWorld (0x1394af0, 0x1380400). STAND-IN: no base state flags (+0x138) on the host, the camera exits
+    // (vf21 0x1395370, SwingCam 0xf73920) and the exit event 0x2a3eea0 not hosted. The host turns on neither cache
+    // component and never sets +0x310 (no re-aim), so their calls do not happen.
+    void BaseExit() override {}
+    void CameraExit() override {}
+    bool Component88Off() override { throw std::logic_error("web zip +0x311 component on the host"); }
+    bool Component1b0Off() override { throw std::logic_error("web zip +0x30c component on the host"); }
+    void ExitEvent() override {}
+    void StickClamp(const Vec3&) override { throw std::runtime_error("stick override 0x145f1f0 is not hosted"); }
+    void SwingCamExit() override {}
 
     // ---- SlingCheckWorld (0x1380170)
     uint64_t TargetEntityHandle(uint64_t h) override { return crest->EntityHandle(h); }
@@ -588,8 +600,14 @@ bool HostZip::check(const ZipFrame& f, ZipHost& host) {
     m.f = &f;
     m.host = &host;
     const float tis = static_cast<float>(f.now - m.enter);
-    if (m.sling) return z::SlingCheckTransitions(m.sd, tis, m.p.T, pos(f.hero), m);
-    return z::CheckTransitions(m.d, tis, m.p.T, m);
+    if (m.sling) {
+        if (!z::SlingCheckTransitions(m.sd, tis, m.p.T, pos(f.hero), m)) return false;
+        z::SlingExit(m.d, m);
+        return true;
+    }
+    if (!z::CheckTransitions(m.d, tis, m.p.T, m)) return false;
+    z::DriverExit(m.d, m);
+    return true;
 }
 
 Vec3 HostZip::motion(const ZipFrame& f, World& w) {

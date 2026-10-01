@@ -68,6 +68,7 @@ void DriverEnter(WebZipDrv& d, const uint8_t* td, const Vec3& hero_pos, const Ve
   d.dir0 = d.dir;
   d.ratio = 1.0f;
   d.exited = 0;
+  d.f30c = 0;
   d.f310 = 0;
   d.f311 = 0;
   d.f312 = 1;
@@ -253,6 +254,21 @@ void EntryEffects(WebZipDrv& d, EffectsWorld& w) {
   const EffectsWorld::Reaim r = w.CameraReaim(d);
   d.f310 = r.f310;
   if (r.called) d.u28c = r.handle;
+}
+
+void DriverExit(WebZipDrv& d, ExitWorld& w) {
+  w.BaseExit();
+  w.CameraExit();
+  if (d.f311 && w.Component88Off()) d.f311 = 0;
+  if (d.f30c && w.Component1b0Off()) d.f30c = 0;
+  if (!d.exited) return;
+  w.ExitEvent();
+  if (d.f310) w.StickClamp(d.dir);
+}
+
+void SlingExit(WebZipDrv& d, ExitWorld& w) {
+  DriverExit(d, w);
+  w.SwingCamExit();
 }
 
 }  // namespace msm2::zip

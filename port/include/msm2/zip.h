@@ -265,6 +265,23 @@ struct EffectsWorld {
 // modifier then), else -1; +0x310 from the re-aim; +0x28c the modifier handle.
 void EntryEffects(WebZipDrv& d, EffectsWorld& w);
 
+// Driver OnExit vf13 0x1394af0(driver, next, data). The two cache components are the ones OnEnter turned on
+// (0x34717c0(c, 1, 0) with td +0xa8 bit 0 sets +0x311; 0xf2a600 with bit 1 sets +0x30c).
+struct ExitWorld {
+  virtual void BaseExit() = 0;            // HeroStateBaseLocal_OnExit 0x119f330(driver, next)
+  virtual void CameraExit() = 0;          // vf21 0x1395370(driver, next, 0)
+  virtual bool Component88Off() = 0;      // [cache+0x88]: 0x34717c0(c, 0, 0); false without the component
+  virtual bool Component1b0Off() = 0;     // [cache+0x1b0]: 0xf2a4f0(c); false without the component
+  virtual void ExitEvent() = 0;           // 0x2a3eea0(0xbb51c20, 0x568f249b, *0x29ba730(driver), 0, ...)
+  virtual void StickClamp(const Vec3& dir) = 0;  // 0x145f1f0(actor, &dir, 1.0, 0): the stick override component
+  virtual void SwingCamExit() = 0;        // AutoLaunchSling only: [cache+0x108]: 0xf73920(cam + 0xc98)
+};
+// +0x311 / +0x30c cleared when their component is turned off; after the exit jump (+0x30e) the exit event and,
+// with +0x310 (zip started > 135 deg from the camera), the stick clamp toward the zip direction +0x2bc.
+void DriverExit(WebZipDrv& d, ExitWorld& w);
+// HeroStateAutoLaunchSlingLocal OnExit vf13 0x1380400: DriverExit, then SwingCamExit.
+void SlingExit(WebZipDrv& d, ExitWorld& w);
+
 // CheckTransitions 0x1394750: the zip can end (vf+0xb0/+0xb8 or the exit jump) only once the time in state
 // reaches the processor duration T (+0x1a0); jb, so unordered keeps the zip going.
 inline bool ExitGate(float time_in_state, float T) { return time_in_state >= T; }

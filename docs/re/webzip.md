@@ -165,8 +165,20 @@ f7df50(cam+0x3a8, cam+0x788, 1); with `+0x304` 105f970(cam, 0, 1, 0). Once per z
 then 0x105cfe0(cam, 0) (always called); if either is 3: cam+0x80 = 3, +0x84 = 2, 0x1061090(cam, 0, hero pos, 0),
 `+0x314 = 1`; `+0x313 = 1`. If `+0x305` and `+0x2e0 == -1e30` (ucomiss: unordered is equal): `+0x2e0 = 0.15`,
 return. Else `+0x2e0 = -1`; `+0x28c` = camera modifier handle: 0x1060330 with `+0x309`, else when 0x105e270(cam,
-0) and `!+0x30d` a modifier from the zip direction/target via 0x105fce0 (then f745e0(cam+0xc98), 105f7f0(cam) when
-the handle is nonzero). The modifier parameters are camera workstream code.
+0) and `!+0x30d` the re-aim (`camera::WebZip_CameraReaim`, port/camera/override.cpp) from `+0x2bc` and the camera
+matrix vf16: `+0x310 = |wrap(yaw(dir) - yaw(cam row 2))| > 135` degrees (0x139508d), and when it adds a modifier
+0x105fce0 into override slot 0 gives `+0x28c` (then f745e0(cam+0xc98), 105f7f0(cam)). All 94 vf19 calls of the
+13:06 set take the re-aim path.
+
+**OnExit vf13 0x1394af0** (`DriverExit`, test `zip_oracle_exit`): base OnExit 0x119f330(driver, next); vf21
+0x1395370(driver, next, 0) (zip camera exit); with `[cache+0x88]` and `+0x311` 0x34717c0(c, 0, 0), `+0x311 = 0`;
+with `[cache+0x1b0]` and `+0x30c` 0xf2a4f0(c), `+0x30c = 0` (OnEnter turns them on: td+0xa8 bit 0 -> 0x34717c0(c,
+1, 0), `+0x311 = 1`; bit 1 -> 0xf2a600, `+0x30c = 1`; both start 0). Only when `+0x30e` (the exit jump ran): event
+0x2a3eea0(.data 0xbb51c20, 0x568f249b, id from 0x29ba730(driver), 0, ...), then with `+0x310` 0x145f1f0(actor
+`[driver+0x10]`, &`+0x2bc`, 1.0, 0), the stick override component (class 0xb2620d0, made by 0x28a42c0; dir at
+`+0x48..+0x58`, read by StickOverride 0x145e9d0): after a zip that turned the camera more than 135 degrees the
+stick is held to the zip direction. AutoLaunchSling OnExit 0x1380400 (`SlingExit`): 0x1394af0, then with
+`[cache+0x108]` 0xf73920(cam+0xc98) (SwingCam).
 
 **CheckTransitions 0x1394750**:
 1. if none of `+0x307, +0x306, +0x308`: `[+0x110] vf+0x700(0x7855324c)` true -> return true.

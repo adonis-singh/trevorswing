@@ -427,10 +427,11 @@ int main(int argc, char** argv) {
           const ts::Call* de = nullptr;
           for (auto& x : d_enters)
             if (zt::idx(rec, x.pre) < zt::idx(rec, c.pre)) de = &x;
-          // +0x28c: the zip camera modifier handle (the host adds no camera modifier). u28a and +0x317: written by
-          // neither the constructor nor OnEnter (old memory).
+          // +0x28c and +0x310: the camera re-aim's handle and yaw flag (the host runs no re-aim). u28a and +0x317:
+          // written by neither the constructor nor OnEnter (old memory).
           WebZipDrv g = z.driver(), w = zt::load<WebZipDrv>(de->post_dump("drv"));
           g.u28c = w.u28c = 0;
+          g.f310 = w.f310 = 0;
           g.u28a = w.u28a = 0;
           g.f317 = w.f317 = 0;
           const uint8_t *gb = (const uint8_t*)&g, *wb = (const uint8_t*)&w;

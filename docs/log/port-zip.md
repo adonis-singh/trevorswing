@@ -72,6 +72,18 @@
   the range the non-zero stores belong to other classes (SandmanFocusTrackingManager vf0 0x7d3890's
   `mov word [rbx+0xa7c], 1`; the config copy 0x46d2c0).
 
+## 2026-10-01 16:15 — Driver OnExit 0x1394af0, sling OnExit 0x1380400
+
+- Ported as `DriverExit` / `SlingExit` over an `ExitWorld` (webzip.md 2.2). zip_oracle_exit runs the original
+  with its callees redirected to logging stubs, on 200k random drivers (flags from {0, 1, 0x80, random}, cache
+  components and the camera randomly absent, half through 0x1380400): 0 mismatches in the call log and the
+  whole driver. Mutations caught: an unconditional stick clamp (37,500), a sling exit without SwingCam (49,953).
+- The only visible effect after an exit jump: with +0x310 (the zip turned the camera > 135 deg) the stick
+  override component 0x145f1f0 holds the stick to the zip direction. Not ported anywhere; HostZip throws there.
+- `DriverEnter` now clears +0x30c as OnEnter does (0x139461d, r15b = 0); it kept the tuning snapshot's byte.
+- HostZip runs the exit when `check()` ends the zip. Stand-ins: base exit, camera exits, exit event (no-ops);
+  the two cache components and the stick clamp throw (the host never turns them on, and never sets +0x310).
+
 ## 2026-10-01 15:05 — vf19 +0x310 (13:06 test set)
 
 - zip_driver failed at air_tricks 4162 and falls_landings 6380: driver +0x310 was 1 after vf19 0x1394c10. vf19 runs
@@ -82,8 +94,6 @@
   ZipCamera::Reaim has the same fields). zip_driver answers CameraActive from the one cam_matrix call inside vf19
   and computes +0x310 with camera::WebZip_CameraReaim. In the set all 94 vf19 calls take the re-aim path (none
   with +0x309 or +0x30d), so the host throws on +0x309.
-- Re-aim offsets for a hook: vf19's rbp = rsp + 0x100; the vf16 matrix is at [rbp-0x50] = callee rsp + 0xb8
-  at 0x107d9e0's entry.
 
 ## 2026-10-01 14:30 — Offline crests at HEAD 943674d
 
