@@ -1,0 +1,19 @@
+// GTA5_Enhanced.exe's constant and initialised data (.rdata, .data and its zero-filled tail) mapped read-write at
+// the exe's preferred base, from the player's own exe (1.0.1158.13). Translated GTA code (engine/tools/lift.py) then
+// finds vtables, constant tables and the statically initialised globals at kGtaImageBase + RVA, as the game does;
+// the globals GTA's init code sets at runtime are written by the engine systems that own them.
+#pragma once
+#include <cstdint>
+#include <string>
+
+namespace tse {
+
+constexpr uint64_t kGtaImageBase = 0x140000000;
+constexpr uint32_t kGtaExeTimestamp = 0x6a4f97f6;  // PE TimeDateStamp of 1.0.1158.13
+
+// Maps <gtaDir>/GTA5_Enhanced.exe once per process; fatal on another exe version or when the range is taken.
+void mapGtaImage(const std::string& gtaDir);
+
+inline uint64_t gtaAddr(uint64_t rva) { return kGtaImageBase + rva; }
+
+}  // namespace tse
