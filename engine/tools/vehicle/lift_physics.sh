@@ -15,7 +15,7 @@ lift() {  # rva name signature [lift.py args]
   shift 3
   while read -r site targets; do sites+=(--site "$site=@$targets"); done < <(
     awk '$2 == "rva" { t[$1] = t[$1] ? t[$1] "," $3 : $3 } END { for (s in t) print s, t[s] }' $T/exec_$rva.txt.icalls)
-  python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --gs gTeb --stack 0x10000 \
+  python3 engine/tools/lift.py "$rva" "$name" "$sig" --follow --open-sites --gs gTeb --rsp-arg \
     --executed $T/exec_$rva.txt "${LOCKS[@]}" "${sites[@]}" "$@" > engine/src/vehicle/$rva.inc
 }
 lift db8a00 liftedProcessPhysics 'rcx:ptr,xmm1:f32,r8:u64,r9:u64->void' \

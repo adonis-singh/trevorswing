@@ -3,7 +3,7 @@
 
   python3 engine/tools/lift.py <rva> <c++ name> <signature> [--call RVA=STMT ...] [--icall SLOT_RVA=STMT ...]
       [--global RVA=EXPR ...] [--site CALL_OR_JMP_INSN_RVA=STMT|@RVA,... ...] [--follow] [--check] [--open-sites] [--gs EXPR]
-      [--stack BYTES] [--probe FUNC_RVA ...] [--executed FILE] > out.inc
+      [--stack BYTES | --rsp-arg] [--probe FUNC_RVA ...] [--executed FILE] > out.inc
 
 Every instruction reachable from the entry through jumps (so chunks the obfuscation scattered and chained with jmp,
 and its fake return / fake jump patterns, see function_insns) becomes one statement over a register file
@@ -22,6 +22,8 @@ targets to lift one at a time.
 --gs EXPR: gs-relative operands (TEB fields, e.g. the TLS array at gs:[0x58]) address EXPR + displacement.
 --stack: size of the translation's private stack (default 0x2000; entry rsp 0x1000 below its top, the top 0x1000
 for stack arguments).
+--rsp-arg: no private stack; the entry takes a leading uint64_t a_rsp, the entry rsp (return address slot) on a stack
+the caller owns, so stack contents the code reads without writing them are the caller's.
 --executed FILE: RVAs (hex, one per line) of the instructions a trace saw execute (tse_dump_replay / tse_ped_dump_trace
 --trace); every other instruction becomes liftUnreached(rva), which the host defines as fatal, and its calls are not
 followed. For trees too large to translate whole: the translation covers the recorded paths and stops elsewhere.
@@ -991,6 +993,7 @@ def main():
     rva, name, sig = int(args[0], 16), args[1], args[2]
     prog = Program()
     stack = 0x2000
+    rsp_arg = False
     k = 3
     while k < len(args):
         flag = args[k]
@@ -1013,6 +1016,10 @@ def main():
         if flag == "--stack":
             stack = int(args[k + 1], 0)
             k += 2
+            continue
+        if flag == "--rsp-arg":
+            rsp_arg = True
+            k += 1
             continue
         a, stmt = args[k + 1].split("=", 1)
         {"--call": prog.calls, "--icall": prog.icalls, "--global": prog.globals, "--site": prog.sites}[flag][int(a, 16)] = stmt
@@ -1061,17 +1068,21 @@ def main():
         print("Lret:")
         print("    (void)x, (void)g, (void)zf, (void)sf, (void)cf, (void)of, (void)pf;")
         print("}")
-    print(f"{rty} {name}({', '.join(plist)}) {{")
+    print(f"{rty} {name}({', '.join((['uint64_t a_rsp'] if rsp_arg else []) + plist)}) {{")
     print("    Cpu c{};")
     print("    simd::f32x4* x = c.x;")
     print("    uint64_t* g = c.g;")
-    print(f"    alignas(16) uint8_t stack[{stack:#x}];")
-    print("    liftHostRange(stack, sizeof stack);")
+    if not rsp_arg:
+        print(f"    alignas(16) uint8_t stack[{stack:#x}];")
+        print("    liftHostRange(stack, sizeof stack);")
     for crva, (cname, size) in sorted(prog.consts.items()):
         print(f"    liftHostRange({cname}, sizeof {cname});")
     for grva, expr in sorted(prog.globals.items()):
         print(f"    liftHostRange({expr}, sizeof *({expr}));")
-    print(f"    g[4] = reinterpret_cast<uint64_t>(stack) + {stack - 0x1000:#x} + 8;  // entry rsp: return address slot")
+    if rsp_arg:
+        print("    g[4] = a_rsp;  // entry rsp: return address slot, on the caller's stack")
+    else:
+        print(f"    g[4] = reinterpret_cast<uint64_t>(stack) + {stack - 0x1000:#x} + 8;  // entry rsp: return address slot")
     for s in init:
         print("    " + s)
     print(f"    f{rva:x}(c);")

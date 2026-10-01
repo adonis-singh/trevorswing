@@ -59,19 +59,24 @@ int32_t subHandlingType(uint64_t obj);
 // {+0 collider, +8 CVehicle, +0x10 output (vehicle+0x14b0), +0x18 slice dt}. Returns 1.
 uint64_t integrateJob(uint64_t job);
 
+// The translations below run on a stack the caller owns: rsp is the entry stack pointer (the return address slot),
+// with room below it for the call tree's frames (0x10000 bytes) and 0x30 above it (shadow space, stack arguments).
+// GTA's code reads some stack slots it never writes (0xea58a0 builds a vector whose w lane is [rsp+0xec]), so the
+// stack contents are an input like the heap.
+
 // Suspension probe per wheel, from 0xddcb90 (vehicle ProcessPhysics side): 0xddd050(wheel, edx) prepares the probe;
 // 0xddd700(wheel, async shape-test results, collider, copy of the vehicle matrix, 5 * dt) consumes the results
 // (wheel +0x160 compression, +0x164 previous). Translated where the recordings executed (liftUnreached elsewhere).
-void probePrep(uint64_t wheel, uint64_t edx);
-void probeConsume(uint64_t wheel, uint64_t results, uint64_t collider, uint64_t matrix, float dt5);
+void probePrep(uint64_t rsp, uint64_t wheel, uint64_t edx);
+void probeConsume(uint64_t rsp, uint64_t wheel, uint64_t results, uint64_t collider, uint64_t matrix, float dt5);
 
 // 0xdb8a00 CAutomobile::ProcessPhysics(vehicle, slice dt, canPostpone, timeslice): forces, steering, transmission and
 // the suspension probes before the simulator update; appends the integrator jobs it submits (integrateJob) to jobs.
 // Translated where the recordings executed (liftUnreached elsewhere).
-void processPhysics(uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice, std::vector<uint64_t>& jobs);
+void processPhysics(uint64_t rsp, uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice, std::vector<uint64_t>& jobs);
 
 // 0xea58a0 wheel contact(wheel, contact 0x40, shape-test results, matrix 0x60), per wheel from the simulator's
 // collision step 0xdc2340: ground contact, material flags (+0x20a) and compression (+0x160).
-void wheelContact(uint64_t wheel, uint64_t contact, uint64_t results, uint64_t matrix);
+void wheelContact(uint64_t rsp, uint64_t wheel, uint64_t contact, uint64_t results, uint64_t matrix);
 
 }  // namespace tse::veh

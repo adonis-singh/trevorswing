@@ -17,7 +17,7 @@
 //   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--skip K] [--calls N] [--missing out]
 //                      [--trace out]
 //                      [--touched out]
-//                      [--concurrent label:+off,...] [--port]
+//                      [--concurrent label:+off,...] [--port] [--loop out [--lifted]]
 // --port: after the original, the call's memory is set up again and the translation (tse::veh) runs on it; every
 // mapped heap page and the writable sections must then equal what the original left.
 // Arguments: rcx, rdx, r8, r9 and xmm0-3 as recorded. A call still running after 0.3 s (120 s with --trace) is stopped
@@ -27,6 +27,7 @@
 #include <signal.h>
 #include <ucontext.h>
 
+#include <algorithm>
 #include <set>
 
 #include "gta_dump.h"
@@ -59,23 +60,34 @@ using namespace gd;
 
 std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
 
-using Port = void (*)(const ts::Regs& r, uint64_t arg5);
+using Port = void (*)(uint64_t rsp, const ts::Regs& r, uint64_t arg5);
 const std::map<uint64_t, Port> kPorts = {
     {0xddd700,
-     [](const ts::Regs& r, uint64_t arg5) {
+     [](uint64_t rsp, const ts::Regs& r, uint64_t arg5) {
        float dt5;
        std::memcpy(&dt5, &arg5, 4);
-       tse::veh::probeConsume(r.rcx, r.rdx, r.r8, r.r9, dt5);
+       tse::veh::probeConsume(rsp, r.rcx, r.rdx, r.r8, r.r9, dt5);
      }},
-    {0xddd050, [](const ts::Regs& r, uint64_t) { tse::veh::probePrep(r.rcx, r.rdx); }},
+    {0xddd050, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::probePrep(rsp, r.rcx, r.rdx); }},
     {0xdb8a00,
-     [](const ts::Regs& r, uint64_t) {
+     [](uint64_t rsp, const ts::Regs& r, uint64_t) {
        float dt;
        std::memcpy(&dt, r.xmm[1], 4);
-       tse::veh::processPhysics(r.rcx, dt, r.r8, r.r9, g_port_jobs);
+       tse::veh::processPhysics(rsp, r.rcx, dt, r.r8, r.r9, g_port_jobs);
      }},
-    {0xea58a0, [](const ts::Regs& r, uint64_t) { tse::veh::wheelContact(r.rcx, r.rdx, r.r8, r.r9); }},
+    {0xea58a0, [](uint64_t rsp, const ts::Regs& r, uint64_t) { tse::veh::wheelContact(rsp, r.rcx, r.rdx, r.r8, r.r9); }},
 };
+
+// The stack both the original and the translation run on: the call's recorded stack ('stk' pre dump, below and
+// just above the recorded rsp) at the recorded rsp, else g_stack, zeroed before each run, entry rsp 0x1000 below
+// its top.
+alignas(16) uint8_t g_stack[0x20000];
+uint64_t call_stack(const ts::Call& c) {
+  for (auto* d : memory_dumps(*c.pre))
+    if (label_of(c, d->id) == "stk") return c.pre_regs().rsp;
+  std::memset(g_stack, 0, sizeof g_stack);
+  return (uint64_t)g_stack + sizeof g_stack - 0x1000 + 8;
+}
 
 // Wine ucrtbase's rand seed in its per-thread data (msvcrt.h struct __thread_data: tid, handle, errno, doserrno,
 // unk1, random_seed), which the original's TlsGetValue gets as g_thread_data. A call's 'crt' dump (recorder term crt,
@@ -190,10 +202,11 @@ void on_trap(int, siginfo_t*, void* ctx) {
 struct Args {
   uint64_t rcx, rdx, r8, r9;
   uint8_t xmm[4][16];
-  uint64_t fn, trace, arg5;
+  uint64_t fn, trace, arg5, rsp;
 };
 
-// ms_abi call with the recorded argument registers; with a->trace, EFLAGS.TF is set across the call.
+// ms_abi call with the recorded argument registers on the stack at a->rsp (the callee's entry rsp, arg5 at
+// [rsp+0x28]); with a->trace, EFLAGS.TF is set across the call.
 __attribute__((noinline)) void invoke(Args* a) {
   asm volatile(
       "push %%rbx\n"
@@ -207,8 +220,8 @@ __attribute__((noinline)) void invoke(Args* a) {
       "mov 0x10(%%rbx), %%r8\n"
       "mov 0x18(%%rbx), %%r9\n"
       "mov %%rsp, %%r12\n"
-      "and $-16, %%rsp\n"
-      "sub $0x40, %%rsp\n"
+      "mov 0x78(%%rbx), %%rsp\n"
+      "add $8, %%rsp\n"
       "mov 0x70(%%rbx), %%rax\n"
       "mov %%rax, 0x20(%%rsp)\n"
       "cmpq $0, 0x68(%%rbx)\n"
@@ -323,6 +336,167 @@ std::vector<Writable> writable_sections(const std::string& exe) {
   return v;
 }
 
+// --loop out: the vehicle's physics step on persistent memory, in recorded order: ProcessPhysics, the integrator job,
+// probe prepare and consume, the collider integration of the vehicle's collider (0x1077ec0 on a one-collider copy of
+// the job the recorded veh_vel ran in), the wheel contacts and the post-simulation calls 0xe0ad80 / 0xdf1920. Memory
+// is the snapshot and every heap dump, with the first ProcessPhysics call's graph as the start state. Before each
+// call its pre dumps are compared word by word with memory (graph and stack dumps are not), then applied; a word that
+// differs was written outside these functions between the calls: an input the engine's host must produce. With
+// --lifted the translations run where there is one. out lists per word: hook label +offset, calls differing, calls
+// compared, the first difference (frame, memory, recorded).
+int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_t iat,
+            const std::vector<uint8_t>& iat_bound, const char* out, bool lifted) {
+  auto idx = [&](const ts::CallRecord* r) { return (size_t)(r - rec.records.data()); };
+  static const std::map<std::string, uint64_t> kHooks = {
+      {"veh_physics", 0xdb8a00}, {"veh_integrate", 0xf27cf0}, {"veh_probe_prep", 0xddd050}, {"veh_probe", 0xddd700},
+      {"veh_contact", 0xea58a0}, {"veh_vel", 0x1077ec0},      {"veh_post", 0xe0ad80},        {"veh_post2", 0xdf1920}};
+  std::vector<ts::Call> events, jobs = rec.calls("veh_coljob");
+  for (auto& [h, rva_] : kHooks)
+    for (auto& c : rec.calls(h))
+      if (c.pre && c.post) events.push_back(c);
+  std::sort(events.begin(), events.end(), [&](auto& a, auto& b) { return idx(a.pre) < idx(b.pre); });
+  auto is_graph = [](const ts::Call& c, const ts::Dump* d) {
+    for (auto& dd : c.hook->dumps)
+      if (dd.id == d->id) return dd.kind == 2;
+    return false;
+  };
+  // the enclosing collider job of each veh_vel call
+  std::map<size_t, const ts::Call*> job_of;
+  for (auto& c : events)
+    if (c.hook->name == "veh_vel")
+      for (auto& j : jobs)
+        if (j.pre && j.post && j.pre->tid == c.pre->tid && idx(j.pre) < idx(c.pre) && idx(c.post) < idx(j.post))
+          job_of[idx(c.pre)] = &j;
+  // the first graph, then the call dumps over it
+  std::vector<const ts::Dump*> heap, calls_heap;
+  for (auto& c : events) {
+    bool graph_here = false;
+    for (auto* d : memory_dumps(*c.pre)) {
+      if (in_live(d->addr)) continue;
+      if (!is_graph(c, d)) calls_heap.push_back(d);
+      else if (heap.empty() || graph_here) heap.push_back(d), graph_here = true;
+    }
+  }
+  for (auto& [k, j] : job_of)
+    for (auto* d : memory_dumps(*j->pre))
+      if (!in_live(d->addr)) calls_heap.push_back(d);
+  heap.insert(heap.end(), calls_heap.begin(), calls_heap.end());
+  Memory m;
+  m.map(snap, heap);
+  auto dst = [](uint64_t live) { return in_live(live) ? (uint8_t*)(g_exe.base + (live - g_live)) : (uint8_t*)live; };
+  auto apply = [&](const ts::Dump* d) {
+    std::memcpy(dst(d->addr), d->data.data(), d->data.size());
+    rebase(dst(d->addr), d->data.size(), d->addr);
+  };
+  struct Word {
+    uint64_t differ = 0, compared = 0, frame = 0;
+    uint32_t got = 0, want = 0;
+  };
+  std::map<std::string, Word> words;
+  auto compare = [&](const ts::Call& c, const ts::Dump* d) {
+    std::vector<uint8_t> want = d->data;
+    rebase(want.data(), want.size(), d->addr);
+    const uint8_t* got = dst(d->addr);
+    std::string label = label_of(c, d->id);
+    for (uint32_t o = 0; o + 4 <= want.size(); o += 4) {
+      char k[96];
+      std::snprintf(k, sizeof k, "%s %s +0x%x", c.hook->name.c_str(), label.c_str(), o);
+      Word& w = words[k];
+      w.compared++;
+      if (std::memcmp(got + o, want.data() + o, 4) && w.differ++ == 0) {
+        std::memcpy(&w.got, got + o, 4);
+        std::memcpy(&w.want, want.data() + o, 4);
+        w.frame = c.frame;
+      }
+    }
+  };
+  alignas(16) static uint8_t job_copy[0x110];
+  static uint32_t counter;
+  static uint16_t index;
+  static uint64_t array;
+  static uint8_t out_flag;
+  std::map<std::string, uint64_t> ran, stops;
+  const itimerval watchdog = {{0, 0}, {0, 300000}}, off = {};
+  for (auto& c : events) {
+    const std::string& h = c.hook->name;
+    auto& r = c.pre_regs();
+    const ts::Call* job = nullptr;
+    if (h == "veh_vel") {
+      auto it = job_of.find(idx(c.pre));
+      if (it == job_of.end()) {
+        stops["veh_vel outside a recorded job"]++;
+        continue;
+      }
+      job = it->second;
+      for (auto* d : memory_dumps(*job->pre)) apply(d);
+    }
+    for (auto* d : memory_dumps(*c.pre)) {
+      std::string label = label_of(c, d->id);
+      if (!is_graph(c, d) && label != "stk") compare(c, d);
+      if (!is_graph(c, d)) apply(d);
+    }
+    std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
+    for (auto* d : memory_dumps(*c.pre))
+      if (label_of(c, d->id) == "crt") std::memcpy(&wine_rand_seed(), d->data.data() + 0x1c, 4);
+    uint64_t rva = kHooks.at(h), rsp = call_stack(c);
+    Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), 0, 0, rsp};
+    for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
+    for (auto* d : memory_dumps(*c.pre))
+      if (label_of(c, d->id) == "arg5") std::memcpy(&a.arg5, d->data.data(), 8);
+    if (h == "veh_vel") {
+      counter = 0, index = 0, array = r.rcx, out_flag = 0;
+      auto jb = job->pre_dump("job");
+      std::memcpy(job_copy, jb.data(), sizeof job_copy);
+      auto put = [](size_t o, uint64_t v, size_t n) { std::memcpy(job_copy + o, &v, n); };
+      put(0x90, (uint64_t)&counter, 8), put(0x98, 1, 4), put(0xa0, (uint64_t)&index, 8);
+      put(0xa8, (uint64_t)&array, 8), put(0xe0, (uint64_t)&out_flag, 8);
+      a.rcx = (uint64_t)job_copy;
+    }
+    g_jobs.clear();
+    g_port_jobs.clear();
+    tse::veh::gRandSeed = wine_rand_seed();
+    bool port = lifted && kPorts.count(rva);
+    g_in_call = true;
+    g_port_running = port;
+    volatile bool unreached = port && sigsetjmp(g_port_jmp, 1) != 0;
+    volatile bool faulted = !unreached && sigsetjmp(g_call_jmp, 1) != 0;
+    if (!unreached && !faulted) {
+      setitimer(ITIMER_REAL, &watchdog, nullptr);
+      if (port) kPorts.at(rva)(rsp, r, a.arg5);
+      else invoke(&a);
+    }
+    setitimer(ITIMER_REAL, &off, nullptr);
+    g_in_call = false;
+    g_port_running = false;
+    if (port) wine_rand_seed() = tse::veh::gRandSeed;
+    char k[128];
+    if (unreached) std::snprintf(k, sizeof k, "%s: translation reached %#lx", h.c_str(), (unsigned long)g_port_unreached);
+    else if (faulted)
+      std::snprintf(k, sizeof k, "%s: fault at %#lx address %#lx", h.c_str(),
+                    (unsigned long)(g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base),
+                    (unsigned long)g_fault_addr);
+    if (unreached || faulted) stops[k]++;
+    else ran[h + (port ? " (translation)" : " (original)")]++;
+  }
+  for (auto& [h, n] : ran) std::printf("ran %s: %lu calls\n", h.c_str(), (unsigned long)n);
+  for (auto& [h, n] : stops) std::printf("stopped %s: %lu calls\n", h.c_str(), (unsigned long)n);
+  std::vector<std::pair<std::string, Word>> diff;
+  uint64_t compared = 0, differ = 0;
+  for (auto& [k, w] : words) {
+    compared += w.compared, differ += w.differ;
+    if (w.differ) diff.push_back({k, w});
+  }
+  std::sort(diff.begin(), diff.end(), [](auto& a, auto& b) { return a.second.differ > b.second.differ; });
+  FILE* f = std::fopen(out, "w");
+  for (auto& [k, w] : diff)
+    std::fprintf(f, "%s %lu/%lu frame %lu memory %08x recorded %08x\n", k.c_str(), (unsigned long)w.differ,
+                 (unsigned long)w.compared, (unsigned long)w.frame, w.got, w.want);
+  std::fclose(f);
+  std::printf("loop: %zu events, %lu word compares, %lu differ, %zu words differ at least once -> %s\n", events.size(),
+              (unsigned long)compared, (unsigned long)differ, diff.size(), out);
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -338,9 +512,10 @@ int main(int argc, char** argv) {
   uint64_t rva = 0xdb8a00;
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
-  bool port = false;
+  const char* loop_out = nullptr;
+  bool port = false, lifted = false;
   for (int i = 3; i < argc; i += 2) {
-    if (i + 1 == argc && std::strcmp(argv[i], "--port")) {
+    if (i + 1 == argc && std::strcmp(argv[i], "--port") && std::strcmp(argv[i], "--lifted")) {
       std::fprintf(stderr, "option %s needs a value\n", argv[i]);
       return 2;
     }
@@ -364,7 +539,11 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
-    else if (!std::strcmp(argv[i], "--port")) {
+    else if (!std::strcmp(argv[i], "--loop")) loop_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--lifted")) {
+      lifted = true;
+      i--;
+    } else if (!std::strcmp(argv[i], "--port")) {
       port = true;
       i--;
     } else {
@@ -434,6 +613,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   for (auto& slot : tse::veh::gTebStore.slots) slot = (uint64_t)g_tls_block;  // the original's thread-locals
+  if (loop_out) return runLoop(rec, snap, iat, iat_bound, loop_out, lifted);
   std::map<uint64_t, uint64_t> port_unreached;
   size_t calls_faulted = 0;
   uint64_t port_calls = 0;
@@ -476,7 +656,7 @@ int main(int argc, char** argv) {
     g_steps.clear();
     g_icalls_call.clear();
     g_prev = 0;
-    Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), trace_out != nullptr, 0};
+    Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.va(rva), trace_out != nullptr, 0, call_stack(c)};
     for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
     for (auto* d : memory_dumps(*c.pre))
       if (label_of(c, d->id) == "arg5") std::memcpy(&a.arg5, d->data.data(), 8);
@@ -580,7 +760,7 @@ int main(int argc, char** argv) {
       g_in_call = true;
       volatile bool unreached = sigsetjmp(g_port_jmp, 1) != 0;
       volatile bool port_faulted = !unreached && sigsetjmp(g_call_jmp, 1) != 0;
-      if (!unreached && !port_faulted) kPorts.at(rva)(r, a.arg5);
+      if (!unreached && !port_faulted) kPorts.at(rva)(call_stack(c), r, a.arg5);
       g_in_call = false;
       g_port_running = false;
       port_calls++;
