@@ -38,6 +38,13 @@ def main() -> None:
     assert int(st["volumes"]) > 0
     print("portcheck", send("portcheck"))
 
+    # perk selection: the save's set by default, a preset plus edits, back to the save
+    save = parse(send("perks"))["perks"]
+    edited = parse(send("perks none,SwingLoop"))["perks"]
+    print("perks save", save, "edited", edited)
+    assert save != "none" and edited == "SwingLoop", (save, edited)
+    assert parse(send("perks save"))["perks"] == save
+
     # 2. pad injection with the mode switch disarmed
     send("swing 0")
     send("pad buttons=A,LB lx=0.5 ly=-1")
@@ -149,7 +156,8 @@ def main() -> None:
     print(f"swing_clip_frames={len(sw)} playing={len(playing)} clip_start_frames={len(starts)} "
           f"phase_frames={len(err)} phase_err_max={max(err):.5f} clips={','.join(clips)}")
     assert len(playing) >= 0.8 * len(sw) and len(err) >= 0.8 * len(playing) and max(err) < 0.001
-    for c in ("web_swing_release_mid", "web_swing_jump_mid", "web_zip_fwd", "land_tocrouch"):
+    assert any(c.startswith(("web_swing_release", "web_swing_jump_")) and c != "web_swing_jump_mid" for c in clips), clips
+    for c in ("web_zip_fwd", "land_tocrouch"):
         assert c in clips, (c, clips)
 
     # side view of the clip on the line

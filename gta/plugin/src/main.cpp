@@ -19,6 +19,7 @@
 #include "msm2host/input.h"
 #include "msm2host/mxcsr.h"
 #include "msm2host/padscript.h"
+#include "msm2host/perks.h"
 #include "msm2host/selftest.h"
 #include "native_table.h"
 #include "natives.h"
@@ -769,6 +770,11 @@ void handle(long id, const std::vector<std::string>& a) {
         // swing [0|1]: arm/disarm the RT mode switch; replies the host status
         if (a.size() > 1) g_host.enabled = n(a, 1);
         reply(id, "ok", g_host.status());
+    } else if (c == "perks") {
+        // perks [spec]: select the host's traversal perks (PerkSet::parse: save|all|none, then [-]Name,...);
+        // replies the selected set
+        if (a.size() > 1) msm2host::SelectPerks(msm2host::PerkSet::parse(a.at(1)));
+        reply(id, "ok", "perks=" + msm2host::Perks().str());
     } else if (c == "pad") {
         // pad off | pad [rt=F] [lt=F] [lx=F] [ly=F] [rx=F] [ry=F] [buttons=A,B,...]: injected every frame through
         // SET_CONTROL_VALUE_NEXT_FRAME until changed
