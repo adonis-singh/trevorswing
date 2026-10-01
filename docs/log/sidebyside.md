@@ -21,17 +21,20 @@
   does not have. Config key `seed_takeoff` sends `swing_enter_jump <row> <hex>` (Peter's recorded Jump OnEnter
   FallData, 0xb0 bytes, dir turned onto the GTA heading); the plugin command is swing-host's. READY posts using it must
   say the shown segment starts at the takeoff with MSM2's recorded request.
-- MSM2 caches (data/scratch/sidebyside, keyed by session.json hash): export, `_cam.csv` + `_takeoff.txt` (one
-  `sbs_host.py msm2rec` load). Build them before a GTA cycle: `python3 data/scratch/sidebyside/prep.py <cfgs>`
+- MSM2 caches (data/scratch/sidebyside, keyed by session.json hash): export, `_cam.csv` + `_takeoff.txt` + `_dt.csv`
+  (one `sbs_host.py msm2rec` load).
+- Time base: MSM2 recordings run at 35-55 fps (rt140 rows 93-189: 26 ms/row), GTA at 60, so per row Peter covers up
+  to 1.6x the time. Every pad sbs plays carries the row's MSM2 frame time as an 8th column; swing-host makes the host
+  step each row with it (lead approved 01:33). Until then sbs paths split by that ratio. Build them before a GTA cycle: `python3 data/scratch/sidebyside/prep.py <cfgs>`
   (detached); otherwise run() waits for the heavy lock while holding gta5.
 - Cycle: `NOW=1 setsid nohup bash data/scratch/sidebyside/watch.sh > data/scratch/sidebyside/cycle.log 2>&1 < /dev/null & disown`
   (without NOW=1 it first waits for a gta/plugin/src commit + 15 min). It refreshes `gtalock.py want sidebyside` while
   waiting, runs the configs in one session (stops at the first failure), renders each. Always detached; no
   AwaitShell over 5 min. The run plays the pad only to the window end.
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
-- Next: GTA does not carry out the host's commanded velocity (lead 23:45 priority for swing-host / gta-host);
-  when their fix lands the watcher cycles; READY candidate peter_fall_rt140 first. Other open gaps: TopCrest exit
-  47 m/s up; wall run clip (anim-blend); camera mode 2 (camera-port); high_swings latency 100.5 ms (235632).
+- Next: swing-host's plugin steps on the pad's dt and adds swing_exit (call it between configs in run()); the
+  watcher cycles on the plugin commit; READY candidate peter_fall_rt140 first. high_swings' re-recording no longer
+  swings at RT (asked msm2-harness). Other open gaps: TopCrest exit 47 m/s up; camera mode 2 (camera-port).
 
 ## 2026-10-01 01:40 — Pipeline
 
@@ -245,3 +248,10 @@
   crawls from 321. high_swings: same opening, over_ledge 298, wall_crawl at z 110 from 450.
 - corners_turns: 'traversal still active after 600 frames' (high_swings' wall crawl stays without input; a tp cannot
   reset the port-held position). Asked swing-host for a command that ends the traversal.
+
+## 2026-10-02 01:40 — Time base, not gravity
+
+- My 01:12 gravity gap was per row. MSM2's rows over 93-189 last 26.0 ms (video_map qpc; recording dt 21.4 ms mean
+  over 0-420), GTA's 16.7; per second the jump matches (swing-host 01:33). Corrected on the board 01:30.
+- Pads now carry the MSM2 frame time per row (8th column, `_dt.csv` cache); swing-host steps the host with it.
+- capture.py GPU convert merged (fb7164d3), csv lines = mkv packets (835) on vkcube.
