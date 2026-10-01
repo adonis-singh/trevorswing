@@ -707,7 +707,11 @@ The camera reset 0x105f0e0 (25 call sites: hero states, teleports):
   reset 0x99a5c0(mover, 1), and the mover stick config choice 0x1062c30. 0x99a5c0 runs the mover's vf 0xf0
   0x999f60 (LookCameraMover::vf30 0x3343d60, follower+0x4fc = time + 0.001, vf 0x98 of the follower and
   every modifier) only while mover+0x3d0 is clear, then sets it; it is 1 on every recorded frame.
-The host has the active-camera case as `HostCamera::reset` (it aborts if mover+0x3d0 is clear). In set3
+The host has the active-camera case as `HostCamera::reset` (it throws if mover+0x3d0 is clear) and the other
+case as `HostCamera::resetInactive(snap)` (FollowController::Update returning to 0x105f219, then reset; snap =
+0x29838f0 of the camera component is 0). resetInactive leaves out 0x33336f0, which copies blender +0x6c / +0x88
+/ +0x9c / ... from the cm+0x1ac camera's blender when that camera exists (the cm+0x1ac branch is not ported;
+testset air_tricks: 2 such writes after its combat camera, synced by camera_host). In set3
 the only caller is Hero::HeroStateScaledAnimToLedge, from its camera callback (StateUpdateCameraCallbackEvent,
 dispatched by HeroCameraManager::Update through 0x29ba890 before the stick config choice), on every frame of
 the ledge pull-up (23 frames).
@@ -829,7 +833,8 @@ mismatches):
 - Type descriptors 0x8fc30 (roll) and 0x8fad0 (pitch): +0 = remove batch, +0x10 = apply batch, run in different
   update phases. Recorded frame order (set8): fx_roll_rm, fx_pitch_rm, hero update, HeroCameraManager::Update,
   target blender, mover frames A and B, fx_roll, fx_pitch, final camera. dt = the clock dt as float, time scale
-  1, the spring gate 0x2983a60 is always true (no snaps). The roll setter runs only when SwingCam_Update gets
+  1. The spring gate 0x2983a60 is false while another camera is active (testset air_tricks: its combat camera,
+  Camera2::CombatCameraMover 0x5380020); the springs then snap (`applyRoll` / `applyPitch(dt, live)`). The roll setter runs only when SwingCam_Update gets
   past its early return (`SwingCamUpdateOut::roll_set`); the pitch setter runs on every Output.
 - Unknown writer: in 2268 of set8's 4883 frames the transform the roll apply reads differs from frame B's output
   by a small rotation (up to ~0.1 degree, with roll) and no hooked call runs in between; camera_host syncs to

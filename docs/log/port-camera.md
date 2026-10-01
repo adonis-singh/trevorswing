@@ -2,6 +2,20 @@
 
 ## Handoff
 
+Update 2026-10-01 08:45 (camera-port). Camera tests on the 07:06 re-record (data/recordings/testset.new, 7
+sessions: abilities_ground, air_tricks, corners_turns, fall_rt100/130/150n/170): all 19 camera tests 0
+mismatches (effects roll 51,735 / pitch 53,763 checks); camera_host recorded-world pass, every host checker 0
+on all 7 (ctrl 17,962, b_coll 17,734, b_mods 19,306, fx 157,892 checks). Commit 8086002: (1) the tests take only
+mover calls on the hero's FollowCameraMover (vtable 0x537ff18, `camtest::follow_mover_calls`); air_tricks also
+runs a Camera2::CombatCameraMover (0x5380020) through the same hooks. (2) `HostCamera::resetInactive(snap, w)`:
+camera reset 0x105f0e0 while another camera is active (the combat camera ends) runs FollowController::Update
+(dt 0.01, snap when 0x29838f0 of the camera component is 0) before the normal reset. (3) `applyRoll` /
+`applyPitch` take the spring gate (false while another camera is active: the springs snap); GTA passes true.
+(4) FollowController_Update throws on a missing mode config (the GTA pass reached mode 6 with no config in
+abilities_ground). camera_host's GTA pass still has adapter mismatches (air_tricks gta_ctrl 312 / 3482).
+Next: all camera tests on the full set after the swap; per-frame host vs MSM2 camera from the sbs CSV columns
+(16ca1cd).
+
 Update 2026-10-01 07:55 (camera-port). Camera roll / pitch effects are hosted (9f41fb6): HostCamera owns
 CameraRollEffect + CameraPitchEffect (from the tuning; data/gta/tuning/camera.tct regenerated from set7 + set8,
 18032 bytes), sets their targets in its update as MSM2 does, and has applyRoll / applyPitch (after frameB) and
