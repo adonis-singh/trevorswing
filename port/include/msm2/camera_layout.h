@@ -829,12 +829,18 @@ struct FollowController {  // 0xed0 bytes
   CamBlock out_to;  // +0x13c copy of blend
   CamBlock mode_blocks[0xc];  // +0x170 per-mode blocks, chosen by mode (0xf7e8c0)
   int32_t mode;  // +0x3e0 camera mode
-  uint8_t pad_3e4[0x68];
+  uint8_t pad_3e4[0x50];
+  Vec3 m3_dir;  // +0x434 module 0x3f8 +0x3c: perch direction, blended toward the posed one (0xf7ab40)
+  float m3_w_vel;  // +0x440 module 0x3f8 +0x48
+  float m3_w;  // +0x444 module 0x3f8 +0x4c: m3_dir blend weight, springs to 1
+  uint8_t m3_side;  // +0x448 module 0x3f8 +0x50: yaw side of the perch pose (hysteresis at -55 / 55 deg)
+  uint8_t pad_449[0x3];
   float m3_54;  // +0x44c module 0x3f8 (mode 3 WallPerch, 0xf7b800) +0x54: 1.7 or 1 on activation (component +0x68)
   float m3_58;  // +0x450 module 0x3f8 +0x58: 0 on activation
   uint8_t m3_5c;  // +0x454 module 0x3f8 +0x5c: 1 unless the component resolves with +0x68 == 0
   uint8_t m3_active;  // +0x455 module 0x3f8 (mode 3, 0xf7b800) +0x5d: cleared while inactive
-  uint8_t pad_456[0x22];
+  uint8_t m3_first;  // +0x456 module 0x3f8 +0x5e: set on construction, cleared by the first late update
+  uint8_t pad_457[0x21];
   uint64_t m2_block;  // +0x478 module 0x458 +0x20: address of mode_blocks[5]
   uint8_t pad_480[0x4];
   uint32_t m2_probe;  // +0x484 module 0x458 (mode 2, 0xf7a640) +0x2c: up-check query handle (host)
@@ -978,10 +984,15 @@ static_assert(offsetof(FollowController, out_from) == 0x108);
 static_assert(offsetof(FollowController, out_to) == 0x13c);
 static_assert(offsetof(FollowController, mode_blocks) == 0x170);
 static_assert(offsetof(FollowController, mode) == 0x3e0);
+static_assert(offsetof(FollowController, m3_dir) == 0x434);
+static_assert(offsetof(FollowController, m3_w_vel) == 0x440);
+static_assert(offsetof(FollowController, m3_w) == 0x444);
+static_assert(offsetof(FollowController, m3_side) == 0x448);
 static_assert(offsetof(FollowController, m3_54) == 0x44c);
 static_assert(offsetof(FollowController, m3_58) == 0x450);
 static_assert(offsetof(FollowController, m3_5c) == 0x454);
 static_assert(offsetof(FollowController, m3_active) == 0x455);
+static_assert(offsetof(FollowController, m3_first) == 0x456);
 static_assert(offsetof(FollowController, m2_block) == 0x478);
 static_assert(offsetof(FollowController, m2_probe) == 0x484);
 static_assert(offsetof(FollowController, m2_b_local) == 0x488);

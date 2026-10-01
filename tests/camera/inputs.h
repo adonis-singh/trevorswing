@@ -33,6 +33,26 @@ struct Hook {
   }
 };
 
+// Blend queries (0x105e270 || 0x105e100 per blend, short-circuit) nested in one fc_blend call (cam_q1a8 /
+// cam_q1ac). skip: snap or frozen (0xf7e8c0 makes no queries then).
+inline std::array<bool, 2> blend_queries(const ts::Recording& rec, const Nested& n_q1, const Nested& n_q2,
+                                         const ts::Call& c, bool skip) {
+  std::vector<std::tuple<size_t, bool, bool>> all;  // (index, 0x105e100 call, result) in call order
+  for (auto& [i, k] : n_q1.all_inside(rec, c)) all.push_back({i, false, (k->post_regs().rax & 0xff) != 0});
+  for (auto& [i, k] : n_q2.all_inside(rec, c)) all.push_back({i, true, (k->post_regs().rax & 0xff) != 0});
+  std::sort(all.begin(), all.end());
+  std::array<bool, 2> q{false, false};
+  size_t p = 0;
+  for (int e = 0; e < 2 && !skip; e++) {
+    if (std::get<2>(all.at(p++))) {
+      q[e] = true;
+      continue;
+    }
+    q[e] = std::get<2>(all.at(p++));
+  }
+  return q;
+}
+
 struct PortFollower : FollowModifier {
   FollowModFollower m;
   FollowerGame g{};
@@ -72,11 +92,17 @@ struct MoverInputs {
   Hook tf{rec, "mod_tfacing"}, gls{rec, "tf_gls"}, tq{rec, "tft_q"}, svel{rec, "set_vel"}, t8{rec, "tf8_pos"};
   Hook mm{rec, "mover_mods"}, src{rec, "mover_cfg_src"}, cfgh{rec, "mover_cfg"}, bq{rec, "mover_basis_q"}, piv{rec, "mover_pivot"};
   Hook gyro{rec, "mover_gyro"}, lim{rec, "mover_limiter"};
+  Hook late{rec, "fc_late"}, late80{rec, "fc_late80"}, late120{rec, "fc_late120"}, blend{rec, "fc_blend"};
+  Hook pab{rec, "pl_ab"}, pcomp{rec, "pl_comp"}, panim{rec, "pl_anim"}, pstand{rec, "pl_stand"};
+  Hook q1{rec, "cam_q1a8"}, q2{rec, "cam_q1ac"};
+  bool late_present = rec.hook_by_name("pl_stand") != nullptr;
   std::vector<ts::Call> fol = calls_if(rec, "mod_follower"), set = calls_if(rec, "mod_tsettle"),
                         tfp = plain_tf(rec);
   std::vector<std::pair<size_t, const ts::Call*>> mods;
 
   CameraCollision comp{};
+  FollowController hero{};
+  bool late_missing = false;  // last pos(): the late update ran in a session recorded without its input hooks
   CameraStickConfig src_cfg{};
   std::vector<std::unique_ptr<FollowModifier>> own;
   std::vector<FollowModifier*> ptrs;
@@ -107,13 +133,41 @@ struct MoverInputs {
     return in;
   }
 
-  // mover_pos call (0x3343510); coll points at this->comp (loaded from the nested coll call) when present.
+  // fc_late call (0xf7f6d0): this->hero from its pre state (src / module as offsets) and the late update inputs.
+  void late_in(const ts::Call& l, MoverPosGame& g) {
+    hero = load<FollowController>(l.pre_dump("ctrl"));
+    const uint64_t base = l.pre_regs().rcx;
+    if (hero.src) hero.src -= base;
+    if (hero.module) hero.module -= base;
+    g.hero = &hero;
+    g.late.view = load<Mat4>(late80.need(rec, l).pre_dump("m"));
+    g.late.out_cam = load<Mat4>(late120.need(rec, l).pre_dump("m"));
+    if (hero.mode != 3) return;
+    const ts::Call& ab = pab.need(rec, l);
+    g.late.m3.a = load<Vec3>(ab.pre_dump("a"));
+    g.late.m3.b = load<Vec3>(ab.pre_dump("b"));
+    g.late.m3.posed = pcomp.in(rec, l) != nullptr;
+    if (g.late.m3.posed) {
+      auto an = panim.n.all_inside(rec, l);
+      for (int i = 0; i < 2; i++) g.late.m3.pose[i] = load<Vec3>(an.at(i).second->post_dump("out"));
+    }
+    g.late.m3.stand = pstand.in(rec, l) != nullptr;
+    const ts::Call& b = blend.need(rec, l);
+    auto q = blend_queries(rec, q1.n, q2.n, b, load<FollowController>(b.pre_dump("ctrl")).frozen);
+    g.late.query_blend = q[0];
+    g.late.query_out = q[1];
+  }
+
+  // mover_pos call (0x3343510); coll points at this->comp (loaded from the nested coll call) when present, hero
+  // at this->hero when the late update ran.
   MoverPosGame pos(const ts::Call& c) {
     MoverPosGame g{};
     g.look = load<Mat4>(c.pre_dump("m"));
     const ts::Call* p = pin.in(rec, c);
     g.target = load<Vec3>(p->pre_dump("tp"));
     g.cam = load<Mat4>(p->pre_dump("m"));
+    late_missing = !late_present && blend.in(rec, c) != nullptr;
+    if (const ts::Call* l = late.in(rec, c)) late_in(*l, g);
     const ts::Call* k = coll.in(rec, c);
     if (!k) return g;
     comp = load<CameraCollision>(k->pre_dump("comp"));
@@ -512,23 +566,8 @@ struct CtrlInputs {
       for (auto& l : h->dumps) present |= l.label == "clock";
   }
 
-  // Blend queries (0x105e270 || 0x105e100 per blend, short-circuit) nested in one fc_blend call.
-  // skip: snap or frozen (0xf7e8c0 makes no queries then).
   std::array<bool, 2> blend_queries(const ts::Call& c, bool skip) const {
-    std::vector<std::tuple<size_t, bool, bool>> all;  // (index, 0x105e100 call, result) in call order
-    for (auto& [i, k] : n_q1.all_inside(rec, c)) all.push_back({i, false, (k->post_regs().rax & 0xff) != 0});
-    for (auto& [i, k] : n_q2.all_inside(rec, c)) all.push_back({i, true, (k->post_regs().rax & 0xff) != 0});
-    std::sort(all.begin(), all.end());
-    std::array<bool, 2> q{false, false};
-    size_t p = 0;
-    for (int e = 0; e < 2 && !skip; e++) {
-      if (std::get<2>(all.at(p++))) {
-        q[e] = true;
-        continue;
-      }
-      q[e] = std::get<2>(all.at(p++));
-    }
-    return q;
+    return camtest::blend_queries(rec, n_q1, n_q2, c, skip);
   }
 
   // Fills g for the call; returns the reason when the call takes a path that is not ported, else "".

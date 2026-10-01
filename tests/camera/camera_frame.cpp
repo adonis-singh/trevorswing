@@ -1,7 +1,8 @@
 // Concrete FollowCameraMover frame passes: vf 0x68 0x9999c0 (mover_frame_a) and vf 0x70 0x999a50
 // (mover_frame_b), each from its recorded pre state (mover, camera transform [[mv+0x10]], lens FOV) with the
-// game inputs of the nested stick input, step and position chain calls. Mover, camera matrix, lens FOV,
-// modifiers and collision component after each pass compared bit for bit.
+// game inputs of the nested stick input, step and position chain calls (with the FollowController late update,
+// inputs.h). Mover, camera matrix, lens FOV (last nested fov_set), modifiers and collision component after each
+// pass compared bit for bit.
 #include <cstdio>
 
 #include "inputs.h"
@@ -24,7 +25,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
   const char* names[] = {"frame_a", "frame_a_cam", "frame_a_fov", "frame_b", "frame_b_cam", "frame_b_mods",
-                         "frame_b_coll"};
+                         "frame_b_coll", "frame_b_fov"};
   std::vector<ts::Checker> total;
   for (auto* n : names) total.push_back(ts::Checker{n});
   int rc = 0;
@@ -41,11 +42,12 @@ int main(int argc, char** argv) {
         gyro_in{rec, "mover_gyro_in"}, fov{rec, "fov_set"};
     std::vector<ts::Checker> chk;
     for (auto* n : names) chk.push_back(ts::Checker{n});
+    uint64_t missing_a = 0, missing_b = 0;
     for (auto& c : rec.calls("mover_frame_a")) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));
       auto cam = camtest::load<CamObj>(c.pre_dump("cam"));
-      const ts::Call* fs = fov.in(rec, c);
-      float lens = ts::at<float>(fs->pre_dump("lens"), 0x74);
+      auto fs = fov.n.all_inside(rec, c);
+      float lens = ts::at<float>(fs.front().second->pre_dump("lens"), 0x74);
       MoverFrameAGame g{};
       g.clk = ts::at<uint32_t>(c.pre_dump("clk"), 0);
       g.clkb = ts::at<uint32_t>(c.pre_dump("clkb"), 0);
@@ -53,10 +55,14 @@ int main(int argc, char** argv) {
       g.input = in.stick(*input.in(rec, c));
       g.gyro_setting = gyro_in.in(rec, c) != nullptr;
       g.pos = in.pos(*pos.in(rec, c));
+      if (in.late_missing) {
+        missing_a++;
+        continue;
+      }
       FollowCameraMover_FrameA(mv, cam.m, lens, g);
       camtest::eq_words(chk[0], mv, camtest::load<FollowCameraMover>(c.post_dump("mv")), "mv", c.frame);
       camtest::eq_words(chk[1], cam.m, camtest::load<CamObj>(c.post_dump("cam")).m, "cam", c.frame);
-      camtest::eq_words(chk[2], lens, ts::at<float>(fs->post_dump("lens"), 0x74), "fov", c.frame);
+      camtest::eq_words(chk[2], lens, ts::at<float>(fs.back().second->post_dump("lens"), 0x74), "fov", c.frame);
     }
     for (auto& c : rec.calls("mover_frame_b")) {
       auto mv = camtest::load<FollowCameraMover>(c.pre_dump("mv"));
@@ -67,6 +73,10 @@ int main(int argc, char** argv) {
       MoverFrameBGame g{};
       g.step = in.step(*s, mv);
       g.pos = in.pos(*pos.in(rec, c));
+      if (in.late_missing) {
+        missing_b++;
+        continue;
+      }
       FollowCameraMover_FrameB(mv, c.pre_regs().xmm_f(1), collide, cam.m, lens, g);
       camtest::eq_words(chk[3], mv, camtest::load<FollowCameraMover>(c.post_dump("mv")), "mv", c.frame);
       camtest::eq_words(chk[4], cam.m, camtest::load<CamObj>(c.post_dump("cam")).m, "cam", c.frame);
@@ -75,8 +85,20 @@ int main(int argc, char** argv) {
         camtest::eq_words(chk[6], in.comp,
                           camtest::load<CameraCollision>(in.coll.in(rec, *pos.in(rec, c))->post_dump("comp")), "comp",
                           c.frame);
+      auto fs = fov.n.all_inside(rec, c);
+      if (!fs.empty())
+        camtest::eq_words(chk[7], lens, ts::at<float>(fs.back().second->post_dump("lens"), 0x74), "fov", c.frame);
+    }
+    if (missing_a + missing_b) {
+      std::printf("  %llu / %llu passes ran the late update without its input hooks recorded, counted as mismatches\n",
+                  (unsigned long long)missing_a, (unsigned long long)missing_b);
+      chk[0].checked += missing_a;
+      chk[0].failed += missing_a;
+      chk[3].checked += missing_b;
+      chk[3].failed += missing_b;
     }
     for (size_t i = 0; i < chk.size(); i++) {
+      if (i == 7 && !chk[i].checked) continue;
       chk[i].report();
       total[i].checked += chk[i].checked;
       total[i].failed += chk[i].failed;
@@ -84,6 +106,7 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("== total\n");
-  for (auto& t : total) t.report();
+  for (auto& t : total)
+    if (t.checked || &t != &total[7]) t.report();
   return rc;
 }

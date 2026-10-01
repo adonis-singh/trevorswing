@@ -20,11 +20,11 @@ void set_rotation(Mat4& cam, const Mat3& r) {
   }
 }
 
-void place(FollowCameraMover& mv, bool collide, Mat4& cam, const MoverPosGame& pg) {
+void place(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float& lens_fov, const MoverPosGame& pg) {
   MoverPosGame g = pg;
   g.look = cam;
   Vec3 pos;
-  if (!FollowCameraMover_Position(mv, mv.pos_snap != 0, collide, g, &pos)) return;
+  if (!FollowCameraMover_Position(mv, dt, mv.pos_snap != 0, collide, g, lens_fov, &pos)) return;
   cam.r[3] = Vec4{pos.x, pos.y, pos.z, F(0x3f800000)};
 }
 
@@ -52,7 +52,7 @@ void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov,
     std::abort();
   }
   set_rotation(cam, FollowCameraMover_Rotation(mv));
-  place(mv, false, cam, g.pos);
+  place(mv, F(0x3a83126f), false, cam, lens_fov, g.pos);
   if (mv.fov_comp) {
     std::fprintf(stderr, "FollowCameraMover_FrameA: FOV component 0x9d3df0 not ported\n");
     std::abort();
@@ -60,10 +60,10 @@ void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov,
   Camera_SetFov(lens_fov, lens_fov + mv.fov_add);
 }
 
-void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float lens_fov,
+void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float& lens_fov,
                               const MoverFrameBGame& g) {
   set_rotation(cam, FollowCameraMover_Step(mv, dt, lens_fov, g.step));
-  place(mv, collide, cam, g.pos);
+  place(mv, dt, collide, cam, lens_fov, g.pos);
   if (collide && mv.fov_comp) {
     std::fprintf(stderr, "FollowCameraMover_FrameB: FOV component matrix adjust 0x9d3e00 not ported\n");
     std::abort();

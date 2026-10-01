@@ -137,8 +137,10 @@ void FollowCameraMover_Place(FollowCameraMover& mv, const Vec3& prev_world, bool
   CameraCollision_Update(*coll, snap, mv.off_world, mv.offset, mv.coll_scale, g);
 }
 
-bool FollowCameraMover_Position(FollowCameraMover& mv, bool snap, bool collide, const MoverPosGame& g, Vec3* pos) {
+bool FollowCameraMover_Position(FollowCameraMover& mv, float dt, bool snap, bool collide, const MoverPosGame& g,
+                                float& lens_fov, Vec3* pos) {
   Vec3 prev = mv.off_world;
+  if (g.hero) FollowController_LateUpdate(*g.hero, dt, g.late, lens_fov, mv);
   FollowCameraMover_Offset(mv, g.look, g.target, g.cam);
   FollowCameraMover_Place(mv, prev, snap, collide, g.coll, g.cg);
   Vec3 p{mv.pivot.x + mv.offset.x, mv.pivot.y + mv.offset.y, mv.pivot.z + mv.offset.z};

@@ -296,6 +296,21 @@ struct CollisionGame {
   double gdt;          // global 0x14c10e6e8
 };
 
+// Engine reads of the mode 3 (WallPerch) late update 0xf7ab40.
+struct PerchLateGame {
+  Vec3 a, b;           // perch frame of the module +0x20 entity: position 0x3536b80(+0x30), direction 0x3536740(+0x24)
+  bool posed = false;  // 0xf7bbf0 finds an actor and it has component 0xba9e3a0
+  Vec3 pose[2];        // while posed: the two 0xf7b490 animation offsets (clip by yaw side and pitch range), in call order
+  bool stand = false;  // the actor of module +0x18 is live and its +0x68 is 0
+};
+// Engine reads of the FollowController late update 0xf7f6d0.
+struct FollowLateGame {
+  Mat4 view;     // HeroCameraManager vf 0x80 matrix (row 2: perch view direction)
+  Mat4 out_cam;  // vf 0x120 matrix, read by the Output pivot
+  PerchLateGame m3;
+  bool query_blend = false, query_out = false;  // FollowController_Blend queries
+};
+
 // Game inputs of the position chain vf 0xb8 (0x3343510).
 struct MoverPosGame {
   Vec3 target;           // 0x3333780 (pivot target position)
@@ -303,6 +318,8 @@ struct MoverPosGame {
   Mat4 look;             // camera matrix [[mv+0x10]]
   CameraCollision* coll; // collision component of the camera actor, null without one
   CollisionGame cg;
+  FollowController* hero = nullptr;  // 0x33435d0: controller (cm+0x3a8) of the hero's HeroCameraManager when it resolves
+  FollowLateGame late;               // its late update inputs
 };
 
 // vf 0xd8 0x3343c00: target + pivot_off in the camera object frame; the previous pivot if not finite.
@@ -317,8 +334,10 @@ void CameraCollision_Update(CameraCollision& c, bool snap, const Vec3& woff, Vec
 // vf 0xc8 0x3343aa0: without collide, offset rotates with the change of off_world; with it, 0x334ae60.
 void FollowCameraMover_Place(FollowCameraMover& mv, const Vec3& prev_world, bool snap, bool collide,
                              CameraCollision* coll, const CollisionGame& g);
-// vf 0xb8 0x3343510: vf 0xc0, vf 0xc8, then vf 0xd0: *pos = pivot + offset when finite (returns false otherwise).
-bool FollowCameraMover_Position(FollowCameraMover& mv, bool snap, bool collide, const MoverPosGame& g, Vec3* pos);
+// vf 0xb8 0x3343510: vf 0xc0 (first the late update of g.hero with dt, which can set lens_fov), vf 0xc8, then
+// vf 0xd0: *pos = pivot + offset when finite (returns false otherwise).
+bool FollowCameraMover_Position(FollowCameraMover& mv, float dt, bool snap, bool collide, const MoverPosGame& g,
+                                float& lens_fov, Vec3* pos);
 
 // Inputs of the mover step vf 0x78 (0x3345550).
 struct MoverStepGame {
@@ -358,12 +377,12 @@ struct MoverFrameBGame {
 // 0x2983b20: lens_fov (camera component +0x74, radians) = max(fov, 0.001) when fov is finite and in (1e-4, pi).
 void Camera_SetFov(float& lens_fov, float fov);
 // vf 0x68 0x9999c0, first mover pass of a frame: clock copy, basis update, stick input, rotation into cam,
-// position chain without collision into cam, then lens_fov += mv.fov_add through Camera_SetFov. cam is the
-// camera transform [[mv+0x10]]. Aborts on the up change 0x99ab50, gyro input and the FOV component.
+// position chain (dt 0.001) without collision into cam, then lens_fov += mv.fov_add through Camera_SetFov. cam
+// is the camera transform [[mv+0x10]]. Aborts on the up change 0x99ab50, gyro input and the FOV component.
 void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov, const MoverFrameAGame& g);
 // vf 0x70 0x999a50, second pass: FollowCameraMover_Step (stick FOV scaling uses lens_fov) into cam, then the
-// position chain with `collide`.
-void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float lens_fov,
+// position chain with dt and `collide`.
+void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat4& cam, float& lens_fov,
                               const MoverFrameBGame& g);
 
 // FollowController blocks. query_* are the HeroCameraManager camera queries of each blend
@@ -393,6 +412,15 @@ Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam);
 // 0xf7be60: lens FOV = out FOV in radians (Camera_SetFov), mover off_level / off_neg / off_pos and pivot_off;
 // returns out.v[3], stored at camera object component +0x4c by 0x9bd8a0 (with -1 at +0x54/+0x58/+0x5c).
 float FollowController_Output(const FollowController& c, const Mat4& cam, float& lens_fov, FollowCameraMover& mv);
+// 0xf7ab40 (mode 3 module vf 0x10): view direction in the perch frame as yaw / pitch (deg); m3_side flips with
+// hysteresis; while posed the pose direction is Slerp(pose[0], pose[1], pitch fraction), else (0, 0, 1);
+// m3_dir follows it at weight m3_w (spring to 1, reset on the first update); m3_54 springs to 1.7 standing,
+// else 1; mode_blocks[0] offsets (v[4..12]) = (m3_54 x, y, m3_54 z) of the direction.
+void Mode3_LateUpdate(FollowController& c, float dt, const Mat4& view, const PerchLateGame& g);
+// 0xf7f6d0 (HeroCameraManager vf31 0x1059b20): in mode 3 Mode3_LateUpdate, Blend(0, no snap) and Output;
+// other modes nothing. Mode 5 (module +0xd00) aborts.
+void FollowController_LateUpdate(FollowController& c, float dt, const FollowLateGame& g, float& lens_fov,
+                                 FollowCameraMover& mv);
 
 // Result of the mode selection 0xf7cd10 (not ported: hero state and camera queries): return value and the
 // controller fields it writes.
