@@ -87,6 +87,23 @@ hook mv_subnet 1630990
   pre cs10 [[rdx+0x1e0]+0x50] 0x10
   pre cs10n [[[rdx+0x1e0]+0x50]+8] 0x10
   max_calls_per_frame 16
+# Insert request 0x16311f0(rcx request in the child, rdx parent helper, &wait state id, &id, blend [rsp+0x28]) from
+# any ped's task: req = {+0 helper, +8 id, +0xc blend, +0x10 child network player}.
+hook mv_request 16311f0
+  pre regs
+  pre ret rsp 8
+  pre req rcx 0x20
+  pre wait r8 4
+  pre id r9 4
+  pre blend rsp+0x28 4
+  max_calls_per_frame 16
+# The insert 0x1631220(request): 0x15d7d70(child network player, blend), then mv_subnet. ret = the child task's site.
+hook mv_insert 1631220
+  when [[rcx]-0x150] == [[img+0x434a958]+8]
+  pre regs
+  pre ret rsp 8
+  pre req rcx 0x20
+  max_calls_per_frame 16
 # SendTrigger(helper, &id)
 hook mv_trig 1615400
   callers 1906000-1920000
