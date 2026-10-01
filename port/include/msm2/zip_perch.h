@@ -51,4 +51,100 @@ bool LedgeAt(ledge::Entry& out, const ledge::Entry& src, const launch::LedgePath
 bool LedgeAtRef(ledge::Entry& out, const ledge::Entry& src, const Vec3& P, const Vec3& d, uint32_t mode,
                 PathQueries& q);
 
+// ---- targeting frame context ---------------------------------------------------------------------------
+// HeroTraversalTargeting +0x40 .. +0x268 as the context fill 0x11414b0 leaves it (offsets below are targeting
+// offsets).
+struct PerchCtx {
+  uint8_t pad40[0x14];
+  Mat4 hero;          // +0x54 hero world matrix (+0x84 position)
+  Mat4 cam;           // +0x94 camera matrix (+0xb4 forward row)
+  uint8_t padD4[0x54];
+  Vec3 eye;           // +0x128 eye position
+  uint8_t pad134[4];
+  Vec3 camFwd;        // +0x138 camera forward, XZ only
+  uint8_t pad144[4];
+  Vec3 vel;           // +0x148 hero velocity
+  Vec3 velN;          // +0x154 Norm(vel)
+  Vec3 velDir;        // +0x160 XZ direction of vel
+  Vec3 velSide;       // +0x16c (z, 0, -x) of velDir
+  float speed;        // +0x178 |vel|
+  float speedXZ;      // +0x17c
+  float elev;         // +0x180 velocity elevation, degrees
+  Vec3 stick;         // +0x184 stick world direction
+  Vec3 stick2;        // +0x190
+  Vec3 stick3;        // +0x19c
+  uint8_t pad1a8[0xc];
+  Vec3 side;          // +0x1b4 perpendiculars of the stick directions
+  Vec3 side2;         // +0x1c0
+  Vec3 side3;         // +0x1cc
+  uint8_t pad1d8[4];
+  Vec3 attach;        // +0x1dc swing attach point
+  uint8_t pad1e8[0xc];
+  float swingY;       // +0x1f4 swing component +0x580
+  float gravUp;       // +0x1f8 component 0xb247140 +0x24c (1 without it)
+  float gravDown;     // +0x1fc component 0xb247140 +0x250 (1 without it)
+  uint8_t pad200[0x3e];
+  uint8_t hasZipComp;   // +0x23e component 0xb24b850
+  uint8_t hasGravComp;  // +0x23f component 0xb247140
+  uint8_t pad240[2];
+  uint8_t alt;          // +0x242 [cache+0x250] +0x76f bit 5: the type-2 builder runs
+  uint8_t pad243[0xd];
+  uint8_t noPerch;      // +0x250 no builder runs
+  uint8_t pad251[0x17];
+};
+static_assert(sizeof(PerchCtx) == 0x228 && offsetof(PerchCtx, hero) == 0x54 - 0x40 &&
+              offsetof(PerchCtx, eye) == 0x128 - 0x40 && offsetof(PerchCtx, speed) == 0x178 - 0x40 &&
+              offsetof(PerchCtx, side) == 0x1b4 - 0x40 && offsetof(PerchCtx, attach) == 0x1dc - 0x40 &&
+              offsetof(PerchCtx, swingY) == 0x1f4 - 0x40 && offsetof(PerchCtx, hasZipComp) == 0x23e - 0x40 &&
+              offsetof(PerchCtx, alt) == 0x242 - 0x40 && offsetof(PerchCtx, noPerch) == 0x250 - 0x40);
+
+// Targeting +0x9b10 .. +0x1338c: the frame's records and the two ranked pointer lists.
+struct PerchPool {
+  launch::PerchRecord rec[0x80];  // +0x9b10
+  uint32_t count;                 // +0x13310
+  uint8_t pad13314[0x14];
+  launch::PerchRecord* alt[4];    // +0x13328 type 2 (0x114f6c0), best score first
+  uint32_t nAlt;                  // +0x13348
+  uint8_t pad1334c[0x2c];
+  launch::PerchRecord* near[2];   // +0x13378 type 1 (0x1150be0)
+  uint32_t nNear;                 // +0x13388
+};
+static_assert(offsetof(PerchPool, count) == 0x13310 - 0x9b10 && offsetof(PerchPool, alt) == 0x13328 - 0x9b10 &&
+              offsetof(PerchPool, nAlt) == 0x13348 - 0x9b10 && offsetof(PerchPool, near) == 0x13378 - 0x9b10 &&
+              offsetof(PerchPool, nNear) == 0x13388 - 0x9b10);
+
+// The candidate entity as 0x114f6c0 reads it.
+struct PerchEntity {
+  const ledge::CurveXform* xform;  // +0x00 transform (the first 0x80 bytes are read), null for none
+  uint16_t index;                  // +0x08
+  uint8_t pad0a[2];
+  uint32_t serial;                 // +0x0c
+};
+static_assert(sizeof(PerchEntity) == 0x10);
+
+// 0x39c130: world bounding sphere (centre, radius) of a transform; null: (0, -1048576, 0), 0.
+Vec4 Bounds(const ledge::CurveXform* x);
+// 0x1141450: ranks r into list (count n, at most max) by Score, best first. True when r went in or moved
+// another record.
+bool InsertRecord(launch::PerchRecord** list, uint32_t& n, uint32_t max, launch::PerchRecord* r);
+// 0x1152e20: with the zip component, whether the hero can still reach p from the current swing.
+bool SwingReach(const PerchCtx& c, const Vec3& p);
+// 0x1150be0: type-1 record (the ledge point along the stick) into PerchPool::near.
+bool BuildNear(const PerchCtx& c, PerchPool& pool, launch::PerchRecord& rec, const ledge::Entry& src,
+               PathQueries& q);
+// 0x114f6c0: type-2 record (the ledge point along the velocity, seen from the eye) into PerchPool::alt.
+bool BuildAlt(const PerchCtx& c, PerchPool& pool, launch::PerchRecord& rec, const ledge::Entry& src,
+              const launch::LedgePathComponent& comp, const PerchEntity& ent, PathQueries& q);
+
+struct PerchWorld : PathQueries {
+  // 0xf2f5b0 + 0x34d2d20: the entity the hero stands on, null for none.
+  virtual const PerchEntity* Standing() = 0;
+  // 0x34d2d20 of a hunter entry's handle and its LedgePath component (0x29bd860 / 0x29bea20, ClassInfo
+  // 0xb1f8b70). Null entity: the handle resolves to nothing; null *comp: no component.
+  virtual const PerchEntity* Entity(uint64_t handle, const launch::LedgePathComponent** comp) = 0;
+};
+// 0x1142750: both builders over LedgePathHunter list 2 (n entries). The .data debug byte 0xb223daa (read
+// here and in 0x114f6c0) is 0.
+void GatherPerches(const PerchCtx& c, PerchPool& pool, const ledge::Entry* list, uint32_t n, PerchWorld& w);
+
 }  // namespace msm2::zip

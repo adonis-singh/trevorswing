@@ -1,6 +1,8 @@
 // HeroTraversalTargeting perch and zip-point candidates. docs/re/webzip.md section 1.4.
 #include <cassert>
 #include <cmath>
+#include <cstring>
+#include <utility>
 
 #include "msm2/launch_gather.h"
 #include "msm2/zip_perch.h"
@@ -270,6 +272,216 @@ bool LedgeAtRef(ledge::Entry& out, const ledge::Entry& src, const Vec3& P, const
   const launch::LedgePathComponent* comp = nullptr;
   const ledge::CurveXform* x = q.Path(src.handle, &comp);
   return x && LedgeAt(out, src, *comp, *x, P, d, mode, q);
+}
+
+namespace {
+
+// Inline normalize with s*v and k*v products: m = vmaxss(vmaxss(|z|,|y|),|x|), sum (y^2 + x^2) + z^2.
+Vec3 NormSV(sf x, sf y, sf z) {
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), fabs_bits(y)), fabs_bits(x));
+  if (!(m > sf(0.0f))) return {float(x), float(y), float(z)};
+  const sf s = sf(1.0f) / m;
+  const sf xs = s * x, ys = s * y, zs = s * z;
+  const sf k = sf(1.0f) / sqrt_ss((ys * ys + xs * xs) + zs * zs);
+  return {float(k * xs), float(k * ys), float(k * zs)};
+}
+// Inline length, m = vmaxss(vmaxss(|y|,|z|),|x|), s*v products, sum (y^2 + x^2) + z^2.
+sf LenSV_MaxYZX(sf x, sf y, sf z) {
+  const sf m = fmax_sse(fmax_sse(fabs_bits(y), fabs_bits(z)), fabs_bits(x));
+  const sf s = sf(1.0f) / m;
+  const sf xs = s * x, ys = s * y, zs = s * z;
+  const sf r = sqrt_ss((ys * ys + xs * xs) + zs * zs) * m;
+  return sf(0.0f) < m ? r : sf(0.0f);
+}
+// Inline XZ length, m = vmaxss(|x|,|z|), v*s products, sum z^2 + x^2.
+sf LenXZ_VS(sf x, sf z) {
+  const sf m = fmax_sse(fabs_bits(x), fabs_bits(z));
+  const sf s = sf(1.0f) / m;
+  const sf xs = x * s, zs = z * s;
+  const sf r = sqrt_ss(zs * zs + xs * xs) * m;
+  return sf(0.0f) < m ? r : sf(0.0f);
+}
+
+Vec3 Pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
+
+ledge::Entry LoadEntry(const launch::PerchRecord& r) {
+  ledge::Entry e;
+  std::memcpy(&e, reinterpret_cast<const uint8_t*>(&r) + offsetof(launch::PerchRecord, LedgeData), sizeof e);
+  return e;
+}
+void StoreEntry(launch::PerchRecord& r, const ledge::Entry& e) {
+  std::memcpy(reinterpret_cast<uint8_t*>(&r) + offsetof(launch::PerchRecord, LedgeData), &e, sizeof e);
+}
+
+}  // namespace
+
+Vec4 Bounds(const ledge::CurveXform* x) {
+  if (!x) return {0.0f, FloatFromBits(0xc9800000u), 0.0f, 0.0f};
+  const Mat4& m = x->m;
+  const Vec3& o = x->center;
+  const sf r = fmax_sse(fmax_sse(fabs_bits(sf(x->scale.z)), fabs_bits(sf(x->scale.y))), fabs_bits(sf(x->scale.x))) *
+               x->radius;
+  return {float(((sf(o.y) * m.r[1].x + sf(o.x) * m.r[0].x) + sf(o.z) * m.r[2].x) + m.r[3].x),
+          float(((sf(o.y) * m.r[1].y + sf(o.x) * m.r[0].y) + sf(o.z) * m.r[2].y) + m.r[3].y),
+          float(((sf(o.y) * m.r[1].z + sf(o.x) * m.r[0].z) + sf(o.z) * m.r[2].z) + m.r[3].z), float(r)};
+}
+
+bool InsertRecord(launch::PerchRecord** list, uint32_t& n, uint32_t max, launch::PerchRecord* r) {
+  bool changed = false;
+  for (uint32_t i = 0; i < n; ++i) {
+    if (sf(r->Score) > list[i]->Score) {
+      std::swap(list[i], r);
+      changed = true;
+    }
+  }
+  if (n < max) {
+    list[n++] = r;
+    return true;
+  }
+  return changed;
+}
+
+bool SwingReach(const PerchCtx& c, const Vec3& p) {
+  const Vec3 H = Pos(c.hero);
+  const sf hy = sf(p.y) - H.y;
+  const sf k = Sat((LenXZ_VS(c.vel.x, c.vel.z) - sf(16.0f)) * sf(FloatFromBits(0x3daaaaabu)));
+  const sf dx = sf(p.x) - H.x, dz = sf(p.z) - H.z;
+  const sf horiz = LenXZ_MaxXZ(dx, dz);
+  if (LenSV_MaxYZX(dx, hy, dz) > k * sf(3.0f) + sf(12.0f)) return false;
+  if (horiz > k * sf(4.0f) + sf(8.0f)) return false;
+  if (!(hy >= sf(0.0f)) || hy > sf(12.0f)) return false;
+  const sf T = sf(c.speedXZ) >= sf(0.01f) ? horiz / c.speedXZ : sf(1000.0f);
+  const Vec3& A = c.attach;
+  const sf apx = sf(A.x) - p.x, apy = sf(A.y) - p.y, apz = sf(A.z) - p.z;
+  const sf L1 = LenSV_MaxYZX(apx, apy, apz);
+  const sf L0 = Len(H - A);
+  if (L1 > (sf(2.0f) - Ramp(float(T), 0.33f, 1.0f)) + L0) return false;
+  const sf h1 = LenXZ_MaxZX(apx, apz);
+  const sf drop = sqrt_ss(fmax_sse(L0 * L0 - h1 * h1, sf(0.0f)));
+  if (drop - (sf(A.y) - p.y) > sf(10.0f)) return false;
+  if (sf(p.y) - sf(0.5f) >= c.swingY) return true;
+  const sf lim = fmin_sse(L0 - sf(25.0f), T * sf(2.5f));
+  return !(L1 > L0 - lim);
+}
+
+bool BuildNear(const PerchCtx& c, PerchPool& pool, launch::PerchRecord& rec, const ledge::Entry& src,
+               PathQueries& q) {
+  ledge::Entry e = LoadEntry(rec);
+  const Vec3 H = Pos(c.hero);
+  const bool hit = LedgeAtRef(e, src, H, c.stick, 1, q);
+  StoreEntry(rec, e);
+  if (!hit) return false;
+  const sf dx = sf(e.point.x) - H.x, dy = sf(e.point.y) - H.y, dz = sf(e.point.z) - H.z;
+  const Vec3& s = c.side;
+  const sf a = (sf(s.y) * dy + sf(s.x) * dx) + sf(s.z) * dz;
+  const sf px = dx - sf(s.x) * a, pz = dz - sf(s.z) * a, py = dy - sf(s.y) * a;
+  const Vec3& k = c.stick;
+  const sf dist = (dy * k.y + sf(k.x) * dx) + sf(k.z) * dz;
+  const XZ h = NormXZ_MaxZ0X(dx, dz);
+  const sf facing = sf(k.z) * h.z + sf(k.x) * h.x;
+  const Vec3 n = NormSV(px, py, pz);
+  if (dist >= sf(20.0f) || a >= sf(0.5f) || !(dy > sf(-1.0f)) || dy >= sf(3.0f) || !(facing > sf(0.998f)) ||
+      !((sf(n.y) * k.y + sf(k.x) * n.x) + sf(k.z) * n.z > sf(0.93f)))
+    return false;
+  rec.Target = e.point;
+  rec.Normal = e.side;
+  rec.Adjusted = e.point;
+  rec.Dist = float(dist);
+  rec.Score = float(facing);
+  rec.Type = 1;
+  return InsertRecord(pool.near, pool.nNear, 2, &rec);
+}
+
+bool BuildAlt(const PerchCtx& c, PerchPool& pool, launch::PerchRecord& rec, const ledge::Entry& src,
+              const launch::LedgePathComponent& comp, const PerchEntity& ent, PathQueries& q) {
+  if (comp.Kind > 9 || !((0x24eu >> comp.Kind) & 1)) return false;
+  if (sf(6.0f) > c.speed && !c.hasZipComp) return false;
+  const Vec3 H = Pos(c.hero);
+  const Vec4 b = Bounds(ent.xform);
+  const Vec3 C{b.x, b.y, b.z};
+  const sf lim = sf(b.w) + sf(28.0f);
+  if (sf(Len(C - c.eye)) > lim && sf(Len(C - H)) > lim) return false;
+  ledge::Entry e = LoadEntry(rec);
+  const bool hit = LedgeAtRef(e, src, c.eye, c.velDir, 9, q);
+  StoreEntry(rec, e);
+  if (!hit) return false;
+  if (comp.Kind == 4) {
+    e.t = 0.5f;
+    ledge::UpdateRef(e, q);
+    StoreEntry(rec, e);
+  }
+  const Vec3 p = e.point;
+  const sf dx = sf(p.x) - H.x, dy = sf(p.y) - H.y, dz = sf(p.z) - H.z;
+  const Vec3 n = NormSV(dx, dy, dz);
+  if (!(dy >= sf(-4.0f))) return false;
+  const sf horiz = LenXZ_MaxZX(dx, dz);
+  if (dy > sf(12.0f) || horiz > sf(16.0f)) return false;
+  const bool across = !(fabs_bits(dz * c.velSide.z + dx * c.velSide.x) >= sf(0.45f));
+  bool facing = !(fabs_bits(dz * c.side2.z + dx * c.side2.x) >= sf(0.45f));
+  if (!(horiz >= sf(3.0f)) && !(fabs_bits(dy) >= sf(3.0f)) && !facing) {
+    const Vec3 o = Norm({float(dx), 0.0f, float(dz)});
+    facing = (sf(o.y) * c.stick2.y + sf(o.x) * c.stick2.x) + sf(o.z) * c.stick2.z > sf(0.5f);
+  }
+  if (!facing || !across) return false;
+  Vec3 s = e.side;
+  if ((sf(s.x) * dx + sf(s.y) * dy) + sf(s.z) * dz > sf(0.0f)) {
+    e.flag = e.flag == 0;
+    ledge::UpdateRef(e, q);
+    StoreEntry(rec, e);
+    s = -s;
+  }
+  if ((sf(s.y) * c.velDir.y + sf(s.x) * c.velDir.x) + sf(s.z) * c.velDir.z > sf(-0.5f)) return false;
+  if (c.hasZipComp && !SwingReach(c, p)) return false;
+  if (c.hasGravComp) {
+    const sf sxz = c.speedXZ;
+    if (!(sxz >= sf(6.0f)) || !(sf(c.elev) >= sf(-45.0f)) || sf(c.elev) > sf(45.0f)) return false;
+    const sf hx = sf(p.x) - H.x, hz = sf(p.z) - H.z, hy = sf(p.y) - H.y;
+    const sf horiz2 = LenXZ_MaxXZ(hx, hz);
+    if (LenSV_MaxYZX(hx, hy, hz) > sf(12.0f) || horiz2 > sf(10.0f)) return false;
+    if (!(hy >= sf(-2.0f)) || hy > sf(6.0f)) return false;
+    const sf vy = c.vel.y;
+    const sf T = (horiz2 + sf(0.5f)) / sxz;
+    const sf up = vy > sf(0.0f) ? vy / c.gravUp : sf(0.0f);
+    const sf t1 = fmin_sse(T, up);
+    sf y = (vy * t1 + H.y) - (t1 * t1) * (sf(0.5f) * c.gravUp);
+    if (!(up >= T)) {
+      const sf dt = T - up;
+      y = y - (dt * dt) * (sf(c.gravDown) * sf(-0.5f));
+    }
+    if (y > sf(p.y) + sf(1.0f) || !(y >= sf(p.y) - sf(7.0f))) return false;
+  }
+  const Vec3 f{c.cam.r[2].x, c.cam.r[2].y, c.cam.r[2].z};
+  rec.Target = e.point;
+  rec.Normal = e.side;
+  rec.Adjusted = e.point;
+  rec.Id = (uint32_t(ent.index & 0x7ff) << 20) | (ent.serial & 0xfffff);
+  rec.Dist = float((dy * f.y + dx * f.x) + dz * f.z);
+  rec.Facing = float((sf(n.x) * f.x + sf(n.y) * f.y) + sf(n.z) * f.z);
+  rec.Type = 2;
+  rec.Kind = comp.Kind;
+  rec.PathFlags[0] = comp.Flags;
+  rec.PathFlags[1] = comp.Flags2;
+  rec.Score = PerchAltScore(rec, (comp.Flags >> 20) & 1);
+  return InsertRecord(pool.alt, pool.nAlt, 4, &rec);
+}
+
+void GatherPerches(const PerchCtx& c, PerchPool& pool, const ledge::Entry* list, uint32_t n, PerchWorld& w) {
+  const bool aligned =
+      (sf(c.stick.y) * c.camFwd.y + sf(c.stick.x) * c.camFwd.x) + sf(c.stick.z) * c.camFwd.z > sf(0.7f);
+  const PerchEntity* standing = w.Standing();
+  for (uint32_t i = 0; i < n; ++i) {
+    if (pool.count == 0x80) return;
+    const ledge::Entry& e = list[i];
+    const launch::LedgePathComponent* comp = nullptr;
+    const PerchEntity* ent = w.Entity(e.handle, &comp);
+    if (!ent || !comp || ent == standing) continue;
+    if ((comp->Kind < 4 || comp->Kind == 9) && !c.noPerch && BuildNear(c, pool, pool.rec[pool.count], e, w)) {
+      if (++pool.count == 0x80) return;
+    }
+    if (!c.noPerch && aligned && c.alt && BuildAlt(c, pool, pool.rec[pool.count], e, *comp, *ent, w)) {
+      if (++pool.count == 0x80) return;
+    }
+  }
 }
 
 }  // namespace msm2::zip

@@ -187,5 +187,89 @@ int main() {
   }
   std::printf("(%llu found, %llu with the side flipped)\n", (unsigned long long)found, (unsigned long long)flipped);
   fails += report("zip_perch_oracle_pick", n, bad);
+
+  // 0x39c130 on random transforms (1 in 8 null).
+  using BoundsFn = MSABI float* (*)(const zip::PerchEntity*, float*);
+  const BoundsFn bounds = (BoundsFn)exe.va(0x39c130);
+  n = bad = 0;
+  for (uint64_t i = 0; i < N; ++i) {
+    TestCurve tc;
+    tc.make(g);
+    ledge::CurveXform& x = tc.o.x;
+    x.center = g.v(5.0f);
+    x.radius = g.u(0.0f, 20.0f);
+    x.scale = g.v(3.0f);
+    zip::PerchEntity ent{};
+    ent.xform = g.n(8) == 0 ? nullptr : &x;
+    float w[4] = {-1.0f, -1.0f, -1.0f, -1.0f};
+    bounds(&ent, w);
+    const Vec4 p = zip::Bounds(ent.xform);
+    const float pv[4] = {p.x, p.y, p.z, p.w};
+    ++n;
+    if (std::memcmp(w, pv, sizeof w) && bad++ < 10)
+      std::printf("Bounds %llu: got %08x %08x %08x %08x want %08x %08x %08x %08x\n", (unsigned long long)i,
+                  bits(pv[0]), bits(pv[1]), bits(pv[2]), bits(pv[3]), bits(w[0]), bits(w[1]), bits(w[2]), bits(w[3]));
+  }
+  fails += report("zip_perch_oracle_bounds", n, bad);
+
+  // 0x1141450 on random lists (scores with ties and NaNs).
+  using InsertFn = MSABI bool (*)(void*, launch::PerchRecord*, launch::PerchRecord**, uint32_t*, uint32_t);
+  const InsertFn insert = (InsertFn)exe.va(0x1141450);
+  n = bad = 0;
+  {
+    std::vector<launch::PerchRecord> recs(8);
+    auto score = [&] {
+      const uint32_t k = g.n(16);
+      return k == 0 ? __builtin_nanf("") : k < 4 ? float(k) : g.u(-2.0f, 2.0f);
+    };
+    for (uint64_t i = 0; i < N; ++i) {
+      for (auto& r : recs) r.Score = score();
+      const uint32_t max = 1 + g.n(4);
+      const uint32_t cnt = g.n(max + 1);
+      launch::PerchRecord* wl[4] = {};
+      for (uint32_t k = 0; k < cnt; ++k) wl[k] = &recs[k];
+      launch::PerchRecord* pl[4];
+      std::memcpy(pl, wl, sizeof wl);
+      uint32_t wn = cnt, pn = cnt;
+      launch::PerchRecord* r = &recs[4 + g.n(4)];
+      const bool wr = insert(nullptr, r, wl, &wn, max);
+      const bool pr = zip::InsertRecord(pl, pn, max, r);
+      ++n;
+      if ((wr != pr || wn != pn || std::memcmp(wl, pl, sizeof wl)) && bad++ < 10)
+        std::printf("InsertRecord %llu max %u count %u: got %d %u want %d %u\n", (unsigned long long)i, max, cnt, pr,
+                    pn, wr, wn);
+    }
+  }
+  fails += report("zip_perch_oracle_insert", n, bad);
+
+  // 0x1152e20 on random hero / swing / candidate geometry (targeting object with the context at +0x40).
+  using ReachFn = MSABI bool (*)(const uint8_t*, const Vec3*);
+  const ReachFn reach = (ReachFn)exe.va(0x1152e20);
+  n = bad = 0;
+  uint64_t reached = 0;
+  {
+    std::vector<uint8_t> t(0x300);
+    for (uint64_t i = 0; i < N; ++i) {
+      zip::PerchCtx c{};
+      const Vec3 H = g.v(50.0f);
+      c.hero.r[3] = {H.x, H.y, H.z, 1.0f};
+      const Vec3 p = H + Vec3{g.u(-15.0f, 15.0f), g.u(-2.0f, 14.0f), g.u(-15.0f, 15.0f)};
+      c.vel = g.n(10) == 0 ? Vec3{0.0f, g.u(-10.0f, 10.0f), 0.0f} : g.v(30.0f);
+      if (g.n(50) == 0) c.vel.x = __builtin_nanf("");
+      const uint32_t sk = g.n(10);
+      c.speedXZ = sk == 0 ? 0.005f : sk == 1 ? g.u(0.009f, 0.03f) : g.u(0.0f, 30.0f);
+      c.attach = p + Vec3{g.u(-30.0f, 30.0f), g.u(-15.0f, 40.0f), g.u(-30.0f, 30.0f)};
+      c.swingY = p.y + g.u(-3.0f, 3.0f);
+      std::memcpy(t.data() + 0x40, &c, sizeof c);
+      const bool wr = reach(t.data(), &p);
+      const bool pr = zip::SwingReach(c, p);
+      ++n;
+      reached += wr;
+      if (wr != pr && bad++ < 10)
+        std::printf("SwingReach %llu: got %d want %d\n", (unsigned long long)i, pr, wr);
+    }
+  }
+  std::printf("(%llu of %llu reachable)\n", (unsigned long long)reached, (unsigned long long)N);
+  fails += report("zip_perch_oracle_reach", n, bad);
   return fails;
 }
