@@ -141,20 +141,20 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - gta_mv_network: record gate_terrain, gate_turns, gate_stick_sweep (`record_testset.py --gate`; waiter
-    `data/scratch/gta-re/gate_run.sh`), read where types 30/31 sit (`mvgate_rec.py`) to confirm the ported
-    restart rule and the first-update rule, and the weights at sync_terrain 6495 (run_down 70abe2b4); then the
-    pedmotion crossfade (jump, strafe_armed). Recording start: sessions should begin with a fresh network (or a
-    dump of its states) so the idle intro does not replay (f23a8571 at stick_sweep/strafe starts).
-  - gta_mv_network: re-record sync_* with the 20-target mvsync.spec and mv_state
-    (`data/scratch/gta-re/rerecord_sync.sh`, moves the old sync_* to old/ only after a good boot; 10-01 10:51 it
-    failed at boot: the plugin reads TSROOT01, anim-blend's bake_root.py now writes TSROOT02). Then check the drunk
-    reset, run mvstate_rec.py (strafe_armed before 5360: GTA has a third sync into df719c6c from 71c21326, which
-    has no trigger-1 transition; jump 471-633), the terrain transition-sync drift and turns 7553 target order. Jump: after the second landing (ts_jump
-    626, ForceStateChange to df719c6c with phase input 2350eda7=0.1307) GTA fires a right heel at 627, ours
-    fires a footstep at 629 and the heel at 634; read the clean sync_jump to see which clip GTA plays. Armed drift (with flag 7 set from the
-    start, sync_terrain matches to 5748, then a walk->run set-start sync differs) only matters in strafe_armed
-    now. mvsync_rec's player filter also keeps other peds' move_m@generic syncs (sync_sprint_stop 1895-1984).
+  - gta_mv_network now runs ped.mrf (`port-gta/src/move_ped.cpp`) and needs the mvparams.spec hooks mv_motionnet,
+    mv_tasknet, mv_secondarynet in every session. Re-record all 22 with
+    `setsid nohup data/scratch/gta-re/rerecord.sh ts sync gate < /dev/null &` (waits for the gta5 lock, posts take
+    and release; queued 10-01 20:05). Recordings must have the traversal host disarmed (`swing 0`, in
+    record_testset.py), or the jump input is eaten and taskscriptedanimation plays in the slot.
+  - gate_jump (19:55): 30 mismatches, all after the tag-synced slot clears (flags 2) at 662/875. At 662 GTA runs a
+    dt-0 update after the task (sync_pf first=1 for d5cce08, d5ccb08 and the land sync d5cc208, which sets the new
+    run clips to 0.824); the port, in that update, also runs a third first synchronizer (after entering f6f5cac4 /
+    6e1b8796) whose targets are all new and moves the run clips to 0.432 before the land sync. A dt-0 update in
+    insert frames (`/tmp/gtare_test_dt0.cpp` has it) gives 26; check it on the re-recorded sessions first.
+  - gate_strafe_armed stops at 1156: CTaskSwapWeapon puts taskswapweapon.mrf in the task slot through 0x1171d30
+    (caller not recorded: add the outer return [rsp+0x40] to mv_tasknet or find its helper); export and model it.
+  - Recording start: sessions should begin with a fresh network (or a dump of its states) so the idle intro does
+    not replay (f23a8571 at stick_sweep/strafe starts).
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
     (add a dump of the two DOF values at buffer+offset).
   - `record_testset.py` sends `<pad>.gtactl` lines to the gta plugin after the reset (used for the pistol in
