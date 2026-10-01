@@ -210,3 +210,14 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
   (`abilities_wings_host`). Frame order from wings6: transition → OnEnter → update → move → probe issue in
   the start frame; check → update → move → issue afterwards; the issue uses the moved transform. The
   recorded env answers moved to `tests/abilities/web_wings_rec.h` for both tests.
+
+## 2026-10-01 04:30 (abilities): web wings in the ported host
+
+- b394ab4: `Ported` implements `WingsHost`; glide start from the air and swing CheckTransitions, glide
+  frames (check, update, move, issue), exits to swing (`AirDriver::transitionSwing`), zip, fall (FallRequest
+  through `AirDriver::enterFall`) and land. `Move::Glide`, `ZipState::Glide`, tse_traversal builds wings.cpp.
+- The input test's "air time" is the air processor's landing prediction (+0x3a4/+0x3a8, 0x1455380), not an air
+  timer; the host has no predictor, so it answers the ballistic time to the probed ground.
+- Offline tse_game `data/scratch/abilities/tsegame/run6`: glide f33..330 (13 -> 39 m/s horizontal, -6 -> -31
+  m/s vertical, close to MSM2's neutral glide in wings6), RT swing out at f331. rt_forward and zip_test runs
+  unchanged; air_host 54112 / 0.

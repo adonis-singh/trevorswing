@@ -312,6 +312,20 @@ HTM regions come from the recording, each sweep is checked against the game's an
 the game's collider read for it the next frame; the driver is compared after each call with pointer and
 handle words masked. Needs the glide start hooks (dev wings7 or later).
 
+In the ported host (`ported.cpp`, b394ab4) `Ported` is the `WingsHost`: the air CheckTransitions slot
+(`AirHooks::wingsuitGlide`, `AirDriver::Result::Glide`) and the swing slot `WingsuitGlide(flags)` call
+`start()`; the swing's OnExits run before `enter()`, the air OnExit is not ported (TM state change only). A
+glide exit to the swing goes through `AirDriver::transitionSwing` (TransitionSwing(0)) with the swing OnEnter
+after the glide's OnExit; WebZip through `zipStart(flags, 0)`; Fall through `AirDriver::enterFall` with the
+glide's FallRequest; land/land idle hand back to GTA. Input: `kWingsuit` Y, `kRoll` B (press time, consume),
+`kSwing` held = RT > 0.12, `kFallDive` = LS held, move axes through `msm2::input::MoveStick` and `Track`
+(Input_Axis window average). Host STAND-INs: HTM input update 0x113d250 (the host writes `+0x740` camera
+direction, `+0x760` stick direction, `+0x79c` stick or camera, `+0x7a8` velocity, `+0x7d4` stick magnitude);
+the air component's vf+0xe0 0x12dce10 reads the processor's landing prediction (`+0x3a4` time to land,
+`+0x3a8` second time, from 0x1455380 in batch A 0x12df410), answered as the ballistic time to the probed
+ground; glide mover `+0x444`/`+0x6e0` = probed height, `+0x716` = 0 within 0.3 m of the ground else 2, no
+contact; no glide anim graph (phase 0, nothing pending); swing carry 0 (tracker not ported).
+
 ## Porting order
 
 1. Integrator 0x143fbe0 with the sub-steps above: gravity, dive boost, deploy drag, aero, steering,
