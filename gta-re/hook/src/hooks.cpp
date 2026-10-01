@@ -221,7 +221,7 @@ extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
         }
         on_frame_tick(dt, dt_len);
     }
-    if (!rec_active() || !take_slot(h)) return h->trampoline;
+    if (!rec_active() || (h->sample && seq % h->sample) || !take_slot(h)) return h->trampoline;
     rec_call(*h, 0, seq, *c, *c);
     if (has_post(h)) {
         Shadow* s = shadow();
@@ -264,6 +264,7 @@ static void* make_thunk(Hook* h) {
 //   pre|post <label> <expr> <size>  dump <size> bytes at <expr>
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
+//   sample <n>                      record only every n-th counted call
 //   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
 //   when <expr> == <expr>           count and record only calls where both expressions evaluate at entry and are equal
 //   graph <label> <expr> <size> <depth> <max_pages>
@@ -340,6 +341,12 @@ int load_spec(const std::string& path) {
             ls >> n;
             if (n == 0 || n > 0xffff) fatal("%s:%d: max_calls_per_frame must be 1..65535", path.c_str(), lineno);
             fresh.back()->max_per_frame = n;
+        } else if (w == "sample") {
+            if (fresh.empty()) fatal("%s:%d: sample before any hook", path.c_str(), lineno);
+            uint32_t n = 0;
+            ls >> n;
+            if (n == 0) fatal("%s:%d: sample must be >= 1", path.c_str(), lineno);
+            fresh.back()->sample = n;
         } else if (w == "callers") {
             if (fresh.empty()) fatal("%s:%d: callers before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();

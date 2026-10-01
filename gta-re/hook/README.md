@@ -41,6 +41,8 @@ one hook per address. Plus:
 
     watch <label> <expr> <size>      <size> bytes at <expr>, read at every frame tick without any code hook
 
+    sample <n>                       record only every n-th counted call of the hook
+
     graph <label> <expr> <size> <depth> <max_pages>
                                      pre dump of the 4 KB pages of [expr, expr+size) and of every page reachable
                                      from them through 8-byte values pointing into readable heap or the image's

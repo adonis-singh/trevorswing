@@ -47,7 +47,7 @@ hook veh_integrate f27cf0
 hook veh_physics db8a00
   when rcx == [[[img+0x434a958]+8]+0xd10]
   pre regs
-  graph reach rcx 0x2000 3 400
+  graph reach rcx 0x2000 3 1500
   pre veh rcx 0x2000
   pre inst [rcx+0x30] 0x100
   pre arch [[rcx+0x30]+0x10] 0x100
@@ -67,3 +67,4 @@ hook veh_physics db8a00
   post w2 [[@rcx+0xc30]+0x10] 0x300
   post w3 [[@rcx+0xc30]+0x18] 0x300
   max_calls_per_frame 1
+  sample 4

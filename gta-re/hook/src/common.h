@@ -43,6 +43,7 @@ struct Hook {
     int dt_dump;  // index into dumps of the frame delta time dump, -1 if none
     volatile LONG64 calls;
     uint32_t max_per_frame;  // spec 'max_calls_per_frame': record at most this many calls per frame, 0 = all
+    uint32_t sample;         // spec 'sample <n>': record only every n-th counted call, 0 = all
     volatile LONG64 window;  // (frame << 16) | calls recorded in that frame
     std::vector<std::pair<uint64_t, uint64_t>> callers;  // spec 'callers': return address RVA ranges [lo, hi), empty = all
     std::vector<Term>* when_a = nullptr;  // spec 'when a == b': only calls where both evaluate at entry and are equal

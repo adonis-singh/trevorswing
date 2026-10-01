@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Waits for the gta5 lock (polls every 15 s), then boots the engine-vehicle session, records a drive with
-# record_drive.py and stops the game again (also on failure).
+# record_drive.py, fetches the pages veh_physics still misses (fetch_snapshot.py) and stops the game again (also on
+# failure).
 #   engine/tools/vehicle/waiter.sh <recording name> [pad]   (log: data/engine/vehicles/waiter.log)
 set -u
 cd "$(dirname "$0")/../../.."
@@ -13,3 +14,5 @@ trap 'echo "$(date +%T) stopping"; python3 engine/tools/vehicle/session.py stop'
 python3 engine/tools/vehicle/session.py start || exit 1
 python3 engine/tools/vehicle/record_drive.py "$@"
 echo "$(date +%T) recorded, exit $?"
+python3 engine/tools/vehicle/fetch_snapshot.py "$1"
+echo "$(date +%T) snapshot, exit $?"
