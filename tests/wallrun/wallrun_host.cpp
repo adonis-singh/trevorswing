@@ -1,0 +1,239 @@
+// GTA host wall run (gta/plugin/src/msm2host/wallrun.cpp) on Linux over a box world: a building face at z = 0
+// (normal -z, 30 m high) and the ground. The hero flies at the face at 8 m/s holding RT (kWallRun) and the stick
+// forward, as from a swing (flags 0x100). Checks that TransitionWallRun takes the face, that the hero then runs up
+// it within reach of the face, and that the run ends; a second run pulls the stick back and presses A on the wall
+// (MSM2 takes no wall jump running up with the stick into the wall or idle) and checks the wall jump (HeroStateJump
+// request of jump type 0x14, away from the face).
+// Usage: wallrun_host [tuning .twr] [buttons .tbc]
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#include "recording.h"
+#include "wallrun.h"
+
+using namespace msm2host;
+namespace st = msm2::state;
+
+namespace {
+
+struct Box {
+  Vec3 lo, hi;
+};
+
+// Segment a->b against boxes grown by `r` (sphere sweep as a ray against the Minkowski box); nearest entry.
+class BoxWorld final : public World {
+public:
+  std::vector<Box> boxes;
+  void gather(Vec3, float, std::vector<Volume>&) override { std::abort(); }
+  bool ray(Vec3 a, Vec3 b, RayHit& hit) override { return cast(a, b, 0.0f, hit); }
+  bool sweep(Vec3 a, Vec3 b, float r, RayHit& hit) override { return cast(a, b, r, hit); }
+  Mat4 entityTransform(int) override { std::abort(); }
+  void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override { std::abort(); }
+
+private:
+  bool cast(const Vec3& a, const Vec3& b, float r, RayHit& hit) const {
+    const float d[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, o[3] = {a.x, a.y, a.z};
+    const float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    bool found = false;
+    float best = 2.0f;
+    for (const Box& x : boxes) {
+      const float lo[3] = {x.lo.x - r, x.lo.y - r, x.lo.z - r}, hi[3] = {x.hi.x + r, x.hi.y + r, x.hi.z + r};
+      float t0 = 0.0f, t1 = 1.0f;
+      int axis = -1;
+      float sign = 0.0f;
+      bool miss = false;
+      for (int k = 0; k < 3 && !miss; k++) {
+        if (std::fabs(d[k]) < 1e-9f) {
+          miss = o[k] < lo[k] || o[k] > hi[k];
+          continue;
+        }
+        float ta = (lo[k] - o[k]) / d[k], tb = (hi[k] - o[k]) / d[k];
+        float s = -1.0f;
+        if (ta > tb) std::swap(ta, tb), s = 1.0f;
+        if (ta > t0) t0 = ta, axis = k, sign = s;
+        t1 = std::fmin(t1, tb);
+        miss = t0 > t1;
+      }
+      if (miss || axis < 0 || t0 >= best) continue;
+      found = true;
+      best = t0;
+      float nv[3] = {};
+      nv[axis] = sign;
+      const Vec3 n = {nv[0], nv[1], nv[2]};
+      const Vec3 c = {o[0] + d[0] * t0, o[1] + d[1] * t0, o[2] + d[2] * t0};
+      hit.normal = n;
+      hit.pos = {c.x - n.x * r, c.y - n.y * r, c.z - n.z * r};
+      hit.dist = t0 * len;
+      hit.entity = 0;
+      hit.vehicleBox = false;
+    }
+    return found;
+  }
+};
+
+const Mat4 kCamera = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 3, -6, 1}}};
+
+struct InputHost final : TmInputHost {
+  msm2::Mat3 camera() override {
+    return {{{kCamera.r[0].x, kCamera.r[0].y, kCamera.r[0].z},
+             {kCamera.r[1].x, kCamera.r[1].y, kCamera.r[1].z},
+             {kCamera.r[2].x, kCamera.r[2].y, kCamera.r[2].z}}};
+  }
+  msm2::Vec3 up() override { return {0, 1, 0}; }
+  uint32_t macroFlags() override { return 0; }
+  bool macroF82() override { return false; }
+  void lockMask(uint32_t out[4]) override { std::memset(out, 0, 16); }
+  void addLock(uint32_t, uint32_t, float) override {}
+  bool localF134Clear() override { return true; }
+  bool cacheF1c0() override { return false; }
+  bool gate() override { return false; }
+  bool wingsuitInputTest() override { return false; }
+  bool abilityBusy(uint32_t) override { return false; }
+  int32_t moverMode() override { return 2; }
+  bool inAirTrick() override { return false; }
+};
+
+struct Host final : WallRunHost {
+  Vec3 info104{}, info110{}, info11c{};
+  int locks = 0, jumpBlends = 0, jumpExits = 0, jumps = 0;
+  st::FallData jumpData{};
+  bool trackerF3e4() override { return false; }
+  void trackerWallInfo(const Vec3& n, const Vec3& v, const Vec3& d) override { info104 = n, info110 = v, info11c = d; }
+  float trackerEnterWallInfo(const Vec3& n, const Vec3& v) override {
+    info104 = n, info110 = v;
+    return 0.0f;
+  }
+  float trackerF128() override { return 0.0f; }
+  void trackerJumpBlend(float) override { jumpBlends++; }
+  void trackerJumpExit() override { jumpExits++; }
+  void lock(bool on) override { locks += on ? 1 : -1; }
+  float heroGravity() override { return -20.0f; }
+  bool jump(const st::FallData& d) override {
+    jumps++;
+    jumpData = d;
+    return true;
+  }
+};
+
+Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
+  const Vec3 f = Norm(Vec3{fwd.x, 0.0f, fwd.z});
+  return {{{f.z, 0, -f.x, 0}, {0, 1, 0, 0}, {f.x, 0, f.z, 0}, {p.x, p.y, p.z, 1}}};
+}
+
+struct Run {
+  int startFrame = -1, exitFrame = -1, wallFrames = 0, farFrames = 0;
+  float startY = 0, topY = 0, maxZ = -1e30f, minZ = 1e30f;
+};
+
+// One flight at the face; pressJumpAfter > 0 presses A that many frames into the wall run. inputNow is the input
+// clock, which keeps running across flights (the button cache keeps its times).
+Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pressJumpAfter) {
+  InputHost ih;
+  st::TransitionManager tm{};
+  wr.reset();
+  Vec3 pos = {0.0f, 6.0f, -5.0f}, vel = {0.0f, 3.0f, 8.0f}, fwd = {0, 0, 1};
+  const float dt = 1.0f / 30.0f;
+  double now = 100.0;
+  Run r;
+  for (int i = 0; i < 600; i++) {
+    now += dt, inputNow += dt;
+    const bool pressA = pressJumpAfter > 0 && r.startFrame >= 0 && i == r.startFrame + pressJumpAfter;
+    const bool back = pressJumpAfter > 0 && r.startFrame >= 0 && i >= r.startFrame + pressJumpAfter - 5;
+    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 255, 0, int16_t(back ? -32767 : 32767), 0, 0}, inputNow, dt);
+    const Mat4 hero = heroMatrix(pos, fwd);
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
+    const Vec3 camFwd = {0, 0, 1};
+    std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
+    tm.heroVel = vel;
+    st::FrameClock clk{};
+    clk.now = now, clk.frameDt = dt, clk.inputDt = dt, clk.frameValue = float(i);
+    input.update(tm, clk, ih);
+
+    msm2::wallprobe::HunterInput hin{};
+    hin.actor = hero;
+    hin.stick = {0, 0, back ? -1.0f : 1.0f};
+    hin.stickMag = 1.0f;
+    hin.vel = hin.vel1 = vel;
+    hin.moveMode = 2;
+    hin.groundValid = 1;
+    hin.groundHeight = 0.0f;
+    hin.tracker76f = 0x20;
+    hin.tracker104 = h.info104, hin.tracker110 = h.info110;
+    wr.hunterFrame(hin, {});
+
+    WallRunFrame f{now, dt, uint32_t(i), hero, vel, std::fmin(pos.y, 50.0f), kCamera, &tm, &input, &ih};
+    bool moving = false;
+    if (!wr.active()) {
+      if (r.exitFrame < 0 && wr.start(0x100, nullptr, 0, 0.0f, f, h)) {
+        r.startFrame = i;
+        r.startY = pos.y;
+        moving = true;
+      }
+    } else if (wr.check(f, h)) {
+      r.exitFrame = i;
+    } else {
+      moving = true;
+    }
+    if (moving) {
+      const HostWallRun::Motion m = wr.motion(f, h);
+      wr.batch(f, h);
+      pos = pos + m.disp;
+      vel = m.disp * (1.0f / dt);
+      fwd = m.facing;
+      r.wallFrames++;
+      r.topY = std::fmax(r.topY, pos.y);
+      r.maxZ = std::fmax(r.maxZ, pos.z);
+      r.minZ = std::fmin(r.minZ, pos.z);
+      r.farFrames += pos.z < -1.5f;
+    } else if (r.exitFrame >= 0) {
+      break;
+    } else {
+      vel.y -= 20.0f * dt;
+      pos = pos + vel * dt;
+      if (pos.z > -0.4f) pos.z = -0.4f, vel.z = 0.0f;
+      if (pos.y < 0.0f) pos.y = 0.0f, vel.y = 0.0f;
+    }
+    wr.probeFrame(f);
+  }
+  return r;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  ts::set_game_mxcsr();
+  ts::Checker k{"wallrun host"};
+  BoxWorld boxes;
+  boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
+  HostTmInput input(argc > 2 ? argv[2] : "data/gta/tuning/buttons.tbc");
+  HostWallRun wr(argc > 1 ? argv[1] : "data/gta/tuning/wallrun.twr", boxes);
+
+  Host h;
+  double inputNow = input.startTime();
+  const Run a = fly(wr, input, inputNow, h, 0);
+  std::printf("run: started frame %d at y %.2f, %d wall frames, top y %.2f, z %.2f..%.2f, %d frames > 1.5 m off, "
+              "exit frame %d, locks %d, jump blends %d, jumps %d\n",
+              a.startFrame, a.startY, a.wallFrames, a.topY, a.minZ, a.maxZ, a.farFrames, a.exitFrame, h.locks,
+              h.jumpBlends, h.jumps);
+  k.eq_u32(a.startFrame >= 0, 1, "wall run started", 0);
+  k.eq_u32(a.wallFrames >= 20, 1, "wall run lasts 20 frames", 0);
+  k.eq_u32(a.topY > a.startY + 3.0f, 1, "hero runs up the face", 0);
+  k.eq_u32(a.maxZ < 0.0f && a.farFrames == 0, 1, "hero stays at the face", 0);
+  k.eq_u32(a.exitFrame >= 0, 1, "wall run ends", 0);
+  k.eq_u32(h.locks, 0, "ability lock released", 0);
+
+  Host j;
+  const Run b = fly(wr, input, inputNow, j, 15);
+  std::printf("jump: started frame %d, exit frame %d, jumps %d, type %u, dir (%.2f, %.2f, %.2f)\n", b.startFrame,
+              b.exitFrame, j.jumps, uint32_t(j.jumpData.type), j.jumpData.dir.x,
+              j.jumpData.dir.y, j.jumpData.dir.z);
+  // The jump slot's press delay is 0.05 s: the press reads two frames after the tap at 30 fps.
+  k.eq_u32(b.exitFrame >= b.startFrame + 15 && b.exitFrame <= b.startFrame + 18, 1, "A on the wall exits within 0.1 s", 0);
+  k.eq_u32(j.jumps, 1, "wall jump requested", 0);
+  k.eq_u32(j.jumpData.type, 0x14, "wall jump type 0x14", 0);
+  k.eq_u32(j.jumpData.dir.z < 0.0f, 1, "wall jump away from the face", 0);
+  return k.report();
+}
