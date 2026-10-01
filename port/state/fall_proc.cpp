@@ -26,21 +26,6 @@ float StateDt(const FallProc& p, FallProcEnv& env) { return narrow(sd(env.FrameD
 
 float JumpVf28(const FallProc& p) { return p.f3a8 > 0.0f ? fmin_sse(p.f3a8, p.timeToLand) : p.timeToLand; }
 
-float AngleXZ(const Vec3& a, const Vec3& b) {
-  float ma = fmax_sse(fabs_bits(a.x), fabs_bits(a.z));
-  float ia = 1.0f / ma;
-  float az = a.z * ia, ax = a.x * ia;
-  float mb = fmax_sse(fabs_bits(b.x), fabs_bits(b.z));
-  float ib = 1.0f / mb;
-  float bx = b.x * ib, bz = b.z * ib;
-  float la = 0.0f < ma ? Sqrt(az * az + ax * ax) * ma : 0.0f;
-  float lb = 0.0f < mb ? Sqrt(bz * bz + bx * bx) * mb : 0.0f;
-  float l = la * lb;
-  if (!(l > 1e-15f)) return 0.0f;
-  float c = (b.x * a.x + b.z * a.z) / l;
-  return Acos(fmin_sse(fmax_sse(c, -1.0f), 1.0f));
-}
-
 uint32_t FallVf40(FallProc& p, uint32_t hash, FallProcEnv& env) {
   if (hash) {
     p.b4d2 = hash != kFallAnimA;
@@ -363,7 +348,7 @@ void JumpVf31(FallProc& p, float dt, FallGlobals& g, FallProcEnv& env) {
   const Mat4& m = env.Transform();
   Vec3 f = {m.r[2].x, m.r[2].y, m.r[2].z};
   Vec3 v = env.Mover().f680;
-  float ang = AngleXZ(f, v);
+  float ang = AngleBetweenXZ(f, v);
   float s = ((v.z * f.y - v.y * f.z) * m.r[1].x + (v.x * f.z - v.z * f.x) * m.r[1].y) + (v.y * f.x - v.x * f.y) * m.r[1].z;
   float deg = (0.0f < s ? kRad2Deg : Neg(kRad2Deg)) * ang;
   float a = fabs_bits(deg);

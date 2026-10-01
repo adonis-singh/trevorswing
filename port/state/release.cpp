@@ -1,6 +1,5 @@
 // Swing release: ComputeRelease 0x1338830 and its helpers. Operation order from the disassembly
 // (docs/re/swing-release.md).
-#include <cstring>
 
 #include "msm2/state.h"
 
@@ -17,15 +16,29 @@ float Neg(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_
 
 // 0xf2ec10: dst.f = (b.f - a.f) * t + a.f for the nine fields +0x08..+0x28.
 void BlendParams(const SwingReleaseParamSet& a, const SwingReleaseParamSet& b, SwingReleaseParamSet& d, float t) {
-  const float* pa = &a.ExitAngle;
-  const float* pb = &b.ExitAngle;
-  float* pd = &d.ExitAngle;
-  for (int i = 0; i < 9; i++) pd[i] = (pb[i] - pa[i]) * t + pa[i];
+  auto f = [t](float x, float y) { return (y - x) * t + x; };
+  d.ExitAngle = f(a.ExitAngle, b.ExitAngle);
+  d.FullAngleWidth = f(a.FullAngleWidth, b.FullAngleWidth);
+  d.SwingSpeedMin = f(a.SwingSpeedMin, b.SwingSpeedMin);
+  d.SwingSpeedMax = f(a.SwingSpeedMax, b.SwingSpeedMax);
+  d.JumpBoostMin = f(a.JumpBoostMin, b.JumpBoostMin);
+  d.JumpBoostMax = f(a.JumpBoostMax, b.JumpBoostMax);
+  d.JumpBoostCap = f(a.JumpBoostCap, b.JumpBoostCap);
+  d.VertFloorRelease = f(a.VertFloorRelease, b.VertFloorRelease);
+  d.VertFloorJump = f(a.VertFloorJump, b.VertFloorJump);
 }
 
 // 0x1f92b80: copies the nine fields +0x08..+0x28.
 void CopyParams(SwingReleaseParamSet& d, const SwingReleaseParamSet& s) {
-  std::memcpy(&d.ExitAngle, &s.ExitAngle, 9 * sizeof(float));
+  d.ExitAngle = s.ExitAngle;
+  d.FullAngleWidth = s.FullAngleWidth;
+  d.SwingSpeedMin = s.SwingSpeedMin;
+  d.SwingSpeedMax = s.SwingSpeedMax;
+  d.JumpBoostMin = s.JumpBoostMin;
+  d.JumpBoostMax = s.JumpBoostMax;
+  d.JumpBoostCap = s.JumpBoostCap;
+  d.VertFloorRelease = s.VertFloorRelease;
+  d.VertFloorJump = s.VertFloorJump;
 }
 
 float Lerp(float a, float b, float t) { return (b - a) * t + a; }

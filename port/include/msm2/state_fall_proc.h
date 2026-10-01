@@ -364,7 +364,5 @@ void FallOnEnter(FallProc& p, const FallEnterData& d, const FallGlobals& g, Fall
 void FallOnExit(FallProc& p, uint64_t next, const uint8_t* nextData, FallGlobals& g, FallProcEnv& env);
 void JumpBaseVf20(FallProc& p, const FallGlobals& g, FallProcEnv& env);  // 0x12dfb60
 
-// 0x3127540: angle between the (x, z) projections of a and b (0 when either is shorter than 1e-15 in product).
-float AngleXZ(const Vec3& a, const Vec3& b);
 
 }  // namespace msm2::state
