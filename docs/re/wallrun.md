@@ -138,6 +138,23 @@ exit_blend (+0x270) = 0 before returning true.
 13. Portal: HeroTraversalTargeting (0xb223dd0) with +0x15040 set and a target 0x1148a40([cache+0x258]):
     HeroStateEnterPortal request (0xb232b60, ctor 0x11d3400; Leave).
 
+## OnExit 0x1422f60(this, next) (ported, port/wallrun/onexit.cpp)
+
+Base 0x1414280: HeroStateBaseLocal::OnExit 0x119f330, HeroAbilityLock [cache+0x60] vf+0x58(1, 3), [cache+0x2d8]
+0xf20c50 (+0x24c decremented down to 0). Then [cache+0xd8]+0x870 = 0; mover +0x154 |= 0x40000 when +0x459 (the
+constructor 0x1420fe0 saved that bit there), &= ~1; 0x14156a0 = [cache+0xf0] vf+0x70(4.0); the ability unlock
+again; HeroCameraManager +0xd0 &= 0x5f, +0x13c..+0x148 = 0, 0x1060790(c, zero), +0xe64 = 0 when f300;
+tracker HTT_SetJumpBlend(exit_blend, exit_blend) when exit_blend > 1e-4, and with jump_exit the release blend
+(1, 1), +0x3d0 = 1, +0x3d8 = 1; the exit sound 0x9d2744ef when exit_contact and next != null. The driver is not
+written.
+
+## Batch 0x1423230(drivers, count, dt) (ported, port/wallrun/frame.cpp Batch)
+
+Per driver with +0x25 bit 0 set and bit 1 clear: vf19 0x1423160 (0x14142d0 wall frame, then the same transforms
+as 0x1426cc0; its dt * +0x18 argument is unused). After TimeInState > 0.005: since = 0x3678de0 (now - +0x108 in
+double, 1e6 when +0x108 is -1); when since > [0x99e8388] (0.1), the refresh message [this+0xf0]: 0x3678d40 sets
+0xe3c752bb = since (0.05 when since > 100), 0x7786b7be = f21c, 0x3678e20 sends it and sets +0x108 = now.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`

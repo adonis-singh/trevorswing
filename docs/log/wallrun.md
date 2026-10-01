@@ -93,3 +93,20 @@
 - wallrun.spec: wr_ct dumps (driver, W+0x11b0, tm +0x7c0, mover +0x6e0, dt), 18 slot hooks wrx_tm_*, lane jumps,
   ledge check, button, collection, idle setters, 0x1148a40, request transition; all limited to calls from
   0x1422150. Replay of CheckTransitions waits for a recording with these hooks.
+
+## 2026-10-01 05:45 — OnExit 0x1422f60, batch 0x1423230
+
+- port/wallrun/onexit.cpp (b30f32c): OnExit against WallRunExitCalls. New layout field +0x459 mover_f18.
+  wallrun_oracle: 40,000 cases with random null cache slots; compared call logs, [cache+0xd8], mover, camera
+  manager, driver. 13,969 exit sounds, 10,658 jump blends, 0 mismatches. Mutations 19 of 20 caught (the survivor
+  swaps a set and a clear of different bits of one word).
+- Batch in port/wallrun/frame.cpp (1f4a0bd): the original runs through the real vf19 / wall frame / 0x3678de0 /
+  0x3678d40; stubs for the message index, param set and send (which stamps +0x108). 31,009 active of 40,000,
+  9,626 refresh messages, 0 mismatches. Mutations 14 of 16 caught; the first run let float(now) - msg_time
+  survive because every test clock was a float, now fixed (clock has fractional double bits). Survivors: 1e6 vs
+  1e5 for "no message yet" (both above 100, so the message carries 0.05) and the NaN form of the 100 compare
+  (NaN never reaches the send).
+- wallrun.spec: wr_batch (first driver, clock, period), wrx_refresh_hdr, wrx_msgset_hdr (callers 0x3678d40),
+  wrx_refresh_send. wallrun_replay replays the batch when the recording has wr_batch.
+- wallrun_oracle total: 2,373,334 checks, 0 mismatches.
+- dev/wallrun-dev2 re-queued (the earlier waiter had died): log /tmp/rec_wr2.log.
