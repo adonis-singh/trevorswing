@@ -150,6 +150,7 @@ hook sal_dcheck 121f7b0
   pre  gflag  [[rcx+0x128]+0x50]+0xa0 0x10
   pre  cam    [rcx+0x128]+0x108 8
   pre  camst  [[rcx+0x128]+0x108]+0x1f0 0xc
+  pre  olt    img+0xb24762c 4
   post regs
   post drv    @rcx 0x198
 hook sal_dexit 121f740
@@ -221,6 +222,7 @@ hook sal_jcheck 121ee60
   pre  gflag  [[rcx+0x128]+0x50]+0xa0 0x10
   pre  cam    [rcx+0x128]+0x108 8
   pre  camst  [[rcx+0x128]+0x108]+0x1f0 0xc
+  pre  olt    img+0xb24762c 4
   post regs
   post drv    @rcx 0x198
 hook sal_jhelp 121f240
@@ -358,6 +360,7 @@ hook sal_proc_request 28c7080
 hook sal_proc_warpclip 32d1340
   callers 121bc90-121ed00
   pre  regs
+  post warp   @rcx 0xa0
 hook sal_proc_rate 28ce590
   callers 121bc90-121ed00
   pre  regs
@@ -460,6 +463,7 @@ hook sal_proc_fxstop ab25e0
   callers 121bc90-121ed00
   pre  regs
   pre  h      rdx 4
+  post h      @rdx 4
 hook sal_proc_fxclear 10ebec0
   callers 121bc90-121ed00
   pre  regs
@@ -596,7 +600,7 @@ hook sal_drv_indoor 14543b0
 hook sal_drv_request 119fac0
   callers 121ed00-1220e00
   pre  regs
-  pre  data   r8 0x80
+  pre  data   r8 0xb0
   post regs
 hook sal_drv_wallrun 1127070
   callers 121ed00-1220e00
