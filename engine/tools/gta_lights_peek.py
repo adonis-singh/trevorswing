@@ -7,7 +7,8 @@ clock, the oracle camera (the cut re-takes the light direction under PAUSE_CLOCK
 
 Per shot (output JSON): timecycle region weights (.data 0x144819f80: GLOBAL, URBAN) and region box count (+0x870),
 the CLightSource list of the frame (count .data 0x143d39ecc, array [0x142888638], 0x1c0 bytes each; decoded fields
-and raw hex), the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the corona records and LOD scale (see coronas), the lights
+and raw hex), a two-frame recording of the visible and light entity lists (gta-re/hook/specs/visscan.spec, under
+data/recordings/gta/<visscan_recording>), the sky dome height 0x1441526a4, the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the corona records and LOD scale (see coronas), the lights
 state at [0x143d39ec0]+0x1000 (+0x1008, +0x100c scale LOD light distances) and the timecycle frame's
 light_falloff_mult / lodlight_range_mult ([0x14481c8c0]+0x68c). Once: lights.cutoff defaults 0x143d3ef70, the fade multipliers at
 [0x143d39ec0]+0x1410, globals 0x142888668..0x142888688, 0x14481c36c, 0x14481c3a0, 0x1447125b4.
@@ -225,15 +226,20 @@ def session(shots, out):
         sky_before, hats_before = sky_state(), hat_state()
         subprocess.run([str(HARNESS / "gta.sh"), "shot", str(out.with_name(f"{out.stem}_{name}_{hhmm}_{w}.png"))], check=True, env=ENV)
         sky_after, hats_after = sky_state(), hat_state()
+        vis_rec = f"visscan_{time.strftime('%m%d%H%M')}_{name}_{hhmm}_{w}"
+        ctl.send("rec_start", vis_rec)
+        ctl.send("wait_frames", "2")
+        ctl.send("rec_stop")
         n = struct.unpack("<i", peek("img+0x3d39ecc", 4))[0]
         lights = []
         for i in range(0, n, 16):
             k = min(16, n - i)
             b = peek(f"[img+0x2888638]+{hex(i * LIGHT_SIZE)}", k * LIGHT_SIZE)
             lights += [decode_light(b[j * LIGHT_SIZE:(j + 1) * LIGHT_SIZE]) for j in range(k)]
-        shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r,
+        shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r, "visscan_recording": vis_rec,
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
+                "horizon_level_41526a4": floats(peek("img+0x41526a4", 4))[0],
                 "lod_lights": lod_lights(), "coronas": coronas(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
                 "sky_before_shot": sky_before, "sky_after_shot": sky_after,
                 "hats_before_shot": hats_before, "hats_after_shot": hats_after}
@@ -267,6 +273,8 @@ def main():
         base = ctl.send("base", timeout=60)
         print("TrevorSwingRE:", base, flush=True)
         IMG[0] = int(base.split()[1], 16)
+        for spec in ("frame", "visscan"):
+            ctl.send("load", str(ROOT / f"gta-re/hook/specs/{spec}.spec"))
         session(a.shots.split(","), out)
     finally:
         subprocess.run([str(HARNESS / "gta.sh"), "stop"], env=ENV)
