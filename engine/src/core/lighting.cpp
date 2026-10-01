@@ -252,6 +252,7 @@ SunMoon Timecycle::sunMoon(const std::vector<float>& kf, const Conditions& c) co
     V3 sunOv{kf[var("sun_direction_x")], kf[var("sun_direction_y")], kf[var("sun_direction_z")]};
     V3 moonOv{kf[var("moon_direction_x")], kf[var("moon_direction_y")], kf[var("moon_direction_z")]};
     SunMoon r{};
+    r.days = days;
     r.sunDir = norm3(lerp3(sunRot, sunOv, ovSun));
     r.moonDir = norm3(lerp3(moon, moonOv, ovSun));
 
@@ -456,7 +457,7 @@ LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f
     L.noiseParams1 = {k("sky_cloud_gen_density_offset"), c.noisePhase[0], c.noisePhase[1], 0.0f};
     // speedConstants = fmod(t * cloud.speed.{small, overall, edge} / 11 + 0.5, 1); lunarCycle from the phase
     // p = fmod(t, 27) / 26 (the frame's override at +0x724 is negative), a = 5.6 p - 2.9: (-sin a, cos a, 0, sin a)
-    float t = c.skyTime;
+    float t = static_cast<float>(f.sm.days);
     auto speed = [&](const char* key) { return std::fmod((tc.visual(key) * t) / 11.0f + 0.5f, 1.0f); };
     L.speedConstants = {speed("cloud.speed.small"), speed("cloud.speed.overall"), speed("cloud.speed.edge"), speed("cloud.speed.small")};
     float a = (std::fmod(t, 27.0f) / 26.0f) * 5.6000004f + -2.9f;

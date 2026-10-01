@@ -62,8 +62,11 @@ def main():
             for s in c["shots"]:
                 tag = f"{s['time']}_{s['weather']}"
                 b, f = s["peek_before"]["sky"], s["peek_after"]["sky"]
+                h, m = int(s["time"][:2]), int(s["time"][2:])
+                if abs(days + (h + m / 60) / 24 - b["time"]) > 1e-3:
+                    sys.exit(f"{c['name']} {tag}: GTA's sky timer {b['time']} is not the clock date's days {days} + time of day")
                 px, py = ((b["noisePhase"][i] + f["noisePhase"][i]) / 2 for i in range(2))
-                sky.append(f"{c['name']} {tag} {(b['time'] + f['time']) / 2:.6f} {px:.6f} {py:.6f}")
+                sky.append(f"{c['name']} {tag} {px:.6f} {py:.6f}")
                 hats.append(hat_lines(c["name"], tag, s["peek_before"]["hats"], s["peek_after"]["hats"])[0])
         (out / "sky.txt").write_text("\n".join(sky) + "\n")
         (out / "hats.txt").write_text("\n".join(hats) + "\n")

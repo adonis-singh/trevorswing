@@ -1,6 +1,6 @@
 // Compares tse::cloudHatSettings with GTA's cloud hat settings (0x1442d56e0) peeked at oracle shots.
-// Usage: tse_hat_settings <cache_dir> <cameras.txt> <sky.txt> <settings.txt>
-// cameras.txt and sky.txt as for tse_render_views; settings.txt lines: name HHMM_WEATHER and GTA's 52 floats
+// Usage: tse_hat_settings <cache_dir> <cameras.txt> <days> <settings.txt>
+// cameras.txt and days as for tse_render_views; settings.txt lines: name HHMM_WEATHER and GTA's 52 floats
 // (engine/tools/cloud_oracle.py). Every shot gets the conditions tse_render_views renders it with. Floats 0..50 are
 // compared (51, the sun direction's w, is not used by the shaders); exit 1 when any differs by more than 1e-4.
 #include <cmath>
@@ -12,7 +12,7 @@
 #include "tse/lighting.h"
 
 int main(int argc, char** argv) {
-    if (argc != 5) tse::fatal("usage: tse_hat_settings <cache_dir> <cameras.txt> <sky.txt> <settings.txt>");
+    if (argc != 5) tse::fatal("usage: tse_hat_settings <cache_dir> <cameras.txt> <days> <settings.txt>");
     auto lines = [](const char* path, auto&& each) {
         std::ifstream f(path);
         if (!f) tse::fatal(std::string("cannot read ") + path);
@@ -30,14 +30,7 @@ int main(int argc, char** argv) {
         if (!ss) tse::fatal("bad camera line: " + line);
         eye[name] = e;
     });
-    std::map<std::string, float> skyTime;
-    lines(argv[3], [&](std::istringstream& ss, const std::string& line) {
-        std::string name, tag;
-        float t;
-        ss >> name >> tag >> t;
-        if (!ss) tse::fatal("bad sky line: " + line);
-        skyTime[name + " " + tag] = t;
-    });
+    int days = std::stoi(argv[3]);
     std::string dir = argv[1];
     tse::CacheFile tcFile(dir + "/timecycle.tsc"), hats(dir + "/cloudhats.tsc");
     tse::Timecycle tc(tcFile);
@@ -51,7 +44,7 @@ int main(int argc, char** argv) {
         tse::Conditions c;
         c.hour = std::stoi(tag.substr(0, 2)), c.minute = std::stoi(tag.substr(2, 2));
         c.weather = tag.substr(5);
-        c.skyTime = skyTime.at(name + " " + tag);
+        c.daysSince2000 = days;
         const auto& e = eye.at(name);
         c.camZ = e[2];
         c.region = tse::urbanWeight(e[0], e[1], e[2]);

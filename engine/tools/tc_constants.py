@@ -367,7 +367,7 @@ def fog(tc, kf, sm, cam_z):  # fn_1c29910 -> fn_c05d90 (globalFogParams), fn_c06
     }, float(H)
 
 
-def sky(tc, kf):
+def sky(tc, kf, days):
     """sky_system_locals for the main pass: fn_1c2cd60 copies the frame into the sky table, fn_b73f70 derives
     zenithConstants and sunConstants, fn_b75d00 / fn_b78570 upload (colours as intensity * c * c). SunDirection and
     sunPosition depend on the camera (fn_b776f0) and are computed by the sky shader."""
@@ -379,6 +379,11 @@ def sky(tc, kf):
     g2 = f32(g * g)
     mie = f32(f32(f32(f32(f32(1.0) - g2) / f32(g2 + f32(2.0))) * f32(1.5)) * f32(k("sky_sun_miescatter") / f32(1000.0)))
     sun_hdr = k("sky_sun_hdr")
+    t = f32(days)  # the sky timer: timecycle +0x2488
+
+    def speed(key):
+        return float(f32(math.fmod(f32(f32(f32(tc.vis(key)) * t) / f32(11.0)) + f32(0.5), 1.0)))
+    a = f32(f32(f32(f32(math.fmod(t, 27.0)) / f32(26.0)) * f32(5.6000004)) + f32(-2.9))
 
     def rgbr(p):  # fn_1c2cd60 copies colours as (r, g, b, r)
         return [k(p + "_r"), k(p + "_g"), k(p + "_b"), k(p + "_r")]
@@ -420,6 +425,8 @@ def sky(tc, kf):
         "sunConstants": v4(f32(g + g), f32(g2 + f32(1.0)), mie, k("sky_sun_mie_intensity_mult")),
         "sunDiscColorHdr": [float(f32(f32(k("sky_sun_disc_col" + c) * k("sky_sun_disc_col" + c)) * sun_hdr)) for c in ("_r", "_g", "_b")],
         "moonIntensity": float(k("sky_moon_iten")),
+        "speedConstants": [speed("cloud.speed.small"), speed("cloud.speed.overall"), speed("cloud.speed.edge"), speed("cloud.speed.small")],
+        "lunarCycle": [float(-sinf(a)), float(cosf(a)), 0.0, float(sinf(a))],
     }
 
 
@@ -523,7 +530,7 @@ def constants(tc, weather, time, region="GLOBAL", next_weather=None, weather_ble
         "gAmbientOcclusionEffect": v4(k("light_amb_occ_mult"), f32(k("light_amb_occ_mult") * k("light_amb_occ_mult_ped")),
                                       f32(k("light_amb_occ_mult_veh") * k("light_amb_occ_mult")), k("light_amb_occ_mult_prop")),
         "postfx_cbuffer": tonemap(tc, kf, a.exposure),
-        "sky_system_locals": sky(tc, kf),
+        "sky_system_locals": sky(tc, kf, days),
         "not_computed": {
             "globalFogParams[0].z": "NDC depth of fog_start along the frustum corner ray; needs the camera projection (fn_1c29910 0x1c29a51..0x1c29ba2)",
             "globalFogParams[0].w": "per-render-thread flag byte 0x42e2090 (0 or 1), fn_c05d90",

@@ -27,7 +27,6 @@ struct Conditions {
     float camZ = 0.0f;                // camera height: fog height terms and the visualsettings height multipliers
     bool lowSun = false;              // settings byte 0x481c940: minimum light z 0.03 instead of 0.33
     uint32_t timerMs = 0;             // game timer (global 0x142a7dd30, ms): light flashiness patterns
-    float skyTime = 0.0f;             // sky timer (sky table +0x4c8 = timecycle frame +0x728, s): cloud scroll, lunar cycle
     std::array<float, 2> noisePhase{};  // sky table noisePhase (+0x450), the wind-driven offset fn_b77b80 accumulates
     CloudHatState hats;               // GTA's cloud hat state; no frags: none drawn
 };
@@ -36,6 +35,7 @@ struct Conditions {
 struct SunMoon {
     std::array<float, 3> sunDir, moonDir, lightDir;  // towards the sun / moon / the light used for shading
     float lightIntensity, sunWeight, moonWeight;
+    double days;  // timecycle +0x2488 (render frame +0x728): days since 2000-01-01 plus the time of day; the sky timer
 };
 
 struct TimecycleFrame {
@@ -112,7 +112,7 @@ struct LightingConstants {
     Vec4f effectsConstants;
     Vec4f noiseParams0;  // noiseFrequency, noiseScale, noiseThreshold, noiseSoftness
     Vec4f noiseParams1;  // noiseDensityOffset, noisePhase.xy, 0
-    Vec4f speedConstants, lunarCycle;  // from Conditions::skyTime
+    Vec4f speedConstants, lunarCycle;  // from SunMoon::days
 };
 
 LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f, const Conditions& c);
