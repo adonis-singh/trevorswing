@@ -108,6 +108,46 @@ inline void thread_setup() {
   }
 }
 
+// Host services for the original code (patched in at their RVAs) and the translations: pool allocation
+// 0x1392b0(pool, size) from an arena that reset_arena starts again before each call, so a translation run from the
+// same memory gets the same addresses; pool free 0x139650(pool, p) a no-op; regd references 0x33e90 / 0x8ba40 /
+// 0x33580 plain pointers. The pools' free lists and the regd node chains change every frame, so the snapshot's
+// copies (later than the call) are not the call's.
+constexpr uint64_t kArenaSize = 16 << 20;
+inline uint64_t g_arena = 0, g_arena_top = 0;
+inline uint64_t arena_alloc(uint64_t size) {
+  uint64_t p = g_arena_top;
+  g_arena_top += (size + 15) & ~15ull;
+  if (g_arena_top > g_arena + kArenaSize) {
+    std::fprintf(stderr, "arena full\n");
+    std::abort();
+  }
+  return p;
+}
+inline void reset_arena() {
+  if (!g_arena)
+    g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  std::memset((void*)g_arena, 0xcd, g_arena_top - g_arena);
+  g_arena_top = g_arena;
+}
+inline MSABI uint64_t exe_pool_alloc(uint64_t, uint64_t size) { return arena_alloc(size); }
+inline MSABI void exe_pool_free(uint64_t, uint64_t) {}
+inline MSABI void exe_ref_set(uint64_t slot, uint64_t e) { std::memcpy((void*)slot, &e, 8); }
+inline MSABI uint64_t exe_ref_copy(uint64_t d, uint64_t s) {
+  std::memcpy((void*)d, (const void*)s, 2), std::memcpy((void*)(d + 8), (const void*)(s + 8), 8);
+  return d;
+}
+inline MSABI void exe_ref_unregister(uint64_t, uint64_t) {}
+struct HostService {
+  uint64_t rva;
+  const void* fn;
+};
+inline const HostService kHostServices[] = {{0x1392b0, (const void*)&exe_pool_alloc},
+                                            {0x139650, (const void*)&exe_pool_free},
+                                            {0x33e90, (const void*)&exe_ref_set},
+                                            {0x8ba40, (const void*)&exe_ref_copy},
+                                            {0x33580, (const void*)&exe_ref_unregister}};
+
 inline bool in_live(uint64_t v) { return v >= g_live && v < g_live + g_exe.size; }
 
 // Pointers into the live image (8-byte aligned words) to the mapped image.

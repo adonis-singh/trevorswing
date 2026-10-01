@@ -222,29 +222,6 @@ MSABI void stub_job() {
   siglongjmp(g_call_jmp, 1);
 }
 
-// Host services of both sides: pool allocation 0x1392b0(pool, size) from an arena both
-// sides start at the same address, pool free 0x139650(pool, p) a no-op, regd references 0x33e90 / 0x8ba40 /
-// 0x33580 plain pointers. The pools' free lists and the regd node chains change every frame, so the snapshot's
-// copies (later than the call) are not the call's.
-constexpr uint64_t kArenaSize = 16 << 20;
-uint64_t g_arena = 0, g_arena_top = 0;
-uint64_t arena_alloc(uint64_t size) {
-  uint64_t p = g_arena_top;
-  g_arena_top += (size + 15) & ~15ull;
-  if (g_arena_top > g_arena + kArenaSize) {
-    std::fprintf(stderr, "arena full\n");
-    std::abort();
-  }
-  return p;
-}
-MSABI uint64_t exe_pool_alloc(uint64_t, uint64_t size) { return arena_alloc(size); }
-MSABI void exe_pool_free(uint64_t, uint64_t) {}
-MSABI void exe_ref_set(uint64_t slot, uint64_t e) { std::memcpy((void*)slot, &e, 8); }
-MSABI uint64_t exe_ref_copy(uint64_t d, uint64_t s) {
-  std::memcpy((void*)d, (const void*)s, 2), std::memcpy((void*)(d + 8), (const void*)(s + 8), 8);
-  return d;
-}
-MSABI void exe_ref_unregister(uint64_t, uint64_t) {}
 // 0x701cb0 asks vf +0x10 of the object at .data 0x3e0c630, which lives in another module of the game process (its
 // vtable is outside the image); false, as in engine-vehicle's recordings (docs/re-gta/vehicles.md).
 MSABI uint64_t exe_external_query() { return 0; }
@@ -410,13 +387,9 @@ int main(int argc, char** argv) {
   auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
   patch_jump(kJobCreate, (const void*)&stub_job);
   patch_jump(kJobEnqueue, (const void*)&stub_job);
-  patch_jump(0x1392b0, (const void*)&exe_pool_alloc);
-  patch_jump(0x139650, (const void*)&exe_pool_free);
-  patch_jump(0x33e90, (const void*)&exe_ref_set);
-  patch_jump(0x8ba40, (const void*)&exe_ref_copy);
-  patch_jump(0x33580, (const void*)&exe_ref_unregister);
+  for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
   patch_jump(0x701cb0, (const void*)&exe_external_query);
-  g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  reset_arena();
   tse::traffic::gAlloc = &arena_alloc;
   const uint64_t rand_fn = (uint64_t)&exe_rand;
   std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
@@ -484,8 +457,7 @@ int main(int argc, char** argv) {
     // the snapshot and dumps; .data pages nothing covers are inaccessible (a read is a missing page).
     auto prepare = [&] {
       thread_setup();
-      std::memset((void*)g_arena, 0xcd, g_arena_top - g_arena);
-      g_arena_top = g_arena;
+      reset_arena();
       std::memcpy(&tse::traffic::gRandSeed, c.pre_dump("crt").data() + 0x1c, 4);
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);

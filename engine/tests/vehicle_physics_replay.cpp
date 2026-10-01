@@ -4,7 +4,8 @@
 // the image's writable sections restored to the dump's values before every call. The integrator job submission
 // 0x141f70 is a stub that records the job (the port runs the job itself). 0x701cb0 asks the object at .data 0x3e0c630,
 // which lives in another module of the game process (vtable 0x6ffff695e700 in veh-drive-5), through vf +0x10; it
-// returns false here (the CControl getter 0x4f0c30 then picks the player's CControl 0x3d7ec30). Outputs (post dumps) are compared with the
+// returns false here (the CControl getter 0x4f0c30 then picks the player's CControl 0x3d7ec30). Pool allocation and regd
+// references are gta_dump.h's host services (kHostServices). Outputs (post dumps) are compared with the
 // recording. Words another thread writes during the call are named with --concurrent label:+off,... and counted apart
 // when only one side changed them; any other difference fails.
 // --missing out: heap pages no dump or snapshot page covers (mapped zeroed) and image .data pages a call touched that
@@ -689,6 +690,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     }
     g_jobs.clear();
     g_port_jobs.clear();
+    reset_arena();
     crtRandSeed = wine_rand_seed();
     bool port = lifted && kPorts.count(rva);
     bool logged = access_out && !port;
@@ -836,6 +838,7 @@ int main(int argc, char** argv) {
   auto snap = load_snap(std::string(argv[1]) + "/snap.bin");
   patch_jump(kEnqueue, (const void*)&stub_enqueue);
   patch_jump(kExternalQuery, (const void*)&stub_zero);
+  for (auto& h : kHostServices) patch_jump(h.rva, h.fn);
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);
@@ -921,6 +924,7 @@ int main(int argc, char** argv) {
     g_runs = &m.runs;
     g_touched_call.clear();
     g_jobs.clear();
+    reset_arena();
     g_missing_call.clear();
     for (auto* d : memory_dumps(*c.pre))
       if (label_of(c, d->id) == "crt") std::memcpy(&wine_rand_seed(), d->data.data() + 0x1c, 4);
@@ -1041,6 +1045,7 @@ int main(int argc, char** argv) {
         g_extra.push_back({lo, hi});
       }
       g_port_jobs.clear();
+      reset_arena();
       crtRandSeed = seed_before;
       std::memcpy(g_tls_block, tls_before.data(), tls_before.size());
       g_port_running = true;
