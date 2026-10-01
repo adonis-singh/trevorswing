@@ -82,7 +82,6 @@ int main(int argc, char** argv) {
       }
       FollowControllerOut out;
       FollowController_Update(cur, (c.pre_regs().r8 & 0xff) != 0, ci.g, out);
-      if (out.swing.aim.op == SwingCamAimOut::Create) cur.swingcam.h_120 = want.swingcam.h_120;
       bool ok = camtest::eq_words(cu, cur, want, "ctrl", c.frame);
       if (!ok && !first_bad_shown) {
         std::printf("  chain: first mismatch at call %zu (frame %llu)\n", idx, (unsigned long long)c.frame);

@@ -12,7 +12,7 @@
  * is preserved.
  * ====================================================
  */
-#include <immintrin.h>
+#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -21,8 +21,6 @@ static uint32_t word(float f) {
   memcpy(&w, &f, 4);
   return w;
 }
-
-static double sqrt_sd(double x) { return _mm_cvtsd_f64(_mm_sqrt_sd(_mm_setzero_pd(), _mm_set_sd(x))); }
 
 static const double pio2 = 1.570796326794896558e+00;
 
@@ -48,7 +46,7 @@ float msm2cam_wine_asinf(float x) {
     return x + x * R(x * x);
   }
   float z = (1 - __builtin_fabsf(x)) * 0.5f;
-  double s = sqrt_sd(z);
+  double s = sqrt(z);
   float r = (float)(pio2 - 2 * (s + s * R(z)));
   return (hx >> 31) ? -r : r;
 }

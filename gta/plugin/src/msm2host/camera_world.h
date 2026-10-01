@@ -1,7 +1,8 @@
 // The CameraWorld of the GTA host: HostCamera's engine reads answered from the hero values the host's ported states
 // hold (CameraHero, each frame), a snapshot of MSM2's camera data (CameraTuning, written by tests/camhost
 // camera_tuning from recordings) and the host's sphere sweeps. Only the traversal the host runs is answered: wall
-// run, wall crawl, perch, beams, aiming and camera volumes have no answers and throw where the port would read them. tests/camhost camera_host checks every answer against the recorded game.
+// crawl, perch, beams, aiming and camera volumes have no answers and throw where the port would read them.
+// tests/camhost camera_host checks every answer against the recorded game.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -47,6 +48,13 @@ struct CameraHero {
     // The HeroStateWingsuitGlideLocal component (0xb2600d0, 0x838 bytes) while the hero has it: SwingCam reads +0x530
     // velocity, +0x560 turn, +0x770 state, +0x774 and, in the glide state, +0x5e8 and the updraft 0x1442db0.
     const uint8_t* glide = nullptr;
+    // State 0x3674340 is HeroStateWallRunIdle / a corner state (WallRunCornerHook or ClassInfo 0xb24c040).
+    bool wallRunIdle = false, corner = false;
+    // The hero's WallContourProbe (ClassInfo 0xb1f48c0, SwingCam's m.h_aim) as SwingCam's wall-run aim 0xf77ad0 reads
+    // it: present, its +0x88, and msm2::wallprobe::wall_top 0xf50bd0 (hero config WallProbeWorld::heroConfig).
+    bool probe = false;
+    bool probe88 = false;
+    float wallTop = 0;
     // Hero movement component (type 0xc22b320) +0x2d4 (frame displacement), +0x3c4, +0x304: read by the pivot blend
     // (pivot mode 1 following the hero).
     msm2::Vec3 move[3]{};
@@ -152,7 +160,7 @@ public:
     struct Reaim {
         bool f310;        // driver +0x310
         bool called;      // 0x105fce0 was called: +0x28c = handle
-        uint32_t handle;  // 1 when override slot 0 took the TargetSettle, 0 when the gate refused
+        uint32_t handle;  // override slot 0's handle of the TargetSettle, 0 when the gate refused
     };
     // vf19 after its +0x309, 0x105e270 (true: the host camera is the active one) and +0x30d gates: the re-aim
     // (WebZip_CameraReaim; the ground asset's DefaultPitch, the camera matrix as vf16 reads it, SwingCam) into slot 0
@@ -183,7 +191,6 @@ public:
 
     double time() override { return h_.time; }
     void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) override;
-    void controllerDone(cam::FollowController& c, const cam::FollowControllerOut& out) override;
     msm2::Mat4 pivotCamera() override { return h_.xform; }
     void frameA(const cam::FollowCameraMover& mv, cam::MoverFrameAGame& g) override;
     void frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGame& g) override;

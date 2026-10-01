@@ -475,31 +475,60 @@ struct AirInputs {
     if (const ts::Call* k = aim.in(rec, b)) w.aim_h = load<SwingCam>(k->post_dump("m")).h_aim;
     if (const ts::Call* k = comp.in(rec, b)) w.aim_88 = ts::at<uint8_t>(k->pre_dump("c"), 0) != 0;
     if (const ts::Call* k = f50.in(rec, b)) w.aim_f50 = k->pre_regs().xmm_f(0);
-    w.aim_live = isa.in(rec, b) != nullptr;
   }
+};
 
+// SwingCam's HeroCameraManager calls in a recording: answers from the hooks of one update (begin: its BaseOffset
+// call), and the aim context and 0x105f7f0 calls the port made, compared with the recorded ones by check. The
+// releases (0xf73890) have no hook and are not compared.
+struct RecordedSwingCamCalls : SwingCamCalls {
+  enum Op : uint64_t { None, Update, Create };
   struct Cmp {
-    uint32_t op;
-    Vec3 dir;
-    float a, b, c, weight, p30;
-    uint32_t wallrun_release;
+    uint64_t op = None;
+    CameraSettleDesc desc{};  // Update: dir, acc, dec, vmax
+    uint64_t input_now = 0;
   };
-  void check(ts::Checker& chk, const SwingCamAimOut& out, const ts::Call& b) const {
-    Cmp got{out.op, out.dir, out.a, out.b, out.c, out.weight, out.p30, out.wallrun_release};
-    Cmp want{SwingCamAimOut::None, {}, 0, 0, 0, 0, 0, rel.in(rec, b) != nullptr};
-    if (const ts::Call* k = made.in(rec, b)) {
-      const auto& p = k->pre_dump("p");
-      want.op = SwingCamAimOut::Create;
-      want.dir = ts::at<Vec3>(p, 0);
-      want.a = ts::at<float>(p, 0xc), want.b = ts::at<float>(p, 0x10), want.c = ts::at<float>(p, 0x14);
-      want.weight = ts::at<float>(k->pre_dump("w"), 0);
-      want.p30 = ts::at<float>(p, 0x30);
-    } else if (const ts::Call* k = set.in(rec, b)) {
-      want.op = SwingCamAimOut::Update;
-      want.dir = load<Vec3>(dir.in(rec, b)->pre_dump("d"));
-      want.a = k->pre_regs().xmm_f(1), want.b = k->pre_regs().xmm_f(2), want.c = k->pre_regs().xmm_f(3);
+  static_assert(sizeof(Cmp) == 0x58);
+  const AirInputs& air;
+  const ts::Call* base = nullptr;
+  bool follow = true, h120 = false;  // 0x105e120 as SwingCam_Pitch read it; swingcam_h120
+  Cmp got;
+
+  explicit RecordedSwingCamCalls(const AirInputs& a) : air(a) {}
+  void begin(const ts::Call& b) {
+    base = &b;
+    got = Cmp{};
+  }
+  bool aimLive(uint32_t) override { return air.isa.in(air.rec, *base) != nullptr; }
+  void aimUpdate(uint32_t, const Vec3& dir, float a, float b, float c) override {
+    got.op = Update;
+    got.desc.dir = dir;
+    got.desc.acc = a, got.desc.dec = b, got.desc.vmax = c;
+  }
+  uint32_t aimCreate(const CameraSettleDesc& d) override {
+    got.op = Create;
+    got.desc = d;
+    return load<SwingCam>(base->post_dump("m")).h_120;
+  }
+  void aimRelease(uint32_t) override {}
+  void inputNow() override { got.input_now = 1; }
+  bool followActive() override { return follow; }
+  bool resolves(uint32_t) override { return h120; }
+
+  void check(ts::Checker& chk) const {
+    Cmp want;
+    want.input_now = air.rel.in(air.rec, *base) != nullptr;
+    if (const ts::Call* k = air.made.in(air.rec, *base)) {
+      want.op = Create;
+      std::memcpy(&want.desc, k->pre_dump("p").data(), sizeof want.desc);
+      want.desc.name = 0;
+      want.desc.pad44 = 0;
+    } else if (const ts::Call* k = air.set.in(air.rec, *base)) {
+      want.op = Update;
+      want.desc.dir = load<Vec3>(air.dir.in(air.rec, *base)->pre_dump("d"));
+      want.desc.acc = k->pre_regs().xmm_f(1), want.desc.dec = k->pre_regs().xmm_f(2), want.desc.vmax = k->pre_regs().xmm_f(3);
     }
-    eq_words(chk, got, want, "aim", b.frame);
+    eq_words(chk, got, want, "aim", base->frame);
   }
 };
 
@@ -512,6 +541,7 @@ struct SwingInputs {
   Hook follow{rec, "cam_follow_active"}, pclamp{rec, "swingcam_pclamp"}, glide{rec, "swx_glide"};
   bool glide_present = rec.hook_by_name("swx_glide") != nullptr;
   AirInputs air{rec};
+  RecordedSwingCamCalls calls{air};
   ActorClockInputs clk{rec};
   const ts::Call* base_call = nullptr;
   bool has_time = false, has_pitch_queries = false;
@@ -545,10 +575,12 @@ struct SwingInputs {
     g = SwingCamUpdateGame{};
     w = SwingCamWorld{};
     pc = SwingCamWorld::PitchClamp{};
+    w.calls = &calls;
     const ts::Call* s = st.in(rec, top);
     if (!s) return State::Inactive;
     const ts::Call* b = base.in(rec, top);
     base_call = b;
+    calls.begin(*b);
     cfg = load<HeroSwingCameraConfig>(b->pre_dump("cfg"));
     if (load<SwingCam>(b->pre_dump("m")).air && !air.present) return State::Air;
     air.fill(w, *b);
@@ -579,6 +611,7 @@ struct SwingInputs {
       w.actor_live = true;
     }
     pitch_world(w, pc, *pitch.in(rec, top), act);
+    calls.follow = w.follow_active;
 
     const ts::Regs& sr = s->pre_regs();
     g.swing = sr.r14 != 0;
@@ -600,7 +633,7 @@ struct SwingInputs {
     g.ws_29c = __builtin_bit_cast(float, want.ws_29c);
     g.actor_mat = want.actor_mat;
     g.cam_mat = want.cam_mat;
-    g.h120 = h120.in(rec, top)->pre_regs().rax != 0;
+    calls.h120 = h120.in(rec, top)->pre_regs().rax != 0;
     if (act) g.cam_q = g.cam_q_dive = camq.in(rec, top)->pre_regs().xmm_f(0);
     return State::Ok;
   }

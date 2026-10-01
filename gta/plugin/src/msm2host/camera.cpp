@@ -102,23 +102,23 @@ void HostCamera::pitchLimits(float min, float max, CameraWorld& w) {
 void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
     cam::FollowControllerGame g{};
     w.controller(ctrl_, snap, g);
-    double t = w.time();
-    g.swing_world.follower = hasFollower_;
-    g.swing_world.follow_active = g.swing_world.follow_active && !overrideLive();
+    const double t = w.time();
+    time_ = t;
+    followWorld_ = g.swing_world.follow_active;
     if (hasFollower_) {
-        g.swing_world.follow_active = g.swing_world.follow_active && cam::FollowModifierFollower_Idle(follower_.m, t);
         g.swing.cam_q = cam::FollowModifierFollower_SinceInput(follower_.m, t);
         cam::FollowModFollower dive = follower_.m;
         cam::FollowModifierFollower_ClearInputTime(dive);
         g.swing.cam_q_dive = cam::FollowModifierFollower_SinceInput(dive, t);
     }
-    reads_ = {g.swing.cam_q, g.swing.cam_q_dive, g.swing_world.follow_active};
+    inputNow_ = false;
     cam::FollowControllerOut out;
     cam::FollowController_Update(ctrl_, snap, g, out);
     const cam::SwingCamUpdateOut& s = out.swing;
+    reads_.cam_q = inputNow_ && !s.dive_start ? 0.0f : g.swing.cam_q;
+    reads_.cam_q_dive = g.swing.cam_q_dive;
     if (hasFollower_) {
         cam::FollowModFollower& f = follower_.m;
-        if (s.aim.wallrun_release) cam::FollowModifierFollower_SetInputTime(f, t);
         if (s.dive_start) cam::FollowModifierFollower_ClearInputTime(f);
         if (s.pitch_set) {
             cam::FollowModifierFollower_SetPitch(f, s.pitch, kSwingCamOwner);
@@ -130,10 +130,7 @@ void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
             cam::FollowModifierFollower_SetInputTime(f, t);
         }
     }
-    if (s.aim.wallrun_release && !s.dive_start) reads_.cam_q = 0.0f;
-    if (s.aim.wallrun_release && hasFollower_) reads_.follow_active = false;
     if (s.roll_set) cam::CameraEffect_Set(rollFx_.roll, s.roll);
-    w.controllerDone(ctrl_, out);
     const float pitch[4] = {cam::FollowController_Output(ctrl_, w.pivotCamera(), lens_, mv_), -1.0f, -1.0f, -1.0f};
     cam::CameraEffect_Set(pitchFx_.pitch, pitch);
 }
@@ -198,12 +195,25 @@ bool HostCamera::settleRefused(int slot) const {
     return (slot == 0 || slot == 1 || slot == 3) && live_[5] && !ovr_[5].m.tf.destroy_on_complete;
 }
 
-bool HostCamera::settleSlot(int slot, const cam::CameraSettleDesc& d, double time) {
-    if (settleRefused(slot)) return false;
+uint32_t HostCamera::settleSlot(int slot, const cam::CameraSettleDesc& d, double time) {
+    if (settleRefused(slot)) return 0;
     ovr_[slot].m = cam::FollowModifierTargetSettle_Create(d, slot, time);
     ovr_[slot].m.tf.comp_flags = 1;
     live_[slot] = true;
-    return true;
+    handle_[slot] = ++lastHandle_;
+    return handle_[slot];
+}
+
+HostSettle* HostCamera::settle(uint32_t h) {
+    for (int i = 0; i < kOverrideSlots; i++)
+        if (live_[i] && h && handle_[i] == h) return &ovr_[i];
+    return nullptr;
+}
+
+bool HostCamera::followActive() {
+    reads_.follow_active =
+        followWorld_ && !overrideLive() && (!hasFollower_ || cam::FollowModifierFollower_Idle(follower_.m, time_));
+    return reads_.follow_active;
 }
 
 void HostCamera::foreignOverride(int slot) {

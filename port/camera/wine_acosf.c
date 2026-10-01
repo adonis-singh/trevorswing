@@ -1,5 +1,5 @@
 /* acosf of Wine's builtin ucrtbase (musl libm, libs/musl/src/math/acosf.c), used by the camera offset
- * 0x33435d0 through the CRT import acosf (0x506fcad). Not yet in port/math.
+ * 0x33435d0 through the CRT import acosf (0x506fcad).
  *
  * origin: FreeBSD /usr/src/lib/msun/src/e_acosf.c
  * Conversion to float by Ian Lance Taylor, Cygnus Support, ian@cygnus.com.
@@ -12,7 +12,7 @@
  * is preserved.
  * ====================================================
  */
-#include <immintrin.h>
+#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -27,8 +27,6 @@ static float from_word(uint32_t w) {
   memcpy(&f, &w, 4);
   return f;
 }
-
-static float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
 
 static const float pio2_hi = 1.5707962513e+00, /* 0x3fc90fda */
     pio2_lo = 7.5497894159e-08,                /* 0x33a22168 */
@@ -55,11 +53,11 @@ float msm2cam_wine_acosf(float x) {
   }
   if (hx >> 31) {
     float z = (1 + x) * 0.5f;
-    float s = sqrt_ss(z);
+    float s = sqrtf(z);
     return 2 * (pio2_hi - (s + (R(z) * s - pio2_lo)));
   }
   float z = (1 - x) * 0.5f;
-  float s = sqrt_ss(z);
+  float s = sqrtf(z);
   float df = from_word(word(s) & 0xfffff000);
   float c = (z - df * df) / (s + df);
   float w = R(z) * s + c;

@@ -132,11 +132,22 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
     x.clock_6f8 = h.time + t_.clock_6f8;
     x.actor = t_.actor;
     x.actor_live = true;
+    x.calls = &cam_->swingCalls();
+    w.wallrun_idle = h.wallRunIdle;
+    w.corner = h.corner;
     x.air_104 = at<msm2::Vec3>(h.tracker, 0x104);
     x.air_110 = at<msm2::Vec3>(h.tracker, 0x110);
     x.air_11c = at<msm2::Vec3>(h.tracker, 0x11c);
+    // 0x9bf480 finds the level's volume entities of ClassInfo 0xae76490 (list 0xc0bd340) around the actor: the GTA
+    // world has none. 0x35137d0 is identity unless the velocity object's platform handle (+0x740) resolves: the host
+    // has no MSM2 platforms.
     x.air_q = {0, 0, 0, 1};
     for (int i = 0; i < 3; i++) x.air_cfg[i] = t_.air_cfg[i];
+    if (h.probe) {
+        x.aim_h = 1;
+        x.aim_88 = h.probe88;
+        x.aim_f50 = h.wallTop;
+    }
     g.pivot.q = {0, 0, 0, 1};
     g.pivot.target = {0, 1, 0};  // Norm(component +0x60c): the hosted states keep the hero upright
     g.pivot.cam = h.xform;
@@ -151,11 +162,6 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
     // The mode 1 component is the HeroTraversalTracker: charge jump charge +0x2fc while +0x76e bit 0 (0xf34cb0).
     g.m1_target = (h.tracker[0x76e] & 1) ? at<float>(h.tracker, 0x2fc) : 0.0f;
     g.m1_cfg = &t_.m1_cfg;
-}
-
-void GtaCameraWorld::controllerDone(cam::FollowController& c, const cam::FollowControllerOut& out) {
-    if (c.swingcam.air) unhosted("SwingCam airborne sub-state (wall run)");
-    if (out.swing.aim.op != cam::SwingCamAimOut::None) unhosted("wall run aim context");
 }
 
 void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
@@ -251,8 +257,8 @@ ZipCamera::Reaim ZipCamera::reaim(const msm2::Vec3& dir, bool toEntity, bool f30
     const cam::WebZipReaimOut o = cam::WebZip_CameraReaim(in);
     Reaim r{o.f310, o.add, 0};
     if (!o.add) return r;
-    if (!cam_.settleSlot(0, o.desc, time)) return r;
-    r.handle = 1;
+    r.handle = cam_.settleSlot(0, o.desc, time);
+    if (!r.handle) return r;
     cam_.swingPitchToTarget();
     cam_.followerInputNow(time);
     return r;

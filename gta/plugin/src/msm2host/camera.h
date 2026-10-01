@@ -43,12 +43,10 @@ public:
     virtual ~CameraWorld() = default;
     // Game time 0x14c10e6e0 of the frame.
     virtual double time() = 0;
-    // FollowController::Update inputs. The host camera fills g.swing.cam_q / cam_q_dive from its Follower and
-    // ANDs g.swing_world.follow_active (set by the world: cm+0x1a8 is the active camera) with no live override slot
-    // and the Follower's test.
+    // FollowController::Update inputs. The host camera fills g.swing.cam_q / cam_q_dive from its Follower; the world
+    // sets g.swing_world.follow_active (cm+0x1a8 is the active camera, HostCamera::followActive) and points
+    // g.swing_world.calls at HostCamera::swingCalls() or its own answers.
     virtual void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) = 0;
-    // Engine calls requested by the update; may set the handles the engine creates (swingcam.h_120).
-    virtual void controllerDone(cam::FollowController& c, const cam::FollowControllerOut& out) = 0;
     // The camera object vf 0x120 matrix read by the Output pivot.
     virtual msm2::Mat4 pivotCamera() = 0;
     virtual void frameA(const cam::FollowCameraMover& mv, cam::MoverFrameAGame& g) = 0;
@@ -139,7 +137,8 @@ public:
     void removePitch() { matrix_ = cam::CameraPitchEffect_Remove(pitchFx_, matrix_); }
     cam::CameraRollEffect& rollEffect() { return rollFx_; }
     cam::CameraPitchEffect& pitchEffect() { return pitchFx_; }
-    // Follower reads of the last FollowController update (SwingCam: 0x105d280, 0x105e120), as SwingCam made them.
+    // Follower reads of the last FollowController update (SwingCam: 0x105d280, 0x105e120 by followActive()), as
+    // SwingCam made them.
     struct FollowerReads {
         float cam_q, cam_q_dive;
         bool follow_active;
@@ -160,10 +159,10 @@ public:
     // Override camera slots of the main camera (cm+0x220 + 4 * slot); only TargetSettles are hosted. A slot's
     // modifier leaves once its update removed it (comp_flags bit 1, at the end of frameB).
     static constexpr int kOverrideSlots = 6;
-    // 0x105fce0: false (handle 0) for slot 0, 1 or 3 while slot 5 holds a modifier without destroy_on_complete,
-    // else 0x105fa00 replaces the slot's modifier with a TargetSettle from d. (Its test of slot 1 for slot 0 also
-    // needs the comp state [[cm+0x78]+0x120]+0x68 == 2, which the host never has.)
-    bool settleSlot(int slot, const cam::CameraSettleDesc& d, double time);
+    // 0x105fce0: handle 0 for slot 0, 1 or 3 while slot 5 holds a modifier without destroy_on_complete, else
+    // 0x105fa00 replaces the slot's modifier with a TargetSettle from d and the slot's new handle. (Its test of slot
+    // 1 for slot 0 also needs the comp state [[cm+0x78]+0x120]+0x68 == 2, which the host never has.)
+    uint32_t settleSlot(int slot, const cam::CameraSettleDesc& d, double time);
     // 0x105fce0 from a caller the host does not run: when the write is accepted, 0x105fa00 removes the slot's
     // modifier (the new one is not the host's).
     void foreignOverride(int slot);
@@ -171,6 +170,21 @@ public:
     void clearSlot(int slot, bool complete);
     HostSettle* overrideSlot(int slot) { return live_[slot] ? &ovr_[slot] : nullptr; }
     bool overrideLive() const;
+    // The live slot modifier with handle h (0x29bd7b0), or null.
+    HostSettle* settle(uint32_t h);
+    // 0x105e120 at this point of the running FollowController update: the world's g.swing_world.follow_active, no
+    // live override slot, and the Follower (when there is one) idle. Kept in followerReads().
+    bool followActive();
+    // SwingCam's HeroCameraManager calls on this camera, for g.swing_world.calls.
+    cam::SwingCamCalls& swingCalls() {
+        swingCalls_.c = this;
+        return swingCalls_;
+    }
+    // SwingCam BaseOffset's 0x105f7f0 inside the running update (its 0x105d280 read is then 0).
+    void swingInputNow() {
+        inputNow_ = true;
+        followerInputNow(time_);
+    }
     // FollowController forced mode request slots: 0xf7df50, 0xf7bfc0.
     void forceMode(int32_t mode, int slot) { cam::FollowController_ForceMode(ctrl_, mode, slot); }
     void clearMode(int slot) { cam::FollowController_ClearMode(ctrl_, slot); }
@@ -200,6 +214,22 @@ public:
     msm2::Mat4& targetMatrix() { return targetMat_; }
 
 private:
+    struct SwingCalls final : cam::SwingCamCalls {
+        HostCamera* c = nullptr;  // set by swingCalls()
+        bool aimLive(uint32_t h) override { return c->settle(h) != nullptr; }
+        void aimUpdate(uint32_t h, const msm2::Vec3& dir, float a, float b, float cc) override {
+            cam::FollowModifierTargetFacing_Retarget(c->settle(h)->m.tf, dir, a, b, cc);
+        }
+        uint32_t aimCreate(const cam::CameraSettleDesc& d) override { return c->settleSlot(0, d, c->time_); }
+        // Whether slot 0 holds it (0x105c380(cm, 0, 0)) or another slot (0x29ba570), the modifier leaves.
+        void aimRelease(uint32_t h) override {
+            if (HostSettle* s = c->settle(h)) c->live_[s - c->ovr_] = false;
+        }
+        void inputNow() override { c->swingInputNow(); }
+        bool followActive() override { return c->followActive(); }
+        bool resolves(uint32_t h) override { return c->settle(h) != nullptr; }
+    };
+
     void bind(cam::MoverPosGame& g);
     void controllerUpdate(bool snap, CameraWorld& w);
     void select(CameraWorld& w);
@@ -217,6 +247,12 @@ private:
     bool hasFollower_ = false;
     HostSettle ovr_[kOverrideSlots];
     bool live_[kOverrideSlots] = {};
+    uint32_t handle_[kOverrideSlots] = {};
+    uint32_t lastHandle_ = 0;
+    SwingCalls swingCalls_;
+    double time_ = 0;          // world time of the running FollowController update
+    bool followWorld_ = true;  // its g.swing_world.follow_active
+    bool inputNow_ = false;    // its SwingCam called 0x105f7f0
     cam::CameraRollEffect rollFx_;
     cam::CameraPitchEffect pitchFx_;
     FollowerReads reads_{};

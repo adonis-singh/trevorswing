@@ -175,11 +175,11 @@ int main(int argc, char** argv) {
           w.actor_live = true;
         }
         in.air.fill(w, c);
-        SwingCamAimOut out;
-        SwingCam_BaseOffset(m, f.cfg, c.pre_regs().xmm_f(3), w, out);
-        if (out.op == SwingCamAimOut::Create) m.h_120 = want.h_120;
+        in.calls.begin(c);
+        w.calls = &in.calls;
+        SwingCam_BaseOffset(m, f.cfg, c.pre_regs().xmm_f(3), w);
         camtest::eq_words(chk, m, want, "m", c.frame);
-        if (in.air.present) in.air.check(chk, out, c);
+        if (in.air.present) in.calls.check(chk);
       }
       if (air) std::printf("  base: %llu airborne calls without airborne hooks (counted as mismatches)\n", (unsigned long long)air);
     }
@@ -205,9 +205,8 @@ int main(int argc, char** argv) {
         }
         bool live = st == camtest::SwingInputs::State::Ok;
         SwingCam_Update(m, r.xmm_f(1), act, snap, live ? in.cfg : no_cfg, blk, in.g, in.w, out);
-        if (out.aim.op == SwingCamAimOut::Create) m.h_120 = want.h_120;
         camtest::eq_words(chk, m, want, "m", c.frame);
-        if (live && in.air.present) in.air.check(chk, out.aim, *in.base_call);
+        if (live && in.air.present) in.calls.check(chk);
         if (live) camtest::eq_words(chk, blk, camtest::load<CamBlock>(c.post_dump("blk")), "blk", c.frame);
       }
       if (air) std::printf("  update: %llu airborne calls without airborne hooks (counted as mismatches)\n", (unsigned long long)air);

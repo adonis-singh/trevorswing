@@ -147,7 +147,31 @@ struct RecordedWorld final : msm2host::CameraWorld {
 
   double time() override { return ts::at<double>(swingcam.need(rec, *call).pre_dump("time"), 0); }
 
-  void controller(const FollowController&, bool, FollowControllerGame& g) override { g = ci.g; }
+  // SwingCam's calls answered from the recording; the host's Follower gets BaseOffset's 0x105f7f0, and the host's own
+  // 0x105e120 is kept (HostCamera::followerReads) for the comparison with the recorded read.
+  struct Calls final : SwingCamCalls {
+    SwingCamCalls* rec = nullptr;
+    msm2host::HostCamera* host = nullptr;
+    bool aimLive(uint32_t h) override { return rec->aimLive(h); }
+    void aimUpdate(uint32_t h, const Vec3& dir, float a, float b, float c) override { rec->aimUpdate(h, dir, a, b, c); }
+    uint32_t aimCreate(const CameraSettleDesc& d) override { return rec->aimCreate(d); }
+    void aimRelease(uint32_t h) override { rec->aimRelease(h); }
+    void inputNow() override {
+      rec->inputNow();
+      host->swingInputNow();
+    }
+    bool followActive() override {
+      host->followActive();
+      return rec->followActive();
+    }
+    bool resolves(uint32_t h) override { return rec->resolves(h); }
+  } calls;
+  void controller(const FollowController&, bool, FollowControllerGame& g) override {
+    g = ci.g;
+    calls.rec = g.swing_world.calls;
+    calls.host = host;
+    g.swing_world.calls = &calls;
+  }
   Mat4 pivotCamera() override { return camtest::load<Mat4>(pm.need(rec, outh.need(rec, *call)).pre_dump("m")); }
 
   // Without cam_sel (older recordings) every choice is the host's current asset.
@@ -243,10 +267,6 @@ struct RecordedWorld final : msm2host::CameraWorld {
     std::fprintf(stderr, "frame %llu: the host creates a Follower the recording does not have\n", (unsigned long long)call->frame);
     std::abort();
   }
-  void controllerDone(FollowController& c, const FollowControllerOut& out) override {
-    if (out.swing.aim.op == SwingCamAimOut::Create) c.swingcam.h_120 = ctrl_of(*call, true).swingcam.h_120;
-  }
-
   void position(MoverPosGame& g) {
     const ts::Call& p = *pos.in(rec, *call);
     g = in.pos(p);
@@ -408,17 +428,20 @@ int main(int argc, char** argv) {
          fx_rr = camtest::calls_if(rec, "fx_roll_rm"), fx_pr = camtest::calls_if(rec, "fx_pitch_rm");
     camtest::Hook fx_gate{rec, "fx_active"};
     // Override cameras 0x105fce0 (cm_ovr_ctx; the first stack word is the return address). The WebZip entry
-    // re-aim's (0x1395284) is hosted: the GTA pass creates the host's slot from the recorded description. The
-    // other callers are not ported: the GTA pass does not host their frames, from the call to the end of the
-    // TargetSettle run (mod_tsettle on consecutive frames) that follows it, and the write drops the host's slot.
+    // re-aim's (0x1395284) is hosted: the GTA pass creates the host's slot from the recorded description. SwingCam's
+    // wall-run aim context (0xf7836d) is the host camera's own call. The other callers are not ported: the GTA pass
+    // does not host their frames, from the call to the end of the TargetSettle run (mod_tsettle on consecutive
+    // frames) that follows it, and the write drops the host's slot.
     auto ovr_ctx = camtest::calls_if(rec, "cm_ovr_ctx");
-    auto zip_reaim = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base == 0x1395284; };
+    auto ovr_from = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base; };
+    auto zip_reaim = [&](const ts::Call& c) { return ovr_from(c) == 0x1395284; };
+    auto wallrun_aim = [&](const ts::Call& c) { return ovr_from(c) == 0xf7836d; };
     std::vector<std::pair<uint64_t, uint64_t>> ovr_off;
     {
       std::set<uint64_t> settle_frames;
       for (auto& c : camtest::calls_if(rec, "mod_tsettle")) settle_frames.insert(c.frame);
       for (auto& c : ovr_ctx)
-        if (!zip_reaim(c)) {
+        if (!zip_reaim(c) && !wallrun_aim(c)) {
           uint64_t e = c.frame;
           while (settle_frames.count(e + 1)) e++;
           ovr_off.push_back({c.frame, e});
@@ -526,7 +549,7 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> trk(0x800), glide(0x838);
     SwingDriver drv{};
     bool hosted = false, last_swing = false;
-    uint64_t n_hosted = 0, n_off = 0;
+    uint64_t n_hosted = 0, n_off = 0, n_wall = 0;  // n_wall: hosted controller updates in the wall-run states (macro 4)
     Where d_ctrl, d_mv, d_coll, d_fol;  // GTA pass: words the hosted calls get wrong
     auto C = [&](size_t i) -> ts::Checker& { return gta && !hosted ? off[i] : chk[i]; };
     auto world = [&]() -> msm2host::CameraWorld& {
@@ -557,6 +580,12 @@ int main(int argc, char** argv) {
       hero.swingState = g.swing.swing;
       hero.jumpState = g.swing.jump;
       hero.fallDive = g.swing.fall_dive;
+      hero.wallRunIdle = g.swing.wallrun_idle;
+      hero.corner = g.swing.corner;
+      // The wall probe as 0xf77ad0 read it (aim_comp, aim_f50; swingcam_aim's h_aim when it ran).
+      hero.probe = g.swing_world.aim_h != 0;
+      hero.probe88 = g.swing_world.aim_88;
+      hero.wallTop = g.swing_world.aim_f50;
       for (auto& v : hero.move) v = {};
       if (const ts::Call* k = pv_comp.in(rec, c)) {
         hero.move[0] = camtest::load<Vec3>(k->pre_dump("p"));
@@ -632,7 +661,7 @@ int main(int argc, char** argv) {
         continue;
       }
       if (hn == "cm_ovr_ctx") {
-        if (!gta) continue;
+        if (!gta || wallrun_aim(c)) continue;
         if (!zip_reaim(c)) {
           host.foreignOverride(int(c.pre_regs().r8));
           continue;
@@ -758,10 +787,12 @@ int main(int argc, char** argv) {
           // hosted macro states (abilities_ground: mode 6 after a beam, macro 0x20).
           auto world_mode = [](int32_t mode) { return mode != 2 && mode != 6 && mode != 7 && mode != 0xf; };
           // The GTA world has no updrafts (0x1442db0 is true only with one).
-          hosted = (m == 0 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020 || m == 0x10000000) &&
+          hosted = (m == 0 || m == 4 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020 ||
+                    m == 0x10000000) &&
                    !ci.g.swing.ws_flag && world_mode(host.controller().mode) && world_mode(want.mode) && !in_ovr_off(c.frame) &&
                    !combat_frames.count(c.frame) && !other_target_frames.count(c.frame);
           (hosted ? n_hosted : n_off)++;
+          n_wall += hosted && m == 4;
           if (hosted) {
             hero_update(c);
             hero.settingsSwing = en ? last_swing : hero.swingState;
@@ -812,7 +843,12 @@ int main(int argc, char** argv) {
           }
         }
         FollowController got = host.controller();
-        if (gta) got.m1_h = want.m1_h;  // engine component handle: the GTA world's is its own number
+        // Engine handles: the GTA world numbers its own (only whether one is set is compared).
+        if (gta) {
+          got.m1_h = want.m1_h;
+          if (!got.swingcam.h_aim == !want.swingcam.h_aim) got.swingcam.h_aim = want.swingcam.h_aim;
+          if (!got.swingcam.h_120 == !want.swingcam.h_120) got.swingcam.h_120 = want.swingcam.h_120;
+        }
         if (gta && hosted) diff(got, want, d_ctrl);
         camtest::eq_words(C(0), got, want, "ctrl", c.frame);
         camtest::eq_words(C(1), host.lensFov(), lens_of(fs.post_dump("lens")), "fov", c.frame);
@@ -910,8 +946,8 @@ int main(int argc, char** argv) {
       std::printf("  camera matrix changed outside the camera before %llu effect calls (synced to the recording)\n",
                   (unsigned long long)fx_moved);
     if (gta) {
-      std::printf("  GTA world: %llu calls hosted, %llu on states it does not host\n", (unsigned long long)n_hosted,
-                  (unsigned long long)n_off);
+      std::printf("  GTA world: %llu calls hosted (%llu controller updates in the wall-run states), %llu on states it does not host\n",
+                  (unsigned long long)n_hosted, (unsigned long long)n_wall, (unsigned long long)n_off);
       for (auto [what, d] : {std::pair{"controller", &d_ctrl}, {"mover", &d_mv}, {"collision", &d_coll}, {"Follower", &d_fol}}) {
         if (d->empty()) continue;
         std::printf("  GTA world gets wrong: %s (offset: calls):", what);

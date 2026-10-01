@@ -156,6 +156,13 @@ FollowModSettle FollowModifierTargetSettle_Create(const CameraSettleDesc& d, int
   return s;
 }
 
+void FollowModifierTargetFacing_Retarget(FollowModTF& m, const Vec3& dir, float a, float b, float c) {
+  m.vel_dir = dir;
+  m.yaw_acc = m.pitch_acc = a;
+  m.yaw_dec = m.pitch_dec = b;
+  m.yaw_vmax = m.pitch_vmax = c;
+}
+
 WebZipReaimOut WebZip_CameraReaim(const WebZipReaimIn& in) {
   const float zero = 0.0f, one = F(0x3f800000);
   Vec3 dir = in.to_entity ? Norm(in.target - in.actor_pos) : in.dir;

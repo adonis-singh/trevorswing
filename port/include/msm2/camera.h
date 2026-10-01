@@ -19,8 +19,32 @@ struct ActorClock {  // 0x18
 static_assert(sizeof(ActorClock) == 0x18);
 double ActorTime(const ActorClock& a, double clock);
 
+struct CameraSettleDesc;
+
+// The HeroCameraManager (cm = [m+0x10]) and aim context calls of SwingCam::Update whose results the rest of the
+// update reads, made at the point the original makes them.
+struct SwingCamCalls {
+  // 0xf77ad0: handle h (m.h_120) resolves to the aim context class 0xae74760.
+  virtual bool aimLive(uint32_t h) = 0;
+  // 0xf77ad0 on the live aim context h: 0x9ad7c0(ctx, dir), then ctx vf 0x80(a, b, c).
+  virtual void aimUpdate(uint32_t h, const Vec3& dir, float a, float b, float c) = 0;
+  // 0xf77ad0: 0x105fce0(cm, &handle, 0, d); the handle, 0 when refused.
+  virtual uint32_t aimCreate(const CameraSettleDesc& d) = 0;
+  // 0xf73890 for a nonzero m.h_120 = h: when h resolves, 0x105c380(cm, 0, 0) if cm+0x220 == h, else 0x29ba570.
+  virtual void aimRelease(uint32_t h) = 0;
+  // BaseOffset: 0x105f7f0(cm), the Follower's input time set to now.
+  virtual void inputNow() = 0;
+  // 0x105e120 as SwingCam_Pitch reads it (active only): the follow camera is the active camera, no override slot
+  // is live and the Follower is idle.
+  virtual bool followActive() = 0;
+  // 0x29bd7b0(&m.h_120) after BaseOffset: the handle resolves.
+  virtual bool resolves(uint32_t h) = 0;
+  virtual ~SwingCamCalls() = default;
+};
+
 // Engine query results read by the SwingCam module during one update.
 struct SwingCamWorld {
+  SwingCamCalls* calls = nullptr;  // SwingCam_Update, SwingCam_BaseOffset and SwingCam_WallRunAim
   // HeroStateSwingLocal component of the hero, when it exists (looked up by 0xf76160 / 0xf75c60).
   bool has_swing = false;
   float swing_turn_rate = 0;  // HeroStateSwingLocal +0x634, deg/s, signed
@@ -30,11 +54,8 @@ struct SwingCamWorld {
   float glide_turn = 0;    // +0x560 (0x143cd00)
   float glide_774 = 0;     // +0x774 (0x143ccf0)
   uint8_t glide_state = 0; // +0x770 (0x143cbc0)
-  // HeroCameraManager 0x105e120: the follow camera is the active camera (no override camera).
+  // 0x105e120 as SwingCam_Pitch reads it (SwingCam_Update takes it from calls->followActive()).
   bool follow_active = true;
-  // cm+0x1a8 has a Follower: a BaseOffset 0x105f7f0 (aim.wallrun_release) earlier in the update makes 0x105e120
-  // false.
-  bool follower = false;
   // Pitch clamp 0xf739a0 against camera pitch-limit volumes, replayed: null when no volume applies.
   struct PitchClamp {
     float out, w, pitch;  // result pitch, m+0x2e4, m+0x2e8
@@ -58,21 +79,6 @@ struct SwingCamWorld {
   uint32_t aim_h = 0;              // m.h_aim after its lookup (by type 0xb1f48c0 when stale)
   bool aim_88 = false;             // that component's +0x88
   float aim_f50 = 0;               // 0xf50bd0 of it, read when !aim_88, sub-state 1 and elapsed > 1.1*dt
-  bool aim_live = false;           // m.h_120 resolves to the aim context class (0xae74760)
-};
-
-// HeroCameraManager and aim context calls of BaseOffset 0xf77810, for the host to apply.
-struct SwingCamAimOut {
-  // 0xf73890 with m.h_120 set: resolve it; 0x105c380(cm, 0, 0) when cm+0x220 == handle, else 0x29ba570.
-  bool release = false;
-  uint32_t release_handle = 0;
-  bool wallrun_release = false;  // 0x105f7f0(cm)
-  // 0xf77ad0: Update = 0x9ad7c0(ctx, dir) then ctx vf 0x80(a, b, c). Create = 0x105fce0(cm, &weight, 0,
-  // params): params dir, a, b, c, 0.5, 0, 0, 0, -1, 0.5, p30, 0x6a, "Aim Context Wall Run", 2. The host
-  // stores the returned handle in m.h_120.
-  enum Op : uint8_t { None, Update, Create } op = None;
-  Vec3 dir{};
-  float a = 0, b = 0, c = 0, weight = 0, p30 = 0;
 };
 
 // 0xf75120: FOV channel (m.fov, m.fov_vel).
@@ -91,15 +97,13 @@ void SwingCam_Pitch(SwingCam& m, float dt, bool active, const HeroSwingCameraCon
 void SwingCam_Roll(SwingCam& m, float dt, bool active, const HeroSwingCameraConfig& cfg, const SwingCamWorld& w);
 // 0xf77810: base offset (m.base toward m.base_to, sub-state StateValue m.sub), the airborne sub-state
 // (0xf78a50 directions, 0xf785d0 target, 0xf77ad0 wall-run aim context) and the Z override timer.
-void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w,
-                         SwingCamAimOut& out);
+void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
 // 0xf78a50 (m, changed, dt): airborne directions (m.air_*), no-op unless m.air.
 void SwingCam_AirDirs(SwingCam& m, bool changed, float dt, const SwingCamWorld& w);
 // 0xf785d0 (m, cam, changed, dt): airborne base_to.
 void SwingCam_AirTarget(SwingCam& m, const Mat4& cam, bool changed, float dt, const SwingCamWorld& w);
 // 0xf77ad0 (m, changed, cam, dt): wall-run aim context while airborne.
-void SwingCam_WallRunAim(SwingCam& m, bool changed, const Mat4& cam, float dt, const SwingCamWorld& w,
-                         SwingCamAimOut& out);
+void SwingCam_WallRunAim(SwingCam& m, bool changed, const Mat4& cam, float dt, const SwingCamWorld& w);
 // 0xf73510: blend of the result block toward the slipstream camera context (m.slip_w). No-op unless the
 // context is active; the active body is not ported (aborts).
 void SwingCam_Blend(SwingCam& m, CamBlock& blk, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w);
@@ -120,7 +124,6 @@ struct SwingCamUpdateGame {
   bool ws_flag = false;  // 0x1442db0(wingsuit glide state)
   float ws_29c = 0;      // wingsuit glide state +0x5e8
   Mat4 actor_mat, cam_mat;  // h_actor transform (identity without it), HeroCameraManager vf 0x80
-  bool h120 = false;        // handle m.h_120 resolves
   // HeroCameraManager 0x105d280 (FollowModifierFollower_SinceInput); cam_q_dive: the same after the dive-start
   // reset 0x1061950 (input_time 0), read instead when the dive starts this frame.
   float cam_q = 0, cam_q_dive = 0;
@@ -134,7 +137,6 @@ struct SwingCamUpdateOut {
   bool deactivate = false;   // 0x105c440, 0x105f7f0 and the h_120 release in 0xf73890
   bool roll_set = false;     // 0x9be2c0 on the camera +0x1a8 object (past the !was_active && !active return)
   float roll[4] = {};        // its m.roll, m.roll_gain/damp/speed
-  SwingCamAimOut aim;        // BaseOffset
 };
 
 // 0xf74650 SwingCam::Update(m, dt, active, snap): hero state flags and timers, the sub-updates above, the
@@ -755,6 +757,9 @@ static_assert(sizeof(CameraSettleDesc) == 0x48 && offsetof(CameraSettleDesc, tol
 // (FollowModifierTargetFacing init 0x9ad000 with start_time = (float)time, then mode, delay, min_active = 0,
 // moving_time = 2) and the desc setters. Fields the init does not write stay zero; the debug name is not kept.
 FollowModSettle FollowModifierTargetSettle_Create(const CameraSettleDesc& d, int slot, double time);
+// FollowModifierTargetFacing 0x9ad7c0 (vel_dir = dir), then vf 0x80 0x9ad610: vf 0x88 0x9ad680 (yaw acc, dec, vmax)
+// and vf 0x90 0x9ad6a0 (pitch acc, dec, vmax) = a, b, c.
+void FollowModifierTargetFacing_Retarget(FollowModTF& m, const Vec3& dir, float a, float b, float c);
 
 // HeroStateWebZipLocal vf19 0x1394c10, the camera re-aim it asks of HeroCameraManager 0x105fce0 (slot 0) when
 // 0x105e270 is true and the driver has no +0x30d.

@@ -114,7 +114,6 @@ int main(int argc, char** argv) {
       }
       FollowControllerOut out;
       FollowController_Update(ctrl, (r.r8 & 0xff) != 0, ci.g, out);
-      if (out.swing.aim.op == SwingCamAimOut::Create) ctrl.swingcam.h_120 = want.swingcam.h_120;
       camtest::eq_words(cu, ctrl, want, "ctrl", c.frame);
     }
     cu.checked += unported;

@@ -445,8 +445,23 @@ when wall-run idle with `m+0x1cf` set, 0x105f7f0(cm) is called; `m+0x1cf` is cle
   `m+0x44 ? 0 : Sat((state time - 0.25) / 0.41)`: a/b/c = `((K - K b0) Sat((e-30)/45) - L) wt + M` with
   (K, L, M) = (770, 670, 800), (330, 270, 300), (840, 340, 400) (`+0x1b0` triple while `+0x1cd`). Unless
   `+0x1cc`: the live aim context (handle `+0x120`, class 0xae74760) gets 0x9ad7c0(dir) and vf 0x80(a, b,
-  c); otherwise 0x105fce0(cm, &wt, 0, {dir, a, b, c, 0.5, 0, 0, 0, -1, 0.5, up.y > 0.7 ? 0.5 : -1, 0x6a,
-  "Aim Context Wall Run", 2}) creates one and its handle goes to `+0x120`.
+  c); otherwise 0x105fce0(cm, &h, 0, {dir, a, b, c, 0.5, 0, 0, 0, -1, 0.5, up.y > 0.7 ? 0.5 : -1, 0x6a,
+  "Aim Context Wall Run", 2}) creates one and its handle h goes to `+0x120` (the slot `&h` reuses held wt).
+  The aim context is a FollowModifierTargetSettle (vtable 0x5380e18): 0x9ad7c0 writes the target direction
+  (+0x60), vf 0x80 0x9ad610 calls vf 0x88 0x9ad680 (yaw acc/dec/vmax +0x104..) and vf 0x90 0x9ad6a0 (pitch
+  +0x110..) with (a, b, c) (`FollowModifierTargetFacing_Retarget`).
+- **Engine reads of the airborne path.** 0x9bf480(pos, &d): walks the level's volume entities of ClassInfo
+  0xae76490 (list 0xc0bd340, shape byte +0x5f == 2), tests the point inside one (0x2df8f30, margin 0.5) with
+  entity flag bit 0 at +0x10, and gives the volume component's +0x4c as d. 0x35137d0(obj, &q): identity unless
+  the object's platform handle +0x740 resolves, then that platform's rotation (0x3534300, or 0x35342e0 under
+  +0x624 / +0x21b conditions). Handle `+0x118` is the hero's WallContourProbe (docs/re/wall-probe.md); its
+  0xf50bd0 is `msm2::wallprobe::wall_top`: the start height of the first column 2 tap that missed or whose
+  dist fell more than hero config +0xb0 + +0xc8 below the previous one's, 1e30 when all 24 pass.
+- **Port interface.** The calls whose results the rest of the update reads (0xf77ad0's live test, update and
+  create, the 0xf73890 releases in BaseOffset and on deactivation, BaseOffset's 0x105f7f0, Pitch's 0x105e120
+  and the post-BaseOffset `+0x120` resolve) go through `SwingCamCalls` (SwingCamWorld::calls) at the point the
+  original makes them. The tests replay them (`RecordedSwingCamCalls`, tests/camera/inputs.h); the host
+  answers from HostCamera's override slots (`HostCamera::swingCalls`).
 
 ### SwingCam::Update 0xf74650 itself (`SwingCam_Update`)
 
@@ -948,7 +963,8 @@ Callers seen in recordings (dev/camera-set8 cm_ovr_ctx, set7 TargetSettle states
 - HeroStateZipJumpStartLocal (0x12f4dcc): rates 1080 / 240 / 800 times a scale, tolerance 0.5, yaw_off_max xmm6,
   timer xmm1, flags 0xc. Not ported.
 - SwingCam's wall-run aim contexts (0xf77ad0, through the aim_set call site): 70 degrees up, acc 800, dec 300,
-  vmax 400, tolerance 0.5, delay 0.5, timer 0.5 (or -1), flags 0x6a, mode 2. Wall run is not hosted.
+  vmax 400, tolerance 0.5, delay 0.5, timer 0.5 (or -1), flags 0x6a, mode 2. Hosted: SwingCam makes them
+  through `HostCamera::swingCalls` (slot 0, the slot's handle in m.h_120).
 
 Tests: camera_override checks the re-aim, +0x310, the 0x105fce0 call and the TargetSettle init against the first
 recorded TargetSettle state (start_time taken from it). It needs cam_sel for the ground asset; with DefaultPitch 10
@@ -963,8 +979,8 @@ exercised (pclamp_w is 0 at every recorded entry). On the host: `HostCamera::set
 - Override selection 0xf7d710 (replayed in the port); weapon (0x14) and camera volume (9) paths of the mode
   selection.
 - Pitch clamp volume query 0x145e410 (replayed).
-- Airborne queries replayed in the port: 0x9bf480 (distance query at the actor position), 0xf50bd0,
-  0x35137d0 (velocity quaternion).
+- Airborne queries replayed in the port tests: 0x9bf480 (volume distance), 0xf50bd0 (`wall_top`, no oracle
+  yet), 0x35137d0 (velocity quaternion); the GTA host answers them as "Airborne sub-state" describes.
 - Deadzone / response processing that produces the right stick binding values.
 - PostSwingDelay / PostSwingRampTime readers.
 - Name of ClassInfo 0xb24c040.

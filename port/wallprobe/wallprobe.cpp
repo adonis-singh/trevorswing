@@ -1123,4 +1123,17 @@ void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt) {
 
 uint32_t hit_entity(World& w, const Hit& h) { return h.entity >> 24 ? w.entity(h.entity & 0xffffff) : 0; }
 
+float wall_top(const WallContourProbe& p, const uint8_t* hc) {
+  float b0, c8;
+  std::memcpy(&b0, hc + 0xb0, 4);
+  std::memcpy(&c8, hc + 0xc8, 4);
+  const float drop = -(b0 + c8);
+  float prev = 0.0f;
+  for (const TapHit& t : p.tap2Hit) {
+    if (!t.hit || !(t.dist - prev >= drop)) return t.start.y;
+    prev = t.dist;
+  }
+  return std::bit_cast<float>(0x7149f2cau);
+}
+
 }  // namespace msm2::wallprobe

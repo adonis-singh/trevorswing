@@ -1,23 +1,15 @@
 // FollowCameraMover stick input (0x3345800) and HeroCameraManager vf20 (0x10595b0). docs/re/swing-camera.md.
 #include <stdexcept>
-#include <immintrin.h>
 
 #include <cstdlib>
 #include <cstring>
 
+#include "camutil.h"
 #include "msm2/camera.h"
 
 namespace msm2::camera {
+using namespace detail;
 namespace {
-
-float F(uint32_t b) {
-  float f;
-  std::memcpy(&f, &b, 4);
-  return f;
-}
-
-float floor_ss(float x) { return _mm_cvtss_f32(_mm_round_ss(_mm_setzero_ps(), _mm_set_ss(x), 1)); }
-float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
 
 // 0x3489b70(angle, exp, n, offset): pulls the angle toward the nearest of n sectors centred on offset +
 // k*2pi/n, by powf(distance from the sector edge, exp).

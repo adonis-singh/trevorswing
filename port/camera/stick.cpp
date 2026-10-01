@@ -1,25 +1,14 @@
 // Camera stick response: CameraCurve evaluation 0x3361540, stick to turn speed 0x33616c0 / 0x3361230 and the
 // FOV scaling 0x33611f0. docs/re/swing-camera.md.
-#include <immintrin.h>
-
 #include <cstring>
 
+#include "camutil.h"
 #include "msm2/camera.h"
 
 extern "C" float msm2cam_wine_atan2f(float y, float x);
 
 namespace msm2::camera {
-namespace {
-
-float F(uint32_t b) {
-  float f;
-  std::memcpy(&f, &b, 4);
-  return f;
-}
-
-float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
-
-}  // namespace
+using namespace detail;
 
 float CameraCurve_Eval(float x, const CameraCurve& c) {
   float x0 = 0.0f, y0 = 0.0f, x1 = 1.0f, y1 = 1.0f;

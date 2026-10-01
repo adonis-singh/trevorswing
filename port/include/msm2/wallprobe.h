@@ -382,6 +382,10 @@ void set_wall_normal(WallContourProbe& p, const Vec3& normal, const Vec3& offset
 // walk stops above reach - 0.01. True when the wall point has flag 0x200 or a tap was taken; false when a tap
 // below the stop fails the checks.
 bool ledge_point(WallContourProbe& p, World& w, Vec3& out);
+// 0xf50bd0, read by SwingCam's wall-run aim 0xf77ad0: the start height (start.y) of the first column 2 tap that
+// missed or whose dist fell below the previous tap's by more than hero config +0xb0 + +0xc8 (the first tap compares
+// with 0); 1e30 when all 24 pass. hc: World::heroConfig.
+float wall_top(const WallContourProbe& p, const uint8_t* hc);
 void sort_hits(HitList& r);                   // 0x2bf1b90
 uint32_t hit_entity(World& w, const Hit& h);  // CollResult_HitEntityId 0x2bf17e0: 0 for a handle without generation
 

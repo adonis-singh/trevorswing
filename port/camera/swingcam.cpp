@@ -1,20 +1,19 @@
 // SwingCam module sub-updates (HeroCameraManager +0xc98). Ported from the disassembly of
 // Spider-Man2.exe v1.131.0.0; docs/re/swing-camera.md section 3.
 #include <stdexcept>
-#include <immintrin.h>
 
 #include <cstdlib>
 #include <cstring>
 
+#include "camutil.h"
 #include "msm2/camera.h"
 
 namespace msm2::camera {
+using namespace detail;
 namespace {
 
-inline float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
 // vxorps with -0.0.
 inline float neg_bits(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) ^ 0x80000000u); }
-inline float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
 constexpr float kDeg2Rad = 0.017453292f;  // 0x3c8efa35
 
 // vpcmpeqd(flag, 0) + vblendvps: `flag ? a : b` on a byte flag.
@@ -664,8 +663,7 @@ void SwingCam_AirTarget(SwingCam& m, const Mat4& cam, bool changed, float dt, co
   m.base_to.x = (x - n) * wgt + n;
 }
 
-void SwingCam_WallRunAim(SwingCam& m, bool changed, const Mat4& cam, float dt, const SwingCamWorld& w,
-                         SwingCamAimOut& out) {
+void SwingCam_WallRunAim(SwingCam& m, bool changed, const Mat4& cam, float dt, const SwingCamWorld& w) {
   const float zero = 0.0f, one = 1.0f;
   const float k45 = F(0x3cb60b61);  // 1/45
   m.h_aim = w.aim_h;
@@ -726,7 +724,7 @@ void SwingCam_WallRunAim(SwingCam& m, bool changed, const Mat4& cam, float dt, c
     } else {
       Vec3 f = CamForward(cam);
       float d = Atan2(m.air_up.x, m.air_up.z) - Atan2(f.x, f.z);
-      float fl = _mm_cvtss_f32(_mm_round_ss(_mm_setzero_ps(), _mm_set_ss(d * F(0x3e22f983) + 0.5f), _MM_FROUND_TO_NEG_INF));
+      float fl = floor_ss(d * F(0x3e22f983) + 0.5f);
       m.wallrun_cam = fabs_bits(d - fl * F(0x40c90fdb)) * F(0x42652ee0) > 45.0f;
       if (!m.wallrun_cam) return;
     }
@@ -738,17 +736,23 @@ void SwingCam_WallRunAim(SwingCam& m, bool changed, const Mat4& cam, float dt, c
   float c = ((840.0f - b0 * 840.0f) * et - 340.0f) * wt + 400.0f;
   if (m.aim_ovr) a = m.aim_abc_ovr.x, b = m.aim_abc_ovr.y, c = m.aim_abc_ovr.z;
   if (m.aim_off) return;
-  out.op = w.aim_live ? SwingCamAimOut::Update : SwingCamAimOut::Create;
-  out.dir = dir;
-  out.a = a, out.b = b, out.c = c;
-  if (!w.aim_live) {
-    out.weight = wt;
-    out.p30 = F(0x3f333333) < m.air_up.y ? 0.5f : -1.0f;
+  if (w.calls->aimLive(m.h_120)) {
+    w.calls->aimUpdate(m.h_120, dir, a, b, c);
+    return;
   }
+  CameraSettleDesc d{};
+  d.dir = dir;
+  d.acc = a, d.dec = b, d.vmax = c;
+  d.tolerance = 0.5f;
+  d.min_active = -1.0f;
+  d.delay = 0.5f;
+  d.timer = F(0x3f333333) < m.air_up.y ? 0.5f : -1.0f;
+  d.flags = 0x6a;
+  d.mode = 2;
+  m.h_120 = w.calls->aimCreate(d);
 }
 
-void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w,
-                         SwingCamAimOut& out) {
+void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt, const SwingCamWorld& w) {
   uint8_t sub = m.air ? 1 : (m.wingsuit ? 2 : 0);
   bool changed = false;
   if ((int)sub != (int)(int8_t)m.sub) {
@@ -788,14 +792,11 @@ void SwingCam_BaseOffset(SwingCam& m, const HeroSwingCameraConfig& cfg, float dt
   m.z = dz + m.z;
 
   if (m.sub == 1 && !m.wallrun_idle) {
-    SwingCam_WallRunAim(m, changed, m.cam_mat, dt, w, out);
+    SwingCam_WallRunAim(m, changed, m.cam_mat, dt, w);
   } else {
-    if (m.h_120) {  // 0xf73890
-      out.release = true;
-      out.release_handle = m.h_120;
-    }
+    if (m.h_120) w.calls->aimRelease(m.h_120);
     m.h_120 = 0;
-    out.wallrun_release = m.wallrun_idle && m.wallrun_cam;
+    if (m.wallrun_idle && m.wallrun_cam) w.calls->inputNow();
     m.wallrun_cam = 0;
   }
 
@@ -905,14 +906,11 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
   m.actor_mat = g.actor_mat;
   m.cam_mat = g.cam_mat;
 
-  SwingCam_BaseOffset(m, cfg, dt, w, out.aim);
-  // The 0x105f7f0 of a wall run release sets the Follower's input time before 0x105e120 and 0x105d280 read it.
+  // BaseOffset's 0x105f7f0 (wall run release) sets the Follower's input time before 0x105d280 reads it.
+  const float cam_q_now = m.wallrun_idle && m.wallrun_cam ? zero : g.cam_q;
+  SwingCam_BaseOffset(m, cfg, dt, w);
   SwingCamWorld wr = w;
-  float cam_q_now = g.cam_q;
-  if (out.aim.wallrun_release) {
-    if (w.follower) wr.follow_active = false;
-    cam_q_now = zero;
-  }
+  if (active) wr.follow_active = w.calls->followActive();
   blk.v[1] = cfg.StandardPivotHeight;
   blk.v[2] = zero;
   blk.v[3] = zero;
@@ -939,7 +937,7 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
   }
   SwingCam_Blend(m, blk, cfg, dt, wr);
 
-  if (g.h120) {
+  if (w.calls->resolves(m.h_120)) {
     m.pitch = m.pitch_target;
     m.pitch_vel = zero;
   }
@@ -985,6 +983,7 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
   } else if (m.was_active) {
     out.deactivate = true;
     m.pitch = m.pitch_target;
+    if (m.h_120) w.calls->aimRelease(m.h_120);
     m.h_120 = 0;
   }
   m.was_active = active;

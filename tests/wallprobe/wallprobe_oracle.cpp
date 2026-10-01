@@ -546,6 +546,8 @@ const Site kSites[] = {
 #include "sites.inc"
     // Probe-internal call left out of the port: the wall state update (host input).
     {0xf563a2, 0xf56fe0, 0, 5},
+    // wall_top 0xf50bd0 (SwingCam's reader of the probe): its hero config call.
+    {0xf50bea, 0x107dd60, 0, 5},
 };
 
 void patch_sites() {
@@ -1141,6 +1143,30 @@ int test_random(Runner& run) {
       run.run_with(k, *p, w, 0, [&](WallContourProbe* q) {
         ((MSABI void (*)(void*, void*, const Vec3*, const Vec3*, uint8_t))RVA(0xf55f30))(q, nullptr, &n, &off, timed);
       }, [&](WallContourProbe& q, World&) { set_wall_normal(q, n, off, timed); }, "wall normal 0xf55f30", i);
+    }
+    {
+      // Column 2 dist steps around the drop limit -(config +0xb0 + +0xc8), misses and NaNs.
+      float c8 = r.chance(10) ? 0.0f : r.uni(0.0f, 2.0f), b0;
+      std::memcpy(&b0, w.config + 0xb0, 4);
+      const float lim = b0 + c8;
+      float d = 0.0f;
+      const bool pass = r.chance(20);  // every tap within the limit: 1e30
+      for (TapHit& t : p->tap2Hit) {
+        t.hit = uint8_t(pass || !r.chance(3));
+        t.start.y = r.uni(-5.0f, 40.0f);
+        const int pick = pass ? (r.chance(50) ? 3 : 5) : int(r.next() % 6);
+        d = pick == 0 ? d - lim : pick == 1 ? d - lim - 1e-4f : pick == 2 ? d - lim * r.uni(0.0f, 0.99f)
+            : pick == 3 ? d + r.uni(0.0f, 1.0f) : pick == 4 ? (r.chance(10) ? NAN : r.uni(-3.0f, 3.0f)) : d;
+        t.dist = d;
+      }
+      uint8_t old[4];
+      std::memcpy(old, w.config + 0xc8, 4);
+      std::memcpy(w.config + 0xc8, &c8, 4);
+      float ta, tb;
+      run.run_with(k, *p, w, 0, [&](WallContourProbe* q) { ta = ((MSABI float (*)(void*))RVA(0xf50bd0))(q); },
+                   [&](WallContourProbe& q, World& x) { tb = wall_top(q, x.heroConfig()); }, "wall top 0xf50bd0", i);
+      k.eq_bytes(span_of(&tb, 4), span_of(&ta, 4), "wall top", i);
+      std::memcpy(w.config + 0xc8, old, 4);
     }
     run.dt = r.chance(5) ? 0.0f : r.uni(0.005f, 0.1f);
     if (r.chance(5)) p->clearTimer = 0.1f - run.dt;
