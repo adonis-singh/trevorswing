@@ -615,8 +615,9 @@ and the applied camera settings. `tests/camhost/camera_host` drives it in a clos
 (state carried from call to call, engine reads replayed). It prints, per field, the words it had to copy in
 from the recording before a call: those are the writes the host does not make yet.
 
-Order per frame: `update()` = settings choice 0x1062ef0, then FollowController::Update 0xf7ee30 (Output
-0xf7be60 runs inside it); then `frameA()` (0x9999c0) and `frameB()` (0x999a50). CameraEnter 0x105ea30
+Order per frame: `update()` = mover stick config choice 0x1062c30, settings choice 0x1062ef0, then
+FollowController::Update 0xf7ee30 (Output 0xf7be60 runs inside it); then `targetUpdate()` (the camera's
+CameraTargetBlender, batch 0x3333460), `frameA()` (0x9999c0) and `frameB()` (0x999a50). CameraEnter 0x105ea30
 (HeroStateSwingLocal_OnEnter) = `enter()`: FollowController::Update (xmm1 = 0.001 is not read), then the
 settings choice; the caller then sets cm+0x80 = 1, cm+0x84 = 2.
 
@@ -668,9 +669,31 @@ uses another. No slot was used in the test set. Because the choice runs before F
 mode it reads is the one of the previous frame. In high_swings the airborne asset follows each release by a
 frame, and the swing asset takes over at CameraEnter.
 
-The camera reset 0x105f0e0 (15 callers: hero states, teleports) runs FollowController::Update with snap,
-resets the blender and the mover (0x99a5c0), and re-applies the current asset. Not in the host yet; in the
-test its FollowController calls count as unported.
+The camera reset 0x105f0e0 (25 call sites: hero states, teleports):
+- nothing when the override camera cm+0x200 is the camera system's active camera;
+- cm+0x1303 = 0;
+- when cm+0x1a8 is not the active camera: FollowController::Update (snap when the blend speed is 0, dt 0.01),
+  camera-system blend, blender 0x33336f0, mover 0x995030;
+- then always: 0x105def0 with the settings in force (highest slot cm+0x2d0..0x2c0, else cm+0x398), the mover
+  reset 0x99a5c0(mover, 1), and the mover stick config choice 0x1062c30. 0x99a5c0 runs the mover's vf 0xf0
+  0x999f60 (LookCameraMover::vf30 0x3343d60, follower+0x4fc = time + 0.001, vf 0x98 of the follower and
+  every modifier) only while mover+0x3d0 is clear, then sets it; it is 1 on every recorded frame.
+The host has the active-camera case as `HostCamera::reset` (it aborts if mover+0x3d0 is clear). In set3
+the only caller is Hero::HeroStateScaledAnimToLedge, from its camera callback (StateUpdateCameraCallbackEvent,
+dispatched by HeroCameraManager::Update through 0x29ba890 before the stick config choice), on every frame of
+the ledge pull-up (23 frames).
+
+Mover stick config choice 0x1062c30 (HeroCameraManager::Update before the settings choice, and the reset),
+when cm+0x1a8 is the current camera. The configs are CameraStickConfig refs at [[cm+0x78]+0x80]+0x48:
+- [[cm+0x78]+0x128]+0x68 set: +0x340 when [[cm+0x78]+0xa8] vf 0x60(0x10000), else +0x320 when the hero's
+  component 0xae8e5a0 has +0x48 set, else +0x2e0;
+- otherwise mode 8 → +0x360; cm+0x1303 → +0x2a0; cm+0x3a0 → +0x380; else +0x280.
+A different choice goes to the mover through 0x3346f60 (+0x50 config, +0x58 asset handle, +0x60 listener).
+The step refreshes the stick config copy from mover vf 0x58 0x3344290 (an override component's config) or
++0x50. Port: `MoverConfig_Select`; the host keeps the choice (`stickConfig()`) and hands it to the step.
+The cm+0x1ac camera branch (0x107dfd0, 0x107e000, 0x107dfb0) is not ported. Hook mv_sel (0x1062dc8) dumps
+the inputs; the vf 0x60 flag and the component test are not dumped, so the test derives them from the
+game's choice when +0x68 is set.
 
 The camera cut 0x105bf70(cm, blend time xmm1, direction r8, r9b) is called by hero states (0x104b8f0,
 0x104c100 twice, 0x1206b20, 0x1206d60, 0x13e3110, 0x13e38e0). When cm is the camera system's active camera,
@@ -697,11 +720,15 @@ component's target (vf 0x50), then the actor position. The batch 0x3333460 calls
   target after fall_delay, and writes position, delta and to_target.
 Test: tests/camera/camera_target (hooks ctb_update plus the mid-function reads ctb_dt, ctb_p, ctb_m,
 ctb_v, ctb_o, ctb_m2, ctb_v2, ctb_vel in camera.spec).
+The host owns the camera actor's blender (`HostCamera::blender()`): `targetUpdate()` runs the update with the
+host's camera matrix as the owner transform and the world's CameraTarget reads, and the mover pivots on its
+position in the frame of the target matrix. Hero states' setters (swing UpdateMotion's 0x3333e10, ...) go to
+`blender()`; camera_host replays them from the ctb_s_* hooks.
 
 Remaining external writes (camera_host on the 01:36 set) cover:
 - controller: swingcam vel_ovr, eb0 / eb8, +0x3e8 / +0x3f0, pivot / position fields, and SwingCam z / jump
   hold / aim / pitch overrides set by hero states;
-- mover: config swap (+0x50 / +0x58 / +0x60);
+- mover: +0x50 / +0x58 / +0x60 (the host chooses the config, but these hold engine addresses and handles);
 - collision dt / limits;
 - Follower input_time from other 0x105f7f0 callers.
 

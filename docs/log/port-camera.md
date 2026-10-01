@@ -2,6 +2,21 @@
 
 ## Handoff
 
+Update 2026-10-01 05:20 (camera-port). HostCamera now also owns the camera's CameraTargetBlender (8d4740a,
+7df103c: `targetUpdate()`, `CameraWorld::target`, the blender setters in port/camera/target_blender.cpp), the
+mover stick config choice 0x1062c30 (`MoverConfig_Select`, `update()` runs it first; the host hands its
+choice to the step, `CameraWorld::stickOverride` for override components) and the camera reset 0x105f0e0
+(`reset()`, active-camera case) (073d0a7). camera_host on dev/camera-set3: all 13 checks 0 mismatches,
+host_apply 3550/0 with the 23 resets replayed (Hero::HeroStateScaledAnimToLedge, ledge pull-up), host_target
+3547/0. set1 all 0; set2 only the 8 cuts (recorded before cam_cut). camera_target on set3 21274/0. Headcheck
+PASS 073d0a7. Queued: data/scratch/camera-port/set45.sh records dev/camera-set4 (zip_wall) and set5
+(high_swings) with the ctb_s_* setter hooks and mv_sel / mv_cfgswap (log set45.log); then run camera_host
+(host_stick check needs mv_sel) and every camera test on them. Build from a HEAD export
+(data/scratch/camera-port/head) while the shared tree has others' broken uncommitted files.
+Next: the GTA CameraWorld and camera_tuning.py snapshot; the hookup in swing-host's ported.cpp (update,
+targetUpdate, frameA, frameB, CameraTurn = turn(), CameraBlendRange / SetCameraBlendRange / TargetBlender on
+blender()); camera effects (roll / pitch); the remaining external writes (section 5a).
+
 Update 2026-10-01 03:52 (camera-port). Host camera: gta/plugin/src/msm2host/camera.{h,cpp}, the contract is in
 docs/re/swing-camera.md section 5a. HostCamera owns the Follower and the camera settings: the Follower API
 (20741f4), and the FollowCameraUserConfig choice and apply (f7472f4: 0x1062ef0, 0x105def0, 0x9ab960; enter()
