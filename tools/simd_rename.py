@@ -86,14 +86,18 @@ def rewrite(text, names, imm, unknown):
     for t, r in TYPES.items():
         text = re.sub(rf"\b{t}\b", r, text)
     text = re.sub(r"\b_MM_FROUND_(\w+)\b", lambda m: "simd::" + ROUND[m.group(1)], text)
-    lines, included = [], False
-    for line in text.split("\n"):
-        if re.fullmatch(r"\s*#\s*include\s*<\w*mmintrin\.h>\s*", line):
-            if not included:
-                lines.append('#include "tse/simd.h"')
-                included = True
-            continue
-        lines.append(line)
+    lines = text.split("\n")
+    intrin = [k for k, line in enumerate(lines) if re.fullmatch(r"\s*#\s*include\s*<\w*mmintrin\.h>\s*", line)]
+    if not intrin:
+        return text
+    lines = [line for k, line in enumerate(lines) if k not in intrin]
+    # with the file's quoted includes, else after its last system include
+    quoted = [k for k, line in enumerate(lines) if re.match(r'\s*#\s*include\s*"', line)]
+    system = [k for k, line in enumerate(lines) if re.match(r"\s*#\s*include\s*<", line)]
+    at = quoted[0] if quoted else system[-1] + 1 if system else intrin[0]
+    lines.insert(at, '#include "tse/simd.h"')
+    if not quoted and system:
+        lines.insert(at, "")
     return "\n".join(lines)
 
 

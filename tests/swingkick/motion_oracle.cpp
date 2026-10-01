@@ -14,7 +14,6 @@
 // targeting byte +0x1503e.
 // Needs the game files.
 #include <asm/prctl.h>
-#include <immintrin.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -26,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "tse/simd.h"
 #include "../math/pe.h"
 #include "msm2/abilities_swing_kick.h"
 
@@ -107,7 +107,7 @@ alignas(16) uint8_t g_teb[0x2000];
 alignas(16) uint8_t g_tls[0x200];
 void* g_tlsvec[4];
 void thread_setup() {
-  _mm_setcsr(_mm_getcsr() | 0x8040);
+  simd::setcsr(simd::getcsr() | 0x8040);
   uint64_t self = (uint64_t)g_teb;
   std::memcpy(g_teb + 0x30, &self, 8);
   *(int32_t*)(g_tls + 0x160) = 0x7fffffff;
