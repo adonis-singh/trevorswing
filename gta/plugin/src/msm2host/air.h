@@ -60,6 +60,7 @@ struct AirTuning {
     msm2::state::FallDiveConfig dive;
     float divePad;
     float fallCfgF10;  // 0xf3c610(actor, 0xb) +0x10
+    float diveCfgF10;  // 0xf3c610(actor, 0xc) +0x10 (TransitionFall with request +0x99 bit 0)
     msm2::tracker::FallSpeedConfig fallSpeed;  // HeroTraversalConfig +0x68..+0x77
     alignas(16) uint8_t mover[0x690];
     // tools/airdive_tuning.py snapshot (.tad next to the .tsair).
@@ -100,6 +101,7 @@ struct AirFrame {
     World* world;                         // the landing predictor's sweeps and rays
     msm2::camera::CameraTargetBlender* blender;  // the camera actor's blender (air trick lead)
     const uint8_t* swingCfg;              // HeroSwingConfig, 0x10a0 bytes
+    const uint8_t* heroA0;                // [cache+0x50] +0xa0..+0xaf (character bytes; vf27 reads +0xa0, +0xa8)
 };
 
 // What the swing side provides to the checks.

@@ -158,3 +158,27 @@
   swing_jump_chain. +0x104..+0x127 are written only by the ctor and 0xf331d0, whose callers are the wall-run
   processors (HeroStateWallRunJump vf20, HeroStateWallRunToLedge vf11, ...) on another job thread; the test now
   counts those words when MSM2's post differs from its pre instead of comparing them.
+
+## 2026-10-01 12:40: Jump vf27 / vf29 ported and hosted, layer-0 entity, mover contact time
+
+- JumpLocal vf27 0x12e9f30 (43f6bb3) and vf29 0x12ea620 (6dae693) in port/state/jump_exit.cpp. Every hosted
+  driver class has vf27 0x12e9f30 at +0xd8 and, except AirTrick2, vf29 0x12ea620 at +0xe8; every hosted processor
+  has vf24 0x12dcd80 at +0xc0. state_jump_exit_oracle: 10,000,000 checks, 0 mismatches; 27/27 mutations killed.
+  FallRequest bytes the constructor 0x1134e30 does not write (+0x15..+0x17, +0x55..+0x57, +0x99 bits 4..7,
+  +0x9a..+0x9f) are masked.
+- CheckEnv answers Entity() and the vf27 clip queries from the hero graph's layer-0 current instance (id = class
+  hash, +4 flags, +0x3f4 phase, +0x400 duration, +0x404 rate), Hero50 +0xa0/+0xa8 from the tuning's graphA0
+  bytes, and vf29's TransitionFall goes to AirDriver::enterFall (ported.cpp moves to Move::Fall).
+- MoverStandard +0x6dc in ported.cpp moverFrame is now a signed contact time (seconds on the ground, negative
+  seconds off it), as MSM2 holds it; it was 1/0. vf27 needs it below 0, the tracker frame above 0.05, launch
+  above 0, wings above 0.2, the swing landing above 0.01.
+- TransitionFall with request +0x99 bit 0 reads 0xf3c610(actor, 0xc) +0x10 =
+  JumpConfigs.DiveJumpSpeed.StandardData.RunSpeedMaxMax (15): airtuning TSAIR006 adds it after the 0xb value
+  (GroundJumpSpeed RunSpeedMaxMax, 8). Converted in place by inserting the value (no rescan needed).
+- Air motion vf62 0x1136980 (TM +0xaf8, the trick hold time) is answered from the host TM.
+- Ground jump STAND-IN: the host's ground is the GTA ped, so layer 0 may still hold the previous jump's class
+  (stand_jump) and JumpOnEnter would not restart it (vf27 then left for Fall 0.05 s into the jump). enterJump
+  sets FallData +0x9a bit 0 (request even if playing).
+- Offline (tse_game, trick_drop.pad from (-40, -780, 240)): SwingJump -> air trick -> swing -> land; at HEAD the
+  trick never started. On the 8 regression pads the new Jump/SwingJump -> Fall exits appear (vf27 true on types
+  0x11 through the +0x374 late branch, 0x12, 0x2c); no crash, landings unchanged in kind.

@@ -564,9 +564,11 @@ private:
 
     // MoverStandard as the swing and air states and the tracker read it at the start of a frame: position, previous
     // position and the dt of the step between them (velocity = their difference / dt), no platform, no contact or
-    // ceiling, the ground under the hero (+0x1b8, probe +0x6dc), the height above it (+0x440, +0x448; +0x6e0 capped
-    // at 50, MSM2's probe length: at most 50.09 at the test set's TransitionAirDive calls) and the last facing (+0x680).
-    // +0x278 (with ground y +0x25c) is 0 at every recorded TransitionAirDive call.
+    // ceiling, the ground under the hero (+0x1b8), the height above it (+0x440, +0x448; +0x6e0 capped at 50, MSM2's
+    // probe length: at most 50.09 at the test set's TransitionAirDive calls) and the last facing (+0x680).
+    // +0x278 (with ground y +0x25c) is 0 at every recorded TransitionAirDive call. +0x6dc is MSM2's signed contact
+    // time (seconds on the ground, negative seconds off it: -0.0833 at the recorded run walk-offs); STAND-IN: on the
+    // ground means within 0.3 m above the ray's ground.
     void moverFrame() {
         mover().prev_pos = mover().pos;
         mover().pos = pos_;
@@ -575,10 +577,13 @@ private:
         RayHit h;
         bool ground = world_->ray(pos_ + kUp * 0.5f, pos_ - kUp * 200.0f, h);
         float groundY = ground ? h.pos.y : -1e30f;
-        float probe = ground && pos_.y - groundY < 0.3f ? 1.0f : 0.0f;
+        float contact;
+        std::memcpy(&contact, mover_ + 0x6dc, 4);
+        contact = ground && pos_.y - groundY < 0.3f ? std::fmax(contact, 0.0f) + moverDt_
+                                                     : std::fmin(contact, 0.0f) - moverDt_;
         float above = ground ? pos_.y - groundY : 200.0f;
         std::memcpy(mover_ + 0x1b8, &groundY, 4);
-        std::memcpy(mover_ + 0x6dc, &probe, 4);
+        std::memcpy(mover_ + 0x6dc, &contact, 4);
         std::memcpy(mover_ + 0x440, &above, 4);
         std::memcpy(mover_ + 0x448, &above, 4);
         const float probed = std::fmin(above, 50.0f);
@@ -660,16 +665,17 @@ private:
                 input_->value(kActSwing), input_->down(kActJump, true), mover_, trkF(0x154),
                 &tracker(), &trackerHost_, &momentumCfg(),
                 zip_.speedStacks(), false, &lock_, input_.get(), world_,
-                &camera_.blender(), tun_->cfg};
+                &camera_.blender(), tun_->cfg, tun_->graphA0};
     }
 
     void airFrame(float dt) {
-        const bool diving = air_.diving(), tricking = air_.tricking();
+        const bool diving = air_.diving(), tricking = air_.tricking(), fall = air_.fall();
         AirDriver::Result r = air_.check(airFrame(), *this);
         if (!diving && air_.diving()) zip_.stateChanged(ZipState::AirDive);
         // HeroStateAirTrick2 is a HeroStateJump, the only class test the zip manager makes for it.
         if (!tricking && air_.tricking()) zip_.stateChanged(ZipState::Jump);
-        if ((diving && !air_.diving()) || (tricking && !air_.tricking() && air_.fall())) {
+        if ((diving && !air_.diving()) || (tricking && !air_.tricking() && air_.fall()) ||
+            (!diving && !tricking && !fall && air_.fall())) {
             move_ = Move::Fall;
             zip_.stateChanged(ZipState::Fall);
         }

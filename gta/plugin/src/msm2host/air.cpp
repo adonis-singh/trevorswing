@@ -9,6 +9,8 @@
 
 #include "coords.h"
 #include "msm2/airdive_motion.h"
+#include "msm2/animgraph.h"
+#include "msm2/state_jump_exit.h"
 #include "msm2/tm_update.h"
 #include "msm2/tracker_timers.h"
 #include "msm2/zip_target.h"
@@ -32,8 +34,16 @@ const msm2::state::AirGlobals kCheckGlobals{0.12f, 2.2f, 0.2f, {{}, {}, -DBL_MAX
 
 class CheckEnv final : public AirExitEnv, public SwingStartEnv {
 public:
-    CheckEnv(const JumpLocal& d, const AirFrame& f, AirHooks& h, const JumpProcessor& proc, const AirMover& mover)
-        : d_(d), f_(f), h_(h), proc_(proc), mover_(mover) {}
+    // clip: the hero graph's layer-0 current instance (0x28b6720(0xba9da60, 0x28d2480([cache+0x50]+0x70, 0))).
+    CheckEnv(JumpLocal& d, const AirFrame& f, AirHooks& h, const JumpProcessor& proc, const AirMover& mover,
+             const msm2::animgraph::Instance* clip)
+        : d_(d), f_(f), h_(h), proc_(proc), mover_(mover), clip_(clip) {
+        if (!clip) return;
+        ent_.id = clip->cls->hash();
+        ent_.flags = static_cast<uint8_t>(clip->flags);
+        ent_.f3f4 = clip->phase;
+        ent_.f400 = clip->duration;
+    }
 
     AirDriver::Result result = AirDriver::Result::None;
     TransitionManager* tm = nullptr;
@@ -45,6 +55,7 @@ public:
     const FrameClock* clk = nullptr;
     const AirTuning::Dive* dive = nullptr;
     std::optional<msm2::abilities::AirDiveRequest> diveRequest;
+    std::optional<std::pair<Vec3, FallRequest>> fallRequest;
 
     // ---- AirExitEnv
     void StickDirection(Vec3* dir, float* mag, float) override {
@@ -54,7 +65,7 @@ public:
     Vec3 Forward() override { return row(f_.xf, 2); }
     void StickTrack(const Vec3&, float) override {}
     const JumpProcessor& Processor() override { return proc_; }
-    const AirEntity* Entity() override { return nullptr; }
+    const AirEntity* Entity() override { return clip_ ? &ent_ : nullptr; }
     const HeroObj50* Hero50() override { return nullptr; }
     float Hero50Time() override { return 0; }
     float TimeInState() override { return static_cast<float>(f_.now - d_.enterTime); }
@@ -70,12 +81,18 @@ public:
     void FallDistanceStat(float) override {}
     bool Vf25() override { return false; }
     bool Vf26() override { return h_.grounded(); }
-    bool Vf27() override { return false; }
+    bool Vf27() override {
+        ExitEnv env(*this);
+        return JumpVf27(d_, env);
+    }
     bool Landing() override {
         result = AirDriver::Result::Land;
         return true;
     }
-    bool Vf29() override { return false; }
+    bool Vf29() override {
+        FallEnv env(*this);
+        return JumpVf29(d_, env);
+    }
     void Vf31(SwingRequest&) override {}
     // HeroStateJumpLocal vf32 0x12ea7a0: the air trick slot.
     // HeroStateFallLocal vf32 0x12d3cc0 wraps 0x12ea7a0: with the dive flag +0x3a8 set it refuses unless the tracker
@@ -215,11 +232,51 @@ private:
         CheckEnv& o_;
     };
 
-    const JumpLocal& d_;
+    class ExitEnv final : public JumpExitEnv {
+    public:
+        explicit ExitEnv(CheckEnv& o)
+            : o_(o),
+              clock_{o.clip_ != nullptr, o.clip_ ? o.clip_->flags : 0, o.clip_ ? o.clip_->phase : 0,
+                     o.clip_ ? o.clip_->duration : 0, o.clip_ ? o.clip_->rate : 0} {
+            h50_.fa0 = o.f_.heroA0[0];
+            h50_.fa8 = o.f_.heroA0[8];
+        }
+        float TimeInState() override { return o_.TimeInState(); }
+        const FallProc& Processor() override { return reinterpret_cast<const FallProc&>(o_.proc_); }
+        float ClipTime() override { return msm2::state::ClipTime(clock_); }
+        float ClipDuration() override { return msm2::state::ClipDuration(clock_); }
+        float ProcessorRate() override { return JumpProcessorRate(Processor()); }
+        bool ClipEndsWithin(float t) override { return msm2::state::ClipEndsWithin(clock_, t); }
+        const HeroObj50& Hero50() override { return h50_; }
+        float MoverVy() override { return reinterpret_cast<const MoverStandard*>(o_.f_.mover)->landProbe; }
+
+    private:
+        CheckEnv& o_;
+        ClipClock clock_;
+        HeroObj50 h50_{};
+    };
+
+    class FallEnv final : public JumpFallEnv {
+    public:
+        explicit FallEnv(CheckEnv& o) : o_(o) {}
+        Vec3 Velocity() override { return MoverVelocity(*reinterpret_cast<const MoverStandard*>(o_.f_.mover), true); }
+        uint32_t ClipEntityId() override { return o_.clip_ ? o_.ent_.id : 0; }
+        bool Fall(const Vec3& vel, const FallRequest& r) override {
+            o_.fallRequest.emplace(vel, r);
+            return true;
+        }
+
+    private:
+        CheckEnv& o_;
+    };
+
+    JumpLocal& d_;
     const AirFrame& f_;
     AirHooks& h_;
     const JumpProcessor& proc_;
     const AirMover& mover_;
+    const msm2::animgraph::Instance* clip_;
+    AirEntity ent_{};
 };
 
 // ---- OnEnter (JumpEnterEnv / FallEnterEnv). Answers as recorded on every test-set OnEnter (air_survey).
@@ -272,10 +329,7 @@ public:
         : t_(t), heroGravity_(heroGravity), trk_(trk) {}
     FallData data{};
 
-    float JumpConfigF10(uint32_t type) override {
-        if (type != kJumpFall) unhosted("0xf3c610 jump config for a dive");
-        return t_.fallCfgF10;
-    }
+    float JumpConfigF10(uint32_t type) override { return type == kJumpFall ? t_.fallCfgF10 : t_.diveCfgF10; }
     float HeroGravity() override { return heroGravity_; }
     uint64_t ResolveRef(uint64_t) override { return 0; }
     uint8_t TrackerFcd0() override { return static_cast<uint8_t>(msm2::tracker::JumpState(trk_)); }
@@ -617,7 +671,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR005", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR006", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
     for (AirTuning::Kind* k : {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick}) {
         take(k->drv, sizeof k->drv);
@@ -636,6 +690,7 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(&t->dive, 12);
     take(&t->divePad, 4);
     take(&t->fallCfgF10, 4);
+    take(&t->diveCfgF10, 4);
     take(&t->fallSpeed, sizeof t->fallSpeed);
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
@@ -692,7 +747,7 @@ Vec3 HostAirMotionEnv::TrackerFacing() { unhosted("0xf30380 tracker facing"); }
 
 bool HostAirMotionEnv::Vertical(float, float, float, float*) { unhosted("0xfaa7b0 vertical override"); }
 
-float HostAirMotionEnv::TmTurnScale() { unhosted("0x1136980 turn scale"); }
+float HostAirMotionEnv::TmTurnScale() { return TmGet<float>(tm_, 0xaf8); }
 
 // ---- AirDriver
 
@@ -768,6 +823,9 @@ void AirDriver::enterJump(const AirFrame& f) {
     float s = length(h);
     d.dir = s > 0.01f ? h * (1.0f / s) : Vec3{f.xf.r[2].x, 0, f.xf.r[2].z};
     d.hspeed = s;
+    // MSM2 jumps from a ground state whose class holds layer 0, so the jump class starts at phase 0. The host's
+    // ground is the GTA ped's and layer 0 may still hold the last jump's class: the request is forced (+0x9a bit 0).
+    d.f9a |= 1;
     onEnter(d, f);
 }
 
@@ -887,7 +945,7 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
     if (tricking_) return checkTrick(f, hooks);
     const FrameClock clk = frameClock(f);
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
-                 *reinterpret_cast<const AirMover*>(f.mover));
+                 *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
     env.tm = &tm_;
     env.clk = &clk;
     env.dive = &t_.airDive;
@@ -906,6 +964,12 @@ AirDriver::Result AirDriver::check(const AirFrame& f, AirHooks& hooks) {
         diveEnter_ = f.now;
         tm_.stateTime = f.now;
     }
+    if (env.fallRequest) {
+        AirFrame g = f;
+        g.vel = env.fallRequest->first;
+        enterFall(g, &env.fallRequest->second);
+        return Result::None;
+    }
     return taken ? env.result : Result::None;
 }
 
@@ -921,7 +985,7 @@ void AirDriver::tmUpdate(float dt, double now, uint8_t mover716, bool airborne) 
 AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
     const FrameClock clk = frameClock(f);
     CheckEnv jump(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
-                  *reinterpret_cast<const AirMover*>(f.mover));
+                  *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
     jump.tm = &tm_;
     jump.clk = &clk;
     jump.dive = &t_.airDive;
@@ -956,7 +1020,7 @@ AirDriver::Result AirDriver::checkTrick(const AirFrame& f, AirHooks& hooks) {
 bool AirDriver::transitionSwing(const AirFrame& f, AirHooks& hooks) {
     const FrameClock clk = frameClock(f);
     CheckEnv env(as<JumpLocal>(), f, hooks, *reinterpret_cast<const JumpProcessor*>(proc_),
-                 *reinterpret_cast<const AirMover*>(f.mover));
+                 *reinterpret_cast<const AirMover*>(f.mover), anim_.heroGraph().Current(0));
     return TransitionSwing(tm_, clk, nullptr, env);
 }
 

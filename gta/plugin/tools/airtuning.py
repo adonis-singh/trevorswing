@@ -5,7 +5,7 @@ state's first OnEnter, and answers the config calls with what MSM2 returned in t
 
   airtuning.py <out> <session>...   each part from the first listed session that has it
 
-File (little endian): "TSAIR005", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+File (little endian): "TSAIR006", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
 HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter), the web zip's exit jump (SwingJump
 type 0x12), the point launch's jump (Jump type 0x2c, testset/point_launch) and the air trick (HeroStateAirTrick2Local
 type 0x38, testset/air_tricks; its OnEnter 0x12c3ba0 calls HeroStateJumpLocal_OnEnter) in that order:
@@ -15,7 +15,8 @@ type 0x38, testset/air_tricks; its OnEnter 0x12c3ba0 calls HeroStateJumpLocal_On
   and processor 0x4e8 (0x119f3f0) at the first Motion,
 then globals 0x99c181c (stick min, f32) and 0x99c1824 (stick dead zone, f32), 0x99e81d0 (ceiling margin, f32),
 HeroTraversalConfig +0x1fe0 (f32) and +0x1f78 (0x10, dive config), 0xf3c610 config +0x10 of the first
-TransitionFall (f32), HeroTraversalConfig +0x68..+0x77 (StandardFallGravity, StandardFallTerminalVelocity,
+TransitionFall (f32), 0xf3c610(actor, 0xc) +0x10 (JumpConfigs.DiveJumpSpeed.StandardData.RunSpeedMaxMax, f32; from the
+extracted config), HeroTraversalConfig +0x68..+0x77 (StandardFallGravity, StandardFallTerminalVelocity,
 StandardFallTerminalVelocityMax, StandardFallTermVelAccel; not in the recordings: from the extracted config
 data/msm2/configs/core/traversal.txt), and the MoverStandard 0x690 at the first SwingJump vf41.
 """
@@ -31,6 +32,7 @@ from tuning import records  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 TRAVERSAL_CONFIG = ROOT / "data/msm2/configs/core/traversal.txt"
+DIVE_JUMP_SPEED = "JumpConfigs.DiveJumpSpeed.StandardData.RunSpeedMaxMax"
 FALL_SPEED = ["StandardFallGravity", "StandardFallTerminalVelocity", "StandardFallTerminalVelocityMax",
               "StandardFallTermVelAccel"]
 # (type, OnEnter hook, driver vtable RVA)
@@ -120,13 +122,13 @@ def scan(src, entry, cfgblock, vf41, first41, glob):
             glob.setdefault("f3c610", d["post cfg"][0x10:0x14])
 
 
-def fall_speed():
+def traversal(names):
     vals = {}
     for line in TRAVERSAL_CONFIG.read_text().splitlines():
         name, _, rest = line.partition(" = ")
-        if name in FALL_SPEED:
+        if name in names:
             vals[name] = float(rest.split("\t")[0])
-    return struct.pack("<4f", *(vals[n] for n in FALL_SPEED))
+    return struct.pack(f"<{len(names)}f", *(vals[n] for n in names))
 
 
 def main():
@@ -143,14 +145,14 @@ def main():
         sys.exit(f"not in these sessions: {missing}")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAIR005")
+        f.write(b"TSAIR006")
         for t, _, _ in KINDS:
             drv, data = entry[t]
             f.write(drv + data + cfgblock[t])
             for name in VF41_CFG:
                 f.write(first41[t][name])
         gk = glob["gk"]
-        f.write(gk[0:4] + gk[8:12] + glob["g81d0"] + glob["c1fe0"] + glob["dive"] + glob["f3c610"] + fall_speed()
+        f.write(gk[0:4] + gk[8:12] + glob["g81d0"] + glob["c1fe0"] + glob["dive"] + glob["f3c610"] + traversal([DIVE_JUMP_SPEED]) + traversal(FALL_SPEED)
                 + glob["mover"])
     print(f"{out}:")
     for t, _, _ in KINDS:
