@@ -70,7 +70,7 @@ struct RecIssue final : DropoffHost, ProbeService {
   }
   void transform(float out[4][4]) override { std::memcpy(out, m, 64); }
   bool suspended() override { return macro & 0x14004; }
-  bool airborne() override { return macro & 0x10001000; }
+  bool swinging() override { return macro & 0x10001000; }
   Vec3 velocity() override {
     const ts::Call& v = pop("dh_vel");
     k.eq_u32(uint32_t(v.pre_regs().r8 & 0xff), 1, "issue velocity excludePlatform", c.frame);
@@ -143,7 +143,7 @@ struct Session {
 };
 
 struct Stats {
-  uint64_t suspended = 0, airborne = 0, sweeps = 0, rays = 0, notReady = 0, drops = 0, dropsNoFloor = 0,
+  uint64_t suspended = 0, swinging = 0, sweeps = 0, rays = 0, notReady = 0, drops = 0, dropsNoFloor = 0,
            highFound = 0, nearFound = 0, external = 0, raced = 0;
 };
 
@@ -170,7 +170,7 @@ void issue(ts::Checker& k, DropoffHunter& d, const ts::Call& c, const std::vecto
   issue_probes(d, r, r);
   k.eq_u32(uint32_t(r.next), uint32_t(kids.size()), "issue engine calls", c.frame);
   compare_state(k, d, c.post_dump("st"), "issue state", c.frame);
-  st.suspended += r.suspended(), st.airborne += !r.suspended() && r.airborne();
+  st.suspended += r.suspended(), st.swinging += !r.suspended() && r.swinging();
   for (auto* p : kids) st.sweeps += p->hook->name == "dh_sweep", st.rays += p->hook->name == "dh_ray";
 }
 
@@ -240,11 +240,11 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     issued = isIssue;
   }
 
-  std::printf("%s: %zu issues (%llu suspended, %llu airborne; %llu sweeps, %llu rays), %zu collects (%llu forward "
+  std::printf("%s: %zu issues (%llu suspended, %llu swinging; %llu sweeps, %llu rays), %zu collects (%llu forward "
               "sweep not ready, %llu drop-offs, %llu without floor), %zu highest-point (%llu found), %zu "
               "nearest-point (%llu found), chain over %zu calls with %llu external writes; %llu issues with the hero "
               "moved during the job\n",
-              s.c_str(), S.issues.size(), (unsigned long long)st.suspended, (unsigned long long)st.airborne,
+              s.c_str(), S.issues.size(), (unsigned long long)st.suspended, (unsigned long long)st.swinging,
               (unsigned long long)st.sweeps, (unsigned long long)st.rays, S.collects.size(),
               (unsigned long long)st.notReady, (unsigned long long)st.drops, (unsigned long long)st.dropsNoFloor,
               S.high.size(), (unsigned long long)st.highFound, S.near.size(), (unsigned long long)st.nearFound,

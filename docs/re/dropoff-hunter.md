@@ -77,9 +77,9 @@ of the requested direction and of the parameter overrides are not known; neither
    (vx, vz) normalized (scale by `1/max(|x|, max(|z|, 0))`, then by `1/sqrt(x² + z²)`). Else if the
    request flag is set and `x² + z² > 0.0001` of the requested direction, dir = it normalized the same way and
    the flag is cleared. If the override flag +0x49c is set, dir = +0x490.
-3. `air` = HeroMacroState vf 0x60(0x10001000). Parameters (override when not 1e30): forward length 18,
-   start height `air ? 3 : 1`, depth `air ? 40 : 15`, radius 0.05; count = override or 10. Stored at +0x464.
-4. Collision parameters: type 5 if HeroMoverManager +0xf10, else 3; flag 0x100 when `air`; the hero
+3. `swing` = HeroMacroState vf 0x60(0x10001000). Parameters (override when not 1e30): forward length 18,
+   start height `swing ? 3 : 1`, depth `swing ? 40 : 15`, radius 0.05; count = override or 10. Stored at +0x464.
+4. Collision parameters: type 5 if HeroMoverManager +0xf10, else 3; flag 0x100 when `swing`; the hero
    excluded; profile 10.
 5. `S = T + U * height` (T translation, U the up row of the hero matrix). Forward sweep S -> `S + dir * len`,
    radius r, handle +0x410.
@@ -109,7 +109,7 @@ of the requested direction and of the parameter overrides are not known; neither
 
 | Call | Port |
 |---|---|
-| HeroMacroState vf 0x60 0x3480020 = `(bits +0x4c & mask) != 0`, masks 0x14004 and 0x10001000; a null macro state counts as not suspended | `DropoffHost::suspended`, `airborne` |
+| HeroMacroState vf 0x60 0x3480020 = `(bits +0x4c & mask) != 0`, masks 0x14004 and 0x10001000; a null macro state counts as not suspended. Bits seen per state in dev/dropoff-1: 0x1000 HeroStateSwing (190 frames), 0x4 the wall-run states (236), 0x20 Jump/Fall/SwingJump/JumpOverLedge/WallRunTopCrest, 0x40 JumpLand, 0x2000 WebZip, 0 Run/Idle; 0x10000000, 0x4000 and 0x10000 never set | `DropoffHost::suspended`, `swinging` |
 | MoverStandard::GetVelocity 0x350f0e0 | `DropoffHost::velocity` |
 | Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0 | `ProbeService::sweep`, `ray` |
 | 0x2beead0 ready: false for slot 0xffff or generation 0 | `ProbeService::ready` |
@@ -120,7 +120,7 @@ of the requested direction and of the parameter overrides are not known; neither
 - `dropoff_oracle`: original 0xf0a980, 0xf0af60, 0xf0c700, 0xf0bb50, 0xf0b700 in the mapped exe against the
   port with one shared stub service. 200,000 random frames, 15,577,376 checks, 0 mismatches (NaN payloads
   included); dev/dropoff-1 states, 543,114 checks, 0 mismatches.
-- `dropoff_rec` on dev/dropoff-1: 4533 issues (236 suspended, 190 airborne; 17,188 sweeps, 30,079 rays), 4533
+- `dropoff_rec` on dev/dropoff-1: 4533 issues (236 suspended, 190 swinging; 17,188 sweeps, 30,079 rays), 4533
   collects (2133 drop-offs, 558 without floor), 9066 highest-point (8371 found), 190 nearest-point, and a chain
   on the port's own state over all 9066 issue/collect calls: 476,354 checks, 0 mismatches. The 3 raced issues
   are replayed with the translation rebuilt from the recorded forward sweep start and then match bit for bit.
@@ -133,5 +133,5 @@ of the requested direction and of the parameter overrides are not known; neither
 `collect(hero)` first (snapshot + collect), `issue(DropoffFrame, World&)` last; `highest(hero, maxDist, minSq)`
 answers 0xf0bb50 and `nearest(a, &out)` answers 0xf0baa0. Sweeps and rays run synchronously over
 `World::sweep`/`World::ray` at issue time, so every probe is ready at the next collect (as in dev/dropoff-1,
-where every probe of a non-suspended issue was ready). Differences from MSM2: suspended is false (macro bits
-0x14004 belong to MSM2 states the host does not run), the direction override is never set.
+where every probe of a non-suspended issue was ready). The host answers `swinging` with its swing state and
+`suspended` with false (the host has no wall run); the direction override is never set.

@@ -48,7 +48,7 @@ public:
     explicit FrameHost(const DropoffFrame& f) : f_(f) {}
     void transform(float out[4][4]) override { std::memcpy(out, &f_.hero, sizeof f_.hero); }
     bool suspended() override { return f_.suspended; }
-    bool airborne() override { return f_.airborne; }
+    bool swinging() override { return f_.swinging; }
     msm2::Vec3 velocity() override { return f_.velocity; }
 
 private:

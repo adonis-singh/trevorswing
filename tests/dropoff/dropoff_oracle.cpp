@@ -198,9 +198,9 @@ MSABI const float* s_hitpos(const Result* r, int) { return r->pos; }
 struct HostValues {
   float m[4][4];
   Vec3 vel;
-  bool suspended, airborne;
+  bool suspended, swinging;
   uint8_t moverFlag;
-  std::vector<char> calls;  // 'S' suspended query, 'A' airborne query, 'V' velocity
+  std::vector<char> calls;  // 'S' suspended query, 'A' swinging query, 'V' velocity
 };
 HostValues* g_host = nullptr;
 
@@ -211,7 +211,7 @@ MSABI bool s_macro_query(void*, uint32_t mask) {
   }
   if (mask == 0x10001000) {
     g_host->calls.push_back('A');
-    return g_host->airborne;
+    return g_host->swinging;
   }
   std::fprintf(stderr, "macro query %x\n", mask);
   std::abort();
@@ -265,9 +265,9 @@ struct TestHost final : DropoffHost {
     g_host->calls.push_back('S');
     return g_host->suspended;
   }
-  bool airborne() override {
+  bool swinging() override {
     g_host->calls.push_back('A');
-    return g_host->airborne;
+    return g_host->swinging;
   }
   Vec3 velocity() override {
     g_host->calls.push_back('V');
@@ -354,7 +354,7 @@ void random_host(Rng& r, HostValues& h) {
           : k == 2 ? Vec3{rfloat(r, -30, 30), 0.0f, rfloat(r, -30, 30)}
                    : Vec3{r.uni(-30, 30), r.uni(-30, 30), r.uni(-30, 30)};
   h.suspended = r.chance(8);
-  h.airborne = r.chance(50);
+  h.swinging = r.chance(50);
   h.moverFlag = uint8_t(r.chance(50));
 }
 

@@ -77,10 +77,10 @@ void issue_probes(DropoffHunter& d, DropoffHost& host, ProbeService& probes) {
   }
   if (d.dirOverrideOn) d.dir = d.dirOverride;
 
-  const bool air = host.airborne();
+  const bool swing = host.swinging();
   const float len = pick(d.paramOverride[0], 18.0f);
-  const float up = pick(d.paramOverride[1], air ? 3.0f : 1.0f);
-  const float depth = pick(d.paramOverride[2], air ? 40.0f : 15.0f);
+  const float up = pick(d.paramOverride[1], swing ? 3.0f : 1.0f);
+  const float depth = pick(d.paramOverride[2], swing ? 40.0f : 15.0f);
   const float radius = pick(d.paramOverride[3], F(0x3d4ccccd));
   const int32_t count = d.countOverride != 0 ? d.countOverride : 10;
   d.param[0] = len, d.param[1] = up, d.param[2] = depth, d.param[3] = radius;

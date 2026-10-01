@@ -13,8 +13,8 @@ namespace msm2host {
 // What AsyncRequestCollision 0xf0af60 reads from the engine this frame.
 struct DropoffFrame {
     Mat4 hero;        // hero world matrix (rows X, Y, Z, translation)
-    bool suspended;   // HeroMacroState bits & 0x14004: no probes this frame
-    bool airborne;    // HeroMacroState bits & 0x10001000: probes start 3 m up and reach 40 m down
+    bool suspended;   // HeroMacroState bits & 0x14004, set in MSM2's wall-run states: no probes this frame
+    bool swinging;    // HeroMacroState bits & 0x10001000, set in HeroStateSwing: probes start 3 m up, reach 40 m down
     Vec3 velocity;    // MoverStandard::GetVelocity(excludePlatform = 1)
 };
 

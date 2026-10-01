@@ -45,14 +45,14 @@ static_assert(sizeof(DropoffHunter) == 0x4a0);
 // Engine state the issue reads.
 struct DropoffHost {
   virtual void transform(float out[4][4]) = 0;  // hero world matrix [[D+0x10]]
-  virtual bool suspended() = 0;                 // HeroMacroState vf 0x60(0x14004): no probes this frame
-  virtual bool airborne() = 0;                  // HeroMacroState vf 0x60(0x10001000): 3 m up, 40 m deep
+  virtual bool suspended() = 0;  // HeroMacroState bits & 0x14004 (0x4: wall-run states): no probes this frame
+  virtual bool swinging() = 0;   // HeroMacroState bits & 0x10001000 (0x1000: HeroStateSwing): 3 m up, 40 m deep
   virtual Vec3 velocity() = 0;                  // MoverStandard::GetVelocity 0x350f0e0(excludePlatform)
   virtual ~DropoffHost() = default;
 };
 
 // Async collision (MSM2: collision profile 10, the hero excluded, collision type 5 when HeroMoverManager
-// +0xf10 is set, else 3; airborne adds flag 0x100). Handles as in attach.h's LineTestService.
+// +0xf10 is set, else 3; swinging adds flag 0x100). Handles as in attach.h's LineTestService.
 struct ProbeService {
   virtual uint32_t sweep(const float from[3], const float to[3], float radius) = 0;
   virtual uint32_t ray(const float from[3], const float to[3]) = 0;
