@@ -259,4 +259,17 @@ void WingsAero(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, const HeroWi
   d.setv(0x548, Norm(d.v(0x530)));
 }
 
+void WingsUpdraft(WingsuitGlideLocal& d, WingsEnv& env) {
+  d.set<uint64_t>(0x5f4, 0);
+  d.set<uint64_t>(0x5fc, 0);
+  if (env.UpdraftHandleLive(d.get<uint32_t>(0x5d0)) && d.get<uint32_t>(0x5d8) != 0) __builtin_trap();
+  if (env.UpdraftVolumeAt(d.v(0x7b4))) __builtin_trap();
+  d.set<uint64_t>(0x5cc, 0);
+  d.set<uint32_t>(0x5d4, 0);
+  env.ClearTrackerUpdraftBit();
+  if (d.get<uint32_t>(0x5d8) != 0) __builtin_trap();  // 0x1441a30(this, 0, 1) leaving a volume
+  d.b[0x830] &= ~1;
+  d.set<uint32_t>(0x5f0, 0);
+}
+
 }  // namespace msm2::abilities

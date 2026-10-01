@@ -50,6 +50,12 @@ struct Env final : WingsEnv {
     std::fprintf(stderr, "perk owned but no perk data call recorded (frame %llu)\n", (unsigned long long)call.frame);
     std::abort();
   }
+  bool UpdraftHandleLive(uint32_t handle) override {
+    if (handle >> 20) __builtin_trap();  // volume calls are not replayed
+    return false;
+  }
+  bool UpdraftVolumeAt(const Vec3&) override { return false; }
+  void ClearTrackerUpdraftBit() override {}
   float TimeInState() override {
     auto clk = st::load<state::ActorClock>(up.pre_dump("actor"), 0x90);
     return state::TimeInState(clk, st::load<double>(up.pre_dump("clock")), pre.get<double>(0xe0));
@@ -77,6 +83,14 @@ void compare(ts::Checker& chk, const char* step, const WingsuitGlideLocal& got, 
   }
 }
 
+// Updraft calls with a live volume handle, a volume found by the lookup, or a nonzero updraft state.
+bool in_volume(const st::Node& c, const WingsuitGlideLocal& pre) {
+  if (pre.get<uint32_t>(0x5d0) >> 20 || pre.get<uint32_t>(0x5d8) != 0) return true;
+  for (auto* k : c.kids)
+    if (k->name() == "ww_updvol" && k->post_regs().rax != 0) return true;
+  return false;
+}
+
 using Step = std::function<void(WingsuitGlideLocal&, const Frame&, float, Env&)>;
 
 }  // namespace
@@ -89,6 +103,7 @@ int main(int argc, char** argv) {
       {"ww_boost", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsDiveBoost(d, f.S, h, e); }},
       {"ww_ddrag", [](WingsuitGlideLocal& d, const Frame& f, float h, Env&) { WingsDeployDrag(d, f.H, h); }},
       {"ww_aero", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsAero(d, f.S, f.H, h, e); }},
+      {"ww_updraft", [](WingsuitGlideLocal& d, const Frame&, float, Env& e) { WingsUpdraft(d, e); }},
   };
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
@@ -101,7 +116,7 @@ int main(int argc, char** argv) {
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
     std::map<std::string, int> count, changed;
     g_owned.clear();
-    int updates = 0, cfgs = 0;
+    int updates = 0, cfgs = 0, volume_calls = 0;
     for (auto* up : tree.calls("ww_update")) {
       Frame f;
       f.up = up;
@@ -126,6 +141,10 @@ int main(int argc, char** argv) {
         if (it == steps.end()) continue;
         auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
         const auto pre = d;
+        if (c->name() == "ww_updraft" && in_volume(*c, pre)) {
+          volume_calls++;
+          continue;
+        }
         Env env(*up, *c, rec.image_base, pre);
         it->second(d, f, c->pre_regs().xmm_f(1), env);
         compare(chk, c->name().c_str(), d, c->post_dump("this"), c->frame);
@@ -135,7 +154,7 @@ int main(int argc, char** argv) {
     }
     std::printf("%s: %d updates, %d config reloads", st::session_name(dir).c_str(), updates, cfgs);
     for (auto& [n, k] : count) std::printf(", %d %s (%d changed the driver)", k, n.c_str(), changed[n]);
-    std::printf("; perk owned:");
+    std::printf("; %d updraft calls inside or leaving a volume (not ported); perk owned:", volume_calls);
     for (auto& [n, k] : g_owned) std::printf(" %s %d", n.c_str(), k);
     std::printf("\n");
     all.add(chk, st::session_name(dir));

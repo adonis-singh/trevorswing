@@ -50,6 +50,11 @@ struct WingsEnv {
   // 0x15a13e0 / 0x15a23e0 on that component (only called when HasPerk).
   virtual const WingsPerkData& PerkData(uint32_t perk) = 0;
   virtual float TimeInState() = 0;  // 0x3673d70(driver), constant within a frame
+  // Updraft volumes (authored MSM2 content; Los Santos has none): 0x29bd7b0 resolves the handle at +0x5d0,
+  // 0x1024da0 finds a volume around the position +0x7b4 (radius 1 + [updraft cfg 0x107e2a0]+0x54).
+  virtual bool UpdraftHandleLive(uint32_t handle) = 0;
+  virtual bool UpdraftVolumeAt(const Vec3& pos) = 0;
+  virtual void ClearTrackerUpdraftBit() = 0;  // [[[this+0x128]+0x250]+0x771] &= ~8 when the tracker exists
 };
 
 // 0x143f7d0 after the config reload: aero drag scale +0x5c8 from the aero value
@@ -60,5 +65,8 @@ void WingsDiveBoost(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float h
 void WingsDeployDrag(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, float h);                 // 0x1439110
 void WingsAero(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, const HeroWingsuitConfig& H, float h,
                WingsEnv& env);  // 0x14395e0
+// 0x143b1f0 without an updraft volume. Inside a volume (or leaving one, updraft state +0x5d8 != 0) it traps:
+// the volume push is not ported.
+void WingsUpdraft(WingsuitGlideLocal& d, WingsEnv& env);
 
 }  // namespace msm2::abilities
