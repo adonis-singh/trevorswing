@@ -266,7 +266,17 @@ Motion warp (engine code, proc `+0x248`; also used by ~40 other states, e.g. ped
   quaternion, `+0x14..+0x1c` translation); out (0x7c bytes) `+0` = 0, `+4` = d.q, `+0x14` = Rotate(d.t *
   hero scale, q0), quaternion slots `+0x24`, `+0x40`, `+0x5c` identity (w at `+0x30`, `+0x4c`, `+0x68`), rest 0.
   So every root motion input of the warp is RootDelta(inst, t0, t1) = 0x28cbdd0.
-  Not decoded yet: 0x32d22b0 (419), 0x32d1e80 (135), 0x32d1120.
+- Translation warp 0x32d22b0(W, out, p, S, ..., t = arg5): structure (operand order still to be checked
+  instruction by instruction before porting): L = p * S.Inv (S `+0x40`). W `+0x9f`: heading turn, q =
+  QuatFromTo(XZ dir of the root pose translation S `+0x94` (or of S `+0x10c` when that is all zero), XZ dir
+  of L) ((0,0,1) when the XZ length is 0), M' = QuatToMat4(q) * S.M, L = p * InverseRigid(M'). e = L - (S
+  `+0x94..+0x9c` + S `+0x204..+0x20c`). k = 0 per axis unless !(S.now < Window[0]) and now - t <
+  Window[1]: k_i = 0x32d1120(W, pose_i, pose_i + win_i, S `+0x170`, t, W `+0x6c+4i`, W `+0x5c+4i`) (win =
+  S `+0x10c..+0x114`). d_i = k_i * e_i, clamped to +-|pose_i| * W `+0x88+4i` when that is >= 0 and to +-t *
+  W `+0x7c+4i` when that is >= 0. r = pose + d; W `+0x9e`: r_i keeps the sign of pose_i (max with 0 /
+  min with 0). L_i >= 0: x_i = fmin(fmax(L_i, L_i - whole_i), r_i), else fmax(fmin(L_i, L_i - whole_i),
+  r_i). out = x * M' (rows; translation added last).
+  Not decoded yet: 0x32d1e80 (rotation, 135), 0x32d1120 (axis factor).
 
 vf33 0x139c5c0 (play rate, SetRate 0x28ce590(g, rate, 0) at the end; default rate 1):
 - inst = layer 0 instance (Handle_Get(g+0x70), EntityRegistry_Lookup); dur = LayerDuration(g, 0);
