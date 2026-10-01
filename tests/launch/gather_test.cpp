@@ -201,7 +201,7 @@ struct Capped {
 // Hooks that can run out before the first gather of a frame ends (gt_gather records one per frame; gt_id,
 // gt_force and gt_post have room for all of its calls).
 constexpr Capped kCaps[] = {
-    {"gt_res", 64}, {"gt_set", 16}, {"gt_filter", 128}, {"gt_build", 64}, {"gt_abuild", 64}};
+    {"gt_res", 128}, {"gt_set", 16}, {"gt_filter", 256}, {"gt_build", 64}, {"gt_abuild", 64}};
 
 }  // namespace
 

@@ -10,6 +10,7 @@ difftest(launch_insert insert_test.cpp)
 difftest(launch_segment segment_test.cpp)
 difftest(launch_issue issue_test.cpp)
 difftest(launch_gather gather_test.cpp)
+difftest(launch_post post_test.cpp)
 
 # Oracle: original sweep issue, target change update and targeting setup vs port/launch/issue.cpp on random
 # states (needs the game files).

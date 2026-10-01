@@ -365,7 +365,7 @@ hook sf_ref faa060
 hook pt_xf 795640
   max_calls_per_frame 4
   pre  regs
-  pre  xf     rcx 0x88
+  pre  xf     rcx 0xb8
   post p      @rdx 12
 hook pt_src 310dc40
   callers 79566a-79566b
@@ -391,7 +391,7 @@ hook gt_mode 1458500
   post mode   @rcx 0x60
 hook gt_res 34d2d20
   callers 10bfc54-10bfc55 10bfd5b-10bfd5c
-  max_calls_per_frame 64
+  max_calls_per_frame 128
   pre  ret    rsp 8
   pre  h      rcx 8
   post ent    rax 0x10
@@ -409,7 +409,7 @@ hook gt_set faa0a0
   post e      @rcx 0x44
 hook gt_filter 10c0970
   callers 10bfef1-10bfef2
-  max_calls_per_frame 128
+  max_calls_per_frame 256
   pre  ctxt   rdx+0x4c 0x3c
 hook gt_build 10c3490
   callers 10bfeca-10bfecb 10bff12-10bff13
@@ -429,3 +429,31 @@ hook gt_post 10c1fe0
   callers 10c0091-10c0092
   max_calls_per_frame 1
   pre  ret    rsp 8
+# Post filter 0x10c1fe0 (tests/launch/post_test.cpp): targeting +0x68..+0xdcc before and after, the view, the
+# standing ledge, the hero transform and the world queries 0x1457b40, 0xfa9840, 0x1464c50 from its call sites.
+hook pf_post 10c1fe0
+  callers 10c0091-10c0092
+  max_calls_per_frame 1
+  pre  rec    rcx+0x68 0xd64
+  pre  alt    rcx+0xfb8 1
+  pre  view   [rcx+0xf28] 0x200
+  pre  stand  [[rcx+0x48]+0x250]+0x54 0x44
+  pre  hero   [[rcx+0x10]] 0x80
+  post rec    @rcx+0x68 0xd64
+hook pf_snap 1457b40
+  callers 10c2081-10c2082
+  max_calls_per_frame 16
+  pre  regs
+  post regs
+hook pf_on fa9840
+  callers 10c22e7-10c22e8
+  max_calls_per_frame 16
+  pre  regs
+  pre  m      rdx 8
+  post regs
+hook pf_sph 1464c50
+  callers 10c23ec-10c23ed
+  max_calls_per_frame 16
+  pre  regs
+  pre  s      rdx 0x10
+  post regs

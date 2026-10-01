@@ -70,7 +70,9 @@ struct TargetingView {
   uint8_t pad1ec[2];
   uint8_t Traversing;       // +0x1ee scoring mode blends toward PriorityScoreTraverse
   uint8_t NoPriorityBonus;  // +0x1ef alternate builder: no +3 for LedgePath flag 21
-  uint8_t pad1f0[0xc];
+  uint8_t pad1f0[4];
+  uint8_t F1f4;  // +0x1f4 post filter height reorder: limit 1.1 (else 1.3 .. 2.3 with distance)
+  uint8_t pad1f5[7];
   uint8_t NoGather, NoGatherA, NoGatherB;  // +0x1fc: no gather; +0x1fd and +0x1fe both: no gather
   uint8_t pad1ff;
 };
@@ -196,6 +198,39 @@ struct GatherQueries {
   virtual void Insert(PerchTargeting& t, const PerchRecord& r) = 0;      // InsertRanked 0x10becc0
   virtual void PostFilter(PerchTargeting& t) = 0;                        // 0x10c1fe0
 };
+
+// Per-record view data of the default post filter (0x10c2440 stack, 24 bytes).
+struct RankView {
+  Vec3 Dir;      // normalized Target - view +0x70
+  float PlaneA;  // (Target - view +0x70) . view +0x40
+  float Dy;      // (Target - view +0x70).y
+  float Facing;  // (Target - view +0x70) . view +0x60
+};
+static_assert(sizeof(RankView) == 24);
+
+// 0x10c45c0: moves record from to slot to (from < to; records and views between move up one) and clamps its
+// score to [max(prev - 0.005, next), prev] (next = prev - 0.1 at the end). The moved record goes through
+// the record copy 0x10be9d0 (LedgeRef copy: see InsertRanked), its other bytes are memcpy'd.
+void MoveRecord(PerchTargeting& t, RankView* rv, uint32_t from, uint32_t to);
+// 0x10c2440: default builder post filter: records views, the priority swap with the current target, the
+// height (0x10c4db0) and direction (0x10c47d0) reorders, then reselects priority records above others.
+void RankDefault(PerchTargeting& t, const TargetingView& v);
+
+struct PostQueries {
+  // 0x1457b40(&r.LedgeData, 0.66): alternate builder records; true snaps the record to its ledge point.
+  virtual bool LedgeSnap(const PerchRecord& r) = 0;
+  // Hero +0x250 ledge (0x44 bytes from its +0x54), read on the ground (view +0x1e6).
+  virtual ledge::Entry StandingLedge() = 0;
+  // 0xfa9840(&r.LedgeData, {0x81}, handle, 4.0, 1, 0): the record is on the standing ledge.
+  virtual bool OnLedge(const PerchRecord& r, uint64_t handle) = 0;
+  // Hero transform (targeting +0x10 -> [+0]): scale +0x70 and radius +0x4c; false: none (radius 0).
+  virtual bool HeroBounds(Vec3* scale, float* radius) = 0;
+  // 0x1464c50(0x99e9d40, &{c, r}, hero id): false deselects.
+  virtual bool SphereOk(const Vec3& c, float r) = 0;
+};
+
+// 0x10c1fe0: post filter of the gathered records.
+void PostFilter(PerchTargeting& t, const TargetingView& v, PostQueries& q);
 
 // 0x10bfbd0: builds the candidates of the LedgePaths in hunter list 3 (kind 4: one at t = 0.5; else each
 // segment that passes the filter) and the forced target ForcedId, then the post filter. traverseGlobal is

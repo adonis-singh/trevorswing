@@ -63,7 +63,7 @@ void compare(ts::Checker& chk, const void* got, std::span<const uint8_t> want, s
 uint32_t bits(float x) { return __builtin_bit_cast(uint32_t, x); }
 
 constexpr size_t kViewBytes = 0xf0;   // sf_filter view: what the filter and the view test read
-constexpr size_t kXformBytes = 0x88;  // pt_xf: matrix .. curve point array
+constexpr size_t kXformBytes = 0xb8;  // pt_xf: matrix .. curve point count and flags
 
 struct Replay final : SegmentQueries {
   uint64_t frame;
