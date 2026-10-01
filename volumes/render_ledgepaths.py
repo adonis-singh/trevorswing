@@ -1,6 +1,6 @@
 """Evidence render: an MSM2 tile with its baked LedgePaths next to a GTA area with the generated LS ledge paths, same
 camera offset, both ray-cast from decoded / extracted collision. Colours: roof-edge perches (MSM2 PerchType 3,
-GTA roof_edge) red, point perches (PerchType 4, pole_perch) cyan, street-light perches (PerchType 1, light_perch)
+GTA roof_edge) red, point perches (PerchType 4, pole_perch and roof_perch) cyan, street-light perches (PerchType 1, light_perch)
 purple, other MSM2 kinds as in the legend.
 
 Usage: python volumes/render_ledgepaths.py <msm2 tile> <gta cx> <gta cy> <out.png> [eye dx dy dz]
@@ -25,7 +25,7 @@ from measure_ledgepaths import LP, category  # noqa: E402
 
 MSM2_COLORS = {"beam3": "red", "perch4": "cyan", "beam2": "orange", "ledge": "gold", "ledge_noparkour": "lime",
                "line4": "tab:blue", "launch": "magenta", "perch1": "tab:purple", "other": "k"}
-GTA_COLORS = {"roof_edge": "red", "pole_perch": "cyan", "light_perch": "tab:purple"}
+GTA_COLORS = {"roof_edge": "red", "pole_perch": "cyan", "light_perch": "tab:purple", "roof_perch": "cyan"}
 MSM2_NAMES = {"beam3": "PerchType 3 roof edge / beam", "perch4": "PerchType 4 point perch", "beam2": "PerchType 2 railing",
               "ledge": "InteractType 2 parkour ledge", "ledge_noparkour": "InteractType 3 ledge", "line4": "InteractType 4 trim",
               "launch": "CustomPointLaunch perch", "perch1": "PerchType 1", "other": "other"}

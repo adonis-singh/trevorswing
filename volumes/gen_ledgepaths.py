@@ -15,6 +15,14 @@ Kinds (label: MSM2 header values, copied from the dominant baked combination of 
   pole_perch  PerchType 4, InteractType 0, flags 0x410004c, flags2 0x40: a 2-point path of PERCH_LEN on the top of
               every other candidate pole (vertical collision primitives, flag / CCTV poles), like MSM2's point
               perches on HVAC chimneys, skylights and park lamps.
+  roof_perch  PerchType 4, as pole_perch, on the top of every small raised rooftop object (HVAC units, chimneys,
+              roof access boxes): on a ROOF_CELL ray height grid, cells ROOF_RAISE above the grey opening of the grid
+              (window ROOF_OPEN: the roof without its small objects) on roofs ROOF_ABOVE over the 128 m block's
+              street (p10), 8-connected blobs of ROOF_AREA; the perch sits at the centroid of the blob's top
+              (within 0.15 m of its highest cell), snapped down onto it. Kept when no surface on the ROOF_RING
+              (1 and 2 m out along +-x, +-y) lies ROOF_CLEAR above the top and the surface 2 m out on both sides
+              along x or along y lies ROOF_CLEAR below it (a free-standing top, not a step against a wall).
+              Blobs within PERCH_DEDUP of a pole perch are skipped.
 Roof corners get no record of their own: in MSM2 they are vertices of the roof-edge paths (docs/re/abilities/
 swing-corner.md: corner swings need no markup); the stats report how many candidate corners are path vertices.
 All curves are linear (curve type 2), identity rotation, translation = first point, up = +Y.
@@ -59,10 +67,11 @@ from msm2lib.core import crc64_path  # noqa: E402
 
 F = REPO / "data" / "gta" / "features"
 OUT = REPO / "data" / "gta" / "ledgepaths"
-LABELS = ["roof_edge", "pole_perch", "light_perch"]
+LABELS = ["roof_edge", "pole_perch", "light_perch", "roof_perch"]
 KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
         "pole_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0),
-        "light_perch": dict(flags=0x140048, flags2=0x40, perch=1, material=0)}
+        "light_perch": dict(flags=0x140048, flags2=0x40, perch=1, material=0),
+        "roof_perch": dict(flags=0x410004C, flags2=0x40, perch=4, material=0)}
 LIGHT_RX = re.compile(r"streetlight|traffic|oldlight|_light_", re.I)
 LIGHT_LEN = 0.44     # MSM2 PerchType-1 path length (all 0.44 m)
 EDGE_SAMPLE = 0.1    # m: MSM2's first sample past the edge lies 0.1 m outside the path (midtown_ledge_inset.json p50)
@@ -74,6 +83,15 @@ PROBE_ABOVE = 4.0    # ray start above the candidate roof height (parapets above
 RESAMPLE = 2.0       # m, fine-snap sample spacing (MSM2 roof-edge segment length p50 3.85 m)
 SIMPLIFY = 0.1       # m, Douglas-Peucker tolerance after the fine snap
 PERCH_LEN = 0.2      # MSM2 PerchType-4 path length p50
+ROOF_CELL = 0.5      # m, rooftop object height grid
+ROOF_OPEN = 7.0      # m, grey-opening window: objects narrower than this are removed from the roof surface
+ROOF_RAISE = (1.0, 6.0)   # m above the opened surface (MSM2 point perches: drop 1 m out p50 1.7 / 2.3 m)
+ROOF_AREA = (0.5, 36.0)   # m^2 blob area
+ROOF_ABOVE = 6.0     # m, opened surface above the block street (as the roof-edge cells of compare_ledgepaths.py)
+ROOF_BLOCK = 128.0   # m, street = p10 of the grid per block
+PERCH_DEDUP = 1.5    # m (XY) to a pole perch
+ROOF_RING = (1.0, 2.0)    # m, check rays around a rooftop object top
+ROOF_CLEAR = 0.5     # m: nothing higher on the ring, and both sides 2 m out along x or y this far below
 JOIN = 3.0           # max distance from a run end to the corner point (candidates.py uses the same limit)
 CORNER_ON_PATH = 1.5
 MAGIC = b"TSLP\0\0\0\1"
@@ -239,7 +257,48 @@ def chain_polyline(c, seg, shift, zs, may_close, sc):
     return out
 
 
-def build(c, sc):
+def roof_objects(col, sc):
+    """Tops (GTA, (k, 3)) of the small raised rooftop objects, see roof_perch above."""
+    from scipy import ndimage
+    x0, x1, y0, y1 = col.index["region_xy"]
+    xs = np.arange(x0 + ROOF_CELL / 2, x1, ROOF_CELL)
+    ys = np.arange(y0 + ROOF_CELL / 2, y1, ROOF_CELL)
+    X, Y = np.meshgrid(xs, ys)
+    top_z = 1500.0
+    t, _ = tr.cast(sc, np.stack([X.ravel(), Y.ravel(), np.full(X.size, top_z)], 1), np.array([0.0, 0.0, -1.0]))
+    H = (top_z - t).reshape(X.shape)
+    H = np.where(np.isfinite(H), H, np.min(H[np.isfinite(H)]))
+    k = int(round(ROOF_OPEN / ROOF_CELL))
+    B = ndimage.grey_opening(H, size=(k, k))
+    nb = int(ROOF_BLOCK / ROOF_CELL)
+    street = np.zeros_like(H)
+    for a in range(0, H.shape[0], nb):
+        for b in range(0, H.shape[1], nb):
+            street[a:a + nb, b:b + nb] = np.percentile(H[a:a + nb, b:b + nb], 10)
+    d = H - B
+    lab, n = ndimage.label((d >= ROOF_RAISE[0]) & (d <= ROOF_RAISE[1]) & (B - street >= ROOF_ABOVE), np.ones((3, 3)))
+    ids = np.arange(1, n + 1)
+    area = ndimage.sum_labels(np.ones_like(H), lab, ids) * ROOF_CELL ** 2
+    top = ndimage.maximum(H, lab, ids)
+    sel = ids[(area >= ROOF_AREA[0]) & (area <= ROOF_AREA[1])]
+    ontop = np.where((lab > 0) & (H >= top[np.maximum(lab - 1, 0)] - 0.15), lab, 0)
+    cy = ndimage.mean(Y, ontop, sel)
+    cx = ndimage.mean(X, ontop, sel)
+    P = np.stack([cx, cy, top[sel - 1] + 1.0], 1)
+    t, _ = tr.cast(sc, P, np.array([0.0, 0.0, -1.0]))
+    z = P[:, 2] - t
+    ok = np.abs(z - top[sel - 1]) <= 0.3
+    T = np.c_[P[ok, :2], z[ok]]
+    offs = np.array([[dx, dy] for r in ROOF_RING for dx, dy in ((r, 0), (-r, 0), (0, r), (0, -r))])
+    org = np.concatenate([np.c_[T[:, :2] + o, T[:, 2] + 8.0] for o in offs])
+    t, _ = tr.cast(sc, org, np.array([0.0, 0.0, -1.0]))
+    drop = (T[:, 2][None, :] - (org[:, 2] - t).reshape(len(offs), -1)).T
+    outer = drop[:, 4:] >= ROOF_CLEAR
+    clear = (drop.min(1) >= -ROOF_CLEAR) & ((outer[:, 0] & outer[:, 1]) | (outer[:, 2] & outer[:, 3]))
+    return T[clear]
+
+
+def build(c, col, sc):
     paths = []
     snap = snap_segments(c, sc)
     for P, loop, seg in roof_chains(c, snap, sc):
@@ -252,6 +311,12 @@ def build(c, sc):
         half = (LIGHT_LEN if label == "light_perch" else PERCH_LEN) / 2
         P = np.array([top + [-half, 0, DY], top + [half, 0, DY]])
         paths.append({"label": label, "gta": P, "looping": False, "drop": float("nan")})
+    from scipy.spatial import cKDTree
+    roof = roof_objects(col, sc)
+    d, _ = cKDTree(c["pole_top"][:, :2].astype(np.float64)).query(roof[:, :2])
+    for top in roof[d > PERCH_DEDUP]:
+        P = np.array([top + [-PERCH_LEN / 2, 0, DY], top + [PERCH_LEN / 2, 0, DY]])
+        paths.append({"label": "roof_perch", "gta": P, "looping": False, "drop": float("nan")})
     for i, p in enumerate(paths):
         p["msm2"] = to_msm2(p["gta"])
         p["actor_id"] = crc64_path(f"trevorswing/ls/ledgepath/{p['label']}/{i}")
@@ -343,8 +408,8 @@ def validate(tslp, paths):
 def main():
     c = dict(np.load(F / "candidates.npz"))
     OUT.mkdir(parents=True, exist_ok=True)
-    _, _, sc = tr.load_inputs()
-    paths, snap_info = build(c, sc)
+    col, _, sc = tr.load_inputs()
+    paths, snap_info = build(c, col, sc)
     recs = records(paths)
     dat1 = lf.dat1(recs)
     (OUT / "gta_ledgepaths.dat1").write_bytes(dat1)
