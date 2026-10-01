@@ -1,0 +1,12 @@
+# Sultan from a standstill on the road node near (260,-990): accelerate, steer left and right, coast, brake,
+# handbrake turn, reverse. <frames> <buttons> <lt> <rt> <lx> <ly> <rx> <ry>
+30 - 0 0 0 0 0 0
+200 - 0 255 0 0 0 0
+90 - 0 255 -20000 0 0 0
+90 - 0 255 20000 0 0 0
+60 - 0 0 0 0 0 0
+90 - 255 0 0 0 0 0
+50 RB 0 200 30000 0 0 0
+40 - 0 0 0 0 0 0
+120 - 255 0 -12000 0 0 0
+60 - 0 0 0 0 0 0

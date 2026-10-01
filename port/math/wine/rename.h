@@ -11,6 +11,11 @@
 #define sinf msm2_wine_sinf
 #define tanf msm2_wine_tanf
 #define atanf msm2_wine_atanf
+#define atan2f msm2_wine_atan2f
+#define acosf msm2_wine_acosf
+#define fabsf msm2_wine_fabsf
+#define sqrtf msm2_wine_sqrtf
+#define __rsqrt_tab msm2_wine___rsqrt_tab
 #define __cosdf msm2_wine___cosdf
 #define __sindf msm2_wine___sindf
 #define __tandf msm2_wine___tandf

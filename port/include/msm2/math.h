@@ -320,5 +320,8 @@ float crt_cosf(float x);
 float crt_sinf(float x);
 float crt_tanf(float x);
 float crt_atanf(float x);
+float crt_atan2f(float y, float x);
+float crt_acosf(float x);
+float crt_sqrtf(float x);
 
 }  // namespace msm2
