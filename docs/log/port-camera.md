@@ -2,6 +2,35 @@
 
 ## Handoff
 
+Update 2026-10-01 06:40 (camera-port). The GTA camera world is committed (8028320, b681c2f):
+gta/plugin/src/msm2host/camera_world.{h,cpp} (`GtaCameraWorld`, `CameraHero`, `CameraTuning`), the tuning file
+tool tests/camhost/camera_tuning (wrote data/gta/tuning/camera.tct from dev/camera-set7), and a second pass in
+camera_host that drives the host camera from `CameraHero` built from recorded hero values only. Contract and
+findings: docs/re/swing-camera.md section 5b. camera_host on dev/camera-set7: recorded-world pass 14 / 14
+checkers 0 mismatches. GTA pass, 20713 calls hosted: out_fov 3322/0, a_mv / a_cam / a_fov 3310/0, camq 1711/0,
+apply 3322/0, target 3310/0, stick 3310/0. Failing: ctrl 3322/807, follow_active 1711/62, b_mv / b_cam 151,
+b_mods 302, b_coll 755.
+- The ctrl failures are the effected camera matrix (cm_mat). CameraRollEffect / CameraPitchEffect are ported
+  (port/camera/effects.cpp) but untested; hooks fx_* are committed.
+- follow_active and frame B fail on the frames where an override camera (FollowModifierTargetFacing in
+  cm+0x220) is live, 17 times in set7; the creator is unknown; hooks cm_ovr_tf / cm_ovr are committed.
+- Queued: data/scratch/camera-port/rec8.sh records dev/camera-set8 (low_swings pad, specs frame, state,
+  state-machine, swing, camera) once it gets the MSM2 lock (log rec8.log; it was 4th in the queue at 06:30).
+  Then: test the effects (new tests/camera/camera_effects), host them in HostCamera, find the override camera
+  creator and host it.
+Hookup for swing-host (gta/plugin/src/msm2host/ported.cpp still has the STAND-IN followCamera, and
+CameraTurn() returns 0):
+1. Once: `CameraTuning t = loadCameraTuning(".../data/gta/tuning/camera.tct")`, a `CollisionSweeps` over GTA
+   shape tests, `GtaCameraWorld gw(t, image, sweeps)` (image: any fixed value), `HostCamera cam =
+   GtaCameraWorld::start(t)`.
+2. Each frame, after the hero update, fill `CameraHero` (MSM2 space; the field comments say what MSM2 reads),
+   then `gw.frame(hero, cam)`; `cam.enter(gw)` on a swing entry, else `cam.update(false, gw)`; then
+   `cam.targetUpdate(gw)`, `cam.frameA(gw)`, `cam.frameB(dt, true, gw)`. Output: `cam.matrix()` (row 3 =
+   position) and `cam.lensFov()` (radians).
+3. `CameraTurn()` = `cam.turn()` (HeroCameraManager vf20, read by Swing_Steering); the CameraTargetBlender
+   setters of the hero states go to `cam.blender()`.
+Until the effects are hosted the roll and pitch effects are missing from the matrix (small roll in swings).
+
 Update 2026-10-01 05:50 (camera-port). Two more engine queries the tests used to replay are ported, so the GTA
 host can compute them:
 - Collision world query: CameraCollisionLine vf 0x58 0x334bcd0 and the sample pass 0x334c7d0

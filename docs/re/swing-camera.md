@@ -668,8 +668,8 @@ Follower; 0x1060870 acts on cm+0x1ac too):
 SwingCam's calls, in order: the sub-updates (Pitch reads 0x105e120), 0x1061950 at dive start, 0x105d280,
 then 0x10611f0 + 0x1061260 (pitch and response, owner = global 0x14b1f6c24) or 0x105c440 + 0x105f7f0 on
 deactivation, then 0x9be2c0 (roll target into CameraRollEffect 0xae76390 +0x4c..+0x5c). Output's 0x9bd8a0
-sends out.v[3] to CameraPitchEffect 0xae76290. The two effects change the rendered matrix after the mover
-passes (not ported; the passes overwrite the matrix without reading it).
+sends out.v[3] to CameraPitchEffect 0xae76290. The two effects change the rendered matrix (section 5b; ported
+in port/camera/effects.cpp, not yet tested or hosted).
 
 Camera settings. `FollowCameraUserConfig` assets (0x100 bytes, `camera_config.h`): PitchMin / PitchMax
 (deg), TargetTrackingData (CameraTargetTrackData 0x40), VelocityFollowData (VelocityFollowerData 0x88).
@@ -780,6 +780,58 @@ Remaining external writes (camera_host on the 01:36 set) cover:
 - mover: +0x50 / +0x58 / +0x60 (the host chooses the config, but these hold engine addresses and handles);
 - collision dt / limits;
 - Follower input_time from other 0x105f7f0 callers.
+
+## 5b. GTA camera world (gta/plugin/src/msm2host/camera_world.{h,cpp}, camera-port, 2026-10-01)
+
+`msm2host::GtaCameraWorld` is the `CameraWorld` for GTA: it answers every engine read of the host camera from a
+`CameraHero` (what the camera reads of the hero each frame, in MSM2 space), the tuning file
+`data/gta/tuning/camera.tct` (made by `tests/camhost/camera_tuning` from recordings: settings assets, stick
+configs, curves, block configs, blend table) and GTA sphere sweeps (`CollisionSweeps`). camera_host runs every
+session twice: the recorded world, then the GTA world on the calls of the hosted states (macro 0, 0x20, 0x40,
+0x1000, 0x2000, 0x2020), with `CameraHero` built from recorded hero values only.
+
+What the hero values are in MSM2:
+- Camera target matrix (`CameraHero::xform`): HeroCameraManager vf 0x120 0x1059a40 returns the matrix of the
+  hero's CameraTargetManual component (ClassInfo 0xae71c80, handle cm+0x1bc set in 0x1057dc0) through its vf
+  0x58 0x985f70 (+0x78). Hero code (0x1486c00, 0x1484820 after the aim pivots) writes it each frame: the actor
+  rotation with the world position of the hero joint `pitch_pivot` (0x2b15dc0 joint matrix times the actor).
+  The Output pivot (`fc_pivot_m`), the pivot blend's camera and the CameraTarget reads all see this matrix.
+  MSM2's animation moves the joint above the actor origin at a fall start (peak 0.02, decaying by ~0.888 per
+  frame in camera-set7); otherwise it is the actor position. A GTA host gives the actor position (or a ped bone).
+- Actor matrix (`CameraHero::actor`): SwingCam's actor_mat (0xf74c1a, `[[0x28a8970(&m.h_actor)]]`) is the hero
+  actor transform after the hero update (1720 / 1720 against the next hero_update's pre transform).
+- Settings choice swing flag (`CameraHero::settingsSwing`): 0x14b223c48 is the current state's class, written
+  only by HeroTransitionManager vf12 0x1102720 (0x3674340 vf 0x48), once per frame before the camera update.
+  CameraEnter runs at the swing entry before that write, so its settings choice sees the state the hero left
+  (12 / 12 enters in camera-set7 choose the airborne asset, then the update chooses the swing asset).
+- Pivot follow vectors (`CameraHero::move`): the hero movement component (type 0xc22b320) +0x2d4 (frame
+  displacement), +0x3c4, +0x304. Pivot q is identity and target (0, 1, 0) in the hosted states.
+
+Override cameras. 0x1060630(cm, out, slot, desc) adds a FollowModifierTargetFacing (0xae74670) to the camera
+actor and stores its handle in cm+0x220 + 4 * slot; 0x1060ae0 does the same for slot 0. While any of the six
+slots is live, 0x105e120 (follow_active) is false. In camera-set7 slot 0 holds a new handle for 30 to 50 frames
+at a time, 17 times, during swings; the known callers (weapon aim blender 0xf7da10 / 0xf80670, takedown
+0x8bcd80, AimContextTargetedDash 0xf79200, animated combat cam 0x103b620 / 0x103bb90, web tunnel 0x138eba0)
+do not explain these. Hooks cm_ovr_tf / cm_ovr (stack dumps) are in camera.spec for the next recording.
+
+Camera effects (ported in port/camera/effects.cpp, untested):
+- CameraRollEffect (0x88 bytes, vtable 0x5383508): springs roll +0x48 and roll2 +0x60 (`EffectSpring` {value,
+  target, vel, gain, damp, speed}), quaternion +0x78, time scale +0x18, flags +0x25 (bit 0 live, bit 1
+  disabled). Apply batch 0x9bdfb0 (components, count, dt): each spring steps with dt * time scale (0x9be210:
+  snaps to the target when the actor has component 0xbae3190 and 0x2983a60(c, 1) is false, else SpringStep);
+  q = AxisAngle(M.row2, (roll + roll2) * 0x3c8efa35); M' = M * QuatToMat4(q) with row 3 = (M.r3.xyz, 1), set
+  through 0x2cf66b0. Remove batch 0x9bdd90 multiplies by the inverse quaternion. Setters 0x9be2c0 (roll:
+  target, gain, damp, speed) and 0x9be3a0 (roll2).
+- CameraPitchEffect (0x70 bytes, vtable 0x5383498): spring +0x48, quaternion +0x60. Apply 0x9bd580 snaps
+  (Output's 0x9bd8a0 sends speed -1, so always); angle = (1 - clamp(|M.r2.y|, 0, 1)) * value * deg2rad about
+  M.row0. Remove 0x9bd370.
+- Type descriptors 0x8fc30 (roll) and 0x8fad0 (pitch): +0 = remove batch, +0x10 = apply batch, run in different
+  update phases. Hooks fx_* in camera.spec record them; their order against the camera passes is still open.
+
+camera_host on camera-set7 (b681c2f): the recorded-world pass has 0 mismatches on all 14 checkers. The GTA pass
+(20713 calls hosted) matches out_fov, frame A, camq, apply, target and stick. It differs in the controller
+(807 / 3322: the camera matrix cm_mat, i.e. the effects, and SwingCam fields that read it), follow_active (62:
+the override cameras) and frame B (151 calls on the same frames).
 
 ## 6. Unresolved
 
