@@ -25,6 +25,7 @@ Common terms: HTM = HeroTransitionManager (vtable 0x542ebe0, 264 slots, table in
 | Wind tunnels / slipstreams / updrafts | `web-wings.md` | located | 145 +0x488 0x1120f70, 138 +0x450 | slipstream generator | wingsuitslipstreamsetup_* | authored splines/volumes (none in GTA) | 42 fn, 17 KB + actors |
 | Wall run | `wall-run.md` | located (summary) | 185 +0x5c8 0x1127070 | 0x1428000 | hero_wallrun* (7 assets) | vertical wall collision, edge probes | 215 fn, 131 KB |
 | Wall crawl | `wall-crawl.md` | located (summary) | 160 +0x500 0x1122ad0 | 0x13eb1f0 + engine mover | HeroTraversalConfig WallClimb, HeroMoverConfig | continuous wall/ceiling collision | 247 fn, 138 KB + mover |
+| Perch (PerchEnter, BeamIdle, BeamMove) | `perch.md` | BeamIdle CheckTransitions ported | 218 +0x6d0 0x112e110 | BeamIdle processor 0x1209580 | HeroTraversalConfig BeamWalkConfig | perch entities (mode, side flag) | not estimated |
 | Pole swing | `pole-swing.md` | partial (entry unknown) | not found statically | 0x121acb0 | PoleSwingConfig | pole markup (LedgePath) | 19 fn, 8.8 KB |
 | Swing kick | `swing-kick.md` | partial (combat system) | WAM graph, 0xf3de10 target sweep | melee states | HeroMeleeConfig | GTA peds as targets | not estimated |
 | Skill tree | `skill-tree.md` | located | – | – | system_progression, skill_perk_* | – | constants only |
