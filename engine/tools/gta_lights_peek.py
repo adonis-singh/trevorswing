@@ -132,12 +132,13 @@ def sun_csm():
 def sky_state():
     """sky_system_locals table (sky object 0x14415e680 + 0x60): +0x450 noisePhase, +0x490 speedConstants, +0x4c8 the
     cloud time t (float of the render frame's double +0x728), +0x580 lunarCycle; raw floats of +0x440..+0x5c0. Render
-    frame [0x14481c8c0] +0x720..+0x730 (+0x724 lunar override, +0x728 the time double)."""
+    frame [0x14481c8c0] +0x720..+0x730 (+0x724 lunar override, +0x728 the time double). table_000_620: the whole table
+    as floats (the uploaded sky constants, for comparison with lighting.cpp)."""
     table = 0x415e6e0
-    raw = floats(peek(f"img+{hex(table + 0x440)}", 0x180))
+    raw = floats(peek(f"img+{hex(table)}", 0x620))
     fr = peek("[img+0x481c8c0]+0x720", 0x10)
-    return {"noisePhase": raw[(0x450 - 0x440) // 4:][:4], "speedConstants": raw[(0x490 - 0x440) // 4:][:4],
-            "time": raw[(0x4c8 - 0x440) // 4], "lunarCycle": raw[(0x580 - 0x440) // 4:][:4], "table_440_5c0": raw,
+    return {"noisePhase": raw[0x450 // 4:][:4], "speedConstants": raw[0x490 // 4:][:4],
+            "time": raw[0x4c8 // 4], "lunarCycle": raw[0x580 // 4:][:4], "table_000_620": raw,
             "frame_724": struct.unpack("<f", fr[4:8])[0], "frame_728": struct.unpack("<d", fr[8:16])[0]}
 
 
