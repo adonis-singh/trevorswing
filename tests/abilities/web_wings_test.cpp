@@ -1,0 +1,144 @@
+// Differential test of the web wings flight steps (port/abilities/web_wings.cpp): every recorded call of a
+// ported step is replayed from its pre-state (driver `this`, 0x838 bytes) with the configs, perk components
+// and time in state of the enclosing update 0x143fbe0, and the driver must end bit-identical.
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <map>
+
+#include "kids.h"
+#include "msm2/abilities_web_wings.h"
+#include "msm2/state.h"
+
+using namespace msm2;
+using namespace msm2::abilities;
+
+namespace {
+
+struct Frame {
+  const st::Node* up = nullptr;  // ww_update
+  HeroWingsuitConfig H;
+  WingsuitSetupConfig S;
+};
+
+std::map<std::string, int> g_owned;
+
+struct Env final : WingsEnv {
+  const st::Node& up;
+  const st::Node& call;
+  uint64_t img;
+  const WingsuitGlideLocal& pre;
+  WingsPerkData pd{};
+  Env(const st::Node& up, const st::Node& call, uint64_t img, const WingsuitGlideLocal& pre)
+      : up(up), call(call), img(img), pre(pre) {}
+  bool HasPerk(uint32_t perk) override {
+    if (st::load<uint16_t>(up.pre_dump("ncomp")) == 0) __builtin_trap();  // lookup through [actor+0x58]
+    const char* w = perk == kPerkWingsDiveBoost ? "pdive"
+                    : perk == kPerkWingsDrag    ? "pdrag"
+                    : perk == kPerkWingsLift    ? "plift"
+                                                : "psteer";
+    const bool own = ab::component_in_window(up.pre_dump(w), img + perk);
+    if (own) g_owned[w]++;
+    return own;
+  }
+  const WingsPerkData& PerkData(uint32_t) override {
+    for (auto* k : call.kids)
+      if (k->name() == "ww_perkdata" || k->name() == "ww_perkdata2") {
+        pd = st::load<WingsPerkData>(k->post_dump("pd"));
+        return pd;
+      }
+    std::fprintf(stderr, "perk owned but no perk data call recorded (frame %llu)\n", (unsigned long long)call.frame);
+    std::abort();
+  }
+  float TimeInState() override {
+    auto clk = st::load<state::ActorClock>(up.pre_dump("actor"), 0x90);
+    return state::TimeInState(clk, st::load<double>(up.pre_dump("clock")), pre.get<double>(0xe0));
+  }
+};
+
+// Compares the driver word by word; prints the first differing offsets of the first few failing calls.
+int g_prints = 0;
+void compare(ts::Checker& chk, const char* step, const WingsuitGlideLocal& got, std::span<const uint8_t> want,
+             uint64_t frame) {
+  if (chk.eq_bytes({got.b, sizeof got.b}, want.subspan(0, sizeof got.b), step, frame)) return;
+  if (g_prints++ >= 12) return;
+  int n = 0;
+  for (uint32_t o = 0; o < sizeof got.b && n < 8; o += 4) {
+    uint32_t a, b;
+    std::memcpy(&a, got.b + o, 4);
+    std::memcpy(&b, want.data() + o, 4);
+    if (a == b) continue;
+    float fa, fb;
+    std::memcpy(&fa, &a, 4);
+    std::memcpy(&fb, &b, 4);
+    std::printf("    %s frame %llu +0x%03x got %08x (%g) want %08x (%g)\n", step, (unsigned long long)frame, o, a, fa,
+                b, fb);
+    n++;
+  }
+}
+
+using Step = std::function<void(WingsuitGlideLocal&, const Frame&, float, Env&)>;
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 3) return 2;
+  ts::set_game_mxcsr();
+  st::SessionChecks all{"abilities_web_wings"};
+  const std::map<std::string, Step> steps = {
+      {"ww_boost", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsDiveBoost(d, f.S, h, e); }},
+      {"ww_ddrag", [](WingsuitGlideLocal& d, const Frame& f, float h, Env&) { WingsDeployDrag(d, f.H, h); }},
+      {"ww_aero", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsAero(d, f.S, f.H, h, e); }},
+  };
+  for (auto& dir : ts::testset(argv[1], argv[2])) {
+    auto rec = ts::Recording::load(dir);
+    if (!rec.hook_by_name("ww_update")) {
+      std::printf("%s: no web wings hooks in spec, skipped\n", dir.c_str());
+      continue;
+    }
+    st::Tree tree(rec, {"ww_update", "ww_cfg", "ww_boost", "ww_ddrag", "ww_aero", "ww_updraft", "ww_steer", "ww_pitch",
+                        "ww_perkdata", "ww_perkdata2", "ww_updvol"});
+    ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
+    std::map<std::string, int> count, changed;
+    g_owned.clear();
+    int updates = 0, cfgs = 0;
+    for (auto* up : tree.calls("ww_update")) {
+      Frame f;
+      f.up = up;
+      f.H = st::load<HeroWingsuitConfig>(up->post_dump("H"));
+      f.S = st::load<WingsuitSetupConfig>(up->post_dump("S"));
+      updates++;
+      for (auto* c : up->kids) {
+        if (c->name() == "ww_cfg") {
+          auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
+          const auto pre = d;
+          Env env(*up, *c, rec.image_base, pre);
+          WingsAeroDragScale(d, f.S, st::load<float>(up->pre_dump("aero")), env);
+          // The reload writes the config pointers; the port gets the configs as arguments.
+          auto want = c->post_dump("this");
+          d.set(0x508, st::load<uint64_t>(want, 0x508));
+          d.set(0x510, st::load<uint64_t>(want, 0x510));
+          compare(chk, "ww_cfg", d, want, c->frame);
+          cfgs++;
+          continue;
+        }
+        auto it = steps.find(c->name());
+        if (it == steps.end()) continue;
+        auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
+        const auto pre = d;
+        Env env(*up, *c, rec.image_base, pre);
+        it->second(d, f, c->pre_regs().xmm_f(1), env);
+        compare(chk, c->name().c_str(), d, c->post_dump("this"), c->frame);
+        count[c->name()]++;
+        if (std::memcmp(pre.b, d.b, sizeof d.b) != 0) changed[c->name()]++;
+      }
+    }
+    std::printf("%s: %d updates, %d config reloads", st::session_name(dir).c_str(), updates, cfgs);
+    for (auto& [n, k] : count) std::printf(", %d %s (%d changed the driver)", k, n.c_str(), changed[n]);
+    std::printf("; perk owned:");
+    for (auto& [n, k] : g_owned) std::printf(" %s %d", n.c_str(), k);
+    std::printf("\n");
+    all.add(chk, st::session_name(dir));
+  }
+  return all.report();
+}

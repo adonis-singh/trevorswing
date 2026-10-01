@@ -1,0 +1,262 @@
+#include "msm2/abilities_web_wings.h"
+
+namespace msm2::abilities {
+
+namespace {
+
+constexpr float F(uint32_t b) { return FloatFromBits(b); }
+
+sf Lerp(sf a, sf b, sf t) { return (b - a) * t + a; }
+sf RampS(sf x, sf a, sf b) { return sf(Ramp(float(x), float(a), float(b))); }
+
+// Dive boost perk blend factor (0x143f7d0, 0x143a690): ramp of +0x824 through the perk's +0x8/+0xc/+0x10.
+sf PerkBlend(const WingsuitGlideLocal& d, const WingsPerkData& p) {
+  sf v = d.s(0x824);
+  if (v < p.s(0xc)) return RampS(v, p.s(0x8), p.s(0xc)) * p.s(0x14);
+  return RampS(v, p.s(0xc), p.s(0x10)) * (sf(1.0f) - p.s(0x14)) + p.s(0x14);
+}
+
+// 0x1439410(old, &v, g, transfer, h): moves the vertical energy lost to drag into horizontal speed.
+void DragTransfer(const Vec3& old, WingsuitGlideLocal& d, uint32_t vOff, sf g, sf pct, sf h) {
+  const sf L = sf(Len(old));
+  sf e = L * sf(0.5f) * L;
+  Vec3 v = d.v(vOff);
+  sf dy = sf(v.y) * h - sf(old.y) * h;
+  e = e - fabs_bits(g) * dy;
+  const sf hl = LenXZ_MaxXZ(sf(v.x), sf(v.z));
+  sf k = fmax_sse(e + e, sf(0.0f)) - sf(v.y) * sf(v.y);
+  sf nh = (sqrt_ss(fmax_sse(k, sf(0.0f))) - hl) * pct + hl;
+  nh = fmax_sse(nh, hl);
+  sf q = sf(v.x) * sf(v.x) + sf(v.z) * sf(v.z);
+  sf x, z;
+  if (q < sf(F(0x26901d7d))) {
+    x = nh;
+    z = sf(0.0f);
+  } else {
+    sf s = nh / sqrt_ss(q);
+    x = s * sf(v.x);
+    z = s * sf(v.z);
+  }
+  d.setv(vOff, {float(x), v.y, float(z)});
+}
+
+}  // namespace
+
+void WingsAeroDragScale(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float aero, WingsEnv& env) {
+  const sf x = aero, mid = s.s(0x23c);
+  sf r;
+  if (x >= mid)
+    r = Lerp(s.s(0x244), s.s(0x248), RampS(x, mid, s.s(0x240)));
+  else
+    r = Lerp(sf(1.0f), s.s(0x244), RampS(x, s.s(0x238), mid));
+  d.setf(0x5c8, r);
+  if (!env.HasPerk(kPerkWingsDiveBoost)) return;
+  const WingsPerkData& p = env.PerkData(kPerkWingsDiveBoost);
+  sf k = PerkBlend(d, p);
+  d.setf(0x5c8, ((p.s(0x24) - sf(1.0f)) * k + sf(1.0f)) * d.s(0x5c8));
+}
+
+void WingsDiveBoost(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float hf, WingsEnv& env) {
+  const sf h = hf;
+  sf dur = s.s(0x224), accel = s.s(0x220), cap = s.s(0x228);
+  if (env.HasPerk(kPerkWingsDiveBoost)) {
+    const WingsPerkData& p = env.PerkData(kPerkWingsDiveBoost);
+    sf t = PerkBlend(d, p);
+    dur = dur + (p.s(0x18) - dur) * t;
+    accel = accel + (p.s(0x1c) - accel) * t;
+    cap = cap + (p.s(0x20) - cap) * t;
+  }
+  if (!(dur >= d.s(0x588))) return;
+  const Vec3 v = d.v(0x530);
+  const sf hs = LenXZ_MaxXZ(sf(v.x), sf(v.z));
+  sf dv = fmin_sse((d.s(0x59c) * sf(0.75f) + sf(0.25f)) * (accel * h), fmax_sse(cap - hs, sf(0.0f)));
+  Vec3 dir;
+  if (hs > sf(F(0x3cf5c28f))) {
+    XZ n = NormXZ_MaxZ0X(sf(v.x), sf(v.z));
+    dir = {float(n.x), 0.0f, float(n.z)};
+  } else {
+    dir = d.v(0x7a4);
+  }
+  const sf ax = sf(dir.x) * dv, ay = sf(dir.y) * dv, az = dv * sf(dir.z);
+  auto add = [&](uint32_t o, sf a) { d.setf(o, a + d.s(o)); };
+  add(0x518, ax);
+  add(0x51c, ay);
+  add(0x520, az);
+  add(0x534, ay);
+  add(0x530, ax);
+  add(0x524, ax);
+  add(0x538, az);
+  add(0x52c, az);
+  add(0x528, ay);
+  d.setv(0x53c, Norm(d.v(0x530)));
+}
+
+void WingsDeployDrag(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, float hf) {
+  const sf h = hf;
+  const sf vy = d.s(0x534);
+  const sf c = Lerp(H.s(0xbc), H.s(0xc0), RampS(fabs_bits(vy), H.s(0xc4), H.s(0xc8)));
+  const sf t = RampS(d.s(0x588), H.s(0xb0), H.s(0xb4));
+  const sf f = sf(1.0f) - sf(crt_powf(float(t), H.f(0xb8)));
+  const sf dragV = c * f * vy * (vy * sf(-0.5f));
+  const sf cy = d.s(0x51c);
+  const sf dragC = c * f * cy * (cy * sf(-0.5f));
+  const Vec3 carried = d.v(0x518), vel = d.v(0x530);
+  d.setf(0x51c, (sf(0.0f) <= cy ? dragC : -dragC) * h + cy);
+  d.setf(0x534, (sf(0.0f) <= vy ? dragV : -dragV) * h + vy);
+  const sf pct = Lerp(H.s(0xcc), H.s(0xd0), RampS(fabs_bits(d.s(0x534)), H.s(0xd4), H.s(0xd8)));
+  DragTransfer(carried, d, 0x518, d.s(0x578), pct, h);
+  DragTransfer(vel, d, 0x530, d.s(0x578), pct, h);
+  d.setv(0x548, Norm(d.v(0x530)));
+}
+
+void WingsAero(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, const HeroWingsuitConfig& H, float hf,
+               WingsEnv& env) {
+  const sf h = hf, one = 1.0f, zero = 0.0f;
+  // Gravity, then the updraft push along +0x678.
+  d.setf(0x534, h * d.s(0x578) + d.s(0x534));
+  d.setv(0x548, Norm(d.v(0x530)));
+  Vec3 v = d.v(0x530);
+  const sf speed = sf(Len(v));
+  const Vec3 p = d.v(0x678);
+  const sf q = (sf(p.x) * p.x + sf(p.y) * p.y) + sf(p.z) * p.z;
+  const sf dot = (sf(p.y) * v.y + sf(p.x) * v.x) + sf(p.z) * v.z;
+  const sf k = sf(F(0x26901d7d)) < fabs_bits(q) ? dot / q : zero;
+  const sf pl = sf(Len({float(sf(p.x) * k), float(sf(p.y) * k), float(sf(p.z) * k)}));
+  const sf push = fmin_sse(fmax_sse(d.s(0x688) - pl, zero), h * d.s(0x684));
+  d.setf(0x530, sf(p.x) * push + v.x);
+  d.setf(0x534, sf(p.y) * push + d.s(0x534));
+  d.setf(0x538, sf(p.z) * push + d.s(0x538));
+  if (d.s(0x690) > d.s(0x68c)) {
+    const sf t = RampS(d.s(0x690) - d.s(0x68c), d.s(0x69c), d.s(0x6a0));
+    d.setf(0x534, d.s(0x534) - (one - t) * d.s(0x698) * h);
+  }
+  // Lift direction: side x dir, side = (dir.z, 0, -dir.x) or +0x784 near vertical.
+  const Vec3 dir = d.v(0x548);
+  Vec3 side;
+  if (fabs_bits(sf(dir.y)) > sf(F(0x3f7f7cee)))
+    side = d.v(0x784);
+  else
+    side = {dir.z, 0.0f, float(-sf(dir.x))};
+  sf lx = sf(dir.y) * side.z - sf(side.y) * dir.z;
+  const sf ly = sf(dir.z) * side.x - sf(side.z) * dir.x;
+  sf lz = sf(side.y) * dir.x - sf(dir.y) * side.x;
+  if (sf(dir.y) > zero) {
+    const sf c = Sat((sf(dir.y) - sf(F(0x3e99999a))) * sf(F(0x3fd55556))) * sf(F(0x3e19999a));
+    lx = (one - c * one) * lx;
+    lz = (one - c * one) * lz;
+  }
+  const sf lim = d.s(0x6a0) * sf(1.25f);
+  if (d.s(0x690) < lim) {
+    const sf t = RampS(d.s(0x690), d.s(0x68c), lim);
+    lz = lz - lz * (one - t);
+    lx = lx - lx * (one - t);
+  }
+  // Zero-angle coefficients over time since deploy and horizontal speed.
+  v = d.v(0x530);
+  sf tb = RampS(d.s(0x588), s.s(0x54), s.s(0x58));
+  tb = tb * tb;
+  const sf tz = RampS(LenXZ_MaxXZ(sf(v.x), sf(v.z)), s.s(0x64), s.s(0x68));
+  sf liftZ = Lerp(Lerp(s.s(0x78), s.s(0x80), tb), Lerp(s.s(0x7c), s.s(0x84), tb), tz);
+  const sf dragZ = Lerp(Lerp(s.s(0xb0), s.s(0xb8), tb), Lerp(s.s(0xb4), s.s(0xbc), tb), tz);
+  // Pitch in degrees (+0x5dc blends in by +0x5e8), dive amount and rise amount.
+  sf pitch = sf(NegElev(d.v(0x548))) * sf(F(0x42652ee0));
+  if (!(sf(F(0x38d1b717)) >= d.s(0x5e8))) {
+    const sf p2 = sf(NegElev(d.v(0x5dc))) * sf(F(0x42652ee0));
+    pitch = pitch + ((pitch - p2) - pitch) * d.s(0x5e8);
+  }
+  const sf rd = s.s(0x50);
+  const sf dive = RampS(pitch, rd, sf(90.0f));
+  const sf rise = (one - sf(Cos(float(RampS(pitch, zero, rd) * sf(F(0x40490fdb)))))) * sf(0.5f);
+  sf drag;
+  if (pitch > s.s(0x50)) {
+    drag = dragZ + (s.s(0xc0) - dragZ) * dive;
+  } else {
+    sf r;
+    if (d.s(0x590) >= s.s(0xd0))
+      r = RampS(d.s(0x590), s.s(0xd0), s.s(0xd4)) * (s.s(0xc8) - s.s(0xc4)) + s.s(0xc4);
+    else
+      r = RampS(d.s(0x590), s.s(0xcc), s.s(0xd0)) * (s.s(0xc4) - dragZ) + dragZ;
+    const sf m = fmax_sse(-d.s(0x574), zero);
+    drag = dragZ + (((dragZ - r) * rise + r) - dragZ) * m;
+  }
+  if (d.s(0x574) < sf(F(0xb8d1b717))) {
+    sf a, b, t;
+    if (d.s(0x590) >= s.s(0x98)) {
+      t = RampS(d.s(0x590), s.s(0x98), s.s(0x9c));
+      a = s.s(0x8c);
+      b = s.s(0x90);
+    } else {
+      a = s.s(0x88);
+      t = RampS(d.s(0x590), s.s(0x94), s.s(0x98));
+      b = s.s(0x8c);
+    }
+    const sf r = t * (b - a) + a;
+    const sf w = fabs_bits(d.s(0x574)) * (one - d.s(0x584));
+    liftZ = w * (((s.s(0xa0) - r) * rise + r) - liftZ) + liftZ;
+  }
+  const sf ts = RampS(speed, s.s(0xd8), s.s(0xdc));
+  const sf drag2 = fmax_sse(ts * s.s(0xe0) * (one - dive) + drag, zero);
+  // Perks and the penalty timer.
+  sf dragF = one, liftF = one;
+  if (s.u8(0x291)) dragF = H.s(env.HasPerk(kPerkWingsDrag) ? 0x124 : 0x120);
+  if (s.u8(0x290)) liftF = H.s(env.HasPerk(kPerkWingsLift) ? 0x114 : 0x110);
+  const sf dd = dragF * drag2 * d.s(0x5c8) * d.s(0x694);
+  sf lift = liftZ * liftF;
+  const sf tp = RampS(d.s(0x58c), s.s(0x110), s.s(0x114));
+  const sf m = one - d.s(0x5c0);
+  lift = lift + tp * s.s(0x108) / liftF * m;
+  sf drag3 = fmax_sse(tp * s.s(0x10c) / dragF * m + dd - d.s(0x5c4), zero);
+  // Ground lift near the ground when not climbing.
+  if (!(sf(F(0x3dcccccd)) < d.s(0x574)) && (d.u8(0x830) & 0x20)) {
+    const sf g = one - RampS(d.s(0x7b8) - d.s(0x800), s.s(0xf0), s.s(0xf4));
+    const sf acc = g >= sf(F(0x38d1b717)) ? g * h + d.s(0x594) : zero;
+    d.setf(0x594, acc);
+    const sf bt = RampS(acc, s.s(0xfc), s.s(0x100));
+    lift = lift + (one - bt) * s.s(0xf8) * (Sat(d.s(0x59c) * sf(2.0f)) * g);
+  } else {
+    d.setf(0x594, zero);
+  }
+  if (d.u8(0x700) == 3 && d.s(0x7f8) < d.s(0x778)) lift = zero;
+  if (!(sf(env.TimeInState()) >= d.s(0x598))) {
+    lift = lift * sf(F(0x3dcccccd));
+    drag3 = drag3 * sf(F(0x3dcccccd));
+  }
+  // Forces and integration.
+  const sf v2 = speed * speed;
+  const sf L = v2 * lift * sf(F(0x3ba3d70a));
+  d.setf(0x57c, L);
+  const sf D = v2 * drag3 * sf(F(0x3ba3d70a));
+  d.setf(0x580, D);
+  v = d.v(0x530);
+  const sf ay = L * ly - D * sf(dir.y);
+  const sf az = L * lz - D * sf(dir.z);
+  const sf vy = ay * h + sf(v.y);
+  const sf ax = L * lx - D * sf(dir.x);
+  sf nx, nz, ny0 = zero;
+  if (sf(v.z) * az + sf(v.x) * ax >= zero) {
+    nx = ax * h + sf(v.x);
+    nz = az * h + sf(v.z);
+  } else {
+    const sf hs = LenXZ_MaxZ0X(sf(v.x), sf(v.z));
+    const sf al = LenXZ_MaxZ0X(ax, az);
+    sf nh = fmax_sse(hs - al * h, fmin_sse(hs, sf(F(0x3c23d70a))));
+    if (nh >= sf(F(0x38d1b717))) {
+      const sf q2 = sf(v.z) * sf(v.z) + sf(v.x) * sf(v.x);
+      if (q2 < sf(F(0x26901d7d))) {
+        nx = nh;
+        nz = zero;
+      } else {
+        const sf r = nh / sqrt_ss(q2);
+        nx = sf(v.x) * r;
+        nz = sf(v.z) * r;
+      }
+    } else {
+      nx = zero;
+      nz = zero;
+    }
+  }
+  d.setv(0x530, {float(nx), float(ny0 + vy), float(nz)});
+  d.setv(0x548, Norm(d.v(0x530)));
+}
+
+}  // namespace msm2::abilities
