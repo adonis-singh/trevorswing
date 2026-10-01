@@ -196,7 +196,8 @@ void rec_call(const Hook& h, uint8_t phase, uint64_t seq, const Ctx& cur, const 
                 continue;
             }
             uint64_t a = 0;
-            if (eval_expr(*h.dumps[i].expr, cur, entry, &a)) graphs[i] = graph_pages(a, h.dumps[i]);
+            if ((!h.graph_sample || seq % h.graph_sample == 0) && eval_expr(*h.dumps[i].expr, cur, entry, &a))
+                graphs[i] = graph_pages(a, h.dumps[i]);
             n += (uint32_t)graphs[i].size();
         }
         if (n > 0xffff) fatal("hook %s: %u dumps in one call", h.name.c_str(), n);

@@ -47,6 +47,7 @@ one hook per address. Plus:
     watch <label> <expr> <size>      <size> bytes at <expr>, read at every frame tick without any code hook
 
     sample <n>                       record only every n-th counted call of the hook
+    graph_sample <n>                 record the hook's graph dumps only in calls whose seq is a multiple of n
 
     graph <label> <expr> <size> <depth> <max_pages>
                                      pre dump of the 4 KB pages of [expr, expr+size) and of every page reachable
