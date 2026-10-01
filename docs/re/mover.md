@@ -74,4 +74,25 @@ request filters, m +0x104 up axis, m +0x154 flags (0x8000 no ray, 0x10000 long p
 Slot set k = 0 when +0x120 or +0x121, else (+0x122 ? 0 : 1). Results +0xc0.. = Coll_GetResult of the 10 handles of
 set k (sweep, ray, 8 side rays; each through vf12). For the sweep's first hit: the hit position is moved along
 the mover axis m +0x104 onto the line through the probe start (projection of hit - S on up), plus the offset with
-0x200000, and written back into the result (0x2bf1f90). The rest is still being read.
+0x200000, and written back into the result (0x2bf1f90). Then per ray result (the down ray, then with 0x20000 the
+8 side rays, whose unit normals are kept in a 12-slot table): with its first hit's unit normal n_r and the
+sweep's n_s, the hit distance d along up between the ray hit and the sweep hit, and the angle a = AngleBetween(n_r,
+up):
+- d < 0.25 adds the ray hit's flags to the sweep hit's.
+- a > m +0x5e0 (too steep): when d <= 0.95 max(m +0x5dc, m +0x5d4) and n_s.up <= n_r.up, the sweep normal becomes
+  n_r (0x2bf1f60). Then, when (a <= m +0x5e0 or m +0x154 bit 19), the move direction (proc +0x50 - m +0x110,
+  normalised) . up < -0.1, the sweep hit is above proc +0x50 along up and m +0x154 & 7 == 0: the move target
+  m +0x2ac = proc +0x50 - (that height) up (snap down to the hit plane).
+- else d <= 0.15 and n_s.up <= n_r.up: the sweep normal becomes n_r.
+Then 0x2bf1f40 sets the merged flags and vf16 (+0x80) fills the ground record m +0x1ac from that hit.
+
+Ground record m +0x1ac (0xa4 bytes; filled by vf16 0x3528cf0(proc, rec, result, side normals, i)):
++0x00 0x2bf1a00 value, +0x04 entity id (handle 0x2bf1720), +0x08 point = hit + up * proc +0x6c (so m +0x1b8 is the
+ground point's y), +0x14 hit position, +0x20 normal, +0x2c the 12 side normals (when present, +0xa2 = 1), +0x8c
+material (0x2bf1920; on change the 0x68 component's +0x24c gets the material table entry), +0x90 0x2bf1900, +0x98
+hit flags, +0x9c 0x2bf18c0, +0xa0 = 1 found (m +0x24c). No hit: 0x350a890(rec) clears it.
+After the hits: with m +0x154 bit 28 the path/platform lookups for +0x14c (rec +0x8c); with m +0x154 bit 2 the
+record gets m +0x11c as point and hit, and the actor's scaled row 1 as normal (found forced on); bit 27 puts
+proc +0x11c in rec +0x8c; rec +0xa1 = a sweep handle was valid; return vf17 (+0x88)(proc, found).
+vf17 0x3528f10(proc, force): when m +0x24c or force, the point gets m +0x128 added and then the up part of
+m +0x134 (projection on m +0x104).
