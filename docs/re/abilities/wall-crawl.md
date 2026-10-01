@@ -298,8 +298,33 @@ unused), refresh 0x13e28b0 (entity matrix), OnExit 0x13e1110. Local (0x160): OnE
   needs the startup initialisers 0x294f60/0x294fa0 (identity tables 0xa019950/0xa019980) and the static at
   0xac3cc60 pre-filled. mutate_enterstate.py: see the handoff log for caught/missed.
 
+## Mover processor surface (ported, `port/wallcrawl/surface.cpp`, API `msm2/wallcrawl_surface.h`)
+
+MoveProcessorGroundWallCrawl derives from MoveProcessorGroundStandard (not ported: the host moves the ped) and
+adds: vf0 0x152d710 clears +0x778/+0x779 (off, flip), +0x750 (cylinder handle) and the hits; vf13 0x152d750 runs
+the parent then IssueProbes 0x152db90; vf11 0x152d770 runs the parent then 0x152e1b0 (its return value is the
+parent's). Mover (MoverBase through the handle at +0x48): +0x150 active, +0x154 bit 2 disables both, +0x60c
+reference up, +0x600 the surface normal written here, +0x2ac position.
+
+- IssueProbes: up = mover +0x60c (+0x760), fwd = HeroMoverManager +0xea0 (+0x76c), center = 0.5 up + processor
+  +0x50 (+0x754), basis BasisFromDirPos(actor position, fwd, up). Rows h = 0.4, 0, -0.4; columns a = 0.65 -
+  i*0.185714 (i 0..7); a gets -0.05/+0.05 by row parity, h by column parity. p = (a*B.z + center) + h*B.x;
+  q = p - 0.75 up; r = (2 (center - p) + q) - 0.5 up. Rays center->p, p->q, q->r (Coll_IssueRay 0x2c006d0,
+  request 0x10 excluding the PhysicsComponent and the actor); handles and p in +0x150 (0x18 per slot).
+- Collect: hits cleared; skipped with +0x154 bit 2, +0x778, or when the cylinder path applies. Per slot the
+  first ray with a result gives position, normal, valid = flags bit 9 and AngleBetween(normal, up) <=
+  WallCornerHunter +0x2350 degrees (40 without the component; 0xf58ba0). Mean of the valid normals, Norm;
+  non-finite results are dropped; written to +0x600 only when a component differs by more than 0.01.
+- Cylinder 0x152e590: handle +0x750 resolving to a type-4 shape; closest point 0x29e7250(shape, pos, t, 0, 8);
+  for d in 0.35, 0.66, 1, 2 with weights 1, 0.8, 0.6, 0.4: Norm(point(t+d) - point(t-d)) in world space
+  (0x3108c00 advance, 0x310f440 point, shape matrix); tangent Norm_MaxYZX of the weighted sum; normal =
+  Norm(pos - closest without its tangent part), negated with +0x779; always written; returns true.
+- Test: `wallcrawl_surface_oracle`: 500k cases, 2.63M steps, 0 mismatches; mutate_surface.py 59/69 (the misses
+  are equivalent: unused basis translation, commutative sums whose NaN never survives, a power-of-two count
+  scale that Norm removes, AngleBetween argument order).
+
 ## Not ported yet
 
-The other states, WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, the hunter's crawl
+The other states, WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
 surface 0xf5fd80, and 0x144e4f0 (StickAt: StickDirection of CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05,
 4, 0)) for the host.

@@ -86,10 +86,16 @@ Enter state (40fdbc0): shared HeroStateWallCrawlEnter (OnEnter 0x13e0cd0, setup 
   mutate_enterstate.py 107/112, the 5 misses are equivalent (dead store, NaN-only sum order, sign is +-1,
   Sat after a clamped acos, a double threshold with no float between). The oracle must call the startup
   initialisers 0x294f60/0x294fa0 (identity 0xa019950/0xa019980 are partly zero in the file).
-  MulMat3 0x8a2460 needs strict order (NaN payloads): asked camera-port 07:33 to make camera::MulMat3 strict;
-  enterstate.cpp has a local strict copy until then.
+  MulMat3 0x8a2460 strict order (NaN payloads): camera::MulMat3 in port/camera/turn.cpp changed with
+  camera-port's OK (52e3b1b); camera_integrate/mods/turn 0 mismatches on the test set.
 
-Next: the mover processor, Perch, Corner, the To* states, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+Mover processor surface (f7234f1): MoveProcessorGroundWallCrawl vf0 tail, IssueProbes 0x152db90, collect
+  0x152e1b0, cylinder normal 0x152e590 in port/wallcrawl/surface.cpp (SurfaceWorld). Oracle
+  tests/wallcrawl/surface_oracle.cpp 500k cases 0 mismatches (25 s); mutate_surface.py 59/69, misses
+  equivalent. The parent MoveProcessorGroundStandard is not ported (host moves the ped).
+  attach-port ports the hunter crawl test 0xf5fd80 (crawl_surface_test in msm2/wallhunter.h).
+
+Next: Perch, Corner, the To* states, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes
