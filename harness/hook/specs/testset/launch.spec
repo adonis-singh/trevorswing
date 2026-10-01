@@ -579,7 +579,7 @@ hook pr_mmove 35145b0
   pre  regs
   pre  vel   rdx 12
   pre  face  r8 12
-  pre  stk   rsp 0x28
+  pre  stk   rsp 0x30
 # vf32 0x139c090(p, dt): per-phase motion; sub-motions through their own hooks.
 hook pr_motion 139c090
   pre  regs

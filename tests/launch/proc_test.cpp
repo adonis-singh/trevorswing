@@ -107,7 +107,7 @@ void checkMoverMove(ts::Checker& chk, const RootStep& s, const ts::Call& mv, con
     chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Facing)[o], fac[o], (w + " facing").c_str(), mv.frame);
   }
   chk.eq_u32(s.Faced, uint32_t(mv.pre_regs().r9 & 0xff), (w + " Move r9b").c_str(), mv.frame);
-  chk.eq_u32(0, mv.pre_dump("stk")[0x20], (w + " Move arg 5").c_str(), mv.frame);
+  chk.eq_u32(0, mv.pre_dump("stk")[0x28], (w + " Move arg 5").c_str(), mv.frame);
 }
 
 void checkProc(ts::Checker& chk, const ZipToPointLaunch& p, std::span<const uint8_t> want, const char* what,
@@ -471,7 +471,8 @@ int main(int argc, char** argv) {
         q.face.v = inside(face, c);
         q.tpt.v = inside(tpt, c), q.ltime.v = inside(ltime, c), q.lroot.v = inside(lroot, c);
         q.tis.v = inside(tis, c), q.pready.v = inside(pready, c), q.pres.v = inside(pres, c);
-        q.hmove.v = inside(moves, c), q.mmove.v = inside(mmove, c), q.tscale.v = inside(tscale, c);
+        q.hmove.v = inside(moves, c), q.mmove.v = inside(mmove, c);
+        if (p.F500) q.tscale.v = inside(tscale, c);
         if (!inside(flights, c).empty()) p.TargetSlow = want.TargetSlow;
         PhaseMotion(p, q.hero, c.pre_regs().xmm_f(1), q, q);
         if (!q.done()) fail(c.frame, "motion calls left over");
