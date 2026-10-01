@@ -60,6 +60,24 @@ FollowController ctrl_of(const ts::Call& c, bool post) {
   return k;
 }
 
+// GTA pass: a recorded controller pre-state keeps the GTA world's engine handles, which its calls look up.
+void keep_handles(FollowController& pre, const FollowController& host) {
+  pre.m1_h = host.m1_h;
+  pre.m2_probe = host.m2_probe;
+  pre.swingcam.h_aim = host.swingcam.h_aim;
+  pre.swingcam.h_120 = host.swingcam.h_120;
+}
+
+// GTA pass: the string storage of the stick config's curve refs (written by its refresh) is the GTA world's own
+// engine allocation; a recorded mover is compared with the host's.
+FollowCameraMover keep_curve_str(FollowCameraMover rec, const FollowCameraMover& host) {
+  uint64_t s[3];
+  camtest::curve_str(host, s);
+  uint8_t* r[3] = {rec.stick_cfg.HorizontalSpeedCurve, rec.stick_cfg.VerticalSpeedCurve, rec.stick_cfg.DiagonalSpeedCurve};
+  for (int i = 0; i < 3; i++) std::memcpy(r[i], &s[i], 8);
+  return rec;
+}
+
 float lens_of(std::span<const uint8_t> d) { return ts::at<float>(d, 0x74); }
 
 std::span<uint8_t> mod_bytes(FollowModifier* f) {
@@ -148,14 +166,23 @@ struct RecordedWorld final : msm2host::CameraWorld {
   double time() override { return ts::at<double>(swingcam.need(rec, *call).pre_dump("time"), 0); }
 
   // SwingCam's calls answered from the recording; the host's Follower gets BaseOffset's 0x105f7f0, and the host's own
-  // 0x105e120 is kept (HostCamera::followerReads) for the comparison with the recorded read.
+  // 0x105e120 is kept (HostCamera::followerReads) for the comparison with the recorded read. In the GTA pass the
+  // wall-run aim is also created in and released from the host's slots, so that the host has it when it hosts the
+  // following updates (SwingCam's handle is then the host's).
   struct Calls final : SwingCamCalls {
     SwingCamCalls* rec = nullptr;
     msm2host::HostCamera* host = nullptr;
+    bool gta = false;
     bool aimLive(uint32_t h) override { return rec->aimLive(h); }
     void aimUpdate(uint32_t h, const Vec3& dir, float a, float b, float c) override { rec->aimUpdate(h, dir, a, b, c); }
-    uint32_t aimCreate(const CameraSettleDesc& d) override { return rec->aimCreate(d); }
-    void aimRelease(uint32_t h) override { rec->aimRelease(h); }
+    uint32_t aimCreate(const CameraSettleDesc& d) override {
+      const uint32_t h = rec->aimCreate(d);
+      return gta ? host->swingCalls().aimCreate(d) : h;
+    }
+    void aimRelease(uint32_t h) override {
+      rec->aimRelease(h);
+      if (gta) host->swingCalls().aimRelease(h);
+    }
     void inputNow() override {
       rec->inputNow();
       host->swingInputNow();
@@ -174,6 +201,13 @@ struct RecordedWorld final : msm2host::CameraWorld {
   }
   Mat4 pivotCamera() override { return camtest::load<Mat4>(pm.need(rec, outh.need(rec, *call)).pre_dump("m")); }
 
+  // The hero flags the config choices read (msm2host::CameraHero settingsComp, stickF128, stickComp), from the
+  // recorded choice calls. The stick choice's actor component is not recorded: it is read off the game's choice.
+  bool settingsComp() const { return sel_call && ts::at<uint32_t>(sel_call->pre_dump("comp"), 0) != 0; }
+  bool stickF128() const { return mvsel_call && ts::at<uint32_t>(mvsel_call->pre_dump("f128"), 0) != 0; }
+  bool stickComp() const {
+    return mvsel_call && mvsel_call->pre_regs().rbp == ts::at<uint64_t>(mvsel_call->pre_dump("refs"), 0x320 - 0x280);
+  }
   // Without cam_sel (older recordings) every choice is the host's current asset.
   void settings(CameraSettingsSet& set, CameraSettingsState& st) override {
     if (!sel_call) {
@@ -193,7 +227,7 @@ struct RecordedWorld final : msm2host::CameraWorld {
     set.mode2 = asset_of(r.r13);
     set.comp = asset_of(r.rbx);
     const FollowCameraUserConfig* gnd = asset_of(ts::at<uint64_t>(sel_call->pre_dump("gnd"), 0));
-    st.comp = ts::at<uint32_t>(sel_call->pre_dump("comp"), 0) != 0;
+    st.comp = settingsComp();
     st.wingsuit = (r.rax & 0xff) != 0;
     st.swing_state = (r.rcx & 0xff) != 0;
     st.ground_flag = set.ground_flag && gnd == set.ground_flag;
@@ -215,13 +249,12 @@ struct RecordedWorld final : msm2host::CameraWorld {
     set.f128_flag = stick_of(addr(0x340));
     set.swing = stick_of(addr(0x360));
     set.alt = stick_of(addr(0x380));
-    st.f128 = ts::at<uint32_t>(mvsel_call->pre_dump("f128"), 0) != 0;
+    st.f128 = stickF128();
     st.f1303 = ts::at<uint8_t>(mvsel_call->pre_dump("f1303"), 0) != 0;
     st.alt = ts::at<uint8_t>(mvsel_call->pre_dump("f3a0"), 0) != 0;
-    // The vf 0x60 flag and the hero component are not recorded: with f128 they are read off the game's choice.
-    const uint64_t choice = mvsel_call->pre_regs().rbp;
-    st.flag = choice == addr(0x340);
-    st.comp = choice == addr(0x320);
+    // The vf 0x60 flag is not recorded: with f128 it is read off the game's choice.
+    st.flag = mvsel_call->pre_regs().rbp == addr(0x340);
+    st.comp = stickComp();
   }
   // The config the step refreshed from (mover_cfg_src) when it is not the mover's +0x50. A recentering step makes
   // no refresh and reads none.
@@ -271,7 +304,11 @@ struct RecordedWorld final : msm2host::CameraWorld {
     const ts::Call& p = *pos.in(rec, *call);
     g = in.pos(p);
     missing = in.late_missing;
-    if (g.hero) sync(host->controller(), ctrl_of(late.need(rec, p), false), w_ctrl);
+    if (g.hero) {
+      FollowController pre = ctrl_of(late.need(rec, p), false);
+      if (tun) keep_handles(pre, host->controller());
+      sync(host->controller(), pre, w_ctrl);
+    }
     if (g.coll) sync(host->collision(), *g.coll, w_coll);
   }
 
@@ -360,6 +397,27 @@ struct RecordedWorld final : msm2host::CameraWorld {
   }
 };
 
+// The GTA pass's world queries: the recorded sphere sweeps, and for the up-check rays the hit the module read in the
+// update being replayed (m2_hit), which lies on the x / z of the vertical segment the host chose.
+struct GtaQueries final : msm2host::CameraQueries {
+  const ts::Recording& rec;
+  camtest::SweepReplay sweeps;
+  camtest::Hook hit{rec, "m2_hit"};
+  const ts::Call* call = nullptr;
+  ts::Checker* chk = nullptr;
+  explicit GtaQueries(const ts::Recording& r) : rec(r) {}
+  bool sweep(const Vec3& from, const Vec3& to, float radius, std::vector<CollisionHit>& hits) override {
+    return sweeps.sweep(from, to, radius, hits);
+  }
+  bool ray(const Vec3& from, const Vec3&, Vec3& out) override {
+    const ts::Call* h = hit.in(rec, *call);
+    if (!h) return false;
+    out = camtest::load<Vec3>(h->pre_dump("h"));
+    camtest::eq_words(*chk, uint32_t(camtest::on_up_segment(out, from)), 1u, "up-check ray", call->frame);
+    return true;
+  }
+};
+
 void report_where(const char* what, const Where& w) {
   if (w.empty()) return;
   std::printf("  not written by the host: %s (offset: calls):", what);
@@ -378,7 +436,7 @@ int main(int argc, char** argv) {
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
   const auto tun = std::make_unique<msm2host::CameraTuning>(msm2host::loadCameraTuning(argv[3]));
   const char* names[] = {"ctrl",  "out_fov", "a_mv",   "a_cam",  "a_fov",         "b_mv",  "b_cam", "b_fov",
-                         "b_mods", "b_coll", "camq", "follow_active", "apply", "target", "stick", "fx"};
+                         "b_mods", "b_coll", "camq", "follow_active", "apply", "target", "stick", "fx", "upcheck"};
   constexpr size_t N = std::size(names);
   std::vector<ts::Checker> total;
   for (const char* pfx : {"host_", "gta_"})
@@ -399,6 +457,7 @@ int main(int argc, char** argv) {
     camtest::MoverInputs in(rec, curves);
     RecordedWorld w(rec, ci, in);
     if (gta) w.tun = tun.get();
+    w.calls.gta = gta;
     camtest::Hook fov{rec, "fov_set"}, sc_pitch{rec, "swingcam_pitch"}, follow{rec, "cam_follow_active"},
         camq{rec, "swingcam_camq"}, cu{rec, "cam_update"}, ent{rec, "fn_105ea30"}, cs{rec, "cam_settings"};
     std::vector<ts::Checker> chk, off;
@@ -429,13 +488,23 @@ int main(int argc, char** argv) {
     camtest::Hook fx_gate{rec, "fx_active"};
     // Override cameras 0x105fce0 (cm_ovr_ctx; the first stack word is the return address). The WebZip entry
     // re-aim's (0x1395284) is hosted: the GTA pass creates the host's slot from the recorded description. SwingCam's
-    // wall-run aim context (0xf7836d) is the host camera's own call. The other callers are not ported: the GTA pass
+    // wall-run aim context is the host camera's own call; it is made at the aim_new hook (0xf78368), so its return
+    // address is the hook's and it is found by the aim_new call before it (same frame, same description). The other
+    // callers are not ported: the GTA pass
     // does not host their frames, from the call to the end of the TargetSettle run (mod_tsettle on consecutive
     // frames) that follows it, and the write drops the host's slot.
     auto ovr_ctx = camtest::calls_if(rec, "cm_ovr_ctx");
     auto ovr_from = [&](const ts::Call& c) { return ts::at<uint64_t>(c.pre_dump("stk"), 0) - rec.image_base; };
     auto zip_reaim = [&](const ts::Call& c) { return ovr_from(c) == 0x1395284; };
-    auto wallrun_aim = [&](const ts::Call& c) { return ovr_from(c) == 0xf7836d; };
+    auto aim_new = camtest::calls_if(rec, "aim_new");
+    auto wallrun_aim = [&](const ts::Call& c) {
+      auto it = std::lower_bound(aim_new.begin(), aim_new.end(), c.seq,
+                                 [](const ts::Call& a, uint64_t seq) { return a.seq < seq; });
+      if (it == aim_new.begin()) return false;
+      const ts::Call& a = *std::prev(it);
+      auto p = a.pre_dump("p"), d = c.pre_dump("desc");
+      return a.frame == c.frame && std::equal(p.begin(), p.end(), d.begin());
+    };
     std::vector<std::pair<uint64_t, uint64_t>> ovr_off;
     {
       std::set<uint64_t> settle_frames;
@@ -538,18 +607,21 @@ int main(int argc, char** argv) {
     w.host = &host;
 
     // GTA pass: the GTA host's world answers the calls made while the hero is in a state the host runs, from the
-    // hero values the recorded reads hold (CameraHero), the tuning and the recorded sphere sweeps. Other calls run
+    // hero values the recorded reads hold (CameraHero), the tuning and the recorded world queries. Other calls run
     // on the recorded world and their checks go to `off`.
-    camtest::SweepReplay sweeps;
+    GtaQueries queries(rec);
+    camtest::SweepReplay& sweeps = queries.sweeps;
     camtest::SweepReplay::Hooks sweep_hooks(rec);
     sweeps.chk = &chk[9];
+    queries.chk = &chk[16];
     camtest::Hook sw_drv{rec, "swingcam_swing"}, cq_line{rec, "cq_line"}, pv_comp{rec, "pv_comp"}, sw_glide{rec, "swx_glide"};
-    msm2host::GtaCameraWorld gw(*tun, rec.image_base, sweeps);
+    msm2host::GtaCameraWorld gw(*tun, rec.image_base, queries);
     msm2host::CameraHero hero{};
     std::vector<uint8_t> trk(0x800), glide(0x838);
     SwingDriver drv{};
     bool hosted = false, last_swing = false;
-    uint64_t n_hosted = 0, n_off = 0, n_wall = 0;  // n_wall: hosted controller updates in the wall-run states (macro 4)
+    // Hosted controller updates in the wall-run states (macro 4) and in camera mode 2 (wall crawl).
+    uint64_t n_hosted = 0, n_off = 0, n_wall = 0, n_crawl = 0;
     Where d_ctrl, d_mv, d_coll, d_fol;  // GTA pass: words the hosted calls get wrong
     auto C = [&](size_t i) -> ts::Checker& { return gta && !hosted ? off[i] : chk[i]; };
     auto world = [&]() -> msm2host::CameraWorld& {
@@ -586,6 +658,13 @@ int main(int argc, char** argv) {
       hero.probe = g.swing_world.aim_h != 0;
       hero.probe88 = g.swing_world.aim_88;
       hero.wallTop = g.swing_world.aim_f50;
+      if (g.m2.calls && !ci.sin.st.in(rec, c)) {  // SwingCam is off: mode 2's is the update's only actor read
+        hero.actor.r[3].x = g.m2.a_actor.x;
+        hero.actor.r[3].y = g.m2.a_actor.y;
+        hero.actor.r[3].z = g.m2.a_actor.z;
+      }
+      if (g.m2.calls) hero.crawlNormal = g.m2.b_comp;
+      hero.pivotUp = g.pivot.target;
       for (auto& v : hero.move) v = {};
       if (const ts::Call* k = pv_comp.in(rec, c)) {
         hero.move[0] = camtest::load<Vec3>(k->pre_dump("p"));
@@ -762,7 +841,9 @@ int main(int argc, char** argv) {
         continue;
       }
       if (hn == "fc_update") {
-        sync(host.controller(), ctrl_of(c, false), w.w_ctrl);
+        FollowController pre = ctrl_of(c, false);
+        if (gta) keep_handles(pre, host.controller());
+        sync(host.controller(), pre, w.w_ctrl);
         FollowController want = ctrl_of(c, true);
         const ts::Call* en = in_ent.of(rec, c);
         const bool cut = !en && has_cut && ts::at<uint64_t>(c.pre_dump("ret"), 0) - rec.image_base == 0x105c0ba;
@@ -781,21 +862,31 @@ int main(int argc, char** argv) {
           host.controller() = want;
           continue;
         }
+        w.sel_call = w.sel.in(rec, *outer);
+        w.mvsel_call = nullptr;
+        for (auto& [i, k] : w.mvsel.n.all_inside(rec, *outer))
+          if (i < idx) w.mvsel_call = k;
+        if (inactive) w.mvsel_call = next_mvsel(idx);
         if (gta) {
           const uint32_t m = ci.g.sel.macro;
-          // GtaCameraWorld has no module inputs for modes 2, 6 / 7 and 0xf; the camera can hold such a mode into
+          // GtaCameraWorld has no module inputs for modes 6 / 7 and 0xf; the camera can hold such a mode into
           // hosted macro states (abilities_ground: mode 6 after a beam, macro 0x20).
-          auto world_mode = [](int32_t mode) { return mode != 2 && mode != 6 && mode != 7 && mode != 0xf; };
+          auto world_mode = [](int32_t mode) { return mode != 6 && mode != 7 && mode != 0xf; };
           // The GTA world has no updrafts (0x1442db0 is true only with one).
           hosted = (m == 0 || m == 4 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020 ||
-                    m == 0x10000000) &&
+                    m == 0x4000 || m == 0x10000000) &&
                    !ci.g.swing.ws_flag && world_mode(host.controller().mode) && world_mode(want.mode) && !in_ovr_off(c.frame) &&
                    !combat_frames.count(c.frame) && !other_target_frames.count(c.frame);
           (hosted ? n_hosted : n_off)++;
           n_wall += hosted && m == 4;
+          n_crawl += hosted && want.mode == 2;
+          queries.call = &c;
           if (hosted) {
             hero_update(c);
             hero.settingsSwing = en ? last_swing : hero.swingState;
+            hero.settingsComp = w.settingsComp();
+            hero.stickF128 = w.stickF128();
+            hero.stickComp = w.stickComp();
             gw.frame(hero, host);
           }
           if (!en) last_swing = ci.g.swing.swing;
@@ -803,13 +894,8 @@ int main(int argc, char** argv) {
         const ts::Call& fs = fov.need(rec, w.outh.need(rec, c));
         sync_lens(lens_of(fs.pre_dump("lens")));
         w.call_idx = idx;
-        w.sel_call = w.sel.in(rec, *outer);
-        w.mvsel_call = nullptr;
-        for (auto& [i, k] : w.mvsel.n.all_inside(rec, *outer))
-          if (i < idx) w.mvsel_call = k;
         w.step_call = next_step(idx);
         if (cut || inactive) applies_mark = host.applies();
-        if (inactive) w.mvsel_call = next_mvsel(idx);
         if (en)
           host.enter(world());
         else if (cut)
@@ -818,6 +904,7 @@ int main(int argc, char** argv) {
           host.resetInactive((c.pre_regs().r8 & 0xff) != 0, world());
         else
           host.update((c.pre_regs().r8 & 0xff) != 0, world());
+        if (!(gta && hosted) && ci.m2calls.call == &c && ci.m2calls.issued) ci.m2calls.check(C(16));
         // The Follower reads of SwingCam against the recorded results. The recorded 0x105e120 result is also the
         // world part the host ANDs with its Follower test.
         const ts::Call& sc = w.swingcam.need(rec, c);
@@ -846,6 +933,7 @@ int main(int argc, char** argv) {
         // Engine handles: the GTA world numbers its own (only whether one is set is compared).
         if (gta) {
           got.m1_h = want.m1_h;
+          if (!got.m2_probe == !want.m2_probe) got.m2_probe = want.m2_probe;
           if (!got.swingcam.h_aim == !want.swingcam.h_aim) got.swingcam.h_aim = want.swingcam.h_aim;
           if (!got.swingcam.h_120 == !want.swingcam.h_120) got.swingcam.h_120 = want.swingcam.h_120;
         }
@@ -867,6 +955,7 @@ int main(int argc, char** argv) {
           MoverFrameAGame rg{};
           w.frameA(host.mover(), rg);
           hero.frame = rg.clk;
+          hero.frameGap = rg.clkb - rg.clk;
           hero.stickX = rg.input.act_x;
           hero.stickY = rg.input.act_y;
           hero.targetTurn = rg.cam_q;
@@ -884,7 +973,7 @@ int main(int argc, char** argv) {
         if (gta && hosted) {
           MoverFrameBGame rg{};
           w.frameB(host.mover(), rg);
-          hero.frame = rg.step.mods.frame;
+          hero.frameGap = rg.step.mods.frame - hero.frame;
           if (const msm2host::HostFollower* f = host.follower()) hero.time = f->g.time, hero.vel = f->g.vel;
           if (rg.pos.coll) hero.dt = rg.pos.cg.gdt;
           hero.xform = pin_m(c);
@@ -905,8 +994,12 @@ int main(int argc, char** argv) {
       }
       cam_rec = camtest::load<CamObj>(c.post_dump("cam")).m;
       size_t k = a ? 2 : 5;
-      if (gta && hosted) diff(host.mover(), camtest::load<FollowCameraMover>(c.post_dump("mv")), d_mv);
-      camtest::eq_words(C(k), host.mover(), camtest::load<FollowCameraMover>(c.post_dump("mv")), "mv", c.frame);
+      FollowCameraMover mv_rec = camtest::load<FollowCameraMover>(c.post_dump("mv"));
+      if (gta && hosted) {
+        mv_rec = keep_curve_str(mv_rec, host.mover());
+        diff(host.mover(), mv_rec, d_mv);
+      }
+      camtest::eq_words(C(k), host.mover(), mv_rec, "mv", c.frame);
       camtest::eq_words(C(k + 1), host.matrix(), cam_rec, "cam", c.frame);
       if (!fs.empty()) camtest::eq_words(C(k + 2), host.lensFov(), lens_of(fs.back().second->post_dump("lens")), "fov", c.frame);
       if (!a) {
@@ -946,8 +1039,10 @@ int main(int argc, char** argv) {
       std::printf("  camera matrix changed outside the camera before %llu effect calls (synced to the recording)\n",
                   (unsigned long long)fx_moved);
     if (gta) {
-      std::printf("  GTA world: %llu calls hosted (%llu controller updates in the wall-run states), %llu on states it does not host\n",
-                  (unsigned long long)n_hosted, (unsigned long long)n_wall, (unsigned long long)n_off);
+      std::printf("  GTA world: %llu calls hosted (controller updates: %llu in the wall-run states, %llu in camera mode 2), "
+                  "%llu on states it does not host\n",
+                  (unsigned long long)n_hosted, (unsigned long long)n_wall, (unsigned long long)n_crawl,
+                  (unsigned long long)n_off);
       for (auto [what, d] : {std::pair{"controller", &d_ctrl}, {"mover", &d_mv}, {"collision", &d_coll}, {"Follower", &d_fol}}) {
         if (d->empty()) continue;
         std::printf("  GTA world gets wrong: %s (offset: calls):", what);

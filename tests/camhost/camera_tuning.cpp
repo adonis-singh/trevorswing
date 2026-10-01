@@ -140,6 +140,11 @@ struct Builder {
         t.m1_cfg = *g.m1_cfg;
         t.m1_h = g.m1_h;
       }
+      if (g.m2.cfg_a && need("mode2", name)) {
+        if (!g.m2.cfg_b) throw std::runtime_error("mode 2 without its second config");
+        t.m2_cfg[0] = *g.m2.cfg_a;
+        t.m2_cfg[1] = *g.m2.cfg_b;
+      }
       if (g.swing_cfg && g.swing_cfg->StandardFollowDistance != 0.0f && need("swing_cfg", name)) t.swing_cfg = *g.swing_cfg;
       if (g.swing_world.clock != 0.0 && need("clock_6f8", name)) t.clock_6f8 = g.swing_world.clock_6f8 - g.swing_world.clock;
       if (g.swing_world.actor_live && need("actor", name)) t.actor = g.swing_world.actor;
@@ -151,7 +156,7 @@ struct Builder {
 
   void finish(const std::string& curves_dir) {
     for (const char* p : {"start", "assets", "sticks", "steps", "stick_snap", "line", "follower", "blend", "modesel",
-                          "mode1", "swing_cfg", "clock_6f8", "actor", "air_cfg", "effects"})
+                          "mode1", "mode2", "swing_cfg", "clock_6f8", "actor", "air_cfg", "effects"})
       if (!done.count(p)) throw std::runtime_error(std::string("no session has part ") + p);
     t.magic = CameraTuning::kMagic;
     for (int i = 0; i < CameraTuning::kAssets; i++) {

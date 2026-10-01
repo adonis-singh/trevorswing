@@ -32,6 +32,7 @@ int main(int argc, char** argv) {
     for (auto& c : rec.calls(TURN_HOOK)) {
       size_t i = camtest::pre_index(rec, c);
       auto it = std::upper_bound(spans.begin(), spans.end(), i, [](size_t v, auto& e) { return v < e.first; });
+      if (it == spans.end() && !spans.empty() && spans.back().second < i) break;  // the session ends inside its update
       if (it == spans.begin() || (it - 1)->second < i) {
         std::fprintf(stderr, "%s call at frame %llu outside mover_upd_b\n", TURN_HOOK, (unsigned long long)c.frame);
         return 1;

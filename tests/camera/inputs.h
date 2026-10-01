@@ -4,6 +4,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -532,6 +533,60 @@ struct RecordedSwingCamCalls : SwingCamCalls {
   }
 };
 
+// An up-check segment is vertical, so its hit has the segment's x / z: within 1 mm, as the physics hit position is up
+// to an ulp off it (abilities_ground frame 7323); successive segments are 2-5 cm apart.
+inline bool on_up_segment(const Vec3& hit, const Vec3& from) {
+  return std::fabs(hit.x - from.x) < 1e-3f && std::fabs(hit.z - from.z) < 1e-3f;
+}
+
+// The mode 2 up-check queries from the recording: the hit position the module read (m2_hit inside the update) and
+// the handle the update left in m2_probe. A hit lies on the segment of the pending query (the previous issue) or,
+// when that was not ready, of the query made now.
+struct RecordedMode2Calls : Mode2Calls {
+  struct Cmp {
+    uint32_t hit_read = 0, on_segment = 0;
+  };
+  const ts::Recording& rec;
+  Hook hit_h{rec, "m2_hit"};
+  const ts::Call* call = nullptr;
+  uint32_t probe = 0;
+  bool asked = false, issued = false;
+  Vec3 now_from{}, prev_from{}, issue_from{};
+
+  explicit RecordedMode2Calls(const ts::Recording& r) : rec(r) {}
+  void begin(const ts::Call& c, uint32_t post_probe) {
+    call = &c;
+    probe = post_probe;
+    asked = issued = false;
+  }
+  bool upHit(uint32_t, const Vec3& a, const Vec3& b, Vec3& hit) override {
+    asked = true;
+    Vec3 to;
+    Mode2_UpCheckSegment(a, b, now_from, to);
+    const ts::Call* h = hit_h.in(rec, *call);
+    if (h) hit = load<Vec3>(h->pre_dump("h"));
+    return h != nullptr;
+  }
+  uint32_t upIssue(const Vec3& a, const Vec3& b) override {
+    issued = true;
+    prev_from = issue_from;
+    Vec3 to;
+    Mode2_UpCheckSegment(a, b, issue_from, to);
+    return probe;
+  }
+
+  // After an update that ran the module.
+  void check(ts::Checker& chk) const {
+    const ts::Call* h = hit_h.in(rec, *call);
+    Cmp got{1, 1};
+    if (h) {
+      const Vec3 p = load<Vec3>(h->pre_dump("h"));
+      got = {asked, asked && (on_up_segment(p, prev_from) || on_up_segment(p, now_from))};
+    }
+    eq_words(chk, got, Cmp{1, 1}, "up-check", call->frame);
+  }
+};
+
 struct SwingInputs {
   enum class State { Inactive, Air, Glide, Ok };
 
@@ -794,7 +849,8 @@ struct CtrlInputs {
   Hook d7{rec, "fc_d710"}, sc{rec, "swingcam"}, pv{rec, "fc_f790"}, bl{rec, "fc_blend"};
   Hook m1c{rec, "m1_comp"}, m1g{rec, "m1_cfg"};
   bool m1_present = rec.hook_by_name("m1_cfg") != nullptr;
-  Hook m2ab{rec, "m2_ab"}, m2hit{rec, "m2_hit"}, m2m1{rec, "m2_m1"}, m2m2{rec, "m2_m2"}, m2vol{rec, "m2_vol"};
+  Hook m2ab{rec, "m2_ab"}, m2m1{rec, "m2_m1"}, m2m2{rec, "m2_m2"}, m2vol{rec, "m2_vol"};
+  RecordedMode2Calls m2calls{rec};
   Hook bcfg{rec, "fc_blockcfg"};
   bool m2_present = rec.hook_by_name("m2_vol") != nullptr;
   Hook m3ok{rec, "m3_ok"}, m3pos{rec, "m3_pos"};
@@ -879,10 +935,8 @@ struct CtrlInputs {
       m.a_actor = m.a_xf = load<Vec3>(ab->pre_dump("a"));
       m.b_comp = m.b_xf = load<Vec3>(ab->pre_dump("b"));
       m.cm_307 = ts::at<uint8_t>(ab->pre_dump("f"), 0);
-      if (const ts::Call* h = m2hit.in(rec, c)) {
-        m.hit = true;
-        m.hit_pos = load<Vec3>(h->pre_dump("h"));
-      }
+      m2calls.begin(c, load<FollowController>(c.post_dump("ctrl")).m2_probe);
+      m.calls = &m2calls;
       std::memcpy(m.m1, m2m1.need(rec, c).pre_dump("m").data(), sizeof m.m1);
       std::memcpy(m.m2, m2m2.need(rec, c).pre_dump("m").data(), sizeof m.m2);
       const ts::Call* bc = nullptr;
@@ -901,7 +955,6 @@ struct CtrlInputs {
         m2_cfg_b = load<CamBlockConfig>(bc->pre_dump("b"));
         m.cfg_b = &m2_cfg_b;
       }
-      m.probe = load<FollowController>(c.post_dump("ctrl")).m2_probe;
       const auto& k = m2vol.need(rec, c).post_dump("k");
       m.h_dd8 = ts::at<uint32_t>(k, 0);
       m.dd8_keep = ts::at<uint8_t>(k, 4);

@@ -275,7 +275,7 @@ bool nonzero(const Vec3& v) {
 }
 
 // 0xf7a640, mode 2 module (ctrl+0x458), active path.
-void Mode2_Update(FollowController& c, float dt, bool snap, const Mode2Game& g, Mode2Out& out) {
+void Mode2_Update(FollowController& c, float dt, bool snap, const Mode2Game& g) {
   const float zero = 0.0f, one = F(0x3f800000);
   Vec3 a = g.a_actor;
   if (nonzero(c.m2_a_local)) {
@@ -289,7 +289,8 @@ void Mode2_Update(FollowController& c, float dt, bool snap, const Mode2Game& g, 
   }
   c.m2_req = b;
   float up = zero;
-  if (!(b.y >= F(0x3f400000)) && g.hit && g.hit_pos.y - a.y < F(0x40000000)) up = one;
+  Vec3 hit;
+  if (!(b.y >= F(0x3f400000)) && g.calls->upHit(c.m2_probe, a, b, hit) && hit.y - a.y < F(0x40000000)) up = one;
 
   const float fx = g.m1[6], fy = g.m1[7], fz = g.m1[8];
   const float m = fmax_sse(fabs_bits(fx), fabs_bits(fz));
@@ -319,12 +320,8 @@ void Mode2_Update(FollowController& c, float dt, bool snap, const Mode2Game& g, 
   CamBlock& blk = c.mode_blocks[(0x274 - 0x170) / 0x34];
   blk = CamBlock_FromConfig(cfg_of(g.cfg_a, "mode 2"), g.cfg_b, c.m2_w1);
   blk.v[1] = blk.v[1] * c.m2_w2 + blk.v[1];
-  out.issued = true;
-  out.probe_a = a;
-  out.probe_b = b;
-  c.m2_probe = g.probe;
+  c.m2_probe = g.calls->upIssue(a, b);
   c.m2_active = 1;
-  out.volume_pos = c.m2_req;
   c.h_dd8 = g.h_dd8;
   c.dd8_keep = g.dd8_keep;
 }
@@ -474,6 +471,27 @@ CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, f
   return out;
 }
 
+// 0xf7a420 IssueUpCheck: the segment it hands to the ray query.
+void Mode2_UpCheckSegment(const Vec3& a, const Vec3& b, Vec3& from, Vec3& to) {
+  const float zero = 0.0f, one = F(0x3f800000), half = F(0x3f000000);
+  if (!(fabs_bits(b.y) >= F(0x3f400000))) {
+    float x = b.x, z = b.z;
+    const float m = fmax_sse(fabs_bits(x), fmax_sse(fabs_bits(z), zero));
+    if (m > zero) {
+      const float s = one / m;
+      const float sz = s * z, sx = s * x;
+      const float r = one / sqrt_ss(sx * sx + sz * sz);
+      z = sz * r;
+      x = sx * r;
+    }
+    from = {x * half + a.x, a.y, z * half + a.z};
+    to = {from.x, a.y + F(0x40000000), from.z};
+    return;
+  }
+  from = {a.x, (zero <= b.y ? half : -half) + a.y, a.z};
+  to = {a.x, a.y + F(0x40000000), a.z};
+}
+
 void FollowController_Update(FollowController& c, bool snap, const FollowControllerGame& g, FollowControllerOut& out) {
   const float zero = 0.0f, one = 1.0f;
   c.snap = snap || g.loading;
@@ -555,7 +573,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
   }
   if (c.mode == 1 && !idle) Mode1_Update(c, dt, g);
   if (c.mode == 2 && !idle) {
-    Mode2_Update(c, dt, c.snap, g.m2, out.m2);
+    Mode2_Update(c, dt, c.snap, g.m2);
   } else {
     c.m2_w1 = 0;
     c.m2_w1_vel = 0;

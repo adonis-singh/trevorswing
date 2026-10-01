@@ -34,7 +34,7 @@ CameraTuning loadCameraTuning(const std::string& path) {
     CameraTuning t;
     std::ifstream f(path, std::ios::binary);
     if (!f.read(reinterpret_cast<char*>(&t), sizeof t) || t.magic != CameraTuning::kMagic)
-        throw std::runtime_error("camera tuning " + path + ": missing or not a TCT1 file of this build");
+        throw std::runtime_error("camera tuning " + path + ": missing or not a tuning file of this build");
     return t;
 }
 
@@ -43,15 +43,17 @@ void saveCameraTuning(const CameraTuning& t, const std::string& path) {
     if (!f.write(reinterpret_cast<const char*>(&t), sizeof t)) throw std::runtime_error("cannot write " + path);
 }
 
-GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, cam::CollisionSweeps& sweeps)
-    : t_(t), defaultCfg_(image + t.default_rva), query_(t.line, sweeps) {
+GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world)
+    : t_(t), defaultCfg_(image + t.default_rva), query_(t.line, world) {
+    upChecks_.world = &world;
     blend_.gain = t.blend_gain;
     blend_.damp = t.blend_damp;
     blend_.speed = t.blend_speed;
     blend_.e.assign(t.blends, t.blends + t.n_blends);
     for (uint32_t i = 0; i < t.n_curves; i++) curves_[i] = {t.curve_pts[i], t.curve_n[i]};
-    for (int role : {0, 3, 4, 5})
-        if (!t.asset_has[role]) throw std::runtime_error("camera tuning: no image of the ground / swing / airborne / wingsuit settings");
+    for (int role : {0, 3, 4, 5, 6})
+        if (!t.asset_has[role])
+            throw std::runtime_error("camera tuning: no image of the ground / swing / airborne / wingsuit / wall crawl settings");
     for (int role : {0, 5})
         if (!t.stick_has[role]) throw std::runtime_error("camera tuning: no image of the base / swing stick config");
 }
@@ -149,7 +151,7 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
         x.aim_f50 = h.wallTop;
     }
     g.pivot.q = {0, 0, 0, 1};
-    g.pivot.target = {0, 1, 0};  // Norm(component +0x60c): the hosted states keep the hero upright
+    g.pivot.target = h.pivotUp;
     g.pivot.cam = h.xform;
     g.pivot.comp_pos = h.move[0];
     g.pivot.comp_a = h.move[1];
@@ -162,6 +164,41 @@ void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::Follo
     // The mode 1 component is the HeroTraversalTracker: charge jump charge +0x2fc while +0x76e bit 0 (0xf34cb0).
     g.m1_target = (h.tracker[0x76e] & 1) ? at<float>(h.tracker, 0x2fc) : 0.0f;
     g.m1_cfg = &t_.m1_cfg;
+    // Mode 2: the camera matrix (HeroCameraManager vf 0x78 0x1058fd0, the rotation of vf16 0x1059030). Without
+    // platforms the local A / B transforms are the identity; GTA has no camera volumes (0xf7cac0 leaves 0).
+    cam::Mode2Game& m2 = g.m2;
+    m2.a_actor = row3(h.actor, 3);
+    m2.a_xf = c.m2_a_local;
+    m2.b_comp = h.crawlNormal;
+    m2.b_xf = c.m2_b_local;
+    m2.calls = &upChecks_;
+    const msm2::Mat4& m = cam_->matrix();
+    for (int i = 0; i < 3; i++) {
+        const msm2::Vec3 r = row3(m, i);
+        m2.m1[3 * i] = m2.m2[3 * i] = r.x;
+        m2.m1[3 * i + 1] = m2.m2[3 * i + 1] = r.y;
+        m2.m1[3 * i + 2] = m2.m2[3 * i + 2] = r.z;
+    }
+    m2.cfg_a = &t_.m2_cfg[0];
+    m2.cfg_b = &t_.m2_cfg[1];
+}
+
+bool GtaCameraWorld::UpChecks::upHit(uint32_t probe, const msm2::Vec3& a, const msm2::Vec3& b, msm2::Vec3& hit) {
+    msm2::Vec3 from, to;
+    if (pending && probe == handle) {
+        pending = false;
+        cam::Mode2_UpCheckSegment(this->a, this->b, from, to);
+    } else {
+        cam::Mode2_UpCheckSegment(a, b, from, to);
+    }
+    return world->ray(from, to, hit);
+}
+
+uint32_t GtaCameraWorld::UpChecks::upIssue(const msm2::Vec3& a, const msm2::Vec3& b) {
+    this->a = a;
+    this->b = b;
+    pending = true;
+    return ++handle;
 }
 
 void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
@@ -178,7 +215,8 @@ void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
 }
 
 void GtaCameraWorld::frameA(const cam::FollowCameraMover&, cam::MoverFrameAGame& g) {
-    g.clk = g.clkb = h_.frame;
+    g.clk = h_.frame;
+    g.clkb = h_.frame + h_.frameGap;
     g.cam_q = h_.targetTurn;
     g.input.act_x = h_.stickX;
     g.input.act_y = h_.stickY;
@@ -193,7 +231,7 @@ void GtaCameraWorld::frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGa
                 curve(mv.stick_cfg.DiagonalSpeedCurve)};
     s.mods.camobj = t_.camobj;
     s.mods.pivot = cam::FollowCameraMover_Pivot(mv, cam_->blender().pos, cam_->targetMatrix());
-    s.mods.frame = h_.frame;
+    s.mods.frame = h_.frame + h_.frameGap;
     s.mods.basis_q = h_.targetTurn;
     cam::TargetFacingGame tg{};
     tg.time = h_.time;
@@ -232,6 +270,7 @@ void GtaCameraWorld::settings(cam::CameraSettingsSet& set, cam::CameraSettingsSt
     const cam::FollowCameraUserConfig* a[CameraTuning::kAssets];
     for (int i = 0; i < CameraTuning::kAssets; i++) a[i] = t_.asset_addr[i] ? &t_.assets[i] : nullptr;
     set = {a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]};
+    st.comp = h_.settingsComp;
     st.wingsuit = (h_.macro >> 28) & 1;
     st.swing_state = h_.settingsSwing;
 }
@@ -241,6 +280,8 @@ void GtaCameraWorld::moverConfig(cam::MoverConfigSet& set, cam::MoverConfigState
     for (int i = 0; i < CameraTuning::kSticks; i++) s[i] = t_.stick_addr[i] ? &t_.sticks[i] : nullptr;
     set = {s[0], s[1], s[2], s[3], s[4], s[5], s[6]};
     st.flag = (h_.macro & 0x10000) != 0;
+    st.f128 = h_.stickF128;
+    st.comp = h_.stickComp;
 }
 
 ZipCamera::Reaim ZipCamera::reaim(const msm2::Vec3& dir, bool toEntity, bool f305, double time) {

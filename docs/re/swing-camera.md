@@ -553,9 +553,17 @@ every test that runs FollowController_Update.
 
 ### Other traversal modules (ported in port/camera/controller.cpp)
 
-- **Mode 2 WallCrawl 0xf7a640** (`ctrl+0x458`, block `mode_blocks[5]` at `+0x274`). Queries replayed:
-  actor / transform positions A and B (the local offsets at `+0x488` / `+0x494` are used when nonzero,
-  > 1e-4), a ground hit (0xf7a8c3), two camera matrices (0xf7a8ec, 0xf7a94e). `up = !(B.y >= 0.75) &&
+- **Mode 2 WallCrawl 0xf7a640** (`ctrl+0x458`, block `mode_blocks[5]` at `+0x274`). Reads: A = the actor
+  matrix translation, B = the crawl surface normal (module `+0x28` component `+0x600`,
+  MoveProcessorGroundWallCrawl's); the local offsets `+0x488` / `+0x494` (through 0x3533c10 / 0x3533ae0)
+  replace them when nonzero (> 1e-4). The camera matrices m1, m2 (0xf7a8ec, 0xf7a94e) are both
+  HeroCameraManager vf 0x78 (0x1058fd0, the 3x3 rotation of vf16 0x1059030). Up check: the hit is read
+  only when `!(B.y >= 0.75)`, from the pending query `+0x484` when it is live (0x2beead0) and done
+  (0x2beeac0, Coll_GetResult), else from an immediate ray; every active update ends by issuing the next
+  query 0xf7a420(A, B, 0). Segment 0xf7a420: if `|B.y| < 0.75`, n = B.xz normalised with max scaling,
+  from = (A.x + 0.5 n.x, A.y, A.z + 0.5 n.z); else from = (A.x, A.y ± 0.5 by the sign of B.y, A.z);
+  to = (from.x, A.y + 2, from.z). Recorded hits lie on the segment's x / z within an ulp
+  (`Mode2_UpCheckSegment`, checked by ctrl_upcheck). `up = !(B.y >= 0.75) &&
   hit && hit.y - A.y < 2`; `pitch = -Atan2(m1[7], len_xz(m1[6], m1[8]))`; if `dot(b, m2 row 1) > 0 &&
   pitch > 0`, `down = Sat(min(pi/2 - acos(1), pitch) * 0.63662)`. Both are zero when `cm+0x307` or
   `+0x4be`. With `+0x4bc`, `w1` / `w2` (`+0x4ac` / `+0x4b4`) follow them with SpringStep(-1, -100, 2)

@@ -539,24 +539,29 @@ struct FollowOverrideSelect {
   uint8_t out_hold = 0, override_ = 0;
   uint32_t h_override = 0;
 };
-// Engine reads of the mode 2 (wall crawl) module 0xf7a640 while active. A and B are positions of the hero
-// (the actor matrix translation, or the transform 0x3533c10 of module m2_a_local when that is nonzero) and of the
-// wall component (+0x600, or the transform 0x3533ae0 of m2_b_local).
+// Up-check queries of the mode 2 module 0xf7a640 (Hero::AimContextWallCrawl), called where the original makes them.
+struct Mode2Calls {
+  // While B.y < 0.75: the query `probe` (module +0x2c) when it is live and done (0x2beead0, 0x2beeac0, Coll_GetResult
+  // 0x2beea10), else IssueUpCheck 0xf7a420(A, B, 1) now; true with CollResult_HitPosition 0x2bf1a40 when it hit.
+  virtual bool upHit(uint32_t probe, const Vec3& a, const Vec3& b, Vec3& hit) = 0;
+  // IssueUpCheck 0xf7a420(A, B, 0) at the end of the update (Coll_IssueRay): the handle of the next query.
+  virtual uint32_t upIssue(const Vec3& a, const Vec3& b) = 0;
+  virtual ~Mode2Calls() = default;
+};
+// The segment IssueUpCheck 0xf7a420 casts from hero position A for surface normal B: 2 m up from A.y, 0.5 m out
+// along B's horizontal direction when |B.y| < 0.75, else at A starting 0.5 m above (below when B.y < 0) A.
+void Mode2_UpCheckSegment(const Vec3& a, const Vec3& b, Vec3& from, Vec3& to);
+// Engine reads of the mode 2 (wall crawl) module 0xf7a640 while active. A is the hero position (the actor matrix
+// translation, or the transform 0x3533c10 of module m2_a_local when that is nonzero), B the crawl surface normal
+// (module +0x28 component +0x600, MoveProcessorGroundWallCrawl's, or the transform 0x3533ae0 of m2_b_local).
 struct Mode2Game {
   Vec3 a_actor, a_xf, b_comp, b_xf;
-  bool hit = false;                          // up-check result: the pending query 0x2beea10 or 0xf7a420(.., 1)
-  Vec3 hit_pos;                              // CollResult_HitPosition 0x2bf1a40(result, 0)
+  Mode2Calls* calls = nullptr;
   float m1[9], m2[9];                        // HeroCameraManager vf 0x78 3x3 matrix, read twice
   uint8_t cm_307 = 0;                        // HeroCameraManager +0x307: forces both weights to 0
   const CamBlockConfig *cfg_a = nullptr, *cfg_b = nullptr;  // 0x107d1f0 / 0x107d1e0 of the module +0x14 component
-  uint32_t probe = 0;                        // module +0x2c after the next up-check 0xf7a420(.., 0) (Coll_IssueRay)
-  uint32_t h_dd8 = 0;                        // ctrl+0xdd8 / +0xddc after the up volume request 0xf7cac0
+  uint32_t h_dd8 = 0;                        // ctrl+0xdd8 / +0xddc after the up volume request 0xf7cac0 at B
   uint8_t dd8_keep = 0;
-};
-// Engine calls of the mode 2 module: the next up-check query from A along B, and the up volume request at B.
-struct Mode2Out {
-  bool issued = false;
-  Vec3 probe_a, probe_b, volume_pos;
 };
 // Engine reads of the mode 3 (WallPerch) module 0xf7b800 while active.
 struct Mode3Game {
@@ -619,7 +624,6 @@ struct FollowControllerGame {
 };
 struct FollowControllerOut {
   SwingCamUpdateOut swing;
-  Mode2Out m2;
   bool m3_volume = false;    // mode 3: up volume request 0xf7cac0 at g.m3.volume_pos
   bool release_dd8 = false;  // 0xf80600: 0x105c380(cm, 0, 0) when cm+0x220 == h_dd8, else 0x29bd730
 };

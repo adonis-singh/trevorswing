@@ -5,7 +5,8 @@
 // 0xf7ee30 (fc_update): mode / override selection results from fc_cd10 / fc_d710 after the call, the other
 // engine reads from fc_load / fc_pos / fc_b170 / fc_dc8 / cam_q1ac, SwingCam inputs as in camera_swingcam,
 // pivot and blend inputs as above; the whole controller after the call compared bit for bit. Camera block from
-// config 0xf7b8b0 (fc_blockcfg): the block written against the port.
+// config 0xf7b8b0 (fc_blockcfg): the block written against the port. Mode 2 up-check (ctrl_upcheck): the module reads
+// every recorded hit, and each hit lies on Mode2_UpCheckSegment's x / z of the pending or the immediate query.
 #include <array>
 #include <map>
 #include <string>
@@ -20,7 +21,7 @@ int main(int argc, char** argv) {
   if (argc != 3) return 2;
   ts::set_game_mxcsr();
   ts::Checker total_p{"ctrl_pivot"}, total_b{"ctrl_blend"}, total_f{"ctrl_fov"}, total_m{"ctrl_mover"},
-      total_u{"ctrl_update"}, total_bc{"ctrl_blockcfg"};
+      total_u{"ctrl_update"}, total_bc{"ctrl_blockcfg"}, total_up{"ctrl_upcheck"};
   int rc = 0;
   for (auto& dir : camtest::sessions(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
@@ -34,7 +35,8 @@ int main(int argc, char** argv) {
          pm = rec.calls("fc_pivot_m"), fa = camtest::follow_mover_calls(rec, "mover_frame_a"),
          out_calls = rec.calls("fc_out");
     auto n_fov = camtest::nested(rec, fov), n_pm = camtest::nested(rec, pm);
-    ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"}, cu{"ctrl_update"}, cbc{"ctrl_blockcfg"};
+    ts::Checker cp{"ctrl_pivot"}, cb{"ctrl_blend"}, cf{"ctrl_fov"}, cmv{"ctrl_mover"}, cu{"ctrl_update"}, cbc{"ctrl_blockcfg"},
+        cup{"ctrl_upcheck"};
     camtest::CtrlInputs ci(rec);
     std::map<std::string, uint64_t> why_p;
     for (auto& c : rec.calls("fc_f790")) {
@@ -115,11 +117,12 @@ int main(int argc, char** argv) {
       FollowControllerOut out;
       FollowController_Update(ctrl, (r.r8 & 0xff) != 0, ci.g, out);
       camtest::eq_words(cu, ctrl, want, "ctrl", c.frame);
+      if (ci.m2calls.call == &c && ci.m2calls.issued) ci.m2calls.check(cup);
     }
     cu.checked += unported;
     cu.failed += unported;
     for (auto& [w, n] : why) std::printf("  update: %llu calls not ported (%s), counted as mismatches\n", (unsigned long long)n, w.c_str());
-    for (auto [tot, one] : {std::pair{&total_p, &cp}, {&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}, {&total_u, &cu}, {&total_bc, &cbc}}) {
+    for (auto [tot, one] : {std::pair{&total_p, &cp}, {&total_b, &cb}, {&total_f, &cf}, {&total_m, &cmv}, {&total_u, &cu}, {&total_bc, &cbc}, {&total_up, &cup}}) {
       one->report();
       tot->checked += one->checked;
       tot->failed += one->failed;
@@ -133,5 +136,6 @@ int main(int argc, char** argv) {
   total_m.report();
   total_u.report();
   total_bc.report();
+  total_up.report();
   return rc;
 }

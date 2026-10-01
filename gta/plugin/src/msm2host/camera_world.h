@@ -1,7 +1,7 @@
 // The CameraWorld of the GTA host: HostCamera's engine reads answered from the hero values the host's ported states
 // hold (CameraHero, each frame), a snapshot of MSM2's camera data (CameraTuning, written by tests/camhost
-// camera_tuning from recordings) and the host's sphere sweeps. Only the traversal the host runs is answered: wall
-// crawl, perch, beams, aiming and camera volumes have no answers and throw where the port would read them.
+// camera_tuning from recordings) and the host's sphere sweeps and rays. Only the traversal the host runs is answered:
+// perch, beams, aiming and camera volumes have no answers and throw where the port would read them.
 // tests/camhost camera_host checks every answer against the recorded game.
 #pragma once
 #include <cstdint>
@@ -18,7 +18,8 @@ struct CameraHero {
     double time = 0;     // game time 0x14c10e6e0
     double dt = 0;       // frame time 0x14c10e6e8
     float stateDt = 0;   // State_Dt 0x29ba820 of the camera actor (CameraTargetBlender update)
-    uint32_t frame = 0;  // frame counters 0x14c10e6f4 / 0x14c10e708
+    uint32_t frame = 0;     // frame counter 0x14c10e6f4
+    uint32_t frameGap = 0;  // 0x14c10e708 - 0x14c10e6f4: 0 in the host (87 in testset/swing_jump_chain from frame 7473)
     float timeScale = 1;  // img+0x9f97430: MSM2's slow motion (ability starts); the GTA host runs at 1
     // The hero camera's CameraCollisionBase +0x74 (setter 0x105f890): HeroStateSprintMount clears it in vf11
     // 0x1318650 and sets it in vf13 0x1319690. Off, the line query makes no sweeps.
@@ -41,6 +42,10 @@ struct CameraHero {
     // 0x1102720 before the camera update. A camera enter run by a state change before that copy sees the state
     // the hero left. Read by the settings choice.
     bool settingsSwing = false;
+    // Hero flags the camera's config choices read: [[cm+0x78]+0x120]+0x68 nonzero (settings choice: the comp asset);
+    // [[cm+0x78]+0x128]+0x68 nonzero and the hero actor's component 0xae8e5a0 with +0x48 set (stick choice: the f128
+    // configs). Set in testset/point_launch frame 5225.
+    bool settingsComp = false, stickF128 = false, stickComp = false;
     bool jumpState = false;   // state 0x3674340 derives from HeroStateJump (jump, fall, swing jump, zip jump)
     bool fallDive = false;    // current state is HeroStateFallLocal with +0x3a8 set
     const msm2::SwingDriver* swing = nullptr;  // the HeroStateSwingLocal component while the hero has it
@@ -55,6 +60,12 @@ struct CameraHero {
     bool probe = false;
     bool probe88 = false;
     float wallTop = 0;
+    // Norm(movement component +0x60c), the mover's reference up that pivot mode 0 turns toward: world up in the
+    // upright states (the wall run included), the surface's up in the wall crawl.
+    msm2::Vec3 pivotUp{0, 1, 0};
+    // MoveProcessorGroundWallCrawl +0x600, the crawl surface normal (camera mode 2's B); it keeps the last crawl's
+    // value after the crawl ends, as the camera can stay in mode 2 for a few frames.
+    msm2::Vec3 crawlNormal{0, 1, 0};
     // Hero movement component (type 0xc22b320) +0x2d4 (frame displacement), +0x3c4, +0x304: read by the pivot blend
     // (pivot mode 1 following the hero).
     msm2::Vec3 move[3]{};
@@ -64,7 +75,7 @@ struct CameraHero {
 // MSM2 camera data the host camera starts from and reads (tests/camhost/camera_tuning.cpp). Game addresses are the
 // recorded ones: configs live at the same addresses in every session; default_cfg is image-relative (rva).
 struct CameraTuning {
-    static constexpr uint32_t kMagic = 0x31544354;  // "TCT1"
+    static constexpr uint32_t kMagic = 0x32544354;  // "TCT2"
     static constexpr int kAssets = 8, kSticks = 7, kConfigs = 8, kBlends = 32, kCurves = 16, kCurvePoints = 16;
     static constexpr uint64_t kDefaultConfig = 1;  // config_addr of the static default config (image + default_rva)
     uint32_t magic;
@@ -112,6 +123,8 @@ struct CameraTuning {
     cam::CamBlockConfig configs[kConfigs];
     // Mode 1 module: its config (holder +0xb20, outdoor) and component handle.
     cam::CamBlockConfig m1_cfg;
+    // Mode 2 module: its configs 0x107d1f0 / 0x107d1e0 of the wall crawl component (module +0x14).
+    cam::CamBlockConfig m2_cfg[2];
     uint32_t m1_h;
     uint32_t anim;  // 0x28cc260 of the h_db8[0] component (not 0x248b72be: no mode 0x11 / 0x12)
     msm2::Vec3 air_cfg[3];  // SwingCam air camera config vectors (0x107d200 of m.h_cfg +0x40 / +0x70 / +0xa0)
@@ -132,9 +145,16 @@ struct CameraTuning {
     cam::CameraPitchEffect pitch_fx;
 };
 
-// The camera's sphere sweeps over the host world: its nearest hit, as solid geometry (the host's shape tests report
-// no soft geometry).
-class WorldSweeps final : public cam::CollisionSweeps {
+// The camera's queries of the world: the collision line's sphere sweeps and the rays of camera mode 2's up-check
+// (Hero::AimContextWallCrawl::IssueUpCheck 0xf7a420), the nearest hit's position.
+class CameraQueries : public cam::CollisionSweeps {
+public:
+    virtual bool ray(const msm2::Vec3& from, const msm2::Vec3& to, msm2::Vec3& hit) = 0;
+};
+
+// The camera's queries over the host world: the nearest hit, as solid geometry (the host's shape tests report no soft
+// geometry).
+class WorldSweeps final : public CameraQueries {
 public:
     World* world = nullptr;
     bool sweep(const msm2::Vec3& from, const msm2::Vec3& to, float radius, std::vector<cam::CollisionHit>& hits) override {
@@ -142,6 +162,12 @@ public:
         RayHit h;
         if (!world->sweep(from, to, radius, h)) return false;
         hits.push_back({h.pos, 0});
+        return true;
+    }
+    bool ray(const msm2::Vec3& from, const msm2::Vec3& to, msm2::Vec3& hit) override {
+        RayHit h;
+        if (!world->ray(from, to, h)) return false;
+        hit = h.pos;
         return true;
     }
 };
@@ -179,7 +205,7 @@ private:
 class GtaCameraWorld final : public CameraWorld, private cam::CameraConfigs {
 public:
     // image: the game image base default_cfg is relative to (the recording's in tests; any fixed value on the host).
-    GtaCameraWorld(const CameraTuning& t, uint64_t image, cam::CollisionSweeps& sweeps);
+    GtaCameraWorld(const CameraTuning& t, uint64_t image, CameraQueries& world);
 
     // The hero values of this frame and the camera they drive; before the frame's first camera call.
     void frame(const CameraHero& h, HostCamera& cam) {
@@ -201,11 +227,22 @@ public:
     void target(cam::CameraTargetGame& g) override;
 
 private:
+    // Mode 2's up-check queries on the world's rays. A query is done by the next update that reads it.
+    struct UpChecks final : cam::Mode2Calls {
+        CameraQueries* world;
+        uint32_t handle = 0;
+        bool pending = false;
+        msm2::Vec3 a{}, b{};
+        bool upHit(uint32_t probe, const msm2::Vec3& a, const msm2::Vec3& b, msm2::Vec3& hit) override;
+        uint32_t upIssue(const msm2::Vec3& a, const msm2::Vec3& b) override;
+    };
+
     const cam::CamBlockConfig& config(uint64_t addr) const override;
     void position(cam::MoverPosGame& g, bool collide);
     const cam::CameraCurve* curve(const uint8_t* ref) const;
 
     const CameraTuning& t_;
+    UpChecks upChecks_;
     cam::ModeBlendTable blend_;
     cam::CameraCurve curves_[CameraTuning::kCurves];
     uint64_t defaultCfg_;
