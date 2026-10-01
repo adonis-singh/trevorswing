@@ -492,6 +492,35 @@ when wall-run idle with `m+0x1cf` set, 0x105f7f0(cm) is called; `m+0x1cf` is cle
   0xf7be60: `out[0]` degrees -> lens FOV, `out[1]` pivot height, `out[3]` -> camera component +0x4c,
   `out[4..12]` -> mover `off_level` / `off_neg` / `off_pos`.
 
+### Mode selection 0xf7cd10 and mode change 0xf7da10 (`FollowController_ModeSelect`, port/camera/modesel.cpp)
+
+Called by FollowController::Update as `(c, dt, hold)`; hold = r9b of the update (HeroCameraManager::Update passes
+`cm+0x1270 > 0`, 0 in every recording). Handles `+0xdb8..` resolve to the hero's components: [0] class 0xba9e3a0,
+[1] HeroMacroState, [2] HeroTransitionManager, [3] HeroWeaponManagerLocal, [4] HeroAimManager, [5]
+HeroConfigManager. Macro tests are HeroMacroState vf 0x60 0x3480020 = `(+0x4c & mask) != 0`.
+- Airborne latch `+0xeb9`: with the latch set, `macro(0x10003024) || (tracker 1e-4 < +0x3ec && macro(0x180000))
+  || state procFlags & 8`; without it `macro(0x10001004 | (1e-4 < tracker+0x3f0) << 5)`, bit 0x1000 dropped when
+  0x14543b0 (indoor). `+0xeb0` timer counts down by dt and clears `+0xebb` (which also holds the latch) at 0;
+  the latch is stored only while `+0xebc`.
+- Mode, unless `+0x3f0` forces one: `+0xe68` 0x1c; weapon vf 0x428(aim) 0x14; ground drag 0x16 / 0x17; macro
+  0x10000 -> 3; 0x40000 -> 4 or 0xf with aim (`HeroAimManagerLocal+0x68 || macro(0x18000)`); 0x4000 -> 2; mode 8
+  kept while the tracker +0x3ec test and macro 0x180000 hold; 0x180000 -> 6 + aim; aim -> 0xf; macro 4, macro
+  0x1000 or (latch and mode 1) -> 8; from 2 / 3 -> 1; weapon / transition tests -> 0x1b; latch -> 8; animation
+  value 0x248b72be -> 0x11 / 0x12; tracker+0x770 bit 1 -> 0x13; else 1. `pos_on` keeps the mode unless `+0xe85`
+  and the mode is `pos_mode` (then it clears pos_on).
+- Config: getter per mode (jump table 0xf7d6a0) on `[HeroConfigManager+0x48]`: mode 1 +0xb20, 2 / 3 +0xbc0, 4
+  +0xc00, 6 / 7 +0xc80, 8 +0xc40, ... (others +0xb20). The camera volume 0x9bcef0 can force mode 9, script
+  configs `+0x20` / `+0x18` / `+0x10` force 0xe / 0xd / 0xc; a null config gives mode 1 with the static config
+  0x14b1f6c40 (seen once on a landing in falls_landings).
+- Change when the mode or config differs, `+0xdec` != `+0xdf0` (copied: z_scale), `+0xdf4` != `+0xdf8` (copied:
+  height_add) or `+0xebd`; with hold the fields are not applied. Mode change 0xf7da10: blend gain / damp / speed
+  from the table at `[HeroConfigManager+0x48]+0xb00` (defaults +0x38, 0x28-byte entries {+8 from, +0xc to, +0x18
+  gain, damp, speed}; exact (from, to) beats a wildcard 0), or `+0xe40..` once (`+0xe50`), or -3 / -90 / 3 without
+  a table; gain and speed times `+0xe4c`, damp / (1 - (1 - e4c) / 2); `+0xe4c` = 1, `+0xdd0` = 0, `+0xdd4`
+  released. The weapon mode 0x14 (aim context blender) and the volume mode 9 are not ported (abort).
+Test: camera_modesel (hooks ms_a 0xf7cefc, ms_b 0xf7d102, ms_vol, ms_wpn, ms_bd, ms_be in camera.spec), and
+every test that runs FollowController_Update.
+
 ### Camera stick input (FollowCameraMover 0x3345800) and HeroCameraManager vf20
 
 - `mover+0x284` = input action 0x5404c1eb (right stick X) value, `mover+0x288` = -(action 0x2303f17d,
@@ -701,6 +730,26 @@ it runs FollowController::Update with snap and dt 0.01, then the camera-system b
 Otherwise it writes the direction to component+0x234 and calls the reset 0x105f0e0. The host has the first
 case as `HostCamera::cut` (hook cam_cut; zip_wall's 8 restarts in dev/camera-set2 are these calls).
 
+### Collision query (CameraCollisionLine vf 0x58 0x334bcd0, port/camera/collision.cpp)
+
+CameraCollision_Update 0x3349f90 asks vf 0x60 0x334a440 (`CollisionQuery` in the port) for the target distance
+(d2) and the hard limit (d1) along mv.off_world from mv.pivot, margin = component radius (+0x48), hits nearer
+than mv.coll_f364 ignored. vf 0x60 builds the filter (layer 0xb, flags 0x20, the actor's collision group +0x78,
+the hero actor and its rigid body ignored) and calls vf 0x58 once (twice when 0x35357e0 finds an object, never
+recorded). vf 0x58 (`CameraCollisionLine_Query`), with sphere sweeps 0x2c00950 (`CollisionSweeps`; a null result
+means no hits):
+- dist = |dir| (RobustLength); a = b = dist; samples n = 0, first = 1, lim = 2; return unless +0x74.
+- near = from + dir set to length r_target (+0xb0); sweep near -> from + dir with r_target: each hit's distance d
+  along the normalized dir (projection from `from`); a = min(a, max(d - margin, 0)). Hits with flag bit 6 (soft)
+  add an entry sample min(max(d - margin, 0) / dist, 1) and only count within 0.35 of the end.
+- Reverse sweep with r_target: soft hits add exit samples min((d + margin) / dist, 1).
+- Only if the first sweep returned a result: sweep with r_limit (+0xb4) for b, soft hits again only near the end.
+- 0x334c7d0: sort the samples, drop the ones nested inside another entry / exit pair, first = first entry, lim =
+  last exit (read by vf 0x68 0x334c4c0, `CollisionLine_Clamp`).
+Test: camera_collquery (hooks cq_line, cq_sweep, cq_n, cq_pos, cq_flags; a and b come from coll_query because the
+query reuses its stack argument slots once a sweep hits). The GTA host runs it on GTA sphere sweeps
+(`msm2host::WorldCollisionQuery`).
+
 ### CameraTargetBlender (port/camera/target_blender.cpp, `camera_target.h`)
 
 Camera2::CameraTargetBlender (ClassInfo 0xc1fe940, 0x130 bytes, ctor 0x33336b0) smooths the camera target
@@ -736,7 +785,8 @@ Remaining external writes (camera_host on the 01:36 set) cover:
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,
   section 5).
-- Mode selection 0xf7cd10 and override selection 0xf7d710 (replayed in the port).
+- Override selection 0xf7d710 (replayed in the port); weapon (0x14) and camera volume (9) paths of the mode
+  selection.
 - Pitch clamp volume query 0x145e410 (replayed).
 - Airborne queries replayed in the port: 0x9bf480 (distance query at the actor position), 0xf50bd0,
   0x35137d0 (velocity quaternion).

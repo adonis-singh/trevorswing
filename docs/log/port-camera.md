@@ -2,6 +2,22 @@
 
 ## Handoff
 
+Update 2026-10-01 05:50 (camera-port). Two more engine queries the tests used to replay are ported, so the GTA
+host can compute them:
+- Collision world query: CameraCollisionLine vf 0x58 0x334bcd0 and the sample pass 0x334c7d0
+  (port/camera/collision.cpp, 8bd8a0f). CameraCollision_Update asks a `CollisionQuery`; the tests replay
+  coll_query, the GTA host uses `msm2host::WorldCollisionQuery` over `CollisionSweeps`. camera_collquery:
+  dev/camera-set6 43,179 checks, dev/camera-set7 46,599 checks (267 soft-geometry hits), 0 mismatches.
+- Mode selection 0xf7cd10 and mode change 0xf7da10 (port/camera/modesel.cpp, 64e16c1), now called by
+  FollowController_Update (af89bd5; inputs `ModeSelectGame` and `hold`). camera_modesel on set7 9,768 checks 0
+  mismatches (54 mode changes). All 19 camera tests and camera_host (14 checks) 0 mismatches on set7; set6 all
+  0 before the switch (it lacks the ms_* hooks).
+camera.spec gained cq_* (6fa0b86) and ms_* (6ded0a3..323ec07) hooks; the 05:35 test-set re-record (swap ~08:10)
+has them. Until then camera_ctrl / camera_chain / camera_host skip sessions without ms_*. dev/camera-set7 lacks
+only ms_wpn (weapon vf 0x428; set7 never enters mode 0x14).
+Next: the GTA CameraWorld (msm2host) with a camera snapshot tool (configs, assets, stick configs, blend table,
+config holder, initial state), then the hookup in swing-host's ported.cpp.
+
 Update 2026-10-01 05:20 (camera-port). HostCamera now also owns the camera's CameraTargetBlender (8d4740a,
 7df103c: `targetUpdate()`, `CameraWorld::target`, the blender setters in port/camera/target_blender.cpp), the
 mover stick config choice 0x1062c30 (`MoverConfig_Select`, `update()` runs it first; the host hands its
