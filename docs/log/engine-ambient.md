@@ -42,3 +42,9 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   port. Oracle: the originals run with their callees stubbed (audio, speech, ped resets, network, 0x12cb770,
   0x12be1b0, the vehicle velocity virtual, REQUEST_NOOSE over fake nearby peds): 993,925 calls (595,845 updates,
   199,480 level-from-points, 198,600 reports), 0 mismatches; 60/60 mutations caught.
+- 09:45 Crime pipeline ported, story mode only (the network flag 0x29cb211, crime mode 0x4713334 and the ped's
+  network object must be 0): raise 0x12be1b0, set 0x12cca70, report 0x12cc6b0 (crime points from the crime info
+  table or the factor table of 0x12cbd40, the 32-entry crime ring, the grace time), witnesses 0x12ca8e0 with
+  0x12cd760. Oracle: 998,074 calls over the seven entries, 0 mismatches (133,088 crimes, 377 witness dispatches);
+  mutate_crime.py 49/51 caught, the 2 others equivalent. wanted.spec: the entries record their own inputs and
+  0x12ca870 the witness records; tse_wanted_replay replays all six entries (f501fdb).
