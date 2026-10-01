@@ -79,7 +79,7 @@ def lod_lights():
     lists = [list(struct.unpack(f"<{2 * c}H", peek(f"img+{hex(0x3d4bec0 + b * 0x6000)}", 4 * c))) if c else [] for b, c in enumerate(counts)]
     buckets = {}
     for b in sorted({p for l in lists for p in l[0::2]}):
-        slot = struct.unpack("<Q", peek(f"[img+0x42df960]+{hex(b * 8)}", 8))[0]
+        slot = struct.unpack("<Q", peek_settled(f"[img+0x42df960]+{hex(b * 8)}", 8))[0]
         lod, dist, n = struct.unpack("<QQH", peek(at(slot), 18))
         dh, lh = peek(at(dist), 0x30), peek(at(lod), 0x80)
         num_street, category = struct.unpack_from("<2H", dh, 0x28)
@@ -146,17 +146,21 @@ def frame_6c0():
     return frame(0x6c0, 0x58)
 
 
-def frame_bytes(off, n):
-    """Bytes of the render timecycle frame [0x14481c8c0] + off; the pointer is unreadable for a few frames after a
-    clock change, so up to 2 s of retries."""
-    for _ in range(40):
+def peek_settled(expr, n):
+    """peek through a pointer that is unreadable for a few frames after a clock change or the first teleport (the
+    render timecycle frame [0x14481c8c0], the LOD light store [0x1442df960]): up to 5 s of retries."""
+    for _ in range(100):
         try:
-            return peek(f"[img+0x481c8c0]+{hex(off)}", n)
+            return peek(expr, n)
         except RuntimeError as e:
             if "unreadable" not in str(e):
                 raise
             time.sleep(0.05)
-    raise RuntimeError("[0x14481c8c0] unreadable for 2 s")
+    raise RuntimeError(f"{expr} unreadable for 5 s")
+
+
+def frame_bytes(off, n):
+    return peek_settled(f"[img+0x481c8c0]+{hex(off)}", n)
 
 
 def frame(off, n):
