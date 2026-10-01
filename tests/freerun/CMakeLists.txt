@@ -1,0 +1,2 @@
+difftest(freerun_inputs_oracle inputs_oracle.cpp)
+target_link_libraries(freerun_inputs_oracle PRIVATE swingoracle)

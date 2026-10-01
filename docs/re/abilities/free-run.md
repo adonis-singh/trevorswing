@@ -21,7 +21,8 @@ registration 0x11db80 sets four batch callbacks:
 
 Inputs (0x109d230): +0x54..+0x93 the actor matrix (`[c+0x10]`, identity .data 0xa019980 when null); +0xec the
 stick direction in world space (StickWorldDirection, from +0x110 magnitude 0.01 on, else the actor forward
-+0x74); with +0x118..+0x120 nonzero, that point replaces the position +0x84; +0x94..+0xd0 the camera basis
++0x74; StickWorldDirection args realign 1, window 0.02, dead zone 0, move x/y, snap 1); with +0x118..+0x120
+nonzero (ucomiss / jne: NaN reads as zero), that point replaces the position +0x84 and +0x90 = 1; +0x94..+0xd0 the camera basis
 ([cache+0x108] vf+0x78) with +0xd4 its flattened forward and +0xe0 the perpendicular; +0xf8 the mover velocity
 ([cache+0xf8] vf+0x80) and +0x104 its XZ direction (from 0.1 m/s, else +0xd4); +0x114 = [cache+0xb8]+0x7c4 bit 8.
 
