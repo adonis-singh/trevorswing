@@ -199,14 +199,14 @@ target_compile_definitions(tse_ragswitch_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_ragswitch_replay PRIVATE include)
 target_link_libraries(tse_ragswitch_replay tsrec tse_winemath)
-# tse_nm_step_replay: the Euphoria step translation (src/euphoria) and the original code on a held GTA step.
-add_executable(tse_nm_step_replay tests/nm_step_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
-                                  src/euphoria/nm.cpp)
-target_compile_definitions(tse_nm_step_replay PRIVATE
+# tse_nm_replay: the Euphoria translations (src/euphoria) and the original code on a held GTA call.
+add_executable(tse_nm_replay tests/nm_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp
+                             src/euphoria/nm.cpp)
+target_compile_definitions(tse_nm_replay PRIVATE
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
-target_include_directories(tse_nm_step_replay PRIVATE include)
-target_link_libraries(tse_nm_step_replay tsrec tse_winemath)
-target_compile_options(tse_nm_step_replay PRIVATE -g)
+target_include_directories(tse_nm_replay PRIVATE include)
+target_link_libraries(tse_nm_replay tsrec tse_winemath)
+target_compile_options(tse_nm_replay PRIVATE -g)
 # tse_ped_host_replay: the translations on an engine-built ped (mapGtaImage + tse::GtaCapture), no dump.
 add_executable(tse_ped_host_replay tests/ped_host_replay.cpp src/physics/gta_capture.cpp
                                    src/physics/ped/collider_job.cpp src/physics/ped/process_physics.cpp

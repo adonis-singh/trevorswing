@@ -58,4 +58,4 @@ board 22:14).
   replay 0xffffffff). Other threads run while the step is held and post.bin is taken at the next call
   (nm_after_step), so this may be another thread's write; capture at the step's return (gta_held_step's
   hold_return, engine-ambient 2cd5648b) will tell.
-- 23:25 the session uses `capture(STEP, "nm_step", replay)` (post.bin at the step's return); nm_after_step is gone.
+- 23:10 the session uses `capture(STEP, "nm_step", replay)` (post.bin at the step's return); nm_after_step is gone.

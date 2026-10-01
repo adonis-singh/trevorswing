@@ -30,6 +30,7 @@ for vt in 24835e0 2657fe0 2658040 26580a0 2658100 2658160 26581c0 2658220 265828
   sites+=(--global "$vt=reinterpret_cast<const uint64_t*>(G(0x$vt))")
 done
 python3 engine/tools/lift.py 2116fd0 liftedNmStep 'rcx:ptr,xmm1:f32->void' --follow --open-sites --gs gTeb \
+  --entry '2116e00=liftedNmPreStep=rcx:ptr,xmm1:f32->void' --entry '2112c50=liftedNmPost=rcx:ptr,rdx:ptr,r8:ptr->void' \
   --stack 0x10000 --site "217f5ec=@$TICKS" "${sites[@]}" --qsort 2190230 \
   --call '141e70=__builtin_trap();' --call '142280=__builtin_trap();' --call '142360=__builtin_trap();' \
   --call '241a5bc=__builtin_trap();' --call '241a624=__builtin_trap();' --call '241a7bc=__builtin_trap();' \
