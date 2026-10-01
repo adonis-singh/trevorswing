@@ -821,16 +821,17 @@ struct Eval {
   }
 
   // Transition blend k: child 0 is the blend of layers 0..k-1, child 1 the state of layer k (0x1fc3a10 sets split).
-  // A layer whose state's root is an inlined machine counts twice (GTA's weights: walk a9696a25 as the old side at
-  // sync_terrain 5812 and sync_turns 7555, as the new side at sync_terrain 5934; both sides of 279eb820->2ff5e9c0 at
-  // sync_sprint_stop 2094). The crmt cause is not located.
+  // A direct child that is a state whose root is an inlined machine counts twice (GTA's weights: walk a9696a25 as the
+  // old side at sync_terrain 5812 and sync_turns 7555, as the new side at sync_terrain 5934; both sides of
+  // 279eb820->2ff5e9c0 at sync_sprint_stop 2094). Inside child 0 of k > 1 it counts once (a9696a25 at sync_terrain
+  // 5944). The crmt cause is not located.
   void transitionSync(Instance::Inst& sm, size_t k) {
     Synchronizer& s = *sm.layers[k].sync;
     float ck = curve(sm.layers[k].modifier, sm.layers[k].tPrev);
     beginCollect(s);
     auto dbl = [&](size_t i) { return inlinedRoot(*sm.layers[i].state) ? 2.f : 1.f; };
     for (size_t i = 0; i < k; i++) {
-      float lw = dbl(i) * (1.f - ck);
+      float lw = (k == 1 ? dbl(i) : 1.f) * (1.f - ck);
       for (size_t j = k - 1; j > i; j--) lw = (1.f - curve(sm.layers[j].modifier, sm.layers[j].t)) * lw;
       if (i > 0) lw = curve(sm.layers[i].modifier, sm.layers[i].t) * lw;
       collect(s, *sm.layers[i].state, lw, {s.synced, true, false, false});
