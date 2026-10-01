@@ -7,6 +7,7 @@
 
 #include "ledgeworld.h"
 #include "msm2/launch_gather.h"
+#include "msm2/launch_snap.h"
 #include "msm2/ledge.h"
 #include "msm2/math.h"
 
@@ -69,6 +70,8 @@ struct HostPerch::Impl {
     std::unique_ptr<PerchTuning> tun;
     tslp::LedgeWorld& ledges;
     std::vector<L::LedgePathComponent> comps;  // per path (entity handle - 1)
+    std::vector<L::LedgeWalkComp> walkComps;   // the same components as the ledge walkers see them
+    int32_t walk = 0;                          // .data 0xb215cd4
     std::unique_ptr<lg::Hunter> hunter;
     alignas(16) L::PerchTargeting t;
     const PerchFrame* f = nullptr;
@@ -86,6 +89,7 @@ struct HostPerch::Impl {
     Impl(std::unique_ptr<PerchTuning> tuning, tslp::LedgeWorld& lw) : tun(std::move(tuning)), ledges(lw) {
         const tslp::View& v = ledges.view();
         comps.resize(v.header->path_count);
+        walkComps.resize(v.header->path_count);
         for (uint32_t i = 0; i < v.header->path_count; i++) {
             const tslp::Path& p = v.paths[i];
             L::LedgePathComponent& c = comps[i];
@@ -96,6 +100,11 @@ struct HostPerch::Impl {
             std::memcpy(raw + 0x82, &p.material, 2);
             raw[0x86] = p.flags2 | 0x80;
             c.Kind = p.perch_type;
+            L::LedgeWalkComp& w = walkComps[i];
+            std::memset(&w, 0, sizeof w);
+            w.Flags = p.flags;
+            w.Flags2 = p.flags2 | 0x80;
+            w.Kind = p.perch_type;
         }
         hunter = std::make_unique<lg::Hunter>();
     }
@@ -185,10 +194,32 @@ struct HostPerch::Impl {
         void RefreshLedge(lg::Entry& e) override { lg::UpdateRef(e, m.ledges); }
     };
 
+    // The LedgeRef walkers' world: LS paths are static, and the candidate query is the hunter's.
+    struct SnapQ final : L::SnapWorld {
+        Impl& m;
+        explicit SnapQ(Impl& i) : m(i) { walk = &i.walk; }
+        const lg::CurveXform* resolve(uint64_t h, Vec3* jointOffset) override {
+            return m.ledges.resolve(h, jointOffset);
+        }
+        L::LedgeWalkComp* Component(uint64_t h) override { return m.valid(h) ? &m.walkComps[h - 1] : nullptr; }
+        int Candidates(const lg::Sphere& s, const lg::CurveXform** out, int cap) override {
+            return m.ledges.query(s, 4, out, cap);
+        }
+        uint64_t Entity(const lg::CurveXform& x) override { return x.entity; }
+    };
+
     struct PostQ final : L::PostQueries {
         Impl& m;
         explicit PostQ(Impl& i) : m(i) {}
-        bool LedgeSnap(L::PerchRecord&) override { return false; }  // STAND-IN: 0x1457b40 not ported
+        bool LedgeSnap(L::PerchRecord& r) override {
+            uint8_t* raw = reinterpret_cast<uint8_t*>(&r) + offsetof(L::PerchRecord, LedgeData);
+            lg::Entry e;
+            std::memcpy(&e, raw, sizeof e);
+            SnapQ w(m);
+            const bool moved = L::LedgeSnap(e, msm2::FloatFromBits(0x3f28f5c3), w);
+            std::memcpy(raw, &e, sizeof e);
+            return moved;
+        }
         lg::Entry StandingLedge() override { return lg::Entry{}; }   // the hero never stands on a LedgePath
         bool OnLedge(const L::PerchRecord&, uint64_t handle) override {
             if (handle != 0) unreachable("standing LedgePath");

@@ -78,8 +78,9 @@ struct Stats {
   uint64_t scenarios = 0, selected = 0, aimed = 0;
 };
 
-// Runs every scenario from a fresh HostPerch; appends the targeting bytes after each scenario to `out`.
-Stats run(const char* tuning, tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
+// Runs every scenario from a fresh HostPerch; appends the targeting bytes after each scenario to `out`. ground: view
+// +0x1e7 set, which selects the alternate builder 0x10c2ca0 and its ledge snap 0x1457b40.
+Stats run(const char* tuning, tslp::LedgeWorld& world, bool ground, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::HostPerch perch(tuning, world);
   ClearWorld cw;
@@ -97,7 +98,8 @@ Stats run(const char* tuning, tslp::LedgeWorld& world, std::vector<uint8_t>& out
       const Vec3 hero = add(add(p, mul(n, 14.0f * side)), {0.0f, -8.0f, 0.0f});
       const Vec3 fwd = mul(n, -side);
       const Vec3 cam = add(sub(hero, mul(fwd, 3.0f)), {0.0f, 1.5f, 0.0f});
-      const TargetingView view = makeView(hero, fwd, cam, p);
+      TargetingView view = makeView(hero, fwd, cam, p);
+      view.Ground1e7 = ground;
       perch.reset();
       for (int f = 0; f < 4; f++) {
         msm2host::PerchFrame pf{&view, hero, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.5f, 1.0f / 30.0f, frame++};
@@ -134,18 +136,21 @@ int main(int argc, char** argv) {
   std::ifstream f(argv[1], std::ios::binary);
   const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld world(file.data());
-  std::vector<uint8_t> a, b;
-  const Stats st = run(argv[2], world, a);
-  run(argv[2], world, b);
-  if (a != b) {
-    size_t at = 0;
-    while (a[at] == b[at]) at++;
-    std::fprintf(stderr, "two runs differ: scenario %zu, targeting +0x%zx\n", at / sizeof(PerchTargeting),
-                 at % sizeof(PerchTargeting));
-    std::abort();
+  for (bool ground : {false, true}) {
+    std::vector<uint8_t> a, b;
+    const Stats st = run(argv[2], world, ground, a);
+    run(argv[2], world, ground, b);
+    if (a != b) {
+      size_t at = 0;
+      while (a[at] == b[at]) at++;
+      std::fprintf(stderr, "two runs differ: scenario %zu, targeting +0x%zx\n", at / sizeof(PerchTargeting),
+                   at % sizeof(PerchTargeting));
+      std::abort();
+    }
+    std::printf("perch_host %s: %llu scenarios, %llu with a target (%llu the aimed path), targeting bytes equal over "
+                "two runs\n",
+                ground ? "grounded (alternate builder, ledge snap)" : "airborne", (unsigned long long)st.scenarios,
+                (unsigned long long)st.selected, (unsigned long long)st.aimed);
   }
-  std::printf("perch_host: %llu scenarios, %llu with a target (%llu the aimed path), targeting bytes equal over "
-              "two runs\n",
-              (unsigned long long)st.scenarios, (unsigned long long)st.selected, (unsigned long long)st.aimed);
   return 0;
 }
