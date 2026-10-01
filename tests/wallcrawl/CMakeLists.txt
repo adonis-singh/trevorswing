@@ -73,3 +73,8 @@ target_link_libraries(wallcrawl_host PRIVATE msm2port tsrec)
 target_include_directories(wallcrawl_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME wallcrawl_host COMMAND wallcrawl_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallcrawl.twc
                                      ${PROJECT_SOURCE_DIR}/data/gta/tuning/buttons.tbc ${PROJECT_SOURCE_DIR}/data/anim/graph)
+
+# port/wallcrawl/surfaceprobe.cpp against the exe's WallCrawlSurfaceProbe update 0xf5bdf0 (needs the game files).
+add_executable(wallcrawl_surfaceprobe_oracle surfaceprobe_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_surfaceprobe_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_surfaceprobe_oracle COMMAND wallcrawl_surfaceprobe_oracle)
