@@ -33,8 +33,31 @@ static class Program
     {
         if (args.Length == 7 && args[0] == "survey")
             return Survey(args[1], args[2], float.Parse(args[3]), float.Parse(args[4]), float.Parse(args[5]), float.Parse(args[6]));
-        Console.Error.WriteLine("usage: audiotool survey <gta_dir> <out.json> <xmin> <xmax> <ymin> <ymax>");
+        if (args.Length == 3 && args[0] == "export")
+            return Export(args[1], args[2]);
+        Console.Error.WriteLine("usage: audiotool survey <gta_dir> <out.json> <xmin> <xmax> <ymin> <ymax>\n" +
+                                "       audiotool export <gta_dir> <out_dir>");
         return 2;
+    }
+
+    // Every .rel file as stored, in CodeWalker's load order (audio_rel.rpf, update.rpf, then the active DLC rpfs),
+    // as <out_dir>/<n>.rel, plus <out_dir>/manifest.json with each file's path, type and sizes.
+    static int Export(string gta, string outDir)
+    {
+        var gfc = Init(gta);
+        Directory.CreateDirectory(outDir);
+        var manifest = new List<Dictionary<string, object>>();
+        foreach (var (f, n) in gfc.AudioDatRelFiles.Select((f, n) => (f, n)))
+        {
+            File.WriteAllBytes(Path.Combine(outDir, $"{n}.rel"), f.RawFileData);
+            manifest.Add(new Dictionary<string, object> {
+                ["file"] = $"{n}.rel", ["path"] = f.RpfFileEntry.Path, ["type"] = (uint)f.RelType,
+                ["type_name"] = f.RelType.ToString(), ["data_length"] = f.DataLength, ["objects"] = f.IndexCount });
+        }
+        File.WriteAllText(Path.Combine(outDir, "manifest.json"),
+                          JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+        Log($"{manifest.Count} rel files, {manifest.Sum(m => (long)(uint)m["data_length"])} data bytes -> {outDir}");
+        return 0;
     }
 
     static int Survey(string gta, string outPath, float xmin, float xmax, float ymin, float ymax)

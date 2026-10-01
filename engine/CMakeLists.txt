@@ -115,11 +115,16 @@ add_executable(tse_wanted_oracle tests/wanted_oracle.cpp ${CMAKE_CURRENT_SOURCE_
 target_link_libraries(tse_wanted_oracle tse_ambient)
 add_test(NAME wanted_oracle COMMAND tse_wanted_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # Ambient audio zones and rules (src/ambient/ambient_audio.cpp, lift.py translations) vs the exe's code.
-add_library(tse_ambient_audio STATIC src/ambient/ambient_audio.cpp)
+add_library(tse_ambient_audio STATIC src/ambient/ambient_audio.cpp src/ambient/metadata.cpp)
 target_link_libraries(tse_ambient_audio PUBLIC tse_core tse_winemath)
 add_executable(tse_ambient_audio_oracle tests/ambient_audio_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_ambient_audio_oracle tse_ambient_audio)
 add_test(NAME ambient_audio_oracle COMMAND tse_ambient_audio_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+# Audio metadata stores (src/ambient/metadata.cpp) vs the exe's chunk loader, on the audiotool export.
+add_executable(tse_audio_metadata_oracle tests/audio_metadata_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_audio_metadata_oracle tse_ambient_audio)
+add_test(NAME audio_metadata_oracle COMMAND tse_audio_metadata_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
+         ${CMAKE_SOURCE_DIR}/data/engine/audio/rel)
 add_executable(tse_wanted_replay tests/wanted_replay.cpp)
 target_link_libraries(tse_wanted_replay tse_ambient tsrec)
 add_executable(tse_ambient_live tests/ambient_live.cpp)
