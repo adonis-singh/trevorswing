@@ -712,7 +712,7 @@ hook fn_28a8970 28a8970
   pre  ret   rsp 8
   pre  regs
   post regs
-  post kind  [rax]+0x5f 1
+  post path  [rax] 0xc0
 hook pe_world 3967b0
   callers 139b295-139b296 139b45a-139b45b 139d68c-139d68d
   pre  ret   rsp 8
