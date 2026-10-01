@@ -212,9 +212,9 @@ struct RecordedEnv final : SwingExitEnv {
   const uint32_t* AnimOverrideKey() override {
     auto k = take("anim_instance");
     if (!k) return nullptr;
-    arg(k, k->pre_regs().rcx, img + 0xba9da60, "rcx");
-    if (!k->post_regs().rax) return nullptr;
-    overrideKey = st::load<uint32_t>(k->post_dump("inst"));
+    auto d = k->dump(1, "inst");  // unreadable when the lookup returned null
+    if (!d) return nullptr;
+    overrideKey = st::load<uint32_t>(*d);
     return &overrideKey;
   }
   uint32_t Random() override { return Xorshift128(rng); }
