@@ -1,7 +1,6 @@
 // HeroStateWallCrawlBaseLocal code shared by the crawl states.
-#include <immintrin.h>
-
 #include "msm2/wallcrawl.h"
+#include "tse/simd.h"
 #include "util.h"
 
 namespace msm2::wallcrawl {
@@ -51,7 +50,7 @@ void CameraFade(BaseLocal& d, const Mat4& xform, BaseWorld& w) {
       d.hidden = 1;
     }
   } else if (mn > F(0x3f8ccccd)) {
-    int32_t v = _mm_cvttss_si32(_mm_set_ss(float(sf(d.savedFade) * 16384.0f)));
+    int32_t v = simd::cvttss_si32(simd::set_ss(float(sf(d.savedFade) * 16384.0f)));
     v = v > -0x8000 ? v : -0x8000;
     const int16_t s = v < 0x7fff ? int16_t(v) : int16_t(0x7fff);
     if (w.Fade() != s) w.SetFade(s);

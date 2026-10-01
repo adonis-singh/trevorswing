@@ -1,14 +1,13 @@
 // Point launch processor zip flight: ZipSpeedSetup 0x139f910 and the per-frame flight 0x13a4b10.
 // Operation order follows the disassembly (docs/re/pointlaunch.md section 5).
-#include <immintrin.h>
-
 #include "msm2/launch.h"
+#include "tse/simd.h"
 
 namespace msm2::launch {
 namespace {
 
 inline float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
-inline float sqrt_ss(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
+inline float sqrt_ss(float x) { return simd::cvtss_f32(simd::sqrt_ss(simd::set_ss(x))); }
 inline bool ueq(float a, float b) { return !(a < b || a > b); }
 inline float fneg_bits(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) ^ 0x80000000u); }
 inline float Lerp(float lo, float hi, float t) { return (hi - lo) * t + lo; }

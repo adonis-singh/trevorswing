@@ -1,8 +1,8 @@
 // Wall following 0x1425510 and the direction blend 0x3113950.
 #include <cmath>
-#include <immintrin.h>
 
 #include "msm2/wallrun.h"
+#include "tse/simd.h"
 
 namespace msm2::wallrun {
 
@@ -113,7 +113,7 @@ void Follow(WallRunMove& d, const WallRunProbe& p, const WallRunConfig& c, float
   sf range = p.range;
   sf step = F(0x3ea8f5c3);
   sf s2 = Ramp(d.speed, 10.0f, 20.0f);
-  int n = _mm_cvttss_si32(_mm_set_ss(float((s2 + s2) + sf(3.0f))));
+  int n = simd::cvttss_si32(simd::set_ss(float((s2 + s2) + sf(3.0f))));
 
   // Target normal: the last two local normals in world space, the followed normal and the probe normal.
   sf sx = sf(d.l380.x) + sf(d.l38c.x), sy = sf(d.l380.y) + sf(d.l38c.y), sz = sf(d.l38c.z) + sf(d.l380.z);
