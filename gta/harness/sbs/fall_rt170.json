@@ -1,0 +1,22 @@
+{
+  "msm2": "data/recordings/testset/fall_rt170",
+  "pad": "gta/harness/sbs/fall_rt170.pad",
+  "hero": "miles",
+  "spot": {
+    "x": 74.5,
+    "y": -829.5,
+    "z": 88.5,
+    "heading": 191.2,
+    "edge_back": 0.2
+  },
+  "spot_source": "same roof as sbs/swing_jump_chain.json (save midtown). GOAL free fall into swing: Miles jumps off the roof at script frame 13 and free-falls; RT from 170 while falling (MSM2 Fall -> Swing 8 frames later), swing 3 s, release, land. The GTA pad adds a camera turn in rows 2-9 before any movement (latency and camera yaw measurement); movement rows are identical",
+  "clock": [
+    14,
+    0
+  ],
+  "weather": "EXTRASUNNY",
+  "window": [
+    0,
+    480
+  ]
+}
