@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Phase 1 demo video (GOAL step 8): Trevor traversing downtown in the host build, captured headless (run through
-session.py; files go to $TS_SESSION_DIR).
+session.py; files go to $TS_SESSION_DIR). `demo_video.py render <session dir>` renders demo.mp4 again from demo.json.
 
 Segments, each one continuous take:
   street      RT on Legion Square: jump into a swing, release, reswing twice, landing
@@ -128,10 +128,11 @@ def truck() -> None:
     send(f"native SET_VEHICLE_FORWARD_SPEED v i:{veh} f:12")
     seqs["truck"] = []
     mark("truck")
-    # MSM2's air motion stops the truck's horizontal velocity within ~20 frames (no moving platforms in MSM2), so
-    # Trevor drops ahead of the bed (-2.5 m) by what the truck covers in the 1.35 s jump less his 1.9 m drift
-    # (demo5-20261001-045008).
-    send(f"swing_drop {veh} 0 11.8 4")
+    # The drop enters Fall with the truck's velocity, which MSM2's air motion slows (12.1 -> 6.9 m/s over the 0.82 s
+    # fall from 4 m), so Trevor falls behind the truck by about 0.2 s x its speed (demo9-20261001-120653); he drops
+    # that far ahead of the bed centre (-2.5 m).
+    speed = float(send(f"native GET_ENTITY_SPEED f i:{veh}"))
+    send(f"swing_drop {veh} 0 {-2.5 + 0.2 * speed:.2f} 4")
     until_grounded("truck", "pad off")
     t = time.time()
     while time.time() - t < 6:
@@ -141,17 +142,18 @@ def truck() -> None:
     send(f"delete {veh}")
 
 
-def render(meta: dict) -> list[dict]:
+def render(sdir: Path, meta: dict) -> list[dict]:
     """Segment windows in video frames and audio seconds, then demo.mp4."""
-    vf = [(int(r["video_frame"]), int(r["mono_ns"])) for r in csv.DictReader(open(SDIR / "demo_frames.csv"))]
+    vf = [(int(r["video_frame"]), int(r["mono_ns"])) for r in csv.DictReader(open(sdir / "demo_frames.csv"))]
     (m0, r0), (m1, r1) = meta["clocks_mono_raw_ns"][0], meta["clocks_mono_raw_ns"][-1]
     mono_minus_raw = ((m0 - r0) + (m1 - r1)) // 2
     wav = meta["audio"]
-    by = {m["name"]: m for m in marks}
+    by = {m["name"]: m for m in meta["marks"]}
     cuts, parts = [], []
-    footer = (f"GTA V host build {meta['commit']}, traversal {meta['traversal']}").replace(":", " ")
-    font2 = font.replace("fontcolor=white", "fontcolor=yellow")
+    esc = lambda t: t.replace(":", "\\:")  # noqa: E731  drawtext splits its options on ':'
+    footer = esc(f"GTA V host build {meta['commit']}, traversal {meta['traversal']}")
     font = "fontcolor=white:box=1:boxcolor=black@0.5"
+    font2 = font.replace("fontcolor=white", "fontcolor=yellow")
     for k, seg in enumerate(TITLES):
         a, b = by[seg]["qpc_us"], by[seg + "_end"]["qpc_us"]
         raw = [q - wav["offset_us"] for q in (a, b)]
@@ -161,15 +163,15 @@ def render(meta: dict) -> list[dict]:
         t0, t1 = [(r - wav["start_raw_us"] + AUDIO_LAG_US) / 1e6 for r in raw]
         cuts.append({"segment": seg, "video_frames": [v0, v1], "audio_s": [round(t0, 3), round(t1, 3)]})
         parts.append(f"[0:v]trim=start_frame={v0}:end_frame={v1},setpts=PTS-STARTPTS,fps=60,"
-                     f"drawtext=text='{TITLES[seg]}':fontsize=40:x=40:y=40:enable='lt(t,2.5)':{font},"
-                     f"drawtext=text='{' > '.join(meta['states'][seg])}':fontsize=24:x=40:y=100:enable='lt(t,4)':{font2},"
+                     f"drawtext=text='{esc(TITLES[seg])}':fontsize=40:x=40:y=40:enable='lt(t,2.5)':{font},"
+                     f"drawtext=text='{esc(' > '.join(meta['states'][seg]))}':fontsize=24:x=40:y=100:enable='lt(t,4)':{font2},"
                      f"drawtext=text='{footer}':fontsize=20:x=20:y=h-36:{font}[v{k}];"
                      f"[1:a]atrim=start={t0}:end={t0 + (v1 - v0) / 60},asetpts=PTS-STARTPTS[a{k}];")
     n = len(TITLES)
     fc = "".join(parts) + "".join(f"[v{k}][a{k}]" for k in range(n)) + f"concat=n={n}:v=1:a=1[v][a]"
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(SDIR / "demo.mkv"), "-i", str(SDIR / "demo.wav"),
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(sdir / "demo.mkv"), "-i", str(sdir / "demo.wav"),
                     "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "18",
-                    "-c:a", "aac", "-b:a", "192k", str(SDIR / "demo.mp4")], check=True)
+                    "-c:a", "aac", "-b:a", "192k", str(sdir / "demo.mp4")], check=True)
     return cuts
 
 
@@ -200,12 +202,21 @@ def main() -> None:
     os.replace(ROOT / "data/gta/ctl/demo.csv", SDIR / "demo.csv")
     meta = {"commit": commit, "traversal": parse(send("swing"))["traversal"], "marks": marks, "states": seqs,
             "clocks_mono_raw_ns": clocks, "audio": json.loads((SDIR / "demo.wav.json").read_text())}
-    meta["cuts"] = render(meta)
     (SDIR / "demo.json").write_text(json.dumps(meta, indent=1))
     for seg, seq in seqs.items():
         print(seg, " ".join(seq))
-    print("wrote", SDIR / "demo.mp4")
+    rerender(SDIR)
+
+
+def rerender(sdir: Path) -> None:
+    meta = json.loads((sdir / "demo.json").read_text())
+    meta["cuts"] = render(sdir, meta)
+    (sdir / "demo.json").write_text(json.dumps(meta, indent=1))
+    print("wrote", sdir / "demo.mp4")
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["render"]:
+        rerender(Path(sys.argv[2]))
+    else:
+        main()
