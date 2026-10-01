@@ -2,7 +2,7 @@
 """engine-world's GTA recording session with the TrevorSwingRE hook DLL (gta-re/session.py's start/reset/stop under
 the gta5 lock owner engine-world): loads frame, loco, phys, mover, clipeval and pedphys specs, records the locomotion
 pads of gta-re/pads/testset as data/recordings/gta/ew_<pad> with the wanted level held at 0, fetches the page
-snapshot, puts write watchpoints on the ped physics inputs (WATCH, into data/engine/re/pedwatch.txt), stops the game.
+snapshot, puts write watchpoints on the ped's ground contact and on the ped physics inputs (WATCH, into data/engine/re/pedwatch.txt), stops the game.
 
   python3 engine/tools/gta_ew_session.py [pad ...] [rayset.json ...]
       pads default to walk_stop run_stop sprint_stop turns terrain; each rayset is fired after the snapshot
@@ -18,9 +18,11 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "engine/tools"))
 sys.path.insert(0, str(REPO / "gta/harness"))
 sys.path.insert(0, str(REPO / "gta-re"))
+sys.path.insert(0, str(REPO / "harness"))
 import ctl  # noqa: E402
 import gtactl  # noqa: E402
 import gta_rays  # noqa: E402
+import recording  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-world"
@@ -94,6 +96,65 @@ WATCH = [(f"ped+{o:#x}", f"{PED}+{o:#x}") for o in (0x340, 0x348, 0x15b4, 0x8, 0
         [(f"g{a:x}", f"img+{a:#x}") for a in (0x28d4b60, 0x2e97268, 0x2e97274, 0x2e97278, 0x2e9727c, 0x4353a8c)]
 
 
+def last_iterator(name):
+    """The contact iterator (pp_impacts pre dump 'iter') of the last pp_impacts call in recording ew_<name>."""
+    b = recording._map(REPO / f"data/recordings/gta/ew_{name}")
+    hid = did = it = None
+    o = 32
+    while o + 8 <= len(b):
+        typ, ln = struct.unpack_from("<II", b, o)
+        p = o + 8
+        if typ == recording.HOOKDEF:
+            h = struct.unpack_from("<I", b, p)[0]
+            hname, q = recording._str(b, p + 13)
+            if hname == "pp_impacts":
+                hid = h
+                (nd,) = struct.unpack_from("<H", b, q)
+                q += 2
+                for _ in range(nd):
+                    d, phase = struct.unpack_from("<HB", b, q)
+                    label, q = recording._str(b, q + 8)
+                    _, q = recording._str(b, q)
+                    if label == "iter" and phase == 0:
+                        did = d
+        elif typ == recording.CALL and struct.unpack_from("<IB", b, p) == (hid, 0):
+            (nd,) = struct.unpack_from("<H", b, p + 36)
+            q = p + 38
+            for _ in range(nd):
+                d, _, _, ln2 = struct.unpack_from("<HBBI", b, q)
+                if d == did:
+                    it = bytes(b[q + 16:q + 16 + ln2])
+                q += 16 + ln2
+        o = p + ln
+    return it
+
+
+def contact_watch(name="terrain", ms="1500"):
+    """Write watchpoints on the ped's ground contact while it stands after pad <name>: the manifold of the last
+    recorded pp_impacts call (its contact count +0xfc) and its first contact (normal +0x50), to find the simulator
+    code that makes them; lines 'manifold+0xfc' and 'contact0+0x50' in data/engine/re/pedwatch.txt."""
+    base = int(ctl.send("base").split()[1], 16)
+
+    def expr(a):
+        return f"img+{a - base:#x}" if a >= base else f"img-{base - a:#x}"
+
+    def peek8(a):
+        return struct.unpack("<Q", bytes.fromhex(ctl.send("peek", expr(a), "8").split()[2]))[0]
+
+    it = last_iterator(name)
+    lists, (n_a,) = struct.unpack_from("<QQ", it, 0), struct.unpack_from("<i", it, 0x2c)
+    m = peek8(lists[0] if n_a > 0 else lists[1])
+    inst = struct.unpack("<Q", bytes.fromhex(ctl.send("peek", f"{PED}+0x30", "8").split()[2]))[0]
+    pair = (peek8(m + 0xa0), peek8(m + 0xa8))
+    print(f"manifold {m:#x} insts {pair[0]:#x} {pair[1]:#x}, ped inst {inst:#x}", flush=True)
+    out = REPO / "data/engine/re/pedwatch.txt"
+    for label, a, size in (("manifold+0xfc", m + 0xfc, "1"), ("contact0+0x50", peek8(m + 0x60) + 0x50, "4")):
+        reply = ctl.send("watchw", expr(a), size, ms, timeout=60)
+        with out.open("a") as f:
+            f.write(f"{label} manifold={m:#x} insts={pair[0]:#x},{pair[1]:#x} ped_inst={inst:#x} {reply}\n")
+        print(label, reply, flush=True)
+
+
 def watch(ms="1500"):
     """Hardware write watchpoints (watchw) on each WATCH word while the player walks, runs and stops; writers with
     their callers are appended to data/engine/re/pedwatch.txt as they come, and words already there are skipped."""
@@ -151,6 +212,7 @@ def main():
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
         fetch_snapshot(pads)
+        contact_watch()
         for r in rays:
             out = REPO / "data/engine/rays" / f"{r.stem}_session"
             out.mkdir(parents=True, exist_ok=True)
