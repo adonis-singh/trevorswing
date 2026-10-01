@@ -2,7 +2,7 @@
 
 ## Handoff
 
-Update 2026-10-01 12:45 (camera-port). Full 09:5x test set (20 sessions, 981c049): all 19 camera tests and
+Update 2026-10-01 11:40 (camera-port). Full 09:5x test set (20 sessions, 981c049): all 19 camera tests and
 both camera_host passes 0 mismatches (counts in PENDING). Two more GTA-pass fixes: `HostCamera::foreignOverride`
 (an override written by a caller the host does not run replaces the host's slot) and `CameraHero::targetTurn`
 (CameraTargetManual +0xc4, the per-frame basis turn; identity in the GTA host, writer not found). Next: per-frame

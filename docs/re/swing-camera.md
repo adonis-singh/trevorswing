@@ -867,7 +867,9 @@ mismatches):
   that runs 0xf812e0 per live component. By mode (+0x50: 1 by a config range, 2 0xf81c00, 3 0xf81fb0, 4 from a
   component's +0x164, 5 by speed |(+0x60, +0x68)| or +0x6c above 40) it writes two scales at +0x270 / +0x274 of
   a shake instance (handle +0x5c), which 0xf80f50 creates through [[+0x48]+0x108] vf 0xc0 from the shake asset
-  at config +0x174. The shake itself is played by that camera-system object. Not ported.
+  at config +0x174. The shake itself is played by that camera-system object. Not ported. Size on the 09:5x
+  test set (rotation between frame B's camera and the roll apply's input): 267 to 4113 frames per session, at
+  most 0.37 degree on any frame (none above 0.5), position at most 1.4 mm.
 - HostCamera hosts both (9f41fb6), initial state from the tuning (CameraTuning roll_fx / pitch_fx). camera_host
   on set8: host_fx 57,957 checks (springs, quaternions, transform after every apply and remove), 0 mismatches;
   the fields the port does not write (+0x0..+0x47: header, actor, game counters at +0x28 / +0x30) are not
