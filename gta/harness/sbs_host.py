@@ -25,7 +25,9 @@ row of script frame s is frame padscript_start + s; its qpc_us (Wine QueryPerfor
 plus the display latency gives the capture time, and the video frame is the first one captured at or after it
 (capture stamps are CLOCK_MONOTONIC, mapped to RAW through the clock pairs). The latency is measured from the
 script's first camera turn row: the first video frame whose difference to its predecessor jumps. Overlays: script
-frame, hero state (MSM2 state_enter; host: traversal state or "gta"), speed; strip chart of both speeds.
+frame, hero state (MSM2 state_enter; host: traversal state or "gta"), speed, camera distance to the hero's
+pitch_pivot (host: the plugin's cam_* columns to the feet + 0.02 m; MSM2: not recorded yet);
+strip chart of both speeds.
 """
 import argparse
 import csv
@@ -220,16 +222,17 @@ def msm2_side(sdir: Path, scratch: Path) -> tuple[dict, dict]:
             vmap.setdefault(int(r["script_frame"]), int(r["video_frame"]))
     rec = hashlib.sha1((sdir / "session.json").read_bytes()).hexdigest()[:10]
     export = scratch / f"{sdir.name}_{rec}_game.csv"
-    if not export.exists():
-        subprocess.run([sys.executable, str(ROOT / "harness/sidebyside.py"), "--export", str(sdir), str(export)],
-                       check=True, cwd=ROOT / "harness")
+    if not export.exists():  # loads the whole rec.bin
+        subprocess.run([str(ROOT / "tools/heavy.sh"), sys.executable, str(ROOT / "harness/sidebyside.py"), "--export",
+                        str(sdir), str(export)], check=True, cwd=ROOT / "harness")
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
     track = {}
     for r in csv.DictReader(open(export)):
         if not r["vx"]:  # last frame: no finite difference
             continue
         v = [float(r[k]) for k in ("vx", "vy", "vz")]
-        track[int(r["frame"]) - s0] = (r["state"] or "-", math.sqrt(sum(x * x for x in v)), float(r["py"]))
+        # camera distance: no recorded MSM2 eye position yet (cam_final +0x1c0 equals the hero pivot)
+        track[int(r["frame"]) - s0] = (r["state"] or "-", math.sqrt(sum(x * x for x in v)), float(r["py"]), None)
     return vmap, track
 
 
@@ -261,7 +264,10 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
         v = [float(r[k]) for k in ("vx", "vy", "vz")]
         graph = graph_trace.gta(r)
         anim = f"graph {graph_trace.label(graph)}" if graph else f"clip {r['anim_clip']}"
-        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), float(r["z"]), anim)
+        # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot sits ~0.02 m above the feet
+        pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
+        cam = math.dist([float(r[k]) for k in ("cam_x", "cam_y", "cam_z")], pivot)
+        track[s] = (r["host"], math.sqrt(sum(x * x for x in v)), float(r["z"]), cam, anim)
     return vmap, track, latency_us / 1000
 
 
@@ -305,13 +311,14 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
         img.paste(Image.fromarray(mcur[1]).resize((PW, PH)), (0, 0))
         img.paste(Image.fromarray(gcur[1]).resize((PW, PH)), (PW, 0))
         d = ImageDraw.Draw(img)
-        mstate, mspeed, _ = mt.get(s, ("-", 0.0, 0.0))
-        gstate, gspeed, _, ganim = gt[s]
-        for x, title, st, sp, extra in ((0, f"MSM2 (real game), {hero}", mstate, mspeed, ""),
-                                         (PW, "Host build: Trevor in GTA V", gstate, gspeed, ganim)):
+        mstate, mspeed, _, mcam = mt.get(s, ("-", 0.0, 0.0, None))
+        gstate, gspeed, _, gcam, ganim = gt[s]
+        for x, title, st, sp, cd, extra in ((0, f"MSM2 (real game), {hero}", mstate, mspeed, mcam, ""),
+                                             (PW, "Host build: Trevor in GTA V", gstate, gspeed, gcam, ganim)):
             d.rectangle([x + 10, 10, x + 560, 112 if extra else 84], fill=(0, 0, 0))
             d.text((x + 20, 16), title, font=big, fill=(255, 255, 255))
-            d.text((x + 20, 52), f"{st}   {sp:5.1f} m/s", font=small, fill=(255, 220, 120))
+            cam = "-" if cd is None else f"{cd:.1f} m"
+            d.text((x + 20, 52), f"{st}   {sp:5.1f} m/s   camera {cam}", font=small, fill=(255, 220, 120))
             if extra:
                 d.text((x + 20, 80), extra, font=small, fill=(180, 200, 255))
         d.text((PW - 130, PH - 34), f"script frame {s}", font=small, fill=(255, 255, 255))
@@ -336,7 +343,9 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
         return ev
 
     info = {"out": str(out), "frames": len(ss), "script_frames": [ss[0], ss[-1]], "gta_latency_ms": round(latency_ms, 1),
-            "events": {"msm2": events(mt), "host": events(gt)}}
+            "events": {"msm2": events(mt), "host": events(gt)},
+            "camera_m": {k: [[t, round(tr[t][3], 2)] for t in ss[::30] if t in tr and tr[t][3] is not None]
+                         for k, tr in (("msm2", mt), ("host", gt))}}
     (gdir / f"sbs_{name}_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
 
