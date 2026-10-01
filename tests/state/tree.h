@@ -93,21 +93,30 @@ struct Tree {
     nodes.reserve(n);
     std::map<uint32_t, std::vector<size_t>> open;  // per thread: stack of node indices
     std::vector<std::pair<size_t, size_t>> edges;  // parent, child
+    // Hooks with different names at one address record the same call: their pre records are adjacent, and the DLL
+    // writes their post records in the same order as the pres (not nested). They become siblings.
     for (auto& r : rec.records) {
       if (skip.count(r.hook)) continue;
       auto& st = open[r.tid];
+      const uint64_t rva = rec.hooks.at(r.hook).rva;
       if (r.phase == 0) {
         nodes.push_back(Node{&rec.hooks.at(r.hook), &r, nullptr, {}, r.frame});
         size_t i = nodes.size() - 1;
-        if (!st.empty()) edges.push_back({st.back(), i});
+        size_t base = st.size();
+        while (base > 0 && nodes[st[base - 1]].hook->rva == rva && nodes[st[base - 1]].hook->id != r.hook) base--;
+        if (base > 0) edges.push_back({st[base - 1], i});
         if (has_post[r.hook]) st.push_back(i);
       } else {
-        if (st.empty() || nodes[st.back()].pre->hook != r.hook || nodes[st.back()].pre->seq != r.seq) {
+        size_t k = st.size();
+        while (k > 0 && nodes[st[k - 1]].hook->rva == rva &&
+               !(nodes[st[k - 1]].pre->hook == r.hook && nodes[st[k - 1]].pre->seq == r.seq))
+          k--;
+        if (k == 0 || nodes[st[k - 1]].pre->hook != r.hook || nodes[st[k - 1]].pre->seq != r.seq) {
           std::fprintf(stderr, "unbalanced post record for hook %u seq %llu\n", r.hook, (unsigned long long)r.seq);
           std::abort();
         }
-        nodes[st.back()].post = &r;
-        st.pop_back();
+        nodes[st[k - 1]].post = &r;
+        st.erase(st.begin() + long(k - 1));
       }
     }
     for (auto [p, c] : edges) nodes[p].kids.push_back(&nodes[c]);
