@@ -21,4 +21,17 @@ void fromSkeleton(const uint8_t* cmd);
 // +0x20 and +0x28 vectors, +0x30 floats.
 void fillInvalid(const uint8_t* cmd);
 
+// The weighted commands: +0 destination, +8 source, +0x10 per-DOF weights (one float per DOF, or null: the weight
+// +0x18 f32 for all), u32 counts +0x20 and +0x28 vectors (translations, then rotations), +0x30 floats, +0x38 u8 flag.
+// 0x22d4780: destination = destination + (source - destination) * w, w clamped to [0, 1]; below 0.001 the destination
+// is kept, above 0.999 (flag clear) the source taken; invalid lanes on either side keep the valid one.
+void blend(const uint8_t* cmd);
+// 0x22d34a0: destination translations += w * source, rotations = destination * source^w (angle from an acos
+// polynomial, as rage's quaternion scale).
+void add(const uint8_t* cmd);
+// 0x22d5000: +0 destination, +8 a, +0x10 b, u32 counts +0x18 and +0x20 vectors, +0x28 floats, +0x30 f32 w, +0x38 u32:
+// destination lanes that are invalid while a's are valid become a + w * b (rotations a * b^w), written to destination
+// and a; b becomes the delta used (destination - a where the destination was valid).
+void addFill(const uint8_t* cmd);
+
 }  // namespace tse::compose

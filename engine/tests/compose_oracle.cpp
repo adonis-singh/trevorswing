@@ -118,6 +118,38 @@ void makeFillInvalid(Arena& t) {
     put32(t.b + 0x30, below(160));
 }
 
+// A weight: the edges the commands branch on (0, 1, 0.001, 0.999), outside [0, 1], or uniform in [0, 1].
+float weight() {
+    static const float edges[] = {0.0f, 1.0f, 0.0005f, 0.001f, 0.9995f, 0.999f, -0.25f, 1.25f};
+    if (below(3) == 0) return edges[below(8)];
+    return static_cast<float>(rnd() >> 8) / 16777216.0f;
+}
+void putWeight(uint8_t* p) {
+    float w = weight();
+    std::memcpy(p, &w, 4);
+}
+
+// blend / add: per-DOF weights at kMap (one float per DOF) or none.
+void makeWeighted(Arena& t) {
+    uint32_t na = below(120), nb = below(120), nf = below(200);
+    put64(t.b + 0x10, 0);
+    putWeight(t.b + 0x18);
+    put32(t.b + 0x20, na);
+    put32(t.b + 0x28, nb);
+    put32(t.b + 0x30, nf);
+    t.b[0x38] = below(2);
+    for (uint32_t i = 0; i < ceil4(na) + ceil4(nb) + ceil4(nf); i++)
+        if (below(6)) putWeight(t.b + kMap + 4 * i);
+}
+
+void makeAddFill(Arena& t) {
+    put32(t.b + 0x18, below(120));
+    put32(t.b + 0x20, below(120));
+    put32(t.b + 0x28, below(200));
+    putWeight(t.b + 0x30);
+    put32(t.b + 0x38, below(2) ? 0xffffffffu : rnd());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -143,6 +175,11 @@ int main(int argc, char** argv) {
         {"fromSkeleton 0x22d5800", 0x22d5800, tse::compose::fromSkeleton, makeFromSkeleton,
          {{0, kDst}, {8, kMap}, {0x10, kBones}}},
         {"fillInvalid 0x22d6a10", 0x22d6a10, tse::compose::fillInvalid, makeFillInvalid, {{0, kDst}, {8, kSrc}}},
+        {"blend 0x22d4780", 0x22d4780, tse::compose::blend, makeWeighted, {{0, kDst}, {8, kSrc}}},
+        {"blend 0x22d4780 per-DOF", 0x22d4780, tse::compose::blend, makeWeighted, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
+        {"add 0x22d34a0", 0x22d34a0, tse::compose::add, makeWeighted, {{0, kDst}, {8, kSrc}}},
+        {"add 0x22d34a0 per-DOF", 0x22d34a0, tse::compose::add, makeWeighted, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
+        {"addFill 0x22d5000", 0x22d5000, tse::compose::addFill, makeAddFill, {{0, kDst}, {8, kSrc}, {0x10, kMap}}},
     };
     auto* t = new Arena, *mine = new Arena, *theirs = new Arena;
     uint64_t total = 0, bad = 0;
@@ -164,7 +201,12 @@ int main(int argc, char** argv) {
             if (std::memcmp(mine->b, theirs->b, kArena) != 0 && mismatches++ < 5) {
                 size_t k = 0;
                 while (mine->b[k] == theirs->b[k]) k++;
-                std::printf("MISMATCH %s case %u: first differing byte at arena +0x%zx\n", c.name, i, k);
+                k &= ~size_t(3);
+                uint32_t a, b, in;
+                std::memcpy(&a, mine->b + k, 4);
+                std::memcpy(&b, theirs->b + k, 4);
+                std::memcpy(&in, t->b + k, 4);
+                std::printf("MISMATCH %s case %u: arena +0x%zx %08x vs %08x (input %08x)\n", c.name, i, k, a, b, in);
             }
         }
         std::printf("%s: %u cases, %llu mismatches\n", c.name, cases, static_cast<unsigned long long>(mismatches));
