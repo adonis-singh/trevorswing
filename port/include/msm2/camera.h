@@ -764,9 +764,9 @@ struct WebZipReaimIn {
   bool f305;          // driver +0x305 (slower rates)
   Mat4 camera;        // HeroCameraManager vf16 (vtable +0x80) matrix; row 2 is read
   float default_pitch;  // deg: the ground camera asset (0x107d9e0) VelocityFollowData.DefaultPitch (+0x84)
-  bool swing_flag;    // cm+0xf98
-  float sc_w;         // SwingCam pclamp_w (+0x2e4), read through 0xf73970 when swing_flag
-  float sc_pitch;     // SwingCam pclamp_pitch (+0x2e8)
+  bool swing_flag;    // cm+0xf98: SwingCam was_active
+  float sc_w;         // SwingCam pclamp_w, read through 0xf73970 when swing_flag
+  float sc_pitch;     // SwingCam pclamp_pitch
 };
 struct WebZipReaimOut {
   bool f310;          // driver +0x310 = yaw difference > 135 deg (written whenever the re-aim is evaluated)

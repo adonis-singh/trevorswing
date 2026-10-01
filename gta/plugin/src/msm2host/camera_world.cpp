@@ -1,5 +1,6 @@
 #include "camera_world.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -173,6 +174,12 @@ void GtaCameraWorld::frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGa
     s.mods.pivot = cam::FollowCameraMover_Pivot(mv, cam_->blender().pos, cam_->targetMatrix());
     s.mods.frame = h_.frame;
     s.mods.basis_q = {0, 0, 0, 1};
+    cam::TargetFacingGame tg{};
+    tg.time = h_.time;
+    tg.frame = h_.frame;
+    tg.cam_q = {0, 0, 0, 1};
+    tg.gdt = h_.dt;
+    int n = 0;
     if (HostFollower* f = cam_->follower()) {
         const msm2::Mat4& m = cam_->matrix();
         f->g = {};
@@ -183,15 +190,20 @@ void GtaCameraWorld::frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGa
         f->g.cam = h_.xform;
         f->g.tgt[0] = {m.r[2].x, m.r[2].y, m.r[2].z, 0};
         f->g.tgt[1] = {m.r[3].x, m.r[3].y, m.r[3].z, 1};
-        f->tg = {};
-        f->tg.time = h_.time;
-        f->tg.frame = h_.frame;
-        f->tg.cam_q = {0, 0, 0, 1};
-        f->tg.gdt = h_.dt;
-        mods_[0] = f;
-        s.mod_list = mods_;
-        s.n_mods = 1;
+        f->tg = tg;
+        mods_[n++] = f;
     }
+    HostSettle* ovr[HostCamera::kOverrideSlots];
+    int k = 0;
+    for (int i = 0; i < HostCamera::kOverrideSlots; i++)
+        if (HostSettle* o = cam_->overrideSlot(i)) {
+            o->g = {h_.time, h_.vel, tg};
+            ovr[k++] = o;
+        }
+    std::stable_sort(ovr, ovr + k, [](const HostSettle* a, const HostSettle* b) { return a->m.tf.priority < b->m.tf.priority; });
+    for (int i = 0; i < k; i++) mods_[n++] = ovr[i];
+    s.mod_list = mods_;
+    s.n_mods = n;
     position(g.pos, true);
 }
 

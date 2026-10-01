@@ -25,6 +25,17 @@ public:
     float FadeTime() const override { return m.tf.fade_time; }
 };
 
+// The FollowModifierTargetSettle 0x105fa00 puts in an override camera slot, with the engine reads of its next update.
+class HostSettle final : public cam::FollowModifier {
+public:
+    cam::FollowModSettle m{};
+    cam::TargetSettleGame g{};
+    bool Update(cam::FollowModCtx& ctx, bool last) override {
+        return cam::FollowModifierTargetSettle_Update(m, ctx, last, g);
+    }
+    float FadeTime() const override { return m.tf.fade_time; }
+};
+
 // Engine reads of each camera call. The host camera points the late update (g.pos.hero) at its controller and
 // the collision (g.pos.coll) at its component when the world sets them non-null.
 class CameraWorld {
@@ -33,8 +44,8 @@ public:
     // Game time 0x14c10e6e0 of the frame.
     virtual double time() = 0;
     // FollowController::Update inputs. The host camera fills g.swing.cam_q / cam_q_dive from its Follower and
-    // ANDs g.swing_world.follow_active (set by the world: cm+0x1a8 is the active camera and no override camera
-    // cm+0x220.. is live) with the Follower's test.
+    // ANDs g.swing_world.follow_active (set by the world: cm+0x1a8 is the active camera) with no live override slot
+    // and the Follower's test.
     virtual void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) = 0;
     // Engine calls requested by the update; may set the handles the engine creates (swingcam.h_120).
     virtual void controllerDone(cam::FollowController& c, const cam::FollowControllerOut& out) = 0;
@@ -42,7 +53,8 @@ public:
     virtual msm2::Mat4 pivotCamera() = 0;
     virtual void frameA(const cam::FollowCameraMover& mv, cam::MoverFrameAGame& g) = 0;
     // g.step.mod_list: the camera object's modifiers in priority order, with follower() in its place; the world
-    // sets follower()->g / tg. The host sets g.step.cfg and src_cfg (its stick config choice, stickOverride()).
+    // sets follower()->g / tg, and after it the live override slots (HostCamera::overrideSlot) in ascending priority
+    // with their g. The host sets g.step.cfg and src_cfg (its stick config choice, stickOverride()).
     virtual void frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGame& g) = 0;
     // Camera settings choice 0x1062ef0: the assets and every input but the controller mode.
     virtual void settings(cam::CameraSettingsSet& set, cam::CameraSettingsState& st) = 0;
@@ -134,6 +146,24 @@ public:
     void followerEnable(bool on, bool reset, uint32_t kind, double time);  // 0x1060870
     void followerInputNow(double time);                                // 0x105f7f0
     void followerInputClear();                                         // 0x1061950
+
+    // Override camera slots of the main camera (cm+0x220 + 4 * slot); only TargetSettles are hosted. A slot's
+    // modifier leaves once its update removed it (comp_flags bit 1, at the end of frameB).
+    static constexpr int kOverrideSlots = 6;
+    // 0x105fce0: false (handle 0) for slot 0, 1 or 3 while slot 5 holds a modifier without destroy_on_complete,
+    // else 0x105fa00 replaces the slot's modifier with a TargetSettle from d. (Its test of slot 1 for slot 0 also
+    // needs the comp state [[cm+0x78]+0x120]+0x68 == 2, which the host never has.)
+    bool settleSlot(int slot, const cam::CameraSettleDesc& d, double time);
+    // 0x105c380(cm, slot, complete): complete sets the slot modifier's destroy_on_complete, else removes it.
+    void clearSlot(int slot, bool complete);
+    HostSettle* overrideSlot(int slot) { return live_[slot] ? &ovr_[slot] : nullptr; }
+    bool overrideLive() const;
+    // FollowController forced mode request slots: 0xf7df50, 0xf7bfc0.
+    void forceMode(int32_t mode, int slot) { cam::FollowController_ForceMode(ctrl_, mode, slot); }
+    void clearMode(int slot) { cam::FollowController_ClearMode(ctrl_, slot); }
+    // SwingCam (cm+0xc98) 0xf745f0, 0xf745e0.
+    void swingZOverride(const float (&p)[8]) { cam::SwingCam_SetZOverride(ctrl_.swingcam, p); }
+    void swingPitchToTarget() { cam::SwingCam_PitchToTarget(ctrl_.swingcam); }
     // Override settings slot 0..2 (cm+0x2c0..; the highest set slot wins over the chosen asset): 0x1061440, and
     // 0x105c520 with null. Slot 1 is the camera config volumes' (0x1066f40).
     void settingsSlot(int slot, const cam::FollowCameraUserConfig* s, CameraWorld& w);
@@ -171,6 +201,8 @@ private:
     cam::CameraCollision coll_;
     HostFollower follower_;
     bool hasFollower_ = false;
+    HostSettle ovr_[kOverrideSlots];
+    bool live_[kOverrideSlots] = {};
     CameraEffectTarget roll_{}, pitch_{};
     FollowerReads reads_{};
     const cam::FollowCameraUserConfig* settings_;

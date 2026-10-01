@@ -98,6 +98,7 @@ void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
     w.controller(ctrl_, snap, g);
     double t = w.time();
     g.swing_world.follower = hasFollower_;
+    g.swing_world.follow_active = g.swing_world.follow_active && !overrideLive();
     if (hasFollower_) {
         g.swing_world.follow_active = g.swing_world.follow_active && cam::FollowModifierFollower_Idle(follower_.m, t);
         g.swing.cam_q = cam::FollowModifierFollower_SinceInput(follower_.m, t);
@@ -162,6 +163,8 @@ void HostCamera::frameB(float dt, bool collide, CameraWorld& w) {
     g.step.src_cfg = stick_;
     bind(g.pos);
     cam::FollowCameraMover_FrameB(mv_, dt, collide, matrix_, lens_, g);
+    for (int i = 0; i < kOverrideSlots; i++)
+        if (live_[i] && (ovr_[i].m.tf.comp_flags & 2)) live_[i] = false;
 }
 
 void HostCamera::setFollower(const cam::FollowModFollower& f) {
@@ -183,6 +186,28 @@ void HostCamera::followerInputNow(double time) {
 
 void HostCamera::followerInputClear() {
     if (hasFollower_) cam::FollowModifierFollower_ClearInputTime(follower_.m);
+}
+
+bool HostCamera::settleSlot(int slot, const cam::CameraSettleDesc& d, double time) {
+    if ((slot == 0 || slot == 1 || slot == 3) && live_[5] && !ovr_[5].m.tf.destroy_on_complete) return false;
+    ovr_[slot].m = cam::FollowModifierTargetSettle_Create(d, slot, time);
+    ovr_[slot].m.tf.comp_flags = 1;
+    live_[slot] = true;
+    return true;
+}
+
+void HostCamera::clearSlot(int slot, bool complete) {
+    if (!live_[slot]) return;
+    if (complete)
+        ovr_[slot].m.tf.destroy_on_complete = 1;
+    else
+        live_[slot] = false;
+}
+
+bool HostCamera::overrideLive() const {
+    for (bool l : live_)
+        if (l) return true;
+    return false;
 }
 
 }  // namespace msm2host

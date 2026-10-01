@@ -164,7 +164,7 @@ private:
     WorldCollisionQuery query_;
     CameraHero h_{};
     HostCamera* cam_ = nullptr;
-    cam::FollowModifier* mods_[1] = {};
+    cam::FollowModifier* mods_[1 + HostCamera::kOverrideSlots] = {};
 };
 
 }  // namespace msm2host
