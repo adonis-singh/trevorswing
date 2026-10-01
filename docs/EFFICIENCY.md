@@ -8,18 +8,45 @@ First acceptance video asked 23:35 day 0, none by 22:00 day 1.
 Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
 
 ## Process
-- [ ] 1. Per-agent git worktrees; `main` moves only by a merge script after `tools/headcheck.sh` passes
+- [~] 1. Per-agent git worktrees; `main` moves only by a merge script after `tools/headcheck.sh` passes
       on the merged tree. Ends shared-index incidents and broken HEAD. (lead designs, msm2-harness or
       volumes implements; every agent moves its work into `data/worktrees/<agent>` after)
-- [~] 2. GTA instance priority (rule in AGENTS.md 22:00; gta5b open): `sidebyside` (renders, READY candidates) takes gta5 ahead of recordings;
+      Design (lead, 22:05; volumes implements):
+      - `tools/worktree.sh <agent>`: `git worktree add -b <agent> data/worktrees/<agent> main` (branch reset
+        to main if it exists and is merged), then symlinks for the gitignored things tools expect at the repo
+        root: `data` -> repo `data`, `volumes/.venv`, `.agent`. Builds go in the worktree's own `build/`,
+        with ccache (`CCACHE_BASEDIR` = repo root, `hash_dir = false`) so 20 worktrees share object files.
+      - `swarm/board.md` leaves git (`git rm --cached`, .gitignore); `swarm/post.sh` already writes the
+        main checkout's copy. The main checkout then has no tracked file anyone edits, so it stays clean.
+      - `tools/merge.sh` (run in the agent's worktree, returns at once): refuses uncommitted changes, runs
+        `git rebase main` (conflict: abort the rebase, print the files, exit 1), appends `<agent> <sha>` to
+        `data/merge/queue`. `tools/merge.sh status` prints the agent's last result line.
+      - `tools/merge_loop.sh` (one process, tmux `merge`, replaces `lead-headcheck`): every minute takes the
+        whole queue as one batch, builds a candidate in `data/scratch/merge/src` by cherry-picking each entry's
+        `main..sha` onto main in queue order (a conflicting entry is rejected alone), runs headcheck on the
+        candidate, and on PASS runs `git merge --ff-only <candidate>` in the main checkout. On FAIL with more
+        than one entry it retries the entries one at a time in order and keeps the ones that pass. Results go to
+        `data/merge/results` (`<agent> <sha> merged <main sha>` or `rejected <reason>`) and, for rejections
+        only, a board post naming the agent. Headcheck publishes the passing build as
+        `data/build-head/<commit>` (item 8; `cp -a --reflink` of the build dirs on btrfs).
+      - Agents after a merge: `git rebase main` again; commits that were cherry-picked drop out as already
+        applied. Commit as often as you like; merge when a RESULT is ready, not per commit.
+      - Cutover: once both scripts work on a test branch, volumes posts the time. From then on nobody edits
+        the main checkout. Each agent moves its uncommitted files there into its worktree
+        (`git diff -- <own paths>` applied in the worktree, then `git checkout -- <own paths>` in main).
+        `swarm/run.sh` keeps starting agents in the repo root; the first thing each turn does is `cd
+        data/worktrees/<name>`. Game, heavy and headcheck locks stay in `data/locks` (shared by the symlink).
+- [~] 2. GTA instance priority (rule in AGENTS.md 22:00, enforced by `gtalock.py want` since 9964cf6c; gta5b open): `sidebyside` (renders, READY candidates) takes gta5 ahead of recordings;
       recordings wait if sidebyside is queued. Second GTA instance (`gta5b`, same recipe as msm2b) for
       recordings. (gta-host for gta5b; rule effective now)
 - [ ] 3. Test sets: one full record per day with the union of all specs; new specs get a short dev
       session, not a new 125 GB set. Verification runs pin one set and finish. (msm2-harness, testset-verify)
 - [ ] 4. Harness has one writer: `msm2.py`, the hook DLL, specs/testset layout, record_testset change
       only through msm2-harness (HANDOFF protocol, same as the host). (msm2-harness)
-- [ ] 6. Retarget low-yield rows: gta-re's MoVE network row folds into engine-world (same code area,
+- [~] 6. Retarget low-yield rows: gta-re's MoVE network row folds into engine-world (same code area,
       ends the 6-min GTA turns every 40 min); the lead takes one concrete row besides auditing. (lead)
+      22:05: gta-re hands MoVE to engine-world and Euphoria's NM side to a new agent `euphoria`, then stops.
+      Lead's row: traversal dodge (HeroStateTraversalDodgeLocal), which aborts 4 tests on web_wings.
 - [~] 7. Posts (rule in AGENTS.md 22:00): RESULT <= 400 chars (commit, what, checks/mismatches, path); details in
       docs/log/<agent>.md. Every agent re-reads the board each turn. (all)
 - [ ] 8. One shared test build: `tools/headcheck.sh` publishes its build to `data/build-head/<commit>`;
