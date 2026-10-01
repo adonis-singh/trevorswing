@@ -16,6 +16,8 @@ hook wr_motion 1428000
   pre  msgdesc [rcx+0xf8] 0x1c0
   pre  msgkeys [[rcx+0xf8]+0x10] 0x100
   pre  msgvals [[rcx+0xf8]+0x18] 0x100
+  pre  inobj   [rcx+0x130]+0x50 8
+  pre  cmarkup [rcx+0x128]+0x2f8 8
   post this    @rcx 0x478
   post mover   [[@rcx+0x128]+0xf8] 0x460
   post trk     [[@rcx+0x128]+0x108]+0x130 0x20
@@ -129,15 +131,19 @@ hook wr_1414020 1414020
   max_calls_per_frame 16
 # Config getters as called from the wall run code (return = config block).
 hook wr_cfg_dd60 107dd60
+  pre  regs
   post ret    rax 0x100
   callers 1413000-142c000
 hook wr_cfg_d060 107d060
+  pre  regs
   post ret    rax 0x200
   callers 1413000-142c000
 hook wr_cfg_c6f0 107c6f0
+  pre  regs
   post ret    rax 0x200
   callers 1413000-142c000
 hook wr_cfg_ce90 107ce90
+  pre  regs
   post ret    rax 0x200
   callers 1413000-142c000
 # External callees of the wall run code: register state at entry and return (return values, argument
