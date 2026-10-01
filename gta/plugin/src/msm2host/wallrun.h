@@ -13,6 +13,13 @@
 //   jump:         check() [0x141b0d0] -> motion() [batch 0x141b790: motion 0x141ba30, receiver 0x1419ce0] ->
 //                 batch() [processor 0x141a8b0, vf20 0x1419f70, driver vf19 0x141b5f0, vf20]
 //   landing:      check() [0x141b0d0, jump OnExits, wall run OnEnter] -> motion() -> batch() of the wall run
+// The climb onto the ledge above (TransitionWallRunToLedge 0x1129840 from the wall run's CheckTransitions) runs
+// HeroStateWallRunToLedge (msm2/wallrun_toledge.h) on the hero graph:
+//   ToLedge entry: check() [wall run CheckTransitions, OnExit, driver OnEnter 0x14325b0, processor OnEnter
+//                  0x1431470 (clip request, alignment, rate)] -> motion() -> batch()
+//   ToLedge:       check() [0x1432800; true: JumpOverLedge, Fall or declined exits, both OnExits ran] -> motion()
+//                  [layer 0's root motion through the hero's rows] -> batch() [update 0x1432ac0, camera event
+//                  0x1432ed0 with dt]
 // The hunter and the probe run every frame (hunterFrame() before the states, probeFrame() after them); their
 // queries resolve at issue time over World::sweep and are read on a later frame, as in MSM2. The driver, its
 // OnEnter request, the receiver state, the mover, the configs and the clips come from a snapshot of MSM2
@@ -26,8 +33,10 @@
 // facing request 0x28c8f30 (declined), ValidateWallRunPositionForSwing 0x113e080 (true), the HeroMoverManager
 // velocity (zero), the camera, sounds and the ability lock bookkeeping beyond WallRunHost::lock; in the jump the
 // MSM2 mover attach and flags, the anim events and landing effects (none fire) and the jump clip's time (it
-// advances at the rate the processor sets). The exits to states the host does not run (top crest, leap, top mount,
-// ledge, vault, corner sling and hook, lane jumps, wall crawl, launch, vent, tunnel, swim, run, idle) decline.
+// advances at the rate the processor sets); in ToLedge the mover attach and flags, the HeroMoverManager feet, the
+// camera hint and the probe's basis (inactive). The exits to states the host does not run (leap, top mount, ledge,
+// vault, anim to vaultable, wall run anim entry, corner sling and hook, lane jumps, wall crawl, launch, vent, tunnel,
+// swim, run, idle) decline.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <array>
@@ -45,6 +54,7 @@
 #include "msm2/wallrun_entry.h"
 #include "msm2/wallrun_jump.h"
 #include "msm2/wallrun_jumpstate.h"
+#include "msm2/wallrun_toledge.h"
 #include "msm2/wallrun_wrjump.h"
 #include "predict.h"
 #include "tminput.h"
@@ -55,6 +65,8 @@ class LedgeWorld;
 }
 
 namespace msm2host {
+
+class SwingAnim;
 
 // tools/wallrun_tuning.py snapshot.
 struct WallRunTuning {
@@ -79,6 +91,12 @@ struct WallRunTuning {
     alignas(16) msm2::wallrun::WallRunJumpRemote jumpProc;
     msm2::WallRunEnterRequest reentryReq;
     std::map<uint32_t, std::array<float, 2>> jumpClips;  // by anim: ranges 0x4ca735f3, 0x85074850
+    alignas(16) msm2::wallrun::WallRunToLedgeLocal toLedgeDrv;
+    alignas(16) msm2::wallrun::WallRunToLedgeRemote toLedgeProc;
+    uint32_t toLedgeTypeId;
+    // The ToLedge clip's bone 0xbc899af4 ('sync', a root joint) per clip frame: translation only.
+    float syncFps;
+    std::vector<Vec3> sync;
 };
 std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path);
 
@@ -115,14 +133,21 @@ public:
     virtual float heroGravity() = 0;              // 0xf2fcf0(actor)
     // HeroStateJump requested by TransitionJump with jump data `d` (type 0x14); true when the host took it.
     virtual bool jump(const msm2::state::FallData& d) = 0;
-    // HeroStateFall requested by the wall run jump's CheckTransitions: HTM +0xb0 TransitionFall 0x1103dc0(tm,
-    // &zero3, 1, 0); true when the host took it.
+    // HeroStateFall requested by the wall run jump's or ToLedge's CheckTransitions: HTM +0xb0 TransitionFall
+    // 0x1103dc0(tm, &zero3, 1, 0); true when the host took it.
     virtual bool fall() = 0;
+    // HTM +0x600 TransitionJumpOverLedge 0x1129910(tm, speed, handle, t, flag, anim) from ToLedge's
+    // CheckTransitions (HostOverLedge::jumpOverLedge, then AirDriver::enterOverLedge); true when the host took it.
+    virtual bool jumpOverLedge(float speed, uint32_t handle, float t, bool flag, uint32_t anim) = 0;
+    // HTM +0x608 TransitionWallRunTopCrest 0x1129d30(tm, &LedgeRef_Build(handle, t, flag), speed, 1) from
+    // TransitionWallRunJump (HostOverLedge::topCrest, then AirDriver::enterOverLedge); true when the host took it.
+    virtual bool topCrest(uint32_t handle, float t, bool flag, float speed) = 0;
 };
 
 class HostWallRun {
 public:
-    HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges);
+    // anim: the hero graph (SwingAnim::heroGraph) and its clips' root tracks (SwingAnim::rootMotion).
+    HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges, SwingAnim& anim);
     ~HostWallRun();
     // Mode entry: no wall run, hunter and probe reset.
     void reset();
@@ -151,8 +176,9 @@ public:
     // the states.
     void probeFrame(const WallRunFrame& f);
 
-    bool active() const;   // in the wall run or its jump
+    bool active() const;   // in the wall run, its jump or ToLedge
     bool jumping() const;  // in HeroStateWallRunJump
+    bool toLedge() const;  // in HeroStateWallRunToLedge
     const msm2::WallRunMove& driver() const;
     const msm2::wallrun::WallRunJumpLocal& jumpDriver() const;
     const HostWallHunter& hunter() const;

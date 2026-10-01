@@ -316,6 +316,11 @@ Driver HeroStateWallRunToLedgeLocal (vtable 0x546d898; vf19 = base wall frame 0x
 no batches of its own), processor HeroStateWallRunToLedge (vtable 0x546d7c8; vf20 = base 0x1413920). The hero moves
 by the clip's root motion; no ToLedge function computes a displacement. Test set: 6 entries from the wall run
 (air_tricks, low_swings, swing_hang, zip_wall), exits to WallRunAnimEntry 3 and JumpOverLedge 3.
+Frame order (dev/wallrun-toledge-6, hosted in this order by HostWallRun): entry frame = wall run CheckTransitions
+(TransitionWallRunToLedge) -> wall run OnExit -> driver OnEnter -> processor OnEnter -> update -> event; then
+CheckTransitions -> update -> event each frame; exit frame = CheckTransitions -> driver OnExit -> processor OnExit ->
+the next state's OnEnter. The entry needs contour 2, a ledge 1..8 m above the hero and at most 0.1 m beyond its
+plane, so it is an overhang exit (clip wall_run_up_tooverhang); a plain roof edge never takes it.
 
 - 0x1431c60(proc, &out) ledge frame: out = actor matrix (identity 0x14a019980 without one); entity
   0x28a8970(&proc +0x188); without it, out stays. LedgePath component (ClassInfo 0xb1f8b70) and [entity] with kind

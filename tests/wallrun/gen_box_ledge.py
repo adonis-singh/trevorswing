@@ -1,6 +1,8 @@
-"""The roof edge of wallrun_host's box (face z = 0, top y = 30, x -20..20) as a one-path .tslp, a roof_edge record
-as volumes/gen_ledgepaths.py writes them (0.1 m inside the edge, on the roof). MSM2 space.
-Usage: volumes/.venv/bin/python tests/wallrun/gen_box_ledge.py data/test/wallrun_box.tslp"""
+"""The ledges of wallrun_host's two box worlds as one-path .tslp files, roof_edge records as volumes/gen_ledgepaths.py
+writes them (0.1 m inside the edge, on the top). MSM2 space, x -20..20.
+  wallrun_box.tslp       the roof edge of the face z = 0, top y = 30
+  wallrun_overhang.tslp  the front edge of a slab y 30..31 standing 1.5 m out over that face (z = -1.5)
+Usage: volumes/.venv/bin/python tests/wallrun/gen_box_ledge.py <out dir>"""
 import sys
 from pathlib import Path
 
@@ -10,8 +12,9 @@ import numpy as np  # noqa: E402
 import gen_ledgepaths as gl  # noqa: E402
 import lpformat as lf  # noqa: E402
 
-P = np.array([[-20.0, 30.0, 0.1], [20.0, 30.0, 0.1]])
-path = {"label": "roof_edge", "msm2": P, "looping": False, "actor_id": 1, "length": 40.0}
 out = Path(sys.argv[1])
-out.parent.mkdir(parents=True, exist_ok=True)
-print(gl.write_tslp(out, [path], lf.dat1(gl.records([path]))))
+out.mkdir(parents=True, exist_ok=True)
+for name, y, z in (("wallrun_box.tslp", 30.0, 0.1), ("wallrun_overhang.tslp", 31.0, -1.4)):
+    P = np.array([[-20.0, y, z], [20.0, y, z]])
+    path = {"label": "roof_edge", "msm2": P, "looping": False, "actor_id": 1, "length": 40.0}
+    print(gl.write_tslp(out / name, [path], lf.dat1(gl.records([path]))))

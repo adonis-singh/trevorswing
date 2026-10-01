@@ -304,7 +304,7 @@ public:
         launch_.reset();
         launchReq_ = false;
         launchNext_ = LaunchNext::None;
-        if (!wallRun_) wallRun_ = std::make_unique<HostWallRun>(wallRunPath_, world, *ledges_);
+        if (!wallRun_) wallRun_ = std::make_unique<HostWallRun>(wallRunPath_, world, *ledges_, anim_);
         wallRun_->probeWorld().world = &world;
         wallRun_->reset();
         wallNext_ = WallNext::None;
@@ -1455,6 +1455,10 @@ private:
             o->wallNext_ = WallNext::Fall;
             return true;
         }
+        // STAND-IN: HeroStateJumpOverLedge and HeroStateWallRunTopCrest are not entered from the wall run yet
+        // (HostOverLedge + AirDriver::enterOverLedge); ToLedge then takes its Fall exit.
+        bool jumpOverLedge(float, uint32_t, float, bool, uint32_t) override { return false; }
+        bool topCrest(uint32_t, float, bool, float) override { return false; }
     };
 
     // ---- wall crawl (HostWallCrawl: the air entry 0x112bed0 from the jump checks, Enter, Idle, Move, ToJump, ToFall)

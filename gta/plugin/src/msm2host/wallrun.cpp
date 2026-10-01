@@ -8,9 +8,12 @@
 #include <vector>
 
 #include "contour.h"
+#include "msm2/animgraph.h"
+#include "ported.h"
 
 namespace msm2host {
 
+namespace ag = msm2::animgraph;
 namespace wr = msm2::wallrun;
 using msm2::WallRunMove;
 
@@ -58,7 +61,7 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSWR0003", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
+    if (std::memcmp(magic, "TSWR0004", 8) != 0) throw std::runtime_error("bad wall run tuning magic " + path);
     auto t = std::make_unique<WallRunTuning>();
     take(&t->drv, sizeof t->drv);
     take(&t->req, sizeof t->req);
@@ -102,6 +105,12 @@ std::unique_ptr<WallRunTuning> loadWallRunTuning(const std::string& path) {
         const uint32_t anim = u32();
         take(t->jumpClips[anim].data(), 8);
     }
+    take(&t->toLedgeDrv, sizeof t->toLedgeDrv);
+    take(&t->toLedgeProc, sizeof t->toLedgeProc);
+    take(&t->toLedgeTypeId, 4);
+    t->sync.resize(u32());
+    take(&t->syncFps, 4);
+    take(t->sync.data(), t->sync.size() * sizeof(Vec3));
     if (o != b.size()) throw std::runtime_error("trailing bytes in wall run tuning file " + path);
     // STAND-IN: no steering assistant targets on the host; +0x364 0 makes 0xf656a0 report none.
     t->assistant.f364 = 0.0f;
@@ -118,6 +127,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
                                  wr::WallRunJumpLocalCalls,
                                  wr::WallRunJumpRemoteCalls {
     std::unique_ptr<WallRunTuning> t;
+    SwingAnim& anim;
+    ag::Graph& graph;
     WallProbeWorld pw;
     HostWallHunter hunter;
     HostWallProbe probe;
@@ -151,8 +162,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     Motion moved{};
     bool hasMove = false;
 
-    Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges)
-        : t(loadWallRunTuning(path)), contour(ledges, t->mover.f70) {
+    Impl(const std::string& path, World& world, tslp::LedgeWorld& ledges, SwingAnim& a)
+        : t(loadWallRunTuning(path)), anim(a), graph(a.heroGraph()), contour(ledges, t->mover.f70) {
         pw.world = &world;
         pw.laneDir = [this](const Vec3& n, float a) { return wr::Lane(n, a, 0, *this); };
     }
@@ -306,7 +317,10 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool TryIdle() override { return false; }
     bool Try7a0(const Vec3&) override { return false; }
     bool TryTopMount(const Vec3&, const Vec3&, float, bool) override { return false; }
-    bool TryToLedge(const Vec3&, const Vec3&) override { return false; }
+    bool TryToLedge(const Vec3& normal, const Vec3& velDir) override {
+        tl.requested = false;
+        return wr::TransitionWallRunToLedge(normal, velDir, t->toLedgeTypeId, tl) && tl.requested;
+    }
     bool TryAnimToWallRun(const Vec3&, const Vec3&, uint32_t, float, float) override { return false; }
     bool TryFallReact(const Vec3&, const Vec3&) override { return false; }
     bool TryTunnel() override { return false; }
@@ -430,7 +444,11 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         return probe.state().contour[1].result;
     }
     void StampA44() override { tmSet<uint32_t>(*f->tm, 0xa44, f->frame); }
-    bool TopCrest(const msm2::wallprobe::ContourResult&, float) override { return false; }
+    bool TopCrest(const msm2::wallprobe::ContourResult& c, float speed) override {
+        float t;
+        std::memcpy(&t, &c.x4, 4);
+        return h->topCrest(uint32_t(contour.resolve(c.id)), t, c.x8 != 0, speed);
+    }
     uint32_t WallEntityKey() override { return 0; }  // the host's walls are not entities
     // The constructor 0x141a320's bytes are the recorded request's; 0x14140a0 / 0x141a690 store entity space,
     // which is world space for the host's walls.
@@ -541,10 +559,177 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
         wr::JumpProcExit(jp, *this);
         jumping = false;
     }
+
+    // HeroStateWallRunToLedge: the calls of its processor, driver and entry. Ledge entities are the LS LedgePaths
+    // of `contour` (entity = handle = path index + 1); the clip is the hero graph's current layer 0 instance.
+    struct ToLedge final : wr::WallRunToLedgeRemoteCalls, wr::WallRunToLedgeLocalCalls, wr::WallRunToLedgeEntryCalls {
+        Impl& m;
+        explicit ToLedge(Impl& i) : m(i) {}
+        alignas(16) wr::WallRunToLedgeLocal d{};
+        alignas(16) wr::WallRunToLedgeRemote p{};
+        wr::WallRunToLedgeRequest req{};
+        bool requested = false;
+        // Rays of the last update (read by this one) and of this one, by handle.
+        struct Line {
+            bool hit;
+            RayHit h;
+        };
+        std::map<uint32_t, Line> read, issued;
+        uint32_t nextRay = 1;
+
+        const ag::Instance& clip() const {
+            const ag::Instance* c = m.graph.Current(0);
+            if (!c) throw std::logic_error("wall run to ledge: layer 0 is empty");
+            return *c;
+        }
+        msm2::launch::RootDelta root(float t0, float t1) const {
+            const ag::Graph::RootPose r = m.anim.rootMotion(clip(), t0, t1);
+            return {r.q, r.t};
+        }
+        float event(uint32_t type) const {
+            const auto e = m.graph.FirstEvent(clip(), type);
+            return e ? e->time : -1.0f;
+        }
+
+        // WallRunToLedgeFrameCalls
+        uint64_t LedgeEntity(uint32_t handle) override { return m.contour.resolve(handle); }
+        bool LedgePathComponent(uint64_t) override { return true; }
+        const msm2::ledge::CurveXform* EntityXform(uint64_t e) override { return m.contour.xform(e); }
+        const Mat4* ActorMatrix() override { return &m.f->hero; }
+        msm2::launch::RootDelta GraphRoot(float t0, float t1) override { return root(t0, t1); }
+
+        // WallRunToLedgeRemoteCalls
+        uint32_t ResolveHandle(uint64_t ref) override { return static_cast<uint32_t>(ref); }
+        bool WallTransform(uint32_t, Mat4*, Vec3*) override { return false; }
+        void MoverWallAttach(uint32_t) override {}  // STAND-IN: no MSM2 mover attach or flags on the host
+        void MoverFlagsSet() override {}
+        void MoverFlagsClear() override {}
+        void MoverWallDetach() override {}
+        void ExitA8() override {}
+        void AnimRequest(uint32_t anim) override { m.graph.Request(anim, -1.0f); }
+        void WallInfo(const Vec3& n, const Vec3& v) override { m.h->trackerWallInfo(n, v, nullptr); }
+        void MoverAnimFlag(bool on) override {
+            if (on)
+                m.mover.flags154 |= 1u;
+            else
+                m.mover.flags154 &= ~1u;
+        }
+        uint64_t CurrentClip() override { return clip().handle; }
+        float ClipRange(uint64_t c, uint32_t hash) override {
+            if (c != clip().handle) unreachable("a clip range of another instance");
+            return event(hash);
+        }
+        // 0x28da300 of the 'sync' joint: a root joint with no rotation or scale, so its model-space matrix is its
+        // translation, sampled between the clip frames around t.
+        Mat4 SampleBone(uint64_t c, float t) override {
+            if (c != clip().handle) unreachable("a bone of another instance");
+            const std::vector<Vec3>& s = m.t->sync;
+            const float x = std::fmin(std::fmax(t * m.t->syncFps, 0.0f), float(s.size() - 1));
+            const size_t f0 = std::min(size_t(x), s.size() - 2);
+            const float w = x - float(f0);
+            const Vec3 a = s[f0], b = s[f0 + 1];
+            Mat4 r = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+            r.r[3] = {a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w, a.z + (b.z - a.z) * w, 1.0f};
+            return r;
+        }
+        msm2::launch::RootDelta Root(uint64_t c, float t0, float t1) override {
+            if (c != clip().handle) unreachable("root motion of another instance");
+            return root(t0, t1);
+        }
+        Vec3 ActorPosition() override { return row(m.f->hero, 3); }
+        void SetAnimRate(float rate) override { m.graph.SetRate(rate, 0); }
+
+        // WallRunToLedgeLocalCalls
+        wr::WallRunToLedgeRemote& Remote() override { return p; }
+        wr::WallRunToLedgeRemote& RemoteComponent() override { return p; }
+        Vec3 Position() override { return row(m.f->hero, 3); }
+        float TimeInState() override { return m.TimeInState(); }
+        bool CacheActionHeld(uint32_t hash) override { return m.CacheActionHeld(hash); }
+        Vec3 StickWorld(float* mag, float* angle) override { return m.StickWorld(mag, angle); }
+        void AbilityLock() override { m.h->lock(true); }
+        void CameraEnterFlags() override {}
+        void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
+            m.ProbeSetWall(point, normal, disp);
+        }
+        void Cache2d8Enter() override {}
+        void BaseExit() override {}
+        void AbilityUnlock() override { m.h->lock(false); }
+        void Cache2d8Exit() override {}
+        Vec3 CameraPoint() override { return row(m.f->camera, 3); }
+        float Clearance() override { return m.wprobe.clearance; }
+        void Feet(const Vec3&) override {}  // STAND-IN: HeroMoverManager feet
+        void RegisterEvent() override {}    // HostWallRun::batch runs the camera update callback each frame
+        bool ClipPlaying() override { return !m.graph.NearEnd(0.0f, 0); }  // graph +0xa0 bit 0 is set on the host
+        float AnimTime() override { return m.graph.LayerTime(0); }
+        float AnimLength() override { return m.graph.LayerDuration(0); }
+        bool TryAnimToVaultable(const Vec3&, const Vec3&, const uint32_t&, const Vec3&) override { return false; }
+        bool RequestAnimEntry(const Vec3&, const Vec3&, uint32_t) override { return false; }
+        bool TryJumpOverLedge(float speed, uint32_t handle, float t, uint8_t flag, uint32_t anim) override {
+            return m.h->jumpOverLedge(speed, handle, t, flag != 0, anim);
+        }
+        bool Fall() override { return m.h->fall(); }
+        void CameraHint(const Vec3&, const Vec3&) override {}  // STAND-IN: no HeroCameraManager
+        void CameraHintClear() override {}
+        void ManagerExit(float) override {}
+        float ActorEvent(uint32_t hash) override { return event(hash); }
+        const void* CollResult(const uint32_t* handle) override {
+            auto it = read.find(*handle);
+            return it == read.end() ? nullptr : &it->second;
+        }
+        bool CollHit(const void* res) override { return static_cast<const Line*>(res)->hit; }
+        Vec3 CollPosition(const void* res) override { return static_cast<const Line*>(res)->h.pos; }
+        Vec3 CollNormal(const void* res) override { return static_cast<const Line*>(res)->h.normal; }
+        uint32_t CollEntity(const void* res) override { return uint32_t(static_cast<const Line*>(res)->h.entity); }
+        uint32_t IssueRay(const Vec3& from, const Vec3& to) override {
+            Line l{};
+            l.hit = m.pw.world->ray(from, to, l.h);
+            const uint32_t handle = nextRay;
+            nextRay = nextRay == 0xfffe ? 1 : nextRay + 1;
+            issued[handle] = l;
+            return handle;
+        }
+        bool HasHunter() override { return m.f->ledgeHunter != nullptr; }
+        bool LedgeQuery(const msm2::wallprobe::LedgeQuery& q, msm2::wallprobe::LedgeHit* out) override {
+            m.contour.setHunter(m.f->ledgeHunter);
+            return msm2::wallprobe::query(q, 6, m.contour, nullptr, 0, out);
+        }
+        uint32_t EntityHandle(uint64_t e) override { return static_cast<uint32_t>(e); }
+
+        // WallRunToLedgeEntryCalls
+        const msm2::wallprobe::ContourResult& ProbeLedge() override {
+            m.probe.collect(m.pw);
+            m.syncProbe();
+            return m.probe.state().contour[2].result;
+        }
+        uint64_t LedgeRef(uint32_t id) override { return m.contour.resolve(id); }
+        bool Request(const wr::WallRunToLedgeRequest& q) override {
+            req = q;
+            requested = true;
+            return true;
+        }
+    } tl{*this};
+    bool toLedge = false;
+
+    void enterToLedge() {
+        toLedge = true;
+        enterTime = f->now;
+        syncProbe();
+        tl.d = t->toLedgeDrv;
+        tl.p = t->toLedgeProc;
+        tl.read.clear();
+        tl.issued.clear();
+        wr::ToLedgeOnEnter(tl.d, tl.req, tl);
+        wr::ToLedgeProcEnter(tl.p, tl.req, tl);
+    }
+    void exitToLedge() {
+        wr::ToLedgeOnExit(tl);
+        wr::ToLedgeProcExit(tl);
+        toLedge = false;
+    }
 };
 
-HostWallRun::HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges)
-    : m_(std::make_unique<Impl>(tuningPath, world, ledges)) {
+HostWallRun::HostWallRun(const std::string& tuningPath, World& world, tslp::LedgeWorld& ledges, SwingAnim& anim)
+    : m_(std::make_unique<Impl>(tuningPath, world, ledges, anim)) {
     reset();
 }
 HostWallRun::~HostWallRun() = default;
@@ -556,6 +741,7 @@ void HostWallRun::reset() {
     m.mover = m.t->mover;
     m.on = false;
     m.jumping = false;
+    m.toLedge = false;
     m.clipHash = 0;
     m.hunter.reset();
     m.probe.reset();
@@ -622,11 +808,22 @@ bool HostWallRun::check(const WallRunFrame& f, WallRunHost& h) {
         wr::OnEnter(m.d, m.req, m);
         return false;
     }
+    if (m.toLedge) {
+        if (!wr::ToLedgeCheckTransitions(m.tl.d, m.tl)) return false;
+        m.exitToLedge();
+        m.on = false;
+        return true;
+    }
     m.jumpRequested = false;
+    m.tl.requested = false;
     if (!wr::CheckTransitions(m.d, m.wprobe, m, m)) return false;
     wr::OnExit(m.d, true, m);
     if (m.jumpRequested) {
         m.enterJump();
+        return false;
+    }
+    if (m.tl.requested) {
+        m.enterToLedge();
         return false;
     }
     m.on = false;
@@ -639,6 +836,16 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
     m.bind(f, h);
     m.syncProbe();
     m.hasMove = false;
+    if (m.toLedge) {
+        // The mover in anim mode (+0x154 bit 0): the hero moves by the root motion of layer 0's clock step,
+        // through the hero's rows, and turns by its rotation.
+        const ag::Instance& c = m.tl.clip();
+        const ag::Graph::RootPose r = m.anim.rootMotion(c, c.prevPhase * c.duration, c.Time());
+        const Vec3 x = row(f.hero, 0), y = row(f.hero, 1), z = row(f.hero, 2);
+        return {{(r.t.x * x.x + r.t.y * y.x) + r.t.z * z.x, (r.t.x * x.y + r.t.y * y.y) + r.t.z * z.y,
+                 (r.t.x * x.z + r.t.y * y.z) + r.t.z * z.z},
+                msm2::Rotate(z, r.q)};
+    }
     if (m.jumping)
         wr::JumpUpdate(m.jd, f.dt, m);
     else
@@ -650,6 +857,13 @@ HostWallRun::Motion HostWallRun::motion(const WallRunFrame& f, WallRunHost& h) {
 void HostWallRun::batch(const WallRunFrame& f, WallRunHost& h) {
     Impl& m = *m_;
     m.bind(f, h);
+    if (m.toLedge) {
+        m.tl.read = std::move(m.tl.issued);
+        m.tl.issued.clear();
+        wr::ToLedgeUpdate(m.tl.d, m.tl);
+        wr::ToLedgeEvent(m.tl.d, f.dt, m.tl);
+        return;
+    }
     if (!m.jumping) {
         wr::Batch(m.d, m);
         return;
@@ -664,7 +878,7 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
     Impl& m = *m_;
     m.pw.actor = row(f.hero, 3);
     msm2::wallprobe::WallBasis b{};
-    b.active = m.on;
+    b.active = m.on && !m.toLedge;  // STAND-IN: the probe's basis in HeroStateWallRunToLedge is not measured
     if (m.jumping) {
         b.up = wr::JumpProbeUp(m.jp);
         b.rawNormal = -m.jp.grav_dir;
@@ -680,6 +894,7 @@ void HostWallRun::probeFrame(const WallRunFrame& f) {
 
 bool HostWallRun::active() const { return m_->on; }
 bool HostWallRun::jumping() const { return m_->jumping; }
+bool HostWallRun::toLedge() const { return m_->toLedge; }
 const WallRunMove& HostWallRun::driver() const { return m_->d; }
 const wr::WallRunJumpLocal& HostWallRun::jumpDriver() const { return m_->jd; }
 const HostWallHunter& HostWallRun::hunter() const { return m_->hunter; }

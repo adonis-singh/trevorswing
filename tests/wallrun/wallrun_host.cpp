@@ -7,8 +7,11 @@
 // (tests/wallrun/gen_box_ledge.py) and a LedgePathHunter (as HostPerch's) runs every frame: the first run checks
 // that the wall probe's ledge contour (contour 1, what the wall run jump reads) finds it near the top. A third run
 // keeps the stick into the face and taps A low on it, with the roof edge far above: HeroStateWallRunJump hops up
-// the face and lands back in the wall run.
-// Usage: wallrun_host <tuning .twr> <buttons .tbc> <box ledge .tslp>
+// the face and lands back in the wall run. A fourth run goes up the same face under a slab standing 1.5 m out at
+// the top, whose front edge is the ledge: the wall run's ToLedge exit (probe contour 2) climbs it in
+// HeroStateWallRunToLedge, on the hero graph's ToLedge clip, until the exit to JumpOverLedge.
+// Usage: wallrun_host <tuning .twr> <buttons .tbc> <box ledge .tslp> <overhang ledge .tslp> <hero graph dir>
+//        (the ledge files from tests/wallrun/gen_box_ledge.py, the graph from data/anim/graph)
 #include <stdexcept>
 #include <string>
 #include <cmath>
@@ -22,6 +25,7 @@
 #include "ledgeworld.h"
 #include "msm2/ledge.h"
 #include "recording.h"
+#include "swing_anim_graph.h"
 #include "wallrun.h"
 
 using namespace msm2host;
@@ -108,7 +112,7 @@ struct InputHost final : TmInputHost {
 
 struct Host final : WallRunHost {
   Vec3 info104{}, info110{}, info11c{};
-  int locks = 0, jumpBlends = 0, jumpExits = 0, jumps = 0, falls = 0;
+  int locks = 0, jumpBlends = 0, jumpExits = 0, jumps = 0, falls = 0, overLedges = 0, topCrests = 0;
   float wallTime = 0.0f;  // tracker +0x128: time in the wall run (the wall run jump's press window)
   st::FallData jumpData{};
   bool trackerF3e4() override { return false; }
@@ -134,6 +138,14 @@ struct Host final : WallRunHost {
     falls++;
     return true;
   }
+  bool jumpOverLedge(float, uint32_t, float, bool, uint32_t) override {
+    overLedges++;
+    return true;
+  }
+  bool topCrest(uint32_t, float, bool, float) override {
+    topCrests++;
+    return true;
+  }
 };
 
 Mat4 heroMatrix(const Vec3& p, const Vec3& fwd) {
@@ -151,13 +163,21 @@ struct Run {
   int jumpFrame = -1, jumpEnd = -1, jumpFar = 0;
   float jumpY0 = 0, jumpY1 = 0;
   bool reentered = false;  // the jump ended back in the wall run
+  int toLedgeFrame = -1, toLedgeFrames = 0;
+  Vec3 exitPos{};  // hero position on the exit frame
 };
+
+std::vector<char> readFile(const char* path) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) throw std::runtime_error(std::string("cannot open ") + path);
+  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
 
 // One flight at the face; pressJumpAfter > 0 presses A that many frames into the wall run, with the stick pulled
 // back from 5 frames before when `back`. inputNow is the input clock, which keeps running across flights (the
 // button cache keeps its times).
-Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pressJumpAfter, bool backStick,
-        tslp::LedgeWorld& lw, msm2::ledge::Hunter& lh) {
+Run fly(HostWallRun& wr, SwingAnim& anim, HostTmInput& input, double& inputNow, Host& h, int pressJumpAfter,
+        bool backStick, tslp::LedgeWorld& lw, msm2::ledge::Hunter& lh) {
   InputHost ih;
   st::TransitionManager tm{};
   wr.reset();
@@ -167,6 +187,7 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
   Run r;
   for (int i = 0; i < 600; i++) {
     now += dt, inputNow += dt;
+    anim.frameStart(dt);
     const bool pressA = pressJumpAfter > 0 && r.startFrame >= 0 && i == r.startFrame + pressJumpAfter;
     const bool back = backStick && r.startFrame >= 0 && i >= r.startFrame + pressJumpAfter - 5;
     h.wallTime = r.startFrame >= 0 ? float(i - r.startFrame) * dt : 0.0f;
@@ -205,6 +226,7 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
       }
     } else if (wr.check(f, h)) {
       r.exitFrame = i;
+      r.exitPos = pos;
     } else {
       moving = true;
     }
@@ -236,6 +258,10 @@ Run fly(HostWallRun& wr, HostTmInput& input, double& inputNow, Host& h, int pres
       if (r.ledgeFrame < 0) r.ledgeFrame = i, r.ledgeHeroY = pos.y, r.ledgePos = c1.pos;
       r.ledgeFrames++;
     }
+    if (wr.toLedge()) {
+      if (r.toLedgeFrame < 0) r.toLedgeFrame = i;
+      r.toLedgeFrames++;
+    }
   }
   return r;
 }
@@ -247,22 +273,22 @@ int main(int argc, char** argv) {
   ts::Checker k{"wallrun host"};
   BoxWorld boxes;
   boxes.boxes = {{{-20.0f, 0.0f, 0.0f}, {20.0f, 30.0f, 4.0f}}, {{-50.0f, -1.0f, -50.0f}, {50.0f, 0.0f, 50.0f}}};
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: wallrun_host wallrun.twr buttons.tbc box.tslp (tests/wallrun/gen_box_ledge.py)\n");
+  if (argc != 6) {
+    std::fprintf(stderr, "usage: wallrun_host wallrun.twr buttons.tbc box.tslp overhang.tslp "
+                         "(tests/wallrun/gen_box_ledge.py) graph_dir\n");
     return 2;
   }
   HostTmInput input(argv[2]);
-  std::ifstream lf(argv[3], std::ios::binary);
-  if (!lf) throw std::runtime_error(std::string("cannot open ") + argv[3]);
-  const std::vector<char> ledgeFile((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>());
+  const std::vector<char> ledgeFile = readFile(argv[3]);
   tslp::LedgeWorld ledges(ledgeFile.data());
   static msm2::ledge::Hunter lh;
   msm2::ledge::InitHunter(lh, {}, {});
-  HostWallRun wr(argv[1], boxes, ledges);
+  GraphSwingAnim anim(argv[5]);
+  HostWallRun wr(argv[1], boxes, ledges, anim);
 
   Host h;
   double inputNow = input.startTime();
-  const Run a = fly(wr, input, inputNow, h, 0, false, ledges, lh);
+  const Run a = fly(wr, anim, input, inputNow, h, 0, false, ledges, lh);
   std::printf("run: started frame %d at y %.2f, %d wall frames, top y %.2f, z %.2f..%.2f, %d frames > 1.5 m off, "
               "exit frame %d, locks %d, jump blends %d, jumps %d\n",
               a.startFrame, a.startY, a.wallFrames, a.topY, a.minZ, a.maxZ, a.farFrames, a.exitFrame, h.locks,
@@ -277,9 +303,10 @@ int main(int argc, char** argv) {
               a.ledgeHeroY, a.ledgeFrames, a.ledgePos.x, a.ledgePos.y, a.ledgePos.z);
   k.eq_u32(a.ledgeFrame >= 0, 1, "contour 1 finds the roof edge", 0);
   k.eq_u32(std::fabs(a.ledgePos.y - 30.0f) < 0.5f && std::fabs(a.ledgePos.z - 0.1f) < 0.5f, 1, "contour 1 on the edge", 0);
+  k.eq_u32(a.toLedgeFrame, uint32_t(-1), "no ToLedge on the plain box", 0);
 
   Host j;
-  const Run b = fly(wr, input, inputNow, j, 15, true, ledges, lh);
+  const Run b = fly(wr, anim, input, inputNow, j, 15, true, ledges, lh);
   std::printf("jump: started frame %d, exit frame %d, jumps %d, type %u, dir (%.2f, %.2f, %.2f)\n", b.startFrame,
               b.exitFrame, j.jumps, uint32_t(j.jumpData.type), j.jumpData.dir.x,
               j.jumpData.dir.y, j.jumpData.dir.z);
@@ -290,7 +317,7 @@ int main(int argc, char** argv) {
   k.eq_u32(j.jumpData.dir.z < 0.0f, 1, "wall jump away from the face", 0);
 
   Host u;
-  const Run c = fly(wr, input, inputNow, u, 9, false, ledges, lh);
+  const Run c = fly(wr, anim, input, inputNow, u, 9, false, ledges, lh);
   std::printf("wall run jump: started frame %d, jump frames %d..%d, y %.2f -> %.2f, %d frames off the face, back in the "
               "wall run %d, exit frame %d, top y %.2f, falls %d, jumps %d, locks %d\n",
               c.startFrame, c.jumpFrame, c.jumpEnd, c.jumpY0, c.jumpY1, c.jumpFar, int(c.reentered), c.exitFrame,
@@ -301,5 +328,27 @@ int main(int argc, char** argv) {
   k.eq_u32(c.jumpFar, 0, "the jump stays at the face", 0);
   k.eq_u32(u.falls, 0, "no fall", 0);
   k.eq_u32(u.locks, 0, "ability lock released (wall run jump)", 0);
+
+  BoxWorld over;
+  over.boxes = boxes.boxes;
+  over.boxes.push_back({{-20.0f, 30.0f, -1.5f}, {20.0f, 31.0f, 4.0f}});
+  const std::vector<char> overFile = readFile(argv[4]);
+  tslp::LedgeWorld overLedges(overFile.data());
+  static msm2::ledge::Hunter oh;
+  msm2::ledge::InitHunter(oh, {}, {});
+  HostWallRun owr(argv[1], over, overLedges, anim);
+  Host o;
+  const Run d = fly(owr, anim, input, inputNow, o, 0, false, overLedges, oh);
+  std::printf("to ledge: started frame %d, ToLedge frames %d..%d, exit at (%.2f, %.2f, %.2f), over ledge %d, falls "
+              "%d, jumps %d, locks %d\n",
+              d.startFrame, d.toLedgeFrame, d.toLedgeFrame + d.toLedgeFrames - 1, d.exitPos.x, d.exitPos.y,
+              d.exitPos.z, o.overLedges, o.falls, o.jumps, o.locks);
+  k.eq_u32(d.toLedgeFrame >= 0, 1, "the wall run enters HeroStateWallRunToLedge", 0);
+  k.eq_u32(o.overLedges, 1, "ToLedge exits to JumpOverLedge", 0);
+  k.eq_u32(d.exitFrame, uint32_t(d.toLedgeFrame + d.toLedgeFrames), "the exit ends ToLedge", 0);
+  const Vec3 edge = d.exitPos - Vec3{d.exitPos.x, 31.0f, -1.4f};
+  k.eq_u32(std::sqrt(edge.y * edge.y + edge.z * edge.z) < 1.0f, 1, "ToLedge ends within 1 m of the overhang edge", 0);
+  k.eq_u32(o.falls + o.jumps, 0, "no fall or jump", 0);
+  k.eq_u32(o.locks, 0, "ability lock released (ToLedge)", 0);
   return k.report();
 }
