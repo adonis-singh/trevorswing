@@ -403,11 +403,18 @@ checks against GTA's outputs:
   frame's timer step).
 - The state a transition is leaving gets no parameter inputs: its clip rate stays at the value it had while the
   rate parameter keeps changing.
-- A layer entered by a transition with a duration reports no tags on its first update when the transition has no
-  synchronizer (walk start from idle) or the new state's root node is not an inlined state machine (walk->run,
-  a9696a25->404a4f59, at sync_terrain 5812 and 5942, sync_sprint_stop 1995, sync_turns 7555; 404a4f59's root is a
-  plain state machine). Tag-synced transitions into states rooted in an inlined machine report phase-0 heels on the
-  first update (279eb820->2ff5e9c0 at sync_sprint_stop 2094, df719c6c->930ca7f2 at 2228).
+- First updates (measured over every first update of a transitioned layer in both test sets, d3afe3a):
+  - A layer entered by a transition with a duration reports no tags on its first update, but only down to the
+    next state machine below it: that machine gives each of its own layers tag weight 1 whatever its own weight
+    (sync_terrain 5842: the new layer of a92d8deb is silent; 5863: the new layer a5d0de6f of df719c6c reports
+    run_turn_r2's phase-0 heel from the state machines inside it).
+  - A clip that does not loop reports no tags on its first update: walktorun_right's phase-0 heel in the new layer
+    404a4f59 (sync_terrain 5812, 5942) is silent, looping run_turn_r2's phase-0 heel in a5d0de6f and f4d7ce02 (5863,
+    5911) is reported, in the same kind of position. Neither the clip player 0x1c687a0 (tag start and time both 0
+    for a new player; set-time 0x1c692b0 / set-phase 0x1c69180 set the tag start to the time) nor the observer,
+    which MoVE's clip init 0x1fc61b0 attaches at creation (vtable 0x2723790, message handler 0x1fc6e40), tells
+    them apart. `mvgate.spec` hook `mv_taghit` (the clip node's tag delegate 0x22e1390) records whether the tag is
+    hit at all.
 - Doubled layers: in a transition synchronizer, a layer whose state's root node is an inlined state machine counts
   twice: walk a9696a25 (root InlinedStateMachine 8b9141b9) as the old side, 2(1 − w), at sync_terrain 5812-5826,
   sync_sprint_stop 1995 and sync_turns 7555, and as the new side, 2w, at sync_terrain 5934 (f4d7ce02->a9696a25);

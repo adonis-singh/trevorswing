@@ -54,10 +54,10 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
   the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) and ForceStateChange are
   ported. The test feeds the network player's clip set variable bindings per frame (mvparams.spec mv_float dumps,
-  3730531). Counts at e3fe9b3: ts 345/76,429 (jump 147, terrain 130, stick_sweep 18, strafe_armed 14, turns 10,
-  run_stop 7, walk_stop 7, sprint_stop 6, strafe 6); sync (`tests/gta/syncset.txt`, re-recorded 10-01 11:12-11:16)
-  387/70,321 (terrain 150, jump 125, strafe_armed 73, stick_sweep 17, sprint_stop 6, walk_stop 6, turns 5,
-  strafe 5). 3eb68a2 follows
+  3730531). Counts at d3afe3a: ts 319/76,429 (jump 143, terrain 109, stick_sweep 18, strafe_armed 14, turns 9,
+  run_stop 8, sprint_stop 8, walk_stop 7, strafe 3); sync (`tests/gta/syncset.txt`, re-recorded 10-01
+  11:12-11:16) 374/70,321 (terrain 133, jump 127, strafe_armed 73, stick_sweep 17, sprint_stop 8, turns 8,
+  walk_stop 6, strafe 2). 3eb68a2 follows
   0x1fccd60's order: transitions first, a forced state only when none started and it differs from the current one.
   - The motion task builds a new network player on landing (sync_jump 487/649/856) and on aiming
     (sync_strafe_armed 5362); the test starts a fresh instance when the cs_h dump address changes (input kind 9,
@@ -65,10 +65,12 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     jump 649, also strafe_armed's third sync); not ported, its inputs are not recorded. This is most of jump and
     strafe_armed.
   - Transition sync weights (97d80c8): a layer whose state's root node is an inlined state machine counts twice
-    in its transition synchronizer (walk a9696a25 old or new, both sides of 279eb820->2ff5e9c0), and a Tag-synced
-    new layer is silent on its first update unless its state's root is an inlined machine (walk->run silent;
-    279eb820->2ff5e9c0, df719c6c->930ca7f2 report). Both rules are structural and fit every observed case; the
-    crmt mechanism is not located (not the Merge's Zero-override child: Merge child weight 0x22e6260 gives it 0).
+    in its transition synchronizer (walk a9696a25 old or new, both sides of 279eb820->2ff5e9c0). Structural, fits
+    every observed case; the crmt mechanism is not located (not the Merge's Zero-override child: Merge child weight
+    0x22e6260 gives it 0).
+  - First updates (d3afe3a, locomotion.md): a new layer is silent down to the next state machine below it, and a
+    non-looping clip is silent on its first update (measured; the exe cause is not located, `mv_taghit` in
+    mvgate.spec records it).
   - Tag weight gate (docs/re-gta/locomotion.md): heels ARE gated at 0.01 like MoveEvents, but the gate's weight
     is the blend product below the nearest MoVE crmt node of type 30/31, not the pose weight. Ported (e3fe9b3) as:
     the weight restarts at 1 below each StateMachine, inlined machines pass it through. `mvgate.spec` +
