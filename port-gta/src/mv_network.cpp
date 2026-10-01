@@ -319,6 +319,7 @@ struct Instance::Inst {
   bool phaseSet = false;
   float phase = 0;
   std::unique_ptr<Synchronizer> sync;  // Blend, AddSubtract, Merge, BlendN with Tag sync
+  bool arriving = false;  // the root of a state its machine's transition is blending in
   // state machines: layers[0] oldest; layer i > 0 blends in over its transition; the last is the active state
   struct Layer {
     std::unique_ptr<Inst> state;
@@ -574,11 +575,15 @@ struct Eval {
           l.t = l.duration > 0 ? std::min(1.f, l.t + dt / l.duration) : 1.f;
         }
         for (size_t i = 0; i < in.layers.size(); i++) {
-          // A layer whose transition blends without a synchronizer reports no tags on its first update.
-          const bool silent = i > 0 && !in.layers[i].sync && in.layers[i].duration > 0 &&
+          // A layer reports no tags on its first update when its transition has no synchronizer or its machine is
+          // arriving (sync_terrain 5812, sync_sprint_stop 1995).
+          const bool silent = i > 0 && (!in.layers[i].sync || in.arriving) && in.layers[i].duration > 0 &&
                               in.layers[i].tPrev == 0;
           float lw = silent ? 0.f : w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
           for (size_t j = i + 1; j < in.layers.size(); j++) lw *= 1 - curve(in.layers[j].modifier, in.layers[j].t);
+          Instance::Inst* root = in.layers[i].state.get();
+          while (net.nodes[root->node].type == NodeType::State) root = root->kids[0].get();
+          root->arriving = i > 0;
           const bool was = leaving;
           leaving = was || i + 1 < in.layers.size();
           update(*in.layers[i].state, dt, lw);
@@ -807,12 +812,16 @@ struct Eval {
   }
 
   // Transition blend k: child 0 is the blend of layers 0..k-1, child 1 the state of layer k (0x1fc3a10 sets split).
+  // A machine that is itself arriving over its parent's transition counts its old layers twice (GTA's weights in
+  // sync_terrain 5812-5826, sync_sprint_stop 1995). Approximate: GTA also doubles walk->run at sync_turns 7555 with
+  // no parent transition, and doubles the first frame of 279eb820->2ff5e9c0 (sprint_stop 2094); the crmt cause is
+  // not located.
   void transitionSync(Instance::Inst& sm, size_t k) {
     Synchronizer& s = *sm.layers[k].sync;
     float ck = curve(sm.layers[k].modifier, sm.layers[k].tPrev);
     beginCollect(s);
     for (size_t i = 0; i < k; i++) {
-      float lw = 1.f - ck;
+      float lw = (sm.arriving ? 2.f : 1.f) * (1.f - ck);
       for (size_t j = k - 1; j > i; j--) lw = (1.f - curve(sm.layers[j].modifier, sm.layers[j].t)) * lw;
       if (i > 0) lw = curve(sm.layers[i].modifier, sm.layers[i].t) * lw;
       collect(s, *sm.layers[i].state, lw, {s.synced, true, false, false});
