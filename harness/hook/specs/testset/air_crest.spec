@@ -104,6 +104,7 @@ hook crestx_row 1fd18d0
   callers 1129d30-112a1e1
   pre  regs
   post row    rax 0x18
+  post tab    rax 0x60
 hook crestx_mom f2f7b0
   callers 1129d30-112a1e1
   post regs
