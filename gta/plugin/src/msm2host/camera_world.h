@@ -1,0 +1,151 @@
+// The CameraWorld of the GTA host: HostCamera's engine reads answered from the hero values the host's ported states
+// hold (CameraHero, each frame), a snapshot of MSM2's camera data (CameraTuning, written by tests/camhost
+// camera_tuning from recordings) and the host's sphere sweeps. Only the traversal the host runs is answered: wall
+// run, wall crawl, perch, beams, aiming, wingsuit glide and camera volumes have no answers and abort where the port
+// would read them. tests/camhost camera_host checks every answer against the recorded game.
+#pragma once
+#include <cstdint>
+#include <string>
+
+#include "camera.h"
+#include "msm2/swing_layout.h"
+
+namespace msm2host {
+
+// What the camera reads of the hero each frame, as MSM2 holds it (MSM2 space).
+struct CameraHero {
+    double time = 0;     // game time 0x14c10e6e0
+    double dt = 0;       // frame time 0x14c10e6e8
+    float stateDt = 0;   // State_Dt 0x29ba820 of the camera actor (CameraTargetBlender update)
+    uint32_t frame = 0;  // frame counters 0x14c10e6f4 / 0x14c10e708
+    // Camera target: CameraTargetManual (0xae71c80) +0x78, which HeroCameraManager vf 0x120 / 0x58 and CameraTarget
+    // return. Hero rotation with the world position of the hero joint "pitch_pivot" (written by 0x1486c00 /
+    // 0x1484820 after the hero update); MSM2's animation moves that joint up to ~0.02 above the actor origin.
+    msm2::Mat4 xform{};
+    msm2::Mat4 actor{};  // hero actor transform after the hero update (SwingCam actor_mat)
+    msm2::Vec3 vel{};    // hero velocity: velocity object vf 0x80, camera object vf 0x68, CameraTarget vf 0x68
+    uint32_t macro = 0;  // HeroMacroState +0x4c
+    const uint8_t* tracker = nullptr;  // HeroTraversalTracker image (+0x104 / +0x110 / +0x11c, +0x3ec, +0x3f0, +0x770)
+    bool landing = false;  // HeroStateBase procFlags bit 3 (0x119e2a0(.., 8)): the fall processor's +0xf8
+    bool swingState = false;  // current state (0x36742d0) is HeroStateSwingLocal
+    bool jumpState = false;   // state 0x3674340 derives from HeroStateJump (jump, fall, swing jump, zip jump)
+    bool fallDive = false;    // current state is HeroStateFallLocal with +0x3a8 set
+    const msm2::SwingDriver* swing = nullptr;  // the HeroStateSwingLocal component while the hero has it
+    // Hero movement component (type 0xc22b320) +0x2d4 (frame displacement), +0x3c4, +0x304: read by the pivot blend
+    // (pivot mode 1 following the hero).
+    msm2::Vec3 move[3]{};
+    float stickX = 0, stickY = 0;              // camera stick: CameraStickInput act_x / act_y
+};
+
+// MSM2 camera data the host camera starts from and reads (tests/camhost/camera_tuning.cpp). Game addresses are the
+// recorded ones: configs live at the same addresses in every session; default_cfg is image-relative (rva).
+struct CameraTuning {
+    static constexpr uint32_t kMagic = 0x31544354;  // "TCT1"
+    static constexpr int kAssets = 8, kSticks = 7, kConfigs = 8, kBlends = 32, kCurves = 16, kCurvePoints = 16;
+    static constexpr uint64_t kDefaultConfig = 1;  // config_addr of the static default config (image + default_rva)
+    uint32_t magic;
+    uint32_t pad0;
+    // Starting state: the first recorded pre-states.
+    cam::FollowController ctrl;
+    cam::FollowCameraMover mv;
+    msm2::Mat4 matrix;
+    float lens;
+    uint32_t pad1;
+    cam::CameraCollision coll;
+    cam::CameraTargetBlender blender;
+    // Camera settings assets by CameraSettingsSet role (ground, ground_alt, ground_flag, swing, airborne, wingsuit,
+    // mode2, comp); address 0 = none, asset_has 0 = no recorded image. asset_start: the role of the asset in force at
+    // the start (cm+0x398).
+    uint64_t asset_addr[kAssets];
+    cam::FollowCameraUserConfig assets[kAssets];
+    uint8_t asset_has[kAssets];
+    uint8_t stick_has[kSticks];
+    uint8_t pad6;
+    int32_t asset_start;
+    // Stick configs by MoverConfigSet role (base, f1303, f128, f128_comp, f128_flag, swing, alt); stick_start: the
+    // mover's +0x50 at the start.
+    int32_t stick_start;
+    uint64_t stick_addr[kSticks];
+    cam::CameraStickConfig sticks[kSticks];
+    uint64_t curve_str[3];  // curve ref string storage after a stick config refresh (engine allocations)
+    // CameraCurve assets by id (asset ref +0xc).
+    uint32_t n_curves;
+    uint32_t pad2;
+    uint64_t curve_id[kCurves];
+    uint32_t curve_n[kCurves];
+    cam::CameraCurvePoint curve_pts[kCurves][kCurvePoints];
+    cam::HeroSwingCameraConfig swing_cfg;
+    // Mode selection: [HeroConfigManager+0x48] qwords from +0xb00, the static default config, the blend table.
+    uint64_t holder[0x60];
+    uint64_t default_rva;
+    float blend_gain, blend_damp, blend_speed;
+    uint32_t n_blends;
+    cam::ModeBlend blends[kBlends];
+    // Mode configs by address (the fields CamBlock_Copy reads; kDefaultConfig for the static default config).
+    uint32_t n_configs;
+    uint32_t pad3;
+    uint64_t config_addr[kConfigs];
+    cam::CamBlockConfig configs[kConfigs];
+    // Mode 1 module: its config (holder +0xb20, outdoor) and component handle.
+    cam::CamBlockConfig m1_cfg;
+    uint32_t m1_h;
+    uint32_t anim;  // 0x28cc260 of the h_db8[0] component (not 0x248b72be: no mode 0x11 / 0x12)
+    msm2::Vec3 air_cfg[3];  // SwingCam air camera config vectors (0x107d200 of m.h_cfg +0x40 / +0x70 / +0xa0)
+    // SwingCam StateValue clocks: game clock 0x14c10e6f8 - 0x14c10e6e0, and the actor clock fields of a bound value.
+    double clock_6f8;
+    cam::ActorClock actor;
+    // Stick snap global img+0xbb50cf9.
+    uint8_t stick_snap;
+    uint8_t pad4[7];
+    // The Follower component a settings apply creates (0x9884b0), as its first update finds it.
+    cam::FollowModFollower follower;
+    // Collision line query fields and the camera object pointer the modifier context copies.
+    cam::CollisionLineCfg line;
+    uint32_t pad5;
+    uint64_t camobj;
+};
+
+CameraTuning loadCameraTuning(const std::string& path);
+void saveCameraTuning(const CameraTuning& t, const std::string& path);
+
+class GtaCameraWorld final : public CameraWorld, private cam::CameraConfigs {
+public:
+    // image: the game image base default_cfg is relative to (the recording's in tests; any fixed value on the host).
+    GtaCameraWorld(const CameraTuning& t, uint64_t image, cam::CollisionSweeps& sweeps);
+
+    // The hero values of this frame and the camera they drive; before the frame's first camera call.
+    void frame(const CameraHero& h, HostCamera& cam) {
+        h_ = h;
+        cam_ = &cam;
+    }
+    // The tuning's starting state as a host camera.
+    static HostCamera start(const CameraTuning& t);
+
+    double time() override { return h_.time; }
+    void controller(const cam::FollowController& c, bool snap, cam::FollowControllerGame& g) override;
+    void controllerDone(cam::FollowController& c, const cam::FollowControllerOut& out) override;
+    msm2::Mat4 pivotCamera() override { return h_.xform; }
+    void frameA(const cam::FollowCameraMover& mv, cam::MoverFrameAGame& g) override;
+    void frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGame& g) override;
+    void settings(cam::CameraSettingsSet& set, cam::CameraSettingsState& st) override;
+    void moverConfig(cam::MoverConfigSet& set, cam::MoverConfigState& st) override;
+    const cam::CameraStickConfig* stickOverride() override { return nullptr; }
+    cam::FollowModFollower newFollower() override { return t_.follower; }
+    void target(cam::CameraTargetGame& g) override;
+
+private:
+    const cam::CamBlockConfig& config(uint64_t addr) const override;
+    void position(cam::MoverPosGame& g, bool collide);
+    const cam::CameraCurve* curve(const uint8_t* ref) const;
+
+    const CameraTuning& t_;
+    cam::ModeBlendTable blend_;
+    cam::CameraCurve curves_[CameraTuning::kCurves];
+    uint64_t defaultCfg_;
+    WorldCollisionQuery query_;
+    CameraHero h_{};
+    HostCamera* cam_ = nullptr;
+    cam::FollowModifier* mods_[1] = {};
+};
+
+}  // namespace msm2host

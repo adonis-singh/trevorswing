@@ -1,0 +1,221 @@
+#include "camera_world.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+
+#include "swing/arc.h"
+#include "swing/common.h"
+
+namespace msm2host {
+
+namespace {
+
+msm2::Vec3 row3(const msm2::Mat4& m, int i) { return {m.r[i].x, m.r[i].y, m.r[i].z}; }
+
+template <class T>
+T at(const uint8_t* p, size_t off) {
+    T v;
+    std::memcpy(&v, p + off, sizeof v);
+    return v;
+}
+
+[[noreturn]] void unhosted(const char* what) {
+    std::fprintf(stderr, "GtaCameraWorld: %s is not hosted\n", what);
+    std::abort();
+}
+
+}  // namespace
+
+CameraTuning loadCameraTuning(const std::string& path) {
+    CameraTuning t;
+    std::ifstream f(path, std::ios::binary);
+    if (!f.read(reinterpret_cast<char*>(&t), sizeof t) || t.magic != CameraTuning::kMagic)
+        throw std::runtime_error("camera tuning " + path + ": missing or not a TCT1 file of this build");
+    return t;
+}
+
+void saveCameraTuning(const CameraTuning& t, const std::string& path) {
+    std::ofstream f(path, std::ios::binary);
+    if (!f.write(reinterpret_cast<const char*>(&t), sizeof t)) throw std::runtime_error("cannot write " + path);
+}
+
+GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, cam::CollisionSweeps& sweeps)
+    : t_(t), defaultCfg_(image + t.default_rva), query_(t.line, sweeps) {
+    blend_.gain = t.blend_gain;
+    blend_.damp = t.blend_damp;
+    blend_.speed = t.blend_speed;
+    blend_.e.assign(t.blends, t.blends + t.n_blends);
+    for (uint32_t i = 0; i < t.n_curves; i++) curves_[i] = {t.curve_pts[i], t.curve_n[i]};
+    for (int role : {0, 3, 4})
+        if (!t.asset_has[role]) throw std::runtime_error("camera tuning: no image of the ground / swing / airborne settings");
+    for (int role : {0, 5})
+        if (!t.stick_has[role]) throw std::runtime_error("camera tuning: no image of the base / swing stick config");
+}
+
+HostCamera GtaCameraWorld::start(const CameraTuning& t) {
+    return HostCamera(t.ctrl, t.mv, t.matrix, t.lens, t.coll, &t.assets[t.asset_start], t.blender, &t.sticks[t.stick_start]);
+}
+
+const cam::CamBlockConfig& GtaCameraWorld::config(uint64_t addr) const {
+    for (uint32_t i = 0; i < t_.n_configs; i++)
+        if ((t_.config_addr[i] == CameraTuning::kDefaultConfig ? defaultCfg_ : t_.config_addr[i]) == addr) return t_.configs[i];
+    std::fprintf(stderr, "GtaCameraWorld: camera config %llx is not in the tuning\n", (unsigned long long)addr);
+    std::abort();
+}
+
+const cam::CameraCurve* GtaCameraWorld::curve(const uint8_t* ref) const {
+    const uint64_t id = at<uint64_t>(ref, 0xc);
+    for (uint32_t i = 0; i < t_.n_curves; i++)
+        if (t_.curve_id[i] == id) return &curves_[i];
+    return nullptr;
+}
+
+void GtaCameraWorld::controller(const cam::FollowController& c, bool, cam::FollowControllerGame& g) {
+    const CameraHero& h = h_;
+    g.clock_dt = h.dt;
+    g.time_scale = 1.0f;
+    g.pos = row3(h.xform, 3);
+    cam::ModeSelectGame& s = g.sel;
+    s.macro = h.macro;
+    s.trk_3ec = 1e-4f < at<float>(h.tracker, 0x3ec);
+    s.trk_3f0 = 1e-4f < at<float>(h.tracker, 0x3f0);
+    s.trk_770 = h.tracker[0x770];
+    s.state_8 = h.landing;
+    s.weapon = true;
+    s.anim = t_.anim;
+    s.holder = t_.holder;
+    s.default_cfg = defaultCfg_;
+    s.blend = &blend_;
+    g.configs = this;
+    g.dc8_live = true;
+    g.swing_cfg = &t_.swing_cfg;
+
+    cam::SwingCamUpdateGame& w = g.swing;
+    w.swing = h.swingState;
+    w.jump = h.jumpState;
+    w.fall_dive = h.fallDive;
+    // HeroCharacter +0x7d0 carries the macro bits (one frame late at a swing entry, where the bits read agree).
+    w.hero_flags = h.macro;
+    w.vel = h.vel;
+    w.actor_mat = h.actor;
+    w.cam_mat = cam_->matrix();
+    cam::SwingCamWorld& x = g.swing_world;
+    if (const msm2::SwingDriver* d = h.swing) {
+        w.swing_vel = d->vel;
+        w.swing_dir = d->tan_dir;
+        w.mode1 = d->mode == 1;
+        w.mode3 = d->mode == 3;
+        w.mode2 = d->mode == 2;
+        const msm2::SwingArc arc = msm2::Swing_ArcAngles(msm2::Swing_WorldAttachB(*d), row3(d->actor_xf, 3), d->tan_dir, true);
+        w.swing_e0 = arc.tilt;
+        w.swing_angle_raw = arc.arc;
+        x.has_swing = true;
+        x.swing_turn_rate = d->facing_in;
+    }
+    x.clock = h.time;
+    x.clock_6f8 = h.time + t_.clock_6f8;
+    x.actor = t_.actor;
+    x.actor_live = true;
+    x.air_104 = at<msm2::Vec3>(h.tracker, 0x104);
+    x.air_110 = at<msm2::Vec3>(h.tracker, 0x110);
+    x.air_11c = at<msm2::Vec3>(h.tracker, 0x11c);
+    x.air_q = {0, 0, 0, 1};
+    for (int i = 0; i < 3; i++) x.air_cfg[i] = t_.air_cfg[i];
+    g.pivot.q = {0, 0, 0, 1};
+    g.pivot.target = {0, 1, 0};  // Norm(component +0x60c): the hosted states keep the hero upright
+    g.pivot.cam = h.xform;
+    g.pivot.comp_pos = h.move[0];
+    g.pivot.comp_a = h.move[1];
+    g.pivot.comp_b = h.move[2];
+    // Platform_TransformPoint 0x3533c10 without a platform: the point itself.
+    g.pivot.e18_xf = c.pivot_e18;
+    g.pivot.out_cam = h.xform;
+    g.query_blend = g.query_out = true;
+    g.m1_h = t_.m1_h;
+    g.m1_cfg = &t_.m1_cfg;
+}
+
+void GtaCameraWorld::controllerDone(cam::FollowController& c, const cam::FollowControllerOut& out) {
+    if (c.swingcam.air) unhosted("SwingCam airborne sub-state (wall run)");
+    if (out.swing.aim.op != cam::SwingCamAimOut::None) unhosted("wall run aim context");
+}
+
+void GtaCameraWorld::position(cam::MoverPosGame& g, bool collide) {
+    g.hero = &cam_->controller();
+    g.late.view = cam_->matrix();
+    g.late.out_cam = h_.xform;
+    g.late.query_blend = g.late.query_out = true;
+    if (!collide) return;
+    g.coll = &cam_->collision();
+    g.cg.query = &query_;
+    g.cg.speed = 1.0f;
+    g.cg.gdt = h_.dt;
+}
+
+void GtaCameraWorld::frameA(const cam::FollowCameraMover&, cam::MoverFrameAGame& g) {
+    g.clk = g.clkb = h_.frame;
+    g.cam_q = {0, 0, 0, 1};
+    g.input.act_x = h_.stickX;
+    g.input.act_y = h_.stickY;
+    g.input.snap = t_.stick_snap != 0;
+    position(g.pos, false);
+}
+
+void GtaCameraWorld::frameB(const cam::FollowCameraMover& mv, cam::MoverFrameBGame& g) {
+    cam::MoverStepGame& s = g.step;
+    std::memcpy(s.curve_str, t_.curve_str, sizeof s.curve_str);
+    s.curves = {curve(mv.stick_cfg.HorizontalSpeedCurve), curve(mv.stick_cfg.VerticalSpeedCurve),
+                curve(mv.stick_cfg.DiagonalSpeedCurve)};
+    s.mods.camobj = t_.camobj;
+    s.mods.pivot = cam::FollowCameraMover_Pivot(mv, cam_->blender().pos, cam_->targetMatrix());
+    s.mods.frame = h_.frame;
+    s.mods.basis_q = {0, 0, 0, 1};
+    if (HostFollower* f = cam_->follower()) {
+        const msm2::Mat4& m = cam_->matrix();
+        f->g = {};
+        f->g.cmp_on = true;
+        f->g.time = h_.time;
+        f->g.vel = h_.vel;
+        f->g.up = row3(h_.xform, 1);
+        f->g.cam = h_.xform;
+        f->g.tgt[0] = {m.r[2].x, m.r[2].y, m.r[2].z, 0};
+        f->g.tgt[1] = {m.r[3].x, m.r[3].y, m.r[3].z, 1};
+        f->tg = {};
+        f->tg.time = h_.time;
+        f->tg.frame = h_.frame;
+        f->tg.cam_q = {0, 0, 0, 1};
+        f->tg.gdt = h_.dt;
+        mods_[0] = f;
+        s.mod_list = mods_;
+        s.n_mods = 1;
+    }
+    position(g.pos, true);
+}
+
+void GtaCameraWorld::settings(cam::CameraSettingsSet& set, cam::CameraSettingsState& st) {
+    const cam::FollowCameraUserConfig* a[CameraTuning::kAssets];
+    for (int i = 0; i < CameraTuning::kAssets; i++) a[i] = t_.asset_addr[i] ? &t_.assets[i] : nullptr;
+    set = {a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]};
+    if ((h_.macro >> 28) & 1) unhosted("wingsuit camera settings");
+    st.swing_state = h_.swingState;
+}
+
+void GtaCameraWorld::moverConfig(cam::MoverConfigSet& set, cam::MoverConfigState& st) {
+    const cam::CameraStickConfig* s[CameraTuning::kSticks];
+    for (int i = 0; i < CameraTuning::kSticks; i++) s[i] = t_.stick_addr[i] ? &t_.sticks[i] : nullptr;
+    set = {s[0], s[1], s[2], s[3], s[4], s[5], s[6]};
+    st.flag = (h_.macro & 0x10000) != 0;
+}
+
+void GtaCameraWorld::target(cam::CameraTargetGame& g) {
+    g.dt = h_.stateDt;
+    g.pos = row3(h_.xform, 3);
+    g.mat = h_.xform;
+    g.up = row3(h_.xform, 1);
+    g.vel = h_.vel;
+}
+
+}  // namespace msm2host

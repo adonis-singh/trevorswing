@@ -83,6 +83,78 @@ struct PortTF : FollowModifier {
   float FadeTime() const override { return m.fade_time; }
 };
 
+// The sphere sweeps of one recorded CameraCollisionLine query (cq_line call): cq_sweep endpoints, radius and result,
+// the cq_n / cq_pos / cq_flags hits (each belongs to the latest sweep before it). Replayed in order; the endpoints
+// and radius the port asks for are compared with the recorded ones.
+struct SweepReplay final : CollisionSweeps {
+  struct Sweep {
+    Vec3 from, to;
+    float radius;
+    bool result;
+    std::vector<CollisionHit> hits;
+  };
+  struct Hooks {
+    Hook sweep, n, pos, flags;
+    explicit Hooks(const ts::Recording& r) : sweep(r, "cq_sweep"), n(r, "cq_n"), pos(r, "cq_pos"), flags(r, "cq_flags") {}
+  };
+  std::vector<Sweep> rec;
+  size_t next = 0;
+  ts::Checker* chk = nullptr;
+  uint64_t frame = 0;
+  uint64_t soft = 0;  // hits with flag 0x40 loaded
+
+  void load(const ts::Recording& r, const Hooks& h, const ts::Call& line) {
+    rec.clear();
+    next = 0;
+    frame = line.frame;
+    const uint32_t tid = line.pre->tid;
+    std::vector<size_t> starts;
+    for (auto& [i, s] : h.sweep.n.all_inside(r, line)) {
+      if (s->pre->tid != tid) continue;
+      rec.push_back({camtest::load<Vec3>(s->pre_dump("a")), camtest::load<Vec3>(s->pre_dump("b")),
+                     ts::at<float>(s->pre_dump("r"), 0), s->post_regs().rax != 0, {}});
+      starts.push_back(i);
+    }
+    auto owner = [&](size_t i) {
+      size_t k = 0;
+      while (k + 1 < starts.size() && starts[k + 1] < i) k++;
+      return k;
+    };
+    for (auto& [i, k] : h.n.n.all_inside(r, line))
+      if (k->pre->tid == tid) rec[owner(i)].hits.resize(int32_t(uint32_t(k->post_regs().rax)));
+    for (auto& [i, k] : h.pos.n.all_inside(r, line))
+      if (k->pre->tid == tid) rec[owner(i)].hits.at(uint32_t(k->pre_regs().rdx)).pos = camtest::load<Vec3>(k->post_dump("p"));
+    for (auto& [i, k] : h.flags.n.all_inside(r, line))
+      if (k->pre->tid == tid) {
+        uint32_t f = uint32_t(k->post_regs().rax);
+        rec[owner(i)].hits.at(uint32_t(k->pre_regs().rdx)).flags = f;
+        soft += (f & 0x40) != 0;
+      }
+  }
+  bool sweep(const Vec3& from, const Vec3& to, float radius, std::vector<CollisionHit>& hits) override {
+    if (next == rec.size()) {
+      chk->checked++;
+      chk->failed++;
+      std::printf("  frame %llu: sweep %zu not made by the game\n", (unsigned long long)frame, next);
+      hits.clear();
+      return false;
+    }
+    const Sweep& s = rec[next++];
+    eq_words(*chk, from, s.from, "sweep.from", frame);
+    eq_words(*chk, to, s.to, "sweep.to", frame);
+    eq_words(*chk, radius, s.radius, "sweep.radius", frame);
+    hits = s.hits;
+    return s.result;
+  }
+  // After the query: sweeps the game made and the port did not.
+  void done() {
+    if (next == rec.size()) return;
+    chk->checked++;
+    chk->failed++;
+    std::printf("  frame %llu: %zu of %zu recorded sweeps made\n", (unsigned long long)frame, next, rec.size());
+  }
+};
+
 struct MoverInputs {
   static constexpr uint64_t kVtFollower = 0x5381040, kVtSettle = 0x5380e18, kVtTF = 0x5380c48;
 

@@ -1121,6 +1121,46 @@ static_assert(offsetof(FollowController, need_handles) == 0xebe);
 static_assert(offsetof(FollowController, snap) == 0xebf);
 static_assert(offsetof(FollowController, no_pivot_snap) == 0xec0);
 static_assert(offsetof(FollowController, frozen) == 0xec1);
+
+struct CameraRollEffect {  // 0x88 bytes
+  uint64_t vt;  // +0x0 vtable 0x5383508
+  uint8_t pad_8[0x8];
+  uint64_t actor;  // +0x10 [[actor]] = transform object, matrix at +0
+  float time_scale;  // +0x18 dt multiplier
+  uint8_t pad_1c[0x9];
+  uint8_t flags;  // +0x25 bit 0 live, bit 1 disabled
+  uint8_t pad_26[0x22];
+  EffectSpring roll;  // +0x48 0x9be2c0: SwingCam's roll target (degrees)
+  EffectSpring roll2;  // +0x60 0x9be3a0 (from 0x9b4ff0)
+  Quat q;  // +0x78 rotation applied last
+};
+static_assert(sizeof(CameraRollEffect) == 0x88);
+static_assert(offsetof(CameraRollEffect, vt) == 0x0);
+static_assert(offsetof(CameraRollEffect, actor) == 0x10);
+static_assert(offsetof(CameraRollEffect, time_scale) == 0x18);
+static_assert(offsetof(CameraRollEffect, flags) == 0x25);
+static_assert(offsetof(CameraRollEffect, roll) == 0x48);
+static_assert(offsetof(CameraRollEffect, roll2) == 0x60);
+static_assert(offsetof(CameraRollEffect, q) == 0x78);
+
+struct CameraPitchEffect {  // 0x70 bytes
+  uint64_t vt;  // +0x0 vtable 0x5383498
+  uint8_t pad_8[0x8];
+  uint64_t actor;  // +0x10
+  float time_scale;  // +0x18
+  uint8_t pad_1c[0x9];
+  uint8_t flags;  // +0x25
+  uint8_t pad_26[0x22];
+  EffectSpring pitch;  // +0x48 0x9bd8a0: FollowController Output's out.v[3] (speed -1: snap)
+  Quat q;  // +0x60
+};
+static_assert(sizeof(CameraPitchEffect) == 0x70);
+static_assert(offsetof(CameraPitchEffect, vt) == 0x0);
+static_assert(offsetof(CameraPitchEffect, actor) == 0x10);
+static_assert(offsetof(CameraPitchEffect, time_scale) == 0x18);
+static_assert(offsetof(CameraPitchEffect, flags) == 0x25);
+static_assert(offsetof(CameraPitchEffect, pitch) == 0x48);
+static_assert(offsetof(CameraPitchEffect, q) == 0x60);
 #pragma pack(pop)
 
 }  // namespace msm2::camera

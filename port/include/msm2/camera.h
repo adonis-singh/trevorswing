@@ -458,6 +458,24 @@ Vec3 FollowController_Pivot(const FollowController& c, const Mat4& cam);
 // 0xf7be60: lens FOV = out FOV in radians (Camera_SetFov), mover off_level / off_neg / off_pos and pivot_off;
 // returns out.v[3], stored at camera object component +0x4c by 0x9bd8a0 (with -1 at +0x54/+0x58/+0x5c).
 float FollowController_Output(const FollowController& c, const Mat4& cam, float& lens_fov, FollowCameraMover& mv);
+
+// Camera effects (port/camera/effects.cpp) on the camera actor's transform m (rows X, Y, Z, translation). Apply
+// steps the springs with dt * time_scale, stores the rotation in e.q and returns m * QuatToMat4(e.q) with m's
+// translation (w = 1); Remove returns m times the inverse of e.q. active: 0x2983a60(component 0xbae3190 of the
+// camera actor, 1) when the actor has that component, else true; false snaps the springs to their targets.
+// 0x9be210: SpringStep(value, target, &vel, gain, damp, speed, dt).
+void CameraEffectSpring_Step(EffectSpring& s, bool active, float dt);
+// 0x9be2c0 / 0x9be3a0 / 0x9bd8a0: target, gain, damp, speed = v[0..3].
+void CameraEffect_Set(EffectSpring& s, const float v[4]);
+// 0x9bdfb0: rotation (roll + roll2) degrees about m's forward row.
+Mat4 CameraRollEffect_Apply(CameraRollEffect& e, const Mat4& m, float dt, bool active);
+// 0x9bdd90.
+Mat4 CameraRollEffect_Remove(const CameraRollEffect& e, const Mat4& m);
+// 0x9bd580: snaps when speed < 0 (Output sends -1); rotation pitch * (1 - min(|forward.y|, 1)) degrees about m's
+// right row.
+Mat4 CameraPitchEffect_Apply(CameraPitchEffect& e, const Mat4& m, float dt, bool active);
+// 0x9bd370.
+Mat4 CameraPitchEffect_Remove(const CameraPitchEffect& e, const Mat4& m);
 // 0xf7ab40 (mode 3 module vf 0x10): view direction in the perch frame as yaw / pitch (deg); m3_side flips with
 // hysteresis; while posed the pose direction is Slerp(pose[0], pose[1], pitch fraction), else (0, 0, 1);
 // m3_dir follows it at weight m3_w (spring to 1, reset on the first update); m3_54 springs to 1.7 standing,

@@ -545,12 +545,36 @@ FOLLOWCTRL = (0xed0, [
     (0xec1, "u8", "frozen", "0xf7e8c0 does nothing"),
 ])
 
+# Camera::CameraRollEffect (component of the camera actor, 0x88): rotates the actor transform about its forward row
+# by (roll.value + roll2.value) degrees after the camera passes (batch 0x9bdfb0) and back before them (0x9bdd90).
+CAMROLLFX = (0x88, [
+    (0x00, "u64", "vt", "vtable 0x5383508"),
+    (0x10, "u64", "actor", "[[actor]] = transform object, matrix at +0"),
+    (0x18, "f32", "time_scale", "dt multiplier"),
+    (0x25, "u8", "flags", "bit 0 live, bit 1 disabled"),
+    (0x48, "EffectSpring", "roll", "0x9be2c0: SwingCam's roll target (degrees)"),
+    (0x60, "EffectSpring", "roll2", "0x9be3a0 (from 0x9b4ff0)"),
+    (0x78, "Quat", "q", "rotation applied last"),
+])
+
+# Camera::CameraPitchEffect (0x70): rotates the actor transform about its right row by pitch.value degrees faded
+# by 1 - |forward.y| (apply 0x9bd580, remove 0x9bd370).
+CAMPITCHFX = (0x70, [
+    (0x00, "u64", "vt", "vtable 0x5383498"),
+    (0x10, "u64", "actor", ""),
+    (0x18, "f32", "time_scale", ""),
+    (0x25, "u8", "flags", ""),
+    (0x48, "EffectSpring", "pitch", "0x9bd8a0: FollowController Output's out.v[3] (speed -1: snap)"),
+    (0x60, "Quat", "q", ""),
+])
+
 STRUCTS = {"SwingCam": SWINGCAM, "FollowCameraMover": FOLLOWMOVER, "FollowModView": FOLLOWMODVIEW,
            "FollowModCtx": FOLLOWMODCTX, "FollowModTF": FOLLOWMODTF,
            "FollowModFollower": FOLLOWMODFOLLOWER, "FollowModSettle": FOLLOWMODSETTLE,
-           "CameraCollision": CAMCOLLISION, "FollowController": FOLLOWCTRL}
-SIZES = {"CamBlock": 0x34, "SwingCam": 0x308, "CameraStickConfig": 0xd0, "FollowModView": 0x64, "FollowModTF": 0x2c8, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
-CTYPES = {"CamBlock": "CamBlock", "SwingCam": "SwingCam", "CameraStickConfig": "CameraStickConfig", "FollowModView": "FollowModView", "FollowModTF": "FollowModTF", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
+           "CameraCollision": CAMCOLLISION, "FollowController": FOLLOWCTRL, "CameraRollEffect": CAMROLLFX,
+           "CameraPitchEffect": CAMPITCHFX}
+SIZES = {"CamBlock": 0x34, "EffectSpring": 0x18, "Quat": 16, "SwingCam": 0x308, "CameraStickConfig": 0xd0, "FollowModView": 0x64, "FollowModTF": 0x2c8, "f32": 4, "u8": 1, "u32": 4, "i32": 4, "u64": 8, "Vec3": 12, "Mat3": 36, "Mat4": 64}
+CTYPES = {"CamBlock": "CamBlock", "EffectSpring": "EffectSpring", "Quat": "Quat", "SwingCam": "SwingCam", "CameraStickConfig": "CameraStickConfig", "FollowModView": "FollowModView", "FollowModTF": "FollowModTF", "f32": "float", "u8": "uint8_t", "u32": "uint32_t", "i32": "int32_t", "u64": "uint64_t", "Mat3": "Mat3",
           "Vec3": "Vec3", "Mat4": "Mat4"}
 
 

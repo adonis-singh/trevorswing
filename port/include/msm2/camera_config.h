@@ -201,6 +201,13 @@ struct CamBlock {
 };
 static_assert(sizeof(CamBlock) == 0x34);
 
+// Spring of a camera effect component (CameraRollEffect / CameraPitchEffect): value moved toward target by
+// SpringStep with gain / damp / speed; setters write target, gain, damp, speed.
+struct EffectSpring {
+  float value, target, vel, gain, damp, speed;
+};
+static_assert(sizeof(EffectSpring) == 0x18);
+
 // Camera block source in a camera config, as read by 0xf7b8b0 (the offsets through 0x2ffe460, which returns
 // the Vec3 at +0x20 of a sub-struct at +0x40 / +0x70 / +0xa0).
 struct CamBlockConfig {  // 0xe0
