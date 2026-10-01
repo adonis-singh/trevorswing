@@ -402,6 +402,15 @@ hook veh_post2 df1920
   pre w1_180 [[[rcx+0xc30]+0x8]+0x180] 0x420
   pre w2_180 [[[rcx+0xc30]+0x10]+0x180] 0x420
   pre w3_180 [[[rcx+0xc30]+0x18]+0x180] 0x420
+# .data pages 0xdf1920 reads (veh-drive-16 --touched snapshot-data), among them the double-buffered flag 0x2a9ab0
+# reads (index 0x2fa6d90, bytes 0x2fa8b78) that picks the wheel +0x19c grip factor
+  pre d29cb000 img+0x29cb000 0x1000
+  pre d2e97000 img+0x2e97000 0x1000
+  pre d2fa6000 img+0x2fa6000 0x1000
+  pre d2fa8000 img+0x2fa8000 0x1000
+  pre d43df000 img+0x43df000 0x1000
+  pre d4712000 img+0x4712000 0x1000
+  pre d4ef0000 img+0x4ef0000 0x1000
   post regs
   post veh @rcx 0x2000
   post col [[@rcx+0x50]+0x50] 0x400
