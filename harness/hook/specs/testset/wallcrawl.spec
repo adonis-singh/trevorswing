@@ -103,6 +103,25 @@ hook wcc_mface 3514d60
 hook wcc_mstop 3514aa0
   callers 13dd150-13dfd10
   pre  regs
+# Corner driver batch A 0x13dfba0(drivers, count, dt): the zip and jump presses (0x13dc7c0, 0x13dc7f0), the crawl
+# speed config's full-stick magnitude (+0x20), the stick magnitude and the graph rate.
+hook wc_cornerl_a 13dfba0
+  pre  regs
+  pre  drv    [rcx] 0x208
+  post drv    [@rcx] 0x208
+hook wccl_pressed 1056720
+  callers 13dc7c0-13dc81e
+  pre  regs
+  post regs
+hook wccl_cfg 107d010
+  callers 13dfba0-13dfd10
+  post full   rax+0x20 4
+hook wccl_stick 1136cb0
+  callers 13dfba0-13dfd10
+  post regs
+hook wccl_rate 28ce590
+  callers 13dfba0-13dfd10
+  pre  regs
 hook wc_cornerl_on 13df780
   pre  drv    rcx 0x208
   post drv    @rcx 0x208
