@@ -12,7 +12,7 @@ struct Term {
     uint8_t reg;
     bool entry;  // '@reg': register value at function entry (for post dumps)
     int64_t imm;
-    std::vector<Term>* sub;  // Index: adds imm * (u16 at sub)
+    std::vector<Term>* sub;  // Index: adds imm * (u16, or u8 when reg == 1, at sub)
 };
 
 extern "C" void ts_entry();
@@ -31,8 +31,9 @@ static uint16_t g_next_dump = 1;
 static const char* kRegs[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
                                 "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
 
-// ---- address expressions:  expr := atom (('+'|'-') number ('*w[' expr ']')?)* ;  atom := reg | @reg | img | '[' expr ']'
-//      number*w[e]: number times the u16 at address e (an array index read at run time)
+// ---- address expressions:  expr := atom (('+'|'-') number ('*w[' expr ']' | '*b[' expr ']')?)* ;
+//      atom := reg | @reg | img | '[' expr ']'
+//      number*w[e] / number*b[e]: number times the u16 / u8 at address e (an array index read at run time)
 struct Parser {
     const char* s;
     std::string src;
@@ -74,14 +75,15 @@ struct Parser {
             if (end == s) fail("expected number");
             s = end;
             if (*s == '*') {
-                if (s[1] != 'w' || s[2] != '[') fail("expected w[ after *");
+                if ((s[1] != 'w' && s[1] != 'b') || s[2] != '[') fail("expected w[ or b[ after *");
+                uint8_t width = s[1] == 'b' ? 1 : 2;
                 s += 3;
                 auto* sub = new std::vector<Term>;
                 expr(*sub);
                 ws();
                 if (*s != ']') fail("missing ]");
                 s++;
-                out.push_back({Term::Index, 0, false, sign * v, sub});
+                out.push_back({Term::Index, width, false, sign * v, sub});
                 continue;
             }
             out.push_back({Term::Add, 0, false, sign * v});
@@ -132,8 +134,8 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
                 break;
             case Term::Index: {
                 uint64_t a;
-                if (!eval_expr(*t.sub, cur, entry, &a) || !readable(a, 2)) return false;
-                v += (uint64_t)(t.imm * *(const uint16_t*)a);
+                if (!eval_expr(*t.sub, cur, entry, &a) || !readable(a, t.reg)) return false;
+                v += (uint64_t)(t.imm * (t.reg == 1 ? *(const uint8_t*)a : *(const uint16_t*)a));
                 break;
             }
         }
