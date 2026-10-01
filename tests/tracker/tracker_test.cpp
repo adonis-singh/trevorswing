@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
       const auto& r = c.pre_regs();
       const uint8_t flip = r.r9 & 0xff;
       if (flip > 1) fail("SetFallMode flip not a bool", c.frame);
-      Tracker t;
+      Tracker t{};
       load_fall(t, c.pre_dump("trk"));
       t.flags76c = c.pre_dump("t76c")[0];
       RecHost host;
@@ -126,7 +126,7 @@ int main(int argc, char** argv) {
     for (auto& c : rec.calls("zip_airtime")) {
       const auto& r = c.pre_regs();
       auto pb = c.pre_dump("blend"), pf = c.pre_dump("flags");
-      Tracker t;
+      Tracker t{};
       t.blend3bc = ts::at<float>(pb, 0);
       t.blendMin = ts::at<float>(pb, 0xc);
       t.blendMax = ts::at<float>(pb, 0x10);
@@ -152,7 +152,7 @@ int main(int argc, char** argv) {
     auto falls = rec.calls("trk_momentum");
     for (auto& c : falls) {
       const auto& r = c.pre_regs();
-      Tracker t;
+      Tracker t{};
       load_mom(t, c.pre_dump("m338"));
       RecHost host = bonus_host(c);
       FallMomentum(t, host, config(c), r.xmm_f(1), r.xmm_f(2), r.xmm_f(3));
@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
       nfall++;
     }
     for (auto& c : rec.calls("zip_momentum")) {
-      Tracker t;
+      Tracker t{};
       load_mom(t, c.pre_dump("m338"));
       RecHost host = bonus_host(c);
       MomentumReward(t, host, config(c), zt::vec(c.pre_dump("vin")), zt::vec(c.pre_dump("vel")));

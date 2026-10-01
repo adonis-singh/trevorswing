@@ -1,31 +1,44 @@
 // HeroTraversalTracker ([cache+0x250]): fall mode 0xf329f0 / 0xf2fcd0, release blend 0xf33110, momentum
 // reward 0xf37ca0 and FallMomentum 0xf2d8d0. The fall speed update 0xf34660 is in tracker_fall.h.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 #include "msm2/math.h"
-#include "msm2/tracker_fall.h"
 
 namespace msm2::tracker {
 
+// Overlay of the tracker's 0x780 bytes (as TraversalTracker in swing_layout.h, which holds the swing parameters).
 struct Tracker {
-  int32_t fallMode = -1;   // +0x130 written only by SetFallMode (ctor 0xf2c980: -1), read by JumpState 0xf2fcd0
-  int32_t fallArg = 0;     // +0x134
-  uint8_t fallFlip = 0;    // +0x138
-  uint8_t flip139 = 0;     // +0x139 one-shot flip inverts, cleared by SetFallMode
-  uint8_t flip13a = 0;     // +0x13a
-  float momentum = 0;      // +0x338
-  float momentumMin = 0;   // +0x33c
-  float momentumWait = 0;  // +0x340 FallMomentum from the reward runs while < 1e-4
-  float blend3bc = 0;      // +0x3bc
-  float blendMin = 0;      // +0x3c8
-  float blendMax = 0;      // +0x3cc
-  float fall3e8 = 0;       // +0x3e8
-  uint8_t flags76c = 0;    // +0x76c bit 0x40: fall mode locked (only mode 3 passes); bit 0x80: keep the flip
-  uint8_t flags76e = 0;    // +0x76e bit 0x40: release event sent
-  uint8_t flags770 = 0;    // +0x770 bit 0
-  FallSpeed fall;
+  uint8_t pad_0[0x130];
+  int32_t fallMode;      // +0x130 written only by SetFallMode (ctor 0xf2c980: -1), read by JumpState 0xf2fcd0
+  int32_t fallArg;       // +0x134
+  uint8_t fallFlip;      // +0x138
+  uint8_t flip139;       // +0x139 inverts the next flip, cleared by SetFallMode
+  uint8_t flip13a;       // +0x13a
+  uint8_t pad_13b[0x1fd];
+  float momentum;        // +0x338
+  float momentumMin;     // +0x33c
+  float momentumWait;    // +0x340 the reward's FallMomentum runs while < 1e-4
+  uint8_t pad_344[0x78];
+  float blend3bc;        // +0x3bc
+  uint8_t pad_3c0[8];
+  float blendMin;        // +0x3c8
+  float blendMax;        // +0x3cc
+  uint8_t pad_3d0[0x18];
+  float fall3e8;         // +0x3e8
+  uint8_t pad_3ec[0x380];
+  uint8_t flags76c;      // +0x76c bit 0x40: fall mode locked (only mode 3 passes); bit 0x80: keep the flip
+  uint8_t pad_76d;
+  uint8_t flags76e;      // +0x76e bit 0x40: release event sent
+  uint8_t pad_76f;
+  uint8_t flags770;      // +0x770 bit 0
+  uint8_t pad_771[0xf];
 };
+static_assert(sizeof(Tracker) == 0x780 && offsetof(Tracker, fallMode) == 0x130 && offsetof(Tracker, momentum) == 0x338 &&
+              offsetof(Tracker, blend3bc) == 0x3bc && offsetof(Tracker, blendMin) == 0x3c8 &&
+              offsetof(Tracker, fall3e8) == 0x3e8 && offsetof(Tracker, flags76c) == 0x76c &&
+              offsetof(Tracker, flags770) == 0x770);
 
 // HeroSwingConfig (0x107dd00) +0xc00..+0xcc3.
 struct MomentumConfig {
