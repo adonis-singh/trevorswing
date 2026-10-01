@@ -69,7 +69,8 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 | Skeleton, clips, animset decode (node trees, bindings, transitions) | done | `docs/anim.md` §5, `anim/animset_nodes.py` |
 | Retarget + bake to ycd, playback in GTA Enhanced (RageOpenV + dlc pack) | done | `@swingvar` 30, `@intro` 85, `@flop` 40 clips play in game |
 | Driver variables: swing anim update 0x132daf0 + parts, var table, zip driver, dive pitch | ported | `anim_swing` 9 functions, `anim_vars` 287,040 checks, `anim_zip` dev exact; blend rule 0 mismatches over 200 requests |
-| Host anim graph runtime (SetVar/Request/blend rule, variant weights) | in progress | anim-blend claim (board 01:38) |
+| Host anim graph runtime (SetVar/Request/blend rule, variant weights) | ported | anim-blend: port/animgraph; animgraph test swing queries 35356/35356 (test set + dev anim sessions), clip event times 19/19 exact (25/40 approx: tag-dependent groups, itags not in the test set yet). Plugin plays the graph's layer-0 classes (9558017), offline tse_game run clean; not yet in a GTA session |
+| SwingProc_InitAnim 0x132b040 (swing class + timing selection, SwingAnimList) | ported | anim-blend 9b1302a/363906e: anim_initanim 55/55, anim_initanim_table 2585/2585, anim_initanim_graph 2/2 exact (9 approx) on dev/anim-blend-ia1 only; the test set has no InitAnim input dumps (needs anim.spec >= 5d18f0b in the re-record) |
 
 ### Step 6: cross-game interactions (`docs/cross-game.md`)
 
