@@ -66,4 +66,9 @@ float ManagerSetLockout(WebZipManager& m, float lockout, bool inc) {
 
 void ManagerReZip4(WebZipManager& m) { m.reset_b = (int64_t)m.c48 < 3 ? 3.0f : 4.0f; }
 
+void ManagerDodge(WebZipManager& m) {
+  m.c4c++;
+  if (m.c50 + m.c48 + m.c4c >= 2) m.lockout = fmax_sse(m.lockout, FloatFromBits(0x3f19999au));
+}
+
 }  // namespace msm2::zip

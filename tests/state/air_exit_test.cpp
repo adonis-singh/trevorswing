@@ -9,6 +9,7 @@
 #include <set>
 
 #include "msm2/state_air.h"
+#include "msm2/state_dodge.h"
 #include "tree.h"
 
 using namespace msm2;

@@ -186,12 +186,4 @@ bool FallCheckTransitions(JumpLocal& d, TransitionManager& tm, const FrameClock&
   return AirCheckTransitions(d, tm, clk, g, env);
 }
 
-bool DodgeVf26(DodgeExitCalls& c) { return c.AnimDone() && c.JumpVf26(); }
-
-bool DodgeVf29(JumpLocal& d, DodgeExitCalls& c) {
-  d.f250 = c.JumpGravity();
-  d.f373 = 1;
-  return c.JumpVf29();
-}
-
 }  // namespace msm2::state

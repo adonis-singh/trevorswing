@@ -43,6 +43,8 @@ add_test(NAME scaledledge_host COMMAND scaledledge_host ${TS_RECORDINGS_DIR} ${T
                                        ${PROJECT_SOURCE_DIR}/data/anim/graph)
 difftest(state_air_crest_exit_oracle air_crest_exit_oracle.cpp)
 target_link_libraries(state_air_crest_exit_oracle PRIVATE swingoracle)
+difftest(state_dodge_oracle dodge_oracle.cpp)
+target_link_libraries(state_dodge_oracle PRIVATE swingoracle)
 difftest(state_jump_exit_oracle jump_exit_oracle.cpp)
 target_link_libraries(state_jump_exit_oracle PRIVATE swingoracle)
 difftest(state_air_crest_overledge_oracle air_crest_overledge_oracle.cpp)

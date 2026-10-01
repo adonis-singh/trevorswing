@@ -41,4 +41,8 @@ float ManagerSetLockout(WebZipManager& m, float lockout, bool inc);
 // 0x1162120: +0x5c = 3 while +0x48 < 3, else 4.
 void ManagerReZip4(WebZipManager& m);
 
+// 0x11620e0, from the traversal dodge's OnEnter: +0x4c += 1; once the three counters sum to 2 or more, the lockout
+// is at least 0.6 s (.rdata 0x530c28c).
+void ManagerDodge(WebZipManager& m);
+
 }  // namespace msm2::zip

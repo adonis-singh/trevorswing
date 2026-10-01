@@ -81,7 +81,10 @@ Ported: `AirMotionDodge` in port/state/air_motion.cpp (vf41 prologue, vf46, vf49
 reached from vf41). Jump's vf47 0x1221550 is `jmp [vtable+0x170]`, so the dodge's vf46 also answers inside
 vf56. state_air_motion runs dodge frames in sessions that have both the vf41 `crest` dump of air_crest.spec
 (it covers +0x3a0..+0x3d0; state-machine.spec's `drv` is 0x3c0) and the hooks below; other sessions count
-them as skipped. vf26 0x13889a0 and vf29 0x1388970 are ported (DodgeVf26/DodgeVf29, port/state/air_exit.cpp); state_air_exit
+them as skipped. vf26 0x13889a0, vf29 0x1388970, OnEnter 0x1388420 and OnExit 0x13884f0 are ported (port/state/traversal_dodge.cpp,
+msm2/state_dodge.h; OnEnter's tail 0x11620e0 is zip::ManagerDodge). Exe oracle `state_dodge_oracle` (OnEnter and
+OnExit with the Jump base and the fall mode stubbed, both tails real): 1,000,000 cases, 7,000,000 checks, 0
+mismatches, 13/13 mutations caught. state_air_exit
 runs dodge frames (dev/air_dodge 57,893 checks, 0 mismatches). state_fall_update runs them too (the prologue
 `DodgeFaceStick` before the hooked base vf41, with +0x3cc tracked per driver from OnEnter 0x1388420, which clears
 it): dev/air_dodge 73 Motion and 73 Update dodge calls, 0 mismatches. The prologue is untested in effect: on every
