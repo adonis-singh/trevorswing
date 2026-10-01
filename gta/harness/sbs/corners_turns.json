@@ -3,13 +3,13 @@
   "pad": "harness/pads/testset/corners_turns.pad",
   "hero": "peter",
   "spot": {
-    "x": 74.5,
-    "y": -829.5,
-    "z": 88.5,
-    "heading": 191.2,
-    "edge_back": 0.2
+    "x": -327.5,
+    "y": -615.5,
+    "z": 58.47,
+    "heading": 270.0,
+    "edge_back": 5.0
   },
-  "spot_source": "same roof as sbs/high_swings.json (corners_turns opens like high_swings from save peter_tower: camera turn, A + stick forward at row 90, RT at 128)",
+  "spot_source": "sbs_spot.py sbs/corners_turns.json (best of the path match): the recording's path holds on the heightmap to script frame 420 with 3 misses, 130 of 208 checks within the tight tolerances",
   "clock": [
     14,
     0

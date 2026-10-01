@@ -216,23 +216,32 @@ def decode(video: Path, wanted: list[int]):
     p.kill()
 
 
-def msm2_side(sdir: Path, scratch: Path) -> tuple[dict, dict]:
+SCRATCH = ROOT / "data/scratch/sidebyside"
+HEAVY = str(ROOT / "tools/heavy.sh")  # the exports load the whole rec.bin
+
+
+def msm2_export(sdir: Path) -> tuple[Path, int]:
+    """The recording's sidebyside.py export (cached per session.json hash) and its script start frame."""
+    rec = hashlib.sha1((sdir / "session.json").read_bytes()).hexdigest()[:10]
+    export = SCRATCH / f"{sdir.name}_{rec}_game.csv"
+    if not export.exists():
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        subprocess.run([HEAVY, sys.executable, str(ROOT / "harness/sidebyside.py"), "--export", str(sdir), str(export)],
+                       check=True, cwd=ROOT / "harness")
+    return export, json.loads((sdir / "session.json").read_text())["script_start_frame"]
+
+
+def msm2_side(sdir: Path) -> tuple[dict, dict]:
     """script frame -> video frame, and script frame -> (state, speed, camera distance) from the recording."""
     vmap = {}
     for r in csv.DictReader(open(sdir / "video_map.csv")):
         if r["script_frame"]:
             vmap.setdefault(int(r["script_frame"]), int(r["video_frame"]))
-    rec = hashlib.sha1((sdir / "session.json").read_bytes()).hexdigest()[:10]
-    export = scratch / f"{sdir.name}_{rec}_game.csv"
-    camf = scratch / f"{sdir.name}_{rec}_cam.csv"
-    heavy = str(ROOT / "tools/heavy.sh")  # both load the whole rec.bin
-    if not export.exists():
-        subprocess.run([heavy, sys.executable, str(ROOT / "harness/sidebyside.py"), "--export", str(sdir), str(export)],
-                       check=True, cwd=ROOT / "harness")
+    export, s0 = msm2_export(sdir)
+    camf = export.with_name(export.name.replace("_game.csv", "_cam.csv"))
     if not camf.exists():
-        subprocess.run([heavy, sys.executable, __file__, "msm2cam", str(sdir), str(camf)], check=True)
+        subprocess.run([HEAVY, sys.executable, __file__, "msm2cam", str(sdir), str(camf)], check=True)
     cam = {int(r["frame"]): float(r["dist"]) for r in csv.DictReader(open(camf))}
-    s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
     track = {}
     for r in csv.DictReader(open(export)):
         if not r["vx"]:  # last frame: no finite difference
@@ -318,11 +327,9 @@ def render(gdir: Path, name: str, s_from: int | None, s_to: int | None, out: Pat
     if cfg["pad"] != meta["pad"]:
         raise RuntimeError(f"sbs/{name}.json pad {cfg['pad']} differs from the run's {meta['pad']}")
     msdir = ROOT / cfg["msm2"]
-    scratch = ROOT / "data/scratch/sidebyside"
-    scratch.mkdir(parents=True, exist_ok=True)
     rows = pad_rows(ROOT / meta["pad"])
     turn_row = next(i for i, r in enumerate(rows) if int(r[5]) or int(r[6]))
-    mv, mt = msm2_side(msdir, scratch)
+    mv, mt = msm2_side(msdir)
     gv, gt, latency_ms = gta_side(gdir, name, meta, turn_row)
     s_from = cfg["window"][0] if s_from is None else s_from
     s_to = cfg["window"][1] if s_to is None else s_to
