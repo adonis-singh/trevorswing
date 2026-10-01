@@ -38,6 +38,7 @@
 #include "tse/gta_timer.h"
 #include "tse/heightmap.h"
 #include "tse/renderer.h"
+#include "tse/simd.h"
 #include "tse/wind.h"
 
 using namespace tse;
@@ -91,6 +92,7 @@ struct GameAudioWorld final : audio::EngineAudio::World {
 }  // namespace
 
 int main(int argc, char** argv) {
+    simd::setcsr(kGtaMxcsr);
     if (argc < 16)
         fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --gta <dir> --tuning <.tst> "
               "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER] [--audio <export dir>]");

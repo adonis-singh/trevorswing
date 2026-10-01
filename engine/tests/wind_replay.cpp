@@ -17,6 +17,8 @@
 
 #include "../../tests/common/recording.h"
 #include "lift_replay.h"
+#include "tse/gta_image.h"
+#include "tse/simd.h"
 #include "tse/weather.h"
 #include "tse/wind.h"
 #include "../src/core/lifted/teb.h"
@@ -118,6 +120,7 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--calls")) maxCalls = std::strtoull(argv[i + 1], nullptr, 0);
         else if (!std::strcmp(argv[i], "--missing")) missingPath = argv[i + 1];
     }
+    tse::simd::setcsr(tse::kGtaMxcsr);
     ts::Recording rec = ts::Recording::load(dir);
     const ts::HookDef* update = rec.hook_by_name("wind_update");
     if (!update) {
