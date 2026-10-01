@@ -335,6 +335,7 @@ int main(int argc, char** argv) {
   uint64_t calls_missing = 0, complete = 0, drain_faults = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
   auto calls = rec.calls("veh_ai");
+  std::map<uint64_t, uint64_t> by_rdx;  // 0xdd2140's edx: full intelligence update (0xf68200 bl) or not
   size_t n = 0;
   for (auto& c : calls) {
     if (n++ == max_calls) break;
@@ -353,10 +354,12 @@ int main(int argc, char** argv) {
       m.map(snap, heap);
       g_missing_call.clear();
       g_data_call.clear();
+      // A .data page is covered by the snapshot or by a dump spanning all of it; the rest of a partly dumped page
+      // holds the dump exe's values (other process, other keys), so reading it is a missing page.
       std::set<uint64_t> covered = snap_data;
       for (auto* d : memory_dumps(*c.pre))
         if (in_live(d->addr))
-          for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
+          for (uint64_t p = (d->addr + 0xfff) & ~0xfffull; p + 0x1000 <= d->addr + d->data.size(); p += 0x1000)
             covered.insert(p - g_live + g_exe.base);
       for (uint64_t q : kQueues) {
         covered.insert((g_exe.base + q + kQueueCount) & ~0xfffull);
@@ -368,6 +371,7 @@ int main(int argc, char** argv) {
     };
     prepare();
     auto& r = c.pre_regs();
+    by_rdx[r.rdx]++;
     auto posts = memory_dumps(*c.post);
     std::vector<std::vector<uint8_t>> gots(posts.size());
     volatile bool stepped = false;
@@ -468,6 +472,9 @@ int main(int argc, char** argv) {
               "heap pages, %zu .data pages not covered, %zu snapshot pages\n",
               std::min(n, calls.size()), (unsigned long)complete, (unsigned long)drain_faults,
               (unsigned long)calls_missing, missing_pages.size(), missing_data.size(), snap.size());
+  std::printf("  calls by rdx:");
+  for (auto [v, k] : by_rdx) std::printf(" %#lx:%lu", (unsigned long)v, (unsigned long)k);
+  std::printf("\n");
   if (missing_out) {
     FILE* f = std::fopen(missing_out, "w");
     for (auto& [p, k] : missing_pages) std::fprintf(f, "%lx\n", (unsigned long)p);

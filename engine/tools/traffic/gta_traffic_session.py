@@ -33,7 +33,7 @@ def fetch_snapshot(name, rounds=40):
     snap.write_bytes(b"")
     have = set()
     for r in range(rounds):
-        p = subprocess.run([str(REPLAY), str(rec), str(DUMP), "--calls", "150", "--missing", str(miss)], capture_output=True, text=True,
+        p = subprocess.run([str(REPLAY), str(rec), str(DUMP), "--calls", "400", "--missing", str(miss)], capture_output=True, text=True,
                            errors="replace", timeout=1800)
         if p.returncode not in (0, 1):
             sys.exit(f"snapshot round {r}: replay failed ({p.returncode}): {p.stderr.strip()[-2000:]}")

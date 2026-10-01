@@ -4,12 +4,13 @@
 # deferred work); the world's control pass 0xc50bf0 drains the queues later with 0xf7a350. The graph dump follows
 # pointers from the vehicle three hops (intelligence, tasks, scanned neighbours) so the state that changes every
 # frame is recorded per call; everything else comes from the snapshot. Intelligence +0x7c8 task manager: active tree
-# index +0x10, task pointers +0x20.
+# index +0x10, task pointers +0x20. dl = 1 is the full update (0xf68200 skips the scanners and task tree with 0);
+# traffic_2 had dl = 1 in 144 of 898 calls (about 121 calls per frame).
 hook veh_ai dd2140
-  sample 397
+  sample 131
   pre regs
   pre stack rsp 0x400
-  graph veh rcx 0x2000 3 400
+  graph veh rcx 0x2000 3 200
   pre timer img+0x2e97260 0x20
   pre slices img+0x44c14e0 0xc0
   post regs
