@@ -142,6 +142,21 @@ def main():
             same.append(rva)
         else:
             differ.append((rva, filev, c))
+    # a logged read is the first 4 bytes of an access up to 16 bytes wide (0x1b62699 reads the mask word +8 of
+    # .data 0x481dfd0 with an 8-byte load at +4): the rest of the access from the page bytes before the call
+    logged = set(vals)
+    for a in sorted(a for a in logged if in_image(a)):
+        for w in range(a + 4, a + 16, 4):
+            rva, p = w - base, pages.get(w & ~0xfff)
+            o = rva - dva
+            if w in logged or p is None or not 0 <= o < dvsize or (w & 0xfff) > 0xffc:
+                continue
+            logged.add(w)
+            filev = struct.unpack_from("<I", draw + bytes(4), o)[0] if o + 4 <= len(draw) else 0
+            pv = struct.unpack_from("<I", p, w & 0xfff)[0]
+            if pv != filev:
+                differ.append((rva, filev, collections.Counter({pv: 1})))
+    differ.sort(key=lambda d: d[0])
     print(f".data words read first: {len(same) + len(differ)}, {len(same)} hold the exe file's value in every call")
     for rva, filev, c in differ:
         vs = " ".join(f"{v:08x}" for v, _ in c.most_common(3))
