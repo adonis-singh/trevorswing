@@ -487,7 +487,7 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
         # the host's feet are kPedOrigin (1 m) below the ped origin; MSM2's pitch_pivot sits ~0.02 m above the feet
         pivot = [float(r["x"]), float(r["y"]), float(r["z"]) - 0.98]
         eye = [float(r[k]) for k in ("cam_x", "cam_y", "cam_z")]
-        track[s] = (r["host"], speed, math.dist(eye, pivot), anim, pivot, eye)
+        track[s] = (r["host"], speed, math.dist(eye, pivot), anim, pivot, eye, r["anim_playing"] == "1")
     return vmap, track, latency_us / 1000
 
 
@@ -571,6 +571,9 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
 
     info = {"out": str(out), left: str(lsrc.relative_to(ROOT)), "frames": len(ss), "script_frames": [ss[0], ss[-1]],
             "gta_latency_ms": round(latency_ms, 1), "events": {left: events(mt), "host": events(gt)},
+            # a traversal clip that never plays leaves Trevor in his bind pose (00:15-01:45, coords mode)
+            "host_anim_playing": "%d/%d" % (sum(gt[t][6] for t in ss if t in gt and gt[t][0] != "gta"),
+                                            sum(1 for t in ss if t in gt and gt[t][0] != "gta")),
             "camera_m": {k: [[t, round(tr[t][2], 2)] for t in ss[::30] if t in tr and tr[t][2] is not None]
                          for k, tr in ((left, mt), ("host", gt))}}
     if left == "engine":
