@@ -648,7 +648,7 @@ private:
         // The zip and the jump action are both the A press.
         bool Pressed(uint32_t action, float window) override {
             if (action != msm2::zip::kActZip) throw std::runtime_error("zip press query for action " + std::to_string(action));
-            return o->now_ - o->lastJump_ <= window;
+            return o->lastJump_ != o->consumedJump_ && o->now_ - o->lastJump_ <= window;
         }
         void Consume(uint32_t action) override {
             if (action != 0xd69724b0) throw std::runtime_error("zip consumed action " + std::to_string(action));
