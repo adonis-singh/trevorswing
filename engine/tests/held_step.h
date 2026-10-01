@@ -217,12 +217,14 @@ inline size_t diff(const char* what, const Memory& a, const Memory& b, const Mem
 }
 
 // The call under test. setup runs once after the images are mapped (import slots, the translation's TEB); original
-// and translation each run the call on the registers of the held call. A call without a translation yet (lifted from
+// and translation each run the call on the registers of the held call; placed (optional) runs each time the pages
+// are placed, before the first snapshot and both runs. A call without a translation yet (lifted from
 // its --trace) runs only --missing and --trace.
 struct Call {
     const char* hook;
     std::vector<std::pair<uint64_t, uint64_t>> serial;  // job count (u32 = 0) / inline flag (u8 = 1) rvas
     std::function<void(const ts::Regs&)> setup, original, translation;
+    std::function<void()> placed;  // after the pages are placed for each run (code of other modules in pre.bin)
 };
 
 inline int heldStepMain(int argc, char** argv, const Call& call) {
@@ -274,8 +276,10 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     std::printf("%s: %zu pages\n", call.hook, pre.size());
 
     place(pre);
+    if (call.placed) call.placed();
     const Memory before = takeDown(pre);
     place(pre);
+    if (call.placed) call.placed();
     if (traceOut) g_trace = (uint8_t*)calloc(g_exe.size / 8 + 1, 1);
     int code = sigsetjmp(g_callJmp, 1);
     if (code == 0) {
@@ -315,6 +319,7 @@ inline int heldStepMain(int argc, char** argv, const Call& call) {
     }
 
     place(pre);
+    if (call.placed) call.placed();
     code = sigsetjmp(g_callJmp, 1);
     if (code == 0) {
         alarm(kCallSeconds);
