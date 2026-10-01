@@ -12,7 +12,8 @@ data/recordings/gta/<visscan_recording>), the sky dome height 0x1441526a4, the g
 occlusion buffers, viewports and occluder lists (see occlusion), the lights
 state at [0x143d39ec0]+0x1000 (+0x1008, +0x100c scale LOD light distances) and the timecycle frame's
 light_falloff_mult / lodlight_range_mult ([0x14481c8c0]+0x68c). Once: lights.cutoff defaults 0x143d3ef70, the fade multipliers at
-[0x143d39ec0]+0x1410, globals 0x142888668..0x142888688, 0x14481c36c, 0x14481c3a0, 0x1447125b4.
+[0x143d39ec0]+0x1410, globals 0x142888668..0x142888688, 0x14481c36c, 0x14481c3a0, 0x1447125b4, and the SSAO technique
+0x142886448 (the switch at 0x3473f0: 1 and 10 fn_347c90, 2 fn_348810, 3 fn_348d70, 4..6 fn_349480).
 
 Usage: gta_lights_peek.py --out data/engine/oracle/lights_peek.json [--shots persp_street_level:2300:EXTRASUNNY,...]
 """
@@ -241,6 +242,7 @@ def session(shots, out):
     g["g_481c36c"] = floats(peek("img+0x481c36c", 4))
     g["g_481c3a0"] = floats(peek("img+0x481c3a0", 16))
     g["lightning_47125b4"] = floats(peek("img+0x47125b4", 4))
+    g["ssao_technique_2886448"] = struct.unpack("<i", peek("img+0x2886448", 4))[0]
     weather = None
     for s in shots:
         name, hhmm, w = s.split(":")
