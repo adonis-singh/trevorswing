@@ -121,6 +121,18 @@ is placed at its curve middle (t 0.5, through the object's matrix), any other at
 faces the ledge direction (LedgeRef_Build at t), turned around (and +0x3c set) when that points away from the
 hero; markup bytes are {+0x12e == 0, +0x12f, +0x130, +0x131}. Oracle: freerun_targets_oracle.
 
+TargetList (0x109d730, args h, config, origin, dir, list, count) returns the markup target when there is one.
+Otherwise it zeroes the 4-entry list and fits the candidates in order with the request {alongNear 1, alongMax
+config +0x10, dy config +0x14..+0x18, facing 0.4, side 0, reach config +0x58..+0x64 (+0x70..+0x7c from the
+second free run on, +0x631c >= 2), kind 4 allowed, both tests}. It stops at the first candidate beyond alongMax
+(+4 for FlagB paths when the perch path has flag 0xb, +0x6325), and skips the kept fit and step-up candidates
+while they are clear unless perched. A fit within 1.5 m (flat) that is level (dy in (-0.25, 0.42)), two-sided,
+reversed and not Ahead stays out of the list. Under 0.42 m up, a fit also needs a flat distance of at least 0.5
+and 3 - 2 Clamp01((dy + 4) / 3.5). Fits that pass both ledge scans go to InsertTarget. A fit that stays out
+lends its markup's first link id when markup +0x131 is set (up to 8), and later candidates with that entity id
+are fitted with force. If the list stays empty, the markup target of the last too-close or lending candidate
+replaces it. The FlagB +4 is added to and then subtracted from the request, so its rounding carries over.
+
 The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
 NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
 four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.

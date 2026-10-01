@@ -145,7 +145,7 @@ FitStatus Fit(const FreeRunTargeting& h, const FitRequest& rq, const SegCandidat
     if (!(d >= sf(0.0f))) return kFitRejected;
   }
   uint8_t mk[4];
-  const bool hasMarkup = w.markupBytes(s.markup, mk);
+  const bool hasMarkup = w.scoreMarkup(s.markup, mk) != 0;
   out->target.entity = w.entityId(c.e.handle);
   out->target.facing = facing;
   out->target.point = point;
@@ -461,7 +461,7 @@ bool MarkupTarget(const FreeRunTargeting& h, const Vec3& origin, uint64_t entity
   if (!entity) entity = w.trackerTarget();
   if (!entity) {
     if (!h.fit.clear) return false;
-    entity = w.fitEntity(h.fit);
+    entity = w.entityOf(h.fit.entity);
     if (!entity) return false;
   }
   uint8_t bytes[4];
@@ -496,7 +496,7 @@ bool MarkupTarget(const FreeRunTargeting& h, const Vec3& origin, uint64_t entity
   const Vec3 f = FlatDir(sf(bestP.x) - origin.x, sf(bestP.z) - origin.z);
   const bool reversed = sf(rd.z) * f.z + sf(rd.x) * f.x > sf(0.0f);
   *out = {};
-  out->entity = w.entityId(best);
+  out->entity = w.linkId(best);
   out->point = bestP;
   out->t = bestT;
   out->facing = reversed ? Vec3{float(-sf(rd.x)), float(-sf(rd.y)), float(-sf(rd.z))} : rd;
@@ -506,6 +506,72 @@ bool MarkupTarget(const FreeRunTargeting& h, const Vec3& origin, uint64_t entity
   out->markup[1] = bytes[1], out->markup[2] = bytes[2], out->markup[3] = bytes[3];
   *count = 1;
   return true;
+}
+
+void TargetList(const FreeRunTargeting& h, const FreeRunConfig& cfg, const Vec3& origin, const Vec3& dir,
+                FitTarget out[4], uint32_t* count, TargetWorld& w) {
+  if (MarkupTarget(h, origin, 0, out, count, w)) return;
+  const bool first = h.runCount < 2;
+  FitRequest rq{};
+  rq.origin = origin, rq.dir = dir;
+  rq.alongNear = 1.0f;
+  rq.alongMax = cfg.searchAlong, rq.dyMin = cfg.targetDyMin, rq.dyMax = cfg.searchDy;
+  rq.facingMin = 0.4f, rq.sideMin = 0.0f;
+  rq.reachNear = first ? cfg.targetReachNear : cfg.targetReachNear2;
+  rq.reachFar = first ? cfg.searchLateral : cfg.searchLateral2;
+  rq.reachDist = first ? cfg.targetReachDist : cfg.targetReachDist2;
+  rq.reachOblique = first ? cfg.targetReachOblique : cfg.targetReachOblique2;
+  rq.allowKind4 = rq.needBoth = 1;
+  TargetRank ranks[4];
+  for (TargetRank& r : ranks) r = {-1e30f, -1e30f, 1e30f, 0, {}};
+  uint32_t seen[8] = {}, seenCount = 0, fallback = 0;
+  std::memset(out, 0, 4 * sizeof *out);
+  *count = 0;
+  for (uint32_t i = 0; i < h.candCount; ++i) {
+    const SegCandidate& c = h.cand[i];
+    const CandidateScore& s = h.score[i];
+    const Vec3& p = c.e.point;
+    const sf along = ((sf(p.x) - origin.x) * dir.x + (sf(p.y) - origin.y) * dir.y) + (sf(p.z) - origin.z) * dir.z;
+    const sf extra = h.perchFlagB && (s.flags & kScoreFlagB) ? sf(4.0f) : sf(0.0f);
+    if (along > extra + rq.alongMax) break;
+    if (!h.perched && ((h.fit.clear && i == h.fit.index) || (h.stepUp.clear && i == h.stepUp.index))) continue;
+    bool known = false;
+    for (uint32_t j = 0; j < seenCount; ++j)
+      if (seen[j] == w.entityId(c.e.handle)) known = true;
+    rq.alongMax = float(extra + rq.alongMax);
+    FitResult r;
+    const FitStatus status = Fit(h, rq, c, s, i, &r, known, w);
+    rq.alongMax = float(sf(rq.alongMax) - extra);
+    if (status == kFitTooClose) fallback = w.entityId(c.e.handle);
+    if (status != kFit) continue;
+    FitTarget& t = r.target;
+    const sf dy = sf(t.point.y) - origin.y;
+    bool insert;
+    if (sf(r.flatDist) >= sf(1.5f))
+      insert = true;
+    else if (r.ahead && !t.twoSided)
+      insert = false;
+    else
+      insert = h.perched || !(dy > sf(-0.25f)) || dy >= sf(0.42f) || r.ahead || !t.twoSided || !t.reversed;
+    const sf dx = sf(t.point.x) - origin.x, dz = sf(t.point.z) - origin.z;
+    const sf flat = FlatLen(dx, dz, fmax_sse(fabs_bits(dz), fabs_bits(dx)));
+    if (!(dy > sf(0.42f))) {
+      if (!(flat >= sf(0.5f)) && !(dy >= sf(0.42f))) continue;
+      const sf high = fmin_sse(fmax_sse((dy - sf(-4.0f)) * sf(0.285714298f), sf(0.0f)), sf(1.0f));
+      if (!(flat >= sf(3.0f) - (high + high))) continue;
+    }
+    if (!ClearOfLedgesBeyond(h, rq, t) || !ClearOfLedgesAbove(h, rq, t)) continue;
+    if (insert) InsertTarget(h, cfg, rq, out, ranks, 4, count, r);
+    if (seenCount >= 8 || insert) continue;
+    uint8_t mk[4];
+    const uint64_t markup = w.scoreMarkup(s.markup, mk);
+    if (!markup || !mk[3]) continue;
+    const uint64_t link = w.link(markup, 0);
+    if (!link) continue;
+    seen[seenCount++] = w.linkId(link);
+    fallback = w.entityId(c.e.handle);
+  }
+  if (!*count && fallback) MarkupTarget(h, origin, w.entityOf(fallback), out, count, w);
 }
 
 bool ClearOfLedgesBeyond(const FreeRunTargeting& h, const FitRequest& rq, FitTarget& t) {

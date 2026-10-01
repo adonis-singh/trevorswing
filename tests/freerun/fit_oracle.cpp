@@ -123,11 +123,11 @@ struct World final : FitWorld, ValidationWorld {
     val(0, handle);
     return entity_id(handle);
   }
-  bool markupBytes(uint32_t handle, uint8_t out[4]) override {
+  uint64_t scoreMarkup(uint32_t handle, uint8_t out[4]) override {
     val(0, handle);
-    if (!has_markup(handle)) return false;
+    if (!has_markup(handle)) return 0;
     std::memcpy(out, g_markup + 0x12e, 4);
-    return true;
+    return reinterpret_cast<uint64_t>(g_markup);
   }
 };
 

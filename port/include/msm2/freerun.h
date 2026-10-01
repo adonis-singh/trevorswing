@@ -112,19 +112,27 @@ struct FreeRunConfig {
   uint8_t _00[8];
   float stepUpDy;         // +0x08 step-up fits (0x109ec40): dy from 0.42 up to this
   float stepUpAlong;      // +0x0c and along up to this
-  float searchAlong;      // +0x10 search box: along the stick up to this + 1
-  uint8_t _14[4];
-  float searchDy;         // +0x18 and +-(this + 1) vertically
+  float searchAlong;      // +0x10 search box: along the stick up to this + 1; the target list's alongMax
+  float targetDyMin;      // +0x14 the target list's dyMin
+  float searchDy;         // +0x18 and +-(this + 1) vertically; the target list's dyMax
   uint8_t _1c[0x24];
   float reachNear;        // +0x40 the fit requests' reach (FitRequest +0x48..+0x54)
   float reachFar;         // +0x44
   float reachDist;        // +0x48
   float reachOblique;     // +0x4c
-  uint8_t _50[0xc];
-  float searchLateral;    // +0x5c lateral + 1 (at most one free run so far, +0x631c < 2)
-  uint8_t _60[0x14];
-  float searchLateral2;   // +0x74 lateral + 1 from the second on
-  uint8_t _78[0x44];
+  uint8_t _50[8];
+  // The target list's reach (FitRequest +0x48..+0x54) while at most one free run so far (+0x631c < 2); its
+  // reachFar is also the search box's lateral + 1.
+  float targetReachNear;  // +0x58
+  float searchLateral;    // +0x5c
+  float targetReachDist;  // +0x60
+  float targetReachOblique;  // +0x64
+  uint8_t _68[8];
+  float targetReachNear2;    // +0x70 the same from the second free run on
+  float searchLateral2;      // +0x74
+  float targetReachDist2;    // +0x78
+  float targetReachOblique2;  // +0x7c
+  uint8_t _80[0x3c];
   float directedLateral;  // +0xbc directed search (0x10a0380): lateral + 1
   float directedAlong;    // +0xc0 along + 1; negative: the target distance + 1
   uint8_t _c4[4];
@@ -187,9 +195,12 @@ struct FreeRunTargeting {
   uint8_t _5d15[0x6308 - 0x5d15];
   uint32_t directedTarget;                // +0x6308 entity handle of the directed search (0 = directedDir)
   Vec3 directedDir;                       // +0x630c its flat direction (written toward the target)
-  uint8_t _6318[0x6324 - 0x6318];
+  uint8_t _6318[4];
+  uint32_t runCount;                      // +0x631c free runs so far
+  uint8_t _6320[4];
   uint8_t perched;                        // +0x6324 the search checks the perch instead of fitting
-  uint8_t _6325[3];
+  uint8_t perchFlagB;                     // +0x6325 the perch path's flag 0xb
+  uint8_t _6326[2];
 };
 #pragma pack(pop)
 static_assert(offsetof(FreeRunTargeting, frame) == 0x54 && offsetof(FreeRunTargeting, pointOverride) == 0x118);
@@ -248,9 +259,9 @@ void DirectedCandidates(FreeRunTargeting& h, const FreeRunConfig& cfg, DirectedW
 
 struct FitWorld {
   virtual uint32_t entityId(uint64_t handle) = 0;  // *0x34d2e50(&handle)
-  // 0x29bd7b0 on the score's markup handle: the component's bytes +0x12e..+0x131. False when it resolves to
-  // nothing.
-  virtual bool markupBytes(uint32_t handle, uint8_t out[4]) = 0;
+  // 0x29bd7b0 on the score's markup handle: the component (0 when it resolves to nothing) and its bytes
+  // +0x12e..+0x131.
+  virtual uint64_t scoreMarkup(uint32_t handle, uint8_t out[4]) = 0;
 };
 
 // 0x10a59f0: whether candidate c (score s, list index) can be mounted from rq.origin heading rq.dir; out is
@@ -317,7 +328,7 @@ bool InsertTarget(const FreeRunTargeting& h, const FreeRunConfig& cfg, const Fit
 // The engine calls of MarkupTarget. Entities are opaque pointers.
 struct MarkupWorld {
   virtual uint64_t trackerTarget() = 0;                            // 0xf2fde0([cache+0x250])
-  virtual uint64_t fitEntity(const FitTarget& t) = 0;              // 0x28a8970(&t)
+  virtual uint64_t entityOf(uint32_t id) = 0;                      // 0x28a8970(&id)
   virtual uint64_t markup(uint64_t entity, uint8_t bytes[4]) = 0;  // component 0xb1f0c00 (0 without), +0x12e..+0x131
   virtual uint32_t linkCount(uint64_t markup) = 0;                 // 0xf0f1e0
   virtual uint64_t link(uint64_t markup, uint32_t i) = 0;          // 0xf0f150
@@ -325,7 +336,7 @@ struct MarkupWorld {
   // With the LedgePath component 0xb1f8b70 and a kind 4 path object [entity] (+0x5f): its matrix (+0) and its curve
   // point at 0.5 (0x310f440 on +0x80).
   virtual bool ledgeMid(uint64_t entity, Mat4* m, Vec3* local) = 0;
-  virtual uint32_t entityId(uint64_t entity) = 0;                  // (+8 & 0x7ff) << 20 | (+0xc & 0xfffff)
+  virtual uint32_t linkId(uint64_t entity) = 0;                    // (+8 & 0x7ff) << 20 | (+0xc & 0xfffff)
   virtual Vec3 ledgeDir(uint64_t entity, float t) = 0;             // LedgeRef_Build 0xfa5300(0x34d2b10(entity), t) +0x10
 };
 
@@ -335,6 +346,16 @@ struct MarkupWorld {
 // ledge direction turned away from the hero. False (out untouched) without one.
 bool MarkupTarget(const FreeRunTargeting& h, const Vec3& origin, uint64_t entity, FitTarget* out, uint32_t* count,
                   MarkupWorld& w);
+
+struct TargetWorld : FitWorld, MarkupWorld {};
+
+// 0x109d730: the ranked list (up to 4, InsertTarget) of the candidates that fit from origin heading dir with the
+// target request (alongNear 1, along / dy and reach from the config, facing 0.4, kind 4 allowed, both tests),
+// pass both ledge scans and the near-height rule, in candidate order up to the first beyond alongMax (+4 for FlagB
+// paths with a FlagB perch). Fits that are not inserted lend their markup's first link to the fits after them; the
+// markup target replaces the list when it has one (first try) or when the list stays empty and a fit was too close.
+void TargetList(const FreeRunTargeting& h, const FreeRunConfig& cfg, const Vec3& origin, const Vec3& dir,
+                FitTarget out[4], uint32_t* count, TargetWorld& w);
 
 // The engine reads of 0x10a3a50.
 struct ScoreWorld : ledge::RefLookup {
