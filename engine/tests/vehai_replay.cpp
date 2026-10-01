@@ -15,7 +15,9 @@
 // --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and the targets of
 // indirect calls and jumps (site RVA, target) of the calls whose step ran to the end are written to out and
 // out.icalls (engine/tools/traffic/icall_sites.py turns them into lift.py --site arguments).
-//   tse_vehai_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out]
+// --twice: every call that ran to the end on covered memory runs a second time from the same memory, and the whole
+// writable state (heap runs and image sections) must be equal after both.
+//   tse_vehai_replay <recording dir> <GTA5_Enhanced.dump.exe> [--calls N] [--missing out] [--trace out] [--twice]
 #include <setjmp.h>
 #include <signal.h>
 #include <sys/time.h>
@@ -262,7 +264,17 @@ int main(int argc, char** argv) {
   size_t max_calls = SIZE_MAX;
   const char* missing_out = nullptr;
   const char* trace_out = nullptr;
-  for (int i = 3; i + 1 < argc; i += 2) {
+  bool twice = false;
+  for (int i = 3; i < argc; i += 2) {
+    if (!std::strcmp(argv[i], "--twice")) {
+      twice = true;
+      i--;
+      continue;
+    }
+    if (i + 1 >= argc) {
+      std::fprintf(stderr, "%s needs a value\n", argv[i]);
+      return 2;
+    }
     if (!std::strcmp(argv[i], "--calls")) max_calls = std::strtoull(argv[i + 1], nullptr, 0);
     else if (!std::strcmp(argv[i], "--missing")) missing_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
@@ -316,7 +328,7 @@ int main(int argc, char** argv) {
   std::set<uint64_t> executed;
   std::set<std::pair<uint64_t, uint64_t>> icalls;
 
-  ts::Checker vs_rec{"veh_ai original vs recording"};
+  ts::Checker vs_rec{"veh_ai original vs recording"}, vs_self{"veh_ai original vs original (--twice)"};
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, one_sided;
   std::map<uint64_t, uint64_t> missing_pages;
   std::set<uint64_t> missing_data;
@@ -326,29 +338,34 @@ int main(int argc, char** argv) {
   size_t n = 0;
   for (auto& c : calls) {
     if (n++ == max_calls) break;
-    for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
-    auto heap = place_pre(c);
-    std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
-    for (uint64_t q : kQueues) {
-      std::memset((void*)(g_exe.base + q + kQueueCount), 0, 4);
-      std::memset((void*)(g_exe.base + q + kQueueWorkers), 0, 4);
-    }
     Memory m;
-    m.map(snap, heap);
-    g_missing_call.clear();
-    g_data_call.clear();
-    std::set<uint64_t> covered = snap_data;
-    for (auto* d : memory_dumps(*c.pre))
-      if (in_live(d->addr))
-        for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
-          covered.insert(p - g_live + g_exe.base);
-    for (uint64_t q : kQueues) {
-      covered.insert((g_exe.base + q + kQueueCount) & ~0xfffull);
-      covered.insert((g_exe.base + q + kQueueWorkers) & ~0xfffull);
-    }
-    for (auto& w : writable)
-      for (uint64_t p = w.lo & ~0xfffull; p < w.hi; p += 0x1000)
-        if (!covered.count(p)) mprotect((void*)p, 0x1000, PROT_NONE);
+    // The call's starting memory: .data restored, the pre dumps, the bound IAT, empty serial queues, the heap of
+    // the snapshot and dumps; .data pages nothing covers are inaccessible (a read is a missing page).
+    auto prepare = [&] {
+      for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
+      auto heap = place_pre(c);
+      std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
+      for (uint64_t q : kQueues) {
+        std::memset((void*)(g_exe.base + q + kQueueCount), 0, 4);
+        std::memset((void*)(g_exe.base + q + kQueueWorkers), 0, 4);
+      }
+      m.map(snap, heap);
+      g_missing_call.clear();
+      g_data_call.clear();
+      std::set<uint64_t> covered = snap_data;
+      for (auto* d : memory_dumps(*c.pre))
+        if (in_live(d->addr))
+          for (uint64_t p = d->addr & ~0xfffull; p < d->addr + d->data.size(); p += 0x1000)
+            covered.insert(p - g_live + g_exe.base);
+      for (uint64_t q : kQueues) {
+        covered.insert((g_exe.base + q + kQueueCount) & ~0xfffull);
+        covered.insert((g_exe.base + q + kQueueWorkers) & ~0xfffull);
+      }
+      for (auto& w : writable)
+        for (uint64_t p = w.lo & ~0xfffull; p < w.hi; p += 0x1000)
+          if (!covered.count(p)) mprotect((void*)p, 0x1000, PROT_NONE);
+    };
+    prepare();
     auto& r = c.pre_regs();
     auto posts = memory_dumps(*c.post);
     std::vector<std::vector<uint8_t>> gots(posts.size());
@@ -413,6 +430,35 @@ int main(int argc, char** argv) {
                         (unsigned long)c.frame, label.c_str(), o, *(uint32_t*)&in[o], *(uint32_t*)&want[o],
                         *(uint32_t*)&got[o]);
     }
+    // --twice: a call that ran to the end on covered memory runs again from the same memory; every byte of the heap
+    // runs and of the writable sections must come out the same.
+    if (twice && !faulted && g_missing_call.empty() && g_data_call.empty()) {
+      std::vector<std::pair<uint64_t, std::vector<uint8_t>>> first;
+      for (auto [lo, hi] : m.runs) first.push_back({lo, {(const uint8_t*)lo, (const uint8_t*)hi}});
+      for (auto& w : writable) first.push_back({w.lo, {(const uint8_t*)w.lo, (const uint8_t*)w.hi}});
+      m.unmap();
+      prepare();
+      g_in_call = true;
+      bool faulted2 = sigsetjmp(g_call_jmp, 1) != 0;
+      if (!faulted2) {
+        setitimer(ITIMER_REAL, &watchdog, nullptr);
+        Args a = {r.rcx, r.rdx, r.r8, r.r9, g_exe.va(kStep), 0, r.xmm_u(2)};
+        invoke(&a);
+        Args d = {0, 0, 0, 0, g_exe.va(kDrain), 0, 0};
+        invoke(&d);
+      }
+      setitimer(ITIMER_REAL, &off, nullptr);
+      g_in_call = false;
+      for (auto& w : writable) mprotect((void*)(w.lo & ~0xfffull), w.hi - (w.lo & ~0xfffull), PROT_READ | PROT_WRITE);
+      if (faulted2) thread_setup();
+      uint64_t diff = 0;
+      for (auto& [lo, bytes] : first)
+        for (size_t o = 0; !faulted2 && o < bytes.size(); o++)
+          if (((const uint8_t*)lo)[o] != bytes[o] && diff++ < 4)
+            std::printf("    frame %lu twice: %#lx first %02x second %02x\n", (unsigned long)c.frame,
+                        (unsigned long)(lo + o), bytes[o], ((const uint8_t*)lo)[o]);
+      vs_self.eq_u32(!faulted2 && g_missing_call.empty() && diff == 0, 1, "whole state", c.frame);
+    }
     for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
     g_extra.clear();
     m.unmap();
@@ -453,5 +499,7 @@ int main(int argc, char** argv) {
     for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
     std::printf("\n");
   }
-  return vs_rec.report();
+  int rc = vs_rec.report();
+  if (twice) rc |= vs_self.report();
+  return rc;
 }
