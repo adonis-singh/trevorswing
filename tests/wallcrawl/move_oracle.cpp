@@ -1,10 +1,14 @@
-// Oracle test of port/wallcrawl/move.cpp: runs the original HeroStateWallCrawlMoveLocal motion 0x13eb1f0 (with
-// its real steer helpers 0x13eec30, 0x13ef150, 0x13edb70, 0x13ed250 and the math leaves) from Spider-Man2.exe
-// (mapped at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) and wallcrawl::Move on the same random
-// states. Every engine call (platform up, stick, stick-at-angle, the +0x118 object's vf+0xb0/vf+0x80, anim time,
-// facing request, tracker, component lookups, camera vf+0x80, RNG, facing sink) is patched to a recorder that
-// answers from the case; the port's MoveWorld answers from the same case. Compared: the whole 0x2a8-byte driver,
-// the ordered call logs with their arguments, and the facing sink. Needs the game files.
+// Oracle test of port/wallcrawl: runs the original HeroStateWallCrawlMoveLocal move batch 0x13ee5e0 from
+// Spider-Man2.exe (mapped at 0x140000000, CRT imports bound to Wine's ucrtbase.dll) through a fake driver vtable
+// whose vf19/vf27/vf28/vf29/vf31 are the real 0x13eb1f0/0x13eb1e0/0x13ec700/0x13ec820/0x13ed0e0 (with the real
+// steer helpers 0x13eec30, 0x13ef150, 0x13edb70, 0x13ed250, 0x13e7c20, 0x13ee820, 0x13ed940 and the math
+// leaves), and wallcrawl::Frame on the same random states. Every engine call (platform up, stick,
+// stick-at-angle, the +0x118 object's vf+0xb0/vf+0x80/vf+0x120, anim time and layers, clip entities and
+// parameters, root motion, facing request, tracker, component lookups, camera vf+0x80, RNG, facing sink, face
+// mode, TM bit, actor position, message fields and send) is patched to a recorder that answers from the case;
+// the port's MoveWorld answers from the same case. The speed config (vf30) comes from the case. Compared: the
+// whole 0x2a8-byte driver, the ordered call logs with their arguments, and the object's +0x80/+0x84. Needs the
+// game files.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -186,6 +190,25 @@ struct Case {
   float trkMag;
   Mat4 cam[2];
   uint32_t rnd;
+  // batch
+  bool animLayer;
+  int phaseLayer;  // 0 none, 1 layer 0, 2 layer 0x17
+  uint32_t phaseHash;
+  Vec3 phaseF;
+  bool paramA, paramB;
+  float valA, valB;
+  bool layer0;
+  float l0phase, l0len;
+  Quat rootQ[2];
+  Vec3 rootT[2];
+  Vec3 objPos;
+  uint32_t obj80, obj84;
+  uint32_t faceMode;
+  bool tmBit;
+  Vec3 rootMotion;
+  bool trkOk;
+  Vec3 trkDirOut, trkTarget, trkOffset;
+  Vec3 actorPos;
 };
 
 Case g_case;
@@ -202,13 +225,20 @@ void put(std::vector<uint32_t>& w, const T& v) {
   const uint32_t* p = (const uint32_t*)&v;
   w.insert(w.end(), p, p + sizeof(T) / 4);
 }
-enum { kUp, kStick, kStickAt, kHold, kObjX, kAnim, kFace, kTrkReady, kTrkSteer, kCam, kRand, kSetFacing };
+enum {
+  kUp, kStick, kStickAt, kHold, kObjX, kAnim, kFace, kTrkReady, kTrkSteer, kCam, kRand, kSetFacing,
+  kAnimLayer, kPhaseClip, kParam, kLayer0, kRoot, kObjPos, kObjTarget, kFaceMode, kTmBit, kRootMotion,
+  kTrkQuery, kActorPos, kMsg, kSend
+};
 const char* kNames[] = {"PlatformUp", "Stick", "StickAt", "ObjHold", "ObjXform", "AnimTime", "RequestFacing",
-                        "TrackerReady", "TrackerSteer", "CameraXform", "Random", "SetFacing"};
+                        "TrackerReady", "TrackerSteer", "CameraXform", "Random", "SetFacing", "AnimLayer",
+                        "PhaseClip", "ClipParam", "Layer0", "Root", "ObjPos", "ObjTarget", "FaceMode",
+                        "TmBit802_6", "RootMotion", "TrackerQuery", "ActorPosition", "MessageField",
+                        "SendMessage"};
 
 struct Log {
   std::vector<Call> calls;
-  int nUp = 0, nStick = 0, nCam = 0;
+  int nUp = 0, nStick = 0, nCam = 0, nRoot = 0;
   void add(int kind, std::vector<uint32_t> w) { calls.push_back({kind, std::move(w)}); }
 };
 Log g_olog;
@@ -230,6 +260,18 @@ struct FakeObj {
   uint8_t pad[0x100];
 };
 FakeObj g_obj118, g_camcomp, g_movercomp;
+void* g_drvvt[0x40];
+alignas(16) uint8_t g_tm[0x800];          // [driver+0x110]
+alignas(16) uint8_t g_schema[0x40];       // [driver+0xf8]
+alignas(16) uint8_t g_phasecomp[0x100];   // component 0xba9e3a0
+alignas(16) uint8_t g_phaseent[0x420];
+alignas(16) uint8_t g_l0ent[0x420];
+alignas(16) uint8_t g_layerent[0x10];
+alignas(16) Vec3 g_actorpos;
+uint32_t g_fieldHash[16];
+uint8_t g_fieldIdx[16];
+int g_nField;
+uint32_t& obj_word(size_t off) { return *(uint32_t*)((uint8_t*)&g_obj118 + off); }
 
 std::vector<uint32_t> stickArgs(const stick::Args& a, bool mag, bool ang) {
   std::vector<uint32_t> w;
@@ -334,6 +376,116 @@ MSABI void o_setfacing(void* obj, const Vec3* v, char c) {
   g_olog.add(kSetFacing, w);
 }
 
+MSABI const uint8_t* o_cfg(void*) { return (const uint8_t*)&g_case.env.cfg - 0x20; }
+MSABI void* o_animlayer(void* anim, uint32_t h) {
+  if (anim != g_animobj) std::abort();
+  g_olog.add(kAnimLayer, {h});
+  return g_case.animLayer ? g_layerent : nullptr;
+}
+MSABI void* o_phasecomp(void* list, void* ci) {
+  if ((list != g_actor + 0x58 && list != g_actor + 0x80) || (uint64_t)ci - g_exe.base != 0xba9e3a0) std::abort();
+  return g_phasecomp;
+}
+MSABI uint32_t* o_handle(void* list, uint32_t* out, uint32_t layer) {
+  if (list != g_phasecomp + 0x70 && list != g_animobj + 0x70) std::abort();
+  *out = layer + 0x100;
+  return out;
+}
+MSABI void* o_phaselookup(void* reg, uint32_t h) {
+  if ((uint64_t)reg - g_exe.base != 0xba9da60) std::abort();
+  const uint32_t layer = h - 0x100;
+  if (layer == 0) g_olog.add(kPhaseClip, {});
+  return (g_case.phaseLayer == 1 && layer == 0) || (g_case.phaseLayer == 2 && layer == 0x17) ? g_phaseent
+                                                                                             : nullptr;
+}
+MSABI uint64_t o_param(void* ent, float* v, uint32_t hash) {
+  if (ent != g_phaseent) std::abort();
+  std::vector<uint32_t> w{hash};
+  put(w, *v);
+  g_olog.add(kParam, w);
+  if (hash == 0xf8d44865 && g_case.paramA) *v = g_case.valA;
+  if (hash == 0xa1eeb2b6 && g_case.paramB) *v = g_case.valB;
+  return 0;
+}
+MSABI void* o_l0lookup(void* reg, uint32_t h) {
+  if ((uint64_t)reg - g_exe.base != 0xba9da60 || h != 0x100) std::abort();
+  g_olog.add(kLayer0, {});
+  return g_case.layer0 ? g_l0ent : nullptr;
+}
+MSABI void* o_root(void* anim, void* ent, uint8_t* out, float t0, float t1) {
+  if (anim != g_animobj || ent != g_l0ent) std::abort();
+  std::vector<uint32_t> w;
+  put(w, t0), put(w, t1);
+  g_olog.add(kRoot, w);
+  const int k = g_olog.nRoot++ & 1;
+  std::memcpy(out + 4, &g_case.rootQ[k], 16);
+  std::memcpy(out + 0x14, &g_case.rootT[k], 12);
+  return out;
+}
+MSABI Mat4* o_objpos(void* self, Mat4* out, int z) {
+  if (self != &g_obj118 || z != 0) std::abort();
+  g_olog.add(kObjPos, {});
+  std::memset(out, 0, sizeof *out);
+  out->r[3] = {g_case.objPos.x, g_case.objPos.y, g_case.objPos.z, 1.0f};
+  return out;
+}
+MSABI void o_objtarget(void* obj, int a, const Vec3* p, int b) {
+  if (obj != &g_obj118 || a != 0 || b != 0) std::abort();
+  std::vector<uint32_t> w;
+  put(w, *p);
+  g_olog.add(kObjTarget, w);
+}
+MSABI uint32_t o_facemode(void* obj) {
+  if (obj != g_faceobj) std::abort();
+  g_olog.add(kFaceMode, {});
+  return g_case.faceMode;
+}
+MSABI bool o_tmbit(void* tm) {
+  if (tm != g_tm) std::abort();
+  g_olog.add(kTmBit, {});
+  return g_case.tmBit;
+}
+MSABI uint8_t* o_rootmotion(void* anim, uint8_t* buf) {
+  if (anim != g_animobj) std::abort();
+  g_olog.add(kRootMotion, {});
+  std::memcpy(buf + 0x14, &g_case.rootMotion, 12);
+  return buf;
+}
+std::vector<uint32_t> trkArgs(const Vec3& disp, const Vec3& dir, const Vec3& target, const Vec3& offset,
+                              const Vec3& v2f8) {
+  std::vector<uint32_t> w;
+  put(w, disp), put(w, dir), put(w, target), put(w, offset), put(w, v2f8);
+  return w;
+}
+MSABI bool o_trkquery(void* actor, Vec3* disp, Vec3* dir, uint8_t a4, Vec3* target, Vec3* offset, uint8_t a7,
+                      float k, const Vec3* v2f8) {
+  if (actor != g_actor || a4 != 0 || a7 != 1 || k != 0.3f) std::abort();
+  g_olog.add(kTrkQuery, trkArgs(*disp, *dir, *target, *offset, *v2f8));
+  if (!g_case.trkOk) return false;
+  *dir = g_case.trkDirOut;
+  *target = g_case.trkTarget;
+  *offset = g_case.trkOffset;
+  return true;
+}
+MSABI const Vec3* o_actorpos(void*) {
+  g_olog.add(kActorPos, {});
+  g_actorpos = g_case.actorPos;
+  return &g_actorpos;
+}
+MSABI void o_msginit() {}
+MSABI const uint8_t* o_field(void* schema, uint32_t hash) {
+  if (schema != g_schema + 0x10) std::abort();
+  g_fieldHash[g_nField] = hash;
+  g_fieldIdx[g_nField] = uint8_t(g_nField);
+  return &g_fieldIdx[g_nField++];
+}
+MSABI void o_msgset(void*, uint32_t idx, const uint8_t* v, uint32_t size) {
+  std::vector<uint32_t> w{g_fieldHash[idx], size};
+  for (uint32_t i = 0; i < size; i += 4) w.push_back(*(const uint32_t*)(v + i));
+  g_olog.add(kMsg, w);
+}
+MSABI void o_send(void*, void*) { g_olog.add(kSend, {}); }
+
 void patch_all() {
   for (uint64_t s : {0x13eb37eull, 0x13eec67ull}) patch_call(s, (void*)&o_up);
   for (uint64_t s : {0x13eb781ull, 0x13eedc4ull}) patch_call(s, (void*)&o_stick);
@@ -352,6 +504,35 @@ void patch_all() {
   g_obj118.vt = g_objvt;
   g_camcomp.vt = g_camvt;
   g_movercomp.vt = g_camvt;
+
+  g_drvvt[0x98 / 8] = (void*)RVA(0x13eb1f0);
+  g_drvvt[0xd8 / 8] = (void*)RVA(0x13eb1e0);
+  g_drvvt[0xe0 / 8] = (void*)RVA(0x13ec700);
+  g_drvvt[0xe8 / 8] = (void*)RVA(0x13ec820);
+  g_drvvt[0xf0 / 8] = (void*)&o_cfg;
+  g_drvvt[0xf8 / 8] = (void*)RVA(0x13ed0e0);
+  patch_call(0x13ec735, (void*)&o_animlayer);
+  for (uint64_t s : {0x13e7c4bull, 0x13e7c56ull}) patch_call(s, (void*)&o_phasecomp);
+  for (uint64_t s : {0x13e7c8bull, 0x13ee85bull}) patch_call(s, (void*)&o_handle);
+  patch_call(0x13e7c9b, (void*)&o_phaselookup);
+  for (uint64_t s : {0x13e7cf4ull, 0x13e7d07ull}) patch_call(s, (void*)&o_param);
+  patch_call(0x13ee86d, (void*)&o_l0lookup);
+  for (uint64_t s : {0x13ee928ull, 0x13ee94dull}) patch_call(s, (void*)&o_root);
+  g_objvt[0x120 / 8] = (void*)&o_objpos;
+  patch_call(0x13eebb2, (void*)&o_objtarget);
+  patch_call(0x13ec7a8, (void*)&o_anim);
+  patch_call(0x13ed100, (void*)&o_facemode);
+  patch_call(0x13ed9aa, (void*)&o_tmbit);
+  for (uint64_t s : {0x13ecac8ull, 0x13eccbdull}) patch_call(s, (void*)&o_rootmotion);
+  patch_call(0x13ecc8d, (void*)&o_face);
+  patch_call(0x13ecf03, (void*)&o_trkquery);
+  for (uint64_t s : {0x13ecf13ull, 0x13ecf66ull}) patch_call(s, (void*)&o_actorpos);
+  patch_call(0x13ee645, (void*)&o_msginit);
+  for (uint64_t s : {0x13ee662ull, 0x13ee69dull, 0x13ee6d3ull, 0x13ee709ull, 0x13ee73full, 0x13ee775ull, 0x13ee7abull})
+    patch_call(s, (void*)&o_field);
+  for (uint64_t s : {0x13ee68aull, 0x13ee6c0ull, 0x13ee6f6ull, 0x13ee72cull, 0x13ee762ull, 0x13ee798ull, 0x13ee7ccull})
+    patch_call(s, (void*)&o_msgset);
+  patch_call(0x13ee7ea, (void*)&o_send);
 }
 
 // ---- port-side world ----------------------------------------------------------------------------------------
@@ -419,6 +600,81 @@ struct PortWorld : MoveWorld {
     put(w, v);
     log.add(kSetFacing, w);
   }
+
+  uint32_t obj80 = g_case.obj80, obj84 = g_case.obj84;
+  bool AnimLayer(uint32_t h) override {
+    log.add(kAnimLayer, {h});
+    return g_case.animLayer;
+  }
+  bool PhaseClip(uint32_t* hash, Vec3* f) override {
+    log.add(kPhaseClip, {});
+    if (!g_case.phaseLayer) return false;
+    *hash = g_case.phaseHash;
+    *f = g_case.phaseF;
+    return true;
+  }
+  void ClipParam(uint32_t hash, float* v) override {
+    std::vector<uint32_t> w{hash};
+    put(w, *v);
+    log.add(kParam, w);
+    if (hash == 0xf8d44865 && g_case.paramA) *v = g_case.valA;
+    if (hash == 0xa1eeb2b6 && g_case.paramB) *v = g_case.valB;
+  }
+  bool Layer0(float* phase, float* len) override {
+    log.add(kLayer0, {});
+    if (!g_case.layer0) return false;
+    *phase = g_case.l0phase;
+    *len = g_case.l0len;
+    return true;
+  }
+  void Root(float t0, float t1, Quat* q, Vec3* t) override {
+    std::vector<uint32_t> w;
+    put(w, t0), put(w, t1);
+    log.add(kRoot, w);
+    const int k = log.nRoot++ & 1;
+    *q = g_case.rootQ[k];
+    *t = g_case.rootT[k];
+  }
+  Vec3 ObjPos() override {
+    log.add(kObjPos, {});
+    return g_case.objPos;
+  }
+  void ObjMode(uint32_t m) override { obj84 = 2, obj80 = m; }
+  void ObjTarget(const Vec3& p) override {
+    std::vector<uint32_t> w;
+    put(w, p);
+    log.add(kObjTarget, w);
+  }
+  uint32_t FaceMode() override {
+    log.add(kFaceMode, {});
+    return g_case.faceMode;
+  }
+  bool TmBit802_6() override {
+    log.add(kTmBit, {});
+    return g_case.tmBit;
+  }
+  Vec3 RootMotion() override {
+    log.add(kRootMotion, {});
+    return g_case.rootMotion;
+  }
+  Vec3 ActorPosition() override {
+    log.add(kActorPos, {});
+    return g_case.actorPos;
+  }
+  bool TrackerQuery(Vec3* disp, Vec3* dir, Vec3* target, Vec3* offset, const Vec3& v2f8) override {
+    log.add(kTrkQuery, trkArgs(*disp, *dir, *target, *offset, v2f8));
+    if (!g_case.trkOk) return false;
+    *dir = g_case.trkDirOut;
+    *target = g_case.trkTarget;
+    *offset = g_case.trkOffset;
+    return true;
+  }
+  void MessageField(uint32_t hash, const void* v, uint32_t size) override {
+    std::vector<uint32_t> w{hash, size};
+    for (uint32_t i = 0; i < size; i += 4) w.push_back(*(const uint32_t*)((const uint8_t*)v + i));
+    log.add(kMsg, w);
+  }
+  void SendMessage() override { log.add(kSend, {}); }
 };
 
 // ---- random cases -------------------------------------------------------------------------------------------
@@ -454,6 +710,13 @@ void make_case(Rng& r, Case& c) {
   put_f(d, 0x294, r.chance(20) ? 0.0f : r.chance(3) ? __builtin_nanf("") : r.uni(-0.5f, 0.5f));
   put_f(d, 0x298, r.uni(-3.2f, 3.2f));
   for (int i = 0; i < 6; ++i) d[0x2a0 + i] = r.chance(i == 2 || i == 3 ? 25 : 50);
+  const int32_t modes[] = {0x17, 0x18, 0x19, 0x16, 0x1a};
+  const int32_t sm = modes[r.next() % 5];
+  std::memcpy(d + 0x1e8, &sm, 4);
+  put_f(d, 0x1f0, r.chance(10) ? 0.1f : r.uni(0.0f, 0.2f));
+  d[0x1f4] = r.chance(20);
+  d[0x1f5] = r.chance(60);
+  put_f(d, 0x28c, r.uni(0.0f, 1.0f));
 
   MoveEnv& e = c.env;
   e.moverUp = r.near(W.r[2]);
@@ -492,6 +755,51 @@ void make_case(Rng& r, Case& c) {
   c.cam[0] = ToMat4(r.rot(), r);
   c.cam[1] = r.chance(70) ? c.cam[0] : ToMat4(r.rot(), r);
   c.rnd = uint32_t(r.next());
+
+  if (d[0x2a2]) e.hasObj = true;
+  e.moverPos = r.v(50.0f);
+  e.moverNormal = r.near(W.r[2]);
+  e.moverStep = r.v(0.3f);
+  const Vec3 mv = r.v(0.3f);
+  e.moverPrev = {e.moverPos.x - mv.x - e.moverStep.x, e.moverPos.y - mv.y - e.moverStep.y,
+                 e.moverPos.z - mv.z - e.moverStep.z};
+  e.moverDt = r.chance(5) ? 0.0f : r.uni(0.005f, 0.05f);
+  const float slow[] = {0.0f, 1e-5f, 1.0f, 1.5f};
+  SpeedConfig& g = e.cfg;
+  g.slowMag = r.chance(25) ? slow[r.next() % 4] : r.uni(0.1f, 0.9f);
+  g.slowMin = r.uni(0.0f, 2.0f), g.slowMax = r.uni(1.0f, 4.0f), g.fastMin = r.uni(2.0f, 4.0f), g.f30 = r.f(1.0f);
+  g.maxSpeed = r.uni(3.0f, 8.0f), g.boostMin = r.uni(4.0f, 8.0f), g.f3c = r.f(1.0f), g.f40 = r.f(1.0f);
+  g.boostMax = r.uni(6.0f, 12.0f);
+  e.tm7c0 = uint32_t(r.next()) & ~(r.chance(50) ? 1u << 21 : 0u);
+  e.altClip = r.chance(30);
+
+  const Vec4 T = e.xform.r[3];
+  c.animLayer = r.chance(50);
+  c.phaseLayer = int(r.next() % 3);
+  c.phaseHash = r.chance(70) ? 0x428afc8e : uint32_t(r.next());
+  c.phaseF = {r.chance(10) ? -r.uni(0.0f, 1.0f) : r.uni(0.0f, 1.0f), r.uni(-1.0f, 1.0f),
+              r.chance(20) ? r.uni(0.4f, 0.8f) : r.uni(-0.8f, 0.6f)};
+  c.paramA = r.chance(70), c.valA = r.uni(-1.3f, 1.3f);
+  c.paramB = r.chance(70), c.valB = r.uni(0.35f, 0.65f);
+  c.layer0 = r.chance(85), c.l0phase = r.uni(0.0f, 1.0f), c.l0len = r.uni(0.2f, 3.0f);
+  for (int k = 0; k < 2; ++k) {
+    const Vec3 a = r.unit();
+    const float h = r.uni(-3.2f, 3.2f), s = std::sin(h), m = r.chance(10) ? r.uni(0.5f, 1.5f) : 1.0f;
+    c.rootQ[k] = {a.x * s * m, a.y * s * m, a.z * s * m, std::cos(h) * m};
+    c.rootT[k] = r.v(2.0f);
+  }
+  const Vec3 op = r.v(3.0f);
+  c.objPos = {T.x + op.x, T.y + op.y, T.z + op.z};
+  c.obj80 = uint32_t(r.next()), c.obj84 = uint32_t(r.next());
+  c.faceMode = r.chance(30) ? 4 : uint32_t(r.next() % 6);
+  c.tmBit = r.chance(50);
+  c.rootMotion = r.v(0.5f);
+  c.trkOk = r.chance(70);
+  c.trkDirOut = r.unit();
+  const Vec3 tt = r.v(1.0f), ap = r.v(0.2f);
+  c.trkTarget = {T.x + tt.x, T.y + tt.y, T.z + tt.z};
+  c.trkOffset = r.v(0.5f);
+  c.actorPos = {T.x + ap.x, T.y + ap.y, T.z + ap.z};
 }
 
 void setup_original(const Case& c, uint8_t* drv) {
@@ -516,6 +824,24 @@ void setup_original(const Case& c, uint8_t* drv) {
   put_f(g_crawltrk, 0x50, e.tracker50);
   std::memcpy((void*)RVA(0xc10e6a0), &e.clockDt, 8);
   std::memcpy((void*)RVA(0xb25ad30), &e.mode, 4);
+
+  p = g_drvvt, std::memcpy(drv, &p, 8);
+  p = g_schema, std::memcpy(drv + 0xf8, &p, 8);
+  p = g_tm, std::memcpy(drv + 0x110, &p, 8);
+  std::memcpy(g_tm + 0x7c0, &e.tm7c0, 4);
+  std::memcpy(g_phaseent, &c.phaseHash, 4);
+  put_v(g_phaseent, 0x3d0, c.phaseF);
+  put_f(g_l0ent, 0x3f4, c.l0phase);
+  put_f(g_l0ent, 0x400, c.l0len);
+  put_v(g_mover, 0x2d4, e.moverPos);
+  put_v(g_mover, 0x2e0, e.moverNormal);
+  put_v(g_mover, 0x304, e.moverStep);
+  put_v(g_mover, 0x3c4, e.moverPrev);
+  put_f(g_mover, 0x44c, e.moverDt);
+  obj_word(0x80) = c.obj80;
+  obj_word(0x84) = c.obj84;
+  *(uint8_t*)RVA(0x99e8375) = e.altClip;
+  g_nField = 0;
 }
 
 std::string fmt_call(const Call& c) {
@@ -532,10 +858,10 @@ int main(int argc, char** argv) {
   load_images();
   thread_setup();
   patch_all();
-  auto orig = (MSABI void (*)(void*, float))RVA(0x13eb1f0);
+  auto orig = (MSABI void (*)(void*, float))RVA(0x13ee5e0);
 
   long nAnim = 0, nBad = 0, nCalls = 0, nSteerStick = 0, nSteerCam = 0, nForced = 0, nRand = 0, nTrk = 0, nRev = 0;
-  long nMode[3] = {};
+  long nMode[3] = {}, nSpeed[3] = {}, nPhase = 0, nAim = 0, nTarget = 0, nRootM = 0, nQuery = 0;
   Rng r(1);
   alignas(16) uint8_t odrv[0x2a8];
   for (long i = 0; i < N; ++i) {
@@ -550,8 +876,9 @@ int main(int argc, char** argv) {
     std::memcpy((uint8_t*)&pd + 0x118, odrv + 0x118, 8);
     std::memcpy((uint8_t*)&pd + 0x120, odrv + 0x120, 8);
     std::memcpy((uint8_t*)&pd + 0x128, odrv + 0x128, 8);
+    for (size_t o : {0x0, 0xf8, 0x110}) std::memcpy((uint8_t*)&pd + o, odrv + o, 8);
     PortWorld pw;
-    Move(pd, g_case.dt, g_case.env, pw);
+    Frame(pd, g_case.dt, g_case.env, pw);
 
     nCalls += (long)g_olog.calls.size();
     for (auto& cl : g_olog.calls) {
@@ -560,15 +887,25 @@ int main(int argc, char** argv) {
       nTrk += cl.kind == kTrkSteer;
       nForced += cl.kind == kFace;
       nAnim += cl.kind == kAnim;
+      nPhase += cl.kind == kPhaseClip;
+      nAim += cl.kind == kObjPos;
+      nTarget += cl.kind == kObjTarget;
+      nRootM += cl.kind == kRootMotion;
+      nQuery += cl.kind == kTrkQuery;
     }
     nSteerCam += g_olog.nCam > 0;
     nRev += odrv[0x2a5];
     if (g_olog.nCam) nMode[g_case.env.mode]++;
+    int32_t smode;
+    std::memcpy(&smode, odrv + 0x1e8, 4);
+    if (smode >= 0x17 && smode <= 0x19) nSpeed[smode - 0x17]++;
 
-    bool bad = std::memcmp(odrv, &pd, sizeof pd) != 0 || !(g_olog.calls == pw.log.calls);
+    bool bad = std::memcmp(odrv, &pd, sizeof pd) != 0 || !(g_olog.calls == pw.log.calls) ||
+               obj_word(0x80) != pw.obj80 || obj_word(0x84) != pw.obj84;
     if (bad) {
       if (nBad < 5) {
-        std::printf("case %ld mismatch\n", i);
+        std::printf("case %ld mismatch (obj +0x80 %x/%x +0x84 %x/%x)\n", i, obj_word(0x80), pw.obj80,
+                    obj_word(0x84), pw.obj84);
         for (size_t o = 0; o < sizeof pd; o += 4)
           if (std::memcmp(odrv + o, (uint8_t*)&pd + o, 4)) {
             uint32_t a, b;
@@ -586,9 +923,11 @@ int main(int argc, char** argv) {
       ++nBad;
     }
   }
-  std::printf("wallcrawl Move 0x13eb1f0: %ld cases, %ld engine calls (stick steer %ld, camera steer %ld [mode "
-              "0/1/2 %ld/%ld/%ld], forced facing %ld, anim checks %ld, random nudges %ld, tracker steers %ld, reversed %ld), "
-              "%ld mismatches\n",
-              N, nCalls, nSteerStick, nSteerCam, nMode[0], nMode[1], nMode[2], nForced, nAnim, nRand, nTrk, nRev, nBad);
+  std::printf("wallcrawl move batch 0x13ee5e0: %ld cases, %ld engine calls (stick steer %ld, camera steer %ld "
+              "[mode 0/1/2 %ld/%ld/%ld], facing requests %ld, anim time %ld, random nudges %ld, tracker steers %ld, "
+              "reversed %ld, speed mode 17/18/19 %ld/%ld/%ld, clip phase %ld, aim tests %ld, aim targets %ld, root "
+              "motion %ld, tracker queries %ld), %ld mismatches\n",
+              N, nCalls, nSteerStick, nSteerCam, nMode[0], nMode[1], nMode[2], nForced, nAnim, nRand, nTrk, nRev,
+              nSpeed[0], nSpeed[1], nSpeed[2], nPhase, nAim, nTarget, nRootM, nQuery, nBad);
   return nBad ? 1 : 0;
 }

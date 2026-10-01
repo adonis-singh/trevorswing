@@ -1,25 +1,11 @@
 // HeroStateWallCrawlMoveLocal motion 0x13eb1f0 and its steer helpers 0x13eec30, 0x13ef150, 0x13edb70, 0x13ed250.
-#include <cmath>
-
-#include "msm2/camera.h"
-#include "msm2/wallcrawl.h"
+#include "util.h"
 
 namespace msm2::wallcrawl {
 namespace {
 
-using camera::MulMat3;
+using namespace util;
 
-constexpr float F(uint32_t b) { return FloatFromBits(b); }
-
-// (a1*b1 + a2*b2) + a3*b3
-float D(float a1, float b1, float a2, float b2, float a3, float b3) {
-  return float((sf(a1) * b1 + sf(a2) * b2) + sf(a3) * b3);
-}
-Vec3 V(const Vec4& v) { return {v.x, v.y, v.z}; }
-float Abs(float x) { return __builtin_bit_cast(float, __builtin_bit_cast(uint32_t, x) & 0x7fffffffu); }
-// vmaxss(vmaxss(|z|,|y|),|x|) > 0: the test of the inline Norm.
-bool Nonzero(const Vec3& v) { return fmax_sse(fmax_sse(Abs(v.z), Abs(v.y)), Abs(v.x)) > 0.0f; }
-Mat3 Wall(const MoveLocal& d) { return {{V(d.wall[0]), V(d.wall[1]), V(d.wall[2])}}; }
 // v times the inverse of the wall frame.
 Vec3 ToFrame(const Vec3& s, const Mat3& m) {
   const Mat3 I = Inverse(m);
@@ -48,8 +34,6 @@ Vec3 RowMul(const Vec3& v, const Mat3& B) {
   return {D(v.y, B.r[1].x, v.x, B.r[0].x, v.z, B.r[2].x), D(v.y, B.r[1].y, v.x, B.r[0].y, v.z, B.r[2].y),
           D(v.y, B.r[1].z, v.x, B.r[0].z, v.z, B.r[2].z)};
 }
-bool Eq0(float x) { return !std::islessgreater(x, 0.0f); }
-
 }  // namespace
 
 Vec3 Blend(const BlendArgs& s) {
