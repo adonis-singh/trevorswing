@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
     g_host.slotsFree = 4;
     g_settingsCount = 64;
     g_settings = arenaAlloc(0x1b0 * g_settingsCount, 16);
-    entityStartState(g_settings, rng());
+    entityStartState(g_settings, uint32_t(rng()));
     uint64_t ped = arenaAlloc(0x2000, 16), info = arenaAlloc(0x10, 16);
     put<uint64_t>(info + 8, ped);
     put<uint64_t>(at(0x434a958), info);

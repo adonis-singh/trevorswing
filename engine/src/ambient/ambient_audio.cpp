@@ -3,6 +3,7 @@
 // the AmbientHost; the game's globals are those of the mapped GTA image (G(rva) = gtaAddr(rva)).
 #include "tse/ambient_audio.h"
 
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -187,7 +188,7 @@ AmbientAudio::AmbientAudio(const std::string& exportDir, EngineAudio::World& wor
     if (!image<uint64_t>(0x434a958)) fatal("ambient audio: no player at [0x434a958]");
     gAmbientHost = &host;
     loadMetadata(exportDir);
-    entityStartState(host.settings, 1);
+    entityStartState(host.settings, image<uint32_t>(0x2e97268));
     for (uint32_t h : kVariables) setGameVariable(h, 0);
     weatherAudioSetup();
     entitySetup(gtaAddr(0x49deea0));
@@ -226,7 +227,7 @@ void AmbientAudio::update(const AudioFrame& f) {
     host.endFrame();
 }
 
-void entityStartState(uint64_t settings, uint64_t rngSeed) {
+void entityStartState(uint64_t settings, uint32_t seedMs) {
     const uint64_t pedAudio = gAmbientHost->alloc(0x400, 16);
     std::memset(reinterpret_cast<void*>(pedAudio), 0, 0x400);
     store<uint16_t>(0x42e6c88, 1);
@@ -243,7 +244,9 @@ void entityStartState(uint64_t settings, uint64_t rngSeed) {
     std::memset(reinterpret_cast<void*>(gtaAddr(0x49e6190)), 0, 30 * 8);
     std::memset(reinterpret_cast<void*>(gtaAddr(0x49e6280)), 0, 10 * 0x18);
     store<uint64_t>(0x3f85340, pedAudio);
-    store<uint64_t>(0x3fa337c, rngSeed);
+    store<uint32_t>(0x3fa337c, seedMs ? seedMs : 1);
+    store<uint32_t>(0x3fa3380, std::rotl(seedMs, 16) ^ seedMs);
+    store<uint8_t>(0x3fa3384, 0);
     store<uint8_t>(0x49e6188, 1);
 }
 

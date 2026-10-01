@@ -98,7 +98,10 @@ Condition 0x1e0a110(rule, index, sound): the variable (hash) from the global tab
 with a sound, distance / x / y / z of the sound or a sound variable; compare types 0..5 (<, <=, >, >=, ==, !=)
 with a 0.0001 margin; a variable that is not found passes.
 
-Audio RNG: .data 0x3fa337c, 64 bits, `s = (s >> 32) + (s & 0xffffffff) * 0x5cdcfaa7`, value = low 32 bits.
+Audio RNG: .data 0x3fa337c, 64 bits, `s = (s >> 32) + (s & 0xffffffff) * 0x5cdcfaa7`, value = low 32 bits. The audio
+engine init 0xa87c40 (tail-called from 0xa87810) seeds it from `t = timeGetTime()` (0x12c880): low word `t` (1 if
+0), high word `rol(t, 16) ^ t`, and clears the byte 0x3fa3384. Every other write to 0x3fa337c/0x3fa3380 is a
+generator step.
 
 Entity update 0x1df37d0 calls the zone update for each zone in its active list (+0x4550, 0x49e33f0) from a random
 index (audio RNG), walking up or down, with the listener (matrix 0x3fa07c0 + viewport * 0x200, or the player ped
@@ -236,8 +239,9 @@ u16 count +0x10, 14 in the dump) with the current level 0x28ef940 (returned by 0
 and shore lines only while current < count. The sound settings stride 0x4f1c8fc = 0x1b0. With those two set, the
 hash equals the dump run's. `entityStartState` writes them, the requested-settings pool ([0x4f1c920] + bucket *
 0x83d0 + 0x83c0, times the stride), the cleared registries and pools, the ped audio entity [0x3f85340], the RNG
-0x3fa337c and the zones flag 0x49e6188. The oracle and the engine both take their start state from it. Not located:
-the RNG's seeding (only generator steps write it) and the writers of 0x3f508b0 and 0x3f508d5 (0 in both).
+seeded as 0xa87c40 does (the engine passes the game timer 0x2e97268 for timeGetTime) and the zones flag 0x49e6188.
+The oracle and the engine both take their start state from it. Not located: the writers of 0x3f508b0 and 0x3f508d5
+(0 in both).
 
 Game variables: table 0x3fa00a0, 64 entries of {hash u32, float}, lookup 0xa9a080, set (find or add) 0xa9a0c0. The
 game's rules name 12 of them:
@@ -267,6 +271,8 @@ pass. Categories: manager 0x3f9fee0 (lookup 0xa821c0), +0x84 count - 1, +0x88 a 
 16 bytes each; the result goes only into CreateSound's init parameters. A sound's fields the entity reads: +0x28
 reference, +0x62 bucket, +0x80 settings index, +0x89 flags (bit 4 prepared).
 
-The audio clock 0x3fa02a0 has no direct writer in the image (written through a pointer, not located). In the dump
+The audio clock 0x3fa02a0 has no direct writer in the image and no reference within 0x200 bytes below it (written
+through a pointer; the nearest referenced addresses are 0x3fa00a0, 0x3fa0028 and 0x3f9fee0; `gta_wanted_session.py
+audio_clock` puts a write watchpoint on it). Its readers pick it or the game timer with a cmov (0x1dc6f91). In the dump
 it is 70736, against the game timer 0x2e97268's 69386 and the real timer's 75250; the engine advances it with the
 game timer.

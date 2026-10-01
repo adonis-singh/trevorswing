@@ -152,9 +152,10 @@ uint32_t soundParameterOf(uint32_t hash);
 // current 0x28ef940 = 0), the sound settings pool [0x4f1c920] (bucket 0 at +0x83c0: settings, stride 0x4f1c8fc =
 // 0x1b0), no replay recorder [0x289dc90], no curve instance registry [0x3fa3278], no script entities (0x444af80),
 // script audio requests (0x43528c0), global rule instances (0x49e6190) or scenes (0x49e6280), the player's audio
-// entity [0x3f85340] (0x400 zero bytes), the audio RNG 0x3fa337c (its seeding is not located) and the zones-enabled
-// flag 0x49e6188. The pool and the audio entity come from gAmbientHost.
-void entityStartState(uint64_t settings, uint64_t rngSeed);
+// entity [0x3f85340] (0x400 zero bytes), the audio RNG state 0x3fa337c, carry 0x3fa3380 and byte 0x3fa3384 as the
+// audio engine init 0xa87c40 seeds them from timeGetTime() (seedMs) and the zones-enabled flag 0x49e6188. The pool
+// and the audio entity come from gAmbientHost.
+void entityStartState(uint64_t settings, uint32_t seedMs);
 
 // The engine's audio engine side of the ambient entity, before playback: objects and variables from the translated
 // lookups on the image's managers and variable table, categories, scenes and wave slots as engine blocks, every

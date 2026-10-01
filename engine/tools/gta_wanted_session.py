@@ -16,6 +16,8 @@ from Legion Square with the player invincible:
                 on Del Perro Pier over the ocean; then the snapshot of the memory tse_ambient_replay misses (snap.bin)
   wind_walk     no stars, thunder, with wind.spec loaded: the run pad, then 20 s on the pier; then the snapshot of the
                 memory tse_wind_replay misses
+  audio_clock   standing: a write watchpoint on the audio engine's clock 0x3fa02a0, writers with their callers into
+                data/recordings/gta/audio_clock/watch.txt
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
 Exit code 3 if another agent holds the lock, 4 if the replays do not build (before taking the lock).
@@ -110,6 +112,13 @@ def weather_cycle():
     ctl.send("wait_frames", "1200", timeout=120)
 
 
+def audio_clock():
+    reply = ctl.send("watchw", "img+0x3fa02a0", "4", "1500", timeout=30)
+    print("  audio clock writers ->", reply[:300], flush=True)
+    (REPO / "data/recordings/gta/audio_clock").mkdir(parents=True, exist_ok=True)
+    (REPO / "data/recordings/gta/audio_clock/watch.txt").write_text(reply + "\n")
+
+
 def fetch_snapshot(name, replay, args=(), rounds=40):
     """snap.bin: the game pages the replay misses on the recording, fetched until it misses none."""
     rec = REPO / "data/recordings/gta" / name
@@ -144,7 +153,7 @@ def fetch_snapshot(name, replay, args=(), rounds=40):
 SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad, None, None),
              "wanted_still": (2, still, None, None), "wanted_crime": (0, crime, None, None),
              "wanted_shoot": (0, shoot, None, None),
-             "weather_cycle": (0, weather_cycle, None, None),
+             "weather_cycle": (0, weather_cycle, None, None), "audio_clock": (0, audio_clock, None, None),
              "audio_walk": (0, audio_walk, "audio", lambda n: fetch_snapshot(n, AMBIENT_REPLAY, [HEIGHTMAP])),
              "wind_walk": (0, wind_walk, "wind", lambda n: fetch_snapshot(n, WIND_REPLAY))}
 
