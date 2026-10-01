@@ -26,7 +26,19 @@
   sidebyside (padscript, main.cpp), attach-port (hunter.cpp).
 - Known limits: the stand-in swing drags Trevor along the ground (no ground exit; port-swing); a 22-frame GTA pain
   sound 100 frames after skydive landings (not ours); jolt spread about +-25%.
-- Sessions queued: none. Lock: free.
+- Sessions queued: none. Waiting for swing-host to fix the ported-swing crash (demo1), then re-run demo_video,
+  fall_swing and demo_host.
+
+## 2026-10-01 02:30: demo video pipeline; first GTA run of the ported swing crashes (session demo1-20261001-021359)
+
+- `gta/harness/demo_video.py` (commit de5e727): one capture with video, GTA audio and the plugin CSV; segments
+  street, zip_launch, truck, cut by their marks (qpc to capture mono_ns and wav time, as fall_compare). demo.mp4
+  has titles and a footer with the commit and the plugin's `traversal` status. demo.json holds marks, state
+  sequences and cuts.
+- demo1 ran swing-host's ported swing (42c732a, `traversal=msm2swing+standin_air`). The game exited 15 frames
+  after the RT press on Legion Square (host in jump, frame 3587, z 32.67, v -1.54,0.80,4.79), where the swing
+  should start. No Wine exception text. Reported to swing-host on the board; the demo, fall_swing and demo_host
+  re-runs wait for the fix.
 
 ## 2026-10-01 02:00: swarm (gta-host); ped reactions from GTA's tuning; fall references (session voice8-20261001-015536)
 
