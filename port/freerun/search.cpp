@@ -36,13 +36,54 @@ uint32_t Candidates(const FreeRunTargeting& h, SegCandidate* out, uint32_t max, 
     }
     const sf dx = cx - q.origin.x, dz = cz - q.origin.z, dy = cy - q.origin.y;
     if (!((sf(q.alongMin) - r) - margin <= (dy * q.flatDir.y + dx * q.flatDir.x) + dz * q.flatDir.z)) continue;
-    if (!(fabs_bits((dy * q.perp.y + dx * q.perp.x) + dz * q.perp.z) <= (r + q.lateral) + margin)) continue;
-    if (!(fabs_bits(dy) <= (fmax_sse(fabs_bits(sf(q.dyMin)), sf(q.dyMin)) + r) + margin)) continue;
+    // comiss / ja: the lateral and vertical tests pass NaN, the along test fails it.
+    if (fabs_bits((dy * q.perp.y + dx * q.perp.x) + dz * q.perp.z) > (r + q.lateral) + margin) continue;
+    if (fabs_bits(dy) > (fmax_sse(fabs_bits(sf(q.dyMin)), sf(q.dyMin)) + r) + margin) continue;
     n += ledge::Collect(q, out + n, max - n, kFlatBlend0, kFlatBlend1, world);
     if (n == max) break;
   }
   if (n > 1) Qsort(out, n, sizeof(SegCandidate), ByAlong);
   return n;
+}
+
+void DirectedCandidates(FreeRunTargeting& h, const FreeRunConfig& cfg, DirectedWorld& w) {
+  h.cand2Count = 0;
+  const Vec3 hero{h.frame.r[3].x, h.frame.r[3].y, h.frame.r[3].z};
+  Vec3 dir;
+  sf dist;
+  if (h.directedTarget) {
+    Vec3 p;
+    if (!w.targetPosition(h.directedTarget, &p)) return;
+    sf dx = sf(p.x) - hero.x, dz = sf(p.z) - hero.z;
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), sf(0.0f)), fabs_bits(dx));
+    dist = 0.0f;
+    // comiss / jbe: NaN takes the zero branch.
+    if (m > sf(0.0f)) {
+      const sf s = sf(1.0f) / m;
+      dz = s * dz, dx = s * dx;
+      const sf l = sqrt_ss(dz * dz + dx * dx);
+      const sf k = sf(1.0f) / l;
+      dx = dx * k, dz = dz * k;
+      dist = m * l;
+    }
+    dir = {float(dx), 0.0f, float(dz)};
+    h.directedDir = dir;
+  } else {
+    // ucomiss / jne: NaN reads as zero.
+    const auto set = [](float v) { return v != 0.0f && v == v; };
+    if (!set(h.directedDir.x) && !set(h.directedDir.y) && !set(h.directedDir.z)) return;
+    dir = h.directedDir;
+    dist = cfg.directedAlong;
+  }
+  ledge::SegQuery q = ledge::InitQuery();
+  ledge::SetLine(q, hero, dir);
+  q.lateral = float(sf(1.0f) + cfg.directedLateral);
+  q.dyMax = float(sf(cfg.directedDy) + sf(1.0f));
+  q.dyMin = float(-sf(cfg.directedDy) - sf(1.0f));
+  q.alongMax = float((cfg.directedAlong >= 0.0f ? sf(cfg.directedAlong) : dist) + sf(1.0f));
+  q.alongMin = 0.0f;
+  q.flat = 1;
+  h.cand2Count = Candidates(h, h.cand2, kCandidateCap, q, w);
 }
 
 namespace {
@@ -99,22 +140,23 @@ void Score(const FreeRunTargeting& h, CandidateScore* score, SegCandidate* cand,
     } else if (x->curve.npts == 2) {
       const Vec3 a = launch::ControlPointWorld(*x, 0), b = launch::ControlPointWorld(*x, 1);
       const sf ex = sf(a.x) - b.x, ey = sf(a.y) - b.y, ez = sf(a.z) - b.z;
-      if ((ey * ey + ex * ex) + ez * ez < sf(0.09f)) s.flags |= kScoreSkip | kScoreShort;
+      if (!((ey * ey + ex * ex) + ez * ez >= sf(0.09f))) s.flags |= kScoreSkip | kScoreShort;
     }
     if (flag(0xd)) {
       s.flags |= kScoreFlagD;
       s.point = launch::ControlPointWorld(*x, 0);
     }
+    // comiss / ja and jae: NaN passes every pair test.
     for (uint32_t j = i + 1; j < n; ++j) {
       if ((s.flags | score[j].flags) & kScorePairMask) continue;
       const Vec3 ti = FacingSide(c), tj = FacingSide(cand[j]);
-      if (!((sf(ti.x) * tj.x + sf(ti.y) * tj.y) + sf(ti.z) * tj.z <= sf(-0.9f))) continue;
+      if ((sf(ti.x) * tj.x + sf(ti.y) * tj.y) + sf(ti.z) * tj.z > sf(-0.9f)) continue;
       const sf px = sf(c.e.point.x) - cand[j].e.point.x, py = sf(c.e.point.y) - cand[j].e.point.y,
                pz = sf(c.e.point.z) - cand[j].e.point.z;
-      if (!(pz * pz + px * px < sf(0.25f))) continue;
+      if (pz * pz + px * px >= sf(0.25f)) continue;
       const sf a = fabs_bits((px * tj.x + py * tj.y) + pz * tj.z);
       const sf b = fabs_bits((px * ti.x + py * ti.y) + pz * ti.z);
-      if (fmin_sse(b, a) < sf(0.25f) && fabs_bits(py) < sf(0.2f)) {
+      if (!(fmin_sse(b, a) >= sf(0.25f)) && !(fabs_bits(py) >= sf(0.2f))) {
         s.flags |= kScoreOpposed;
         score[j].flags |= kScoreOpposed;
       }

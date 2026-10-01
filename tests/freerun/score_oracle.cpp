@@ -128,6 +128,12 @@ struct World final : ScoreWorld {
   }
 };
 
+float odd(Rng& r, float v) {
+  if (!r.chance(3)) return v;
+  const float s[3] = {NAN, INFINITY, -0.0f};
+  return s[r.next() % 3];
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -162,7 +168,7 @@ int main(int argc, char** argv) {
         const float len = r.chance(50) ? 0.3f * r.uni(0.98f, 1.02f) : r.uni(0, 2);
         const float yaw = r.uni(-3.2f, 3.2f);
         t.pts[0] = {real.curve.pts[0].x + r.uni(-5, 5), real.curve.pts[0].y + r.uni(-2, 2), real.curve.pts[0].z + r.uni(-5, 5)};
-        t.pts[1] = {t.pts[0].x + len * std::sin(yaw), t.pts[0].y + r.uni(-0.1f, 0.1f), t.pts[0].z + len * std::cos(yaw)};
+        t.pts[1] = {odd(r, t.pts[0].x + len * std::sin(yaw)), t.pts[0].y + r.uni(-0.1f, 0.1f), t.pts[0].z + len * std::cos(yaw)};
         t.x.curve.pts = t.pts;
         if (r.chance(50)) {
           // The recorded curves have identity rotations; some two-point paths get a yaw.
@@ -197,11 +203,11 @@ int main(int argc, char** argv) {
       c.compHandle = kComp0 + uint32_t(r.next() % kEnts);
       c.e.flag = r.chance(50) ? 0 : r.chance(50) ? 1 : uint8_t(r.next());
       const float yaw = r.uni(-3.2f, 3.2f);
-      c.e.side = {std::sin(yaw), r.chance(80) ? 0.0f : r.uni(-0.2f, 0.2f), std::cos(yaw)};
+      c.e.side = {odd(r, std::sin(yaw)), r.chance(80) ? 0.0f : r.uni(-0.2f, 0.2f), std::cos(yaw)};
       if (j && r.chance(40)) {
         // Near an earlier candidate, facing about the opposite way.
         const SegCandidate& p = oc[r.next() % j];
-        c.e.point = {p.e.point.x + r.uni(-0.6f, 0.6f), p.e.point.y + r.uni(-0.3f, 0.3f), p.e.point.z + r.uni(-0.6f, 0.6f)};
+        c.e.point = {p.e.point.x + r.uni(-0.6f, 0.6f), odd(r, p.e.point.y + r.uni(-0.3f, 0.3f)), odd(r, p.e.point.z + r.uni(-0.6f, 0.6f))};
         const float s = (p.e.flag ? -1.0f : 1.0f) * (c.e.flag ? -1.0f : 1.0f);
         c.e.side = {-s * p.e.side.x + r.uni(-0.3f, 0.3f), -s * p.e.side.y, -s * p.e.side.z + r.uni(-0.3f, 0.3f)};
       } else {

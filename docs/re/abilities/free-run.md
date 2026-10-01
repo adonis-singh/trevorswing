@@ -68,6 +68,15 @@ kind +0x87; the side test from the hero position; two-point paths under 0.3 m (0
 through the matrix as 0x795640 sums them: the decompile drops the parentheses of `(a + b) + (c + d)`); pairs
 of candidates within 0.5 m (XZ), 0.2 m (Y), facing within 25 degrees of opposite (dot <= -0.9) get 0x40.
 
+Directed candidates (0x10a0380, the second list +0x3f2c, count +0x5b2c): with a target handle +0x6308 (0x28a8970,
+position 0x378800) the line runs from the hero toward it in XZ and the flat direction is stored at +0x630c;
+without one along +0x630c (nothing while all three are zero or NaN). Limits from the config: lateral +0xbc + 1,
+dy +-(+0xc8 + 1), along 0..(+0xc0 + 1), or the target distance + 1 while +0xc0 is negative or NaN.
+
+The decompile prints `comiss a, b; ja skip` and `jae skip` as `if (a <= b)` and `if (a < b)`, which inverts the
+NaN case: the original lets NaN through these tests. The candidate lateral and dy tests, the 0.3 m test and all
+four pair tests are of this kind; the oracles feed NaN, infinity and -0 to catch it.
+
 Results (0x109ff00): the two sweep result passes 0x109f2f0; sweep results +0x6130..+0x613c (flag +0x61d0, clears
 +0x6121); 0x109fbc0; the +0x5d14 block (+0x5c74..+0x5c80, +0x5c90; a hit less than 0.35 above +0x5c38 clears
 +0x5c65; +0x5c67 = 0xf0c150(7, 5, actor)); 0x109f510 (flag +0x62f4; probes +0x6270 + 4i, distances +0x62b0, flags

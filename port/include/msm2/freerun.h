@@ -45,6 +45,25 @@ enum : uint32_t {
 };
 
 #pragma pack(push, 1)
+// HeroTraversalConfig free-run block (0x10a06c0: config +0x30, or +0x158 while basemiles is set).
+struct FreeRunConfig {
+  uint8_t _00[0x10];
+  float searchAlong;      // +0x10 search box: along the stick up to this + 1
+  uint8_t _14[4];
+  float searchDy;         // +0x18 and +-(this + 1) vertically
+  uint8_t _1c[0x40];
+  float searchLateral;    // +0x5c lateral + 1 (at most one free run so far, +0x631c < 2)
+  uint8_t _60[0x14];
+  float searchLateral2;   // +0x74 lateral + 1 from the second on
+  uint8_t _78[0x44];
+  float directedLateral;  // +0xbc directed search (0x10a0380): lateral + 1
+  float directedAlong;    // +0xc0 along + 1; negative: the target distance + 1
+  uint8_t _c4[4];
+  float directedDy;       // +0xc8 +-(this + 1)
+  uint8_t _cc[0x128 - 0xcc];
+};
+static_assert(sizeof(FreeRunConfig) == 0x128 && offsetof(FreeRunConfig, directedDy) == 0xc8);
+
 struct FreeRunTargeting {
   uint8_t _component0[0x10];
   uint64_t actor;           // +0x10
@@ -72,12 +91,15 @@ struct FreeRunTargeting {
   SegCandidate cand2[kCandidateCap];      // +0x3f2c
   CandidateScore score2[kCandidateCap];   // +0x552c
   uint32_t cand2Count;                    // +0x5b2c
-  uint8_t _5b30[0x6328 - 0x5b30];
+  uint8_t _5b30[0x6308 - 0x5b30];
+  uint32_t directedTarget;                // +0x6308 entity handle of the directed search (0 = directedDir)
+  Vec3 directedDir;                       // +0x630c its flat direction (written toward the target)
+  uint8_t _6318[0x6328 - 0x6318];
 };
 #pragma pack(pop)
 static_assert(offsetof(FreeRunTargeting, frame) == 0x54 && offsetof(FreeRunTargeting, pointOverride) == 0x118);
 static_assert(offsetof(FreeRunTargeting, cand) == 0x2328 && offsetof(FreeRunTargeting, cand2Count) == 0x5b2c);
-static_assert(sizeof(FreeRunTargeting) == 0x6328);
+static_assert(offsetof(FreeRunTargeting, directedDir) == 0x630c && sizeof(FreeRunTargeting) == 0x6328);
 
 // The engine reads of the inputs phase.
 struct InputWorld {
@@ -113,6 +135,17 @@ void InputsPhase(FreeRunTargeting& h, InputWorld& w);
 // skipped. Returns the count, at most max.
 uint32_t Candidates(const FreeRunTargeting& h, SegCandidate* out, uint32_t max, ledge::SegQuery& q,
                     ledge::SegLookup& world);
+
+struct DirectedWorld : ledge::SegLookup {
+  // 0x28a8970 on the handle, then 0x378800: the entity's transform +0x30 ((-1048576)x3 without one). False
+  // when the handle resolves to nothing.
+  virtual bool targetPosition(uint32_t handle, Vec3* p) = 0;
+};
+
+// 0x10a0380: the second candidate list (cand2), searched from the hero along the flat direction toward the
+// directed target (stored in directedDir), or along directedDir without a target (none while it is zero or
+// NaN).
+void DirectedCandidates(FreeRunTargeting& h, const FreeRunConfig& cfg, DirectedWorld& w);
 
 // The engine reads of 0x10a3a50.
 struct ScoreWorld : ledge::RefLookup {
