@@ -1,6 +1,7 @@
 // 0xf475b0: the attach point TransitionSwing reads from the SwingPointHunter (docs/re/attach-points.md,
 // "Attach point read").
 #include "msm2/attach_point.h"
+#include "tse/simd.h"
 
 namespace msm2::attach {
 
