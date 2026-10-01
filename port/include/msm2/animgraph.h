@@ -142,6 +142,7 @@ class Graph final : public anim::AnimGraph {
   int32_t VarInt(uint32_t hash) const;        // an int variable's value; 0 if never set
 
   const Instance* Current(int layer) const;
+  const Instance* ByHandle(uint32_t handle) const { return Find(handle); }  // nullptr once removed
   const Data& data() const { return *data_; }
   // Instances of a layer in slot order (blending out first, the newest last).
   const std::vector<Instance*>& Layer(int layer) const;

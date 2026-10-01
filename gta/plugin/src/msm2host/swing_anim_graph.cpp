@@ -137,6 +137,15 @@ struct InitEnv final : ag::GraphInitAnimEnv {
 
 }  // namespace
 
+// EntityConfig_Range 0x3257000 = 0x28d7820: the first event of the payload type over the instance, its time; -1
+// without one.
+float GraphSwingAnim::range(uint64_t entity, uint32_t key) {
+    const ag::Instance* in = graph_.ByHandle(static_cast<uint32_t>(entity));
+    if (!in) throw std::runtime_error("swing anim: trick range on a removed instance");
+    const auto e = graph_.FirstEvent(*in, key);
+    return e ? e->time : -1.0f;
+}
+
 void GraphSwingAnim::jumpEnter(const msm2::state::SwingJumpRequest& r) {
     if (graph_.LayerInstance(0))
         for (uint32_t h : {0x9cd7d442u, 0xe205dc76u, 0xe2320803u, 0xf8d44865u}) graph_.SetInstanceFlag(h);

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "msm2/anim_initanim.h"
+#include "airtrick.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
 
@@ -23,7 +24,7 @@ struct ClipPlay {
     uint32_t handle;       // graph instance handle; a new handle on top is a new request
 };
 
-class GraphSwingAnim final : public SwingAnim {
+class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:
     // dir: data/anim/graph (peter.tsag from anim/graph_data.py, peter_clips.tsv from anim/bake_classes.py,
     // swinganims.tsal from anim/swing_anim_list.py).
@@ -47,6 +48,18 @@ public:
     // root tracks (peter_root.tsr), each weighted by its blend weight times (1 - weight) of every newer instance; hero space per second. Throws on a clip
     // with no root track.
     msm2::Vec3 rootVelocity() const override;
+
+    // TrickAnim: HostAirTrick's clips on the hero graph. The entity of a request is its instance handle.
+    bool hasGraph() override { return true; }
+    uint32_t request(uint32_t clip) override { return graph_.Request(clip, -1.0f); }  // blend -1: graph +0x68
+    uint64_t entity(uint32_t handle) override { return graph_.HandleInstance(handle) ? handle : 0; }
+    float range(uint64_t entity, uint32_t key) override;
+    bool clipDone() override { return graph_.NearEnd(0.0f, 0); }
+    bool clipValid(uint32_t clip) override { return graph_.data().classes.count(clip) != 0; }
+    // STAND-IN: AirTrickTransitionOverride 0x12c2d80 (the hero entity config's combination clips) is not ported.
+    uint32_t overrideClip(int32_t) override { return 0; }
+    void setClipVar(uint32_t value) override { graph_.SetTag(0xfb7ab66d, value); }
+    void setRate(float rate) override { graph_.SetRate(rate, 0); }
 
 private:
     struct Baked {
