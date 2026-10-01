@@ -54,10 +54,10 @@ constexpr float kHoldLead = 0.1f;
 
 }  // namespace
 
-void Host::init(const std::string& volumesPath, const std::string& tuningPath) {
+void Host::init(const std::string& volumesPath, const std::string& tuningPath, const std::string& animGraphDir) {
     g_hostMxcsr = _mm_getcsr();
     world_.load(volumesPath);
-    swingAnim_ = makeSwingAnimStandIn();
+    swingAnim_ = std::make_unique<GraphSwingAnim>(animGraphDir);
     trav_ = makePorted(tuningPath, *swingAnim_);
     anim_.load();
 }
@@ -110,8 +110,9 @@ void Host::exit(const char* why) {
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_HEADING(headingOf(camF) - ENTITY::GET_ENTITY_HEADING(p));
     CAMERA::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0, 1);
     cross_.reset();
-    if (std::string(why) == "grounded") anim_.land(p);
-    else anim_.stop(p);
+    clips_.ped = p;
+    if (std::string(why) == "grounded") anim_.land();
+    else anim_.stop();
     active_ = false;
     rtPrev_ = 1;
     ++exits_;
@@ -173,7 +174,8 @@ void Host::tick(bool canEnter) {
         o = trav_->step(dt, pad, obs, world_);
     }
     last_.out = o;
-    if (anim_.load()) anim_.update(p, o.anim, dt);
+    clips_.ped = p;
+    if (anim_.load()) anim_.update(o.anim, swingAnim_->layer0());
     {
         GVec pos = toGta(obs.pos), vel = toGta(o.vel);
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
@@ -213,12 +215,12 @@ std::string Host::status() const {
     snprintf(buf, sizeof buf,
              "enabled=%d active=%d traversal=%s state=%s enters=%d exits=%d last_exit=%s line=%d anchor=%.3f,%.3f,%.3f "
              "rt=%.3f lx=%.3f ly=%.3f buttons=0x%04X volumes=%zu vehicles=%zu impulses=%d impulse_vehicle=%d "
-             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f %s %s",
+             "impulse=%.1f,%.1f,%.1f impulse_at=%.2f,%.2f,%.2f %s %s %s",
              enabled, active_, trav_->name(), active_ ? o.state : "gta", enters_, exits_, lastExit_.c_str(), o.line,
              a.x, a.y, a.z, last_.pad.rt, last_.pad.lx, last_.pad.ly, last_.pad.buttons, world_.staticCount(),
              world_.vehicleCount(), cross_.impulses, cross_.lastVehicle, cross_.lastImpulse.x, cross_.lastImpulse.y,
              cross_.lastImpulse.z, cross_.lastOffset.x, cross_.lastOffset.y, cross_.lastOffset.z,
-             anim_.status(player()).c_str(), voice_.status().c_str());
+             anim_.status().c_str(), clips_.status().c_str(), voice_.status().c_str());
     return buf;
 }
 

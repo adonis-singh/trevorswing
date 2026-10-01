@@ -1,20 +1,16 @@
 #include "anim.h"
 
 #include <cstdio>
-
-#include "natives.h"
+#include <stdexcept>
 
 namespace msm2host {
 
 namespace {
 
-constexpr const char* kDicts[] = {"trevorswing@swing", "trevorswing@release", "trevorswing@kick",
-                                  "trevorswing@zip",   "trevorswing@launch",  "trevorswing@land"};
-// AF_LOOPING, AF_HOLD_LAST_FRAME, AF_SECONDARY: on the secondary task slot (full body), so GTA's own in-air fall
-// task, which replaces primary tasks once the ped falls, does not end the clip.
-constexpr int kLoop = 1, kHoldLast = 2, kSecondary = 32;
-constexpr float kBlend = 0.25f, kBlendKick = 0.15f;  // Web_Swing_RH_A transition blend times
-constexpr float kKickLength = 18.0f / 30.0f;
+constexpr const char* kClassDict = "trevorswing@class";
+constexpr const char* kDicts[] = {kClassDict, "trevorswing@release", "trevorswing@zip", "trevorswing@launch",
+                                  "trevorswing@land"};
+constexpr float kBlend = 0.25f;  // one-shots
 
 struct Clip {
     const char* dict;
@@ -42,65 +38,61 @@ const Clip* entryClip(Move m) {
 
 bool AnimDriver::load() {
     bool all = true;
-    for (const char* d : kDicts) {
-        if (STREAMING::HAS_ANIM_DICT_LOADED(d)) continue;
-        STREAMING::REQUEST_ANIM_DICT(d);
-        all = false;
-    }
+    for (const char* d : kDicts) all &= sink_.load(d);
     return all;
 }
 
-void AnimDriver::play(int ped, const char* dict, const char* clip, float blend, int flags) {
-    TASK::TASK_PLAY_ANIM(ped, dict, clip, 1.0f / blend, -1.0f / kBlend, -1, flags | kSecondary, 0.0f, false, false,
-                         false);
+// AF_SECONDARY: on the secondary task slot (full body), so GTA's own in-air fall task, which replaces primary
+// tasks once the ped falls, does not end the clip.
+void AnimDriver::play(const char* dict, const char* clip, float blend, int flags) {
+    sink_.play(dict, clip, blend, kBlend, flags | kAnimSecondary);
     dict_ = dict;
     clip_ = clip;
     ++plays_;
 }
 
-void AnimDriver::update(int ped, const AnimState& a, float dt) {
+void AnimDriver::update(const AnimState& a, const std::vector<ClipPlay>& layer0) {
     bool entered = a.move != move_;
     move_ = a.move;
-    oneShotLeft_ = entered ? 0 : oneShotLeft_ - dt;
     if (a.move == Move::Swing) {
-        if (a.kick) {
-            play(ped, "trevorswing@kick", a.rightHand ? "web_swing_kick_rh" : "web_swing_kick_lh", kBlendKick, 0);
-            oneShotLeft_ = kKickLength;
-            return;
+        if (layer0.empty()) throw std::runtime_error("swing with no graph instance on layer 0");
+        const ClipPlay& top = layer0.back();
+        if (top.handle != handle_) {
+            clipName_ = top.clip;
+            play(kClassDict, clipName_.c_str(), top.blendIn, kAnimHoldLast);
+            handle_ = top.handle;
         }
-        if (oneShotLeft_ > 0) return;
-        const char* clip = a.rightHand ? "web_swing_rh_a" : "web_swing_lh_a";
-        if (clip_ != clip) play(ped, "trevorswing@swing", clip, kBlend, kLoop);
-        ENTITY::SET_ENTITY_ANIM_SPEED(ped, dict_, clip_, 0.0f);
-        ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_, a.swingTime);
+        sink_.setRate(0.0f);
+        sink_.setTime(top.phase);
         return;
     }
+    handle_ = 0;
     if (entered) {
         if (const Clip* c = entryClip(a.move)) {
-            play(ped, c->dict, c->clip, kBlend, kHoldLast);
+            play(c->dict, c->clip, kBlend, kAnimHoldLast);
             return;
         }
     }
     static const char* toland = "air_toland";
-    if (a.landSoon && clip_ != toland) play(ped, "trevorswing@land", toland, kBlend, kHoldLast);
+    if (a.landSoon && clip_ != toland) play("trevorswing@land", toland, kBlend, kAnimHoldLast);
 }
 
-void AnimDriver::land(int ped) {
-    play(ped, "trevorswing@land", "land_tocrouch", kBlend, 0);
+void AnimDriver::land() {
+    play("trevorswing@land", "land_tocrouch", kBlend, 0);
     move_ = Move::Fall;
+    handle_ = 0;
 }
 
-void AnimDriver::stop(int ped) {
-    if (clip_) TASK::STOP_ANIM_TASK(ped, dict_, clip_, -1.0f / kBlend);
+void AnimDriver::stop() {
+    if (clip_) sink_.stop(kBlend);
     dict_ = clip_ = nullptr;
     move_ = Move::Fall;
+    handle_ = 0;
 }
 
-std::string AnimDriver::status(int ped) const {
-    char buf[160];
-    snprintf(buf, sizeof buf, "anim=%s:%s anim_playing=%d anim_time=%.3f anim_plays=%d", dict_ ? dict_ : "-",
-             clip_ ? clip_ : "-", clip_ ? ENTITY::IS_ENTITY_PLAYING_ANIM(ped, dict_, clip_, 3) : 0,
-             clip_ ? ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(ped, dict_, clip_) : 0.0f, plays_);
+std::string AnimDriver::status() const {
+    char buf[128];
+    snprintf(buf, sizeof buf, "anim=%s:%s anim_plays=%d", dict_ ? dict_ : "-", clip_ ? clip_ : "-", plays_);
     return buf;
 }
 

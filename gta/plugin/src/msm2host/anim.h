@@ -1,34 +1,56 @@
-// Plays the retargeted MSM2 clips (trevorswing@* dictionaries, installed by anim/pack.py) on the player from the
-// traversal state, per docs/anim.md section 5: the swing clip looped at rate 0 with its phase set to Swing_Time
-// every frame; release / jump / kick / zip / launch / land clips as one-shots started on state changes, blended in
-// over 0.15 s (kicks) or 0.25 s, running on time. The traversal moves the ped; the clips have no mover tracks.
+// Plays the retargeted MSM2 clips (trevorswing@* dictionaries, installed by anim/pack.py) on the player. While the
+// traversal swings, the ported hero graph decides: its newest layer-0 instance plays as the class's baked clip
+// (trevorswing@class, anim/bake_classes.py), crossfading in over the instance's blend time from the graph's
+// blend rule, held at the instance's phase every frame. Release / jump / zip / launch / land clips are one-shots
+// started on state changes, blended in over 0.25 s, running on time (the ported states that request them do not
+// drive the graph yet). The traversal moves the ped; the clips have no mover tracks. No GTA natives here: the
+// clips go to a ClipSink (GTA: anim_gta.h; engine: engine/src/game).
 #pragma once
 #include <string>
+#include <vector>
 
+#include "swing_anim_graph.h"
 #include "traversal.h"
 
 namespace msm2host {
 
+// TASK_PLAY_ANIM flag bits.
+constexpr int kAnimLoop = 1, kAnimHoldLast = 2, kAnimSecondary = 32;
+
+struct ClipSink {
+    virtual ~ClipSink() = default;
+    // Starts dict/clip, replacing the playing one. Blend times in seconds, 0 = cut. flags: kAnim* bits.
+    virtual void play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) = 0;
+    virtual void setTime(float phase) = 0;  // the playing clip's phase, 0..1
+    virtual void setRate(float rate) = 0;
+    virtual void stop(float blendOut) = 0;
+    // Requests the dictionary; true once it is resident.
+    virtual bool load(const char* dict) = 0;
+};
+
 class AnimDriver {
 public:
+    explicit AnimDriver(ClipSink& sink) : sink_(sink) {}
     // Requests the dictionaries; true once all are resident.
     bool load();
-    void update(int ped, const AnimState& a, float dt);
+    void update(const AnimState& a, const std::vector<ClipPlay>& layer0);
     // Grounded handback: land_tocrouch, then GTA locomotion takes over when it ends.
-    void land(int ped);
+    void land();
     // Any other handback: stop the traversal clip.
-    void stop(int ped);
-    std::string status(int ped) const;
+    void stop();
+    std::string status() const;
     const char* dict() const { return dict_; }
     const char* clip() const { return clip_; }
 
 private:
-    void play(int ped, const char* dict, const char* clip, float blend, int flags);
+    void play(const char* dict, const char* clip, float blend, int flags);
 
+    ClipSink& sink_;
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
+    std::string clipName_;  // storage for clip_ while a graph clip plays
     Move move_ = Move::Fall;
-    float oneShotLeft_ = 0;  // seconds until the current kick ends; a state change ends it
+    uint32_t handle_ = 0;  // graph instance playing (swing)
     int plays_ = 0;
 };
 
