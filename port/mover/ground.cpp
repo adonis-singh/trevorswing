@@ -1,5 +1,5 @@
 // MoveProcessorGroundStandard probes (docs/re/mover.md).
-#include "msm2/mover_ground.h"
+#include "msm2/mover.h"
 
 #include <utility>
 
@@ -11,7 +11,7 @@ const float kTiny = FloatFromBits(0x26901d7d);  // 1e-15
 const float kStep = FloatFromBits(0x3f490fdb);  // pi/4
 
 // 0x352b260(proc, &out, mover +0x4c, mover +0x8c).
-Vec3 SecondOffset(const MoverStandard& m, GroundWorld& w) {
+Vec3 SecondOffset(const MoverStandard& m, MoverWorld& w) {
   if (!m.actorOffsetOn) {
     const sf k(m.upOffset);
     return {float(k * m.up.x), float(k * m.up.y), float(k * m.up.z)};
@@ -25,7 +25,7 @@ Vec3 SecondOffset(const MoverStandard& m, GroundWorld& w) {
 
 }  // namespace
 
-void GroundIssue(GroundProc& p, bool async, GroundWorld& w) {
+void GroundIssue(GroundProc& p, bool async, MoverWorld& w) {
   const Mat4 M = w.ActorXform();
   MoverStandard* mp = w.Mover();
   if (!mp) return;
@@ -156,7 +156,7 @@ sf AlongUp(const sf dx, const sf dy, const sf dz, const Vec3& up) {
 }
 
 // vf16 0x3528cf0(proc, rec, result, sides, i).
-void RecordFill(const GroundProc& p, GroundRecord& rec, uint64_t r, const Vec3* sides, int i, GroundWorld& w) {
+void RecordFill(const GroundProc& p, GroundRecord& rec, uint64_t r, const Vec3* sides, int i, MoverWorld& w) {
   const MoverStandard* m = w.Mover();
   const Vec3 up = m ? m->up : Vec3{0.0f, 1.0f, 0.0f};
   rec.found = 1;
@@ -180,7 +180,7 @@ void RecordFill(const GroundProc& p, GroundRecord& rec, uint64_t r, const Vec3* 
 }
 
 // vf17 0x3528f10(proc, force).
-void GroundAdjust(bool force, GroundWorld& w) {
+void GroundAdjust(bool force, MoverWorld& w) {
   MoverStandard& m = *w.Mover();
   if (!m.ground.found && !force) return;
   const Vec3& up = m.up;
@@ -207,7 +207,7 @@ void RecordClear(GroundRecord& rec) {
 
 }  // namespace
 
-void GroundCollect(GroundProc& p, GroundWorld& w) {
+void GroundCollect(GroundProc& p, MoverWorld& w) {
   const int k = !p.f120 && !p.f121 && !p.f122 ? 1 : 0;
   const bool sweepValid = w.Ready(p.sweep[k]) || w.Ready(p.ray[k]);
   auto take = [&](int slot, uint32_t& handle) {

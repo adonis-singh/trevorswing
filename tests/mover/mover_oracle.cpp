@@ -1,10 +1,11 @@
-// Oracle test of port/mover/ground.cpp: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830
-// and collect vf11 0x352a330 (with vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable) from
-// Spider-Man2.exe (mapped at 0x140000000), with 0x352b260, RotateAxisAngle 0x3129160, AngleBetween 0x31272c0 and
-// the record clear 0x350a890 real and every engine call patched to a recorder answering from the step's answers;
-// the port answers from the same answers. Each case runs a random sequence of issues and collects on one processor
-// and mover. Compared after every step: the ordered logs of the calls with effects, with their arguments, the
-// processor, the mover, the collision results the steps wrote and the material component.
+// Oracle test of port/mover: runs the original MoveProcessorGroundStandard probe issue vf10 0x3529830 and collect
+// vf11 0x352a330 (with vf16 0x3528cf0 and vf17 0x3528f10 through the processor's vtable) and the MoverStandard
+// movement mode vf18 0x350ec00 from Spider-Man2.exe (mapped at 0x140000000), with 0x352b260, RotateAxisAngle
+// 0x3129160, AngleBetween 0x31272c0, Normalize 0x38a3d0, the record clear 0x350a890 and ucrtbase cosf real and every
+// engine call patched to a recorder answering from the step's answers; the port answers from the same answers. Each
+// case runs a random sequence of issues, collects and modes on one processor and mover. Compared after every step:
+// the ordered logs of the calls with effects, with their arguments, the processor, the mover, the collision results
+// the steps wrote, the material component and the mode.
 #include <asm/prctl.h>
 #include <immintrin.h>
 #include <sys/mman.h>
@@ -20,7 +21,7 @@
 #include <vector>
 
 #include "../math/pe.h"
-#include "msm2/mover_ground.h"
+#include "msm2/mover.h"
 
 using namespace msm2;
 
@@ -154,7 +155,7 @@ struct Rng {
 #define KINDS(X)                                                                                                  \
   X(Xform) X(Mover) X(Flag) X(ReqFilter) X(ReqReset) X(ReqOwner) X(ReqActor) X(ReqFilter2) X(ReqDone) X(IssueSet) \
   X(ISweep) X(IRay) X(Sweep) X(Ray) X(Filter) X(Ready) X(Result) X(SetPos) X(SetNormal) X(SetFlags) X(PathEntity) \
-  X(PathRelease) X(Platform) X(PlatformFind)
+  X(PathRelease) X(Platform) X(PlatformFind) X(MaskReq) X(MaskDone)
 #define ENUM(n) k##n,
 #define NAME(n) #n,
 enum { KINDS(ENUM) };
@@ -185,6 +186,16 @@ struct Log {
   void add(int kind, std::vector<uint32_t> w = {}) { calls.push_back({kind, std::move(w)}); }
 };
 uint32_t fb(float f) { return __builtin_bit_cast(uint32_t, f); }
+template <class T>
+void wr(uint8_t* b, size_t off, const T& v) {
+  std::memcpy(b + off, &v, sizeof v);
+}
+template <class T>
+T rd(const uint8_t* b, size_t off) {
+  T v;
+  std::memcpy(&v, b + off, sizeof v);
+  return v;
+}
 
 // One hit of a fake collision result.
 struct Hit {
@@ -216,6 +227,8 @@ struct Ans {
   uint8_t pathType, kind;
   uint32_t pathValue, findValue;
   int16_t findId;
+  bool groundProc;  // mover +0x760 resolves to the processor
+  uint16_t mask;
 };
 
 Ans g_a;
@@ -388,6 +401,15 @@ MSABI uint64_t o_kind(void* s) {
   if (s != g_find) std::abort();
   return g_a.kind;
 }
+MSABI void o_maskreq(uint8_t* req, uint32_t filter) {
+  g_olog.add(kMaskReq, W(filter));
+  wr(req, 6, g_a.mask);
+}
+MSABI void* o_groundproc(void* h) {
+  if (h != g_mover + 0x760) std::abort();
+  return g_a.groundProc ? g_P : nullptr;
+}
+MSABI void o_maskdone(void*) { g_olog.add(kMaskDone); }
 
 void install() {
   struct P {
@@ -422,6 +444,8 @@ void install() {
       {0x3528e5f, (void*)&o_hmat}, {0x3528e75, (void*)&o_hpart}, {0x3528e89, (void*)&o_hflags},
       {0x3528e99, (void*)&o_h9c}, {0x3528ea9, (void*)&o_hvalue}, {0x3528eb7, (void*)&o_hent},
       {0x3528f19, (void*)&o_mover},
+      // vf18 0x350ec00
+      {0x350ef9d, (void*)&o_maskreq}, {0x350efaa, (void*)&o_groundproc}, {0x350f05a, (void*)&o_maskdone},
   };
   for (const P& p : patches) patch_call(p.site, p.fn);
   g_vtbl[12] = (void*)&o_vf12;
@@ -434,7 +458,7 @@ void install() {
   std::memcpy((void*)RVA(0x9fb1b20), &tableobj, 8);
 }
 
-struct PortWorld final : mover::GroundWorld {
+struct PortWorld final : mover::MoverWorld {
   const Ans& a;
   mover::MoverStandard* m;
   FakeResult* res;
@@ -553,19 +577,15 @@ struct PortWorld final : mover::GroundWorld {
     *value = a.findValue;
     return true;
   }
+  uint16_t GroundMask(uint32_t filter) override {
+    log.add(kMaskReq, W(filter));
+    if (a.groundProc) log.add(kReqDone, W(0u));
+    log.add(kMaskDone);
+    return a.mask;
+  }
 };
 
 uint8_t flagByte(Rng& r) { return r.chance(60) ? 0 : r.chance(90) ? 1 : uint8_t(r.next()); }
-template <class T>
-void wr(uint8_t* b, size_t off, const T& v) {
-  std::memcpy(b + off, &v, sizeof v);
-}
-template <class T>
-T rd(const uint8_t* b, size_t off) {
-  T v;
-  std::memcpy(&v, b + off, sizeof v);
-  return v;
-}
 
 void make_state(Rng& r) {
   for (size_t k = 0; k < sizeof g_P; k += 4) wr(g_P, k, uint32_t(r.next()));
@@ -614,6 +634,41 @@ void make_state(Rng& r) {
   wr(g_mover, 0x5dc, r.chance(90) ? r.uni(0.1f, 0.8f) : r.f(1.0f));
   wr(g_mover, 0x5e0, r.chance(90) ? r.uni(0.3f, 1.3f) : r.f(2.0f));
   wr(g_comp, 0x24c, uint32_t(r.next()));
+
+  // vf18 inputs
+  if (r.chance(85)) wr(g_mover, 0x154, rd<uint32_t>(g_mover, 0x154) & ~0x1000000u);
+  g_mover[0x1ac + 0xa1] = flagByte(r);
+  const Vec3 refUp = r.chance(70) ? up : r.dir();
+  const Vec3 gp = rd<Vec3>(g_mover, 0x1ac + 0x08);
+  if (r.chance(80)) {
+    const float h = r.chance(10) ? r.f(1.0f) : r.uni(-1.0f, 1.5f);
+    wr(g_mover, 0x2ac, Vec3{gp.x + refUp.x * h + r.uni(-0.3f, 0.3f), gp.y + refUp.y * h, gp.z + refUp.z * h});
+  }
+  if (r.chance(50)) wr(g_mover, 0x1ac + 0x8c, uint32_t(r.next() % 8));
+  wr(g_mover, 0x2bc, r.v(5.0f));
+  wr(g_mover, 0x2ec, r.chance(70) ? up : r.dir());
+  wr(g_mover, 0x3b8, r.chance(30) ? Vec3{0, 0, 0} : r.v(0.3f));
+  wr(g_mover, 0x450, r.chance(80) ? r.uni(0.01f, 0.05f) : r.f(1.0f));
+  wr(g_mover, 0x5d8, r.chance(90) ? r.uni(0.0f, 1.0f) : r.f(1.0f));
+  wr(g_mover, 0x5dc, r.chance(90) ? r.uni(-0.8f, 0.1f) : r.f(1.0f));
+  const float slope = rd<float>(g_mover, 0x5e0);
+  const float cached = r.chance(50) ? slope : r.chance(90) ? r.uni(0.3f, 1.3f) : r.f(2.0f);
+  wr(g_mover, 0x6ec, cached);
+  wr(g_mover, 0x6f0, r.chance(60) ? std::cos(cached) : r.chance(90) ? r.uni(-0.2f, 1.0f) : r.f(1.0f));
+  wr(g_mover, 0x600, r.dir());
+  wr(g_mover, 0x60c, refUp);
+  wr(g_mover, 0x6dc, r.chance(90) ? r.uni(-1.0f, 1.0f) : r.f(1.0f));
+  g_mover[0x716] = r.chance(90) ? uint8_t(r.next() % 3) : uint8_t(r.next());
+  g_mover[0x717] = r.chance(30) ? 0xff : r.chance(60) ? uint8_t(r.next() % 8) : uint8_t(r.next());
+  wr(g_mover, 0x718, r.chance(80) ? r.uni(-0.2f, 0.2f) : r.f(5.0f));
+  uint32_t f2 = uint32_t(r.next());
+  if (r.chance(80)) f2 &= ~0x400000u;
+  wr(g_mover, 0x77c, f2);
+  if (r.chance(5)) {  // rise exactly 0.005: surface normal = up, no move
+    wr(g_mover, 0x600, up);
+    wr(g_mover, 0x718, FloatFromBits(0x3ba3d70a));
+    wr(g_mover, 0x2bc, Vec3{0, 0, 0});
+  }
 }
 
 void make_hit(Rng& r, Hit& h, const Vec3& base, const Vec3& up) {
@@ -676,6 +731,8 @@ void make_ans(Rng& r, Ans& a) {
   a.kind = uint8_t(r.next() % 5);
   a.findId = int16_t(r.next());
   a.findValue = r.chance(20) ? 0 : uint32_t(r.next());
+  a.groundProc = r.chance(80);
+  a.mask = r.chance(20) ? 0 : uint16_t(r.next());
 }
 
 void apply(const Ans& a) {
@@ -715,7 +772,7 @@ int main(int argc, char** argv) {
   for (uint32_t& t : g_table) t = 0;
   Rng r(seed);
   for (uint32_t& t : g_table) t = uint32_t(r.next());
-  long bad = 0, issues = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
+  long modes[3] = {}, bad = 0, issues = 0, collects = 0, found = 0, snaps = 0, normals = 0, paths = 0;
   mover::GroundProc ps;
   mover::MoverStandard pm;
   FakeResult pres[10];
@@ -733,12 +790,18 @@ int main(int argc, char** argv) {
       const Vec3 target0 = pm.target;
       PortWorld pw(g_a, &pm, pres, &pcomp, ps.req);
       g_olog.calls.clear();
-      const bool collect = r.chance(60);
+      const int pick = int(r.next() % 100);
+      const bool collect = pick < 45, mode = pick >= 75;
       const bool as = r.chance(60);
+      int omode = 0, pmode = 0;
       if (collect) {
         ((MSABI void (*)(void*))RVA(0x352a330))(g_P);
         mover::GroundCollect(ps, pw);
         ++collects;
+      } else if (mode) {
+        omode = ((MSABI int (*)(void*))RVA(0x350ec00))(g_mover);
+        pmode = mover::MovementMode(pm, pw);
+        modes[omode >= 0 && omode < 3 ? omode : 2] += omode == pmode;
       } else {
         ((MSABI void (*)(void*, uint64_t))RVA(0x3529830))(g_P, as);
         mover::GroundIssue(ps, as, pw);
@@ -750,14 +813,14 @@ int main(int argc, char** argv) {
         normals += c.kind == kSetNormal;
         paths += c.kind == kPlatformFind;
       }
-      if (g_olog.calls == pw.log.calls && !std::memcmp(g_P, &ps, sizeof ps) &&
+      if (omode == pmode && g_olog.calls == pw.log.calls && !std::memcmp(g_P, &ps, sizeof ps) &&
           !std::memcmp(g_mover, &pm, sizeof pm) && !std::memcmp(g_res, pres, sizeof pres) &&
           rd<uint32_t>(g_comp, 0x24c) == pcomp)
         continue;
       ++bad;
-      std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x\n", i, k,
-                   collect ? "collect" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
-                   rd<uint32_t>(g_comp, 0x24c), pcomp);
+      std::fprintf(stderr, "case %ld step %d (%s, async %d): calls %zu/%zu, comp %08x/%08x, mode %d/%d\n", i, k,
+                   collect ? "collect" : mode ? "mode" : "issue", as, g_olog.calls.size(), pw.log.calls.size(),
+                   rd<uint32_t>(g_comp, 0x24c), pcomp, omode, pmode);
       dump_diff("proc", g_P, (const uint8_t*)&ps, sizeof ps);
       dump_diff("mover", g_mover, (const uint8_t*)&pm, sizeof pm);
       dump_diff("results", (const uint8_t*)g_res, (const uint8_t*)pres, sizeof pres);
@@ -766,8 +829,9 @@ int main(int argc, char** argv) {
       std::memcpy(&pm, g_mover, sizeof pm);
     }
   }
-  std::printf("mover_ground_oracle: %ld cases, %ld issues, %ld collects (%ld found ground, %ld sweep normals replaced, "
-              "%ld move target snaps, %ld platform finds), %ld mismatches\n",
-              n, issues, collects, found, normals, snaps, paths, bad);
+  std::printf("mover_oracle: %ld cases, %ld issues, %ld collects (%ld found ground, %ld sweep normals replaced, "
+              "%ld move target snaps, %ld platform finds), modes %ld standing %ld unstandable %ld airborne, "
+              "%ld mismatches\n",
+              n, issues, collects, found, normals, snaps, paths, modes[0], modes[1], modes[2], bad);
   return bad ? 1 : 0;
 }

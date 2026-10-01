@@ -1,6 +1,6 @@
 # Hero mover: MoverStandard and its ground processors
 
-Owner: perch-issue. Not ported yet. On the host, `ported.cpp` moverFrame() (ground height +0x1b8, contact time +0x6dc,
+Owner: perch-issue. Ground probe and movement mode ported (port/mover). On the host, `ported.cpp` moverFrame() (ground height +0x1b8, contact time +0x6dc,
 height above ground +0x440/+0x448, +0x6e0 from one ray) and HostWallCrawl's crawlMove (displacement, RotToward to
 the surface normal, feet on a ray hit) stand in for it.
 
@@ -71,7 +71,7 @@ request filters, m +0x104 up axis, m +0x154 flags (0x8000 no ray, 0x10000 long p
     8 side rays into +0x80..; then with +0x123 and not +0x120, 0x352b550(.., 1) and +0x122 = 1.
 - +0x123 = +0x124 = 0.
 
-Ported: port/mover/ground.cpp GroundIssue; tests/mover/ground_oracle.cpp runs the exe function against it.
+Ported: port/mover/ground.cpp GroundIssue; tests/mover/mover_oracle.cpp runs the exe function against it.
 
 ### Collect: vf11 0x352a330
 
@@ -103,7 +103,7 @@ without the actor object), and vf17 is forced; bit 27 puts proc +0x11c in rec +0
 vf17 0x3528f10(proc, force): when m +0x24c or force, the point gets m +0x128 added and then the up part of
 m +0x134 (projection on m +0x104).
 
-Ported: port/mover/ground.cpp GroundCollect (with vf16, vf17, 0x350a890); tests/mover/ground_oracle.cpp.
+Ported: port/mover/ground.cpp GroundCollect (with vf16, vf17, 0x350a890); tests/mover/mover_oracle.cpp.
 
 ## Ground state: vf26 0x350ff60 (from apply move)
 
@@ -149,3 +149,6 @@ Copies the working state into the frame record the states, the hunters and the c
 - Candidate: request with filter +0xb0, the +0x760 processor's vf14 (+0x70)(req); 1 (unstandable) when the request's
   material mask misses +0x244, or +0x77c bit 22, or the ground normal . +0x60c < +0x6f0 (too steep), or +0x717 ==
   material +0x238 (and not -1); else 0. Not a candidate: 2.
+- The steepness test reads +0x6f0 before the cosine update, so a +0x5e0 change applies from the next call.
+
+Ported: port/mover/standard.cpp MovementMode; tests/mover/mover_oracle.cpp.

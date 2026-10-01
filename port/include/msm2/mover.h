@@ -1,7 +1,7 @@
-// MSM2 MoveProcessorGroundStandard (0x150 bytes, ClassInfo 0xc22c670, vtable 0x534b310): the hero mover's ground
-// probe. Every frame vf10 0x3529830 issues a sphere sweep along the mover's -up, a ray on the same segment and
-// eight side rays; vf11 0x352a330 reads last frame's results into the mover's ground record. RE notes:
-// docs/re/mover.md.
+// MSM2 hero mover: MoverStandard and its ground processor MoveProcessorGroundStandard (0x150 bytes, ClassInfo
+// 0xc22c670, vtable 0x534b310). Every frame the processor's vf10 0x3529830 issues a sphere sweep along the mover's
+// -up, a ray on the same segment and eight side rays; vf11 0x352a330 reads last frame's results into the mover's
+// ground record, from which MoverStandard vf18 0x350ec00 picks the movement mode. RE notes: docs/re/mover.md.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +10,7 @@
 
 namespace msm2::mover {
 
-// MoveProcessorGroundStandard. The request at +0x128 is engine data, only touched through GroundWorld.
+// MoveProcessorGroundStandard. The request at +0x128 is engine data, only touched through MoverWorld.
 struct GroundProc {
   uint8_t pad0[0x50];
   Vec3 base;            // +0x50 probe base (the mover position)
@@ -87,17 +87,40 @@ struct MoverStandard {
   GroundRecord ground;  // +0x1ac
   uint8_t pad250[0x5c];
   Vec3 target;          // +0x2ac move target
-  uint8_t pad2b8[0x31c];
-  float stepA;          // +0x5d4
-  uint8_t pad5d8[4];
-  float stepB;          // +0x5dc
+  uint8_t pad2b8[4];
+  Vec3 move;            // +0x2bc published move, over moveTime
+  uint8_t pad2c8[0x24];
+  Vec3 publishedUp;     // +0x2ec
+  uint8_t pad2f8[0xc0];
+  Vec3 targetDelta;     // +0x3b8 target - (ground offset + lift + fixed ground), apply move
+  uint8_t pad3c4[0x8c];
+  float moveTime;       // +0x450
+  uint8_t pad454[0x180];
+  float stepA;          // +0x5d4 highest ground counted as standing
+  float leaveHeight;    // +0x5d8
+  float stepB;          // +0x5dc lowest ground counted as standing
   float maxSlope;       // +0x5e0 radians
-  uint8_t pad5e4[0x19c];
+  uint8_t pad5e4[0x1c];
+  Vec3 surfaceNormal;   // +0x600
+  Vec3 refUp;           // +0x60c reference up
+  uint8_t pad618[0xc4];
+  float contactTime;    // +0x6dc > 0 time on the ground, < 0 time off it
+  uint8_t pad6e0[0xc];
+  float slopeCached;    // +0x6ec maxSlope the cosine was taken of
+  float slopeCos;       // +0x6f0
+  uint8_t pad6f4[0x22];
+  int8_t mode;          // +0x716 0 standing, 1 unstandable contact, 2 airborne
+  int8_t skipMaterial;  // +0x717 ground material that is never standing, -1 none
+  float vyLimit;        // +0x718
+  uint8_t pad71c[0x60];
+  uint32_t flags2;      // +0x77c 0x2000 vertical speed check, 0x400000 no standing
 };
 static_assert(sizeof(MoverStandard) == 0x780 && offsetof(MoverStandard, ground) == 0x1ac &&
-              offsetof(MoverStandard, target) == 0x2ac && offsetof(MoverStandard, maxSlope) == 0x5e0);
+              offsetof(MoverStandard, target) == 0x2ac && offsetof(MoverStandard, moveTime) == 0x450 &&
+              offsetof(MoverStandard, maxSlope) == 0x5e0 && offsetof(MoverStandard, contactTime) == 0x6dc &&
+              offsetof(MoverStandard, mode) == 0x716 && offsetof(MoverStandard, flags2) == 0x77c);
 
-struct GroundWorld {
+struct MoverWorld {
   virtual Mat4 ActorXform() = 0;         // 0x3967b0(proc +0x10)
   virtual MoverStandard* Mover() = 0;    // 0x3522da0(proc); null without a mover
   virtual bool ActorFlag() = 0;          // 0x35357e0(actor) != 0
@@ -146,11 +169,18 @@ struct GroundWorld {
   virtual bool Platform(uint32_t id) = 0;
   virtual bool PlatformFind(uint64_t part, const Vec3& point, const Vec3& normal, uint8_t* kind, int16_t* id,
                             uint32_t* value) = 0;
+
+  // Material mask of a request 0x2bcdee0(req, filter) after the mover's +0x760 processor (0x29bd7b0) vf14
+  // (+0x70)(req), when there is one: the u16 at req +0x6. 0x2bd6b90 destroys the request.
+  virtual uint16_t GroundMask(uint32_t filter) = 0;
 };
 
 // vf10 0x3529830(proc, async).
-void GroundIssue(GroundProc& p, bool async, GroundWorld& w);
+void GroundIssue(GroundProc& p, bool async, MoverWorld& w);
 // vf11 0x352a330 with vf16 0x3528cf0 (record fill) and vf17 0x3528f10 (ground point adjust).
-void GroundCollect(GroundProc& p, GroundWorld& w);
+void GroundCollect(GroundProc& p, MoverWorld& w);
+
+// MoverStandard vf18 0x350ec00: 0 standing, 1 unstandable contact, 2 airborne.
+int MovementMode(MoverStandard& m, MoverWorld& w);
 
 }  // namespace msm2::mover

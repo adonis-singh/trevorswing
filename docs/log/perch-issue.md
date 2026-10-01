@@ -369,6 +369,11 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
   decompile's angle test uses the sweep normal, not the ray's, and the second AngleBetween in the steep branch is
   unused. Deleted dev/wallcrawl-{1..6,9} and dev/wallcorner-{1,2} (00:05 notice); dev/falls_landings stays until the
   next set's falls_landings runs wallcrawl_corner_replay.
+- Renamed to msm2/mover.h, MoverWorld and mover_oracle (the MoverStandard functions share them). MovementMode (vf18
+  0x350ec00) ported in port/mover/standard.cpp; the oracle adds it as a third step kind (Normalize 0x38a3d0 and
+  ucrtbase cosf real, the request 0x2bcdee0 / +0x760 processor / 0x2bd6b90 recorded): 1M cases, 625k modes
+  (139532 standing, 98329 unstandable, 386723 airborne), 0 mismatches; 6/8 mutations caught (the two survivors
+  reorder operands where no reachable input differs). The steepness test reads +0x6f0 before the cosine update.
 
 ## Notes
 
