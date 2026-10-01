@@ -274,12 +274,12 @@ hook pb_build 10c3490
   post ttail  @rcx+0xf28 0x98
   post ctx    @rdx 0x90
 hook pb_comp 29bd860
-  callers 10bfd84-10bfd85 10bff61-10bff62 10c3560-10c3561 10c3b3e-10c3b3f 10c2d85-10c2d86 10c2e86-10c2e87 10c3206-10c3207
+  callers 10bfd84-10bfd85 10bff61-10bff62 10c3560-10c3561 10c3b3e-10c3b3f 10c2d85-10c2d86 10c2e86-10c2e87 10c3206-10c3207 13a135a-13a135b
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
 hook pb_comp2 29bea20
-  callers 10bfd9a-10bfd9b 10bff6c-10bff6d 10c356b-10c356c 10c3b49-10c3b4a 10c2d90-10c2d91 10c2e91-10c2e92 10c3211-10c3212
+  callers 10bfd9a-10bfd9b 10bff6c-10bff6d 10c356b-10c356c 10c3b49-10c3b4a 10c2d90-10c2d91 10c2e91-10c2e92 10c3211-10c3212 13a1365-13a1366
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8

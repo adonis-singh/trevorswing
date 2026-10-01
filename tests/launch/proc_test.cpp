@@ -116,6 +116,18 @@ void checkProc(ts::Checker& chk, const ZipToPointLaunch& p, std::span<const uint
     chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], want[o], what, frame);
 }
 
+// StartFlying's component lookups (pb_comp / pb_comp2 at 0x13a135a / 0x13a1365) inside `outer`.
+std::vector<const ts::Call*> kindCalls(const std::vector<ts::Call>& comp, const std::vector<ts::Call>& comp2,
+                                       const ts::Call& outer, uint64_t base) {
+  std::vector<const ts::Call*> r;
+  for (auto* v : {&comp, &comp2})
+    for (auto* c : inside(*v, outer)) {
+      uint64_t site = ts::at<uint64_t>(c->pre_dump("ret"), 0) - base;
+      if (site == 0x13a135a || site == 0x13a1365) r.push_back(c);
+    }
+  return r;
+}
+
 Mat4 heroAt(const ts::Call& c) {
   Mat4 m;
   auto d = c.pre_dump("hero");
@@ -131,7 +143,7 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres, face, hold, hmove, mmove, tscale;
   const ts::Call* froot = nullptr;
   const ts::Call* change = nullptr;
-  Queue ghash, wclip, fdone;
+  Queue ghash, wclip, fdone, kind;
   const std::vector<ts::Call>* wrangeAll;
   Mat4 hero;
   const std::vector<ts::Call>*upAll, *msetAll;
@@ -284,12 +296,9 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   void PlantedMessages() override {}
   void WindowDetach() override {}
   uint8_t TargetKind() override {
-    if (hash.v.empty()) {
-      if (p->F503) fail(frame, "target kind unknown with +0x503 set");
-      return 0;
-    }
-    const uint32_t v = uint32_t(hash.v[0]->pre_regs().r8);
-    return v == 0xc5de725a ? 8 : 7;
+    if (kind.v.empty()) return 0;
+    const ts::Dump& d = raw(*kind.pop(frame, "target kind"), 1, "comp");
+    return d.ok ? d.data[0x87] : 0;
   }
   void SetGraphHash(uint32_t var, uint32_t value) override {
     const ts::Call* c = hash.pop(frame, "0x28ce990 not recorded");
@@ -319,7 +328,7 @@ struct Replay final : anim::AnimGraph, ProcEngine {
            attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done() && tis.done() &&
            pready.done() && pres.done() && face.done() &&
            hold.done() && hmove.done() && mmove.done() && tscale.done() &&
-           ghash.done() && wclip.done() && fdone.done();
+           ghash.done() && wclip.done() && fdone.done() && kind.done();
   }
 };
 
@@ -341,7 +350,7 @@ int main(int argc, char** argv) {
     auto ldur = rec.calls("pr_ldur"), ttt = rec.calls("pr_ttt"), setrate = rec.calls("pr_setrate");
     auto setup = rec.calls("pr_setup"), request = rec.calls("pr_request"), iflag = rec.calls("pr_iflag");
     auto attach = rec.calls("pr_attach"), height = rec.calls("pr_height"), hash = rec.calls("pr_hash");
-    auto warp = rec.calls("pr_warp");
+    auto warp = rec.calls("pr_warp"), comp = rec.calls("pb_comp"), comp2 = rec.calls("pb_comp2");
     size_t n[5] = {}, nSetup = 0;
     const char* names[5] = {"pr_rate", "pr_intro", "pr_plant", "pr_window", "pr_fly"};
     for (int kind = 0; kind < 5; kind++) {
@@ -373,6 +382,7 @@ int main(int argc, char** argv) {
             break;
           case 4:
             q.instance = !q.warp.v.empty();
+            q.kind.v = kindCalls(comp, comp2, c, rec.image_base);
             StartFlying(p, heroAt(c), q, q);
             break;
         }
@@ -483,6 +493,7 @@ int main(int argc, char** argv) {
         auto in = inside(intros, c);
         if (!in.empty()) q.trk = &raw(*in[0], 0, "trk"), q.mover = in[0]->pre_dump("mover");
         q.instance = !q.iflag.v.empty() || !q.warp.v.empty();
+        q.kind.v = kindCalls(comp, comp2, c, rec.image_base);
         PhaseChange(p, heroAt(c), q, q);
         if (!q.done()) fail(c.frame, "phase change calls left over");
         checkProc(chk, p, c.post_dump("proc"), "phase change processor", c.frame);
