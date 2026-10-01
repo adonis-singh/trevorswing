@@ -106,19 +106,23 @@ def run(cfg_path: Path) -> None:
         send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
         frames(90)
         fx, fy = -math.sin(math.radians(s["heading"])), math.cos(math.radians(s["heading"]))
+        back = 100  # samples behind the spot: the start may lie behind it when the rays find the drop nearer
         profile = []
-        for i in range(250):
+        for i in range(-back, 250):
             d = i * 0.1
             x, y = s["x"] + fx * d, s["y"] + fy * d
             r = parse(send(f"ray {x} {y} {s['z'] + 8} {x} {y} {s['z'] - 40}"))
             profile.append(float(r["pos"].split(",")[2]) if r["hit"] == "1" else s["z"] - 40)
         send("clear_lines")
-        drop = next(i for i, z in enumerate(profile) if z < s["z"] - 5)
+        drop = next(i for i in range(back, len(profile)) if profile[i] < s["z"] - 5)
         i = drop - round(s["edge_back"] / 0.1)
-        start = {"x": s["x"] + fx * i * 0.1, "y": s["y"] + fy * i * 0.1, "z": profile[i], "heading": s["heading"]}
-        print(f"edge: drop {drop * 0.1:.1f} m ahead, start {start} (roof {s['z']}, top before drop "
-              f"{max(profile[:drop]):.2f})", flush=True)
-        return {"profile": profile, "drop_m": drop * 0.1, "start": start}
+        if i < 0:
+            raise RuntimeError(f"edge_back {s['edge_back']} m reaches past the profile ({(drop - back) * 0.1:.1f} m to the drop)")
+        d = (i - back) * 0.1
+        start = {"x": s["x"] + fx * d, "y": s["y"] + fy * d, "z": profile[i], "heading": s["heading"]}
+        print(f"edge: drop {(drop - back) * 0.1:.1f} m ahead, start {start} (roof {s['z']}, top before drop "
+              f"{max(profile[back:drop]):.2f})", flush=True)
+        return {"profile_from_m": -back * 0.1, "profile": profile, "drop_m": (drop - back) * 0.1, "start": start}
 
     for _ in range(60):
         if parse(send("swing"))["active"] == "0":
@@ -319,6 +323,16 @@ def pngs(d: Path, wanted: list[int]):
         yield n, np.asarray(Image.open(d / f"{n:05d}.png").convert("RGB").resize((W, H)))
 
 
+def shift_x(a: np.ndarray, b: np.ndarray) -> float:
+    """Horizontal shift of image b against a in pixels (phase correlation, parabolic sub-pixel peak)."""
+    cross = np.fft.fft2(b) * np.conj(np.fft.fft2(a))
+    r = np.fft.ifft2(cross / (np.abs(cross) + 1e-9)).real
+    py, px = np.unravel_index(np.argmax(r), r.shape)
+    lo, c, hi = r[py, px - 1], r[py, px], r[py, (px + 1) % r.shape[1]]
+    dx = px + 0.5 * (lo - hi) / (lo - 2 * c + hi)
+    return dx - r.shape[1] if dx > r.shape[1] / 2 else dx
+
+
 def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, dict, float]:
     rows = {int(r["frame"]): r for r in csv.DictReader(open(sdir / f"sbs_{name}.csv"))}
     f0 = meta["padscript_start"]["frame"]
@@ -326,17 +340,20 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
     raw_of = lambda m: r0 + (m - m0) * (r1 - r0) / (m1 - m0)
     vf = [(int(r["video_frame"]), raw_of(int(r["mono_ns"])) / 1000) for r in csv.DictReader(open(sdir / f"sbs_{name}_frames.csv"))]
     vt = np.array([t for _, t in vf])
-    # latency: first video frame after the turn row's frame whose difference to its predecessor jumps
+    # latency: the camera turn's first video frame, the first whose horizontal image shift (top band, above Trevor
+    # and the HUD) is >= 0.5 px in the turn's direction with the next two in that direction and growing; frame
+    # differences fail where the background moves (sbs-20261001-180244 high_swings)
     q_turn = int(rows[f0 + turn_row]["qpc_us"])
     i0 = int(np.searchsorted(vt, q_turn - 100_000))
     idx = list(range(i0, i0 + 40))
-    frames = dict(decode(sdir / f"sbs_{name}.mkv", idx))
-    diffs = [float(np.abs(frames[i].astype(np.int16) - frames[i - 1].astype(np.int16)).mean()) for i in idx[1:]]
-    base = float(np.median(diffs[:5]))
-    onset = next(idx[1 + k] for k, d in enumerate(diffs) if vt[idx[1 + k]] > q_turn and d > max(4 * base, base + 2))
+    band = {i: f[40:280].astype(np.float32).mean(axis=2) for i, f in decode(sdir / f"sbs_{name}.mkv", idx)}
+    sx = [shift_x(band[i - 1], band[i]) for i in idx[1:]]
+    turn = math.copysign(1, sum(sx))
+    onset = next(idx[1 + k] for k in range(len(sx) - 2) if vt[idx[1 + k]] > q_turn - 20_000
+                 and all(turn * sx[k + j] >= 0.5 for j in range(3)) and turn * sx[k + 2] > turn * sx[k])
     latency_us = vt[onset] - q_turn
     if not 0 < latency_us < 100_000:
-        raise RuntimeError(f"GTA display latency {latency_us / 1000:.1f} ms out of range (diffs {diffs})")
+        raise RuntimeError(f"GTA display latency {latency_us / 1000:.1f} ms out of range (shifts {sx})")
     vmap, track = {}, {}
     for s in range(meta["padscript_done"]["frames"]):
         r = rows.get(f0 + s)
