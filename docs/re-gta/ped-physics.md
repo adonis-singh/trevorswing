@@ -8,19 +8,57 @@ recording spec `gta-re/hook/specs/pedphys.spec` (player ped only: `rcx == [[img+
 
 | RVA | What | Status |
 |---|---|---|
-| 0x1b67620 | CPed vf +0x3b8, ProcessPhysics (per physics step of the ped) | read in part |
+| 0x1b67620 | CPed vf +0x3b8, ProcessPhysics (per physics step of the ped) | translated whole (90 functions), equal to the exe |
 | 0x1b62070 | pre-step, called at 0x1b67901 (and from 0x1b66240, not read) | ported, exact |
 | 0x18f2590 | CTaskMotionPed CalcDesiredAngularVelocity, task vf +0x2c0 | translated, replay waits for answers |
 | 0x18eff30 | CTaskMotionPed CalcDesiredVelocity, task vf +0x248 | translated, replay waits for answers |
 | 0x1b610b0 | velocity to collider, called at 0x1b67a78 / 0x1b67e23 | translated, replay waits for recording |
-| 0x1b42d00 | CPed vf +0x370, post-simulation write-back (heading +0x560, SetMatrix 0xc435e0) | hooked (pp_post), not read |
-| 0x1049a80 | simulator step (the ped's capsule and ground contact) | not read |
+| 0x1b42d00 | CPed vf +0x370, post-simulation write-back (heading +0x560, SetMatrix 0xc435e0) | translated (16 functions), equal to the exe |
+| 0x1049a80 | simulator step: gravity and an x/y force on the collider before the integration job (below) | not read |
+| 0x10773a0 | archetype damping as a force: velocity minus +0x1c0 in the body frame, archetype +0x80/+0x90/+0xa0 (constant, linear, squared), added to +0x1e0 | in the job translation |
 | 0x1077ec0 | collider integration job (simulator worker; per collider velocity update 0x10768f0, position, orientation 0x1075d30, matrix 0x1076ce0) | translated, replay waits for recording |
 
 Vtables seen on the player: CPed 0x2703400 (vf +0x380 0x1b82730, +0x388 0x1b826c0 GetVelocity, +0x390 0xc421e0
 CEntity::SetVelocity, +0x398 0x1b82740), motion task 0x26da100 (+0x260 0x12280 returns 1, +0x320 0x1907a50,
 +0x328 0x16f91e0), collider 0x26583a0. The collider is `[[ped+0x50]+0x50]` and `pp_apply`'s r8; collider +0x18
 is the ped's physics instance `[ped+0x30]`.
+
+## ProcessPhysics and the write-back against the exe
+
+`engine/src/physics/ped/1b67620.inc` (`pedphys::processPhysics`) and `1b42d00.inc` (`pedphys::postPhysics`) are
+lift.py translations of the instructions the recorded calls executed (`--executed`, union of the four 05:58
+recordings; the rest is `liftUnreached`). Virtual calls dispatch on the slot's GTA function (`--site`). The camera
+mode query 0x1b5f3d0 and the player control 0x1b806f0 are host calls (answered from the recording in the test).
+The physics-level critical section (0x1388f0, 0x1ec7750) is a no-op.
+
+Test: `tse_ped_dump_trace <rec> <dump> --snap <snapshot> --lifted [--hook pp_post]` runs each recorded call on the
+original code and then on the translation, from identical memory (snapshot pages plus the call's pre dumps, .data
+restored between runs), and compares every page either run can write, plus al. 05:58 recordings:
+
+| recording | ProcessPhysics calls equal | write-back calls equal |
+|---|---|---|
+| walk_stop | 1221 of 1221 | 965 of 965 |
+| turns | 1719 of 1719 | 1849 of 1849 |
+| run_stop | 817 of 817 | 955 of 955 |
+| sprint_stop | 714 of 714 | 899 of 899 |
+
+The original faults in 17 / 253 / 247 / 292 ProcessPhysics calls on an empty physics-level slot in the snapshot;
+those are skipped. A planted error in the write-back's heading store is caught in all 965 walk_stop calls.
+
+The original must start with all 16 recorded xmm registers. With only xmm0..3 loaded, the host's xmm15 (0.25) was
+saved by a prologue (0x190595c `movaps [rsp+0x130], xmm15`), restored, saved again and finally read as the w lane
+of the force vector at [rsp+0x50] in 0x1b623b0, which only writes 12 bytes of it, so collider +0x20c held 0.25.
+
+## Between ProcessPhysics and the integration job
+
+From the recordings (pp_process post collider against the first pj_vel pre after it, same slice): only the force
+accumulator changes. The z force ProcessPhysics leaves (950.6 N standing, the ped's ground support) drops by exactly
+950.6 = 97 kg x 9.8 (gravity), and x/y get a force against the velocity (about -0.34 v at walking speed, larger
+while running). The integration job then sees z = 0. Nothing else in the collider changes (no contact impulse) in
+walk_stop, run_stop, sprint_stop or turns. The write-back's position (ped +0x90) equals the last job's collider
++0x70 in every call. So on open ground the step is: ProcessPhysics, this force (not located; the job's own
+0x10773a0 adds damping too), the job, the write-back. `gta_ew_session.py` puts write watchpoints on the player
+collider's +0x1e0/+0x1e4/+0x1e8/+0x80 while walking to find the writer.
 
 ## Pre-step 0x1b62070 (ped, dt, calcVel, calcAngVel)
 
