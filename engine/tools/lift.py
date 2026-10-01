@@ -84,7 +84,7 @@ def function_insns(im, md, rva):
     the obfuscation scattered and chained with jmp belong to the function. Returns (insns, pseudo, tails):
     pseudo maps the first instruction of a disguised transfer to ("ret",) for the fake return
     'lea rsp,[rsp+8]; jmp [rsp-8]' or ("jmp", target) for the fake jump 'push R; lea R,[rip+d]; xchg [rsp],R; ret'
-    (the rest of the pattern is in skip, not emitted); tails are jmp instructions to another function's .pdata
+    (either return ending; the rest of the pattern is in skip, not emitted); tails are jmp instructions to another function's .pdata
     entry (tail calls)."""
 
     def at(a):
@@ -106,15 +106,23 @@ def function_insns(im, md, rva):
             if i.mnemonic == "push" and i.operands[0].type == x86.X86_OP_REG:
                 r = i.op_str
                 l1 = at(a + i.size)
-                if l1.mnemonic == "lea" and l1.op_str.startswith(f"{r}, [rip + "):
+                if (l1.mnemonic == "lea" and l1.op_str.startswith(f"{r}, ")
+                        and l1.operands[1].mem.base == x86.X86_REG_RIP):
                     x1 = at(l1.address - BASE + l1.size)
                     if x1.mnemonic == "xchg" and x1.op_str == f"qword ptr [rsp], {r}":
                         r1 = at(x1.address - BASE + x1.size)
-                        if r1.mnemonic != "ret":
+                        rest = [r1]
+                        if r1.mnemonic == "lea" and r1.op_str == "rsp, [rsp + 8]":
+                            r2 = at(r1.address - BASE + r1.size)
+                            if r2.mnemonic == "jmp" and r2.op_str == "qword ptr [rsp - 8]":
+                                rest.append(r2)
+                        elif r1.mnemonic != "ret":
+                            rest = []
+                        if not rest or (len(rest) == 1 and r1.mnemonic != "ret"):
                             raise SystemExit(f"push/lea/xchg without ret at 0x{a:x} (pushed return address)")
                         t = l1.address + l1.size + l1.operands[1].mem.disp - BASE
                         pseudo[a] = ("jmp", t)
-                        for k in (l1, x1, r1):
+                        for k in (l1, x1, *rest):
                             seen[k.address - BASE] = k
                             skip.add(k.address - BASE)
                         todo.append(t)
