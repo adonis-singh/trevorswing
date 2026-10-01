@@ -1,12 +1,14 @@
 # Euphoria (NaturalMotion) agents (docs/re-gta/euphoria.md). Engine [img+0x4f45dd8]: +0x1c0 the 32 agent characters by
 # id, +0xb0 free-id count, +0xb8 active list (count +0x1b8). Character (0x2880 B, ctor 0x2120b70): +0x262c agent id,
 # +0x2718 incoming transforms (+0x2728 status, +0x272c count). Behaviour (vtable slots: vf2 activate, vf3 deactivate,
-# vf5 tick, vf6 parameter update): +8 id (0x29490c0 names), +0x20 character.
+# vf5 tick, vf6 parameter update): +8 id (0x29490c0 names), +0x20 character. The held hooks dump tls_block, the
+# thread's TLS block address (held_step.h).
 watch nm_engine [img+0x4f45dd8] 0x340
 # 0x2114060 fragInstNM vf32: takes a free agent id (inst +0xd0), builds the character and its behaviours (0x217dd40)
 # and seeds the incoming transforms from the skeleton.
 hook nm_activate 2114060
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre inst rcx 0x100
   pre stack rsp 0x800
   max_calls_per_frame 4
@@ -25,6 +27,7 @@ hook nm_behaviour_on 213f9e0
 # 0x2169fc0(character, hash, params), which calls the handler of the reflection entry with that hash.
 hook nm_post 2112c50
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   pre name rdx 0x40
   pre params r8 0x100
   max_calls_per_frame 64
@@ -40,9 +43,11 @@ hook nm_params_catchfall 214aef0
 # scheduler 0x217f440, then the character step 0x21275c0 per character).
 hook nm_prestep 2116e00
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   max_calls_per_frame 8
 hook nm_step 2116fd0
   pre regs
+  pre tls_block [teb+0x58]+8*w[img+0x2e97518] 8
   max_calls_per_frame 8
 hook nm_char_step 21275c0
   pre regs
