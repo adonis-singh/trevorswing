@@ -2,6 +2,8 @@
 # 0xf27cf0 = wheel/body integrator job, run on physics worker threads; job (rcx, built at vehicle+0x14c0 by 0xddbbd0):
 # +0 collider, +8 CVehicle, +0x10 output (vehicle+0x14b0, 16 bytes; counter at +0xb0), +0x18 slice dt.
 # Player's vehicle only. Wheels: CVehicle +0xc30 array, +0xc38 count; wheel +0x120 handling, +0x128 vehicle.
+# stk: the thread's stack 0x4000 below the entry rsp and 0x30 above it; the code reads stack slots it never writes
+# (0xea58a0's [rsp+0xec]), and the replays run the original and the translation on it.
 hook veh_integrate f27cf0
   when [rcx+8] == [[[img+0x434a958]+8]+0xd10]
   pre regs
@@ -49,6 +51,7 @@ hook veh_integrate f27cf0
 hook veh_physics db8a00
   when rcx == [[[img+0x434a958]+8]+0xd10]
   pre regs
+  pre stk rsp-0x4000 0x4030
   pre crt crt 0x40
   post crt crt 0x40
   graph reach rcx 0x2000 3 1500
@@ -183,6 +186,7 @@ hook veh_probe_prep ddd050
   when [rcx+0x128] == [[[img+0x434a958]+8]+0xd10]
   max_calls_per_frame 8
   pre regs
+  pre stk rsp-0x4000 0x4030
   pre wheel rcx 0x300
   post wheel @rcx 0x300
 
@@ -190,6 +194,7 @@ hook veh_probe ddd700
   when [rcx+0x128] == [[[img+0x434a958]+8]+0xd10]
   max_calls_per_frame 8
   pre regs
+  pre stk rsp-0x4000 0x4030
   pre wheel rcx 0x300
   pre res rdx 0x800
   pre col r8 0x300
@@ -204,6 +209,7 @@ hook veh_contact ea58a0
   when [rcx+0x128] == [[[img+0x434a958]+8]+0xd10]
   max_calls_per_frame 8
   pre regs
+  pre stk rsp-0x4000 0x4030
   graph creach r8 0x400 2 300
   pre wheel rcx 0x300
   pre a rdx 0x40
