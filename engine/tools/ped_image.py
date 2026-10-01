@@ -167,69 +167,38 @@ def main():
 
 def write_image(path, pages, base, in_image, data_words, q, starts):
     """The capture engine/src/physics/gta_capture.cpp loads (format there): every run of contiguous recorded heap pages as
-    one block (layout inside a block is kept), qwords that point into a block or into the image as relocations, the
-    roots' block offsets, and the .data words whose runtime value is not the exe file's (most common value; heap and
-    image pointers relocated)."""
-    heap = sorted(p for p in pages if not in_image(p))
-    # array bases: a pointer with recorded pages up to 256 KB above it (level entries [level+0x50] + index * 0x30)
-    # gets every page from its base up to the highest of them, zero where unrecorded, so base + index lands in the
-    # same block
-    lows = []
-    for p in list(pages):
-        for k in range(0, 0x1000, 8):
-            v = struct.unpack_from("<Q", pages[p], k)[0]
-            if v % 8 or in_image(v):
-                continue
-            above = [h for h in heap if v < h <= v + 0x40000]
-            if above:
-                lows.append((v & ~0xfff, max(above)))
-    for lo, hi in lows:
-        for p in range(lo, hi, 0x1000):
-            pages.setdefault(p, bytes(0x1000))
-    heap = sorted(p for p in pages if not in_image(p))
+    one block at its address in the game process, the qwords in them that point into the image as relocations, the
+    roots' addresses, and the .data words whose runtime value is not the exe file's (most common value; image
+    pointers relocated)."""
     runs = []
-    for p in heap:
+    for p in sorted(p for p in pages if not in_image(p)):
         if runs and runs[-1][1] == p:
             runs[-1][1] = p + 0x1000
         else:
             runs.append([p, p + 0x1000])
-
-    def target(v):
-        for i, (lo, hi) in enumerate(runs):
-            if lo <= v < hi:
-                return i, v - lo
-        return None
-
-    relocs = []
-    for i, (lo, hi) in enumerate(runs):
-        for a in range(lo, hi, 8):
-            v = q(a)
-            if in_image(v):
-                relocs.append((i, a - lo, 1, 0, v - base))
-            elif (t := target(v)):
-                relocs.append((i, a - lo, 0, t[0], t[1]))
+    relocs = [(a, q(a) - base) for lo, hi in runs for a in range(lo, hi, 8) if in_image(q(a))]
     data = []
     for rva, _, c in data_words:
         a = base + rva
         v = q(a) if a % 8 == 0 else None
         if v is not None and in_image(v):
-            data.append((rva, 2, 0, v - base))
-        elif v is not None and (t := target(v)):
-            data.append((rva, 1, t[0], t[1]))
+            data.append((rva, 2, v - base))
+        elif v is not None and any(lo <= v < hi for lo, hi in runs):
+            data.append((rva, 1, v))
         else:
-            data.append((rva, 0, 0, c.most_common(1)[0][0]))
-    roots = [(k, target(a)) for a, k in sorted(starts.items(), key=lambda x: str(x[1])) if k]
+            data.append((rva, 0, c.most_common(1)[0][0]))
+    roots = sorted((k, a) for a, k in starts.items() if k)
     with open(path, "wb") as f:
-        f.write(b"TSCAP001" + struct.pack("<QIIII", base, len(runs), len(relocs), len(data), len(roots)))
+        f.write(b"TSCAP002" + struct.pack("<QIIII", base, len(runs), len(relocs), len(data), len(roots)))
         for lo, hi in runs:
             f.write(struct.pack("<QQ", lo, hi - lo) + b"".join(pages[p] for p in range(lo, hi, 0x1000)))
         for r in relocs:
-            f.write(struct.pack("<IIIIQ", *r))
-        for rva, kind, obj, v in data:
-            f.write(struct.pack("<IIIIQ", rva, kind, obj, 0, v))
-        for k, (blk, off) in roots:
-            f.write(k.encode().ljust(16, b"\0") + struct.pack("<IIQ", blk, 0, off))
-    print(f"wrote {path}: {len(runs)} blocks ({sum(h - l for l, h in runs) // 0x1000} pages), {len(relocs)} relocations, "
+            f.write(struct.pack("<QQ", *r))
+        for rva, kind, v in data:
+            f.write(struct.pack("<IIQ", rva, kind, v))
+        for k, a in roots:
+            f.write(k.encode().ljust(16, b"\0") + struct.pack("<Q", a))
+    print(f"wrote {path}: {len(runs)} blocks ({sum(h - l for l, h in runs) // 0x1000} pages), {len(relocs)} image relocations, "
           f"{len(data)} .data words, roots " + " ".join(k for k, _ in roots))
 
 
