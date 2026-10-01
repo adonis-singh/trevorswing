@@ -93,6 +93,13 @@ target_link_libraries(tse_cruise_oracle tse_traffic)
 add_test(NAME cruise_oracle COMMAND tse_cruise_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/paths.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
+# Game clock, weather, wanted level (src/ambient) vs the exe's code.
+add_library(tse_ambient STATIC src/ambient/clock.cpp)
+target_include_directories(tse_ambient PUBLIC include)
+add_executable(tse_clock_oracle tests/clock_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_clock_oracle tse_ambient)
+add_test(NAME clock_oracle COMMAND tse_clock_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+
 # Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
 # (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.
 set(TSE_MSM2HOST ${CMAKE_CURRENT_SOURCE_DIR}/../gta/plugin/src/msm2host)
