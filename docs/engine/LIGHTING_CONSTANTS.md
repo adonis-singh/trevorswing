@@ -278,6 +278,28 @@ built from adaptation state fields of the same block (ExposureParams0 = (blk+0x9
 ExposureParams1 = (blk+0xb0, +0xb4, +0xbc, frame time 0x2e97274), fn_2c86f0 lines 44..66); their
 computation is **not traced**.
 
+### Bloom (located, not ported)
+
+Postfx technique index = fxdb program number - 9443 (one pass each): 0x4e PS_CalcBloom0 09521, 0x4f
+PS_CalcBloom1 09522 (copy), 0x50 PS_CalcBloom_SeeThrough 09523, 0x56 PS_DownSampleBloom 09529, 0x60/0x61
+PS_GaussBlur9x9_H/V 09539/09540, 0x62 PS_BloomComposite 09541 (`BloomParams.w * tex`), 0x63 its SeeThrough
+variant; PS_Composite (09453) adds `bloom * 0.25 * BloomParams.y` (blend towards it when y < 0).
+- Visualsettings (fn_305fc0): `bloom.pbrintensity` 0x2ed00d0, `bloom.threshold.expsoure.diff.min/max`
+  0x2ed00d4/d8, `bloom.threshold.min` 0x2ed00dc, `bloom.threshold.power` 0x2ed00e0, `bloom.blurblendmult.large /
+  med / small` 0x2884d90/94/98 (0.5, 2.0, 1.0). The airy bloom struct at 0x2ecff50 (fn_307380: enable,
+  downsampledInput, `bloom.airy.weight%d` x 8, colours) is disabled (enable 0 in visualsettings and the dump). Its
+  colour keys are looked up as `bloom.airy.color%d.*` while visualsettings.dat spells them `colour`, so they never
+  load.
+- fn_2d5d70, the legacy path that runs with airy disabled: four levels, each a 0x56 downsample of the previous
+  level and N x (0x60, 0x61) blur passes (fn_2d4940; N = 1, 1, 2, 2) into the targets 0x2ed2f40/48/58/68. Then
+  three 0x62 composites from the smaller level into the next larger one, with BloomParams.w = large, med, small, a
+  final blur of level 0, and a 0x62 composite into the destination. The 0x62 blend state is not decoded; additive
+  is assumed.
+- fn_2e06b0 copies postfx frame values into the block (+0xa4..+0xb8) and, while the adapted exposure is falling,
+  lowers the bloom threshold between the exposure diff min and max (both 0 in visualsettings, so it is inactive).
+  The writer of BloomParams.xyz and the bloom source chain before fn_2d5d70 (CalcBloom0 input and resolution) are
+  not traced.
+
 ## 10. Sky (sky_system_locals, main pass)
 
 The sky table is the object at `sky + 0x60`. fn_b745e0 creates its entries: per shader variable a handle byte, then the value
