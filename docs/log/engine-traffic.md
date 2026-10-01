@@ -3,14 +3,20 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (11:10)
+## Handoff (11:45)
 
-State: 2081ba9. The waiter data/scratch/engine-traffic/wait_gta.sh (started 11:01) runs traffic_2 when gta5 has
-been free for 60 s and plugin boots work again (anim-blend's TSROOT02 reader and .tsr must agree; the 11:00 boot
-failed with init_error on peter_root.tsr). After traffic_2: `tse_vehai_replay traffic_2 dump --twice --trace t`,
-then `icall_sites.py t.icalls` and the lift of 0xdd2140 and 0xf7a350 with `--executed t`, with globals read from
-the mapped image (no `D` copies; the replay maps the dump at 0x140000000, so the translation can run in the same
-process on the same memory as the exe).
+State: 433d0c6. 0xdd2140 and 0xf7a350 are translated along the traffic_2 trace (engine/tools/traffic/lift_ai.sh;
+`T=<trace> lift_ai.sh` regenerates them from another trace). `tse_vehai_replay REC DUMP --twice --lifted` passes
+564/0 on traffic_2 for both sides, but that trace is mostly the light (dl=0) path. The waiter
+data/scratch/engine-traffic/wait_gta.sh records traffic_3 (90 s, sample 131) when gta5 has been free for 60 s. Next:
+`tse_vehai_replay traffic_3 DUMP --twice` (are the full-update calls complete now that partly dumped .data pages
+are fetched?), then `--trace data/scratch/engine-traffic/t3/trace`, then `T=.../t3/trace lift_ai.sh`, then `--lifted`.
+Then rec_stacks.py on traffic_3's ped_create / veh_create stacks for the ped population entry. When the tree
+lift covers the cruise task, delete the f87540 / 1621d30 translations, goto_point.cpp, route_search.cpp and their
+oracles in the same commit (AGENTS.md "Keep the tree clean"). Move route_search.cpp, paths.cpp and lifted.cpp behind
+tse/simd.h once it exists.
+
+Earlier state (11:10): the waiter ran traffic_2. Its full-update calls faulted at 0x33f38 on the pool key page.
 
 Earlier state (08:56): 7f6c4d8. The cruise task's UpdateFSM 0xf87540 is translated (states 0 and 2; states 3-10 are fatal
 liftNotTranslated). tse_cruise_oracle passes at 20000 cases; tse_cruise_replay on traffic_1 gives translation vs
@@ -144,3 +150,19 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
 - Static reach without virtual calls (`lift.sh check RVA --open-sites`): 0xdd2140 17 functions, 0xf7a350 34,
   vehicle ProcessControl 0xdbbf90 1537, population 0xf03890 2971, factory create 0xed0680 214. The executed
   subset is what gets lifted.
+
+## 2026-10-01 11:45 — AI step and drain translated, translation vs original on traffic_2
+
+- traffic_2 (veh_ai sample 37, 898 calls): 728 calls ran to the end of the step and the drain. The 144 full-update
+  calls (dl=1) fault at 0x33f38 / 0x15ac33, where the regd pool's key (.data 0x2e97458/60/68) is read from page
+  0x2e97000. Only 0x20 bytes of that page were dumped (pre timer), and the replay counted the page as covered, so
+  the key came from the dump exe. Since 69e314a, a .data page counts as covered only when the snapshot or one dump
+  spans all of it. The rest is PROT_NONE and gets fetched by the snapshot rounds.
+- lift_ai.sh lifts 0xdd2140 ('rcx:ptr,rdx:u64,xmm2:f32->void'; rdx is passed whole because the caller leaves
+  garbage in the upper bits) and 0xf7a350 with --follow --open-sites --executed TRACE, the sites from
+  icall_sites.py, the lock imports as no-ops and gs = tse::traffic::gTeb. The replay copies its TEB header into
+  gTeb. Globals are read at 0x140000000 + rva, where the replay maps the dump.
+- `tse_vehai_replay --lifted`: each call that ran to the end without unrecorded heap pages is rerun from the same
+  memory with the translation, and every byte of the heap runs and the writable sections is compared with the
+  original's run. Uncovered .data pages hold the dump's values on both sides, so they don't exclude a call here.
+  traffic_2: --twice 564/0, --lifted 564/0.
