@@ -27,10 +27,15 @@
   frame times line-buffered, run copies the plugin log and writes meta with `crash`).
 - Watcher: `data/scratch/sidebyside/watch.sh` (one cycle per run; restart it after each CYCLE_DONE): waits for a commit
   to msm2host/{ported,air,zip,camera,host}.cpp, 15 min debounce, runs the 3 configs in one memory-gated session, renders.
-- Next: re-render when wall run, anim-blend
-  (graph-driven clips) and the ported host camera land in the plugin. Open question to swing-host: host fall 128 ->
-  swing 142 vs MSM2 Fall -> Swing 2 frames after RT (hunter lag is 1 frame, so not the hunter reset). Add `sbs/fall_rt170.json` if gta-host wants
-  it (Miles, rooftop drop, lead review 01:47).
+- Watcher without the commit wait: `NOW=1 bash data/scratch/sidebyside/watch.sh`.
+- GTA plugin faults in Motion (core+0xa18d6, addr -1; sbs-20261001-103532 and likely the 05:3x/06:0x crashes) were
+  aligned AVX stack stores under mingw; fixed by the lead in 108ef68. Symbolize a fault stack against the session's
+  DLL copy with `x86_64-w64-mingw32-nm -C` (nearest symbol below ImageBase + offset).
+- Render panels: state, speed, camera distance (host: cam_* columns to feet + 0.02 m; MSM2 '-' until camera-port
+  names the eye dump, cam_final +0x1c0 equals fc_pivot_m in the test-set recordings), host graph class/X/Lean.
+- Test set re-recorded 08:12: high_swings MSM2 Jump 93, Fall 120, Swing 130, WallRunMove 209, TopCrest 298.
+- Next: compare each cycle's events with MSM2 and post the gaps; MSM2 camera line once the eye dump is known; MSM2
+  graph label once graph_trace.msm2 takes the hero (Miles KeyError 2122139531). The lead owns `sbs/fall_rt170.json`.
 - Lock: gta5 only through `session.py --owner sidebyside`.
 
 ## 2026-10-01 01:40 — Pipeline
@@ -153,3 +158,10 @@
 - No no-input zips any more; graph-driven clips (web_swing_kick_2rh_a_x50_l50); host camera much closer than MSM2's.
 - Regression: swing_jump_chain has no attach 128-186 (airdive 154), first swing 186 for 13 frames, release 199
   where MSM2 swing-jumps 193. high_swings release 191 (was 257), corners_turns 216.
+
+## 2026-10-01 10:55 — Plugin fault, camera distance
+
+- sbs-20261001-103532 (build f698722): high_swings faulted at script 191 on the first air-motion frame after the
+  swing (msm2::state Motion+0x1e36 <- AirMotion <- JumpLocalMotion <- AirDriver::motion <- Ported::airMotion).
+  Root cause (lead): aligned 32-byte AVX stack store, fixed in 108ef68. Rerun of the 3 configs queued.
+- 47daa4a host graph label; cd11311 host camera distance (4.84 m standing, 4.3 m in the swing at script 180).
