@@ -4,8 +4,9 @@
   gta-re/record_testset.py [--sync|--gate] [name ...]     (default: every gta-re/pads/testset/*.pad)
 
 Needs a running gta-re session (gta-re/session.py start). Loads frame, loco, mbr and phys specs once, then per pad
-script: session.py reset, the gta plugin commands in <name>.gtactl if present (one per line), rec_start ts_<name>,
-script, wait_script, rec_stop. Sessions land in
+script: rec_start ts_<name>, session.py reset, the gta plugin commands in <name>.gtactl if present (one per line),
+script, wait_script, rec_stop. The reset is recorded: it inserts a new onfoothuman network into pedmotion
+(mvparams.spec mv_subnet), the state gta_mv_network starts from. Sessions land in
 data/recordings/gta/ts_<name>. Health lines (GTA frame counter, hook call counts, CRC of the hooked prologues) go to
 data/gta-re/hooktest.log. --sync also loads mvsync (every tag synchronizer step) and records sync_<name>; --gate
 loads mvsync and mvgate (every tag weight gate call) and records gate_<name>, for analysis only. Hooks load once per
@@ -56,14 +57,14 @@ def main():
             ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec"))
         health("hooks-installed")
     for n in names:
+        ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
+        ctl.send("rec_start", f"{prefix}{n}")
         subprocess.run([sys.executable, str(REPO / "gta-re/session.py"), "reset"], check=True, capture_output=True)
         setup = PADS / f"{n}.gtactl"
         if setup.exists():
             for line in setup.read_text().splitlines():
                 print(" ", line, "->", gtactl.send(line), flush=True)
-        ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
         ctl.send("wait_frames", "30")
-        ctl.send("rec_start", f"{prefix}{n}")
         ctl.send("script", str(PADS / f"{n}.pad"))
         ctl.send("wait_script")
         print(n, ctl.send("rec_stop"), flush=True)
