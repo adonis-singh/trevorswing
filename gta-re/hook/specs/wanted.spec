@@ -119,5 +119,6 @@ hook wanted_dispatch_delay 12cb770
   post regs
   callers 12c89f0-12c8e30
 hook wanted_difficulty 12cdd30
+  pre wanted rcx 0x4f0
   post regs
   callers 12c8eb0-12c9850
