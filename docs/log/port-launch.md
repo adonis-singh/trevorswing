@@ -100,7 +100,7 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   so the payload mapping is not checked yet. Validate the graph path against the snapshot's 7 classes.
   Not wired in GTA: ported.cpp has no HostPerch yet; diff for swing-host's PointLaunch() slots
   (ported.cpp:1262, air.cpp:129) follows that. dev/launch-21 re-queued with logging (l21.txt).
-- 07:40 state (f4f0642). Done: the clip table left the snapshot (TSPL0002); HostLaunch reads clips from
+- 07:21 state (f4f0642). Done: the clip table left the snapshot (TSPL0002); HostLaunch reads clips from
   the host graph as planned above; planted payload decoded (ctor 0x23cb450 zeroes +0x138..+0x14f, no
   0x9716c2cb event in Peter's data has members, so 0 -> PhaseWindow); zip payload 0x20defa0 throws (+0x138
   set by the reflected defaults vf +0x50, +0x164 inside the +0x158 sub-object; not reached). Peter's window
