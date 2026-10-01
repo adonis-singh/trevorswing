@@ -1,6 +1,7 @@
 // Oracle test of the wall run lane jumps, HeroStateWallRunBaseLocal vf23 0x1414990 and vf24 0x1414cb0
-// (port/wallrun/lane.cpp): the originals from Spider-Man2.exe with their engine callees patched to logging stubs,
-// and the port with WallRunLaneCalls logging the same way, on random drivers, lane volumes and velocities.
+// (port/wallrun/lane.cpp), and TryWallCrawlTransition 0x1427930 (port/wallrun/tocrawl.cpp): the originals from
+// Spider-Man2.exe with their engine callees patched to logging stubs, and the port with WallRunLaneCalls /
+// WallRunToCrawlCalls logging the same way, on random drivers, lane volumes, velocities and ledge points.
 // Compares the results and the call logs (arguments, order and the request blocks).
 // Needs the game files. Usage: wallrun_lane_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "msm2/wallrun_lane.h"
+#include "msm2/wallrun_tocrawl.h"
 #include "oracle.h"
 #include "recording.h"
 
@@ -46,7 +48,7 @@ struct Rng {
 
 enum LnCall : uint32_t {
   kPos, kVol, kF113df60, kPressed, kEnt, kComp, kEnds, kCtorLane, kRequest, kVolDodge, kF29ba730, kTmVel,
-  kCtorDodge
+  kCtorDodge, kLedge, kQCtor, kQActor, kQFilter, kQExclude, kSweep, kQDtor, kWallCrawl
 };
 
 constexpr size_t kLaneReq = 0x70, kDodgeReq = 0x60;
@@ -61,7 +63,12 @@ struct LnCtx {
   uint32_t da = 0, db = 0;
   float dt = 0;
   uint64_t ent_handle = 0, h140 = 0;
-  alignas(16) uint8_t drv[0x200] = {}, tm[0x800] = {}, cache[0x200] = {}, actor[0x10] = {}, buttons[0x10] = {},
+  // TryWallCrawlTransition: ledge point, the second actor position, sweep answers, crawl transition answer.
+  bool ledge = false, crawl = false, sweep[3] = {};
+  int n_pos = 0, n_sweep = 0;
+  Vec3 L{}, pos2{};
+  const void* tm_vtable[0xb0] = {};
+  alignas(16) uint8_t drv[0x480] = {}, W[0x10] = {}, world[0x10] = {}, tm[0x800] = {}, cache[0x200] = {}, actor[0x10] = {}, buttons[0x10] = {},
                       gate[0x400] = {}, vol_obj[0x60] = {}, holder[0x10] = {}, shape[0x60] = {}, ent_obj[0x90] = {},
                       comp_obj[0x10] = {};
   alignas(16) Mat4 actor_m{};
@@ -96,8 +103,34 @@ void log_request(int who, uint32_t cls, const uint8_t* q, size_t n) {
 }
 
 // The port's side.
-struct LnPort final : WallRunLaneCalls {
-  Vec3 ActorPosition() override { return ln_call(0, kPos), ln.pos; }
+const Vec3& actor_pos(int who) {
+  ln_call(who, kPos);
+  return ln.n_pos++ ? ln.pos2 : ln.pos;
+}
+bool log_sweep(int who, const Vec3& from, const Vec3& to, float r, uint8_t q14) {
+  ln_call(who, kSweep), ln_vec(who, from), ln_vec(who, to), ln_val(who, r), ln_val(who, q14);
+  return ln.sweep[ln.n_sweep++];
+}
+void log_crawl(int who, const Vec3& p, const Vec3& n, uint32_t h, const Vec3& vd) {
+  ln_call(who, kWallCrawl), ln_vec(who, p), ln_vec(who, n), ln_val(who, h), ln_vec(who, vd);
+}
+
+struct LnPort final : WallRunLaneCalls, WallRunToCrawlCalls {
+  Vec3 ActorPosition() override { return actor_pos(0); }
+  bool LedgePoint(Vec3* p) override {
+    ln_call(0, kLedge);
+    if (ln.ledge) *p = ln.L;
+    return ln.ledge;
+  }
+  void QueryBegin() override {
+    ln_call(0, kQCtor), ln_val(0, 3), ln_call(0, kQActor), ln_call(0, kQFilter), ln_call(0, kQExclude);
+  }
+  void QueryEnd() override { ln_call(0, kQDtor); }
+  bool SphereHit(const Vec3& from, const Vec3& to, float r) override { return log_sweep(0, from, to, r, 0xfe); }
+  bool TransitionWallCrawl(const Vec3& p, const Vec3& n, uint32_t h, const Vec3& vd) override {
+    log_crawl(0, p, n, h, vd);
+    return ln.crawl;
+  }
   const Mat4& ActorMatrix() override {
     if (ln.actor_m_ok) return ln.actor_m;
     return *reinterpret_cast<const Mat4*>(ln.base + 0xa019980);
@@ -156,7 +189,31 @@ struct LnPort final : WallRunLaneCalls {
 };
 
 // The original's side.
-MSABI const Vec3* s_pos(void* d) { return need(d == ln.drv), ln_call(1, kPos), &ln.pos; }
+MSABI const Vec3* s_pos(void* d) { return need(d == ln.drv), &actor_pos(1); }
+MSABI bool s_ledge(void* w, Vec3* p) {
+  need(w == ln.W);
+  ln_call(1, kLedge);
+  if (ln.ledge) *p = ln.L;
+  return ln.ledge;
+}
+MSABI void* s_q_ctor(uint8_t* q, int kind) {
+  std::memset(q, 0xff, 0x20);
+  ln_call(1, kQCtor), ln_val(1, kind);
+  return q;
+}
+MSABI void* s_q_actor(void* actor) { return need(actor == ln.actor), ln_call(1, kQActor), ln.world; }
+MSABI void s_q_filter(void*, void* x) { need(x == ln.world), ln_call(1, kQFilter); }
+MSABI void s_q_exclude(void*, void* actor) { need(actor == ln.actor), ln_call(1, kQExclude); }
+MSABI void s_q_dtor(void*) { ln_call(1, kQDtor); }
+MSABI void* s_sweep(void* world, const uint8_t* q, const Vec3* from, const Vec3* to, float r, const char*) {
+  need(world == ln.world);
+  return log_sweep(1, *from, *to, r, q[0x14]) ? ln.world : nullptr;
+}
+MSABI bool s_wallcrawl(void* tm, const Vec3* p, const Vec3* n, uint32_t h, const Vec3* vd) {
+  need(tm == ln.tm);
+  log_crawl(1, *p, *n, h, *vd);
+  return ln.crawl;
+}
 MSABI void* s_vol(const Vec3* p) {
   ln_call(1, kVol), ln_vec(1, *p);
   return ln.vol ? ln.vol_obj : nullptr;
@@ -253,6 +310,10 @@ int main(int argc, char** argv) {
       {0x34d2ea0, (const void*)&s_handle_ent}, {0x34d2ae0, (const void*)&s_handle_140},
       {0x119fac0, (const void*)&s_request},    {0x145e620, (const void*)&s_vdodge},
       {0x29ba730, (const void*)&s_29ba730},    {0x1136cd0, (const void*)&s_tmvel},
+      {0xf509c0, (const void*)&s_ledge},       {0x2bcdee0, (const void*)&s_q_ctor},
+      {0x2be4170, (const void*)&s_q_actor},    {0x2bd6cd0, (const void*)&s_q_filter},
+      {0x2bd6bc0, (const void*)&s_q_exclude},  {0x2bd6b90, (const void*)&s_q_dtor},
+      {0x2c00950, (const void*)&s_sweep},
   };
   for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
   put64(ln.drv + 0x10, ln.actor);
@@ -261,10 +322,16 @@ int main(int argc, char** argv) {
   put64(ln.vol_obj + 0x10, ln.holder);
   put64(ln.holder, ln.shape);
   ln.shape[0x5f] = 2;
+  put64(ln.cache + 0x290, ln.W);
+  ln.tm_vtable[0x520 / 8] = (const void*)&s_wallcrawl;
+  put64(ln.tm, ln.tm_vtable);
+  o.exe.ref<uint64_t>(0x9f57530) = (uint64_t)ln.world;
+  auto o_crawl = o.fn<MSABI bool (*)(void*)>(0x1427930);
+  const WallRunMove& drv = *reinterpret_cast<const WallRunMove*>(ln.drv);
   auto o_lane = o.fn<MSABI bool (*)(void*, const Vec3*, const Vec3*, const Vec3*)>(0x1414990);
   auto o_dodge = o.fn<MSABI bool (*)(void*, const Vec3*, const Vec3*, const Vec3*)>(0x1414cb0);
 
-  int n_edge = 0, n_lane_req = 0, n_dodge_req = 0, n_true[2] = {};
+  int n_edge = 0, n_lane_req = 0, n_dodge_req = 0, n_sweeps = 0, n_crawl_calls = 0, n_true[3] = {};
   for (int i = 0; i < n; ++i) {
     const uint32_t f7c0 = r.chance(60) ? 0u : uint32_t(r.next());
     put(ln.tm + 0x7c0, f7c0);
@@ -324,9 +391,31 @@ int main(int argc, char** argv) {
       default: ln.v = unit(r) * r.uni(0, 25);
     }
 
+    // TryWallCrawlTransition: a wall normal, the ledge point around the -1.75 gate, the wall point.
+    const Vec3 wn = r.chance(90) ? Norm({r.uni(-1, 1), r.chance(70) ? 0.0f : r.uni(-0.3f, 0.3f), r.uni(-1, 1)})
+                                 : Vec3{r.any(1), r.any(1), r.any(1)};
+    put(ln.drv + 0x35c, r.chance(3) ? Vec3{0, r.uni(-1, 1), 0} : wn);
+    put(ln.drv + 0x344, maybe_nan(r, ln.pos - wn * r.uni(0.2f, 0.8f) + unit(r) * r.uni(0, 0.5f)));
+    put(ln.drv + 0x374, maybe_nan(r, unit(r)));
+    put(ln.drv + 0x24c, maybe_nan(r, unit(r)));
+    ln.ledge = r.chance(85), ln.crawl = r.chance(70);
+    const float along = r.chance(30) ? -1.75f + r.uni(-0.01f, 0.01f) : r.uni(-4, 2);
+    ln.L = maybe_nan(r, ln.pos + wn * along + Vec3{r.uni(-1, 1), r.uni(-1, 3), r.uni(-1, 1)});
+    ln.pos2 = r.chance(50) ? ln.pos : ln.pos + unit(r) * r.uni(0, 2);
+    if (r.chance(10)) ln.pos2.y = ln.L.y - 0.75f;
+    if (r.chance(3)) ln.pos2.y = std::nanf("");
+    if (r.chance(3)) {
+      // Exactly on the gate: (L - A) . n = -1.75.
+      ln.pos = {100, 20, -50}, ln.L = {98.25f, r.uni(15, 25), -50};
+      put(ln.drv + 0x35c, Vec3{1, 0, 0});
+    }
+    for (bool& b : ln.sweep) b = r.chance(r.chance(50) ? 20 : 60);
+
     for (int who = 0; who < 2; ++who) ln.log[who].clear(), ln.ids[who].clear();
     static LnPort port;
+    ln.n_pos = 0;
     const bool la = o_lane(ln.drv, &stick, &point, &normal);
+    ln.n_pos = 0;
     const bool lb = LaneJump(f7c0, stick, point, normal, port);
     k.eq_u32(lb, la, "0x1414990 result", i);
     k.eq_bytes(ln.log[0], ln.log[1], "0x1414990 calls", i);
@@ -340,8 +429,20 @@ int main(int argc, char** argv) {
     k.eq_bytes(ln.log[0], ln.log[1], "0x1414cb0 calls", i);
     for (uint32_t c : ln.ids[1]) n_dodge_req += c == kCtorDodge;
     n_true[1] += da;
+
+    for (int who = 0; who < 2; ++who) ln.log[who].clear(), ln.ids[who].clear();
+    ln.n_pos = 0, ln.n_sweep = 0;
+    const bool ca = o_crawl(ln.drv);
+    ln.n_pos = 0, ln.n_sweep = 0;
+    const bool cb = TryWallCrawlTransition(drv, port);
+    k.eq_u32(cb, ca, "0x1427930 result", i);
+    k.eq_bytes(ln.log[0], ln.log[1], "0x1427930 calls", i);
+    for (uint32_t c : ln.ids[1]) n_sweeps += c == kSweep, n_crawl_calls += c == kWallCrawl;
+    n_true[2] += ca;
   }
-  std::fprintf(stderr, "0x1414990: %d lane lookups, %d requests, %d true; 0x1414cb0: %d requests, %d true\n", n_edge,
-               n_lane_req, n_true[0], n_dodge_req, n_true[1]);
+  std::fprintf(stderr,
+               "0x1414990: %d lane lookups, %d requests, %d true; 0x1414cb0: %d requests, %d true; 0x1427930: %d "
+               "sweeps, %d crawl transitions, %d true\n",
+               n_edge, n_lane_req, n_true[0], n_dodge_req, n_true[1], n_sweeps, n_crawl_calls, n_true[2]);
   return k.report();
 }
