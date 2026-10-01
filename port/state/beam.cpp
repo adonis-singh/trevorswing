@@ -1,6 +1,7 @@
 // HeroStateBeamIdleLocal::CheckTransitions 0x120a530 and its beam helpers.
 #include <cmath>
 
+#include "msm2/camera.h"
 #include "msm2/state_beam.h"
 #include "msm2/wallcrawl_transitions.h"
 
@@ -252,6 +253,83 @@ bool PerchEnterAtTarget(const Mat4& actor, const Vec3& point, const Vec3& dir) {
   const sf len = sqrt_ss((xs * xs + ys * ys) + zs * zs) * m;
   const sf dist = sf(0.0f) < m ? len : sf(0.0f);
   return !(dist >= 0.01f) && !(angle >= 0.017453292f);
+}
+
+namespace {
+Vec3 Xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
+float Sign(float x) { return 0.0f <= x ? 1.0f : -1.0f; }
+}  // namespace
+
+void PerchEnterUpdate(PerchEnterProc& p, float dt, PerchEnterUpdateEnv& env) {
+  const Mat4 M = env.Actor();
+  const Vec3 pos = Xyz(M.r[3]);
+  Vec3 point, normal;
+  env.PathPoint(&point, &normal);
+  Vec3 dir = PerchEnterTargetDir(M, point, normal, Xyz(p.start.r[1]), Xyz(p.start.r[2]));
+  Vec3 up{0.0f, 1.0f, 0.0f};
+  const Mat3 S{{Xyz(p.start.r[0]), Xyz(p.start.r[1]), Xyz(p.start.r[2])}};
+  const sf sx = p.start.r[3].x, sy = p.start.r[3].y, sz = p.start.r[3].z;
+  Vec3 disp;
+  if (p.clipDriven) {
+    const float time = env.ClipTime();
+    const launch::RootDelta root = env.Root(0.0f, time);
+    const Mat4 T = BasisFromDirPos(point, dir, {0.0f, 1.0f, 0.0f});
+    const sf k = fmin_sse(fmax_sse(sf(time) / sf(p.duration), sf(0.0f)), sf(1.0f));
+    const Vec3 basisDir = wallcrawl::Across(S.r[1], {0.0f, 1.0f, 0.0f}) ? Vec3{0.0f, 1.0f, 0.0f}
+                                                                         : Vec3{-dir.x, -dir.y, -dir.z};
+    const Mat3 B = BasisFromDir(basisDir, S.r[1]);
+    const sf tx = root.t.x, ty = root.t.y, tz = root.t.z;
+    const sf rx = (ty * sf(B.r[1].x) + tx * sf(B.r[0].x)) + tz * sf(B.r[2].x);
+    const sf ry = (ty * sf(B.r[1].y) + tx * sf(B.r[0].y)) + tz * sf(B.r[2].y);
+    const sf rz = (ty * sf(B.r[1].z) + tx * sf(B.r[0].z)) + tz * sf(B.r[2].z);
+    const sf dx = sf(point.x) - (rx + sx), dy = sf(point.y) - (ry + sy), dz = sf(point.z) - (rz + sz);
+    const Mat3 T3{{Xyz(T.r[0]), Xyz(T.r[1]), Xyz(T.r[2])}};
+    const Mat3 D = camera::MulMat3(Inverse(camera::MulMat3(QuatToMat(root.q), S)), T3);
+    const Vec3 next{float((rx + sx) + dx * k), float((ry + sy) + dy * k), float((rz + sz) + dz * k)};
+    const Mat3 I{{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}};
+    const Mat3 slerp = MatSlerp(I, D, float(k));
+    const Mat3 F = camera::MulMat3(camera::MulMat3(QuatToMat(root.q), S), slerp);
+    dir = F.r[2], up = F.r[1];
+    disp = {float(sf(next.x) - sf(pos.x)), float(sf(next.y) - sf(pos.y)), float(sf(next.z) - sf(pos.z))};
+  } else {
+    sf dispY;
+    if (p.ballistic) {
+      const sf vx0 = p.vel.x, vy0 = p.vel.y, vz0 = p.vel.z;
+      const sf vy = sf(dt) * sf(p.gravity) + vy0;
+      const float speed = float(fmax_sse(sf(Len({p.vel.x, 0.0f, p.vel.z})) - sf(dt) * sf(p.decel), sf(2.0f)));
+      const Vec3 h = SetLen({p.vel.x, 0.0f, p.vel.z}, speed);
+      p.vel = {h.x, float(sf(h.y) + vy), h.z};
+      const sf stepX = ((vx0 + sf(p.vel.x)) * sf(0.5f)) * sf(dt);
+      const sf stepZ = ((vz0 + sf(p.vel.z)) * sf(0.5f)) * sf(dt);
+      const sf dx = sf(point.x) - sf(pos.x), dz = sf(point.z) - sf(pos.z);
+      const sf step = fmin_sse(LenXZ_MaxZ0X(stepX, stepZ), LenXZ_MaxZ0X(dx, dz));
+      const sf d2 = dz * dz + dx * dx;
+      const sf scale = step / sqrt_ss(d2);
+      const bool tiny = d2 < 1e-15f;
+      disp.x = float(tiny ? step : scale * dx);
+      disp.z = float(tiny ? sf(0.0f) : scale * dz);
+      dispY = ((sf(p.vel.y) + vy0) * sf(0.5f)) * sf(dt);
+      const float dyT = float(sf(point.y) - sf(pos.y));
+      const bool withGravity = Sign(float(dispY)) == Sign(p.gravity);
+      if (withGravity || p.snapY) {
+        if (Sign(float(dispY)) == Sign(dyT))
+          dispY = fmin_sse(fabs_bits(sf(dyT)), fabs_bits(dispY)) * sf(Sign(dyT));
+        else
+          dispY = dyT;
+      }
+    } else {
+      const Vec3 next = MoveTowardsV(pos, point, 8.0f, dt);
+      disp.x = float(sf(next.x) - sf(pos.x));
+      disp.z = float(sf(next.z) - sf(pos.z));
+      dispY = sf(next.y) - sf(pos.y);
+    }
+    if (!(sf(pos.y) + dispY >= sf(point.y))) dispY = sf(point.y) - sf(pos.y);
+    disp.y = float(dispY);
+  }
+  const Mat3 rot = BasisFromDir(dir, up);
+  env.MoverUp(up);
+  env.MoverPose(up, disp, rot);
+  if (env.AnimTime() >= p.duration) env.SetAnimRate(1.0f);
 }
 
 }  // namespace msm2::state

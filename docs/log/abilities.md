@@ -9,12 +9,12 @@ Ported in `port/state/beam.cpp` / `port/include/msm2/state_beam.h`, RE notes in 
   checks, 0 mismatches (1,741 vf218 calls, 101 perch records, all rejected: the takes have no perch landing).
 - PerchEnterLocal CheckTransitions 0x134e2e0 and jump-out 0x134e780: replayed in `state_perch_transition`
   (pc_pel_check); no recording has the callee hooks yet (perch.spec 9cfd7e27 came after the 22:53 set started).
-- PerchEnter target 0x134d2e0 and AtTarget 0x134d5d0: `state_perch_target_oracle`, 1,000,000 random poses against
-  the exe, 0 mismatches (mutations: Opposed branch skipped 64,986 / 200,000, 0.011 m threshold 37 / 200,000).
+- PerchEnter target 0x134d2e0, AtTarget 0x134d5d0 and update 0x134d700: `state_perch_enter_oracle`, 1,000,000
+  random cases each against the exe, 0 mismatches; six mutations caught (perch.md).
 
 Dev takes of swing_hang / low_swings from the midtown save do not reliably reach a perch: the test set's
 low_swings reaches BeamMove at frame 4229 and PerchEnter at 4595 near its pad's end, the 23:17 take never did. Test
 set sessions with a PerchEnter: air_tricks, low_swings, peter_zip_wings, swing_dive, swing_hang (one each).
 
-Next: the PerchEnter processor update 0x134d700, then the BeamIdle processor (OnEnter 0x1208350, vfb8 0x1208ab0),
+Next: PerchEnter OnEnter 0x134cda0, then the BeamIdle processor (OnEnter 0x1208350, vfb8 0x1208ab0),
 then the HANDOFF to swing-host (Tm6d0 in air_exit.cpp -> TransitionPerch; the host needs the type-3 gather 0x11429c0).

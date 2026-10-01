@@ -70,7 +70,8 @@ target_link_libraries(state_sprint_mount_oracle PRIVATE swingoracle)
 difftest(state_sprint_mount_driver_oracle sprint_mount_driver_oracle.cpp)
 target_link_libraries(state_sprint_mount_driver_oracle PRIVATE swingoracle)
 difftest(state_sprint_mount sprint_mount_test.cpp)
-# Oracle: PerchEnter's target 0x134d2e0 and at-target test 0x134d5d0 vs the port on random poses. Needs the game files.
-add_executable(state_perch_target_oracle perch_target_oracle.cpp)
-target_link_libraries(state_perch_target_oracle PRIVATE msm2port swingoracle)
-add_test(NAME state_perch_target_oracle COMMAND state_perch_target_oracle)
+# Oracle: PerchEnter's target 0x134d2e0, at-target test 0x134d5d0 and update 0x134d700 vs the port on random poses.
+# Needs the game files.
+add_executable(state_perch_enter_oracle perch_enter_oracle.cpp)
+target_link_libraries(state_perch_enter_oracle PRIVATE msm2port swingoracle)
+add_test(NAME state_perch_enter_oracle COMMAND state_perch_enter_oracle)

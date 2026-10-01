@@ -65,6 +65,17 @@ Target 0x134d2e0(proc, point, dir): point and normal from 0x1203340(actor, ref.h
 flattened forward, or the flattened way to point beyond 0.3 m; when Opposed(proc +0x178, up), -(proc +0x188) without
 its normal component. AtTarget 0x134d5d0: within 0.01 m of point and 1 deg of dir.
 
+Update 0x134d700(proc, dt) (ported, `PerchEnterUpdate`): start frame S = proc +0x168 (Mat4: up +0x178, forward
++0x188, position +0x198). +0x1d8 clip-driven: time = instance +0x3f4 * +0x400, root = 0x28cbd60(graph, 0, time),
+k = Sat(time / +0x1c8); the root translation in BasisFromDir(Across(S.up, Y) ? Y : -dir, S.up) plus S's position,
+moved k of the way to the target point; rotation QuatToMat(root.q) S MatSlerp(I, Inverse(QuatToMat(root.q) S)
+T, k) with T the target basis, giving dir (row 2) and up (row 1). +0x1d7 ballistic: velocity +0x1a8 under gravity
++0x1c0, horizontal speed max(speed - dt +0x1c4, 2), the horizontal step (trapezoid average) limited to the
+distance; vertically the step is limited to the target height when it moves with gravity (or +0x1d6), and set to it
+when it moves away. Otherwise MoveTowardsV(pos, point, 8, dt). Except clip-driven, never below the point's height.
+Then the mover: up 0x3509be0, +0x628 = +0x624 = 4, +0x104 = up, +0x77c |= 4, 0x3514690(disp, BasisFromDir(dir, up));
+the clip rate goes to 1 once 0x28cc750 >= +0x1c8.
+
 ## Tests
 
 `state_beam_idle` (tests/state/beam_idle_test.cpp) replays every recorded callee of each CheckTransitions call
@@ -76,11 +87,12 @@ move yet).
 CheckTransitions with their callees. The 23:17 takes: 1,741 vf218 calls, 101 perch records, all rejected; 3,704
 checks, 0 mismatches. No perch landing in them, so the requests and PerchEnter wait for a set with perch.spec 9cfd7e27.
 
-`state_perch_target_oracle` (tests/state/perch_target_oracle.cpp): the exe's 0x134d2e0 and 0x134d5d0 (0x1203340
-stubbed) against the port on 1,000,000 random poses, 0 mismatches; skipping the Opposed branch gives 64,986 / 200,000,
-a 0.011 m threshold 37 / 200,000.
+`state_perch_enter_oracle` (tests/state/perch_enter_oracle.cpp): the exe's 0x134d2e0, 0x134d5d0 and 0x134d700 (engine
+calls stubbed) against the port, 1,000,000 random cases each (update: 339,958 clip-driven, 329,397 ballistic,
+330,645 move toward), 0 mismatches. Mutations caught: Opposed branch skipped 64,986 / 200,000, 0.011 m 37, speed
+floor 2.1 4,729, Across inverted 39,161, no height clamp 29,220, +0x1d6 ignored 9,809.
 
 ## Not ported
 
-RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, the PerchEnter processor update
-0x134d700, the BeamIdle processor (OnEnter, update, vfb8), BeamMove, BeamIdleChargeJump vf12.
+RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, PerchEnter OnEnter 0x134cda0 (sets
+the start frame, velocity and mode bytes), the BeamIdle processor (OnEnter, update, vfb8), BeamMove, BeamIdleChargeJump vf12.
