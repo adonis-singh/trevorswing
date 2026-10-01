@@ -150,3 +150,44 @@ hook pp_q1b806f0 1b806f0
   pre regs
   post regs
   max_calls_per_frame 8
+# ProcessPhysics 0x1b67620 callees, call counts only (which paths the player takes)
+hook pc_1b43ae0 1b43ae0
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_1b68500 1b68500
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_1b6b5e0 1b6b5e0
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_1b6b760 1b6b760
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_1b62870 1b62870
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_1b623b0 1b623b0
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_1b461a0 1b461a0
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_1b41700 1b41700
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_c44ef0 c44ef0
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  max_calls_per_frame 8
+hook pc_d661d0 d661d0
+  when rcx == [[[img+0x434a958]+8]+0x10a0]
+  pre regs
+  max_calls_per_frame 8
