@@ -118,21 +118,22 @@ StopAndForget tail-call it; while the game records its background replay (0x289a
 ### Translation (engine/src/ambient)
 
 engine/tools/ambient/lift.sh translates 0x1df8970 with everything it calls (42 functions, 16.5k lines) into
-lifted/1df8970.inc; ambient_audio.cpp runs it on GTA-layout memory with the game's globals in
-tse::audio::gAmbient (12 regions at their GTA offsets). Cut to an AmbientHost (tse/ambient_audio.h): dat151 and
+lifted/1df8970.inc; ambient_audio.cpp runs it on GTA-layout memory with the game's globals in the mapped image
+(G(rva) = gtaAddr(rva), tse/gta_image.h). Cut to an AmbientHost (tse/ambient_audio.h): dat151 and
 dat15 object lookups, game variables, categories, sound creation / prepare / built-in parameters / variables,
 dynamic wave slots, bank state, environment groups, scene creation and stop, the positioned zone list, the
 height map, the heap. Dropped: the replay recorder calls, the environment group init 0xa917e0 (the host returns
-initialised groups; 0x93f540, which sets group +0xf4 = 0xfffcffff after it, is translated), critical sections. Replay playback (0x3e31acc = 2, 0x2e4290) traps.
+initialised groups; 0x93f540, which sets group +0xf4 = 0xfffcffff after it, is translated), critical sections.
+Replay playback (0x3e31acc = 2, 0x2e4290) traps.
 
 Oracle tse_ambient_audio_oracle (engine/tests/ambient_audio_oracle.cpp): the exe's 0x1df8970 and the translation
-on one arena, zones built by the exe's constructor 0x1dfedb0, 1-3 zones per case: in half the cases random zone
+on one arena and the same globals (the exe is mapped at its preferred base, where gtaAddr points), zones built by the exe's constructor 0x1dfedb0, 1-3 zones per case: in half the cases random zone
 and rule objects sharing rules, in the others the game's zones (one at random and up to two within 400 m) with
 their rules, copied from the export; the curves manager loaded by the exe's 0xa95510 from the export (the
 constructor initialises the ped density curve instance from it); random shore line trees, curves, scene
 registry; per frame the bank requests 0x1df8000 would make (+0x150) and the real rules' last play times as a
 running game has them. Every zone update compared byte for byte (arena, all 12 global regions, the host's call
-log with the CreateSound init params). 20,000 cases (10,108 on the game's zones, 97,031 rules), 812,987 zone
+log with the CreateSound init params; the globals saved before the exe runs are restored for the translation). 20,000 cases (10,108 on the game's zones, 97,031 rules), 812,987 zone
 updates, 15,498 sounds created, 0 mismatches; 91.2% of the translated instructions executed (gcov; the rest is
 the polygon test the callback never reaches, array regrowth with old contents, the recorder branch). The game's
 zones alone reach 89.9%. Without the bank requests no real rule plays: every one has a dynamic bank.
@@ -174,11 +175,9 @@ anywhere, both matrices, a random clock, audio RNG and over-water flag, 1-30 fra
 ped [[0x434a958]+8] with player info +0x10a8 and, in some, a vehicle (+0x240 -> +0x1530, type +0x28 = 3), 1-8
 script emitter requests per frame in the double buffer (entity + buffer * 0x1800 + 0x110, 0x30 each, count
 +0x4510 + buffer * 4, buffer = ~[+0x4518] & 1; hash 0x7e44f582 on the player's vehicle goes to 0x957340), and
-in a quarter a tracked script slot (+0x3110, 128 x 0x28, object name SCRIPT_TRACKED_SOUND). Per frame the exe runs, then
-the translation from the same saved state; arena, the 24 global regions and the host call log must be equal.
-Init stores pointers between globals, so the arena and regions are relocated to gAmbient and back around the
-translation; in the arena Init allocated, only the words that were pointers after Init (a float beside a set flag
-byte, shore +0x38/+0x3c, reads as 0x1_449exxxx, an address in the exe's .data). 3,000 cases, 46,901 entity
+in a quarter a tracked script slot (+0x3110, 128 x 0x28, object name SCRIPT_TRACKED_SOUND). Per frame the exe
+runs, then the translation from the same saved state at the same addresses; arena, the 24 global regions and the
+host call log must be equal (the uninitialised shore +0x1c excepted). 3,000 cases, 46,901 entity
 updates, 670,897 host calls, 32,452 sounds, 62,361 sound variables set, 22,204 bank loads, 90 scenes, 0
 mismatches; 51.6% of the translated lines executed (1,000 cases; 0x1df37d0 itself 76.6%). Not reached: walla
 (0x1df6220, 0x1e02200: ped pool, model info 0x471d3d8, speech contexts), stream slots, interior zones, zone
