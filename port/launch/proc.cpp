@@ -215,4 +215,40 @@ void StartFlying(ZipToPointLaunch& p, const Mat4& H, anim::AnimGraph& g, ProcEng
   }
 }
 
+HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e) {
+  HoldStep s{};
+  Vec3 up = {hero.r[1].x, hero.r[1].y, hero.r[1].z};
+  Vec3 fwd = {hero.r[2].x, hero.r[2].y, hero.r[2].z};
+  Vec3 pos = {hero.r[3].x, hero.r[3].y, hero.r[3].z};
+  if (p.Phase == p.PhaseApproach2) {
+    float dx = p.Target[3][0] - pos.x, dy = p.Target[3][1] - pos.y, dz = p.Target[3][2] - pos.z;
+    float dot = (dy * up.y + dx * up.x) + dz * up.z;
+    Vec3 h = {dx - up.x * dot, dy - up.y * dot, dz - up.z * dot};
+    float m = fmax_sse(fabs_bits(h.z), fabs_bits(h.x));
+    float inv = 1.0f / m;
+    float a = h.z * inv, b = h.x * inv;
+    float lenXZ = 0.0f < m ? std::sqrt(a * a + b * b) * m : 0.0f;
+    if (!(lenXZ >= 0.001f)) h = fwd;
+    float mm = fmax_sse(fmax_sse(fabs_bits(h.z), fabs_bits(h.y)), fabs_bits(h.x));
+    Vec3 dir = fwd;
+    if (mm > 0.0f) {
+      float k = 1.0f / mm;
+      float y = k * h.y, x = k * h.x, z = k * h.z;
+      float r = 1.0f / std::sqrt((y * y + x * x) + z * z);
+      dir = {x * r, y * r, z * r};
+    }
+    s.Face = true;
+    s.FaceDir = dir;
+    s.FaceNear = !(AngleBetween(dir, fwd) >= FloatFromBits(0x3f490fdb));
+  }
+  if (p.F4ff) {
+    s.SetUp = true;
+    s.Up = up;
+  }
+  s.Basis = BasisFromDir(fwd, up);
+  Vec3 pt;
+  if (p.F504 && (p.F4fd || p.F4fe) && e.TrackerPoint(&pt)) s.Vel = {pt.x - pos.x, pt.y - pos.y, pt.z - pos.z};
+  return s;
+}
+
 }  // namespace msm2::launch

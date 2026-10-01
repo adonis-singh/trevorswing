@@ -332,6 +332,9 @@ struct ProcEngine {
   virtual void GraphFlag() = 0;               // 0x28ceaf0(g, 0x65df552d, 0)
   virtual void HeroF32780() = 0;              // +0x4fe: 0xf32780([+0x10])
   virtual void ObjSetFlag(uint32_t bit, bool on) = 0;  // [[+0xf0]+0xa8] vf+0x50 (on) / vf+0x58 (off)
+  // Tracker ([+0xf0]+0x250) ledge point: tracker +0x54..+0x97 copied, entity 0x34d2d20(tracker +0x88) live,
+  // point = 0xfaa060 (+4); also sends 0xba40e0 to the entity's component 0xae9d900. False without either.
+  virtual bool TrackerPoint(Vec3* pt) = 0;
 };
 
 // vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
@@ -344,6 +347,20 @@ void ArrivePlanted(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, Pr
 void ArriveWindow(ZipToPointLaunch& p, anim::AnimGraph& g, ProcEngine& e);
 // 0x13a12f0: approach done, start the fly clip.
 void StartFlying(ZipToPointLaunch& p, const Mat4& hero, anim::AnimGraph& g, ProcEngine& e);
+
+// 0x13a4630: the hero holds still (follows the tracker's ledge point with +0x504) and, in the second
+// approach phase, turns toward the target. The processor is not written.
+struct HoldStep {
+  bool Face;      // phase == PhaseApproach2: graph facing request 0x28c8f30(g, &fwd, &req)
+  Vec3 FaceDir;   // req +0: target direction off the hero's up axis (hero forward when within 1 mm)
+  bool FaceNear;  // req +0x18: AngleBetween(FaceDir, fwd) < 45 deg; req +0xc 1e5, +0x10 0, +0x14 1e30,
+                  // +0x19 1, +0x1a 1
+  bool SetUp;     // +0x4ff: mover +0x104 = Up, 0x3509be0(mover +0x5f4, &Up)
+  Vec3 Up;
+  Mat3 Basis;     // 0x311d2f0(fwd, up)
+  Vec3 Vel;       // 0x3514690(mover, &Vel, &Basis)
+};
+HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e);
 
 // ---- processor zip flight -----------------------------------------------------------------------
 

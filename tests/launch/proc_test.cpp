@@ -5,6 +5,9 @@
 // ZipSpeedSetup 0x139f910 and the warp init 0x32d1340 inside these calls are applied from their own post
 // dumps after checking the processor they receive. Inputs taken from the result (not checked): the mover
 // velocity of 0x13a1af0 (post IntroVel) and the fly clip duration of StartFlying (post ZipTime).
+// Hold 0x13a4630: replayed from the processor and hero matrix; the tracker ledge point comes from the 0xfaa060
+// hook inside it. Checked: the facing request (0x28c8f30 forward and request bytes +0..+0x1a), the mover up
+// (0x3509be0), the mover set (0x3514690 velocity and basis) and that the processor is unchanged.
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -64,7 +67,7 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   ts::Checker* chk;
   ZipToPointLaunch* p;
   const ZipToPointLaunch* want;
-  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp;
+  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt;
   const ts::Call* ldurCall = nullptr;
   const ts::Dump* trk = nullptr;
   std::span<const uint8_t> mover;
@@ -166,10 +169,15 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   void GraphFlag() override {}
   void HeroF32780() override {}
   void ObjSetFlag(uint32_t, bool) override {}
+  bool TrackerPoint(Vec3* pt) override {
+    if (tpt.done()) return false;
+    std::memcpy(pt, tpt.pop(frame, "tracker point")->post_dump("pt").data() + 4, sizeof *pt);
+    return true;
+  }
 
   bool done() const {
     return ldur.done() && ttt.done() && setrate.done() && setup.done() && request.done() && iflag.done() &&
-           attach.done() && height.done() && hash.done() && warp.done();
+           attach.done() && height.done() && hash.done() && warp.done() && tpt.done();
   }
 };
 
@@ -244,8 +252,51 @@ int main(int argc, char** argv) {
         n[kind]++;
       }
     }
-    std::printf("%s: %zu play rate, %zu intro exit, %zu planted, %zu window, %zu start flying calls; %zu speed setups\n",
-                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup);
+    size_t nHold = 0, nFace = 0, nTrk = 0;
+    if (rec.hook_by_name("pr_hold")) {
+      auto face = rec.calls("pr_face"), up = rec.calls("pr_up"), mset = rec.calls("pr_mset"), tpt = rec.calls("pr_tpt");
+      for (auto& c : rec.calls("pr_hold")) {
+        const ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
+        Replay q;
+        q.frame = c.frame, q.chk = &chk, q.tpt.v = inside(tpt, c);
+        nTrk += q.tpt.v.size();
+        HoldStep h = Hold(p, heroAt(c), q);
+        if (!q.done()) fail(c.frame, "tracker point left over");
+        auto f = inside(face, c), u = inside(up, c), m = inside(mset, c);
+        chk.eq_u32(h.Face, uint32_t(f.size()), "hold facing request", c.frame);
+        if (h.Face && f.size() == 1) {
+          uint8_t req[0x1b];
+          float tail[3] = {1e5f, 0.0f, 1e30f};
+          std::memcpy(req, &h.FaceDir, 12);
+          std::memcpy(req + 12, tail, 12);
+          req[0x18] = h.FaceNear, req[0x19] = 1, req[0x1a] = 1;
+          auto want = f[0]->pre_dump("req");
+          for (size_t o = 0; o < sizeof req; o++) chk.eq_u32(req[o], want[o], "hold facing request bytes", c.frame);
+          auto fwd = f[0]->pre_dump("fwd");
+          Mat4 hm = heroAt(c);
+          for (size_t o = 0; o < 12; o++)
+            chk.eq_u32(reinterpret_cast<const uint8_t*>(&hm.r[2])[o], fwd[o], "hold facing fwd", c.frame);
+          nFace++;
+        }
+        chk.eq_u32(h.SetUp, uint32_t(u.size()), "hold mover up", c.frame);
+        if (h.SetUp && u.size() == 1) {
+          auto w = u[0]->pre_dump("up");
+          for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Up)[o], w[o], "hold up", c.frame);
+        }
+        if (m.size() != 1) fail(c.frame, "hold without one mover set");
+        auto vel = m[0]->pre_dump("vel"), basis = m[0]->pre_dump("basis");
+        for (size_t o = 0; o < 12; o++) chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Vel)[o], vel[o], "hold vel", c.frame);
+        for (size_t o = 0; o < sizeof h.Basis; o++)
+          chk.eq_u32(reinterpret_cast<const uint8_t*>(&h.Basis)[o], basis[o], "hold basis", c.frame);
+        auto post = c.post_dump("proc");
+        for (size_t o = 0; o < sizeof p; o++)
+          chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], post[o], "hold processor", c.frame);
+        nHold++;
+      }
+    }
+    std::printf("%s: %zu play rate, %zu intro exit, %zu planted, %zu window, %zu start flying calls; %zu speed setups; "
+                "%zu holds (%zu facing, %zu tracker)\n",
+                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk);
     total += chk.checked;
     rc |= chk.report();
   }

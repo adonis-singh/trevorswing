@@ -524,6 +524,25 @@ hook pr_warp 32d1340
   pre  inst  r8+0x400 4
   pre  clip  r8+0x42c 4
   post w     @rcx 0xa0
+# Hold 0x13a4630 (vf32 sub-motion): facing request, mover up, mover set and tracker ledge point inside it.
+hook pr_hold 13a4630
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pr_face 28c8f30
+  callers 13a48d6-13a48d7
+  pre  fwd   rdx 12
+  pre  req   r8 0x1c
+hook pr_up 3509be0
+  callers 13a493d-13a493e
+  pre  up    rdx 12
+hook pr_mset 3514690
+  callers 13a4ac8-13a4ac9
+  pre  vel   rdx 12
+  pre  basis r8 0x24
+hook pr_tpt faa060
+  callers 13a4a04-13a4a05
+  post pt    @rcx 0x10
 # Motion warp (pointlaunch.md section 5): update from every caller (point launch uses it only with
 # substate 1-2; peds and other states use the same code), its sample with the hero matrix and instance
 # lookup inside it (r15 = hero entity), the clip config lookups of init, and RootDelta from init, sample
