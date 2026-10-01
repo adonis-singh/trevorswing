@@ -256,6 +256,8 @@ struct Renderer::Impl {
     uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
     uint32_t spriteBrightnessVar, spriteTwinkleVar;
     uint32_t skySunHdrVar, skyMoonItenVar, skyStarsItenVar, skySunDiscSizeVar, skyMoonDiscSizeVar;
+    uint32_t lodMultVar;
+    std::array<uint32_t, 7> lodMultLevelVar;  // per rage::eLodType
     DistantHours distantHours;
 
     vk::Context ctx;
@@ -304,6 +306,10 @@ struct Renderer::Impl {
           skyStarsItenVar(timecycle.var("sky_stars_iten")),
           skySunDiscSizeVar(timecycle.var("sky_sun_disc_size")),
           skyMoonDiscSizeVar(timecycle.var("sky_moon_disc_size")),
+          lodMultVar(timecycle.var("lod_mult")),
+          lodMultLevelVar{timecycle.var("lod_mult_hd"), timecycle.var("lod_mult_lod"), timecycle.var("lod_mult_slod1"),
+                          timecycle.var("lod_mult_slod2"), timecycle.var("lod_mult_slod3"), timecycle.var("lod_mult_orphanhd"),
+                          timecycle.var("lod_mult_slod4")},
           distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
                        timecycle.visual("distantlights.streetLightHourStart"), timecycle.visual("distantlights.streetLighthourEnd")},
           streamer(ctx, c, StreamBudget{}),
@@ -1025,6 +1031,13 @@ struct Renderer::Impl {
         c.camZ = cam.eye.z;
         c.region = urbanWeight(cam.eye.x, cam.eye.y, cam.eye.z);
         TimecycleFrame tf = timecycle.update(c);
+        // fn_1c26750: the per-level overrides replace the frame's lod_mult_* (-1 keeps the timecycle value)
+        for (int k = 0; k < 7; k++)
+            if (c.lodMultOverride[k] != -1.0f) tf.kf[lodMultLevelVar[k]] = c.lodMultOverride[k];
+        // fn_c580a0: per-level scales are the frame's multipliers when lod_mult >= 0.2, times the global LOD scale
+        // (settings LodScale x fn_436fa0's FOV term, 1 in every peeked shot)
+        std::array<float, 7> lodScale;
+        for (int k = 0; k < 7; k++) lodScale[k] = tf.kf[lodMultVar] >= 0.2f ? tf.kf[lodMultLevelVar[k]] : 1.0f;
         LightingConstants L = lightingConstants(timecycle, tf, c);
         Globals g = globals(cam, L, W, H);
         streamer.beginFrame();
@@ -1045,13 +1058,13 @@ struct Renderer::Impl {
         std::vector<VkDrawIndexedIndirectCommand> opaque, twoSided, decal;
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
-        auto visible = world.visibleEntities(cam.eye);
+        auto visible = world.visibleEntities(cam.eye, lodScale);
         // fn_c79240: a time archetype (kind 1) exists during the hours whose bit is set in its time flags
-        std::erase_if(visible, [&](uint32_t ei) {
-            const auto& a = world.archetypes[world.entities[ei].archetype];
+        std::erase_if(visible, [&](const VisibleEntity& v) {
+            const auto& a = world.archetypes[world.entities[v.entity].archetype];
             return a.kind == 1 && !((a.timeFlags >> c.hour) & 1u);
         });
-        LightList lightList = sceneLights.build(world, visible, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
+        LightList lightList = sceneLights.build(world, visible, lodScale, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
                                                 frustumPlanes(g), coronaSettings);
         const std::vector<DeferredLight>& lights = lightList.lights;
         std::vector<CoronaQuad> coronas =
@@ -1063,7 +1076,8 @@ struct Renderer::Impl {
         if (!c.hats.frags.empty()) hatDraws(cam.eye, c.hats, cloudHatSettings(cache.cloudhats, timecycle, tf, L, c), hats, hatCounts);
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
-        for (uint32_t ei : visible) {
+        for (const VisibleEntity& v : visible) {
+            uint32_t ei = v.entity;
             const auto& e = world.entities[ei];
             const auto& a = world.archetypes[e.archetype];
             if (a.drawable == fmt::kNone) continue;

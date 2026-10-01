@@ -69,40 +69,54 @@ std::unordered_set<std::string> readIplGroups(const std::string& path) {
     return out;
 }
 
+constexpr uint32_t kLodOrphanHd = 5;  // rage::eLodType
+constexpr float kLodFade = 20.0f;      // fn_312f30's fade band
+
 float WorldView::lodDist(uint32_t i) const {
     const fmt::Entity& e = entities[i];
-    return e.lodDist > 0 ? e.lodDist : archetypes[e.archetype].lodDist;
+    if (e.parent >= 0) return entities[e.parent].childLodDist;
+    float own = e.lodDist > 0 ? e.lodDist : archetypes[e.archetype].lodDist;
+    return e.lodLevel == kLodOrphanHd ? std::floor(1.5f * own) : own;
 }
 
-std::vector<uint32_t> WorldView::visibleEntities(Vec3 cam) const {
+std::vector<VisibleEntity> WorldView::visibleEntities(Vec3 cam, const std::array<float, 7>& lodScale) const {
     auto dist = [&](uint32_t i) {
         const fmt::Entity& e = entities[i];
         float dx = e.pos[0] - cam.x, dy = e.pos[1] - cam.y, dz = e.pos[2] - cam.z;
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
-    // CodeWalker LodManager: a parent is replaced by all its children when every child is loaded and the camera is
-    // within its childLodDist or any child is within its own lodDist.
-    auto useChildren = [&](uint32_t i) {
-        uint32_t n = childStart[i + 1] - childStart[i];
-        if (n == 0 || n < entities[i].numChildren) return false;
-        if (dist(i) <= entities[i].childLodDist) return true;
-        for (uint32_t k = childStart[i]; k < childStart[i + 1]; k++)
-            if (dist(children[k]) <= lodDist(children[k])) return true;
-        return false;
+    auto range = [&](uint32_t i) { return lodDist(i) * lodScale[entities[i].lodLevel] + kLodFade; };
+    // fn_312f30: the alpha byte falls from 255 to 0 over the last kLodFade metres of the range
+    auto alpha = [&](float r, float d) { return d < r - kLodFade ? 255 : static_cast<int>((r - d) / kLodFade * 255.0f); };
+    struct Node {
+        uint32_t entity;
+        float distance;  // from the LOD parent, or from itself for a root
     };
-    std::vector<uint32_t> out, stack;
+    std::vector<VisibleEntity> out;
+    std::vector<Node> stack;
     for (uint32_t i = 0; i < entities.size(); i++)
-        if (entities[i].parent < 0 && loaded(entities[i]) && dist(i) <= lodDist(i)) stack.push_back(i);
+        if (entities[i].parent < 0 && loaded(entities[i]) && dist(i) <= range(i)) stack.push_back({i, dist(i)});
     while (!stack.empty()) {
-        uint32_t i = stack.back();
+        auto [i, d] = stack.back();
         stack.pop_back();
-        if (useChildren(i)) {
-            for (uint32_t k = childStart[i]; k < childStart[i + 1]; k++) stack.push_back(children[k]);
-        } else if (!(archetypes[entities[i].archetype].flags & archflag::ShadowOnly)) {
-            out.push_back(i);
+        int a = alpha(range(i), d);
+        uint32_t n = childStart[i + 1] - childStart[i];
+        if (n > 0 && n >= entities[i].numChildren) {
+            float self = dist(i);
+            bool childrenIn = true, childFading = false;
+            for (uint32_t k = childStart[i]; k < childStart[i + 1]; k++) {
+                float r = range(children[k]);
+                if (self <= r) stack.push_back({children[k], self});
+                childrenIn &= self <= r - kLodFade;
+                childFading |= self <= r && self > r - kLodFade;
+            }
+            if (childrenIn) continue;
+            if (childFading) a = 255;  // the parent stays opaque while a child fades in
         }
+        if (a > 0 && !(archetypes[entities[i].archetype].flags & archflag::ShadowOnly))
+            out.push_back({i, static_cast<uint8_t>(a)});
     }
-    std::sort(out.begin(), out.end());
+    std::sort(out.begin(), out.end(), [](const VisibleEntity& x, const VisibleEntity& y) { return x.entity < y.entity; });
     return out;
 }
 

@@ -258,6 +258,32 @@ sealed class WorldImport
             es.U(e.InRegion ? 1u : 0u);
             es.End();
         }
+        var el = f.Add("entitylights", 216);
+        for (int i = 0; i < Entities.Count; i++)
+            foreach (var x in Entities[i].Def.Extensions ?? Array.Empty<MetaWrapper>())
+                if (x is MCExtensionDefLightEffect le)
+                    foreach (var l in le.instances)
+                    {
+                        el.U((uint)i); el.U(0);
+                        el.F3(l.posn); el.U(0);
+                        el.W.Write(l.colour.b0); el.W.Write(l.colour.b1); el.W.Write(l.colour.b2); el.W.Write(l.flashiness);
+                        el.F(l.intensity); el.U(l.flags);
+                        el.W.Write(l.boneTag); el.W.Write(l.lightType); el.W.Write(l.groupId);
+                        el.U(l.timeFlags); el.F(l.falloff); el.F(l.falloffExponent);
+                        el.F(l.cullingPlane.X); el.F(l.cullingPlane.Y); el.F(l.cullingPlane.Z); el.F(l.cullingPlane.W);
+                        el.W.Write(l.shadowBlur); el.W.Write(l.padding1); el.W.Write(l.padding2); el.U(l.padding3);
+                        el.F(l.volIntensity); el.F(l.volSizeScale);
+                        el.W.Write(l.volOuterColour.b0); el.W.Write(l.volOuterColour.b1); el.W.Write(l.volOuterColour.b2); el.W.Write(l.lightHash);
+                        el.F(l.volOuterIntensity); el.F(l.coronaSize); el.F(l.volOuterExponent);
+                        el.W.Write(l.lightFadeDistance); el.W.Write(l.shadowFadeDistance); el.W.Write(l.specularFadeDistance); el.W.Write(l.volumetricFadeDistance);
+                        el.F(l.shadowNearClip); el.F(l.coronaIntensity); el.F(l.coronaZBias);
+                        el.F3(l.direction); el.F3(l.tangent);
+                        el.F(l.coneInnerAngle); el.F(l.coneOuterAngle);
+                        el.F3(l.extents); el.U(l.projectedTextureKey); el.U(0);
+                        el.M34(Matrix.Identity);
+                        el.End();
+                        Program.Rep.Count("lights", "entity_light_effects");
+                    }
         var tc = f.Add("tcmods", 52);
         foreach (var (y, m) in tcmods)
         {

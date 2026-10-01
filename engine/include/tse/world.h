@@ -37,6 +37,11 @@ namespace archflag {
 constexpr uint32_t ShadowOnly = 2048, DoubleSided = 65536;
 }
 
+struct VisibleEntity {
+    uint32_t entity;
+    uint8_t alpha;  // entity +0xac: 255 opaque, lower while fading out at the end of its LOD range
+};
+
 struct WorldView {
     const Cache& cache;
     std::span<const fmt::Ymap> ymaps;
@@ -53,10 +58,14 @@ struct WorldView {
     WorldView(const Cache& c, const std::unordered_set<std::string>& activeIplGroups);
 
     bool loaded(const fmt::Entity& e) const { return ymapLoaded[e.ymap]; }
+    // GTA's entity lodDist (entity +0xa8) as set at load: the LOD parent's childLodDist, 1.5x for an orphan HD
+    // entity, otherwise the entity's (or its archetype's) own. Matches all 395 entities of visscan persp_mazebank_close.
     float lodDist(uint32_t entity) const;
-    // LOD tree walk by distance from the roots (entities without a parent within their lodDist). Shadow-only
-    // archetypes are excluded (they never reach the colour passes).
-    std::vector<uint32_t> visibleEntities(Vec3 camera) const;
+    // GTA's scan (fn_312f30): an entity is in range while the camera is within lodDist x lodScale[lodLevel] + 20 m of
+    // its LOD parent (of itself for a root), fading out over the last 20 m; a parent is hidden once every child is
+    // fully in range and stays opaque while a child fades in. lodScale is per rage::eLodType (0x1442e2ba0).
+    // Shadow-only archetypes are excluded (they never reach the colour passes). Sorted by entity.
+    std::vector<VisibleEntity> visibleEntities(Vec3 camera, const std::array<float, 7>& lodScale) const;
 };
 
 // Active IPL group names, one per line (engine/tools/ipl_active.py).

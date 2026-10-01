@@ -56,12 +56,14 @@ struct DistantHours {
 class SceneLights {
 public:
     explicit SceneLights(const Cache& c);
-    // Entity lights: at most kMaxLights, the nearest by distance beyond their bounding radius (fn_3fa7b0). fn_3ef140
-    // does not frustum-test entity lights (their light entities come from the visibility scan, not ported); they are
-    // tested here with fn_3ef990's bounds as fn_3ef140 tests other lights (a sphere for points). LOD lights of the loaded lodlights
-    // ymaps: fn_404210's instances (diffuse only), at most kMaxLodLights per type. Coronas of both (lodCoronas).
-    LightList build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond, const LightTc& tc,
-                    const Frustum& frustum, const CoronaSettings& cs) const;
+    // Entity lights: at most kMaxLights, the nearest by distance beyond their bounding radius (fn_3fa7b0). Each light
+    // is a light entity of the visibility scan (lod type orphan HD, its owner's lodDist): it exists while the distance
+    // to its centre is within lodDist x lodScale[5] + 20 + kLightEntityListMargin. fn_3ef140 does not frustum-test
+    // entity lights (the scan's frustum and occlusion tests are not ported); they are tested here with fn_3ef990's
+    // bounds as fn_3ef140 tests other lights (a sphere for points). LOD lights of the loaded lodlights ymaps:
+    // fn_404210's instances (diffuse only), at most kMaxLodLights per type. Coronas of both (lodCoronas).
+    LightList build(const WorldView& world, std::span<const VisibleEntity> entities, const std::array<float, 7>& lodScale, Vec3 eye,
+                    const Conditions& cond, const LightTc& tc, const Frustum& frustum, const CoronaSettings& cs) const;
     static constexpr size_t kMaxLights = 1024;
     static constexpr uint32_t kMaxLodLights[3] = {0x200, 0x1800, 0x180};
 
@@ -78,6 +80,11 @@ private:
                     LightList& out) const;
     std::span<const fmt::Light> lights_;
     std::vector<uint32_t> start_;  // per drawable, CSR into lights_
+    // fn_3ffa50: an archetype light with a nonzero lightHash is replaced by the owning entity's light effect instance
+    // with the same lightHash (entity +0x10 extension, hash 0x143d4bd94).
+    const fmt::Light& entityLight(uint32_t entity, const fmt::Light& archetypeLight) const;
+    std::span<const fmt::Light> entityLights_;
+    std::vector<uint32_t> entityStart_;  // per entity, CSR into entityLights_
     // fn_c87140 with the min flag: the minimum of the 3 x 3 min-height cells around each of the four cells nearest to
     // (x, y), interpolated bilinearly (along y, then x).
     float minGround(float x, float y) const;

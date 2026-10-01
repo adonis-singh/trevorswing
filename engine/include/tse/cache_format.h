@@ -146,7 +146,9 @@ static_assert(sizeof(Vertex) == 48);
 // Light of a drawable or fragment: GTA's CLightAttr as stored in the resource (CodeWalker LightAttributes; the
 // game's fn_400560 reads these offsets), with the first 8 bytes (zero in the file) replaced by the drawable index,
 // followed by the bone-to-drawable transform of boneId (identity when the drawable has no such bone).
-// Section "lights" of drawables.tsc, ordered by drawable.
+// Section "lights" of drawables.tsc, ordered by drawable. Section "entitylights" of world.tsc holds the ymap entities'
+// own light effects (CExtensionDefLightEffect instances, same layout) with the entity index in place of the drawable
+// and an identity bone transform, ordered by entity.
 struct Light {
     uint32_t drawable, pad0;
     float pos[3];                    // +0x08, in bone space

@@ -29,6 +29,10 @@ struct Conditions {
     uint32_t timerMs = 0;             // game timer (global 0x142a7dd30, ms): light flashiness patterns
     std::array<float, 2> noisePhase{};  // sky table noisePhase (+0x450), the wind-driven offset fn_b77b80 accumulates
     CloudHatState hats;               // GTA's cloud hat state; no frags: none drawn
+    // fn_1c26750's overrides of lod_mult_hd/lod/slod1/slod2/slod3/orphanhd/slod4 (rage::eLodType order), read from
+    // the object at [0x29c7e28] (not traced); -1 keeps the timecycle value. The values are GTA's per-level scales
+    // 0x1442e2ba0 in both gta_lights_peek shots (persp_mazebank_close and persp_street_level, 2300 EXTRASUNNY).
+    std::array<float, 7> lodMultOverride{0.95f, 0.95f, 0.9f, 0.7f, 1.0f, 0.9f, 1.0f};
 };
 
 // State of fn_1c2b4a0 (sun and moon).

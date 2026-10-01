@@ -10,8 +10,13 @@ namespace {
 constexpr uint8_t kPoint = 1, kSpot = 2, kCapsule = 4;
 
 namespace LF {  // CLightSource flags (light +0x64)
-constexpr uint32_t Exterior = 1, NoLocationFlags = 0x2004018, KeepDim = 0x40001000, CullPlane = 0x40000;
+constexpr uint32_t Exterior = 2, NoLocationFlags = 0x2004018, KeepDim = 0x40001000, CullPlane = 0x40000;
 }
+
+// The scan lists an entity up to 5 m past its range, at alpha 0 (visscan persp_mazebank_close 2300: every alpha-0
+// entry, light entities included, is 0.2..4.9 m past lodDist x lodScale + 20, the nearest unlisted light 8 m).
+constexpr float kLightEntityListMargin = 5.0f;
+constexpr uint32_t kLodOrphanHd = 5;  // rage::eLodType of light entities
 
 // lights.cutoff.{distance, shadow.distance, specular.distance, volumetric.distance} (fn_3fc450; the keys are absent from
 // visualsettings.dat, the values are those of the process dump at 0x143d3ef70)
@@ -173,27 +178,50 @@ SceneLights::SceneLights(const Cache& c)
     for (size_t i = 0; i < nd; i++) start_[i + 1] += start_[i];
     for (size_t i = 1; i < lights_.size(); i++)
         if (lights_[i].drawable < lights_[i - 1].drawable) fatal("lights section not ordered by drawable");
+
+    entityLights_ = c.world.get<fmt::Light>("entitylights");
+    size_t ne = c.world.get<fmt::Entity>("entities").size();
+    entityStart_.assign(ne + 1, 0);
+    for (const auto& l : entityLights_) {
+        if (l.drawable >= ne) fatal("entity light of entity " + std::to_string(l.drawable) + " out of range");
+        entityStart_[l.drawable + 1]++;
+    }
+    for (size_t i = 0; i < ne; i++) entityStart_[i + 1] += entityStart_[i];
+    for (size_t i = 1; i < entityLights_.size(); i++)
+        if (entityLights_[i].drawable < entityLights_[i - 1].drawable) fatal("entitylights section not ordered by entity");
 }
 
-LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond,
-                             const LightTc& tc, const Frustum& frustum, const CoronaSettings& cs) const {
+const fmt::Light& SceneLights::entityLight(uint32_t entity, const fmt::Light& archetypeLight) const {
+    if (archetypeLight.lightHash == 0) return archetypeLight;
+    for (uint32_t i = entityStart_[entity]; i < entityStart_[entity + 1]; i++) {
+        const fmt::Light& l = entityLights_[i];
+        if (l.lightHash != archetypeLight.lightHash) continue;
+        if (l.boneId != archetypeLight.boneId) fatal("entity light effect on another bone than its archetype light");
+        return l;
+    }
+    return archetypeLight;
+}
+
+LightList SceneLights::build(const WorldView& world, std::span<const VisibleEntity> entities, const std::array<float, 7>& lodScale,
+                             Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum, const CoronaSettings& cs) const {
     std::vector<std::pair<float, DeferredLight>> list;
     LightList out;
     float lodSmall = kLodDistScale * kLodSmallRange * lodRangeScale(eye);
-    for (uint32_t ei : entities) {
-        const auto& e = world.entities[ei];
+    for (const VisibleEntity& v : entities) {
+        const auto& e = world.entities[v.entity];
         const auto& a = world.archetypes[e.archetype];
         if (a.drawable == fmt::kNone || start_[a.drawable] == start_[a.drawable + 1]) continue;
         Mat34 em = entityMatrix(e, false);
+        float lightRange = world.lodDist(v.entity) * lodScale[kLodOrphanHd] + 20.0f + kLightEntityListMargin;
         for (uint32_t li = start_[a.drawable]; li < start_[a.drawable + 1]; li++) {
-            const fmt::Light& at = lights_[li];
+            const fmt::Light& at = entityLight(v.entity, lights_[li]);
             // fn_3ffa50: time of day, then flashiness (an off phase leaves 0.0001)
             float fade = timeFade(at.timeFlags, cond);
             if (fade <= 0.0f) continue;
             // fn_401790: bone lights use the bone's object matrix, others the entity matrix; the position is not
             // scaled, direction and tangent of entity lights are (world x, y by scaleXY, z by scaleZ)
             bool bone = at.boneId != 0xffff;
-            Mat34 lm = bone ? em * Mat34::from(at.bone) : em;
+            Mat34 lm = bone ? em * Mat34::from(lights_[li].bone) : em;
             Vec3 pos = lm.apply({at.pos[0], at.pos[1], at.pos[2]});
             if (!flashiness(at.flashiness, pos.x, pos.y, cond.timerMs, fade)) fade = 0.0001f;
             if (!(fade > 0.0f)) continue;
@@ -231,27 +259,34 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
                 plane = {n.x, n.y, n.z, -dot(sub(pos, scale(n, off)), n)};
             }
 
+            // the light entity's centre: a spot's box centre, half its falloff along the direction (visscan
+            // persp_mazebank_close 2300: the listed distances of the dt1_21 roof spots, falloff 100 and 15, to 0.1 m)
+            Vec3 centre = type == kSpot ? Vec3{pos.x + dir.x * radius * 0.5f, pos.y + dir.y * radius * 0.5f, pos.z + dir.z * radius * 0.5f} : pos;
+            if (dot(sub(centre, eye), sub(centre, eye)) > lightRange * lightRange) continue;
+
             float dist = std::sqrt(dot(sub(pos, eye), sub(pos, eye)));
             const uint8_t fadeBytes[4] = {at.lightFadeDistance, at.shadowFadeDistance, at.specularFadeDistance, at.volumetricFadeDistance};
             float fades[4];
             for (int i = 0; i < 4; i++) fades[i] = std::clamp(((fadeBytes[i] > 0 ? fadeBytes[i] : kCutoff[i]) - dist) / kFadeRange, 0.0f, 1.0f);
-            bool ownFade = (flags & LF::Exterior) || at.lightFadeDistance != 0;
-            float fade0 = std::min(fades[0], 1.0f);  // fn_3fa6b0: entity alpha 255
+            // fn_3fa6b0 (light entity +0xc0 bit 7 clear on every light entity of the visscan): the owning entity's alpha
+            // (0x1428b1370 = i/255) fades lights with a light fade distance and lights in an interior (CLightSource flag
+            // 1, not ported); it returns 1 for the others
+            bool ownFade = at.lightFadeDistance != 0;
+            float fade0 = ownFade ? std::min(fades[0], v.alpha / 255.0f) : 1.0f;
 
             // fn_400100, after fn_3ef140 faded the source's intensity in place
-            float srcIntensity = ownFade ? intensity * fade0 : intensity;
+            float srcIntensity = intensity * fade0;
             if (at.coronaSize > 0.0f && srcIntensity > 0.0f && at.coronaIntensity > 0.0f && out.coronas.size() < kMaxCoronas) {
                 float reach = type == kCapsule ? radius + radius + extent : radius;
                 uint8_t big = (at.flags & 0x400000) ? 2 : (at.flags & 0x10000000) ? 1 : (srcIntensity >= 1.0f && reach >= 10.0f);
                 uint32_t cf = (type == kSpot ? 2u | (big ? 0x20u : 0u) : 0u) | ((at.flags >> 14) & 8) | ((at.flags >> 16) & 1);
-                float ci = srcIntensity * cs.spriteBrightness, sizeF = at.coronaSize;
+                // the size ramp of the unfaded branch, (coronaSize - lod size) x clamp((fn_3fa6b0 - 0.75) x 4) + lod size,
+                // gives coronaSize since fn_3fa6b0 returns 1 there
+                float ci = srcIntensity * cs.spriteBrightness;
                 if (ownFade) ci *= fade0;
-                else {
-                    if (big == 0) ci *= 1.0f - lodSmallFade(dot(sub(pos, eye), sub(pos, eye)), lodSmall);
-                    sizeF = (at.coronaSize - cs.lodCoronaSize) * std::clamp((fade0 - 0.75f) * 4.0f, 0.0f, 1.0f) + cs.lodCoronaSize;
-                }
+                else if (big == 0) ci *= 1.0f - lodSmallFade(dot(sub(pos, eye), sub(pos, eye)), lodSmall);
                 ci *= at.coronaIntensity;
-                float size = 2.5f * cs.spriteSize * sizeF;
+                float size = 2.5f * cs.spriteSize * at.coronaSize;
                 uint32_t argb = 0xff000000u | uint32_t(at.colour[0]) << 16 | uint32_t(at.colour[1]) << 8 | at.colour[2];
                 if (size != 0.0f && ci > 0.0f) {
                     auto deg = [](float a) { return static_cast<uint32_t>(static_cast<int>(a < 0.0f ? 0.0f : std::min(a, 90.0f))); };
@@ -265,7 +300,7 @@ LightList SceneLights::build(const WorldView& world, std::span<const uint32_t> e
             if (radius <= 0.001f) continue;
             if (intensity < 0.001f && !(flags & LF::KeepDim)) continue;
             if (fades[0] == 0.0f) continue;
-            if (ownFade) intensity *= fade0;
+            intensity *= fade0;
             float bound = radius + (type == kCapsule ? extent * 0.5f : 0.0f);
             bound = bound * (type == kPoint ? 0.058f : 0.029f) * (type == kSpot ? 2.0f : 1.0f) + bound;
             if (type == kPoint) {
