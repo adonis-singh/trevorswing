@@ -59,17 +59,20 @@ def zip_fan():
 def zip_back():
     p = Pad("Miles (save midtown): air web zips with the left stick held back (zip direction more than 135 degrees\n"
             "from the camera: +0x310, and the stick lock 0x145f1f0 at the zip's exit), then while the lock lasts\n"
-            "(weight 1, about 1 s): the stick kept back, a swing (its re-lock with weight 500 and scheduled removal),\n"
-            "the stick turned 90 degrees, or let go. A forward swing regains height after each.")
+            "(weight 1, about 1 s): the stick kept back, a swing (its re-lock with weight 500 and scheduled removal)\n"
+            "let go or jumped out of with the stick still back, the stick turned 90 degrees, or let go. A forward\n"
+            "swing regains height after each.")
     p.turn_around().tap("A").air(30)
-    for i in range(8):
+    for i in range(10):
         p.tap("A", lx=0, ly=-F).hold(40, ly=-F)
-        after = i % 4
+        after = i % 5
         if after == 0:
             p.hold(70, ly=-F)
         elif after == 1:
-            p.swing(60, lx=0, ly=-F)
+            p.swing(60, lx=0, ly=-F).hold(60, ly=-F)
         elif after == 2:
+            p.swing(40, lx=0, ly=-F).swing_jump(lx=0, ly=-F).hold(60, ly=-F)
+        elif after == 3:
             p.hold(30, lx=F)
         else:
             p.hold(30)

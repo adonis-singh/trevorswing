@@ -1,7 +1,8 @@
 # Miles (save midtown): air web zips with the left stick held back (zip direction more than 135 degrees
 # from the camera: +0x310, and the stick lock 0x145f1f0 at the zip's exit), then while the lock lasts
-# (weight 1, about 1 s): the stick kept back, a swing (its re-lock with weight 500 and scheduled removal),
-# the stick turned 90 degrees, or let go. A forward swing regains height after each.
+# (weight 1, about 1 s): the stick kept back, a swing (its re-lock with weight 500 and scheduled removal)
+# let go or jumped out of with the stick still back, the stick turned 90 degrees, or let go. A forward
+# swing regains height after each.
 # frames buttons lt rt lx ly rx ry
 20 - 0 0 0 0 0 0
 60 - 0 0 0 0 32767 0
@@ -18,6 +19,17 @@
 8 A 0 0 0 -32767 0 0
 40 - 0 0 0 -32767 0 0
 60 - 0 255 0 -32767 0 0
+60 - 0 0 0 -32767 0 0
+90 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+20 - 0 0 0 32767 0 0
+8 A 0 0 0 -32767 0 0
+40 - 0 0 0 -32767 0 0
+40 - 0 255 0 -32767 0 0
+8 A 0 255 0 -32767 0 0
+4 - 0 0 0 -32767 0 0
+60 - 0 0 0 -32767 0 0
 90 - 0 255 0 32767 0 0
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
@@ -46,6 +58,17 @@
 8 A 0 0 0 -32767 0 0
 40 - 0 0 0 -32767 0 0
 60 - 0 255 0 -32767 0 0
+60 - 0 0 0 -32767 0 0
+90 - 0 255 0 32767 0 0
+8 A 0 255 0 32767 0 0
+4 - 0 0 0 32767 0 0
+20 - 0 0 0 32767 0 0
+8 A 0 0 0 -32767 0 0
+40 - 0 0 0 -32767 0 0
+40 - 0 255 0 -32767 0 0
+8 A 0 255 0 -32767 0 0
+4 - 0 0 0 -32767 0 0
+60 - 0 0 0 -32767 0 0
 90 - 0 255 0 32767 0 0
 8 A 0 255 0 32767 0 0
 4 - 0 0 0 32767 0 0
@@ -65,4 +88,4 @@
 4 - 0 0 0 32767 0 0
 20 - 0 0 0 32767 0 0
 30 - 0 0 0 0 0 0
-# total 1898 frames (~32 s at 60 fps)
+# total 2582 frames (~43 s at 60 fps)
