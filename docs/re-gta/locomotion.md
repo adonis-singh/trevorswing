@@ -256,15 +256,73 @@ order, 0xc50bf0 runs:
 - **Anim data is required.** GTA on-foot locomotion is root-motion driven. The ped's velocity each frame is the
   mover-track velocity of the blended locomotion clips, not a speed constant. A port needs:
   - the clip set's mover velocities (anim retargeting workstream);
-  - the MBR → clip blend logic (the move network driven while CTaskMotionPed is in state 4; not read yet);
+  - the MBR → clip blend logic (onfoothuman.mrf, see Move network);
   - the desired-velocity post-processing in 0x18eff30.
 - **Recording is enough for comparison.** The oracle can already compare a port against GTA per frame using the
   `loco.spec` fields: position, velocity, heading, MBR, animated velocity, and the motion task's first 0x180 bytes.
 
+## Move network: MBR → clips (static; confidence high for the network, medium for the code-side names)
+
+**Parameter interface.** The on-foot motion task (functions 0x1906000–0x1910000) talks to its network through the
+move-network helper at task+0x130. Each call appends to a double-buffered parameter list on the network at
+`[helper+0x10]`:
+
+| Function | Signature | Use |
+|---|---|---|
+| 0x162d380 | `SetFloat(helper, &id, xmm2)` | float parameter |
+| 0x162d430 | `SetFlag(helper, dl, &id)` | flag bit |
+| 0x1615400 | `SendTrigger(helper, &id)` | trigger (one-shot request) |
+| 0x16156b0 | `GetFlag(helper, &id)` | reads output flags (0x19063f0) |
+| 0x16154b0 | `(helper, &id, &id2)` | two-id call |
+
+The ids are joaat hashes stored in .data 0x47d4xxx–0x47d8xxx by the static initializer 0x19f5d90 (1,019 ids,
+`data/gta-re/mv_ids.txt`). Names come from joaat over word combinations (`gta-re/mrf_names.txt`). For example:
+
+| .data id | Name | Value |
+|---|---|---|
+| 0x47d4f1c | `Speed` | ped+0x588 / 3 (0x190c530) |
+| 0x47d4f08 | `Direction` | from task+0x220 |
+| 0x47d4f04 | `DesiredDirection` | from vf+0x330 |
+| 0x47d4fac | `Running` | flag |
+| 0x47d4fa8 | `Walking` | flag |
+| 0x47d5008 | `start_moving` | trigger |
+| 0x47d5014 | `stop_moving` | trigger |
+| 0x47d5004 | `idleturn` | trigger |
+
+Both directions are `0.5 − 0.5·clamp(angle/π, −1, 1)`. 0x190c530 also sets task+0x2b0 bit 1 when |MBR| ≥ 1.5.
+
+**The network** is `x64c.rpf/anim/networkdefs.rpf/onfoothuman.mrf`: 1,956 nodes, the only .mrf containing all five
+ids above. Tools:
+- `gta-re/mrftool` (CodeWalker MrfFile): `list`, `grep` by id hash, `dump` to XML and DOT, `clipnames`;
+- `gta-re/mrf_summary.py`: an outline with names. Output in `data/gta-re/mrf/onfoothuman.txt`.
+
+The root state machine `locomotion` has these states: `start`, `moving`, `idle`, `stop`, `idleturn`,
+`repositionmove`, `fromstrafe` and three unnamed ones. Triggers from code move it between them: trig0
+`start_moving` → start, trig1 → moving, trig2 `stop_moving` → stop, trig3 → idle, trig5 → idleturn.
+
+Inside `moving`:
+- **Walk state** (entry flag `Walking`). A 5-way BlendN over `direction` with triangle weights centred at 0,
+  Child 0 has weight 1 up to direction 0.25, children 1–3 peak at 0.4, 0.5 and 0.6, and child 4 has weight 1
+  from 0.75. The children are the walk turn clips plus the straight walk.
+  It leaves for the run state when `speed >= 0.5` (MBR ≥ 1.5) and state time > 0.125 s. The blend is a 0.25 s
+  SlowInSlowOut crossfade synchronised on the LeftFootHeel/RightFootHeel tags. Flag-gated variants use 0.4,
+  0.5 or 1 s.
+- **Run state** (entry flag `Running`). The run/sprint BlendN by speed: run weight = 1 for speed ≤ 2/3, else 3 − 3·speed;
+  sprint weight = 3·speed − 2. So MBR 2 is pure run and MBR 3 is pure sprint. The direction blend uses
+  breakpoints 0.15/0.39/0.5/0.61/0.85 and 0.35/0.5/0.65.
+- Clip rate and phase are code parameters: rate id 0x47d4ef4 (0x190ca90: an angle-dependent factor × task+0x250),
+  phase id 0x47d4f5c. All clips come from the ped's variable clip set `default` (for Trevor `move_p_m_two`:
+  idle, idle_intro, walk, run, sprint; the turn and start/stop clips come from the clip set's fallbacks).
+
+Operator programs: `PushParameter p; Remap[min,max]{ranges}; Finish` writes node parameter (index, id, extra = child).
+Remap is piecewise linear in the clamped input t: for the first range with t ≤ Percent, output = Min + Length·t.
+This is read from the data and not yet checked against the exe.
+
 ## Open
 
-- The move network's MBR → clip weights and clip phases (the input to the mover blend). The network parameter
-  writes from CTaskMotionPed state 4 have not been found yet.
+- Move network: the per-frame parameter values (recorder spec `gta-re/hook/specs/mvparams.spec`, not yet run),
+  the rate/phase code 0x190ca90, the Remap/transition semantics in the exe, and the clip-set fallback chain of
+  `default`.
 - 0x1b610b0 (how the desired velocity ped+0x300 reaches the physics collider) and the simulator internals.
 - `SetMoveBlendRatio` vector mode is covered by ts_strafe_armed (823 calls); the keep-forward flag and the
   clamps are ported but not exercised by the test set.
