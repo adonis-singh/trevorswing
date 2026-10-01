@@ -57,8 +57,10 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x280, "Vec3", "l280", ""),
     (0x298, "Vec3", "l298", ""),
     (0x2a4, "Vec3", "w2a4", ""),
+    (0x294, "u8", "steer_blocked", "0x14233c0: the turn was refused (turned more than ~143 deg from the lane, downward)"),
     (0x2f1, "u8", "cfg_sel1", "config selector (0x107c6f0 / 0x107ce90)"),
     (0x2f3, "u8", "cfg_sel0", "config selector (0x107c6f0 / 0x107ce90 / 0x107d060)"),
+    (0x2f4, "f32", "f2f4", "0x14233c0: no steering while > 1e-4"),
     (0x304, "Vec3", "l_vel", "local of +0x310"),
     (0x310, "Vec3", "vel", "blended velocity (world)"),
     (0x320, "Vec3", "l_point", "local of +0x32c"),
@@ -78,6 +80,7 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x3f8, "Vec3", "stick_dir", "StickWorldDirection"),
     (0x404, "f32", "stick_mag", ""),
     (0x408, "f32", "stick_angle", ""),
+    (0x410, "f32", "steer_time", "0x14233c0: time steering (+= dt), 0 when not"),
     (0x414, "f32", "speed_angle", "radians; scales the speed target and settle rate (0x107d060 config)"),
     (0x428, "f32", "f428", "0x1427ce0 stage 2: wait while below 0.2"),
     (0x42c, "u8", "f42c", "0x1427ce0: stage 2 -> 5 when set, stage 5 -> 1 when clear"),
@@ -126,10 +129,28 @@ RUNCFG = ("WallRunConfig", 0xb8, "wall run config (0x107dd60)", [
 ])
 # Config returned by 0x107d060 (cache+0x80, this+0x2f3) (only the fields read so far).
 ANGLECFG = ("WallRunAngleConfig", 0x6c, "wall run config (0x107d060)", [
+    (0x30, "f32", "turn_c1_lo", "0x14233c0 RotateToward c1 at turn_speed_lo"),
+    (0x34, "f32", "turn_c2_lo", "c2"),
+    (0x38, "f32", "turn_rate_lo", "max rate, degrees/s"),
+    (0x3c, "f32", "turn_c1_hi", "at turn_speed_hi"),
+    (0x40, "f32", "turn_c2_hi", ""),
+    (0x44, "f32", "turn_rate_hi", ""),
+    (0x48, "f32", "turn_speed_lo", "speed ramp of the turn parameters"),
+    (0x4c, "f32", "turn_speed_hi", ""),
+    (0x50, "f32", "max_down_pitch", "degrees; vel_dir pitch below the horizon is limited to it"),
+    (0x54, "f32", "steer_ramp_lo", "steer_time ramp"),
+    (0x58, "f32", "steer_ramp_hi", ""),
     (0x5c, "f32", "angle_min", "degrees: speed_angle ramp start"),
     (0x60, "f32", "angle_max", "ramp end"),
     (0x64, "f32", "target_scale", "speed target scale at angle_max"),
     (0x68, "f32", "rate_scale", "settle deceleration scale at angle_max"),
+])
+
+# Wall probe object W = [cache+0x290] (only the fields read so far).
+PROBE = ("WallRunProbe", 0x1d00, "wall probe object (cache+0x290)", [
+    (0x1160, "f32", "f1160", "0x14233c0: turn boost ramp 3..8"),
+    (0x1164, "u8", "f1164", "0x14233c0: turn boost active"),
+    (0x1c84, "f32", "clearance", "0x1414020"),
 ])
 
 # StateValue (setter 0x3676910): timestamped byte state.
@@ -157,7 +178,7 @@ ASSIST = ("WallRunSteeringAssistant", 0x374, "component 0xb1f4dc0", [
     (0x370, "f32", "f370", "0xf65680"),
 ])
 
-STRUCTS = [STATEVAL, MOVER, ASSIST, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, DRIVER]
+STRUCTS = [STATEVAL, MOVER, ASSIST, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, DRIVER]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
           "u64": ("uint64_t", 8), "ptr": ("uint64_t", 8), "Vec3": ("Vec3", 12), "Mat4": ("Mat4", 64)}

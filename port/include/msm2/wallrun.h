@@ -31,6 +31,13 @@ struct FacingRequest {
   uint8_t f18, f19, f1a;
 };
 
+// Lane markup of the actor: component 0xc20f1e0 -> 0x33ddbe0(c, 0xb262da0) -> record 0x146b7c0.
+struct LaneMarkup {
+  bool markup;     // 0x33ddbe0 found one
+  bool record;     // 0x146b7c0 returned a record
+  float angle;     // record+8, degrees
+};
+
 // Engine state and queries the wall run reads (answered by the host, or replayed from a recording).
 struct WallRunWorld {
   virtual float TimeInState() = 0;                    // 0x3673d70(this)
@@ -50,13 +57,23 @@ struct WallRunWorld {
   virtual bool CurrentClip(AnimClip* c) = 0;           // 0x28d2480(hchar+0x70) -> 0x28b6720; false: no clip
   // 0x28ce180(hchar, hash) -> 0x28b6720; when found, fills c and plays it (0x28cc150).
   virtual bool RequestClip(uint32_t hash, AnimClipInfo* c) = 0;
-  virtual uint32_t VolumeAnim() = 0;                   // 0x145eaf0(0x145e650(Position())); 0 without a volume
+  // Override volume vol = 0x145e650(Position()); the getters are only called when it exists.
+  virtual bool HasVolume() = 0;
+  virtual uint32_t VolumeAnim() = 0;                   // 0x145eaf0(vol)
+  virtual bool VolumeLimitsAngle() = 0;                // 0x145e600(vol)
+  virtual float VolumeAngle() = 0;                     // 0x145e3e0(vol)
   virtual uint8_t HeroA0() = 0;                        // byte hchar+0xa0
   virtual uint8_t HeroA8() = 0;                        // byte hchar+0xa8
   virtual float AnimTime() = 0;                        // 0x28cc750(hchar, 0)
   virtual bool RequestFacing(Vec3* facing, const FacingRequest& r) = 0;  // 0x28c8f30(hchar, facing, &r)
   virtual float StateDt() = 0;                         // 0x29ba820(this)
   virtual Vec3 RootMotion() = 0;                       // 0x425ee0(hchar, buf): local delta at buf+0x14
+  virtual float TimeInPhase() = 0;                     // 0x3673d20(this, 0)
+  virtual const WallRunAngleConfig& AngleConfig(uint8_t sel) = 0;      // 0x107d060([cache+0x80], sel)
+  virtual const WallRunAngleConfig& LaneAngleConfig(uint8_t sel) = 0;  // 0x107d060(component 0xb220220, sel)
+  virtual Mat4 LaneCamera() = 0;                       // component 0xb21fd70 vf+0x80(&m)
+  virtual LaneMarkup Markup() = 0;
+  virtual Vec3 ActorForward() = 0;                     // 0x3967b0(actor, buf): row at buf+0x20
 };
 
 // ActorMatrix, or the identity 0x14a019980 when the actor has no transform.
@@ -74,6 +91,16 @@ void Anim(WallRunMove& d, WallRunWorld& w);
 // 0x1424d10(this, &vel, &facing, &turned, dt): in anim stages 1 and 4, turn the facing before anim_range0 and
 // take the velocity from root motion before anim_range1 (speed = |vel| / max(dt, 0.01)).
 void Facing(WallRunMove& d, Vec3* vel, Vec3* facing, uint8_t* turned, float dt, WallRunWorld& w);
+// 0x1423c00(out, actor, &normal, angle, sel, 0): steering target direction on the wall for stick angle `angle`
+// (radians) relative to the camera, banded at 10/65/150/165 degrees, bent toward the camera-based direction
+// unless a lane markup limits it. The wall run only calls it with the last argument 0.
+Vec3 Lane(const Vec3& normal, float angle, uint8_t sel, WallRunWorld& w);
+// 0x1429b30(this): pulls vel_dir toward the horizontal by the steering assistant values, then the override
+// volume's angle limit (rotation about the wall normal).
+void VolAngle(WallRunMove& d, WallRunWorld& w);
+// 0x14233c0(this, dt): steer vel_dir toward Lane() with RotateToward (angular velocity speed_angle), limit the
+// downward pitch, then VolAngle. Without steering stick_dir = vel_dir.
+void Steer(WallRunMove& d, const WallRunProbe& probe, float dt, WallRunWorld& w);
 // 0xf656a0(assistant, &dir, &amount, &f35c, &f360): false when |f364| <= 1e-4 (outputs untouched).
 bool ReadAssistant(const WallRunSteeringAssistant& c, Vec3* dir, float* amount, float* f35c, float* f360);
 // 0x1427620(this, &dir, amount, gap): side-step setup and anim state 3.

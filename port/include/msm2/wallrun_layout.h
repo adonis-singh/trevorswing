@@ -40,6 +40,14 @@ struct WallRunSteeringAssistant {  // 0x374 bytes, component 0xb1f4dc0
   float f36c;  // +0x36c 0xf65690
   float f370;  // +0x370 0xf65680
 };
+struct WallRunProbe {  // 0x1d00 bytes, wall probe object (cache+0x290)
+  uint8_t pad_0[0x1160];
+  float f1160;  // +0x1160 0x14233c0: turn boost ramp 3..8
+  uint8_t f1164;  // +0x1164 0x14233c0: turn boost active
+  uint8_t pad_1165[0xb1f];
+  float clearance;  // +0x1c84 0x1414020
+  uint8_t pad_1c88[0x78];
+};
 struct WallRunSpeedSetup {  // 0x40 bytes, Hero::WallRunSpeedSetup (vtable 0x5829330)
   uint64_t vtable;  // +0x0
   float total_min;  // +0x8 TotalSpeedMin (0)
@@ -71,7 +79,18 @@ struct WallRunConfig {  // 0xb8 bytes, wall run config (0x107dd60)
   float fb4;  // +0xb4 0x1414020
 };
 struct WallRunAngleConfig {  // 0x6c bytes, wall run config (0x107d060)
-  uint8_t pad_0[0x5c];
+  uint8_t pad_0[0x30];
+  float turn_c1_lo;  // +0x30 0x14233c0 RotateToward c1 at turn_speed_lo
+  float turn_c2_lo;  // +0x34 c2
+  float turn_rate_lo;  // +0x38 max rate, degrees/s
+  float turn_c1_hi;  // +0x3c at turn_speed_hi
+  float turn_c2_hi;  // +0x40
+  float turn_rate_hi;  // +0x44
+  float turn_speed_lo;  // +0x48 speed ramp of the turn parameters
+  float turn_speed_hi;  // +0x4c
+  float max_down_pitch;  // +0x50 degrees; vel_dir pitch below the horizon is limited to it
+  float steer_ramp_lo;  // +0x54 steer_time ramp
+  float steer_ramp_hi;  // +0x58
   float angle_min;  // +0x5c degrees: speed_angle ramp start
   float angle_max;  // +0x60 ramp end
   float target_scale;  // +0x64 speed target scale at angle_max
@@ -133,14 +152,17 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   uint8_t pad_26c[0x8];
   Vec3 w274;  // +0x274 world of +0x280
   Vec3 l280;  // +0x280
-  uint8_t pad_28c[0xc];
+  uint8_t pad_28c[0x8];
+  uint8_t steer_blocked;  // +0x294 0x14233c0: the turn was refused (turned more than ~143 deg from the lane, downward)
+  uint8_t pad_295[0x3];
   Vec3 l298;  // +0x298
   Vec3 w2a4;  // +0x2a4
   uint8_t pad_2b0[0x41];
   uint8_t cfg_sel1;  // +0x2f1 config selector (0x107c6f0 / 0x107ce90)
   uint8_t pad_2f2[0x1];
   uint8_t cfg_sel0;  // +0x2f3 config selector (0x107c6f0 / 0x107ce90 / 0x107d060)
-  uint8_t pad_2f4[0x10];
+  float f2f4;  // +0x2f4 0x14233c0: no steering while > 1e-4
+  uint8_t pad_2f8[0xc];
   Vec3 l_vel;  // +0x304 local of +0x310
   Vec3 vel;  // +0x310 blended velocity (world)
   uint8_t pad_31c[0x4];
@@ -162,7 +184,8 @@ struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x
   Vec3 stick_dir;  // +0x3f8 StickWorldDirection
   float stick_mag;  // +0x404
   float stick_angle;  // +0x408
-  uint8_t pad_40c[0x8];
+  uint8_t pad_40c[0x4];
+  float steer_time;  // +0x410 0x14233c0: time steering (+= dt), 0 when not
   float speed_angle;  // +0x414 radians; scales the speed target and settle rate (0x107d060 config)
   uint8_t pad_418[0x10];
   float f428;  // +0x428 0x1427ce0 stage 2: wait while below 0.2
@@ -201,6 +224,10 @@ static_assert(offsetof(WallRunSteeringAssistant, f364) == 0x364);
 static_assert(offsetof(WallRunSteeringAssistant, f36c) == 0x36c);
 static_assert(offsetof(WallRunSteeringAssistant, f370) == 0x370);
 static_assert(sizeof(WallRunSteeringAssistant) == 0x374);
+static_assert(offsetof(WallRunProbe, f1160) == 0x1160);
+static_assert(offsetof(WallRunProbe, f1164) == 0x1164);
+static_assert(offsetof(WallRunProbe, clearance) == 0x1c84);
+static_assert(sizeof(WallRunProbe) == 0x1d00);
 static_assert(offsetof(WallRunSpeedSetup, vtable) == 0x0);
 static_assert(offsetof(WallRunSpeedSetup, total_min) == 0x8);
 static_assert(offsetof(WallRunSpeedSetup, settle_min) == 0xc);
@@ -225,6 +252,17 @@ static_assert(offsetof(WallRunConfig, stick_hi) == 0x94);
 static_assert(offsetof(WallRunConfig, fb0) == 0xb0);
 static_assert(offsetof(WallRunConfig, fb4) == 0xb4);
 static_assert(sizeof(WallRunConfig) == 0xb8);
+static_assert(offsetof(WallRunAngleConfig, turn_c1_lo) == 0x30);
+static_assert(offsetof(WallRunAngleConfig, turn_c2_lo) == 0x34);
+static_assert(offsetof(WallRunAngleConfig, turn_rate_lo) == 0x38);
+static_assert(offsetof(WallRunAngleConfig, turn_c1_hi) == 0x3c);
+static_assert(offsetof(WallRunAngleConfig, turn_c2_hi) == 0x40);
+static_assert(offsetof(WallRunAngleConfig, turn_rate_hi) == 0x44);
+static_assert(offsetof(WallRunAngleConfig, turn_speed_lo) == 0x48);
+static_assert(offsetof(WallRunAngleConfig, turn_speed_hi) == 0x4c);
+static_assert(offsetof(WallRunAngleConfig, max_down_pitch) == 0x50);
+static_assert(offsetof(WallRunAngleConfig, steer_ramp_lo) == 0x54);
+static_assert(offsetof(WallRunAngleConfig, steer_ramp_hi) == 0x58);
 static_assert(offsetof(WallRunAngleConfig, angle_min) == 0x5c);
 static_assert(offsetof(WallRunAngleConfig, angle_max) == 0x60);
 static_assert(offsetof(WallRunAngleConfig, target_scale) == 0x64);
@@ -271,10 +309,12 @@ static_assert(offsetof(WallRunMove, settle_time) == 0x264);
 static_assert(offsetof(WallRunMove, settle_ramp) == 0x268);
 static_assert(offsetof(WallRunMove, w274) == 0x274);
 static_assert(offsetof(WallRunMove, l280) == 0x280);
+static_assert(offsetof(WallRunMove, steer_blocked) == 0x294);
 static_assert(offsetof(WallRunMove, l298) == 0x298);
 static_assert(offsetof(WallRunMove, w2a4) == 0x2a4);
 static_assert(offsetof(WallRunMove, cfg_sel1) == 0x2f1);
 static_assert(offsetof(WallRunMove, cfg_sel0) == 0x2f3);
+static_assert(offsetof(WallRunMove, f2f4) == 0x2f4);
 static_assert(offsetof(WallRunMove, l_vel) == 0x304);
 static_assert(offsetof(WallRunMove, vel) == 0x310);
 static_assert(offsetof(WallRunMove, l_point) == 0x320);
@@ -294,6 +334,7 @@ static_assert(offsetof(WallRunMove, w3ec) == 0x3ec);
 static_assert(offsetof(WallRunMove, stick_dir) == 0x3f8);
 static_assert(offsetof(WallRunMove, stick_mag) == 0x404);
 static_assert(offsetof(WallRunMove, stick_angle) == 0x408);
+static_assert(offsetof(WallRunMove, steer_time) == 0x410);
 static_assert(offsetof(WallRunMove, speed_angle) == 0x414);
 static_assert(offsetof(WallRunMove, f428) == 0x428);
 static_assert(offsetof(WallRunMove, f42c) == 0x42c);

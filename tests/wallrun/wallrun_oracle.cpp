@@ -51,7 +51,9 @@ WallRunAngleConfig g_angle;
 MSABI const void* cfg_a(void*, uint8_t, uint8_t) { return &g_a; }
 MSABI const void* cfg_b(void*, uint8_t, uint8_t) { return &g_b; }
 MSABI const void* cfg_run(void*) { return &g_run; }
-MSABI const void* cfg_angle(void*, uint8_t) { return &g_angle; }
+WallRunAngleConfig g_lane_angle;
+alignas(16) uint8_t g_lane_holder[0x10];
+MSABI const void* cfg_angle(void* holder, uint8_t) { return holder == g_lane_holder ? &g_lane_angle : &g_angle; }
 
 // One random engine state, read by the original through patched callees and by the port through WallRunWorld.
 struct OracleWorld final : WallRunWorld {
@@ -68,7 +70,12 @@ struct OracleWorld final : WallRunWorld {
   alignas(16) uint8_t clip_cur[0x410] = {}, clip_req[0x410] = {}, vol[0x10] = {}, hchar[0x100] = {};
   uint32_t n_events = 0, vol_anim = 0, req_hash = 0, o_req_hash = 0;
   float events[4] = {}, range[4] = {};
-  bool has_vol = false;
+  bool has_vol = false, vol_limits = false;
+  float vol_angle = 0, time_in_phase = 0;
+  alignas(16) Mat4 cam{};
+  bool has_markup_comp = false, has_markup = false, has_record = false;
+  alignas(16) uint8_t markup_comp[0x10] = {}, markup[0x20] = {}, record[0x10] = {};
+  Vec3 forward{};
   float anim_time = 0, state_dt = 0;
   Vec3 root_motion{}, facing_set{};
   bool facing_ok = false, facing_writes = false;
@@ -115,7 +122,23 @@ struct OracleWorld final : WallRunWorld {
     std::memcpy(c->range, range, sizeof range);
     return true;
   }
-  uint32_t VolumeAnim() override { return has_vol ? vol_anim : 0; }
+  bool HasVolume() override { return has_vol; }
+  uint32_t VolumeAnim() override { return vol_anim; }
+  bool VolumeLimitsAngle() override { return vol_limits; }
+  float VolumeAngle() override { return vol_angle; }
+  float TimeInPhase() override { return time_in_phase; }
+  const WallRunAngleConfig& AngleConfig(uint8_t) override { return g_angle; }
+  const WallRunAngleConfig& LaneAngleConfig(uint8_t) override { return g_lane_angle; }
+  Mat4 LaneCamera() override { return cam; }
+  LaneMarkup Markup() override {
+    LaneMarkup m{};
+    if (!has_markup_comp || !has_markup) return m;
+    m.markup = true;
+    m.record = has_record;
+    std::memcpy(&m.angle, record + 8, 4);
+    return m;
+  }
+  Vec3 ActorForward() override { return forward; }
   uint8_t HeroA0() override { return hchar[0xa0]; }
   uint8_t HeroA8() override { return hchar[0xa8]; }
   float AnimTime() override { return anim_time; }
@@ -171,6 +194,23 @@ MSABI float s_range(void*, void*, uint32_t hash) {
 MSABI void s_play(void*, uint32_t) {}
 MSABI void* s_vol(const void*) { return g_w.has_vol ? g_w.vol : nullptr; }
 MSABI uint32_t s_vol_anim(void*) { return g_w.vol_anim; }
+MSABI bool s_vol_limits(void*) { return g_w.vol_limits; }
+MSABI float s_vol_angle(void*) { return g_w.vol_angle; }
+MSABI float s_time_in_phase(void*, int) { return g_w.time_in_phase; }
+MSABI void s_cam_vf80(void*, Mat4* m) { *m = g_w.cam; }
+const void* g_cam_vtable[0x20] = {};
+struct CamObject {
+  const void* const* vtable = g_cam_vtable;
+} g_cam_object;
+MSABI void* s_markup(void*, uint64_t type) {
+  if (type != 0x14b262da0) std::abort();
+  return g_w.has_markup ? g_w.markup : nullptr;
+}
+MSABI void* s_record(void*) { return g_w.has_record ? g_w.record : nullptr; }
+MSABI void* s_3967b0(void*, uint8_t* buf) {
+  std::memcpy(buf + 0x20, &g_w.forward, 12);
+  return buf;
+}
 
 MSABI float s_tis(void*) { return g_w.tis; }
 MSABI const Vec3* s_pos(void*) { return &g_w.pos; }
@@ -178,6 +218,9 @@ MSABI bool s_locked(void*) { return g_w.locked; }
 MSABI void* s_component(void*, uint64_t type) {
   if (type == 0x14b1f4dc0) return &g_w.assistant;
   if (type == 0x14c22b880) return g_w.has_resolver ? g_w.resolver : nullptr;
+  if (type == 0x14b220220) return g_lane_holder;
+  if (type == 0x14b21fd70) return &g_cam_object;
+  if (type == 0x14c20f1e0) return g_w.has_markup_comp ? g_w.markup_comp : nullptr;
   std::fprintf(stderr, "component %llx\n", (unsigned long long)type);
   std::abort();
 }
@@ -339,7 +382,7 @@ int main(int argc, char** argv) {
   auto o_pull = o.fn<MSABI void (*)(void*)>(0x1429e50);
   auto o_side = o.fn<MSABI void (*)(void*, const Vec3*, float, float)>(0x1427620);
   alignas(16) static WallRunMover mover;
-  alignas(16) static uint8_t mcache[0x100];
+  alignas(16) static uint8_t mcache[0x300];
   for (int i = 0; i < n; ++i) {
     OracleWorld& w = g_w;
     w.tis = r.chance(5) ? r.any(2) : r.uni(0, 2);
@@ -532,6 +575,113 @@ int main(int argc, char** argv) {
     k.eq_bytes(span_of(&turned_b, 1), span_of(&turned_a, 1), "0x1424d10 turned", i);
     k.eq_bytes(span_of(&w.n_req[0], 4), span_of(&w.n_req[1], 4), "0x1424d10 requests", i);
     k.eq_bytes(span_of(w.req[0], sizeof w.req[0]), span_of(w.req[1], sizeof w.req[1]), "0x1424d10 request", i);
+  }
+
+  // 0x1423c00 lane direction, 0x1429b30 volume angle limit, 0x14233c0 steering.
+  g_cam_vtable[0x80 / 8] = (const void*)&s_cam_vf80;
+  o.exe.patch_jump(0x145e600, (const void*)&s_vol_limits);
+  o.exe.patch_jump(0x145e3e0, (const void*)&s_vol_angle);
+  o.exe.patch_jump(0x3673d20, (const void*)&s_time_in_phase);
+  o.exe.patch_jump(0x33ddbe0, (const void*)&s_markup);
+  o.exe.patch_jump(0x146b7c0, (const void*)&s_record);
+  o.exe.patch_jump(0x3967b0, (const void*)&s_3967b0);
+  auto o_lane = o.fn<MSABI Vec3* (*)(Vec3*, void*, const Vec3*, float, uint8_t, uint8_t)>(0x1423c00);
+  auto o_volangle = o.fn<MSABI void (*)(void*)>(0x1429b30);
+  auto o_steer = o.fn<MSABI void (*)(void*, float)>(0x14233c0);
+  alignas(16) static WallRunProbe probe;
+  {
+    uint64_t p = (uint64_t)&probe;
+    std::memcpy(mcache + 0x290, &p, 8);
+  }
+  auto cross = [](const Vec3& u, const Vec3& v) {
+    return Vec3{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+  };
+  auto unit = [&](float ylo, float yhi) { return Norm({r.uni(-1, 1), r.uni(ylo, yhi), r.uni(-1, 1)}); };
+  auto dir = [&](float ylo, float yhi) { return r.chance(85) ? unit(ylo, yhi) : Vec3{r.any(1), r.any(1), r.any(1)}; };
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    {
+      Vec3 fwd = r.chance(20) ? Norm({r.uni(-0.1f, 0.1f), r.chance(50) ? 1.0f : -1.0f, r.uni(-0.1f, 0.1f)}) : unit(-1, 1);
+      Vec3 side = Norm(cross({0, 1, 0}, fwd));
+      if (r.chance(5)) side = {0, 0, 0};
+      Vec3 up = cross(fwd, side);
+      w.cam.r[0] = {side.x, side.y, side.z, 0};
+      w.cam.r[1] = {up.x, up.y, up.z, 0};
+      w.cam.r[2] = {fwd.x, fwd.y, fwd.z, 0};
+      w.cam.r[3] = {r.uni(-100, 100), r.uni(-100, 100), r.uni(-100, 100), 1};
+      if (r.chance(5)) fill_frame(r, w.cam, false);
+    }
+    g_lane_angle.max_down_pitch = r.chance(5) ? r.any(90) : r.chance(10) ? 0.0f : r.uni(0, 90);
+    for (WallRunAngleConfig* a : {&g_angle}) {
+      a->turn_c1_lo = r.uni(0.5f, 20), a->turn_c1_hi = r.uni(0.5f, 20);
+      a->turn_c2_lo = r.uni(0.5f, 20), a->turn_c2_hi = r.uni(0.5f, 20);
+      a->turn_rate_lo = r.uni(30, 720), a->turn_rate_hi = r.uni(30, 720);
+      a->turn_speed_lo = r.uni(0, 10), a->turn_speed_hi = r.chance(10) ? a->turn_speed_lo : r.uni(10, 20);
+      a->max_down_pitch = r.chance(5) ? r.any(90) : r.uni(0, 90);
+      a->steer_ramp_lo = r.uni(0, 0.2f), a->steer_ramp_hi = r.chance(10) ? a->steer_ramp_lo : r.uni(0.2f, 0.6f);
+    }
+    w.has_markup_comp = r.chance(60);
+    w.has_markup = r.chance(70);
+    w.has_record = r.chance(70);
+    float mk_angle = r.chance(30) ? r.uni(89, 91) : r.chance(5) ? r.any(200) : r.uni(0, 120);
+    std::memcpy(w.record + 8, &mk_angle, 4);
+    w.forward = dir(-1, 1);
+    w.has_vol = r.chance(50);
+    w.vol_limits = r.chance(60);
+    w.vol_angle = r.chance(20) ? 0.0f : r.chance(5) ? r.any(2) : r.uni(0, 1.6f);
+    w.time_in_phase = r.chance(5) ? r.any(2) : r.uni(0, 2);
+    w.assistant.f36c = r.chance(5) ? r.any(5) : r.uni(0, 5);
+    w.assistant.f370 = r.chance(5) ? r.any(2) : r.uni(0, 2);
+    probe.f1164 = r.chance(50);
+    probe.f1160 = r.chance(5) ? r.any(10) : r.uni(0, 10);
+    w.has_matrix = !r.chance(10);
+    uint64_t mp = w.has_matrix ? (uint64_t)&w.matrix : 0;
+    std::memcpy(w.actor, &mp, 8);
+    uint16_t nc = r.chance(50);
+    std::memcpy(w.actor + 0x88, &nc, 2);
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.actor = (uint64_t)w.actor;
+    a.cache = (uint64_t)mcache;
+    a.normal = r.chance(85) ? Norm({r.uni(-1, 1), 0.0f, r.uni(-1, 1)}) : Vec3{r.any(1), r.any(1), r.any(1)};
+    a.vel_dir = dir(-1, 1);
+    a.stick_angle = r.chance(5) ? r.any(4) : r.uni(-3.5f, 3.5f);
+    a.stick_mag = r.chance(10) ? r.uni(0, 0.02f) : r.uni(0, 1);
+    a.stick_dir = dir(-1, 1);
+    a.f42c = r.chance(10);
+    a.timer238 = r.chance(70) ? 0.0f : r.chance(50) ? r.uni(0, 0.0002f) : r.any(1);
+    a.f2f4 = r.chance(70) ? 0.0f : r.chance(50) ? r.uni(0, 0.0002f) : r.any(1);
+    a.anim.value = uint8_t(r.chance(50) ? (r.chance(50) ? 1 : 4) : r.next() % 6);
+    a.anim_range2 = r.chance(5) ? r.any(2) : r.uni(0, 2);
+    a.steer_time = r.chance(10) ? 0.0f : r.chance(5) ? r.any(1) : r.uni(0, 1);
+    a.speed = r.chance(5) ? r.any(20) : r.uni(0, 20);
+    a.speed_angle = r.chance(5) ? r.any(4) : r.uni(-3, 3);
+    a.steer_blocked = r.chance(50);
+    uint8_t sel = uint8_t(r.next());
+    a.cfg_sel0 = sel;
+    b = a;
+    // dt stays finite: SpringStep's expf overflow path needs CRT imports the oracle does not provide.
+    float dt = r.chance(10) ? 0.0f : r.chance(3) ? 1e-41f : r.uni(0, 0.05f);
+    switch (i % 3) {
+      case 0: {
+        Vec3 want;
+        o_lane(&want, w.actor, &a.normal, a.stick_angle, sel, 0);
+        Vec3 got = Lane(b.normal, b.stick_angle, sel, w);
+        k.eq_bytes(span_of(&got, 12), span_of(&want, 12), "0x1423c00", i);
+        break;
+      }
+      case 1:
+        o_volangle(&a);
+        VolAngle(b, w);
+        break;
+      case 2:
+        o_steer(&a, dt);
+        Steer(b, probe, dt, w);
+        break;
+    }
+    static const char* names[] = {"0x1423c00 driver", "0x1429b30", "0x14233c0"};
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), names[i % 3], i);
   }
   return k.report();
 }

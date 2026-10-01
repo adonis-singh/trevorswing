@@ -25,9 +25,10 @@ bool RequestAnim(WallRunMove& d, uint32_t hash, float t, bool flag, WallRunWorld
 }
 
 void AnimLoop(WallRunMove& d, WallRunWorld& w) {
-  uint32_t v = w.VolumeAnim();
+  uint32_t h = 0x3397cc6a;
+  if (w.HasVolume() && w.VolumeAnim() != 0) h = w.VolumeAnim();
   d.f214 = 1;
-  d.anim_hash = v ? v : 0x3397cc6a;
+  d.anim_hash = h;
   d.f1f6 = 0;
   SetStateValue(d.anim, 2, w);
 }
