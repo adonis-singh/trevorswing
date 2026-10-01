@@ -44,13 +44,30 @@
 - HostZip::target runs the perch gather + issue over HostPerch's hunter list 2 (`ZipLedgeWorld` over the LS
   LedgePaths); ported.cpp calls perch_.update, zipTarget, perch_.issue in that order (19bda9f).
 - Crest host side: `ZipCrestLedges` (zip.h) answers CrestHost/LedgeCrestHost from HostZip and the LS paths;
-  `tests/zip/crest_host_test.cpp` drives it over HostPerch with a block world per roof edge. The ported.cpp /
-  air.cpp wiring is a patch against cfdb9be in `data/scratch/port-zip/wiring/crest-wiring.patch` (copies of the
-  four files next to it; `WIRING=1 mybuild.sh tse_game` builds with them), waiting for swing-host's files.
-- Next: apply the crest wiring once swing-host's ported.cpp/air.cpp are committed; a dev session with the
-  current zip_perch.spec (whole hunter list); run every zip test, zip_lcrest, zip_host and tracker on the next
-  test set (through tools/heavy.sh). 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches:
+  `tests/zip/crest_host_test.cpp` drives it over HostPerch with a block world per roof edge. swing-host wired it
+  into ported.cpp / air.cpp (3a97736). Offline crest starts: `data/scratch/port-zip/crest-pad/search.py` (tse_game
+  from 0.6 m outside each LS roof edge near peter_tower, facing out) and `recheck.py` (the 10 crest runs twice).
+- Next: swing-host's TargetAlt fix (the vf129 point-launch tail aborts the host); a side-by-side candidate for the
+  crest; run every zip test, zip_perch (zip_perch.spec is in the test-set union since 194ccea), zip_lcrest,
+  zip_host and tracker on the next test set (through tools/heavy.sh). 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches:
   the +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 12:25 — Offline ledge crests in tse_game
+
+- Built tse_game from HEAD after swing-host's wiring commit 3a97736. HEAD did not configure, because 43f6bb3 lists
+  the untracked `tests/state/air_crest_camera_test.cpp`; my private copy has an empty file in its place (posted
+  to state-port).
+- The high_swings pad never comes within reach of a roof edge, so `crest-pad/search.py` tries starts instead:
+  0.6 m outside the longest segment of 124 LS roof edges (both sides) within 150 m of peter_tower, facing out,
+  with two pads (RT held 450 frames; RT with two swing jumps). 248 runs, about 1 s each (650 MB).
+- 10 runs reach ledge_crest: 6 from the swing (p1374, p1598, p1756, p1785) and 4 after an AutoLaunchSling
+  (p1628, p1756_b, p2064). Each crest lasts 12-39 frames, rises to the edge (p1374: z 78.5 to 89.7, edge 86.6)
+  and leaves in the type-0x2c exit jump. All 10 rerun twice with byte-equal frames.csv.
+- 2 runs (start 124.555 -885.967 133.786, heading 69.6, both pads) abort in vf129's point-launch tail
+  (0x111cb10(0x601, 0)): with flags bit 10 TransitionPointLaunch reads 0x1148210 through TargetAlt, which the
+  host throws on. `return o->zip_.perchTarget();` makes the run go swing, point_launch, launch_jump and land on a
+  roof (tested privately; ported.cpp is swing-host's, fix sent).
+- Removed the wiring overlay (`data/scratch/port-zip/wiring/`, mybuild.sh's WIRING step) now that HEAD has it.
 
 ## 2026-10-01 12:00 — zip_lcrest and zip_host on the 09:54 test set, wiring checked offline
 
