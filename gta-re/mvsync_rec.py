@@ -53,7 +53,7 @@ def identify(known, x):
 def targets(dumps, phase_pre):
     """dumps: label -> data for one call record; returns per target dicts (stops at the first unreadable)."""
     out = []
-    for i in range(10):
+    for i in range(20):
         t, n = dumps.get(f"t{i}"), dumps.get(f"n{i}")
         if not t or not n:
             break

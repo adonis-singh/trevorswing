@@ -61,7 +61,7 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   5cf243c makes `session.py reset` remove weapons and the wanted level; `data/scratch/gta-re/rerecord.sh` (waiter,
   log next to it) re-records both sets with it. `MV_DEBUG=1` prints every
   synchronizer's targets and every transition entered per update (`gta-re/mvsync_cmp.py` parses it).
-  - Per-clip ground truth: `gta-re/hook/specs/mvsync.spec` hooks 0x22d1e10 for every ped and dumps up to 10
+  - Per-clip ground truth: `gta-re/hook/specs/mvsync.spec` hooks 0x22d1e10 for every ped and dumps up to 20
     targets (weight, flags, map, clip time/delta) before and after the move. `record_testset.py --sync` records
     `sync_<name>` (own game run: a hook address loads once per run, a second load is fatal).
     `gta-re/mvsync_rec.py` keeps the player's syncs (every target's duration and heel phases match a clip of
