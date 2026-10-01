@@ -118,3 +118,38 @@ hook crestx_release f33110
 hook crestx_consume 1056b90
   callers 1129d30-112a1e1
   pre  regs
+
+# TransitionJumpOverLedge 0x1129910 (HTM +0x600): speed xmm1, ledge handle r8d, t xmm3, flag [rsp+0x28] and anim
+# [rsp+0x30] on entry, the hero height tm +0x714; its callees: the ledge entity (object [rax], kind +0x5f), entity
+# handles, ledge point and direction, hero +0x158, the HeroStateJumpOverLedge request and the tracker blend.
+hook overx 1129910
+  pre  regs
+  pre  args   rsp+0x28 0x10
+  pre  heroy  rcx+0x714 4
+  post regs
+hook overx_entity 28a8970
+  callers 1129910-1129d28
+  post regs
+  post obj    [rax] 0x60
+hook overx_handle 34d2ea0
+  callers 1129910-1129d28
+  post out    @rcx 8
+hook overx_point 394bc0
+  callers 1129910-1129d28
+  pre  regs
+  post out    @rdx 12
+hook overx_dir 310f410
+  callers 1129910-1129d28
+  pre  regs
+  post out    @rdx 12
+hook overx_f158 f2fcf0
+  callers 1129910-1129d28
+  post regs
+hook overx_req 3676d30
+  callers 1129910-1129d28
+  pre  regs
+  pre  data   r8 0xb0
+  post regs
+hook overx_release f33110
+  callers 1129910-1129d28
+  pre  regs

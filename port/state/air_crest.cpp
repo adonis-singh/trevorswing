@@ -29,6 +29,24 @@ Vec3 PlaneDirUp(const Vec3& d) {
   return fabs_bits(p.x) > e || fabs_bits(p.y) > e || fabs_bits(p.z) > e ? Norm(p) : p;
 }
 
+// 0x12f3430 on 0x12dec80 on 0x3674cd0.
+OverLedgeData NewOverLedgeData(uint32_t typeId) {
+  OverLedgeData d;
+  std::memset(&d, 0, sizeof d);
+  d.typeId = typeId;
+  d.size = 0xb0;
+  d.jumpGravity = F(0x7149f2ca);
+  d.minStartY = F(0xf149f2ca);
+  d.f7c = -1.0f;
+  d.f80 = -1.0f;
+  d.f84 = F(0x7149f2ca);
+  d.f88 = -1.0f;
+  d.f92 = 0x3e;
+  d.trk97 = 0xff;
+  d.launch = 1;
+  return d;
+}
+
 // 0x12f4610: f424, inward, ledge and normal in platform space (row vector times platInv; points relative to the
 // platform translation). The term order differs per component.
 void PlatformLocal(OverLedgeTail& t) {
@@ -100,21 +118,7 @@ bool TransitionWallRunTopCrest(float heroY, const LedgeRef& ref, float speed, bo
   const sf invTime = sf(1.0f) / time;
   const sf vy = up * invTime;
 
-  // 0x12f3430 on 0x12dec80 on 0x3674cd0.
-  OverLedgeData d;
-  std::memset(&d, 0, sizeof d);
-  d.typeId = typeId;
-  d.size = 0xb0;
-  d.jumpGravity = F(0x7149f2ca);
-  d.minStartY = F(0xf149f2ca);
-  d.f7c = -1.0f;
-  d.f80 = -1.0f;
-  d.f84 = F(0x7149f2ca);
-  d.f88 = -1.0f;
-  d.f92 = 0x3e;
-  d.trk97 = 0xff;
-  d.launch = 1;
-
+  OverLedgeData d = NewOverLedgeData(typeId);
   d.dir = PlaneDirUp(-ref.normal);
   d.hspeed = float(hspeed);
   d.type = 7;  // 0x12df2d0
@@ -141,6 +145,68 @@ bool TransitionWallRunTopCrest(float heroY, const LedgeRef& ref, float speed, bo
   c.SetF3d8(blend);
   c.JumpBlend(0.15f, 0.15f);
   if (!c.HeroE38()) c.ConsumeJump();
+  return true;
+}
+
+bool TransitionJumpOverLedge(float heroY, float speed, uint32_t handle, float t, bool flag, uint32_t anim,
+                             uint32_t typeId, JumpOverLedgeCalls& c) {
+  const OverLedgeObject* o = c.Ledge(handle);
+  if (!o || o->kind != 4) return false;
+  const Vec3 p = c.LedgePoint(t);
+  const Vec3 v = c.LedgeDir(t);
+  const Vec4* r = o->r;
+  const sf vx = v.x, vy = v.y, vz = v.z;
+  sf wx = (vy * r[1].x + vx * r[0].x) + vz * r[2].x;
+  sf wz = (vy * r[1].z + vx * r[0].z) + vz * r[2].z;
+  if (flag) {
+    wx = -wx;
+    wz = -wz;
+  }
+  // Inlined (x, z) normalize of (-wx, wz).
+  sf a = -wx, b = wz;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(a), sf(0.0f)), fabs_bits(b));
+  if (m > 0.0f) {
+    const sf inv = sf(1.0f) / m;
+    const sf sa = inv * a, sb = inv * b;
+    const sf k = sf(1.0f) / sqrt_ss(sa * sa + sb * sb);
+    b = k * sb;
+    a = k * sa;
+  }
+  const sf ramp = fmin_sse(fmax_sse((sf(speed) - 15.0f) * F(0x3d638e39), sf(0.0f)), sf(1.0f));
+  const sf e = sqrt_ss(ramp) * ramp;
+  const sf time = e * F(0x3ecccccc) + F(0x3f19999a);
+  const sf h = (fmax_sse(sf(p.y) - heroY, sf(0.0f)) + e * 7.0f) + 3.0f;
+  const sf invTime = sf(1.0f) / time;
+  const sf up = (h + h) * invTime;
+
+  OverLedgeData d = NewOverLedgeData(typeId);
+  d.dir = PlaneDirUp({float(-b), float(-sf(0.0f)), float(-a)});
+  d.type = 7;  // 0x12df2d0
+  d.hspeed = 6.0f;
+  d.gravity = float(invTime * up);
+  d.vy = float(up);
+  d.jumpGravity = c.HeroF158();
+  d.anim = anim;
+  const std::array<uint8_t, 8> h9c = c.EntityHandle(handle);
+  std::memcpy(d.handle, h9c.data(), 8);
+  d.t = t;
+  d.flag = flag;
+  const std::array<uint8_t, 8> h24 = c.EntityHandle(handle);
+  std::memcpy(d.handle24, h24.data(), 8);
+  const sf half = time * 0.5f;
+  d.f78 = float(fmin_sse(half, sf(F(0x3ea8f5c3))));
+  d.t68 = t;
+  d.height = 1.0f;
+  d.flag96 = flag;
+  d.launch = 0;
+  d.faa = 1;
+  if (!c.Request(d)) return false;
+
+  c.ReleaseBlend(float(time * F(0x3e99999a)), float(time * F(0x3ecccccd)));
+  const float blend = float(fmax_sse(half, sf(0.5f)));
+  c.SetF3d0(blend);
+  c.SetF3d8(blend);
+  c.JumpBlend(F(0x3e19999a), F(0x3e19999a));
   return true;
 }
 

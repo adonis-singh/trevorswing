@@ -1,8 +1,9 @@
 // MSM2 HeroStateWallRunTopCrest (HeroStateJumpOverLedge with its own OnEnter): TransitionWallRunTopCrest
-// 0x1129d30 (HeroTransitionManager slot +0x608), the OnEnters 0x12f35c0 / 0x1434000, CheckTransitions 0x12f3970
+// 0x1129d30 (HeroTransitionManager slot +0x608), TransitionJumpOverLedge 0x1129910 (slot +0x600), the OnEnters 0x12f35c0 / 0x1434000, CheckTransitions 0x12f3970
 // and OnExit 0x12f39d0 (shared by both classes). The air motion overrides vf56 / vf57 are in state_air_motion.h.
 // RE notes: docs/re/swing-state-machine.md, "Jump over ledge and wall run top crest".
 #pragma once
+#include <array>
 #include <cstdint>
 
 #include "msm2/math.h"
@@ -113,6 +114,33 @@ struct TopCrestCalls {
 // 0x1129d30(tm, &ref, speed, force); heroY = tm +0x714, typeId = u32 global 0xb24762c.
 bool TransitionWallRunTopCrest(float heroY, const LedgeRef& ref, float speed, bool force, uint32_t typeId,
                                TopCrestCalls& c);
+
+// The ledge object TransitionJumpOverLedge reads: [[0x28a8970(&handle)]], used when kind is 4.
+struct OverLedgeObject {
+  Vec4 r[3];            // +0x00 rotation rows
+  uint8_t pad30[0x2f];
+  uint8_t kind;         // +0x5f
+};
+
+// Engine calls of TransitionJumpOverLedge, in call order. tracker = [[tm+0x658]+0x250].
+struct JumpOverLedgeCalls {
+  virtual const OverLedgeObject* Ledge(uint32_t handle) = 0;  // [0x28a8970(&handle)]; null when either is null
+  virtual Vec3 LedgePoint(float t) = 0;                        // 0x394bc0(obj, &out, t)
+  virtual Vec3 LedgeDir(float t) = 0;                          // 0x310f410(obj+0x80, &out, t), object space
+  virtual float HeroF158() = 0;                                // 0xf2fcf0([tm+0x10]): component +0x158, else 22
+  // EntityHandle_FromEntity 0x34d2ea0(&out, 0x28a8970(&handle)).
+  virtual std::array<uint8_t, 8> EntityHandle(uint32_t handle) = 0;
+  virtual bool Request(const OverLedgeData& d) = 0;            // [tm+0x50] vf+0x50(0xb2475b0, &d)
+  virtual void ReleaseBlend(float a, float b) = 0;             // HTT_SetReleaseBlend 0xf33110(tracker, a, b)
+  virtual void SetF3d0(float x) = 0;                           // 0xf332d0(tracker, x)
+  virtual void SetF3d8(float x) = 0;                           // 0xf32890(tracker, x)
+  virtual void JumpBlend(float a, float b) = 0;                // HTT_SetJumpBlend 0xf33280(tracker, a, b)
+};
+
+// 0x1129910 (HeroTransitionManager slot +0x600)(tm, speed, handle, t, flag, anim); heroY = tm +0x714,
+// typeId = u32 global 0xb24762c.
+bool TransitionJumpOverLedge(float heroY, float speed, uint32_t handle, float t, bool flag, uint32_t anim,
+                             uint32_t typeId, JumpOverLedgeCalls& c);
 
 // The platform entity's transform object ([0x28a8970(&handle)]).
 struct EntityTransform {

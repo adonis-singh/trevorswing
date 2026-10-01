@@ -994,7 +994,8 @@ dir` unless `!((dir.x*f.x + dir.y*f.y) + dir.z*f.z >= -0.7)`, then `fwd`. `k = S
 
 Port: `port/state/air_crest.cpp`, header `port/include/msm2/state_air_crest.h` (entry and exit) and
 `port/state/air_motion.cpp` `OverLedgeVf56` / `AirMotionOverLedge` (vf56, vf57). Tests: the exe oracles
-`state_air_crest_transition_oracle`, `state_air_crest_enter_oracle`, `state_air_crest_exit_oracle` and
+`state_air_crest_transition_oracle`, `state_air_crest_overledge_oracle`, `state_air_crest_enter_oracle`,
+`state_air_crest_exit_oracle` and
 `state_air_crest_oracle` (vf56), and the replays `state_air_crest` (OnEnter tails, CheckTransitions, OnExit) and
 `state_air_motion` (vf41 with the overrides) on sessions recorded with `harness/hook/specs/testset/air_crest.spec`.
 
@@ -1027,6 +1028,28 @@ CheckTransitions vf12 0x12f3970, OnExit vf13 0x12f39d0, vf56 0x12f3ab0 and vf57 
 - `[tm+0x50] vf+0x50(0xb25f8c0, &data)`; false if refused. Then with `b = T*1.25`: HTT_SetReleaseBlend(b, b),
   0xf332d0(b), 0xf32840(b), 0xf32890(b), HTT_SetJumpBlend(0.15, 0.15), and unless `[[tm+0x50]+0xe38]`,
   HeroButtonCache_Consume(jump, 0, 0, 0). True.
+
+### TransitionJumpOverLedge 0x1129910 (HTM +0x600)
+
+`(tm, speed xmm1, handle r8d, t xmm3, flag, anim)`. Callers: HTM vf190 0x11295d0 (the wall run's TryTopMount
++0x5f0: with the probe's ledge contour 0xf508d0, speed > 12 and no jump press, anim 0x7a76da3b) and
+HeroStateWallRunToLedgeLocal CheckTransitions 0x1432800. Oracle: `state_air_crest_overledge_oracle`.
+
+- `o = [0x28a8970(&handle)]`; false if either is null or `o+0x5f != 4`. `p = 0x394bc0(o, &out, t)` (only `p.y`
+  is read), `v = 0x310f410(o+0x80, &out, t)` rotated by the rows `o+0x00/+0x10/+0x20` (each component
+  `(v.y*r1 + v.x*r0) + v.z*r2`), negated when `flag`. `(a, b) = (-w.x, w.z)` normalized in xz the inlined way
+  (`m = max(max(|a|, 0), |b|)`; when `m > 0`: scale by `1/m`, then by `1/sqrt(a² + b²)`).
+- `k = Sat((speed - 15) * 0.0555556)`, `e = sqrt(k)*k`, `T = e*0.4 + 0.6`,
+  `h = (max(p.y - tm+0x714, 0) + e*7) + 3`, `vy = (h + h)*(1/T)`.
+- Jump data 0x12f3430: dir `(-b, -0, -a)` through SetDirection(up), type 7, +0x5c = 6, +0x60 `(1/T)*vy`,
+  +0x58 `vy`, +0x64 `0xf2fcf0([tm+0x10])` (hero component +0x158, 22 without it), +0x2c anim, +0x9c and +0x24 the
+  entity handle `EntityHandle_FromEntity(0x28a8970(&handle))` (computed twice), +0xa4/+0x68 `t`, +0xa8/+0x96
+  `flag != 0`, +0x78 `min(T*0.5, 0.33)`, +0xac = 1, +0xa9 = 0, +0xaa = 1.
+- `[tm+0x50] vf+0x50(0xb2475b0, &data)`; false if refused. Then HTT_SetReleaseBlend(T*0.3, T*0.4), 0xf332d0 and
+  0xf32890 with `max(T*0.5, 0.5)`, HTT_SetJumpBlend(0.15, 0.15). True; no button consume.
+
+HeroStateScaledAnimToLedge(Jump) CheckTransitions 0x121f7b0 / 0x121ee60 (and 0x121f240) also build the 0x12f3430
+data themselves.
 
 ### OnEnter 0x12f35c0 and 0x1434000
 
