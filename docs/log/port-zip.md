@@ -38,9 +38,31 @@
   (fe8a02f, in the ~10:30 test-set union; dev/crest-1 predates them). dev/crest-2 was cancelled (the test set
   covers it). Private headcheck: `data/scratch/port-zip/headcheck.sh` (own worktree; the shared one races with
   a headcheck loop).
-- Next: run every zip test, zip_lcrest, zip_host and tracker on the ~10:30 test set (through tools/heavy.sh);
-  the tracker test needs the set's tracker.spec. Uncovered tracker branches: the +0x76c fall-mode lock,
-  FallMomentum's long branch (+0xc04/+0xc0c).
+- Perch candidates (webzip.md 3.3): port `port/zip/webzip_perch.cpp` / `msm2/zip_perch.h`. Oracles
+  `zip_perch_oracle` (curve chain, PickLedgePoint, bounds, insert, swing reach) and `zip_perch_issue_oracle`
+  (the exe's gather 0x1142750 with both builders and the issue 0x1149db0; 0xfa1470/0xfaa060 and the world calls
+  redirected to the port's LedgeAtRef/UpdateRef on one fake world). Replay `zip_perch` on dev sessions recorded
+  with `harness/hook/specs/zip_perch.spec` (dev/zperch-1 swing_dive Miles, dev/zperch-2 point_launch Peter).
+- Next: a dev session with the current zip_perch.spec (whole hunter list), then wire the perch pipeline into
+  HostZip so CrestHost's perch record comes from it (HostPerch's LedgeWorld + hunter list 2); run every zip test,
+  zip_lcrest, zip_host and tracker on the ~10:30 test set (through tools/heavy.sh). Uncovered tracker branches:
+  the +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 08:50 — Perch candidates
+
+- Ported the gather 0x1142750 with builders 0x1150be0 (type 1) and 0x114f6c0 (type 2), the ranked insert
+  0x1141450, the ledge point 0xfa1470/0xfa1530/0xfa0670 with the curve arc chain, bounds 0x39c130, swing reach
+  0x1152e20, the alt sweep issue 0x1149db0 and the selection 0x1148210.
+- Oracle vs exe: gather 100k generated cases (17,152 records, 2,750 type 2), issue 100k (1.16M sweeps), 0
+  mismatches. The first generator reached the type-2 flip branch twice in 30k cases and never the low ballistic
+  window (positive gravity only); the second one puts the eye behind the hero and uses negative `+0x1fc`.
+  55 mutations: survivors are equality-only, commutative operand swaps, kind-4 t = 0.5 inside 0x114f6c0 (mask
+  0x24e excludes kind 4) and |d| > 12 -> 11 (horizontal <= 10 and dy in [-2, 6] already bound |d| by 11.66).
+- Replay: dev/zperch-1 + dev/zperch-2, gather 1,075,796 / issue 25,234 / selection 5,135 checks, 0 mismatches.
+  Found while replaying: 0x28a8970 takes &Id (rcx = record + 0x9c) at both issue sites; `+0x15038/+0x15039`
+  change during the issue because the sibling issues on other threads write them; zperch-1's tp_ledgeat cap
+  (32 per frame, up to 70 calls) and 32-point curve dumps (paths up to 81 points) were too small (spec fixed).
+- Not covered by either session: the type-2 flip (0xfaa060 from 0x114f6c0, 0 calls), CustomPointLaunch ignores.
 
 ## 2026-10-01 07:30 — HeroStateLedgeCrest
 

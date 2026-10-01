@@ -227,6 +227,16 @@ f3b840	SwingJumpData_Ctor	TransitionSwingJump parameter block, 0x58 bytes
 29bd860	Actor_FindComponent	hash table [actor+0x80], 1024 slots {ClassInfo, component}, index (ClassInfo>>4)&1023
 1148b20	Targeting_WebZipAim	Vec3 aim (targeting, out); camera row 2 from 0x1059030; docs/re/webzip.md 3
 114e8b0	Targeting_BuildWebZipFallback	fallback zip entry +0x14a30 from the fan results; webzip.md 3
+1142750	Targeting_GatherPerches	perch candidates from LedgePathHunter list 2 into +0x9b10; webzip.md 3.3
+1150be0	Targeting_BuildPerchNear	type-1 perch record along the stick into list +0x13378; webzip.md 3.3
+114f6c0	Targeting_BuildPerchAlt	type-2 perch record along the velocity into list +0x13328; webzip.md 3.3
+1141450	Targeting_InsertPerch	bool (list, n*, max, rec): ranks by Score, best first
+1149db0	Targeting_IssuePerchSweeps	(targeting, origin, req): direct test, arc and ledge sweeps per type-2 record
+1148210	Targeting_SelectPerch	PerchRecord* (targeting): CollectSwept over the type-2 list into +0x13ec0
+1152e20	Targeting_PerchSwingReach	bool (targeting, p): with the zip component, p reachable from the swing
+39c130	Entity_WorldBounds	(entity, Vec4* out): world bounding sphere of [entity]
+fa1470	LedgePath_LedgeAtRef	bool (out, src, P, d, mode): 0xfa1530 on the path src.handle resolves to
+fa1530	LedgePath_LedgeAt	bool (out, src, comp, xform, P, d, mode): ledge point best aligned with the ray
 114d3c0	Targeting_WebZipProbeToSide	bool (targeting, entry, handle*): forward probe hit -> one attach side
 146c570	FindZipObjectInCone	bool (origin*, dir*, len, deg, Vec3* out): registered zip objects (.data 0xb262fa0)
 114f680	Targeting_PerchHasZipComponent	bool: [[actor+0x48]+0x2f8] has component 0xb2188d0

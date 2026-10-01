@@ -1,5 +1,5 @@
 // HeroTraversalTargeting perch and zip-point candidates: what HTM vf129 0x111d9d0 (the AutoLaunchSling and
-// the ledge crest) reads through 0x1148210. docs/re/webzip.md section 1.4.
+// the ledge crest) reads through 0x1148210. docs/re/webzip.md section 3.3.
 #pragma once
 #include <cstddef>
 #include <cstdint>

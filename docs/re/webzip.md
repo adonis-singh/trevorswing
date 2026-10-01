@@ -317,6 +317,48 @@ ctor 0x1161d80; update 0x1161e50 (per manager of the update list, `dt * scale`);
 (from HTM 0x11396f0 on every state change, ClassInfo IsA 0x29ba530); lockout/re-zip count 0x1162150; 0x1162120
 (`+0x5c` 3 or 4); gate 0x1161f70 (`+0x54 < 1e-4`); re-zip count 0x1161fe0. Field layout in `zip_manager.h`.
 
+### 3.3 Perch candidates (high, port `port/zip/webzip_perch.cpp`, `msm2/zip_perch.h`, tests `zip_perch_oracle`, `zip_perch_issue_oracle`, `zip_perch`)
+
+What HTM vf129 0x111d9d0 reads through 0x1148210: ledge points from LedgePathHunter list 2, built every
+frame inside the issue 0x11512e0. Pool at `+0x9b10` (0x80 records of 0x130, count `+0x13310`), type-2 list
+`+0x13328` (4 pointers, count `+0x13348`), type-1 list `+0x13378` (2, count `+0x13388`), both ranked by
+`+0x118` Score through 0x1141450 (swaps pointers while the new score is greater).
+
+**Gather 0x1142750.** aligned = `(stick.y cf.y + stick.x cf.x) + stick.z cf.z > 0.7` (cf = `+0x138`).
+Standing entity: 0xf2f5b0 -> u64 `+0x34` -> 0x34d2d20. Hunter list 2 from 0xfa1840(`[cache+0x270]`, 2, &n).
+Per entry: stop at 0x80 records; entity 0x34d2d20(handle), LedgePath component (ClassInfo 0xb1f8b70) by
+`entity+0x88` (0x29bd860 on `+0x80`, else 0x29bea20 on `+0x58`); skip without entity or component or when it
+is the standing entity. Builder 1 when (kind < 4 or kind 9) and `!+0x250`; builder 2 when `!+0x250`, aligned
+and `+0x242` (or the .data debug byte 0xb223daa). Each success takes the record (`count++`).
+
+**Builder 1 0x1150be0** (type 1): 0xfa1470(rec+0x58, src, hero pos, stick, mode 1); d = point - hero;
+`a = side . d`, dist = stick . d, facing = stick . XZnorm(d), n = Norm(d - a side). Accept when dist < 20,
+a < 0.5, -1 < dy < 3, facing > 0.998 (0x3f7f7cee), stick . n > 0.93 (0x3f6e147b). Target/Adjusted = point,
+Normal = side, Dist = dist, Score = facing, Type 1, into the type-1 list (cap 2).
+
+**Builder 2 0x114f6c0** (type 2): kind in mask 0x24e (1, 2, 3, 6, 9); speed >= 6 or `+0x23e`; bounds
+0x39c130 (world sphere of `[entity]`): rejected when both |C - eye| and |C - hero| exceed r + 28.
+0xfa1470(eye, velDir, mode 9: the side is kept, paths facing away skipped). Tests on d = point - hero:
+dy in [-4, 12], horizontal <= 16, |d . velSide| < 0.45 and |d . side2| < 0.45, the second replaced by
+`XZnorm(d) . stick2 > 0.5` when horizontal < 3 and |dy| < 3. side . d > 0 flips the reference flag (0xfaa060)
+and the side; then side . velDir must be <= -0.5. `+0x23e`: SwingReach 0x1152e20. `+0x23f`: ballistic test
+(speedXZ >= 6, elevation in [-45, 45], |d| <= 12, horizontal <= 10, dy in [-2, 6]; T = (h + 0.5)/speedXZ,
+rise with `+0x1f8` until vy/g, then `+0x1fc`; the height at T must be in [p.y - 7, p.y + 1]). Record: Id =
+`(entity+8 & 0x7ff) << 20 | (entity+0xc & 0xfffff)`, Dist/Facing from camera row 2, Type 2, Kind, PathFlags
+= component `+0x78/+0x7c`, Score = 0x1456b40 (flag bit 20); into the type-2 list (cap 4).
+
+**Issue 0x1149db0**: `+0x15030 = 1`, `+0x14394 = 0`; per type-2 record: SweepCount 0, P = Target + 1.25 up;
+0x28a8970(&Id); with a CustomPointLaunch component (0xb1f88f0) the object 0xf981d0 is ignored for the sweeps,
+else the direct test 0x1457130 (radius 0.55). From origin o: h = |P - o|xz, ang = -atan2(P.y - o.y, h)
+degrees; arc point Q from w = min(1.5 - Sat((ang - 20) 0.04), max(h, 0.5)) and the ramps
+`Sat((h - 4)/6)`, `Sat((ang - 5) 0.1)`, `Sat((|ang| - 10) 0.05)`; sweeps o -> Q (stepped) and Q -> P, radius
+0.4; three required sweeps along +-3 m of the ledge at T.y - 1, -2, -3; then the ignore is released. The
+sibling issues 0x114b750 / 0x114b8f0 / 0x11520c0 (other threads) own `+0x15038` / `+0x15039`.
+
+**Selection 0x1148210**: when `+0x15030`, CollectSwept 0x14582a0 over the type-2 list into `+0x13ec0`
+(at most one, count `+0x14394`; 0x14582a0 zeroes the count and the output Type first), clears the flag;
+returns the record when the count is non-zero.
+
 ## 4. Config
 
 WebZipSetupConfig, WebZipReZipData, HeroSlingData: `webzip-pointlaunch.md` section 4. Only 0x107d430

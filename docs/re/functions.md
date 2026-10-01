@@ -274,6 +274,16 @@ Main entry points only; each ability file has the full list. All names are in `r
 | 0xf00f60 | HeroLocal_RequestState | every state request (ClassInfo in rdx) | high |
 | 0x1148b20 | Targeting_WebZipAim | Vec3 aim (targeting, out); camera row 2 from 0x1059030; docs/re/webzip.md 3 | high |
 | 0x114e8b0 | Targeting_BuildWebZipFallback | fallback zip entry +0x14a30 from the fan results; webzip.md 3 | high |
+| 0x1142750 | Targeting_GatherPerches | perch candidates from LedgePathHunter list 2 into +0x9b10; webzip.md 3.3 | high |
+| 0x1150be0 | Targeting_BuildPerchNear | type-1 perch record along the stick into list +0x13378; webzip.md 3.3 | high |
+| 0x114f6c0 | Targeting_BuildPerchAlt | type-2 perch record along the velocity into list +0x13328; webzip.md 3.3 | high |
+| 0x1141450 | Targeting_InsertPerch | bool (list, n*, max, rec): ranks by Score, best first | high |
+| 0x1149db0 | Targeting_IssuePerchSweeps | (targeting, origin, req): direct test, arc and ledge sweeps per type-2 record | high |
+| 0x1148210 | Targeting_SelectPerch | PerchRecord* (targeting): CollectSwept over the type-2 list into +0x13ec0 | high |
+| 0x1152e20 | Targeting_PerchSwingReach | bool (targeting, p): with the zip component, p reachable from the swing | high |
+| 0x39c130 | Entity_WorldBounds | (entity, Vec4* out): world bounding sphere of [entity] | high |
+| 0xfa1470 | LedgePath_LedgeAtRef | bool (out, src, P, d, mode): 0xfa1530 on the path src.handle resolves to | high |
+| 0xfa1530 | LedgePath_LedgeAt | bool (out, src, comp, xform, P, d, mode): ledge point best aligned with the ray | high |
 | 0x114d3c0 | Targeting_WebZipProbeToSide | bool (targeting, entry, handle*): forward probe hit -> one attach side | high |
 | 0x1059030 | HeroCameraManager_GetCurrentMatrix | vf16 (this, Mat4* out); current frame camera matrix | high |
 | 0x2beea10 | Coll_GetResult | result* (u32* handle); consumes the handle | high |
