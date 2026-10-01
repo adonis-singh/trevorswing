@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -38,6 +39,16 @@ struct Coverage {
     std::printf("\n");
   }
 };
+
+// The dump `label` of the pre (phase 0) or post (phase 1) record of a call, nullptr if the game could not read it.
+inline const ts::Dump* dump_if_read(const ts::Call& c, int phase, const std::string& label) {
+  for (auto& d : c.hook->dumps)
+    if (d.phase == phase && d.label == label)
+      for (auto& x : (phase ? c.post : c.pre)->dumps)
+        if (x.id == d.id) return x.ok ? &x : nullptr;
+  std::fprintf(stderr, "no dump %s in hook %s\n", label.c_str(), c.hook->name.c_str());
+  std::abort();
+}
 
 // Runs `per_session(rec, chk)` on every session of the test set that has `hook`; returns the exit code.
 template <class F>

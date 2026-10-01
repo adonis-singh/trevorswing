@@ -191,7 +191,16 @@ void xinput_frame_tick() {
     on_frame_tick(dt, dt_len);
 }
 
+static bool from_callers(const Hook* h, uint64_t ret) {
+    if (h->callers.empty()) return true;
+    uint64_t rva = ret - g_image_base;
+    for (auto& [lo, hi] : h->callers)
+        if (rva >= lo && rva < hi) return true;
+    return false;
+}
+
 extern "C" void* ts_on_pre(Hook* h, Ctx* c) {
+    if (!from_callers(h, *(uint64_t*)c->gpr[4])) return h->trampoline;
     uint64_t seq = (uint64_t)InterlockedIncrement64(&h->calls);
     if (h->frame) {
         uint8_t dt[64];
@@ -249,6 +258,7 @@ static void* make_thunk(Hook* h) {
 //   pre|post <label> <expr> <size>  dump <size> bytes at <expr>
 //   dt <expr> <size>                (frame hooks) frame delta time bytes, stored in FRAME records
 //   max_calls_per_frame <n>         record only the first n calls of the hook in each frame
+//   callers <lo>-<hi> ...           count and record only calls whose return address RVA is in one of the ranges
 void hooks_init() {
     InitializeCriticalSection(&g_hooks_cs);
     g_tls = TlsAlloc();
@@ -318,6 +328,18 @@ int load_spec(const std::string& path) {
             ls >> n;
             if (n == 0 || n > 0xffff) fatal("%s:%d: max_calls_per_frame must be 1..65535", path.c_str(), lineno);
             fresh.back()->max_per_frame = n;
+        } else if (w == "callers") {
+            if (fresh.empty()) fatal("%s:%d: callers before any hook", path.c_str(), lineno);
+            Hook* h = fresh.back();
+            if (h->frame) fatal("%s:%d: a frame hook cannot have callers", path.c_str(), lineno);
+            for (std::string r; ls >> r;) {
+                auto dash = r.find('-');
+                if (dash == std::string::npos) fatal("%s:%d: callers range '%s' is not lo-hi", path.c_str(), lineno, r.c_str());
+                uint64_t lo = strtoull(r.c_str(), nullptr, 16), hi = strtoull(r.c_str() + dash + 1, nullptr, 16);
+                if (lo >= hi) fatal("%s:%d: empty callers range '%s'", path.c_str(), lineno, r.c_str());
+                h->callers.push_back({lo, hi});
+            }
+            if (h->callers.empty()) fatal("%s:%d: callers without ranges", path.c_str(), lineno);
         } else if (w == "pre" || w == "post" || w == "dt") {
             if (fresh.empty()) fatal("%s:%d: dump before any hook", path.c_str(), lineno);
             Hook* h = fresh.back();

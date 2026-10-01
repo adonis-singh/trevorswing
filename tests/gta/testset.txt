@@ -1,5 +1,5 @@
 # GTA locomotion test set: sessions under data/recordings/, recorded by gta-re/record_testset.py
-# (specs frame, loco, mbr, phys, mover; pad scripts gta-re/pads/testset/<name>.pad).
+# (specs frame, loco, mbr, phys, mover, stickmbr; pad scripts gta-re/pads/testset/<name>.pad).
 gta/ts_run_stop
 gta/ts_sprint_stop
 gta/ts_stick_sweep

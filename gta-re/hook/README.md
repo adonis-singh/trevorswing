@@ -31,7 +31,9 @@ sections are encrypted on disk and decrypted at startup (`docs/re-gta/protection
 
 ## Spec format
 
-The MSM2 format (`harness/hook/README.md`), RVAs relative to the runtime base of `GTA5_Enhanced.exe`, plus:
+The MSM2 format (`harness/hook/README.md`), RVAs relative to the runtime base of `GTA5_Enhanced.exe`, including
+`callers <lo>-<hi> ...` (only calls whose return address RVA is in one of the ranges are counted and recorded), but
+one hook per address. Plus:
 
     watch <label> <expr> <size>      <size> bytes at <expr>, read at every frame tick without any code hook
 
