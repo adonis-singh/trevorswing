@@ -40,10 +40,12 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x214, "u8", "f214", "set by 0x1427620; Motion clears it"),
     (0x215, "u8", "f215", "0x1429030 sets with the back-off animation"),
     (0x218, "f32", "time", "time in the wall run, += (float)g_dt"),
+    (0x21c, "u8", "f21c", "0x1425510: probe f11ec"),
     (0x220, "f32", "timer220", "counts down"),
     (0x224, "f32", "timer224", "counts down"),
     (0x228, "u8", "exit", "0x142a110: leave the wall run"),
-    (0x229, "u8", "dist_check", "0x142a110: check the distance from the wall frame line"),
+    (0x229, "u8", "dist_check", "0x1425510: wall lost (probe invalid, normal off, too far); 0x142a110 then checks the distance from the wall frame line"),
+    (0x22a, "u8", "f22a", "0x1425510: probe f11fd && f11fe while following"),
     (0x22b, "u8", "exit_contact", "0x142a110: left because of a character contact"),
     (0x22c, "u8", "speed_init", "set once the entry speed floor TotalSpeedMin is applied"),
     (0x238, "f32", "timer238", "counts down"),
@@ -54,6 +56,7 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x260, "f32", "settle_hold", "counts down; the speed settles while 0 or below target"),
     (0x264, "f32", "settle_time", "+= dt while settling"),
     (0x268, "f32", "settle_ramp", "deceleration ramp time"),
+    (0x26c, "f32", "dist_vel", "0x1425510: SpringStep velocity of the wall distance"),
     (0x274, "Vec3", "w274", "world of +0x280"),
     (0x280, "Vec3", "l280", ""),
     (0x298, "Vec3", "l298", ""),
@@ -66,6 +69,8 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x2f4, "f32", "reverse_time", "0x1429030 counts it down while reversing; 0x14233c0: no steering while > 1e-4"),
     (0x2f8, "u8", "action_latch", "0x1429030: stays set while action 0x5f911068 is held"),
     (0x2f9, "u8", "reverse", "0x1429030: stick against the run direction (dot < -0.5)"),
+    (0x2fc, "f32", "f2fc", "0x1425510: zeroed when f300 and all 24 probe records hit at distance >= -5"),
+    (0x300, "u8", "f300", ""),
     (0x304, "Vec3", "l_vel", "local of +0x310"),
     (0x310, "Vec3", "vel", "blended velocity (world)"),
     (0x320, "Vec3", "l_point", "local of +0x32c"),
@@ -75,7 +80,11 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x350, "Vec3", "l_normal", "local of +0x35c"),
     (0x35c, "Vec3", "normal", "horizontal wall normal (world, y = 0)"),
     (0x368, "Vec3", "l368", ""),
-    (0x374, "Vec3", "w374", ""),
+    (0x374, "Vec3", "w374", "0x1425510: wall normal followed (3D); normal is its horizontal"),
+    (0x380, "Vec3", "l380", "0x1425510: l368 of the previous frame"),
+    (0x38c, "Vec3", "l38c", "0x1425510: l368 two frames back"),
+    (0x398, "Vec3", "l398", "0x1425510: l_normal of the previous frame"),
+    (0x3a4, "Vec3", "l3a4", "0x1425510: l_normal two frames back"),
     (0x3b0, "Vec3", "l3b0", ""),
     (0x3bc, "Vec3", "w3bc", ""),
     (0x3c8, "Vec3", "l3c8", "local point"),
@@ -90,8 +99,9 @@ DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1
     (0x414, "f32", "speed_angle", "radians; scales the speed target and settle rate (0x107d060 config)"),
     (0x41c, "f32", "release_time", "0x1429030: time since kWallRun 0x74465ea1 was released"),
     (0x420, "u8", "released", "0x1429030: release_time > 0.01"),
-    (0x428, "f32", "f428", "0x1427ce0 stage 2: wait while below 0.2"),
-    (0x42c, "u8", "f42c", "0x1427ce0: stage 2 -> 5 when set, stage 5 -> 1 when clear"),
+    (0x424, "f32", "pull_speed", "0x1425510: speed back toward the wall while f42c"),
+    (0x428, "f32", "f428", "0x1425510: time to close the wall distance at pull_speed and the pull acceleration; 0x1427ce0 stage 2 waits while below 0.2"),
+    (0x42c, "u8", "f42c", "0x1425510: pulling back to the wall (distance > cfg pull_start until < pull_stop); 0x1427ce0: stage 2 -> 5 when set, stage 5 -> 1 when clear"),
     (0x430, "Vec3", "side_dir", "0x1427620: side-step direction"),
     (0x43c, "f32", "side_speed", "0x1427620: side-step distance / side_time"),
     (0x440, "f32", "side_time", "0x1427620: side-step duration (>= 0.25)"),
@@ -129,11 +139,20 @@ SPEEDPAIR = ("WallRunSpeedPair", 0x90, "speed setup config (0x107c6f0 / 0x107ce9
     (0x50, "WallRunSpeedSetup", "hi", "stick magnitude at WallRunConfig.stick_hi"),
 ])
 # Config returned by 0x107dd60 (cache+0x80) = [[cache+0x80]+0x48]+0x6c0 (only the fields read so far).
-RUNCFG = ("WallRunConfig", 0xb8, "wall run config (0x107dd60)", [
+RUNCFG = ("WallRunConfig", 0x100, "wall run config (0x107dd60)", [
     (0x90, "f32", "stick_lo", "speed setup blend: stick magnitude ramp start"),
     (0x94, "f32", "stick_hi", "ramp end"),
-    (0xb0, "f32", "fb0", "0x1414020"),
+    (0xb0, "f32", "fb0", "0x1414020; 0x1425510: wall distance offset"),
     (0xb4, "f32", "fb4", "0x1414020"),
+    (0xc4, "f32", "pull_start", "0x1425510: distance above which the pull back starts"),
+    (0xc8, "f32", "lost_dist", "0x1425510: distance above which the wall is lost"),
+    (0xcc, "f32", "pull_stop", "0x1425510: distance below which the pull stops"),
+    (0xd0, "f32", "pull_speed_lo", "0x1425510: speed ramp of the pull parameters"),
+    (0xd4, "f32", "pull_speed_hi", ""),
+    (0xd8, "f32", "pull_rate_lo", "0x1425510: minimum pull speed"),
+    (0xdc, "f32", "pull_rate_hi", ""),
+    (0xe0, "f32", "pull_accel_lo", "0x1425510: pull acceleration"),
+    (0xe4, "f32", "pull_accel_hi", ""),
 ])
 # Config returned by 0x107d060 (cache+0x80, this+0x2f3) (only the fields read so far).
 ANGLECFG = ("WallRunAngleConfig", 0x6c, "wall run config (0x107d060)", [
@@ -154,10 +173,26 @@ ANGLECFG = ("WallRunAngleConfig", 0x6c, "wall run config (0x107d060)", [
     (0x68, "f32", "rate_scale", "settle deceleration scale at angle_max"),
 ])
 
+# Probe sample record, W+0x38c+0x38*i (accessor 0xf50b40 clamps i to 0..23).
+PROBEREC = ("WallRunProbeRecord", 0x38, "wall probe sample", [
+    (0x18, "Vec3", "normal", ""),
+    (0x28, "u8", "flags", "bit 7: valid"),
+    (0x30, "f32", "dist", "distance along the normal"),
+    (0x34, "u8", "hit", ""),
+])
 # Wall probe object W = [cache+0x290] (only the fields read so far).
 PROBE = ("WallRunProbe", 0x1d00, "wall probe object (cache+0x290)", [
+    (0x38c, "WallRunProbeRecord[24]", "rec", "0xf50b40; sample spacing 0xf50b70 = 0.33"),
     (0x1160, "f32", "f1160", "0x14233c0: turn boost ramp 3..8"),
     (0x1164, "u8", "f1164", "0x14233c0: turn boost active"),
+    (0x11b0, "Vec3", "point", "0x1425510: wall point"),
+    (0x11e0, "Vec3", "normal", "0x1425510: wall normal"),
+    (0x11ec, "u8", "f11ec", ""),
+    (0x11f0, "u8", "flags", "bit 7: valid"),
+    (0x11fc, "u8", "valid", ""),
+    (0x11fd, "u8", "f11fd", ""),
+    (0x11fe, "u8", "f11fe", ""),
+    (0x19c8, "f32", "range", "0xf50990: probe range of the samples"),
     (0x1c84, "f32", "clearance", "0x1414020"),
 ])
 
@@ -186,7 +221,7 @@ ASSIST = ("WallRunSteeringAssistant", 0x374, "component 0xb1f4dc0", [
     (0x370, "f32", "f370", "0xf65680"),
 ])
 
-STRUCTS = [STATEVAL, MOVER, ASSIST, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, DRIVER]
+STRUCTS = [STATEVAL, MOVER, ASSIST, PROBEREC, PROBE, SPEEDSETUP, SPEEDPAIR, RUNCFG, ANGLECFG, DRIVER]
 
 SIMPLE = {"f32": ("float", 4), "f64": ("double", 8), "u8": ("uint8_t", 1), "u32": ("uint32_t", 4),
           "u64": ("uint64_t", 8), "ptr": ("uint64_t", 8), "Vec3": ("Vec3", 12), "Mat4": ("Mat4", 64)}
@@ -197,7 +232,7 @@ def ctype(t, sizes):
     if "[" in t:
         base, n = t[:-1].split("[")
         n = int(n, 0)
-        c, s = SIMPLE[base]
+        c, s = SIMPLE[base] if base in SIMPLE else (base, sizes[base])
         return c, f"[{n}]", s * n
     if t in SIMPLE:
         c, s = SIMPLE[t]

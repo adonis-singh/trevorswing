@@ -88,6 +88,9 @@ struct OracleWorld final : WallRunWorld {
   // Facing requests seen: [0] port, [1] original.
   int n_req[2] = {};
   uint8_t req[2][0x1b] = {};
+  // 0xf331d0 calls seen: [0] port, [1] original.
+  int n_info[2] = {};
+  Vec3 info[2][3] = {};
 
   float TimeInState() override { return tis; }
   Vec3 Position() override { return pos; }
@@ -173,7 +176,14 @@ struct OracleWorld final : WallRunWorld {
   bool RequestFacing(Vec3* facing, const FacingRequest& r) override { return facing_request(0, facing, &r); }
   float StateDt() override { return state_dt; }
   Vec3 RootMotion() override { return root_motion; }
+  void WallInfo(const Vec3& normal, const Vec3& vel_dir, const Vec3& dir) override {
+    wall_info(0, &normal, &vel_dir, &dir);
+  }
 
+  void wall_info(int who, const Vec3* n, const Vec3* v, const Vec3* d) {
+    ++n_info[who];
+    info[who][0] = *n, info[who][1] = *v, info[who][2] = *d;
+  }
   bool facing_request(int who, Vec3* facing, const void* r) {
     ++n_req[who];
     std::memcpy(req[who], r, sizeof req[who]);
@@ -183,6 +193,10 @@ struct OracleWorld final : WallRunWorld {
 };
 OracleWorld g_w;
 
+MSABI void s_wall_info(void* actor, const Vec3* n, const Vec3* v, const Vec3* d) {
+  if (actor != g_w.actor) std::abort();
+  g_w.wall_info(1, n, v, d);
+}
 MSABI float s_anim_time(void*, int) { return g_w.anim_time; }
 MSABI bool s_facing(void*, Vec3* facing, const void* r) { return g_w.facing_request(1, facing, r); }
 MSABI float s_state_dt(void*) { return g_w.state_dt; }
@@ -816,6 +830,90 @@ int main(int argc, char** argv) {
     Input(b, dt, w);
     k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1429030", i);
     k.eq_bytes(span_of(&w.req_hash, 4), span_of(&w.o_req_hash, 4), "0x1429030 requested hash", i);
+  }
+
+  auto o_blend = o.fn<MSABI Vec3* (*)(Vec3*, const Vec3*, const Vec3*, float, float)>(0x3113950);
+  for (int i = 0; i < n; ++i) {
+    Vec3 a = dir(-1, 1), b = r.chance(10) ? a : dir(-1, 1);
+    // c*dt stays below expf's overflow (its error path needs CRT imports the oracle does not provide).
+    float c = r.chance(10) ? r.uni(-20, 20) : r.uni(-20, 0);
+    float dt = r.chance(10) ? 0.0f : r.chance(3) ? 1e-41f : r.uni(0, 0.05f);
+    Vec3 want;
+    o_blend(&want, &a, &b, c, dt);
+    Vec3 got = BlendDir(a, b, c, dt);
+    k.eq_bytes(span_of(&got, 12), span_of(&want, 12), "0x3113950", i);
+  }
+
+  // 0x1425510 wall following.
+  o.exe.patch_jump(0xf331d0, (const void*)&s_wall_info);
+  auto o_follow = o.fn<MSABI void (*)(void*, float)>(0x1425510);
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    w.tis = r.chance(5) ? (r.chance(50) ? 0.0f : 1e-5f) : r.uni(0.001f, 3);
+    g_run.fb0 = r.chance(5) ? r.any(1) : r.uni(0, 1);
+    g_run.pull_start = r.chance(5) ? r.any(3) : r.uni(0.5f, 2);
+    g_run.lost_dist = r.chance(5) ? r.any(5) : r.uni(2, 5);
+    g_run.pull_stop = r.chance(5) ? r.any(1) : r.uni(0, 0.5f);
+    g_run.pull_speed_lo = r.uni(0, 10), g_run.pull_speed_hi = r.chance(10) ? g_run.pull_speed_lo : r.uni(10, 30);
+    g_run.pull_rate_lo = r.chance(30) ? r.uni(-5, 0) : r.uni(0, 5);
+    g_run.pull_rate_hi = r.chance(30) ? r.uni(-5, 0) : r.uni(0, 10);
+    g_run.pull_accel_lo = r.chance(20) ? 0.0f : r.uni(-5, 20);
+    g_run.pull_accel_hi = r.chance(20) ? g_run.pull_accel_lo : r.chance(5) ? r.any(20) : r.uni(-5, 20);
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.actor = (uint64_t)w.actor;
+    a.cache = (uint64_t)mcache;
+    Vec3 pn = r.chance(85) ? unit(-0.6f, 0.6f) : dir(-1, 1);
+    probe.normal = pn;
+    probe.point = {r.uni(-1000, 1000), r.uni(-50, 300), r.uni(-1000, 1000)};
+    probe.valid = r.chance(95);
+    probe.flags = uint8_t(r.chance(95) ? 0x80 | r.next() : r.next() & 0x7f);
+    probe.f11ec = uint8_t(r.next());
+    probe.f11fd = r.chance(50), probe.f11fe = r.chance(50);
+    probe.range = r.chance(5) ? r.any(3) : r.uni(0, 2.5f);
+    Vec3 hn = Norm({pn.x, 0.0f, pn.z});
+    a.normal = r.chance(85) ? Norm({hn.x + r.uni(-0.3f, 0.3f), 0.0f, hn.z + r.uni(-0.3f, 0.3f)}) : dir(-1, 1);
+    float gap = r.chance(5) ? r.any(10) : r.uni(-1, 6);
+    a.point = probe.point + a.normal * (g_run.fb0 + gap) + Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+    a.disp = {r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f)};
+    float cur = r.chance(5) ? r.any(5) : r.uni(-0.5f, 2);
+    w.pos = probe.point + a.disp + hn * cur + Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)} * (r.chance(50) ? 0.0f : 1.0f);
+    for (WallRunProbeRecord& rec : probe.rec) {
+      rec.hit = r.chance(95);
+      rec.flags = uint8_t(r.chance(95) ? 0x80 | r.next() : r.next() & 0x7f);
+      rec.normal = r.chance(85) ? Norm(pn + Vec3{r.uni(-0.4f, 0.4f), r.uni(-0.4f, 0.4f), r.uni(-0.4f, 0.4f)}) : dir(-1, 1);
+      rec.dist = r.chance(5) ? r.any(10) : r.chance(10) ? r.uni(-8, 2) : -cur + r.uni(-0.2f, 0.6f);
+    }
+    a.l380 = dir(-1, 1), a.l38c = dir(-1, 1), a.l368 = dir(-1, 1), a.l_normal = dir(-1, 1);
+    a.w374 = r.chance(50) ? Norm(pn + Vec3{r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f), r.uni(-0.3f, 0.3f)}) : dir(-1, 1);
+    a.vel_dir = dir(-1, 1);
+    a.speed = r.chance(5) ? r.any(50) : r.uni(0, 45);
+    a.nostick_time = r.chance(50) ? 0.0f : r.uni(0, 0.06f);
+    a.released = r.chance(30);
+    a.pull_speed = r.chance(30) ? 0.0f : r.chance(5) ? r.any(10) : r.uni(r.chance(20) ? -10 : 0, 10);
+    a.f42c = r.chance(40);
+    a.dist_vel = r.chance(5) ? r.any(10) : r.uni(-5, 5);
+    a.f300 = r.chance(50);
+    float dt = r.chance(10) ? 0.0f : r.chance(3) ? 1e-41f : r.uni(0, 0.05f);
+    if (r.chance(2)) {
+      // Pull with a zero discriminant: v = +-2, acc/2 = 1, dist = -1.
+      probe.point = {0, 0, 0}, probe.normal = {1, 0, 0}, probe.valid = 1, probe.flags = 0x80;
+      a.normal = {1, 0, 0}, a.point = {-1, 0, 0}, a.f42c = 1;
+      g_run.fb0 = 0, g_run.pull_start = 0, g_run.pull_stop = -2;
+      g_run.pull_accel_lo = g_run.pull_accel_hi = 2;
+      g_run.pull_rate_lo = g_run.pull_rate_hi = -3;
+      a.pull_speed = r.chance(50) ? 2.0f : -2.0f;
+      dt = 0;
+    }
+    b = a;
+    w.n_info[0] = w.n_info[1] = 0;
+    std::memset(w.info, 0, sizeof w.info);
+    o_follow(&a, dt);
+    Follow(b, probe, g_run, dt, w);
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1425510", i);
+    k.eq_bytes(span_of(w.info[0], sizeof w.info[0]), span_of(w.info[1], sizeof w.info[1]), "0x1425510 wall info", i);
+    k.eq_bytes(span_of(&w.n_info[0], 4), span_of(&w.n_info[1], 4), "0x1425510 wall info calls", i);
   }
   return k.report();
 }

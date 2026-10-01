@@ -92,6 +92,8 @@ struct WallRunWorld {
   virtual float VolumeStickFloor() = 0;                // 0x145e9b0(vol)
   virtual Mat4 CameraMatrix() = 0;                     // 0x2985240(0x149efee10, &m, 0, 0, 1)
   virtual CacheMarkup BackOffMarkup() = 0;
+  // 0xf331d0(actor, &normal, &vel_dir, &dir): copies the vectors to component 0xb1f3990 +0x104/+0x110/+0x11c.
+  virtual void WallInfo(const Vec3& normal, const Vec3& vel_dir, const Vec3& dir) = 0;
 };
 
 // ActorMatrix, or the identity 0x14a019980 when the actor has no transform.
@@ -123,6 +125,14 @@ void VolAngle(WallRunMove& d, WallRunWorld& w);
 // 0x14233c0(this, dt): steer vel_dir toward Lane() with RotateToward (angular velocity speed_angle), limit the
 // downward pitch, then VolAngle. Without steering stick_dir = vel_dir.
 void Steer(WallRunMove& d, const WallRunProbe& probe, float dt, WallRunWorld& w);
+// 0x3113950(out, from, to, c, dt): rotates from toward to about their cross product by
+// WrapPi(WrapPi(angle)*(1 - crt_expf(c*dt))), then Norm.
+Vec3 BlendDir(const Vec3& from, const Vec3& to, float c, float dt);
+// 0x1425510(this, dt): follow the probed wall. Wall lost (dist_check) when the probe is invalid, its normal is
+// off or the distance exceeds lost_dist; pull back above pull_start (f42c, pull_speed, f428); otherwise the
+// wall distance springs toward the probe samples, w374 turns toward their weighted normal, point/normal are
+// rebuilt from the probe point and vel_dir is blended onto the wall plane.
+void Follow(WallRunMove& d, const WallRunProbe& p, const WallRunConfig& c, float dt, WallRunWorld& w);
 // 0xf656a0(assistant, &dir, &amount, &f35c, &f360): false when |f364| <= 1e-4 (outputs untouched).
 bool ReadAssistant(const WallRunSteeringAssistant& c, Vec3* dir, float* amount, float* f35c, float* f360);
 // 0x1427620(this, &dir, amount, gap): side-step setup and anim state 3.
