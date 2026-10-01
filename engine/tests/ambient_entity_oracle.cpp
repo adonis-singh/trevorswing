@@ -59,10 +59,63 @@ uint64_t copyOnLookup(uint32_t hash, uint32_t type) {
     return a;
 }
 
-// pool allocations 0x15a7c0(pool, size), made by Init only (shore-line tree nodes)
-MS uint64_t exe_poolNew(uint64_t, uint64_t size) { return arenaAlloc(size, 16); }
-// the audio engine's wave slot by name 0xa59da0, for the dynamic bank map the static setup builds
-MS uint64_t exe_waveSlotByName(uint32_t) { return arenaAlloc(0x100, 16); }
+// The image's writable sections (rva, size), from the mapped headers: everything the setup may write.
+std::vector<std::pair<uint64_t, uint64_t>> writableSections(const Exe& e) {
+    std::vector<std::pair<uint64_t, uint64_t>> r;
+    uint32_t pe = get<uint32_t>(e.at(0x3c));
+    uint64_t sec = pe + 0x18 + get<uint16_t>(e.at(pe + 0x14));
+    for (uint16_t k = 0; k < get<uint16_t>(e.at(pe + 6)); k++, sec += 0x28)
+        if (get<uint32_t>(e.at(sec + 0x24)) & 0x80000000u)
+            r.push_back({get<uint32_t>(e.at(sec + 0xc)), get<uint32_t>(e.at(sec + 8))});
+    return r;
+}
+std::vector<uint8_t> sectionsOut(const Exe& e, const std::vector<std::pair<uint64_t, uint64_t>>& secs) {
+    std::vector<uint8_t> out;
+    for (auto [rva, size] : secs) {
+        const uint8_t* p = reinterpret_cast<const uint8_t*>(e.at(rva));
+        out.insert(out.end(), p, p + size);
+    }
+    return out;
+}
+void sectionsIn(const Exe& e, const std::vector<std::pair<uint64_t, uint64_t>>& secs, const std::vector<uint8_t>& in) {
+    size_t at = 0;
+    for (auto [rva, size] : secs) std::memcpy(reinterpret_cast<void*>(e.at(rva)), in.data() + at, size), at += size;
+}
+extern "C" char __executable_start, _end;  // this binary, which holds the translation's constants (lift.py k<rva>)
+
+// Whether the translation's n bytes p equal the exe's e (8-aligned), printing the first differences
+// with label and offset. Equal as well: bytes the exe computed from uninitialised stack (they differ between e and
+// e2, the exe's run with the other stack fill), and where the exe stores a pointer into its read-only sections, a
+// translation pointer to lift.py's copy of the same bytes in this binary.
+bool sameMemory(const char* label, const uint8_t* e, const uint8_t* e2, const uint8_t* p, size_t n, const Exe& ex,
+                const std::vector<std::pair<uint64_t, uint64_t>>& writable) {
+    auto readOnly = [&](uint64_t a) {
+        if (a < ex.exe.base || a + 16 > ex.exe.base + ex.exe.size) return false;
+        for (auto [rva, size] : writable)
+            if (a + 16 > ex.at(rva) && a < ex.at(rva) + size) return false;
+        return true;
+    };
+    auto inThisBinary = [](uint64_t a) {
+        return a >= uint64_t(&__executable_start) && a + 16 <= uint64_t(&_end);
+    };
+    int shown = 0;
+    for (size_t k = 0; k < n && shown < 4; k++) {
+        if (e[k] == p[k] || e[k] != e2[k]) continue;
+        const size_t w = k & ~size_t(7);
+        if (w + 8 <= n) {
+            uint64_t ew, pw;
+            std::memcpy(&ew, e + w, 8), std::memcpy(&pw, p + w, 8);
+            if (readOnly(ew) && inThisBinary(pw) && !std::memcmp(reinterpret_cast<const void*>(ew),
+                                                                  reinterpret_cast<const void*>(pw), 16)) {
+                k = w + 7;
+                continue;
+            }
+        }
+        std::printf(" %s +%#zx exe %02x port %02x;", label, k, e[k], p[k]);
+        shown++;
+    }
+    return !shown;
+}
 
 // Everything a frame can change outside the exe's globals.
 struct Snapshot {
@@ -120,6 +173,7 @@ int main(int argc, char** argv) {
     patchCuts(ex);
     std::memcpy(reinterpret_cast<void*>(at(0xa99780)), soundTree, sizeof soundTree);
     patchJump(at(0x15a7c0), (const void*)&exe_poolNew);
+    patchJump(at(0x15a930), (const void*)&exe_poolDelete);
     patchJump(at(0xa59da0), (const void*)&exe_waveSlotByName);
     g_objectMiss = copyOnLookup;
 
@@ -165,13 +219,75 @@ int main(int argc, char** argv) {
     put<uint64_t>(at(0x3d73c30), field);
 
     // the entity and its statics up to the zones-enabled flag 0x49e6188, built by the static setup 0x1e09d50 (bank
-    // map, walla curve and banks) and Init 0x1df1e30
+    // map, walla curve and banks) and Init 0x1df1e30: by the exe with stack fills 0x00 and 0xff, then by the
+    // translation (entitySetup) from the same state; the image's writable sections, arena, copies and host calls
+    // must be equal
     const uint64_t entity = at(0x49deea0);
     std::memset(reinterpret_cast<void*>(entity), 0, at(0x49e6188) - entity);
     put<uint8_t>(at(0x49e6188), 1);
-    g_phase = "init";
-    reinterpret_cast<void(MS*)()>(at(0x1e09d50))();
-    reinterpret_cast<void(MS*)(uint64_t)>(at(0x1df1e30))(entity);
+    const auto sections = writableSections(ex);
+    Snapshot preSetup;
+    save(preSetup);
+    const std::vector<uint8_t> preImage = sectionsOut(ex, sections);
+    struct SetupRun {
+        Snapshot state;
+        std::vector<Call> trace;
+        std::vector<uint8_t> image;
+    } exeSetup, exeSetup2;
+    for (SetupRun* r : {&exeSetup2, &exeSetup}) {
+        restore(preSetup);
+        sectionsIn(ex, sections, preImage);
+        g_phase = "exe setup";
+        g_trace.clear();
+        g_stackFill = r == &exeSetup ? 0x00 : 0xff;
+        fillStack();
+        reinterpret_cast<void(MS*)()>(at(0x1e09d50))();
+        fillStack();
+        reinterpret_cast<void(MS*)(uint64_t)>(at(0x1df1e30))(entity);
+        save(r->state);
+        r->trace = g_trace;
+        r->image = sectionsOut(ex, sections);
+    }
+    if (std::memcmp(&exeSetup.state.host, &exeSetup2.state.host, sizeof(HostState)) ||
+        exeSetup.state.copies != exeSetup2.state.copies)
+        fatal("ambient entity oracle: the exe's host calls depend on uninitialised stack");
+    restore(preSetup);
+    sectionsIn(ex, sections, preImage);
+    g_phase = "translated setup";
+    g_trace.clear();
+    entitySetup(entity);
+    const std::vector<uint8_t> portImage = sectionsOut(ex, sections);
+    std::printf("ambient entity oracle: setup:");
+    const HostState& exeHost = exeSetup.state.host;
+    bool same = !std::memcmp(&g_host, &exeHost, sizeof g_host) && g_copies == exeSetup.state.copies;
+    if (!same)
+        std::printf(" host calls exe %llu port %llu, arena exe %llu port %llu bytes, copies exe %zu port %zu;",
+                    (unsigned long long)exeHost.calls, (unsigned long long)g_host.calls,
+                    (unsigned long long)exeHost.used, (unsigned long long)g_host.used,
+                    exeSetup.state.copies.size(), g_copies.size());
+    same &= sameMemory("arena", exeSetup.state.arena.data(), exeSetup2.state.arena.data(), g_arena,
+                       std::min<size_t>(g_host.used, exeHost.used), ex, sections);
+    for (size_t k = 0, off = 0; k < sections.size(); off += sections[k++].second)
+        same &= sameMemory("image", exeSetup.image.data() + off, exeSetup2.image.data() + off, portImage.data() + off,
+                           sections[k].second, ex, sections);
+    if (!same) {
+        for (size_t k = 0; k < std::min(exeSetup.trace.size(), g_trace.size()); k++)
+            if (std::memcmp(&exeSetup.trace[k], &g_trace[k], sizeof(Call))) {
+                const uint64_t *e = exeSetup.trace[k].v, *t = g_trace[k].v;
+                std::printf(" call %zu exe %llu(%llx %llx %llx) port %llu(%llx %llx %llx);", k,
+                            (unsigned long long)e[0], (unsigned long long)e[1], (unsigned long long)e[2],
+                            (unsigned long long)e[3], (unsigned long long)t[0], (unsigned long long)t[1],
+                            (unsigned long long)t[2], (unsigned long long)t[3]);
+                break;
+            }
+        std::printf(" MISMATCH\n");
+        return 1;
+    }
+    uint64_t sectionBytes = 0;
+    for (auto [rva, size] : sections) sectionBytes += size;
+    std::printf(" translation == exe (%llu host calls, arena %llu KB, %zu writable sections, %llu bytes)\n",
+                (unsigned long long)g_host.calls, (unsigned long long)(g_host.used >> 10), sections.size(),
+                (unsigned long long)sectionBytes);
     patchJump(at(0xa99780), (const void*)&exe_soundTree);
     put<uint64_t>(at(0x49e35c0), speed);  // the listener's velocity, entity +0x4720
 

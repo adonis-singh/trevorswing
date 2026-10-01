@@ -6,6 +6,7 @@
 
 #include <asm/prctl.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -16,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "../../tests/math/pe.h"
@@ -98,14 +100,18 @@ inline void logCall(uint64_t kind, uint64_t a = 0, uint64_t b = 0, uint64_t c = 
     g_trace.push_back({{kind, a, b, c}});
     g_host.calls++;
 }
+inline std::unordered_map<uint64_t, uint64_t> g_blockSize;  // arena block -> size
 inline uint64_t arenaAlloc(uint64_t size, uint64_t align) {
     uint64_t base = reinterpret_cast<uint64_t>(g_arena);
     uint64_t p = (base + g_host.used + align - 1) & ~(align - 1);
     g_host.used = p + size - base;
     if (g_host.used > kArena) fatal("ambient oracle: arena full");
     std::memset(reinterpret_cast<void*>(p), 0, size);
+    g_blockSize[p] = size;
     return p;
 }
+// the arena never reuses a block; a freed one is cleared, so the comparisons see live memory only
+inline void arenaFree(uint64_t p) { std::memset(reinterpret_cast<void*>(p), 0, g_blockSize.at(p)); }
 
 inline uint64_t initHash(uint64_t init) {
     if (!init) return 0;
@@ -215,7 +221,8 @@ struct FakeHost final : AmbientHost {
         logCall(13, bank);
         return hostRand() % 4 != 0;
     }
-    void bankRelease(uint64_t ref) override { logCall(14, ref); }
+    // ref points at the holder of the reference (on the stack in Init)
+    void bankRelease(uint64_t ref) override { logCall(14, get<uint64_t>(ref)); }
     uint32_t bankLoadsBusy() override {
         logCall(39);
         return hostRand() % 4 == 0;
@@ -299,17 +306,27 @@ struct FakeHost final : AmbientHost {
         logCall(22, size, align);
         return arenaAlloc(size, align < 16 ? 16 : align);
     }
-    void free(uint64_t p) override { logCall(23, p), g_host.frees++; }
+    void free(uint64_t p) override { logCall(23, p), g_host.frees++, arenaFree(p); }
+    uint64_t poolNew(uint64_t size) override {
+        logCall(48, size);
+        return arenaAlloc(size, 16);
+    }
+    void poolDelete(uint64_t p) override { logCall(49, p), arenaFree(p); }
+    uint64_t waveSlotByName(uint32_t hash) override {
+        logCall(50, hash);
+        return arenaAlloc(0x100, 16);
+    }
 };
 inline FakeHost g_fake;
 
 // exe side of the cut calls (MS ABI, the game's argument order)
-inline uint64_t g_mixObjects = 0;  // the exe's 0x3fa0028
+inline uint64_t g_gameObjects = 0, g_mixObjects = 0;  // the exe's 0x3f3de80 and 0x3fa0028
 MS inline uint64_t exe_object(uint64_t mgr, uint32_t hash, uint8_t type) {
     if (mgr == g_mixObjects) {
         if (type != 2) fatal("ambient oracle: dat15 object type " + std::to_string(type));
         return g_fake.sceneObject(hash);
     }
+    if (mgr != g_gameObjects) fatal("ambient oracle: object lookup in another metadata manager");
     return g_fake.object(hash, type);
 }
 MS inline uint64_t exe_variable(uint64_t, uint32_t hash) { return g_fake.variable(hash); }
@@ -385,6 +402,9 @@ MS inline uint32_t exe_hashString(uint32_t, const char* s) { return g_atStringHa
 MS inline uint64_t exe_alloc(uint64_t size, uint64_t align) { return g_fake.alloc(size, align); }
 MS inline uint64_t exe_alloc16(uint64_t size) { return g_fake.alloc(size, 16); }
 MS inline void exe_free(uint64_t p) { g_fake.free(p); }
+MS inline uint64_t exe_poolNew(uint64_t, uint64_t size) { return g_fake.poolNew(size); }
+MS inline void exe_poolDelete(uint64_t, uint64_t p) { g_fake.poolDelete(p); }
+MS inline uint64_t exe_waveSlotByName(uint32_t hash) { return g_fake.waveSlotByName(hash); }
 
 // the .rel file the exe's metadata loader 0xa95510 reads: open 0x1012c0 returns it, read 0x1037e0 copies from it
 struct Stream {
@@ -408,10 +428,86 @@ MS inline void* exe_heap(uint64_t size, uint64_t align) {
 MS inline void* exe_heap16(uint64_t size) { return exe_heap(size, 16); }
 MS inline void exe_heapFree(void* p) { std::free(p); }
 
+// The exe's calls into host code (patched functions, bound imports) go through hostTrampoline, which afterwards fills
+// the native stack below the caller's rsp, the return address slot and the callee's 0x20-byte home space included,
+// with g_stackFill: the translation's host calls leave its stack as it was, so what the exe later reads there is
+// garbage on both sides. fillStack fills
+// below its caller before an exe run. Two exe runs with different fills show which bytes the exe computed from
+// uninitialised stack. hostTrampoline is entered with the host function in r11 (the stubs of hostStub).
+extern "C" {
+extern uint8_t g_stackFill;
+void hostTrampoline();
+void fillStack();
+}
+asm(R"(
+    .intel_syntax noprefix
+    .pushsection .bss
+    .balign 64
+g_trampReturn: .zero 8 * 64
+g_trampDepth: .zero 8
+    .globl g_stackFill
+g_stackFill: .zero 1
+    .popsection
+    .text
+    .globl hostTrampoline
+hostTrampoline:
+    mov r10, qword ptr [rip + g_trampDepth]
+    cmp r10, 64
+    jae 1f
+    lea rax, [rip + g_trampReturn]
+    pop qword ptr [rax + r10 * 8]
+    inc r10
+    mov qword ptr [rip + g_trampDepth], r10
+    call r11
+    mov r10, qword ptr [rip + g_trampDepth]
+    dec r10
+    mov qword ptr [rip + g_trampDepth], r10
+    lea r11, [rip + g_trampReturn]
+    mov r11, qword ptr [r11 + r10 * 8]
+    mov r10, rax
+    mov r8, rdi
+    lea rdi, [rsp - 0x8000]
+    mov ecx, 0x8020
+    movzx eax, byte ptr [rip + g_stackFill]
+    rep stosb
+    mov rdi, r8
+    mov rax, r10
+    jmp r11
+1:  ud2
+    .globl fillStack
+fillStack:
+    lea rdi, [rsp - 0x40000]
+    mov ecx, 0x40000
+    movzx eax, byte ptr [rip + g_stackFill]
+    rep stosb
+    ret
+    .att_syntax
+)");
+// a stub that enters hostTrampoline with fn: mov r11, fn; mov rax, hostTrampoline; jmp rax
+inline const void* hostStub(const void* fn) {
+    static uint8_t* page = nullptr;
+    static size_t used = 0;
+    if (!page || used + 32 > 0x10000) {
+        page = static_cast<uint8_t*>(
+            mmap(nullptr, 0x10000, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        if (page == MAP_FAILED) fatal("ambient oracle: mmap");
+        used = 0;
+    }
+    uint8_t* s = page + used;
+    used += 32;
+    const void* tramp = reinterpret_cast<const void*>(&hostTrampoline);
+    s[0] = 0x49, s[1] = 0xbb;
+    std::memcpy(s + 2, &fn, 8);
+    s[10] = 0x48, s[11] = 0xb8;
+    std::memcpy(s + 12, &tramp, 8);
+    s[20] = 0xff, s[21] = 0xe0;
+    return s;
+}
 inline void patchJump(uint64_t at, const void* target) {
+    const void* stub = hostStub(target);
     uint8_t* p = reinterpret_cast<uint8_t*>(at);
     p[0] = 0x48, p[1] = 0xb8;
-    std::memcpy(p + 2, &target, 8);
+    std::memcpy(p + 2, &stub, 8);
     p[10] = 0xff, p[11] = 0xe0;
 }
 
@@ -442,6 +538,17 @@ inline void onSegv(int, siginfo_t* si, void* ctx) {
     _exit(3);
 }
 
+// whether va is in an executable section of the mapped image
+inline bool inCode(const pe::Image& img, uint64_t va) {
+    const uint32_t pe = get<uint32_t>(img.base + 0x3c);
+    uint64_t sec = img.base + pe + 0x18 + get<uint16_t>(img.base + pe + 0x14);
+    for (uint16_t k = 0; k < get<uint16_t>(img.base + pe + 6); k++, sec += 0x28) {
+        const uint64_t lo = img.base + get<uint32_t>(sec + 0xc), hi = lo + get<uint32_t>(sec + 8);
+        if (va >= lo && va < hi) return get<uint32_t>(sec + 0x24) & 0x20000000u;
+    }
+    return false;
+}
+
 // The exe and ucrt mapped from the dump, imports bound, the fake TEB in gs, the SIGSEGV report installed.
 struct Exe {
     pe::Image ucrt, exe;
@@ -464,11 +571,12 @@ inline Exe mapExe(const char* dump) {
     g_exeBase = e.exe.base, g_exeSize = e.exe.size;
     const pe::Image& ucrt = e.ucrt;
     pe::bind_imports(e.exe, [&](const std::string& dll, const std::string& n) -> uint64_t {
-        if (n == "memset") return (uint64_t)&ms_memset;
-        if (n == "memcpy") return (uint64_t)&ms_memcpy;
+        if (n == "memset") return (uint64_t)hostStub((const void*)&ms_memset);
+        if (n == "memcpy") return (uint64_t)hostStub((const void*)&ms_memcpy);
         if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
             auto it = ucrt.exports.find(n);
-            return it == ucrt.exports.end() ? 0 : it->second;
+            if (it == ucrt.exports.end()) return 0;
+            return inCode(ucrt, it->second) ? (uint64_t)hostStub((const void*)it->second) : it->second;
         }
         return 0;
     });
@@ -571,7 +679,7 @@ inline const struct {
 };
 inline void patchCuts(const Exe& e) {
     for (auto& p : kPatches) patchJump(e.at(p.rva), p.fn);
-    g_mixObjects = e.at(0x3fa0028);
+    g_gameObjects = e.at(0x3f3de80), g_mixObjects = e.at(0x3fa0028);
     g_atStringHash = reinterpret_cast<uint32_t(MS*)(const char*, uint32_t)>(e.at(0x11a530));
     gAmbientHost = &g_fake;
 }

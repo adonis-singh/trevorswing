@@ -67,7 +67,6 @@ host=(
   --call '20e84f0=g[0]=hostCreateSoundDeferred(g[2],g[8]);'
   --call '1fabea0=g[0]=hostSoundPrepare(g[1],g[2]);'
   --call '980390=g[0]=hostStreamSlotAllocate(g[1]);'
-  --call 'a99780=if(hostSoundHasStream(static_cast<uint32_t>(g[2])))wr<uint8_t>(g[8]+8,1);'
   # audio scene variable; bank requests 0x3f612e0; speech 0x3f59690
   --call '1dc7380=hostSceneSetVariable(g[1],g[2],lane0(x[2]));'
   --call '9ca790=g[0]=hostBankRequest(g[2]);'
@@ -101,9 +100,19 @@ host=(
   # water height at a position (0 none, 1 ocean, 2 river)
   --call 'b0c0c0=g[0]=hostWaterHeight(g[1],g[2]);'
 )
+# the frame updates ask the host whether a sound tree has a streaming sound; the setup walks the trees itself
+frame=(--call 'a99780=if(hostSoundHasStream(static_cast<uint32_t>(g[2])))wr<uint8_t>(g[8]+8,1);')
+# the setup's pool (shore-line tree nodes): New 0x15a7c0, Delete 0x15a930; the audio engine's wave slot by name; the
+# sound tree walk's visitors (vf 8: streaming sound, bank) and the shore lines' vf 8, the targets the exe's own setup
+# reaches (traced with the trap flag); other indirect calls abort (--open-sites)
+setup=(--call '15a7c0=g[0]=hostPoolNew(g[2]);' --call '15a930=hostPoolDelete(g[2]);'
+       --call 'a59da0=g[0]=hostWaveSlotByName(static_cast<uint32_t>(g[1]));'
+       --site 'a9987b=@1e35f70,1e360a0' --site '1e04afe=@1e0cd70,1e10640' --site '1e075c9=@1e0cd70' --open-sites)
 lift() { python3 engine/tools/lift.py "$@" --follow "${host[@]}"; }
-if [ "${1:-}" = check ]; then lift "$2" x "$3" --check | tail -40; exit; fi
-lift 1df8970 liftedZoneUpdate 'rcx:ptr,rdx:u32,r8:ptr,r9:u32,s28:f32,s30:u64->void' \
+if [ "${1:-}" = check ]; then lift "$2" x "$3" "${frame[@]}" --check | tail -40; exit; fi
+lift 1df8970 liftedZoneUpdate 'rcx:ptr,rdx:u32,r8:ptr,r9:u32,s28:f32,s30:u64->void' "${frame[@]}" \
   > engine/src/ambient/lifted/1df8970.inc
-lift 1df37d0 liftedEntityUpdate 'rcx:ptr,rdx:u32->void' > engine/src/ambient/lifted/1df37d0.inc
+lift 1df37d0 liftedEntityUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" > engine/src/ambient/lifted/1df37d0.inc
+lift 1e09d50 liftedStaticSetup '->void' "${setup[@]}" > engine/src/ambient/lifted/1e09d50.inc
+lift 1df1e30 liftedInit 'rcx:ptr->void' "${setup[@]}" > engine/src/ambient/lifted/1df1e30.inc
 wc -l engine/src/ambient/lifted/*.inc

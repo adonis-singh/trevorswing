@@ -99,10 +99,15 @@ uint64_t hostSpeechRequest(uint64_t spec, uint64_t context) {
 void hostSpeechStop(uint64_t spec) { gAmbientHost->speechStop(spec); }
 uint64_t hostAlloc(uint64_t size, uint64_t align) { return gAmbientHost->alloc(size, align); }
 void hostFree(uint64_t p) { gAmbientHost->free(p); }
+uint64_t hostPoolNew(uint64_t size) { return gAmbientHost->poolNew(size); }
+void hostPoolDelete(uint64_t p) { gAmbientHost->poolDelete(p); }
+uint64_t hostWaveSlotByName(uint32_t hash) { return gAmbientHost->waveSlotByName(hash); }
 
 namespace {
 #include "lifted/1df8970.inc"
 #include "lifted/1df37d0.inc"
+#include "lifted/1e09d50.inc"
+#include "lifted/1df1e30.inc"
 }  // namespace
 
 void zoneUpdate(uint64_t zone, uint32_t timeMs, uint64_t listener, bool rain, float maxDistance, uint32_t minute) {
@@ -112,6 +117,11 @@ void zoneUpdate(uint64_t zone, uint32_t timeMs, uint64_t listener, bool rain, fl
 void entityUpdate(uint64_t entity, uint32_t timeMs) {
     liftHostTeb();
     f1df37d0::liftedEntityUpdate(reinterpret_cast<const void*>(entity), timeMs);
+}
+void entitySetup(uint64_t entity) {
+    liftHostTeb();
+    f1e09d50::liftedStaticSetup();
+    f1df1e30::liftedInit(reinterpret_cast<const void*>(entity));
 }
 
 }  // namespace tse::audio

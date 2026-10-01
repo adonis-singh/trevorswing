@@ -87,6 +87,11 @@ struct AmbientHost {
     // game heap 0x18b0 (size, alignment) / 0x18d0
     virtual uint64_t alloc(uint64_t size, uint64_t align) = 0;
     virtual void free(uint64_t p) = 0;
+    // the setup's pool (shore-line tree nodes): New 0x15a7c0 of an element of this size, Delete 0x15a930
+    virtual uint64_t poolNew(uint64_t size) = 0;
+    virtual void poolDelete(uint64_t p) = 0;
+    // 0xa59da0: the audio engine's wave slot with this name hash (the static setup's bank map slots)
+    virtual uint64_t waveSlotByName(uint32_t hash) = 0;
 };
 
 extern AmbientHost* gAmbientHost;
@@ -97,5 +102,8 @@ void zoneUpdate(uint64_t zone, uint32_t timeMs, uint64_t listener, bool rain, fl
 // 0x1df37d0 audAmbientAudioEntity update (the entity 0x49deea0, audio time ms [0x3fa02a0]): script and stream
 // slots, walla, alarms, shore lines, the zone lists and their bank requests 0x1df8000, interior zones, scenes
 void entityUpdate(uint64_t entity, uint32_t timeMs);
+// the entity's static setup 0x1e09d50 (bank map, walla curve and banks) and Init 0x1df1e30 (curves, zones, shore
+// lines, the rules' dynamic banks from the dat54 sound trees), on the metadata managers in the mapped image
+void entitySetup(uint64_t entity);
 
 }  // namespace tse::audio

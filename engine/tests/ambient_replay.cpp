@@ -72,7 +72,7 @@ struct ReplayHost : AmbientHost {
     uint64_t checked = 0;
     std::string failure;
 
-    void fail(const std::string& what) {
+    [[noreturn]] void fail(const std::string& what) {
         failure = what;
         throw Mismatch{};
     }
@@ -344,6 +344,9 @@ struct ReplayHost : AmbientHost {
         const SubCall& c = take({"amb_free"});
         expectPtr(p, in(c).rcx, c, "pointer");
     }
+    uint64_t poolNew(uint64_t) override { fail("translation calls the setup's pool New in a frame update"); }
+    void poolDelete(uint64_t) override { fail("translation calls the setup's pool Delete in a frame update"); }
+    uint64_t waveSlotByName(uint32_t) override { fail("translation looks up a wave slot by name in a frame update"); }
 };
 
 }  // namespace
