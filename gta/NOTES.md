@@ -192,6 +192,10 @@ Host choices (not MSM2 data):
   threw him 50 m up. With a parachute GTA turns a long fall into a skydive; IS_PED_ON_FOOT is false then, so the
   host also accepts parachute free fall, and the same clear ends the skydive task. While traversal is active,
   only a vehicle or death ends it.
+- **Parachute pack.** The save's Trevor carries GADGET_PARACHUTE and REMOVE_WEAPON_FROM_PED /
+  REMOVE_ALL_PED_WEAPONS do not take it (HAS_PED_GOT_WEAPON stays 1; the same calls remove a pistol). GTA shows
+  the pack as ped component 8 (drawable 0 on foot, 3 while the parachute state is 0 or 3). In traversal mode the
+  host puts component 8 back to its on-foot variation (sessions para3-20261001-180856, para4-20261001-181515, para5-20261001-181754).
 - **Stand-in rope and collisions.** When GTA's collision moves the ped off the driven velocity (more than 4 m/s
   apart), the stand-in takes the measured velocity and the rope lengthens to the current distance instead of
   pulling back. In legion_short the fixed length built an inward pull of l minus length divided by 5 dt each

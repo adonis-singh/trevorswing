@@ -41,9 +41,10 @@ Mat4 gameplayCamera() {
 
 constexpr int kMelee[] = {140, 141, 142, 143, 257, 263, 264};
 
-// The save's Trevor carries one. With it GTA restarts its skydive task, pack on his back, the frame after the
-// host's CLEAR_PED_TASKS and keeps it under the host's clips (sbs_fall-20261001-120310 frames 3584-3795).
-constexpr Hash kGadgetParachute = 0xFBAB5776;
+// GTA dresses the parachute pack as this component (Trevor: drawable 0 on foot, 3 while the parachute state is not
+// -1) and REMOVE_WEAPON_FROM_PED does not take GADGET_PARACHUTE away; the host restores the on-foot variation
+// (para5-20261001-181754: GTA does not set the pack again during that skydive).
+constexpr int kPackComponent = 8;
 
 // Height above the ground at which GTA ragdolls a long fall before impact (8 native falls of 20-400 m, sessions
 // voice1/voice2: 6.4-8.4 m at 18-34 m/s, least-squares fit, residuals within 0.6 m).
@@ -130,8 +131,13 @@ void Host::tick() {
     Player pl = PLAYER::PLAYER_ID();
     float dt = MISC::GET_FRAME_TIME();
     bool dead = ENTITY::IS_ENTITY_DEAD(p, false);
-    if (enabled && WEAPON::HAS_PED_GOT_WEAPON(p, kGadgetParachute, false))
-        WEAPON::REMOVE_WEAPON_FROM_PED(p, kGadgetParachute);
+    if (PED::GET_PED_PARACHUTE_STATE(p) == -1) {
+        pack_[0] = PED::GET_PED_DRAWABLE_VARIATION(p, kPackComponent);
+        pack_[1] = PED::GET_PED_TEXTURE_VARIATION(p, kPackComponent);
+        pack_[2] = PED::GET_PED_PALETTE_VARIATION(p, kPackComponent);
+    } else if (enabled && PED::GET_PED_DRAWABLE_VARIATION(p, kPackComponent) != pack_[0]) {
+        PED::SET_PED_COMPONENT_VARIATION(p, kPackComponent, pack_[0], pack_[1], pack_[2]);
+    }
     bool freefall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
     bool onFoot = (PED::IS_PED_ON_FOOT(p) || freefall) && !dead;
     bool aiming = PLAYER::IS_PLAYER_FREE_AIMING(pl);

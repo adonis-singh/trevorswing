@@ -64,6 +64,7 @@ private:
     float airTime_ = 0;  // seconds GTA's ped has been falling (GTA mode)
     bool fallHold_ = false;  // GTA mode: ragdoll held off during GTA's fall (host.cpp gtaImpactHeight)
     bool airPrev_ = false;  // airborne last frame (GTA's fall or the traversal)
+    int pack_[3] = {};  // component 8 drawable, texture, palette while the parachute state was -1 (host.cpp kPackComponent)
     int cam_ = 0;
     int enters_ = 0, exits_ = 0;
     std::string lastExit_ = "none";
