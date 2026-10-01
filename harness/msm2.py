@@ -440,6 +440,7 @@ def save_game(name):
 
 
 RECORDINGS = REPO / "data/recordings"
+FROZEN_S = 60  # a recording whose frame counter stands still this long fails (swing_dive 10-02: render livelock)
 
 
 HOOK_LOG = REPO / INSTANCES[INSTANCE]["hook_dir"] / "hook.log"
@@ -541,7 +542,12 @@ def _record_run(c, out, session, save, pad, specs, stall, hero, cap, syncs, shot
     n, start_frame = map(int, c.cmd(f"script {winpath(pad)}").split()[1:])
     end = start_frame + n
     k = 0
-    while int(c.cmd("frame")) < end:
+    last, since = -1, time.monotonic()
+    while (f := int(c.cmd("frame"))) < end:
+        if f != last:
+            last, since = f, time.monotonic()
+        elif time.monotonic() - since > FROZEN_S:
+            raise RuntimeError(f"game frozen at script frame {f - start_frame} for {FROZEN_S} s")
         own_gamescope()
         png = shot(f"/tmp/msm2_rec_{os.getpid()}.png")
         Image.open(png).convert("RGB").resize((960, 540)).save(out / f"shots/{k:03d}_f{int(c.cmd('frame')) - start_frame}.jpg", quality=85)
