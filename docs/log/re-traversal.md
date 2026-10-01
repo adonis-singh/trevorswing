@@ -8,6 +8,20 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
 
 ## Handoff
 
+- abilities (swarm agent, 2026-10-01 03:00):
+  - Test set (18 sessions): swing corner, charge jump, dive, slingshot pass with 0 mismatches. Slingshot's
+    recorded-query path needs the re-record with `abilities_slingshot.spec` (in_down callers 13129f0-1312bdf).
+  - Web wings: `port/abilities/web_wings.cpp` ports the frame update 0x143fbe0 (gravity, timers, sub-step
+    loop, camera heading tail 0x143f4b0, 0x143f3b0 timer) and the sub-steps dive boost, deploy drag, aero,
+    updraft (no volume), steering, pitch. `abilities_web_wings` on `dev/port-abilities-wings1` (list
+    `data/scratch/port-abilities/wings.list`): 11644 checks, 0 mismatches, including 284 whole frames.
+  - Not ported yet (behind `WingsFrameEnv::Run`): pre-steps collider 0x146d3b0, input 0x1440cd0, updraft
+    push 0x1442b80, impact 0x143a340, view basis 0x1442590; post-steps 0x14387d0, 0x143ed00, 0x1442920,
+    0x143e620, 0x143c3a0, 0x14414f0, 0x1441160, 0x1440a10, 0x1440430, 0x143f9c0; entry/exit 0x1138ee0,
+    0x1120960, 0x14370c0, 0x14378d0, 0x1437f10. Uncovered branches: steering camera alignment (stick
+    released > 0.33 s), 0x830 bit 2, drag perk.
+  - The web wings driver never calls the mover; the host applies velocity 0x530 like the swing port.
+
 - port-abilities (2026-09-30 23:55):
   - Verified, 0 mismatches (see the 23:55 entry): swing corner entry 0x111a870 / update / enter / exits,
     slingshot, charge jump update / ready / launch 0x1135770, swing-fail dive, player dive except its
@@ -154,3 +168,27 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
   0xb238be0) or in any of the 63 readable recordings (`data/scratch/port-abilities/polescan.py`).
 - Web wings: `docs/re/abilities/web-wings.md` documents the integrator 0x143fbe0 (4 sub-steps of dt/4) and
   each sub-step with its config fields.
+
+## 2026-10-01 03:00 — abilities (swarm): slingshot test-set fix, web wings frame update
+
+- Slingshot on the test set: the test treated every `in_down` hook as the charge's queries, but the
+  test-set `in_down` only covers the swing-corner callers. `ab::hook_covers` (kids.h) reads the session's
+  `spec.spec`; `abilities_slingshot.spec` now adds `in_down` callers 13129f0-1312bdf. 0 mismatches.
+- Dev session `dev/port-abilities-wings1`: `harness/pads/testset/peter_zip_wings.pad`, save peter_tower,
+  hero peter, all test-set specs + `re/specs/abilities/web_wings.spec`; 4145 frames, 284 glide updates in
+  3 glides, perks owned: dive boost, lift, steer.
+- `port/abilities/web_wings.cpp` (`msm2/abilities_web_wings.h`): WingsAeroDragScale 0x143f7d0,
+  WingsDiveBoost 0x143a690, WingsDeployDrag 0x1439110, WingsAero 0x14395e0, WingsUpdraft 0x143b1f0 (no
+  volume: a volume, a live handle or updraft state != 0 traps), WingsSteer 0x1441c70, WingsPitch
+  0x143a9e0, WingsUpdate 0x143fbe0 with the tail 0x143f4b0 and 0x143f3b0. Unported steps and effects go
+  through `WingsFrameEnv`.
+- `abilities_web_wings`: each sub-step call replayed from its recorded input (1136 calls each; aero,
+  steering changed the driver on every call, dive boost 318, deploy drag 867, pitch 1109 with stick
+  forward 772 / back 312 / neutral 52), plus 284 whole frames where every unported step's recorded input
+  must equal the replayed driver before its recorded output is applied (15 per frame) and the end state
+  must equal the update's output. 11644 checks, 0 mismatches.
+- RE corrections (web-wings.md): both deploy-drag transfers use the same clamped percent; the bias is
+  powf(t, H+0xb8); the aero value is [[[drv+0x128]+0x250]+0x398]; steering's alignment after 0.33 s
+  without stick uses the camera forward (HeroCameraManager vf16 0x1059030 row 2), or in an updraft the
+  sub-step start velocity 0x524; 0x524..0x52c is the whole velocity, copied before each sub-step.
+- Spec additions for the next recording: `cam_matrix` callers 1441c70-1442589, `ww_highalt` 0x34c9f50.
