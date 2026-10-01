@@ -1,5 +1,6 @@
 #include "msm2/wallprobe.h"
 
+#include <bit>
 #include <cstring>
 #include <utility>
 
@@ -88,7 +89,7 @@ void reset(WallContourProbe& p) {
   std::memset(p.tap2, 0, sizeof p.tap2);
   std::memset(p.tap2Hit, 0, sizeof p.tap2Hit);
   std::memset(p.contour, 0, sizeof p.contour);
-  std::memset(p.range, 0, sizeof p.range);
+  std::memset(&p.hunt, 0, sizeof p.hunt);
   std::memset(p.clearHandle, 0, sizeof p - offsetof(WallContourProbe, clearHandle));
   std::memset(&p.fanA, 0, sizeof p.fanA);
   std::memset(&p.fanB, 0, sizeof p.fanB);
@@ -666,6 +667,363 @@ void update_clearance(WallContourProbe& p, World& w, float dt) {
     p.clearTimer = 0.0f;
   }
   p.clearFirst = 0;
+}
+
+
+namespace {
+
+// Ladder handles sit at unaligned offsets.
+HitList* result_at(World& w, uint32_t* slot) {
+  uint32_t h;
+  std::memcpy(&h, slot, 4);
+  HitList* r = w.result(h);
+  std::memcpy(slot, &h, 4);
+  return r;
+}
+uint32_t ray_to(World& w, const Vec3& from, const Vec3& to, const Filter& f) { return w.ray(from, to, f, 0); }
+void store(uint32_t* slot, uint32_t h) { std::memcpy(slot, &h, 4); }
+
+bool finite(float v) { return (std::bit_cast<uint32_t>(v) & 0x7f800000u) != 0x7f800000u; }
+
+}  // namespace
+
+void issue_jump_hunt(WallContourProbe& p, World& w) {
+  JumpHunt& h = p.hunt;
+  const Filter f1 = {3, 0, 1};
+  const float r = reach(p, w);
+  const sf lift = (sf(1.0f) - fabs_bits(sf(p.up.y))) * sf(1.5f);
+  const sf c = fmax_sse(sf(p.clearRaw) - sf(0.25f), sf(0.0f));
+  const sf s = fmin_sse((sf(p.height) - p.heightBase) - sf(0.02f), c);
+  const V3s a = hero(p, w);
+  const Vec3& n = p.normal;
+  h.start = {float(s * n.x + a.x), float(s * n.y + a.y), float(s * n.z + a.z)};
+  h.dir = p.up;
+  const sf t = 30.0f;
+  Vec3 from = h.start;
+  Vec3 to = {float(t * h.dir.x + from.x), float(sf(from.y) + t * h.dir.y), float(sf(from.z) + t * h.dir.z)};
+  h.handle[0] = ray_to(w, from, to, f1);
+  const sf s2 = fmin_sse(fmax_sse(sf(r) - p.height, sf(0.0f)), c);
+  const sf ex = s2 * n.x, ey = s2 * n.y, ez = s2 * n.z;
+  from = {float(ex + from.x), float(ey + from.y), float(ez + from.z)};
+  to = {float(ex + to.x), float(ey + to.y), float(ez + to.z)};
+  h.handle[1] = ray_to(w, from, to, f1);
+  h.handle[2] = ray_to(w, {from.x, float(lift + from.y), from.z}, {to.x, float(lift + to.y), to.z}, f1);
+  h.pending = 1;
+  if (h.miss || !h.clear) return;
+  const Filter f2 = {3, 0x80, 1};
+  const sf k = sf(h.range) + sf(0.05f);
+  const sf bx = k * p.up.x + from.x, by = k * p.up.y + from.y, bz = k * p.up.z + from.z;
+  const sf ten = 10.0f;
+  const Vec3 o = {float(bx), float(by + sf(0.2f)), float(bz)};
+  const Vec3 e = {float(bx - ten * n.x), float(sf(o.y) - ten * n.y), float(bz - ten * n.z)};
+  store(&h.ladder[0], ray_to(w, o, e, f2));
+  const sf lift2 = lift + sf(0.2f);
+  store(&h.ladder[1], w.sweep({o.x, float(lift2 + o.y), o.z}, {e.x, float(lift2 + e.y), e.z}, 0.2f, f2));
+  for (uint32_t j = 1; j < 4; j++) {
+    const sf u = sf(float(int64_t(j))) * sf(0.5f);
+    const Vec3 q = {float(u * p.up.x + bx), float(by + u * p.up.y), float(bz + u * p.up.z)};
+    const Vec3 qe = {float(sf(q.x) - ten * n.x), float(sf(q.y) - ten * n.y), float(sf(q.z) - ten * n.z)};
+    store(&h.ladder[2 * j], ray_to(w, q, qe, f2));
+    store(&h.ladder[2 * j + 1], w.sweep({q.x, float(lift + q.y), q.z}, {qe.x, float(lift + qe.y), qe.z}, 0.2f, f2));
+  }
+  h.ladderPending = 1;
+}
+
+void collect_jump_hunt(WallContourProbe& p, World& w) {
+  JumpHunt& h = p.hunt;
+  if (!h.pending) return;
+  h.pending = 0;
+  const sf reachV = reach(p, w);
+  const V3s a = hero(p, w);
+  const sf oldRange = h.range;
+  const Vec3 oldPoint = h.point;
+  h.range = 1e30f;
+  h.clear = 1;
+  h.miss = 1;
+  h.maxDist = 0.0f;
+  h.minDist2 = 0.0f;
+  h.ok = 0;
+  auto along_up = [&](const Vec3& q) {
+    return ((sf(q.y) - a.y) * p.up.y + (sf(q.x) - a.x) * p.up.x) + (sf(q.z) - a.z) * p.up.z;
+  };
+  if (HitList* r = w.result(h.handle[0])) {
+    h.point = r->hits[0].pos;
+    h.range = float(along_up(h.point));
+    if (finite(h.point.x) && finite(h.point.y) && finite(h.point.z)) h.miss = 0;
+  }
+  if (HitList* r = w.result(h.handle[1])) {
+    const sf d = along_up(r->hits[0].pos);
+    h.minDist = float(fmin_sse(sf(h.minDist), d));
+    h.clear = h.clear && d - sf(8.0f) > sf(h.range);
+  }
+  if (HitList* r = w.result(h.handle[2])) {
+    const sf d = along_up(r->hits[0].pos);
+    h.minDist = float(fmin_sse(d, sf(h.minDist)));
+    h.clear = h.clear && d - sf(8.0f) > sf(h.range);
+  }
+  if (!h.ladderPending || h.miss || !h.clear) {
+    h.ladderPending = 0;
+    h.ok = 0;
+    return;
+  }
+  h.ladderPending = 0;
+  h.ok = 1;
+  {
+    const sf dx = sf(oldPoint.x) - h.point.x, dy = sf(oldPoint.y) - h.point.y, dz = sf(oldPoint.z) - h.point.z;
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
+    const sf inv = sf(1.0f) / m;
+    const sf y = inv * dy, z = inv * dz, x = inv * dx;
+    const sf len = sqrt_ss((y * y + x * x) + z * z) * m;
+    const sf moved = sf(0.0f) < m ? len : sf(0.0f);
+    if (moved > sf(1.0f) || fabs_bits(oldRange - h.range) > sf(2.0f)) h.ok = 0;
+  }
+  const Vec3& n = p.normal;
+  const sf hb = p.heightBase;
+  Vec3 pts[8] = {};
+  for (int i = 0; i < 2 && h.ok; i++) {
+    for (int j = 0; j < 4; j++) {
+      HitList* r = result_at(w, &h.ladder[2 * j + i]);
+      if (!r || !((r->hits[0].flags >> 7) & 1)) {
+        h.ok = 0;
+        break;
+      }
+      const Hit& hit = r->hits[0];
+      const Vec3 N = hit.normal, P = hit.pos;
+      const sf dx = sf(P.x) - a.x, dz = sf(P.z) - a.z, dy = sf(P.y) - a.y;
+      const sf ndx = sf(n.x) * dx;
+      const sf wd = (sf(n.z) * dz + hb) + (sf(n.y) * dy + ndx);
+      pts[4 * i + j] = P;
+      if (!(sf(N.y) >= sf(-0.5f))) {
+        h.ok = 0;
+        break;
+      }
+      if (i == 1) {
+        const Vec3& q = pts[j];
+        const sf e = ((sf(P.x) - q.x) * n.x + (sf(P.y) - q.y) * n.y) + (sf(P.z) - q.z) * n.z;
+        if (e > hb) {
+          h.ok = 0;
+          break;
+        }
+      } else {
+        h.maxDist = float(fmax_sse(sf(h.maxDist), wd));
+        h.minDist2 = float(fmin_sse(wd, sf(h.minDist2)));
+      }
+      if (!(wd >= sf(-2.0f)) || wd > reachV) {
+        h.ok = 0;
+        break;
+      }
+      if (i != 0) continue;
+      bool update = j == 0;
+      if (!update) {
+        const sf cur = (dy * n.y + ndx) + dz * n.z;
+        const Vec3& hp = h.point2;
+        const sf prev = ((sf(hp.y) - a.y) * n.y + (sf(hp.x) - a.x) * n.x) + (sf(hp.z) - a.z) * n.z;
+        update = cur - prev > sf(0.2f);
+      }
+      if (update) {
+        const Vec3& u = h.dir;
+        const sf dd = (sf(u.x) * u.x + sf(u.y) * u.y) + sf(u.z) * u.z;
+        const sf t = line_t((sf(u.x) * dx + dy * u.y) + dz * u.z, dd);
+        const sf k = sf(h.range) + sf(0.25f);
+        const sf tx = t * u.x, ty = t * u.y, tz = t * u.z;
+        const sf q = (ty * ty + tx * tx) + tz * tz;
+        const sf sc = k / sqrt_ss(q);
+        const bool tiny = q < sf(1e-15f);
+        const sf Bx = (tiny ? k : sc * tx) + a.x;
+        const sf By = (tiny ? sf(0.0f) : sc * ty) + a.y;
+        const sf Bz = (tiny ? sf(0.0f) : sc * tz) + a.z;
+        const sf Nx = N.x, Ny = N.y, Nz = N.z;
+        const sf ex = sf(P.x) - Bx, ey = sf(P.y) - By, ez = sf(P.z) - Bz;
+        const sf dot = (ey * Ny + ex * Nx) + ez * Nz;
+        sf Qx = (ex - Nx * dot) + Bx, Qy = (ey - dot * Ny) + By, Qz = (ez - Nz * dot) + Bz;
+        const sf back = ((Qx - P.x) * Nx + (Qy - P.y) * Ny) + (Qz - P.z) * Nz;
+        if (!(back >= sf(0.0f))) {
+          const sf f = line_t(back, (Ny * Ny + Nx * Nx) + Nz * Nz);
+          Qz = Qz - Nz * f, Qx = Qx - Nx * f, Qy = Qy - f * Ny;
+        }
+        h.point2 = {float(Qx), float(Qy), float(Qz)};
+        h.normal2 = N;
+        h.entity = entity_of(w, hit);
+      } else if (j == 1) {
+        const sf A = (sf(N.y) * n.y + sf(n.x) * N.x) + sf(N.z) * n.z;
+        const Vec3& hn = h.normal2;
+        const sf B = (sf(n.y) * hn.y + sf(n.x) * hn.x) + sf(n.z) * hn.z;
+        if (A > B) h.normal2 = N;
+      }
+      h.lastPoint = P;
+      h.lastNormal = N;
+      h.lastEntity = entity_of(w, hit);
+    }
+  }
+  const Vec3 &q1 = h.point2, &q2 = h.lastPoint;
+  const sf d1 = ((sf(q1.y) - a.y) * n.y + (sf(q1.x) - a.x) * n.x) + (sf(q1.z) - a.z) * n.z;
+  const sf d2 = ((sf(q2.y) - a.y) * n.y + (sf(q2.x) - a.x) * n.x) + (sf(q2.z) - a.z) * n.z;
+  if (d1 - d2 > sf(2.0f)) {
+    h.ok = 0;
+    return;
+  }
+  if (!h.ok) return;
+  const sf rg = h.range;
+  if (rg >= sf(7.92f)) return;
+  for (const TapHit& t : p.tapHit) {
+    if (!t.hit || sf(t.up) + sf(0.05f) > rg) return;
+    const sf d = ((sf(t.pos.y) - a.y) * n.y + (sf(t.pos.x) - a.x) * n.x) + ((sf(t.pos.z) - a.z) * n.z + (sf(0.25f) + hb));
+    if (d > sf(h.maxDist)) {
+      h.ok = 0;
+      return;
+    }
+  }
+}
+
+void issue_frame(WallContourProbe& p, World& w) {
+  if (!p.active) {
+    reset(p);
+    return;
+  }
+  issue_ground(p, w);
+  issue_body(p, w);
+  {
+    const Vec3 a = w.actorPosition();
+    const sf az = sf(a.z) - p.offset.z, ay = sf(a.y) - p.offset.y;
+    const sf c = p.clearance;
+    const Vec3& n = p.normal;
+    p.upStart = {float((sf(a.x) - p.offset.x) + c * n.x), float((c * n.y + ay) + sf(1.0f)), float(az + c * n.z)};
+    p.upDir = {0.0f, 1.0f, 0.0f};
+    const Vec3 to = {p.upStart.x, float(sf(p.upStart.y) + sf(10.0f)), p.upStart.z};
+    p.upHandle = w.sweep(p.upStart, to, float(sf(p.radius) - sf(0.1f)), {3, 0, 1});
+    p.upPending = 1;
+  }
+  issue_taps(p, w);
+  std::memset(&p.fanA, 0, sizeof p.fanA);
+  if (!(sf(0.7f) >= sf(p.up.y)) && !(sf(2.0f) >= sf(p.clearRaw))) {
+    const Vec3& n = p.normal;
+    const sf s = fmin_sse(fmax_sse(sf(p.clearRaw) - sf(0.25f), sf(0.0f)), sf(1.0f));
+    const sf sz = s * n.z, sy = s * n.y, nx = n.x;
+    const Vec3 a = w.actorPosition();
+    const sf az = sf(a.z) - p.offset.z, ay = sf(a.y) - p.offset.y;
+    const Vec3 o = {float(s * nx + (sf(a.x) - p.offset.x)), float((ay + sy) + sf(20.0f)), float(az + sz)};
+    const Vec3 dir = {float(-sf(n.x)), float(-sf(n.y)), float(-sf(n.z))};
+    issue_fan(p.fanA, w, dir, o, {0xf, 0, 1}, false, false);
+    p.fanA.dir = dir;
+    p.fanAPending = 1;
+  }
+  issue_lane_fan(p, w);
+  issue_jump_hunt(p, w);
+}
+
+namespace {
+
+// Hit projected onto start + t * dir, with its part, distance from start and normal.
+void line_hit(const Hit& h, const Vec3& S, const Vec3& D, Vec3& point, int32_t& part, float& dist, Vec3& normal) {
+  const sf dd = (sf(D.x) * D.x + sf(D.y) * D.y) + sf(D.z) * D.z;
+  const sf dot = ((sf(h.pos.y) - S.y) * D.y + (sf(h.pos.x) - S.x) * D.x) + (sf(h.pos.z) - S.z) * D.z;
+  const sf t = line_t(dot, dd);
+  point = {float(sf(D.x) * t + S.x), float(sf(D.y) * t + S.y), float(sf(D.z) * t + S.z)};
+  part = h.part;
+  dist = Dist(point, S);
+  normal = h.normal;
+}
+
+}  // namespace
+
+void collect_all(WallContourProbe& p, World& w) {
+  collect_ground(p, w);
+  if (p.capPending) {
+    p.capPending = 0;
+    HitList* r = w.result(p.capHandle);
+    p.capHit = r != nullptr;
+    if (r) {
+      line_hit(r->hits[0], p.capStart, p.capDir, p.capPoint, p.capPart, p.capDist, p.capNormal);
+      p.capFlag9 = (r->hits[0].flags >> 9) & 1;
+      p.capFlag7 = (r->hits[0].flags >> 7) & 1;
+    }
+  }
+  if (p.upPending) {
+    p.upPending = 0;
+    HitList* r = w.result(p.upHandle);
+    p.upHit = r != nullptr;
+    if (r) line_hit(r->hits[0], p.upStart, p.upDir, p.upPoint, p.upPart, p.upDist, p.upNormal);
+  }
+  collect_taps(p, w);
+  if (p.fanAPending) {
+    Fan& f = p.fanA;
+    collect_fan(f, w, 0.0f);
+    if (f.okA) {
+      const float d = f.dist;
+      if (sf(d) > sf(5.0f)) {
+        f.okA = 0;
+      } else {
+        const sf thr = sf(Ramp(d, 2.0f, 4.0f)) * sf(4.0f) + sf(2.0f);
+        const Vec3 a = w.actorPosition();
+        const sf top = sf(f.point.y) - a.y, low = top - thr;
+        for (const TapHit& t : p.tap2Hit) {
+          const sf u = t.up;
+          if (!(u >= low)) continue;
+          if (u >= top) {
+            if (!t.hit || !(t.flags & 0x80) || !(sf(5.0f) >= sf(t.dist))) {
+              f.okA = 0;
+              break;
+            }
+            if (u > top + thr) break;
+            continue;
+          }
+          if (!t.hit) continue;
+          const Vec3 &q = f.point, &m = f.normal;
+          const sf off = ((sf(t.pos.y) - q.y) * m.y + (sf(t.pos.x) - q.x) * m.x) + (sf(t.pos.z) - q.z) * m.z;
+          if (off > sf(1.0f)) {
+            f.okA = 0;
+            break;
+          }
+        }
+      }
+    }
+    p.fanAPending = 0;
+  }
+  if (p.fanBPending) {
+    collect_fan(p.fanB, w, 0.0f);
+    p.fanBPending = 0;
+  }
+  ContourResult &c1 = p.contour[1].result, &c2 = p.contour[2].result;
+  if (c2.ok && c1.ok && c1.id == c2.id) {
+    const Vec3 a = w.actorPosition();
+    if (sf(c2.pos.y) - a.y > sf(4.0f)) c2.ok = 0;
+  }
+  collect_jump_hunt(p, w);
+}
+
+void set_wall(WallContourProbe& p, const WallBasis& b, float dt) {
+  p.offset = b.offset;
+  p.laneAngle = b.laneAngle;
+  p.x84 = b.x84;
+  if (!b.active) {
+    p.active = 0;
+    return;
+  }
+  p.active = 1;
+  p.up = b.up;
+  p.rawNormal = b.rawNormal;
+  sf x = b.rawNormal.x, z = b.rawNormal.z;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    const sf sx = inv * x, sz = inv * z;
+    const sf r = sf(1.0f) / sqrt_ss(sz * sz + sx * sx);
+    x = r * sx, z = r * sz;
+  }
+  p.normal = {float(x), 0.0f, float(z)};
+  if (b.timed) {
+    p.wallTime = p.wallTimeOn ? float(sf(dt) + p.wallTime) : 0.0f;
+    p.wallTimeOn = 1;
+  }
+}
+
+void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt) {
+  if (p.active) {
+    update_clearance(p, w, dt);
+    collect_all(p, w);
+  }
+  set_wall(p, b, dt);
+  issue_frame(p, w);
 }
 
 }  // namespace msm2::wallprobe

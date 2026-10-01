@@ -97,6 +97,58 @@ struct Fan {
 };
 static_assert(sizeof(Fan) == 0x394);
 
+// IssueJumpHuntTest 0xf51da0 / its collect 0xf547e0 (0xa4 bytes at +0x1974): how far the wall goes up (`range`,
+// read by the wall run) and, while the wall above is clear, a ladder of rays and sweeps into the wall above it.
+struct JumpHunt {
+  uint32_t handle[3];     // +0x00 rays along up from the clearance point, the reach point, and that raised
+  Vec3 start;             // +0x0c
+  Vec3 dir;               // +0x18 up
+  uint8_t pending;        // +0x24
+  uint8_t _25;
+  uint32_t ladder[8];     // +0x26 (ray, sweep) pairs into the wall at 0, 0.5, 1, 1.5 m above the range point
+  uint8_t ladderPending;  // +0x46
+  uint8_t _47;
+  Vec3 point;             // +0x48 ray 0 hit
+  float range;            // +0x54 ray 0 hit along up; 1e30 without one
+  float minDist;          // +0x58 min of rays 1, 2 along up (never reset by the collect)
+  uint8_t clear;          // +0x5c rays 1, 2 hit more than 8 m beyond the range (or not at all)
+  uint8_t miss;           // +0x5d ray 0 has no finite hit
+  uint8_t _5e[2];
+  uint32_t entity;        // +0x60
+  Vec3 point2;            // +0x64 ledge point
+  Vec3 normal2;           // +0x70
+  uint32_t lastEntity;    // +0x7c last ladder ray hit
+  Vec3 lastPoint;         // +0x80
+  Vec3 lastNormal;        // +0x8c
+  float maxDist;          // +0x98 ladder ray hits along the wall normal (+ heightBase)
+  float minDist2;         // +0x9c
+  uint8_t ok;             // +0xa0
+  uint8_t _a1[3];
+};
+static_assert(sizeof(JumpHunt) == 0xa4);
+
+// Contour search record (0x94 bytes, issued by 0xf50320 / 0xf52650) and its result (0x34 bytes, 0xf55640).
+struct ContourResult {
+  uint32_t id;      // +0x00 search +0x00
+  uint32_t x4;      // +0x04 search +0x08
+  uint8_t x8;       // +0x08 search +0x0c
+  uint8_t _9[3];
+  Vec3 pos;         // +0x0c search +0x10
+  Vec3 dir;         // +0x18 search +0x1c
+  float height;     // +0x24
+  float d28;        // +0x28
+  float d2c;        // +0x2c
+  uint8_t ok;       // +0x30
+  uint8_t ok2;      // +0x31
+  uint8_t _32[2];
+};
+static_assert(sizeof(ContourResult) == 0x34);
+struct Contour {
+  uint8_t search[0x94];
+  ContourResult result;
+};
+static_assert(sizeof(Contour) == 0xc8);
+
 struct WallContourProbe {
   uint8_t _component[0x48];  // +0x00 component header (+0x10 actor, +0x18 time scale, +0x25 flags)
   uint64_t cache;            // +0x48 HeroPointerCache
@@ -161,8 +213,8 @@ struct WallContourProbe {
   Fan fanB;                  // +0x15dc along the lane direction
   uint8_t fanBPending;       // +0x1970
   uint8_t _1971[3];
-  uint8_t range[0xa4];       // +0x1974
-  uint8_t contour[3][0xc8];  // +0x1a18 (f4fd90 checks +0x1c6c, the last byte group of the third)
+  JumpHunt hunt;             // +0x1974
+  Contour contour[3];        // +0x1a18
   uint32_t clearHandle[5];   // +0x1c70
   float clearance;           // +0x1c84
   float clearTarget;         // +0x1c88
@@ -182,7 +234,8 @@ static_assert(offsetof(WallContourProbe, tapHit) == 0x38c && offsetof(WallContou
 static_assert(offsetof(WallContourProbe, capHandle) == 0x1124 && offsetof(WallContourProbe, wallHandle) == 0x1168);
 static_assert(offsetof(WallContourProbe, point) == 0x11b0 && offsetof(WallContourProbe, valid) == 0x11fc);
 static_assert(offsetof(WallContourProbe, fanA) == 0x1244 && offsetof(WallContourProbe, fanB) == 0x15dc);
-static_assert(offsetof(WallContourProbe, range) == 0x1974 && offsetof(WallContourProbe, contour) == 0x1a18);
+static_assert(offsetof(WallContourProbe, hunt) == 0x1974 && offsetof(WallContourProbe, contour) == 0x1a18);
+static_assert(offsetof(WallContourProbe, hunt) + offsetof(JumpHunt, range) == 0x19c8);
 static_assert(offsetof(WallContourProbe, clearance) == 0x1c84 && sizeof(WallContourProbe) == 0x1ca8);
 
 // Collision filter of a request. MSM2 builds it with 0x2bcdee0(params, preset), ORs a nonzero `addMask` into the
@@ -233,6 +286,31 @@ void collect_fan(Fan& f, World& w, float limit);   // 0xf5e8c0
 void issue_lane_fan(WallContourProbe& p, World& w);  // 0xf51b20
 // 0xf56700 UpdatePillSpaceTest: clearance in front of the hero (+0x1c84..+0x1c9c), five sweeps at +0x1c70.
 void update_clearance(WallContourProbe& p, World& w, float dt);
+void issue_jump_hunt(WallContourProbe& p, World& w);    // 0xf51da0 IssueJumpHuntTest
+void collect_jump_hunt(WallContourProbe& p, World& w);  // 0xf547e0
+// 0xf56370 after its wall state update 0xf56fe0: inactive resets the probe; active issues ground, body, the
+// ceiling sweep (+0x1200), taps, fan A, the lane fan and the jump hunt.
+void issue_frame(WallContourProbe& p, World& w);
+// 0xf4fd90: collects ground, capsule, ceiling, taps, fans, then the jump hunt. The contour searches (+0x1a18,
+// issue 0xf55ff0, collect 0xf55640) are not ported; nothing the wall run reads depends on them.
+void collect_all(WallContourProbe& p, World& w);
+
+// What 0xf56fe0 takes from the hero's wall state each frame. MSM2 reads it from whichever wall state component
+// is present (wall run 0xb25eed0: up +0x24c, normal +0x35c, offset +0x468; others similar); the host supplies it.
+struct WallBasis {
+  bool active;      // HeroMacroState vf 0x60(4)
+  Vec3 up;          // (0, 1, 0) unless the state gives one
+  Vec3 rawNormal;
+  Vec3 offset;      // (0, 0, 0) unless the state gives one
+  float laneAngle;  // 0x144db50 graph variable read into +0x80
+  uint32_t x84;
+  bool timed;       // state 0xb25cda0 present: wallTime runs
+};
+// 0xf56fe0: `normal` is rawNormal flattened (x, 0, z) and normalized.
+void set_wall(WallContourProbe& p, const WallBasis& b, float dt);
+// One MSM2 frame of the component: phase 0 (0xf4f570: clearance + collect_all while active), then phase 3
+// (0xf4f620: set_wall + issue_frame). Phase 5 (0xf4f4f0, contour issue) is not ported.
+void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt);
 void sort_hits(HitList& r);                   // 0x2bf1b90
 
 }  // namespace msm2::wallprobe
