@@ -3,7 +3,7 @@
 An airborne dodge that is a HeroStateJump child: it adds a velocity along a requested direction on top of
 the Jump air motion, with air control off. Miles enters it on `web_wings` at frame 7102 (test set 17:27 and
 19:57), where the air state tests stopped on its unknown driver vtable. Static RE from the exe (lead,
-2026-10-01); nothing ported yet.
+2026-10-01). Every driver and processor override is ported (see Port and tests); the entry vf33 is not.
 
 ## Classes (RTTI)
 
@@ -84,7 +84,19 @@ vf56. state_air_motion runs dodge frames in sessions that have both the vf41 `cr
 them as skipped. vf26 0x13889a0, vf29 0x1388970, vf50 0x1388550, OnEnter 0x1388420 and OnExit 0x13884f0 are ported
 (port/state/traversal_dodge.cpp, msm2/state_dodge.h; OnEnter's tail 0x11620e0 is zip::ManagerDodge). Exe oracle
 `state_dodge_oracle` (OnEnter, OnExit and vf50 with the Jump bases and the fall mode stubbed, both tails real):
-1,000,000 cases, 9,000,000 checks, 0 mismatches, 16/16 mutations caught. state_air_exit
+1,000,000 cases, 9,000,000 checks, 0 mismatches, 16/16 mutations caught.
+
+The processor's OnEnter 0x1387e10, OnExit 0x1387ff0, vf37 0x1388160 (vf39 = 9) and vf30 0x1388140 are ported in the
+same file (DodgeProcOnEnter, DodgeProcOnExit, DodgeProcStart, DodgeProcRate). OnEnter sets the hero graph's
+kDirection tag through the HeroState direction tag 0x119ed90 / 0x119e950 (port/state/direction_tag.cpp,
+msm2/state_direction.h; twelve processors call it): the request direction in the actor frame, North within
+45 degrees (cos 0.707) of forward, South within 45 degrees of back, else East or West; with the dodge's arguments
+there are no diagonals. `state_dodge_oracle` runs the processor functions from the exe with every engine callee
+stubbed and 0x119ed90 real: with the driver functions, 1,000,000 cases, 14,000,000 checks, 0 mismatches;
+processor mutations 18/19 (survivor: the limit 0.707 one ulp higher). `state_direction_oracle`: 0x119ed90 with
+0x119e950 stubbed (the local direction it passes), 0x119ed90 whole, and 0x119e950 alone, 1,000,000 cases,
+9,000,000 checks, 0 mismatches, mutations 9/10 (survivor equivalent: `m > 0` vs `m >= 0`, both zero return North
+first). state_air_exit
 runs dodge frames (dev/air_dodge 57,893 checks, 0 mismatches). state_fall_update runs them too (the prologue
 `DodgeFaceStick` before the hooked base vf41, with +0x3cc tracked per driver from OnEnter 0x1388420, which clears
 it): dev/air_dodge 73 Motion and 73 Update dodge calls, 0 mismatches. The prologue is untested in effect: on every
