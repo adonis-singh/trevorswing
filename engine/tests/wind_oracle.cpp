@@ -7,7 +7,8 @@
 // exe's own adds (explosions 0x12d2ba0, 0x12d2aa0, 0x12d2b10, 0x12d2c50 and the 0x1c61420 records 0x12d2830 adds).
 // Each frame: arena and globals are saved, the exe runs, the result is kept, all is restored and the translation
 // runs on the same memory (its globals are the mapped image's); arena and globals must be equal byte for byte.
-// Allocation, water height, river flow and the ped velocity are one fake for both sides.
+// Allocation, water height and river flow are one fake for both sides; the player ped's velocity is the game's
+// GetVelocity 0x1b826c0 on a fake ped (physics instance, collider and flags at random).
 //   tse_wind_oracle <GTA5_Enhanced.dump.exe> [cases]
 #include <cstdio>
 #include <cstdlib>
@@ -32,7 +33,7 @@ constexpr struct {
     {0x2fa6d90, 0x10, "viewport"},  {0x2fa8b60, 0x20, "buffers"},  {0x3d73c30, 0x8, "wind"},
     {0x3e31ac0, 0x10, "replay"},    {0x4152470, 0x10, "camera"},   {0x42eaaf0, 0x10, "scale"},
     {0x42eb690, 0x10, "origin"},    {0x434a958, 0x8, "player"},    {0x481e6fc, 0x10, "grid"},
-    {0x4710ad8, 0x1cb0, "weather"},
+    {0x4710ad8, 0x1cb0, "weather"},  {0x481dd50, 0x10, "zero"},
 };
 size_t windRegionBytes() {
     size_t n = 0;
@@ -80,18 +81,14 @@ void fakeRiverFlow(uint64_t position, uint64_t flow) {
     put<float>(flow, float(int(h & 0xffff) - 0x8000) * 1e-4f);
     put<float>(flow + 4, float(int(h >> 16) - 0x8000) * 1e-4f);
 }
-constexpr uint64_t kVelocityOffset = 0x300;  // the fake ped's velocity vector
-
 MS uint64_t exe_windAlloc(uint64_t size, uint64_t align) { return arenaAlloc(size, align); }
 MS uint32_t exe_windWaterHeight(uint64_t position, uint64_t height) { return fakeWaterHeight(position, height); }
 MS void exe_riverFlow(uint64_t position, uint64_t flow) { fakeRiverFlow(position, flow); }
-MS uint64_t exe_velocity(uint64_t entity) { return entity + kVelocityOffset; }
 
 struct OracleWindHost final : tse::wind::WindHost {
     uint64_t alloc(uint64_t size, uint64_t align) override { return arenaAlloc(size, align); }
     uint32_t waterHeight(uint64_t position, uint64_t height) override { return fakeWaterHeight(position, height); }
     void riverFlow(uint64_t position, uint64_t flow) override { fakeRiverFlow(position, flow); }
-    uint64_t entityVelocity(uint64_t entity) override { return entity + kVelocityOffset; }
 } g_windHost;
 
 struct State {
@@ -149,13 +146,15 @@ int main(int argc, char** argv) {
     auto coin = [&](int pct) { return int(rng() % 100) < pct; };
     auto uni = [&](float lo, float hi) { return lo + (hi - lo) * float((rng() >> 40) * (1.0 / (1ull << 24))); };
 
-    // the player: info [0x434a958] with the ped at +8; the ped's vtable (vf 0x388 the velocity), position +0x90,
-    // model info +0x20 (bounds z +0x38 / +0x48)
+    // the player: info [0x434a958] with the ped at +8; the ped's vtable (vf 0x388 GetVelocity), position +0x90,
+    // model info +0x20 (bounds z +0x38 / +0x48), physics instance +0x50 (+0x48 archetype with the type at +0x5c,
+    // +0x50 collider with the velocity at +0x80), velocities +0x210 / +0x300 / +0x4d0 and their flags
     g_host = HostState{};
     const uint64_t weather = at(0x4710ad8);
-    uint64_t info = arenaAlloc(0x10, 16), ped = arenaAlloc(0x400, 16), model = arenaAlloc(0x60, 16);
-    uint64_t vtable = arenaAlloc(0x400, 16);
-    put<uint64_t>(vtable + 0x388, reinterpret_cast<uint64_t>(&exe_velocity));
+    uint64_t info = arenaAlloc(0x10, 16), ped = arenaAlloc(0x1600, 16), model = arenaAlloc(0x60, 16);
+    uint64_t vtable = arenaAlloc(0x400, 16), inst = arenaAlloc(0x60, 16), arch = arenaAlloc(0x60, 16);
+    uint64_t collider = arenaAlloc(0x100, 16);
+    put<uint64_t>(vtable + 0x388, at(0x1b826c0));
     put<uint64_t>(ped, vtable);
     put<uint64_t>(ped + 0x20, model);
     put<uint64_t>(at(0x434a958), info);
@@ -185,6 +184,13 @@ int main(int argc, char** argv) {
         put<float>(at(0x42eaaf4), coin(20) ? 1.0f : uni(0, 2));
         put<float>(at(0x481e708), uni(-20, 300));
         for (auto& g : kGroups) put<uint8_t>(get<uint64_t>(at(0x3d73c30)) + g.at + 8, coin(50));  // spawn flag
+        put<uint64_t>(ped + 0x50, coin(70) ? inst : 0);
+        put<uint64_t>(inst + 0x48, coin(70) ? arch : 0);
+        put<uint32_t>(arch + 0x5c, coin(30) ? 0xd : uint32_t(rng() % 16));
+        put<uint64_t>(inst + 0x50, coin(70) ? collider : 0);
+        put<uint8_t>(ped + 0x14a2, uint8_t(rng()));
+        put<uint8_t>(ped + 0x1128, uint8_t(rng()));
+        put<uint8_t>(ped + 0x278, uint8_t(rng()));
         const bool player = coin(80);
         put<uint64_t>(info + 8, player ? ped : 0);
         float cx = uni(-4000, 4000), cy = uni(-4000, 4000), cz = uni(-50, 400);
@@ -197,7 +203,8 @@ int main(int argc, char** argv) {
                 put<float>(at(0x4152470) + 4 * k, cam[k] + uni(-1, 1));
                 put<float>(at(0x42eb690) + 4 * k, cam[k]);
                 put<float>(ped + 0x90 + 4 * k, pos[k]);
-                put<float>(ped + kVelocityOffset + 4 * k, coin(30) ? 0.0f : uni(-40, 40));
+                for (uint64_t v : {ped + 0x210, ped + 0x300, ped + 0x4d0, collider + 0x80})
+                    put<float>(v + 4 * k, coin(30) ? 0.0f : uni(-40, 40));
             }
             put<float>(at(0x2e97274), coin(5) ? 0.0f : uni(0.004f, 0.05f));
             put<uint32_t>(at(0x2e97268), uint32_t(rng()));

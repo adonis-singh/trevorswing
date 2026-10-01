@@ -19,8 +19,6 @@ struct WindHost {
     virtual uint32_t waterHeight(uint64_t position, uint64_t height) = 0;
     // river flow (x, y) at the position into *flow 0x3340d0
     virtual void riverFlow(uint64_t position, uint64_t flow) = 0;
-    // the player ped's velocity (entity vf 0x388), a pointer to the vector
-    virtual uint64_t entityVelocity(uint64_t entity) = 0;
 };
 extern WindHost* gWindHost;
 

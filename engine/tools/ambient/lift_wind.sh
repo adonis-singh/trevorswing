@@ -4,7 +4,7 @@
 #            [0x3d73c30] (0x1c5e8c0), points the weather's +0x1b60 slots at its disturbance groups and sizes them.
 #   12d1690: the wind update the weather update tail-calls: the weather's wind into the field, and its update
 #            0x1c5ec80.
-# The allocator and the world queries are cut to the WindHost (tse/wind.h) through engine/src/ambient/wind.cpp.
+# The allocator, water height and river flow are cut to the WindHost (tse/wind.h) through engine/src/ambient/wind.cpp.
 # Usage: lift_wind.sh (regenerate) | lift_wind.sh check (what in the trees does not translate)
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -24,8 +24,8 @@ update=(
   # water height at a position into *rdx (0 no water, 1 ocean, 2 river); the river flow there
   --call 'b0c0c0=g[0]=hostWaterHeight(g[1],g[2]);'
   --call '3340d0=hostRiverFlow(g[1],g[2]);'
-  # the player entity's velocity (entity vf 0x388), a pointer to the vector
-  --site '12d18e5=g[0]=hostEntityVelocity(g[1]);'
+  # the player ped's velocity: CPed vf 0x388 GetVelocity
+  --site '12d18e5=@1b826c0'
   # the disturbance group's add (vf 0x20) of the field's six groups
   --site '12d1958=@1c60e30,1c61120,1c61590,1c61b90'
   # the gust group's (vtable 0x2709c00) count and add on itself

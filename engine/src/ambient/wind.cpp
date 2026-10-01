@@ -22,7 +22,6 @@ WindHost* gWindHost = nullptr;
 uint64_t hostAlloc(uint64_t size, uint64_t align) { return gWindHost->alloc(size, align); }
 uint64_t hostWaterHeight(uint64_t position, uint64_t height) { return gWindHost->waterHeight(position, height); }
 void hostRiverFlow(uint64_t position, uint64_t flow) { gWindHost->riverFlow(position, flow); }
-uint64_t hostEntityVelocity(uint64_t entity) { return gWindHost->entityVelocity(entity); }
 
 namespace {
 #include "lifted/12cf417.inc"

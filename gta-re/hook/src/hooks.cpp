@@ -8,7 +8,7 @@
 #include "common.h"
 
 struct Term {
-    enum Op : uint8_t { Reg, Img, Crt, Add, Deref, Index } op;
+    enum Op : uint8_t { Reg, Img, Crt, Teb, Add, Deref, Index } op;
     uint8_t reg;
     bool entry;  // '@reg': register value at function entry (for post dumps)
     int64_t imm;
@@ -75,6 +75,8 @@ struct Parser {
             } else if (id == "crt" && !entry) {
                 resolve_crt();
                 out.push_back({Term::Crt, 0, false, 0});
+            } else if (id == "teb" && !entry) {
+                out.push_back({Term::Teb, 0, false, 0});
             } else {
                 int r = -1;
                 for (int i = 0; i < 16; i++)
@@ -147,6 +149,7 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
             case Term::Reg: v = (t.entry ? entry : cur).gpr[t.reg]; break;
             case Term::Img: v = g_image_base; break;
             case Term::Crt: v = (uint64_t)g_crt_thread_data(); break;
+            case Term::Teb: v = (uint64_t)NtCurrentTeb(); break;
             case Term::Add: v += (uint64_t)t.imm; break;
             case Term::Deref:
                 if (!readable(v, 8)) return false;

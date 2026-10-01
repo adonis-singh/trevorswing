@@ -40,6 +40,8 @@ one hook per address. Plus:
                                      `[[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18]`: the ped's physics level entry
     crt in an expression             the calling thread's ucrtbase thread data (Wine's struct __thread_data, rand
                                      seed at +0x1c), e.g. `pre crt crt 0x40`
+    teb in an expression             the calling thread's TEB, e.g. its slot of the game's TLS index 0x2e97518:
+                                     `pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x1000`
     when <expr> == <expr>            only calls where both expressions evaluate at entry and are equal are counted
                                      and recorded (e.g. `when rcx == [[img+0x434a958]+8]`: the player ped); with
                                      several when lines, calls where any of them holds
