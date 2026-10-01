@@ -4,7 +4,7 @@
   gta-re/record_testset.py [--sync] [name ...]     (default: every gta-re/pads/testset/*.pad)
 
 Needs a running gta-re session (gta-re/session.py start). Loads frame, loco, mbr and phys specs once, then per pad
-script: session.py reset, the gta plugin commands in <name>.gtactl if present (one per line), rec_start ts_<name>,
+script: session.py reset, 240 neutral frames, the gta plugin commands in <name>.gtactl if present (one per line), rec_start ts_<name>,
 script, wait_script, rec_stop. Sessions land in
 data/recordings/gta/ts_<name>. Health lines (GTA frame counter, hook call counts, CRC of the hooked prologues) go to
 data/gta-re/hooktest.log. --sync also loads mvsync (every tag synchronizer step) and records sync_<name>; hooks
@@ -54,6 +54,10 @@ def main():
         health("hooks-installed")
     for n in names:
         subprocess.run([sys.executable, str(REPO / "gta-re/session.py"), "reset"], check=True, capture_output=True)
+        # A walk stop only returns to idle (request e18018b8) ~150 frames after it starts, and never once a weapon is
+        # equipped, so the network would start the next session in a state the evaluator cannot know.
+        ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
+        ctl.send("wait_frames", "240")
         setup = PADS / f"{n}.gtactl"
         if setup.exists():
             for line in setup.read_text().splitlines():
