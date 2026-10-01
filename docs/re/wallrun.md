@@ -209,6 +209,16 @@ HeroStateWallRunBaseLocal slots +0xb8 / +0xc0, called from CheckTransitions with
   handle 0x34d2ae0(driver+0x140), +0x2c point, +0x38 normal, +0x44 t * M row 1 + M row 3, +0x50 a, +0x54 b,
   +0x58 |v| (scaled length: m = max(max(|z|, |y|), |x|), sqrt of the squares of v/m times m, 0 unless m > 0).
 
+## TryWallCrawlTransition 0x1427930(this) (ported, port/wallrun/tocrawl.cpp)
+
+CheckTransitions' LedgeCheck. L = wall probe ledge point 0xf509c0(W, &L) (false: no transition), A = actor
+position. Needs (L - A) . normal(+0x35c) >= -1.75 (NaN fails). Collision filter on the stack (0x2bcdee0 kind 3,
+actor excluded); side s = (n.x, 0, -n.z) normalized (scale m = max(|n.z|, max(|n.x|, 0)), unchanged unless
+m > 0). Sphere sweeps 0x2c00950 radius 0.32 on world [0x9f57530] from S = +0x344 + 0.62 n to E = L + 0.62 n: a hit
+fails; otherwise sweeps shifted by +-0.33 (s.z, 0, s.x) fail only when both hit. Then L.y = max(actor y + 0.75,
+L.y) (second position call) and [tm] vf+0x520 0x1123280(tm, &L, &+0x374, +0x140 handle, &+0x24c vel_dir)
+decides. The filter destructor 0x2bd6b90 runs on every exit after the filter is built.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`

@@ -143,3 +143,8 @@
   SSM_RequestState callee hooks (1cc3e8b); wallrun.spec also records the 0xa40 stamp source u32 0xc10e708.
   Not run yet: the test set has no wallrun.spec hooks, and dev/wallrun-dev3 failed at boot (no sound-mode
   line within 240 s); re-queued.
+- TryWallCrawlTransition 0x1427930 (CheckTransitions' LedgeCheck) ported, port/wallrun/tocrawl.cpp +
+  msm2/wallrun_tocrawl.h (a9d012e), in wallrun_lane_oracle with 7 more stubs (ledge point, collision filter,
+  sphere sweeps, tm vf+0x520): 200,000 cases, 219,454 sweeps, 50,178 crawl transitions; the oracle total is
+  1,200,000 checks, 0 mismatches. Mutations 20 of 27 caught, 7 equivalent (commutative sums, max orders that
+  only differ on NaN normals, which the distance gate already rejects). Exact gate and NaN position cases added.
