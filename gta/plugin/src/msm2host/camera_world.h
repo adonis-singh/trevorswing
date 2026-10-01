@@ -127,6 +127,33 @@ public:
 CameraTuning loadCameraTuning(const std::string& path);
 void saveCameraTuning(const CameraTuning& t, const std::string& path);
 
+// The HeroCameraManager calls of HeroStateWebZipLocal (vf19 entry effects 0x1394c10, vf21 exit 0x1395370) on the
+// host camera. 0x105f970 (+0x304), the zip camera mode 0x1061090, the entity TargetFacing 0x1060330 (+0x309) and
+// the exit's camera-system shake (cm vf 0xc0) are not part of the host camera.
+class ZipCamera {
+public:
+    ZipCamera(HostCamera& cam, const CameraTuning& t) : cam_(cam), t_(t) {}
+    // vf19 first call: 0xf7df50(FollowController, cm+0x788 mode, 1).
+    void entry() { cam_.forceMode(cam_.controller().mode, 1); }
+    struct Reaim {
+        bool f310;        // driver +0x310
+        bool called;      // 0x105fce0 was called: +0x28c = handle
+        uint32_t handle;  // 1 when override slot 0 took the TargetSettle, 0 when the gate refused
+    };
+    // vf19 after its +0x309, 0x105e270 (true: the host camera is the active one) and +0x30d gates: the re-aim
+    // (WebZip_CameraReaim; the ground asset's DefaultPitch, the camera matrix as vf16 reads it, SwingCam) into slot 0
+    // (0x105fce0), then, when the slot took it, SwingCam 0xf745e0 and 0x105f7f0 at `time`. Throws for +0x2fc / +0x2fd
+    // (the direction to the entity target).
+    Reaim reaim(const msm2::Vec3& dir, bool toEntity, bool f305, double time);
+    // vf21: 0xf7bfc0(FollowController, 1); with tweak (vf21's actor / driver / mode 8 test), SwingCam 0xf745f0
+    // {1.6, 1.33, -1, -20, 1.5, -8, -25, 8}.
+    void exit(bool tweak);
+
+private:
+    HostCamera& cam_;
+    const CameraTuning& t_;
+};
+
 class GtaCameraWorld final : public CameraWorld, private cam::CameraConfigs {
 public:
     // image: the game image base default_cfg is relative to (the recording's in tests; any fixed value on the host).

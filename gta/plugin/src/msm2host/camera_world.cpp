@@ -1,6 +1,7 @@
 #include "camera_world.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -220,6 +221,33 @@ void GtaCameraWorld::moverConfig(cam::MoverConfigSet& set, cam::MoverConfigState
     for (int i = 0; i < CameraTuning::kSticks; i++) s[i] = t_.stick_addr[i] ? &t_.sticks[i] : nullptr;
     set = {s[0], s[1], s[2], s[3], s[4], s[5], s[6]};
     st.flag = (h_.macro & 0x10000) != 0;
+}
+
+ZipCamera::Reaim ZipCamera::reaim(const msm2::Vec3& dir, bool toEntity, bool f305, double time) {
+    if (toEntity) unhosted("web-zip camera re-aim toward an entity target (+0x2fc / +0x2fd)");
+    const cam::SwingCam& s = cam_.controller().swingcam;
+    cam::WebZipReaimIn in{};
+    in.dir = dir;
+    in.f305 = f305;
+    in.camera = cam_.matrix();
+    in.default_pitch = t_.assets[0].VelocityFollowData.DefaultPitch;
+    in.swing_flag = s.was_active;
+    in.sc_w = s.pclamp_w;
+    in.sc_pitch = s.pclamp_pitch;
+    const cam::WebZipReaimOut o = cam::WebZip_CameraReaim(in);
+    Reaim r{o.f310, o.add, 0};
+    if (!o.add) return r;
+    if (!cam_.settleSlot(0, o.desc, time)) return r;
+    r.handle = 1;
+    cam_.swingPitchToTarget();
+    cam_.followerInputNow(time);
+    return r;
+}
+
+void ZipCamera::exit(bool tweak) {
+    cam_.clearMode(1);
+    if (tweak) cam_.swingZOverride({std::bit_cast<float>(0x3fcccccdu), std::bit_cast<float>(0x3faa3d71u), -1.0f, -20.0f,
+                                    1.5f, -8.0f, -25.0f, 8.0f});
 }
 
 void GtaCameraWorld::target(cam::CameraTargetGame& g) {
