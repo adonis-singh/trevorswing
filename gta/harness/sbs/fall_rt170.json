@@ -6,10 +6,9 @@
     "x": -337.5,
     "y": -809.5,
     "z": 53.8,
-    "heading": 241.9,
-    "edge_back": 4.0
+    "heading": 241.9
   },
-  "spot_source": "high_swings' spot (same opening: camera turn, A + stick at script frame 90 off the roof edge); then free fall with RT at 170 (GOAL free fall into swing). Rerun sbs_spot.py once dev/peter_fall_rt170 is re-recorded with this pad",
+  "spot_source": "high_swings' spot (same opening: camera turn, A + stick at script frame 90 off the roof edge); then free fall with RT at 170 (GOAL free fall into swing)",
   "clock": [
     14,
     0
