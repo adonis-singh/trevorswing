@@ -3,13 +3,13 @@
 ## Handoff
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
-- Test set: `data/recordings/testset/` = 18 sessions recorded 00:50-01:36 (31.5 GB). A full re-record started
-  02:52 (tmux `harness-rec`, single run, log data/scratch/harness/testset.log) with the union of the 02:52
-  specs (incl. stick.spec, dropoff.spec, state-machine 4da1c80) and 19 sessions (+ fall_rt150n); it swaps
-  into `testset/` and rewrites tests/testset.txt at the end (about 05:15; ~3.1 GB per long session).
-  Then: post sizes/problems, run input_stick + input_pad, tell testset-verify.
-- Next re-record (after testset-verify's run on the 02:52 set): input.spec, volumes' lp_ref/lp_refoff,
-  abilities' web_wings session + spec are already committed and join automatically.
+- Test set: `data/recordings/testset/` = 19 sessions recorded 02:52-05:13 with the 02:52 specs (42.38 GB,
+  65,578 frames; log data/scratch/harness/testset-0513.log). 18 are in tests/testset.txt (7ca3abb):
+  point_launch failed its check (Swing 2 < 3; the replay drifted into web-zips and wall runs).
+- Next re-record started 05:2x (tmux `harness-rec`, log data/scratch/harness/testset.log): 21 sessions
+  (+ web_wings and one more) with input.spec, volumes' lp_ref/lp_refoff, camera-port's camera.spec. Swaps
+  at the end (~08:00). Then: post sizes/problems, run input_stick + input_pad, tell testset-verify.
+  If point_launch fails again, look at the replay drift (pad timing vs frame rate under the bigger union).
 - Works: hook DLL (installed) with `callers` (real return address through tail jumps) + up to 4 hooks per
   address, recorder starts at a frame boundary; `msm2.py record [--video]`; lock ownership + queue;
   `record_testset.py`; video capture + map; `sidebyside.py`; `ctest_table.py`.
