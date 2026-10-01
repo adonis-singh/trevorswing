@@ -788,7 +788,8 @@ struct MoveW final : wc::MoveWorld {
         return msm2::stick::StickDirection(b, up, msm2::stick::SnapAngle(ang, 1.05f, 4, 0.0f));
     }
     // Driver +0x118 is the HeroCameraManager: its matrix is the host camera; its mode and target requests are for
-    // MSM2's camera, which the host does not run (STAND-IN no-ops), and its vf+0xb0 hold is 0 (STAND-IN).
+    // MSM2's camera, which the host does not run (STAND-IN no-ops). Its vf+0xb0 0x1059910 returned 0 in 47/47
+    // recorded calls (dev/wallcrawl-3..5).
     float ObjHold() override { return 0.0f; }
     Mat4 ObjXform() override { return m.f->camera; }
     float AnimTime() override { return m.graph.LayerTime(0); }

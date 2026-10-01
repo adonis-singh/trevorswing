@@ -12,18 +12,18 @@
 // STAND-IN, surface issue), driver batch B, shared batch B (assumed).
 //
 // The hero graph is SwingAnim::heroGraph() (advanced by the host before the states); its data must carry the crawl
-// classes and the event payload types the states query (anim/graph_data.py EVENT_TYPES). Root motion over a time range is
-// SwingAnim::rootMotion. Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): MoveProcessorGroundStandard (the
-// hero moves by the state's displacement, its up turns toward the surface normal at the crawl config's turn rate,
-// and a ray along -up puts the feet on the surface), the clip records at instance +0x3d0 and the instance
-// parameters 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops), WallCrawlTracker (+0x50 0,
-// +0x58 kept), the body processor's +0x160 (0), mover +0x6dc (a signed contact time from a ray along up: seconds on
-// the surface, negative seconds off it; -1 at the air entry) and the HeroCameraManager (driver +0x118: the host
-// camera's matrix, mode and target requests dropped, hold 0). The tracker answers are the recorded ones (dev/wallcrawl-4: TrackerReady 0xf310a0
-// false, TrackerQuery 0xf31e30 false, TrackerSteer 0xf31670 unchanged). GTA walls have no entity transform (entity
-// space is world space) and no crawl cylinders. The transitions to states the host does not run decline:
-// WallCornerHunter's ToStand (not ported), perch, corner, web zip, wall run, ground jump and the rest of Move's and
-// Idle's TM slots.
+// classes and the event payload types the states query (anim/graph_data.py EVENT_TYPES). Root motion over a time range
+// is SwingAnim::rootMotion. Not MSM2 here (each marked STAND-IN in wallcrawl.cpp): MoveProcessorGroundStandard (the
+// hero moves by the state's displacement, its up turns toward the surface normal at the crawl config's turn rate, and a
+// ray along -up puts the feet on the surface), the clip records at instance +0x3d0 and the instance parameters
+// 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops), WallCrawlTracker (+0x50 0, +0x58 kept),
+// the body processor's +0x160 (0), mover +0x6dc (a signed contact time from a ray along up: seconds on the surface,
+// negative seconds off it; -1 at the air entry) and the HeroCameraManager (driver +0x118: the host camera's matrix;
+// mode and target requests dropped). Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
+// TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
+// transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
+// decline: WallCornerHunter's ToStand (not ported), perch, corner, web zip, wall run, ground jump and the rest of
+// Move's and Idle's TM slots.
 // MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
 #pragma once
 #include <cstdint>
