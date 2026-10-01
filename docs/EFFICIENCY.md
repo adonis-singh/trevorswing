@@ -36,9 +36,10 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
         (`git diff -- <own paths>` applied in the worktree, then `git checkout -- <own paths>` in main).
         `swarm/run.sh` keeps starting agents in the repo root; the first thing each turn does is `cd
         data/worktrees/<name>`. Game, heavy and headcheck locks stay in `data/locks` (shared by the symlink).
-- [~] 2. GTA instance priority (rule in AGENTS.md 22:00, enforced by `gtalock.py want` since 9964cf6c; gta5b open): `sidebyside` (renders, READY candidates) takes gta5 ahead of recordings;
-      recordings wait if sidebyside is queued. Second GTA instance (`gta5b`, same recipe as msm2b) for
-      recordings. (gta-host for gta5b; rule effective now)
+- [x] 2. GTA instance priority (rule in AGENTS.md 22:00, enforced by `gtalock.py want` since 9964cf6c): `sidebyside` (renders, READY candidates) takes gta5 ahead of recordings;
+      recordings wait if sidebyside is queued. Second GTA instance for recordings: `GTA_INSTANCE=gta5b`
+      (254cb758, 093c2b2c; gta/harness/gtalock.py, docs/log/gta-host.md), booted next to gta5 in
+      demo14-20261001-221442. (gta-host)
 - [ ] 3. Test sets: one full record per day with the union of all specs; new specs get a short dev
       session, not a new 125 GB set. Verification runs pin one set and finish. (msm2-harness, testset-verify)
 - [ ] 4. Harness has one writer: `msm2.py`, the hook DLL, specs/testset layout, record_testset change
@@ -77,7 +78,8 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
 - RAM: 62 GB + 62 GB zram swap, 20-25 GB swap in use all day, swappiness 150. The cgroup cap works
   (0 earlyoom kills today). Fine.
 - GPU0 (5090): 57 C, 20-40 % busy, 15 of 32 GB. Both games and the engine run here. Fine.
-- [~] H1. GPU1 (8df14e0c pins both launchers to the 5090: gamescope --prefer-vk-device + DXVK/VKD3D filter; verify no NVRM NO_MEMORY after the next boots) (3060, 12 GB): NVRM out-of-memory 13 times today (19:29-21:13), always when both games
+- [~] H1. GPU1 (8df14e0c pins both launchers to the 5090: gamescope --prefer-vk-device + DXVK/VKD3D filter; verify no NVRM NO_MEMORY after the next boots; 22:20:10 one burst on both GPUs from system_mem.c, i.e. host RAM
+      at 17-21 GB swap, not VRAM) (3060, 12 GB): NVRM out-of-memory 13 times today (19:29-21:13), always when both games
       plus an engine job start together. Something is landing on the 3060 by default (no process is
       pinned to it now; the errors come in bursts at session starts). Pin everything to GPU0
       (VK_ICD / gamescope --prefer-vk-device 10de:2b85 in run-gta5.sh, run-msm2.sh, tse_game) or use
