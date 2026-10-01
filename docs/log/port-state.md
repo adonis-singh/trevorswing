@@ -6,25 +6,21 @@
   state for the GTA free-fall handover. Owns `port/state/`, `port/include/msm2/state*.h`, `tests/state/`,
   `harness/hook/specs/testset/state-machine.spec`, `docs/re/swing-state-machine.md`,
   `docs/re/swing-release.md`, this log.
-- Ported (bit-exact, `msm2::state`), 15 difftests `state_*` (tests/state/CMakeLists.txt):
+- Ported (bit-exact, `msm2::state`), 16 difftests `state_*` (tests/state/CMakeLists.txt):
   - Swing: ComputeRelease 0x1338830, HeroStateSwingLocal CheckTransitions 0x1330070 / Update 0x133bf70 /
     OnEnter 0x132f260 / OnExit 0x1330b80, InitVelocity 0x13371b0, HeroStateSwing processor OnEnter
     0x1328600 / OnExit 0x1328fd0, TM TransitionSwing 0x1119d70, TransitionSwingJump 0x111a4b0.
   - Air: HeroStateJumpLocal CheckTransitions 0x12e8950 and the Fall wrapper 0x12d3260; air motion vf41
     0x12eb300 with its driver virtuals; FallLocal per-frame (0x12d4640, JumpLocal_Motion 0x12f0380,
     JumpLocal_Update 0x12f08d0, DiveInput 0x12d3750, ...); TransitionFall 0x1103dc0; Jump/Fall driver
-    OnEnter 0x12e82d0 / 0x12d2db0; HeroStateFall processor (activation, OnEnter 0x12d1540, OnExit
-    0x12d1740, batches 0x12df410 / 0x12df970).
+    OnEnter 0x12e82d0 / 0x12d2db0 and OnExit 0x12e8050 / 0x12d2f60; HeroStateFall processor (activation,
+    OnEnter 0x12d1540, OnExit 0x12d1740, batches 0x12df410 / 0x12df970).
   - Release chain inside CheckTransitions / OnExit: AutoRelease 0x1339930, ChooseReleaseAnim 0x1338120,
     ReleaseMomentum 0x1338550 (2026-10-01 03:00 entry).
-- Status on the 18-session test set (2026-10-01 01:45-02:15): all 15 tests 0 mismatches except
-  state_fall_proc HeroStateFall_OnEnter (4 mismatches: graph +0x74 bit 2 set by an anim var setter before
-  the anim request). Fix cafcd6d (g74 dumps on anim_setvar / anim_setvari / fn_28ceaf0) needs the next
-  test-set re-record; until then state_fall_proc aborts on the missing dump. Verify on
-  `dev/port-state-dev5`.
-- 2026-10-01 03:00: the release chain needs the `ab` (CheckTransitions), `smc0/sms0/sma0` (OnExit) dumps
-  and the ChooseReleaseAnim hooks from 4da1c80, so state_swing_exit and state_swing_onexit abort on test-set
-  recordings made before the 02:52 re-record. All 15 pass on `dev/port-state-ar1`.
+- Status (2026-10-01 07:00): the 15 older tests pass on all 18 sessions of the 02:52 re-record (06:20
+  entry). state_air_onexit (Jump/Fall driver OnExit) passes on `dev/port-state-aoe1`; its dumps (6fa8f91)
+  are not in the re-record that started 06:45, so the 18-session check is the run after it (testset-verify
+  runs every difftest on each set). Uncovered branches are listed in the 06:20 and 06:55 entries.
 - Host Fall seeding: docs/re/swing-state-machine.md "Host seeding of a Fall entry", "Seeding a Fall
   entry: processor fields", and "Free fall into swing, as recorded".
 - Not recorded: see the per-function lists in the dated entries below (e.g. OnEnter flags 2 / 0x100,
