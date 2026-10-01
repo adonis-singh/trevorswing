@@ -259,6 +259,7 @@ public:
           overLedgeTun_(loadOverLedgeTuning(overLedgePath)),
           overLedge_(*overLedgeTun_) {
         jumpEnv_.o = this;
+        groundEnv_.o = this;
         launchHost_.o = this;
         zipHost_.o = this;
         crestHost_.o = this;
@@ -280,7 +281,48 @@ public:
 
     const char* name() const override { return "msm2swing+msm2air"; }
 
+    bool ground(bool first, float dt, const Pad& pad, const Seed& s, World& world) override {
+        if (first) reset(s, world);
+        world_ = &world;
+        cq_.world = &world;
+        dt_ = dt;
+        now_ += dt;
+        ++frame_;
+        prevPos_ = pos_;
+        pos_ = s.pos - kUp * kPedOrigin;
+        vel_ = s.vel;
+        forward_ = s.forward;
+        cam_ = s.camera;
+        pad_ = pad;
+        inputNow_ += dt;
+        input_->frame(rawPad(pad), inputNow_, dt);
+        setActor(pos_, forward_);
+        tmInput();
+        moverFrame();
+        trackerFrame();
+        groundJumpReq_ = false;
+        groundJumpCheck();
+        batchFrame(false);
+        moverDt_ = dt;
+        return groundJumpReq_;
+    }
+
     void enter(const Seed& s, World& world) override {
+        if (groundJumpReq_) {
+            groundJumpReq_ = false;
+            placeCamera(s.camera);
+            air_.enterJumpData(groundJump_.type, groundJump_, airFrame());
+            move_ = Move::Jump;
+            zip_.stateChanged(ZipState::Jump);
+            return;
+        }
+        reset(s, world);
+        air_.enterFall(airFrame(), nullptr);
+        move_ = Move::Fall;
+        zip_.stateChanged(ZipState::Fall);
+    }
+
+    void reset(const Seed& s, World& world) {
         world_ = &world;
         cq_.world = &world;
         now_ = s.airTime;
@@ -316,24 +358,8 @@ public:
         crawl_->reset();
         crawlNext_ = CrawlNext::None;
         meleeHold_ = -1;
-        RayHit h;
-        if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
-            groundJump_ = now_;
-            air_.enterJump(airFrame());
-            // STAND-IN for TransitionGroundJump 0x110f620's tracker calls on its branch at 0x111008a with x = 0.5,
-            // the value of every plain ground jump in dev/tracker-upd-1: SetReleaseBlend(0.6x, x + 0.07),
-            // SetF3d0(0.6x), SetF3d8(0.6x).
-            msm2::tracker::SetReleaseBlend(tracker(), trackerHost_, 0.5f * 0.6f, 0.5f + 0.07f);
-            msm2::tracker::SetF3d0(tun_->trk, timersHost_, 0.5f * 0.6f);
-            msm2::tracker::SetF3d8(tun_->trk, timersHost_, 0.5f * 0.6f);
-            move_ = Move::Jump;
-            zip_.stateChanged(ZipState::Jump);
-        } else {
-            groundJump_ = -1e30;  // no MSM2 ground jump before a mode entry in the air
-            air_.enterFall(airFrame(), nullptr);
-            move_ = Move::Fall;
-            zip_.stateChanged(ZipState::Fall);
-        }
+        st::TmSet<float>(tm(), 0xa8c, 1e30f);  // seconds since the last TransitionGroundJump: none
+        runMomentum_ = {0.0f, 0.0f, 0.0f};
     }
 
     Output step(float dt, const Pad& pad, const Observed& obs, World& world) override {
@@ -379,15 +405,8 @@ public:
         msm2::wallprobe::WallBasis crawlBasis;
         if (crawl_->wallBasis(crawlFrameIn(), crawlHost_, &crawlBasis)) wallRun_->probeBasis(crawlBasis);
         wallRun_->probeFrame(wallRunFrameIn());
-        // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
-        const bool jumpState = !grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
-                                              move_ == Move::SwingJump || move_ == Move::LaunchAir);
-        air_.tmUpdate(dt, now_, moverMode716(), jumpState);
-        float mover6dc;
-        std::memcpy(&mover6dc, mover_ + 0x6dc, 4);
-        const msm2::tracker::FrameIn fin{dt_, true, reinterpret_cast<const uint8_t*>(&tm()), mover6dc, tun_->cfg, false,
-                                         false};
-        msm2::tracker::Frame(tun_->trk, frameHost_, trackerHost_, timersHost_, fin);
+        batchFrame(!grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
+                                  move_ == Move::SwingJump || move_ == Move::LaunchAir));
         vel_ = disp_ * (1.0f / dt);
         moverDt_ = dt;
         // MSM2 issues the floor probes on a job after the hero update, from the matrix the next collect reads.
@@ -419,6 +438,16 @@ public:
     }
 
 private:
+    // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
+    void batchFrame(bool jumpState) {
+        air_.tmUpdate(dt_, now_, moverMode716(), jumpState);
+        float mover6dc;
+        std::memcpy(&mover6dc, mover_ + 0x6dc, 4);
+        const msm2::tracker::FrameIn fin{dt_, true, reinterpret_cast<const uint8_t*>(&tm()), mover6dc, tun_->cfg, false,
+                                         false};
+        msm2::tracker::Frame(tun_->trk, frameHost_, trackerHost_, timersHost_, fin);
+    }
+
     msm2::SwingDriver& d() { return *reinterpret_cast<msm2::SwingDriver*>(drv_); }
     st::SwingLocal& s() { return *reinterpret_cast<st::SwingLocal*>(drv_); }
     an::SwingAnimProc& p() { return *reinterpret_cast<an::SwingAnimProc*>(proc_); }
@@ -601,7 +630,7 @@ private:
     // probe length: at most 50.09 at the test set's TransitionAirDive calls) and the last facing (+0x680).
     // +0x278 (with ground y +0x25c) is 0 at every recorded TransitionAirDive call. +0x6dc is MSM2's signed contact
     // time (seconds on the ground, negative seconds off it: -0.0833 at the recorded run walk-offs); STAND-IN: on the
-    // ground means within 0.3 m above the ray's ground.
+    // ground means within 0.3 m above the ray's ground. STAND-IN: the ground normal +0x2e0 stays the snapshot's up.
     void moverFrame() {
         mover().prev_pos = mover().pos;
         mover().pos = pos_;
@@ -937,7 +966,7 @@ private:
         f.ltDown = input_->down(msm2::zip::kActAim, true);
         f.tm7c0 = static_cast<uint32_t>(tm().f7c0);
         f.tm7d0 = tm().f7d0;
-        f.tmA8c = static_cast<float>(now_ - groundJump_);  // HTM +0xa8c: TransitionGroundJump zeroes it, 0x113cf10 adds dt
+        f.tmA8c = st::TmGet<float>(tm(), 0xa8c);
         const uint8_t* tmb = reinterpret_cast<const uint8_t*>(&tm());
         f.htm387d0 = (tmb[0x801] >> 6) & 1;
         f.htm389b0 = (tmb[0x7ff] >> 2) & 1;
@@ -2189,6 +2218,100 @@ private:
         void JumpEvent() override { o->input_->consume(kActJump, 0.0f, 0, false); }
     };
 
+    // ---- ground jump: HeroStateRun vf45 0x1305920 and HeroStateIdle vf20 0x1363bf0 -> TransitionGroundJump 0x110f620
+
+    void groundJumpCheck() {
+        float gap;
+        std::memcpy(&gap, mover_ + 0x6dc, 4);
+        // ground() runs only while GTA's ped is on the ground: MoverStandard +0x45c (in the air) is 0. The tracker's
+        // jump type global 0xb22e03c is never read: TrackerTarget is false.
+        const st::GroundJumpWorld w{false, false, gap, trkF(0x2fc), airTun_->stickMin,
+                                    air_.jumpTemplate(kJumpGround).typeId, 0};
+        // STAND-IN for MSM2's choice of ground state: Run with the stick out of the dead zone, else Idle.
+        if (tm().f7d4 > airTun_->stickMin) {
+            st::RunJumpIn in{};
+            // STAND-IN for Run +0x241 (sprinting): the sprint action held, HTM +0x802 bit 6.
+            in.sprint = (reinterpret_cast<const uint8_t*>(&tm())[0x802] >> 6) & 1;
+            in.cache1c0 = false;
+            // Run's motion processor ran GTA's last step; STAND-IN: Run +0x144 is never 3.
+            runMomentum_ = in.sprint ? st::SprintMomentum(runMomentum_, pos_ - prevPos_, forward_, dt_,
+                                                          airTun_->sprintMomentum)
+                                     : Vec3{0.0f, 0.0f, 0.0f};
+            in.move = runMomentum_;
+            in.facing = forward_;
+            in.maxAngle = airTun_->sprintAngleMax;
+            in.sprintMove = airTun_->sprintMoveStart;
+            const st::RunJump j = st::RunJumpRequest(in, groundEnv_);
+            st::TransitionGroundJump(tm(), j.type, 0x22, nullptr, &j.data, 0.2f, w, groundEnv_);
+        } else {
+            runMomentum_ = {0.0f, 0.0f, 0.0f};  // Run OnEnter 0x13022e0 from Idle
+            st::TransitionGroundJump(tm(), kJumpStand, 0x22, nullptr, nullptr, 0.2f, w, groundEnv_);
+        }
+    }
+
+    struct GroundEnvImpl final : st::GroundJumpEnv, st::RunJumpEnv {
+        Ported* o = nullptr;
+        [[noreturn]] static void unhosted(const char* what) {
+            throw std::runtime_error(std::string("ground jump: not hosted: ") + what);
+        }
+        st::JumpMotionConfig MotionConfig(uint32_t type) override {
+            const uint8_t* tb = reinterpret_cast<const uint8_t*>(&o->tm());
+            if (((tb[0x7ff] >> 2) & 1) || ((tb[0x801] >> 6) & 1)) unhosted("0xf3c0d0 override data");
+            if (type == kJumpGround || type == kJumpStand) return o->airTun_->standMotion;
+            if (type == kJumpSprint) return o->airTun_->sprintMotion;
+            unhosted("0xf3c0d0 jump type");
+        }
+        float StickInput() override { unhosted("0x144da50 (type 0x1c)"); }
+        uint32_t TraversalAnim(uint32_t) override { unhosted("0x107db10 traversal anim"); }
+        bool OverrideAnim(uint32_t*) override { unhosted("component 0xb1f3fb0 (type 0x2a)"); }
+        float HeroGravity() override { return o->tun_->heroGravity; }
+        bool JumpPressed(float window) override { return o->input_->pressed(kActJump, window); }
+        bool InputBuffered() override { return false; }  // [tm+0x48]+0x50 is null in the host
+        int32_t DebugChargeAction() override { return 0; }
+        bool ActionDown(uint32_t action) override { return o->input_->down(action, true); }
+        bool ChargeReady() override { unhosted("0xf30f00 charge ready"); }
+        bool JumpPressedAlt() override { unhosted("0x10569d0"); }
+        // STAND-IN: the target 0x1087f70 checks ([HeroPointerCache+0x168]) is not hosted; no recorded ground jump
+        // has its type 0x3d.
+        bool TargetInRange() override { return false; }
+        bool VolumeJump() override { return false; }  // no jump volumes in LS
+        bool ComboModes24() override { unhosted("0x1069280 combo modes"); }
+        bool ChargeState() override { unhosted("tm vf+0x5c0 charge state"); }
+        void TrackerStickCone() override { unhosted("0xf330b0 tracker stick cone"); }
+        bool TrackerTarget() override { return false; }  // the host never sets tracker +0xfc
+        int32_t TrackerMode() override { unhosted("0xf30360 tracker mode"); }
+        bool RequestTrackerJump(const st::TrackerJumpRequest&) override { unhosted("tracker jump request"); }
+        st::GroundJumpSpeed SpeedConfig(uint32_t type) override {
+            if (type == kJumpGround || type == kJumpStand) return o->airTun_->standSpeed;
+            if (type == kJumpSprint) return o->airTun_->sprintSpeed;
+            unhosted("0xf3c610 jump type");
+        }
+        Vec3 PlanarVelocity() override { return st::MoverPlanarVelocity(o->smover()); }
+        Vec3 NormalVelocity() override { unhosted("0x1137ac0 normal velocity"); }
+        Vec3 MoverVf78() override { unhosted("mover vf+0x78"); }
+        bool ChargeLaunch(st::SwingJumpData&, float) override { unhosted("0x1135770 charge launch"); }
+        void Event(uint32_t) override {}  // audio and effect events: nothing in the host listens
+        bool RequestJump(const st::FallData& d) override {
+            o->groundJump_ = d;
+            // STAND-IN for the ground states' layer-0 classes: in MSM2 Idle and Run hold layer 0, so the jump class
+            // starts at phase 0. The host's ground is GTA's and layer 0 may still hold the last jump's class: the
+            // request is forced (+0x9a bit 0).
+            o->groundJump_.f9a |= 1;
+            o->groundJumpReq_ = true;
+            return true;
+        }
+        void SetReleaseBlend(float a, float b) override {
+            msm2::tracker::SetReleaseBlend(o->tracker(), o->trackerHost_, a, b);
+        }
+        void SetF3d0(float x) override { msm2::tracker::SetF3d0(o->tun_->trk, o->timersHost_, x); }
+        void SetF3d8(float x) override { msm2::tracker::SetF3d8(o->tun_->trk, o->timersHost_, x); }
+        void SetF3f0(float) override { unhosted("0xf32d20"); }
+        bool InputHeld() override { return false; }  // [tm+0x50] +0xe38, as JumpEnv::HeroE38
+        void Consume() override { o->input_->consume(kActJump, 0.0f, 0, false); }
+        bool Blocked() override { return msm2::abilitylock::Locked(o->lock_, 6, o->now_); }
+        Vec3 MoverVelocity() override { return o->moverVel(false); }
+    };
+
     // ---- SwingProcEnterEnv (processor OnEnter 0x1328600)
 
     float ArcAngles(const Vec3& pivot, const Vec3& pos, const Vec3& vel, float* tilt) override {
@@ -2321,7 +2444,10 @@ private:
     ZipHostImpl zipHost_;
     NoZipPoints zipPoints_;
     float fov_ = 0.0f;  // MSM2 lens FOV, degrees
-    double groundJump_ = -1e30;
+    GroundEnvImpl groundEnv_;
+    st::FallData groundJump_{};   // TransitionGroundJump's HeroStateJump request
+    bool groundJumpReq_ = false;  // ground() requested it this frame
+    Vec3 runMomentum_{};          // Run +0x24c
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
     HostWings wings_;
     // The state the glide's CheckTransitions requested, entered after its OnExit.

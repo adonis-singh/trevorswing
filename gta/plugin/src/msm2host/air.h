@@ -20,6 +20,7 @@
 #include "msm2/state_air_motion.h"
 #include "msm2/state_fall.h"
 #include "msm2/state_fall_enter.h"
+#include "msm2/state_ground_jump.h"
 #include "msm2/state_wall_attach_jump.h"
 #include "msm2/tracker.h"
 #include "msm2/tracker_fall.h"
@@ -37,9 +38,12 @@ class SwingAnim;
 // kJumpLaunch is the web zip's exit jump; kJumpPointLaunch is the point launch's jump 0x12df2d0(data, 0x2c); kJumpAirTrick
 // is HeroStateAirTrick2Local; kJumpWall is the wall jump off a wall run (TransitionJump 0x1111680); kJumpOverLedge is
 // HeroStateJumpOverLedgeLocal and HeroStateWallRunTopCrestLocal; kJumpWallAttach is the jump off a wall crawl (TM vf90
-// 0x1112330); kJumpMeleeAir is HeroStateMeleeAirLocal, the swing kick's windup.
+// 0x1112330); kJumpMeleeAir is HeroStateMeleeAirLocal, the swing kick's windup. kJumpGround, kJumpSprint and kJumpStand are
+// TransitionGroundJump's from Run (vf45 0x1305920) and Idle (vf20 0x1363bf0).
 enum : uint32_t {
     kJumpGround = 0,
+    kJumpSprint = 1,
+    kJumpStand = 3,
     kJumpOverLedge = 7,
     kJumpFall = 0xb,
     kJumpSwing = 0x11,
@@ -63,7 +67,8 @@ struct AirTuning {
         msm2::state::AirCfg3 cfg3;
         alignas(16) uint8_t proc[0x4e8];
     };
-    Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir;
+    Kind swingJump, jump, fall, launchJump, pointLaunchJump, airTrick, wallJump, overLedge, wallAttach, meleeAir,
+        sprintJump, standJump;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -72,6 +77,10 @@ struct AirTuning {
     msm2::tracker::FallSpeedConfig fallSpeed;  // HeroTraversalConfig +0x68..+0x77
     msm2::state::JumpMotionConfig wallAttachMotion;  // 0xf3c0d0(actor, 0x18)
     msm2::state::JumpSpeedConfig wallAttachSpeed;    // 0xf3c610(actor, 0x18)
+    msm2::state::JumpMotionConfig standMotion, sprintMotion;  // 0xf3c0d0(actor, 0 and 3 / 1)
+    msm2::state::GroundJumpSpeed standSpeed, sprintSpeed;     // 0xf3c610(actor, 0 and 3 / 1)
+    msm2::state::SprintMomentumConfig sprintMomentum;  // HeroTraversalConfig +0x1cc0 (SprintJumpMomentum)
+    float sprintAngleMax, sprintMoveStart;              // +0x1cd0, +0x1cd4
     alignas(16) uint8_t mover[0x690];
     // tools/airdive_tuning.py snapshot (.tad next to the .tsair).
     struct Dive {
@@ -244,8 +253,6 @@ public:
 
     // HeroStateSwingJump from TransitionSwingJump's request (the release frame).
     void enterSwingJump(const msm2::state::SwingJumpRequest& r, const AirFrame& f);
-    // STAND-IN for TransitionGroundJump: the recorded ground jump's data with the ped's horizontal velocity.
-    void enterJump(const AirFrame& f);
     // The recorded jump data of jump type `type`, for callers that build their own HeroStateJump request.
     msm2::state::FallData jumpTemplate(uint32_t type) const;
     // HeroStateJump OnEnter with jump data `d` of jump type `type`.

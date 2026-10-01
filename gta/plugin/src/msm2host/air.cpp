@@ -662,6 +662,8 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpOverLedge: return overLedge;
         case kJumpWallAttach: return wallAttach;
         case kJumpMeleeAir: return meleeAir;
+        case kJumpSprint: return sprintJump;
+        case kJumpStand: return standJump;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
@@ -693,11 +695,11 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR008", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR009", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
     for (AirTuning::Kind* k :
          {&t->swingJump, &t->jump, &t->fall, &t->launchJump, &t->pointLaunchJump, &t->airTrick, &t->wallJump,
-          &t->overLedge, &t->wallAttach, &t->meleeAir}) {
+          &t->overLedge, &t->wallAttach, &t->meleeAir, &t->sprintJump, &t->standJump}) {
         take(k->drv, sizeof k->drv);
         take(k->data, sizeof k->data);
         take(k->cfg39, sizeof k->cfg39);
@@ -718,6 +720,13 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     take(&t->fallSpeed, sizeof t->fallSpeed);
     take(&t->wallAttachMotion, sizeof t->wallAttachMotion);
     take(&t->wallAttachSpeed, sizeof t->wallAttachSpeed);
+    take(&t->standMotion, sizeof t->standMotion);
+    take(&t->sprintMotion, sizeof t->sprintMotion);
+    take(&t->standSpeed, sizeof t->standSpeed);
+    take(&t->sprintSpeed, sizeof t->sprintSpeed);
+    take(&t->sprintMomentum, sizeof t->sprintMomentum);
+    take(&t->sprintAngleMax, 4);
+    take(&t->sprintMoveStart, 4);
     take(t->mover, sizeof t->mover);
     if (o != b.size()) throw std::runtime_error("trailing bytes in air tuning file " + path);
     loadAirDive(path.substr(0, path.size() - 6) + ".tad", t->airDive);
@@ -760,23 +769,8 @@ void HostAirMotionEnv::MsgSet(uint32_t key, const void* v, uint32_t size) {
     if (key == 0xb37847ee) std::memcpy(&facing, v, size);
 }
 
-// 0x1137960(mover+0x2bc, &out, 0, 1): 0x1137a10 = (pos - prevPos - platDisp) / dt (0 when dt <= 0), then the component
-// along the mover +0x2e0 normal removed.
 Vec3 HostAirMotionEnv::MoverDisp() {
-    const uint8_t* m = f_.mover;
-    auto f = [m](uint32_t off) {
-        float v;
-        std::memcpy(&v, m + off, 4);
-        return v;
-    };
-    float dt = f(0x44c);
-    float k = 0.0f < dt ? 1.0f / dt : 0.0f;
-    float x = ((f(0x2d4) - f(0x3c4)) - f(0x304)) * k;
-    float y = ((f(0x2d8) - f(0x3c8)) - f(0x308)) * k;
-    float z = ((f(0x2dc) - f(0x3cc)) - f(0x30c)) * k;
-    float nx = f(0x2e0), ny = f(0x2e4), nz = f(0x2e8);
-    float dot = (x * nx + y * ny) + z * nz;
-    return {x - dot * nx, y - dot * ny, z - dot * nz};
+    return msm2::state::MoverPlanarVelocity(*reinterpret_cast<const msm2::state::MoverStandard*>(f_.mover));
 }
 
 Vec3 HostAirMotionEnv::TrackerFacing() { unhosted("0xf30380 tracker facing"); }
@@ -852,20 +846,6 @@ void AirDriver::enterSwingJump(const SwingJumpRequest& r, const AirFrame& f) {
     d.flags = r.flags;
     d.trk97 = r.trk97;
     d.fa0 = r.fa0;
-    onEnter(d, f);
-}
-
-void AirDriver::enterJump(const AirFrame& f) {
-    begin(kJumpGround, false, f);
-    FallData d;
-    std::memcpy(&d, kind_->data, sizeof d);
-    Vec3 h{f.vel.x, 0, f.vel.z};
-    float s = length(h);
-    d.dir = s > 0.01f ? h * (1.0f / s) : Vec3{f.xf.r[2].x, 0, f.xf.r[2].z};
-    d.hspeed = s;
-    // MSM2 jumps from a ground state whose class holds layer 0, so the jump class starts at phase 0. The host's
-    // ground is the GTA ped's and layer 0 may still hold the last jump's class: the request is forced (+0x9a bit 0).
-    d.f9a |= 1;
     onEnter(d, f);
 }
 

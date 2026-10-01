@@ -4,9 +4,9 @@
 // --gta is the player's GTA V Enhanced directory: its exe's data sections are mapped at boot (tse::mapGtaImage) for
 // the translated GTA systems, whose timers there (tse::timer) advance once per frame.
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry) at 60 Hz. The player ped starts
-// at the GTA position (ped origin); a fresh RT press hands it to the ported traversal (msm2host::makePorted, tuning
-// from gta/plugin/tools/tuning.py) as the GTA plugin's host does
-// (gta/plugin/src/msm2host/host.cpp); grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
+// at the GTA position (ped origin). As the GTA plugin's host does (gta/plugin/src/msm2host/host.cpp), on the ground
+// the ported traversal's ground jump check runs every frame and its jump hands the ped over (msm2host::makePorted,
+// tuning from gta/plugin/tools/tuning.py); in the air a fresh RT press does; grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
 // frames, <out_dir>/frames/NNNNN.png rendered from the active camera, with the player ped (<cache>/peds.tsc) at the
 // ped origin, turned to its heading, posed by the GTA host's clips (msm2host::AnimDriver, <cache>/clips.tsc) over its
 // rest pose. --cond sets the clock and weather as the harness's `time` and `weather` commands do in GTA; the ported
@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
     ped.heading = std::stof(argv[9]);
     mh::GraphSwingAnim swingAnim(animGraph);
     auto trav = mh::makePorted(tuning.c_str(), swingAnim);
-    bool active = false;
+    bool active = false, groundPrev = false;
     float rtPrev = 1, airTime = 0;
     const float dt = 1.0f / 60.0f;
     mh::Output o{};
@@ -129,9 +129,11 @@ int main(int argc, char** argv) {
             airTime = ped.grounded ? 0 : airTime + dt;
             bool press = pad.rt > 0.12f && rtPrev <= 0.12f;
             rtPrev = pad.rt;
-            if (press) {
-                mh::Seed s{m(ped.pos), m(ped.vel), mh::toMsm2(mh::forwardOfHeading(ped.heading)), cam, fov, airTime};
-                mh::GameMxcsr game;
+            mh::Seed s{m(ped.pos), m(ped.vel), mh::toMsm2(mh::forwardOfHeading(ped.heading)), cam, fov, airTime};
+            mh::GameMxcsr game;
+            bool enter = ped.grounded ? trav->ground(!groundPrev, dt, pad, s, world) : press;
+            groundPrev = ped.grounded && !enter;
+            if (enter) {
                 trav->enter(s, world);
                 active = true;
             }

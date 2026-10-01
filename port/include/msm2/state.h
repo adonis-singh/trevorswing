@@ -36,7 +36,8 @@ struct MoverStandard {
   float groundY;  // +0x1b8 the swing landing check requires groundY > hero y - 0.2
   uint8_t pad1bc[0x2d4 - 0x1bc];
   Vec3 pos;       // +0x2d4
-  uint8_t pad2e0[0x304 - 0x2e0];
+  Vec3 normal;    // +0x2e0 ground normal
+  uint8_t pad2ec[0x304 - 0x2ec];
   Vec3 platDisp;  // +0x304 platform displacement this frame
   uint8_t pad310[0x3c4 - 0x310];
   Vec3 prevPos;   // +0x3c4
@@ -53,6 +54,9 @@ static_assert(offsetof(MoverStandard, groundY) == 0x1b8 && offsetof(MoverStandar
 
 // 0x350f0e0 MoverStandard::GetVelocity(excludePlatform).
 Vec3 MoverVelocity(const MoverStandard& m, bool excludePlatform);
+
+// 0x1137960(mover +0x2bc, &v, 0, 1): MoverVelocity without the platform, less its component along the ground normal.
+Vec3 MoverPlanarVelocity(const MoverStandard& m);
 
 // ---- config ------------------------------------------------------------------------------------------
 

@@ -72,7 +72,7 @@ void Host::forceEnter(const float* velGta) {
     enter(velGta);
 }
 
-void Host::enter(const float* velGta) {
+Seed Host::seed(const float* velGta) const {
     Ped p = player();
     Seed s;
     s.pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(p, true)));
@@ -81,6 +81,12 @@ void Host::enter(const float* velGta) {
     s.camera = gameplayCamera();
     s.cameraFov = CAMERA::GET_GAMEPLAY_CAM_FOV();
     s.airTime = airTime_;
+    return s;
+}
+
+void Host::enter(const float* velGta) {
+    Ped p = player();
+    Seed s = seed(velGta);
     fallHold_ = false;
     setRagdoll(p, false);
     // GTA's skydive task, and its fall task once it has taken the high-fall branch (drops of 8-15 m, 0.2 s in),
@@ -143,6 +149,7 @@ void Host::tick() {
     bool aiming = PLAYER::IS_PLAYER_FREE_AIMING(pl);
     if (enabled && onFoot && !aiming) {
         PAD::DISABLE_CONTROL_ACTION(0, kInputAttack, true);
+        PAD::DISABLE_CONTROL_ACTION(0, kInputJump, true);
         for (int a : kMelee) PAD::DISABLE_CONTROL_ACTION(0, a, true);
     }
     Pad pad = readPad();
@@ -168,7 +175,21 @@ void Host::tick() {
         bool ready = enabled && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
-        if (ready && press) enter(nullptr);
+        // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
+        bool ground = ready && !airborne;
+        if (ground) {
+            Seed s = seed(nullptr);
+            world_.beginFrame(s.pos, 150.0f, p);
+            bool jump;
+            {
+                GameMxcsr game;
+                jump = trav_->ground(!groundPrev_, dt, pad, s, world_);
+            }
+            if (jump) enter(nullptr);
+        } else if (ready && press) {
+            enter(nullptr);
+        }
+        groundPrev_ = ground && !active_;
         if (!active_) return;
     }
     if (dead || PED::IS_PED_IN_ANY_VEHICLE(p, true)) {

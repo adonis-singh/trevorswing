@@ -1,4 +1,5 @@
 // TransitionGroundJump 0x110f620 and the SwingJumpData fill 0xf3ba60.
+#include <cmath>
 #include <cstring>
 
 #include "msm2/abilities_swing_corner.h"
@@ -262,6 +263,25 @@ RunJump RunJumpRequest(const RunJumpIn& in, RunJumpEnv& env) {
   const float base = (20.0f - speed) * F(0x3ea8f5c3) + speed;
   j.data.f10 = fmin_sse(fmax_sse((20.0f - base) * t + base, speed), 30.0f);
   return j;
+}
+
+Vec3 SprintMomentum(const Vec3& momentum, const Vec3& d, const Vec3& forward, float dt, const SprintMomentumConfig& c) {
+  const float invDt = 1.0f / fmax_sse(dt, F(0x3a83126f));
+  if (!(Len(d) * invDt >= F(0x3c23d70a))) return {0.0f, 0.0f, 0.0f};
+  Vec3 dir = d;
+  const float m = fmax_sse(fmax_sse(fabs_bits(d.z), fabs_bits(d.y)), fabs_bits(d.x));
+  if (m > 0.0f) {
+    const float s = 1.0f / m;
+    const float x = d.x * s, y = d.y * s, z = d.z * s;
+    const float k = 1.0f / std::sqrt((y * y + x * x) + z * z);
+    dir = {x * k, y * k, z * k};
+  }
+  const float len = Len(momentum);
+  const Vec3 prev = len >= F(0x3a83126f) ? Norm(momentum) : forward;
+  const float turn = Ramp(AngleBetween(prev, dir) * F(0x42652ee0) * invDt, c.turnMin, c.turnMax);
+  const float next = turn >= F(0x38d1b717) ? fmax_sse(len - turn * c.decay * dt, 0.0f)
+                                           : fmin_sse(dt * c.build + len, 1.0f);
+  return {next * dir.x, next * dir.y, next * dir.z};
 }
 
 }  // namespace msm2::state

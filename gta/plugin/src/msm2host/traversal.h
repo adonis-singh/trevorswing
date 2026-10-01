@@ -113,6 +113,10 @@ class Traversal {
 public:
     virtual ~Traversal() = default;
     virtual const char* name() const = 0;
+    // One frame of GTA's ped on the ground (`first`: the last frame was not one): MSM2's ground states' jump check.
+    // True when it requested a jump; enter() then starts it.
+    virtual bool ground(bool first, float dt, const Pad& pad, const Seed& seed, World& world) = 0;
+    // A jump ground() requested, or else a fall from the seed.
     virtual void enter(const Seed& seed, World& world) = 0;
     virtual Output step(float dt, const Pad& pad, const Observed& obs, World& world) = 0;
 };

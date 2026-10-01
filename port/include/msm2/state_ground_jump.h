@@ -117,4 +117,14 @@ struct RunJump {
 };
 RunJump RunJumpRequest(const RunJumpIn& in, RunJumpEnv& env);
 
+// HeroTraversalConfig SprintJumpMomentum +0x1cc0..+0x1ccc.
+struct SprintMomentumConfig {
+  float build, decay;       // per second
+  float turnMin, turnMax;   // degrees per second: the turn rate ramp from building to decaying
+};
+// Run's motion processor 0x1308910, inline at 0x1309455 (and the same at 0x130a240), while sprinting and Run +0x144
+// != 3 (else +0x24c = 0): the new +0x24c from the old one, this frame's displacement and the actor's forward (row 2
+// of 0x3967b0). Run OnEnter 0x13022e0 zeroes +0x24c unless OnExit 0x1302bf0 saved it for a Run -> Run restart.
+Vec3 SprintMomentum(const Vec3& momentum, const Vec3& disp, const Vec3& forward, float dt, const SprintMomentumConfig& c);
+
 }  // namespace msm2::state

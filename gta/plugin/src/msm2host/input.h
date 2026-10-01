@@ -13,6 +13,7 @@
 
 namespace msm2host {
 
+inline constexpr int kInputJump = 22;
 inline constexpr int kInputAttack = 24;
 inline constexpr int kInputAim = 25;
 

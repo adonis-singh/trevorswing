@@ -8,12 +8,6 @@ namespace msm2host {
 
 PadScript g_padScript;
 
-namespace {
-
-constexpr int kInputJump = 22;
-
-}  // namespace
-
 int padScriptLoad(const std::string& path) {
     g_padScript = {loadPadFile(path), 0, -1, 0};
     return static_cast<int>(g_padScript.rows.size());

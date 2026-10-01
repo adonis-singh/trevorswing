@@ -62,8 +62,9 @@ ends the game with "FATAL: Can't find native", so every native used without that
 
 ## Host adapter (`src/msm2host/`)
 
-GOAL.md's mode switch. `host.cpp`: on foot, not aiming, a fresh RT (INPUT_ATTACK) press hands the ped to a
-`Traversal`, which starts in MSM2's HeroStateJump (ground) or HeroStateFall (airborne); `air.cpp` runs the ported
+GOAL.md's mode switch. `host.cpp`: on foot, not aiming, on the ground the `Traversal` runs MSM2's ground jump check
+each frame and a jump (A) hands the ped over in HeroStateJump; in the air a fresh RT (INPUT_ATTACK) press hands it
+over in HeroStateFall; `air.cpp` runs the ported
 airborne CheckTransitions and TransitionSwing on a host JumpLocal/TransitionManager (NOTES.md "Mode switch entry").
 The `Traversal` (seeded with position, velocity, facing, gameplay camera); each frame the traversal gets
 `GET_FRAME_TIME`, the pad (`input.cpp`, CONTROL natives) and the ped position after GTA's collision, and returns
@@ -118,7 +119,7 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 | `ik part x y z`, `ik 0` | SET_IK_TARGET every frame (1 head, 3 left arm, 4 right arm) |
 | `native NAME ret args...` | any native by NativeDB name; ret `v i x b f s v3`; args `i: u: f: b: s: o:N l:` |
 | `reload` | hot-reload the core DLL; `0 evt started` follows |
-| `swing [0\|1]` | arm/disarm the RT mode switch; host status (`active traversal state line anchor rt ... volumes vehicles`) |
+| `swing [0\|1]` | arm/disarm the mode switch (ground jump, RT in the air); host status (`active traversal state line anchor rt ... volumes vehicles`) |
 | `swing_enter [vx vy vz]`, `swing_drop e ox oy oz` | enter traversal now (optionally with a seed velocity / at an offset of entity e with its velocity) |
 | `pad off`, `pad rt= lt= lx= ly= rx= ry= buttons=A,B,..` | inject pad values through `SET_CONTROL_VALUE_NEXT_FRAME` every frame |
 | `padread` | the pad as the host reads it, plus unbound readings of lx, rx, rt |

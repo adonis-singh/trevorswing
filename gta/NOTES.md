@@ -137,11 +137,16 @@ HeroStateFall. The shared airborne CheckTransitions 0x12e8950 then starts the sw
 ground-entry.md, docs/re/swing-state-machine.md "Airborne CheckTransitions"). The host follows the same path
 (`msm2host/air.h`, `air.cpp`, `standin.cpp`):
 
-1. GTA mode. A fresh RT press (> 0.12) on foot, not aiming and not ragdolled switches modes. The ped's position,
-   velocity and facing seed the MSM2 side:
-   - Ground within 1.3 m below the ped origin: **HeroStateJump**, jump type 0. The vertical speed becomes
-     max(v.y, 10.65 m/s), which is SingleJumpConfig HeightMax 2.1 m at StandardFallGravity 27.
-   - Otherwise: **HeroStateFall** with the GTA velocity unchanged.
+1. GTA mode, on foot, not aiming and not ragdolled. The ped's position, velocity and facing seed the MSM2 side:
+   - On the ground, `Traversal::ground` runs every frame: HTM input, mover and tracker update, then MSM2's ground
+     jump check, then the HTM batch update and the tracker frame. With the stick out of the dead zone the check is
+     Run's (vf45 0x1305920: RunJumpRequest, type 0, or 1 when sprinting), else Idle's (vf20 0x1363bf0, type 3).
+     Both call the ported TransitionGroundJump 0x110f620 with flags 0x22 and window 0.2. Its request (A pressed)
+     starts **HeroStateJump** with that data. GTA's own jump (INPUT_JUMP) is disabled on foot, and RT alone stays
+     GTA's. Run's SprintJumpMomentum (+0x24c) is the ported motion-processor update (0x1309455) on GTA's step.
+     STAND-INs: Idle or Run chosen by the stick, Run's sprint flag (+0x241) = the sprint action held, Run +0x144
+     never 3, and the jump's anim request forced.
+   - In the air, a fresh RT press (> 0.12) starts **HeroStateFall** with the GTA velocity unchanged.
 2. Every airborne frame runs the ported CheckTransitions on a host `JumpLocal` (0x3a0) and the hero's
    `TransitionManager` (0xbc0): `AirCheckTransitions` 0x12e8950 for Jump, `FallCheckTransitions` 0x12d3260 for
    Fall. Its step 19b calls the ported `TransitionSwing` with the host `SwingStartEnv`, so the swing starts only

@@ -56,7 +56,14 @@ request) or the global default 0x14b247110; `p+0x32 = (type == 0xc)` (dive), `p+
 
 - HeroTraversalConfig (`configs/herotraversalconfigsunsetoverdrive/...`): StandardFallGravity 27,
   StandardFallTerminalVelocity 55, StandardFallTerminalVelocityMax 100, StandardFallTermVelAccel 10,
-  JumpConfigs +0x7c0 (HeroJumpConfigCollection: SingleJumpConfig and others), SprintJumpMomentum.
+  JumpConfigs +0x7c0 (HeroJumpConfigCollection: SingleJumpConfig and others), SprintJumpMomentum +0x1cc0
+  (BuildSpeed 1.5, DecaySpeed 7, TurnSpeedMin 110, TurnSpeedMax 180, JumpAngleMax 20, JumpValueMax 0.85).
+- Run +0x24c, the sprint momentum RunJumpRequest reads: Run's motion processor 0x1308910 updates it each frame
+  (inline at 0x1309455; the same code is the function 0x130a240): zero unless sprinting (+0x241) and +0x144 != 3
+  and the step's speed >= 0.01 m/s; else its length builds by BuildSpeed per second toward 1 while the turn rate
+  between the old direction (the actor's forward when shorter than 0.001) and the step's stays below
+  TurnSpeedMin, and decays by DecaySpeed times the turn ramp otherwise; it points along the step.
+  `state::SprintMomentum` (port/state/ground_jump.cpp), state_ground_jump_oracle runs both copies.
 - HeroMoverConfig (`configs/heromoverconfig_firsthero/heromoverconfig_peterparker.config` for Peter),
   UniqueHeroConfig per hero (run/sprint speeds: Peter RunSpeedMax 4.5–4.75, SprintSpeedMax 6.5–7),
   HeroFreeRunConfig (`hero_freerunconfig` / `hero_freerunconfig_basemiles`).
@@ -66,10 +73,12 @@ request) or the global default 0x14b247110; `p+0x32 = (type == 0xc)` (dive), `p+
 
 The faithful handover is to start the MSM2 side in HeroStateJump or HeroStateFall rather than Swing:
 
-- GTA ped on foot, swing pressed: start a HeroStateJump with the ped's velocity (TransitionGroundJump
-  data, or type 0 with the GTA velocity), then let 0x12e8950 call TransitionSwing each frame. It fires
-  once the hero is 0.5 m above the ground (TransitionSwing's own gate, see swing-state-machine.md).
-- GTA ped falling (ragdoll off, in air): start HeroStateFall with the current velocity.
+- GTA ped on the ground: the host runs Idle's and Run's jump check (TransitionGroundJump 0x110f620, types 3 and
+  0/1) every frame; A starts HeroStateJump with its request, then 0x12e8950 calls TransitionSwing each frame. It
+  fires once the hero is 0.5 m above the ground (TransitionSwing's own gate, see swing-state-machine.md). Other
+  ground jumps in dev/ground_jump the host does not have: JumpLand 0x12e6910 (type 0x33, flags 0x8003) and
+  HeroStateBeamIdle 0x120a530 (type 0x1c, flags 0x104).
+- GTA ped falling (ragdoll off, in air), swing pressed: start HeroStateFall with the current velocity.
 
 What has to be ported for that: HeroStateJump/Fall motion and CheckTransitions (with the slots for
 abilities that are not ported yet left out). Everything combat-related in Idle/Run can be skipped.

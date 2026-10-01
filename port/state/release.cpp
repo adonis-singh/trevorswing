@@ -58,6 +58,13 @@ Vec3 MoverVelocity(const MoverStandard& m, bool excludePlatform) {
   return {d.x * inv, d.y * inv, d.z * inv};
 }
 
+Vec3 MoverPlanarVelocity(const MoverStandard& m) {
+  const Vec3 v = MoverVelocity(m, true);
+  const Vec3& n = m.normal;
+  const float dot = (v.x * n.x + v.y * n.y) + v.z * n.z;
+  return {v.x - dot * n.x, v.y - dot * n.y, v.z - dot * n.z};
+}
+
 float EvalRedirect(float x, const SwingJumpRedirectZone* zones, uint32_t count) {
   for (uint32_t i = 0; i < count; i++) {
     const SwingJumpRedirectZone& z = zones[i];

@@ -6,7 +6,9 @@
 // (input, tracker, configs, mover velocities, the charge launch 0x1135770, events, the state requests). Compares
 // the result, the call logs (with the request data bytes) and the transition manager after the call. Then
 // HeroStateRun vf45 0x1305920 on random Run fields, configs and mover velocities against RunJumpRequest: the type
-// and override data it passes to TM vf+0x2a8 (a stub here).
+// and override data it passes to TM vf+0x2a8 (a stub here). Then the sprint momentum against SprintMomentum, both
+// copies: the function 0x130a240 and the inline range 0x1309455-0x130966d of Run's motion processor (run in place
+// with tests/math/site.h), with the config getter and the actor matrix 0x3967b0 stubbed.
 // Needs the game files. Usage: state_ground_jump_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
@@ -17,6 +19,7 @@
 #include "msm2/state_ground_jump.h"
 #include "msm2/zip_target.h"
 #include "oracle.h"
+#include "site.h"
 
 using namespace msm2;
 using namespace msm2::state;
@@ -222,6 +225,8 @@ MSABI void* s_comp(void* list, const void* cls) {
   return c.comp;
 }
 MSABI void* s_travcfg(void* owner) { return need(owner == c.owner), c.travcfg; }
+// 0x3967b0(actor, &m): the rows are actor +0x00..+0x3f.
+MSABI void* s_actorWorld(const void* actor, void* m) { return need(actor == c.actor), std::memcpy(m, c.actor, 0x40); }
 MSABI void* s_travanim(void* owner) { return need(owner == c.owner), call(1, kTravAnim), c.travanim; }
 MSABI void* s_motion(void* actor, int type) { return need(actor == c.actor), call(1, kMotion), val(1, uint32_t(type)), c.motion; }
 MSABI float s_grav(void* actor) { return need(actor == c.actor), call(1, kGrav), c.grav; }
@@ -591,5 +596,53 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "0x1305920: %d cases, %d sprinting, %d sprint jumps, %d with a blended speed\n", n, n_sprint,
                n_type1, n_blend);
+
+  o.exe.patch_jump(0x3967b0, (const void*)&s_actorWorld);
+  put64(c.run + 0x10, c.actor);
+  auto o_momentum = o.fn<MSABI void (*)(void*, const Vec3*, float)>(0x130a240);
+  const site::Patch inlineEnd(o.exe.base + 0x130966d);
+  int n_build = 0, n_decay = 0, n_zero = 0;
+  for (int i = 0; i < n; ++i) {
+    const bool live = r.chance(50);
+    SprintMomentumConfig cfg{live ? 1.5f : val(r, 0, 5), live ? 7.0f : val(r, 0, 10), live ? 110.0f : val(r, 0, 200),
+                             live ? 180.0f : val(r, 0, 300)};
+    if (r.chance(5)) cfg.turnMax = cfg.turnMin;
+    const Vec3 fwd = r.chance(95) ? unit(r) : rvec(r, 1);
+    const Vec3 prevDir = r.chance(80) ? fwd : unit(r);
+    const float mag = r.chance(10) ? 0.0f : r.chance(10) ? r.uni(0, 0.002f) : r.chance(5) ? ext(r) : r.uni(0, 1.2f);
+    Vec3 mom = r.chance(5) ? rvec(r, 1) : Vec3{prevDir.x * mag, prevDir.y * mag, prevDir.z * mag};
+    const float dt = r.chance(40) ? 1.0f / 30 : r.chance(30) ? 1.0f / 60 : val(r, 0, 0.1f);
+    const float turn = r.chance(30) ? 0.0f : r.chance(50) ? r.uni(-0.1f, 0.1f) : r.uni(-3.2f, 3.2f);
+    const float speed = r.chance(10) ? r.uni(0, 0.02f) : r.uni(0, 15);
+    Vec3 disp = {(prevDir.x * std::cos(turn) - prevDir.z * std::sin(turn)) * speed * dt, prevDir.y * speed * dt,
+                 (prevDir.x * std::sin(turn) + prevDir.z * std::cos(turn)) * speed * dt};
+    if (r.chance(5)) disp = rvec(r, 1);
+    if (r.chance(3)) mom = {r.chance(50) ? 0.001f : -0.001f, 0.0f, 0.0f};
+    put(c.travcfg + 0x1cc0, cfg);
+    put(c.actor + 0x20, fwd);
+    const Vec3 got = SprintMomentum(mom, disp, fwd, dt, cfg);
+
+    c.run[0x241] = 1, c.run[0x144] = 0;
+    put(c.run + 0x24c, mom);
+    o_momentum(c.run, &disp, dt);
+    uint8_t want[12];
+    std::memcpy(want, c.run + 0x24c, 12);
+    k.eq_bytes({want, 12}, {reinterpret_cast<const uint8_t*>(&got), 12}, "0x130a240 momentum", i);
+
+    put(c.run + 0x24c, mom);
+    site::Ctx in = site::fresh(), out;
+    in.gpr[site::RDI] = (uint64_t)c.run;
+    in.gpr[site::RBP] = (uint64_t)site::scratch(0x400);
+    in.gpr[site::R12] = 0;
+    std::memcpy(site::scratch(0x60), &disp, 12);
+    for (float& f : in.xmm[9]) f = __builtin_bit_cast(float, 0x7fffffffu);
+    in.xmm[11][0] = dt, in.xmm[12][0] = 1.0f;
+    site::run(o.exe.base + 0x1309455, in, out);
+    std::memcpy(want, c.run + 0x24c, 12);
+    k.eq_bytes({want, 12}, {reinterpret_cast<const uint8_t*>(&got), 12}, "0x1309455 momentum", i);
+    const float len = Len(got), was = Len(mom);
+    n_zero += len == 0.0f, n_build += len > was, n_decay += len < was && len > 0.0f;
+  }
+  std::fprintf(stderr, "sprint momentum: %d cases, %d building, %d decaying, %d zero\n", n, n_build, n_decay, n_zero);
   return k.report();
 }
