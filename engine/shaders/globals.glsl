@@ -34,7 +34,7 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 azimuthEastColor, azimuthWestColor, azimuthTransitionColor;  // azimuthTransitionColor.w azimuthTransitionPosition
     vec4 zenithColor, zenithTransitionColor, zenithConstants;
     vec4 sunColorHdr, sunConstants;
-    vec4 skyParams;             // x hdrIntensity, y horizonLevel
+    vec4 skyParams;             // x hdrIntensity, y horizonLevel, z sun disc radius, w moon disc radius
     vec4 skySunDir;             // xyz timecycle sun direction (sunPosition = skySunDir * 20000 + dome centre)
     // cloud shadows of the CSM_ST_CLOUDS resolve: x smoothstep start, y end, z unclouded-to-clouded floor
     // (gCSMSmoothStepTexture), w gCSMShadowParams.w (u offset of cloudnoise)
@@ -49,12 +49,13 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     // sky_system_locals cloud terms (sky.vert, sky.frag, perlin.frag); skyMoonDir xyz timecycle moon direction;
     // noiseParams0 (noiseFrequency, noiseScale, noiseThreshold, noiseSoftness), noiseParams1 (noiseDensityOffset,
     // noisePhase.xy); skyVariant x sun, y moon, z clouds (1 when fn_b1cca0's technique variant has them);
-    // skyTextures bindless slots of basePerlinNoise3Channel, NOISE16_p, dither
+    // skyTextures bindless slots of basePerlinNoise3Channel, NOISE16_p, dither, moon-new
     vec4 skyMoonDir, sunColor, moonColor;
     vec4 cloudBaseMinusMidColour, cloudMidColour, cloudShadowMinusBaseColourTimesShadowStrength;
     vec4 cloudDetailConstants, cloudConstants1, cloudConstants2, cloudConstants3, smallCloudConstants, smallCloudColorHdr;
     vec4 effectsConstants, speedConstants, lunarCycle, noiseParams0, noiseParams1;
     vec4 skyVariant, skyTextures;
+    vec4 sunDisc;               // xyz sunDiscColorHdr, w moonIntensity; disc radii are disc size * 250 (skyParams.zw)
 } G;
 
 // Exposure written by exposure.comp (PS_CalculateExposure): x = exp2(ev), y = ev, z = target ev, w = scene luminance.

@@ -17,13 +17,17 @@ The camera cut comes after the clock set: with PAUSE_CLOCK on, the light directi
 used for the directional light and the CSM shadows) is re-taken only at a camera cut, so a clock change after the
 cut leaves the shot lit by the previous clock (data/engine/oracle/sun_peek.json, the 2026-10-01 04:41 capture).
 
-Usage: oracle_shots.py [--cameras NAME,...] [--times 0800,1300,...] [--weathers EXTRASUNNY,...] [--out DIR] [--soak S]
+With --peek (TrevorSwingRE.asi from gta-re/hook loaded next to the plugin) every shot also records GTA's sky cloud state
+and cloud hat state just before and after the screenshot (engine/tools/gta_lights_peek.py sky_state, hat_state).
+
+Usage: oracle_shots.py [--cameras NAME,...] [--times 0800,1300,...] [--weathers EXTRASUNNY,...] [--out DIR] [--soak S] [--peek]
 """
 import argparse
 import json
 import math
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -32,6 +36,8 @@ from PIL import Image
 import gtactl
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "engine/tools"))
+sys.path.insert(0, str(ROOT / "gta-re"))
 OUT = ROOT / "data" / "gta" / "oracle_shots"
 CAMERAS = ROOT / "engine" / "tools" / "cameras.txt"
 TIMES = ["0800", "1300", "1930", "2300"]
@@ -72,7 +78,13 @@ def main() -> None:
     ap.add_argument("--weathers", default=",".join(WEATHERS))
     ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--soak", type=float, default=SOAK_SECONDS, help="seconds in each weather before its first shot")
+    ap.add_argument("--peek", action="store_true", help="record sky and cloud hat state per shot (needs TrevorSwingRE.asi)")
     args = ap.parse_args()
+    if args.peek:
+        import ctl
+        import gta_lights_peek as glp
+        glp.IMG[0] = int(ctl.send("base", timeout=60).split()[1], 16)
+        peek_state = lambda: {"sky": glp.sky_state(), "hats": glp.hat_state()}
     out = Path(args.out)
     cams = read_cameras()
     if args.cameras:
@@ -90,6 +102,9 @@ def main() -> None:
               "rotation_convention": "GTA cam rot order 2 (pitch, roll, yaw) degrees; "
               "forward = (-sin yaw cos pitch, cos yaw cos pitch, sin pitch); fov is vertical, degrees",
               "cameras": []}
+    # month is 0-based; the moon orbit depends on the date (timecycle days)
+    record["clock_date"] = {k: int(gtactl.send(f"native GET_CLOCK_{k.upper()} i", 10).split()[-1]) for k in ("year", "month", "day_of_month")}
+    print("clock date", record["clock_date"], flush=True)
     entries = {}
     for w in weathers:
         wr = send(f"weather {w}")
@@ -114,14 +129,16 @@ def main() -> None:
                 (out / cam["name"]).mkdir(exist_ok=True)
                 frames(SETTLE_FRAMES)
                 path = out / cam["name"] / f"{hhmm}_{w}.png"
+                before = peek_state() if args.peek else None
                 subprocess.run([str(ROOT / "gta/harness/gta.sh"), "shot", str(path)], check=True)
+                after = peek_state() if args.peek else None
                 size = Image.open(path).size
                 st = parse(send("state"))
                 rain = gtactl.send("native GET_RAIN_LEVEL f", 10).split()[-1]
                 entry["shots"].append({"file": str(path.relative_to(ROOT)), "time": hhmm, "weather": w,
                                        "weather_readback": parse(wr)["weather"], "clock_readback": clock,
                                        "clock_after": st["clock"], "frame": int(st["frame"]), "rain_level": float(rain),
-                                       "size": list(size)})
+                                       "size": list(size), "peek_before": before, "peek_after": after})
                 assert size == (cam["width"], cam["height"]), size
             (out / "oracle_shots.json").write_text(json.dumps(record, indent=1))
         print(f"{w}: {len(cams) * len(times)} shots", flush=True)

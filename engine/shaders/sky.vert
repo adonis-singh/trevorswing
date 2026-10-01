@@ -4,6 +4,7 @@
 // is scaled by 20000 and centred at (camera x, camera y, horizonLevel) (fn_b1cca0). SunDirection and moonDirection
 // are normalize(direction * 20000 + dome centre) (fn_b776f0).
 #include "globals.glsl"
+#include "skyfog.glsl"
 
 layout(std430, set = 0, binding = 7) readonly buffer SkyBuf { float v[]; } Sky;  // indexCount u32 indices, then 7 floats a vertex
 
@@ -33,21 +34,8 @@ void main() {
     vMoonDir = normalize(G.skyMoonDir.xyz * kDomeRadius + centre);
     gl_Position = G.viewProj * vec4(P, 1.0);
 
-    // fog colour and alpha (as fog.frag), at the dome point
     vec3 v = P - cam;
-    float dist = sqrt(dot(v, v));
-    float d = max(0.0, dist - G.globalFogParams[0].x);
-    float h = (d / dist) * v.z;
-    float hk = G.globalFogParams[2].z * h;
-    vec3 dir = v * inversesqrt(dot(v, v));
-    float moonT = exp2(log2(clamp(dot(dir, G.globalFogParams[4].xyz), 0.0, 1.0)) * G.globalFogParams[4].w);
-    float sunT = exp2(log2(clamp(dot(dir, G.globalFogParams[3].xyz), 0.0, 1.0)) * G.globalFogParams[3].w);
-    float farT = 1.0 - exp2((d * -1.442695) * G.globalFogParams[1].z);
-    vec3 east = mix(G.globalFogColorE.xyz, G.globalFogColorMoon.xyz, moonT);
-    vFog.xyz = ((east - G.globalFogColorN.xyz) + (G.globalFogColor.xyz - east) * sunT) * farT + G.globalFogColorN.xyz;
-    vFog.w = clamp(G.globalFogParams[2].y *
-                   (1.0 - clamp(exp2(min(1.0, ((abs(h) > 0.01 ? (1.0 - exp2(hk * -1.442695)) / hk : 1.0) * d) * G.globalFogParams[1].w) * 1.442695), 0.0, 1.0)),
-                   0.0, 1.0);
+    vFog = skyFog(v);
 
     // sky gradient
     float hz = P.z - horizon;

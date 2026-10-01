@@ -86,6 +86,8 @@ int main(int argc, char** argv) {
         std::printf(",\"hdrIntensity\":"), num(L.hdrIntensity);
         std::printf(",\"sunColorHdr\":"), arr(L.sunColorHdr, 3);
         std::printf(",\"sunConstants\":"), arr(L.sunConstants, 4);
+        std::printf(",\"sunDiscColorHdr\":"), arr(L.sunDiscColorHdr, 3);
+        std::printf(",\"moonIntensity\":"), num(L.moonIntensity);
         const std::pair<const char*, const tse::Vec4f*> clouds[] = {
             {"sunColor", &L.sunColor}, {"moonColor", &L.moonColor}, {"cloudBaseMinusMidColour", &L.cloudBaseMinusMidColour},
             {"cloudMidColour", &L.cloudMidColour}, {"cloudShadowMinusBaseColourTimesShadowStrength", &L.cloudShadowMinusBaseColourTimesShadowStrength},

@@ -5,8 +5,8 @@
 // equals ps_sky_normal_sun_moon_clouds 09750). fn_b1cca0 picks the technique variant: clouds when
 // sky_cloud_density_mult > density_bias, or small clouds with detail strength > 0 and density_mult > density_bias;
 // sun when sky_sun_hdr >= 1e-4 and the sun is above z -0.1; moon likewise with sky_moon_iten. The variants without
-// them drop the cloud coverage, the sun scattering and the moon scattering terms (skyVariant). Not reproduced: sun
-// and moon discs, stars, the moon, the sky plane.
+// them drop the cloud coverage, the sun scattering and the moon scattering terms (skyVariant). The sun and moon
+// discs are skydisc.vert / skydisc.frag. Not reproduced: stars, the sky plane.
 #include "globals.glsl"
 
 layout(set = 0, binding = 2) uniform sampler samp;

@@ -34,6 +34,12 @@ static const uint32_t kSkyVert[] = {
 static const uint32_t kSkyFrag[] = {
 #include "sky.frag.inc"
 };
+static const uint32_t kSkyDiscVert[] = {
+#include "skydisc.vert.inc"
+};
+static const uint32_t kSkyDiscFrag[] = {
+#include "skydisc.frag.inc"
+};
 static const uint32_t kPerlinFrag[] = {
 #include "perlin.frag.inc"
 };
@@ -132,7 +138,7 @@ constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, Spe
 }
 constexpr uint32_t kNoTex = 0xFFFFFFFFu;
 // fxtextures.tsc order (engine/importer/FxTextures.cs)
-constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kFxPerlinBase = 3, kFxNoise16 = 4, kFxDither = 5;
+constexpr uint32_t kFxCloudNoise = 0, kFxDistantLight = 1, kFxWaterNoise = 2, kFxPerlinBase = 3, kFxNoise16 = 4, kFxDither = 5, kFxMoon = 6;
 constexpr uint32_t kPerlinRes = 512;  // PERLIN_NOISE_MAP (fn_b745e0)
 
 // engine/shaders/globals.glsl
@@ -167,6 +173,7 @@ struct Globals {
     Vec4f cloudDetailConstants, cloudConstants1, cloudConstants2, cloudConstants3, smallCloudConstants, smallCloudColorHdr;
     Vec4f effectsConstants, speedConstants, lunarCycle, noiseParams0, noiseParams1;
     Vec4f skyVariant, skyTextures;
+    Vec4f sunDisc;
 };
 
 // Opaque also covers alpha-clipped materials. ShadowProxy materials are drawn only into the shadow maps.
@@ -240,7 +247,7 @@ struct Renderer::Impl {
     uint32_t lightFalloffVar, lodlightRangeVar;
     uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
     uint32_t spriteBrightnessVar, spriteTwinkleVar;
-    uint32_t skySunHdrVar, skyMoonItenVar;
+    uint32_t skySunHdrVar, skyMoonItenVar, skySunDiscSizeVar, skyMoonDiscSizeVar;
     DistantHours distantHours;
 
     vk::Context ctx;
@@ -253,7 +260,7 @@ struct Renderer::Impl {
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
-               pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE;
+               pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE, pSkyDisc = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
     vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf;
     uint32_t skyIndexCount = 0;
@@ -286,6 +293,8 @@ struct Renderer::Impl {
           spriteTwinkleVar(timecycle.var("sprite_distant_light_twinkle")),
           skySunHdrVar(timecycle.var("sky_sun_hdr")),
           skyMoonItenVar(timecycle.var("sky_moon_iten")),
+          skySunDiscSizeVar(timecycle.var("sky_sun_disc_size")),
+          skyMoonDiscSizeVar(timecycle.var("sky_moon_disc_size")),
           distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
                        timecycle.visual("distantlights.streetLightHourStart"), timecycle.visual("distantlights.streetLighthourEnd")},
           streamer(ctx, c, StreamBudget{}),
@@ -330,7 +339,7 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pPerlin,
-                             pBloom, pBloomAdd, pHat})
+                             pBloom, pBloomAdd, pHat, pSkyDisc})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
@@ -616,6 +625,17 @@ struct Renderer::Impl {
         pDecal = graphics({kGbufferVert, kGbufferFrag, sizeof(kGbufferVert), sizeof(kGbufferFrag), true, true, false, true, gb, {over, over, over, none}});
         pLighting = graphics({kFullscreenVert, kLightingFrag, sizeof(kFullscreenVert), sizeof(kLightingFrag), false, false, false, false, {kHdr}, {opaque}});
         pSky = graphics({kSkyVert, kSkyFrag, sizeof(kSkyVert), sizeof(kSkyFrag), false, false, false, false, {kHdr}, {opaque}});
+        // sky + 0x65c: colour src x dest alpha + dst, alpha src
+        VkPipelineColorBlendAttachmentState disc{};
+        disc.blendEnable = VK_TRUE;
+        disc.srcColorBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
+        disc.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        disc.colorBlendOp = VK_BLEND_OP_ADD;
+        disc.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        disc.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        disc.alphaBlendOp = VK_BLEND_OP_ADD;
+        disc.colorWriteMask = 0xF;
+        pSkyDisc = graphics({kSkyDiscVert, kSkyDiscFrag, sizeof(kSkyDiscVert), sizeof(kSkyDiscFrag), false, false, false, false, {kHdr}, {disc}});
         pPerlin = graphics({kFullscreenVert, kPerlinFrag, sizeof(kFullscreenVert), sizeof(kPerlinFrag), false, false, false, false,
                             {VK_FORMAT_R8G8B8A8_UNORM}, {opaque}});
         VkPipelineColorBlendAttachmentState fog = over;
@@ -876,7 +896,10 @@ struct Renderer::Impl {
         bool moon = tf.kf[skyMoonItenVar] >= 1e-4f && tf.sm.moonDir[2] >= -0.1f;
         g.skyVariant = {sun ? 1.0f : 0.0f, moon ? 1.0f : 0.0f, clouds ? 1.0f : 0.0f, 0.0f};
         g.skyTextures = {static_cast<float>(streamer.fxTexture(kFxPerlinBase)), static_cast<float>(streamer.fxTexture(kFxNoise16)),
-                         static_cast<float>(streamer.fxTexture(kFxDither)), 0.0f};
+                         static_cast<float>(streamer.fxTexture(kFxDither)), static_cast<float>(streamer.fxTexture(kFxMoon))};
+        // fn_b1cca0: sun radius sky_sun_disc_size x [sky + 0x668] (250), moon radius sky_moon_disc_size x 250
+        g.skyParams[2] = tf.kf[skySunDiscSizeVar] * 250.0f, g.skyParams[3] = tf.kf[skyMoonDiscSizeVar] * 250.0f;
+        g.sunDisc = {L.sunDiscColorHdr[0], L.sunDiscColorHdr[1], L.sunDiscColorHdr[2], L.moonIntensity};
     }
 
     // fn_b28320 / fn_b28e90 (main pass): every active frag's layers that have alpha > 0 and, when height triggered, the
@@ -1284,6 +1307,11 @@ struct Renderer::Impl {
         }
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pSky);
         vkCmdDraw(cb, skyIndexCount, 1, 0, 0);
+        if (g.skyVariant[1] != 0.0f || g.skyVariant[0] != 0.0f) {
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pSkyDisc);
+            if (g.skyVariant[1] != 0.0f) vkCmdDraw(cb, 264, 1, 0, 0);
+            if (g.skyVariant[0] != 0.0f) vkCmdDraw(cb, 264, 1, 0, 1);
+        }
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFog);
         vkCmdDraw(cb, 3, 1, 0, 0);
         if (!hats.empty()) {

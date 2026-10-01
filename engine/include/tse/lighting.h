@@ -103,8 +103,8 @@ struct LightingConstants {
     // sky_system_locals, main pass; azimuthTransitionColor.w = azimuthTransitionPosition as packed in the cbuffer
     Vec4f azimuthEastColor, azimuthWestColor, azimuthTransitionColor;
     Vec4f zenithColor, zenithTransitionColor, zenithConstants;
-    Vec4f sunColorHdr, sunConstants;
-    float hdrIntensity;
+    Vec4f sunColorHdr, sunConstants, sunDiscColorHdr;
+    float hdrIntensity, moonIntensity;
     // sky_system_locals cloud terms (main pass)
     Vec4f sunColor, moonColor;
     Vec4f cloudBaseMinusMidColour, cloudMidColour, cloudShadowMinusBaseColourTimesShadowStrength;

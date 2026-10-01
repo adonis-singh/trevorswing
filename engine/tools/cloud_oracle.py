@@ -8,10 +8,14 @@ with GTA's into <out>/hat_settings.txt), and render_diff over the pair. Also com
 engine's sky_system_locals from tse_tc_dump for the same weather, time and region: every engine vector is looked up
 in the table and reported with the offset of its best match and the largest difference there.
 
+GTA's clock date is not in the peek: <days> (days since 2000-01-01, passed to tse_render_views --days) is checked
+against the moon direction GTA used (render timecycle frame +0x6e0, sun.frame_6c0[8:11]) for every shot before
+rendering; the moon orbit is the only timecycle term that depends on the date.
+
 Writes <out>/cameras.txt, <out>/sky.txt, <out>/hats.txt, <out>/settings.txt, <out>/hat_settings.txt, <out>/renders/,
 <out>/diff/ (summary.md) and <out>/constants.txt.
 
-Usage: data/venv/bin/python engine/tools/cloud_oracle.py <peek.json> <out_dir>
+Usage: data/venv/bin/python engine/tools/cloud_oracle.py <peek.json> <out_dir> <days>
 """
 import json
 import struct
@@ -68,8 +72,17 @@ def hat_lines(name, tag, before, after):
 
 
 def main():
-    peek, out = Path(sys.argv[1]), Path(sys.argv[2])
+    peek, out, days = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3])
     rec = json.loads(peek.read_text())
+    dumps = []
+    for s in rec["shots"]:
+        h, m = int(s["time"][:2]), int(s["time"][2:])
+        r = subprocess.run([str(TCDUMP), str(CACHE)], input=f"{s['weather']} {h} {m} 0 {s['region_weights'][1]} - 0 0 {days} 0\n",
+                           capture_output=True, text=True, check=True)
+        dumps.append(json.loads(r.stdout.splitlines()[0]))
+        d = max(abs(a - b) for a, b in zip(dumps[-1]["sun_moon"]["moon_dir"], s["sun"]["frame_6c0"][8:11]))
+        if d > 1e-4:
+            sys.exit(f"{s['camera']} {s['time']} {s['weather']}: moon direction differs from GTA's by {d:.3g} with days {days}")
     out.mkdir(parents=True, exist_ok=True)
     cams, sky, hats, settings, manifest, conds = {}, [], [], [], [], {}
     for s in rec["shots"]:
@@ -102,18 +115,15 @@ def main():
         (out / "hat_settings.txt").write_text(r.stdout)
         print(r.stdout)
     for cam in sorted(cams):
-        subprocess.run([str(RENDER), "--sky", str(out / "sky.txt")] + hatArgs + [str(CACHE), "data/engine/ipl_active.txt", str(out / "cameras.txt"),
+        subprocess.run([str(RENDER), "--days", str(days), "--sky", str(out / "sky.txt")] + hatArgs + [str(CACHE), "data/engine/ipl_active.txt", str(out / "cameras.txt"),
                         str(out / "renders"), ",".join(sorted(set(conds[cam]))), cam], cwd=ROOT, check=True)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     subprocess.run([sys.executable, str(ROOT / "engine/tools/render_diff.py"), "batch", str(out / "manifest.json"), str(out / "diff")], check=True)
 
     lines = []
-    for s in rec["shots"]:
+    for s, dump in zip(rec["shots"], dumps):
         urban = s["region_weights"][1]
-        h, m = int(s["time"][:2]), int(s["time"][2:])
-        r = subprocess.run([str(TCDUMP), str(CACHE)], input=f"{s['weather']} {h} {m} 0 {urban} - 0 0 4018 0\n", capture_output=True,
-                           text=True, check=True)
-        eng = json.loads(r.stdout.splitlines()[0])["sky_system_locals"]
+        eng = dump["sky_system_locals"]
         table = s["sky_before_shot"]["table_000_620"]
         lines.append(f"{s['camera']} {s['time']} {s['weather']} urban {urban:.3f}")
         for k in SKY_KEYS:

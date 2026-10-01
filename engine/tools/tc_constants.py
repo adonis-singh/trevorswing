@@ -418,6 +418,8 @@ def sky(tc, kf):
         "hdrIntensity": float(k("sky_hdr")),
         "sunColorHdr": [float(f32(f32(k("sky_sun_col" + c) * k("sky_sun_col" + c)) * sun_hdr)) for c in ("_r", "_g", "_b")],
         "sunConstants": v4(f32(g + g), f32(g2 + f32(1.0)), mie, k("sky_sun_mie_intensity_mult")),
+        "sunDiscColorHdr": [float(f32(f32(k("sky_sun_disc_col" + c) * k("sky_sun_disc_col" + c)) * sun_hdr)) for c in ("_r", "_g", "_b")],
+        "moonIntensity": float(k("sky_moon_iten")),
     }
 
 

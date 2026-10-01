@@ -423,6 +423,9 @@ LightingConstants lightingConstants(const Timecycle& tc, const TimecycleFrame& f
     float sunHdr = k("sky_sun_hdr");
     auto sunSq = [&](const char* ch) { return (k(std::string("sky_sun_col") + ch) * k(std::string("sky_sun_col") + ch)) * sunHdr; };
     L.sunColorHdr = {sunSq("_r"), sunSq("_g"), sunSq("_b"), 0.0f};
+    auto discSq = [&](const char* ch) { return (k(std::string("sky_sun_disc_col") + ch) * k(std::string("sky_sun_disc_col") + ch)) * sunHdr; };
+    L.sunDiscColorHdr = {discSq("_r"), discSq("_g"), discSq("_b"), 0.0f};
+    L.moonIntensity = k("sky_moon_iten");
     float g = -0.49f - k("sky_sun_miephase") * 0.5f, g2 = g * g;
     L.sunConstants = {g + g, g2 + 1.0f, (((1.0f - g2) / (g2 + 2.0f)) * 1.5f) * (k("sky_sun_miescatter") / 1000.0f), k("sky_sun_mie_intensity_mult")};
 
