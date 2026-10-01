@@ -254,7 +254,20 @@ in more than 3% of calls are the same in all five recordings:
 | mover `[ped+0x50]` | +0x0..+0x8 (zeroed between steps), +0x60 | 10..60% | animation (extracted mover motion) |
 | `[ped+0x1290]` | +0x104..+0x124, +0x300..+0x31c (matrices) | 3..21% | animation |
 | ped (at the write-back) | +0x1090 bit 0x80000, set between ProcessPhysics and the write-back | 97..99% | simulator |
-| ped (at the write-back) | +0x340..+0x348 and +0x15b4, the ground position (z 29.7 m where the loop has -1e6), written between ProcessPhysics and the write-back | 97% (terrain, 15:32) | not known yet (watch queued) |
+| ped (at the write-back) | +0x340..+0x348 and +0x15b4, the ground position (z 29.7 m where the loop has -1e6), +0x390..+0x39c the ground normal | 97% (terrain, 15:32) | 0x1b60130(ped, normal, hit inst, position) from 0x1b5e290 / 0x1b5d300 in 0x1b56f90, under CPed vf +0x3d8 0x1b53480 (below) |
+
+The ground comes from the simulator's contacts, not from ProcessPhysics: ProcessPhysics resets ped +0x348 and +0x15b4
+to -1e6 (0x1b67e42, 0x1b67fe8). The simulator's pre-compute-impacts dispatch 0x103d1f0 (rcx the phInst, entity from
+inst +0x4c/+0x5c; rdx a contact iterator: +0/+8 manifold pointer lists with +0x2c/+0x30 entries, +0x10 the current
+manifold) calls entity vf +0x3e8 per contact, then entity vf +0x3d8 with a copy of the iterator. CPed's +0x3d8 is
+0x1b53480 (CPed vtable .rdata 0x2703400): 0x1b56f90(ped, iterator), or 0x1b535a0 when ped +0x30 is the ragdoll inst
++0x1430, then the tail 0xb08590(ped +0xeb0, ped +0x340, up, ...). 0x1b56f90 reads each contact through the manifold
+(contact pointers at +0x60, insts +0xa0/+0xa8, contact count +0xfc, composite sub-manifolds through +0x90), takes the
+contact normal at +0x50 (negated when the ped is not inst +0xa0), and sets the ground in 0x1b60130. With a ground
+physical at ped +0x1578, 0x1b5f530 runs its own shape test against it and writes the same words. Recorded as
+`pp_impacts` from the next session; the engine needs the manifolds for the ped capsule against the map (the
+simulator's narrow phase, which of the contact adders 0x105cec0, 0x1060540, 0x107afc0, ... is found by the session's
+watchpoint on the manifold's contact count).
 | ped instance `[ped+0x30]` (at the write-back) | +0x20..+0x58 (matrix) | 4..24% | job runs outside a recorded `pj_job` (not run by the loop) or the simulator |
 
 Writers from `gta_ew_session.py watch` (15:32 session, `data/engine/re/pedwatch.txt`; a hardware watchpoint
