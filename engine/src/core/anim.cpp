@@ -1,6 +1,6 @@
 #include "tse/anim.h"
 
-#include <immintrin.h>
+#include "tse/simd.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,20 +25,20 @@ uint64_t bitsAt(const uint8_t* base, uint32_t bit) { return rd<uint64_t>(base + 
 float lerpInt(float b0, float b1, float alpha) { return (b1 - b0) * alpha + b0; }
 
 // x * (0.5 - r*r*x*0.5) * r + r) with r = rsqrtps(x): the Newton-refined rsqrt times x, per lane.
-__m128 newtonRsqrt(__m128 x) {
-    const __m128 half = _mm_set1_ps(0.5f);
-    __m128 r = _mm_rsqrt_ps(x);
-    __m128 t = _mm_mul_ps(_mm_mul_ps(_mm_mul_ps(r, r), x), half);
-    return _mm_add_ps(_mm_mul_ps(_mm_sub_ps(half, t), r), r);
+simd::f32x4 newtonRsqrt(simd::f32x4 x) {
+    const simd::f32x4 half = simd::set1_ps(0.5f);
+    simd::f32x4 r = simd::rsqrt_ps(x);
+    simd::f32x4 t = simd::mul_ps(simd::mul_ps(simd::mul_ps(r, r), x), half);
+    return simd::add_ps(simd::mul_ps(simd::sub_ps(half, t), r), r);
 }
 
 // sqrt(max(1 - (x*x + y*y) - z*z, 0)) as the static / cached quaternion paths compute it (0 when 1 - s <= FLT_MIN).
-__m128 rebuildW(__m128 v) {
-    __m128 sq = _mm_mul_ps(v, v);
-    __m128 s = _mm_add_ps(_mm_add_ps(_mm_shuffle_ps(sq, sq, 0x00), _mm_shuffle_ps(sq, sq, 0x55)), _mm_shuffle_ps(sq, sq, 0xaa));
-    __m128 d = _mm_sub_ps(_mm_set1_ps(1.0f), s);
-    __m128 ok = _mm_cmplt_ps(_mm_set1_ps(1.17549435e-38f), d);
-    return _mm_and_ps(_mm_mul_ps(newtonRsqrt(d), d), ok);
+simd::f32x4 rebuildW(simd::f32x4 v) {
+    simd::f32x4 sq = simd::mul_ps(v, v);
+    simd::f32x4 s = simd::add_ps(simd::add_ps(simd::shuffle_ps<0x00>(sq, sq), simd::shuffle_ps<0x55>(sq, sq)), simd::shuffle_ps<0xaa>(sq, sq));
+    simd::f32x4 d = simd::sub_ps(simd::set1_ps(1.0f), s);
+    simd::f32x4 ok = simd::cmplt_ps(simd::set1_ps(1.17549435e-38f), d);
+    return simd::and_ps(simd::mul_ps(newtonRsqrt(d), d), ok);
 }
 
 }  // namespace
@@ -56,12 +56,12 @@ void evalClipOps(const uint8_t* seq, const fmt::ClipOp* ops, uint32_t n, uint32_
         float* dst = out + op.index;
         switch (op.type) {
             case 0: {  // static quaternion: xyz stored, w rebuilt
-                __m128 v = _mm_loadu_ps(reinterpret_cast<const float*>(ch));
-                _mm_store_ps(dst, _mm_insert_ps(v, rebuildW(v), 0x30));
+                simd::f32x4 v = simd::loadu_ps(reinterpret_cast<const float*>(ch));
+                simd::store_ps(dst, simd::insert_ps<0x30>(v, rebuildW(v)));
                 break;
             }
             case 1:  // static vector3 (the stored 16 bytes, w is whatever follows)
-                _mm_store_ps(dst, _mm_loadu_ps(reinterpret_cast<const float*>(ch)));
+                simd::store_ps(dst, simd::loadu_ps(reinterpret_cast<const float*>(ch)));
                 break;
             case 2: *dst = rd<float>(ch); break;
             case 3: {  // raw float per frame
@@ -120,18 +120,18 @@ void evalClipOps(const uint8_t* seq, const fmt::ClipOp* ops, uint32_t n, uint32_
                 break;
             }
             case 7: {  // cached quaternion: the component op.index rebuilt from the other three (lanes 0-2)
-                __m128 v = _mm_load_ps(out), w = rebuildW(v);
+                simd::f32x4 v = simd::load_ps(out), w = rebuildW(v);
                 alignas(16) float a[4], b[4], r[4];
-                _mm_store_ps(a, v), _mm_store_ps(b, w);
+                simd::store_ps(a, v), simd::store_ps(b, w);
                 for (uint32_t k = 0, src = 0; k < 4; k++) r[k] = k == op.index ? b[0] : a[src++];
-                _mm_store_ps(out, _mm_load_ps(r));
+                simd::store_ps(out, simd::load_ps(r));
                 break;
             }
             case 8: {  // normalise the quaternion
-                __m128 v = _mm_load_ps(out), sq = _mm_mul_ps(v, v);
-                __m128 s = _mm_add_ps(sq, _mm_shuffle_ps(sq, sq, 0xb1));
-                s = _mm_add_ps(s, _mm_shuffle_ps(s, s, 0x4e));
-                _mm_store_ps(out, _mm_mul_ps(newtonRsqrt(s), v));
+                simd::f32x4 v = simd::load_ps(out), sq = simd::mul_ps(v, v);
+                simd::f32x4 s = simd::add_ps(sq, simd::shuffle_ps<0xb1>(sq, sq));
+                s = simd::add_ps(s, simd::shuffle_ps<0x4e>(s, s));
+                simd::store_ps(out, simd::mul_ps(newtonRsqrt(s), v));
                 break;
             }
             default: break;
