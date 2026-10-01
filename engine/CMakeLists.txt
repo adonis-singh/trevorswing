@@ -129,6 +129,12 @@ add_executable(tse_audio_metadata_oracle tests/audio_metadata_oracle.cpp ${CMAKE
 target_link_libraries(tse_audio_metadata_oracle tse_ambient_audio)
 add_test(NAME audio_metadata_oracle COMMAND tse_audio_metadata_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
          ${CMAKE_SOURCE_DIR}/data/engine/audio/rel)
+# The entity update translation on gta-re audio.spec recordings (TSE_LIFT_REPLAY, host answered from the recording).
+add_executable(tse_ambient_replay tests/ambient_replay.cpp tests/lift_replay.cpp src/ambient/ambient_audio.cpp)
+target_compile_definitions(tse_ambient_replay PRIVATE TSE_LIFT_REPLAY
+                           TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
+target_include_directories(tse_ambient_replay PRIVATE include)
+target_link_libraries(tse_ambient_replay tsrec tse_winemath)
 add_executable(tse_wanted_replay tests/wanted_replay.cpp)
 target_link_libraries(tse_wanted_replay tse_ambient tsrec)
 add_executable(tse_ambient_live tests/ambient_live.cpp)

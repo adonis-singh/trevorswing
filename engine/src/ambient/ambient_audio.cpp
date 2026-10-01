@@ -3,14 +3,13 @@
 // the AmbientHost; G() places the game's globals in gAmbient.
 #include "tse/ambient_audio.h"
 
-#include <immintrin.h>
-
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include "msm2/math.h"
 #include "tse/gta_image.h"
+#include "tse/simd.h"
 
 namespace tse::audio {
 
@@ -47,6 +46,15 @@ const AmbientRegion kAmbientRegions[] = {
 };
 const size_t kAmbientRegionCount = sizeof kAmbientRegions / sizeof *kAmbientRegions;
 
+#ifdef TSE_LIFT_REPLAY
+}  // namespace tse::audio
+uint64_t liftMap(uint64_t a, size_t n);
+void liftHostRange(const void* p, size_t n);
+namespace tse::audio {
+uint64_t liftImageBase = 0;
+uint64_t liftMap(uint64_t a, size_t n) { return ::liftMap(a, n); }
+void liftHostRange(const void* p, size_t n) { ::liftHostRange(p, n); }
+#else
 constexpr uint64_t kTextEnd = 0x247a400;
 
 uint64_t G(uint64_t rva) {
@@ -58,6 +66,7 @@ uint64_t G(uint64_t rva) {
     std::abort();
 }
 uint64_t liftCode(uint64_t p) { return p - kGtaImageBase; }
+#endif
 void liftBadTarget(uint64_t site, uint64_t target) {
     std::fprintf(stderr, "ambient audio: call at %#llx reached unlifted %#llx\n", (unsigned long long)site,
                  (unsigned long long)target);
@@ -165,6 +174,10 @@ void zoneUpdate(uint64_t zone, uint32_t timeMs, uint64_t listener, bool rain, fl
                                rain, maxDistance, minute);
 }
 void entityUpdate(uint64_t entity, uint32_t timeMs) {
+#ifdef TSE_LIFT_REPLAY
+    liftHostRange(gTeb, sizeof gTeb), liftHostRange(gTlsArray, sizeof gTlsArray);
+    liftHostRange(gTlsBlock, sizeof gTlsBlock);
+#endif
     f1df37d0::liftedEntityUpdate(reinterpret_cast<const void*>(entity), timeMs);
 }
 

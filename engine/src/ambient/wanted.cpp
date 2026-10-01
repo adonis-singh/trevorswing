@@ -1,11 +1,11 @@
 // CWanted (docs/re-gta/wanted.md). Float operation order follows the disassembly.
 #include "tse/wanted.h"
 
-#include <xmmintrin.h>
-
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
+
+#include "tse/simd.h"
 
 namespace tse::ambient {
 
@@ -50,7 +50,7 @@ int32_t statCharacter(const Wanted& w, WantedHost& h) {
     return c == 5 ? h.currentCharacter() : c;
 }
 
-int32_t cvtt(float x) { return _mm_cvtt_ss2si(_mm_set_ss(x)); }
+int32_t cvtt(float x) { return simd::cvttss_si32(simd::set_ss(x)); }
 
 // The crime type's entry in the crime info array (lower bound by hash), or null.
 const WantedCrimeInfo* crimeInfo(const WantedTuning& t, int32_t crime) {

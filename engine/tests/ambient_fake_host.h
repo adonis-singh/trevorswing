@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../tests/math/pe.h"
+#include "ambient_init_fields.h"
 #include "tse/ambient_audio.h"
 
 namespace ambient_oracle {
@@ -109,14 +110,6 @@ inline uint64_t arenaAlloc(uint64_t size, uint64_t align) {
     return p;
 }
 
-// init params fields the ambient code writes before CreateSound (offset, size); +0xaa only bit 0; the position's
-// w lane +0xc is left unset (the river shore lines copy it from uninitialised stack)
-constexpr struct {
-    uint8_t off, size;
-} kInitFields[] = {{0x00, 8}, {0x08, 4}, {0x10, 4}, {0x18, 4}, {0x20, 4}, {0x28, 4}, {0x30, 7}, {0x37, 4},
-                   {0x3c, 8}, {0x44, 1}, {0x48, 4}, {0x4c, 8}, {0x54, 4}, {0x58, 4}, {0x5c, 4}, {0x60, 4},
-                   {0x64, 4}, {0x68, 4}, {0x6c, 4}, {0x70, 4}, {0x74, 8}, {0x80, 4}, {0x88, 8}, {0x90, 8},
-                   {0x98, 8}, {0xa0, 4}, {0xa4, 2}, {0xa6, 4}};
 inline uint64_t initHash(uint64_t init) {
     if (!init) return 0;
     uint64_t h = 0;
@@ -125,7 +118,7 @@ inline uint64_t initHash(uint64_t init) {
         std::memcpy(&v, reinterpret_cast<const void*>(init + f.off), f.size);
         h = (h ^ v) * 0x100000001b3ull;
     }
-    return (h ^ (get<uint8_t>(init + 0xaa) & 1)) * 0x100000001b3ull;
+    return (h ^ (get<uint8_t>(init + kInitFlagsOffset) & 1)) * 0x100000001b3ull;
 }
 
 // the sounds' vtable: vf 1 SetVariable(sound, hash, value) goes to the fake
@@ -567,7 +560,7 @@ inline const struct {
     {0xa27260, (const void*)&exe_bankLoad},         {0x9ca790, (const void*)&exe_bankRequest},
     {0x9c9c10, (const void*)&exe_bankRequestLoaded}, {0x9caf00, (const void*)&exe_bankRequestRelease},
     {0x1da2f30, (const void*)&exe_environmentGroup}, {0xa917e0, (const void*)&stub_void},
-    {0x93f540, (const void*)&stub_void},            {0x1dd1bc0, (const void*)&exe_environmentGroupInterior},
+    {0x1dd1bc0, (const void*)&exe_environmentGroupInterior},
     {0x1e250a0, (const void*)&exe_environmentGroupUpdate}, {0x1dcca20, (const void*)&exe_sceneStart},
     {0x1dc6140, (const void*)&exe_sceneStop},       {0x1dc7380, (const void*)&exe_sceneSetVariable},
     {0xa20c10, (const void*)&exe_zoneListAdd},      {0xa20cb0, (const void*)&exe_zoneListRemove},

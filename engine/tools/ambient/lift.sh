@@ -28,7 +28,7 @@ host=(
   --call '98ff00=g[0]=hostBankLoaded(g[1]);'
   --call '98eba0=hostBankRelease(g[1]);'
   --call '1da2f30=g[0]=hostEnvironmentGroup();'
-  --call 'a917e0=(void)0;' --call '93f540=(void)0;'
+  --call 'a917e0=(void)0;'
   --call '1dd1bc0=hostEnvironmentGroupInterior(g[1],g[2],g[8]);'
   --site '1e0a621=g[0]=hostSceneObject(g[2]);'
   --call '1dcca20=g[0]=hostSceneStart(g[2],g[8]);'
@@ -36,7 +36,7 @@ host=(
   --call 'a20c10=hostZoneListAdd(g[2],g[8]);'
   --call 'a20cb0=hostZoneListRemove(g[2]);'
   # height map maximum at (x, y)
-  --call 'c86240=x[0]=_mm_set_ss(hostGroundHeight(lane0(x[0]),lane0(x[1])));'
+  --call 'c86240=x[0]=simd::set_ss(hostGroundHeight(lane0(x[0]),lane0(x[1])));'
   # heap
   --call '18b0=g[0]=hostAlloc(g[1],g[2]);' --call '18a0=g[0]=hostAlloc(g[1],16);' --call '18d0=hostFree(g[1]);'
   # stack probe, thread-static init (the fake TEB reads as initialised), replay playback, critical sections

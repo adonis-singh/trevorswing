@@ -8,6 +8,8 @@ Square with the player invincible:
   wanted_still  2 stars standing for 30 s, then the level cleared, 5 s more
   wanted_crime  no stars, REPORT_CRIME twice, then the run pad
   wanted_shoot  no stars, a pistol fired 16 times among the pedestrians, then 25 s standing (gta-re/pads/wanted/shoot.pad)
+  audio_walk    no stars, with audio.spec loaded (engine/tools/ambient/audio_spec.py): the run pad, then 20 s standing
+                on Del Perro Pier over the ocean; then the snapshot of the memory tse_ambient_replay misses (snap.bin)
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
 Exit code 3 if another agent holds the lock.
@@ -15,6 +17,7 @@ Exit code 3 if another agent holds the lock.
   python3 engine/tools/gta_wanted_session.py [name ...]
 """
 import os
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +31,8 @@ import session  # noqa: E402
 
 OWNER = "engine-ambient"
 SPECS = ["frame", "wanted"]
+BUILD = REPO / "build/ambient"
+REPLAY = BUILD / "engine/tse_ambient_replay"
 RUN = REPO / "gta-re/pads/wanted/run_curves.pad"
 SHOOT = REPO / "gta-re/pads/wanted/shoot.pad"
 
@@ -58,8 +63,46 @@ def shoot():
     ctl.send("wait_script", timeout=600)
 
 
-SCENARIOS = {"wanted_run1": (1, run_pad), "wanted_run3": (3, run_pad), "wanted_still": (2, still),
-             "wanted_crime": (0, crime), "wanted_shoot": (0, shoot)}
+def audio_walk():
+    run_pad()
+    print("  tp pier ->", gtactl.send("tp -1850.1 -1231.8 13.0 140", 60), flush=True)
+    ctl.send("wait_frames", "1200", timeout=120)
+
+
+def fetch_snapshot(name, rounds=40):
+    """snap.bin: the game pages tse_ambient_replay misses on the recording, fetched until it misses none."""
+    rec = REPO / "data/recordings/gta" / name
+    snap, miss = rec / "snap.bin", rec / "missing.txt"
+    base = int(ctl.send("base").split()[1], 16)
+    snap.write_bytes(b"")
+    have = set()
+    for r in range(rounds):
+        p = subprocess.run([str(REPLAY), str(rec), "--calls", "400", "--missing", str(miss)], capture_output=True,
+                           text=True, errors="replace", timeout=1800)
+        if p.returncode not in (0, 1):
+            sys.exit(f"snapshot round {r}: replay failed ({p.returncode}): {p.stderr.strip()[-2000:]}")
+        print(f"snapshot round {r}: {p.stdout.strip().splitlines()[-1]}", flush=True)
+        want = {int(x, 16) for x in miss.read_text().split()} - have
+        if not want:
+            break
+        with snap.open("ab") as f:
+            for page in sorted(want):
+                d = page - base
+                try:
+                    data = bytes.fromhex(ctl.send("peek", f"img+{d:#x}" if d >= 0 else f"img-{-d:#x}", "4096").split()[2])
+                    f.write(struct.pack("<QQ", page, 0) + data)
+                except RuntimeError as e:
+                    if "unreadable" not in str(e):
+                        raise
+                    f.write(struct.pack("<QQ", page, 1) + bytes(4096))
+        have |= want
+        print(f"snapshot round {r}: fetched {len(want)} pages, {len(have)} in the snapshot", flush=True)
+
+
+# name -> (wanted level, body, spec loaded before the recording, run after it while the game is up)
+SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad, None, None),
+             "wanted_still": (2, still, None, None), "wanted_crime": (0, crime, None, None),
+             "wanted_shoot": (0, shoot, None, None), "audio_walk": (0, audio_walk, "audio", fetch_snapshot)}
 
 
 def main():
@@ -69,6 +112,7 @@ def main():
     try:
         # the plugin from HEAD, built while this session holds the gta5 lock (no game has the DLL loaded)
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
+        subprocess.run(["cmake", "--build", str(BUILD), "--target", "tse_ambient_replay"], check=True)
         session.start(False)
         for s in SPECS:
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
@@ -76,16 +120,20 @@ def main():
         print("god 1 ->", gtactl.send("god 1"), flush=True)
         print("maxwanted 5 ->", gtactl.send("maxwanted 5"), flush=True)
         for n in names:
-            level, body = SCENARIOS[n]
+            level, body, spec, after = SCENARIOS[n]
             session.reset()
             print(n, "wanted 0 ->", gtactl.send("wanted 0"), flush=True)
             ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
             ctl.send("wait_frames", "30")
+            if spec:
+                print(spec, ctl.send("load", str(REPO / f"gta-re/hook/specs/{spec}.spec")), flush=True)
             ctl.send("rec_start", n)
             if level:
                 print(f"  wanted {level} ->", gtactl.send(f"wanted {level}"), flush=True)
             body()
             print(n, ctl.send("rec_stop"), "state:", gtactl.send("state"), flush=True)
+            if after:
+                after(n)
         print("wanted 0 ->", gtactl.send("wanted 0"), flush=True)
     finally:
         session.stop()

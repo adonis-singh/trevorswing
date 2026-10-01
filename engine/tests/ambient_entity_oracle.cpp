@@ -194,6 +194,12 @@ int main(int argc, char** argv) {
     uint64_t ped = arenaAlloc(0x2000, 16), info = arenaAlloc(0x10, 16);
     put<uint64_t>(info + 8, ped);
     put<uint64_t>(at(0x434a958), info);
+    // the player's vehicle 0xd6bf40(0): [[ped +0x10a8] +0x240], flag +0x144b & 0x40, vehicle +0x1530 (type +0x28 = 3)
+    uint64_t player = arenaAlloc(0x300, 16), pedData = arenaAlloc(0x1600, 16), vehicle = arenaAlloc(0x100, 16);
+    put<uint64_t>(ped + 0x10a8, player);
+    put<uint8_t>(pedData + 0x144b, 0x40);
+    put<uint64_t>(pedData + 0x1530, vehicle);
+    put<uint8_t>(vehicle + 0x28, 3);
     uint64_t speed = arenaAlloc(16, 16);
     std::memset(reinterpret_cast<void*>(at(0x49e6190)), 0, 30 * 8);
     std::memset(reinterpret_cast<void*>(at(0x49e6280)), 0, 10 * 0x18);
@@ -241,9 +247,10 @@ int main(int argc, char** argv) {
     for (auto& [key, a] : g_copies)
         if ((key >> 32) == 0x26) rules++, banked += get<uint32_t>(a + 0x2c) < 0xffff;
     if (!banked) fatal("ambient entity oracle: Init gave no rule a dynamic bank");
-    std::printf("ambient entity oracle: init: %zu objects copied (%u rules, %u with a dynamic bank), %zu shore lines, "
-                "arena %llu KB\n",
-                g_copies.size(), rules, banked, shores.size(), (unsigned long long)(g_host.used >> 10));
+    std::printf("ambient entity oracle: init: %zu objects copied (%u zones, %u rules, %u with a dynamic bank), %zu shore "
+                "lines, arena %llu KB\n",
+                g_copies.size(), get<uint16_t>(entity + 0x4548), rules, banked, shores.size(),
+                (unsigned long long)(g_host.used >> 10));
     HostState counted{};  // the frames' counts only
     counted.rng = g_host.rng, counted.log = g_host.log, counted.used = g_host.used;
     counted.slotsFree = g_host.slotsFree, counted.sounds = g_host.sounds;
@@ -285,6 +292,39 @@ int main(int argc, char** argv) {
         put<int32_t>(at(0x4712884), int32_t(rng() % 60));
         put<uint64_t>(at(0x3fa337c), rng());
         put<uint8_t>(at(0x3f508d5), coin(30));
+        put<uint64_t>(player + 0x240, coin(40) ? pedData : 0);
+
+        // script emitters: requests at entity +0x110 + buffer * 0x1800 (0x30 each: position, +0x10 entity, +0x18
+        // key, +0x20 sound hash, +0x24, +0x28; count +0x4510 + buffer * 4, buffer ~[+0x4518] & 1) that the slots
+        // +0x3110 (0x28 each) take; hash 0x7e44f582 on the player's vehicle reads 0x957340
+        struct Emitter {
+            uint64_t key, entity;
+            uint32_t hash, a;
+            uint16_t b;
+            float dx, dy, dz;
+        };
+        std::vector<Emitter> emitters(coin(50) ? 1 + rng() % 8 : 0);
+        for (Emitter& e : emitters) {
+            e.key = 1 + rng() % 0x10000;
+            e.entity = coin(50) ? 0 : coin(50) ? vehicle : arenaAlloc(0x100, 16);
+            if (e.entity && e.entity != vehicle) put<uint8_t>(e.entity + 0x28, uint8_t(rng() % 6));
+            e.hash = e.entity == vehicle && coin(50) ? 0x7e44f582 : uint32_t(rng());
+            e.a = uint32_t(rng() % 4), e.b = uint16_t(rng() % 3);
+            e.dx = uni(-40, 40), e.dy = uni(-40, 40), e.dz = uni(-5, 5);
+        }
+        // a slot following a script object (+0x18: name [[obj] + 0x20], position +0xd0, +0xfc) to restart (+0x22)
+        if (coin(25)) {
+            uint64_t slot = entity + 0x3110 + 0x28 * (rng() % 128);
+            uint64_t obj = arenaAlloc(0x100, 16), holder = arenaAlloc(0x40, 16), name = arenaAlloc(32, 16);
+            std::strcpy(reinterpret_cast<char*>(name), "SCRIPT_TRACKED_SOUND");
+            put<uint64_t>(holder + 0x20, name);
+            put<uint64_t>(obj, holder);
+            put<float>(obj + 0xd0, x + uni(-30, 30)), put<float>(obj + 0xd4, y + uni(-30, 30));
+            put<float>(obj + 0xd8, z + uni(-5, 5)), put<float>(obj + 0xfc, uni(0, 1));
+            put<uint64_t>(slot + 0x10, 1 + rng() % 0x10000);
+            put<uint64_t>(slot + 0x18, obj);
+            put<uint8_t>(slot + 0x20, 1), put<uint8_t>(slot + 0x21, 1), put<uint8_t>(slot + 0x22, 1);
+        }
         float heading = uni(-3.14159f, 3.14159f);
         uint32_t nframes = 1 + uint32_t(rng() % 30);
         for (uint32_t f = 0; f < nframes; f++) {
@@ -305,6 +345,18 @@ int main(int argc, char** argv) {
             put<float>(speed, coin(70) ? uni(0, 30) : 0.0f);
             put<uint32_t>(at(0x2e97268), timeMs);
             put<uint32_t>(at(0x3fa02a0), timeMs);
+            put<uint32_t>(entity + 0x4518, uint32_t(rng() & 1));
+            uint32_t buffer = ~get<uint32_t>(entity + 0x4518) & 1, requests = 0;
+            for (const Emitter& e : emitters) {
+                if (!coin(80)) continue;
+                uint64_t r = entity + buffer * 0x1800 + 0x110 + 0x30 * requests++;
+                put<float>(r, x + e.dx), put<float>(r + 4, y + e.dy), put<float>(r + 8, z + e.dz);
+                put<float>(r + 0xc, 0);
+                put<uint64_t>(r + 0x10, e.entity), put<uint64_t>(r + 0x18, e.key);
+                put<uint32_t>(r + 0x20, e.hash), put<uint32_t>(r + 0x24, e.a), put<uint16_t>(r + 0x28, e.b);
+                put<uint8_t>(r + 0x2c, 0);
+            }
+            put<uint32_t>(entity + 0x4510 + 4 * buffer, requests);
 
             save(saved);
             regionsOut(ex, savedRegions.data());
