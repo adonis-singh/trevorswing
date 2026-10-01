@@ -169,6 +169,8 @@ class Graph final : public anim::AnimGraph {
     const Instance* in;  // the instance it belongs to
   };
   std::optional<Event> FirstEvent(const Instance& in, uint32_t type) const;
+  // Every event of a payload type over the whole instance, in FirstEvent's order (0x3256bd0 copies the first n).
+  std::vector<Event> EventsOf(const Instance& in, uint32_t type) const;
   // The clip events the instance's last clock crossed, the per-frame window of the graph evaluation (0x28cde10 ->
   // executor 0x2938e10 -> 0x293e8c0): per clip node from its clip time at the previous phase (+0x3f0) to the one at
   // the phase (+0x3f4), the clip command's times (0x28dddf0: 0x28dbc60, laps for loops, phase x duration for

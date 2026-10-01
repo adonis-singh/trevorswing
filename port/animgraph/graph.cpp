@@ -560,11 +560,16 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, 
 }
 
 std::optional<Graph::Event> Graph::FirstEvent(const Instance& in, uint32_t type) const {
+  std::vector<Event> e = EventsOf(in, type);
+  if (e.empty()) return std::nullopt;
+  return e.front();
+}
+
+std::vector<Graph::Event> Graph::EventsOf(const Instance& in, uint32_t type) const {
   std::vector<Event> all;
   NodeEvents(in, in.cls->root(), false, in.duration - 1e-4f, all);  // 0x28db610: to FLT_MAX, clamped to the duration
-  for (const Event& e : all)
-    if (e.ev->type == type) return e;
-  return std::nullopt;
+  std::erase_if(all, [&](const Event& e) { return e.ev->type != type; });
+  return all;
 }
 
 std::vector<Graph::Event> Graph::Crossed(const Instance& in) const {
