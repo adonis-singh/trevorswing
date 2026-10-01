@@ -22,6 +22,14 @@ namespace ag = msm2::animgraph;
 constexpr uint32_t kFallCycle = 0x2eb2f752, kDive = 0xa62bc4f0;  // FallVf40's classes
 constexpr uint32_t kFallMode = 0xcf48f8a7, kFallModeAirPose = 0xc2b934e1, kIndex = 0x6db5aa73,
                    kIndexOne = 0x0434dc07;
+constexpr uint32_t kChest = 0x23d65072, kLocator = 0xe3a5e47f;  // SwingVars' joints
+
+msm2::Mat4 atPosition(const msm2::Vec3& p) {
+    msm2::Mat4 m{};
+    m.r[0].x = m.r[1].y = m.r[2].z = m.r[3].w = 1;
+    m.r[3].x = p.x, m.r[3].y = p.y, m.r[3].z = p.z;
+    return m;
+}
 
 std::shared_ptr<const ag::Data> loadData(const std::string& dir) { return ag::Data::Load(dir + "/peter.tsag"); }
 
@@ -72,8 +80,9 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const ag::ClipEvent& e) {
 GraphSwingAnim::GraphSwingAnim(const std::string& dir)
     : graph_(loadData(dir), picker()),
       roots_(ag::RootTracks::Load(dir + "/peter_root.tsr")),
-      list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())),
-      engineStandIn_(makeSwingAnimStandIn()) {
+      joints_(ag::JointTracks::Load(dir + "/peter_joints.tsj")),
+      entityPose_{{kChest, std::nullopt}, {kLocator, std::nullopt}},
+      list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())) {
     select_.rng[0] = 123456789;  // the game's generator state at swing entry is not reproducible; Marsaglia's seed
     select_.rng[1] = 362436069;
     select_.rng[2] = 521288629;
@@ -112,6 +121,35 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
 ag::Graph::RootPose GraphSwingAnim::rootMotion(const ag::Instance& in, float t0, float t1) const {
     return graph_.RootMotion(in, t0, t1,
                              [this](uint32_t key, float time) { return roots_.At(graph_.data(), key, time); });
+}
+
+ag::Graph::JointSample GraphSwingAnim::jointSample(uint32_t joint) const {
+    return [this, joint](uint32_t key, float time) { return joints_.At(graph_.data(), key, joint, time); };
+}
+
+void GraphSwingAnim::frameStart(float dt) {
+    for (auto& [joint, p] : entityPose_) p = graph_.LayerJointPosition(0, jointSample(joint));
+    graph_.Advance(dt);
+    events_ = graph_.Events();
+}
+
+msm2::Vec3 GraphSwingAnim::Engine::ToLocal(uint32_t attach, const msm2::Vec3& world) {
+    if (attach != 0) throw std::runtime_error("swing anim: web attached to an entity");
+    return world;
+}
+
+msm2::Mat4 GraphSwingAnim::Engine::JointA(uint32_t hash) {
+    const std::optional<msm2::Vec3>& p = a_.entityPose_.at(hash);
+    if (!p) throw std::runtime_error("swing anim: joint read with no layer-0 pose");
+    return atPosition(*p);
+}
+
+msm2::Mat4 GraphSwingAnim::Engine::JointAnim(uint32_t hash) {
+    const ag::Instance* in = a_.graph_.Current(0);
+    if (!in) throw std::runtime_error("swing anim: instance joint read with layer 0 empty");
+    const std::optional<msm2::Vec3> p = a_.graph_.JointPosition(*in, a_.jointSample(hash));
+    if (!p) throw std::runtime_error("swing anim: instance joint read with no clip to pose");
+    return atPosition(*p);
 }
 
 namespace {

@@ -89,7 +89,7 @@ target_link_libraries(wallcrawl_towallrun_oracle PRIVATE swingoracle)
 # data/gta/tuning/wallcrawl.twc (gta/plugin/tools/wallcrawl_tuning.py) and the hero graph.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
 add_executable(wallcrawl_host wallcrawl_host.cpp ${TS_HOST}/wallcrawl.cpp ${TS_HOST}/wallcorner.cpp ${TS_HOST}/wallprobe.cpp ${TS_HOST}/tminput.cpp
-               ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/swing_anim_standin.cpp)
+               ${TS_HOST}/swing_anim_graph.cpp)
 target_link_libraries(wallcrawl_host PRIVATE msm2port tsrec)
 target_include_directories(wallcrawl_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME wallcrawl_host COMMAND wallcrawl_host ${PROJECT_SOURCE_DIR}/data/gta/tuning/wallcrawl.twc

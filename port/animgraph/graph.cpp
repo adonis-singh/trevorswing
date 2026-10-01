@@ -463,6 +463,20 @@ void Graph::Node(Instance& in, uint32_t off, bool sync, bool ref) {
 
 // ---- events -----------------------------------------------------------------------------------------------
 
+float Graph::ClipTime(const Instance& in, uint32_t off, const ClipDef& c, float p) const {
+  const std::vector<uint8_t>& b = in.blob;
+  const float d = c.duration, seg = d / float(c.segments);
+  const float p0 = At<float>(b, off + 0x5c), from = At<float>(b, off + 0x60);
+  if (At<uint16_t>(b, off + 0x28) & 0x10) return p * d;
+  if (in.flags & kLoop) {
+    float x = (float(in.loops % c.segments) + (p - p0)) * seg + from;
+    x -= std::floor((1.0f / d) * x) * d;
+    return x - std::floor((1.0f / d) * x) * d;
+  }
+  if (!((1.0f - p0) * seg > 1e-5f)) return seg;
+  return MinSS(MaxSS(MaxSS((p - p0) / (1.0f - p0), 0.0f) * (seg - from) + from, 0.0f), seg);
+}
+
 // The events a node's commands carry (0x28d75c0 dispatch, merged by the executor 0x293c830): a clip node its
 // clip's events in the query window (0x293e8c0); a two-child blend (0x28ddaa0, 0x28ddc60) that dispatched both
 // children keeps each side's events by the blend command's op (+0xc) and event mode (+0xd) (0x293a7b0,
@@ -505,18 +519,7 @@ bool Graph::NodeEvents(const Instance& in, uint32_t off, bool frame, float end, 
       if (frame) {
         uint16_t nflags = At<uint16_t>(b, off + 0x28);
         if ((At<uint8_t>(b, off + kFlags) & 1) || (nflags & 1)) return true;
-        float p0 = At<float>(b, off + 0x5c), from = At<float>(b, off + 0x60);
-        auto clipTime = [&](float p) {
-          if (nflags & 0x10) return p * d;
-          if (in.flags & kLoop) {
-            float x = (float(in.loops % c->segments) + (p - p0)) * seg + from;
-            x -= std::floor((1.0f / d) * x) * d;
-            return x - std::floor((1.0f / d) * x) * d;
-          }
-          if (!((1.0f - p0) * seg > 1e-5f)) return seg;
-          return MinSS(MaxSS(MaxSS((p - p0) / (1.0f - p0), 0.0f) * (seg - from) + from, 0.0f), seg);
-        };
-        float c0 = clipTime(in.prevPhase), c1 = clipTime(in.phase);
+        float c0 = ClipTime(in, off, *c, in.prevPhase), c1 = ClipTime(in, off, *c, in.phase);
         lo = frac(c0), hi = frac(c1), wrap = c0 > c1;
       } else {
         hi = frac(end * speed);
@@ -744,6 +747,40 @@ Graph::RootPose RootTracks::At(const Data& d, uint32_t key, float time) const {
   return {o, {(b.x - a.x) * u + a.x, (b.y - a.y) * u + a.y, (b.z - a.z) * u + a.z}};
 }
 
+JointTracks JointTracks::Load(const std::string& path) {
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) Fail(("cannot open " + path).c_str());
+  char magic[8];
+  uint32_t nj = 0, n = 0;
+  if (std::fread(magic, 1, 8, f) != 8 || std::memcmp(magic, "TSJOINT1", 8) != 0 || std::fread(&nj, 4, 1, f) != 1)
+    Fail(("not a TSJOINT1 file (anim/bake_joints.py): " + path).c_str());
+  JointTracks r;
+  r.joints_.resize(nj);
+  if (std::fread(r.joints_.data(), 4, nj, f) != nj || std::fread(&n, 4, 1, f) != 1) Fail("short joint track file");
+  for (uint32_t i = 0; i < n; ++i) {
+    uint32_t head[2];
+    if (std::fread(head, 4, 2, f) != 2) Fail("short joint track file");
+    std::vector<Vec3>& t = r.tracks_[head[0]];
+    t.resize(size_t(nj) * head[1]);
+    if (std::fread(t.data(), sizeof(Vec3), t.size(), f) != t.size()) Fail("short joint track", head[0]);
+  }
+  std::fclose(f);
+  return r;
+}
+
+Vec3 JointTracks::At(const Data& d, uint32_t key, uint32_t joint, float time) const {
+  auto it = tracks_.find(key);
+  if (it == tracks_.end()) Fail("clip has no joint track (anim/bake_joints.py; additive clips have none)", key);
+  auto j = std::find(joints_.begin(), joints_.end(), joint);
+  if (j == joints_.end()) Fail("joint not baked (anim/bake_joints.py)", joint);
+  const size_t n = it->second.size() / joints_.size();
+  const Vec3* p = it->second.data() + size_t(j - joints_.begin()) * n;
+  const float f = std::clamp(time * d.clips.at(key).fps, 0.0f, float(n - 1));
+  const size_t i = n > 1 ? std::min(size_t(f), n - 2) : 0, k = std::min(i + 1, n - 1);
+  const float u = n > 1 ? f - float(i) : 0.0f;
+  return {(p[k].x - p[i].x) * u + p[i].x, (p[k].y - p[i].y) * u + p[i].y, (p[k].z - p[i].z) * u + p[i].z};
+}
+
 Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const RootSample& sample) const {
   const float end = in.duration - 1e-4f;
   const bool apart = std::fabs(t0 - t1) > 1e-4f;
@@ -754,6 +791,66 @@ Graph::RootPose Graph::RootMotion(const Instance& in, float t0, float t1, const 
     t0 = t1 = MinSS(end, t0);
   }
   return NodeMotion(in, in.cls->root(), t0, t1, sample);
+}
+
+std::optional<Vec3> Graph::NodeJoint(const Instance& in, uint32_t off, const JointSample& sample) const {
+  const std::vector<uint8_t>& b = in.blob;
+  auto blend = [&](uint32_t a, uint32_t c, uint8_t op, float w) -> std::optional<Vec3> {
+    std::optional<Vec3> pa = a != kNone ? NodeJoint(in, a * 4u, sample) : std::nullopt;
+    if (op == 2 || op == 3) return pa;
+    std::optional<Vec3> pc = c != kNone ? NodeJoint(in, c * 4u, sample) : std::nullopt;
+    if (!pa || !pc) return pa ? pa : pc;
+    return Vec3{(pc->x - pa->x) * w + pa->x, (pc->y - pa->y) * w + pa->y, (pc->z - pa->z) * w + pa->z};
+  };
+  switch (At<uint8_t>(b, off + kType)) {
+    case 1: {
+      const ClipDef* c = in.clipOf[off / 4];
+      if (!c) return std::nullopt;
+      if (At<uint8_t>(b, off + kFlags) & 1) return sample(c->key, At<float>(b, off + 8) * c->duration);
+      if (At<uint16_t>(b, off + 0x28) & 1) Fail("joint position: clip node phase source not ported", off);
+      return sample(c->key, ClipTime(in, off, *c, in.phase));
+    }
+    case 2:
+      return blend(At<uint16_t>(b, off + 0x28), At<uint16_t>(b, off + 0x2a), At<uint8_t>(b, off + 0x2c),
+                   MinSS(MaxSS(At<float>(b, off + 0x34), 0.0f), 1.0f));
+    case 5: {
+      uint32_t kids = At<uint16_t>(b, off + 0x2c) * 4u;
+      int8_t a = At<int8_t>(b, off + 0x34), c = At<int8_t>(b, off + 0x35);
+      return blend(a != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(a)) : kNone,
+                   c != -1 ? At<uint16_t>(b, kids + 2u * uint32_t(c)) : kNone, 1, At<float>(b, off + 0x38));
+    }
+    case 7: {
+      int16_t cur = At<int16_t>(b, off + 0x30);
+      return cur != -1 ? NodeJoint(in, uint16_t(cur) * 4u, sample) : std::nullopt;
+    }
+    case 9: {
+      uint16_t n = At<uint16_t>(b, off + 0x28);
+      int32_t idx = std::min(std::max(At<int32_t>(b, off + 0x2c), 0), int32_t(n) - 1);
+      return NodeJoint(in, At<uint16_t>(b, At<uint16_t>(b, off + 0x2a) * 4u + 2u * uint32_t(idx)) * 4u, sample);
+    }
+    case 10: {
+      std::optional<Vec3> p = NodeJoint(in, At<uint16_t>(b, off + 0x28) * 4u, sample);
+      if (p) p->x = -p->x;
+      return p;
+    }
+    default:
+      Fail("node type not ported", At<uint8_t>(b, off + kType));
+  }
+}
+
+std::optional<Vec3> Graph::JointPosition(const Instance& in, const JointSample& sample) const {
+  return NodeJoint(in, in.cls->root(), sample);
+}
+
+std::optional<Vec3> Graph::LayerJointPosition(int layer, const JointSample& sample) const {
+  std::optional<Vec3> p;
+  for (const Instance* in : Layer(layer)) {
+    const std::optional<Vec3> q = JointPosition(*in, sample);
+    if (!q) continue;
+    const float w = p ? in->weight : 1.0f;
+    p = p ? Vec3{(q->x - p->x) * w + p->x, (q->y - p->y) * w + p->y, (q->z - p->z) * w + p->z} : *q;
+  }
+  return p;
 }
 
 // ---- clock ------------------------------------------------------------------------------------------------

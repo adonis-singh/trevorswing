@@ -68,8 +68,8 @@ public:
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);
 
-// STAND-IN until the ported animation graph runtime (port/animgraph) is hosted: every clip lasts 1 s, graph
-// variables are dropped, joints are the identity, attach space is world space (attach handle 0 only).
+// STAND-IN for the hosts that run without the hero graph data (air_host): every clip lasts 1 s, graph variables
+// are dropped, joints are the identity, attach space is world space (attach handle 0 only).
 std::unique_ptr<SwingAnim> makeSwingAnimStandIn();
 
 }  // namespace msm2host

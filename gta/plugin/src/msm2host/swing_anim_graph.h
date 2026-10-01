@@ -3,6 +3,7 @@
 // for whoever plays them (the GTA ped in anim.cpp, the engine's ped).
 #pragma once
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -37,14 +38,12 @@ msm2::tracker::SetFallModeEvent FallModeEventOf(const msm2::animgraph::ClipEvent
 class GraphSwingAnim final : public SwingAnim, public TrickAnim {
 public:
     // dir: data/anim/graph (peter.tsag from anim/graph_data.py, peter_clips.tsv from anim/bake_classes.py,
-    // swinganims.tsal from anim/swing_anim_list.py).
+    // swinganims.tsal from anim/swing_anim_list.py, peter_root.tsr from anim/bake_root.py, peter_joints.tsj from
+    // anim/bake_joints.py).
     explicit GraphSwingAnim(const std::string& dir);
     msm2::anim::AnimGraph& graph() override { return graph_; }
-    msm2::anim::SwingAnimEngine& engine() override { return engineStandIn_->engine(); }
-    void frameStart(float dt) override {
-        graph_.Advance(dt);
-        events_ = graph_.Events();
-    }
+    msm2::anim::SwingAnimEngine& engine() override { return engine_; }
+    void frameStart(float dt) override;
     const std::vector<msm2::animgraph::Graph::Event>& events() const override { return events_; }
     void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) override;
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
@@ -83,15 +82,47 @@ private:
     };
     void corners(const Baked& b, ClipPlay& out) const;
 
+    // The swing's engine calls. The joints are positions from the graph's pose (SwingVars reads only the position
+    // rows; the rotation rows are identity); the attach space is world space (no attach entities in the host).
+    class Engine final : public msm2::anim::SwingAnimEngine {
+    public:
+        explicit Engine(GraphSwingAnim& a) : a_(a) {}
+        msm2::Vec3 ToLocal(uint32_t attach, const msm2::Vec3& world) override;
+        // 0x2b15dc0 / 0x2b15fe0: the entity's posed joints, the layer-0 pose before the graph's latest advance
+        // (recorded one frame behind the graph).
+        msm2::Mat4 JointA(uint32_t hash) override;
+        msm2::Mat4 JointB(uint32_t hash) override { return JointA(hash); }
+        // 0x28da620: the joint in layer 0's current instance at its time.
+        msm2::Mat4 JointAnim(uint32_t hash) override;
+        // STAND-IN: the chest offset (0x1461840) and the web line object [cache+0x2e8] are visuals, not hosted; the
+        // line attaches as line 1.
+        void ChestOffset(const msm2::Mat4&) override {}
+        bool WebAttach(uint32_t& line, uint32_t) override {
+            line = 1;
+            return true;
+        }
+        void WebSetEnd(uint32_t, uint32_t, const msm2::Vec3&) override {}
+        void WebSetHand(uint32_t, uint32_t) override {}
+        void WebHandChanged(uint32_t) override {}
+        void WebTwoHand(uint32_t) override {}
+        void WebGrip(uint32_t, float) override {}
+
+    private:
+        GraphSwingAnim& a_;
+    };
+    msm2::animgraph::Graph::JointSample jointSample(uint32_t joint) const;
+
     msm2::animgraph::Graph graph_;
     std::vector<msm2::animgraph::Graph::Event> events_;
     std::unordered_map<uint32_t, Baked> baked_;
-    msm2::animgraph::RootTracks roots_;  // peter_root.tsr
+    msm2::animgraph::RootTracks roots_;    // peter_root.tsr
+    msm2::animgraph::JointTracks joints_;  // peter_joints.tsj
+    // chest 0x23d65072 and the 0xe3a5e47f locator in the layer-0 pose before the latest advance
+    std::unordered_map<uint32_t, std::optional<msm2::Vec3>> entityPose_;
     std::vector<msm2::anim::SwingAnimEntry> list_;
     // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
     msm2::anim::SwingAnimSelectState select_{};
-    // STAND-IN joints and attach space until the ped's skeleton is hosted (swing_anim_standin.cpp).
-    std::unique_ptr<SwingAnim> engineStandIn_;
+    Engine engine_{*this};
 };
 
 }  // namespace msm2host

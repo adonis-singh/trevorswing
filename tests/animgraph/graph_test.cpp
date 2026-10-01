@@ -16,7 +16,10 @@
 // processor's (at_evon/at_evoff/at_evfall, in its at_check frames) are keyed by type, generation frame (event
 // +0x28), class (+0x38) and time (+0x40); the tracker's fme_event dumps only the payload and is compared by count
 // per frame.
-// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, hero from the session's session.json.
+// The swing processor's joint reads (anim_joint_a / _b / _anim) are compared with the port's evaluated pose and
+// reported as distances (JointError).
+// Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, <hero>_root.tsr from anim/bake_root.py,
+// <hero>_joints.tsj from anim/bake_joints.py; hero from the session's session.json.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -123,6 +126,32 @@ struct Count {
   }
 };
 
+// The swing processor's joint reads (anim_joint_a chest y, anim_joint_b / anim_joint_anim the 0xe3a5e47f locator
+// position) against Graph::LayerJointPosition before the latest advance / JointPosition of layer 0's current
+// instance, while layer 0 plays a swing request: the port's distance from the recorded value, and the identity
+// stand-in's (the recorded value's own size) for scale.
+constexpr uint32_t kChest = 0x23d65072, kLocator = 0xe3a5e47f;
+struct JointError {
+  uint64_t n = 0;
+  double sum = 0, standInSum = 0;
+  float max = 0;
+  void add(float err, float standIn) {
+    ++n;
+    sum += err, standInSum += standIn;
+    max = std::max(max, err);
+  }
+  void add(const JointError& o) {
+    n += o.n, sum += o.sum, standInSum += o.standInSum;
+    max = std::max(max, o.max);
+  }
+  std::string str() const {
+    char s[96];
+    std::snprintf(s, sizeof s, "%llu reads, mean %.3f m (stand-in %.3f), max %.3f", (unsigned long long)n,
+                  n ? sum / double(n) : 0.0, n ? standInSum / double(n) : 0.0, max);
+    return s;
+  }
+};
+
 struct Stats {
   Count swing, swingApprox, other, otherApprox;
   Count event, eventApprox;  // 0x3257000 first-event times
@@ -131,6 +160,8 @@ struct Stats {
   Count root;                // 0x28cbdd0 root deltas of the hero's motion warp, within kRootTolT / kRootTolQ
   uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0, rootUnknown = 0;
   float rootMaxT = 0, rootMaxQ = 0;
+  JointError chestY, locator, locatorAnim;  // the swing's joint reads (a, b, anim), reported (not a pass criterion)
+  uint64_t jointUnposed = 0;   // reads while layer 0 has no clip to pose
 };
 
 // Graph::RootMotion composes the clips' extracted root tracks (anim/bake_root.py), not the engine's executor.
@@ -193,9 +224,11 @@ int main(int, char** argv) {
   std::filesystem::path graphDir = std::filesystem::path(argv[1]) / ".." / "anim" / "graph";
   std::map<std::string, std::shared_ptr<const Data>> data;
   std::map<std::string, RootTracks> roots;
+  std::map<std::string, JointTracks> joints;
   for (const char* hero : {"miles", "peter"}) {
     data[hero] = Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
     roots.emplace(hero, RootTracks::Load((graphDir / (std::string(hero) + "_root.tsr")).string()));
+    joints.emplace(hero, JointTracks::Load((graphDir / (std::string(hero) + "_joints.tsj")).string()));
   }
 
   const std::set<std::string> kGraphCalls = {"anim_request", "anim_setvar", "anim_setvari", "anim_setrate",
@@ -205,7 +238,8 @@ int main(int, char** argv) {
                                        "anim_setrate", "anim_restart", "anim_iflag",   "anim_iflag2",  "anim_ltime",
                                        "anim_ldur",    "anim_lphase",  "anim_nearend",
                                        "fn_3257000",   "anim_root",    "at_anim",      "at_evon",
-                                       "at_evoff",     "at_evfall",    "fme_event",    "anim_advance", "at_animvar",  "at_check"};
+                                       "at_evoff",     "at_evfall",    "fme_event",    "anim_advance", "at_animvar",  "at_check",
+                                       "anim_joint_a", "anim_joint_b", "anim_joint_anim"};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -214,6 +248,7 @@ int main(int, char** argv) {
     std::string hero = SessionHero(dir);
     const Data& d = *data[hero];
     const RootTracks& rt = roots.at(hero);
+    const JointTracks& jt = joints.at(hero);
     std::map<uint64_t, std::pair<Instance, const ts::CallRecord*>> pendingRoot;  // seq -> (recorded instance, pre)
     std::map<uint64_t, float> dt;
     for (auto& f : rec.frames)
@@ -244,12 +279,16 @@ int main(int, char** argv) {
     std::multiset<EventKey> recTrick, portTrick;
     std::map<uint64_t, int> recFme, portFme;  // generation frame -> count
     std::set<uint64_t> trickFrames;            // frames the trick processor checks (receives events)
+    // The entity's posed joints (anim_joint_a / _b) are the layer-0 pose of the graph before its latest advance.
+    std::map<uint32_t, std::optional<Vec3>> entityPose = {{kChest, std::nullopt}, {kLocator, std::nullopt}};
     auto advance = [&](uint64_t f) {
       auto it = dt.find(f);
       if (it == dt.end()) {
         std::fprintf(stderr, "%s: frame %llu has no dt\n", dir.c_str(), (unsigned long long)f);
         std::exit(1);
       }
+      for (auto& [joint, p] : entityPose)
+        p = g.LayerJointPosition(0, [&](uint32_t key, float time) { return jt.At(d, key, joint, time); });
       g.Advance(it->second);
       for (const Graph::Event& e : g.Events()) {
         if (e.ev->type == kFallModeEvent) ++portFme[f];
@@ -441,6 +480,35 @@ int main(int, char** argv) {
         }
         continue;
       }
+      if (name.starts_with("anim_joint")) {
+        const ts::CallRecord& pre = *pit->second.first;
+        pending.erase(pit);
+        auto bs = bySwing.find(0);
+        if (!fromSwing || bs == bySwing.end() || !bs->second || !g.Current(0)) continue;
+        const bool anim = name == "anim_joint_anim";
+        const uint32_t hash =
+            anim ? ts::at<uint32_t>(std::span<const uint8_t>(dump(rec, pre, "stk")->data), 0) : uint32_t(P->r8);
+        const std::optional<Vec3> port =
+            anim ? g.JointPosition(*g.Current(0), [&](uint32_t key, float time) { return jt.At(d, key, hash, time); })
+                 : entityPose.at(hash);
+        if (!port) {
+          ++s.jointUnposed;
+          continue;
+        }
+        const Vec3 p = *port;
+        const Vec3 m = ts::at<Vec3>(std::span<const uint8_t>(dump(rec, r, "m")->data), 0x30);
+        if (name == "anim_joint_a") {
+          s.chestY.add(std::fabs(p.y - m.y), std::fabs(m.y));
+        } else {
+          const float dx = p.x - m.x, dy = p.y - m.y, dz = p.z - m.z, e = std::sqrt(dx * dx + dy * dy + dz * dz);
+          (anim ? s.locatorAnim : s.locator).add(e, std::sqrt(m.x * m.x + m.y * m.y + m.z * m.z));
+          if (e > 5.0f && printed++ < 8)
+            std::fprintf(stderr, "  %s frame %llu %s class %08x: port (%g %g %g), recorded (%g %g %g)\n", dir.c_str(),
+                         (unsigned long long)r.frame, name.c_str() + 5, g.Current(0)->cls->hash(), p.x, p.y, p.z, m.x,
+                         m.y, m.z);
+        }
+        continue;
+      }
       pending.erase(pit);
       int layer = int(uint32_t(name == "anim_nearend" ? P->r8 : P->rdx));
       auto bs = bySwing.find(layer);
@@ -523,6 +591,14 @@ int main(int, char** argv) {
     total.eventUnknown += s.eventUnknown;
     total.trick.add(s.trick);
     total.fallMode.add(s.fallMode);
+    total.chestY.add(s.chestY);
+    total.locator.add(s.locator);
+    total.locatorAnim.add(s.locatorAnim);
+    total.jointUnposed += s.jointUnposed;
+    if (s.chestY.n || s.locator.n)
+      std::printf("%s: joints chest y %s; locator %s; instance locator %s; %llu unposed\n", dir.c_str(),
+                  s.chestY.str().c_str(), s.locator.str().c_str(), s.locatorAnim.str().c_str(),
+                  (unsigned long long)s.jointUnposed);
   }
   std::printf("animgraph: swing processor queries %s match (%llu failed); approx %s; other callers %s, approx %s\n",
               total.swing.str().c_str(), (unsigned long long)total.swing.failed, total.swingApprox.str().c_str(),
@@ -536,5 +612,8 @@ int main(int, char** argv) {
   std::printf("animgraph: root deltas of hero classes %s within tolerance (max |dt| %g m, |dq| %g); %llu "
               "without instance and blob dumps\n",
               total.root.str().c_str(), total.rootMaxT, total.rootMaxQ, (unsigned long long)total.rootUnknown);
+  std::printf("animgraph: swing joint reads: chest y %s; 0xe3a5e47f locator %s; in the instance %s; %llu unposed\n",
+              total.chestY.str().c_str(), total.locator.str().c_str(), total.locatorAnim.str().c_str(),
+              (unsigned long long)total.jointUnposed);
   return total.swing.failed || total.event.failed || total.trick.failed || total.fallMode.failed || total.root.failed ? 1 : 0;
 }
