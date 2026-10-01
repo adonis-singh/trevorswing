@@ -26,8 +26,22 @@
   sidebyside (padscript, main.cpp), attach-port (hunter.cpp).
 - Known limits: the stand-in swing drags Trevor along the ground (no ground exit; port-swing); a 22-frame GTA pain
   sound 100 frames after skydive landings (not ours); jolt spread about +-25%.
-- Sessions queued: none. Waiting for swing-host to fix the ported-swing crash (demo1), then re-run demo_video,
-  fall_swing and demo_host.
+- Sessions queued: demo5 (demo_video). Then fall_swing and demo_host on the ported swing.
+
+## 2026-10-01 03:40: boot camera fix (switchprobe-20261001-030840); ported swing runs in GTA (demo4-20261001-033522)
+
+- core_tick catches exceptions and writes `evt fatal frame=N <what>` before aborting (6114b4f); gtactl raises it
+  instead of timing out.
+- Boot: some character-wheel switch scenes (Trevor at 131,-1296; 434,-1463; 488,-1342) keep their script camera
+  after the switch completes (switch_state 12, no cutscene flag, control on). switch_probe.py tried in order: hold W
+  2 s (no change), RENDER_SCRIPT_CAMS off (no change), DESTROY_ALL_CAMS (script cam gone, screen still on the scene
+  view), STOP_CUTSCENE_IMMEDIATELY (gameplay camera renders). boot.py runs the last two after the tp on every boot
+  (3a0eb7d) and fails the boot if IS_GAMEPLAY_CAM_RENDERING is still 0 (51d54ad; demo3-20261001-023114 failed it in
+  2 min instead of running on a dead camera). The clock is not the cause (demo3 switched at noon).
+- demo4 (HEAD 3a0eb7d): the ported swing ran at Legion Square with no crash (demo1's crash did not reproduce after
+  swing-host's later commits). Street: 5 swings, line 1, up to 30.7 m/s; fall from z 60 into a 110-frame swing at
+  40.5 m/s. In the street swings z stays at 33.4-33.5 (ground + 3 m) and never rises on the far side: reported to
+  swing-host. demo_video's truck segment failed on an empty state list (fixed, 1606044).
 
 ## 2026-10-01 02:30: demo video pipeline; first GTA run of the ported swing crashes (session demo1-20261001-021359)
 
