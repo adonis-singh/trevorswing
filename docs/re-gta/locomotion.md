@@ -376,7 +376,10 @@ checks against GTA's outputs:
 - Clip tags (MoveEvent, heels) are reported for the phase range from the tag start (+0x34) to the new time, only if
   the phase went forward or a looped clip wrapped this update, and only when the clip's pose weight is at least
   0.01. The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
-  into the next update's tag range.
+  into the next update's tag range. The range test is the tag iterator 0x1c68f90 (range p0 at iterator +0x20, p1
+  at +0x24; tag start/end at record +0x40/+0x44): a tag is hit when its start or end is in [p0, p1) or it spans
+  p0 or p1; a wrapping tag (start > end) gets +1 on its end, and on the range when needed; p1 == 1 with p0 == 0
+  takes every tag.
 - BlendN normalises its child weights. Transition modifier 0 (CodeWalker's "SlowInSlowOut", 835 of 838
   transitions) is linear: GTA's synchronizer weights of a 0.4 s walk start go 0.999 → 0.002 in equal steps over 24
   frames. The other curves are guesses: SlowIn = t², SlowOut = 1 − (1 − t)².
@@ -386,7 +389,20 @@ checks against GTA's outputs:
 - The state a transition is leaving gets no parameter inputs: its clip rate stays at the value it had while the
   rate parameter keeps changing.
 - A layer entered by a transition with a duration and no synchronizer reports no tags on its first update (walk
-  start from idle); a Tag-synced transition's new layer does (run to walk).
+  start from idle); a Tag-synced transition's new layer usually does (run to walk; phase-0 heels of fresh clips in
+  279eb820->2ff5e9c0 at sync_sprint_stop 2094 and df719c6c->930ca7f2 at 2228). Walk->run (a9696a25->404a4f59)
+  never does (sync_terrain 5812 and 5942, sync_sprint_stop 1995, sync_turns 7555). Cause not located.
+- Doubled old side: in some transition synchronizers GTA's old-layer weights are 2(1 − w) instead of 1 − w, every
+  frame of the transition: walk->run at sync_terrain 5812-5826 and sync_sprint_stop 1995 (both while 84dc271f->
+  df719c6c is still blending df719c6c in) and at sync_turns 7555 (no parent transition), but not at terrain 5942.
+  279eb820->2ff5e9c0 (sync_sprint_stop 2094, 2115) gives old = 2 − w instead. The crmt cause is not located. The
+  port doubles when the machine is the root of a state its parent's transition is blending in.
+- The motion task replaces the whole network player on jump landings (sync_jump 487, 649, 856) and on aiming
+  (sync_strafe_armed 5362); seen as a new network player address in the mv_float dumps. The new tree starts in
+  the forced state, with the phase parameter 2350eda7 (0.79003 at jump 649). The parent network pedmotion.mrf
+  (initial state: InlinedSM whose fallback SM has 3 SubNetwork states, Tag-synced 0.5–1 s SlowOut transitions)
+  crossfades the old network into the new one with a tag synchronizer (GTA sync d5e0988 at jump 649; also the
+  third synchronizer at sync_strafe_armed 5361 below). Not ported.
 - ForceStateChange (0x16154b0, recorded as `mv_pair`) sets the named state machine's state at the next update,
   without a blend. The motion task uses it on state machine b65cba9d for idle after a jump landing and for walking
   after a jump or when aim is released. The state machine update 0x1fccd60 adds dt, runs the current state's
@@ -417,8 +433,8 @@ checks against GTA's outputs:
   0x47a24d0, u16 count at 0x47a24d8); fwClipSet +0x14 is the dictionary, +0x10 the fallback set. Seen live:
   caa4074f (move_p_m_two) -> 070afdba (move_m@generic, no fallback); 2a8972ae -> d4b513fe
   (move_action@generic@core) -> 070afdba. Action mode binds Default to 134e66b7
-  (move_action@p_m_two@unarmed@core) and GenericMovement to d4b513fe. A drunk player (a second game boot starts
-  Trevor drunk) binds both to 8d428ca5 (move_m@drunk@moderatedrunk -> 3432f0d5 move_m@drunk@slightlydrunk; clip
+  (move_action@p_m_two@unarmed@core) and GenericMovement to d4b513fe. A drunk player (a story script binds it, e.g.
+  mid-session in sync_run_stop from frame 1496) binds both to 8d428ca5 (move_m@drunk@moderatedrunk -> 3432f0d5 move_m@drunk@slightlydrunk; clip
   sets from x64/data/anim/clip_sets/clip_sets.ymt, PSO {fallback, dictionary} per set, `mrftool extract`).
 - Param buffer entry types ({id +8, value +0x10, type +0x18}): 1 clip (SetClip 0x162d2c0), 5 (0x1630ef0),
   7 bool, 8 float, 13 network (0x1630990), 16 pair (ForceStateChange), 19 trigger, 20 flag.
