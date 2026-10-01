@@ -140,20 +140,10 @@ int main(int argc, char** argv) {
     if (argc < 3) fatal("usage: tse_ambient_entity_oracle <GTA5_Enhanced.dump.exe> <export dir> [cases]");
     const uint64_t cases = argc > 3 ? std::strtoull(argv[3], nullptr, 0) : 200;
 
-    // the game's main game.dat151 is its chunk 0 (the static setup reads the bank map from chunk 0 only)
-    std::string mainGame;
-    {
-        std::ifstream f(std::filesystem::path(argv[2]) / "manifest.json");
-        std::string manifest{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-        size_t at = manifest.find("\\\\x64\\\\audio\\\\config\\\\game.dat151.rel\"");
-        if (at == std::string::npos) fatal("ambient entity oracle: no game.dat151 in the manifest");
-        size_t file = manifest.rfind("\"file\": \"", at);
-        mainGame = manifest.substr(file + 9, manifest.find('"', file + 9) - file - 9);
-    }
-    for (const std::string& name : relFiles(argv[2], 151, mainGame)) {
-        std::ifstream f(std::filesystem::path(argv[2]) / name, std::ios::binary);
+    for (const MetadataFile& file : metadataFiles(argv[2], kMetadataManagers[0])) {
+        std::ifstream f(std::filesystem::path(argv[2]) / file.file, std::ios::binary);
         std::vector<uint8_t> rel{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-        g_store.load(rel, name);
+        g_store.load(rel, file.path);
     }
     std::vector<const uint8_t*> zoneCentres;  // the game's zones (type 0x25), centre at +0x10
     for (const MetadataChunk& ch : g_store.chunks)
@@ -162,10 +152,7 @@ int main(int argc, char** argv) {
 
     Exe ex = mapExe(argv[1]);
     auto at = [&](uint64_t rva) { return ex.at(rva); };
-    loadManager(ex, 0x3f9ffb0, argv[2], 16);
-    loadManager(ex, 0x3fa0400, argv[2], 54);
-    loadManager(ex, 0x3f3de80, argv[2], 151, mainGame);
-    loadManager(ex, 0x3fa0028, argv[2], 15);
+    for (const MetadataManager& m : kMetadataManagers) loadManager(ex, m, argv[2], false);
     // Init walks the rules' sound trees with the exe's own 0xa99780 over the loaded dat54 manager (the banks they
     // use, +0x2c); the frames get the cut
     uint8_t soundTree[12];
@@ -309,10 +296,9 @@ int main(int argc, char** argv) {
     for (auto& [key, a] : g_copies)
         if ((key >> 32) == 0x26) rules++, banked += get<uint32_t>(a + 0x2c) < 0xffff;
     if (!banked) fatal("ambient entity oracle: Init gave no rule a dynamic bank");
-    std::printf("ambient entity oracle: init: %zu objects copied (%u zones, %u rules, %u with a dynamic bank), %zu shore "
-                "lines, arena %llu KB\n",
-                g_copies.size(), get<uint16_t>(entity + 0x4548), rules, banked, shores.size(),
-                (unsigned long long)(g_host.used >> 10));
+    std::printf("ambient entity oracle: init: %zu objects copied (%u rules, %u with a dynamic bank), %zu shore lines, "
+                "arena %llu KB\n",
+                g_copies.size(), rules, banked, shores.size(), (unsigned long long)(g_host.used >> 10));
     HostState counted{};  // the frames' counts only
     counted.rng = g_host.rng, counted.log = g_host.log, counted.used = g_host.used;
     counted.slotsFree = g_host.slotsFree, counted.sounds = g_host.sounds;

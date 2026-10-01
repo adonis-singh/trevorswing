@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
 
     // the curves (dat16) manager 0x3f9ffb0, which zone construction and curve instances read, loaded by the exe's own
     // 0xa95510 from the export with a heap of its own; the rest of the exe gets the fake host's heap below
-    loadManager(ex, 0x3f9ffb0, argv[2], 16);
+    loadManager(ex, kMetadataManagers[2], argv[2], false);
     patchCuts(ex);
 
     // zone constructor (zone, data, hash, interior, rotation offset) and update

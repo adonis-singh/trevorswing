@@ -6,8 +6,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
 #include "msm2/math.h"
+#include "tse/cache.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"
 
@@ -103,11 +106,38 @@ uint64_t hostPoolNew(uint64_t size) { return gAmbientHost->poolNew(size); }
 void hostPoolDelete(uint64_t p) { gAmbientHost->poolDelete(p); }
 uint64_t hostWaveSlotByName(uint32_t hash) { return gAmbientHost->waveSlotByName(hash); }
 
+// the .rel file the loader 0xa95510 reads: open 0x1012c0 returns it, read 0x1037e0 copies from it
+struct RelStream {
+    const std::vector<uint8_t>* bytes;
+    size_t at;
+};
+RelStream gRel;
+uint64_t hostRelOpen() {
+    gRel.at = 0;
+    return reinterpret_cast<uint64_t>(&gRel);
+}
+uint64_t hostRelRead(uint64_t stream, uint64_t dst, uint64_t n) {
+    RelStream* s = reinterpret_cast<RelStream*>(stream);
+    const size_t len = uint32_t(n);
+    if (s->at + len > s->bytes->size()) fatal("metadata loader: read past the file");
+    std::memcpy(reinterpret_cast<void*>(dst), s->bytes->data() + s->at, len);
+    s->at += len;
+    return len;
+}
+// 0xa9e040: type 0x1a references in the order of their object offsets (the low 24 bits)
+int metadataRefOrder(const void* a, const void* b) {
+    uint32_t x, y;
+    std::memcpy(&x, a, 4), std::memcpy(&y, b, 4);
+    x &= 0xffffff, y &= 0xffffff;
+    return x == y ? 0 : x >= y ? 1 : -1;
+}
+
 namespace {
 #include "lifted/1df8970.inc"
 #include "lifted/1df37d0.inc"
 #include "lifted/1e09d50.inc"
 #include "lifted/1df1e30.inc"
+#include "lifted/a95510.inc"
 }  // namespace
 
 void zoneUpdate(uint64_t zone, uint32_t timeMs, uint64_t listener, bool rain, float maxDistance, uint32_t minute) {
@@ -122,6 +152,61 @@ void entitySetup(uint64_t entity) {
     liftHostTeb();
     f1e09d50::liftedStaticSetup();
     f1df1e30::liftedInit(reinterpret_cast<const void*>(entity));
+}
+
+std::vector<MetadataFile> metadataFiles(const std::string& exportDir, const MetadataManager& m) {
+    const std::string manifestPath = exportDir + "/manifest.json";
+    std::ifstream f(manifestPath);
+    if (!f) fatal("cannot read " + manifestPath);
+    const std::string manifest{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+    auto value = [&](const char* key, size_t from) {
+        const size_t at = manifest.find(key, from) + std::strlen(key);
+        return manifest.substr(at, manifest.find('"', at) - at);
+    };
+    const std::string suffix = ".dat" + std::to_string(m.version) + ".rel";
+    const std::string main = "update\\\\update.rpf\\\\x64\\\\audio\\\\config\\\\" + std::string(m.main) + suffix;
+    std::vector<MetadataFile> files;
+    for (size_t at = manifest.find("\"file\": \""); at != std::string::npos; at = manifest.find("\"file\": \"", at + 1)) {
+        MetadataFile file{value("\"file\": \"", at), value("\"path\": \"", at)};
+        if (!file.path.ends_with(suffix)) continue;
+        if (file.path == main)
+            files.insert(files.begin(), file);
+        else
+            files.push_back(file);
+    }
+    if (files.empty() || files[0].path != main) fatal(manifestPath + ": no " + main);
+    return files;
+}
+
+void metadataInit(const MetadataManager& m) {
+    uint8_t* p = reinterpret_cast<uint8_t*>(gtaAddr(m.rva));
+    std::memset(p, 0, 0x78);
+    std::memset(p + 0x40, 0xff, 12);
+    const uint32_t spinCount = 1000, type = 4;
+    std::memcpy(p + 0x60, &spinCount, 4);
+    std::memcpy(p + 0x68, &m.nameHash, 4);
+    std::memcpy(p + 0x6c, &m.version, 4);
+    std::memcpy(p + 0x70, &type, 4);
+    p[0x74] = 1;
+    p[0x75] = m.nameHash == kMetadataManagers[0].nameHash;
+}
+
+void loadMetadata(const std::string& exportDir) {
+    liftHostTeb();
+    for (const MetadataManager& m : kMetadataManagers) {
+        metadataInit(m);
+        bool base = true;
+        for (const MetadataFile& file : metadataFiles(exportDir, m)) {
+            std::ifstream f(exportDir + "/" + file.file, std::ios::binary);
+            const std::vector<uint8_t> rel{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+            if (rel.empty()) fatal("cannot read " + exportDir + "/" + file.file);
+            gRel.bytes = &rel;
+            const char* name = base ? "BASE" : file.path.c_str();
+            if (!fa95510::liftedMetadataLoad(reinterpret_cast<const void*>(gtaAddr(m.rva)), name, file.path.c_str(), 0, 0))
+                fatal("metadata loader: " + file.path + " not loaded");
+            base = false;
+        }
+    }
 }
 
 }  // namespace tse::audio

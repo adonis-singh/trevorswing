@@ -108,6 +108,14 @@ frame=(--call 'a99780=if(hostSoundHasStream(static_cast<uint32_t>(g[2])))wr<uint
 setup=(--call '15a7c0=g[0]=hostPoolNew(g[2]);' --call '15a930=hostPoolDelete(g[2]);'
        --call 'a59da0=g[0]=hostWaveSlotByName(static_cast<uint32_t>(g[1]));'
        --site 'a9987b=@1e35f70,1e360a0' --site '1e04afe=@1e0cd70,1e10640' --site '1e075c9=@1e0cd70' --open-sites)
+# the metadata loader 0xa95510 (type 4 managers): the file device's path format 0x6ebdb0 and exists 0x101e00, open
+# 0x1012c0 / read 0x1037e0 of the .rel being loaded, close 0x1014c0; qsort of the type 0x1a references by object
+# offset (the exe's comparator 0xa9e040); the string table file of type 3 managers (path 0x10e60, size 0x101460, load
+# 0xa96610) is never reached; the name hashes are a stack array (4 bytes per name, 2558 in sounds.dat54)
+loader=(--stack 0x40000 --call '6ebdb0=(void)0;' --call '101e00=g[0]=1;' --call '1012c0=g[0]=hostRelOpen();'
+        --call '1037e0=g[0]=hostRelRead(g[1],g[2],g[8]);' --call '1014c0=(void)0;'
+        --call '10e60=__builtin_trap();' --call '101460=__builtin_trap();' --call 'a96610=__builtin_trap();'
+        --icall '5122924=std::qsort(reinterpret_cast<void*>(g[1]),g[2],g[8],metadataRefOrder);')
 lift() { python3 engine/tools/lift.py "$@" --follow "${host[@]}"; }
 if [ "${1:-}" = check ]; then lift "$2" x "$3" "${frame[@]}" --check | tail -40; exit; fi
 lift 1df8970 liftedZoneUpdate 'rcx:ptr,rdx:u32,r8:ptr,r9:u32,s28:f32,s30:u64->void' "${frame[@]}" \
@@ -115,4 +123,6 @@ lift 1df8970 liftedZoneUpdate 'rcx:ptr,rdx:u32,r8:ptr,r9:u32,s28:f32,s30:u64->vo
 lift 1df37d0 liftedEntityUpdate 'rcx:ptr,rdx:u32->void' "${frame[@]}" > engine/src/ambient/lifted/1df37d0.inc
 lift 1e09d50 liftedStaticSetup '->void' "${setup[@]}" > engine/src/ambient/lifted/1e09d50.inc
 lift 1df1e30 liftedInit 'rcx:ptr->void' "${setup[@]}" > engine/src/ambient/lifted/1df1e30.inc
+lift a95510 liftedMetadataLoad 'rcx:ptr,rdx:ptr,r8:ptr,r9:u64,s28:u32->al' "${loader[@]}" \
+  > engine/src/ambient/lifted/a95510.inc
 wc -l engine/src/ambient/lifted/*.inc

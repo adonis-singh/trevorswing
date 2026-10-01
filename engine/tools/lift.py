@@ -1060,14 +1060,13 @@ def main():
         where, ty = p.split(":")
         nm = f"a_{where}"
         plist.append(f"{cty[ty]} {nm}")
+        v = f"reinterpret_cast<uint64_t>({nm})" if ty == "ptr" else f"static_cast<uint64_t>({nm})"
         if where.startswith("xmm"):
             init.append(f"x[{int(where[3:])}] = simd::set_ss({nm});")
         elif where.startswith("s"):
             off = int(where[1:], 16)
-            store = f"wr<float>(g[4] + {off:#x}, {nm});" if ty == "f32" else f"wr<uint64_t>(g[4] + {off:#x}, reinterpret_cast<uint64_t>({nm}));"
-            init.append(store)
+            init.append(f"wr<float>(g[4] + {off:#x}, {nm});" if ty == "f32" else f"wr<uint64_t>(g[4] + {off:#x}, {v});")
         else:
-            v = f"reinterpret_cast<uint64_t>({nm})" if ty == "ptr" else f"static_cast<uint64_t>({nm})"
             init.append(f"g[{GPR[where][0]}] = {v};")
     rty = {"al": "uint8_t", "eax": "uint32_t", "rax": "uint64_t", "xmm0": "float", "void": "void"}[ret]
     rexpr = {"al": "static_cast<uint8_t>(g[0])", "eax": "static_cast<uint32_t>(g[0])", "rax": "g[0]",

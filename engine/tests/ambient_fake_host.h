@@ -598,52 +598,38 @@ inline Exe mapExe(const char* dump) {
     return e;
 }
 
-// The export's .rel files of this dat type in load order: `first` (the game's main file, its chunk 0), then the rest
-// in the export's order.
-inline std::vector<std::string> relFiles(const char* exportDir, uint32_t type, const std::string& first) {
-    std::vector<std::string> names;
-    if (!first.empty()) names.push_back(first);
-    for (size_t n = 0;; n++) {
-        std::string name = std::to_string(n) + ".rel";
-        std::filesystem::path p = std::filesystem::path(exportDir) / name;
-        if (!std::filesystem::exists(p)) break;
-        if (name == first) continue;
-        std::ifstream f(p, std::ios::binary);
-        uint32_t t = 0;
-        f.read(reinterpret_cast<char*>(&t), 4);
-        if (t == type) names.push_back(name);
-    }
-    return names;
-}
-
-// Every .rel of the export with this dat type (relFiles order), loaded into the exe's metadata manager at mgrRva by
-// the exe's own loader 0xa95510 (file device and heap stubbed: the managers live outside the arena); the patched
-// heap and critical sections are left to the caller to repatch.
-inline void loadManager(const Exe& e, uint64_t mgrRva, const char* exportDir, uint32_t type,
-                        const std::string& first = "") {
+// The manager as the engine's loadMetadata builds it (metadataInit, then the files of metadataFiles with the same
+// chunk names and paths), by the exe's own loader 0xa95510 with its file device stubbed; heap blocks from the arena
+// (inArena) or from malloc. The patched heap and critical sections are left to the caller to repatch.
+inline void loadManager(const Exe& e, const MetadataManager& m, const char* exportDir, bool inArena) {
     const struct {
         uint32_t rva;
         const void* fn;
     } loader[] = {
-        {0x6ebdb0, (const void*)&stub_void},  {0x101e00, (const void*)&stub_one},
-        {0x1012c0, (const void*)&exe_open},   {0x1037e0, (const void*)&exe_read},
-        {0x1014c0, (const void*)&stub_void},  {0x18b0, (const void*)&exe_heap},
-        {0x18a0, (const void*)&exe_heap16},   {0x18d0, (const void*)&exe_heapFree},
-        {0x1388f0, (const void*)&stub_void},  {0x138920, (const void*)&stub_void},
+        {0x6ebdb0, (const void*)&stub_void},
+        {0x101e00, (const void*)&stub_one},
+        {0x1012c0, (const void*)&exe_open},
+        {0x1037e0, (const void*)&exe_read},
+        {0x1014c0, (const void*)&stub_void},
+        {0x18b0, inArena ? (const void*)&exe_alloc : (const void*)&exe_heap},
+        {0x18a0, inArena ? (const void*)&exe_alloc16 : (const void*)&exe_heap16},
+        {0x18d0, inArena ? (const void*)&exe_free : (const void*)&exe_heapFree},
+        {0x1388f0, (const void*)&stub_void},
+        {0x138920, (const void*)&stub_void},
     };
     for (auto& p : loader) patchJump(e.at(p.rva), p.fn);
-    auto load = reinterpret_cast<uint64_t(MS*)(uint64_t, const char*, const char*, uint64_t, uint32_t)>(
+    auto load = reinterpret_cast<uint8_t(MS*)(uint64_t, const char*, const char*, uint64_t, uint32_t)>(
         e.at(0xa95510));
-    std::memset(reinterpret_cast<void*>(e.at(mgrRva)), 0, 0x40);
-    for (const std::string& name : relFiles(exportDir, type, first)) {
-        std::ifstream f(std::filesystem::path(exportDir) / name, std::ios::binary);
+    metadataInit(m);
+    bool base = true;
+    for (const MetadataFile& file : metadataFiles(exportDir, m)) {
+        std::ifstream f(std::filesystem::path(exportDir) / file.file, std::ios::binary);
         std::vector<uint8_t> rel{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
         g_stream.bytes = &rel;
-        if (!load(e.at(mgrRva), name.c_str(), name.c_str(), 0, 0))
-            fatal("ambient oracle: " + name + " not loaded");
+        if (!load(e.at(m.rva), base ? "BASE" : file.path.c_str(), file.path.c_str(), 0, 0))
+            fatal("ambient oracle: " + file.path + " not loaded");
+        base = false;
     }
-    if (get<uint16_t>(e.at(mgrRva + 8)) == 0)
-        fatal("ambient oracle: no dat" + std::to_string(type) + " files in " + exportDir);
 }
 
 // the exe's cut functions, patched to the fake

@@ -16560,7 +16560,7 @@ void liftedZoneUpdate(const void* a_rcx, uint32_t a_rdx, const void* a_r8, uint3
     g[8] = reinterpret_cast<uint64_t>(a_r8);
     g[9] = static_cast<uint64_t>(a_r9);
     wr<float>(g[4] + 0x28, a_s28);
-    wr<uint64_t>(g[4] + 0x30, reinterpret_cast<uint64_t>(a_s30));
+    wr<uint64_t>(g[4] + 0x30, static_cast<uint64_t>(a_s30));
     f1df8970(c);
     (void)x;
 }

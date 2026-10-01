@@ -6,6 +6,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace tse::audio {
 
@@ -105,5 +107,30 @@ void entityUpdate(uint64_t entity, uint32_t timeMs);
 // the entity's static setup 0x1e09d50 (bank map, walla curve and banks) and Init 0x1df1e30 (curves, zones, shore
 // lines, the rules' dynamic banks from the dat54 sound trees), on the metadata managers in the mapped image
 void entitySetup(uint64_t entity);
+
+// GTA's audio metadata managers (0x78 bytes in the image's zero-filled .data) and the export's files for each
+// (audiotool export: manifest.json, N.rel): the game's main file update.rpf x64/audio/config/<main>.dat<N>.rel as
+// chunk 0 "BASE", then every other exported file of that dat version in export order
+struct MetadataManager {
+    uint32_t rva, version, nameHash;  // nameHash: atStringHash of the manager's name
+    const char* main;
+};
+inline constexpr MetadataManager kMetadataManagers[] = {
+    {0x3f3de80, 151, 0xa9dac789, "game"},     // GameObjects
+    {0x3fa0028, 15, 0x427787c0, "dynamix"},   // DynamicMixer
+    {0x3f9ffb0, 16, 0x53aaa037, "curves"},    // Curves
+    {0x3fa0400, 54, 0x94fa081b, "sounds"},    // Sounds
+};
+struct MetadataFile {
+    std::string file, path;  // N.rel in the export, the game path
+};
+std::vector<MetadataFile> metadataFiles(const std::string& exportDir, const MetadataManager& m);
+// the manager as GTA's audio init leaves it before the first file (0xa81770 for the game objects, the same stores
+// inline for the others): critical section +0x40 (InitializeCriticalSectionAndSpinCount 1000), +0x68 name hash,
+// +0x6c dat version, +0x70 type 4, +0x74 buckets on, +0x75 keep the type 0x1a references (game objects only)
+void metadataInit(const MetadataManager& m);
+// every manager initialised and loaded with its files by the translated loader 0xa95510 (allocating through
+// gAmbientHost)
+void loadMetadata(const std::string& exportDir);
 
 }  // namespace tse::audio

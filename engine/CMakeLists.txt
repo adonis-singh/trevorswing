@@ -111,7 +111,7 @@ add_executable(tse_ambient_entity_oracle tests/ambient_entity_oracle.cpp ${CMAKE
 target_link_libraries(tse_ambient_entity_oracle tse_ambient_audio)
 add_test(NAME ambient_entity_oracle COMMAND tse_ambient_entity_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
          ${CMAKE_SOURCE_DIR}/data/engine/audio/rel)
-# Audio metadata stores (src/ambient/metadata.cpp) vs the exe's chunk loader, on the audiotool export.
+# The translated metadata loader (loadMetadata) vs the exe's 0xa95510, on the audiotool export.
 add_executable(tse_audio_metadata_oracle tests/audio_metadata_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_audio_metadata_oracle tse_ambient_audio)
 add_test(NAME audio_metadata_oracle COMMAND tse_audio_metadata_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe
@@ -121,7 +121,7 @@ add_executable(tse_ambient_replay tests/ambient_replay.cpp tests/lift_replay.cpp
 target_compile_definitions(tse_ambient_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_include_directories(tse_ambient_replay PRIVATE include)
-target_link_libraries(tse_ambient_replay tsrec tse_winemath)
+target_link_libraries(tse_ambient_replay tsrec tse_winemath tse_core)
 # The wind update translation on gta-re wind.spec recordings.
 add_executable(tse_wind_replay tests/wind_replay.cpp tests/lift_replay.cpp src/ambient/wind.cpp)
 target_compile_definitions(tse_wind_replay PRIVATE TSE_LIFT_REPLAY
