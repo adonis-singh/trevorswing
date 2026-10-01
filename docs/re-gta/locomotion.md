@@ -385,10 +385,12 @@ checks against GTA's outputs:
   passes the weight through (Merge 0x18, AddSubtract). Types 30 and 31 end the walk in mode 0 and type 32 in mode 1;
   these are MoVE's own crmt nodes, registered with their factories in 0x1fd0ea0 (30: 0x1fc0690/0x1fce440, 31:
   0x1fcc7b0, whose Update 0x1fce410 picks one of two children, 32: 0x1fc0b50, 33: 0x1fcb7f0). So a tag's gate weight
-  is the product of blend weights below the nearest type 30/31 node, not the pose weight. The port gates every tag
-  at pose weight 0.01, which matches better than ungated heels or tiny thresholds but misses cases such as
-  walk_turn_l3's heel at pose weight 0.0015 (sync_terrain 5830). Where types 30/31 sit in the tree is being
-  recorded (`mvgate.spec`). The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
+  is the product of blend weights below the nearest type 30/31 node, not the pose weight. Measured on the test sets:
+  the weight restarts at 1 below each StateMachine (for its layers with nonzero weight) and passes through
+  InlinedStateMachines, which fits type 31 being the state machine node. This reports walk_turn_l3's heel at pose
+  weight 0.0015 (sync_terrain 5830), as GTA does. Restarting at inlined machines changes nothing on top and alone
+  does not help. The filter and BlendN rules change nothing on the recorded sessions. `mvgate.spec` records the
+  chain to confirm it. The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
   into the next update's tag range. The range test is the tag iterator 0x1c68f90 (range p0 at iterator +0x20, p1
   at +0x24; tag start/end at record +0x40/+0x44): a tag is hit when its start or end is in [p0, p1) or it spans
   p0 or p1; a wrapping tag (start > end) gets +1 on its end, and on the range when needed; p1 == 1 with p0 == 0

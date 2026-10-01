@@ -54,9 +54,9 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
   the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) and ForceStateChange are
   ported. The test feeds the network player's clip set variable bindings per frame (mvparams.spec mv_float dumps,
-  3730531). Counts at 97d80c8: ts 364/76,429 (jump 145, terrain 136, run_stop 18, stick_sweep 18, strafe_armed 14,
-  sprint_stop 10, turns 10, walk_stop 7, strafe 6); sync (`tests/gta/syncset.txt`, re-recorded 10-01 11:12-11:16)
-  397/70,321 (terrain 157, jump 124, strafe_armed 73, stick_sweep 17, sprint_stop 10, walk_stop 6, turns 5,
+  3730531). Counts at e3fe9b3: ts 345/76,429 (jump 147, terrain 130, stick_sweep 18, strafe_armed 14, turns 10,
+  run_stop 7, walk_stop 7, sprint_stop 6, strafe 6); sync (`tests/gta/syncset.txt`, re-recorded 10-01 11:12-11:16)
+  387/70,321 (terrain 150, jump 125, strafe_armed 73, stick_sweep 17, sprint_stop 6, walk_stop 6, turns 5,
   strafe 5). 3eb68a2 follows
   0x1fccd60's order: transitions first, a forced state only when none started and it differs from the current one.
   - The motion task builds a new network player on landing (sync_jump 487/649/856) and on aiming
@@ -70,7 +70,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     279eb820->2ff5e9c0, df719c6c->930ca7f2 report). Both rules are structural and fit every observed case; the
     crmt mechanism is not located (not the Merge's Zero-override child: Merge child weight 0x22e6260 gives it 0).
   - Tag weight gate (docs/re-gta/locomotion.md): heels ARE gated at 0.01 like MoveEvents, but the gate's weight
-    is the blend product below the nearest MoVE crmt node of type 30/31, not the pose weight. `mvgate.spec` +
+    is the blend product below the nearest MoVE crmt node of type 30/31, not the pose weight. Ported (e3fe9b3) as:
+    the weight restarts at 1 below each StateMachine, inlined machines pass it through. `mvgate.spec` +
     `record_testset.py --gate <pads>` (gate_<name>, own game run) + `gta-re/mvgate_rec.py` record it per call with
     the node chain; not recorded yet (lock busy 10-01 12:40).
   - Tag range test (iterator 0x1c68f90, called from the clip update 0x1c687a0): hit when the tag's start or end is
@@ -91,8 +92,8 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     sync_run_stop 1249). `gta-re/mvsync_cmp.py <session>` compares
     phases with the evaluator.
   - sync_terrain: clip phases match GTA to 1e-4 until 5902, where GTA plays idle_turn clips we don't (state
-    divergence). Its 157 mismatches are single heel/MoveEvent frames spread over 5830-6760; 5830 and 5844 are
-    walk_turn_l3/r3 heels at pose weight ~0.001 that GTA reports (the gate model above).
+    divergence). Its 150 mismatches are single heel/MoveEvent frames spread over 5863-6760 (5830/5844 fixed by
+    the gate restart).
   - Unknowns: crmt clip node +0x104 (assumed 0), the MoVE Phase parameter resetting the tag start (assumed), and
     what the weapon clip set variables hold for weapons other than the pistol.
   - Armed (strafe_armed 5243 ts / 5303 sync, aim release -> moving): GTA's syncs hold three aim clips from a
@@ -126,7 +127,7 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
   - gta_mv_network: record gate_terrain, gate_turns, gate_stick_sweep (`record_testset.py --gate`), read where
-    types 30/31 sit (`mvgate_rec.py`), port the gate weight, re-measure; then the pedmotion crossfade (jump,
+    types 30/31 sit (`mvgate_rec.py`) to confirm the ported restart rule; then the pedmotion crossfade (jump,
     strafe_armed).
   - gta_mv_network: re-record sync_* with the 20-target mvsync.spec and mv_state
     (`data/scratch/gta-re/rerecord_sync.sh`, moves the old sync_* to old/ only after a good boot; 10-01 10:51 it
