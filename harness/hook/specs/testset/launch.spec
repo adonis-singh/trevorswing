@@ -474,7 +474,7 @@ hook pr_ttt 139ab60
   callers 139c650-139c651
   post regs
 hook pr_setrate 28ce590
-  callers 139e19d-139e19e
+  callers 139e19d-139e19e 140886e-140886f
   pre  regs
 hook pr_setup 139f910
   callers 139c6cf-139c6d0 13a204f-13a2050 13a1541-13a1542
