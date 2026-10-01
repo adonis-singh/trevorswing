@@ -648,6 +648,11 @@ HeroStateFallLocal::OnExit 0x12d2f60: the Jump OnExit, then
    clamp(min(S+0x1028, k * S+0x1044) - trk+0x398, 0, 1); trk+0x39c = max(trk+0x39c, S+0x1040).
 5. 0x29bd730(+0x3bc): `off` of the AirCombatMotion handle, which is zeroed.
 
+Where the flags come from: +0x37a = 1 in vf36 0x12eab40 when its TransitionWebZip (TM vf+0x3e0) succeeds
+with flag bit 15, which it passes while TM +0xae0 != 0 (a zip chained after a zip); +0x378 / +0x37b from the
+transition data +0x9a in OnEnter; +0x3b7 in Fall vf28 0x12d3d70; +0x3b9 when the Fall processor sends pitch
+limits; +0x3a0 counts the dive time.
+
 For a GTA host the tracker writes (steps 8 and Fall 4) carry into the next swing; the rest acts on MSM2
 components (input lock, camera, anim graph, dodge) that the host either lacks or drives itself.
 
