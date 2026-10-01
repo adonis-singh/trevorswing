@@ -18,9 +18,10 @@ struct WeatherType {
     uint32_t hash;  // joaat of Name
     float sun, cloud, windMin, windMax, rain, snow, snowMist, fog;
     uint8_t lightning, sandstorm;
-    uint8_t unk26[0x34 - 0x26];
+    uint8_t unk26[2];
+    int32_t vfxSettings[3];  // 0x28: Drop/Mist/GroundSettingName as vfx setting indices (-1 for "-"); not loaded
     float water[19];  // 0x34: ripple/ocean/shore parameters, lerped as a block (0x351440)
-    uint8_t unk80[0xc0 - 0x80];
+    char timecycleFile[64];  // 0x80: TimeCycleFilename
     uint32_t cloudHash;  // 0xc0: weather types with the same clouds skip some cloud changes
 };
 static_assert(sizeof(WeatherType) == 0xc4);

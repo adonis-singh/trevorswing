@@ -2,7 +2,8 @@
 // From each sample, the ported clockUpdate and weatherUpdate run one step to the next sample's game timer
 // (the cycle adds frameMs to the cycle time and the clock catches up whole minutes from the timer, so one step
 // equals the game's many frames), and the clock and the cycle state must equal the next sample.
-//   tse_ambient_live data/recordings/gta/weather_peek.json
+//   tse_ambient_live data/recordings/gta/weather_peek.json data/engine/cache/timecycle.tsc
+#include <tse/cache.h>
 #include <tse/clock.h>
 #include <tse/weather.h>
 
@@ -92,60 +93,109 @@ Weather weatherOf(const Sample& s) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) throw std::runtime_error("usage: tse_ambient_live weather_peek.json");
+    if (argc != 3) throw std::runtime_error("usage: tse_ambient_live weather_peek.json timecycle.tsc");
     std::vector<Sample> samples = readPeek(argv[1]);
     if (samples.size() < 2) throw std::runtime_error("need at least 2 samples");
     int checks = 0, bad = 0;
-    auto check = [&](size_t i, const char* what, double port, double game) {
+    auto check = [&](const std::string& what, double port, double game) {
         ++checks;
         if (port != game) {
             ++bad;
-            std::printf("sample %zu -> %zu: %s port %.9g game %.9g\n", i, i + 1, what, port, game);
+            std::printf("%s: port %.9g game %.9g\n", what.c_str(), port, game);
         }
     };
-    uint32_t minutes = 0, cycleSteps = 0;
+
+    // weather.xml through the loader against the live object.
+    tse::CacheFile timecycle(argv[2]);
+    Weather loaded;
+    std::vector<std::string> names;
+    weatherLoad(loaded, names, timecycle);
+    Weather live = weatherOf(samples[0]);
+    check("numTypes", loaded.numTypes, live.numTypes);
+    for (uint32_t i = 0; i < live.numTypes; i++) {
+        const WeatherType &p = loaded.types[i], &g = live.types[i];
+        std::string n = "type " + names[i] + " ";
+        check(n + "hash", p.hash, g.hash);
+        const float* pf = &p.sun;
+        const float* gf = &g.sun;
+        for (int k = 0; k < 8; k++) check(n + "float " + std::to_string(k), pf[k], gf[k]);
+        check(n + "lightning", p.lightning, g.lightning);
+        check(n + "sandstorm", p.sandstorm, g.sandstorm);
+        for (int k = 0; k < 19; k++) check(n + "water " + std::to_string(k), p.water[k], g.water[k]);
+        check(n + "timecycleFile", std::strcmp(p.timecycleFile, g.timecycleFile), 0);
+        check(n + "cloudHash", p.cloudHash, g.cloudHash);
+    }
+    check("cycleLen", loaded.cycleLen, live.cycleLen);
+    for (uint32_t i = 0; i < live.cycleLen; i++) {
+        check("cycleType " + std::to_string(i), loaded.cycleType[i], live.cycleType[i]);
+        check("cycleMult " + std::to_string(i), loaded.cycleMult[i], live.cycleMult[i]);
+    }
+    check("cycleBaseMs", loaded.cycleBaseMs, live.cycleBaseMs);
+    check("cloudChangeSameCloudChance", loaded.cloudChangeSameCloudChance, live.cloudChangeSameCloudChance);
+    check("cloudChangeSameTypeChance", loaded.cloudChangeSameTypeChance, live.cloudChangeSameTypeChance);
+    check("overrideType", loaded.overrideType, live.overrideType);
+    check("windOverride", loaded.windOverride, live.windOverride);
+    check("rainOverride", loaded.rainOverride, live.rainOverride);
+    check("snowOverride", loaded.snowOverride, live.snowOverride);
+    check("snowMistOverride", loaded.snowMistOverride, live.snowMistOverride);
+    int loadChecks = checks, loadBad = bad;
+
+    // Clock and weather cycle stepped from each sample to the next. A peek can land before or after the frame's
+    // clock update, so the clock is stepped to the timer it last ran on (lastMinuteMs + msInMinute), which must be
+    // the sample's timer or its previous-frame timer (+8). The
+    // weather advances by its own frameMs (trunc(timestep * 1000), not the timer delta), so the step is the
+    // cycle time the game advanced; the port must then agree on the entry, type, duration and interpolation.
+    uint32_t frames = 0, timerMs = 0, weatherMs = 0, wraps = 0;
     for (size_t i = 0; i + 1 < samples.size(); ++i) {
         const Sample& a = samples[i];
         const Sample& b = samples[i + 1];
-        uint32_t t0 = at<uint32_t>(a.at("timer"), 0), t1 = at<uint32_t>(b.at("timer"), 0);
-
+        std::string n = "sample " + std::to_string(i) + "->" + std::to_string(i + 1) + " ";
         Clock c = clockOf(a);
         Clock want = clockOf(b);
-        clockUpdate(c, {t1, false, 0});
-        check(i, "clock day", c.day, want.day);
-        check(i, "clock hour", c.hour, want.hour);
-        check(i, "clock minute", c.minute, want.minute);
-        check(i, "clock second", c.second, want.second);
-        check(i, "clock lastMinuteMs", c.lastMinuteMs, want.lastMinuteMs);
-        check(i, "clock msInMinute", c.msInMinute, want.msInMinute);
-        check(i, "clock totalSeconds", c.totalSeconds, want.totalSeconds);
-        minutes += (want.lastMinuteMs - clockOf(a).lastMinuteMs) / static_cast<uint32_t>(want.msPerMinute);
+        uint32_t clockTimer = want.lastMinuteMs + want.msInMinute;
+        check(n + "clock ran on this or the previous frame's timer",
+              clockTimer == at<uint32_t>(b.at("timer"), 0) || clockTimer == at<uint32_t>(b.at("timer"), 8), 1);
+        clockUpdate(c, {clockTimer, false, 0});
+        check(n + "clock day", c.day, want.day);
+        check(n + "clock hour", c.hour, want.hour);
+        check(n + "clock minute", c.minute, want.minute);
+        check(n + "clock second", c.second, want.second);
+        check(n + "clock lastMinuteMs", c.lastMinuteMs, want.lastMinuteMs);
+        check(n + "clock msInMinute", c.msInMinute, want.msInMinute);
+        check(n + "clock totalSeconds", c.totalSeconds, want.totalSeconds);
 
         Weather w = weatherOf(a);
         Weather wantW = weatherOf(b);
+        bool wrapped = wantW.timeMs < w.timeMs;
         WeatherGlobals g;
         WeatherRng r;
         WeatherFrame f{};
-        f.frameMs = t1 - t0;
-        f.timestep = 1.0f / 30.0f;
+        f.frameMs = wrapped ? w.durationMs - w.timeMs + wantW.timeMs : wantW.timeMs - w.timeMs;
+        f.timestep = at<float>(a.at("timer"), 0xc);
         f.hour = c.hour;
         f.minute = c.minute;
         f.skipRain = at<float>(a.at("skip_rain"), 0);
         f.cloudTransitionSec = at<float>(a.at("clouds"), 0x38);
         r.mwc = at<uint64_t>(a.at("mwc"), 0);
         weatherUpdate(w, g, r, f);
-        check(i, "weather prev", w.prev, wantW.prev);
-        check(i, "weather next", w.next, wantW.next);
-        check(i, "weather cycleIndex", w.cycleIndex, wantW.cycleIndex);
-        check(i, "weather durationMs", w.durationMs, wantW.durationMs);
-        check(i, "weather timeMs", w.timeMs, wantW.timeMs);
-        check(i, "weather interp", w.interp, wantW.interp);
-        cycleSteps += w.cycleIndex != weatherOf(a).cycleIndex;
-        std::printf("sample %zu: %02d:%02d:%02d timer %u, weather %u -> %u at %.4f (entry %u, %u/%u ms)\n", i + 1,
-                    want.hour, want.minute, want.second, t1, wantW.prev, wantW.next, wantW.interp, wantW.cycleIndex,
-                    wantW.timeMs, wantW.durationMs);
+        check(n + "weather prev", w.prev, wantW.prev);
+        check(n + "weather next", w.next, wantW.next);
+        check(n + "weather cycleIndex", w.cycleIndex, wantW.cycleIndex);
+        check(n + "weather durationMs", w.durationMs, wantW.durationMs);
+        check(n + "weather timeMs", w.timeMs, wantW.timeMs);
+        if (!wrapped) check(n + "weather interp", w.interp, wantW.interp);
+        wraps += wrapped;
+        frames += at<uint32_t>(b.at("timer"), 4) - at<uint32_t>(a.at("timer"), 4);
+        timerMs += at<uint32_t>(b.at("timer"), 0) - at<uint32_t>(a.at("timer"), 0);
+        weatherMs += f.frameMs;
+        std::printf("sample %zu: %02d:%02d:%02d%s timer %u, %s -> %s at %.4f (entry %u, %u/%u ms)\n", i + 1, want.hour,
+                    want.minute, want.second, want.paused ? " paused" : "", at<uint32_t>(b.at("timer"), 0),
+                    names[wantW.prev].c_str(), names[wantW.next].c_str(), wantW.interp, wantW.cycleIndex, wantW.timeMs,
+                    wantW.durationMs);
     }
-    std::printf("ambient_live: %zu samples, %d checks, %d mismatches (%u game minutes, %u cycle entries)\n",
-                samples.size(), checks, bad, minutes, cycleSteps);
+    std::printf("ambient_live: weather.xml load %d checks, %d mismatches; steps %d checks, %d mismatches over %zu samples "
+                "(%u frames: timer %.3f ms/frame, weather cycle %.3f ms/frame; %u entry wraps)\n",
+                loadChecks, loadBad, checks - loadChecks, bad - loadBad, samples.size(), frames,
+                static_cast<double>(timerMs) / frames, static_cast<double>(weatherMs) / frames, wraps);
     return bad != 0;
 }

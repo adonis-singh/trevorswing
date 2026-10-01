@@ -113,6 +113,7 @@ target_link_libraries(tse_wanted_oracle tse_ambient)
 add_test(NAME wanted_oracle COMMAND tse_wanted_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 add_executable(tse_ambient_live tests/ambient_live.cpp)
 target_link_libraries(tse_ambient_live tse_ambient)
+add_test(NAME ambient_live COMMAND tse_ambient_live ${CMAKE_SOURCE_DIR}/data/recordings/gta/weather_peek.json ${CMAKE_SOURCE_DIR}/data/engine/cache/timecycle.tsc)
 
 # Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
 # (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.
@@ -128,7 +129,7 @@ target_include_directories(tse_traversal PUBLIC src/traversal ${TSE_MSM2HOST} ${
 target_link_libraries(tse_traversal PUBLIC tse_physics msm2port)
 
 add_executable(tse_game src/game/main.cpp src/game/ped.cpp)
-target_link_libraries(tse_game tse_traversal tse_render)
+target_link_libraries(tse_game tse_traversal tse_render tse_ambient)
 
 # GTA on-foot ped physics (src/physics/ped, lift.py translations) replayed on gta-re pedphys.spec recordings with
 # the translations' memory mapped to the recorded dumps (TSE_LIFT_REPLAY).

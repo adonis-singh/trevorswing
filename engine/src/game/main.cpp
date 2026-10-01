@@ -6,7 +6,8 @@
 // from gta/plugin/tools/tuning.py) as the GTA plugin's host does
 // (gta/plugin/src/msm2host/host.cpp); grounded or cancelled hands it back. Writes <out_dir>/frames.csv and, every N
 // frames, <out_dir>/frames/NNNNN.png rendered from the active camera, with the player ped (<cache>/peds.tsc) in its
-// rest pose at the ped origin, turned to its heading.
+// rest pose at the ped origin, turned to its heading. --cond sets the clock and weather as the harness's `time` and
+// `weather` commands do in GTA; the ported clock and weather (tse::ambient::Ambient) then run every frame.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -20,6 +21,7 @@
 #include "ped.h"
 #include "ported.h"
 #include "swing_anim_graph.h"
+#include "tse/ambient.h"
 #include "tse/renderer.h"
 
 using namespace tse;
@@ -64,6 +66,7 @@ int main(int argc, char** argv) {
     if (tuning.empty()) fatal("--tuning is required");
     if (animGraph.empty()) fatal("--anim-graph is required");
     Cache cache(argv[1]);
+    ambient::Ambient ambient(cache.timecycle, ambient::kPeekedSettings, {}, cond);
     auto groups = readIplGroups(argv[2]);
     WorldView view(cache, groups);
     CollisionWorld collision(cache, view, groups);
@@ -126,6 +129,8 @@ int main(int argc, char** argv) {
             }
         }
         Vec3 ce = g(mh::row(cam, 3)), cf = g(mh::row(cam, 2));
+        ambient.step(dt, ce.z, ped.pos.z);
+        ambient.fill(cond);
         Vec3 a = g(o.lineAnchor);
         std::fprintf(csv, "%zu,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.2f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.1f,%.3f,%.3f,%.3f,0x%04x\n", f,
                      active ? trav->name() : "gta", active ? o.state : "gta", ped.pos.x, ped.pos.y, ped.pos.z, ped.vel.x, ped.vel.y, ped.vel.z,

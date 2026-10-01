@@ -1,5 +1,6 @@
 // The CWeather object built from weather.xml (timecycle.tsc section xmlkv: flattened path = value pairs).
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <string>
 
@@ -46,7 +47,7 @@ float number(const std::map<std::string, std::string>& item, const std::string& 
 
 constexpr const char* kWater[19] = {
     "RippleBumpiness", "RippleMinBumpiness", "RippleMaxBumpiness", "RippleBumpinessWindScale", "RippleSpeed",
-    "RippleVelocityTransfer", "RippleDisturb", "OceanBumpiness", "DeepOceanScale", "OceanNoiseMinAmplitude",
+    "RippleDisturb", "RippleVelocityTransfer", "OceanBumpiness", "DeepOceanScale", "OceanNoiseMinAmplitude",
     "OceanWaveAmplitude", "ShoreWaveAmplitude", "OceanWaveWindScale", "ShoreWaveWindScale", "OceanWaveMinAmplitude",
     "ShoreWaveMinAmplitude", "OceanWaveMaxAmplitude", "ShoreWaveMaxAmplitude", "OceanFoamIntensity"};
 
@@ -78,6 +79,9 @@ void weatherLoad(Weather& w, std::vector<std::string>& names, const CacheFile& t
         t.lightning = field(item, "Lightning[0]@value") == "true";
         t.sandstorm = field(item, "Sandstorm[0]@value") == "true";
         for (int k = 0; k < 19; k++) t.water[k] = number(item, kWater[k]);
+        const std::string& file = field(item, "TimeCycleFilename[0]");
+        if (file.size() >= sizeof t.timecycleFile) fatal("weather.xml: TimeCycleFilename too long: " + file);
+        std::memcpy(t.timecycleFile, file.c_str(), file.size() + 1);
         t.cloudHash = joaat(field(item, "CloudSettingsName[0]"));
     }
     w.numTypes = static_cast<uint32_t>(names.size());
@@ -102,7 +106,7 @@ void weatherLoad(Weather& w, std::vector<std::string>& names, const CacheFile& t
     w.cloudChangeSameCloudChance = setting("weather.ChangeCloudOnSameCloudTypeChance");
     w.cloudChangeSameTypeChance = setting("weather.ChangeCloudOnSameWeatherTypeChance");
     w.overrideType = -1, w.forcedNext = -1, w.forcedType = -1;
-    w.windOverride = w.rainOverride = w.snowOverride = w.snowMistOverride = -1.0f;
+    w.windOverride = w.rainOverride = w.snowOverride = w.snowMistOverride = -0.01f;
 }
 
 }  // namespace tse::ambient

@@ -23,16 +23,18 @@ Ambient::Ambient(const CacheFile& timecycle, const WeatherSettings& s, const Wea
     uint32_t type = 0;
     while (type < names.size() && names[type] != start.weather) type++;
     if (type == names.size()) fatal("weather.xml has no weather type " + start.weather);
-    weatherSetNow(weather, type);
+    weatherSetOverride(weather, globals, type);
+    weatherSetNowPersist(weather, globals, type);
     clockSetTime(clock, start.hour, start.minute, start.second, timerMs);
 }
 
-void Ambient::step(uint32_t frameMs, float cameraZ, float playerZ) {
-    timerMs += frameMs;
+void Ambient::step(float dt, float cameraZ, float playerZ) {
+    realMs += static_cast<double>(dt) * 1000.0;
+    timerMs = static_cast<uint32_t>(realMs);
+    uint32_t frameMs = static_cast<uint32_t>(dt * 1000.0f);
     clockUpdate(clock, {timerMs, false, 0});
-    WeatherFrame f{frameMs,          static_cast<float>(frameMs) / 1000.0f, timerMs,     playerZ, clock.hour,
-                   clock.minute,     settings.skipRain,                     settings.dryRate, settings.temperature,
-                   cameraZ,          settings.windScale,                    settings.cloudTransitionSec};
+    WeatherFrame f{frameMs, dt, timerMs, playerZ, clock.hour, clock.minute, settings.skipRain, settings.dryRate,
+                   settings.temperature, cameraZ, settings.windScale, settings.cloudTransitionSec};
     weatherUpdate(weather, globals, rng, f);
 }
 
