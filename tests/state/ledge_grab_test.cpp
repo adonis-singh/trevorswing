@@ -3,7 +3,7 @@
 // +0x6e0..+0x810, mover, cache pointers, SSM +0xe38, the two globals, the config the game returned); the port's
 // LedgeGrabWorld answers from the recorded callees, which must come in the recorded order with the recorded
 // arguments (query, hit, ledge refs, walk distances, standing / hang / wall-run-ledge arguments, capsules,
-// mount data, request class and data). The result and TM +0x7fe must match.
+// mount data, request class, and request data from LedgeGrabRequestData). The result and TM +0x7fe must match.
 // Usage: state_ledge_grab <recordings> <test set>
 #include <cstdio>
 #include <cstring>
@@ -216,21 +216,16 @@ struct Calls final : LedgeGrabWorld {
     chk.eq_bytes({reinterpret_cast<const uint8_t*>(&cls), 8},
                  {reinterpret_cast<const uint8_t*>(&k->pre_regs().rdx), 8}, "request class", on.frame);
     auto d = k->pre_dump("data");
-    eq(uint8_t(r.jump ? 0x70 : 0x6c), d.subspan(4), "request size");
-    eq(r.t, d.subspan(0x37), "request t");
-    eq(r.flag, d.subspan(0x3b), "request flag");
-    eq(r.anim, d.subspan(0x54), "request anim");
-    eq(uint8_t(0), d.subspan(0x60), "request +0x60");
-    eq(r.path5, d.subspan(0x65), "request path5");
-    eq(uint8_t(1), d.subspan(0x66), "request +0x66");
-    if (r.jump) {
-      eq(r.second, d.subspan(0x6c), "request second");
-      eq(uint16_t(0x101), d.subspan(0x69), "request +0x69");
-    } else {
-      eq(r.second, d.subspan(0x58), "request second");
-      eq(r.scale, d.subspan(0x69), "request scale");
-      if (r.f1c0) eq(uint16_t(1), d.subspan(0x61), "request +0x61");
-    }
+    // The handle is EntityHandle_FromEntity's answer; +0x1d..+0x20 and +0x6b are never written.
+    uint8_t handle[8];
+    std::memcpy(handle, d.data() + 0x23, 8);
+    const ScaledLedgeJumpData q = LedgeGrabRequestData(r, st::load<uint32_t>(d), handle);
+    const size_t n = r.jump ? 0x70 : 0x6c;
+    uint8_t got[0x70], want[0x70];
+    std::memcpy(got, &q, n), std::memcpy(want, d.data(), n);
+    std::memset(got + 0x1d, 0, 4), std::memset(want + 0x1d, 0, 4);
+    got[0x6b] = want[0x6b] = 0;
+    chk.eq_bytes({got, n}, {want, n}, "request data", on.frame);
     nReq++;
     return al(k);
   }

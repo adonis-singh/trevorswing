@@ -1,6 +1,8 @@
 // HeroTransitionManager TransitionLedgeGrab 0x1110150 (docs/re/swing-state-machine.md, "TransitionLedgeGrab").
 #include "msm2/state_ledge_grab.h"
 
+#include <cstring>
+
 namespace msm2::state {
 namespace {
 
@@ -201,6 +203,31 @@ bool TransitionLedgeGrab(uint32_t flags, const LedgeGrabInput& in, uint8_t& f7fe
   }
   if (!w.KeepButton()) w.ConsumeGrab();
   return true;
+}
+
+ScaledLedgeJumpData LedgeGrabRequestData(const LedgeGrabRequest& r, uint32_t typeId, const uint8_t (&handle)[8]) {
+  ScaledLedgeJumpData q;
+  std::memset(&q, 0, sizeof q);
+  ScaledLedgeData& d = q.d;
+  d.typeId = typeId;
+  d.base04[0] = r.jump ? 0x70 : 0x6c;
+  std::memcpy(d.handle, handle, 8);
+  d.t = r.t;
+  d.flag = r.flag;
+  d.localDir = {-0.0f, -0.0f, -1.0f};
+  d.anim = r.anim;
+  d.rate = 1.0f;
+  d.f65 = r.path5;
+  d.f66 = 1;
+  if (r.jump) {
+    q.jumpAnim = r.second;
+    d.grab = d.f6a = 1;
+  } else {
+    d.hash2 = r.second;
+    d.grab = r.scale;
+    d.f61 = r.f1c0;
+  }
+  return q;
 }
 
 }  // namespace msm2::state

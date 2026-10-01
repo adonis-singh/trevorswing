@@ -8,6 +8,7 @@
 
 #include "msm2/ledge.h"
 #include "msm2/math.h"
+#include "msm2/state_scaled_ledge.h"
 #include "msm2/wallprobe_contour.h"
 
 namespace msm2::state {
@@ -102,5 +103,11 @@ struct LedgeGrabWorld {
 // is passed to TransitionWallRunLedge. f7fe is the TM +0x7fe cache (0 unknown).
 bool TransitionLedgeGrab(uint32_t flags, const LedgeGrabInput& in, uint8_t& f7fe, const LedgeGrabConfig& cfg,
                          LedgeGrabWorld& w);
+
+// The request's transition data: ctor 0x121c460 (Jump 0x121ed20) on the LedgePath base 0x1218770 and
+// TransitionData_InitBase 0x3674cd0 (+0x1d..+0x20 and +0x6b unwritten, zero here), 0x1218970(data, entity, t, flag), then r's fields.
+// handle = EntityHandle_FromEntity(r.entity); typeId = u32 global 0xb238e5c (both classes). The Local data is the
+// first 0x6c bytes.
+ScaledLedgeJumpData LedgeGrabRequestData(const LedgeGrabRequest& r, uint32_t typeId, const uint8_t (&handle)[8]);
 
 }  // namespace msm2::state
