@@ -2,6 +2,19 @@
 
 ## Handoff
 
+Update 2026-10-01 07:00 (camera-port). The host camera drives GTA (b9d9e04): gta/plugin/src/msm2host/ported.cpp
+runs `HostCamera` over `GtaCameraWorld` (sweeps: `WorldSweeps`, the nearest hit of `World::sweep`) in
+`cameraFrame()` after the hero states; the STAND-IN followCamera and speed FOV are gone. `CameraTurn()` =
+`HostCamera::turn()` (vf20); `CameraMatrix()` and the stick direction use last frame's ported camera, as in
+MSM2. Swing entry: `enter()` with settingsSwing false, then `update()`. Output FOV: MSM2's lens FOV is
+horizontal at 16:9 (test-set fov_set values 55 to 112.5 degrees; 112.5 vertical would be ~139 horizontal), so
+the host converts it to GTA's vertical FOV. STAND-INs: the placement at a mode entry (tuning start state turned
+to GTA's camera yaw / pitch, blender on the hero at rest, first update with snap), CameraHero.landing (the
+host's grounded test), movement component +0x3c4 / +0x304 (zero). The camera world and HostCamera::reset throw
+std::runtime_error instead of abort. Evidence: private mingw build of HEAD links TrevorSwingCore.dll; tse_game
+swing_street.pad 816 frames without exceptions, camera 3.1 to 4.6 m behind the ped
+(data/scratch/camera-port/game1/frames); camera_host set7 unchanged.
+
 Update 2026-10-01 06:40 (camera-port). The GTA camera world is committed (8028320, b681c2f):
 gta/plugin/src/msm2host/camera_world.{h,cpp} (`GtaCameraWorld`, `CameraHero`, `CameraTuning`), the tuning file
 tool tests/camhost/camera_tuning (wrote data/gta/tuning/camera.tct from dev/camera-set7), and a second pass in
@@ -18,17 +31,6 @@ b_mods 302, b_coll 755.
   state-machine, swing, camera) once it gets the MSM2 lock (log rec8.log; it was 4th in the queue at 06:30).
   Then: test the effects (new tests/camera/camera_effects), host them in HostCamera, find the override camera
   creator and host it.
-Hookup for swing-host (gta/plugin/src/msm2host/ported.cpp still has the STAND-IN followCamera, and
-CameraTurn() returns 0):
-1. Once: `CameraTuning t = loadCameraTuning(".../data/gta/tuning/camera.tct")`, a `CollisionSweeps` over GTA
-   shape tests, `GtaCameraWorld gw(t, image, sweeps)` (image: any fixed value), `HostCamera cam =
-   GtaCameraWorld::start(t)`.
-2. Each frame, after the hero update, fill `CameraHero` (MSM2 space; the field comments say what MSM2 reads),
-   then `gw.frame(hero, cam)`; `cam.enter(gw)` on a swing entry, else `cam.update(false, gw)`; then
-   `cam.targetUpdate(gw)`, `cam.frameA(gw)`, `cam.frameB(dt, true, gw)`. Output: `cam.matrix()` (row 3 =
-   position) and `cam.lensFov()` (radians).
-3. `CameraTurn()` = `cam.turn()` (HeroCameraManager vf20, read by Swing_Steering); the CameraTargetBlender
-   setters of the hero states go to `cam.blender()`.
 Until the effects are hosted the roll and pitch effects are missing from the matrix (small roll in swings).
 
 Update 2026-10-01 05:50 (camera-port). Two more engine queries the tests used to replay are ported, so the GTA

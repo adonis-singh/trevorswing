@@ -833,6 +833,14 @@ camera_host on camera-set7 (b681c2f): the recorded-world pass has 0 mismatches o
 (807 / 3322: the camera matrix cm_mat, i.e. the effects, and SwingCam fields that read it), follow_active (62:
 the override cameras) and frame B (151 calls on the same frames).
 
+In the GTA host (ported.cpp `cameraFrame`, b9d9e04). Lens FOV: the controller output is in degrees and
+`Camera_SetFov` stores it in radians. It is a horizontal FOV: the test set's fov_set values run from 55 to 112.5
+degrees (walking 65 to 90), and 112.5 degrees vertical would be about 139 degrees horizontal at 16:9. GTA's
+camera FOV is vertical, so the host outputs 2 atan(tan(h / 2) * 9 / 16). Camera matrix rows: row 2 points from
+the camera to the target (tuning start: dot 0.95 with the direction to the blender position), row 1 up, as in
+GTA's camera rotation. Mover yaw / pitch from a world direction f: yaw = atan2(f.x, f.z), pitch = -atan2(f.y,
+|f.xz|) (the tuning start state matches: 2.0967 / 0.1745 for row 2 (0.852, -0.175, -0.493)).
+
 ## 6. Unresolved
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,
