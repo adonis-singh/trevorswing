@@ -20,7 +20,8 @@ with checks on the test set (`PENDING.md`); this log is the evidence for that co
 - Verdicts in `table.txt`: per session FAIL (signal or mismatches), EMPTY (nonzero exit, no checks), PART
   (nonzero exit, checks, 0 mismatches), PASS. Per test: VERIFIED (no FAIL session, checks in at least one),
   ZERO (no checks), ONCE (run-once test with checks and no failure), FAIL.
-- No game lock used.
+- No game lock used. Run at most 3 tests at a time (the default): at -j 6, several tests holding 7-8 GB each
+  left 1 GB free, earlyoom killed the test-set recorder (05:56) and gamescope crashed (06:39-06:44).
 
 ## Verdicts
 
@@ -208,7 +209,7 @@ Not read by any test: `sph_hunt` (only `tests/attach/call_order.py`; attach-port
 scripted swing starts and is covered by `attach_oracle`'s chained stage), `mod_tf_move2`.
 Owners that have already given reasons in PENDING: zip-port (all zip hooks), attach-port (`sph_hunt`).
 
-## 2026-10-01 06:50 — Run 3: commit 4493828, test set recorded 05:13:21 (18 sessions, point_launch excluded)
+## 2026-10-01 06:40 — Run 3: commit 4493828, test set recorded 05:13:21 (18 sessions, point_launch excluded)
 
 `tools/verify_run.sh 4493828 6`: FAIL 13, VERIFIED 67, ONCE 8, ZERO 34 of 122 tests
 (`data/scratch/testset-verify/4493828/table.txt`). That run counted the `gta_*` tests per MSM2 session and missed

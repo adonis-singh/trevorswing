@@ -69,7 +69,7 @@ def main():
     ap.add_argument("build")
     ap.add_argument("testset")
     ap.add_argument("out")
-    ap.add_argument("-j", type=int, default=6)
+    ap.add_argument("-j", type=int, default=3, help="parallel tests; each can hold a whole recording (5+ GB)")
     ap.add_argument("-R", help="only tests whose name matches this regex")
     a = ap.parse_args()
     build, out = Path(a.build).resolve(), Path(a.out).resolve()
