@@ -1,7 +1,7 @@
 {
-  "msm2": "data/recordings/testset/fall_rt170",
+  "msm2": "data/recordings/dev/peter_fall_rt170",
   "pad": "gta/harness/sbs/fall_rt170.pad",
-  "hero": "miles",
+  "hero": "peter",
   "spot": {
     "x": 74.5,
     "y": -829.5,
@@ -9,7 +9,7 @@
     "heading": 191.2,
     "edge_back": 0.2
   },
-  "spot_source": "same roof as sbs/swing_jump_chain.json (save midtown). GOAL free fall into swing: Miles jumps off the roof at script frame 13 and free-falls; RT from 170 while falling (MSM2 Fall -> Swing 8 frames later), swing 3 s, release, land. The GTA pad adds a camera turn in rows 2-9 before any movement (latency and camera yaw measurement); movement rows are identical",
+  "spot_source": "same roof as sbs/high_swings.json. GOAL free fall into swing: the Peter recording (save peter_tower, harness/testset/peter_fall_rt170.json, msm2-harness 14:00) runs pad fall_rt170: jump off the roof at script frame 13, free fall, RT from 170 while falling, swing 3 s, release, land. The GTA pad adds a camera turn in rows 2-9 before any movement (latency and camera yaw measurement); movement rows are identical",
   "clock": [
     14,
     0
