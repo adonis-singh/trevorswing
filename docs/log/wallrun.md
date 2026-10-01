@@ -208,3 +208,15 @@ Host items for swing-host (msm2host/* is the integrator's since 20:50):
   WallRunOnEvent (no data listeners), InPhase 0x3673dc0, the jump's anim events (landing effects only).
 - Declined exits from the wall run: TopCrest and JumpOverLedge (until HostOverLedge is wired there), swim, run,
   fall react, yank. Wall climb limits (list 1, contour 0) are not in HostPerch.
+
+## 2026-10-01 22:00-23:00 — HeroStateWallRunLeap
+
+- Leap ported (port/wallrun/leap.cpp, msm2/wallrun_leap.h; RE in docs/re/wallrun.md): the transition, request,
+  processor (frames, clips, OnEnter, motion, phases, hand IK, OnExit, both batches) and the driver.
+  wallrun_leap_oracle 200,000 cases, 5,400,000 checks, 0 mismatches; mutations 49/55, the 6 survivors swap
+  commutative operands where at most one can be NaN (or the result is only compared), or drop a + 0*0.
+- The request log skips +0x1d..+0x20 and +0x23: InitBase 0x3674cd0 does not write them (stack garbage in MSM2).
+- MulDir (per-component product order) moved from idle.cpp to wallrun_base.h; wallrun_idle_oracle 6,400,000
+  checks, 0 mismatches after the move.
+- testset.1001-1957: wallrun_replay 3,013,327 checks, wallrun_jump_replay 85,511, 0 mismatches.
+  wallrun_toledge_replay stops on peter_swing_jump_chain: a ledge curve longer than wrtlx_f_ent's dumps.

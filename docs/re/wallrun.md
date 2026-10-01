@@ -451,6 +451,43 @@ the wall entity's frame.
   of its end (0x3673e50 = the anim component's 0x28cb900(graph, 0.05, 0), true without it); 0x1417d00 is vf20;
   the receiver 0x1417be0 is the generic 0x3674ba0 (MoverStandard_Move with both fields).
 
+## HeroStateWallRunLeap (ported, port/wallrun/leap.cpp, exe oracle)
+
+The jump from a wall run across to the wall the probe found; 21 entries in testset.1001-1957 (13 sessions).
+Processor Hero::HeroStateWallRunLeap (ClassInfo 0xb24c240, 0x2f0 bytes, vtable 0x545bb60), driver
+HeroStateWallRunLeapLocal (0xb24c340, 0x140 bytes, vtable 0x545bc20). Layout in msm2/wallrun_leap.h. Request 0x58
+bytes (ctor 0x1344650): hero ref +0x24, from_normal +0x2c in the hero's frame, wall ref +0x38, point +0x40 and
+normal +0x4c in the wall's frame. TransitionData_InitBase 0x3674cd0 leaves +0x1d..+0x20 and +0x23 unwritten.
+
+- TransitionWallRunLeap 0x1128640 (HTM vf186, TM +0x5d0): not with tm +0x7c0 bit 23; the leap button 0xd69724b0
+  (window 0.2) and either the stick away from the wall (-(n.y s.y + n.x s.x) >= 0.5, n from 0xf30780 = the
+  component 0xb1f3990 +0x104, (0, 0, 1) without it) or stick magnitude <= 0.02; the probe target 0xf50c70; not
+  while the 0xf508b0 contact is active and not done. The request goes to the SSM (vf+0x50, class 0xb24c240); the
+  button is consumed (0x11396c0) unless SSM +0xe38.
+- Frames 0x1344d50: A = the hero entity's world matrix (0x3967b0), B = the target wall's, each with its inverse
+  (Mat4_Inverse 0x3118560), the identity without the entity. 0x13452c0 local to world, 0x1344e70 world to local;
+  each component sums its products in its own order (msm2/wallrun_base.h MulDir orders per call site).
+- OnEnter 0x1343e90: target = point + 0.5 normal, hands 3, flight_time 1; l_pos is converted from the stale
+  from_normal (MSM2 bug, pos is never read) and l_offset with frame B's translation (0x1344e70 has none); offset =
+  0.5 (normal - from_normal); mover wall attach, probe leap flag, a8 enter, clip 0x370fd02e at rate 1.5, mover
+  flags; clips 0x1344a30 (launch_len = 2/3 of 0x370fd02e, flight 0x8fa5cff3, land 0x6f4eda9f, 0.05 without;
+  grab_time from the launch clip's wingsuit entry 0xc2b52c3b, release_time EntityConfig_Range 0x430d2232, 0.25
+  without). Launch: h = (max(d, 0) + 1) / launch_len with d = (target - pos) . from_normal, vel = 2h from_normal +
+  (0, max(mover v.y, 8), 0), decel = max(2h - 0.5, 0) / launch_len, fall = 0.2 vy / launch_len.
+- Motion 0x1345ae0 (batch A 0x1344560, dt * time_scale): elapsed grows after phase 0; vel.y -= fall dt; phase 0
+  decelerates the horizontal speed by decel, later phases subtract decel from_normal dt and, once moving back
+  toward the wall, clamp the speed to the distance to the target plane / dt; MoverStandard_Move with the
+  trapezoid step plus the offset decayed by 2 dt / |offset| (all of it below 0.01), facing -normal; feet 0.4 normal.
+- Phases 0x1345860: 0 waits for the clip, then t = 2 dy / (2 vy - 6) with vy = clamp(vel.y, 30, 45), vel = (0,
+  vy, 0), fall = 6 / t, decel = 2 |d| / t^2, rumble 0x1346690 "Wall Run Leap Launch", clip 0x8fa5cff3 at 1.05;
+  1 waits for it and requests 0xe1561370; 2 requests 0x6f4eda9f at rate land_len / remaining once the remaining
+  flight time is <= land_len.
+- Hands 0x13460a0: placed in phase 0 after grab_time, in phase 1 until release_time; targets the target point
+  -/+ 0.15 x the horizontal side (n.z, -n.x) - normal x HandReach (0x1414080), on the wall entity.
+- Driver: CheckTransitions 0x1346430 when 1 / fps > flight_time - elapsed: the wall run (TM +0x5c8 with 0x4043, 0,
+  0xf0be60c6, 0) or Fall(0) (TM +0xb0); batch 0x1346520: 0xf331d0(actor, &normal, &(0, 1, 0), null).
+- OnExit 0x1344460: base, a8 exit, mover flags and wall attach cleared, IK released, probe leap flag off.
+
 ## Wall probe object W = cache+0x290
 
 Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`

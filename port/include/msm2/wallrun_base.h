@@ -9,6 +9,26 @@
 
 namespace msm2::wallrun {
 
+// One component j of x r0 + y r1 + z r2 (rows of m) as the original orders it: (X + Y) + Z, or (Y + X) + Z with
+// yx; each product has the vector component first, or the matrix entry first for the components in mf (bit 0 x,
+// 1 y, 2 z).
+struct MulOrder {
+  bool yx;
+  unsigned mf;
+};
+constexpr MulOrder kXY{false, 0}, kYX{true, 0}, kXmY{false, 1}, kYXm{true, 1};
+inline sf MulComp(const Mat4& m, int j, const Vec3& v, MulOrder o) {
+  auto p = [&](int i) {
+    const sf a = (&v.x)[i], b = (&m.r[i].x)[j];
+    return o.mf >> i & 1 ? b * a : a * b;
+  };
+  const sf x = p(0), y = p(1), z = p(2);
+  return (o.yx ? y + x : x + y) + z;
+}
+inline Vec3 MulDir(const Mat4& m, const Vec3& v, MulOrder ox, MulOrder oy, MulOrder oz) {
+  return {float(MulComp(m, 0, v, ox)), float(MulComp(m, 1, v, oy)), float(MulComp(m, 2, v, oz))};
+}
+
 // (x, z) scaled by the larger of |a| and |b| (0 first), then normalized; unchanged when both are 0.
 struct XZn {
   sf x, z;

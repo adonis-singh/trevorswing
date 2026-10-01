@@ -25,52 +25,33 @@ void BaseFrame(S& s, C& c) {
   WallFrameOf(ok ? &x : nullptr, sc, &s.to_world, &s.to_local);
 }
 
-// One component of x r0 + y r1 + z r2 as the original orders it: (X + Y) + Z, or (Y + X) + Z with yx; each
-// product has the vector component first, or the matrix entry first for the components in mf (bit 0 x, 1 y, 2 z).
-struct Order {
-  bool yx;
-  unsigned mf;
-};
-constexpr Order kXY{false, 0}, kYX{true, 0}, kYXm{true, 1};
-sf Comp(const Mat4& m, int j, const Vec3& v, Order o) {
-  auto p = [&](int i) {
-    const sf a = (&v.x)[i], b = (&m.r[i].x)[j];
-    return o.mf >> i & 1 ? b * a : a * b;
-  };
-  const sf x = p(0), y = p(1), z = p(2);
-  return (o.yx ? y + x : x + y) + z;
-}
-Vec3 Dir(const Mat4& m, const Vec3& v, Order ox, Order oy, Order oz) {
-  return {float(Comp(m, 0, v, ox)), float(Comp(m, 1, v, oy)), float(Comp(m, 2, v, oz))};
-}
-
 bool Nonzero(float v) { return sf(v) < sf(0.0f) || sf(v) > sf(0.0f); }
 
 }  // namespace
 
 void IdleFrame(WallRunIdleLocal& d, WallRunIdleLocalCalls& c) {
   const Mat4& m = d.to_world;
-  d.feet = Dir(m, d.l_feet, kYXm, kXY, kXY);
+  d.feet = MulDir(m, d.l_feet, kYXm, kXY, kXY);
   {
     const sf x = d.l_point.x, y = d.l_point.y, z = d.l_point.z;
     d.point = {float((z * sf(m.r[2].x) + x * sf(m.r[0].x)) + (y * sf(m.r[1].x) + sf(m.r[3].x))),
                float((z * sf(m.r[2].y) + x * sf(m.r[0].y)) + (y * sf(m.r[1].y) + sf(m.r[3].y))),
                float((x * sf(m.r[0].z) + z * sf(m.r[2].z)) + (y * sf(m.r[1].z) + sf(m.r[3].z)))};
   }
-  d.normal = Dir(m, d.l_normal, kXY, kXY, kYX);
-  d.vel_dir = Dir(m, d.l_vel_dir, kXY, kXY, kYX);
+  d.normal = MulDir(m, d.l_normal, kXY, kXY, kYX);
+  d.vel_dir = MulDir(m, d.l_vel_dir, kXY, kXY, kYX);
   c.WallInfo(d.normal, d.vel_dir);
 }
 
 void IdleToLocal(WallRunIdleLocal& d) {
   const Mat4& q = d.to_local;
   const Mat4& w = d.to_world;
-  d.l_feet = Dir(q, d.feet, kYXm, kXY, kXY);
-  d.l_point = Dir(q, {float(sf(d.point.x) - sf(w.r[3].x)), float(sf(d.point.y) - sf(w.r[3].y)),
-                      float(sf(d.point.z) - sf(w.r[3].z))},
-                  kXY, kYX, kYX);
-  d.l_normal = Dir(q, d.normal, kXY, kYX, kXY);
-  d.l_vel_dir = Dir(q, d.vel_dir, kYX, kYX, kXY);
+  d.l_feet = MulDir(q, d.feet, kYXm, kXY, kXY);
+  d.l_point = MulDir(q, {float(sf(d.point.x) - sf(w.r[3].x)), float(sf(d.point.y) - sf(w.r[3].y)),
+                         float(sf(d.point.z) - sf(w.r[3].z))},
+                     kXY, kYX, kYX);
+  d.l_normal = MulDir(q, d.normal, kXY, kYX, kXY);
+  d.l_vel_dir = MulDir(q, d.vel_dir, kYX, kYX, kXY);
 }
 
 Vec3 IdlePull(const WallRunIdleLocal& d, float dt, WallRunIdleLocalCalls& c) {
@@ -142,7 +123,7 @@ void IdleOnEnter(WallRunIdleLocal& d, const WallRunIdleRequest& q, WallRunIdleLo
   Vec3 f;
   if (c.ManagerFeet(&f)) {
     d.feet = f;
-    d.l_feet = Dir(d.to_local, f, kYX, kXY, kXY);
+    d.l_feet = MulDir(d.to_local, f, kYX, kXY, kXY);
   }
   IdleFrame(d, c);
   if (sf(0.7f) > sf(d.vel_dir.y)) {
@@ -155,7 +136,7 @@ void IdleOnEnter(WallRunIdleLocal& d, const WallRunIdleRequest& q, WallRunIdleLo
   } else {
     d.vel_dir = {0.0f, 1.0f, 0.0f};
   }
-  d.l_vel_dir = Dir(d.to_local, d.vel_dir, kYX, kXY, kXY);
+  d.l_vel_dir = MulDir(d.to_local, d.vel_dir, kYX, kXY, kXY);
   d.msgdesc = c.MessageDesc("HeroStateWallRunIdleAction");
   d.update_desc = c.MessageDesc("HeroStateWallRunIdleUpdate");
 }
@@ -243,11 +224,11 @@ void IdleProcEnter(WallRunIdleRemote& p, const WallRunIdleRequest& q, WallRunIdl
   c.MoverFlagsSet();
 
   const Mat4& m = p.to_world;
-  const Vec3 v = Dir(m, q.vel_dir, kXY, kXY, {false, 7});
+  const Vec3 v = MulDir(m, q.vel_dir, kXY, kXY, {false, 7});
   p.next_anim = sf(v.y) > sf(0.7f) ? 0xbdac1ab7u : 0x43f683au;
   p.anim = 0x2f0e6f14u;
   if (!(sf(v.y) >= sf(0.7f))) {
-    const Vec3 n = Dir(m, q.normal, {false, 1}, kXY, {false, 1});
+    const Vec3 n = MulDir(m, q.normal, {false, 1}, kXY, {false, 1});
     const sf side = sf(v.z) * sf(n.x) - sf(v.x) * sf(n.z);
     p.anim = side > sf(0.0f) ? 0x8675ac51u : 0x36b38cfdu;
   }
