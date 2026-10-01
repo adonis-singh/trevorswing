@@ -4,10 +4,11 @@
 // regions, the heap graphs) over the session's snap.bin; reads anywhere else are misses. Every AmbientHost call takes
 // the next recorded call of the same thread inside that amb_update, checks its arguments (the values the game passed;
 // pointers into the caller's stack by the bytes they point to) and answers with the recorded result and memory
-// writes. The call the translation drops, the environment group init 0xa917e0, is applied from its record. After the
+// writes, except the height map lookup 0xc86240, which tse::Heightmap answers and the game's result checks. The call
+// the translation drops, the environment group init 0xa917e0, is applied from its record. After the
 // update the post dumps (regions, active zones with their slots, this frame's shore lines) must equal the
 // translation's memory.
-//   tse_ambient_replay <recording dir> [--calls N] [--missing <file>]
+//   tse_ambient_replay <recording dir> <heightmap.tsc> [--calls N] [--missing <file>]
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +23,7 @@
 #include "ambient_init_fields.h"
 #include "lift_replay.h"
 #include "tse/ambient_audio.h"
+#include "tse/heightmap.h"
 
 uint64_t liftMap(uint64_t a, size_t n);
 
@@ -67,6 +69,7 @@ uint8_t* mem(uint64_t a, size_t n) { return reinterpret_cast<uint8_t*>(::liftMap
 
 struct ReplayHost : AmbientHost {
     const ts::Recording* rec = nullptr;
+    const tse::Heightmap* heightmap = nullptr;
     std::vector<SubCall> calls;
     size_t next = 0;
     uint64_t checked = 0;
@@ -230,7 +233,7 @@ struct ReplayHost : AmbientHost {
         uint32_t a, b;
         std::memcpy(&a, &x, 4), std::memcpy(&b, &y, 4);
         expect(a, in(c).xmm_u(0), c, "x"), expect(b, in(c).xmm_u(1), c, "y");
-        return out(c).xmm_f(0);
+        return heightmap->height(x, y);
     }
     uint32_t waterHeight(uint64_t position, uint64_t height) override {
         const SubCall& c = take({"amb_water"});
@@ -352,13 +355,15 @@ struct ReplayHost : AmbientHost {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::fprintf(stderr, "usage: tse_ambient_replay <recording dir> [--calls N] [--missing <file>]\n");
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: tse_ambient_replay <recording dir> <heightmap.tsc> [--calls N] [--missing <file>]\n");
         return 2;
     }
     std::string dir = argv[1], missingPath;
+    const tse::CacheFile heightmapFile(argv[2]);
+    const tse::Heightmap heightmap(heightmapFile);
     size_t maxCalls = ~size_t(0);
-    for (int i = 2; i + 1 < argc; i += 2) {
+    for (int i = 3; i + 1 < argc; i += 2) {
         if (!std::strcmp(argv[i], "--calls")) maxCalls = std::strtoull(argv[i + 1], nullptr, 0);
         else if (!std::strcmp(argv[i], "--missing")) missingPath = argv[i + 1];
     }
@@ -376,8 +381,26 @@ int main(int argc, char** argv) {
     for (const ts::CallRecord& r : rec.records)
         if (r.phase == 1) posts[{r.hook, r.seq}] = &r;
 
+    const ts::HookDef* ground = rec.hook_by_name("amb_ground");
+    uint64_t grounds = 0, groundDiffs = 0;
+    for (const ts::CallRecord& r : rec.records) {
+        if (!ground || r.hook != ground->id || r.phase != 0) continue;
+        auto q = posts.find({r.hook, r.seq});
+        if (q == posts.end()) continue;
+        const float h = heightmap.height(regs(&r).xmm_f(0), regs(&r).xmm_f(1));
+        uint32_t hb;
+        std::memcpy(&hb, &h, 4);
+        grounds++;
+        if (hb != regs(q->second).xmm_u(0) && groundDiffs++ < 10)
+            std::printf("height map at %g %g: tse::Heightmap %#x, game %#x\n", regs(&r).xmm_f(0), regs(&r).xmm_f(1), hb,
+                        regs(q->second).xmm_u(0));
+    }
+    std::printf("height map 0xc86240: %lu recorded calls, tse::Heightmap differs in %lu\n", (unsigned long)grounds,
+                (unsigned long)groundDiffs);
+
     ReplayHost host;
     host.rec = &rec;
+    host.heightmap = &heightmap;
     gAmbientHost = &host;
     uint64_t updates = 0, failed = 0, checks = 0, hostCalls = 0;
     std::map<std::string, uint64_t> diffs;

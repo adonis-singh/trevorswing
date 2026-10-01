@@ -36,6 +36,7 @@
 #include "tse/gta_image.h"
 #include "tse/gta_player.h"
 #include "tse/gta_timer.h"
+#include "tse/heightmap.h"
 #include "tse/renderer.h"
 #include "tse/wind.h"
 
@@ -79,17 +80,12 @@ struct GameWind final : wind::WindHost {
     void riverFlow(uint64_t, uint64_t) override { fatal("wind: river flow with no water"); }
 };
 
-// The ambient audio's world: GTA's height map maximum (0xc86240) as the highest collision at (x, y), no water.
+// The ambient audio's world: GTA's height map (0xc86240), no water.
 struct GameAudioWorld final : audio::EngineAudio::World {
-    explicit GameAudioWorld(const EngineWorld& w) : world(w) {}
-    float groundHeight(float x, float y) override {
-        CollisionHit h;
-        if (!world.rayGta({x, y, 1500}, {x, y, -100}, h))
-            fatal("ambient audio: no collision at " + std::to_string(x) + " " + std::to_string(y));
-        return h.pos.z;
-    }
+    explicit GameAudioWorld(const CacheFile& heightmapFile) : heightmap(heightmapFile) {}
+    float groundHeight(float x, float y) override { return heightmap.height(x, y); }
     uint32_t water(float, float, float, float&) override { return 0; }
-    const EngineWorld& world;
+    const Heightmap heightmap;
 };
 
 }  // namespace
@@ -128,7 +124,7 @@ int main(int argc, char** argv) {
     WorldView view(cache, groups);
     CollisionWorld collision(cache, view, groups);
     EngineWorld world(collision, argv[3]);
-    GameAudioWorld audioWorld(world);
+    GameAudioWorld audioWorld(cache.heightmap);
     std::unique_ptr<audio::AmbientAudio> ambientAudio;
     FILE* audioCsv = nullptr;
     std::vector<mh::Pad> pads = mh::loadPadFile(argv[4]);

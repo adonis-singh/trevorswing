@@ -50,7 +50,7 @@ struct AmbientHost {
     // the zone list 0x3f72040 with positioned zones: add 0xa20c10, remove 0xa20cb0
     virtual void zoneListAdd(uint64_t position, uint64_t zone) = 0;
     virtual void zoneListRemove(uint64_t zone) = 0;
-    // world height map maximum at (x, y) 0xc86240
+    // world height map at (x, y) 0xc86240 (tse::Heightmap)
     virtual float groundHeight(float x, float y) = 0;
     // water height at the position into *height 0xb0c0c0: 0 no water, 1 ocean, 2 river
     virtual uint32_t waterHeight(uint64_t position, uint64_t height) = 0;
