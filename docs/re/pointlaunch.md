@@ -480,6 +480,31 @@ CustomActor; messages 0xd95f02d8 / 0x80ed63d4; LiftFeet with `+0x500`; vf30; `+0
   again. Then if UseTargetForward is clear: UseTargetForward = pitch from the actor to Target row 3 *
   -57.2958 < -50 (`!(x >= -50)`).
 
+## 5c. Facts the GTA host relies on (HostLaunch, `gta/plugin/src/msm2host/launch.cpp`)
+
+- Clip queries: EntityConfig_Range 0x3257000 is 0x28d7820, the first event of payload type = tag over the
+  instance, returning event `+8` (its time), -1 without one; the event lookup 0x3256dd0 returns the event
+  (null without one). Both match `Graph::FirstEvent`.
+- Event payloads are stack objects built by a constructor, then given the event's serialized members
+  (vf `+0x50`, 0x309fe10, 0x30a38f0) when the event has a body. 0x9716c2cb: ctor 0x23cb450 (vtable
+  0x5aa7090) zeroes `+0x138..+0x14f` and copies `+0x130` from the global 0xba80688; the window clip is `+0x144`, so an event without members
+  gives 0 and keeps PhaseWindow. None of Peter's 5 such events has members. 0xc2b52c3b: ctor 0x20defa0
+  zeroes `+0x140`, `+0x148`, `+0x170`, copies `+0x130` from 0xba461d0 and builds a sub-object at `+0x158` (0x30c85d0); `+0x138` (EventMode)
+  is not set by the ctor; `+0x164` (EventData) lies inside the `+0x158` sub-object. Its members in the data:
+  HandType (string enum), RopeConfig (string), OverrideLocation (object). Not decoded.
+- 0x28cbd40 (ClipRoot, out `+0x14`): only its length is used (`+0x4b4`).
+- Graph `+0xa0` bit 0 is set on every phase change; `+0xa8` bit 0 on the last call of each phase (the layer
+  0 clip reached its end): LayerDone. (dev/launch-19/-20.)
+- A PerchRecord Handle on a LedgePath is the ledge entry handle: entity id = w[0] = path index + 1, w[1] = 0.
+- Base OnEnter 0x3678b70: `+0xe8 |= 4; +0xe9 = td+0x21; +0x100 = td+0x21`. Processor State::OnEnter 0x3673ab0
+  only does `+0xe8 |= 4`. CurveLength 0x310ec80 = `samples ? samples[n-1] : 0`.
+- Launch jump data: 0x12df2d0(data, 0x2c) sets the jump type `+0x91 = 0x2c` (type 0x2a would write 3 and
+  `+0x94 |= 0x100`).
+- Hero difference: Peter's window clip 0xa3d840c8 has no 0x3bff28c9 event (Miles' has one at 0.2 s), so
+  WindowMinT = 0. WindowEnd 0x13a0fd0 is tested before CanLaunch 0x13a0500 and leads to the TM ledge perch
+  exit, so with Peter a launch needs a jump press before the window: the first press starts PressTimer,
+  which sets `+0x509` in UpdateMotion and keeps WindowEnd false.
+
 ## 6. Entry: TM_TransitionPointLaunch 0x111cb10 (ported: `port/launch/tm.cpp`, test `launch_tm`)
 
 `TM_TransitionPointLaunch(TM, flags, arg3)` (HeroTransitionManager) runs every frame (hook `tm_pointlaunch`).
@@ -510,12 +535,13 @@ Order (bit names are `flags` bits unless prefixed):
    - distXZ > 20 or bit11 (after the first test failed on bit1 / bit11 / distXZ): far ledge launch
      (0x13a08d0 + 0x13a0740).
    - else near ledge launch: +0x70 by (target - hero) . forward >= -0.15.
-10. Normal branch: moving or bit20: clear target (0x10c1e10) if has, 0. Otherwise build the data: +0x24
+10. Normal branch: moving or bit20: clear target (0x10c1e10: with Target.Selected `+0x18b`, LockId = Target.Id,
+   Lock `+0xf9c` = 1, `+0xf94` = 0.5) if has, 0. Otherwise build the data: +0x24
    entity, +0x2c target in entity space (0x3535fd0), +0x58 record +0x94, flag bytes +0x82/+0x83/+0x84 from
    flags and TM+0x7d0 bits, +0x48 second handle, 0x13a08d0 anims, 0x13a0740, +0x64 = arg3 or +0x60, the
    near/close anim overrides (dist3 < 20 / < 10, distXZ < 5 / < 3, |dy| < 2), CustomPointLaunch overrides.
 11. LedgePath +0x87 == 9: +0x58 = 1, +0x80 = 1, request 0xb258c80; else request PointLaunch 0xb255bb0 and
-   reset the targeting (0x10c4590) when same target. Sound 0x775e96e1 (button) / 0xcd07a28 unless the
+   reset the targeting (0x10c4590: ForcedId `+0xfb0` = id) when same target. Sound 0x775e96e1 (button) / 0xcd07a28 unless the
    state machine +0xe38. Return 1.
 
 Transition data (`PointLaunchTD`, 0x88, init 0x139e3a0): `+0x24` entity handle, `+0x2c` local target, `+0x44`
