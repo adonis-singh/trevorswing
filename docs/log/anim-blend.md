@@ -125,8 +125,16 @@ Tests (tests/anim/initanim_test.cpp):
 - anim_initanim_table: host table vs the recorded list, 2585/2585.
 - anim_initanim_graph: the same calls with GraphInitAnimEnv (hero answers recorded, every probe under the call's
   recorded instance tag set): ia1 6/6 exact, ia2 15/15 exact. Calls with a random variant pick are approx (the
-  game's pick RNG is not the InitAnim xorshift): ia1 4/5, ia2 1/4, all differing at +0x234 (0.28333 vs 0.28282).
+  game's pick RNG is not the InitAnim xorshift).
+- The test replays the graph variable writes recorded before each call (anim_setvar, anim_setvari, anim_varwrite;
+  ordered by index in rec.records, since hook seqs count per hook) onto the fresh graph. Web_Swing_Kick_RH_A/LH_A's
+  SwingTroughEvent sits on the Twist 1-D blend's middle child and is kept only when that child's weight passes the
+  0.502 merge threshold, so with Twist = 0 the event was dropped and +0x234 fell back to duration/2 (0.28333 vs the
+  event's 0.28282). The event has no payload: +0x238/+0x23c keep the event object's -1. With the replay the approx
+  calls match except one per pick: ia1 4/5, ia2 4/4, testset.new abilities_ground 1/2 (frame 8571; before its
+  clear). The remaining ia1 frame 3818 (class 4dbd642a, Twist 0.496) flips with the forced pick, as did 8571.
 - ia2 (Miles, swing_jump_chain, 19 calls): anim_initanim 95/95, table 4465/4465.
+- 10-01 06:50 test set (18 sessions): no InitAnim input dumps (recorded before the anim.spec InitAnim hooks).
 
 ## GTA plugin
 
