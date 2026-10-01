@@ -4,8 +4,6 @@
 #include "msm2/launch_gather.h"
 #include "msm2/math.h"
 
-extern "C" float msm2cam_wine_acosf(float x);
-
 namespace msm2::launch {
 
 namespace {
@@ -217,7 +215,7 @@ void BuildCandidate(PerchTargeting& t, CandidateCtx& c, const TargetingView& v, 
 }
 
 float PerchAltScore(const PerchRecord& r, bool priority) {
-  float s1 = 1.0f - Sat(msm2cam_wine_acosf(r.Facing) * FloatFromBits(0x3f95abac) - FloatFromBits(0x3ca72f05));
+  float s1 = 1.0f - Sat(msm2::crt_acosf(r.Facing) * FloatFromBits(0x3f95abac) - FloatFromBits(0x3ca72f05));
   float s2 = 1.0f - Sat((r.Dist - 5.0f) * FloatFromBits(0x3cdd67c9));
   float s = s2 * FloatFromBits(0x3dcccccd) + s1;
   return priority ? s : s * FloatFromBits(0x3f68ba2e);
