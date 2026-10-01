@@ -33,7 +33,9 @@ GROUND_START = "tp 170 -835 31.2 200"
 # data/tmp/lp_tg/ground_launch.pad, frame for frame
 GROUND_PULSE = [("pad off", 40, "stand"), ("pad rt=1 lt=1", 10, "chord"), ("pad off", 80, "zip"),
                 ("pad buttons=A", 8, "launch"), ("pad off", 200, "jump")]
-MODES = {"air": (START, PULSE), "ground": (GROUND_START, GROUND_PULSE)}
+# (start, gameplay camera pitch relative to the ped, inputs). Standing, a relative pitch of 0 looks 8.8 deg down
+# (launch7-20261001-224409); tse_game's camera is level, and the ground launch's target is 16 deg above it.
+MODES = {"air": (START, 0.0, PULSE), "ground": (GROUND_START, 8.8, GROUND_PULSE)}
 
 
 def shot(name: str) -> None:
@@ -47,9 +49,9 @@ def frames(n: int) -> None:
 
 
 def main() -> None:
-    start, pulse = MODES[sys.argv[1]]
+    start, pitch, pulse = MODES[sys.argv[1]]
     send(start, 60)
-    send("gamecam 0 0")  # tse_game's camera starts behind the ped along its heading
+    send(f"gamecam 0 {pitch}")  # tse_game's camera starts behind the ped along its heading
     send("swing 1")
     send("log launch")
     seen: list[str] = []
