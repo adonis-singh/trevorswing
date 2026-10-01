@@ -452,7 +452,7 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
     onset = next(idx[1 + k] for k in range(len(sx) - 2) if vt[idx[1 + k]] > q_turn - 20_000
                  and all(turn * sx[k + j] >= 0.5 for j in range(3)) and turn * sx[k + 2] > turn * sx[k])
     latency_us = vt[onset] - q_turn
-    if not 0 < latency_us < 100_000:
+    if not 0 < latency_us < 150_000:  # measured 76-101 ms (sessions 232441, 235632)
         raise RuntimeError(f"GTA display latency {latency_us / 1000:.1f} ms out of range (shifts {sx})")
     vmap, track = {}, {}
     for s in range(meta["padscript_done"]["frames"]):
