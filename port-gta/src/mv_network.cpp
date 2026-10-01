@@ -434,11 +434,11 @@ struct Eval {
       case CondType::Trigger: return bool(I.triggers_ >> c.bit & 1) != c.invert;
       case CondType::TimeGt: return time > c.a;
       case CondType::TimeLt: return time < c.a;
-      case CondType::Event: {
+      case CondType::Event: {  // c.a: invert
         auto it = I.outBools_.find(c.param);
-        return (it != I.outBools_.end() && it->second) == (c.a != 0);
+        return (it != I.outBools_.end() && it->second) != (c.a != 0);
       }
-      case CondType::BoolExists: return (I.bools_.count(c.param) != 0) == (c.a != 0);
+      case CondType::BoolExists: return (I.bools_.count(c.param) != 0) != (c.a != 0);  // c.a: invert
       case CondType::BoolEq: {
         auto it = I.bools_.find(c.param);
         return it != I.bools_.end() && it->second == (c.a != 0);
@@ -1263,6 +1263,16 @@ struct Eval {
         else if (frac[i] - avg > 0.5f && (looped || (T.max + -1.f) > whole[i])) frac[i] += -1.f, whole[i] = 1.f + whole[i];
       }
       if (wt[i] > 0 && !T.isNew && (total == 0 || !firstEver)) sum += frac[i] * wt[i], total += wt[i];
+    }
+    if (getenv("MV_DEBUG")) {
+      std::fprintf(stderr, "sync %p first=%d total=%g avg=%g\n", (void*)&s, firstEver, total, total > 0 ? sum / total : 0);
+      for (size_t i = 0; i < N; i++) {
+        auto& T = s.targets[i];
+        std::fprintf(stderr, "  %08x ph=%.5f adv=%.4f w=%.3f new=%d fresh=%d imm=%d frac=%g whole=%g min=%g max=%g map", T.clip->clip.name,
+                     T.clip->time / T.clip->duration, T.clip->advance, wt[i], T.isNew, T.fresh, T.immutable, frac[i], whole[i], T.min, T.max);
+        for (auto& [a, b] : T.map) std::fprintf(stderr, " %.3f:%.3f", a, b);
+        std::fprintf(stderr, "\n");
+      }
     }
     if (total > 0) {
       const float avg = sum / total;
