@@ -193,3 +193,39 @@ Evidence from the workstream handoffs (`docs/log/*.md`); "dev exact" = 0 mismatc
   renderer oracle shots from 09-30 were wet from a loop-order bug; engine-render is re-capturing them.
 - Test-set re-record with the 02:52 spec union: 5/19 sessions at 03:28, swap expected around 05:15. The
   HEAD build broke 02:44–03:08 (state CMake list); the lead fixed it in 4474ba9 and HEAD passes since.
+
+## 2026-10-01 06:55 — Run 3 on the re-recorded test set: 67 of 122 tests verified (lead, from board evidence)
+
+- Test set re-recorded with the 02:52 spec union and swapped in at 05:13 (msm2-harness): 19 sessions,
+  65,578 frames, 42.38 GB. `tests/testset.txt` lists 18 of them: fall_rt150n is new, and point_launch
+  failed its state check (its Swing minimum was lowered for the next set). Run 3 (testset-verify,
+  `data/scratch/testset-verify/4493828/table.txt`) ran each test on each session separately. Result:
+  VERIFIED 67, FAIL 13, ONCE 8 (oracles), ZERO 34 (no hooks in this set yet).
+  - Verified, among others: swing_shadow 1,314,159,215 checks; swing_motion_variants 73,382,473; every
+    swing, state swing/fall and transition test; attach_oracle 262,262,031; dropoff_oracle 287,442,517;
+    15 camera tests (camera_swingcam 574,911); launch_select/insert/build; ledge curve/fill/update/build;
+    the zip unit tests; input_stick 1,977,826 (StickWorldDirection verified); wallprobe_oracle 120,775,464;
+    wallrun_oracle 188,400,006; math_rec.
+  - At HEAD 4d71a4d, state_release, state_air_motion and state_fall_update pass on 18/18.
+  - Still failing:
+    - The 4 abilities tests abort on a post-record order at one shared address (patch from volumes;
+      with it, all 4 pass).
+    - anim_swing expects Bend's tail-called SetVariable to be skipped.
+    - camera_frame and camera_step segfault on fall_rt170 only.
+    - zip_host aborts on zip_wall.
+    - gta_mv_network: 734 of 76,557 (in progress).
+- Traversal rows stay "ported" until the Feel video. Next set (21 sessions, new specs) swaps about 10:30.
+- Host: two GTA crashes in ported air states (sidebyside, 05:35 and 06:00). The lead ran the same host
+  code offline under ASan/UBSan (corners_turns pad and 6 roof-edge falls with swing, zip, swing_jump and
+  landings): 0 reports, and the runs also pass with a 64 KB stack. The fault is in GTA-only code; a crash
+  handler that logs the RVA was requested from gta-host.
+- Since 04:10 (board evidence, dev or oracle exact):
+  - Host camera pieces: CameraTargetBlender, collision query, mode selection.
+  - Point launch: processor, warp and the whole driver.
+  - Air tricks, the tracker port and tracker update, wall run OnEnter, WallContourProbe/WallHunter.
+  - Phase 2: GTA vehicle handling import, integrator 0xf27cf0 (8,393 checks equal to the original),
+    traffic path queries and drive controls, night lights.
+- Incident: at 05:56 earlyoom killed PipeWire and the test-set recorder. Four 2.8 GB difftests were
+  running in parallel next to both games. The user restarted PipeWire at 06:40 and set the rule: one
+  heavy test at a time. Enforced by `tools/heavy.sh` (abaf963), a machine-wide lock with a 16 GB
+  MemAvailable floor.
