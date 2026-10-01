@@ -234,6 +234,15 @@ else 0x13a3e40 (basis from the hero-to-target XZ). `+0x4a0`: `+0x2e8` == 0 ? Fli
 motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
 Other phases: FlightUpdate.
 
+0x13a1af0 (intro -> next clip; decoded up to 0x13a1e5f): next = `+0x494` from `+0x494` or a nonzero `+0x48c`
+(then `again` = 1); from the intro next = `+0x48c` when nonzero, else `+0x494`. Request(next, -1), with
+`+0x505` and !`+0x506` SetInstanceFlag 0xb9381d66; phase = next; `again`: return. Otherwise (leaving the
+intro), mover = `[+0xf0]+0xf8`: `+0x504` with `+0x4ff`: 0x13a0430, mover `+0x154 |= 1`; `+0x504` or
+`+0x505`: `+0x418 = +0x40c = 0`, `+0x41c = -3`, `+0x420 = -20`, return. Else `+0x404 = +0x410` = mover
+vf+0x80(1) velocity; d = T.pos - hero (T = vf+0xb0), its XZ direction (robust normalize); with `+0x502` and
+the tracker: `+0x404 += 4 * tracker+0x104` (3D), `+0x410 = +0x404`. The rest (0x13a1e5f..0x13a2207: speed
+setup, ZipSpeedSetup on one path, `+0x41c`, `+0x420` through LinearStep) is not decoded yet.
+
 Arrival handlers (vf34 at the end of the flight clip):
 - vf+0x148 0x139d2b0 (planted): Request(`+0x4c4`, -1), phase = `+0x4c4`; `+0x3c4..+0x403` = Mat4_Mul(hero
   world matrix, `+0x144`); `+0x300..+0x383` = `+0x100..+0x183` (target handle and data snapshot);
