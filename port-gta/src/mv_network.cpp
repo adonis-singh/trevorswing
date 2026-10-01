@@ -642,9 +642,11 @@ struct Eval {
         const bool first = !in.updated;
         in.updated = true;
         if (w < kTagWeight) return;
-        // A clip that does not loop reports no tags on its first update (walktorun_right's phase-0 heel at sync_terrain
-        // 5812 is not reported, run_turn_r2's at 5863 is). Measured; the exe's cause is not located.
-        if (first && !in.looped) return;
+        // A clip that does not loop and is under a tag synchronizer in its state reports no tags on its first update
+        // (walktorun_right's phase-0 heel at sync_terrain 5812 and the stop_walk_* BlendN clips are silent; run_turn_r2,
+        // which loops, reports at 5863; wstop_quick_l_0 and rstop_r, the root of their states, report at
+        // sync_stick_sweep 3652 and sync_jump 883). Measured; the exe's cause is not located.
+        if (first && !in.looped && tagSynced(in.node)) return;
         if (!(p1 > p0) && !(in.looped && wrapped)) return;
         bool wrap = !(p1 > p0);
         for (auto& e : cd.events) {
@@ -689,6 +691,15 @@ struct Eval {
         for (auto& k : in.kids) update(*k, dt, w);
         return;
     }
+  }
+
+  bool tagSynced(int node) const {
+    const int owner = net.nodes[node].owner;
+    for (int p = net.nodes[node].parent; p != owner; p = net.nodes[p].parent) {
+      if (p < 0) fail("clip outside its owning state");
+      if (net.nodes[p].sync == Sync::Tag) return true;
+    }
+    return false;
   }
 
   // Event `ev` of clip instance `in`: its state's event bindings write the parameter.
