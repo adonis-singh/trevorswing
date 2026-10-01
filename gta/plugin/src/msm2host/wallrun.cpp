@@ -22,6 +22,7 @@ using msm2::WallRunMove;
 namespace {
 
 constexpr uint32_t kJump = 0xd69724b0;
+constexpr uint32_t kRollButton = 0x5f911068;  // 0x1138710 / 0x1136bc0
 
 [[noreturn]] void unreachable(const char* what) {
     throw std::logic_error(std::string("wall run: ") + what + " is not reached on the host");
@@ -314,8 +315,8 @@ struct HostWallRun::Impl final : wr::WallRunWorld,
     bool TryWallRunMove(const Vec3&, const Vec3&, float) override { return false; }
     uint32_t Tm7c0() override { return static_cast<uint32_t>(tm().f7c0); }
     uint32_t Tm7d0() override { return tm().f7d0; }
-    bool JumpButton() override { return false; }  // STAND-IN: 0x10569d0 (false on every recorded call)
-    void JumpButtonConsume() override { unreachable("roll button consume"); }
+    bool JumpButton() override { return f->input->tapped(kRollButton, 0.2f, 0.33f); }
+    void JumpButtonConsume() override { f->input->consume(kRollButton, 0.0f, 0, false); }
     void ProbeCollect() override {
         probe.collect(pw);
         syncProbe();
