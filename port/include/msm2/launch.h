@@ -140,88 +140,21 @@ static_assert(offsetof(ZipToPointLaunchLocal, StartPos) == 0x338 && offsetof(Zip
 
 // ---- processor: HeroStateZipToPointLaunch (0x540 bytes) ------------------------------------------
 
-// Motion warp state (engine; init 0x32d1340, SetFrame 0x32d1dc0, update 0x32d21a0), 0xa0 bytes. Moves the
-// hero along the clip's root motion, corrected so the motion still to play ends at the requested place.
+// Motion warp state (engine, 0x32d1340 init / 0x32d21a0 update), 0xa0 bytes.
 struct MotionWarp {
   uint32_t Hero;        // +0x00 hero handle
   uint32_t Comp;        // +0x04 hero component 0xba9e3a0 +0x1c (root motion source, 0x29bd7b0)
   uint32_t Clip;        // +0x08 instance +0x42c
-  Mat4 Frame;           // +0x0c used instead of the hero matrix when HasFrame
-  float Window[4];      // +0x4c clip times: translation [0]..[1], turn [2]..[3] (0x3425fd39, 0xa2db0e32,
-                        //       0x7452c742, 0x654cd1bc)
+  uint8_t pad0c[0x4c - 0x0c];
+  float Window[4];      // +0x4c clip config 0x3425fd39, 0xa2db0e32, 0x7452c742, 0x654cd1bc (times)
   Vec3 ClipTrans;       // +0x5c whole-clip root translation, hero-scaled
   float ClipTurn;       // +0x68 whole-clip root turn (0x3127b50)
-  float AxisMin[3];     // +0x6c 0.1: |ClipTrans_i| <= this gives the time-based factor
-  float TurnMin;        // +0x78 5 deg, the same for ClipTurn
-  float MaxRate[3];     // +0x7c correction per clip second, < 0 = off
-  float MaxPoseFrac[3]; // +0x88 correction per unit of root pose translation, < 0 = off
-  float MaxTurnRate;    // +0x94
-  float MaxTurnFrac;    // +0x98
-  uint8_t Complete;     // +0x9c factor when nothing remains (init argument)
-  uint8_t HasFrame;     // +0x9d
-  uint8_t KeepSign;     // +0x9e
-  uint8_t Heading;      // +0x9f
+  float F6c[3];         // +0x6c 0.1
+  float F78;            // +0x78 5 deg
+  float F7c[8];         // +0x7c -1
+  uint8_t Flag9c, F9d, F9e, F9f;
 };
-static_assert(sizeof(MotionWarp) == 0xa0 && offsetof(MotionWarp, ClipTrans) == 0x5c && offsetof(MotionWarp, MaxRate) == 0x7c &&
-              offsetof(MotionWarp, MaxTurnFrac) == 0x98);
-
-// 0x28cbdd0(comp, inst, out, t0, t1): root motion of the clip instance between t0 and t1 (out +4, +0x14).
-struct RootDelta {
-  Quat q;
-  Vec3 t;
-};
-
-// One root-motion window of the sample (0x32d0f90 output, 0x7c bytes with the remaining time).
-struct WarpWindow {
-  uint8_t F0;
-  uint8_t pad01[3];
-  Quat Q;               // +0x04 RootDelta rotation
-  Vec3 T;               // +0x14 RootDelta translation times the hero scale, rotated by q0
-  uint8_t F20[0x78 - 0x20];  // identity quaternions at +0x24, +0x40, +0x5c
-  float Remaining;      // +0x78
-};
-static_assert(sizeof(WarpWindow) == 0x7c);
-
-// 0x32d16f0 sample state (0x274 bytes, on 0x32d21a0's stack).
-struct WarpSample {
-  Mat4 M;               // +0x000 Frame, or the hero matrix with unit rows
-  Mat4 Inv;             // +0x040 InverseRigid(M)
-  uint8_t PoseFlag;     // +0x080 hero component +0x538.. (root pose)
-  uint8_t pad81[3];
-  Quat PoseQ;           // +0x084
-  Vec3 PoseT;           // +0x094 times the hero scale
-  uint8_t PoseRest[0xf8 - 0xa0];
-  WarpWindow A;         // +0x0f8 translation window [max(W0, now), max(min(W1, end), ..)]
-  WarpWindow B;         // +0x174 turn window
-  WarpWindow Whole;     // +0x1f0 [now, end], end = max(now, t)
-  float Now;            // +0x26c instance phase * duration
-  float Rate;           // +0x270 instance +0x404
-};
-static_assert(sizeof(WarpSample) == 0x274 && offsetof(WarpSample, B) == 0x174 && offsetof(WarpSample, Now) == 0x26c);
-
-struct WarpEngine {
-  virtual bool HeroAlive() = 0;                         // 0x28a8970(W) != 0
-  virtual bool HeroMatrix(Mat4* m, Vec3* scale) = 0;    // [hero] rows and +0x70; false: none, scale 0x837c650
-  virtual bool Instance(float* phase, float* duration, float* rate) = 0;  // inst +0x3f4, +0x400, +0x404
-  virtual const uint8_t* RootPose() = 0;                // hero component +0x538, 0x78 bytes
-  virtual RootDelta Root(float t0, float t1) = 0;       // 0x28cbdd0 on W's component and instance
-};
-
-// 0x32d1340 arguments resolved from the hero and the instance.
-struct WarpInitArgs {
-  uint32_t Hero, Comp, Clip;
-  float Config[4];      // 0x3256e90 lookups for the Window hashes, -1 = absent
-  float Duration;       // inst +0x400
-  bool HasComp;         // 0x29bd7b0(W+4) != 0
-  bool Complete;
-};
-void WarpInit(MotionWarp& w, const WarpInitArgs& a, WarpEngine& e);
-bool WarpSampleState(const MotionWarp& w, WarpSample& s, float t, WarpEngine& e);   // 0x32d16f0
-Vec3 WarpTranslate(const MotionWarp& w, const WarpSample& s, const Vec3& p, float dtc);  // 0x32d22b0
-Vec3 WarpTurn(const MotionWarp& w, const WarpSample& s, const Vec3& dir, float dtc);     // 0x32d1e80
-// 0x32d21a0: t = clip time to reach, dt scaled by the instance rate.
-void WarpUpdate(const MotionWarp& w, Vec3* pos, Vec3* dir, const Vec3& inPos, const Vec3& inDir, float t, float dt,
-                WarpEngine& e);
+static_assert(sizeof(MotionWarp) == 0xa0 && offsetof(MotionWarp, ClipTrans) == 0x5c && offsetof(MotionWarp, F7c) == 0x7c);
 
 struct ZipToPointLaunch {
   uint8_t base[0x100];
