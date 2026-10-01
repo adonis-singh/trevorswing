@@ -3,9 +3,9 @@
 # with the top-level CMake and clang, all targets, and the Windows plugin with mingw. Prints PASS, or each
 # failing file with the last commit that touched it. Usage: tools/headcheck.sh [commit]   (default HEAD).
 # Exit code 0 = it builds.
-# On PASS the commit's source and clang build are published as data/build-head/<commit> (source tree with
-# build/ inside, data/ linked; CTest files point at the copy), the newest 5 are kept, and data/build-head/latest
-# points at main's when the commit is main. Run tests from there:
+# On PASS the commit's source and clang build are published as data/build-head/<commit> (reflink copies of the
+# tracked files and build/, data/ linked; CTest files point at the copy). Each is kept 12 hours, and
+# data/build-head/latest points at main's when the commit is main. Run tests from there:
 #   ctest --test-dir data/build-head/latest/build -R '^state_release$'
 set -u
 REPO=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")
@@ -43,7 +43,7 @@ if [ $cfg -eq 0 ] && [ $bld -eq 0 ]; then
   pub="$HEADS/$REV"
   if [ ! -d "$pub" ]; then
     rm -rf "$pub.tmp" && mkdir -p "$pub.tmp"
-    git -C "$REPO" archive "$REV" | tar -x -C "$pub.tmp"
+    (cd "$WT" && git ls-files -z | xargs -0 cp -a --reflink=always --parents -t "$pub.tmp")
     cp -a --reflink=always "$WT/build" "$pub.tmp/build"
     ln -s "$REPO/data" "$pub.tmp/data"
     find "$pub.tmp/build" -name CTestTestfile.cmake -exec sed -i "s#$WT#$pub#g" {} +
@@ -51,9 +51,7 @@ if [ $cfg -eq 0 ] && [ $bld -eq 0 ]; then
   fi
   [ "$REV" = "$(git -C "$REPO" rev-parse main)" ] && ln -sfn "$REV" "$HEADS/latest.tmp" && mv -T "$HEADS/latest.tmp" "$HEADS/latest"
   keep=$(readlink "$HEADS/latest" 2>/dev/null)
-  ls -t "$HEADS" | grep -vx -e latest -e "${keep:-latest}" -e '.*\.tmp' | tail -n +5 | while read -r d; do
-    rm -rf "${HEADS:?}/$d"
-  done
+  find "$HEADS" -mindepth 1 -maxdepth 1 -type d -mmin +720 ! -name "${keep:-latest}" -exec rm -rf {} +
   echo "PASS $short"
   exit 0
 fi
