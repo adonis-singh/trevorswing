@@ -43,12 +43,14 @@ public:
     HostDropoff();
     // Constructor and activation 0xf0a980 with the hero's world matrix: call when the hero enters the host.
     void reset(const Mat4& hero);
-    // AsyncRequestCollision 0xf0af60.
-    void issue(const DropoffFrame& in, World& world);
-    // Batch 0xf0abd0: the start points the next collect reads.
-    void snapshot();
-    // 0xf0c700: forward distance, floor points, first drop-off. `hero` = hero world matrix.
+    // MSM2's frame order (dev/dropoff-1, every frame): collect, hero update, swing physics (nearest), hunter
+    // input update (highest at 16 m and 8 m), issue on a job thread. Probes are evaluated at issue time here, so
+    // what a collect reads is the world at the previous frame's issue, as in MSM2.
+    // Batch 0xf0abd0 (start points of the probes being read), then 0xf0c700: forward distance, floor points, first
+    // drop-off. `hero` = hero world matrix this frame.
     void collect(const Mat4& hero);
+    // AsyncRequestCollision 0xf0af60: the probes the next collect reads.
+    void issue(const DropoffFrame& in, World& world);
     // 0xf0bb50(D, &out, maxDist, minDistSq) at hero position `hero`: highest floor point, zero vector if none.
     Vec3 highest(const Vec3& hero, float maxDist, float minDistSq) const;
     // 0xf0baa0 / 0xf0b700: nearest floor point to `a`.

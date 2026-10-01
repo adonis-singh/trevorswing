@@ -72,9 +72,8 @@ void HostDropoff::issue(const DropoffFrame& in, World& world) {
     dropoff::issue_probes(d_, host, probes_);
 }
 
-void HostDropoff::snapshot() { dropoff::snapshot_starts(d_); }
-
 void HostDropoff::collect(const Mat4& hero) {
+    dropoff::snapshot_starts(d_);
     float m[4][4];
     std::memcpy(m, &hero, sizeof m);
     dropoff::collect_probes(d_, m, probes_);
