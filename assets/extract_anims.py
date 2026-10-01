@@ -49,6 +49,8 @@ CATEGORIES = [
     ("web_zip", r"^(web_?zip|stand_webzip|auto_webzip|reversefall_webzip)"),
     ("sling", r"_sling_"),
     ("landing", r"(toland|to_land|^land_)"),
+    ("wall_run_toswing", r"^wall_run_jump_spin_.*toswing"),
+    ("trick", r"^trick_back_to_back_reswing"),
 ]
 KEY = {
     "peter": ["web_swing_fwd_spiderman", "web_swing_rh_a_spiderman", "web_swing_release_mid_spiderman",
