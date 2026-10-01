@@ -2,42 +2,34 @@
 
 ## Handoff
 
-- Workstream: the MSM2 traversal state machine around swinging. Owns `port/state/`,
-  `port/include/msm2/state*.h`, `tests/state/`, `harness/hook/specs/testset/state-machine.spec`,
-  `docs/re/swing-state-machine.md`, `docs/re/swing-release.md`, this log.
-- Ported (bit-exact, `msm2::state`):
-  - ComputeRelease 0x1338830 (`port/state/release.cpp`), test `state_release`.
-  - HeroStateSwingLocal::CheckTransitions 0x1330070 with its 17 steps (`port/state/swing_exit.cpp`), test
-    `state_swing_exit`. Other workstreams' functions (TM transition slots, collider, AutoRelease, landing
-    requests) are behind `SwingExitEnv`.
-  - TM_TransitionSwing 0x1119d70 (`port/state/swing_start.cpp`), test `state_swing_start`.
-  - TM_TransitionSwingJump 0x111a4b0 (`port/state/swing_jump.cpp`), test `state_swing_jump`.
-  - HeroStateSwingLocal::Update 0x133bf70 (`port/state/swing_update.cpp`), test `state_swing_update`.
-  - HeroStateSwingLocal::OnEnter 0x132f260 (`port/state/swing_enter.cpp`), test `state_swing_enter`
-    (0 mismatches on `dev/port-state-enter1`, `enter2`; OnEnter flag branches 1/2/4/8/0x40/0x100/0x200
-    not yet recorded).
-  - HeroStateJumpLocal::CheckTransitions 0x12e8950 and HeroStateFallLocal::CheckTransitions 0x12d3260
-    (`port/state/air_exit.cpp`), test `state_air_exit` (0 mismatches on `air1`, `air3`).
-  - The first five pass with 0 mismatches on `dev/port-state-dev3`. Driver +0x390 (SwingCollider +0x250,
-    wall plant rays pending) is now dumped by the collider hooks (`wp`); before that exit/update had 1
-    mismatch each on `air1`.
-- In progress (helper agents, lock owners `port-state-*`, sessions `phys*`, `fdrv*`, `fent*`, `fproc*`,
-  `sexit*`): the Fall state for the GTA free-fall handover: air motion vf41 0x12eb300 (+ vf42..44);
-  FallLocal per-frame 0x12d4640, JumpLocal_Motion 0x12f0380, JumpLocal_Update 0x12f08d0, DiveInput
-  0x12d3750, landing 0x12d3d70; TransitionFall 0x1103dc0 and the Fall/Jump driver OnEnters (host seeding
-  list); the HeroStateFall processor (OnEnter 0x12d1540, per-frame 0x12df410/0x12df970); swing
-  InitVelocity 0x13371b0 (entry blend start), HeroStateSwingLocal::OnExit 0x1330b80, HeroStateSwing
-  OnEnter/OnExit 0x1328600/0x1328fd0.
-- Build: the shared `msm2port` target does not build while `port/camera/swingcam.cpp` uses
-  `std::fprintf` without `<cstdio>`; `data/state/build.sh <test>...` (not committed, in gitignored
-  `data/`) builds the state tests alone into `data/state/<test>`. Run:
-  `./data/state/<test> data/recordings <list>` where `<list>` holds session names (e.g.
-  `tests/testset.txt`).
-- Recording: `[DEVREC_OWNER=<owner>] python3 tests/state/devrec.py record <name> <pad> <spec>...` waits for
-  the MSM2 lock and records `dev/port-state-<name>`. Dev sessions used: `dev/port-state-dev1` (old spec),
-  `dev/port-state-dev2`, `dev/port-state-dev3` (current spec).
-- The test set (`tests/testset.txt`) was recorded before `state-machine.spec` existed; the harness loop
-  (`record_testset.py --loop`) re-records it once `--check` sees the committed spec change.
+- Workstream (swarm name `state-port`): the MSM2 traversal state machine around swinging and the Fall
+  state for the GTA free-fall handover. Owns `port/state/`, `port/include/msm2/state*.h`, `tests/state/`,
+  `harness/hook/specs/testset/state-machine.spec`, `docs/re/swing-state-machine.md`,
+  `docs/re/swing-release.md`, this log.
+- Ported (bit-exact, `msm2::state`), 15 difftests `state_*` (tests/state/CMakeLists.txt):
+  - Swing: ComputeRelease 0x1338830, HeroStateSwingLocal CheckTransitions 0x1330070 / Update 0x133bf70 /
+    OnEnter 0x132f260 / OnExit 0x1330b80, InitVelocity 0x13371b0, HeroStateSwing processor OnEnter
+    0x1328600 / OnExit 0x1328fd0, TM TransitionSwing 0x1119d70, TransitionSwingJump 0x111a4b0.
+  - Air: HeroStateJumpLocal CheckTransitions 0x12e8950 and the Fall wrapper 0x12d3260; air motion vf41
+    0x12eb300 with its driver virtuals; FallLocal per-frame (0x12d4640, JumpLocal_Motion 0x12f0380,
+    JumpLocal_Update 0x12f08d0, DiveInput 0x12d3750, ...); TransitionFall 0x1103dc0; Jump/Fall driver
+    OnEnter 0x12e82d0 / 0x12d2db0; HeroStateFall processor (activation, OnEnter 0x12d1540, OnExit
+    0x12d1740, batches 0x12df410 / 0x12df970).
+- Status on the 18-session test set (2026-10-01 01:45-02:15): all 15 tests 0 mismatches except
+  state_fall_proc HeroStateFall_OnEnter (4 mismatches: graph +0x74 bit 2 set by an anim var setter before
+  the anim request). Fix cafcd6d (g74 dumps on anim_setvar / anim_setvari / fn_28ceaf0) needs the next
+  test-set re-record; until then state_fall_proc aborts on the missing dump. Verify on
+  `dev/port-state-dev5`.
+- Host Fall seeding: docs/re/swing-state-machine.md "Host seeding of a Fall entry", "Seeding a Fall
+  entry: processor fields", and "Free fall into swing, as recorded".
+- Not recorded: see the per-function lists in the dated entries below (e.g. OnEnter flags 2 / 0x100,
+  air-motion root-motion branch, Fall processor branches).
+- Build: `data/state/build.sh <test>...` (gitignored `data/`) compiles port/math, the recording reader
+  and all of port/state, links `data/state/<test>`. Run: `./data/state/<test> data/recordings <list>`
+  with `<list>` = `tests/testset.txt` or a file of dev session names.
+- Recording: `[DEVREC_OWNER=<owner>] python3 tests/state/devrec.py record <name> <pad> <spec>...` (pass
+  the specs as separate arguments; zsh does not split `$S`) waits for the MSM2 lock and records
+  `dev/port-state-<name>`.
 
 ## 2026-09-30 — ComputeRelease and CheckTransitions
 
