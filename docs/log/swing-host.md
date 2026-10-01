@@ -2,6 +2,16 @@
 
 ## Handoff
 
+(2026-10-01 04:20)
+- Web zip hosted (a8a391f): one HostZip (zip-port's `msm2host/zip.{h,cpp}`) per mode in `ported.cpp`, tuning
+  `<dir of .tst>/zip.tzt`; air vf36 and the swing's WebZipEarly slot call `zipStart`, zip frames `zipFrame`, the
+  exit goes through TransitionSwingJump type 0x12 into the ported SwingJump (TSAIR003 has that kind),
+  `zipTarget` runs last every frame. SpeedStacks = HostZip::speedStacks (0x1161fd0).
+- ported.cpp / air.cpp / traversal.h handed to abilities for HostWings (board 04:2x); wait for their post.
+- Isolated commits: `data/scratch/swing-host/icommit.sh "msg" paths... [path=/tmp/blob]` commits from a private
+  index (for shared files where only my hunk should go in).
+- Offline runs must use the same heading as the earlier run they are compared with (run5/run12: 170 -835 80 200).
+
 (2026-10-01 04:00)
 - Air states hosted on the ported code (7d10cca): `msm2host/air.{h,cpp}` runs the ported Jump/SwingJump/Fall
   OnEnter, air motion vf41 and Update on one 0x3c0 driver image + 0x4e8 processor per state, from
