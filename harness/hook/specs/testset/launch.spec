@@ -531,9 +531,10 @@ hook pr_hold 13a4630
   pre  hero  [[rcx+0x10]] 64
   post proc  @rcx 0x540
 hook pr_face 28c8f30
-  callers 13a48d6-13a48d7
+  callers 13a48d6-13a48d7 13a452b-13a452c
   pre  fwd   rdx 12
   pre  req   r8 0x1c
+  post regs
 hook pr_up 3509be0
   callers 13a493d-13a493e 13a42a2-13a42a3
   pre  up    rdx 12
@@ -565,6 +566,18 @@ hook pr_ifly 13a2330
 hook pr_tis 3673d70
   callers 13a2646-13a2647
   post regs
+# FollowRoot 0x13a4310(p, dt, flag r8b): facing through pr_face, then MoverStandard_Move.
+hook pr_froot 13a4310
+  pre  regs
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  pre  gvel  [[rcx+0xf0]+0x50]+0x54c 12
+hook pr_mmove 35145b0
+  callers 13a45f0-13a45f1
+  pre  regs
+  pre  vel   rdx 12
+  pre  face  r8 12
+  pre  stk   rsp 0x28
 hook pr_lroot 28ccad0
   callers 13a3ecc-13a3ecd
   post pose  @rdx 0x14

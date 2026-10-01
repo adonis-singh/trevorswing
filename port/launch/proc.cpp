@@ -291,6 +291,19 @@ HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, floa
   return s;
 }
 
+// Hero-to-target XZ direction (x, 0, z); unnormalized when both are 0.
+Vec3 TargetDirXZ(const ZipToPointLaunch& p, const Mat4& hero) {
+  float dx = p.Target[3][0] - hero.r[3].x, dz = p.Target[3][2] - hero.r[3].z;
+  const float dm = fmax_sse(fmax_sse(fabs_bits(dz), 0.0f), fabs_bits(dx));
+  if (dm > 0.0f) {
+    const float dk = kOne / dm, z = dk * dz, x = dk * dx;
+    const float r = kOne / std::sqrt(z * z + x * x);
+    dx = r * x;
+    dz = r * z;
+  }
+  return {dx, 0.0f, dz};
+}
+
 FlightStep IntroFly(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e) {
   if (e.IntroProbeHit(p)) {
     p.EntryVel = {0.0f, 0.0f, 0.0f};
@@ -317,16 +330,25 @@ FlightStep IntroFly(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine&
   p.EntryVel = {nx, ny, nz};
   FlightStep s;
   s.Disp = {((v.x + nx) * 0.5f) * dt, ((ny + v.y) * 0.5f) * dt, ((v.z + nz) * 0.5f) * dt};
-  float dx = p.Target[3][0] - hero.r[3].x, dz = p.Target[3][2] - hero.r[3].z;
-  const float dm = fmax_sse(fmax_sse(fabs_bits(dz), 0.0f), fabs_bits(dx));
-  if (dm > 0.0f) {
-    const float dk = kOne / dm, z = dk * dz, x = dk * dx;
-    const float r = kOne / std::sqrt(z * z + x * x);
-    dx = r * x;
-    dz = r * z;
-  }
-  s.Facing = p.FaceTargetForward ? Vec3{p.Target[2][0], p.Target[2][1], p.Target[2][2]} : Vec3{dx, 0.0f, dz};
+  s.Facing = p.FaceTargetForward ? Vec3{p.Target[2][0], p.Target[2][1], p.Target[2][2]} : TargetDirXZ(p, hero);
   if (!(e.TimeInState() >= 0.1f)) s.Facing = {hero.r[2].x, hero.r[2].y, hero.r[2].z};
+  return s;
+}
+
+RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, ProcEngine& e) {
+  RootStep s;
+  s.Facing = TargetDirXZ(p, hero);
+  const Vec3 v = e.GraphRootVelocity();
+  const Vec4 &r0 = hero.r[0], &r1 = hero.r[1], &r2 = hero.r[2];
+  s.Vel = {(r1.x * v.y + r0.x * v.x) + r2.x * v.z, (r1.y * v.y + r0.y * v.x) + r2.y * v.z,
+           (r1.z * v.y + r0.z * v.x) + r2.z * v.z};
+  s.Faced = e.FaceToward(s.Facing, flag);
+  if (p.RootBackward && p.Phase == p.PhaseApproach2) {
+    const float m = fmax_sse(fmax_sse(fabs_bits(v.z), fabs_bits(v.y)), fabs_bits(v.x));
+    const float k = kOne / m, ys = v.y * k, xs = v.x * k, zs = v.z * k;
+    const float len = 0.0f < m ? std::sqrt((ys * ys + xs * xs) + zs * zs) * m : 0.0f;
+    s.Vel = {-(len * p.Target[2][0]), -(len * p.Target[2][1]), -(len * p.Target[2][2])};
+  }
   return s;
 }
 

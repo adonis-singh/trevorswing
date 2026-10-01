@@ -292,7 +292,9 @@ struct ZipToPointLaunch {
   uint8_t Mirror;            // +0x508 blend yaw = 1 - yaw
   uint8_t F509, F50a, F50b, F50c, F50d, F50e, F50f;  // +0x509..+0x50f
   uint8_t FaceTargetForward;  // +0x510 flight facing from target row 2; also folds the blend yaw
-  uint8_t pad511[0x540 - 0x511];
+  uint8_t F511;
+  uint8_t RootBackward;      // +0x512 FollowRoot in PhaseApproach2: back along the target forward
+  uint8_t pad513[0x540 - 0x513];
 };
 static_assert(offsetof(ZipToPointLaunch, Warp) == 0x248 && offsetof(ZipToPointLaunch, Substate) == 0x2e8 &&
               offsetof(ZipToPointLaunch, PlantedWorld) == 0x3c4 && offsetof(ZipToPointLaunch, IntroAccelY) == 0x420 &&
@@ -305,7 +307,9 @@ static_assert(sizeof(ZipToPointLaunch) == 0x540 && offsetof(ZipToPointLaunch, Ta
 static_assert(offsetof(ZipToPointLaunch, ZipTime) == 0x4a4 && offsetof(ZipToPointLaunch, AltSetup) == 0x4fc);
 static_assert(offsetof(ZipToPointLaunch, EntryVel) == 0x404 && offsetof(ZipToPointLaunch, Intercept) == 0x434 &&
               offsetof(ZipToPointLaunch, LocalOffset) == 0x448 && offsetof(ZipToPointLaunch, Phase) == 0x480 &&
-              offsetof(ZipToPointLaunch, PhaseWindow) == 0x4d8 && offsetof(ZipToPointLaunch, FaceTargetForward) == 0x510);
+              offsetof(ZipToPointLaunch, PhaseWindow) == 0x4d8 && offsetof(ZipToPointLaunch, FaceTargetForward) == 0x510 &&
+              offsetof(ZipToPointLaunch, RootBackward) == 0x512 && offsetof(ZipToPointLaunch, Probe) == 0x456 &&
+              offsetof(ZipToPointLaunch, IntroMoved) == 0x438);
 
 // ---- processor phases (batch A 0x139e0e0 parts) ---------------------------------------------------
 
@@ -343,6 +347,9 @@ struct ProcEngine {
   // (writes) its handle in p.Probe.
   virtual bool IntroProbeHit(ZipToPointLaunch& p) = 0;
   virtual float TimeInState() = 0;  // 0x3673d70(p)
+  virtual Vec3 GraphRootVelocity() = 0;  // g +0x54c
+  // 0x28c8f30(g, &dir, req {dir, 1e5, 0, 1e30, flag, 1, 1}) -> al
+  virtual bool FaceToward(const Vec3& dir, bool flag) = 0;
 };
 
 // vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
@@ -380,6 +387,14 @@ struct FlightStep {
 // IntroAccelXZ; Disp = average velocity * dt; Facing = target XZ direction (target forward with
 // FaceTargetForward), hero forward for the first 0.1 s. A probe hit zeroes EntryVel and both accelerations.
 FlightStep IntroFly(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e);
+// 0x13a4310(p, dt, flag): MoverStandard_Move 0x35145b0(mover, &Vel, &Facing, Faced, 0). Facing = target XZ
+// direction, Faced = FaceToward(Facing, flag); Vel = graph root velocity in hero space, or with RootBackward in
+// PhaseApproach2 its length back along the target forward.
+struct RootStep {
+  Vec3 Vel, Facing;
+  bool Faced;
+};
+RootStep FollowRoot(const ZipToPointLaunch& p, const Mat4& hero, bool flag, ProcEngine& e);
 
 // ---- processor zip flight -----------------------------------------------------------------------
 

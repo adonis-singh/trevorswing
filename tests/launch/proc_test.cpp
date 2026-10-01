@@ -11,6 +11,8 @@
 // Align 0x13a3e40: replayed from the processor, hero matrix, T, basis and window, LayerTime and the layer root
 // rotation 0x28ccad0 from hooks inside it, the graph root pose (graph +0x5b4) at entry; checked as Hold.
 // IntroFly 0x13a2330: probes and TimeInState replayed; checks the processor after it and the Move arguments.
+// FollowRoot 0x13a4310: graph root velocity at entry, facing request result replayed; checks the request and
+// the MoverStandard_Move 0x35145b0 arguments.
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -71,7 +73,8 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   ts::Checker* chk;
   ZipToPointLaunch* p;
   const ZipToPointLaunch* want;
-  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres;
+  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres, face;
+  const ts::Call* froot = nullptr;
   const ts::Call* align = nullptr;
   const ts::Call* ldurCall = nullptr;
   const ts::Dump* trk = nullptr;
@@ -149,6 +152,23 @@ struct Replay final : anim::AnimGraph, ProcEngine {
     return hit;
   }
   float TimeInState() override { return tis.pop(frame, "TimeInState not recorded")->post_regs().xmm_f(0); }
+  Vec3 GraphRootVelocity() override {
+    Vec3 v;
+    std::memcpy(&v, froot->pre_dump("gvel").data(), sizeof v);
+    return v;
+  }
+  bool FaceToward(const Vec3& dir, bool flag) override {
+    const ts::Call* f = face.pop(frame, "facing request not recorded");
+    uint8_t req[0x1b];
+    float tail[3] = {1e5f, 0.0f, 1e30f};
+    std::memcpy(req, &dir, 12);
+    std::memcpy(req + 12, tail, 12);
+    req[0x18] = flag, req[0x19] = 1, req[0x1a] = 1;
+    auto want = f->pre_dump("req"), fwd = f->pre_dump("fwd");
+    for (size_t o = 0; o < sizeof req; o++) chk->eq_u32(req[o], want[o], "root facing request bytes", frame);
+    for (size_t o = 0; o < 12; o++) chk->eq_u32(reinterpret_cast<const uint8_t*>(&dir)[o], fwd[o], "root facing dir", frame);
+    return f->post_regs().rax & 0xff;
+  }
   void GraphRootPose(Quat* q, Vec3* t) override {
     auto d = align->pre_dump("gpose");
     std::memcpy(q, d.data(), sizeof *q);
@@ -210,7 +230,7 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   bool done() const {
     return ldur.done() && ttt.done() && setrate.done() && setup.done() && request.done() && iflag.done() &&
            attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done() && tis.done() &&
-           pready.done() && pres.done();
+           pready.done() && pres.done() && face.done();
   }
 };
 
@@ -303,7 +323,7 @@ int main(int argc, char** argv) {
         n[kind]++;
       }
     }
-    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0, nIfly = 0;
+    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0, nIfly = 0, nRoot = 0;
     if (rec.hook_by_name("pr_hold")) {
       auto face = rec.calls("pr_face"), up = rec.calls("pr_up"), mset = rec.calls("pr_mset"), tpt = rec.calls("pr_tpt");
       for (auto& c : rec.calls("pr_hold")) {
@@ -370,10 +390,28 @@ int main(int argc, char** argv) {
                      "intro fly processor", c.frame);
         nIfly++;
       }
+      auto mmove = rec.calls("pr_mmove");
+      for (auto& c : rec.calls("pr_froot")) {
+        const ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
+        Replay q;
+        q.frame = c.frame, q.chk = &chk, q.froot = &c, q.face.v = inside(face, c);
+        RootStep s = FollowRoot(p, heroAt(c), c.pre_regs().r8 & 0xff, q);
+        if (!q.done()) fail(c.frame, "follow root calls left over");
+        auto mv = inside(mmove, c);
+        if (mv.size() != 1) fail(c.frame, "follow root without one Move");
+        auto vel = mv[0]->pre_dump("vel"), fac = mv[0]->pre_dump("face");
+        for (size_t o = 0; o < 12; o++) {
+          chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Vel)[o], vel[o], "follow root vel", c.frame);
+          chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Facing)[o], fac[o], "follow root facing", c.frame);
+        }
+        chk.eq_u32(s.Faced, uint32_t(mv[0]->pre_regs().r9 & 0xff), "follow root Move r9b", c.frame);
+        chk.eq_u32(0, mv[0]->pre_dump("stk")[0x20], "follow root Move arg 5", c.frame);
+        nRoot++;
+      }
     }
     std::printf("%s: %zu play rate, %zu intro exit, %zu planted, %zu window, %zu start flying calls; %zu speed setups; "
-                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly\n",
-                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly);
+                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly, %zu follow root\n",
+                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly, nRoot);
     total += chk.checked;
     rc |= chk.report();
   }
