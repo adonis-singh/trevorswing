@@ -33,6 +33,8 @@ public:
     void frameStart(float dt) override { graph_.Advance(dt); }
     void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) override;
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
+    msm2::animgraph::Graph& heroGraph() override { return graph_; }
+    msm2::Vec3 clipRoot(uint32_t key) const override;
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance (the current request). Throws when layer 0 is empty, on a class with no baked clip

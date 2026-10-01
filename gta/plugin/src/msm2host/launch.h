@@ -2,8 +2,8 @@
 // TM_TransitionPointLaunch 0x111cb10 over HostPerch's resolved target, the driver OnEnter 0x13a5300 and the
 // processor OnEnter vf11 0x1399e70, and the launch frame. Measured frame order (dev/launch-19/-20, docs/re/
 // pointlaunch.md):
-//   entry frame:  previous state's CheckTransitions -> start() [perch update inside Target(); driver OnEnter,
-//                 then processor OnEnter] -> motion()
+//   entry frame:  previous state's CheckTransitions -> start() [perch update inside Target()] -> previous
+//                 state's OnExit -> enter() [driver OnEnter, then processor OnEnter] -> motion()
 //   launch frame: check() (true: left, OnExit ran) or motion() ... -> HostPerch::frame() -> batchB()
 // motion() = driver UpdateMotion 0x13ab400 (exit probe, fade, sounds), then batch A 0x139e0e0 (processor
 // BatchStep: vf32 per-phase motion, vf35, vf34 phase change, vf33 play rate). check() = CheckTransitions
@@ -13,8 +13,8 @@
 // after HostPerch::frame(). Collision queries resolve at issue time over World::sweep and are read on a later
 // frame, as in MSM2. Configs and the driver and processor images come from a snapshot of MSM2 recordings
 // (gta/plugin/tools/launch_tuning.py). Clip instances, durations, ranges and events come from the host's hero
-// graph (Graph::Probe, Graph::FirstEvent), the whole-clip root translations from its clips' root tracks
-// (anim/bake_root.py), so the processor times the clips the host plays.
+// graph (Graph::Probe, Graph::FirstEvent), the whole-clip root translations from SwingAnim::clipRoot, so the
+// processor times the clips the host plays.
 //
 // Not MSM2 here (each marked STAND-IN in launch.cpp): the camera behaviour and the flight shake (no
 // HeroCameraManager on the host), the fade object, sounds, the hero signals and messages, the hint 0x144c390,
@@ -33,9 +33,6 @@
 #include "msm2/launch_tm.h"
 #include "traversal.h"
 
-namespace msm2::animgraph {
-class Graph;
-}
 namespace tslp {
 class LedgeWorld;
 }
@@ -44,6 +41,7 @@ namespace msm2host {
 
 class HostPerch;
 class PerkSet;
+class SwingAnim;
 
 // What the launch reads from the hero, the input and the HeroTransitionManager this frame.
 struct LaunchFrame {
@@ -61,7 +59,7 @@ struct LaunchFrame {
     msm2::launch::TmFields* tm;  // HTM +0x6e0..+0xa30: hero matrix, velocity, flags, the transition's frame
     float trackerSpeed;          // HeroTraversalTracker +0x328
     float trackerMomentum;       // 0xf2f7b0: max(tracker +0x338, +0x334)
-    // Input object +0xba80, 0x210 bytes: the button prompt slots the transition reads (slots 4 and 0xe hold the
+    // Input object +0xba80, 0x320 bytes: the button prompt slots the transition reads (slots 4 and 0xe hold the
     // id of the target they prompt for).
     const uint8_t* input;
 };
@@ -97,20 +95,23 @@ public:
 
 class HostLaunch {
 public:
-    // rootPath: the hero's root tracks (data/anim/graph/peter_root.tsr). The graph's data must carry the
-    // launch's event payload types.
-    HostLaunch(const std::string& tuningPath, const std::string& rootPath, tslp::LedgeWorld& ledges,
-               HostPerch& perch, msm2::animgraph::Graph& graph, const PerkSet& perks);
+    // anim: the hero graph (SwingAnim::heroGraph, whose data must carry the launch's event payload types) and its
+    // clips' root tracks (SwingAnim::clipRoot).
+    HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch, SwingAnim& anim,
+               const PerkSet& perks);
     ~HostLaunch();
     // Mode entry: no launch active, no collision queries pending.
     void reset();
 
     enum class Start { None, Launch, Other };
     // TM_TransitionPointLaunch 0x111cb10 (HTM +0x400, flags, arg3). Launch: the transition requested the launch
-    // state and both OnEnters ran (then motion() this frame). Other: it took a transition through `h` (perch).
+    // state; after the previous state's OnExit, enter() runs the OnEnters (then motion() this frame). Other: it took
+    // a transition through `h` (perch).
     // Callers and flags: swing CheckTransitions (0, point id), air states (0x100010, 0), the zip crest (0x601, 0),
     // wall run (0x4000, 0), air tricks (0x100010, 0).
     Start start(uint32_t flags, uint32_t arg3, const LaunchFrame& f, LaunchHost& h);
+    // HeroStateZipToPointLaunchLocal::OnEnter 0x13a5300, then the processor OnEnter vf11 0x1399e70.
+    void enter(const LaunchFrame& f, LaunchHost& h);
     // CheckTransitions 0x13a5ae0. true: a transition was taken through `h` and OnExit 0x13a6ba0 ran.
     bool check(const LaunchFrame& f, LaunchHost& h);
     struct Motion {

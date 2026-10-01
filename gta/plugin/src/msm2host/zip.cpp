@@ -321,6 +321,7 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::Ground: m.rva = 0xb246af0, m.base = 0; break;  // HeroStateJumpLand
         case ZipState::Glide: m.rva = 0xb25ffc0, m.base = 0; break;  // HeroStateWingsuitGlide
         case ZipState::AirDive: m.rva = 0xb2427f0, m.base = 0; break;  // HeroStateAirDive
+        case ZipState::PointLaunch: m.rva = 0xb255bb0, m.base = 0; break;  // HeroStateZipToPointLaunch
     }
     z::ManagerStateChange(m.mgr, m);
 }

@@ -1,7 +1,7 @@
 // GTA host point launch (gta/plugin/src/msm2host/launch.{h,cpp}) on Linux: HostPerch picks the target over the LS
 // LedgePaths (data/gta/ledgepaths/gta_ledgepaths.tslp, perch.tpt), HostLaunch runs the transition, both OnEnters
 // and the launch frames with the snapshot data/gta/tuning/launch.tpl (gta/plugin/tools/launch_tuning.py), the
-// hero graph data/anim/graph/peter.tsag and its root tracks peter_root.tsr. No collision (every sweep is clear).
+// hero graph and root tracks of GraphSwingAnim(data/anim/graph). No collision (every sweep is clear).
 //
 // Scenarios as perch_host: every 7th roof-edge path (perch type 3), both sides of its middle point, the hero
 // 14 m out and 8 m below facing it. Frames at 30 Hz in MSM2 order: graph Advance, check() (or start() on the
@@ -12,7 +12,7 @@
 // Checked: no host query throws; every started launch reaches the launch jump within 6 s, with a finite
 // velocity, the hero within 1.5 m of the target point; two runs give the same driver and processor bytes.
 // Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump.
-// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <peter.tsag> <peter_root.tsr>
+// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <data/anim/graph>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -24,6 +24,7 @@
 #include "launch.h"
 #include "ledgeworld.h"
 #include "msm2/animgraph.h"
+#include "swing_anim_graph.h"
 #include "perch.h"
 #include "perks.h"
 #include "recording.h"
@@ -129,13 +130,13 @@ struct Stats {
   float worst = 0.0f;
 };
 
-Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, const char* roots,
+Stats run(const char* perchTpt, const char* launchTpl, const char* graphDir,
           tslp::LedgeWorld& world, std::vector<uint8_t>& out) {
   const tslp::View& v = world.view();
   msm2host::HostPerch perch(perchTpt, world);
-  msm2::animgraph::Graph graph(msm2::animgraph::Data::Load(tsag), [](int) { return 0; });
+  msm2host::GraphSwingAnim anim(graphDir);
   const msm2host::PerkSet perks = msm2host::PerkSet::parse("none");
-  msm2host::HostLaunch launch(launchTpl, roots, world, perch, graph, perks);
+  msm2host::HostLaunch launch(launchTpl, world, perch, anim, perks);
   ClearWorld cw;
   Stats st;
   uint32_t frame = 1000;
@@ -157,12 +158,12 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, const c
       st.scenarios++;
       Host h;
       TmFields tm{};
-      uint8_t input[0x210] = {};
+      uint8_t input[0x320] = {};
       input[6] = 1;  // input +0xba86: the transition's prompt test passes without a slot
       Vec3 target{};
       Vec3 vel{};  // hero velocity over the last frame (the mover's)
       for (int f = 0; f < 200; f++, frame++, now += dt) {
-        graph.Advance(dt);
+        anim.frameStart(dt);
         const Mat4 H = heroMatrix(hero, fwd);
         std::memcpy(tm.Hero, &H, sizeof H);
         msm2host::LaunchFrame lf{};
@@ -182,6 +183,7 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, const c
           const auto r = launch.start(0, 0, lf, h);
           if (r == msm2host::HostLaunch::Start::Other) throw std::logic_error("start took another transition");
           if (r == msm2host::HostLaunch::Start::None) break;
+          launch.enter(lf, h);
           st.started++;
           const Mat4& T = *reinterpret_cast<const Mat4*>(launch.processor().Target);
           target = {T.r[3].x, T.r[3].y, T.r[3].z};
@@ -228,14 +230,14 @@ Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, const c
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 6) return 2;
+  if (argc != 5) return 2;
   ts::set_game_mxcsr();
   std::ifstream f(argv[1], std::ios::binary);
   const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   tslp::LedgeWorld world(file.data());
   std::vector<uint8_t> a, b;
-  const Stats st = run(argv[2], argv[3], argv[4], argv[5], world, a);
-  run(argv[2], argv[3], argv[4], argv[5], world, b);
+  const Stats st = run(argv[2], argv[3], argv[4], world, a);
+  run(argv[2], argv[3], argv[4], world, b);
   if (a != b) {
     std::fprintf(stderr, "two runs differ\n");
     std::abort();

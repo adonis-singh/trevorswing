@@ -20,6 +20,7 @@
 #include <string>
 
 #include "msm2/anim.h"
+#include "msm2/animgraph.h"
 #include "traversal.h"
 
 namespace msm2host {
@@ -45,6 +46,11 @@ public:
     virtual void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) = 0;
     // 0x28f3b50: the hero's animation tag `key` (e.g. the fall mode 0xcf48f8a7 from the tracker) set to `value`.
     virtual void tag(uint32_t key, uint32_t value) = 0;
+    // The hero graph runtime (HostLaunch requests, probes and reads its instances and clip events).
+    virtual msm2::animgraph::Graph& heroGraph() = 0;
+    // Whole-clip root translation of clip `key`: its root track's last sample minus its first, hero space. Throws on
+    // a clip with no root track.
+    virtual msm2::Vec3 clipRoot(uint32_t key) const = 0;
 };
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);

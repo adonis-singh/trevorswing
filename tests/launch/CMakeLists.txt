@@ -47,11 +47,11 @@ add_test(NAME perch_host COMMAND perch_host ${PROJECT_SOURCE_DIR}/data/gta/ledge
 # GTA host point launch (gta/plugin/src/msm2host/launch.cpp) over HostPerch targets with the snapshot
 # data/gta/tuning/launch.tpl (gta/plugin/tools/launch_tuning.py) and the hero graph.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
-add_executable(launch_host launch_host_test.cpp ${TS_HOST}/launch.cpp ${TS_HOST}/perch.cpp ${TS_HOST}/perks.cpp)
+add_executable(launch_host launch_host_test.cpp ${TS_HOST}/launch.cpp ${TS_HOST}/perch.cpp ${TS_HOST}/perks.cpp
+                           ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/swing_anim_standin.cpp)
 target_link_libraries(launch_host PRIVATE msm2port tsrec)
 target_include_directories(launch_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
 add_test(NAME launch_host COMMAND launch_host ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/perch.tpt
                                               ${PROJECT_SOURCE_DIR}/data/gta/tuning/launch.tpl
-                                              ${PROJECT_SOURCE_DIR}/data/anim/graph/peter.tsag
-                                              ${PROJECT_SOURCE_DIR}/data/anim/graph/peter_root.tsr)
+                                              ${PROJECT_SOURCE_DIR}/data/anim/graph)

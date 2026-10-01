@@ -1,6 +1,6 @@
 // tse_game: the standalone engine's game loop, headless and scripted for now.
-//   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --tuning <.tst> [--frames-every N]
-//            [--cond 1300_EXTRASUNNY]
+//   tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --tuning <.tst>
+//            --anim-graph <data/anim/graph> [--frames-every N] [--cond 1300_EXTRASUNNY]
 // Replays a harness pad script (harness/pads/*.pad: frames buttons lt rt lx ly rx ry) at 60 Hz. The player ped starts
 // at the GTA position (ped origin); a fresh RT press hands it to the ported traversal (msm2host::makePorted, tuning
 // from gta/plugin/tools/tuning.py) as the GTA plugin's host does
@@ -19,6 +19,7 @@
 #include "padfile.h"
 #include "ped.h"
 #include "ported.h"
+#include "swing_anim_graph.h"
 #include "tse/renderer.h"
 
 using namespace tse;
@@ -45,21 +46,23 @@ mh::Mat4 followCamera(const StandInPed& p) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 12)
-        fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --tuning <.tst> [--frames-every N] "
-              "[--cond HHMM_WEATHER]");
-    std::string outDir = argv[5], tuning;
+    if (argc < 14)
+        fatal("usage: tse_game <cache> <ipl_active.txt> <volumes.tsvol> <pad> <out_dir> x y z heading --tuning <.tst> "
+              "--anim-graph <dir> [--frames-every N] [--cond HHMM_WEATHER]");
+    std::string outDir = argv[5], tuning, animGraph;
     int every = 0;
     Conditions cond;
     cond.hour = 13, cond.minute = 0, cond.weather = "EXTRASUNNY";
     for (int i = 10; i + 1 < argc; i += 2) {
         std::string k = argv[i], v = argv[i + 1];
         if (k == "--tuning") tuning = v;
+        else if (k == "--anim-graph") animGraph = v;
         else if (k == "--frames-every") every = std::stoi(v);
         else if (k == "--cond") cond.hour = std::stoi(v.substr(0, 2)), cond.minute = std::stoi(v.substr(2, 2)), cond.weather = v.substr(5);
         else fatal("unknown option " + k);
     }
     if (tuning.empty()) fatal("--tuning is required");
+    if (animGraph.empty()) fatal("--anim-graph is required");
     Cache cache(argv[1]);
     auto groups = readIplGroups(argv[2]);
     WorldView view(cache, groups);
@@ -84,8 +87,8 @@ int main(int argc, char** argv) {
     StandInPed ped;
     ped.pos = {std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
     ped.heading = std::stof(argv[9]);
-    auto swingAnim = mh::makeSwingAnimStandIn();
-    auto trav = mh::makePorted(tuning.c_str(), *swingAnim);
+    mh::GraphSwingAnim swingAnim(animGraph);
+    auto trav = mh::makePorted(tuning.c_str(), swingAnim);
     bool active = false;
     float rtPrev = 1, airTime = 0;
     const float dt = 1.0f / 60.0f;

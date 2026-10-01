@@ -25,3 +25,12 @@ hook gate_pressed 1056720
   callers 1139300-113969e
   pre  regs
   post regs
+# HeroTraversalTracker 0xf32450(trk rcx, stick xmm1, power xmm2), from the point launch OnExit 0x13a6ba0, with the
+# HeroSwingConfig it reads (GetHeroSwingConfig 0x107dd00 inside it).
+hook trk_launch f32450
+  pre  regs
+  pre  trk  rcx 0x780
+  post trk  @rcx 0x780
+hook trk_launch_cfg 107dd00
+  callers f32450-f32637
+  post cfg  rax 0x10a0

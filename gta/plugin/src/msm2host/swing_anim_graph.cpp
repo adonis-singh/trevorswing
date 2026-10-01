@@ -79,6 +79,17 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
     if (!r) throw std::runtime_error("short " + dir + "/peter_root.tsr");
 }
 
+msm2::Vec3 GraphSwingAnim::clipRoot(uint32_t key) const {
+    auto it = roots_.find(key);
+    if (it == roots_.end()) {
+        char m[80];
+        std::snprintf(m, sizeof m, "swing anim: clip %08x has no root track (anim/bake_root.py)", key);
+        throw std::runtime_error(m);
+    }
+    const std::vector<msm2::Vec3>& t = it->second;
+    return {t.back().x - t[0].x, t.back().y - t[0].y, t.back().z - t[0].z};
+}
+
 msm2::Vec3 GraphSwingAnim::rootVelocity() const {
     auto slope = [this](uint32_t key, float phase) {
         auto it = roots_.find(key);

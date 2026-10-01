@@ -19,6 +19,7 @@
 #include "msm2/math.h"
 #include "perch.h"
 #include "perks.h"
+#include "ported.h"
 
 namespace msm2host {
 
@@ -86,27 +87,6 @@ std::unique_ptr<LaunchTuning> loadLaunchTuning(const std::string& path) {
     throw std::logic_error(std::string("HostLaunch: LS has no ") + what);
 }
 
-// Root translation tracks per clip lookup key (anim/bake_root.py "TSROOT01"): hero space, one sample per frame.
-using RootTracks = std::unordered_map<uint32_t, std::vector<Vec3>>;
-
-RootTracks loadRootTracks(const std::string& path) {
-    std::ifstream r(path, std::ios::binary);
-    char magic[8];
-    uint32_t n = 0;
-    if (!r.read(magic, 8) || std::memcmp(magic, "TSROOT01", 8) != 0 || !r.read(reinterpret_cast<char*>(&n), 4))
-        throw std::runtime_error("bad root track file " + path);
-    RootTracks t;
-    for (uint32_t i = 0; i < n; ++i) {
-        uint32_t head[2];
-        r.read(reinterpret_cast<char*>(head), 8);
-        std::vector<Vec3>& v = t[head[0]];
-        v.resize(head[1]);
-        r.read(reinterpret_cast<char*>(v.data()), std::streamsize(v.size() * sizeof(Vec3)));
-    }
-    if (!r) throw std::runtime_error("short root track file " + path);
-    return t;
-}
-
 // Payload types of the clip ranges and events the processor queries; the hero graph data must carry them.
 constexpr uint32_t kLaunchEventTypes[] = {0x3bff28c9, 0x54638a5f, 0x430d2232, 0xafea2dde,
                                           0x4ca735f3, 0x3425fd39, 0xc2b52c3b, 0x9716c2cb};
@@ -133,7 +113,7 @@ constexpr float k1e30 = 1e30f;
 
 struct HostLaunch::Impl {
     std::unique_ptr<LaunchTuning> tun;
-    const RootTracks roots;
+    SwingAnim& anim;
     tslp::LedgeWorld& ledges;
     HostPerch& perch;
     msm2::animgraph::Graph& graph;
@@ -143,6 +123,7 @@ struct HostLaunch::Impl {
     alignas(16) L::ZipToPointLaunchLocal d;
     alignas(16) L::ZipToPointLaunch p;
     bool live = false;
+    bool pending = false;  // start() requested the launch; enter() has not run
     double enterTime = 0.0;
     L::PointLaunchTD td{};
     const LaunchFrame* f = nullptr;
@@ -162,9 +143,8 @@ struct HostLaunch::Impl {
     std::unordered_map<uint32_t, Line> lines;
     uint32_t nextHandle = 1;
 
-    Impl(std::unique_ptr<LaunchTuning> tuning, RootTracks rt, tslp::LedgeWorld& lw, HostPerch& pc, ag::Graph& g,
-         const PerkSet& pk)
-        : tun(std::move(tuning)), roots(std::move(rt)), ledges(lw), perch(pc), graph(g), perks(pk) {
+    Impl(std::unique_ptr<LaunchTuning> tuning, tslp::LedgeWorld& lw, HostPerch& pc, SwingAnim& a, const PerkSet& pk)
+        : tun(std::move(tuning)), anim(a), ledges(lw), perch(pc), graph(a.heroGraph()), perks(pk) {
         for (uint32_t type : kLaunchEventTypes) {
             bool any = false;
             for (const auto& [key, c] : graph.data().clips)
@@ -206,17 +186,7 @@ struct HostLaunch::Impl {
     // 0x28cbd40 out +0x14: the instance's whole-clip root translation, its clip nodes' root tracks (end - start)
     // blended as Graph::RootVelocity blends them.
     Vec3 clipRoot(const ag::Instance& in) const {
-        auto whole = [this](uint32_t key, float) {
-            auto it = roots.find(key);
-            if (it == roots.end()) {
-                char m[96];
-                std::snprintf(m, sizeof m, "HostLaunch: clip %08x has no root track (anim/bake_root.py)", key);
-                throw std::runtime_error(m);
-            }
-            const std::vector<Vec3>& t = it->second;
-            return Vec3{t.back().x - t[0].x, t.back().y - t[0].y, t.back().z - t[0].z};
-        };
-        const Vec3 v = graph.RootVelocity(in, whole);
+        const Vec3 v = graph.RootVelocity(in, [this](uint32_t key, float) { return anim.clipRoot(key); });
         const float k = in.duration / in.rate;
         return {v.x * k, v.y * k, v.z * k};
     }
@@ -708,10 +678,9 @@ struct HostLaunch::Impl {
     }
 };
 
-HostLaunch::HostLaunch(const std::string& tuningPath, const std::string& rootPath, tslp::LedgeWorld& ledges,
-                       HostPerch& perch, msm2::animgraph::Graph& graph, const PerkSet& perks)
-    : m_(std::make_unique<Impl>(loadLaunchTuning(tuningPath), loadRootTracks(rootPath), ledges, perch, graph,
-                                perks)) {
+HostLaunch::HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch, SwingAnim& anim,
+                       const PerkSet& perks)
+    : m_(std::make_unique<Impl>(loadLaunchTuning(tuningPath), ledges, perch, anim, perks)) {
     reset();
 }
 
@@ -719,22 +688,30 @@ HostLaunch::~HostLaunch() = default;
 
 void HostLaunch::reset() {
     m_->live = false;
+    m_->pending = false;
     m_->lines.clear();
     m_->nextHandle = 1;
 }
 
 HostLaunch::Start HostLaunch::start(uint32_t flags, uint32_t arg3, const LaunchFrame& f, LaunchHost& h) {
     Impl& m = *m_;
-    if (m.live) throw std::logic_error("HostLaunch: start while a launch is active");
+    if (m.live || m.pending) throw std::logic_error("HostLaunch: start while a launch is requested or active");
     m.begin(f, &h, nullptr);
     const L::PerchTargeting& t = m.perch.targeting();
     const L::TmInputs in{f.trackerSpeed, t.Lock, t.LockReady, t.ForcedId, f.input, false, f.frame};
     Impl::TmQ q(m);
     const L::TmOut o = L::TransitionPointLaunch(*f.tm, flags, arg3, in, q);
-    if (!q.requested) {
-        m.end();
-        return o.Ret ? Start::Other : Start::None;
-    }
+    m.end();
+    if (!q.requested) return o.Ret ? Start::Other : Start::None;
+    m.pending = true;
+    return Start::Launch;
+}
+
+void HostLaunch::enter(const LaunchFrame& f, LaunchHost& h) {
+    Impl& m = *m_;
+    if (!m.pending) throw std::logic_error("HostLaunch: enter without a requested launch");
+    m.pending = false;
+    m.begin(f, &h, nullptr);
     std::memcpy(&m.d, m.tun->driver, sizeof m.d);
     std::memcpy(&m.p, m.tun->proc, sizeof m.p);
     m.enterTime = f.now;
@@ -743,7 +720,6 @@ HostLaunch::Start HostLaunch::start(uint32_t flags, uint32_t arg3, const LaunchF
     L::ProcOnEnter(m.p, m.td, m.graphQ, m.procQ, m.penterQ);
     m.live = true;
     m.end();
-    return Start::Launch;
 }
 
 bool HostLaunch::check(const LaunchFrame& f, LaunchHost& h) {

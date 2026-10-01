@@ -12,10 +12,16 @@
 #include "coords.h"
 #include "dropoff.h"
 #include "hunter.h"
+#include "launch.h"
+#include "ledgeworld.h"
+#include "msm2/abilities_swing_corner.h"
 #include "msm2/abilities_web_wings.h"
 #include "msm2/ability_lock.h"
 #include "msm2/attach_collider.h"
 #include "msm2/input.h"
+#include "msm2/launch_gate.h"
+#include "msm2/launch_gather.h"
+#include "msm2/launch_tracker.h"
 #include "msm2/state.h"
 #include "msm2/state_enter.h"
 #include "msm2/state_swing_proc.h"
@@ -23,6 +29,7 @@
 #include "msm2/tracker_timers.h"
 #include "msm2/tracker_update.h"
 #include "msm2/zip_target.h"
+#include "perch.h"
 #include "perks.h"
 #include "swing/arc.h"
 #include "swing/common.h"
@@ -151,6 +158,16 @@ std::unique_ptr<Tuning> loadTuning(const std::string& path) {
     return t;
 }
 
+// The LS LedgePaths (.tslp); the world keeps pointers into `file`.
+std::unique_ptr<tslp::LedgeWorld> loadLedgeWorld(const std::string& path, std::vector<uint8_t>& file) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("cannot open " + path);
+    uint8_t chunk[65536];
+    for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) file.insert(file.end(), chunk, chunk + n);
+    fclose(f);
+    return std::make_unique<tslp::LedgeWorld>(file.data());
+}
+
 // ---- asynchronous collision tests over World (MSM2's are read on a later frame; ours are done at issue) ----
 
 // Results live in a ring of slots, handle = generation << 10 | slot. Like MSM2's getter, a handle that is
@@ -211,7 +228,8 @@ class Ported final : public Traversal,
                      private st::SwingProcExitEnv {
 public:
     Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath,
-           const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath, SwingAnim& anim)
+           const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath,
+           const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath, SwingAnim& anim)
         : inputPath_(inputPath),
           tun_(std::move(t)),
           airTun_(std::move(at)),
@@ -221,8 +239,12 @@ public:
           wings_(wingsPath),
           camTun_(std::make_unique<CameraTuning>(loadCameraTuning(cameraPath))),
           camWorld_(*camTun_, 0x140000000, camSweeps_),
-          camera_(GtaCameraWorld::start(*camTun_)) {
+          camera_(GtaCameraWorld::start(*camTun_)),
+          ledges_(loadLedgeWorld(ledgePath, ledgeFile_)),
+          perch_(perchPath, *ledges_),
+          launch_(launchPath, *ledges_, perch_, anim, Perks()) {
         jumpEnv_.o = this;
+        launchHost_.o = this;
         zipHost_.o = this;
         trackerUpdateHost_.o = this;
         trackerHost_.o = this;
@@ -261,6 +283,10 @@ public:
         wings_.reset();
         glideStart_ = false;
         glideNext_ = GlideNext::None;
+        perch_.reset();
+        launch_.reset();
+        launchReq_ = false;
+        launchNext_ = LaunchNext::None;
         RayHit h;
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
             groundJump_ = now_;
@@ -303,11 +329,13 @@ public:
         trackerFrame();
         dropoff_.collect(xf_);
         hunterFrame(dt);
+        promptFrame();
 
         const bool wasSwing = move_ == Move::Swing;
         if (move_ == Move::Swing) swingFrame(dt);
         else if (move_ == Move::Zip) zipFrame();
         else if (move_ == Move::Glide) glideFrame(dt);
+        else if (move_ == Move::LaunchPull) launchFrame();
         else airFrame(dt);
         // MSM2 runs the HTM batch update 0x113cf10 and the tracker timers 0xf35280 after the hero state's motion.
         const bool jumpState = !grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
@@ -322,6 +350,8 @@ public:
         dropoff_.issue({moved, false, move_ == Move::Swing, vel_}, *world_);
         if (move_ == Move::Glide) wings_.issue(moved, *world_);
         zipTarget(moved);
+        perchFrame(moved);
+        if (move_ == Move::LaunchPull) launch_.batchB(launchIn_, *world_);
         cameraFrame(dt, moved, wasSwing);
 
         Output o{};
@@ -611,6 +641,10 @@ private:
             glideEnter();
             return;
         }
+        if (r == AirDriver::Result::PointLaunch) {
+            launchEnter();
+            return;
+        }
         airMotion();
     }
 
@@ -635,6 +669,7 @@ private:
         const WingsFrame f = wingsFrame();
         return wings_.start(tm(), flags, arg, anim, f, *this);
     }
+    bool pointLaunch(uint32_t flags) override { return launchStart(flags, 0); }
 
     // TransitionSwing accepted: HeroStateSwing transition data (0x13296d0 + 0x132c1a0, world attach: entity-local
     // = world), then the driver's and the processor's OnEnter. From the glide's CheckTransitions the OnEnter waits
@@ -668,6 +703,7 @@ private:
     void swingFrame(float dt) {
         jumpReq_ = nullptr;
         landReq_ = false;
+        launchReq_ = false;
         if (st::SwingCheckTransitions(s(), tm(), *this)) {
             exitSwing();
             return;
@@ -714,6 +750,11 @@ private:
             glideEnter();
             return;
         }
+        if (launchReq_) {
+            launchReq_ = false;
+            launchEnter();
+            return;
+        }
         if (move_ == Move::Zip) {
             zipMotion();
             return;
@@ -733,7 +774,8 @@ private:
     // ---- web zip (HostZip: TM_TransitionWebZip, HeroStateWebZip, the targeting at the end of every frame)
 
     // HeroMacroState +0x4c as the hosted states set it (port-zip-13): air 0x20, swing 0x1000, zip 0x2000, the swing
-    // jump after a zip 0x2020, glide 0x10000000 (dev/port-abilities-wings7).
+    // jump after a zip 0x2020, glide 0x10000000 (dev/port-abilities-wings7). STAND-IN: the point launch state's
+    // value is not recorded (no TM dump during the launch); it gets the air value.
     uint32_t macro() const {
         switch (move_) {
             case Move::Swing: return 0x1000;
@@ -762,7 +804,7 @@ private:
         f.macro = macro();
         f.moverMode = 2;
         f.swingState = move_ == Move::Swing;
-        f.jumpState = move_ != Move::Swing && move_ != Move::Zip;
+        f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull;
         f.groundActive = mover_[0x460] != 0;
         std::memcpy(&f.groundHeight, mover_ + 0x398, 4);
         f.tracker76f = tun_->trk[0x76f];
@@ -842,6 +884,175 @@ private:
     // MSM2's registered zip points: none in LS until a generator places them.
     struct NoZipPoints final : ZipPoints {
         bool cone(const Vec3&, const Vec3&, float, float, Vec3&) override { return false; }
+    };
+
+    // ---- point launch (HostPerch: HeroPerchTargeting every frame; HostLaunch: TM_TransitionPointLaunch and
+    // HeroStateZipToPointLaunch; then HeroStateJump with jump type 0x2c)
+
+    // STAND-IN for the button prompt manager (not ported): slot 0xe of the input object prompts for HostPerch's
+    // target, as on every recorded launch frame (dev/launch-19/-20: flags 0x0b, code 6, id = the target's +0x9c;
+    // slot 4 and +0xba86 empty).
+    void promptFrame() {
+        std::memset(prompt_, 0, sizeof prompt_);
+        const msm2::launch::PerchRecord& r = perch_.targeting().Target;
+        if (r.Type == 0x10 || r.Id == 0) return;
+        uint8_t* slot = prompt_ + 8 + 0xe * 0x34;
+        const uint32_t code = 6;
+        std::memcpy(slot, &r.Id, 4);
+        std::memcpy(slot + 0x1c, &code, 4);
+        slot[0x30] = 0x0b;
+    }
+
+    LaunchFrame launchFrameIn() {
+        LaunchFrame f{};
+        f.now = now_;
+        f.dt = dt_;
+        f.frame = frame_;
+        f.hero = xf_;
+        f.moverVel = moverVel(true);
+        f.moverVelPlatform = moverVel(false);
+        f.moverSpeed = length(f.moverVel);  // STAND-IN for 0x350bac0's speed over the last 0.2 s: the last step's
+        std::memcpy(&f.moverHeight, mover_ + 0x6e0, 4);  // the host's probe is both 0x35139b0 and +0x6e0
+        std::memcpy(&f.moverF6dc, mover_ + 0x6dc, 4);
+        f.stickDir = stickDir_;
+        f.stickMag = stickMag_;
+        f.tm = reinterpret_cast<msm2::launch::TmFields*>(reinterpret_cast<uint8_t*>(&tm()) + 0x6e0);
+        f.trackerSpeed = trkF(0x328);
+        f.trackerMomentum = msm2::fmax_sse(trkF(0x338), trkF(0x334));
+        f.input = prompt_;
+        return f;
+    }
+
+    // TM_TransitionPointLaunch 0x111cb10 from the swing CheckTransitions (0, point id) and the air states
+    // (0x100010, 0). The launch OnEnters wait for the old state's OnExit (launchEnter).
+    bool launchStart(uint32_t flags, uint32_t arg3) {
+        launchIn_ = launchFrameIn();
+        const HostLaunch::Start r = launch_.start(flags, arg3, launchIn_, launchHost_);
+        if (r == HostLaunch::Start::Other) throw std::runtime_error("point launch TM took a transition the host does not run");
+        return r == HostLaunch::Start::Launch;
+    }
+
+    void launchEnter() {
+        launchIn_ = launchFrameIn();
+        launch_.enter(launchIn_, launchHost_);
+        air_.stateChanged(now_);
+        move_ = Move::LaunchPull;
+        afterZip_ = false;
+        zip_.stateChanged(ZipState::PointLaunch);
+        launchMotion();
+    }
+
+    void launchFrame() {
+        launchIn_ = launchFrameIn();
+        launchNext_ = LaunchNext::None;
+        if (!launch_.check(launchIn_, launchHost_)) {
+            launchMotion();
+            return;
+        }
+        switch (launchNext_) {
+            case LaunchNext::Jump:
+                move_ = Move::LaunchAir;
+                zip_.stateChanged(ZipState::Jump);
+                air_.enterJumpData(kJumpPointLaunch, launchJump_, airFrame());
+                break;
+            case LaunchNext::Fall: {
+                AirFrame af = airFrame();
+                af.vel = launchFallVel_;
+                air_.enterFall(af, nullptr);
+                move_ = Move::Fall;
+                zip_.stateChanged(ZipState::Fall);
+                break;
+            }
+            case LaunchNext::None: throw std::runtime_error("point launch left for a state the host does not run");
+        }
+        airMotion();
+    }
+
+    void launchMotion() {
+        const HostLaunch::Motion m = launch_.motion(launchIn_, launchHost_, *world_);
+        if (m.setUp && (m.up.x != 0.0f || m.up.y != 1.0f || m.up.z != 0.0f))
+            throw std::runtime_error("point launch hold sets a mover up axis the host does not keep");
+        st::TmSet<uint8_t>(tm(), 0xa56, m.tmA56);
+        st::TmSet<float>(tm(), 0x9c, m.tm9c);
+        disp_ = m.disp;
+        forward_ = normalized(Vec3{m.facing.x, 0, m.facing.z});
+        setActor(pos_, forward_);
+    }
+
+    // HeroPerchTargeting after this frame's motion, from the moved hero, over the zip targeting's context snapshot
+    // 0x11414b0 (HeroTraversalTargeting +0x54). STAND-IN hero bounds: scale 1 (every recorded frame) and radius
+    // 0.22, the median of the pose-dependent hero transform +0x4c over dev/launch-20's 3,312 recorded frames
+    // (0.004 to 0.79).
+    void perchFrame(const Mat4& moved) {
+        const auto* view = reinterpret_cast<const msm2::launch::TargetingView*>(
+            reinterpret_cast<const uint8_t*>(&zip_.targeting()) + 0x14);
+        const PerchFrame f{view, xyz(moved.r[3]), vel_, {1, 1, 1}, 0.22f, dt_, frame_};
+        perch_.frame(f, *world_);
+    }
+
+    struct LaunchHostImpl final : LaunchHost, msm2::launch::GateQ {
+        Ported* o = nullptr;
+        bool Pressed(uint32_t action, float window) override { return o->input_->pressed(action, window); }
+        void Consume(uint32_t action) override { o->input_->consume(action, 0.0f, 0, false); }
+        bool Gate() override { return msm2::launch::Gate(*this, false); }
+        // GateQ (0x1139300). STAND-IN until launch_gate runs on dev/launch-21: the debug binding 0x381260(0xac3d400,
+        // 0xc) unbound and game setting 0x53 (not in the input snapshot) not 1; InputMode 0 as in wings.cpp.
+        uint32_t DebugAction() override { return 0; }
+        bool Down(uint32_t action) override { return o->input_->down(action, true); }
+        bool Bbc910() override { return false; }
+        bool Obj68() override { throw std::logic_error("0x1139300 reads the input object +0x68 only after 0xbbc910"); }
+        int InputMode() override { return 0; }
+        float Value(uint32_t action) override { return o->input_->value(action); }
+        // HeroPerchTargeting records of type 0x14 lead to HeroStateLedgePerch, which the host does not run.
+        bool TransitionPerch(bool) override { return false; }
+        const msm2::launch::PerchRecord* TargetAlt() override {
+            throw std::logic_error("point launch TargetAlt: the host starts no launch with flags bit 10");
+        }
+        bool Jump(const msm2::launch::LaunchOut& j) override {
+            st::FallData& d = o->launchJump_;
+            d = o->air_.jumpTemplate(kJumpPointLaunch);
+            d.vy = j.Vel.y;
+            d.hspeed = j.HorzSpeed;
+            d.gravity = j.RiseGravity;
+            d.jumpGravity = j.FallGravity;
+            d.anim = j.Anim;
+            d.f74 = 1.0f;
+            if (j.FlagF4) d.flags |= 8;
+            d.dir = msm2::abilities::JumpDataDirection(j.Facing, kUp);
+            o->launchNext_ = LaunchNext::Jump;
+            return true;
+        }
+        bool Fall(const Vec3& vel) override {
+            o->launchFallVel_ = vel;
+            o->launchNext_ = LaunchNext::Fall;
+            return true;
+        }
+        // STAND-IN: TM_TransitionJump 0x1105420 is not ported; it declines as the swing's Jump() slot does.
+        bool TmJump(uint32_t) override { return false; }
+        // 0x1108b50 returns 0 without HeroPointerCache +0x208, which the host has no object for.
+        bool Tm170(float) override { return false; }
+        bool Tm86e0() override { return o->input_->pressed(0x5f911068, 0.2f); }  // 0x11386e0: Pressed(kRoll, 0.2)
+        // HTM +0x478 and +0x6d8 enter PointLaunchTunnel / HeroStateLedgePerch, which the host does not run.
+        bool ToTarget(uint8_t) override { return false; }
+        bool LedgePerch(uint32_t, float) override { return false; }
+        void TrackerHint() override {
+            o->tun_->trk[0x3ad] = 1;  // 0xf32fd0(tracker, 1)
+            o->tun_->trk[0x76e] |= 0x10;
+        }
+        void TrackerFallMode0() override { msm2::tracker::SetFallMode(o->tracker(), o->trackerHost_, 0, 0, false); }
+        void TrackerLaunch(float stick, float power) override {
+            msm2::tracker::SetReleaseBlend(o->tracker(), o->trackerHost_, 1.0f, 1.0f);
+            const float jb[2] = {-1.0f, 1.0f};  // HTT_SetJumpBlend 0xf33280(-1, 1): +0x3e0, +0x3e4; no lock for -1
+            std::memcpy(o->tun_->trk + 0x3e0, jb, sizeof jb);
+            msm2::tracker::SetF3d0(o->tun_->trk, o->timersHost_, 1.0f);
+            msm2::tracker::SetF3d8(o->tun_->trk, o->timersHost_, 1.0f);
+            msm2::launch::TrackerLaunchMomentum(o->tracker(), o->trackerHost_, o->momentumCfg(), o->tun_->cfg, stick,
+                                                power);
+        }
+        void TrackerReset() override {
+            o->tun_->trk[0x3ad] = 0;  // 0xf32fd0(tracker, 0)
+            o->tun_->trk[0x76e] &= 0xef;
+        }
     };
 
     // ---- web wings (HostWings: TransitionWingsuitGlide from the air and swing checks, HeroStateWingsuitGlide)
@@ -948,7 +1159,8 @@ private:
             case Move::Jump:
             case Move::Fall:
             case Move::SwingRelease:
-            case Move::SwingJump: return 2;
+            case Move::SwingJump:
+            case Move::LaunchAir: return 2;
             case Move::Swing: return 0;
             default: throw std::runtime_error(std::string("glide air state query in ") + stateName());
         }
@@ -1039,6 +1251,8 @@ private:
             case Move::SwingJump: return "swing_jump";
             case Move::Zip: return "zip";
             case Move::Glide: return "glide";
+            case Move::LaunchPull: return "point_launch";
+            case Move::LaunchAir: return "launch_jump";
             default: return "?";
         }
     }
@@ -1253,7 +1467,7 @@ private:
     bool SwingCorner() override { return false; }
     bool Tm1c0() override { return false; }
     bool Tm1f8() override { return false; }
-    bool PointLaunch(uint32_t) override { return false; }
+    bool PointLaunch(uint32_t id) override { return launchReq_ = launchStart(0, id); }
     bool Tm450() override { return false; }
     bool Tm490() override { return false; }
     bool Jump() override { return false; }
@@ -1428,6 +1642,18 @@ private:
     GtaCameraWorld camWorld_;
     HostCamera camera_;
     bool camSnap_ = true;
+    std::vector<uint8_t> ledgeFile_;
+    std::unique_ptr<tslp::LedgeWorld> ledges_;
+    HostPerch perch_;
+    HostLaunch launch_;
+    LaunchHostImpl launchHost_;
+    LaunchFrame launchIn_{};                   // this frame's launch inputs (start, check, motion, then batch B)
+    alignas(8) uint8_t prompt_[0x320] = {};    // input object +0xba80: the button prompt slots
+    bool launchReq_ = false;                   // the swing's CheckTransitions requested the launch
+    enum class LaunchNext { None, Jump, Fall };  // the exit the launch's CheckTransitions took
+    LaunchNext launchNext_ = LaunchNext::None;
+    st::FallData launchJump_{};
+    Vec3 launchFallVel_{};
 };
 
 }  // namespace
@@ -1437,7 +1663,8 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair";
     std::string dir = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1);
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
-                                    dir + "camera.tct", dir + "buttons.tbc", anim);
+                                    dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
+                                    dir + "../ledgepaths/gta_ledgepaths.tslp", anim);
 }
 
 }  // namespace msm2host

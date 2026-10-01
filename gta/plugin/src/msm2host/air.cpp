@@ -126,7 +126,11 @@ public:
     bool Swing(const SwingRequest& p) override { return TransitionSwing(*tm, *clk, &p, *this); }
     bool GroundJump(bool, const Vec3*) override { return false; }
     bool Tm98() override { return false; }
-    bool PointLaunch() override { return false; }
+    bool PointLaunch() override {
+        if (!h_.pointLaunch(0x100010)) return false;
+        result = AirDriver::Result::PointLaunch;
+        return true;
+    }
     bool Tm448() override { return false; }
 
     // ---- SwingStartEnv
