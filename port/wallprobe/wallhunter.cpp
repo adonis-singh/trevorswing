@@ -8,11 +8,6 @@
 namespace msm2::wallprobe {
 
 namespace {
-// The shape test region is raw bytes in WallHunter: 10 rays laid out as FanRay at +0x1ff0, 5 cast handles at +0x2338.
-constexpr size_t kShapeRays = 0x1ff0, kShapeCasts = 0x2338;
-
-void put32(WallHunter& h, size_t off, uint32_t v) { std::memcpy(reinterpret_cast<uint8_t*>(&h) + off, &v, 4); }
-
 void no_request(FanRay& r) {
   r.handle = kNoProbe;
   r.entity = 0;
@@ -113,6 +108,23 @@ void collect_side(WallHunter& h, World& w) {
   for (int i = 0; i < 4; i++) {
     collect_fan_ray(h.sideA[i], w);
     collect_fan_ray(h.sideB[i], w);
+  }
+}
+
+void collect_shape(WallHunter& h, World& w) {
+  if (!h.shapeIssued) return;
+  h.shapeHits = 0;
+  h.shapeIssued = 0;
+  for (FanRay& r : h.shapeRay) collect_fan_ray(r, w);
+  const sf nx = h.crawlNormal.x, ny = h.crawlNormal.y, nz = h.crawlNormal.z;
+  const auto facing = [&](const FanRay& r) {
+    return r.hit && r.flag9 && (ny * r.flat.y + nx * r.flat.x) + nz * r.flat.z > sf(0.8f);
+  };
+  bool pair[5];
+  for (int k = 0; k < 5; k++) pair[k] = facing(h.shapeRay[2 * k]) && facing(h.shapeRay[2 * k + 1]);
+  for (int k = 0; k < 5; k++) {
+    if (w.live(h.shapeCast[k]) && !w.result(h.shapeCast[k]) && pair[k]) h.shapeHit[h.shapeHits++] = h.castPoint[k];
+    h.shapeCast[k] = kNoProbe;
   }
 }
 
@@ -224,6 +236,7 @@ void collect_frame(WallHunter& h, World& w, const HunterInput& in) {
     h.fan7Done = 0;
   }
   collect_side(h, w);
+  collect_shape(h, w);
   if (h.useDir) {
     const Vec3 fwd = row(in.actor, 2), up = {0.0f, 1.0f, 0.0f};
     h.dirOverride = Rotate(fwd, AxisAngle(up, float(sf(h.dirAngle) * kDeg)));
@@ -325,7 +338,7 @@ void issue_frame(WallHunter& h, World& w, const HunterPose& pose) {
     issue_side(h, w);
   else
     h.sideDone = 0;
-  h.x23c4 = 0;
+  h.shapeHits = 0;
   if (!h.crawl) h.shapeIssued = 1;
   if (h.fan7On) {
     h.fan7Pending = 1;
@@ -430,15 +443,12 @@ void init_hunter(WallHunter& h) {
   no_request(h.side);
   for (FanRay& r : h.sideA) no_request(r);
   for (FanRay& r : h.sideB) no_request(r);
-  for (size_t i = 0; i < 10; i++) {
-    put32(h, kShapeRays + i * sizeof(FanRay) + offsetof(FanRay, handle), kNoProbe);
-    put32(h, kShapeRays + i * sizeof(FanRay) + offsetof(FanRay, entity), 0);
-  }
-  for (size_t i = 0; i < 5; i++) put32(h, kShapeCasts + i * 4, kNoProbe);
+  for (FanRay& r : h.shapeRay) no_request(r);
+  for (uint32_t& c : h.shapeCast) c = kNoProbe;
   h.clearHandle[0] = h.clearHandle[1] = kNoProbe;
   h.platform = h.exclude = h.shape = 0;
   h.nearCylinder = 0;
-  std::memset(h._23e8, 0, sizeof h._23e8);
+  h.crawlEntity = 0;
 }
 
 void activate_hunter(WallHunter& h) {
@@ -453,7 +463,7 @@ void activate_hunter(WallHunter& h) {
   std::memset(&h.side, 0, sizeof h.side);
   std::memset(h.sideA, 0, sizeof h.sideA);
   std::memset(h.sideB, 0, sizeof h.sideB);
-  std::memset(reinterpret_cast<uint8_t*>(&h) + kShapeRays, 0, offsetof(WallHunter, clearHandle) - kShapeRays);
+  std::memset(h.shapeRay, 0, offsetof(WallHunter, clearHandle) - offsetof(WallHunter, shapeRay));
   h.clearHandle[0] = h.clearHandle[1] = 0;
   h.clearPending = h.clear = 0;
   h.useOverride = 0;

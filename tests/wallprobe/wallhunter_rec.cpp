@@ -8,7 +8,8 @@
 //     the post state.
 //   attach 0xf60490: result, outputs, immediate sweep and the post state.
 //   crawl attach 0xf60c40 and crawl point check 0xf64b70: result, outputs and the immediate sweeps.
-// Fields of the unported shape test and of 0xf5e050 are taken from the recording.
+// Fields written by the unported shape create, shape issue 0xf61460, crawl attach test 0xf5fd80 and 0xf5e050 are
+// taken from the recording; the calls of 0xf5fd80 at the end of batch A are skipped.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -34,15 +35,21 @@ constexpr const char* kEngine[] = {"pi_ray",        "pi_sweep",     "wp_now",   
                                    "wrx_comp_860",  "wrx_comp_a20", "wh_crawlxf",   "wh_plat",    "sel_hit"};
 
 constexpr size_t kBase = 0x48, kSize = sizeof(WallHunter) - kBase;
-// Written only by the shape test (create, 0xf61460, 0xf63450, 0xf5fd80) and 0xf5e050.
-constexpr std::pair<size_t, size_t> kForeign[] = {{0x1fee, 0x23c4}, {0x23dc, 0x23ec}, {0x24b4, 0x24cd}};
-constexpr size_t kShapeRays = 0x1ff0;
+// Written only by the shape create, the crawl attach test 0xf5fd80 and 0xf5e050.
+constexpr std::pair<size_t, size_t> kForeign[] = {{0x23dc, 0x23ec}, {0x24b4, 0x24cd}};
+// Shape rays, casts and cast points written by the shape issue 0xf61460.
+constexpr std::pair<size_t, size_t> kShapeIssue = {0x1fee, 0x2388};
 
 uint8_t* bytes(WallHunter& h) { return reinterpret_cast<uint8_t*>(&h); }
 void load(WallHunter& h, std::span<const uint8_t> st) { std::memcpy(bytes(h) + kBase, st.data(), kSize); }
 
-void compare(ts::Checker& k, WallHunter& got, std::span<const uint8_t> want, const char* what, uint64_t f) {
+void compare(ts::Checker& k, WallHunter& got, std::span<const uint8_t> want, const char* what, uint64_t f,
+             bool shapeIssue) {
   for (auto [lo, hi] : kForeign) std::memcpy(bytes(got) + lo, want.data() + lo - kBase, hi - lo);
+  if (shapeIssue) {
+    auto [lo, hi] = kShapeIssue;
+    std::memcpy(bytes(got) + lo, want.data() + lo - kBase, hi - lo);
+  }
   k.eq_bytes(span_of(bytes(got) + kBase, kSize), want, what, f);
 }
 
@@ -85,7 +92,7 @@ HunterInput input_of(const ts::Call& c, const std::vector<const ts::Call*>& kids
 
 struct Stats {
   uint64_t crawlAttach = 0, crawlTrue = 0, valid = 0, validTrue = 0;
-  uint64_t a = 0, b = 0, bMulti = 0, attach = 0, attachTrue = 0, results = 0, hits = 0, shapeResults = 0, crawl = 0,
+  uint64_t a = 0, b = 0, bMulti = 0, attach = 0, attachTrue = 0, results = 0, hits = 0, shapeCollects = 0, shapeHits = 0, crawl = 0,
            fan7 = 0, side = 0, narrow = 0, platform = 0, stick = 0;
 };
 
@@ -109,25 +116,13 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     const HunterInput in = input_of(c, aKids[i], *post);
     RecWorld w(k, c, aKids[i]);
     w.ignore = {"wrx_stick", "wrx_comp_860", "wrx_comp_a20"};
-    const WallHunter pre = *h;
+    st.shapeCollects += h->shapeIssued;
+    st.shapeHits += h->shapeIssued ? ts::at<uint8_t>(c.post_dump("st"), 0x23c4 - kBase) : 0;
     collect_frame(*h, w, in);
-    // The shape collect 0xf63450 reads its rays (+0x1ff0, 10 x 0x54) after the side rays.
-    w.skip_entities();
-    while (w.next < aKids[i].size()) {
-      const ts::Call& x = *aKids[i][w.next++];
-      if (x.hook->name != "sel_result") continue;
-      const uint32_t want = ts::at<uint32_t>(x.pre_dump("h"), 0);
-      bool found = false;
-      for (int r = 0; r < 10; r++) {
-        uint32_t got;
-        std::memcpy(&got, reinterpret_cast<const uint8_t*>(&pre) + kShapeRays + r * 0x54, 4);
-        found |= got == want;
-      }
-      k.eq_u32(found, 1, "shape ray result handle", c.frame);
-      st.shapeResults++;
-    }
+    // The rest is the crawl attach test 0xf5fd80 at the end of 0xf5d900.
+    w.next = aKids[i].size();
     w.finish("batch A engine calls");
-    compare(k, *h, c.post_dump("st"), "batch A state", c.frame);
+    compare(k, *h, c.post_dump("st"), "batch A state", c.frame, false);
     for (auto& l : w.lists) st.hits += l.count;
     st.results += w.lists.size();
     st.stick += kid(aKids[i], "wrx_stick") != nullptr;
@@ -153,7 +148,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
     st.fan7 += h->on && h->fan7On;
     issue_frame(*h, w, pose);
     w.finish("batch B engine calls");
-    compare(k, *h, c.post_dump("st"), "batch B state", c.frame);
+    compare(k, *h, c.post_dump("st"), "batch B state", c.frame, true);
     st.side += h->sidePending;
     st.narrow += pose.narrow;
     st.platform += kid(bKids[i], "wh_plat") != nullptr;
@@ -177,7 +172,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
       k.eq_bytes(span_of(&out.entity, 4), c.post_dump("h"), "attach entity", c.frame);
     }
     if (ok) k.eq_bytes(span_of(&out.normal, 12), c.post_dump("n"), "attach normal", c.frame);
-    compare(k, *h, c.post_dump("st"), "attach state", c.frame);
+    compare(k, *h, c.post_dump("st"), "attach state", c.frame, true);
     st.attach++;
     st.attachTrue += ok;
   }
@@ -210,11 +205,12 @@ int test_session(const ts::Recording& rec, const std::string& s) {
   std::printf("%s: crawl attach %llu (%llu true), crawl point %llu (%llu true)\n", s.c_str(),
               (unsigned long long)st.crawlAttach, (unsigned long long)st.crawlTrue, (unsigned long long)st.valid,
               (unsigned long long)st.validTrue);
-  std::printf("%s: batch A %llu (%llu results, %llu hits, %llu shape results, %llu stick reads), batch B %llu "
+  std::printf("%s: batch A %llu (%llu results, %llu hits, %llu shape collects with %llu clear casts, %llu stick "
+              "reads), batch B %llu "
               "(%llu skipped with several instances; %llu crawl, %llu fan 7, %llu side issues, %llu narrow, %llu "
               "platform maps), attach %llu (%llu true)\n",
               s.c_str(), (unsigned long long)st.a, (unsigned long long)st.results, (unsigned long long)st.hits,
-              (unsigned long long)st.shapeResults, (unsigned long long)st.stick, (unsigned long long)st.b,
+              (unsigned long long)st.shapeCollects, (unsigned long long)st.shapeHits, (unsigned long long)st.stick, (unsigned long long)st.b,
               (unsigned long long)st.bMulti, (unsigned long long)st.crawl, (unsigned long long)st.fan7,
               (unsigned long long)st.side, (unsigned long long)st.narrow, (unsigned long long)st.platform,
               (unsigned long long)st.attach, (unsigned long long)st.attachTrue);

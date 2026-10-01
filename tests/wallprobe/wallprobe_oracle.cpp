@@ -426,11 +426,12 @@ void patch_sites() {
       {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&s_exclude},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},    {0x29ba130, (void*)&stub_void},   {0xf56fe0, (void*)&stub_void},
       {0x29bd7b0, (void*)&s_resolve},
-      // WallHunter per-frame update; the shape test (0xf5fd80, 0xf63450, 0x2cf5d60) and 0xf5e050 are not ported.
+      // WallHunter per-frame update; the shape create 0x2cf5d60, the crawl attach test 0xf5fd80 and 0xf5e050 are
+      // not ported.
       {0x3525f20, (void*)&s_platform},   {0x28cc260, (void*)&s_graph_var}, {0x29bea20, (void*)&s_component},
       {0x29bd860, (void*)&s_component},  {0x13e21d0, (void*)&s_crawl_frame}, {0x144e060, (void*)&s_stick},
       {0x1098170, (void*)&s_24d0},       {0x10981e0, (void*)&s_24d1},      {0xf5fd80, (void*)&stub_zero},
-      {0xf63450, (void*)&stub_void},     {0xf5e050, (void*)&stub_void},    {0x2cf5d60, (void*)&stub_zero},
+      {0xf5e050, (void*)&stub_void},     {0x2cf5d60, (void*)&stub_zero},
       {0x2bf1720, (void*)&s_entity_record},
       // Constructor 0xf5d640 and vf0 0xf5d140: component base init and the cache lookup (no cache).
       {0x2d695d0, (void*)&stub_void},    {0xf230a0, (void*)&stub_zero},
@@ -1076,6 +1077,18 @@ void random_hunter(Rng& r, WallHunter& h, const TestWorld& w) {
   h.frameOverride.r[3] = {w.pos.x + r.uni(-1, 1), w.pos.y + r.uni(-1, 1), w.pos.z + r.uni(-1, 1), 1.0f};
   h.exclude = r.chance(30) ? 0u : uint32_t(r.next());
   h.platform = r.chance(50) ? 0u : uint32_t(r.next());
+  h.shapeIssued = uint8_t(r.chance(60));
+  h.shapeHits = uint8_t(r.next() % 6);
+  for (FanRay& q : h.shapeRay) {
+    q.handle = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
+    q.start = {p.x + r.uni(-0.5f, 0.5f), p.y + r.uni(-0.5f, 0.5f), p.z + r.uni(-0.5f, 0.5f)};
+    const float len = r.chance(3) ? 0.0f : r.uni(0.5f, 2.0f);
+    q.end = {q.start.x - n.x * len, q.start.y, q.start.z - n.z * len};
+  }
+  for (uint32_t& c : h.shapeCast) c = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
+  const float e = r.chance(70) ? 0.1f : 0.8f;
+  h.crawlNormal = r.chance(85) ? Vec3{n.x + r.uni(-e, e), r.uni(-e, e), n.z + r.uni(-e, e)} : rdir(r);
+  if (r.chance(2)) h.crawlNormal.x = NAN;
 }
 
 struct HunterRunner {
@@ -1290,7 +1303,7 @@ int test_frame() {
   HunterRunner run;
   auto h = std::make_unique<WallHunter>();
   TestWorld w;
-  uint64_t crawl = 0, fan7 = 0, side = 0;
+  uint64_t crawl = 0, fan7 = 0, side = 0, shapeCollects = 0, shapeHits = 0;
   for (uint64_t i = 0; i < 40000; i++) {
     random_world(r, w);
     random_hunter(r, *h, w);
@@ -1302,10 +1315,16 @@ int test_frame() {
       wf.wallN = {n.x, 0.0f, n.z};
       for (const Fan* f : {&h->fan[0], &h->fan[3], &h->fan7})
         for (const FanRay& q : f->ray) wf.geom[q.handle] = {q.start, q.end};
+      for (const FanRay& q : h->shapeRay) wf.geom[q.handle] = {q.start, q.end};
+      wf.none.clear();
+      for (uint32_t c : h->shapeCast)
+        if (r.chance(60)) wf.none.push_back(c);
     }
     using Collect = MSABI void (*)(void*, float);
     run.run(k, *h, wf, uint32_t(r.next()), [](WallHunter* q) { ((Collect)RVA(0xf64410))(q, 0.016f); return 0u; },
             [](WallHunter& q, World& x) { collect_frame(q, x, g_in); return 0u; }, "collect frame 0xf64410", i);
+    shapeCollects += h->shapeIssued;
+    shapeHits += h->shapeIssued ? run.a->shapeHits : 0;
     using Issue = MSABI void (*)(void**, uint32_t, float);
     run.run(k, *h, w, uint32_t(r.next()), [](WallHunter* q) {
       q->_component[0x25] = 1;
@@ -1318,10 +1337,10 @@ int test_frame() {
     side += run.a->sidePending && !h->sidePending;
   }
   std::printf("hunter frame: %llu cases, %llu rays, %llu sweeps, %llu results with hits; issues: %llu crawl, "
-              "%llu fan 7, %llu side\n",
+              "%llu fan 7, %llu side; %llu shape collects with %llu clear casts\n",
               (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
               (unsigned long long)run.st.hits, (unsigned long long)crawl, (unsigned long long)fan7,
-              (unsigned long long)side);
+              (unsigned long long)side, (unsigned long long)shapeCollects, (unsigned long long)shapeHits);
   return k.report();
 }
 

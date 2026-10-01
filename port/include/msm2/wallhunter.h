@@ -25,9 +25,13 @@ struct WallHunter {
   FanRay sideB[4];           // +0x1e9c
   uint8_t sidePending;       // +0x1fec
   uint8_t sideDone;          // +0x1fed
-  // +0x1fee..+0x23c3 shape test (0xf61460 issue, 0xf63450 collect; not ported).
-  uint8_t _1fee[0x23c4 - 0x1fee];
-  uint8_t x23c4;             // +0x23c4 cleared by the issue
+  uint8_t _1fee[2];
+  // Shape test (issue 0xf61460, collect 0xf63450): per cast k, rays 2k and 2k+1 and a shape cast to castPoint[k].
+  FanRay shapeRay[10];       // +0x1ff0
+  uint32_t shapeCast[5];     // +0x2338 0x2c00760
+  Vec3 castPoint[5];         // +0x234c
+  Vec3 shapeHit[5];          // +0x2388 castPoint of each clear cast with a wall pair, in cast order
+  uint8_t shapeHits;         // +0x23c4 entries of shapeHit
   uint8_t shapeIssued;       // +0x23c5 set by 0xf61460 (its tests run only with shapeOn)
   uint8_t _23c6[2];
   uint32_t clearHandle[2];   // +0x23c8 two sweeps issued by the crawl fan issue 0xf61a20
@@ -39,7 +43,7 @@ struct WallHunter {
   uint32_t shape;            // +0x23dc physics shape of the shape test (not ported)
   float shapeRadius;         // +0x23e0
   uint32_t nearCylinder;     // +0x23e4 nearest LedgePathCylinderCrawl actor (0xf5e050, not ported)
-  uint8_t _23e8[4];          // +0x23e8 written by 0xf5fd80 (not ported)
+  uint32_t crawlEntity;      // +0x23e8 0xf5fd80 entity output
   // +0x23ec actor transform (rows right, up, forward, position), or `frameOverride` when useOverride.
   Mat4 frame;
   Mat4 anim;                 // +0x242c [cache+0x108] vf 0x80 transform; `frame` without that component
@@ -49,8 +53,10 @@ struct WallHunter {
   Vec3 velDir;               // +0x2490 vel1 flattened and normalized; `wanted` under 1 mm/s
   Vec3 tracker104;           // +0x249c [cache+0x250] +0x104: the wall run fall react fan goes along its negative
   Vec3 tracker110;           // +0x24a8 [cache+0x250] +0x110
-  uint8_t _24b4[0x24cc - 0x24b4];  // +0x24b4/+0x24c0 shape test pose (0xf5fd80, not ported)
-  uint8_t shapeOn;           // +0x24cc 0xf5fd80 (not ported; left as is)
+  // Per-frame crawl attach test 0xf5fd80 (called by 0xf5d900; not ported): point, normal, entity and result.
+  Vec3 crawlPoint;           // +0x24b4
+  Vec3 crawlNormal;          // +0x24c0 the shape collect keeps pairs whose flat normals are within ~37 degrees
+  uint8_t shapeOn;           // +0x24cc
   uint8_t on;                // +0x24cd 0xf61050, always 1
   uint8_t fan7On;            // +0x24ce
   uint8_t sideOn;            // +0x24cf [cache+0x250] +0x76f bit 5
@@ -78,6 +84,8 @@ struct WallHunter {
 #pragma pack(pop)
 static_assert(offsetof(WallHunter, fansPending) == 0x195c && offsetof(WallHunter, fan7) == 0x1960);
 static_assert(offsetof(WallHunter, side) == 0x1cf8 && offsetof(WallHunter, sidePending) == 0x1fec);
+static_assert(offsetof(WallHunter, shapeRay) == 0x1ff0 && offsetof(WallHunter, shapeCast) == 0x2338);
+static_assert(offsetof(WallHunter, shapeHit) == 0x2388 && offsetof(WallHunter, shapeHits) == 0x23c4);
 static_assert(offsetof(WallHunter, clearHandle) == 0x23c8 && offsetof(WallHunter, exclude) == 0x23d8);
 static_assert(offsetof(WallHunter, frame) == 0x23ec && offsetof(WallHunter, wanted) == 0x246c);
 static_assert(offsetof(WallHunter, shapeOn) == 0x24cc && offsetof(WallHunter, wantedOverride) == 0x24d4);
@@ -124,8 +132,8 @@ void activate_hunter(WallHunter& h);
 // 0xf5d900 without its shape test pose (0xf5fd80): platform, frame, anim, wanted, velocities, tracker vectors,
 // mode flags (0xf61050), fan 7 range and switch, sideOn.
 void update_inputs(WallHunter& h, const HunterInput& in);
-// Batch A body 0xf64410 without the shape test (create, 0xf63450) and 0xf5e050: collects fans, clear test, fan 7,
-// side rays, rotates the actor forward into dirOverride / dir2 while useDir, then update_inputs.
+// Batch A body 0xf64410 without the shape create and 0xf5e050: collects fans, clear test, fan 7, side rays, shape
+// test, rotates the actor forward into dirOverride / dir2 while useDir, then update_inputs.
 void collect_frame(WallHunter& h, World& w, const HunterInput& in);
 // Fan issue 0xf61e90 (crawl: 0xf61a20, which also issues the clear test).
 void issue_fans(WallHunter& h, World& w, const HunterPose& pose);
@@ -139,6 +147,10 @@ void issue_frame(WallHunter& h, World& w, const HunterPose& pose);
 void collect_fans(WallHunter& h, World& w);   // 0xf63a60
 void collect_clear(WallHunter& h, World& w);  // 0xf639a0
 void collect_side(WallHunter& h, World& w);   // 0xf63da0
+// 0xf63450, only after an issue (shapeIssued): collects the 10 shape rays; a pair faces the wall when both rays hit
+// with flag bit 9 and their flat normals dot crawlNormal above 0.8. Every live cast without a hit and with its pair
+// facing adds its castPoint to shapeHit. The casts become kNoProbe.
+void collect_shape(WallHunter& h, World& w);
 // 0xf64790: false when the side rays show a wall corner or an obstacle between the side ray and `q`.
 bool side_ok(const WallHunter& h, const Vec3& q);
 
