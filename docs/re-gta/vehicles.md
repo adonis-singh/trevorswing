@@ -1,0 +1,50 @@
+# GTA V vehicles: handling data and physics (GTA5_Enhanced 1.0.1158.13)
+
+RVAs from the preferred base 0x140000000. Session tools: engine/tools/vehicle/ (session.py, watch_drive.py,
+live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva>.c.
+
+## Handling data
+
+- Handling list: atArray of CHandlingData* at img+0x4359470, u16 count at +0x4359478 (827 entries in the live game).
+  Read by 0xe1fd50 (handling by index; model info +0x4b8 holds the index). Native GET_VEHICLE_MODEL_MAX_TRACTION
+  0x2266570 leads there.
+- AI handling list: img+0x43dfe90 (4 entries), matched by hash against CHandlingData +0x13c, fallback hash 0xBE32B83A.
+- Parser member tables (name hash, offset, type) decoded by engine/tools/vehicle/parmembers.py into
+  data/engine/vehicles/parmembers.tsv; engine/importer/HandlingMembers.cs is generated from it.
+- Post-load CHandlingData 0xe1eb40: bias pairs (x+x, (1-x)+(1-x)) at +0x48 (drive, with <0.1 -> (0,1), >0.9 -> (1,0)),
+  +0x74 brake, +0xb0 traction, +0xd4 suspension, +0xe0 anti-roll; flag strings at +0x130/+0x134/+0x138 parsed as hex
+  into +0x124/+0x128/+0x12c; +0x44 = 100/+0x40; +0x98 deg->rad, +0x9c = 1/+0x98; +0xa4 = 1/+0xa0;
+  +0x8c = 1/+0x88 (1e8 if +0x88 <= 0); +0x94 = 1/(+0x88 - +0x90) (1e8 unless +0x90 < +0x88); +0xc0/+0xc4 x0.1;
+  +0x10 x0.0001; +0x68 x0.2777778 (km/h -> m/s), +0x64 = +0x68 x1.2; gears (+0x50) clamped to 10; +0x80 deg->rad,
+  +0x84 = 1/+0x80.
+- Sub-handling vtable slot 2 = type (car 8, weapon 9, trailer 7, boat 3, special flight 10, flying = field +0xc8,
+  base -1; bike/submarine/seaplane go through obfuscated jumps). Slot 3 = post-load: car 0xe1ea60 (+0x38 flag string
+  -> +0x3c), bike 0xe1e9f0 (+0x18/+0x1c/+0x34/+0x38/+0x50 deg->rad, +0x20 = 1/+0x18), flying 0xe1ea40 (+0x80..+0x8c
+  deg->rad), special flight 0xe1eaa0 (+0xb4 -> +0xb8).
+- Runtime writes after load (not located): CHandlingData +0x140 (a float, 246 entries), +0x148 (pointer, 20 entries),
+  TRAILER's centre of mass z and its CTrailerHandlingData +0x14/+0x18.
+- Import: engine/importer/Vehicles.cs, check engine/tools/vehicle/handling_check.py: 826/827 CHandlingData and
+  2,439/2,440 sub-handling objects byte-exact against the live game (TRAILER is the exception).
+
+## CVehicle / CWheel offsets used so far
+
+- CVehicle: +0x960 CHandlingData*, +0xc30 CWheel*[], +0xc38 wheel count, +0xc3c wheel index per wheel id (ids 11..20),
+  +0x880 gear (short), +0x88c gear ratios, +0x982 bit 7 handbrake, +0x9ec/+0x9f0 handbrake timer, +0xc28 vehicle type,
+  +0xc9c. Entity +0x50 dynamic component, whose +0x50 is the phCollider (+0x70 position, +0x80 velocity,
+  +0x40..+0x6c orientation). Player ped [[img+0x434a958]+8], ped +0xd10 its vehicle.
+- CWheel: +0x108 id, +0x10f linked wheel index, +0x120 CHandlingData*, +0x160..+0x168 compression, +0x16c, +0x174,
+  +0x178, +0x1a0 (per-substep values), +0x1b8/+0x1bc/+0x1c0, +0x1d4, +0x1d8, +0x1ec tyre health, +0x200/+0x204 flags.
+
+## Physics call tree (from write watchpoints while driving; writer : function <- callers)
+
+- Frame: 0x1049720 timeslice loop -> 0x1047ef0 ProcessPhysics per entity (callback 0xc7f7e0) -> 0x1049a80
+  phSimulator::Update -> 0x1049b30 post-sim write-back (SetMatrix 0xc435e0; veh +0x90 written at 0xc43c64).
+- Pre-sim (per vehicle, from 0xc7f7e0 via 0xfed6e0): 0xdb8a00 -> 0xdd8b90 (wheel +0x1d4 at 0xdd8c01).
+- Suspension probes: 0xddcb90 -> 0xddd700 (wheel +0x160 at 0xddd848), from 0x1047ef0; also 0xea58a0 (0xea5c2c, via
+  0xdc833d <- 0x103eb11).
+- Wheel/body integrator (physics job, from 0x14285c): 0xf27cf0 job entry -> 0xf27f40 RK4 (substeps
+  max(1, round(k*dt + 1)), k = [0x28cae28]; 4 derivative evaluations 0xf28ae0 at h = 0, h/2, h/2, h; 1/6 weights;
+  orientation update 0xf29630; per-wheel setup 0xf1c580; final 0xf299b0 -> 0xf22830 writes wheel +0x16c/+0x178/+0xb0).
+  0xf28ae0 calls per wheel 0xf23cb0, 0xf1db20 (forces) and 0xf1e8b0 (tyre; 0xf20010 writes wheel +0x1b8..+0x1c0).
+- Collider integration: velocity written at 0x1077bea (via 0xf29d56 <- 0xf28a71 <- 0xf27ed6) and 0x1076b9e
+  (0x10768f0 via 0x1078111); position at 0x10781b9 (0x1077ec0 via 0x141e3a <- 0x14285c).
