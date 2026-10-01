@@ -34,7 +34,10 @@ Owns `port/attach/`, `port/include/msm2/attach*.h`, `tests/attach/`, `harness/ho
   (`data/scratch/attach-port/rec-wallprobe.sh` waits on the MSM2 lock and records it; then run
   `WALLPROBE_SESSIONS=dev/wallprobe-1 build/tests/wallprobe/wallprobe_rec data/recordings tests/testset.txt`).
   WallHunter host order per frame: `collect_frame(h, w, HunterInput)` then `issue_frame(h, w, HunterPose)`;
-  TransitionWallRun (swing-port, port/wallrun/entry.cpp) calls `attach_test`. No GTA adapter yet for either.
+  TransitionWallRun (swing-port, port/wallrun/entry.cpp) calls `attach_test`. WallHunter is fully ported
+  (last piece 0xf5e050, 74ea9ef); GTA adapter `msm2host/wallprobe.{h,cpp}`. Replay `wallhunter_rec` needs a
+  recording with wallprobe.spec at e7dddcd or later (dev/wallprobe-5, `rec-wallprobe.sh`). Unported in the
+  probe: contour searches 0xf55ff0 / 0xf50320 / 0xf52650.
 - DropoffHunter (hero +0xe8, source of the hunter's floor probes 0xf0bb50 and swing physics' 0xf0baa0):
   ported in `port/dropoff/`, API `msm2/dropoff.h`, notes `docs/re/dropoff-hunter.md`. Tests `dropoff_oracle`
   (original code, random + recorded states) and `dropoff_rec` (recorded engine answers + chain), 0 mismatches
@@ -265,3 +268,13 @@ mutations caught). GTA adapter `gta/plugin/src/msm2host/wallprobe.{h,cpp}` (3c0c
 (dev/wallprobe-1): the clearance 0xf56700 reads the hero config once (fixed 8ef1a9e); `wallhunter_rec` needs
 `sel_result` post h, now in wallprobe.spec. MSM2 sweep hits report the contact point (air_tricks: 23,002 of
 25,427 hits one radius from the centre). Next: dev/wallprobe-2 (swing_walls) replay, then the test set.
+
+## 2026-10-01 09:40 (attach-port)
+
+WallHunter complete: clearance shape create / issue / collect (859823c) and the nearest crawl cylinder 0xf5e050
+(74ea9ef, `nearest_crawl_cylinder`, `World::crawlCylinders`). `wallprobe_oracle` hunter frame 244,000 cases /
+14,166,750 checks and a threshold test that bisects five parameters with the exe's result to where the choice
+flips (78,252 checks), 0 mismatches; 0xf5e050 mutations 29/47 caught, the rest equivalent. dev/wallprobe-4
+(09:15): `wallprobe_rec` 181,159 checks 0 mismatches; `wallhunter_rec` cannot replay its shape casts (spec read
+the cast arguments one slot early, fixed e7dddcd), so dev/wallprobe-5 is queued. The wh_shape dump confirms
+the host's cylinder (model radius 1, y 0..1).
