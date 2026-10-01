@@ -18,7 +18,8 @@
 //   tse_vehphys_replay <recording dir> <GTA5_Enhanced.dump.exe> [--hook NAME --rva RVA] [--skip K] [--calls N] [--missing out]
 //                      [--trace out]
 //                      [--touched out]
-//                      [--concurrent label:+off,...] [--port] [--loop out [--lifted] [--watch "hook label +off"]]
+//                      [--concurrent label:+off,...] [--port] [--loop out [--lifted] [--watch "hook label +off"]
+//                      [--access out]]
 //                      [--bindings]
 // --port: after the original, the call's memory is set up again and the translation (tse::veh) runs on it; every
 // mapped heap page and the writable sections must then equal what the original left.
@@ -33,6 +34,7 @@
 #include <bit>
 #include <set>
 
+#include "gta_access.h"
 #include "gta_dump.h"
 #include "msm2/math.h"
 #include "tse/vehicle.h"
@@ -170,6 +172,7 @@ void on_fault(int sig, siginfo_t* si, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
   uint64_t a = (uint64_t)si->si_addr, page = a & ~0xfffull;
   bool segv = sig == SIGSEGV || sig == SIGBUS;
+  if (segv && si->si_code == SEGV_ACCERR && access_fault(a, (ucontext_t*)ctx)) return;
   if (segv && si->si_code == SEGV_ACCERR && in_writable(a)) {
     mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
     g_data_call.insert(page);
@@ -187,6 +190,7 @@ void on_fault(int sig, siginfo_t* si, void* ctx) {
           (void*)page) {
     g_extra.push_back({page, page + 0x1000});
     g_missing_call.insert(page);
+    access_track(page);
     return;
   }
   if (g_in_call) {
@@ -213,6 +217,7 @@ void on_alarm(int, siginfo_t*, void* ctx) {
 std::vector<uint64_t> g_steps;                      // image RVAs single-stepped in this call
 std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
 uint64_t g_prev = 0;
+bool g_tracing = false;  // the current call is single-stepped for --trace
 
 // call through a register or memory, or jmp through memory (virtual tail calls)
 bool indirect_call(uint64_t at) {
@@ -222,7 +227,12 @@ bool indirect_call(uint64_t at) {
 }
 
 void on_trap(int, siginfo_t*, void* ctx) {
-  uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
+  auto& gr = ((ucontext_t*)ctx)->uc_mcontext.gregs;
+  if (access_stepped() && !g_tracing) {
+    gr[REG_EFL] &= ~0x100ll;
+    return;
+  }
+  uint64_t rip = gr[REG_RIP];
   bool in = rip >= g_exe.base && rip < g_exe.base + g_exe.size;
   if (in) g_steps.push_back(rip - g_exe.base);
   if (g_prev && indirect_call(g_prev)) g_icalls_call.insert({g_prev - g_exe.base, rip});
@@ -379,6 +389,10 @@ std::vector<Writable> writable_sections(const std::string& exe) {
 // rsp) are not compared. --watch "hook label +off" prints, for every event whose dumps cover that word, memory
 // before and after the call and the recorded pre and post values.
 // --trace: the executed image RVAs to out, the indirect-call targets to out.icalls.
+// --access out (original code only): every call's first accesses to the heap and .data (gta_access.h), roots the
+// vehicle (the first ProcessPhysics rcx), its wheels [veh+0xc30], collider [veh+0x14c0], fragInst [veh+0x30], its
+// archetype and bound, the driver [veh+0xca8] and the vehicle thread's TLS block; for engine/tools/ped_image.py
+// --emit.
 void writeTrace(const char* out, const std::set<uint64_t>& executed, const std::set<std::pair<uint64_t, uint64_t>>& icalls) {
   FILE* f = std::fopen(out, "w");
   for (uint64_t r : executed) std::fprintf(f, "%lx\n", (unsigned long)r);
@@ -448,7 +462,7 @@ int checkBindings() {
 
 int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_t iat,
             const std::vector<uint8_t>& iat_bound, const char* out, bool lifted, const char* watch,
-            const char* trace_out, const std::string& trace_hook) {
+            const char* trace_out, const std::string& trace_hook, FILE* access_out) {
   auto idx = [&](const ts::CallRecord* r) { return (size_t)(r - rec.records.data()); };
   static const std::map<std::string, uint64_t> kHooks = {
       {"veh_physics", 0xdb8a00}, {"veh_integrate", 0xf27cf0}, {"veh_probe_prep", 0xddd050}, {"veh_probe", 0xddd700},
@@ -552,13 +566,40 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
       }
     return false;
   };
+  uint64_t veh = 0;
+  for (auto& c : events)
+    if (!veh && c.hook->name == "veh_physics") veh = c.pre_regs().rcx;
+  auto mapped = [&](uint64_t a) {
+    for (auto& rs : {m.runs, g_extra})
+      for (auto [lo, hi] : rs)
+        if (a >= lo && a + 8 <= hi) return true;
+    return false;
+  };
+  auto q = [&](uint64_t a) { return a && mapped(a) ? *(uint64_t*)a : 0; };
+  // the recorded TLS block of the vehicle's thread (ProcessPhysics, vf +0x370/+0x378); worker-thread jobs have their
+  // own
+  uint32_t veh_tid = 0;
+  for (auto& c : events)
+    if (!veh_tid && c.hook->name == "veh_physics") veh_tid = c.pre->tid;
+  auto roots = [&](uint32_t tid) {
+    uint64_t wheels = q(veh + 0xc30), inst = q(veh + 0x30), arch = q(inst + 0x10);
+    return std::vector<AccessRoot>{{"veh", veh, 0x2000},          {"w0", q(wheels), 0x300},
+                                   {"w1", q(wheels + 8), 0x300},  {"w2", q(wheels + 0x10), 0x300},
+                                   {"w3", q(wheels + 0x18), 0x300}, {"col", q(veh + 0x14c0), 0x400},
+                                   {"inst", inst, 0x200},         {"arch", arch, 0x100},
+                                   {"bound", q(arch + 0x20), 0x100}, {"ped", q(veh + 0xca8), 0x1a00},
+                                   {"tls", tid == veh_tid && g_tls_slots[0] != (uint64_t)g_tls_block ? g_tls_slots[0] : 0,
+                                    sizeof g_tls_block}};
+  };
+  size_t accessed = 0;
   alignas(16) static uint8_t job_copy[0x110];
   static uint32_t counter;
   static uint16_t index;
   static uint64_t array;
   static uint8_t out_flag;
   std::map<std::string, uint64_t> ran, stops;
-  const itimerval watchdog = {{0, 0}, {trace_out ? 120 : 0, trace_out ? 0 : 300000}}, off = {};
+  const itimerval watchdog = {{0, 0}, {trace_out || access_out ? 120 : 0, trace_out || access_out ? 0 : 300000}},
+                  off = {};
   std::set<uint64_t> executed;
   std::set<std::pair<uint64_t, uint64_t>> icalls;
   for (auto& c : events) {
@@ -608,6 +649,14 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     g_port_jobs.clear();
     tse::veh::gRandSeed = wine_rand_seed();
     bool port = lifted && kPorts.count(rva);
+    bool logged = access_out && !port;
+    if (logged) {
+      std::vector<std::pair<uint64_t, uint64_t>> ranges = m.runs;
+      ranges.insert(ranges.end(), g_extra.begin(), g_extra.end());
+      ranges.push_back({g_writable[0].lo, g_writable[0].hi});  // .data; .tls, .xbld and .idata are not GTA state
+      access_begin(ranges);
+    }
+    g_tracing = traced;
     g_in_call = true;
     g_port_running = port;
     volatile bool unreached = port && sigsetjmp(g_port_jmp, 1) != 0;
@@ -625,6 +674,10 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     setitimer(ITIMER_REAL, &off, nullptr);
     g_in_call = false;
     g_port_running = false;
+    if (logged) {
+      access_stop();
+      access_write(access_out, accessed++, c, memory_dumps(*c.pre), roots(c.pre->tid));
+    }
     if (port) wine_rand_seed() = tse::veh::gRandSeed;
     if (traced && !faulted) {
       executed.insert(g_steps.begin(), g_steps.end());
@@ -665,6 +718,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
                  (unsigned long)w.compared, (unsigned long)w.frame, w.got, w.want);
   std::fclose(f);
   if (trace_out) writeTrace(trace_out, executed, icalls);
+  if (access_out) std::fclose(access_out);
   std::printf("loop: %zu events, %lu word compares, %lu differ, %zu words differ at least once -> %s\n", events.size(),
               (unsigned long)compared, (unsigned long)differ, diff.size(), out);
   return 0;
@@ -686,6 +740,7 @@ int main(int argc, char** argv) {
   const char* trace_out = nullptr;
   const char* touched_out = nullptr;
   const char* loop_out = nullptr;
+  const char* access_out = nullptr;
   const char* watch = nullptr;
   bool port = false, lifted = false, bindings = false;
   for (int i = 3; i < argc; i += 2) {
@@ -715,6 +770,7 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--trace")) trace_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--touched")) touched_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--loop")) loop_out = argv[i + 1];
+    else if (!std::strcmp(argv[i], "--access")) access_out = argv[i + 1];
     else if (!std::strcmp(argv[i], "--watch")) watch = argv[i + 1];
     else if (!std::strcmp(argv[i], "--lifted")) {
       lifted = true;
@@ -794,7 +850,9 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no translation of %#lx\n", (unsigned long)rva);
     return 2;
   }
-  if (loop_out) return runLoop(rec, snap, iat, iat_bound, loop_out, lifted, watch, trace_out, hook);
+  if (loop_out)
+    return runLoop(rec, snap, iat, iat_bound, loop_out, lifted, watch, trace_out, hook,
+                   access_out ? std::fopen(access_out, "w") : nullptr);
   std::map<uint64_t, uint64_t> port_unreached;
   size_t calls_faulted = 0;
   uint64_t port_calls = 0;

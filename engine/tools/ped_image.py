@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """ped_image.py GTA5_Enhanced.exe [--emit OUT] ACCESS_FILE...: the GTA-layout object graph the ped physics translations read, from
-tse_ped_dump_trace --loop --access logs of recordings of one session (heap addresses are that game process's).
+tse_ped_dump_trace --loop --access logs of recordings of one session (heap addresses are that game process's); the
+vehicle's from tse_vehphys_replay --loop --access logs.
 
 Objects: the call's roots (ped, mover p50, collider, instance, archetype, bound, motion task, the thread's TLS
-block) and every heap address a pointer field read first holds. A read address belongs to the nearest object at or
+block; for a vehicle veh and its wheels w0..w3) and every heap address a pointer field read first holds. A read address belongs to the nearest object at or
 below it (within 0x1a00). Per
 object, per field read first in some call: 'obj <path>+off' (heap pointer), 'img <rva>' (pointer into the image), the
 value when every call read the same 4 bytes, or the number of distinct values. .data words read first: whether the
@@ -15,8 +16,7 @@ import sys
 
 LIVE_BASE_SPAN = 0x6000000
 ROOT_SIZE = {"ped": 0x1a00, "p50": 0x100, "col": 0x400, "inst": 0x200, "arch": 0x100, "bound": 0x100, "task": 0x400,
-             "tls": 0x15ce8}
-ROOTS = tuple(ROOT_SIZE)
+             "tls": 0x15ce8, "veh": 0x2000, "w0": 0x300, "w1": 0x300, "w2": 0x300, "w3": 0x300}
 
 
 def exe_data(path):
@@ -52,7 +52,7 @@ def main():
                 calls += 1
                 kv = dict(zip(f[2::2], f[3::2]))
                 base = int(kv["base"], 16)
-                for k in ROOTS:
+                for k in ROOT_SIZE.keys() & kv.keys():
                     roots.setdefault(k, collections.Counter())[int(kv[k], 16)] += 1
             elif f[0] == "P":
                 pages.setdefault(int(f[1], 16), bytes.fromhex(f[2]))
