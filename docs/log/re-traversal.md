@@ -221,3 +221,16 @@ Owns `docs/re/abilities/`, `re/specs/abilities/`, `re/statedump.py`, `port/abili
 - Offline tse_game `data/scratch/abilities/tsegame/run6`: glide f33..330 (13 -> 39 m/s horizontal, -6 -> -31
   m/s vertical, close to MSM2's neutral glide in wings6), RT swing out at f331. rt_forward and zip_test runs
   unchanged; air_host 54112 / 0.
+
+## 2026-10-01 abilities: HTM input update, wings host on wings7
+
+- HTM input update 0x113d250 ported (`port/state/tm_input.cpp`, `msm2/tm_input.h`); `abilities_tm_input` on
+  dev wings7 + buttons1: 4,428 calls, 254,347 checks, 0 mismatches (whole TM 0xbc0 after each call, callee
+  arguments). HTM `+0xa0` (named stateTime) is written by this update every frame: 0, or the sprint toggle time
+  (setting 0x59, off in the recordings).
+- Bindings from dev buttons1 (`harness/pads/abilities/buttons.pad`): RT kSwing 0xcd07a28 / kWallRun 0x74465ea1 /
+  kSprint 0x83646ce7, LT kAim 0x514d1888, A kJump 0xd69724b0; kTrickMode is blocked on the ground.
+- `abilities_web_wings` on wings7: 138,629 checks, 0 mismatches; `abilities_wings_host` on wings7: 84,206 checks,
+  0 mismatches (c3f4f90). Findings in `docs/re/abilities/web-wings.md` (Host): per-glide driver allocation, anim
+  graph clip variants, update dt clock +0x8 vs check dt +0x20, WallGrasp/WallRun exits.
+

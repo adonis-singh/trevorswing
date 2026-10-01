@@ -295,7 +295,7 @@ Linux). Frame order measured in dev wings6 (874 glide frames):
   transforms differ from the update's).
 
 Host answers: configs, perk data, clip data, anim params and settings from `data/gta/tuning/wings.twt`
-(`gta/plugin/tools/wings_tuning.py`, format TSWNG001, snapshot of dev wings5/6); updraft, push and view
+(`gta/plugin/tools/wings_tuning.py`, format TSWNG003, snapshot of dev wings7 + wings6); updraft, push and view
 volumes, wind and the high-altitude zone are absent; the slipstream sample 0x102c870 returns its input (it
 did on all 2622 calls in wings6); the TM writes 0x113a530, 0x113a610, 0x113a520 go to the shared HTM; the
 enter time sits at driver `+0xe0` as in MSM2's State base; the ability table is idle; game setting 0x5a comes
@@ -306,11 +306,36 @@ STAND-INs: camera leveling and shakes, audio, render parameters, rewards, events
 issue time through `World::sweep`. The rest comes from the host through `WingsHost` (input, anim graph
 phase, air state, dropoff hunter, swing tracker carry, landing prediction, exit states).
 
+Measured in dev wings7 (5 glides):
+
+- The driver is allocated per glide (4 different addresses over 5 glides). What OnEnter does not write is the
+  allocation's old content, not state from the previous glide.
+- 0x143d2a0 requests a clip through AnimGraph_Request 0x28c7080 and reads the clip entity the graph resolves.
+  A requested hash can resolve to different variants: 0xe959fe1e has two, with WingsuitEnableAnimVars
+  (+0x714, +0x718) = (0.5333, 1.25) or (0.7333, 1.6) and exit phases 0.667666 / 0.667653. Same pad, same
+  request: wings6 picked A,A,A,B,A and wings7 B,B,B,A,B. The pick is the graph's (not the glide's input).
+  Clips without vars leave +0x718 unwritten.
+- The update's dt is the frame dt 0xc10e6e8 (clock +0x8); CheckTransitions' hold timer `+0x554` adds the input
+  dt 0xc10e700 (clock +0x20). They differ in wings7.
+- Byte 0x99e838c (OnEnter's ForceEnterAnim) is 1 in `.data` and in every recording.
+- Driver `+0x28` and `+0x34` are engine handles that change between glide calls, outside the glide's
+  functions.
+- OnEnter's data `+0x00..+0x23` is an engine header (tag 0x721b476d, per-transition ids, id byte `+0x21`, which
+  lands in driver `+0xe9` and `+0x100`); from `+0x24` it is the glide request.
+- 4 of the 5 glides end in WallGrasp (HTM vf205 0x112c300, HeroStateWallGrasp; 1) or WallRun (+0x5c8; 3).
+- HTM `+0xae6` (set by the glide start) is cleared by the HTM input update 0x113d250 when `+0xaec` runs out;
+  0x1139290 (the check's TmCanDodge) reads it.
+
 Offline check `tests/abilities/wings_host_test.cpp` (`abilities_wings_host`): one HostWings chained over
-each session, every recorded glide start, check, update and issue in order; the WingsHost side and the live
-HTM regions come from the recording, each sweep is checked against the game's and answered with the hit
-the game's collider read for it the next frame; the driver is compared after each call with pointer and
-handle words masked. Needs the glide start hooks (dev wings7 or later).
+each session, every recorded glide start, check, update and issue in order. Each enter() starts from the
+recorded pre-OnEnter driver (`HostWings::setDriver`). The WingsHost side (input, anim graph phase and clip
+variant, air state, dropoff hunter, swing tracker, exit states), the HTM after each input update 0x113d250
+(`abilities_tm_input` verifies that update) and the live HTM regions come from the recording; the TM bytes the
+glide writes (`+0xae0`, `+0xae4`, `+0xae6`, `+0xaec`, `+0xb1d`) are compared with the next input update's
+starting TM. Each sweep is checked against the game's and answered with the hit the game's collider read for it
+the next frame; the driver is compared after each call with pointer and handle words masked. Exits to HTM
+slots the host declines (states it does not have) are counted. dev wings7: 869 starts, 5 entered, 816 updates,
+812 checks, 84,206 checks, 0 mismatches; 1 WallGrasp and 3 WallRun exits.
 
 In the ported host (`ported.cpp`, b394ab4) `Ported` is the `WingsHost`: the air CheckTransitions slot
 (`AirHooks::wingsuitGlide`, `AirDriver::Result::Glide`) and the swing slot `WingsuitGlide(flags)` call
@@ -324,7 +349,7 @@ direction, `+0x760` stick direction, `+0x79c` stick or camera, `+0x7a8` velocity
 the air component's vf+0xe0 0x12dce10 reads the processor's landing prediction (`+0x3a4` time to land,
 `+0x3a8` second time, from 0x1455380 in batch A 0x12df410), answered as the ballistic time to the probed
 ground; glide mover `+0x444`/`+0x6e0` = probed height, `+0x716` = 0 within 0.3 m of the ground else 2, no
-contact; no glide anim graph (phase 0, nothing pending); swing carry 0 (tracker not ported).
+contact; no glide anim graph (phase 0, nothing pending, clip variant 0); swing carry 0 (tracker not ported).
 
 ## Porting order
 
