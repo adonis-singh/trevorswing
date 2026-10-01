@@ -994,7 +994,7 @@ def main():
     bodies = prog.lift_all()
     cty = {"ptr": "const void*", "f32": "float", "u64": "uint64_t", "u32": "uint32_t"}
     plist, init = [], []
-    for p in params.split(","):
+    for p in params.split(",") if params else []:
         where, ty = p.split(":")
         nm = f"a_{where}"
         plist.append(f"{cty[ty]} {nm}")
