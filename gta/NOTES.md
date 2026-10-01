@@ -85,8 +85,8 @@ Runtime in the host (`gta/plugin/src/msm2host/anim.cpp`, docs/anim.md section 5)
 
 ## (b) Vehicles, attachment, ped reactions
 
-Scripts: `gta/harness/demo_vehicles.py` (log `data/gta/vehicles_demo.log`), `gta/harness/demo_peds.py`
-(log `data/gta/peds_demo.log`).
+Scripts: `gta/harness/demo_peds.py` (log `data/gta/peds_demo.log`). The vehicle findings below came from the
+pre-port plugin rope drive and `demo_vehicles.py`, both removed (log `data/gta/vehicles_demo.log`).
 
 ### Impulses: `APPLY_FORCE_TO_ENTITY(e, 1 /*impulse*/, fx, fy, fz, 0,0,0, 0, false, true, massRelative, false, true)`
 

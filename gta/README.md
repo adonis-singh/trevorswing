@@ -31,8 +31,6 @@ gta/harness/gta.sh key Return | keydown alt | keyup alt
 gta/harness/gta.sh reload               # build.sh, then hot-reload the core DLL (2 frames, game keeps running)
 python3 gta/harness/gtactl.py state     # any control-channel command, see below
 python3 gta/harness/demo_raycast.py     # buildings, spawned car, live traffic
-python3 gta/harness/demo_swing.py --shots --timescale 0.35 [--ik]
-python3 gta/harness/demo_vehicles.py    # impulses, rope/attach to helicopter, rope to car
 python3 gta/harness/demo_peds.py        # ped reactions
 python3 gta/harness/demo_host.py        # host adapter: portcheck, pad, attachdb, Jump/Fall -> swing handover + clips, traffic rays
 python3 gta/harness/fall_swing.py       # free fall into swing: Legion drops, roof jump, heli bail, GTA-only and traversal drops; video, audio, CSV
@@ -47,7 +45,6 @@ python3 gta/harness/oracle_shots.py [--cameras ..] [--times 0800,..] [--weathers
 python3 gta/harness/padsweep.py         # injected stick/trigger value vs what GTA reports (dead zone)
 python3 gta/harness/demo_crossgame.py [car ped truck heli shock wanted]   # docs/cross-game.md evidence
 python3 gta/harness/ipl_state.py        # IS_IPL_ACTIVE for the volumes IPL groups -> data/gta/ipl_state.json
-python3 gta/harness/swing_sim.py        # offline swing path search on data/gta/heights_legion.json
 gta/harness/gta.sh stop                 # kills our gamescope by PID, then wineserver -k for the gta5 prefix
 ```
 
@@ -87,9 +84,9 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 
 - Requests: the harness appends `"<id> <command> <args...>\n"` to `in.txt`. The plugin reads new complete lines
   once per frame, starting from the end of the file at load time.
-- Replies: the plugin appends `"<id> <ok|err> <payload>\n"` to `out.txt` and flushes. Deferred commands (tp, arc,
-  wait_*, spawn_*, anim, force) reply on a later frame. Events use id 0: `0 evt started frame=.. version=..`,
-  `0 evt landed pos=x,y,z frame=.. contacts=..`.
+- Replies: the plugin appends `"<id> <ok|err> <payload>\n"` to `out.txt` and flushes. Deferred commands (tp,
+  spawn_*, anim, force) reply on a later frame. Events use id 0: `0 evt started frame=.. version=..`,
+  `0 evt fatal frame=.. <what>`.
 - Payloads are `key=value` pairs separated by spaces; vectors are `x,y,z`. `gtactl.send(cmd)` returns the payload
   and raises on `err`; `gtactl.parse()` turns it into a dict.
 - Per-frame log: `log <name>` writes `data/gta/ctl/<name>.csv` with
@@ -99,7 +96,7 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 | command | effect / reply |
 |---|---|
 | `ping` | `pong frame= version=` |
-| `state` | `pos vel heading model char health in_vehicle in_air ragdoll mode wanted clock weather switching control frame` |
+| `state` | `pos vel heading model char health in_vehicle in_air falling ragdoll wanted clock weather switching control frame` |
 | `tp x y z [h]` | freeze, teleport, load scene (r=200), unfreeze; replies when loaded |
 | `time h m [s] [freeze]`, `weather NAME\|clear` | clock and weather override |
 | `freeze 0/1` | static world for oracle shots: no ambient peds/vehicles (cleared 3 km around player and camera), clock paused, no wind, player hidden and frozen |
@@ -108,13 +105,6 @@ Directory `$TREVORSWING_CTL` (`data/gta/ctl/`), passed through umu/pressure-vess
 | `trace e n` | per frame for n frames: `frame:dpos:vel:rotvel:rot;...` of entity e |
 | `god 0/1`, `wanted n`, `maxwanted n`, `hud 0/1`, `ragdoll 0/1` | player flags |
 | `log name\|off` | per-frame CSV |
-| `launch vx vy vz` | ragdoll off, physical flight (plugin integrates gravity, GTA collides) until landing |
-| `arc x y z apex seconds` | kinematic parabola to the target; replies `arc_done`, then physical flight |
-| `rope px py pz [len]` | physical rope to a world point (len defaults to the current distance) |
-| `rope_entity e ox oy oz [len]` | rope to an offset in an entity's frame, pivot re-read every frame |
-| `release` | rope to free flight with the current velocity |
-| `wait_apex`, `wait_landed` | reply when vertical velocity <= 0 / after landing (ragdoll re-enabled) |
-| `drive_off` | stop driving, ragdoll on |
 | `ray x1 y1 z1 x2 y2 z2 [flags [opts]]` | LOS probe: `hit pos normal dist material entity type kind model name` |
 | `ray_to_entity e [dx dy dz [flags opts]]`, `ray_cam dist [flags]` | probes toward an entity / along the camera |
 | `clear_lines` | debug lines (red hit + blue normal, green miss) are drawn for 600 frames |

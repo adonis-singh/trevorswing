@@ -123,7 +123,7 @@ void Host::exit(const char* why) {
     lastExit_ = why;
 }
 
-void Host::tick(bool canEnter) {
+void Host::tick() {
     applyInjection();
     cross_.frame();
     Ped p = player();
@@ -149,17 +149,17 @@ void Host::tick(bool canEnter) {
         float height = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p);
         GVec vel = g(ENTITY::GET_ENTITY_VELOCITY(p));
         float fallSpeed = std::fmax(0.0f, -vel.z);
-        bool hold = enabled && canEnter && airborne && height > gtaImpactHeight(fallSpeed) + fallSpeed * kHoldLead;
+        bool hold = enabled && airborne && height > gtaImpactHeight(fallSpeed) + fallSpeed * kHoldLead;
         if (hold != fallHold_) PED::SET_PED_CAN_RAGDOLL(p, !hold);
         fallHold_ = hold;
-        if (enabled && canEnter) {
+        if (enabled) {
             GVec pos = g(ENTITY::GET_ENTITY_COORDS(p, true));
             voice_.frame(p, {pos.z, vel.z, height, airborne, false, airPrev_ && !airborne, false, freefall});
         } else {
             voice_.idle(p);
         }
         airPrev_ = airborne;
-        bool ready = enabled && canEnter && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
+        bool ready = enabled && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
         if (ready && press) enter(nullptr);

@@ -39,12 +39,6 @@ float len(V3 a) { return std::sqrt(dot(a, a)); }
 V3 v3(const Vector3& a) { return {a.x, a.y, a.z}; }
 constexpr float kDeg = 3.14159265358979f / 180.0f;
 
-// GTA heading: degrees, 0 = +Y (north), counter-clockwise.
-float headingOf(float dx, float dy) {
-    float h = std::atan2(-dx, dy) / kDeg;
-    return h < 0 ? h + 360.0f : h;
-}
-
 V3 dirFromRot(V3 rotDeg) {
     float p = rotDeg.x * kDeg, yaw = rotDeg.z * kDeg;
     return {-std::sin(yaw) * std::cos(p), std::cos(yaw) * std::cos(p), std::sin(p)};
@@ -78,43 +72,6 @@ struct Task {
 };
 std::vector<Task> g_tasks;
 
-// ---------------------------------------------------------------- driving
-
-enum class Mode { None, Arc, Rope, Free };
-const char* modeName(Mode m) {
-    switch (m) {
-        case Mode::None: return "none";
-        case Mode::Arc: return "arc";
-        case Mode::Rope: return "rope";
-        case Mode::Free: return "free";
-    }
-    return "?";
-}
-
-struct {
-    Mode mode = Mode::None;
-    // arc (kinematic)
-    V3 a{}, b{};
-    float apex = 0, dur = 1, t = 0;
-    long arcId = 0;
-    // rope and free flight (physical): GTA's in-air controller brakes a non-ragdoll ped's horizontal velocity
-    // at ~31.6 m/s^2, so the velocity is integrated here and set every frame; GTA resolves collisions.
-    V3 pivot{};
-    Entity pivotEntity = 0;  // rope_entity: pivot follows this entity at pivotOffset (entity frame)
-    V3 pivotOffset{};
-    float ropeLen = 0;
-    V3 vel{};
-    V3 prevPos{};
-    int freeFrames = 0;
-    int steps = 0;
-    int contacts = 0;
-    bool ragdollEnabled = true;
-} g_drive;
-
-constexpr float kGravity = 9.81f;
-// A frame whose actual displacement differs from the set velocity by more than this (m/s) was blocked by collision.
-constexpr float kContactDv = 4.0f;
-
 Hash g_trevor, g_michael, g_franklin;
 Cam g_cam = 0;
 bool g_hud = true;
@@ -143,88 +100,6 @@ void setRagdoll(bool on) {
     PED::SET_PED_CAN_RAGDOLL(p, on);
     PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(p, on);
     PED::SET_PED_RAGDOLL_ON_COLLISION(p, false);
-    g_drive.ragdollEnabled = on;
-}
-
-void startPhysical(Mode mode, V3 vel) {
-    g_drive.mode = mode;
-    g_drive.vel = vel;
-    g_drive.prevPos = v3(ENTITY::GET_ENTITY_COORDS(player(), true));
-    g_drive.freeFrames = 0;
-    g_drive.steps = 0;
-}
-
-// Integrates gravity into the driven velocity; if last frame's motion was blocked, takes the measured velocity.
-V3 physicalStep(Ped p, float dt) {
-    V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
-    V3 measured = (pos - g_drive.prevPos) * (1.0f / dt);
-    if (g_drive.steps++ > 0 && len(measured - g_drive.vel) > kContactDv) {
-        g_drive.vel = measured;
-        ++g_drive.contacts;
-    }
-    g_drive.prevPos = pos;
-    g_drive.vel.z -= kGravity * dt;
-    return pos;
-}
-
-void driveTick() {
-    Ped p = player();
-    float dt = MISC::GET_FRAME_TIME();
-    switch (g_drive.mode) {
-        case Mode::None: break;
-        case Mode::Arc: {
-            g_drive.t += dt;
-            float s = std::fmin(g_drive.t / g_drive.dur, 1.0f);
-            V3 d = g_drive.b - g_drive.a;
-            V3 pos = g_drive.a + d * s;
-            pos.z += 4.0f * g_drive.apex * s * (1.0f - s);
-            V3 vel = d * (1.0f / g_drive.dur);
-            vel.z += 4.0f * g_drive.apex * (1.0f - 2.0f * s) / g_drive.dur;
-            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, pos.x, pos.y, pos.z, false, false, false);
-            ENTITY::SET_ENTITY_VELOCITY(p, vel.x, vel.y, vel.z);
-            ENTITY::SET_ENTITY_HEADING(p, headingOf(d.x, d.y));
-            if (s >= 1.0f) {
-                reply(g_drive.arcId, "ok", "arc_done pos=" + fmtv(pos) + " vel=" + fmtv(vel));
-                startPhysical(Mode::Free, vel);
-            }
-            break;
-        }
-        case Mode::Rope: {
-            if (g_drive.pivotEntity)
-                g_drive.pivot = v3(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
-                    g_drive.pivotEntity, g_drive.pivotOffset.x, g_drive.pivotOffset.y, g_drive.pivotOffset.z));
-            V3 pos = physicalStep(p, dt);
-            V3 r = pos - g_drive.pivot;
-            float l = len(r);
-            V3 n = r * (1.0f / l);
-            V3& vel = g_drive.vel;
-            if (l >= g_drive.ropeLen) {
-                float radial = dot(vel, n);
-                if (radial > 0) vel = vel - n * radial;
-                // Baumgarte term pulls the ped back onto the rope length over ~5 frames.
-                vel = vel - n * ((l - g_drive.ropeLen) / (5.0f * dt));
-            }
-            ENTITY::SET_ENTITY_VELOCITY(p, vel.x, vel.y, vel.z);
-            if (vel.x * vel.x + vel.y * vel.y > 0.01f) ENTITY::SET_ENTITY_HEADING(p, headingOf(vel.x, vel.y));
-            break;
-        }
-        case Mode::Free: {
-            V3 pos = physicalStep(p, dt);
-            ++g_drive.freeFrames;
-            // IS_ENTITY_IN_AIR stays 0 for a flying ped; the ped origin sits ~1 m above its feet when standing.
-            if (g_drive.freeFrames > 5 && g_drive.vel.z <= 0 && ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p) < 1.3f) {
-                setRagdoll(true);
-                g_drive.mode = Mode::None;
-                ENTITY::SET_ENTITY_VELOCITY(p, g_drive.vel.x, g_drive.vel.y, 0);
-                reply(0, "evt", "landed pos=" + fmtv(pos) + fmt(" frame=%d contacts=%d", MISC::GET_FRAME_COUNT(), g_drive.contacts));
-                break;
-            }
-            ENTITY::SET_ENTITY_VELOCITY(p, g_drive.vel.x, g_drive.vel.y, g_drive.vel.z);
-            if (g_drive.vel.x * g_drive.vel.x + g_drive.vel.y * g_drive.vel.y > 0.01f)
-                ENTITY::SET_ENTITY_HEADING(p, headingOf(g_drive.vel.x, g_drive.vel.y));
-            break;
-        }
-    }
 }
 
 // QueryPerformanceCounter in microseconds: Wine's counter is the host CLOCK_MONOTONIC(_RAW), so harness
@@ -255,12 +130,12 @@ void logTick() {
     }
     V3 cam = v3(CAMERA::GET_FINAL_RENDERED_CAM_COORD());
     V3 camRot = v3(CAMERA::GET_FINAL_RENDERED_CAM_ROT(2));
-    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%s,%.3f,%.3f,%.3f,%u,%d,"
+    fprintf(g_csv, "%d,%d,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%.3f,%s,%.3f,%.3f,%.3f,%u,%d,"
                    "%.4f,%s,%d,%.4f,%d,%d,%d,%d,%d,%lld,%s,%d,%s,%s,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%.3f\n",
             MISC::GET_FRAME_COUNT(), MISC::GET_GAME_TIMER(), MISC::GET_FRAME_TIME(), pos.x, pos.y, pos.z, vel.x,
             vel.y, vel.z, ENTITY::GET_ENTITY_HEADING(p), rot.x, rot.y, rot.z, ENTITY::IS_ENTITY_IN_AIR(p),
             PED::IS_PED_RAGDOLL(p), PED::CAN_PED_RAGDOLL(p), ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(p),
-            modeName(g_drive.mode), g_host.active() ? hf.out.state : "gta", hf.pad.rt, hf.pad.lx, hf.pad.ly,
+            g_host.active() ? hf.out.state : "gta", hf.pad.rt, hf.pad.lx, hf.pad.ly,
             hf.pad.buttons, g_host.active() && hf.out.line, hf.out.anim.swingTime, clip, playing,
             playing ? ENTITY::GET_ENTITY_ANIM_CURRENT_TIME(p, an.dict(), an.clip()) : -1.0f,
             AUDIO::IS_ANY_SPEECH_PLAYING(p), AUDIO::IS_AMBIENT_SPEECH_PLAYING(p), PED::IS_PED_FALLING(p),
@@ -306,10 +181,6 @@ void drawTick() {
     if (!g_holdDict.empty())
         ENTITY::SET_ENTITY_ANIM_CURRENT_TIME(player(), g_holdDict.c_str(), g_holdClip.c_str(), g_holdPhase);
     if (g_ikIndex) PED::SET_IK_TARGET(player(), g_ikIndex, 0, 0, g_ikTarget.x, g_ikTarget.y, g_ikTarget.z, 0, 100, 100);
-    if (g_drive.mode == Mode::Rope) {
-        V3 hand = v3(PED::GET_PED_BONE_COORDS(player(), 57005, 0, 0, 0));  // SKEL_R_Hand
-        GRAPHICS::DRAW_LINE(hand.x, hand.y, hand.z, g_drive.pivot.x, g_drive.pivot.y, g_drive.pivot.z, 255, 255, 255, 255);
-    }
 }
 
 // Each ray is drawn for 600 frames: red to the hit plus a 1 m blue normal, or green when nothing was hit.
@@ -353,10 +224,10 @@ std::string stateString() {
     V3 vel = v3(ENTITY::GET_ENTITY_VELOCITY(p));
     Hash model = ENTITY::GET_ENTITY_MODEL(p);
     return fmt("pos=%s vel=%s heading=%.3f model=0x%08X char=%s health=%d in_vehicle=%d in_air=%d falling=%d ragdoll=%d "
-               "mode=%s wanted=%d clock=%02d:%02d:%02d weather=0x%08X switching=%d control=%d frame=%d",
+               "wanted=%d clock=%02d:%02d:%02d weather=0x%08X switching=%d control=%d frame=%d",
                fmtv(pos).c_str(), fmtv(vel).c_str(), ENTITY::GET_ENTITY_HEADING(p), model, charName(model).c_str(),
                ENTITY::GET_ENTITY_HEALTH(p), PED::IS_PED_IN_ANY_VEHICLE(p, false), ENTITY::IS_ENTITY_IN_AIR(p),
-               PED::IS_PED_FALLING(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p), PED::IS_PED_RAGDOLL(p), modeName(g_drive.mode), PLAYER::GET_PLAYER_WANTED_LEVEL(pl),
+               PED::IS_PED_FALLING(p) || PED::IS_PED_IN_PARACHUTE_FREE_FALL(p), PED::IS_PED_RAGDOLL(p), PLAYER::GET_PLAYER_WANTED_LEVEL(pl),
                CLOCK::GET_CLOCK_HOURS(), CLOCK::GET_CLOCK_MINUTES(), CLOCK::GET_CLOCK_SECONDS(),
                MISC::GET_PREV_WEATHER_TYPE_HASH_NAME(), STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS(),
                PLAYER::IS_PLAYER_CONTROL_ON(pl), MISC::GET_FRAME_COUNT());
@@ -560,61 +431,9 @@ void handle(long id, const std::vector<std::string>& a) {
             std::string path = g_dir + "\\" + a[1] + ".csv";
             g_csv = fopen(path.c_str(), "wb");
             if (!g_csv) throw std::runtime_error("cannot open " + path);
-            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,mode,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov\n");
+            fprintf(g_csv, "frame,game_ms,dt,x,y,z,vx,vy,vz,heading,rx,ry,rz,in_air,ragdoll,can_ragdoll,height,host,rt,lx,ly,buttons,line,swing_time,anim_clip,anim_playing,anim_time,speech_any,speech_amb,falling,para,on_foot,qpc_us,voice,pain,anim_blend,anim_weights,cam_x,cam_y,cam_z,cam_rx,cam_ry,cam_rz,cam_fov\n");
         }
         reply(id, "ok", a[1]);
-    } else if (c == "launch") {
-        setRagdoll(false);
-        V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, pos.x, pos.y, pos.z + 0.5f, false, false, false);
-        g_drive.contacts = 0;
-        startPhysical(Mode::Free, {f(a, 1), f(a, 2), f(a, 3)});
-        ENTITY::SET_ENTITY_VELOCITY(p, g_drive.vel.x, g_drive.vel.y, g_drive.vel.z);
-        reply(id, "ok", "launch vel=" + fmtv(g_drive.vel));
-    } else if (c == "arc") {
-        setRagdoll(false);
-        g_drive.a = v3(ENTITY::GET_ENTITY_COORDS(p, true));
-        g_drive.b = {f(a, 1), f(a, 2), f(a, 3)};
-        g_drive.apex = f(a, 4);
-        g_drive.dur = f(a, 5);
-        g_drive.t = 0;
-        g_drive.arcId = id;
-        g_drive.mode = Mode::Arc;
-    } else if (c == "rope" || c == "rope_entity") {
-        // rope px py pz [len] | rope_entity e ox oy oz [len]
-        setRagdoll(false);
-        size_t lenArg = 4;
-        g_drive.pivotEntity = 0;
-        if (c == "rope_entity") {
-            g_drive.pivotEntity = n(a, 1);
-            g_drive.pivotOffset = {f(a, 2), f(a, 3), f(a, 4)};
-            g_drive.pivot = v3(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(
-                g_drive.pivotEntity, g_drive.pivotOffset.x, g_drive.pivotOffset.y, g_drive.pivotOffset.z));
-            lenArg = 5;
-        } else {
-            g_drive.pivot = {f(a, 1), f(a, 2), f(a, 3)};
-        }
-        V3 pos = v3(ENTITY::GET_ENTITY_COORDS(p, true));
-        g_drive.ropeLen = a.size() > lenArg ? f(a, lenArg) : len(pos - g_drive.pivot);
-        bool flying = g_drive.mode == Mode::Free || g_drive.mode == Mode::Rope;
-        startPhysical(Mode::Rope, flying ? g_drive.vel : v3(ENTITY::GET_ENTITY_VELOCITY(p)));
-        reply(id, "ok", fmt("rope len=%.3f vel=", g_drive.ropeLen) + fmtv(g_drive.vel));
-    } else if (c == "release") {
-        if (g_drive.mode != Mode::Rope) throw std::runtime_error("release without rope");
-        startPhysical(Mode::Free, g_drive.vel);
-        reply(id, "ok", stateString());
-    } else if (c == "wait_landed") {
-        g_tasks.push_back({id, [id]() {
-                               if (g_drive.mode != Mode::None) return false;
-                               reply(id, "ok", stateString());
-                               return true;
-                           }});
-    } else if (c == "wait_apex") {
-        g_tasks.push_back({id, [id]() {
-                               if (g_drive.mode != Mode::Free || g_drive.vel.z > 0) return false;
-                               reply(id, "ok", stateString());
-                               return true;
-                           }});
     } else if (c == "anim_hold") {
         // anim_hold dict clip phase | anim_hold off: the clip must already be playing (anim ...)
         if (a.at(1) == "off") {
@@ -632,10 +451,6 @@ void handle(long id, const std::vector<std::string>& a) {
         reply(id, "ok", "");
     } else if (c == "clear_lines") {
         g_lines.clear();
-        reply(id, "ok", "");
-    } else if (c == "drive_off") {
-        g_drive.mode = Mode::None;
-        setRagdoll(true);
         reply(id, "ok", "");
     } else if (c == "ray") {
         reply(id, "ok", raycast({f(a, 1), f(a, 2), f(a, 3)}, {f(a, 4), f(a, 5), f(a, 6)}, a.size() > 7 ? n(a, 7) : -1,
@@ -1083,8 +898,7 @@ extern "C" __declspec(dllexport) int core_tick() {
             else
                 ++i;
         }
-        g_host.tick(g_drive.mode == Mode::None);
-        driveTick();
+        g_host.tick();
         drawTick();
         if (!g_hud) {
             HUD::HIDE_HUD_AND_RADAR_THIS_FRAME();
@@ -1104,7 +918,6 @@ extern "C" __declspec(dllexport) int core_tick() {
 extern "C" __declspec(dllexport) void core_shutdown() {
     RemoveVectoredExceptionHandler(g_faultHandler);
     g_host.shutdown();
-    if (g_drive.mode != Mode::None) setRagdoll(true);
     if (g_cam) {
         CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
         CAMERA::DESTROY_CAM(g_cam, false);
