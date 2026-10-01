@@ -607,6 +607,78 @@ perch the mover offsets and lens FOV of a frame come from this second Blend / Ou
   3.66); its velocity `+0x58` is zeroed when that choice (`+0x5c`) changes.
 - Block ctrl+0x170 floats 4-12 = three copies of (`+0x54` * dir.x, dir.y, `+0x54` * dir.z).
 
+## 5a. Host camera (gta/plugin/src/msm2host/camera.{h,cpp}, camera-port, 2026-10-01)
+
+`msm2host::HostCamera` runs the port in MSM2's order with the engine behind a `CameraWorld`. It owns the
+FollowController, the mover, the camera matrix, the lens FOV, the collision component, the Follower modifier
+and the applied camera settings. `tests/camhost/camera_host` drives it in a closed loop over a recording
+(state carried from call to call, engine reads replayed). It prints, per field, the words it had to copy in
+from the recording before a call: those are the writes the host does not make yet.
+
+Order per frame: `update()` = settings choice 0x1062ef0, then FollowController::Update 0xf7ee30 (Output
+0xf7be60 runs inside it); then `frameA()` (0x9999c0) and `frameB()` (0x999a50). CameraEnter 0x105ea30
+(HeroStateSwingLocal_OnEnter) = `enter()`: FollowController::Update (xmm1 = 0.001 is not read), then the
+settings choice; the caller then sets cm+0x80 = 1, cm+0x84 = 2.
+
+HeroCameraManager API on the Follower of cm+0x1a8 (port/camera/follower_api.cpp; each does nothing without a
+Follower; 0x1060870 acts on cm+0x1ac too):
+
+| Wrapper | Follower method | Effect |
+|---|---|---|
+| 0x10611f0 | 0x9abda0 | pitch override +0x468, owner +0x478 |
+| 0x1061260 | 0x9abdb0 | speed / accel / decel overrides +0x46c..0x474, when owner is 0 or matches |
+| 0x105c440 | 0x9abac0 | the four overrides = 1e30, owner = 0, when owner is 0 or matches |
+| 0x105f7f0 | 0x9abc80 | input_time = game time 0x14c10e6e0 |
+| 0x1061950 | 0x9abde0 | input_time = 0 |
+| 0x105d280 | 0x9abb60 | max(max(t - input_time, 0) - post_input_delay, 0) |
+| 0x105e120 | 0x9abb90 | false unless cm+0x1a8 is the active camera and no override camera (cm+0x220..) is live; then true without a Follower, else 0x105d280 >= 1e-4 |
+| 0x1060cd0 | 0x9abca0 | roll_src +0x44c, roll_gain +0x458 |
+| 0x1060870 | 0x9abcc0 | disable reasons +0x506..0x509, enabled +0x505; reset zeroes tf yaw/pitch acc and sets input_time |
+
+SwingCam's calls, in order: the sub-updates (Pitch reads 0x105e120), 0x1061950 at dive start, 0x105d280,
+then 0x10611f0 + 0x1061260 (pitch and response, owner = global 0x14b1f6c24) or 0x105c440 + 0x105f7f0 on
+deactivation, then 0x9be2c0 (roll target into CameraRollEffect 0xae76390 +0x4c..+0x5c). Output's 0x9bd8a0
+sends out.v[3] to CameraPitchEffect 0xae76290. The two effects change the rendered matrix after the mover
+passes (not ported; the passes overwrite the matrix without reading it).
+
+Camera settings. `FollowCameraUserConfig` assets (0x100 bytes, `camera_config.h`): PitchMin / PitchMax
+(deg), TargetTrackingData (CameraTargetTrackData 0x40), VelocityFollowData (VelocityFollowerData 0x88).
+0x105def0(cm, asset) applies one:
+- cm+0x1318 = asset ID;
+- target tracking part into the CameraTargetBlender (0x3333540);
+- Follower part (0x9884b0): with Enabled, 0x9ab960 copies it into the Follower and creates the Follower
+  first if the camera has none ("Follow Camera Follower"); without Enabled it removes the Follower. This
+  explains the Follower replacements seen in abilities_ground and zip_wall;
+- mover pitch_min / pitch_max (+0x2dc / +0x2e0) = PitchMin / PitchMax in radians, or the overrides at
+  cm+0x12d4 / +0x12d8 when they are not 1e30.
+
+0x1062ef0 chooses the asset (references at [[cm+0x78]+0x80]+0x48):
+- component flag [[cm+0x78]+0x120]+0x68 → +0x240;
+- otherwise hero wingsuit flag (+0x7d0 bit 28) → +0x1e0;
+- otherwise mode 8 → +0x1c0 (camera_SwingFollowUser_Follow) while the object at 0x14b223c48 is a
+  HeroStateSwing, else +0x200 (camera_TraversalAirborne_Follow);
+- otherwise mode 2 → +0x220;
+- otherwise 0x107d9e0: +0x260 with query 0x3603cd0(0xb6c9270, 0x6c), +0x160 with cm+0x3a0, else +0x140
+  (HeroFollowCamConfig).
+
+The chosen asset goes to cm+0x398. When it changes, it is applied unless an override slot (cm+0x2c0..0x2d0,
+the highest non-null wins) is set. Slots are set through 0x1061440 and cleared through 0x105c520. Slot 1 holds
+the camera config volumes (0x1066f40, also in HeroCameraManager::Update); HeroStateSurfBase 0x137e030
+uses another. No slot was used in the test set. Because the choice runs before FollowController::Update, the
+mode it reads is the one of the previous frame. In high_swings the airborne asset follows each release by a
+frame, and the swing asset takes over at CameraEnter.
+
+The camera reset 0x105f0e0 (15 callers: hero states, teleports) runs FollowController::Update with snap,
+resets the blender and the mover (0x99a5c0), and re-applies the current asset. Not in the host yet; in the
+test its FollowController calls count as unported.
+
+Remaining external writes (camera_host on the 01:36 set) cover:
+- controller: swingcam vel_ovr, eb0 / eb8, +0x3e8 / +0x3f0, pivot / position fields, and SwingCam z / jump
+  hold / aim / pitch overrides set by hero states;
+- mover: config swap (+0x50 / +0x58 / +0x60);
+- collision dt / limits;
+- Follower input_time from other 0x105f7f0 callers.
+
 ## 6. Unresolved
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,
@@ -616,7 +688,5 @@ perch the mover offsets and lens FOV of a frame come from this second Blend / Ou
 - Airborne queries replayed in the port: 0x9bf480 (distance query at the actor position), 0xf50bd0,
   0x35137d0 (velocity quaternion).
 - Deadzone / response processing that produces the right stick binding values.
-- Meaning of the three values sent through 0x1061260.
-- Where `FollowCameraUserSwing` (SharedHeroConfig `+0x168`) is selected and read.
 - PostSwingDelay / PostSwingRampTime readers.
 - Name of ClassInfo 0xb24c040.

@@ -2,6 +2,21 @@
 
 ## Handoff
 
+Update 2026-10-01 04:40 (camera-port). Host camera: gta/plugin/src/msm2host/camera.{h,cpp}, the contract is in
+docs/re/swing-camera.md section 5a. HostCamera owns the Follower and the camera settings: the Follower API
+(20741f4), and the FollowCameraUserConfig choice and apply (f7472f4: 0x1062ef0, 0x105def0, 0x9ab960; enter()
+for CameraEnter). tests/camhost/camera_host on the 01:36 set: with the first version (e404a6b), 0 mismatches
+on 18 sessions except zip_wall's 76 perch passes. With the settings version on high_swings + swing_dive, the
+mover, matrix, FOV, modifiers and collision all match (8699 passes). 20 controller mismatches, 79 cam_q and the
+follow_active failures remain. They are the asset switches (the cam_q differences are exactly
+0.25 = the PostInputDelay difference between the swing and airborne assets), which need the new hooks
+cam_settings / cam_sel / cam_slot (committed 04:05 and 04:20; in msm2-harness's NEXT re-record).
+Queued: data/scratch/camera-port/set1.sh records dev/camera-set1 (high_swings pad) and dev/camera-set2
+(zip_wall pad) with those hooks and the camera_api census when the MSM2 lock frees (log set1.log). Then run
+`build/tests/camhost/camera_host data/recordings <list>` on them; host_apply checks every asset apply.
+Next: camera reset 0x105f0e0; the remaining external writes (section 5a); camera effects; the GTA
+CameraWorld; camera_tuning.py; hand-off of the hero-state calls to swing-host.
+
 Update 2026-10-01 03:10 (swarm agent camera-port). Test set of 01:36 (17 sessions, every hook up to then):
 every camera test 0 mismatches (cfg, chain, ctrl, follower, mover, mods, stick, step, swingcam, tfacing,
 tsettle, turn, frame, position) except zip_wall, the only session with perch (mode 3). Its first perch frame
