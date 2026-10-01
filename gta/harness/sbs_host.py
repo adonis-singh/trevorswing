@@ -6,10 +6,11 @@ the host build (right, GTA V with the plugin), frame-synced on the pad script (G
   sbs_host.py render <gta session dir> [--from S] [--to S] [--out FILE]    composite -> <session>/sbs_<cfg>.mp4
 
 Config (sbs/<cfg>.json): `msm2` session dir (recorded with video), `pad` (the session's pad script), `spot` (GTA
-x, y, roof z, heading: the direction Trevor should leave the roof in; sbs_spot.py), `clock`, `weather`, `window`
-(default script frame range of the render).
+x, y, roof z, heading: the direction Trevor should leave the roof in, from sbs_spot.py; edge_back), `clock`,
+`weather`, `window` (default script frame range of the render).
 
-run: Trevor on the spot facing the spot heading (GTA turns a moving ped towards the stick direction gradually, so
+run: Trevor starts edge_back m before the roof edge (measured with GTA rays along the heading, so parapets the
+heightmap misses count) facing the spot heading (GTA turns a moving ped towards the stick direction gradually, so
 he must already face it). The script's opening rows up to the first left-stick or button row (MSM2's camera turn) are
 played once with the camera behind him to measure GTA's camera yaw change; the camera then starts at the relative
 heading after which that turn leaves the first stick row's direction on the spot heading. Then the
@@ -78,9 +79,32 @@ def run(cfg_path: Path) -> None:
     def cam_yaw() -> float:
         return float(send("native GET_GAMEPLAY_CAM_ROT v3 i:2").split(",")[2])
 
-    def place(cam_rel: float) -> float:
-        """Trevor on the spot, camera yaw at spot heading + cam_rel (read back and corrected). Returns the yaw error."""
+    def edge() -> dict:
+        """Surface profile along the spot heading from GTA's collision (downward rays every 0.1 m); the start is
+        `edge_back` m before the first drop of more than 5 m below the roof, on whatever is there (roof or parapet)."""
         s = cfg["spot"]
+        send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
+        frames(90)
+        fx, fy = -math.sin(math.radians(s["heading"])), math.cos(math.radians(s["heading"]))
+        profile = []
+        for i in range(250):
+            d = i * 0.1
+            x, y = s["x"] + fx * d, s["y"] + fy * d
+            r = parse(send(f"ray {x} {y} {s['z'] + 8} {x} {y} {s['z'] - 40}"))
+            profile.append(float(r["pos"].split(",")[2]) if r["hit"] == "1" else s["z"] - 40)
+        send("clear_lines")
+        drop = next(i for i, z in enumerate(profile) if z < s["z"] - 5)
+        i = drop - round(s["edge_back"] / 0.1)
+        start = {"x": s["x"] + fx * i * 0.1, "y": s["y"] + fy * i * 0.1, "z": profile[i], "heading": s["heading"]}
+        print(f"edge: drop {drop * 0.1:.1f} m ahead, start {start} (roof {s['z']}, top before drop "
+              f"{max(profile[:drop]):.2f})", flush=True)
+        return {"profile": profile, "drop_m": drop * 0.1, "start": start}
+
+    probe = edge()
+
+    def place(cam_rel: float) -> float:
+        """Trevor on the start, camera yaw at spot heading + cam_rel (read back and corrected). Returns the yaw error."""
+        s = probe["start"]
         send(f"tp {s['x']} {s['y']} {s['z'] + 1} {s['heading']}", 60)
         frames(90)
         rendering = send("native IS_GAMEPLAY_CAM_RENDERING b")
@@ -128,7 +152,7 @@ def run(cfg_path: Path) -> None:
     clocks.append((time.clock_gettime_ns(time.CLOCK_MONOTONIC), time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)))
     cap.send_signal(signal.SIGINT)
     cap.wait(30)
-    meta = {"config": str(cfg_path), **cfg, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
+    meta = {"config": str(cfg_path), **cfg, "edge": probe, "turn_rows": first, "camera_turn_deg": turn, "stick_deg": stick_deg,
             "camera_relative_heading": cam_rel, "camera_yaw_error": cam_err, "padscript_start": {k: int(v) for k, v in start.items()},
             "padscript_done": {k: int(v) for k, v in done.items()}, "clocks_mono_raw_ns": clocks,
             "final_state": parse(send("state")), "host": parse(send("swing"))}
