@@ -289,3 +289,8 @@ hook ww_windsrc 1148a40
   callers 143c3a0-143c957
   post regs
   post w      rax+0x5c 4
+
+# Pose 0x143ed00: anim graph float params (0x28cebc0(graph, hash, value)).
+hook ww_graphset 28cebc0
+  callers 143ed00-143f275
+  pre  regs

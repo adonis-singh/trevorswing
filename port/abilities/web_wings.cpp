@@ -795,6 +795,79 @@ void WingsRewards(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
   if (b > eps) env.GlideMeter(float(-(b * dt)));
 }
 
+// 0x1438640: signed distance of the pose blend from its middle when the stick s pushes against it.
+sf PoseCounter(sf s, sf x, sf lo, sf mid, sf hi) {
+  const sf h = 0.5f, one = 1.0f, zero = 0.0f;
+  const sf v = x >= mid ? (RampS(x, mid, hi) + one) * h : RampS(x, lo, mid) * h;
+  const sf e = ((v - h) + v) - h;
+  if (s > sf(F(0x3dcccccd))) return e >= zero ? zero : -e;
+  if (!(s >= sf(F(0xbdcccccd))) && e > zero) return -e;
+  return zero;
+}
+
+void WingsPose(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
+  const sf one = 1.0f, zero = 0.0f, h = 0.5f, eps = F(0x38d1b717), unset = F(0x7149f2ca);
+  const sf a = d.s(0x560);
+  const bool slow = !(fabs_bits(a) >= one);
+  const sf yaw = Sat((a - sf(F(0xc2340000))) * sf(F(0x3c360b61)));
+  if (d.s(0x720) == unset) d.set(0x720, float(yaw));
+  d.set(0x720, SpringStep(float(d.s(0x720)), float(yaw), reinterpret_cast<float*>(d.b + 0x728),
+                          slow ? F(0xbfc00000) : F(0xbfb5c28f), F(0xc1c00000), slow ? 1.0f : F(0x3fe66666), dtf));
+  uint8_t f = d.u8(0x830);
+  if (!(eps >= d.s(0x684)) && !(sf(F(0x3f333333)) >= d.s(0x67c))) {
+    f |= 8;
+    d.set<uint8_t>(0x830, f);
+  } else if ((f & 8) && eps > d.s(0x54c)) {
+    f &= 0xf7;
+    d.set<uint8_t>(0x830, f);
+  }
+  Vec3 dir = d.v(0x548);
+  if (f & 8) {
+    const sf x = dir.x, z = dir.z;
+    const sf m = fmax_sse(fmax_sse(fabs_bits(z), zero), fabs_bits(x));
+    Vec3 flat{float(x), 0.0f, float(z)};
+    if (m > zero) {
+      const sf inv = one / m;
+      const sf zs = inv * z, xs = inv * x;
+      const sf r = one / sqrt_ss(zs * zs + xs * xs);
+      flat = {float(r * xs), 0.0f, float(r * zs)};
+    }
+    const sf c = d.s(0x574);
+    const sf t = c >= sf(F(0xb8d1b717)) ? zero : (fabs_bits(c) + one) * sf(F(0x3e4ccccd));
+    dir = SlerpDir(flat, d.v(0x548), float(t));
+  }
+  {
+    const sf x = dir.x, z = dir.z;
+    const sf m = fmax_sse(fabs_bits(z), fabs_bits(x));
+    const sf inv = one / m;
+    const sf xs = inv * x, zs = z * inv;
+    const sf l = sqrt_ss(zs * zs + xs * xs) * m;
+    const sf ang = Atan2(dir.y, float(zero < m ? l : zero));
+    const sf tgt = Sat(ang * sf(F(0xbea2f983)) - sf(F(0xbf000000)));
+    if (!(d.s(0x72c) < unset || d.s(0x72c) > unset)) d.set(0x72c, float(fmax_sse(tgt, h)));
+    const sf k = Sat((fmax_sse(sf(env.TimeInState()) - d.s(0x598), zero) - sf(F(0x3dcccccd))) * sf(4.0f));
+    const sf kk = fmax_sse(k, sf(F(0x3d4ccccd)));
+    d.set(0x72c, SpringStep(float(d.s(0x72c)), float(tgt), reinterpret_cast<float*>(d.b + 0x734), float(kk * sf(-25.0f)),
+                            float(sf(-30.0f) / kk), float(k * sf(25.0f)), dtf));
+  }
+  if (sf(env.AnimGraphPhase()) >= d.s(0x714)) {
+    const sf r = d.s(0x718) > eps ? one / d.s(0x718) : sf(1000.0f);
+    d.set(0x71c, float(fmin_sse(r * sf(dtf) + d.s(0x71c), one)));
+  }
+  const sf g1 = PoseCounter(d.s(0x7e0), d.s(0x72c), sf(0.25f), sf(F(0x3f333333)), sf(F(0x3f59999a)));
+  d.set(0x738, SpringStep(float(d.s(0x738)), float(g1), reinterpret_cast<float*>(d.b + 0x73c), F(0xbfaccccd), -15.0f,
+                          50.0f, dtf));
+  const sf g2 = PoseCounter(d.s(0x7dc), d.s(0x720), sf(F(0x3e99999a)), h, sf(F(0x3f333333)));
+  d.set(0x740, SpringStep(float(d.s(0x740)), float(g2), reinterpret_cast<float*>(d.b + 0x744), -4.0f, -1.0f, 4.0f, dtf));
+  const sf w = d.s(0x71c);
+  d.set(0x724, float((d.s(0x720) - h) * w + h));
+  d.set(0x730, float((d.s(0x72c) - h) * w + h));
+  env.SetAnimParam(0x7f46ca87, float(w * d.s(0x738)));
+  env.SetAnimParam(0x6339b085, float(w * d.s(0x740)));
+  env.SetAnimParam(0xf8d44865, float(d.s(0x724)));
+  env.SetAnimParam(0x9d1aea3d, float(d.s(0x730)));
+}
+
 void WingsIntensity(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
   const sf one = 1.0f, zero = 0.0f, dt = dtf, eps = F(0x38d1b717);
   const Vec3 v = d.v(0x518);
@@ -1015,7 +1088,7 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   }
 
   WingsLook(d, float(dt), env);
-  env.Run(S::Pose, d, float(dt));
+  WingsPose(d, float(dt), env);
   WingsStrafe(d, s, float(dt));
   env.Run(S::Anim, d, float(dt));
   WingsWind(d, env);

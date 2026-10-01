@@ -274,6 +274,18 @@ struct FrameEnv final : WingsFrameEnv {
     }
   }
   void IntensityParams(float, float, float, float) override {}
+  float AnimGraphPhase() override { return next("ww_pose", "ww_graphq").post_regs().xmm_f(0); }
+  // The last param call is a tail jump (return address outside the caller range), so it is not recorded.
+  void SetAnimParam(uint32_t hash, float value) override {
+    const st::Node* k = next_opt("ww_pose", "ww_graphset");
+    if (!k) return;
+    if (uint32_t(k->pre_regs().rdx) != hash) {
+      std::fprintf(stderr, "frame %llu: anim param %08x, recorded %08x\n", (unsigned long long)up.frame, hash,
+                   uint32_t(k->pre_regs().rdx));
+      std::abort();
+    }
+    same_f("anim_param", value, k->pre_regs().xmm_f(2));
+  }
   Vec3 Slipstream(const Vec3& v) override {
     const st::Node& k = next("ww_slip", "ww_slipsample");
     same_vec("slipstream_in", v, k.pre_dump("v"));
@@ -290,9 +302,7 @@ struct FrameEnv final : WingsFrameEnv {
   }
 
   void Run(Step step, WingsuitGlideLocal& d, float) override {
-    const char* name = step == Step::Collider      ? "ww_coll"
-                       : step == Step::Pose        ? "ww_pose"
-                                                   : "ww_anim";
+    const char* name = step == Step::Collider ? "ww_coll" : "ww_anim";
     while (cursor < up.kids.size() && up.kids[cursor]->name() != name) cursor++;
     if (cursor == up.kids.size()) {
       std::fprintf(stderr, "frame %llu: no recorded %s\n", (unsigned long long)up.frame, name);
@@ -358,7 +368,7 @@ int main(int argc, char** argv) {
                         "ww_slipsample", "ww_move",   "ww_event",  "ww_animreq", "ww_dodge",   "ww_dodgestart",
                         "ww_button",  "ww_range",     "ww_stclock", "ww_graphq", "ww_graph2",  "ww_graph3",
                         "ww_tm1139290", "ww_travcfg", "ww_reward1",
-                        "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc"});
+                        "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc", "ww_graphset"});
     const bool calls = rec.hook_by_name("ww_axis") != nullptr;
     if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
@@ -392,7 +402,7 @@ int main(int argc, char** argv) {
       for (auto* c : up->kids) {
         if (calls && (c->name() == "ww_input" || c->name() == "ww_updpush" || c->name() == "ww_view" ||
                       c->name() == "ww_slip" || c->name() == "ww_wind" || c->name() == "ww_intens" ||
-                      c->name() == "ww_swexit" || c->name() == "ww_1440a10")) {
+                      c->name() == "ww_swexit" || c->name() == "ww_1440a10" || c->name() == "ww_pose")) {
           auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
           const auto pre = d;
           const auto upPre = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
@@ -404,6 +414,7 @@ int main(int argc, char** argv) {
           else if (c->name() == "ww_view") WingsViewBasis(d, env);
           else if (c->name() == "ww_wind") WingsWind(d, env);
           else if (c->name() == "ww_intens") WingsIntensity(d, dt, env);
+          else if (c->name() == "ww_pose") WingsPose(d, dt, env);
           else if (c->name() == "ww_swexit") WingsSwingExit(d, dt, env);
           else if (c->name() == "ww_1440a10") WingsRewards(d, dt, env);
           else WingsMove(d, dt, env);
