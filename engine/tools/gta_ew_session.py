@@ -99,6 +99,9 @@ def main():
     session.OWNER = OWNER
     session.ENV = dict(os.environ, GTA_OWNER=OWNER)
     try:
+        # the plugin from HEAD, built while this session holds the gta5 lock (no game has the DLL loaded): a DLL
+        # older than the committed tuning files fails at boot
+        subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
         session.start(False)
         for s in SPECS:
             print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
