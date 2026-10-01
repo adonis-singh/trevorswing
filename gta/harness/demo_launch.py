@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Point launch in game (run through session.py; screenshots go to $TS_SESSION_DIR, CSV to data/gta/ctl/launch.csv).
 
-From 80 m above Legion Square (170 -835, heading 200): RT press -> fall -> swing; with RT held, an LT press (the
-chord gate 0x1139300: RT held + LT pressed within 0.33 s) -> HostLaunch TM -> point_launch -> launch_jump ->
-landing. The same inputs as the offline tse_game run of data/tmp/lp_tg/launch_pulse.pad. Asserts that the host
-went through point_launch and launch_jump and handed the ped back on the ground.
+  demo_launch.py air | ground
+
+air: from 80 m above Legion Square (170 -835, heading 200): RT press -> fall -> swing; with RT held, an LT press
+(the chord gate 0x1139300: RT held + LT pressed within 0.33 s) -> HostLaunch TM -> point_launch -> launch_jump ->
+landing. The same inputs as the offline tse_game run of data/tmp/lp_tg/launch_pulse.pad.
+ground: standing in Legion Square at the same spot: LT+RT -> the ground TM_TransitionPointLaunch (Idle flags 2) ->
+point_launch, then A at the point -> launch_jump -> landing. The same inputs as data/tmp/lp_tg/ground_launch.pad.
+Asserts that the host went through point_launch and launch_jump and handed the ped back on the ground.
 """
 import csv
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -24,6 +29,11 @@ START = "tp 170 -835 80 200"
 PULSE = ([("pad off", 10, "start"), ("pad rt=1 ly=1", 70, "swing")]
          + [s for i in range(4) for s in (("pad rt=1 lt=1 ly=1", 10, f"chord{i}"), ("pad rt=1 ly=1", 10, f"gap{i}"))][:-1]
          + [("pad rt=1 ly=1", 40, "launch"), ("pad ly=1", 200, "jump")])
+GROUND_START = "tp 170 -835 31.2 200"
+# data/tmp/lp_tg/ground_launch.pad, frame for frame
+GROUND_PULSE = [("pad off", 40, "stand"), ("pad rt=1 lt=1", 10, "chord"), ("pad off", 80, "zip"),
+                ("pad buttons=A", 8, "launch"), ("pad off", 200, "jump")]
+MODES = {"air": (START, PULSE), "ground": (GROUND_START, GROUND_PULSE)}
 
 
 def shot(name: str) -> None:
@@ -37,7 +47,8 @@ def frames(n: int) -> None:
 
 
 def main() -> None:
-    send(START, 60)
+    start, pulse = MODES[sys.argv[1]]
+    send(start, 60)
     send("gamecam 0 0")  # tse_game's camera starts behind the ped along its heading
     send("swing 1")
     send("log launch")
@@ -56,7 +67,7 @@ def main() -> None:
                     shots += 1
             time.sleep(0.01)
 
-    for cmd, n, tag in PULSE:
+    for cmd, n, tag in pulse:
         run(cmd, n, tag)
     t = time.time()
     while parse(send("swing"))["active"] == "1" and time.time() - t < 15:
