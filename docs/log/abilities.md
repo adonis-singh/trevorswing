@@ -1,0 +1,20 @@
+# abilities: perch landing chain (MSM2 side)
+
+## State (10-01 23:50)
+
+Ported in `port/state/beam.cpp` / `port/include/msm2/state_beam.h`, RE notes in `docs/re/abilities/perch.md`:
+- BeamIdleLocal CheckTransitions 0x120a530 with JumpDir 0x1203da0: `state_beam_idle`, dev/abilities-perch1 + perch3
+  (23:17 takes, list data/scratch/abilities/perch.txt) 2,441 checks, 0 mismatches.
+- HTM vf218 0x112e110 TransitionPerch and TransitionBeamIdle 0x112e540: `state_perch_transition`, same takes 3,704
+  checks, 0 mismatches (1,741 vf218 calls, 101 perch records, all rejected: the takes have no perch landing).
+- PerchEnterLocal CheckTransitions 0x134e2e0 and jump-out 0x134e780: replayed in `state_perch_transition`
+  (pc_pel_check); no recording has the callee hooks yet (perch.spec 9cfd7e27 came after the 22:53 set started).
+- PerchEnter target 0x134d2e0 and AtTarget 0x134d5d0: `state_perch_target_oracle`, 1,000,000 random poses against
+  the exe, 0 mismatches (mutations: Opposed branch skipped 64,986 / 200,000, 0.011 m threshold 37 / 200,000).
+
+Dev takes of swing_hang / low_swings from the midtown save do not reliably reach a perch: the test set's
+low_swings reaches BeamMove at frame 4229 and PerchEnter at 4595 near its pad's end, the 23:17 take never did. Test
+set sessions with a PerchEnter: air_tricks, low_swings, peter_zip_wings, swing_dive, swing_hang (one each).
+
+Next: the PerchEnter processor update 0x134d700, then the BeamIdle processor (OnEnter 0x1208350, vfb8 0x1208ab0),
+then the HANDOFF to swing-host (Tm6d0 in air_exit.cpp -> TransitionPerch; the host needs the type-3 gather 0x11429c0).
