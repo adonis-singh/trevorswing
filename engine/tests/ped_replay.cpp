@@ -66,10 +66,77 @@ uint64_t platformVf398(uint64_t) {
 
 }  // namespace tse::pedphys
 
+// CalcDesiredVelocity replay: answers of the calls it makes, recorded inside the same pp_desvel call.
+namespace {
+
+struct Queue {
+    std::vector<const ts::Call*> calls;
+    size_t next = 0;
+    const ts::Call* take(const char* what) {
+        if (next >= calls.size()) {
+            std::printf("frame %llu: translation calls %s more often than the game\n", (unsigned long long)g_frame, what);
+            return nullptr;
+        }
+        return calls[next++];
+    }
+};
+
+Queue g_head, g_pitch, g_mode, g_control;
+bool g_probe = false;  // recording without the pp_q* hooks: those answers are 0 and the results are not counted
+uint64_t g_unanswered = 0;
+
+__m128 xmm0Of(const ts::Call* c) {
+    __m128 v;
+    std::memcpy(&v, c->post_regs().xmm[0], 16);
+    return v;
+}
+
+}  // namespace
+
+uint64_t liftImageBase = 0;
+
+namespace tse::pedphys {
+
+__m128 cameraHeading(uint64_t) {
+    const ts::Call* c = g_head.take("cameraHeading");
+    return c ? xmm0Of(c) : _mm_setzero_ps();
+}
+__m128 cameraPitch(uint64_t) {
+    const ts::Call* c = g_pitch.take("cameraPitch");
+    return c ? xmm0Of(c) : _mm_setzero_ps();
+}
+uint64_t cameraModeQuery(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) {
+    if (g_probe) {
+        g_unanswered++;
+        return 0;
+    }
+    const ts::Call* c = g_mode.take("cameraModeQuery");
+    return c ? c->post_regs().rax : 0;
+}
+uint64_t playerControl(uint64_t) {
+    if (g_probe) {
+        g_unanswered++;
+        return 0;
+    }
+    const ts::Call* c = g_control.take("playerControl");
+    return c ? c->post_regs().rax : 0;
+}
+
+}  // namespace tse::pedphys
+
 int main(int argc, char** argv) {
     using namespace tse;
     std::map<uint32_t, uint64_t> diffOffsets;
     uint64_t calls = 0, skipped = 0;
+    struct TaskReplay {
+        const char* hook;
+        void (*fn)(uint64_t, uint64_t, uint64_t, float);
+        ts::Checker check;
+        uint64_t calls = 0, probed = 0, probeSame = 0;
+        std::map<uint64_t, uint64_t> misses;
+    };
+    TaskReplay tasks[] = {{"pp_desvel", pedphys::desiredVelocity, {"ped_desired_velocity"}},
+                          {"pp_angvel", pedphys::desiredAngularVelocity, {"ped_desired_angular_velocity"}}};
     for (int a = 1; a < argc; a++) {
         auto rec = ts::Recording::load(argv[a]);
         auto pre = rec.calls("pp_prestep");
@@ -121,8 +188,67 @@ int main(int argc, char** argv) {
                 std::printf("frame %llu: read outside the recorded memory at 0x%llx (%llu times)\n",
                             (unsigned long long)g_frame, (unsigned long long)addr, (unsigned long long)n);
         }
+
+        liftImageBase = rec.image_base;
+        g_probe = !rec.hook_by_name("pp_q1b5f3d0");
+        std::map<std::string, std::vector<ts::Call>> answers;
+        for (const char* h : {"pp_camheading", "pp_camheading2", "pp_q1b5f3d0", "pp_q1b806f0"})
+            if (rec.hook_by_name(h)) answers[h] = rec.calls(h);
+        auto within = [&](const char* hook, const ts::Call& outer) {
+            std::vector<const ts::Call*> v;
+            for (const ts::Call& c : answers[hook])
+                if (c.pre->tid == outer.pre->tid && idx(c.pre) > idx(outer.pre) && idx(c.post) < idx(outer.post))
+                    v.push_back(&c);
+            return v;
+        };
+        for (TaskReplay& t : tasks)
+            for (const ts::Call& c : rec.calls(t.hook)) {
+                g_frame = c.frame;
+                replay::clearMemory();
+                replay::addDumps(*c.pre);
+                const ts::Regs& r = c.pre_regs();
+                std::vector<uint8_t> zero(0x10);
+                replay::addRegion(r.rdx, zero);
+                g_head = {within("pp_camheading", c)};
+                g_pitch = {within("pp_camheading2", c)};
+                g_mode = {within("pp_q1b5f3d0", c)};
+                g_control = {within("pp_q1b806f0", c)};
+                uint64_t before = g_unanswered;
+                t.fn(r.rcx, r.rdx, r.r8, r.xmm_f(3));
+                t.calls++;
+                for (Queue* q : {&g_head, &g_pitch, &g_mode, &g_control})
+                    if (q->next != q->calls.size())
+                        std::printf("frame %llu %s: the game made %zu %s calls, the translation %zu\n",
+                                    (unsigned long long)g_frame, t.hook, q->calls.size(),
+                                    q->calls[0]->hook->name.c_str(), q->next);
+                for (auto& [addr, n] : replay::misses()) t.misses[addr] += n;
+                auto want = c.post_dump("out");
+                if (g_unanswered != before) {
+                    t.probed++;
+                    if (std::memcmp(replay::region(r.rdx, 0x10), want.data(), 0x10) == 0) t.probeSame++;
+                    continue;
+                }
+                t.check.eq_bytes({replay::region(r.rdx, 0x10), 0x10}, want, "out", g_frame);
+                t.check.eq_bytes({replay::region(r.rcx, 0x400), 0x400}, c.post_dump("task"), "task after", g_frame);
+            }
     }
     std::printf("pre-steps %llu (%llu without velocity calls)\n", (unsigned long long)calls, (unsigned long long)skipped);
     for (auto& [o, n] : diffOffsets) std::printf("  ped +0x%x differs after the pre-step in %llu calls\n", o, (unsigned long long)n);
-    return g_check.report();
+    int rc = g_check.report();
+    for (TaskReplay& t : tasks) {
+        std::printf("%s: %llu calls (%llu need answers the recording lacks, not compared; with 0 for those answers "
+                    "the output equals the game's in %llu)\n",
+                    t.hook, (unsigned long long)t.calls, (unsigned long long)t.probed, (unsigned long long)t.probeSame);
+        for (auto& [addr, n] : t.misses) {
+            uint64_t rel = addr - liftImageBase;
+            if (rel < 0x6000000)
+                std::printf("  read outside the recorded memory: img+0x%llx (%llu times)\n", (unsigned long long)rel,
+                            (unsigned long long)n);
+            else
+                std::printf("  read outside the recorded memory: 0x%llx (%llu times)\n", (unsigned long long)addr,
+                            (unsigned long long)n);
+        }
+        rc |= t.check.report() | (t.misses.empty() && t.probed == 0 ? 0 : 1);
+    }
+    return rc;
 }

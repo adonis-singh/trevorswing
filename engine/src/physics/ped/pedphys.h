@@ -3,6 +3,8 @@
 // functions below them are what a translation calls, defined by its host (the engine's ports, or a replay test's
 // recorded answers).
 #pragma once
+#include <immintrin.h>
+
 #include <cstdint>
 
 namespace tse::pedphys {
@@ -15,10 +17,26 @@ void preStep(uint8_t* ped, float dt, bool calcVel, bool calcAngVel);
 extern uint32_t g_3e31acc;  // .data 0x3e31acc, game mode word (2 skips ped physics; lighting reads it too)
 extern uint8_t g_3e31b2e;   // .data 0x3e31b2e
 
+// CTaskMotionPed CalcDesiredVelocity 0x18eff30 (task vf +0x248): out = desired velocity (16 bytes) from the
+// mover velocity at [ped +0x50], the ped matrix (0x40 bytes, as built by the pre-step), stick, camera and ground.
+void desiredVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt);
+// CTaskMotionPed CalcDesiredAngularVelocity 0x18f2590 (task vf +0x2c0): out = desired angular velocity (z = yaw
+// rate) from the mover's angular velocity [ped +0x50] +0x60, the ped's heading/pitch targets and the stick.
+void desiredAngularVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt);
+
 // Called by the translations (addresses are GTA-layout object addresses as the machine code sees them).
 uint64_t motionTask(uint64_t ped);                                        // 0x1b38e00(ped, 1): ped +0x1898
 void angVel(uint64_t task, uint64_t out, uint64_t matrix, float dt);      // task vf +0x2c0, 0x18f2590
 void desVel(uint64_t task, uint64_t out, uint64_t matrix, float dt);      // task vf +0x248, 0x18eff30
 uint64_t platformVf398(uint64_t platform);                                // moving platform vf +0x398
+__m128 cameraHeading(uint64_t ped);  // 0x15f120: heading of the camera that follows the ped (xmm0)
+__m128 cameraPitch(uint64_t ped);    // 0x15f480: pitch of that camera (asin of its forward z)
+// 0x1b5f3d0(ped, a, b, c, d, e) -> al: the player's camera mode test (first person / aim camera classes)
+uint64_t cameraModeQuery(uint64_t ped, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e);
+uint64_t playerControl(uint64_t ped);  // 0x1b806f0: the CControl that drives the player (ioValues +0xa850/+0xa898)
+
+// Windows TEB stand-in for gs:[0x58] (TLS array): every slot's init epoch (+0x634) is INT32_MAX, so the
+// function-local statics of the translations count as initialised and their values come from G().
+extern uint8_t g_teb[0x60];
 
 }  // namespace tse::pedphys
