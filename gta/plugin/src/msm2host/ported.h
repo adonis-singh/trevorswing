@@ -24,6 +24,14 @@
 
 namespace msm2host {
 
+// Hero answers of SwingProc_InitAnim 0x132b040 (msm2/anim_initanim.h).
+struct InitAnimHero {
+    uint32_t trackerState;  // HeroTraversalTracker JumpState 0xf2fcd0
+    uint8_t tracker700;     // tracker +0x700
+    float inputAxis;        // Input_Axis 0x348aad0(0x4453c00, 0.01)
+    bool chase, indoors;    // 0x1138450, 0x11389b0
+};
+
 // The hero animation graph and the engine services of the swing processor's animation update 0x132daf0. Owned by
 // the caller; must outlive the traversal.
 class SwingAnim {
@@ -33,6 +41,8 @@ public:
     virtual msm2::anim::SwingAnimEngine& engine() = 0;
     // 0x28db140: advances every graph layer clock by dt at the start of the frame, before the hero states run.
     virtual void frameStart(float dt) = 0;
+    // 0x132b040 at processor OnEnter: the swing's classes and timings from the SwingAnimList.
+    virtual void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) = 0;
 };
 
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim);

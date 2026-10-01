@@ -5,21 +5,29 @@
 // last-pick frames) and the RNG state after the call must match. The kick payload floats (+0x238/+0x23c) are
 // taken from the post processor when the event exists. The SwingAnimList (items and rule objects) the port
 // runs on comes from the dumps; the host's table (anim/swing_anim_list.py ->
-// <recordings>/../anim/graph/swinganims.tsal) is compared with it.
+// <recordings>/../anim/graph/swinganims.tsal) is compared with it. anim_initanim_graph runs each call again with
+// the host's env (msm2/animgraph_initanim.h over <recordings>/../anim/graph/<hero>.tsag) and compares the
+// processor, kick payload floats included.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "../state/tree.h"
 #include "msm2/anim_initanim.h"
+#include "msm2/animgraph_initanim.h"
 
 using namespace msm2;
 using namespace msm2::anim;
 
 namespace {
+
+constexpr uint32_t kPeter = 0x42e14ae8;
 
 const std::set<std::string> kKeep = {"fn_132b040",   "anim_ia_chase", "anim_ia_indoor", "anim_ia_axis",
                                      "anim_ia_char", "anim_ia_inst",  "anim_instance",  "fn_3257000",
@@ -123,6 +131,74 @@ struct Replay final : SwingInitAnimEnv {
   }
 };
 
+// A clip group with more than one entry: which clips play depends on the instance tags.
+bool TagDependent(const animgraph::Data& d, const animgraph::ClassDef& c) {
+  static const uint8_t kSize[] = {0, 104, 56, 56, 0, 60, 80, 56, 76, 52, 44, 44, 68};
+  for (uint32_t i = 0, off = 0; i < c.nodes(); ++i) {
+    if (c.blob[off + 4] == 1) {
+      uint32_t key;
+      std::memcpy(&key, c.blob.data() + off + 0x2c, 4);
+      auto it = d.clips.find(key);
+      if (it != d.clips.end() && it->second.kind == animgraph::ClipDef::Group && it->second.group.size() > 1)
+        return true;
+    }
+    off += kSize[c.blob[off + 4]];
+  }
+  return false;
+}
+
+// The host's env: graph instances, events and payloads from the hero's .tsag; the hero answers recorded. Each
+// probe runs under the instance tags recorded for the first query on that class (itags); without them a probe
+// of a tag-dependent class, and any random pick, makes the call approximate.
+struct GraphEnv final : animgraph::GraphInitAnimEnv {
+  const st::Node& n;
+  bool approx = false;
+  GraphEnv(animgraph::Graph& g, const st::Node& n) : GraphInitAnimEnv(g), n(n) {}
+
+  const st::Node* first(const char* name) const {
+    for (const st::Node* k : n.kids)
+      if (k->name() == name) return k;
+    std::fprintf(stderr, "InitAnim graph pass: no recorded %s\n", name);
+    std::abort();
+  }
+  bool Chase() override { return first("anim_ia_chase")->post_regs().rax & 0xff; }
+  bool Indoors() override { return first("anim_ia_indoor")->post_regs().rax & 0xff; }
+  float InputAxis() override { return first("anim_ia_axis")->post_regs().xmm_f(0); }
+  uint32_t Character() override { return uint32_t(first("anim_ia_char")->post_regs().rax); }
+  bool Instance(uint32_t cls, float* duration) override {
+    std::optional<std::span<const uint8_t>> tags;
+    for (const st::Node* k : n.kids) {
+      if (k->name() != "fn_3257000" && k->name() != "anim_ia_wing") continue;
+      auto c = k->dump(0, k->name() == "fn_3257000" ? "ent" : "icls");
+      if (c && st::load<uint32_t>(*c) == cls) {
+        for (auto& def : k->hook->dumps)
+          if (def.phase == 0 && def.label == "itags") tags = k->dump(0, "itags");
+        break;
+      }
+    }
+    auto saved = g_.Tags();
+    if (tags) {
+      std::map<uint32_t, uint32_t> want;
+      uint16_t count = st::load<uint16_t>(*tags, 2);
+      for (uint16_t i = 0; i < count; ++i)
+        want[st::load<uint32_t>(*tags, 0xc + 8u * i)] = st::load<uint32_t>(*tags, 0x10 + 8u * i);
+      for (auto& [k, v] : saved)
+        if (!want.count(k)) g_.SetTag(k, 0);
+      for (auto& [k, v] : want) g_.SetTag(k, v);
+    } else if (auto it = g_.data().classes.find(cls); it != g_.data().classes.end()) {
+      approx |= TagDependent(g_.data(), it->second);
+    }
+    bool ok = GraphInitAnimEnv::Instance(cls, duration);
+    if (ok) {
+      const animgraph::Instance& in = *made_.at(cls);
+      approx |= in.picked || in.syncSkipped || in.subClass;
+    }
+    for (auto& [k, v] : g_.Tags()) g_.SetTag(k, 0);
+    for (auto& [k, v] : saved) g_.SetTag(k, v);
+    return ok;
+  }
+};
+
 // The recorded SwingAnimList with rule types from the host table (the dumps hold vtables, not types).
 std::vector<SwingAnimEntry> RecordedList(const st::Node& c, const std::vector<SwingAnimEntry>& table,
                                          ts::Checker& tck) {
@@ -190,6 +266,10 @@ int main(int, char** argv) {
       if (e.path().filename().string().rfind("anim-blend-ia", 0) == 0) dirs.push_back(e.path().string());
 
   st::SessionChecks all{"anim_initanim"}, tables{"anim_initanim_table"};
+  st::SessionChecks graphs{"anim_initanim_graph"}, graphsApprox{"anim_initanim_graph_approx"};
+  const std::string graphDir = std::string(argv[1]) + "/../anim/graph/";
+  auto milesData = animgraph::Data::Load(graphDir + "miles.tsag");
+  auto peterData = animgraph::Data::Load(graphDir + "peter.tsag");
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
     ts::Recording rec = ts::Recording::load(dir);
@@ -203,7 +283,8 @@ int main(int, char** argv) {
     }
     st::Tree tree(rec, kKeep);
     ts::Checker ck{"anim_initanim"}, tck{"anim_initanim_table"};
-    int shown = 0;
+    ts::Checker gck{"anim_initanim_graph"}, gck_approx{"anim_initanim_graph_approx"};
+    int shown = 0, gshown = 0;
     for (const st::Node* c : tree.calls("fn_132b040")) {
       SwingAnimProc p = st::load<SwingAnimProc>(c->pre_dump("proc"));
       const SwingAnimProc want = st::load<SwingAnimProc>(c->post_dump("proc"));
@@ -232,6 +313,24 @@ int main(int, char** argv) {
       std::memcpy(g.lastPick, gs.data() + 8, sizeof g.lastPick);
       std::memcpy(g.rng, c->pre_dump("rng").data(), sizeof g.rng);
 
+      {
+        SwingAnimProc gp = p;
+        SwingAnimSelectState gg = g;
+        const bool peter = c->kids.end() != std::find_if(c->kids.begin(), c->kids.end(), [](const st::Node* k) {
+          return k->name() == "anim_ia_char" && uint32_t(k->post_regs().rax) == kPeter;
+        });
+        animgraph::Graph graph(peter ? peterData : milesData, [](int) { return 0; });
+        GraphEnv genv(graph, *c);
+        SwingInitAnim(gp, in, gg, genv);
+        ts::Checker& gc = genv.approx ? gck_approx : gck;
+        bool gok = gc.eq_bytes({reinterpret_cast<const uint8_t*>(&gp), sizeof gp},
+                               {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "processor", c->frame);
+        if (!gok && gshown++ < 6) {
+          std::printf("  graph env%s, frame %llu:\n", genv.approx ? " (approx)" : "", (unsigned long long)c->frame);
+          diff(gp, want, c->frame);
+        }
+      }
+
       Replay env(*c, want);
       SwingInitAnim(p, in, g, env);
       if (env.err.empty() && env.i != c->kids.size()) env.err = "recorded call " + c->kids[env.i]->name() + " not made";
@@ -251,7 +350,10 @@ int main(int, char** argv) {
     }
     all.add(ck, st::session_name(dir));
     tables.add(tck, st::session_name(dir));
+    graphs.add(gck, st::session_name(dir));
+    graphsApprox.add(gck_approx, st::session_name(dir));
   }
-  int r = tables.report();
+  graphsApprox.report();
+  int r = tables.report() | graphs.report();
   return all.report() | r;
 }

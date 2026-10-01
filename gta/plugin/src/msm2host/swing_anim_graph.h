@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "msm2/anim_initanim.h"
 #include "msm2/animgraph.h"
 #include "ported.h"
 
@@ -23,11 +24,13 @@ struct ClipPlay {
 
 class GraphSwingAnim final : public SwingAnim {
 public:
-    // dir: data/anim/graph (peter.tsag from anim/graph_data.py, peter_clips.tsv from anim/bake_classes.py).
+    // dir: data/anim/graph (peter.tsag from anim/graph_data.py, peter_clips.tsv from anim/bake_classes.py,
+    // swinganims.tsal from anim/swing_anim_list.py).
     explicit GraphSwingAnim(const std::string& dir);
     msm2::anim::AnimGraph& graph() override { return graph_; }
     msm2::anim::SwingAnimEngine& engine() override { return engineStandIn_->engine(); }
     void frameStart(float dt) override { graph_.Advance(dt); }
+    void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) override;
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // Layer 0 oldest first, the current request last. Aborts on a class with no baked clip.
@@ -40,6 +43,9 @@ private:
     };
     msm2::animgraph::Graph graph_;
     std::unordered_map<uint32_t, Baked> baked_;
+    std::vector<msm2::anim::SwingAnimEntry> list_;
+    // MSM2 globals 0xb24b668 (selection) and 0xc149df8 (the game-wide xorshift128, here only InitAnim's).
+    msm2::anim::SwingAnimSelectState select_{};
     // STAND-IN joints and attach space until the ped's skeleton is hosted (swing_anim_standin.cpp).
     std::unique_ptr<SwingAnim> engineStandIn_;
 };

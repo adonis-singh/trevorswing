@@ -83,6 +83,8 @@ public:
     an::AnimGraph& graph() override { return graph_; }
     an::SwingAnimEngine& engine() override { return engine_; }
     void frameStart(float dt) override { graph_.advance(dt); }
+    // The processor's animation fields keep their snapshot values.
+    void initAnim(an::SwingAnimProc&, const an::SwingAnimIn&, const InitAnimHero&) override {}
 
 private:
     Graph graph_;

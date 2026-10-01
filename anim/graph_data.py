@@ -87,6 +87,11 @@ EVENT_TYPES = {
     0x4B4FC056,  # LandToFallEvent
 }
 S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
+# Float members of the payload objects: the deserializer converts integer values to the member type.
+FLOAT_FIELDS = {
+    0x6BB904B2,  # SwingTroughEvent MaxRiseAngle (+0x138)
+    0xE57D12EA,  # SwingTroughEvent StartRiseTime (+0x13c)
+}
 
 
 def payload_fields(d, base, p):
@@ -109,7 +114,8 @@ def payload_fields(d, base, p):
             fmt = config.SCALARS[nt]
             assert struct.calcsize(fmt) <= 4, f"field {h:#x} type {nt:#x}"
             v = struct.unpack_from(fmt, d, q)[0]
-            out.append((h, struct.unpack("<I", struct.pack("<f", v))[0] if nt == config.T_FLOAT else int(v) & 0xFFFFFFFF))
+            f = nt == config.T_FLOAT or h in FLOAT_FIELDS
+            out.append((h, struct.unpack("<I", struct.pack("<f", float(v)))[0] if f else int(v) & 0xFFFFFFFF))
             q += struct.calcsize(fmt)
     return out
 

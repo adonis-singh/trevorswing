@@ -137,6 +137,7 @@ class Graph final : public anim::AnimGraph {
   float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
 
   const Instance* Current(int layer) const;
+  const Data& data() const { return *data_; }
   // Instances of a layer in slot order (blending out first, the newest last).
   const std::vector<Instance*>& Layer(int layer) const;
   // The group entry the actor tags select (0x28f70b0): best match, else the group's default; nullptr if none.

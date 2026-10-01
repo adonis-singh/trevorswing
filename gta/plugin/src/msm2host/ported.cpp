@@ -1153,7 +1153,12 @@ private:
     void AnimSwingVars() override {
         an::SwingVars(p(), 0.0f, animIn(), anim_.graph(), anim_.engine());
     }
-    void ProcInit() override {}  // 0x132b040 (animation fields) not ported yet
+    void ProcInit() override {
+        // STAND-IN: no chase or interiors in the host.
+        InitAnimHero h{static_cast<uint32_t>(msm2::tracker::JumpState(tracker())), tun_->trk[0x700],
+                       axisX_.read(0.01f), false, false};
+        anim_.initAnim(p(), animIn(), h);
+    }
     void ActorF35206b0() override {}
     bool AttachComponent() override { return false; }
     void PlatformAttach() override {}

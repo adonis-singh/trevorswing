@@ -1,5 +1,7 @@
 #include "swing_anim_graph.h"
 
+#include "msm2/animgraph_initanim.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -25,7 +27,13 @@ ag::Pick picker() {
 }  // namespace
 
 GraphSwingAnim::GraphSwingAnim(const std::string& dir)
-    : graph_(loadData(dir), picker()), engineStandIn_(makeSwingAnimStandIn()) {
+    : graph_(loadData(dir), picker()),
+      list_(msm2::anim::LoadSwingAnimList((dir + "/swinganims.tsal").c_str())),
+      engineStandIn_(makeSwingAnimStandIn()) {
+    select_.rng[0] = 123456789;  // the game's generator state at swing entry is not reproducible; Marsaglia's seed
+    select_.rng[1] = 362436069;
+    select_.rng[2] = 521288629;
+    select_.rng[3] = 88675123;
     // Actor tags: MSM2's fall state sets kFallMode from the traversal tracker (not hosted); the host flies in
     // the air pose.
     graph_.SetTag(kFallMode, kFallModeAirPose);
@@ -39,6 +47,28 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
         s >> cls >> clip >> var;
         baked_[uint32_t(std::stoul(cls, nullptr, 16))] = {clip, uint32_t(std::stoul(var, nullptr, 16))};
     }
+}
+
+namespace {
+
+constexpr uint32_t kPeter = 0x42e14ae8;  // 0x1069260 character id
+
+struct InitEnv final : ag::GraphInitAnimEnv {
+    const InitAnimHero& hero;
+    InitEnv(ag::Graph& g, const InitAnimHero& h) : GraphInitAnimEnv(g), hero(h) {}
+    bool Chase() override { return hero.chase; }
+    bool Indoors() override { return hero.indoors; }
+    float InputAxis() override { return hero.inputAxis; }
+    uint32_t Character() override { return kPeter; }
+};
+
+}  // namespace
+
+void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in,
+                              const InitAnimHero& hero) {
+    InitEnv env(graph_, hero);
+    msm2::anim::SwingInitAnimIn ii{&in, hero.trackerState, hero.tracker700, true, true, true, 0, &list_};
+    msm2::anim::SwingInitAnim(p, ii, select_, env);
 }
 
 std::vector<ClipPlay> GraphSwingAnim::layer0() const {
