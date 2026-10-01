@@ -54,23 +54,31 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
   the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) and ForceStateChange are
   ported. The test feeds the network player's clip set variable bindings per frame (mvparams.spec mv_float dumps,
-  3730531). Counts at d3afe3a: ts 319/76,429 (jump 143, terrain 109, stick_sweep 18, strafe_armed 14, turns 9,
-  run_stop 8, sprint_stop 8, walk_stop 7, strafe 3); sync (`tests/gta/syncset.txt`, re-recorded 10-01
-  11:12-11:16) 374/70,321 (terrain 133, jump 127, strafe_armed 73, stick_sweep 17, sprint_stop 8, turns 8,
-  walk_stop 6, strafe 2). 3eb68a2 follows
+  3730531). Counts at 6c1a480: ts 155/76,429 (jump 138, strafe_armed 12, stick_sweep/terrain/turns/walk_stop/
+  strafe 1, run_stop/sprint_stop 0); sync (`tests/gta/syncset.txt`, re-recorded 10-01 11:12-11:16) 191/70,321
+  (jump 118, strafe_armed 70, terrain 2, stick_sweep 1, the rest 0). What is left outside jump/strafe_armed:
+  f23a8571 (entry of idle 214601fe) at sync_stick_sweep 2719, ts_stick_sweep 2702, ts_strafe 4155 is a
+  recording-start artifact (GTA's network was already idle; ours starts fresh and plays idle_intro for 121
+  frames); 70abe2b4 MoveEvents near the 0.01 gate (sync_terrain 6495: run_down at weight 0.016 in 302c0079's
+  unsynced BlendN while a nested transition runs; turns 7448, walk_stop 8394 the other way), for the gate
+  recording. 3eb68a2 follows
   0x1fccd60's order: transitions first, a forced state only when none started and it differs from the current one.
   - The motion task builds a new network player on landing (sync_jump 487/649/856) and on aiming
     (sync_strafe_armed 5362); the test starts a fresh instance when the cs_h dump address changes (input kind 9,
     fc48b44). The parent network pedmotion.mrf crossfades old -> new with a tag synchronizer (GTA sync d5e0988 at
     jump 649, also strafe_armed's third sync); not ported, its inputs are not recorded. This is most of jump and
     strafe_armed.
-  - Transition sync weights (97d80c8): a layer whose state's root node is an inlined state machine counts twice
-    in its transition synchronizer (walk a9696a25 old or new, both sides of 279eb820->2ff5e9c0). Structural, fits
-    every observed case; the crmt mechanism is not located (not the Merge's Zero-override child: Merge child weight
-    0x22e6260 gives it 0).
-  - First updates (d3afe3a, locomotion.md): a new layer is silent down to the next state machine below it, and a
-    non-looping clip is silent on its first update (measured; the exe cause is not located, `mv_taghit` in
+  - Transition sync weights (97d80c8, 40ff8aa): a layer whose state's root node is an inlined state machine
+    counts twice in its transition synchronizer when it is a direct child of the transition blend (the new layer
+    k; the old layer only when k = 1). Inside child 0 of k > 1 it counts once (sync_terrain 5944; this was the
+    terrain phase drift). The crmt mechanism is not located (not the Merge's Zero-override child: Merge child
+    weight 0x22e6260 gives it 0).
+  - First updates (d3afe3a, be9a227, locomotion.md): a new layer is silent down to the next state machine below
+    it, and a non-looping clip under a Tag synchronizer in its own state is silent on its first update; the
+    state's root clips (rstop_*, wstop_quick_*) report (measured; the exe cause is not located, `mv_taghit` in
     mvgate.spec records it).
+  - States being left (7bad072, c5e4664, 6c1a480): the ExitParameter is set when the layer is removed; machines
+    inside them start no transitions; they report no tags.
   - Tag weight gate (docs/re-gta/locomotion.md): heels ARE gated at 0.01 like MoveEvents, but the gate's weight
     is the blend product below the nearest MoVE crmt node of type 30/31, not the pose weight. Ported (e3fe9b3) as:
     the weight restarts at 1 below each StateMachine, inlined machines pass it through. `mvgate.spec` +
@@ -93,9 +101,9 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     `clipinfo_trevor.txt`, called on consecutive frames; generic clips of a nearby male ped can still pass, e.g.
     sync_run_stop 1249). `gta-re/mvsync_cmp.py <session>` compares
     phases with the evaluator.
-  - sync_terrain: clip phases match GTA to 1e-4 until 5902, where GTA plays idle_turn clips we don't (state
-    divergence). Its 150 mismatches are single heel/MoveEvent frames spread over 5863-6760 (5830/5844 fixed by
-    the gate restart).
+  - Synchronizer phases (`mvsync_cmp.py <session> 0.0001`, 6c1a480): off by more than 1e-4 at terrain 9 of
+    27,810 targets, sprint_stop 8, turns 57, stick_sweep/walk_stop/strafe 0; jump 2,453 and strafe_armed 1,707
+    (pedmotion). The idle_turn clips GTA plays in sync_terrain from 5902 have no evaluator target.
   - Unknowns: crmt clip node +0x104 (assumed 0), the MoVE Phase parameter resetting the tag start (assumed), and
     what the weapon clip set variables hold for weapons other than the pistol.
   - Armed (strafe_armed 5243 ts / 5303 sync, aim release -> moving): GTA's syncs hold three aim clips from a
@@ -128,9 +136,11 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
-  - gta_mv_network: record gate_terrain, gate_turns, gate_stick_sweep (`record_testset.py --gate`), read where
-    types 30/31 sit (`mvgate_rec.py`) to confirm the ported restart rule; then the pedmotion crossfade (jump,
-    strafe_armed).
+  - gta_mv_network: record gate_terrain, gate_turns, gate_stick_sweep (`record_testset.py --gate`; waiter
+    `data/scratch/gta-re/gate_run.sh`), read where types 30/31 sit (`mvgate_rec.py`) to confirm the ported
+    restart rule and the first-update rule, and the weights at sync_terrain 6495 (run_down 70abe2b4); then the
+    pedmotion crossfade (jump, strafe_armed). Recording start: sessions should begin with a fresh network (or a
+    dump of its states) so the idle intro does not replay (f23a8571 at stick_sweep/strafe starts).
   - gta_mv_network: re-record sync_* with the 20-target mvsync.spec and mv_state
     (`data/scratch/gta-re/rerecord_sync.sh`, moves the old sync_* to old/ only after a good boot; 10-01 10:51 it
     failed at boot: the plugin reads TSROOT01, anim-blend's bake_root.py now writes TSROOT02). Then check the drunk

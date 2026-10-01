@@ -371,8 +371,15 @@ checks against GTA's outputs:
 - A missing float parameter makes a comparison false. EventOccurred reads the outputs of the current update.
 - A clip advances by dt·rate (player update 0x1c687a0; the clip node is crmt type 0xf with the player at node+0x40:
   +0x28 time, +0x34 tag start, +0x38 delta, +0x44 rate, +0x48 duration). A looped clip wrapping raises event 0 and
-  a non-looped clip reaching its end raises event 1. These set the State's event parameters, and state entry/exit
-  set the entry/exit parameters.
+  a non-looped clip reaching its end raises event 1. These set the State's event parameters. Entering a state sets
+  its EntryParameter. A state sets its ExitParameter when its layer is removed (its successor's transition ends,
+  or a forced change), not when the transition out of it starts: sync_stick_sweep sets start's exit (7e637248) at
+  3210, when moving's 0.4 s transition from 3187 ends, and moving's (d02749c6) at 3216, when stop's 0.25 s
+  transition from 3201 ends.
+- A state machine inside a state being left starts no transitions and takes no forced state. GTA's mv_state has
+  none of the 13 changes a5d0de6f -> f4d7ce02 (and its nested machines) that a still-running moving layer would
+  make after moving -> stop (sync_terrain 6733, sync_turns 7917, sync_jump 893, sync_sprint_stop 2240), and
+  stopping them adds no change that GTA has and we lack in any sync session.
 - Clip tags (MoveEvent, heels) are reported for the phase range from the tag start (+0x34) to the new time, only if
   the phase went forward or a looped clip wrapped this update. The tag messages (0xf000b, 0xf000d) are handled
   by 0x1fc6e40, which branches on the tag type: a31d8f23 and b80c6ae8 tags are gated only when they carry the
@@ -408,18 +415,25 @@ checks against GTA's outputs:
     next state machine below it: that machine gives each of its own layers tag weight 1 whatever its own weight
     (sync_terrain 5842: the new layer of a92d8deb is silent; 5863: the new layer a5d0de6f of df719c6c reports
     run_turn_r2's phase-0 heel from the state machines inside it).
-  - A clip that does not loop reports no tags on its first update: walktorun_right's phase-0 heel in the new layer
-    404a4f59 (sync_terrain 5812, 5942) is silent, looping run_turn_r2's phase-0 heel in a5d0de6f and f4d7ce02 (5863,
-    5911) is reported, in the same kind of position. Neither the clip player 0x1c687a0 (tag start and time both 0
-    for a new player; set-time 0x1c692b0 / set-phase 0x1c69180 set the tag start to the time) nor the observer,
-    which MoVE's clip init 0x1fc61b0 attaches at creation (vtable 0x2723790, message handler 0x1fc6e40), tells
-    them apart. `mvgate.spec` hook `mv_taghit` (the clip node's tag delegate 0x22e1390) records whether the tag is
-    hit at all.
+  - A clip that does not loop and has a Tag synchronizer node (Merge, BlendN) above it in its own state reports no
+    tags on its first update. Silent: walktorun_right in 404a4f59 (sync_terrain 5812, 5942), the stop_walk_left /
+    stop_walk_right and start_walk_* BlendN clips, the Merge-synced clips of e1844fb5 / 3b38cc14 / d8a6e5be.
+    Reported: looping run_turn_r2 in a5d0de6f and f4d7ce02 (5863, 5911), and the non-looping clips that are their
+    state's root node with no synchronizer: wstop_quick_l_0 (sync_stick_sweep 3652), wstop_quick_r_0 (sync_walk_stop
+    8852), rstop_r (sync_jump 883, sync_terrain 6725), rstop_l (sync_sprint_stop 2228, sync_turns 7909). Neither the
+    clip player 0x1c687a0 (tag start and time both 0 for a new player; set-time 0x1c692b0 / set-phase 0x1c69180 set
+    the tag start to the time) nor the observer, which MoVE's clip init 0x1fc61b0 attaches at creation (vtable
+    0x2723790, message handler 0x1fc6e40), tells them apart. `mvgate.spec` hook `mv_taghit` (the clip node's tag
+    delegate 0x22e1390) records whether the tag is hit at all.
 - Doubled layers: in a transition synchronizer, a layer whose state's root node is an inlined state machine counts
   twice: walk a9696a25 (root InlinedStateMachine 8b9141b9) as the old side, 2(1 − w), at sync_terrain 5812-5826,
   sync_sprint_stop 1995 and sync_turns 7555, and as the new side, 2w, at sync_terrain 5934 (f4d7ce02->a9696a25);
   both sides of 279eb820->2ff5e9c0 (both roots inlined; old + new = 2) at sync_sprint_stop 2094. States rooted in a
-  plain state machine (run 404a4f59, f4d7ce02) count once. Not the Merge's second path: the walk state's Merge
+  plain state machine (run 404a4f59, f4d7ce02) count once. Only a direct child of the transition blend counts
+  twice: transition k's child 1 is layer k's state and child 0 is layer 0's state when k = 1, but the blend of
+  layers 0..k-1 when k > 1, and there the inlined-root layers count once (sync_terrain 5944, the 404a4f59
+  transition in df719c6c with layers f4d7ce02, a9696a25, 404a4f59: GTA's walk_turn_r3 0.259 + walk 0.061 =
+  (1 − c2)·c1). Not the Merge's second path: the walk state's Merge
   d4b70207 has Child0InfluenceOverride Zero, and crmt Merge's child weight 0x22e6260 (byte [node+0x5c+i] & 0xfd ?
   0 : 1, set from MRF flag bits 2-3/4-5 by 0x1fc9990) gives that child 0 in GTA too. The crmt mechanism is not
   located.
@@ -472,7 +486,9 @@ checks against GTA's outputs:
   flag values. The motion task sends a flag only when it changes, so a recording cannot show flags set before it
   starts (an equipped weapon sets flag 7 a4c5bc51, which selects the armed walk states c1919d00/e78f8dce of
   state machine 98719edf).
-- A state being left reports its heel tags but not its MoveEvent tags.
+- A state being left reports no tags. Every heel that only a leaving layer would report in the sync set is
+  absent in GTA (sync_stick_sweep 3808, sync_terrain 6163/6525/6633, sync_sprint_stop 2115, sync_jump 739,
+  sync_strafe_armed 5377/5405); the heels that seemed to come from leaving layers also come from the new one.
 - **Tag synchronisation** (ported; 23 Merge, 40 BlendN and 82 transitions use Tag sync, all with
   LeftFootHeel|RightFootHeel). The keys are `Foot` tags with `Heel`, told apart by `Right`. A synchronizer runs
   after its node's children, in the update's post-order (message 0x10004):
