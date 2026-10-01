@@ -265,8 +265,15 @@ game's rules name 12 of them:
 update at 0x962163. AmbientAudio sets those in that order. The weather audio entity 0x3f58fe0 (vtable 0x2618380:
 constructor 0xa31d00 from the audio init 0xa51980, Init vf 0x38 0x958ee0 from 0x958800, update vf 0x50 0xa31ea0:
 0xa31f00, wind 0xa32380, rain 0xa32ad0, 0xa33ae0, 0xa33dc0) sets the weather ones; the ambient entity also reads it
-(0xa37860 at 0x1df5112). The engine runs its translation (lifted/a31d00, 958ee0, a31ea0) before the ambient entity;
-what calls vf 0x50 in GTA, and so the order, is not located. A missing variable makes its condition
+(0xa37860 at 0x1df5112). The engine runs its translation (lifted/a31d00, 958ee0, a31ea0) before the ambient entity,
+as GTA does: 0x9611b0 first stores the game timer 0x2e97268 into 0x3f58538 (previous value to 0x3f5853c, unless the
+byte 0x3f58534 is set) and at 0x961c03 calls the entity controller update 0xa839b0 (controller 0x3f3df60, time
+[0x3f58538]), which walks its entity list (head index +0xd070, 16-byte nodes from +0x2000, next +0x8) calling vf 0x50
+on each (only those whose vf 0x68 returns true when the byte 0x3fa02a8 is set). The ambient entity's vf 0x50
+(0xcd1a80) jumps to vf 0xb0, the base entity's request pass 0x1da3170: up to four one-shot sounds queued at
++0x10..+0x1c, and a tracked sound +0x20 (hash +0x28) played when +0x30 is set and stopped when +0x31 is set or the
+audio clock 0x3fa02a0 passes +0x2c + [+0x44]. Neither entity's update sets those fields (all zero after each of the
+entity oracle's 3,053 frames), so the pass changes nothing there. A missing variable makes its condition
 pass. Categories: manager 0x3f9fee0 (lookup 0xa821c0), +0x84 count - 1, +0x88 a sorted array of {pointer, hash},
 16 bytes each; the result goes only into CreateSound's init parameters. A sound's fields the entity reads: +0x28
 reference, +0x62 bucket, +0x80 settings index, +0x89 flags (bit 4 prepared).
