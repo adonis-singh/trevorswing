@@ -113,15 +113,32 @@ def jump_table(im, seen, jmp):
         between.insert(0, add)
         add = before(add)
     mov = before(add)
-    lea = before(mov)
-    ja = before(lea)
-    while ja.mnemonic == "mov" and all(o.type == x86.X86_OP_REG for o in ja.operands):  # register moves keep flags
-        ja = before(ja)
-    cmp = before(ja)
-    r = jmp.operands[0].reg
-    if not (add.mnemonic == "add" and mov.mnemonic == "movsxd" and lea.mnemonic == "lea"):
+    if mov.mnemonic != "movsxd" or mov.operands[1].type != x86.X86_OP_MEM:
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     mm = mov.operands[1].mem
+    # between ja (which consumed the flags) and movsxd: the table base's lea, register moves, register adds that
+    # leave the index alone and xmm loads; without a lea there, the base is the function's one lea of it
+    lea = None
+    ja = before(mov)
+    while ja.mnemonic != "ja":
+        ops = ja.operands
+        if ja.mnemonic == "lea" and ops[0].reg == mm.base and lea is None:
+            lea = ja
+        elif not ((ja.mnemonic == "mov" and all(o.type == x86.X86_OP_REG for o in ops))
+                  or (ja.mnemonic == "add" and all(o.type == x86.X86_OP_REG for o in ops) and ops[0].reg != mm.index)
+                  or (ja.mnemonic in ("movss", "movsd", "movaps", "movups") and ops[0].type == x86.X86_OP_REG
+                      and ja.reg_name(ops[0].reg).startswith("xmm"))):
+            raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
+        ja = before(ja)
+    if lea is None:
+        leas = [k for k in seen.values() if k.mnemonic == "lea" and k.operands[0].reg == mm.base]
+        if len(leas) != 1:
+            raise SystemExit(f"indirect jump at 0x{a:x}: no unique lea of the table base")
+        lea = leas[0]
+    cmp = before(ja)
+    r = jmp.operands[0].reg
+    if add.mnemonic != "add":
+        raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     if not (add.operands[0].reg == r and mov.operands[0].reg == r and lea.operands[1].mem.base == x86.X86_REG_RIP
             and mm.base == lea.operands[0].reg and add.operands[1].reg == mm.base and mm.scale == 4 and not mm.disp
             and ja.mnemonic == "ja" and cmp.mnemonic == "cmp" and cmp.operands[1].type == x86.X86_OP_IMM):
