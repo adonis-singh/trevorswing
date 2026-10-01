@@ -1016,6 +1016,11 @@ struct Renderer::Impl {
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
         auto visible = world.visibleEntities(cam.eye);
+        // fn_c79240: a time archetype (kind 1) exists during the hours whose bit is set in its time flags
+        std::erase_if(visible, [&](uint32_t ei) {
+            const auto& a = world.archetypes[world.entities[ei].archetype];
+            return a.kind == 1 && !((a.timeFlags >> c.hour) & 1u);
+        });
         LightList lightList = sceneLights.build(world, visible, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
                                                 frustumPlanes(g));
         const std::vector<DeferredLight>& lights = lightList.lights;
