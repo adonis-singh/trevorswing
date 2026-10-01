@@ -22,8 +22,20 @@ while true; do
   prompt=$NEXT; [ "$run" -eq 1 ] && [ ! -f PROGRESS.md ] && prompt=$FIRST
   log=".agent/logs/run-$(date +%Y%m%d-%H%M%S).jsonl"
   echo "$(date -Is) run $run chat $(cat .agent/chat_id) -> $log"
-  if cursor-agent -p --force --trust --model "$MODEL" --resume "$(cat .agent/chat_id)" \
-       --output-format stream-json "$prompt" > "$log" 2>&1; then
+  cursor-agent -p --force --trust --model "$MODEL" --resume "$(cat .agent/chat_id)" \
+       --output-format stream-json "$prompt" > "$log" 2>&1 &
+  agent=$!
+  # Liveness: a turn that writes nothing for 20 min while running no tool, or nothing for 60 min at all, is dead.
+  while kill -0 "$agent" 2>/dev/null; do
+    sleep 60
+    quiet=$(( $(date +%s) - $(stat -c %Y "$log") ))
+    tool=$(pstree -p "$agent" | grep -v '{' | grep -cE '\-(zsh|bash|sh)\(' || true)
+    if [ "$quiet" -ge 3600 ] || { [ "$quiet" -ge 1200 ] && [ "$tool" -eq 0 ]; }; then
+      echo "$(date -Is) lead run $run killed: no output for ${quiet}s, tool shells $tool"
+      kill -TERM "$agent"; sleep 10; kill -KILL "$agent" 2>/dev/null || true
+    fi
+  done
+  if wait "$agent"; then
     fails=0
   else
     fails=$((fails + 1))
