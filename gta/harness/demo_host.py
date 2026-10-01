@@ -96,9 +96,10 @@ def main() -> None:
     # point launch, fall, land
     send("tp 170 -835 60 200", 60)
     frames(20)
-    run("pad rt=1 ly=1", 2.0, "air", 2)
+    # RT is held past MSM2's swing floor hold (3 m above the street until the hero passes under the anchor).
+    run("pad rt=1 ly=1", 3.0, "air", 2)
     run("pad ly=1", 0.4, "release")
-    run("pad rt=1 ly=1", 1.2, "reswing", 2)
+    run("pad rt=1 ly=1", 2.5, "reswing", 2)
     press("A", 1, 0.1, "swingjump")
     run("pad ly=1", 0.3, "swingjump")         # RT released, else the air check reswings
     press("A", 0, 0.8, "zip")
