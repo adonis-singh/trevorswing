@@ -1,10 +1,11 @@
 // MoVE network evaluator (port-gta/src/mv_network.cpp) on onfoothuman.mrf against GTA's own network: every
 // parameter the player's motion task sends in a frame (mv_float / mv_flag / mv_trig / mv_pair = ForceStateChange,
-// gta-re/hook/specs/mvparams.spec)
+// gta-re/hook/specs/mvparams.spec), and the network player's clip set variable bindings (dumped in mv_float),
 // goes into one evaluator update with the frame's time step; the network outputs the motion task reads in the next
 // frame (mv_getflag 0x16156b0, mv_getfloat 0x16157e0) must equal the evaluator's outputs.
 // Data (gitignored): data/gta-re/mrf/onfoothuman.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
-// (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@ move_action@generic@core).
+// (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@ move_action@generic@core
+// move_action@p_m_two@unarmed@core).
 //   gta_mv_network <recordings dir> <testset>              compare
 //   gta_mv_network <recordings dir> trace <session> [a b [float ids]]  per frame: inputs, active states, outputs
 #include <algorithm>
@@ -25,31 +26,37 @@ constexpr uint32_t kLeftHeel = 0x1c2b5199, kRightHeel = 0xd97c4c50;
 // Clip property that sets a tag synchronizer's zero weight (0x22d0510); the port assumes no clip has it.
 constexpr uint32_t kSynchronizerProp = 0x210160ac;
 
-// Trevor's clip set variables: dictionaries searched in order (move_p_m_two falls back to move_m@generic).
-// Default and GenericMovement are joaat names; which dictionary each variable resolves to is read off GTA's tag
-// synchronizer targets (gta-re/mvsync_rec.py).
 constexpr uint32_t kTrevorDict = 0xcaa4074f, kGenericDict = 0x07e333c8;  // move_p_m_two, move_m@generic
-constexpr uint32_t kPistolDict = 0xfcc8a599;                               // weapons@pistol@
-const std::map<uint32_t, std::vector<uint32_t>> kClipSetVars = {
-    {0xe4df46d5, {kTrevorDict, kGenericDict}},  // Default
-    {0x7bbe09ee, {kGenericDict}},               // GenericMovement
-    // The equipped weapon's clip sets; the test set's only weapon is the pistol. fa599a03: GTA's targets in
-    // sync_strafe_armed are weapons@pistol@ idle (1.667 s) and walk (1.1 s); d90143da: aim_2_idle_left/right.
-    {0xfa599a03, {kPistolDict}},
-    {0xd90143da, {kPistolDict}},
+constexpr uint32_t kActionDict = 0xd4b513fe;        // move_action@generic@core
+constexpr uint32_t kTrevorActionDict = 0x134e66b7;  // move_action@p_m_two@unarmed@core
+constexpr uint32_t kPistolDict = 0xfcc8a599;        // weapons@pistol@
+// Clip sets: the set's dictionary, then its fallback sets' (fwClipSet +0x14 dictionary, +0x10 fallback set, read
+// from the live clip set manager at .data 0x47a24d0).
+const std::map<uint32_t, std::vector<uint32_t>> kClipSets = {
+    {0xcaa4074f, {kTrevorDict, kGenericDict}},
+    {0x070afdba, {kGenericDict}},
+    {0xd4b513fe, {kActionDict, kGenericDict}},
+    {0x134e66b7, {kTrevorActionDict, kActionDict, kGenericDict}},
+    {kPistolDict, {kPistolDict}},
+    {0xb89fc21d, {kPistolDict}},
 };
+// The weapon clip set variables are bound in the network player's table in some sessions only (mvparams.spec
+// mv_float); the test set's only weapon is the pistol. fa599a03: GTA's targets in sync_strafe_armed are
+// weapons@pistol@ idle (1.667 s) and walk (1.1 s); d90143da: aim_2_idle_left/right.
+const std::map<uint32_t, uint32_t> kWeaponBindings = {{0xfa599a03, kPistolDict}, {0xd90143da, kPistolDict}};
 
 struct Clips {
   std::map<uint32_t, std::map<uint32_t, gta::mv::ClipData>> dicts;
+  std::map<uint32_t, uint32_t> bound;  // clip set variable -> clip set
   const gta::mv::ClipData& get(uint32_t var, uint32_t clip) const {
-    auto set = kClipSetVars.find(var);
-    if (set == kClipSetVars.end()) {
-      std::fprintf(stderr, "clip %08x: unknown clip set variable %08x\n", clip, var);
+    auto b = bound.find(var);
+    if (b == bound.end()) {
+      std::fprintf(stderr, "clip %08x: unbound clip set variable %08x\n", clip, var);
       std::abort();
     }
-    for (uint32_t d : set->second)
+    for (uint32_t d : kClipSets.at(b->second))
       if (auto it = dicts.at(d).find(clip); it != dicts.at(d).end()) return it->second;
-    std::fprintf(stderr, "clip %08x not in clip set variable %08x\n", clip, var);
+    std::fprintf(stderr, "clip %08x not in clip set %08x (variable %08x)\n", clip, b->second, var);
     std::abort();
   }
 };
@@ -104,18 +111,55 @@ Clips loadClips(const std::string& path) {
 struct In {
   size_t index;  // record index (call order across hooks)
   uint64_t frame;
-  int kind;  // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat, 5 force state (id state, id2 state machine)
+  // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat, 5 force state (id state, id2 state machine),
+  // 6 clip set binding (id variable, id2 clip set)
+  int kind;
   uint32_t id;
   float f;
   bool b;
   uint32_t id2 = 0;
 };
 
+// The network player's clip set variable bindings in an mv_float call (11-bucket map, chains of at most 2 nodes
+// dumped); empty for a network player the motion task has just created (it is bound before its first update).
+std::map<uint32_t, uint32_t> bindings(const ts::Call& c) {
+  std::map<std::string, const ts::Dump*> d;
+  for (auto& def : c.hook->dumps)
+    for (auto& x : c.pre->dumps)
+      if (x.id == def.id && def.phase == 0) d[def.label] = &x;
+  const uint16_t buckets = ts::at<uint16_t>(d.at("cs_h")->data, 8);
+  if (buckets != 0 && buckets != 11) {
+    std::fprintf(stderr, "frame %llu: %u clip set buckets\n", (unsigned long long)c.frame, buckets);
+    std::abort();
+  }
+  std::map<uint32_t, uint32_t> out;
+  for (int i = 0; i < buckets; i++) {
+    const ts::Dump* n = d.at("cs" + std::to_string(i));
+    for (int k = 0; n->ok; k++) {
+      out[ts::at<uint32_t>(n->data, 0)] = ts::at<uint32_t>(n->data, 4);
+      if (ts::at<uint64_t>(n->data, 8) == 0) break;
+      if (k == 1) {
+        std::fprintf(stderr, "frame %llu: clip set bucket %d longer than 2\n", (unsigned long long)c.frame, i);
+        std::abort();
+      }
+      n = d.at("cs" + std::to_string(i) + "n");
+    }
+  }
+  return out;
+}
+
 std::vector<In> inputs(const ts::Recording& rec) {
   std::vector<In> v;
   auto id = [](const ts::Call& c) { return ts::at<uint32_t>(c.pre_dump("id"), 0); };
   auto ix = [&](const ts::Call& c) { return size_t(c.pre - rec.records.data()); };
-  for (auto& c : rec.calls("mv_float")) v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false});
+  std::map<uint32_t, uint32_t> bound;
+  for (auto& c : rec.calls("mv_float")) {
+    if (auto b = bindings(c); !b.empty() && b != bound) {
+      bound = b;
+      for (auto [var, set] : b) v.push_back({ix(c), c.frame, 6, var, 0, false, set});
+    }
+    v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false});
+  }
   for (auto& c : rec.calls("mv_flag")) v.push_back({ix(c), c.frame, 1, id(c), 0, (c.pre_regs().rdx & 0xff) != 0});
   for (auto& c : rec.calls("mv_trig")) v.push_back({ix(c), c.frame, 2, id(c), 0, false});
   for (auto& c : rec.calls("mv_pair"))
@@ -147,6 +191,7 @@ int main(int argc, char** argv) {
     uint64_t a = argc > 5 ? std::stoull(argv[4]) : 0, b = argc > 5 ? std::stoull(argv[5]) : ~0ull;
     std::vector<uint32_t> shown;  // float parameters to print
     for (int i = 6; i < argc; i++) shown.push_back(std::stoul(argv[i], nullptr, 16));
+    clips.bound = kWeaponBindings;
     gta::mv::Instance mv(net, dur);
     auto in = inputs(rec);
     std::vector<uint32_t> prev;
@@ -167,6 +212,7 @@ int main(int argc, char** argv) {
         }
         else if (x.kind == 2) mv.trigger(x.id), std::snprintf(buf, sizeof buf, " !%08x", x.id);
         else if (x.kind == 5) mv.forceState(x.id2, x.id), std::snprintf(buf, sizeof buf, " =%08x/%08x", x.id2, x.id);
+        else if (x.kind == 6) clips.bound[x.id] = x.id2, std::snprintf(buf, sizeof buf, " %08x:%08x", x.id, x.id2);
         else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, mv.getFlag(x.id));
         else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, mv.getFloat(x.id));
         if ((x.kind == 0 || x.kind == 4) && !std::count(shown.begin(), shown.end(), x.id)) continue;
@@ -185,6 +231,7 @@ int main(int argc, char** argv) {
 
   gtatest::Coverage cov;
   int rc = gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
+    clips.bound = kWeaponBindings;
     gta::mv::Instance mv(net, dur);
     auto in = inputs(rec);
     uint64_t updated = ~0ull;
@@ -198,6 +245,7 @@ int main(int argc, char** argv) {
           case 1: mv.setFlag(x.id, x.b); break;
           case 2: mv.trigger(x.id); break;
           case 5: mv.forceState(x.id2, x.id); break;
+          case 6: clips.bound[x.id] = x.id2; break;
           case 3:
           case 4: {
             if (updated + 1 != f) break;
