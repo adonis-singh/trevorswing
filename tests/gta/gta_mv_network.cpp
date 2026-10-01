@@ -1,0 +1,148 @@
+// MoVE network evaluator (port-gta/src/mv_network.cpp) on onfoothuman.mrf against GTA's own network: every
+// parameter the player's motion task sends in a frame (mv_float / mv_flag / mv_trig, gta-re/hook/specs/mvparams.spec)
+// goes into one evaluator update with the frame's time step; the network outputs the motion task reads in the next
+// frame (mv_getflag 0x16156b0, mv_getfloat 0x16157e0) must equal the evaluator's outputs.
+// Data (gitignored): data/gta-re/mrf/onfoothuman.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
+// (mrftool clipinfo <gta> move_p_m_two move_m@generic).
+//   gta_mv_network <recordings dir> <testset>              compare
+//   gta_mv_network <recordings dir> trace <session> [a b]  per frame: inputs, active states, outputs
+#include <algorithm>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+#include "gta/mv_network.h"
+#include "gta_common.h"
+
+namespace {
+
+struct Clips {
+  std::vector<std::pair<uint32_t, std::map<uint32_t, float>>> dicts;  // clip set search order
+  float duration(uint32_t var, uint32_t clip) const {
+    (void)var;
+    for (auto& [d, m] : dicts)
+      if (auto it = m.find(clip); it != m.end()) return it->second;
+    std::fprintf(stderr, "clip %08x not in the clip sets\n", clip);
+    std::abort();
+  }
+};
+
+Clips loadClips(const std::string& path) {
+  std::ifstream f(path);
+  if (!f) {
+    std::fprintf(stderr, "cannot open %s\n", path.c_str());
+    std::abort();
+  }
+  Clips c;
+  for (std::string line; std::getline(f, line);) {
+    std::istringstream ss(line);
+    std::string k, d, n;
+    float dur;
+    ss >> k;
+    if (k != "clip") continue;
+    ss >> std::hex >> d >> n >> dur;
+    uint32_t dh = std::stoul(d, nullptr, 16);
+    if (c.dicts.empty() || c.dicts.back().first != dh) c.dicts.push_back({dh, {}});
+    c.dicts.back().second[std::stoul(n, nullptr, 16)] = dur;
+  }
+  return c;
+}
+
+struct In {
+  size_t index;  // record index (call order across hooks)
+  uint64_t frame;
+  int kind;  // 0 float, 1 flag, 2 trigger, 3 getflag, 4 getfloat
+  uint32_t id;
+  float f;
+  bool b;
+};
+
+std::vector<In> inputs(const ts::Recording& rec) {
+  std::vector<In> v;
+  auto id = [](const ts::Call& c) { return ts::at<uint32_t>(c.pre_dump("id"), 0); };
+  auto ix = [&](const ts::Call& c) { return size_t(c.pre - rec.records.data()); };
+  for (auto& c : rec.calls("mv_float")) v.push_back({ix(c), c.frame, 0, id(c), c.pre_regs().xmm_f(2), false});
+  for (auto& c : rec.calls("mv_flag")) v.push_back({ix(c), c.frame, 1, id(c), 0, (c.pre_regs().rdx & 0xff) != 0});
+  for (auto& c : rec.calls("mv_trig")) v.push_back({ix(c), c.frame, 2, id(c), 0, false});
+  if (rec.hook_by_name("mv_getflag"))
+    for (auto& c : rec.calls("mv_getflag")) v.push_back({ix(c), c.frame, 3, id(c), 0, (c.post_regs().rax & 0xff) != 0});
+  if (rec.hook_by_name("mv_getfloat"))
+    for (auto& c : rec.calls("mv_getfloat")) v.push_back({ix(c), c.frame, 4, id(c), c.post_regs().xmm_f(0), false});
+  std::sort(v.begin(), v.end(), [](const In& a, const In& b) { return a.index < b.index; });
+  return v;
+}
+
+float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f).dt, 0); }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 3) return 2;
+  std::string data = std::string(argv[1]) + "/..";
+  auto net = gta::mv::Network::load(data + "/gta-re/mrf/onfoothuman.mvn");
+  auto clips = loadClips(data + "/gta-re/mrf/clipinfo_trevor.txt");
+  auto dur = [&](uint32_t var, uint32_t clip) { return clips.duration(var, clip); };
+
+  if (std::string(argv[2]) == "trace") {
+    auto rec = ts::Recording::load(std::string(argv[1]) + "/" + argv[3]);
+    uint64_t a = argc > 5 ? std::stoull(argv[4]) : 0, b = argc > 5 ? std::stoull(argv[5]) : ~0ull;
+    gta::mv::Instance mv(net, dur);
+    auto in = inputs(rec);
+    std::vector<uint32_t> prev;
+    std::map<uint32_t, bool> flags;
+    size_t i = 0;
+    while (i < in.size()) {
+      uint64_t f = in[i].frame;
+      std::string line;
+      char buf[64];
+      for (; i < in.size() && in[i].frame == f; i++) {
+        const In& x = in[i];
+        if (x.kind == 0) mv.setFloat(x.id, x.f), std::snprintf(buf, sizeof buf, " %08x=%.3g", x.id, x.f);
+        else if (x.kind == 1) {
+          mv.setFlag(x.id, x.b);
+          if (flags.count(x.id) && flags[x.id] == x.b) continue;
+          flags[x.id] = x.b;
+          std::snprintf(buf, sizeof buf, " %c%08x", x.b ? '+' : '-', x.id);
+        }
+        else if (x.kind == 2) mv.trigger(x.id), std::snprintf(buf, sizeof buf, " !%08x", x.id);
+        else if (x.kind == 3) std::snprintf(buf, sizeof buf, " get:%08x=%d(%d)", x.id, x.b, mv.getFlag(x.id));
+        else std::snprintf(buf, sizeof buf, " getf:%08x=%.3g(%.3g)", x.id, x.f, mv.getFloat(x.id));
+        if (x.kind == 0 || x.kind == 4) continue;  // floats are too many for one line
+        line += buf;
+      }
+      mv.update(frameDt(rec, f));
+      auto states = mv.activeStates();
+      if (f < a || f > b || (states == prev && line.empty())) continue;
+      prev = states;
+      std::printf("%llu%s\n  states:", (unsigned long long)f, line.c_str());
+      for (uint32_t s : states) std::printf(" %08x", s);
+      std::printf("\n");
+    }
+    return 0;
+  }
+
+  return gtatest::run("mv_network", "mv_getflag", argc, argv, [&](const ts::Recording& rec, ts::Checker& chk) {
+    gta::mv::Instance mv(net, dur);
+    auto in = inputs(rec);
+    uint64_t updated = ~0ull;
+    for (size_t i = 0; i < in.size();) {
+      uint64_t f = in[i].frame;
+      for (; i < in.size() && in[i].frame == f; i++) {
+        const In& x = in[i];
+        switch (x.kind) {
+          case 0: mv.setFloat(x.id, x.f); break;
+          case 1: mv.setFlag(x.id, x.b); break;
+          case 2: mv.trigger(x.id); break;
+          case 3:
+            if (updated + 1 == f) chk.eq_u32(mv.getFlag(x.id), x.b, "GetFlag", f);
+            break;
+          case 4:
+            if (updated + 1 == f) chk.eq_u32(gtatest::bits(mv.getFloat(x.id)), gtatest::bits(x.f), "GetFloat", f);
+            break;
+        }
+      }
+      mv.update(frameDt(rec, f));
+      updated = f;
+    }
+  });
+}

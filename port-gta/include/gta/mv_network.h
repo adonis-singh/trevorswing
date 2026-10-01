@@ -1,0 +1,170 @@
+// MoVE network evaluator for onfoothuman.mrf (docs/re-gta/locomotion.md, Move network). The network comes from
+// gta-re/mrf_export.py (CodeWalker XML -> .mvn line format). Update order, parameter lifetime and sync are checked
+// against GTA through the network outputs the motion task reads (tests/gta/gta_mv_network.cpp).
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace gta::mv {
+
+enum class NodeType : uint8_t {
+  State, StateMachine, InlinedStateMachine, Tail, Invalid, Clip, Blend, AddSubtract, Merge, BlendN, Filter,
+  Expression, SubNetwork
+};
+
+// A float/bool node input: a literal, a network parameter, or absent.
+struct Value {
+  enum Kind : uint8_t { None, Literal, Param } kind = None;
+  float lit = 0;
+  uint32_t param = 0;
+};
+// Clip, frame filter or expression: dictionary (clip set variable for clips) + name hashes, or a parameter.
+struct Asset {
+  enum Kind : uint8_t { None, Literal, Param } kind = None;
+  uint32_t dict = 0, name = 0, param = 0;
+};
+
+enum class CondType : uint8_t { Flag, Trigger, Gt, Ge, Lt, Le, Inside, Outside, TimeGt, TimeLt, Event, BoolExists, BoolEq };
+struct Condition {
+  CondType type;
+  int bit = 0;
+  bool invert = false;
+  uint32_t param = 0;
+  float a = 0, b = 0;  // compare value / range
+};
+
+enum class Modifier : uint8_t { Linear, SlowInSlowOut, SlowIn, SlowOut };
+enum class Sync : uint8_t { Phase, Tag, None };
+enum class Influence : uint8_t { None, Zero, One };
+
+struct Transition {
+  int from, to;
+  float duration;
+  uint32_t duration_param;  // 0: none
+  Modifier modifier;
+  Sync sync;
+  uint32_t tag_flags;
+  Asset filter;
+  bool detach;
+  std::vector<Condition> conds;
+};
+
+struct RemapRange {
+  float percent, min, length;
+};
+struct Operator {
+  enum Kind : uint8_t { Push, Literal, Add, Mul, Remap } kind;
+  uint32_t param = 0;
+  float lit = 0, min = 0, max = 0;
+  std::vector<RemapRange> ranges;
+};
+struct Operation {
+  int node, pid, extra;
+  std::vector<Operator> prog;
+};
+struct Binding {  // input: parameter -> node parameter; output: node parameter -> parameter
+  uint32_t param;
+  int node, pid, extra;
+};
+struct EventBinding {
+  int node, event;
+  uint32_t param;
+};
+
+struct Node {
+  NodeType type;
+  uint32_t name;
+  int index;   // NodeIndex within the owning state
+  int owner;   // owning State gid (-1 for the root)
+  int parent = -1;
+  int child = -1, child0 = -1, child1 = -1, fallback = -1;
+  struct NChild {
+    int node;
+    Value weight;
+    Asset filter;
+  };
+  std::vector<NChild> children;
+  // state machines; transitions are those leaving this node as a state of its parent machine
+  std::vector<int> states;
+  int initial = -1;
+  std::vector<Transition> transitions;
+  uint32_t entry = 0, exit = 0;
+  // State
+  std::vector<Binding> inputs, outputs;
+  std::vector<EventBinding> events;
+  std::vector<Operation> ops;
+  // Blend, AddSubtract, Merge, BlendN, Filter
+  Value weight;
+  Asset filter;
+  Sync sync = Sync::None;
+  uint32_t tag_flags = 0;
+  Influence infl0 = Influence::None, infl1 = Influence::None;
+  bool merge_blend = false, zero_destination = false;
+  // Clip
+  Asset clip;
+  Value phase, rate, delta, looped;
+  int flag10 = 0;
+  // Expression, SubNetwork
+  Asset expression;
+  uint32_t subnet_param = 0;
+  int tail_source = -1;  // Tail: fallback of the nearest enclosing inlined state machine
+};
+
+struct Network {
+  std::vector<Node> nodes;
+  int root = -1;
+  std::unordered_map<uint32_t, int> flag_bit, trigger_bit;  // parameter hash -> bit
+  static Network load(const std::string& path);
+  int find(uint32_t name) const;  // gid of the node named `name`; fatal if absent or ambiguous
+};
+
+// Pose program of one update, run on a stack of poses: Clip pushes, Empty pushes nothing-animated, Blend/Add/Merge
+// pop two (a below b) and push the result, Filter/Expression modify the top.
+struct PoseOp {
+  enum Kind : uint8_t { Clip, Empty, Blend, Add, Merge, Filter, Expression, SubNetwork } kind = Empty;
+  float weight = 0;  // Blend: a + (b - a) * w; Add: a + b * w; Expression: weight
+  Asset asset;       // Clip: clip set variable + clip; Filter/Merge/Blend/Add: frame filter; Expression
+  float time = 0;    // Clip: seconds
+  float duration = 0;
+  bool looped = false;
+};
+
+// Duration in seconds of `clip` in the clip set bound to variable `var` of the network.
+using ClipDuration = std::function<float(uint32_t var, uint32_t clip)>;
+
+class Instance {
+ public:
+  Instance(const Network& net, ClipDuration duration);
+  ~Instance();
+  // Inputs for the next update (the motion task's SetFloat/SetFlag/SendTrigger).
+  void setFloat(uint32_t id, float v);
+  void setFlag(uint32_t id, bool v);
+  void trigger(uint32_t id);
+  void update(float dt);
+  // Outputs of the last update (GetFlag 0x16156b0 / GetFloat 0x16157e0).
+  bool getFlag(uint32_t id) const;
+  float getFloat(uint32_t id) const;  // -1 when absent
+  std::vector<PoseOp> pose() const;
+  // Active state names from the root down, for diagnostics.
+  std::vector<uint32_t> activeStates() const;
+
+  struct Inst;
+
+ private:
+  const Network& net_;
+  ClipDuration duration_;
+  std::unordered_map<uint32_t, float> floats_;
+  std::unordered_map<uint32_t, bool> bools_;
+  uint32_t flags_ = 0, triggers_ = 0;
+  std::unordered_map<uint32_t, float> outFloats_;
+  std::unordered_map<uint32_t, bool> outBools_;
+  std::unique_ptr<Inst> root_;
+
+  friend struct Eval;
+};
+
+}  // namespace gta::mv

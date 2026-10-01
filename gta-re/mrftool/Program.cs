@@ -8,6 +8,7 @@ using CodeWalker.GameFiles;
 //   mrftool grep <gta_dir> <hex u32>...             .mrf files whose raw data contain all the given u32 values (LE)
 //   mrftool dump <gta_dir> <name> <out_dir>         <name>.mrf raw, CodeWalker XML, tree and state DOT graphs
 //   mrftool clipnames <gta_dir> <path substring>    clip short names and dictionary names of every .ycd under the path
+//   mrftool clipinfo <gta_dir> <dict>...            joaat-keyed clip durations and tags of the named clip dictionaries
 static class Program
 {
     static RpfManager Rpfs(string gta)
@@ -60,6 +61,41 @@ static class Program
                     names.Add(Path.GetFileNameWithoutExtension(e.Name));
                 }
                 foreach (var n in names) Console.WriteLine(n);
+                return 0;
+            }
+            case "clipinfo":
+            {
+                // clip <dict> <clip> <duration s>; tag <dict> <clip> <tag> <start phase> <end phase> {<attr>=<value>}
+                foreach (var dict in args.Skip(2))
+                {
+                    var e = m.AllRpfs.SelectMany(r => r.AllEntries ?? new()).OfType<RpfFileEntry>()
+                        .Last(x => x.NameLower == dict.ToLowerInvariant() + ".ycd");
+                    var y = m.GetFile<YcdFile>(e);
+                    uint dh = JenkHash.GenHash(dict.ToLowerInvariant());
+                    foreach (var c in y.ClipMapEntries)
+                    {
+                        uint ch = JenkHash.GenHash(c.Clip.ShortName.ToLowerInvariant());
+                        float dur = c.Clip switch
+                        {
+                            ClipAnimation a => (a.EndTime - a.StartTime) / a.Rate,
+                            ClipAnimationList l => l.Duration,
+                            _ => throw new InvalidDataException(c.Clip.GetType().Name),
+                        };
+                        Console.WriteLine($"clip {dh:x8} {ch:x8} {dur:R} {c.Clip.ShortName}");
+                        foreach (var t in c.Clip.Tags?.AllTags ?? Array.Empty<ClipTag>())
+                        {
+                            var attrs = (t.Attributes?.data_items ?? Array.Empty<ClipPropertyAttribute>()).Select(a => a switch
+                            {
+                                ClipPropertyAttributeBool b => $"{(uint)a.NameHash:x8}={b.Value}",
+                                ClipPropertyAttributeFloat f => $"{(uint)a.NameHash:x8}={f.Value:R}",
+                                ClipPropertyAttributeInt i => $"{(uint)a.NameHash:x8}={i.Value}",
+                                ClipPropertyAttributeHashString h => $"{(uint)a.NameHash:x8}=#{(uint)h.Value:x8}",
+                                _ => $"{(uint)a.NameHash:x8}=?{a.Type}",
+                            });
+                            Console.WriteLine($"tag {dh:x8} {ch:x8} {(uint)t.NameHash:x8} {t.StartPhase:R} {t.EndPhase:R} {string.Join(" ", attrs)}");
+                        }
+                    }
+                }
                 return 0;
             }
             case "dump":
