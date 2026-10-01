@@ -28,11 +28,7 @@ void wr(void* p, size_t off, T v) {
 }
 
 // vcvttss2si r64.
-int64_t trunc64(sf x) {
-  int64_t r;
-  __asm__("vcvttss2si %1, %0" : "=r"(r) : "x"(x.v));
-  return r;
-}
+int64_t trunc64(sf x) { return simd::cvttss_si64(simd::set_ss(x.v)); }
 sf to_float(uint32_t u) { return float(int64_t(u)); }
 
 // Ramp of the two query thresholds: Sat((x - a) / (b - a)) unless |b - a| <= 1e-4, then 0 below a, 0.5 at a,
