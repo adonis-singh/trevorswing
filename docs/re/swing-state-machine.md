@@ -1072,6 +1072,60 @@ airborne CheckTransitions 0x12e8950. OnExit: JumpLocal_OnExit 0x12e8050, then th
 0x42fcd843, actor handle 0x29ba730, ...)` with +0x138 = +0x48c and +0x08, +0x18 `|= 0x200`; with +0x492 set,
 the camera hint +0x14c..+0x158 is cleared (when the camera exists) and +0x492 = 0.
 
+## ScaledAnimToLedge
+
+HeroStateScaledAnimToLedge (processor 0xb238de0, 0x2d8, vtable 0x5446570, parent HeroStateLedgePathBase),
+HeroStateScaledAnimToLedgeLocal (driver 0xb2390e0, 0x190, vtable 0x54467a8) and the Jump driver 0xb238ee0
+(vf11 0x121ee30, vf12 0x121ee60). Requested by TransitionLedgeGrab 0x1110150 (HTM +0x2b0) and the point launch.
+The state plays the request's clip and warps it onto a target basis at a ledge path point so the clip's bone
+0xbc899af4 lands there. Port: port/state/scaled_ledge.cpp (msm2/state_scaled_ledge.h); field list in the header.
+Hook spec: harness/hook/specs/testset/scaled_ledge.spec.
+
+Transition data (0x6c; ctor 0x121c460 over the LedgePath base 0x1218770; Jump variant 0x70 with +0x6c = 0):
+typeId global 0xb238e5c, +0x23 ledge path entity handle, +0x2b offset, +0x37 t, +0x3b flag, +0x3c local
+direction (default `(-0, -0, -1)`), +0x48 local point, +0x54 anim, +0x58 hash, +0x5c rate (1), flag bytes
++0x60..+0x6a.
+
+The vtable's small virtuals are constant: vf23 +0xb8 0x121c270 returns 1, vf24 +0xc0 0x121c280 does nothing,
+vf21 +0xa8 0x121c290 returns 0, vf25 +0xc8 0x121c2a0 writes rate limits 0.6 / 1 and weight 0.5 and returns 1.
+
+### Processor OnEnter 0x121bc90
+
+LedgePath base OnEnter 0x12182b0 (State_OnEnter; ledge ref `[p+0x100]` from 0xfaa0a0(handle, t, flag,
+&offset); tracker 0xf32d30; mover platform; 0xba4e20; hand probe 0x1218a00(p, 0)). Then copies: +0x29c / +0x29f
+= d+0x60 != 0 / == 0, +0x29d d+0x63, +0x120 anim, +0x2c8 rate, +0x2d4 d+0x64, +0x2a0 d+0x65, +0x2d7 d+0x68,
++0x144 = d+0x69 == 0, +0x145 d+0x6a, +0x148 local point, +0x154 local direction, +0x2d5 = d+0x67 == 1. The ledge
+path component (handle ledge+0x34, class 0xb1f8b70): +0x29e = 0xf9b220(c, 9), +0x2a2 = c vf+0x58 (both 0
+without). Clip setup 0x121c520. With +0x29d 0xf1be40([cache+0xa8], path entity). 0x28cb150(graph, 0). Target
+`Mul(+0x1a0, basis 0x121cd20)`, translation `(t + +0x1e0) + +0x138` per component. Local delta from the actor
+position through the inverse (0x3b4cd0) of the actor rotation, `lx = (dy*i10 + dx*i00) + dz*i20`, `lz` the same
+with column 2; graph variable 0xb9381d66 = `Sat((Atan2(lx, lz) + pi) * 1/(2pi))`. AnimGraph_Request(anim, -1),
+warper 0x32d1340(p+0x1fc, actor, clip, 0, 0), 0x28ce590(graph, +0x2cc). +0x29a = 0 when +0x2a2.
+SetProcFlags(1), 0x119e8f0(1, 1, 1), +0x2a1 = 0, callback 0x29b9ef0, event 0x632ba14b.
+
+### Clip setup 0x121c520
+
+Clip of `0x28ce180(graph, &h, anim, 0)`; nothing without one. EntityConfig over the clip: +0x2b8 reswing
+0xc2b52c3b time (StartWebLineEvent +0x138 / +0x164 to +0x12c / +0x130), +0x2bc event 0x430d2232, both 1e30 when
+negative; +0x2c4 clip +0x400; +0x2a8 0x4ca735f3, +0x2b4 = 0, +0x2a4 0x3425fd39, +0x2b0 0x2bb08463, +0x2ac =
+`max(+0x2b0, e)` with `e` event 0xafea2dde, else +0x2b0, else the clip length (each taken when >= 0). +0x160 and
++0x1a0 identity. When +0x2b0 > 1e-4 (or NaN): with +0x1ec, sample bone 0xbc899af4 at 0 (0x28da300) into +0x160,
++0x1a0 = Inverse, +0x1e0 = `(0, actor y - target y, 0)`; then sample at +0x2b0 and invert again. Else +0x2b0 = -1.
++0x2c0 = RobustLength of the root motion (0x28cbd40 out+0x14). +0x2cc = global 0x99e7f98 (1); with +0x2d4:
+`d = Distance(target, actor)`, `r = d >= 1e-4 ? +0x2c0/d : 2`, `+0x2cc = min(max(1 - (1 - r)*0.5, 0.6), 1) *
++0x2c8`.
+
+### Target basis 0x121cd20 and world target 0x121cc80
+
+`M = Basis(point ledge+4, dir ledge+0x10, up)`. With +0x2a2 and the path component: its vf+0x60 moves point and
+direction, result `Basis(point', dir')`. Else with +0x29f: point `M * +0x148 + point` and direction `M * +0x154`.
+Else the cached xz direction +0x1f0 (filled when all three are zero, NaN counting as zero): `(dx, dz)` = point
+minus actor translation, robust length with `m = max(max(|dz|, 0), |dx|)` and true divisions; actor row 2 when
+the length is below 0.05, else `(dx, 0, dz)` normalized. World target: `Mul(+0x1a0, basis)` with translation
+`(x + +0x1e0) + +0x138`, `(+0x1e4 + y) + +0x13c`, `(+0x1e8 + z) + +0x140` (OnEnter inlines it as `y + +0x1e4`).
+
+Oracle: `state_scaled_ledge_enter_oracle` (the four functions; 200k cases).
+
 ## HeroStateFall processor
 
 Ports `port/state/fall_proc.cpp` (batches and virtuals) and `port/state/fall_proc_enter.cpp` (`FallActivate`,
