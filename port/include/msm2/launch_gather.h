@@ -95,6 +95,14 @@ struct BuildQueries {
   virtual void Insert(const PerchRecord& r) = 0;                      // 0x10becc0(t, &r, t.Records, &t.Count, 10)
 };
 
+// 0x10becc0: inserts cand into recs (count entries, ranked by Score, highest first; a candidate passes
+// entries with a strictly lower score). Appends while count < max. Returns whether cand was appended or
+// moved an entry. The original copies records through LedgeRef assignment 0xfa5260, which does not copy
+// ledge bytes +0x01..+0x27 (record +0x59..+0x7f; recomputed from the entity for entity type 4), +0x41..+0x43
+// (record +0x99..+0x9b) nor the record padding +0xb9..+0xbb, +0x12a..+0x12f: those bytes of moved entries
+// are stack contents there.
+bool InsertRanked(PerchRecord* recs, uint32_t& count, const PerchRecord& cand, uint32_t max);
+
 // 0x1456be0: base score of a record from the direction v (view basis cam) and r.Dist; 0 without a mode.
 float PerchBaseScore(const PerchRecord& r, const Vec3& v, const float* cam, const PerchMode* m);
 

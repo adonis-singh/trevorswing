@@ -310,3 +310,13 @@ hook pb_insert 10becc0
   callers 10c3f7f-10c3f80
   max_calls_per_frame 8
   pre  cand   rdx 0x130
+# Ranked insert 0x10becc0 with the whole record array (tests/launch/insert_test.cpp), first call per frame.
+hook pb_rank 10becc0
+  callers 10c3f7f-10c3f80 10c0089-10c008a
+  max_calls_per_frame 1
+  pre  cand   rdx 0x130
+  pre  recs   r8 0xbe0
+  pre  cnt    r9 4
+  post recs   @r8 0xbe0
+  post cnt    @r9 4
+  post regs

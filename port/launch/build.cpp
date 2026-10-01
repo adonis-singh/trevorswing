@@ -23,6 +23,24 @@ float Len2Max(float x, float z) {
 
 }  // namespace
 
+bool InsertRanked(PerchRecord* recs, uint32_t& count, const PerchRecord& cand, uint32_t max) {
+  PerchRecord cur = cand;
+  bool moved = false;
+  for (uint32_t i = 0; i < count; i++) {
+    if (cur.Score > recs[i].Score) {
+      PerchRecord tmp = recs[i];
+      recs[i] = cur;
+      cur = tmp;
+      moved = true;
+    }
+  }
+  if (count < max) {
+    recs[count++] = cur;
+    return true;
+  }
+  return moved;
+}
+
 float PerchBaseScore(const PerchRecord& r, const Vec3& v, const float* M, const PerchMode* mp) {
   if (!mp) return 0.0f;
   const PerchMode& m = *mp;
