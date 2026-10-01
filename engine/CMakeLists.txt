@@ -76,6 +76,9 @@ add_executable(tse_paths_oracle tests/paths_oracle.cpp ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(tse_paths_oracle tse_traffic)
 add_test(NAME paths_oracle COMMAND tse_paths_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/paths.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
+# paths.tsc vs the regions a running game holds (gta_paths_probe.py dump).
+add_executable(tse_paths_live tests/paths_live.cpp)
+target_link_libraries(tse_paths_live tse_traffic)
 
 # Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
 # (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.

@@ -3,6 +3,7 @@
 #include <immintrin.h>
 
 #include <cmath>
+#include <span>
 
 namespace tse::paths {
 namespace {
@@ -45,8 +46,14 @@ int64_t lowerY(const uint8_t* nodes, int64_t lo, int64_t count, int16_t y, bool 
 
 PathFind::PathFind(const std::string& pathsTsc) : file_(pathsTsc) {
     auto regs = file_.get<fmt::PathRegionEntry>("regions");
-    auto nodes = file_.bytes("nodes"), links = file_.bytes("links"), juncs = file_.bytes("junctions");
+    auto fileNodes = file_.bytes("nodes"), links = file_.bytes("links"), juncs = file_.bytes("junctions");
     auto hmap = file_.bytes("heightmap"), jrefs = file_.bytes("junctionrefs");
+    nodes_.assign(fileNodes.begin(), fileNodes.end());
+    for (size_t i = 0; i < nodes_.size(); i += 0x28) {
+        const int16_t far = 0x7ffe;
+        std::memcpy(&nodes_[i + 0x18], &far, 2);
+    }
+    std::span<uint8_t> nodes(nodes_);
     for (const fmt::PathRegionEntry& e : regs) {
         if (e.area >= kRegionSlots) fatal(pathsTsc + ": region area " + std::to_string(e.area) + " out of range");
         auto r = std::make_unique<Region>();

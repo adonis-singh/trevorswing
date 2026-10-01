@@ -15,7 +15,7 @@ namespace tse::paths {
 // A path region as CPathFind holds it: the nodes<area>.ynd resource (NodeDictionary) with live pointers.
 struct Region {
     uint64_t vft, pagesInfo;
-    const uint8_t* nodes;  // 0x28 bytes per node, vehicle nodes first, each kind sorted by y
+    uint8_t* nodes;  // 0x28 bytes per node, vehicle nodes first, each kind sorted by y; +0x18 is route-search state
     uint32_t nodeCount, vehicleNodeCount, pedNodeCount, unk24;
     const uint8_t* links;  // 8 bytes per link
     uint32_t linkCount, unk34;
@@ -63,6 +63,7 @@ struct PathFind {
 
 private:
     CacheFile file_;
+    std::vector<uint8_t> nodes_;  // file nodes with +0x18 set to 0x7ffe, as the game holds them after load
     std::vector<std::unique_ptr<Region>> owned_;
 };
 

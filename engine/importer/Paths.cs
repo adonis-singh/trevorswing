@@ -38,8 +38,6 @@ sealed class PathsImport
         }
         foreach (var r in Program.Rpf.AllRpfs.Where(r => r.Path.ToLowerInvariant() == "x64e.rpf\\levels\\gta5\\paths.rpf")) Add(r);
         foreach (var r in Program.Rpf.AllRpfs.Where(r => r.Path.ToLowerInvariant() == "update\\update.rpf\\x64\\levels\\gta5\\paths.rpf")) Add(r);
-        foreach (var d in Program.Gfc.DlcActiveRpfs)
-            foreach (var r in Program.Rpf.AllRpfs.Where(r => r.Path.StartsWith(d.Path + "\\") && r.Path.ToLowerInvariant().EndsWith("paths.rpf"))) Add(r);
         var S = cf.Str;
         foreach (var kv in cands)
         {

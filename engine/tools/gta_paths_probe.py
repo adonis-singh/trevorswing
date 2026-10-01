@@ -5,7 +5,7 @@
 
 Takes the gta5 lock as engine-traffic, installs TrevorSwingRE.asi, boots Trevor downtown (gta/harness/boot.py), calls
 LOAD_ALL_PATH_NODES(true), waits until the region table stops changing, then writes for every non-null region pointer
-(CPathFind 0x4426e10 + 0x1640, 2 x 1024 slots):
+(CPathFind 0x4426e10 + 0x1640, the 1024 map slots; island slots past them hold unreadable pointers in story mode):
   <out>/region_<slot>.bin   the 0x70-byte CPathRegion header followed by its nodes, links, junctions, heightmap bytes
                             and junction refs, each array at the pointer and count the header holds
 and <out>/natives.tsv with GET_CLOSEST_VEHICLE_NODE (flags 0, 1) and GET_NTH_CLOSEST_VEHICLE_NODE_ID_WITH_HEADING
@@ -34,11 +34,11 @@ TABLE = "img+0x4428450"
 
 def peek(expr, size):
     r = ctl.send("peek", expr, str(size), timeout=60).split()
-    return bytes.fromhex(r[1]) if size else b""
+    return bytes.fromhex(r[2]) if size else b""
 
 
 def table():
-    return struct.unpack("<2048Q", peek(TABLE, 2048 * 8))
+    return struct.unpack("<1024Q", peek(TABLE, 1024 * 8))
 
 
 def dump_regions(out):
