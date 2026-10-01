@@ -64,22 +64,82 @@ struct RecordedWorld final : msm2host::CameraWorld {
   camtest::Hook input{rec, "mover_input"}, pos{rec, "mover_pos"}, step{rec, "mover_step"}, q{rec, "upd_q"},
       gyro_in{rec, "mover_gyro_in"}, outh{rec, "fc_out"}, pm{rec, "fc_pivot_m"}, late{rec, "fc_late"},
       swingcam{rec, "swingcam"};
+  camtest::Hook sel{rec, "cam_sel"}, mod_fol{rec, "mod_follower"};
   HostCamera* host = nullptr;
   const ts::Call* call = nullptr;  // the recorded call being replayed
+  size_t call_idx = 0;             // its record index
+  const ts::Call* sel_call = nullptr;  // the cam_sel call of the settings choice the host makes next
   bool missing = false;            // its late update inputs are not recorded
   uint64_t follower_key = 0;       // component address of the host's Follower
   uint64_t follower_new = 0;       // Follower components seen (setFollower)
+  uint64_t follower_ext = 0;       // of those, not created by the host's settings apply
   std::vector<FollowModifier*> list;
   std::map<uint64_t, std::vector<uint8_t>> mods;  // other follow modifiers by component address
   Where w_ctrl, w_coll, w_fol, w_mods;
+  // FollowCameraUserConfig images by asset address (cam_settings dumps; zero when never applied).
+  std::map<uint64_t, std::unique_ptr<FollowCameraUserConfig>> assets;
+  std::vector<uint64_t> applied;  // asset addresses the host applied during the call
 
-  RecordedWorld(const ts::Recording& r, camtest::CtrlInputs& c, camtest::MoverInputs& i) : rec(r), ci(c), in(i) {}
+  RecordedWorld(const ts::Recording& r, camtest::CtrlInputs& c, camtest::MoverInputs& i) : rec(r), ci(c), in(i) {
+    for (auto& k : camtest::calls_if(rec, "cam_settings"))
+      *asset(k.pre_regs().rdx) = camtest::load<FollowCameraUserConfig>(k.pre_dump("s"));
+  }
+
+  FollowCameraUserConfig* asset(uint64_t a) {
+    if (!a) return nullptr;
+    auto& p = assets[a];
+    if (!p) p = std::make_unique<FollowCameraUserConfig>();
+    return p.get();
+  }
+  uint64_t address(const void* image) const {
+    for (auto& [a, p] : assets)
+      if (p.get() == image) return a;
+    return 0;
+  }
 
   double time() override { return ts::at<double>(swingcam.need(rec, *call).pre_dump("time"), 0); }
 
-  void controller(const FollowController&, bool, FollowControllerGame& g, Mat4& pivotCam) override {
-    g = ci.g;
-    pivotCam = camtest::load<Mat4>(pm.need(rec, outh.need(rec, *call)).pre_dump("m"));
+  void controller(const FollowController&, bool, FollowControllerGame& g) override { g = ci.g; }
+  Mat4 pivotCamera() override { return camtest::load<Mat4>(pm.need(rec, outh.need(rec, *call)).pre_dump("m")); }
+
+  // Without cam_sel (older recordings) every choice is the host's current asset.
+  void settings(CameraSettingsSet& set, CameraSettingsState& st) override {
+    if (!sel_call) {
+      const FollowCameraUserConfig* cur = host->settings();
+      set = {cur, cur, cur, cur, cur, cur, cur, cur};
+      return;
+    }
+    const ts::Regs& r = sel_call->pre_regs();
+    auto refs = sel_call->pre_dump("refs");
+    auto ref = [&](size_t off) { return asset(ts::at<uint64_t>(refs, off - 0x140)); };
+    set.ground = ref(0x140);
+    set.ground_alt = ref(0x160);
+    set.ground_flag = ref(0x260);
+    set.swing = asset(r.r15);
+    set.airborne = asset(r.r12);
+    set.wingsuit = asset(r.r14);
+    set.mode2 = asset(r.r13);
+    set.comp = asset(r.rbx);
+    const FollowCameraUserConfig* gnd = asset(ts::at<uint64_t>(sel_call->pre_dump("gnd"), 0));
+    st.comp = ts::at<uint32_t>(sel_call->pre_dump("comp"), 0) != 0;
+    st.wingsuit = (r.rax & 0xff) != 0;
+    st.swing_state = (r.rcx & 0xff) != 0;
+    st.ground_flag = set.ground_flag && gnd == set.ground_flag;
+    st.ground_alt = !st.ground_flag && set.ground_alt && gnd == set.ground_alt;
+  }
+  void targetTracking(const CameraTargetTrackData& d) override {
+    applied.push_back(address(reinterpret_cast<const uint8_t*>(&d) - offsetof(FollowCameraUserConfig, TargetTrackingData)));
+  }
+  // The next Follower component of the recording, as its first update finds it.
+  FollowModFollower newFollower() override {
+    for (auto& k : mod_fol.calls) {
+      if (camtest::pre_index(rec, k) < call_idx || k.pre_regs().rcx == follower_key) continue;
+      follower_key = k.pre_regs().rcx;
+      follower_new++;
+      return camtest::load<FollowModFollower>(k.pre_dump("mod"));
+    }
+    std::fprintf(stderr, "frame %u: the host creates a Follower the recording does not have\n", call->frame);
+    std::abort();
   }
   void controllerDone(FollowController& c, const FollowControllerOut& out) override {
     if (out.swing.aim.op == SwingCamAimOut::Create) c.swingcam.h_120 = ctrl_of(*call, true).swingcam.h_120;
@@ -110,7 +170,8 @@ struct RecordedWorld final : msm2host::CameraWorld {
     for (size_t i = 0; i < list.size(); i++) {
       uint64_t key = in.mod_calls[i]->pre_regs().rcx;
       if (auto* f = dynamic_cast<camtest::PortFollower*>(list[i])) {
-        if (key != follower_key) host->setFollower(f->m), follower_key = key, follower_new++;
+        if (key != follower_key || !host->follower())
+          host->setFollower(f->m), follower_key = key, follower_new++, follower_ext++;
         msm2host::HostFollower& h = *host->follower();
         sync(h.m, f->m, w_fol);
         h.g = f->g;
@@ -161,7 +222,8 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
   const char* names[] = {"host_ctrl",  "host_out_fov", "host_a_mv",   "host_a_cam",  "host_a_fov", "host_b_mv",
-                         "host_b_cam", "host_b_fov",   "host_b_mods", "host_b_coll", "host_camq",  "host_follow_active"};
+                         "host_b_cam", "host_b_fov",   "host_b_mods", "host_b_coll", "host_camq",  "host_follow_active",
+                         "host_apply"};
   std::vector<ts::Checker> total;
   for (auto* n : names) total.push_back(ts::Checker{n});
   int rc = 0;
@@ -177,9 +239,10 @@ int main(int argc, char** argv) {
     camtest::MoverInputs in(rec, curves);
     RecordedWorld w(rec, ci, in);
     camtest::Hook fov{rec, "fov_set"}, sc_pitch{rec, "swingcam_pitch"}, follow{rec, "cam_follow_active"},
-        camq{rec, "swingcam_camq"};
+        camq{rec, "swingcam_camq"}, cu{rec, "cam_update"}, ent{rec, "fn_105ea30"}, cs{rec, "cam_settings"};
     std::vector<ts::Checker> chk;
     for (auto* n : names) chk.push_back(ts::Checker{n});
+    camtest::Enclosing in_cu = camtest::enclosing(rec, cu.calls), in_ent = camtest::enclosing(rec, ent.calls);
 
     std::vector<std::pair<size_t, const ts::Call*>> seq;
     auto upd = rec.calls("fc_update"), fa = rec.calls("mover_frame_a"), fb = rec.calls("mover_frame_b"),
@@ -191,7 +254,8 @@ int main(int argc, char** argv) {
     // Starting state: the first recorded pre-states.
     HostCamera host(ctrl_of(upd.front(), false), camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")),
                     camtest::load<CamObj>(fa.front().pre_dump("cam")).m,
-                    lens_of(fov.need(rec, w.outh.need(rec, upd.front())).pre_dump("lens")), CameraCollision{});
+                    lens_of(fov.need(rec, w.outh.need(rec, upd.front())).pre_dump("lens")), CameraCollision{},
+                    w.asset(ts::at<uint64_t>(cu.calls.front().pre_dump("cm"), 0x398)));
     w.host = &host;
     Where w_mv, w_lens;
     uint64_t cam_moved = 0, restarts = 0;
@@ -229,6 +293,14 @@ int main(int argc, char** argv) {
       if (hn == "fc_update") {
         sync(host.controller(), ctrl_of(c, false), w.w_ctrl);
         FollowController want = ctrl_of(c, true);
+        const ts::Call* en = in_ent.of(rec, c);
+        const ts::Call* outer = en ? en : in_cu.of(rec, c);
+        if (!outer) {
+          unported["fc_update outside HeroCameraManager::Update and CameraEnter"]++;
+          restarts++;
+          host.controller() = want;
+          continue;
+        }
         std::string no = ci.build(c, host.controller());
         if (!no.empty()) {
           unported["update: " + no]++;
@@ -240,9 +312,12 @@ int main(int argc, char** argv) {
         const ts::Call& sc = w.swingcam.need(rec, c);
         if (msm2host::HostFollower* f = host.follower(); f && (sc.pre_regs().r8 & 0xff)) {
           double t = w.time();
-          if (const ts::Call* fa2 = follow.in(rec, sc_pitch.need(rec, sc)))
-            camtest::eq_words(chk[11], uint32_t(FollowModifierFollower_Idle(f->m, t)),
-                              uint32_t(fa2->post_regs().rax & 0xff), "follow_active", c.frame);
+          // 0x105e120 is false without reading the Follower when cm+0x1a8 is not the active camera or an override
+          // camera is live, so a recorded false says nothing about an idle Follower.
+          if (const ts::Call* fa2 = follow.in(rec, sc_pitch.need(rec, sc))) {
+            bool idle = FollowModifierFollower_Idle(f->m, t), got = (fa2->post_regs().rax & 0xff) != 0;
+            if (got || !idle) camtest::eq_words(chk[11], uint32_t(idle), uint32_t(got), "follow_active", c.frame);
+          }
           FollowModFollower d = f->m;
           if (SwingCam p = camtest::load<SwingCam>(sc.post_dump("m")); !p.dive_prev && p.dive)
             FollowModifierFollower_ClearInputTime(d);
@@ -250,7 +325,24 @@ int main(int argc, char** argv) {
         }
         const ts::Call& fs = fov.need(rec, w.outh.need(rec, c));
         sync_lens(lens_of(fs.pre_dump("lens")));
-        host.update((c.pre_regs().r8 & 0xff) != 0, w);
+        w.call_idx = idx;
+        w.sel_call = w.sel.in(rec, *outer);
+        w.applied.clear();
+        if (en)
+          host.enter(w);
+        else
+          host.update((c.pre_regs().r8 & 0xff) != 0, w);
+        if (w.sel_call) {
+          std::vector<uint64_t> rec_applied;
+          for (auto& [i, k] : cs.n.all_inside(rec, *outer)) rec_applied.push_back(k->pre_regs().rdx);
+          chk[12].checked++;
+          if (w.applied != rec_applied) {
+            if (chk[12].failed < 20)
+              std::printf("  host_apply frame %u: host applied %zu assets, the game %zu\n", c.frame, w.applied.size(),
+                          rec_applied.size());
+            chk[12].failed++;
+          }
+        }
         camtest::eq_words(chk[0], host.controller(), want, "ctrl", c.frame);
         camtest::eq_words(chk[1], host.lensFov(), lens_of(fs.post_dump("lens")), "fov", c.frame);
         continue;
@@ -285,8 +377,9 @@ int main(int argc, char** argv) {
       chk[0].checked += n;
       chk[0].failed += n;
     }
-    std::printf("  %zu calls, %llu restarts, %llu Follower components\n", seq.size(), (unsigned long long)restarts,
-                (unsigned long long)w.follower_new);
+    std::printf("  %zu calls, %llu restarts, %llu Follower components (%llu not created by the host's settings apply)\n",
+                seq.size(), (unsigned long long)restarts, (unsigned long long)w.follower_new,
+                (unsigned long long)w.follower_ext);
     report_where("controller", w.w_ctrl);
     report_where("mover", w_mv);
     report_where("collision", w.w_coll);
@@ -296,7 +389,7 @@ int main(int argc, char** argv) {
     std::printf("  camera matrix changed outside the camera before %llu passes (not read by them)\n",
                 (unsigned long long)cam_moved);
     for (size_t i = 0; i < chk.size(); i++) {
-      if (i >= 10 && !chk[i].checked) continue;
+      if (!chk[i].checked) continue;
       chk[i].report();
       total[i].checked += chk[i].checked;
       total[i].failed += chk[i].failed;
@@ -304,6 +397,7 @@ int main(int argc, char** argv) {
     }
   }
   std::printf("== total\n");
-  for (auto& t : total) t.report();
+  for (auto& t : total)
+    if (t.checked) t.report();
   return rc;
 }

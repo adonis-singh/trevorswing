@@ -219,4 +219,46 @@ struct CamBlockConfig {  // 0xe0
 static_assert(sizeof(CamBlockConfig) == 0xe0 && offsetof(CamBlockConfig, off_neg) == 0x90 &&
               offsetof(CamBlockConfig, off_pos) == 0xc0 && offsetof(CamBlockConfig, v3) == 0xd0);
 
+// FollowCameraUserConfig assets (descriptor 0x9bef570, 0x100 bytes): camera settings HeroCameraManager applies
+// (0x105def0). The SharedHeroConfig references FollowCameraUser* name them (Config = ground, Swing, Traversal =
+// airborne, Wingsuit, WallCrawl, AimMode, StandardFast).
+struct CameraTargetTrackData {  // 0x40, CameraTargetBlender 0x3333540
+  uint8_t hdr[8];
+  float TrackForwardGain, TrackForwardDamp, TrackBackGain, TrackBackDamp;
+  float TrackLeftGain, TrackLeftDamp, TrackUpGain, TrackUpDamp;
+  uint8_t SafeZoneLeftEnabled, pad29[3];
+  float SafeZoneLeftAngleMin, SafeZoneLeftAngleMax;
+  uint8_t SafeZoneForwardEnabled, pad35[3];
+  float SafeZoneForwardDistMin, SafeZoneForwardDistMax;
+};
+static_assert(sizeof(CameraTargetTrackData) == 0x40 && offsetof(CameraTargetTrackData, SafeZoneForwardDistMax) == 0x3c);
+
+struct VelocityFollowerData {  // 0x88, FollowModifierFollower 0x9ab960
+  uint8_t hdr[8];
+  uint8_t Enabled, pad9[3];
+  float DefaultPitch, SpeedTrigger, LookAheadTimeLinear, LookAheadTimeAngular, MaxAngularBlend;
+  float PostInputDelay, PostInputRamp;
+  float AngleDeltaMin, AngleDeltaMid, AngleDeltaMax, AngleDeltaRampTime;
+  float TurnSpeedMaxMin, TurnSpeedMaxMid, TurnSpeedMaxMax;
+  float TurnAccelMin, TurnAccelMid, TurnAccelMax;
+  float TurnAccelAccelMin, TurnAccelAccelMid, TurnAccelAccelMax;
+  float TurnDecelMin, TurnDecelMid, TurnDecelMax;
+  float DeadBackAngle, MinYawDiffTolerance, MinPitchUpDiffTolerance, MinPitchDownDiffTolerance, MinSpeedTolerance;
+  float MaxYawDiff, MaxPitch, MinPitch;
+};
+static_assert(sizeof(VelocityFollowerData) == 0x88 && offsetof(VelocityFollowerData, AngleDeltaMin) == 0x28 &&
+              offsetof(VelocityFollowerData, TurnDecelMin) == 0x5c && offsetof(VelocityFollowerData, MinPitch) == 0x84);
+
+struct FollowCameraUserConfig {  // 0x100
+  uint8_t hdr[8];
+  uint64_t ID;          // HeroCameraManager +0x1318 while applied
+  uint8_t Comment[0x20];
+  float PitchMin, PitchMax;  // deg; FollowCameraMover pitch limits unless HeroCameraManager +0x12d4 / +0x12d8 override
+  CameraTargetTrackData TargetTrackingData;
+  VelocityFollowerData VelocityFollowData;
+};
+static_assert(sizeof(FollowCameraUserConfig) == 0x100 && offsetof(FollowCameraUserConfig, PitchMin) == 0x30 &&
+              offsetof(FollowCameraUserConfig, TargetTrackingData) == 0x38 &&
+              offsetof(FollowCameraUserConfig, VelocityFollowData) == 0x78);
+
 }  // namespace msm2::camera

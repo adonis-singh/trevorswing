@@ -1,5 +1,7 @@
 #include "camera.h"
 
+#include <bit>
+
 namespace msm2host {
 
 bool HostFollower::Update(cam::FollowModCtx& ctx, bool last) {
@@ -9,13 +11,60 @@ bool HostFollower::Update(cam::FollowModCtx& ctx, bool last) {
 }
 
 HostCamera::HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
-                       float lensFov, const cam::CameraCollision& coll)
-    : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll) {}
+                       float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings)
+    : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll), settings_(settings) {}
 
 void HostCamera::update(bool snap, CameraWorld& w) {
+    select(w);
+    controllerUpdate(snap, w);
+}
+
+void HostCamera::enter(CameraWorld& w) {
+    controllerUpdate(false, w);
+    select(w);
+}
+
+const cam::FollowCameraUserConfig* HostCamera::slot() const {
+    for (int i = 2; i >= 0; i--)
+        if (slots_[i]) return slots_[i];
+    return nullptr;
+}
+
+void HostCamera::select(CameraWorld& w) {
+    cam::CameraSettingsSet set;
+    cam::CameraSettingsState st;
+    w.settings(set, st);
+    st.mode = ctrl_.mode;
+    const cam::FollowCameraUserConfig* s = cam::CameraSettings_Select(set, st);
+    if (s == settings_) return;
+    settings_ = s;
+    if (!slot()) apply(*s, w);
+}
+
+void HostCamera::settingsSlot(int slot, const cam::FollowCameraUserConfig* s, CameraWorld& w) {
+    if (slots_[slot] == s) return;
+    const cam::FollowCameraUserConfig* before = this->slot();
+    slots_[slot] = s;
+    const cam::FollowCameraUserConfig* now = this->slot();
+    if (now != before) apply(now ? *now : *settings_, w);
+}
+
+void HostCamera::apply(const cam::FollowCameraUserConfig& s, CameraWorld& w) {
+    w.targetTracking(s.TargetTrackingData);
+    if (s.VelocityFollowData.Enabled) {
+        if (!hasFollower_) setFollower(w.newFollower());
+        cam::FollowModifierFollower_ApplySettings(follower_.m, s.VelocityFollowData);
+    } else {
+        hasFollower_ = false;
+    }
+    const float d2r = std::bit_cast<float>(0x3c8efa35u);
+    mv_.pitch_min = s.PitchMin * d2r;
+    mv_.pitch_max = s.PitchMax * d2r;
+}
+
+void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
     cam::FollowControllerGame g{};
-    msm2::Mat4 pivotCam{};
-    w.controller(ctrl_, snap, g, pivotCam);
+    w.controller(ctrl_, snap, g);
     double t = w.time();
     if (hasFollower_) {
         g.swing_world.follow_active = g.swing_world.follow_active && cam::FollowModifierFollower_Idle(follower_.m, t);
@@ -42,7 +91,7 @@ void HostCamera::update(bool snap, CameraWorld& w) {
     }
     roll_ = {{s.roll[0], s.roll[1], s.roll[2], s.roll[3]}};
     w.controllerDone(ctrl_, out);
-    float v3 = cam::FollowController_Output(ctrl_, pivotCam, lens_, mv_);
+    float v3 = cam::FollowController_Output(ctrl_, w.pivotCamera(), lens_, mv_);
     pitch_ = {{v3, -1.0f, -1.0f, -1.0f}};
 }
 

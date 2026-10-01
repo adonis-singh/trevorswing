@@ -550,6 +550,33 @@ float FollowModifierFollower_SinceInput(const FollowModFollower& f, double time)
 // !0x9abb90: SinceInput >= 1e-4. 0x105e120 (SwingCamWorld::follow_active) is this, or true without a Follower,
 // when cm+0x1a8 is the active camera and no override camera is live.
 bool FollowModifierFollower_Idle(const FollowModFollower& f, double time);
+// 0x9ab960: the Follower part of a camera settings asset (0x105def0) into the Follower.
+void FollowModifierFollower_ApplySettings(FollowModFollower& f, const VelocityFollowerData& s);
+
+// HeroCameraManager camera settings choice 0x1062ef0, run by HeroCameraManager::Update before
+// FollowController::Update and by CameraEnter 0x105ea30 after it. The assets are the references of
+// [[cm+0x78]+0x80]+0x48 its getters read (any may be null).
+struct CameraSettingsSet {
+  const FollowCameraUserConfig* ground = nullptr;       // +0x140 (0x107d9e0)
+  const FollowCameraUserConfig* ground_alt = nullptr;   // +0x160, with cm+0x3a0
+  const FollowCameraUserConfig* ground_flag = nullptr;  // +0x260, with query 0x3603cd0(0xb6c9270, 0x6c)
+  const FollowCameraUserConfig* swing = nullptr;        // +0x1c0 (0x107e050)
+  const FollowCameraUserConfig* airborne = nullptr;     // +0x200 (0x107e060)
+  const FollowCameraUserConfig* wingsuit = nullptr;     // +0x1e0 (0x107e250)
+  const FollowCameraUserConfig* mode2 = nullptr;        // +0x220 (0x107e1d0)
+  const FollowCameraUserConfig* comp = nullptr;         // +0x240 (0x107d230)
+};
+struct CameraSettingsState {
+  bool comp = false;         // [[cm+0x78]+0x120]+0x68 != 0
+  bool wingsuit = false;     // [[cm+0x78]+0xb8]+0x7d0 bit 28
+  bool swing_state = false;  // the object at 0x14b223c48 is a HeroStateSwing
+  int32_t mode = 0;          // FollowController mode (cm+0x788)
+  bool ground_alt = false;   // cm+0x3a0
+  bool ground_flag = false;  // 0x3603cd0(0xb6c9270, 0x6c)
+};
+// comp, then wingsuit, then mode 8 (swing / airborne by swing_state), mode 2, else the ground asset
+// (ground_flag, ground_alt when set and non-null).
+const FollowCameraUserConfig* CameraSettings_Select(const CameraSettingsSet& s, const CameraSettingsState& st);
 
 // 0xf7b8b0: camera block from config a toward config b (b = a when null) by clamp(t, 0, 1), per float
 // (b - a) * t + a.

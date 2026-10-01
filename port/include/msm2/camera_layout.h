@@ -706,12 +706,12 @@ struct FollowModFollower {  // 0x510 bytes
   float rate_tab[0x3];  // +0x4b4
   float accel_tab[0x3];  // +0x4c0
   float decel_tab[0x3];  // +0x4cc
-  float max_turn_speed;  // +0x4d8
+  float max_turn_speed;  // +0x4d8 VelocityFollowerData.MinSpeedTolerance
   float min_reverse_angle;  // +0x4dc
   float min_yaw_diff;  // +0x4e0
   float pitch_window_up;  // +0x4e4 deg
   float pitch_window_down;  // +0x4e8 deg
-  uint8_t pad_4ec[0x4];
+  float max_yaw_diff;  // +0x4ec rad
   float pitch_hi;  // +0x4f0 rad
   float pitch_lo;  // +0x4f4 rad
   float input_time;  // +0x4f8 game time of the last stick input
@@ -761,6 +761,7 @@ static_assert(offsetof(FollowModFollower, min_reverse_angle) == 0x4dc);
 static_assert(offsetof(FollowModFollower, min_yaw_diff) == 0x4e0);
 static_assert(offsetof(FollowModFollower, pitch_window_up) == 0x4e4);
 static_assert(offsetof(FollowModFollower, pitch_window_down) == 0x4e8);
+static_assert(offsetof(FollowModFollower, max_yaw_diff) == 0x4ec);
 static_assert(offsetof(FollowModFollower, pitch_hi) == 0x4f0);
 static_assert(offsetof(FollowModFollower, pitch_lo) == 0x4f4);
 static_assert(offsetof(FollowModFollower, input_time) == 0x4f8);

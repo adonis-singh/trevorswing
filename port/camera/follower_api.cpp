@@ -69,4 +69,52 @@ bool FollowModifierFollower_Idle(const FollowModFollower& f, double time) {
   return FollowModifierFollower_SinceInput(f, time) >= F(0x38d1b717);
 }
 
+void FollowModifierFollower_ApplySettings(FollowModFollower& f, const VelocityFollowerData& s) {
+  const float d2r = F(0x3c8efa35);
+  f.angle_min = s.AngleDeltaMin;
+  f.angle_mid = s.AngleDeltaMid;
+  f.angle_max = s.AngleDeltaMax;
+  f.follow_time = s.AngleDeltaRampTime;
+  f.speed_tab[0] = s.TurnAccelMin;
+  f.speed_tab[1] = s.TurnAccelMid;
+  f.speed_tab[2] = s.TurnAccelMax;
+  f.rate_tab[0] = s.TurnAccelAccelMin;
+  f.rate_tab[1] = s.TurnAccelAccelMid;
+  f.rate_tab[2] = s.TurnAccelAccelMax;
+  f.accel_tab[0] = s.TurnDecelMin;
+  f.accel_tab[1] = s.TurnDecelMid;
+  f.accel_tab[2] = s.TurnDecelMax;
+  f.decel_tab[0] = s.TurnSpeedMaxMin;
+  f.decel_tab[1] = s.TurnSpeedMaxMid;
+  f.decel_tab[2] = s.TurnSpeedMaxMax;
+  f.default_pitch = s.DefaultPitch;
+  f.speed_trigger = s.SpeedTrigger;
+  f.lookahead_linear = s.LookAheadTimeLinear;
+  f.lookahead_angular = s.LookAheadTimeAngular;
+  f.lookahead_blend = s.MaxAngularBlend;
+  f.post_input_delay = s.PostInputDelay;
+  f.post_input_ramp = s.PostInputRamp;
+  f.tf.yaw_vmax = s.TurnSpeedMaxMin;
+  f.tf.yaw_acc = s.TurnAccelMin;
+  f.tf.yaw_dec = s.TurnDecelMin;
+  f.min_reverse_angle = s.DeadBackAngle;
+  f.min_yaw_diff = s.MinYawDiffTolerance;
+  f.pitch_window_up = s.MinPitchUpDiffTolerance;
+  f.pitch_window_down = s.MinPitchDownDiffTolerance;
+  f.max_turn_speed = s.MinSpeedTolerance;
+  f.max_yaw_diff = d2r * s.MaxYawDiff;
+  f.pitch_lo = d2r * s.MinPitch;
+  f.pitch_hi = d2r * s.MaxPitch;
+}
+
+const FollowCameraUserConfig* CameraSettings_Select(const CameraSettingsSet& s, const CameraSettingsState& st) {
+  if (st.comp) return s.comp;
+  if (st.wingsuit) return s.wingsuit;
+  if (st.mode == 8) return st.swing_state ? s.swing : s.airborne;
+  if (st.mode == 2) return s.mode2;
+  if (st.ground_flag && s.ground_flag) return s.ground_flag;
+  if (st.ground_alt && s.ground_alt) return s.ground_alt;
+  return s.ground;
+}
+
 }  // namespace msm2::camera
