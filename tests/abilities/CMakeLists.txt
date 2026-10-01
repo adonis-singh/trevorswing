@@ -5,6 +5,7 @@ difftest(abilities_charge_jump charge_jump_test.cpp)
 difftest(abilities_dive dive_test.cpp)
 difftest(abilities_web_wings web_wings_test.cpp)
 difftest(abilities_tm_input tm_input_test.cpp)
+difftest(abilities_buttons buttons_test.cpp)
 
 # GTA host web wings (gta/plugin/src/msm2host/wings.cpp) on Linux, chained over each recorded session.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)
