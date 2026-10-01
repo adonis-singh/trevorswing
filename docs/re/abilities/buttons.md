@@ -62,3 +62,17 @@ peter_tower: 0x00d85632 and 0x9207eef4, empty button masks) reads state 0. Then:
 - Block 0x1057040(cache, hash, on): appends to the blocked list (up to 4, no dedupe); off removes every
   occurrence.
 - 0x1056f40(cache, hash, t): pressed and held for t: down, hold t, down and press time now - t, release 1e30.
+
+## Pad bindings (measured, dev/port-abilities-buttons2)
+
+Each slot's held bit (+0x68 bit 2) against the recorded pad of every frame: the button ids (MSB-first bits of
++0x08) are 1 Up, 2 Down, 3 Left, 4 Right (3 and 4 were not pressed; the d-pad order), 5 A, 6 B, 7 X, 8 Y, 9 LB,
+10 RB, 11 LT, 12 RT (raw above 30), 13 LS, 14 RS. A slot with two ids is a chord (held while both are; slots
+9 Y+B, 11 X+A, 34 RB+LB, 10/35/48 RS+LS). The state word model held = every id down, edge = held now and not on
+the frame before reproduces all 81,720 recorded 0x29df650 results. On peter_tower: RT = kSwing 0x0cd07a28,
+kWallRun 0x74465ea1, kSprint 0x83646ce7 (and 0x29fa2b69, 0x66a66e99, 0x1e18e58f); LT = kAim 0x514d1888; A = kJump
+0xd69724b0 and kZip 0x8eed688b; Y = kWingsuit 0xa8f5e0e4; B = kRoll 0x5f911068.
+
+The GTA host (gta/plugin/src/msm2host/tminput.{h,cpp}) runs this model over its pad, with the slots from
+tools/buttons_tuning.py (the cache after the first update of a recording, press state cleared). The slots start
+as never pressed at time 0, so the host clock must start above the longest press window.
