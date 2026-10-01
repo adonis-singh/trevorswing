@@ -150,14 +150,58 @@ hook ww_updvol 1024da0
 hook ww_intest 1138ee0
   pre  regs
   pre  tm     rcx 0xc00
+  pre  mover  [[rcx+0x658]+0xf8] 0x700
+  pre  abil   [[rcx+0x658]+0x128]+0xbaa4 0x420
+  pre  gmode  img+0xbae9018 4
   post regs
   max_calls_per_frame 4
 hook ww_transition 1120960
   pre  regs
   pre  tm     rcx 0xc00
+  pre  stk    rsp 0x30
+  pre  vel    r8 12
+  pre  arg    r9 4
+  pre  mover  [[rcx+0x658]+0xf8] 0x700
+  pre  trk    [[rcx+0x658]+0x250]+0x3f8 4
   post regs
   post tm     @rcx 0xc00
   max_calls_per_frame 4
+hook ww_setting 3603cd0
+  callers 1138ee0-1139289 1120960-1120c36
+  pre  regs
+  pre  id     rdx 4
+  post regs
+hook ww_btntap 10569d0
+  callers 1138ee0-1139289
+  pre  regs
+  post regs
+hook ww_btnheld 1056910
+  callers 1138ee0-1139289
+  pre  regs
+  post regs
+hook ww_findcomp 29bd860
+  callers 1138ee0-1139289
+  pre  regs
+  post regs
+  post comp   rax 0x400
+hook ww_findcomp2 29bea20
+  callers 1138ee0-1139289
+  pre  regs
+  post regs
+  post comp   rax 0x400
+hook ww_timein 3673d70
+  callers 1138ee0-1139289
+  pre  regs
+  post regs
+hook ww_nearground f0c150
+  callers 1138ee0-1139289
+  pre  regs
+  post regs
+hook ww_ssmreq 3676d30
+  callers 1120960-1120c36
+  pre  regs
+  pre  data   r8 0x48
+  post regs
 hook ww_enter 14370c0
   pre  regs
   pre  td     rdx 0x100
@@ -217,7 +261,7 @@ hook ww_viewvol 102a250
   callers 1442590-1442920
   post regs
 hook ww_pushvol 102c150
-  callers 1442b80-1442da6
+  callers 1442b80-1442da6 1138ee0-1139289
   post regs
 hook ww_slipsample 102c870
   callers 14414f0-1441a2d
@@ -252,7 +296,7 @@ hook ww_dodgestart 1088d40
   pre  dir    r9 12
   post regs
 hook ww_button 1056720
-  callers 143e020-143e36d
+  callers 143e020-143e36d 1138ee0-1139289
   pre  regs
   post regs
 hook ww_range 3257000
@@ -387,7 +431,7 @@ hook cmapi_1062330 1062330
   max_calls_per_frame 4
   callers 1437f10-14380fd
 hook fd_1056b90 1056b90
-  callers 1437f10-14380fd
+  callers 1437f10-14380fd 1120960-1120c36
   pre  regs
   post regs
 hook ww_swhand f33500

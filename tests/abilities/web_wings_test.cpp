@@ -555,7 +555,7 @@ struct CheckEnv final : WingsCheckEnv {
   bool Jump() override {
     const st::Node& k = at("TM_TransitionJump");
     fe.same_f("jump_xmm1", std::bit_cast<float>(0x3e4ccccdu), k.pre_regs().xmm_f(1));
-    fe.same_f("jump_38", -1.0f, st::load<float>(k.pre_dump("stk"), 0x38));
+    fe.same_f("jump_38", -1.0f, st::load<float>(k.pre_dump("stk"), 0x40));
     return FrameEnv::ret_bool(k);
   }
   bool Drag() override { return slot("fn_11210b0"); }
@@ -567,7 +567,7 @@ struct CheckEnv final : WingsCheckEnv {
   bool WallRun(uint32_t flags, float f) override {
     const st::Node& k = at("TM_TransitionWallRun");
     need(uint32_t(k.pre_regs().rdx) == flags, "wall run flags");
-    fe.same_f("wall_run_f", f, st::load<float>(k.pre_dump("stk"), 0x20));
+    fe.same_f("wall_run_f", f, st::load<float>(k.pre_dump("stk"), 0x28));
     return FrameEnv::ret_bool(k);
   }
   bool Swim() override { return slot("fn_112ede0"); }
