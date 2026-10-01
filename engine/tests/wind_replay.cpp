@@ -19,12 +19,12 @@
 #include "lift_replay.h"
 #include "tse/weather.h"
 #include "tse/wind.h"
+#include "../src/core/lifted/teb.h"
 
 uint64_t liftMap(uint64_t a, size_t n);
 
 namespace tse::wind {
 extern uint64_t liftImageBase;
-extern uint8_t gTlsBlock[0x1000];
 }  // namespace tse::wind
 
 namespace {
@@ -170,7 +170,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "wind replay: wind_update seq %llu has no TLS block\n", (unsigned long long)pre.seq);
             return 2;
         }
-        std::memcpy(tse::wind::gTlsBlock, tls.data.data(), tls.data.size());
+        std::memcpy(gTlsBlock, tls.data.data(), tls.data.size());
         withPlayer += dump(rec, &pre, "ped").ok;
         const ts::Dump& field = dump(rec, &pre, "field");
         for (auto& g : kGroupDumps) {

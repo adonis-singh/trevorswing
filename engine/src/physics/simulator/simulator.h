@@ -7,11 +7,8 @@
 
 namespace tse::physics {
 
-// Windows TEB stand-in for gs: the translation reads gs:[0x58], the TLS array (its slots' +0x634 init epochs make
-// the function-local statics count as initialised).
-extern const uint8_t* gTeb;
-
-// 0x1080ae0(simulator, dt, last slice). The serial path: the job counts (u32) must be 0 and the inline flags (u8,
+// 0x1080ae0(simulator, dt, last slice). gs is core/lifted/teb.h: useTls first (the block's +0x634 init epoch makes
+// the function-local statics count as initialised). The serial path: the job counts (u32) must be 0 and the inline flags (u8,
 // count +4) 1 at 0x4ef09b8, 0x4ef09c8, 0x4ef09d4, 0x4ef09dc, 0x4ef09e4 and 0x4ef09f0, so every job runs on the
 // calling thread and nothing is queued (the enqueue 0x141e70 traps). Locks and the QueryPerformanceCounter
 // wrappers are cut (one thread; the timer reads give 0).

@@ -11,6 +11,7 @@
 #include <iterator>
 
 #include "../core/lifted/crt.h"
+#include "../core/lifted/teb.h"
 #include "tse/cache.h"
 #include "tse/gta_image.h"
 #include "tse/simd.h"

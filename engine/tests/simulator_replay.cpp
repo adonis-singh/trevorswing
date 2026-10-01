@@ -1,8 +1,9 @@
 // The rage simulator step 0x1080ae0 (tse::physics::simulatorStep, src/physics/simulator) against GTA on a held step
-// (held_step.h): engine/tools/gta_ragdoll_session.py holds the step's entry (ragdoll.spec sim_step) and Update's next
-// call 0x1ec8f30 (sim_after_step). QueryPerformanceCounter reads 0 in both runs, as in the translation.
+// (held_step.h): engine/tools/gta_ragdoll_session.py holds the step (ragdoll.spec sim_step) at its entry and its return.
+// QueryPerformanceCounter reads 0 in both runs, as in the translation.
 //   tse_simulator_replay <dir> [--missing out] [--trace out]
 #include "held_step.h"
+#include "../src/core/lifted/teb.h"
 #include "../src/physics/simulator/simulator.h"
 
 namespace {
@@ -32,7 +33,7 @@ int main(int argc, char** argv) {
                      {0x4ef09dc, 0x4ef09e0}, {0x4ef09e4, 0x4ef09e8}, {0x4ef09f0, 0x4ef09f4}},
                     [](const ts::Regs& r) {
                         *(uint64_t*)(gd::g_exe.base + kQpcSlot) = (uint64_t)&qpcZero;
-                        tse::physics::gTeb = gd::g_teb;
+                        useTls(reinterpret_cast<uint64_t>(gd::g_tls_block));
                         std::printf("step: simulator %#lx dt %g last slice %u\n", (unsigned long)r.rcx, dtOf(r),
                                     (uint32_t)r.r8);
                     },
