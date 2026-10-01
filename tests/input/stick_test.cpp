@@ -62,6 +62,8 @@ struct Replay : Source {
   int nAxis = 0;
   Vec3 upv{};
   Mat3 cam{};
+  uint32_t heldHash = 0;
+  bool held = false;
   uint64_t frame = 0;
 
   bool override_stick(Vec3*, float*, float*) override { return false; }
@@ -78,6 +80,10 @@ struct Replay : Source {
     if (nAxis >= 2 || h != hash[nAxis] || __builtin_bit_cast(uint32_t, w) != __builtin_bit_cast(uint32_t, window))
       die("Input_Axis call does not match the recording", frame);
     return ax[nAxis++];
+  }
+  bool action_held(uint32_t h) override {
+    if (h != heldHash) die("halving action does not match the recording", frame);
+    return held;
   }
   bool radial_deadzone() override { return radial; }
   Vec3 up() override { return upv; }
@@ -102,7 +108,8 @@ int main(int argc, char** argv) {
     auto axes = rec.calls("sw_axis");
     auto bases = rec.calls("sw_basis");
     auto cams = rec.calls("sw_cam");
-    uint64_t nRead = 0, nLocked = 0, nSnap = 0, nRealign = 0, nUpArg = 0, nRadial = 0;
+    auto helds = rec.calls("sw_held");
+    uint64_t nRead = 0, nLocked = 0, nSnap = 0, nRealign = 0, nUpArg = 0, nRadial = 0, nHalve = 0;
     for (auto& c : sticks) {
       auto& r = c.pre_regs();
       auto stk = c.pre_dump("stk");
@@ -116,7 +123,7 @@ int main(int argc, char** argv) {
       a.hashY = ts::at<uint32_t>(args, 0x10);
       a.noOverride = ts::at<uint8_t>(args, 0x18) != 0;
       a.snap = ts::at<uint8_t>(args, 0x20) != 0;
-      a.halve = ts::at<int32_t>(args, 0x28);
+      a.halveAction = ts::at<uint32_t>(args, 0x28);
 
       Replay src;
       src.frame = c.frame;
@@ -132,6 +139,11 @@ int main(int argc, char** argv) {
 
       auto ax = inside(axes, c);
       auto bs = inside(bases, c);
+      auto hd = inside(helds, c);
+      if (hd.size() > 1 || (!hd.empty() && !a.halveAction)) die("unexpected binding read", c.frame);
+      src.heldHash = a.halveAction;
+      src.held = !hd.empty() && (hd[0]->post_regs().rax & 0xff) != 0;
+      nHalve += src.held;
       if (locked) {
         if (!ax.empty() || !bs.empty()) die("locked stick read made Input_Axis/basis calls", c.frame);
         nLocked++;
@@ -165,11 +177,11 @@ int main(int argc, char** argv) {
       if (r.r8) chk.eq_f32(mag, ts::at<float>(c.post_dump("mag"), 0), "mag", c.frame);
       if (r.r9) chk.eq_f32(ang, ts::at<float>(c.post_dump("ang"), 0), "ang", c.frame);
     }
-    std::printf("%s: %zu calls, %llu stick reads (%llu snap, %llu realign, %llu up argument, %llu radial), "
-                "%llu locked\n",
+    std::printf("%s: %zu calls, %llu stick reads (%llu snap, %llu realign, %llu up argument, %llu radial, "
+                "%llu halved), %llu locked\n",
                 dir.c_str(), sticks.size(), (unsigned long long)nRead, (unsigned long long)nSnap,
                 (unsigned long long)nRealign, (unsigned long long)nUpArg, (unsigned long long)nRadial,
-                (unsigned long long)nLocked);
+                (unsigned long long)nHalve, (unsigned long long)nLocked);
     rc |= chk.report();
   }
   return rc;

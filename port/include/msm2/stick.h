@@ -17,7 +17,7 @@ struct Args {
   uint32_t hashY;   // a10: input action of the y axis
   bool noOverride;  // a11
   bool snap;        // a12: pull the angle toward the 4 stick axes (0x3489b70 with 1.05, 4, 0)
-  int32_t halve;    // a13: halve the magnitude when this input binding is active (not ported, must be 0)
+  uint32_t halveAction;  // a13: input action whose binding, while held, halves the magnitude (0 = none)
 };
 constexpr uint32_t kMoveX = 0x4453c00, kMoveY = 0x73420c96;
 
@@ -38,6 +38,8 @@ class Source {
   virtual float lock_limit() = 0;
   // Input_Axis 0x348aad0(device, hash, window): averaged value of the action's bound axis.
   virtual float axis(uint32_t hash, float window) = 0;
+  // Binding of the action on the device (0x29e1050) exists and reads as held (0x29de910(device, binding, 0)).
+  virtual bool action_held(uint32_t hash) = 0;
   // Radial dead zone switch 0x14bb50cf9.
   virtual bool radial_deadzone() = 0;
   // Component 0xc22ae20 +0x2f8, (0,1,0) without it.

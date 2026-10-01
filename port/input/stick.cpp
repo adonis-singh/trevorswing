@@ -2,8 +2,6 @@
 #include "msm2/stick.h"
 
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 
 namespace msm2::stick {
 
@@ -136,11 +134,7 @@ Vec3 StickWorldDirection(Source& src, const Args& a, float* mag, float* ang) {
   float y = src.axis(a.hashY, a.window);
   float m, g;
   ReadStick(x, y, 0.01f, 0.99f, a.deadzone, src.radial_deadzone(), &m, &g);
-  if (a.halve != 0) {
-    std::fprintf(stderr, "StickWorldDirection: a13 = %d (binding check 0x29e1050/0x29de910) is not ported\n",
-                 a.halve);
-    std::abort();
-  }
+  if (a.halveAction != 0 && src.action_held(a.halveAction)) m = m * 0.5f;
   if (mag) *mag = m;
   if (ang) *ang = g;
   Vec3 up = a.up ? *a.up : src.up();
