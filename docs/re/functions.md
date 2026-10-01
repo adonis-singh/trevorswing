@@ -118,6 +118,20 @@ notes file named in each heading.
 | 0xf4a1f0 | SPH_HuntNow | synchronous query from a matrix | medium |
 | 0xf4a070 | SPH_CommitHistory | history rings after a swing start | medium |
 
+### DropoffHunter (`dropoff-hunter.md`)
+
+| RVA | Name | Role / signature | Confidence |
+|---|---|---|---|
+| 0xf0ad20 | Dropoff_Construct | handles 0xffff, overrides 1e30 | high |
+| 0xf0ab60 | Dropoff_BatchIssue | AsyncRequestCollision on active components | high |
+| 0xf0abd0 | Dropoff_BatchSnapshot | +0x170 = +0x50 (issued start points) | high |
+| 0xf0acb0 | Dropoff_BatchCollect | collect on active components | high |
+| 0xf0af60 | Dropoff_AsyncRequestCollision | forward sweep + count downward probes; port/dropoff | high |
+| 0xf0c700 | Dropoff_Collect | forward distance, floor points, first drop-off; port/dropoff | high |
+| 0xf0bb50 | Dropoff_HighestPoint | void(D, &out, maxDist, minDistSq); hunter floor probes | high |
+| 0xf0baa0 | Dropoff_NearestPointForActor | bool(A, &out, flag, actor) -> 0xf0b700 | high |
+| 0xf0b700 | Dropoff_NearestPoint | bool(D, &a, &out, unused) | high |
+
 ## Web-zip and point launch (`webzip-pointlaunch.md`)
 
 | RVA | Name | Role / signature | Confidence |

@@ -411,3 +411,12 @@ f2d780	HTT_LoopBonus	void(trk): +0x398 toward min(cfg +0x1028, +0x1054) by at mo
 f1b350	HeroMacroState_vf10	macro state bits (slot +0x50)
 f475b0	SPH_GetAttachPoint	bool(S, H, &point, &pivot, &normal, &volId): attach point read by TransitionSwing
 f47550	SPH_GetAttachPointAtHero	0xf475b0 with H = Driver_ActorPosition
+f0ad20	Dropoff_Construct	DropoffHunter constructor (docs/re/dropoff-hunter.md)
+f0ab60	Dropoff_BatchIssue	AsyncRequestCollision on each active DropoffHunter
+f0abd0	Dropoff_BatchSnapshot	+0x170 = +0x50 issued start points
+f0acb0	Dropoff_BatchCollect	collect on each active DropoffHunter
+f0af60	Dropoff_AsyncRequestCollision	forward sweep + downward probes along the flat travel direction
+f0c700	Dropoff_Collect	forward distance, floor points, first drop-off
+f0bb50	Dropoff_HighestPoint	void(D, &out, maxDist, minDistSq)
+f0baa0	Dropoff_NearestPointForActor	bool(A, &out, flag, actor) -> 0xf0b700
+f0b700	Dropoff_NearestPoint	bool(D, &a, &out, unused)

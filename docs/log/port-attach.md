@@ -211,3 +211,19 @@ port called directly): line handles 4101 checks 0 mismatches; 18/18 sessions PAS
 0 mismatches. Adapter differences from MSM2 and their evidence: attach-points.md 2.1 (flag_c6 0 on all 65693
 test set frames; idle stick unchanged on all 15315 idle frames; floor_probe 0xf0bb50 is the tracker's floor
 point list, which the host does not have).
+
+## 2026-10-01 03:00 (attach-port)
+
+DropoffHunter (hero component +0xe8, the source of the hunter's floor probes 0xf0bb50 and of swing physics'
+0xf0baa0) reverse-engineered and ported: `docs/re/dropoff-hunter.md`, `port/dropoff/dropoff.cpp`,
+`port/include/msm2/dropoff.h` (host-agnostic: `DropoffHost` for macro state and velocity, `ProbeService` with
+the same issue/ready/hit interface as the hunter's line tests). `dropoff_oracle` runs the original
+0xf0af60/0xf0c700/0xf0bb50/0xf0b700 in the mapped exe against the port, with the engine calls stubbed by one
+shared service: 200,000 random frames, 15,177,376 checks, 0 mismatches. Coverage: 15,981 suspended,
+121,494/21,444/18,384 velocity/requested/override directions, 711,559 sweeps, 1,422,818 rays, 89,767 collects
+with the forward sweep not ready, 99,983 drop-offs (58,126 without floor), 47,005 highest-point and 153,511
+nearest-point finds. Two fixes found by the oracle: the issue arithmetic follows the game's operand order
+(NaN sign of probe segments), and the nearest-point test is `d2 >= best -> skip` (a NaN distance is taken).
+Mutation check: reference point from `point[i-1]` 5,553 mismatches, drop threshold 0.5 145 mismatches.
+Spec `harness/hook/specs/testset/dropoff.spec` (10 hooks, merges with the test set specs); dev recording
+`dev/dropoff-1` queued for the recorded stage.
