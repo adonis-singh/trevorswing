@@ -1,8 +1,9 @@
 // Runs recorded calls of any hooked GTA5_Enhanced function on the original code in the mapped dump, to find what a
 // recording is missing and what code a call executes. Arguments come from the call's entry registers (rcx, rdx,
 // r8, r9, xmm0-3). A read or write of an unrecorded heap page maps that page (zeroed), logs it and continues;
-// other faults stop the run. With --trace, every instruction executed inside the image is single-stepped and its
-// RVA written out.
+// the image's .data is protected during the call and each page's first access is logged ("data <rva>"), since
+// pages no pre dump covers hold the dump's values; other faults stop the run. With --trace, every instruction executed inside the image is single-stepped and its
+// RVA written out, and every indirect call site with the targets it reached.
 //   tse_dump_replay <recording dir> <GTA5_Enhanced.dump.exe> <hook> <rva> [--calls N] [--trace out.txt]
 // Output: per call the return value, then "missing <page> rip <rva>" for every page that had to be mapped.
 #include <csignal>
@@ -18,8 +19,9 @@ using namespace gd;
 struct Missing {
   uint64_t page, rip;
 };
-Missing g_missing[4096];
-int g_nmissing = 0;
+Missing g_missing[4096], g_data[4096];
+int g_nmissing = 0, g_ndata = 0;
+constexpr uint64_t kDataLo = 0x286a000, kDataHi = 0x4fac000;
 std::vector<std::pair<uint64_t, uint64_t>> g_extra;  // pages mapped for faults, unmapped after each call
 uint8_t* g_trace = nullptr;                            // one bit per image byte
 
@@ -28,6 +30,11 @@ void on_segv(int, siginfo_t* si, void* ctx) {
   uint64_t rip = uc->uc_mcontext.gregs[REG_RIP];
   uint64_t a = (uint64_t)si->si_addr;
   uint64_t page = a & ~0xfffull;
+  if (a >= g_exe.base + kDataLo && a < g_exe.base + kDataHi && g_ndata < 4096) {
+    mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+    g_data[g_ndata++] = {page - g_exe.base, rip - g_exe.base};
+    return;
+  }
   bool heap = a >= 0x10000 && a < 0x800000000000ull && !(a >= g_exe.base && a < g_exe.base + g_exe.size);
   if (si->si_code == SEGV_MAPERR && heap && g_nmissing < 4096 &&
       mmap((void*)page, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) ==
@@ -43,12 +50,34 @@ void on_segv(int, siginfo_t* si, void* ctx) {
   _exit(2);
 }
 
+// Indirect calls (FF /2, optional REX) seen while tracing: site RVA -> target address.
+struct ICall {
+  uint64_t site, target;
+};
+ICall g_icalls[1 << 16];
+int g_nicalls = 0;
+uint64_t g_prev = 0;
+
+bool indirect_call(uint64_t at) {
+  const uint8_t* p = (const uint8_t*)at;
+  if ((p[0] & 0xf0) == 0x40) p++;
+  return p[0] == 0xff && ((p[1] >> 3) & 7) == 2;
+}
+
 void on_trap(int, siginfo_t*, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
-  if (rip >= g_exe.base && rip < g_exe.base + g_exe.size) {
+  bool in = rip >= g_exe.base && rip < g_exe.base + g_exe.size;
+  if (in) {
     uint64_t r = rip - g_exe.base;
     g_trace[r >> 3] |= 1 << (r & 7);
   }
+  if (g_prev && indirect_call(g_prev)) {
+    uint64_t site = g_prev - g_exe.base;
+    bool seen = false;
+    for (int i = 0; i < g_nicalls && !seen; i++) seen = g_icalls[i].site == site && g_icalls[i].target == rip;
+    if (!seen && g_nicalls < (1 << 16)) g_icalls[g_nicalls++] = {site, rip};
+  }
+  g_prev = in ? rip : 0;
 }
 
 struct Args {
@@ -133,7 +162,7 @@ int main(int argc, char** argv) {
   thread_setup();
 
   auto calls = rec.calls(argv[3]);
-  std::set<uint64_t> all_pages;
+  std::set<uint64_t> all_pages, data_pages;
   size_t n = 0;
   for (auto& c : calls) {
     if (n++ == max_calls) break;
@@ -142,10 +171,15 @@ int main(int argc, char** argv) {
     auto& r = c.pre_regs();
     Args a = {r.rcx, r.rdx, r.r8, r.r9, {}, g_exe.base + rva, trace_out != nullptr, 0};
     for (int i = 0; i < 4; i++) std::memcpy(a.xmm[i], r.xmm[i], 16);
-    g_nmissing = 0;
+    g_nmissing = g_ndata = 0;
+    mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_NONE);
     invoke(&a);
-    std::printf("call %zu frame %lu: returned %#lx, %d missing pages\n", n - 1, (unsigned long)c.frame,
-                (unsigned long)a.ret, g_nmissing);
+    mprotect((void*)(g_exe.base + kDataLo), kDataHi - kDataLo, PROT_READ | PROT_WRITE | PROT_EXEC);
+    std::printf("call %zu frame %lu: returned %#lx, %d missing pages, %d data pages\n", n - 1,
+                (unsigned long)c.frame, (unsigned long)a.ret, g_nmissing, g_ndata);
+    for (int i = 0; i < g_ndata; i++)
+      if (data_pages.insert(g_data[i].page).second)
+        std::printf("data %#lx rip %#lx\n", (unsigned long)g_data[i].page, (unsigned long)g_data[i].rip);
     for (int i = 0; i < g_nmissing; i++) {
       if (all_pages.insert(g_missing[i].page).second)
         std::printf("missing %#lx rip %#lx\n", (unsigned long)g_missing[i].page, (unsigned long)g_missing[i].rip);
@@ -164,6 +198,12 @@ int main(int argc, char** argv) {
       }
     std::fclose(f);
     std::printf("trace: %lu distinct instructions -> %s\n", (unsigned long)count, trace_out);
+    for (int i = 0; i < g_nicalls; i++) {
+      uint64_t t = g_icalls[i].target;
+      bool img = t >= g_exe.base && t < g_exe.base + g_exe.size;
+      std::printf("icall %#lx -> %s%#lx\n", (unsigned long)g_icalls[i].site, img ? "rva " : "",
+                  (unsigned long)(img ? t - g_exe.base : t));
+    }
   }
   return 0;
 }

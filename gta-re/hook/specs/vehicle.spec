@@ -39,3 +39,29 @@ hook veh_integrate f27cf0
   post w2 [[[@rcx+8]+0xc30]+0x10] 0x300
   post w3 [[[@rcx+8]+0xc30]+0x18] 0x300
   max_calls_per_frame 8
+
+# 0xdb8a00 = CAutomobile::ProcessPhysics(vehicle rcx, dt xmm1, canPostpone r8b, timeslice r9d), per physics slice
+# before the simulator update (forces, steering, transmission, suspension inputs). First round: the vehicle's own
+# objects; tse_dump_replay lists the further pages and .data it reads.
+hook veh_physics db8a00
+  when rcx == [[[img+0x434a958]+8]+0xd10]
+  pre regs
+  pre veh rcx 0x2000
+  pre inst [rcx+0x30] 0x100
+  pre arch [[rcx+0x30]+0x10] 0x100
+  pre wheels [rcx+0xc30] 0x50
+  pre w0 [[rcx+0xc30]] 0x300
+  pre w1 [[rcx+0xc30]+8] 0x300
+  pre w2 [[rcx+0xc30]+0x10] 0x300
+  pre w3 [[rcx+0xc30]+0x18] 0x300
+  pre handling [rcx+0x960] 0x170
+  pre subs [[rcx+0x960]+0x158] 0x20
+  pre sub0 [[[rcx+0x960]+0x158]] 0x100
+  pre sub1 [[[rcx+0x960]+0x158]+8] 0x100
+  pre sub2 [[[rcx+0x960]+0x158]+0x10] 0x100
+  post veh [@rcx] 0x2000
+  post w0 [[@rcx+0xc30]] 0x300
+  post w1 [[@rcx+0xc30]+8] 0x300
+  post w2 [[@rcx+0xc30]+0x10] 0x300
+  post w3 [[@rcx+0xc30]+0x18] 0x300
+  max_calls_per_frame 8
