@@ -165,3 +165,11 @@
   swing (msm2::state Motion+0x1e36 <- AirMotion <- JumpLocalMotion <- AirDriver::motion <- Ported::airMotion).
   Root cause (lead): aligned 32-byte AVX stack store, fixed in 108ef68. Rerun of the 3 configs queued.
 - 47daa4a host graph label; cd11311 host camera distance (4.84 m standing, 4.3 m in the swing at script 180).
+
+## 2026-10-01 12:25 — Cycle on HEAD 0fb4a88 (sbs-20261001-120916)
+
+- Boots failed 10:52-11:11 on anim-blend's TSROOT02 data before its reader was committed (b61756a).
+- All 3 configs ran to the end. high_swings Swing 130/131, WallRunMove 209 vs release 191, TopCrest 298 vs
+  swing_jump 303. swing_jump_chain (Miles) first attach 186 (MSM2 130), release 255 (MSM2 SwingJump 291), lands in
+  the street 283. corners_turns Swing 130/130, release 219 (MSM2 WallRunMove 187), SwingJump 395/390.
+- Host camera 4.84 m standing, 3.5-4.5 m in swings, 1.59 m at high_swings 306 by the facade.
