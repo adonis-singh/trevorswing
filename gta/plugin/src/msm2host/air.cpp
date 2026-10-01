@@ -8,6 +8,7 @@
 
 #include "coords.h"
 #include "msm2/zip_target.h"
+#include "zip.h"
 
 namespace msm2host {
 
@@ -67,7 +68,11 @@ public:
     bool Vf33() override { return false; }
     bool Vf34() override { return false; }
     bool Vf35() override { return false; }
-    bool Vf36() override { return false; }
+    bool Vf36() override {
+        if (!h_.webZip(AirZipFlags(d_.type, f_.tmAe0), d_.type)) return false;
+        result = AirDriver::Result::Zip;
+        return true;
+    }
     uint32_t Vf38() override { return 4; }
     bool Vf64() override { return true; }
     bool Vf66() override { return true; }
@@ -338,6 +343,7 @@ const AirTuning::Kind& AirTuning::kind(uint32_t type) const {
         case kJumpSwing: return swingJump;
         case kJumpGround: return jump;
         case kJumpFall: return fall;
+        case kJumpLaunch: return launchJump;
         default: throw std::runtime_error("air: no snapshot for jump type " + std::to_string(type));
     }
 }
@@ -357,9 +363,9 @@ std::unique_ptr<AirTuning> loadAirTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSAIR002", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
+    if (std::memcmp(magic, "TSAIR003", 8) != 0) throw std::runtime_error("bad air tuning magic " + path);
     auto t = std::make_unique<AirTuning>();
-    for (AirTuning::Kind* k : {&t->swingJump, &t->jump, &t->fall}) {
+    for (AirTuning::Kind* k : {&t->swingJump, &t->jump, &t->fall, &t->launchJump}) {
         take(k->drv, sizeof k->drv);
         take(k->data, sizeof k->data);
         take(k->cfg39, sizeof k->cfg39);

@@ -1,5 +1,5 @@
 // Differential test of the host's air motion answers (gta/plugin/src/msm2host/air.cpp HostAirMotionEnv): every
-// recorded vf41 0x12eb300 of the states the host runs (Jump type 0, SwingJump 0x11, Fall 0xb) is replayed from its
+// recorded vf41 0x12eb300 of the states the host runs (Jump type 0, SwingJump 0x11 and 0x12, Fall 0xb) is replayed from its
 // driver pre-state with the host's answers to MSM2's engine calls. Only what the host gets from outside is taken
 // from the recording: stick (InputQueryByHash, StickWorldDirection, jump button), camera matrix, MoverStandard,
 // state clock, and the answers the host stands in for (anim layer clock and root rotation, root motion, processor,
@@ -29,7 +29,9 @@ uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
 constexpr uint32_t kFallVt = 0x5454e08;
 // (vtable, jump type) -> name, driver size
 const std::map<std::pair<uint32_t, uint32_t>, std::pair<const char*, size_t>> kHosted = {
-    {{0x5462ca8, 0x11}, {"SwingJump 0x11", 0x3a0}}, {{0x5446e00, 0}, {"Jump 0", 0x3a0}}, {{kFallVt, 0xb}, {"Fall 0xb", 0x3c0}}};
+    {{0x5462ca8, 0x11}, {"SwingJump 0x11", 0x3a0}}, {{0x5446e00, 0}, {"Jump 0", 0x3a0}}, {{kFallVt, 0xb}, {"Fall 0xb", 0x3c0}},
+    {{0x5462ca8, 0x12}, {"SwingJump 0x12", 0x3a0}}};
+const std::set<uint32_t> kSnapshotTypes = {0, 0xb, 0x11, 0x12};
 
 const std::set<std::string> kDriverFns = {
     "JumpLocal_vf49", "FallLocal_vf49", "JumpLocal_vf40", "JumpLocal_vf24", "JumpLocal_vf22", "JumpLocal_vf46",
@@ -328,7 +330,7 @@ int main(int argc, char** argv) {
       // Fall runs with the config of jump type +0x358, its own for 0x3e (and 0xb).
       uint32_t cfgType = drv.type;
       if (vt == kFallVt && drv.f358 != 0x3e && drv.f358 != 0xb) {
-        if (drv.f358 != 0 && drv.f358 != 0x11) {
+        if (!kSnapshotTypes.contains(drv.f358)) {
           char b[96];
           std::snprintf(b, sizeof b, "Fall with +0x358 %#x: config not in the snapshot (the host does not enter it)",
                         drv.f358);
@@ -336,7 +338,7 @@ int main(int argc, char** argv) {
         }
         cfgType = drv.f358;
       }
-      const msm2host::AirTuning::Kind& kind = tun->kind(cfgType == 0 || cfgType == 0xb || cfgType == 0x11 ? cfgType : drv.type);
+      const msm2host::AirTuning::Kind& kind = tun->kind(kSnapshotTypes.contains(cfgType) ? cfgType : drv.type);
       size_t size = cls->second.second;
       alignas(16) uint8_t mover[0x780] = {};
       auto md = c->pre_dump("mover");

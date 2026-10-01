@@ -38,7 +38,7 @@ struct AirTuning {
         msm2::state::AirCfg3 cfg3;
         alignas(16) uint8_t proc[0x4e8];
     };
-    Kind swingJump, jump, fall;
+    Kind swingJump, jump, fall, launchJump;
     float stickMin, stickDeadzone, ceilMargin, cfg1fe0;
     msm2::state::FallDiveConfig dive;
     float divePad;
@@ -64,6 +64,8 @@ struct AirFrame {
     bool jumpHeld;    // A
     const uint8_t* mover;  // MoverStandard image
     float terminal;        // HeroTraversalTracker +0x154 (0xf34660)
+    uint32_t speedStacks;  // HeroWebZipManager 0x1161fd0: re-zip count
+    bool tmAe0;            // HTM +0xae0 != 0 (air driver vf36 zip flag 0x8000)
 };
 
 // What the swing side provides to the checks.
@@ -74,6 +76,8 @@ public:
     virtual void startSwing(const msm2::state::SwingStartData& d) = 0;  // HeroStateSwing requested with that point
     virtual bool grounded() = 0;            // HeroStateJumpLocal vf26: landing detected
     virtual float groundHeight() = 0;       // MoverStandard +0x440: height of the hero above the ground
+    // Air driver vf36 0x12eab40: TM_TransitionWebZip(flags, jump type); true when HeroStateWebZip started.
+    virtual bool webZip(uint32_t flags, uint32_t type) = 0;
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -134,7 +138,7 @@ public:
     const msm2::state::AirCfg3& Cfg3(const msm2::state::AirCfg&) override { return k_.cfg3; }
     float TrackerSpeedScale() override { return 0.0f; }  // STAND-IN: traversal tracker not ported (0 on most calls)
     bool TmAssist() override { return false; }
-    uint32_t SpeedStacks() override { return 0; }  // re-zip count 0x1161fd0: no web-zip in the host
+    uint32_t SpeedStacks() override { return f_.speedStacks; }
     void Touch107ddd0() override {}
     bool TypeKeepsDir(uint32_t) override { return false; }
     bool HasEnvironment() override { return true; }
@@ -165,7 +169,7 @@ protected:
 
 class AirDriver {
 public:
-    enum class Result { None, Swing, Land };
+    enum class Result { None, Swing, Land, Zip };
     struct Motion {
         Vec3 disp;    // displacement this frame
         Vec3 facing;  // horizontal, unit

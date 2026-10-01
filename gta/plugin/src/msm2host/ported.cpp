@@ -21,6 +21,7 @@
 #include "swing/common.h"
 #include "swing/contact.h"
 #include "swing/motion.h"
+#include "zip.h"
 
 namespace msm2host {
 
@@ -167,12 +168,14 @@ class Ported final : public Traversal,
                      private st::SwingOnExitEnv,
                      private st::SwingProcExitEnv {
 public:
-    Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, SwingAnim& anim)
+    Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath, SwingAnim& anim)
         : tun_(std::move(t)),
           airTun_(std::move(at)),
           anim_(anim),
-          air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)) {
+          air_(*airTun_, tun_->heroGravity, *reinterpret_cast<const st::FallMomentumConfig*>(tun_->cfg + 0xf40)),
+          zip_(zipPath, rng_) {
         jumpEnv_.o = this;
+        zipHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -194,7 +197,9 @@ public:
         forward_ = s.forward;
         camYaw_ = std::atan2(row(s.camera, 2).x, row(s.camera, 2).z);
         buttons_ = 0;
-        lastJump_ = -1e9;
+        lastJump_ = consumedJump_ = -1e9;
+        cam_ = s.camera;
+        fov_ = s.cameraFov;
         setActor(pos_, forward_);
         moverReset();
         moverDt_ = 0.0f;
@@ -203,13 +208,19 @@ public:
         hunter_.reset();
         dropoff_.reset(xf_);
         air_.reset();
+        zip_.reset();
+        afterZip_ = false;
         RayHit h;
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
+            groundJump_ = now_;
             air_.enterJump(airFrame());
             move_ = Move::Jump;
+            zip_.stateChanged(ZipState::Jump);
         } else {
+            groundJump_ = -1e30;  // no MSM2 ground jump before a mode entry in the air
             air_.enterFall(airFrame());
             move_ = Move::Fall;
+            zip_.stateChanged(ZipState::Fall);
         }
     }
 
@@ -228,7 +239,9 @@ public:
         grounded_ = false;
         disp_ = {};
         anim_.frameStart(dt);
+        zip_.frameStart(dt);
 
+        camLast_ = cam_;
         camYaw_ += pad.rx * 2.0f * dt;
         cam_ = followCamera(pos_);
         stickInput();
@@ -239,6 +252,7 @@ public:
         hunterFrame(dt);
 
         if (move_ == Move::Swing) swingFrame(dt);
+        else if (move_ == Move::Zip) zipFrame();
         else airFrame(dt);
         vel_ = disp_ * (1.0f / dt);
         moverDt_ = dt;
@@ -246,6 +260,7 @@ public:
         Mat4 moved = xf_;
         moved.r[3] = {pos_.x + disp_.x, pos_.y + disp_.y, pos_.z + disp_.z, 1};
         dropoff_.issue({moved, false, move_ == Move::Swing, vel_}, *world_);
+        zipTarget(moved);
 
         Output o{};
         o.grounded = grounded_;
@@ -256,7 +271,7 @@ public:
         o.line = move_ == Move::Swing;
         if (o.line) o.lineAnchor = attachWorld(p().handLocal);
         o.camera = cam_;
-        o.cameraFov = 55.0f + std::fmin(length(o.vel), 40.0f) * 0.3f;
+        o.cameraFov = fov_ = 55.0f + std::fmin(length(o.vel), 40.0f) * 0.3f;
         o.state = stateName();
         float arc = move_ == Move::Swing ? d().arc : 0.0f;
         o.anim = {move_, std::fmin(1.0f, std::fmax(0.0f, arc / 180.0f)), p().hand == 1, false, landSoon()};
@@ -373,7 +388,8 @@ private:
         return {now_,     dt_,       xf_,
                 vel_,     cam_,      camForward_,
                 stickDir_, stickMag_, std::fmin(std::hypot(pad_.lx, pad_.ly), 1.0f),
-                pad_.rt,  (pad_.buttons & Pad::A) != 0, mover_, fallSpeed_.terminal};
+                pad_.rt,  (pad_.buttons & Pad::A) != 0, mover_, fallSpeed_.terminal,
+                zip_.speedStacks(), false};
     }
 
     void airFrame(float dt) {
@@ -384,6 +400,10 @@ private:
         }
         if (r == AirDriver::Result::Swing) {
             swingMotion(dt);
+            return;
+        }
+        if (r == AirDriver::Result::Zip) {
+            zipMotion();
             return;
         }
         airMotion();
@@ -405,6 +425,7 @@ private:
     bool hunterPoint() override { return hunter_.attachPoint(actorPos(), &point_); }
     bool grounded() override { return air_.vy() <= 0 && groundAbove_ < 0.3f; }
     float groundHeight() override { return groundAbove_; }
+    bool webZip(uint32_t flags, uint32_t type) override { return zipStart(flags, type); }
 
     // TransitionSwing accepted: HeroStateSwing transition data (0x13296d0 + 0x132c1a0, world attach: entity-local
     // = world), then the driver's and the processor's OnEnter.
@@ -424,6 +445,8 @@ private:
         hunter_.commit();
         air_.stateChanged(now_);
         move_ = Move::Swing;
+        afterZip_ = false;
+        zip_.stateChanged(ZipState::Swing);
     }
 
     // ---- swing
@@ -473,6 +496,10 @@ private:
         st::SwingDriverOnExit(s(), o, *this);
         st::SwingProcExitObjects po{mover_, false, false, false, false};
         st::SwingProcOnExit(p(), 0, po, *this);
+        if (move_ == Move::Zip) {
+            zipMotion();
+            return;
+        }
         if (landReq_) {
             grounded_ = true;
             move_ = Move::Fall;
@@ -480,9 +507,106 @@ private:
         }
         if (!jumpReq_) throw std::runtime_error("swing left for a state the host does not run");
         move_ = s().releaseAuto ? Move::SwingJump : Move::SwingRelease;
+        zip_.stateChanged(ZipState::SwingJump);
         air_.enterSwingJump(*jumpReq_, airFrame());
         airMotion();
     }
+
+    // ---- web zip (HostZip: TM_TransitionWebZip, HeroStateWebZip, the targeting at the end of every frame)
+
+    // HeroMacroState +0x4c as the hosted states set it (port-zip-13): air 0x20, swing 0x1000, zip 0x2000, the swing
+    // jump after a zip 0x2020.
+    uint32_t macro() const {
+        switch (move_) {
+            case Move::Swing: return 0x1000;
+            case Move::Zip: return 0x2000;
+            default: return afterZip_ ? 0x2020 : 0x20;
+        }
+    }
+
+    ZipFrame zipFrameIn() {
+        ZipFrame f{};
+        f.now = now_;
+        f.dt = dt_;
+        f.hero = xf_;
+        f.moverVel = moverVel(true);
+        f.camera = cam_;
+        f.cameraLast = camLast_;
+        f.fovRad = std::fmin(fov_ * 0.0174532925f, 2.44346f);
+        f.stick = {stickDir_, stickMag_, stickAngle_};
+        f.rtDown = pad_.rt > 0.12f;
+        f.ltDown = pad_.lt > 0.12f;
+        f.tm7c0 = static_cast<uint32_t>(tm().f7c0);
+        f.tm7d0 = tm().f7d0;
+        f.tmA8c = static_cast<float>(now_ - groundJump_);  // HTM +0xa8c: TransitionGroundJump zeroes it, 0x113cf10 adds dt
+        f.macro = macro();
+        f.moverMode = 2;
+        f.swingState = move_ == Move::Swing;
+        f.jumpState = move_ != Move::Swing && move_ != Move::Zip;
+        f.groundActive = mover_[0x460] != 0;
+        std::memcpy(&f.groundHeight, mover_ + 0x398, 4);
+        // STAND-IN until the tracker port (zip-port): tracker state 0xf2fcd0 and +0x76f are 0, no wall plane.
+        // HTM +0x801, +0xa7c (zip kind) and +0xae0 stay 0: the host does not model their state-change writers.
+        return f;
+    }
+
+    bool zipStart(uint32_t flags, uint32_t type) {
+        const ZipFrame f = zipFrameIn();
+        if (!zip_.start(flags, type, f, zipHost_, *world_)) return false;
+        move_ = Move::Zip;
+        air_.stateChanged(now_);
+        zip_.stateChanged(ZipState::WebZip);
+        return true;
+    }
+
+    void zipFrame() {
+        jumpReq_ = nullptr;
+        if (zip_.check(zipFrameIn(), zipHost_)) {
+            if (!jumpReq_) throw std::runtime_error("web zip ended without its exit jump");
+            move_ = Move::SwingJump;
+            afterZip_ = true;
+            zip_.stateChanged(ZipState::SwingJump);
+            air_.enterSwingJump(*jumpReq_, airFrame());
+            airMotion();
+            return;
+        }
+        zipMotion();
+    }
+
+    void zipMotion() { disp_ = zip_.motion(zipFrameIn(), *world_); }
+
+    // The targeting runs after this frame's motion, from the moved hero.
+    void zipTarget(const Mat4& moved) {
+        ZipFrame f = zipFrameIn();
+        f.hero = moved;
+        zip_.target(f, *world_, zipPoints_);
+    }
+
+    struct ZipHostImpl final : ZipHost {
+        Ported* o = nullptr;
+        bool Down(uint32_t action) override {
+            if (action == msm2::zip::kActAim) return o->pad_.lt > 0.12f;
+            if (action == msm2::zip::kActZipBlock) return false;  // STAND-IN: binding of 0x20198eae unknown
+            throw std::runtime_error("zip input query for action " + std::to_string(action));
+        }
+        // The zip and the jump action are both the A press.
+        bool Pressed(uint32_t action, float window) override {
+            if (action != msm2::zip::kActZip) throw std::runtime_error("zip press query for action " + std::to_string(action));
+            return o->now_ - o->lastJump_ <= window;
+        }
+        void Consume(uint32_t action) override {
+            if (action != 0xd69724b0) throw std::runtime_error("zip consumed action " + std::to_string(action));
+            o->consumedJump_ = o->lastJump_;
+        }
+        bool SwingJump(const Vec3& vel, const st::SwingJumpData& td, uint32_t flags) override {
+            return st::TransitionSwingJump(o->tm(), vel, td, kJumpLaunch, flags, kUp, o->jumpEnv_);
+        }
+    };
+
+    // MSM2's registered zip points: none in LS until a generator places them.
+    struct NoZipPoints final : ZipPoints {
+        bool cone(const Vec3&, const Vec3&, float, float, Vec3&) override { return false; }
+    };
 
     Vec3 attachWorld(const Vec3& local) {
         const float* m = s().attachM;
@@ -511,6 +635,7 @@ private:
             case Move::Swing: return "swing";
             case Move::SwingRelease: return "swing_release";
             case Move::SwingJump: return "swing_jump";
+            case Move::Zip: return "zip";
             default: return "?";
         }
     }
@@ -714,7 +839,7 @@ private:
     bool Tm438() override { return false; }
     bool Tm448() override { return false; }
     bool WebZip() override { return false; }
-    bool WebZipEarly() override { return false; }
+    bool WebZipEarly() override { return zipStart(0, 0); }
     bool Swim() override { return false; }
     bool SwingJump(const Vec3* vel, const st::SwingJumpData& data, uint32_t flags) override {
         return st::TransitionSwingJump(tm(), *vel, data, 0xff, flags, kUp, jumpEnv_);
@@ -733,7 +858,7 @@ private:
 
     // ---- SwingUpdateEnv (Update 0x133bf70)
 
-    bool JumpEvent() override { return now_ - lastJump_ <= 0.05; }
+    bool JumpEvent() override { return lastJump_ != consumedJump_ && now_ - lastJump_ <= 0.05; }
     float ArcAngle(const Vec3& worldA, const Vec3& f404, const Vec3& arcDir) override {
         return msm2::Swing_ArcAngles(worldA, f404, arcDir, false).arc;
     }
@@ -755,7 +880,7 @@ private:
             return true;
         }
         bool HeroE38() override { return false; }
-        void JumpEvent() override {}
+        void JumpEvent() override { o->consumedJump_ = o->lastJump_; }
     };
 
     // ---- SwingProcEnterEnv (processor OnEnter 0x1328600)
@@ -869,6 +994,13 @@ private:
     int actions_ = 0;
     st::SwingJumpRequest jumpStore_{};
     const st::SwingJumpRequest* jumpReq_ = nullptr;
+    HostZip zip_;
+    ZipHostImpl zipHost_;
+    NoZipPoints zipPoints_;
+    Mat4 camLast_{};
+    float fov_ = 55.0f;
+    double consumedJump_ = -1e9, groundJump_ = -1e30;
+    bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
 };
 
 }  // namespace
@@ -876,7 +1008,8 @@ private:
 std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& anim) {
     if (!tuningPath.ends_with(".tst")) throw std::runtime_error("tuning path does not end in .tst: " + tuningPath);
     std::string airPath = tuningPath.substr(0, tuningPath.size() - 4) + ".tsair";
-    return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), anim);
+    std::string zipPath = tuningPath.substr(0, tuningPath.find_last_of("/\\") + 1) + "zip.tzt";
+    return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), zipPath, anim);
 }
 
 }  // namespace msm2host

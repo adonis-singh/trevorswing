@@ -5,8 +5,9 @@ state's first OnEnter, and answers the config calls with what MSM2 returned in t
 
   airtuning.py <out> <session>...   each part from the first listed session that has it
 
-File (little endian): "TSAIR002", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
-HeroStateJumpLocal_OnEnter) and Fall (type 0xb, HeroStateFallLocal_OnEnter) in that order:
+File (little endian): "TSAIR003", then for SwingJump (type 0x11, HeroStateJumpLocal_OnEnter), Jump (type 0,
+HeroStateJumpLocal_OnEnter), Fall (type 0xb, HeroStateFallLocal_OnEnter) and the web zip's exit jump (SwingJump
+type 0x12) in that order:
   driver pre-state 0x3c0, transition data 0xb0,
   driver +0x268..+0x2e4 (0x7c) and +0x35c (u32) after the state's first Motion (vf39 entity config),
   vf20 config 0x70, vf21 config 0x28, 0xf3c540 config 0x60 at the first vf41 (Fall: with driver +0x358 == 0x3e)
@@ -33,7 +34,7 @@ FALL_SPEED = ["StandardFallGravity", "StandardFallTerminalVelocity", "StandardFa
               "StandardFallTermVelAccel"]
 # (type, OnEnter hook, driver vtable RVA)
 KINDS = [(0x11, "HeroStateJumpLocal_OnEnter", 0x5462ca8), (0, "HeroStateJumpLocal_OnEnter", 0x5446e00),
-         (0xb, "HeroStateFallLocal_OnEnter", 0x5454e08)]
+         (0xb, "HeroStateFallLocal_OnEnter", 0x5454e08), (0x12, "HeroStateJumpLocal_OnEnter", 0x5462ca8)]
 # Fall (0xb) runs with the config of jump type driver +0x358 except for +0x358 == 0x3e (TransitionFall's default
 # request, the only Fall the host enters), which selects the Fall config itself (vf20 0x12e99e0, vf21 0x12e9a80).
 FALL_OWN_CONFIG = 0x3e
@@ -140,7 +141,7 @@ def main():
         sys.exit(f"not in these sessions: {missing}")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "wb") as f:
-        f.write(b"TSAIR002")
+        f.write(b"TSAIR003")
         for t, _, _ in KINDS:
             drv, data = entry[t]
             f.write(drv + data + cfgblock[t])
