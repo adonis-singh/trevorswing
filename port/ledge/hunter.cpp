@@ -1,0 +1,91 @@
+// LedgePathHunter list filler 0xfa1bb0 (per list: candidate filter and entry), side vector 0xfa5e20.
+#include "msm2/ledge.h"
+
+namespace msm2::ledge {
+
+ListLimits Limits(const ListConfig& c, int i) {
+  return {c.along[i], c.perp[i], c.dyMin[i], c.dyMax[i], c.bounds[i] != 0, c.vertical[i] != 0};
+}
+
+Vec3 Side(const Vec3& v) {
+  const XZ n = NormXZ_MaxZ0X(v.x, v.z);
+  return Norm({float(-n.z), 0.0f, float(n.x)});
+}
+
+bool BoundsCheck(const CurveXform* xf, const Vec3& P, const ListLimits& l) {
+  const sf pad = fmax_sse(fmax_sse(sf(l.dyMax), sf(l.dyMin)), fmax_sse(sf(l.perp), sf(l.along))) + sf(1.0f);
+  Vec3 c{0.0f, FloatFromBits(0xc9800000u), 0.0f};
+  sf radius = 0.0f;
+  if (xf) {
+    const Mat4& m = xf->m;
+    const Vec3& o = xf->center;
+    c = {float(((sf(o.y) * m.r[1].x + sf(o.x) * m.r[0].x) + sf(o.z) * m.r[2].x) + m.r[3].x),
+         float(((sf(o.y) * m.r[1].y + sf(o.x) * m.r[0].y) + sf(o.z) * m.r[2].y) + m.r[3].y),
+         float(((sf(o.y) * m.r[1].z + sf(o.x) * m.r[0].z) + sf(o.z) * m.r[2].z) + m.r[3].z)};
+    radius = fmax_sse(fmax_sse(fabs_bits(sf(xf->scale.z)), fabs_bits(sf(xf->scale.y))), fabs_bits(sf(xf->scale.x))) *
+             xf->radius;
+  }
+  const sf dy = sf(c.y) - P.y, dx = sf(c.x) - P.x, dz = sf(c.z) - P.z;
+  const sf d2 = (dy * dy + dx * dx) + dz * dz;
+  const sf r = radius + pad;
+  return !(d2 > r * r);
+}
+
+bool Accept(const CurveXform& x, const Vec3& P, const ListLimits& l, uint64_t handle, Entry* e) {
+  float t, dist;
+  Vec3 Q;
+  if (l.vertical) {
+    Q = ClosestToSegmentWorld(x, {P.x, float(sf(P.y) - sf(100.0f)), P.z}, {P.x, float(sf(P.y) + sf(100.0f)), P.z}, &t,
+                              &dist, x.curve.ctype == 2 ? 1 : 4);
+  } else if (x.curve.ctype == 2) {
+    Q = ClosestPolylineWorld(x, P, &t, &dist);
+  } else {
+    Q = ClosestSplineWorld(x, P, &t, &dist, 4);
+  }
+  const Vec3 tl = Tangent(x.curve, t);
+  const Mat4& m = x.m;
+  sf Tx = (sf(tl.y) * m.r[1].x + sf(tl.x) * m.r[0].x) + sf(tl.z) * m.r[2].x;
+  sf Ty = (sf(tl.y) * m.r[1].y + sf(tl.x) * m.r[0].y) + sf(tl.z) * m.r[2].y;
+  sf Tz = (sf(tl.y) * m.r[1].z + sf(tl.x) * m.r[0].z) + sf(tl.z) * m.r[2].z;
+  if (l.vertical) {
+    const XZ n = NormXZ_MaxZ0X(Tx, Tz);
+    Tx = n.x;
+    Tz = n.z;
+    Ty = 0.0f;
+  }
+  const sf dx = sf(Q.x) - P.x, dy = sf(Q.y) - P.y, dz = sf(Q.z) - P.z;
+  const sf len2 = (Ty * Ty + Tx * Tx) + Tz * Tz;
+  const sf dot = (dx * Tx + dy * Ty) + dz * Tz;
+  const sf s = sf(1e-15f) < fabs_bits(len2) ? dot / len2 : sf(0.0f);
+  const Vec3 perp{float(dx - s * Tx), float(-(s * Ty)), float(dz - s * Tz)};
+  if (fabs_bits(dot) >= sf(l.along)) return false;
+  if (Len_MaxYZX(perp) >= sf(l.perp)) return false;
+  const sf ady = fabs_bits(dy);
+  if (!(ady > sf(l.dyMin)) || ady >= sf(l.dyMax)) return false;
+  const Vec3 T{float(Tx), float(Ty), float(Tz)};
+  e->point = Q;
+  e->side = Side(T);
+  e->tangent = T;
+  e->extra = {0.0f, 0.0f, 0.0f};
+  e->handle = handle;
+  e->t = t;
+  e->flag = 0;
+  return true;
+}
+
+int FillList(const ListLimits& l, const Vec3& P, const CurveXform* const* cands, int n, EntityLookup& world,
+             Entry* out) {
+  int count = 0;
+  for (int k = 0; k < n && count < kListCap; ++k) {
+    const CurveXform& x = *cands[k];
+    if (x.f5c & 0x1000) continue;
+    CandidateEntity ent;
+    if (!world.find(x.entity, &ent)) continue;
+    if (l.bounds && !BoundsCheck(ent.xform, P, l)) continue;
+    if (!ent.ledgePath) continue;
+    if (Accept(x, P, l, ent.handle, &out[count])) ++count;
+  }
+  return count;
+}
+
+}  // namespace msm2::ledge

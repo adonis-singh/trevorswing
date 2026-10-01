@@ -13,3 +13,4 @@ The full session is 14 GB; the slice keeps all `lp_curve` calls and 20-frame win
 | Test | Covers |
 |---|---|
 | `ledge_curve` | closest point 0x29e7400 / 0x29e7250 / 0x29e75a0 (and the curve functions below them), tangent 0x310f410 |
+| `ledge_fill` | LedgePathHunter list filler 0xfa1bb0 per thread and job: bounds precheck, closest point + tangent + along/perpendicular/vertical tests, side 0xfa5e20, entry 0xfaa110 and its list slot |

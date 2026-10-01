@@ -126,4 +126,36 @@ struct ListConfig {
   uint8_t type[kLists];      // +0x4c95b transform type queried (4)
 };
 
+// The limits of one list as the filler 0xfa1bb0 reads them.
+struct ListLimits {
+  float along, perp, dyMin, dyMax;
+  bool bounds, vertical;
+};
+ListLimits Limits(const ListConfig& c, int list);
+
+// 0xfa5e20: Norm(-n.z, 0, n.x) with n the XZ-normalized v.
+Vec3 Side(const Vec3& v);
+// Bounding-sphere precheck of the filler (lists with `bounds`): false rejects the candidate. `xf` is the
+// candidate entity's transform (entity +0x00), may be null.
+bool BoundsCheck(const CurveXform* xf, const Vec3& P, const ListLimits& l);
+// Closest point, tangent and the along / perpendicular / vertical-band tests for one candidate whose entity
+// has a LedgePath component. true: *e is the list entry (e->f00 untouched).
+bool Accept(const CurveXform& cand, const Vec3& P, const ListLimits& l, uint64_t handle, Entry* e);
+
+// The candidate's entity as the filler sees it: 0x28a8970 resolves the handle at R +0x68, the LedgePath
+// component lookup 0x29becd0 (ClassInfo 0xb1f8b70), and the entity handle 0x34d2b10.
+struct CandidateEntity {
+  const CurveXform* xform;  // entity +0x00
+  bool ledgePath;
+  uint64_t handle;
+};
+struct EntityLookup {
+  // false: the handle resolves to no entity.
+  virtual bool find(uint32_t entityHandle, CandidateEntity* out) = 0;
+};
+// One list of the filler: candidates in order, skipping transforms with bit 12 of +0x5c, until 256 entries.
+// Returns the entry count.
+int FillList(const ListLimits& l, const Vec3& P, const CurveXform* const* cands, int n, EntityLookup& world,
+             Entry* out);
+
 }  // namespace msm2::ledge
