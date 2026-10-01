@@ -36,7 +36,10 @@ Ambient::Ambient(const CacheFile& timecycle, const WeatherSettings& s, const Wea
 
 void Ambient::step(float cameraZ, float playerZ) {
     const uint32_t timerMs = image<uint32_t>(0x2e97268);
-    clockUpdate(clock, {timerMs, image<uint32_t>(0x2e97414) != 0, image<int32_t>(0x3e31acc)});
+    const bool paused = image<uint32_t>(0x2e97414) != 0;
+    clockUpdate(clock, {timerMs, paused, image<int32_t>(0x3e31acc)});
+    // 0x12cff91: the weather update returns while the game is paused
+    if (paused) return;
     WeatherFrame f{image<uint32_t>(0x2e97278), image<float>(0x2e97274), timerMs, playerZ, clock.hour, clock.minute,
                    settings.skipRain, settings.dryRate, settings.temperature, cameraZ, settings.windScale,
                    settings.cloudTransitionSec};

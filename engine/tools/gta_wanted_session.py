@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """engine-ambient's GTA recording session for CWanted (gta-re/hook/specs/wanted.spec, docs/re-gta/wanted.md): under
-the gta5 lock, boots GTA with the TrevorSwingRE hook, loads the frame, wanted and timer specs (every recording has
-GTA's timer updates for tse_timer_replay) and records, from Legion Square with the player invincible:
+the gta5 lock, boots GTA with the TrevorSwingRE hook, loads the frame, wanted, timer and clockweather specs (every
+recording has GTA's timer, clock and weather updates for tse_timer_replay and tse_clock_weather_replay) and records,
+from Legion Square with the player invincible:
 
   wanted_run1   1 star, sprinting in curves (gta-re/pads/wanted/run_curves.pad)
   wanted_run3   3 stars, the same pad
@@ -14,7 +15,7 @@ GTA's timer updates for tse_timer_replay) and records, from Legion Square with t
                 memory tse_wind_replay misses
 
 into data/recordings/gta/<name>, then stops the game. Before the recordings it runs engine/tools/audio_peek.py.
-Exit code 3 if another agent holds the lock.
+Exit code 3 if another agent holds the lock, 4 if the replays do not build (before taking the lock).
 
   python3 engine/tools/gta_wanted_session.py [name ...]
 """
@@ -33,7 +34,7 @@ import gtactl  # noqa: E402
 import session  # noqa: E402
 
 OWNER = "engine-ambient"
-SPECS = ["frame", "wanted", "timer"]
+SPECS = ["frame", "wanted", "timer", "clockweather"]
 BUILD = REPO / "build/ambient"
 AMBIENT_REPLAY = BUILD / "engine/tse_ambient_replay"
 WIND_REPLAY = BUILD / "engine/tse_wind_replay"
@@ -132,7 +133,6 @@ def main():
     try:
         # the plugin from HEAD, built while this session holds the gta5 lock (no game has the DLL loaded)
         subprocess.run([str(REPO / "gta/plugin/tools/build.sh")], check=True)
-        subprocess.run(["cmake", "--build", str(BUILD), "--target", "tse_ambient_replay", "tse_wind_replay", "tse_timer_replay"], check=True)
         session.start(False)
         for s in SPECS:
             load(s)
@@ -162,6 +162,9 @@ def main():
 
 
 if __name__ == "__main__":
+    replays = ["tse_ambient_replay", "tse_wind_replay", "tse_timer_replay", "tse_clock_weather_replay"]
+    if subprocess.run(["cmake", "--build", str(BUILD), "--target", *replays]).returncode != 0:
+        sys.exit(4)
     lock = subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "lock", OWNER])
     if lock.returncode != 0:
         sys.exit(3)
