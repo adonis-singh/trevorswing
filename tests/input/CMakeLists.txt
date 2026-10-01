@@ -1,0 +1,7 @@
+# StickWorldDirection 0x144e060 (docs/re/stick.md).
+difftest(input_stick stick_test.cpp)
+# Oracle: the exe's helper functions vs the port on random inputs. Needs the game files.
+add_executable(input_stick_oracle stick_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_include_directories(input_stick_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests/math)
+target_link_libraries(input_stick_oracle PRIVATE msm2port)
+add_test(NAME input_stick_oracle COMMAND input_stick_oracle)
