@@ -89,6 +89,10 @@ The simulator `[0x44696c0]` (constructor 0x10786f0, vtable 0x2658410) has Update
 8. For each active object 0x10767e0 (the instance matrix into collider +0x140 / +0x180), then 0x1f16390 and
    0x1f1a480.
 
+The step is translated whole (`engine/src/physics/simulator`, `tse::physics::simulatorStep`) on the serial path:
+the six job count / inline flag pairs at 0x4ef09b8..0x4ef09f4 (count 0, flag 1) make every job run on the calling
+thread. `tse_simulator_replay` checks it against the original on a step held in GTA (`gta_ragdoll_session.py`).
+
 0x1cada60 walks the collider list (0x481fac8 count) and, for each articulated collider in the solver set
 (+0x265 bit 7), writes each link's point velocity to collider +0x350 and its angular velocity to +0x360, then
 zeroes the body's +0x178 and +0x188 arrays.
