@@ -1591,9 +1591,6 @@ struct HostWallCrawl::Impl : Core {
         // Drivers start as the engine Component ctor leaves them: time scale (+0x18) 1, the rest 0.
         switch (st) {
             case State::Enter:
-                // The bit is on from the entry frame (dev/wallcorner-1: WallCornerHunter phase 0 turns on in the frame of
-                // the air entry); the call that sets it there is not located.
-                macro |= 0x4000;
                 enterS = {};
                 enterD = {};
                 wc::LocalOnEnter(enterD, pend.enter, enterW);
