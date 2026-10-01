@@ -609,7 +609,7 @@ struct HostLaunch::Impl {
         Impl& m;
         explicit PEnterQ(Impl& i) : m(i) {}
         static uint64_t id(const L::Entity* e) { return reinterpret_cast<uint64_t>(e); }
-        void StateEnter() override { m.p.base[0xe8] |= 4; }  // State::OnEnter 0x3673ab0
+        void StateEnter() override { m.p.base1c[0xe8 - 0x1c] |= 4; }  // State::OnEnter 0x3673ab0
         uint32_t HandleId(const L::EntHandle& h) override { return entityOf(h); }
         uint32_t HeroComp1c() override { return 0; }  // no hero component 0xb262970 on the host
         const L::Entity* Resolve(uint32_t handle) override {
@@ -792,7 +792,7 @@ HostLaunch::Motion HostLaunch::motion(const LaunchFrame& f, LaunchHost& h, World
     in.Pressed = __builtin_bit_cast(uint32_t, m.d.PressTimer) == __builtin_bit_cast(uint32_t, k1e30) &&
                  h.Pressed(kJump, 0.1f);
     const L::MotionTm tm = L::UpdateMotion(m.d, m.p, in, m.motionQ);
-    if ((m.p.base[0x25] & 3) == 1) {
+    if ((m.p.base1c[0x25 - 0x1c] & 3) == 1) {
         m.stepDt = f.dt * m.p.TimeScale;
         L::BatchStep(m.p, f.dt, m.graphQ, m.procQ);
     }
