@@ -672,10 +672,10 @@ private:
     void moverReset() {
         std::memset(mover_, 0, sizeof mover_);
         std::memcpy(mover_, airTun_->mover, sizeof airTun_->mover);
-        moverFull().position = pos_;
         hostMover_.world = world_;
         hostMover_.mover = &moverFull();
         hostMover_.proc = {};
+        hostMover_.place(pos_);
     }
 
     // MSM2's mover frame (msm2host/mover.h) from the mover position to the hero's, then the last facing (+0x680).

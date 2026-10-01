@@ -53,6 +53,18 @@ void HostMover::PathRelease() { std::abort(); }
 bool HostMover::Platform(uint32_t) { std::abort(); }
 bool HostMover::PlatformFind(uint64_t, const Vec3&, const Vec3&, uint8_t*, int16_t*, uint32_t*) { std::abort(); }
 
+void HostMover::moveBox(const Vec3& to) {
+    mv::MoverStandard& m = *mover;
+    const Vec3 d = {to.x - m.position.x, to.y - m.position.y, to.z - m.position.z};
+    m.boxMin = {m.boxMin.x + d.x, m.boxMin.y + d.y, m.boxMin.z + d.z};
+    m.boxMax = {m.boxMax.x + d.x, m.boxMax.y + d.y, m.boxMax.z + d.z};
+}
+
+void HostMover::place(const Vec3& pos) {
+    moveBox(pos);
+    mover->position = pos;
+}
+
 void HostMover::step(const Vec3& move, float dt) {
     mv::MoverStandard& m = *mover;
     dt_ = dt;
@@ -60,6 +72,7 @@ void HostMover::step(const Vec3& move, float dt) {
     m.move = move;
     m.moveTime = dt;
     m.target = ActorPosition();
+    moveBox(m.target);
     m.active = 1;
     mv::GroundAim(proc, *this);
     mv::GroundCollect(proc, *this);

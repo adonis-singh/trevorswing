@@ -24,6 +24,9 @@ public:
     // frames), so the probes are read in the frame they are issued in. The host's motion stands in for the move
     // vf24 0x350f4c0: the mover ends at the actor position.
     void step(const Vec3& move, float dt);
+    // Puts the mover at `pos` with its box (+0x190..+0x1a4, the actor's bounds: position + (0, 0.86, 0) ..
+    // (0, 1.3, 0) in falls_landings) moved along.
+    void place(const Vec3& pos);
 
     Mat4 ActorXform() override { return actor; }
     msm2::mover::MoverStandard* Mover() override { return mover; }
@@ -76,6 +79,7 @@ private:
         bool any;
     };
     Hit& hit(uint64_t r) { return hits_[r - 1]; }
+    void moveBox(const Vec3& to);  // the box from the mover position to `to`
     uint32_t cast(const Vec3& from, const Vec3& to, float radius);
 
     Hit hits_[kSlots] = {};
