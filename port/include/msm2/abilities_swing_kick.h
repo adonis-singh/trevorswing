@@ -150,6 +150,14 @@ struct Engine {
   virtual void ReleaseRateWindow() = 0;                 // AnimRateWindowController +0x158 = 0
   virtual void DeliverDamage() = 0;                     // 0x10b7ff0([cache+0x178]), flags bit 5
   virtual void SetPhase(TweakSync& s, uint8_t phase) = 0;  // 0x3676910(+0x560, phase)
+  // Begin.
+  virtual void BaseBegin() = 0;                         // HeroStateMeleeBase::vf27 0x1247e20
+  virtual uint32_t AnimTag(uint32_t name) = 0;          // 0x28f3ac0(anim +0x158, name)
+  virtual float WindupDamp() = 0;                       // f32 .data 0x99e8044 (0.2 in the image)
+  // The hero's MeleeSwingPointHunter (ClassInfo 0xb1f40b0): 0xf3d8f0(hunter, handle, -1, -1) /
+  // 0xf3d860(hunter, &point, -1, -1).
+  virtual void HuntTarget(uint32_t handle) = 0;
+  virtual void HuntPoint(const Vec3& p) = 0;
 };
 
 // 0x32d2100: the warp's position for p at clip time t (p when the sample fails).
@@ -200,5 +208,16 @@ void AlignFrame(TweakSync& s, bool flip, Engine& e);
 // horizontal velocity, decelerated to 0 over the warp; then the rate window is released, flags bit 5 delivers
 // the damage, and phase 1 starts.
 void WarpSetup(TweakSync& s, Engine& e);
+
+// 0x1258e10, the windup start (startTime > 0): AlignFrame(flip), approach point, UpdateTarget, vel = the mover
+// velocity; with move bit 11 targetSpeed = 0.75 * its XZ speed, f594 = 0 with the velocity damped when the anim
+// tag 0x7e41973b is 0xbe49abbe (else f594 = mode != 2), approach rate f59c 2 (less the speed toward the approach
+// point), f598 15, f5a0 10; vel.y = 0, accel = |speed - targetSpeed| / startTime; phase 0.
+void WindupSetup(TweakSync& s, Engine& e);
+
+// vf27 0x1257030, the kick start: the melee base start, target by mode (0: root locator; 1/2: hero + heading at
+// the root's remaining XZ distance times scale, y + the root's remaining height), WarpSetup when startTime <= 0
+// else WindupSetup, and with hunter == 1 the hunter aims at the target object or at start.
+void Begin(TweakSync& s, Engine& e);
 
 }  // namespace msm2::swingkick

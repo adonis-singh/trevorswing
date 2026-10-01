@@ -160,17 +160,25 @@ void UpdateTarget(TweakSync& s, Engine& e) {
   if (e.MoverTarget(&mt)) s.target = mt;
 }
 
-void Phase0(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
+namespace {
+
+// 0x125a920
+void ApproachPoint(TweakSync& s) {
   const sf zero = 0.0f, one = 1.0f;
-  {
-    const sf ox = s.offset.x, oy = s.offset.y, oz = s.offset.z;
-    const sf m = fmax_sse(fabs_bits(ox), fabs_bits(oz));
-    const sf i = one / m;
-    const sf z1 = oz * i, x1 = ox * i;
-    const sf len = zero < m ? sqrt_ss(z1 * z1 + x1 * x1) * m : zero;
-    s.approach = {float(sf(s.start.x) - len * sf(s.dir.x)), float(sf(s.start.y) - (len * sf(s.dir.y) + oy)),
-                  float(sf(s.start.z) - len * sf(s.dir.z))};
-  }
+  const sf ox = s.offset.x, oy = s.offset.y, oz = s.offset.z;
+  const sf m = fmax_sse(fabs_bits(ox), fabs_bits(oz));
+  const sf i = one / m;
+  const sf z1 = oz * i, x1 = ox * i;
+  const sf len = zero < m ? sqrt_ss(z1 * z1 + x1 * x1) * m : zero;
+  s.approach = {float(sf(s.start.x) - len * sf(s.dir.x)), float(sf(s.start.y) - (len * sf(s.dir.y) + oy)),
+                float(sf(s.start.z) - len * sf(s.dir.z))};
+}
+
+}  // namespace
+
+void Phase0(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
+  const sf zero = 0.0f;
+  ApproachPoint(s);
   *flag = true;
   *disp = Integrate(s, dt);
   if (s.f594 == 1) {
@@ -339,6 +347,73 @@ void WarpSetup(TweakSync& s, Engine& e) {
     s.flags &= ~0x20;
   }
   e.SetPhase(s, 1);
+}
+
+void WindupSetup(TweakSync& s, Engine& e) {
+  const sf zero = 0.0f, one = 1.0f;
+  AlignFrame(s, true, e);
+  ApproachPoint(s);
+  UpdateTarget(s, e);
+  const bool flag11 = e.MoveFlag11();
+  s.vel = e.MoverVelocity();
+  const sf speed = LenXZ_MaxXZ(s.vel.x, s.vel.z);
+  s.targetSpeed = 0.0f;
+  if (flag11) {
+    s.targetSpeed = float(speed * sf(0.75f));
+    if (e.AnimTag(0x7e41973b) == 0xbe49abbe) {
+      s.f594 = 0;
+      const sf k = e.WindupDamp();
+      s.vel = {float(k * sf(s.vel.x)), float(k * sf(s.vel.y)), float(k * sf(s.vel.z))};
+    } else {
+      s.f594 = s.mode != 2;
+    }
+    s.f59c = 2.0f;
+    s.f598 = 15.0f;
+    s.f5a0 = 10.0f;
+    const Vec3 hp = e.HeroPos();
+    const sf dz = sf(s.approach.z) - sf(hp.z), dx = sf(s.approach.x) - sf(hp.x);
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), zero), fabs_bits(dx));
+    sf nx = zero, nz = zero;
+    if (m > zero) {
+      const sf i = one / m;
+      const sf x1 = i * dx, z1 = i * dz;
+      const sf k = one / sqrt_ss(z1 * z1 + x1 * x1);
+      nx = k * x1;
+      nz = k * z1;
+    }
+    const sf toward = nz * sf(s.vel.z) + nx * sf(s.vel.x);
+    if (toward > zero) s.f59c = float(fmax_sse(sf(2.0f) - toward, zero));
+  }
+  s.gravity = 0.0f;
+  s.vel.y = 0.0f;
+  const sf start = s.startTime;
+  s.accel = start > zero ? float(fabs_bits(speed - sf(s.targetSpeed)) / start) : 0.0f;
+  e.SetPhase(s, 0);
+}
+
+void Begin(TweakSync& s, Engine& e) {
+  e.BaseBegin();
+  if (s.mode == 0) {
+    const Vec4 t = e.RootLocator().r[3];
+    s.target = {t.x, t.y, t.z};
+  } else if (s.mode == 1 || s.mode == 2) {
+    const float now = e.AnimTime();
+    const Vec3 r = e.AnimRootDelta(now, s.endTime);
+    const Vec3 h = SetLen(s.heading, float(LenXZ_MaxXZ(r.x, r.z)));
+    const Vec3 hp = e.HeroPos();
+    s.target = {float(sf(h.x) * sf(s.scale) + sf(hp.x)), float(sf(r.y) + sf(hp.y)),
+                float(sf(h.z) * sf(s.scale) + sf(hp.z))};
+  }
+  if (sf(0.0f) >= sf(s.startTime))
+    WarpSetup(s, e);
+  else
+    WindupSetup(s, e);
+  if (s.hunter == 1) {
+    if (e.HasTargetObject())
+      e.HuntTarget(s.object);
+    else
+      e.HuntPoint(s.start);
+  }
 }
 
 void Phase2(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e) {
