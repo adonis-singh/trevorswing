@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# The one thing that moves main. Run in tmux: tmux new -d -s merge tools/merge_loop.sh
+# The one thing that moves main. Run in tmux, inside swarm.slice:
+#   tmux new -d -s merge systemd-run --user --scope -q --slice=swarm.slice tools/merge_loop.sh
+# The batch being worked on is kept in data/merge/inflight and goes back to the queue on start, so a restart
+# loses nothing.
 # Every minute it takes data/merge/queue as one batch (the last entry of each branch), cherry-picks each
 # entry's main..<sha> onto main in queue order in data/scratch/merge/src (an entry that conflicts is rejected
 # alone), runs tools/headcheck.sh on the result and fast-forwards main to it on PASS. On FAIL with more than
@@ -43,10 +46,11 @@ requeue() {  # entries, back to the front of the queue
   ( flock 9; { printf '%s\n' "$@"; cat "$Q/queue" 2>/dev/null; } > "$Q/queue.new"; mv "$Q/queue.new" "$Q/queue" ) 9>"$Q/.lock"
 }
 
+if [ -s "$Q/inflight" ]; then mapfile -t prev < "$Q/inflight"; requeue "${prev[@]}"; fi
 blocked=""
 while true; do
   [ -f "$REPO/DONE" ] && exit 0
-  batch=$( (flock 9; if [ -s "$Q/queue" ]; then cat "$Q/queue"; : > "$Q/queue"; fi) 9>"$Q/.lock" )
+  batch=$( (flock 9; if [ -s "$Q/queue" ]; then tee "$Q/inflight" < "$Q/queue"; : > "$Q/queue"; else : > "$Q/inflight"; fi) 9>"$Q/.lock" )
   [ -n "$batch" ] || { sleep 60; continue; }
   mapfile -t entries < <(printf '%s\n' "$batch" | tac | awk '!seen[$1]++' | tac)
   main0=$(git -C "$REPO" rev-parse main)
