@@ -46,6 +46,7 @@ struct RecWorld final : msm2host::World {
   float sphere[4] = {};
   void gather(Vec3, float, std::vector<msm2host::Volume>&) override { std::abort(); }
   Mat4 entityTransform(int) override { std::abort(); }
+  bool sweep(Vec3, Vec3, float, RayHit&) override { std::abort(); }
   bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
     rays.push_back({a.x, a.y, a.z, b.x, b.y, b.z});
     const uint32_t h = seg_hash(a, b);
