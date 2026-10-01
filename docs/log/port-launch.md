@@ -6,20 +6,24 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
 
 ## Handoff
 
-- Current (10-01 15:30, launch-port). (a) GTA works: launch4-20261001-143121 has two point launches with
-  launch jumps and a grounded hand-back (PENDING row 53). Needed: the plugin command `gamecam <rel heading>
-  <rel pitch>` (f06d9ad; the gameplay camera otherwise keeps the boot heading) and the LT chord pulsed with RT
-  held (dc6fd3c; GTA's variable frame time moves the swing off the offline path, one chord frame missed in
-  launch3). Waiter pattern: `data/tmp/gta_launch5.sh` (lock, gta/plugin/tools/build.sh, session). Offline
-  reference: data/tmp/lp_tg/launch_pulse (point_launch 88, launch_jump 143); tse_game needs `--gta ~/Games/GTAV`.
-  (b) HostLaunch root deltas and the graph root records +0x538/+0x5b0/+0x628 come from SwingAnim::rootMotion,
-  facing requests run anim::RequestFacing (3834357, 5d029b88). Left: the graph +0x48 root hold, the intro probe.
-  (c) Side-by-side: gta/harness/sbs/point_launch.json (d384cf1d), window [0, 456] (the swing, then the point
-  launch at script frame 336; a wall run follows at 460), roof spot from sbs_spot.py. Session waiter
-  `data/tmp/gta_sbs_pl.sh`, then `sbs_host.py render <session> sbs/point_launch.json`. (d) ZipToWall: the wall
-  target exists only near a ZipToWallMarkup (0x1146e20, pointlaunch.md 6b); dev/ztw-2/-3/-4 met none, and
-  which markup the test set's frame-961 ZipToWall used is not found. launch_wall.spec (markup hooks) stays
-  uncommitted until a recording next to a markup fires it. GTA has no markups, so ZipToWall is not hosted.
+- Current (10-01 19:50, launch-port). (a) GTA works: launch6-20261001-180624 (demo_launch.py, pulsed chord,
+  `gamecam`) has two point launches with launch jumps and a grounded hand-back (PENDING row 53). Waiter pattern:
+  `data/tmp/gta_lp6.sh` (lock, gta/plugin/tools/build.sh, session, SESSION_DONE on every path). Offline reference:
+  data/tmp/lp_tg/launch_pulse (point_launch 88, launch_jump 143); tse_game needs `--gta ~/Games/GTAV`.
+  (b) HostLaunch root records and facing come from SwingAnim::rootMotion / anim::RequestFacing (5d029b88,
+  ca692ed8). Left: the graph +0x48 root hold, the intro probe (never reached in a recording).
+  (c) Ground point launch (08fccc1a, in swing-host's Ported::ground()): TM_TransitionPointLaunch with Idle's
+  flags 2 (Run 0x102) before the ground jump, perch targeting every ground frame. Offline
+  data/tmp/lp_tg/ground_launch.pad launches on the first LT+RT frame. The GTA check waits for swing-host's
+  JumpPressedAlt 0x10569d0 (throws on the first standing frame at e18e6361).
+  (d) Side-by-side: gta/harness/sbs/point_launch.json (d384cf1d), roof spot from sbs_spot.py. The first run
+  (launch6) is invalid: sbs_host.edge() indexes its profile at drop - edge_back < 0 (GTA drop 6.0 m, edge_back
+  7.0), reported to sidebyside. MSM2's first launch (script frame 336) follows a run off the roof with RT held,
+  which the host now does through swing-host's free-run chain.
+  (e) ZipToWall: the target exists only near a ZipToWallMarkup (0x1146e20, pointlaunch.md 6b).
+  launch_wall.spec is committed (71175836) for the 18:30 test set, which records the point_launch session's
+  ZipToWall with its markup; run `launch_wall` on it when the set is in. GTA has no markups, so ZipToWall is
+  not hosted.
 - Earlier (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
   `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
   vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
