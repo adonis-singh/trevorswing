@@ -429,7 +429,7 @@ int main(int argc, char** argv) {
     msm2host::CameraHero hero{};
     std::vector<uint8_t> trk(0x800);
     SwingDriver drv{};
-    bool hosted = false;
+    bool hosted = false, last_swing = false;
     uint64_t n_hosted = 0, n_off = 0;
     Where d_ctrl, d_mv, d_coll, d_fol;  // GTA pass: words the hosted calls get wrong
     auto C = [&](size_t i) -> ts::Checker& { return gta && !hosted ? off[i] : chk[i]; };
@@ -594,7 +594,12 @@ int main(int argc, char** argv) {
           const uint32_t m = ci.g.sel.macro;
           hosted = m == 0 || m == 0x20 || m == 0x40 || m == 0x1000 || m == 0x2000 || m == 0x2020;
           (hosted ? n_hosted : n_off)++;
-          if (hosted) hero_update(c), gw.frame(hero, host);
+          if (hosted) {
+            hero_update(c);
+            hero.settingsSwing = en ? last_swing : hero.swingState;
+            gw.frame(hero, host);
+          }
+          if (!en) last_swing = ci.g.swing.swing;
         }
         const ts::Call& fs = fov.need(rec, w.outh.need(rec, c));
         sync_lens(lens_of(fs.pre_dump("lens")));
@@ -629,7 +634,9 @@ int main(int argc, char** argv) {
           uint32_t n = host.applies() - applies_mark;
           if (n != rec_applied.size() || (n && w.address(host.lastApplied()) != rec_applied.back())) {
             if (C(12).failed < 20)
-              std::printf("  host_apply frame %llu: host applied %u assets, the game %zu\n", (unsigned long long)c.frame, n, rec_applied.size());
+              std::printf("  %s frame %llu: host applied %u assets (last %llx), the game %zu (last %llx)\n", C(12).name.c_str(),
+                          (unsigned long long)c.frame, n, n ? (unsigned long long)w.address(host.lastApplied()) : 0ull,
+                          rec_applied.size(), rec_applied.empty() ? 0ull : (unsigned long long)rec_applied.back());
             C(12).failed++;
           }
         }

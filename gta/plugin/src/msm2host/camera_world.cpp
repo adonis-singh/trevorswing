@@ -200,7 +200,7 @@ void GtaCameraWorld::settings(cam::CameraSettingsSet& set, cam::CameraSettingsSt
     for (int i = 0; i < CameraTuning::kAssets; i++) a[i] = t_.asset_addr[i] ? &t_.assets[i] : nullptr;
     set = {a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]};
     if ((h_.macro >> 28) & 1) unhosted("wingsuit camera settings");
-    st.swing_state = h_.swingState;
+    st.swing_state = h_.settingsSwing;
 }
 
 void GtaCameraWorld::moverConfig(cam::MoverConfigSet& set, cam::MoverConfigState& st) {

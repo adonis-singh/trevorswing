@@ -28,6 +28,10 @@ struct CameraHero {
     const uint8_t* tracker = nullptr;  // HeroTraversalTracker image (+0x104 / +0x110 / +0x11c, +0x3ec, +0x3f0, +0x770)
     bool landing = false;  // HeroStateBase procFlags bit 3 (0x119e2a0(.., 8)): the fall processor's +0xf8
     bool swingState = false;  // current state (0x36742d0) is HeroStateSwingLocal
+    // 0x14b223c48 is a HeroStateSwing: the current state's class, copied once per frame by HeroTransitionManager vf12
+    // 0x1102720 before the camera update. A camera enter run by a state change before that copy sees the state
+    // the hero left. Read by the settings choice.
+    bool settingsSwing = false;
     bool jumpState = false;   // state 0x3674340 derives from HeroStateJump (jump, fall, swing jump, zip jump)
     bool fallDive = false;    // current state is HeroStateFallLocal with +0x3a8 set
     const msm2::SwingDriver* swing = nullptr;  // the HeroStateSwingLocal component while the hero has it
