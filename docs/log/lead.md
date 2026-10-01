@@ -34,3 +34,15 @@
 
 - Rewrote `PENDING.md` from every handoff; progress entry 01:55; headcheck PASS at 30ba592 (68 test
   executables, engine, mingw plugin).
+
+## 2026-10-01 20:55
+
+- Peter fall into swing: `harness/pads/testset/peter_fall_rt170.pad` (RT at script 140; RT 170 lands Peter on a
+  lower roof first). Recorded as dev/peter_fall_rt170 and in the 18:30 test set. Rename to peter_fall_rt140
+  (pad, testset json, `gta/harness/sbs/fall_rt170.json`) once no test set run is in progress.
+- Renders, including the fall side-by-side, are sidebyside's since the user's 20:20 restructure; the lead no longer
+  takes the gta5 lock. The GTA host is swing-host's alone.
+- PENDING status rule: traversal rows read 'ported (tests verified; Feel pending)' until the user accepts the
+  row's side-by-side; a row whose tests fail on the current set is plain 'ported' with the sessions named.
+- Shared data files change format only under a new versioned name, landed with the reader in one commit.
+- Commit with explicit paths (`git commit -m msg -- <paths>`); the index is shared.
