@@ -10,6 +10,7 @@
 #define cosf msm2_wine_cosf
 #define sinf msm2_wine_sinf
 #define tanf msm2_wine_tanf
+#define atanf msm2_wine_atanf
 #define __cosdf msm2_wine___cosdf
 #define __sindf msm2_wine___sindf
 #define __tandf msm2_wine___tandf

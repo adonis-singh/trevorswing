@@ -468,6 +468,13 @@ std::vector<Test> tests() {
       if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
     });
   }});
+  t.push_back({"crt_atanf", [] {
+    auto o = crt<F_f>("atanf");
+    sweep_f32("crt_atanf", [&](float x, auto& rep) {
+      float a = o(x), b = crt_atanf(x);
+      if (!same(a, b)) rep("x=" + hx(x) + " orig " + hx(a) + " port " + hx(b));
+    });
+  }});
   t.push_back({"crt_powf", [] {
     auto o = crt<F_ff>("powf");
     sweep("crt_powf", rnd(1ull << 31), [&](uint64_t, Rng& r, auto& rep) {

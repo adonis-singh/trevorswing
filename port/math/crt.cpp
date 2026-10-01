@@ -9,6 +9,7 @@ float msm2_wine_powf(float, float);
 float msm2_wine_cosf(float);
 float msm2_wine_sinf(float);
 float msm2_wine_tanf(float);
+float msm2_wine_atanf(float);
 }
 
 namespace msm2 {
@@ -20,5 +21,6 @@ float crt_powf(float x, float y) { return msm2_wine_powf(x, y); }
 float crt_cosf(float x) { return msm2_wine_cosf(x); }
 float crt_sinf(float x) { return msm2_wine_sinf(x); }
 float crt_tanf(float x) { return msm2_wine_tanf(x); }
+float crt_atanf(float x) { return msm2_wine_atanf(x); }
 
 }  // namespace msm2
