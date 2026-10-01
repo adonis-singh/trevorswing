@@ -9,14 +9,30 @@ travel direction and keeps the floor points they hit. Two systems read those poi
 - 0xf0baa0(A, &out, flag, actor) -> 0xf0b700: swing physics 0x1334640 (`docs/re/swing-physics.md` step 8)
   and 0x1440cd0.
 
-Port: `port/dropoff/dropoff.cpp`, API `port/include/msm2/dropoff.h`. Oracle test
-`tests/dropoff/dropoff_oracle.cpp`. Hook spec `harness/hook/specs/testset/dropoff.spec`. Owner attach-port.
+Port: `port/dropoff/dropoff.cpp`, API `port/include/msm2/dropoff.h`. Tests: `tests/dropoff/dropoff_oracle.cpp`
+(original code vs port), `tests/dropoff/dropoff_rec.cpp` (recorded calls). Hook spec
+`harness/hook/specs/testset/dropoff.spec`, dev recording `dev/dropoff-1`. GTA adapter
+`gta/plugin/src/msm2host/dropoff.{h,cpp}`. Owner attach-port.
+
+## Frame order (dev/dropoff-1, every frame)
+
+1. Collect 0xf0c700 (batch 0xf0acb0, class info +0x00) reads the probes issued the frame before.
+2. Hero update; swing physics calls 0xf0baa0 while swinging (190 calls, all found a point).
+3. SwingPointHunter select, then UpdateInputState 0xf41830 with 0xf0bb50 at 16 m and 8 m.
+4. Issue 0xf0af60 (batch 0xf0ab60, class info +0x20) on a job thread.
+5. Snapshot 0xf0abd0 (class info +0x28) between the issue and the next collect: in all 4532 frame pairs the
+   collect's `issuedStart` equals the previous issue's `start`.
+
+The issue job reads the hero matrix while the main thread writes it: 3 of 4533 issues used a translation that
+differs from the one at the issue's entry (1 ulp to 0.22 m in y). Between the issue and the next collect only
+the direction override changes (3 times); see below.
 
 ## Functions — high (every instruction read; oracle test 0 mismatches)
 
 | RVA | What |
 |---|---|
 | 0xf0ad20 | constructor (via 0xf0b6f0): handles 0xffff, overrides and parameter snapshots 1e30, counts 0 |
+| 0xf0a980 | activation (vtable slot 0): HeroPointerCache +0xe8 = D and D+0x48 = cache; dir = hero forward row (y kept); handles 0xffff; points 0; drop-off -1; request and override flags 0 |
 | 0xf0ab60 | batch: AsyncRequestCollision 0xf0af60 on each active component (+0x25 bit 0 set, bit 1 clear) |
 | 0xf0abd0 | batch: `+0x170[24] = +0x50[24]` (start points of the probes the collect reads) |
 | 0xf0acb0 | batch: collect 0xf0c700 on each active component |
@@ -49,8 +65,10 @@ Port: `port/dropoff/dropoff.cpp`, API `port/include/msm2/dropoff.h`. Oracle test
 | +0x48c | forward distance: sweep hit along dir, 100 without a hit |
 | +0x490, +0x49c | direction override and its flag |
 
-Who writes the requested direction, the overrides and the direction override is not known (no writer in
-0xf00000..0xf40000).
+The direction override +0x490/+0x49c is written by HeroStateRollLocal OnEnter 0x12fcac0, HeroStateAirHitReact
+OnEnter 0x12c0630 and the sprint-mount states (0x131b5c0 clears it; also 0x11ca890, 0x12fe000, 0x131d2a0,
+0x11396f0); dev/dropoff-1 sets it 3 times during the hero update and clears it before the next collect. Writers
+of the requested direction and of the parameter overrides are not known; neither changed in dev/dropoff-1.
 
 ## AsyncRequestCollision 0xf0af60
 
@@ -96,3 +114,24 @@ Who writes the requested direction, the overrides and the direction override is 
 | Coll_IssueSweep 0x2c00900, Coll_IssueRay 0x2c006d0 | `ProbeService::sweep`, `ray` |
 | 0x2beead0 ready: false for slot 0xffff or generation 0 | `ProbeService::ready` |
 | 0x2bff6f0 result (consumes the handle), CollResult_HitPosition 0x2bf1a40 | `ProbeService::hit` |
+
+## Evidence
+
+- `dropoff_oracle`: original 0xf0a980, 0xf0af60, 0xf0c700, 0xf0bb50, 0xf0b700 in the mapped exe against the
+  port with one shared stub service. 200,000 random frames, 15,577,376 checks, 0 mismatches (NaN payloads
+  included); dev/dropoff-1 states, 543,114 checks, 0 mismatches.
+- `dropoff_rec` on dev/dropoff-1: 4533 issues (236 suspended, 190 airborne; 17,188 sweeps, 30,079 rays), 4533
+  collects (2133 drop-offs, 558 without floor), 9066 highest-point (8371 found), 190 nearest-point, and a chain
+  on the port's own state over all 9066 issue/collect calls: 476,354 checks, 0 mismatches. The 3 raced issues
+  are replayed with the translation rebuilt from the recorded forward sweep start and then match bit for bit.
+- Mutations caught: reference point from `point[i-1]` (5,553), drop threshold 0.5 (145 oracle, 1,102 recorded),
+  activation without the request clear (79,778).
+
+## GTA host adapter
+
+`HostDropoff` (`gta/plugin/src/msm2host/dropoff.h`): `reset(hero)` = constructor + activation; per frame
+`collect(hero)` first (snapshot + collect), `issue(DropoffFrame, World&)` last; `highest(hero, maxDist, minSq)`
+answers 0xf0bb50 and `nearest(a, &out)` answers 0xf0baa0. Sweeps and rays run synchronously over
+`World::sweep`/`World::ray` at issue time, so every probe is ready at the next collect (as in dev/dropoff-1,
+where every probe of a non-suspended issue was ready). Differences from MSM2: suspended is false (macro bits
+0x14004 belong to MSM2 states the host does not run), the direction override is never set.
