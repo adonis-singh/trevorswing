@@ -141,9 +141,18 @@ struct Replay final : BuildQueries {
       return;
     }
     compared = true;
-    compare(*chk, &r, pop(insert, "")->pre_dump("cand"), sizeof r, 0, "candidate", frame);
+    auto want = pop(insert, "")->pre_dump("cand");
+    // Another thread may set LedgePath +0x78 bits between the builder's entry and its copy into the record:
+    // flags equal to the component's at exit instead of at entry are that race.
+    PerchRecord got = r;
+    if (exitOk && got.PathFlags[0] != ts::at<uint32_t>(want, 0xb0) && ts::at<uint32_t>(want, 0xb0) == exitFlags)
+      got.PathFlags[0] = exitFlags, nRace++;
+    compare(*chk, &got, want, sizeof got, 0, "candidate", frame);
   }
   uint64_t img_;
+  bool exitOk = false;
+  uint32_t exitFlags = 0;
+  int nRace = 0;
 };
 
 }  // namespace
@@ -166,11 +175,16 @@ int main(int argc, char** argv) {
     auto comp = rec.calls("pb_comp"), comp2 = rec.calls("pb_comp2"), cpl = rec.calls("pb_cpl");
     auto adj = rec.calls("pb_ledgeadj"), blocked = rec.calls("pb_inside"), cplset = rec.calls("pb_cplset");
     auto inserts = rec.calls("pb_insert");
-    int nIns = 0, nSkip = 0, nScore = 0;
+    int nIns = 0, nSkip = 0, nScore = 0, nRace = 0;
+    bool exitCompAll = false;
     size_t nBuild[2] = {};
     for (int alt = 0; alt < 2; alt++) {
       if (alt && !rec.hook_by_name("pa_build")) continue;
       auto builds = rec.calls(alt ? "pa_build" : "pb_build");
+      bool exitComp = false;
+      for (auto& d : rec.hook_by_name(alt ? "pa_build" : "pb_build")->dumps)
+        exitComp |= d.phase == 1 && d.label == "comp";
+      exitCompAll |= exitComp;
       auto scores = rec.calls(alt ? "pa_score" : "pb_score");
       nBuild[alt] = builds.size();
       for (auto& c : builds) {
@@ -192,6 +206,7 @@ int main(int argc, char** argv) {
 
         Replay q;
         q.frame = f, q.chk = &chk, q.img_ = img, q.sites = alt ? &kAlt : &kDefault;
+        if (exitComp) q.exitOk = true, q.exitFlags = ts::at<uint32_t>(c.post_dump("comp"), 0x78);
         for (auto* x : inside(comp, c)) q.comp.push_back(x);
         for (auto* x : inside(comp2, c)) q.comp.push_back(x);
         std::sort(q.comp.begin(), q.comp.end(), [](auto* a, auto* b) { return pre_ix(*a) < pre_ix(*b); });
@@ -207,7 +222,7 @@ int main(int argc, char** argv) {
         if (!q.comp.empty() || !q.cpl.empty() || !q.adj.empty() || !q.blocked.empty() || !q.cplset.empty() ||
             !q.insert.empty())
           fail(f, "recorded builder calls left over");
-        nIns += q.compared, nSkip += q.skipped;
+        nIns += q.compared, nSkip += q.skipped, nRace += q.nRace;
         for (auto* s : sc) {
           auto r = load<PerchRecord>(s->pre_dump("rec"));
           float got;
@@ -227,7 +242,8 @@ int main(int argc, char** argv) {
       }
     }
     std::printf("%s: %zu default + %zu alternate builder calls, %d inserts compared, %d past the insert hook cap, "
-                "%d scores\n", dir.c_str(), nBuild[0], nBuild[1], nIns, nSkip, nScore);
+                "%d scores; %d candidate flags from the component at exit (%s)\n", dir.c_str(), nBuild[0], nBuild[1], nIns,
+                nSkip, nScore, nRace, exitCompAll ? "dumped" : "not in the spec");
     total += chk.checked;
     rc |= chk.report();
   }
