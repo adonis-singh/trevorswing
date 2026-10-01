@@ -192,6 +192,10 @@ struct HostLaunch::Impl {
         const float k = in.duration / in.rate;
         return {v.x * k, v.y * k, v.z * k};
     }
+    L::RootDelta rootDelta(const ag::Instance& in, float t0, float t1) const {
+        const ag::Graph::RootPose r = anim.rootMotion(in, t0, t1);
+        return {r.q, r.t};
+    }
 
     uint32_t issue(bool hit, const RayHit& h, const Vec3& a, const Vec3& b) {
         const float len = msm2::Dist(a, b);
@@ -466,15 +470,11 @@ struct HostLaunch::Impl {
             }();
             return pose;
         }
-        // STAND-IN: root motion linear in time over the playing fly instance's whole-clip translation, no
-        // rotation.
         L::RootDelta Root(float t0, float t1) override {
             const ag::Instance* in = m.graph.Current(0);
             if (!in || in->cls->hash() != m.p.PhaseFly)
                 throw std::logic_error("HostLaunch: root delta while layer 0 does not play the fly class");
-            const Vec3 r = m.clipRoot(*in);
-            const float k = (t1 - t0) / in->duration;
-            return {{0.0f, 0.0f, 0.0f, 1.0f}, {r.x * k, r.y * k, r.z * k}};
+            return m.rootDelta(*in, t0, t1);
         }
     };
 
@@ -588,15 +588,10 @@ struct HostLaunch::Impl {
             const ag::Instance& in = layer0();
             return {in.phase, in.duration, in.rate};
         }
-        L::RootDelta ClipRootDelta() override { return {{0.0f, 0.0f, 0.0f, 1.0f}, m.clipRoot(layer0())}; }
-        // STAND-IN: root motion linear in time over the layer 0 clip's whole-clip translation, no rotation.
-        L::RootDelta Layer0Root(float t0, float t1) override {
-            const ag::Instance& in = layer0();
-            const Vec3 r = m.clipRoot(in);
-            const float k = (t1 - t0) / in.duration;
-            return {{0.0f, 0.0f, 0.0f, 1.0f}, {r.x * k, r.y * k, r.z * k}};
-        }
-        L::RootDelta GraphRoot(float t0, float t1) override { return Layer0Root(t0, t1); }
+        // 0x28cbcf0 and 0x28cbd60 both run 0x28cbdd0 on layer 0's current instance, 0x28cbcf0 over [0, 1e6].
+        L::RootDelta ClipRootDelta() override { return m.rootDelta(layer0(), 0.0f, 1e6f); }
+        L::RootDelta Layer0Root(float t0, float t1) override { return m.rootDelta(layer0(), t0, t1); }
+        L::RootDelta GraphRoot(float t0, float t1) override { return m.rootDelta(layer0(), t0, t1); }
         Vec3 ActorPosition() override { return m.heroPos(); }
         void WallNormalSet(const Vec3&) override {}  // STAND-IN: hero component +0xea0 not on the host
     };
