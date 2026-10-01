@@ -471,6 +471,17 @@ struct TransW final : wc::TransCalls {
     const wc::CornerRecord& Corner(uint32_t id) override { return m.corner.record(int(id), m.f->frame); }
     Vec3 CornerUp() override { return m.corner.state().prevUp; }
     float CornerMaxDeg() override { return m.corner.maxAngleDeg(); }
+    bool Tm568() override { return false; }                       // no MSM2 rails in Los Santos
+    bool CornerVolume(const Vec3&) override { return false; }     // no MSM2 volumes in Los Santos
+    bool PromptBusy() override { return false; }                  // no interaction prompts on the host
+    uint32_t EdgeEntity(uint32_t e, bool* moving) override {
+        noEntity(e);
+        *moving = false;
+        return 0;
+    }
+    Vec3 MovingPoint(const Vec3&) override { unreachable("a moving platform"); }
+    Vec3 MovingDir(const Vec3&, const Vec3&) override { unreachable("a moving platform"); }
+    bool RequestCorner(const wc::CornerData&) override { unreachable("the Corner request"); }
     bool RequestIdle(const wc::IdleTransRequest& q) override {
         m.pend.idle = q;
         return m.request(State::Idle, q.entity);
