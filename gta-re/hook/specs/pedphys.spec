@@ -106,6 +106,21 @@ hook pp_apply 1b610b0
   post collider @r8 0x400
   post motion_task [@rcx+0x1898] 0x400
   max_calls_per_frame 4
+# CPed vf +0x3b8 ProcessPhysics 0x1b67620(ped, dt, r8b, r9): calls the pre-step and 0x1b610b0
+hook pp_process 1b67620
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  pre ped rcx 0x1a00
+  pre ped_50 [rcx+0x50] 0x100
+  pre collider [[rcx+0x50]+0x50] 0x400
+  pre ped_inst [rcx+0x30] 0x200
+  pre motion_task [rcx+0x1898] 0x400
+  pre ped_1430 [rcx+0x1430] 0x200
+  post regs
+  post ped @rcx 0x1a00
+  post collider [[@rcx+0x50]+0x50] 0x400
+  post motion_task [@rcx+0x1898] 0x400
+  max_calls_per_frame 4
 # post-simulation write-back CPed vf +0x370 0x1b42d00 (heading +0x560, SetMatrix 0xc435e0)
 hook pp_post 1b42d00
   when rcx == [[img+0x434a958]+8]
