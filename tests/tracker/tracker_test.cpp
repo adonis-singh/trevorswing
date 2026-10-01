@@ -3,6 +3,8 @@
 // 0xf37ca0 call, replayed from the tracker fields dumped at entry against the fields dumped at return. The anim
 // tag hash SetFallMode sets on a mode change is checked against the recorded 0x28ce990 call. HeroSwingConfig
 // +0xc00..+0xcc3 comes from the call's own 0x107dd00 return.
+#include <optional>
+
 #include "../zip/zip_common.h"
 #include "msm2/tracker.h"
 
@@ -20,9 +22,23 @@ namespace {
 struct RecHost final : TrackerHost {
   std::vector<uint32_t> tags;
   int events = 0;
+  // Component values read inside the call by 0xf2fe00 (+8) and 0xf30000 (+0xc), in order, and the number read
+  // per helper run; nullopt where 0x15969b0 returned null.
+  std::vector<std::optional<float>> v8, vc;
+  size_t n8 = 0, nc = 0, i8 = 0, ic = 0;
   void FallModeTag(uint32_t hash) override { tags.push_back(hash); }
   void ReleaseEvent() override { events++; }
-  float BonusSum(uint32_t) override { return 0.0f; }
+  float BonusSum(uint32_t off) override {
+    auto& v = off == 8 ? v8 : vc;
+    size_t& i = off == 8 ? i8 : ic;
+    const size_t n = off == 8 ? n8 : nc;
+    if (i + n > v.size()) fail("more bonus helper runs than recorded", 0);
+    sf sum = 0.0f;
+    for (size_t k = i; k < i + n; k++)
+      if (v[k]) sum = sum + *v[k];
+    i += n;
+    return float(sum);
+  }
 };
 
 void load_fall(Tracker& t, std::span<const uint8_t> d) {
@@ -61,8 +77,21 @@ int main(int argc, char** argv) {
     }
     zt::SessionLines lines(dir, fm, rb, mo);
     auto bonus = rec.calls("trk_bonus"), cfgs = rec.calls("GetHeroSwingConfig"), tags = rec.calls("anim_setvari");
-    for (auto& c : bonus)
-      if (zt::raw(rec, c.post, "comp")) fail("a 0xb6b7910 component in the bonus sum (not modelled)", c.frame);
+    // FallMomentum runs 0xf2fe00 twice (limit below +0xc08), or 0xf2fe00 once and 0xf30000 twice; every run
+    // reads the same component list.
+    auto bonus_host = [&](const ts::Call& c) {
+      RecHost host;
+      for (auto* b : zt::inner_all(rec, bonus, c)) {
+        const uint64_t ret = zt::ret_rva(rec, *b);
+        const ts::Dump* d = zt::raw(rec, b->post, "comp");
+        if (ret >= 0xf2fe00 && ret < 0xf2feda) host.v8.push_back(d ? std::optional(ts::at<float>(d->data, 0)) : std::nullopt);
+        else if (ret >= 0xf30000 && ret < 0xf300da) host.vc.push_back(d ? std::optional(ts::at<float>(d->data, 4)) : std::nullopt);
+        else fail("bonus component read from another caller", c.frame);
+      }
+      host.n8 = host.vc.empty() ? host.v8.size() / 2 : host.v8.size();
+      host.nc = host.vc.size() / 2;
+      return host;
+    };
 
     for (auto& c : rec.calls("zip_trk_329f0")) {
       const auto& r = c.pre_regs();
@@ -112,24 +141,26 @@ int main(int argc, char** argv) {
     }
 
     auto config = [&](const ts::Call& c) {
+      // FallMomentum returns before reading it when |rate| < 1e-4.
       auto v = zt::inner_all(rec, cfgs, c);
-      if (v.empty()) fail("no HeroSwingConfig call", c.frame);
-      return zt::load<MomentumConfig>(v[0]->post_dump("mcfg"));
+      return v.empty() ? MomentumConfig{} : zt::load<MomentumConfig>(v[0]->post_dump("mcfg"));
     };
     auto falls = rec.calls("trk_momentum");
     for (auto& c : falls) {
       const auto& r = c.pre_regs();
       Tracker t;
       load_mom(t, c.pre_dump("m338"));
-      RecHost host;
+      RecHost host = bonus_host(c);
       FallMomentum(t, host, config(c), r.xmm_f(1), r.xmm_f(2), r.xmm_f(3));
       eq_mom(mo, t, c.post_dump("m338"), c.frame);
+      mo.eq_u32((uint32_t)(host.i8 | host.ic << 16), (uint32_t)(host.v8.size() | host.vc.size() << 16),
+                "bonus components read", c.frame);
       nfall++;
     }
     for (auto& c : rec.calls("zip_momentum")) {
       Tracker t;
       load_mom(t, c.pre_dump("m338"));
-      RecHost host;
+      RecHost host = bonus_host(c);
       MomentumReward(t, host, config(c), zt::vec(c.pre_dump("vin")), zt::vec(c.pre_dump("vel")));
       eq_mom(mo, t, c.post_dump("m338"), c.frame);
       nreward++;
