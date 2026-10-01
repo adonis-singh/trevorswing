@@ -26,9 +26,9 @@ T at(const std::vector<char>& b, size_t o) {
 
 }  // namespace
 
-void mapGtaImage(const std::string& gtaDir) {
-    static bool mapped = false;
-    if (mapped) return;
+GtaImageRange mapGtaImage(const std::string& gtaDir) {
+    static GtaImageRange mapped{};
+    if (mapped.hi) return mapped;
     std::string path = gtaDir + "/GTA5_Enhanced.exe";
     std::ifstream in(path, std::ios::binary);
     if (!in) fatal("cannot open " + path);
@@ -64,7 +64,8 @@ void mapGtaImage(const std::string& gtaDir) {
         in.read(reinterpret_cast<char*>(kGtaImageBase + s.va), std::min(s.rawSize, s.vsize));
         if (!in) fatal(path + ": short read");
     }
-    mapped = true;
+    mapped = {lo, hi};
+    return mapped;
 }
 
 }  // namespace tse

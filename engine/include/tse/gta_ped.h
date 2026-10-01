@@ -21,6 +21,10 @@ public:
     // The address in this process of an address of the captured game process (image or captured block); 0 when
     // neither holds it.
     uint64_t map(uint64_t live) const;
+    // The inverse of map: the captured game process's address of an address in this process; 0 when neither holds it.
+    uint64_t live(uint64_t host) const;
+    // [begin, end) of each captured block in this process.
+    std::vector<std::pair<uint64_t, uint64_t>> blockRanges() const;
 
 private:
     struct Block {

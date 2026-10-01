@@ -1,12 +1,13 @@
 // The ped physics step on an engine-built ped: the player's GTA5_Enhanced.exe mapped by tse::mapGtaImage, the ped's
 // object graph loaded from a ped_image.py capture (tse::GtaPed), and the four translations (ProcessPhysics, the
 // collider job, the write-back, the ground update) run in recorded order on that memory, as tse_ped_dump_trace --loop
-// does on the dump. Before each call the memory is compared with the call's pre dumps (4-byte words at the mapped
-// addresses), then dumps are applied: all of them, or with --inputs only the words listed in the inputs file
-// (lines "label +offset", ped_dump_trace --loop labels); the rest has to come out of the previous steps.
+// does on the dump, with its rules: bytes no dump covers go back to the capture before each call; the call's memory
+// is compared with its pre dumps (4-byte words at the mapped addresses), then the dumps --loop applies are applied
+// (the collider job only its image dumps, ProcessPhysics also those of the hooks inside it): all their words, or with
+// --inputs only the words listed in the inputs file (lines "label +offset", --loop labels).
 //
-//   tse_ped_host_replay <capture> <GTA dir> <out> [--inputs file] <recording dir>...
-// <out> gets the differing words as --loop writes them. Camera heading and pitch (the engine camera's input) are
+//   tse_ped_host_replay <capture> <GTA dir> <out> [--inputs file] [--access out] <recording dir>...
+// <out> gets the differing words as --loop writes them; --access the first accesses of each call (writeAccess). Camera heading and pitch (the engine camera's input) are
 // answered from the calls recorded inside the ProcessPhysics call.
 #include <sys/mman.h>
 #include <ucontext.h>
@@ -40,9 +41,75 @@ size_t g_headingNext, g_pitchNext;
 
 extern "C" char __executable_start;
 
+tse::GtaImageRange g_image;
+std::vector<uint8_t> g_pristine;
+std::vector<uint64_t> g_dirty;  // image pages written since the recording's capture was loaded
+std::map<uint64_t, std::vector<uint8_t>> g_imageBase;  // each written image page before its first write
+bool g_keepBase = false;
+
+// --access: during a call the image and the capture's blocks are PROT_NONE; each first access is logged (the
+// instruction is then single-stepped and the page protected again).
+bool g_accessOn = false;
+std::vector<std::pair<uint64_t, uint64_t>> g_blocks;
+struct Access {
+    bool write;
+    uint32_t value;
+    uint64_t qword;  // the aligned 8 bytes holding the address, at the access
+};
+std::map<uint64_t, Access> g_firstAccess;
+uint64_t g_trapPage = 0;
+
+void dirty(uint64_t page) {
+    if (g_keepBase) {
+        if (g_imageBase.count(page)) return;
+        g_imageBase[page].assign(reinterpret_cast<uint8_t*>(page), reinterpret_cast<uint8_t*>(page) + 0x1000);
+    }
+    g_dirty.push_back(page);
+}
+
+bool inBlocks(uint64_t a) {
+    for (auto [lo, hi] : g_blocks)
+        if (a >= lo && a < hi) return true;
+    return false;
+}
+
+void protectTracked(int prot) {
+    mprotect(reinterpret_cast<void*>(g_image.lo), g_image.hi - g_image.lo, prot == PROT_NONE ? PROT_NONE : PROT_READ);
+    for (auto [lo, hi] : g_blocks) mprotect(reinterpret_cast<void*>(lo), hi - lo, prot);
+}
+
+void on_trap(int, siginfo_t*, void* ctx) {
+    auto* uc = static_cast<ucontext_t*>(ctx);
+    uc->uc_mcontext.gregs[REG_EFL] &= ~0x100ll;
+    if (g_trapPage) mprotect(reinterpret_cast<void*>(g_trapPage), 0x1000, PROT_NONE);
+    g_trapPage = 0;
+}
+
 void on_segv(int, siginfo_t* si, void* ctx) {
+    uint64_t a = reinterpret_cast<uint64_t>(si->si_addr);
+    bool image = a >= g_image.lo && a < g_image.hi;
+    if (g_accessOn && si->si_code == SEGV_ACCERR && (image || inBlocks(a))) {
+        auto* uc = static_cast<ucontext_t*>(ctx);
+        uint64_t page = a & ~0xfffull;
+        mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ | PROT_WRITE);
+        if (image) dirty(page);
+        uint32_t v = 0;
+        std::memcpy(&v, reinterpret_cast<void*>(a), (a & 0xfff) <= 0xffc ? 4 : 1);
+        uint64_t q;
+        std::memcpy(&q, reinterpret_cast<void*>(a & ~7ull), 8);
+        g_firstAccess.emplace(a, Access{(uc->uc_mcontext.gregs[REG_ERR] & 2) != 0, v, q});
+        g_trapPage = page;
+        uc->uc_mcontext.gregs[REG_EFL] |= 0x100;
+        return;
+    }
+    if (si->si_code == SEGV_ACCERR && image) {
+        uint64_t page = a & ~0xfffull;
+        mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ | PROT_WRITE);
+        dirty(page);
+        return;
+    }
     g_faultRip = static_cast<ucontext_t*>(ctx)->uc_mcontext.gregs[REG_RIP] - reinterpret_cast<uint64_t>(&__executable_start);
-    g_faultAddr = reinterpret_cast<uint64_t>(si->si_addr);
+    g_faultAddr = a;
     siglongjmp(g_jmp, 1);
 }
 
@@ -88,9 +155,23 @@ simd::f32x4 cameraHeading(uint64_t) { return take(g_heading, g_headingNext, "cam
 simd::f32x4 cameraPitch(uint64_t) { return take(g_pitch, g_pitchNext, "camera pitch"); }
 }  // namespace tse::pedphys
 
+// "call <n> hook <name> frame <f>", then "R|W <game address> <value>" per first access, as tse_ped_dump_trace
+// --loop --access writes them (block pointers in the values mapped back to game addresses), for a per-call diff.
+void writeAccess(FILE* f, size_t n, const ts::Call& c, const tse::GtaPed& ped) {
+    std::fprintf(f, "call %zu hook %s frame %llu\n", n, c.hook->name.c_str(), (unsigned long long)c.frame);
+    auto blockLive = [&](uint64_t v) { return v >= g_image.lo && v < g_image.hi ? 0 : ped.live(v); };
+    for (auto& [addr, acc] : g_firstAccess) {
+        uint32_t v = acc.value;
+        if (addr % 4 == 0)
+            if (uint64_t l = blockLive(acc.qword)) v = static_cast<uint32_t>(addr % 8 ? l >> 32 : l);
+        std::fprintf(f, "%c %lx %08x\n", acc.write ? 'W' : 'R', (unsigned long)ped.live(addr), v);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 5) {
-        std::fprintf(stderr, "usage: %s <capture> <GTA dir> <out> [--inputs file] <recording dir>...\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <capture> <GTA dir> <out> [--inputs file] [--access out] <recording dir>...\n",
+                     argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -105,14 +186,28 @@ int main(int argc, char** argv) {
             if (!l.empty() && l[0] != '#') inputs.insert(l);
         a += 2;
     }
-    tse::mapGtaImage(gtaDir);
+    FILE* accessFile = nullptr;
+    if (std::string(argv[a]) == "--access") {
+        accessFile = std::fopen(argv[a + 1], "w");
+        if (!accessFile) {
+            std::fprintf(stderr, "cannot write %s\n", argv[a + 1]);
+            return 2;
+        }
+        a += 2;
+    }
+    g_image = tse::mapGtaImage(gtaDir);
+    g_pristine.assign(reinterpret_cast<const uint8_t*>(g_image.lo), reinterpret_cast<const uint8_t*>(g_image.hi));
+    mprotect(reinterpret_cast<void*>(g_image.lo), g_image.hi - g_image.lo, PROT_READ);
     simd::setcsr(tse::pedphys::kGtaMxcsr);
-    tse::pedphys::tebOnce();
     struct sigaction sa{};
     sa.sa_sigaction = on_segv;
     sa.sa_flags = SA_SIGINFO | SA_NODEFER;
     sigaction(SIGSEGV, &sa, nullptr);
     sigaction(SIGBUS, &sa, nullptr);
+    struct sigaction st{};
+    st.sa_sigaction = on_trap;
+    st.sa_flags = SA_SIGINFO;
+    sigaction(SIGTRAP, &st, nullptr);
 
     struct Word {
         uint64_t differ = 0, compared = 0;
@@ -122,20 +217,68 @@ int main(int argc, char** argv) {
     std::map<std::string, Word> words;
     std::map<std::string, uint64_t> stops, ran;
     uint64_t unmapped = 0;
+    size_t accessCall = 0;
     for (; a < argc; a++) {
         auto rec = ts::Recording::load(argv[a]);
-        // With all dumps applied each call starts from a fresh capture, as --loop resets the bytes no dump covers to
-        // the snapshot; with --inputs the ped carries over from call to call.
+        for (uint64_t page : g_dirty) {
+            std::memcpy(reinterpret_cast<void*>(page), g_pristine.data() + (page - g_image.lo), 0x1000);
+            mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ);
+        }
+        g_dirty.clear();
+        g_imageBase.clear();
         auto pedp = std::make_unique<tse::GtaPed>(capture);
+        tse::pedphys::useTls(pedp->root("tls"));
+        for (uint64_t page : g_dirty) mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ);
+        g_dirty.clear();
+        g_keepBase = true;
         auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };
-        std::vector<ts::Call> events, nested, jobs = rec.calls("pj_job");
+        std::vector<ts::Call> events, nested, camera, jobs = rec.calls("pj_job");
         for (const char* h : {"pp_process", "pj_vel", "pp_post", "pp_ground"})
-            for (auto& c : rec.calls(h)) events.push_back(c);
+            for (auto& c : rec.calls(h))
+                if (c.pre && c.post) events.push_back(c);
+        for (const char* h : {"pp_prestep", "pp_angvel", "pp_desvel", "pp_apply"})
+            for (auto& c : rec.calls(h))
+                if (c.pre) nested.push_back(c);
         for (const char* h : {"pp_camheading", "pp_camheading2"})
-            for (auto& c : rec.calls(h)) nested.push_back(c);
+            for (auto& c : rec.calls(h)) camera.push_back(c);
         auto byIdx = [&](auto& x, auto& y) { return idx(x.pre) < idx(y.pre); };
         std::sort(events.begin(), events.end(), byIdx);
         std::sort(nested.begin(), nested.end(), byIdx);
+        std::sort(camera.begin(), camera.end(), byIdx);
+        // As --loop: bytes some dump covers carry over between calls, the rest goes back to the capture before each
+        // call (block pages from blockBase, image pages a call wrote from the copy taken at their first write).
+        std::map<uint64_t, std::vector<uint8_t>> covered;  // page -> byte flags
+        for (auto* v : {&events, &nested, &jobs})
+            for (auto& c : *v)
+                for (auto* d : memoryDumps(*c.pre))
+                    for (size_t k = 0; k < d->data.size();) {
+                        uint64_t at = pedp->map(d->addr + k);
+                        size_t n = std::min<size_t>(0x1000 - ((d->addr + k) & 0xfff), d->data.size() - k);
+                        if (at) {
+                            auto& cv = covered[at & ~0xfffull];
+                            if (cv.empty()) cv.assign(0x1000, 0);
+                            std::memset(cv.data() + (at & 0xfff), 1, n);
+                        }
+                        k += n;
+                    }
+        auto restorePage = [&](uint64_t page, const uint8_t* base) {
+            auto cv = covered.find(page);
+            if (cv == covered.end()) return std::memcpy(reinterpret_cast<void*>(page), base, 0x1000), void();
+            for (uint32_t o = 0; o < 0x1000; o++)
+                if (!cv->second[o]) reinterpret_cast<uint8_t*>(page)[o] = base[o];
+        };
+        std::vector<std::pair<uint64_t, std::vector<uint8_t>>> blockBase;
+        for (auto [lo, hi] : pedp->blockRanges())
+            blockBase.push_back({lo, std::vector<uint8_t>(reinterpret_cast<uint8_t*>(lo), reinterpret_cast<uint8_t*>(hi))});
+        auto reset = [&] {
+            for (auto& [lo, bytes] : blockBase)
+                for (size_t o = 0; o < bytes.size(); o += 0x1000) restorePage(lo + o, bytes.data() + o);
+            for (auto& [page, bytes] : g_imageBase) restorePage(page, bytes.data());
+        };
+        auto inImage = [&](const ts::Dump* d) {
+            uint64_t m = pedp->map(d->addr);
+            return m >= g_image.lo && m < g_image.hi;
+        };
         // Pointers in dumped bytes (8-byte aligned words, tag bits kept) to this process's addresses.
         auto put = [&](const ts::Dump* d, uint32_t o, uint32_t n) {
             for (uint32_t k = o; k < o + n; k += 4) {
@@ -194,7 +337,7 @@ int main(int argc, char** argv) {
         static uint64_t array;
         static uint8_t outFlag;
         for (auto& c : events) {
-            if (!inputsOnly) pedp = std::make_unique<tse::GtaPed>(capture);
+            reset();
             const std::string& h = c.hook->name;
             const ts::Regs& r = c.pre_regs();
             const ts::Call* job = nullptr;
@@ -205,14 +348,22 @@ int main(int argc, char** argv) {
                     stops["pj_vel outside a recorded job"]++;
                     continue;
                 }
-                for (auto* d : memoryDumps(*job->pre)) compare(*job, d), apply(*job, d);
+                for (auto* d : memoryDumps(*job->pre))
+                    if (inImage(d)) compare(*job, d), apply(*job, d);
             } else {
-                for (auto* d : memoryDumps(*c.pre)) compare(c, d), apply(c, d);
+                for (auto* d : memoryDumps(*c.pre)) compare(c, d);
             }
+            if (h == "pp_process")
+                for (auto& d : nested) {
+                    if (d.pre->tid != c.pre->tid || idx(d.pre) < idx(c.pre) || idx(d.pre) > idx(c.post)) continue;
+                    for (auto* x : memoryDumps(*d.pre)) apply(d, x);
+                }
+            if (h != "pj_vel")
+                for (auto* d : memoryDumps(*c.pre)) apply(c, d);
             g_heading.clear(), g_pitch.clear();
             g_headingNext = g_pitchNext = 0;
             if (h == "pp_process")
-                for (auto& d : nested) {
+                for (auto& d : camera) {
                     if (d.pre->tid != c.pre->tid || idx(d.pre) < idx(c.pre) || idx(d.pre) > idx(c.post)) continue;
                     const ts::Regs& pr = d.post_regs();
                     simd::f32x4 x0;
@@ -224,6 +375,12 @@ int main(int argc, char** argv) {
             // 0x1049b30 passes the ground update a stack copy of the ped matrix (+0x60..+0x9f); the 16 bytes after it
             // are stale stack the update reads with one 16-byte load
             alignas(16) static uint8_t groundArg[0x50];
+            if (accessFile) {
+                g_blocks = pedp->blockRanges();
+                g_firstAccess.clear();
+                g_accessOn = true;
+                protectTracked(PROT_NONE);
+            }
             int code = sigsetjmp(g_jmp, 1);
             if (code == 0) {
                 if (h == "pp_process") tse::pedphys::processPhysics(rcx, r.xmm_f(1), r.r8, r.r9);
@@ -261,6 +418,11 @@ int main(int argc, char** argv) {
                     std::snprintf(k, sizeof k, "%s bad target %#lx at %#lx", h.c_str(), (unsigned long)g_liftTarget,
                                   (unsigned long)g_liftSite);
                 stops[k]++;
+            }
+            if (accessFile) {
+                g_accessOn = false;
+                protectTracked(PROT_READ | PROT_WRITE);
+                writeAccess(accessFile, accessCall++, c, *pedp);
             }
         }
     }

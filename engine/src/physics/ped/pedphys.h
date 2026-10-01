@@ -32,6 +32,9 @@ simd::f32x4 cameraPitch(uint64_t ped);    // 0x15f480: pitch of that camera (asi
 // function-local statics of the translations count as initialised and their values come from G().
 extern uint8_t g_teb[0x60];
 void tebOnce();  // sets up g_teb on first use (it registers host ranges, so not at static init)
+// The game thread's TLS block (the exe's .tls layout, 0x15ce8 bytes) for every TLS slot of g_teb; ProcessPhysics
+// reads and writes it (+0x5c0..+0x638, +0x13098..+0x130a0, +0x15cd0).
+void useTls(uint64_t block);
 
 // rage collider integration job 0x1077ec0(job), the simulator's per-collider step: mode +0x88 (1: velocity update
 // 0x10768f0, position += velocity * dt, angular velocity clamp, orientation 0x1075d30, matrix 0x1076ce0 into the

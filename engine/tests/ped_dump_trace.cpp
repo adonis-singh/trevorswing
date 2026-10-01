@@ -51,6 +51,7 @@ struct Access {
     uint32_t value;  // the 4 bytes at the address before the access
 };
 std::map<uint64_t, Access> g_firstAccess;
+std::map<uint64_t, std::vector<uint8_t>> g_pageBefore;  // each touched page as the call found it
 std::vector<uint64_t> g_reprotect;
 
 void on_segv(int, siginfo_t* si, void* ctx) {
@@ -62,6 +63,7 @@ void on_segv(int, siginfo_t* si, void* ctx) {
     if (g_accessOn && (g_accessPages.count(page) || data)) {
         bool write = uc->uc_mcontext.gregs[REG_ERR] & 2;
         mprotect((void*)page, 0x1000, PROT_READ | PROT_WRITE);
+        if (!g_pageBefore.count(page)) g_pageBefore[page].assign((uint8_t*)page, (uint8_t*)page + 0x1000);
         uint32_t v = 0;
         std::memcpy(&v, (void*)a, (a & 0xfff) <= 0xffc ? 4 : 1);
         g_firstAccess.emplace(a, Access{write, rip, v});
@@ -497,11 +499,13 @@ int runLifted(const ts::Recording& rec, const std::vector<ts::Call>& calls, cons
 
 // --access with --loop: around each call the tracked heap and .data pages are PROT_NONE (on_segv logs first accesses).
 // Per call: "call <n> hook <name> frame <f> base <live image> <root> <addr>..." (roots: ped, [ped+0x50], collider,
-// instance, archetype, bound, motion task), "D <label> <addr> <size>" per pre dump, "P <page> <hex>" for each page the
-// first time any call touches it (its bytes then), then "R|W <addr> <rip> <value>" per first access.
+// instance, archetype, bound, motion task, TLS block), "D <label> <addr> <size>" per pre dump, "P <page> <hex>" for
+// each page the first time any call touches it (its bytes before the call), then "R|W <addr> <rip> <value>" per first
+// access.
 void accessBegin(const std::set<uint64_t>& pages) {
     g_accessPages = pages;
     g_firstAccess.clear();
+    g_pageBefore.clear();
     for (uint64_t p : g_accessPages) mprotect((void*)p, 0x1000, PROT_NONE);
     g_accessOn = true;
 }
@@ -512,9 +516,11 @@ void accessEnd(FILE* f, size_t n, const ts::Call& c, const std::vector<const ts:
     auto q = [](uint64_t a) { return *(uint64_t*)a; };
     uint64_t p50 = q(ped + 0x50), col = q(p50 + 0x50), inst = q(ped + 0x30), arch = q(inst + 0x10),
              bound = q(arch + 0x20), task = q(ped + 0x1898);
-    std::fprintf(f, "call %zu hook %s frame %llu base %lx ped %lx p50 %lx col %lx inst %lx arch %lx bound %lx task %lx\n",
+    std::fprintf(f,
+                 "call %zu hook %s frame %llu base %lx ped %lx p50 %lx col %lx inst %lx arch %lx bound %lx task %lx "
+                 "tls %lx\n",
                  n, c.hook->name.c_str(), (unsigned long long)c.frame, (unsigned long)g_live, ped, p50, col, inst, arch,
-                 bound, task);
+                 bound, task, (unsigned long)gd::g_tls_slots[0]);
     for (auto* d : dumps)
         std::fprintf(f, "D %s %lx %zx\n", label_of(c, d->id).c_str(), (unsigned long)d->addr, d->data.size());
     static std::set<uint64_t> pagesOut;
@@ -527,7 +533,9 @@ void accessEnd(FILE* f, size_t n, const ts::Call& c, const std::vector<const ts:
         if ((!g_accessPages.count(pg) && !in_image(pg)) || !pagesOut.insert(pg).second) continue;
         uint64_t live = in_image(pg) ? pg - g_exe.base + g_live : pg;
         std::fprintf(f, "P %lx ", (unsigned long)live);
-        for (int k = 0; k < 0x1000; k++) std::fprintf(f, "%02x", ((uint8_t*)pg)[k]);
+        auto before = g_pageBefore.find(pg);
+        const uint8_t* bytes = before != g_pageBefore.end() ? before->second.data() : (const uint8_t*)pg;
+        for (int k = 0; k < 0x1000; k++) std::fprintf(f, "%02x", bytes[k]);
         std::fprintf(f, "\n");
     }
     for (auto& [addr, wr] : g_firstAccess) {
@@ -832,6 +840,15 @@ int main(int argc, char** argv) {
     simd::setcsr(tse::pedphys::kGtaMxcsr);
     tse::pedphys::tebOnce();
     std::memcpy(tse::pedphys::g_teb + 0x58, gd::g_teb + 0x58, 8);
+    // the game thread's TLS block at its recorded address (pp_process's tls dump; the snapshot holds the rest)
+    for (auto& c : rec.calls("pp_process"))
+        for (auto* d : memory_dumps(*c.pre))
+            if (label_of(c, d->id) == "tls")
+                for (auto& slot : gd::g_tls_slots) slot = d->addr;
+    if (!rec.calls("pp_process").empty() && gd::g_tls_slots[0] == (uint64_t)gd::g_tls_block) {
+        std::fprintf(stderr, "%s: pp_process has no tls dump (pedphys.spec from 0506c56a)\n", argv[1]);
+        return 2;
+    }
     g_dataPristine.assign((const uint8_t*)(g_exe.base + kDataLo), (const uint8_t*)(g_exe.base + kDataHi));
 
     auto idx = [&](const ts::CallRecord* r) { return static_cast<size_t>(r - rec.records.data()); };

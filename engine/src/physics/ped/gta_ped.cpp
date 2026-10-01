@@ -89,4 +89,19 @@ uint64_t GtaPed::map(uint64_t live) const {
     return 0;
 }
 
+uint64_t GtaPed::live(uint64_t host) const {
+    if (host >= kGtaImageBase && host < kGtaImageBase + 0x6000000) return liveImage_ + (host - kGtaImageBase);
+    for (const Block& b : blocks_) {
+        uint64_t m = reinterpret_cast<uint64_t>(b.mem.get());
+        if (host >= m && host < m + b.size) return b.live + (host - m);
+    }
+    return 0;
+}
+
+std::vector<std::pair<uint64_t, uint64_t>> GtaPed::blockRanges() const {
+    std::vector<std::pair<uint64_t, uint64_t>> v;
+    for (const Block& b : blocks_) v.push_back({reinterpret_cast<uint64_t>(b.mem.get()), reinterpret_cast<uint64_t>(b.mem.get()) + b.size});
+    return v;
+}
+
 }  // namespace tse

@@ -2,8 +2,9 @@
 """ped_image.py GTA5_Enhanced.exe [--emit OUT] ACCESS_FILE...: the GTA-layout object graph the ped physics translations read, from
 tse_ped_dump_trace --loop --access logs of recordings of one session (heap addresses are that game process's).
 
-Objects: the call's roots (ped, mover p50, collider, instance, archetype, bound, motion task) and every heap address a
-pointer field read first holds. A read address belongs to the nearest object at or below it (within 0x1a00). Per
+Objects: the call's roots (ped, mover p50, collider, instance, archetype, bound, motion task, the thread's TLS
+block) and every heap address a pointer field read first holds. A read address belongs to the nearest object at or
+below it (within 0x1a00). Per
 object, per field read first in some call: 'obj <path>+off' (heap pointer), 'img <rva>' (pointer into the image), the
 value when every call read the same 4 bytes, or the number of distinct values. .data words read first: whether the
 exe file's .data (what tse::mapGtaImage maps) already holds the runtime value.
@@ -13,7 +14,8 @@ import struct
 import sys
 
 LIVE_BASE_SPAN = 0x6000000
-ROOT_SIZE = {"ped": 0x1a00, "p50": 0x100, "col": 0x400, "inst": 0x200, "arch": 0x100, "bound": 0x100, "task": 0x400}
+ROOT_SIZE = {"ped": 0x1a00, "p50": 0x100, "col": 0x400, "inst": 0x200, "arch": 0x100, "bound": 0x100, "task": 0x400,
+             "tls": 0x15ce8}
 ROOTS = tuple(ROOT_SIZE)
 
 
@@ -154,17 +156,18 @@ def write_image(path, pages, base, in_image, data_words, q, starts):
     roots' block offsets, and the .data words whose runtime value is not the exe file's (most common value; heap and
     image pointers relocated)."""
     heap = sorted(p for p in pages if not in_image(p))
-    # array bases: a pointer below a recorded page whose elements lie up to 256 KB above it (level entries
-    # [level+0x50] + index * 0x30) gets the pages from its base up to there, zero where unrecorded
+    # array bases: a pointer with recorded pages up to 256 KB above it (level entries [level+0x50] + index * 0x30)
+    # gets every page from its base up to the highest of them, zero where unrecorded, so base + index lands in the
+    # same block
     lows = []
     for p in list(pages):
         for k in range(0, 0x1000, 8):
             v = struct.unpack_from("<Q", pages[p], k)[0]
-            if v % 8 or in_image(v) or (v & ~0xfff) in pages:
+            if v % 8 or in_image(v):
                 continue
             above = [h for h in heap if v < h <= v + 0x40000]
             if above:
-                lows.append((v & ~0xfff, min(above)))
+                lows.append((v & ~0xfff, max(above)))
     for lo, hi in lows:
         for p in range(lo, hi, 0x1000):
             pages.setdefault(p, bytes(0x1000))
