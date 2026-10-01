@@ -99,22 +99,53 @@ struct WingsFrameEnv : WingsEnv {
   virtual void CameraHeading(const Vec3& v) = 0;
   // Mover [[this+0x128]+0xf8]: +0x1a8 contact flag, +0x16c contact normal (read by the impact step).
   virtual bool MoverContact(Vec3* normal) = 0;
+
+  // Input step 0x1440cd0.
+  virtual float Axis(uint32_t action, float deadzone) = 0;  // 0x348aad0([[this+0x130]+0x50], action, deadzone)
+  virtual bool InputRampIn() = 0;                           // byte 0xbb50cf8
+  virtual Vec3 TmStickDir() = 0;                            // 0x1136c70: TM+0x760
+  virtual float TmStickIdle() = 0;                          // 0x1136cb0: TM+0x7d4
+  virtual bool TmBit802_5() = 0;                            // 0x1138d20
+  virtual Mat4 ActorMatrix() = 0;                           // [[this+0x10]] (identity 0xa019980 without one)
+  virtual float TimeInPhase() = 0;                          // 0x3673d20(this, 0)
+  virtual bool PitchInputNormal() = 0;                      // PlayerSettingsSystemGame vf63 0x162d580
+  virtual bool YawInputInverted() = 0;                      // PlayerSettingsSystemGame vf64 0x162d5c0
+  virtual bool FloorPoint(const Vec3& from, Vec3* hit) = 0; // 0xf0baa0(&from, hit, 1, actor)
+  virtual bool DiveLocked() = 0;     // [cache+0x60] HeroAbilityLock_IsLocked 0x33cf2b0(0x45); false without one
+  virtual bool DivePressed() = 0;    // 0x12d4a10(actor): kFallDive
+  // View basis 0x1442590: glide constraint volume at the hero (0x102a250).
+  virtual bool ViewVolume() = 0;
+  // Updraft push 0x1442b80: push volume at the hero (0x102c150).
+  virtual bool PushVolume() = 0;
+  virtual void PostEvent(uint32_t hash) = 0;  // 0x2a3eea0(0xbb51c20, hash, 0x29ba730(this), ...)
+  // Move 0x14414f0.
+  virtual Vec3 Slipstream(const Vec3& v) = 0;  // 0x102c870(out, actor position, &v)
+  virtual bool MoverDescends() = 0;            // mover +0x716 (0: the displacement's y is floored at 0)
+  virtual Vec3 MoverVelocity() = 0;            // mover vf16 0x350f0e0(excludePlatform = 1)
+  // 0x119f930: HeroStateWingsuitGlideAction message, displacement 0xcb86ef8f and facing 0xb37847ee.
+  virtual void Move(const Vec3& disp, const Vec3& facing) = 0;
+
   enum class Step {
     Collider,     // 0x146d3b0(this+0x140, dt)
-    Input,        // 0x1440cd0
-    UpdraftPush,  // 0x1442b80
-    ViewBasis,    // 0x1442590
     Look,         // 0x14387d0
     Pose,         // 0x143ed00
     Anim,         // 0x143e620
     Wind,         // 0x143c3a0
-    Slipstream,   // 0x14414f0
     SwingExit,    // 0x1441160
     Post1440a10,  // 0x1440a10
     Intensity     // 0x1440430
   };
   virtual void Run(Step step, WingsuitGlideLocal& d, float dt) = 0;
 };
+
+void WingsInput(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float dt, WingsFrameEnv& env);  // 0x1440cd0
+void WingsUpdraftPush(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);                          // 0x1442b80
+// 0x1442590: without a glide constraint volume (none in Los Santos; a volume traps) the identity basis and
+// open limits.
+void WingsViewBasis(WingsuitGlideLocal& d, WingsFrameEnv& env);
+// 0x14414f0: entry blend of the velocity, displacement (velocity, strafe, offsets 0x764/0x6f4/0x5a4), mover
+// velocity blend while 0x558 < 1, then the move message.
+void WingsMove(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env);
 
 // 0x143fbe0 WingsuitGlideLocal::Update after the config reload (the caller passes H and S); aero as in
 // WingsAeroDragScale.

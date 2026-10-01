@@ -98,7 +98,8 @@ bool mover_contact(const st::Node& up, Vec3* n) {
 }
 
 // Whole-frame replay of 0x143fbe0: the ported glue and sub-steps run on the driver; every step that is not
-// ported is checked against its recorded input and then replaced by its recorded output.
+// ported is checked against its recorded input and then replaced by its recorded output. Engine calls of the
+// ported steps are answered from the callee hooks recorded under that step's call, in order.
 struct FrameEnv final : WingsFrameEnv {
   const st::Node& up;
   uint64_t img;
@@ -107,6 +108,7 @@ struct FrameEnv final : WingsFrameEnv {
   ts::Checker& chk;
   size_t cursor = 0;
   WingsPerkData pd{};
+  std::map<std::string, size_t> taken;
   FrameEnv(const st::Node& up, uint64_t img, const WingsuitGlideLocal& pre, std::span<const uint8_t> want,
            ts::Checker& chk)
       : up(up), img(img), pre(pre), want(want), chk(chk) {}
@@ -116,6 +118,33 @@ struct FrameEnv final : WingsFrameEnv {
         if (kk->name() == name) return kk;
     return nullptr;
   }
+  const st::Node& step(const char* name) const {
+    for (auto* k : up.kids)
+      if (k->name() == name) return *k;
+    std::fprintf(stderr, "frame %llu: no recorded %s\n", (unsigned long long)up.frame, name);
+    std::abort();
+  }
+  // The next not yet used call of hook `name` under the step `parent`; nullptr when there is none.
+  const st::Node* next_opt(const char* parent, const char* name) {
+    size_t& i = taken[std::string(parent) + "/" + name];
+    size_t seen = 0;
+    for (auto* k : step(parent).kids)
+      if (k->name() == name && seen++ == i) {
+        i++;
+        return k;
+      }
+    return nullptr;
+  }
+  const st::Node& next(const char* parent, const char* name) {
+    if (auto* k = next_opt(parent, name)) return *k;
+    std::fprintf(stderr, "frame %llu: no recorded %s under %s\n", (unsigned long long)up.frame, name, parent);
+    std::abort();
+  }
+  static bool ret_bool(const st::Node& k) { return (k.post_regs().rax & 0xff) != 0; }
+  void same_vec(const char* what, const Vec3& got, std::span<const uint8_t> rec) {
+    chk.eq_bytes({reinterpret_cast<const uint8_t*>(&got), sizeof got}, rec.subspan(0, sizeof got), what, up.frame);
+  }
+
   bool HasPerk(uint32_t perk) override {
     const char* w = perk == kPerkWingsDiveBoost ? "pdive"
                     : perk == kPerkWingsDrag    ? "pdrag"
@@ -153,16 +182,56 @@ struct FrameEnv final : WingsFrameEnv {
   void AudioParams(float, float) override {}
   void CameraHeading(const Vec3&) override {}
   bool MoverContact(Vec3* n) override { return mover_contact(up, n); }
+
+  float Axis(uint32_t action, float) override {
+    const st::Node& k = next("ww_input", "ww_axis");
+    if (uint32_t(k.pre_regs().rdx) != action) std::abort();
+    return k.post_regs().xmm_f(0);
+  }
+  bool InputRampIn() override { return st::load<uint8_t>(up.pre_dump("g50cf8")) != 0; }
+  Vec3 TmStickDir() override { return st::load<Vec3>(step("ww_input").pre_dump("tm"), 0); }
+  float TmStickIdle() override { return st::load<float>(step("ww_input").pre_dump("tm"), 0x7d4 - 0x760); }
+  bool TmBit802_5() override { return st::load<uint8_t>(step("ww_input").pre_dump("tm"), 0x802 - 0x760) & 0x20; }
+  Mat4 ActorMatrix() override { return st::load<Mat4>(step("ww_input").pre_dump("xform")); }
+  float TimeInPhase() override { return next("ww_input", "ww_phase").post_regs().xmm_f(0); }
+  bool PitchInputNormal() override { return ret_bool(next("ww_input", "ww_invy")); }
+  bool YawInputInverted() override { return ret_bool(next("ww_input", "ww_invx")); }
+  bool FloorPoint(const Vec3&, Vec3* hit) override {
+    const st::Node& k = next("ww_input", "ww_floor");
+    *hit = st::load<Vec3>(k.post_dump("hit"));
+    return ret_bool(k);
+  }
+  bool DiveLocked() override {
+    const st::Node* k = next_opt("ww_input", "ww_rolllock");
+    return k && ret_bool(*k);
+  }
+  bool DivePressed() override { return ret_bool(next("ww_input", "ww_rollin")); }
+  bool ViewVolume() override { return next("ww_view", "ww_viewvol").post_regs().rax != 0; }
+  bool PushVolume() override { return next("ww_updpush", "ww_pushvol").post_regs().rax != 0; }
+  void PostEvent(uint32_t hash) override {
+    if (uint32_t(next("ww_updpush", "ww_event").pre_regs().rdx) != hash) std::abort();
+  }
+  Vec3 Slipstream(const Vec3& v) override {
+    const st::Node& k = next("ww_slip", "ww_slipsample");
+    same_vec("slipstream_in", v, k.pre_dump("v"));
+    return st::load<Vec3>(k.post_dump("out"));
+  }
+  bool MoverDescends() override { return st::load<uint8_t>(up.pre_dump("mover"), 0x716) != 0; }
+  Vec3 MoverVelocity() override {
+    return state::MoverVelocity(st::load<state::MoverStandard>(up.pre_dump("mover")), true);
+  }
+  void Move(const Vec3& disp, const Vec3& facing) override {
+    const st::Node& k = next("ww_slip", "ww_move");
+    same_vec("move_disp", disp, k.pre_dump("disp"));
+    same_vec("move_facing", facing, k.pre_dump("facing"));
+  }
+
   void Run(Step step, WingsuitGlideLocal& d, float) override {
     const char* name = step == Step::Collider      ? "ww_coll"
-                       : step == Step::Input       ? "ww_input"
-                       : step == Step::UpdraftPush ? "ww_updpush"
-                       : step == Step::ViewBasis   ? "ww_view"
                        : step == Step::Look        ? "ww_look"
                        : step == Step::Pose        ? "ww_pose"
                        : step == Step::Anim        ? "ww_anim"
                        : step == Step::Wind        ? "ww_wind"
-                       : step == Step::Slipstream  ? "ww_slip"
                        : step == Step::SwingExit   ? "ww_swexit"
                        : step == Step::Post1440a10 ? "ww_1440a10"
                                                    : "ww_intens";
@@ -225,7 +294,13 @@ int main(int argc, char** argv) {
                         "ww_steer",   "ww_pitch",     "ww_coll",   "ww_input",   "ww_updpush", "ww_impact",
                         "ww_view",    "ww_look",      "ww_pose",   "ww_strafe",  "ww_anim",    "ww_wind",
                         "ww_slip",    "ww_swexit",    "ww_1440a10", "ww_intens", "ww_divemom", "ww_perkdata",
-                        "ww_perkdata2", "ww_updvol",  "cam_matrix"});
+                        "ww_perkdata2", "ww_updvol",  "cam_matrix", "ww_axis",    "ww_floor",   "ww_rolllock",
+                        "ww_rollin",  "ww_invy",      "ww_invx",   "ww_phase",   "ww_viewvol", "ww_pushvol",
+                        "ww_slipsample", "ww_move",   "ww_event",  "ww_animreq", "ww_dodge",   "ww_dodgestart",
+                        "ww_button",  "ww_range",     "ww_stclock", "ww_graphq", "ww_graph2",  "ww_graph3",
+                        "ww_tm1139290"});
+    const bool calls = rec.hook_by_name("ww_axis") != nullptr;
+    if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
     std::map<std::string, int> count, changed;
     g_owned.clear();
@@ -242,7 +317,7 @@ int main(int argc, char** argv) {
           if (c->name() == "ww_updraft" && in_volume(*c, st::load<WingsuitGlideLocal>(c->pre_dump("this")))) vol = true;
         if (vol) {
           frames_vol++;
-        } else {
+        } else if (calls) {
           auto d = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
           const auto pre = d;
           auto want = up->post_dump("this");
@@ -255,6 +330,22 @@ int main(int argc, char** argv) {
         }
       }
       for (auto* c : up->kids) {
+        if (calls && (c->name() == "ww_input" || c->name() == "ww_updpush" || c->name() == "ww_view" ||
+                      c->name() == "ww_slip")) {
+          auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
+          const auto pre = d;
+          const auto upPre = st::load<WingsuitGlideLocal>(up->pre_dump("this"));
+          FrameEnv env(*up, rec.image_base, upPre, up->post_dump("this"), chk);
+          const float dt = c->pre_regs().xmm_f(1);
+          if (c->name() == "ww_input") WingsInput(d, f.S, dt, env);
+          else if (c->name() == "ww_updpush") WingsUpdraftPush(d, dt, env);
+          else if (c->name() == "ww_view") WingsViewBasis(d, env);
+          else WingsMove(d, dt, env);
+          compare(chk, c->name().c_str(), d, c->post_dump("this"), c->frame);
+          count[c->name()]++;
+          if (std::memcmp(pre.b, d.b, sizeof d.b) != 0) changed[c->name()]++;
+          continue;
+        }
         if (c->name() == "ww_cfg") {
           auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
           const auto pre = d;

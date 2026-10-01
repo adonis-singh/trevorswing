@@ -1,5 +1,6 @@
 #include "msm2/abilities_web_wings.h"
 
+#include <cstring>
 #include <initializer_list>
 
 namespace msm2::abilities {
@@ -527,6 +528,172 @@ void WingsDiveMomentum(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, floa
   d.setf(0x5c4, d.s(0x5c0) * s.s(0x138));
 }
 
+void WingsInput(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float dtf, WingsFrameEnv& env) {
+  const sf one = 1.0f, zero = 0.0f, dt = dtf, eps = F(0x38d1b717), dz = F(0x3dcccccd);
+  d.setf(0x7e0, env.Axis(0x73420c96, float(dz)));
+  d.setf(0x7dc, env.Axis(0x4453c00, float(dz)));
+  if (env.InputRampIn()) {
+    const sf ty = fabs_bits(d.s(0x7e0)) > eps ? dt + d.s(0x7e8) : zero;
+    const sf tx = fabs_bits(d.s(0x7dc)) > eps ? dt + d.s(0x7e4) : zero;
+    const sf halfPi = F(0x3fc90fdb), five = 5.0f;
+    d.setf(0x7e8, ty);
+    const sf a = Sin(float((fmin_sse(ty * five, one) - one) * halfPi));
+    d.setf(0x7e4, tx);
+    const sf sy = a + one;
+    const sf b = Sin(float((fmin_sse(tx * five, one) - one) * halfPi));
+    d.setf(0x7dc, (b + one) * d.s(0x7dc));
+    d.setf(0x7e0, sy * d.s(0x7e0));
+  } else {
+    d.set<uint64_t>(0x7e4, 0);
+  }
+  const sf x = d.s(0x7dc), y = d.s(0x7e0);
+  d.setf(0x7d0, Atan2(float(x), float(y)));
+  d.setf(0x7d4, fmin_sse(sqrt_ss(fmax_sse(x * x + y * y, zero)), one));
+  d.setv(0x7c4, env.TmStickDir());
+  d.setf(0x7d8, env.TmStickIdle());
+  d.setf(0x7f0, d.s(0x7d8) >= eps ? zero : dt + d.s(0x7f0));
+  const Mat4 m = env.ActorMatrix();
+  std::memcpy(d.b + 0x784, &m, sizeof m);
+  d.setf(0x7f8, env.TimeInPhase());
+  uint8_t bit0;
+  if (d.u8(0x831) & 1)
+    bit0 = 1;
+  else if (d.s(0x780) != zero)
+    bit0 = 0;
+  else
+    bit0 = env.TmBit802_5() ? 0 : 1;
+  d.set<uint8_t>(0x831, uint8_t((d.u8(0x831) & 0xfe) | bit0));
+  if (!env.PitchInputNormal()) d.setf(0x7e0, -d.f(0x7e0));
+  if (env.YawInputInverted()) d.setf(0x7dc, -d.f(0x7dc));
+  if (one > d.s(0x7ec)) {
+    const bool alt = d.u8(0x831) & 4;
+    const sf lo = s.s(alt ? 0x150 : 0x148), hi = s.s(alt ? 0x154 : 0x14c);
+    const sf t = RampS(fmax_sse(sf(env.TimeInState()) - d.s(0x598), zero), lo, hi);
+    const sf h = d.s(0x7e0) * sf(-0.5f);
+    d.setf(0x7e0, (d.s(0x7e0) - h) * t + h);
+    d.setf(0x7ec, t);
+  }
+  d.setf(0x5a0, sf(F(0xb8d1b717)) > d.s(0x7e0) ? dt + d.s(0x5a0) : zero);
+  Vec3 hit;
+  if (env.FloorPoint(d.v(0x7b4), &hit)) {
+    d.setv(0x7fc, hit);
+    d.set<uint8_t>(0x830, d.u8(0x830) | 0x20);
+  } else {
+    d.set<uint8_t>(0x830, d.u8(0x830) & 0xdf);
+  }
+  if (env.DiveLocked() || (d.u8(0x831) & 2) || !(sf(env.TimeInState()) > sf(F(0x3e99999a))) || !env.DivePressed())
+    return;
+  d.set<uint8_t>(0x831, uint8_t((d.u8(0x831) & 0xfd) | (env.DivePressed() ? 2 : 0)));
+}
+
+void WingsUpdraftPush(WingsuitGlideLocal& d, float dt, WingsFrameEnv& env) {
+  d.setf(0x690, sf(dt) + d.s(0x690));
+  const bool was = d.u8(0x831) & 0x40;
+  if (env.PushVolume()) __builtin_trap();
+  const bool in = !(d.s(0x690) > d.s(0x68c));
+  d.set<uint8_t>(0x831, uint8_t((d.u8(0x831) & 0xbf) | (in ? 0x40 : 0)));
+  if (!in) {
+    d.setf(0x684, 0.0f);
+    d.setf(0x694, 1.0f);
+    if (was) env.PostEvent(0xfe23525a);
+  } else if (!was) {
+    env.PostEvent(0x894ed693);
+  }
+}
+
+void WingsViewBasis(WingsuitGlideLocal& d, WingsFrameEnv& env) {
+  if (env.ViewVolume()) __builtin_trap();
+  for (uint32_t o : {0x60cu, 0x630u}) {
+    for (uint32_t i = 0; i < 9; i++) d.setf(o + 4 * i, i % 4 == 0 ? 1.0f : 0.0f);
+  }
+  d.set<uint8_t>(0x830, d.u8(0x830) & 0xf9);
+  d.setf(0x654, 1000.0f);
+  d.setf(0x658, 1001.0f);
+  d.setf(0x65c, 1000.0f);
+  d.setf(0x660, 1001.0f);
+  d.set<uint64_t>(0x604, 0);
+  d.setf(0x664, 1000.0f);
+  d.setf(0x668, 1000.0f);
+  d.setf(0x66c, 1000.0f);
+  d.setf(0x670, 1.0f);
+  d.setf(0x674, 1.0f);
+}
+
+void WingsMove(WingsuitGlideLocal& d, float dtf, WingsFrameEnv& env) {
+  const sf one = 1.0f, zero = 0.0f, half = 0.5f, dt = dtf;
+  d.setv(0x518, env.Slipstream(d.v(0x518)));
+  d.setv(0x530, env.Slipstream(d.v(0x530)));
+  const Vec3 p = d.v(0x518), c = d.v(0x530);
+  const sf px = p.x, py = p.y, pz = p.z;
+  const sf mx = (px + sf(c.x)) * half, my = (py + sf(c.y)) * half, mz = (pz + sf(c.z)) * half;
+  const sf py2 = py - dt * sf(10.0f);
+  const sf t = (d.u8(0x831) & 8) ? one : fmin_sse(fmax_sse(sf(env.TimeInState()) * sf(F(0x40555555)), zero), one);
+  const sf nx = (mx - px) * t + px, ny = (my - py2) * t + py2, nz = (mz - pz) * t + pz;
+  if (!(t >= one)) {
+    d.setv(0x530, {float(nx), float(ny), float(nz)});
+    const sf m = fmax_sse(fmax_sse(fabs_bits(nz), fabs_bits(ny)), fabs_bits(nx));
+    if (m > zero) {
+      const sf r = one / m;
+      const sf xs = r * nx, zs = r * nz, ys = r * ny;
+      const sf inv = one / sqrt_ss((ys * ys + xs * xs) + zs * zs);
+      d.setv(0x548, {float(inv * xs), float(inv * ys), float(inv * zs)});
+    } else {
+      d.setv(0x548, {float(nx), float(ny), float(nz)});
+    }
+  }
+  Vec3 head;
+  {
+    const sf m = fmax_sse(fmax_sse(fabs_bits(nz), zero), fabs_bits(nx));
+    if (m > zero) {
+      const sf r = one / m;
+      const sf zs = nz * r, xs = nx * r;
+      const sf inv = one / sqrt_ss(zs * zs + xs * xs);
+      head = {float(inv * xs), 0.0f, float(inv * zs)};
+    } else {
+      head = {float(nx), 0.0f, float(nz)};
+    }
+  }
+  sf sa = -d.s(0x548), sb = d.s(0x550);
+  {
+    const sf m = fmax_sse(fmax_sse(fabs_bits(sa), zero), fabs_bits(sb));
+    if (m > zero) {
+      const sf r = one / m;
+      const sf as = sa * r, bs = r * sb;
+      const sf inv = one / sqrt_ss(as * as + bs * bs);
+      sb = inv * bs;
+      sa = inv * as;
+    }
+  }
+  const sf st = d.s(0x568);
+  sf dx = (((st * sb + nx) * dt + d.s(0x764)) + d.s(0x6f4)) + d.s(0x5a4);
+  sf dy = ((ny * dt + d.s(0x768)) + d.s(0x6f8)) + d.s(0x5a8);
+  sf dz = (((sa * st + nz) * dt + d.s(0x76c)) + d.s(0x6fc)) + d.s(0x5ac);
+  if (!env.MoverDescends()) dy = fmax_sse(dy, zero);
+  if (one > d.s(0x558)) {
+    const Vec3 mv = env.MoverVelocity();
+    const sf old = d.s(0x558);
+    d.setf(0x558, MoveTowards(float(old), 1.0f, d.f(0x55c), dtf));
+    const sf k = fmin_sse(fmax_sse((d.s(0x558) - old) / (one - old), zero), one);
+    const sf mvx = mv.x, mvz = mv.z;
+    const sf mxd = mvx * dt;
+    dx = (dx - mxd) * k + mxd;
+    const sf mzd = mvz * dt;
+    dz = (dz - mzd) * k + mzd;
+    Vec3 g;
+    const sf m = fmax_sse(fmax_sse(fabs_bits(mvz), zero), fabs_bits(mvx));
+    if (m > zero) {
+      const sf r = one / m;
+      const sf ys = r * zero, xs = mvx * r, zs = mvz * r;
+      const sf inv = one / sqrt_ss((ys * ys + xs * xs) + zs * zs);
+      g = {float(inv * xs), float(inv * ys), float(inv * zs)};
+    } else {
+      g = {float(mvx), 0.0f, float(mvz)};
+    }
+    head = Norm(SlerpDir(g, head, float(k)));
+  }
+  env.Move(env.Slipstream({float(dx), float(dy), float(dz)}), head);
+}
+
 namespace {
 
 // 0x143f4b0 (tail of the update): smoothed camera heading +0x808 and its rate +0x814.
@@ -597,12 +764,12 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   d.setf(0x584, high);
 
   env.Run(S::Collider, d, float(dt));
-  env.Run(S::Input, d, float(dt));
-  env.Run(S::UpdraftPush, d, float(dt));
+  WingsInput(d, s, float(dt), env);
+  WingsUpdraftPush(d, float(dt), env);
   Vec3 n;
   const bool contact = env.MoverContact(&n);
   WingsImpact(d, H, float(dt), contact, n);
-  env.Run(S::ViewBasis, d, float(dt));
+  WingsViewBasis(d, env);
   d.setv(0x518, d.v(0x530));
   d.setv(0x53c, d.v(0x548));
   if (d.s(0x780) > zero) {
@@ -631,7 +798,11 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   env.Run(S::Look, d, float(dt));
   env.Run(S::Pose, d, float(dt));
   WingsStrafe(d, s, float(dt));
-  for (S step : {S::Anim, S::Wind, S::Slipstream, S::SwingExit, S::Post1440a10}) env.Run(step, d, float(dt));
+  env.Run(S::Anim, d, float(dt));
+  env.Run(S::Wind, d, float(dt));
+  WingsMove(d, float(dt), env);
+  env.Run(S::SwingExit, d, float(dt));
+  env.Run(S::Post1440a10, d, float(dt));
   if (d.get<uint32_t>(0x818) == 0) d.set<uint32_t>(0x818, env.CreateGlideShake());
   env.GlideShake(d.get<uint32_t>(0x818),
                  float(Sat((sf(env.TimeInState()) - sf(F(0x3e99999a))) * sf(F(0x3fb6db6e)))));
