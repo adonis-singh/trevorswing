@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only snapshot of GTA's audio metadata stores (game objects 0x3f3de80, mixer 0x3fa0028) from a running game with
-the TrevorSwingRE hook, for the check of engine/src/ambient/metadata.cpp (docs/re-gta/audio.md). Touches nothing, so it
-can run inside anyone's GTA session.
+the TrevorSwingRE hook, for the chunk set and order tse::audio::loadMetadata should load (docs/re-gta/audio.md).
+Touches nothing, so it can run inside anyone's GTA session.
 
   python3 engine/tools/audio_peek.py
 

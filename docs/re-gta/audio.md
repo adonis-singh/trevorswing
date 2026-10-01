@@ -10,9 +10,14 @@ the object (first byte = type) or null. Types used here (CodeWalker `Dat151RelTy
 0x26 AmbientRule, 0x27 AmbientZoneList, 0x29 AmbientBankMap, 0x47 DirectionalAmbience. Offsets below include
 the 4-byte RelData header, so they match CodeWalker's field order plus 4.
 
-Metadata managers (0x80 bytes): game objects 0x3f3de80 (dat151), mixer 0x3fa0028 (dat15), curves 0x3f9ffb0
-(dat16). +0 chunk array, +8 u16 count, +0xa capacity, +0x70 type (4 for all three), +0x74 buckets on, +0x75 keep
-the references to type 0x1a objects (game objects only). In the dump both the game objects and the mixer have 21
+Metadata managers (0x78 bytes, in .data's zero-filled tail): game objects 0x3f3de80 (dat151, "GameObjects"),
+mixer 0x3fa0028 (dat15, "DynamicMixer"), curves 0x3f9ffb0 (dat16, "Curves", categories 0x3f9fee8 at -0xc8),
+sounds 0x3fa0400 (dat54, "Sounds"). +0 chunk array, +8 u16 count, +0xa capacity, +0x40 critical section (the
+constructor's InitializeCriticalSectionAndSpinCount(1000) through 0x12c140), +0x68 atStringHash of the name, +0x6c
+dat version, +0x70 type (4 for all four), +0x74 buckets on, +0x75 keep the references to type 0x1a objects (name
+hash == GameObjects). Init 0xa81770(mgr, name, path, type, version, buckets, chunk name or "BASE") sets these and
+loads the first file; the curves, categories, sounds and mixer owners (0xa87d04, 0xa87d6a, 0xa880a3, 0xa85edf)
+make the same stores inline. In the dump both the game objects and the mixer have 21
 chunks; CodeWalker's file set (audio_rel.rpf, update.rpf, every DLC rpf) has 53 dat151 and 43 dat15 files, so
 the game loads a subset (engine/tools/audio_peek.py reads the chunk paths from a running game).
 Chunk (0x78): +0 name hash, +8 path, +0x10 data, +0x18 size, +0x1c object count, +0x20 index of {offset, hash}
@@ -23,9 +28,12 @@ table: each listed u32 (at file offset - 8) is a name hash and becomes (chunk <<
 found so far, or ~0; for types 0 and 3 the object's name offset gets a base. dat151 zones (0x25) and rules (0x26)
 have no hash table entries; no dat151 or dat15 file has a pack table. Lookup 0xa96e60(mgr, hash, &chunk,
 &offset): the chunks from the last to the first, binary search in the hash's bucket; 0xa97770 adds the type
-check. Ported in engine/src/ambient/metadata.cpp (tse::audio::MetadataStore); tse_audio_metadata_oracle loads
-every exported dat151 and dat15 file with the exe's 0xa95510 (file device stubbed) and the port: all chunks
-equal (data with fixed-up references, index, buckets), 166,378 lookups equal, 0 mismatches.
+check. 0xa958d0 hashes the name table into a stack array, 4 bytes per name (2558 in sounds.dat54). Translated
+with lift.py (engine/src/ambient/lifted/a95510.inc; tse::audio::loadMetadata initialises the four managers as
+above and loads every exported file of their version, the game's main update.rpf <main>.datN.rel first as chunk
+"BASE"). tse_audio_metadata_oracle: the init fields +0x40..+0x78 equal the dump's; the exe's 0xa95510 and the
+translation load all four from the same empty arena: 152 chunks, 184,523 objects, 14.6 MB arena, 415,929 host
+calls, managers and arena byte-equal.
 Export: `audiotool export ~/Games/GTAV data/engine/audio/rel` writes every .rel file in CodeWalker's load order
 plus manifest.json (250 files, 12.6 MB, 0.9 GB peak).
 

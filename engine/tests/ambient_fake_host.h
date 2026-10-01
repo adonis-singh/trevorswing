@@ -632,6 +632,47 @@ inline void loadManager(const Exe& e, const MetadataManager& m, const char* expo
     }
 }
 
+// The objects of a manager loaded by the exe (chunk records 0x78: +0x10 data, +0x18 size, +0x1c object count, +0x20
+// index of {offset, hash}), looked up by the exe's own 0xa96e60 with 0xa97770's type check.
+struct LoadedObjects {
+    const Exe& e;
+    uint64_t mgr;
+    uint64_t record(uint32_t chunk) const { return get<uint64_t>(mgr) + 0x78ull * chunk; }
+    uint32_t chunks() const { return get<uint16_t>(mgr + 8); }
+    uint64_t object(uint32_t hash, uint8_t type) const {
+        uint32_t chunk, offset;
+        if (!reinterpret_cast<uint8_t(MS*)(uint64_t, uint32_t, uint32_t*, uint32_t*)>(e.at(0xa96e60))(mgr, hash, &chunk,
+                                                                                                    &offset))
+            return 0;
+        const uint64_t obj = get<uint64_t>(record(chunk) + 0x10) + offset;
+        return get<uint8_t>(obj) == type ? obj : 0;
+    }
+    // the object's bytes run to the next object of its chunk
+    size_t extent(uint64_t obj) const {
+        for (uint32_t c = 0; c < chunks(); c++) {
+            const uint64_t data = get<uint64_t>(record(c) + 0x10), index = get<uint64_t>(record(c) + 0x20);
+            const uint32_t size = get<uint32_t>(record(c) + 0x18), n = get<uint32_t>(record(c) + 0x1c);
+            if (obj < data || obj >= data + size) continue;
+            uint32_t off = uint32_t(obj - data), end = size;
+            for (uint32_t i = 0; i < n; i++) {
+                const uint32_t o = get<uint32_t>(index + 8ull * i);
+                if (o > off && o < end) end = o;
+            }
+            return end - off;
+        }
+        fatal("ambient oracle: object outside the manager");
+    }
+    // f(hash, object) for every indexed object of every chunk
+    template <class F>
+    void each(F f) const {
+        for (uint32_t c = 0; c < chunks(); c++) {
+            const uint64_t data = get<uint64_t>(record(c) + 0x10), index = get<uint64_t>(record(c) + 0x20);
+            for (uint32_t i = 0, n = get<uint32_t>(record(c) + 0x1c); i < n; i++)
+                f(get<uint32_t>(index + 8ull * i + 4), data + get<uint32_t>(index + 8ull * i));
+        }
+    }
+};
+
 // the exe's cut functions, patched to the fake
 inline const struct {
     uint32_t rva;

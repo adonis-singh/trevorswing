@@ -101,7 +101,7 @@ add_executable(tse_wanted_oracle tests/wanted_oracle.cpp ${CMAKE_CURRENT_SOURCE_
 target_link_libraries(tse_wanted_oracle tse_ambient)
 add_test(NAME wanted_oracle COMMAND tse_wanted_oracle ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 # Ambient audio zones and rules (src/ambient/ambient_audio.cpp, lift.py translations) vs the exe's code.
-add_library(tse_ambient_audio STATIC src/ambient/ambient_audio.cpp src/ambient/metadata.cpp)
+add_library(tse_ambient_audio STATIC src/ambient/ambient_audio.cpp)
 target_link_libraries(tse_ambient_audio PUBLIC tse_core tse_winemath)
 add_executable(tse_ambient_audio_oracle tests/ambient_audio_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
 target_link_libraries(tse_ambient_audio_oracle tse_ambient_audio)

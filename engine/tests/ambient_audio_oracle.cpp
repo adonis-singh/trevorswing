@@ -2,7 +2,7 @@
 // callees) against GTA5_Enhanced's own code, mapped from the runtime dump and called in-process (tests/math/pe.h).
 // Zones are built by the exe's constructor 0x1dfedb0 in one arena, in half the cases from random dat151 zone and rule
 // objects (layouts in docs/re-gta/audio.md), in the others from the game's own zones and their rules (copies out of
-// the audiotool export, loaded with tse::audio::MetadataStore), then updated for a sequence of frames (listener around
+// the audiotool export, loaded by the exe's 0xa95510), then updated for a sequence of frames (listener around
 // the first zone, time, minute of day, rain, distance, network flag, timers random). Each frame: the arena and the exe's globals are saved, the exe runs, the
 // result is kept, the arena and the globals are restored and the translation runs on the same memory (its globals are
 // the mapped image's); arena, globals and the host's call log must be equal byte for byte.
@@ -20,7 +20,6 @@
 
 #include "ambient_fake_host.h"
 #include "tse/ambient_audio.h"
-#include "tse/audio_metadata.h"
 
 using namespace tse::audio;
 using namespace ambient_oracle;
@@ -29,25 +28,17 @@ int main(int argc, char** argv) {
     if (argc < 3) fatal("usage: tse_ambient_audio_oracle <GTA5_Enhanced.dump.exe> <export dir> [cases]");
     const uint64_t cases = argc > 3 ? std::strtoull(argv[3], nullptr, 0) : 2000;
 
-    // the game's zones (type 0x25) and rules (0x26); an object's bytes run to the next object in its chunk
-    MetadataStore store;
-    for (size_t n = 0;; n++) {
-        std::filesystem::path p = std::filesystem::path(argv[2]) / (std::to_string(n) + ".rel");
-        if (!std::filesystem::exists(p)) break;
-        std::ifstream f(p, std::ios::binary);
-        std::vector<uint8_t> rel{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-        if (get<uint32_t>(uint64_t(rel.data())) == 151) store.load(rel, p.filename().string());
-    }
-    if (store.chunks.empty()) fatal("ambient oracle: no dat151 files in " + std::string(argv[2]));
-    auto extent = [&](const uint8_t* obj) {
-        for (const MetadataChunk& ch : store.chunks) {
-            if (obj < ch.data.data() || obj >= ch.data.data() + ch.data.size()) continue;
-            uint32_t off = uint32_t(obj - ch.data.data()), end = uint32_t(ch.data.size());
-            for (size_t i = 0; i < ch.index.size(); i += 2)
-                if (ch.index[i] > off && ch.index[i] < end) end = ch.index[i];
-            return size_t(end - off);
-        }
-        fatal("ambient oracle: object outside the store");
+    Exe ex = mapExe(argv[1]);
+    auto at = [&](uint64_t rva) { return ex.at(rva); };
+
+    // the game objects (dat151: the game's zones 0x25 and rules 0x26) and the curves (dat16, which zone construction
+    // and curve instances read), loaded by the exe's own 0xa95510 from the export with a heap of their own; the rest of
+    // the exe gets the fake host's heap below
+    loadManager(ex, kMetadataManagers[0], argv[2], false);
+    loadManager(ex, kMetadataManagers[2], argv[2], false);
+    const LoadedObjects gameObjects{ex, at(kMetadataManagers[0].rva)};
+    auto object = [&](uint32_t hash, uint8_t type) {
+        return reinterpret_cast<const uint8_t*>(gameObjects.object(hash, type));
     };
     struct RealZone {
         uint32_t hash;
@@ -55,25 +46,15 @@ int main(int argc, char** argv) {
         float x, y;
     };
     std::vector<RealZone> realZones;
-    for (const MetadataChunk& ch : store.chunks)
-        for (size_t i = 0; i < ch.index.size(); i += 2) {
-            const uint8_t* obj = store.object(ch.index[i + 1], 0x25);
-            if (obj != ch.data.data() + ch.index[i]) continue;
-            bool rulesFound = true;
-            for (uint32_t r = 0; r < obj[0xe6]; r++)
-                rulesFound &= store.object(get<uint32_t>(uint64_t(obj) + 0xe8 + 4 * r), 0x26) != nullptr;
-            if (rulesFound)
-                realZones.push_back({ch.index[i + 1], obj, get<float>(uint64_t(obj) + 0x10),
-                                     get<float>(uint64_t(obj) + 0x14)});
-        }
+    gameObjects.each([&](uint32_t hash, uint64_t a) {
+        const uint8_t* obj = object(hash, 0x25);
+        if (obj != reinterpret_cast<const uint8_t*>(a)) return;
+        bool rulesFound = true;
+        for (uint32_t r = 0; r < obj[0xe6]; r++) rulesFound &= object(get<uint32_t>(a + 0xe8 + 4 * r), 0x26) != nullptr;
+        if (rulesFound) realZones.push_back({hash, obj, get<float>(a + 0x10), get<float>(a + 0x14)});
+    });
     if (realZones.empty()) fatal("ambient oracle: no zones in the export");
     uint64_t realCases = 0, realRules = 0;
-    Exe ex = mapExe(argv[1]);
-    auto at = [&](uint64_t rva) { return ex.at(rva); };
-
-    // the curves (dat16) manager 0x3f9ffb0, which zone construction and curve instances read, loaded by the exe's own
-    // 0xa95510 from the export with a heap of its own; the rest of the exe gets the fake host's heap below
-    loadManager(ex, kMetadataManagers[2], argv[2], false);
     patchCuts(ex);
 
     // zone constructor (zone, data, hash, interior, rotation offset) and update
@@ -170,7 +151,7 @@ int main(int argc, char** argv) {
         auto copyObject = [&](uint32_t hash, uint32_t type, const uint8_t* obj) {
             for (const Object& o : g_objects)
                 if (o.hash == hash && o.type == type) return o.addr;
-            size_t size = extent(obj);
+            size_t size = gameObjects.extent(uint64_t(obj));
             uint64_t a = arenaAlloc(size, 16);
             std::memcpy(reinterpret_cast<void*>(a), obj, size);
             g_objects.push_back({hash, type, a});
@@ -183,7 +164,7 @@ int main(int argc, char** argv) {
         for (size_t k = 0; k < nvar; k++) g_variableHashes.push_back(uint32_t(rng()) | 1);
         for (const RealZone* z : picks)
             for (uint32_t r = 0; r < z->obj[0xe6]; r++) {
-                const uint8_t* rule = store.object(get<uint32_t>(uint64_t(z->obj) + 0xe8 + 4 * r), 0x26);
+                const uint8_t* rule = object(get<uint32_t>(uint64_t(z->obj) + 0xe8 + 4 * r), 0x26);
                 for (uint32_t k = 0; k < rule[0x4e] && g_variableHashes.size() < 64; k++)
                     if (coin(70)) g_variableHashes.push_back(get<uint32_t>(uint64_t(rule) + 0x50 + 12 * k));
             }
@@ -281,7 +262,7 @@ int main(int argc, char** argv) {
             const RealZone& rz = *picks[z];
             for (uint32_t r = 0; r < rz.obj[0xe6]; r++) {
                 uint32_t hash = get<uint32_t>(uint64_t(rz.obj) + 0xe8 + 4 * r);
-                copyObject(hash, 0x26, store.object(hash, 0x26));
+                copyObject(hash, 0x26, object(hash, 0x26));
                 realRules++;
             }
             uint64_t data = copyObject(rz.hash, 0x25, rz.obj);

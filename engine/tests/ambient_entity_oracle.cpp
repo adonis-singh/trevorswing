@@ -26,35 +26,24 @@
 
 #include "ambient_fake_host.h"
 #include "tse/ambient_audio.h"
-#include "tse/audio_metadata.h"
 
 using namespace tse::audio;
 using namespace ambient_oracle;
 
 namespace {
 
-MetadataStore g_store;
-std::map<uint64_t, uint64_t> g_copies;  // (type << 32 | hash) -> arena copy
+const LoadedObjects* g_loadedGameObjects;  // the exe's dat151 manager
+std::map<uint64_t, uint64_t> g_copies;     // (type << 32 | hash) -> arena copy
 
-size_t extent(const uint8_t* obj) {
-    for (const MetadataChunk& ch : g_store.chunks) {
-        if (obj < ch.data.data() || obj >= ch.data.data() + ch.data.size()) continue;
-        uint32_t off = uint32_t(obj - ch.data.data()), end = uint32_t(ch.data.size());
-        for (size_t i = 0; i < ch.index.size(); i += 2)
-            if (ch.index[i] > off && ch.index[i] < end) end = ch.index[i];
-        return size_t(end - off);
-    }
-    fatal("ambient entity oracle: object outside the store");
-}
 uint64_t copyOnLookup(uint32_t hash, uint32_t type) {
     uint64_t key = uint64_t(type) << 32 | hash;
     auto it = g_copies.find(key);
     if (it != g_copies.end()) return it->second;
-    const uint8_t* obj = g_store.object(hash, uint8_t(type));
+    const uint64_t obj = g_loadedGameObjects->object(hash, uint8_t(type));
     if (!obj) return 0;
-    size_t size = extent(obj);
+    size_t size = g_loadedGameObjects->extent(obj);
     uint64_t a = arenaAlloc(size, 16);
-    std::memcpy(reinterpret_cast<void*>(a), obj, size);
+    std::memcpy(reinterpret_cast<void*>(a), reinterpret_cast<const void*>(obj), size);
     g_copies[key] = a;
     return a;
 }
@@ -140,19 +129,15 @@ int main(int argc, char** argv) {
     if (argc < 3) fatal("usage: tse_ambient_entity_oracle <GTA5_Enhanced.dump.exe> <export dir> [cases]");
     const uint64_t cases = argc > 3 ? std::strtoull(argv[3], nullptr, 0) : 200;
 
-    for (const MetadataFile& file : metadataFiles(argv[2], kMetadataManagers[0])) {
-        std::ifstream f(std::filesystem::path(argv[2]) / file.file, std::ios::binary);
-        std::vector<uint8_t> rel{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-        g_store.load(rel, file.path);
-    }
-    std::vector<const uint8_t*> zoneCentres;  // the game's zones (type 0x25), centre at +0x10
-    for (const MetadataChunk& ch : g_store.chunks)
-        for (size_t i = 0; i < ch.index.size(); i += 2)
-            if (ch.data[ch.index[i]] == 0x25) zoneCentres.push_back(ch.data.data() + ch.index[i]);
-
     Exe ex = mapExe(argv[1]);
     auto at = [&](uint64_t rva) { return ex.at(rva); };
     for (const MetadataManager& m : kMetadataManagers) loadManager(ex, m, argv[2], false);
+    const LoadedObjects gameObjects{ex, at(kMetadataManagers[0].rva)};
+    g_loadedGameObjects = &gameObjects;
+    std::vector<uint64_t> zoneCentres;  // the game's zones (type 0x25), centre at +0x10
+    gameObjects.each([&](uint32_t, uint64_t obj) {
+        if (get<uint8_t>(obj) == 0x25) zoneCentres.push_back(obj);
+    });
     // Init walks the rules' sound trees with the exe's own 0xa99780 over the loaded dat54 manager (the banks they
     // use, +0x2c); the frames get the cut
     uint8_t soundTree[12];
@@ -327,9 +312,9 @@ int main(int argc, char** argv) {
             y = uni(get<float>(shore + 0x34), get<float>(shore + 0x2c));
             z = uni(-2, 15);
         } else if (coin(85)) {
-            const uint8_t* zone = zoneCentres[rng() % zoneCentres.size()];
-            x = get<float>(uint64_t(zone) + 0x10) + uni(-30, 30), y = get<float>(uint64_t(zone) + 0x14) + uni(-30, 30);
-            z = get<float>(uint64_t(zone) + 0x18) + uni(-5, 5);
+            const uint64_t zone = zoneCentres[rng() % zoneCentres.size()];
+            x = get<float>(zone + 0x10) + uni(-30, 30), y = get<float>(zone + 0x14) + uni(-30, 30);
+            z = get<float>(zone + 0x18) + uni(-5, 5);
         }
         uint32_t timeMs = uint32_t(rng() % 100000000);
         put<int32_t>(at(0x4712880), int32_t(rng() % 24));
