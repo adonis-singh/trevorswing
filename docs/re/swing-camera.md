@@ -810,6 +810,22 @@ What the hero values are in MSM2:
   (12 / 12 enters in camera-set7 choose the airborne asset, then the update chooses the swing asset).
 - Pivot follow vectors (`CameraHero::move`): the hero movement component (type 0xc22b320) +0x2d4 (frame
   displacement), +0x3c4, +0x304. Pivot q is identity and target (0, 1, 0) in the hosted states.
+- Time scale (`CameraHero::timeScale`): img+0x9f97430, MSM2's slow motion at ability starts (FollowController
+  dt = clock / scale). The GTA host runs at 1.
+- Mode 1 block target (`g.m1_target`): the mode 1 module's component is the HeroTraversalTracker (ClassInfo
+  0xb1f3990); the target is the charge jump charge +0x2fc while +0x76e bit 0 is set (Tracker_UpdateChargeJump
+  0xf34cb0), else 0.
+- Collision on (`CameraHero::collision`): the hero camera's CameraCollisionBase +0x74 (constructor 0x3349e70
+  sets 1; setter 0x334af70 through 0x105f890(cm, on), on the camera of cm+0x1b8). Only HeroStateSprintMount
+  calls it: vf11 0x1318650 clears it, vf13 0x1319690 sets it. While clear, the line query vf 0x58 returns
+  before any sweep (testset.new air_tricks frames 6499-6525). The GTA host leaves it on.
+
+GTA pass frames that are not hosted (recorded world, checks counted apart): override cameras from callers other
+than WebZip's re-aim (0x1395284), from the cm_ovr_ctx call to the end of the TargetSettle run that follows it;
+frames with a Camera2::CombatCameraMover (vtable 0x5380020) step; frames where the camera blender's target is
+another object (ctb_o nonzero). The WebZip re-aim is hosted: the pass creates the host's slot with
+`settleSlot(slot, desc)` from the recorded description. camera_host on testset.new (7 sessions): both passes 0
+mismatches (GTA pass: ctrl 12,621, b_coll 90,579, b_mods 12,786, fx 110,817 checks).
 
 Override cameras. 0x1060630(cm, out, slot, desc) adds a FollowModifierTargetFacing (0xae74670) to the camera
 actor and stores its handle in cm+0x220 + 4 * slot; 0x1060ae0 does the same for slot 0. While any of the six

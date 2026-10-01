@@ -2,6 +2,15 @@
 
 ## Handoff
 
+Update 2026-10-01 10:30 (camera-port). camera_host GTA pass at 0 mismatches on all 7 testset.new sessions
+(ctrl 12,621, b_coll 90,579, b_mods 12,786, fx 110,817 checks; recorded-world pass still 0 everywhere). New GTA
+world inputs (docs/re/swing-camera.md 5b): `CameraHero::timeScale` (img+0x9f97430, default 1),
+`CameraHero::collision` (CameraCollisionBase +0x74, cleared by HeroStateSprintMount, default true) and the mode
+1 target from the tracker charge (+0x2fc while +0x76e bit 0). camera_host replays the WebZip re-aim override
+into the host slot and does not host other override callers, combat camera frames or frames whose blender
+targets another object. Next: all camera tests on the full set after the swap; per-frame host vs MSM2 camera
+(cam_final vs the sbs CSV cam_* columns).
+
 Update 2026-10-01 08:45 (camera-port). Camera tests on the 07:06 re-record (data/recordings/testset.new, 7
 sessions: abilities_ground, air_tricks, corners_turns, fall_rt100/130/150n/170): all 19 camera tests 0
 mismatches (effects roll 51,735 / pitch 53,763 checks); camera_host recorded-world pass, every host checker 0
