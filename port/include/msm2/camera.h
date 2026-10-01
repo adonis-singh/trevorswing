@@ -479,6 +479,48 @@ struct FollowModeSelect {
   uint8_t pos_on = 0, eb9 = 0, ebb = 0, ebd = 0;
   float blend_gain = 0, blend_damp = 0, blend_speed = 0;
 };
+// Mode change blend table: HeroConfigManager [+0x48]+0xb00, defaults at +0x38, entries (0x1dc7930) at the
+// relative array +0x48 (count +0x50).
+struct ModeBlend {
+  uint8_t pad[8];
+  int32_t from, to;  // modes, 0 = any
+  uint8_t pad2[8];
+  float gain, damp, speed;
+  uint8_t pad3[4];
+};
+static_assert(sizeof(ModeBlend) == 0x28);
+struct ModeBlendTable {
+  float gain, damp, speed;
+  std::vector<ModeBlend> e;
+};
+// Engine reads of the mode selection 0xf7cd10 (components of the hero, FollowController handles h_db8).
+struct ModeSelectGame {
+  uint32_t macro = 0;         // HeroMacroState (h_db8[1]) +0x4c: vf 0x60 tests bits & mask
+  bool indoor = false;        // 0x14543b0(actor)
+  bool trk_3ec = false;       // HeroTraversalTracker 0xf30ee0: 1e-4 < +0x3ec
+  bool trk_3f0 = false;       // HeroTraversalTracker 0xf31060: 1e-4 < +0x3f0
+  uint8_t trk_770 = 0;        // HeroTraversalTracker +0x770
+  bool state_8 = false;       // 0x119e2a0(HeroStateBase component, 8); false without the component
+  uint8_t drag = 0;           // HeroStateGroundDragLocal 0x11bd190: 1 when it returns 0, 2 when 1, else 0
+  bool aim = false;           // HeroAimManagerLocal +0x68
+  bool transition = false;    // HeroTransitionManager (h_db8[2]) 0x1138750
+  bool weapon_a = false;      // HeroWeaponManager (h_db8[3]) 0x115c6e0
+  bool weapon_b = false;      // HeroWeaponManager 0x115b560
+  bool cfg_554 = false;       // 0x107e0a0(HeroConfigManager (h_db8[5])) +0x554
+  bool weapon = false;        // HeroWeaponManager 0x115c120(0) returns a weapon
+  bool weapon_aim = false;    // its vf 0x428(aim): weapon camera mode 0x14 (not ported)
+  uint32_t anim = 0;          // 0x28cc260(h_db8[0] component, 0x6341694), 0 without it
+  bool volume = false;        // camera volume 0x9bcef0 with a config (vf 0x50): mode 9 (not ported)
+  const uint64_t* holder = nullptr;  // [HeroConfigManager+0x48] qwords from +0xb00: mode configs, 0 = none
+  uint64_t default_cfg = 0;          // address of the static camera config 0x14b1f6c40
+  const ModeBlendTable* blend = nullptr;  // holder +0xb00; null: gain -3, damp -90, speed 3
+};
+// 0xf7cd10(c, dt, hold): picks the camera mode and config from the hero's macro bits (4 / 0x1000 swing and wall
+// run: 8; 0x4000: 2; 0x10000: 3; 0x80000 / 0x100000: 6 / 7; airborne latch eb9 after mode 1: 8), forced_mode,
+// pos_on and the script configs; when the mode, the config, z_scale_req or height_req changed (or ebd), and not
+// hold, runs the mode change 0xf7da10 (blend gain / damp / speed from the blend table) and sets mode and cfg.
+// Returns whether it did. Weapon (0x14) and camera volume (9) modes abort.
+bool FollowController_ModeSelect(FollowController& c, float dt, bool hold, const ModeSelectGame& g);
 // Result of the override camera selection 0xf7d710 (not ported: component queries): return value and the
 // fields it writes when it returns true.
 struct FollowOverrideSelect {
