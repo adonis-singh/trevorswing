@@ -1,9 +1,9 @@
-// Oracle test of HeroStateTraversalDodgeLocal OnEnter 0x1388420 and OnExit 0x13884f0 (port/state/traversal_dodge.cpp):
-// the originals from Spider-Man2.exe with JumpLocal OnEnter 0x12e82d0, JumpLocal OnExit 0x12e8050 and
-// Tracker_SetFallMode 0xf329f0 patched to logging stubs, and the tails 0x11620e0 (HeroWebZipManager) and 0xf41820
+// Oracle test of HeroStateTraversalDodgeLocal OnEnter 0x1388420, OnExit 0x13884f0 and vf50 0x1388550
+// (port/state/traversal_dodge.cpp): the originals from Spider-Man2.exe with JumpLocal OnEnter 0x12e82d0, OnExit
+// 0x12e8050, vf50 0x12ed3b0 and Tracker_SetFallMode 0xf329f0 patched to stubs, and the tails 0x11620e0 (HeroWebZipManager) and 0xf41820
 // (SwingPointHunter) running for real, against the port on random drivers, requests and managers. Compares the
-// driver (0x3d0 bytes), the manager, HeroCameraManager +0x14c..+0x15b, hunter +0xfa84 and the call logs. Needs the
-// game files.
+// driver (0x3d0 bytes), the manager, HeroCameraManager +0x14c..+0x15b, hunter +0xfa84, the velocity and the call
+// logs. Needs the game files.
 // Usage: state_dodge_oracle <recordings> <test set> [cases]
 #include <cmath>
 #include <cstdio>
@@ -52,6 +52,7 @@ struct Ctx {
   // What the stubbed JumpLocal OnEnter writes: the driver range it shares with the dodge.
   alignas(16) uint8_t baseWrites[kDrv - 0x340] = {};
   const void* next = nullptr;
+  float jumpVel[3] = {};
 } c;
 
 void put_bytes(int who, const void* p, size_t n) {
@@ -79,6 +80,11 @@ MSABI void s_jump_enter(void* drv, const void* request) {
 MSABI void s_jump_exit(void* drv, const void* next) {
   need(drv == c.drv && next == c.next);
   call(1, kJumpExit);
+}
+MSABI float* s_jump_vel(void* drv, float* out) {
+  need(drv == c.drv);
+  std::memcpy(out, c.jumpVel, 12);
+  return out;
 }
 MSABI void s_fall_mode(void* tracker, uint64_t mode, uint64_t arg, uint64_t flip) {
   need(tracker == c.tracker);
@@ -123,8 +129,10 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x12e82d0, (const void*)&s_jump_enter);
   o.exe.patch_jump(0x12e8050, (const void*)&s_jump_exit);
   o.exe.patch_jump(0xf329f0, (const void*)&s_fall_mode);
+  o.exe.patch_jump(0x12ed3b0, (const void*)&s_jump_vel);
   auto o_enter = o.fn<MSABI void (*)(void*, const void*)>(0x1388420);
   auto o_exit = o.fn<MSABI void (*)(void*, const void*)>(0x13884f0);
+  auto o_vf50 = o.fn<MSABI float* (*)(void*, float*)>(0x1388550);
 
   int n_lock = 0, n_nocam = 0, n_nohunter = 0;
   alignas(16) uint8_t start[kDrv], want[kDrv], mgrStart[0x68], mgrWant[0x68], camStart[0x10], camWant[0x10];
@@ -180,6 +188,17 @@ int main(int argc, char** argv) {
     k.eq_bytes({c.cam + 0x14c, 0x10}, {camWant, 0x10}, "0x13884f0 HeroCameraManager +0x14c", i);
     k.eq_u32(c.hunter[0xfa84], hunterWant, "0x13884f0 hunter +0xfa84", i);
     k.eq_bytes(c.log[0], c.log[1], "0x13884f0 calls", i);
+
+    // vf50, on the driver OnEnter left or with a random velocity.
+    if (r.chance(50))
+      for (int j = 0; j < 3; ++j) put<float>(c.drv + 0x3c0 + 4 * j, r.chance(10) ? ext(r) : r.uni(-30, 30));
+    for (float& v : c.jumpVel) v = r.chance(10) ? ext(r) : r.uni(-60, 60);
+    std::memcpy(start, c.drv, kDrv);
+    float velWant[3];
+    need(o_vf50(c.drv, velWant) == velWant);
+    k.eq_bytes({c.drv, kDrv}, {start, kDrv}, "0x1388550 driver", i);
+    const Vec3 vel = DodgeVf50({c.jumpVel[0], c.jumpVel[1], c.jumpVel[2]}, *reinterpret_cast<const DodgeTail*>(c.drv + 0x3a0));
+    k.eq_bytes({reinterpret_cast<const uint8_t*>(&vel), 12}, {reinterpret_cast<const uint8_t*>(velWant), 12}, "0x1388550 velocity", i);
     n_nocam += !hasCam;
     n_nohunter += !hasHunter;
   }

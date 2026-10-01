@@ -20,6 +20,8 @@ struct DodgeExitCalls {
 bool DodgeVf26(DodgeExitCalls& c);
 // vf29 0x1388970: +0x250 = jump gravity, +0x373 = 1, then JumpLocal vf29.
 bool DodgeVf29(JumpLocal& d, DodgeExitCalls& c);
+// vf50 0x1388550, the velocity JumpVf29 hands to the Fall: JumpLocal vf50 0x12ed3b0 minus 0.5 x +0x3c0.
+Vec3 DodgeVf50(const Vec3& jumpVelocity, const DodgeTail& t);
 
 struct DodgeEnterCalls {
   virtual void JumpOnEnter() = 0;                // 0x12e82d0(this, request)
