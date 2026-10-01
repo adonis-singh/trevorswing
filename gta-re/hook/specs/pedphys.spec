@@ -1,0 +1,43 @@
+# Player on-foot ped physics, per timeslice (owner engine-world; docs/re-gta/locomotion.md steps 3-5, port in
+# engine/src/physics). Player ped = [[img+0x434a958]+8]; motion task methods get the task in rcx, ped = task+0x10.
+# CPed::ProcessPhysics pre-step 0x1b62070(rcx ped, xmm1 dt, r8b desired velocity, r9b desired angular velocity):
+# matrix from heading/pitch +0x560/+0x56c, task vf +0x2c0 -> ped+0x310, vf +0x248 -> ped+0x300.
+hook pp_prestep 1b62070
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  pre ped rcx 0x1a00
+  post ped @rcx 0x1a00
+  max_calls_per_frame 4
+# CTaskMotionPed CalcDesiredAngularVelocity 0x18f2590(rcx task, rdx out, r8 matrix, xmm3 dt)
+hook pp_angvel 18f2590
+  when [rcx+0x10] == [[img+0x434a958]+8]
+  pre regs
+  pre task rcx 0x400
+  pre matrix r8 0x40
+  post out @rdx 0x10
+  max_calls_per_frame 4
+# CTaskMotionPed CalcDesiredVelocity 0x18eff30(rcx task, rdx out, r8 matrix, xmm3 dt)
+hook pp_desvel 18eff30
+  when [rcx+0x10] == [[img+0x434a958]+8]
+  pre regs
+  pre task rcx 0x400
+  pre matrix r8 0x40
+  pre anim_velocity [[rcx+0x10]+0x50] 0x80
+  post out @rdx 0x10
+  max_calls_per_frame 4
+# 0x1b610b0(rcx ped, xmm1 dt, r8 collider): the desired velocity reaches the physics body
+hook pp_apply 1b610b0
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  pre ped rcx 0x1a00
+  pre collider r8 0x400
+  post ped @rcx 0x1a00
+  post collider @r8 0x400
+  max_calls_per_frame 4
+# post-simulation write-back CPed vf +0x370 0x1b42d00 (heading +0x560, SetMatrix 0xc435e0)
+hook pp_post 1b42d00
+  when rcx == [[img+0x434a958]+8]
+  pre regs
+  pre ped rcx 0x1a00
+  post ped @rcx 0x1a00
+  max_calls_per_frame 4
