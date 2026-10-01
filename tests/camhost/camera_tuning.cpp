@@ -110,6 +110,11 @@ struct Builder {
       auto ext = in.cq.calls.front().pre_dump("ext");
       t.line = {ts::at<uint8_t>(ext, 0) != 0, ts::at<float>(ext, 0x3c), ts::at<float>(ext, 0x40)};
     }
+    auto fx_roll = camtest::calls_if(rec, "fx_roll"), fx_pitch = camtest::calls_if(rec, "fx_pitch");
+    if (!fx_roll.empty() && !fx_pitch.empty() && need("effects", name)) {
+      t.roll_fx = camtest::load<CameraRollEffect>(fx_roll.front().pre_dump("c"));
+      t.pitch_fx = camtest::load<CameraPitchEffect>(fx_pitch.front().pre_dump("c"));
+    }
     if (!mods.calls.empty() && need("follower", name)) t.follower = camtest::load<FollowModFollower>(mods.calls.front().pre_dump("mod"));
     if (ci.ms.blend && need("blend", name)) {
       t.blend_gain = ci.ms.table.gain;
@@ -145,7 +150,7 @@ struct Builder {
 
   void finish(const std::string& curves_dir) {
     for (const char* p : {"start", "assets", "sticks", "steps", "stick_snap", "line", "follower", "blend", "modesel",
-                          "mode1", "swing_cfg", "clock_6f8", "actor", "air_cfg"})
+                          "mode1", "swing_cfg", "clock_6f8", "actor", "air_cfg", "effects"})
       if (!done.count(p)) throw std::runtime_error(std::string("no session has part ") + p);
     t.magic = CameraTuning::kMagic;
     for (int i = 0; i < CameraTuning::kAssets; i++) {

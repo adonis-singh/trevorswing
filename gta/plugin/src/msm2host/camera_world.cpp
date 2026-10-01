@@ -57,7 +57,8 @@ GtaCameraWorld::GtaCameraWorld(const CameraTuning& t, uint64_t image, cam::Colli
 }
 
 HostCamera GtaCameraWorld::start(const CameraTuning& t) {
-    return HostCamera(t.ctrl, t.mv, t.matrix, t.lens, t.coll, &t.assets[t.asset_start], t.blender, &t.sticks[t.stick_start]);
+    return HostCamera(t.ctrl, t.mv, t.matrix, t.lens, t.coll, &t.assets[t.asset_start], t.blender, &t.sticks[t.stick_start],
+                      t.roll_fx, t.pitch_fx);
 }
 
 const cam::CamBlockConfig& GtaCameraWorld::config(uint64_t addr) const {

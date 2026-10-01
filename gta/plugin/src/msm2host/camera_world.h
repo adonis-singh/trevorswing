@@ -108,6 +108,9 @@ struct CameraTuning {
     cam::CollisionLineCfg line;
     uint32_t pad5;
     uint64_t camobj;
+    // The camera actor's effect components as their first recorded apply finds them.
+    cam::CameraRollEffect roll_fx;
+    cam::CameraPitchEffect pitch_fx;
 };
 
 // The camera's sphere sweeps over the host world: its nearest hit, as solid geometry (the host's shape tests report

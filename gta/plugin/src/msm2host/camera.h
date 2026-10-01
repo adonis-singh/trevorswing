@@ -87,22 +87,17 @@ private:
     cam::CollisionLine line_{};
 };
 
-// Targets SwingCam (0x9be2c0, CameraRollEffect +0x4c..) and Output (0x9bd8a0, CameraPitchEffect +0x4c..) send
-// to the camera effects: value, gain, damp, speed (-1 = keep).
-struct CameraEffectTarget {
-    float v[4];
-};
-
 class HostCamera {
 public:
     // SwingCam's override owner id (global 0x14b1f6c24, set at startup; this is its recorded value).
     static constexpr uint32_t kSwingCamOwner = 0x67f193d0;
 
     // settings: the asset applied at the start (cm+0x398); blender: the camera actor's CameraTargetBlender; stick:
-    // the mover's stick config at the start (+0x50).
+    // the mover's stick config at the start (+0x50); roll / pitch: the camera actor's effect components.
     HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
                float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings,
-               const cam::CameraTargetBlender& blender, const cam::CameraStickConfig* stick);
+               const cam::CameraTargetBlender& blender, const cam::CameraStickConfig* stick,
+               const cam::CameraRollEffect& roll, const cam::CameraPitchEffect& pitch);
 
     // HeroCameraManager::Update: settings choice, then FollowController::Update (with Output).
     void update(bool snap, CameraWorld& w);
@@ -127,8 +122,17 @@ public:
     float lensFov() const { return lens_; }
     // HeroCameraManager vf20 (+0xa0), read by Swing_Steering 0x1331c40.
     float turn() const { return cam::HeroCameraManager_vf20(mv_); }
-    const CameraEffectTarget& roll() const { return roll_; }
-    const CameraEffectTarget& pitch() const { return pitch_; }
+    // Camera effects of the camera actor (port/camera/effects.cpp). HeroCameraManager::Update sets their targets
+    // (SwingCam 0x9be2c0 when it runs past its early return, Output 0x9bd8a0 on every update). MSM2 applies them
+    // after frameB (roll 0x9bdfb0, then pitch 0x9bd580; dt = the frame time as float) and removes them at the
+    // start of the next frame before the hero update (0x9bdd90, then 0x9bd370); the transform in between is the
+    // rendered camera. The spring gate 0x2983a60 is true (the recordings never snap).
+    void applyRoll(float dt) { matrix_ = cam::CameraRollEffect_Apply(rollFx_, matrix_, dt, true); }
+    void applyPitch(float dt) { matrix_ = cam::CameraPitchEffect_Apply(pitchFx_, matrix_, dt, true); }
+    void removeRoll() { matrix_ = cam::CameraRollEffect_Remove(rollFx_, matrix_); }
+    void removePitch() { matrix_ = cam::CameraPitchEffect_Remove(pitchFx_, matrix_); }
+    cam::CameraRollEffect& rollEffect() { return rollFx_; }
+    cam::CameraPitchEffect& pitchEffect() { return pitchFx_; }
     // Follower reads of the last FollowController update (SwingCam: 0x105d280, 0x105e120), as SwingCam made them.
     struct FollowerReads {
         float cam_q, cam_q_dive;
@@ -203,7 +207,8 @@ private:
     bool hasFollower_ = false;
     HostSettle ovr_[kOverrideSlots];
     bool live_[kOverrideSlots] = {};
-    CameraEffectTarget roll_{}, pitch_{};
+    cam::CameraRollEffect rollFx_;
+    cam::CameraPitchEffect pitchFx_;
     FollowerReads reads_{};
     const cam::FollowCameraUserConfig* settings_;
     const cam::FollowCameraUserConfig* slots_[3] = {};

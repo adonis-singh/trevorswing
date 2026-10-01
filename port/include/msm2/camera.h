@@ -132,7 +132,8 @@ struct SwingCamUpdateOut {
   bool pitch_set = false;    // active: 0x10611f0(pitch) and 0x1061260(m.resp0, m.resp1, m.resp2)
   float pitch = 0;
   bool deactivate = false;   // 0x105c440, 0x105f7f0 and the h_120 release in 0xf73890
-  float roll[4] = {};        // 0x9be2c0 on the camera +0x1a8 object: m.roll, m.roll_gain/damp/speed
+  bool roll_set = false;     // 0x9be2c0 on the camera +0x1a8 object (past the !was_active && !active return)
+  float roll[4] = {};        // its m.roll, m.roll_gain/damp/speed
   SwingCamAimOut aim;        // BaseOffset
 };
 

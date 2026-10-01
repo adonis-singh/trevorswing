@@ -328,7 +328,7 @@ int main(int argc, char** argv) {
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
   const auto tun = std::make_unique<msm2host::CameraTuning>(msm2host::loadCameraTuning(argv[3]));
   const char* names[] = {"ctrl",  "out_fov", "a_mv",   "a_cam",  "a_fov",         "b_mv",  "b_cam", "b_fov",
-                         "b_mods", "b_coll", "camq", "follow_active", "apply", "target", "stick"};
+                         "b_mods", "b_coll", "camq", "follow_active", "apply", "target", "stick", "fx"};
   constexpr size_t N = std::size(names);
   std::vector<ts::Checker> total;
   for (const char* pfx : {"host_", "gta_"})
@@ -373,6 +373,10 @@ int main(int argc, char** argv) {
     auto inow = api("cam_api_inputnow", "cmapi_105f7f0"), fen = api("cam_api_enable", "cmapi_1060870");
     auto ctb = camtest::calls_if(rec, "ctb_update");
     auto resets = camtest::calls_if(rec, "cam_api_reset"), enters = camtest::calls_if(rec, "fn_105ea30");
+    // Camera effects (fx_* hooks): the host applies / removes them in the recorded order.
+    auto fx_ra = camtest::calls_if(rec, "fx_roll"), fx_pa = camtest::calls_if(rec, "fx_pitch"),
+         fx_rr = camtest::calls_if(rec, "fx_roll_rm"), fx_pr = camtest::calls_if(rec, "fx_pitch_rm");
+    camtest::Hook fx_gate{rec, "fx_active"};
     const bool has_mvsel = rec.hook_by_name("mv_sel") != nullptr;
     w.ctb_calls.reserve(6);
     for (auto [n, name] : {std::pair{&w.ctb_dt, "ctb_dt"}, {&w.ctb_p, "ctb_p"}, {&w.ctb_v, "ctb_v"}, {&w.ctb_o, "ctb_o"},
@@ -400,7 +404,7 @@ int main(int argc, char** argv) {
                           "ctb_s_f70", "ctb_s_fc0", "ctb_s_fd0", "ctb_s_fe0", "ctb_s_000"})
       for (auto& c : camtest::calls_if(rec, h))
         if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
-    for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam, &cu.calls, &enters, &resets})
+    for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam, &cu.calls, &enters, &resets, &fx_ra, &fx_pa, &fx_rr, &fx_pr})
       for (auto& c : *v) seq.push_back({camtest::pre_index(rec, c), &c});
     for (auto* v : {&inow, &fen})
       for (auto& c : *v)
@@ -418,7 +422,11 @@ int main(int argc, char** argv) {
                     lens_of(fov.need(rec, w.outh.need(rec, upd.front())).pre_dump("lens")), CameraCollision{},
                     w.asset_of(ts::at<uint64_t>(cu.calls.front().pre_dump("cm"), 0x398)),
                     ctb_cam.empty() ? CameraTargetBlender{} : camtest::load<CameraTargetBlender>(ctb_cam.front().pre_dump("b")),
-                    w.stick_of(camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")).src_cfg));
+                    w.stick_of(camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")).src_cfg), CameraRollEffect{},
+                    CameraPitchEffect{});
+    // The effect components start from their first recorded apply.
+    bool roll_synced = false, pitch_synced = false;
+    uint64_t fx_moved = 0;  // effect calls whose transform was changed outside the camera (not hooked) first
     w.host = &host;
 
     // GTA pass: the GTA host's world answers the calls made while the hero is in a state the host runs, from the
@@ -521,6 +529,44 @@ int main(int argc, char** argv) {
           host.followerInputNow(t);
         else
           host.followerEnable((r.rdx & 0xff) != 0, (r.r8 & 0xff) != 0, uint32_t(r.r9), t);
+        continue;
+      }
+      if (hn.starts_with("fx_")) {
+        const bool apply = hn == "fx_roll" || hn == "fx_pitch", roll = hn.starts_with("fx_roll");
+        if (!(roll ? roll_synced : pitch_synced) && !apply) continue;
+        const Mat4 pre = camtest::load<Mat4>(c.pre_dump("m"));
+        if (std::memcmp(&pre, &host.matrix(), sizeof(Mat4))) host.matrixState() = pre, fx_moved++;
+        if (apply) {
+          bool& synced = roll ? roll_synced : pitch_synced;
+          if (!synced) {
+            if (roll) host.rollEffect() = camtest::load<CameraRollEffect>(c.pre_dump("c"));
+            else host.pitchEffect() = camtest::load<CameraPitchEffect>(c.pre_dump("c"));
+            synced = true;
+          }
+          for (auto& [i, g] : fx_gate.n.all_inside(rec, c))
+            camtest::eq_words(C(15), uint32_t(g->post_regs().rax & 0xff), 1u, "fx spring gate", c.frame);
+          const float dt = c.pre_regs().xmm_f(2);
+          if (roll) {
+            host.applyRoll(dt);
+            const auto want = camtest::load<CameraRollEffect>(c.post_dump("c"));
+            const auto& e = host.rollEffect();
+            camtest::eq_words(C(15), e.roll, want.roll, "roll effect roll", c.frame);
+            camtest::eq_words(C(15), e.roll2, want.roll2, "roll effect roll2", c.frame);
+            camtest::eq_words(C(15), e.q, want.q, "roll effect q", c.frame);
+          } else {
+            host.applyPitch(dt);
+            const auto want = camtest::load<CameraPitchEffect>(c.post_dump("c"));
+            const auto& e = host.pitchEffect();
+            camtest::eq_words(C(15), e.pitch, want.pitch, "pitch effect pitch", c.frame);
+            camtest::eq_words(C(15), e.q, want.q, "pitch effect q", c.frame);
+          }
+        } else if (roll) {
+          host.removeRoll();
+        } else {
+          host.removePitch();
+        }
+        camtest::eq_words(C(15), host.matrix(), camtest::load<Mat4>(c.post_dump("m")), "fx transform", c.frame);
+        cam_rec = host.matrix();
         continue;
       }
       if (hn == "cam_update" || hn == "fn_105ea30") {
@@ -732,6 +778,9 @@ int main(int argc, char** argv) {
     if (has_ctb)
       std::printf("  camera matrix changed outside the camera before %llu camera blender updates\n",
                   (unsigned long long)cam_moved_ctb);
+    if (roll_synced || pitch_synced)
+      std::printf("  camera matrix changed outside the camera before %llu effect calls (synced to the recording)\n",
+                  (unsigned long long)fx_moved);
     if (gta) {
       std::printf("  GTA world: %llu calls hosted, %llu on states it does not host\n", (unsigned long long)n_hosted,
                   (unsigned long long)n_off);

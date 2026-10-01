@@ -990,6 +990,7 @@ void SwingCam_Update(SwingCam& m, float dt, bool active, bool snap, const HeroSw
     m.h_120 = 0;
   }
   m.was_active = active;
+  out.roll_set = true;
   out.roll[0] = m.roll;
   out.roll[1] = m.roll_gain;
   out.roll[2] = m.roll_damp;

@@ -14,9 +14,10 @@ bool HostFollower::Update(cam::FollowModCtx& ctx, bool last) {
 
 HostCamera::HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
                        float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings,
-                       const cam::CameraTargetBlender& blender, const cam::CameraStickConfig* stick)
-    : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll), settings_(settings), blender_(blender),
-      stick_(stick) {}
+                       const cam::CameraTargetBlender& blender, const cam::CameraStickConfig* stick,
+                       const cam::CameraRollEffect& roll, const cam::CameraPitchEffect& pitch)
+    : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll), rollFx_(roll), pitchFx_(pitch),
+      settings_(settings), blender_(blender), stick_(stick) {}
 
 void HostCamera::update(bool snap, CameraWorld& w) {
     stickSelect(w);
@@ -126,10 +127,10 @@ void HostCamera::controllerUpdate(bool snap, CameraWorld& w) {
     }
     if (s.aim.wallrun_release && !s.dive_start) reads_.cam_q = 0.0f;
     if (s.aim.wallrun_release && hasFollower_) reads_.follow_active = false;
-    roll_ = {{s.roll[0], s.roll[1], s.roll[2], s.roll[3]}};
+    if (s.roll_set) cam::CameraEffect_Set(rollFx_.roll, s.roll);
     w.controllerDone(ctrl_, out);
-    float v3 = cam::FollowController_Output(ctrl_, w.pivotCamera(), lens_, mv_);
-    pitch_ = {{v3, -1.0f, -1.0f, -1.0f}};
+    const float pitch[4] = {cam::FollowController_Output(ctrl_, w.pivotCamera(), lens_, mv_), -1.0f, -1.0f, -1.0f};
+    cam::CameraEffect_Set(pitchFx_.pitch, pitch);
 }
 
 void HostCamera::targetUpdate(CameraWorld& w) {
