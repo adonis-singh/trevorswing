@@ -118,8 +118,13 @@ int main(int argc, char** argv) {
       Vec3 disp = LedgeCrestMotion(p, c.pre_regs().xmm_f(1), zt::load<Mat4>(c.pre_dump("xform")),
                                    ts::at<float>(mv, 4), ts::at<float>(mv, 8), w);
       w.done("motion world calls");
-      const ts::Call* m = zt::inner(rec, moves, c);
-      if (!m) __builtin_trap();
+      const auto ms = zt::inner_all(rec, moves, c);
+      if (ms.size() != 1) {
+        std::fprintf(stderr, "frame %llu: %zu MoverStandard_Move calls in the motion\n", (unsigned long long)c.frame,
+                     ms.size());
+        __builtin_trap();
+      }
+      const ts::Call* m = ms[0];
       zt::eq_vec(chk, disp, zt::vec(m->pre_dump("disp")), "move disp", c.frame);
       zt::eq_vec(chk, p.dir, zt::vec(m->pre_dump("face")), "move facing", c.frame);
       chk.eq_bytes({(const uint8_t*)&p + 0x108, kProcLen}, c.post_dump("proc").subspan(0x108, kProcLen),
@@ -155,10 +160,15 @@ int main(int argc, char** argv) {
       bool got = LedgeCrestCheck(d, p, zt::vec(c.pre_dump("xform"), 0x30), w, w);
       w.done("CheckTransitions world calls");
       chk.eq_u32(got, (uint32_t)(c.post_regs().rax & 0xff), "CheckTransitions result", c.frame);
+      // Between two driver calls +0x144..+0x14f (three handles) and +0x170 (counts the frames) change through code
+      // outside the state's vtable; CheckTransitions writes +0x184.
       auto di = drv_at.upper_bound(at);
-      if (di != drv_at.end())
-        chk.eq_bytes({(const uint8_t*)&d + 0x140, kDrvLen}, di->second.subspan(0x140, kDrvLen),
+      if (di != drv_at.end()) {
+        chk.eq_bytes({(const uint8_t*)&d + 0x140, 4}, di->second.subspan(0x140, 4), "driver anim after CheckTransitions",
+                     c.frame);
+        chk.eq_bytes({(const uint8_t*)&d + 0x174, 0x14}, di->second.subspan(0x174, 0x14),
                      "driver after CheckTransitions", c.frame);
+      }
       nct++;
       if (w.qi) njump++;
     }
