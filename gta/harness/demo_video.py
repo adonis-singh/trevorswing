@@ -151,6 +151,12 @@ def truck() -> None:
     speed = float(send(f"native GET_ENTITY_SPEED f i:{veh}"))
     send(f"swing_drop {veh} 0 {-2.5 + 0.2 * speed:.2f} 4")
     until_grounded("truck", "pad off")
+    frames(30)
+    rel = parse(send(f"relpos {veh}"))
+    local, vel, evel = gtactl.vec(rel["local"]), gtactl.vec(rel["vel"]), gtactl.vec(rel["evel"])
+    print("truck landing", rel, flush=True)
+    assert abs(local[0]) < 1.5 and abs(local[1]) < 5 and local[2] > 0.5, ("not on the truck", rel)
+    assert sum((a - b) ** 2 for a, b in zip(vel, evel)) ** 0.5 < 2, ("not riding the truck", rel)
     t = time.time()
     while time.time() - t < 6:
         time.sleep(0.1)
