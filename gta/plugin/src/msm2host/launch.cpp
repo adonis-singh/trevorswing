@@ -47,7 +47,7 @@ static_assert(sizeof(L::PointLaunchMomentumExitBoostData[8]) == 0x180);
 struct LaunchTuning {
     L::HeroPointLaunchConfig cfg;
     uint32_t obstacle;
-    ExitSet sets[3];  // 0x107c920 default, 0x107ddf0 (+0x3a5 bit 3), 0x107d6a0 (+0x3a9 bit 0)
+    ExitSet sets[5];  // by ApplyMode: kDefault, kIndoor, kOutdoor, kAutoVault, kPerchToPerch
     alignas(16) uint8_t driver[sizeof(L::ZipToPointLaunchLocal)];
     alignas(16) uint8_t proc[sizeof(L::ZipToPointLaunch)];
 };
@@ -72,7 +72,7 @@ std::unique_ptr<LaunchTuning> loadLaunchTuning(const std::string& path) {
     };
     char magic[8];
     take(magic, 8);
-    if (std::memcmp(magic, "TSPL0002", 8) != 0) throw std::runtime_error("bad launch tuning magic " + path);
+    if (std::memcmp(magic, "TSPL0003", 8) != 0) throw std::runtime_error("bad launch tuning magic " + path);
     auto t = std::make_unique<LaunchTuning>();
     take(&t->cfg, sizeof t->cfg);
     t->obstacle = u32();
@@ -755,10 +755,19 @@ struct HostLaunch::Impl {
         for (auto it = lines.begin(); it != lines.end();)
             it = it->second.frame + 2 <= f->frame ? lines.erase(it) : std::next(it);
     }
+    // The getters 0x107ddf0 (kPerchToPerch), 0x107d6a0 (kAutoVault) and 0x107c920 (kIndoor when 0x11389b0, else
+    // kOutdoor, else kDefault) search the hero config's array by ApplyMode, after MSM2's point launch setup
+    // volumes (0x1452810: indoor, open water), which GTA does not have.
     const ExitSet& exitSet() const {
-        const int k = (d.Flags3a5 & 8) ? 1 : (d.Flags3a9 & 1) ? 2 : 0;
-        if (!tun->sets[k].present) throw std::runtime_error("HostLaunch: exit data set not in the snapshot");
-        return tun->sets[k];
+        auto mode = [&](int k) -> const ExitSet& {
+            if (!tun->sets[k].present)
+                throw std::runtime_error("HostLaunch: exit data set ApplyMode " + std::to_string(k) + " not in the snapshot");
+            return tun->sets[k];
+        };
+        if (d.Flags3a5 & 8) return mode(4);
+        if (d.Flags3a9 & 1) return mode(3);
+        const int k = (f->tm->F7ff & 4) ? 1 : 2;
+        return tun->sets[k].present ? tun->sets[k] : mode(0);
     }
 };
 

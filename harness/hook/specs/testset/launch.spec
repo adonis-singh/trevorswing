@@ -94,6 +94,13 @@ hook pl_set_3a9 107d6a0
   post regs
   post set   rax 0x130
   post mom   [rax+0x118] 0x180
+# Exit data set array element 0x1fb4db0(array, i) from the getters' config array loops (ApplyMode +8:
+# 0 kDefault, 1 kIndoor, 2 kOutdoor, 3 kAutoVault, 4 kPerchToPerch); every element up to the match.
+hook pl_set_elem 1fb4db0
+  callers 107c9ea-107c9eb 107d73a-107d73b 107de8a-107de8b
+  pre  regs
+  post set   rax 0x130
+  post mom   [rax+0x118] 0x180
 # Momentum = max(tracker+0x338, tracker+0x334).
 hook pl_momentum f2f7b0
   pre  trk   rcx+0x334 8
