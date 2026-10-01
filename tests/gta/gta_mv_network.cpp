@@ -7,7 +7,7 @@
 // Data (gitignored): data/gta-re/mrf/{pedmotion,onfoothuman}.mvn (gta-re/mrf_export.py), data/gta-re/mrf/clipinfo_trevor.txt
 // (mrftool clipinfo <gta> move_p_m_two move_m@generic weapons@pistol@ move_action@generic@core
 // move_action@p_m_two@unarmed@core move_m@drunk@moderatedrunk move_m@drunk@slightlydrunk move_strafe@generic
-// weapons@pistol@pistol weapons@holster_1h), data/gta-re/mrf/clipsets.txt (mrftool clipsets <gta>).
+// weapons@pistol@pistol weapons@holster_1h move_jump), data/gta-re/mrf/clipsets.txt (mrftool clipsets <gta>).
 //   gta_mv_network <recordings dir> <testset>              compare
 //   gta_mv_network <recordings dir> trace <session> [a b [float ids]]  per frame: inputs, active states, outputs
 #include <algorithm>
