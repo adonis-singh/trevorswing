@@ -8,7 +8,7 @@
 #include "common.h"
 
 struct Term {
-    enum Op : uint8_t { Reg, Img, Add, Deref, Index } op;
+    enum Op : uint8_t { Reg, Img, Crt, Add, Deref, Index } op;
     uint8_t reg;
     bool entry;  // '@reg': register value at function entry (for post dumps)
     int64_t imm;
@@ -32,8 +32,24 @@ static const char* kRegs[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi",
                                 "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
 
 // ---- address expressions:  expr := atom (('+'|'-') number ('*w[' expr ']' | '*b[' expr ']')?)* ;
-//      atom := reg | @reg | img | '[' expr ']'
+//      atom := reg | @reg | img | crt | '[' expr ']'
 //      number*w[e] / number*b[e]: number times the u16 / u8 at address e (an array index read at run time)
+//      crt: the calling thread's ucrtbase thread data (Wine's struct __thread_data; rand seed at +0x1c)
+
+// ucrtbase's rand starts 'push rbp; mov rbp, rsp; sub rsp, 0x20; call <thread data accessor>'.
+typedef void*(__cdecl* CrtThreadData)();
+static CrtThreadData g_crt_thread_data;
+static void resolve_crt() {
+    if (g_crt_thread_data) return;
+    HMODULE m = GetModuleHandleA("ucrtbase.dll");
+    if (!m) fatal("crt: ucrtbase.dll not loaded");
+    const uint8_t* r = (const uint8_t*)GetProcAddress(m, "rand");
+    static const uint8_t kRand[] = {0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x20, 0xe8};
+    if (!r || memcmp(r, kRand, sizeof kRand)) fatal("crt: ucrtbase rand is not Wine's");
+    int32_t rel;
+    memcpy(&rel, r + 9, 4);
+    g_crt_thread_data = (CrtThreadData)(r + 13 + rel);
+}
 struct Parser {
     const char* s;
     std::string src;
@@ -56,6 +72,9 @@ struct Parser {
             std::string id(b, s);
             if (id == "img" && !entry) {
                 out.push_back({Term::Img, 0, false, 0});
+            } else if (id == "crt" && !entry) {
+                resolve_crt();
+                out.push_back({Term::Crt, 0, false, 0});
             } else {
                 int r = -1;
                 for (int i = 0; i < 16; i++)
@@ -127,6 +146,7 @@ bool eval_expr(const std::vector<Term>& e, const Ctx& cur, const Ctx& entry, uin
         switch (t.op) {
             case Term::Reg: v = (t.entry ? entry : cur).gpr[t.reg]; break;
             case Term::Img: v = g_image_base; break;
+            case Term::Crt: v = (uint64_t)g_crt_thread_data(); break;
             case Term::Add: v += (uint64_t)t.imm; break;
             case Term::Deref:
                 if (!readable(v, 8)) return false;

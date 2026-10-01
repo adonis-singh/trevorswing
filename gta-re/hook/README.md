@@ -38,6 +38,8 @@ one hook per address. Plus:
     <n>*w[<expr>] in an expression   adds n times the u16 at <expr> (an array index read at run time; <n>*b[<expr>]
                                      the u8), e.g.
                                      `[[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18]`: the ped's physics level entry
+    crt in an expression             the calling thread's ucrtbase thread data (Wine's struct __thread_data, rand
+                                     seed at +0x1c), e.g. `pre crt crt 0x40`
     when <expr> == <expr>            only calls where both expressions evaluate at entry and are equal are counted
                                      and recorded (e.g. `when rcx == [[img+0x434a958]+8]`: the player ped)
 
