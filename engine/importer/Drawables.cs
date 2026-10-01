@@ -7,7 +7,7 @@ using SharpDX;
 sealed class DrawableImport
 {
     readonly CacheFile df, tf;
-    readonly Section drw, mdl, geo, mat, par, val, vtx, idx, tex, texdata;
+    readonly Section drw, mdl, geo, mat, par, val, vtx, idx, lit, tex, texdata;
     readonly Dictionary<string, uint> texIndex = new Dictionary<string, uint>();
     readonly Dictionary<uint, YddFile> ydds = new Dictionary<uint, YddFile>();
     readonly LinkedList<(uint, YtdFile)> ytdLru = new LinkedList<(uint, YtdFile)>();
@@ -21,7 +21,7 @@ sealed class DrawableImport
         df = new CacheFile(drawablesPath);
         drw = df.Add("drawables", 96); mdl = df.Add("models", 64); geo = df.Add("geoms", 48);
         mat = df.Add("materials", 32); par = df.Add("params", 28); val = df.Add("values", 16);
-        vtx = df.Add("vertices", 48); idx = df.Add("indices", 2);
+        vtx = df.Add("vertices", 48); idx = df.Add("indices", 2); lit = df.Add("lights", 216);
         tf = new CacheFile(texturesPath);
         tex = tf.Add("textures", 64); texdata = tf.Add("texdata", 1);
     }
@@ -185,10 +185,10 @@ sealed class DrawableImport
         return (null, null, 0, null);
     }
 
-    // Model-to-drawable transforms, as CodeWalker's Renderable computes them (skeleton transforms or fragment pose).
-    static Matrix[] ModelTransforms(DrawableBase d, DrawableModel[] models)
+    // Bone-to-drawable transforms, as CodeWalker's Renderable computes them (skeleton transforms or fragment pose);
+    // null without a skeleton.
+    static Func<int, Matrix> BoneTransforms(DrawableBase d)
     {
-        var res = new Matrix[models.Length];
         var sk = d.Skeleton;
         Matrix[] mt = sk?.Transformations;
         bool usepose = false;
@@ -206,28 +206,69 @@ sealed class DrawableImport
                 usepose = true;
             }
         }
-        for (int mi = 0; mi < models.Length; mi++)
+        if (mt == null) return null;
+        return b =>
         {
-            var m = models[mi];
-            if (mt == null || m.HasSkin != 0) { res[mi] = Matrix.Identity; continue; }
-            int b = m.BoneIndex;
             var trans = b < mt.Length ? mt[b] : Matrix.Identity;
-            if (!usepose)
+            if (usepose) return trans;
+            trans.Column4 = Vector4.UnitW;
+            var pinds = sk.ParentIndices;
+            short pi = pinds != null && b < pinds.Length ? pinds[b] : (short)-1;
+            while (pi >= 0 && pi < pinds.Length)
             {
-                trans.Column4 = Vector4.UnitW;
-                var pinds = sk.ParentIndices;
-                short pi = pinds != null && b < pinds.Length ? pinds[b] : (short)-1;
-                while (pi >= 0 && pi < pinds.Length)
-                {
-                    var pt = pi < mt.Length ? mt[pi] : Matrix.Identity;
-                    pt.Column4 = Vector4.UnitW;
-                    trans = Matrix.Multiply(trans, pt);
-                    pi = pinds[pi];
-                }
+                var pt = pi < mt.Length ? mt[pi] : Matrix.Identity;
+                pt.Column4 = Vector4.UnitW;
+                trans = Matrix.Multiply(trans, pt);
+                pi = pinds[pi];
             }
-            res[mi] = trans;
-        }
+            return trans;
+        };
+    }
+
+    // Model-to-drawable transforms.
+    static Matrix[] ModelTransforms(DrawableBase d, DrawableModel[] models)
+    {
+        var bones = BoneTransforms(d);
+        var res = new Matrix[models.Length];
+        for (int mi = 0; mi < models.Length; mi++)
+            res[mi] = bones == null || models[mi].HasSkin != 0 ? Matrix.Identity : bones(models[mi].BoneIndex);
         return res;
+    }
+
+    // Lights of a drawable (ydr/ydd) or of the fragment that owns it (yft), as CodeWalker's Renderable finds them.
+    void WriteLights(DrawableBase d, uint drawable)
+    {
+        var rep = Program.Rep;
+        var lights = (d as Drawable)?.LightAttributes?.data_items;
+        if (lights == null && d is FragDrawable fd && fd.OwnerFragment?.Drawable == fd) lights = fd.OwnerFragment.LightAttributes?.data_items;
+        if (lights == null) return;
+        var bones = BoneTransforms(d);
+        foreach (var l in lights)
+        {
+            var bm = Matrix.Identity;
+            if (bones != null && d.Skeleton.BonesMap != null && d.Skeleton.BonesMap.TryGetValue(l.BoneId, out var bone)) bm = bones(bone.Index);
+            else if (bones != null) rep.Count("lights", "bone_not_found");
+            lit.U(drawable); lit.U(0);
+            lit.F3(l.Position); lit.U(0);
+            lit.W.Write(l.ColorR); lit.W.Write(l.ColorG); lit.W.Write(l.ColorB); lit.W.Write(l.Flashiness);
+            lit.F(l.Intensity); lit.U(l.Flags);
+            lit.W.Write(l.BoneId); lit.W.Write((byte)l.Type); lit.W.Write(l.GroupId);
+            lit.U(l.TimeFlags); lit.F(l.Falloff); lit.F(l.FalloffExponent);
+            lit.F3(l.CullingPlaneNormal); lit.F(l.CullingPlaneOffset);
+            lit.W.Write(l.ShadowBlur); lit.W.Write(l.Unknown_45h); lit.W.Write(l.Unknown_46h); lit.U(l.Unknown_48h);
+            lit.F(l.VolumeIntensity); lit.F(l.VolumeSizeScale);
+            lit.W.Write(l.VolumeOuterColorR); lit.W.Write(l.VolumeOuterColorG); lit.W.Write(l.VolumeOuterColorB); lit.W.Write(l.LightHash);
+            lit.F(l.VolumeOuterIntensity); lit.F(l.CoronaSize); lit.F(l.VolumeOuterExponent);
+            lit.W.Write(l.LightFadeDistance); lit.W.Write(l.ShadowFadeDistance); lit.W.Write(l.SpecularFadeDistance); lit.W.Write(l.VolumetricFadeDistance);
+            lit.F(l.ShadowNearClip); lit.F(l.CoronaIntensity); lit.F(l.CoronaZBias);
+            lit.F3(l.Direction); lit.F3(l.Tangent);
+            lit.F(l.ConeInnerAngle); lit.F(l.ConeOuterAngle);
+            lit.F3(l.Extent); lit.U((uint)l.ProjectedTextureHash); lit.U(l.Unknown_A4h);
+            lit.M34(bm);
+            lit.End();
+            rep.Count("lights", "type_" + (int)l.Type);
+            rep.Count("lights_flashiness", l.Flashiness.ToString());
+        }
     }
 
     static float Comp(byte[] b, int off, VertexComponentType t, int k)
@@ -387,6 +428,7 @@ sealed class DrawableImport
         drw.U(matStart); drw.U((uint)mat.Count - matStart);
         drw.F3(d.BoundingBoxMin); drw.F3(d.BoundingBoxMax);
         drw.End();
+        WriteLights(d, index);
         rep.Count("drawables", "imported");
         rep.Count("drawables_by_kind", kind == 0 ? "ydr" : kind == 1 ? "ydd" : "yft");
         return index;

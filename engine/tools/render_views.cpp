@@ -45,9 +45,9 @@ int main(int argc, char** argv) {
             tse::RenderStats s = r.render(c, cond, out);
             double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             std::printf("%s %s: %u entities, %u draws (%u decal/alpha), %u tris, ev %.2f lum %.3f, gpu resident %.2f GiB, uploaded %.2f GiB, "
-                        "evictions %u/%u, %.0f ms\n",
+                        "evictions %u/%u, %u lights, %.0f ms\n",
                         name.c_str(), tag.c_str(), s.entities, s.draws, s.decalDraws, s.triangles, s.exposureEv, s.sceneLuminance,
-                        s.gpuResidentBytes / 1073741824.0, s.uploadedBytes / 1073741824.0, s.drawableEvictions, s.textureEvictions, ms);
+                        s.gpuResidentBytes / 1073741824.0, s.uploadedBytes / 1073741824.0, s.drawableEvictions, s.textureEvictions, s.lights, ms);
             std::fflush(stdout);
         }
     }

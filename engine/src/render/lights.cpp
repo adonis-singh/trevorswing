@@ -1,0 +1,220 @@
+#include "lights.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace tse {
+
+namespace {
+
+constexpr uint8_t kPoint = 1, kSpot = 2, kCapsule = 4;
+
+namespace LF {  // CLightSource flags (light +0x64)
+constexpr uint32_t Exterior = 1, NoLocationFlags = 0x2004018, KeepDim = 0x40001000, CullPlane = 0x40000;
+}
+
+// lights.cutoff.{distance, shadow.distance, specular.distance, volumetric.distance} (fn_3fc450; the keys are absent from
+// visualsettings.dat, the values are those of the process dump at 0x143d3ef70)
+constexpr float kCutoff[4] = {1000.0f, 1001.0f, 1002.0f, 1003.0f};
+constexpr float kFadeRange = 10.0f;  // 0x1425e9fe0
+
+Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec3 scale(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+Vec3 normOrZero(Vec3 v) {
+    float l2 = dot(v, v);
+    return l2 == 0.0f ? Vec3{0, 0, 0} : scale(v, 1.0f / std::sqrt(l2));
+}
+Vec3 rotate(const Mat34& m, Vec3 v) {
+    return {m.m[0] * v.x + m.m[1] * v.y + m.m[2] * v.z, m.m[4] * v.x + m.m[5] * v.y + m.m[6] * v.z, m.m[8] * v.x + m.m[9] * v.y + m.m[10] * v.z};
+}
+
+// fn_3fff40: on/off by the hour bits of timeFlags, cross-fading over the last minute of the hour before a change.
+float timeFade(uint32_t timeFlags, const Conditions& c) {
+    int h = c.hour, next = (h + 1) % 24;
+    bool on = (timeFlags >> h) & 1, onNext = (timeFlags >> next) & 1;
+    float t = c.second / 60.0f + c.minute - 59.0f;
+    if (!onNext) return on ? (t < 0.0f ? 1.0f : 1.0f - std::min(t, 1.0f)) : 0.0f;
+    return on ? 1.0f : (t < 0.0f ? 0.0f : std::min(t, 1.0f));
+}
+
+// fn_3ff4a0: flashiness pattern; scales fade, returns whether the light is in its on phase. x, y: light position.
+// Not reproduced: flashiness 14 follows the radio beat when music plays (the no-music branch is taken), 18 and 19
+// draw from the CRT rand() (a fixed LCG here) and are forced on during the weather state of fn_2e41b0.
+bool flashiness(uint8_t pattern, float x, float y, uint32_t timer, float& fade) {
+    static uint32_t randState = 1;
+    auto crtRand = [] {
+        randState = randState * 214013u + 2531011u;
+        return static_cast<int>((randState >> 16) & 0x7fff);
+    };
+    switch (pattern) {
+        case 0: return true;
+        case 7:
+        case 8: return false;
+        case 9: return (timer & 0x1fc) <= 0x3b;
+        case 10: return false;  // fRam1447125b4 (lightning flash) is 0 outside storms
+        case 11:
+        case 12:
+        case 13: {
+            int v = (static_cast<int>(y * 10.0f) + static_cast<int>(x * 20.0f) + pattern * 0xd05 + static_cast<int>(timer) - 0x8f37) % 10000;
+            int k = v * 9 / 10000;
+            if (static_cast<unsigned>(k - 1) < 2) return true;
+            float f = static_cast<float>(v - k * 1111) / 1111.0f;
+            if (k == 3) return fade *= 1.0f - f, true;
+            if (k != 0) return false;
+            fade *= f;
+            return true;
+        }
+        default: break;
+    }
+    uint32_t q = timer / 33, q1 = q + (timer < 33);
+    uint32_t mixed = ((q << 16) | (q >> 16)) ^ q;
+    auto hashed = [&] { return static_cast<float>(static_cast<uint32_t>(mixed + uint64_t(q1) * 0x5cdcfaa7u) & 0x7fffff) * 1.1920929e-07f; };
+    switch (pattern) {
+        case 1:
+        case 2:
+        case 6: return !((timer & 0x1800) == 0 && (q & 0x60) == 0);
+        case 3:
+        case 14: return (timer & 0x200) != 0;
+        case 4: return (timer & 0x400) != 0;
+        case 5: return (timer & 0x800) != 0;
+        case 15: fade *= hashed() * 0.14999998f + 0.85f; return true;
+        case 16:
+            if ((q & 0x3f) == 1) fade *= 0.5f;
+            else if ((q & 0x3f) != 0) fade = 0.0f;
+            return false;
+        case 17: fade *= hashed() * 0.5f + 0.5f; return true;
+        case 18: {
+            int r = crtRand();
+            float f = (static_cast<float>(r) / 32767.0f + static_cast<float>(r) / 32767.0f - 1.0f) * ((q & 1) ? -8.0f : 8.0f);
+            fade *= std::clamp(f, -1.0f, 1.0f) * 0.5f + 0.5f;
+            return true;
+        }
+        case 19: fade *= static_cast<float>(crtRand() & 0x1f) * -0.012f + 1.0f; return true;
+        case 20:
+            if (q & 3) return fade = 0.0f, false;
+            return true;
+        default: return false;
+    }
+}
+
+}  // namespace
+
+SceneLights::SceneLights(const Cache& c) : lights_(c.drawables.get<fmt::Light>("lights")) {
+    size_t nd = c.drawables.get<fmt::Drawable>("drawables").size();
+    start_.assign(nd + 1, 0);
+    for (const auto& l : lights_) {
+        if (l.drawable >= nd) fatal("light of drawable " + std::to_string(l.drawable) + " out of range");
+        start_[l.drawable + 1]++;
+    }
+    for (size_t i = 0; i < nd; i++) start_[i + 1] += start_[i];
+    for (size_t i = 1; i < lights_.size(); i++)
+        if (lights_[i].drawable < lights_[i - 1].drawable) fatal("lights section not ordered by drawable");
+}
+
+std::vector<DeferredLight> SceneLights::build(const WorldView& world, std::span<const uint32_t> entities, Vec3 eye, const Conditions& cond,
+                                              const std::function<bool(Vec3, float)>& visible) const {
+    std::vector<std::pair<float, DeferredLight>> list;
+    for (uint32_t ei : entities) {
+        const auto& e = world.entities[ei];
+        const auto& a = world.archetypes[e.archetype];
+        if (a.drawable == fmt::kNone || start_[a.drawable] == start_[a.drawable + 1]) continue;
+        Mat34 em = entityMatrix(e, false);
+        for (uint32_t li = start_[a.drawable]; li < start_[a.drawable + 1]; li++) {
+            const fmt::Light& at = lights_[li];
+            // fn_3ffa50: time of day, then flashiness (an off phase leaves 0.0001)
+            float fade = timeFade(at.timeFlags, cond);
+            if (fade <= 0.0f) continue;
+            // fn_401790: bone lights use the bone's object matrix, others the entity matrix; the position is not
+            // scaled, direction and tangent of entity lights are (world x, y by scaleXY, z by scaleZ)
+            bool bone = at.boneId != 0xffff;
+            Mat34 lm = bone ? em * Mat34::from(at.bone) : em;
+            Vec3 pos = lm.apply({at.pos[0], at.pos[1], at.pos[2]});
+            if (!flashiness(at.flashiness, pos.x, pos.y, cond.timerMs, fade)) fade = 0.0001f;
+            if (!(fade > 0.0f)) continue;
+            auto toWorldDir = [&](const float* d) {
+                Vec3 w = rotate(lm, {d[0], d[1], d[2]});
+                if (!bone) w = {w.x * e.scaleXY, w.y * e.scaleXY, w.z * e.scaleZ};
+                return normOrZero(w);
+            };
+
+            // fn_400560: CLightAttr -> CLightSource (exterior, entity colour override and the flag-0x200 tint unused)
+            if (at.flags & 0x200) fatal("light flag 0x200 (global light tint 0x14481c3a0) not ported");
+            uint8_t type = at.type;
+            if (type != kPoint && type != kSpot && type != kCapsule) fatal("light type " + std::to_string(type));
+            uint32_t flags = at.flags;
+            flags = (flags & LF::NoLocationFlags) ? (flags & ~3u) : ((flags & ~3u) | LF::Exterior);
+            Vec3 colour{at.colour[0] / 255.0f, at.colour[1] / 255.0f, at.colour[2] / 255.0f};
+            float intensity = at.intensity * fade;
+            float radius = at.falloff;
+            float falloffExp = at.falloffExponent == 0.0f ? 1e-6f : at.falloffExponent;
+            Vec3 dir{0, 0, 1}, tan{0, 1, 0};
+            float cosInner = 0, cosOuter = 0, extent = 0;
+            if (type == kSpot) {
+                float outer = at.coneOuterAngle < 1.0f ? 1.0f : std::min(at.coneOuterAngle, 89.0f);
+                float inner = at.coneInnerAngle < 1.0f ? 1.0f : std::min(at.coneInnerAngle, outer - 1.0f);
+                cosInner = std::cos(inner * 0.017453292f);
+                cosOuter = std::cos(outer * 0.017453292f);
+            }
+            if (type == kCapsule) extent = at.extent[0];
+            if (type == kSpot || type == kCapsule) dir = toWorldDir(at.direction), tan = toWorldDir(at.tangent);
+            Vec4f plane{0, 0, 0, 0};
+            if (flags & LF::CullPlane) {
+                Vec3 n = rotate(lm, {at.cullingPlane[0], at.cullingPlane[1], at.cullingPlane[2]});
+                if (!bone) n = {n.x * e.scaleXY, n.y * e.scaleXY, n.z * e.scaleZ};
+                float off = at.cullingPlane[3];
+                plane = {n.x, n.y, n.z, -dot(sub(pos, scale(n, off)), n)};
+            }
+
+            // fn_3ef140: drop empty lights, distance fades (fn_3f4600), fade-out of the intensity (fn_3fa6b0), cull
+            if (radius <= 0.001f) continue;
+            if (intensity < 0.001f && !(flags & LF::KeepDim)) continue;
+            float dist = std::sqrt(dot(sub(pos, eye), sub(pos, eye)));
+            const uint8_t fadeBytes[4] = {at.lightFadeDistance, at.shadowFadeDistance, at.specularFadeDistance, at.volumetricFadeDistance};
+            float fades[4];
+            for (int i = 0; i < 4; i++) fades[i] = std::clamp(((fadeBytes[i] > 0 ? fadeBytes[i] : kCutoff[i]) - dist) / kFadeRange, 0.0f, 1.0f);
+            if (fades[0] == 0.0f) continue;
+            if ((flags & LF::Exterior) || at.lightFadeDistance != 0) intensity *= std::min(fades[0], 1.0f);  // entity alpha 255
+            float bound = radius + (type == kCapsule ? extent * 0.5f : 0.0f);
+            bound = bound * (type == kPoint ? 0.058f : 0.029f) * (type == kSpot ? 2.0f : 1.0f) + bound;
+            if (!visible(pos, bound)) continue;
+
+            // fn_3820e0 + fn_3dca50: deferredLightParams
+            DeferredLight dl{};
+            auto& p = dl.params;
+            float half = type == kCapsule ? extent * 0.5f : 0.0f;
+            p[0] = {pos.x - half * dir.x, pos.y - half * dir.y, pos.z - half * dir.z, 0.0f};
+            p[1] = {dir.x, dir.y, dir.z, 0.0f};
+            p[2] = {tan.x, tan.y, tan.z, 0.0f};
+            p[3] = {colour.x, colour.y, colour.z, intensity};
+            p[4] = {static_cast<float>(type), radius, 1.0f / (radius * radius), (type == kPoint ? 0.058f : 0.029f) * radius};
+            if (type == kPoint) p[5] = {0, 0, 1, 0};
+            else if (type == kSpot) {
+                float den = std::max(cosInner - cosOuter, 1e-6f);
+                p[5] = {cosOuter, std::sqrt(std::max(0.0f, 1.0f - cosOuter * cosOuter)), -cosOuter / den, 1.0f / den};
+            } else p[5] = {extent, 1, 1, 0};  // y: 1, with flag 8 the global 0x142888688 (1.0 in the dump)
+            p[6] = plane;
+            p[7] = {falloffExp, 0, 0, 0};
+            p[8] = {0.0f, fades[1], fades[2], 0.057f};  // 0x142888670 (screen-space shadow steps, 0), 0x142888674
+            p[9] = {0.073f, 100.0f, 0.49f, 0.035f};     // 0x143d3ef90, w 0x142888684
+            p[10] = {0.0f, 0.0f, 0.033333335f, 0.95f};  // 0x143d3efa0, w 1 - 0x142888678
+            p[11] = {0.0f, 1.0f, 0.6f, 1.0f};           // light +0xe0, 0x14288867c, 0x142888668
+            float r = radius;
+            Vec3 a0{p[0][0], p[0][1], p[0][2]}, a1 = type == kCapsule ? Vec3{a0.x + extent * dir.x, a0.y + extent * dir.y, a0.z + extent * dir.z} : a0;
+            dl.boxMin = {std::min(a0.x, a1.x) - r, std::min(a0.y, a1.y) - r, std::min(a0.z, a1.z) - r, 0.0f};
+            dl.boxMax = {std::max(a0.x, a1.x) + r, std::max(a0.y, a1.y) + r, std::max(a0.z, a1.z) + r, 0.0f};
+            list.push_back({std::max(0.0f, dist - bound), dl});
+        }
+    }
+    // fn_3fa7b0 keeps the kMaxLights nearest
+    if (list.size() > kMaxLights) {
+        std::nth_element(list.begin(), list.begin() + kMaxLights, list.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+        list.resize(kMaxLights);
+    }
+    std::vector<DeferredLight> out;
+    out.reserve(list.size());
+    for (auto& [d, l] : list) out.push_back(l);
+    return out;
+}
+
+}  // namespace tse

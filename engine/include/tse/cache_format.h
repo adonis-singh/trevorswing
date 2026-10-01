@@ -119,6 +119,38 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 48);
 
+// Light of a drawable or fragment: GTA's CLightAttr as stored in the resource (CodeWalker LightAttributes; the
+// game's fn_400560 reads these offsets), with the first 8 bytes (zero in the file) replaced by the drawable index,
+// followed by the bone-to-drawable transform of boneId (identity when the drawable has no such bone).
+// Section "lights" of drawables.tsc, ordered by drawable.
+struct Light {
+    uint32_t drawable, pad0;
+    float pos[3];                    // +0x08, in bone space
+    uint32_t pad14;
+    uint8_t colour[3], flashiness;   // +0x18
+    float intensity;                 // +0x1c
+    uint32_t flags;                  // +0x20
+    uint16_t boneId;                 // +0x24 bone tag
+    uint8_t type, groupId;           // +0x26 type: 1 point, 2 spot, 4 capsule
+    uint32_t timeFlags;              // +0x28 bit h: on during hour h
+    float falloff, falloffExponent;  // +0x2c
+    float cullingPlane[4];           // +0x34 normal, offset
+    uint8_t shadowBlur, pad45;
+    uint16_t pad46;
+    uint32_t pad48;
+    float volumeIntensity, volumeSizeScale;  // +0x4c
+    uint8_t volumeOuterColour[3], lightHash;  // +0x54
+    float volumeOuterIntensity, coronaSize, volumeOuterExponent;  // +0x58
+    uint8_t lightFadeDistance, shadowFadeDistance, specularFadeDistance, volumetricFadeDistance;  // +0x64
+    float shadowNearClip, coronaIntensity, coronaZBias;  // +0x68
+    float direction[3], tangent[3];  // +0x74
+    float coneInnerAngle, coneOuterAngle;  // +0x8c degrees
+    float extent[3];                 // +0x94
+    uint32_t projectedTextureHash, padA4;  // +0xa0
+    float bone[12];                  // +0xa8 row-major 3x4, bone space -> drawable space
+};
+static_assert(sizeof(Light) == 216);
+
 // ---------------- textures.tsc ----------------
 
 struct Texture {

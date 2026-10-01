@@ -25,6 +25,7 @@ struct Conditions {
     int daysSince2000 = 4018;         // game clock date, days since 2000-01-01 (2011-01-01 is the value in the dump)
     float camZ = 0.0f;                // camera height: fog height terms and the visualsettings height multipliers
     bool lowSun = false;              // settings byte 0x481c940: minimum light z 0.03 instead of 0.33
+    uint32_t timerMs = 0;             // game timer (global 0x142a7dd30, ms): light flashiness patterns
 };
 
 // State of fn_1c2b4a0 (sun and moon).

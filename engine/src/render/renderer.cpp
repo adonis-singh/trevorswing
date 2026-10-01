@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "lights.h"
 #include "streamer.h"
 #include "vk.h"
 
@@ -46,6 +47,12 @@ static const uint32_t kShadowFrag[] = {
 };
 static const uint32_t kShadowResolveFrag[] = {
 #include "shadow_resolve.frag.inc"
+};
+static const uint32_t kLightVert[] = {
+#include "light.vert.inc"
+};
+static const uint32_t kLightFrag[] = {
+#include "light.frag.inc"
 };
 
 static uint32_t joaat(const char* s) {
@@ -166,6 +173,7 @@ struct Renderer::Impl {
     std::span<const fmt::Param> params;
     std::span<const Vec4f> values;  // float4s
     std::vector<MatInfo> mats;
+    SceneLights sceneLights;
 
     vk::Context ctx;
     Streamer streamer;
@@ -175,7 +183,8 @@ struct Renderer::Impl {
     VkDescriptorSet frameSet = VK_NULL_HANDLE, targetSet = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
-               pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE;
+               pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
+               pLight = VK_NULL_HANDLE;
     vk::Image shadowAtlas;
     vk::Buffer globalsBuf, exposureBuf;
 
@@ -189,6 +198,7 @@ struct Renderer::Impl {
           materials(c.drawables.get<fmt::Material>("materials")),
           params(c.drawables.get<fmt::Param>("params")),
           values(c.drawables.get<Vec4f>("values")),
+          sceneLights(c),
           streamer(ctx, c, StreamBudget{}) {
         classifyMaterials();
         globalsBuf = ctx.buffer(sizeof(Globals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -203,7 +213,7 @@ struct Renderer::Impl {
 
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
-        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve}) vkDestroyPipeline(ctx.dev, p, nullptr);
+        for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight}) vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         vkDestroySampler(ctx.dev, shadowSampler, nullptr);
         vkDestroyPipelineLayout(ctx.dev, layout, nullptr);
@@ -305,13 +315,14 @@ struct Renderer::Impl {
         VK(vkCreateSampler(ctx.dev, &ssi, nullptr, &shadowSampler));
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[5] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[6] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
-                                              {4, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr}};
+                                              {4, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
+                                              {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // scene lights
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 5;
+        lci.bindingCount = 6;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         VkDescriptorSetLayoutBinding tb[7];
@@ -321,7 +332,7 @@ struct Renderer::Impl {
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &targetLayout));
 
         VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 2},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 7}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -462,6 +473,15 @@ struct Renderer::Impl {
         fog.colorWriteMask = 0xF;
         fog.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
         pFog = graphics({kFullscreenVert, kFogFrag, sizeof(kFullscreenVert), sizeof(kFogFrag), false, false, false, false, {kHdr}, {fog}});
+        VkPipelineColorBlendAttachmentState add{};
+        add.blendEnable = VK_TRUE;
+        add.srcColorBlendFactor = add.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        add.colorBlendOp = VK_BLEND_OP_ADD;
+        add.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        add.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        add.alphaBlendOp = VK_BLEND_OP_ADD;
+        add.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+        pLight = graphics({kLightVert, kLightFrag, sizeof(kLightVert), sizeof(kLightFrag), false, false, false, false, {kHdr}, {add}});
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
 
         VkShaderModule cs = ctx.shader(kExposureComp, sizeof(kExposureComp));
@@ -646,6 +666,7 @@ struct Renderer::Impl {
         std::vector<std::pair<float, VkDrawIndexedIndirectCommand>> alpha;  // drawn back to front after the decals
         std::vector<VkDrawIndexedIndirectCommand> shadow[kCascades];
         auto visible = world.visibleEntities(cam.eye);
+        std::vector<DeferredLight> lights = sceneLights.build(world, visible, cam.eye, c, [&](Vec3 p, float r) { return inFrustum(g, p, r); });
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
         streamer.beginFrame();
@@ -758,10 +779,14 @@ struct Renderer::Impl {
         vk::Buffer dynIB = ctx.buffer(std::max<size_t>(4, dynIdx.size() * 2), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(dynIB.mapped, dynIdx.data(), dynIdx.size() * 2);
-        VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet wd{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        wd.dstSet = frameSet, wd.dstBinding = 1, wd.descriptorCount = 1, wd.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd.pBufferInfo = &dbi;
-        vkUpdateDescriptorSets(ctx.dev, 1, &wd, 0, nullptr);
+        vk::Buffer lightBuf = ctx.buffer(std::max<size_t>(sizeof(DeferredLight), lights.size() * sizeof(DeferredLight)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(lightBuf.mapped, lights.data(), lights.size() * sizeof(DeferredLight));
+        VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet wd[2]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        wd[0].dstSet = frameSet, wd[0].dstBinding = 1, wd[0].descriptorCount = 1, wd[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[0].pBufferInfo = &dbi;
+        wd[1].dstSet = frameSet, wd[1].dstBinding = 5, wd[1].descriptorCount = 1, wd[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[1].pBufferInfo = &lbi;
+        vkUpdateDescriptorSets(ctx.dev, 2, wd, 0, nullptr);
 
         // targets
         const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -872,13 +897,19 @@ struct Renderer::Impl {
         vkCmdDraw(cb, 3, 1, 0, 0);
         vkCmdEndRendering(cb);
 
-        // lighting, sky and fog into the HDR target
+        // sun, local lights, sky and fog into the HDR target
         for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
         layoutTo(cb, hdr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
         VkRenderingAttachmentInfo ha = attach(hdr, VK_ATTACHMENT_LOAD_OP_CLEAR);
         ri.pColorAttachments = &ha;
         vkCmdBeginRendering(cb, &ri);
-        for (VkPipeline p : {pLighting, pSky, pFog}) {
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pLighting);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+        if (!lights.empty()) {
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pLight);
+            vkCmdDraw(cb, 36, static_cast<uint32_t>(lights.size()), 0, 0);
+        }
+        for (VkPipeline p : {pSky, pFog}) {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
             vkCmdDraw(cb, 3, 1, 0, 0);
         }
@@ -935,6 +966,7 @@ struct Renderer::Impl {
         for (Target* t : {&depth, &hdr, &ldr}) ctx.destroy(t->img);
         ctx.destroy(readback);
         ctx.destroy(drawBuf);
+        ctx.destroy(lightBuf);
         ctx.destroy(cmdBuf);
         ctx.destroy(dynVB);
         ctx.destroy(dynIB);
@@ -948,7 +980,8 @@ struct Renderer::Impl {
                 after.vertexBytes + after.indexBytes + after.textureBytes,
                 after.loadedBytes - before.loadedBytes,
                 after.drawableEvictions,
-                after.textureEvictions};
+                after.textureEvictions,
+                static_cast<uint32_t>(lights.size())};
     }
 };
 
