@@ -4,6 +4,7 @@
 
 #include "msm2/launch_gather.h"
 #include "msm2/wallprobe_contour.h"
+#include "tse/simd.h"
 
 namespace msm2::wallprobe {
 
