@@ -67,6 +67,10 @@ def classify(a: np.ndarray) -> str:
 
 
 def install() -> None:
+    # The tuning files in data/gta/tuning are regenerated together with the commits that read them, so every boot
+    # runs the plugin built from the current HEAD.
+    subprocess.run([str(ROOT / "gta/plugin/tools/build.sh")], check=True, stdout=subprocess.DEVNULL)
+    print(f"plugin built from HEAD {(ROOT / 'gta/plugin/build/commit').read_text().strip()}", flush=True)
     for f in PROFILE.glob("SGTA5*"):
         f.unlink()
     shutil.copy2(SAVE, PROFILE / "SGTA50000")
