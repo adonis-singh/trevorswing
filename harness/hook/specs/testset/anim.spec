@@ -163,9 +163,9 @@ hook anim_setrate 28ce590
   callers 1328000-1330000
   pre  ret    rsp 8
   pre  regs
-# Request(graph, &out, hash r8d, r9d, blend [rsp+0x28] (< 0: graph default), [rsp+0x30]) -> handle at out
+# Request(graph, &out, hash r8d, r9d, blend [rsp+0x28] (< 0: graph default), [rsp+0x30]) -> handle at out.
+# From every caller: other states request on the hero graph's layers too.
 hook anim_request 28c7080
-  callers 1328000-1330000
   pre  ret    rsp 8
   pre  regs
   pre  stk    rsp+0x28 16
