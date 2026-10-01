@@ -21,7 +21,9 @@ struct Image {
 Image map(const std::string& path, uint64_t base = 0);
 
 // Fills the import address table. resolve(dll_lowercase, name) returns a VA or 0; unresolved imports get
-// a stub that prints the import name and aborts when called.
+// a stub that, when called, passes "dll!name" to on_unresolved if it is set (which must not return), otherwise
+// prints the import name and aborts.
 void bind_imports(Image& img, const std::function<uint64_t(const std::string&, const std::string&)>& resolve);
+extern void (*on_unresolved)(const char* import);
 
 }  // namespace pe

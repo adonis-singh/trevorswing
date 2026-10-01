@@ -90,10 +90,13 @@ Image map(const std::string& path, uint64_t base) {
   return img;
 }
 
+void (*on_unresolved)(const char* import) = nullptr;
+
 namespace {
 std::vector<std::string>* g_stub_names;
 
 extern "C" [[noreturn]] void pe_unresolved(uint64_t idx) {
+  if (pe::on_unresolved) pe::on_unresolved((*g_stub_names)[idx].c_str());
   std::fprintf(stderr, "pe: call to unresolved import %s\n", (*g_stub_names)[idx].c_str());
   std::abort();
 }

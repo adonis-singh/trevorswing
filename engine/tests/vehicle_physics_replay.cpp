@@ -168,6 +168,13 @@ std::map<uint64_t, uint64_t> g_touched_call;                    // page -> first
 sigjmp_buf g_call_jmp;
 bool g_in_call = false;
 uint64_t g_fault_rip = 0, g_fault_addr = 0;
+const char* g_unresolved = nullptr;  // the unbound import the faulted call reached
+// pe's stub for an unbound import: inside a call, a fault of that call.
+void on_unresolved(const char* import) {
+  if (!g_in_call) return;
+  g_unresolved = import;
+  siglongjmp(g_call_jmp, 1);
+}
 // SIGSEGV, SIGBUS, and SIGFPE/SIGILL (stale snapshot data can divide by zero): inside a call, a fault of that call.
 void on_fault(int sig, siginfo_t* si, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
@@ -686,12 +693,14 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     }
     char k[128];
     if (unreached) std::snprintf(k, sizeof k, "%s: translation reached %#lx", h.c_str(), (unsigned long)g_port_unreached);
+    else if (faulted && g_unresolved) std::snprintf(k, sizeof k, "%s: call to unresolved import %s", h.c_str(), g_unresolved);
     else if (faulted)
       std::snprintf(k, sizeof k, "%s: fault at %#lx address %#lx", h.c_str(),
                     (unsigned long)(g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base),
                     (unsigned long)g_fault_addr);
     if (unreached || faulted) stops[k]++;
     else ran[h + (port ? " (translation)" : " (original)")]++;
+    g_unresolved = nullptr;
     if (job && !unreached && !faulted)
       for (auto* d : memory_dumps(*job->post)) compare(*job, d);
     uint32_t v, after;
@@ -821,6 +830,7 @@ int main(int argc, char** argv) {
   sigaction(SIGBUS, &sa, nullptr);
   sigaction(SIGFPE, &sa, nullptr);
   sigaction(SIGILL, &sa, nullptr);
+  pe::on_unresolved = on_unresolved;
   struct sigaction st = {};
   st.sa_sigaction = on_trap;
   st.sa_flags = SA_SIGINFO | SA_ONSTACK;
@@ -862,6 +872,7 @@ int main(int argc, char** argv) {
   std::set<uint64_t> missing_data;
   uint64_t calls_missing = 0, jobs = 0;
   std::map<std::pair<uint64_t, uint64_t>, uint64_t> faults;  // (rip rva, address) -> calls
+  std::map<std::string, uint64_t> unresolved;                 // unbound import -> calls
   auto calls = rec.calls(hook);
   size_t n = 0, seen = 0;
   for (auto& c : calls) {
@@ -920,7 +931,9 @@ int main(int argc, char** argv) {
         std::printf("    call %zu (frame %lu) faulted at %#lx\n", n - 1, (unsigned long)c.frame,
                     (unsigned long)(g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base));
       calls_faulted++;
-      faults[{g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base, g_fault_addr}]++;
+      if (g_unresolved) unresolved[g_unresolved]++;
+      else faults[{g_fault_rip >> 63 ? g_fault_rip : g_fault_rip - g_exe.base, g_fault_addr}]++;
+      g_unresolved = nullptr;
       for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
       g_extra.clear();
       m.unmap();
@@ -1006,6 +1019,7 @@ int main(int argc, char** argv) {
       port_calls++;
       if (unreached) port_unreached[g_port_unreached]++;
       if (port_faulted) port_unreached[~0ull]++;
+      g_unresolved = nullptr;
       bool same = !unreached && !port_faulted;
       uint64_t entry_rsp = call_stack(c);
       for (auto& [lo, bytes] : after) {
@@ -1063,6 +1077,8 @@ int main(int argc, char** argv) {
     else
       std::printf("  fault at rva %#lx address %#lx in %lu calls\n", (unsigned long)key.first,
                   (unsigned long)key.second, (unsigned long)k);
+  for (auto& [import, k] : unresolved)
+    std::printf("  call to unresolved import %s in %lu calls\n", import.c_str(), (unsigned long)k);
   for (auto& [l, ws] : bad_words) {
     std::printf("  original vs recording %s words:", l.c_str());
     for (auto& [o, k] : ws) std::printf(" +%#x:%lu", o, (unsigned long)k);
