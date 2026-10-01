@@ -109,7 +109,7 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   run under GTA's MXCSR 0x9f80 (flush-to-zero). Now it does, and so does tse_game: 653 updates, 7,836 checks, 0
   mismatches (ad02cdf5).
 
-## 10-02 01:10
+## 10-02 00:50
 
 - Audio RNG seeding located: the audio engine init 0xa87c40 (tail-called from 0xa87810) sets 0x3fa337c to
   timeGetTime() (1 if 0), 0x3fa3380 to rol(t,16)^t and clears 0x3fa3384. Found by filtering all 706 writes to the

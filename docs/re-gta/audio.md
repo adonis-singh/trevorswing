@@ -254,9 +254,9 @@ game's rules name 12 of them:
 | 0x93c9a4a0 | 9 | (1 - [0x481c338]) * rain (CWeather +0x1adc), weather audio 0xa32ad0 |
 | 0xcd89bafa | 6 | wind speed (CWeather +0x1af4) / 12, weather audio 0xa32380 |
 | 0x85e73305 | 4 | listener z 0x3fa07c8 (x 0xe67cf42f, y 0xa3c06eb7) |
-| 0xd38cc888 | 4 | 0x2e4210: float table 0x2fa8b5c indexed through 0x2fa6d90 / 0x2fa8b7e / TLS +0x590 |
+| 0xd38cc888 | 4 | 0x2e4210: float table 0x2fa8b5c indexed through 0x2fa6d90 / 0x2fa8b7e / TLS +0x590 (written only by the camera state update 0x35ac40 at 0x35ae56; both 0 in the dump) |
 | 0x2930166a | 3 | the 0x93c9a4a0 value smoothed by 0xa85280 (weather audio +0x588), 0xa32ad0; 0xb6749cc4 next to it is CWeather +0x1b00 |
-| 0x8be286cd | 3 | 0x1db6430(0x3f4afe0, 0, &out) |
+| 0x8be286cd | 3 | 0x1db6430(0x3f4afe0, 0, &out): the float 0x3f508d8 when the byte 0x3f508d5 is set (0 in the dump) |
 | 0x7ee44d8b | 2 | player z (x 0xa39016e6, y 0x91297215; 0xd3cc30, ped +0x90) |
 | 0x34596512 | 1 | special case at 0xa88263 |
 | 0xa72e8703 | 56 | not a variable: a built-in sound parameter (0x1fac280) |
