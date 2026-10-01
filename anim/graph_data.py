@@ -106,6 +106,10 @@ EVENT_TYPES = {
     0x2BB08463,
     0x7452C742,
     0x654CD1BC,
+    # SprintMount (HostSprintMount): StartJumpEvent, the lead-in clip's end; HeroParkourTransitionEvent, the exit
+    # clips (MoveOutroAnim / IdleOutroAnim / PerchOutroAnim) and IsJumpLand / WaitForGround.
+    0xF7B9026F,
+    0x91A6E23C,
 }
 S_EVENT_HEAD, S_EVENT_DATA = 0xDBF17DE9, 0x6962F7DE
 # Float members of the payload objects: the deserializer converts integer values to the member type.

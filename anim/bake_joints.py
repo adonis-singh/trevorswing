@@ -9,6 +9,7 @@ Joints, by the hash the game queries:
              section 731cbc2e, 64-byte records in section 9f614fab, u32 parent joint at +0x8, 3x4 offset at +0x10);
              on Peter it is the aimTarget joint with an identity offset.
   0xbc899af4 sync: 0x28da300 (a clip's joint at a time), the hero origin in the wall crawl Corner setup.
+  0x6fa4c3e9 cameraTarget: 0x28da300, the SprintMount camera target (OnEnter 0x1318650, camera motion 0x131c500).
 Positions are forward kinematics of the clip's local tracks over the skeleton (bind locals where a clip has no
 track), row-vector, y up, z forward. Additive clips are not baked (the graph pose takes the base of additive blends).
 
@@ -33,6 +34,7 @@ from msm2lib.model import Skeleton, quat_to_mat  # noqa: E402
 CHEST = 0x23D65072
 AIM_LOCATOR = 0xE3A5E47F
 SYNC = 0xBC899AF4
+CAMERA_TARGET = 0x6FA4C3E9
 S_LOCATOR_INDEX = 0x731CBC2E
 S_LOCATORS = 0x9F614FAB
 
@@ -80,7 +82,7 @@ def main():
     model = extract_by_name(HEROES[hero][1])
     sk = Skeleton(model)
     joints = [(CHEST, sk.hashes.index(CHEST)), (AIM_LOCATOR, locator_joint(model, AIM_LOCATOR)),
-              (SYNC, sk.hashes.index(SYNC))]
+              (SYNC, sk.hashes.index(SYNC)), (CAMERA_TARGET, sk.hashes.index(CAMERA_TARGET))]
     print("joints:", [(f"{h:#010x}", sk.names[j]) for h, j in joints])
     out = {}
     for animset in STACKS[hero]:

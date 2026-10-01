@@ -41,6 +41,18 @@ add_test(NAME scaledledge_host COMMAND scaledledge_host ${TS_RECORDINGS_DIR} ${T
                                        ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
                                        ${PROJECT_SOURCE_DIR}/data/gta/tuning/ledgegrab.tslg
                                        ${PROJECT_SOURCE_DIR}/data/anim/graph)
+add_executable(sprint_mount_host sprint_mount_host.cpp ${TS_HOST}/sprintmount.cpp ${TS_HOST}/scaledledge.cpp
+                                 ${TS_HOST}/ledgegrab.cpp ${TS_HOST}/contour.cpp ${TS_HOST}/tminput.cpp
+                                 ${TS_HOST}/swing_anim_graph.cpp ${TS_HOST}/freerun.cpp ${TS_HOST}/mount.cpp)
+target_link_libraries(sprint_mount_host PRIVATE msm2port tsrec)
+target_include_directories(sprint_mount_host PRIVATE ${TS_HOST} ${PROJECT_SOURCE_DIR}/volumes/runtime)
+add_test(NAME sprint_mount_host COMMAND sprint_mount_host
+                                        ${PROJECT_SOURCE_DIR}/data/gta/ledgepaths/gta_ledgepaths.tslp
+                                        ${PROJECT_SOURCE_DIR}/data/gta/tuning/ledgegrab.tslg
+                                        ${PROJECT_SOURCE_DIR}/data/gta/tuning/freerun.tsfr
+                                        ${PROJECT_SOURCE_DIR}/data/gta/tuning/buttons.tbc
+                                        ${PROJECT_SOURCE_DIR}/data/gta/tuning/high_swings.tst
+                                        ${PROJECT_SOURCE_DIR}/data/anim/graph)
 difftest(state_air_crest_exit_oracle air_crest_exit_oracle.cpp)
 target_link_libraries(state_air_crest_exit_oracle PRIVATE swingoracle)
 difftest(state_dodge_oracle dodge_oracle.cpp)

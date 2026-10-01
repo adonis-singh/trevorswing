@@ -132,6 +132,16 @@ struct ScaledLedgeBase {
         return r;
     }
     void setRef(const st::ScaledLedgeData& r) { ref = buildRef(Handle(r.handle), r.t, r.flag, &r.offset); }
+    // 0x121cb40 on an LS path: BasisFromDirPos(ref point, ref normal, up) of the data's ledge parameter.
+    Mat4 ledgeFrame(uint64_t handle, float t, uint8_t flag) {
+        const st::LedgeRef l = buildRef(handle, t, flag != 0, nullptr);
+        return msm2::BasisFromDirPos(l.point, l.normal, {0.0f, 1.0f, 0.0f});
+    }
+    // 0x121d180 / 0x121d260: a world vector in that frame (rows dotted, no translation).
+    static Vec3 inFrame(const Mat4& b, const Vec3& v) {
+        const auto dot = [&](const msm2::Vec4& row) { return v.x * row.x + v.y * row.y + v.z * row.z; };
+        return {dot(b.r[0]), dot(b.r[1]), dot(b.r[2])};
+    }
 
     const ag::Instance& layer0() const {
         const ag::Instance* c = graph.Current(0);
@@ -430,12 +440,7 @@ struct ScaledLedgeBase {
             m.req = st::LedgeGrabRequestData(r, m.t.typeId, m.ref.handle);
             st::ScaledLedgeData& q = m.req.d;
             q.f67 = q.f68 = 1;
-            const st::LedgeRef l = m.buildRef(m.ledgeHandle(), m.ref.t, m.ref.flag != 0, nullptr);
-            const Mat4 b = msm2::BasisFromDirPos(l.point, l.normal, {0.0f, 1.0f, 0.0f});
-            const auto dot = [&](const msm2::Vec4& row) {
-                return facing.x * row.x + facing.y * row.y + facing.z * row.z;
-            };
-            q.localDir = {dot(b.r[0]), dot(b.r[1]), dot(b.r[2])};
+            q.localDir = inFrame(m.ledgeFrame(m.ledgeHandle(), m.ref.t, m.ref.flag), facing);
             q.localPos = {0.0f, 0.0f, 0.0f};
             m.jump = false;
             m.exit = ScaledLedgeExit::ScaledLedge;
