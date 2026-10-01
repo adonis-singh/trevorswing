@@ -5,11 +5,11 @@ session.py; files go to $TS_SESSION_DIR).
 Segments, each one continuous take:
   street      RT on Legion Square: jump into a swing, release, reswing twice, landing
   zip_launch  falling 30 m above the square: swing, release, reswing, swing jump, zip, point launch, landing
-  truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops onto its bed from 4 m and rides it on
-              GTA physics after the grounded handback
+  truck       a flatbed driving in GTA traffic; Trevor in traversal mode drops from 4 m onto the point its bed reaches
+              when he lands, and rides it on GTA physics after the grounded handback
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV run for the whole
-session. demo.mp4 joins the segments with a title each, GTA's audio, and a footer naming the commit and the traversal
-in use (plugin status 'traversal', e.g. msm2air+standin while the stand-in drives the swing). demo.json holds the
+session. demo.mp4 joins the segments with a title and the host state sequence each, GTA's audio, and a footer naming
+the commit the plugin DLL was built from and the traversal in use (plugin status 'traversal', e.g. msm2air+standin while the stand-in drives the swing). demo.json holds the
 marks, the host state sequence of each segment and the cut points.
 """
 import csv
@@ -31,7 +31,7 @@ send, parse = gtactl.send, gtactl.parse
 LX, LY, LZ = 170.0, -835.0, 31.0
 AUDIO_LAG_US = 180_000  # GTA's audio behind its frames (gta/NOTES.md "Trevor's voice")
 LATENCY_NS = 18_400_000  # capture latency on gamescope (docs/log/msm2-harness.md)
-TITLES = {"street": "Swing down the street", "zip_launch": "Swing, zip, point launch",
+TITLES = {"street": "Swing down the street", "zip_launch": "From the air: swing, A (zip), Y (point launch)",
           "truck": "Landing on a truck in traffic"}
 marks: list[dict] = []
 seqs: dict[str, list[str]] = {}
@@ -128,7 +128,10 @@ def truck() -> None:
     send(f"native SET_VEHICLE_FORWARD_SPEED v i:{veh} f:12")
     seqs["truck"] = []
     mark("truck")
-    send(f"swing_drop {veh} 0 -2.5 4")
+    # MSM2's air motion stops the truck's horizontal velocity within ~20 frames (no moving platforms in MSM2), so
+    # Trevor drops ahead of the bed (-2.5 m) by what the truck covers in the 1.35 s jump less his 1.9 m drift
+    # (demo5-20261001-045008).
+    send(f"swing_drop {veh} 0 11.8 4")
     until_grounded("truck", "pad off")
     t = time.time()
     while time.time() - t < 6:
@@ -147,6 +150,7 @@ def render(meta: dict) -> list[dict]:
     by = {m["name"]: m for m in marks}
     cuts, parts = [], []
     footer = (f"GTA V host build {meta['commit']}, traversal {meta['traversal']}").replace(":", " ")
+    font2 = font.replace("fontcolor=white", "fontcolor=yellow")
     font = "fontcolor=white:box=1:boxcolor=black@0.5"
     for k, seg in enumerate(TITLES):
         a, b = by[seg]["qpc_us"], by[seg + "_end"]["qpc_us"]
@@ -158,6 +162,7 @@ def render(meta: dict) -> list[dict]:
         cuts.append({"segment": seg, "video_frames": [v0, v1], "audio_s": [round(t0, 3), round(t1, 3)]})
         parts.append(f"[0:v]trim=start_frame={v0}:end_frame={v1},setpts=PTS-STARTPTS,fps=60,"
                      f"drawtext=text='{TITLES[seg]}':fontsize=40:x=40:y=40:enable='lt(t,2.5)':{font},"
+                     f"drawtext=text='{' > '.join(meta['states'][seg])}':fontsize=24:x=40:y=100:enable='lt(t,4)':{font2},"
                      f"drawtext=text='{footer}':fontsize=20:x=20:y=h-36:{font}[v{k}];"
                      f"[1:a]atrim=start={t0}:end={t0 + (v1 - v0) / 60},asetpts=PTS-STARTPTS[a{k}];")
     n = len(TITLES)
@@ -175,8 +180,7 @@ def main() -> None:
     send("maxwanted 0")
     send("hud 0")
     send(f"tp {LX} {LY} {LZ + 1} 200", 60)
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, check=True, capture_output=True,
-                            text=True).stdout.strip()
+    commit = (ROOT / "gta/plugin/build/commit").read_text().strip()
     gs = subprocess.run([str(ROOT / "gta/harness/gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
     cap = subprocess.Popen([sys.executable, str(ROOT / "harness/capture.py"), gs, str(SDIR / "demo.mkv"),
                             str(SDIR / "demo_frames.csv")], stdout=subprocess.PIPE, text=True)
