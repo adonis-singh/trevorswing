@@ -101,15 +101,15 @@ bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdl
 
 namespace {
 
-PerchRequest PerchData(uint32_t typeId, uint8_t size, const ledge::Entry& ref, float t) {
-  PerchRequest d{};
-  d.typeId = typeId;
-  d.size = size;
-  d.handle = ref.handle;
-  d.extra = ref.extra;
-  d.t = t;
-  d.flag = ref.flag != 0;
-  return d;
+LedgeRequestHead RefHead(uint32_t typeId, uint8_t size, const ledge::Entry& ref, float t) {
+  LedgeRequestHead h{};
+  h.typeId = typeId;
+  h.size = size;
+  h.handle = ref.handle;
+  h.extra = ref.extra;
+  h.t = t;
+  h.flag = ref.flag != 0;
+  return h;
 }
 
 }  // namespace
@@ -133,22 +133,49 @@ bool TransitionPerch(bool force, const PerchTmInput& tm, const PerchTypeIds& ids
   if (horiz > (w + 1.0f) * 0.5f) return false;
   if (kind == 2 && !noDirect) {
     if (!(0.04f >= tm.stickMag)) {
-      PerchRequest d = PerchData(ids.beamMove, 0x44, r->ref, r->ref.t);
+      BeamMoveRequest d{};
+      d.head = RefHead(ids.beamMove, 0x44, r->ref, r->ref.t);
       d.anim = 0x84f42a6a;
-      d.moveF41 = 1;
-      return env.Request(0xb237d90, d);
+      d.f41 = 1;
+      return env.Request(0xb237d90, d.head);
     }
     float t = r->ref.t;
     env.PathT(r->ref.handle, t, &t);
-    PerchRequest d = PerchData(ids.beamIdle, 0x50, r->ref, t);
+    BeamIdleRequest d{};
+    d.head = RefHead(ids.beamIdle, 0x50, r->ref, t);
     d.anim = 0x84f42a6a;
-    d.f48 = 0x01000000;
-    return env.Request(0xb237840, d);
+    d.f4b = 1;
+    return env.Request(0xb237840, d.head);
   }
   if (block) return false;
-  PerchRequest d = PerchData(ids.perchEnter, 0x54, r->ref, r->ref.t);
-  d.f48 = (w + 1.0f) > horiz ? 0x1b4bdf1d : 0x3389e2c7;
-  return env.Request(0xb24d180, d);
+  PerchEnterRequest d{};
+  d.head = RefHead(ids.perchEnter, 0x54, r->ref, r->ref.t);
+  d.anim = (w + 1.0f) > horiz ? 0x1b4bdf1d : 0x3389e2c7;
+  return env.Request(0xb24d180, d.head);
+}
+
+bool TransitionBeamIdle(uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, uint32_t typeId,
+                        TransitionBeamIdleEnv& env) {
+  if (!entity) return false;
+  uint8_t mode;
+  if (!env.PerchMode(entity, &mode)) return false;
+  BeamIdleRequest d{};
+  d.head.typeId = typeId;
+  d.head.size = 0x50;
+  d.head.handle = env.EntityHandle(entity);
+  d.head.t = t;
+  d.anim = anim;
+  d.f40 = f40;
+  d.f44 = (flags >> 2) & 1;
+  d.f45 = (flags >> 6) & 1;
+  d.f46 = (flags >> 1) & 1;
+  d.charge = (flags & 0x9e) || mode == 4;
+  d.f49 = (flags >> 5) & 1;
+  d.f4a = flags & 1;
+  d.f4b = 1;
+  d.f4c = (flags >> 9) & 1;
+  if ((flags >> 8) & 1) d.f4c = env.GraphFloat() > 0.99f;
+  return env.Request(0xb237840, d.head);
 }
 
 }  // namespace msm2::state

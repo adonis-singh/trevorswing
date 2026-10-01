@@ -143,25 +143,48 @@ struct PerchRecord {
 static_assert(offsetof(PerchRecord, ref) == 0x58 && offsetof(PerchRecord, kind) == 0xb8 &&
               sizeof(PerchRecord) == 0xc0);
 
-// The transition data of HeroStateBeamMove (ctor 0x120be30, 0x44 bytes), HeroStateBeamIdle (0x1209010, 0x50) and
-// HeroStatePerchEnter (0x134cd00, 0x54), all on the LedgePath base 0x1218770 and TransitionData_InitBase 0x3674cd0.
-struct PerchRequest {
+// The transition data of HeroStateBeamMove (ctor 0x120be30), HeroStateBeamIdle (0x1209010) and HeroStatePerchEnter
+// (0x134cd00), all on the LedgePath base 0x1218770 and TransitionData_InitBase 0x3674cd0.
+struct LedgeRequestHead {
   uint32_t typeId;       // +0x00 u32 global 0xb237e0c / 0xb2378bc / 0xb24d1fc
-  uint8_t size;          // +0x04
+  uint8_t size;          // +0x04 0x44 / 0x50 / 0x54
   uint8_t base05[0x1e];  // zero, except +0x1d..+0x20 not written
-  uint64_t handle;       // +0x23 perch entity (0x12189b0 copies the LedgeRef's handle, extra, t, flag)
-  Vec3 extra;            // +0x2b
+  uint64_t handle;       // +0x23 perch entity (0x12189b0 copies a LedgeRef's handle, extra, t, flag; 0x1218970
+  Vec3 extra;            // +0x2b   sets handle, t and flag from an entity)
   float t;               // +0x37
   uint8_t flag;          // +0x3b
-  uint32_t anim;         // +0x3c BeamMove / BeamIdle clip hash
-  uint8_t f40;
-  uint8_t moveF41;       // +0x41 BeamMove: 1
-  uint8_t f42[6];
-  uint32_t f48;          // +0x48 PerchEnter clip hash; BeamIdle 0x01000000
-  uint8_t f4c[8];        // BeamIdle +0x4e..+0x4f and PerchEnter +0x51..+0x53 not written
 };
-static_assert(offsetof(PerchRequest, handle) == 0x23 && offsetof(PerchRequest, anim) == 0x3c &&
-              offsetof(PerchRequest, f48) == 0x48 && sizeof(PerchRequest) == 0x54);
+static_assert(sizeof(LedgeRequestHead) == 0x3c && offsetof(LedgeRequestHead, handle) == 0x23);
+struct BeamMoveRequest {
+  LedgeRequestHead head;
+  uint32_t anim;         // +0x3c clip hash
+  uint8_t f40;
+  uint8_t f41;           // +0x41 1 from vf218
+  uint8_t f42[2];
+};
+static_assert(sizeof(BeamMoveRequest) == 0x44);
+struct BeamIdleRequest {
+  LedgeRequestHead head;
+  uint32_t anim;         // +0x3c clip hash
+  float f40;             // +0x40 TransitionBeamIdle's sixth argument
+  uint8_t f44, f45, f46;  // +0x44 flags bit 2, +0x45 bit 6, +0x46 bit 1
+  uint8_t f47;
+  uint8_t charge;        // +0x48 flags & 0x9e, or perch mode 4
+  uint8_t f49, f4a;      // +0x49 flags bit 5, +0x4a bit 0
+  uint8_t f4b;           // +0x4b 1
+  uint8_t f4c;           // +0x4c flags bit 9; with bit 8 the graph float 0x67421fec > 0.99
+  uint8_t f4d;
+  uint8_t pad4e[2];      // not written
+};
+static_assert(sizeof(BeamIdleRequest) == 0x50 && offsetof(BeamIdleRequest, charge) == 0x48);
+struct PerchEnterRequest {
+  LedgeRequestHead head;
+  uint8_t f3c[0xc];
+  uint32_t anim;         // +0x48 clip hash
+  uint8_t f4c[5];
+  uint8_t pad51[3];      // not written
+};
+static_assert(sizeof(PerchEnterRequest) == 0x54 && offsetof(PerchEnterRequest, anim) == 0x48);
 #pragma pack(pop)
 
 // The TM fields vf218 reads.
@@ -183,7 +206,8 @@ struct TransitionPerchEnv {
   virtual bool HasPathComponent(uint64_t handle) = 0;
   // 0x34d2d20(handle), the component 0xae9d900 and 0xba4520(component, t); false when either is missing.
   virtual bool PathT(uint64_t handle, float t, float* out) = 0;
-  virtual bool Request(uint32_t classInfo, const PerchRequest& d) = 0;  // [tm+0x50] vf+0x50(classInfo, &d)
+  // [tm+0x50] vf+0x50(classInfo, &d); d is the head of a BeamMove-, BeamIdle- or PerchEnterRequest.
+  virtual bool Request(uint32_t classInfo, const LedgeRequestHead& d) = 0;
 };
 
 // Kind 2 goes straight to BeamMove (stick above 0.04, .data 0x99c181c) or BeamIdle unless TM +0x7c4 bit 1; kinds 1
@@ -191,5 +215,22 @@ struct TransitionPerchEnv {
 // 2.5 m below the hero, not below 0.1 * vy (unless force), and within (1 + Sat((|dy| - 0.5) / 3.5)) / 2 m
 // horizontally; horizontal speed at most 18 (12 without the 0xae9d900 component); vy at most 5 unless force.
 bool TransitionPerch(bool force, const PerchTmInput& tm, const PerchTypeIds& ids, TransitionPerchEnv& env);
+
+// ---- HTM vf219 0x112e540 (+0x6d8) TransitionBeamIdle(tm, entity, t, anim, flags, f40) ----------------------------
+
+struct TransitionBeamIdleEnv {
+  // The entity's LedgePath component 0xb1f8b70 (Actor_FindComponent on +0x80 or 0x29bea20 on +0x58 by +0x88):
+  // false without one, else *mode = its byte +0x87.
+  virtual bool PerchMode(uint64_t entity, uint8_t* mode) = 0;
+  virtual uint64_t EntityHandle(uint64_t entity) = 0;  // EntityHandle_FromEntity 0x34d2ea0
+  // 0x28d2a10([[tm+0x658]+0x50]+0x70, &v, 0x67421fec, 1) with v = 0 before the call: v.
+  virtual float GraphFloat() = 0;
+  virtual bool Request(uint32_t classInfo, const LedgeRequestHead& d) = 0;  // [tm+0x50] vf+0x50(0xb237840, &d)
+};
+
+// The BeamIdle request on `entity` at t (flag 0), typeId = u32 global 0xb2378bc. False without an entity or its
+// 0xb1f8b70 component, else the request's result.
+bool TransitionBeamIdle(uint64_t entity, float t, uint32_t anim, uint32_t flags, float f40, uint32_t typeId,
+                        TransitionBeamIdleEnv& env);
 
 }  // namespace msm2::state

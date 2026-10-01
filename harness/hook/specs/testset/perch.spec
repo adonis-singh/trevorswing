@@ -19,7 +19,8 @@ hook pc_gather 11486e0
   post rec    rax 0xc0
 hook pc_tm6d8 112e540
   pre  regs
-  pre  stk    rsp 0x30
+  pre  stk    rsp 0x38
+  pre  ididle img+0xb2378bc 4
   post regs
 # ---- PerchEnter
 hook pc_pe_enter 134ca10
@@ -203,15 +204,15 @@ hook pc_resolve 34d2d20
   pre  h      rcx 8
   post regs
 hook pc_comp 29bd860
-  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f
+  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f 112e540-112e6de
   pre  regs
   post regs
-  post comp   rax 0x80
+  post comp   rax 0x90
 hook pc_comp2 29bea20
-  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f
+  callers 120a530-120afc4 120d250-120d91a 112e110-112e53f 112e540-112e6de
   pre  regs
   post regs
-  post comp   rax 0x80
+  post comp   rax 0x90
 hook pc_owner 35357e0
   callers 120a530-120afc4 120d250-120d91a
   pre  regs
@@ -283,8 +284,17 @@ hook pc_remap ba4520
   callers 112e110-112e53f
   pre  regs
   post regs
+# TransitionBeamIdle 0x112e540: the entity handle (inside 0x1218970) and the graph float 0x67421fec.
+hook pc_handle 34d2ea0
+  callers 1218970-12189ae
+  pre  regs
+  post out    @rcx 8
+hook pc_getvar 28d2a10
+  callers 112e540-112e6de
+  pre  regs
+  post v      @rdx 4
 hook pc_req 3676d30
-  callers 112e110-112e53f
+  callers 112e110-112e53f 112e540-112e6de
   pre  regs
   pre  data   r8 0x54
   post regs

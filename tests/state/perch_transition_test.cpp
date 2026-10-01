@@ -1,7 +1,8 @@
 // Differential test of HTM vf218 0x112e110, the air states' perch enter (perch.spec pc_tm6d0). Every recorded call
 // is replayed from its TM fields; the hooked callees (the selected record 0x11486e0, the button, the LedgePath
 // component lookups, 0xba4520 and the state request) answer from the recording and must be called in the same order
-// with the same arguments. The decision and the request data must match.
+// with the same arguments. The decision and the request data must match. Also TransitionBeamIdle 0x112e540
+// (pc_tm6d8), the BeamIdle request of PerchEnter and the moves.
 #include <cstdio>
 #include <cstring>
 
@@ -15,7 +16,7 @@ namespace {
 
 uint32_t U(float f) { return __builtin_bit_cast(uint32_t, f); }
 
-constexpr uint32_t kLedgePathComp = 0xae9d900;
+constexpr uint32_t kLedgePathComp = 0xae9d900, kPerchComp = 0xb1f8b70;
 
 struct RecordedEnv final : TransitionPerchEnv {
   const st::Node& c;
@@ -102,7 +103,7 @@ struct RecordedEnv final : TransitionPerchEnv {
     *out = k->post_regs().xmm_f(0);
     return true;
   }
-  bool Request(uint32_t classInfo, const PerchRequest& d) override {
+  bool Request(uint32_t classInfo, const LedgeRequestHead& d) override {
     const st::Node* k = take("pc_req");
     if (!k) return false;
     arg(k, k->pre_regs().rdx, img + classInfo, "class");
@@ -115,6 +116,40 @@ struct RecordedEnv final : TransitionPerchEnv {
     nRequest++;
     return (k->post_regs().rax & 0xff) != 0;
   }
+};
+
+// TransitionBeamIdle 0x112e540 (pc_tm6d8): the perch component, the entity handle, the graph float, the request.
+struct RecordedBeamIdleEnv final : TransitionBeamIdleEnv {
+  RecordedEnv& r;
+  explicit RecordedBeamIdleEnv(RecordedEnv& r) : r(r) {}
+  bool PerchMode(uint64_t entity, uint8_t* mode) override {
+    const st::Node* k = r.peek();
+    if (k && k->name() == "pc_comp2") {
+      r.take("pc_comp2");
+      r.arg(k, k->pre_regs().rcx, entity + 0x58, "entity");
+    } else if ((k = r.take("pc_comp"))) {
+      r.arg(k, k->pre_regs().rcx, entity + 0x80, "entity");
+    }
+    if (!k) return false;
+    r.arg(k, k->pre_regs().rdx, r.img + kPerchComp, "class");
+    if (!k->post_regs().rax) return false;
+    *mode = k->post_dump("comp")[0x87];
+    return true;
+  }
+  uint64_t EntityHandle(uint64_t entity) override {
+    const st::Node* k = r.take("pc_handle");
+    if (!k) return 0;
+    r.arg(k, k->pre_regs().rdx, entity, "entity");
+    return st::load<uint64_t>(k->post_dump("out"));
+  }
+  float GraphFloat() override {
+    const st::Node* k = r.take("pc_getvar");
+    if (!k) return 0.0f;
+    r.arg(k, k->pre_regs().r8 & 0xffffffff, 0x67421fec, "key");
+    r.arg(k, k->pre_regs().r9 & 0xff, 1, "r9");
+    return st::load<float>(k->post_dump("v"));
+  }
+  bool Request(uint32_t classInfo, const LedgeRequestHead& d) override { return r.Request(classInfo, d); }
 };
 
 }  // namespace
@@ -145,8 +180,22 @@ int main(int argc, char** argv) {
       nTrue += got;
       nRecord += env.nRecord, nRequest += env.nRequest;
     }
-    std::fprintf(stderr, "%s: %d calls of vf218 (%d true), %d perch records, %d requests\n",
-                 st::session_name(dir).c_str(), n, nTrue, nRecord, nRequest);
+    int nBeam = 0, nBeamTrue = 0;
+    for (const st::Node* on : tree.calls("pc_tm6d8")) {
+      const ts::Regs& g = on->pre_regs();
+      const auto stk = on->pre_dump("stk");
+      RecordedEnv env(*on, chk, rec.image_base);
+      RecordedBeamIdleEnv benv(env);
+      const bool got = TransitionBeamIdle(g.rdx, g.xmm_f(2), uint32_t(g.r9), st::load<uint32_t>(stk, 0x28),
+                                          st::load<float>(stk, 0x30), st::load<uint32_t>(on->pre_dump("ididle")), benv);
+      if (!env.desync && !env.done()) env.fail("recording has more calls than the port made");
+      chk.eq_u32(got, uint8_t(on->post_regs().rax), "0x112e540 result", on->frame);
+      nBeam++;
+      nBeamTrue += got;
+      nRequest += env.nRequest;
+    }
+    std::fprintf(stderr, "%s: %d calls of vf218 (%d true), %d perch records, %d calls of 0x112e540 (%d true), %d requests\n",
+                 st::session_name(dir).c_str(), n, nTrue, nRecord, nBeam, nBeamTrue, nRequest);
     all.add(chk, st::session_name(dir));
   }
   return all.report();
