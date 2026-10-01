@@ -203,6 +203,37 @@ Batch A 0x139e0e0: vf32 0x139c090(dt) per-phase motion, vf35 0x139caf0 anim para
 (minimum times `+0x4d0`, `+0x4dc`), `+0x4e4`. `0x13a0000(p, check)`: phase is `+0x4c4` or `+0x4d8`
 (time-in-phase gates when `check`); `0x13a0090`: intro group; `0x13a0500`: can launch.
 
+Batch A 0x139e0e0 per processor with `+0x25` bit 0 set and bit 1 clear: vf32(dt * `+0x18`), vf35(`+0x480`),
+vf34(), vf35(new phase) again when vf34 changed `+0x480`, vf33(); then the `+0x100` entity's component
+(ClassInfo 0xae9d900) gets 0xba4e20(comp, hero id). Processor vtable 0x5464540: vf32 +0x100 0x139c090, vf33
++0x108 0x139c5c0, vf34 +0x110 0x139c7c0, vf35 +0x118 0x139caf0, +0x148 0x139d2b0 and +0x150 0x139d570
+(the two arrival handlers). Phases are anim class hashes: `+0x480` = the current one, compared with the
+phase slots `+0x484` (intro), `+0x48c`, `+0x494`, `+0x4a0` (flight), `+0x4b8`, `+0x4c4` (planted), `+0x4d8`.
+0x139ffd0 = `+0x513`. 0x13a0090 (intro group) = phase in {`+0x484`, `+0x48c`, `+0x4b8`} or (`+0x494` and
+!`+0x4e8`).
+
+vf34 0x139c7c0 (phase change). g = `[+0xf0]+0x50` (anim graph); `t` = LayerTime(0) (0x28cc750);
+`done` = `!(g+0xa0 & 1) || (g+0xa8 & 1)`.
+1. `+0x4e1` and phase != `+0x4d8`: `h = 0x28cc260(g, 0x5398d53b)`, `s = h == 0xb5f3b93b`; when `s !=
+   +0x4e0`: alt = `+0x4d8` in {0xa3d840c8, 0x248b8f92}; new = s ? (alt ? 0x248b8f92 : 0xedc42226) :
+   (alt ? 0xa3d840c8 : 0xfbb8c77e); if new != `+0x4d8`: `+0x4d8` = new, 0x139e770; `+0x4e0 = s`.
+2. phase `+0x484`: done or t > `+0x488`: 0x13a1af0. phase `+0x48c`: done: 0x13a1af0. phase `+0x494`: when
+   done or (`+0x4e8` and !`+0x504` and !`+0x505`): `+0x4b8` == 0: StartFlying; else Request(`+0x4b8`, -1),
+   SetInstanceFlag 0xb9381d66 and 0x9de5bef1 on its instance, phase = `+0x4b8`. phase `+0x4b8` and done:
+   StartFlying. phase `+0x4a0` and done: message 0xd351d5b3 (0x2a3eea0, list 0xbb51c20, hero id; +0x138 =
+   `+0x100`, flags |= 0x200); with `+0x50b` and ((0.05 > `+0x4cc` and !`+0x509`) or (`+0x4c4` == 0 and
+   `+0x4d8` != 0)): vf+0x150, else vf+0x148. Else phase `+0x4c4`: !`+0x509`, `+0x50b` and t >= `+0x4cc`:
+   vf+0x150.
+
+vf32 0x139c090 (per-phase motion, dt): `+0x438 = 0`; if `+0x460 > 0`: `+0x460 -= dt`, at or below 0
+0x139e660. By phase: `+0x484`: `+0x4ff` ? 0x13a3e40(dt, &T (vf+0xc0), basis from the target forward's XZ,
+0, `+0x4c0`) : 0x13a4630(dt). `+0x494` / `+0x48c`: `+0x504` ? 0x13a4630 : `+0x505` ? 0x13a4310(dt, 0) :
+0x13a2330(dt). `+0x4b8`: `+0x500` or `+0x484` != 0 ? 0x13a4310(dt, 1) : `+0x4ff` ? 0x13a3e40 (basis from the
+hero-to-target XZ) : 0x13a4630. `+0x4a0`: `+0x2e8` == 0 ? FlightUpdate 0x13a4b10 : TimeInPhase > `+0x4a8` ?
+0x13a3a90(dt, 0) : TimeInPhase < `+0x4ac` ? 0x13a29a0(dt) : (0 >= `+0x4b0` and `+0x2e8` != 2) ? curve
+motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
+Other phases: FlightUpdate.
+
 StartFlying 0x13a12f0: phase `+0x4a0`, calls ZipSpeedSetup 0x139f910, `+0x460 = 0.1`.
 
 ZipSpeedSetup 0x139f910 (high):
