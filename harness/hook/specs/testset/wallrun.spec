@@ -145,6 +145,7 @@ hook wr_cfg_ce90 107ce90
 hook wrx_camxf 2985240 
   pre  regs
   post regs
+  post m      @rdx 64
   callers 1413000-142c000
 hook wrx_ovr_650 145e650 
   pre  regs
@@ -165,6 +166,7 @@ hook wrx_volang 145e3e0
 hook wrx_ovr_0e0 145f0e0 
   pre  regs
   post regs
+  post up     @rdx 4
   callers 1413000-142c000
 hook wrx_markup 33ddbe0 
   pre  regs
@@ -173,22 +175,27 @@ hook wrx_markup 33ddbe0
 hook wrx_lane 146b7c0 
   pre  regs
   post regs
+  post rec    rax 0x10
   callers 1413000-142c000
 hook wrx_sidestep f65510 
   pre  regs
   post regs
+  post rec    rax 0x10
   callers 1413000-142c000
 hook wrx_sidestep2 28a8970 
   pre  regs
   post regs
+  post ent    [rax] 16
   callers 1413000-142c000
 hook wrx_comp_a20 29bea20 
   pre  regs
   post regs
+  post comp   rax 0x380
   callers 1413000-142c000
 hook wrx_comp_860 29bd860 
   pre  regs
   post regs
+  post comp   rax 0x380
   callers 1413000-142c000
 hook wrx_comp_6a0 f656a0 
   pre  regs
@@ -197,6 +204,8 @@ hook wrx_comp_6a0 f656a0
 hook wrx_contacts 351f060 
   pre  regs
   post regs
+  post count  @rdx 4
+  post recs   rax 0x9a0
   callers 1413000-142c000
 hook wrx_assist_980 1138980 
   pre  regs
@@ -217,18 +226,22 @@ hook wrx_anim_ltime 28cc750
 hook wrx_hc_538 425ee0 
   pre  regs
   post regs
+  post rm     @rdx+0x14 12
   callers 1413000-142c000
 hook wrx_mover_190 350d190 
   pre  regs
   post regs
+  pre  v      rdx 12
   callers 1413000-142c000
 hook wrx_mover_2f0 350d2f0 
   pre  regs
   post regs
+  pre  v      rdx 12
   callers 1413000-142c000
 hook wrx_mover_030 350d030 
   pre  regs
   post regs
+  pre  v      rdx 12
   callers 1413000-142c000
 hook wrx_anim_d2480 28d2480 
   pre  regs
@@ -237,8 +250,97 @@ hook wrx_anim_d2480 28d2480
 hook wrx_anim_inst 28b6720 
   pre  regs
   post regs
+  post clip   rax 0x404
   callers 1413000-142c000
 hook wrx_facereq 28c8f30 
   pre  regs
   post regs
+  pre  req    r8 0x1c
+  pre  f      rdx 12
+  post f      @rdx 12
+  callers 1413000-142c000
+# Engine answers the wall run helpers read, for the replay world (WallRunWorld over a recording).
+hook wrx_tis 3673d70
+  post regs
+  callers 1413000-142c000
+hook wrx_tip 3673d20
+  post regs
+  callers 1413000-142c000
+hook wrx_statedt 29ba820
+  post regs
+  callers 1413000-142c000
+hook wrx_pos 29ba760
+  post regs
+  post pos    rax 12
+  callers 1413000-142c000
+hook wrx_clock 34588b0
+  post regs
+  callers 1413000-142c000
+hook wrx_eclock 28a5340
+  post regs
+  callers 1413000-142c000
+# 0x28ce180(hchar, &handle, hash, ...): clip request by hash; 0x28cc150 plays it.
+hook wrx_anim_req 28ce180
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_play 28cc150
+  pre  regs
+  callers 1413000-142c000
+# 0x3256bd0(.., .., hash, out, max, ..) event times; 0x3257000(.., .., hash) range value.
+hook wrx_events 3256bd0
+  pre  regs
+  post regs
+  post ev     @r9 16
+  callers 1413000-142c000
+hook fn_3257000 3257000
+  pre  regs
+  post regs
+  callers 1413000-142c000
+hook wrx_volanim 145eaf0
+  post regs
+  callers 1413000-142c000
+hook wrx_fwd 3967b0
+  post fwd    @rdx+0x20 12
+  callers 1413000-142c000
+hook wrx_inentry 29e1050
+  pre  regs
+  pre  key    rdx 0x18
+  post regs
+  callers 1413000-142c000
+hook wrx_analog 29df9b0
+  pre  regs
+  post regs
+  callers 1413000-142c000
+# StickWorldDirection(out, actor, &mag, &angle, ...): mag and angle are in/out.
+hook wrx_stick 144e060
+  pre  mag    r8 4
+  pre  ang    r9 4
+  post out    @rcx 12
+  post mag    @r8 4
+  post ang    @r9 4
+  callers 1413000-142c000
+hook wrx_inquery 144da50
+  post regs
+  callers 1413000-142c000
+# HeroCameraManager_GetCurrentMatrix (vf+0x80 of component 0xb21fd70) for the lane direction.
+hook wrx_lanecam 1059030
+  post m      @rdx 64
+  callers 1413000-142c000
+hook wrx_wallinfo f331d0
+  pre  n      rdx 12
+  pre  v      r8 12
+  pre  d      r9 12
+  callers 1413000-142c000
+# Motion's message: 0x3093b20(keys, hash) -> index byte, 0x3505730(msg, index, value, size), send 0x3678bf0.
+hook wrx_msgidx 3093b20
+  pre  regs
+  post idx    rax 1
+  callers 1413000-142c000
+hook wrx_msgset 3505730
+  pre  regs
+  pre  val    r8 12
+  callers 1413000-142c000
+hook wrx_send 3678bf0
+  pre  regs
   callers 1413000-142c000
