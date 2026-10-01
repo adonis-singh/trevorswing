@@ -225,3 +225,53 @@ hook veh_contact ea58a0
   post a @rdx 0x40
   post b @r8 0x400
   post c @r9 0x60
+# The vehicle step after the simulator, for the step loop on persistent memory: CAutomobile vf +0x370 0xe0ad80
+# (post-simulation write-back, called by 0x1049b30) and vf +0x378 0xdf1920, the collider integration job 0x1077ec0
+# (all jobs; the vehicle's collider after it) and its per-collider velocity update 0x10768f0 for the vehicle's collider.
+hook veh_post e0ad80
+  when rcx == [[[img+0x434a958]+8]+0xd10]
+  pre regs
+  pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
+  pre veh rcx 0x2000
+  pre veh_50 [rcx+0x50] 0x100
+  pre inst [rcx+0x30] 0x100
+  pre col [[rcx+0x50]+0x50] 0x400
+  post regs
+  post veh @rcx 0x2000
+  post col [[@rcx+0x50]+0x50] 0x400
+  max_calls_per_frame 4
+hook veh_post2 df1920
+  when rcx == [[[img+0x434a958]+8]+0xd10]
+  pre regs
+  pre lvl_inst [[img+0x44696b8]+0x50]+0x30*w[[rcx+0x30]+0x18] 0x30
+  pre veh rcx 0x2000
+  pre veh_50 [rcx+0x50] 0x100
+  pre inst [rcx+0x30] 0x100
+  pre col [[rcx+0x50]+0x50] 0x400
+  pre arg rdx 0x100
+  post regs
+  post veh @rcx 0x2000
+  post col [[@rcx+0x50]+0x50] 0x400
+  max_calls_per_frame 4
+hook veh_coljob 1077ec0
+  pre regs
+  pre job rcx 0x110
+  pre g28d51c0 img+0x28d51c0 0x10
+  pre g2943500 img+0x2943500 0x10
+  pre g481dd60 img+0x481dd60 0x10
+  pre g481fac0 img+0x481fac0 0x20
+  pre g4f06e50 img+0x4f06e50 0x10
+  post regs
+  post col [[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50] 0x400
+  post inst [[[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50]+0x18] 0x60
+  max_calls_per_frame 128
+hook veh_vel 10768f0
+  when rcx == [[[[[img+0x434a958]+8]+0xd10]+0x50]+0x50]
+  pre regs
+  pre col rcx 0x400
+  pre dtv rdx 0x10
+  pre inst [rcx+0x18] 0x60
+  pre arch [[rcx+0x18]+0x10] 0x100
+  pre sleep [rcx+0x20] 0x80
+  post col @rcx 0x400
+  max_calls_per_frame 8

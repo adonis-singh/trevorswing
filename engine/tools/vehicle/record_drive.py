@@ -22,7 +22,10 @@ print("ped", ped, "vehicle", v, gta(f"native SET_PED_INTO_VEHICLE v i:{ped} i:{v
 (REPO / "data/engine/vehicles/live_veh.txt").write_text(v + "\n")
 gta("pad off")
 for s in ("frame", "vehicle"):
-    print(s, re(f"load {REPO}/gta-re/hook/specs/{s}.spec"))
+    r = re(f"load {REPO}/gta-re/hook/specs/{s}.spec")
+    print(s, r)
+    if not r.startswith("ok"):
+        sys.exit(f"load {s}.spec: {r}")
 for lx in (8000, -8000, 0):
     re(f"live 0 0 0 {lx} 0 0 0")
     time.sleep(0.2)
