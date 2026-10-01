@@ -1,0 +1,817 @@
+#include "launch.h"
+
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <stdexcept>
+#include <unordered_map>
+#include <vector>
+
+#include "ledgeworld.h"
+#include "msm2/animgraph.h"
+#include "msm2/launch_driver.h"
+#include "msm2/launch_enter.h"
+#include "msm2/launch_motion.h"
+#include "msm2/launch_proc_enter.h"
+#include "msm2/launch_select.h"
+#include "msm2/ledge.h"
+#include "msm2/math.h"
+#include "perch.h"
+#include "perks.h"
+
+namespace msm2host {
+
+namespace L = msm2::launch;
+namespace lg = msm2::ledge;
+using msm2::Mat3;
+using msm2::Quat;
+
+namespace {
+
+// ---- tuning snapshot (tools/launch_tuning.py) --------------------------------------------------------------
+
+struct ClipData {
+    bool live;
+    float dur;
+    std::map<uint32_t, float> ranges;
+    std::map<uint32_t, std::pair<bool, float>> events;
+    bool hasZip;
+    L::ZipEventPayload zip;
+    bool hasPlant;
+    uint32_t plant;
+    bool hasRoot;
+    Vec3 root;
+};
+
+struct ExitSet {
+    bool present;
+    L::PointLaunchExitDataSet set;
+    L::PointLaunchMomentumExitBoostData momentum[8];
+};
+static_assert(sizeof(L::PointLaunchMomentumExitBoostData[8]) == 0x180);
+
+struct LaunchTuning {
+    L::HeroPointLaunchConfig cfg;
+    uint32_t obstacle;
+    ExitSet sets[3];  // 0x107c920 default, 0x107ddf0 (+0x3a5 bit 3), 0x107d6a0 (+0x3a9 bit 0)
+    alignas(16) uint8_t driver[sizeof(L::ZipToPointLaunchLocal)];
+    alignas(16) uint8_t proc[sizeof(L::ZipToPointLaunch)];
+    std::unordered_map<uint32_t, ClipData> clips;
+};
+
+std::unique_ptr<LaunchTuning> loadLaunchTuning(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("cannot open " + path);
+    std::vector<uint8_t> b;
+    uint8_t chunk[4096];
+    for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) b.insert(b.end(), chunk, chunk + n);
+    fclose(f);
+    size_t o = 0;
+    auto take = [&](void* dst, size_t n) {
+        if (o + n > b.size()) throw std::runtime_error("short launch tuning file " + path);
+        std::memcpy(dst, b.data() + o, n);
+        o += n;
+    };
+    auto u8 = [&] {
+        uint8_t v;
+        take(&v, 1);
+        return v;
+    };
+    auto u32 = [&] {
+        uint32_t v;
+        take(&v, 4);
+        return v;
+    };
+    auto f32 = [&] {
+        float v;
+        take(&v, 4);
+        return v;
+    };
+    char magic[8];
+    take(magic, 8);
+    if (std::memcmp(magic, "TSPL0001", 8) != 0) throw std::runtime_error("bad launch tuning magic " + path);
+    auto t = std::make_unique<LaunchTuning>();
+    take(&t->cfg, sizeof t->cfg);
+    t->obstacle = u32();
+    for (ExitSet& s : t->sets) {
+        s.present = u32() != 0;
+        take(&s.set, sizeof s.set);
+        take(s.momentum, sizeof s.momentum);
+    }
+    take(t->driver, sizeof t->driver);
+    take(t->proc, sizeof t->proc);
+    for (uint32_t n = u32(); n > 0; n--) {
+        const uint32_t hash = u32();
+        ClipData& c = t->clips[hash];
+        c.live = u8() != 0;
+        c.dur = f32();
+        for (uint32_t k = u32(); k > 0; k--) {
+            const uint32_t tag = u32();
+            c.ranges[tag] = f32();
+        }
+        for (uint32_t k = u32(); k > 0; k--) {
+            const uint32_t tag = u32();
+            const bool found = u8() != 0;
+            c.events[tag] = {found, f32()};
+        }
+        c.hasZip = u8() != 0;
+        c.zip.Mode = u8();
+        take(c.zip.Data, 8);
+        c.hasPlant = u8() != 0;
+        c.plant = u32();
+        c.hasRoot = u8() != 0;
+        c.root = {f32(), f32(), f32()};
+    }
+    if (o != b.size()) throw std::runtime_error("trailing bytes in launch tuning file " + path);
+    return t;
+}
+
+[[noreturn]] void unreachable(const char* what) {
+    throw std::logic_error(std::string("HostLaunch: LS has no ") + what);
+}
+
+[[noreturn]] void missing(const char* what, uint32_t clip, uint32_t key) {
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "HostLaunch: snapshot has no %s for clip %#x (key %#x)", what, clip, key);
+    throw std::runtime_error(buf);
+}
+
+Mat4 toMat4(const float (&m)[4][4]) {
+    Mat4 r;
+    std::memcpy(&r, m, sizeof r);
+    return r;
+}
+
+Vec3 pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
+
+Vec3 xformPoint(const Vec3& p, const Mat4& m) {
+    return {p.x * m.r[0].x + p.y * m.r[1].x + p.z * m.r[2].x + m.r[3].x,
+            p.x * m.r[0].y + p.y * m.r[1].y + p.z * m.r[2].y + m.r[3].y,
+            p.x * m.r[0].z + p.y * m.r[1].z + p.z * m.r[2].z + m.r[3].z};
+}
+
+constexpr uint32_t kJump = 0xd69724b0;
+constexpr uint64_t kBendableLine = 0xae9d900;  // ClassInfo the processor OnEnter asks for
+constexpr float k1e30 = 1e30f;
+
+}  // namespace
+
+struct HostLaunch::Impl {
+    std::unique_ptr<LaunchTuning> tun;
+    tslp::LedgeWorld& ledges;
+    HostPerch& perch;
+    msm2::animgraph::Graph& graph;
+    const PerkSet& perks;
+    std::vector<L::LedgePathComponent> comps;  // per path (entity handle - 1)
+
+    alignas(16) L::ZipToPointLaunchLocal d;
+    alignas(16) L::ZipToPointLaunch p;
+    bool live = false;
+    double enterTime = 0.0;
+    L::PointLaunchTD td{};
+    const LaunchFrame* f = nullptr;
+    LaunchHost* host = nullptr;
+    World* world = nullptr;
+    float stepDt = 0.0f;     // dt of the processor step in progress (MoverMove integrates its velocity)
+    Motion out{};            // processor motion of this frame
+    uint32_t lastReq = 0;    // anim of the processor's last graph Request
+    const ClipData* lastEvent = nullptr;  // clip of the last ClipEvent
+
+    // Collision queries: handle (never 0 or 0xffff) -> result, kept until read or two frames old.
+    struct Line {
+        bool hit;
+        Vec3 pos;
+        float frac;
+        uint32_t frame;
+    };
+    std::unordered_map<uint32_t, Line> lines;
+    uint32_t nextHandle = 1;
+
+    Impl(std::unique_ptr<LaunchTuning> tuning, tslp::LedgeWorld& lw, HostPerch& pc, msm2::animgraph::Graph& g,
+         const PerkSet& pk)
+        : tun(std::move(tuning)), ledges(lw), perch(pc), graph(g), perks(pk) {
+        const tslp::View& v = ledges.view();
+        comps.resize(v.header->path_count);
+        for (uint32_t i = 0; i < v.header->path_count; i++) {
+            const tslp::Path& path = v.paths[i];
+            L::LedgePathComponent& c = comps[i];
+            std::memset(&c, 0, sizeof c);
+            c.Flags = uint32_t(path.flags);
+            c.Flags2 = uint32_t(path.flags >> 32);
+            uint8_t* raw = reinterpret_cast<uint8_t*>(&c);
+            std::memcpy(raw + 0x82, &path.material, 2);
+            raw[0x86] = path.flags2 | 0x80;
+            c.Kind = path.perch_type;
+        }
+    }
+
+    bool valid(uint64_t e) const { return e != 0 && e <= comps.size(); }
+    const lg::CurveXform& xform(uint64_t e) const { return ledges.xform(uint32_t(e - 1)); }
+    const lg::CurveXform* curve(uint64_t e) const {
+        return valid(e) && uint8_t(xform(e).f5c >> 24) == 4 ? &xform(e) : nullptr;
+    }
+    static uint32_t entityOf(const L::EntHandle& h) {
+        if (h.w[1] != 0) throw std::logic_error("HostLaunch: entity handle with a high word");
+        return h.w[0];
+    }
+    Vec3 heroPos() const { return pos(f->hero); }
+    float timeInState() const { return float(f->now - enterTime); }
+
+    const ClipData& clip(uint32_t hash) const {
+        auto it = tun->clips.find(hash);
+        if (it == tun->clips.end()) missing("instance", hash, 0);
+        return it->second;
+    }
+
+    uint32_t issue(bool hit, const RayHit& h, const Vec3& a, const Vec3& b) {
+        const float len = msm2::Dist(a, b);
+        const uint32_t handle = nextHandle;
+        nextHandle = nextHandle == 0xfffe ? 1 : nextHandle + 1;
+        lines[handle] = {hit, h.pos, len > 0.0f ? h.dist / len : 0.0f, f->frame};
+        return handle;
+    }
+    // Coll_GetResult: a result only for a query that hit; the caller's handle is released.
+    const Line* result(uint32_t handle) const {
+        auto it = lines.find(handle);
+        return it != lines.end() && it->second.hit ? &it->second : nullptr;
+    }
+    uint32_t sweep(const Vec3& a, const Vec3& b, float r) {
+        RayHit h{};
+        const bool hit = world->sweep(a, b, r, h);
+        return issue(hit, h, a, b);
+    }
+
+    // ---- hero graph ---------------------------------------------------------------------------------------
+    struct GraphQ final : msm2::anim::AnimGraph {
+        Impl& m;
+        explicit GraphQ(Impl& i) : m(i) {}
+        void SetVar(uint32_t hash, float v) override { m.graph.SetVar(hash, v); }
+        float LayerTime(int layer) override { return m.graph.LayerTime(layer); }
+        float LayerDuration(int layer) override { return m.graph.LayerDuration(layer); }
+        float LayerPhase(int layer) override { return m.graph.LayerPhase(layer); }
+        bool NearEnd(float thr, int layer) override { return m.graph.NearEnd(thr, layer); }
+        void Restart(int layer) override { m.graph.Restart(layer); }
+        void SetRate(float rate, int layer) override { m.graph.SetRate(rate, layer); }
+        uint32_t Request(uint32_t anim, float blend) override {
+            m.lastReq = anim;
+            return m.graph.Request(anim, blend);
+        }
+        bool LayerInstance(int layer) override { return m.graph.LayerInstance(layer); }
+        bool HandleInstance(uint32_t handle) override { return m.graph.HandleInstance(handle); }
+        void SetInstanceFlag(uint32_t hash) override { m.graph.SetInstanceFlag(hash); }
+        void TrackerReset() override { m.graph.TrackerReset(); }
+    };
+
+    // ---- transition ---------------------------------------------------------------------------------------
+    struct TmQ final : L::TmQueries {
+        Impl& m;
+        bool requested = false;
+        explicit TmQ(Impl& i) : m(i) {}
+        const L::PerchRecord* Target() override { return m.perch.resolvedTarget(m.f->frame); }
+        const L::PerchRecord* TargetAlt() override { return m.host->TargetAlt(); }
+        bool TransitionPerch(bool same) override { return m.host->TransitionPerch(same); }
+        bool Entity(const L::EntHandle& handle, uint32_t* id, const L::LedgePathComponent** ledge, bool* customLaunch,
+                    L::EntHandle* entity) override {
+            const uint32_t e = entityOf(handle);
+            if (!m.valid(e)) return false;
+            *id = e;
+            *ledge = &m.comps[e - 1];
+            *customLaunch = false;
+            *entity = handle;
+            return true;
+        }
+        bool Trigger(uint32_t hash) override { return m.host->Pressed(hash, 0.2f); }
+        bool Gate() override { return m.host->Gate(); }
+        Vec3 ToLocal(const L::EntHandle& entity, const Vec3& w) override {
+            return xformPoint(w, msm2::Inverse(m.xform(entityOf(entity)).m));
+        }
+        Vec3 ToWorld(const L::EntHandle& entity, const Vec3& l) override {
+            return xformPoint(l, m.xform(entityOf(entity)).m);
+        }
+        L::EntHandle Handle48(bool) override { return L::EntHandle{}; }  // STAND-IN: no plant entity on the host
+        float PerchDist() override { unreachable("TM+0x658 +0x1c0 object"); }
+        uint32_t CustomAnim() override { unreachable("CustomPointLaunch"); }
+        bool CustomModeA() override { unreachable("CustomPointLaunch"); }
+        bool CustomPickA(L::EntHandle*, const Vec3&, const Vec3&) override { unreachable("CustomPointLaunch"); }
+        bool CustomModeB(L::EntHandle*, const Vec3&) override { unreachable("CustomPointLaunch"); }
+        bool CustomModeB2() override { unreachable("CustomPointLaunch"); }
+        bool CustomEntityDist(const L::EntHandle&, const Vec3&, float*) override { unreachable("CustomPointLaunch"); }
+        bool Request(uint32_t cls, const L::PointLaunchTD& t) override {
+            if (cls != L::kClassPointLaunch) return false;  // HeroStatePointLaunchTunnel is not hosted
+            m.td = t;
+            requested = true;
+            return true;
+        }
+        bool RequestLedge(uint32_t, const L::PerchRecord&) override { return false; }  // ScaledAnimToLedge not hosted
+        void ClearTarget() override { L::LockTarget(m.perch.targeting()); }
+        void SetTarget(uint32_t id) override { L::SetForcedId(m.perch.targeting(), id); }
+        void SetTargetOwner() override { unreachable("ScaledAnimToLedge"); }
+        void Sound(uint32_t) override {}  // STAND-IN: no sounds
+    };
+
+    // ---- driver OnEnter -----------------------------------------------------------------------------------
+    struct EnterQ final : L::EnterQueries {
+        Impl& m;
+        explicit EnterQ(Impl& i) : m(i) {}
+        void BaseEnter(L::ZipToPointLaunchLocal& d) override {
+            // StateDriverBase::OnEnter 0x3678b70 -> State::OnEnter 0x3673ab0.
+            const uint8_t f21 = reinterpret_cast<const uint8_t*>(&m.td)[0x21];
+            d.base[0xe8] |= 4;
+            d.base[0xe9] = f21;
+            d.base[0x100] = f21;
+        }
+        uint32_t HandleId(const L::EntHandle& h) override { return entityOf(h); }
+        bool EntityWorld(uint32_t id, Mat4* out) override {
+            if (!m.valid(id)) return false;
+            *out = m.xform(id).m;
+            return true;
+        }
+        uint64_t Entity(uint32_t id) override { return m.valid(id) ? id : 0; }
+        uint64_t Root(uint64_t) override { return 0; }  // LedgePaths have no mover
+        const L::LedgePathComponent* Ledge(uint64_t e) override { return &m.comps[e - 1]; }
+        Vec3 HeroPos() override { return m.heroPos(); }
+        const L::HeroPointLaunchConfig& Config() override { return m.tun->cfg; }
+        const L::CustomPointLaunchComponent* CustomLaunch(uint64_t) override { return nullptr; }
+        bool CustomLaunchSet(const L::CustomPointLaunchComponent&) override { unreachable("CustomPointLaunch"); }
+        void TrackerHint() override { m.host->TrackerHint(); }
+        void Sound(uint32_t) override {}  // STAND-IN: no sounds
+        void HeroSignal() override {}     // STAND-IN: no listener
+        bool MoverSample(float* v) override {
+            *v = m.f->moverSpeed;
+            return true;
+        }
+        void Hint(L::ZipToPointLaunchLocal&) override {}  // STAND-IN: 0x144c390 not ported
+    };
+
+    // ---- driver CheckTransitions -------------------------------------------------------------------------
+    struct ExitQ final : L::ExitQueries {
+        Impl& m;
+        L::QueryEngine& qe;
+        bool left = false;  // a host transition was taken (CheckTransitions may still return 0)
+        ExitQ(Impl& i, L::QueryEngine& e) : m(i), qe(e) {}
+        bool took(bool t) {
+            left |= t;
+            return t;
+        }
+        bool ProcDone() override { return L::ProcDone(m.p); }
+        bool ProcE890() override { return L::ApproachDone(m.p, qe); }
+        uint8_t ProcFfe0() override { return L::ProcF509(m.p); }
+        bool TmToTarget(uint8_t arg) override { return took(m.host->ToTarget(arg)); }
+        bool TmFall(const Vec3& v) override { return took(m.host->Fall(v)); }
+        bool DodgeResult() override { return m.result(m.d.DodgeHandle) != nullptr; }
+        bool PathResult(int i) override { return m.result(m.d.PathHandle[i]) != nullptr; }
+        float PathFrac0() override { return m.result(m.d.PathHandle[0])->frac; }
+        bool ProcFlying() override { return L::IntroGroup(m.p); }
+        float ProcA0() override { return L::TimeToTarget(m.p, qe); }
+        bool Window(int k) override { return L::Window(m.p, k != 0, qe); }
+        bool Tm86e0() override { return m.host->Tm86e0(); }
+        bool PlantedAnim() override { unreachable("TM+0x658 +0x1c0 object (planted anim, +0x3a7 bit 6)"); }
+        bool Proc0fd0() override { return L::WindowEnd(m.p, qe); }
+        bool Tm170(float t) override { return took(m.host->Tm170(t)); }
+        bool TmJump(uint32_t flag) override { return took(m.host->TmJump(flag)); }
+        uint8_t ProcFfc0() override { return L::ProcWindowAlt(m.p); }
+        bool TmLedgePerch(uint32_t mode, float dist) override { return took(m.host->LedgePerch(mode, dist)); }
+        bool TargetActive() override { return m.valid(m.d.TargetId); }
+        void TrackerFallMode0() override { m.host->TrackerFallMode0(); }
+        Vec3 MoverVelocity() override { return m.f->moverVel; }
+        bool Proc0500() override { return L::CanLaunch(m.p, qe); }
+        bool CustomLive() override {
+            if (m.d.ObstacleHandle != 0) unreachable("CustomPointLaunch");
+            return false;
+        }
+        bool CustomActive() override { unreachable("CustomPointLaunch"); }
+        bool CustomHandspring() override { unreachable("CustomPointLaunch"); }
+        bool LandingLive() override {
+            if (m.d.Handle2e0.w[0] != 0 || m.d.Handle2e0.w[1] != 0) unreachable("CustomPointLaunch landing");
+            return false;
+        }
+        bool LandingLedgePath() override { unreachable("CustomPointLaunch landing"); }
+        bool ToLedge(uint32_t) override { unreachable("CustomPointLaunch landing"); }
+        bool ToGround() override { unreachable("CustomPointLaunch handspring"); }
+        bool ToVault() override { unreachable("CustomPointLaunch handspring"); }
+    };
+
+    // ---- driver OnExit ------------------------------------------------------------------------------------
+    struct ExitFxQ final : L::ExitFx {
+        Impl& m;
+        explicit ExitFxQ(Impl& i) : m(i) {}
+        void BaseExit() override {}
+        void EndCameraBehaviour() override {}  // STAND-IN: no HeroCameraManager
+        bool CameraManager() override { return false; }
+        void ResetCameraManager(uint32_t) override {}
+        uint32_t CameraMode() override { return 0; }
+        void TrackerPerch() override {}
+        void CameraF7bfc0() override {}
+        void CameraF7e040() override {}
+        void CameraSet80() override {}
+        uint32_t CameraTarget(int) override { return 0; }
+        void ReleaseCameraTarget(int) override {}
+        void DestroyEntity(uint32_t) override {}
+        void HeroF144c5b0() override {}  // STAND-IN: the hint 0x144c390 / 0x144c5b0 is not ported
+        void Obj60() override {}         // STAND-IN: no listener
+        void ObjA0() override {}
+        void ResetTracker() override { m.host->TrackerReset(); }
+        void Sound(uint32_t) override {}  // STAND-IN: no sounds
+        void TrackerLaunch(float stick, float power) override { m.host->TrackerLaunch(stick, power); }
+        void Obj248F98(float) override {}  // STAND-IN: [cache+0x248] object not on the host
+        void ConsumeJump() override { m.host->Consume(kJump); }
+        bool LaunchSound(uint32_t) override { return false; }  // STAND-IN: no sounds
+        void Focus(float) override {}
+        const uint8_t* TraversalConfig() override { return nullptr; }  // no [cache+0x188] rumble on the host
+        void RumbleA(float) override {}
+        void RumbleB(float) override {}
+        const uint8_t* PointLaunchConfig() override { return nullptr; }  // camera shake needs the camera manager
+        void CameraShake(uint64_t) override {}
+    };
+
+    // ---- driver batch B, exit probe, sounds, fade ------------------------------------------------------
+    struct BatchQ final : L::BatchQueries {
+        Impl& m;
+        L::EnterQueries& enter;
+        BatchQ(Impl& i, L::EnterQueries& e) : m(i), enter(e) {}
+        Mat4 Hero() override { return m.f->hero; }
+        uint32_t DodgeSphere(const Vec3& at, float radius) override { return m.sweep(at, at, radius); }
+        bool ProcFlying() override { return L::IntroGroup(m.p); }
+        bool Window0() override { return L::WindowPhase(m.p); }
+        Mat4 ProcTarget() override { return toMat4(m.p.Target); }
+        Vec3 MoverVelocity() override { return m.f->moverVel; }
+        const lg::CurveXform* TargetPath() override { return m.curve(m.d.TargetId); }
+        float PathClosestT(const lg::CurveXform& x, const Vec3& pt) override {
+            float t;
+            lg::ClosestSplineWorld(x, pt, &t, nullptr, 8);
+            return t;
+        }
+        Vec3 PathTangent(const lg::CurveXform& x, float t) override { return lg::Tangent(x.curve, t); }
+        uint32_t Sweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r); }
+        void EntityMatrices(L::ZipToPointLaunchLocal& d) override { L::UpdateEntityMatrices(d, enter); }
+        void Camera(bool, float) override {}  // STAND-IN: no HeroCameraManager
+    };
+
+    struct MotionQ final : L::MotionWorld {
+        Impl& m;
+        explicit MotionQ(Impl& i) : m(i) {}
+        Mat4 ProcTarget() override { return toMat4(m.p.Target); }
+        bool HitPos(uint32_t h, Vec3* out) override {
+            const Line* l = m.result(h);
+            if (l) *out = l->pos;
+            m.lines.erase(h);
+            return l != nullptr;
+        }
+        uint32_t Sweep(const Vec3& a, const Vec3& b, float r) override { return m.sweep(a, b, r); }
+        bool ProcFlying() override { return L::IntroGroup(m.p); }
+        void Sound(uint32_t) override {}  // STAND-IN: no sounds
+        void SoundParam(uint32_t, uint32_t) override {}
+        void Fade(uint32_t, float) override {}            // STAND-IN: no fade object
+        uint32_t FlightShake() override { return 1; }     // STAND-IN: no HeroCameraManager
+        void ReleaseShake(uint32_t) override {}
+        Vec3 MoverVelocity() override { return m.f->moverVel; }
+        float TimeInState() override { return m.timeInState(); }
+    };
+
+    // ---- processor ----------------------------------------------------------------------------------------
+    struct WarpQ final : L::WarpEngine {
+        Impl& m;
+        explicit WarpQ(Impl& i) : m(i) {}
+        bool HeroAlive() override { return true; }
+        bool HeroMatrix(Mat4* out, Vec3* scale) override {
+            *out = m.f->hero;
+            *scale = {1.0f, 1.0f, 1.0f};
+            return true;
+        }
+        bool Instance(float* phase, float* duration, float* rate) override {
+            const msm2::animgraph::Instance* in = m.graph.Current(0);
+            if (!in) return false;
+            *phase = in->phase;
+            *duration = in->duration;
+            *rate = in->rate;
+            return true;
+        }
+        // STAND-IN: the hero component's root pose (+0x538): flag clear, identity rotation, no translation.
+        const uint8_t* RootPose() override {
+            static const uint8_t* pose = [] {
+                static uint8_t b[0x78] = {};
+                const Quat q{0.0f, 0.0f, 0.0f, 1.0f};
+                std::memcpy(b + 4, &q, sizeof q);
+                return b;
+            }();
+            return pose;
+        }
+        // STAND-IN: root motion linear in time over the fly clip's whole-clip translation, no rotation.
+        L::RootDelta Root(float t0, float t1) override {
+            const ClipData& c = m.clip(m.p.PhaseFly);
+            if (!c.hasRoot) missing("root translation", m.p.PhaseFly, 0);
+            const float k = (t1 - t0) / c.dur;
+            return {{0.0f, 0.0f, 0.0f, 1.0f}, {c.root.x * k, c.root.y * k, c.root.z * k}};
+        }
+    };
+
+    struct ProcQ final : L::ProcEngine {
+        Impl& m;
+        WarpQ warp;
+        explicit ProcQ(Impl& i) : m(i), warp(i) {}
+        Mat4 HeroMatrix() override { return m.f->hero; }
+        float TimeInPhase() override { return m.graph.LayerTime(0); }
+        // !(graph +0xa0 bit 0) || graph +0xa8 bit 0: +0xa0 bit 0 was set on every phase change of dev/launch-19/-20
+        // and +0xa8 bit 0 on the last call of each phase, i.e. the layer 0 clip reached its end.
+        bool LayerDone() override { return m.graph.NearEnd(0.0f, 0); }
+        bool NearEnd(float thr) override { return m.graph.NearEnd(thr, 0); }
+        bool TargetVelocity(Vec3*) override { return false; }  // LedgePaths have no mover
+        float TimeToTarget() override { return L::TimeToTarget(m.p, *this); }
+        bool Layer0Phase(float* phase) override {
+            const msm2::animgraph::Instance* in = m.graph.Current(0);
+            if (!in) return false;
+            *phase = in->prevPhase;
+            return true;
+        }
+        float RequestedDuration() override {
+            const int layer = int(m.graph.data().Class(m.lastReq).layer());
+            const auto& list = m.graph.Layer(layer);
+            if (list.empty()) throw std::logic_error("HostLaunch: RequestedDuration without a requested instance");
+            return list.back()->duration;
+        }
+        void ZipSpeedSetup() override {
+            if (m.p.AltSetup)
+                L::ZipSpeedSetupAlt(m.p, m.heroPos(), m.f->moverVelPlatform);
+            else
+                L::ZipSpeedSetup(m.p, m.tun->cfg, m.heroPos(), 0.0f);  // intercept 0x139e910 is 0 without a mover
+        }
+        void IntroAttach() override {}  // STAND-IN: mover +0x154 bit 0
+        Vec3 MoverVelocity() override { return m.f->moverVel; }
+        bool TrackerVelocity(Vec3*) override { unreachable("tracker velocity source (+0x502)"); }
+        float MoverHeight() override { return m.f->moverHeight; }
+        float MoverF6dc() override { return m.f->moverF6dc; }
+        void PlantedMessages() override {}  // STAND-IN: no listener
+        void WindowDetach() override {}
+        uint8_t TargetKind() override { return m.valid(m.p.TargetHandle) ? m.comps[m.p.TargetHandle - 1].Kind : 0; }
+        void SetGraphHash(uint32_t var, uint32_t value) override { m.graph.SetVarInt(var, int32_t(value)); }
+        void BendableNotify() override { unreachable("BendableLine"); }
+        void WarpInit() override {
+            // Every launch warp init of dev/launch-17..-20 (14) looked up -1 for all four config hashes.
+            L::WarpInitArgs a{};
+            a.Hero = 1;
+            a.Comp = 1;
+            a.Clip = m.p.PhaseFly;
+            for (float& c : a.Config) c = -1.0f;
+            a.Duration = RequestedDuration();
+            a.HasComp = true;
+            a.Complete = false;
+            L::WarpInit(m.p.Warp, a, warp);
+        }
+        void TrackerLedge() override {}  // no tracker ledge reference on LS (the hero never stands on a LedgePath)
+        void GraphFlag() override { m.graph.SetVarInt(0x65df552d, 0); }  // 0x28ceaf0 bool variable
+        void HeroF32780() override { unreachable("BendableLine"); }
+        void ObjSetFlag(uint32_t, bool) override {}  // STAND-IN: no listener
+        bool TrackerPoint(Vec3*) override { unreachable("BendableLine tracker point"); }
+        Quat LayerRootQuat() override { return {0.0f, 0.0f, 0.0f, 1.0f}; }  // STAND-IN: no root motion in the graph
+        void GraphRootPose(Quat* q, Vec3* t) override {                       // STAND-IN: no root motion in the graph
+            *q = {0.0f, 0.0f, 0.0f, 1.0f};
+            *t = {0.0f, 0.0f, 0.0f};
+        }
+        bool IntroProbeHit(L::ZipToPointLaunch&) override { return false; }  // STAND-IN: intro probe not issued
+        float TimeInState() override { return m.timeInState(); }
+        Vec3 GraphRootVelocity() override { return {0.0f, 0.0f, 0.0f}; }  // STAND-IN: until SwingAnim::rootVelocity
+        bool RequestFacing(Vec3* fwd, const L::FacingRequest& r) override {  // STAND-IN: turns at once
+            *fwd = r.Dir;
+            return true;
+        }
+        void ApplyHold(const L::HoldStep& s) override {
+            m.out.disp = s.Vel;
+            m.out.facing = s.Basis.r[2];
+            m.out.setUp = s.SetUp;
+            m.out.up = s.Up;
+        }
+        void HeroMove(const L::FlightStep& s) override {
+            m.out.disp = s.Disp;
+            m.out.facing = s.Facing;
+        }
+        void MoverMove(const L::RootStep& s) override {
+            m.out.disp = {s.Vel.x * m.stepDt, s.Vel.y * m.stepDt, s.Vel.z * m.stepDt};
+            m.out.facing = s.Facing;
+        }
+        // 0x28cc260 reads an int variable; nothing on the host sets 0x5398d53b, and Graph::Var reads an unset
+        // variable as 0 (it aborts on a set int variable until Graph has an int getter).
+        uint32_t GraphHash(uint32_t var) override { return __builtin_bit_cast(uint32_t, m.graph.Var(var)); }
+        bool WindowClipRange(uint32_t clipHash, float* range) override {
+            const ClipData& c = m.clip(clipHash);
+            if (!c.live) return false;
+            auto it = c.ranges.find(0x3bff28c9);
+            if (it == c.ranges.end()) missing("window range", clipHash, 0x3bff28c9);
+            *range = it->second;
+            return true;
+        }
+        void FlightDoneMessage(uint32_t) override {}  // STAND-IN: no listener
+        L::WarpEngine& Warp() override { return warp; }
+        void TargetNotify() override {}     // no BendableLine component on LS LedgePaths
+        void MoverTimeScales() override {}  // STAND-IN: hero component 0xc22b210 not on the host
+    };
+
+    struct PEnterQ final : L::EnterEngine {
+        Impl& m;
+        explicit PEnterQ(Impl& i) : m(i) {}
+        static uint64_t id(const L::Entity* e) { return reinterpret_cast<uint64_t>(e); }
+        void StateEnter() override { m.p.base[0xe8] |= 4; }  // State::OnEnter 0x3673ab0
+        uint32_t HandleId(const L::EntHandle& h) override { return entityOf(h); }
+        uint32_t HeroComp1c() override { return 0; }  // no hero component 0xb262970 on the host
+        const L::Entity* Resolve(uint32_t handle) override {
+            return m.valid(handle) ? reinterpret_cast<const L::Entity*>(uint64_t(handle)) : nullptr;
+        }
+        Mat4 EntityWorld(const L::Entity* e) override { return m.xform(id(e)).m; }
+        bool HasComponent(const L::Entity*, uint64_t classInfo) override {
+            if (classInfo != kBendableLine) throw std::logic_error("HostLaunch: unexpected component query");
+            return false;
+        }
+        const lg::CurveXform* Curve(const L::Entity* e) override { return m.curve(id(e)); }
+        Vec3 CurvePoint(const lg::CurveXform& x, float t) override { return lg::PointWorld(x, t); }
+        float CurveLength(const lg::CurveXform& x) override {  // 0x310ec80
+            return x.curve.samples ? x.curve.samples[x.curve.nsamples - 1] : 0.0f;
+        }
+        Vec3 CurveTangent(const lg::CurveXform& x, float t) override { return lg::Tangent(x.curve, t); }
+        Vec3 ActorPosition() override { return m.heroPos(); }
+        bool BoneLocator(const L::Entity*, uint8_t) override { unreachable("bone locator component"); }
+        bool CustomLaunch(const L::Entity*) override { return false; }
+        void PlatformAttach(uint32_t) override {}
+        uint64_t Mover(const L::Entity*) override { return 0; }
+        void SetObjFlags(uint32_t) override {}  // STAND-IN: no listener
+        void HeroSignal() override {}
+        void MoverFlags() override {}  // STAND-IN: mover +0x77c
+        bool TakeMoverBit18() override { return false; }
+        void TrackerFlag() override {}  // STAND-IN: tracker +0x76f bit 7
+        bool CustomActor(const L::Entity*, uint32_t*) override { return false; }
+        void Effect230() override {}
+        void EnterMessages(const L::Entity*) override {}  // STAND-IN: no listener
+        void LiftFeet() override {}                       // STAND-IN: hero component 0xc22b210 not on the host
+        void ClearTracker8() override {}
+        void PathNotify(const L::Entity*) override {}  // no BendableLine component on LS LedgePaths
+        void HeroCompA0() override {}
+        L::ClipInst Clip(uint32_t hash) override {
+            const ClipData& c = m.clip(hash);
+            return {hash, c.live, c.live ? hash : 0, c.live ? c.dur : 0.0f};
+        }
+        float ClipRange(const L::ClipInst& c, uint32_t tag) override {
+            const ClipData& cd = m.clip(c.Handle);
+            auto it = cd.ranges.find(tag);
+            if (it == cd.ranges.end()) missing("range", c.Handle, tag);
+            return it->second;
+        }
+        bool ClipEvent(const L::ClipInst& c, uint32_t tag, float* time) override {
+            const ClipData& cd = m.clip(c.Handle);
+            auto it = cd.events.find(tag);
+            if (it == cd.events.end()) missing("event", c.Handle, tag);
+            m.lastEvent = &cd;
+            if (!it->second.first) return false;
+            *time = it->second.second;
+            return true;
+        }
+        L::ZipEventPayload ZipPayload() override {
+            if (!m.lastEvent->hasZip) throw std::runtime_error("HostLaunch: snapshot has no zip event payload");
+            return m.lastEvent->zip;
+        }
+        uint32_t PlantPayload() override {
+            if (!m.lastEvent->hasPlant) throw std::runtime_error("HostLaunch: snapshot has no planted payload");
+            return m.lastEvent->plant;
+        }
+        Vec3 ClipRoot(const L::ClipInst& c) override {
+            const ClipData& cd = m.clip(c.Handle);
+            if (!cd.hasRoot) missing("root translation", c.Handle, 0);
+            return cd.root;
+        }
+        void GraphBool(uint32_t hash, bool v) override { m.graph.SetVarInt(hash, v); }  // 0x28ceaf0 bool variable
+    };
+
+    GraphQ graphQ{*this};
+    EnterQ enterQ{*this};
+    ExitFxQ exitFx{*this};
+    BatchQ batchQ{*this, enterQ};
+    MotionQ motionQ{*this};
+    ProcQ procQ{*this};
+    PEnterQ penterQ{*this};
+
+    void begin(const LaunchFrame& fr, LaunchHost* h, World* w) {
+        f = &fr;
+        host = h;
+        world = w;
+    }
+    void end() {
+        f = nullptr;
+        host = nullptr;
+        world = nullptr;
+    }
+    void prune() {
+        for (auto it = lines.begin(); it != lines.end();)
+            it = it->second.frame + 2 <= f->frame ? lines.erase(it) : std::next(it);
+    }
+    const ExitSet& exitSet() const {
+        const int k = (d.Flags3a5 & 8) ? 1 : (d.Flags3a9 & 1) ? 2 : 0;
+        if (!tun->sets[k].present) throw std::runtime_error("HostLaunch: exit data set not in the snapshot");
+        return tun->sets[k];
+    }
+};
+
+HostLaunch::HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch,
+                       msm2::animgraph::Graph& graph, const PerkSet& perks)
+    : m_(std::make_unique<Impl>(loadLaunchTuning(tuningPath), ledges, perch, graph, perks)) {
+    reset();
+}
+
+HostLaunch::~HostLaunch() = default;
+
+void HostLaunch::reset() {
+    m_->live = false;
+    m_->lines.clear();
+    m_->nextHandle = 1;
+}
+
+HostLaunch::Start HostLaunch::start(uint32_t flags, uint32_t arg3, const LaunchFrame& f, LaunchHost& h) {
+    Impl& m = *m_;
+    if (m.live) throw std::logic_error("HostLaunch: start while a launch is active");
+    m.begin(f, &h, nullptr);
+    const L::PerchTargeting& t = m.perch.targeting();
+    const L::TmInputs in{f.trackerSpeed, t.Lock, t.LockReady, t.ForcedId, f.input, false, f.frame};
+    Impl::TmQ q(m);
+    const L::TmOut o = L::TransitionPointLaunch(*f.tm, flags, arg3, in, q);
+    if (!q.requested) {
+        m.end();
+        return o.Ret ? Start::Other : Start::None;
+    }
+    std::memcpy(&m.d, m.tun->driver, sizeof m.d);
+    std::memcpy(&m.p, m.tun->proc, sizeof m.p);
+    m.enterTime = f.now;
+    m.lastEvent = nullptr;
+    L::OnEnter(m.d, m.td, *f.tm, m.enterQ);
+    L::ProcOnEnter(m.p, m.td, m.graphQ, m.procQ, m.penterQ);
+    m.live = true;
+    m.end();
+    return Start::Launch;
+}
+
+bool HostLaunch::check(const LaunchFrame& f, LaunchHost& h) {
+    Impl& m = *m_;
+    if (!m.live) throw std::logic_error("HostLaunch: check without a launch");
+    m.begin(f, &h, nullptr);
+    m.prune();
+    Impl::ExitQ q(m, m.procQ);
+    const L::Exit e = L::CheckExits(m.d, q);
+    bool left = q.left || e == L::Exit::Taken;
+    if (e == L::Exit::Launch) {
+        const ExitSet& s = m.exitSet();
+        const L::LaunchInputs in{&m.tun->cfg,
+                                 &s.set,
+                                 s.momentum,
+                                 nullptr,
+                                 m.perks.exitSpeed(),
+                                 m.perks.has(Perk::PointLaunchBoost),
+                                 f.trackerMomentum,
+                                 m.tun->obstacle != 0,
+                                 false};
+        const L::LaunchOut j = L::LaunchVelocity(m.d, in);
+        if (h.Jump(j)) {
+            h.Consume(kJump);
+            m.d.Flags3a5 |= 2;
+            left = true;
+        }
+    }
+    if (left) {
+        L::OnExit(m.d, 0, m.exitFx);
+        m.live = false;
+    }
+    m.end();
+    return left;
+}
+
+HostLaunch::Motion HostLaunch::motion(const LaunchFrame& f, LaunchHost& h, World& w) {
+    Impl& m = *m_;
+    if (!m.live) throw std::logic_error("HostLaunch: motion without a launch");
+    m.begin(f, &h, &w);
+    m.out = Motion{};
+    m.out.facing = {f.hero.r[2].x, f.hero.r[2].y, f.hero.r[2].z};
+    L::MotionInputs in{};
+    in.HeroPos = m.heroPos();
+    in.Dt = f.dt;
+    in.StickDir = f.stickDir;
+    in.StickMag = f.stickMag;
+    in.Pressed = __builtin_bit_cast(uint32_t, m.d.PressTimer) == __builtin_bit_cast(uint32_t, k1e30) &&
+                 h.Pressed(kJump, 0.1f);
+    const L::MotionTm tm = L::UpdateMotion(m.d, m.p, in, m.motionQ);
+    if ((m.p.base[0x25] & 3) == 1) {
+        m.stepDt = f.dt * m.p.TimeScale;
+        L::BatchStep(m.p, f.dt, m.graphQ, m.procQ);
+    }
+    m.out.tmA56 = tm.A56;
+    m.out.tm9c = tm.F9c;
+    m.end();
+    return m.out;
+}
+
+void HostLaunch::batchB(const LaunchFrame& f, World& w) {
+    Impl& m = *m_;
+    if (!m.live) throw std::logic_error("HostLaunch: batchB without a launch");
+    m.begin(f, nullptr, &w);
+    L::BatchB(m.d, f.dt, m.batchQ);
+    m.end();
+}
+
+bool HostLaunch::active() const { return m_->live; }
+const L::ZipToPointLaunchLocal& HostLaunch::driver() const { return m_->d; }
+const L::ZipToPointLaunch& HostLaunch::processor() const { return m_->p; }
+
+}  // namespace msm2host

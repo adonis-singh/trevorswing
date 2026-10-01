@@ -83,4 +83,11 @@ const PerchRecord* ResolvedTarget(PerchTargeting& t, uint32_t frame, bool debugH
   return t.Target.Selected ? &t.Target : nullptr;
 }
 
+void LockTarget(PerchTargeting& t) {
+  if (!t.Target.Selected) return;
+  t.LockId = t.Target.Id;
+  t.Lock = 1;
+  t.LockF94 = 0.5f;
+}
+
 }  // namespace msm2::launch

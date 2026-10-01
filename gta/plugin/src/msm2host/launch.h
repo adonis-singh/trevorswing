@@ -1,0 +1,134 @@
+// MSM2 point launch on the host (HeroStateZipToPointLaunch), all port code (port/launch): the entry
+// TM_TransitionPointLaunch 0x111cb10 over HostPerch's resolved target, the driver OnEnter 0x13a5300 and the
+// processor OnEnter vf11 0x1399e70, and the launch frame. Measured frame order (dev/launch-19/-20, docs/re/
+// pointlaunch.md):
+//   entry frame:  previous state's CheckTransitions -> start() [perch update inside Target(); driver OnEnter,
+//                 then processor OnEnter] -> motion()
+//   launch frame: check() (true: left, OnExit ran) or motion() ... -> HostPerch::frame() -> batchB()
+// motion() = driver UpdateMotion 0x13ab400 (exit probe, fade, sounds), then batch A 0x139e0e0 (processor
+// BatchStep: vf32 per-phase motion, vf35, vf34 phase change, vf33 play rate). check() = CheckTransitions
+// 0x13a5ae0: the exits, then the launch block (LaunchVelocity, ObstacleAdjust, the HeroStateJump request).
+// batchB() = batch B 0x13a8b30 (dodge clear sphere, path clear tests, entity matrices, camera request); MSM2
+// runs it between the perch setup and the perch issue, both of which resolve at issue time here, so it runs
+// after HostPerch::frame(). Collision queries resolve at issue time over World::sweep and are read on a later
+// frame, as in MSM2. Configs, the driver and processor images and the clip table come from a snapshot of MSM2
+// recordings (gta/plugin/tools/launch_tuning.py).
+//
+// Not MSM2 here (each marked STAND-IN in launch.cpp): the camera behaviour and the flight shake (no
+// HeroCameraManager on the host), the fade object, sounds, the hero signals and messages, the hint 0x144c390,
+// the intro probe, the plant entity (td +0x48), the graph root pose and velocity (anim-blend's
+// SwingAnim::rootVelocity when it lands) and the clips' root motion (linear over the whole-clip translation of
+// the snapshot's clip table). LS targets are static LedgePaths: no CustomPointLaunch, BendableLine, bone
+// locators or moving target (TargetVelocity false, intercept 0); the paths that need them throw. The exits to
+// states the host does not run (PointLaunchTunnel, ScaledAnimToLedge) decline.
+// MSM2 space; call inside GameMxcsr. No GTA natives: the standalone engine links this file too.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "msm2/launch.h"
+#include "msm2/launch_tm.h"
+#include "traversal.h"
+
+namespace msm2::animgraph {
+class Graph;
+}
+namespace tslp {
+class LedgeWorld;
+}
+
+namespace msm2host {
+
+class HostPerch;
+class PerkSet;
+
+// What the launch reads from the hero, the input and the HeroTransitionManager this frame.
+struct LaunchFrame {
+    double now;
+    float dt;
+    uint32_t frame;              // frame counter 0xc10e708
+    Mat4 hero;                   // hero world matrix (feet origin)
+    Vec3 moverVel;               // MoverStandard GetVelocity, excludePlatform 1
+    Vec3 moverVelPlatform;       // excludePlatform 0 (ZipSpeedSetupAlt)
+    float moverSpeed;            // HeroMoverManager vf26 0x350bac0(0.2, 1, 0): speed over the last 0.2 s
+    float moverHeight;           // fmin(0x35139b0(mover), mover +0x6e0)
+    float moverF6dc;             // mover +0x6dc
+    Vec3 stickDir;               // StickWorldDirection 0x144e060 (dead zone 0.02)
+    float stickMag;
+    msm2::launch::TmFields* tm;  // HTM +0x6e0..+0xa30: hero matrix, velocity, flags, the transition's frame
+    float trackerSpeed;          // HeroTraversalTracker +0x328
+    float trackerMomentum;       // 0xf2f7b0: max(tracker +0x338, +0x334)
+    // Input object +0xba80, 0x210 bytes: the button prompt slots the transition reads (slots 4 and 0xe hold the
+    // id of the target they prompt for).
+    const uint8_t* input;
+};
+
+// The host side the launch calls back into: the hero's input, the tracker and the transitions out. A transition
+// returning true means the host has left the launch state.
+class LaunchHost {
+public:
+    virtual ~LaunchHost() = default;
+    virtual bool Pressed(uint32_t action, float window) = 0;  // 0x1056720(input, action, window, 0, 0)
+    virtual void Consume(uint32_t action) = 0;                // 0x1056b90(input, action)
+    virtual bool Gate() = 0;                                  // 0x1139300(HTM, 0)
+    virtual bool TransitionPerch(bool same) = 0;              // HTM vf+0x460 (perch record type 0x14)
+    // 0x1148210([[HTM+0x658]+0x258]): the perch record the zip crest's targeting holds (flags bit 10), or null.
+    virtual const msm2::launch::PerchRecord* TargetAlt() = 0;
+    // 0x119fac0(driver, HeroStateJump 0xb245e90, data): jump data 0x12dec80, jump type +0x91 = 0x2c (0x12df2d0),
+    // +0x58 Vel.y, +0x5c HorzSpeed, +0x60 RiseGravity, +0x64 FallGravity, +0x2c Anim, +0x74 1.0, +0x94 |= 8 with
+    // FlagF4, direction Facing (0x12ded50 with up (0, 1, 0)).
+    virtual bool Jump(const msm2::launch::LaunchOut& j) = 0;
+    virtual bool Fall(const Vec3& vel) = 0;               // HTM +0xb0 TransitionFall 0x1103dc0(&vel, 1, 0)
+    virtual bool TmJump(uint32_t flag) = 0;               // HTM +0xe0 TM_TransitionJump(0.2, 0, 0, flag, 0, 0, -1, -1)
+    virtual bool Tm170(float t) = 0;                      // HTM +0x170 0x1108b50(t)
+    virtual bool Tm86e0() = 0;                            // 0x11386e0(HTM)
+    virtual bool ToTarget(uint8_t arg) = 0;               // HTM +0x478 0x1120dd0(target entity, arg)
+    virtual bool LedgePerch(uint32_t mode, float dist) = 0;  // HTM +0x6d8 0x112e540(target entity, dist, 0, mode, 0)
+    virtual void TrackerHint() = 0;                       // OnEnter: 0xf32fd0(tracker, 1), tracker +0x76e |= 0x10
+    virtual void TrackerFallMode0() = 0;                  // 0xf329f0(tracker, 0, 0, 0)
+    // OnExit after a launch: SetReleaseBlend(1, 1), SetJumpBlend(-1, 1), SetF3d0(1), SetF3d8(1), 0xf32450(stick,
+    // power).
+    virtual void TrackerLaunch(float stick, float power) = 0;
+    virtual void TrackerReset() = 0;                      // OnExit: 0xf32fd0(tracker, 0), tracker +0x76e &= 0xef
+};
+
+class HostLaunch {
+public:
+    HostLaunch(const std::string& tuningPath, tslp::LedgeWorld& ledges, HostPerch& perch,
+               msm2::animgraph::Graph& graph, const PerkSet& perks);
+    ~HostLaunch();
+    // Mode entry: no launch active, no collision queries pending.
+    void reset();
+
+    enum class Start { None, Launch, Other };
+    // TM_TransitionPointLaunch 0x111cb10 (HTM +0x400, flags, arg3). Launch: the transition requested the launch
+    // state and both OnEnters ran (then motion() this frame). Other: it took a transition through `h` (perch).
+    // Callers and flags: swing CheckTransitions (0, point id), air states (0x100010, 0), the zip crest (0x601, 0),
+    // wall run (0x4000, 0), air tricks (0x100010, 0).
+    Start start(uint32_t flags, uint32_t arg3, const LaunchFrame& f, LaunchHost& h);
+    // CheckTransitions 0x13a5ae0. true: a transition was taken through `h` and OnExit 0x13a6ba0 ran.
+    bool check(const LaunchFrame& f, LaunchHost& h);
+    struct Motion {
+        Vec3 disp;      // hero displacement this frame (HeroState_Move / MoverStandard_Move velocity * dt / hold)
+        Vec3 facing;    // hero forward
+        bool setUp;     // the hold set the mover up axis (0x3509be0)
+        Vec3 up;
+        uint8_t tmA56;  // HTM +0xa56 (0x113a4c0)
+        float tm9c;     // HTM +0x9c (0x113a470)
+    };
+    // UpdateMotion 0x13ab400, then batch A 0x139e0e0.
+    Motion motion(const LaunchFrame& f, LaunchHost& h, World& w);
+    // Batch B 0x13a8b30 (after HostPerch::frame()).
+    void batchB(const LaunchFrame& f, World& w);
+
+    bool active() const;
+    const msm2::launch::ZipToPointLaunchLocal& driver() const;
+    const msm2::launch::ZipToPointLaunch& processor() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace msm2host

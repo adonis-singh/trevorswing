@@ -1,0 +1,246 @@
+// GTA host point launch (gta/plugin/src/msm2host/launch.{h,cpp}) on Linux: HostPerch picks the target over the LS
+// LedgePaths (data/gta/ledgepaths/gta_ledgepaths.tslp, perch.tpt), HostLaunch runs the transition, both OnEnters
+// and the launch frames with the snapshot data/gta/tuning/launch.tpl (gta/plugin/tools/launch_tuning.py) and the
+// hero graph data/anim/graph/peter.tsag. No collision (every sweep is clear).
+//
+// Scenarios as perch_host: every 7th roof-edge path (perch type 3), both sides of its middle point, the hero
+// 14 m out and 8 m below facing it. Frames at 30 Hz in MSM2 order: graph Advance, check() (or start() on the
+// first frame after the target resolves), motion() (the hero moves by its displacement and turns to its
+// facing; the mover velocity is the last displacement over dt), HostPerch::frame(), batchB(). The jump is pressed once the processor reaches the window phase.
+// Checked: no host query throws; every started launch reaches the launch jump within 6 s, with a finite
+// velocity, the hero within 1.5 m of the target point; two runs give the same driver and processor bytes.
+// Printed: scenarios, launches started, jumps, the largest hero-to-target distance at the jump.
+// Usage: launch_host <file.tslp> <perch.tpt> <launch.tpl> <peter.tsag>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <vector>
+
+#include "launch.h"
+#include "ledgeworld.h"
+#include "msm2/animgraph.h"
+#include "perch.h"
+#include "perks.h"
+#include "recording.h"
+
+using msm2::Mat4;
+using msm2::Vec3;
+using namespace msm2::launch;
+
+namespace {
+
+constexpr uint32_t kJump = 0xd69724b0;
+
+struct ClearWorld final : msm2host::World {
+  void gather(Vec3, float, std::vector<msm2host::Volume>&) override {}
+  bool ray(Vec3, Vec3, msm2host::RayHit&) override { return false; }
+  bool sweep(Vec3, Vec3, float, msm2host::RayHit&) override { return false; }
+  Mat4 entityTransform(int) override { throw std::logic_error("no entities"); }
+  void spheres(Vec3, float, std::vector<const tsvol::Record*>&) override {}
+};
+
+Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+Vec3 add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+Vec3 mul(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+float len(Vec3 a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
+Vec3 norm(Vec3 a) { return mul(a, 1.0f / len(a)); }
+Vec3 cross(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+Vec3 pos(const tslp::Point& p) { return {p.pos[0], p.pos[1], p.pos[2]}; }
+
+void put(TargetingView& v, size_t off, Vec3 a, float w) {
+  const float f[4] = {a.x, a.y, a.z, w};
+  std::memcpy(reinterpret_cast<uint8_t*>(&v) + off, f, sizeof f);
+}
+
+// The context snapshot 0x11414b0 as perch_host lays it out.
+TargetingView makeView(Vec3 hero, Vec3 heroFwd, Vec3 cam, Vec3 look) {
+  TargetingView v{};
+  const Vec3 up{0.0f, 1.0f, 0.0f};
+  put(v, 0x00, {heroFwd.z, 0.0f, -heroFwd.x}, 0.0f);
+  put(v, 0x10, up, 0.0f);
+  put(v, 0x20, heroFwd, 0.0f);
+  put(v, 0x30, hero, 1.0f);
+  const Vec3 f = norm(sub(look, cam));
+  const Vec3 s = norm(cross(up, f));
+  const Vec3 u = cross(f, s);
+  put(v, 0x40, s, 0.0f);
+  put(v, 0x50, u, 0.0f);
+  put(v, 0x60, f, 0.0f);
+  put(v, 0x70, cam, 1.0f);
+  const float basis[9] = {s.x, u.x, f.x, s.y, u.y, f.y, s.z, u.z, f.z};
+  std::memcpy(v.Basis, basis, sizeof basis);
+  put(v, 0xa4, s, 0.0f);
+  put(v, 0xb4, u, 0.0f);
+  put(v, 0xc4, f, 0.0f);
+  v.Origin = add(hero, {0.0f, 1.1f, 0.0f});
+  v.Forward = norm({-s.z, 0.0f, s.x});
+  v.OverrideAngle = 62.0f;
+  v.MinHeight = -1e30f;
+  return v;
+}
+
+Mat4 heroMatrix(Vec3 p, Vec3 fwd) {
+  const Vec3 f = norm({fwd.x, 0.0f, fwd.z});
+  Mat4 m{};
+  m.r[0] = {f.z, 0.0f, -f.x, 0.0f};
+  m.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+  m.r[2] = {f.x, 0.0f, f.z, 0.0f};
+  m.r[3] = {p.x, p.y, p.z, 1.0f};
+  return m;
+}
+
+// The hero's side: the jump press, an open gate and the jump transition. TM_TransitionJump (the air exit offered
+// every flight frame) and TM +0x170 decline as the TM does without their input; the other exits fail the test.
+struct Host final : msm2host::LaunchHost {
+  bool press = false;
+  bool jumped = false;
+  LaunchOut jump{};
+  bool Pressed(uint32_t action, float) override { return action == kJump && press; }
+  void Consume(uint32_t action) override {
+    if (action == kJump) press = false;
+  }
+  bool Gate() override { return true; }
+  bool TransitionPerch(bool) override { throw std::logic_error("perch record transition"); }
+  const PerchRecord* TargetAlt() override { throw std::logic_error("TargetAlt with flags 0"); }
+  bool Jump(const LaunchOut& j) override {
+    jump = j;
+    jumped = true;
+    return true;
+  }
+  bool Fall(const Vec3&) override { throw std::logic_error("fall exit"); }
+  bool TmJump(uint32_t) override { return false; }
+  bool Tm170(float) override { return false; }
+  bool Tm86e0() override { return false; }
+  bool ToTarget(uint8_t) override { throw std::logic_error("TM +0x478 exit"); }
+  bool LedgePerch(uint32_t, float) override { throw std::logic_error("ledge perch exit"); }
+  void TrackerHint() override {}
+  void TrackerFallMode0() override {}
+  void TrackerLaunch(float, float) override {}
+  void TrackerReset() override {}
+};
+
+struct Stats {
+  uint64_t scenarios = 0, started = 0, jumps = 0;
+  float worst = 0.0f;
+};
+
+Stats run(const char* perchTpt, const char* launchTpl, const char* tsag, tslp::LedgeWorld& world,
+          std::vector<uint8_t>& out) {
+  const tslp::View& v = world.view();
+  msm2host::HostPerch perch(perchTpt, world);
+  msm2::animgraph::Graph graph(msm2::animgraph::Data::Load(tsag), [](int) { return 0; });
+  const msm2host::PerkSet perks = msm2host::PerkSet::parse("none");
+  msm2host::HostLaunch launch(launchTpl, world, perch, graph, perks);
+  ClearWorld cw;
+  Stats st;
+  uint32_t frame = 1000;
+  double now = 100.0;
+  const float dt = 1.0f / 30.0f;
+  for (uint32_t i = 0; i < v.header->path_count; i += 7) {
+    const tslp::Path& path = v.paths[i];
+    if (path.perch_type != 3 || path.point_count < 2) continue;
+    const uint32_t k = path.point_count / 2;
+    const Vec3 p = pos(v.points[path.first_point + k]);
+    const Vec3 q = pos(v.points[path.first_point + (k == path.point_count - 1 ? k - 1 : k + 1)]);
+    const Vec3 t = sub(q, p);
+    const Vec3 n = norm({t.z, 0.0f, -t.x});
+    for (float side : {1.0f, -1.0f}) {
+      Vec3 hero = add(add(p, mul(n, 14.0f * side)), {0.0f, -8.0f, 0.0f});
+      Vec3 fwd = mul(n, -side);
+      perch.reset();
+      launch.reset();
+      st.scenarios++;
+      Host h;
+      TmFields tm{};
+      uint8_t input[0x210] = {};
+      input[6] = 1;  // input +0xba86: the transition's prompt test passes without a slot
+      Vec3 target{};
+      Vec3 vel{};  // hero velocity over the last frame (the mover's)
+      for (int f = 0; f < 200; f++, frame++, now += dt) {
+        graph.Advance(dt);
+        const Mat4 H = heroMatrix(hero, fwd);
+        std::memcpy(tm.Hero, &H, sizeof H);
+        msm2host::LaunchFrame lf{};
+        lf.now = now;
+        lf.dt = dt;
+        lf.frame = frame;
+        lf.hero = H;
+        lf.moverVel = vel;
+        lf.moverVelPlatform = vel;
+        lf.moverSpeed = len(vel);
+        lf.tm = &tm;
+        lf.input = input;
+        if (launch.active()) {
+          h.press = WindowPhase(launch.processor());
+          if (launch.check(lf, h)) break;
+        } else if (f >= 4) {
+          const auto r = launch.start(0, 0, lf, h);
+          if (r == msm2host::HostLaunch::Start::Other) throw std::logic_error("start took another transition");
+          if (r == msm2host::HostLaunch::Start::None) break;
+          st.started++;
+          const Mat4& T = *reinterpret_cast<const Mat4*>(launch.processor().Target);
+          target = {T.r[3].x, T.r[3].y, T.r[3].z};
+        }
+        if (launch.active()) {
+          const msm2host::HostLaunch::Motion mo = launch.motion(lf, h, cw);
+          hero = add(hero, mo.disp);
+          vel = mul(mo.disp, 1.0f / dt);
+          if (std::fabs(mo.facing.x) + std::fabs(mo.facing.z) > 1e-4f) fwd = mo.facing;
+        }
+        const Vec3 cam = add(sub(hero, mul(norm({fwd.x, 0.0f, fwd.z}), 3.0f)), {0.0f, 1.5f, 0.0f});
+        const TargetingView view = makeView(hero, norm({fwd.x, 0.0f, fwd.z}), cam, p);
+        msm2host::PerchFrame pf{&view, hero, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.5f, dt, frame};
+        perch.frame(pf, cw);
+        if (launch.active()) launch.batchB(lf, cw);
+      }
+      const auto* db = reinterpret_cast<const uint8_t*>(&launch.driver());
+      const auto* pb = reinterpret_cast<const uint8_t*>(&launch.processor());
+      out.insert(out.end(), db, db + sizeof(ZipToPointLaunchLocal));
+      out.insert(out.end(), pb, pb + sizeof(ZipToPointLaunch));
+      if (st.started == st.jumps) continue;
+      if (!h.jumped) {
+        std::fprintf(stderr, "path %u side %+.0f: launch started but no jump (phase %#x)\n", i, side,
+                     launch.processor().Phase);
+        std::abort();
+      }
+      const LaunchOut& j = h.jump;
+      if (!std::isfinite(j.Vel.x) || !std::isfinite(j.Vel.y) || !std::isfinite(j.Vel.z)) {
+        std::fprintf(stderr, "path %u: jump velocity not finite\n", i);
+        std::abort();
+      }
+      const float d = len(sub(hero, target));
+      if (!(d <= 1.5f)) {
+        std::fprintf(stderr, "path %u side %+.0f: hero %.2f m from the target at the jump\n", i, side, d);
+        std::abort();
+      }
+      st.worst = std::fmax(st.worst, d);
+      st.jumps++;
+    }
+  }
+  return st;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 5) return 2;
+  ts::set_game_mxcsr();
+  std::ifstream f(argv[1], std::ios::binary);
+  const std::vector<char> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  tslp::LedgeWorld world(file.data());
+  std::vector<uint8_t> a, b;
+  const Stats st = run(argv[2], argv[3], argv[4], world, a);
+  run(argv[2], argv[3], argv[4], world, b);
+  if (a != b) {
+    std::fprintf(stderr, "two runs differ\n");
+    std::abort();
+  }
+  std::printf("launch_host: %llu scenarios, %llu launches started, %llu jumps, hero at most %.3f m from the target "
+              "at the jump, state bytes equal over two runs\n",
+              (unsigned long long)st.scenarios, (unsigned long long)st.started, (unsigned long long)st.jumps,
+              st.worst);
+  return 0;
+}

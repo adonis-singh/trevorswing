@@ -86,4 +86,9 @@ void Resolve(PerchTargeting& t, uint32_t frame, bool debugHits, SweepQueries& q)
 // 0x10c0f10.
 const PerchRecord* ResolvedTarget(PerchTargeting& t, uint32_t frame, bool debugHits, SweepQueries& q);
 
+// 0x10c1e10 (the launch TM's "clear target"): with a target set, LockId = its Id, Lock = 1, LockF94 = 0.5.
+void LockTarget(PerchTargeting& t);
+// 0x10c4590.
+inline void SetForcedId(PerchTargeting& t, uint32_t id) { t.ForcedId = id; }
+
 }  // namespace msm2::launch
