@@ -791,6 +791,7 @@ private:
         move_ = s().releaseAuto ? Move::SwingJump : Move::SwingRelease;
         zip_.stateChanged(ZipState::SwingJump);
         air_.enterSwingJump(*jumpReq_, airFrame());
+        anim_.jumpEnter(*jumpReq_);
         airMotion();
     }
 

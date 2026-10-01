@@ -23,6 +23,10 @@
 #include "msm2/animgraph.h"
 #include "traversal.h"
 
+namespace msm2::state {
+struct SwingJumpRequest;
+}
+
 namespace msm2host {
 
 // Hero answers of SwingProc_InitAnim 0x132b040 (msm2/anim_initanim.h).
@@ -48,6 +52,9 @@ public:
     virtual void tag(uint32_t key, uint32_t value) = 0;
     // The hero graph runtime (HostLaunch requests, probes and reads its instances and clip events).
     virtual msm2::animgraph::Graph& heroGraph() = 0;
+    // HeroStateJump_OnEnter 0x12db620's hero graph part for the swing's release (port/state/fall_proc_enter.cpp):
+    // the request's flag variables, then its class (SwingChooseReleaseAnim's) on layer 0 unless layer 0 plays it.
+    virtual void jumpEnter(const msm2::state::SwingJumpRequest& r) = 0;
     // Whole-clip root translation of clip `key`: its root track's last sample minus its first, hero space. Throws on
     // a clip with no root track.
     virtual msm2::Vec3 clipRoot(uint32_t key) const = 0;

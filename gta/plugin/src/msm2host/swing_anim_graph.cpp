@@ -1,6 +1,7 @@
 #include "swing_anim_graph.h"
 
 #include "msm2/animgraph_initanim.h"
+#include "msm2/state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,10 +60,11 @@ GraphSwingAnim::GraphSwingAnim(const std::string& dir)
     };
     while (std::getline(f, line)) {
         std::istringstream s(line);
-        std::string cls, clip, var, frames, xVar, xs, leanVar, leans, modes;
-        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> modes;
-        if (modes.empty()) throw std::runtime_error("peter_clips.tsv: old format, rerun anim/bake_classes.py");
-        baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), hexes(modes)};
+        std::string cls, clip, var, frames, xVar, xs, leanVar, leans, modes, xInt;
+        s >> cls >> clip >> var >> frames >> xVar >> xs >> leanVar >> leans >> modes >> xInt;
+        if (xInt.empty()) throw std::runtime_error("peter_clips.tsv: old format, rerun anim/bake_classes.py");
+        baked_[hex(cls)] = {clip, hex(var), hex(xVar), floats(xs), floats(leans), hex(leanVar), xInt == "1",
+                            hexes(modes)};
     }
     std::ifstream r(dir + "/peter_root.tsr", std::ios::binary);
     char magic[8];
@@ -133,6 +135,18 @@ struct InitEnv final : ag::GraphInitAnimEnv {
 
 }  // namespace
 
+void GraphSwingAnim::jumpEnter(const msm2::state::SwingJumpRequest& r) {
+    // 0x28db0d0 on layer 0's current instance: these variables stop binding into it. STAND-IN: the 0x28daca0 calls
+    // (0xe2e03384, 0x6db5aa73) and the 0x28ce990 tag from the tracker's variable table are not hosted.
+    if (graph_.LayerInstance(0))
+        for (uint32_t h : {0x9cd7d442u, 0xe205dc76u, 0xe2320803u, 0xf8d44865u}) graph_.SetInstanceFlag(h);
+    graph_.SetVarInt(0xe205dc76, (r.flags >> 3) & 1);
+    graph_.SetVarInt(0xe2320803, (r.flags >> 4) & 1);  // SwingRelease_Mirror
+    const ag::Instance* cur = graph_.Current(0);
+    if (cur && cur->cls->hash() == r.anim) return;
+    graph_.Request(r.anim, cur ? 1.0f : 0.0f);
+}
+
 void GraphSwingAnim::initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in,
                               const InitAnimHero& hero) {
     InitEnv env(graph_, hero);
@@ -167,9 +181,23 @@ void GraphSwingAnim::corners(const Baked& b, ClipPlay& out) const {
         std::snprintf(f, sizeof f, "_f%08x", mode);
         set += f;
     }
-    auto name = [&](int xi, size_t li) {
-        return set + (b.xVar ? "_x" + pct(b.xs[xi]) : std::string()) + "_l" + pct(b.leans[li]);
+    auto name = [&](size_t xi, size_t li) {
+        return set + (b.xVar ? "_x" + pct(b.xs[xi]) : std::string()) +
+               (b.leanVar ? "_l" + pct(b.leans[li]) : std::string());
     };
+    if (!b.leanVar && !b.xVar) {
+        out.clips[0] = out.clips[1] = out.clips[2] = set;
+        out.weights[0] = 1, out.weights[1] = out.weights[2] = 0;
+        return;
+    }
+    auto [i, u] = b.xVar ? cell(b.xs, b.xInt ? float(graph_.VarInt(b.xVar)) : graph_.Var(b.xVar))
+                         : std::pair<size_t, float>{0, 0.0f};
+    if (!b.leanVar) {
+        out.clips[0] = name(i, 0);
+        out.clips[1] = out.clips[2] = name(i + 1, 0);
+        out.weights[0] = 1 - u, out.weights[1] = u, out.weights[2] = 0;
+        return;
+    }
     auto [j, v] = cell(b.leans, graph_.Var(b.leanVar));
     if (!b.xVar) {
         out.clips[0] = name(0, j);
@@ -177,7 +205,6 @@ void GraphSwingAnim::corners(const Baked& b, ClipPlay& out) const {
         out.weights[0] = 1 - v, out.weights[1] = v, out.weights[2] = 0;
         return;
     }
-    auto [i, u] = cell(b.xs, graph_.Var(b.xVar));
     if (u + v <= 1) {
         out.clips[0] = name(i, j), out.clips[1] = name(i + 1, j), out.clips[2] = name(i, j + 1);
         out.weights[0] = 1 - u - v, out.weights[1] = u, out.weights[2] = v;

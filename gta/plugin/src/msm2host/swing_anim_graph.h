@@ -34,12 +34,13 @@ public:
     void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) override;
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
+    void jumpEnter(const msm2::state::SwingJumpRequest& r) override;
     msm2::Vec3 clipRoot(uint32_t key) const override;
 
     const msm2::animgraph::Graph& hero() const { return graph_; }
     // The newest layer-0 instance (the current request). Throws when layer 0 is empty, on a class with no baked clip
     // or on a fall mode the class's clip groups have no entry for. Other states' classes (fall, zip, ...) have no
-    // baked clips: only the swing reads this.
+    // baked clips: only the swing and the release after it read this.
     ClipPlay current() const;
     // GraphRootVelocity (graph +0x54c) for HostLaunch: layer 0's instances' Graph::RootVelocity over the clips'
     // root tracks (peter_root.tsr), each weighted by its blend weight times (1 - weight) of every newer instance; hero space per second. Throws on a clip
@@ -52,7 +53,8 @@ private:
         uint32_t phaseVar;  // 0: instance phase
         uint32_t xVar;      // 0: Lean grid only
         std::vector<float> xs, leans;
-        uint32_t leanVar;
+        uint32_t leanVar;   // 0: X grid only (both 0: one clip)
+        bool xInt;          // X is an int variable (a select index)
         std::vector<uint32_t> fallModes;  // clip sets per kFallMode value; empty: one set
     };
     void corners(const Baked& b, ClipPlay& out) const;

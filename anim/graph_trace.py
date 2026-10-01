@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "harness"))
 import recording  # noqa: E402
 
 SWING_LO, SWING_HI = 0x1329F00, 0x132F400  # HeroStateSwing processor code (tests/animgraph/graph_test.cpp)
-CELL = re.compile(r"^(.*?)(?:_x(-?\d+))?_l(-?\d+)$")
+CELL = re.compile(r"^(.*?)(?:_x(-?\d+))?(?:_l(-?\d+))?$")
 
 
 GRAPH = ROOT / "data/anim/graph"
@@ -91,7 +91,10 @@ def pre_calls(sdir: Path, names: set[str]):
 
 
 def msm2(sdir: Path) -> dict[int, tuple[str, float | None, float | None]]:
-    """recording frame -> (class name lowercased, X or None, Lean or None), from the first layer-0 swing request on."""
+    """recording frame -> (class name lowercased, X or None, Lean or None), from the first layer-0 swing request on.
+    The class is the latest recorded layer-0 request on the swing's graph (the swing processor's, or another
+    state's entry request such as the jump OnEnter's release class); int variables (SwingRelease_Mirror) read
+    None."""
     grid, layer = baked(), layers()
     names = {int(h, 16): n.lower() for h, n in (l.rstrip("\n").split("\t") for l in open(GRAPH / "peter_classes.tsv"))}
     by_frame: dict[int, list] = {}
@@ -100,27 +103,31 @@ def msm2(sdir: Path) -> dict[int, tuple[str, float | None, float | None]]:
     graph, cls, var, out = None, None, {}, {}
     for f in sorted(by_frame):
         for n, r, ret in by_frame[f]:
-            if n == "anim_request" and SWING_LO <= ret < SWING_HI:
-                graph = r["rcx"]
-                if layer[r["r8"] & 0xFFFFFFFF] == 0:
+            if n == "anim_request":
+                if SWING_LO <= ret < SWING_HI:
+                    graph = r["rcx"]
+                if graph is not None and r["rcx"] == graph and layer[r["r8"] & 0xFFFFFFFF] == 0:
                     cls = r["r8"] & 0xFFFFFFFF
             elif n == "anim_setvar" and graph is not None and r["rcx"] == graph:
                 var[r["rdx"] & 0xFFFFFFFF] = struct.unpack_from("<f", r["xmm"][2])[0]
         if cls is None:
             continue
         xv, lv = grid.get(cls, (0, 0))
-        out[f] = (names[cls], var.get(xv) if xv else None, var.get(lv) if lv else None)
+        out[f] = (names.get(cls, f"class {cls:08x}"), var.get(xv) if xv else None, var.get(lv) if lv else None)
     return out
 
 
-def gta(row: dict) -> tuple[str, float | None, float] | None:
-    """Plugin CSV row -> (clip set, X or None, Lean), or None when no graph blend plays."""
+def gta(row: dict) -> tuple[str, float | None, float | None] | None:
+    """Plugin CSV row -> (clip set, X or None, Lean or None), or None when no graph blend plays."""
     if row["anim_blend"] == "-":
         return None
     cells = [CELL.match(c).groups() for c in row["anim_blend"].split("|")]
     w = [float(v) for v in row["anim_weights"].split("|")]
-    x = None if cells[0][1] is None else sum(wi * int(c[1]) for wi, c in zip(w, cells)) / 100
-    return re.sub(r"_f[0-9a-f]{8}$", "", cells[0][0]), x, sum(wi * int(c[2]) for wi, c in zip(w, cells)) / 100
+
+    def axis(i):
+        return None if cells[0][i] is None else sum(wi * int(c[i]) for wi, c in zip(w, cells)) / 100
+
+    return re.sub(r"_f[0-9a-f]{8}$", "", cells[0][0]), axis(1), axis(2)
 
 
 def label(t: tuple[str, float | None, float | None]) -> str:

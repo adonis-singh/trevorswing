@@ -60,7 +60,7 @@ class Graph:
     def __init__(self, bl, cls, sk, tags=()):
         self.bl, self.sk, self.tags = bl, sk, set(tags)
         b, blob = bl.blob(cls)
-        self.nodes = parse(bl, blob, b[7])
+        self.nodes = parse(bl, blob, b[5])
         starts = sorted(self.nodes)
         self.binding = {}
         for h, _, fields in variables(blob, b[7], b[6]):
@@ -95,16 +95,25 @@ class Graph:
             self.clips[name] = (q, t, z)
         return self.clips[name]
 
-    def duration_clip(self, k):
-        """The clip whose timeline the node follows (BiBlend duration byte: 2 = branch A, 3 = branch B)."""
+    def duration_clip(self, k, var):
+        """The clip whose timeline the node follows (BiBlend duration byte: 2 = branch A, 3 = branch B; a select its
+        selected child)."""
         n = self.nodes[k]
         if n["type"] == 1:
             return self.clip(n["clip"])
         if n["type"] == 2:
-            return self.duration_clip(n["a"] if n["sync"] == 2 else n["b"])
+            return self.duration_clip(n["a"] if n["sync"] == 2 else n["b"], var)
         if n["type"] == 5:
-            return self.duration_clip(n["children"][0])
-        return self.duration_clip(n["child"])
+            return self.duration_clip(n["children"][0], var)
+        if n["type"] == 9:
+            return self.duration_clip(self.selected(k, var), var)
+        return self.duration_clip(n["child"], var)
+
+    def selected(self, k, var):
+        """A select node's child: its bound index variable (0 when unbound) clamped to the children (0x28dd240)."""
+        n = self.nodes[k]
+        b = self.binding.get((k, 0x2c))
+        return n["children"][min(max(int(var[b]) if b else 0, 0), len(n["children"]) - 1)]
 
     def sample(self, label, phase):
         q, t, _ = self.clip(label)
@@ -133,6 +142,8 @@ class Graph:
                 return self.eval(n["children"][i + int(u)], var)
             a, b = self.eval(n["children"][i], var), self.eval(n["children"][i + 1], var)
             return Pose(nlerp(a.q, b.q, u), (1 - u) * a.t + u * b.t)
+        if n["type"] == 9:
+            return self.eval(self.selected(k, var), var)
         if n["type"] == 10:
             return mirror(self.sk, self.eval(n["child"], var))
         raise ValueError(n)
@@ -145,7 +156,7 @@ def mirror(sk, p):
 
 def bake(g, node, var):
     """Evaluates node over the frames of its duration clip; phase-bound variables named 'phase' follow the frame."""
-    _, _, src = g.duration_clip(node)
+    _, _, src = g.duration_clip(node, var)
     f = len(src["rot"])
     q = np.empty((f, len(g.sk.names), 4))
     t = np.empty((f, len(g.sk.names), 3))

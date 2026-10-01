@@ -4,20 +4,19 @@ playback (gta/plugin/src/msm2host/anim.cpp).
 Usage: data/venv/bin/python anim/bake_classes.py
 
 Each class is evaluated from its root node with anim/bake_swing.py's evaluator over the frames of its duration
-clip, on a grid over Lean (every class) and the class's other blend variable X (Twist, Swing_Angle or Flop, when
-it has one): one clip per grid point. Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar);
+clip, on a grid over Lean (when the class binds it) and the class's other variable X (Twist, Swing_Angle or Flop
+blending, or the release classes' SwingRelease_Mirror select index, when it has one): one clip per grid point. Swing_Time and Swing_Angle2 follow the frame (as in trevorswing@swingvar);
 every other variable is 0.5. The plugin blends the three clips of the grid triangle holding the graph's (X, Lean)
 with barycentric weights; for classes whose clips follow Swing_Time it plays them at that graph variable, for the
 others at the layer phase. Clip groups pick the entry whose tags all match the actor tags (kAny matches
 anything), the most specific one first, else the group's first entry; variant 0. The actor tags are
-kIndex=kIndexOne and the fall mode: classes with clip groups keyed by kFallMode are baked once per fall mode that
-every such group of the class has (the game re-resolves the groups when the actor's fall mode changes), the others
-with kFallModeAirPose.
+kIndex=kIndexOne and the fall mode: classes with clip groups keyed by kFallMode are baked once per fall mode (the
+game re-resolves the groups when the actor's fall mode changes), the others with kFallModeAirPose.
 
-Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_f<fall mode hash>][_x<X%>]_l<Lean%>) and
+Writes data/anim/ycd/trevorswing@class.ycd (clips <lower-case class>[_f<fall mode hash>][_x<X%>][_l<Lean%>]) and
 data/anim/graph/peter_clips.tsv: class hash, clip prefix, phase variable hash (0 = layer time), frames, X variable
-hash (0 = none), X grid values, Lean variable hash, Lean grid values, fall mode hashes ("-" = baked with AirPose
-only; values comma-separated, hashes hex).
+hash (0 = none), X grid values, Lean variable hash (0 = none), Lean grid values, fall mode hashes ("-" = baked
+with AirPose only), 1 if X is an int variable ("-" = empty list; values comma-separated, hashes hex).
 """
 import os
 import struct
@@ -37,8 +36,13 @@ FALL_MODES = {"kFallModeAirPose": 0xc2b934e1, "kFallModeAirPoseAggro": 0x1740f59
 
 # Layer-0 classes the swing processor (0x1329f00..0x132f400) requests: those in the test set and dev anim sessions
 # (anim/graph_trace.py), the full class names of hero_swinganimconfig's SwingAnimList, and InitAnim's constants
-# (port/anim/swing_initanim.cpp: the jerk-fall swings Web_Swing_FastFall_*).
-CLASSES = """Web_Swing_FastFall_RH Web_Swing_FastFall_LH Web_Swing_FastFall_2RH Web_Swing_Kick_2LH_Cross
+# (port/anim/swing_initanim.cpp: the jerk-fall swings Web_Swing_FastFall_*). Then the release classes
+# SwingChooseReleaseAnim 0x1338120 returns (port/state/swing_release_anim.cpp, and swing_exit.cpp's straight-down
+# Web_Swing_Hang_ToFall), which the jump state's OnEnter requests after a release.
+CLASSES = """Web_Swing_Release Web_Swing_Release_Low Web_Swing_Release_High Web_Swing_Release_Mid_Long
+Web_Swing_Release_ToGround Web_Swing_Jump Web_Swing_Jump_Low Web_Swing_Jump_High Web_Swing_Jump_Mid_Long
+Web_Swing_Fastfall_Loop_LH_Release_Back Web_Swing_Fastfall_Loop_RH_Release_Back Web_Swing_Hang_ToFall
+Web_Swing_FastFall_RH Web_Swing_FastFall_LH Web_Swing_FastFall_2RH Web_Swing_Kick_2LH_Cross
 Web_Swing_Kick_2LH_Pull Web_Swing_Kick_LH_Inverted_A Web_Swing_Kick_LH_Spin_C Web_Swing_Kick_RH_Inverted_A
 Web_Swing_Kick_RH_Inverted_B Web_Swing_Kick_RH_Spin_C Web_Swing_Jump_Mid_8_ReSwing_Intro
 Web_Swing_Jump_Mid_8_ReSwing_Kick Web_Swing_Jump_Mid_7_ReSwing_Intro Web_Swing_Jump_Mid_7_ReSwing_Kick
@@ -68,14 +72,11 @@ class ClassGraph(Graph):
 
 
 def fall_modes(g):
-    """Fall modes that every clip group of the class keyed by kFallMode has an entry for; [] if none is keyed."""
-    sets = []
-    for n in g.nodes.values():
-        if n["type"] == 1 and n["clip"].startswith("class "):
-            modes = {v for tags, _ in g.bl.group(n["clip"].removeprefix("class ")) for k, v in tags if k == "kFallMode"}
-            if modes:
-                sets.append(modes)
-    return sorted(set.intersection(*sets), key=FALL_MODES.get) if sets else []
+    """Every fall mode if a clip group of the class is keyed by kFallMode (groups without an entry for the mode
+    resolve to their kAny entry or first entry, as in the game), else []."""
+    keyed = any(k == "kFallMode" for n in g.nodes.values() if n["type"] == 1 and n["clip"].startswith("class ")
+                for tags, _ in g.bl.group(n["clip"].removeprefix("class ")) for k, _ in tags)
+    return sorted(FALL_MODES, key=FALL_MODES.get) if keyed else []
 
 
 FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/anim.md section 5)
@@ -83,7 +84,9 @@ FRAME_VARS = ("Swing_Time", "Swing_Angle2")  # equal to the swing's phase (docs/
 
 # Grid values. Flop steps at 0.5 (the flop groups switch clips there), so both sides are baked.
 LEANS = (0.0, 0.25, 0.5, 0.75, 1.0)
-X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0)}
+X_GRID = {"Twist": (0.0, 0.5, 1.0), "Swing_Angle": (0.0, 0.5, 1.0), "Flop": (0.0, 0.49, 0.5, 1.0),
+          "SwingRelease_Mirror": (0, 1)}
+INDEX_VARS = {"SwingRelease_Mirror"}  # int variables selecting a child (type 9 index), set by the jump OnEnter
 
 
 def variables(g, grid):
@@ -93,8 +96,9 @@ def variables(g, grid):
 
 
 def x_var(g):
-    """The class's blend variable besides Lean: the first of X_GRID bound to a 1-D blend input, else None."""
-    blend = {name for (k, off), name in g.binding.items() if g.nodes[k]["type"] == 5 and off == 0x30}
+    """The class's blend variable besides Lean: the first of X_GRID bound to a 1-D blend input or a select index,
+    else None."""
+    blend = {name for (k, off), name in g.binding.items() if (g.nodes[k]["type"], off) in ((5, 0x30), (9, 0x2c))}
     return next((v for v in X_GRID if v in blend), None)
 
 
@@ -117,32 +121,33 @@ def main():
         b, _ = bl.blob(name)
         assert b[12] == 0, f"{name}: layer {b[12]}"
         g = ClassGraph(bl, name, rt.src, ACTOR_TAGS)
-        assert "Lean" in g.binding.values(), name
         clip = name.lower()
         xv = x_var(g)
         xs = X_GRID[xv] if xv else (None,)
+        leans = LEANS if "Lean" in g.binding.values() else (None,)
         modes = fall_modes(g)
         for mode in modes or (None,):
             if mode:
                 g = ClassGraph(bl, name, rt.src, ACTOR_TAGS | {"kFallMode": mode})
             for x in xs:
-                for lean in LEANS:
-                    grid = {"Lean": lean} | ({xv: x} if xv else {})
+                for lean in leans:
+                    grid = ({"Lean": lean} if lean is not None else {}) | ({xv: x} if xv else {})
                     cname = (clip + (f"_f{FALL_MODES[mode]:08x}" if mode else "") + (f"_x{pct(x)}" if xv else "")
-                             + f"_l{pct(lean)}")
+                             + (f"_l{pct(lean)}" if lean is not None else ""))
                     baked = bake(g, g.root, variables(g, grid))
                     sources.append((cname, baked, f"class {name} {mode or ''} {grid}", False))
         pv = phase_var(g)
         rows.append((b[0], clip, inv[pv] if pv else 0, len(baked["rot"]), inv[xv] if xv else 0,
-                     xs if xv else (), inv["Lean"], [FALL_MODES[m] for m in modes]))
+                     xs if xv else (), xv in INDEX_VARS, inv["Lean"] if leans[0] is not None else 0,
+                     leans if leans[0] is not None else (), [FALL_MODES[m] for m in modes]))
     retarget.build(rt, DICT, sources)
     out = os.path.join(REPO, "data/anim/graph/peter_clips.tsv")
     with open(out, "w") as f:
-        for h, clip, pv, frames, xh, xs, lh, fm in rows:
+        for h, clip, pv, frames, xh, xs, xi, lh, ls, fm in rows:
             xl = ",".join(f"{x:g}" for x in xs) or "-"
+            ll = ",".join(f"{v:g}" for v in ls) or "-"
             fl = ",".join(f"{m:08x}" for m in fm) or "-"
-            f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t"
-                    f"{','.join(f'{v:g}' for v in LEANS)}\t{fl}\n")
+            f.write(f"{h:08x}\t{clip}\t{pv:08x}\t{frames}\t{xh:08x}\t{xl}\t{lh:08x}\t{ll}\t{fl}\t{int(xi)}\n")
     print(f"{out}: {len(rows)} classes, {len(sources)} clips")
 
 

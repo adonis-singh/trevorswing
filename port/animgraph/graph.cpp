@@ -189,6 +189,13 @@ float Graph::Var(uint32_t hash) const {
   return Bits(it->second.bits);
 }
 
+int32_t Graph::VarInt(uint32_t hash) const {
+  auto it = vars_.find(hash);
+  if (it == vars_.end()) return 0;
+  if (it->second.type != 0) Fail("float variable read as int:", hash);
+  return int32_t(it->second.bits);
+}
+
 void Graph::Bind(Instance& in) const {
   if (in.flags & kFrozen) return;
   const ClassDef& c = *in.cls;
