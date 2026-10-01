@@ -327,6 +327,19 @@ side, right with `+0x246`, else random bit 15 of 0x307ec20). Step = 11.667 deg (
 Collision API: 0x2c00900 sweep / 0x2c006d0 ray `(mgr, u32* out handle, params, from*, to* [rsp+0x28],
 radius [rsp+0x30])`; 0x2beea10(handle*) -> result (consumes the handle); hit i at `[res] + i*0x40`: `+0x4`
 flags (0x2bf1880), `+0x8` entity (24 bits + table tag), `+0x18` position (0x2bf1a40); 0x2bf17e0 -> entity id.
+Bit 8 of the flags is water: on the 19:57 test set every bit-8 hit is 0x120 with no entity (corners_turns:
+2,779 at y = -3.0; web_wings: 4 at y 104.674), and no hit has flags 0. Only the probes 0x114d3c0 skip
+water; the fallback grid takes any hit. The host's `RayHit::water` carries the bit.
+
+**Platform callbacks** (per frame, before CheckTransitions; port `ProcPlatformMoved` / `DriverPlatformMoved`):
+processor HeroStateWebZip_BatchB 0x1392610 and driver HeroStateWebZipLocal_BatchB 0x1395ad0 (states* rcx,
+count edx) skip a state unless `+0x25 & 3 == 1`. The platform is `0x35139d0(mover)`; q = 0x3534300 (yaw),
+`target = Platform_TransformPoint 0x3533c10(target)`, the vectors `RotateVector 0x31297d0(v, q)`: processor
+target `+0x144`, rotated `+0x150 / +0x15c / +0x188`; driver target `+0x2a4`, rotated `+0x2b0 / +0x2bc / +0x2c8
+/ +0x2d4`. The driver batch first calls 0x29ba030(drv, 0xb2551c0, 3, dt * drv+0x18) and 0x119fae0(drv) (base
+state); 0x13973d0 and 0x13977e0 are the same transform as functions. 0x3534250 (processor batch, result unused)
+is a getter. Recorded on the 19:57 web_wings: the target rises with the platform for the last 3 frames of the
+zip at 6474.
 
 Aim with `+0x1503f` (= 0xf310d0(tracker, 0): `tracker+0x770 & 0x18`, or `1e-4 < tracker+0x314`): 0x1457950
 (port `StickCone`, oracle-tested on 4M inputs): forward = NormXZ_MaxZ0X(camera row 2); `a =

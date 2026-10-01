@@ -225,6 +225,37 @@ struct Locks {
   }
 };
 
+// The batch callbacks' platform: 0x35139d0(mover) -> platform, its yaw 0x3534300(platform, &q) and
+// Platform_TransformPoint 0x3533c10(platform, &out, &p) answer the original and the port alike. The driver
+// batch's base-state calls 0x29ba030 / 0x119fae0 do nothing.
+struct Plats : zip::ZipPlatform {
+  alignas(16) static inline uint8_t platform[0x100];
+  static inline const void* mover;
+  static inline Quat q;
+  static inline Vec3 shift;
+  static inline uint64_t lookups;
+  static Vec3 point(const Vec3& p) { return {p.x + shift.x, p.y * shift.y, p.z - shift.z}; }
+  static MSABI void* Lookup(const void* m) {
+    if (m != mover) __builtin_trap();
+    lookups++;
+    return platform;
+  }
+  static MSABI Quat* Yaw(const void* p, Quat* out) {
+    if (p != platform) __builtin_trap();
+    *out = q;
+    return out;
+  }
+  static MSABI Vec3* Point(const void* p, Vec3* out, const Vec3* in) {
+    if (p != platform) __builtin_trap();
+    *out = point(*in);
+    return out;
+  }
+  static MSABI void Base4(void*, uint64_t, uint64_t, float) {}
+  static MSABI void Base1(void*) {}
+  Quat PlatformYaw() override { return q; }
+  Vec3 PlatformPoint(const Vec3& p) override { return point(p); }
+};
+
 void redirect(pe::Image& exe, uint64_t rva, uint64_t to) {
   uint8_t* at = (uint8_t*)exe.va(rva);
   at[0] = 0x48, at[1] = 0xb8, at[10] = 0xff, at[11] = 0xe0;  // movabs rax, to; jmp rax
@@ -650,6 +681,63 @@ int main() {
               "camera Z overrides, %llu shakes), %llu mismatches -> %s\n",
               (unsigned long long)NE, (unsigned long long)nevent, (unsigned long long)nclamp, (unsigned long long)nsling,
               (unsigned long long)ntweak, (unsigned long long)nshake, (unsigned long long)bad, bad ? "FAIL" : "PASS");
+  fails += bad;
+
+  // Platform callbacks: processor batch 0x1392610 and driver batch 0x1395ad0 on random state bytes, the live
+  // flags +0x25 mostly 1, unit and random yaws.
+  redirect(exe, 0x35139d0, (uint64_t)&Plats::Lookup);
+  redirect(exe, 0x3534300, (uint64_t)&Plats::Yaw);
+  redirect(exe, 0x3533c10, (uint64_t)&Plats::Point);
+  redirect(exe, 0x29ba030, (uint64_t)&Plats::Base4);
+  redirect(exe, 0x119fae0, (uint64_t)&Plats::Base1);
+  using Batch = MSABI void (*)(void**, int, float);
+  const Batch proc_batch = (Batch)exe.va(0x1392610), drv_batch = (Batch)exe.va(0x1395ad0);
+  alignas(16) static uint8_t plat_cache[0x100], plat_mover[0x10];
+  Plats::mover = plat_mover;
+  const uint64_t pm = (uint64_t)plat_mover, pcache = (uint64_t)plat_cache;
+  std::memcpy(plat_cache + 0xf8, &pm, 8);
+  const uint64_t NP = 400000;
+  uint64_t nlive = 0;
+  bad = 0;
+  for (uint64_t i = 0; i < NP; i++) {
+    const bool proc = i & 1;
+    const uint8_t flags = g.r() % 4 ? 1 : (uint8_t)g.r();
+    const bool live = (flags & 3) == 1;
+    Plats::q = g.r() & 1 ? AxisAngle(g.v(), 3.0f * g.f()) : Quat{g.f(), g.f(), g.f(), g.f()};
+    Plats::shift = g.v();
+    Plats w;
+    const uint64_t looked = Plats::lookups;
+    bool same_bytes;
+    if (proc) {
+      zip::WebZipProc p;
+      auto* b = (uint8_t*)&p;
+      for (size_t k = 0; k < sizeof p; k++) b[k] = (uint8_t)g.r();
+      std::memcpy(b + 0xf0, &pcache, 8);
+      b[0x25] = flags;
+      zip::WebZipProc o = p;
+      void* list[2] = {&p, nullptr};  // the loop reads the next entry for its prefetch
+      proc_batch(list, 1, g.f());
+      if (live) zip::ProcPlatformMoved(o, w);
+      same_bytes = std::memcmp(&p, &o, sizeof p) == 0;
+    } else {
+      zip::WebZipDrv d;
+      auto* b = (uint8_t*)&d;
+      for (size_t k = 0; k < sizeof d; k++) b[k] = (uint8_t)g.r();
+      std::memcpy(b + 0x128, &pcache, 8);
+      b[0x25] = flags;
+      zip::WebZipDrv o = d;
+      void* list[2] = {&d, nullptr};  // the loop reads the next entry for its prefetch
+      drv_batch(list, 1, g.f());
+      if (live) zip::DriverPlatformMoved(o, w);
+      same_bytes = std::memcmp(&d, &o, sizeof d) == 0;
+    }
+    nlive += live;
+    if ((!same_bytes || (Plats::lookups != looked) != live) && bad++ < 10)
+      std::printf("platform %llu (%s, flags %02x): %s\n", (unsigned long long)i, proc ? "processor" : "driver", flags,
+                  same_bytes ? "platform looked up on a skipped state" : "state differs");
+  }
+  std::printf("zip_oracle_platform: %llu checks (%llu live), %llu mismatches -> %s\n", (unsigned long long)NP,
+              (unsigned long long)nlive, (unsigned long long)bad, bad ? "FAIL" : "PASS");
   fails += bad;
   return fails ? 1 : 0;
 }

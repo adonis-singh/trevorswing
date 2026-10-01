@@ -5,19 +5,19 @@
 - Swarm agent `zip-port` (was workstream `port-zip`): MSM2 web-zip port, the HeroTraversalTracker functions the
   zip calls, and the GTA host web zip. Owns `port/zip/`, `port/include/msm2/zip*.h`, `tests/zip/`,
   `harness/hook/specs/testset/zip.spec`, `harness/pads/testset/zip_*`, `harness/testset/zip_*.json`,
-  `docs/re/webzip.md`, this log, `gta/plugin/src/msm2host/zip.{h,cpp}`, `gta/plugin/tools/zip_tuning.py`, and
+  `docs/re/webzip.md`, this log, `gta/plugin/tools/zip_tuning.py`, and
   `port/include/msm2/tracker.h`, `port/tracker/{fall_mode,momentum}.cpp`, `tests/tracker/tracker_test.cpp`,
-  `harness/hook/specs/testset/tracker.spec`. swing-host owns `ported.cpp` / `air.cpp` (HostZip is wired there;
-  a1d7674 added the tracker arguments with the file free).
+  `harness/hook/specs/testset/tracker.spec`. Since the 20:50 reassignment swing-host integrates the GTA host:
+  `gta/plugin/src/msm2host/*` (HostZip in `zip.{h,cpp}` included) and `ported.cpp` / `air.cpp` are its files;
+  host changes go to it as patches on the board.
 - Lock: none held. Recording: `data/scratch/port-zip/record_when_free.sh <session> <pad> <hero> [<spec> ...]`
   (waits for the lock; start it as a background shell job, nohup does not survive). Pads:
   `harness/pads/testset/zip_wall.pad`, `zip_fan.pad`, `web_zip.pad`.
-- Build privately: `data/scratch/port-zip/mybuild.sh <targets>` (other agents' modified files replaced by
-  HEAD); binaries in `data/scratch/port-zip/build/tests/`. Check `grep -iE "error|FAILED"` on its output.
-  Before posting a commit: `tools/headcheck.sh`.
+- Worktree `data/worktrees/zip-port` (branch zip-port, since the 23:00 cutover): build and commit there, queue with
+  `tools/merge.sh`. Host patches for swing-host: `data/scratch/port-zip/*.patch`.
 - Tests: zip_enter, zip_driver, zip_check, zip_exit, zip_motion, zip_probes, zip_target, zip_td, zip_oracle,
-  zip_mgr, zip_ctx, zip_ctxnum, zip_perch, zip_lcrest, zip_host (HostZip chained over a session), zip_stick_lock
-  (HostStickLock; sessions with zip.spec `stk_*`, dev/zip_back and later), crest_host (LS scenarios), tracker
+  zip_mgr, zip_ctx, zip_ctxnum, zip_perch, zip_lcrest, zip_platform (platform callbacks; sessions with zip.spec
+  `zip_pbatch`, after 9b03fe03), zip_host (HostZip chained over a session), zip_stick_lock (HostStickLock; sessions with zip.spec `stk_*`, dev/zip_back and later), crest_host (LS scenarios), tracker
   (tests/tracker). All run on `tests/testset.txt` except crest_host (LS files).
 - dev/tracker-1 (web_zip pad, Miles, 04:20) is the only session with tracker.spec and the first with both the
   manager hooks and the context head/tail dumps: zip_host and tracker pass on it with 0 mismatches.
@@ -35,8 +35,7 @@
 - HeroStateLedgeCrest (webzip.md 1.3): port `port/zip/ledge_crest.cpp` / `msm2/zip_ledge_crest.h`, host
   `HostLedgeCrest` (zip.h). zip_oracle runs the original 0xf3ba10, 0x1216e50 and 0x12171e0 with 0xfa5300,
   MoverStandard_Move and 0x28ce590 redirected to stubs. Replay test `zip_lcrest` reads the zip.spec lc_* hooks
-  (3 ledge crests on the 09:54 test set, 631 checks). Private headcheck: `data/scratch/port-zip/headcheck.sh` (own worktree; the shared one races with
-  a headcheck loop).
+  (3 ledge crests on the 09:54 test set, 631 checks).
 - Perch candidates (webzip.md 3.3): port `port/zip/webzip_perch.cpp` / `msm2/zip_perch.h`. Oracles
   `zip_perch_oracle` (curve chain, PickLedgePoint, bounds, insert, swing reach) and `zip_perch_issue_oracle`
   (the exe's gather 0x1142750 with both builders and the issue 0x1149db0; 0xfa1470/0xfaa060 and the world calls
@@ -48,12 +47,27 @@
   `tests/zip/crest_host_test.cpp` drives it over HostPerch with a block world per roof edge. swing-host wired it
   into ported.cpp / air.cpp (3a97736). Offline crest starts: `data/scratch/port-zip/crest-pad/search.py` (tse_game
   from 0.6 m outside each LS roof edge near peter_tower, facing out) and `recheck.py` (the 10 crest runs twice).
-- Next: the HostZip camera side (ZipHost CameraActive / Reaim / CameraEntry / CameraExit / SwingCamExit over
-  camera-port's ZipCamera, proposed on the board 16:2x; needs the ported.cpp side), then zip_host exact on +0x310 /
-  +0x28c; the stick override component 0x145f1f0 once the re-aim is hosted; a side-by-side candidate for the crest;
-  every zip test, zip_perch (zip_perch.spec is in the test-set union since 194ccea), zip_lcrest, zip_host and tracker
-  on the next test set. 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches: the
-  +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
+- Next: zip_host_test.cpp's water and platform replay (in the worktree, uncommitted) goes in once swing-host has
+  water.patch and platform.patch in main; every zip test, zip_platform and tracker on the next test set (the first
+  with the platform hooks); a session with a moving platform; a side-by-side candidate for the crest. 0x11429c0
+  is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches: the +0x76c fall-mode lock,
+  FallMomentum's long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 23:00 — Water hits, platform callbacks
+
+- corners_turns zip_host frame 8044 was a water hit: MSM2 hit flags bit 8 (0x120, no entity). The probe
+  0x114d3c0 skips it and the 36-ray FallbackTarget grid takes it; the host stored every hit as 0x43f.
+  water.patch (traversal.h RayHit::water, zip.cpp flags 0x120) fixes it: corners_turns 0 mismatches.
+- The web_wings remainder (query 22, zip 8) is the platform callbacks: processor batch 0x1392610 and driver
+  batch 0x1395ad0 move the target by Platform_TransformPoint 0x3533c10 and rotate the directions by the
+  platform yaw 0x3534300 (webzip.md "Platform callbacks"). Ported as ProcPlatformMoved / DriverPlatformMoved
+  (9b03fe03); zip.spec hooks zip_pbatch, zip_dbatch, zip_plat_yaw, zip_plat_pt.
+- zip_oracle_platform: both exe batches on 400,000 random states (324,880 live), 0 mismatches; dropping the
+  driver dir0 or the processor vel rotation gives about 157,700 mismatches.
+- dev/web_wings (22:41, union spec with the platform hooks): zip_platform 336 checks, 0 mismatches (28 + 28
+  batches, all live, identity platform). zip_host with water.patch + platform.patch: query 194,691, start
+  4,884, zip 2,924, target 41,681 checks, 0 mismatches, 28 platform callbacks replayed. The 19:57 web_wings
+  keeps its 22 / 8: it predates the hooks.
 
 ## 2026-10-01 19:45 — Zip camera on the host, stick lock HeroInputWorldLockToAngle
 
