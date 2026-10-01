@@ -38,14 +38,21 @@ struct JumpLocal {
   float gravity;     // +0x24c
   uint8_t pad250[0x25c - 0x250];
   float vy;          // +0x25c vertical velocity
-  uint8_t pad260[0x270 - 0x260];
+  uint8_t pad260[0x268 - 0x260];
+  float f268;        // +0x268 vf27: clip time from which the state may leave for Fall
+  uint8_t pad26c[0x270 - 0x26c];
   float f270;        // +0x270 early TransitionIdle branch: minimum of 0x28cc750([cache+0x50], 0)
   float f274;        // +0x274 >= 0: the early TransitionIdle branch replaces every other check
-  uint8_t pad278[0x284 - 0x278];
+  float f278;        // +0x278 vf27: clip end time when > 0 (else the clip's duration)
+  uint8_t pad27c[0x284 - 0x27c];
   float f284;        // +0x284 >= 0.0001: no transition at all
   float f288;        // +0x288 wingsuit timer start (>= 0: after this time in state; < 0: vf27 branch)
   float f28c;        // +0x28c wingsuit argument (TM +0x468 r9 points here)
-  uint8_t pad290[0x2a4 - 0x290];
+  uint8_t pad290[0x294 - 0x290];
+  float f294;        // +0x294 vf27: max(+0x2a0, +0x294) is the clip time the exit waits for
+  float f298;        // +0x298 vf27: with +0x374, clip time from which the exit skips the landing-clip waits
+  uint8_t pad29c[0x2a0 - 0x29c];
+  float f2a0;        // +0x2a0
   float f2a4;        // +0x2a4 vf32 requires entity speed product >= this
   float f2a8;        // +0x2a8 wingsuit requires entity speed product >= this
   uint32_t f2ac;     // +0x2ac == 1 with TM +0xae0: wingsuit flag 3 instead of 2
@@ -63,12 +70,14 @@ struct JumpLocal {
   uint32_t type;     // +0x354 jump type (0xb/0xc dive, 0x11/0x12 swing jump, 0x27 no re-jump, 0x38 air trick)
   uint8_t pad358[0x365 - 0x358];
   uint8_t f365;      // +0x365 mover +0x461 / +0x448 gate on the apex test
-  uint8_t pad366[0x36c - 0x366];
+  uint8_t pad366[0x36b - 0x366];
+  uint8_t f36b;      // +0x36b vf27 on its exit: the clip does not end within 0.1 s
   uint8_t noWallRun;  // +0x36c
   uint8_t swingHeld;  // +0x36d swing trigger still held from before this state: no TransitionSwing
   uint8_t pad36e;
   uint8_t f36f;      // +0x36f
-  uint8_t pad370[0x375 - 0x370];
+  uint8_t pad370[0x374 - 0x370];
+  uint8_t f374;      // +0x374 enables the +0x298 clip time in vf27
   uint8_t swingAuto;  // +0x375 SwingRequest +0x34 (start without the hold time)
   uint8_t f376;      // +0x376 enables vf32
   uint8_t landed;    // +0x377 landing event sent
@@ -81,7 +90,9 @@ static_assert(sizeof(JumpLocal) == 0x3a0 && offsetof(JumpLocal, dtScale) == 0x18
               offsetof(JumpLocal, f2e0) == 0x2e0 && offsetof(JumpLocal, startY) == 0x300 && offsetof(JumpLocal, f304) == 0x304 &&
               offsetof(JumpLocal, anim344) == 0x344 && offsetof(JumpLocal, type) == 0x354 && offsetof(JumpLocal, f365) == 0x365 &&
               offsetof(JumpLocal, noWallRun) == 0x36c && offsetof(JumpLocal, f36f) == 0x36f &&
-              offsetof(JumpLocal, swingAuto) == 0x375 && offsetof(JumpLocal, landed) == 0x377);
+              offsetof(JumpLocal, swingAuto) == 0x375 && offsetof(JumpLocal, landed) == 0x377 &&
+              offsetof(JumpLocal, f268) == 0x268 && offsetof(JumpLocal, f278) == 0x278 && offsetof(JumpLocal, f294) == 0x294 &&
+              offsetof(JumpLocal, f2a0) == 0x2a0 && offsetof(JumpLocal, f36b) == 0x36b && offsetof(JumpLocal, f374) == 0x374);
 
 // HeroStateJump processor fields read here (0x119f3f0(drv); shared vf28 0x12dce10).
 struct JumpProcessor {

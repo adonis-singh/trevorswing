@@ -1,5 +1,5 @@
 target_sources(msm2port PRIVATE release.cpp swing_exit.cpp swing_start.cpp swing_jump.cpp swing_update.cpp swing_enter.cpp)
-target_sources(msm2port PRIVATE air_exit.cpp)
+target_sources(msm2port PRIVATE air_exit.cpp jump_exit.cpp)
 target_sources(msm2port PRIVATE swing_init_vel.cpp swing_onexit.cpp swing_proc.cpp)
 target_sources(msm2port PRIVATE fall_enter.cpp)
 target_sources(msm2port PRIVATE fall_update.cpp fall_frame.cpp)
