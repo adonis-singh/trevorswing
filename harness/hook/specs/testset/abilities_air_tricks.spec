@@ -122,6 +122,31 @@ hook at_lead 3333f10
   pre  regs
   pre  b      rcx 0x130
   post b      @rcx 0x130
+# HeroStateAirTrick2Local OnExit 0x12c3ee0; at_dexitj: after HeroStateJumpLocal OnExit returns (rdi = driver).
+hook at_dexit 12c3ee0
+  pre  regs
+  pre  drv    rcx 0x3c0
+  post trk    [[@rcx+0x128]+0x250]+0x76e 1
+  post trk310 [[@rcx+0x128]+0x250]+0x310 0xc
+  post camcd8 [[@rcx+0x128]+0x108]+0xcd8 1
+  post tm     [@rcx+0x110]+0xaf8 0xc
+hook at_dexitj 12c3ef2
+  pre  trk    [[rdi+0x128]+0x250]+0x76e 1
+  pre  trk310 [[rdi+0x128]+0x250]+0x310 0xc
+  pre  camcd8 [[rdi+0x128]+0x108]+0xcd8 1
+  pre  tm     [rdi+0x110]+0xaf8 0xc
+hook at_xcfg 107dd00
+  callers f330b0-f3310d
+  post regs
+  post cfg    rax+0x1098 4
+hook at_xlead 3333eb0
+  callers 12c3ee0-12c3fa9
+  pre  regs
+  pre  b      rcx 0x130
+  post b      @rcx 0x130
+hook at_xset 3603cd0
+  callers 1136170-11361c6
+  post regs
 hook at_check 12c3cf0
   pre  regs
   pre  drv    rcx 0x3c0
