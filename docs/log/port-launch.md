@@ -40,6 +40,12 @@ launch velocity, transitions out. Owns `port/launch/`, `port/include/msm2/launch
   the path sweep hits the wall because the frozen camera picked a target behind it (dot with the wall normal
   -37). Needs camera-port's mode 2 to choose a target in front of the wall; MSM2's sbs point_launch does
   WallCrawlIdle 266 -> ZipToPointLaunch 335 -> Jump 399.
+  00:50, with camera-port's mode 2 (6a54f2b4) and MSM2's input (point_launch pad 295-335: rx 30 frames, 10
+  idle, LT+RT): data/scratch/launch-port/cr_45_1.pad (rx -32767 for 45 frames) gives wall_crawl@135 ->
+  point_launch@210 -> launch_jump@407 at (229.0, -858.1, 39.2), 47 m, flight 28-29 m/s. Phase times vs MSM2's
+  wall launch (pr_rate +0x480, frame qpc): intro 0.417 / 0.373 s, approach 0.600 / 0.616, approach2 0.167 /
+  0.171; MSM2's target was 6.4 m up the wall, so its fly (0.284 s) is not comparable. 30 and 60 frames of rx
+  find no target at this wall.
 - Earlier (10-01 12:10, launch-port). HeroStateZipToWall ported in 141284e: `port/launch/wall.cpp`,
   `msm2/launch_wall.h` (processor vf10/11/27/31/32/34/40, frame 0x13b2630, BasisFromUpRef 0x311dec0, driver
   vf10-13), plus WarpToFrame 0x13a32d0 and LateRoot 0x13a3a90 in proc.cpp. `launch_wall_oracle`: 12 parts, 0
