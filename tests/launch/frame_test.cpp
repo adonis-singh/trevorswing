@@ -1,6 +1,6 @@
 // Chained test of the HeroPerchTargeting frame (msm2::launch ResolveFrame, SetupFrame with MarkupCandidates,
-// IssueSweeps) over the three recorded batch updates 0x10be6c0, 0x10be790, 0x10be550 (hooks pf_update,
-// pf_setup, pf_issue: the first targeting of the list before and after). The port's targeting is carried from
+// IssueSweeps) over the three recorded batch updates 0x10be6c0, 0x10be790, 0x10be550 (hooks ptf_update,
+// ptf_setup, ptf_issue: the first targeting of the list before and after). The port's targeting is carried from
 // one batch update to the next; at each entry, words that differ from the recorded state were written by code
 // outside the three updates and are listed (the host must write them), then taken from the recording. The
 // gather 0x10bfbd0 inside the issue update is not run: its result is the targeting at the sweep issue entry
@@ -93,7 +93,7 @@ int main(int argc, char** argv) {
   int rc = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
-    if (!rec.hook_by_name("pf_update") || !rec.hook_by_name("pm_comp") || !rec.hook_by_name("pi_issue")) {
+    if (!rec.hook_by_name("ptf_update") || !rec.hook_by_name("pm_comp") || !rec.hook_by_name("pi_issue")) {
       std::printf("%s: no perch frame hooks in spec, skipped\n", dir.c_str());
       continue;
     }
@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
     ts::Checker chk{"launch_frame " + dir};
     uint64_t base = rec.image_base;
 
-    std::vector<ts::Call> drivers[3] = {rec.calls("pf_update"), rec.calls("pf_setup"), rec.calls("pf_issue")};
+    std::vector<ts::Call> drivers[3] = {rec.calls("ptf_update"), rec.calls("ptf_setup"), rec.calls("ptf_issue")};
     std::vector<std::pair<const ts::Call*, Phase>> order;
     for (int p = 0; p < 3; p++)
       for (auto& c : drivers[p]) order.push_back({&c, Phase(p)});
