@@ -22,20 +22,25 @@ void BaseInput(WallRunMove& d, WallRunWorld& w) {
 
 }  // namespace
 
-void WallFrame(WallRunMove& d, WallRunWorld& w) {
+void WallFrameOf(const Mat4* x, const Vec3& s, Mat4* to_world, Mat4* to_local) {
   Mat4 m = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
-  Mat4 x;
-  Vec3 s;
-  if (w.WallTransform(d.wall_handle, &x, &s)) {
+  if (x) {
     auto inv = [](float v) { return sf(v) > sf(0.0f) ? float(sf(1.0f) / sf(v)) : 0.0f; };
     const float k[3] = {inv(s.x), inv(s.y), inv(s.z)};
     for (int i = 0; i < 3; ++i)
-      m.r[i] = {float(sf(k[i]) * sf(x.r[i].x)), float(sf(k[i]) * sf(x.r[i].y)), float(sf(k[i]) * sf(x.r[i].z)),
-                x.r[i].w};
-    m.r[3] = x.r[3];
+      m.r[i] = {float(sf(k[i]) * sf(x->r[i].x)), float(sf(k[i]) * sf(x->r[i].y)), float(sf(k[i]) * sf(x->r[i].z)),
+                x->r[i].w};
+    m.r[3] = x->r[3];
   }
-  d.to_world = m;
-  d.to_local = Inverse(m);
+  *to_world = m;
+  *to_local = Inverse(m);
+}
+
+void WallFrame(WallRunMove& d, WallRunWorld& w) {
+  Mat4 x;
+  Vec3 s;
+  const bool ok = w.WallTransform(d.wall_handle, &x, &s);
+  WallFrameOf(ok ? &x : nullptr, s, &d.to_world, &d.to_local);
 }
 
 bool HeadOn(const WallRunMove& d) {

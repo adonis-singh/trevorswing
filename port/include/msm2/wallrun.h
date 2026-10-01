@@ -242,6 +242,8 @@ void Motion(WallRunMove& d, const WallRunProbe& probe, const WallRunMover& m, co
 // 0x14142d0 (base vf19): wall frame = the wall entity's matrix with rows divided by its scale (identity without
 // one), to_local = Inverse(to_world).
 void WallFrame(WallRunMove& d, WallRunWorld& w);
+// The matrices of 0x14142d0 from the wall entity's matrix x (null without one) and scale s.
+void WallFrameOf(const Mat4* x, const Vec3& s, Mat4* to_world, Mat4* to_local);
 // 0x14245e0: head-on entry: vel_dir.y <= 0.8, the mover velocity at least 12 (unless f2f0) and horizontally
 // at least 0.1, and both it and the camera forward point into the wall (dot <= -0.5 against the normal, l398
 // and l3a4 in world space).
