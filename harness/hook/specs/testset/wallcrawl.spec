@@ -38,13 +38,13 @@ hook wc_move_off 13eadf0
   pre  regs
   pre  drv    rcx 0x2a8
   post drv    @rcx 0x2a8
-# Corner: shared OnEnter (request 0x94 bytes; +0x274 clip, +0x290 roof; peer = the roof clip test of 0x13dd8e0),
+# Corner: shared OnEnter (request 0x94 bytes; +0x274 clip, +0x290 roof; attitude = the Hero::Attitude level that 0x13dd8e0 reads),
 # driver OnEnter and CheckTransitions.
 hook wc_corner_on 13dd150
   pre  regs
   pre  td     rdx 0x94
   post st     @rcx 0x298
-  post peer   [[@rcx+0xf0]+0x2a8]+0x50 4
+  post attitude [[@rcx+0xf0]+0x2a8]+0x50 4
 hook wc_cornerl_on 13df780
   pre  drv    rcx 0x208
   post drv    @rcx 0x208
