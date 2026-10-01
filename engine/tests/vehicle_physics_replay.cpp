@@ -9,8 +9,8 @@
 // when only one side changed them; any other difference fails.
 // --missing out: heap pages no dump or snapshot page covers (mapped zeroed) and image .data pages a call touched that
 // neither covers, as live addresses, for fetch_snapshot.py.
-// --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and indirect-call
-// targets of the calls that ran to the end are written to out and out.icalls.
+// --trace out: every call is single-stepped; the image instructions (RVAs, lift.py --executed) and the targets of
+// indirect calls and memory-indirect jumps of the calls that ran to the end are written to out and out.icalls.
 // --touched out: heap and .data pages the calls that ran to the end accessed: page (live address), calls, first
 // instruction RVA, source (snapshot, snapshot-data, or the pre dump label). Pages from the snapshot are later than the
 // call; the ones that change while driving belong in per-call dumps.
@@ -31,6 +31,7 @@
 
 #include "gta_dump.h"
 #include "tse/vehicle.h"
+#include "../src/vehicle/teb.h"
 
 namespace {
 
@@ -56,6 +57,8 @@ namespace {
 
 using namespace gd;
 
+std::vector<uint64_t> g_port_jobs;  // integrator jobs the translation submitted
+
 using Port = void (*)(const ts::Regs& r, uint64_t arg5);
 const std::map<uint64_t, Port> kPorts = {
     {0xddd700,
@@ -65,7 +68,17 @@ const std::map<uint64_t, Port> kPorts = {
        tse::veh::probeConsume(r.rcx, r.rdx, r.r8, r.r9, dt5);
      }},
     {0xddd050, [](const ts::Regs& r, uint64_t) { tse::veh::probePrep(r.rcx, r.rdx); }},
+    {0xdb8a00,
+     [](const ts::Regs& r, uint64_t) {
+       float dt;
+       std::memcpy(&dt, r.xmm[1], 4);
+       tse::veh::processPhysics(r.rcx, dt, r.r8, r.r9, g_port_jobs);
+     }},
 };
+
+// Wine ucrtbase's rand seed in its per-thread data (msvcrt.h struct __thread_data: tid, handle, errno, doserrno,
+// unk1, random_seed), which the original's TlsGetValue gets as g_thread_data.
+uint32_t& wine_rand_seed() { return *(uint32_t*)(g_thread_data + 28); }
 
 constexpr uint64_t kEnqueue = 0x141f70, kExternalQuery = 0x701cb0;
 
@@ -157,10 +170,11 @@ std::vector<uint64_t> g_steps;                      // image RVAs single-stepped
 std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
 uint64_t g_prev = 0;
 
+// call through a register or memory, or jmp through memory (virtual tail calls)
 bool indirect_call(uint64_t at) {
   const uint8_t* p = (const uint8_t*)at;
   if ((p[0] & 0xf0) == 0x40) p++;
-  return p[0] == 0xff && ((p[1] >> 3) & 7) == 2;
+  return p[0] == 0xff && (((p[1] >> 3) & 7) == 2 || (((p[1] >> 3) & 7) == 4 && p[1] >> 6 != 3));
 }
 
 void on_trap(int, siginfo_t*, void* ctx) {
@@ -413,6 +427,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no translation of %#lx\n", (unsigned long)rva);
     return 2;
   }
+  for (auto& slot : tse::veh::gTebStore.slots) slot = (uint64_t)g_tls_block;  // the original's thread-locals
   std::map<uint64_t, uint64_t> port_unreached;
   uint64_t port_calls = 0;
   std::map<std::string, std::map<uint32_t, uint64_t>> bad_words, concurrent;
@@ -435,6 +450,8 @@ int main(int argc, char** argv) {
     g_touched_call.clear();
     g_jobs.clear();
     g_missing_call.clear();
+    uint32_t seed_before = wine_rand_seed();
+    std::vector<uint8_t> tls_before(g_tls_block, g_tls_block + sizeof g_tls_block);
     g_data_call.clear();
     std::set<uint64_t> covered = g_touch ? std::set<uint64_t>{} : snap_data;
     for (auto* d : memory_dumps(*c.pre))
@@ -529,6 +546,7 @@ int main(int argc, char** argv) {
       for (auto [lo, hi] : m.runs) keep(lo, hi);
       for (auto [lo, hi] : g_extra) keep(lo, hi);
       for (auto& w : writable) keep(w.lo, w.hi);
+      keep((uint64_t)g_tls_block, (uint64_t)g_tls_block + sizeof g_tls_block);
       auto faulted_in = g_extra;
       for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
       g_extra.clear();
@@ -541,6 +559,9 @@ int main(int argc, char** argv) {
         mmap((void*)lo, hi - lo, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
         g_extra.push_back({lo, hi});
       }
+      g_port_jobs.clear();
+      tse::veh::gRandSeed = seed_before;
+      std::memcpy(g_tls_block, tls_before.data(), tls_before.size());
       g_port_running = true;
       g_in_call = true;
       volatile bool unreached = sigsetjmp(g_port_jmp, 1) != 0;
@@ -561,6 +582,10 @@ int main(int argc, char** argv) {
           same = false;
         }
       vs_port.eq_u32(same, 1, "memory", c.frame);
+      if (!unreached && !port_faulted) {
+        vs_port.eq_u32(g_port_jobs == g_jobs, 1, "jobs", c.frame);
+        vs_port.eq_u32(tse::veh::gRandSeed, wine_rand_seed(), "rand seed", c.frame);
+      }
     }
     for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);
     g_extra.clear();

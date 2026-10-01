@@ -1,19 +1,21 @@
 // GTA's vehicle wheel/body integrator job 0xf27cf0 and its call tree, translated instruction by instruction
 // (f27cf0.inc, regenerate with engine/tools/vehicle/lift_integrator.sh). The statements in the translation call
-// the functions below for virtual calls and CRT imports.
+// the functions below for virtual calls and crt.h for CRT imports.
 #include <immintrin.h>
 
 #include <climits>
 #include <cstdint>
 #include <cstring>
 
-#include "msm2/math.h"
 #include "tse/vehicle.h"
 
 #include "../core/lifted/runtime.h"
+#include "crt.h"
 #include "teb.h"
 
 namespace tse::veh {
+
+uint32_t gRandSeed = 1;
 
 alignas(16) uint8_t gd28cae00[0x40], gd2e97260[0x20], gd2e97500[0x20], gd4356800[0x20], gd43dfb20[0x20],
     gd44556b0[0x10], gd4469700[0x40], gd4714900[0x200], gd471d920[8], gd481dc00[0x400];
@@ -36,20 +38,6 @@ int32_t subHandlingType(uint64_t obj) {
 }
 
 namespace {
-
-float crtSqrtf(float x) { return msm2::crt_sqrtf(x); }
-float crtCosf(float x) { return msm2::crt_cosf(x); }
-float crtSinf(float x) { return msm2::crt_sinf(x); }
-float crtAcosf(float x) { return msm2::crt_acosf(x); }
-float crtAtan2f(float y, float x) { return msm2::crt_atan2f(y, x); }
-float crtPowf(float x, float y) { return msm2::crt_powf(x, y); }
-
-// MSVC rand on the calling thread's seed (msvcrt misc.c). Only burst tyres call it.
-uint32_t g_randSeed = 1;
-int crtRand() {
-    g_randSeed = g_randSeed * 214013 + 2531011;
-    return (g_randSeed >> 16) & 0x7fff;
-}
 
 // phArchetype vtable slot 0x70 on the vehicle's archetype ([[vehicle+0x30]+0x10]): 0xdac9a0 for vtable 0x26585c0.
 float archetypeSlot70(uint64_t obj) {

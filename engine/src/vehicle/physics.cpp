@@ -1,0 +1,50 @@
+// GTA's CAutomobile::ProcessPhysics 0xdb8a00 and its call tree, translated along the executed paths (db8a00.inc;
+// regenerate with engine/tools/vehicle/lift_physics.sh). .data reads go through G() (defined by the program).
+#include <immintrin.h>
+
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+#include "tse/vehicle.h"
+
+#include "../core/lifted/runtime.h"
+#include "crt.h"
+#include "teb.h"
+
+namespace tse::veh {
+namespace {
+
+std::vector<uint64_t>* g_jobs;
+
+// 0x141f70: queues the integrator job (vehicle+0x14c0) on the physics job system; the caller runs it.
+uint64_t enqueueJob(uint64_t job) {
+    g_jobs->push_back(job);
+    return 0;
+}
+
+// ucrtbase bsearch (Wine msvcrt bsearch_s probe order) with the comparator its only caller (0x1ea8580) passes,
+// 0xae8f00: unsigned compare of the u32 at the start of the key and of the element.
+uint64_t bsearchHash(uint64_t key, uint64_t base, uint64_t n, uint64_t width) {
+    uint32_t k = rd<uint32_t>(key);
+    int64_t lo = 0, hi = static_cast<int64_t>(n) - 1;
+    while (lo <= hi) {
+        int64_t c = lo + (hi - lo) / 2;
+        uint32_t e = rd<uint32_t>(base + c * width);
+        if (k == e) return base + c * width;
+        if (k < e) hi = c - 1;
+        else lo = c + 1;
+    }
+    return 0;
+}
+
+#include "db8a00.inc"
+
+}  // namespace
+
+void processPhysics(uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice, std::vector<uint64_t>& jobs) {
+    g_jobs = &jobs;
+    fdb8a00::liftedProcessPhysics(reinterpret_cast<const void*>(vehicle), dt, canPostpone, timeslice);
+}
+
+}  // namespace tse::veh

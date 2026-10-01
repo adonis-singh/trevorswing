@@ -45,6 +45,8 @@ private:
 
 constexpr uint64_t kGtaBase = 0x140000000;  // image addresses (vtables) are kept at GTA's preferred base
 
+extern uint32_t gRandSeed;  // CRT rand state of the translations (GTA's physics thread's ucrtbase seed)
+
 // GTA .data the integrator reads, named by RVA. Filled from vehicle.spec recordings.
 extern uint8_t gd28cae00[0x40], gd2e97260[0x20], gd2e97500[0x20], gd4356800[0x20], gd43dfb20[0x20], gd44556b0[0x10],
     gd4469700[0x40], gd4714900[0x200], gd471d920[8], gd481dc00[0x400];
@@ -62,5 +64,10 @@ uint64_t integrateJob(uint64_t job);
 // (wheel +0x160 compression, +0x164 previous). Translated where the recordings executed (liftUnreached elsewhere).
 void probePrep(uint64_t wheel, uint64_t edx);
 void probeConsume(uint64_t wheel, uint64_t results, uint64_t collider, uint64_t matrix, float dt5);
+
+// 0xdb8a00 CAutomobile::ProcessPhysics(vehicle, slice dt, canPostpone, timeslice): forces, steering, transmission and
+// the suspension probes before the simulator update; appends the integrator jobs it submits (integrateJob) to jobs.
+// Translated where the recordings executed (liftUnreached elsewhere).
+void processPhysics(uint64_t vehicle, float dt, uint64_t canPostpone, uint64_t timeslice, std::vector<uint64_t>& jobs);
 
 }  // namespace tse::veh

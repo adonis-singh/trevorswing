@@ -57,7 +57,7 @@ target_link_libraries(tse_clip_oracle tse_core)
 add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
-add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/probe.cpp src/vehicle/model.cpp)
+add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/probe.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
 target_link_libraries(tse_vehicle PUBLIC tse_core msm2port)
 # Vehicle physics vs GTA5_Enhanced's code: recorded integrator jobs (gta-re/hook/specs/vehicle.spec) replayed on
 # the mapped dump.
