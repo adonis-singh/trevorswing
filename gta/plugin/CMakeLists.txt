@@ -20,7 +20,8 @@ add_custom_command(
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gen_natives.py ${NATIVEDB})
 set_source_files_properties(${GEN}/native_table.cpp PROPERTIES COMPILE_OPTIONS -O0)
 
-set(PLUGIN_LINK -s -static -static-libgcc -static-libstdc++ -Wl,--kill-at)
+# Not stripped: gta/harness/fault_sym.py names fault offsets from the symbol table.
+set(PLUGIN_LINK -static -static-libgcc -static-libstdc++ -Wl,--kill-at)
 
 add_library(TrevorSwing SHARED src/stub.cpp src/shv.cpp)
 set_target_properties(TrevorSwing PROPERTIES PREFIX "" SUFFIX ".asi")

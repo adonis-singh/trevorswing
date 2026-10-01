@@ -964,12 +964,75 @@ void initChannel() {
     fclose(in);
 }
 
+// A hardware fault in the script fiber ends GTA with no message. This writes the fault and the unwound stack as
+// offsets into this DLL (gta/harness/fault_sym.py names them) before GTA's own handling ends the process.
+uintptr_t g_coreBase = 0, g_coreEnd = 0;
+PVOID g_faultHandler = nullptr;
+
+bool inCore(DWORD64 a) { return a >= g_coreBase && a < g_coreEnd; }
+
+LONG CALLBACK onFault(EXCEPTION_POINTERS* ep) {
+    DWORD code = ep->ExceptionRecord->ExceptionCode;
+    switch (code) {
+        case EXCEPTION_ACCESS_VIOLATION:
+        case EXCEPTION_STACK_OVERFLOW:
+        case EXCEPTION_ILLEGAL_INSTRUCTION:
+        case EXCEPTION_PRIV_INSTRUCTION:
+        case EXCEPTION_INT_DIVIDE_BY_ZERO:
+        case 0xC0000409:  // STATUS_STACK_BUFFER_OVERRUN (__fastfail)
+            break;
+        default:
+            return EXCEPTION_CONTINUE_SEARCH;
+    }
+    CONTEXT ctx = *ep->ContextRecord;
+    bool fatal = inCore(ctx.Rip) || code == EXCEPTION_STACK_OVERFLOW;
+    char stack[400];
+    int n = 0;
+    bool coreFrame = false;
+    for (int i = 0; i < 24 && ctx.Rip && n < static_cast<int>(sizeof stack) - 24; ++i) {
+        coreFrame |= inCore(ctx.Rip);
+        n += inCore(ctx.Rip) ? snprintf(stack + n, sizeof stack - n, "%llx,", ctx.Rip - g_coreBase)
+                             : snprintf(stack + n, sizeof stack - n, "?,");
+        DWORD64 imageBase;
+        PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+        if (!fe) {
+            ctx.Rip = *reinterpret_cast<DWORD64*>(ctx.Rsp);
+            ctx.Rsp += 8;
+            continue;
+        }
+        PVOID handlerData;
+        DWORD64 frame;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fe, &ctx, &handlerData, &frame, nullptr);
+    }
+    if (!fatal && !coreFrame) return EXCEPTION_CONTINUE_SEARCH;
+    // A fault in GTA code under one of our native calls may be handled by GTA, so it is reported but not fatal.
+    fprintf(g_out, "0 evt %s code=0x%08lX rip=%s0x%llx addr=0x%llx stack=%s\n", fatal ? "fatal fault" : "fault_outside",
+            code, inCore(ep->ContextRecord->Rip) ? "core+" : "",
+            ep->ContextRecord->Rip - (inCore(ep->ContextRecord->Rip) ? g_coreBase : 0),
+            ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull, stack);
+    fflush(g_out);
+    if (g_csv) fflush(g_csv);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void installFaultHandler() {
+    HMODULE m;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCSTR>(&onFault), &m);
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(m);
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(reinterpret_cast<char*>(m) + dos->e_lfanew);
+    g_coreBase = reinterpret_cast<uintptr_t>(m);
+    g_coreEnd = g_coreBase + nt->OptionalHeader.SizeOfImage;
+    g_faultHandler = AddVectoredExceptionHandler(1, onFault);
+}
+
 }  // namespace
 
 // Called by the TrevorSwing.asi stub from its script fiber.
 extern "C" __declspec(dllexport) void core_init() {
     shv::load();
     initChannel();
+    installFaultHandler();
     g_trevor = MISC::GET_HASH_KEY("player_two");
     g_michael = MISC::GET_HASH_KEY("player_zero");
     g_franklin = MISC::GET_HASH_KEY("player_one");
@@ -1018,6 +1081,7 @@ extern "C" __declspec(dllexport) int core_tick() {
 }
 
 extern "C" __declspec(dllexport) void core_shutdown() {
+    RemoveVectoredExceptionHandler(g_faultHandler);
     g_host.shutdown();
     if (g_drive.mode != Mode::None) setRagdoll(true);
     if (g_cam) {

@@ -101,11 +101,14 @@ def main() -> None:
                 break
         info["script_s"] = round(time.time() - ts, 1)
         boot.sh("shot", str(sdir / "final.png"))
-        for csv in gtactl.CTL.glob("*.csv"):
-            if csv.stat().st_mtime >= ts:
-                shutil.copy2(csv, sdir / csv.name)
     finally:
+        for csv in gtactl.CTL.glob("*.csv"):
+            if csv.stat().st_mtime >= t0:
+                shutil.copy2(csv, sdir / csv.name)
         shutil.copy2(gtactl.CTL / "out.txt", sdir / "ctl_out.txt")
+        if " fault" in (sdir / "ctl_out.txt").read_text(errors="replace"):
+            for f in ("TrevorSwingCore.dll", "commit"):
+                shutil.copy2(ROOT / "gta/plugin/build" / f, sdir / f)
         subprocess.run([str(HARNESS / "gta.sh"), "stop"], check=False)
         for src in (ROOT / "data/gta/run/console.log", GTA / "ScriptHookV.log", GTA / "TrevorSwing.error.txt"):
             if src.exists():
