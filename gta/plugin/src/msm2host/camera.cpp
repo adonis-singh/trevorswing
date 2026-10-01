@@ -1,6 +1,7 @@
 #include "camera.h"
 
 #include <bit>
+#include <cstdlib>
 
 namespace msm2host {
 
@@ -12,10 +13,12 @@ bool HostFollower::Update(cam::FollowModCtx& ctx, bool last) {
 
 HostCamera::HostCamera(const cam::FollowController& c, const cam::FollowCameraMover& mv, const msm2::Mat4& matrix,
                        float lensFov, const cam::CameraCollision& coll, const cam::FollowCameraUserConfig* settings,
-                       const cam::CameraTargetBlender& blender)
-    : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll), settings_(settings), blender_(blender) {}
+                       const cam::CameraTargetBlender& blender, const cam::CameraStickConfig* stick)
+    : ctrl_(c), mv_(mv), matrix_(matrix), lens_(lensFov), coll_(coll), settings_(settings), blender_(blender),
+      stick_(stick) {}
 
 void HostCamera::update(bool snap, CameraWorld& w) {
+    stickSelect(w);
     select(w);
     controllerUpdate(snap, w);
 }
@@ -26,6 +29,21 @@ void HostCamera::enter(CameraWorld& w) {
 }
 
 void HostCamera::cut(CameraWorld& w) { controllerUpdate(true, w); }
+
+void HostCamera::reset(CameraWorld& w) {
+    if (!mv_.reset_done) std::abort();
+    const cam::FollowCameraUserConfig* now = slot();
+    apply(now ? *now : *settings_, w);
+    stickSelect(w);
+}
+
+void HostCamera::stickSelect(CameraWorld& w) {
+    cam::MoverConfigSet set;
+    cam::MoverConfigState st;
+    w.moverConfig(set, st);
+    st.mode = ctrl_.mode;
+    stick_ = cam::MoverConfig_Select(set, st);
+}
 
 const cam::FollowCameraUserConfig* HostCamera::slot() const {
     for (int i = 2; i >= 0; i--)
@@ -138,6 +156,9 @@ void HostCamera::frameA(CameraWorld& w) {
 void HostCamera::frameB(float dt, bool collide, CameraWorld& w) {
     cam::MoverFrameBGame g{};
     w.frameB(mv_, g);
+    const cam::CameraStickConfig* over = w.stickOverride();
+    g.step.cfg = over ? *over : *stick_;
+    g.step.src_cfg = stick_;
     bind(g.pos);
     cam::FollowCameraMover_FrameB(mv_, dt, collide, matrix_, lens_, g);
 }

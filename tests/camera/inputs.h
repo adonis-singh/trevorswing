@@ -26,7 +26,7 @@ struct Hook {
   const ts::Call& need(const ts::Recording& rec, const ts::Call& outer) const {
     const ts::Call* k = n.inside(rec, outer);
     if (!k) {
-      std::fprintf(stderr, "frame %u: no %s call inside the outer call\n", outer.frame, name);
+      std::fprintf(stderr, "frame %llu: no %s call inside the outer call\n", (unsigned long long)outer.frame, name);
       std::abort();
     }
     return *k;
@@ -641,7 +641,7 @@ struct CtrlInputs {
           break;
         }
       if (!bc) {
-        std::fprintf(stderr, "frame %u: no fc_blockcfg call after m2_ab\n", c.frame);
+        std::fprintf(stderr, "frame %llu: no fc_blockcfg call after m2_ab\n", (unsigned long long)c.frame);
         std::abort();
       }
       m2_cfg_a = load<CamBlockConfig>(bc->pre_dump("a"));
@@ -682,7 +682,7 @@ struct CtrlInputs {
             break;
           }
         if (!bc) {
-          std::fprintf(stderr, "frame %u: no fc_blockcfg call after aim_sel\n", c.frame);
+          std::fprintf(stderr, "frame %llu: no fc_blockcfg call after aim_sel\n", (unsigned long long)c.frame);
           std::abort();
         }
         mf_cfg = load<CamBlockConfig>(bc->pre_dump("a"));
@@ -710,7 +710,7 @@ struct CtrlInputs {
           break;
         }
       if (!bc) {
-        std::fprintf(stderr, "frame %u: no fc_blockcfg call after m6_mat\n", c.frame);
+        std::fprintf(stderr, "frame %llu: no fc_blockcfg call after m6_mat\n", (unsigned long long)c.frame);
         std::abort();
       }
       m6_cfg = load<CamBlockConfig>(bc->pre_dump("a"));

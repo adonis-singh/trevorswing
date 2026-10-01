@@ -64,11 +64,13 @@ struct RecordedWorld final : msm2host::CameraWorld {
   camtest::Hook input{rec, "mover_input"}, pos{rec, "mover_pos"}, step{rec, "mover_step"}, q{rec, "upd_q"},
       gyro_in{rec, "mover_gyro_in"}, outh{rec, "fc_out"}, pm{rec, "fc_pivot_m"}, late{rec, "fc_late"},
       swingcam{rec, "swingcam"};
-  camtest::Hook sel{rec, "cam_sel"}, mod_fol{rec, "mod_follower"}, pin{rec, "mover_pivot_in"};
+  camtest::Hook sel{rec, "cam_sel"}, mod_fol{rec, "mod_follower"}, pin{rec, "mover_pivot_in"}, mvsel{rec, "mv_sel"};
   HostCamera* host = nullptr;
   const ts::Call* call = nullptr;  // the recorded call being replayed
   size_t call_idx = 0;             // its record index
   const ts::Call* sel_call = nullptr;  // the cam_sel call of the settings choice the host makes next
+  const ts::Call* mvsel_call = nullptr;  // the mv_sel call of the stick config choice the host makes next
+  const ts::Call* step_call = nullptr;   // the mover_step call of the next step
   bool missing = false;            // its late update inputs are not recorded
   uint64_t follower_key = 0;       // component address of the host's Follower
   uint64_t follower_new = 0;       // Follower components seen (setFollower)
@@ -78,10 +80,26 @@ struct RecordedWorld final : msm2host::CameraWorld {
   Where w_ctrl, w_coll, w_fol, w_mods;
   // FollowCameraUserConfig images by asset address (cam_settings dumps; zero when never applied).
   std::map<uint64_t, std::unique_ptr<FollowCameraUserConfig>> assets;
+  // CameraStickConfig images by address (mover_step dumps of the mover's +0x50; zero when never stepped with).
+  std::map<uint64_t, std::unique_ptr<CameraStickConfig>> sticks;
+  CameraStickConfig over{};
 
   RecordedWorld(const ts::Recording& r, camtest::CtrlInputs& c, camtest::MoverInputs& i) : rec(r), ci(c), in(i) {
     for (auto& k : camtest::calls_if(rec, "cam_settings"))
       *asset(k.pre_regs().rdx) = camtest::load<FollowCameraUserConfig>(k.pre_dump("s"));
+    for (auto& k : step.calls)
+      *stick(camtest::load<FollowCameraMover>(k.pre_dump("mv")).src_cfg) = camtest::load<CameraStickConfig>(k.pre_dump("cfg"));
+  }
+
+  CameraStickConfig* stick(uint64_t a) {
+    auto& p = sticks[a];
+    if (!p) p = std::make_unique<CameraStickConfig>();
+    return p.get();
+  }
+  uint64_t stick_address(const void* image) const {
+    for (auto& [a, p] : sticks)
+      if (p.get() == image) return a;
+    return 0;
   }
 
   FollowCameraUserConfig* asset(uint64_t a) {
@@ -126,6 +144,37 @@ struct RecordedWorld final : msm2host::CameraWorld {
     st.ground_flag = set.ground_flag && gnd == set.ground_flag;
     st.ground_alt = !st.ground_flag && set.ground_alt && gnd == set.ground_alt;
   }
+  // Without mv_sel (older recordings) every choice is the config of the next step.
+  void moverConfig(MoverConfigSet& set, MoverConfigState& st) override {
+    if (!mvsel_call) {
+      const CameraStickConfig* cur = stick(camtest::load<FollowCameraMover>(step_call->pre_dump("mv")).src_cfg);
+      set = {cur, cur, cur, cur, cur, cur, cur};
+      return;
+    }
+    auto refs = mvsel_call->pre_dump("refs");
+    auto addr = [&](size_t off) { return ts::at<uint64_t>(refs, off - 0x280); };
+    set.base = stick(addr(0x280));
+    set.f1303 = stick(addr(0x2a0));
+    set.f128 = stick(addr(0x2e0));
+    set.f128_comp = stick(addr(0x320));
+    set.f128_flag = stick(addr(0x340));
+    set.swing = stick(addr(0x360));
+    set.alt = stick(addr(0x380));
+    st.f128 = ts::at<uint32_t>(mvsel_call->pre_dump("f128"), 0) != 0;
+    st.f1303 = ts::at<uint8_t>(mvsel_call->pre_dump("f1303"), 0) != 0;
+    st.alt = ts::at<uint8_t>(mvsel_call->pre_dump("f3a0"), 0) != 0;
+    // The vf 0x60 flag and the hero component are not recorded: with f128 they are read off the game's choice.
+    const uint64_t choice = mvsel_call->pre_regs().rbp;
+    st.flag = choice == addr(0x340);
+    st.comp = choice == addr(0x320);
+  }
+  // The config the step refreshed from (mover_cfg_src) when it is not the mover's +0x50.
+  const CameraStickConfig* stickOverride() override {
+    CameraStickConfig used = camtest::load<CameraStickConfig>(in.src.need(rec, *step_call).pre_dump("cfg"));
+    if (!std::memcmp(&used, step_call->pre_dump("cfg").data(), sizeof used)) return nullptr;
+    over = used;
+    return &over;
+  }
   // The camera blender's update (call): State_Dt and the CameraTarget reads right after each call, on its thread.
   camtest::Nested ctb_dt, ctb_p, ctb_v, ctb_o, ctb_v2, ctb_vel;
   std::vector<std::vector<ts::Call>> ctb_calls;  // the calls those index
@@ -157,7 +206,7 @@ struct RecordedWorld final : msm2host::CameraWorld {
       follower_new++;
       return camtest::load<FollowModFollower>(k.pre_dump("mod"));
     }
-    std::fprintf(stderr, "frame %u: the host creates a Follower the recording does not have\n", call->frame);
+    std::fprintf(stderr, "frame %llu: the host creates a Follower the recording does not have\n", (unsigned long long)call->frame);
     std::abort();
   }
   void controllerDone(FollowController& c, const FollowControllerOut& out) override {
@@ -183,7 +232,8 @@ struct RecordedWorld final : msm2host::CameraWorld {
   }
 
   void frameB(const FollowCameraMover& mv, MoverFrameBGame& g) override {
-    g.step = in.step(*step.in(rec, *call), mv);
+    step_call = step.in(rec, *call);
+    g.step = in.step(*step_call, mv);
     position(g.pos);
     list.assign(g.step.mod_list, g.step.mod_list + g.step.n_mods);
     for (size_t i = 0; i < list.size(); i++) {
@@ -242,7 +292,7 @@ int main(int argc, char** argv) {
   std::string curves = std::string(argv[1]) + "/../msm2/configs/configs/followcamerastickconfig";
   const char* names[] = {"host_ctrl",  "host_out_fov", "host_a_mv",   "host_a_cam",  "host_a_fov", "host_b_mv",
                          "host_b_cam", "host_b_fov",   "host_b_mods", "host_b_coll", "host_camq",  "host_follow_active",
-                         "host_apply", "host_target"};
+                         "host_apply", "host_target", "host_stick"};
   std::vector<ts::Checker> total;
   for (auto* n : names) total.push_back(ts::Checker{n});
   int rc = 0;
@@ -280,6 +330,8 @@ int main(int argc, char** argv) {
     };
     auto inow = api("cam_api_inputnow", "cmapi_105f7f0"), fen = api("cam_api_enable", "cmapi_1060870");
     auto ctb = camtest::calls_if(rec, "ctb_update");
+    auto resets = camtest::calls_if(rec, "cam_api_reset"), enters = camtest::calls_if(rec, "fn_105ea30");
+    const bool has_mvsel = rec.hook_by_name("mv_sel") != nullptr;
     w.ctb_calls.reserve(6);
     for (auto [n, name] : {std::pair{&w.ctb_dt, "ctb_dt"}, {&w.ctb_p, "ctb_p"}, {&w.ctb_v, "ctb_v"}, {&w.ctb_o, "ctb_o"},
                            {&w.ctb_v2, "ctb_v2"}, {&w.ctb_vel, "ctb_vel"}})
@@ -306,24 +358,29 @@ int main(int argc, char** argv) {
                           "ctb_s_f70", "ctb_s_fc0", "ctb_s_fd0", "ctb_s_fe0", "ctb_s_000"})
       for (auto& c : camtest::calls_if(rec, h))
         if (c.pre_regs().rcx == cam_blender) ctb_cam.push_back(c);
-    for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam})
+    for (auto* v : {&upd, &fa, &fb, &turn, &ctb_cam, &cu.calls, &enters, &resets})
       for (auto& c : *v) seq.push_back({camtest::pre_index(rec, c), &c});
     for (auto* v : {&inow, &fen})
       for (auto& c : *v)
         if (!in_upd.of(rec, c)) seq.push_back({camtest::pre_index(rec, c), &c});
     std::sort(seq.begin(), seq.end());
-    std::vector<size_t> upd_idx;
+    std::vector<size_t> upd_idx, step_idx;
     for (auto& c : upd) upd_idx.push_back(camtest::pre_index(rec, c));
+    for (auto& c : w.step.calls) step_idx.push_back(camtest::pre_index(rec, c));
+    // The next mover step after record index i.
+    auto next_step = [&](size_t i) { return &w.step.calls[std::upper_bound(step_idx.begin(), step_idx.end(), i) - step_idx.begin()]; };
 
     // Starting state: the first recorded pre-states.
     HostCamera host(ctrl_of(upd.front(), false), camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")),
                     camtest::load<CamObj>(fa.front().pre_dump("cam")).m,
                     lens_of(fov.need(rec, w.outh.need(rec, upd.front())).pre_dump("lens")), CameraCollision{},
                     w.asset(ts::at<uint64_t>(cu.calls.front().pre_dump("cm"), 0x398)),
-                    ctb_cam.empty() ? CameraTargetBlender{} : camtest::load<CameraTargetBlender>(ctb_cam.front().pre_dump("b")));
+                    ctb_cam.empty() ? CameraTargetBlender{} : camtest::load<CameraTargetBlender>(ctb_cam.front().pre_dump("b")),
+                    w.stick(camtest::load<FollowCameraMover>(fa.front().pre_dump("mv")).src_cfg));
     w.host = &host;
     Where w_mv, w_lens, w_blend;
     uint64_t cam_moved = 0, cam_moved_ctb = 0, restarts = 0;
+    uint32_t applies_mark = 0;  // host applies at the start of the HeroCameraManager::Update / CameraEnter being replayed
     Mat4 cam_rec = host.matrix();
     std::map<std::string, uint64_t> unported;
 
@@ -366,6 +423,18 @@ int main(int argc, char** argv) {
           host.followerInputNow(t);
         else
           host.followerEnable((r.rdx & 0xff) != 0, (r.r8 & 0xff) != 0, uint32_t(r.r9), t);
+        continue;
+      }
+      if (hn == "cam_update" || hn == "fn_105ea30") {
+        applies_mark = host.applies();
+        continue;
+      }
+      if (hn == "cam_api_reset") {
+        auto nx = std::upper_bound(w.mvsel.n.calls.begin(), w.mvsel.n.calls.end(), idx,
+                                   [](size_t v, auto& e) { return v < e.first; });
+        w.mvsel_call = nx == w.mvsel.n.calls.end() ? nullptr : nx->second;
+        w.step_call = next_step(idx);
+        host.reset(w);
         continue;
       }
       if (hn.starts_with("ctb_s_")) {
@@ -419,7 +488,11 @@ int main(int argc, char** argv) {
         sync_lens(lens_of(fs.pre_dump("lens")));
         w.call_idx = idx;
         w.sel_call = w.sel.in(rec, *outer);
-        uint32_t applies0 = host.applies();
+        w.mvsel_call = nullptr;
+        for (auto& [i, k] : w.mvsel.n.all_inside(rec, *outer))
+          if (i < idx) w.mvsel_call = k;
+        w.step_call = next_step(idx);
+        if (cut) applies_mark = host.applies();
         if (en)
           host.enter(w);
         else if (cut)
@@ -441,10 +514,10 @@ int main(int argc, char** argv) {
           std::vector<uint64_t> rec_applied;
           for (auto& [i, k] : cs.n.all_inside(rec, *outer)) rec_applied.push_back(k->pre_regs().rdx);
           chk[12].checked++;
-          uint32_t n = host.applies() - applies0;
+          uint32_t n = host.applies() - applies_mark;
           if (n != rec_applied.size() || (n && w.address(host.lastApplied()) != rec_applied.back())) {
             if (chk[12].failed < 20)
-              std::printf("  host_apply frame %u: host applied %u assets, the game %zu\n", c.frame, n, rec_applied.size());
+              std::printf("  host_apply frame %llu: host applied %u assets, the game %zu\n", (unsigned long long)c.frame, n, rec_applied.size());
             chk[12].failed++;
           }
         }
@@ -463,7 +536,11 @@ int main(int argc, char** argv) {
         sync_mover(c, lens_of(fs.front().second->pre_dump("lens")));
         host.frameA(w);
       } else {
-        sync_mover(c, w.step.need(rec, c).pre_regs().xmm_f(3));
+        const ts::Call& sc = w.step.need(rec, c);
+        sync_mover(c, sc.pre_regs().xmm_f(3));
+        if (has_mvsel)
+          camtest::eq_words(chk[14], w.stick_address(host.stickConfig()),
+                            camtest::load<FollowCameraMover>(sc.pre_dump("mv")).src_cfg, "stick", c.frame);
         host.frameB(c.pre_regs().xmm_f(1), (c.pre_regs().r8 & 0xff) != 0, w);
       }
       if (w.missing) {

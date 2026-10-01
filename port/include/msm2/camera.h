@@ -581,6 +581,30 @@ struct CameraSettingsState {
 // (ground_flag, ground_alt when set and non-null).
 const FollowCameraUserConfig* CameraSettings_Select(const CameraSettingsSet& s, const CameraSettingsState& st);
 
+// HeroCameraManager mover stick config choice 0x1062c30 (main camera cm+0x1a8 current), run by
+// HeroCameraManager::Update before the settings choice and by the camera reset 0x105f0e0. The configs are the
+// stick config references of [[cm+0x78]+0x80]+0x48 its getters read; the choice goes to the mover's +0x50
+// (0x3346f60 when it differs).
+struct MoverConfigSet {
+  const CameraStickConfig* base = nullptr;         // +0x280 (0x107dfe0)
+  const CameraStickConfig* f1303 = nullptr;        // +0x2a0 (0x107e000), with cm+0x1303
+  const CameraStickConfig* f128 = nullptr;         // +0x2e0 (0x107dfa0), with f128
+  const CameraStickConfig* f128_comp = nullptr;    // +0x320 (0x107dfc0), with f128 and comp
+  const CameraStickConfig* f128_flag = nullptr;    // +0x340 (0x107e020), with f128 and flag
+  const CameraStickConfig* swing = nullptr;        // +0x360 (0x107e010), mode 8
+  const CameraStickConfig* alt = nullptr;          // +0x380 (0x107dff0), with cm+0x3a0
+};
+struct MoverConfigState {
+  bool flag = false;     // [[cm+0x78]+0xa8] vf 0x60(0x10000)
+  bool f128 = false;     // [[cm+0x78]+0x128]+0x68 != 0
+  bool comp = false;     // component 0xae8e5a0 of the hero actor (cm+0x10) with +0x48 set
+  int32_t mode = 0;      // FollowController mode (cm+0x788)
+  bool f1303 = false;    // cm+0x1303
+  bool alt = false;      // cm+0x3a0
+};
+// f128 (flag, comp, else the f128 config), then mode 8, cm+0x1303, cm+0x3a0, else base.
+const CameraStickConfig* MoverConfig_Select(const MoverConfigSet& s, const MoverConfigState& st);
+
 // 0xf7b8b0: camera block from config a toward config b (b = a when null) by clamp(t, 0, 1), per float
 // (b - a) * t + a.
 CamBlock CamBlock_FromConfig(const CamBlockConfig& a, const CamBlockConfig* b, float t);

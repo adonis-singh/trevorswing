@@ -117,4 +117,15 @@ const FollowCameraUserConfig* CameraSettings_Select(const CameraSettingsSet& s, 
   return s.ground;
 }
 
+const CameraStickConfig* MoverConfig_Select(const MoverConfigSet& s, const MoverConfigState& st) {
+  if (st.f128) {
+    if (st.flag) return s.f128_flag;
+    return st.comp ? s.f128_comp : s.f128;
+  }
+  if (st.mode == 8) return s.swing;
+  if (st.f1303) return s.f1303;
+  if (st.alt) return s.alt;
+  return s.base;
+}
+
 }  // namespace msm2::camera
