@@ -31,7 +31,7 @@ struct RecordedEnv final : SwingJumpEnv {
   }
 
   uint8_t TrackerFcd0() override { auto k = take("fn_f2fcd0"); return k ? (uint8_t)k->post_regs().rax : 0; }
-  void TrackerF32fc0() override {}
+  void TrackerF32fc0(uint8_t) override {}
   bool RequestSwingJump(const SwingJumpRequest& r) override {
     auto k = take("SSM_RequestState");
     if (!k) return false;

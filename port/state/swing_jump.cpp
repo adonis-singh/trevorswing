@@ -70,7 +70,7 @@ bool TransitionSwingJump(TransitionManager& tm, const Vec3& vel, const SwingJump
   if ((tm.f7d0 >> 12) & 1) r.fa0 |= 4;
   r.trk97 = env.TrackerFcd0();
   if ((flags >> 9) & 1) r.flags |= 0x10;
-  env.TrackerF32fc0();
+  env.TrackerF32fc0((flags >> 9) & 1);
   if (flags & 8) r.flags |= 1;
   if (!env.RequestSwingJump(r)) return false;
   if (!env.HeroE38()) env.JumpEvent();

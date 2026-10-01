@@ -1547,7 +1547,7 @@ private:
     struct JumpEnv final : st::SwingJumpEnv {
         Ported* o = nullptr;
         uint8_t TrackerFcd0() override { return static_cast<uint8_t>(msm2::tracker::JumpState(o->tracker())); }
-        void TrackerF32fc0() override {}
+        void TrackerF32fc0(uint8_t v) override { o->tracker().flip139 = v; }
         bool RequestSwingJump(const st::SwingJumpRequest& r) override {
             o->jumpStore_ = r;
             o->jumpReq_ = &o->jumpStore_;
@@ -1566,7 +1566,9 @@ private:
     }
     uint32_t MacroSet(uint32_t) override { return 0; }
     void AnimRestart(uint32_t layer) override { anim_.graph().Restart(static_cast<int>(layer)); }
-    void TrackerSwingAnim(int8_t, int8_t, bool) override {}
+    void TrackerSwingAnim(int8_t mode, int8_t arg, bool flip) override {
+        msm2::tracker::SetFallMode(tracker(), trackerHost_, mode, arg, flip);
+    }
     void AnimSetVar(uint32_t hash, uint32_t value) override {
         anim_.graph().SetVar(hash, __builtin_bit_cast(float, value));
     }

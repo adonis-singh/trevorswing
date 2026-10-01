@@ -154,9 +154,9 @@ public:
     bool HunterFbc9() override { return false; }
     void SwingFailEvent() override {}
     bool DivePerk() override { return Perks().has(Perk::SwingLoop); }
-    uint8_t TrackerFcd0() override { return 0; }
-    uint8_t TrackerFcb0() override { return 0; }
-    uint8_t TrackerFcc0() override { return 0; }
+    uint8_t TrackerFcd0() override { return static_cast<uint8_t>(msm2::tracker::JumpState(*f_.tracker)); }
+    uint8_t TrackerFcb0() override { return msm2::tracker::FallArg(*f_.tracker); }
+    uint8_t TrackerFcc0() override { return msm2::tracker::FallFlip(*f_.tracker); }
     bool TrackerF310d0() override { return false; }
     bool RequestSwing(uint32_t, const SwingStartData& d) override {
         h_.startSwing(d);
@@ -194,8 +194,8 @@ private:
 
 class EnterEnv final : public FallEnterEnv {
 public:
-    EnterEnv(const AirFrame& f, AirEnterObjects& g, JumpEnterGlobals& eg, float facingBlend)
-        : f_(f), g_(g), eg_(eg), facingBlend_(facingBlend) {}
+    EnterEnv(msm2::state::TransitionManager& tm, const AirFrame& f, AirEnterObjects& g, JumpEnterGlobals& eg, float facingBlend)
+        : tm_(tm), f_(f), g_(g), eg_(eg), facingBlend_(facingBlend) {}
 
     Vec3 Position() override { return row(f_.xf, 3); }
     Vec3 Forward() override { return row(f_.xf, 2); }
@@ -223,10 +223,11 @@ public:
     bool AimAssist() override { return false; }  // 0xf310d0: false on every call
     AirCombatMotionBytes* AirCombatMotion() override { return nullptr; }
     uint8_t& CameraShakerF7c() override { return g_.shakerF7c; }
-    void Tm1136110() override {}
-    uint8_t TrackerFcd0() override { return 0; }  // STAND-IN: traversal tracker mode
+    void Tm1136110() override { msm2::state::TmClearDiveState(tm_); }
+    uint8_t TrackerFcd0() override { return static_cast<uint8_t>(msm2::tracker::JumpState(*f_.tracker)); }
 
 private:
+    msm2::state::TransitionManager& tm_;
     const AirFrame& f_;
     AirEnterObjects& g_;
     JumpEnterGlobals& eg_;
@@ -235,7 +236,8 @@ private:
 
 class FallStartEnv final : public TransitionFallEnv {
 public:
-    FallStartEnv(const AirTuning& t, float heroGravity) : t_(t), heroGravity_(heroGravity) {}
+    FallStartEnv(const AirTuning& t, float heroGravity, const msm2::tracker::Tracker& trk)
+        : t_(t), heroGravity_(heroGravity), trk_(trk) {}
     FallData data{};
 
     float JumpConfigF10(uint32_t type) override {
@@ -244,9 +246,9 @@ public:
     }
     float HeroGravity() override { return heroGravity_; }
     uint64_t ResolveRef(uint64_t) override { return 0; }
-    uint8_t TrackerFcd0() override { return 0; }
-    uint8_t TrackerFcb0() override { return 0; }
-    bool TrackerFcc0() override { return false; }
+    uint8_t TrackerFcd0() override { return static_cast<uint8_t>(msm2::tracker::JumpState(trk_)); }
+    uint8_t TrackerFcb0() override { return msm2::tracker::FallArg(trk_); }
+    bool TrackerFcc0() override { return msm2::tracker::FallFlip(trk_) != 0; }
     bool RequestFall(const FallData& d) override {
         data = d;
         return true;
@@ -255,6 +257,7 @@ public:
 private:
     const AirTuning& t_;
     float heroGravity_;
+    const msm2::tracker::Tracker& trk_;
 };
 
 Mat4 identity() {
@@ -570,9 +573,13 @@ void AirDriver::begin(uint32_t type, bool fall, const AirFrame& f) {
 // OnEnter, then the fields vf39 0x12eac20 loads from the anim entity on the state's first Motion, as MSM2 loaded them.
 void AirDriver::onEnter(const FallData& d, const AirFrame& f) {
     JumpEnterGlobals eg{obj_.carry, ag_.airTime};
-    EnterEnv env(f, obj_, eg, ag_.facingBlend);
+    EnterEnv env(tm_, f, obj_, eg, ag_.facingBlend);
     if (fall_) FallOnEnter(as<FallDriver>(), d, env);
     else JumpOnEnter(as<FallDriver>(), d, env);
+    // HeroStateFall processor OnEnter 0x12d1540 starts with this, before HeroStateJump_OnEnter 0x12db620.
+    if (fall_ && d.trk97 != 0xff)
+        msm2::tracker::SetFallMode(*f.tracker, *f.trackerHost, static_cast<int8_t>(d.trk97), static_cast<int8_t>(d.trk98),
+                                   (d.flags >> 3) & 1);
     obj_.carry = eg.carry;
     ag_.airTime = eg.lead;
     static constexpr struct { uint32_t off, size; } kVf39[] = {{0x268, 4}, {0x270, 0xc}, {0x294, 0x44}, {0x2d8, 9}};
@@ -627,7 +634,7 @@ void AirDriver::enterJumpData(uint32_t type, const FallData& d, const AirFrame& 
 }
 
 void AirDriver::enterFall(const AirFrame& f, const FallRequest* req) {
-    FallStartEnv env(t_, heroGravity_);
+    FallStartEnv env(t_, heroGravity_, *f.tracker);
     FallData tmpl;
     std::memcpy(&tmpl, t_.fall.data, sizeof tmpl);
     TransitionFall(tm_, f.vel, true, req, *reinterpret_cast<const FallMover*>(f.mover), tmpl.typeId, env);

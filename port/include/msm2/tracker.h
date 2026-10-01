@@ -78,6 +78,9 @@ class TrackerHost {
 };
 
 inline int32_t JumpState(const Tracker& t) { return t.fallMode; }
+// 0xf2fcb0 and 0xf2fcc0 read only the low byte.
+inline uint8_t FallArg(const Tracker& t) { return static_cast<uint8_t>(t.fallArg); }
+inline uint8_t FallFlip(const Tracker& t) { return t.fallFlip; }
 // 0xf329f0(trk, mode, arg, flip).
 void SetFallMode(Tracker& t, TrackerHost& h, int32_t mode, int32_t arg, bool flip);
 // 0xf33110(trk, a, b).

@@ -602,7 +602,7 @@ struct SwingJumpRequest {
 
 struct SwingJumpEnv {
   virtual uint8_t TrackerFcd0() = 0;   // 0xf2fcd0(tracker)
-  virtual void TrackerF32fc0() = 0;    // 0xf32fc0(tracker), result unused
+  virtual void TrackerF32fc0(uint8_t v) = 0;  // 0xf32fc0(tracker, v): tracker +0x139 = v
   virtual bool RequestSwingJump(const SwingJumpRequest& r) = 0;  // [tm+0x50] vf+0x50 (HeroStateSwingJump 0xb2544a0)
   virtual bool HeroE38() = 0;          // byte [[tm+0x50]+0xe38]
   virtual void JumpEvent() = 0;        // 0x1056b90([tm+0x60], 0xd69724b0, 0, 0, 0) when HeroE38 is 0
