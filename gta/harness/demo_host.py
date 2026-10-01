@@ -103,6 +103,9 @@ def main() -> None:
     # air: GTA ped falling 30 m above the plaza -> RT press -> Fall -> swing, release, reswing, swing jump, zip,
     # point launch, fall, land
     send("tp 170 -835 60 200", 60)
+    # the stick is camera-relative: behind the ped the swing heads 200 into open air; GTA's camera after the tp faced
+    # 140, into a 41 m roof at 122,-894 (demo20-20261002-013850 wall-ran there)
+    send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
     frames(20)
     # RT is held past MSM2's swing floor hold (3 m above the street until the hero passes under the anchor).
     run("pad rt=1 ly=1", 3.0, "air", 2)
