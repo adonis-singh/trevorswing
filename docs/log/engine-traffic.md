@@ -3,48 +3,22 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (16:05)
+## Handoff (16:20)
 
-State: d7a23b6a. The AI step 0xdd2140 and the drain 0xf7a350 are translated along the union of the traffic_3 and
+State: 3078b471. The AI step 0xdd2140 and the drain 0xf7a350 are translated along the union of the traffic_3 and
 traffic_4 traces (data/scratch/engine-traffic/ai_trace and ai_trace.icalls, the default T of lift_ai.sh): 287
 functions, the cruise FSM and route search inside. `tse_traffic_replay REC DUMP veh_ai --lifted`: traffic_3
-2,099/0, traffic_4 2,069/0. tse_traffic is now paths.cpp (loader) + lifted.cpp; the hand ports, the old cruise lifts
-and their oracles are deleted. The replay runs one of three hooks (veh_ai, veh_population, ped_population). Peak RSS
-is 2.4-3.5 GB, so I run it directly through data/scratch/engine-traffic/run_capped.sh (kills at 7 GB) and not
-through heavy.sh. On traffic_4 the vehicle population 0xf03890 returns at once: the flag 0x3d7a591 and the
-population state at 0x43df640 are on .data pages the snapshot lacks (0x3d7a000, 0x43df000). The session script now
-fetches pages for all three hooks; wait_gta.sh traffic_5 is waiting for the gta5 lock (log wait_gta5.log). Next, on
-traffic_5: `veh_population --twice --trace`, `ped_population --twice --trace`, then lift the population entries
-(a lift script like lift_ai.sh) and `--lifted`. Re-run the veh_ai `--lifted` on traffic_5 too. The driving controls
-0xfabbd0/0xfac350/0xf79a40 were not reached in any recording.
-
-traffic_4 notes: 2,659 veh_ai calls, 2,401 complete. Faulting calls read per-vehicle objects the snapshot only has
-later (snap_paths.py output in data/scratch/engine-traffic/t4/paths.txt; the path-region pages it lists are
-static and harmless). ped_population and veh_population run at rsp 0x4801fcf8, 0x308 below the main stack top;
-population.spec dumps 0x300 of stack since 0904557a.
-
-## Handoff (13:05)
-
-State: 80dac09. The AI step 0xdd2140 and the drain 0xf7a350 are translated along traffic_3's trace
-(`lift_ai.sh`, default T=data/scratch/engine-traffic/t3/trace). `tse_vehai_replay REC DUMP --lifted` gives 2,099/0 on
-traffic_3. Pools and regd references are host services on both sides. The waiter data/scratch/engine-traffic/
-wait_gta.sh records traffic_4 with the shallow graphs of cf411d2. Next, on traffic_4: `--touched t4/touched` (do
-the faulting calls still read snapshot pages? run `snap_paths.py veh_ai traffic_4 t4/touched --faulted` for what
-is left), then `--trace t4/trace`, `T=.../t4/trace lift_ai.sh`, `--lifted`. Check that the cruise FSM 0xf87540 is in
-the trace; when it is, delete the old f87540 / 1621d30 lifts, goto_point.cpp, route_search.cpp and their oracles
-(AGENTS.md cleanup). Also on traffic_4: rec_stacks.py ped_population (callers of 0xd6a9d0) and its per-frame count
-(`stats`). Then the population translation and engine hosting (engine-world's GtaPed proposal at 11:55, which I
-asked to support many instances).
-
-Earlier state (11:10): the waiter ran traffic_2. Its full-update calls faulted at 0x33f38 on the pool key page.
-
-Earlier state (08:56): 7f6c4d8. The cruise task's UpdateFSM 0xf87540 is translated (states 0 and 2; states 3-10 are fatal
-liftNotTranslated). tse_cruise_oracle passes at 20000 cases; tse_cruise_replay on traffic_1 gives translation vs
-exe 433/0, but no call is complete against the recording (section 08:56). The per-frame AI entry is 0xdd2140,
-not 0xe12fa0. traffic_ai.spec hooks it and tse_vehai_replay runs it plus the drain 0xf7a350 on a snapshot.
-Next: the session traffic_2 (gta_traffic_session.py, queued on the board behind gta-re, launch-port and
-gta-host's demo8). Then `tse_vehai_replay --trace`, then lift 0xdd2140 and 0xf7a350 with `--executed` and the
-.icalls sites.
+2,099/0, traffic_4 2,069/0. tse_traffic is paths.cpp (loader) + lifted.cpp. The replay runs one of three hooks
+(veh_ai, veh_population, ped_population). Peak RSS is 2.4-3.5 GB, so I run it directly through
+data/scratch/engine-traffic/run_capped.sh (kills at 7 GB) and not through heavy.sh. On traffic_4 the vehicle
+population 0xf03890 returns at once: the flag 0x3d7a591 and the population state at 0x43df640 are on .data pages
+the snapshot lacks (0x3d7a000, 0x43df000); the session now fetches pages for all three hooks. c2f4c0bb adds to
+traffic_ai.spec per-call dumps of the objects traffic_4's faulting calls read only from the end-of-session
+snapshot, and a `crt` dump (ucrtbase thread data, rand seed at +0x1c) to all three hooks, so that the replay can
+start rand from the game's seed instead of 1. wait_gta.sh traffic_5 waits for the gta5 lock (log wait_gta5.log).
+Next, on traffic_5: `veh_population --twice --trace`, `ped_population --twice --trace`, then lift the population
+entries (extend lift_ai.sh) and `--lifted`; re-run veh_ai `--lifted`; seed rand from the crt dump. The driving
+controls 0xfabbd0/0xfac350/0xf79a40 were not reached in any recording.
 
 ## 2026-10-01 04:20 — Closest vehicle node, bit-exact
 
@@ -208,3 +182,12 @@ pointer to the lane-change block), intelligence +0x8a0 (another entity), and the
 - Ped creation stacks (stack scan, so some frames are leftovers): 0xd6a9d0 -> {0xd6e310 -> 0xe8dfc0 -> 0xd70120,
   0xd6e980 -> 0xc0a0f0 -> 0xc0b700 -> 0xcaffa0, 0xd6e590 -> 0x17bd400 -> 0x17b1bd0 -> 0x17bd710 -> 0xd695f0} ->
   0xd6f0b0 -> factory vf 8 0xd4f030. Drivers: 0xe8a690 -> 0xe2db20 -> 0xd70120.
+
+## 2026-10-01 16:15 — traffic_4: the calls through null pointers
+
+- Since 3078b471 the replay counts a call through a null pointer at its return address (address ~1). On traffic_4
+  these are 61 calls: vtable slots at 0xcd3eac (vf 0xc0), 0xcd3f19 (vf 0xc8), 0xcd527e (vf 0xa8) in the task tree and
+  0x161e813 (vf 0x1c8) in the route code. The slot reads 0 because the vtable pointer leads into a page the replay
+  maps as zeros (missing from the snapshot), which the --missing rounds on traffic_5 fetch.
+- traffic_4 veh_ai against the recording: 9,172 checks, 1,557 mismatches, all in calls that read heap the
+  snapshot holds from the end of the session. The per-call dumps of c2f4c0bb cover the objects behind them.
