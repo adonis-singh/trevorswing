@@ -6,7 +6,7 @@
   `port/zip/`, `port/include/msm2/zip*.h`, `tests/zip/`, `harness/hook/specs/testset/zip.spec`,
   `harness/pads/testset/zip_*`, `harness/testset/zip_*.json`, `docs/re/webzip.md`, this log, and
   `gta/plugin/src/msm2host/zip.{h,cpp}`, `gta/plugin/tools/zip_tuning.py`. swing-host owns `ported.cpp` /
-  `air.cpp`, where HostZip gets wired in (contract on the board 10-01 ~03:50 and in the zip.h comments).
+  `air.cpp`, where HostZip gets wired in (contract on the board 10-01 03:35 and in the zip.h comments).
 - Lock: none held. Recording: `data/scratch/port-zip/record_when_free.sh <session> <pad> <hero>` (waits for
   the lock; run it with the shell in the background). Pads: `harness/pads/testset/zip_wall.pad`, `zip_fan.pad`.
 - Build privately: `data/scratch/port-zip/mybuild.sh <targets>` (other agents' modified files replaced by
@@ -27,7 +27,7 @@
   need the next re-record; until then zip_host derives the press from the call reaching the query. Run all
   zip tests on the promoted 02:52 set.
 
-## 2026-10-01 03:50 — HostZip, constructors, host inputs
+## 2026-10-01 03:35 — HostZip, constructors, host inputs
 
 - HostZip (gta/plugin/src/msm2host/zip.{h,cpp}): manager update/state change, TM_TransitionWebZip prelude
   (HTM +0x7d3 bit 0, ZipInputGate 0xf3c840 press window, HTM +0x7c0 bit 28), TD build, driver/processor entry,
