@@ -7,6 +7,8 @@
 
 #include "msm2/math.h"
 #include "msm2/state.h"
+#include "msm2/state_air.h"
+#include "msm2/state_fall_enter.h"
 
 namespace msm2::abilities {
 
@@ -123,7 +125,8 @@ struct AirTrickProcessor {
   uint64_t cfg;           // +0x4c0 HeroTrickConfig (address)
   uint64_t chain;         // +0x4c8 TrickModeData in use (address inside cfg), 0 before the first direction
   uint32_t next;          // +0x4d0 clip requested when the current one ends
-  uint8_t pad4d4[8];
+  uint8_t pad4d4[4];
+  uint32_t fallAnim;      // +0x4d8 driver vf29: Fall request anim unless landing
   float dirTime;          // +0x4dc time the direction has been held
   uint8_t chainable;      // +0x4e0 current clip's range key < 0: the next trick may start before it ends
   uint8_t trickOn;        // +0x4e1 0x1138620(tm)
@@ -160,6 +163,65 @@ struct TrickClipEnv {
   virtual void Event(uint32_t id) = 0;        // 0x2a3eea0(0xbb51c20, id, actor handle, ...): sound / effects
   virtual float StateClockNow() = 0;          // time source of 0x3676910 for p.phase
 };
+
+// HeroStateAirTrick2Local (0x3c0 bytes): HeroStateJumpLocal plus the trick fields.
+struct AirTrickLocal {
+  state::JumpLocal j;
+  uint32_t entity;     // +0x3a0 OnEnter: entity id of [cache+0x50]+0x70
+  uint8_t pad3a4[4];
+  uint32_t fallAnim;   // +0x3a8 vf29 fall request anim (0 = 0xaeed5231)
+  uint32_t fallAnim2;  // +0x3ac vf29 fall request +0x08 (0 = 0x1fc77309)
+  uint8_t pad3b0[8];
+  float f3b8;          // +0x3b8 above 0.05 the chainable branch skips the landing check; landing needs < 0.0001
+  uint8_t land;        // +0x3bc set by CheckTransitions before vf29: ground closer than the landing height
+  uint8_t f3bd;        // +0x3bd transition data +0xa0
+  uint8_t pad3be[2];
+};
+static_assert(offsetof(AirTrickLocal, entity) == 0x3a0 && offsetof(AirTrickLocal, fallAnim) == 0x3a8 &&
+              offsetof(AirTrickLocal, f3b8) == 0x3b8 && offsetof(AirTrickLocal, land) == 0x3bc &&
+              sizeof(AirTrickLocal) == 0x3c0);
+
+struct AirTrickCheckEnv {
+  virtual bool Vf35() = 0;           // driver +0x118 (HeroStateJumpLocal vf35 0x12ea990)
+  virtual bool Chainable() = 0;      // 0x12c2ae0(processor, 0x1138620(tm)): processor +0x4e0
+  virtual bool JumpChecks() = 0;     // 0x12e8950 HeroStateJumpLocal::CheckTransitions (state::AirCheckTransitions)
+  virtual bool WebZip(uint32_t flags, uint32_t type) = 0;  // TM +0x3e0 0x111b670 (flags, type, 0)
+  virtual bool Tm130() = 0;          // TM +0x130 0x1107910
+  virtual bool Tm128() = 0;          // TM +0x128 0x11076e0
+  virtual bool SwingCorner() = 0;    // TM +0x3c8 0x111a870 (0, 0)
+  virtual bool PointLaunch() = 0;    // TM +0x400 0x111cb10 (0x100010, 0)
+  virtual bool HasMover() = 0;       // [cache+0xf8] != 0
+  virtual float ProcessorVf28() = 0; // processor vf +0xe0 (0x12dce10)
+  virtual float Height() = 0;        // mover +0x6e0
+  virtual float LandHeight() = 0;    // 0x35139b0(mover)
+  virtual bool Vf29() = 0;           // driver +0xe8 (0x12c4040: landing / Fall)
+};
+
+// 0x12c3cf0 HeroStateAirTrick2Local::CheckTransitions. Writes d.land.
+bool AirTrickCheckTransitions(AirTrickLocal& d, AirTrickCheckEnv& env);
+
+struct ActorXform {  // [actor]: actor transform
+  uint8_t pad0[0x20];
+  Vec3 fwd;          // +0x20 row 2, scaled
+  uint8_t pad2c[0x78 - 0x2c];
+  float scale;       // +0x78
+  uint8_t pad7c[4];
+};
+static_assert(offsetof(ActorXform, fwd) == 0x20 && offsetof(ActorXform, scale) == 0x78 && sizeof(ActorXform) == 0x80);
+
+struct AirTrickFallEnv {
+  virtual Vec3 Velocity() = 0;          // driver vf +0x190 (0x12ed3b0)
+  virtual float HeroGravity() = 0;      // 0xf2fcf0(actor)
+  virtual Vec3 LandNormal() = 0;        // [cache+0xf0] vf +0xb0 (&out, 3.0f, 1)
+  virtual const ActorXform* Xform() = 0;  // [actor], null without one
+  virtual bool Fall(const Vec3& vel, const state::FallRequest& r) = 0;  // TM +0xb0 TransitionFall (&vel, 1, &r)
+  virtual void LandedEvent() = 0;       // 0x29ba730 + 0x2a3eea0(0xbb51c20, 0x54ff4bb7, handle, ...)
+  virtual void AfterFall() = 0;         // 0x12efcd0(d, 0.1f)
+};
+
+// 0x12c4040 HeroStateAirTrick2Local vf29: leave the trick through TransitionFall (landing when d.land).
+// trickDir / fallAnim: processor +0x4a8 / +0x4d8.
+bool AirTrickLeave(const AirTrickLocal& d, int32_t trickDir, uint32_t fallAnim, AirTrickFallEnv& env);
 
 // 0x12c3350 (processor): picks the chain on the first direction, then steps the clip phases.
 void TrickClips(AirTrickProcessor& p, const HeroTrickConfig& cfg, TrickClipEnv& env);

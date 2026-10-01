@@ -17,7 +17,7 @@ hook at_tm 1133780
   pre  tid    img+0xb242f8c 4
   post regs
 hook at_grav f2fcf0
-  callers 1133780-1133b68
+  callers 1133780-1133b68 12c4040-12c43cf
   post regs
 hook at_req 3676d30
   callers 1133780-1133b68
@@ -112,5 +112,62 @@ hook at_denter 12c3ba0
 hook at_check 12c3cf0
   pre  regs
   pre  drv    rcx 0x3c0
+  pre  mv     [rcx+0x128]+0xf8 8
+  pre  h      [[rcx+0x128]+0xf8]+0x6e0 4
   post regs
   post drv    @rcx 0x3c0
+hook at_vf35 12ea990
+  callers 12c3cf0-12c3ed8
+  post regs
+hook at_gate 12c2ae0
+  post regs
+hook at_jcheck 12e8950
+  callers 12c3cf0-12c3ed8
+  post regs
+hook at_webzip 111b670
+  callers 12c3cf0-12c3ed8
+  pre  regs
+  post regs
+hook at_tm130 1107910
+  callers 12c3cf0-12c3ed8
+  post regs
+hook at_tm128 11076e0
+  callers 12c3cf0-12c3ed8
+  post regs
+hook at_tm3c8 111a870
+  callers 12c3cf0-12c3ed8
+  pre  regs
+  post regs
+hook at_tm400 111cb10
+  callers 12c3cf0-12c3ed8
+  pre  regs
+  post regs
+hook at_pvf28 12dce10
+  callers 12c3cf0-12c3ed8
+  post regs
+hook at_gnd 35139b0
+  callers 12c3cf0-12c3ed8
+  post regs
+hook at_vf29 12c4040
+  callers 12c3cf0-12c3ed8
+  pre  regs
+  pre  drv    rcx 0x3c0
+  pre  xf     [[rcx+0x10]] 0x80
+  post regs
+
+# vf29 0x12c4040: processor fields (mid hook after 0x119f3f0 returns it in rax), the [cache+0xf0] vf 0xb0 result
+# (mid hook after the call), TransitionFall request, 0x12efcd0.
+hook at_vf29p 12c406b
+  pre  pd     rax+0x4a8 4
+  pre  p4d8   rax+0x4d8 4
+hook at_vf29n 12c41dc
+  pre  n      rsp+0x70 12
+hook at_fall 1103dc0
+  callers 12c4040-12c43cf
+  pre  regs
+  pre  vel    rdx 12
+  pre  req    r9 0xa0
+  post regs
+hook at_vf29e 12efcd0
+  callers 12c4040-12c43cf
+  pre  regs

@@ -135,7 +135,94 @@ struct ClipEnv final : TrickClipEnv {
   }
 };
 
+struct CheckEnv final : AirTrickCheckEnv {
+  Kids& k;
+  const st::Node& c;
+  CheckEnv(Kids& k, const st::Node& c) : k(k), c(c) {}
+  bool Vf35() override { return k.al("at_vf35"); }
+  bool Chainable() override { return k.al("at_gate"); }
+  bool JumpChecks() override { return k.al("at_jcheck"); }
+  bool WebZip(uint32_t flags, uint32_t type) override {
+    auto* q = k.take("at_webzip");
+    if (!q) return false;
+    k.u32(q, flags, (uint32_t)q->pre_regs().rdx, "flags");
+    k.u32(q, type, (uint32_t)q->pre_regs().r8, "type");
+    k.u32(q, 0, (uint32_t)q->pre_regs().r9, "arg 4");
+    return q->post_regs().rax & 0xff;
+  }
+  bool Tm130() override { return k.al("at_tm130"); }
+  bool Tm128() override { return k.al("at_tm128"); }
+  bool SwingCorner() override {
+    auto* q = k.take("at_tm3c8");
+    if (!q) return false;
+    k.u32(q, 0, (uint32_t)q->pre_regs().rdx, "arg 2");
+    k.u32(q, 0, (uint32_t)q->pre_regs().r8, "arg 3");
+    return q->post_regs().rax & 0xff;
+  }
+  bool PointLaunch() override {
+    auto* q = k.take("at_tm400");
+    if (!q) return false;
+    k.u32(q, 0x100010, (uint32_t)q->pre_regs().rdx, "flags");
+    k.u32(q, 0, (uint32_t)q->pre_regs().r8, "arg 3");
+    return q->post_regs().rax & 0xff;
+  }
+  bool HasMover() override { return st::load<uint64_t>(c.pre_dump("mv")) != 0; }
+  float ProcessorVf28() override {
+    auto* q = k.take("at_pvf28");
+    return q ? q->post_regs().xmm_f(0) : 0.0f;
+  }
+  float Height() override { return st::load<float>(c.pre_dump("h")); }
+  float LandHeight() override {
+    auto* q = k.take("at_gnd");
+    return q ? q->post_regs().xmm_f(0) : 0.0f;
+  }
+  bool Vf29() override { return k.al("at_vf29"); }
+};
+
+struct LeaveEnv final : AirTrickFallEnv {
+  Kids& k;
+  const st::Node& c;
+  ActorXform xf{};
+  bool hasXf;
+  LeaveEnv(Kids& k, const st::Node& c) : k(k), c(c) {
+    auto d = c.dump(0, "xf");
+    hasXf = d.has_value();
+    if (hasXf) xf = st::load<ActorXform>(*d);
+  }
+  Vec3 Velocity() override {
+    for (auto* q : c.kids)
+      if (q->name() == "at_fall") return st::load<Vec3>(q->pre_dump("vel"));
+    k.chk.eq_u32(1, 0, "vf29 without TransitionFall", c.frame);
+    return {};
+  }
+  float HeroGravity() override {
+    auto* q = k.take("at_grav");
+    return q ? q->post_regs().xmm_f(0) : 0.0f;
+  }
+  Vec3 LandNormal() override {
+    auto* q = k.take("at_vf29n");
+    return q ? st::load<Vec3>(q->pre_dump("n")) : Vec3{};
+  }
+  const ActorXform* Xform() override { return hasXf ? &xf : nullptr; }
+  bool Fall(const Vec3& vel, const state::FallRequest& r) override {
+    auto* q = k.take("at_fall");
+    if (!q) return false;
+    k.v3(q, vel, q->pre_dump("vel"), "velocity");
+    k.u32(q, 1, (uint32_t)q->pre_regs().r8 & 0xff, "force");
+    k.chk.eq_bytes({(const uint8_t*)&r, sizeof r}, q->pre_dump("req").subspan(0, sizeof r), "at_fall request", k.frame);
+    return q->post_regs().rax & 0xff;
+  }
+  void LandedEvent() override {}
+  void AfterFall() override {
+    auto* q = k.take("at_vf29e");
+    if (q) k.f32(q, 0.1f, q->pre_regs().xmm_f(1), "arg 2");
+  }
+};
+
 const std::set<std::string> kTmKids = {"at_grav", "at_req"};
+const std::set<std::string> kLeaveKids = {"at_vf29p", "at_grav", "at_vf29n", "at_fall", "at_vf29e"};
+const std::set<std::string> kCheckKids = {"at_vf35",  "at_gate",  "at_jcheck", "at_webzip", "at_tm130", "at_tm128",
+                                          "at_tm3c8", "at_tm400", "at_pvf28",  "at_gnd",    "at_vf29"};
 const std::set<std::string> kDirKids = {"at_trickon", "at_stickmag", "at_stick", "at_cam", "at_jstate"};
 const std::set<std::string> kClipKids = {"at_comp", "at_anim", "at_ent", "at_range", "at_done", "at_animok",
                                          "at_override", "at_animvar", "at_reward"};
@@ -173,7 +260,7 @@ int main(int argc, char** argv) {
     }
     st::Tree tree(rec);
     ts::Checker chk{"abilities_air_tricks " + st::session_name(dir)};
-    int nTm = 0, nTmOk = 0, nEnter = 0, nDir = 0, nClips = 0, nChain = 0;
+    int nTm = 0, nTmOk = 0, nEnter = 0, nDir = 0, nClips = 0, nChain = 0, nCheck = 0, nExit = 0, nLeave = 0, nLand = 0;
 
     for (auto* c : tree.calls("at_tm")) {
       state::TransitionManager tm;
@@ -234,9 +321,36 @@ int main(int argc, char** argv) {
       nChain++;
     }
 
+    for (auto* c : tree.calls("at_check")) {
+      auto d = st::load<AirTrickLocal>(c->pre_dump("drv"));
+      Kids k(*c, kCheckKids, chk);
+      CheckEnv env(k, *c);
+      const bool r = AirTrickCheckTransitions(d, env);
+      k.done();
+      chk.eq_u32(r, c->post_regs().rax & 0xff, "AirTrick2 CheckTransitions result", c->frame);
+      chk.eq_u32(d.land, c->post_dump("drv")[offsetof(AirTrickLocal, land)], "AirTrick2 driver +0x3bc", c->frame);
+      nCheck++;
+      nExit += r;
+    }
+
+    if (rec.hook_by_name("at_vf29p"))
+      for (auto* c : tree.calls("at_vf29")) {
+        const auto d = st::load<AirTrickLocal>(c->pre_dump("drv"));
+        Kids k(*c, kLeaveKids, chk);
+        auto* pp = k.take("at_vf29p");
+        if (!pp) continue;
+        LeaveEnv env(k, *c);
+        const bool r = AirTrickLeave(d, st::load<int32_t>(pp->pre_dump("pd")), st::load<uint32_t>(pp->pre_dump("p4d8")),
+                                     env);
+        k.done();
+        chk.eq_u32(r, c->post_regs().rax & 0xff, "AirTrick2 vf29 result", c->frame);
+        nLeave++;
+        nLand += d.land;
+      }
+
     std::printf("%s: %d TransitionAirTrick (%d taken), %d processor OnEnter, %d trick direction, %d clip updates, "
-                "%d chain tricks\n",
-                st::session_name(dir).c_str(), nTm, nTmOk, nEnter, nDir, nClips, nChain);
+                "%d chain tricks, %d CheckTransitions (%d exits), %d vf29 (%d landing)\n",
+                st::session_name(dir).c_str(), nTm, nTmOk, nEnter, nDir, nClips, nChain, nCheck, nExit, nLeave, nLand);
     all.add(chk, st::session_name(dir));
   }
   return all.report();

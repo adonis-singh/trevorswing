@@ -244,4 +244,72 @@ void TrickClips(AirTrickProcessor& p, const HeroTrickConfig& cfg, TrickClipEnv& 
   }
 }
 
+bool AirTrickCheckTransitions(AirTrickLocal& d, AirTrickCheckEnv& env) {
+  if (env.Vf35()) return true;
+  if (env.Chainable()) {
+    if (env.JumpChecks()) return true;
+    if (!(0.05f >= d.f3b8)) {
+      d.land = 0;
+      return env.Vf29();
+    }
+  } else {
+    if (env.WebZip(d.j.type == 0x11 ? 0x10 : 0, d.j.type)) return true;
+    if (env.Tm130() || env.Tm128() || env.SwingCorner() || env.PointLaunch()) return true;
+  }
+  if (!env.HasMover()) return false;
+  const float p = env.ProcessorVf28();
+  const float h = env.Height();
+  const float land = env.LandHeight();
+  if (h >= 4.0f && p >= 0.25f) return false;
+  if (env.JumpChecks()) return true;
+  d.land = !(h >= land) && F(0x38d1b717) > d.f3b8;  // 0.0001
+  return env.Vf29();
+}
+
+bool AirTrickLeave(const AirTrickLocal& d, int32_t trickDir, uint32_t fallAnim, AirTrickFallEnv& env) {
+  auto at = [&](uint32_t off, auto v) {
+    std::memcpy(&v, (const uint8_t*)&d + off, sizeof v);
+    return v;
+  };
+  const uint32_t landAnim = d.fallAnim ? d.fallAnim : 0xaeed5231;
+  const uint32_t landAnim2 = d.fallAnim2 ? d.fallAnim2 : 0x1fc77309;
+  const Vec3 vel = env.Velocity();
+  state::FallRequest r = state::DefaultFallRequest();
+  r.minStartY = d.j.startY;
+  r.anim = d.land ? landAnim : fallAnim;
+  r.f08 = d.land ? landAnim2 : 0;
+  r.f58 = d.j.type;
+  r.flags98 = (r.flags98 & 0xf9) | (at(0x364, uint8_t{}) & 1) << 1;
+  r.f60 = at(0x254, 0.0f);
+  r.f74 = at(0x180, Vec3{});
+  r.jumpGravity = env.HeroGravity();
+  r.flags98 = (r.flags98 & 0xbf) | (at(0x373, uint8_t{}) & 1) << 6;
+  r.flags99 = (r.flags99 & 0xf8) | (d.f3bd & 1) << 2 | (trickDir == 3 ? 2 : 0);
+  if (d.land) {
+    r.flags99 |= 8;
+    const Vec3 n = env.LandNormal();
+    const float e = F(0x3c23d70a);
+    if (fabs_bits(n.x) > e || fabs_bits(n.y) > e || fabs_bits(n.z) > e) {
+      Vec3 v = n;
+      const float m = fmax_sse(fmax_sse(fabs_bits(n.y), fabs_bits(n.z)), fabs_bits(n.x));
+      if (m > 0.0f) {
+        const float k = 1.0f / m;
+        const float y = n.y * k, z = k * n.z, x = n.x * k;
+        const float k2 = 1.0f / std::sqrt((y * y + x * x) + z * z);
+        v = {k2 * x, k2 * y, k2 * z};
+      }
+      r.dir = v;
+    } else if (const ActorXform* xf = env.Xform()) {
+      const float k = xf->scale > 0.0f ? 1.0f / xf->scale : 0.0f;
+      r.dir = {k * xf->fwd.x, k * xf->fwd.y, k * xf->fwd.z};
+    } else {
+      r.dir = {0.0f, 0.0f, 1.0f};
+    }
+  }
+  if (!env.Fall(vel, r)) return false;
+  if (d.land) env.LandedEvent();
+  env.AfterFall();
+  return true;
+}
+
 }  // namespace msm2::abilities
