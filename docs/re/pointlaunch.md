@@ -234,6 +234,16 @@ else 0x13a3e40 (basis from the hero-to-target XZ). `+0x4a0`: `+0x2e8` == 0 ? Fli
 motion over `+0x248` (0x32d1dc0, 0x32d21a0 with the layer time and duration) and Move : 0x13a2eb0(dt).
 Other phases: FlightUpdate.
 
+vf33 0x139c5c0 (play rate, SetRate 0x28ce590(g, rate, 0) at the end; default rate 1):
+- inst = layer 0 instance (Handle_Get(g+0x70), EntityRegistry_Lookup); dur = LayerDuration(g, 0);
+  t = inst ? dur * inst `+0x3f0` : 0; rem = fmax(dur - t, 0); tt = vf+0xa0() (time to target).
+- current `+0x494` or `+0x48c`, with !`+0x504` and !`+0x505`: c = current is `+0x494` and t > `+0x49c`.
+  !`+0x4e8` and !c: rate = (`+0x490 + +0x49c`) / `+0x498`. Otherwise ZipSpeedSetup, x = rem + 0.33
+  (0x3ea8f5c3); rate = x / tt unless tt >= x or tt < 0.001 (or NaN).
+- current `+0x484`: 1.5. `+0x4c4`: `+0x50d` ? 1.35 (0x3faccccd) : 1.
+- current `+0x4a0`: `+0x2e8 == 0`: unless t < `+0x4ac` or tt < 0.001, rate = fmax(rem / tt, 0.15)
+  (0x3e19999a); `+0x2e8` 1 or 2: rate = `+0x2fc`.
+
 vf35 0x139caf0 (phase) sets the clip blend variables (SetVar 0x28cebc0 on g = `[+0xf0]+0x50`):
 1. T = vf+0xb0, H = hero world matrix (rows r0..r2, pos); d = T.pos - (H.x, H.y + 1.25, H.z);
    `l_i = (r_i.y*dy + r_i.x*dx) + r_i.z*dz` for i = 0, 1, 2.
