@@ -142,6 +142,9 @@ Where the adapter answers differently from MSM2:
 | stick_assist 0xf310d0 | on when tracker +0x770 & 0x18 or tracker +0x314 > 0.0001 | off | not checked (the raw stick is not recorded) |
 | floor_probe 0xf0bb50 | highest floor point of the hero's DropoffHunter (+0xe8; points +0x290, count +0x488) within `dist` horizontally | the same function over HostDropoff, whose probes run over World::sweep/ray (`dropoff-hunter.md`) | none |
 | ground_height 0x145eda0 | ground under the point, -1e30 none | first hit of World::ray from p to p - (0, 200, 0) | |
+| camera_turn_active / camera_turn_rate | `[cache+0x108]` = HeroCameraManager vf20 0x10595b0 / vf18 0x1059250: `+0x284` (stick_x) / `+0x2d4` (turn_vx) of the active camera's mover (cm+0x1a8, +0x1ac, +0x200) | `HunterFrame::camTurnActive/Rate` = the host FollowCameraMover's stick_x / turn_vx | ring entry exact on 68,540 of 68,543 test set frames against the follow mover recorded in the same frame (stick_x after mover_input, turn_vx after mover_integrate 0x3345fc0, which can change it); the 3 others are in low_swings at the end of a 50-frame stretch where the follow mover's turn update did not run; `tests/attach/host_inputs_check.py` |
+| dive | `Actor_FindComponent(HeroStateFallLocal 0xb244fa0)` +0x3a8 (selects IdealAngleDive and LineLengthDiveTweak) | `HunterFrame::dive` = in Fall and the air driver image +0x3a8 | fbc8 is set only in HeroStateFall on the test set; same script |
+| mover floors | MoverStandard +0x24c (grounded) with +0x1b8, +0x278 with +0x25c | none (`floorA = floorB = false`) | STAND-IN: the floor probes and ground_height still bound `fb74` |
 
 Offline check: `tests/attach/host_hunter.cpp` (`attach_host`, Linux build of hunter.cpp against a recorded
 World) chains HostHunter against the port called directly with a reference InputHost and line service written

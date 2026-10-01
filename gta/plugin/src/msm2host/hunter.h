@@ -19,13 +19,13 @@ struct HunterFrame {
     bool hasCamera;
     Vec3 stick;                  // StickWorldDirection 0x144e060: world direction of the left stick
     float stickMag;              // its magnitude; below 0.05 the hunter uses the flat camera forward
-    float camTurnActive, camTurnRate;  // camera virtuals 0xa0 / 0x90; the rate counts when active > 0.01
+    float camTurnActive, camTurnRate;  // FollowCameraMover stick_x / turn_vx; the rate counts when active > 0.01
     Vec3 moverVel;
     bool floorA;                 // mover floor candidates
     float floorAY;
     bool floorB;
     float floorBY;
-    bool dive;                   // dive component +0x3a8
+    bool dive;                   // HeroStateFallLocal +0x3a8 (set only in Fall)
     bool transitionDisabled;     // transition manager +0x7c0 < 0 || 0x11387c0()
     float setting5b;             // game setting 0x5b (stored, not read by the hunter)
     const msm2::attach::SwingPointParameters* params;  // HeroTraversalTracker+0x418
