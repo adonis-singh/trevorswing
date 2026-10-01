@@ -144,7 +144,7 @@ void Steer(WallRunMove& d, const WallRunProbe& probe, float dt, WallRunWorld& w)
     d.stick_dir = d.vel_dir;
     return;
   }
-  bool reset = !(sf(0.0001f) >= sf(d.timer238)) || !(sf(0.0001f) >= sf(d.f2f4));
+  bool reset = !(sf(0.0001f) >= sf(d.timer238)) || !(sf(0.0001f) >= sf(d.reverse_time));
   if (!reset && (d.anim.value == 1 || d.anim.value == 4)) reset = !(sf(w.TimeInPhase()) >= sf(d.anim_range2));
   if (reset) {
     d.stick_dir = d.vel_dir;

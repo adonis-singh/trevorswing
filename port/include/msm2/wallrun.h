@@ -38,6 +38,13 @@ struct LaneMarkup {
   float angle;     // record+8, degrees
 };
 
+// Lane markup through the cached component [cache+0x2f8]: 0x33ddbe0(c, 0xb262da0), record 0x146b7c0 (never null
+// when the markup exists).
+struct CacheMarkup {
+  bool found;
+  uint8_t back_off;  // record+0xe: back-off allowed
+};
+
 // Engine state and queries the wall run reads (answered by the host, or replayed from a recording).
 struct WallRunWorld {
   virtual float TimeInState() = 0;                    // 0x3673d70(this)
@@ -74,6 +81,17 @@ struct WallRunWorld {
   virtual Mat4 LaneCamera() = 0;                       // component 0xb21fd70 vf+0x80(&m)
   virtual LaneMarkup Markup() = 0;
   virtual Vec3 ActorForward() = 0;                     // 0x3967b0(actor, buf): row at buf+0x20
+  // Input object [owner+0x50]: false without it or without a 0x29e1050 entry, else Input_AnalogAbove(o, e, 0).
+  virtual bool ActionHeld(uint32_t hash) = 0;
+  virtual bool AssistActive() = 0;                     // 0x1138d30(this+0x110)
+  virtual bool AssistHeld() = 0;                       // 0x1138df0(this+0x110)
+  // StickWorldDirection(actor, mag, angle, 1, 0.02, 0, 0, 0x4453c00, 0x73420c96, 0, 1, 0xcf8dea56); mag and
+  // angle are the driver fields (in/out).
+  virtual Vec3 StickWorld(float* mag, float* angle) = 0;
+  virtual float InputQuery() = 0;                      // InputQueryByHash(actor, 0.1, 0x4453c00, 0x73420c96, 0xcf8dea56)
+  virtual float VolumeStickFloor() = 0;                // 0x145e9b0(vol)
+  virtual Mat4 CameraMatrix() = 0;                     // 0x2985240(0x149efee10, &m, 0, 0, 1)
+  virtual CacheMarkup BackOffMarkup() = 0;
 };
 
 // ActorMatrix, or the identity 0x14a019980 when the actor has no transform.
@@ -91,6 +109,10 @@ void Anim(WallRunMove& d, WallRunWorld& w);
 // 0x1424d10(this, &vel, &facing, &turned, dt): in anim stages 1 and 4, turn the facing before anim_range0 and
 // take the velocity from root motion before anim_range1 (speed = |vel| / max(dt, 0.01)).
 void Facing(WallRunMove& d, Vec3* vel, Vec3* facing, uint8_t* turned, float dt, WallRunWorld& w);
+// 0x1429030(this, dt): wall run button and release time, stick (with the input query, the hold timer238 and
+// the volume floor), reversal, and the back-off from the wall (anim 0x2cd84374 after 0.1 s, else the stick
+// is turned to the run direction).
+void Input(WallRunMove& d, float dt, WallRunWorld& w);
 // 0x1423c00(out, actor, &normal, angle, sel, 0): steering target direction on the wall for stick angle `angle`
 // (radians) relative to the camera, banded at 10/65/150/165 degrees, bent toward the camera-based direction
 // unless a lane markup limits it. The wall run only calls it with the last argument 0.

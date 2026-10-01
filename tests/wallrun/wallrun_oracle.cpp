@@ -76,6 +76,12 @@ struct OracleWorld final : WallRunWorld {
   bool has_markup_comp = false, has_markup = false, has_record = false;
   alignas(16) uint8_t markup_comp[0x10] = {}, markup[0x20] = {}, record[0x10] = {};
   Vec3 forward{};
+  bool has_input = false, entry_run = false, entry_act = false, held_run = false, held_act = false;
+  bool assist_active = false, assist_held = false, cache_markup = false;
+  alignas(16) uint8_t input_obj[0x10] = {}, entries[2][0x10] = {}, owner[0x100] = {}, cmarkup[0x10] = {};
+  Vec3 stick{};
+  float stick_mag = 0, stick_angle = 0, input_query = 0, vol_floor = 0;
+  alignas(16) Mat4 camera{};
   float anim_time = 0, state_dt = 0;
   Vec3 root_motion{}, facing_set{};
   bool facing_ok = false, facing_writes = false;
@@ -139,6 +145,28 @@ struct OracleWorld final : WallRunWorld {
     return m;
   }
   Vec3 ActorForward() override { return forward; }
+  bool ActionHeld(uint32_t hash) override {
+    if (!has_input) return false;
+    if (hash == 0x74465ea1) return entry_run && held_run;
+    if (hash == 0x5f911068) return entry_act && held_act;
+    std::abort();
+  }
+  bool AssistActive() override { return assist_active; }
+  bool AssistHeld() override { return assist_held; }
+  Vec3 StickWorld(float* mag, float* angle) override {
+    *mag = stick_mag;
+    *angle = stick_angle;
+    return stick;
+  }
+  float InputQuery() override { return input_query; }
+  float VolumeStickFloor() override { return vol_floor; }
+  Mat4 CameraMatrix() override { return camera; }
+  CacheMarkup BackOffMarkup() override {
+    CacheMarkup m{};
+    m.found = cache_markup && has_markup;
+    m.back_off = record[0xe];
+    return m;
+  }
   uint8_t HeroA0() override { return hchar[0xa0]; }
   uint8_t HeroA8() override { return hchar[0xa8]; }
   float AnimTime() override { return anim_time; }
@@ -207,6 +235,33 @@ MSABI void* s_markup(void*, uint64_t type) {
   return g_w.has_markup ? g_w.markup : nullptr;
 }
 MSABI void* s_record(void*) { return g_w.has_record ? g_w.record : nullptr; }
+MSABI void* s_input_entry(void* obj, const uint8_t* key) {
+  if (obj != g_w.input_obj) std::abort();
+  uint32_t hash;
+  std::memcpy(&hash, key + 0x14, 4);
+  if (hash == 0x74465ea1) return g_w.entry_run ? g_w.entries[0] : nullptr;
+  if (hash == 0x5f911068) return g_w.entry_act ? g_w.entries[1] : nullptr;
+  std::abort();
+}
+MSABI bool s_analog_above(void*, void* entry, int) {
+  if (entry == g_w.entries[0]) return g_w.held_run;
+  if (entry == g_w.entries[1]) return g_w.held_act;
+  std::abort();
+}
+MSABI bool s_assist_active(void*) { return g_w.assist_active; }
+MSABI bool s_assist_held(void*) { return g_w.assist_held; }
+MSABI Vec3* s_stick_world(Vec3* out, void*, float* mag, float* angle) {
+  *mag = g_w.stick_mag;
+  *angle = g_w.stick_angle;
+  *out = g_w.stick;
+  return out;
+}
+MSABI float s_input_query(void*, float, uint32_t, uint32_t, uint32_t) { return g_w.input_query; }
+MSABI float s_vol_floor(void*) { return g_w.vol_floor; }
+MSABI void* s_camera(void*, Mat4* m, int, int, uint8_t) {
+  *m = g_w.camera;
+  return m;
+}
 MSABI void* s_3967b0(void*, uint8_t* buf) {
   std::memcpy(buf + 0x20, &g_w.forward, 12);
   return buf;
@@ -651,7 +706,7 @@ int main(int argc, char** argv) {
     a.stick_dir = dir(-1, 1);
     a.f42c = r.chance(10);
     a.timer238 = r.chance(70) ? 0.0f : r.chance(50) ? r.uni(0, 0.0002f) : r.any(1);
-    a.f2f4 = r.chance(70) ? 0.0f : r.chance(50) ? r.uni(0, 0.0002f) : r.any(1);
+    a.reverse_time = r.chance(70) ? 0.0f : r.chance(50) ? r.uni(0, 0.0002f) : r.any(1);
     a.anim.value = uint8_t(r.chance(50) ? (r.chance(50) ? 1 : 4) : r.next() % 6);
     a.anim_range2 = r.chance(5) ? r.any(2) : r.uni(0, 2);
     a.steer_time = r.chance(10) ? 0.0f : r.chance(5) ? r.any(1) : r.uni(0, 1);
@@ -682,6 +737,85 @@ int main(int argc, char** argv) {
     }
     static const char* names[] = {"0x1423c00 driver", "0x1429b30", "0x14233c0"};
     k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), names[i % 3], i);
+  }
+
+  // 0x1429030 input.
+  o.exe.patch_jump(0x29e1050, (const void*)&s_input_entry);
+  o.exe.patch_jump(0x29df9b0, (const void*)&s_analog_above);
+  o.exe.patch_jump(0x1138d30, (const void*)&s_assist_active);
+  o.exe.patch_jump(0x1138df0, (const void*)&s_assist_held);
+  o.exe.patch_jump(0x144e060, (const void*)&s_stick_world);
+  o.exe.patch_jump(0x144da50, (const void*)&s_input_query);
+  o.exe.patch_jump(0x145e9b0, (const void*)&s_vol_floor);
+  o.exe.patch_jump(0x2985240, (const void*)&s_camera);
+  auto o_input = o.fn<MSABI void (*)(void*, float)>(0x1429030);
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    w.has_input = r.chance(90);
+    uint64_t ip = w.has_input ? (uint64_t)w.input_obj : 0;
+    std::memcpy(w.owner + 0x50, &ip, 8);
+    w.entry_run = r.chance(90), w.entry_act = r.chance(90);
+    w.held_run = r.chance(60), w.held_act = r.chance(60);
+    w.assist_active = r.chance(15), w.assist_held = r.chance(50);
+    w.stick = dir(-1, 1);
+    w.stick_mag = r.chance(10) ? 0.0f : r.chance(10) ? r.uni(0, 0.002f) : r.chance(5) ? r.any(1) : r.uni(0, 1);
+    w.stick_angle = r.chance(5) ? r.any(4) : r.uni(-3.2f, 3.2f);
+    w.input_query = r.chance(50) ? 0.0f : r.chance(5) ? r.any(1) : r.uni(0, 1);
+    w.has_vol = r.chance(50);
+    w.vol_limits = r.chance(60);
+    w.vol_floor = r.chance(5) ? r.any(2) : r.uni(-0.2f, 1.2f);
+    {
+      Vec3 fwd = unit(-1, 1);
+      Vec3 side = Norm(cross({0, 1, 0}, fwd));
+      Vec3 up = cross(fwd, side);
+      w.camera.r[0] = {side.x, side.y, side.z, 0};
+      w.camera.r[1] = {up.x, up.y, up.z, 0};
+      w.camera.r[2] = {fwd.x, fwd.y, fwd.z, 0};
+      w.camera.r[3] = {r.uni(-100, 100), r.uni(-100, 100), r.uni(-100, 100), 1};
+      if (r.chance(5)) fill_frame(r, w.camera, false);
+    }
+    w.cache_markup = r.chance(30);
+    uint64_t cm = w.cache_markup ? (uint64_t)w.cmarkup : 0;
+    std::memcpy(mcache + 0x2f8, &cm, 8);
+    w.has_markup = r.chance(70);
+    w.has_record = true;
+    w.record[0xe] = r.chance(50);
+    w.has_clip = r.chance(50);
+    w.has_req = r.chance(80);
+    w.n_events = uint32_t(r.next() % 5);
+    for (float& e : w.events) e = r.uni(-1, 3);
+    for (float& e : w.range) e = r.chance(30) ? -1.0f : r.uni(0, 3);
+    w.req_hash = w.o_req_hash = 0;
+    w.clock_34588b0 = r.uni(0, 1000);
+    w.entity_live = r.chance(50);
+    w.entity_clock = r.uni(0, 1000);
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.actor = (uint64_t)w.actor;
+    a.cache = (uint64_t)mcache;
+    a.owner = (uint64_t)w.owner;
+    a.assist = (uint64_t)w.resolver;
+    a.action_latch = r.chance(50);
+    a.release_time = r.chance(10) ? 0.0f : r.uni(0, 0.05f);
+    a.timer238 = r.chance(60) ? 0.0f : r.chance(50) ? r.uni(0, 0.0002f) : r.any(1);
+    a.nostick_time = r.uni(0, 1);
+    a.anim.value = uint8_t(r.chance(15) ? 4 : r.next() % 6);
+    a.anim.flags = uint8_t(r.next());
+    a.f42c = r.chance(10);
+    a.backoff_ramp = r.chance(5) ? r.any(1) : r.uni(0, 0.7f);
+    a.backoff_time = r.chance(5) ? r.any(1) : r.uni(0, 0.15f);
+    a.reverse = r.chance(50);
+    a.reverse_time = r.chance(5) ? r.any(1) : r.uni(0, 0.5f);
+    a.steer_blocked = r.chance(30);
+    a.vel_dir = r.chance(30) ? unit(0.8f, 1) : dir(-1, 0.8f);
+    a.normal = r.chance(85) ? Norm({r.uni(-1, 1), 0.0f, r.uni(-1, 1)}) : Vec3{r.any(1), r.any(1), r.any(1)};
+    b = a;
+    float dt = r.chance(10) ? 0.0f : r.chance(3) ? 1e-41f : r.uni(0, 0.05f);
+    o_input(&a, dt);
+    Input(b, dt, w);
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1429030", i);
+    k.eq_bytes(span_of(&w.req_hash, 4), span_of(&w.o_req_hash, 4), "0x1429030 requested hash", i);
   }
   return k.report();
 }
