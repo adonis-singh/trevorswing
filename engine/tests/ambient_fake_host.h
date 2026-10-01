@@ -92,7 +92,10 @@ struct Call {
     uint64_t v[4];
 };
 inline std::vector<Call> g_trace;  // this run's calls, for the mismatch report
+// pointers into tse::audio::gAmbient as the exe's addresses of the same globals, or none
+inline uint64_t (*g_logPointer)(uint64_t) = nullptr;
 inline void logCall(uint64_t kind, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0) {
+    if (g_logPointer) a = g_logPointer(a), b = g_logPointer(b), c = g_logPointer(c);
     for (uint64_t v : {kind, a, b, c}) g_host.log = (g_host.log ^ v) * 0x100000001b3ull;
     g_trace.push_back({{kind, a, b, c}});
     g_host.calls++;
@@ -425,12 +428,26 @@ alignas(16) inline uint8_t g_teb[0x2000];
 alignas(16) inline uint8_t g_tls[0x1000];
 inline void* g_tlsArray[64];
 
+inline uint64_t g_exeBase = 0, g_exeSize = 0;
+// the fault and the stack words after it that are return addresses into the exe (a call instruction before them)
 inline void onSegv(int, siginfo_t* si, void* ctx) {
     char buf[160];
-    uint64_t rip = uint64_t(static_cast<ucontext_t*>(ctx)->uc_mcontext.gregs[REG_RIP]);
-    int n = std::snprintf(buf, sizeof buf, "ambient oracle: SIGSEGV in %s at %p, rip %#llx\n", g_phase, si->si_addr,
-                          (unsigned long long)rip);
+    const greg_t* r = static_cast<ucontext_t*>(ctx)->uc_mcontext.gregs;
+    uint64_t rip = uint64_t(r[REG_RIP]);
+    int n = std::snprintf(buf, sizeof buf, "ambient oracle: SIGSEGV in %s at %p, rip %#llx, rva %#llx; stack", g_phase,
+                          si->si_addr, (unsigned long long)rip, (unsigned long long)(rip - g_exeBase));
     (void)!write(2, buf, n);
+    const uint64_t* sp = reinterpret_cast<const uint64_t*>(r[REG_RSP]);
+    for (int k = 0, shown = 0; k < 512 && shown < 16; k++) {
+        uint64_t v = sp[k];
+        if (v < g_exeBase + 5 || v >= g_exeBase + g_exeSize) continue;
+        const uint8_t* p = reinterpret_cast<const uint8_t*>(v);
+        if (p[-5] != 0xe8 && !(p[-6] == 0xff && p[-5] == 0x15) && !(p[-3] == 0xff) && !(p[-2] == 0xff)) continue;
+        n = std::snprintf(buf, sizeof buf, " %#llx", (unsigned long long)(v - g_exeBase));
+        (void)!write(2, buf, n);
+        shown++;
+    }
+    (void)!write(2, "\n", 1);
     _exit(3);
 }
 
@@ -453,6 +470,7 @@ inline Exe mapExe(const char* dump) {
     for (uint8_t* q = (uint8_t*)e.ucrt.base; q + 8 < (uint8_t*)(e.ucrt.base + e.ucrt.size); ++q)
         if (q[0] == 0xff && std::memcmp(q + 1, "msvcrt", 7) == 0) q[0] = 0;
     e.exe = pe::map(dump);
+    g_exeBase = e.exe.base, g_exeSize = e.exe.size;
     const pe::Image& ucrt = e.ucrt;
     pe::bind_imports(e.exe, [&](const std::string& dll, const std::string& n) -> uint64_t {
         if (n == "memset") return (uint64_t)&ms_memset;
@@ -481,10 +499,29 @@ inline Exe mapExe(const char* dump) {
     return e;
 }
 
-// Every .rel of the export with this dat type, loaded into the exe's metadata manager at mgrRva by the exe's own
-// loader 0xa95510 (file device and heap stubbed: the managers live outside the arena); the patched heap and
-// critical sections are left to the caller to repatch.
-inline void loadManager(const Exe& e, uint64_t mgrRva, const char* exportDir, uint32_t type) {
+// The export's .rel files of this dat type in load order: `first` (the game's main file, its chunk 0), then the rest
+// in the export's order.
+inline std::vector<std::string> relFiles(const char* exportDir, uint32_t type, const std::string& first) {
+    std::vector<std::string> names;
+    if (!first.empty()) names.push_back(first);
+    for (size_t n = 0;; n++) {
+        std::string name = std::to_string(n) + ".rel";
+        std::filesystem::path p = std::filesystem::path(exportDir) / name;
+        if (!std::filesystem::exists(p)) break;
+        if (name == first) continue;
+        std::ifstream f(p, std::ios::binary);
+        uint32_t t = 0;
+        f.read(reinterpret_cast<char*>(&t), 4);
+        if (t == type) names.push_back(name);
+    }
+    return names;
+}
+
+// Every .rel of the export with this dat type (relFiles order), loaded into the exe's metadata manager at mgrRva by
+// the exe's own loader 0xa95510 (file device and heap stubbed: the managers live outside the arena); the patched
+// heap and critical sections are left to the caller to repatch.
+inline void loadManager(const Exe& e, uint64_t mgrRva, const char* exportDir, uint32_t type,
+                        const std::string& first = "") {
     const struct {
         uint32_t rva;
         const void* fn;
@@ -499,13 +536,9 @@ inline void loadManager(const Exe& e, uint64_t mgrRva, const char* exportDir, ui
     auto load = reinterpret_cast<uint64_t(MS*)(uint64_t, const char*, const char*, uint64_t, uint32_t)>(
         e.at(0xa95510));
     std::memset(reinterpret_cast<void*>(e.at(mgrRva)), 0, 0x40);
-    for (size_t n = 0;; n++) {
-        std::string name = std::to_string(n) + ".rel";
-        std::filesystem::path p = std::filesystem::path(exportDir) / name;
-        if (!std::filesystem::exists(p)) break;
-        std::ifstream f(p, std::ios::binary);
+    for (const std::string& name : relFiles(exportDir, type, first)) {
+        std::ifstream f(std::filesystem::path(exportDir) / name, std::ios::binary);
         std::vector<uint8_t> rel{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
-        if (get<uint32_t>(uint64_t(rel.data())) != type) continue;
         g_stream.bytes = &rel;
         if (!load(e.at(mgrRva), name.c_str(), name.c_str(), 0, 0))
             fatal("ambient oracle: " + name + " not loaded");
