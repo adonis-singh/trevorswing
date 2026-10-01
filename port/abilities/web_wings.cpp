@@ -472,6 +472,61 @@ void WingsPitch(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float hf) {
   d.setv(0x548, Norm(d.v(0x530)));
 }
 
+void WingsImpact(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, float dtf, bool contact, const Vec3& n) {
+  const Vec3 v = d.v(0x530);
+  if (contact) {
+    const sf zero = 0.0f, dt = dtf, eps = F(0x26901d7d);
+    const sf n0 = n.x, n1 = n.y, n2 = n.z, x = v.x, y = v.y, z = v.z;
+    const sf nn = (n0 * n0 + n1 * n1) + n2 * n2;
+    const sf dot = (n0 * x + n1 * y) + n2 * z;
+    const sf k = eps < fabs_bits(nn) ? dot / nn : zero;
+    const sf px = n0 * k, py = n1 * k, pz = n2 * k;
+    const sf tx = x - px, ty = y - py, tz = z - pz;
+    const sf Ln = Len({float(px), float(py), float(pz)});
+    const sf pl = fmax_sse(Ln - Ln * H.s(0xa0) * dt, zero);
+    const sf tl = fmax_sse(sf(Len({float(tx), float(ty), float(tz)})) - Ln * H.s(0xa4) * dt, zero);
+    const sf q1 = (py * py + px * px) + pz * pz;
+    const sf k1 = pl / sqrt_ss(q1);
+    const sf q2 = (ty * ty + tx * tx) + tz * tz;
+    const sf k2 = tl / sqrt_ss(q2);
+    const bool t1 = q1 < eps, t2 = q2 < eps;
+    d.setv(0x530, {float((t1 ? pl : px * k1) + (t2 ? tl : tx * k2)),
+                   float((t1 ? zero : py * k1) + (t2 ? zero : ty * k2)),
+                   float((t1 ? zero : k1 * pz) + (t2 ? zero : tz * k2))});
+  }
+  d.setv(0x548, Norm(d.v(0x530)));
+}
+
+void WingsStrafe(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float dtf) {
+  const sf one = 1.0f, zero = 0.0f, dt = dtf;
+  const sf stick = d.s(0x7dc);
+  if (!(fabs_bits(stick) >= s.s(0x210))) {
+    d.setf(0x564, 0.0f);
+    d.setf(0x568, 0.0f);
+    return;
+  }
+  const sf cur = d.s(0x568);
+  if (fabs_bits(cur) > sf(F(0x3dcccccd)) && (zero <= cur ? one : -one) != (zero <= stick ? one : -one))
+    d.set<uint64_t>(0x564, 0);
+  const sf t = dt + d.s(0x564);
+  d.setf(0x564, t);
+  const sf amp = t >= s.s(0x1f8) ? (one - RampS(t, s.s(0x1f8), s.s(0x1fc))) * s.s(0x204)
+                                  : (s.s(0x204) - s.s(0x200)) * RampS(t, zero, s.s(0x1f8)) + s.s(0x200);
+  const Vec3 v = d.v(0x530);
+  const sf k = RampS(LenXZ_MaxXZ(sf(v.x), sf(v.z)), s.s(0x208), s.s(0x20c));
+  d.setf(0x568, stick * amp * k);
+}
+
+void WingsDiveMomentum(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float dt) {
+  const sf a = RampS(sf(Len(d.v(0x530))), s.s(0x120), s.s(0x124));
+  const sf b = RampS(sf(NegElev(d.v(0x548))) * sf(F(0x42652ee0)), s.s(0x128), s.s(0x12c));
+  const sf ab = b * a;
+  const bool on = ab >= sf(F(0x38d1b717));
+  const sf rate = on ? ab / s.s(0x130) : sf(1.0f) / s.s(0x134);
+  d.setf(0x5c0, MoveTowards(d.f(0x5c0), on ? 1.0f : 0.0f, float(rate), dt));
+  d.setf(0x5c4, d.s(0x5c0) * s.s(0x138));
+}
+
 namespace {
 
 // 0x143f4b0 (tail of the update): smoothed camera heading +0x808 and its rate +0x814.
@@ -544,7 +599,9 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
   env.Run(S::Collider, d, float(dt));
   env.Run(S::Input, d, float(dt));
   env.Run(S::UpdraftPush, d, float(dt));
-  env.Run(S::Impact, d, float(dt));
+  Vec3 n;
+  const bool contact = env.MoverContact(&n);
+  WingsImpact(d, H, float(dt), contact, n);
   env.Run(S::ViewBasis, d, float(dt));
   d.setv(0x518, d.v(0x530));
   d.setv(0x53c, d.v(0x548));
@@ -571,13 +628,15 @@ void WingsUpdate(WingsuitGlideLocal& d, const HeroWingsuitConfig& H, const Wings
     WingsPitch(d, s, float(h));
   }
 
-  for (S step : {S::Look, S::Pose, S::Strafe, S::Anim, S::Wind, S::Slipstream, S::SwingExit, S::Post1440a10})
-    env.Run(step, d, float(dt));
+  env.Run(S::Look, d, float(dt));
+  env.Run(S::Pose, d, float(dt));
+  WingsStrafe(d, s, float(dt));
+  for (S step : {S::Anim, S::Wind, S::Slipstream, S::SwingExit, S::Post1440a10}) env.Run(step, d, float(dt));
   if (d.get<uint32_t>(0x818) == 0) d.set<uint32_t>(0x818, env.CreateGlideShake());
   env.GlideShake(d.get<uint32_t>(0x818),
                  float(Sat((sf(env.TimeInState()) - sf(F(0x3e99999a))) * sf(F(0x3fb6db6e)))));
   env.Run(S::Intensity, d, float(dt));
-  env.Run(S::DiveMomentum, d, float(dt));
+  WingsDiveMomentum(d, s, float(dt));
   const sf half = 0.5f, mone = -1.0f;
   const sf a = fmin_sse(fmax_sse(((d.s(0x724) - half) + d.s(0x724)) - half, mone), one);
   const sf b = fmin_sse(fmax_sse(((d.s(0x730) - half) + d.s(0x730)) - half, mone), one);

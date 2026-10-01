@@ -90,6 +90,13 @@ void compare(ts::Checker& chk, const char* step, const WingsuitGlideLocal& got, 
   }
 }
 
+// Mover contact flag +0x1a8 and normal +0x16c from the mover dump at update entry (the update never moves it).
+bool mover_contact(const st::Node& up, Vec3* n) {
+  auto m = up.pre_dump("mover");
+  *n = st::load<Vec3>(m, 0x16c);
+  return st::load<uint8_t>(m, 0x1a8) != 0;
+}
+
 // Whole-frame replay of 0x143fbe0: the ported glue and sub-steps run on the driver; every step that is not
 // ported is checked against its recorded input and then replaced by its recorded output.
 struct FrameEnv final : WingsFrameEnv {
@@ -145,11 +152,20 @@ struct FrameEnv final : WingsFrameEnv {
   void GlideShake(uint32_t, float) override {}
   void AudioParams(float, float) override {}
   void CameraHeading(const Vec3&) override {}
+  bool MoverContact(Vec3* n) override { return mover_contact(up, n); }
   void Run(Step step, WingsuitGlideLocal& d, float) override {
-    static const char* const names[] = {"ww_coll", "ww_input", "ww_updpush", "ww_impact", "ww_view",
-                                        "ww_look", "ww_pose",  "ww_strafe",  "ww_anim",   "ww_wind",
-                                        "ww_slip", "ww_swexit", "ww_1440a10", "ww_intens", "ww_divemom"};
-    const char* name = names[int(step)];
+    const char* name = step == Step::Collider      ? "ww_coll"
+                       : step == Step::Input       ? "ww_input"
+                       : step == Step::UpdraftPush ? "ww_updpush"
+                       : step == Step::ViewBasis   ? "ww_view"
+                       : step == Step::Look        ? "ww_look"
+                       : step == Step::Pose        ? "ww_pose"
+                       : step == Step::Anim        ? "ww_anim"
+                       : step == Step::Wind        ? "ww_wind"
+                       : step == Step::Slipstream  ? "ww_slip"
+                       : step == Step::SwingExit   ? "ww_swexit"
+                       : step == Step::Post1440a10 ? "ww_1440a10"
+                                                   : "ww_intens";
     while (cursor < up.kids.size() && up.kids[cursor]->name() != name) cursor++;
     if (cursor == up.kids.size()) {
       std::fprintf(stderr, "frame %llu: no recorded %s\n", (unsigned long long)up.frame, name);
@@ -190,6 +206,14 @@ int main(int argc, char** argv) {
       {"ww_updraft", [](WingsuitGlideLocal& d, const Frame&, float, Env& e) { WingsUpdraft(d, e); }},
       {"ww_steer", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsSteer(d, f.S, h, e); }},
       {"ww_pitch", [](WingsuitGlideLocal& d, const Frame& f, float h, Env&) { WingsPitch(d, f.S, h); }},
+      {"ww_strafe", [](WingsuitGlideLocal& d, const Frame& f, float dt, Env&) { WingsStrafe(d, f.S, dt); }},
+      {"ww_divemom", [](WingsuitGlideLocal& d, const Frame& f, float dt, Env&) { WingsDiveMomentum(d, f.S, dt); }},
+      {"ww_impact",
+       [](WingsuitGlideLocal& d, const Frame& f, float dt, Env&) {
+         Vec3 n;
+         const bool c = mover_contact(*f.up, &n);
+         WingsImpact(d, f.H, dt, c, n);
+       }},
   };
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
