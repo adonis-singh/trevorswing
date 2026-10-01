@@ -1,5 +1,5 @@
 #include "msm2/math.h"
-#include "runtime.h"
+#include "crt.h"
 
 float crtSinf(float x) { return msm2::crt_sinf(x); }
 float crtCosf(float x) { return msm2::crt_cosf(x); }

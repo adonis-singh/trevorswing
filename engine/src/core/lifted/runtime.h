@@ -2,9 +2,10 @@
 // holds them). Every memory access of translated code goes through P(). In the engine build P is the identity.
 // With TSE_LIFT_REPLAY (replay tests) it maps GTA addresses to recorded copies of GTA memory and passes the
 // translation's own stack and constants (liftHostRange) through unchanged. A file that includes it inside a
-// namespace includes tse/simd.h at file scope first.
+// namespace includes tse/simd.h and crt.h at file scope first.
 #pragma once
 #include "tse/simd.h"
+#include "crt.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,21 +29,6 @@ uint64_t liftCode(uint64_t p);
 #endif
 [[noreturn]] void liftBadTarget(uint64_t site, uint64_t target);
 [[noreturn]] void liftUnreached(uint64_t rva);  // lift.py --executed: an instruction no trace saw execute
-
-// Wine builtin ucrtbase math (GE-Proton 11-3), the CRT the reference game runs with: port/math and port/camera.
-float crtSinf(float x);
-float crtCosf(float x);
-float crtTanf(float x);
-float crtAtanf(float x);
-float crtAcosf(float x);
-float crtAsinf(float x);
-float crtExpf(float x);
-float crtAtan2f(float y, float x);
-float crtPowf(float x, float y);
-float crtSqrtf(float x);
-// rand (msvcrt misc.c) on one seed; ucrtbase keeps one per thread, and the translations run on one.
-extern uint32_t crtRandSeed;
-uint64_t crtRand();
 
 template <class T>
 T rd(uint64_t a) {
