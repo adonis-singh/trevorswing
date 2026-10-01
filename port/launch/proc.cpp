@@ -291,4 +291,43 @@ HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, floa
   return s;
 }
 
+FlightStep IntroFly(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e) {
+  if (e.IntroProbeHit(p)) {
+    p.EntryVel = {0.0f, 0.0f, 0.0f};
+    p.IntroAccelXZ = 0.0f;
+    p.IntroAccelY = 0.0f;
+  }
+  p.IntroMoved = 1;
+  const Vec3 v = p.EntryVel;
+  const float m = fmax_sse(fmax_sse(fabs_bits(v.z), 0.0f), fabs_bits(v.x));
+  const float k = kOne / m, zs = k * v.z, xs = k * v.x;
+  const float hs = 0.0f < m ? std::sqrt(zs * zs + xs * xs) * m : 0.0f;
+  float vy = dt * p.IntroAccelY + v.y;
+  if (!(v.y >= FloatFromBits(0x38d1b717))) vy = fmin_sse(vy, 0.0f);
+  const float h = fmax_sse(dt * p.IntroAccelXZ + hs, 0.0f);
+  float nx = 0.0f, nz = 0.0f;
+  if (h >= FloatFromBits(0x38d1b717)) {
+    const float l2 = v.z * v.z + v.x * v.x;
+    const float r = h / std::sqrt(l2);
+    const bool tiny = l2 < FloatFromBits(0x26901d7d);
+    nx = tiny ? h : r * v.x;
+    nz = tiny ? 0.0f : r * v.z;
+  }
+  const float ny = 0.0f + vy;
+  p.EntryVel = {nx, ny, nz};
+  FlightStep s;
+  s.Disp = {((v.x + nx) * 0.5f) * dt, ((ny + v.y) * 0.5f) * dt, ((v.z + nz) * 0.5f) * dt};
+  float dx = p.Target[3][0] - hero.r[3].x, dz = p.Target[3][2] - hero.r[3].z;
+  const float dm = fmax_sse(fmax_sse(fabs_bits(dz), 0.0f), fabs_bits(dx));
+  if (dm > 0.0f) {
+    const float dk = kOne / dm, z = dk * dz, x = dk * dx;
+    const float r = kOne / std::sqrt(z * z + x * x);
+    dx = r * x;
+    dz = r * z;
+  }
+  s.Facing = p.FaceTargetForward ? Vec3{p.Target[2][0], p.Target[2][1], p.Target[2][2]} : Vec3{dx, 0.0f, dz};
+  if (!(e.TimeInState() >= 0.1f)) s.Facing = {hero.r[2].x, hero.r[2].y, hero.r[2].z};
+  return s;
+}
+
 }  // namespace msm2::launch

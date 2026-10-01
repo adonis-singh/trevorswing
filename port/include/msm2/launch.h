@@ -252,12 +252,14 @@ struct ZipToPointLaunch {
   float TargetSlow;          // +0x42c speed removed for a target moving toward the hero
   float SpeedFloor;          // +0x430
   float Intercept;           // +0x434 extra speed to catch a moving target (0x139e910)
-  uint8_t pad438;
+  uint8_t IntroMoved;        // +0x438 1 in 0x13a2330, cleared at the start of vf32
   uint8_t Planted;           // +0x439 set by 0x139d2b0, cleared by 0x139e4c0
   uint8_t pad43a[0x448 - 0x43a];
   Vec3 LocalOffset;          // +0x448 target offset in target space (with UseTargetForward)
   uint8_t UseTargetForward;  // +0x454 (0x13a5180): base exit direction = target row 2
-  uint8_t pad455[0x460 - 0x455];
+  uint8_t pad455;
+  uint8_t Probe[2][4];       // +0x456, +0x45a collision query handles (intro)
+  uint8_t pad45e[2];
   float F460;                // +0x460 0.1 at StartFlying
   Vec3 ExitDir;              // +0x464 copy of the driver's exit direction (0x13a0630)
   Vec3 ExitDirLocal;         // +0x470 ExitDir * WorldToLocal
@@ -337,6 +339,10 @@ struct ProcEngine {
   virtual bool TrackerPoint(Vec3* pt) = 0;
   virtual Quat LayerRootQuat() = 0;                // 0x28ccad0(g, &out): out +4, layer 0 root rotation
   virtual void GraphRootPose(Quat* q, Vec3* t) = 0;  // g +0x5b4, +0x5c4
+  // 0x2beead0(+0x456) && (Coll_GetResult(+0x456) | Coll_GetResult(+0x45a)); each Coll_GetResult releases
+  // (writes) its handle in p.Probe.
+  virtual bool IntroProbeHit(ZipToPointLaunch& p) = 0;
+  virtual float TimeInState() = 0;  // 0x3673d70(p)
 };
 
 // vf33 0x139c5c0: clip play rate of the current phase, through SetRate(rate, 0).
@@ -367,6 +373,13 @@ HoldStep Hold(const ZipToPointLaunch& p, const Mat4& hero, ProcEngine& e);
 // is blended in over LayerTime(0) in [a, b]. Face is false, SetUp is true, Vel = new position - hero position.
 HoldStep Align(const Mat4& hero, const Mat4& T, const Mat3& basis, float a, float b, anim::AnimGraph& g,
                ProcEngine& e);
+struct FlightStep {
+  Vec3 Disp, Facing;  // arguments of Move 0x119e880
+};
+// 0x13a2330(p, dt): intro fall. EntryVel gains IntroAccelY (only downward unless rising) and its XZ speed
+// IntroAccelXZ; Disp = average velocity * dt; Facing = target XZ direction (target forward with
+// FaceTargetForward), hero forward for the first 0.1 s. A probe hit zeroes EntryVel and both accelerations.
+FlightStep IntroFly(ZipToPointLaunch& p, const Mat4& hero, float dt, ProcEngine& e);
 
 // ---- processor zip flight -----------------------------------------------------------------------
 
@@ -377,10 +390,6 @@ void ZipSpeedSetup(ZipToPointLaunch& p, const HeroPointLaunchConfig& P, const Ve
 // ZipSpeedSetup with +0x4fc set, 0x139f5f0: writes Speed and EntryVel. `heroVel` = MoverStandard
 // GetVelocity 0x350f0e0(excludePlatform 0).
 void ZipSpeedSetupAlt(ZipToPointLaunch& p, const Vec3& heroPos, const Vec3& heroVel);
-
-struct FlightStep {
-  Vec3 Disp, Facing;  // arguments of Move 0x119e880
-};
 
 // Flight per frame 0x13a4b10 (dt in xmm1). `hero` = hero transform rows (row 2 forward, row 3 position).
 // The BendableLine target (handle +0x100) and the moving-target TargetSlow update are not ported: the

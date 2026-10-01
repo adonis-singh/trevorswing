@@ -238,13 +238,14 @@ hook sel_resolve 10c4190
   pre  dbg    img+0xb223da3 1
   post t      @rcx 0xfc0
 hook sel_ready 2beead0
-  callers 145832a-145832b
+  callers 145832a-145832b 13a2396-13a2397
   pre  h      rcx 4
   post regs
 hook sel_result 2beea10
-  callers 1458337-1458338 10c4389-10c438a
+  callers 1458337-1458338 10c4389-10c438a 13a23a6-13a23a7 13a23b5-13a23b6
   pre  h      rcx 4
   post regs
+  post h      @rcx 4
 hook sel_kind 2bf1920
   callers 1458358-1458359
   pre  regs
@@ -554,6 +555,15 @@ hook pr_align 13a3e40
   post proc  @rcx 0x540
 hook pr_ltime 28cc750
   callers 13a3eb9-13a3eba
+  post regs
+# IntroFly 0x13a2330(p, dt): probes through sel_ready / sel_result, Move through hero_state_move.
+hook pr_ifly 13a2330
+  pre  regs
+  pre  proc  rcx 0x540
+  pre  hero  [[rcx+0x10]] 64
+  post proc  @rcx 0x540
+hook pr_tis 3673d70
+  callers 13a2646-13a2647
   post regs
 hook pr_lroot 28ccad0
   callers 13a3ecc-13a3ecd

@@ -10,6 +10,7 @@
 // (0x3509be0), the mover set (0x3514690 velocity and basis) and that the processor is unchanged.
 // Align 0x13a3e40: replayed from the processor, hero matrix, T, basis and window, LayerTime and the layer root
 // rotation 0x28ccad0 from hooks inside it, the graph root pose (graph +0x5b4) at entry; checked as Hold.
+// IntroFly 0x13a2330: probes and TimeInState replayed; checks the processor after it and the Move arguments.
 #include <cstdio>
 #include <cstring>
 #include <span>
@@ -70,7 +71,7 @@ struct Replay final : anim::AnimGraph, ProcEngine {
   ts::Checker* chk;
   ZipToPointLaunch* p;
   const ZipToPointLaunch* want;
-  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot;
+  Queue ldur, ttt, setrate, setup, request, iflag, attach, height, hash, warp, tpt, ltime, lroot, tis, pready, pres;
   const ts::Call* align = nullptr;
   const ts::Call* ldurCall = nullptr;
   const ts::Dump* trk = nullptr;
@@ -134,6 +135,20 @@ struct Replay final : anim::AnimGraph, ProcEngine {
     std::memcpy(&q, lroot.pop(frame, "layer root not recorded")->post_dump("pose").data() + 4, sizeof q);
     return q;
   }
+  bool IntroProbeHit(ZipToPointLaunch& p) override {
+    const ts::Call* r = pready.pop(frame, "probe ready not recorded");
+    if (std::memcmp(r->pre_dump("h").data(), p.Probe[0], 4)) fail(frame, "probe ready handle");
+    if (!(r->post_regs().rax & 0xff)) return false;
+    bool hit = false;
+    for (int i = 0; i < 2; i++) {
+      const ts::Call* g = pres.pop(frame, "probe result not recorded");
+      if (std::memcmp(g->pre_dump("h").data(), p.Probe[i], 4)) fail(frame, "probe result handle");
+      std::memcpy(p.Probe[i], g->post_dump("h").data(), 4);
+      hit |= g->post_regs().rax != 0;
+    }
+    return hit;
+  }
+  float TimeInState() override { return tis.pop(frame, "TimeInState not recorded")->post_regs().xmm_f(0); }
   void GraphRootPose(Quat* q, Vec3* t) override {
     auto d = align->pre_dump("gpose");
     std::memcpy(q, d.data(), sizeof *q);
@@ -194,7 +209,8 @@ struct Replay final : anim::AnimGraph, ProcEngine {
 
   bool done() const {
     return ldur.done() && ttt.done() && setrate.done() && setup.done() && request.done() && iflag.done() &&
-           attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done();
+           attach.done() && height.done() && hash.done() && warp.done() && tpt.done() && ltime.done() && lroot.done() && tis.done() &&
+           pready.done() && pres.done();
   }
 };
 
@@ -287,7 +303,7 @@ int main(int argc, char** argv) {
         n[kind]++;
       }
     }
-    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0;
+    size_t nHold = 0, nFace = 0, nTrk = 0, nAlign = 0, nIfly = 0;
     if (rec.hook_by_name("pr_hold")) {
       auto face = rec.calls("pr_face"), up = rec.calls("pr_up"), mset = rec.calls("pr_mset"), tpt = rec.calls("pr_tpt");
       for (auto& c : rec.calls("pr_hold")) {
@@ -331,10 +347,33 @@ int main(int argc, char** argv) {
         checkMover(chk, h, inside(up, c), inside(mset, c), c, p, "align");
         nAlign++;
       }
+      auto tis = rec.calls("pr_tis"), pready = rec.calls("sel_ready"), pres = rec.calls("sel_result");
+      auto moves = rec.calls("hero_state_move");
+      for (auto& c : rec.calls("pr_ifly")) {
+        ZipToPointLaunch p = load(c.pre_dump("proc"), c.frame);
+        const ZipToPointLaunch want = load(c.post_dump("proc"), c.frame);
+        Replay q;
+        q.frame = c.frame, q.chk = &chk, q.tis.v = inside(tis, c), q.pready.v = inside(pready, c);
+        q.pres.v = inside(pres, c);
+        FlightStep s = IntroFly(p, heroAt(c), c.pre_regs().xmm_f(1), q);
+        if (!q.done()) fail(c.frame, "intro fly calls left over");
+        auto mv = inside(moves, c);
+        if (mv.size() != 1) fail(c.frame, "intro fly without one Move");
+        auto disp = mv[0]->pre_dump("disp"), fac = mv[0]->pre_dump("facing");
+        for (size_t o = 0; o < 12; o++) {
+          chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Disp)[o], disp[o], "intro fly disp", c.frame);
+          chk.eq_u32(reinterpret_cast<const uint8_t*>(&s.Facing)[o], fac[o], "intro fly facing", c.frame);
+        }
+        chk.eq_u32(uint32_t(mv[0]->pre_regs().r9 & 0xff), 0, "intro fly Move r9b", c.frame);
+        for (size_t o = 0; o < sizeof p; o++)
+          chk.eq_u32(reinterpret_cast<const uint8_t*>(&p)[o], reinterpret_cast<const uint8_t*>(&want)[o],
+                     "intro fly processor", c.frame);
+        nIfly++;
+      }
     }
     std::printf("%s: %zu play rate, %zu intro exit, %zu planted, %zu window, %zu start flying calls; %zu speed setups; "
-                "%zu holds (%zu facing, %zu tracker), %zu aligns\n",
-                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign);
+                "%zu holds (%zu facing, %zu tracker), %zu aligns, %zu intro fly\n",
+                dir.c_str(), n[0], n[1], n[2], n[3], n[4], nSetup, nHold, nFace, nTrk, nAlign, nIfly);
     total += chk.checked;
     rc |= chk.report();
   }
