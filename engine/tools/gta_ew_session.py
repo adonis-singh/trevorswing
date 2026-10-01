@@ -120,7 +120,7 @@ def main():
             ctl.send("script", str(PADS / f"{n}.pad"))
             ctl.send("wait_script", timeout=600)
             print(n, ctl.send("rec_stop"), flush=True)
-        fetch_snapshot(pads)
+        fetch_snapshot([n for n in pads if n in ("walk_stop", "turns", "terrain")])
         collider_watch()
     finally:
         session.stop()
