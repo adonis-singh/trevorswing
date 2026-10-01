@@ -277,8 +277,11 @@ wall launches facing down or `+0x83` bit 0.
 
 Scoring configs (reflection): `ZipToPerchScoringPriorityCommonData`, `ZipToPerchScoringPriorityMode`
 (AngleUp/Down/Side, Range*, Weight*), `ZipToPerchSharedConfig` (SharedHeroConfig `+0x90`),
-`ZipToPerchSetup`. HeroPerchTargeting gather, scoring and sweep issue are not ported (the TM test replays the
-0x10c0f10 record); the resolve 0x10c4190 + 0x14582a0 is (`port/launch/select.cpp`, test `launch_select`).
+`ZipToPerchSetup`. The TM test replays the 0x10c0f10 record. Ported HeroPerchTargeting parts: resolve
+0x10c4190 + 0x14582a0 (`select.cpp`, `launch_select`), gather 0x10bfbd0 with mode select 0x1458500
+(`gather.cpp`, `launch_gather`), segment filter 0x10c0970 (`segment.cpp`, `launch_segment`), builders
+0x10c3490 / 0x10c2ca0 and insert 0x10becc0 (`build.cpp`, `launch_build`, `launch_insert`), post filter
+0x10c1fe0 (`post.cpp`, `launch_post`); setup, issue and the frame drivers are perch-issue's (`issue.cpp`).
 
 **HeroPerchTargeting call map** (T = targeting, `TM+0x658 -> +0x248`; asm in `data/re/scratch/`). One
 frame issues collision sweeps, the next resolves them:
@@ -316,8 +319,35 @@ Gather 0x10bfbd0 in detail:
    ranked, max 10).
 4. Forced target entity `T+0xfb0`: a type 2 record (target = entity position, scores 1, 10000) inserted
    with 0x10becc0. Then 0x10c1fe0 (211).
-Porting the gather is about 3300 more asm lines; a function-level test per builder needs the LedgePath
-point data dumped at each builder call.
+
+**Segment filter 0x10c0970** (ctx, curve, component): control points `seg` and `(seg + 1) % n` in world
+space (0x795640: rows `(p.y*r1 + p.x*r0) + (p.z*r2 + r3)`), view test 0x10bf3e0 (current target passes;
+robust length >= 1e-4; sphere around view `+0x70` of radius `L/2 + T+0xf78`; plane A / plane B cosines
+against `T+0xf7c` / `T+0xf80`), then the closest points between the segment and a 250 m ray along the facing,
+flattened and in 3D, blended by `Sat((|f.u|xz - 0.88) * 12.500003)`; behind the facing fails; the LedgeRef
+gets `t = Sat(x / (n - !closed))`; LedgePath flag bit 3 and the side dot < 0 set the ref flag (0xfaa060).
+
+**Post filter 0x10c1fe0**: count 0 returns. Default builder: 0x10c2440. Alternate builder: ranked records
+(selected, kind != 4) that pass 0x1457b40(&ledge, 0.66) take Target = Adjusted = ledge point, Normal = ledge
+side, Dir = ledge tangent. On the ground (view `+0x1e6`): records with `Dist(stand, Target) <= 2|t.Dir| + 3`
+(t = standing ledge tangent from `[[T+0x48]+0x250]+0x54`) that 0xfa9840(&ledge, {0x81}, stand handle, 4, 1, 0)
+reports on the standing ledge are deselected. Every selected record must pass 0x1464c50(0x99e9d40,
+{Target, max|hero scale| * hero radius}, hero id).
+
+0x10c2440: per record d = Target - view `+0x70`: {Norm(d) (m = max(max|y|,|z|),|x|)), d.view+0x40, d.y,
+d.view+0x60}. With a current target at index i < count - 1, i not priority (PathFlags bit 20), i + 1
+priority and `!((Score_i - Build_i) * 0.2 + Build_i >= Score_i+1)`: move i to i + 1. Then the two reorders
+and, walking up from the last record, each priority record above a non-priority one is reselected.
+Move 0x10c45c0(from, to): shifts records and views up, the moved record (copied with 0x10be9d0, the LedgeRef
+assignment) goes to `to` with `Score = min(max(prev - 0.005, next), prev)` (next = prev - 0.1 at the end).
+Both reorders retry the same index after a move.
+- 0x10c4db0 (height): j after i moves i below j when j is more than 0.05 higher, at least 0.25 farther,
+  within `0.5w + 1` in XZ, at most `(hi - lo)w + lo` higher (lo, hi = 1.1, 1.1 with view `+0x1f4`, else
+  1.3, 2.3) and the plane A values differ by at most `0.19999999w + 0.3`; `w = Sat((min dist - 10) * 0.05)`.
+- 0x10c47d0 (direction): j closer by 4 (j priority, i not) or 0.1, view directions dot >= 0.8, for gaps
+  under 2 at most `Sat(gap - 1) * 1.5 + 0.5` lower, yaw (Atan2(x, z)) within `fov/90 * 2 deg` and pitch
+  (NegElev) within that (i pitch < j pitch) or `fov/90 * 5 deg` (fov = view `+0xf0`), angle differences
+  wrapped with floor.
 
 ## 7. Launch points in level data
 
@@ -374,5 +404,5 @@ InSpeedMin/Max, `+0x30/+0x34/+0x38` BaseBoost/Max/Cap, `+0x3c/+0x40/+0x44` Input
 
 - 0x13aa320 driver Update (batch B), 0x13a9b50 IssuePathClearTest (fills `+0x184..+0x1a8`),
   0x13ab030 UpdateExitProbe.
-- HeroPerchTargeting scoring (0x10c0f70, 0x10c4190 and callers); TM vf+0x460 (record type 0x14).
+- TM vf+0x460 (record type 0x14); 0x1457b40, 0xfa9840, 0x1464c50 (post filter world queries).
 - Processor phase functions other than 0x13a4b10; 0x139d2b0 / 0x139d570 arrival handlers.
