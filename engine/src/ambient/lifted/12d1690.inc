@@ -115,7 +115,7 @@ static void f12d1690(Cpu& c) {
     // 12d16e4: lea rcx, [rsp + 0x30]
     g[1] = (g[4] + 0x30ull);
     // 12d16e9: call 0x140c85b90
-    g[4] -= 8; fc85b90(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d16eeull); fc85b90(c); g[4] += 8;
     // 12d16ee: movaps xmm7, xmmword ptr [rsp + 0x30]
     x[7] = ld128((g[4] + 0x30ull));
     // 12d16f3: xorps xmm6, xmm6
@@ -123,7 +123,7 @@ static void f12d1690(Cpu& c) {
     // 12d16f6: blendps xmm6, xmm7, 7
     x[6] = simd::blend_ps<7>(x[6], x[7]);
     // 12d16fc: call 0x14015ed60
-    g[4] -= 8; f15ed60(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d1701ull); f15ed60(c); g[4] += 8;
     // 12d1701: subps xmm7, xmmword ptr [rax]
     x[7] = simd::sub_ps(x[7], ld128((g[0])));
     // 12d1704: movq xmm0, xmm7
@@ -328,7 +328,7 @@ L12d1893:
     // 12d189b: lea rcx, [rsp + 0x30]
     g[1] = (g[4] + 0x30ull);
     // 12d18a0: call 0x140c85b90
-    g[4] -= 8; fc85b90(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d18a5ull); fc85b90(c); g[4] += 8;
     // 12d18a5: movaps xmm0, xmmword ptr [rsp + 0x30]
     x[0] = ld128((g[4] + 0x30ull));
     // 12d18aa: xorps xmm7, xmm7
@@ -365,7 +365,7 @@ L12d1893:
     // 12d18e1: mov rbx, qword ptr [rcx + 0x20]
     g[3] = static_cast<uint64_t>(rd<uint64_t>((g[1] + 0x20ull)));
     // 12d18e5: call qword ptr [rax + 0x388]
-    switch (liftCode(rd<uint64_t>((g[0] + 0x388ull)))) { case 0x1b826c0: g[4] -= 8; f1b826c0(c); g[4] += 8; break; default: liftBadTarget(0x12d18e5, liftCode(rd<uint64_t>((g[0] + 0x388ull)))); }
+    switch (liftCode(rd<uint64_t>((g[0] + 0x388ull)))) { case 0x1b826c0: g[4] -= 8; wr<uint64_t>(g[4], 0x1412d18ebull); f1b826c0(c); g[4] += 8; break; default: liftBadTarget(0x12d18e5, liftCode(rd<uint64_t>((g[0] + 0x388ull)))); }
     // 12d18eb: movaps xmm0, xmmword ptr [rax]
     x[0] = ld128((g[0]));
     // 12d18ee: mulps xmm0, xmmword ptr [rip + 0x11ad7db]
@@ -400,7 +400,7 @@ L12d1893:
       g[2] = (r) & 0xffffffffull;
     }
     // 12d1949: call 0x141c61610
-    g[4] -= 8; f1c61610(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d194eull); f1c61610(c); g[4] += 8;
     // 12d194e: mov rcx, qword ptr [rsi + 0x20]
     g[1] = static_cast<uint64_t>(rd<uint64_t>((g[6] + 0x20ull)));
     // 12d1952: mov rax, qword ptr [rcx]
@@ -408,18 +408,18 @@ L12d1893:
     // 12d1955: mov rdx, rdi
     g[2] = (g[7] & ~0ull);
     // 12d1958: call qword ptr [rax + 0x20]
-    switch (liftCode(rd<uint64_t>((g[0] + 0x20ull)))) { case 0x1c60e30: g[4] -= 8; f1c60e30(c); g[4] += 8; break; case 0x1c61120: g[4] -= 8; f1c61120(c); g[4] += 8; break; case 0x1c61590: g[4] -= 8; f1c61590(c); g[4] += 8; break; case 0x1c61b90: g[4] -= 8; f1c61b90(c); g[4] += 8; break; default: liftBadTarget(0x12d1958, liftCode(rd<uint64_t>((g[0] + 0x20ull)))); }
+    switch (liftCode(rd<uint64_t>((g[0] + 0x20ull)))) { case 0x1c60e30: g[4] -= 8; wr<uint64_t>(g[4], 0x1412d195bull); f1c60e30(c); g[4] += 8; break; case 0x1c61120: g[4] -= 8; wr<uint64_t>(g[4], 0x1412d195bull); f1c61120(c); g[4] += 8; break; case 0x1c61590: g[4] -= 8; wr<uint64_t>(g[4], 0x1412d195bull); f1c61590(c); g[4] += 8; break; case 0x1c61b90: g[4] -= 8; wr<uint64_t>(g[4], 0x1412d195bull); f1c61b90(c); g[4] += 8; break; default: liftBadTarget(0x12d1958, liftCode(rd<uint64_t>((g[0] + 0x20ull)))); }
 L12d195b:
     // 12d195b: lea rcx, [rsp + 0x30]
     g[1] = (g[4] + 0x30ull);
     // 12d1960: call 0x140c85b90
-    g[4] -= 8; fc85b90(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d1965ull); fc85b90(c); g[4] += 8;
     // 12d1965: movaps xmm6, xmmword ptr [rsp + 0x30]
     x[6] = ld128((g[4] + 0x30ull));
     // 12d196a: blendps xmm7, xmm6, 7
     x[7] = simd::blend_ps<7>(x[7], x[6]);
     // 12d1970: call 0x14015ed60
-    g[4] -= 8; f15ed60(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d1975ull); f15ed60(c); g[4] += 8;
     // 12d1975: subps xmm6, xmmword ptr [rax]
     x[6] = simd::sub_ps(x[6], ld128((g[0])));
     // 12d1978: movq xmm0, xmm6
@@ -471,7 +471,7 @@ L12d195b:
     // 12d19cf: andps xmm6, xmm0
     x[6] = simd::and_ps(x[6], x[0]);
     // 12d19d2: call 0x140c75450
-    g[4] -= 8; fc75450(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d19d7ull); fc75450(c); g[4] += 8;
     // 12d19d7: movaps xmm8, xmm0
     x[8] = x[0];
     // 12d19db: mulss xmm8, xmm9
@@ -495,7 +495,7 @@ L12d195b:
     // 12d1a17: movss dword ptr [rax + 0x140], xmm0
     simd::store_ss(reinterpret_cast<float*>(P((g[0] + 0x140ull))), x[0]);
     // 12d1a1f: call 0x14015ed60
-    g[4] -= 8; f15ed60(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d1a24ull); f15ed60(c); g[4] += 8;
     // 12d1a24: mov rsi, rax
     g[6] = (g[0] & ~0ull);
     // 12d1a27: lea rdx, [rsp + 0x90]
@@ -805,7 +805,7 @@ L12d1ca0:
     // 12d1cc8: mov dword ptr [rip + 0x354ca36], eax
     wr<uint32_t>(G(0x481e704ull), static_cast<uint32_t>((g[0] & 0xffffffffull)));
     // 12d1cce: call 0x1402a9ab0
-    g[4] -= 8; f2a9ab0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d1cd3ull); f2a9ab0(c); g[4] += 8;
     // 12d1cd3: test al, al
     { uint64_t a = (g[0] & 0xffull), b = (g[0] & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;
@@ -813,7 +813,7 @@ L12d1ca0:
     // 12d1cd5: jne 0x1412d1d00
     if (!zf) goto L12d1d00;
     // 12d1cd7: call 0x14036c4f0
-    g[4] -= 8; f36c4f0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d1cdcull); f36c4f0(c); g[4] += 8;
     // 12d1cdc: shufps xmm0, xmm0, 0
     x[0] = simd::shuffle_ps<0>(x[0], x[0]);
     // 12d1ce0: movaps xmm1, xmmword ptr [rip + 0x2e80789]
@@ -836,7 +836,7 @@ L12d1ca0:
     goto L12d1d05;
 L12d1d00:
     // 12d1d00: call 0x14036c4f0
-    g[4] -= 8; f36c4f0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d1d05ull); f36c4f0(c); g[4] += 8;
 L12d1d05:
     // 12d1d05: movss dword ptr [rip + 0x354c9fb], xmm0
     simd::store_ss(reinterpret_cast<float*>(P(G(0x481e708ull))), x[0]);
@@ -855,7 +855,7 @@ L12d1d05:
     // 12d1d31: sete byte ptr [rsp + 0x20]
     wr<uint8_t>((g[4] + 0x20ull), static_cast<uint8_t>((zf) ? 1ull : 0ull));
     // 12d1d36: call 0x141c5ec80
-    g[4] -= 8; f1c5ec80(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x1412d1d3bull); f1c5ec80(c); g[4] += 8;
     // 12d1d3b: movaps xmm6, xmmword ptr [rsp + 0xc0]
     x[6] = ld128((g[4] + 0xc0ull));
     // 12d1d43: movaps xmm7, xmmword ptr [rsp + 0xd0]
@@ -1017,7 +1017,7 @@ L1b826e5:
     // 1b826ee: mov rcx, rsi
     g[1] = (g[6] & ~0ull);
     // 1b826f1: call 0x140c1c3b0
-    g[4] -= 8; fc1c3b0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x141b826f6ull); fc1c3b0(c); g[4] += 8;
     // 1b826f6: test rax, rax
     { uint64_t a = (g[0] & ~0ull), b = (g[0] & ~0ull), r = (a & b) & ~0ull; zf = ((r) & ~0ull) == 0; sf = (((r) & ~0ull) >> 63) & 1; pf = parity8(static_cast<uint8_t>(((r) & ~0ull)));
       cf = of = false;
@@ -1761,7 +1761,7 @@ static void f1c5ec80(Cpu& c) {
     // 1c5ed94: movaps xmm1, xmm8
     x[1] = x[8];
     // 1c5ed98: call 0x141c5eff0
-    g[4] -= 8; f1c5eff0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x141c5ed9dull); f1c5eff0(c); g[4] += 8;
     // 1c5ed9d: mov esi, ebx
     g[6] = ((g[3] & 0xffffffffull)) & 0xffffffffull;
     // 1c5ed9f: shr esi, 0xb
@@ -2568,7 +2568,7 @@ static void f1c5f3d0(Cpu& c) {
     // 1c5f3e1: mov rsi, rcx
     g[6] = (g[1] & ~0ull);
     // 1c5f3e4: call 0x141c5f690
-    g[4] -= 8; f1c5f690(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x141c5f3e9ull); f1c5f690(c); g[4] += 8;
     // 1c5f3e9: movzx eax, word ptr [rsi + 0x28]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[6] + 0x28ull)))) & 0xffffffffull;
     // 1c5f3ed: test ax, ax
@@ -2795,7 +2795,7 @@ L1c5f4cf:
     // 1c5f4dd: mov rdx, r14
     g[2] = (g[14] & ~0ull);
     // 1c5f4e0: call 0x141c61660
-    g[4] -= 8; f1c61660(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x141c5f4e5ull); f1c61660(c); g[4] += 8;
     // 1c5f4e5: movzx eax, word ptr [rsi + 0x50]
     g[0] = (static_cast<uint64_t>(rd<uint16_t>((g[6] + 0x50ull)))) & 0xffffffffull;
     // 1c5f4e9: jmp 0x141c5f4c0
@@ -3916,7 +3916,7 @@ static void f1c5fa50(Cpu& c) {
     // 1c5fa88: mov rcx, r14
     g[1] = (g[14] & ~0ull);
     // 1c5fa8b: call qword ptr [rax + 0x30]
-    switch (liftCode(rd<uint64_t>((g[0] + 0x30ull)))) { case 0x1c61c30: g[4] -= 8; f1c61c30(c); g[4] += 8; break; default: liftBadTarget(0x1c5fa8b, liftCode(rd<uint64_t>((g[0] + 0x30ull)))); }
+    switch (liftCode(rd<uint64_t>((g[0] + 0x30ull)))) { case 0x1c61c30: g[4] -= 8; wr<uint64_t>(g[4], 0x141c5fa8eull); f1c61c30(c); g[4] += 8; break; default: liftBadTarget(0x1c5fa8b, liftCode(rd<uint64_t>((g[0] + 0x30ull)))); }
     // 1c5fa8e: movzx ecx, word ptr [r14 + 0x4a]
     g[1] = (static_cast<uint64_t>(rd<uint16_t>((g[14] + 0x4aull)))) & 0xffffffffull;
     // 1c5fa93: cmp eax, ecx
@@ -4221,7 +4221,7 @@ L1c5fcd7:
     // 1c5fce3: mov rcx, r14
     g[1] = (g[14] & ~0ull);
     // 1c5fce6: call qword ptr [rax + 0x20]
-    switch (liftCode(rd<uint64_t>((g[0] + 0x20ull)))) { case 0x1c61b90: g[4] -= 8; f1c61b90(c); g[4] += 8; break; default: liftBadTarget(0x1c5fce6, liftCode(rd<uint64_t>((g[0] + 0x20ull)))); }
+    switch (liftCode(rd<uint64_t>((g[0] + 0x20ull)))) { case 0x1c61b90: g[4] -= 8; wr<uint64_t>(g[4], 0x141c5fce9ull); f1c61b90(c); g[4] += 8; break; default: liftBadTarget(0x1c5fce6, liftCode(rd<uint64_t>((g[0] + 0x20ull)))); }
 L1c5fce9:
     // 1c5fce9: cmp word ptr [r14 + 0x48], 0
     { uint64_t a = static_cast<uint64_t>(rd<uint16_t>((g[14] + 0x48ull))), b = (static_cast<uint64_t>(static_cast<int64_t>(0)) & 0xffffull), r = (a - b) & 0xffffull; zf = ((r) & 0xffffull) == 0; sf = (((r) & 0xffffull) >> 15) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffffull)));

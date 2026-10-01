@@ -77,7 +77,7 @@ L158d93:
     // 158daa: mov cl, 1
     g[1] = (g[1] & ~0xffull) | ((static_cast<uint64_t>(0x1ull)) & 0xffull);
     // 158dac: call 0x141c12480
-    g[4] -= 8; f1c12480(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x140158db1ull); f1c12480(c); g[4] += 8;
     // 158db1: mov byte ptr [rip + 0x2d3e662], 1
     wr<uint8_t>(G(0x2e9741aull), static_cast<uint8_t>(static_cast<uint64_t>(0x1ull)));
     // 158db8: mov byte ptr [rip + 0x2d3e65c], 0
@@ -131,7 +131,7 @@ L158dbf:
     // 158e3b: mov qword ptr [rip + 0x2d3e3de], rax
     wr<uint64_t>(G(0x2e97220ull), static_cast<uint64_t>((g[0] & ~0ull)));
     // 158e42: call 0x141411bc0
-    g[4] -= 8; f1411bc0(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x140158e47ull); f1411bc0(c); g[4] += 8;
     // 158e47: movaps xmm7, xmm10
     x[7] = x[10];
     // 158e4b: mulss xmm7, xmm6
@@ -248,7 +248,7 @@ L158dbf:
     // 158f47: mov cl, 1
     g[1] = (g[1] & ~0xffull) | ((static_cast<uint64_t>(0x1ull)) & 0xffull);
     // 158f49: call 0x141c12480
-    g[4] -= 8; f1c12480(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x140158f4eull); f1c12480(c); g[4] += 8;
     // 158f4e: movss xmm0, dword ptr [rip + 0x232244e]
     x[0] = simd::load_ss(reinterpret_cast<const float*>(P(reinterpret_cast<uint64_t>(k247b3a4))));
     // 158f56: mulss xmm0, xmm6
@@ -268,7 +268,7 @@ L158f70:
       g[1] = (r) & 0xffffffffull;
     }
     // 158f72: call 0x141c12480
-    g[4] -= 8; f1c12480(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x140158f77ull); f1c12480(c); g[4] += 8;
     // 158f77: movss xmm14, dword ptr [rip + 0x2712ae4]
     x[14] = simd::load_ss(reinterpret_cast<const float*>(P(G(0x286ba64ull))));
     // 158f80: movss xmm2, dword ptr [rip + 0x2712ad8]
@@ -972,7 +972,7 @@ static void f1411bc0(Cpu& c) {
     // 1411bcd: mov rcx, qword ptr [rip + 0x3354dfc]
     g[1] = static_cast<uint64_t>(rd<uint64_t>(G(0x47669d0ull)));
     // 1411bd4: call 0x1411eab90
-    g[4] -= 8; f11eab90(c); g[4] += 8;
+    g[4] -= 8; wr<uint64_t>(g[4], 0x141411bd9ull); f11eab90(c); g[4] += 8;
     // 1411bd9: test al, al
     { uint64_t a = (g[0] & 0xffull), b = (g[0] & 0xffull), r = (a & b) & 0xffull; zf = ((r) & 0xffull) == 0; sf = (((r) & 0xffull) >> 7) & 1; pf = parity8(static_cast<uint8_t>(((r) & 0xffull)));
       cf = of = false;

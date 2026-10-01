@@ -96,9 +96,10 @@ def is_entry(im, rva):
 
 def jump_table(im, seen, jmp):
     """MSVC's switch 'cmp I32, N; ja D; lea T, [rip+tb]; movsxd R, dword ptr [T + I*4]; add R, T; jmp R' (the
-    already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R and xmm register
-    moves (0xfb3ade) between add and jmp. Returns (movsxd rva, index register, [(case, target rva)],
-    [add, between..., jmp], [between...]): the movsxd becomes a switch on the index (read before the between
+    already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R, stores of other
+    registers to memory not addressed through R (0x1e03cef) and xmm register moves (0xfb3ade) between add and jmp.
+    Returns (movsxd rva, index register, [(case, target rva)], [add, between..., jmp], [between...]): the movsxd
+    becomes a switch on the index (read before the between
     instructions, which are emitted there); add, the between instructions and jmp are not emitted at their own
     addresses."""
     a = jmp.address - BASE
@@ -111,8 +112,16 @@ def jump_table(im, seen, jmp):
 
     add = before(jmp)
     between = []
+    jr = jmp.operands[0].reg
+
+    def reads_jr(x):
+        names = [x.reg_name(r) for r in (x.operands[1].reg, x.operands[0].mem.base, x.operands[0].mem.index) if r]
+        return any(n not in GPR or GPR[n][0] == GPR[jmp.reg_name(jr)][0] for n in names)
+
     while ((add.mnemonic == "mov" and add.operands[1].type == x86.X86_OP_IMM and add.operands[0].type == x86.X86_OP_REG
-            and add.operands[0].reg != jmp.operands[0].reg)
+            and add.operands[0].reg != jr)
+           or (add.mnemonic == "mov" and add.operands[0].type == x86.X86_OP_MEM and add.operands[1].type == x86.X86_OP_REG
+               and not reads_jr(add))
            or (add.mnemonic in ("movaps", "movups") and all(o.type == x86.X86_OP_REG for o in add.operands))):
         between.insert(0, add)
         add = before(add)
@@ -161,13 +170,13 @@ def jump_table(im, seen, jmp):
     return mov.address - BASE, mm.index, cases, [add] + between + [jmp], between
 
 
-def function_insns(im, md, rva, sites=(), executed=None):
+def function_insns(im, md, rva, sites=(), executed=None, cuts=()):
     """The function's instructions in address order: everything reachable from rva through jumps, so chunks that
     the obfuscation scattered and chained with jmp belong to the function. Returns (insns, pseudo, tails):
     pseudo maps the first instruction of a disguised transfer to ("ret",) for the fake return
     'lea rsp,[rsp+8]; jmp [rsp-8]' or ("jmp", target) for the fake jump 'push R; lea R,[rip+d]; xchg [rsp],R; ret'
     (either return ending; the rest of the pattern is in skip, not emitted); tails are jmp instructions to another function's .pdata
-    entry (tail calls)."""
+    entry or to a cut (--call) function, which may be a leaf without one (tail calls)."""
 
     def at(a):
         return next(md.disasm(im.bytes(a, 16), BASE + a))
@@ -231,7 +240,7 @@ def function_insns(im, md, rva, sites=(), executed=None):
                 if op.type != x86.X86_OP_IMM:
                     raise SystemExit(f"indirect jump at 0x{a:x}")
                 t = op.imm - BASE
-                if i.mnemonic == "jmp" and t != rva and is_entry(im, t):
+                if i.mnemonic == "jmp" and t != rva and (is_entry(im, t) or t in cuts):
                     tails.add(a)
                     break
                 todo.append(t)
@@ -251,7 +260,8 @@ class Lifter:
     def __init__(self, prog, rva):
         self.prog, self.im, self.md = prog, prog.im, prog.md
         self.entry = rva
-        self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva, prog.sites, prog.executed)
+        self.insns, self.pseudo, self.skip, self.tails = function_insns(self.im, self.md, rva, prog.sites,
+                                                                        prog.executed, prog.calls)
         self.calls, self.icalls, self.globals, self.sites = prog.calls, prog.icalls, prog.globals, prog.sites
         self.out = []
         self.probe = rva in prog.probes
@@ -458,6 +468,12 @@ class Lifter:
             E(f"{self.xreg(d)} = simd::castsi128_ps(simd::insert_epi32<{k.imm & 3}>(simd::castps_si128({self.xreg(d)}), "
               f"static_cast<int>({self.iread(i, s)} & 0xffffffffull)));")
             return
+        if m == "pinsrq":
+            d, s, k = ops
+            q, v = 2 * (k.imm & 1), self.iread(i, s)
+            E(f"{self.xreg(d)} = simd::castsi128_ps(simd::insert_epi32<{q + 1}>(simd::insert_epi32<{q}>("
+              f"simd::castps_si128({self.xreg(d)}), static_cast<int>({v} & 0xffffffffull)), static_cast<int>({v} >> 32)));")
+            return
         if m in ("pextrb", "pextrw", "pextrd"):
             d, s, k = ops
             fn, n = {"pextrb": ("simd::extract_epi8", 15), "pextrw": ("simd::extract_epi16", 7),
@@ -528,8 +544,9 @@ class Lifter:
                 "punpcklqdq": "simd::unpacklo_epi64", "punpckhqdq": "simd::unpackhi_epi64", "paddw": "simd::add_epi16",
                 "psubw": "simd::sub_epi16", "paddq": "simd::add_epi64", "psubq": "simd::sub_epi64",
                 "pcmpeqw": "simd::cmpeq_epi16", "pcmpgtw": "simd::cmpgt_epi16", "pmulld": "simd::mullo_epi32",
-                "pminsd": "simd::min_epi32", "pmaxsd": "simd::max_epi32", "pminud": "simd::min_epu32",
-                "pmaxud": "simd::max_epu32", "pminsw": "simd::min_epi16", "pmaxsw": "simd::max_epi16",
+                "pmuludq": "simd::mul_epu32", "pminsd": "simd::min_epi32", "pmaxsd": "simd::max_epi32",
+                "pminud": "simd::min_epu32", "pmaxud": "simd::max_epu32", "pminsw": "simd::min_epi16",
+                "pmaxsw": "simd::max_epi16",
                 "pminuw": "simd::min_epu16", "pmaxuw": "simd::max_epu16", "pcmpeqq": "simd::cmpeq_epi64",
                 "packssdw": "simd::packs_epi32", "packsswb": "simd::packs_epi16", "packuswb": "simd::packus_epi16",
                 "packusdw": "simd::packus_epi32", "pcmpeqb": "simd::cmpeq_epi8", "pcmpgtb": "simd::cmpgt_epi8"}
@@ -891,6 +908,9 @@ class Lifter:
         if m == "cdq":
             E("g[2] = (g[0] & 0x80000000ull) ? 0xffffffffull : 0;")
             return
+        if m == "cqo":
+            E("g[2] = (g[0] >> 63) ? ~0ull : 0;")
+            return
         if m.startswith("cmov") or m.startswith("set"):
             cond = self.cond(m[4:] if m.startswith("cmov") else m[3:], rva)
             if m.startswith("cmov"):
@@ -938,7 +958,7 @@ class Lifter:
             if rva in self.sites:
                 st = self.sites[rva]
                 if st.startswith("@"):
-                    cases = " ".join(f"case {t:#x}: {self.callee(t, rva)} break;"
+                    cases = " ".join(f"case {t:#x}: {self.callee(t, rva, ret=i.address + i.size)} break;"
                                      for t in (int(a, 16) for a in st[1:].split(",")))
                     target = (f"rd<uint64_t>({self.addr(i, op)})" if op.type == x86.X86_OP_MEM
                               else self.iread(i, op))
@@ -947,7 +967,7 @@ class Lifter:
                     E(st)
                 return
             if op.type == x86.X86_OP_IMM:
-                E(self.callee(op.imm - BASE, rva))
+                E(self.callee(op.imm - BASE, rva, ret=i.address + i.size))
                 return
             if op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP:
                 E(self.icall(i.address + i.size + op.mem.disp - BASE, rva))
@@ -975,15 +995,16 @@ class Lifter:
             raise SystemExit(f"call through import slot 0x{slot:x} ({name}) at 0x{rva:x} has no --icall statement")
         return CRT[name]
 
-    def callee(self, t, rva, tail=False):
+    def callee(self, t, rva, tail=False, ret=0):
         """Direct call (or tail jump) to t: its --call statement, or with --follow the lifted function on the
-        shared register file (the call pushes its return address, the callee's ret pops it)."""
+        shared register file (the call pushes its return address ret, the exe's, the callee's ret pops it)."""
         if t in self.calls:
             return self.calls[t] + (" goto Lret;" if tail else "")
         if not self.prog.follow:
             raise SystemExit(f"call to 0x{t:x} at 0x{rva:x} has no --call statement")
         self.prog.need(t)
-        return f"f{t:x}(c); goto Lret;" if tail else f"g[4] -= 8; f{t:x}(c); g[4] += 8;"
+        return (f"f{t:x}(c); goto Lret;" if tail
+                else f"g[4] -= 8; wr<uint64_t>(g[4], {ret:#x}ull); f{t:x}(c); g[4] += 8;")
 
     def cond(self, c, rva):
         table = {"e": "zf", "z": "zf", "ne": "!zf", "nz": "!zf", "be": "cf || zf", "a": "!cf && !zf", "b": "cf",

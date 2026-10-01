@@ -395,6 +395,7 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(I, sub_epi32, I, I);
   OP(I, sub_epi64, I, I);
   OP(I, mullo_epi32, I, I);
+  OP(I, mul_epu32, I, I);
   OP(I, cmpeq_epi8, I, I);
   OP(I, cmpeq_epi16, I, I);
   OP(I, cmpeq_epi32, I, I);

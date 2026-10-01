@@ -724,6 +724,7 @@ e0480de88590ce55 movehdup_ps
 2c8f5792be9d0ca5 movemask_epi8
 b997c6f600647125 movemask_pd
 361cd3ac6ea6caa5 movemask_ps
+45c418a1cdff6ee5 mul_epu32
 6262a0990aedd1b mul_ps
 d189a15e37a108e5 mul_sd(double)
 5c028f61482311bc mul_ss

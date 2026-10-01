@@ -523,6 +523,12 @@ inline i32x4 sub_epi16(i32x4 a, i32x4 b) { return map_epi<uint16_t>(a, b, [](uin
 inline i32x4 sub_epi32(i32x4 a, i32x4 b) { return map_epi<uint32_t>(a, b, [](uint32_t x, uint32_t y) { return x - y; }); }
 inline i32x4 sub_epi64(i32x4 a, i32x4 b) { return map_epi<uint64_t>(a, b, [](uint64_t x, uint64_t y) { return x - y; }); }
 inline i32x4 mullo_epi32(i32x4 a, i32x4 b) { return map_epi<uint32_t>(a, b, [](uint32_t x, uint32_t y) { return x * y; }); }
+inline i32x4 mul_epu32(i32x4 a, i32x4 b) {
+  uint64_t r[2] = {uint64_t(a.u[0]) * b.u[0], uint64_t(a.u[2]) * b.u[2]};
+  i32x4 o;
+  std::memcpy(o.u, r, 16);
+  return o;
+}
 template <class T>
 inline i32x4 cmpeq_epi(i32x4 a, i32x4 b) {
   return map_epi<T>(a, b, [](T x, T y) { return x == y ? T(~T(0)) : T(0); });
@@ -816,6 +822,7 @@ TSE_SIMD_2(i32x4, sub_epi16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, sub_epi32, i32x4, i32x4)
 TSE_SIMD_2(i32x4, sub_epi64, i32x4, i32x4)
 TSE_SIMD_2(i32x4, mullo_epi32, i32x4, i32x4)
+TSE_SIMD_2(i32x4, mul_epu32, i32x4, i32x4)
 TSE_SIMD_2(i32x4, cmpeq_epi8, i32x4, i32x4)
 TSE_SIMD_2(i32x4, cmpeq_epi16, i32x4, i32x4)
 TSE_SIMD_2(i32x4, cmpeq_epi32, i32x4, i32x4)
