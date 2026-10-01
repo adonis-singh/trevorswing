@@ -3,22 +3,27 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CodeWalker.GameFiles;
-using SharpDX;
 
-// Animation clips into clips.tsc: every bone track of every clip of the given dictionaries, sampled at each frame of
-// its animation (CodeWalker Animation.EvaluateVector4/EvaluateQuaternion, no interpolation). Dictionaries are named
-// game ycds (resolved like CodeWalker's GetYcd) or .ycd files on disk (the retargeted trevorswing@* clips).
-// A clip is one animation (ClipAnimation) or several evaluated together (ClipAnimationList), each with its own
-// start/end/rate (CodeWalker GetPlaybackTime).
+// Animation clips into clips.tsc (engine/include/tse/cache_format.h). Dictionaries are named game ycds (resolved like
+// CodeWalker's GetYcd) or .ycd files on disk (the retargeted trevorswing@* clips). A clip is one animation
+// (ClipAnimation) or several evaluated together (ClipAnimationList), each with its own start/end/rate.
+// Animations keep rage's compressed form: each sequence's 32-byte header and data verbatim (what crAnimation
+// evaluation reads, engine/src/core/anim.cpp), plus per sequence and track the channel ops in the 6-byte layout of
+// the sequence's root motion refs {u8 channel type, u8 component (cached quaternions: quat index), u16 data dword
+// offset, u16 frame bit offset}, in channel type order. Where a sequence has root motion refs, the ops built here for
+// the mover tracks must equal them.
 sealed class ClipImport
 {
     readonly CacheFile cf;
-    readonly Section clips, anims, tracks, values;
+    readonly Section clips, anims, tracks, seqs, trackOps, ops, seqData;
+    long seqBytes;
+    int refsChecked;
 
     public ClipImport(string path)
     {
         cf = new CacheFile(path);
-        clips = cf.Add("clips", 28); anims = cf.Add("anims", 28); tracks = cf.Add("tracks", 16); values = cf.Add("values", 16);
+        clips = cf.Add("clips", 28); anims = cf.Add("anims", 48); tracks = cf.Add("tracks", 12); seqs = cf.Add("seqs", 16);
+        trackOps = cf.Add("trackops", 8); ops = cf.Add("ops", 6); seqData = cf.Add("seqdata", 16);
     }
 
     public void Add(string dict)
@@ -46,17 +51,18 @@ sealed class ClipImport
             string name = clip.ShortName;
             float duration;
             uint astart = (uint)anims.Count;
+            string what = dictName + "/" + name;
             switch (clip)
             {
                 case ClipAnimation ca:
                     duration = (ca.EndTime - ca.StartTime) / ca.Rate;
-                    WriteAnim(ca.Animation, ca.StartTime, ca.EndTime, ca.Rate);
+                    WriteAnim(ca.Animation, ca.StartTime, ca.EndTime, ca.Rate, what);
                     break;
                 case ClipAnimationList cl:
                     duration = cl.Duration;
-                    foreach (var e in cl.Animations.Data) WriteAnim(e.Animation, e.StartTime, e.EndTime, e.Rate);
+                    foreach (var e in cl.Animations.Data) WriteAnim(e.Animation, e.StartTime, e.EndTime, e.Rate, what);
                     break;
-                default: throw new Exception($"{dictName}/{name}: {clip.GetType().Name} clips are not supported");
+                default: throw new Exception($"{what}: {clip.GetType().Name} clips are not supported");
             }
             clips.U(JenkHash.GenHash(dictName)); clips.U(S.Get(dictName)); clips.U(JenkHash.GenHash(name.ToLowerInvariant())); clips.U(S.Get(name));
             clips.F(duration); clips.U(astart); clips.U((uint)anims.Count - astart);
@@ -64,28 +70,83 @@ sealed class ClipImport
             n++;
         }
         Program.Rep.Count("clips", dictName, n);
-        Program.Log($"clips {dictName}: {n}");
+        Program.Log($"clips {dictName}: {n}, mover tracks matching their root motion refs so far {refsChecked}");
     }
 
-    void WriteAnim(Animation a, float start, float end, float rate)
+    void WriteAnim(Animation a, float start, float end, float rate, string what)
     {
-        uint tstart = (uint)tracks.Count;
-        for (int i = 0; i < a.BoneIds.data_items.Length; i++)
+        var bones = a.BoneIds.data_items;
+        uint tstart = (uint)tracks.Count, sstart = (uint)seqs.Count;
+        foreach (var bid in bones)
         {
-            var bid = a.BoneIds.data_items[i];
-            bool quat = bid.Unk0 == 1;
-            tracks.U(bid.BoneId); tracks.U(bid.Track); tracks.U(quat ? 1u : 0u); tracks.U((uint)values.Count);
+            tracks.U(bid.BoneId); tracks.U(bid.Track); tracks.U(bid.Unk0 == 1 ? 1u : 0u);
             tracks.End();
-            for (int f = 0; f < a.Frames; f++)
+        }
+        foreach (var s in a.Sequences.data_items)
+        {
+            seqs.U((uint)seqBytes); seqs.U(32 + s.DataLength); seqs.U((uint)trackOps.Count); seqs.U(0);
+            seqs.End();
+            WriteSequence(s);
+            for (int i = 0; i < bones.Length; i++)
             {
-                var fp = new Animation.FramePosition { Frame0 = f, Frame1 = f + 1, Alpha0 = 1, Alpha1 = 0 };
-                if (quat) { var q = a.EvaluateQuaternion(fp, i, false); values.F(q.X); values.F(q.Y); values.F(q.Z); values.F(q.W); }
-                else values.F4(a.EvaluateVector4(fp, i, false));
-                values.End();
+                uint ostart = (uint)ops.Count;
+                var built = new List<byte[]>();
+                var chans = i < s.Sequences.Length ? s.Sequences[i].Channels : null;
+                if (chans != null)
+                    foreach (var c in chans.Where(c => c != null).OrderBy(c => (int)c.Type))
+                    {
+                        var op = new byte[6];
+                        op[0] = (byte)c.Type;
+                        op[1] = (byte)c.GetReferenceIndex();
+                        op[2] = (byte)c.DataOffset; op[3] = (byte)(c.DataOffset >> 8);
+                        op[4] = (byte)c.FrameOffset; op[5] = (byte)(c.FrameOffset >> 8);
+                        built.Add(op);
+                        ops.W.Write(op);
+                        ops.End();
+                    }
+                trackOps.U(ostart); trackOps.U((uint)ops.Count - ostart);
+                trackOps.End();
+                var b = bones[i];
+                if (b.BoneId == 0 && (b.Track == 5 || b.Track == 6))
+                {
+                    var refs = b.Track == 5 ? s.RootPositionRefs : s.RootRotationRefs;
+                    if (refs != null && !refs.Select(r => r.Bytes).SequenceEqual(built, ByteArrayEq.I))
+                        throw new Exception($"{what}: mover track {b.Track} ops differ from the sequence's root motion refs");
+                    if (refs != null) refsChecked++;
+                }
             }
         }
-        anims.F(start); anims.F(end); anims.F(rate); anims.F(a.Duration); anims.U(a.Frames); anims.U(tstart); anims.U((uint)tracks.Count - tstart);
+        anims.F(start); anims.F(end); anims.F(rate); anims.F(a.Duration);
+        anims.U(a.Frames); anims.U(a.SequenceFrameLimit); anims.U(a.Unknown_11h);
+        anims.U(sstart); anims.U((uint)seqs.Count - sstart); anims.U(tstart); anims.U((uint)bones.Length); anims.U(0);
         anims.End();
+    }
+
+    // The sequence block as rage holds it in memory: header, then Data, padded to 16 bytes.
+    void WriteSequence(Sequence s)
+    {
+        var ms = new MemoryStream();
+        var w = new BinaryWriter(ms);
+        w.Write((uint)s.Unknown_00h); w.Write(s.DataLength); w.Write(s.Unused_08h); w.Write(s.FrameOffset);
+        w.Write(s.RootMotionRefsOffset); w.Write(s.Unused_14h); w.Write(s.NumFrames); w.Write(s.FrameLength);
+        w.Write(s.IndirectQuantizeFloatNumInts); w.Write(s.QuantizeFloatValueBits); w.Write(s.ChunkSize);
+        w.Write(s.RootMotionRefCounts); w.Write(s.Data);
+        if (ms.Length != 32 + s.DataLength) throw new Exception("sequence header is not 32 bytes");
+        while (ms.Length % 16 != 0) w.Write((byte)0);
+        var bytes = ms.ToArray();
+        for (int o = 0; o < bytes.Length; o += 16)
+        {
+            seqData.W.Write(bytes, o, 16);
+            seqData.End();
+        }
+        seqBytes += bytes.Length;
+    }
+
+    sealed class ByteArrayEq : IEqualityComparer<byte[]>
+    {
+        public static readonly ByteArrayEq I = new ByteArrayEq();
+        public bool Equals(byte[] x, byte[] y) => x.AsSpan().SequenceEqual(y);
+        public int GetHashCode(byte[] b) => b.Length;
     }
 
     public void Finish() => cf.Finish();

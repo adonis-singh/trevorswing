@@ -43,6 +43,11 @@ add_executable(tse_render_views tools/render_views.cpp)
 target_link_libraries(tse_render_views tse_render)
 add_executable(tse_ped_view tools/ped_view.cpp)
 target_link_libraries(tse_ped_view tse_render)
+# Clip evaluation vs GTA5_Enhanced's code (mapped runtime dump): data/engine/cache/clips.tsc, data/gta-re dump.
+add_executable(tse_clip_oracle tests/clip_oracle.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
+target_link_libraries(tse_clip_oracle tse_core)
+add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engine/cache/clips.tsc
+         ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
 # Traversal host and game loop: the ported MSM2 traversal (msm2port) behind the plugin's host interface
 # (gta/plugin/src/msm2host, the files without GTA natives), over the engine's world.

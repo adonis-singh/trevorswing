@@ -208,8 +208,9 @@ static_assert(sizeof(SkinVertex) == 12);
 
 // ---------------- clips.tsc ----------------
 // engine/importer/Clips.cs. A clip plays its animations together; animation time for clip time t is
-// start + fmod(t * rate, end - start) (CodeWalker GetPlaybackTime), frame = time / duration * (frames - 1).
-// Each track holds `frames` float4s (quaternion xyzw when quat, else a vector).
+// start + fmod(t * rate, end - start) (CodeWalker GetPlaybackTime). Animations stay in rage's compressed form:
+// sections "seqdata" (each sequence's 32-byte header + data as rage holds it, 16-byte aligned), "ops" (ClipOp, the
+// channel ops of one track in one sequence), evaluated by engine/src/core/anim.cpp.
 
 struct Clip {
     uint32_t dictHash, dict, nameHash, name;
@@ -220,15 +221,39 @@ static_assert(sizeof(Clip) == 28);
 
 struct ClipAnim {
     float start, end, rate, duration;
-    uint32_t frames, trackStart, trackCount;
+    uint32_t frames, frameLimit;  // crAnimation +0x14 frames, +0x16 frames per sequence
+    uint32_t flags;               // crAnimation +0x11; bit 0: sequences carry root motion refs
+    uint32_t seqStart, seqCount, trackStart, trackCount, pad;
 };
-static_assert(sizeof(ClipAnim) == 28);
+static_assert(sizeof(ClipAnim) == 48);
 
 // track: 0 bone translation, 1 bone rotation, 2 scale, 5/6 mover translation/rotation, others facial/IK
 struct ClipTrack {
-    uint32_t boneTag, track, quat, valueStart;
+    uint32_t boneTag, track, quat;
 };
-static_assert(sizeof(ClipTrack) == 16);
+static_assert(sizeof(ClipTrack) == 12);
+
+struct ClipSeq {
+    uint32_t offset, size;  // bytes into seqdata
+    uint32_t trackOpStart;  // first ClipTrackOps of this sequence; one per track of the animation
+    uint32_t pad;
+};
+static_assert(sizeof(ClipSeq) == 16);
+
+struct ClipTrackOps {
+    uint32_t opStart, opCount;
+};
+static_assert(sizeof(ClipTrackOps) == 8);
+
+// One channel op, the layout of a sequence's root motion refs: channel type 0-8, component (cached quaternion:
+// index of the reconstructed component), data dword offset from the sequence data, frame bit offset.
+#pragma pack(push, 1)
+struct ClipOp {
+    uint8_t type, index;
+    uint16_t dataInt, frameBit;
+};
+#pragma pack(pop)
+static_assert(sizeof(ClipOp) == 6);
 
 // ---------------- timecycle.tsc ----------------
 
