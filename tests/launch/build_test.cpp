@@ -51,7 +51,7 @@ size_t post_ix(const ts::Call& c) { return c.post - g_base; }
 std::deque<const ts::Call*> inside(const std::vector<ts::Call>& cs, const ts::Call& outer) {
   std::deque<const ts::Call*> r;
   for (auto& c : cs)
-    if (pre_ix(c) > pre_ix(outer) && pre_ix(c) < post_ix(outer)) r.push_back(&c);
+    if (c.pre->tid == outer.pre->tid && pre_ix(c) > pre_ix(outer) && pre_ix(c) < post_ix(outer)) r.push_back(&c);
   return r;
 }
 

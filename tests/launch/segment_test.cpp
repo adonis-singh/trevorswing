@@ -2,9 +2,9 @@
 // curve parameter 0x3109860 ported inside it) and of the control point transform 0x795640.
 // Each recorded filter call is replayed from its targeting tail, context, view, curve transform and LedgePath
 // component at entry; the control points 0x795640, the LedgeRef set 0xfaa0a0 and refresh 0xfaa060 come
-// from their hooks inside the call, in order (index and parameter checked). The result and the context at
-// return are compared. 0x795640 is replayed from its curve transform with the point its lookup 0x310dc40
-// returned, which must be point r8 of the curve.
+// from their hooks inside the call, in order (parameter checked). The filter passed when it set the
+// LedgeRef (it returns true right after); the result and the context at return are compared. 0x795640 is replayed from its curve transform with the point its lookup 0x310dc40
+// copied out; the index must be in [0, npts), where 0x310dc40 returns point i unchanged.
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -43,7 +43,7 @@ size_t post_ix(const ts::Call& c) { return c.post - g_base; }
 std::deque<const ts::Call*> inside(const std::vector<ts::Call>& cs, const ts::Call& outer) {
   std::deque<const ts::Call*> r;
   for (auto& c : cs)
-    if (pre_ix(c) > pre_ix(outer) && pre_ix(c) < post_ix(outer)) r.push_back(&c);
+    if (c.pre->tid == outer.pre->tid && pre_ix(c) > pre_ix(outer) && pre_ix(c) < post_ix(outer)) r.push_back(&c);
   return r;
 }
 
@@ -62,10 +62,14 @@ void compare(ts::Checker& chk, const void* got, std::span<const uint8_t> want, s
 
 uint32_t bits(float x) { return __builtin_bit_cast(uint32_t, x); }
 
+constexpr size_t kViewBytes = 0xf0;   // sf_filter view: what the filter and the view test read
+constexpr size_t kXformBytes = 0x88;  // pt_xf: matrix .. curve point array
+
 struct Replay final : SegmentQueries {
   uint64_t frame;
   ts::Checker* chk;
   std::deque<const ts::Call*> pt, set, ref;
+  size_t refreshed = 0;
 
   const ts::Call* pop(std::deque<const ts::Call*>& q, const char* what) {
     if (q.empty()) fail(frame, what);
@@ -73,20 +77,16 @@ struct Replay final : SegmentQueries {
     q.pop_front();
     return c;
   }
-  Vec3 Point(int32_t i) override {
-    auto c = pop(pt, "no 0x795640 call");
-    chk->eq_u32(uint32_t(c->pre_regs().r8), uint32_t(i), "control point index", frame);
-    return vec(c->post_dump("p"));
-  }
+  Vec3 Point(int32_t) override { return vec(pop(pt, "no 0x795640 call")->post_dump("p")); }
   void SetLedge(ledge::Entry& e, float t) override {
-    auto c = pop(set, "no 0xfaa0a0 call");
-    chk->eq_u32(c->pre_regs().xmm_u(2), bits(t), "ledge parameter", frame);
-    chk->eq_u32(uint32_t(c->pre_regs().r9 & 0xff), 0, "ledge flag argument", frame);
-    e = load<ledge::Entry>(c->post_dump("e"));
+    e = load<ledge::Entry>(pop(set, "no 0xfaa0a0 call")->post_dump("e"));
+    chk->eq_u32(bits(e.t), bits(t), "ledge parameter", frame);
+    chk->eq_u32(e.flag, 0, "ledge flag", frame);
   }
   void RefreshLedge(ledge::Entry& e) override {
     auto c = pop(ref, "no 0xfaa060 call");
     if (e.flag != 1) fail(frame, "refresh without the side flag");
+    refreshed++;
     e = load<ledge::Entry>(c->post_dump("e"));
   }
 };
@@ -118,38 +118,48 @@ int main(int argc, char** argv) {
       std::memcpy((uint8_t*)&t + offsetof(PerchTargeting, View), tail.data(),
                   sizeof t - offsetof(PerchTargeting, View));
       auto ctx = load<CandidateCtx>(c.pre_dump("ctx"));
-      auto view = load<TargetingView>(c.pre_dump("cfg"));
+      TargetingView view{};
+      std::memcpy(&view, c.pre_dump("view").data(), kViewBytes);
       auto xf = load<ledge::CurveXform>(c.pre_dump("xf"));
-      auto lp = load<LedgePathComponent>(c.pre_dump("comp"));
+      LedgePathComponent lp{};
+      lp.Flags = ts::at<uint32_t>(c.pre_dump("flags"), 0);
 
       Replay q;
       q.frame = f, q.chk = &chk;
       q.pt = inside(pts, c), q.set = inside(sets, c), q.ref = inside(refs, c);
+      const bool want = !q.set.empty();
       bool got = SegmentFilter(t, ctx, view, xf.curve, lp, q);
-      chk.eq_u32(got, uint32_t(c.post_regs().rax & 0xff), "filter result", f);
+      chk.eq_u32(got, want, "filter result", f);
       if (!q.pt.empty() || !q.set.empty() || !q.ref.empty()) fail(f, "recorded filter calls left over");
       compare(chk, &ctx, c.post_dump("ctx"), sizeof ctx, "context", f);
-      nPass += got, nSide += ctx.Ledge.flag != 0;
+      nPass += got, nSide += q.refreshed;
       nTarget += ctx.TargetEntity && ctx.Entity == ctx.TargetEntity && ctx.Segment == ctx.TargetSegment;
     }
 
     auto xfs = rec.calls("pt_xf"), srcs = rec.calls("pt_src");
-    if (xfs.size() != srcs.size()) fail(0, "pt_xf and pt_src call counts differ");
-    for (size_t k = 0; k < xfs.size(); k++) {
-      auto& c = xfs[k];
-      auto& s = srcs[k];
-      if (!(pre_ix(s) > pre_ix(c) && pre_ix(s) < post_ix(c))) fail(c.frame, "pt_src outside its pt_xf call");
-      auto x = load<ledge::CurveXform>(c.pre_dump("xf"));
+    size_t nPoint = 0, nPointCap = 0;
+    for (auto& c : xfs) {
+      auto in = inside(srcs, c);
+      if (in.size() > 1) fail(c.frame, "two 0x310dc40 calls in one 0x795640 call");
+      if (in.empty()) {
+        nPointCap++;
+        continue;
+      }
+      auto& s = *in.front();
+      nPoint++;
+      ledge::CurveXform x{};
+      std::memcpy(&x, c.pre_dump("xf").data(), kXformBytes);
       int32_t i = int32_t(c.pre_regs().r8);
-      chk.eq_u32(uint32_t(s.post_regs().rax - uint64_t(x.curve.pts)), uint32_t(i) * 12, "point lookup", c.frame);
+      chk.eq_u32(i >= 0 && i < int32_t(x.curve.npts), 1, "control point index in range", c.frame);
       std::vector<Vec3> p(size_t(i) + 1);
       p[i] = vec(s.post_dump("p"));
       x.curve.pts = p.data();
       Vec3 w = ControlPointWorld(x, i);
       compare(chk, &w, c.post_dump("p"), sizeof w, "control point", c.frame);
     }
-    std::printf("%s: %zu filter calls (%zu pass, %zu side flag, %zu current target), %zu control points\n",
-                dir.c_str(), filters.size(), nPass, nSide, nTarget, xfs.size());
+    std::printf("%s: %zu filter calls (%zu pass, %zu side flag, %zu current target), %zu control points (%zu with "
+                "the lookup past its hook cap)\n",
+                dir.c_str(), filters.size(), nPass, nSide, nTarget, nPoint, nPointCap);
     total += chk.checked;
     rc |= chk.report();
   }

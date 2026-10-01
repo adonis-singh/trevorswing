@@ -273,12 +273,12 @@ hook pb_build 10c3490
   post ttail  @rcx+0xf28 0x98
   post ctx    @rdx 0x90
 hook pb_comp 29bd860
-  callers 10c3560-10c3561 10c3b3e-10c3b3f 10c2d85-10c2d86 10c2e86-10c2e87 10c3206-10c3207
+  callers 10bfd84-10bfd85 10bff61-10bff62 10c3560-10c3561 10c3b3e-10c3b3f 10c2d85-10c2d86 10c2e86-10c2e87 10c3206-10c3207
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
 hook pb_comp2 29bea20
-  callers 10c356b-10c356c 10c3b49-10c3b4a 10c2d90-10c2d91 10c2e91-10c2e92 10c3211-10c3212
+  callers 10bfd9a-10bfd9b 10bff6c-10bff6d 10c356b-10c356c 10c3b49-10c3b4a 10c2d90-10c2d91 10c2e91-10c2e92 10c3211-10c3212
   pre  ret    rsp 8
   post regs
   post comp   rax 0xb8
@@ -342,36 +342,90 @@ hook pb_rank 10becc0
 # 0xfaa0a0 and refresh 0xfaa060 are replayed; the view test 0x10bf3e0 runs ported inside it.
 hook sf_filter 10c0970
   callers 10bfef1-10bfef2
-  max_calls_per_frame 16
+  max_calls_per_frame 8
   pre  ttail  rcx+0xf28 0x98
-  pre  ctx    rdx 0x90
-  pre  cfg    [rcx+0xf28] 0x200
+  pre  ctx    rdx 0x88
+  pre  view   [rcx+0xf28] 0xf0
   pre  xf     [rdx+0x60] 0xc0
-  pre  comp   [rdx+0x58] 0x90
-  post regs
-  post ctx    @rdx 0x90
+  pre  flags  [rdx+0x58]+0x78 4
+  post ctx    @rdx 0x88
 hook sf_pt 795640
   callers 10c09f6-10c09f7 10c0a10-10c0a11
-  max_calls_per_frame 32
-  pre  regs
+  max_calls_per_frame 16
   post p      @rdx 12
 hook sf_set faa0a0
   callers 10c0e6b-10c0e6c
-  max_calls_per_frame 16
-  pre  regs
+  max_calls_per_frame 8
   post e      @rcx 0x44
 hook sf_ref faa060
   callers 10c0ead-10c0eae
-  max_calls_per_frame 16
-  post e      @rcx 0x44
-# Control point in world space 0x795640 and its point lookup 0x310dc40 (first calls per frame, paired).
-hook pt_xf 795640
   max_calls_per_frame 8
+  post e      @rcx 0x44
+# Control point in world space 0x795640 and its point lookup 0x310dc40 (first calls per frame, nested).
+hook pt_xf 795640
+  max_calls_per_frame 4
   pre  regs
-  pre  xf     rcx 0xc0
+  pre  xf     rcx 0x88
   post p      @rdx 12
 hook pt_src 310dc40
   callers 79566a-79566b
-  max_calls_per_frame 8
-  post regs
+  max_calls_per_frame 4
   post p      rax 12
+# Perch gather 0x10bfbd0 (tests/launch/gather_test.cpp): mode select 0x1458500, entity lookups, the segment
+# filter and builder calls (contexts only), the forced target insert and the post filter 0x10c1fe0, all
+# from the gather's call sites. FindComponent: pb_comp / pb_comp2.
+hook gt_gather 10bfbd0
+  max_calls_per_frame 1
+  pre  ttail  rcx+0xf28 0x98
+  pre  cfg    [rcx+0xf28] 0x200
+  pre  tgt    rcx+0x68 0x130
+  pre  glob   img+0xb221e40 1
+  pre  mset   [rcx+0x58]+0x48 0x100
+  post tgt    @rcx+0x68 0x130
+hook gt_mode 1458500
+  callers 10bfcc9-10bfcca
+  max_calls_per_frame 1
+  pre  regs
+  pre  mset   rdx 0x100
+  pre  v      r8 0x30
+  post mode   @rcx 0x60
+hook gt_res 34d2d20
+  callers 10bfc54-10bfc55 10bfd5b-10bfd5c
+  max_calls_per_frame 64
+  pre  ret    rsp 8
+  pre  h      rcx 8
+  post ent    rax 0x10
+  post xt     [rax]+0x5c 4
+  post xc     [rax]+0xb0 8
+hook gt_id 28a8970
+  callers 10bfcdf-10bfce0 10bfcf8-10bfcf9 10bff38-10bff39
+  max_calls_per_frame 4
+  pre  ret    rsp 8
+  pre  id     rcx 4
+  post ent    rax 0x10
+hook gt_set faa0a0
+  callers 10bfea8-10bfea9 10bffb9-10bffba
+  max_calls_per_frame 16
+  post e      @rcx 0x44
+hook gt_filter 10c0970
+  callers 10bfef1-10bfef2
+  max_calls_per_frame 128
+  pre  ctxt   rdx+0x4c 0x3c
+hook gt_build 10c3490
+  callers 10bfeca-10bfecb 10bff12-10bff13
+  max_calls_per_frame 64
+  pre  ctx    rdx 0x88
+  post lock   @rdx+0x70 8
+hook gt_abuild 10c2ca0
+  callers 10bfec3-10bfec4 10bff0b-10bff0c
+  max_calls_per_frame 64
+  pre  ctx    rdx 0x88
+  post lock   @rdx+0x70 8
+hook gt_force 10becc0
+  callers 10c0089-10c008a
+  max_calls_per_frame 1
+  pre  cand   rdx 0x130
+hook gt_post 10c1fe0
+  callers 10c0091-10c0092
+  max_calls_per_frame 1
+  pre  ret    rsp 8

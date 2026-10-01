@@ -10,14 +10,16 @@
 namespace msm2::launch {
 
 struct PerchTargeting {  // first 0xfc0 bytes
-  uint8_t pad00[0x68];
+  uint8_t pad00[0x58];
+  uint64_t TargetingConfig;   // +0x58 0x107e2d0 result (set by 0x10c5a60)
+  uint64_t CommonConfig;      // +0x60 TargetingConfig + 0x58 (PerchCommon)
   PerchRecord Target;         // +0x68
   PerchRecord* Ranked[10];    // +0x198 candidates in rank order (point into Records)
   PerchRecord Records[10];    // +0x1e8
   uint32_t Count;             // +0xdc8
   uint8_t padDcc[0x15c];
   uint64_t View;  // +0xf28 TargetingView*
-  // +0xf30 limits from ZipToPerchTargetingRangeData / AngleData (set by 0x10c5520).
+  // +0xf30 limits from ZipToPerchTargetingRangeData / AngleData (set by 0x10c5a60).
   float RangeInner, RangeOuter, RangeBreak;                     // +0xf30
   float PriorityRangeInner, PriorityRangeOuter, PriorityRangeBreak;  // +0xf3c
   float PriorityFalloffAngle, PriorityFalloffValue;             // +0xf48
@@ -29,18 +31,21 @@ struct PerchTargeting {  // first 0xfc0 bytes
   float CullCosHorz;  // +0xf7c segment view test: cosine of the horizontal limit
   float CullCosVert;  // +0xf80 segment view test: cosine of the vertical limit
   float OverrideScale;  // +0xf84 scale of the PerchTargetingOverride angles
-  uint8_t padF88[8];
+  uint8_t OnlyFlag22;  // +0xf88 the gather takes only LedgePaths with flag bit 22
+  uint8_t padF89[3];
+  uint32_t ExcludeId;  // +0xf8c entity id the gather skips
   uint32_t LockId;    // +0xf90
   float LockF94;      // +0xf94
-  uint8_t padF98[4];
+  float LockDelay;    // +0xf98 >= 0: counts down by dt, then LockReady (0x10c5a60)
   uint8_t Lock;       // +0xf9c
-  uint8_t padF9d[3];
+  uint8_t LockReady;  // +0xf9d
+  uint8_t padF9e[2];
   uint32_t LastTargetId;  // +0xfa0 target id at the last 0x10c5520 update (0 = none)
   float TargetTime;   // +0xfa4 age of the current target
   uint8_t PriorityPosted;  // +0xfa8 message 0xbcb32d6a posted for the current target
   uint8_t padFa9[3];
   float MinAimAngle;  // +0xfac degrees, > 0: minimum angle to the view aim direction
-  uint8_t padFb0[4];
+  uint32_t ForcedId;  // +0xfb0 entity id the gather adds as a type-2 record with score 10000
   uint32_t IssueFrame;        // +0xfb4 frame the sweeps were issued, 0 = none pending
   uint8_t AltBuilder;         // +0xfb8 the gather uses builder 0x10c2ca0; no aim sweep
   uint8_t Found;              // +0xfb9

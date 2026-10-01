@@ -1,1 +1,1 @@
-target_sources(msm2port PRIVATE launch.cpp motion.cpp flight.cpp tm.cpp enter.cpp select.cpp build.cpp segment.cpp issue.cpp)
+target_sources(msm2port PRIVATE launch.cpp motion.cpp flight.cpp tm.cpp enter.cpp select.cpp build.cpp segment.cpp issue.cpp gather.cpp)

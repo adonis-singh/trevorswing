@@ -54,7 +54,8 @@ struct TargetingView {
   Vec3 Origin;  // +0xd4 angle origin
   uint8_t padE0[4];
   Vec3 Forward;  // +0xe4
-  uint8_t padF0[0xbc];
+  float OverrideAngle;  // +0xf0 over AngleData +0x3c: the targeting OverrideScale
+  uint8_t padF4[0xb8];
   float MinHeight;  // +0x1ac
   uint8_t pad1b0[0x10];
   Vec3 Normal;  // +0x1c0 sweep origin offset direction; with F1e3 and y < 0.7 the sweep up direction
@@ -64,14 +65,29 @@ struct TargetingView {
   uint8_t F1e3, F1e4;  // +0x1e3 either: wider facing limit (-0.5)
   uint8_t pad1e5;
   uint8_t Ground1e6, Ground1e7, Ground1e8;  // +0x1e6 any: ground persist values
-  uint8_t pad1e9[6];
+  uint8_t pad1e9[2];
+  uint8_t LockHold;  // +0x1eb the lock timers run (with NoGather or a lock)
+  uint8_t pad1ec[2];
+  uint8_t Traversing;       // +0x1ee scoring mode blends toward PriorityScoreTraverse
   uint8_t NoPriorityBonus;  // +0x1ef alternate builder: no +3 for LedgePath flag 21
-  uint8_t pad1f0[0x10];
+  uint8_t pad1f0[0xc];
+  uint8_t NoGather, NoGatherA, NoGatherB;  // +0x1fc: no gather; +0x1fd and +0x1fe both: no gather
+  uint8_t pad1ff;
 };
 static_assert(sizeof(TargetingView) == 0x200 && offsetof(TargetingView, Basis) == 0x80 &&
               offsetof(TargetingView, AltOrigin) == 0x70 && offsetof(TargetingView, NoPriorityBonus) == 0x1ef &&
               offsetof(TargetingView, Origin) == 0xd4 && offsetof(TargetingView, MinHeight) == 0x1ac &&
-              offsetof(TargetingView, Ground1e6) == 0x1e6);
+              offsetof(TargetingView, Ground1e6) == 0x1e6 && offsetof(TargetingView, NoGather) == 0x1fc);
+
+// ZipToPerchScoringPrioritySet (reflection, 0x100), the targeting config +0x48.
+struct PerchModeSet {
+  uint8_t pad00[8];
+  float TraversePitchMin, TraversePitchMax;  // +0x08 degrees, |pitch of view +0x60|
+  PerchCommon Common;                        // +0x10 (targeting +0x60)
+  PerchMode Standard;                        // +0x40
+  PerchMode Traverse;                        // +0xa0
+};
+static_assert(sizeof(PerchModeSet) == 0x100 && offsetof(PerchModeSet, Traverse) == 0xa0);
 
 // Candidate context the gather passes to the builders (gather stack +0x30).
 struct CandidateCtx {
@@ -157,5 +173,34 @@ struct SegmentQueries {
 // the segment nearest the view rays (flag set when LedgePath flag 3 and the point is behind the side).
 bool SegmentFilter(const PerchTargeting& t, CandidateCtx& c, const TargetingView& v, const ledge::Curve& curve,
                    const LedgePathComponent& comp, SegmentQueries& q);
+
+// 0x1458500: the scoring mode (floats +0x08..+0x5b of out): Standard unless traversing; traversing, by
+// |pitch| of facing (degrees): Standard above TraversePitchMax, Traverse below TraversePitchMin, between a
+// lerp from Traverse to Standard.
+void SelectMode(PerchMode& out, const PerchModeSet& s, const Vec3& facing, bool traversing);
+
+// The gather's world. Entities, components and curves are opaque nonzero handles (0 = none).
+struct GatherQueries {
+  virtual uint64_t Standing() = 0;  // entity of the hero +0x250 ledge (0xf2f5b0, then its handle resolved)
+  virtual const ledge::Entry* List(int32_t* n) = 0;  // LedgePathHunter list 3: 0xfa1840(hunter, 3, &n)
+  virtual uint64_t Resolve(uint64_t handle) = 0;     // EntityHandle_Resolve 0x34d2d20
+  virtual uint64_t ResolveId(uint32_t id) = 0;       // 0x28a8970
+  virtual uint64_t LedgePath(uint64_t entity) = 0;   // FindComponent ClassInfo 0xb1f8b70
+  virtual const LedgePathComponent& Component(uint64_t comp) = 0;
+  virtual uint32_t EntityId(uint64_t entity) = 0;  // (+8 & 0x7ff) << 20 | (+0xc & 0xfffff)
+  virtual uint64_t Curve(uint64_t entity) = 0;     // entity +0x00 when its type +0x5f is 4
+  virtual const ledge::CurveXform& CurveData(uint64_t curve) = 0;
+  virtual void SetLedge(ledge::Entry& e, uint64_t entity, float t) = 0;  // 0xfaa0a0(&e, handle, t, 0, null)
+  virtual bool Filter(PerchTargeting& t, CandidateCtx& c) = 0;           // SegmentFilter 0x10c0970
+  virtual void Build(PerchTargeting& t, CandidateCtx& c, bool alt) = 0;  // alt ? 0x10c2ca0 : 0x10c3490
+  virtual void Insert(PerchTargeting& t, const PerchRecord& r) = 0;      // InsertRanked 0x10becc0
+  virtual void PostFilter(PerchTargeting& t) = 0;                        // 0x10c1fe0
+};
+
+// 0x10bfbd0: builds the candidates of the LedgePaths in hunter list 3 (kind 4: one at t = 0.5; else each
+// segment that passes the filter) and the forced target ForcedId, then the post filter. traverseGlobal is
+// the byte 0xb221e40.
+void Gather(PerchTargeting& t, const TargetingView& v, const PerchModeSet& set, bool traverseGlobal,
+            GatherQueries& q);
 
 }  // namespace msm2::launch

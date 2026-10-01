@@ -169,7 +169,7 @@ void BuildCandidate(PerchTargeting& t, CandidateCtx& c, const TargetingView& v, 
 
   PerchRecord rec;
   std::memset(&rec, 0, sizeof rec);
-  std::memcpy(rec.LedgeData, &c.Ledge, sizeof c.Ledge);
+  std::memcpy(reinterpret_cast<uint8_t*>(&rec) + offsetof(PerchRecord, LedgeData), &c.Ledge, sizeof c.Ledge);
   rec.Normal = CtxVec(c, kCtxNormal);
   rec.Dir = CtxVec(c, kCtxDir);
   rec.Adjusted = adjusted;
@@ -283,7 +283,7 @@ void BuildCandidateAlt(PerchTargeting& t, const CandidateCtx& c, const Targeting
 
   PerchRecord rec;
   std::memset(&rec, 0, sizeof rec);
-  std::memcpy(rec.LedgeData, &c.Ledge, sizeof c.Ledge);
+  std::memcpy(reinterpret_cast<uint8_t*>(&rec) + offsetof(PerchRecord, LedgeData), &c.Ledge, sizeof c.Ledge);
   rec.Normal = CtxVec(c, kCtxNormal);
   rec.Dir = CtxVec(c, kCtxDir);
   rec.Target = p;
