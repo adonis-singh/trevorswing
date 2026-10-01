@@ -215,3 +215,44 @@ after. The translation, built with TSE_LIFT_REPLAY, runs on the update's pre dum
 each host call takes the next recorded call on the same thread inside that update, its arguments are checked
 (arguments on the game's stack by the bytes they point to) and it answers with the recorded result and writes;
 0xa917e0 is applied from its record. Session: audio_walk in engine/tools/gta_wanted_session.py.
+
+### In the engine (tse::audio::AmbientAudio, tse_game --audio)
+
+Start state. The engine image is the on-disk exe's data, not the dump. Of the 350 bytes the ambient translations
+read before writing that differ between the dump and the exe (the import slots 0x5122650..0x5122700 and the TLS
+index 0x2e97518 excepted), the entity oracle reset each to the exe's value and compared a hash over every frame's
+host call log (200 cases, ASLR off). Two change the result. The level list 0x42e6c78 (vtable 0x262c290, data +8,
+u16 count +0x10, 14 in the dump) with the current level 0x28ef940 (returned by 0x13ac650): 0x1df24e0 builds the zones
+and shore lines only while current < count. The sound settings stride 0x4f1c8fc = 0x1b0. With those two set, the
+hash equals the dump run's. `entityStartState` writes them, the requested-settings pool ([0x4f1c920] + bucket *
+0x83d0 + 0x83c0, times the stride), the cleared registries and pools, the ped audio entity [0x3f85340], the RNG
+0x3fa337c and the zones flag 0x49e6188. The oracle and the engine both take their start state from it. Not located:
+the RNG's seeding (only generator steps write it) and the writers of 0x3f508b0 and 0x3f508d5 (0 in both).
+
+Game variables: table 0x3fa00a0, 64 entries of {hash u32, float}, lookup 0xa9a080, set (find or add) 0xa9a0c0. The
+game's rules name 12 of them:
+
+| hash | rules | set by |
+|---|---|---|
+| 0x8ce50515 | 71 | player speed, \|position - previous 0x3f585a0\| / time step [0x2e97274], 0x9611b0; Init keeps its pointer at entity +0x4720 |
+| 0x98ace024 | 33 | the entity, 0x1df5974 |
+| 0x622cc27c | 19 | the entity, 0x1df5989 |
+| 0x93c9a4a0 | 9 | (xmm12 - [0x481c338]) * [0x47125b4], 0xa32ad0 |
+| 0xcd89bafa | 6 | weather wind speed [0x47125cc] (CWeather +0x1af4) / [0x266c198], 0xa32380 |
+| 0x85e73305 | 4 | listener z 0x3fa07c8 (x 0xe67cf42f, y 0xa3c06eb7) |
+| 0xd38cc888 | 4 | 0x2e4210: float table 0x2fa8b5c indexed through 0x2fa6d90 / 0x2fa8b7e / TLS +0x590 |
+| 0x2930166a | 3 | [0x247b2e4] - [0x471258c] (CWeather interp +0x1ab4) |
+| 0x8be286cd | 3 | 0x1db6430(0x3f4afe0, 0, &out) |
+| 0x7ee44d8b | 2 | player z (x 0xa39016e6, y 0x91297215; 0xd3cc30, ped +0x90) |
+| 0x34596512 | 1 | special case at 0xa88263 |
+| 0xa72e8703 | 56 | not a variable: a built-in sound parameter (0x1fac280) |
+
+0x9611b0 is the game thread's audio update; it sets the player, speed and listener variables and calls the entity
+update at 0x962163. AmbientAudio sets those and the wind one in that order. A missing variable makes its condition
+pass. Categories: manager 0x3f9fee0 (lookup 0xa821c0), +0x84 count - 1, +0x88 a sorted array of {pointer, hash},
+16 bytes each; the result goes only into CreateSound's init parameters. A sound's fields the entity reads: +0x28
+reference, +0x62 bucket, +0x80 settings index, +0x89 flags (bit 4 prepared).
+
+The audio clock 0x3fa02a0 has no direct writer in the image (written through a pointer, not located). In the dump
+it is 70736, against the game timer 0x2e97268's 69386 and the real timer's 75250; the engine advances it with the
+game timer.
