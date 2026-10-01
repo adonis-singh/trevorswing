@@ -12,6 +12,9 @@ namespace {
 constexpr float kCutSpeed = 1000.0f;  // blend speed for a zero blend time
 float speed(float blend) { return blend < 1e-4f ? kCutSpeed : 1.0f / blend; }
 
+// A new anim task starts at the ped's next task update; without this, GTA's own pose shows for that frame.
+void startNow(int ped) { PED::FORCE_PED_AI_AND_ANIMATION_UPDATE(ped, false, false); }
+
 constexpr int kLow = 0;        // ANIM_DATA priority slot the blends use
 constexpr int kThreeWay = 2;   // ANIM_DATA type: APT_3_WAY_BLEND (0 = empty)
 
@@ -27,6 +30,7 @@ struct AnimData {
 
 void GtaClipSink::play(const char* dict, const char* clip, float blendIn, float blendOut, int flags) {
     TASK::TASK_PLAY_ANIM(ped, dict, clip, speed(blendIn), -speed(blendOut), -1, flags, 0.0f, false, false, false);
+    startNow(ped);
     dict_ = dict;
     clip_ = clip;
     blend_ = false;
@@ -51,6 +55,7 @@ void GtaClipSink::playBlend(const char* dict, const std::string (&clips)[3], con
     low.i(20, flags);
     TASK::TASK_SCRIPTED_ANIMATION(ped, reinterpret_cast<int*>(low.slot), reinterpret_cast<int*>(none.slot),
                                   reinterpret_cast<int*>(none.slot), blendIn, blendOut);
+    startNow(ped);
     dict_ = blendDict_.c_str();
     clip_ = blendClips_[0].c_str();
     blend_ = true;
