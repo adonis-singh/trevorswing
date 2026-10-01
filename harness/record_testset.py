@@ -22,9 +22,8 @@ Session file:
   {"save": <data/saves dir>, "pad": <pad script>, "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
    "expect_states": {<hero state class>: <minimum times entered>}, "covers": <text>}
 The run fails if a hook cannot be installed (the DLL exits the game; the error shows the hook log's FATAL
-line). Each try waits until the 1-minute load average is at most the core count (under load the game's frame
-rate drops and the pads drift). A session that ran below MIN_FPS, whose hero enters a state fewer times
-than expected, or ends up swimming, is recorded again
+line). A session that ran below MIN_FPS (the pads drift), whose hero enters a state fewer times than
+expected, or ends up swimming, is recorded again
 (up to TRIES times in all); if every try fails, the last one is kept in the
 set directory but left out of tests/testset.txt and listed under problems.sessions_failed (the pads are not
 deterministic; one bad session should not throw away the others). Hooks never called
@@ -121,10 +120,6 @@ def record_one(name, session_dir, union, sources, attempt=1, owner=OWNER):
             return meta
     else:
         shutil.rmtree(REC / session_dir, ignore_errors=True)
-        if os.getloadavg()[0] > os.cpu_count():
-            print(f"{name}: waiting for the load average to fall to {os.cpu_count()}", flush=True)
-            while os.getloadavg()[0] > os.cpu_count():
-                time.sleep(60)
         while not msm2.try_lock(owner, second=True):
             time.sleep(30)
         os.environ["MSM2_OWNER"] = owner
