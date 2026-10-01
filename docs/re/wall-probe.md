@@ -38,7 +38,7 @@ The unschedule masks (1, 8, 0x20) are the phase bits, so phase 0 runs before pha
 | 0xf51430 | IssueGroundTest: 3 sweeps + 7 rays 10 m along -normal | `issue_ground` |
 | 0xf53b60 | its collect: wall point, side points, wall normal (0.9 facing gate), valid1/2 | `collect_ground` |
 | 0xf50f40 | IssueBodyTest: capsule moved 30 m up the wall | `issue_body` |
-| 0xf56700 | UpdatePillSpaceTest: clearance, MoveTowards 3/s after 0.1 s | `update_clearance` |
+| 0xf56700 | UpdatePillSpaceTest: clearance, MoveTowards 3/s after 0.1 s (one 0x107dd60 call, +0xb4 then +0xb0) | `update_clearance` |
 | 0xf62af0 | WallHunter::IssueSingleTest: 2 sweeps + 8 side rays (the fan) | `issue_fan` |
 | 0xf63af0 | fan ray collect | `collect_fan_ray` |
 | 0xf5e8c0 | fan collect: okA (bit 7) / okB (bit 9), mean normals, point | `collect_fan` |
@@ -47,6 +47,8 @@ The unschedule masks (1, 8, 0x20) are the phase bits, so phase 0 runs before pha
 | 0xf547e0 | its collect: range, ledge point +0x19d8, ok +0x1a14 | `collect_jump_hunt` |
 | 0xf56370 | phase 3 body after 0xf56fe0 | `issue_frame` |
 | 0xf4fd90 | collect-all (without the contour collects) | `collect_all` |
+| 0xf55f30 | wall normal input (p, unused, &normal, &offset, timed): rawNormal, flattened normal, offset, wallTime | `set_wall_normal` |
+| 0xf509c0 | ledge point: collect-all, then walks tap column 1 upward while hits are crawlable (0x200) and continuous | `ledge_point` |
 
 0xf56fe0 is host input (`WallBasis`, `set_wall`): offset := 0; laneAngle +0x80 and +0x84 from 0x144db50(actor,
 .., 0x4453c00, 0x73420c96); active := vf 0x60(4); then the first present wall state component sets up/normal/
@@ -144,6 +146,16 @@ more than 4 m further than the chosen fan when travelling along `dir`, unless fo
 immediate 0.25 m sweep from 0.2 m behind to 5 m along the chosen fan. Getters used by TransitionWallRun:
 0xf5f140 (useDir, dirOverride), 0xf5f170 (dir2).
 
+## Lifecycle 0xf5d640, 0xf5d140 (`init_hunter`, `activate_hunter`, `hunter_dir`, `hunter_dir2`)
+
+Constructor 0xf5d640: every request handle 0xffff with entity 0 (7 fans x 10 rays, fan 7, side, sideA/B, the
+10 shape rays at +0x1ff0, the 5 shape casts at +0x2338, clearHandle); platform, exclude, shape, nearCylinder,
++0x23e8 = 0. Activation vf0 0xf5d140: zeroes fans, fan 7, side rays, 0x1ff0..0x23c8, clear request, flags,
+useOverride, useDir/crawl; fan[k].sweepsOnly = 1; dir2Angle, dir2Scale, dirAngle, shape, shapeRadius = 0;
+dirOverride = dir2 = (0, 0, 1); wantedOverride, nearCylinder = 0. Its cache link at +0x48 is the host's. vf7
+0xf5d2c0: exclude = component 0xbe27550 +0x1c. 0xf5f140/0xf5f170 are getters: with useDir they write
+dirOverride (+0x2530) / dir2 (+0x253c) and return true, else return false.
+
 ## Wall crawl tests 0xf60c40, 0xf64b70 (`crawl_attach_test`, `validate_crawl_point`)
 
 ImmediateWallCrawlAttachTest 0xf60c40(H, &point, &entity, &origin, &dir, range): one immediate 0.25 m sweep
@@ -175,8 +187,31 @@ origins, directions (NaN components), ranges (-1, 0, NaN) and offsets (0, -0, Na
 worlds: 80,000 cases (23,066 attachments, 17,702 valid points), 922,640 checks, 0 mismatches; 21/21 mutations
 caught.
 
+Lifecycle part: constructor, activation and getters on random memory, 2,000 cases each, 12,000 checks, 0
+mismatches; 8/8 mutations caught. Probe part additions: ledge point 0xf509c0 (random tap columns with NaN
+and the exact lim - 0.01 / lim - 0.4 boundaries; 2,500 true, 13,837 moved up the taps) and 0xf55f30; 18/18
+mutations caught.
+
 Recorded: `wallhunter_rec` replays wh_a (batch A), wh_b (batch B, single instance), tw_attach, wh_crawl and
 wh_valid from `testset/wallprobe.spec` with every engine call answered from the recording (`rec_world.h`).
+The replay needs `sel_result` post `h @rcx 4` (in the spec since 8ef1a9e). dev/wallprobe-1 (zip_wall, before
+that line) found the clearance's single hero config read (fixed in 8ef1a9e).
+
+# GTA host (`gta/plugin/src/msm2host/wallprobe.{h,cpp}`)
+
+`WallProbeWorld` answers `msm2::wallprobe::World` from `msm2host::World`: requests are answered when issued
+(0x1000 slots with generation handles; `sweepNow` uses an 8-entry ring), one hit per request, `t` = hit distance /
+segment length, flags 0x6bf for map hits (0x80 wall-runnable, 0x200 crawlable) and 0x43f for vehicle boxes,
+entity = 1 << 24 | GTA handle (0 for the map), `entityKey`/`entity` = the handle's low 24 bits, capsule = the
+nearest of three spheres (ends and middle) swept by `move`, heroConfig = the recorded floats at +0xa0..+0xcc,
+`laneDir` bound by the host to `msm2::wallrun::Lane(n, angle, 0, wall run world)`, platformPoint = identity.
+MSM2 sweep hits report the contact point (deferred sweeps in testset.new/air_tricks: 23,002 of 25,427 hits are
+one radius from the sphere centre along the normal), so the host's sweep must return the surface point.
+`HostWallHunter`: reset (constructor + activation), frame (collect then issue, MSM2 order), attach, crawlAttach,
+validCrawlPoint, dir/dir2. `HostWallProbe`: reset, setWall, frame, collect, ledgePoint.
+Test `wallprobe_host` (Linux, box world: 30 m face at z = 0, hero running at it at 6 m/s): first attach at
+3.0 m (range 3), point on the face, normal -z; crawl attach and validate accept the face and reject away/off;
+probe valid 9 of 10 frames on the face, ledge point on the face; 44 checks, 0 mismatches.
 
 ## Test
 

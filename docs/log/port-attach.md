@@ -254,3 +254,14 @@ reaches 45.8 m/s, the same as the stand-in run. On the same 9 sessions every att
 attach_rec 72 stages, attach_oracle 45, attach_point_oracle 9, attach_host 10, dropoff_oracle 10.
 demo4's swing held at street + 3 m is MSM2's floor rule (floor point + floor_offset 3.0) with RT released
 before the hero passes under the anchor; the offline run holds there for 90 frames too (board 04:08).
+
+## 2026-10-01 07:00 (attach-port)
+
+WallHunter lifecycle (constructor 0xf5d640, activation 0xf5d140, getters 0xf5f140/0xf5f170), ledge point
+0xf509c0 and wall normal input 0xf55f30 ported and in `wallprobe_oracle` (451053c, 279a969; 0 mismatches,
+mutations caught). GTA adapter `gta/plugin/src/msm2host/wallprobe.{h,cpp}` (3c0cb9d): `WallProbeWorld` over
+`msm2host::World`, `HostWallHunter` and `HostWallProbe`; builds in TrevorSwingCore.dll; Linux test
+`wallprobe_host` on a box world 44 checks 0 mismatches. First replay on a recording with my spec
+(dev/wallprobe-1): the clearance 0xf56700 reads the hero config once (fixed 8ef1a9e); `wallhunter_rec` needs
+`sel_result` post h, now in wallprobe.spec. MSM2 sweep hits report the contact point (air_tricks: 23,002 of
+25,427 hits one radius from the centre). Next: dev/wallprobe-2 (swing_walls) replay, then the test set.
