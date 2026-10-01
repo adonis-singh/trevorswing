@@ -7,4 +7,5 @@ export WINEPREFIX="$HOME/Games/prefixes/gta5"
 export WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b;version=n,b"
 unset PROTON_LOG PROTON_LOG_DIR
 cd "$HOME/Games/GTAV"
-exec gamescope --backend headless -W 1920 -H 1080 -r 60 -- umu-run "$HOME/Games/GTAV/PlayGTAV.exe" -nobattleye -noBE "$@"
+export DXVK_FILTER_DEVICE_NAME="RTX 5090" VKD3D_FILTER_DEVICE_NAME="RTX 5090"
+exec gamescope --backend headless --prefer-vk-device 10de:2b85 -W 1920 -H 1080 -r 60 -- umu-run "$HOME/Games/GTAV/PlayGTAV.exe" -nobattleye -noBE "$@"
