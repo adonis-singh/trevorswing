@@ -30,7 +30,7 @@ struct TweakSync {
   uint8_t pad530[0x53c - 0x530];
   Vec3 offset;          // +0x53c approach offset: XZ length back along dir, y down
   Vec3 approach;        // +0x548 phase 0 approach point (start - dir * |offset.xz| - offset.y)
-  uint8_t pad554[0x560 - 0x554];
+  Vec3 locator;         // +0x554 kick locator position (0x36a0c00), kept while the locator is invalid
   uint8_t phase;        // +0x560 0 windup, 1 warp, 2-4 recovery
   uint8_t prevPhase;    // +0x561
   uint8_t timeFlags;    // +0x562
@@ -60,7 +60,8 @@ struct TweakSync {
   uint8_t flags2;       // +0x5c5
   uint8_t pad5c6[2];
 };
-static_assert(offsetof(TweakSync, object) == 0x13c && offsetof(TweakSync, move) == 0x140 &&
+static_assert(offsetof(TweakSync, locator) == 0x554 &&
+              offsetof(TweakSync, object) == 0x13c && offsetof(TweakSync, move) == 0x140 &&
               offsetof(TweakSync, f455) == 0x455 && offsetof(TweakSync, offset) == 0x53c && offsetof(TweakSync, approach) == 0x548 &&
               offsetof(TweakSync, heading) == 0x144 && offsetof(TweakSync, probePos) == 0x3d4 &&
               offsetof(TweakSync, probeHit) == 0x42c && offsetof(TweakSync, warp) == 0x45c &&
@@ -133,8 +134,13 @@ struct Engine {
   virtual bool VerticalOffset(float* dy) = 0;           // 0x1053150([cache+0x228], dy), *dy = 0 first
   // The hero's CeilingCushioner (ClassInfo 0xae90720) exists: *out = 0xafa230(cushioner, out, dt, disp).
   virtual bool CeilingCushion(float dt, const Vec3& disp, Vec3* out) = 0;
+  // Kick frame.
+  // 0x36a0d30(root, *0x29ba730) valid: *pos = 0x36a0c00(root, out, *0x29ba730, 0) +0x30.
+  virtual bool KickLocator(Vec3* pos) = 0;
+  // The hero's TargetSpaceChecker (ClassInfo 0xae97840) has an entry for the target (0xb58280(checker, +0x13c, -1)).
+  virtual bool TargetSpaceEntry() = 0;
+  virtual bool TargetSpace(float reach, float minDot, Vec3* dir) = 0;  // 0xb580b0(checker, dir, entry, reach, minDot)
   // Warp setup.
-  virtual Mat4 KickFrame() = 0;                         // 0x1257bf0(this, out)
   virtual void SetRootFrame(const Mat4& m) = 0;         // 0x29bd7b0(+0x458) +0xc08 = m
   virtual void InitWarp(launch::MotionWarp& w) = 0;     // 0x32d1340(+0x45c, actor, anim entity, 0, 0)
   virtual bool MoveFlag11() = 0;                        // move +0xd0 bit 11: no bands in target mode 2
@@ -174,6 +180,13 @@ void Phase1(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e
 // with f56c == 2 and mover f6dc >= 0 the rate is set to 1, otherwise without a target object the vertical offset
 // and the ceiling cushion; the rate window holds once the rate is 1; CollisionAvoidance with flags bit 6.
 void Phase2(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e);
+
+// 0x1257bf0: the kick frame, looking along -forward from pos (locator = the kick locator's position when valid).
+// With a target object: forward = the XZ direction to it (the hero's forward when degenerate), with flags2 bit 0
+// minus the TargetSpaceChecker's free direction (reach |locator.xz| within 0.7, else 1 within 0.42, else 0.8
+// anywhere) if it finds one; pos = the target object. Without: forward = heading, pos = target + heading-frame
+// (0, locator.y, |locator.xz|).
+Mat4 KickFrame(TweakSync& s, Engine& e);
 
 // 0x1259d80(this, flip): once per kick (f455 bit 7 with flags bit 1), start = the kick frame's position and, with
 // flip, dir = minus its forward row; without flip the frame is rebuilt from -dir and its up row. The frame goes

@@ -208,10 +208,47 @@ void Phase0(TweakSync& s, Vec3* disp, Vec3* dir, bool* flag, float dt, Engine& e
   if (s.flags & 0x40) *disp = CollisionAvoidance(s, dt, *disp, e);
 }
 
+Mat4 KickFrame(TweakSync& s, Engine& e) {
+  const sf zero = 0.0f, one = 1.0f;
+  Vec3 lp;
+  if (e.KickLocator(&lp)) s.locator = lp;
+  Vec3 fwd, pos;
+  if (e.HasTargetObject()) {
+    const Vec3 hp = e.HeroPos();
+    const Vec3 tp = e.TargetObjectPos();
+    const sf dz = sf(tp.z) - sf(hp.z), dx = sf(tp.x) - sf(hp.x);
+    const sf m = fmax_sse(fmax_sse(fabs_bits(dz), zero), fabs_bits(dx));
+    if (m > zero) {
+      const sf i = one / m;
+      const sf x1 = dx * i, z1 = dz * i;
+      const sf k = one / sqrt_ss(x1 * x1 + z1 * z1);
+      fwd = {float(x1 * k), 0.0f, float(k * z1)};
+    } else {
+      fwd = e.HeroForward();
+    }
+    if ((s.flags2 & 1) && e.TargetSpaceEntry()) {
+      const sf reach = LenXZ_MaxXZ(s.locator.x, s.locator.z);
+      Vec3 d;
+      if (e.TargetSpace(float(reach), 0.7f, &d) || e.TargetSpace(1.0f, 0.42f, &d) || e.TargetSpace(0.8f, -1.0f, &d))
+        fwd = {-d.x, -d.y, -d.z};
+    }
+    pos = e.TargetObjectPos();
+  } else {
+    fwd = s.heading;
+    const sf len = LenXZ_MaxXZ(s.locator.x, s.locator.z);
+    const sf y = s.locator.y;
+    const Mat3 b = BasisFromDir(s.heading, {0.0f, 1.0f, 0.0f});
+    pos = {float((y * sf(b.r[1].x) + len * sf(b.r[2].x)) + sf(s.target.x)),
+           float((y * sf(b.r[1].y) + len * sf(b.r[2].y)) + sf(s.target.y)),
+           float((y * sf(b.r[1].z) + len * sf(b.r[2].z)) + sf(s.target.z))};
+  }
+  return BasisFromDirPos(pos, {-fwd.x, -fwd.y, -fwd.z}, {0.0f, 1.0f, 0.0f});
+}
+
 void AlignFrame(TweakSync& s, bool flip, Engine& e) {
   if (int8_t(s.f455) < 0 && (s.flags & 2)) return;
   s.flags |= 2;
-  Mat4 m = e.KickFrame();
+  Mat4 m = KickFrame(s, e);
   s.start = {m.r[3].x, m.r[3].y, m.r[3].z};
   if (flip)
     s.dir = {-m.r[2].x, -m.r[2].y, -m.r[2].z};

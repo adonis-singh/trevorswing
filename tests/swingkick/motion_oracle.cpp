@@ -1,11 +1,11 @@
 // Oracle test of port/abilities/swing_kick.cpp: runs the original HeroStateMeleeTweakSync phase 0 motion 0x125b7c0
 // (with its approach point 0x125a920), phase 1 motion 0x125b330, phase 2-4 motion 0x125bb60, target update
-// 0x1259840, warp setup 0x1258660 and frame alignment 0x1259d80 from Spider-Man2.exe (mapped at 0x140000000) with
-// the integrator 0x125aa10, the collision avoidance 0x125a3a0, the warp position 0x32d2100 with its translation
+// 0x1259840, warp setup 0x1258660, frame alignment 0x1259d80 and kick frame 0x1257bf0 from Spider-Man2.exe (mapped
+// at 0x140000000) with the integrator 0x125aa10, the collision avoidance 0x125a3a0, the warp position 0x32d2100 with its translation
 // 0x32d22b0, SetFrame 0x32d1dc0, MoveTowardsVec and BasisFromDirectionPos real, and every engine call (anim time,
 // rate and root samples, phase clock, root motion and locator, hero position, the warp sample 0x32d16f0, sweep
 // results and issues, the trajectory probe, the mover target, the target object query, the anim turn 0x28c8f30,
-// anim rate, component lookups, vertical offset, ceiling cushion, kick frame, warp init, move bands, mover
+// anim rate, component lookups, vertical offset, ceiling cushion, kick locator, target space, warp init, move bands, mover
 // velocity, damage delivery, phase set) patched to a recorder that answers from the case; the port answers from
 // the same case.
 // Compared: displacement, direction, flag, the whole 0x5c8-byte state and the ordered call logs with arguments.
@@ -152,7 +152,9 @@ struct Rng {
 struct Case {
   int fn;  // 0 Phase1, 1 UpdateTarget, 2 Phase0, 3 Phase2, 4 WarpSetup, 5 AlignFrame
   alignas(16) uint8_t state[sizeof(TweakSync)];
-  Mat4 locator, kickFrame;
+  Mat4 locator;
+  Vec3 kickLoc, spaceDir[3];
+  bool kickLocValid, tsc, tsEntry, spaceOk[3];
   launch::MotionWarp warpInit;
   RateBand bands[4];
   uint32_t bandCount;
@@ -175,10 +177,11 @@ Case g_case;
 
 enum {
   kElapsed, kRate, kRoot, kAnimTime, kSample, kSweepHit, kIssue, kAnimRoot, kLocator, kTraj, kTurn, kCushion,
-  kInitWarp, kDamage, kSetPhase
+  kInitWarp, kDamage, kSetPhase, kKickLoc, kSpace
 };
 const char* kNames[] = {"Elapsed", "Rate",       "Root",   "AnimTime", "Sample",   "SweepHit", "Issue",   "AnimRoot",
-                        "Locator", "Trajectory", "Turn",   "Cushion",  "InitWarp", "Damage",   "SetPhase"};
+                        "Locator", "Trajectory", "Turn",   "Cushion",  "InitWarp", "Damage",   "SetPhase",
+                        "KickLoc", "Space"};
 
 struct Call {
   int kind;
@@ -204,7 +207,7 @@ uint32_t fb(float f) { return __builtin_bit_cast(uint32_t, f); }
 
 struct Log {
   std::vector<Call> calls;
-  int animTimes = 0, issues = 0, animRates = 0, animRoots = 0;
+  int animTimes = 0, issues = 0, animRates = 0, animRoots = 0, spaces = 0;
   void add(int kind, std::vector<uint32_t> w = {}) { calls.push_back({kind, std::move(w)}); }
 };
 Log g_olog;
@@ -226,7 +229,7 @@ alignas(16) uint8_t g_entity[0x80];
 alignas(16) void* g_actor[0x20];  // [0] entity, +0x88 component count
 uint8_t g_anim[0x10];
 alignas(16) uint8_t g_rootComp[0x1000];
-alignas(16) uint8_t g_animEnt[0x10], g_move[0x100], g_moveA[0x300], g_asset[0x100], g_dmg[0x10];
+alignas(16) uint8_t g_tsc[0x10], g_tsEntry[0x10], g_animEnt[0x10], g_move[0x100], g_moveA[0x300], g_asset[0x100], g_dmg[0x10];
 void* g_moverVt[32];
 void* g_assetVt[16];
 uint32_t g_id = 0x1234;
@@ -311,6 +314,7 @@ MSABI void* o_findcomp(void* list, const void* info) {
   if (list != (uint8_t*)g_actor + 0x80 && list != (uint8_t*)g_actor + 0x58) std::abort();
   if (info == (const void*)RVA(0xad68900)) return g_case.rateWindow ? g_rateWin : nullptr;
   if (info == (const void*)RVA(0xae90720)) return g_case.cushion ? g_cushion : nullptr;
+  if (info == (const void*)RVA(0xae97840)) return g_case.tsc ? g_tsc : nullptr;
   std::abort();
 }
 MSABI float o_animrate(void* a, uint64_t) {
@@ -323,10 +327,27 @@ MSABI bool o_vertical(void* c, float* dy) {
   if (g_case.vertHas) *dy = g_case.vertDy;
   return g_case.vertHas;
 }
-MSABI Mat4* o_kickframe(void* t, Mat4* out) {
-  if (t != g_this) std::abort();
-  *out = g_case.kickFrame;
+MSABI bool o_kickvalid(void* comp, uint32_t id) {
+  if (comp != g_rootComp || id != g_id) std::abort();
+  g_olog.add(kKickLoc);
+  return g_case.kickLocValid;
+}
+MSABI Mat4* o_kickloc(void* comp, Mat4* out, uint32_t id, uint64_t a4) {
+  if (comp != g_rootComp || id != g_id || a4) std::abort();
+  std::memset(out, 0, sizeof *out);
+  std::memcpy(&out->r[3], &g_case.kickLoc, 12);
   return out;
+}
+MSABI void* o_tsentry(void* c, uint32_t h, int32_t slot) {
+  if (c != g_tsc || slot != -1 || h != ((const TweakSync*)g_this)->object) std::abort();
+  return g_case.tsEntry ? (void*)g_tsEntry : nullptr;
+}
+MSABI bool o_tsquery(void* c, Vec3* out, void* entry, float reach, float minDot) {
+  if (c != g_tsc || entry != g_tsEntry) std::abort();
+  g_olog.add(kSpace, W(fb(reach), fb(minDot)));
+  const int i = g_olog.spaces++;
+  *out = g_case.spaceDir[i];
+  return g_case.spaceOk[i];
 }
 MSABI void* o_handleget(void* p, uint32_t* out, uint64_t) {
   if (p != g_anim + 0x70) std::abort();
@@ -419,7 +440,19 @@ void install() {
   patch_call(0x125ba36, (void*)&o_locator);
   patch_call(0x125bae0, (void*)&o_turn);
   // 0x1259d80 frame, 0x1258660 warp setup
-  patch_call(0x1259db2, (void*)&o_kickframe);
+  patch_call(0x1257c2b, (void*)&o_rootcomp);
+  patch_call(0x1257c3a, (void*)&o_id);
+  patch_call(0x1257c54, (void*)&o_id);
+  patch_call(0x1257c44, (void*)&o_kickvalid);
+  patch_call(0x1257c66, (void*)&o_kickloc);
+  patch_call(0x1257c91, (void*)&o_hastarget);
+  patch_call(0x1257cad, (void*)&o_heropos);
+  patch_call(0x1257cb8, (void*)&o_objpos);
+  patch_call(0x1257e9f, (void*)&o_objpos);
+  patch_call(0x1257d76, (void*)&o_findcomp);
+  patch_call(0x1257d81, (void*)&o_findcomp);
+  patch_call(0x1257da1, (void*)&o_tsentry);
+  for (uint64_t s : {0x1257e12ull, 0x1257e39ull, 0x1257e63ull}) patch_call(s, (void*)&o_tsquery);
   patch_call(0x1259e72, (void*)&o_rootcomp);
   patch_call(0x12586dd, (void*)&o_handleget);
   patch_call(0x12586ef, (void*)&o_entlookup);
@@ -484,7 +517,18 @@ struct PortEngine : Engine {
   uint8_t win158;
   Mat4 rootFrame;
   explicit PortEngine(const Case& cs) : c(cs), win158(cs.win158) { std::memset(&rootFrame, 0xab, sizeof rootFrame); }
-  Mat4 KickFrame() override { return c.kickFrame; }
+  bool KickLocator(Vec3* pos) override {
+    log.add(kKickLoc);
+    if (c.kickLocValid) *pos = c.kickLoc;
+    return c.kickLocValid;
+  }
+  bool TargetSpaceEntry() override { return c.tsc && c.tsEntry; }
+  bool TargetSpace(float reach, float minDot, Vec3* dir) override {
+    log.add(kSpace, W(fb(reach), fb(minDot)));
+    const int i = log.spaces++;
+    *dir = c.spaceDir[i];
+    return c.spaceOk[i];
+  }
   void SetRootFrame(const Mat4& m) override { rootFrame = m; }
   void InitWarp(launch::MotionWarp& w) override {
     log.add(kInitWarp);
@@ -641,11 +685,14 @@ void make_case(Rng& r, Case& c) {
   c.mover.dt = r.chance(85) ? r.uni(0.005f, 0.05f) : r.f(0.1f);
   c.mover.normal = r.chance(50) ? Vec3{0, 1, 0} : r.dir();
   c.fn = int(r.next() % 6);
-  fill_floats(r, &c.kickFrame, sizeof c.kickFrame, 30.0f);
-  if (r.chance(80)) {
-    const Vec3 f = r.unit();
-    c.kickFrame.r[2] = {f.x, f.y, f.z, 0.0f};
-    c.kickFrame.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+  c.kickLocValid = r.chance(70);
+  c.kickLoc = r.chance(90) ? Vec3{r.uni(-1, 1), r.uni(-1, 2), r.uni(-3, 3)} : r.v(5.0f);
+  s.locator = r.v(3.0f);
+  c.tsc = r.chance(60);
+  c.tsEntry = r.chance(70);
+  for (int i = 0; i < 3; ++i) {
+    c.spaceOk[i] = r.chance(40);
+    c.spaceDir[i] = r.dir();
   }
   fill_floats(r, &c.warpInit, sizeof c.warpInit, 5.0f);
   for (size_t o = offsetof(launch::MotionWarp, Complete); o < sizeof c.warpInit; ++o)
