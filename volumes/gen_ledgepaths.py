@@ -7,7 +7,7 @@ Kinds (label: MSM2 header values, copied from the dominant baked combination of 
               consecutive runs), looping when the chain closes around the ring. MSM2 does not split long edges
               (open paths up to 552 m, loops around whole roofs), so neither do we. Each candidate segment is first
               snapped onto the edge it marks with the probe that measured MSM2's placement (snap_segments): the path
-              lies where that probe reads MSM2's median (edge 0.1 m outside, on the surface just inside); segments
+              lies where that probe reads MSM2's median (edge 0.1 m outside), on the surface under it; segments
               without an edge under them are dropped and cut their chain.
   light_perch PerchType 1, InteractType 0, flags 0x140048, flags2 0x40: a 2-point path of LIGHT_LEN on the top of
               every street-light / signal prop, like MSM2's perches on its (breakable, dynamic) street lights, whose
@@ -66,12 +66,12 @@ KIND = {"roof_edge": dict(flags=0xED, flags2=0x00, perch=3, material=0),
 LIGHT_RX = re.compile(r"streetlight|traffic|oldlight|_light_", re.I)
 LIGHT_LEN = 0.44     # MSM2 PerchType-1 path length (all 0.44 m)
 EDGE_SAMPLE = 0.1    # m: MSM2's first sample past the edge lies 0.1 m outside the path (midtown_ledge_inset.json p50)
-DY = 0.0             # m above the surface 0.3 m inside the edge (midtown_ledge_inset.json p50 0.0)
+DY = 0.0             # m above the surface under the path (MSM2: 0.0 above the surface 0.3 m inside, p50)
 PROBE_AT = (0.25, 0.5, 0.75)
 PROBE_S = 3.0        # m either side of the candidate line (tier outlines are simplified with 1.5 m tolerance)
 PROBE_STEP = 0.05    # same step as the MSM2 probe
 PROBE_ABOVE = 4.0    # ray start above the candidate roof height (parapets above the tier's p90 roof)
-RESAMPLE = 4.0       # m, fine-snap sample spacing (MSM2 roof-edge segment length p50 3.85 m)
+RESAMPLE = 2.0       # m, fine-snap sample spacing (MSM2 roof-edge segment length p50 3.85 m)
 SIMPLIFY = 0.1       # m, Douglas-Peucker tolerance after the fine snap
 PERCH_LEN = 0.2      # MSM2 PerchType-4 path length p50
 JOIN = 3.0           # max distance from a run end to the corner point (candidates.py uses the same limit)
@@ -105,7 +105,7 @@ def snap_segments(c, sc):
     PROBE_AT along the segment, downward rays from above the roof at s = -PROBE_S .. +PROBE_S along the outward
     normal; the edge sample is the first one whose surface lies more than 1 m below the surface 0.3 m further in.
     Returns per segment the outward shift that leaves the edge sample EDGE_SAMPLE outside the path, the surface
-    height 0.3 m inside the edge, and whether at least 2 of the 3 probes found an edge."""
+    height under the path, and whether at least 2 of the 3 probes found an edge."""
     a, b = c["ledge_p0"].astype(np.float64), c["ledge_p1"].astype(np.float64)
     n = c["ledge_outward"].astype(np.float64)
     s_edge, z_edge, found = probe(sc, np.concatenate([a + f * (b - a) for f in PROBE_AT]), np.tile(n, (len(PROBE_AT), 1)))
@@ -118,7 +118,7 @@ def snap_segments(c, sc):
 
 def probe(sc, p, n):
     """Edge probe at points p (GTA, z = roof height guess) along horizontal outward normals n: position of the edge
-    sample along n, surface height 0.3 m inside it, found flag."""
+    sample along n, surface height under the path (EDGE_SAMPLE inside the edge sample), found flag."""
     S = np.arange(-PROBE_S, PROBE_S + 1e-6, PROBE_STEP)
     k6 = int(round(0.3 / PROBE_STEP))
     org = p[:, None, :] + S[None, :, None] * n[:, None, :] + np.array([0, 0, PROBE_ABOVE])
@@ -127,7 +127,9 @@ def probe(sc, p, n):
     drop = (h[:, k6:] < h[:, :-k6] - 1.0) & np.isfinite(h[:, :-k6])   # sample k6 + j vs the sample 0.3 m further in
     found = drop.any(1)
     k = np.argmax(drop, 1) + k6
-    return (np.where(found, S[k], np.nan), np.where(found, h[np.arange(len(p)), k - k6], np.nan), found)
+    kp = k - int(round(EDGE_SAMPLE / PROBE_STEP))
+    found &= np.isfinite(h[np.arange(len(p)), kp])
+    return (np.where(found, S[k], np.nan), np.where(found, h[np.arange(len(p)), kp], np.nan), found)
 
 
 def refine(P, loop, N, sc):
