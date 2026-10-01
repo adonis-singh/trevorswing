@@ -1330,3 +1330,226 @@ hook lpx_winfo f331d0
   pre  n      rdx 12
   pre  v      r8 12
   callers 1346520-13465f5
+
+# HeroStateWallRunAnimToWallRun (docs/re/wallrun.md): TransitionAnimToWallRun with its request setters, the
+# processor's functions with the processor (0x340 bytes, vtable 0x546bd68) and each engine call's arguments and
+# results, for wallrun_animto_replay. Ranges: transition 112b2b0-112b5b3, setters 14140a0-1414135 /
+# 142c670-142c69c / 142c6a0-142c72d / 1412bc0-1412c2b, processor 14125e0-1412fc0, its base
+# HeroStateWallRunScaledAnimToPoint 142aa10-142ce30 and the wall run base 1413870-1413ab9.
+hook a2w_tr 112b2b0
+  pre  regs
+  pre  stk    rsp+0x28 8
+  pre  pos    rcx+0x710 12
+  pre  n      rdx 12
+  pre  v      r8 12
+  post regs
+hook a2wx_hunt f50970
+  post h      rax-0x48 0xa4
+  callers 112b2b0-112b5b3
+hook a2wx_tent 28a8970
+  pre  h      rcx 4
+  post regs
+  callers 14140a0-1414135 142c6a0-142c72d
+hook a2wx_tref 34d2ea0
+  pre  regs
+  post out    @rcx 8
+  callers 14140a0-1414135 142c6a0-142c72d
+hook a2wx_tpoint 35361d0
+  pre  p      rdx 12
+  post out    @rcx 12
+  callers 14140a0-1414135
+hook a2wx_tdir 3535ac0
+  pre  v      rdx 12
+  post out    @rcx 12
+  callers 14140a0-1414135
+hook a2wx_tpref 3535fd0
+  pre  p      rdx 12
+  pre  ref    r8 8
+  post out    @rcx 12
+  callers 142c6a0-142c72d
+hook a2wx_tdref 3535910
+  pre  v      rdx 12
+  pre  ref    r8 8
+  post out    @rcx 12
+  callers 142c670-142c69c 142c6a0-142c72d 1412bc0-1412c2b
+hook a2wx_req 3676d30
+  pre  regs
+  pre  data   r8 0x98
+  post regs
+  callers 112b2b0-112b5b3
+
+# Processor: OnEnter, OnExit, the step and the rays of batch 1, the frames (batch 2 and OnEnter); with the actor
+# transform, the mover flags, the graph's frame delta and the probe's wall.
+hook a2w_enter 14125e0
+  pre  regs
+  pre  this   rcx 0x340
+  pre  req    rdx 0x98
+  pre  am     [[rcx+0x10]] 0x60
+  pre  mover  [[rcx+0xf0]+0xf8]+0x154 4
+  post this   @rcx 0x340
+  post mover  [[@rcx+0xf0]+0xf8]+0x154 4
+hook a2w_exit 1412750
+  pre  this   rcx 0x340
+  pre  ik     [rcx+0xf0]+0x2e8 8
+  pre  mover  [rcx+0xf0]+0xf8 8
+  post this   @rcx 0x340
+hook a2w_step 142c730
+  pre  regs
+  pre  this   rcx 0x340
+  pre  am     [[rcx+0x10]] 0x60
+  pre  mover  [[rcx+0xf0]+0xf8]+0x154 4
+  pre  delta  [[rcx+0xf0]+0x50]+0x54c 12
+  pre  wall   [[rcx+0xf0]+0x290]+0x11b0 0x50
+  post this   @rcx 0x340
+  post mover  [[@rcx+0xf0]+0xf8]+0x154 4
+hook a2w_rays 1412c50
+  pre  this   rcx 0x340
+  post this   @rcx 0x340
+hook a2w_frames 14127b0
+  pre  this   rcx 0x340
+  post this   @rcx 0x340
+hook a2wx_resolve 34d2e50
+  pre  ref    rcx 8
+  post h      @rdx 4
+  callers 1413870-14138ce
+hook a2wx_ent 28a8970
+  pre  h      rcx 4
+  post regs
+  post xf     [rax] 0x7c
+  callers 1413920-1413ab9
+hook a2wx_rent 34d2d20
+  pre  ref    rcx 8
+  post regs
+  post xf     [rax] 0x7c
+  callers 142ad80-142af25
+hook a2wx_attach 119f190
+  pre  regs
+  callers 1413870-14138ce
+hook a2wx_fset 119e1c0
+  pre  regs
+  callers 142aa10-142ce30
+hook a2wx_bexit 3674a80
+  pre  regs
+  callers 14138d0-1413920
+hook a2wx_detach 119e140
+  pre  regs
+  callers 14138d0-1413920
+hook a2wx_fclear 119e210
+  pre  regs
+  callers 142aa10-142ce30
+hook a2wx_pos 29ba760
+  post pos    rax 12
+  callers 14125e0-1412fc0 142aa10-142ce30
+hook a2wx_winfo f331d0
+  pre  regs
+  pre  n      rdx 12
+  pre  v      r8 12
+  callers 142aa10-142ce30
+hook a2wx_animreq 28c7080
+  pre  regs
+  callers 142aa10-142ce30
+hook a2wx_rate 28ce590
+  pre  regs
+  callers 142aa10-142ce30
+hook a2wx_gvar 28cebc0
+  pre  regs
+  callers 142aa10-142ce30
+hook a2wx_atime 28cc750
+  post regs
+  callers 142aa10-142ce30
+hook a2wx_aspeed 28cc700
+  post regs
+  callers 142aa10-142ce30
+hook a2wx_alen 28cc330
+  post regs
+  callers 142aa10-142ce30
+hook a2wx_root 28cbd60
+  pre  regs
+  post out    @rdx 0x20
+  callers 142aa10-142ce30
+hook a2wx_face 28c8f30
+  pre  regs
+  pre  f      rdx 12
+  pre  req    r8 0x1c
+  post regs
+  post f      @rdx 12
+  callers 142aa10-142ce30
+hook a2wx_cprobe 28ce180
+  pre  regs
+  post id     @rdx 4
+  callers 142aa10-142ce30
+hook a2wx_clip 28b6720
+  pre  regs
+  post regs
+  post len    rax+0x400 4
+  callers 142aa10-142ce30
+hook a2wx_crel 28cc150
+  pre  regs
+  callers 142aa10-142ce30
+hook a2wx_range 3257000
+  pre  regs
+  post regs
+  callers 142aa10-142ce30
+hook a2wx_ctr 28cbdd0
+  pre  regs
+  pre  t      rsp+0x28 4
+  post out    @r8 0x20
+  callers 142aa10-142ce30
+hook a2wx_event 3256ed0
+  pre  regs
+  post regs
+  callers 142aa10-142ce30
+hook a2wx_bone 28da300
+  pre  regs
+  pre  stk    rsp+0x28 0x10
+  post out    @rdx 64
+  callers 142aa10-142ce30
+hook a2wx_events 29b9ef0
+  pre  regs
+  pre  desc   rdx 0x30
+  callers 142aa10-142ce30
+hook a2wx_ikprep 10ebfb0
+  pre  regs
+  callers 142aa10-142ce30
+hook a2wx_ikid 29bd7b0
+  pre  id     rcx 4
+  post regs
+  callers 142aa10-142ce30
+hook a2wx_ikacq aac7a0
+  pre  regs
+  post id     @rdx 4
+  callers 142aa10-142ce30
+hook a2wx_iktgt ab51d0
+  pre  regs
+  pre  p      r8 12
+  callers 142aa10-142ce30
+hook a2wx_ikrel ab25e0
+  pre  id     rdx 4
+  post id     @rdx 4
+  callers 14125e0-1412fc0 142aa10-142ce30
+hook a2wx_joint 2b15fe0
+  pre  regs
+  post m      rax 64
+  callers 142aa10-142ce30
+hook a2wx_rdone 2beead0
+  pre  h      rcx 12
+  post regs
+  callers 14125e0-1412fc0
+hook a2wx_cres 2beea10
+  pre  h      rcx 4
+  post regs
+  callers 14125e0-1412fc0
+hook a2wx_cpos 2bf1a40
+  post p      rax 12
+  callers 14125e0-1412fc0
+hook a2wx_ray 2c006d0
+  pre  regs
+  pre  from   r9 12
+  pre  to     [rsp+0x28] 12
+  post h      rax 4
+  callers 14125e0-1412fc0
+hook a2wx_move 35145b0
+  pre  regs
+  pre  d      rdx 12
+  pre  f      r8 12
+  callers 142aa10-142ce30
