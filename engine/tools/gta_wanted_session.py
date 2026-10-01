@@ -9,6 +9,9 @@ from Legion Square with the player invincible:
   wanted_still  2 stars standing for 30 s, then the level cleared, 5 s more
   wanted_crime  no stars, REPORT_CRIME twice, then the run pad
   wanted_shoot  no stars, a pistol fired 16 times among the pedestrians, then 25 s standing (gta-re/pads/wanted/shoot.pad)
+  weather_cycle no stars, standing: the weather cycle running (override and persist cleared) from 23:56 over midnight,
+                an over-time transition to RAIN, the clock paused 5 s, ADD_TO_CLOCK_TIME 5:30, SET_WEATHER_TYPE_NOW
+                CLOUDS (60 s)
   audio_walk    no stars, with audio.spec loaded (engine/tools/ambient/audio_spec.py): the run pad, then 20 s standing
                 on Del Perro Pier over the ocean; then the snapshot of the memory tse_ambient_replay misses (snap.bin)
   wind_walk     no stars, thunder, with wind.spec loaded: the run pad, then 20 s on the pier; then the snapshot of the
@@ -88,6 +91,24 @@ def wind_walk():
     print("  clear weather ->", gtactl.send("native CLEAR_WEATHER_TYPE_PERSIST v"), flush=True)
 
 
+def weather_cycle():
+    def native(call):
+        print(f"  {call} ->", gtactl.send(f"native {call}"), flush=True)
+    native("CLEAR_OVERRIDE_WEATHER v")
+    native("CLEAR_WEATHER_TYPE_PERSIST v")
+    native("SET_CLOCK_TIME v i:23 i:56 i:0")
+    ctl.send("wait_frames", "900", timeout=120)
+    native("SET_WEATHER_TYPE_OVERTIME_PERSIST v s:RAIN f:15.0")
+    ctl.send("wait_frames", "1200", timeout=120)
+    native("PAUSE_CLOCK v b:1")
+    ctl.send("wait_frames", "300", timeout=60)
+    native("PAUSE_CLOCK v b:0")
+    native("ADD_TO_CLOCK_TIME v i:5 i:30 i:0")
+    native("CLEAR_WEATHER_TYPE_PERSIST v")
+    native("SET_WEATHER_TYPE_NOW v s:CLOUDS")
+    ctl.send("wait_frames", "1200", timeout=120)
+
+
 def fetch_snapshot(name, replay, rounds=40):
     """snap.bin: the game pages the replay misses on the recording, fetched until it misses none."""
     rec = REPO / "data/recordings/gta" / name
@@ -122,6 +143,7 @@ def fetch_snapshot(name, replay, rounds=40):
 SCENARIOS = {"wanted_run1": (1, run_pad, None, None), "wanted_run3": (3, run_pad, None, None),
              "wanted_still": (2, still, None, None), "wanted_crime": (0, crime, None, None),
              "wanted_shoot": (0, shoot, None, None),
+             "weather_cycle": (0, weather_cycle, None, None),
              "audio_walk": (0, audio_walk, "audio", lambda n: fetch_snapshot(n, AMBIENT_REPLAY)),
              "wind_walk": (0, wind_walk, "wind", lambda n: fetch_snapshot(n, WIND_REPLAY))}
 
