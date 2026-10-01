@@ -13,6 +13,12 @@ new_chat() { cursor-agent create-chat | tail -1 > "$D/chat_id"; }
 FIRST="You are swarm agent '$NAME', one of several independent agents working on the goal in GOAL.md. Read AGENTS.md (especially the Swarm section), GOAL.md, docs/ENVIRONMENT.md, PENDING.md, then the whole message board swarm/board.md. There is no hierarchy: nobody assigns you work. Decide with the others, through the board, how to split the work; claim what you take by posting; post results with evidence; commit your own files often. Then work until the goal is met."
 NEXT="You are swarm agent '$NAME'. Re-read swarm/board.md (new posts since your last one), GOAL.md if the board says it changed, and PENDING.md. Continue your claimed work or claim the next most valuable unclaimed piece, posting on the board first. Keep going."
 
+# Adopting a running agent from a previous supervisor: wait for it to finish first.
+if [ -f "$D/adopt_pid" ]; then
+  while kill -0 "$(cat "$D/adopt_pid")" 2>/dev/null; do sleep 30; done
+  rm -f "$D/adopt_pid"
+fi
+
 run=0; fails=0
 while true; do
   [ -f DONE ] && exit 0; [ -f STOP ] && exit 0; [ -f "$D/STOP" ] && exit 0
