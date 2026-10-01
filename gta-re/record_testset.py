@@ -56,6 +56,8 @@ def main():
         for s in SPECS + ["mvsync"] * sync + ["mvgate"] * gate:
             ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec"))
         health("hooks-installed")
+    # The traversal host disables GTA's jump on foot and plays its own clips (gta/NOTES.md, Mode switch entry).
+    print("swing 0 ->", gtactl.send("swing 0"), flush=True)
     for n in names:
         ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
         ctl.send("rec_start", f"{prefix}{n}")
