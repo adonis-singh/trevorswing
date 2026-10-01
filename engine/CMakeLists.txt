@@ -91,8 +91,6 @@ target_link_libraries(tse_game tse_traversal tse_render)
 
 # GTA on-foot ped physics (src/physics/ped, lift.py translations) replayed on gta-re pedphys.spec recordings with
 # the translations' memory mapped to the recorded dumps (TSE_LIFT_REPLAY).
-add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/prestep.cpp
-                              src/physics/ped/desvel.cpp src/core/lifted/crt.cpp)
+add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/prestep.cpp)
 target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY)
-target_include_directories(tse_ped_replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../port/include)
-target_link_libraries(tse_ped_replay tsrec msm2port)
+target_link_libraries(tse_ped_replay tsrec)
