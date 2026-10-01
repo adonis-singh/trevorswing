@@ -27,6 +27,7 @@ translation). World space is GTA's: metres, Z up, right-handed.
 | `drawables.tsc` | `drawables` (96), `models` (64), `geoms` (48), `materials` (32), `params` (28), `values` (16, float4), `vertices` (48), `indices` (2, u16) |
 | `textures.tsc` | `textures` (64), `texdata` (bytes) |
 | `fxtextures.tsc` | `textures` (64), `texdata` (bytes) |
+| `sky.tsc` | `skyverts` (28), `skyindices` (4, u32) |
 | `collision.tsc` | `bounds` (60), `parts` (112), `polys` (32), `verts` (12, float3), `materialnames` (4, string per BoundsMaterialType index) |
 | `timecycle.tsc` | `samples` (16), `regions` (4), `tcvars` (4), `weathers` (24), `weatherfields` (8), `tcvalues` (4), `mods` (24), `modvalues` (12), `visual` (12), `visualvalues` (4), `xmlkv` (8) |
 | `heightmap.tsc` | `grid` (32), `minheights` (1) |
@@ -73,9 +74,15 @@ translation). World space is GTA's: metres, Z up, right-handed.
   `rage::sga::BufferFormat`, component swizzle (four `VkComponentSwizzle` bytes, 0 = identity; A8 is stored as
   R8 with swizzle 0,0,0,R), width, height, mip count, usage, and the byte range in `texdata`. Mips are
   consecutive from largest, each with D3D pitch (BC formats in 4x4 blocks).
-- `fxtextures.tsc` has the same two sections, with the engine-global textures the renderer reads by index from
+- `fxtextures.tsc` has the same two sections, with the engine-global textures the renderer reads by index. From
   `update\update.rpf\x64\textures\graphics.ytd`: 0 `cloudnoise` (cloud shadows), 1 `distant_light` (LOD light
-  sprites), 2 `waternoise` (LOD light sprite twinkle).
+  sprites), 2 `waternoise` (LOD light sprite twinkle). From `x64a.rpf\textures\skydome.ytd`: 3
+  `basePerlinNoise3Channel` (the sky's perlin noise map), 4 `NOISE16_p` (cloud detail), 5 `dither` (sky dither).
+
+## Sky
+
+`sky.tsc` (tsimport `--sky`) holds the sky dome from `x64a.rpf\models\skydome.ydd` (one drawable, one geometry):
+`skyverts` (28: position float3 on the unit sphere, uv0 float2, uv1 float2) and `skyindices` (4, u32, triangle list).
 
 ## Collision
 

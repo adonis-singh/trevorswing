@@ -97,7 +97,7 @@ spirv-cross; see `engine/tools/shaders/`). File and container numbers refer to `
 | Exposure | PS_Lum* chain (09443-09447), PS_CalculateExposure (09551) | exposure.comp | mean luminance and exposure curve, adapted state |
 | Tonemap and grading | PS_Composite (09453) with VS_PassthroughComposite (02784) | tonemap.frag | filmic curve blended bright / dark by exposure, vignette, desaturation, colour shift / correction, gamma |
 | Trees and foliage | PS_PropFoliageDeferredNC (06105 trees, 06143 trees_normal_spec), PS_PropFoliageDeferredLod (06122), VS_PropFoliageDeferred (01151, 01252) | gbuffer.vert / gbuffer.frag (DF_TREE) | alpha test on 2 x alpha x AlphaScale, normal blended to +z by UseTreeNormals, unsquared spec, SelfShadowing in GB2.a, ShadowFalloff in GB3.a (foliage lighting branch); no wind |
-| Sky | vs_sky_normal_sun_moon (03007), ps_sky_normal_sun_moon (09748) | sky.frag | azimuth and zenith gradient, sun glow (Cornette-Shanks with sunConstants), dome fog, evaluated per pixel on the 20000 m dome centred at (cam.x, cam.y, horizonLevel); no clouds, discs, moon or stars |
+| Sky | vs_sky_velocity_sun_moon_clouds (03025), ps_sky_normal_sun_moon_clouds (09750; 09766 has the same colour), ps_perlin_main (09807); variant as fn_b1cca0 | sky.vert / sky.frag / perlin.frag | the skydome.ydd mesh at 20000 m centred at (cam.x, cam.y, horizonLevel): azimuth and zenith gradient, sun glow (Cornette-Shanks with sunConstants), dome fog, clouds (perlin noise map drawn each frame, NOISE16_p edge and overlay detail, small clouds, cloud colours, sun and moon scattering, dither); no discs, moon or stars |
 | Sun shadows | PS_ShadowRender_CSM_ST_CLOUDS_POISSON16_RPDB_GNORM (10109) resolve (technique 19 read live) | shadow.vert / shadow.frag / shadow_resolve.frag | 4 cascades in a vertically stacked atlas, cascade selection with texel margin, 16-tap Poisson PCF, edge and distance fade, result squared, times the cloud shadow (cloudnoise at world xy / 3500 through the gCSMSmoothStepTexture curve of fn_42f890) and the fog shadow height term (fog_shadow_*), multiplied into GB2.a |
 | Entity lights | PS_pointCM_exterior (09968), PS_spotCM_exterior (09889), PS_capsule_standard (10004); light list fn_3ffa50 / fn_3fa7b0 | light.vert / light.frag, lights.cpp | drawable and fragment lights of the drawn entities: attenuation, cone, capsule segment, culling plane, specular |
 | LOD lights | PS_{point,spot,capsule}CM_instanced; fn_404210 | light.vert / light.frag, lights.cpp | CLODLight + CDistantLODLight of the loaded lodlights ymaps, category distances 250 / 750 / 2500 m with the camera-height scale, time and distance fades, diffuse only |
@@ -131,7 +131,8 @@ combines the shadow resolve with GB2.a (multiply).
 | Screen-space contact shadows | off in the timecycle (lights.screenshadow.numSamples 0) |
 | trees_lod2 billboards | not drawn (built from TEXCOORD2/3, which the cache does not keep) |
 | Tree wind and micro-movement | static trees |
-| Clouds, sun and moon discs, moon, stars, sky plane | clear sky gradient and sun glow only; cloudy weathers show a clear sky |
+| Cloud positions | the cloud scroll (speedConstants from the game's sky timer) and noisePhase (wind-driven) are game state: without `render_views --sky` (values from `gta_lights_peek.py` sky_state) they are 0, so the clouds have GTA's shapes and colours but not GTA's positions |
+| Sun and moon discs, moon, stars, sky plane | not drawn |
 | Terrain layer blending (terrain_cb_*), normal_diffspec* | drawn with the generic G-buffer path using their first layer / diffuse |
 | Water surface | not drawn |
 | Reflections (paraboloid reflection map, water reflection) | black reflection term |

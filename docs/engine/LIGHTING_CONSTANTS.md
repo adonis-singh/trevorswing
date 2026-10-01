@@ -316,15 +316,46 @@ and its writer was not found. The shader formulas are in vs_sky_normal_sun_moon 
 - The sun glow is the Cornette-Shanks phase function with sunConstants, peaking towards SunDirection.
 - The fog colour and alpha are the same as PS_DepthEffects, evaluated at the dome point.
 
-`tc_constants.py` section `sky_system_locals` and `lighting.cpp` compute the main-pass values. Clouds, the sun and
-moon discs, the moon and stars, and the sky plane are read in the writer but not ported.
+`tc_constants.py` section `sky_system_locals` and `lighting.cpp` compute the main-pass values. The sun and moon
+discs, the moon and stars, and the sky plane are read in the writer but not ported.
+
+### Clouds
+
+fn_b73f70 and fn_b75d00 (s = 1 in the main pass) give, from the sky_cloud_* timecycle variables:
+- `cloudConstants1 = (base_strength, density_mult, density_bias, fadeout)`
+- `cloudConstants2 = (shadow_strength, offset, overall_color, cloud_hdr)`
+- `cloudConstants3 = (dither_strength / 1024, 0, 0, 0)`
+- `cloudDetailConstants = (edge_strength, cloudgen.edge.detail.scale (16), overall_strength, cloudgen.overlay.detail.scale (8))`
+- `smallCloudConstants = (small detail_scale, detail_strength, density_mult, density_bias)`
+- `smallCloudColorHdr = cloud_hdr * small_col` (not squared)
+- `cloudMidColour = mid^2`, `cloudBaseMinusMidColour = base^2 - mid^2`,
+  `cloudShadowMinusBaseColourTimesShadowStrength = (shadow^2 - base^2) * shadow_strength`
+- `sunColor = sky_sun_col^2`, `moonColor = sky_moon_col^2`
+- `effectsConstants = (sun_influence_radius, sun_scatter_inten, moon_influence_radius, moon_scatter_inten)`
+- fn_1c2d2c0: `noiseFrequency, noiseScale, noiseThreshold, noiseSoftness, noiseDensityOffset` =
+  `sky_cloud_gen_{frequency, scale, threshold, softness, density_offset}`
+
+Time-dependent entries (game state, not timecycle; read per shot by `gta_lights_peek.py` sky_state):
+- `speedConstants = fmod(t * cloud.speed.{small, overall, edge} / 11 + 0.5, 1)`, `.w = .x`, with t the float at table
+  +0x4c8 (the render frame's double at +0x728).
+- `lunarCycle = (-sin a, cos a, 0, sin a)`, `a = fmod(t, 27) / 26 * 5.6 - 2.9` (frame +0x724 overrides when >= 0).
+- `noisePhase += frametime * cloud.speed.large * 1e-4 * normalised wind xy`, mod 1 (fn_b77b80).
+
+fn_b1cca0 picks the technique variant: clouds when `density_mult > density_bias` or (`small detail_strength > 0` and
+`small density_mult > small density_bias`); sun when sky_sun_hdr >= 1e-4 and the sun direction z >= -0.1; moon likewise
+with sky_moon_iten. Stars when sky_stars_iten >= 1e-4.
+
+The cloud shader samples PERLIN_NOISE_MAP, a 512x512 target drawn every frame by ps_perlin_main (09807) from
+basePerlinNoise3Channel with the noise* values, and draws the skydome.ydd mesh (scale 20000, centred at
+(cam.x, cam.y, horizonLevel)). tc_check covers the timecycle-derived cloud values (599 conditions, 371,380 values,
+0 differences).
 
 ## 11. Not determined
 
 - Exact projection-dependent `globalFogParams[0].z` and the thread flag `globalFogParams[0].w`.
 - globalScalars.xyzw, globalScalars2.xyz, gReflectionTweaks.
 - ExposureParams0..3, Gamma, and the adapted exposure that drives the Filmic blend.
-- Sky: horizonLevel's writer (0 in the dump), the cloud, disc, moon, star and sky plane terms (read, not ported).
+- Sky: horizonLevel's writer (0 in the dump), the disc, moon, star and sky plane terms (read, not ported).
 - fn_2a9ab0 branch in the sun function, the cutscene override fn_b9a940, interior factors and night vision.
 - Whether the settings byte 0x481c940 is 0 during normal play (it selects the 0.33 vs 0.03 minimum light z).
 - The small double-rounding difference between the game's `atof` -> double -> float and the importer's
