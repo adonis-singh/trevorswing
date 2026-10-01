@@ -165,8 +165,9 @@ and a write to ped +0x15a8. So a velocity reaches the collider elsewhere, either
   ProcessPhysics 7,955 (the exe hangs in 15 more), write-back 4,906, ground update 4,906.
 - `tse_ped_replay data/recordings/gta/ew_{walk_stop,run_stop,sprint_stop,turns,terrain}`: the collider job
   (below), 4,157 checks, 0 mismatches.
-- `tse_ped_host_replay <capture> <GTA dir> <out> [--inputs f] <rec>...`: the four translations on an engine-built
-  ped (below, "Engine-built ped"). Not clean yet.
+- `tse_ped_host_replay <capture> <GTA dir> <out> [--inputs f] [--access f] <rec>...`: the four translations on an
+  engine-built ped (below, "Engine-built ped"); `engine/tools/ped_access_diff.py <loop log> <host log>` compares
+  its first reads with the `--loop` run's, call by call.
 
 ## Engine-built ped: the capture (tse::GtaPed)
 
@@ -174,18 +175,29 @@ and a write to ped +0x15a8. So a velocity reaches the collider elsewhere, either
 reads as a capture (format in `engine/src/physics/ped/gta_ped.cpp`): runs of recorded heap pages as blocks, the
 pointers between them and into the image as relocations (tag bits kept: level entry +0x20 is `instance | state`),
 the .data words whose runtime value is not the exe file's, and the roots (ped, p50, collider, instance, archetype,
-bound, motion task). A pointer up to 256 KB below a recorded page (an array base, such as the level entries
-`[level+0x50]` + index * 0x30) pulls in the pages from its base up. `tse::GtaPed` loads it after
-`tse::mapGtaImage`, so the translations run on GTA-layout memory with the player's own exe providing .rdata/.data.
-From the 12:36 logs: 53 blocks (706 pages), 1,411 relocations, 34 .data words. The capture is data from the
-player's game (data/engine/ped, gitignored); deriving it from game files is open.
+bound, motion task, the thread's TLS block). Page bytes are as the first call that touches the page found them. A
+pointer with recorded pages up to 256 KB above it (an array base, such as the level entries `[level+0x50]` +
+index * 0x30) gets every page from its base up to the highest of them in one block, so base + index stays inside
+it. `tse::GtaPed` loads it after `tse::mapGtaImage`, so the translations run on GTA-layout memory with the player's
+own exe providing .rdata through .idata (translated code reads import slots). From the 12:36 logs: 40 blocks (924
+pages), 1,412 relocations, 34 .data words. The capture is data from the player's game (data/engine/ped,
+gitignored); deriving it from game files is open.
 
-`tse_ped_host_replay` runs the recorded calls in order on it, as `--loop` does: with all dumps applied each call
-starts from a fresh capture (the `--loop` reset); with `--inputs` only the listed words are applied and the ped
-carries over. The ground update gets the matrix copy 0x1049b30 makes. All dumps, 12:36 recordings: ground update
-and write-back run in 99..100% of calls; ProcessPhysics in 41..58%. The rest fault reading image RVAs
-0x512265c / 0x512268c (past the mapped .data) or reach 0x1b61833; the job faults on the sleep object
-`[collider+0x20]` in run_stop / sprint_stop.
+`tse_ped_host_replay` runs the recorded calls in order on it with `--loop`'s rules: bytes some dump covers carry
+over, the rest (blocks, and image pages a call wrote) goes back to the capture before each call; the collider job
+gets only its image dumps, ProcessPhysics also the dumps of the hooks inside it. With `--inputs` only the listed
+words are applied. The ground update gets the matrix copy 0x1049b30 makes. All dumps, 12:36 recordings: the job,
+write-back and ground update run in every call; ProcessPhysics in 1117 of 1121 (walk_stop; the 4 the loop hangs
+in), 1498 of 1501 (turns). The first reads differ from the loop's at 5..12 addresses, two of them byte reads
+next to a relocated pointer.
+
+## TLS
+
+ProcessPhysics reads and writes the game thread's TLS block (slot `w[img+0x2e97518]` of `gs:[0x58]`) at
++0x5c0..+0x638, +0x13098..+0x130a0 (counters it increments and decrements) and +0x15cd0, and branches on the byte
+at +0x638. The block has the exe's .tls template layout, 0x15ce8 bytes. `pp_process` dumps those ranges (`tls`,
+`tls_13090`, `tls_15cc0`); `tse_ped_dump_trace` points every TLS slot at the recorded block, and the capture
+carries it as root `tls` (`tse::pedphys::useTls`). Recordings before 0506c56a have no TLS dump.
 
 ## Collider integration job 0x1077ec0 (job)
 
@@ -247,11 +259,12 @@ Writers of the per-frame words: `gta_ew_session.py watch` (hardware write watchp
 
 `tse_ped_dump_trace <recording> <dump> [--snap f] [--missing f] [--trace f]` runs every recorded `pp_process` call
 on the original code in the mapped dump (`engine/tests/gta_dump.h`). The memory is the snapshot pages, then the
-pre dumps of the call and of every hook call recorded inside it. Pages nothing covers are listed as missing, and
-`gta_ew_session.py fetch_snapshot` reads them from the live game (peek) and reruns until none are missing or a
-round makes no more calls return. Missing pages are zero-filled while they are missing, so the first rounds can
-ask for whole pools: the free-list walk at 0x105c341 (in 0x105bdc0) runs linearly through 29 MB of zero pages
-until the real ones are fetched (7,283 pages in round 1 of the 12:36 session). The snapshot is
+pre dumps of the call and of every hook call recorded inside it. Pages nothing covers are listed as missing
+(`--missing`, also with `--loop`), and `gta_ew_session.py fetch_snapshot` runs `--loop` on every recording, reads
+the missing pages from the live game (peek) and reruns until none are missing. Missing pages are zero-filled
+while they are missing, so the first rounds can ask for whole pools: the free-list walk at 0x105c341 (in
+0x105bdc0) runs linearly through zero pages until the real ones are fetched (13,996 pages in round 1 of the 15:32
+session), and pointer chains add a few pages per round. The snapshot is
 `data/recordings/gta/ew_snapshot.bin` and is only valid with the recordings of the same session. Without a
 snapshot (the 04:38 walk_stop), 309 of 1,122 calls return. The others fault reading the ped bound
 (`[[[ped+0x30]+0x10]+0x20]` +0x70) at 0x1b69625/0x1b69629, in the task tree 0xd661f2, at 0x1b676b8 and at 0x1b6c0b7.
