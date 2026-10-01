@@ -59,6 +59,7 @@ Cache::Cache(const std::string& dir)
       timecycle(dir + "/timecycle.tsc"),
       heightmap(dir + "/heightmap.tsc"),
       fxtextures(dir + "/fxtextures.tsc"),
-      sky(dir + "/sky.tsc") {}
+      sky(dir + "/sky.tsc"),
+      cloudhats(dir + "/cloudhats.tsc") {}
 
 }  // namespace tse

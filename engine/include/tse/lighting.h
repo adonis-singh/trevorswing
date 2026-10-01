@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "tse/cache.h"
+#include "tse/cloudhats.h"
 
 namespace tse {
 
@@ -28,6 +29,7 @@ struct Conditions {
     uint32_t timerMs = 0;             // game timer (global 0x142a7dd30, ms): light flashiness patterns
     float skyTime = 0.0f;             // sky timer (sky table +0x4c8 = timecycle frame +0x728, s): cloud scroll, lunar cycle
     std::array<float, 2> noisePhase{};  // sky table noisePhase (+0x450), the wind-driven offset fn_b77b80 accumulates
+    CloudHatState hats;               // GTA's cloud hat state; no frags: none drawn
 };
 
 // State of fn_1c2b4a0 (sun and moon).

@@ -3,7 +3,7 @@
 live, at oracle cameras (engine/tools/cameras.txt) and times. Takes the gta5 lock as engine-render, installs
 TrevorSwingRE.asi (gta-re/hook) for `peek`, boots with gta/harness/boot.py, then per shot: weather, freeze, the
 clock, the oracle camera (the cut re-takes the light direction under PAUSE_CLOCK); waits; peeks the sky cloud state
-(sky_state), takes the screenshot, peeks it again. Stops the game, removes the .asi and unlocks in every case.
+(sky_state) and the cloud hat state (hat_state), takes the screenshot, peeks them again. Stops the game, removes the .asi and unlocks in every case.
 
 Per shot (output JSON): timecycle region weights (.data 0x144819f80: GLOBAL, URBAN) and region box count (+0x870),
 the CLightSource list of the frame (count .data 0x143d39ecc, array [0x142888638], 0x1c0 bytes each; decoded fields
@@ -142,6 +142,23 @@ def sky_state():
             "frame_724": struct.unpack("<f", fr[4:8])[0], "frame_728": struct.unpack("<d", fr[8:16])[0]}
 
 
+def hat_state():
+    """Cloud hats (fn_b28320 draws every frag through fn_b28e90): the manager [0x1442d5a48] (frags +0x28, count u16
+    +0x30; +0x10 camera position scaler, +0x20 altitude scroll scaler, +0x7c0 camera position per buffer), each frag
+    (0x1d0 bytes; layers +0x80, count u16 +0x88, 0x90 bytes each) and the hat settings 0x1442d56e0 (two 0xd0 buffers,
+    the render side is 1 - [0x1442d5880]). Raw bytes, decoded offline."""
+    mgr = struct.unpack("<Q", peek("img+0x42d5a48", 8))[0]
+    m = peek(at(mgr), 0x800)
+    fp, nf = struct.unpack_from("<QH", m, 0x28)
+    frags = []
+    for i in range(nf):
+        f = peek(at(fp + i * 0x1d0), 0x1d0)
+        lp, nl = struct.unpack_from("<QH", f, 0x80)
+        frags.append({"frag": f.hex(), "layers": peek(at(lp), nl * 0x90).hex() if nl else ""})
+    return {"buffer": struct.unpack("<i", peek("img+0x42d5880", 4))[0], "manager": m.hex(), "frags": frags,
+            "settings": peek("img+0x42d56e0", 0x1a0).hex()}
+
+
 def sprite_vp():
     """fn_b405d0 inputs: viewport index 0x143ed60f4; per viewport (0x460 bytes) 0x142e978d8 (tested against
     distantlights.sizeDistStart) and 0x142e97be8 (GeneralParams1.x numerator); timer 0x142e97268 (twinkle phase);
@@ -193,9 +210,9 @@ def session(shots, out):
         for dt in (0.1, 0.9, 3.0):
             time.sleep(dt)
             track.append(frame_6c0())
-        sky_before = sky_state()
+        sky_before, hats_before = sky_state(), hat_state()
         subprocess.run([str(HARNESS / "gta.sh"), "shot", str(out.with_name(f"{out.stem}_{name}_{hhmm}_{w}.png"))], check=True, env=ENV)
-        sky_after = sky_state()
+        sky_after, hats_after = sky_state(), hat_state()
         n = struct.unpack("<i", peek("img+0x3d39ecc", 4))[0]
         lights = []
         for i in range(0, n, 16):
@@ -206,7 +223,8 @@ def session(shots, out):
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
                 "lod_lights": lod_lights(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
-                "sky_before_shot": sky_before, "sky_after_shot": sky_after}
+                "sky_before_shot": sky_before, "sky_after_shot": sky_after,
+                "hats_before_shot": hats_before, "hats_after_shot": hats_after}
         print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, region {shot['region_weights']}, "
               f"boxes {shot['region_boxes']}", flush=True)
         record["shots"].append(shot)

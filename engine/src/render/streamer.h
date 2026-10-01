@@ -44,6 +44,8 @@ public:
     uint32_t texture(uint32_t tex);
     // Bindless slot of an fxtextures.tsc index.
     uint32_t fxTexture(uint32_t tex);
+    // Bindless slot of a cloudhats.tsc texture index.
+    uint32_t hatTexture(uint32_t tex);
     // Submits pending uploads and waits for them.
     void endFrame();
 
@@ -71,7 +73,8 @@ private:
         uint32_t slot;
         uint64_t lastUse;
     };
-    static constexpr uint32_t kFxKey = 1u << 31;  // tex_ key bit of fxtextures.tsc entries
+    static constexpr uint32_t kFxKey = 1u << 31;   // tex_ key bit of fxtextures.tsc entries
+    static constexpr uint32_t kHatKey = 1u << 30;  // tex_ key bit of cloudhats.tsc entries
 
     void loadDrawable(uint32_t key, GeomEntry& e);
     void loadTexture(uint32_t tex, TexEntry& e);
@@ -88,8 +91,8 @@ private:
     std::span<const fmt::Geom> geoms_;
     std::span<const fmt::Vertex> vertices_;
     std::span<const uint16_t> indices_;
-    std::span<const fmt::Texture> textures_, fxTextures_;
-    std::span<const uint8_t> texdata_, fxTexdata_;
+    std::span<const fmt::Texture> textures_, fxTextures_, hatTextures_;
+    std::span<const uint8_t> texdata_, fxTexdata_, hatTexdata_;
 
     vk::Buffer vbuf_, ibuf_, staging_;
     Ranges vRanges_, iRanges_;

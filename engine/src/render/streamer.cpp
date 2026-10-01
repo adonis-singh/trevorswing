@@ -73,8 +73,10 @@ Streamer::Streamer(vk::Context& ctx, const Cache& cache, StreamBudget budget)
       indices_(cache.drawables.get<uint16_t>("indices")),
       textures_(cache.textures.get<fmt::Texture>("textures")),
       fxTextures_(cache.fxtextures.get<fmt::Texture>("textures")),
+      hatTextures_(cache.cloudhats.get<fmt::Texture>("textures")),
       texdata_(cache.textures.bytes("texdata")),
       fxTexdata_(cache.fxtextures.bytes("texdata")),
+      hatTexdata_(cache.cloudhats.bytes("texdata")),
       vRanges_(budget.vertexBytes / sizeof(fmt::Vertex)),
       iRanges_(budget.indexBytes / 2) {
     vbuf_ = ctx.buffer(budget.vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -144,6 +146,8 @@ uint32_t Streamer::texture(uint32_t t) {
 }
 
 uint32_t Streamer::fxTexture(uint32_t t) { return texture(t | kFxKey); }
+
+uint32_t Streamer::hatTexture(uint32_t t) { return texture(t | kHatKey); }
 
 template <class Map>
 bool Streamer::evictOne(Map& m) {
@@ -240,9 +244,9 @@ void Streamer::loadDrawable(uint32_t key, GeomEntry& e) {
 }
 
 void Streamer::loadTexture(uint32_t key, TexEntry& e) {
-    bool fx = key & kFxKey;
-    const CacheFile& file = fx ? cache_.fxtextures : cache_.textures;
-    const auto& t = (fx ? fxTextures_ : textures_)[key & ~kFxKey];
+    bool fx = key & kFxKey, hat = key & kHatKey;
+    const CacheFile& file = fx ? cache_.fxtextures : hat ? cache_.cloudhats : cache_.textures;
+    const auto& t = (fx ? fxTextures_ : hat ? hatTextures_ : textures_)[key & ~(kFxKey | kHatKey)];
     uint32_t maxMips = 1 + static_cast<uint32_t>(std::floor(std::log2(std::max(t.width, t.height))));
     if (t.mips > maxMips) fatal(std::string("texture ") + file.str(t.name) + " has too many mips");
     while (textureBytes_ + t.size > budget_.textureBytes)
@@ -257,7 +261,7 @@ void Streamer::loadTexture(uint32_t key, TexEntry& e) {
     freeSlots_.pop_back();
 
     uint64_t so;
-    const uint8_t* src = (fx ? fxTexdata_ : texdata_).data() + t.offset;
+    const uint8_t* src = (fx ? fxTexdata_ : hat ? hatTexdata_ : texdata_).data() + t.offset;
     std::memcpy(stage(t.size, so), src, t.size);
     file.release(src, t.size);
     std::vector<VkBufferImageCopy> regions;

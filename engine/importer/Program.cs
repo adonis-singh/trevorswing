@@ -235,6 +235,13 @@ static class Program
             Log("fx textures written");
             return 0;
         }
+        if (args[0] == "--cloudhats")
+        {
+            Init(args[1]);
+            new CloudHatImport(Path.Combine(args[2], "cloudhats.tsc")).Run();
+            Log("cloud hats written");
+            return 0;
+        }
         if (args[0] == "--sky")
         {
             Init(args[1]);

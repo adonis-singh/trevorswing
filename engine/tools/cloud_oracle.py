@@ -2,15 +2,17 @@
 
 For every shot of the peek JSON: the camera GTA reports it rendered (the oracle_cam reply), the sky state peeked
 around the screenshot (sky_state: cloud timer t and noisePhase, the mean of before and after the shot) passed to
-tse_render_views --sky, and render_diff over the pair. Also compares GTA's whole sky table (table_000_620) with the
+tse_render_views --sky, the cloud hat state (hat_state, when peeked; render buffer side, floats the mean of before and
+after) passed as --hats, and render_diff over the pair. Also compares GTA's whole sky table (table_000_620) with the
 engine's sky_system_locals from tse_tc_dump for the same weather, time and region: every engine vector is looked up
 in the table and reported with the offset of its best match and the largest difference there.
 
-Writes <out>/cameras.txt, <out>/sky.txt, <out>/renders/, <out>/diff/ (summary.md) and <out>/constants.txt.
+Writes <out>/cameras.txt, <out>/sky.txt, <out>/hats.txt, <out>/renders/, <out>/diff/ (summary.md) and <out>/constants.txt.
 
 Usage: data/venv/bin/python engine/tools/cloud_oracle.py <peek.json> <out_dir>
 """
 import json
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -32,11 +34,40 @@ def parse(reply):
     return dict(kv.split("=", 1) for kv in reply.split() if "=" in kv)
 
 
+def hat_fields(h):
+    """fn_b28e90's run-time inputs on the render side (1 - buffer): settings (52 floats), per frag active (+0x9a),
+    angle (+0x150, 3 floats), uv offsets (+0x170, 3 vec2 at a 16 byte stride), per layer alpha (+0x84; 0 unless
+    enabled, +0x78)."""
+    rb = 1 - h["buffer"]
+    st = bytes.fromhex(h["settings"])
+    settings = list(struct.unpack_from("<52f", st, rb * 0xd0))
+    frags, alphas = [], []
+    for fr in h["frags"]:
+        f, ls = bytes.fromhex(fr["frag"]), bytes.fromhex(fr["layers"])
+        angle = list(struct.unpack_from("<3f", f, 0x150 + rb * 0x10))
+        uv = [v for i in range(3) for v in struct.unpack_from("<2f", f, 0x170 + rb * 0x30 + i * 0x10)]
+        frags.append((f[0x9a + rb], angle, uv))
+        for o in range(0, len(ls), 0x90):
+            alphas.append(struct.unpack_from("<f", ls, o + 0x84 + rb * 4)[0] if ls[o + 0x78 + rb] else 0.0)
+    return settings, frags, alphas
+
+
+def hat_line(name, tag, before, after):
+    sb, fb, ab = hat_fields(before)
+    sa, fa, aa = hat_fields(after)
+    mean = lambda x, y: [(p + q) / 2 for p, q in zip(x, y)]
+    out = [name, tag] + [f"{v:.7g}" for v in mean(sb, sa)] + [str(len(fb))]
+    for (act, ang, uv), (_, ang2, uv2) in zip(fb, fa):
+        out += [str(act)] + [f"{v:.7g}" for v in mean(ang, ang2) + mean(uv, uv2)]
+    out += [str(len(ab))] + [f"{v:.7g}" for v in mean(ab, aa)]
+    return " ".join(out)
+
+
 def main():
     peek, out = Path(sys.argv[1]), Path(sys.argv[2])
     rec = json.loads(peek.read_text())
     out.mkdir(parents=True, exist_ok=True)
-    cams, sky, manifest, conds = {}, [], [], []
+    cams, sky, hats, manifest, conds = {}, [], [], [], {}
     for s in rec["shots"]:
         rc = parse(s["oracle_cam"])
         e = [float(v) for v in rc["coord"].split(",")]
@@ -48,14 +79,21 @@ def main():
         st = (b["time"] + a["time"]) / 2
         px, py = ((b["noisePhase"][i] + a["noisePhase"][i]) / 2 for i in range(2))
         sky.append(f"{s['camera']} {tag} {st:.6f} {px:.6f} {py:.6f}")
-        conds.append(tag)
+        if "hats_before_shot" in s:
+            hats.append(hat_line(s["camera"], tag, s["hats_before_shot"], s["hats_after_shot"]))
+        conds.setdefault(s["camera"], []).append(tag)
         ref = peek.with_name(f"{peek.stem}_{s['camera']}_{s['time']}_{s['weather']}.png")
         manifest.append({"name": f"{s['camera']}__{tag}", "reference": str(ref), "engine": str(out / "renders" / s["camera"] / f"{tag}.png"),
                          "camera": s["camera"], "time": s["time"], "weather": s["weather"]})
     (out / "cameras.txt").write_text("\n".join(cams.values()) + "\n")
     (out / "sky.txt").write_text("\n".join(sky) + "\n")
-    subprocess.run([str(RENDER), "--sky", str(out / "sky.txt"), str(CACHE), "data/engine/ipl_active.txt", str(out / "cameras.txt"),
-                    str(out / "renders"), ",".join(sorted(set(conds)))] + sorted(cams), cwd=ROOT, check=True)
+    hatArgs = []
+    if hats:
+        (out / "hats.txt").write_text("\n".join(hats) + "\n")
+        hatArgs = ["--hats", str(out / "hats.txt")]
+    for cam in sorted(cams):
+        subprocess.run([str(RENDER), "--sky", str(out / "sky.txt")] + hatArgs + [str(CACHE), "data/engine/ipl_active.txt", str(out / "cameras.txt"),
+                        str(out / "renders"), ",".join(sorted(set(conds[cam]))), cam], cwd=ROOT, check=True)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     subprocess.run([sys.executable, str(ROOT / "engine/tools/render_diff.py"), "batch", str(out / "manifest.json"), str(out / "diff")], check=True)
 

@@ -8,6 +8,7 @@
 
 #include "lights.h"
 #include "streamer.h"
+#include "tse/cloudhats.h"
 #include "vk.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -69,6 +70,12 @@ static const uint32_t kDistantLightsVert[] = {
 static const uint32_t kDistantLightsFrag[] = {
 #include "distant_lights.frag.inc"
 };
+static const uint32_t kCloudhatVert[] = {
+#include "cloudhat.vert.inc"
+};
+static const uint32_t kCloudhatFrag[] = {
+#include "cloudhat.frag.inc"
+};
 
 static uint32_t joaat(const char* s) {
     uint32_t h = 0;
@@ -105,6 +112,20 @@ static_assert(sizeof(DrawData) == 128);
 struct SkyVertex {
     float pos[3], uv0[2], uv1[2];
 };
+
+// engine/shaders/cloudhat.glsl
+struct HatDraw {
+    float world[12];
+    Vec4f skyColor, eastMinusWest, west, sunDir, sunColor, cloudColor, ambient, bounce;
+    Vec4f densityShiftScale, scatter, piercing, scaleDFA, wrap, animCombine, animSculpt, animBlendWeights;
+    Vec4f uvOffset[2];
+    float rescaleUV[3][2], uvOffset1to3[3][2], animScale[3][2];
+    float softParticleRange;
+    uint32_t effect;
+    uint32_t tex[6];
+    uint32_t firstIndex, vertexOffset;
+};
+static_assert(sizeof(HatDraw) == 448);
 
 namespace DF {
 constexpr uint32_t AlphaTest = 1, Decal = 2, Tint0 = 4, Tint1 = 8, Cpv = 16, SpecParams = 64, Emissive = 128, EmissiveNight = 256, Tree = 512, TreeLod = 1024;
@@ -232,10 +253,15 @@ struct Renderer::Impl {
     VkPipeline pGbuffer = VK_NULL_HANDLE, pDecal = VK_NULL_HANDLE, pLighting = VK_NULL_HANDLE, pSky = VK_NULL_HANDLE, pFog = VK_NULL_HANDLE,
                pTonemap = VK_NULL_HANDLE, pExposure = VK_NULL_HANDLE, pShadow = VK_NULL_HANDLE, pShadowResolve = VK_NULL_HANDLE,
                pLight = VK_NULL_HANDLE, pDistantLights = VK_NULL_HANDLE, pPerlin = VK_NULL_HANDLE, pBloom = VK_NULL_HANDLE,
-               pBloomAdd = VK_NULL_HANDLE;
+               pBloomAdd = VK_NULL_HANDLE, pHat = VK_NULL_HANDLE;
     vk::Image shadowAtlas, perlinMap;
-    vk::Buffer globalsBuf, exposureBuf, skyBuf;
+    vk::Buffer globalsBuf, exposureBuf, skyBuf, hatMeshBuf;
     uint32_t skyIndexCount = 0;
+    const fmt::HatManager& hatManager;
+    std::span<const fmt::HatFrag> hatFrags;
+    std::span<const fmt::HatLayer> hatLayers;
+    std::span<const fmt::HatMaterial> hatMaterials;
+    std::span<const fmt::HatGeom> hatGeoms;
 
     Impl(const Cache& c, const std::unordered_set<std::string>& ipl)
         : cache(c),
@@ -262,7 +288,12 @@ struct Renderer::Impl {
           skyMoonItenVar(timecycle.var("sky_moon_iten")),
           distantHours{timecycle.visual("distantlights.hourStart"), timecycle.visual("distantlights.hourEnd"),
                        timecycle.visual("distantlights.streetLightHourStart"), timecycle.visual("distantlights.streetLighthourEnd")},
-          streamer(ctx, c, StreamBudget{}) {
+          streamer(ctx, c, StreamBudget{}),
+          hatManager(c.cloudhats.get<fmt::HatManager>("hatmanager")[0]),
+          hatFrags(c.cloudhats.get<fmt::HatFrag>("hatfrags")),
+          hatLayers(c.cloudhats.get<fmt::HatLayer>("hatlayers")),
+          hatMaterials(c.cloudhats.get<fmt::HatMaterial>("hatmaterials")),
+          hatGeoms(c.cloudhats.get<fmt::HatGeom>("hatgeoms")) {
         classifyMaterials();
         globalsBuf = ctx.buffer(sizeof(Globals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -282,6 +313,16 @@ struct Renderer::Impl {
         std::memcpy(sb, &skyIndexCount, 4);
         std::memcpy(sb + 4, skyIdx.data(), skyIdx.size_bytes());
         std::memcpy(sb + 4 + skyIdx.size_bytes(), skyVerts.data(), skyVerts.size_bytes());
+        // cloudhat.vert's mesh buffer, laid out as the sky's
+        auto hatVerts = c.cloudhats.get<fmt::HatVertex>("hatverts");
+        auto hatIdx = c.cloudhats.get<uint32_t>("hatindices");
+        uint32_t hatIndexCount = static_cast<uint32_t>(hatIdx.size());
+        hatMeshBuf = ctx.buffer(4 + hatIdx.size_bytes() + hatVerts.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        auto* hb = static_cast<uint8_t*>(hatMeshBuf.mapped);
+        std::memcpy(hb, &hatIndexCount, 4);
+        std::memcpy(hb + 4, hatIdx.data(), hatIdx.size_bytes());
+        std::memcpy(hb + 4 + hatIdx.size_bytes(), hatVerts.data(), hatVerts.size_bytes());
         createLayouts();
         createPipelines();
     }
@@ -289,11 +330,12 @@ struct Renderer::Impl {
     ~Impl() {
         vkDeviceWaitIdle(ctx.dev);
         for (VkPipeline p : {pGbuffer, pDecal, pLighting, pSky, pFog, pTonemap, pExposure, pShadow, pShadowResolve, pLight, pDistantLights, pPerlin,
-                             pBloom, pBloomAdd})
+                             pBloom, pBloomAdd, pHat})
             vkDestroyPipeline(ctx.dev, p, nullptr);
         ctx.destroy(shadowAtlas);
         ctx.destroy(perlinMap);
         ctx.destroy(skyBuf);
+        ctx.destroy(hatMeshBuf);
         vkDestroySampler(ctx.dev, shadowSampler, nullptr);
         vkDestroySampler(ctx.dev, clampSampler, nullptr);
         vkDestroyPipelineLayout(ctx.dev, layout, nullptr);
@@ -400,7 +442,7 @@ struct Renderer::Impl {
         VK(vkCreateSampler(ctx.dev, &csi, nullptr, &clampSampler));
 
         const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        VkDescriptorSetLayoutBinding fb[9] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
+        VkDescriptorSetLayoutBinding fb[11] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr},
                                               {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
                                               {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},
                                               {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},
@@ -408,9 +450,11 @@ struct Renderer::Impl {
                                               {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // scene lights
                                               {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // LOD light sprites
                                               {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // sky dome
-                                              {8, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr}};        // bilinear clamp
+                                              {8, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, nullptr},         // bilinear clamp
+                                              {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr},  // cloud hat meshes
+                                              {10, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr}};  // cloud hat draws
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        lci.bindingCount = 9;
+        lci.bindingCount = 11;
         lci.pBindings = fb;
         VK(vkCreateDescriptorSetLayout(ctx.dev, &lci, nullptr, &frameLayout));
         VkDescriptorSetLayoutBinding tb[9];  // G-buffer 0-3, depth, HDR, shadow atlas, perlin map, bloom chain
@@ -428,7 +472,7 @@ struct Renderer::Impl {
         lci.pNext = nullptr;
 
         VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 5},
+                                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7},
                                          {VK_DESCRIPTOR_TYPE_SAMPLER, 3},
                                          {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 8 + kBloomTargets}};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -446,18 +490,21 @@ struct Renderer::Impl {
         frameSet = sets[0];
         targetSet = sets[1];
 
-        VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE}, ki{skyBuf.buf, 0, VK_WHOLE_SIZE};
+        VkDescriptorBufferInfo gi{globalsBuf.buf, 0, VK_WHOLE_SIZE}, ei{exposureBuf.buf, 0, VK_WHOLE_SIZE}, ki{skyBuf.buf, 0, VK_WHOLE_SIZE},
+            hi{hatMeshBuf.buf, 0, VK_WHOLE_SIZE};
         VkDescriptorImageInfo si{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}, ssi2{shadowSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
             csi2{clampSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-        VkWriteDescriptorSet w[6]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
-                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        VkWriteDescriptorSet w[7]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         w[0].dstSet = frameSet, w[0].dstBinding = 0, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, w[0].pBufferInfo = &gi;
         w[1].dstSet = frameSet, w[1].dstBinding = 2, w[1].descriptorCount = 1, w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[1].pImageInfo = &si;
         w[2].dstSet = frameSet, w[2].dstBinding = 3, w[2].descriptorCount = 1, w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[2].pBufferInfo = &ei;
         w[3].dstSet = frameSet, w[3].dstBinding = 4, w[3].descriptorCount = 1, w[3].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[3].pImageInfo = &ssi2;
         w[4].dstSet = frameSet, w[4].dstBinding = 7, w[4].descriptorCount = 1, w[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[4].pBufferInfo = &ki;
         w[5].dstSet = frameSet, w[5].dstBinding = 8, w[5].descriptorCount = 1, w[5].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER, w[5].pImageInfo = &csi2;
-        vkUpdateDescriptorSets(ctx.dev, 6, w, 0, nullptr);
+        w[6].dstSet = frameSet, w[6].dstBinding = 9, w[6].descriptorCount = 1, w[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, w[6].pBufferInfo = &hi;
+        vkUpdateDescriptorSets(ctx.dev, 7, w, 0, nullptr);
 
         VkDescriptorSetLayout all3[3] = {frameLayout, streamer.textureSetLayout(), targetLayout};
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -586,6 +633,8 @@ struct Renderer::Impl {
         pLight = graphics({kLightVert, kLightFrag, sizeof(kLightVert), sizeof(kLightFrag), false, false, false, false, {kHdr}, {add}});
         pDistantLights = graphics({kDistantLightsVert, kDistantLightsFrag, sizeof(kDistantLightsVert), sizeof(kDistantLightsFrag), false, false,
                                    false, false, {kHdr}, {add}});
+        // the clouds techniques' blend state is not decoded; alpha over, as the pixel programs output unpremultiplied colour
+        pHat = graphics({kCloudhatVert, kCloudhatFrag, sizeof(kCloudhatVert), sizeof(kCloudhatFrag), false, false, false, false, {kHdr}, {over}});
         pTonemap = graphics({kFullscreenVert, kTonemapFrag, sizeof(kFullscreenVert), sizeof(kTonemapFrag), false, false, false, false, {kLdr}, {opaque}});
         pBloom = graphics({kFullscreenVert, kBloomFrag, sizeof(kFullscreenVert), sizeof(kBloomFrag), false, false, false, false, {kHdr}, {opaque}});
         // PS_BloomComposite's blend state is not decoded; additive, since an overwrite would discard every level but the smallest
@@ -830,6 +879,98 @@ struct Renderer::Impl {
                          static_cast<float>(streamer.fxTexture(kFxDither)), 0.0f};
     }
 
+    // fn_b28320 / fn_b28e90 (main pass): every active frag's layers that have alpha > 0 and, when height triggered, the
+    // camera at or above mHeightTigger, one draw per geometry. Constants from the cloud settings (0x1442d56e0), the
+    // layer alpha and the frag animation state; the world matrix rotates by mRotation plus the accumulated angle times
+    // mRotationScale, scales per world axis, and follows the camera by mCamPositionScaler (z by mCamPositionScalerAdjust).
+    void hatDraws(const Vec3& cam, const CloudHatState& hs, std::vector<HatDraw>& out, std::vector<uint32_t>& counts) {
+        if (hs.frags.empty()) return;
+        if (hs.frags.size() != hatFrags.size() || hs.layerAlpha.size() != hatLayers.size()) fatal("cloud hat state does not match cloudhats.tsc");
+        const float* S = hs.settings.data();
+        auto v4 = [&](int i) { return Vec4f{S[i], S[i + 1], S[i + 2], S[i + 3]}; };
+        auto mul = [](float k, const Vec4f& v) { return Vec4f{k * v[0], k * v[1], k * v[2], k * v[3]}; };
+        Vec4f sunDir = v4(48), east = mul(S[10], v4(32)), west = mul(S[11], v4(36));
+        float g = std::clamp(S[44], -0.999999f, 0.999999f), g2 = g * g;
+        float wr = 1.0f / (S[46] + 1.0f);
+        HatDraw base{};
+        base.skyColor = mul(S[8], v4(24));
+        base.bounce = mul(S[9], v4(28));
+        base.eastMinusWest = {east[0] - west[0], east[1] - west[1], east[2] - west[2], east[3] - west[3]};
+        base.west = west;
+        base.sunDir = sunDir;
+        base.cloudColor = v4(16);
+        base.ambient = v4(20);
+        base.scatter = {g, g2, (1.0f - g2) * 3.0f / (g2 + 2.0f + g2 + 2.0f), S[45]};
+        base.piercing = v4(0);
+        base.scaleDFA = v4(4);
+        base.wrap = {wr, S[46] * wr, S[47], wr};
+        float sunFade = 1.0f - std::clamp((0.05f - sunDir[2]) / (0.05f + 0.1f), 0.0f, 1.0f);
+        const float* cs = hatManager.camPositionScaler;
+        for (size_t f = 0; f < hatFrags.size(); f++) {
+            const auto& fr = hatFrags[f];
+            const auto& st = hs.frags[f];
+            if (!st.active) continue;
+            HatDraw fd = base;
+            auto is = [](uint32_t m, uint32_t v) { return m == v ? 1.0f : 0.0f; };
+            fd.animCombine = {is(fr.animMode[0], 0), is(fr.animMode[1], 0), is(fr.animMode[2], 0), is(fr.animMode[0], 0)};
+            fd.animSculpt = {is(fr.animMode[0], 1), is(fr.animMode[1], 1), is(fr.animMode[2], 1), is(fr.animMode[0], 1)};
+            auto shown = [&](int i) { return fr.showLayer[i] ? 1.0f : 0.0f; };
+            fd.animBlendWeights = {fr.animBlendWeights[0] * shown(0), fr.animBlendWeights[1] * shown(1), fr.animBlendWeights[2] * shown(2), shown(0)};
+            for (uint32_t l = fr.layerStart; l < fr.layerStart + fr.layerCount; l++) {
+                const auto& L = hatLayers[l];
+                float a = hs.layerAlpha[l];
+                bool height = L.heightTigger > 0.0f;
+                if (a <= 0.0f || (height && cam.z < L.heightTigger)) continue;
+                HatDraw d = fd;
+                d.sunColor = mul(height ? sunFade : 1.0f, v4(12));
+                float t = fr.transitionAlphaRange > 0.0f ? std::clamp(a / fr.transitionAlphaRange, 0.0f, 1.0f) : 1.0f;
+                float ds = (S[40] - 1.0f) * a + 1.0f;
+                float y = ds < 1.0f ? (t * S[41]) / (1.0f - ds) : 0.0f;
+                d.densityShiftScale = {ds, (S[41] - y) * a + y, 1.0f, 0.0f};
+
+                float ang[3], sn[3], cn[3];
+                for (int i = 0; i < 3; i++) {
+                    ang[i] = L.rotationScale * st.angle[i] + fr.rotation[i];
+                    sn[i] = std::sin(ang[i]), cn[i] = std::cos(ang[i]);
+                }
+                float ax[3] = {cn[1] * cn[2], cn[1] * sn[2], -sn[1]};
+                float bx[3] = {-cn[0] * sn[2] + sn[0] * sn[1] * cn[2], cn[0] * cn[2] + sn[0] * sn[1] * sn[2], sn[0] * cn[1]};
+                float cx[3] = {sn[1] * cn[2] * cn[0] + sn[2] * sn[0], sn[1] * sn[2] * cn[0] - cn[2] * sn[0], cn[1] * cn[0]};
+                float tr[3] = {fr.position[0] + (cs[0] - 1.0f) * cam.x, fr.position[1] + (cs[1] - 1.0f) * cam.y,
+                               fr.position[2] + (L.camPositionScalerAdjust * cs[2] - 1.0f) * cam.z};
+                for (int r = 0; r < 3; r++) {
+                    d.world[r * 4 + 0] = ax[r] * fr.scale[r];
+                    d.world[r * 4 + 1] = bx[r] * fr.scale[r];
+                    d.world[r * 4 + 2] = cx[r] * fr.scale[r];
+                    d.world[r * 4 + 3] = tr[r];
+                }
+                float k = hatManager.altitudeScrollScaler, alt[2] = {0.0f, 0.0f};
+                if (height) {
+                    alt[0] = ax[0] * k * cam.x + ax[1] * k * cam.y;
+                    alt[1] = bx[0] * k * cam.x + bx[1] * k * cam.y;
+                }
+                d.uvOffset[0] = {st.uvOffset[0], st.uvOffset[1], st.uvOffset[2], st.uvOffset[3]};
+                d.uvOffset[1] = {st.uvOffset[4], st.uvOffset[5], alt[0], alt[1]};
+
+                for (uint32_t gi = L.geomStart; gi < L.geomStart + L.geomCount; gi++) {
+                    const auto& geo = hatGeoms[gi];
+                    const auto& m = hatMaterials[geo.material];
+                    HatDraw gd = d;
+                    std::memcpy(gd.rescaleUV, m.rescaleUV, sizeof(gd.rescaleUV));
+                    std::memcpy(gd.uvOffset1to3, m.uvOffset, sizeof(gd.uvOffset1to3));
+                    std::memcpy(gd.animScale, m.animScale, sizeof(gd.animScale));
+                    gd.softParticleRange = m.softParticleRange;
+                    gd.effect = m.effect;
+                    for (int i = 0; i < 6; i++) gd.tex[i] = m.textures[i] == ~0u ? 0u : streamer.hatTexture(m.textures[i]);
+                    gd.firstIndex = geo.firstIndex;
+                    gd.vertexOffset = geo.vertexOffset;
+                    out.push_back(gd);
+                    counts.push_back(geo.indexCount);
+                }
+            }
+        }
+    }
+
     RenderStats render(const Camera& cam, const Conditions& cond, const std::string& png, std::span<const SkinnedMesh> meshes) {
         uint32_t W = cam.width * kSupersample, H = cam.height * kSupersample;
         Conditions c = cond;
@@ -856,6 +997,9 @@ struct Renderer::Impl {
                                                 frustumPlanes(g));
         const std::vector<DeferredLight>& lights = lightList.lights;
         std::vector<DistantSprite> sprites = sceneLights.distantSprites(world, cam.eye, c, distantHours);
+        std::vector<HatDraw> hats;
+        std::vector<uint32_t> hatCounts;
+        hatDraws(cam.eye, c.hats, hats, hatCounts);
         uint64_t tris = 0;
         uint32_t drawnEntities = 0;
         for (uint32_t ei : visible) {
@@ -973,12 +1117,18 @@ struct Renderer::Impl {
         vk::Buffer spriteBuf = ctx.buffer(std::max<size_t>(sizeof(DistantSprite), sprites.size() * sizeof(DistantSprite)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         std::memcpy(spriteBuf.mapped, sprites.data(), sprites.size() * sizeof(DistantSprite));
-        VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE}, sbi{spriteBuf.buf, 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet wd[3]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+        vk::Buffer hatBuf = ctx.buffer(std::max<size_t>(sizeof(HatDraw), hats.size() * sizeof(HatDraw)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        std::memcpy(hatBuf.mapped, hats.data(), hats.size() * sizeof(HatDraw));
+        VkDescriptorBufferInfo dbi{drawBuf.buf, 0, VK_WHOLE_SIZE}, lbi{lightBuf.buf, 0, VK_WHOLE_SIZE}, sbi{spriteBuf.buf, 0, VK_WHOLE_SIZE},
+            hbi{hatBuf.buf, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet wd[4]{{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                   {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
         wd[0].dstSet = frameSet, wd[0].dstBinding = 1, wd[0].descriptorCount = 1, wd[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[0].pBufferInfo = &dbi;
         wd[1].dstSet = frameSet, wd[1].dstBinding = 5, wd[1].descriptorCount = 1, wd[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[1].pBufferInfo = &lbi;
         wd[2].dstSet = frameSet, wd[2].dstBinding = 6, wd[2].descriptorCount = 1, wd[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[2].pBufferInfo = &sbi;
-        vkUpdateDescriptorSets(ctx.dev, 3, wd, 0, nullptr);
+        wd[3].dstSet = frameSet, wd[3].dstBinding = 10, wd[3].descriptorCount = 1, wd[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, wd[3].pBufferInfo = &hbi;
+        vkUpdateDescriptorSets(ctx.dev, 4, wd, 0, nullptr);
 
         // targets
         const VkImageUsageFlags rt = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -1120,7 +1270,7 @@ struct Renderer::Impl {
         vkCmdDraw(cb, 3, 1, 0, 0);
         vkCmdEndRendering(cb);
 
-        // sun, local lights, sky and fog into the HDR target
+        // sun, local lights, sky, fog and cloud hats into the HDR target
         for (auto& t : gbuf) layoutTo(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COLOR_OUT, COLOR_W, FRAG, SAMPLED);
         layoutTo(cb, hdr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, COLOR_OUT, COLOR_W);
         VkRenderingAttachmentInfo ha = attach(hdr, VK_ATTACHMENT_LOAD_OP_CLEAR);
@@ -1136,6 +1286,10 @@ struct Renderer::Impl {
         vkCmdDraw(cb, skyIndexCount, 1, 0, 0);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pFog);
         vkCmdDraw(cb, 3, 1, 0, 0);
+        if (!hats.empty()) {
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pHat);
+            for (uint32_t i = 0; i < hats.size(); i++) vkCmdDraw(cb, hatCounts[i], 1, 0, i);
+        }
         if (!sprites.empty()) {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pDistantLights);
             vkCmdDraw(cb, 6, static_cast<uint32_t>(sprites.size()), 0, 0);
@@ -1238,6 +1392,7 @@ struct Renderer::Impl {
         ctx.destroy(drawBuf);
         ctx.destroy(lightBuf);
         ctx.destroy(spriteBuf);
+        ctx.destroy(hatBuf);
         ctx.destroy(cmdBuf);
         ctx.destroy(dynVB);
         ctx.destroy(dynIB);

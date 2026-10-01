@@ -1,8 +1,11 @@
 // Renders the imported world from a list of cameras to PNGs, once per time of day and weather.
-// Usage: tse_render_views [--sky sky.txt] <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> <HHMM_WEATHER,...> [name...]
+// Usage: tse_render_views [--sky sky.txt] [--hats hats.txt] <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> <HHMM_WEATHER,...> [name...]
 // cameras.txt lines: name ex ey ez tx ty tz vfov width height [reference]   ('#' comments)
 // sky.txt lines: name HHMM_WEATHER skyTime noisePhaseX noisePhaseY, the sky cloud state GTA had at that shot
 // (engine/tools/gta_lights_peek.py sky_state); with --sky every rendered shot must have a line.
+// hats.txt lines: name HHMM_WEATHER, the 52 cloud settings floats, the frag count, per frag active angle[3] uv[6], the
+// layer count, per layer alpha: GTA's cloud hat state at that shot (gta_lights_peek.py hat_state, decoded by
+// cloud_oracle.py); with --hats every rendered shot must have a line.
 // Output: <out_dir>/<name>/<HHMM>_<WEATHER>.png, the layout of data/gta/oracle_shots.
 #include <chrono>
 #include <cstdio>
@@ -19,22 +22,54 @@
 
 int main(int argc, char** argv) {
     std::map<std::string, std::array<float, 3>> sky;
-    bool haveSky = argc > 2 && std::strcmp(argv[1], "--sky") == 0;
-    if (haveSky) {
-        std::ifstream sf(argv[2]);
-        if (!sf) tse::fatal(std::string("cannot read ") + argv[2]);
-        for (std::string line; std::getline(sf, line);) {
+    std::map<std::string, tse::CloudHatState> hats;
+    bool haveSky = false, haveHats = false;
+    auto readLines = [](const char* path, auto&& each) {
+        std::ifstream f(path);
+        if (!f) tse::fatal(std::string("cannot read ") + path);
+        for (std::string line; std::getline(f, line);) {
             if (line.empty() || line[0] == '#') continue;
             std::istringstream ss(line);
             std::string name, tag;
-            std::array<float, 3> v;
-            ss >> name >> tag >> v[0] >> v[1] >> v[2];
-            if (!ss) tse::fatal("bad sky line: " + line);
-            sky[name + " " + tag] = v;
+            ss >> name >> tag;
+            each(name + " " + tag, ss, line);
+        }
+    };
+    while (argc > 2 && (std::strcmp(argv[1], "--sky") == 0 || std::strcmp(argv[1], "--hats") == 0)) {
+        if (std::strcmp(argv[1], "--sky") == 0) {
+            haveSky = true;
+            readLines(argv[2], [&](const std::string& key, std::istringstream& ss, const std::string& line) {
+                std::array<float, 3> v;
+                ss >> v[0] >> v[1] >> v[2];
+                if (!ss) tse::fatal("bad sky line: " + line);
+                sky[key] = v;
+            });
+        } else {
+            haveHats = true;
+            readLines(argv[2], [&](const std::string& key, std::istringstream& ss, const std::string& line) {
+                tse::CloudHatState h;
+                for (float& v : h.settings) ss >> v;
+                size_t nf, nl;
+                ss >> nf;
+                h.frags.resize(nf);
+                for (auto& f : h.frags) {
+                    int active;
+                    ss >> active;
+                    f.active = active != 0;
+                    for (float& v : f.angle) ss >> v;
+                    for (float& v : f.uvOffset) ss >> v;
+                }
+                ss >> nl;
+                h.layerAlpha.resize(nl);
+                for (float& v : h.layerAlpha) ss >> v;
+                if (!ss) tse::fatal("bad hats line: " + line);
+                hats[key] = std::move(h);
+            });
         }
         argc -= 2, argv += 2;
     }
-    if (argc < 6) tse::fatal("usage: tse_render_views [--sky sky.txt] <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> <HHMM_WEATHER,...> [name...]");
+    if (argc < 6)
+        tse::fatal("usage: tse_render_views [--sky sky.txt] [--hats hats.txt] <cache_dir> <ipl_active.txt> <cameras.txt> <out_dir> <HHMM_WEATHER,...> [name...]");
     std::vector<std::pair<std::string, tse::Conditions>> conds;
     std::stringstream cs(argv[5]);
     for (std::string tok; std::getline(cs, tok, ',');) {
@@ -65,6 +100,11 @@ int main(int argc, char** argv) {
                 auto it = sky.find(name + " " + tag);
                 if (it == sky.end()) tse::fatal("no sky line for " + name + " " + tag);
                 cond.skyTime = it->second[0], cond.noisePhase = {it->second[1], it->second[2]};
+            }
+            if (haveHats) {
+                auto it = hats.find(name + " " + tag);
+                if (it == hats.end()) tse::fatal("no hats line for " + name + " " + tag);
+                cond.hats = it->second;
             }
             auto t0 = std::chrono::steady_clock::now();
             std::string out = std::string(argv[4]) + "/" + name + "/" + tag + ".png";
