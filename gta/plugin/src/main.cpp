@@ -736,6 +736,49 @@ void handle(long id, const std::vector<std::string>& a) {
         float v[3] = {ev.x, ev.y, ev.z};
         g_host.forceEnter(v);
         reply(id, "ok", "pos=" + fmtv(t) + " vel=" + fmtv(ev) + " " + g_host.status());
+    } else if (c == "velprobe") {
+        // velprobe vx vy vz frames [clear] [nograv] [coords]: set the player's velocity (GTA coordinates) every frame
+        // for `frames` frames, ragdoll off as in traversal mode; clear: CLEAR_PED_TASKS first; nograv: ped and entity
+        // gravity off; coords: also put the player where the velocity alone would have taken it. Replies per frame
+        // "frame,in_air,falling,x,y,z,vx,vy,vz,dt" separated by ';' (the position before that frame's command).
+        V3 cmd{f(a, 1), f(a, 2), f(a, 3)};
+        int frames = n(a, 4);
+        auto has = [&](const char* o) { return std::find(a.begin() + 5, a.end(), o) != a.end(); };
+        bool nograv = has("nograv"), coords = has("coords");
+        setRagdoll(false);
+        if (has("clear")) TASK::CLEAR_PED_TASKS(p);
+        if (nograv) {
+            PED::SET_PED_GRAVITY(p, false);
+            ENTITY::SET_ENTITY_HAS_GRAVITY(p, false);
+        }
+        V3 start = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+        auto log = std::make_shared<std::string>();
+        auto k = std::make_shared<int>(0);
+        auto elapsed = std::make_shared<float>(0.0f);
+        g_tasks.push_back({id, [id, cmd, frames, nograv, coords, start, log, k, elapsed]() {
+                               Ped q = player();
+                               V3 pos = v3(ENTITY::GET_ENTITY_COORDS(q, true)), vel = v3(ENTITY::GET_ENTITY_VELOCITY(q));
+                               *log += fmt("%d,%d,%d,", MISC::GET_FRAME_COUNT(), ENTITY::IS_ENTITY_IN_AIR(q),
+                                           PED::IS_PED_FALLING(q)) +
+                                       fmtv(pos) + "," + fmtv(vel) + fmt(",%.4f;", MISC::GET_FRAME_TIME());
+                               if (*k == frames) {
+                                   if (nograv) {
+                                       PED::SET_PED_GRAVITY(q, true);
+                                       ENTITY::SET_ENTITY_HAS_GRAVITY(q, true);
+                                   }
+                                   setRagdoll(true);
+                                   reply(id, "ok", *log);
+                                   return true;
+                               }
+                               ++*k;
+                               if (coords) {
+                                   float t = *elapsed += MISC::GET_FRAME_TIME();
+                                   ENTITY::SET_ENTITY_COORDS_NO_OFFSET(q, start.x + cmd.x * t, start.y + cmd.y * t,
+                                                                       start.z + cmd.z * t, false, false, false);
+                               }
+                               ENTITY::SET_ENTITY_VELOCITY(q, cmd.x, cmd.y, cmd.z);
+                               return false;
+                           }});
     } else if (c == "relpos") {
         // relpos e: the player's position in entity e's frame, the player's and e's velocities
         Entity e = n(a, 1);
