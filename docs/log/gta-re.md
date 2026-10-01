@@ -73,6 +73,16 @@ base 0x140000000. Addresses are RVAs unless marked VA.
     not dumped).
   - Unknowns: crmt clip node +0x104 (assumed 0), the MoVE Phase parameter resetting the tag start (assumed), and
     what the weapon clip set variables hold for weapons other than the pistol.
+  - Armed (strafe_armed 5243 ts / 5303 sync, aim release -> moving): GTA's syncs hold three aim clips from a
+    subnetwork the motion task inserts into onfoothuman's SubNetwork e7d67809: upperbodyaimpitch.mrf
+    (definition 0x6bec8ca2, patchday2ng copy; `data/gta-re/mrf/upperbodyaimpitch.mvn`), inserted by 0x1639720
+    from 0x190d827 with trigger 10 and the blend float written inline (the setter hooks never see them), fed a
+    smoothed pitch each frame (0x1639c40). The evaluator plays nothing for SubNetwork nodes. 207bfb9 records
+    insert/pitch/release (mvparams.spec mv_aim_*), 6d119ce SetClip/SetNetwork; implement after the re-record.
+    Its flags (a46e4a78, id@47d5550, 6378b0cb) and duration params (13deef5e, 54c2a14a) have no recorded source.
+  - gta_stick_mbr 24658/3 (ts_strafe_armed 5243): GTA read the stick from the second CControl 0x3da71f8 (stick 0).
+    790b422 records the control 0x1b806f0 returns; the test change that uses it (uncommitted in
+    tests/gta/gta_stick_mbr.cpp) goes in with the re-record.
 - boot.py failed twice (10-01 03:23, 03:31) with 'gameplay camera not rendering' while the game was fine; after
   `session.py reset` the session works. Reported to the gta workstream.
 - **Speech.** `docs/re-gta/speech.md`: fall scream trigger and line choice, landing grunt and interrupt, get-up and
