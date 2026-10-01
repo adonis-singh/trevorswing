@@ -84,10 +84,7 @@ private:
 
 HostHunter::HostHunter() : h_(std::make_unique<attach::Hunter>()) { reset(); }
 
-void HostHunter::reset() {
-    attach::init_hunter(*h_);
-    lines_ = HunterLines{};
-}
+void HostHunter::reset() { attach::init_hunter(*h_); }
 
 void HostHunter::frame(float dt, const HunterFrame& in, World& world) {
     FrameInput input(in, world);

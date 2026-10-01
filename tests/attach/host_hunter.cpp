@@ -233,8 +233,6 @@ void test_session(const ts::Recording& rec, ts::Checker& k, Stats& st) {
     if (n % 1000 == 999) {
       host.reset();
       init_hunter(*ref);
-      lines = RefLines{};
-      lines.world = &wb;
       st.resets++;
     }
     wa.rays.clear(), wb.rays.clear();
