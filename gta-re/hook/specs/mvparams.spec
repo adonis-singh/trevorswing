@@ -214,8 +214,10 @@ hook mv_motionnet 11707d0
 hook mv_tasknet 1171d60
   pre regs
   pre ret rsp 8
-  # the task's return address when called through the wrapper 0x1171d30 (ret 0x1171d52, frame 0x38)
+  # the caller's return address through the wrappers 0x1171d30 / 0x116fa60 (ret 0x1171d52 / 0x116fa81, frame 0x38),
+  # and through 0x162bd40 (outer 0x162bdae, frame 0x88 after the wrapper)
   pre outer rsp+0x40 8
+  pre outer2 rsp+0xd0 8
   max_calls_per_frame 16
 hook mv_secondarynet 1172cc0
   pre regs
