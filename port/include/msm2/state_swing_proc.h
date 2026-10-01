@@ -43,6 +43,25 @@ struct SwingLoopConfig {
   float f1050, f1054, f1058;  // +0x1050
 };
 
+// HeroSwingConfig +0xda8: release momentum (0x1338550).
+struct SwingMomentumStage {  // 0x40
+  uint8_t pad0[8];
+  float angle;               // +0x08 release angle + 90 (degrees) where this stage starts
+  uint8_t pad0c[0x30 - 0x0c];
+  float f30, f34, f38, f3c;  // +0x30 tracker momentum outputs 1, 2, 4, 3
+};
+struct SwingMomentumConfig {  // 0x38
+  float loop30, loop34, loop38, loop3c;  // +0xda8 stage values after a loop completed on an upswing
+  uint8_t pad10[8];
+  int64_t manualStages;  // +0xdc0 0x3098730 reference
+  uint32_t manualCount;  // +0xdc8
+  uint8_t pad24[4];
+  int64_t autoStages;    // +0xdd0
+  uint32_t autoCount;    // +0xdd8
+  uint8_t pad34[4];
+};
+static_assert(sizeof(SwingMomentumStage) == 0x40 && sizeof(SwingMomentumConfig) == 0x38);
+
 // Objects the driver's OnExit writes besides the driver. Pointers are null when the HeroPointerCache slot is.
 struct SwingExitObjects {
   uint32_t* cacheD0;           // [cache+0xd0] +0x744 flags (HeroStateBaseLocal::OnExit 0x119f330)
@@ -58,8 +77,11 @@ struct SwingExitObjects {
 struct SwingOnExitEnv {
   virtual void TrackerEvent(uint32_t id) = 0;  // [[trk+0x48]+0x60] vf+0x50(id, 2, 0.0f)
   virtual float TimeInState() = 0;             // 0x3673d70(drv)
-  // 0x1338550(drv, releaseAuto, &a, &b, &c, &d): momentum stage values for the release angle.
-  virtual bool ReleaseMomentum(bool releaseAuto, float* a, float* b, float* c, float* d) = 0;
+  virtual const SwingMomentumConfig& MomentumConfig() = 0;  // GetHeroSwingConfig([cache+0x80]) +0xda8
+  // 0x3098730(&manualStages or &autoStages).
+  virtual const SwingMomentumStage* MomentumStages(bool releaseAuto) = 0;
+  // 0x1596290(hero component, ClassInfo 0xb6b7710) +0xc; 1 without the component or its data.
+  virtual float MomentumPerk() = 0;
   virtual void TrackerMomentum(float a, float b, float c, float d) = 0;  // 0xf33650(trk, a, b, c, d)
   virtual SwingLoopConfig LoopConfig() = 0;    // 0xf2d780: GetHeroSwingConfig([[trk+0x48]+0x80])
   virtual bool NextIsJump() = 0;               // 0x29ba530(next, ClassInfo HeroStateJumpLocal 0xb247140)
@@ -78,6 +100,10 @@ struct SwingOnExitEnv {
 
 // 0x1330b80 HeroStateSwingLocal::OnExit(drv, next, data) with the base 0x119f330 inlined.
 void SwingDriverOnExit(SwingLocal& s, const SwingExitObjects& o, SwingOnExitEnv& env);
+
+// 0x1338550(drv, releaseAuto, out): tracker momentum stage for the release angle, interpolated between the
+// stages around it. False (out untouched) past the apex, without [cache+0x80], or without stages.
+bool SwingReleaseMomentum(const SwingLocal& s, bool releaseAuto, bool hasPlayer, SwingOnExitEnv& env, float out[4]);
 
 // ---- HeroStateSwing processor (SwingAnimProc, 0x2f0 bytes) ---------------------------------------------
 

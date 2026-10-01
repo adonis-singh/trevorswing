@@ -765,7 +765,14 @@ private:
     // ---- SwingOnExitEnv (driver OnExit 0x1330b80)
 
     void TrackerEvent(uint32_t) override {}
-    bool ReleaseMomentum(bool, float*, float*, float*, float*) override { return false; }  // 0x1338550 not ported
+    // STAND-IN: the tuning snapshot has no momentum stage arrays (HeroSwingConfig +0xdc0/+0xdd0), so zero
+    // stages and no release momentum, as before 0x1338550 was ported.
+    const st::SwingMomentumConfig& MomentumConfig() override {
+        static const st::SwingMomentumConfig none{};
+        return none;
+    }
+    const st::SwingMomentumStage* MomentumStages(bool) override { throw std::runtime_error("no momentum stages"); }
+    float MomentumPerk() override { throw std::runtime_error("no momentum perk"); }
     void TrackerMomentum(float, float, float, float) override {}
     st::SwingLoopConfig LoopConfig() override {
         st::SwingLoopConfig c;

@@ -23,6 +23,8 @@ struct RecordedEnv final : SwingOnExitEnv {
   FrameClock clk;
   size_t cur = 0;
   bool desync = false;
+  SwingMomentumConfig mcfg;
+  std::vector<SwingMomentumStage> stages;
 
   RecordedEnv(const st::Node& c, ts::Checker& chk, const SwingLocal& s, TraversalTrackerExit* trk, uint64_t img)
       : c(c), chk(chk), s(s), trk(trk), img(img) {
@@ -58,16 +60,28 @@ struct RecordedEnv final : SwingOnExitEnv {
   float TimeInState() override {
     return state::TimeInState(st::load<ActorClock>(c.pre_dump("actor"), 0x90), clk.now, s.enterTime);
   }
-  bool ReleaseMomentum(bool releaseAuto, float* a, float* b, float* cc, float* d) override {
-    auto k = take("fn_1338550");
-    if (!k) return false;
-    arg(k, k->pre_regs().rcx, drvAddr, "rcx");
-    arg(k, k->pre_regs().rdx & 0xff, releaseAuto, "dl");
-    *a = st::load<float>(k->post_dump("o1"));
-    *b = st::load<float>(k->post_dump("o2"));
-    *cc = st::load<float>(k->post_dump("o3"));
-    *d = st::load<float>(k->post_dump("o4"));
-    return k->post_regs().rax & 0xff;
+  bool altConfig() const { return st::load<uint8_t>(c.pre_dump("swflag")) != 0; }
+  const SwingMomentumConfig& MomentumConfig() override {
+    mcfg = st::load<SwingMomentumConfig>(c.pre_dump(altConfig() ? "smc1" : "smc0"));
+    return mcfg;
+  }
+  const SwingMomentumStage* MomentumStages(bool releaseAuto) override {
+    const char* label = releaseAuto ? "sma0" : "sms0";
+    int64_t ref = releaseAuto ? mcfg.autoStages : mcfg.manualStages;
+    uint32_t n = releaseAuto ? mcfg.autoCount : mcfg.manualCount;
+    auto d = c.pre_dump(label);
+    if (altConfig() || ref < 0 || c.dump_addr(0, label) != (uint64_t)ref || n * sizeof(SwingMomentumStage) > d.size()) {
+      std::fprintf(stderr, "momentum stages not recorded (%s, frame %llu)\n", label, (unsigned long long)c.frame);
+      std::abort();
+    }
+    stages.resize(n);
+    std::memcpy(stages.data(), d.data(), n * sizeof(SwingMomentumStage));
+    return stages.data();
+  }
+  float MomentumPerk() override {
+    if (cur >= c.kids.size() || c.kids[cur]->name() != "fn_1596290") return 1.0f;
+    auto k = take("fn_1596290");
+    return k->post_regs().rax ? st::load<float>(k->post_dump("perkm")) : 1.0f;
   }
   void TrackerMomentum(float a, float b, float cc, float d) override {
     auto k = take("fn_f33650");
@@ -169,7 +183,7 @@ int main(int argc, char** argv) {
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
     ts::Checker chk{"state_swing_onexit"};
-    st::Tree tree(rec, {"HeroStateSwingLocal_OnExit", "fn_1338550", "fn_f33650", "fn_10f1ed0", "fn_10ece70",
+    st::Tree tree(rec, {"HeroStateSwingLocal_OnExit", "fn_1596290", "fn_f33650", "fn_10f1ed0", "fn_10ece70",
                         "swing_camturn", "fn_f74360", "fn_2a3eea0"});
     for (const st::Node* c : tree.calls("HeroStateSwingLocal_OnExit")) {
       SwingLocal s = st::load<SwingLocal>(c->pre_dump("drv"));

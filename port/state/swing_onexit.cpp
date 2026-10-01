@@ -90,8 +90,9 @@ void SwingDriverOnExit(SwingLocal& s, const SwingExitObjects& o, SwingOnExitEnv&
                        (a.z * m[9] + a.x * m[1]) + (a.y * m[5] + m[13]),
                        (a.z * m[10] + a.x * m[2]) + (a.y * m[6] + m[14])};
     t.releaseVel = s.vel;
-    float ma, mb, mc, md;
-    if (env.ReleaseMomentum(s.releaseAuto, &ma, &mb, &mc, &md) && !s.f729) env.TrackerMomentum(ma, mb, mc, md);
+    float mo[4];
+    if (SwingReleaseMomentum(s, s.releaseAuto, o.traversalConfig, env, mo) && !s.f729)
+      env.TrackerMomentum(mo[0], mo[1], mo[2], mo[3]);
     if (s.f675 && s.mode == 1) TrackerLoop(t, env.LoopConfig());
   }
 
