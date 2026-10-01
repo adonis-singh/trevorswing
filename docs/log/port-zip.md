@@ -45,10 +45,29 @@
   with `harness/hook/specs/zip_perch.spec` (dev/zperch-1 swing_dive Miles, dev/zperch-2 point_launch Peter).
 - HostZip::target runs the perch gather + issue over HostPerch's hunter list 2 (`ZipLedgeWorld` over the LS
   LedgePaths); ported.cpp calls perch_.update, zipTarget, perch_.issue in that order (19bda9f).
-- Next: the entity perch gather 0x11429c0 (reads the skipped entity), a CrestHost in ported.cpp so vf129 gets
-  HostZip::perchTarget; a dev session with the current zip_perch.spec (whole hunter list); run every zip test,
-  zip_lcrest, zip_host and tracker on the next test set (through tools/heavy.sh). Uncovered tracker branches:
+- Crest host side: `ZipCrestLedges` (zip.h) answers CrestHost/LedgeCrestHost from HostZip and the LS paths;
+  `tests/zip/crest_host_test.cpp` drives it over HostPerch with a block world per roof edge. The ported.cpp /
+  air.cpp wiring is a patch against cfdb9be in `data/scratch/port-zip/wiring/crest-wiring.patch` (copies of the
+  four files next to it; `WIRING=1 mybuild.sh tse_game` builds with them), waiting for swing-host's files.
+- Next: apply the crest wiring once swing-host's ported.cpp/air.cpp are committed; a dev session with the
+  current zip_perch.spec (whole hunter list); run every zip test, zip_lcrest, zip_host and tracker on the next
+  test set (through tools/heavy.sh). 0x11429c0 is parked (webzip.md 3.4: no hosted reader). Uncovered tracker branches:
   the +0x76c fall-mode lock, FallMomentum's long branch (+0xc04/+0xc0c).
+
+## 2026-10-01 11:20 — Crest host side, crest_host, wiring patch
+
+- 8db17a3: RE of the near-ledge gather 0x11429c0 (webzip.md 3.4); not ported, its readers (HTM vf213-218) are
+  states the host does not run.
+- c57bd9e: `ZipCrestLedges` (PerchTarget = HostZip::perchTarget, PerchZipPoint 0x1393920, Ledge 0xfa5300 via
+  ledge::SetRef, Clip false) and crest_host: every 7th LS roof edge, both sides, ledge 1 or 4.5 m up, early
+  release or not; 5176 scenarios / 67,511 frames: 690 ledge crests from vf129, 1350 slings (683 end in a ledge
+  crest, 667 in the exit jump), all 1373 ledge crests reach their Jump within 0.365 m of the end height, every
+  crested record on its path, bytes equal over two runs. With HTM +0x7d0 bit 12 and no early release vf129
+  offers only the ledge crest (> 2 m up) or the point launch (< 4 m), so a low ledge never slings then.
+- The perch builder 0x114f6c0 runs only with tracker +0x76f bit 5 (tracker frame "exert", HTM +0x7d0 bits);
+  the issue's wall sweeps (flag 4) must hit, so a world without geometry never yields a type-2 record.
+- 2e6a2a9: ZipState::LedgeCrest (0xb2383e0; parent HeroStateJumpBase 0xb245fb0, so the re-zip manager takes
+  its default branch).
 
 ## 2026-10-01 10:30 — Context inputs from the host, skipped entity, perch wiring
 
