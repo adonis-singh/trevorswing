@@ -23,16 +23,39 @@ struct BeamWalkConfig {
   float sideWalkoffInputTime;     // +0x170 seconds of side input before the walk-off
 };
 
-// The processor fields the Local reads (0x119f3f0 returns it).
+// HeroStateBeamIdle processor fields (+0x10 actor; the Local reads it through 0x119f3f0).
 struct BeamIdleProc {
-  uint8_t base[0x118];
+  uint8_t base[0x100];
+  uint64_t ref;        // +0x100 the perched LedgeRef (ledge::Entry*)
+  uint8_t f108[0x10];
   ledge::Entry other;  // +0x118 a second beam (the one 0x1204860 can move to)
-  uint8_t f15c[0x48];
+  uint8_t f15c[0x34];
+  float fallSpeed;     // +0x190 vertical speed while dropping onto the beam point
+  uint8_t f194[8];
+  float holdDist;      // +0x19c the hero stays put while the beam point is closer (request +0x40, 0 after a move)
+  uint8_t f1a0[4];
   int32_t mode;        // +0x1a4
-  uint8_t flags;       // +0x1a8 bit 3: charge-jump type 0x1c, else 3
+  uint8_t flags;       // +0x1a8 bit 2: snap to the point this frame, bit 3: charge-jump type 0x1c, else 3
 };
-static_assert(offsetof(BeamIdleProc, other) == 0x118 && offsetof(BeamIdleProc, mode) == 0x1a4 &&
-              offsetof(BeamIdleProc, flags) == 0x1a8);
+static_assert(offsetof(BeamIdleProc, ref) == 0x100 && offsetof(BeamIdleProc, other) == 0x118 &&
+              offsetof(BeamIdleProc, fallSpeed) == 0x190 && offsetof(BeamIdleProc, holdDist) == 0x19c &&
+              offsetof(BeamIdleProc, mode) == 0x1a4 && offsetof(BeamIdleProc, flags) == 0x1a8);
+
+// The engine calls of the BeamIdle motion 0x12099b0, in the order it makes them.
+struct BeamIdleMotionEnv {
+  // 0x3535670(EntityHandle_Resolve(handle), &p): how far the entity's platform moved p this frame (0 without one).
+  virtual Vec3 PlatformMotion(uint64_t handle, const Vec3& p) = 0;
+  // 0x35357e0(EntityHandle_Resolve(handle)) and its vf+0x70(&q, &p, -1): false without a platform.
+  virtual bool PlatformTurn(uint64_t handle, const Vec3& p, Quat* q) = 0;
+  virtual Mat4 Actor() = 0;  // [[proc+0x10]] (identity 0xa019980 without one)
+  virtual void HeroMove(const Vec3& disp, const Vec3& facing) = 0;  // HeroState_Move 0x119e880(proc, &d, &f, 0)
+};
+
+// 0x12099b0(proc, dt), the first step of the update 0x1209580: moves the hero toward the beam point (platform
+// motion taken out) at 4 m/s, dropping under 30 m/s^2 gravity from at least 4 m/s when above it (all at once
+// with flags bit 2, which it clears), facing along the beam tangent (platform turn taken out) the way the hero
+// faces (flags bit 3: the hero's own facing). No move while the point is within holdDist.
+void BeamIdleMotion(BeamIdleProc& p, const ledge::Entry& ref, float dt, BeamIdleMotionEnv& env);
 
 struct BeamIdleLocal {
   uint8_t base[0x140];  // HeroStateBaseLocal: +0x10 actor, +0x110 TM, +0x128 HeroPointerCache

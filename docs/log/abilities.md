@@ -9,7 +9,7 @@ Ported in `port/state/beam.cpp` / `port/include/msm2/state_beam.h`, RE notes in 
   checks, 0 mismatches (1,741 vf218 calls, 101 perch records, all rejected: the takes have no perch landing).
 - PerchEnterLocal CheckTransitions 0x134e2e0 and jump-out 0x134e780: replayed in `state_perch_transition`
   (pc_pel_check); no recording has the callee hooks yet (perch.spec 9cfd7e27 came after the 22:53 set started).
-- PerchEnter target 0x134d2e0, AtTarget 0x134d5d0 and update 0x134d700: `state_perch_enter_oracle`, 1,000,000
+- PerchEnter target 0x134d2e0, AtTarget 0x134d5d0 and update 0x134d700: `state_beam_oracle` (was state_perch_enter_oracle), 1,000,000
   random cases each against the exe, 0 mismatches; six mutations caught (perch.md).
 - PerchEnter OnEnter 0x134ca10 + setup 0x134cda0: same oracle, 1,000,000 cases, 0 mismatches; eight of nine
   mutations caught (the ninth, > vs >= in the +0x1d6 test, needs exact float equality).
@@ -22,6 +22,8 @@ set sessions with a PerchEnter: air_tricks, low_swings, peter_zip_wings, swing_d
   and the type-3 selection 0x11486e0: `port/zip/near_ledge.cpp`, exe oracle `zip_near_ledge_oracle` 1,000,000
   cases each, 0 mismatches. 22 mutations caught (thresholds, kind filters, standing skip, slot keep test, crawl
   cap, tilt offset, 1e-15 straight-back case, issued flag). docs/re/webzip.md 3.4.
+- BeamIdle motion 0x12099b0 (`BeamIdleMotion`): `state_beam_oracle` 1,000,000 cases, 0 mismatches, 16/17
+  mutations (survivor NaN-only). perch.md "BeamIdle motion".
 
 Next: HANDOFF to swing-host: HostZip::target runs GatherNearLedges (hunter list 5, NearLedgeWorld::Handle) before
 GatherPerches, clears NearLedges and the slots with the pool, runs IssueNearPerchSweeps; Tm6d0 in air_exit.cpp ->

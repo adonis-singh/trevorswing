@@ -27,6 +27,65 @@ bool BeamJumpDir(const BeamIdleLocal& L, const ledge::Entry& ref, Vec3* out) {
   return w < 0.99f;
 }
 
+void BeamIdleMotion(BeamIdleProc& p, const ledge::Entry& ref, float dt, BeamIdleMotionEnv& env) {
+  const Vec3 shift = env.PlatformMotion(ref.handle, ref.point);
+  const sf Px = sf(ref.point.x) - shift.x, Py = sf(ref.point.y) - shift.y, Pz = sf(ref.point.z) - shift.z;
+  Vec3 D = ref.tangent;
+  Quat q;
+  if (env.PlatformTurn(ref.handle, ref.point, &q)) {
+    const sf nx = -q.x, ny = -q.y, nz = -q.z, w = q.w;
+    const sf k = sf(1.0f) / ((ny * ny + nx * nx) + (nz * nz + w * w));
+    D = Rotate(ref.tangent, {float(nx * k), float(ny * k), float(nz * k), float(k * w)});
+  }
+  const Mat4 a = env.Actor();
+  const Vec4 &f = a.r[2], &pos = a.r[3];
+  const sf dx = Px - pos.x, dy = Py - pos.y, dz = Pz - pos.z;
+  Vec3 facing{f.x, f.y, f.z};
+  if (!(p.flags & 8)) {
+    const sf s = sf(0.0f) <= (sf(f.x) * D.x + sf(f.y) * D.y) + sf(f.z) * D.z ? sf(1.0f) : sf(-1.0f);
+    facing = {float(s * D.x), float(s * D.y), float(s * D.z)};
+  }
+  const sf ax = fabs_bits(dx), ay = fabs_bits(dy), az = fabs_bits(dz);
+  sf nx = dx, nz = dz;
+  const sf m1 = fmax_sse(fmax_sse(az, sf(0.0f)), ax);
+  if (m1 > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m1;
+    const sf zs = inv * dz, xs = inv * dx;
+    const sf r = sf(1.0f) / sqrt_ss(zs * zs + xs * xs);
+    nx = r * xs, nz = r * zs;
+  }
+  const sf m2 = fmax_sse(az, ax);
+  const sf inv2 = sf(1.0f) / m2;
+  const sf a2 = inv2 * dz, b2 = inv2 * dx;
+  const sf horiz = sf(0.0f) < m2 ? sqrt_ss(a2 * a2 + b2 * b2) * m2 : sf(0.0f);
+  const sf step = sf(dt) * sf(4.0f);
+  sf mx, my, mz;
+  if (p.flags & 4) {
+    mx = nx * horiz, mz = nz * horiz, my = dy;
+  } else {
+    const sf h = fmin_sse(step, horiz);
+    mx = nx * h, mz = h * nz;
+    const sf v = fmin_sse(ay, step);
+    my = sf(0.0f) <= dy ? v : -v;
+    if (!(dy >= sf(0.0f))) {
+      const sf g = fmin_sse(sf(p.fallSpeed) - sf(dt) * sf(30.0f), sf(-4.0f));
+      my = fmax_sse(g * dt, dy);
+      p.fallSpeed = float(my / dt);
+    }
+  }
+  const sf m3 = fmax_sse(fmax_sse(ay, az), ax);
+  const sf inv3 = sf(1.0f) / m3;
+  const sf xs = inv3 * dx, ys = inv3 * dy, zs = inv3 * dz;
+  const sf dist = sf(0.0f) < m3 ? sqrt_ss((ys * ys + xs * xs) + zs * zs) * m3 : sf(0.0f);
+  Vec3 disp{0.0f, 0.0f, 0.0f};
+  if (!(sf(p.holdDist) > dist)) {
+    disp = {float(mx), float(my), float(mz)};
+    p.holdDist = 0.0f;
+  }
+  env.HeroMove(disp, facing);
+  p.flags &= ~4;
+}
+
 bool BeamIdleCheckTransitions(BeamIdleLocal& L, const ledge::Entry& ref, BeamIdleCheckEnv& env) {
   bool ready = env.Ready();
   env.Inputs(L.actorBlock, &L.stickDir, &L.stickMag);

@@ -97,7 +97,7 @@ move yet).
 CheckTransitions with their callees. The 23:17 takes: 1,741 vf218 calls, 101 perch records, all rejected; 3,704
 checks, 0 mismatches. No perch landing in them, so the requests and PerchEnter wait for a set with perch.spec 9cfd7e27.
 
-`state_perch_enter_oracle` (tests/state/perch_enter_oracle.cpp): the exe's 0x134d2e0, 0x134d5d0 and 0x134d700 (engine
+`state_beam_oracle` (tests/state/beam_oracle.cpp): the exe's 0x134d2e0, 0x134d5d0 and 0x134d700 (engine
 calls stubbed) against the port, 1,000,000 random cases each (update: 339,958 clip-driven, 329,397 ballistic,
 330,645 move toward), 0 mismatches. Mutations caught: Opposed branch skipped 64,986 / 200,000, 0.011 m 37, speed
 floor 2.1 4,729, Across inverted 39,161, no height clamp 29,220, +0x1d6 ignored 9,809. OnEnter with the setup
@@ -105,6 +105,26 @@ floor 2.1 4,729, Across inverted 39,161, no height clamp 29,220, +0x1d6 ignored 
 counts and the z-bias. Mutations caught per 200,000: speed floor 25 5,725, 2.9T clamp 1,576, 1.2 avg 102,407, dy > 0
 8,677, rate floor 0.06 364, no 1e30 53,846, +0x4f ignored 90,160, +0x4e ignored 31,733.
 
+## BeamIdle motion 0x12099b0 (ported, `BeamIdleMotion`)
+
+The first step of the update 0x1209580(proc, dt), before the hand-pose ray (`UpdateHandPoses`, a ray from the
+hero toward the hands when flags bits 5 and 3 are set and bit 7 clear). With ref = [proc+0x100]:
+- P = ref point minus 0x1203770's platform motion 0x3535670(entity, point) (0 without a platform component);
+  D = ref tangent, through 0x12037e0 rotated by the inverse of the platform's turn (0x35357e0(entity) vf+0x70(&q,
+  &point, -1), q conjugated over its squared norm, Rotate 0x31297d0) when there is a platform.
+- facing = the hero's forward (row 2); unless flags bit 3, D signed to agree with it (0 <= forward . D).
+- d = P - hero position. Flags bit 2: the whole XZ distance and dy at once. Otherwise XZ toward P at most 4 dt and
+  dy at most 4 dt; when P is below the hero (!(dy >= 0)), dy = max(min(+0x190 - 30 dt, -4) dt, dy) and +0x190 =
+  that / dt (a fall from at least 4 m/s under 30 m/s^2 that stops at the point).
+- No move while +0x19c (request +0x40) > |d|; the first move zeroes +0x19c. HeroState_Move 0x119e880(proc,
+  &disp, &facing, 0), then flags bit 2 is cleared.
+
+`state_beam_oracle` BeamIdle section: 1,000,000 random cases (210,475 held, 594,892 dropping, 300,014 with a
+platform turn), 0 mismatches against the exe with 0x3535670 / 0x35357e0 / 0x119e880 stubbed; 16 of 17 mutations
+caught (the survivor drops the max with 0 in the XZ normalize, which only matters for NaN).
+
 ## Not ported
 
-RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, the BeamIdle processor (OnEnter, update, vfb8), BeamMove, BeamIdleChargeJump vf12.
+RefreshSides 0x1203c30 (ledge walks 0xfa9740 / 0xfa9610 -> 0xfa91e0), NextBeam, the rest of the BeamIdle
+processor (OnEnter 0x1208350, the hand-pose ray in 0x1209580, vfb8 0x1208ab0: animation graph and IK), BeamMove,
+BeamIdleChargeJump vf12.

@@ -1,11 +1,13 @@
-// Oracle test of the HeroStatePerchEnter processor functions (port/state/beam.cpp): the target 0x134d2e0, the
-// at-target test 0x134d5d0, OnEnter 0x134ca10 with its setup 0x134cda0, and the update 0x134d700. The exe runs on a
+// Oracle test of the HeroStatePerchEnter and HeroStateBeamIdle processor functions (port/state/beam.cpp): the
+// PerchEnter target 0x134d2e0, at-target test 0x134d5d0, OnEnter 0x134ca10 with its setup 0x134cda0 and update
+// 0x134d700, and the BeamIdle motion 0x12099b0 with its platform helpers 0x1203770 / 0x12037e0. The exe runs on a
 // fake processor, actor, graph, clip instance and mover; its engine calls (0x1203340 ledge point, the clip probe,
 // events and requests, the layer 0 instance lookup, 0x28cbd60 root motion, the mover, 0x28cc750 / 0x28ce590 clip
-// time and rate) go to stubs that answer and record, and the port runs on the same random poses, points, requests,
-// processor states and answers. Needs the game files.
+// time and rate, the platform queries 0x3535670 / 0x35357e0, HeroState_Move 0x119e880) go to stubs that answer and
+// record, and the port runs on the same random poses, points, requests, processor states and answers. Needs the
+// game files.
 //
-//   state_perch_enter_oracle [cases]
+//   state_beam_oracle [cases]
 #include <immintrin.h>
 
 #include <cmath>
@@ -182,6 +184,59 @@ struct PortEnv final : PerchEnterEnv {
   void SetAnimRate(float r) override { rate = r, rateCalls++; }
 };
 
+// BeamIdle: proc +0x10 actor, +0x100 ref; the perched entity and its platform.
+alignas(16) uint8_t g_beam[0x1b0];
+alignas(16) ledge::Entry g_beamRef;
+alignas(16) uint8_t g_ent[0x100];
+struct Beam {
+  Vec3 shift;  // 0x3535670
+  bool turns;
+  Quat q;      // platform vf+0x70
+  Vec3 disp, facing;
+  int resolveCalls, shiftCalls, turnCalls, moveCalls;
+} g_b;
+void* g_platVt[0x20];
+void* g_plat[1] = {g_platVt};
+
+MSABI const void* s_resolve(const uint64_t* h) {
+  if (*h != g_beamRef.handle) std::abort();
+  g_b.resolveCalls++;
+  return g_ent;
+}
+MSABI Vec3* s_shift(Vec3* out, const void* ent, const Vec3* p) {
+  if (ent != g_ent || !same(p, &g_beamRef.point, 12)) std::abort();
+  *out = g_b.shift;
+  g_b.shiftCalls++;
+  return out;
+}
+MSABI const void* s_platform(const void* ent) {
+  if (ent != g_ent) std::abort();
+  return g_b.turns ? g_plat : nullptr;
+}
+MSABI Quat* s_turn(const void* plat, Quat* out, const Vec3* p, int32_t frame) {
+  if (plat != g_plat || !same(p, &g_beamRef.point, 12) || frame != -1) std::abort();
+  *out = g_b.q;
+  g_b.turnCalls++;
+  return out;
+}
+MSABI void s_move(const void* proc, const Vec3* disp, const Vec3* facing, uint32_t flag) {
+  if (proc != g_beam || flag) std::abort();
+  g_b.disp = *disp, g_b.facing = *facing;
+  g_b.moveCalls++;
+}
+
+struct BeamEnv final : BeamIdleMotionEnv {
+  Vec3 disp{}, facing{};
+  int moves = 0;
+  Vec3 PlatformMotion(uint64_t, const Vec3&) override { return g_b.shift; }
+  bool PlatformTurn(uint64_t, const Vec3&, Quat* q) override {
+    *q = g_b.q;
+    return g_b.turns;
+  }
+  Mat4 Actor() override { return g_xform; }
+  void HeroMove(const Vec3& d, const Vec3& f) override { disp = d, facing = f, moves++; }
+};
+
 // A random pose and perch: forward mostly level, the target point near the actor.
 void random_case(Rng& r, Vec3* f178, Vec3* f188) {
   Vec3 fwd = unit(r);
@@ -227,6 +282,12 @@ int main(int argc, char** argv) {
   o.exe.patch_jump(0x28c7080, (const void*)&s_request);
   o.exe.patch_jump(0x13daca0, (const void*)&s_actorEnter);
   o.exe.patch_jump(0x2cf6400, (const void*)&s_bias);
+  o.exe.patch_jump(0x34d2d20, (const void*)&s_resolve);
+  o.exe.patch_jump(0x3535670, (const void*)&s_shift);
+  o.exe.patch_jump(0x35357e0, (const void*)&s_platform);
+  o.exe.patch_jump(0x119e880, (const void*)&s_move);
+  g_platVt[0x70 / 8] = (void*)&s_turn;
+  const auto beamMotion = o.fn<MSABI void (*)(void*, float)>(0x12099b0);
   g_moverVt[0x80 / 8] = (void*)&s_moverVel;
   const auto onEnter = o.fn<MSABI void (*)(void*, const void*)>(0x134ca10);
   const Mat3 identity{{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}};
@@ -241,7 +302,9 @@ int main(int argc, char** argv) {
   std::memcpy(g_proc + 0x100, &ref, 8);
   std::memcpy(g_cache + 0x50, &graph, 8);
   std::memcpy(g_cache + 0xf8, &mover, 8);
+  const uint64_t beamRef = (uint64_t)&g_beamRef;
   Rng r(1);
+  long beamFailed = 0, beamHeld = 0, beamDrops = 0, beamTurns = 0;
   long targetFailed = 0, updateFailed = 0, opposed = 0, at = 0;
   long modes[3] = {}, rated = 0, enterFailed = 0, entered = 0, snapped = 0;
   for (long n = 0; n < cases; n++) {
@@ -365,7 +428,57 @@ int main(int argc, char** argv) {
                    g_w.up.y, g_w.up.z, env.up.x, env.up.y, env.up.z, same(g_proc, &p, sizeof p) ? "same" : "differs",
                    same(&g_w.rot, &env.rot, sizeof env.rot) ? "same" : "differs", g_w.pathCalls, g_w.rootCalls,
                    g_w.rateCalls, env.rateCalls);
+
+    // BeamIdle motion: the beam point near the hero (often within one step, often below), platform motion and
+    // turn, the processor's fall speed, hold distance and flags.
+    {
+      for (uint8_t& b : g_beam) b = uint8_t(r.next());
+      std::memcpy(g_beam + 0x10, &actor, 8);
+      std::memcpy(g_beam + 0x100, &beamRef, 8);
+      const Vec4& hp = g_xform.r[3];
+      const float reach = r.chance(30) ? r.uni(0, 0.1f) : r.uni(0, 3);
+      const float dy = r.chance(10) ? 0.0f : r.chance(30) ? r.uni(-0.05f, 0.05f) : r.uni(-3, 1);
+      const Vec3 dir = Norm({r.uni(-1, 1), 0.0f, r.uni(-1, 1)});
+      g_beamRef = {};
+      g_beamRef.point = r.chance(5) ? Vec3{hp.x, hp.y, hp.z}
+                                    : Vec3{hp.x + dir.x * reach, hp.y + dy, hp.z + dir.z * reach};
+      g_beamRef.tangent = r.chance(70) ? Norm({r.uni(-1, 1), 0.0f, r.uni(-1, 1)}) : unit(r);
+      g_beamRef.handle = r.next();
+      g_b.shift = r.chance(50) ? Vec3{} : Vec3{r.uni(-0.2f, 0.2f), r.uni(-0.2f, 0.2f), r.uni(-0.2f, 0.2f)};
+      g_b.turns = r.chance(30);
+      const float qs = r.chance(50) ? 1.0f : r.uni(0.9f, 1.1f);
+      const Quat q = AxisAngle(unit(r), r.uni(-0.5f, 0.5f));
+      g_b.q = {q.x * qs, q.y * qs, q.z * qs, q.w * qs};
+      BeamIdleProc bp;
+      std::memcpy(&bp, g_beam, sizeof bp);
+      bp.fallSpeed = r.chance(30) ? 0.0f : r.uni(-20, 0);
+      bp.holdDist = r.chance(60) ? 0.0f : r.uni(0, 3);
+      if (r.chance(3)) {
+        g_beamRef.point = {hp.x + 1.0f, hp.y, hp.z};
+        g_b.shift = {};
+        bp.holdDist = 1.0f;
+      }
+      const float bdt = r.uni(0.008f, 0.05f);
+      std::memcpy(g_beam, &bp, sizeof bp);
+      g_b.resolveCalls = g_b.shiftCalls = g_b.turnCalls = g_b.moveCalls = 0;
+      beamMotion(g_beam, bdt);
+      BeamEnv env;
+      BeamIdleMotion(bp, g_beamRef, bdt, env);
+      const bool ok = same(g_beam, &bp, sizeof bp) && g_b.moveCalls == 1 && env.moves == 1 &&
+                      g_b.resolveCalls == 2 && g_b.shiftCalls == 1 && g_b.turnCalls == int(g_b.turns) &&
+                      same(&g_b.disp, &env.disp, 12) && same(&g_b.facing, &env.facing, 12);
+      beamHeld += env.disp.x == 0.0f && env.disp.y == 0.0f && env.disp.z == 0.0f;
+      beamDrops += !(bp.flags & 4) && g_beamRef.point.y - g_b.shift.y < hp.y;
+      beamTurns += g_b.turns;
+      if (!ok && beamFailed++ < 10)
+        std::fprintf(stderr, "case %ld beam motion: disp exe (%a %a %a) port (%a %a %a), facing exe (%a %a %a) port "
+                     "(%a %a %a), proc %s\n", n, g_b.disp.x, g_b.disp.y, g_b.disp.z, env.disp.x, env.disp.y,
+                     env.disp.z, g_b.facing.x, g_b.facing.y, g_b.facing.z, env.facing.x, env.facing.y, env.facing.z,
+                     same(g_beam, &bp, sizeof bp) ? "same" : "differs");
+    }
   }
+  std::printf("beam idle motion: %ld cases (%ld held, %ld dropping, %ld platform turns), %ld mismatches\n", cases,
+              beamHeld, beamDrops, beamTurns, beamFailed);
   std::printf("perch enter target: %ld cases (%ld with the processor up down, %ld at target), %ld mismatches\n", cases,
               opposed, at, targetFailed);
   std::printf("perch enter OnEnter: %ld cases (%ld with the flight set up, %ld snapping), %ld mismatches\n", cases,
@@ -373,5 +486,5 @@ int main(int argc, char** argv) {
   std::printf("perch enter update: %ld cases (%ld clip-driven, %ld ballistic, %ld move toward; %ld rate resets), "
               "%ld mismatches\n",
               cases, modes[0], modes[1], modes[2], rated, updateFailed);
-  return targetFailed || enterFailed || updateFailed;
+  return targetFailed || enterFailed || updateFailed || beamFailed;
 }
