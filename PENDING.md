@@ -89,11 +89,11 @@ Test set: 18 sessions, 15 Miles (midtown save) and 3 Peter (`corners_turns`, `hi
 | Swing-fail dive | ported | dev exact, 1 recorded dive |
 | Dive (player) | ported | dev exact except the diving branch (not recorded) |
 | Loop-de-loop | ported | difftests exact on the 18-session set, waits for the Feel side-by-side; inside the swing tick (+0x674 from TD 0x200, facing mode 4, swing mode 2): swing tests 0 mismatches on the 18-session test set (testset/swing_dive loop active) and dev dive1/dive5 (loop completed); `swing_motion_variants` loop / loop done on every session |
-| Web wings | ported | dev exact: per-frame update 0x143fbe0 replayed whole with every step, look-ahead probe issue 0x146ca60 and collider read 0x146d3b0 (dev/port-abilities-wings4: 320 frames whole, 320 issues, 9280 probe reads, 48,898 checks, 0 mismatches). OnEnter 0x14370c0, OnExit 0x1437f10, CheckTransitions 0x14378d0 + landing 0x143d9d0 ported, waiting for dev wings6. Volumes trap (none in LS). Test-set spec `abilities_web_wings.spec` + session `web_wings` wait for the next re-record (`docs/re/abilities/web-wings.md`) |
+| Web wings | ported | dev exact on wings4 + wings6 (`abilities_web_wings` 189,167 checks, 0 mismatches): per-frame update 0x143fbe0 whole and per step, probe issue 0x146ca60, collider read 0x146d3b0, OnEnter 0x14370c0 (5), OnExit 0x1437f10 (5), CheckTransitions 0x14378d0 + landing 0x143d9d0 (874 checks, 5 taken). Glide start 0x1120960 + input test 0x1138ee0 + deploy velocity 0x1135b90 ported, replay waits for dev wings7. GTA host `msm2host/wings.{h,cpp}` (HostWings, tuning `wings_tuning.py`), offline check `abilities_wings_host` waits for wings7; plugin integration pending (swing-host). Volumes trap (none in LS). Test-set spec `abilities_web_wings.spec` + session `web_wings` wait for the next re-record (`docs/re/abilities/web-wings.md`) |
 | Air tricks | located | 0x1133780 |
 | Wall run | located | 0x1127070 |
 | Wall crawl | located | 0x1122ad0; camera mode 2 ported |
-| Pole swing | located (partial) | entry not found statically |
+| Pole swing | not needed | unused in MSM2: no requester in code (the only HTM caller of the pole-type LedgePath query, 0x113ed30, requests FlyToPerch/BeamIdle) and 0 entries in 63 recordings (`docs/re/abilities/pole-swing.md`) |
 | Swing kick | located (partial) | combat system |
 | Wind tunnels / slipstreams | located | no authored data in GTA |
 | Skill-tree upgrades | located | constants only |

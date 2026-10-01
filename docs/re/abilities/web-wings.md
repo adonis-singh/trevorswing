@@ -3,10 +3,13 @@
 Status: glide driver ported in `port/abilities/web_wings.cpp` (`msm2::abilities`, header
 `port/include/msm2/abilities_web_wings.h`): per-frame update 0x143fbe0 with every step, look-ahead probe
 issue 0x146ca60, collider read 0x146d3b0, OnEnter 0x14370c0, OnExit 0x1437f10, CheckTransitions 0x14378d0
-with the glide landing 0x143d9d0. Test `tests/abilities/web_wings_test.cpp` (`abilities_web_wings`): whole
-frames, each step on its own, every probe issue, entry, exit and transition check replayed against the
-recording. Spec: `re/specs/abilities/web_wings.spec` (copy in `harness/hook/specs/testset/`). Updraft,
-push, view and wind volumes and the wingsuit volume are MSM2 content: the port traps when one is found.
+with the glide landing 0x143d9d0, and the glide start: TransitionWingsuitGlide 0x1120960 with its input test
+0x1138ee0 and deploy velocity 0x1135b90. Test `tests/abilities/web_wings_test.cpp` (`abilities_web_wings`):
+whole frames, each step on its own, every probe issue, entry, exit, transition check, input test and glide
+start replayed against the recording (recorded answers in `tests/abilities/web_wings_rec.h`); dev wings4 +
+wings6: 189,167 checks, 0 mismatches; the glide start needs dev wings7 (hooks added after wings6). Spec:
+`re/specs/abilities/web_wings.spec` (copy in `harness/hook/specs/testset/`). Updraft, push, view and wind
+volumes and the wingsuit volume are MSM2 content: the port traps when one is found. GTA host: see "Host".
 
 Player text: Web Strike in the air toggles web wings, or hold Swing and tap Web Strike (hold mode).
 
@@ -25,6 +28,26 @@ HTM slot 141 (+0x468) TransitionWingsuitGlide 0x1120960. Callers: HeroStateJumpL
   `+0x3f8`), 0x8 no ground probe, 0x10 ignores `+0xae5`, 0x20 anim 0xecdcf64e `Wingsuit_Slipstream_Outro`.
 - Requests HeroStateWingsuitGlide (0xb25ffc0), consumes `kRoll` and `kWingsuit`. With setting 0x5a it
   sets `+0xae6 = 1` and `+0xaec = 0.7`.
+- Input test details (port `WingsInputTest`): a buffered request (`+0xae0` nonzero with the caller's flag
+  2) passes first. Press: with setting 0x5a `kWingsuit` pressed within 0.2 s, else `kSwing` held and
+  `kWingsuit` held (a tap in input mode 1). With `+0xb01` only the press and the ability table count. In any
+  air state (Actor_FindComponent) the test fails while HTM `+0x802` bit 0 is set and speed `+0x7ec` ≤ 30.
+  HeroStateAirDodge (vtable 0x5452698): the height gate min(ground distance mover `+0x444` (1e30 without
+  ground, `+0x278`), mover `+0x6e0`) > 12, or > 24 with `+0x801` bit 6 and `+0x7ec` > 16; fails with
+  `+0x802` bit 1. Jump/Fall (vtables 0x5446ac8 / 0x5454c48): time in state > 0.1 and air time (vf +0xe0
+  0x12dce10: JumpLocal `+0x3a8 > 0 ? min(+0x3a8, +0x3a4) : +0x3a4`) above 1.25 with `+0x801` bit 6, else
+  above k·0.35 + 0.4 with k = 0 near a dropoff (0xf0c150(8, 8)), else 1 − LinearStep(mover `+0x6e0`, 2, 8).
+  A push volume forces the gates true; an updraft volume skips them. Finally the ability table (0x1048c50
+  entries 0x13, 0xe, 6, 4, 7, stride 0x34 at `[[tm+0x658]+0x128]+0xbaa4`) must have none busy (state 0x1e /
+  0x25 with flag bit 2).
+- Deploy velocity 0x1135b90 (flag 8 clear): horizontal speed from HTM `+0x7a8`, camera direction from HTM
+  `+0x740/+0x748`, the stick (HTM `+0x79c`) reflected about the camera when it points back,
+  StickTurnDirection 0xf415c0, two angle blends (`sat(angle · 2.29183 − 0.8)`), slerp between the velocity
+  direction and the turned one, length max(speed, 0.5), plus the HTM vertical velocity; blend 2 (0 when the
+  blend factor is below 1e-4) goes to TransitionData `+0x38`.
+- TransitionData: `+4` = 0x44, `+0x23` HTM `+0x7d0` bit 28, `+0x24` anim, `+0x28` velocity, `+0x34` forced
+  deploy value, `+0x38` blend, `+0x3c` tracker `+0x3f8` (flag 4), `+0x40/+0x41/+0x42` flag bits 0, 2, 3. On a
+  refused start `+0xae0` and `+0xae4` are cleared.
 
 ## States
 
@@ -259,6 +282,32 @@ Web wings themselves (glide, dive, steer, stall) need none of these.
 - Plain gliding: nothing beyond ground height (0x800) and look-ahead collision (async line tests against
   the world). With no updraft volume, 0x143b1f0 takes its early-out branch and 0x1442b80 leaves the push
   fields at zero; wind (0x143c3a0) and slipstreams (0x14414f0) likewise find nothing.
+
+## Host
+
+`gta/plugin/src/msm2host/wings.{h,cpp}` (`HostWings`, native-free, built into the plugin and testable on
+Linux). Frame order measured in dev wings6 (874 glide frames):
+
+- start frame: the air or swing CheckTransitions calls TransitionWingsuitGlide → `start()` (0x1120960 +
+  OnEnter 0x14370c0 in the same frame) → `update()` → the host applies the displacement → `issue()`.
+- glide frame: `check()` (CheckTransitions, OnExit inside when it leaves) → `update()` → move → `issue()`.
+- The look-ahead sweeps are issued after the move, from the moved actor position (862 of 874 issue
+  transforms differ from the update's).
+
+Host answers: configs, perk data, clip data, anim params and settings from `data/gta/tuning/wings.twt`
+(`gta/plugin/tools/wings_tuning.py`, format TSWNG001, snapshot of dev wings5/6); updraft, push and view
+volumes, wind and the high-altitude zone are absent; the slipstream sample 0x102c870 returns its input (it
+did on all 2622 calls in wings6); the TM writes 0x113a530, 0x113a610, 0x113a520 go to the shared HTM; the
+enter time sits at driver `+0xe0` as in MSM2's State base; the ability table is idle and setting 0x5a is 0.
+STAND-INs: camera leveling and shakes, audio, render parameters, rewards, events, dodge. Sweeps resolve at
+issue time through `World::sweep`. The rest comes from the host through `WingsHost` (input, anim graph
+phase, air state, dropoff hunter, swing tracker carry, landing prediction, exit states).
+
+Offline check `tests/abilities/wings_host_test.cpp` (`abilities_wings_host`): one HostWings chained over
+each session, every recorded glide start, check, update and issue in order; the WingsHost side and the live
+HTM regions come from the recording, each sweep is checked against the game's and answered with the hit
+the game's collider read for it the next frame; the driver is compared after each call with pointer and
+handle words masked. Needs the glide start hooks (dev wings7 or later).
 
 ## Porting order
 

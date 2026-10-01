@@ -1,7 +1,7 @@
 # Pole swing
 
-Status: partial. States, per-frame function, exit and config are located; the entry (who requests the
-state) is not found statically. Spec: `re/specs/abilities/pole_swing.spec` (records the return address
+Status: unused in MSM2 as far as code and recordings show. States, per-frame function, exit and config are
+located; nothing requests the state (see "Entry"). Spec: `re/specs/abilities/pole_swing.spec` (records the return address
 of the state's OnEnter to find the requester at runtime).
 
 The hero grabs a horizontal pole (flag pole, scaffold bar), swings around it and releases over or under.
@@ -37,6 +37,10 @@ The hero grabs a horizontal pole (flag pole, scaffold bar), swings around it and
   runtime) or unused in MSM2. The swing physics doc (`docs/re/swing-physics.md`) calls swing field
   `+0x674` "pole-swing active", but that byte is set from TransitionData flag 0x200, which is the
   SwingLoopPerk loop flag (see `loop-de-loop.md`), not this state.
+- The LedgePath query with the pole type test (`+0x5f == 4`) is 0xf9e500. Its only HTM caller, 0x113ed30,
+  requests HeroStateFlyToPerch 0xb24cf80 and HeroStateBeamIdle 0xb237840, not HeroStatePoleSwing
+  (2026-10-01). With no requester in code and 0 entries in 63 recordings, pole swing is treated as unused
+  in MSM2: nothing to port unless a recording with `pole_swing.spec` shows an entry.
 
 ## Config
 
