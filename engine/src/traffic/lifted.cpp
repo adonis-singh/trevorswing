@@ -1,6 +1,7 @@
 // GTA traffic AI functions translated instruction by instruction (lifted/*.inc, regenerate with
-// engine/tools/traffic/lift.sh). They run on GTA-layout objects (CVehicle images, the task tree, CPathFind); the
-// statements in the translations call the functions below for virtual calls, the route search port and CRT imports.
+// engine/tools/traffic/lift.sh). They run on GTA-layout objects (CVehicle images, the task tree, CPathFind) and
+// dispatch virtual calls on the GTA function in the slot (liftCode); the statements in the translations call the
+// functions below for the route search port, allocation, the navmesh host and CRT imports.
 #include <immintrin.h>
 
 #include <cstddef>
@@ -27,7 +28,6 @@ ProbeCancelFn gProbeCancel = nullptr;
 NavmeshLoadedFn gNavmeshLoaded = nullptr;
 
 constexpr uint64_t kGtaBase = 0x140000000;
-constexpr uint64_t kCruiseVt = 0x2648950;
 
 uint64_t liftCode(uint64_t p) { return p - kGtaBase; }
 void liftBadTarget(uint64_t site, uint64_t target) {
@@ -42,48 +42,6 @@ float crtSinf(float x) { return msm2::crt_sinf(x); }
 float crtAtan2f(float y, float x) { return msm2::crt_atan2f(y, x); }
 
 namespace {
-
-uint64_t vtableOf(uint64_t obj) { return rd<uint64_t>(obj) - kGtaBase; }
-bool isVehicleTask(uint64_t vt) { return vt == 0x264ae10 || vt == 0x264b0c0 || vt == 0x2648f40 || vt == 0x264a300; }
-uint64_t cruiseOnly(uint64_t task) {
-    if (vtableOf(task) != kCruiseVt) __builtin_trap();
-    return task;
-}
-
-// Task vtable slot 0x240: the node list the task drives (CTaskVehicleCruiseNew 0xfdcb80: route search +0xe8).
-uint64_t taskNodeList(uint64_t task) {
-    uint64_t vt = vtableOf(task);
-    if (vt == kCruiseVt) {
-        uint64_t h = rd<uint64_t>(task + 0x108);
-        return h ? h + 0xe8 : 0;
-    }
-    if (!isVehicleTask(vt)) __builtin_trap();
-    return 0;
-}
-// Slot 0x250: the follow-route helper (CTaskVehicleCruiseNew 0xf4210: +0x120).
-uint64_t taskFollowRoute(uint64_t task) {
-    uint64_t vt = vtableOf(task);
-    if (vt == kCruiseVt) return task + 0x120;
-    if (!isVehicleTask(vt)) __builtin_trap();
-    return 0;
-}
-// Slot 0x90 (0x1bb0 in every vehicle task vtable).
-uint64_t taskVf90(uint64_t task) {
-    uint64_t vt = vtableOf(task);
-    if (vt != kCruiseVt && !isVehicleTask(vt)) __builtin_trap();
-    return 0;
-}
-// CTaskVehicleCruiseNew slots: 0x2a8 search flags (0x32750: wander, start link search), 0x2b8 (0x1bb0), 0x2c0
-// preferred node list (0xfdcc10: +0x100), 0x230 target (0xfc06f0: the target entity's position, +0x90 regd ref,
-// unless +0xb6 bit 1; else the target coordinates +0xa0).
-uint64_t cruiseSearchFlags(uint64_t task) { return cruiseOnly(task), 0xa; }
-uint64_t cruiseVf2b8(uint64_t task) { return cruiseOnly(task), 0; }
-uint64_t cruisePreferred(uint64_t task) { return rd<uint64_t>(cruiseOnly(task) + 0x100); }
-void cruiseTarget(uint64_t task, uint64_t, uint64_t out) {
-    uint64_t ent = rd<uint64_t>(cruiseOnly(task) + 0x98);
-    uint64_t src = ent && !(rd<uint8_t>(task + 0xb6) & 2) ? ent + 0x90 : task + 0xa0;
-    std::memcpy(reinterpret_cast<void*>(out), reinterpret_cast<const void*>(src), 16);
-}
 
 paths::RouteSearch& search(uint64_t h) { return *reinterpret_cast<paths::RouteSearch*>(h); }
 const float* f4(uint64_t p) { return reinterpret_cast<const float*>(p); }

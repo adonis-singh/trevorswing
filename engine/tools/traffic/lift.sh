@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates engine/src/traffic/lifted/*.inc: GTA traffic AI functions and their call trees, translated by
 # engine/tools/lift.py. The names in the statements are defined in engine/src/traffic/lifted.cpp.
+# Usage: lift.sh (regenerate all) | lift.sh check RVA [lift.py args] (what in RVA's tree does not translate)
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 D() { echo "--global $1=(gd$2+$3)"; }
@@ -38,22 +39,24 @@ common=(
   # navmesh loaded at a position (0x11320b0(pos, b) -> bool)
   --call '11320b0=g[0]=gNavmeshLoaded(g[1],g[2]);'
 )
-# virtual calls: task vf 0x240 (node list), 0x250 (follow-route helper), 0x230 (target), 0x2a8 (search flags),
-# 0x2b8, 0x2c0 (preferred node list), 0x90 (0 for vehicle tasks); vehicle 0x1b0/0x1d0 (CEntity bound radius /
-# bounding box max) and their 0x78 (frag instance)
+# virtual calls, dispatched on the slot's GTA function. Tasks: 0x240 node list, 0x250 follow-route helper, 0x230
+# target, 0x2a8 search flags, 0x2b0, 0x2b8, 0x2c0 preferred node list, 0x90. Vehicles: 0x1b0 bound radius, 0x1d0
+# bounding box max, their 0x78 frag instance.
 tasks=(
-  $(for s in f47fc6 f66fb6 f879c6 f87b19 f61f46; do echo "--site $s=g[0]=taskNodeList(g[1]);"; done)
-  $(for s in f47cc6 f47cde f47cf4; do echo "--site $s=g[0]=taskFollowRoute(g[1]);"; done)
-  $(for s in f878d5 f87d7d f87e39 f8a833; do echo "--site $s=cruiseTarget(g[1],g[2],g[8]);"; done)
-  $(for s in f87852 f87c7e f8a7eb; do echo "--site $s=g[0]=cruiseSearchFlags(g[1]);"; done)
-  $(for s in f87890 f87ec0; do echo "--site $s=g[0]=cruiseVf2b8(g[1]);"; done)
-  --site 'f87900=g[0]=cruisePreferred(g[1]);'
-  --site 'cd40b6=g[0]=taskVf90(g[1]);' --site 'cd40c7=__builtin_trap();' --site 'cd40db=__builtin_trap();'
+  $(for s in f47fc6 f66fb6 f879c6 f87b19 f61f46 f8823e; do echo "--site $s=@fdcb80,1bb0"; done)
+  $(for s in f47cc6 f47cde f47cf4; do echo "--site $s=@f4210,1bb0"; done)
+  $(for s in f878d5 f87d7d f87e39 f8a833 f8b88e; do echo "--site $s=@fc06f0"; done)
+  $(for s in f87852 f87c7e f8a7eb; do echo "--site $s=@32750"; done)
+  $(for s in f87890 f87ec0; do echo "--site $s=@1bb0"; done)
+  --site 'f88212=@1bb0,33770' --site 'f87900=@fdcc10'
+  --site 'cd40b6=@1bb0' --site 'cd40c7=@1bb0' --site 'cd40db=@1bb0'
   --site 'f8a918=@c153c0' --site 'f8ab36=@c14d80' --site 'c14d8b=@f33740' --site 'c153cb=@f33740'
   # vehicle gadgets (+0xc88): only with driving flag 0x100000
   --site 'ddf521=__builtin_trap();'
 )
 lift() { python3 engine/tools/lift.py "$@" --follow "${common[@]}" "${tasks[@]}"; }
+# lift.sh check RVA: list what does not translate in RVA's tree with the arguments above
+if [ "${1:-}" = check ]; then lift "$2" x 'rcx:ptr->eax' --check "${@:3}" | tail -40; exit; fi
 lift 1621d30 liftedFollowRouteBuild 'rcx:ptr,rdx:ptr,r8:ptr,r9:u32,s28:ptr,s30:ptr->void' \
   > engine/src/traffic/lifted/1621d30.inc
 lift f87830 liftedCruiseState0Enter 'rcx:ptr->eax' > engine/src/traffic/lifted/f87830.inc
