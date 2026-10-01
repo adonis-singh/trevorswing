@@ -119,13 +119,13 @@ constexpr uint32_t kShadowRes = 2048;  // per cascade; the atlas is kShadowRes x
 // Orthographic sun cascades. Light space: lx, ly across the light, lz towards the sun.
 struct Cascades {
     Vec3 lx, ly, lz;
-    float cx[kCascades], cy[kCascades], cz[kCascades], radius[kCascades];
-    float casterExtent;  // distance towards the sun beyond each cascade sphere that still casts into it
-    // Sphere against the cascade box, extended towards the sun.
+    float cx[kCascades], cy[kCascades], radius[kCascades];
+    float zNear[kCascades], zFar[kCascades];  // light-space depth range (along lz): sun end, far end
+    // Sphere against the cascade box.
     bool touches(int i, Vec3 c, float r) const {
         float x = c.x * lx.x + c.y * lx.y + c.z * lx.z - cx[i], y = c.x * ly.x + c.y * ly.y + c.z * ly.z - cy[i];
-        float z = c.x * lz.x + c.y * lz.y + c.z * lz.z - cz[i];
-        return std::abs(x) <= radius[i] + r && std::abs(y) <= radius[i] + r && z >= -radius[i] - r && z <= radius[i] + casterExtent + r;
+        float z = c.x * lz.x + c.y * lz.y + c.z * lz.z;
+        return std::abs(x) <= radius[i] + r && std::abs(y) <= radius[i] + r && z >= zFar[i] - r && z <= zNear[i] + r;
     }
 };
 
@@ -539,19 +539,20 @@ struct Renderer::Impl {
     }
 
     // Cascade fit: split distances blend logarithmic and uniform splits up to kShadowFar, each cascade is the bounding
-    // sphere of its frustum slice as an orthographic box snapped to whole texels, depth covering the sphere plus
-    // casterExtent towards the sun. Writes shadowMat / shadowParams into g. (inferred; to be replaced by the game's
-    // cascade setup from docs/engine/SHADOWS.md)
+    // sphere of its frustum slice as an orthographic box snapped to whole texels. Depth runs from casterExtent beyond the
+    // sphere towards the sun down to the plane z = kGroundFloor across the whole box: the resolve picks a cascade by
+    // shadow-space x and y only (as PS_ShadowRender_CSM does), so every receiver in a cascade's column must be inside its
+    // depth range. Writes shadowMat / shadowParams into g. (inferred; to be replaced by the game's cascade setup)
     static Cascades fitCascades(Globals& g, const Vec4f& lightDir) {
-        constexpr float kShadowFar = 800.0f, kLambda = 0.9f;
+        constexpr float kShadowFar = 800.0f, kLambda = 0.9f, kCasterExtent = 600.0f, kGroundFloor = -100.0f;
         Cascades cs{};
-        cs.casterExtent = 600.0f;
         auto norm = [](Vec3 v) {
             float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
             return Vec3{v.x / l, v.y / l, v.z / l};
         };
         auto cross = [](Vec3 a, Vec3 b) { return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
         cs.lz = norm({-lightDir[0], -lightDir[1], -lightDir[2]});
+        if (cs.lz.z <= 0) fatal("directional light from below the horizon");
         cs.lx = norm(cross(std::abs(cs.lz.z) > 0.99f ? Vec3{0, 1, 0} : Vec3{0, 0, 1}, cs.lz));
         cs.ly = cross(cs.lz, cs.lx);
         Vec3 e{g.camPos[0], g.camPos[1], g.camPos[2]}, f{g.camForward[0], g.camForward[1], g.camForward[2]};
@@ -577,12 +578,18 @@ struct Renderer::Impl {
             cs.radius[i] = rad;
             cs.cx[i] = std::floor(dot(c, cs.lx) / texel) * texel;
             cs.cy[i] = std::floor(dot(c, cs.ly) / texel) * texel;
-            cs.cz[i] = dot(c, cs.lz);
-            // rows: x' = (p.lx - cx) / rad, y' = (p.ly - cy) / rad, z' = (cz + rad + extent - p.lz) / (2 rad + extent)
-            float depthRange = 2 * rad + cs.casterExtent;
+            float cz = dot(c, cs.lz);
+            cs.zNear[i] = cz + rad + kCasterExtent;
+            // a point (x, y, t) in light space lies on z = kGroundFloor at t = (kGroundFloor - x lx.z - y ly.z) / lz.z (lz.z > 0)
+            cs.zFar[i] = cz - rad;
+            for (float sx : {-rad, rad})
+                for (float sy : {-rad, rad})
+                    cs.zFar[i] = std::min(cs.zFar[i], (kGroundFloor - (cs.cx[i] + sx) * cs.lx.z - (cs.cy[i] + sy) * cs.ly.z) / cs.lz.z);
+            // rows: x' = (p.lx - cx) / rad, y' = (p.ly - cy) / rad, z' = (zNear - p.lz) / (zNear - zFar)
+            float depthRange = cs.zNear[i] - cs.zFar[i];
             float rows[4][4] = {{cs.lx.x / rad, cs.lx.y / rad, cs.lx.z / rad, -cs.cx[i] / rad},
                                 {cs.ly.x / rad, cs.ly.y / rad, cs.ly.z / rad, -cs.cy[i] / rad},
-                                {-cs.lz.x / depthRange, -cs.lz.y / depthRange, -cs.lz.z / depthRange, (cs.cz[i] + rad + cs.casterExtent) / depthRange},
+                                {-cs.lz.x / depthRange, -cs.lz.y / depthRange, -cs.lz.z / depthRange, cs.zNear[i] / depthRange},
                                 {0, 0, 0, 1}};
             for (int a = 0; a < 4; a++)
                 for (int b = 0; b < 4; b++) g.shadowMat[i][b * 4 + a] = rows[a][b];
