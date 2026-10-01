@@ -673,9 +673,17 @@ hook fn_f74360 f74360
 hook swing_camturn 1060cd0
   pre  regs
 hook fn_2a3eea0 2a3eea0
-  callers 1330b80-13310a5 1328600-1328ec0
+  callers 1330b80-13310a5 1328600-1328ec0 1338120-1338546
   pre  regs
   pre  stk    rsp+0x20 0x48
+# Swing_ChooseReleaseAnim 0x1338120: default release event and the anim override entity lookup.
+hook fn_13311d0 13311d0
+  callers 1338120-1338546
+  pre  regs
+hook anim_instance 28b6720
+  callers 1338120-1338546
+  pre  ret    rsp 8
+  post inst   rax 0x20
 # Processor OnEnter. Mover +0x5c8..+0x5d4 (0x3514e50), +0x154, +0x77c; the swing counters at 0xb24b63c..0xb24b664;
 # the anim variable table [[0x9e9ba70]+0x20]+0x88 indexed by TransitionData +0x7f.
 hook HeroStateSwing_OnEnter 1328600
