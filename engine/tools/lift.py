@@ -136,6 +136,8 @@ def jump_table(im, seen, jmp):
             raise SystemExit(f"indirect jump at 0x{a:x}: no unique lea of the table base")
         lea = leas[0]
     cmp = before(ja)
+    while cmp.mnemonic == "mov":  # stores and moves between cmp and ja leave the flags alone
+        cmp = before(cmp)
     r = jmp.operands[0].reg
     if add.mnemonic != "add":
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
@@ -490,7 +492,8 @@ class Lifter:
                   "minps": "_mm_min_ps", "maxps": "_mm_max_ps", "pxor": "_mm_xor_ps", "cmpltps": "_mm_cmplt_ps",
                   "cmpleps": "_mm_cmple_ps", "cmpeqps": "_mm_cmpeq_ps", "unpcklps": "_mm_unpacklo_ps",
                   "unpckhps": "_mm_unpackhi_ps", "movlhps": "_mm_movelh_ps", "movhlps": "_mm_movehl_ps",
-                  "xorpd": "_mm_xor_ps", "andpd": "_mm_and_ps", "orpd": "_mm_or_ps", "andnpd": "_mm_andnot_ps"}
+                  "xorpd": "_mm_xor_ps", "andpd": "_mm_and_ps", "orpd": "_mm_or_ps", "andnpd": "_mm_andnot_ps",
+                  "haddps": "_mm_hadd_ps"}
         if m in packed:
             d, s = ops
             if m == "pxor" and d.type == x86.X86_OP_REG and s.type == x86.X86_OP_REG and d.reg == s.reg:
