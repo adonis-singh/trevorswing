@@ -128,6 +128,11 @@ hook pp_process 1b67620
   pre ped_inst [rcx+0x30] 0x200
   pre motion_task [rcx+0x1898] 0x400
   pre ped_1430 [rcx+0x1430] 0x200
+# the thread's TLS block (slot w[img+0x2e97518] of gs:[0x58]; the exe's .tls template is 0x15ce8 bytes): the
+# offsets ProcessPhysics reads, +0x5c0..+0x638, +0x13098..+0x130a0, +0x15cd0
+  pre tls [[teb+0x58]+8*w[img+0x2e97518]] 0x640
+  pre tls_13090 [[teb+0x58]+8*w[img+0x2e97518]]+0x13090 0x20
+  pre tls_15cc0 [[teb+0x58]+8*w[img+0x2e97518]]+0x15cc0 0x28
 # what ProcessPhysics reads beyond the objects above (tse_ped_dump_trace --access, engine/tools/access_paths.py --spec)
   pre g28d4b60 img+0x28d4b60 0x10
   pre g2e97260 img+0x2e97260 0x20
