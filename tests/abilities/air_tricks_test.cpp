@@ -253,7 +253,50 @@ struct EnterEnv final : AirTrickEnterEnv {
   uint8_t& CameraCd8() override { return cd8; }
 };
 
+struct ExitEnv final : AirTrickExitEnv {
+  Kids& k;
+  const st::Node& j;
+  uint8_t trk = 0, cd8 = 0;
+  float t310[3] = {};
+  uint8_t tm[0xc];
+  float cfg = 0;
+  camera::CameraTargetBlender b{};
+  const st::Node* lead = nullptr;
+  ExitEnv(Kids& k, const st::Node& j) : k(k), j(j) {
+    if (auto d = j.dump(0, "trk")) trk = (*d)[0];
+    if (auto d = j.dump(0, "trk310")) std::memcpy(t310, d->data(), sizeof t310);
+    if (auto d = j.dump(0, "camcd8")) cd8 = (*d)[0];
+    std::memcpy(tm, j.pre_dump("tm").data(), sizeof tm);
+  }
+  bool next(const char* name) const { return !k.desync && k.cur < k.list.size() && k.list[k.cur]->name() == name; }
+  bool HasTracker() override { return j.dump(0, "trk").has_value(); }
+  uint8_t& Tracker76e() override { return trk; }
+  float* Tracker310() override { return t310; }
+  const float* SwingConfig1098() override {
+    auto* q = k.take("at_xcfg");
+    if (!q || !q->post_regs().rax) return nullptr;
+    cfg = st::load<float>(q->post_dump("cfg"));
+    return &cfg;
+  }
+  bool HasCamera() override { return j.dump(0, "camcd8").has_value(); }
+  uint8_t& CameraCd8() override { return cd8; }
+  camera::CameraTargetBlender* TargetBlender() override {
+    if (!next("at_xlead")) return nullptr;
+    lead = k.take("at_xlead");
+    k.f32(lead, 1.5f, lead->pre_regs().xmm_f(1), "duration");
+    b = st::load<camera::CameraTargetBlender>(lead->pre_dump("b"));
+    return &b;
+  }
+  int32_t TrickModeSetting() override {
+    auto* q = k.take("at_xset");
+    return q ? (int32_t)q->post_regs().rax : 0;
+  }
+  uint8_t& TmB00() override { return tm[8]; }
+  uint32_t& TmAf8() override { return *(uint32_t*)tm; }
+};
+
 const std::set<std::string> kTmKids = {"at_grav", "at_req"};
+const std::set<std::string> kExitKids = {"at_dexitj", "at_xcfg", "at_xlead", "at_xset"};
 const std::set<std::string> kEnterKids = {"at_denterj", "at_ent", "at_lead"};
 const std::set<std::string> kLeaveKids = {"at_vf29p", "at_grav", "at_vf29n", "at_fall", "at_vf29e"};
 const std::set<std::string> kCheckKids = {"at_vf35",  "at_gate",  "at_jcheck", "at_webzip", "at_tm130", "at_tm128",
@@ -295,7 +338,7 @@ int main(int argc, char** argv) {
     }
     st::Tree tree(rec);
     ts::Checker chk{"abilities_air_tricks " + st::session_name(dir)};
-    int nTm = 0, nTmOk = 0, nEnter = 0, nDir = 0, nClips = 0, nChain = 0, nCheck = 0, nExit = 0, nLeave = 0, nLand = 0, nDEnter = 0;
+    int nTm = 0, nTmOk = 0, nEnter = 0, nDir = 0, nClips = 0, nChain = 0, nCheck = 0, nExit = 0, nLeave = 0, nLand = 0, nDEnter = 0, nDExit = 0;
 
     for (auto* c : tree.calls("at_tm")) {
       state::TransitionManager tm;
@@ -386,6 +429,28 @@ int main(int argc, char** argv) {
         nDEnter++;
       }
 
+    if (rec.hook_by_name("at_dexitj"))
+      for (auto* c : tree.calls("at_dexit")) {
+        Kids k(*c, kExitKids, chk);
+        while (!k.list.empty() && k.list.front()->name() != "at_dexitj") k.list.erase(k.list.begin());
+        auto* j = k.take("at_dexitj");
+        if (!j) continue;
+        ExitEnv env(k, *j);
+        AirTrickExitTail(st::load<AirTrickLocal>(c->pre_dump("drv")), env);
+        k.done();
+        if (env.HasTracker()) {
+          chk.eq_u32(env.trk, c->post_dump("trk")[0], "OnExit tracker +0x76e", c->frame);
+          chk.eq_bytes({(const uint8_t*)env.t310, sizeof env.t310}, c->post_dump("trk310"), "OnExit tracker +0x310",
+                       c->frame);
+        }
+        if (env.HasCamera()) chk.eq_u32(env.cd8, c->post_dump("camcd8")[0], "OnExit camera +0xcd8", c->frame);
+        chk.eq_bytes({env.tm, sizeof env.tm}, c->post_dump("tm"), "OnExit TM +0xaf8", c->frame);
+        if (env.lead)
+          chk.eq_bytes({(const uint8_t*)&env.b, sizeof env.b}, env.lead->post_dump("b"), "OnExit CameraTargetBlender",
+                       c->frame);
+        nDExit++;
+      }
+
     if (rec.hook_by_name("at_vf29p"))
       for (auto* c : tree.calls("at_vf29")) {
         const auto d = st::load<AirTrickLocal>(c->pre_dump("drv"));
@@ -402,9 +467,9 @@ int main(int argc, char** argv) {
       }
 
     std::printf("%s: %d TransitionAirTrick (%d taken), %d processor OnEnter, %d trick direction, %d clip updates, "
-                "%d chain tricks, %d driver OnEnter, %d CheckTransitions (%d exits), %d vf29 (%d landing)\n",
+                "%d chain tricks, %d driver OnEnter, %d CheckTransitions (%d exits), %d vf29 (%d landing), %d driver OnExit\n",
                 st::session_name(dir).c_str(), nTm, nTmOk, nEnter, nDir, nClips, nChain, nDEnter, nCheck, nExit, nLeave,
-                nLand);
+                nLand, nDExit);
     all.add(chk, st::session_name(dir));
   }
   return all.report();

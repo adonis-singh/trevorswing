@@ -213,6 +213,22 @@ void AirTrickOnEnter(AirTrickLocal& d, const AirTrickData& t, state::JumpEnterEn
 // The fields 0x12c3ba0 writes after HeroStateJumpLocal_OnEnter returns.
 void AirTrickEnterTail(AirTrickLocal& d, const AirTrickData& t, AirTrickEnterEnv& env);
 
+struct AirTrickExitEnv {
+  virtual bool HasTracker() = 0;          // [cache+0x250] != 0
+  virtual uint8_t& Tracker76e() = 0;
+  virtual float* Tracker310() = 0;        // tracker +0x310, +0x314, +0x318
+  virtual const float* SwingConfig1098() = 0;  // GetHeroSwingConfig([[tracker+0x48]+0x80]) +0x1098, null without
+  virtual bool HasCamera() = 0;           // [cache+0x108] != 0
+  virtual uint8_t& CameraCd8() = 0;
+  virtual camera::CameraTargetBlender* TargetBlender() = 0;  // as AirTrickEnterEnv
+  virtual int32_t TrickModeSetting() = 0; // 0x3603cd0(0xb6c9270, 0x5e)
+  virtual uint8_t& TmB00() = 0;           // TM (driver +0x110) +0xb00: trick mode held
+  virtual uint32_t& TmAf8() = 0;          // TM +0xaf8: hold time (float)
+};
+
+// The fields 0x12c3ee0 (HeroStateAirTrick2Local::OnExit) writes after HeroStateJumpLocal OnExit 0x12e8050 returns.
+void AirTrickExitTail(const AirTrickLocal& d, AirTrickExitEnv& env);
+
 // 0x12c3cf0 HeroStateAirTrick2Local::CheckTransitions. Writes d.land.
 bool AirTrickCheckTransitions(AirTrickLocal& d, AirTrickCheckEnv& env);
 

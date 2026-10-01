@@ -266,6 +266,21 @@ bool AirTrickCheckTransitions(AirTrickLocal& d, AirTrickCheckEnv& env) {
   return env.Vf29();
 }
 
+// CameraTargetBlender lead blend toward `to` over `dur` (0x3333f10 / 0x3333eb0); `snap` is the lead set when
+// dur < 0.001.
+void LeadBlend(camera::CameraTargetBlender& b, float to, float snap, float dur) {
+  b.lead_from = b.lead;
+  b.lead_to = to;
+  if (dur >= F(0x3a83126f)) {  // 0.001
+    b.lead_t = 0.0f;
+    b.lead_rate = 1.0f / dur;
+  } else {
+    b.lead = snap;
+    b.lead_t = 1.0f;
+    b.lead_rate = 1.0f;
+  }
+}
+
 void AirTrickEnterTail(AirTrickLocal& d, const AirTrickData& t, AirTrickEnterEnv& env) {
   auto put = [&](uint32_t off, auto v) { std::memcpy((uint8_t*)&d + off, &v, sizeof v); };
   const float s = t.hspeed;
@@ -275,19 +290,33 @@ void AirTrickEnterTail(AirTrickLocal& d, const AirTrickData& t, AirTrickEnterEnv
   if (const uint32_t* e = env.Entity()) d.entity = *e;
   env.Htm76e() |= 0x10;
   if (camera::CameraTargetBlender* b = env.TargetBlender()) {
-    const float v = 3.0f, dur = 2.0f;  // 0x3333f10(b, v, dur)
-    b->lead_from = b->lead;
-    b->lead_to = v > 0.0f ? v : 0.0f;
-    if (dur >= F(0x3a83126f)) {  // 0.001
-      b->lead_t = 0.0f;
-      b->lead_rate = 1.0f / dur;
-    } else {
-      b->lead = v;
-      b->lead_t = 1.0f;
-      b->lead_rate = 1.0f;
-    }
+    const float v = 3.0f;  // 0x3333f10(b, v, 2.0)
+    LeadBlend(*b, v > 0.0f ? v : 0.0f, v, 2.0f);
   }
   if (d.f3bd) env.CameraCd8() = 1;
+}
+
+void AirTrickExitTail(const AirTrickLocal& d, AirTrickExitEnv& env) {
+  if (env.HasTracker()) {
+    env.Tracker76e() &= 0xef;
+    if (const float* cfg = env.SwingConfig1098()) {  // 0xf330b0
+      const float v = *cfg, a = v * 0.5f;
+      const float m = a > F(0x3dcccccd) ? a : F(0x3dcccccd);  // 0.1
+      const float w = m > v ? m : v;
+      float* t = env.Tracker310();
+      t[1] = w;
+      t[2] = w;
+      t[0] = m;
+    }
+  }
+  if (env.HasCamera()) {
+    if (d.f3bd) env.CameraCd8() = 0;
+    if (camera::CameraTargetBlender* b = env.TargetBlender()) LeadBlend(*b, 12.0f, 12.0f, 1.5f);  // 0x3333eb0(b, 1.5)
+  }
+  if ((uint8_t)env.TrickModeSetting() == 1 && env.TmB00()) {  // 0x1136170(tm, 0)
+    env.TmB00() = 0;
+    env.TmAf8() = 0;
+  }
 }
 
 void AirTrickOnEnter(AirTrickLocal& d, const AirTrickData& t, state::JumpEnterEnv& jump, AirTrickEnterEnv& env) {
