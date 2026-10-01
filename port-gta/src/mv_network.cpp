@@ -559,23 +559,26 @@ struct Eval {
         auto& cur = in.layers.back();
         cur.time += dt;
         // 0x1fccd60: the transitions first (0x1fccf00); a forced state applies only when none started and it is not
-        // the current state.
-        const int curNode = cur.state->node;
-        bool started = false;
-        for (auto& tr : net.nodes[curNode].transitions) {
-          bool all = true;
-          for (auto& c : tr.conds) all = all && cond(c, cur.time);
-          if (!all) continue;
-          if (std::find(n.states.begin(), n.states.end(), tr.to) == n.states.end())
-            fail("transition to a state outside its machine");
-          enter(in, tr.to, &tr);
-          started = true;
-          break;
-        }
-        if (auto f = I.forced_.find(n.name); !started && f != I.forced_.end() && f->second != net.nodes[curNode].name) {
-          auto s = std::find_if(n.states.begin(), n.states.end(), [&](int g) { return net.nodes[g].name == f->second; });
-          if (s == n.states.end()) fail("forced state outside its machine");
-          enter(in, *s, nullptr);
+        // the current state. A machine inside a state being left changes state no more (GTA's mv_state: none of
+        // a5d0de6f -> f4d7ce02 in the moving layer left for stop at sync_terrain 6733, sync_turns 7917, sync_jump 893).
+        if (!leaving) {
+          const int curNode = cur.state->node;
+          bool started = false;
+          for (auto& tr : net.nodes[curNode].transitions) {
+            bool all = true;
+            for (auto& c : tr.conds) all = all && cond(c, cur.time);
+            if (!all) continue;
+            if (std::find(n.states.begin(), n.states.end(), tr.to) == n.states.end())
+              fail("transition to a state outside its machine");
+            enter(in, tr.to, &tr);
+            started = true;
+            break;
+          }
+          if (auto f = I.forced_.find(n.name); !started && f != I.forced_.end() && f->second != net.nodes[curNode].name) {
+            auto s = std::find_if(n.states.begin(), n.states.end(), [&](int g) { return net.nodes[g].name == f->second; });
+            if (s == n.states.end()) fail("forced state outside its machine");
+            enter(in, *s, nullptr);
+          }
         }
         for (size_t i = 1; i < in.layers.size(); i++) {
           auto& l = in.layers[i];
@@ -652,8 +655,7 @@ struct Eval {
         for (auto& e : cd.events) {
           bool hit = wrap ? (e.end >= p0 || e.start <= p1) : (e.end >= p0 && e.start <= p1);
           // A state being left still reports heels, not MoveEvents.
-          if (hit && (e.foot || !leaving)) I.outBools_[e.id] = true;
-        }
+          if (hit && (e.foot || !leaving)) I.outBools_[e.id] = true;        }
         return;
       }
       case NodeType::Blend:
