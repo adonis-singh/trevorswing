@@ -130,7 +130,7 @@ Network Network::load(const std::string& path) {
       tr.to = std::stoi(t[2]);
       tr.duration = std::stof(t[3]);
       tr.duration_param = t[4] == "-" ? 0 : hex(t[4]);
-      if (t[5] == "SlowInSlowOut") tr.modifier = Modifier::SlowInSlowOut;
+      if (t[5] == "SlowInSlowOut") tr.modifier = Modifier::Linear;
       else if (t[5] == "SlowIn") tr.modifier = Modifier::SlowIn;
       else if (t[5] == "SlowOut") tr.modifier = Modifier::SlowOut;
       else if (t[5] == "Linear") tr.modifier = Modifier::Linear;
@@ -342,6 +342,7 @@ static float lit(const Value& v, float def) { return v.kind == Value::Literal ? 
 struct Eval {
   Instance& I;
   const Network& net;
+  bool leaving = false;  // updating a state that a transition is leaving: its parameter inputs are not applied
 
   std::unique_ptr<Instance::Inst> make(int gid, Instance::Inst* state, Instance::Inst* inlined) {
     const Node& n = net.nodes[gid];
@@ -422,6 +423,9 @@ struct Eval {
       }
       l.modifier = tr->modifier;
       l.sync = makeSync(Synchronizer::Blend, tr->sync, tr->tag_flags, 0, true);
+      if (getenv("MV_DEBUG"))
+        std::fprintf(stderr, "enter %08x -> %08x dur=%.3f sync=%d flags=%d\n", net.nodes[sm.layers.back().state->node].name,
+                     net.nodes[gid].name, l.duration, int(tr->sync), int(tr->tag_flags));
     } else {
       sm.layers.clear();
     }
@@ -528,7 +532,7 @@ struct Eval {
     const Node& n = net.nodes[in.node];
     switch (n.type) {
       case NodeType::State:
-        applyState(in);
+        if (!leaving) applyState(in);
         update(*in.kids[0], dt, w);
         outputs(in);
         return;
@@ -553,9 +557,15 @@ struct Eval {
           l.t = l.duration > 0 ? std::min(1.f, l.t + dt / l.duration) : 1.f;
         }
         for (size_t i = 0; i < in.layers.size(); i++) {
-          float lw = w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
+          // A layer whose transition blends without a synchronizer reports no tags on its first update.
+          const bool silent = i > 0 && !in.layers[i].sync && in.layers[i].duration > 0 &&
+                              in.layers[i].tPrev == 0;
+          float lw = silent ? 0.f : w * (i > 0 ? curve(in.layers[i].modifier, in.layers[i].t) : 1.f);
           for (size_t j = i + 1; j < in.layers.size(); j++) lw *= 1 - curve(in.layers[j].modifier, in.layers[j].t);
+          const bool was = leaving;
+          leaving = was || i + 1 < in.layers.size();
           update(*in.layers[i].state, dt, lw);
+          leaving = was;
           if (in.layers[i].sync) transitionSync(in, i);
         }
         for (size_t i = in.layers.size(); i-- > 1;)

@@ -69,7 +69,7 @@ def main():
     hook = next(h for h in rec.hooks.values() if h.name == "sync_pf")
     label = {d.id: d.label for d in hook.dumps}
     names, trevor = clip_names(path), trevor_clips()
-    pre = {}
+    pre, calls = {}, []
     for c in rec.calls:
         if not a <= c.frame <= b:
             continue
@@ -82,9 +82,14 @@ def main():
         nms = [trevor.get((names.get(x["clip"], "-"), round(x["dur"], 3))) for x in t0]
         if not t0 or None in nms:
             continue
-        regs = R.regs(d0["regs"])
         sync_addr = next(x.addr for x in c0.dumps if label[x.id] == "sync")
-        print(f"{c.frame} sync {sync_addr:x} first={regs['rdx'] & 0xff}")
+        calls.append((c.frame, sync_addr, R.regs(d0["regs"])["rdx"] & 0xff, nms, t0, t1))
+    # Time-sliced ambient peds with Trevor's clip sets update every few frames; the player's syncs run every frame.
+    frames = {(f, s) for f, s, *_ in calls}
+    for f, s, first, nms, t0, t1 in calls:
+        if (f - 1, s) not in frames and (f + 1, s) not in frames:
+            continue
+        print(f"{f} sync {s:x} first={first}")
         for nm, x, y in zip(nms, t0, t1):
             ph0, ph1 = x["time"] / x["dur"], y["time"] / y["dur"]
             mp = " ".join(f"{p:.3f}:{q:.3f}" for p, q in x.get("map", []))

@@ -119,12 +119,13 @@ std::vector<In> inputs(const ts::Recording& rec) {
   if (rec.hook_by_name("mv_getfloat"))
     for (auto& c : rec.calls("mv_getfloat")) v.push_back({ix(c), c.frame, 4, id(c), c.post_regs().xmm_f(0), false});
   std::sort(v.begin(), v.end(), [](const In& a, const In& b) { return a.index < b.index; });
-  std::erase_if(v, [&](const In& x) { return x.frame >= rec.frames.back().index; });
+  std::erase_if(v, [&](const In& x) { return x.frame + 1 >= rec.frames.back().index; });
   return v;
 }
 
-// FRAME f's dt is read at the pad poll, before the frame's timer step: frame f updates with frame f+1's dt.
-float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f + 1).dt, 0); }
+// FRAME f's dt is read at the pad poll, before the frame's timer step, and the network update that consumes the
+// parameters sent in frame f runs in frame f+1 (tag synchronizer calls, mvsync.spec): it moves by FRAME f+2's dt.
+float frameDt(const ts::Recording& rec, uint64_t f) { return ts::at<float>(rec.frame(f + 2).dt, 0); }
 
 }  // namespace
 
