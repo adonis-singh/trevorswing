@@ -3,14 +3,14 @@
 ## Handoff
 
 - Swarm member `msm2-harness` since 2026-10-01 01:41 (see swarm/board.md).
-- Test set: `data/recordings/testset/` = 19 sessions recorded 02:52-05:13 with the 02:52 specs (42.38 GB,
-  65,578 frames; log data/scratch/harness/testset-0513.log). 18 are in tests/testset.txt (7ca3abb):
-  point_launch failed its check (Swing 2 < 3; the replay drifted into web-zips and wall runs).
-- Next re-record: running since 06:5x (tmux `harness-rec`, log data/scratch/harness/testset.log), 21
-  sessions, HEAD specs of 06:5x. Earlier tries: 05:2x stopped at 5 hooks on 0x3257000 (DLL limit now 8,
-  9e8a3ba); 05:35 killed by earlyoom at 05:56 under parallel test load (1f39cce: a killed run now resumes
-  if the committed specs are unchanged, so just start it again). Then: post sizes/problems, run
-  input_stick + input_pad, tell testset-verify. point_launch needs 1 swing now (36db3fb).
+- Test set: `data/recordings/testset/` = 21 sessions recorded 07:06-09:54 with the committed specs of
+  07:04 (94.93 GB, 73,390 frames; log data/scratch/harness/testset.log). 20 are in tests/testset.txt
+  (981c049): corners_turns ended in the water on all 3 tries (its pad drifts toward the river).
+- Running a test set: `tmux new-session -d -s harness-rec fish -c 'for i in (seq 5); python3 -u
+  harness/record_testset.py >> data/scratch/harness/testset.log 2>&1; and break; sleep 60; end'`. A run
+  that dies resumes with its own specs (testset.new/spec_blobs.json); a session failing its check is
+  recorded up to 3 times (7905de6). The DLL allows 8 hooks per address (9e8a3ba). Kill the recorder only
+  while the log's last line is "msm2 lock: waiting/held by".
 - Hooks sharing an address write posts in pre order, not nested (README); tests/state/tree.h needs
   volumes' patch .agent/volumes/tree_shared_rva.patch (state-port's file).
 - Works: hook DLL (installed) with `callers` (real return address through tail jumps) + up to 4 hooks per
