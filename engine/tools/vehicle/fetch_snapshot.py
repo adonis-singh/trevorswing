@@ -2,7 +2,7 @@
 """Pages a recorded hook's calls need beyond their dumps, read from the live game (engine-vehicle session running,
 the same game process that made the recording: heap addresses are that process's).
 
-  python3 engine/tools/vehicle/fetch_snapshot.py <recording name> [rounds (40)]
+  python3 engine/tools/vehicle/fetch_snapshot.py <recording name> [rounds (10)]
 
 Runs the recorded calls of HOOKS on the original code (tse_vehphys_replay --missing), reads every page it reports missing with
 the recorder's peek, appends them to data/recordings/gta/<name>/snap.bin and repeats until nothing new is missing.
@@ -19,13 +19,13 @@ from session import REPO, re  # noqa: E402
 
 TRACER = REPO / "build/engine-vehicle/engine/tse_vehphys_replay"
 DUMP = REPO / "data/gta-re/GTA5_Enhanced.dump.exe"
-HOOKS = {"veh_physics": ("db8a00", []), "veh_probe": ("ddd700", ["--calls", "1200"]),
-         "veh_probe_prep": ("ddd050", ["--calls", "1200"]), "veh_contact": ("ea58a0", ["--calls", "1200"]),
-         "veh_vel": ("10768f0", ["--calls", "1200"]), "veh_post": ("e0ad80", ["--calls", "1200"]),
-         "veh_post2": ("df1920", ["--calls", "1200"])}  # 4 calls per frame or more: the first 300 frames
+HOOKS = {"veh_physics": ("db8a00", []), "veh_probe": ("ddd700", ["--calls", "2400"]),
+         "veh_probe_prep": ("ddd050", ["--calls", "2400"]), "veh_contact": ("ea58a0", ["--calls", "2400"]),
+         "veh_vel": ("10768f0", ["--calls", "2400"]), "veh_post": ("e0ad80", ["--calls", "2400"]),
+         "veh_post2": ("df1920", ["--calls", "2400"])}  # 4 calls per frame or more: the first 600 frames
 
 name = sys.argv[1]
-rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 40
+rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 10
 rec = REPO / "data/recordings/gta" / name
 snap, miss = rec / "snap.bin", rec / "missing.txt"
 base = int(re("base").split()[1], 16)
