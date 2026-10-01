@@ -317,7 +317,7 @@ and dive1). The dive1 OnEnter mismatches of the 00:40 entry are that bit: 0x28c7
   ReleaseMomentum's loop branch is checked. Still never reached: the volume branch of AutoRelease (0x1007ff0
   never called, +0x3c8 always 0), the momentum perk, release ids 0x4dc416b4 / 0xad6c7fb4 / 0x047df88e.
 
-## 2026-10-01 07:20 — Jump/Fall driver OnExit (port-state-aoe1)
+## 2026-10-01 06:55 — Jump/Fall driver OnExit (port-state-aoe1)
 
 - Ported HeroStateJumpLocal::OnExit 0x12e8050 and HeroStateFallLocal::OnExit 0x12d2f60 (6fa8f91):
   `port/state/air_onexit.cpp`, `msm2/state_air_onexit.h`. FallDriver gained names for +0x30c, +0x37a, +0x3a0
