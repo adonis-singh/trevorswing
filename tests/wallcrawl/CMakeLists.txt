@@ -48,3 +48,11 @@ add_test(NAME wallcrawl_tofall_oracle COMMAND wallcrawl_tofall_oracle)
 add_executable(wallcrawl_tostand_oracle tostand_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(wallcrawl_tostand_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_tostand_oracle COMMAND wallcrawl_tostand_oracle)
+
+# Oracle: the original HeroStateWallCrawlMove shared state (activation 0x13e8cd0 with the base's 0x13da0d0,
+# OnEnter 0x13e8d60 with the base's 0x13da200, message vf15 0x13e8ff0 with clips 0x13e9d90 and rate/lean
+# 0x13e9760, batch 0x13e92b0, OnExit 0x13e9110 with the base's 0x13da330 / 0x13da720) vs port/wallcrawl/shared.cpp
+# on random step sequences (needs the game files).
+add_executable(wallcrawl_shared_oracle shared_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(wallcrawl_shared_oracle PRIVATE msm2port)
+add_test(NAME wallcrawl_shared_oracle COMMAND wallcrawl_shared_oracle)

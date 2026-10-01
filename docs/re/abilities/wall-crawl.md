@@ -420,8 +420,81 @@ OnEnter 0x1403620, CheckTransitions 0x1403760, OnExit 0x14036f0.
   0x43c59335 after OnEnter, operand orders that only feed param through Sat or whose NaN is hidden by an earlier
   NaN in the same column, k never NaN, AngleBetweenUnnorm never NaN or negative).
 
+## Shared Base and Move (ported, `port/wallcrawl/shared.cpp`, API `msm2/wallcrawl_shared.h`)
+
+The Locals above are the driver halves. Each crawl state also has a shared half, which runs on every peer. It
+receives the driver's messages and drives the anim graph, the IK and the hero mover's crawl settings.
+
+HeroStateWallCrawlBase (0x188, vtable 0x5442818, ClassInfo 0xb259ed0):
+
+- Activation vf10 0x13da0d0: +0x100 = 0, wall matrix +0x104 and inverse +0x144 = identity. Then 0x13dae60(actor, vf25, mode):
+  - mode is 1, or 2 when [cache+0xb8] +0x7ff bit 6 is set; it becomes 0 when a VolumeHunter holds a
+    HeroCrawlDisableZBiasVolume.
+  - The z bias word [actor]+0x9c is 0 (mode 0), trunc(-0.005*16384) = -81 (mode 1) or trunc(-0.0001*16384) = -1
+    (mode 2); 0x2cf6400(obj, -1) runs only when the word changes.
+  - Then HeroMacroState vf+0x50(0x4000), HeroMoverManager 0x10bb120 (crawl), its mover +0x624 = 1, and
+    LODLimiter 0x339fb50(0).
+- OnEnter 0x13da200: State_OnEnter; +0x100 = copy of request +0x24; refresh vf20 (entity matrix, Mat4_Inverse).
+  Then the platform 0x3534390(0x35139d0(mover), h, 1, vf24) when 0x35357e0(entity) and a mover exist. When the
+  actor has a HeroStateWallCrawlBaseLocal, 0x13dc9e0 adds a WallCrawlTracker if the actor has none.
+- OnExit 0x13da330: base exit; then 0x13da720 unless the next state is a crawl state, WallCrawlEnter,
+  WebYankEnviroCrawl, InteractWallCrawl, ProximityPickup, PlayScriptedAnim, Observe with data +0x24 == 3 or
+  GeneratorChargeDrain with data +0x30 set. Then camera manager vf+0x50(0x16, 2, 0.4) and 0x3533ce0(mover, 1).
+- 0x13da720 (leaving the crawl):
+  - z bias 0; HeroPointerCache +0xa8 vf+0x58(0x4000).
+  - With a HeroMoverManager, the exit velocity is built from the actor's row 1 (row 2 when the previous state was
+    Perch): (0.5x, 0.5y - (1 + 0.5(1 - Sat(y + 1))), 0.5z). It goes through LiftFeet 0x350d190, 0x350d2f0 and
+    0x350d030.
+  - HMM +0xf38 = 2.0, 0x10baf90, event 0x6aeec73f.
+  - Mover up (0, 1, 0) unless the next state is WebLineFire; mover +0x624 = 0; LODLimiter 0x339fb50(1).
+- vf23 0x13da520 (message): aim yaw 0x3cb31d7d and pitch 0x3ecc7218 go to graph variables 0xb9381d66 and 0x9de5bef1
+  (used by the states whose vf15 is the base's; not ported yet). The batch 0x13da5d0 calls vf20 and vf21 (empty).
+- IK on 0x13db050, only when byte 0x99e6ed4 is set:
+  - [cache+0x318] 0x325e780(chain, 0, 1, 0, 0.45, 0.45, 0) for chains 0x6c8e2082, 0x96811de1, 0xbb15a07f and 0xa8a6e397.
+  - IKManager 0x3260310(0xbb15a07f / 0xa8a6e397, 0).
+  - Adds WallCrawlCustomIKTargets.
+- IK off 0x13daa60: 0x325e720 for the four chains, [cache+0x310] 0x3260310(.., 1) for the two arm chains,
+  WallCrawlCustomIKTargets 0x29ba570(0).
+
+HeroStateWallCrawlMove (0x1e0, vtable 0x5469078, ClassInfo 0xb25ac30), the crawl's clip and blend driver:
+
+- Activation 0x13e8cd0: base activation, +0x188 = actor row 2, speed mode -1, phase/rate/max rate 1e30,
+  +0x1c0 = -1.
+- OnEnter 0x13e8d60: base OnEnter. Config block = the actor's override 0x1452f60 or GetHeroTraversalConfig
+  + 0x90:
+  - Mover_SetF5c8(+8, +0xc, +0x10 deg to rad); lean spring constants and ramp from +0x14..+0x28.
+  - Tags [cache+0x2d8]+0x240 = 0x23 and [cache+0x98]+0x6c = 0x23a6c864.
+  - Move clip: if layer 0 plays an instance without flag 4 and request +0x54 bit 4 is set, keep that clip and its
+    variable 0xbcb74ebf. Otherwise flags bits 0-3 pick 0x3cea963b / 0x94ec17a6 / 0x80086153 / 0xd7391c3b, else
+    the idle clip (0xd767df82 when byte 0x99e8375, else 0x428afc8e) unless it is already playing.
+  - Then clips 0x13e9d90, WallCrawlSurfaceProbe 0xf5c050 and IK on.
+  - WallCrawlCustomIKTargets 0x10201b0 when |request +0x50| > 1e-4.
+  - vf27: if 0x1453e20(actor), mover +0x6f8.. = (0, 0.2, 0.1, 0.1, 0.1) and +0x1dc = 1.
+- OnExit 0x13e9110: probe 0xf5c040, mover 0x3514cb0/0x3514c90 when +0x1dc, IK off unless the next state is Move or
+  Idle, base OnExit.
+- Message vf15 0x13e8ff0: speed mode 0x8011f4c8, clip 0xaed29f20, phase 0xa8ee1a0a, variable 0xbcb74ebf and rate
+  rule 0xc6d5613e (the MoveLocal frame message), then clips and rate.
+- Clips 0x13e9d90:
+  - Speed variable 0xe2e03384 = table[speed mode] when the graph's index of its current value differs (layer 0
+    restarted first when the clip changes).
+  - When the clip or the variable changed: phase variable (unless 1e30), variable 0xbcb74ebf, request the clip,
+    restart its instance.
+- Rate 0x13e9760:
+  - For the idle clip with rule 0, or rule 2: speed blend r from the mover speed (0 below 0.75, ramp to 1 at 1.25,
+    1 + 0.8(s - 1.75) above 1.75), springed (-4, -16, 8) into +0x1b4, which is graph variable 0x16753237.
+    Playback rate = clamp(s / (r < 1 ? r + 1 : 2r), 0.1, 1.5).
+  - Rule 3: rate = clamp(s / max(layer length, 0.1), 0, +0x1a4).
+  - Turn lean, unless the clip is one of the four strafe clips: the signed angle (degrees) between the last
+    forward and the mover's +0x680, both projected onto the actor's up row. Springed with constants by whether it
+    grows, then weight = clamp((1 - cos(pi Ramp(|lean|, lo, hi))) / 2, 1e-4, 0.9999), signed, into graph
+    variable 0xf8d44865.
+- Batch 0x13e92b0: refresh, +0x188 = actor row 2.
+
+Oracle `wallcrawl_shared_oracle` (real vtable 0x5469078, every engine call recorded, NaN and threshold cases).
+
 ## Not ported yet
 
-The other states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
+The shared Idle (0x544e090: aim graph variables through 0x1459690, idle mover motion vf28 0x13e74d0), the other
+states (Perch, Corner, ToZip, ToWallRun), WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundStandard (parent), the hunter's crawl
 surface 0xf5fd80, and 0x144e4f0 (StickAt: StickDirection of CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05,
 4, 0)) for the host.
