@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "msm2/anim_facing.h"
 #include "msm2/animgraph.h"
 #include "msm2/stick.h"
 #include "msm2/wallcrawl_enterstate.h"
@@ -253,14 +254,16 @@ struct Core {
         const auto e = graph.FirstEvent(in, ev);
         return e ? e->time : -1.0f;
     }
-    // Root translation of the current layer 0 instance over this frame's time step (graph +0x538 record,
-    // translation +0x54c), hero space. STAND-IN past a loop wrap: the two pieces' translations are summed.
-    Vec3 frameRoot() const {
+    // Root motion of the current layer 0 instance over this frame's time step (graph +0x538 record: rotation
+    // +0x53c, translation +0x54c), hero space. STAND-IN past a loop wrap: the two pieces' translations are summed
+    // and the rotation is the second piece's.
+    ag::Graph::RootPose frameRoot() const {
         const ag::Instance* c = graph.Current(0);
-        if (!c) return {0, 0, 0};
+        if (!c) return {{0, 0, 0, 1}, {0, 0, 0}};
         const float t0 = c->prevPhase * c->duration, t1 = c->Time();
-        if (t1 >= t0) return anim.rootMotion(*c, t0, t1).t;
-        return anim.rootMotion(*c, t0, c->duration).t + anim.rootMotion(*c, 0.0f, t1).t;
+        if (t1 >= t0) return anim.rootMotion(*c, t0, t1);
+        const ag::Graph::RootPose a = anim.rootMotion(*c, t0, c->duration), b = anim.rootMotion(*c, 0.0f, t1);
+        return {b.q, a.t + b.t};
     }
     // Graph +0x5b0: root motion of the current clip from its start to now.
     wc::RootMotion clipSoFar() const {
@@ -751,7 +754,7 @@ struct SharedW final : wc::SharedWorld {
         m.mover.disp = v;
         m.mover.facing = fw;
     }
-    Vec3 GraphRoot() override { return m.frameRoot(); }
+    Vec3 GraphRoot() override { return m.frameRoot().t; }
     bool ActorScaled(Mat4* mm, Vec3* scale) override {
         *mm = m.pose;
         *scale = {1, 1, 1};
@@ -764,10 +767,34 @@ struct SharedW final : wc::SharedWorld {
 
 void EnterW::ActorReset() { wc::LeaveCrawl({false, 0, 0}, *sw); }
 
+// The graph side of the facing request 0x28c8f30: the layer 0 instance, its clip root tracks and the hero pose.
+struct FacingW final : msm2::anim::FacingWorld {
+    Core& m;
+    msm2::anim::ClipClock clock{};
+    explicit FacingW(Core& c) : m(c) {}
+    Mat4 ActorMatrix() override { return m.pose; }
+    Mat4 ActorTransform() override { return m.pose; }
+    float Dt() override { return m.f->dt; }
+    const msm2::anim::ClipClock* Clip() override {
+        const ag::Instance* c = m.graph.Current(0);
+        if (!c) return nullptr;
+        clock = {c->prevPhase, c->phase, c->duration};
+        return &clock;
+    }
+    bool RootHold() override { return false; }  // STAND-IN: graph +0x48 bit 1 is not in the graph port
+    Quat ClipRoot(float t0, float t1) override {
+        const ag::Instance* c = m.graph.Current(0);
+        return c ? m.anim.rootMotion(*c, t0, t1).q : Quat{0, 0, 0, 1};
+    }
+    Quat RootToEnd() override { unreachable("0x28ccbe0 without the graph +0x48 hold"); }
+    Quat FrameRoot() override { return m.frameRoot().q; }
+};
+
 // HeroStateWallCrawlIdleLocal / MoveLocal (and the BaseLocal code they share).
 struct MoveW final : wc::MoveWorld {
     Core& m;
     TransW& tr;
+    FacingW facingW{m};
     MoveW(Core& c, TransW& t) : m(c), tr(t) {}
     // BaseWorld
     void StateCallback(float) override {}
@@ -816,7 +843,9 @@ struct MoveW final : wc::MoveWorld {
     float ObjHold() override { return 0.0f; }
     Mat4 ObjXform() override { return m.f->camera; }
     float AnimTime() override { return m.graph.LayerTime(0); }
-    void RequestFacing(Vec3*, const msm2::wallrun::FacingRequest&) override {}  // STAND-IN: 0x28c8f30 declined
+    void RequestFacing(Vec3* facing, const msm2::wallrun::FacingRequest& r) override {
+        msm2::anim::RequestFacing(r, facing, facingW);
+    }
     bool TrackerReady() override { return false; }  // 0xf310a0 false 20/20 (dev/wallcrawl-4)
     void TrackerSteer(Vec3*, float*, float, const Vec3&, float) override {}  // 0xf31670 unchanged 5537/5537
     Mat4 CameraXform() override { return m.f->camera; }
@@ -854,7 +883,7 @@ struct MoveW final : wc::MoveWorld {
     void ObjTarget(const Vec3&) override {}
     uint32_t FaceMode() override { return uint32_t(m.f->inputHost->moverMode()); }
     bool TmBit802_6() override { return (m.tm().f802 >> 6) & 1; }
-    Vec3 RootMotion() override { return m.frameRoot(); }
+    Vec3 RootMotion() override { return m.frameRoot().t; }
     Vec3 ActorPosition() override { return m.mover.pos; }
     bool TrackerQuery(Vec3*, Vec3*, Vec3*, Vec3*, const Vec3&) override { return false; }  // 0xf31e30 false 79/79
     void SendMessage() override {

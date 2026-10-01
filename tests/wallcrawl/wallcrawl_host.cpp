@@ -4,7 +4,9 @@
 // crawl must reach Move with the hero's up turned to the face normal, keep the hero on the face and climb it; near the
 // top WallCornerHunter must find the roof edge with room to stand, and the crawl must stop in Idle below the edge
 // (EdgeTurn holds it; the edge exit is Perch, TM +0x260, not hosted). A second climb taps A and must leave through
-// ToJump into the host's jump, away from the face.
+// ToJump into the host's jump, away from the face. A third climbs a little, then pulls the stick down; the crawl must
+// turn around (Crawl_180 with the graph's facing request 0x28c8f30) and leave at the floor through ToStand into the
+// host's ground state, standing.
 // Usage: wallcrawl_host <tuning .twc> <buttons .tbc> <graph dir>   (WC_DEBUG=1 prints the crawl state per frame)
 #include <cmath>
 #include <cstdio>
@@ -142,9 +144,10 @@ struct Run {
   HostWallCrawl::State exitState = HostWallCrawl::State::None;
 };
 
-// One jump at the face; pressJumpAfter > 0 taps A that many frames after Move starts. inputNow is the input clock, which keeps running across runs (the button cache keeps its times).
+// One jump at the face; pressJumpAfter > 0 taps A and downAfter > 0 pulls the stick down that many frames after
+// Move starts. inputNow is the input clock, which keeps running across runs (the button cache keeps its times).
 Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInput& input, double& inputNow,
-        SwingAnim& anim, Host& h, int pressJumpAfter) {
+        SwingAnim& anim, Host& h, int pressJumpAfter, int downAfter) {
   InputHost ih;
   st::TransitionManager tm{};
   wc.reset();
@@ -158,7 +161,10 @@ Run run(HostWallCrawl& wc, HostWallHunter& hunter, WallProbeWorld& pw, HostTmInp
   for (int i = 0; i < 400; i++) {
     now += dt, inputNow += dt;
     const bool pressA = pressJumpAfter > 0 && r.moveFrame >= 0 && i == r.moveFrame + pressJumpAfter;
-    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, 0, 32767, 0, 0}, inputNow, dt);
+    const bool down = downAfter > 0 && r.moveFrame >= 0 && i >= r.moveFrame + downAfter;
+    input.frame(RawPad{uint16_t(pressA ? 0x1000 : 0), 0, 0, int16_t(down ? -6000 : 0), int16_t(down ? -32000 : 32767),
+                       0, 0},
+                inputNow, dt);
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x6e0, &hero, sizeof hero);
     const Vec3 camFwd = {0, 0, 1};
     std::memcpy(reinterpret_cast<uint8_t*>(&tm) + 0x740, &camFwd, 12);
@@ -270,7 +276,7 @@ int main(int argc, char** argv) {
   double inputNow = input.startTime();
 
   Host h;
-  const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0);
+  const Run a = run(wc, hunter, pw, input, inputNow, anim, h, 0, 0);
   std::printf("climb: entry frame %d at y %.2f, Move from frame %d, %d crawl frames, top y %.2f, z %.3f..%.3f, %d "
               "frames off the face, min up . -z %.3f, exit frame %d (%s), locks %d, jumps %d, falls %d, grounds %d; "
               "corner hunter on %d frames, roof edge records %d (%d off the edge, %d with room to stand)\n",
@@ -290,7 +296,7 @@ int main(int argc, char** argv) {
   k.eq_u32(a.standFrames > 0, 1, "room to stand on the roof", 0);
 
   Host j;
-  const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10);
+  const Run b = run(wc, hunter, pw, input, inputNow, anim, j, 10, 0);
   std::printf("jump: Move from frame %d, exit frame %d (%s), jumps %d, up (%.2f, %.2f, %.2f), vel (%.2f, %.2f, %.2f), "
               "locks %d\n",
               b.moveFrame, b.exitFrame, name(b.exitState), j.jumps, j.jumpUp.x, j.jumpUp.y, j.jumpUp.z, j.jumpVel.x,
@@ -300,5 +306,15 @@ int main(int argc, char** argv) {
   k.eq_u32(j.jumpVel.z < 0.0f, 1, "jump away from the face", 0);
   k.eq_u32(j.locks, 0, "ability lock released", 0);
 
+
+  Host d;
+  const Run c = run(wc, hunter, pw, input, inputNow, anim, d, 0, 30);
+  std::printf("down: Move from frame %d, top y %.2f, exit frame %d (%s), grounds %d, falls %d, exit pos (%.3f %.3f "
+              "%.3f) up (%.2f %.2f %.2f)\n",
+              c.moveFrame, c.topY, c.exitFrame, name(c.exitState), d.grounds, d.falls, c.exitPose.r[3].x,
+              c.exitPose.r[3].y, c.exitPose.r[3].z, c.exitPose.r[1].x, c.exitPose.r[1].y, c.exitPose.r[1].z);
+  k.eq_u32(c.exitState == HostWallCrawl::State::ToStand && d.grounds == 1 && d.falls == 0, 1,
+           "down to the floor: ToStand, then the ground state", 0);
+  k.eq_u32(std::fabs(c.exitPose.r[3].y) < 0.05f && c.exitPose.r[1].y > 0.95f, 1, "standing on the floor", 0);
   return k.report();
 }

@@ -21,8 +21,8 @@
 // 0x28d8c00 (absent), the camera, IK, sounds, LOD and z bias calls (no-ops), WallCrawlTracker (+0x50 0, +0x58 kept),
 // the body processor's +0x160 (0), mover +0x6dc (a signed contact time from a ray along up: seconds on the surface,
 // negative seconds off it; -1 at the air entry) and the HeroCameraManager (driver +0x118: the host camera's matrix;
-// mode and target requests dropped), the graph's facing request 0x28c8f30 (declined, so the forced facing of a Move
-// re-entered past 135 degrees does not turn the hero) and the Enter state's capsule shape. Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
+// mode and target requests dropped), the graph's +0x48 root hold flag of the facing request 0x28c8f30 (clear) and
+// the Enter state's capsule shape. Recorded answers: TrackerReady 0xf310a0 false, TrackerQuery 0xf31e30 false,
 // TrackerSteer 0xf31670 unchanged (dev/wallcrawl-4), camera hold 0x1059910 0 (47/47 calls). GTA walls have no entity
 // transform (entity space is world space) and no crawl cylinders. The transitions to states the host does not run
 // decline: perch (TM +0x260, the roof edge exit: the crawl stops in Idle below an edge it cannot turn over), corner
