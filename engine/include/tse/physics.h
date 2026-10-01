@@ -27,6 +27,9 @@ constexpr uint32_t UntypedMa = 0, UntypedProp = Object, UntypedInclude = ~0u;
 struct Probe {
     uint32_t typeMask, probeType, options;
 };
+// Measured on rays1 (options 0 and 7 only): option 7 skips polygons and parts whose phMaterial has SEE_THROUGH or
+// SHOOT_THROUGH, and nothing by material type (map GLASS_* surfaces are hit). Which of bits 1 and 4 skips SHOOT_THROUGH
+// is not measured yet; it is filed under IgnoreGlass.
 namespace probeopt {
 constexpr uint32_t IgnoreGlass = 1, IgnoreSeeThru = 2, IgnoreNoCollision = 4;
 }
