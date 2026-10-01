@@ -841,6 +841,61 @@ the camera to the target (tuning start: dot 0.95 with the direction to the blend
 GTA's camera rotation. Mover yaw / pitch from a world direction f: yaw = atan2(f.x, f.z), pitch = -atan2(f.y,
 |f.xz|) (the tuning start state matches: 2.0967 / 0.1745 for row 2 (0.852, -0.175, -0.493)).
 
+## 5c. Override cameras (port/camera/override.cpp, HostCamera slots, camera-port, 2026-10-01)
+
+HeroCameraManager keeps override camera slots 0..5 for its two follow cameras: cm+0x220 + 4 * slot for the main
+camera cm+0x1a8, cm+0x238 + 4 * slot for cm+0x1ac. While any is live, 0x105e120 (SwingCam's follow_active) is
+false. Writers:
+
+- 0x105fce0(cm, out, slot, desc): returns 0 when cm+0x1262 is set; for the main camera and slot 0, 1 or 3, also
+  when slot 5 holds a TargetFacing with destroy_on_complete 0, and for slot 0 when slot 1 is live and
+  [[cm+0x78]+0x120]+0x68 == 2. Otherwise 0x105fa00 and the slot handle.
+- 0x105fa00 removes the slot's component (0x29bd730) and creates a FollowModifierTargetSettle (vtable 0xae74760)
+  from a Prius (defaults 0x1a69f60 / 0x1a6a100) filled from the 0x48-byte desc (`CameraSettleDesc`): priority 9
+  for slot 5, 8 for 4 and 1, 7 for 3, 6 for 2, else 5; type (flags & 1) + 1; dir, rates, tolerance and offsets,
+  min_active, delay, mode; flags bit 3 / bit 2 / ~bit 1 / ~bit 5 give Prius +0x84 / destroy_on_input /
+  destroy_on_complete / f1ba. After the init: timer > 1e-4 sets f1ba and the timer (0x9ae0d0, 0x9ae160); flags
+  0x40 sets rotate_dir (0x9ae0c0).
+- TargetFacing init 0x9ad000 (field list in `TargetFacingInit`), then the settle init 0x9b03d0: mode, delay,
+  min_active = 0, moving_time = 2.
+- 0x105ff20 via 0x1060330 (slot 5 also removes a live TargetFacing with +0x1bb): a FollowModifierTargetFacing
+  0xae74670 (or BossTargeting / CylinderFacing by desc +0x51 / +0x52), priority 8/9/5/6 by slot, yaw / pitch
+  bias from desc[6] / desc[7] in degrees. Called by WebZip vf19 with +0x309 (entity target). Not ported.
+- 0x105c380(cm, slot, complete): complete sets the component's +0x1bb (destroy_on_complete), else removes it
+  (0x29ba570), on both cameras.
+
+In the mover's modifier pass the TargetSettle runs after the Follower (recorded order follows priority: Follower 0,
+TargetSettle 5); comp_flags is 1 while live and the TargetFacing update's removal sets bit 1.
+
+Callers seen in recordings (dev/camera-set8 cm_ovr_ctx, set7 TargetSettle states):
+
+- HeroStateWebZipLocal vf19 0x1394c10 (entry effects). Order: 0xf7df50(FC, cm+0x788, 1) (forced mode request
+  slot 1 = the current mode, so a zip from a swing keeps mode 8); with +0x304, 0x105f970(cm, 0, 1); once per zip
+  the camera mode 0x1061090; the +0x305 timer; with +0x309 0x1060330; else, when 0x105e270 and !+0x30d, the re-aim
+  (`WebZip_CameraReaim`): direction = +0x2bc (or Norm(+0x2a4 - actor) with +0x2fc / +0x2fd), replaced by the
+  camera's row 2 when its xz length is below 0.01; yaw and pitch differences against the camera (pitch target =
+  the ground asset's VelocityFollowData.DefaultPitch, 10 degrees) above 5 degrees decide what turns; +0x310 =
+  yaw difference > 135; with SwingCam was_active (cm+0xf98) and the pitch turning, yaw difference < 50 and
+  0xf73970 true (pclamp_w > 1e-4) the pitch target becomes pclamp_pitch (the pitch test then subtracts the
+  degrees from the radians, as the original does). desc: the new direction, rates (900, 460, 1350) or with +0x305
+  (675, 345, 1012.5) times max(angle / (pi/2), 0.05), tolerance 1, min_active / delay / timer -1, flags 0x4c,
+  mode 0. +0x28c = the handle whenever 0x105fce0 is called; a nonzero handle also runs SwingCam 0xf745e0 (pitch =
+  pitch_target) and 0x105f7f0.
+- WebZip vf21 0x1395370 (exit): 0xf7bfc0(FC, 1); with +0x309 0x105c380(cm, 0, 0); when the camera is active,
+  !(actor+0x7ff bit 2) and (param_3 or (+0x312 and none of +0x2fc, +0x2fd, +0x301, +0x309, +0x30a and mode 8)):
+  SwingCam 0xf745f0 {1.6, 1.33, -1, -20, 1.5, -8, -25, 8} (ovr_flags |= 0x13, Z override) and the camera-system
+  shake cm vf 0xc0.
+- HeroStateZipJumpStartLocal (0x12f4dcc): rates 1080 / 240 / 800 times a scale, tolerance 0.5, yaw_off_max xmm6,
+  timer xmm1, flags 0xc. Not ported.
+- SwingCam's wall-run aim contexts (0xf77ad0, through the aim_set call site): 70 degrees up, acc 800, dec 300,
+  vmax 400, tolerance 0.5, delay 0.5, timer 0.5 (or -1), flags 0x6a, mode 2. Wall run is not hosted.
+
+Tests: camera_override checks the re-aim, +0x310, the 0x105fce0 call and the TargetSettle init against the first
+recorded TargetSettle state (start_time taken from it). It needs cam_sel for the ground asset; with DefaultPitch 10
+from the set7 tuning the 05:13 set's zip sessions give 174 checks, 0 mismatches. The SwingCam pclamp branch is not
+exercised (pclamp_w is 0 at every recorded entry). On the host: `HostCamera::settleSlot` / `clearSlot`, and
+`ZipCamera` (camera_world.h) for the zip host's calls.
+
 ## 6. Unresolved
 
 - Sign convention of the block Z offset in the mover (the block's consumer is the FollowController,

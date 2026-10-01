@@ -2,6 +2,18 @@
 
 ## Handoff
 
+Update 2026-10-01 07:50 (camera-port). Override cameras (docs/re/swing-camera.md 5c): port/camera/override.cpp
+(8bf9ad0) has `FollowModifierTargetSettle_Create` (0x105fa00 + inits), the FollowController forced mode
+0xf7df50 / 0xf7bfc0, SwingCam 0xf745f0 / 0xf745e0 and `WebZip_CameraReaim` (WebZip vf19's re-aim). HostCamera
+(6be902e) hosts override slots (`settleSlot`, `clearSlot`) in the mover's modifier list and in follow_active;
+`ZipCamera` (f37b0c2, camera_world.h) is what the zip host calls (entry / reaim / exit). Test camera_override:
+174 checks, 0 mismatches on the 05:13 set's zip sessions with the ground DefaultPitch (10) from the set7 tuning;
+the committed test reads cam_sel and fails on the 05:13 set for that reason only (it lacks the hook); expected to
+pass on the re-record. Not wired: zip-port's EntryEffects / exit and ported.cpp's ZipFrame (proposal on the
+board 07:45; the forced mode and its clear must land together). dev/camera-set8 is recorded (cm_ovr_ctx, fx_*):
+its other override callers are SwingCam's wall-run aim (not hosted) and HeroStateZipJumpStartLocal (0x12f4dcc,
+not ported). Next: camera_effects on set8 and the effects in HostCamera; camera tests on the re-recorded set.
+
 Update 2026-10-01 07:00 (camera-port). The host camera drives GTA (b9d9e04): gta/plugin/src/msm2host/ported.cpp
 runs `HostCamera` over `GtaCameraWorld` (sweeps: `WorldSweeps`, the nearest hit of `World::sweep`) in
 `cameraFrame()` after the hero states; the STAND-IN followCamera and speed FOV are gone. `CameraTurn()` =
