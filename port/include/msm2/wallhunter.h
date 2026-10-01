@@ -153,6 +153,11 @@ struct AttachHit {
 // the sweep misses, normal only on a hit).
 bool attach_test(WallHunter& h, World& w, AttachHit& out, const Vec3& dir, const Vec3& vel, float range, bool force);
 
+// 0xf5f140 / 0xf5f170 (TransitionWallRun reads them before the attach test): with useDir, `out` = dirOverride /
+// dir2 and true; otherwise false and `out` untouched.
+bool hunter_dir(const WallHunter& h, Vec3& out);
+bool hunter_dir2(const WallHunter& h, Vec3& out);
+
 // WallHunter::ImmediateWallCrawlAttachTest 0xf60c40(h, &point, &entity, &origin, &dir, range): one 0.25 m sweep
 // (preset 3 | 0x200) from origin - 0.2 dir to origin + range dir. True when its first hit has flag 0x200; only
 // then are `point` (the hit) and `entity` (World::entityKey) written.

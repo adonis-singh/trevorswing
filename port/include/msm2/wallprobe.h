@@ -319,6 +319,15 @@ void set_wall(WallContourProbe& p, const WallBasis& b, float dt);
 // One MSM2 frame of the component: phase 0 (0xf4f570: clearance + collect_all while active), then phase 3
 // (0xf4f620: set_wall + issue_frame). Phase 5 (0xf4f4f0, contour issue) is not ported.
 void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt);
+// 0xf55f30(p, unused, &normal, &offset, timed), the wall run OnEnter's probe set-up: rawNormal, its flat unit
+// `normal`, the offset; wallTimeOn = timed, wallTime 0.
+void set_wall_normal(WallContourProbe& p, const Vec3& normal, const Vec3& offset, bool timed);
+// 0xf509c0(p, &out), TryWallCrawlTransition's ledge point: collect_all, then `out` = the wall point, moved up the
+// tap column (tapHit[i].pos, i <= 3) while each tap hit has flag 0x200, its `dist` is within 1.5 m and within
+// 0.35 m of the tap below, and its `up` is under the capsule reach (capDist with capHit, else 1e30) - 0.4; the
+// walk stops above reach - 0.01. True when the wall point has flag 0x200 or a tap was taken; false when a tap
+// below the stop fails the checks.
+bool ledge_point(WallContourProbe& p, World& w, Vec3& out);
 void sort_hits(HitList& r);                   // 0x2bf1b90
 uint32_t hit_entity(World& w, const Hit& h);  // CollResult_HitEntityId 0x2bf17e0: 0 for a handle without generation
 

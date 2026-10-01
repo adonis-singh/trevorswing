@@ -672,7 +672,7 @@ void compare_ops(ts::Checker& k, const std::vector<Op>& a, const std::vector<Op>
 }
 
 struct Stats {
-  uint64_t cases = 0, rays = 0, sweeps = 0, hits = 0, multi = 0;
+  uint64_t cases = 0, rays = 0, sweeps = 0, hits = 0, multi = 0, ledgeTrue = 0, ledgeMoved = 0;
 };
 
 using Fn = MSABI void (*)(void*);
@@ -878,6 +878,49 @@ int test_random(Runner& run) {
       }
       run.run(k, *p, wc, seed, 0xf4fd90, [](WallContourProbe& q, World& x) { collect_all(q, x); },
               "collect all 0xf4fd90", i);
+
+      if (r.chance(80)) p->tap[0].pending = 0;
+      if (r.chance(70)) {
+        const float step = r.chance(80) ? r.uni(0.0f, 0.3f) : r.uni(0.0f, 1.0f);
+        for (int j = 0; j < 9; j++) {
+          TapHit& t = p->tapHit[j];
+          t.hit = uint8_t(!r.chance(4));
+          t.flags = r.chance(90) ? 0x6bfu : uint32_t(r.next() & 0x3ff);
+          t.up = float(j) * 0.33f - 0.5f + r.uni(-0.1f, 0.1f);
+          if (r.chance(2)) t.up = NAN;
+          t.dist = r.chance(90) ? float(j) * step * (r.chance(50) ? 1.0f : -1.0f) + r.uni(-0.05f, 0.05f)
+                                : r.uni(-3.0f, 3.0f);
+          if (r.chance(1)) t.dist = NAN;
+          t.pos = {w.pos.x + r.uni(-1, 1), w.pos.y + t.up, w.pos.z + r.uni(-1, 1)};
+        }
+        p->capHit = uint8_t(r.chance(70));
+        p->capDist = r.chance(10) ? NAN : r.uni(-0.5f, 3.0f);
+        p->valid = uint8_t(r.chance(70));
+        p->wallFlags[0] = r.chance(70) ? 0x6bfu : uint32_t(r.next() & 0x3ff);
+        const float lim = p->capHit ? p->capDist : 1e30f;
+        if (r.chance(10)) p->tapHit[r.next() % 9].up = lim - 0.01f;
+        if (r.chance(10)) p->tapHit[r.next() % 9].up = lim - 0.4f;
+      }
+      struct Ledge {
+        Vec3 out;
+        uint32_t ok;
+      } la, lb;
+      for (Ledge* l : {&la, &lb}) std::memset(l, 0xcd, sizeof *l);
+      run.run_with(k, *p, wc, seed, [&](WallContourProbe* q) {
+        la.ok = ((MSABI uint8_t (*)(void*, Vec3*))RVA(0xf509c0))(q, &la.out);
+      }, [&](WallContourProbe& q, World& x) { lb.ok = ledge_point(q, x, lb.out); }, "ledge point 0xf509c0", i);
+      k.eq_bytes(span_of(&lb, sizeof lb), span_of(&la, sizeof la), "ledge point outputs", i);
+      run.st.ledgeTrue += la.ok;
+      run.st.ledgeMoved += std::memcmp(&la.out, &run.a->point, 12) != 0;
+    }
+    {
+      Vec3 n = r.chance(70) ? rdir(r) : r.chance(30) ? Vec3{} : r.chance(50) ? Vec3{-0.0f, 1.0f, 0.0f} : rdir(r);
+      if (r.chance(3)) n.x = NAN;
+      const Vec3 off = r.chance(50) ? Vec3{} : rdir(r);
+      const bool timed = r.chance(50);
+      run.run_with(k, *p, w, 0, [&](WallContourProbe* q) {
+        ((MSABI void (*)(void*, void*, const Vec3*, const Vec3*, uint8_t))RVA(0xf55f30))(q, nullptr, &n, &off, timed);
+      }, [&](WallContourProbe& q, World&) { set_wall_normal(q, n, off, timed); }, "wall normal 0xf55f30", i);
     }
     run.dt = r.chance(5) ? 0.0f : r.uni(0.005f, 0.1f);
     if (r.chance(5)) p->clearTimer = 0.1f - run.dt;
@@ -886,9 +929,11 @@ int test_random(Runner& run) {
     run.run(k, *p, w, uint32_t(r.next()), 0xf535b0, [](WallContourProbe& q, World&) { reset(q); },
             "reset 0xf535b0", i);
   }
-  std::printf("random: %llu cases, %llu rays, %llu sweeps, %llu results with hits (%llu with several)\n",
+  std::printf("random: %llu cases, %llu rays, %llu sweeps, %llu results with hits (%llu with several); ledge point "
+              "%llu true, %llu moved up the taps\n",
               (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
-              (unsigned long long)run.st.hits, (unsigned long long)run.st.multi);
+              (unsigned long long)run.st.hits, (unsigned long long)run.st.multi, (unsigned long long)run.st.ledgeTrue,
+              (unsigned long long)run.st.ledgeMoved);
   return k.report();
 }
 
@@ -1223,7 +1268,20 @@ int test_lifecycle() {
     k.eq_bytes(span_of(b->_component + 0x50, sizeof *b - 0x50), span_of(a->_component + 0x50, sizeof *a - 0x50),
                "activation 0xf5d140", i);
   }
-  std::printf("hunter init: 2000 constructor and 2000 activation cases\n");
+  for (uint64_t i = 0; i < 2000; i++) {
+    fill();
+    a->useDir = b->useDir = uint8_t(r.chance(50));
+    using Get = MSABI uint8_t (*)(void*, Vec3*);
+    for (int which = 0; which < 2; which++) {
+      Vec3 oa, ob;
+      std::memset(&oa, 0xcd, 12), std::memset(&ob, 0xcd, 12);
+      const uint32_t ra = ((Get)RVA(which ? 0xf5f170 : 0xf5f140))(a.get(), &oa);
+      const uint32_t rb = which ? hunter_dir2(*b, ob) : hunter_dir(*b, ob);
+      k.eq_u32(rb, ra, which ? "dir2 0xf5f170" : "dir 0xf5f140", i);
+      k.eq_bytes(span_of(&ob, 12), span_of(&oa, 12), which ? "dir2 0xf5f170 out" : "dir 0xf5f140 out", i);
+    }
+  }
+  std::printf("hunter init: 2000 constructor, 2000 activation and 2000 getter cases\n");
   return k.report();
 }
 

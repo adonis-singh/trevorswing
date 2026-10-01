@@ -59,6 +59,19 @@ void copy_hit(TapHit& h, HitList& r) {
   h.flags = a.flags;
 }
 
+// (x, 0, z) of `n` normalized, scaled by the larger of |x| and |z| first; `n` flattened when both are 0.
+Vec3 flat_normal(const Vec3& n) {
+  sf x = n.x, z = n.z;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    const sf sx = inv * x, sz = inv * z;
+    const sf r = sf(1.0f) / sqrt_ss(sz * sz + sx * sx);
+    x = r * sx, z = r * sz;
+  }
+  return {float(x), 0.0f, float(z)};
+}
+
 }  // namespace
 
 void activate(WallContourProbe& p) {
@@ -991,6 +1004,35 @@ void collect_all(WallContourProbe& p, World& w) {
   collect_jump_hunt(p, w);
 }
 
+void set_wall_normal(WallContourProbe& p, const Vec3& normal, const Vec3& offset, bool timed) {
+  p.rawNormal = normal;
+  p.normal = flat_normal(normal);
+  p.offset = offset;
+  p.wallTimeOn = timed;
+  p.wallTime = 0.0f;
+}
+
+bool ledge_point(WallContourProbe& p, World& w, Vec3& out) {
+  collect_all(p, w);
+  bool ok = p.valid && (p.wallFlags[0] & 0x200);
+  out = p.point;
+  const sf lim = p.capHit ? sf(p.capDist) : sf(1e30f);
+  const sf stop = lim - sf(0.01f);
+  for (uint32_t i = 0, n = 5; i < n; i++) {
+    const TapHit& t = p.tapHit[i];
+    if (sf(t.up) > stop) break;
+    if (!t.hit || !(t.flags & 0x200)) return false;
+    if (i != 0 && (fabs_bits(sf(t.dist)) > sf(1.5f) || fabs_bits(sf(t.dist) - p.tapHit[i - 1].dist) > sf(0.35f)))
+      return false;
+    if (!(sf(t.up) >= lim - sf(0.4f)) && i <= 3) {
+      out = t.pos;
+      ok = true;
+      n++;
+    }
+  }
+  return ok;
+}
+
 void set_wall(WallContourProbe& p, const WallBasis& b, float dt) {
   p.offset = b.offset;
   p.laneAngle = b.laneAngle;
@@ -1002,15 +1044,7 @@ void set_wall(WallContourProbe& p, const WallBasis& b, float dt) {
   p.active = 1;
   p.up = b.up;
   p.rawNormal = b.rawNormal;
-  sf x = b.rawNormal.x, z = b.rawNormal.z;
-  const sf m = fmax_sse(fmax_sse(fabs_bits(z), sf(0.0f)), fabs_bits(x));
-  if (m > sf(0.0f)) {
-    const sf inv = sf(1.0f) / m;
-    const sf sx = inv * x, sz = inv * z;
-    const sf r = sf(1.0f) / sqrt_ss(sz * sz + sx * sx);
-    x = r * sx, z = r * sz;
-  }
-  p.normal = {float(x), 0.0f, float(z)};
+  p.normal = flat_normal(b.rawNormal);
   if (b.timed) {
     p.wallTime = p.wallTimeOn ? float(sf(dt) + p.wallTime) : 0.0f;
     p.wallTimeOn = 1;

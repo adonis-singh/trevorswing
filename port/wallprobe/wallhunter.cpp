@@ -468,6 +468,18 @@ void activate_hunter(WallHunter& h) {
   h.nearCylinder = 0;
 }
 
+bool hunter_dir(const WallHunter& h, Vec3& out) {
+  if (!h.useDir) return false;
+  out = h.dirOverride;
+  return true;
+}
+
+bool hunter_dir2(const WallHunter& h, Vec3& out) {
+  if (!h.useDir) return false;
+  out = h.dir2;
+  return true;
+}
+
 bool crawl_attach_test(const WallHunter& h, World& w, Vec3& point, uint32_t& entity, const Vec3& origin,
                        const Vec3& dir, float range) {
   const sf ox = origin.x, oy = origin.y, oz = origin.z, dx = dir.x, dy = dir.y, dz = dir.z;
