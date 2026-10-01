@@ -1,5 +1,8 @@
-.agent/
-data/
+/.agent
+/data
 build/
+build-mingw/
 *.log
 __pycache__/
+/swarm/board.md
+/swarm/.board.lock

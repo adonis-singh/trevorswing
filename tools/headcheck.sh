@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Builds exactly what is committed at HEAD (a detached git worktree, so nobody's uncommitted files matter)
-# with the top-level CMake and clang, all targets. Prints PASS, or each failing file with the last commit
-# that touched it. Usage: tools/headcheck.sh [commit]   (default HEAD). Exit code 0 = HEAD builds.
+# Builds exactly what is committed at a commit (a detached git worktree, so nobody's uncommitted files matter)
+# with the top-level CMake and clang, all targets, and the Windows plugin with mingw. Prints PASS, or each
+# failing file with the last commit that touched it. Usage: tools/headcheck.sh [commit]   (default HEAD).
+# Exit code 0 = it builds.
+# On PASS the commit's source and clang build are published as data/build-head/<commit> (source tree with
+# build/ inside, data/ linked; CTest files point at the copy), the newest 5 are kept, and data/build-head/latest
+# points at main's when the commit is main. Run tests from there:
+#   ctest --test-dir data/build-head/latest/build -R '^state_release$'
 set -u
-REPO="$HOME/Projects/trevorswing"
+REPO=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")
+TOOLS=$(realpath "$(dirname "$0")")
 WT="$REPO/data/scratch/headcheck/src"
-BUILD="$REPO/data/scratch/headcheck/build"
 LOG="$REPO/data/scratch/headcheck/build.log"
+HEADS="$REPO/data/build-head"
 REV=$(git -C "$REPO" rev-parse "${1:-HEAD}")
 
 # One run at a time: every caller shares this worktree and these ninja dirs.
@@ -18,21 +24,36 @@ if [ -d "$WT" ]; then
 else
   git -C "$REPO" worktree add -q --detach "$WT" "$REV"
 fi
+ln -sfn "$REPO/data" "$WT/data"
 
-cmake -S "$WT" -B "$BUILD" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_SCAN_FOR_MODULES=OFF > "$LOG" 2>&1
+"$TOOLS/configure.sh" "$WT" > "$LOG" 2>&1
 cfg=$?
 if [ $cfg -eq 0 ]; then
-  cmake --build "$BUILD" -- -k 0 >> "$LOG" 2>&1
+  cmake --build "$WT/build" -- -k 0 >> "$LOG" 2>&1
   bld=$?
 else
   bld=1
 fi
 # Windows plugin (mingw), which links msm2port into TrevorSwingCore.dll.
-cmake -S "$WT" -B "$BUILD-mingw" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WT/cmake/mingw.cmake" -DCMAKE_CXX_SCAN_FOR_MODULES=OFF >> "$LOG" 2>&1 &&
-  cmake --build "$BUILD-mingw" --target TrevorSwing TrevorSwingCore -- -k 0 >> "$LOG" 2>&1 || bld=1
+"$TOOLS/configure.sh" "$WT" mingw >> "$LOG" 2>&1 &&
+  cmake --build "$WT/build-mingw" --target TrevorSwing TrevorSwingCore -- -k 0 >> "$LOG" 2>&1 || bld=1
 
 short=$(git -C "$REPO" log -1 --format='%h %s' "$REV")
 if [ $cfg -eq 0 ] && [ $bld -eq 0 ]; then
+  pub="$HEADS/$REV"
+  if [ ! -d "$pub" ]; then
+    rm -rf "$pub.tmp" && mkdir -p "$pub.tmp"
+    git -C "$REPO" archive "$REV" | tar -x -C "$pub.tmp"
+    cp -a --reflink=always "$WT/build" "$pub.tmp/build"
+    ln -s "$REPO/data" "$pub.tmp/data"
+    find "$pub.tmp/build" -name CTestTestfile.cmake -exec sed -i "s#$WT#$pub#g" {} +
+    mv -T "$pub.tmp" "$pub"
+  fi
+  [ "$REV" = "$(git -C "$REPO" rev-parse main)" ] && ln -sfn "$REV" "$HEADS/latest.tmp" && mv -T "$HEADS/latest.tmp" "$HEADS/latest"
+  keep=$(readlink "$HEADS/latest" 2>/dev/null)
+  ls -t "$HEADS" | grep -vx -e latest -e "${keep:-latest}" -e '.*\.tmp' | tail -n +5 | while read -r d; do
+    rm -rf "${HEADS:?}/$d"
+  done
   echo "PASS $short"
   exit 0
 fi

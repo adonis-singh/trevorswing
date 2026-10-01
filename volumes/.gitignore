@@ -1,4 +1,4 @@
-.venv/
+.venv
 bin/
 obj/
 __pycache__/
