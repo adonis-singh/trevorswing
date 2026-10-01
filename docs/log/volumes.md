@@ -5,24 +5,20 @@ Owner: GTA collision / attach-volume workstream. Code in `volumes/` (see `volume
 
 ## Handoff
 
-Updated 2026-09-30 23:40. No locks held, nothing running.
+Updated 2026-10-01 02:45 (swarm agent `volumes`). No locks held except the queued dev/ledge-3 recording
+(`.agent/volumes/rec3.sh`, takes and releases the msm2 lock itself).
 
-Current task (session 2): decode MSM2 LedgePaths, generate LS ledge paths, v1 fixes. All three done; see the
-2026-09-30 LedgePaths entry below.
-- Works: LedgePaths decoder `volumes/msm2/ledgepaths.py` (all 1,797 tiles, 670,159 paths), encoder
-  `volumes/lpformat.py` (round trip 2,755/2,755), format and statistics `volumes/MSM2_LEDGEPATHS.md`; LS generator
-  `volumes/gen_ledgepaths.py` (8,732 paths: roof_edge 4,291, pole_perch 2,548, light_perch 1,893) writing an MSM2
-  LedgePaths body and the `.tslp` runtime file (C++ view `volumes/runtime/tslp.h`, check `tslp_check.cpp`);
-  `compare_ledgepaths.md`; v1 volumes with rooftop stages and podium fill (10,231 volumes); `.tsvol` runtime;
-  `volumes/run.sh` runs everything (about 7 min). Commands and formats in `volumes/README.md`.
-- Open: LS roof edges sit 0.49 m above support at p75 (MSM2 0.01), mostly curved or sloped roofs the 4 m resample
-  cannot follow; point perches 13 vs 78 per tile (MSM2 puts them on rooftop HVAC and umbrellas; LS roof props are
-  not in the candidates); no railings (PerchType 2), parkour ledges or CustomPointLaunch records generated; enum
-  names of PerchType / InteractType not found in the exe (named from usage); raised planters over the sunken road
-  east of FIB pass the 6 m drop test and get roof-edge loops (`ledgepaths_fib_close.png`).
-- Next steps: (1) when the plugin consumes `.tslp`, check which kinds the port's targeting actually queries and
-  drop the rest; (2) rooftop prop perches from roof-top ydr props (extract already has them) to raise point-perch
-  density; (3) follow curved roofs with a finer resample where the fine snap leaves support > 0.3 m.
+Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`, 2026-10-01 entry below).
+- Works: `port/ledge/` (`msm2/ledge.h`): loader curve init, curve queries, LedgePathHunter constructor config,
+  Update (list 3 range, spheres), filler (bounds, accept, side, entry), `HunterFrame`. Host objects
+  `volumes/runtime/ledgeworld.h` (`tslp::LedgeWorld`). Test-set spec `harness/hook/specs/testset/ledge.spec`,
+  committed for the 02:52 re-record; tests `tests/ledge/` (README) read it from the sessions in a test set file.
+- Open: (1) run `ctest -R ^ledge_` on the test set once the 02:52 re-record is promoted, then set the PENDING row;
+  (2) validate the final spec on dev/ledge-3 (`tests/ledge/dev.txt`); (3) who writes the list 3 range override
+  +0x4c8b4 (50 in recordings; no direct field reference besides the constructor and Update).
+- Earlier open items (LS generation): roof edges 0.49 m above support at p75 (MSM2 0.01); point perches 13 vs 78
+  per tile; no railings, parkour ledges or CustomPointLaunch records; raised planters east of FIB get roof-edge
+  loops.
 
 ## 2026-09-30
 
@@ -186,3 +182,17 @@ Current task (session 2): decode MSM2 LedgePaths, generate LS ledge paths, v1 fi
   `volumes/gen_ledgepaths.py`, `volumes/runtime/{tslp.h,tslp_check.cpp}`, `volumes/{render,compare}_ledgepaths.py`,
   `volumes/compare_ledgepaths.md`, `volumes/MSM2_LEDGEPATHS.md`, `volumes/{tiers,gen_volumes_v1,compare_stats,
   candidates}.py`, `volumes/{compare_v1_stats,MSM2_CONVENTIONS,README}.md`, `volumes/run.sh`.
+
+## 2026-10-01 LedgePaths runtime port (swarm agent `volumes`)
+
+- Curve queries (d894fba), filler (481737b), loader curve init (8d5e418), Update spheres (b18b4e8): 0 mismatches on
+  dev/ledge-1s full-chain replay (curve 430,336, fill 161,945, build 192,719, update 8,160 checks).
+- Camera: Update takes list 3's direction from HeroCameraManager vf16 0x1059030 (returns the matrix pointer;
+  call at 0xfa25d5). With `lp_cam` recorded, list 3's centre matches (dev/ledge-2: 133,496 checks, 0 mismatches).
+- Constructor 0xf9d880: list 0 = HeroTraversalConfig PoleSwingConfig, list 1 = WallClimbSearchData, lists 2-8
+  constant, range 50, override -1. Port `InitHunter`, `HunterFrame`.
+- Test-set spec: sampled hooks; two mid-function hooks in 0xfa1bb0 (0xfa1ec9 bounds branch, 0xfa1fe8 after the
+  tangent) run fine (pre-only, r11 unused, flags restored by the stub). Size-0 dumps record register values.
+  Entry hook sampling cannot prove a reject (a thread was delayed between decision and entry write while other
+  threads used the frame's slots), so `lp_acc` records every entry write (~90 bytes).
+- Host: `tslp::LedgeWorld` builds the 8,732 LS paths with `InitFromBaked`; `ledge_world` 150,770 checks.
