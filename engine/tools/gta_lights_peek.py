@@ -71,6 +71,13 @@ def decode_light(b):
             "cos_inner": f[0x2c], "cos_outer": f[0x2d], "fade_bytes": list(b[0xd0:0xd4]), "hex": b.hex()}
 
 
+def composite_window():
+    """QuadTexCoords of the post composite fn_2dd0b0: the source window 0.5 -+ 0.5 s, s a float2 at
+    0x142e98100 + 0xe0 * viewport, viewport = [0x143ed60f0 + 4 k] (k = 1 when render flags 0x590 & 6)."""
+    vps = struct.unpack("<2i", peek("img+0x3ed60f0", 8))
+    return {"viewport": vps, "s": [floats(peek(f"img+{hex(0x2e98100 + v * 0xe0)}", 8)) for v in vps]}
+
+
 def lod_lights():
     """Both buffers of the LOD light visible list (u16 bucket, u16 light; count .data 0x143d57ec0[b], pairs
     0x143d4bec0 + b * 0x6000) and, per listed bucket of the store [0x1442df960], the CDistantLODLight arrays."""
@@ -288,12 +295,12 @@ def session(shots, out):
         shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r, "visscan_recording": vis_rec,
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
-                "horizon_level_41526a4": floats(peek("img+0x41526a4", 4))[0],
+                "horizon_level_41526a4": floats(peek("img+0x41526a4", 4))[0], "composite_window": composite_window(),
                 "lod_lights": lod_lights(), "coronas": coronas(), "occlusion": occlusion(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
                 "sky_before_shot": sky_before, "sky_after_shot": sky_after,
                 "hats_before_shot": hats_before, "hats_after_shot": hats_after}
         print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, coronas {shot['coronas']['count']}, "
-              f"lod scale {shot['coronas']['lodscale'][0xd]}, region {shot['region_weights']}, "
+              f"lod scale {shot['coronas']['lodscale'][0xd]}, composite {shot['composite_window']}, region {shot['region_weights']}, "
               f"boxes {shot['region_boxes']}, occluder maps {len(shot['occlusion']['boxes'])} box / "
               f"{len(shot['occlusion']['models'])} model", flush=True)
         record["shots"].append(shot)
