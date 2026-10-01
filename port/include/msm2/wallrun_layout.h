@@ -169,14 +169,20 @@ struct WallRunEnterRequest {  // 0x78 bytes, wall run OnEnter data
 struct WallRunMove {  // 0x478 bytes, Hero::HeroStateWallRunMoveLocal (vtable 0x546d1b8)
   uint8_t pad_0[0x10];
   uint64_t actor;  // +0x10 component actor (transform at [+0])
-  uint8_t pad_18[0xc8];
+  float time_scale;  // +0x18 batch 0x1423230: vf19 gets dt * time_scale
+  uint8_t pad_1c[0x9];
+  uint8_t batch_flags;  // +0x25 batch 0x1423230 updates the driver when bit 0 is set and bit 1 clear
+  uint8_t pad_26[0xba];
   double state_start;  // +0xe0 actor clock at state entry
   uint8_t state_flags;  // +0xe8 State::OnEnter 0x3673ab0 sets bit 2
   uint8_t state_e9;  // +0xe9 State::OnEnter: request +0x21
-  uint8_t pad_ea[0xe];
+  uint8_t pad_ea[0x6];
+  uint64_t refresh_desc;  // +0xf0 message descriptor of the batch refresh (0x1423230)
   uint64_t msgdesc;  // +0xf8 message descriptor
   uint8_t driver_f100;  // +0x100 StateDriverBase::OnEnter 0x3678b70: request +0x21
-  uint8_t pad_101[0xf];
+  uint8_t pad_101[0x7];
+  float msg_time;  // +0x108 StateDriver: clock of the last message (0x3678e20), -1 none
+  uint8_t pad_10c[0x4];
   uint64_t tm;  // +0x110 HeroTransitionManager (vtable 0x542ebe0; 0x1138d30/0x1138df0 assist input)
   uint8_t pad_118[0x10];
   uint64_t cache;  // +0x128 HeroPointerCache
@@ -418,11 +424,15 @@ static_assert(offsetof(WallRunEnterRequest, flatten) == 0x6f);
 static_assert(offsetof(WallRunEnterRequest, reverse) == 0x70);
 static_assert(sizeof(WallRunEnterRequest) == 0x78);
 static_assert(offsetof(WallRunMove, actor) == 0x10);
+static_assert(offsetof(WallRunMove, time_scale) == 0x18);
+static_assert(offsetof(WallRunMove, batch_flags) == 0x25);
 static_assert(offsetof(WallRunMove, state_start) == 0xe0);
 static_assert(offsetof(WallRunMove, state_flags) == 0xe8);
 static_assert(offsetof(WallRunMove, state_e9) == 0xe9);
+static_assert(offsetof(WallRunMove, refresh_desc) == 0xf0);
 static_assert(offsetof(WallRunMove, msgdesc) == 0xf8);
 static_assert(offsetof(WallRunMove, driver_f100) == 0x100);
+static_assert(offsetof(WallRunMove, msg_time) == 0x108);
 static_assert(offsetof(WallRunMove, tm) == 0x110);
 static_assert(offsetof(WallRunMove, cache) == 0x128);
 static_assert(offsetof(WallRunMove, owner) == 0x130);

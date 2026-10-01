@@ -15,11 +15,15 @@ OUT = Path(__file__).resolve().parents[1] / "include/msm2/wallrun_layout.h"
 # (offset, type, name, comment). Types: f32 f64 u8 u32 ptr Vec3 Mat4 'u8[N]' 'f32[N]'.
 DRIVER = ("WallRunMove", 0x478, "Hero::HeroStateWallRunMoveLocal (vtable 0x546d1b8)", [
     (0x10, "ptr", "actor", "component actor (transform at [+0])"),
+    (0x18, "f32", "time_scale", "batch 0x1423230: vf19 gets dt * time_scale"),
+    (0x25, "u8", "batch_flags", "batch 0x1423230 updates the driver when bit 0 is set and bit 1 clear"),
     (0xe0, "f64", "state_start", "actor clock at state entry"),
     (0xe8, "u8", "state_flags", "State::OnEnter 0x3673ab0 sets bit 2"),
     (0xe9, "u8", "state_e9", "State::OnEnter: request +0x21"),
+    (0xf0, "ptr", "refresh_desc", "message descriptor of the batch refresh (0x1423230)"),
     (0xf8, "ptr", "msgdesc", "message descriptor"),
     (0x100, "u8", "driver_f100", "StateDriverBase::OnEnter 0x3678b70: request +0x21"),
+    (0x108, "f32", "msg_time", "StateDriver: clock of the last message (0x3678e20), -1 none"),
     (0x110, "ptr", "tm", "HeroTransitionManager (vtable 0x542ebe0; 0x1138d30/0x1138df0 assist input)"),
     (0x128, "ptr", "cache", "HeroPointerCache"),
     (0x130, "ptr", "owner", "[+0x50] input object"),

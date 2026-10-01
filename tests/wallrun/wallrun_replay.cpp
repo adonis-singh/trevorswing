@@ -61,12 +61,15 @@ const char* const kEnterHooks[] = {
     "fn_34d2e50", "wrx_lock", "wrx_probeset", "wrx_f1ec40",   "wrx_mgrvel",   "wrx_assist_9b0",
     "wrx_movervel", "wrx_sndh", "fn_2a3eea0", "wrx_cam_e290", "wrx_cam_0790",
 };
+// Hooks only the batch 0x1423230 reaches.
+const char* const kBatchHooks[] = {"wrx_refresh_hdr", "wrx_msgset_hdr", "wrx_refresh_send"};
 
 // Engine state the state functions modify, as dumped around the outer call (Motion or OnEnter).
 struct ReplayWorld final : WallRunWorld {
   ts::Checker& k;
   const ts::Call& motion;  // the outer call
   uint64_t img;
+  uint64_t drv;            // driver address in the game
   std::map<std::string, std::deque<const ts::Call*>> q;
   std::deque<WallRunAngleConfig> angles;
   WallRunSteeringAssistant assistant{};
@@ -78,7 +81,8 @@ struct ReplayWorld final : WallRunWorld {
   uint8_t cam[0x60], cam_e64, trk104[0x18], c2d8[4];
   SpeedConfigs configs{};
 
-  ReplayWorld(ts::Checker& k, const ts::Call& outer, uint64_t img) : k(k), motion(outer), img(img) {
+  ReplayWorld(ts::Checker& k, const ts::Call& outer, uint64_t img)
+      : k(k), motion(outer), img(img), drv(outer.pre_regs().rcx) {
     const ts::Dump* x = dump_if(outer, 0, "xform");
     has_xform = x;
     if (x) std::memcpy(&xform, x->data.data(), sizeof xform);
@@ -337,7 +341,7 @@ struct ReplayWorld final : WallRunWorld {
   }
   bool WallTransform(uint32_t, Mat4* m, Vec3* s) override {
     const ts::Call& c = take("wrx_sidestep2");
-    eq64(motion.pre_regs().rcx + 0x140, c.pre_regs().rcx, "wall handle pointer");
+    eq64(drv + 0x140, c.pre_regs().rcx, "wall handle pointer");
     if (!c.post_regs().rax) return false;
     const ts::Dump* xf = dump_if(c, 1, "xf");
     if (!xf) return false;
@@ -391,6 +395,16 @@ struct ReplayWorld final : WallRunWorld {
     k.eq_u32(sel0, sel_seen[0], "config selector 0", motion.frame);
     k.eq_u32(sel1, sel_seen[1], "config selector 1", motion.frame);
     return configs;
+  }
+  float RefreshPeriod() override { return pre_at<float>(motion, "period"); }
+  void SendRefresh(float since, uint8_t f21c) override {
+    const ts::Call& h = take("wrx_refresh_hdr");
+    eq64(drv, h.pre_regs().rcx, "refresh driver");
+    const float hdr = h.pre_regs().xmm_f(2);
+    k.eq_bytes(span_of(&hdr, 4), span_of("\xcd\xcc\x4c\x3d", 4), "refresh header 0.05", motion.frame);
+    eq(&since, take("wrx_msgset_hdr").pre_dump("val"), 4, "refresh time since message");
+    param(0x7786b7be, &f21c, 1);
+    take("wrx_refresh_send");
   }
   uint32_t sel_seen[2] = {};
 };
@@ -516,8 +530,34 @@ uint64_t session(ts::Checker& k, const std::string& dir) {
     }
     enters++;
   }
-  std::printf("%s: %zu Motion frames, %zu OnEnter calls, %llu checks\n", dir.c_str(), frames, enters,
-              (unsigned long long)(k.checked - before));
+  std::map<std::string, size_t> bcur;
+  size_t batches = 0;
+  const bool batch_hooks = rec.hook_by_name("wr_batch");
+  if (batch_hooks)
+    for (const char* h : kBatchHooks) calls[h] = rec.calls(h);
+  else
+    std::printf("%s: no batch replay hooks\n", dir.c_str());
+  for (const ts::Call& b : batch_hooks ? rec.calls("wr_batch") : std::vector<ts::Call>{}) {
+    const uint32_t count = uint32_t(b.pre_regs().rdx);
+    if (!count) continue;
+    if (count != 1) __builtin_trap();
+    ReplayWorld w(k, b, rec.image_base);
+    w.drv = pre_at<uint64_t>(b, "drvp");
+    for (const char* h : kHooks) w.q[h] = within(calls[h], bcur[h], b);
+    for (const char* h : kBatchHooks) w.q[h] = within(calls[h], bcur[h], b);
+    alignas(16) WallRunMove d;
+    std::memcpy(&d, b.pre_dump("this").data(), sizeof d);
+    Batch(d, w);
+    k.eq_bytes(span_of(&d, sizeof d), b.post_dump("this"), "batch driver", b.frame);
+    for (auto& [h, left] : w.q) {
+      uint64_t n = left.size();
+      k.eq_bytes(span_of(&n, 8), span_of("\0\0\0\0\0\0\0\0", 8), ("calls the port did not make: " + h).c_str(),
+                 b.frame);
+    }
+    batches++;
+  }
+  std::printf("%s: %zu Motion frames, %zu OnEnter calls, %zu batches, %llu checks\n", dir.c_str(), frames, enters,
+              batches, (unsigned long long)(k.checked - before));
   return k.checked - before;
 }
 

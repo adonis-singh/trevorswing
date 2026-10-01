@@ -1,4 +1,5 @@
-// Wall frame conversions 0x1426cc0 / 0x1426590 and the small helpers 0x14237c0, 0x1414020, 0x1413b90.
+// Wall frame conversions 0x1426cc0 / 0x1426590, the small helpers 0x14237c0, 0x1414020, 0x1413b90 and the batch
+// 0x1423230.
 // Every product and sum is in the original's instruction order (operand order decides which NaN survives).
 #include "msm2/wallrun.h"
 
@@ -140,6 +141,18 @@ Vec3 TurnAway(const Vec3& a, const Vec3& b) {
   sf deg = fabs_bits(sf(Atan2(float(s0), float(s2))) * sf(57.295776f));
   sf t = fmin_sse(fmax_sse(deg * sf(0.011111111f), sf(0.0f)), sf(1.0f));
   return SlerpDir(-b, side, float(t));
+}
+
+void Batch(WallRunMove& d, WallRunWorld& w) {
+  if ((d.batch_flags & 2) || !(d.batch_flags & 1)) return;
+  WallFrame(d, w);
+  ToWorld(d);
+  if (!(sf(w.TimeInState()) > sf(0.005f))) return;
+  const double now = w.Now();
+  const float since = d.msg_time == -1.0f ? 1e6f : float(now - double(d.msg_time));
+  if (!(sf(since) > sf(w.RefreshPeriod()))) return;
+  w.SendRefresh(sf(100.0f) < sf(since) ? 0.05f : since, d.f21c);
+  d.msg_time = float(now);
 }
 
 }  // namespace msm2::wallrun

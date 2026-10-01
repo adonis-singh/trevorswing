@@ -304,6 +304,25 @@ struct OracleWorld : WallRunWorld {
     return f;
   }
   SpeedConfigs Configs(uint8_t, uint8_t) override { return {&g_a, &g_b, &g_run, &g_angle}; }
+  float RefreshPeriod() override { return ts::Oracle::get().exe.ref<float>(0x99e8388); }
+  void SendRefresh(float since, uint8_t f21c) override {
+    refresh_param(0, 0, &since, 4);
+    refresh_param(0, 1, &f21c, 1);
+    refresh_log[0].push_back(0xee);
+  }
+
+  // Batch refresh message: params by key (0 = 0xe3c752bb, 1 = 0x7786b7be), the send as 0xee. [0] port, [1] original.
+  std::vector<uint8_t> refresh_log[2];
+  bool refresh_has[2] = {};
+  uint8_t refresh_idx[2] = {};
+  void refresh_param(int who, int key, const void* p, uint32_t size) {
+    const uint32_t idx = refresh_has[key] ? refresh_idx[key] : 0xffffffffu;
+    auto* b = static_cast<const uint8_t*>(p);
+    auto* i = reinterpret_cast<const uint8_t*>(&idx);
+    refresh_log[who].insert(refresh_log[who].end(), i, i + 4);
+    refresh_log[who].push_back(uint8_t(size));
+    refresh_log[who].insert(refresh_log[who].end(), b, b + size);
+  }
 
   void probe_set(int who, const Vec3* p, const Vec3* n, const Vec3* d) {
     if (n_wall[who] == 2) std::abort();
@@ -1074,6 +1093,28 @@ struct ExPort final : WallRunExitCalls {
     ex_val(0, uint8_t(1)), ex_val(0, 0.0f), ex_val(0, 0.0f), ex_val(0, uint64_t(0)), ex_val(0, uint64_t(0));
   }
 };
+
+// Batch 0x1423230: the refresh message calls of the original, logged as OracleWorld::refresh_param does.
+MSABI float s_bt_tis(void*) { return g_w.tis; }
+MSABI void s_bt_init(void*, void*, uint32_t) {}
+MSABI const uint8_t* s_bt_idx(const uint8_t*, uint32_t hash) {
+  if (hash != 0xe3c752bb && hash != 0x7786b7be) std::abort();
+  const int key = hash == 0x7786b7be;
+  return g_w.refresh_has[key] ? &g_w.refresh_idx[key] : nullptr;
+}
+MSABI void s_bt_set(void*, uint32_t idx, const uint8_t* p, uint32_t size) {
+  std::vector<uint8_t>& l = g_w.refresh_log[1];
+  auto* i = reinterpret_cast<const uint8_t*>(&idx);
+  l.insert(l.end(), i, i + 4);
+  l.push_back(uint8_t(size));
+  l.insert(l.end(), p, p + size);
+}
+// The engine's send stamps the driver's message clock.
+MSABI void s_bt_send(uint8_t* t, void*) {
+  g_w.refresh_log[1].push_back(0xee);
+  const float now = float(ts::Oracle::get().exe.ref<double>(0xc10e6e0));
+  std::memcpy(t + 0x108, &now, 4);
+}
 
 }  // namespace
 
@@ -2441,5 +2482,61 @@ int main(int argc, char** argv) {
     k.eq_bytes(span_of(ex.cam[0], sizeof ex.cam[0]), span_of(ex.cam[1], sizeof ex.cam[1]), "0x1422f60 camera", i);
   }
   std::fprintf(stderr, "0x1422f60: %d of %d exit sounds, %d jump blends\n", n_sounds, n, n_blend);
+
+  // 0x1423230 batch for one driver; vf19 0x1423160 (0x14142d0, 0x1426cc0), 0x3678de0 and 0x3678d40 run as they are.
+  {
+    const std::pair<uint32_t, const void*> patches[] = {
+        {0x3673d70, (const void*)&s_bt_tis}, {0x3536d00, (const void*)&s_bt_init}, {0x3093b20, (const void*)&s_bt_idx},
+        {0x3505730, (const void*)&s_bt_set}, {0x3678e20, (const void*)&s_bt_send},
+    };
+    for (auto [rva, fn] : patches) o.exe.patch_jump(rva, fn);
+  }
+  auto o_batch = o.fn<MSABI void (*)(WallRunMove* const*, uint32_t, float)>(0x1423230);
+  int n_active = 0, n_refresh = 0;
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    const double now = (r.chance(10) ? r.uni(0, 1e6f) : r.uni(0, 1000)) + double(r.uni(0, 1)) * 1e-4;
+    o.exe.ref<double>(0xc10e6e0) = now;
+    const float period = r.chance(70) ? 0.1f : r.uni(0, 0.3f);
+    o.exe.ref<float>(0x99e8388) = period;
+    switch (r.next() % 5) {
+      case 0: w.tis = 0.005f; break;
+      case 1: w.tis = std::nextafter(0.005f, 1.0f); break;
+      case 2: w.tis = std::nanf(""); break;
+      default: w.tis = r.uni(0, 0.02f);
+    }
+    w.entity_live = r.chance(85);
+    w.wall_has_xf = r.chance(90);
+    alignas(16) Mat4 wm;
+    fill_frame(r, wm, !r.chance(10));
+    Vec3 sc = r.chance(80) ? Vec3{1, 1, 1} : Vec3{r.chance(20) ? 0.0f : r.uni(-0.5f, 3), r.uni(0.5f, 2), r.uni(0.5f, 2)};
+    std::memcpy(w.wall_xf, &wm, 64);
+    std::memcpy(w.wall_xf + 0x70, &sc, 12);
+    const uint64_t xp = w.wall_has_xf ? (uint64_t)w.wall_xf : 0;
+    std::memcpy(w.entity, &xp, 8);
+    for (int key = 0; key < 2; ++key) w.refresh_has[key] = r.chance(80), w.refresh_idx[key] = uint8_t(r.next());
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    std::memcpy(&a, &drv_vtable, 8);
+    a.batch_flags = r.chance(70) ? 1 : uint8_t(r.next());
+    switch (r.next() % 6) {
+      case 0: a.msg_time = -1.0f; break;
+      case 1: a.msg_time = std::nanf(""); break;
+      case 2: a.msg_time = float(now - (r.chance(50) ? 100.0 : r.uni(99.9f, 100.1f))); break;
+      case 3: a.msg_time = float(now - period); break;
+      default: a.msg_time = float(now - r.uni(0, 0.3f));
+    }
+    b = a;
+    w.refresh_log[0].clear(), w.refresh_log[1].clear();
+    WallRunMove* const drivers[1] = {&a};
+    o_batch(drivers, 1, r.uni(0, 0.05f));
+    Batch(b, w);
+    n_active += (a.batch_flags & 3) == 1;
+    n_refresh += !w.refresh_log[1].empty();
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1423230", i);
+    k.eq_bytes(w.refresh_log[0], w.refresh_log[1], "0x1423230 message", i);
+  }
+  std::fprintf(stderr, "0x1423230: %d of %d active, %d refresh messages\n", n_active, n, n_refresh);
   return k.report();
 }

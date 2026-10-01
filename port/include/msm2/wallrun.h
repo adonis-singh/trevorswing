@@ -158,6 +158,11 @@ struct WallRunWorld {
   // [cache+0x250] (no null check): +0x104 = normal, +0x110 = vel_dir; returns +0x3bc.
   virtual float EnterWallInfo(const Vec3& normal, const Vec3& vel_dir) = 0;
   virtual SpeedConfigs Configs(uint8_t sel0, uint8_t sel1) = 0;
+  // Batch.
+  virtual float RefreshPeriod() = 0;                   // f32 0x99e8388 (0.1 in the image)
+  // Message [this+0xf0] (0x3536d00(msg, actor, 0)) with 0xe3c752bb = since (0x3678d40) and 0x7786b7be = f21c,
+  // sent by 0x3678e20(this, &msg).
+  virtual void SendRefresh(float since, uint8_t f21c) = 0;
 };
 
 // ActorMatrix, or the identity 0x14a019980 when the actor has no transform.
@@ -328,5 +333,12 @@ struct WallRunExitCalls {
 // exit, unlock again, camera reset, tracker blends from exit_blend / jump_exit, and the exit sound after a
 // character contact when there is a next state.
 void OnExit(const WallRunMove& d, bool has_next, WallRunExitCalls& x);
+
+// 0x1423230 (batch +0x18 of the wall run proc: drivers, count, dt) for one driver: when batch_flags has bit 0
+// and not bit 1, vf19 0x1423160 (WallFrame, ToWorld; its dt * time_scale argument is unused), then after 0.005 s
+// in the state the refresh message once the time since the last message (0x3678de0, 1e6 for msg_time -1) is
+// above RefreshPeriod. 0x3678e20 stamps msg_time with the clock (its 0x7e-byte size limit is far above this
+// message).
+void Batch(WallRunMove& d, WallRunWorld& w);
 
 }  // namespace msm2::wallrun

@@ -547,3 +547,23 @@ hook hero_request_transition 119fac0
   pre  regs
   pre  data  r8 0x100
   post regs
+# Batch 0x1423230(drivers, count, dt): the first driver around it, the clock and the refresh period; the
+# refresh message header 0x3678d40 (with the time since the last message it sets) and its send 0x3678e20.
+hook wr_batch 1423230
+  pre  regs
+  pre  drvp   rcx 8
+  pre  this   [rcx] 0x478
+  pre  g_now  img+0xc10e6e0 8
+  pre  period img+0x99e8388 4
+  post this   [@rcx] 0x478
+hook wrx_refresh_hdr 3678d40
+  pre  regs
+  callers 1423230-14233be
+hook wrx_msgset_hdr 3505730
+  pre  regs
+  pre  val    r8 4
+  callers 3678d40-3678de0
+hook wrx_refresh_send 3678e20
+  pre  regs
+  post t108   @rcx+0x108 4
+  callers 1423230-14233be
