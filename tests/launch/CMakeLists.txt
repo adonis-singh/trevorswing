@@ -36,6 +36,12 @@ add_executable(launch_query_oracle query_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/
 target_link_libraries(launch_query_oracle PRIVATE msm2port)
 add_test(NAME launch_query_oracle COMMAND launch_query_oracle)
 
+# Ledge snap 0x1457b40 and its LedgeRef walkers (port/launch/ledge_snap.cpp) against the originals over the MSM2
+# tile i22 and Los Santos ledge paths.
+add_executable(launch_snap_oracle snap_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(launch_snap_oracle PRIVATE msm2port)
+add_test(NAME launch_snap_oracle COMMAND launch_snap_oracle 20000 ${PROJECT_SOURCE_DIR})
+
 # GTA host perch targeting (gta/plugin/src/msm2host/perch.cpp) over the LS LedgePaths with the tuning snapshot
 # data/gta/tuning/perch.tpt (gta/plugin/tools/perch_tuning.py).
 add_executable(perch_host perch_host_test.cpp ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host/perch.cpp)
