@@ -455,12 +455,18 @@ def record(session, save, pad, specs=(), stall=None, hero=None, video=False, sho
     """Boot from a save, load specs, record while a pad script plays, stop the game, write session.json.
     stall: "<period>:<ms>,<ms>,..." frame hitches during the recording (see ctl `stall`).
     video: capture the screen to video.mp4 with a frame map (harness/video.py).
-    Fails with the hook log's FATAL line if the game exits (e.g. a hook that cannot be installed)."""
+    Fails with the hook log's FATAL line if the game exits (e.g. a hook that cannot be installed). On any
+    failure, SIGTERM or SIGHUP the game is stopped (the lock stays held), so an abandoned lock goes stale."""
+    import signal
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda n, _: sys.exit(128 + n))
     try:
         return _record(session, save, pad, specs, stall, hero, video, shot_every)
-    except Exception as e:
+    except BaseException as e:
+        if game_started():
+            stop()
         fatal = hook_fatal()
-        if fatal:
+        if fatal and isinstance(e, Exception):
             raise HookFatal(f"recording {session} failed, hook log: {fatal}") from e
         raise
 
