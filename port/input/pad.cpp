@@ -109,4 +109,31 @@ float SourceValue(const History& h, const DtRing& dt, float window, double frame
 
 float SelectAxis(float acc, float v) { return fabs_bits(acc) < fabs_bits(v) ? v : acc; }
 
+void MoveStick(int16_t lx, int16_t ly, float* x, float* y) {
+  float sx, sy;
+  XInputStick(Stick::Left, lx, ly, true, true, 7849, &sx, &sy);
+  *x = -sx;
+  *y = sy;
+  ShapeStick(x, y);
+}
+
+void Track::frame(float value, double dt) {
+  if (started_) {
+    ring_.head = (ring_.head + 1) % ring_.capacity;
+    values_[2 * ring_.head] = value_;
+    if (ring_.count < ring_.capacity) ring_.count++;
+  }
+  started_ = true;
+  prev_ = value_;
+  value_ = value;
+  dt_.head = (dt_.head + 1) % dt_.size;
+  dts_[dt_.head] = float(dt);
+  frameDt_ = dt;
+}
+
+float Track::read(float window) const {
+  History h{value_, prev_, &ring_};
+  return SourceValue(h, dt_, window, frameDt_);
+}
+
 }  // namespace msm2::input

@@ -69,9 +69,36 @@ Per source: window < 1e-4 -> source +0x10 (the history's current value). Otherwi
   while the summed dts before entry i are below the window and i < count.
 - result = sum * (wsum > 1e-4 ? 1/wsum : 1).
 
+## 5. History contents and the host model
+
+dev/harness-input2 (929 consecutive frame pairs, move stick X source): each frame the value ring's head
+advances by one and holds the previous frame's value (+0xc holds it too); the dt ring's head advances by
+one and holds this frame's f64 dt as float. So ring entry 0 is last frame's value, weighted by this
+frame's dt. Device settings on every recording: all dead zone/rescale flags on, radii 30 / 7849 / 8689.
+Every averaged move-stick read had exactly one source, whose current value is the shaped table value of
+the same frame (sides 0 and 2 are equal).
+
+Host use (raw pad shorts in, the game's Input_Axis values out):
+
+```cpp
+msm2::input::Track tx, ty;              // one per axis, kept across frames
+float x, y;
+msm2::input::MoveStick(lx, ly, &x, &y); // raw XInput shorts of this frame
+tx.frame(x, dt);                        // dt = this frame's dt (f64), once per frame
+ty.frame(y, dt);
+float ax = tx.read(window);             // what Input_Axis(move x hash, window) returns
+```
+
+The game's rings are full (60 values); a fresh Track matches once the window is covered (the test
+compares after 60 frames).
+
 ## Verification
 
 - `input_stick_oracle`: XInputStick 0x3221970 and ShapeStick 0x2a25780 vs the exe, 2,000,000 random
   inputs each (dead zone circle, saturated and wrapped shorts, random flags and radii, 0.99 edges), 0
   mismatches. Mutations (operand order in the rescale, in the final scale) are caught.
-- `input_pad`: in_xpad / in_shape / in_hist hooks; see PROGRESS.md and the board for counts.
+- `input_pad` on dev/harness-input2 (input.pad: dead zone edges, diagonals, partial deflections, 1-5 frame
+  alternations; 930 frames): 248 stick conversions, 1,860 shaper calls (+ chain x = -stick x), 13,020
+  averaged Input_Axis calls, 14,472 host-model reads (MoveStick + Track from the raw shorts and the frame
+  dt), 40,728 checks, 0 mismatches. Mutations caught: ring index + 1 (2,135), no ring (2,170).
+- Not ported: triggers (idx 0/1), shaper mode 4 0x2a25b30 (never seen), the right stick's mode 8 callback.

@@ -43,4 +43,30 @@ float SourceValue(const History& h, const DtRing& dt, float window, double frame
 // Input_Axis keeps the value with the largest magnitude over its sources, starting from 0.
 float SelectAxis(float acc, float v);
 
+// The move stick as the game's input table holds it (sides 0 and 2): XInputStick with the device
+// settings every recording shows (dead zone and rescale on, radius 7849), x negated, then ShapeStick.
+void MoveStick(int16_t lx, int16_t ly, float* x, float* y);
+
+// Host-side copy of one input source's history and the input context's frame-dt ring, kept the way the
+// game keeps them: each frame the previous value enters the value ring (capacity 60) at head + 1 and the
+// frame dt (as float) enters the dt ring (300) at head + 1. Starts empty.
+class Track {
+ public:
+  Track() = default;
+  Track(const Track&) = delete;  // ring_ and dt_ point into this object
+  Track& operator=(const Track&) = delete;
+  void frame(float value, double dt);  // once per frame, before that frame's reads
+  float read(float window) const;      // the source's value in Input_Axis
+  int32_t frames() const { return ring_.count; }
+
+ private:
+  float values_[2 * 60] = {};
+  float dts_[300] = {};
+  Ring ring_{60, 0, 59, values_};
+  DtRing dt_{300, 299, dts_};
+  float value_ = 0.0f, prev_ = 0.0f;
+  double frameDt_ = 0.0;
+  bool started_ = false;
+};
+
 }  // namespace msm2::input

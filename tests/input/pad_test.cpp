@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <optional>
 #include <vector>
 
 #include "msm2/input.h"
@@ -164,12 +166,47 @@ int main(int argc, char** argv) {
       chk.eq_f32(acc, c.post_regs().xmm_f(0), "Input_Axis", c.frame);
       nAvg++;
     }
+
+    // Host model: MoveStick from the raw shorts of the last left-stick conversion, Track fed once per
+    // frame with the frame dt the history walk saw; checked once the value ring is full.
+    std::map<uint64_t, double> frameDt;
+    for (auto& h : hists) frameDt.emplace(h.frame, ts::at<double>(h.pre_dump("fdt"), 0));
+    struct Tracks {
+      Track x, y;
+    };
+    std::optional<Tracks> tr;
+    uint64_t lastFrame = ~0ull, nHost = 0;
+    for (auto& c : axes) {
+      uint32_t hash = uint32_t(c.pre_regs().rdx);
+      if (hash != 0x4453c00 && hash != 0x73420c96) continue;
+      if (c.frame != lastFrame) {
+        const ts::Call* p = last_before(sticks[0], pre_ix(c));
+        auto dt = frameDt.find(c.frame);
+        if (!p || dt == frameDt.end()) {
+          tr.reset();
+          lastFrame = ~0ull;
+          continue;
+        }
+        if (!tr || c.frame != lastFrame + 1) tr.emplace();
+        float x, y;
+        MoveStick(int16_t(p->pre_regs().r8), int16_t(p->pre_regs().r9), &x, &y);
+        tr->x.frame(x, dt->second);
+        tr->y.frame(y, dt->second);
+        lastFrame = c.frame;
+      }
+      if (!tr) continue;
+      const Track& t = hash == 0x4453c00 ? tr->x : tr->y;
+      if (t.frames() < 60) continue;
+      chk.eq_f32(t.read(c.pre_regs().xmm_f(2)), c.post_regs().xmm_f(0), "host Track Input_Axis", c.frame);
+      nHost++;
+    }
     std::printf("%s: %llu stick conversions (%llu trigger skipped), %llu shaper calls (%llu shaped, %llu raw, %llu "
                 "chained), %llu Input_Axis averaged over %llu sources (%llu current-value reads not checked)\n",
                 dir.c_str(), (unsigned long long)nStick, (unsigned long long)nTrigger,
                 (unsigned long long)(nShape + nRaw), (unsigned long long)nShape, (unsigned long long)nRaw,
                 (unsigned long long)nChain, (unsigned long long)nAvg, (unsigned long long)nSources,
                 (unsigned long long)nNow);
+    std::printf("  host model (MoveStick + Track) vs Input_Axis: %llu reads\n", (unsigned long long)nHost);
     std::printf("  shaper modes seen per side (bit n = mode word & 0xf == n): %x %x %x %x, %llu callback (mode 8) calls "
                 "not checked\n",
                 modes[0], modes[1], modes[2], modes[3], (unsigned long long)nCallback);
