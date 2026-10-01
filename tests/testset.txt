@@ -12,6 +12,8 @@ testset/falls_landings
 testset/high_swings
 testset/hitches
 testset/low_swings
+testset/peter_fall_rt170
+testset/peter_swing_jump_chain
 testset/peter_zip_wings
 testset/point_launch
 testset/swing_dive
