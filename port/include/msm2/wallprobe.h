@@ -159,6 +159,8 @@ struct World {
   virtual const uint8_t* heroConfig() = 0;
   virtual uint32_t ray(const Vec3& from, const Vec3& to, const Filter& f, uint8_t arg) = 0;    // 0x2c006d0
   virtual uint32_t sweep(const Vec3& from, const Vec3& to, float radius, const Filter& f) = 0;  // 0x2c00900
+  // 0x2c007d0: capsule with axis a..b swept by `move`.
+  virtual uint32_t capsule(const Vec3& a, const Vec3& b, float radius, const Vec3& move, const Filter& f) = 0;
   // Coll_GetResult 0x2beea10: sets h to kNoProbe; the hits, or null when the test is unfinished or hit nothing.
   virtual HitList* result(uint32_t& h) = 0;
   // CollResult_HitEntityId 0x2bf17e0 for a handle with a nonzero generation byte: the entity's +0x68, or 0 when
@@ -178,6 +180,7 @@ void issue_taps(WallContourProbe& p, World& w);    // 0xf53160 IssueProbeTapTest
 void collect_taps(WallContourProbe& p, World& w);  // 0xf55ae0
 void issue_ground(WallContourProbe& p, World& w);  // 0xf51430 IssueGroundTest
 void collect_ground(WallContourProbe& p, World& w);  // 0xf53b60
+void issue_body(WallContourProbe& p, World& w);  // 0xf50f40 IssueBodyTest
 // 0xf56700 UpdatePillSpaceTest: clearance in front of the hero (+0x1c84..+0x1c9c), five sweeps at +0x1c70.
 void update_clearance(WallContourProbe& p, World& w, float dt);
 void sort_hits(HitList& r);                   // 0x2bf1b90

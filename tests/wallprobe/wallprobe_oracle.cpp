@@ -103,11 +103,11 @@ std::span<const uint8_t> span_of(const void* p, size_t n) { return {static_cast<
 // ---- Collision world shared by the original (through the stubs) and the port --------------------------
 
 struct Op {
-  char kind;  // 'r' ray, 's' sweep, 'i' immediate sweep
+  char kind;  // 'r' ray, 's' sweep, 'i' immediate sweep, 'c' capsule
   uint32_t handle;
   uint8_t preset, arg, flags14;
   uint16_t mask, maxHits;
-  float v[7];  // from, to, radius
+  float v[10];  // from, to, radius, capsule move
 };
 
 constexpr uint16_t kPresetMask[16] = {0x11, 0x22, 0x33, 0x0013, 0x44, 0x55, 0x66, 0x77,
@@ -131,9 +131,10 @@ struct TestWorld final : World {
     lists.clear();
   }
   uint32_t add(char kind, const Vec3& from, const Vec3& to, float radius, uint8_t preset, uint16_t mask,
-               uint16_t maxHits, uint8_t flags14, uint8_t arg) {
+               uint16_t maxHits, uint8_t flags14, uint8_t arg, const Vec3& move = {}) {
     const uint32_t h = ((seed + next++) & 0xfff) | 0x10000;
-    ops.push_back({kind, h, preset, arg, flags14, mask, maxHits, {from.x, from.y, from.z, to.x, to.y, to.z, radius}});
+    ops.push_back({kind, h, preset, arg, flags14, mask, maxHits,
+                   {from.x, from.y, from.z, to.x, to.y, to.z, radius, move.x, move.y, move.z}});
     return h;
   }
   bool is_live(uint32_t h) const {
@@ -177,6 +178,9 @@ struct TestWorld final : World {
   }
   uint32_t sweep(const Vec3& from, const Vec3& to, float radius, const Filter& f) override {
     return add('s', from, to, radius, f.preset, mask_of(f), f.maxHits, 4, 0);
+  }
+  uint32_t capsule(const Vec3& a, const Vec3& b, float radius, const Vec3& move, const Filter& f) override {
+    return add('c', a, b, radius, f.preset, mask_of(f), f.maxHits, 4, 0, move);
   }
   HitList* result(uint32_t& h) override { return lookup(h); }
   uint32_t entity(uint32_t handle) override { return entity_id(handle); }
@@ -226,6 +230,12 @@ MSABI uint32_t* s_sweep(void*, uint32_t* out, const uint8_t* params, const float
                       u16_at(params + 6), u16_at(params + 4), params[0x14], 0);
   return out;
 }
+MSABI uint32_t* s_capsule(void*, uint32_t* out, const uint8_t* params, const float* a, const float* b, float radius,
+                          const float* move) {
+  *out = g_world->add('c', {a[0], a[1], a[2]}, {b[0], b[1], b[2]}, radius, params[0xc], u16_at(params + 6),
+                      u16_at(params + 4), params[0x14], 0, {move[0], move[1], move[2]});
+  return out;
+}
 MSABI void* s_result(uint32_t* h) { return g_world->lookup(*h); }
 MSABI uint32_t* s_entity(const HitList* r, uint32_t* out, int i) {
   const uint32_t h = r->hits[i].entity;
@@ -259,7 +269,7 @@ const Site kSites[] = {
 void patch_sites() {
   const std::map<uint64_t, void*> stubs = {
       {0x2c006d0, (void*)&s_ray},        {0x2c00900, (void*)&s_sweep},     {0x2beea10, (void*)&s_result},     {0x2bf17e0, (void*)&s_entity},
-      {0x2beead0, (void*)&s_live},       {0x2c00950, (void*)&s_sweep_now},
+      {0x2beead0, (void*)&s_live},       {0x2c007d0, (void*)&s_capsule},       {0x2c00950, (void*)&s_sweep_now},
       {0x29ba760, (void*)&s_actor_pos},  {0x107dd60, (void*)&s_config},    {0x2bcdee0, (void*)&s_params_init},
       {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&stub_void},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},
@@ -358,6 +368,16 @@ void random_state(Rng& r, WallContourProbe& p) {
   p.clearPending = uint8_t(r.chance(80));
   p.clearFirst = uint8_t(r.chance(20));
   for (uint32_t& h : p.clearHandle) h = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
+  p.valid = uint8_t(r.chance(70));
+  p.wallNormal = rdir(r);
+  if (r.chance(40)) {
+    p.wallNormal = {p.normal.x, r.chance(10) ? r.uni(-0.15f, 0.05f) : r.uni(-0.1f, 0.0f), p.normal.z};
+    for (TapHit& h : p.tap2Hit) {
+      h.hit = uint8_t(!r.chance(3));
+      const float e = r.chance(70) ? 0.01f : 0.2f;
+      h.normal = {p.wallNormal.x + r.uni(-e, e), p.wallNormal.y + r.uni(-e, e), p.wallNormal.z + r.uni(-e, e)};
+    }
+  }
 }
 
 void random_world(Rng& r, TestWorld& w) {
@@ -475,6 +495,8 @@ int test_random(Runner& run) {
     if (r.chance(10)) p->wallDir = {};
     run.run(k, *p, w, uint32_t(r.next()), 0xf53b60, [](WallContourProbe& q, World& x) { collect_ground(q, x); },
             "collect ground 0xf53b60", i);
+    run.run(k, *p, w, uint32_t(r.next()), 0xf50f40, [](WallContourProbe& q, World& x) { issue_body(q, x); },
+            "issue body 0xf50f40", i);
     run.dt = r.chance(5) ? 0.0f : r.uni(0.005f, 0.1f);
     if (r.chance(5)) p->clearTimer = 0.1f - run.dt;
     run.run(k, *p, w, uint32_t(r.next()), 0xf56700,

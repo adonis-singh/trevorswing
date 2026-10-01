@@ -343,6 +343,50 @@ void collect_ground(WallContourProbe& p, World& w) {
   p.valid2 = R[2] ? uint8_t((p.wallFlags[2] >> 7) & 1) : 0;
 }
 
+void issue_body(WallContourProbe& p, World& w) {
+  const Vec3 a = w.actorPosition();
+  const sf az = sf(a.z) - p.offset.z, ay = sf(a.y) - p.offset.y;
+  const sf s = fmin_sse(sf(p.clearance), fmax_sse((sf(p.clearRaw) - p.radius) - sf(0.05f), sf(0.0f)));
+  const sf nx = p.normal.x;
+  p.capStart = {float(nx * s + (sf(a.x) - p.offset.x)), float(s * p.normal.y + ay), float(s * p.normal.z + az)};
+  p.capDir = p.up;
+  const sf wy = p.wallNormal.y;
+  if (p.valid && !(wy >= sf(0.0f)) && wy > sf(-0.1f) && !(sf(0.95f) >= sf(p.up.y))) {
+    bool flat = true;
+    for (int i = 0; i < 4 && flat; i++) {
+      const TapHit& h = p.tap2Hit[i];
+      if (!h.hit) {
+        flat = false;
+        break;
+      }
+      const Vec3& wn = p.wallNormal;
+      const sf d = (sf(h.normal.y) * wn.y + sf(h.normal.x) * wn.x) + sf(wn.z) * h.normal.z;
+      if (!(d >= sf(0.98f))) flat = false;
+    }
+    if (flat) {
+      sf sz = nx, sx = -sf(p.normal.z);
+      const sf m = fmax_sse(fabs_bits(sx), fmax_sse(fabs_bits(sz), sf(0.0f)));
+      if (m > sf(0.0f)) {
+        const sf inv = sf(1.0f) / m;
+        const sf z = inv * sz, x = inv * sx;
+        const sf r = sf(1.0f) / sqrt_ss(x * x + z * z);
+        sz = r * z, sx = r * x;
+      }
+      const Vec3& wn = p.wallNormal;
+      const sf k = sz * wn.z + sx * wn.x;
+      const Vec3 v = {float(sf(wn.x) - sx * k), wn.y, float(sf(wn.z) - sz * k)};
+      p.capDir = Rotate(p.capDir, QuatFromTo(p.normal, v));
+    }
+  }
+  const sf r = p.radius;
+  const Vec3 top = {p.capStart.x, float((sf(p.capStart.y) + r) + sf(0.3f)), p.capStart.z};
+  const Vec3 bottom = {p.capStart.x, float(sf(p.capStart.y) + (sf(1.6f) - r)), p.capStart.z};
+  const sf thirty = 30.0f;
+  const Vec3 move = {float(thirty * p.capDir.x), float(thirty * p.capDir.y), float(thirty * p.capDir.z)};
+  p.capHandle = w.capsule(bottom, top, p.radius, move, {3, 0, 1});
+  p.capPending = 1;
+}
+
 void update_clearance(WallContourProbe& p, World& w, float dt) {
   if (!p.clearFirst && !p.clearPending) return;
   p.clearPending = 0;
