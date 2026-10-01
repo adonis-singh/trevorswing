@@ -129,6 +129,7 @@ void on_segv(int, siginfo_t* si, void* ctx) {
 
 std::vector<uint64_t> g_steps;                          // image RVAs single-stepped in this call
 std::set<std::pair<uint64_t, uint64_t>> g_icalls_call;  // (site RVA, target address) in this call
+std::set<uint64_t> g_patched_jumps;                     // RVAs of the jmp rax that patch_jump writes
 uint64_t g_prev = 0;
 
 // Indirect call (ff /2) or jump (ff /4: jump tables and virtual tail calls).
@@ -149,7 +150,8 @@ void on_trap(int, siginfo_t*, void* ctx) {
   uint64_t rip = ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
   bool in = rip >= g_exe.base && rip < g_exe.base + g_exe.size;
   if (in) g_steps.push_back(rip - g_exe.base);
-  if (g_prev && indirect_call(g_prev)) g_icalls_call.insert({g_prev - g_exe.base, rip});
+  if (g_prev && indirect_call(g_prev) && !g_patched_jumps.count(g_prev - g_exe.base))
+    g_icalls_call.insert({g_prev - g_exe.base, rip});
   g_prev = in ? rip : 0;
 }
 
@@ -220,8 +222,17 @@ MSABI uint64_t exe_ref_copy(uint64_t d, uint64_t s) {
   return d;
 }
 MSABI void exe_ref_unregister(uint64_t, uint64_t) {}
+// rand (import slot 0x512292c): ucrtbase's LCG on one seed that both sides use (tse::traffic::crtRand), 1 at the
+// start of every call as on a fresh thread; the game thread's seed is not in the recording.
+uint32_t g_rand_seed;
+constexpr uint64_t kRandSlot = 0x512292c;
+MSABI uint64_t exe_rand() {
+  g_rand_seed = g_rand_seed * 214013u + 2531011u;
+  return g_rand_seed >> 16 & 0x7fff;
+}
 
 void patch_jump(uint64_t rva, const void* to) {
+  g_patched_jumps.insert(rva + 10);
   uint8_t* p = (uint8_t*)(g_exe.base + rva);
   mprotect((void*)((uint64_t)p & ~0xfffull), 0x2000, PROT_READ | PROT_WRITE | PROT_EXEC);
   p[0] = 0x48;
@@ -371,6 +382,9 @@ int main(int argc, char** argv) {
   patch_jump(0x33580, (const void*)&exe_ref_unregister);
   g_arena = g_arena_top = (uint64_t)mmap(nullptr, kArenaSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   tse::traffic::gAlloc = &arena_alloc;
+  tse::traffic::gRouteWorld.crtRand = &g_rand_seed;
+  const uint64_t rand_fn = (uint64_t)&exe_rand;
+  std::memcpy((void*)g_exe.va(kRandSlot), &rand_fn, 8);
   auto [iat, iat_bound] = bound_iat(argv[2]);
 
   g_writable = writable_sections(argv[2]);
@@ -422,7 +436,8 @@ int main(int argc, char** argv) {
   std::map<uint64_t, uint64_t> by_rdx;  // veh_ai: 0xdd2140's edx, full intelligence update (0xf68200 bl) or not
   size_t n = 0;
   for (auto& c : calls) {
-    if (n++ == max_calls) break;
+    if (n == max_calls) break;
+    n++;
     Memory m;
     // The call's starting memory: a fresh TEB and TLS block, .data restored, the pre dumps, the bound IAT, empty serial queues, the heap of
     // the snapshot and dumps; .data pages nothing covers are inaccessible (a read is a missing page).
@@ -430,6 +445,7 @@ int main(int argc, char** argv) {
       thread_setup();
       std::memset((void*)g_arena, 0xcd, g_arena_top - g_arena);
       g_arena_top = g_arena;
+      g_rand_seed = 1;
       for (auto& w : writable) std::memcpy((void*)w.lo, w.pristine.data(), w.hi - w.lo);
       auto heap = place_pre(c);
       std::memcpy((void*)iat, iat_bound.data(), iat_bound.size());
@@ -472,7 +488,7 @@ int main(int argc, char** argv) {
     }
     auto& r = c.pre_regs();
     by_rdx[r.rdx]++;
-    auto posts = memory_dumps(*c.post);
+    auto posts = c.post ? memory_dumps(*c.post) : std::vector<const ts::Dump*>{};  // the population hooks have none
     std::vector<std::vector<uint8_t>> gots(posts.size());
     volatile bool stepped = false;
     g_steps.clear();
@@ -597,7 +613,7 @@ int main(int argc, char** argv) {
   }
   std::printf("%zu calls, %lu ran to the end (step and drain), %lu faulted in the drain, %lu touched %zu unrecorded "
               "heap pages, %zu .data pages not covered, %zu snapshot pages\n",
-              std::min(n, calls.size()), (unsigned long)complete, (unsigned long)drain_faults,
+              n, (unsigned long)complete, (unsigned long)drain_faults,
               (unsigned long)calls_missing, missing_pages.size(), missing_data.size(), snap.size());
   std::printf("  calls by rdx:");
   for (auto [v, k] : by_rdx) std::printf(" %#lx:%lu", (unsigned long)v, (unsigned long)k);
@@ -635,7 +651,7 @@ int main(int argc, char** argv) {
     std::printf("\n");
   }
   if (touched_file) std::fclose(touched_file);
-  int rc = vs_rec.report();
+  int rc = vs_rec.checked ? vs_rec.report() : 0;  // the population hooks record no outputs
   if (twice) rc |= vs_self.report();
   if (lifted) rc |= vs_lifted.report();
   return rc;

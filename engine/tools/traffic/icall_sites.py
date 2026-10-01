@@ -50,8 +50,8 @@ def main(path):
             print(f"site {site:#x} ({kind(im, site)}): targets outside the image "
                   + ",".join(f"{t:#x}" for t in sorted(outside[site])), file=sys.stderr)
             continue
-        ts = targets[site]
-        if kind(im, site) == "jmp" and all(im.func_of(t) == im.func_of(site) for t in ts):
+        ts, f = targets[site], im.func_of(site)
+        if kind(im, site) == "jmp" and f is not None and all(im.func_of(t) == f for t in ts):
             continue
         print(f"--site {site:x}=@" + ",".join(f"{t:x}" for t in sorted(ts)))
 

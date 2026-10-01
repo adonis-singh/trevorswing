@@ -96,9 +96,9 @@ def is_entry(im, rva):
 
 def jump_table(im, seen, jmp):
     """MSVC's switch 'cmp I32, N; ja D; lea T, [rip+tb]; movsxd R, dword ptr [T + I*4]; add R, T; jmp R' (the
-    already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R between add and
-    jmp. Returns (movsxd rva, index register, [(case, target rva)], [add, between..., jmp], [between...]): the
-    movsxd becomes a switch on the index (read before the between instructions, which are emitted there); add,
+    already decoded instructions before jmp R), optionally with 'mov reg, imm' that do not write R and xmm register
+    moves (0xfb3ade) between add and jmp. Returns (movsxd rva, index register, [(case, target rva)],
+    [add, between..., jmp], [between...]): the movsxd becomes a switch on the index (read before the between instructions, which are emitted there); add,
     the between instructions and jmp are not emitted at their own addresses."""
     a = jmp.address - BASE
 
@@ -110,16 +110,18 @@ def jump_table(im, seen, jmp):
 
     add = before(jmp)
     between = []
-    while (add.mnemonic == "mov" and add.operands[1].type == x86.X86_OP_IMM and add.operands[0].type == x86.X86_OP_REG
-           and add.operands[0].reg != jmp.operands[0].reg):
+    while ((add.mnemonic == "mov" and add.operands[1].type == x86.X86_OP_IMM and add.operands[0].type == x86.X86_OP_REG
+            and add.operands[0].reg != jmp.operands[0].reg)
+           or (add.mnemonic in ("movaps", "movups") and all(o.type == x86.X86_OP_REG for o in add.operands))):
         between.insert(0, add)
         add = before(add)
     mov = before(add)
     if mov.mnemonic != "movsxd" or mov.operands[1].type != x86.X86_OP_MEM:
         raise SystemExit(f"indirect jump at 0x{a:x} (not a jump table)")
     mm = mov.operands[1].mem
-    # between ja (which consumed the flags) and movsxd: the table base's lea, register moves, register adds that
-    # leave the index alone and xmm loads; without a lea there, the base is the function's one lea of it
+    # between ja (which consumed the flags) and movsxd: the table base's lea, register moves, loads and leas into
+    # registers other than the base and index (0xf7add2, 0x10541c2), register adds that leave the index alone and xmm
+    # loads; without a lea there, the base is the function's one lea of it
     lea = None
     ja = before(mov)
     while ja.mnemonic != "ja":
@@ -127,6 +129,9 @@ def jump_table(im, seen, jmp):
         if ja.mnemonic == "lea" and ops[0].reg == mm.base and lea is None:
             lea = ja
         elif not ((ja.mnemonic == "mov" and all(o.type == x86.X86_OP_REG for o in ops))
+                  or (ja.mnemonic in ("mov", "lea") and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_MEM
+                      and GPR[ja.reg_name(ops[0].reg)][0] not in (GPR[ja.reg_name(mm.base)][0],
+                                                                   GPR[ja.reg_name(mm.index)][0]))
                   or (ja.mnemonic == "add" and all(o.type == x86.X86_OP_REG for o in ops) and ops[0].reg != mm.index)
                   or (ja.mnemonic in ("movss", "movsd", "movaps", "movups") and ops[0].type == x86.X86_OP_REG
                       and ja.reg_name(ops[0].reg).startswith("xmm"))):
