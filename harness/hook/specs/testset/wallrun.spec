@@ -657,6 +657,7 @@ hook TM_TransitionJump 1111680
   pre  vd     rdx 12
   pre  nrm    r8 12
   pre  tmf    rcx+0x700 0x100
+  pre  tid    img+0xb245f0c 4
   post regs
   post e38    [@rcx+0x50]+0xe38 1
   post b48    @rcx+0xb48 8
