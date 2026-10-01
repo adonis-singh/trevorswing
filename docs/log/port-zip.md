@@ -40,7 +40,7 @@
   `zip_perch_oracle` (curve chain, PickLedgePoint, bounds, insert, swing reach) and `zip_perch_issue_oracle`
   (the exe's gather 0x1142750 with both builders and the issue 0x1149db0; 0xfa1470/0xfaa060 and the world calls
   redirected to the port's LedgeAtRef/UpdateRef on one fake world). Replay `zip_perch` on dev sessions recorded
-  with `harness/hook/specs/zip_perch.spec` (dev/zperch-1 swing_dive Miles, dev/zperch-2 point_launch Peter).
+  with `harness/hook/specs/testset/zip_perch.spec` (dev/zperch-1 swing_dive Miles, dev/zperch-2 point_launch Peter).
 - HostZip::target runs the perch gather + issue over HostPerch's hunter list 2 (`ZipLedgeWorld` over the LS
   LedgePaths); ported.cpp calls perch_.update, zipTarget, perch_.issue in that order (19bda9f).
 - Crest host side: `ZipCrestLedges` (zip.h) answers CrestHost/LedgeCrestHost from HostZip and the LS paths;

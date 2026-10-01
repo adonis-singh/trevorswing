@@ -1,4 +1,4 @@
-// HeroTraversalTargeting perch pipeline (port/zip/webzip_perch.cpp) against harness/hook/specs/zip_perch.spec.
+// HeroTraversalTargeting perch pipeline (port/zip/webzip_perch.cpp) against harness/hook/specs/testset/zip_perch.spec.
 // Gather 0x1142750: replayed from the targeting context and hunter list 2 at entry, the world calls served from
 // the hooks inside the call (standing entity, entity resolves, component lookups, and the ledge paths 0xfa1530
 // reads with their curves); compared on the record lists at return and every record a builder wrote.
