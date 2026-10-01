@@ -11,7 +11,10 @@
 
 Every session is recorded with the union of the harness/hook/specs/testset/*.spec files committed at HEAD
 (msm2.merge_specs), merged once at the start of the run into testset.new/union.spec so every session has the
-same hooks even if spec files change during the run. Every session also captures video.mp4 with its frame map (harness/video.py).
+same hooks even if spec files change during the run. A run that dies (earlyoom, a boot or screenshot timeout)
+is continued by starting record_testset.py again: testset.new/spec_blobs.json keeps the run's specs, finished
+sessions are kept, a session recorded but not checked is only checked. Delete testset.new to start over
+with the HEAD specs. Every session also captures video.mp4 with its frame map (harness/video.py).
 Session file:
   {"save": <data/saves dir>, "pad": <pad script>, "hero": "miles"|"peter", "stall": "<period>:<ms>,...",
    "expect_states": {<hero state class>: <minimum times entered>}, "covers": <text>}
@@ -187,6 +190,7 @@ def loop(period=300):
                 failed = None
             except Exception as e:
                 failed = sources
+                shutil.rmtree(REC / "testset.new")
                 print(f"{time.strftime('%H:%M:%S')} TEST SET RUN FAILED: {e!r}", flush=True)
         time.sleep(period)
 
@@ -196,8 +200,9 @@ def record_set(sources):
     names = sorted(p.stem for p in SESSIONS.glob("*.json"))
     new, cur = REC / "testset.new", REC / "testset"
     union, blobs = new / "union.spec", new / "spec_blobs.json"
-    if blobs.exists() and json.loads(blobs.read_text()) == dict(sources):
-        print(f"resuming the run in {new} (same committed specs)")
+    if blobs.exists():
+        sources = sorted(json.loads(blobs.read_text()).items())
+        print(f"resuming the unfinished run in {new} with its own specs")
     else:
         shutil.rmtree(new, ignore_errors=True)
         new.mkdir()
