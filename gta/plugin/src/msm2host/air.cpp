@@ -165,7 +165,11 @@ public:
         result = AirDriver::Result::WallRun;
         return true;
     }
-    bool Tm658(const Vec3&) override { return false; }
+    bool Tm658(const Vec3& v) override {
+        if (!h_.wallCrawl(v)) return false;
+        result = AirDriver::Result::WallCrawl;
+        return true;
+    }
     bool LedgeCrest() override {
         switch (h_.ledgeCrest()) {
             case AirHooks::Crest::None: return false;

@@ -53,6 +53,7 @@ enum class Move {
     Glide,         // web wings glide
     LedgeCrest,    // HeroStateLedgeCrest: the vault over a roof edge (then HeroStateJump type 0x2c)
     WallRun,       // HeroStateWallRunMove and its jump up the wall HeroStateWallRunJump
+    WallCrawl,     // HeroStateWallCrawlEnter / Idle / Move / ToJump / ToFall
 };
 
 struct AnimState {

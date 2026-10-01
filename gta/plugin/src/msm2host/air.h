@@ -126,6 +126,8 @@ public:
     virtual Crest ledgeCrest() = 0;
     // HTM +0x5c8 TransitionWallRun(flags, 0, 0, 0.0f); true when HeroStateWallRunMove was requested.
     virtual bool wallRun(uint32_t flags) = 0;
+    // HTM +0x658 0x112bed0(&vel), the wall crawl air entry; true when HeroStateWallCrawlEnter was entered.
+    virtual bool wallCrawl(const Vec3& vel) = 0;
 };
 
 // Objects outside the driver that the OnEnters write. Air time 0xb24710c and facing blend 0xb247134 live in
@@ -218,7 +220,7 @@ protected:
 
 class AirDriver {
 public:
-    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun };
+    enum class Result { None, Swing, Land, Zip, Glide, PointLaunch, LedgeCrest, WallRun, WallCrawl };
     struct Motion {
         Vec3 disp;    // displacement this frame
         Vec3 facing;  // horizontal, unit

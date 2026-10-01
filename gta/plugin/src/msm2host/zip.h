@@ -95,7 +95,8 @@ struct ZipFrame {
 
 // Hero states as the re-zip manager sees them (HTM 0x11396f0 -> 0x1162000 on every state change).
 enum class ZipState {
-    Jump, Fall, SwingJump, Swing, WebZip, Sling, Ground, Glide, AirDive, PointLaunch, LedgeCrest, WallRun, WallRunJump
+    Jump, Fall, SwingJump, Swing, WebZip, Sling, Ground, Glide, AirDive, PointLaunch, LedgeCrest, WallRun, WallRunJump,
+    WallCrawlEnter, WallCrawlIdle, WallCrawlMove, WallCrawlToJump, WallCrawlToFall
 };
 
 // HTM vf129 0x111d9d0's HTM fields (the rest come from ZipFrame).

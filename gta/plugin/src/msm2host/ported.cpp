@@ -39,6 +39,7 @@
 #include "swing/contact.h"
 #include "swing/motion.h"
 #include "tminput.h"
+#include "wallcrawl.h"
 #include "wallrun.h"
 #include "wings.h"
 #include "zip.h"
@@ -234,9 +235,10 @@ public:
     Ported(std::unique_ptr<Tuning> t, std::unique_ptr<AirTuning> at, const std::string& zipPath,
            const std::string& wingsPath, const std::string& cameraPath, const std::string& inputPath,
            const std::string& perchPath, const std::string& launchPath, const std::string& ledgePath,
-           const std::string& trickPath, const std::string& wallRunPath, SwingAnim& anim)
+           const std::string& trickPath, const std::string& wallRunPath, const std::string& crawlPath, SwingAnim& anim)
         : inputPath_(inputPath),
           wallRunPath_(wallRunPath),
+          crawlPath_(crawlPath),
           tun_(std::move(t)),
           airTun_(std::move(at)),
           trickTun_(loadTrickTuning(trickPath)),
@@ -260,6 +262,7 @@ public:
         timersHost_.o = this;
         frameHost_.o = this;
         wallRunHost_.o = this;
+        crawlHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -302,6 +305,10 @@ public:
         wallRun_->probeWorld().world = &world;
         wallRun_->reset();
         wallNext_ = WallNext::None;
+        if (!crawl_)
+            crawl_ = std::make_unique<HostWallCrawl>(crawlPath_, world, anim_, wallRun_->hunter(), wallRun_->probeWorld());
+        crawl_->reset();
+        crawlNext_ = CrawlNext::None;
         RayHit h;
         if (world.ray(s.pos, s.pos - kUp * 1.3f, h)) {
             groundJump_ = now_;
@@ -356,6 +363,7 @@ public:
         else if (move_ == Move::LaunchPull) launchFrame();
         else if (move_ == Move::LedgeCrest) ledgeCrestFrame();
         else if (move_ == Move::WallRun) wallRunFrame();
+        else if (move_ == Move::WallCrawl) crawlFrame();
         else airFrame(dt);
         wallRun_->probeFrame(wallRunFrameIn());
         // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
@@ -719,6 +727,10 @@ private:
             wallRunEnter();
             return;
         }
+        if (r == AirDriver::Result::WallCrawl) {
+            crawlEntered();
+            return;
+        }
         airMotion();
     }
 
@@ -730,7 +742,7 @@ private:
     }
 
     bool landSoon() {
-        if (move_ == Move::Swing || move_ == Move::WallRun || vel_.y >= 0) return false;
+        if (move_ == Move::Swing || move_ == Move::WallRun || move_ == Move::WallCrawl || vel_.y >= 0) return false;
         return groundAbove_ < -vel_.y * kLandClip;
     }
 
@@ -745,6 +757,11 @@ private:
     }
     bool pointLaunch(uint32_t flags) override { return launchStart(flags, 0); }
     bool wallRun(uint32_t flags) override { return wallRun_->request(flags, nullptr, 0, 0.0f, wallRunFrameIn(), wallRunHost_); }
+    bool wallCrawl(const Vec3& vel) override {
+        WallCrawlFrame f = crawlFrameIn();
+        f.moverVel = vel;
+        return crawl_->airEntry(f, crawlHost_);
+    }
     AirHooks::Crest ledgeCrest() override {
         switch (crest(false)) {
             case HostZip::Crest::None: return AirHooks::Crest::None;
@@ -875,6 +892,9 @@ private:
             case Move::Zip: return 0x2000;
             case Move::Glide: return 0x10000000;
             case Move::WallRun: return 4;
+            // STAND-IN: 0x4000 is the bit the crawl base activation 0x13da0d0 sets; the crawl states' own bits are
+            // not recorded.
+            case Move::WallCrawl: return 0x4000;
             default: return afterZip_ ? 0x2020 : 0x20;
         }
     }
@@ -906,7 +926,7 @@ private:
         f.moverMode = 2;
         f.swingState = move_ == Move::Swing;
         f.jumpState = move_ != Move::Swing && move_ != Move::Zip && move_ != Move::LaunchPull &&
-                      move_ != Move::LedgeCrest && move_ != Move::WallRun;
+                      move_ != Move::LedgeCrest && move_ != Move::WallRun && move_ != Move::WallCrawl;
         if (f.swingState) {
             f.swingAttach = msm2::Swing_WorldAttachA(d());
             f.swingFloor = d().floor_h;
@@ -921,8 +941,9 @@ private:
         f.tracker76f = tun_->trk[0x76f];
         // HeroCameraManager +0xd4 and its mode: 3 at every recorded web-zip entry.
         f.camD4 = f.camMode = 3;
-        // STAND-IN: no tracker wall plane. HTM +0x801, +0xa7c (zip kind) and +0xae0 stay 0: the host does not model
-        // their state-change writers.
+        std::memcpy(f.trackerWall, tun_->trk + 0x104, sizeof f.trackerWall);
+        // STAND-IN: HTM +0x801, +0xa7c (zip kind) and +0xae0 stay 0: the host does not model their state-change
+        // writers.
         return f;
     }
 
@@ -1227,9 +1248,7 @@ private:
         float Value(uint32_t action) override { return o->input_->value(action); }
         // HeroPerchTargeting records of type 0x14 lead to HeroStateLedgePerch, which the host does not run.
         bool TransitionPerch(bool) override { return false; }
-        const msm2::launch::PerchRecord* TargetAlt() override {
-            throw std::logic_error("point launch TargetAlt: the host starts no launch with flags bit 10");
-        }
+        const msm2::launch::PerchRecord* TargetAlt() override { return o->zip_.perchTarget(); }
         bool Jump(const msm2::launch::LaunchOut& j) override {
             st::FallData& d = o->launchJump_;
             d = o->air_.jumpTemplate(kJumpPointLaunch);
@@ -1419,6 +1438,118 @@ private:
         }
         bool fall() override {
             o->wallNext_ = WallNext::Fall;
+            return true;
+        }
+    };
+
+    // ---- wall crawl (HostWallCrawl: the air entry 0x112bed0 from the jump checks, Enter, Idle, Move, ToJump, ToFall)
+
+    WallCrawlFrame crawlFrameIn() {
+        const bool on = crawl_->active();
+        return {now_, dt_,   frame_,       on ? crawl_->pose() : xf_, on ? crawl_->velocity() : moverVel(true),
+                cam_, &tm(), input_.get(), this};
+    }
+
+    // The air entry ran Enter's OnEnter and batches this frame (the air OnExit is not hosted).
+    void crawlEntered() {
+        move_ = Move::WallCrawl;
+        afterZip_ = false;
+        air_.stateChanged(now_);
+        crawlState_ = HostWallCrawl::State::None;
+        crawlPose();
+    }
+
+    void crawlFrame() {
+        crawlNext_ = CrawlNext::None;
+        if (crawl_->frame(crawlFrameIn(), crawlHost_)) {
+            crawlPose();
+            return;
+        }
+        const CrawlNext next = crawlNext_;
+        crawlNext_ = CrawlNext::None;
+        air_.stateChanged(now_);
+        switch (next) {
+            case CrawlNext::Fall: {
+                AirFrame af = airFrame();
+                af.vel = crawlFallVel_;
+                air_.enterFall(af, &crawlFall_);
+                move_ = Move::Fall;
+                zip_.stateChanged(ZipState::Fall);
+                airMotion();
+                return;
+            }
+            case CrawlNext::SwingJump:
+                move_ = Move::SwingJump;
+                zip_.stateChanged(ZipState::SwingJump);
+                air_.enterSwingJump(*jumpReq_, airFrame());
+                airMotion();
+                return;
+            case CrawlNext::Ground:
+                grounded_ = true;
+                move_ = Move::Fall;
+                return;
+            case CrawlNext::None: break;
+        }
+        throw std::runtime_error("wall crawl left for a state the host does not run");
+    }
+
+    // The crawl's pose is the hero's: GTA moves the ped by the displacement to it and the hero matrix takes its
+    // rotation. The GTA ped's heading faces the surface on walls and follows the crawl forward on floors.
+    void crawlPose() {
+        const HostWallCrawl::State st = crawl_->state();
+        if (st != crawlState_) {
+            zip_.stateChanged(zipCrawlState(st));
+            crawlState_ = st;
+        }
+        const Mat4& p = crawl_->pose();
+        disp_ = xyz(p.r[3]) - pos_;
+        xf_ = p;
+        xf_.r[3] = {pos_.x, pos_.y, pos_.z, 1};
+        const Vec4& f = std::fabs(p.r[1].y) < 0.7f ? Vec4{-p.r[1].x, 0, -p.r[1].z, 0} : p.r[2];
+        forward_ = normalized(Vec3{f.x, 0, f.z});
+    }
+
+    static ZipState zipCrawlState(HostWallCrawl::State s) {
+        switch (s) {
+            case HostWallCrawl::State::Enter: return ZipState::WallCrawlEnter;
+            case HostWallCrawl::State::Idle: return ZipState::WallCrawlIdle;
+            case HostWallCrawl::State::Move: return ZipState::WallCrawlMove;
+            case HostWallCrawl::State::ToJump: return ZipState::WallCrawlToJump;
+            case HostWallCrawl::State::ToFall: return ZipState::WallCrawlToFall;
+            case HostWallCrawl::State::None: break;
+        }
+        throw std::logic_error("wall crawl state");
+    }
+
+    struct CrawlHostImpl final : WallCrawlHost {
+        Ported* o = nullptr;
+        float heroGravity() override { return o->tun_->heroGravity; }
+        void lock(bool on) override {
+            if (on)
+                msm2::abilitylock::Add(o->lock_, 1, 3, 0.0f, o->now_);
+            else
+                msm2::abilitylock::Release(o->lock_, 1, 3);
+        }
+        bool jump(const Vec3&, const Vec3&) override {
+            throw std::runtime_error("unhosted: HTM vf+0x2d0 0x1112330 (the crawl's jump, type 0x18) is not ported");
+        }
+        bool fall(const Vec3& vel, const st::FallRequest& r) override {
+            o->crawlFallVel_ = vel;
+            o->crawlFall_ = r;
+            o->crawlNext_ = CrawlNext::Fall;
+            return true;
+        }
+        bool swingJump(float gravity) override {
+            st::SwingJumpData jd;
+            jd.anim = 0xaa782917;
+            jd.gravity = jd.jumpGravity = gravity;
+            o->jumpReq_ = nullptr;
+            if (!st::TransitionSwingJump(o->tm(), Vec3{-0.0f, -1.0f, -0.0f}, jd, 0xff, 0, kUp, o->jumpEnv_)) return false;
+            o->crawlNext_ = CrawlNext::SwingJump;
+            return true;
+        }
+        bool ground() override {
+            o->crawlNext_ = CrawlNext::Ground;
             return true;
         }
     };
@@ -1618,6 +1749,7 @@ private:
             case Move::LaunchPull: return "point_launch";
             case Move::LaunchAir: return "launch_jump";
             case Move::WallRun: return wallRun_->jumping() ? "wall_run_jump" : "wall_run";
+            case Move::WallCrawl: return "wall_crawl";
             default: return "?";
         }
     }
@@ -1953,6 +2085,7 @@ private:
 
     std::string inputPath_;
     std::string wallRunPath_;
+    std::string crawlPath_;
     std::unique_ptr<HostTmInput> input_;
     double inputNow_ = 0.0;  // MSM2's input clock 0xc10e6f8, from the snapshot's
     std::unique_ptr<Tuning> tun_;
@@ -2043,6 +2176,13 @@ private:
     enum class WallNext { None, Jump, Fall };  // the exit the wall run's CheckTransitions took
     WallNext wallNext_ = WallNext::None;
     st::FallData wallJump_{};  // the wall jump's HeroStateJump request
+    std::unique_ptr<HostWallCrawl> crawl_;  // built at the first mode entry, after wallRun_ (it shares its hunter)
+    CrawlHostImpl crawlHost_;
+    HostWallCrawl::State crawlState_ = HostWallCrawl::State::None;  // the crawl state the zip manager last saw
+    enum class CrawlNext { None, Fall, SwingJump, Ground };  // the exit the crawl took
+    CrawlNext crawlNext_ = CrawlNext::None;
+    st::FallRequest crawlFall_{};
+    Vec3 crawlFallVel_{};
 };
 
 }  // namespace
@@ -2054,7 +2194,7 @@ std::unique_ptr<Traversal> makePorted(const std::string& tuningPath, SwingAnim& 
     return std::make_unique<Ported>(loadTuning(tuningPath), loadAirTuning(airPath), dir + "zip.tzt", dir + "wings.twt",
                                     dir + "camera.tct", dir + "buttons.tbc", dir + "perch.tpt", dir + "launch.tpl",
                                     dir + "../ledgepaths/gta_ledgepaths.tslp", dir + "air_tricks.tstrick",
-                                    dir + "wallrun.twr", anim);
+                                    dir + "wallrun.twr", dir + "wallcrawl.twc", anim);
 }
 
 }  // namespace msm2host

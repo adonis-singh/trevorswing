@@ -431,6 +431,11 @@ void HostZip::stateChanged(ZipState s) {
         case ZipState::LedgeCrest: m.rva = 0xb2383e0, m.base = 0; break;   // HeroStateLedgeCrest (HeroStateJumpBase)
         case ZipState::WallRun: m.rva = 0xb25edc0, m.base = 0; break;      // HeroStateWallRunMove
         case ZipState::WallRunJump: m.rva = 0xb25e260, m.base = 0; break;  // HeroStateWallRunJump
+        case ZipState::WallCrawlEnter: m.rva = 0xb25a3d0, m.base = 0; break;
+        case ZipState::WallCrawlIdle: m.rva = 0xb25aa00, m.base = 0; break;
+        case ZipState::WallCrawlMove: m.rva = 0xb25ac30, m.base = 0; break;
+        case ZipState::WallCrawlToJump: m.rva = 0xb25c0a0, m.base = 0; break;
+        case ZipState::WallCrawlToFall: m.rva = 0xb25bea0, m.base = 0; break;
     }
     z::ManagerStateChange(m.mgr, m);
 }
