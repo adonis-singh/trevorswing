@@ -57,3 +57,13 @@ hook trk_upd_event 2a3eea0
 hook trk_feat5a 11392d0
   callers f2f120-f2f3a6
   post regs
+# SetMomentum 0xf33650(trk, a, b, c, d on the stack): FallMomentum 0xf2d8d0(trk, a, b, c) and +0x348 = d when
+# +0x348 < 1e-4 or a < 0 (swing OnExit's release momentum).
+hook trk_setmom f33650
+  pre  regs
+  pre  stk    rsp+0x28 4
+  pre  trk    rcx 0x780
+  post trk    @rcx 0x780
+  pre  swflag img+0xb220200 1
+  pre  mcfg0  [[[[rcx+0x48]+0x80]+0x48]+0x5f8]+0xc00 0xd0
+  pre  mcfg1  [[[[rcx+0x48]+0x80]+0x48]+0x618]+0xc00 0xd0
