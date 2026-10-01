@@ -113,9 +113,11 @@ const uint8_t* traversal_config(int who) {
   return g_trav;
 }
 
-MSABI CollResult* s_result(const uint32_t* handle) {
+MSABI CollResult* s_result(uint32_t* handle) {
   val(0, *handle);
-  return lookup(*handle);
+  CollResult* r = lookup(*handle);
+  *handle = 0xffff;
+  return r;
 }
 MSABI const Vec3* s_hit_position(const CollResult* r, int i) {
   val(0, r), val(0, i);

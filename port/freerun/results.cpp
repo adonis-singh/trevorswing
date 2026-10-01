@@ -10,10 +10,15 @@ Vec3 Hero(const FreeRunTargeting& h) { return {h.frame.r[3].x, h.frame.r[3].y, h
 
 sf FlatDist(sf dx, sf dz) { return FlatLen(dx, dz, fmax_sse(fabs_bits(dz), fabs_bits(dx))); }
 
+uint64_t Take(uint32_t& handle, ResultWorld& w) {
+  const uint64_t r = w.result(handle);
+  handle = 0xffff;
+  return r;
+}
+
 // Hero-to-target sweeps: blocked when one of the first two and one of the last two hit.
-bool Blocked(const uint32_t sweeps[4], ResultWorld& w) {
-  const uint64_t r0 = w.result(sweeps[0]), r1 = w.result(sweeps[1]), r2 = w.result(sweeps[2]),
-                 r3 = w.result(sweeps[3]);
+bool Blocked(uint32_t sweeps[4], ResultWorld& w) {
+  const uint64_t r0 = Take(sweeps[0], w), r1 = Take(sweeps[1], w), r2 = Take(sweeps[2], w), r3 = Take(sweeps[3], w);
   return (r0 || r1) && (r2 || r3);
 }
 
@@ -25,13 +30,13 @@ void ChainResults(const FreeRunTargeting& h, FitTarget* list, ChainValidation* c
     if (!c.issued) continue;
     c.issued = 0;
     FitTarget& t = list[i];
-    const uint64_t direct = w.result(c.sweeps[0]), up = w.result(c.sweeps[2]), across = w.result(c.sweeps[3]);
+    const uint64_t direct = Take(c.sweeps[0], w), up = Take(c.sweeps[2], w), across = Take(c.sweeps[3], w);
     if (direct && (up || across)) {
       t.clear = 0;
       continue;
     }
     sf past = 10.0f;
-    if (const uint64_t r = w.result(c.sweeps[1])) {
+    if (const uint64_t r = Take(c.sweeps[1], w)) {
       const Vec3 p = w.hitPosition(r);
       past = FlatDist(sf(p.x) - t.point.x, sf(p.z) - t.point.z);
     }
@@ -50,7 +55,7 @@ void StepUpResults(FreeRunTargeting& h, ResultWorld& w) {
   if (Blocked(h.stepUpSweeps, w)) t.clear = 0;
   if (!t.clear) return;
   sf ahead = 1e30f;
-  if (const uint64_t r = w.result(h.stepUpRay)) {
+  if (const uint64_t r = Take(h.stepUpRay, w)) {
     const Vec3 p = w.hitPosition(r);
     ahead = FlatDist(sf(p.x) - t.point.x, sf(p.z) - t.point.z);
   }
@@ -59,7 +64,7 @@ void StepUpResults(FreeRunTargeting& h, ResultWorld& w) {
   for (uint32_t i = 0; i < h.stepUpLandCount; ++i) {
     const sf d = h.stepUpLandDist[i];
     if (!(ahead >= d)) break;
-    const uint64_t r = w.result(h.stepUpLandSweeps[i]);
+    const uint64_t r = Take(h.stepUpLandSweeps[i], w);
     if (!r) {
       t.land[3] = 0;
       continue;
@@ -82,11 +87,11 @@ void MeleeVaultResults(FreeRunTargeting& h, ResultWorld& w) {
   h.meleeVaultIssued = 0;
   FitTarget& t = h.meleeVault;
   const bool blocked = Blocked(h.meleeVaultSweeps, w);
-  const uint64_t e0 = w.result(h.meleeVaultEntitySweeps[0]), e1 = w.result(h.meleeVaultEntitySweeps[1]);
+  const uint64_t e0 = Take(h.meleeVaultEntitySweeps[0], w), e1 = Take(h.meleeVaultEntitySweeps[1], w);
   if (blocked && (e0 || e1)) t.clear = 0;
   if (!t.clear) return;
   sf ahead = 1e30f;
-  if (const uint64_t r = w.result(h.meleeVaultRay)) {
+  if (const uint64_t r = Take(h.meleeVaultRay, w)) {
     const Vec3 p = w.hitPosition(r);
     ahead = FlatDist(sf(p.x) - t.point.x, sf(p.z) - t.point.z);
   }
@@ -99,7 +104,7 @@ void MeleeVaultResults(FreeRunTargeting& h, ResultWorld& w) {
   for (uint32_t i = 0; i < h.meleeVaultLandCount; ++i) {
     const sf d = h.meleeVaultLandDist[i];
     if (!(ahead >= d)) break;
-    const uint64_t r = w.result(h.meleeVaultLandSweeps[i]);
+    const uint64_t r = Take(h.meleeVaultLandSweeps[i], w);
     if (!r) continue;
     const sf drop = sf(t.point.y) - w.hitPosition(r).y;
     const Vec3 q = w.hitPosition(r);
@@ -162,9 +167,9 @@ void DismountResults(FreeRunTargeting& h, ResultWorld& w) {
   if (!h.dismount) return;
   h.dismount = 0;
   h.dismountClear = 1;
-  if (w.result(h.dismountSweep)) h.dismountClear = 0;
-  for (const uint32_t ray : h.dismountRays) {
-    const uint64_t r = w.result(ray);
+  if (Take(h.dismountSweep, w)) h.dismountClear = 0;
+  for (uint32_t& ray : h.dismountRays) {
+    const uint64_t r = Take(ray, w);
     if (!r) {
       h.dismountClear = 0;
       continue;
@@ -188,7 +193,7 @@ void Results(FreeRunTargeting& h, ResultWorld& w) {
     h.launchIssued = 0;
     h.fit.nearDropoff = 0;
     if (Blocked(h.launchSweeps, w)) h.fit.clear = 0;
-    if (const uint64_t r = w.result(h.launchDropSweep))
+    if (const uint64_t r = Take(h.launchDropSweep, w))
       if (!(sf(h.fit.point.y) - w.hitPosition(r).y >= sf(0.35f))) h.fit.clear = 0;
     h.fit.nearDropoff = w.nearDropoff();
   }

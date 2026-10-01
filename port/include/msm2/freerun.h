@@ -500,7 +500,9 @@ void SweepsPhase(FreeRunTargeting& h, ChainWorld& w);
 
 // The engine reads of the results phase.
 struct ResultWorld : virtual EntityWorld {
-  virtual uint64_t result(uint32_t handle) = 0;          // Coll_GetResult 0x2beea10(&handle): 0 without a hit
+  // Coll_GetResult 0x2beea10(&handle): 0 without a hit; the caller then sets the handle to 0xffff (0x2bf3110 does
+  // on every path).
+  virtual uint64_t result(uint32_t handle) = 0;
   virtual Vec3 hitPosition(uint64_t result) = 0;         // *CollResult_HitPosition 0x2bf1a40(result, 0)
   virtual const FreeRunConfig& config(bool indoor) = 0;  // 0x10a06c0
   virtual bool nearDropoff() = 0;                        // 0xf0c150(actor, 7, 5)
