@@ -170,6 +170,12 @@ hook anim_request 28c7080
   pre  regs
   pre  stk    rsp+0x28 16
   post out    @rdx 4
+# Graph advance 0x28d4560(graph rcx, dt xmm1, flags r8w): UpdateBlends 0x28d5050, then every instance's clock
+# 0x28db140. Every graph's (pedestrians too); the dump address is the graph. It marks where in the frame the hero's
+# graph advances: requests made before it (state OnEnter, e.g. the trick processor's first clip) are clocked
+# in the same frame.
+hook anim_advance 28d4560
+  pre  g      rcx 4
 # RootDelta 0x28cbdd0(comp, instance rdx, &out r8, t0 xmm3, t1 [rsp+0x28]) from the motion warp (point launch,
 # pedestrians) and the wall crawl; the instance dump gives its class (+0), tag set (+0x58) and duration (+0x400);
 # blob is its node blob (+0x20, 0x28d8fb0; the largest hero class blob is 6016 bytes) with the bound variables
