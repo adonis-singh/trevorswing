@@ -45,6 +45,10 @@ void issue_column(TapRay* rays, const WallContourProbe& p, World& w, auto start_
   }
 }
 
+uint32_t entity_of(World& w, const Hit& h) { return h.entity >> 24 ? w.entity(h.entity & 0xffffff) : 0; }
+
+// Projection parameter of `q` on the line start + t * dir; 0 when |dir|^2 <= 1e-15.
+sf line_t(sf dot, sf dd) { return sf(1e-15f) < fabs_bits(dd) ? dot / dd : sf(0.0f); }
 void copy_hit(TapHit& h, HitList& r) {
   const Hit& a = r.hits[0];
   h.pos = a.pos;
@@ -191,6 +195,151 @@ void collect_taps(WallContourProbe& p, World& w) {
     }
     q.pending = 0;
   }
+}
+
+void issue_ground(WallContourProbe& p, World& w) {
+  Filter f = {0xf, 0x200, 4};
+  const Vec3 a = w.actorPosition();
+  const sf az = sf(a.z) - p.offset.z, ay = sf(a.y) - p.offset.y, ax = sf(a.x) - p.offset.x;
+  const sf s = fmin_sse(fmax_sse(sf(p.clearRaw) - sf(0.3f), sf(0.0f)), sf(0.75f));
+  p.wallStart = {float(s * p.normal.x + ax), float((s * p.normal.y + ay) + sf(0.3f)), float(s * p.normal.z + az)};
+  const sf dx = -sf(p.normal.x), dy = -sf(p.normal.y), dz = -sf(p.normal.z);
+  p.wallDir = {float(dx), float(dy), float(dz)};
+  sf sz = dx, sx = p.normal.z;
+  const sf m = fmax_sse(fmax_sse(fabs_bits(dx), sf(0.0f)), fabs_bits(sx));
+  if (m > sf(0.0f)) {
+    const sf inv = sf(1.0f) / m;
+    const sf z = dx * inv, x = inv * sx;
+    const sf r = sf(1.0f) / sqrt_ss(x * x + z * z);
+    sz = r * z, sx = r * x;
+  }
+  const sf ten = 10.0f;
+  const Vec3& S = p.wallStart;
+  Vec3 from = S;
+  Vec3 to = {float(ten * p.wallDir.x + from.x), float(sf(from.y) + dy * ten), float(sf(from.z) + dz * ten)};
+  p.wallHandle[0] = w.sweep(from, to, 0.2f, f);
+  p.wallHandle[3] = w.ray(from, to, f, 0);
+  f.maxHits = 1;
+  auto issue = [&](const Vec3& o) {
+    from = o;
+    to = {float(ten * p.wallDir.x + o.x), float(ten * p.wallDir.y + o.y), float(ten * p.wallDir.z + o.z)};
+    return w.ray(from, to, f, 0);
+  };
+  auto sweep = [&](const Vec3& o) {
+    from = o;
+    to = {float(ten * p.wallDir.x + o.x), float(ten * p.wallDir.y + o.y), float(ten * p.wallDir.z + o.z)};
+    return w.sweep(from, to, 0.2f, f);
+  };
+  const Vec3 up5 = {S.x, float(sf(S.y) + sf(0.5f)), S.z};
+  p.wallHandle[1] = sweep(up5);
+  p.wallHandle[4] = issue(up5);
+  const Vec3 up10 = {S.x, float(sf(1.0f) + S.y), S.z};
+  p.wallHandle[2] = sweep(up10);
+  p.wallHandle[5] = issue(up10);
+  p.wallHandle[6] = issue({S.x, float(sf(0.15f) + S.y), S.z});
+  p.wallHandle[7] = issue({S.x, float(sf(S.y) - sf(0.15f)), S.z});
+  sz = sz * sf(0.15f), sx = sx * sf(0.15f);
+  p.wallHandle[8] = issue({float(sx + S.x), S.y, float(sz + S.z)});
+  p.wallHandle[9] = issue({float(sf(S.x) - sx), S.y, float(sf(S.z) - sz)});
+  p.wallPending = 1;
+}
+
+void collect_ground(WallContourProbe& p, World& w) {
+  if (!p.wallPending) return;
+  p.wallPending = 0;
+  HitList* R[10];
+  for (int i = 0; i < 10; i++) {
+    R[i] = w.result(p.wallHandle[i]);
+    if (R[i]) sort_hits(*R[i]);
+  }
+  if (!R[0]) {
+    p.valid = p.valid1 = p.valid2 = 0;
+    return;
+  }
+  const Vec3 P = R[0]->hits[0].pos;
+  const Vec3& S = p.wallStart;
+  const Vec3& D = p.wallDir;
+  {
+    const sf dxx = sf(D.x) * D.x;
+    const sf dd = (sf(D.y) * D.y + dxx) + sf(D.z) * D.z;
+    const sf px = (sf(P.x) - S.x) * D.x;
+    const sf dot = ((sf(P.y) - S.y) * D.y + px) + (sf(P.z) - S.z) * D.z;
+    const sf t = line_t(dot, dd);
+    p.point = {float(t * D.x + S.x), float(t * D.y + S.y), float(t * D.z + S.z)};
+    const sf dd2 = (sf(D.y) * D.y + dxx) + sf(D.z) * D.z;
+    const sf dot2 = ((sf(P.y) - S.y) * D.y + px) + (sf(P.z) - S.z) * D.z;
+    const sf t2 = line_t(dot2, dd2);
+    p.point2 = {float(sf(D.x) * t2 + S.x), float(sf(D.y) * t2 + S.y), float(sf(D.z) * t2 + S.z)};
+  }
+  p.wallEntity = entity_of(w, R[0]->hits[0]);
+  p.wallPart = R[0]->hits[0].part;
+  p.valid = 1;
+  for (int i = 0; i < 3; i++) {
+    p.wallFlags[i] = 0;
+    HitList* r = R[i];
+    if (!r) continue;
+    p.wallFlags[i] = r->hits[0].flags;
+    if (!(p.wallFlags[i] & 0x280)) continue;
+    for (uint32_t k = 1; k < r->count; k++) {
+      const Vec3& q = r->hits[k].pos;
+      const sf dy = sf(q.y) - P.y, dz = sf(q.z) - P.z, dx = sf(q.x) - P.x;
+      const sf m = fmax_sse(fmax_sse(fabs_bits(dz), fabs_bits(dy)), fabs_bits(dx));
+      const sf inv = sf(1.0f) / m;
+      const sf x = inv * dx, y = inv * dy, z = inv * dz;
+      if (!(r->hits[k].flags & 0x280)) continue;
+      const sf len = sqrt_ss((y * y + x * x) + z * z) * m;
+      const sf d = sf(0.0f) < m ? len : sf(0.0f);
+      if (!(d >= sf(0.45f))) p.wallFlags[i] |= r->hits[k].flags;
+    }
+  }
+  sf best = ((sf(P.x) - S.x) * D.x + (sf(P.y) - S.y) * D.y) + (sf(P.z) - S.z) * D.z;
+  Vec3 side[2] = {};
+  for (int j = 0; j < 2; j++) {
+    HitList* r = R[1 + j];
+    if (!r) continue;
+    p.sidePoint[j] = r->hits[0].pos;
+    const Vec3 q = r->hits[0].pos;
+    const sf dq = ((sf(q.x) - S.x) * D.x + (sf(q.y) - S.y) * D.y) + (sf(q.z) - S.z) * D.z;
+    if (!(dq >= best)) {
+      const sf dd = (sf(D.x) * D.x + sf(D.y) * D.y) + sf(D.z) * D.z;
+      const sf t = line_t(dq, dd);
+      p.point = {float(sf(D.x) * t + S.x), float(sf(D.y) * t + S.y), float(sf(D.z) * t + S.z)};
+      p.wallEntity = entity_of(w, r->hits[0]);
+      best = dq;
+    }
+    const Vec3 na = r->hits[0].normal;
+    const Vec3 nb = R[4 + j] ? R[4 + j]->hits[0].normal : na;
+    if (fabs_bits(sf(na.y) - nb.y) > sf(0.05f)) {
+      side[j] = fabs_bits(sf(na.y)) >= fabs_bits(sf(nb.y)) ? nb : na;
+    } else {
+      const sf mx = -sf(D.x), my = -sf(D.y), mz = -sf(D.z);
+      const sf db = (mx * nb.x + sf(nb.y) * my) + sf(nb.z) * mz;
+      const sf da = (mx * na.x + sf(na.y) * my) + sf(na.z) * mz;
+      side[j] = db > da ? nb : na;
+    }
+  }
+  {
+    const Vec3 na = R[0]->hits[0].normal;
+    const Vec3 nb = R[3] ? R[3]->hits[0].normal : na;
+    const sf mx = -sf(D.x), my = -sf(D.y), mz = -sf(D.z);
+    const sf da = (my * na.y + mx * na.x) + mz * sf(na.z);
+    const sf db = (my * nb.y + mx * nb.x) + mz * sf(nb.z);
+    sf face = fmax_sse(db, da);
+    p.wallNormal = db > da ? nb : na;
+    if (!(face >= sf(0.9f))) {
+      for (int i = 6; i < 10; i++) {
+        if (!R[i]) continue;
+        const Vec3 n = R[i]->hits[0].normal;
+        const sf d = -(((sf(n.x) * D.x) + sf(n.y) * D.y) + sf(n.z) * D.z);
+        if (d > face) p.wallNormal = n, face = d;
+      }
+    }
+  }
+  auto nonzero = [](float v) { return v < 0.0f || v > 0.0f; };
+  for (const Vec3& n : side)
+    if (nonzero(n.x) || nonzero(n.y) || nonzero(n.z)) p.wallNormal = SlerpDir(p.wallNormal, n, 0.33f);
+  p.valid1 = R[1] ? uint8_t((p.wallFlags[1] >> 7) & 1) : 0;
+  p.valid2 = R[2] ? uint8_t((p.wallFlags[2] >> 7) & 1) : 0;
 }
 
 }  // namespace msm2::wallprobe

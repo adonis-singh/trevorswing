@@ -160,6 +160,9 @@ struct World {
   virtual uint32_t sweep(const Vec3& from, const Vec3& to, float radius, const Filter& f) = 0;  // 0x2c00900
   // Coll_GetResult 0x2beea10: sets h to kNoProbe; the hits, or null when the test is unfinished or hit nothing.
   virtual HitList* result(uint32_t& h) = 0;
+  // CollResult_HitEntityId 0x2bf17e0 for a handle with a nonzero generation byte: the entity's +0x68, or 0 when
+  // the entity is gone or has flag 0x1000 at +0x5c.
+  virtual uint32_t entity(uint32_t handle) = 0;
   virtual ~World() = default;
 };
 
@@ -167,6 +170,8 @@ void activate(WallContourProbe& p);           // vtable slot 0 0xf4f3f0 (after t
 void reset(WallContourProbe& p);              // 0xf535b0
 void issue_taps(WallContourProbe& p, World& w);    // 0xf53160 IssueProbeTapTest
 void collect_taps(WallContourProbe& p, World& w);  // 0xf55ae0
+void issue_ground(WallContourProbe& p, World& w);  // 0xf51430 IssueGroundTest
+void collect_ground(WallContourProbe& p, World& w);  // 0xf53b60
 void sort_hits(HitList& r);                   // 0x2bf1b90
 
 }  // namespace msm2::wallprobe

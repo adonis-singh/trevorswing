@@ -116,7 +116,7 @@ constexpr uint16_t kPresetMask[16] = {0x11, 0x22, 0x33, 0x0013, 0x44, 0x55, 0x66
 struct TestWorld final : World {
   uint32_t seed = 0, next = 0;
   int hitPct = 75;
-  Vec3 pos{}, center{};
+  Vec3 pos{}, center{}, wallN{};
   uint8_t config[0x100]{};
   std::vector<Op> ops;
   std::deque<std::vector<Hit>> hitStore;
@@ -150,6 +150,12 @@ struct TestWorld final : World {
       x.entity = uint32_t(r.next());
       const float a = r.uni(-3.2f, 3.2f), b = r.uni(-1.5f, 1.5f);
       x.normal = {std::cos(a) * std::cos(b), std::sin(b), std::sin(a) * std::cos(b)};
+      if (r.chance(50)) {
+        const float e = r.chance(50) ? 0.0f : r.uni(-0.3f, 0.3f);
+        x.normal = {wallN.x + r.uni(-0.3f, 0.3f), wallN.y + e, wallN.z + r.uni(-0.3f, 0.3f)};
+      }
+      if (r.chance(2)) x.normal = {};
+      if (r.chance(1)) x.normal.x = NAN;
       x.pos = {center.x + r.uni(-3, 3), center.y + r.uni(-3, 6), center.z + r.uni(-3, 3)};
       if (r.chance(30) && &x != &v[0]) x.pos = {v[0].pos.x + r.uni(-0.4f, 0.4f), v[0].pos.y + r.uni(-0.4f, 0.4f),
                                                  v[0].pos.z + r.uni(-0.4f, 0.4f)};
@@ -169,6 +175,8 @@ struct TestWorld final : World {
     return add('s', from, to, radius, f.preset, mask_of(f), f.maxHits, 4, 0);
   }
   HitList* result(uint32_t& h) override { return lookup(h); }
+  uint32_t entity(uint32_t handle) override { return entity_id(handle); }
+  static uint32_t entity_id(uint32_t handle) { return handle % 7 == 0 ? 0 : handle * 0x9e3779b1u; }
 
   static uint16_t mask_of(const Filter& f) {
     uint16_t m = kPresetMask[f.preset];
@@ -208,6 +216,11 @@ MSABI uint32_t* s_sweep(void*, uint32_t* out, const uint8_t* params, const float
   return out;
 }
 MSABI void* s_result(uint32_t* h) { return g_world->lookup(*h); }
+MSABI uint32_t* s_entity(const HitList* r, uint32_t* out, int i) {
+  const uint32_t h = r->hits[i].entity;
+  *out = h >> 24 ? TestWorld::entity_id(h & 0xffffff) : 0;
+  return out;
+}
 MSABI const Vec3* s_actor_pos(void*) { return &g_world->pos; }
 MSABI const uint8_t* s_config(void*) { return g_world->config - 0; }
 uint64_t g_bad_target;
@@ -228,7 +241,7 @@ const Site kSites[] = {
 
 void patch_sites() {
   const std::map<uint64_t, void*> stubs = {
-      {0x2c006d0, (void*)&s_ray},        {0x2c00900, (void*)&s_sweep},     {0x2beea10, (void*)&s_result},
+      {0x2c006d0, (void*)&s_ray},        {0x2c00900, (void*)&s_sweep},     {0x2beea10, (void*)&s_result},     {0x2bf17e0, (void*)&s_entity},
       {0x29ba760, (void*)&s_actor_pos},  {0x107dd60, (void*)&s_config},    {0x2bcdee0, (void*)&s_params_init},
       {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&stub_void},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},
@@ -306,6 +319,7 @@ void random_state(Rng& r, WallContourProbe& p) {
   const Vec3 n = rdir(r);
   p.normal = {n.x, 0.0f, n.z};
   p.offset = r.chance(60) ? Vec3{} : Vec3{r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)};
+  p.wallDir = r.chance(50) ? Vec3{-p.normal.x, -p.normal.y, -p.normal.z} : rdir(r);
   for (TapRay* col : {p.tap, p.tap2})
     for (int i = 0; i < 24; i++) {
       col[i].handle = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
@@ -387,7 +401,7 @@ struct Runner {
     *a = in, *b = in;
     wire(*a), wire(*b);
     for (TestWorld* x : {&wa, &wb}) {
-      x->pos = w.pos, x->center = w.center, x->hitPct = w.hitPct;
+      x->pos = w.pos, x->center = w.center, x->hitPct = w.hitPct, x->wallN = in.normal;
       std::memcpy(x->config, w.config, sizeof x->config);
       x->reset(seed);
       x->hits = x->multi = 0;
@@ -422,6 +436,12 @@ int test_random(Runner& run) {
             "issue taps 0xf53160", i);
     run.run(k, *p, w, uint32_t(r.next()), 0xf55ae0, [](WallContourProbe& q, World& x) { collect_taps(q, x); },
             "collect taps 0xf55ae0", i);
+    run.run(k, *p, w, uint32_t(r.next()), 0xf51430, [](WallContourProbe& q, World& x) { issue_ground(q, x); },
+            "issue ground 0xf51430", i);
+    p->wallPending = uint8_t(r.chance(85));
+    if (r.chance(10)) p->wallDir = {};
+    run.run(k, *p, w, uint32_t(r.next()), 0xf53b60, [](WallContourProbe& q, World& x) { collect_ground(q, x); },
+            "collect ground 0xf53b60", i);
     run.run(k, *p, w, uint32_t(r.next()), 0xf535b0, [](WallContourProbe& q, World&) { reset(q); },
             "reset 0xf535b0", i);
   }
