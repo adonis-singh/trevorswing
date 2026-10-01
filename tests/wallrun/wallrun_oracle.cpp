@@ -69,6 +69,12 @@ struct OracleWorld final : WallRunWorld {
   uint32_t n_events = 0, vol_anim = 0, req_hash = 0, o_req_hash = 0;
   float events[4] = {}, range[4] = {};
   bool has_vol = false;
+  float anim_time = 0, state_dt = 0;
+  Vec3 root_motion{}, facing_set{};
+  bool facing_ok = false, facing_writes = false;
+  // Facing requests seen: [0] port, [1] original.
+  int n_req[2] = {};
+  uint8_t req[2][0x1b] = {};
 
   float TimeInState() override { return tis; }
   Vec3 Position() override { return pos; }
@@ -112,8 +118,27 @@ struct OracleWorld final : WallRunWorld {
   uint32_t VolumeAnim() override { return has_vol ? vol_anim : 0; }
   uint8_t HeroA0() override { return hchar[0xa0]; }
   uint8_t HeroA8() override { return hchar[0xa8]; }
+  float AnimTime() override { return anim_time; }
+  bool RequestFacing(Vec3* facing, const FacingRequest& r) override { return facing_request(0, facing, &r); }
+  float StateDt() override { return state_dt; }
+  Vec3 RootMotion() override { return root_motion; }
+
+  bool facing_request(int who, Vec3* facing, const void* r) {
+    ++n_req[who];
+    std::memcpy(req[who], r, sizeof req[who]);
+    if (facing_writes) *facing = facing_set;
+    return facing_ok;
+  }
 };
 OracleWorld g_w;
+
+MSABI float s_anim_time(void*, int) { return g_w.anim_time; }
+MSABI bool s_facing(void*, Vec3* facing, const void* r) { return g_w.facing_request(1, facing, r); }
+MSABI float s_state_dt(void*) { return g_w.state_dt; }
+MSABI void* s_root_motion(void*, uint8_t* buf) {
+  std::memcpy(buf + 0x14, &g_w.root_motion, 12);
+  return buf;
+}
 
 MSABI void* s_handle_get(void*, uint32_t* out, uint32_t) {
   *out = 1;
@@ -198,6 +223,8 @@ int main(int argc, char** argv) {
   ts::Oracle& o = ts::Oracle::get();
   const int n = argc > 3 ? std::atoi(argv[3]) : 200000;
   ts::Checker k{"wallrun_oracle"};
+  // The game's static initializer fills the identity matrix; the mapped image only has its first float.
+  o.exe.ref<Mat4>(0xa019980) = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
   Rng r(1);
 
   auto o_world = o.fn<MSABI void (*)(void*)>(0x1426cc0);
@@ -450,6 +477,61 @@ int main(int argc, char** argv) {
     Anim(b, w);
     k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1427ce0", i);
     k.eq_bytes(span_of(&w.req_hash, 4), span_of(&w.o_req_hash, 4), "0x1427ce0 requested hash", i);
+  }
+
+  // 0x1424d10 facing and root-motion velocity.
+  o.exe.patch_jump(0x28cc750, (const void*)&s_anim_time);
+  o.exe.patch_jump(0x28c8f30, (const void*)&s_facing);
+  o.exe.patch_jump(0x29ba820, (const void*)&s_state_dt);
+  o.exe.patch_jump(0x425ee0, (const void*)&s_root_motion);
+  auto o_facing = o.fn<MSABI void (*)(void*, Vec3*, Vec3*, uint8_t*, float)>(0x1424d10);
+  for (int i = 0; i < n; ++i) {
+    OracleWorld& w = g_w;
+    w.has_matrix = !r.chance(10);
+    if (r.chance(80)) {
+      Mat3 rot = AxisAngleToMat(Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)}), r.uni(-3.2f, 3.2f));
+      for (int j = 0; j < 3; ++j) w.matrix.r[j] = {rot.r[j].x, rot.r[j].y, rot.r[j].z, 0.0f};
+    } else {
+      fill_frame(r, w.matrix, false);
+    }
+    uint64_t mp = w.has_matrix ? (uint64_t)&w.matrix : 0;
+    std::memcpy(w.actor, &mp, 8);
+    w.anim_time = r.chance(5) ? r.any(2) : r.uni(0, 2);
+    w.state_dt = r.chance(5) ? r.any(0.1f) : r.uni(0, 0.05f);
+    w.root_motion = r.chance(10) ? Vec3{r.any(1), r.any(1), r.any(1)}
+                                 : Vec3{r.uni(-0.2f, 0.2f), r.uni(-0.2f, 0.2f), r.uni(-0.2f, 0.2f)};
+    if (r.chance(5)) w.root_motion = {};
+    w.facing_ok = r.chance(50);
+    w.facing_writes = r.chance(30);
+    w.facing_set = {r.any(1), r.any(1), r.any(1)};
+    w.n_req[0] = w.n_req[1] = 0;
+    std::memset(w.req, 0, sizeof w.req);
+
+    alignas(16) WallRunMove a, b;
+    fill_driver(r, a);
+    a.actor = (uint64_t)w.actor;
+    a.cache = (uint64_t)mcache;
+    a.anim.value = uint8_t(r.chance(80) ? (r.chance(50) ? 1 : 4) : r.next() % 6);
+    a.f214 = r.chance(30);
+    a.anim_keep_clip = r.chance(50);
+    a.anim_range0 = r.chance(5) ? r.any(2) : r.uni(0, 2);
+    a.anim_range1 = r.chance(10) ? -1.0f : r.chance(5) ? r.any(2) : r.uni(0, 2);
+    a.vel_dir = r.chance(70) ? Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)}) : Vec3{r.any(1), r.any(1), r.any(1)};
+    a.normal = r.chance(70) ? Norm({r.uni(-1, 1), 0.0f, r.uni(-1, 1)}) : Vec3{r.any(1), r.any(1), r.any(1)};
+    b = a;
+    Vec3 vel_a = {r.any(5), r.any(5), r.any(5)}, vel_b = vel_a;
+    Vec3 fac_a = r.chance(80) ? Norm({r.uni(-1, 1), r.uni(-1, 1), r.uni(-1, 1)}) : Vec3{r.any(1), r.any(1), r.any(1)};
+    Vec3 fac_b = fac_a;
+    uint8_t turned_a = 7, turned_b = 7;
+    float dt = r.chance(10) ? 0.0f : r.chance(5) ? r.any(0.1f) : r.uni(0, 0.05f);
+    o_facing(&a, &vel_a, &fac_a, &turned_a, dt);
+    Facing(b, &vel_b, &fac_b, &turned_b, dt, w);
+    k.eq_bytes(span_of(&b, sizeof b), span_of(&a, sizeof a), "0x1424d10 driver", i);
+    k.eq_bytes(span_of(&vel_b, 12), span_of(&vel_a, 12), "0x1424d10 vel", i);
+    k.eq_bytes(span_of(&fac_b, 12), span_of(&fac_a, 12), "0x1424d10 facing", i);
+    k.eq_bytes(span_of(&turned_b, 1), span_of(&turned_a, 1), "0x1424d10 turned", i);
+    k.eq_bytes(span_of(&w.n_req[0], 4), span_of(&w.n_req[1], 4), "0x1424d10 requests", i);
+    k.eq_bytes(span_of(w.req[0], sizeof w.req[0]), span_of(w.req[1], sizeof w.req[1]), "0x1424d10 request", i);
   }
   return k.report();
 }

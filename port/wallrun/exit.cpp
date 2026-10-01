@@ -4,6 +4,12 @@
 
 namespace msm2::wallrun {
 
+const Mat4& ActorOrIdentity(WallRunWorld& w) {
+  static const Mat4 kIdentity = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+  const Mat4* m = w.ActorMatrix();
+  return m ? *m : kIdentity;
+}
+
 static float StateClock(const WallRunStateValue& sv, WallRunWorld& w) {
   double e;
   if (sv.flags & 2) return w.Clock34588b0();
@@ -43,9 +49,7 @@ void SideStep(WallRunMove& d, const Vec3& dir, float amount, float gap, WallRunW
   d.side_active = 1;
   d.pull_valid = 0;
   if (fabs_bits(sf(amount)) > sf(0.25f)) {
-    static const Mat4 kIdentity = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
-    const Mat4* m = w.ActorMatrix();
-    const Vec4& x = (m ? *m : kIdentity).r[0];
+    const Vec4& x = ActorOrIdentity(w).r[0];
     sf s = (sf(x.y) * sf(d.side_dir.y) + sf(x.x) * sf(d.side_dir.x)) + sf(x.z) * sf(d.side_dir.z);
     d.side_left = !(s > sf(0.0f));
   }

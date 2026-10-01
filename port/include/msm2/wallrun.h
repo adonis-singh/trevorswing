@@ -22,6 +22,15 @@ struct AnimClipInfo {
   float range[4];        // EntityConfig_Range(actor, clip, 0x54638a5f / 0x3889fb34 / 0x39f3330f / 0x4e54fa8f)
 };
 
+// Argument of the facing request 0x28c8f30(hchar, &facing, &req).
+struct FacingRequest {
+  Vec3 dir;
+  float max_rate;    // 100000
+  float f10;         // 0
+  float f14;         // 1e30
+  uint8_t f18, f19, f1a;
+};
+
 // Engine state and queries the wall run reads (answered by the host, or replayed from a recording).
 struct WallRunWorld {
   virtual float TimeInState() = 0;                    // 0x3673d70(this)
@@ -44,8 +53,14 @@ struct WallRunWorld {
   virtual uint32_t VolumeAnim() = 0;                   // 0x145eaf0(0x145e650(Position())); 0 without a volume
   virtual uint8_t HeroA0() = 0;                        // byte hchar+0xa0
   virtual uint8_t HeroA8() = 0;                        // byte hchar+0xa8
+  virtual float AnimTime() = 0;                        // 0x28cc750(hchar, 0)
+  virtual bool RequestFacing(Vec3* facing, const FacingRequest& r) = 0;  // 0x28c8f30(hchar, facing, &r)
+  virtual float StateDt() = 0;                         // 0x29ba820(this)
+  virtual Vec3 RootMotion() = 0;                       // 0x425ee0(hchar, buf): local delta at buf+0x14
 };
 
+// ActorMatrix, or the identity 0x14a019980 when the actor has no transform.
+const Mat4& ActorOrIdentity(WallRunWorld& w);
 // 0x3676910 StateValue::Set(sv, v).
 void SetStateValue(WallRunStateValue& sv, uint8_t v, WallRunWorld& w);
 // 0x3676890: max(clock - sv.time, 0).
@@ -56,6 +71,9 @@ bool RequestAnim(WallRunMove& d, uint32_t hash, float t, bool flag, WallRunWorld
 void AnimLoop(WallRunMove& d, WallRunWorld& w);
 // 0x1427ce0: animation stage machine (stages 0..5 of d.anim).
 void Anim(WallRunMove& d, WallRunWorld& w);
+// 0x1424d10(this, &vel, &facing, &turned, dt): in anim stages 1 and 4, turn the facing before anim_range0 and
+// take the velocity from root motion before anim_range1 (speed = |vel| / max(dt, 0.01)).
+void Facing(WallRunMove& d, Vec3* vel, Vec3* facing, uint8_t* turned, float dt, WallRunWorld& w);
 // 0xf656a0(assistant, &dir, &amount, &f35c, &f360): false when |f364| <= 1e-4 (outputs untouched).
 bool ReadAssistant(const WallRunSteeringAssistant& c, Vec3* dir, float* amount, float* f35c, float* f360);
 // 0x1427620(this, &dir, amount, gap): side-step setup and anim state 3.
