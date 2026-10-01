@@ -215,16 +215,18 @@ hook wrx_sidestep2 28a8970
   post regs
   post ent    [rax] 16
   post xf     [[rax]] 0x7c
-  callers 1413000-142c000 3676890-36768fc 3676910-367698b
+  callers 1413000-142c000 3676890-36768fc 3676910-367698b 1129240-11295c8
 hook wrx_comp_a20 29bea20 
   pre  regs
   post regs
   post comp   rax 0x380
+  post p      rax+0x3d0 0x60
   callers 1413000-142c000
 hook wrx_comp_860 29bd860 
   pre  regs
   post regs
   post comp   rax 0x380
+  post p      rax+0x3d0 0x60
   callers 1413000-142c000
 hook wrx_comp_6a0 f656a0 
   pre  regs
@@ -429,7 +431,13 @@ hook wrx_tm_swim 112ede0
   callers 1422150-1422f5a
 hook wrx_tm_wrjump 1129240
   pre  regs
+  pre  tmf    rcx+0x700 0x420
+  pre  win    [[rcx+0x658]+0x250]+0x128 4
+  pre  n      rdx 12
+  pre  vd     r8 12
   post regs
+  post rec    [[@rcx+0x658]+0x290]+0x1b74 0x34
+  post a44    @rcx+0xa44 4
   callers 1422150-1422f5a
 hook wrx_tm_leap 1128640
   pre  regs
@@ -665,7 +673,7 @@ hook TM_WallJump 1111680
 hook wj_pressed 1056720
   pre  regs
   post regs
-  callers 1111680-1111fd9
+  callers 1111680-1111fd9 1129240-11295c8
 hook wj_cfg 107d020
   post regs
   post cfg    rax 0x110
@@ -715,3 +723,131 @@ hook wr_move 35145b0
   pre  facing r8 12
   post mover  @rcx 0x460
   callers 141fd10-1420180
+
+# TransitionWallRunJump 0x1129240 callees (callers 1129240-11295c8): the jump button, the top crest
+# (HTM +0x608), the entity key, the HeroStateWallRunJump request (ctor 0x141a320, setters 0x14140a0 / 0x141a690,
+# SSM vf+0x50) and the ledge reference.
+hook wrjx_crest 1129d30
+  pre  regs
+  pre  ref    rdx 0x40
+  post regs
+  callers 1129240-11295c8
+hook wrjx_ledge fa5300
+  pre  regs
+  callers 1129240-11295c8
+hook wrjx_setpn 14140a0
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  callers 1129240-11295c8
+hook wrjx_setvel 141a690
+  pre  v      rdx 12
+  callers 1129240-11295c8
+hook wrjx_req 3676d30
+  pre  regs
+  pre  data   r8 0x60
+  post regs
+  callers 1129240-11295c8
+
+# HeroStateWallRunJumpLocal (driver, 0x218 bytes, vtable 0x546c7f8): OnEnter 0x141afb0, vf19 0x141b5f0, motion
+# 0x141ba30 (from the batch 0x141b790, which sends displacement, facing and gravity to the processor),
+# CheckTransitions 0x141b0d0 (0x141bf00, the wall run re-entry vf22 0x1414610, Fall HTM +0xb0), OnExit 0x141b5a0.
+hook wrj_l_enter 141afb0
+  pre  regs
+  pre  this   rcx 0x218
+  pre  req    rdx 0x60
+  pre  xform  [[rcx+0x10]] 64
+  pre  cam    [[rcx+0x128]+0x108]+0x130 0x20
+  post this   @rcx 0x218
+  post cam    [[@rcx+0x128]+0x108]+0x130 0x20
+hook wrj_l_vf19 141b5f0
+  pre  this   rcx 0x218
+  post this   @rcx 0x218
+hook wrj_l_motion 141ba30
+  pre  regs
+  pre  this   rcx 0x218
+  post this   @rcx 0x218
+  post out    @rdx 12
+hook wrjx_m_proc 3674340
+  post regs
+  post p      rax+0x3d0 0x60
+  callers 141ba30-141be51
+hook wrjx_m_pos 29ba760
+  post pos    rax 12
+  callers 141ba30-141be51 141bf00-141c04a
+hook wrj_l_batch 141b790
+  pre  regs
+hook wrj_l_ct 141b0d0
+  pre  regs
+  pre  this   rcx 0x218
+  pre  W      [[rcx+0x128]+0x290]+0x11a0 0xa4
+  pre  xform  [[rcx+0x10]] 64
+  pre  tmb04  [rcx+0x110]+0xb04 0x10
+  post regs
+  post this   @rcx 0x218
+hook wrjx_ct_scale 2c82a80
+  post regs
+  callers 141b0d0-141b59f
+hook wrjx_ct_phase 3673dc0
+  pre  regs
+  post regs
+  callers 141b0d0-141b59f
+hook wrjx_ct_fall 1103dc0
+  pre  regs
+  pre  a      rdx 8
+  post regs
+  callers 141b0d0-141b59f
+hook wrjx_ct_rewr 1414610
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  pre  stk    rsp 0x38
+  pre  opts   [rsp+0x30] 0x2c
+  post regs
+  callers 141b0d0-141b59f
+hook wrjx_rw_set 14140a0
+  pre  regs
+  pre  p      rdx 12
+  pre  n      r8 12
+  callers 1414610-141498f
+hook wrjx_rw_up 14206e0
+  pre  v      rdx 12
+  callers 1414610-141498f
+hook wrjx_rw_req 119fac0
+  pre  regs
+  pre  data   r8 0x78
+  post regs
+  callers 1414610-141498f
+hook wrj_l_exit 141b5a0
+  pre  this   rcx 0x218
+  pre  cam    [[rcx+0x128]+0x108]+0x130 0x20
+  post this   @rcx 0x218
+  post cam    [[@rcx+0x128]+0x108]+0x130 0x20
+
+# HeroStateWallRunJump (processor, 0x480 bytes, vtable 0x546c6f0): OnEnter 0x1419aa0, the receiver vf15
+# 0x1419ce0 (MoverStandard_Move, then the velocity and its local copy), vf20 0x1419f70, phase A 0x141a8b0
+# (landing prediction 0x1455380, anim 0x141a6e0, effects).
+hook wrj_p_enter 1419aa0
+  pre  regs
+  pre  this   rcx 0x480
+  pre  req    rdx 0x60
+  post this   @rcx 0x480
+hook wrj_p_recv 1419ce0
+  pre  regs
+  pre  this   rcx 0x480
+  post this   @rcx 0x480
+hook wrjx_p_move 35145b0
+  pre  regs
+  pre  disp   rdx 12
+  pre  facing r8 12
+  callers 1419ce0-1419f0a
+hook wrjx_p_dt 29ba820
+  post regs
+  callers 1419ce0-1419f0a
+hook wrj_p_vf20 1419f70
+  pre  this   rcx 0x480
+  post this   @rcx 0x480
+hook wrj_p_a 141a8b0
+  pre  regs
+  pre  this   rcx 0x480
+  post this   @rcx 0x480
