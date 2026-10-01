@@ -14,13 +14,13 @@ Vec3 ToFrame(const Vec3& s, const Mat3& m) {
 }
 // moveDir in world space, the grouping of the two steer helpers' alternate-angle test.
 Vec3 MoveWorldAlt(const MoveLocal& d) {
-  const Vec3 p = d.moveDir, r0 = V(d.wall[0]), r1 = V(d.wall[1]), r2 = V(d.wall[2]);
+  const Vec3 p = d.moveDir, r0 = V(d.wall.r[0]), r1 = V(d.wall.r[1]), r2 = V(d.wall.r[2]);
   return {D(p.y, r1.x, p.x, r0.x, p.z, r2.x), D(p.y, r1.y, p.x, r0.y, p.z, r2.y),
           D(p.y, r1.z, p.x, r0.z, p.z, r2.z)};
 }
 // moveDir in world space, the grouping of the helpers' return value.
 Vec3 MoveWorldOut(const MoveLocal& d) {
-  const Vec3 p = d.moveDir, r0 = V(d.wall[0]), r1 = V(d.wall[1]), r2 = V(d.wall[2]);
+  const Vec3 p = d.moveDir, r0 = V(d.wall.r[0]), r1 = V(d.wall.r[1]), r2 = V(d.wall.r[2]);
   return {D(p.x, r0.x, p.y, r1.x, p.z, r2.x), D(p.y, r1.y, p.x, r0.y, p.z, r2.y),
           D(p.y, r1.z, p.x, r0.z, p.z, r2.z)};
 }
@@ -139,7 +139,7 @@ Vec3 SteerCamera(MoveLocal& d, const MoveEnv& e, MoveWorld& w) {
 }
 
 void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
-  const Vec3 r0 = V(d.wall[0]), r1 = V(d.wall[1]), r2 = V(d.wall[2]);
+  const Vec3 r0 = V(d.wall.r[0]), r1 = V(d.wall.r[1]), r2 = V(d.wall.r[2]);
   const Mat3 Lo = MulMat3(d.frame, Wall(d));
   const Vec3 U = w.PlatformUp();
   const Vec3 G = e.moverUp;
@@ -153,7 +153,7 @@ void Move(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
                   float(sf(A.x) * G.y - sf(A.y) * G.x)};
   const bool flip = !(D(A.x, Lo.r[0].x, A.y, Lo.r[0].y, A.z, Lo.r[0].z) >= 0.0f);
   const Mat3 Bs = BasisFromDirY(G, Norm(S));
-  d.frame = MulMat3(Bs, Mat3{{V(d.base[0]), V(d.base[1]), V(d.base[2])}});
+  d.frame = MulMat3(Bs, Mat3{{V(d.base.r[0]), V(d.base.r[1]), V(d.base.r[2])}});
 
   // Facing projected off the new frame up.
   const Vec3 f = d.faceDir;

@@ -1,6 +1,6 @@
 // HeroStateWallCrawlMoveLocal move batch 0x13ee5e0: vf28 0x13ec700 (with 0x13e7c20, 0x13ee820), vf29 0x13ec820
 // (with 0x13ed940, 0x3113e30) and the frame message.
-#include "util.h"
+#include "base.h"
 
 namespace msm2::wallcrawl {
 namespace {
@@ -155,7 +155,7 @@ void Displace(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   const Vec3 v{float(vx - sf(n.x) * k), float(vy - sf(n.y) * k), float(vz - sf(n.z) * k)};
   const float speed = Approach(fmin_sse(Len(v), e.cfg.maxSpeed), tgt, 10.0f, 15.0f, dt);
 
-  const Vec3 F0 = d.faceDir, r0 = V(d.wall[0]), r1 = V(d.wall[1]), r2 = V(d.wall[2]);
+  const Vec3 F0 = d.faceDir, r0 = V(d.wall.r[0]), r1 = V(d.wall.r[1]), r2 = V(d.wall.r[2]);
   const Vec3 fw{D(F0.y, r1.x, F0.x, r0.x, F0.z, r2.x), D(F0.y, r1.y, F0.x, r0.y, F0.z, r2.y),
                 D(F0.y, r1.z, F0.x, r0.z, F0.z, r2.z)};
   d.disp = {float(sf(fw.x) * speed * dt), float(sf(fw.y) * speed * dt), float(sf(fw.z) * speed * dt)};
@@ -217,5 +217,8 @@ void Frame(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w) {
   w.SendMessage();
   d.prevMode = d.speedMode;
 }
+
+void PhaseB(MoveLocal& d, float dt, const Mat4& xform, BaseWorld& w) { base::PhaseB(d, dt, xform, w); }
+void CameraFade(MoveLocal& d, const Mat4& xform, BaseWorld& w) { base::CameraFade(d, xform, w); }
 
 }  // namespace msm2::wallcrawl

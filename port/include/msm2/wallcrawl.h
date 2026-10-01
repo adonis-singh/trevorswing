@@ -14,13 +14,14 @@ struct MoveLocal {
   uint8_t pad0[0x18];
   float timeScale;      // +0x18
   uint8_t pad1c[0x144 - 0x1c];
-  Vec4 wall[3];         // +0x144: wall frame rows (local to world), w unused
-  uint8_t pad174[0x10];
-  Vec4 base[3];         // +0x184: rows the frame is built on
-  uint8_t pad1b4[0x1c];
+  Mat4 wall;            // +0x144: world matrix of the entity the hero crawls on (identity when none)
+  Mat4 base;            // +0x184: Inverse(wall); the frame is built on its rows
+  Vec3 look;            // +0x1c4: look direction (sent by phase B, set on [cache+0x2c8])
   float stickMag;       // +0x1d0
   float stickAng;       // +0x1d4
-  uint8_t pad1d8[0x10];
+  float savedFade;      // +0x1d8: [actor] +0x9c / 16384 kept while the camera hides the hero
+  uint8_t hidden;       // +0x1dc
+  uint8_t pad1dd[0xb];
   int32_t speedMode;    // +0x1e8: 0x17 slow, 0x18 fast, 0x19 boost
   int32_t prevMode;     // +0x1ec: speedMode after the last frame
   float modeTime;       // +0x1f0: time a lower requested mode has waited
@@ -58,6 +59,7 @@ struct MoveLocal {
   uint8_t pad2a6[2];
 };
 static_assert(offsetof(MoveLocal, wall) == 0x144 && offsetof(MoveLocal, base) == 0x184 &&
+              offsetof(MoveLocal, look) == 0x1c4 && offsetof(MoveLocal, hidden) == 0x1dc &&
               offsetof(MoveLocal, stickMag) == 0x1d0 && offsetof(MoveLocal, speedMode) == 0x1e8 &&
               offsetof(MoveLocal, clipHash) == 0x1f8 && offsetof(MoveLocal, disp) == 0x204 &&
               offsetof(MoveLocal, frame) == 0x21c && offsetof(MoveLocal, endPhase) == 0x28c &&
@@ -102,10 +104,27 @@ struct MoveEnv {
   float tracker50;   // WallCrawlTracker (component 0xb1f4bb0) +0x50
 };
 
-// Calls the motion makes, in the order the original makes them.
-class MoveWorld {
+// Engine calls of the HeroStateWallCrawlBaseLocal code shared by the crawl states.
+class BaseWorld {
  public:
-  virtual ~MoveWorld() = default;
+  virtual ~BaseWorld() = default;
+  virtual void StateCallback(float dt) = 0;               // 0x29ba030(driver, state descriptor, 3, dt)
+  virtual bool WallMatrix(Mat4* m) = 0;                   // entity 0x28a8970(driver+0x140), matrix 0x3967b0
+  virtual float TimeSinceMessage() = 0;                   // StateDriver_TimeSinceMessage 0x3678de0
+  virtual float TimeInState() = 0;                        // State_TimeInState 0x3673d70
+  virtual void MessageField(uint32_t hash, const void* v, uint32_t size) = 0;  // 0x3093b20 + 0x3505730
+  // Phase B message: descriptor [driver+0xf0], actor 0x3536d00, 0x3678d40(driver, msg, 0.05), 0x3678e20.
+  virtual void SendPhaseMessage() = 0;
+  virtual void SetLook(const Vec3& dir) = 0;              // [cache+0x2c8] +0x1e1 = 1 (0x1098320), +0x1d4 (0x1098300)
+  virtual Mat4 ViewXform() = 0;                           // [cache+0x108] vf+0x80
+  virtual Mat4 Bone(uint32_t hash) = 0;                   // 0x2b15dc0([actor], buf, hash)
+  virtual int16_t Fade() = 0;                             // [actor] +0x9c
+  virtual void SetFade(int16_t v) = 0;                    // [actor] +0x9c = v, 0x2cf6400([actor], -1)
+};
+
+// Calls the motion makes, in the order the original makes them.
+class MoveWorld : public BaseWorld {
+ public:
   virtual Vec3 PlatformUp() = 0;                                        // 0x13dc6a0(actor)
   virtual Vec3 Stick(const stick::Args& a, float* mag, float* ang) = 0;  // 0x144e060(actor, mag, ang, ...)
   virtual Vec3 StickAt(float ang, const Vec3& up) = 0;                   // 0x144e4f0(actor, 1, ang, 1, &up, 1)
@@ -139,7 +158,6 @@ class MoveWorld {
   virtual Vec3 ActorPosition() = 0;                       // 0x29ba760(driver)
   // 0xf31e30(actor, disp, dir, 0, target, offset, 1, 0.3, &v2f8): dir in/out, target and offset out.
   virtual bool TrackerQuery(Vec3* disp, Vec3* dir, Vec3* target, Vec3* offset, const Vec3& v2f8) = 0;
-  virtual void MessageField(uint32_t hash, const void* v, uint32_t size) = 0;  // 0x3093b20 + 0x3505730
   virtual void SendMessage() = 0;                         // StateDriver_SendMessageA 0x3678bf0
 };
 
@@ -176,5 +194,13 @@ void Displace(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w);
 float Speed(MoveLocal& d, float dt, const MoveEnv& e, MoveWorld& w);
 // 0x3113e30: moves cur toward tgt at acc (away from 0) or dec (toward 0) per second.
 float Approach(float cur, float tgt, float acc, float dec, float dt);
+
+// Phase B step 0x13dca40 (Move's batch B 0x13ed1e0): state callback, vf23 0x13dc3f0 (wall = entity matrix,
+// base = its inverse), every 0.1 s (or in the first frame) the look message (look, stickMag), the look
+// direction (Norm(look), or xform row 2 when every |component| <= 0.01) and vf20 0x13dc060.
+void PhaseB(MoveLocal& d, float dt, const Mat4& xform, BaseWorld& w);
+// vf20 0x13dc060 (all crawl states): distance from the view to 7 hero bones; under 1 the hero's fade is saved
+// and zeroed, over 1.1 it is restored.
+void CameraFade(MoveLocal& d, const Mat4& xform, BaseWorld& w);
 
 }  // namespace msm2::wallcrawl
