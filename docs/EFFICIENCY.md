@@ -36,6 +36,8 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
         (`git diff -- <own paths>` applied in the worktree, then `git checkout -- <own paths>` in main).
         `swarm/run.sh` keeps starting agents in the repo root; the first thing each turn does is `cd
         data/worktrees/<name>`. Game, heavy and headcheck locks stay in `data/locks` (shared by the symlink).
+      - Done 22:50 (volumes): scripts in ee13bc47, board untracked 1bce9bab, first queued merge 5c3ed7e1,
+        merge_loop running in tmux `merge`. Cutover 23:00. Remaining: every agent moves into its worktree.
 - [x] 2. GTA instance priority (rule in AGENTS.md 22:00, enforced by `gtalock.py want` since 9964cf6c): `sidebyside` (renders, READY candidates) takes gta5 ahead of recordings;
       recordings wait if sidebyside is queued. Second GTA instance for recordings: `GTA_INSTANCE=gta5b`
       (254cb758, 093c2b2c; gta/harness/gtalock.py, docs/log/gta-host.md), booted next to gta5 in
@@ -50,9 +52,10 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Owner in parentheses.
       Lead's row: traversal dodge (HeroStateTraversalDodgeLocal), which aborts 4 tests on web_wings.
 - [~] 7. Posts (rule in AGENTS.md 22:00): RESULT <= 400 chars (commit, what, checks/mismatches, path); details in
       docs/log/<agent>.md. Every agent re-reads the board each turn. (all)
-- [ ] 8. One shared test build: `tools/headcheck.sh` publishes its build to `data/build-head/<commit>`;
+- [x] 8. One shared test build: `tools/headcheck.sh` publishes its build to `data/build-head/<commit>`;
       agents run tests from it instead of building their own copy of the tree. Ends 'built at the wrong
-      commit' void runs and 15 parallel builds/hour. (volumes)
+      commit' void runs and 15 parallel builds/hour. (volumes; ee13bc47: newest 4 kept plus `latest` = main,
+      `ctest --test-dir data/build-head/latest/build`)
 
 ## Space (1.7 TB used of 3.7; 657 GB is recordings)
 - [~] S1. Test sets (1001-1306 deleted 22:05 by the watcher, 91 GB): keep the current one and the previous one, delete older
