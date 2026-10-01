@@ -182,3 +182,19 @@
 - Offline (tse_game, trick_drop.pad from (-40, -780, 240)): SwingJump -> air trick -> swing -> land; at HEAD the
   trick never started. On the 8 regression pads the new Jump/SwingJump -> Fall exits appear (vf27 true on types
   0x11 through the +0x374 late branch, 0x12, 0x2c); no crash, landings unchanged in kind.
+
+## 2026-10-01 13:20: wall run in ported.cpp (ff4c54b, c954da5)
+
+- Move::WallRun runs HostWallRun: WallHunter input update before the states, the probe frame after them, entry
+  from the air checks' WallRun slot (flags bit 11 = !(tracker +0x76f bit 5)) and the swing's (0x100). HostWallRun
+  is now request() + enter() so that OnEnter runs after the old state's OnExit (it reads tracker +0x3bc, which the
+  swing OnExit writes). Exits: wall jump -> AirDriver Jump type 0x14, fall -> TransitionFall(zero, 1, null).
+- HeroMacroState vf 0x60 0x3480020 = (+0x4c & mask) != 0; macro 4 in the wall states (dev/dropoff-1). The
+  HunterInput mode flags and the dropoff hunter's suspended/swinging flags now come from macro().
+- HTT_SetJumpBlend 0xf33280: +0x3e0 = a, +0x3e4 = b, and with a > 0 (comiss, NaN fails) lock 0x16 taken once
+  (+0x76f bit 0). Ported as tracker::SetJumpBlend.
+- TSAIR007: kinds 0x14 (wall jump, testset/swing_walls) and 7 (JumpOverLedge, dev/corners_turns) appended,
+  scanned with data/scratch/swing-host/kind14.py and spliced in by tsair7.py.
+- air_host on the test set with Jump 0x14: 60,004 checks, 0 mismatches. Offline tse_game: swing -> wall_run ->
+  forced wall jump on swing_street, zip_wall, low_swings. Other pads stop at the camera (SwingCam wall run
+  sub-state, aim context not hosted) or at the air entry's speed configs 0/1 (not in wallrun.twr).
