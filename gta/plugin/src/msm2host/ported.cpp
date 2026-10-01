@@ -26,6 +26,7 @@
 #include "msm2/state_enter.h"
 #include "msm2/state_swing_proc.h"
 #include "msm2/swing.h"
+#include "msm2/tracker_frame.h"
 #include "msm2/tracker_timers.h"
 #include "msm2/tracker_update.h"
 #include "msm2/zip_target.h"
@@ -249,6 +250,7 @@ public:
         trackerUpdateHost_.o = this;
         trackerHost_.o = this;
         timersHost_.o = this;
+        frameHost_.o = this;
         std::memcpy(drv_, tun_->drv, sizeof drv_);
         std::memcpy(proc_, tun_->proc, sizeof proc_);
         std::memcpy(counters_, tun_->counters, sizeof counters_);
@@ -338,11 +340,15 @@ public:
         else if (move_ == Move::Glide) glideFrame(dt);
         else if (move_ == Move::LaunchPull) launchFrame();
         else airFrame(dt);
-        // MSM2 runs the HTM batch update 0x113cf10 and the tracker timers 0xf35280 after the hero state's motion.
+        // MSM2 runs the HTM batch update 0x113cf10 and the tracker frame update 0xf348e0 after the hero state's motion.
         const bool jumpState = !grounded_ && (move_ == Move::Jump || move_ == Move::Fall || move_ == Move::SwingRelease ||
                                               move_ == Move::SwingJump || move_ == Move::LaunchAir);
         air_.tmUpdate(dt, now_, moverMode716(), jumpState);
-        msm2::tracker::Timers(tun_->trk, timersHost_, true, dt_);
+        float mover6dc;
+        std::memcpy(&mover6dc, mover_ + 0x6dc, 4);
+        const msm2::tracker::FrameIn fin{dt_, true, reinterpret_cast<const uint8_t*>(&tm()), mover6dc, tun_->cfg, false,
+                                         false};
+        msm2::tracker::Frame(tun_->trk, frameHost_, trackerHost_, timersHost_, fin);
         vel_ = disp_ * (1.0f / dt);
         moverDt_ = dt;
         // MSM2 issues the floor probes on a job after the hero update, from the matrix the next collect reads.
@@ -896,6 +902,34 @@ private:
         bool Bit802_5() override { return (reinterpret_cast<const uint8_t*>(&o->tm())[0x802] >> 5) & 1; }
         void LockAdd(uint32_t index) override { o->lockAdd(index); }
         void LockRelease(uint32_t index) override { msm2::abilitylock::Release(o->lock_, index, 2); }
+    };
+
+    struct FrameHostImpl final : msm2::tracker::FrameHost {
+        Ported* o = nullptr;
+        void Effects(float) override {}    // speed lines, hand contrails and the screen effect are not drawn
+        void Charge(float) override {}     // STAND-IN: the charged jump is not hosted
+        void WingsMesh(bool) override {}   // Trevor has no wings mesh
+        // HeroStateBase: never HeroStateAirDrag or HeroStateAirTrick2, which the host does not have.
+        uint32_t StateClass() override { return 0xb22dfc0; }
+        // procFlags in dev/tracker-frame-1..3: HeroStateFall has 0x20 on every frame, HeroStateJump and HeroStateFall
+        // have 8 on some (landing allowed), SwingJump and Swing never, 0x10 no state.
+        // STAND-IN: bit 8 from the host's landing test, as the camera's.
+        bool StateFlag(uint32_t mask) override {
+            const Move m = o->move_;
+            if (mask == 0x20) return m == Move::Fall;
+            const bool jump = m == Move::Jump || m == Move::Fall || m == Move::SwingRelease || m == Move::LaunchAir;
+            return mask == 8 && jump && o->grounded();
+        }
+        bool FallLocal(float* diveTime, bool* dive) override {
+            if (o->move_ != Move::Fall) return false;
+            std::memcpy(diveTime, o->air_.image() + 0x3a0, 4);
+            *dive = o->air_.image()[0x3a8] != 0;
+            return true;
+        }
+        bool TmStateIsBeamEnter() override { return false; }
+        bool JumpLocalDive() override { return false; }  // STAND-IN: HeroStateJumpLocal vf19 0x12e9910 not ported
+        bool SwingStateIsWallRunIdle() override { throw std::runtime_error("unhosted: wall run"); }
+        Vec3 CameraZ() override { return {o->cam_.r[2].x, o->cam_.r[2].y, o->cam_.r[2].z}; }
     };
 
     // MSM2's registered zip points: none in LS until a generator places them.
@@ -1637,6 +1671,7 @@ private:
     TrackerHostImpl trackerHost_;
     TrackerUpdateHostImpl trackerUpdateHost_;
     TimersHostImpl timersHost_;
+    FrameHostImpl frameHost_;
     msm2::abilitylock::Lock lock_{};  // HeroAbilityLock [cache+0x60]
     HostZip zip_;
     ZipHostImpl zipHost_;
