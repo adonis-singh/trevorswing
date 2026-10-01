@@ -74,6 +74,8 @@ hook tws_motion2 125bb60
   post disp   @rdx 12
 hook tws_integrate 125aa10
   pre  regs
+  pre  this   rcx 0x5c8
+  post this   @rcx 0x5c8
   post out    @rdx 12
 
 # Generic motion warp at TweakSync +0x45c: init (warp, actor, clip, ...), basis, warped position (warp, out,
