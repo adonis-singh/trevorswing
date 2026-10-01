@@ -159,6 +159,13 @@ void Graph::SetTag(uint32_t key, uint32_t value) {
 void Graph::SetVar(uint32_t hash, float v) { vars_[hash] = {1, Bits(v)}; }
 void Graph::SetVarInt(uint32_t hash, int32_t v) { vars_[hash] = {0, uint32_t(v)}; }
 
+float Graph::Var(uint32_t hash) const {
+  auto it = vars_.find(hash);
+  if (it == vars_.end()) return 0.0f;
+  if (it->second.type != 1) Fail("int variable read as float:", hash);
+  return Bits(it->second.bits);
+}
+
 void Graph::Bind(Instance& in) const {
   if (in.flags & kFrozen) return;
   const ClassDef& c = *in.cls;

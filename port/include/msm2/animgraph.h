@@ -121,6 +121,7 @@ class Graph final : public anim::AnimGraph {
   // Actor tags (kFallMode etc.) read by tag bindings and clip groups.
   void SetTag(uint32_t key, uint32_t value);
   void SetVarInt(uint32_t hash, int32_t v);  // 0x28ce990
+  float Var(uint32_t hash) const;             // a float variable's value; 0 if never set
 
   const Instance* Current(int layer) const;
   // Instances of a layer in slot order (blending out first, the newest last).
@@ -145,13 +146,13 @@ class Graph final : public anim::AnimGraph {
   void TrackerReset() override {}
 
  private:
-  struct Var {
+  struct VarValue {
     uint8_t type;  // 0 int, 1 float
     uint32_t bits;
   };
   std::shared_ptr<const Data> data_;
   Pick pick_;
-  std::unordered_map<uint32_t, Var> vars_;
+  std::unordered_map<uint32_t, VarValue> vars_;
   std::unordered_map<uint32_t, uint32_t> tags_;
   std::vector<std::unique_ptr<Instance>> inst_;
   std::unordered_map<int, std::vector<Instance*>> layers_;  // graph+0x50 slots, at most 6 instances each
