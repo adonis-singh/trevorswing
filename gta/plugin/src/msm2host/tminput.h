@@ -75,6 +75,11 @@ public:
     // 0x29de7d0 on the action's binding: the sum of its sources' current values (stick axes: Input_Axis with window
     // 0; triggers: msm2::input::Trigger). Bindings with a button source throw.
     float value(uint32_t action) const;
+    // Input_AnalogAbove 0x29df9b0: |0x29de7d0| > |threshold| (a null threshold reads .data 0x9f0c740 = 0). A button
+    // source's value is positive while the button is down (AnalogAbove(binding, 0) equals the bound button's or
+    // trigger's state on all 4,115 calls of dev wallrun-dev4/5/6 and wallcrawl-1, bindings RT and B); its size is not measured, so
+    // bindings with a button source take threshold 0 only.
+    bool analogAbove(uint32_t action, float threshold) const;
     // 0x348a6b0(device, kMoveX, kMoveY, &mag, angle): returns mag = min(|(x, y)|, 1), *angle = Atan2(x, y).
     float stickPolar(float* angle) const;
     // StickWorldDirection 0x144e060 for the hero.

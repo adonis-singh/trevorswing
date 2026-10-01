@@ -18,6 +18,7 @@ namespace st = msm2::state;
 namespace {
 
 constexpr uint32_t kCamX = 0x5404c1eb, kCamY = 0x2303f17d;  // the actions 0x1059910 reads
+constexpr uint32_t kMoveSlow = 0xcf8dea56;
 constexpr float kLockLimit = 0.8f;                          // .data 0x99e83a0
 constexpr bool kRollHoldAlways = true;                      // .data 0x99e7a04 (1 in every recording)
 
@@ -89,7 +90,10 @@ struct StickSource final : stick::Source {
     float lock_time() override { return 0.0f; }
     float lock_limit() override { return kLockLimit; }
     float axis(uint32_t hash, float window) override { return h.axis(hash, window); }
+    // kMoveSlow has no known pad binding: 0x29de910 read it not held on all 982 recorded calls (dev buttons3,
+    // harness-stick2; A or B down on 22 of them).
     bool action_held(uint32_t hash) override {
+        if (hash == kMoveSlow) return false;
         throw std::runtime_error("stick halve action " + std::to_string(hash) + " is not ported");
     }
     bool radial_deadzone() override { return h.radial_; }
@@ -215,6 +219,36 @@ float HostTmInput::value(uint32_t action) const {
             }
         }
         return sum;
+    }
+    throw std::runtime_error("no bound slot for action " + std::to_string(action));
+}
+
+bool HostTmInput::analogAbove(uint32_t action, float threshold) const {
+    const float t = std::fabs(threshold);
+    if (action == stick::kMoveX || action == stick::kMoveY || action == kCamX || action == kCamY)
+        return std::fabs(axis(action, 0.0f)) > t;
+    const uint32_t n = cache_.get<uint32_t>(0x27e8);
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t s = 0x9d8 + i * 0x78;
+        if (cache_.get<uint32_t>(s + 0x20) != action || !cache_.get<uint64_t>(s + 0x30)) continue;
+        float sum = 0.0f;
+        bool button = false;
+        for (int w = 0; w < 3; w++) {
+            const uint64_t m = cache_.get<uint64_t>(s + 8 + w * 8);
+            for (int b = 0; b < 64; b++) {
+                if (!(m >> (63 - b) & 1)) continue;
+                const int id = w * 64 + b;
+                if (id == 11 || id == 12) {
+                    float v;
+                    in::Trigger(id == 11 ? pad_.lt : pad_.rt, &v);
+                    sum += v;
+                    continue;
+                }
+                if (t != 0.0f) throw std::runtime_error("Input_AnalogAbove of a button source above a nonzero threshold");
+                button = button || idDown(pad_, id);
+            }
+        }
+        return button || std::fabs(sum) > t;
     }
     throw std::runtime_error("no bound slot for action " + std::to_string(action));
 }
