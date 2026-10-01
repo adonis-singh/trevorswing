@@ -29,6 +29,8 @@ Peter 1444 / 3115 / 229. The precedence order between the stacked animsets is in
 | 0x28d4ac0, 0x28d9be0 | `Bind`, `BindTags` | 12-byte var entries {hash, u16, u16 target (bit 15 ramp: none in data), u8 flags}; 16-byte tag bindings write the index of the matching value |
 | 0x28f70b0 | `Graph::Match` | clip group entry choice from actor tags (score rule, default entry) |
 | 0x28f3b50 | `Graph::SetTag` | actor tag write (fall mode 0xcf48f8a7, index 0x6db5aa73) |
+| 0x28ce990 | `Graph::SetTag` | the graph's tag write: 0x28f3b50 on graph +0x158, then the sub-graph fan-out (+0xcd0 mask). Hooked as `anim_setvari` (the name predates this); it writes no variable |
+| 0x28ceaf0 | `Graph::SetVarInt` | VarWrite(graph +0x70, hash, &v, type 0), dirty word +0x6a0 = -1 on a change, sub-graph fan-out |
 | 0x28cb150 | `Restart` | sets instance flag 0x2000000 (bindings and tags frozen) |
 | 0x28daca0 | `SetInstanceFlag` | disables a variable binding on the last requested instance |
 
@@ -44,6 +46,14 @@ the next one if it also contains it, with the engine's A/B swap to keep the prev
 
 Not ported: phase sync to the previous animation (0x28b9c30), nested class nodes (clip kind sub-class). The
 port marks such instances (`syncSkipped`, `subClass`); random choices go through the `Pick` callback (`picked`).
+
+Root velocity (graph +0x54c, GraphRootVelocity of the point launch; not the engine's evaluation, which was not
+traced): `Graph::RootVelocity` walks the instance's nodes as NodeEvents does; a clip node gives d root / d phase
+of its clip's root track (anim/bake_root.py -> data/anim/graph/peter_root.tsr, every extracted Peter clip by lookup
+key, 712) at the instance phase, blends add with NodeEvents' factors, a mirror node negates x, and the sum is
+scaled by rate / duration. GraphSwingAnim::rootVelocity sums layer 0 with layer0()'s weights. Offline (tse_game,
+swing_street.pad): kick classes 20-35 m/s, matching their clips (web_swing_kick_lh_side: 27 m up, 42 m forward
+in 1.9 s).
 
 ## Differential test (tests/animgraph)
 
