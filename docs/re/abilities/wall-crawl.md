@@ -21,7 +21,7 @@ Driver sizes come from the class-info registration (`re/classinfo.py`).
 | ToFallLocal | 0x150 | 0x13fffa0 | 0x1400170 | 0x1400350 | - | |
 | ToStandLocal | 0x1d8 | 0x1403620 | 0x1403760 | 0x14036f0 | - | |
 | ToZipLocal | | 0x1404560 | 0x14049a0 | 0x1404920 | 0x13dbf30 | |
-| ToWallRunLocal | 0x220 | 0x140dc10 | 0x140dca0 | 0x1414280 | 0x140deb0 | |
+| ToWallRunLocal | 0x220 | 0x140dc10 | 0x140dca0 | 0x1414280 | 0x140deb0 | 0x140df10 / 0x140e000 |
 | WallRunToWallCrawlLocal | 0x1e8 | 0x14077d0 | 0x1407820 | 0x13dbd60 | 0x13dbf30 | |
 
 Entry: TransitionWallCrawlEnter 0x1122ad0. Components: WallCrawlTracker (class info 0xb1f4bb0),
@@ -454,6 +454,47 @@ vf20 refresh then vf21, then vf21 again), done 0x14068a0. Local (0xb25c9a0, 0x1e
   11 of 12 hand mutations caught; the miss (velLocal summed x first) differs only in NaN payloads seen about once
   in 20k cases.
 
+## Crawl to wall run (ported, `port/wallcrawl/towallrun.cpp`, API `msm2/wallcrawl_towallrun.h`)
+
+Shared HeroStateWallCrawlToWallRun (0xb25cda0, 0x260, vtable 0x546b2a0, base HeroStateWallRunBase): OnEnter
+0x140b630, OnExit 0x140bbf0, vf20 0x140bd80 (base wall frame 0x1413920, then the world vectors 0x140cae0), batch A
+0x140bde0 (0x140cae0, motion 0x140d560), batch B 0x140be80 (vf20). Local (0xb25cea0, 0x220, vtable 0x546b448, base
+HeroStateWallRunBaseLocal): OnEnter 0x140dc10, CheckTransitions 0x140dca0, OnExit the base's 0x1414280, vf19
+0x140deb0 (0x14142d0, then 0x140e2c0), batch A 0x140df10, batch B 0x140e000 (vf19). Request ctor 0x140bef0 (0x50
+bytes: wall ref +0x24, point +0x2c, normal +0x38, up +0x44 = (0,1,0), all in the wall entity's frame), requested by
+TransitionWallRun 0x1127070 from a crawl. No callers or pointers: 0x140c6f0, 0x140bfa0, 0x140d530.
+
+- OnEnter: the base OnEnter runs vf20, so the world vectors are rebuilt once from the old local ones (with a
+  WallInfo call) before the request's up, normal and point are copied in; flat = the normal's XZ normalized
+  (0x140cae0's inline FlatNormal), rot = the actor rotation with the scale divided out, kept in the wall frame
+  (l_rot); clip 0x140c1e0; graph restart, request, var 0x4c4ff823 = Sat((yaw + 90) / 180) (yaw 0x1413d20 of up in
+  BasisFromDir((0,1,0), normal)); HMM 0x10ba850 and 0x350cf90 (+0x154 |= 0x4000000); probe 0xf55f30(point,
+  normal, offset 0x140c060, 1); feet zero; lift 1e30; input vf+0x50(1, 3, 0); blend = event 0xafea2dde (half the
+  clip when not >= 0), window = event 0x3bff28c9 (1e30 when negative).
+- Clip 0x140c1e0: 0x6354a0c0 when the actor forward is within 25 degrees of up; otherwise one of 21 from the angles
+  to (0,1,0) of up and of the forward, each projected off the flat normal, and on which side of the wall's
+  horizontal tangent they lie (65 and 25 degree bands, the forward's projected y against -0.8).
+- Motion 0x140d560: until the blend point the pose turns from the root-motion-predicted rotation to face
+  TurnAway(up, flat) by MatSlerp(I, D, Sat(t / blend)); the step is the graph velocity (+0x54c) in the actor frame
+  with x and z times `side`; probe step 0x140cfc0; mover +0x104 = up = (0,1,0), +0x628 = 4, pose 0x3514690; lift
+  -= min(step.y, 0). From the blend point HeroState_Move along up at |graph velocity|.
+- Probe step 0x140cfc0: the probe's wall normal (when valid); when the step moves into the wall (offset longer than
+  0.01 and not step . offset >= 0) the hero is put back out by the step's part along the offset, at most the
+  offset, through 0x2cf6a30; lift = -(1.5 - Sat(actor up.y + 1)) when unset; feet = flat (clearance - offset .
+  flat) with y = (1 - w) lift, w fading in over the last 70% of the blend; side = 2 hover 0x1413e00(point, normal,
+  0.75).
+- OnExit: base; with a mover +0x104 = up = (0,1,0), +0x628 = 2; HMM speed 5 |feet| (0x350c8e0, 0x350cab0,
+  0x350c7e0); input vf+0x58(1, 3).
+- Local: OnEnter = base, the request vectors, 0x140e2c0, camera 0xf7e220(cam+0x3a8, 0). CheckTransitions: done =
+  time in phase (shared) > blend; once time in phase >= window, TM +0x7a0, +0x5f0(8, 0), +0x5f8, +0x630(8, 5);
+  when done, vf22 0x1414610 (options: dir = up, keep clip, +0x25, use dir) on point, normal and (0,1,0), else TM
+  +0xb0 Fall. Batch A: after 1e-4 s in the state the probe's wall point and normal (when valid), then the local
+  vectors 0x140e0c0.
+- Test: `wallcrawl_towallrun_oracle` (47 call sites patched, vf20 / vf19 / vf22 real): 100,000 cases, 2,409,804
+  checks, 0 mismatches; all 22 clips; 23k turning and 48k moving frames, 9k push-outs, 38k re-entries. 5 of 6
+  hand mutations caught; the miss (the push-out dot summed x first) is unobservable: both operands carry the same
+  NaN.
+
 ## Shared Base and Move (ported, `port/wallcrawl/shared.cpp`, API `msm2/wallcrawl_shared.h`)
 
 The Locals above are the driver halves. Each crawl state also has a shared half, which runs on every peer. It
@@ -640,9 +681,10 @@ Facts the host needed, beyond the states above:
 
 ## Not ported yet
 
-The other states (Perch, Corner, ToZip, ToWallRun), WallCrawlToWallRun, MoveProcessorGroundStandard (parent; a
-STAND-IN on the host). WallRunToWallCrawl is ported and verified by oracle but not wired into the GTA host (the
-wall run side calls TransitionWallCrawl 0x1427930; the host's TransCalls::RequestFromWallRun is unreachable).
+The other states (Perch, Corner, ToZip), MoveProcessorGroundStandard (parent; a STAND-IN on the host).
+WallRunToWallCrawl and WallCrawlToWallRun are ported and verified by oracle but not wired into the GTA host (the
+wall run side calls TransitionWallCrawl 0x1427930; the host's TransCalls::RequestFromWallRun is unreachable; the
+crawl side's TransitionWallRun 0x1127070 is not hosted).
 
 Exits the host still declines, by TM slot (vtable 0x542ebe0): +0x4c8 0x1121ef0 dispatches on the interaction
 prompt (HeroPointerCache +0x1a0, 0x10f79f0): type 0x10 goes to +0x518 0x1123160, which requests

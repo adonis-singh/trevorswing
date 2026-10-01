@@ -34,5 +34,12 @@ inline Mat4 Rows(const Mat3& b, const Vec3& pos) {
 }
 // 0x311dec0 (out, pos, dir, up): BasisFromDirY(dir, up) rows (w = 0), translation row (pos, 1).
 inline Mat4 BasisYPos(const Vec3& pos, const Vec3& d, const Vec3& u) { return Rows(BasisFromDirY(d, u), pos); }
+// 0x1413d20(&v, &up): yaw of v in degrees in BasisFromDir((0,1,0), up).
+inline float Yaw(const Vec3& v, const Vec3& up) {
+  const Mat3 b = BasisFromDir({0.0f, 1.0f, 0.0f}, up);
+  const float y = D(v.x, b.r[0].x, v.y, b.r[0].y, v.z, b.r[0].z);
+  const float x = D(v.x, b.r[2].x, v.y, b.r[2].y, v.z, b.r[2].z);
+  return float(sf(Atan2(y, x)) * F(0x42652ee0));
+}
 
 }  // namespace msm2::wallcrawl::util

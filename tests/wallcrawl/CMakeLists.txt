@@ -71,6 +71,12 @@ add_executable(wallcrawl_fromwallrun_oracle fromwallrun_oracle.cpp ${PROJECT_SOU
 target_link_libraries(wallcrawl_fromwallrun_oracle PRIVATE msm2port)
 add_test(NAME wallcrawl_fromwallrun_oracle COMMAND wallcrawl_fromwallrun_oracle)
 
+# Oracle: the original HeroStateWallCrawlToWallRun (OnEnter 0x140b630, OnExit 0x140bbf0, batches 0x140bde0 /
+# 0x140be80) and HeroStateWallCrawlToWallRunLocal (OnEnter, CheckTransitions, OnExit, batches) vs
+# port/wallcrawl/towallrun.cpp on random states (needs the game files).
+difftest(wallcrawl_towallrun_oracle towallrun_oracle.cpp)
+target_link_libraries(wallcrawl_towallrun_oracle PRIVATE swingoracle)
+
 # GTA host wall crawl (gta/plugin/src/msm2host/wallcrawl.cpp) on Linux over a box world, with the snapshot
 # data/gta/tuning/wallcrawl.twc (gta/plugin/tools/wallcrawl_tuning.py) and the hero graph.
 set(TS_HOST ${PROJECT_SOURCE_DIR}/gta/plugin/src/msm2host)

@@ -44,14 +44,6 @@ void LocalFromWorld(FromWallRunShared& s) {
   s.velLocal = RotPose(s.vel, s.base.inv);
 }
 
-// 0x1413d20(&v, &up): yaw of v in degrees in BasisFromDir((0,1,0), up).
-float Yaw(const Vec3& v, const Vec3& up) {
-  const Mat3 b = BasisFromDir({0.0f, 1.0f, 0.0f}, up);
-  const float y = D(v.x, b.r[0].x, v.y, b.r[0].y, v.z, b.r[0].z);
-  const float x = D(v.x, b.r[2].x, v.y, b.r[2].y, v.z, b.r[2].z);
-  return float(sf(Atan2(y, x)) * F(0x42652ee0));
-}
-
 // 0x1406a90: sweeps from the start pose to above the target point along the target up, once.
 void BodyClearance(FromWallRunShared& s, FromWallRunWorld& w) {
   if (s.clearance != kUnset && !std::isnan(s.clearance)) return;
