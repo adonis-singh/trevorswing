@@ -45,7 +45,9 @@ must treat the hooks of one address as one group.
       callers <lo>-<hi> ...          count and record only calls whose return address (at entry) has an
                                      RVA in one of the half-open hex ranges; for shared functions (collision
                                      queries, math) of which a test needs only some callers. Not allowed on
-                                     frame hooks.
+                                     frame hooks. A return address inside another hook's trampoline (a
+                                     call relocated by a mid-function hook) is mapped back to the
+                                     original call site, here and in recorded return addresses.
 
 Address expressions: `atom (('+'|'-') number)*` where an atom is a register (`rcx`, `r8`, ...), `@reg`
 (the register's value at function entry, for post dumps), `img` (runtime image base), or `[expr]`
