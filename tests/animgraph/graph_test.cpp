@@ -10,8 +10,11 @@
 // all other queries on layers with a seen request are reported as "other".
 // Queries on an instance whose duration depends on something not ported (phase sync to the previous animation,
 // a random choice, a nested class) are counted apart ("approx").
+// Root deltas (RootDelta 0x28cbdd0, wp_root in launch.spec) of hero classes are compared with Graph::RootMotion on a
+// probe of the dumped instance's class and tags, within tolerances.
 // Data: data/anim/graph/<hero>.tsag from anim/graph_data.py, hero from the session's session.json.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -144,8 +147,14 @@ struct Count {
 struct Stats {
   Count swing, swingApprox, other, otherApprox;
   Count event, eventApprox;  // 0x3257000 first-event times
-  uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0;
+  Count root;                // 0x28cbdd0 root deltas of the hero's motion warp, within kRootTolT / kRootTolQ
+  uint64_t unknown = 0, requests = 0, missingClass = 0, eventUnknown = 0, rootUnknown = 0;
+  float rootMaxT = 0, rootMaxQ = 0;
 };
+
+// Graph::RootMotion composes the clips' extracted root tracks (anim/bake_root.py), not the engine's executor.
+constexpr float kRootTolT = 1e-3f;  // m, per axis
+constexpr float kRootTolQ = 1e-6f;  // 1 - |dot|, about 0.16 degrees
 
 // The graph's tags replaced by an instance's tag set (instance +0x58: u16 flags, u16 count, at +0xc count x
 // {u32 key, u32 value} sorted by key).
@@ -175,8 +184,11 @@ int main(int, char** argv) {
       if (e.path().filename().string().rfind("anim", 0) == 0) dirs.push_back(e.path().string());
   std::filesystem::path graphDir = std::filesystem::path(argv[1]) / ".." / "anim" / "graph";
   std::map<std::string, std::shared_ptr<const Data>> data;
-  for (const char* hero : {"miles", "peter"})
+  std::map<std::string, RootTracks> roots;
+  for (const char* hero : {"miles", "peter"}) {
     data[hero] = Data::Load((graphDir / (std::string(hero) + ".tsag")).string());
+    roots.emplace(hero, RootTracks::Load((graphDir / (std::string(hero) + "_root.tsr")).string()));
+  }
 
   const std::set<std::string> kGraphCalls = {"anim_request", "anim_setvar", "anim_setvari", "anim_setrate",
                                              "anim_restart", "anim_ltime",  "anim_ldur",    "anim_lphase",
@@ -184,7 +196,7 @@ int main(int, char** argv) {
   const std::set<std::string> kUsed = {"anim_request", "anim_setvar",  "anim_setvari", "anim_varwrite",
                                        "anim_setrate", "anim_restart", "anim_iflag",   "anim_ltime",
                                        "anim_ldur",    "anim_lphase",  "anim_nearend", "fn_28f3b50",
-                                       "fn_3257000"};
+                                       "fn_3257000",   "wp_root"};
   Stats total;
   for (auto& dir : dirs) {
     if (!std::filesystem::exists(dir + "/rec.bin")) continue;
@@ -192,6 +204,8 @@ int main(int, char** argv) {
     if (!rec.hook_by_name("anim_request") || !rec.hook_by_name("anim_ltime")) continue;
     std::string hero = SessionHero(dir);
     const Data& d = *data[hero];
+    const RootTracks& rt = roots.at(hero);
+    std::map<uint64_t, std::pair<const Instance*, const ts::CallRecord*>> pendingRoot;  // seq -> (probe, pre)
     std::map<uint64_t, float> dt;
     for (auto& f : rec.frames)
       if (f.dt.size() == 8) dt[f.index] = float(f.dt_f64());
@@ -233,6 +247,55 @@ int main(int, char** argv) {
           }
         frame = r.frame;
         newHandle = 0;
+      }
+      if (name == "wp_root") {
+        // The instance is probed from its dump (class +0, tag set +0x58), like the first-event check: warps of
+        // pedestrians use classes outside the hero's data, and probes with another duration are not compared.
+        if (r.phase == 0) {
+          const ts::Dump* e = dump(rec, r, "ent");
+          if (!e) {
+            ++s.rootUnknown;
+            continue;
+          }
+          std::span<const uint8_t> ent(e->data);
+          const uint32_t cls = ts::at<uint32_t>(ent, 0);
+          if (!d.classes.count(cls) || !d.classes.at(cls).nodes()) continue;
+          auto saved = g.Tags();
+          ApplyTags(g, ent.subspan(kInstanceTags));
+          const Instance* in = &g.Probe(cls);
+          for (auto& [k, v] : g.Tags()) g.SetTag(k, 0);
+          for (auto& [k, v] : saved) g.SetTag(k, v);
+          if (bits(in->duration) != ts::at<uint32_t>(ent, 0x400)) {
+            ++s.rootUnknown;
+            continue;
+          }
+          pendingRoot[r.seq] = {in, &r};
+          continue;
+        }
+        auto pr = pendingRoot.find(r.seq);
+        if (pr == pendingRoot.end()) continue;
+        const Instance* in = pr->second.first;
+        const ts::CallRecord& pre = *pr->second.second;
+        pendingRoot.erase(pr);
+        std::span<const uint8_t> out(dump(rec, r, "d")->data);
+        const float t0 = regs(rec, pre)->xmm_f(3), t1 = ts::at<float>(std::span<const uint8_t>(dump(rec, pre, "stk")->data), 0x28);
+        const Graph::RootPose p = g.RootMotion(*in, t0, t1, [&](uint32_t key, float time) { return rt.At(d, key, time); });
+        const Quat q = ts::at<Quat>(out, 4);
+        const Vec3 t = ts::at<Vec3>(out, 0x14);
+        const float et = std::max({std::fabs(p.t.x - t.x), std::fabs(p.t.y - t.y), std::fabs(p.t.z - t.z)});
+        const float eq = 1.0f - std::fabs(p.q.x * q.x + p.q.y * q.y + p.q.z * q.z + p.q.w * q.w);
+        ++s.root.checked;
+        s.rootMaxT = std::max(s.rootMaxT, et), s.rootMaxQ = std::max(s.rootMaxQ, eq);
+        if (et > kRootTolT || eq > kRootTolQ) {
+          ++s.root.failed;
+          if (printed++ < 8)
+            std::fprintf(stderr,
+                         "  %s frame %llu root delta class %08x t %g..%g (dur %g): port t (%g %g %g) q (%g %g %g %g), "
+                         "recorded t (%g %g %g) q (%g %g %g %g)\n",
+                         dir.c_str(), (unsigned long long)r.frame, in->cls->hash(), t0, t1, in->duration, p.t.x, p.t.y,
+                         p.t.z, p.q.x, p.q.y, p.q.z, p.q.w, t.x, t.y, t.z, q.x, q.y, q.z, q.w);
+        }
+        continue;
       }
       const ts::Regs* R = regs(rec, r);
       if (r.phase == 0) {
@@ -362,11 +425,16 @@ int main(int, char** argv) {
       }
     }
     std::printf("%s (%s): swing %s (approx %s), other %s (approx %s), %llu on unknown layers, %llu requests "
-                "(%llu classes not in the data); events %s (approx %s, %llu on unknown instances)\n",
+                "(%llu classes not in the data); events %s (approx %s, %llu on unknown instances); root deltas %s "
+                "(max |dt| %g m, 1-|dot q| %g; %llu without an instance dump or with another probe duration)\n",
                 dir.c_str(), hero.c_str(), s.swing.str().c_str(), s.swingApprox.str().c_str(), s.other.str().c_str(),
                 s.otherApprox.str().c_str(), (unsigned long long)s.unknown, (unsigned long long)s.requests,
                 (unsigned long long)s.missingClass, s.event.str().c_str(), s.eventApprox.str().c_str(),
-                (unsigned long long)s.eventUnknown);
+                (unsigned long long)s.eventUnknown, s.root.str().c_str(), s.rootMaxT, s.rootMaxQ,
+                (unsigned long long)s.rootUnknown);
+    total.root.add(s.root);
+    total.rootUnknown += s.rootUnknown;
+    total.rootMaxT = std::max(total.rootMaxT, s.rootMaxT), total.rootMaxQ = std::max(total.rootMaxQ, s.rootMaxQ);
     total.swing.add(s.swing);
     total.swingApprox.add(s.swingApprox);
     total.other.add(s.other);
@@ -381,5 +449,8 @@ int main(int, char** argv) {
   std::printf("animgraph: event times %s match (%llu failed); approx %s; %llu on unknown instances\n",
               total.event.str().c_str(), (unsigned long long)total.event.failed, total.eventApprox.str().c_str(),
               (unsigned long long)total.eventUnknown);
-  return total.swing.failed || total.event.failed ? 1 : 0;
+  std::printf("animgraph: root deltas of hero classes %s within tolerance (max |dt| %g m, 1-|dot q| %g); %llu "
+              "without an instance dump or with another probe duration\n",
+              total.root.str().c_str(), total.rootMaxT, total.rootMaxQ, (unsigned long long)total.rootUnknown);
+  return total.swing.failed || total.event.failed || total.root.failed ? 1 : 0;
 }
