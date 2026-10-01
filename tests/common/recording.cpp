@@ -7,7 +7,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <xmmintrin.h>
+#include "tse/simd.h"
 
 namespace ts {
 
@@ -269,7 +269,7 @@ std::vector<std::string> testset(const std::string& recordings_dir, const std::s
   return out;
 }
 
-void set_game_mxcsr() { _mm_setcsr(_mm_getcsr() | 0x8040); }
+void set_game_mxcsr() { simd::setcsr(simd::getcsr() | 0x8040); }
 
 bool Checker::eq_f32(float got, float want, const char* what, uint64_t frame) {
   uint32_t g, w;

@@ -11,7 +11,7 @@ B="$ROOT/gta/plugin/build/wintests"
 L="$ROOT/gta/plugin/build/linux"
 TS="$(realpath "${1:-$ROOT/tests/testset.txt}")"
 cmake --build "$L" -- -k 0 >/dev/null 2>&1
-cmake -S "$ROOT" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/mingw.cmake" -DTS_WINDOWS_TESTS=ON -DCMAKE_EXE_LINKER_FLAGS=-static >/dev/null
+cmake -S "$ROOT" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/mingw.cmake" -DTS_CROSS_TESTS=ON -DCMAKE_EXE_LINKER_FLAGS=-static >/dev/null
 cmake --build "$B" -- -k 0 2>&1 | grep -E "error|FAILED" | head -20
 export WINEPREFIX="$HOME/Games/prefixes/selftest" WINEDEBUG=-all
 mkdir -p "$WINEPREFIX"

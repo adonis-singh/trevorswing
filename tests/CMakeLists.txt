@@ -1,7 +1,7 @@
 # Differential tests. Each test executable replays recorded MSM2 calls from data/recordings/ through
 # the port and compares outputs bit for bit. Test set sessions are listed in tests/testset.txt.
 add_library(tsrec STATIC common/recording.cpp)
-target_include_directories(tsrec PUBLIC common)
+target_include_directories(tsrec PUBLIC common ${PROJECT_SOURCE_DIR}/engine/include)
 
 set(TS_RECORDINGS_DIR ${CMAKE_SOURCE_DIR}/data/recordings)
 set(TS_TESTSET ${CMAKE_CURRENT_SOURCE_DIR}/testset.txt)
