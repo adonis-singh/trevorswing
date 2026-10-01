@@ -20,8 +20,9 @@
   session's process tree (18:41). It waits for the gta5 lock and 16 GB free, runs the 3 configs in one session
   (the session stops at the first failure), renders each.
 - Plugin faults: symbolize against the session's DLL copy with `x86_64-w64-mingw32-nm -C` (ImageBase + offset).
-- Next: the 9d05bd6d cycle; compare the timelines; post gaps. Wall-run jumps die until anim-blend bakes the
-  WallRun_* jump classes (f9aa9ac0, 7a76da3b, 0b978139). Switch swing_jump_chain to testset/peter_swing_jump_chain
+- Next: rerun when swing-host's ground jump gets its horizontal velocity; compare the timelines; post gaps. Wall-run
+  jumps die until anim-blend bakes the WallRun_* jump classes (f9aa9ac0, 7a76da3b, 0b978139); runs past the crawl
+  die on camera mode 2 (camera-port). Switch swing_jump_chain to testset/peter_swing_jump_chain
   when the test set has it.
 
 ## 2026-10-01 01:40 — Pipeline
@@ -182,3 +183,11 @@
 - 9d05bd6d: run() measures GTA's travel to the first RT row and starts Trevor the difference further, replacing
   edge_back (removed from sbs_spot.py and my configs). Latency from the strongest-peak screen region.
 - 18:41 cycle killed with my shell; stopped my gamescope (pid 29168) and released the lock. Cycles run detached now.
+
+## 2026-10-01 19:40 — Host ground jump (sbs-20261001-192523 invalid, -193212)
+
+- The host's ground entry (A starts HeroStateJump) landed; 9d05bd6d's measure to the RT row counted the host's jump
+  as GTA travel (0.07 m) and started Trevor 4 m out, on a ledge 5 m down (192523). 586bfd3c aligns at the first
+  frame whose host state is not "gta".
+- 193212: Jump 94/93, Swing 130/130; host jump vxy 0.17 m/s vs Peter 6.82 (vertical 10.6 vs 11.3), so Trevor
+  swings from above his start and lands back on the roof. swing_jump_chain died at script 2449 on camera mode 2.
