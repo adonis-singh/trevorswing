@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "msm2/launch_issue.h"
+#include "msm2/launch_select.h"
 #include "msm2/launch_tm.h"
 #include "msm2/ledge.h"
 #include "msm2/math.h"
@@ -143,6 +145,20 @@ struct PerchWorld : PathQueries {
   // 0xb1f8b70). Null entity: the handle resolves to nothing; null *comp: no component.
   virtual const PerchEntity* Entity(uint64_t handle, const launch::LedgePathComponent** comp) = 0;
 };
+// Targeting +0x13ec0 / +0x14394 / +0x15030: the type-2 perch the selection 0x1148210 returns.
+struct PerchPick {
+  launch::PerchRecord rec;  // +0x13ec0
+  uint32_t count;           // +0x14394
+  bool issued;              // +0x15030 sweeps issued, collected by the next selection
+};
+// 0x1149db0: for every type-2 record, the direct test (paths without a CustomPointLaunch), two sweeps from
+// the origin o over the arc point to 1.25 m above the target, and three sweeps along the ledge 1, 2 and 3 m
+// below it. The .data debug byte 0xb223da9 is 0.
+void IssueAltSweeps(PerchPool& pool, PerchPick& pick, const Vec3& o, launch::IssueQueries& q);
+// 0x1148210: the best type-2 record whose sweeps came back clear (CollectSwept 0x14582a0, at most one), or
+// null.
+const launch::PerchRecord* SelectPerch(PerchPool& pool, PerchPick& pick, launch::SweepQueries& q);
+
 // 0x1142750: both builders over LedgePathHunter list 2 (n entries). The .data debug byte 0xb223daa (read
 // here and in 0x114f6c0) is 0.
 void GatherPerches(const PerchCtx& c, PerchPool& pool, const ledge::Entry* list, uint32_t n, PerchWorld& w);

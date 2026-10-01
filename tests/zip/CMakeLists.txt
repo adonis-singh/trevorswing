@@ -18,6 +18,9 @@ add_test(NAME zip_oracle COMMAND zip_oracle)
 add_executable(zip_perch_oracle zip_perch_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
 target_link_libraries(zip_perch_oracle PRIVATE msm2port)
 add_test(NAME zip_perch_oracle COMMAND zip_perch_oracle)
+add_executable(zip_perch_issue_oracle zip_perch_issue_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(zip_perch_issue_oracle PRIVATE msm2port)
+add_test(NAME zip_perch_issue_oracle COMMAND zip_perch_issue_oracle)
 
 # GTA host web zip (gta/plugin/src/msm2host/zip.cpp) on Linux, chained over each recorded session against the
 # recorded game. Reads the tuning snapshot data/gta/tuning/zip.tzt (gta/plugin/tools/zip_tuning.py).

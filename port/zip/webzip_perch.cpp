@@ -465,6 +465,73 @@ bool BuildAlt(const PerchCtx& c, PerchPool& pool, launch::PerchRecord& rec, cons
   return InsertRecord(pool.alt, pool.nAlt, 4, &rec);
 }
 
+void IssueAltSweeps(PerchPool& pool, PerchPick& pick, const Vec3& o, launch::IssueQueries& q) {
+  constexpr float kRadius = FloatFromBits(0x3ecccccdu);
+  pick.issued = true;
+  pick.count = 0;
+  for (uint32_t i = 0; i < pool.nAlt; ++i) {
+    launch::PerchRecord& r = *pool.alt[i];
+    r.SweepCount = 0;
+    const Vec3 T = r.Target;
+    const Vec3 P{T.x, float(sf(T.y) + sf(1.25f)), T.z};
+    uint64_t cpl = 0, ign = 0;
+    if (const uint64_t ent = q.Entity(r.Id)) cpl = q.Component(ent, launch::kClassCustomPointLaunch);
+    if (cpl) {
+      ign = q.CustomLaunchIgnore(cpl);
+      if (ign) q.Ignore(ign);
+    } else {
+      launch::IssueDirectTest(r, T, FloatFromBits(0x3f0ccccdu), q);
+    }
+    const sf dx = sf(P.x) - o.x, dz = sf(P.z) - o.z;
+    const sf adx = fabs_bits(dx), adz = fabs_bits(dz);
+    const sf m = fmax_sse(adz, adx);
+    const sf qz = dz / m, qx = dx / m;
+    const sf h = sf(0.0f) < m ? sqrt_ss(qz * qz + qx * qx) * m : sf(0.0f);
+    const sf ang = sf(Atan2(float(sf(P.y) - o.y), float(h))) * sf(FloatFromBits(0xc2652ee0u));
+    const sf w = fmin_sse(sf(1.5f) - Sat((ang - sf(20.0f)) * sf(0.04f)), fmax_sse(h, sf(0.5f)));
+    const sf m2 = fmax_sse(adx, fmax_sse(adz, sf(0.0f)));
+    sf nx = dx, nz = dz;
+    if (m2 > sf(0.0f)) {
+      const sf s = sf(1.0f) / m2;
+      const sf zs = s * dz, xs = s * dx;
+      const sf k = sf(1.0f) / sqrt_ss(zs * zs + xs * xs);
+      nz = k * zs;
+      nx = k * xs;
+    }
+    const sf ux = nx * w, uz = nz * w;
+    const sf k2 = Sat((h - sf(4.0f)) * sf(FloatFromBits(0x3e2aaaabu)));
+    const sf Ax = sf(P.x) - ux, Az = sf(P.z) - uz, Bx = sf(o.x) + ux, Bz = sf(o.z) + uz;
+    const sf Mx = (sf(P.x) - o.x) * sf(0.5f) + o.x, Mz = (sf(P.z) - o.z) * sf(0.5f) + o.z;
+    const sf my = ((sf(P.y) - o.y) + k2) * sf(0.5f);
+    Vec3 Q;
+    if (ang > sf(0.0f)) {
+      const sf f = sf(1.0f) - Sat((ang - sf(5.0f)) * sf(0.1f));
+      Q = {float((Mx - Bx) * f + Bx), float(my * f + o.y), float((Mz - Bz) * f + Bz)};
+    } else {
+      const sf f = sf(1.0f) - Sat((fabs_bits(ang) - sf(10.0f)) * sf(0.05f));
+      Q = {float((Mx - Ax) * f + Ax), float(((my + o.y) - P.y) * f + P.y), float((Mz - Az) * f + Az)};
+    }
+    launch::IssueSweepTest(r, o, Q, kRadius, true, false, q);
+    launch::IssueSweepTest(r, Q, P, kRadius, false, false, q);
+    const sf ax = sf(T.x) - nx * sf(3.0f), az = sf(T.z) - nz * sf(3.0f);
+    const sf bx = nx * sf(6.0f) + ax, bz = nz * sf(6.0f) + az;
+    for (const float drop : {1.0f, 2.0f, 3.0f}) {
+      const float y = float(sf(T.y) - sf(drop));
+      launch::IssueSweepTest(r, {float(ax), y, float(az)}, {float(bx), y, float(bz)}, kRadius, false, true, q);
+    }
+    if (ign) q.Unignore(ign);
+  }
+}
+
+const launch::PerchRecord* SelectPerch(PerchPool& pool, PerchPick& pick, launch::SweepQueries& q) {
+  if (pick.issued) {
+    pick.rec.Type = 0;
+    pick.count = launch::CollectSwept(pool.alt, pool.nAlt, &pick.rec, 1, false, q);
+    pick.issued = false;
+  }
+  return pick.count ? &pick.rec : nullptr;
+}
+
 void GatherPerches(const PerchCtx& c, PerchPool& pool, const ledge::Entry* list, uint32_t n, PerchWorld& w) {
   const bool aligned =
       (sf(c.stick.y) * c.camFwd.y + sf(c.stick.x) * c.camFwd.x) + sf(c.stick.z) * c.camFwd.z > sf(0.7f);
