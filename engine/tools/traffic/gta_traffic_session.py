@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "gta-re"))
 sys.path.insert(0, str(REPO / "gta/harness"))
+sys.path.insert(0, str(REPO / "gta-re"))
 import ctl  # noqa: E402
 import gtactl  # noqa: E402
 import session  # noqa: E402
@@ -79,5 +79,7 @@ def main(name, seconds):
 
 
 if __name__ == "__main__":
-    subprocess.run([sys.executable, str(REPO / "gta/harness/gtalock.py"), "lock", OWNER], check=True)
+    lock = [sys.executable, str(REPO / "gta/harness/gtalock.py")]
+    if subprocess.run(lock + ["require"], env=dict(os.environ, GTA_OWNER=OWNER)).returncode != 0:
+        subprocess.run(lock + ["lock", OWNER], check=True)
     main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 90)
