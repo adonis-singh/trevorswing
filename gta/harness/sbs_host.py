@@ -491,6 +491,41 @@ def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, di
     return vmap, track, latency_us / 1000
 
 
+ANIM_PLAYING_MIN = 0.9  # the user's failure checks (board 10-02 01:50)
+ROOT_YAW_STEP_MAX = 60.0
+
+
+def gta_checks(gdir: Path, name: str, meta: dict, ss: list[int]) -> dict:
+    """The user's failure checks on the window's host frames: on traversal frames a clip plays (anim_playing, read
+    on frame + 1: it reports one tick late, anim-blend 14:59) on at least 90% and the root bone's yaw steps at most
+    60 deg per frame; a fall line (voice *FALL*) starts only in a fall (host fall, or GTA's own) and is not playing
+    once Trevor is on the ground."""
+    f0 = meta["padscript_start"]["frame"]
+    rows = {int(r["frame"]) - f0: r for r in csv.DictReader(open(gdir / f"sbs_{name}.csv"))}
+    yaw = {int(r["frame"]) - f0: float(r["b0_rz"]) for r in csv.DictReader(open(gdir / f"sbs_{name}_bones.csv"))}
+    trav = [s for s in ss if rows[s]["host"] != "gta"]
+    playing = sum(rows[s + 1]["anim_playing"] == "1" for s in trav)
+    steps = [(abs((yaw[s + 1] - yaw[s] + 180) % 360 - 180), s) for s in trav]
+    fall_line = lambda r: "FALL" in r["voice"]
+    in_fall = lambda r: r["host"] == "fall" or (r["host"] == "gta" and r["falling"] == "1")
+    bad_start = [s for s in ss if fall_line(rows[s]) and not fall_line(rows[s - 1]) and not in_fall(rows[s])]
+    landed = [s for s in ss if fall_line(rows[s]) and rows[s]["host"] == "gta" and rows[s]["in_air"] == "0"]
+    worst = max(steps, default=(0.0, None))
+    c = {"anim_playing": f"{playing}/{len(trav)}", "root_yaw_step_max": [round(worst[0], 1), worst[1]],
+         "fall_line_starts_outside_fall": bad_start, "fall_line_on_ground": landed[:1] + landed[-1:]}
+    c["pass"] = (playing >= ANIM_PLAYING_MIN * len(trav) and worst[0] <= ROOT_YAW_STEP_MAX and not bad_start
+                 and not landed)
+    return c
+
+
+def contact_sheet(video: Path, n_frames: int, out: Path) -> None:
+    """9 frames evenly across the video, 3 x 3."""
+    picks = "+".join(f"eq(n\\,{int(i * (n_frames - 1) / 8)})" for i in range(9))
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf",
+                    f"select='{picks}',scale=640:-2,tile=3x3", "-frames:v", "1", "-fps_mode", "passthrough", str(out)],
+                   check=True)
+
+
 def font(size: int):
     for p in ("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"):
         if Path(p).exists():
@@ -571,9 +606,7 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
 
     info = {"out": str(out), left: str(lsrc.relative_to(ROOT)), "frames": len(ss), "script_frames": [ss[0], ss[-1]],
             "gta_latency_ms": round(latency_ms, 1), "events": {left: events(mt), "host": events(gt)},
-            # a traversal clip that never plays leaves Trevor in his bind pose (00:15-01:45, coords mode)
-            "host_anim_playing": "%d/%d" % (sum(gt[t][6] for t in ss if t in gt and gt[t][0] != "gta"),
-                                            sum(1 for t in ss if t in gt and gt[t][0] != "gta")),
+            "checks": gta_checks(gdir, name, meta, ss), "sheet": str(out.with_name(out.stem + "_sheet.png")),
             "camera_m": {k: [[t, round(tr[t][2], 2)] for t in ss[::30] if t in tr and tr[t][2] is not None]
                          for k, tr in ((left, mt), ("host", gt))}}
     if left == "engine":
@@ -584,8 +617,11 @@ def render(gdir: Path, name: str, left: str, s_from: int | None, s_to: int | Non
         gb = bone_pose(gdir / f"sbs_{name}_bones.csv", meta["padscript_start"]["frame"])
         info["bone_pose_diff_m"] = [[t, round(float(np.linalg.norm(eb[t] - gb[t], axis=1).max()), 3)]
                                     for t in ss[::30]]
+    contact_sheet(out, len(ss), Path(info["sheet"]))
     out.with_name(out.stem + "_render.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
+    if not info["checks"]["pass"]:
+        raise RuntimeError(f"checks failed: {json.dumps(info['checks'])}")
 
 
 def main() -> None:
