@@ -43,7 +43,7 @@ public:
     virtual void frameStart(float dt) = 0;
     // 0x132b040 at processor OnEnter: the swing's classes and timings from the SwingAnimList.
     virtual void initAnim(msm2::anim::SwingAnimProc& p, const msm2::anim::SwingAnimIn& in, const InitAnimHero& hero) = 0;
-    // 0x28ce990: the hero's animation tag `key` (e.g. the fall mode 0xcf48f8a7 from the tracker) set to `value`.
+    // 0x28f3b50: the hero's animation tag `key` (e.g. the fall mode 0xcf48f8a7 from the tracker) set to `value`.
     virtual void tag(uint32_t key, uint32_t value) = 0;
 };
 
