@@ -16,7 +16,8 @@ Binary `Spider-Man2.exe` v1.131.0.0, RVAs. `this` = `HeroStateWallRunMoveLocal` 
 
 ## Motion 0x1428000 (this, dt)
 
-1. 0x1426cc0: local -> world for the wall-space vectors. Transform `M` = rows `+0x144/+0x154/+0x164`,
+1. 0x1426cc0: local -> world for the wall-space vectors (port: `wallrun::ToWorld`; the frame is the identity
+   with zero translation in every recorded call, so only `wallrun_oracle` exercises the arithmetic). Transform `M` = rows `+0x144/+0x154/+0x164`,
    translation `+0x174` (16-byte rows). Directions (no translation): `+0x304->+0x310`, `+0x350->+0x35c` (then
    `+0x35c` = Norm2(x,z) of itself, y = 0), `+0x368->+0x374`, `+0x3b0->+0x3bc`, `+0x3e0->+0x3ec`,
    `+0x240->+0x24c`, `+0x298->+0x2a4`, `+0x45c->+0x468`, `+0x280->+0x274`. Points (with translation):
@@ -31,7 +32,9 @@ Binary `Spider-Man2.exe` v1.131.0.0, RVAs. `this` = `HeroStateWallRunMoveLocal` 
    request 0x1424b40(this, 0x2cd84374).
 4. 0x1427ce0 animation stage (`+0x1d8` state value 0..5, hash `+0x1e4`, 0x1424b40 requests, 0x1427500).
 5. `cfg = 0x107dd60(cache+0x80)`; actor matrix copy (`**(this+0x10)` or the identity 0x14a019980).
-6. 0x1423940 speed (returns speed): profiler scope 0x1fce540/0x1fce760, 0x14249a0 speed setup, `+0x258`
+6. 0x1423940 speed (returns speed): stack speed-setup object (constructor 0x1fce540, destructor 0x1fce760),
+   0x14249a0 fills it by blending configs 0x107c6f0 / 0x107ce90 with 0x14237c0 (`(b - a)*t + a` on the 14
+   floats at +0x08..+0x40), `+0x258`
    speed, `+0x25c` target, `+0x260/+0x264/+0x268` timers, config 0x107d060(cache+0x80, +0x2f3).
 7. 0x1425510 wall following: wall probe object `W = cache+0x290` (`+0x11b0` point, `+0x11e0` normal,
    `+0x11e4` normal.y, `+0x11ec`, `+0x11f0` flags, `+0x11fc/+0x11fd/+0x11fe` bytes, probe records via
@@ -55,3 +58,34 @@ Binary `Spider-Man2.exe` v1.131.0.0, RVAs. `this` = `HeroStateWallRunMoveLocal` 
 Local helpers in the Motion call tree (20 functions, 24.6 KB): 0x1413b90 0x1414020 0x14233c0 0x14237c0
 0x1423940 0x1423c00 0x14249a0 0x1424b40 0x1424d10 0x1425510 0x1426590 0x1426cc0 0x1427500 0x1427620
 0x1427ce0 0x1428000 0x1429030 0x1429b30 0x1429e50 0x142a110.
+
+## Small helpers (ported, port/wallrun/frame.cpp)
+
+- 0x1426cc0 / 0x1426590: see step 1. Point components add the translation to one product before the final
+  sum (x: `(P + Q) + (z*c.x + t.x)`, y: `(z*c.y + x*a.y) + (y*b.y + t.y)`, z: `(x*a.z + z*c.z) + (y*b.z + t.z)`);
+  Ghidra shows these flattened. 0x1426590 subtracts the translation +0x174 first and does not renormalize.
+- 0x14237c0(out, a, b, t): the 14-float lerp above.
+- 0x1414020(cache): `cfg = 0x107dd60(cache+0x80)` = `[[cache+0x80]+0x48]+0x6c0`; returns `W[+0x1c84]` when
+  `W = cache+0x290` is set, else `max(cfg+0xb4 - (cfg+0xb0 - mover+0x78), 0)`.
+- 0x1413b90(out, a, b): `side` = `(-b.z, 0, b.x)` if `b.x*a.z + (-b.z)*a.x >= 0`, else `(b.z, 0, -b.x)`;
+  basis = BasisFromDirection(dir (0,1,0), up = b) (`r8` is passed through; Ghidra drops it);
+  `t = Sat(|Atan2(a.r0, a.r2)*57.295776| * 0.011111111)`; returns SlerpDir(-b, side, t).
+
+## Lane direction 0x1423c00(out, actor, &this+0x35c, angle this+0x408, this+0x2f3, flag)
+
+Components 0xb220220, 0xb21fd70 (vf+0x80), 0xc20f1e0, the lane markup and 0x3967b0; slerps by angle bands at
+15/80/100 degrees and 10/65/150/165 degrees. 0x1429b30: component 0xb1f4dc0 values 0xf65690 (+0x36c) and
+0xf65680 (+0x370), volume angle 0x145e3e0, RotateAxisAngle.
+
+## Wall probe object W = cache+0x290
+
+Probe records at `W+0x38c + 0x38*i` (0xf50b40 clamps i to 0..23): `+0x18` normal, `+0x28` flags, `+0x30`
+distance, `+0x34` valid. Scalars: 0xf50990 = `W+0x19c8`, 0xf50b70 = constant 0.33. Fields `+0x11b0..+0x1200`,
+`+0x1c84` (read by 0x1414020).
+
+## Recordings
+
+- `dev/wallrun-survey1` (re/specs/wallrun/survey.spec, swing_jump_chain pad): 373 Motion frames, 11 entries;
+  every local helper runs except 0x1427620.
+- `dev/wallrun-dev1` (first harness/hook/specs/testset/wallrun.spec, same pad): 382 Motion frames, 14 entries;
+  0x1427500 and 0x1427620 not called.
