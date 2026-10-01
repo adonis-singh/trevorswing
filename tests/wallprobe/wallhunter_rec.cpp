@@ -13,7 +13,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <memory>
+#include <set>
+#include <string>
 
 #include "msm2/wallhunter.h"
 #include "rec_world.h"
@@ -24,6 +27,11 @@ using namespace msm2::wallprobe;
 using namespace wallrec;
 
 namespace {
+
+// Engine calls the hunter makes, answered from the recording.
+constexpr const char* kEngine[] = {"pi_ray",        "pi_sweep",     "wp_now",       "sel_result", "dh_ready",
+                                   "zip_cq_id",     "wrx_pos",      "wrx_stick",    "anim_q28cc260",
+                                   "wrx_comp_860",  "wrx_comp_a20", "wh_crawlxf",   "wh_plat",    "sel_hit"};
 
 constexpr size_t kBase = 0x48, kSize = sizeof(WallHunter) - kBase;
 // Written only by the shape test (create, 0xf61460, 0xf63450, 0xf5fd80) and 0xf5e050.
@@ -87,9 +95,7 @@ int test_session(const ts::Recording& rec, const std::string& s) {
   const auto as = rec.calls("wh_a"), bs = rec.calls("wh_b"), ts_ = rec.calls("tw_attach"),
              cs = rec.calls("wh_crawl"), vs = rec.calls("wh_valid");
   std::vector<std::vector<ts::Call>> engine;
-  for (const char* h : {"pi_ray", "pi_sweep", "wp_now", "sel_result", "dh_ready", "zip_cq_id", "wrx_pos", "wrx_stick",
-                        "anim_q28cc260", "wrx_comp_860", "wrx_comp_a20", "wh_crawlxf", "wh_plat", "sel_hit"})
-    engine.push_back(rec.calls(h));
+  for (const char* h : kEngine) engine.push_back(rec.calls(h));
   std::vector<const std::vector<ts::Call>*> lists;
   for (auto& e : engine) lists.push_back(&e);
   const auto aKids = children(as, lists), bKids = children(bs, lists), tKids = children(ts_, lists),
@@ -237,7 +243,9 @@ int main(int argc, char** argv) {
   }
   int rc = 0;
   for (auto& dir : dirs) {
-    ts::Recording rec = ts::Recording::load(dir);
+    std::set<std::string> keep = {"wh_a", "wh_b", "tw_attach", "wh_crawl", "wh_valid"};
+    keep.insert(std::begin(kEngine), std::end(kEngine));
+    ts::Recording rec = ts::Recording::load(dir, keep);
     const std::string s = dir.substr(dir.rfind('/') + 1);
     if (!rec.hook_by_name("wh_a")) {
       std::printf("%s: no wallhunter hooks\n", s.c_str());

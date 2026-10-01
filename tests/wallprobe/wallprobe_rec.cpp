@@ -13,7 +13,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <memory>
+#include <set>
+#include <string>
 
 #include "msm2/wallprobe.h"
 #include "rec_world.h"
@@ -24,6 +27,10 @@ using namespace msm2::wallprobe;
 using namespace wallrec;
 
 namespace {
+
+// Engine calls the probe makes, answered from the recording.
+constexpr const char* kEngine[] = {"pi_ray",   "pi_sweep",  "wp_capsule", "wp_now",      "sel_result",
+                                   "dh_ready", "zip_cq_id", "wrx_pos",    "wr_cfg_dd60", "wp_lane"};
 
 constexpr size_t kBase = 0x48, kSize = sizeof(WallContourProbe) - kBase;
 constexpr size_t kContourLo = offsetof(WallContourProbe, contour), kContourHi = offsetof(WallContourProbe, clearHandle);
@@ -50,9 +57,7 @@ struct Session {
       : clears(r.calls("wp_clear")), collects(r.calls("wp_collect")), walls(r.calls("wp_wall")),
         issues(r.calls("wp_issue")) {
     std::vector<const std::vector<ts::Call>*> lists;
-    for (const char* h : {"pi_ray", "pi_sweep", "wp_capsule", "wp_now", "sel_result", "dh_ready", "zip_cq_id",
-                          "wrx_pos", "wr_cfg_dd60", "wp_lane"})
-      engine.push_back(r.calls(h));
+    for (const char* h : kEngine) engine.push_back(r.calls(h));
     for (auto& e : engine) lists.push_back(&e);
     clearKids = children(clears, lists);
     collectKids = children(collects, lists);
@@ -215,7 +220,9 @@ int main(int argc, char** argv) {
   }
   int rc = 0;
   for (auto& dir : dirs) {
-    ts::Recording rec = ts::Recording::load(dir);
+    std::set<std::string> keep = {"wp_clear", "wp_collect", "wp_wall", "wp_issue"};
+    keep.insert(std::begin(kEngine), std::end(kEngine));
+    ts::Recording rec = ts::Recording::load(dir, keep);
     const std::string s = dir.substr(dir.rfind('/') + 1);
     if (!rec.hook_by_name("wp_collect")) {
       std::printf("%s: no wallprobe hooks\n", s.c_str());
