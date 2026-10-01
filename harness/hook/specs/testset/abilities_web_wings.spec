@@ -170,7 +170,7 @@ hook ww_transition 1120960
   post tm     @rcx 0xc00
   max_calls_per_frame 4
 hook ww_setting 3603cd0
-  callers 1138ee0-1139289 1120960-1120c36
+  callers 1138ee0-1139289 1120960-1120c36 113d250-113df52
   pre  regs
   pre  id     rdx 4
   post regs
@@ -179,7 +179,7 @@ hook ww_btntap 10569d0
   pre  regs
   post regs
 hook ww_btnheld 1056910
-  callers 1138ee0-1139289
+  callers 1138ee0-1139289 113d250-113df52
   pre  regs
   post regs
 hook ww_findcomp 29bd860
@@ -300,7 +300,7 @@ hook ww_dodgestart 1088d40
   pre  dir    r9 12
   post regs
 hook ww_button 1056720
-  callers 143e020-143e36d 1138ee0-1139289
+  callers 143e020-143e36d 1138ee0-1139289 113d250-113df52
   pre  regs
   post regs
 hook ww_range 3257000
@@ -435,7 +435,7 @@ hook cmapi_1062330 1062330
   max_calls_per_frame 4
   callers 1437f10-14380fd
 hook fd_1056b90 1056b90
-  callers 1437f10-14380fd 1120960-1120c36
+  callers 1437f10-14380fd 1120960-1120c36 113d250-113df52
   pre  regs
   post regs
 hook ww_swhand f33500
@@ -549,3 +549,71 @@ hook hero_request_transition 119fac0
   pre  regs
   pre  data  r8 0x100
   post regs
+
+# HTM input update 0x113d250 (port/state/tm_input.cpp, tests/abilities/tm_input_test.cpp): the TM before and
+# after, what it reads outside the TM, and its callees (callers 0x113d250-0x113df52). up = [[tm+0x658]+0xf8]
+# +0x2f8; macro = HeroMacroState [[tm+0x658]+0xa8] (+0x4c flags, +0x82); cache = HeroPointerCache [tm+0x658]
+# (+0xa0 HeroLocal, +0x1c0); inen = 0x34c9f30(.data 0xb26b150) byte; smcls = 0x36743d0([tm+0x50], 0).
+# Also under it: ww_btnheld, ww_button, ww_setting, fd_1056b90 (caller range 113d250-113df52), ww_intest.
+hook ti_update 113d250
+  pre  regs
+  pre  tm     rcx 0xbc0
+  pre  clock  img+0xc10e6e0 0x30
+  pre  up     [[rcx+0x658]+0xf8]+0x2f8 0xc
+  pre  macro  [[rcx+0x658]+0xa8] 0x90
+  pre  cache  [rcx+0x658] 0x1c8
+  pre  local  [[rcx+0x658]+0xa0]+0x130 8
+  pre  inen   img+0xb69b7b5 1
+  pre  smcls  [rcx+0x50]+0x70 8
+  pre  g99c1  img+0x99c1818 0x10
+  pre  g99e7a img+0x99e7a00 8
+  pre  g99e7b img+0x99e7ab8 4
+  post tm     @rcx 0xbc0
+hook ti_iq 144da50
+  callers 113d250-113df52
+  pre  regs
+  post regs
+hook ti_swd 144e060
+  callers 113d250-113df52
+  pre  regs
+  pre  stk    rsp 0x70
+  pre  up     [rsp+0x40] 0xc
+  post out    @rcx 0xc
+  post mag    @r8 4
+  post ang    @r9 4
+hook ti_track f31190
+  callers 113d250-113df52
+  pre  regs
+  pre  stk    rsp 0x48
+  pre  dir    r8 0xc
+  pre  mag    r9 4
+  pre  f7e0   [rsp+0x40] 4
+  post dir    @r8 0xc
+  post mag    @r9 4
+  post f7e0   [@rsp+0x40] 4
+hook ti_lock 33cf900
+  callers 113d250-113df52
+  pre  regs
+  post flags  @rdx 0x10
+hook ti_cam 1059910
+  callers 113d250-113df52
+  pre  regs
+  post regs
+hook ti_gate 1139300
+  callers 113d250-113df52
+  pre  regs
+  post regs
+hook ti_busy 1048c50
+  callers 113d250-113df52
+  pre  regs
+  post regs
+hook ti_mode 10bac40
+  callers 113d250-113df52
+  pre  regs
+  post regs
+hook ti_f27cc0 f27cc0
+  callers 113d250-113df52
+  pre  regs
+hook ti_enable 1057040
+  callers 113d250-113df52
+  pre  regs
