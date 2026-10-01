@@ -115,6 +115,7 @@ def session(shots, out):
         r = gtactl.send(f"oracle_cam look {e[0]} {e[1]} {e[2]} {t[0]} {t[1]} {t[2]} {cam['vfov']}", 60)
         clock = parse(send(f"time {int(hhmm[:2])} {int(hhmm[2:])} 0 freeze"))["clock"]
         time.sleep(4)
+        subprocess.run([str(HARNESS / "gta.sh"), "shot", str(out.with_name(f"{out.stem}_{name}_{hhmm}_{w}.png"))], check=True, env=ENV)
         n = struct.unpack("<i", peek("img+0x3d39ecc", 4))[0]
         lights = []
         for i in range(0, n, 16):
