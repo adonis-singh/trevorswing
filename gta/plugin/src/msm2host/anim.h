@@ -46,6 +46,9 @@ public:
     std::string status() const;
     const char* dict() const { return dict_; }
     const char* clip() const { return clip_; }
+    // The graph blend playing (clips and weights of the last update), or nullptr when a one-shot or nothing plays.
+    const std::string* blendClips() const { return clip_ && clip_ == blendClips_[0].c_str() ? blendClips_ : nullptr; }
+    const float* blendWeights() const { return blendWeights_; }
 
 private:
     void play(const char* dict, const char* clip, float blend, int flags);
@@ -55,6 +58,7 @@ private:
     const char* dict_ = nullptr;
     const char* clip_ = nullptr;
     std::string blendClips_[3];  // the graph blend playing; clip_ points at the first
+    float blendWeights_[3] = {};
     Move move_ = Move::Fall;
     uint32_t handle_ = 0;  // graph instance playing (swing)
     int plays_ = 0;

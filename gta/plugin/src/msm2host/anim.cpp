@@ -71,6 +71,7 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing) {
         else if (!sameClips) playBlend(top, kRegrid);
         handle_ = top.handle;
         sink_.setWeights(top.weights);
+        for (int i = 0; i < 3; i++) blendWeights_[i] = top.weights[i];
         sink_.setRate(0.0f);
         sink_.setTime(top.phase);
         return;
