@@ -31,6 +31,16 @@ hook cm_190e470 190e470
   post anim_60 [@rcx+0x50]+0x60 4
   post keep_34 [[[@rcx+0x10a0]+0x380]+0x28]+0x34 2
   post task @rdx-0x268 0x2d0
+# 0x18623e0([ped+0x10b8]) -> object or 0 (ret 0x19089c0); the chain then tests [object+0x40]+0x901 bit 3, or
+# without an object [[ped+0x10b8]+0x68] (else +0x70) +0x901 bit 3
+hook cm_18623e0 18623e0
+  callers 19089c0-19089c1
+  when rcx == [[[img+0x434a958]+8]+0x10b8]
+  pre obj rcx 0x78
+  post regs
+  post f40 [rax+0x40]+0x901 1
+  post f68 [@rcx+0x68]+0x901 1
+  post f70 [@rcx+0x70]+0x901 1
 # 0xc6b6f0([ped+0x108]+0x30) -> al (ret 0x1908bda)
 hook cm_c6b6f0 c6b6f0
   callers 1908bda-1908bdb
