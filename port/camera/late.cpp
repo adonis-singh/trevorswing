@@ -1,6 +1,6 @@
 // FollowController late update 0xf7f6d0 (HeroCameraManager vf31), run by the mover offset step 0x33435d0, and
 // the mode 3 (WallPerch, vtable 0x54293f8) module late update 0xf7ab40.
-#include <cstdio>
+#include <stdexcept>
 #include <cstdlib>
 
 #include "camutil.h"
@@ -86,8 +86,7 @@ void Mode3_LateUpdate(FollowController& c, float dt, const Mat4& view, const Per
 void FollowController_LateUpdate(FollowController& c, float dt, const FollowLateGame& g, float& lens_fov,
                                  FollowCameraMover& mv) {
   if (c.mode == 5) {
-    std::fprintf(stderr, "FollowController_LateUpdate: mode 5 module late update (+0xd00 vf 0x10) not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowController_LateUpdate: mode 5 module late update (+0xd00 vf 0x10) not ported");
   }
   if (c.mode != 3) return;
   Mode3_LateUpdate(c, dt, g.view, g.m3);

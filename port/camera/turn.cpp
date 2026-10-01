@@ -1,8 +1,8 @@
 // FollowCameraMover turn velocity: vf 0x98 0x3342c50 (turn speed vector +0x2d4/+0x2d8 toward the stick target
 // speed with TurnAccel / TurnDecel) and its deceleration rate 0x33462d0. docs/re/swing-camera.md.
+#include <stdexcept>
 #include <immintrin.h>
 
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -49,8 +49,7 @@ float FollowCameraMover_TurnDecel(const FollowCameraMover& mv, float decel, cons
   float l = Len(vel);
   if (!(l > F(0x3a83126f)) || !drop) return decel;
   if (mv.look_pt.x == 0.0f && mv.look_pt.y == 0.0f && mv.look_pt.z == 0.0f) return decel;
-  std::fprintf(stderr, "FollowCameraMover_TurnDecel: look-at point branch (0x33463c8) not ported\n");
-  std::abort();
+  throw std::runtime_error("FollowCameraMover_TurnDecel: look-at point branch (0x33463c8) not ported");
 }
 
 void FollowCameraMover_TurnVel(FollowCameraMover& mv, float tx, float ty, float dt) {
@@ -176,8 +175,7 @@ void FollowCameraMover_Integrate(FollowCameraMover& mv, float dt, bool gyro_sett
   mv.yaw = fmin_sse(fmax_sse(mv.yaw_min, mv.yaw), mv.yaw_max);
   mv.pitch = fmin_sse(fmax_sse(mv.pitch_min, mv.pitch), mv.pitch_max);
   if (gyro_setting && mv.gyro_on) {
-    std::fprintf(stderr, "FollowCameraMover_Integrate: gyro path (0x33461ac) not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowCameraMover_Integrate: gyro path (0x33461ac) not ported");
   }
 }
 

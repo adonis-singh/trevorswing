@@ -1,6 +1,6 @@
 // FollowController (HeroCameraManager +0x3a8) camera blocks: mode blend 0xf7e8c0, output blend 0xf7fe80 and the
 // hand-off to the camera 0xf7be60 (lens FOV, mover offsets, pivot 0xf7c1c0).
-#include <cstdio>
+#include <stdexcept>
 #include <cstdlib>
 
 #include "camutil.h"
@@ -66,8 +66,7 @@ float blend_weight(float& w, float& vel, float gain, float damp, float speed, fl
 void FollowController_OutBlend(FollowController& c, float dt, bool snap, bool query) {
   float w = blend_weight(c.out_w, c.out_vel, c.out_gain, c.out_damp, c.out_speed, dt, snap, query);
   if (c.override) {
-    std::fprintf(stderr, "FollowController_OutBlend: override block path (0xf7ff40) not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowController_OutBlend: override block path (0xf7ff40) not ported");
   }
   c.out_to = c.blend;
   if (!c.out_hold) c.out_from = c.blend;
@@ -84,8 +83,7 @@ void FollowController_Blend(FollowController& c, float dt, bool snap, bool query
   c.blend_raw = c.blend;
   scale_offsets(c.blend, c.off_scale);
   if (!not_one(c.blend_w) && c.h_dd4) {
-    std::fprintf(stderr, "FollowController_Blend: component release 0x29bd730 not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowController_Blend: component release 0x29bd730 not ported");
   }
   FollowController_OutBlend(c, dt, snap, query_out);
 }
@@ -512,8 +510,7 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
     }
   }
   if (c.need_handles) {
-    std::fprintf(stderr, "FollowController_Update: need_handles (handle lookups 0xf7f043) not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowController_Update: need_handles (handle lookups 0xf7f043) not ported");
   }
 
   if (FollowController_ModeSelect(c, dt, g.hold, g.sel)) {
@@ -546,12 +543,10 @@ void FollowController_Update(FollowController& c, bool snap, const FollowControl
 
   bool idle = g.q1ac && !c.snap;
   if (!idle && other_module_mode(c.mode)) {
-    std::fprintf(stderr, "FollowController_Update: module of mode 0x%x not ported\n", c.mode);
-    std::abort();
+    throw std::runtime_error("FollowController_Update: module of mode " + std::to_string(c.mode) + " not ported");
   }
   if (c.m19_on) {
-    std::fprintf(stderr, "FollowController_Update: inactive mode 0x19 module release (0xf7e040) not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowController_Update: inactive mode 0x19 module release (0xf7e040) not ported");
   }
   if (c.mode == 1 && !idle) Mode1_Update(c, dt, g);
   if (c.mode == 2 && !idle) {

@@ -1,8 +1,8 @@
 // SwingCam module sub-updates (HeroCameraManager +0xc98). Ported from the disassembly of
 // Spider-Man2.exe v1.131.0.0; docs/re/swing-camera.md section 3.
+#include <stdexcept>
 #include <immintrin.h>
 
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -516,8 +516,7 @@ void SwingCam_Blend(SwingCam&, CamBlock&, const HeroSwingCameraConfig& cfg, floa
   uint64_t ctx_id;
   std::memcpy(&ctx_id, cfg.WingsuitData.SlipstreamData.TargetContext + 0xc, 8);
   if (ctx_id == 0 || !w.slipstream_active) return;
-  std::fprintf(stderr, "SwingCam_Blend: active slipstream context (0xf73510 body) not ported\n");
-  std::abort();
+  throw std::runtime_error("SwingCam_Blend: active slipstream context (0xf73510 body) not ported");
 }
 
 // ---- 0xf77810 BaseOffset ----------------------------------------------------------------------------
@@ -527,8 +526,7 @@ double ActorTime(const ActorClock& a, double clock) { return (clock - a.start) *
 static float StateValue_Clock(const SwingCam& m, const SwingCamWorld& w) {
   uint8_t fl = m.sub_flags;
   if (fl & 2) {
-    std::fprintf(stderr, "StateValue: clock source 0x34588b0 not ported\n");
-    std::abort();
+    throw std::runtime_error("StateValue: clock source 0x34588b0 not ported");
   }
   if (fl & 4) return (float)w.clock_6f8;
   if ((fl & 8) && w.actor_live) return (float)ActorTime(w.actor, w.clock);

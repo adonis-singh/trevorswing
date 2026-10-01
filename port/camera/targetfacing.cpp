@@ -1,6 +1,7 @@
 // Camera2::FollowModifierTargetFacing vf 0x50 0x9ad3c0 with its target step 0x9ae260 (target types 0 and 1)
 // and move step 0x9af8d0. Also used by FollowModifierFollower and FollowModifierTargetSettle.
-#include <cstdio>
+#include <string>
+#include <stdexcept>
 #include <cstdlib>
 
 #include "camutil.h"
@@ -17,8 +18,7 @@ const float kBig = F(0x7149f2ca), kEps = F(0x38d1b717), kD2R = F(0x3c8efa35);
 bool IsNone(float v) { return !(v < kBig || v > kBig); }
 
 [[noreturn]] void Unported(const char* what) {
-  std::fprintf(stderr, "FollowModifierTargetFacing: unported path %s\n", what);
-  std::abort();
+  throw std::runtime_error(std::string("FollowModifierTargetFacing: unported path ") + what);
 }
 
 // 0x9ad700: keeps a when the wrapped error b - a is inside the dead zone (neg for negative errors, pos

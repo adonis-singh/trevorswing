@@ -1,5 +1,6 @@
 // FollowController mode selection 0xf7cd10 and the mode change 0xf7da10 it calls.
-#include <cstdio>
+#include <string>
+#include <stdexcept>
 #include <cstdlib>
 
 #include "camutil.h"
@@ -11,8 +12,7 @@ using namespace detail;
 namespace {
 
 [[noreturn]] void unported(const char* what) {
-  std::fprintf(stderr, "FollowController_ModeSelect: %s not ported\n", what);
-  std::abort();
+  throw std::runtime_error(std::string("FollowController_ModeSelect: ") + what + " not ported");
 }
 
 // Config getter of each mode (jump table 0xf7d6a0): offset in the HeroConfigManager holder, 0 = weapon vf 0x388.

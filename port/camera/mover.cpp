@@ -1,4 +1,5 @@
 // FollowCameraMover stick input (0x3345800) and HeroCameraManager vf20 (0x10595b0). docs/re/swing-camera.md.
+#include <stdexcept>
 #include <immintrin.h>
 
 #include <cstdlib>
@@ -50,7 +51,7 @@ void FollowCameraMover_Input(FollowCameraMover& mv, const CameraStickInput& in) 
   mv.stick_x = in.gate ? in.act_x : 0.0f;
   mv.stick_y = in.gate ? -in.act_y : 0.0f;
   if (mv.invert_on) {
-    if (mv.f39a) std::abort();  // 0x3489aa0
+    if (mv.f39a) throw std::runtime_error("FollowCameraMover_Input: invert path 0x3489aa0 not ported");
     if (in.invert_y) mv.stick_y = -mv.stick_y;
     if (in.invert_x) mv.stick_x = -mv.stick_x;
   }
@@ -58,7 +59,7 @@ void FollowCameraMover_Input(FollowCameraMover& mv, const CameraStickInput& in) 
   mv.stick_angle = Atan2(x, y);
   float mag = sqrt_ss(fmax_sse(x * x + y * y, 0.0f));
   mv.stick_mag = in.unclamped ? mag : fmin_sse(mag, 1.0f);
-  if (mv.f399 && F(0x3d8f5c29) > mv.stick_mag) std::abort();  // vf 0x88
+  if (mv.f399 && F(0x3d8f5c29) > mv.stick_mag) throw std::runtime_error("FollowCameraMover_Input: stick vf 0x88 not ported");
   if (in.snap) {
     mv.stick_angle = SnapAngle(mv.stick_angle, mv.stick_cfg.CardinalBias, 4, 0.0f);
     SinCos(&mv.stick_x, &mv.stick_y, mv.stick_angle);

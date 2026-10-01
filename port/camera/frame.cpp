@@ -1,7 +1,7 @@
 // Concrete FollowCameraMover per-frame entry points: vf 0x68 0x9999c0 (0x99ab50, 0x3345320, camera FOV) and
 // vf 0x70 0x999a50 (0x33454b0). The camera transform object [[mv+0x10]] takes the rotation through 0x2cf64f0
 // (rows 0-2, w lanes kept) and the position through 0x2cf6a30 (row 3, w = 1).
-#include <cstdio>
+#include <stdexcept>
 #include <cstdlib>
 #include <cstring>
 
@@ -41,21 +41,18 @@ void Camera_SetFov(float& lens_fov, float fov) {
 
 void FollowCameraMover_FrameA(FollowCameraMover& mv, Mat4& cam, float& lens_fov, const MoverFrameAGame& g) {
   if (mv.up_custom || !mv.up_default) {
-    std::fprintf(stderr, "FollowCameraMover_FrameA: up change 0x99ab50 not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowCameraMover_FrameA: up change 0x99ab50 not ported");
   }
   mv.clock = mv.clock_b ? g.clkb : g.clk;
   FollowCameraMover_UpdateBasis(mv, g.clkb, g.cam_q);
   FollowCameraMover_Input(mv, g.input);
   if (g.gyro_setting) {
-    std::fprintf(stderr, "FollowCameraMover_FrameA: gyro input vf 0x90 0x3342920 not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowCameraMover_FrameA: gyro input vf 0x90 0x3342920 not ported");
   }
   set_rotation(cam, FollowCameraMover_Rotation(mv));
   place(mv, F(0x3a83126f), false, cam, lens_fov, g.pos);
   if (mv.fov_comp) {
-    std::fprintf(stderr, "FollowCameraMover_FrameA: FOV component 0x9d3df0 not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowCameraMover_FrameA: FOV component 0x9d3df0 not ported");
   }
   Camera_SetFov(lens_fov, lens_fov + mv.fov_add);
 }
@@ -65,8 +62,7 @@ void FollowCameraMover_FrameB(FollowCameraMover& mv, float dt, bool collide, Mat
   set_rotation(cam, FollowCameraMover_Step(mv, dt, lens_fov, g.step));
   place(mv, dt, collide, cam, lens_fov, g.pos);
   if (collide && mv.fov_comp) {
-    std::fprintf(stderr, "FollowCameraMover_FrameB: FOV component matrix adjust 0x9d3e00 not ported\n");
-    std::abort();
+    throw std::runtime_error("FollowCameraMover_FrameB: FOV component matrix adjust 0x9d3e00 not ported");
   }
 }
 
