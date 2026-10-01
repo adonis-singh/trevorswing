@@ -23,3 +23,14 @@ PENDING Phase 2 row 6: police/wanted, weather cycle, day-night, ambient audio.
   The water block has 19 floats and weather.xml lists 21 water fields per type, so the order is checked against a
   live peek (`engine/tools/weather_peek.py`, `engine/tools/weather_layout.py`), requested on the board.
 - CWanted located (docs/re-gta/wanted.md); tunables are dispatch.meta's CDispatchData.
+- 08:20 CWanted difficulty 0x12cdd30 ported (4d169ed), tse_wanted_oracle 500,000 cases 0 mismatches, 10/10 mutations.
+- 08:24 engine-vehicle's session ran weather_peek (13 samples, clock held at 12:00, EXTRASUNNY override). Loader
+  fixed (RippleDisturb before RippleVelocityTransfer, TimeCycleFilename, overrides -0.01): tse_ambient_live 900 load
+  checks + 167 step checks, 0 mismatches. SET_WEATHER_TYPE_NOW_PERSIST / SET_OVERRIDE_WEATHER / apply-type ported
+  (33c3276). tse_game runs Ambient from --cond (2311ac6, 1268a01).
+- Next, CWanted::Update 0x12c8eb0. Plan: port the state machine; every callee that is perception, blips, scanner
+  audio or stats (0x163d700, 0xd3ff30, 0x12ec670 block, 0x12c9c50, 0x12c9d40, 0x12ca870, 0x12ca8e0, 0x12cab80,
+  0x12caed0, 0x1a16cd0/0x1a16da0, 0x1a0fac0, 0x12cb100, 0x20e9610) becomes a host hook; the oracle patchJumps the
+  same callees to stubs that log their arguments and return scripted values, and compares the whole CWanted object
+  and the call log. The 400.0 static at 0x4716688 is behind a TLS guard (gs:[0x58] -> [tls_index] + 0x634 vs
+  0x471668c): the oracle needs a fake TEB via arch_prctl(ARCH_SET_GS). Then 0x12c89f0 (level from points).
