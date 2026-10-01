@@ -212,6 +212,9 @@ void JumpProcFrame(WallRunJumpRemote& p, WallRunJumpRemoteCalls& c);
 // 0x141a8b0 (the batch 0x141a240; its dt * time_scale goes unused): the landing prediction from the actor, the
 // anim rate 0x141a6e0, the landing effects.
 void JumpProcPredict(WallRunJumpRemote& p, WallRunJumpRemoteCalls& c);
+// 0x141a4a0: the wall probe's up while this state is current (0xf56fe0; its normal is -grav_dir): the velocity
+// along the wall, Norm(vel - grav_dir * (grav_dir . vel)).
+Vec3 JumpProbeUp(const WallRunJumpRemote& p);
 // 0x141a560: the event callback.
 void JumpEvent(WallRunJumpRemote& p, uint32_t type, uint8_t value);
 

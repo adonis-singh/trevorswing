@@ -806,6 +806,7 @@ int main(int argc, char** argv) {
   auto o_p_exit = o.fn<MSABI void (*)(void*, uint64_t)>(0x1419f10);
   auto o_p_recv = o.fn<MSABI void (*)(void*, const uint64_t*)>(0x1419ce0);
   auto o_p_frame = o.fn<MSABI void (*)(void*)>(0x1419f70);
+  auto o_p_up = o.fn<MSABI Vec3* (*)(const void*, Vec3*)>(0x141a4a0);
   auto o_p_predict = o.fn<MSABI void (*)(void*, float)>(0x141a8b0);
   auto o_p_event = o.fn<MSABI void (*)(void*, const void*)>(0x141a560);
   auto o_reenter =
@@ -1199,6 +1200,13 @@ int main(int argc, char** argv) {
       n_fx += P.ev_land != 0xff || P.ev_stop != 0xff;
       (void)a;
       restore_cache();
+    }
+    // 0x141a4a0.
+    {
+      alignas(16) Vec3 out[2];
+      o_p_up(&P, &out[0]);
+      out[1] = JumpProbeUp(P);
+      k.eq_bytes(bytes(out[1]), bytes(out[0]), "0x141a4a0", i);
     }
     // 0x141a560.
     {

@@ -168,6 +168,13 @@ void JumpProcPredict(WallRunJumpRemote& p, WallRunJumpRemoteCalls& c) {
   }
 }
 
+Vec3 JumpProbeUp(const WallRunJumpRemote& p) {
+  const sf gx = p.grav_dir.x, gy = p.grav_dir.y, gz = p.grav_dir.z;
+  const sf vx = p.vel.x, vy = p.vel.y, vz = p.vel.z;
+  const sf d = ((gx * vx) + (gy * vy)) + (gz * vz);
+  return Norm({float(vx - gx * d), float(vy - gy * d), float(vz - gz * d)});
+}
+
 void JumpEvent(WallRunJumpRemote& p, uint32_t type, uint8_t value) {
   if (type == 0xc2b52c3b)
     p.ev_land = value;
