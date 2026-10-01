@@ -3,9 +3,9 @@
 Scope: PENDING Phase 2, row 4 (traffic half) and row 5. That covers path nodes, vehicle population, traffic
 driving AI and ambient peds.
 
-## Handoff (23:10)
+## Handoff (00:30)
 
-State: 2fca12f1 (branch engine-traffic, queued in merge). The AI step 0xdd2140 and the drain 0xf7a350 are translated
+State: e77b1cbf (main). The AI step 0xdd2140 and the drain 0xf7a350 are translated
 along the union of the traffic_3 and traffic_4 traces (data/scratch/engine-traffic/ai_trace and ai_trace.icalls,
 the default T of lift_ai.sh): 287 functions. `tse_traffic_replay REC DUMP veh_ai --lifted`: traffic_3 2,099/0,
 traffic_4 2,069/0, traffic_5 1,985/0; rand starts from the recorded thread seed (the `crt` dump), so only
@@ -13,7 +13,7 @@ traffic_5 and later replay. The replay loads only its hook's calls (veh-drive-15
 The population replays still need a consistent snapshot. traffic_7's fetch held the main thread and GTA stopped
 answering after ~1 min (hold_test on gta5b: answers at 10 s and 40 s, none at 70 s). Since 2fca12f1 a `hold` with
 no recording running holds the next call, and gta_traffic_session.py moves the hold one frame on every 15 s.
-wait_gta.sh traffic_8 waits for the gta5b lock (log wait_gta8.log, runs the worktree's script). Next, on
+Since e1111ed9 a `hold` on the hook already held releases that call first (before, it deadlocked the main thread; traffic_8's first try failed on it). wait_gta.sh traffic_8 (systemd scope engine-traffic-t8d) waits until engine-world has had gta5b (lead 23:44), then for the lock (log wait_gta8.log, runs the worktree's script). Next, on
 traffic_8: `veh_population --twice --trace`, `ped_population --twice --trace`, then lift the population entries
 (extend lift_ai.sh, '->void' both; add `--call '701cb0=g[0]=0;'`) and `--lifted`; re-run veh_ai `--lifted`. The
 player car's veh_ai (veh-drive-15) faults at 0xd7b8d0 until the drvintel graph is dumped (engine-vehicle). The
