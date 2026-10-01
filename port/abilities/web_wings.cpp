@@ -1555,4 +1555,105 @@ void WingsExit(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsExitEnv& env) {
   if (d.u8(0x831) & 0x40) frame.PostEvent(0xfe23525a);
 }
 
+namespace {
+// 0x143d9d0: landing at the end of the glide.
+bool GlideLand(WingsuitGlideLocal& d, WingsCheckEnv& env) {
+  const sf zero = 0.0f, one = 1.0f;
+  bool idle = false;
+  if (env.LandingEnabled()) {
+    const float t = float(d.s(0x5c0) * sf(5.0f));
+    idle = env.LandingIdle(t, F(0x7149f2ca));
+    env.LandingPredict(t, F(0x7149f2ca));
+  }
+  const sf vz = d.s(0x538), vx = d.s(0x530), az = fabs_bits(vz), ax = fabs_bits(vx);
+  const sf m = fmax_sse(fmax_sse(az, zero), ax);
+  Vec3 dir{float(vx), 0.0f, float(vz)};
+  if (m > zero) {
+    const sf inv = one / m, z = inv * vz, x = inv * vx;
+    const sf r = one / sqrt_ss(z * z + x * x);
+    dir = {float(r * x), 0.0f, float(r * z)};
+  }
+  const sf h = fmax_sse(az, ax), ih = one / h, nx = vx * ih, nz = vz * ih, vy = d.s(0x534);
+  if (idle) return env.RequestLandIdle({float(vy), 50.0f, 0x1fc77309u, true, uint8_t(env.Tm1138820() + 1)});
+  if (sf(F(0x3dcccccd)) > d.s(0x7d8))
+    return env.RequestLandIdle({-1.0f, 50.0f, 0xe2b1d3adu, false, uint8_t(env.Tm1138820() + 1)});
+  const sf hs = sqrt_ss(nx * nx + nz * nz) * h;
+  const uint8_t f45 = uint8_t(env.Tm1138820() + 1);
+  return env.RequestLand({100.0f, float(vy), zero < h ? float(hs) : 0.0f, 0xb, f45, dir, F(0x3eb33333), 0xe2b1d3adu});
+}
+}  // namespace
+
+bool WingsCheckTransitions(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsCheckEnv& env) {
+  const sf zero = 0.0f;
+  const uint8_t anim = d.u8(0x700);
+  const bool lock = !(zero >= d.s(0x780));
+  bool hold = true;
+  if (!lock && !frame.TmCanDodge()) {
+    d.setf(0x554, sf(float(env.FrameDt())) + d.s(0x554));
+    hold = false;
+  } else {
+    d.setf(0x554, 0.0f);
+  }
+  const bool quick = (env.AssistMode() ? sf(F(0x38d1b717)) : sf(0.25f)) > d.s(0x554);
+  const bool f7c4 = !lock && env.TmF7c4Bit30();
+  if (env.Tm7a0()) return true;
+  if (d.u8(0x831) & 1) {
+    if (anim != 4) {
+      env.AssistMode();
+      if (env.Swing()) {
+        d.setf(0x828, sf(frame.TimeInState()) < sf(0.75f) ? F(0x3f4ccccd) : 0.5f);
+        return true;
+      }
+      if (frame.DodgeManagerFree() && env.WingsuitStop()) return true;
+    }
+  }
+  // 0x143d5e0: push volume at the handle +0x6b0 (none in Los Santos).
+  if (frame.UpdraftHandleLive(d.get<uint32_t>(0x6b0))) __builtin_trap();
+  if (anim != 4) {
+    if (env.WebZipEarly(uint32_t(hold) << 15)) {
+      d.b[0x831] |= 0x20;
+      if (hold) env.Tm113a610();
+      return true;
+    }
+    if (env.WebLineFire()) return true;
+  }
+  const bool rollEarly = d.u8(0x700) == 2 && !(sf(env.StateClockSince()) >= sf(F(0x3e4ccccd)));
+  if (anim != 4 && env.SwingCorner(rollEarly ? 0xa9062fe5u : 0u)) {
+    d.b[0x831] |= 0x10;
+    return true;
+  }
+  if (sf(frame.TimeInPhase()) >= d.s(0x820) && anim != 4 && sf(frame.TimeInState()) >= sf(F(0x3d4ccccd))) {
+    const sf m6e0 = env.MoverF6e0();
+    if (m6e0 >= sf(4.0f) &&
+        (d.s(0x534) >= sf(F(0xbdcccccd)) || m6e0 / fabs_bits(d.s(0x534)) >= sf(0.75f)) &&
+        env.AirTrick(env.HeroGravity()))
+      return true;
+  }
+  if (!hold && env.Jump()) return true;
+  if (env.Drag()) return true;
+  if (env.LedgeGrab()) return true;
+  const bool assist = env.AssistMode();
+  if (env.WallRun((uint32_t(assist) + 0x8000u) | d.get<uint32_t>(0x5bc), assist ? 1.0f : 0.0f)) return true;
+  if (env.Swim()) return true;
+  if (env.Pickup()) return true;
+  if (env.WebYank()) return true;
+  if (env.Tm668()) return true;
+  if (env.PowerJump()) return true;
+  if (env.VenomDash()) return true;
+  if (env.Tm668()) return true;
+  if (!frame.MoverDescends()) {
+    const sf b8 = d.s(0x5b8);
+    if ((!(sf(0.25f) >= d.s(0x5c0)) || !(b8 < zero || b8 > zero) || !(sf(F(0x3e4ccccd)) >= sf(env.MoverF6dc()))) &&
+        GlideLand(d, env))
+      return true;
+  }
+  if (anim == 4) return false;
+  if (quick && !(d.u8(0x831) & 2) && !f7c4) return false;
+  const uint32_t h = sf(8.0f) > sf(env.MoverF6e0()) ? 0x55e71c34u : 0x26a5e4ccu;
+  const bool b1 = d.u8(0x831) & 2;
+  if (!env.Fall(d.v(0x530), b1 ? 0u : h, b1 ? 0xb75a633du : 0u, b1)) return false;
+  if (b1) env.Tm113a520();
+  return true;
+}
+
 }  // namespace msm2::abilities

@@ -1,6 +1,7 @@
 // Differential test of the web wings flight steps (port/abilities/web_wings.cpp): every recorded call of a
 // ported step is replayed from its pre-state (driver `this`, 0x838 bytes) with the configs, perk components
 // and time in state of the enclosing update 0x143fbe0, and the driver must end bit-identical.
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -195,7 +196,7 @@ struct FrameEnv final : WingsFrameEnv {
   Mat4 ActorMatrix() override {
     return st::load<Mat4>((up.name() == "ww_enter" ? up : step("ww_input")).pre_dump("xform"));
   }
-  float TimeInPhase() override { return next("ww_input", "ww_phase").post_regs().xmm_f(0); }
+  float TimeInPhase() override { return frame_next("ww_phase").post_regs().xmm_f(0); }
   bool PitchInputNormal() override { return ret_bool(next("ww_input", "ww_invy")); }
   bool YawInputInverted() override { return ret_bool(next("ww_input", "ww_invx")); }
   bool FloorPoint(const Vec3&, Vec3* hit) override {
@@ -472,6 +473,125 @@ struct ExitEnv final : WingsExitEnv {
   }
 };
 
+struct CheckEnv final : WingsCheckEnv {
+  const st::Node& c;
+  FrameEnv& fe;
+  ts::Checker& chk;
+  CheckEnv(const st::Node& c, FrameEnv& fe, ts::Checker& chk) : c(c), fe(fe), chk(chk) {}
+  void need(bool ok, const char* what) {
+    if (ok) return;
+    std::fprintf(stderr, "frame %llu: check %s differs from the recording\n", (unsigned long long)c.frame, what);
+    std::abort();
+  }
+  bool slot(const char* name) { return FrameEnv::ret_bool(fe.frame_next(name)); }
+  const st::Node& at(const char* name) { return fe.frame_next(name); }
+  double FrameDt() override { return st::load<double>(c.pre_dump("clock"), 0x20); }
+  bool TmF7c4Bit30() override { return (st::load<uint32_t>(c.pre_dump("tm"), 4) >> 30) & 1; }
+  bool AssistMode() override { return slot("ww_assist"); }
+  float StateClockSince() override { return at("ww_stsince").post_regs().xmm_f(0); }
+  float HeroGravity() override { return at("fn_f2fcf0").post_regs().xmm_f(0); }
+  float MoverF6dc() override { return st::load<float>(c.pre_dump("mover"), 0x6dc); }
+  float MoverF6e0() override { return st::load<float>(c.pre_dump("mover"), 0x6e0); }
+  bool LandingEnabled() override { return slot("fn_f30f70"); }
+  bool LandingIdle(float t, float x) override {
+    const st::Node& k = at("fn_f37b80");
+    fe.same_f("landing_idle_t", t, k.pre_regs().xmm_f(1));
+    fe.same_f("landing_idle_x", x, k.pre_regs().xmm_f(2));
+    return FrameEnv::ret_bool(k);
+  }
+  void LandingPredict(float t, float x) override {
+    const st::Node& k = at("fn_f2f010");
+    fe.same_f("landing_predict_t", t, k.pre_regs().xmm_f(1));
+    fe.same_f("landing_predict_x", x, k.pre_regs().xmm_f(2));
+  }
+  uint8_t Tm1138820() override { return st::load<uint8_t>(c.pre_dump("tm"), 0x40) & 1; }
+  const st::Node& request(uint32_t cls) {
+    const st::Node& k = at("hero_request_transition");
+    need(k.pre_regs().rdx == fe.img + cls, "landing state");
+    return k;
+  }
+  bool RequestLandIdle(const WingsLandIdle& r) override {
+    const st::Node& k = request(0xb250bc0);
+    auto m = k.pre_dump("data");
+    fe.same_f("land_idle_40", r.f40, st::load<float>(m, 0x40));
+    fe.same_f("land_idle_44", r.f44, st::load<float>(m, 0x44));
+    need(st::load<uint32_t>(m, 0x48) == r.hash48 && m[0x33] == r.f33, "land idle hash/+0x33");
+    if (r.settled)
+      need(st::load<uint32_t>(m, 0x4c) == 0x101000cu && st::load<uint16_t>(m, 0x50) == 0x100, "land idle settled");
+    else
+      need(m[0x4c] == 0xb && m[0x4f] == 1, "land idle moving");
+    return FrameEnv::ret_bool(k);
+  }
+  bool RequestLand(const WingsLand& r) override {
+    const st::Node& k = request(0xb246af0);
+    auto m = k.pre_dump("data");
+    fe.same_f("land_4c", r.f4c, st::load<float>(m, 0x4c));
+    fe.same_f("land_50", r.f50, st::load<float>(m, 0x50));
+    fe.same_f("land_54", r.f54, st::load<float>(m, 0x54));
+    fe.same_f("land_3f", r.f3f, st::load<float>(m, 0x3f));
+    need(m[0x58] == r.f58 && m[0x45] == r.f45 && st::load<uint32_t>(m, 0x48) == r.hash48, "land bytes");
+    return FrameEnv::ret_bool(k);
+  }
+  bool Tm7a0() override { return slot("ww_tm7a0"); }
+  bool Swing() override { return slot("TM_TransitionSwing"); }
+  bool WingsuitStop() override { return slot("ww_tmstop"); }
+  bool WebZipEarly(uint32_t a) override {
+    const st::Node& k = at("zip_tm_webzip");
+    need(uint32_t(k.pre_regs().rdx) == a, "web zip arg");
+    return FrameEnv::ret_bool(k);
+  }
+  void Tm113a610() override {}
+  bool WebLineFire() override { return slot("fn_110c8a0"); }
+  bool SwingCorner(uint32_t b) override {
+    const st::Node& k = at("TM_TransitionSwingCorner");
+    need(uint32_t(k.pre_regs().rdx) == 2 && uint32_t(k.pre_regs().r8) == b, "swing corner args");
+    return FrameEnv::ret_bool(k);
+  }
+  bool AirTrick(float gravity) override {
+    const st::Node& k = at("ww_airtrick");
+    fe.same_f("air_trick_gravity", gravity, st::load<float>(k.pre_dump("data"), 0x18));
+    return FrameEnv::ret_bool(k);
+  }
+  bool Jump() override {
+    const st::Node& k = at("TM_TransitionJump");
+    fe.same_f("jump_xmm1", std::bit_cast<float>(0x3e4ccccdu), k.pre_regs().xmm_f(1));
+    fe.same_f("jump_38", -1.0f, st::load<float>(k.pre_dump("stk"), 0x38));
+    return FrameEnv::ret_bool(k);
+  }
+  bool Drag() override { return slot("fn_11210b0"); }
+  bool LedgeGrab() override {
+    const st::Node& k = at("fn_1110150");
+    need(uint32_t(k.pre_regs().rdx) == 0x14, "ledge grab arg");
+    return FrameEnv::ret_bool(k);
+  }
+  bool WallRun(uint32_t flags, float f) override {
+    const st::Node& k = at("TM_TransitionWallRun");
+    need(uint32_t(k.pre_regs().rdx) == flags, "wall run flags");
+    fe.same_f("wall_run_f", f, st::load<float>(k.pre_dump("stk"), 0x20));
+    return FrameEnv::ret_bool(k);
+  }
+  bool Swim() override { return slot("fn_112ede0"); }
+  bool Pickup() override { return slot("fn_1130c50"); }
+  bool WebYank() override { return slot("fn_110dd50"); }
+  bool Tm668() override {
+    const st::Node& k = at("ww_tm668");
+    fe.same_f("tm668_xmm1", -1.0f, k.pre_regs().xmm_f(1));
+    fe.same_f("tm668_xmm3", std::bit_cast<float>(0xbf666666u), k.pre_regs().xmm_f(3));
+    return FrameEnv::ret_bool(k);
+  }
+  bool PowerJump() override { return slot("fn_1107910"); }
+  bool VenomDash() override { return slot("fn_11076e0"); }
+  bool Fall(const Vec3& vel, uint32_t hash, uint32_t hashC, bool flag) override {
+    const st::Node& k = at("TM_TransitionFall");
+    fe.same_vec("fall_vel", vel, k.pre_dump("vel"));
+    auto m = k.pre_dump("data");
+    need(st::load<uint32_t>(m, 0) == hash && st::load<uint32_t>(m, 0xc) == hashC, "fall hashes");
+    need(bool(m[0x98] & 0x10) == flag && bool(m[0x99] & 1) == flag, "fall flags");
+    return FrameEnv::ret_bool(k);
+  }
+  void Tm113a520() override {}
+};
+
 // Updraft calls with a live volume handle, a volume found by the lookup, or a nonzero updraft state.
 bool in_volume(const st::Node& c, const WingsuitGlideLocal& pre) {
   if (pre.get<uint32_t>(0x5d0) >> 20 || pre.get<uint32_t>(0x5d8) != 0) return true;
@@ -523,7 +643,12 @@ int main(int argc, char** argv) {
                         "ww_reward2", "ww_swingcfg", "ww_fallmom", "ww_mom2", "ww_windsrc", "ww_graphset", "ww_1438780",
                         "ww_issue", "ww_sweep", "ww_getres", "ww_enter", "GetGameSetting", "fn_f2fcd0",
                         "anim_instance", "anim_restart", "anim_iflag2", "anim_getvar", "ww_swcarry", "ww_shake",
-                        "ww_fastfx", "ww_exit", "cmapi_1062330", "fd_1056b90", "ww_swhand"});
+                        "ww_fastfx", "ww_exit", "cmapi_1062330", "fd_1056b90", "ww_swhand", "ww_check",
+                        "ww_assist", "ww_stsince", "fn_f2fcf0", "ww_tm7a0", "TM_TransitionSwing", "ww_tmstop",
+                        "zip_tm_webzip", "fn_110c8a0", "TM_TransitionSwingCorner", "ww_airtrick",
+                        "TM_TransitionJump", "fn_11210b0", "fn_1110150", "TM_TransitionWallRun", "fn_112ede0",
+                        "fn_1130c50", "fn_110dd50", "ww_tm668", "fn_1107910", "fn_11076e0", "TM_TransitionFall",
+                        "fn_f30f70", "fn_f37b80", "fn_f2f010", "hero_request_transition"});
     const bool calls = rec.hook_by_name("ww_axis") != nullptr;
     const bool probes = rec.hook_by_name("ww_getres") != nullptr;
     if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
@@ -646,6 +771,21 @@ int main(int argc, char** argv) {
         enters++;
       }
     std::printf("%s: %d enters\n", st::session_name(dir).c_str(), enters);
+    int checks = 0, taken = 0;
+    if (rec.hook_by_name("ww_tm7a0"))
+      for (auto* c : tree.calls("ww_check")) {
+        auto d = st::load<WingsuitGlideLocal>(c->pre_dump("this"));
+        const auto pre = d;
+        auto want = c->post_dump("this");
+        FrameEnv fe(*c, rec.image_base, pre, want, chk);
+        CheckEnv ce(*c, fe, chk);
+        const bool r = WingsCheckTransitions(d, fe, ce);
+        compare(chk, "ww_check", d, want, c->frame);
+        chk.eq_u32(uint32_t(r), uint32_t(c->post_regs().rax & 0xff), "ww_check result", c->frame);
+        checks++;
+        taken += r;
+      }
+    std::printf("%s: %d transition checks (%d taken)\n", st::session_name(dir).c_str(), checks, taken);
     int exits = 0;
     if (rec.hook_by_name("ww_swhand"))
       for (auto* c : tree.calls("ww_exit")) {

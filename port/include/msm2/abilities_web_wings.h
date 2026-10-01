@@ -260,4 +260,68 @@ struct WingsExitEnv {
 // 0x1437f10 HeroStateWingsuitGlideLocal::OnExit.
 void WingsExit(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsExitEnv& env);
 
+// Landing requests of 0x143d9d0 (HeroState_RequestTransition 0x119fac0). JumpLandIdle 0xb250bc0, data from
+// 0x1365e90: +0x40, +0x44, +0x48 hash, +0x33 = f33; settled: +0x4c dword 0x101000c, +0x50 word 0x100; else
+// +0x4c byte 0xb, +0x4f byte 1.
+struct WingsLandIdle {
+  float f40, f44;
+  uint32_t hash48;
+  bool settled;
+  uint8_t f33;
+};
+// JumpLand 0xb246af0, data from 0x12e5f60: +0x4c, +0x50, +0x54, +0x58 byte, +0x45 byte, then
+// 0x13020c0(data, &dir, 0), then float +0x3f and +0x48 hash.
+struct WingsLand {
+  float f4c, f50, f54;
+  uint8_t f58, f45;
+  Vec3 dir;
+  float f3f;
+  uint32_t hash48;
+};
+
+// What CheckTransitions 0x14378d0 obtains from other systems. Transition slots of the HeroTransitionManager
+// [driver+0x110] (vtable offset, function, arguments) return true when the target state accepted.
+struct WingsCheckEnv {
+  virtual double FrameDt() = 0;     // double at image 0xc10e700
+  virtual bool TmF7c4Bit30() = 0;   // [tm+0x7c4] bit 30
+  virtual bool AssistMode() = 0;    // 0x11392d0: game setting 0x5a (0x3603cd0) == 1
+  virtual float StateClockSince() = 0;  // 0x3676890(driver+0x700): max(clock now - [+0x704], 0)
+  virtual float HeroGravity() = 0;      // 0xf2fcf0(actor)
+  virtual float MoverF6dc() = 0;        // [[driver+0x128]+0xf8]+0x6dc
+  virtual float MoverF6e0() = 0;        // [[driver+0x128]+0xf8]+0x6e0
+  // Swing tracker [actor comp +0x250]: 0xf30f70, 0xf37b80(t, x), 0xf2f010(t, x).
+  virtual bool LandingEnabled() = 0;
+  virtual bool LandingIdle(float t, float x) = 0;
+  virtual void LandingPredict(float t, float x) = 0;
+  virtual uint8_t Tm1138820() = 0;      // 0x1138820(tm)
+  virtual bool RequestLandIdle(const WingsLandIdle& r) = 0;
+  virtual bool RequestLand(const WingsLand& r) = 0;
+
+  virtual bool Tm7a0() = 0;                    // +0x7a0 0x11319b0 (1, &zero vector)
+  virtual bool Swing() = 0;                    // +0x3b8 0x1119d70 TransitionSwing (0)
+  virtual bool WingsuitStop() = 0;             // +0x470 0x1120c40
+  virtual bool WebZipEarly(uint32_t a) = 0;    // +0x3e0 0x111b670 (a, 0, 0)
+  virtual void Tm113a610() = 0;                // 0x113a610(tm, 0)
+  virtual bool WebLineFire() = 0;              // +0x260 0x110c8a0 (0, 1)
+  virtual bool SwingCorner(uint32_t b) = 0;    // +0x3c8 0x111a870 (2, b)
+  virtual bool AirTrick(float gravity) = 0;    // +0x808 0x1133780 (SwingJumpData 0xf3b840 +0x18 = gravity, 0.0f, 0, 0)
+  virtual bool Jump() = 0;                     // +0xe0 0x1105420 (0.2f, 0, 0, 0, 0, 0, -1.0f, -1)
+  virtual bool Drag() = 0;                     // +0x490 0x11210b0 (0, 0, 0, 1, 0, 0)
+  virtual bool LedgeGrab() = 0;                // +0x2b0 0x1110150 (0x14, 0)
+  virtual bool WallRun(uint32_t flags, float f) = 0;  // +0x5c8 0x1127070 (flags, 0, 0, f)
+  virtual bool Swim() = 0;                     // +0x700 0x112ede0 (0x7855324c, 0, 0)
+  virtual bool Pickup() = 0;                   // +0x758 0x1130c50 (1)
+  virtual bool WebYank() = 0;                  // +0x270 0x110dd50
+  virtual bool Tm668() = 0;                    // +0x668 0x112c300 (xmm1 -1.0f, r8 0, xmm3 -0.9f, 0)
+  virtual bool PowerJump() = 0;                // +0x130 0x1107910
+  virtual bool VenomDash() = 0;                // +0x128 0x11076e0
+  // +0xb0 0x1103dc0 TransitionFall(&vel, 1, data): FallRequest 0x1134e30 with +0x00 hash, +0x0c hashC,
+  // +0x98 bit 4 and +0x99 bit 0 = flag.
+  virtual bool Fall(const Vec3& vel, uint32_t hash, uint32_t hashC, bool flag) = 0;
+  virtual void Tm113a520() = 0;                // 0x113a520(tm)
+};
+
+// 0x14378d0 HeroStateWingsuitGlideLocal::CheckTransitions; true when a transition was taken.
+bool WingsCheckTransitions(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsCheckEnv& env);
+
 }  // namespace msm2::abilities

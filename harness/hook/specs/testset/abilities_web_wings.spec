@@ -166,6 +166,8 @@ hook ww_enter 14370c0
   pre  td     rdx 0x100
   pre  this   rcx 0x838
   pre  xform  [[rcx+0x10]] 0x40
+  pre  actor  [rcx+0x10] 0xb0
+  pre  clock  img+0xc10e6e0 0x30
   pre  aero   [[rcx+0x128]+0x250]+0x398 4
   pre  pdive  [[rcx+0x10]+0x80]+0x1ef0 0x100
   pre  g838c  img+0x99e838c 1
@@ -174,8 +176,14 @@ hook ww_enter 14370c0
   post tc     [[@rcx+0x128]+0x108]+0x80 8
   post tcdf   [[@rcx+0x128]+0x108]+0xcdf 1
 hook ww_check 14378d0
+  pre  regs
   pre  this   rcx 0x838
+  pre  actor  [rcx+0x10] 0xb0
+  pre  clock  img+0xc10e6e0 0x30
+  pre  mover  [[rcx+0x128]+0xf8] 0x720
+  pre  tm     [rcx+0x110]+0x7c0 0x48
   post regs
+  post this   @rcx 0x838
 hook ww_exit 1437f10
   pre  regs
   pre  this   rcx 0x838
@@ -204,7 +212,7 @@ hook ww_invx 162d5c0
   callers 1440cd0-1441148
   post regs
 hook ww_phase 3673d20
-  callers 1440cd0-1441148 143e620-143ecf8
+  callers 1440cd0-1441148 143e620-143ecf8 14378d0-1437f0d
   post regs
 
 # Placed volumes looked up by view basis (0x102a250), updraft push (0x102c150); slipstream sampling 0x102c870.
@@ -260,7 +268,7 @@ hook ww_stclock 3676910
   post regs
   post clk    @rcx 8
 hook ww_1438780 1438780
-  callers 143e020-143e36d
+  callers 143e020-143e36d 14378d0-1437f0d
   pre  regs
   post regs
 hook ww_graphq 28cc750
@@ -276,7 +284,7 @@ hook ww_graph3 28ce590
   pre  regs
   post regs
 hook ww_tm1139290 1139290
-  callers 143e020-143e36d
+  callers 143e020-143e36d 14378d0-1437f0d
   pre  regs
   post regs
 
@@ -388,3 +396,111 @@ hook fd_1056b90 1056b90
 hook ww_swhand f33500
   callers 1437f10-14380fd
   pre  regs
+
+# CheckTransitions 0x14378d0 callees and transition slots; landing 0x143d9d0 callees.
+hook ww_assist 11392d0
+  callers 14378d0-1437f0d
+  post regs
+hook ww_stsince 3676890
+  callers 14378d0-1437f0d
+  post regs
+hook fn_f2fcf0 f2fcf0
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook ww_tm7a0 11319b0
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook TM_TransitionSwing 1119d70
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook ww_tmstop 1120c40
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook zip_tm_webzip 111b670
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook fn_110c8a0 110c8a0
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook TM_TransitionSwingCorner 111a870
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook ww_airtrick 1133780
+  callers 14378d0-1437f0d
+  pre  regs
+  pre  data   rdx 0x58
+  post regs
+hook TM_TransitionJump 1105420
+  callers 14378d0-1437f0d
+  pre  regs
+  pre  stk    rsp 0x50
+  post regs
+hook fn_11210b0 11210b0
+  callers 14378d0-1437f0d
+  pre  regs
+  pre  stk    rsp 0x40
+  post regs
+hook fn_1110150 1110150
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook TM_TransitionWallRun 1127070
+  callers 14378d0-1437f0d
+  pre  regs
+  pre  stk    rsp 0x30
+  post regs
+hook fn_112ede0 112ede0
+  callers 14378d0-1437f0d
+  pre  regs
+  pre  ret    rsp 8
+  post regs
+hook fn_1130c50 1130c50
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook fn_110dd50 110dd50
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook ww_tm668 112c300
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook fn_1107910 1107910
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook fn_11076e0 11076e0
+  callers 14378d0-1437f0d
+  pre  regs
+  post regs
+hook TM_TransitionFall 1103dc0
+  callers 14378d0-1437f0d
+  pre  regs
+  pre  vel    rdx 12
+  pre  data   r9 0xa0
+  post regs
+hook fn_f30f70 f30f70
+  callers 143d9d0-143dc7c
+  pre  regs
+  post regs
+hook fn_f37b80 f37b80
+  callers 143d9d0-143dc7c
+  pre  regs
+  post regs
+hook fn_f2f010 f2f010
+  callers 143d9d0-143dc7c
+  pre  regs
+  post regs
+hook hero_request_transition 119fac0
+  callers 143d9d0-143dc7c
+  pre  regs
+  pre  data  r8 0x100
+  post regs
