@@ -1,4 +1,7 @@
-// The GTA host's swing kick (gta/plugin/src/msm2host/swingkick.cpp) closed loop over every recorded no-target kick:
+// The GTA host's swing kick (gta/plugin/src/msm2host/swingkick.cpp) closed loop over every recorded no-target kick.
+// HeroStateMeleeTweakSync also plays other motion-warped attacks (testset/air_tricks: Miles'
+// aggro_wall_attack_5m_torpedo); a move is the kick when its vf27 entry state holds the snapshot template's fresh
+// bytes, and the others are counted, not hosted.
 // one HostSwingKick carries its state from kick to kick (the first from the snapshot's template) and answers the
 // anim from the snapshot's clip tracks, the hero, mover and clock from each call's recorded dumps, and the sweeps
 // from the recorded sweep results (the k-th sweep of a call gets the result MSM2 read for its k-th sweep). The
@@ -150,7 +153,7 @@ int main(int argc, char** argv) {
   ts::set_game_mxcsr();
   ts::Checker chk{"swingkick_host"};
   std::set<std::string> keep(std::begin(kKeep), std::end(kKeep));
-  uint64_t kicks = 0, steps = 0, exits = 0, full = 0, aligns = 0;
+  uint64_t kicks = 0, steps = 0, exits = 0, full = 0, aligns = 0, totalOthers = 0;
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir, keep);
     if (!rec.hook_by_name("sk_sweephit")) {
@@ -200,8 +203,19 @@ int main(int argc, char** argv) {
     RecWorld world(chk);
     std::span<const uint8_t> prevPost;
     bool warped = false;  // the host's kick has set up its warp
+    bool hosted = false;  // the current TweakSync move is the snapshot's kick
+    size_t others = 0;
+    const msm2host::KickTuning& tun = host.tuning();
     for (const Outer& o : outers) {
       const ts::Call& c = *o.c;
+      if (o.kind == 0) {
+        const auto entry = c.pre_dump("this");
+        hosted = true;
+        for (size_t i = 0; i < sizeof tun.state; ++i)
+          if (tun.fresh[i] && entry[i] != tun.state[i]) hosted = false;
+        if (!hosted) others++;
+      }
+      if (!hosted) continue;
       if (o.kind != 0 && !prevPost.empty()) {
         const auto pre = c.pre_dump("this");
         uint8_t* st = (uint8_t*)&host.state();
@@ -260,11 +274,14 @@ int main(int argc, char** argv) {
       }
       eq(chk, uint32_t(world.at), uint32_t(world.q.size()), "sweeps issued", c.frame);
     }
-    std::printf("%s: %zu kicks, %zu steps, %zu exits\n", dir.c_str(), ups.size(), mos.size(), exs.size());
+    std::printf("%s: %zu TweakSync moves (%zu other than the kick, not hosted), %zu steps, %zu exits\n", dir.c_str(),
+                ups.size(), others, mos.size(), exs.size());
+    totalOthers += others;
   }
-  std::printf("swingkick_host: %llu kicks, %llu steps (%llu at the end of phase 1), %llu exits (%llu full length)\n",
+  std::printf("swingkick_host: %llu kicks, %llu steps (%llu at the end of phase 1), %llu exits (%llu full length); "
+              "%llu other TweakSync moves not hosted\n",
               (unsigned long long)kicks, (unsigned long long)steps, (unsigned long long)aligns,
-              (unsigned long long)exits, (unsigned long long)full);
+              (unsigned long long)exits, (unsigned long long)full, (unsigned long long)totalOthers);
   for (auto& [g, e] : g_err)
     std::printf("  %-7s %llu floats, %llu bit-exact, max |error| %.3g\n", g.c_str(), (unsigned long long)e.n,
                 (unsigned long long)e.exact, e.max);
