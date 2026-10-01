@@ -138,7 +138,6 @@ void Host::tick() {
     applyInjection();
     cross_.frame();
     Ped p = player();
-    Player pl = PLAYER::PLAYER_ID();
     float dt = MISC::GET_FRAME_TIME();
     bool dead = ENTITY::IS_ENTITY_DEAD(p, false);
     if (PED::GET_PED_PARACHUTE_STATE(p) == -1) {
@@ -150,8 +149,9 @@ void Host::tick() {
     }
     bool freefall = PED::IS_PED_IN_PARACHUTE_FREE_FALL(p);
     bool onFoot = (PED::IS_PED_ON_FOOT(p) || freefall) && !dead;
-    bool aiming = PLAYER::IS_PLAYER_FREE_AIMING(pl);
-    if (enabled && onFoot && !aiming) {
+    if (enabled && onFoot) {
+        // LT is MSM2's aim (zip, point launch chord with RT), not GTA's free aim
+        PAD::DISABLE_CONTROL_ACTION(0, kInputAim, true);
         PAD::DISABLE_CONTROL_ACTION(0, kInputAttack, true);
         PAD::DISABLE_CONTROL_ACTION(0, kInputJump, true);
         for (int a : kMelee) PAD::DISABLE_CONTROL_ACTION(0, a, true);
@@ -176,7 +176,7 @@ void Host::tick() {
             voice_.idle(p);
         }
         airPrev_ = airborne;
-        bool ready = enabled && onFoot && !aiming && !PED::IS_PED_RAGDOLL(p);
+        bool ready = enabled && onFoot && !PED::IS_PED_RAGDOLL(p);
         bool press = pad.rt > 0.12f && rtPrev_ <= 0.12f;
         rtPrev_ = pad.rt;
         // On the ground MSM2's ground states decide (A jumps; RT alone stays GTA's); in the air an RT press enters.
