@@ -267,6 +267,37 @@ normal, +0x54 type (0 / 3 / 6 / 4..5 / other choose the camera target 0x105ea80 
   87k cylinder, 93k perch). mutate_entry.py 51/55; the misses are 3 equivalent mutations and the exact 30 deg
   boundary.
 
+## Enter state (ported, `port/wallcrawl/enterstate.cpp`, API `msm2/wallcrawl_enterstate.h`)
+
+Shared HeroStateWallCrawlEnter (0x2a0 bytes): OnEnter 0x13e0cd0, setup 0x13e15e0, motion 0x13e2380 (batch, dt
+unused), refresh 0x13e28b0 (entity matrix), OnExit 0x13e1110. Local (0x160): OnEnter 0x13e2960, CheckTransitions
+0x13e2ac0, batch A 0x13e38e0, batch B 0x13e28b0 caller 0x13e2f70, OnExit 0x13e2db0.
+
+- Setup: actor matrix A; wall point P and normal N in world space from the request's entity. Target basis T: with
+  up (0,0,0) BasisYPos 0x311dec0(P, N, |A.y . N| > 0.25 ? A.z : A.y); else side = Norm(up - (up . N) N) and
+  BasisFromDirPos(P, side, N). Without a requested anim the clip comes from the type: 0 picks 0xf1369354 when
+  (double)|T.y.y| > 0x3fe6a09e667e556e, else 0xe3c0e76b; 1 0xf5458816; 2 by |T.y.y| >= 0.25 and the current clip
+  phase sign (0xdd0f20d9/0x27001dba/0x1eb8ba64/0x0d8eb820); type 3 sets param = Sat(angle / 2pi) from the actor
+  axes projected on T's plane. Without the clip: targetPos = T row 3 in entity space, length 0.2. With it: length
+  (event 0x3bff28c9 or clip length), end (0xafea2dde), t0 = min(end - 0.05, max(ev 0x3425fd39, 0)), t1 =
+  min(end - 0.05, ev 0xa2db0e32 or min(end - 0.1, 1)), root motion 0..end, targetPos includes the root motion
+  end..length, rotOff = T3 * Inverse(R(rm.q) * A3), posOff the translation the clip leaves out (entity space).
+- Motion: k = LinearStep(time in state, t0, t1) (1 when t1 <= t0); rotation MatSlerp(I, rotOff, k) * R(current
+  rm) * start3; position start + k posOff + root motion; mover up and f104 = target row 1, modes (4, 4),
+  HeroMove(target - P), pose (P - actor, rotation).
+- CheckTransitions: TM 0x113df90 first; done/late/atEnd from anim time against length, evB and end when the
+  graph runs; then cylinder or ledge exits (TM +0x550/+0x538), wall-run/zip/jump slots (+0x7a0/+0x5a0/+0x598)
+  after evB, stand +0x570, end exits +0x540/+0x530.
+- Batch A: first call sets the camera (up, target point, length; cylinder mode when valid), reads clip events
+  0x2ae5c33/0x4e54fa8f once (negative = 10000), latches jump/zip presses after evA.
+- MulMat3 0x8a2460 must be the strict one (b*a products, row 1 sums in the other order): NaN payloads differ
+  otherwise.
+- Test: `wallcrawl_enterstate_oracle` runs all 11 originals with ~95 engine calls patched and compares returns,
+  ordered call logs, both objects, mover and camera bytes after every step: 1M cases (seed 7), 11.49M steps,
+  0 mismatches (800k with a clip, 421k zero up, 180k type 3, 1.09M exits taken, 800k camera setups). The oracle
+  needs the startup initialisers 0x294f60/0x294fa0 (identity tables 0xa019950/0xa019980) and the static at
+  0xac3cc60 pre-filled. mutate_enterstate.py: see the handoff log for caught/missed.
+
 ## Not ported yet
 
 The other states, WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, the hunter's crawl
