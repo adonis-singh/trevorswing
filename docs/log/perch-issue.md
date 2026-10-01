@@ -180,6 +180,25 @@ Next: HostWallCrawl (gta/plugin/src/msm2host/wallcrawl.{h,cpp}).
 
 Next: dev/wallcrawl-6 -> TSWC0003 snapshot and the ctest; then WallCornerHunter/ToStand.
 
+### 10-01 TSWC0003 and WallCornerHunter (e6fba3a, headcheck PASS)
+
+- data/gta/tuning/wallcrawl.twc regenerated as TSWC0003 from dev/wallcrawl-6 (table[-1] = 0); wallcrawl ctests
+  12/12 pass.
+- WallCornerHunter ([cache+0x298], 0x2358 bytes) ported: port/wallcorner, msm2/wallcorner.h. RE in
+  docs/re/abilities/wall-corner.md (phases, layout, requests, batch callback).
+- tests/wallcorner/wallcorner_oracle (sites from tests/wallcorner/gen_sites.py; leaf roots without .pdata are
+  scanned to their ret): records 30,000 checks, callback 200,000 cases, phases 4 x 30,000 random states (48.8M
+  checks), 20,000 chained frames with every batch callback (46.4M checks, 1.24M callbacks, 10,174 room to stand);
+  0 mismatches. Five mutations caught (data/scratch/perch-issue/wcorner/mutate.py compiles mutated copies in
+  scratch and links them ahead of libmsm2port.a; never edit the tracked file for this, a killed run left it
+  mutated once).
+- Wall crawl ToStand: CornerRecord is now wallcorner::Record; +0x225 is "edge on the up side" (the old view called
+  it valid), +0x214 pose-0 walkable length, +0x20c distance, +0x210 angle. Transitions oracle 1M, 0 mismatches.
+- Open (needs a recording): the callback return as the engine uses it, +0x2350 before any spline crawl state, and
+  whether phase 1 sees phase 0's rays in the same frame.
+
+Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the host, EdgeRecord and MaxAngleDeg.
+
 ## Notes
 
 - 0x10c5520 is not a reset. Batch update per targeting: Resolve 0x10c4190, 0x10c5520(T, dt) (target id
