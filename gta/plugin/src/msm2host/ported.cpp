@@ -340,6 +340,9 @@ public:
             air_.enterJumpData(d.type, d, airFrame());
             move_ = Move::Jump;
             zip_.stateChanged(ZipState::Jump);
+            // The transition that made the request consumed kJump in its frame (TransitionGroundJump 0x110f620 on
+            // peter_fall_rt140); unconsumed, the press opens the air web zip's 0.35 s window.
+            seedConsume_ = true;
             return;
         }
         air_.enterFall(airFrame(), nullptr);
@@ -402,6 +405,10 @@ public:
             pos_ = obs.pos - kUp * kPedOrigin;
             inputNow_ += dt;
             input_->frame(rawPad(pad), inputNow_, dt);
+        }
+        if (seedConsume_) {
+            input_->consume(kActJump, 0.0f, 0, false);
+            seedConsume_ = false;
         }
         pad_ = pad;
         meleeHold_ = !(pad.buttons & Pad::X) ? -1.0f : meleeHold_ < 0 ? 0.0f : meleeHold_ + dt;
@@ -2537,6 +2544,7 @@ private:
     bool groundLaunchReq_ = false;  // ground() started a point launch this frame
     bool launchEntry_ = false;      // the launch was entered from the ground this frame: step() runs its motion only
     bool groundEntry_ = false;      // ground() requested a state this frame and ran the frame's start
+    bool seedConsume_ = false;      // enter() took a seeded jump request: step() consumes the takeoff's kJump press
     Vec3 runMomentum_{};          // Run +0x24c
     bool afterZip_ = false;  // in the swing jump a zip ended with (macro 0x2020)
     HostWings wings_;
