@@ -32,12 +32,12 @@ void setUpTeb() {
 #include "18eff30.inc"
 #include "18f2590.inc"
 
+}  // namespace
+
 void tebOnce() {
     static const bool ready = (setUpTeb(), true);
     (void)ready;
 }
-
-}  // namespace
 
 void desiredVelocity(uint64_t task, uint64_t out, uint64_t matrix, float dt) {
     tebOnce();

@@ -103,7 +103,8 @@ add_library(tse_winemath STATIC ${TSE_WINE_MATH} ../port/math/crt.cpp ../port/ca
 set_source_files_properties(${TSE_WINE_MATH} PROPERTIES COMPILE_OPTIONS "-fno-builtin;-w")
 target_include_directories(tse_winemath PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../port/include)
 add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/prestep.cpp
-                              src/physics/ped/motion_task.cpp src/physics/ped/apply.cpp src/core/lifted/crt.cpp)
+                              src/physics/ped/motion_task.cpp src/physics/ped/apply.cpp src/physics/ped/collider_job.cpp
+                              src/core/lifted/crt.cpp)
 target_compile_definitions(tse_ped_replay PRIVATE TSE_LIFT_REPLAY
                            TSE_GTA_DUMP="${CMAKE_CURRENT_SOURCE_DIR}/../data/gta-re/GTA5_Enhanced.dump.exe")
 target_link_libraries(tse_ped_replay tsrec tse_winemath)

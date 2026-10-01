@@ -10,6 +10,8 @@
 
 #include "../../tests/common/recording.h"
 
+void liftHostRange(const void* p, size_t n);  // host memory the translations may address directly
+
 namespace tse::replay {
 
 // The read-only sections of data/gta-re/GTA5_Enhanced.dump.exe (code, vtables, constants) at the recording's

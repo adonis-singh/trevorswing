@@ -144,6 +144,10 @@ int main(int argc, char** argv) {
     uint64_t applyCalls = 0, applyNoLevel = 0;
     std::map<uint64_t, uint64_t> applyMisses;
     std::map<std::string, std::map<uint32_t, uint64_t>> applyDiffs;
+    ts::Checker jobCheck{"collider_job"};
+    uint64_t jobRuns = 0, jobOutside = 0, jobNoMatrix = 0;
+    std::map<uint32_t, uint64_t> jobModes, jobDiffs;
+    std::map<uint64_t, uint64_t> jobMisses;
     for (int a = 1; a < argc; a++) {
         auto rec = ts::Recording::load(argv[a]);
         auto pre = rec.calls("pp_prestep");
@@ -282,6 +286,72 @@ int main(int argc, char** argv) {
                 if (!same) applyCheck.failed++;
             }
         }
+
+        // Collider job 0x1077ec0 on the player's collider alone: the recorded job (mode, dt, globals) with its work
+        // list replaced by the one collider, the collider and its instance as 0x10768f0 (pj_vel) saw them; expected
+        // is the collider as 0x1076ce0 (pj_mat) left it, with +0x265 |= 4 (the job marks it after the matrix).
+        bool jobHooks = rec.hook_by_name("pj_vel") != nullptr;
+        auto jobCalls = jobHooks ? rec.calls("pj_job") : std::vector<ts::Call>{};
+        auto matCalls = jobHooks ? rec.calls("pj_mat") : std::vector<ts::Call>{};
+        for (const ts::Call& v : jobHooks ? rec.calls("pj_vel") : std::vector<ts::Call>{}) {
+            g_frame = v.frame;
+            const ts::Call* job = nullptr;
+            for (const ts::Call& j : jobCalls)
+                if (j.pre->tid == v.pre->tid && idx(j.pre) < idx(v.pre) && idx(v.post) < idx(j.post)) job = &j;
+            if (!job) {
+                jobOutside++;
+                continue;
+            }
+            const ts::Call* mat = nullptr;
+            for (const ts::Call& m : matCalls)
+                if (m.pre->tid == v.pre->tid && idx(m.pre) > idx(v.post) && idx(m.post) < idx(job->post)) {
+                    mat = &m;
+                    break;
+                }
+            replay::clearMemory();
+            replay::addDumps(*job->pre);
+            replay::addDumps(*v.pre);
+            uint64_t col = v.pre_regs().rcx;
+            static uint32_t counter;
+            static uint16_t index;
+            static uint64_t array;
+            static uint8_t outFlag;
+            static uint8_t jobCopy[0x110];
+            counter = 0;
+            index = 0;
+            array = col;
+            outFlag = 0;
+            auto jb = job->pre_dump("job");
+            std::memcpy(jobCopy, jb.data(), sizeof jobCopy);
+            auto put = [](size_t o, uint64_t val, size_t n) { std::memcpy(jobCopy + o, &val, n); };
+            put(0x90, reinterpret_cast<uint64_t>(&counter), 8);
+            put(0x98, 1, 4);
+            put(0xa0, reinterpret_cast<uint64_t>(&index), 8);
+            put(0xa8, reinterpret_cast<uint64_t>(&array), 8);
+            put(0xe0, reinterpret_cast<uint64_t>(&outFlag), 8);
+            for (auto [p, n] : {std::pair<const void*, size_t>{&counter, 4}, {&index, 2}, {&array, 8}, {&outFlag, 1},
+                                {jobCopy, sizeof jobCopy}})
+                liftHostRange(p, n);
+            pedphys::colliderJob(reinterpret_cast<uint64_t>(jobCopy));
+            jobRuns++;
+            jobModes[ts::at<uint32_t>(jb, 0x88)]++;
+            for (auto& [addr, n] : replay::misses()) jobMisses[addr] += n;
+            if (!mat) {
+                jobNoMatrix++;
+                continue;
+            }
+            std::vector<uint8_t> want(mat->post_dump("col").begin(), mat->post_dump("col").end());
+            want[0x265] |= 4;
+            const uint8_t* got = replay::region(col, 0x320);
+            jobCheck.checked++;
+            bool same = true;
+            for (uint32_t w = 0; w < 0x320; w += 4)
+                if (std::memcmp(got + w, want.data() + w, 4) != 0) {
+                    jobDiffs[w]++;
+                    same = false;
+                }
+            if (!same) jobCheck.failed++;
+        }
     }
     std::printf("pre-steps %llu (%llu without velocity calls)\n", (unsigned long long)calls, (unsigned long long)skipped);
     for (auto& [o, n] : diffOffsets) std::printf("  ped +0x%x differs after the pre-step in %llu calls\n", o, (unsigned long long)n);
@@ -316,5 +386,19 @@ int main(int argc, char** argv) {
                         (unsigned long long)n);
     }
     rc |= applyCheck.report() | (applyMisses.empty() && applyNoLevel == 0 ? 0 : 1);
+    std::printf("pj_vel: %llu job runs (%llu velocity updates outside a recorded job, %llu without a matrix call)\n",
+                (unsigned long long)jobRuns, (unsigned long long)jobOutside, (unsigned long long)jobNoMatrix);
+    for (auto& [m, n] : jobModes) std::printf("  job mode %u: %llu\n", m, (unsigned long long)n);
+    for (auto& [o, n] : jobDiffs) std::printf("  collider +0x%x differs in %llu runs\n", o, (unsigned long long)n);
+    for (auto& [addr, n] : jobMisses) {
+        uint64_t rel = addr - liftImageBase;
+        if (rel < 0x6000000)
+            std::printf("  read outside the recorded memory: img+0x%llx (%llu times)\n", (unsigned long long)rel,
+                        (unsigned long long)n);
+        else
+            std::printf("  read outside the recorded memory: 0x%llx (%llu times)\n", (unsigned long long)addr,
+                        (unsigned long long)n);
+    }
+    if (jobRuns) rc |= jobCheck.report() | (jobMisses.empty() ? 0 : 1);
     return rc;
 }

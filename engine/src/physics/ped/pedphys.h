@@ -44,5 +44,12 @@ uint64_t playerControl(uint64_t ped);  // 0x1b806f0: the CControl that drives th
 // Windows TEB stand-in for gs:[0x58] (TLS array): every slot's init epoch (+0x634) is INT32_MAX, so the
 // function-local statics of the translations count as initialised and their values come from G().
 extern uint8_t g_teb[0x60];
+void tebOnce();  // sets up g_teb on first use (it registers host ranges, so not at static init)
+
+// rage collider integration job 0x1077ec0(job), the simulator's per-collider step: mode +0x88 (1: velocity update
+// 0x10768f0, position += velocity * dt, angular velocity clamp, orientation 0x1075d30, matrix 0x1076ce0 into the
+// instance at collider +0x18), work counter [+0x90], count +0x98, u16 index list +0xa0, collider array +0xa8,
+// dt +0xb0.
+void colliderJob(uint64_t job);
 
 }  // namespace tse::pedphys
