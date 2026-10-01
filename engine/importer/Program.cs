@@ -190,6 +190,15 @@ static class Program
             Log("paths written");
             return 0;
         }
+        if (args[0] == "--vehicles")
+        {
+            // tsimport --vehicles <gta_dir> <out_dir>: writes <out_dir>/vehicles.tsc (handling.meta, engine/importer/Vehicles.cs).
+            Init(args[1]);
+            Directory.CreateDirectory(args[2]);
+            new VehicleImport(Path.Combine(args[2], "vehicles.tsc")).Run();
+            Rep.Write(Path.Combine(args[2], "import_report_vehicles.json"));
+            return 0;
+        }
         if (args[0] == "--timecycle")
         {
             Init(args[1]);
