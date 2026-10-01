@@ -470,7 +470,16 @@ Vec3 HostAirMotionEnv::StickTurn(const Vec3& dir, const Mat4& cam) { return msm2
 
 Vec3 HostAirMotionEnv::PlatformVel(uint64_t) { unhosted("moving platform"); }
 
-float HostAirMotionEnv::TrackerGravity() { unhosted("0xf2fce0 tracker gravity"); }
+// 0xf30e80 and 0xf2fce0: tracker +0x76d bit 2 and the gravity +0x158, both from its fall-speed update.
+bool HostAirMotionEnv::TrackerGravityOn() { return (reinterpret_cast<const uint8_t*>(f_.tracker)[0x76d] >> 2) & 1; }
+float HostAirMotionEnv::TrackerGravity() {
+    float g;
+    std::memcpy(&g, reinterpret_cast<const uint8_t*>(f_.tracker) + 0x158, 4);
+    return g;
+}
+
+// 0x1138620: the air trick button's hold time HTM +0xaf8 above 0.0001 (true when unordered), or trick mode +0xb00.
+bool HostAirMotionEnv::TmAssist() { return !(0.0001f >= TmGet<float>(tm_, 0xaf8)) || TmGet<uint8_t>(tm_, 0xb00) != 0; }
 
 void HostAirMotionEnv::MsgSet(uint32_t key, const void* v, uint32_t size) {
     if (key == 0xcb86ef8f) std::memcpy(&res, v, size);

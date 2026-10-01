@@ -147,7 +147,7 @@ public:
     Vec3 PlatformVel(uint64_t) override;
     bool HasTarget367(uint32_t) override { return true; }
     void Target367(Vec3*) override {}  // STAND-IN: fall assist component 0xf14c70 (moves res on 3 test-set frames)
-    bool TrackerGravityOn() override { return false; }
+    bool TrackerGravityOn() override;
     float TrackerGravity() override;
     void FacingUpdate(const Vec3&, Vec3*, bool) override {}  // 0xf31e30: unchanged on every test-set call
     bool FacingOverride() override { return false; }
@@ -158,7 +158,7 @@ public:
     bool JumpButton() override { return f_.jumpHeld; }
     const msm2::state::AirCfg3& Cfg3(const msm2::state::AirCfg&) override { return k_.cfg3; }
     float TrackerSpeedScale() override { return 0.0f; }  // STAND-IN: traversal tracker not ported (0 on most calls)
-    bool TmAssist() override { return false; }
+    bool TmAssist() override;
     uint32_t SpeedStacks() override { return f_.speedStacks; }
     void Touch107ddd0() override {}
     bool TypeKeepsDir(uint32_t) override { return false; }
