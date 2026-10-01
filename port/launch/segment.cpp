@@ -35,8 +35,17 @@ void NormXZ(float x, float z, float* ox, float* oz) {
 
 }  // namespace
 
+int32_t CurvePointIndex(const ledge::Curve& c, int32_t i) {
+  const int32_t n = c.npts, k = c.k0;
+  const int32_t pos = i > 0 ? i : 0;
+  if (!(c.flags & 1)) return pos < n - 1 ? pos : n - 1;
+  if (k == 0) return (n + i % n) % n;
+  if (!(i > k)) return pos;
+  return k + (pos - k) % (n - k);
+}
+
 Vec3 ControlPointWorld(const ledge::CurveXform& x, int32_t i) {
-  const Vec3 p = x.curve.pts[i];
+  const Vec3 p = x.curve.pts[CurvePointIndex(x.curve, i)];
   const Vec4* r = x.m.r;
   return {(p.y * r[1].x + p.x * r[0].x) + (p.z * r[2].x + r[3].x),
           (p.y * r[1].y + p.x * r[0].y) + (p.z * r[2].y + r[3].y),

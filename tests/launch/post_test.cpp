@@ -1,8 +1,8 @@
 // Differential test of the perch post filter 0x10c1fe0 with the default ranking 0x10c2440 (0x10c45c0,
 // 0x10c4db0, 0x10c47d0). Each recorded call is replayed from targeting +0x68..+0xdcc (current target,
 // ranked pointers, records, count), the builder flag, the view, the standing ledge and the hero transform
-// at entry. Its world queries (ledge snap 0x1457b40, standing ledge test 0xfa9840, sphere test 0x1464c50)
-// come from the hooks at its call sites in call order; the port must ask them for the same records with the
+// at entry. Its world queries (ledge snap 0x1457b40 with the LedgeRef it leaves, standing ledge test
+// 0xfa9840, sphere test 0x1464c50) come from the hooks at its call sites in call order; the port must ask them for the same records with the
 // same arguments. The records and count are compared after the call, except the bytes the record copy
 // 0x10be9d0 leaves as stack contents in a moved record.
 #include <cstdio>
@@ -73,10 +73,12 @@ struct Replay final : PostQueries {
     if (n == v.size()) fail(frame, what);
     return v[n++];
   }
-  bool LedgeSnap(const PerchRecord& r) override {
+  bool LedgeSnap(PerchRecord& r) override {
     const ts::Call* c = pop(snap, nSnap, "ledge snap not recorded");
     eq64(*chk, c->pre_regs().rcx, ledgeAddr(r), "ledge snap record", frame);
     chk->eq_f32(c->pre_regs().xmm_f(1), FloatFromBits(0x3f28f5c3), "ledge snap distance", frame);
+    auto e = c->post_dump("e");
+    std::memcpy(reinterpret_cast<uint8_t*>(&r) + offsetof(PerchRecord, LedgeData), e.data(), sizeof(ledge::Entry));
     return (c->post_regs().rax & 0xff) != 0;
   }
   ledge::Entry StandingLedge() override {

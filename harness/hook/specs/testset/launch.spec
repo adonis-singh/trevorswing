@@ -370,6 +370,9 @@ hook pt_xf 795640
 hook pt_src 310dc40
   callers 79566a-79566b
   max_calls_per_frame 4
+  pre  regs
+  pre  c      rcx 0x40
+  pre  pts    [rcx] 0x300
   post p      rax 12
 # Perch gather 0x10bfbd0 (tests/launch/gather_test.cpp): mode select 0x1458500, entity lookups, the segment
 # filter and builder calls (contexts only), the forced target insert and the post filter 0x10c1fe0, all
@@ -445,6 +448,7 @@ hook pf_snap 1457b40
   max_calls_per_frame 16
   pre  regs
   post regs
+  post e      @rcx 0x44
 hook pf_on fa9840
   callers 10c22e7-10c22e8
   max_calls_per_frame 16

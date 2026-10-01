@@ -154,7 +154,9 @@ float PerchAltScore(const PerchRecord& r, bool priority);
 void BuildCandidateAlt(PerchTargeting& t, const CandidateCtx& c, const TargetingView& v,
                        const LedgePathComponent& comp, uint32_t entityId, BuildQueries& q);
 
-// 0x795640: control point i (0 <= i < npts) of the curve in world space.
+// 0x310dc40 index: open curves clamp to [0, npts - 1]; closed ones wrap (from k0 on when k0 != 0).
+int32_t CurvePointIndex(const ledge::Curve& c, int32_t i);
+// 0x795640: control point i (through CurvePointIndex) of the curve in world space.
 Vec3 ControlPointWorld(const ledge::CurveXform& x, int32_t i);
 // 0x3109860: curve parameter of x = segment + local parameter, Sat(x / segments).
 float SegmentParam(const ledge::Curve& c, float x);
@@ -217,8 +219,9 @@ void MoveRecord(PerchTargeting& t, RankView* rv, uint32_t from, uint32_t to);
 void RankDefault(PerchTargeting& t, const TargetingView& v);
 
 struct PostQueries {
-  // 0x1457b40(&r.LedgeData, 0.66): alternate builder records; true snaps the record to its ledge point.
-  virtual bool LedgeSnap(const PerchRecord& r) = 0;
+  // 0x1457b40(&r.LedgeData, 0.66): alternate builder records. Updates the record's LedgeRef (0x44 bytes at
+  // +0x58, the curve parameter included); true snaps the record to its ledge point.
+  virtual bool LedgeSnap(PerchRecord& r) = 0;
   // Hero +0x250 ledge (0x44 bytes from its +0x54), read on the ground (view +0x1e6).
   virtual ledge::Entry StandingLedge() = 0;
   // 0xfa9840(&r.LedgeData, {0x81}, handle, 4.0, 1, 0): the record is on the standing ledge.

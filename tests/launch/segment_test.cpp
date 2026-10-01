@@ -3,8 +3,10 @@
 // Each recorded filter call is replayed from its targeting tail, context, view, curve transform and LedgePath
 // component at entry; the control points 0x795640, the LedgeRef set 0xfaa0a0 and refresh 0xfaa060 come
 // from their hooks inside the call, in order (parameter checked). The filter passed when it set the
-// LedgeRef (it returns true right after); the result and the context at return are compared. 0x795640 is replayed from its curve transform with the point its lookup 0x310dc40
-// copied out; the index must be in [0, npts), where 0x310dc40 returns point i unchanged.
+// LedgeRef (it returns true right after); the result and the context at return are compared.
+// 0x795640 is replayed from its curve transform and the curve points its lookup 0x310dc40 saw (first 64);
+// the lookup's point is checked against point CurvePointIndex(i) of those.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -58,6 +60,14 @@ void compare(ts::Checker& chk, const void* got, std::span<const uint8_t> want, s
     std::memcpy(&b, want.data() + o, 4);
     chk.eq_u32(a, b, what, f);
   }
+}
+
+const ts::Dump& raw(const ts::Call& c, int phase, const char* label) {
+  for (auto& d : c.hook->dumps)
+    if (d.phase == phase && d.label == label)
+      for (auto& x : (phase ? c.post : c.pre)->dumps)
+        if (x.id == d.id) return x;
+  fail(c.frame, "dump not in spec");
 }
 
 uint32_t bits(float x) { return __builtin_bit_cast(uint32_t, x); }
@@ -137,7 +147,7 @@ int main(int argc, char** argv) {
     }
 
     auto xfs = rec.calls("pt_xf"), srcs = rec.calls("pt_src");
-    size_t nPoint = 0, nPointCap = 0;
+    size_t nPoint = 0, nPointCap = 0, nPointFar = 0, nWrapped = 0;
     for (auto& c : xfs) {
       auto in = inside(srcs, c);
       if (in.size() > 1) fail(c.frame, "two 0x310dc40 calls in one 0x795640 call");
@@ -149,17 +159,27 @@ int main(int argc, char** argv) {
       nPoint++;
       ledge::CurveXform x{};
       std::memcpy(&x, c.pre_dump("xf").data(), kXformBytes);
-      int32_t i = int32_t(c.pre_regs().r8);
-      chk.eq_u32(i >= 0 && i < int32_t(x.curve.npts), 1, "control point index in range", c.frame);
-      std::vector<Vec3> p(size_t(i) + 1);
-      p[i] = vec(s.post_dump("p"));
+      const int32_t i = int32_t(c.pre_regs().r8);
+      chk.eq_u32(uint32_t(s.pre_regs().r8), uint32_t(i), "point lookup index", c.frame);
+      const auto cv = load<ledge::Curve>(s.pre_dump("c"));
+      chk.eq_bytes({(const uint8_t*)&cv + 8, sizeof cv - 8}, {(const uint8_t*)&x.curve + 8, sizeof cv - 8},
+                   "point lookup curve", c.frame);
+      const int32_t k = CurvePointIndex(x.curve, i);
+      nWrapped += k != i;
+      const ts::Dump& pd = raw(s, 0, "pts");
+      std::vector<Vec3> p(std::max<size_t>(size_t(k) + 1, pd.ok ? pd.data.size() / 12 : 0));
+      if (pd.ok) std::memcpy(p.data(), pd.data.data(), pd.data.size() / 12 * 12);
+      if (pd.ok && size_t(k) < pd.data.size() / 12)
+        compare(chk, &p[k], s.post_dump("p"), 12, "point lookup", c.frame);
+      else
+        nPointFar++, p[k] = vec(s.post_dump("p"));
       x.curve.pts = p.data();
       Vec3 w = ControlPointWorld(x, i);
       compare(chk, &w, c.post_dump("p"), sizeof w, "control point", c.frame);
     }
-    std::printf("%s: %zu filter calls (%zu pass, %zu side flag, %zu current target), %zu control points (%zu with "
-                "the lookup past its hook cap)\n",
-                dir.c_str(), filters.size(), nPass, nSide, nTarget, nPoint, nPointCap);
+    std::printf("%s: %zu filter calls (%zu pass, %zu side flag, %zu current target), %zu control points (%zu wrapped or "
+                "clamped, %zu past the dumped points, %zu with the lookup past its hook cap)\n",
+                dir.c_str(), filters.size(), nPass, nSide, nTarget, nPoint, nWrapped, nPointFar, nPointCap);
     total += chk.checked;
     rc |= chk.report();
   }
