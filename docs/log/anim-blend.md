@@ -248,3 +248,23 @@ class word 16 (the blend-out time).
 - FindLayer 0x28cc1a0(graph, hash): every live handle in slot order (0x28d28a0: bitmask slots+0x30, handles
   slots+0xe0), the first whose instance has class hash, else null. That includes instances that are blending out,
   and is not limited to the current one.
+
+## Phase 2 row 3, frame half: GTA's motion-tree compose (located 10-02 01:00)
+
+Probe: data/recordings/gta/ab_compose_probe (walk_stop, 4 KB stack dumps at the clip samplers; spec and analysis in
+data/scratch/anim-blend/compose_probe.spec, compose_stack.py). Static follow-up from data/gta-re/decomp.
+- Per motion tree (object built by 0x22cb440: +0x1e0 frame state, +0x288 job fn 0x22dd600, +0x2d8 root node,
+  +0x2e0 crCreature: +0x20 skeleton, +0x30 frame layout), 0x22ddd10 chains three jobs:
+  0x22de040 update (0x22cd980 on the root), 0x22ddad0 compose, 0x22ddfc0 finish (0x22dd7c0: the composed frame
+  +0x68 into the creature through 0x1d41a50 / 0x1d41970 / 0x1d41920).
+- Compose 0x22ddad0: 0x22dab30 walks the tree and writes commands into a 0xa000-byte buffer, 0x22d9f50 runs them.
+  A command is 0xa0 bytes: arguments +0..+0x48, next +0x50, handler +0x60, refcount +0x68, flags +0x6c.
+- Handlers (leaf SIMD kernels unless noted) and their emitters: 0x22d4580 sample clip (0x1d26050 / mover
+  0x22d3db0; emitter 0x22dc690), 0x22d34a0, 0x22d4780, 0x22d5000, 0x22d5800, 0x22d5b90, 0x22d6a10 (emitter
+  0x22db0f0, the node-type switch), 0x22d4f60 (calls 0x1c6c680), 0x22d56b0 (0x22da9e0, 0x22daf20, 0x22dcbc0,
+  0x22dd0c0), 0x22d5a10 (expressions: 0x1d3e080, 0x1d3f270, 0x1d403b0), 0x22d5b70, 0x22d6c00 (0x22da850);
+  executor-side 0x22d7870, 0x22d7b90, 0x22d9e10.
+- Not the compose: 0x1d29460 (frame blend with filter; callers 0x60a680, 0x1b46600, 0x1c72600 parameterized
+  motion), 0x22dd890 (N-way node job: type 13 BlendN 0x1d302f0, 22 0x1d31210, 26 0x1d31ea0), 0x1d2f620 (mover DOFs
+  only), 0x1d2f7c0 (bone sampler behind the clip adapter vtable 0x270a680, used by 0xbdcf80 jobs).
+- Frame accessor (0x1d287c0): +0 buffer, +8 layout {+0 6-byte DOF records, +0x10 count, +0x1c signature}.
