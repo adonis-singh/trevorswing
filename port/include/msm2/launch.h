@@ -134,40 +134,97 @@ static_assert(offsetof(ZipToPointLaunchLocal, StartPos) == 0x338 && offsetof(Zip
 
 // ---- processor: HeroStateZipToPointLaunch (0x540 bytes) ------------------------------------------
 
+// Motion warp state (engine, 0x32d1340 init / 0x32d21a0 update), 0xa0 bytes.
+struct MotionWarp {
+  uint32_t Hero;        // +0x00 hero handle
+  uint32_t Comp;        // +0x04 hero component 0xba9e3a0 +0x1c (root motion source, 0x29bd7b0)
+  uint32_t Clip;        // +0x08 instance +0x42c
+  uint8_t pad0c[0x4c - 0x0c];
+  float Window[4];      // +0x4c clip config 0x3425fd39, 0xa2db0e32, 0x7452c742, 0x654cd1bc (times)
+  Vec3 ClipTrans;       // +0x5c whole-clip root translation, hero-scaled
+  float ClipTurn;       // +0x68 whole-clip root turn (0x3127b50)
+  float F6c[3];         // +0x6c 0.1
+  float F78;            // +0x78 5 deg
+  float F7c[8];         // +0x7c -1
+  uint8_t Flag9c, F9d, F9e, F9f;
+};
+static_assert(sizeof(MotionWarp) == 0xa0 && offsetof(MotionWarp, ClipTrans) == 0x5c && offsetof(MotionWarp, F7c) == 0x7c);
+
 struct ZipToPointLaunch {
-  uint8_t base[0x19c];
+  uint8_t base[0x100];
+  uint32_t TargetHandle;     // +0x100 target entity (LedgePath kind at component +0x87)
+  uint8_t target104[0x144 - 0x104];
+  float TargetLocal[4][4];   // +0x144 planted transform in hero space (0x139d2b0)
+  uint8_t pad184[0x19c - 0x184];
   Vec3 ForcedFacing;         // +0x19c nonzero: flight facing = target row 2
   uint8_t pad1a8[0x1b4 - 0x1a8];
   float WorldToLocal[4][4];  // +0x1b4 rows, 16-byte stride (used by 0x13a0630)
   float Target[4][4];        // +0x1f4 target transform: rows 0-2 rotation, row 3 position
-  uint8_t pad234[0x404 - 0x234];
+  float LedgeT;              // +0x234 ledge parameter for the tracker LedgeRef (StartFlying)
+  uint8_t pad238[0x248 - 0x238];
+  MotionWarp Warp;           // +0x248
+  uint32_t Substate;         // +0x2e8 1, 2: flight rate from distance (StartFlying)
+  uint8_t pad2ec[0x2f8 - 0x2ec];
+  float FlyRateBase;         // +0x2f8
+  float FlyRate;             // +0x2fc play rate of the fly clip with Substate 1, 2
+  uint8_t snapshot[0x384 - 0x300];  // +0x300 copy of +0x100..+0x183 at the plant (0x139d2b0)
+  uint8_t pad384[0x3c4 - 0x384];
+  float PlantedWorld[4][4];  // +0x3c4 hero world * TargetLocal at the plant
   Vec3 EntryVel;             // +0x404
-  uint8_t pad410[0x424 - 0x410];
+  Vec3 IntroVel;             // +0x410 velocity at the intro exit (0x13a1af0)
+  float IntroAccelXZ;        // +0x41c
+  float IntroAccelY;         // +0x420
   float Speed;               // +0x424 zip speed
   float Drag;                // +0x428 deceleration
   float TargetSlow;          // +0x42c speed removed for a target moving toward the hero
   float SpeedFloor;          // +0x430
   float Intercept;           // +0x434 extra speed to catch a moving target (0x139e910)
-  uint8_t pad438[0x448 - 0x438];
+  uint8_t pad438;
+  uint8_t Planted;           // +0x439 set by 0x139d2b0, cleared by 0x139e4c0
+  uint8_t pad43a[0x448 - 0x43a];
   Vec3 LocalOffset;          // +0x448 target offset in target space (with UseTargetForward)
   uint8_t UseTargetForward;  // +0x454 (0x13a5180): base exit direction = target row 2
-  uint8_t pad455[0x464 - 0x455];
+  uint8_t pad455[0x460 - 0x455];
+  float F460;                // +0x460 0.1 at StartFlying
   Vec3 ExitDir;              // +0x464 copy of the driver's exit direction (0x13a0630)
   Vec3 ExitDirLocal;         // +0x470 ExitDir * WorldToLocal
   uint8_t pad47c[4];
-  uint32_t Phase;            // +0x480 offset of the current phase record
-  uint8_t pad484[0x4a4 - 0x484];
-  float ZipTime;             // +0x4a4 (0x139f5f0: speed = distance / ZipTime)
-  uint8_t pad4a8[0x4c4 - 0x4a8];
+  uint32_t Phase;            // +0x480 clip id of the current phase
+  uint32_t PhaseIntro;       // +0x484 play rate 1.5
+  uint8_t pad488[4];
+  uint32_t PhaseIntro2;      // +0x48c 0: intro goes to PhaseApproach
+  float F490;                // +0x490
+  uint32_t PhaseApproach;    // +0x494
+  float IntroTime;           // +0x498
+  float F49c;                // +0x49c
+  uint32_t PhaseFly;         // +0x4a0
+  float ZipTime;             // +0x4a4 fly clip duration (0x139f5f0: speed = distance / ZipTime)
+  uint8_t pad4a8[4];
+  float FlyMinT;             // +0x4ac fly clip time before the rate follows the time to target
+  uint8_t pad4b0[4];
+  float F4b4;                // +0x4b4
+  uint32_t PhaseApproach2;   // +0x4b8
+  uint8_t pad4bc[0x4c4 - 0x4bc];
   uint32_t PhasePlanted;     // +0x4c4
   uint8_t pad4c8[0x4d8 - 0x4c8];
   uint32_t PhaseWindow;      // +0x4d8
-  uint8_t pad4dc[0x4fc - 0x4dc];
+  uint8_t pad4dc[0x4e8 - 0x4dc];
+  uint8_t F4e8;              // +0x4e8
+  uint8_t pad4e9[0x4f8 - 0x4e9];
+  uint32_t ObjFlags;         // +0x4f8 bits mirrored to [+0xf0]+0xa8 (StartFlying)
   uint8_t AltSetup;          // +0x4fc ZipSpeedSetup uses 0x139f5f0
-  uint8_t pad4fd[0x510 - 0x4fd];
-  uint8_t FaceTargetForward;  // +0x510 flight facing from target row 2 instead of the target direction
+  uint8_t F4fd, F4fe, F4ff, F500, F501, F502, F503, F504, F505, F506, F507;  // +0x4fd..+0x507
+  uint8_t Mirror;            // +0x508 blend yaw = 1 - yaw
+  uint8_t F509, F50a, F50b, F50c, F50d, F50e, F50f;  // +0x509..+0x50f
+  uint8_t FaceTargetForward;  // +0x510 flight facing from target row 2; also folds the blend yaw
   uint8_t pad511[0x540 - 0x511];
 };
+static_assert(offsetof(ZipToPointLaunch, Warp) == 0x248 && offsetof(ZipToPointLaunch, Substate) == 0x2e8 &&
+              offsetof(ZipToPointLaunch, PlantedWorld) == 0x3c4 && offsetof(ZipToPointLaunch, IntroAccelY) == 0x420 &&
+              offsetof(ZipToPointLaunch, Planted) == 0x439 && offsetof(ZipToPointLaunch, F460) == 0x460);
+static_assert(offsetof(ZipToPointLaunch, PhaseIntro2) == 0x48c && offsetof(ZipToPointLaunch, FlyMinT) == 0x4ac &&
+              offsetof(ZipToPointLaunch, PhaseApproach2) == 0x4b8 && offsetof(ZipToPointLaunch, ObjFlags) == 0x4f8 &&
+              offsetof(ZipToPointLaunch, F507) == 0x507 && offsetof(ZipToPointLaunch, F50f) == 0x50f);
 static_assert(sizeof(ZipToPointLaunch) == 0x540 && offsetof(ZipToPointLaunch, Target) == 0x1f4 &&
               offsetof(ZipToPointLaunch, UseTargetForward) == 0x454 && offsetof(ZipToPointLaunch, ExitDirLocal) == 0x470);
 static_assert(offsetof(ZipToPointLaunch, ZipTime) == 0x4a4 && offsetof(ZipToPointLaunch, AltSetup) == 0x4fc);
