@@ -49,6 +49,20 @@ base 0x140000000. Addresses are RVAs unless marked VA.
 
   The parameter ids are in `data/gta-re/mv_ids.txt`, from the initializer 0x19f5d90. 0x1bb0 is an obfuscated
   stub that returns 0.
+- **Move network evaluator** (`port-gta/src/mv_network.cpp`, test `tests/gta/gta_mv_network`, data
+  `data/gta-re/mrf/onfoothuman.mvn` from `gta-re/mrf_export.py` and `clipinfo_trevor.txt` from
+  `mrftool clipinfo`). State machines, transitions, conditions, parameters, operations, events, clip tags, and
+  the rage tag synchronizer (collect/rebuild/per-frame/apply, `docs/re-gta/locomotion.md`) are ported. The test set
+  gives 2188/76781 mismatching network outputs (8c3efbc; 3343 before the synchronizer). Nearly all are heel and
+  MoveEvent tags one frame early or late, so some clip phase still differs. `MV_DEBUG=1` prints every
+  synchronizer's targets per update (ugly temporary dump in perFrame, remove when done).
+  - Per-clip ground truth: `gta-re/hook/specs/mvsync.spec` hooks 0x22d1e10 and dumps up to 10 targets (weight,
+    flags, map, clip time/delta) before and after the move; `gta-re/mvsync_rec.py <session>` prints them. Its
+    `when` line needs the player's motion tree pointer: find it with
+    `gta-re/ptrpath.py '[[[img+0x434a958]+8]+0x50]+0x40' 3 0x200 <tree values>` (fwAnimDirector of the player),
+    tree values from an unfiltered recording of `[[[rcx+0x20]+0x10]+0x30]`.
+  - Unknowns: crmt clip node +0x104 (assumed 0), whether a transition's own blend weight uses t before the advance
+    (assumed) while inner layers use t after it, and the MoVE Phase parameter resetting the tag start (assumed).
 - boot.py failed twice (10-01 03:23, 03:31) with 'gameplay camera not rendering' while the game was fine; after
   `session.py reset` the session works. Reported to the gta workstream.
 - **Speech.** `docs/re-gta/speech.md`: fall scream trigger and line choice, landing grunt and interrupt, get-up and
@@ -60,18 +74,17 @@ base 0x140000000. Addresses are RVAs unless marked VA.
   `jump_tap_walk`; older `loco_basic_002` (reference), `loco_basic_001`, `jump_probe_001`.
 - **Open.**
   - Move network: the code-side state logic of 0x190afe0 (stop/turn triggers), the start/stop/idle state updates,
-    and the exe's Remap/transition semantics. An evaluator of the `moving` subgraph for the engine is not written.
+    the exe's Remap/transition semantics, and the Phase synchronizer 0x22cf6a0 (2 pair nodes).
   - 0x1b610b0 (desired velocity → collider) and the simulator internals.
   - `SetMoveBlendRatio` keep-forward flag and clamps are not covered by any session.
   - A port of 0x15c7340 mover extraction needs AMD `rcpps` emulation to be bit exact.
 - **Lock.** Held by gta-re only while a session runs; `session.py stop` releases it. The `gta` workstream grabs it
   quickly after release, so poll `gtalock.py status` before starting.
 - **Next.**
+  - Record walk_stop with frame + mvparams + mvsync (filter found in-session), compare per clip with
+    `MV_DEBUG=1 gta_mv_network ... trace`, fix the evaluator until gta_mv_network passes.
   - Port 0x15c7340 (mover extraction) against `mover.spec` recordings; the recorded frame buffer is not dumped yet
     (add a dump of the two DOF values at buffer+offset).
-  - A MoVE evaluator for the `moving` subgraph of onfoothuman.mrf (walk/run state switch, run/sprint BlendN,
-    direction remaps, tag-synced crossfades) driven by the ported parameters, for the engine (engine-world owns
-    engine/anim). First check Remap and transition semantics against the exe.
   - `record_testset.py` sends `<pad>.gtactl` lines to the gta plugin after the reset (used for the pistol in
     `strafe_armed`).
 

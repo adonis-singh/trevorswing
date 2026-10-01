@@ -368,13 +368,34 @@ checks against GTA's outputs:
   conditions all hold. The entered state gets a new subtree instance with clips at their literal phase, and the old
   subtrees blend out as layers over the transition duration (`DurationParameterName` overrides it when sent).
 - A missing float parameter makes a comparison false. EventOccurred reads the outputs of the current update.
-- A clip advances by dt·rate. A looped clip wrapping raises event 0 and a non-looped clip reaching its end raises
-  event 1. These set the State's event parameters, and state entry/exit set the entry/exit parameters.
+- A clip advances by dt·rate (player update 0x1c687a0; the clip node is crmt type 0xf with the player at node+0x40:
+  +0x28 time, +0x34 tag start, +0x38 delta, +0x44 rate, +0x48 duration). A looped clip wrapping raises event 0 and
+  a non-looped clip reaching its end raises event 1. These set the State's event parameters, and state entry/exit
+  set the entry/exit parameters.
+- Clip tags (MoveEvent, heels) are reported for the phase range from the tag start (+0x34) to the new time, only if
+  the phase went forward or a looped clip wrapped this update, and only when the clip's pose weight is at least
+  0.01. The update then sets the tag start to the time. A synchronizer move made after the update therefore falls
+  into the next update's tag range.
 - BlendN normalises its child weights. The transition curves are guesses: SlowInSlowOut = 3t² − 2t³, SlowIn = t²,
   SlowOut = 1 − (1 − t)².
-- Not modelled: Tag/Phase synchronisation (the foot tags are known: `Foot` with `Heel` and `Right`; the run clip
-  has right heels at 0.222/0.722 and left heels at 0.5/0.972), clips and filters set by code-side setters, and
-  expressions.
+- **Tag synchronisation** (ported; 23 Merge, 40 BlendN and 82 transitions use Tag sync, all with
+  LeftFootHeel|RightFootHeel). The keys are `Foot` tags with `Heel`, told apart by `Right`. A synchronizer runs
+  after its node's children, in the update's post-order (message 0x10004):
+  - Collect (0x1fd0610): a depth-first walk adds every clip below with its weight. The weight is the product of the
+    crmt child weights (vtable +0x90) on the way down: Blend (1 − w, w), AddSubtract (1, |w|), Merge (1, 1),
+    N-nodes their child weight (child 0 is 1 with ZeroDestination); an influence override Zero gives 0 and One
+    gives 1. A transition is a Blend with the curve weight. New targets go to the head of the list. Flags per
+    child: new (joined after the first synchronize), immutable (pair flags bits 7–8; 23 Merge nodes keep child 1
+    fixed), and for transitions child 1 joins as new and restarts its tag range when moved.
+  - Rebuild (0x22d0510), when the list of (clip, looped) changed: candidate key sequences (each clip's heel tags,
+    plus their shortest repeating period for looped clips and transitions), scored against every clip
+    (0x22d2dc0/0x22d2a90). The best candidate gives each clip a map from its phase to a shared tag position;
+    non-looped clips are extended to phases 0 and 1 (0x22d2ec0).
+  - Per frame (0x22d1e10): the weighted average tag position of the non-new clips with weight (heaviest first; on
+    the first synchronize only the heaviest), then every other clip moves to that position (0x22cf020). Its delta
+    becomes the phase step it made.
+- Phase synchronisation (2 pair nodes), clips and filters set by code-side setters, and expressions are not
+  modelled.
 
 `tests/gta/gta_mv_network <recordings> trace <session>` prints per frame the inputs that changed and the active
 states. ts_walk_stop gives idle → start_walk_left → walk (on `moving`) → stop_walk_right (on `stop_moving`) → idle
