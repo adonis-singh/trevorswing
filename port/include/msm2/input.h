@@ -33,6 +33,8 @@ struct History {
   float value;      // +8 current value
   float prevValue;  // +0xc, read when there is no ring
   const Ring* ring;  // +0x10, may be null
+  uint32_t state = 0;      // +0 the current entry's state word
+  uint32_t prevState = 0;  // +4, read when there is no ring
 };
 // Input context frame-dt ring (+0x2e0 size, +0x2e8 head, +0x2f0 values).
 struct DtRing {
@@ -52,6 +54,9 @@ float SelectAxis(float acc, float v);
 // dt reaches (p[1], 10 when 0) + p[2] (or the ring runs out) exceeds |p[0]| in magnitude. False when the walk
 // starts past the end.
 bool HeldAbove(const History& h, const DtRing& dt, const float p[3]);
+// 0x29deee0 per source (the action is pressed when any bound source is): walking the same window from the newest
+// entry back, an entry at or below |p[0]| with state bit 0 clear right after a newer one above it.
+bool PressedIn(const History& h, const DtRing& dt, const float p[3]);
 
 // The move stick as the game's input table holds it (sides 0 and 2): XInputStick with the device
 // settings every recording shows (dead zone and rescale on, radius 7849), x negated, then ShapeStick.
@@ -77,6 +82,7 @@ class Track {
   void frame(float value, double dt);  // once per frame, before that frame's reads
   float read(float window) const;      // the source's value in Input_Axis
   bool heldAbove(const float p[3]) const;  // the source in 0x29decf0
+  bool pressedIn(const float p[3]) const;  // the source in 0x29deee0 (states 0)
   int32_t frames() const { return ring_.count; }
 
  private:

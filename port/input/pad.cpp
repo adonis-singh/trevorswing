@@ -22,6 +22,17 @@ float ring_value(const History& h, int32_t i) {
   return r->values[2 * j];
 }
 
+// 0x29e1bb0: the state word of entry i, the (value, state) pair's second half.
+uint32_t ring_state(const History& h, int32_t i) {
+  const Ring* r = h.ring;
+  if (r == nullptr || r->count <= 0) return h.prevState;
+  int32_t k = i < r->count ? i : r->count;
+  if (k < 0) k = 0;
+  int32_t j = r->head - k;
+  if (j < 0) j += r->capacity;
+  return __builtin_bit_cast(uint32_t, r->values[2 * j + 1]);
+}
+
 int32_t ring_count(const History& h) { return h.ring != nullptr ? h.ring->count : 1; }
 
 }  // namespace
@@ -126,24 +137,33 @@ float SourceValue(const History& h, const DtRing& dt, float window, double frame
 
 float SelectAxis(float acc, float v) { return fabs_bits(acc) < fabs_bits(v) ? v : acc; }
 
-bool HeldAbove(const History& h, const DtRing& dt, const float p[3]) {
-  const int32_t count = ring_count(h);
-  const float thr = fabs_bits(p[0]);
-  const float start = p[2];
-  const float end = (p[1] == 0.0f ? 10.0f : p[1]) + start;
+namespace {
+
+// The window cursor 0x29e1c30 / 0x29e02e0 over a source's history, newest entry first: start p[2], end
+// (p[1], or 10 when 0) + p[2].
+struct Cursor {
+  const History& h;
+  const DtRing& dt;
+  const int32_t count;
+  const float start, end;
   int32_t index = -1;
-  float time = 0.0f, step = 0.0f, value = h.value;
-  auto next = [&] {
-    if (index >= count) return false;
+  float time = 0.0f, step = 0.0f, value;
+  uint32_t state;
+
+  Cursor(const History& h, const DtRing& dt, const float p[3])
+      : h(h), dt(dt), count(ring_count(h)), start(p[2]), end((p[1] == 0.0f ? 10.0f : p[1]) + p[2]),
+        value(h.value), state(h.state) {}
+  void next() {
+    if (index >= count) return;
     ++index;
-    if (index >= count) return false;
+    if (index >= count) return;
     time = time + step;
     step = dt.dts[(dt.head + dt.size * 2 - index) % dt.size];
     value = ring_value(h, index);
-    return true;
-  };
+    state = ring_state(h, index);
+  }
   // 0x29e02e0: up to the start, else one entry while before the end.
-  auto advance = [&] {
+  void advance() {
     if (!(time >= start)) {
       do next();
       while (!(time >= start) && index < count);
@@ -151,14 +171,38 @@ bool HeldAbove(const History& h, const DtRing& dt, const float p[3]) {
     }
     if (time >= end) return;
     next();
-  };
-  if (start > 0.0f) advance();
-  if (time >= end || index >= count) return false;
-  bool all = fabs_bits(value) > thr;
+  }
+  bool done() const { return time >= end || index >= count; }
+};
+
+}  // namespace
+
+bool HeldAbove(const History& h, const DtRing& dt, const float p[3]) {
+  const float thr = fabs_bits(p[0]);
+  Cursor c(h, dt, p);
+  if (c.start > 0.0f) c.advance();
+  if (c.done()) return false;
+  bool all = fabs_bits(c.value) > thr;
   for (;;) {
-    advance();
-    if (time >= end || index >= count) return all;
-    all = fabs_bits(value) > thr && all;
+    c.advance();
+    if (c.done()) return all;
+    all = fabs_bits(c.value) > thr && all;
+  }
+}
+
+bool PressedIn(const History& h, const DtRing& dt, const float p[3]) {
+  const float thr = fabs_bits(p[0]);
+  Cursor c(h, dt, p);
+  if (c.start > 0.0f) c.advance();
+  if (c.done()) return false;
+  float newer = fabs_bits(c.value);
+  bool found = false;
+  for (;;) {
+    c.advance();
+    if (c.done()) return found;
+    const float v = fabs_bits(c.value);
+    if (!(c.state & 1) && !(v > thr) && newer > thr) found = true;
+    newer = v;
   }
 }
 
@@ -202,6 +246,11 @@ float Track::read(float window) const {
 bool Track::heldAbove(const float p[3]) const {
   History h{value_, prev_, &ring_};
   return HeldAbove(h, dt_, p);
+}
+
+bool Track::pressedIn(const float p[3]) const {
+  History h{value_, prev_, &ring_};
+  return PressedIn(h, dt_, p);
 }
 
 }  // namespace msm2::input

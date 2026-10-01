@@ -1,7 +1,8 @@
 // Oracle test of 0x29decf0 (an action's bound sources held above a threshold over a time window; the free-run
-// mount 0x1113130 asks it for kSprint with (0, 0.4, 0, 0.2, 0.2)): the original machine code (Spider-Man2.exe at
+// mount 0x1113130 asks it for kSprint with (0, 0.4, 0, 0.2, 0.2)) and 0x29deee0 (a press inside the window; the
+// sprint mount driver asks it with (0, window, 0, 0.2, 0.2)): the original machine code (Spider-Man2.exe at
 // 0x140000000) with a stand-in input context (vf0 hands out the sources, +0x2e0 the frame-dt ring) against
-// msm2::input::HeldAbove per source on the same random histories, rings and parameters.
+// msm2::input::HeldAbove and PressedIn per source on the same random histories, rings and parameters.
 //
 //   input_held_oracle [cases]
 #include <asm/prctl.h>
@@ -67,8 +68,13 @@ float value(Rng& r) {
   }
 }
 
-// One input source as the game lays it out: history at +8 (value +0x10, previous +0x14, ring +0x18); the ring
-// header (capacity, count, head) then (value, state) pairs.
+uint32_t state(Rng& r) {
+  const int k = r.below(10);
+  return k < 6 ? 0u : k < 9 ? 1u : uint32_t(r.next());
+}
+
+// One input source as the game lays it out: history at +8 (state +8, previous state +0xc, value +0x10, previous
+// +0x14, ring +0x18); the ring header (capacity, count, head) then (value, state) pairs.
 struct GameSource {
   alignas(8) uint8_t b[0x20] = {};
   std::vector<uint8_t> ring;
@@ -107,12 +113,13 @@ int main(int argc, char** argv) {
   pe::bind_imports(g_exe, [](const std::string&, const std::string&) -> uint64_t { return 0; });
   thread_setup();
   using Fn = MSABI bool (*)(void*, const void*, const float*);
-  const Fn orig = (Fn)RVA(0x29decf0);
+  const Fn origHeld = (Fn)RVA(0x29decf0);
+  const Fn origPressed = (Fn)RVA(0x29deee0);
   const void* vt[1] = {(const void*)&s_sources};
   static Ctx ctx;
   ctx.vt = vt;
   Rng r(1);
-  uint64_t checked = 0, failed = 0, held = 0, multi = 0;
+  uint64_t checked = 0, failed = 0, held = 0, pressed = 0, multi = 0;
   std::vector<float> dts;
   std::vector<std::vector<float>> portRings(kMaxSources);
   for (long n = 0; n < cases; n++) {
@@ -131,9 +138,12 @@ int main(int argc, char** argv) {
       const float v = value(r), prev = value(r);
       std::memcpy(gs.b + 0x10, &v, 4);
       std::memcpy(gs.b + 0x14, &prev, 4);
+      const uint32_t st = state(r), prevSt = state(r);
+      std::memcpy(gs.b + 0x8, &st, 4);
+      std::memcpy(gs.b + 0xc, &prevSt, 4);
       const bool hasRing = r.chance(90);
       uint64_t ringAddr = 0;
-      hs[s] = {v, prev, nullptr};
+      hs[s] = {v, prev, nullptr, st, prevSt};
       if (hasRing) {
         const int cap = r.chance(70) ? 60 : 1 + r.below(8);
         const int count = r.chance(70) ? cap : r.below(cap + 1);
@@ -148,8 +158,11 @@ int main(int argc, char** argv) {
         for (int i = 0; i < cap; i++) {
           const float x = i < run ? 1.0f : value(r);
           const int j = (head - i + cap) % cap;
+          const uint32_t xs = state(r);
           std::memcpy(gs.ring.data() + 0xc + size_t(j) * 8, &x, 4);
+          std::memcpy(gs.ring.data() + 0x10 + size_t(j) * 8, &xs, 4);
           portRings[s][size_t(j) * 2] = x;
+          portRings[s][size_t(j) * 2 + 1] = __builtin_bit_cast(float, xs);
         }
         ringAddr = (uint64_t)gs.ring.data();
         rings[s] = {cap, count, head, portRings[s].data()};
@@ -167,17 +180,25 @@ int main(int argc, char** argv) {
     p[3] = 0.2f, p[4] = 0.2f;
     g_case.binding = &dts;
     const DtRing dr{ctx.dtSize, ctx.dtHead, dts.data()};
-    bool want = false;
-    for (int s = 0; s < g_case.sources && !want; s++) want = HeldAbove(hs[s], dr, p);
-    const bool got = orig(&ctx, g_case.binding, p);
-    checked++;
-    held += got;
-    if (got != want && failed++ < 10)
-      std::fprintf(stderr, "case %ld: exe %d port %d (sources %d, p %a %a %a)\n", n, got, want, g_case.sources, p[0],
-                   p[1], p[2]);
+    bool wantHeld = false, wantPressed = false;
+    for (int s = 0; s < g_case.sources; s++) {
+      wantHeld = wantHeld || HeldAbove(hs[s], dr, p);
+      wantPressed = wantPressed || PressedIn(hs[s], dr, p);
+    }
+    const bool gotHeld = origHeld(&ctx, g_case.binding, p);
+    const bool gotPressed = origPressed(&ctx, g_case.binding, p);
+    checked += 2;
+    held += gotHeld;
+    pressed += gotPressed;
+    if (gotHeld != wantHeld && failed++ < 10)
+      std::fprintf(stderr, "case %ld held: exe %d port %d (sources %d, p %a %a %a)\n", n, gotHeld, wantHeld,
+                   g_case.sources, p[0], p[1], p[2]);
+    if (gotPressed != wantPressed && failed++ < 10)
+      std::fprintf(stderr, "case %ld pressed: exe %d port %d (sources %d, p %a %a %a)\n", n, gotPressed, wantPressed,
+                   g_case.sources, p[0], p[1], p[2]);
   }
-  std::printf("%llu cases (%llu true, %llu with several sources)\n", (unsigned long long)checked,
-              (unsigned long long)held, (unsigned long long)multi);
+  std::printf("%llu cases (%llu held, %llu pressed, %llu with several sources)\n", (unsigned long long)(checked / 2),
+              (unsigned long long)held, (unsigned long long)pressed, (unsigned long long)multi);
   std::printf("input_held_oracle: %llu checks, %llu mismatches -> %s\n", (unsigned long long)checked,
               (unsigned long long)failed, failed ? "FAIL" : "PASS");
   return failed ? 1 : 0;
