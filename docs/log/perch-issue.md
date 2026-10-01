@@ -222,6 +222,22 @@ Next: the hunter on the host (HostWallCrawl, box-world test), ToStand on the hos
 - Replay tests/wallcorner/wallcorner_rec: phases 0 and 1 replay with the whole component equal on wallcorner-1;
   phase 2 needs the entity answers (wallcorner-2).
 
+## 10-01 WallCornerHunter on the host, roof edges, turning around
+
+- wallcorner_rec on dev/wallcorner-2: phases, batch callbacks (sorted by pre pointer: seq is per hook and worker
+  threads take numbers out of record order) and record getters, 89,735 checks 0 mismatches. Spec in the test set
+  (1de0617f) after the 14:01 run.
+- Host (0fb4349d, c80f37ad): HostWallCorner, ToStand, EdgeRecord/MaxAngleDeg/Corner from the hunter.
+  wallcrawl_host 14/14. The 4 "off the edge" records were the floor edge at y = 0 seen low on the face (valid).
+- A roof edge is Perch, not ToStand: ToStand needs record +0x225 (edge from the up-side ray), a concave corner;
+  Idle's EdgeTurn holds the crawl below a convex edge and the exit is TM +0x260 0x110c8a0 (HeroStateWallCrawlPerch,
+  clips Crawl_ToLedgePerch_090/180). Corner is TM +0x560 0x1124820. Crawl exits in all sessions: ToJump 82,
+  ToWallRun 45, Perch 8, ToFall 3, Corner 2, ToStand 0 (data/scratch/perch-issue/crawl_exits.txt).
+- The host crawl cannot turn around: TransitionMove re-enters Move with flags 1/2 (Crawl_180_Left) and Move's
+  forced facing comes from the graph facing request 0x28c8f30, declined on the host. Move itself keeps its
+  directions when they are more than 138.6 degrees apart. Descent test kept in
+  data/scratch/perch-issue/host_test_descent.patch until 0x28c8f30 is ported.
+
 ## Notes
 
 - 0x10c5520 is not a reset. Batch update per targeting: Resolve 0x10c4190, 0x10c5520(T, dt) (target id
