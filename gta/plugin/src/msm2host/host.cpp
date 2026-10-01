@@ -108,6 +108,7 @@ void Host::enter(const float* velGta, const uint8_t* jump) {
                                           true, 2);
     CAMERA::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
     cmdPrev_ = toGta(s.vel);
+    state_ = {s.pos, s.vel};
     active_ = true;
     ++enters_;
 }
@@ -202,10 +203,9 @@ void Host::tick() {
     }
 
     PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
-    GVec at = g(ENTITY::GET_ENTITY_COORDS(p, true));
-    Observed obs{toMsm2(at), toMsm2(g(ENTITY::GET_ENTITY_VELOCITY(p)))};
+    const Observed obs = state_;
     world_.beginFrame(obs.pos, 150.0f, p);
-    cross_.tick(p, cmdPrev_, toGta(obs.vel), world_.vehicles());
+    cross_.tick(p, cmdPrev_, g(ENTITY::GET_ENTITY_VELOCITY(p)), world_.vehicles());
     Output o;
     {
         GameMxcsr game;
@@ -221,11 +221,11 @@ void Host::tick() {
         voice_.nearMiss(p, &pos.x, &vel.x, world_.vehicles());
     }
 
-    // Without the coords set GTA's on-foot and fall tasks bend the velocity (10,-4 moved 8.8,-5.1); after it the
-    // next physics step moves the ped by exactly v*dt (velprobe3-20261002-000942).
-    GVec v = toGta((o.pos - obs.pos) * (1.0f / dt));
+    // GTA's physics step after this set moves the ped from obs.pos by v times the next frame's GET_FRAME_TIME.
+    GVec at = toGta(obs.pos), v = toGta((o.pos - obs.pos) * (1.0f / dt));
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(p, at.x, at.y, at.z, false, false, false);
     ENTITY::SET_ENTITY_VELOCITY(p, v.x, v.y, v.z);
+    state_ = {o.pos, o.vel};
     cmdPrev_ = v;
     ENTITY::SET_ENTITY_HEADING(p, headingOf(toGta(o.forward)));
 

@@ -61,6 +61,10 @@ private:
     AnimDriver anim_{clips_};
     Voice voice_;
     GVec cmdPrev_{};  // velocity set on the ped last traversal frame
+    // The traversal's own position and velocity, never read back from the ped: GTA's physics step after the host's
+    // coords + velocity set falls about 0.5 m/s short horizontally while the ped is on foot (IS_ENTITY_IN_AIR 0),
+    // and taking that back compounds it (velprobe3-20261002-000942, sbs-20261002-001526).
+    Observed state_{};
     std::unique_ptr<GraphSwingAnim> swingAnim_;
     std::unique_ptr<Traversal> trav_;
     bool active_ = false;
