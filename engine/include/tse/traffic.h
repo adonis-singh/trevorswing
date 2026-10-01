@@ -1,6 +1,9 @@
 // GTA's ambient driving AI, ported from GTA5_Enhanced. Task chain and field offsets: docs/re-gta/traffic.md.
 #pragma once
+#include <cstddef>
 #include <cstdint>
+
+#include "tse/paths.h"
 
 namespace tse::traffic {
 
@@ -85,5 +88,21 @@ void CalculateControls(GoToPoint& task, Vehicle& v, Controls& c, float headingEr
 // 0xfac350: limits the change from the vehicle's current controls and writes them to the vehicle.
 void HumaniseControls(Vehicle& v, Controls& c, bool humanise, bool slow, float dt, float cruiseSpeed,
                       uint32_t gameTimer);
+
+// Translated GTA functions (engine/src/traffic/lifted.cpp) on GTA-layout objects, addresses as uint64_t.
+// GTA .data they read, named by RVA: CPathFind (regions +0x1640, empty link +0x4f64), junctions (0x80 x 0x890),
+// road records ([0x43dfe90], count u16 0x43dfe98), 0x43e10b0 (u8, lane width 4.0 for every link), 0x2a7dd30,
+// 0x481dc00 (constants +0x74 sign mask, +0x130 (1,0,0,0), +0x180/+0x184 1e-6).
+constexpr size_t kPathFindImageSize = 0x5000;
+extern uint8_t gd4426e10[kPathFindImageSize], gd43e18e0[0x80 * 0x890], gd43dfe90[0x10], gd43e10b0[0x10],
+    gd2a7dd30[0x10], gd481dc00[0x200];
+
+// Sets the globals above for a world without junctions or road records.
+void InitGlobals(const paths::PathFind& pf);
+
+// 0x1621d30: builds the follow-route helper (CTaskVehicleCruiseNew +0x120, 0x460 bytes) from a node list (route
+// search +0xe8) for the vehicle, copies it into the vehicle intelligence (+0x2c0..) and updates its junctions.
+// laneChange: CTaskVehicleCruiseNew +0x598 (flagged when the helper had bit 0 of +0x2c set) or 0.
+void FollowRouteBuild(uint64_t helper, uint64_t vehicle, uint64_t nodeList, bool p4, uint64_t laneChange, bool p6);
 
 }  // namespace tse::traffic
