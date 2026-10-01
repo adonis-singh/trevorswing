@@ -1,0 +1,59 @@
+// Point launch driver side (HeroStateZipToPointLaunchLocal, vtable 0x5464838): the exits of CheckTransitions
+// 0x13a5ae0 before the launch jump block, the path block flags 0x13aa810, and the collision tests the driver
+// issues: batch B 0x13a8b30 (dodge clear sphere, Update 0x13aa320 with the path clear tests 0x13a9b50) and the
+// exit probe 0x13ab030 (from UpdateMotion). Collision requests are answered a frame later through their
+// handles. RVAs and fields: docs/re/pointlaunch.md sections 3b and 4.
+#pragma once
+#include <cstdint>
+
+#include "msm2/launch.h"
+
+namespace msm2::launch {
+
+// World, processor and transition calls of CheckTransitions before the launch block. `Tm*` calls request a
+// transition and return whether it was taken.
+struct ExitQueries {
+  virtual bool ProcDone() = 0;              // 0x139ffd0(proc)
+  virtual bool ProcE890() = 0;              // 0x139e890(proc)
+  virtual uint8_t ProcFfe0() = 0;           // 0x139ffe0(proc)
+  virtual bool TmToTarget(uint8_t arg) = 0;  // TM +0x478 0x1120dd0(entity of +0x1d4, arg)
+  virtual bool TmFall(const Vec3& v) = 0;   // TM +0xb0 0x1103dc0(&v, 1, 0)
+  virtual bool DodgeResult() = 0;           // Coll_GetResult(+0x1c4) != null
+  virtual bool PathResult(int i) = 0;       // Coll_GetResult(+0x1c8 + 4i) != null
+  virtual float PathFrac0() = 0;            // 0x2bf1a80(result 0, 0)
+  virtual bool ProcFlying() = 0;            // 0x13a0090(proc)
+  virtual float ProcA0() = 0;               // processor vf20 0x139ab60
+  virtual bool Window(int k) = 0;           // 0x13a0000(proc, k)
+  virtual bool Tm86e0() = 0;                // 0x11386e0(TM)
+  virtual bool PlantedAnim() = 0;           // 0x28cc750 / 0x28cb900(0.1) blend, then 0x11a0420 (+0x3a7 bit 6)
+  virtual bool Proc0fd0() = 0;              // 0x13a0fd0(proc)
+  virtual bool Tm170(float t) = 0;          // TM +0x170 0x1108b50(t)
+  virtual bool TmJump(uint32_t flag) = 0;   // TM +0xe0 TM_TransitionJump(0.2, 0, 0, flag, 0, 0, -1, -1)
+  virtual uint8_t ProcFfc0() = 0;           // 0x139ffc0(proc)
+  virtual bool TmLedgePerch(uint32_t mode, float dist) = 0;  // TM +0x6d8 0x112e540(entity of +0x1d4, dist, 0, mode, 0)
+  virtual bool TargetActive() = 0;          // entity of +0x1d4 (0x28a8970) exists and its +0x10 bit 0 is set
+  virtual void TrackerFallMode0() = 0;      // 0xf329f0(tracker, 0, 0, 0)
+  virtual Vec3 MoverVelocity() = 0;         // [[driver+0x128]+0xf8] vf16 (excludePlatform 1)
+  virtual bool Proc0500() = 0;              // 0x13a0500(proc)
+  virtual bool CustomLive() = 0;            // 0x29bd7b0(+0x1b8) != null
+  virtual bool CustomActive() = 0;          // 0xf98540(custom)
+  virtual bool CustomHandspring() = 0;      // 0xf98530(custom)
+  virtual bool LandingLive() = 0;           // EntityHandle_Resolve(+0x2e0) != null
+  virtual bool LandingLedgePath() = 0;      // that entity has a LedgePath component (ClassInfo 0xb1f8b70)
+  virtual bool ToLedge(uint32_t anim) = 0;  // RequestTransition HeroStateScaledAnimToLedge 0xb238de0 (0x12189f0 data, 0.5)
+  virtual bool ToGround() = 0;              // RequestTransition HeroStateScaledAnimToGround 0xb248ab0 (HandSpring_ToGround)
+  virtual bool ToVault() = 0;               // RequestTransition HeroStateVaultDismount 0xb24ba40
+};
+
+enum class Exit { Stay, Taken, Launch };
+
+// CheckTransitions 0x13a5ae0 up to the launch jump block 0x13a6136: Taken = returns 1, Stay = returns 0,
+// Launch = continues with the launch block (LaunchVelocity, then RequestTransition HeroStateJump). Writes the
+// driver flags the original writes (+0x3a5 bits 0/2, +0x3a6 bits 5-7, +0x3a8 bit 3).
+Exit CheckExits(ZipToPointLaunchLocal& d, ExitQueries& q);
+
+// 0x13aa810: from the three path clear results, +0x3a6 bit 7 |= first result's hit fraction < 1e-4, then
+// bit 6 = no result or bit 7.
+void PathBlocked(ZipToPointLaunchLocal& d, ExitQueries& q);
+
+}  // namespace msm2::launch
