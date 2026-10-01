@@ -55,6 +55,7 @@ hook sel_result 2beea10
   callers f4fe13-f4ff72 f53ba2-f54cb9 f55bde-f56c10 f63b15-f63b16 f639d4-f63a12 f63e5a-f63e5b
   pre  h      rcx 4
   post regs
+  post h      @rcx 4
   post hl     rax 0x10
   post hits   [rax] 0x100
 hook dh_ready 2beead0

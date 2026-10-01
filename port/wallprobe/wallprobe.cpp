@@ -600,8 +600,9 @@ void issue_lane_fan(WallContourProbe& p, World& w) {
 void update_clearance(WallContourProbe& p, World& w, float dt) {
   if (!p.clearFirst && !p.clearPending) return;
   p.clearPending = 0;
-  p.height = cfg(w, 0xb4);
-  p.heightBase = cfg(w, 0xb0);
+  const uint8_t* hc = w.heroConfig();
+  std::memcpy(&p.height, hc + 0xb4, 4);
+  std::memcpy(&p.heightBase, hc + 0xb0, 4);
   p.radius = w.moverRadius();
   const sf k = p.wallTimeOn ? fmin_sse(fmax_sse((sf(p.wallTime) - sf(0.1f)) * sf(F(0x409fffff)), sf(0.0f)), sf(1.0f))
                             : sf(1.0f);
