@@ -1,0 +1,53 @@
+# Euphoria (NaturalMotion) in GTA V Enhanced
+
+GOAL Phase 2 item 5: the ragdoll (behaviour runtime, muscle controller, RAGE ragdoll solver) is lifted bit-exact from
+recordings of the whole agent state. This file is the map: where the pieces are and what a one-frame snapshot needs.
+Static RE so far (2026-10-01); the runtime probe is `gta-re/hook/specs/euphoria.spec` (sessions `nm_fall_*`).
+
+## Tables
+
+- Behaviours: 34 names at .data 0x29490c0, indexed by behaviour id (32 behaviours, then `invalid`, `directInvoke`).
+  `gta-re/nm_tables.py behaviours` prints id, name, vtable and the activate / deactivate / tick / parameter-update
+  slots. pointGun (27) has no object in the per-agent constructor; highFall (20) and smartFall (31) have two-entry
+  vtables (0x2731b20, 0x2731d70) whose slots are not resolved yet.
+- Messages: 74 messages with 1,174 parameters, name pointers from .data 0x29261f0 to `nmstring_end` (0x2928b40); each
+  message name is followed by an empty entry, then its parameter names (`gta-re/nm_tables.py messages`). GTA's NM
+  tasks (code 0x1711d80-0x175a7d0, also 0x1828490, 0x186d4c0, 0x186fa40, 0xc45300, 0xc458a0) read the names through
+  the table slots; Euphoria's handler 0x221ed90 (51 KB) compares against 597 of them.
+
+## Objects
+
+- Engine: global pointer [0x4f45dd8]. +0x10 asset table (0x90 B per asset, name first), +0x30 free agent ids
+  (count +0xb0), +0xb8 active characters (count +0x1b8), +0x1c0 characters by agent id (32), +0x2c0 the
+  behaviour manager (+8: one 0x218 B block per agent), +0x318 allocator (vf0 allocate).
+- Character (one per agent): 0x2880 B, constructor 0x2120b70 (vtable 0x2731640). +0x2570 part count, +0x2588 parts
+  (+0x40 world matrix), +0x260c asset name (7 chars), +0x262c agent id, +0x2638 behaviour manager, +0x2648 its block,
+  +0x2658 an optional listener (set by 0x21131f0), +0x2718 / +0x2720 incoming transforms (current / previous), +0x2728 their status, +0x272c count,
+  +0x2730 / +0x2738 the buffers they point into.
+- Per-agent behaviour block (0x218 B): +8 the 32 behaviour objects by id, +0x108 active behaviours sorted by id,
+  +0x210 active count. A behaviour object has its vtable at +0 (vf2 activate, vf3 deactivate, vf5 tick, vf6
+  parameter update), +8 id, +0x20 character, +0x28 the block. 0x213f9e0(behaviour) activates it (insert into the
+  active list); the vf6 functions call it.
+- fragInstNM (the ped's ragdoll instance, vtable 0x2730c50, constructor 0x2112c00, derived from fragInst 0x2656bf0):
+  +0x78 fragment type, +0xb8 an index read with the type through 0x10079e0, +0xd0 agent id (-1 when
+  none).
+
+## Entry and per-frame calls
+
+- Activation: 0x2114060 (fragInstNM vf32, called from 0x1041030). With no agent yet it takes a free id, builds the
+  character (0x217dd40: allocate, construct, name, 0x2131df0, then the behaviours in 0x217de40), seeds both
+  incoming-transform buffers from the skeleton's current and previous global matrices times the instance matrix,
+  and adds the agent with 0x2116ce0(engine, id).
+- Incoming transforms: 0x2112cc0(inst, rdx) from CPed ProcessPhysics (0x1b67e66, also 0x1041f45, 0x1043151,
+  0x104321e) writes each part's animated matrix into the current buffer and sets +0x2718, +0x2728 = 0, +0x272c.
+- NM fragment types: 0x1048bd0 loads five by hash through 0x2115b60.
+- Not located yet: the per-frame step (the caller of the behaviour ticks), where GTA switches ped +0x30 to the
+  ragdoll instance `[ped+0x1430]` (`ped-physics.md`), and the path from GTA's message objects into 0x221ed90.
+  The probe records the stacks of the ticks, the handler and the activation for these.
+
+## Snapshot
+
+One frame's update replays from: the character (0x2880 B) and what it points to (parts, effectors, limbs), the
+agent's behaviour block and its 32 behaviour objects, the engine fields above, the incoming transforms, the RAGE
+articulated body of the ragdoll instance, and the messages delivered that frame. The capture is the hook `graph`
+dump (all pages reachable from a root) from the character and the instance at the step's entry and exit.

@@ -1,0 +1,77 @@
+"""Euphoria's behaviour list and message set from the runtime dump (docs/re-gta/euphoria.md).
+
+  python3 gta-re/nm_tables.py behaviours   # id, name, vtable, activate / deactivate / tick / parameter-update slots
+  python3 gta-re/nm_tables.py messages     # message name and its parameter names, one message per line
+
+Behaviour names: the 34 pointers at .data 0x29490c0 (indexed by behaviour id). Vtables: the per-agent behaviour
+constructor 0x217de40 stores each object's vtable, then the object into slot <id> of the agent's array (+8 + 8 id).
+Messages: the name pointers from .data 0x29261f0 to nmstring_end (0x2928b40); a message name is followed by an
+empty-string entry, then its parameter names.
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gta5 import img  # noqa: E402
+import xref  # noqa: E402
+
+BEHAVIOUR_NAMES = 0x29490C0
+BEHAVIOUR_COUNT = 34
+BEHAVIOUR_CTOR = 0x217DE40
+MESSAGES_BEGIN = 0x29261F0
+MESSAGES_END = 0x2928B40
+VTABLES = (0x2731600, 0x2732000)
+
+
+def behaviours():
+    im = img()
+    names = [im.cstr(im.ptr_rva(BEHAVIOUR_NAMES + 8 * i)) for i in range(BEHAVIOUR_COUNT)]
+    b, e = im.func_of(BEHAVIOUR_CTOR)
+    vt = None
+    out = {}
+    for ins in xref._disasm().disasm(im.bytes(b, e - b), 0x140000000 + b):
+        m = re.search(r"\[rip \+ (0x[0-9a-f]+)\]", ins.op_str)
+        if ins.mnemonic == "lea" and m:
+            t = ins.address + ins.size + int(m.group(1), 16) - 0x140000000
+            if VTABLES[0] <= t < VTABLES[1]:
+                vt = t
+        m = re.match(r"qword ptr \[r\w+ \+ r\w+ \+ (0x[0-9a-f]+|8)\], r\w+$", ins.op_str)
+        if ins.mnemonic == "mov" and m and vt is not None:
+            out[(int(m.group(1), 0) - 8) // 8] = vt
+            vt = None
+    return names, out
+
+
+def messages():
+    im = img()
+    ents = [im.cstr(im.ptr_rva(a)) for a in range(MESSAGES_BEGIN, MESSAGES_END, 8)]
+    msgs = []
+    for i, s in enumerate(ents):
+        if s == "":
+            continue
+        if i + 1 < len(ents) and ents[i + 1] == "":
+            msgs.append([s])
+        else:
+            msgs[-1].append(s)
+    return msgs
+
+
+def main():
+    what = sys.argv[1]
+    if what == "behaviours":
+        im = img()
+        names, vts = behaviours()
+        for i, n in enumerate(names):
+            v = vts.get(i)
+            slots = " ".join(f"{im.ptr_rva(v + 8 * k):x}" for k in (2, 3, 5, 6)) if v else "-"
+            print(f"{i:2d} {n:28s} {v or 0:x} {slots}")
+    elif what == "messages":
+        for m in messages():
+            print(" ".join(m))
+    else:
+        sys.exit(f"unknown table {what}")
+
+
+if __name__ == "__main__":
+    main()
