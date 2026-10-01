@@ -129,7 +129,10 @@ Clips loadClips(const std::string& clipinfo, const std::string& clipsets) {
 
 // The networks a task in the ped's task slot plays (ped.mrf b9fcbe75, port-gta move_ped.h setTaskNetwork), by
 // network definition id (joaat of the .mrf name, mvparams.spec mv_create).
-const std::map<uint32_t, const char*> kTaskNetworks = {{0x3138e83f, "taskjump"}, {0x8ec81d4a, "taskswapweapon"}};
+const std::map<uint32_t, const char*> kTaskNetworks = {{0x3138e83f, "taskjump"},
+                                                       {0x8ec81d4a, "taskswapweapon"},
+                                                       {0x8d0e389d, "generictask"},
+                                                       {0x5b8e8321, "taskmeleeactionresult"}};
 
 struct In {
   size_t index;  // record index (call order across hooks)
@@ -192,16 +195,17 @@ std::vector<In> inputs(const ts::Recording& rec) {
   auto taskCaller = [&](const ts::Call& c) {
     return (caller(c) >= 0x19d0000 && caller(c) < 0x19e4000) || (caller(c) >= 0x1ba9e80 && caller(c) < 0x1bad180);
   };
-  // The player's network players' definitions by creation (addresses are reused).
+  // The player's network players by creation: address -> record index -> definition. Addresses are reused
+  // (sync_jump d5f6448: pedmotion's onfoothuman, then generictask at 353).
   std::map<uint64_t, std::map<size_t, uint32_t>> defs;
   for (const char* h : {"mv_create", "mv_create_generic"})
     for (auto& c : rec.calls(h)) defs[ts::at<uint64_t>(c.post_dump("np"), 0)][ix(c)] = id(c);
-  auto defOf = [&](uint64_t n, const ts::Call& c) -> uint32_t {
+  // The creation of network player n current at record index i, {index, definition}; {SIZE_MAX, 0} for one created
+  // before the recording.
+  auto created = [&](uint64_t n, size_t i) -> std::pair<size_t, uint32_t> {
     if (auto d = defs.find(n); d != defs.end())
-      if (auto it = d->second.upper_bound(ix(c)); it != d->second.begin()) return std::prev(it)->second;
-    std::fprintf(stderr, "frame %llu: network player %llx was not created by the player\n", (unsigned long long)c.frame,
-                 (unsigned long long)n);
-    std::abort();
+      if (auto it = d->second.upper_bound(i); it != d->second.begin()) return *std::prev(it);
+    return {SIZE_MAX, 0};
   };
   // An onfoothuman call goes to its helper's network player: the one of the helper's last SetFloat before the call,
   // or of its first (a new motion task reads its network before it first sends to it). gate_turns 1719: the old task
@@ -213,11 +217,9 @@ std::vector<In> inputs(const ts::Recording& rec) {
         if (x.id == def.id && def.phase == 0 && def.label == "npo") return x.addr;
     std::abort();
   };
-  std::set<uint64_t> ofhNps;
-  std::map<uint64_t, uint32_t> taskNps;     // task network player -> its definition
   std::map<uint64_t, uint64_t> taskHelper;  // task network player -> helper
   for (auto& c : rec.calls("mv_float")) {
-    if (ofhCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c), ofhNps.insert(npo(c));
+    if (ofhCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c);
     if (taskCaller(c)) nps[c.pre_regs().rcx][ix(c)] = npo(c), taskHelper[npo(c)] = c.pre_regs().rcx;
   }
   // The insert's request is the helper; it holds the new network player from then on (gate_jump 4652: the forced
@@ -316,13 +318,10 @@ std::vector<In> inputs(const ts::Recording& rec) {
   for (auto& c : rec.calls("mv_tasknet"))
     if (c.pre_regs().rcx == move) {
       const uint64_t n = c.pre_regs().rdx;
-      if (n) {
-        const uint32_t d = defOf(n, c);
-        if (!kTaskNetworks.count(d) || ofhNps.count(n) || taskNps.emplace(n, d).first->second != d) {
-          std::fprintf(stderr, "frame %llu: task network player %llx plays network %08x\n", (unsigned long long)c.frame,
-                       (unsigned long long)n, d);
-          std::abort();
-        }
+      if (const uint32_t d = created(n, ix(c)).second; n && !kTaskNetworks.count(d)) {
+        std::fprintf(stderr, "frame %llu: task network player %llx plays network %08x\n", (unsigned long long)c.frame,
+                     (unsigned long long)n, d);
+        std::abort();
       }
       v.push_back({ix(c), c.frame, 13, uint32_t(c.pre_regs().r9), c.pre_regs().xmm_f(2), false, 0, false, n});
     }
@@ -358,12 +357,16 @@ std::vector<In> inputs(const ts::Recording& rec) {
   // A network player is created (kind 9 onfoothuman, 11 pedmotion) before its first input or insert; a motion network
   // set is a new pedmotion, whose CTaskMotionPed may reuse an earlier one's address (gate_jump 875).
   std::vector<In> out;
-  std::set<uint64_t> seen, seenPm;
+  std::set<std::pair<uint64_t, size_t>> seen;  // network players by creation
+  std::set<uint64_t> seenPm;
   for (auto& x : v) {
     if (x.kind == 12) seenPm.erase(x.pmh);
     if (x.pm && seenPm.insert(x.pmh).second) out.push_back({x.index, x.frame, 11, 0, 0, false, 0, true, 0, x.pmh});
-    if ((!x.pm || x.kind == 10) && x.kind != 8 && x.np && seen.insert(x.np).second)
-      out.push_back({x.index, x.frame, 9, 0, 0, false, 0, false, x.np, 0, taskNps.count(x.np) ? taskNps.at(x.np) : 0});
+    if ((!x.pm || x.kind == 10) && x.kind != 8 && x.np) {
+      const auto [at, def] = created(x.np, x.index);
+      if (seen.insert({x.np, at}).second)
+        out.push_back({x.index, x.frame, 9, 0, 0, false, 0, false, x.np, 0, kTaskNetworks.count(def) ? def : 0});
+    }
     out.push_back(x);
   }
   return out;
@@ -401,7 +404,8 @@ struct Player {
   const Networks& nets;
   std::map<uint64_t, std::map<uint32_t, uint32_t>> bound;
   std::vector<std::unique_ptr<gta::mv::Instance>> aims;
-  std::map<uint64_t, std::unique_ptr<gta::mv::Instance>> ofh;
+  std::vector<std::unique_ptr<gta::mv::Instance>> ofhAll;  // a replaced network player still plays in a leaving state
+  std::map<uint64_t, gta::mv::Instance*> ofh;               // by address
   std::vector<std::unique_ptr<gta::mv::Instance>> pmsAll;  // a replaced pedmotion still plays in a leaving state
   std::map<uint64_t, gta::mv::Instance*> pms;              // by CTaskMotionPed helper
   gta::mv::Instance ped;
@@ -415,9 +419,13 @@ struct Player {
     switch (x.kind) {
       case 9: {
         auto& b = bound[x.np] = kWeaponBindings;
-        ofh[x.np] = std::make_unique<gta::mv::Instance>(
-            x.def ? nets.tasks.at(x.def) : nets.ofh,
-            [&c = clips, &b](uint32_t var, uint32_t clip) -> const gta::mv::ClipData* { return c.get(b, var, clip); });
+        ofh[x.np] = ofhAll
+                        .emplace_back(std::make_unique<gta::mv::Instance>(
+                            x.def ? nets.tasks.at(x.def) : nets.ofh,
+                            [&c = clips, &b](uint32_t var, uint32_t clip) -> const gta::mv::ClipData* {
+                              return c.get(b, var, clip);
+                            }))
+                        .get();
         return;
       }
       case 11:
