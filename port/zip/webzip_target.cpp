@@ -255,10 +255,10 @@ void FallbackTarget(const TargetingCtx& t, ZipEntry& e, TargetingFlags& fl, FanQ
         uint8_t useB;
         if (ang > 15.0f && hitB && hitA) {
           if (RandBitClear(rng)) {
+            // 0x114ec21: the left id keeps its value (no idL = idA store on this path).
             R = B;
             idR = idB;
             L = A;
-            idL = idA;
             haveR = 1;
             haveL = 1;
             done = true;
