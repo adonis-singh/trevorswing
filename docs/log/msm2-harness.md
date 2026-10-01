@@ -13,7 +13,7 @@
   harness/record_testset.py >> data/scratch/harness/testset.log 2>&1; and break; sleep 60; end'`. A run
   that dies resumes with its own specs (testset.new/spec_blobs.json); a session failing its check is
   recorded up to 3 times (7905de6), and so is a session whose recording raises, except on a hook FATAL
-  (d758356, msm2.HookFatal). Kill the recorder only while the log's last line is "msm2 lock: waiting/held by".
+  (d758356, msm2.HookFatal). Kill the recorder only while the log's last line is "<instance> lock: waiting/held by".
 - Instances (engine-ambient, 71b2989/7a52558): MSM2_INSTANCE=msm2|msm2b, each with its own tmux session, lock,
   prefix (~/Games/prefixes/msm2b is a copy), control port and hook log; version.dll is shared (replace it with
   mv, a running game maps it). The recorder can run on msm2b (MSM2_INSTANCE=msm2b; zip_wall of the 17:27 set was).

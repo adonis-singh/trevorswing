@@ -176,17 +176,17 @@ def try_lock(owner, second=False):
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     ahead = queue_ahead(owner, second)
     if ahead:
-        print(f"msm2 lock: waiting behind {ahead}")
+        print(f"{INSTANCE} lock: waiting behind {ahead}")
         return False
     try:
         LOCK.mkdir()
     except FileExistsError:
         if not (LOCK / "owner").exists():  # another owner between mkdir and writing its owner file
-            print("msm2 lock is being taken")
+            print(f"{INSTANCE} lock is being taken")
             return False
         age = time.time() - (LOCK / "owner").stat().st_mtime
         if age < STALE_S or game_running():
-            print(f"msm2 lock held by {lock_owner()[0]} for {age / 60:.0f} min")
+            print(f"{INSTANCE} lock held by {lock_owner()[0]} for {age / 60:.0f} min")
             return False
         print(f"removing stale lock of {lock_owner()[0]} ({age / 60:.0f} min old, no game running)")
         unlock(force=True)
@@ -194,7 +194,7 @@ def try_lock(owner, second=False):
     now = time.time()
     (LOCK / "owner").write_text(f"{owner}\n{now:.0f} {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}\n")
     (QUEUE / owner).unlink()
-    print(f"msm2 lock taken by {owner}")
+    print(f"{INSTANCE} lock taken by {owner}")
     return True
 
 
@@ -211,15 +211,15 @@ def unlock(force=False):
     for f in LOCK.iterdir():
         f.unlink()
     LOCK.rmdir()
-    print("msm2 lock released")
+    print(f"{INSTANCE} lock released")
 
 
 def require_lock():
     me = os.environ.get("MSM2_OWNER")
     assert me, "set MSM2_OWNER=<workstream> after `msm2.py lock <workstream>`"
-    assert LOCK.is_dir(), f"msm2 lock not held; run `msm2.py lock {me}` first"
+    assert LOCK.is_dir(), f"{INSTANCE} lock not held; run `msm2.py lock {me}` first"
     owner = lock_owner()[0]
-    assert owner == me, f"msm2 lock is held by {owner}, not {me}"
+    assert owner == me, f"{INSTANCE} lock is held by {owner}, not {me}"
 
 
 def start(extra=()):
