@@ -242,6 +242,51 @@ hook veh_control dbbf90
 # the vehicle at intelligence +0x2b0 and its intelligence (+0x768 count, 0xf68237), from the intelligence step 0xf68200
   pre oveh [[rcx+0xc10]+0x2b0] 0x2000
   pre ointel [[[rcx+0xc10]+0x2b0]+0xc10] 0x800
+# .data pages veh-drive-16's calls read (tse_vehphys_replay --touched/--missing), among them the thread-safe static
+# guard 0x4360248 read at 0xdd463d
+  pre d248e000 img+0x248e000 0x1000
+  pre d286b000 img+0x286b000 0x1000
+  pre d28b5000 img+0x28b5000 0x1000
+  pre d28c9000 img+0x28c9000 0x1000
+  pre d28d2000 img+0x28d2000 0x1000
+  pre d2944000 img+0x2944000 0x1000
+  pre d29a8000 img+0x29a8000 0x1000
+  pre d29c7000 img+0x29c7000 0x1000
+  pre d29cb000 img+0x29cb000 0x1000
+  pre d2e1d000 img+0x2e1d000 0x1000
+  pre d2e91000 img+0x2e91000 0x1000
+  pre d2e97000 img+0x2e97000 0x1000
+  pre d2fbc000 img+0x2fbc000 0x1000
+  pre d3d7d000 img+0x3d7d000 0x1000
+  pre d3d8f000 img+0x3d8f000 0x1000
+  pre d3dd8000 img+0x3dd8000 0x1000
+  pre d3e0a000 img+0x3e0a000 0x1000
+  pre d3e31000 img+0x3e31000 0x1000
+  pre d3ed6000 img+0x3ed6000 0x1000
+  pre d4197000 img+0x4197000 0x1000
+  pre d42e1000 img+0x42e1000 0x1000
+  pre d42e2000 img+0x42e2000 0x1000
+  pre d42e6000 img+0x42e6000 0x1000
+  pre d42f3000 img+0x42f3000 0x1000
+  pre d434a000 img+0x434a000 0x1000
+  pre d4352000 img+0x4352000 0x1000
+  pre d435f000 img+0x435f000 0x1000
+  pre d4360000 img+0x4360000 0x1000
+  pre d4437000 img+0x4437000 0x1000
+  pre d443a000 img+0x443a000 0x1000
+  pre d4445000 img+0x4445000 0x1000
+  pre d4448000 img+0x4448000 0x1000
+  pre d4468000 img+0x4468000 0x1000
+  pre d4469000 img+0x4469000 0x1000
+  pre d44c1000 img+0x44c1000 0x1000
+  pre d44c3000 img+0x44c3000 0x1000
+  pre d4713000 img+0x4713000 0x1000
+  pre d4714000 img+0x4714000 0x1000
+  pre d471d000 img+0x471d000 0x1000
+  pre d471e000 img+0x471e000 0x1000
+  pre d479f000 img+0x479f000 0x1000
+  pre d481d000 img+0x481d000 0x1000
+  pre d5121000 img+0x5121000 0x1000
   post veh @rcx 0x2000
   post col [@rcx+0x14c0] 0x400
   post w0 [[@rcx+0xc30]] 0x300
