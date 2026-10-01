@@ -74,6 +74,17 @@ struct AirTrickEnv {
 bool TransitionAirTrick(const state::TransitionManager& tm, const state::SwingJumpData& desc, float f9c, bool force,
                         uint8_t fa0, uint32_t typeId, AirTrickEnv& env);
 
+struct TrickSlotEnv {
+  // [tm] vf +0x808 (desc, f9c, force, fa0): TransitionAirTrick 0x1133780.
+  virtual bool AirTrick(const state::SwingJumpData& desc, float f9c, bool force, uint8_t fa0) = 0;
+};
+
+// HeroStateJumpLocal vf32 0x12ea7a0 (driver, fa0), the trick slot of the Jump family's CheckTransitions: with
+// processor vf28 >= 0.65, time in state >= 0.05 (both false on NaN) and !(4 > mover +0x6e0), TM +0x808 with the
+// SwingJumpData defaults, +0x0c = driver +0x354 (jump type) and +0x18 = driver +0x24c (gravity), f9c 0, no force.
+bool JumpTrickSlot(uint32_t jumpType, float gravity, float procVf28, float timeInState, float moverHeight, uint8_t fa0,
+                   TrickSlotEnv& env);
+
 // HeroTrickConfig chain entry (TrickModeData, 0xc0 bytes): clip name hashes. Field names follow the order the
 // processor uses them (configs/hero/hero_trickconfig_*.config).
 struct TrickModeData {
@@ -259,5 +270,10 @@ bool AirTrickLeave(const AirTrickLocal& d, int32_t trickDir, uint32_t fallAnim, 
 void TrickClips(AirTrickProcessor& p, const HeroTrickConfig& cfg, TrickClipEnv& env);
 // 0x12c30d0 (processor, trick): starts chain trick `trick` (4..7).
 void ChainTrick(AirTrickProcessor& p, int32_t trick, const HeroTrickConfig& cfg, TrickClipEnv& env);
+
+// The AirTrick2 batch 0x12c2840 per processor: dt = frame dt * +0x18, HeroStateJump batch A 0x12df410, TrickDirection,
+// TrickClips, then in phases 2 and 4 with the graph the layer rate 0x28ce590(graph, rate, 0) of this function:
+// 1 + 0.2 * clamp((dirTime - 1) * 0.4, 0, 1). False in the other phases.
+bool TrickPoseRate(const AirTrickProcessor& p, float* rate);
 
 }  // namespace msm2::abilities

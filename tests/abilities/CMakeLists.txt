@@ -14,3 +14,9 @@ target_include_directories(abilities_wings_host PRIVATE ${TS_HOST} ${PROJECT_SOU
 difftest(abilities_air_tricks air_tricks_test.cpp)
 difftest(abilities_tminput_host tminput_host_test.cpp ${TS_HOST}/tminput.cpp)
 target_include_directories(abilities_tminput_host PRIVATE ${TS_HOST})
+
+# Oracle: the original Jump vf32 trick slot 0x12ea7a0 and AirTrick2 batch 0x12c2840 vs port/abilities/air_tricks.cpp
+# (JumpTrickSlot, TrickPoseRate) on random cases (needs the game files).
+add_executable(abilities_air_tricks_oracle air_tricks_oracle.cpp ${PROJECT_SOURCE_DIR}/tests/math/pe.cpp)
+target_link_libraries(abilities_air_tricks_oracle PRIVATE msm2port)
+add_test(NAME abilities_air_tricks_oracle COMMAND abilities_air_tricks_oracle)

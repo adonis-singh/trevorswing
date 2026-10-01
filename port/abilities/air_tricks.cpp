@@ -376,4 +376,22 @@ bool AirTrickLeave(const AirTrickLocal& d, int32_t trickDir, uint32_t fallAnim, 
   return true;
 }
 
+bool JumpTrickSlot(uint32_t jumpType, float gravity, float procVf28, float timeInState, float moverHeight, uint8_t fa0,
+                   TrickSlotEnv& env) {
+  if (!(procVf28 >= F(0x3f266666))) return false;     // 0.65
+  if (!(timeInState >= F(0x3d4ccccd))) return false;  // 0.05
+  if (4.0f > moverHeight) return false;
+  state::SwingJumpData desc;
+  desc.f0c = jumpType;
+  desc.gravity = gravity;
+  return env.AirTrick(desc, 0.0f, false, fa0);
+}
+
+bool TrickPoseRate(const AirTrickProcessor& p, float* rate) {
+  if (((uint8_t)(p.phase.value - 2) & 0xfd) != 0) return false;
+  const float k = fmin_sse(fmax_sse((p.dirTime - 1.0f) * F(0x3ecccccd), 0.0f), 1.0f);  // 0.4
+  *rate = k * F(0x3e4cccd0) + 1.0f;                                                 // 0.2
+  return true;
+}
+
 }  // namespace msm2::abilities
