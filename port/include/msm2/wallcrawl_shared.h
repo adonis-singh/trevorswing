@@ -165,7 +165,7 @@ struct SharedWorld {
   virtual Vec3 MoverFwd() = 0;                    // mover +0x680
   virtual float Dt() = 0;                         // State_Dt 0x29ba820
   virtual void AnimRate(float r) = 0;             // 0x28ce590(graph, r, 0)
-  virtual float LayerLength() = 0;                // 0x28cc530(graph)
+  virtual float LayerRootSpeed() = 0;             // 0x28cc530(graph): layer 0's clip root distance / duration
   // ---- HeroStateWallCrawlIdle
   // AnimControllerComponent (assumed present): first instance of its layers 0 and 0x17; [inst], inst +0x3d0.
   virtual bool ControllerClip(uint32_t* anim, Vec3* f3d0) = 0;

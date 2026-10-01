@@ -238,7 +238,7 @@ void MoveSharedRate(MoveShared& s, SharedWorld& w) {
     w.GraphVar(0x16753237, s.rate);
   } else if (s.kind == 3) {
     Vec3 v = w.MoverVelocity();
-    sf len = fmax_sse(sf(w.LayerLength()), sf(F(0x3dcccccd)));
+    sf len = fmax_sse(sf(w.LayerRootSpeed()), sf(F(0x3dcccccd)));
     float speed = Speed(v, true);
     w.AnimRate(float(fmin_sse(fmax_sse(sf(speed) / len, sf(0.0f)), sf(s.maxRate))));
   }

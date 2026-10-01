@@ -1012,7 +1012,7 @@ struct PortWorld : SharedWorld {
     return a.dt;
   }
   void AnimRate(float r) override { log.add(kRate, W(fb(r), 0u)); }
-  float LayerLength() override {
+  float LayerRootSpeed() override {
     log.add(kLen);
     return a.len;
   }

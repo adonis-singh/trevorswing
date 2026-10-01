@@ -288,6 +288,13 @@ struct Core {
         return toRoot(anim.rootMotion(*c, 0.0f, c->Time()));
     }
     bool graphA8() { return graph.NearEnd(0.0f, 0); }
+    // 0x28cc530: layer 0's root speed, the length of its clip's root translation over [0, duration - 1e-4] divided
+    // by the duration; 0 without a clip or with a duration of at most 1e-4.
+    float layerRootSpeed() const {
+        const ag::Instance* c = graph.Current(0);
+        if (!c || !(c->duration > 1e-4f)) return 0.0f;
+        return msm2::Len(anim.rootMotion(*c, 0.0f, std::fmin(c->duration - 1e-4f, 1e6f)).t) / c->duration;
+    }
 
     // ---- inputs ------------------------------------------------------------------------------------------
     wc::TransInput transInput() {
@@ -740,7 +747,7 @@ struct SharedW final : wc::SharedWorld {
     Vec3 MoverFwd() override { return m.mover.fwd; }
     float Dt() override { return m.f->dt; }
     void AnimRate(float r) override { m.graph.SetRate(r, 0); }
-    float LayerLength() override { return m.graph.LayerDuration(0); }
+    float LayerRootSpeed() override { return m.layerRootSpeed(); }
     bool ControllerClip(uint32_t* a, Vec3* f3d0) override {
         const ag::Instance* c = m.controller();
         if (!c) return false;
