@@ -454,6 +454,89 @@ struct EnterEnv final : WingsEnterEnv {
   }
 };
 
+// Glide entry (0x1120960 / 0x1138ee0). root is ww_transition or a ww_intest call; the input test's callees
+// are its kids.
+struct TransitionEnv final : WingsTransitionEnv {
+  const st::Node& root;
+  FrameEnv& fe;
+  ts::Checker& chk;
+  std::vector<uint8_t> comp;
+  TransitionEnv(const st::Node& root, FrameEnv& fe, ts::Checker& chk) : root(root), fe(fe), chk(chk) {}
+  void need(bool ok, const char* what) {
+    if (ok) return;
+    std::fprintf(stderr, "frame %llu: glide entry %s differs from the recording\n", (unsigned long long)root.frame,
+                 what);
+    std::abort();
+  }
+  const st::Node& intest() { return root.name() == "ww_intest" ? root : fe.step("ww_intest"); }
+  const st::Node& request() { return fe.step("ww_ssmreq"); }
+  int GameSetting(uint32_t id) override {
+    const st::Node& k = fe.frame_next("ww_setting");
+    chk.eq_u32(id, st::load<uint32_t>(k.pre_dump("id")), "glide setting id", root.frame);
+    return int(k.post_regs().rax & 0xff);
+  }
+  int InputMode() override { return st::load<int32_t>(intest().pre_dump("gmode")); }
+  bool ButtonTap(uint32_t action, float window) override {
+    const st::Node& k = fe.frame_next("ww_btntap");
+    chk.eq_u32(action, uint32_t(k.pre_regs().rdx), "glide tap action", root.frame);
+    fe.same_f("glide_tap_window", window, k.pre_regs().xmm_f(2));
+    return FrameEnv::ret_bool(k);
+  }
+  bool ButtonPressed(uint32_t action, float window) override {
+    const st::Node& k = fe.frame_next("ww_button");
+    chk.eq_u32(action, uint32_t(k.pre_regs().rdx), "glide press action", root.frame);
+    fe.same_f("glide_press_window", window, k.pre_regs().xmm_f(2));
+    return FrameEnv::ret_bool(k);
+  }
+  bool ButtonHeld(uint32_t action) override {
+    const st::Node& k = fe.frame_next("ww_btnheld");
+    chk.eq_u32(action, uint32_t(k.pre_regs().rdx), "glide held action", root.frame);
+    return FrameEnv::ret_bool(k);
+  }
+  void ConsumeButton(uint32_t action) override {
+    const st::Node& k = fe.frame_next("fd_1056b90");
+    chk.eq_u32(action, uint32_t(k.pre_regs().rdx), "glide consume action", root.frame);
+  }
+  int AirState() override {
+    const st::Node* k = fe.frame_next_opt("ww_findcomp");
+    if (!k) k = &fe.frame_next("ww_findcomp2");
+    if (k->post_regs().rax == 0) return 0;
+    auto c = k->post_dump("comp");
+    comp.assign(c.begin(), c.end());
+    const uint64_t vt = st::load<uint64_t>(c) - fe.img;
+    if (vt == 0x5452698) return 1;              // HeroStateAirDodge
+    if (vt == 0x5454c48 || vt == 0x5446ac8) return 2;  // HeroStateFall, HeroStateJump
+    std::fprintf(stderr, "frame %llu: air state vtable %llx not known\n", (unsigned long long)root.frame,
+                 (unsigned long long)vt);
+    std::abort();
+  }
+  float AirStateTime() override { return fe.frame_next("ww_timein").post_regs().xmm_f(0); }
+  float AirStateAirTime() override {
+    const float a = st::load<float>(comp, 0x3a8), b = st::load<float>(comp, 0x3a4);
+    return a > 0.0f ? fmin_sse(a, b) : b;
+  }
+  bool NearGround(float a, float b) override {
+    const st::Node& k = fe.frame_next("ww_nearground");
+    fe.same_f("glide_near_a", a, k.pre_regs().xmm_f(0));
+    fe.same_f("glide_near_b", b, k.pre_regs().xmm_f(1));
+    return FrameEnv::ret_bool(k);
+  }
+  bool PushVolume() override { return fe.frame_next("ww_pushvol").post_regs().rax != 0; }
+  bool UpdraftVolume() override { return fe.frame_next("ww_updvol").post_regs().rax != 0; }
+  const uint8_t* Mover() override { return root.pre_dump("mover").data(); }
+  const uint8_t* Abilities() override { return intest().pre_dump("abil").data(); }
+  float SwingTracker3f8() override { return st::load<float>(root.pre_dump("trk")); }
+  Vec3 MoverVelocity() override { return st::load<Vec3>(request().pre_dump("data"), 0x28); }
+  bool RequestGlide(const WingsEnterData& a) override {
+    const st::Node& k = fe.frame_next("ww_ssmreq");
+    need(k.pre_regs().rdx == fe.img + 0xb25ffc0, "state class");
+    auto m = k.pre_dump("data");
+    chk.eq_u32(a.u8(4), m[4], "glide data size", root.frame);
+    chk.eq_bytes({a.b + 0x21, 0x44 - 0x21}, m.subspan(0x21, 0x44 - 0x21), "glide data", root.frame);
+    return FrameEnv::ret_bool(k);
+  }
+};
+
 struct ExitEnv final : WingsExitEnv {
   const st::Node& c;
   FrameEnv& fe;
@@ -648,7 +731,9 @@ int main(int argc, char** argv) {
                         "zip_tm_webzip", "fn_110c8a0", "TM_TransitionSwingCorner", "ww_airtrick",
                         "TM_TransitionJump", "fn_11210b0", "fn_1110150", "TM_TransitionWallRun", "fn_112ede0",
                         "fn_1130c50", "fn_110dd50", "ww_tm668", "fn_1107910", "fn_11076e0", "TM_TransitionFall",
-                        "fn_f30f70", "fn_f37b80", "fn_f2f010", "hero_request_transition"});
+                        "fn_f30f70", "fn_f37b80", "fn_f2f010", "hero_request_transition", "ww_intest",
+                        "ww_transition", "ww_setting", "ww_btntap", "ww_btnheld", "ww_findcomp", "ww_findcomp2",
+                        "ww_timein", "ww_nearground", "ww_ssmreq"});
     const bool calls = rec.hook_by_name("ww_axis") != nullptr;
     const bool probes = rec.hook_by_name("ww_getres") != nullptr;
     if (!calls) std::printf("%s: no step callee hooks in spec, whole frames and engine-facing steps skipped\n", dir.c_str());
@@ -799,6 +884,36 @@ int main(int argc, char** argv) {
         exits++;
       }
     std::printf("%s: %d exits\n", st::session_name(dir).c_str(), exits);
+    int intests = 0, intest_true = 0, transitions = 0, glides = 0;
+    if (rec.hook_by_name("ww_ssmreq")) {
+      const WingsuitGlideLocal none{};
+      for (auto* c : tree.calls("ww_intest")) {
+        const auto tm = st::load<state::TransitionManager>(c->pre_dump("tm"));
+        FrameEnv fe(*c, rec.image_base, none, {}, chk);
+        TransitionEnv te(*c, fe, chk);
+        const bool r = WingsInputTest(tm, (c->pre_regs().rdx & 0xff) != 0, te);
+        chk.eq_u32(uint32_t(r), uint32_t(c->post_regs().rax & 0xff), "ww_intest result", c->frame);
+        intests++;
+        intest_true += r;
+      }
+      for (auto* c : tree.calls("ww_transition")) {
+        auto tm = st::load<state::TransitionManager>(c->pre_dump("tm"));
+        const auto& R = c->pre_regs();
+        const Vec3 vel = R.r8 ? st::load<Vec3>(c->pre_dump("vel")) : Vec3{};
+        const float arg = R.r9 ? st::load<float>(c->pre_dump("arg")) : 0.0f;
+        FrameEnv fe(*c, rec.image_base, none, {}, chk);
+        TransitionEnv te(*c, fe, chk);
+        const bool r = WingsTransition(tm, uint32_t(R.rdx), R.r8 ? &vel : nullptr, R.r9 ? &arg : nullptr,
+                                       st::load<uint32_t>(c->pre_dump("stk"), 0x28), te);
+        chk.eq_bytes({reinterpret_cast<const uint8_t*>(&tm), sizeof tm}, c->post_dump("tm").subspan(0, sizeof tm),
+                     "ww_transition tm", c->frame);
+        chk.eq_u32(uint32_t(r), uint32_t(c->post_regs().rax & 0xff), "ww_transition result", c->frame);
+        transitions++;
+        glides += r;
+      }
+    }
+    std::printf("%s: %d glide input tests (%d true), %d glide transitions (%d entered)\n",
+                st::session_name(dir).c_str(), intests, intest_true, transitions, glides);
     int issues = 0;
     if (probes)
       for (auto* c : tree.calls("ww_issue")) {

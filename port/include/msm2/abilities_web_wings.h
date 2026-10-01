@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "msm2/math.h"
+#include "msm2/state_air.h"
 
 namespace msm2::abilities {
 
@@ -323,5 +324,36 @@ struct WingsCheckEnv {
 
 // 0x14378d0 HeroStateWingsuitGlideLocal::CheckTransitions; true when a transition was taken.
 bool WingsCheckTransitions(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsCheckEnv& env);
+
+// Glide entry from the air and swing states: HeroTransitionManager vf +0x468 TransitionWingsuitGlide 0x1120960,
+// its button/height/air-time test 0x1138ee0 and the deploy velocity 0x1135b90. TM fields read: +0x740/+0x748
+// camera forward, +0x79c stick, +0x7a8 hero velocity, +0x7c4, +0x7d0, +0x7ec, +0x7ff, +0x801, +0x802,
+// +0xae0, +0xae5, +0xb01, +0xb1d; written on failure +0xae0, +0xae4, on success +0xae6, +0xaec.
+struct WingsTransitionEnv {
+  virtual int GameSetting(uint32_t id) = 0;                       // 0x3603cd0(.data 0xb6c9270, &id)
+  virtual int InputMode() = 0;                                    // .data 0xbae9018
+  virtual bool ButtonTap(uint32_t action, float window) = 0;      // 0x10569d0(cache, action, window, .data 0xc27a008, 0, 0)
+  virtual bool ButtonPressed(uint32_t action, float window) = 0;  // 0x1056720(cache, action, window, 0, 0)
+  virtual bool ButtonHeld(uint32_t action) = 0;                   // 0x1056910(cache, action, 1)
+  virtual void ConsumeButton(uint32_t action) = 0;                // 0x1056b90(cache, action, 0, 0, 0)
+  // Hero air state component (Actor_FindComponent type 0xb245e90): 0 none, 1 HeroStateAirDodge, 2 another.
+  virtual int AirState() = 0;
+  virtual float AirStateTime() = 0;     // State_TimeInState 0x3673d70
+  virtual float AirStateAirTime() = 0;  // vf +0xe0 (0x12dce10)
+  virtual bool NearGround(float a, float b) = 0;  // 0xf0c150(a, b, actor)
+  virtual bool PushVolume() = 0;                  // 0x102c150(tm+0x710)
+  virtual bool UpdraftVolume() = 0;               // 0x1024da0(tm+0x710, 0)
+  virtual const uint8_t* Mover() = 0;      // [[tm+0x658]+0xf8]: +0x278, +0x440, +0x444, +0x6e0
+  virtual const uint8_t* Abilities() = 0;  // [[tm+0x658]+0x128]+0xbaa4: 0x34-byte entries, state +0, flags +0x14
+  virtual float SwingTracker3f8() = 0;     // [[tm+0x658]+0x250]+0x3f8
+  virtual Vec3 MoverVelocity() = 0;        // mover vf +0x80
+  virtual bool RequestGlide(const WingsEnterData& a) = 0;  // SSM_RequestState 0x3676d30(HeroStateWingsuitGlide 0xb25ffc0)
+};
+bool WingsInputTest(const state::TransitionManager& tm, bool buffered, WingsTransitionEnv& env);
+void WingsDeployVelocity(const state::TransitionManager& tm, Vec3* vel, float* blend);
+// flags: bit 0 -> data +0x40, bit 1 buffered input, bit 2 -> +0x41 and +0x3c, bit 3 -> +0x42 (keep the mover
+// velocity), bit 4 ignores +0xae5, bit 5 anim 0xecdcf64e. arg > 0 skips the input and speed tests.
+bool WingsTransition(state::TransitionManager& tm, uint32_t flags, const Vec3* vel, const float* arg, uint32_t anim,
+                     WingsTransitionEnv& env);
 
 }  // namespace msm2::abilities

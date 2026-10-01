@@ -1,5 +1,7 @@
 #include "msm2/abilities_web_wings.h"
 
+#include "../math/sse.h"
+
 #include <cstring>
 #include <initializer_list>
 
@@ -1653,6 +1655,207 @@ bool WingsCheckTransitions(WingsuitGlideLocal& d, WingsFrameEnv& frame, WingsChe
   const bool b1 = d.u8(0x831) & 2;
   if (!env.Fall(d.v(0x530), b1 ? 0u : h, b1 ? 0xb75a633du : 0u, b1)) return false;
   if (b1) env.Tm113a520();
+  return true;
+}
+
+namespace {
+
+using state::TmGet;
+using state::TmSet;
+
+float MoverF(const uint8_t* m, uint32_t o) {
+  float v;
+  std::memcpy(&v, m + o, 4);
+  return v;
+}
+
+// 0x1048c50 on [[tm+0x658]+0x128]: entry k has flags bit 1 and state 0x1e or 0x25.
+bool AbilityBusy(const uint8_t* tab, uint32_t k) {
+  const uint8_t* e = tab + k * 0x34;
+  if (!(e[0x14] & 2)) return false;
+  uint32_t st;
+  std::memcpy(&st, e, 4);
+  return st == 0x1e || st == 0x25;
+}
+
+bool AbilitiesFree(WingsTransitionEnv& env) {
+  const uint8_t* t = env.Abilities();
+  const bool b13 = AbilityBusy(t, 0x13), be = AbilityBusy(t, 0xe), b6 = AbilityBusy(t, 6), b4 = AbilityBusy(t, 4),
+             b7 = AbilityBusy(t, 7);
+  return !b13 && !be && !b6 && !b4 && !b7;
+}
+
+// 0xf415c0 StickTurnDirection: the stick, bent away from reversing against the camera/travel blend.
+Vec3 StickTurn(const Vec3& camFwd, const Vec3& velDir, const Vec3& stick, uint8_t* reversed) {
+  using detail::fneg_bits;
+  const Vec3 mid = SlerpDir(camFwd, velDir, Sat(AngleBetween(camFwd, velDir) * F(0x3ff47645) - 1.0f));
+  const float ang = AngleBetween(stick, mid) * F(0x42652ee0);
+  *reversed = 0;
+  if (!(ang > 90.0f)) return stick;
+  if (ang >= 135.0f) {
+    const Vec3 neg = {fneg_bits(mid.x), fneg_bits(mid.y), fneg_bits(mid.z)};
+    *reversed = 1;
+    return SlerpDir(stick, neg, Sat((ang - 135.0f) * F(0x3cea0ea1)) * F(0x3f266666) + F(0x3eb33333));
+  }
+  const float d = (stick.x * mid.x + stick.y * mid.y) + stick.z * mid.z;
+  return Norm({stick.x - d * mid.x, stick.y - d * mid.y, stick.z - d * mid.z});
+}
+
+}  // namespace
+
+bool WingsInputTest(const state::TransitionManager& tm, bool buffered, WingsTransitionEnv& env) {
+  if (TmGet<uint32_t>(tm, 0xae0) != 0 && buffered) return true;
+  const float win = F(0x3e4ccccd);
+  bool press;
+  if (env.GameSetting(0x5a) == 1) {
+    press = env.InputMode() == 1 ? env.ButtonTap(0xa8f5e0e4, win) : env.ButtonPressed(0xa8f5e0e4, win);
+  } else {
+    const bool held = env.ButtonHeld(0xcd07a28);
+    const bool glide = env.InputMode() == 1 ? env.ButtonTap(0xa8f5e0e4, win) : env.ButtonHeld(0xa8f5e0e4);
+    press = held && glide;
+  }
+  if (TmGet<uint8_t>(tm, 0xb01)) return press && AbilitiesFree(env);
+  if (!press) return false;
+  bool ok = false;
+  const int st = env.AirState();
+  if (st != 0) {
+    const uint8_t f801 = TmGet<uint8_t>(tm, 0x801);
+    const float f7ec = TmGet<float>(tm, 0x7ec);
+    if ((tm.f802 & 1) && F(0x41f00000) >= f7ec) {
+      ok = false;
+    } else if (st == 1) {
+      if (!(tm.f802 & 2)) {
+        const uint8_t* m = env.Mover();
+        const float speed = MoverF(m, 0x6e0);
+        const float height = m[0x278] ? MoverF(m, 0x444) : F(0x7149f2ca);
+        const bool late = (f801 & 0x40) && !(F(0x41800000) >= f7ec);
+        ok = fmin_sse(height, speed) > (late ? F(0x41c00000) : F(0x41400000));
+      }
+    } else {
+      sf need = sf(F(0x3fa00000));
+      if (!(f801 & 0x40)) {
+        const float speed = MoverF(env.Mover(), 0x6e0);
+        const sf k = env.NearGround(F(0x41000000), F(0x41000000))
+                         ? sf(0.0f)
+                         : sf(1.0f) - sf(Ramp(speed, F(0x40000000), F(0x41000000)));
+        need = k * sf(F(0x3eb33333)) + sf(F(0x3ecccccd));
+      }
+      const float t = env.AirStateTime();
+      const float v = env.AirStateAirTime();
+      ok = t > F(0x3dcccccd) && sf(v) > need;
+    }
+  }
+  if (env.PushVolume()) ok = true;
+  if (env.UpdraftVolume()) return AbilitiesFree(env);
+  return ok && AbilitiesFree(env);
+}
+
+void WingsDeployVelocity(const state::TransitionManager& tm, Vec3* vel, float* blend) {
+  const sf vx = sf(tm.heroVel.x), vz = sf(tm.heroVel.z);
+  sf cx = sf(TmGet<float>(tm, 0x740)), cz = sf(TmGet<float>(tm, 0x748));
+  const sf ax = fabs_bits(vx), az = fabs_bits(vz);
+  const sf m = fmax_sse(ax, az);
+  sf hs;
+  {
+    const sf r = sf(1.0f) / m;
+    const sf z = r * vz, x = r * vx;
+    const sf l = sqrt_ss(z * z + x * x) * m;
+    hs = sf(0.0f) < m ? l : sf(0.0f);
+  }
+  const sf cm = fmax_sse(fmax_sse(fabs_bits(cz), sf(0.0f)), fabs_bits(cx));
+  if (cm > sf(0.0f)) {
+    const sf r = sf(1.0f) / cm;
+    const sf z = r * cz, x = r * cx;
+    const sf il = sf(1.0f) / sqrt_ss(z * z + x * x);
+    cx = il * x;
+    cz = il * z;
+  }
+  const Vec3 cam = {float(cx), 0.0f, float(cz)};
+  Vec3 dir;
+  Vec3 stick = tm.swingDirScale;
+  if (!(hs >= sf(F(0x3a83126f)))) {
+    dir = cam;
+  } else {
+    const sf dm = fmax_sse(fmax_sse(az, sf(0.0f)), ax);
+    if (dm > sf(0.0f)) {
+      const sf r = sf(1.0f) / dm;
+      const sf z = r * vz, x = r * vx;
+      const sf il = sf(1.0f) / sqrt_ss(z * z + x * x);
+      dir = {float(il * x), 0.0f, float(il * z)};
+    } else {
+      dir = {float(vx), 0.0f, float(vz)};
+    }
+    if (hs > sf(1.0f)) {
+      const sf sx = sf(stick.x), sz = sf(stick.z);
+      if (!(sz * vz + sx * vx >= sf(F(0x3f333333)))) {
+        const sf d = sz * cz + sx * cx;
+        if (!(d >= sf(0.0f))) {
+          const sf q = cz * cz + cx * cx;
+          const sf k = sf(F(0x26901d7d)) < fabs_bits(q) ? d / q : sf(0.0f);
+          const sf k2 = k + k;
+          stick.x = float(sx - k2 * cx);
+          stick.z = float(sz - k2 * cz);
+        }
+      }
+    }
+  }
+  uint8_t rev;
+  const Vec3 out = StickTurn(cam, dir, stick, &rev);
+  const sf t1 = Sat(sf(AngleBetween(cam, out)) * sf(F(0x4012ad5c)) - sf(F(0x3f4ccccc)));
+  const sf t2 = Sat(sf(AngleBetween(cam, dir)) * sf(F(0x4012ad5c)) - sf(F(0x3f4ccccc)));
+  const sf t = t2 * (sf(1.0f) - t1);
+  const Vec3 r = SlerpDir(dir, out, float(t));
+  const sf s = fmax_sse(hs, sf(0.5f));
+  *vel = {float(s * sf(r.x)), float(s * sf(r.y) + sf(tm.heroVel.y)), float(s * sf(r.z))};
+  *blend = t < sf(F(0x38d1b717)) ? 0.0f : 2.0f;
+}
+
+bool WingsTransition(state::TransitionManager& tm, uint32_t flags, const Vec3* vel, const float* arg, uint32_t anim,
+                     WingsTransitionEnv& env) {
+  const bool forced = arg && !(0.0f >= *arg);
+  auto fail = [&tm] {
+    TmSet<uint32_t>(tm, 0xae0, 0);
+    TmSet<uint8_t>(tm, 0xae4, 0);
+    return false;
+  };
+  if (!forced) {
+    if ((TmGet<uint32_t>(tm, 0x7c4) >> 30) & 1) return fail();
+    if (TmGet<uint8_t>(tm, 0xb1d)) return fail();
+    if ((tm.f7ff & 4) && !(tm.f7ff & 8)) return fail();
+  }
+  const uint8_t b2 = (flags >> 2) & 1, b3 = (flags >> 3) & 1;
+  const bool queued = TmGet<uint8_t>(tm, 0xae5) && !(flags & 0x10);
+  if (!forced && !WingsInputTest(tm, (flags >> 1) & 1, env) && !queued) return fail();
+  if (!(fabs_bits(MoverF(env.Mover(), 0x440)) >= F(0x3f400000)) && !forced) return fail();
+  Vec3 v;
+  float blend = 0.0f;
+  if (vel) {
+    v = *vel;
+  } else {
+    v = env.MoverVelocity();
+    if (!b3) WingsDeployVelocity(tm, &v, &blend);
+  }
+  WingsEnterData a{};
+  a.set<uint8_t>(4, 0x44);
+  a.set<uint8_t>(0x23, (tm.f7d0 >> 28) & 1);
+  uint32_t h = 0;
+  if (flags & 0x20) h = 0xecdcf64e;
+  if (anim) h = anim;
+  a.set<uint32_t>(0x24, h);
+  a.setv(0x28, v);
+  a.setf(0x34, arg ? *arg : 0.0f);
+  a.setf(0x38, blend);
+  if (b2) a.setf(0x3c, env.SwingTracker3f8());
+  a.set<uint8_t>(0x40, flags & 1);
+  a.set<uint8_t>(0x41, b2);
+  a.set<uint8_t>(0x42, b3);
+  if (!env.RequestGlide(a)) return false;
+  if (env.GameSetting(0x5a) == 1) {
+    TmSet<uint8_t>(tm, 0xae6, 1);
+    TmSet<uint32_t>(tm, 0xaec, 0x3f333333u);
+  }
+  env.ConsumeButton(0x5f911068);
+  env.ConsumeButton(0xa8f5e0e4);
   return true;
 }
 
