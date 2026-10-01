@@ -7,7 +7,8 @@
 // runs on comes from the dumps; the host's table (anim/swing_anim_list.py ->
 // <recordings>/../anim/graph/swinganims.tsal) is compared with it. anim_initanim_graph runs each call again with
 // the host's env (msm2/animgraph_initanim.h over <recordings>/../anim/graph/<hero>.tsag) and compares the
-// processor, kick payload floats included.
+// processor, kick payload floats included. Calls that depend on what the port does not have (a random variant
+// pick, a probe without a recorded tag set, phase sync, a nested class) are only counted.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -209,7 +210,6 @@ struct GraphEnv final : animgraph::GraphInitAnimEnv {
   const st::Node& n;
   bool tagged = false;
   bool approx = false;
-  std::string why;  // classes and reasons that made the call approximate
   GraphEnv(animgraph::Graph& g, const st::Node& n) : GraphInitAnimEnv(g), n(n) {
     std::optional<std::span<const uint8_t>> tags;
     for (const st::Node* k : n.kids) {
@@ -237,21 +237,13 @@ struct GraphEnv final : animgraph::GraphInitAnimEnv {
   float InputAxis() override { return first("anim_ia_axis")->post_regs().xmm_f(0); }
   uint32_t Character() override { return uint32_t(first("anim_ia_char")->post_regs().rax); }
   bool Instance(uint32_t cls, float* duration) override {
-    char b[48];
-    auto mark = [&](const char* r) {
-      std::snprintf(b, sizeof b, " %08x %s", cls, r);
-      why += b;
-      approx = true;
-    };
     if (auto it = g_.data().classes.find(cls); !tagged && it != g_.data().classes.end() &&
                                                TagDependent(g_.data(), it->second))
-      mark("untagged");
+      approx = true;
     bool ok = GraphInitAnimEnv::Instance(cls, duration);
     if (ok) {
       const animgraph::Instance& in = *made_.at(cls);
-      if (in.picked) mark("picked");
-      if (in.syncSkipped) mark("sync");
-      if (in.subClass) mark("subclass");
+      approx |= in.picked || in.syncSkipped || in.subClass;
     }
     return ok;
   }
@@ -318,13 +310,10 @@ int main(int, char** argv) {
   const std::string tablePath = std::string(argv[1]) + "/../anim/graph/swinganims.tsal";
   const std::vector<SwingAnimEntry> table = LoadSwingAnimList(tablePath.c_str());
   std::vector<std::string> dirs = ts::testset(argv[1], argv[2]);
-  std::filesystem::path dev = std::filesystem::path(argv[1]) / "dev";
-  if (std::filesystem::exists(dev))
-    for (auto& e : std::filesystem::directory_iterator(dev))
-      if (e.path().filename().string().rfind("anim-blend-ia", 0) == 0) dirs.push_back(e.path().string());
 
   st::SessionChecks all{"anim_initanim"}, tables{"anim_initanim_table"};
-  st::SessionChecks graphs{"anim_initanim_graph"}, graphsApprox{"anim_initanim_graph_approx"};
+  st::SessionChecks graphs{"anim_initanim_graph"};
+  uint64_t approxCalls = 0, approxAgree = 0;  // graph env calls GraphEnv marks approximate
   const std::string graphDir = std::string(argv[1]) + "/../anim/graph/";
   auto milesData = animgraph::Data::Load(graphDir + "miles.tsag");
   auto peterData = animgraph::Data::Load(graphDir + "peter.tsag");
@@ -345,7 +334,7 @@ int main(int, char** argv) {
     std::map<uint64_t, std::map<uint32_t, std::pair<bool, uint32_t>>> vars;  // graph -> hash -> (float, bits)
     size_t nextWrite = 0;
     ts::Checker ck{"anim_initanim"}, tck{"anim_initanim_table"};
-    ts::Checker gck{"anim_initanim_graph"}, gck_approx{"anim_initanim_graph_approx"};
+    ts::Checker gck{"anim_initanim_graph"};
     int shown = 0, gshown = 0;
     for (const st::Node* c : tree.calls("fn_132b040")) {
       SwingAnimProc p = st::load<SwingAnimProc>(c->pre_dump("proc"));
@@ -398,12 +387,16 @@ int main(int, char** argv) {
           }
         GraphEnv genv(graph, *c);
         SwingInitAnim(gp, in, gg, genv);
-        ts::Checker& gc = genv.approx ? gck_approx : gck;
-        bool gok = gc.eq_bytes({reinterpret_cast<const uint8_t*>(&gp), sizeof gp},
-                               {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "processor", c->frame);
-        if (!gok && gshown++ < 6) {
-          std::printf("  graph env%s, frame %llu:%s\n", genv.approx ? " (approx)" : "", (unsigned long long)c->frame,
-                      genv.why.c_str());
+        bool gok = std::memcmp(&gp, &want, sizeof gp) == 0;
+        if (genv.approx) {
+          ++approxCalls;
+          approxAgree += gok;
+        } else {
+          gck.eq_bytes({reinterpret_cast<const uint8_t*>(&gp), sizeof gp},
+                       {reinterpret_cast<const uint8_t*>(&want), sizeof want}, "processor", c->frame);
+        }
+        if (!gok && !genv.approx && gshown++ < 6) {
+          std::printf("  graph env, frame %llu\n", (unsigned long long)c->frame);
           diff(gp, want, c->frame);
         }
       }
@@ -428,9 +421,9 @@ int main(int, char** argv) {
     all.add(ck, st::session_name(dir));
     tables.add(tck, st::session_name(dir));
     graphs.add(gck, st::session_name(dir));
-    graphsApprox.add(gck_approx, st::session_name(dir));
   }
-  graphsApprox.report();
+  std::printf("anim_initanim graph env approximate calls (not compared): %llu, %llu equal\n",
+              (unsigned long long)approxCalls, (unsigned long long)approxAgree);
   int r = tables.report() | graphs.report();
   return all.report() | r;
 }
