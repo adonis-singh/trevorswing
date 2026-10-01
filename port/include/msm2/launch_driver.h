@@ -114,4 +114,21 @@ struct ProbeQueries {
 // forward sweeps (from P + (0, 2 + i, 0) along 16 * ExitDir, radius 0.25), +0x1b0 = 1.
 void ExitProbe(ZipToPointLaunchLocal& d, ProbeQueries& q);
 
+// Sounds and the fade object of 0x13aae70 / 0x13abba0. Sounds go through 0x2a3eea0(0xbb51c20, hash, owner
+// handle (0x29ba730), ...); SoundParam also sets the result's +0x138 = value and the 0x200 bits at +8/+0x18.
+struct DriverFx {
+  virtual bool ProcFlying() = 0;  // 0x13a0090(proc)
+  virtual void Sound(uint32_t hash) = 0;
+  virtual void SoundParam(uint32_t hash, uint32_t value) = 0;
+  virtual void Fade(uint32_t handle, float v) = 0;  // 0x2986730(handle) object: +0x270 = +0x274 = v when it resolves
+};
+
+// 0x13aae70: 0x44b4f26f once after the jump press (+0x3a4 bit 0), 0x656c004b with +0x138 = that bit once
+// within 12 m XZ of the target (+0x3a4 bit 1), 0x568f249b when +0x3a8 bit 7 is set and the processor is not
+// flying (clears the bit).
+void UpdateSounds(ZipToPointLaunchLocal& d, DriverFx& fx);
+
+// 0x13abba0 (global byte 0x99e8328 is 1): +0x380 += dt; Fade(+0x37c, 0.25 + 0.75 * Sat(+0x380 * 1.81818)).
+void UpdateFade(ZipToPointLaunchLocal& d, float dt, DriverFx& fx);
+
 }  // namespace msm2::launch

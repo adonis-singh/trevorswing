@@ -1,5 +1,6 @@
 // Point launch driver side: CheckTransitions 0x13a5ae0 exits, path block flags 0x13aa810, batch B 0x13a8b30
-// with Update 0x13aa320, path clear 0x13a9b50 and vf+0xd0 0x13a8810, exit probe 0x13ab030.
+// with Update 0x13aa320, path clear 0x13a9b50 and vf+0xd0 0x13a8810, exit probe 0x13ab030, sounds 0x13aae70,
+// fade 0x13abba0.
 #include "msm2/launch_driver.h"
 
 #include "msm2/launch_issue.h"
@@ -242,6 +243,27 @@ void ExitProbe(ZipToPointLaunchLocal& d, ProbeQueries& q) {
     d.ProbeHeight[i] = h;
   }
   d.F1b0 = 1;
+}
+
+void UpdateSounds(ZipToPointLaunchLocal& d, DriverFx& fx) {
+  if (!(d.F3a4 & 1) && d.PressTimer != F(0x7149f2ca)) {
+    fx.Sound(0x44b4f26f);
+    d.F3a4 |= 1;
+  }
+  if (!(d.F3a4 & 2) && 12.0f > d.TargetDistXZ) {
+    fx.SoundParam(0x656c004b, d.F3a4 & 1);
+    d.F3a4 |= 2;
+  }
+  if (int8_t(d.Flags3a8) < 0 && !fx.ProcFlying()) {
+    fx.Sound(0x568f249b);
+    d.Flags3a8 &= 0x7f;
+  }
+}
+
+void UpdateFade(ZipToPointLaunchLocal& d, float dt, DriverFx& fx) {
+  const float t = dt + __builtin_bit_cast(float, d.F37c[1]);
+  d.F37c[1] = __builtin_bit_cast(uint32_t, t);
+  fx.Fade(d.F37c[0], Sat(t * F(0x3fe8ba2e)) * 0.75f + 0.25f);
 }
 
 }  // namespace msm2::launch

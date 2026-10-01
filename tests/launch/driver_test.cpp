@@ -234,6 +234,22 @@ struct ProbeReplay final : ProbeQueries {
   }
 };
 
+// Sounds and fade inside one recorded call: pld_flying, pi_msg (hash in rdx). The fade object is not hooked.
+struct FxReplay final : DriverFx {
+  ts::Checker* chk;
+  uint64_t frame;
+  std::deque<const ts::Call*> flying, msg;
+  int nSounds = 0;
+
+  bool ProcFlying() override { return al(pop(flying, frame, "no 0x13a0090 call")); }
+  void Sound(uint32_t hash) override {
+    chk->eq_u32(hash, uint32_t(pop(msg, frame, "no sound call")->pre_regs().rdx), "sound hash", frame);
+    nSounds++;
+  }
+  void SoundParam(uint32_t hash, uint32_t) override { Sound(hash); }
+  void Fade(uint32_t, float) override {}
+};
+
 Mat4 hero_of(const ts::Call& c) {
   Mat4 m{{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}}};
   if (dump_ok(c, 0, "xform")) m = load<Mat4>(c.pre_dump("xform"));
@@ -356,6 +372,27 @@ int main(int argc, char** argv) {
       nHits += q.nHits;
     }
     std::printf("%s: %zu exit probes (%d hits read)\n", dir.c_str(), probes.size(), nHits);
+
+    auto flags = rec.calls("pld_flags"), fades = rec.calls("pld_380"), msg = rec.calls("pi_msg");
+    int nSounds = 0;
+    for (auto& c : flags) {
+      auto d = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
+      FxReplay q;
+      q.chk = &chk, q.frame = c.frame, q.flying = inside(flying, c), q.msg = inside(msg, c);
+      UpdateSounds(d, q);
+      compare_words(chk, &d, c.post_dump("drv"), sizeof d, "driver after the sounds", c.frame);
+      if (!q.flying.empty() || !q.msg.empty()) fail(c.frame, "recorded calls left after the sounds");
+      nSounds += q.nSounds;
+    }
+    for (auto& c : fades) {
+      auto d = load<ZipToPointLaunchLocal>(c.pre_dump("drv"));
+      FxReplay q;
+      q.chk = &chk, q.frame = c.frame;
+      UpdateFade(d, c.pre_regs().xmm_f(1), q);
+      compare_words(chk, &d, c.post_dump("drv"), sizeof d, "driver after the fade", c.frame);
+    }
+    std::printf("%s: %zu sound updates (%d sounds), %zu fade updates\n", dir.c_str(), flags.size(), nSounds,
+                fades.size());
     if (checks.empty()) continue;
     total += chk.checked;
     rc |= chk.report();
