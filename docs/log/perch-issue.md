@@ -73,7 +73,13 @@ oracle and replay tested).
   32/39 (7 equivalent or NaN-only). EdgeTurn now takes (m, stickAng, limitDeg, flip); Tm68/Tm570/Tm113bab0
   take their varying arguments. The Move port's "+0x118 object" is HeroCameraManager [cache+0x108].
 
-Next: Perch (0x13f19f0..), Corner, the To* states, TransitionWallCrawlEnter 0x1122ad0, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
+Entry (731da78): TransitionWallCrawlEnter 0x1122ad0, air entry 0x112bed0 (the host's Tm658 stub), history check
+  0x1138ab0 in port/wallcrawl/entry.cpp, API msm2/wallcrawl_entry.h. tests/wallcrawl/entry_oracle.cpp: 1M cases,
+  0 mismatches, 376 MB (not a heavy.sh job); mutate_entry.py 51/55. Build in my own tree
+  data/scratch/perch-issue/build (the shared build/ hit a ninja dyndep assertion at 07:0x).
+
+Next: HeroStateWallCrawlEnter (EnterLocal 0x13e2960/0x13e2ac0/0x13e2db0, batches 0x13e2f00/0x13e2f70) which
+consumes the request, then the mover processor, Perch, Corner, the To* states, WallRunToWallCrawl/WallCrawlToWallRun, host wiring. Launch driver:
 launch-port wires it into HostLaunch and asks me to review.
 
 ## Notes

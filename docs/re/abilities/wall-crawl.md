@@ -236,8 +236,39 @@ normal, +0x54 type (0 / 3 / 6 / 4..5 / other choose the camera target 0x105ea80 
   WallCrawlFireLocal) 0xf7e040(+0x3a8); bit 8: 0xf7def0(+0x3a8, -0.8, -16, 2); 0x1097ca0 look, 0x33dd5b0
   [cache+0x2f8], input mode off (0x13f2b00), base OnExit.
 
+## Entry (ported, `port/wallcrawl/entry.cpp`, API `msm2/wallcrawl_entry.h`)
+
+- Air entry 0x112bed0 (TM slot +0x658, air CheckTransitions step 19, called with the mover velocity): false when
+  TM +0x7d4 < 0.05 or +0x802 bit 4. Config 0x107dd60([cache+0x80]) +0x1c0 max distance, +0x1c4 max angle (deg),
+  +0x1c8 history time, +0x1cc min for TM +0xaf0, +0x1d0/+0x1d4 vertical speed range (below min or NaN fails).
+  Wall from the WallHunter 0xf5fd80(hunter, &P, &N, &entity, 1, 2.0) (shape test results, not ported). Horizontal
+  distance to P (m = vmaxss(|dz|, |dx|), sqrt(zs^2 + xs^2) * m, 0 unless m > 0) <= max distance; AngleBetween(TM
+  +0x76c, -N) in degrees <= max angle; TM +0xa8c >= 0.35; then TM +0xaf4 = 1; config +0x1cc <= TM +0xaf0;
+  history check 0x1138ab0(-N, max angle, history time, 0); then slot +0x500 with up (0,1,0), 0, -1.0.
+- History check 0x1138ab0(tm, &dir, maxDeg, maxAge, slowOk): TM +0xb0 holds 60 samples of 0x18 bytes (direction,
+  speed +0xc, time f64 +0x10), newest at index +0x650. Walks back from the newest: (float)(now .data 0xc10e6f8 -
+  time) > maxAge ends with true; speed < 0.05 fails unless slowOk; AngleBetweenUnnorm 0x3127300(sample, dir) in
+  degrees > maxDeg fails.
+- TransitionWallCrawlEnter 0x1122ad0(tm, &point, &normal, entity, &up, u5c, f58, 0, 0) (slot +0x500): TM +0x7c0
+  bit 30 with +0x7c8 bit 9 refuses; bit 30 alone limits AngleBetween(normal, *mover vf+0x88) to 30 deg. No-crawl
+  volumes 0x146ad80 (0.4 m sphere query of set 0x99e9ee0, volumes whose row 2 is within 30 deg of the normal)
+  refuse; the normal needs a component above 0.01. Request HeroStateWallCrawlEnter 0xb25a3d0 (ctor 0x13e14b0,
+  fill 0x13e22e0: +0x24 point and +0x30 normal in entity space 0x35361d0/0x3535ac0, +0x3c entity handle),
+  +0x4c up, +0x58 f58, +0x5c u5c, +0x60 type by the current state (0x36743a0 + IsA): InteractWallTunnelEnter
+  takes TM +0x538(0, 0) or +0x530(-1, ...) instead (true) or type 5; BeamBase 2; WallCrawlPerch 3 with +0x64 = 1,
+  +0x68 = unscaled actor row 2 (row 2 / +0x78 when > 0, else 0; (0,0,1) without a transform) times [cache+0x310]
+  vf+0x50 when that object exists, and unless TM +0x7ff bit 5 the jump (0xd69724b0) and zip (0x5f911068)
+  buttons pressed within 0.2 s set +0x61/+0x62 and are consumed; CeilingHang 4; WallGrasp 5; anything else or
+  no state: mover +0x6dc <= 0. When the hunter's +0x23e4 (nearest LedgePathCylinderCrawl) resolves to a curve
+  shape (type +0x5f 4): closest point p 0x29e7250 and tangent n 0x429df0 at its t; +0x30 = Norm of point - p
+  without its n component, +0x4c = n signed toward TM +0x700, +0x44 its handle.
+- Test: `wallcrawl_entry_oracle` runs the three originals with every engine call patched: 1M cases, 0 mismatches
+  (549k air, 29k of them reaching the request; 315k direct; 136k history; 259k requests compared field by field,
+  87k cylinder, 93k perch). mutate_entry.py 51/55; the misses are 3 equivalent mutations and the exact 30 deg
+  boundary.
+
 ## Not ported yet
 
-The other states, TransitionWallCrawlEnter,
-WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, and 0x144e4f0 (StickAt: StickDirection of
-CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05, 4, 0)) for the host.
+The other states, WallRunToWallCrawl/WallCrawlToWallRun, MoveProcessorGroundWallCrawl, the hunter's crawl
+surface 0xf5fd80, and 0x144e4f0 (StickAt: StickDirection of CameraBasis(cam, up, realign) at SnapAngle(ang, 1.05,
+4, 0)) for the host.
