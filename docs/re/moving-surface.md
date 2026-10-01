@@ -1,0 +1,99 @@
+# Moving surfaces: MovingSurfaceRider and MovingSurface
+
+Owner: zip-port. The hero rides whatever it stands on, crawls on or is attached to through a MovingSurfaceRider
+component, the "platform" of the state ports (`0x35139d0(mover)` = the component at MoverStandard `+0x740`). The
+surface is a MovingSurface component on the entity below (or up to 8 parents above) it. MSM2 gives traffic
+vehicles one within a tuned distance (string "The distance at which we give vehicles a MovingSurface."), which is
+what a GTA vehicle maps to.
+
+| Class | ClassInfo | vtable |
+|---|---|---|
+| MovingSurface | 0xc22cbe0 | 0x83cc780 |
+| MovingSurfaceRider | 0xc22cdf0 | 0x83cc9c8 |
+
+## MovingSurfaceRider layout (constructor 0x3533d30, reset vf0 0x35339c0)
+
+| Offset | Field |
+|---|---|
+| +0x10 | owner actor (link calls 0x28a4a50 unlink, 0x28a6300 link to the surface's handle) |
+| +0x48 | Vec3 displacement of the contact point by the surface's own motion this frame (0x352f2c0) |
+| +0x54 | Quat rotation delta (0x352f560) |
+| +0x64 | Vec3 the rest of the point's displacement (0x352f3e0) |
+| +0x70 | Quat surface orientation (0x352f5b0) |
+| +0x80 | dt of the last update (State_Dt 0x29ba820) |
+| +0x84 | timer of the timed update 0x3534670 (-1 when off) |
+| +0x88 | handle of the surface's entity link (0x29ba730) |
+| +0x8c | the surface component's handle (MovingSurface +0x1c), read by the transforms |
+| +0x90 | requested entity handle (attach 0x3534390) |
+| +0x94 | current surface entity id ((index & 0x7ff) << 20 \| serial & 0xfffff) |
+| +0x98 | flags: 1 off, 2 timed, 4 / 0x20 attach arguments, 8 no actor link, 0x10, 0x40, 0x80 release request |
+| +0x99 | the surface's +0x218 flags at the last update |
+
+Reset (vf0, and every path of the update that drops the surface): unlink unless flag 8; +0x48..+0x50, +0x58,
++0x64..+0x6c, +0x74, +0x88 = 0, +0x60 = +0x7c = 1 (identity quaternions), +0x94 = 0.
+
+## Calls
+
+- Attach 0x3534390(rider, handle, a, b): +0x90 = handle; +0x98 = (+0x98 & 0x5b) | (a ? 4 : 0) | (b ? 0x20 : 0).
+- Release 0x3533ce0(rider, keep): when keep and 0x28a8970(+0x90) resolves, +0x98 |= 0xa0; else +0x98 &= 0x5b and
+  +0x90 = 0.
+- Point 0x3533c10(rider, &out, &p): out = p; when 0x29bd7b0(+0x8c) resolves the surface, out =
+  surface vf10(p, -1).
+- Direction 0x3533ae0(rider, &out, &q, &d): out = d; with the surface, vf11(q, d, -1).
+- Yaw 0x3534300(rider, &out): r = 0xf4c690(+0x70, +0x54) (quaternion product); Euler angles of QuatToMatrix(r)
+  (0x3116b60 order 0); x = z = 0; out = 0x3123b40(euler, order 0).
+- Frame displacement 0x3534250: +0x64 + +0x48. Velocity 0x3534280: that / +0x80 when +0x80 > 1e-4, else 0.
+
+## Update 0x3534930(rider, rec)
+
+rec (0x20 bytes): +0x00 contact point, +0x10 surface entity (or null), +0x18 / +0x19 bytes, +0x1c part index.
+MoverStandard vf25 0x350fb60 builds it from the mover: point +0x110, entity 0x28a8970(+0x1b0) when +0x24d,
++0x18 = +0x5e4 < +0x6dc, +0x19 = +0x460 && 0 > +0x444, +0x1c = +0x248. The wrappers 0x3534410 / 0x3534670 (timed by
++0x84) build it from the owner actor (+0x10) for the attach entity +0x90 and on success move the actor by the
+displacement and the rotation delta (0x3967b0, 0xf4c690, RotateVector, BasisFromDirectionY 0x311e700, 0x2cf6980).
+
+1. Flag 1: reset, return false.
+2. a = 0x28a8970(+0x90). With a, the attach is dropped (+0x98 &= 0x5b, +0x90 = 0) when the record has an entity,
+   flag 0x20 is set and 0x3535590(record entity) is non-null (and if 0x3535590(a) is the same surface, first
+   +0x94 = the record entity's id), or else when flag 0x80 is set. +0x80 = dt (State_Dt).
+3. Entity and "forced": a when it is still attached (forced = flag 4); else, with flag 0x10, none; else the
+   record's entity (forced = flag 0x40).
+4. No entity: unless rec+0x18 or rec+0x19, the last surface by id +0x94 (0x28a8970): its MovingSurface with
+   0x29ba0c0(ms, 0x3f) and ms+0x218 bit 3 is kept: +0x88, +0x8c, +0x99, +0x94 as in 6, +0x48 = 0x352f2c0,
+   +0x64 = 0x352f3e0, +0x54 = +0x70 = identity; link and register as in 6, return true. Else reset, return false.
+5. With an entity: ms = 0x3535590(entity) (MovingSurface of the entity or of up to 8 parents), and
+   0x29ba0c0(ms, 0x3f), else reset. Kept at once when forced, rec+0x18, ms+0x218 bit 2, or (bit 1 clear and the
+   entity id equals +0x94). Bit 1 clear and another id: reset. Bit 1 set: the id must equal +0x94 and the surface
+   must move up at the point: d = ms vf12(rec point, part); up = the surface entity's transform row 1 / its
+   +0x74 (0 when +0x74 <= 0; (0,1,0) without a transform), replaced by the entity's MoverStandard +0x2f8 when
+   it has one (0x29bd860 / 0x29bea20 on class 0xc22b320); kept when d . up > 0, else reset.
+6. Kept at once (0x3534ccd): +0x88 = 0x29ba730(ms), +0x8c = ms+0x1c, +0x99 = ms+0x218, +0x94 = entity id,
+   +0x48 = 0x352f2c0(ms, point, part), +0x64 = 0x352f3e0(ms, point, part), +0x54 = 0x352f560(ms), +0x70 =
+   0x352f5b0(ms, point, part). Kept after the up test (0x3534c35): +0x48, +0x64, +0x88, +0x8c, +0x99, +0x94 only;
+   +0x54 / +0x70 keep the previous frame's values. Then link the owner to +0x88 (0x28a6300, unless flag 8) and
+   register the owner's id with the surface (0x352eee0: up to 8 ids at ms+0x1c4, count ms+0x1e4). Return true.
+
+## MovingSurface (the per-frame transform)
+
+Fields: +0x134 previous centre, +0x160 current centre, +0x188 conjugate of the previous orientation, +0x1a4 the
+current orientation, +0x114 / +0x1b4 the kinematic part (flag +0x218 bit 5), +0x218 flags (1, 2, 3 as above, 5
+kinematic).
+
+- vf12 0x352e610(p): Rotate(Rotate(p - +0x134, +0x188), +0x1a4) + +0x160 - p (where p is now, minus p).
+- vf10 0x352e790(p) = p + vf12(p); vf14 0x352e760 = 0xf4c690(+0x188, +0x1a4); vf11 0x352e7f0(d) = Rotate(d, vf14).
+- 0x352f2c0(p): kinematic only (else 0): Rotate(p - +0x134, +0x1a4) + +0x134 + Rotate(+0x1b4, +0x114) - p.
+- 0x352f3e0(p): not kinematic: vf12(p); kinematic: (vf12(p) + p) - ((+0x134 + Rotate(p - +0x134, +0x1a4)) +
+  Rotate(+0x1b4, +0x114)) per axis. The two add up to vf12(p): the rider's frame displacement +0x48 + +0x64.
+- 0x352f560: kinematic +0x1a4, else identity. 0x352f5b0: kinematic +0x188, else vf14.
+
+## Port and tests
+
+`port/include/msm2/moving_surface.h`, `port/moving_surface/moving_surface.cpp` (namespace `msm2::surface`): every
+function above. The engine lookups (entity by handle, surface of an entity, active test, id, up vector, dt, link
+handle, link / unlink, surface by handle) go through `RiderWorld`; the host maps them to GTA entities.
+
+`tests/surface/surface_oracle` runs the exe's functions against the port on random states with the lookups patched
+to one fake world: 200,000 cases each, 0 mismatches, for the 8 surface transforms (100,264 kinematic), Update
+(52,093 kept, 25,906 links, 74,221 unlinks, 41,562 rider registrations, 1,521 up tests), Attach, Release, reset,
+point, dir, yaw, displacement and velocity. 24 of 25 single-line mutations of the port fail it; the one that
+passes is the sign of a zero m02 in the yaw (negation vs 0 - m02), which does not reach the output.
