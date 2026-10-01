@@ -26,7 +26,7 @@ plus the display latency gives the capture time, and the video frame is the firs
 (capture stamps are CLOCK_MONOTONIC, mapped to RAW through the clock pairs). The latency is measured from the
 script's first camera turn row: the first video frame whose difference to its predecessor jumps. Overlays: script
 frame, hero state (MSM2 state_enter; host: traversal state or "gta"), speed, camera distance to the hero's
-pitch_pivot (host: the plugin's cam_* columns to the feet + 0.02 m; MSM2: not recorded yet);
+pitch_pivot (host: the plugin's cam_* columns to the feet + 0.02 m; MSM2: msm2cam, hooks mover_frame_b / fc_pivot_m);
 strip chart of both speeds.
 """
 import argparse
@@ -37,6 +37,7 @@ import math
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -222,18 +223,50 @@ def msm2_side(sdir: Path, scratch: Path) -> tuple[dict, dict]:
             vmap.setdefault(int(r["script_frame"]), int(r["video_frame"]))
     rec = hashlib.sha1((sdir / "session.json").read_bytes()).hexdigest()[:10]
     export = scratch / f"{sdir.name}_{rec}_game.csv"
-    if not export.exists():  # loads the whole rec.bin
-        subprocess.run([str(ROOT / "tools/heavy.sh"), sys.executable, str(ROOT / "harness/sidebyside.py"), "--export",
-                        str(sdir), str(export)], check=True, cwd=ROOT / "harness")
+    camf = scratch / f"{sdir.name}_{rec}_cam.csv"
+    heavy = str(ROOT / "tools/heavy.sh")  # both load the whole rec.bin
+    if not export.exists():
+        subprocess.run([heavy, sys.executable, str(ROOT / "harness/sidebyside.py"), "--export", str(sdir), str(export)],
+                       check=True, cwd=ROOT / "harness")
+    if not camf.exists():
+        subprocess.run([heavy, sys.executable, __file__, "msm2cam", str(sdir), str(camf)], check=True)
+    cam = {int(r["frame"]): float(r["dist"]) for r in csv.DictReader(open(camf))}
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
     track = {}
     for r in csv.DictReader(open(export)):
         if not r["vx"]:  # last frame: no finite difference
             continue
         v = [float(r[k]) for k in ("vx", "vy", "vz")]
-        # camera distance: no recorded MSM2 eye position yet (cam_final +0x1c0 equals the hero pivot)
-        track[int(r["frame"]) - s0] = (r["state"] or "-", math.sqrt(sum(x * x for x in v)), None)
+        f = int(r["frame"])
+        track[f - s0] = (r["state"] or "-", math.sqrt(sum(x * x for x in v)), cam.get(f))
     return vmap, track
+
+
+FOLLOW_MOVER_VT = 0x537ff18  # FollowCameraMover vtable RVA (camera-port, board 10-01 11:37)
+
+
+def msm2cam(sdir: Path, out: Path) -> None:
+    """Per recording frame: distance from MSM2's camera eye (mover_frame_b post 'cam' row 3 on the hero's
+    FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec."""
+    sys.path.insert(0, str(ROOT / "harness"))
+    import recording
+    rec = recording.load(sdir, {"mover_frame_b", "fc_pivot_m"})
+    label = {d.id: (d.phase, d.label) for h in rec.hooks.values() for d in h.dumps}
+    row3 = lambda b: np.frombuffer(b[:64], np.float32).reshape(4, 4)[3, :3].astype(float)
+    follow, eye, piv = set(), {}, {}
+    for c in rec.calls:
+        dumps = {label[d.id]: d for d in c.dumps}
+        if rec.hooks[c.hook].name == "fc_pivot_m":
+            piv[c.frame] = row3(dumps[(0, "m")].data)
+        elif c.phase == 0:
+            if struct.unpack_from("<Q", dumps[(0, "mv")].data)[0] - rec.image_base == FOLLOW_MOVER_VT:
+                follow.add(c.seq)
+        elif c.seq in follow:
+            eye[c.frame] = row3(dumps[(1, "cam")].data)
+    with open(out, "w") as f:
+        f.write("frame,dist\n")
+        for fr in sorted(eye.keys() & piv.keys()):
+            f.write(f"{fr},{np.linalg.norm(eye[fr] - piv[fr]):.4f}\n")
 
 
 def gta_side(sdir: Path, name: str, meta: dict, turn_row: int) -> tuple[dict, dict, float]:
@@ -361,9 +394,14 @@ def main() -> None:
     v.add_argument("--from", dest="s_from", type=int)
     v.add_argument("--to", dest="s_to", type=int)
     v.add_argument("--out", type=Path)
+    c = sub.add_parser("msm2cam", help="MSM2 camera distance per recording frame (render runs it via tools/heavy.sh)")
+    c.add_argument("session")
+    c.add_argument("out", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
+    elif a.cmd == "msm2cam":
+        msm2cam(Path(a.session).resolve(), a.out)
     else:
         render(Path(a.session).resolve(), a.config, a.s_from, a.s_to, a.out)
 
