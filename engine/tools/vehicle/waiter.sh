@@ -18,3 +18,4 @@ echo "$(date +%T) recorded, exit $?"
 python3 engine/tools/vehicle/fetch_snapshot.py "$1"
 echo "$(date +%T) snapshot, exit $?"
 for off in 9dc 9e4 9e8 9ec; do python3 engine/tools/vehicle/watch_drive.py veh $off 4 1000; done
+python3 engine/tools/weather_peek.py 13 10
