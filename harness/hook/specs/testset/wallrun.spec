@@ -114,9 +114,13 @@ hook wr_msg24b40 1424b40
   pre  this   rcx 0x478
   post this   @rcx 0x478
   max_calls_per_frame 4
+# 0x1413b90(out, a, b): SlerpDir(-b, side, t).
 hook wr_1413b90 1413b90
   pre  regs
+  pre  a      rdx 12
+  pre  b      r8 12
   post regs
+  post out    @rcx 12
   max_calls_per_frame 16
 # 0x1414020(cache): config +0xb0/+0xb4, mover +0x78, W +0x1c84.
 hook wr_1414020 1414020
