@@ -78,8 +78,17 @@ def pad_rows(path: Path) -> list[list[str]]:
     return rows
 
 
-def write_pad(rows: list[list[str]], path: Path) -> None:
-    path.write_text("".join(f"1 {' '.join(r)}\n" for r in rows))
+def write_pad(rows: list[list[str]], dts: list[float], path: Path) -> None:
+    """One line per row with the MSM2 recording's frame time of that row as an 8th column: the host steps the row
+    with it, so both games cover the same time per row."""
+    if len(dts) < len(rows):
+        raise RuntimeError(f"{path.name}: {len(rows)} rows, the recording has frame times for {len(dts)}")
+    path.write_text("".join(f"1 {' '.join(r)} {dt:.6f}\n" for r, dt in zip(rows, dts)))
+
+
+def msm2_dts(cfg: dict) -> list[float]:
+    """The MSM2 recording's frame time per script frame from 0 (seconds)."""
+    return [float(r["dt"]) for r in csv.DictReader(open(msm2_rec(ROOT / cfg["msm2"])[2]))]
 
 
 # ---------------------------------------------------------------- run (inside session.py)
@@ -95,10 +104,11 @@ def run(cfg_path: Path) -> None:
     stick_deg = math.degrees(math.atan2(lx, ly))  # right of the camera's forward
     name = cfg_path.stem
     seed = takeoff_seed(cfg) if cfg.get("seed_takeoff") else None
+    dts = msm2_dts(cfg)
     turn_pad = sdir / f"turn_{name}.pad"
-    write_pad(rows[:first], turn_pad)
+    write_pad(rows[:first], dts, turn_pad)
     play_pad = sdir / f"play_{name}.pad"
-    write_pad(rows[:cfg["window"][1]], play_pad)
+    write_pad(rows[:cfg["window"][1]], dts, play_pad)
 
     def frames(n: int) -> None:
         start = int(parse(send("ping"))["frame"])
@@ -171,7 +181,7 @@ def run(cfg_path: Path) -> None:
     rt = next(i for i, r in enumerate(rows) if float(r[2]))
     place(cam_rel)
     lead_pad = sdir / f"lead_{name}.pad"
-    write_pad(rows[:rt], lead_pad)
+    write_pad(rows[:rt], dts, lead_pad)
     pos = gtactl.out_size()
     send(f"log sbs_{name}_lead")
     send(f"padscript {lead_pad}", rt / 30 + 60)
@@ -276,7 +286,7 @@ def msm2_side(sdir: Path) -> tuple[dict, dict]:
         if r["script_frame"]:
             vmap.setdefault(int(r["script_frame"]), int(r["video_frame"]))
     export, s0 = msm2_export(sdir)
-    camf, _ = msm2_rec(sdir)
+    camf = msm2_rec(sdir)[0]
     cam = {int(r["frame"]): float(r["dist"]) for r in csv.DictReader(open(camf))}
     track = {}
     for r in csv.DictReader(open(export)):
@@ -294,22 +304,22 @@ FALL_DATA_DIR = 0x34  # horizontal direction, MSM2 world
 FALL_DATA_UNTURNED = (0x40, 0x4c)  # f40, f4c: zero in every recorded takeoff; their frame is not known
 
 
-def msm2_rec(sdir: Path) -> tuple[Path, Path]:
-    """The recording's camera distance (_cam.csv) and takeoff request (_takeoff.txt), cached next to its export;
-    one recording load through tools/heavy.sh writes both."""
+def msm2_rec(sdir: Path) -> tuple[Path, Path, Path]:
+    """The recording's camera distance (_cam.csv), takeoff request (_takeoff.txt) and frame time per script frame
+    (_dt.csv), cached next to its export; one recording load through tools/heavy.sh writes all three."""
     export, _ = msm2_export(sdir)
-    camf = export.with_name(export.name.replace("_game.csv", "_cam.csv"))
-    takeoff = export.with_name(export.name.replace("_game.csv", "_takeoff.txt"))
-    if not (camf.exists() and takeoff.exists()):
-        subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), str(camf), str(takeoff)], check=True)
-    return camf, takeoff
+    out = [export.with_name(export.name.replace("_game.csv", s)) for s in ("_cam.csv", "_takeoff.txt", "_dt.csv")]
+    if not all(p.exists() for p in out):
+        subprocess.run([HEAVY, sys.executable, __file__, "msm2rec", str(sdir), *map(str, out)], check=True)
+    return tuple(out)
 
 
-def msm2rec(sdir: Path, camf: Path, takeoff: Path) -> None:
+def msm2rec(sdir: Path, camf: Path, takeoff: Path, dtf: Path) -> None:
     """camf, per recording frame: distance from MSM2's camera eye (mover_frame_b post 'cam' row 3 on the hero's
     FollowCameraMover) to the pitch_pivot joint the camera follows (fc_pivot_m pre 'm' row 3), camera.spec.
     takeoff: script frame and hex of the first HeroStateJumpLocal_OnEnter request (pre 'data', the FallData the
-    Jump enters with, state-machine.spec) at or after script frame 0."""
+    Jump enters with, state-machine.spec) at or after script frame 0.
+    dtf, per script frame from 0: the game's frame time (the recording's per-frame dt, seconds)."""
     sys.path.insert(0, str(ROOT / "harness"))
     import recording
     s0 = json.loads((sdir / "session.json").read_text())["script_start_frame"]
@@ -337,6 +347,11 @@ def msm2rec(sdir: Path, camf: Path, takeoff: Path) -> None:
     if jump is None:
         raise RuntimeError(f"{sdir}: no HeroStateJumpLocal_OnEnter after script frame 0")
     takeoff.write_text(f"{jump[0]}\n{jump[1].hex()}\n")
+    with open(dtf, "w") as f:
+        f.write("script_frame,dt\n")
+        for fr in rec.frames:
+            if fr.index >= s0:
+                f.write(f"{fr.index - s0},{struct.unpack('<d', fr.dt)[0]:.6f}\n")
 
 
 def takeoff_seed(cfg: dict) -> tuple[int, str]:
@@ -367,7 +382,7 @@ def engine(tse_game: Path, gdir: Path, name: str, s_to: int | None) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
     pad = out / "script.pad"
-    write_pad(pad_rows(ROOT / meta["pad"])[:s_to], pad)
+    write_pad(pad_rows(ROOT / meta["pad"])[:s_to], msm2_dts(cfg), pad)
     cond = f"{cfg['clock'][0]:02d}{cfg['clock'][1]:02d}_{cfg['weather']}"
     subprocess.run([HEAVY, str(tse_game.resolve()), "data/engine/cache", "data/engine/ipl_active.txt",
                     "data/gta/volumes/gta_swing_volumes_v1.tsvol", str(pad), str(out), r0["x"], r0["y"], r0["z"], r0["heading"],
@@ -588,15 +603,17 @@ def main() -> None:
     v.add_argument("--from", dest="s_from", type=int)
     v.add_argument("--to", dest="s_to", type=int)
     v.add_argument("--out", type=Path)
-    c = sub.add_parser("msm2rec", help="MSM2 camera distance and takeoff request (msm2_rec runs it via tools/heavy.sh)")
+    c = sub.add_parser("msm2rec", help="MSM2 camera distance, takeoff request and frame times (msm2_rec runs it via "
+                                       "tools/heavy.sh)")
     c.add_argument("session")
     c.add_argument("cam", type=Path)
     c.add_argument("takeoff", type=Path)
+    c.add_argument("dt", type=Path)
     a = ap.parse_args()
     if a.cmd == "run":
         run(Path(a.config).resolve())
     elif a.cmd == "msm2rec":
-        msm2rec(Path(a.session).resolve(), a.cam, a.takeoff)
+        msm2rec(Path(a.session).resolve(), a.cam, a.takeoff, a.dt)
     elif a.cmd == "engine":
         engine(a.tse_game, Path(a.session).resolve(), a.config, a.s_to)
     else:
