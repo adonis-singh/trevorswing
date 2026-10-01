@@ -222,12 +222,14 @@ hook mv_tasknet 1171d60
 hook mv_create 162d250
   when rdx == [[img+0x434a958]+8]
   pre regs
+  pre ret rsp 8
   pre id r8 4
   post np @rcx+0x10 8
   max_calls_per_frame 16
 hook mv_create_generic 162d150
   when rdx == [[img+0x434a958]+8]
   pre regs
+  pre ret rsp 8
   pre id img+0x44c2374 4
   post np @rcx+0x10 8
   max_calls_per_frame 16
