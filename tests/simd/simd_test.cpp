@@ -424,6 +424,8 @@ void ops(const std::vector<In>& ins, const std::vector<In>& few) {
   OP(I, cvtepi8_epi32, I);
   OP(I, cvtepi16_epi32, I);
   OP(I, cvtepi32_epi64, I);
+  OP(I, cvtepu8_epi32, I);
+  OP(I, cvtepu16_epi32, I);
   OP(tse::simd::Flags, comi_ss, F, F);
   OP(tse::simd::Flags, comi_sd, D, D);
 
