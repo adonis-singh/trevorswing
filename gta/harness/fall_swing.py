@@ -10,7 +10,7 @@ and airtime, the ported Fall CheckTransitions starts the swing. Runs:
   gta_drop_*   12 m and 45 m falls under GTA without a press (ragdoll hold; GTA speaks, the host does not)
   trav_drop_*  6, 14 and 30 m drops in traversal mode from rest (swing_enter, no RT): the host's scream (none,
                HIGH_FALL, SUPER_HIGH_FALL) and landing grunt
-  heli_bail    jumps out of a hovering Maverick 69 m up with a parachute (skydive), RT 1.0 s after leaving it
+  heli_bail    jumps out of a hovering Maverick 69 m up, RT 1.0 s after leaving it
   terminal     300 m above Legion Square, RT 60 m above the ground, at GTA's terminal fall speed (MSM2 fall_rt170
                presses at 42.5 m/s, faster than GTA falls)
 The game's video (harness/capture.py on GTA's gamescope), audio (audio.py) and the plugin CSV (fall_swing.csv,
@@ -208,7 +208,6 @@ def main() -> None:
         results["trav_drops"] = trav
 
         p = ped()
-        native("GIVE_WEAPON_TO_PED", "v", f"i:{p}", "u:4222310262", "i:1", "b:0", "b:1")  # GADGET_PARACHUTE
         send(f"tp {LX} {LY} {LZ + 69} 200", 60)
         veh = int(parse(send(f"spawn_vehicle maverick {LX} {LY} {LZ + 69} 200", 30))["vehicle"])
         native("SET_PED_INTO_VEHICLE", "v", f"i:{p}", f"i:{veh}", "i:-1")
