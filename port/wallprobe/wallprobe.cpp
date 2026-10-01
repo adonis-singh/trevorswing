@@ -47,7 +47,7 @@ void issue_column(TapRay* rays, const WallContourProbe& p, World& w, auto start_
   }
 }
 
-uint32_t entity_of(World& w, const Hit& h) { return h.entity >> 24 ? w.entity(h.entity & 0xffffff) : 0; }
+uint32_t entity_of(World& w, const Hit& h) { return hit_entity(w, h); }
 
 // Projection parameter of `q` on the line start + t * dir; 0 when |dir|^2 <= 1e-15.
 sf line_t(sf dot, sf dd) { return sf(1e-15f) < fabs_bits(dd) ? dot / dd : sf(0.0f); }
@@ -1025,5 +1025,7 @@ void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt) {
   set_wall(p, b, dt);
   issue_frame(p, w);
 }
+
+uint32_t hit_entity(World& w, const Hit& h) { return h.entity >> 24 ? w.entity(h.entity & 0xffffff) : 0; }
 
 }  // namespace msm2::wallprobe

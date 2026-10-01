@@ -24,7 +24,7 @@
 #include <vector>
 
 #include "../math/pe.h"
-#include "msm2/wallprobe.h"
+#include "msm2/wallhunter.h"
 #include "recording.h"
 
 using namespace msm2;
@@ -108,6 +108,7 @@ struct Op {
   uint32_t handle;
   uint8_t preset, arg, flags14;
   uint16_t mask, maxHits;
+  uint32_t exclude;  // actor handle left out of the request, 0xffffffff: none
   float v[10];  // from, to, radius, capsule move
 };
 
@@ -138,10 +139,10 @@ struct TestWorld final : World {
     lists.clear();
   }
   uint32_t add(char kind, const Vec3& from, const Vec3& to, float radius, uint8_t preset, uint16_t mask,
-               uint16_t maxHits, uint8_t flags14, uint8_t arg, const Vec3& move = {}) {
+               uint16_t maxHits, uint8_t flags14, uint8_t arg, uint32_t exclude, const Vec3& move = {}) {
     const uint32_t h = ((seed + next++) & 0xfff) | 0x10000;
     geom[h] = {from, to};
-    ops.push_back({kind, h, preset, arg, flags14, mask, maxHits,
+    ops.push_back({kind, h, preset, arg, flags14, mask, maxHits, exclude,
                    {from.x, from.y, from.z, to.x, to.y, to.z, radius, move.x, move.y, move.z}});
     return h;
   }
@@ -199,24 +200,27 @@ struct TestWorld final : World {
   Vec3 actorPosition() override { return pos; }
   const uint8_t* heroConfig() override { return config; }
   uint32_t ray(const Vec3& from, const Vec3& to, const Filter& f, uint8_t arg) override {
-    return add('r', from, to, 0.0f, f.preset, mask_of(f), f.maxHits, 4, arg);
+    return add('r', from, to, 0.0f, f.preset, mask_of(f), f.maxHits, 4, arg, exclude_of(f));
   }
   uint32_t sweep(const Vec3& from, const Vec3& to, float radius, const Filter& f) override {
-    return add('s', from, to, radius, f.preset, mask_of(f), f.maxHits, 4, 0);
+    return add('s', from, to, radius, f.preset, mask_of(f), f.maxHits, 4, 0, exclude_of(f));
   }
   uint32_t capsule(const Vec3& a, const Vec3& b, float radius, const Vec3& move, const Filter& f) override {
-    return add('c', a, b, radius, f.preset, mask_of(f), f.maxHits, 4, 0, move);
+    return add('c', a, b, radius, f.preset, mask_of(f), f.maxHits, 4, 0, exclude_of(f), move);
   }
   HitList* result(uint32_t& h) override { return lookup(h); }
   uint32_t entity(uint32_t handle) override { return entity_id(handle); }
   bool live(uint32_t h) override { return is_live(h); }
   HitList* sweepNow(const Vec3& from, const Vec3& to, float radius, const Filter& f) override {
-    uint32_t h = add('i', from, to, radius, f.preset, mask_of(f), f.maxHits, 4, 0);
+    uint32_t h = add('i', from, to, radius, f.preset, mask_of(f), f.maxHits, 4, 0, exclude_of(f));
     return lookup(h);
   }
   float moverRadius() override { return radius; }
   Vec3 lane(const Vec3&, float) override { return laneDir; }
   static uint32_t entity_id(uint32_t handle) { return handle % 7 == 0 ? 0 : handle * 0x9e3779b1u; }
+  // 0x29bd7b0: an actor handle resolves when it has a generation byte and is not a multiple of 5.
+  static bool resolves(uint32_t handle) { return handle >> 24 && handle % 5 != 0; }
+  static uint32_t exclude_of(const Filter& f) { return f.exclude && resolves(f.exclude) ? f.exclude : 0xffffffffu; }
 
   static uint16_t mask_of(const Filter& f) {
     uint16_t m = kPresetMask[f.preset];
@@ -245,21 +249,26 @@ uint16_t u16_at(const uint8_t* p) {
   std::memcpy(&v, p, 2);
   return v;
 }
+uint32_t u32_at(const uint8_t* p) {
+  uint32_t v;
+  std::memcpy(&v, p, 4);
+  return v;
+}
 MSABI uint32_t* s_ray(void*, uint32_t* out, const uint8_t* params, const float* from, const float* to, uint8_t arg) {
   *out = g_world->add('r', {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, 0.0f, params[0xc], u16_at(params + 6),
-                      u16_at(params + 4), params[0x14], arg);
+                      u16_at(params + 4), params[0x14], arg, u32_at(params));
   return out;
 }
 MSABI uint32_t* s_sweep(void*, uint32_t* out, const uint8_t* params, const float* from, const float* to,
                         float radius) {
   *out = g_world->add('s', {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius, params[0xc],
-                      u16_at(params + 6), u16_at(params + 4), params[0x14], 0);
+                      u16_at(params + 6), u16_at(params + 4), params[0x14], 0, u32_at(params));
   return out;
 }
 MSABI uint32_t* s_capsule(void*, uint32_t* out, const uint8_t* params, const float* a, const float* b, float radius,
                           const float* move) {
   *out = g_world->add('c', {a[0], a[1], a[2]}, {b[0], b[1], b[2]}, radius, params[0xc], u16_at(params + 6),
-                      u16_at(params + 4), params[0x14], 0, {move[0], move[1], move[2]});
+                      u16_at(params + 4), params[0x14], 0, u32_at(params), {move[0], move[1], move[2]});
   return out;
 }
 MSABI void* s_result(uint32_t* h) { return g_world->lookup(*h); }
@@ -271,10 +280,22 @@ MSABI uint32_t* s_entity(const HitList* r, uint32_t* out, int i) {
 MSABI bool s_live(const uint32_t* h) { return g_world->is_live(*h); }
 MSABI void* s_sweep_now(void*, const uint8_t* params, const float* from, const float* to, float radius) {
   uint32_t h = g_world->add('i', {from[0], from[1], from[2]}, {to[0], to[1], to[2]}, radius, params[0xc],
-                            u16_at(params + 6), u16_at(params + 4), params[0x14], 0);
+                            u16_at(params + 6), u16_at(params + 4), params[0x14], 0, u32_at(params));
   return g_world->lookup(h);
 }
 MSABI const Vec3* s_actor_pos(void*) { return &g_world->pos; }
+// Fake actors for 0x29bd7b0: the handle at +0; 0x2bd6cd0 gets actor + 0x3bc and records the handle in params +0.
+alignas(16) uint8_t g_actors[8][0x400];
+uint32_t g_actorNext;
+MSABI void* s_resolve(const uint32_t* h) {
+  if (!TestWorld::resolves(*h)) return nullptr;
+  uint8_t* a = g_actors[g_actorNext++ & 7];
+  std::memcpy(a, h, 4);
+  return a;
+}
+MSABI void s_exclude(uint8_t* params, const uint8_t* collider) {
+  if (collider) std::memcpy(params, collider - 0x3bc, 4);
+}
 MSABI Vec3* s_lane(Vec3* out, void*, const Vec3*, float, uint8_t, uint8_t) {
   *out = g_world->laneDir;
   return out;
@@ -303,13 +324,13 @@ void patch_sites() {
       {0x2c006d0, (void*)&s_ray},        {0x2c00900, (void*)&s_sweep},     {0x2beea10, (void*)&s_result},     {0x2bf17e0, (void*)&s_entity},
       {0x2beead0, (void*)&s_live},       {0x1423c00, (void*)&s_lane},       {0x2c007d0, (void*)&s_capsule},       {0x2c00950, (void*)&s_sweep_now},
       {0x29ba760, (void*)&s_actor_pos},  {0x107dd60, (void*)&s_config},    {0x2bcdee0, (void*)&s_params_init},
-      {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&stub_void},   {0x2bd6bc0, (void*)&stub_void},
+      {0x2be4170, (void*)&stub_zero},    {0x2bd6cd0, (void*)&s_exclude},   {0x2bd6bc0, (void*)&stub_void},
       {0x2bd6b90, (void*)&stub_void},    {0x29ba130, (void*)&stub_void},   {0xf56fe0, (void*)&stub_void},
-      {0xf55640, (void*)&stub_void},
+      {0xf55640, (void*)&stub_void},     {0x29bd7b0, (void*)&s_resolve},
   };
   const uint64_t native[] = {0x2bf1a40, 0x2bf1960, 0x2bf18b0, 0x2bf1880, 0x2bf1920, 0x2bf1b90, 0x2bce250,
                              0x506fc05, 0x506fc95 /* sinf */, 0x3129880, 0x42a120,  0x424bc0,  0x38a3d0,  0x31297d0,
-                             0x3124020, 0x311dad0, 0x3113c10};
+                             0x3124020, 0x311dad0, 0x3113c10, 0x31272c0 /* AngleBetween */};
   const size_t pageBytes = 0x8000;
   uint8_t* page = (uint8_t*)mmap((void*)(g_exe.base - 0x20000), pageBytes, PROT_READ | PROT_WRITE | PROT_EXEC,
                                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -497,6 +518,7 @@ void compare_ops(ts::Checker& k, const std::vector<Op>& a, const std::vector<Op>
              uint32_t(x.kind) << 24 | x.preset << 16 | x.arg << 8 | x.flags14, what, i);
     k.eq_u32(uint32_t(y.mask) << 16 | y.maxHits, uint32_t(x.mask) << 16 | x.maxHits, what, i);
     k.eq_u32(y.handle, x.handle, what, i);
+    k.eq_u32(y.exclude, x.exclude, what, i);
     k.eq_bytes(span_of(y.v, sizeof y.v), span_of(x.v, sizeof x.v), what, i);
     static int shown = 0;
     if (std::getenv("WALLPROBE_DEBUG") && shown < 6 && std::memcmp(x.v, y.v, sizeof x.v)) {
@@ -731,6 +753,182 @@ int test_random(Runner& run) {
   return k.report();
 }
 
+// ---- WallHunter ------------------------------------------------------------------------------------------
+
+float fbits(Rng& r, float lo, float hi) { return r.chance(1) ? NAN : r.uni(lo, hi); }
+
+// Fans around one wall: mostly pointing into it from near the hero, with normals near the wall's.
+void random_hunter(Rng& r, WallHunter& h, const TestWorld& w) {
+  uint8_t* b = reinterpret_cast<uint8_t*>(&h);
+  for (size_t i = 0x50; i + 4 <= sizeof h; i += 4) {
+    const float f = r.uni(-4.0f, 4.0f);
+    std::memcpy(b + i, &f, 4);
+  }
+  const float a = r.uni(-3.2f, 3.2f);
+  const Vec3 n = {std::cos(a), 0.0f, std::sin(a)}, t = {-n.z, 0.0f, n.x};
+  const Vec3 p = {w.pos.x, w.pos.y + (r.chance(50) ? 1.01f : 0.0f), w.pos.z};
+  for (Fan& f : h.fan) {
+    random_fan(r, f, n);
+    const float e = r.chance(60) ? 0.05f : 0.5f;
+    f.dir = r.chance(75) ? Vec3{-n.x + r.uni(-e, e), r.uni(-e, e), -n.z + r.uni(-e, e)} : rdir(r);
+    if (r.chance(3)) f.dir = {0.0f, 1.0f, 0.0f};
+    f.okA = uint8_t(r.chance(75));
+    f.dist = fbits(r, 0.0f, 4.0f);
+    const float d = r.uni(0.0f, 3.0f), l = r.chance(70) ? r.uni(-1.0f, 1.0f) : r.uni(-4.0f, 4.0f);
+    f.point = {p.x - n.x * d + t.x * l, p.y + r.uni(-2.0f, 2.0f), p.z - n.z * d + t.z * l};
+    const float k = r.chance(70) ? 0.05f : 0.6f;
+    f.normal = r.chance(85) ? Vec3{n.x + r.uni(-k, k), r.uni(-k, k), n.z + r.uni(-k, k)} : rdir(r);
+    f.minDist = r.chance(20) ? 1e30f : fbits(r, 0.0f, 10.0f);
+  }
+  random_fan(r, h.fan7, n);
+  const Vec3 sd = r.chance(70) ? Vec3{-n.x, 0.0f, -n.z} : rdir(r);
+  for (FanRay* q : {&h.side, h.sideA, h.sideA + 1, h.sideA + 2, h.sideA + 3, h.sideB, h.sideB + 1, h.sideB + 2,
+                    h.sideB + 3}) {
+    q->handle = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
+    q->start = {p.x + r.uni(-0.5f, 0.5f), p.y + r.uni(-0.5f, 0.5f), p.z + r.uni(-0.5f, 0.5f)};
+    const float len = r.chance(3) ? 0.0f : r.uni(1.0f, 6.0f);
+    q->end = {q->start.x + sd.x * len, q->start.y + sd.y * len, q->start.z + sd.z * len};
+    const float e = r.chance(60) ? 0.1f : 1.0f;
+    q->flat = {n.x + r.uni(-e, e), 0.0f, n.z + r.uni(-e, e)};
+    q->x48 = std::bit_cast<uint32_t>(fbits(r, 0.0f, 10.0f));
+    q->dist = r.chance(10) ? 100.0f : fbits(r, 0.0f, 10.0f);
+  }
+  if (r.chance(10))
+    for (FanRay& q : h.sideA) q.x48 = std::bit_cast<uint32_t>(h.side.dist);
+  if (r.chance(10))
+    for (FanRay& q : h.sideB) q.x48 = std::bit_cast<uint32_t>(h.side.dist);
+  h.fansPending = uint8_t(r.chance(40));
+  h.fan7Pending = uint8_t(r.chance(40));
+  h.sidePending = uint8_t(r.chance(40));
+  h.sideDone = uint8_t(r.chance(70));
+  for (uint32_t& x : h.clearHandle) x = r.chance(10) ? kNoProbe : uint32_t(r.next() & 0x7f0fff);
+  h.clearPending = uint8_t(r.chance(60));
+  h.clear = uint8_t(r.chance(60));
+  h.x2549 = uint8_t(r.chance(25));
+  h.x254b = uint8_t(r.chance(20));
+  h.useOverride = uint8_t(r.chance(20));
+  h.posOverride = {w.pos.x + r.uni(-1, 1), w.pos.y + r.uni(-1, 1), w.pos.z + r.uni(-1, 1)};
+  h.exclude = r.chance(30) ? 0u : uint32_t(r.next());
+  h.platform = r.chance(50) ? 0u : uint32_t(r.next());
+}
+
+struct HunterRunner {
+  std::unique_ptr<WallHunter> a = std::make_unique<WallHunter>(), b = std::make_unique<WallHunter>();
+  TestWorld wa, wb;
+  Stats st;
+
+  // `orig` / `port` return a 32-bit result that is compared along with the component and the requests.
+  template <class O, class F>
+  void run(ts::Checker& k, const WallHunter& in, const TestWorld& w, uint32_t seed, O orig, F port,
+           const char* what, uint64_t i) {
+    *a = in, *b = in;
+    const uint64_t actor = (uint64_t)g_fakes->actor;
+    std::memcpy(a->_component + 0x10, &actor, 8), std::memcpy(b->_component + 0x10, &actor, 8);
+    for (TestWorld* x : {&wa, &wb}) {
+      *x = w;
+      x->reset(seed);
+      x->hits = x->multi = 0;
+    }
+    g_world = &wa;
+    const uint32_t ra = orig(a.get());
+    const uint32_t rb = port(*b, wb);
+    k.eq_u32(rb, ra, what, i);
+    const uint8_t* pa = reinterpret_cast<const uint8_t*>(a.get());
+    const uint8_t* pb = reinterpret_cast<const uint8_t*>(b.get());
+    if (std::getenv("WALLPROBE_DEBUG") && std::memcmp(pa + 0x48, pb + 0x48, sizeof *a - 0x48)) {
+      static int shown = 0;
+      for (size_t o = 0x48; o < sizeof *a && shown < 20; o += 4)
+        if (std::memcmp(pa + o, pb + o, 4)) {
+          uint32_t x, y;
+          std::memcpy(&x, pa + o, 4), std::memcpy(&y, pb + o, 4);
+          std::printf("%s case %llu +0x%zx orig %08x port %08x\n", what, (unsigned long long)i, o, x, y);
+          shown++;
+        }
+    }
+    k.eq_bytes(span_of(pb + 0x48, sizeof *b - 0x48), span_of(pa + 0x48, sizeof *a - 0x48), what, i);
+    compare_ops(k, wa.ops, wb.ops, what, i);
+    st.cases++;
+    for (const Op& o : wa.ops) (o.kind == 'r' ? st.rays : st.sweeps)++;
+    st.hits += wa.hits, st.multi += wa.multi;
+  }
+};
+
+int test_hunter() {
+  ts::Checker k{"hunter"};
+  Rng r(17);
+  HunterRunner run;
+  auto h = std::make_unique<WallHunter>();
+  TestWorld w;
+  uint64_t chosen = 0, swept = 0, sideFalse = 0;
+  for (uint64_t i = 0; i < 40000; i++) {
+    random_world(r, w);
+    random_hunter(r, *h, w);
+    TestWorld wf = w;
+    if (r.chance(50)) {
+      wf.coherent = true, wf.hitPct = 100, wf.flagPct = 100, wf.livePct = 100, wf.base = r.uni(0.1f, 0.4f);
+      const Vec3& n = h->fan[0].ray[2].normal;
+      wf.wallN = {n.x, 0.0f, n.z};
+      for (const Fan& f : h->fan)
+        for (const FanRay& q : f.ray) wf.geom[q.handle] = {q.start, q.end};
+    }
+    run.run(k, *h, wf, uint32_t(r.next()), [](WallHunter* q) { ((Fn)RVA(0xf63a60))(q); return 0u; },
+            [](WallHunter& q, World& x) { collect_fans(q, x); return 0u; }, "collect fans 0xf63a60", i);
+    run.run(k, *h, w, uint32_t(r.next()), [](WallHunter* q) { ((Fn)RVA(0xf639a0))(q); return 0u; },
+            [](WallHunter& q, World& x) { collect_clear(q, x); return 0u; }, "collect clear 0xf639a0", i);
+    run.run(k, *h, w, uint32_t(r.next()), [](WallHunter* q) { ((Fn)RVA(0xf63da0))(q); return 0u; },
+            [](WallHunter& q, World& x) { collect_side(q, x); return 0u; }, "collect side 0xf63da0", i);
+    const Vec3 q = r.chance(50) ? h->fan[r.next() % 7].point
+                                : Vec3{w.pos.x + r.uni(-4, 4), w.pos.y + r.uni(-2, 2), w.pos.z + r.uni(-4, 4)};
+    run.run(k, *h, w, 0, [&](WallHunter* x) {
+      return uint32_t(((MSABI uint8_t (*)(void*, const Vec3*))RVA(0xf64790))(x, &q));
+    }, [&](WallHunter& x, World&) {
+      const bool ok = side_ok(x, q);
+      sideFalse += !ok;
+      return uint32_t(ok);
+    }, "side check 0xf64790", i);
+
+    TestWorld wq = w;
+    wq.coherent = r.chance(50);
+    wq.base = r.uni(0.2f, 4.0f);
+    if (wq.coherent) wq.hitPct = r.chance(50) ? 100 : 90;
+    const float a0 = r.uni(-3.2f, 3.2f);
+    const Vec3 into = {-h->fan[0].normal.x, 0.0f, -h->fan[0].normal.z};
+    const Vec3 dir = r.chance(60) ? into : r.chance(80) ? Vec3{std::cos(a0), 0.0f, std::sin(a0)} : rdir(r);
+    const float s = r.chance(30) ? 0.0f : r.chance(50) ? r.uni(0.0f, 0.01f) : r.uni(0.0f, 20.0f);
+    const Vec3 vd = r.chance(50) ? dir : rdir(r);
+    const Vec3 vel = {vd.x * s, r.uni(-5.0f, 5.0f), vd.z * s};
+    const float range = r.chance(10) ? -1.0f : r.chance(3) ? NAN : r.uni(0.5f, 4.0f);
+    const bool force = r.chance(30);
+    if (r.chance(20)) h->fan[r.next() % 7].dist = range;
+    struct Out {
+      Vec3 point, normal;
+      uint32_t entity;
+    };
+    Out oa, ob;
+    for (Out* o : {&oa, &ob}) std::memset(o, 0xcd, sizeof *o);
+    run.run(k, *h, wq, uint32_t(r.next()), [&](WallHunter* x) {
+      using Test = MSABI uint8_t (*)(void*, Vec3*, Vec3*, uint32_t*, const Vec3*, const Vec3*, float, uint8_t);
+      return uint32_t(((Test)RVA(0xf60490))(x, &oa.point, &oa.normal, &oa.entity, &dir, &vel, range, force));
+    }, [&](WallHunter& x, World& y) {
+      AttachHit hit;
+      std::memcpy(&hit.point, &ob.point, 12), std::memcpy(&hit.normal, &ob.normal, 12);
+      hit.entity = ob.entity;
+      const bool ok = attach_test(x, y, hit, dir, vel, range, force);
+      ob = {hit.point, hit.normal, hit.entity};
+      return uint32_t(ok);
+    }, "attach test 0xf60490", i);
+    k.eq_bytes(span_of(&ob, sizeof ob), span_of(&oa, sizeof oa), "attach test outputs", i);
+    for (const Op& o : run.wa.ops) chosen += o.kind == 'i';
+    swept += std::memcmp(&oa.normal, "\xcd\xcd\xcd\xcd", 4) != 0;
+  }
+  std::printf("hunter: %llu cases, %llu rays, %llu sweeps, %llu results with hits; attach test: %llu final sweeps, "
+              "%llu hits; side check false %llu\n",
+              (unsigned long long)run.st.cases, (unsigned long long)run.st.rays, (unsigned long long)run.st.sweeps,
+              (unsigned long long)run.st.hits, (unsigned long long)chosen, (unsigned long long)swept,
+              (unsigned long long)sideFalse);
+  return k.report();
+}
+
 }  // namespace
 
 int main(int, char**) {
@@ -739,6 +937,11 @@ int main(int, char**) {
   thread_setup();
   Fakes fakes;
   g_fakes = &fakes;
-  Runner run;
-  return test_random(run);
+  int rc = 0;
+  if (!std::getenv("WALLPROBE_HUNTER_ONLY")) {
+    Runner run;
+    rc |= test_random(run);
+  }
+  rc |= test_hunter();
+  return rc;
 }

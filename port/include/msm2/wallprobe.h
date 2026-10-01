@@ -245,6 +245,7 @@ struct Filter {
   uint8_t preset;
   uint16_t addMask;
   uint16_t maxHits;
+  uint32_t exclude = 0;  // actor handle also left out (0x29bd7b0 -> 0x2bd6cd0); 0: none
 };
 
 struct World {
@@ -312,5 +313,6 @@ void set_wall(WallContourProbe& p, const WallBasis& b, float dt);
 // (0xf4f620: set_wall + issue_frame). Phase 5 (0xf4f4f0, contour issue) is not ported.
 void frame(WallContourProbe& p, World& w, const WallBasis& b, float dt);
 void sort_hits(HitList& r);                   // 0x2bf1b90
+uint32_t hit_entity(World& w, const Hit& h);  // CollResult_HitEntityId 0x2bf17e0: 0 for a handle without generation
 
 }  // namespace msm2::wallprobe
