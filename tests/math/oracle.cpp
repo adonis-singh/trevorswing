@@ -1141,6 +1141,19 @@ std::vector<Test> tests() {
         rep("v=" + hx(v) + " orig " + hx(o.xmm[1][0]) + " port " + hx(b) + " Len2 " + hx(l2));
     });
   }});
+  t.push_back({"idiom_LenXZ_MaxXZ_SumXZ", [] {
+    site::Patch p(RVA(0x11148db));
+    sweep("idiom_LenXZ_MaxXZ_SumXZ", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {
+      Vec3 v = r.v();
+      site::Ctx c = site::fresh(), o;
+      std::memcpy(site::scratch(-0x58), &v.x, 4);
+      std::memcpy(site::scratch(-0x50), &v.z, 4);
+      c.xmm[11][0] = 1.0f;
+      site::run(RVA(0x1114892), c, o);
+      float b = float(LenXZ_MaxXZ_SumXZ(v.x, v.z));
+      if (!same(o.xmm[5][0], b)) rep("v=" + hx(v) + " orig " + hx(o.xmm[5][0]) + " port " + hx(b));
+    });
+  }});
   t.push_back({"idiom_NormXZ_MaxZX", [] {
     site::Patch p(RVA(0x311d5c7));
     sweep("idiom_NormXZ_MaxZX", rnd(1ull << 28), [&](uint64_t, Rng& r, auto& rep) {

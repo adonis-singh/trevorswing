@@ -21,13 +21,6 @@ float ClampRate(float r) { return fmin_sse(fmax_sse(r, -20.0f), 20.0f); }
 
 Vec3 Xyz(const Vec4& v) { return {v.x, v.y, v.z}; }
 
-// 0x3127b50: angle from a to b about +Y.
-float SignedAngle(const Vec3& a, const Vec3& b) {
-  const sf d = fmin_sse(fmax_sse((sf(a.y) * b.y + sf(b.x) * a.x) + sf(b.z) * a.z, sf(-1.0f)), sf(1.0f));
-  const sf cy = sf(b.x) * a.z - sf(a.x) * b.z;
-  return float(sf(Acos(float(d))) * (sf(0.0f) <= cy ? 1.0f : -1.0f));
-}
-
 // 0x13198c0 side rule from the clip playing at entry.
 uint8_t EntrySide(const SprintMountPick& in) {
   if (in.phase > 0.5f) return 1;

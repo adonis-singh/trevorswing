@@ -22,13 +22,6 @@ Quat QuatMul(const Quat& a, const Quat& b) {
           ((a.z * b.w - a.y * b.x) + b.y * a.x) + b.z * a.w, ((b.w * a.w - a.x * b.x) - a.y * b.y) - b.z * a.z};
 }
 
-// 0x3127b50: angle from a to b about +Y.
-float SignedAngle(const Vec3& a, const Vec3& b) {
-  float d = fmin_sse(fmax_sse((a.y * b.y + b.x * a.x) + b.z * a.z, -1.0f), 1.0f);
-  float cy = b.x * a.z - a.x * b.z;
-  return Acos(d) * (0.0f <= cy ? 1.0f : -1.0f);
-}
-
 // 0x3129560
 Vec3 RotateY(const Vec3& v, float ang) {
   float s, c;

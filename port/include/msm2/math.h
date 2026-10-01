@@ -172,9 +172,9 @@ int SmallestAxis(const Vec3& v);
 // vmaxss chain that computes m: _MaxYZX is m = vmaxss(vmaxss(|y|,|z|),|x|), _MaxZ0X is
 // vmaxss(vmaxss(|z|,0),|x|) (the inlined Vec3 form with y = 0). The existing functions are the other
 // orders: Len = Len_MaxZYX, Len2 = LenXZ_MaxXZ, Norm = Norm_MaxZYX.
-// A different max order changes results when a component is NaN. For the 2D forms nothing else can
-// change the bits; for the 3D forms the sum order and the k*v operand order also do (two NaN components),
-// and are the ones given. Each helper is checked against the instructions of the site listed
+// A different max order changes results when a component is NaN. The sum order also does when two
+// products are NaN (an input NaN in one, 0*inf in the other), and for the 3D forms the k*v operand order
+// too; the ones given are the site's. Each helper is checked against the instructions of the site listed
 // (tests/math/oracle.cpp, idiom_*). Lengths return 0 < m ? r : 0; normalizes return the input
 // unchanged when !(m > 0).
 struct XZ {
@@ -192,6 +192,8 @@ sf LenXZ_MaxZX(sf x, sf z);
 sf LenXZ_MaxZ0X(sf x, sf z);
 // 0x13a920c (point launch), same as Len2: sqrt((s*z)^2 + (s*x)^2)*m with m = vmaxss(|x|,|z|).
 sf LenXZ_MaxXZ(sf x, sf z);
+// 0x1114892 (TransitionJumpDownFromLedge): sqrt((s*x)^2 + (s*z)^2)*m with m = vmaxss(|x|,|z|).
+sf LenXZ_MaxXZ_SumXZ(sf x, sf z);
 // 0x311d552 (BasisFromDirection): k = 1/sqrt((s*z)^2 + (s*x)^2); (k*(s*x), k*(s*z)).
 XZ NormXZ_MaxZX(sf x, sf z);
 // 0x1331681 (Swing_LookAhead): the (x,0,z) normalize, same formula with m = vmaxss(vmaxss(|z|,0),|x|).
@@ -296,6 +298,8 @@ float AngleBetweenUnnorm(const Vec3& a, const Vec3& b);
 // 0x3127540: angle between the (x,z) projections: p = LenXZ_MaxXZ(a)*LenXZ_MaxXZ(b);
 // p > 1e-15 ? Acos(clamp((b.x*a.x + b.z*a.z)/p)) : 0.
 float AngleBetweenXZ(const Vec3& a, const Vec3& b);
+// 0x3127b50: Acos(clamp((a.y*b.y + b.x*a.x) + b.z*a.z)) signed about +Y (b.x*a.z - a.x*b.z >= 0: positive).
+float SignedAngle(const Vec3& a, const Vec3& b);
 
 // ---- engine trig (double-precision polynomials, results rounded to float) -------------------------
 float Atan2(float y, float x);             // 0x3126910

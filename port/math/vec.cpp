@@ -198,4 +198,10 @@ float AngleBetween(const Vec3& a, const Vec3& b) {
   return Acos(float(fmin_sse(fmax_sse(d, sf(-1.0f)), sf(1.0f))));
 }
 
+float SignedAngle(const Vec3& a, const Vec3& b) {
+  const sf d = fmin_sse(fmax_sse((sf(a.y) * b.y + sf(b.x) * a.x) + sf(b.z) * a.z, sf(-1.0f)), sf(1.0f));
+  const sf cy = sf(b.x) * a.z - sf(a.x) * b.z;
+  return float(sf(Acos(float(d))) * (sf(0.0f) <= cy ? 1.0f : -1.0f));
+}
+
 }  // namespace msm2

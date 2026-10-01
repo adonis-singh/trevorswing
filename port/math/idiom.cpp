@@ -54,6 +54,14 @@ sf LenXZ_MaxXZ(sf x, sf z) {
   return sf(0.0f) < m ? r : sf(0.0f);
 }
 
+sf LenXZ_MaxXZ_SumXZ(sf x, sf z) {
+  sf m = fmax_sse(fabs_bits(x), fabs_bits(z));
+  sf s = sf(1.0f) / m;
+  sf zs = s * z, xs = s * x;
+  sf r = sqrt_ss(xs * xs + zs * zs) * m;
+  return sf(0.0f) < m ? r : sf(0.0f);
+}
+
 XZ NormXZ_MaxZX(sf x, sf z) {
   sf m = fmax_sse(fabs_bits(z), fabs_bits(x));
   if (!(m > sf(0.0f))) return {x, z};
