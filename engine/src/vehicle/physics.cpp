@@ -11,7 +11,6 @@
 #include "tse/vehicle.h"
 
 #include "../core/lifted/runtime.h"
-#include "crt.h"
 #include "teb.h"
 
 namespace tse::veh {

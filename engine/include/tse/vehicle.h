@@ -45,8 +45,6 @@ private:
 
 constexpr uint64_t kGtaBase = 0x140000000;  // image addresses (vtables) are kept at GTA's preferred base
 
-extern uint32_t gRandSeed;  // CRT rand state of the translations (GTA's physics thread's ucrtbase seed)
-
 // Sub-handling vtable slot 2 (type: -1 base, 0 bike, 1/2 flying, 3 boat, 4 seaplane, 5 submarine, 7 trailer, 8 car,
 // 9 weapon, 10 special flight), from the object's GTA vtable address.
 int32_t subHandlingType(uint64_t obj);

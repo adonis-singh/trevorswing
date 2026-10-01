@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
         if (d == stk) continue;
         if (!is_graph(c, d)) loop.compare(c, d);
         if (!is_vehicle_graph(c, d)) loop.apply(d);
-        if (l == "crt") std::memcpy(&tse::veh::gRandSeed, d->data.data() + 0x1c, 4);
+        if (l == "crt") std::memcpy(&crtRandSeed, d->data.data() + 0x1c, 4);
       }
     // the call's stack: the recorded bytes below and just above the recorded rsp, the entry rsp 0x8000 below the top
     std::memset(stack, 0, sizeof stack);

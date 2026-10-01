@@ -61,7 +61,7 @@ add_test(NAME clip_oracle COMMAND tse_clip_oracle ${CMAKE_SOURCE_DIR}/data/engin
          ${CMAKE_SOURCE_DIR}/data/gta-re/GTA5_Enhanced.dump.exe)
 
 add_library(tse_vehicle STATIC src/vehicle/integrator.cpp src/vehicle/probe.cpp src/vehicle/physics.cpp src/vehicle/model.cpp)
-target_link_libraries(tse_vehicle PUBLIC tse_core msm2port)
+target_link_libraries(tse_vehicle PUBLIC tse_core tse_winemath msm2port)
 # Vehicle physics vs GTA5_Enhanced's code: vehicle.spec recordings replayed on the mapped dump (original,
 # translation, step loop).
 add_executable(tse_vehphys_replay tests/vehicle_physics_replay.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../tests/math/pe.cpp)
@@ -166,8 +166,7 @@ target_link_libraries(tse_game tse_traversal tse_render tse_ambient tse_ambient_
 # the translations' memory mapped to the recorded dumps (TSE_LIFT_REPLAY).
 # Wine ucrtbase math of the lifted code (the msm2port sources, without the rest of msm2port).
 file(GLOB TSE_WINE_MATH ${CMAKE_CURRENT_SOURCE_DIR}/../port/math/wine/*.c)
-add_library(tse_winemath STATIC ${TSE_WINE_MATH} ../port/math/crt.cpp ../port/camera/wine_atan2f.c
-                                ../port/camera/wine_acosf.c ../port/camera/wine_asinf.c)
+add_library(tse_winemath STATIC ${TSE_WINE_MATH} ../port/math/crt.cpp src/core/lifted/crt.cpp)
 set_source_files_properties(${TSE_WINE_MATH} PROPERTIES COMPILE_OPTIONS "-fno-builtin;-w")
 target_include_directories(tse_winemath PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../port/include ${CMAKE_CURRENT_SOURCE_DIR}/include)
 add_executable(tse_ped_replay tests/ped_replay.cpp tests/lift_replay.cpp src/physics/ped/collider_job.cpp

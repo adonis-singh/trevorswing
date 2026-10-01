@@ -38,6 +38,7 @@
 #include "gta_dump.h"
 #include "msm2/math.h"
 #include "tse/vehicle.h"
+#include "../src/core/lifted/runtime.h"
 #include "../src/vehicle/teb.h"
 
 namespace {
@@ -407,7 +408,7 @@ void writeTrace(const char* out, const std::set<uint64_t>& executed, const std::
 }
 
 // --bindings: what the translations call instead of the exe: subHandlingType vs each sub-handling vtable's slot 2,
-// and the CRT functions of crt.h vs ucrtbase (every float pattern in steps of 997; a 2048x2048 grid for two
+// and the lifted runtime's CRT functions vs ucrtbase (every float pattern in steps of 997; a 2048x2048 grid for two
 // arguments).
 int checkBindings() {
   ts::Checker types{"subHandlingType vs vtable slot 2"};
@@ -425,7 +426,7 @@ int checkBindings() {
       std::snprintf(what, sizeof what, "vtable %#lx flying %d", (unsigned long)vt, flying);
       types.eq_bytes({(const uint8_t*)&got, 4}, {(const uint8_t*)&want, (const uint8_t*)&want + 4}, what, 0);
     }
-  ts::Checker crt{"crt.h vs ucrtbase"};
+  ts::Checker crt{"lifted CRT vs ucrtbase"};
   auto f1 = [&](const char* name, float (*mine)(float)) {
     auto ref = (MSABI float (*)(float))g_ucrt.exports.at(name);
     uint64_t bad = 0;
@@ -449,14 +450,14 @@ int checkBindings() {
       }
     crt.eq_bytes({(const uint8_t*)&bad, 8}, std::vector<uint8_t>(8, 0), name, 0);
   };
-  f1("sqrtf", msm2::crt_sqrtf);
-  f1("cosf", msm2::crt_cosf);
-  f1("sinf", msm2::crt_sinf);
-  f1("acosf", msm2::crt_acosf);
-  f1("asinf", msm2::crt_asinf);
-  f1("expf", msm2::crt_expf);
-  f2("atan2f", msm2::crt_atan2f);
-  f2("powf", msm2::crt_powf);
+  f1("sqrtf", crtSqrtf);
+  f1("cosf", crtCosf);
+  f1("sinf", crtSinf);
+  f1("acosf", crtAcosf);
+  f1("asinf", crtAsinf);
+  f1("expf", crtExpf);
+  f2("atan2f", crtAtan2f);
+  f2("powf", crtPowf);
   return types.report() | crt.report();
 }
 
@@ -647,7 +648,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
     }
     g_jobs.clear();
     g_port_jobs.clear();
-    tse::veh::gRandSeed = wine_rand_seed();
+    crtRandSeed = wine_rand_seed();
     bool port = lifted && kPorts.count(rva);
     bool logged = access_out && !port;
     if (logged) {
@@ -678,7 +679,7 @@ int runLoop(const ts::Recording& rec, const std::vector<SnapPage>& snap, uint64_
       access_stop();
       access_write(access_out, accessed++, c, memory_dumps(*c.pre), roots(c.pre->tid));
     }
-    if (port) wine_rand_seed() = tse::veh::gRandSeed;
+    if (port) wine_rand_seed() = crtRandSeed;
     if (traced && !faulted) {
       executed.insert(g_steps.begin(), g_steps.end());
       icalls.insert(g_icalls_call.begin(), g_icalls_call.end());
@@ -993,7 +994,7 @@ int main(int argc, char** argv) {
         g_extra.push_back({lo, hi});
       }
       g_port_jobs.clear();
-      tse::veh::gRandSeed = seed_before;
+      crtRandSeed = seed_before;
       std::memcpy(g_tls_block, tls_before.data(), tls_before.size());
       g_port_running = true;
       g_in_call = true;
@@ -1021,7 +1022,7 @@ int main(int argc, char** argv) {
       vs_port.eq_u32(same, 1, "memory", c.frame);
       if (!unreached && !port_faulted) {
         vs_port.eq_u32(g_port_jobs == g_jobs, 1, "jobs", c.frame);
-        vs_port.eq_u32(tse::veh::gRandSeed, wine_rand_seed(), "rand seed", c.frame);
+        vs_port.eq_u32(crtRandSeed, wine_rand_seed(), "rand seed", c.frame);
       }
     }
     for (auto [lo, hi] : g_extra) munmap((void*)lo, hi - lo);

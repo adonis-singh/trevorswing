@@ -39,6 +39,10 @@ float crtAsinf(float x);
 float crtExpf(float x);
 float crtAtan2f(float y, float x);
 float crtPowf(float x, float y);
+float crtSqrtf(float x);
+// rand (msvcrt misc.c) on one seed; ucrtbase keeps one per thread, and the translations run on one.
+extern uint32_t crtRandSeed;
+uint64_t crtRand();
 
 template <class T>
 T rd(uint64_t a) {

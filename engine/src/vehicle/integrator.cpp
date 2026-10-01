@@ -1,6 +1,6 @@
 // GTA's vehicle wheel/body integrator job 0xf27cf0 and its call tree, translated instruction by instruction
 // (f27cf0.inc, regenerate with engine/tools/vehicle/lift_integrator.sh). The statements in the translation call
-// the functions below for virtual calls and crt.h for CRT imports.
+// the functions below for virtual calls and the lifted runtime's CRT for CRT imports.
 
 #include <climits>
 #include <cstdint>
@@ -10,12 +10,9 @@
 #include "tse/vehicle.h"
 
 #include "../core/lifted/runtime.h"
-#include "crt.h"
 #include "teb.h"
 
 namespace tse::veh {
-
-uint32_t gRandSeed = 1;
 
 int32_t subHandlingType(uint64_t obj) {
     uint64_t vt = rd<uint64_t>(obj) - kGtaBase;

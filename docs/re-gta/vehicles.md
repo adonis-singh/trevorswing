@@ -122,14 +122,14 @@ live_handling.py). Decompiles: gta-re/decomp.sh <rva> -> data/gta-re/decomp/<rva
   the caller's rsp (lift.py --rsp-arg: the caller owns the stack, 0x10000 below, 0x30 above). Bindings: sub-handling
   GetType through tse::veh::subHandlingType, CRT imports through port/math (Wine), bsearch at 0x1ea85b1
   (0x1ea8580: a .data table {u8 valid, entries*, u16 count} of 16-byte {u32 hash, ..., ptr} entries sorted
-  unsigned, comparator 0xae8f00), rand (crt.h, one seed), job enqueue 0x141f70 = enqueueJob, external module query
+  unsigned, comparator 0xae8f00), rand (the lifted runtime's crtRand, one seed), job enqueue 0x141f70 = enqueueJob, external module query
   0x701cb0 = 0.
 - engine/tests/vehicle_physics_replay.cpp (tse_vehphys_replay) runs the recorded calls of any vehicle.spec hook
   on the dump with the session snapshot (snap.bin, engine/tools/vehicle/fetch_snapshot.py), the call's dumps over
   it, the writable sections reset per call, the TLS slots on the call's `tls` dump and the job enqueue stubbed.
   --port compares the translation with the original on all memory; --missing (pages to fetch), --trace (executed
   instructions, indirect-call targets), --touched (heap pages read, first instruction, source dump); --bindings
-  checks subHandlingType against every vtable's slot 2 and the crt.h functions against ucrtbase, NaN payloads
+  checks subHandlingType against every vtable's slot 2 and the lifted runtime's CRT functions against ucrtbase, NaN payloads
   included.
 - tse_vehphys_replay --loop OUT [--lifted] runs the recorded step (the order above) on one persistent memory, the
   first ProcessPhysics graph as start state, and compares each call's pre dumps with memory before applying them:
