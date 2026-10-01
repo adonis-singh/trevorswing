@@ -81,7 +81,12 @@ list 3). Layout (hunter offsets):
 | +0x4d298 | candidates: 9 x 512 curve transform pointers |
 | +0x562bc | candidate counts [9] |
 
-List configuration (constant in every recording so far; list 3's range is rewritten each frame):
+List configuration, set by the constructor 0xf9d880 (port `InitHunter`). Lists 0 and 1 come from
+HeroTraversalConfig (0x107e070): list 0 = PoleSwingConfig (+0xd8: along = PoleSwingDistanceSide,
+perp = PoleSwingDistanceForward, band = PoleSwingHeightMin..Max), list 1 = WallClimbSearchData (+0xc0:
+DistanceSide, DistanceForward, HeightMin..Max); lists 2-8 are constants. Range +0x4c8b0 = 50, override
++0x4c8b4 = -1; recordings show the override at 50, written by code that does not address the field directly
+(only 0xf9d880 and Update reference +0x4c8b4). Values as recorded:
 
 | list | along | perp | \|dy\| band (dyMin, dyMax) | bounds | vertical |
 |---|---|---|---|---|---|
@@ -109,7 +114,8 @@ List configuration (constant in every recording so far; list 3's range is rewrit
   shapes (transform type +0x4c95b), and the filler job.
 
 Port: `SetList3Range`, `ListSphere` (hunter.cpp). Test `ledge_update`. The spatial query is not ported: a
-host has its own broadphase, so candidate order (and with it entry order) cannot match MSM2's.
+host has its own broadphase (`CandidateQuery`), so candidate order (and with it entry order) cannot match
+MSM2's. `HunterFrame` runs Update, the query and the filler for a host.
 
 ### 4.2 Filler 0xfa1bb0 (parallel job, lists taken with `lock xadd`)
 
@@ -133,7 +139,14 @@ Per list, per candidate R in order until 256 entries:
 Port: `Limits`, `BoundsCheck`, `Accept`, `Side`, `FillList` (with an `EntityLookup` for steps 1 and 3).
 Test `ledge_fill`.
 
-## 5 LedgePath component (0xf9c2a0 fill)
+## 5 Host objects
+
+`volumes/runtime/ledgeworld.h` (`tslp::LedgeWorld`) builds one curve object per path of a `.tslp` file from
+its embedded MSM2 records with `InitFromBaked`, answers `CandidateQuery` by bounding sphere (brute force, path
+order) and `EntityLookup` with handle = path index + 1 (entries carry it, so a consumer reads the component
+values from `tslp::View::paths[handle - 1]`). Check `ledge_world` on the LS file.
+
+## 6 LedgePath component (0xf9c2a0 fill)
 
 `+0x86 = flags2 | 0x80`, `+0x78` flags, `+0x87` PerchType, `+0x82` material, `+0x80 = 0xffff`,
 `+0x88 = 10`; consumers read `+0x5f` (4), `+0xb2` count, `+0xb6` closed.
