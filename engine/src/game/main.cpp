@@ -147,6 +147,7 @@ int main(int argc, char** argv) {
         }
     }
     std::fclose(csv);
-    std::printf("%zu frames -> %s\n", pads.size(), outDir.c_str());
+    std::printf("%zu frames -> %s, clock %02d:%02d:%02d, weather %s\n", pads.size(), outDir.c_str(), cond.hour, cond.minute,
+                cond.second, cond.weather.c_str());
     return 0;
 }
