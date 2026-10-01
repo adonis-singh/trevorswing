@@ -122,7 +122,10 @@ static_assert(sizeof(AirMotionDriver) == 0x3c0 && offsetof(AirMotionDriver, ente
 // MoverStandard (HeroPointerCache+0xf8) fields read here. vf16 0x350f0e0 GetVelocity and vf17 0x350f180 are
 // ported inline.
 struct AirMotionMover {
-  uint8_t pad0[0x1cc];
+  uint8_t pad0[0x74];
+  float f74;       // +0x74 HeroStateJumpOverLedgeLocal vf56: with +0x78, the height over the hero position
+  float f78;       // +0x78 HeroStateJumpOverLedgeLocal vf56: push margin and launch speed term
+  uint8_t pad7c[0x1cc - 0x7c];
   Vec3 f1cc;       // +0x1cc HeroStateFallLocal vf56 removes this axis when vf18 returns 1
   uint8_t pad1d8[0x2bc - 0x1d8];
   Vec3 f2bc;       // +0x2bc (vf56: scaled by 1/+0x450)
@@ -149,7 +152,7 @@ struct AirMotionMover {
   Vec3 f680;       // +0x680 last facing
   uint8_t pad68c[0x690 - 0x68c];
 };
-static_assert(offsetof(AirMotionMover, f1cc) == 0x1cc && offsetof(AirMotionMover, f2bc) == 0x2bc &&
+static_assert(offsetof(AirMotionMover, f74) == 0x74 && offsetof(AirMotionMover, f1cc) == 0x1cc && offsetof(AirMotionMover, f2bc) == 0x2bc &&
               offsetof(AirMotionMover, pos) == 0x2d4 && offsetof(AirMotionMover, up) == 0x2ec &&
               offsetof(AirMotionMover, platDisp) == 0x304 && offsetof(AirMotionMover, ceilY) == 0x398 &&
               offsetof(AirMotionMover, prevPos) == 0x3c4 && offsetof(AirMotionMover, normal) == 0x3f4 &&
@@ -159,7 +162,9 @@ static_assert(offsetof(AirMotionMover, f1cc) == 0x1cc && offsetof(AirMotionMover
 
 // Jump config from driver vf20 0x12e99e0 (0xf301a0 tracker config or 0xf3c0d0 per type).
 struct AirCfg {
-  uint8_t pad0[0x2c];
+  uint8_t pad0[0x20];
+  float f20;           // +0x20 HeroStateJumpOverLedgeLocal vf56: added to the processor's +0x4a8
+  uint8_t pad24[0x2c - 0x24];
   float lift;          // +0x2c
   float liftGravity;   // +0x30
   float liftDuration;  // +0x34
@@ -171,7 +176,7 @@ struct AirCfg {
   float controlTime;   // +0x68 vf46: air control after this air time
   uint8_t pad6c[4];
 };
-static_assert(offsetof(AirCfg, turn0) == 0x38 && offsetof(AirCfg, faceT0) == 0x4c &&
+static_assert(offsetof(AirCfg, f20) == 0x20 && offsetof(AirCfg, turn0) == 0x38 && offsetof(AirCfg, faceT0) == 0x4c &&
               offsetof(AirCfg, controlTime) == 0x68 && sizeof(AirCfg) == 0x70);
 
 // Speed limit config from driver vf21 0x12e9a80.
@@ -198,12 +203,15 @@ static_assert(offsetof(AirCfg3, len0) == 0x18 && offsetof(AirCfg3, drag) == 0x58
 
 // HeroStateJump processor bytes read by HeroStateFallLocal vf70 (0x119f3f0(drv)).
 struct AirMotionProc {
-  uint8_t pad0[0x4d9];
+  uint8_t pad0[0x4a8];
+  float f4a8;       // +0x4a8 HeroStateJumpOverLedgeLocal vf56
+  uint8_t pad4ac[0x4d9 - 0x4ac];
   uint8_t push;     // +0x4d9
   uint8_t pad4da[2];
   Vec3 pushDir;     // +0x4dc
 };
-static_assert(offsetof(AirMotionProc, pushDir) == 0x4dc && sizeof(AirMotionProc) == 0x4e8);
+static_assert(offsetof(AirMotionProc, f4a8) == 0x4a8 && offsetof(AirMotionProc, pushDir) == 0x4dc &&
+              sizeof(AirMotionProc) == 0x4e8);
 
 // .data globals. facingBlend (0xb247134) is written by vf57.
 struct AirMotionGlobals {
@@ -295,5 +303,56 @@ struct AirMotionEnv {
 // vf41 0x12eb300(drv, dt). fall: the driver is a HeroStateFallLocal (vtable 0x5454e08), whose vf49, vf54,
 // vf55, vf56 and vf60 override the base. xf: the actor transform ([drv+0x10] -> [0], default 0xa019980).
 void AirMotion(AirMotionDriver& d, bool fall, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env);
+
+// HeroStateJumpOverLedgeLocal (vtable 0x5457808, 0x498 bytes) after its HeroStateJumpLocal record (+0x3a0). Set by
+// OnEnter 0x12f35c0; HeroStateWallRunTopCrestLocal (0x546db90, 0x4f8 bytes) extends it. The platform-space copies
+// (+0x430, +0x448, +0x460, +0x478) are 0x12f4610's.
+struct OverLedgeTail {
+  uint32_t platform;  // +0x3a0 handle of the ledge's entity (0x34d2e50)
+  Mat4 plat;          // +0x3a4 platform transform at OnEnter
+  Mat4 platInv;       // +0x3e4
+  Vec3 f424;          // +0x424 ledge point - 2 * normal
+  Vec3 f430;          // +0x430
+  Vec3 inward;        // +0x43c -normal
+  Vec3 f448;          // +0x448
+  Vec3 ledge;         // +0x454 ledge point
+  Vec3 f460;          // +0x460
+  Vec3 normal;        // +0x46c ledge normal (out of the wall)
+  Vec3 f478;          // +0x478
+  float margin;       // +0x484 extra push distance (TopCrest OnEnter: 0.6)
+  float height;       // +0x488 transition data +0xac
+  uint32_t kind;      // +0x48c 2 when the transition type hash is 0xbbf6fd08, else 1
+  uint8_t above;      // +0x490 has been above the ledge top
+  uint8_t launch;     // +0x491 transition data +0xa9: launched over the ledge (vf56 ballistic branch)
+  uint8_t camHint;    // +0x492 HeroCameraManager +0x14c hint set by OnEnter
+  uint8_t pad493[5];
+};
+static_assert(sizeof(OverLedgeTail) == 0x498 - 0x3a0 && offsetof(OverLedgeTail, plat) == 0x4 &&
+              offsetof(OverLedgeTail, f424) == 0x424 - 0x3a0 && offsetof(OverLedgeTail, ledge) == 0x454 - 0x3a0 &&
+              offsetof(OverLedgeTail, margin) == 0x484 - 0x3a0 && offsetof(OverLedgeTail, above) == 0x490 - 0x3a0);
+
+// What the OverLedge/TopCrest overrides vf56 0x12f3ab0 and vf57 0x12f4030 obtain beyond AirMotionEnv.
+struct AirCrestEnv : AirMotionEnv {
+  virtual Vec3 ActorPosition() = 0;   // Driver_ActorPosition 0x29ba760(drv)
+  virtual void CameraHintClear() = 0;  // [cache+0x108] when set: +0x14c = 0 (8 bytes), +0x154 = 0, +0x158 = 0
+};
+
+// The calls of the vf56 override 0x12f3ab0.
+struct OverLedgeVf56Calls {
+  virtual const AirMotionMover& Mover() = 0;  // [[drv+0x128]+0xf8]
+  virtual const AirMotionProc& Proc() = 0;    // 0x119f3f0(drv)
+  virtual const AirCfg& Cfg() = 0;            // driver vf20 0x12e99e0
+  virtual Vec3 ActorPosition() = 0;           // Driver_ActorPosition 0x29ba760(drv)
+  virtual void CameraHintClear() = 0;         // as AirCrestEnv
+  virtual Vec3 Base(const Vec3& dir, float spd, float cp) = 0;  // vf56 0x12ed990(drv, &out, &dir, mag, disp, spd, cp, dt)
+};
+// HeroStateJumpOverLedgeLocal vf56 0x12f3ab0(drv, &out, &dir, mag, disp, spd, cp, dt) on the driver `d` and its tail
+// `o`. posY: the actor transform's row 3 y. airTime: global 0xb24710c (0x12f01e0 clears it).
+Vec3 OverLedgeVf56(AirMotionDriver& d, OverLedgeTail& o, const Vec3& dir, const Vec3& disp, float spd, float cp,
+                   float dt, float posY, float& airTime, OverLedgeVf56Calls& calls);
+
+// vf41 0x12eb300 of a HeroStateJumpOverLedgeLocal or HeroStateWallRunTopCrestLocal: `d` is the start of a
+// driver of at least 0x498 bytes, its OverLedgeTail at +0x3a0.
+void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirCrestEnv& env);
 
 }  // namespace msm2::state

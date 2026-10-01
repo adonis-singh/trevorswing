@@ -16,6 +16,8 @@ struct Ctx {
   const Mat4& xf;
   AirMotionGlobals& g;
   AirMotionEnv& env;
+  OverLedgeTail* ol;    // HeroStateJumpOverLedgeLocal / WallRunTopCrestLocal: vf56/vf57 overrides
+  AirCrestEnv* crest;
 };
 
 template <class R, class Fn>
@@ -513,6 +515,34 @@ Vec3 Vf57(Ctx& c, const Vec3& dir, float mag, const Vec3& v) {
   });
 }
 
+// HeroStateJumpOverLedgeLocal vf56 0x12f3ab0 (OverLedgeVf56) inside vf41.
+Vec3 Vf56OverLedge(Ctx& c, const Vec3& dir, float mag, const Vec3& disp, float spd, float cp, float dt) {
+  struct Calls final : OverLedgeVf56Calls {
+    Ctx& c;
+    float mag;
+    const Vec3& disp;
+    float dt;
+    Calls(Ctx& c, float mag, const Vec3& disp, float dt) : c(c), mag(mag), disp(disp), dt(dt) {}
+    const AirMotionMover& Mover() override { return c.env.Mover(); }
+    const AirMotionProc& Proc() override { return c.env.Proc(); }
+    const AirCfg& Cfg() override { return c.env.Cfg(); }
+    Vec3 ActorPosition() override { return c.crest->ActorPosition(); }
+    void CameraHintClear() override { c.crest->CameraHintClear(); }
+    Vec3 Base(const Vec3& d, float s, float p) override { return Vf56Base(c, d, mag, disp, s, p, dt); }
+  } calls(c, mag, disp, dt);
+  return Traced<Vec3>(c, 0x12f3ab0, [&] {
+    return OverLedgeVf56(c.d, *c.ol, dir, disp, spd, cp, dt, c.xf.r[3].y, c.g.airTime, calls);
+  });
+}
+
+// HeroStateJumpOverLedgeLocal vf57 0x12f4030: the mover's facing while rising.
+Vec3 Vf57OverLedge(Ctx& c, const Vec3& dir, float mag, const Vec3& v) {
+  return Traced<Vec3>(c, 0x12f4030, [&] {
+    if (sf(0.0f) > sf(c.d.vy)) return Vf57(c, dir, mag, v);
+    return c.env.Mover().f680;
+  });
+}
+
 // vf48 0x12ed250: facing from the anim root rotation.
 FacingFlag Vf48(Ctx& c, const Vec3& facing) {
   return Traced<FacingFlag>(c, 0x12ed250, [&] {
@@ -544,10 +574,11 @@ void RootBranch(Ctx& c) {
   env.MsgSend();
 }
 
-}  // namespace
-
-void AirMotion(AirMotionDriver& d, bool fall, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env) {
-  Ctx c{d, fall, xf, g, env};
+void Motion(Ctx& c, float dt) {
+  AirMotionDriver& d = c.d;
+  const Mat4& xf = c.xf;
+  AirMotionGlobals& g = c.g;
+  AirMotionEnv& env = c.env;
   if (!(sf(0.0f) > sf(d.f274))) return RootBranch(c);
   d.startY = float(fmax_sse(sf(d.startY), sf(xf.r[3].y)));
   Vec3 disp = Vf49(c);
@@ -651,13 +682,14 @@ void AirMotion(AirMotionDriver& d, bool fall, float dt, const Mat4& xf, AirMotio
   float out = 0.0f;
   float r53 = Vf53(c, dir, mag, spd, disp, dt, &out);
   sf cp = fmax_sse(fmax_sse(fmax_sse(sf(out), sf(sp.c)), sf(sp.b)), sf(sp.c));
-  Vec3 res = Vf56(c, dir, mag, disp, r53, float(cp), dt);
+  Vec3 res = c.ol ? Vf56OverLedge(c, dir, mag, disp, r53, float(cp), dt) : Vf56(c, dir, mag, disp, r53, float(cp), dt);
   if (d.f367 && env.HasTarget367(d.h30c)) env.Target367(&res);
 
   Vec3 facing;
   if (!Vf58(c)) {
     sf inv = sf(1.0f) / dt;
-    facing = Vf57(c, dir, mag, V(inv * res.x, inv * res.y, inv * res.z));
+    Vec3 v = V(inv * res.x, inv * res.y, inv * res.z);
+    facing = c.ol ? Vf57OverLedge(c, dir, mag, v) : Vf57(c, dir, mag, v);
   } else {
     facing = d.facing;
   }
@@ -709,6 +741,91 @@ void AirMotion(AirMotionDriver& d, bool fall, float dt, const Mat4& xf, AirMotio
   }
   env.MsgSend();
   if (d.type != 0x38) d.f363 = d.f361 == 0;
+}
+
+}  // namespace
+
+// Rising: carry the hero over the ledge; falling: the base.
+Vec3 OverLedgeVf56(AirMotionDriver& d, OverLedgeTail& o, const Vec3& dir, const Vec3& disp, float spd, float cp,
+                   float dt, float posY, float& airTime, OverLedgeVf56Calls& calls) {
+  const AirMotionMover& m = calls.Mover();
+  sf r78 = m.f78;
+  if (sf(0.0f) > sf(d.vy)) {
+    if (o.camHint) {
+      calls.CameraHintClear();
+      o.camHint = 0;
+    }
+    return calls.Base(dir, spd, cp);
+  }
+  sf top = fmax_sse(sf(o.f424.y), sf(o.ledge.y)) + o.height;
+  if (top >= sf(posY)) {
+    sf vy = d.vy;
+    sf vy2 = vy - sf(dt) * d.gravity;
+    sf h = ((vy + vy2) * 0.5f) * dt;
+    Vec3 pos = calls.ActorPosition();
+    sf nx = o.normal.x, ny = o.normal.y, nz = o.normal.z;
+    sf dist = ((sf(pos.y) - o.ledge.y) * ny + (sf(pos.x) - o.ledge.x) * nx) + (sf(pos.z) - o.ledge.z) * nz;
+    sf lim = fmax_sse(sf(m.f78) + 0.05f, sf(0.4f)) + o.margin;
+    sf px = 0.0f, py = 0.0f, pz = 0.0f;
+    if (!(dist >= lim)) {
+      sf gap = sf(o.ledge.y) - ((r78 + m.f74) + pos.y);
+      sf k = gap >= sf(1e-4f) ? fmin_sse(fmax_sse(h / gap, sf(0.0f)), sf(1.0f)) : sf(1.0f);
+      sf a = fmin_sse(fmax_sse(lim - dist, sf(0.0f)) * k, sf(dt) * 12.0f);
+      px = nx * a;
+      py = ny * a;
+      pz = nz * a;
+    }
+    d.vy = float(vy2);
+    return V(px, h + py, pz);
+  }
+  uint8_t was = o.above;
+  o.above = 1;
+  if (o.launch) {
+    const AirMotionProc& p = calls.Proc();
+    const AirCfg& k = calls.Cfg();
+    sf len = Len(disp);
+    sf q = fmax_sse(((sf(p.f4a8) + k.f20) * 8.0f) / d.gravity, sf(0.0f));
+    sf x6 = (r78 + 2.25f) / sqrt_ss(q);
+    sf bt = d.boostTime;
+    sf s;
+    if (bt > sf(1e-4f)) {
+      x6 = fmin_sse(bt, sf(dt));
+      sf len2 = Len(disp);
+      s = fmin_sse(fmax_sse(sf(d.boost) - len2, sf(0.0f)), x6 * d.boostRate) + len2;
+      d.boostTime = float(bt - x6);
+    } else {
+      s = fmax_sse(sf(MoveTowards(float(len), float(fmax_sse(x6, sf(spd))), 20.0f, dt)), x6);
+    }
+    sf vy = d.vy;
+    sf vy2 = vy - sf(dt) * d.gravity;
+    sf sd = s * dt;
+    sf h = ((vy + vy2) * 0.5f) * dt;
+    d.vy = float(vy2);
+    d.accel = float(s);
+    d.speed = float(s);
+    return V(sd * o.inward.x, h + sd * o.inward.y, sd * o.inward.z);
+  }
+  Vec3 dd = dir;
+  float s6 = spd, s7 = cp;
+  if (!was && sf(d.f308) > sf(1e-4f)) {
+    dd = o.inward;
+    d.f363 = 0;
+    d.accel = d.f308;
+    d.speed = d.f308;
+    s6 = s7 = d.f308;
+    airTime = 0.0f;  // 0x12f01e0
+  }
+  return calls.Base(dd, s6, s7);
+}
+
+void AirMotion(AirMotionDriver& d, bool fall, float dt, const Mat4& xf, AirMotionGlobals& g, AirMotionEnv& env) {
+  Ctx c{d, fall, xf, g, env, nullptr, nullptr};
+  Motion(c, dt);
+}
+
+void AirMotionOverLedge(AirMotionDriver& d, float dt, const Mat4& xf, AirMotionGlobals& g, AirCrestEnv& env) {
+  Ctx c{d, false, xf, g, env, reinterpret_cast<OverLedgeTail*>(reinterpret_cast<uint8_t*>(&d) + 0x3a0), &env};
+  Motion(c, dt);
 }
 
 }  // namespace msm2::state

@@ -3,8 +3,11 @@
 // order; the driver bytes it saw on entry and left on exit and its result must match, then the recorded
 // driver is taken over so a mismatch stays local. Engine calls answer from the recording and must come in
 // the recorded order with the recorded arguments. The final driver, HeroCameraManager +0x15c and the
-// facing blend global must match.
+// facing blend global must match. JumpOverLedge and WallRunTopCrest also check their driver tail, the
+// HeroCameraManager +0x14c hint and the air time global.
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -25,8 +28,9 @@ const std::map<uint32_t, std::pair<const char*, size_t>> kClasses = {
     {0x5462ca8, {"SwingJump", 0x3a0}}, {0x5455e50, {"JumpDismount", 0x3a8}},
     {0x5457808, {"JumpOverLedge", 0x3a0}}, {0x546db90, {"WallRunTopCrest", 0x3a0}},
     {0x5457d18, {"JumpWallGrasp", 0x3a0}}};
-// JumpOverLedge and WallRunTopCrest override vf56 and vf57 (0x12f3ab0, 0x12f4030): not ported.
-const std::set<uint32_t> kUnported = {0x5457808, 0x546db90};
+// JumpOverLedge and WallRunTopCrest (sizes 0x498, 0x4f8) override vf56 and vf57 (0x12f3ab0, 0x12f4030). Their
+// driver tail +0x3a0.. is the vf41 'crest' dump of air_crest.spec; sessions without it skip these classes.
+const std::map<uint32_t, size_t> kCrest = {{0x5457808, 0x498}, {0x546db90, 0x4f8}};
 
 const std::map<uint32_t, const char*> kFns = {
     {0x12ed340, "JumpLocal_vf49"}, {0x12d36b0, "FallLocal_vf49"}, {0x12eb0e0, "JumpLocal_vf40"},
@@ -35,9 +39,11 @@ const std::map<uint32_t, const char*> kFns = {
     {0x12d3330, "FallLocal_vf56"}, {0x12d3550, "FallLocal_vf70"}, {0x12ee4e0, "JumpLocal_vf57"},
     {0x12ee9f0, "JumpLocal_vf58"}, {0x12ed250, "JumpLocal_vf48"}, {0x12eea60, "JumpLocal_vf60"},
     {0x12d34a0, "FallLocal_vf60"}, {0x12eee70, "JumpLocal_vf61"}, {0x12ef300, "JumpLocal_vf62"},
-    {0x12efda0, "fn_12efda0"}};
+    {0x12efda0, "fn_12efda0"}, {0x12f3ab0, "OverLedgeLocal_vf56"}, {0x12f4030, "OverLedgeLocal_vf57"}};
 // Hooks with only registers recorded (no driver dump).
 const std::set<uint32_t> kNoDrv = {0x12ed210, 0x12ed4c0, 0x12ee9f0, 0x12efda0};
+// Hooks with a driver dump at entry only (dev/air-crest-1 predates the post dump of the vf57 override).
+const std::set<uint32_t> kPreDrv = {0x12f4030};
 
 std::set<std::string> Keep() {
   std::set<std::string> k = {"JumpLocal_vf41", "JumpLocal_vf20", "JumpLocal_vf21", "OverLedgeLocal_vf56",
@@ -49,7 +55,8 @@ std::set<std::string> Keep() {
                              "fn_f14c70", "fn_faa7b0", "fn_f30e90", "fn_f30380", "fn_1138880", "fn_f2fd50",
                              "fn_1136980", "fn_f30e80", "fn_f2fce0", "fn_f31080", "fn_f31e30", "fn_f3c540",
                              "fn_f2f5e0", "fn_1161fd0", "fn_1138620", "fn_29e1050", "Input_AnalogAbove",
-                             "fd_proc", "GetHeroTraversalConfig", "anim_instance", "fd_msgset", "fd_3678bf0"};
+                             "fd_proc", "GetHeroTraversalConfig", "anim_instance", "fd_msgset", "fd_3678bf0",
+                             "crest_actorpos"};
   for (auto& [rva, n] : kFns) k.insert(n);
   return k;
 }
@@ -59,7 +66,7 @@ struct Frame {
   size_t cur;
 };
 
-struct RecordedEnv final : AirMotionEnv {
+struct RecordedEnv final : AirCrestEnv {
   ts::Checker& chk;
   AirMotionDriver& drv;
   std::map<std::string, int>& calls;
@@ -77,6 +84,7 @@ struct RecordedEnv final : AirMotionEnv {
   AirMotionProc proc{};
   AirEntity ent{};
   Vec3 camVel{};
+  uint8_t cam14c[16]{};
 
   RecordedEnv(const st::Node& c, ts::Checker& chk, AirMotionDriver& drv, size_t size, std::map<std::string, int>& calls)
       : chk(chk), drv(drv), calls(calls), frame(c.frame), size(size) {
@@ -126,8 +134,9 @@ struct RecordedEnv final : AirMotionEnv {
   static float xmm0(const st::Node* k) { return k->post_regs().xmm_f(0); }
   void driver(const st::Node* k, int phase) {
     auto d = phase ? k->post_dump("drv") : k->pre_dump("drv");
-    bytes(k, &drv, d.subspan(0, size), phase ? "driver out" : "driver in");
-    std::memcpy(&drv, d.data(), size);
+    size_t n = std::min(size, d.size());
+    bytes(k, &drv, d.subspan(0, n), phase ? "driver out" : "driver in");
+    std::memcpy(&drv, d.data(), n);
   }
 
   void Enter(uint32_t rva) override {
@@ -150,10 +159,11 @@ struct RecordedEnv final : AirMotionEnv {
       fail(k->name() + " has further calls: " + k->kids[cur]->name());
       return;
     }
-    if (!kNoDrv.count(rva)) driver(k, 1);
+    if (!kNoDrv.count(rva) && !kPreDrv.count(rva)) driver(k, 1);
     const uint8_t* o = (const uint8_t*)out;
     switch (rva) {
-      case 0x12ed340: case 0x12d36b0: case 0x12ed990: case 0x12d3330: case 0x12ee4e0:
+      case 0x12ed340: case 0x12d36b0: case 0x12ed990: case 0x12d3330: case 0x12ee4e0: case 0x12f3ab0:
+      case 0x12f4030:
         bytes(k, o, k->post_dump("out"), "result");
         break;
       case 0x12d3550:
@@ -466,6 +476,13 @@ struct RecordedEnv final : AirMotionEnv {
     auto k = take("fn_1136980");
     return k ? xmm0(k) : 0.0f;
   }
+  Vec3 ActorPosition() override {
+    auto k = take("crest_actorpos");
+    return k ? st::load<Vec3>(k->post_dump("pos")) : Vec3{};
+  }
+  void CameraHintClear() override {
+    std::memset(cam14c, 0, 13);
+  }
 };
 
 }  // namespace
@@ -482,7 +499,10 @@ int main(int argc, char** argv) {
     std::map<std::string, int> perClass, skipped, calls;
     int rootBranch = 0;
     for (const st::Node* c : tree.calls("JumpLocal_vf41")) {
-      AirMotionDriver drv = st::load<AirMotionDriver>(c->pre_dump("drv"));
+      alignas(16) uint8_t buf[0x4f8]{};
+      auto pre = c->pre_dump("drv");
+      std::memcpy(buf, pre.data(), pre.size());
+      AirMotionDriver& drv = *reinterpret_cast<AirMotionDriver*>(buf);
       uint32_t vt = (uint32_t)(drv.vtable - rec.image_base);
       auto cls = kClasses.find(vt);
       if (cls == kClasses.end()) {
@@ -490,11 +510,18 @@ int main(int argc, char** argv) {
                      (unsigned long long)c->frame);
         std::abort();
       }
-      if (kUnported.count(vt)) {
+      auto crest = kCrest.find(vt);
+      bool hasCrest = std::any_of(c->hook->dumps.begin(), c->hook->dumps.end(),
+                                  [](auto& d) { return d.phase == 0 && d.label == "crest"; });
+      if (crest != kCrest.end() && !hasCrest) {
         skipped[cls->second.first]++;
         continue;
       }
-      size_t size = cls->second.second;
+      size_t size = crest != kCrest.end() ? crest->second : cls->second.second;
+      if (crest != kCrest.end()) {
+        auto t = c->pre_dump("crest");
+        std::memcpy(buf + 0x3a0, t.data(), t.size());
+      }
       chk.eq_u32(st::load<uint8_t>(c->pre_dump("gdbg")), 0, "debug flag 0xb24b630", c->frame);
       Mat4 xf = st::load<Mat4>(c->pre_dump("xform"));
       auto gk = c->pre_dump("gk");
@@ -509,13 +536,28 @@ int main(int argc, char** argv) {
       RecordedEnv env(*c, chk, drv, size, calls);
       bool root = !(0.0f > drv.f274);
       rootBranch += root;
-      AirMotion(drv, vt == kFallVt, dt, xf, g, env);
+      if (crest != kCrest.end()) {
+        auto cam = c->pre_dump("cam14c");
+        std::memcpy(env.cam14c, cam.data(), 16);
+        AirMotionOverLedge(drv, dt, xf, g, env);
+      } else {
+        AirMotion(drv, vt == kFallVt, dt, xf, g, env);
+      }
       if (env.desync) continue;
       if (env.st.size() != 1 || env.st[0].cur != c->kids.size()) {
         env.fail("recording has further calls from vf41: " + c->kids[env.st[0].cur]->name());
         continue;
       }
-      chk.eq_bytes({(const uint8_t*)&drv, size}, c->post_dump("drv").subspan(0, size), "driver post-state", c->frame);
+      if (crest != kCrest.end()) {
+        alignas(16) uint8_t want[0x4f8];
+        std::memcpy(want, c->post_dump("drv").data(), 0x3a0);
+        std::memcpy(want + 0x3a0, c->post_dump("crest").data(), 0x158);
+        chk.eq_bytes({buf, size}, {want, size}, "driver post-state", c->frame);
+        chk.eq_bytes({env.cam14c, 16}, c->post_dump("cam14c"), "HeroCameraManager +0x14c", c->frame);
+        chk.eq_u32(U(g.airTime), st::load<uint32_t>(c->post_dump("glead2")), "air time 0xb24710c", c->frame);
+      } else {
+        chk.eq_bytes({buf, size}, c->post_dump("drv").subspan(0, size), "driver post-state", c->frame);
+      }
       chk.eq_u32(U(g.facingBlend), st::load<uint32_t>(c->post_dump("gair")), "facing blend 0xb247134", c->frame);
       if (!root)
         chk.eq_bytes({(const uint8_t*)&env.camVel, 12}, c->post_dump("cam15c"), "HeroCameraManager +0x15c", c->frame);
@@ -524,7 +566,7 @@ int main(int argc, char** argv) {
     std::printf("%s: %zu vf41 calls (%d root-motion branch)\n", st::session_name(dir).c_str(),
                 tree.calls("JumpLocal_vf41").size(), rootBranch);
     for (auto& [n, k] : perClass) std::printf("  class %-24s %d\n", n.c_str(), k);
-    for (auto& [n, k] : skipped) std::printf("  skipped %-22s %d (vf56/vf57 not ported)\n", n.c_str(), k);
+    for (auto& [n, k] : skipped) std::printf("  skipped %-22s %d (no crest dump)\n", n.c_str(), k);
     for (auto& [n, k] : calls) std::printf("  call %-25s %d\n", n.c_str(), k);
     all.add(chk, st::session_name(dir));
   }
