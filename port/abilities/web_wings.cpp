@@ -272,4 +272,107 @@ void WingsUpdraft(WingsuitGlideLocal& d, WingsEnv& env) {
   d.set<uint32_t>(0x5f0, 0);
 }
 
+void WingsSteer(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float hf, WingsEnv& env) {
+  const sf one = 1.0f, zero = 0.0f, half = 0.5f, h = hf, eps = F(0x38d1b717);
+  const sf deg = F(0x42652ee0);
+  sf p8 = one, pc = one, p10 = one;
+  if (s.u8(0x292) && env.HasPerk(kPerkWingsSteer)) {
+    const WingsPerkData& p = env.PerkData(kPerkWingsSteer);
+    pc = p.s(0xc);
+    p10 = p.s(0x10);
+    p8 = p.s(0x8);
+  }
+  const sf sMax = p8 * s.s(0x1c8);
+  const sf sMid = ((p8 - one) * half + one) * s.s(0x1cc);
+  const sf aMin = s.s(0x1d0);
+  const sf aMax = pc * s.s(0x1d8);
+  const sf turnDec = p10 * s.s(0x1e0);
+  const sf counterDec = fmax_sse(pc, p10) * s.s(0x1e4);
+  const sf zeroDec = p10 * s.s(0x1e8);
+  const sf aMid = ((pc - one) * half + one) * s.s(0x1d4);
+  d.setf(0x5ec, h + d.s(0x5ec));
+
+  const sf stick = d.s(0x7dc), as = fabs_bits(stick), midT = s.s(0x1dc);
+  sf target, accel;
+  if (as >= midT) {
+    const sf t = RampS(as, midT, one);
+    const sf r = (sMax - sMid) * t + sMid;
+    target = zero <= stick ? r : -r;
+    accel = (aMax - aMid) * t + aMid;
+  } else {
+    const sf t = RampS(as, zero, midT);
+    const sf r = t * sMid;
+    target = zero <= stick ? r : -r;
+    accel = (aMid - aMin) * t + aMin;
+  }
+
+  const Vec3 v = d.v(0x530);
+  const sf ya = (sf(v.y) * d.s(0x63c) + sf(v.x) * d.s(0x630)) + sf(v.z) * d.s(0x648);
+  const sf xa = (sf(v.x) * d.s(0x638) + sf(v.y) * d.s(0x644)) + sf(v.z) * d.s(0x650);
+  const sf yaw = sf(Atan2(float(ya), float(xa))) * deg;
+  if (target > zero)
+    target = target * (one - RampS(yaw, d.s(0x654), d.s(0x658)));
+  else if (!(target >= zero))
+    target = target * RampS(yaw, -d.s(0x658), -d.s(0x654));
+
+  sf gate = as;
+  if ((d.u8(0x830) & 4) && !(fabs_bits(target) >= eps) && fabs_bits(yaw) > d.s(0x66c)) {
+    const sf ten = 10.0f;
+    gate = RampS(fabs_bits(yaw), d.s(0x66c) - ten, d.s(0x66c) + ten);
+    const sf push = zero <= yaw ? d.s(0x670) : -d.s(0x670);
+    target = -(push * gate);
+    accel = d.s(0x674);
+    d.setf(0x7f0, 0.0f);
+  }
+
+  const sf roll = RampS(d.s(0x774), s.s(0x26c), s.s(0x270));
+  const sf scale = (one - s.s(0x268)) * roll + s.s(0x268);
+  const sf tgt = target * scale;
+  const sf cur = d.s(0x560);
+  sf dec;
+  if (!(gate >= eps)) {
+    dec = zeroDec;
+  } else if ((zero <= cur ? one : -one) != (zero <= tgt ? one : -one)) {
+    dec = counterDec;
+  } else if (!(fabs_bits(tgt) >= fabs_bits(cur))) {
+    dec = turnDec;
+  } else {
+    dec = scale * accel;
+  }
+  const sf newRate = MoveTowards(float(cur), float(tgt), float(dec), float(h));
+
+  const sf w = Sat((d.s(0x7f0) - sf(F(0x3ea8f5c3))) * sf(F(0x3f5acdad)));
+  const bool inUpdraft = !(eps >= d.s(0x5f0));
+  sf alt = cur;
+  if (w > eps) {
+    const Vec3 base = d.v(inUpdraft ? 0x524 : 0x530);
+    const Vec3 other = inUpdraft ? d.v(0x530) : env.CameraForward();
+    const XZ a = NormXZ_MaxZ0X(sf(base.x), sf(base.z));
+    const XZ b = NormXZ_MaxZ0X(sf(other.x), sf(other.z));
+    const sf ang = AngleBetween({float(a.x), 0.0f, float(a.z)}, {float(b.x), 0.0f, float(b.z)});
+    const sf cross = a.z * b.x - b.z * a.x;
+    const sf off = cross < zero ? ang * deg : ang * sf(F(0xc2652ee0));
+    if (inUpdraft) {
+      alt = h > eps ? (sf(-1.0f) / h) * off : -off;
+    } else {
+      float vel = float(alt);
+      ProfileStep(float(off), 0.0f, &vel, float((aMax - aMin) * w + aMin), float(turnDec), float(sMax), float(h),
+                  0.0f, nullptr);
+      alt = vel;
+    }
+  }
+  const sf rate = (alt - newRate) * w + newRate;
+  d.setf(0x560, rate);
+  sf step = rate * h;
+  if (step > zero)
+    step = fmin_sse(fmax_sse(d.s(0x658) - yaw, zero), step);
+  else if (!(step >= zero))
+    step = fmax_sse(fmin_sse(-d.s(0x658) - yaw, zero), step);
+  const sf invh = sf(F(0x2edbe6ff)) < fabs_bits(h) ? one / h : zero;
+  d.setf(0x560, invh * step);
+  const Quat q = AxisAngle({0.0f, 1.0f, 0.0f}, float(step * sf(F(0x3c8efa35))));
+  d.setv(0x530, Rotate(d.v(0x530), q));
+  d.setv(0x548, Norm(d.v(0x530)));
+}
+
 }  // namespace msm2::abilities

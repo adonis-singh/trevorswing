@@ -55,6 +55,8 @@ struct WingsEnv {
   virtual bool UpdraftHandleLive(uint32_t handle) = 0;
   virtual bool UpdraftVolumeAt(const Vec3& pos) = 0;
   virtual void ClearTrackerUpdraftBit() = 0;  // [[[this+0x128]+0x250]+0x771] &= ~8 when the tracker exists
+  // Row 2 of HeroCameraManager_GetCurrentMatrix 0x1059030 on [this+0x118].
+  virtual Vec3 CameraForward() = 0;
 };
 
 // 0x143f7d0 after the config reload: aero drag scale +0x5c8 from the aero value
@@ -68,5 +70,9 @@ void WingsAero(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, const HeroWi
 // 0x143b1f0 without an updraft volume. Inside a volume (or leaving one, updraft state +0x5d8 != 0) it traps:
 // the volume push is not ported.
 void WingsUpdraft(WingsuitGlideLocal& d, WingsEnv& env);
+// 0x1441c70: turn rate +0x560 from stick x (+0x7dc), yaw limits, barrel roll scale and, after 0.33 s without
+// stick (+0x7f0), alignment with the camera (or, in an updraft, with the sub-step start velocity); rotates
+// the velocity about +Y.
+void WingsSteer(WingsuitGlideLocal& d, const WingsuitSetupConfig& s, float h, WingsEnv& env);
 
 }  // namespace msm2::abilities

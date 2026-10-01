@@ -56,6 +56,13 @@ struct Env final : WingsEnv {
   }
   bool UpdraftVolumeAt(const Vec3&) override { return false; }
   void ClearTrackerUpdraftBit() override {}
+  Vec3 CameraForward() override {
+    for (auto* k : call.kids)
+      if (k->name() == "cam_matrix") return st::load<Vec3>(k->post_dump("m"), 0x20);
+    std::fprintf(stderr, "steering read the camera but no cam_matrix call recorded (frame %llu)\n",
+                 (unsigned long long)call.frame);
+    std::abort();
+  }
   float TimeInState() override {
     auto clk = st::load<state::ActorClock>(up.pre_dump("actor"), 0x90);
     return state::TimeInState(clk, st::load<double>(up.pre_dump("clock")), pre.get<double>(0xe0));
@@ -104,6 +111,7 @@ int main(int argc, char** argv) {
       {"ww_ddrag", [](WingsuitGlideLocal& d, const Frame& f, float h, Env&) { WingsDeployDrag(d, f.H, h); }},
       {"ww_aero", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsAero(d, f.S, f.H, h, e); }},
       {"ww_updraft", [](WingsuitGlideLocal& d, const Frame&, float, Env& e) { WingsUpdraft(d, e); }},
+      {"ww_steer", [](WingsuitGlideLocal& d, const Frame& f, float h, Env& e) { WingsSteer(d, f.S, h, e); }},
   };
   for (auto& dir : ts::testset(argv[1], argv[2])) {
     auto rec = ts::Recording::load(dir);
@@ -112,7 +120,7 @@ int main(int argc, char** argv) {
       continue;
     }
     st::Tree tree(rec, {"ww_update", "ww_cfg", "ww_boost", "ww_ddrag", "ww_aero", "ww_updraft", "ww_steer", "ww_pitch",
-                        "ww_perkdata", "ww_perkdata2", "ww_updvol"});
+                        "ww_perkdata", "ww_perkdata2", "ww_updvol", "cam_matrix"});
     ts::Checker chk{"abilities_web_wings " + st::session_name(dir)};
     std::map<std::string, int> count, changed;
     g_owned.clear();

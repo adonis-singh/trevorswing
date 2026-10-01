@@ -129,6 +129,10 @@ hook ww_perkdata2 15a23e0
   post pd     rax 0x40
 
 # Updraft volume lookup (0 without a volume nearby).
+# Camera forward read by steering 0x1441c70 after 0.33 s without stick.
+hook cam_matrix 1059030
+  callers 1441c70-1442589
+  post m      @rdx 64
 hook ww_updvol 1024da0
   pre  regs
   post regs
