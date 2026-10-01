@@ -1162,7 +1162,7 @@ generators for distance 0, distance 0.5 and squared distance 1e-15).
 
 Driver fields (header has the full list): +0x140 ledge ref (`[cache+0x278]+0x48`), +0x148 entity id, +0x14c t,
 +0x150 / +0x154 land sweeps, +0x158 vault point, +0x164 exit anim, +0x168 anim, +0x16c land distance, +0x170 exit
-time (-1 until read, 1e30 without the event), +0x174 sound, +0x178 camera start, flags +0x184..+0x18d, Jump +0x190.
+time (-1 until read, 1e30 without the event), +0x174 camera curve, +0x178 camera start, flags +0x184..+0x18d, Jump +0x190.
 
 - OnEnter 0x121f490 (Jump 0x121ee30 adds +0x190 = data +0x6c): base 0x1218fe0, request fields, path flag 9 into
   +0x185, camera +0xd0 |= 0xa0, camera mode 3 (+0x18a, start = camera +0x1f0, 0x1061090) or 1, land sweeps 0xffff,
@@ -1174,7 +1174,7 @@ time (-1 until read, 1e30 without the event), +0x174 sound, +0x178 camera start,
   to the second hit, 10 without) and land probe 0x1220840 (two sweeps of radius 0.1 from the clip's root at proc +0x2ac in
   the target basis: down 0.5 / -4 at 0.65 ahead along basis r2, or 0.1 with proc +0x2a1, and forward 10 at +1). Batch B 0x1220750 /
   0x121f170: 0x12193c0.
-- OnExit 0x121f740: 0x1219040, camera exit, stop the sound when its high byte is set.
+- OnExit 0x121f740: 0x1219040, camera exit, release the camera curve when its high byte is set.
 - CheckTransitions 0x121f7b0 once the layer is done or layer time >= exit time. Beam: BeamIdle 0xb237840 (timed
   when exit != 1e30, NaN counts as timed; untimed anim = exit anim or 0xfbb8c77e), Fall without the path
   component. Path flag 9: WallRun or Fall. Else with `dyA = ledge y - actor y`, `dyS = ledge y - vault y`: the
@@ -1187,10 +1187,17 @@ time (-1 until read, 1e30 without the event), +0x174 sound, +0x178 camera start,
   `T = |vy / gravity|`.
 - Jump CheckTransitions 0x121ee60: after 0.01 s in state, 0x121f240: JumpArcSolve(0.33, 1.5, target y - actor
   y), JumpOverLedge with hspeed 5, jump gravity 22, +0x78 0.25, height 0.2, flag from the processor's ledge.
-- Not ported: vf19 0x121ff90 camera motion (camera curve 0x2ce58f0 via the callback).
+- Camera motion vf19 0x121ff90 (from the callback 0x1220820): S = camera start, T = target basis r3 (y raised to at
+  least S.y unless +0x18d). Without a live curve and with +0x188 it builds one (0x2ce58f0 handle, 0x29e86d0 points)
+  through the ledge point pushed out along the normal by mover radius + 0.25 at height clamp(S.y, T.y): four points
+  (an extra corner at S.y) when that point is more than 0.001 from S in x or z and in front of it along the normal,
+  else three. The camera goes to the actor at clip phase 1 with +0x18c, else along the curve at arc length
+  `total * min(phase, 1)` (0x3108c00, 0x310f440, curve matrix), else the straight line S to T; plus proc +0x2b4 in y,
+  then 0x1061090 mode 1 and 0x105f0e0(-1, 0).
 
-Oracle: `state_scaled_ledge_driver_oracle` (13 originals; 100k cases, 7.8M checks; the port world builds request
-data with the game's constructors; exact 0.2 / 1.5 height boundaries).
+Oracle: `state_scaled_ledge_driver_oracle` (14 originals; 100k cases, 8.4M checks; the port world builds request
+data with the game's constructors; exact 0.2 / 1.5 height boundaries; vf19 follows LS LedgePath curves through the
+exe's own arc-length code).
 
 ### TransitionLedgeGrab 0x1110150 (HTM +0x2b0)
 

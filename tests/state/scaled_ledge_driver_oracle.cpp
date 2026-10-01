@@ -1,9 +1,10 @@
 // Oracle test of the HeroStateScaledAnimToLedgeLocal / JumpLocal drivers (port/state/scaled_ledge.cpp): the originals
 // OnEnter 0x121f490 / 0x121ee30, batch A 0x1220630 / 0x121f100, batch B 0x1220750 / 0x121f170, land read 0x1220ba0,
-// land probe 0x1220840, camera blend vf20 0x1220520, OnExit 0x121f740 and CheckTransitions 0x121f7b0 / 0x121ee60 /
-// 0x121f240 from Spider-Man2.exe, with the target basis 0x121cd20, JumpArcSolve 0xf3ba10 and the transition data
-// constructors running for real and the engine calls (base state, camera, sweeps, clips, sounds, input, transition
-// manager, tracker, RequestTransition) patched to logging stubs. The port runs on a copy of the same driver with a
+// land probe 0x1220840, camera blend vf20 0x1220520, camera motion vf19 0x121ff90, OnExit 0x121f740 and
+// CheckTransitions 0x121f7b0 / 0x121ee60 / 0x121f240 from Spider-Man2.exe, with the target basis 0x121cd20, JumpArcSolve 0xf3ba10 and the transition data
+// constructors and the curve length, advance and point (0x310ec80, 0x3108c00, 0x310f440, on LS LedgePath curves from
+// <recordings>/../gta/ledgepaths/gta_ledgepaths.tslp) running for real and the engine calls (base state, camera,
+// camera curve objects, sweeps, clips, input, transition manager, tracker, RequestTransition) patched to logging stubs. The port runs on a copy of the same driver with a
 // ScaledLedgeDriverWorld that logs the same way; its request methods build the data with the same constructors.
 // Compares the 0x198-byte driver, the processor, the camera and transition manager objects, the results and the
 // ordered call logs (with the request data), on random states.
@@ -12,8 +13,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <vector>
 
+#include "ledgeworld.h"
 #include "msm2/state_scaled_ledge.h"
 #include "oracle.h"
 #include "recording.h"
@@ -53,8 +58,9 @@ uint8_t flagb(Rng& r) { return r.chance(50) ? 0 : r.chance(70) ? 1 : uint8_t(r.n
 enum Call : uint32_t {
   kResolve, kAdjust, kFlag, kBaseEnter, kEntityId, kCamApply, kCallback, kAdvance, kRefTick, kPathTick, kBaseB,
   kEventTime, kReady, kHit, kHitPos, kClip, kClipRoot, kClipDone, kSweep, kDuration, kCamBlend0, kCamRate, kBaseExit,
-  kCamExit, kSoundFind, kSoundStop, kSprint, kPos, kIndoor, kRequest, kWallRun, kMount, kJumpDown, kFall, kLedgeJump,
-  kFromEntity, kRel, kJB, kF3d0, kF3d8, kNearEnd, kEntObj, kPathHandle
+  kCamExit, kCurveFind, kCurveStop, kSprint, kPos, kIndoor, kRequest, kWallRun, kMount, kJumpDown, kFall, kLedgeJump,
+  kFromEntity, kRel, kJB, kF3d0, kF3d8, kNearEnd, kEntObj, kPathHandle, kLayer, kCurveNew, kCurveGet, kCurveBuild,
+  kCamPitch
 };
 enum Kind : uint32_t { kOverLedge, kBeamIdle, kLedgeVault, kScaledLedge };
 
@@ -63,7 +69,8 @@ struct Ctx {
   alignas(16) uint8_t cache[0x300] = {}, graph[0x100] = {}, ent[0x100] = {}, comp[0x80] = {}, inst[0x410] = {};
   alignas(16) uint8_t actor[0x100] = {}, camE[0x400] = {}, camP[0x400] = {}, tmE[0xb00] = {}, tmP[0xb00] = {};
   alignas(16) uint8_t input[0x10] = {}, inputHolder[0x60] = {}, binding[0x10] = {}, tracker[0x10] = {};
-  alignas(16) uint8_t res[2][0x10] = {}, dummy[0x40] = {}, entObj[0x10] = {}, soundObj[0x10] = {};
+  alignas(16) uint8_t res[2][0x10] = {}, dummy[0x40] = {}, entObj[0x10] = {}, curveObj[0x10] = {};
+  alignas(16) uint8_t mover[0x80] = {};
   const void* compVt[0x10] = {};
   const void* tmVt[0xc0] = {};
   Mat4 actorMat{}, identity{};
@@ -77,7 +84,10 @@ struct Ctx {
   LedgeRef* ledgeD = nullptr;
   bool resolve = false, hasComp = false, ready = false, hit[2] = {}, hasInst = false, hasCam = false, found = false;
   bool hasInput = false, hasBinding = false, sprint = false, indoor = false, ok[4] = {}, wallRun = false;
-  bool mount = false, jumpDown = false, fall = false, nearEnd = false, hasEntObj = false;
+  bool mount = false, jumpDown = false, fall = false, nearEnd = false, hasEntObj = false, hasCurve = false;
+  const ledge::CurveXform* curve = nullptr;
+  uint32_t curveH = 0;
+  const void* curveMgr = nullptr;
   uint32_t pathFlags = 0, entityId = 0, clipH = 0, sweepH[2] = {}, sjAnim = 0;
   int nSweep[2] = {};
   int who = 1;  // the side whose log the stubs write: the port world runs some originals too
@@ -249,14 +259,39 @@ MSABI void s_camexit(void* x, int a) {
   need(x == c.camE + 0x3a8);
   call(1, kCamExit), val(1, uint8_t(a));
 }
-MSABI void* s_soundfind(const uint32_t* h, uint32_t id) {
-  need(h == &c.dE->sound);
-  call(1, kSoundFind), val(1, id);
-  return c.found ? c.soundObj : nullptr;
+MSABI void* s_curvefind(const uint32_t* h, uint32_t id) {
+  need(h == &c.dE->camCurve);
+  call(1, kCurveFind), val(1, id);
+  return c.found ? c.curveObj : nullptr;
 }
-MSABI void s_soundstop(void* x) {
-  need(x == c.soundObj);
-  call(1, kSoundStop);
+MSABI void s_curvestop(void* x) {
+  need(x == c.curveObj);
+  call(1, kCurveStop);
+}
+MSABI void* s_layer(void* graph, uint32_t anim) {
+  need(graph == c.graph);
+  call(1, kLayer), val(1, anim);
+  return c.hasInst ? c.inst : nullptr;
+}
+MSABI uint32_t* s_curvenew(const void* mgr, uint32_t* out, uint64_t k) {
+  need(mgr == c.curveMgr);
+  call(1, kCurveNew), val(1, k);
+  *out = c.curveH;
+  return out;
+}
+MSABI const void* s_curveget(const uint32_t* h) {
+  need(h == &c.dE->camCurve);
+  call(1, kCurveGet), val(1, *h);
+  return c.hasCurve ? c.curve : nullptr;
+}
+MSABI void s_curvebuild(const void* obj, const Vec3* pts, uint32_t n, uint32_t flag, const char* name) {
+  need(obj == (c.hasCurve ? c.curve : nullptr) && (n == 3 || n == 4));
+  need(!std::strcmp(name, "void __cdecl Hero::HeroStateScaledAnimToLedgeLocal::UpdateCameraMotion(float)"));
+  call(1, kCurveBuild), val(1, n), put_bytes(1, pts, n * sizeof(Vec3)), val(1, flag);
+}
+MSABI void s_campitch(void* cam, float x, int k) {
+  need(cam == c.camE);
+  call(1, kCamPitch), val(1, x), val(1, k);
 }
 MSABI void* s_binding(void* input, const uint8_t* desc) {
   uint32_t action;
@@ -486,9 +521,37 @@ struct Port final : ScaledLedgeDriverWorld {
     c.camP[0xd0] &= 0x5f;
     call(0, kCamExit), val(0, uint8_t(1));
   }
-  void StopSound(uint32_t h) override {
-    call(0, kSoundFind), val(0, h & 0xffffff);
-    if (c.found) call(0, kSoundStop);
+  void ReleaseCameraCurve(uint32_t h) override {
+    call(0, kCurveFind), val(0, h & 0xffffff);
+    if (c.found) call(0, kCurveStop);
+  }
+  bool CameraCurveLive(uint32_t h) override {
+    call(0, kCurveFind), val(0, h & 0xffffff);
+    return c.found;
+  }
+  uint32_t CameraCurveNew(const Vec3* pts, uint32_t n) override {
+    call(0, kCurveNew), val(0, uint64_t(0));
+    call(0, kCurveGet), val(0, c.curveH);
+    call(0, kCurveBuild), val(0, n), put_bytes(0, pts, n * sizeof(Vec3)), val(0, 0u);
+    return c.curveH;
+  }
+  const ledge::CurveXform* CameraCurve(uint32_t h) override {
+    call(0, kCurveGet), val(0, h);
+    return c.hasCurve ? c.curve : nullptr;
+  }
+  bool ClipPhase(uint32_t anim, float* phase) override {
+    call(0, kLayer), val(0, anim);
+    if (c.hasInst) std::memcpy(phase, c.inst + 0x3f4, 4);
+    return c.hasInst;
+  }
+  float MoverRadius() override {
+    float x;
+    std::memcpy(&x, c.mover + 0x78, 4);
+    return x;
+  }
+  void CameraMove(const Vec3& pos) override {
+    call(0, kCamApply), val(0, pos), val(0, 1);
+    call(0, kCamPitch), val(0, -1.0f), val(0, 0);
   }
   bool SprintHeld() override {
     if (!c.hasInput || !c.hasBinding) return false;
@@ -646,7 +709,7 @@ int main(int argc, char** argv) {
       {0x28cc330, (const void*)&s_duration},  {0x28cc750, (const void*)&s_now},
       {0xf7df50, (const void*)&s_camblend0},  {0xf7df10, (const void*)&s_camrate},
       {0x1219040, (const void*)&s_baseexit},  {0xf7bfc0, (const void*)&s_camexit},
-      {0x2cf5d60, (const void*)&s_soundfind}, {0x2cf4590, (const void*)&s_soundstop},
+      {0x2cf5d60, (const void*)&s_curvefind}, {0x2cf4590, (const void*)&s_curvestop},
       {0x29e1050, (const void*)&s_binding},   {0x29df9b0, (const void*)&s_held},
       {0x29ba760, (const void*)&s_pos},       {0x14543b0, (const void*)&s_indoor},
       {0x119fac0, (const void*)&s_request},   {0xf3ba60, (const void*)&s_ledgejump},
@@ -654,6 +717,9 @@ int main(int argc, char** argv) {
       {0xf33280, (const void*)&s_jb},         {0xf332d0, (const void*)&s_f3d0},
       {0xf32890, (const void*)&s_f3d8},       {0x3673e50, (const void*)&s_near_end},
       {0x28a8970, (const void*)&s_entobj},    {0x34d2b10, (const void*)&s_pathhandle},
+      {0x28cc1a0, (const void*)&s_layer},     {0x2ce58f0, (const void*)&s_curvenew},
+      {0x2cf5f70, (const void*)&s_curveget},  {0x29e86d0, (const void*)&s_curvebuild},
+      {0x105f0e0, (const void*)&s_campitch},
   };
   for (const auto& s : stubs) o.exe.patch_jump(s.rva, s.fn);
   c.identity = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
@@ -665,6 +731,12 @@ int main(int argc, char** argv) {
   c.cls[kLedgeVault] = &o.exe.ref<uint8_t>(0xb2388e0);
   c.cls[kScaledLedge] = &o.exe.ref<uint8_t>(0xb238de0);
   c.global = o.exe.ref<uint64_t>(0xba5b4d0);
+  c.curveMgr = &o.exe.ref<uint8_t>(0xc0bd340);
+  std::ifstream tf(std::string(argv[1]) + "/../gta/ledgepaths/gta_ledgepaths.tslp", std::ios::binary);
+  need(bool(tf));
+  const std::vector<char> tslpFile{std::istreambuf_iterator<char>(tf), std::istreambuf_iterator<char>()};
+  const tslp::LedgeWorld curves(tslpFile.data());
+  const uint32_t nCurves = curves.view().header->path_count;
   const uint32_t overLedgeType = o.exe.ref<uint32_t>(0xb24762c);
   c.compVt[0x60 / 8] = (const void*)&s_vf60;
   const void* p = c.compVt;
@@ -678,6 +750,7 @@ int main(int argc, char** argv) {
   p = c.graph, std::memcpy(c.cache + 0x50, &p, 8);
   p = c.inputHolder, std::memcpy(c.cache + 0xa0, &p, 8);
   p = c.tracker, std::memcpy(c.cache + 0x250, &p, 8);
+  p = c.mover, std::memcpy(c.cache + 0xf8, &p, 8);
   const uint8_t* vtLocal = &o.exe.ref<uint8_t>(0x54467a8);
   const uint8_t* vtJump = &o.exe.ref<uint8_t>(0x5446860);
   c.procCls[0] = &o.exe.ref<uint8_t>(0xb238de0);
@@ -700,9 +773,10 @@ int main(int argc, char** argv) {
   auto o_check = o.fn<Check>(0x121f7b0);
   auto o_jcheck = o.fn<Check>(0x121ee60);
   auto o_jover = o.fn<Check>(0x121f240);
+  auto o_motion = o.fn<MSABI void (*)(void*, float)>(0x121ff90);
   static const char* names[] = {"0x121f490", "0x121ee30", "0x1220630", "0x121f100", "0x1220750", "0x121f170", "0x1220ba0",
-                                "0x1220840", "0x1220520", "0x121f740", "0x121f7b0", "0x121ee60", "0x121f240"};
-  constexpr int kSteps = 13;
+                                "0x1220840", "0x1220520", "0x121f740", "0x121f7b0", "0x121ee60", "0x121f240", "0x121ff90"};
+  constexpr int kSteps = 14;
 
   static ScaledLedgeDriver s0, de, dp;
   static ScaledLedgeProc q0, pe, pp;
@@ -751,6 +825,11 @@ int main(int argc, char** argv) {
     c.clipH = uint32_t(r.next()), c.hasInst = r.chance(80);
     const float dur = pick(r, 0, 2);
     std::memcpy(c.inst + 0x400, &dur, 4);
+    const float phase = r.chance(20) ? 1.0f : r.chance(10) ? std::nextafter(1.0f, 0.0f) : pick(r, 0, 1.3f);
+    std::memcpy(c.inst + 0x3f4, &phase, 4);
+    const float radius = r.chance(80) ? 0.4f : pick(r, 0, 1);
+    std::memcpy(c.mover + 0x78, &radius, 4);
+    c.hasCurve = r.chance(80), c.curve = &curves.xform(uint32_t(r.next() % nCurves)), c.curveH = uint32_t(r.next());
     c.root = rand_vec(r, -2, 2);
     c.sweepH[0] = uint32_t(r.next()), c.sweepH[1] = uint32_t(r.next());
     for (int j : {0xa0, 0xa8}) c.graph[j] = uint8_t(r.next());
@@ -800,7 +879,16 @@ int main(int argc, char** argv) {
     s0.exitTime = r.chance(10) ? 1e30f : r.chance(10) ? -1.0f : r.chance(20) ? c.now : pick(r, 0, 2);
     s0.landDist = near(r, 8.0f, 0, 12);
     s0.vault = rand_vec(r, -100, 100);
-    s0.sound = r.chance(40) ? uint32_t(r.next()) & 0xffffff : uint32_t(r.next());
+    s0.camCurve = r.chance(40) ? uint32_t(r.next()) & 0xffffff : uint32_t(r.next());
+    for (uint8_t* b : {&s0.f188, &s0.f18c, &s0.f18d}) *b = flagb(r);
+    // The camera start around the ledge, sometimes exactly over the curve's middle point (the 0.001 tests).
+    s0.camStart = {ledgeD.point.x + pick(r, -3, 3), ledgeD.point.y + pick(r, -2, 3), ledgeD.point.z + pick(r, -3, 3)};
+    if (r.chance(10)) {
+      const float k = radius + 0.25f;
+      s0.camStart.x = ledgeD.normal.x * k + ledgeD.point.x;
+      if (r.chance(50)) s0.camStart.z = ledgeD.normal.z * k + ledgeD.point.z;
+    }
+    q0.yAcc = pick(r, -1, 1);
     // Heights: the ledge 0.2 above the actor and 1.5 above the vault point, exactly, around and away.
     const int h = int(r.next() % 4);
     if (h == 0) {
@@ -850,6 +938,7 @@ int main(int argc, char** argv) {
         case 10: re = o_check(&de), rp = ScaledLedgeCheckTransitions(dp, overLedgeType, port); break;
         case 11: re = o_jcheck(&de), rp = ScaledLedgeJumpCheckTransitions(dp, overLedgeType, port); break;
         case 12: re = o_jover(&de), rp = ScaledLedgeJumpOverLedge(dp, overLedgeType, port); break;
+        case 13: o_motion(&de, dt), ScaledLedgeCameraMotion(dp, port); break;
       }
       char what[64];
       auto cmp = [&](const char* part, const void* a, const void* b, size_t len) {
@@ -885,9 +974,10 @@ int main(int argc, char** argv) {
                "reads %d\n", n, n_check[0], n_check[1], n_check[2], n_check[3], n_check[4], n_check[5], n_jump,
                n_blend, n_read);
   std::fprintf(stderr, "original calls: requests over ledge %d, beam idle %d, ledge vault %d, scaled ledge %d; sprint "
-               "mount %d, jump down %d, wall run %d, fall %d, tracker %d, sound stops %d, camera motion %d, clip roots "
-               "%d, land hits %d\n", g_requests[0], g_requests[1], g_requests[2], g_requests[3], g_calls[kMount],
-               g_calls[kJumpDown], g_calls[kWallRun], g_calls[kFall], g_calls[kRel], g_calls[kSoundStop],
-               g_calls[kCallback], g_calls[kClipRoot], g_calls[kHitPos]);
+               "mount %d, jump down %d, wall run %d, fall %d, tracker %d, camera curve releases %d, camera motion %d, clip "
+               "roots %d, land hits %d; vf19 curves built %d, curves followed %d, camera moves %d\n", g_requests[0], g_requests[1], g_requests[2], g_requests[3], g_calls[kMount],
+               g_calls[kJumpDown], g_calls[kWallRun], g_calls[kFall], g_calls[kRel], g_calls[kCurveStop],
+               g_calls[kCallback], g_calls[kClipRoot], g_calls[kHitPos], g_calls[kCurveBuild], g_calls[kCurveGet],
+               g_calls[kCamPitch]);
   return k.report();
 }

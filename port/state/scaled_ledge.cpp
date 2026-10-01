@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "msm2/zip_ledge_crest.h"
+#include "msm2/zip_perch.h"
 
 namespace msm2::state {
 namespace {
@@ -393,7 +394,7 @@ void ScaledLedgeDriverOnEnter(ScaledLedgeDriver& d, const ScaledLedgeData& r, Sc
   d.exitTime = -1.0f;
   d.f18c = r.f68 != 0;
   d.pathFlag9 = w.PathComponent() && w.PathFlag(9);
-  d.sound = 0;
+  d.camCurve = 0;
   w.CameraEnter(d.camMotion, &d.camStart);
   d.landSweep[0] = d.landSweep[1] = 0xffff;
   d.vault = {0.0f, 0.0f, 0.0f};
@@ -467,6 +468,55 @@ void ScaledLedgeCameraBlend(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
   w.CameraBlend(float(fmin_sse(fmax_sse(rate, sf(F(0x3e4ccccd))), sf(1.0f))));
 }
 
+void ScaledLedgeCameraMotion(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
+  ScaledLedgeProc& p = w.Processor();
+  const Mat4 tw = ScaledLedgeTargetWorld(p, w.ProcessorWorld());
+  const Vec3 s = d.camStart;
+  Vec3 target = Xyz(tw.r[3]);
+  if (!d.f18d) target.y = fmax_sse(target.y, s.y);
+  const float radius = w.MoverRadius();
+  const bool live = (d.camCurve >> 24) && w.CameraCurveLive(d.camCurve);
+  if (!live && d.f188) {
+    const LedgeRef& l = *d.ledge;
+    const sf k = sf(radius) + 0.25f;
+    const sf x = sf(l.normal.x) * k + l.point.x, z = sf(l.normal.z) * k + l.point.z;
+    const sf y = fmin_sse(fmax_sse(k * l.normal.y + l.point.y, sf(s.y)), sf(target.y));
+    const sf dx = x - s.x, dz = z - s.z;
+    // comiss / ja: NaN distances take the three-point curve.
+    const bool apart = fabs_bits(dx).v > F(0x3a83126f) || fabs_bits(dz).v > F(0x3a83126f);
+    if (apart && (dz * l.normal.z + dx * l.normal.x).v > 0.0f) {
+      const Vec3 pts[4] = {s, {float(x), s.y, float(z)}, {float(x), float(y), float(z)}, target};
+      d.camCurve = w.CameraCurveNew(pts, 4);
+    } else {
+      const Vec3 pts[3] = {s, {float(x), float(y), float(z)}, target};
+      d.camCurve = w.CameraCurveNew(pts, 3);
+    }
+  }
+  float phase;
+  if (!w.ClipPhase(d.anim, &phase)) return;
+  const ledge::CurveXform* curve = w.CameraCurve(d.camCurve);
+  // vf21 0x121edb0 is true for both drivers: t is the clip phase, at most 1 (NaN reads as 1).
+  const sf t = fmin_sse(sf(phase), sf(1.0f));
+  Vec3 pos;
+  if (t.v == 1.0f && d.f18c) {
+    pos = w.ActorPosition();
+  } else if (curve) {
+    const ledge::Curve& c = curve->curve;
+    const sf length = c.samples ? c.samples[c.nsamples - 1] : 0.0f;  // 0x310ec80
+    const Vec3 q = ledge::Eval(c, zip::CurveAdvance(c, 0.0f, float(length * t), false, nullptr));
+    const Mat4& m = curve->m;
+    const sf qx = q.x, qy = q.y, qz = q.z;
+    pos = {float((qy * m.r[1].x + qx * m.r[0].x) + (qz * m.r[2].x + m.r[3].x)),
+           float((qy * m.r[1].y + qx * m.r[0].y) + (qz * m.r[2].y + m.r[3].y)),
+           float((qy * m.r[1].z + qx * m.r[0].z) + (qz * m.r[2].z + m.r[3].z))};
+  } else {
+    pos = {float((sf(target.x) - s.x) * t + s.x), float((sf(target.y) - s.y) * t + s.y),
+           float((sf(target.z) - s.z) * t + s.z)};
+  }
+  pos.y = float(sf(p.yAcc) + pos.y);
+  w.CameraMove(pos);
+}
+
 void ScaledLedgeDriverUpdateA(ScaledLedgeDriver& d, float dt, ScaledLedgeDriverWorld& w) {
   const uint8_t flags = d.base[0x25];
   if ((flags & 2) || !(flags & 1)) return;
@@ -496,7 +546,7 @@ void ScaledLedgeDriverUpdateB(ScaledLedgeDriver& d, float dt, ScaledLedgeDriverW
 void ScaledLedgeDriverOnExit(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
   w.BaseOnExit();
   w.CameraExit();
-  if (d.sound >> 24) w.StopSound(d.sound);
+  if (d.camCurve >> 24) w.ReleaseCameraCurve(d.camCurve);
 }
 
 bool ScaledLedgeCheckTransitions(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w) {

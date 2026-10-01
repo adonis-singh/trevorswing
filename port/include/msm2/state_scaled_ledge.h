@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include "msm2/launch.h"
+#include "msm2/ledge.h"
 #include "msm2/math.h"
 #include "msm2/state.h"
 #include "msm2/state_air_crest.h"
@@ -211,8 +212,8 @@ static_assert(sizeof(ScaledLedgeJumpData) == 0x70);
 
 // HeroStateScaledAnimToLedgeLocal (driver 0xb2390e0, vtable 0x54467a8, 0x190) and HeroStateScaledAnimToLedgeJumpLocal
 // (0xb238fe0, vtable 0x5446860, 0x198). Both batch A update 0x1220630 / 0x121f100 (land probes or the camera blend)
-// and batch B 0x1220750 / 0x121f170; they differ in OnEnter and CheckTransitions. vf19 0x121ff90 (camera motion,
-// run from the callback 0x1220820) is not ported.
+// and batch B 0x1220750 / 0x121f170; they differ in OnEnter and CheckTransitions. Both run the camera motion vf19
+// 0x121ff90 from the callback 0x1220820.
 struct ScaledLedgeDriver {
   uint8_t base[0x140];   // HeroStateBaseLocal
   const LedgeRef* ledge; // +0x140 [cache+0x278]+0x48 (LedgePath base vf10 0x1218fb0)
@@ -224,24 +225,24 @@ struct ScaledLedgeDriver {
   uint32_t anim;         // +0x168 request +0x54
   float landDist;        // +0x16c xz distance to the forward probe's hit (10 without)
   float exitTime;        // +0x170 time of anim event 0x3bff28c9 (-1 until read, 1e30 without)
-  uint32_t sound;        // +0x174 handle, live while the high byte is nonzero
+  uint32_t camCurve;     // +0x174 camera curve transform handle (0x2ce58f0), live while the high byte is nonzero
   Vec3 camStart;         // +0x178 camera +0x1f0 at entry (with camMotion)
   uint8_t beam;          // +0x184 request +0x60 != 0: exit to BeamIdle
   uint8_t pathFlag9;     // +0x185 0xf9b220(path component, 9): exit to WallRun
   uint8_t f186;          // +0x186 request +0x61 != 0
   uint8_t f187;          // +0x187 request +0x62 != 0
-  uint8_t f188;          // +0x188 request +0x65 != 0
+  uint8_t f188;          // +0x188 request +0x65 != 0: vf19 builds a camera curve
   uint8_t camBlendDone;  // +0x189
   uint8_t camMotion;     // +0x18a request +0x66 != 0
   uint8_t pad18b;
-  uint8_t f18c;          // +0x18c request +0x68 != 0
-  uint8_t f18d;          // +0x18d
+  uint8_t f18c;          // +0x18c request +0x68 != 0: vf19 puts the camera on the actor at the clip's end
+  uint8_t f18d;          // +0x18d vf19 keeps the target height (else at least the camera start's)
   uint8_t pad18e[2];
   uint32_t jumpAnim;     // +0x190 Jump driver: request +0x6c
   uint32_t pad194;
 };
 static_assert(sizeof(ScaledLedgeDriver) == 0x198 && offsetof(ScaledLedgeDriver, landSweep) == 0x150 &&
-              offsetof(ScaledLedgeDriver, sound) == 0x174 && offsetof(ScaledLedgeDriver, beam) == 0x184 &&
+              offsetof(ScaledLedgeDriver, camCurve) == 0x174 && offsetof(ScaledLedgeDriver, beam) == 0x184 &&
               offsetof(ScaledLedgeDriver, f18c) == 0x18c && offsetof(ScaledLedgeDriver, jumpAnim) == 0x190);
 
 // cache = [driver+0x128]: graph +0x50, mover +0xf8, camera +0x108 (HeroCameraManager), input +0xa0, tracker +0x250;
@@ -284,7 +285,19 @@ struct ScaledLedgeDriverWorld {
 
   virtual void BaseOnExit() = 0;            // 0x1219040: HeroStateBaseLocal_OnExit, mover +0x154 &= ~1
   virtual void CameraExit() = 0;            // when cam: +0xd0 &= 0x5f, 0xf7bfc0(cam+0x3a8, 1)
-  virtual void StopSound(uint32_t h) = 0;   // 0x2cf5d60(&h, h & 0xffffff); when found 0x2cf4590
+  // 0x2cf5d60(&h, h & 0xffffff); when found 0x2cf4590.
+  virtual void ReleaseCameraCurve(uint32_t h) = 0;
+
+  // vf19's engine calls. 0x2cf5d60(&h, h & 0xffffff) found the camera curve transform.
+  virtual bool CameraCurveLive(uint32_t h) = 0;
+  // 0x2ce58f0(0xc0bd340, &h, 0), then 0x29e86d0(0x2cf5f70(&h), pts, n, 0,
+  // "void __cdecl Hero::HeroStateScaledAnimToLedgeLocal::UpdateCameraMotion(float)"): a curve through the n points.
+  virtual uint32_t CameraCurveNew(const Vec3* pts, uint32_t n) = 0;
+  virtual const ledge::CurveXform* CameraCurve(uint32_t h) = 0;  // 0x2cf5f70(&h), null when gone
+  // 0x28cc1a0(graph, anim): the layer instance playing anim; its phase +0x3f4.
+  virtual bool ClipPhase(uint32_t anim, float* phase) = 0;
+  virtual float MoverRadius() = 0;               // [cache+0xf8]+0x78
+  virtual void CameraMove(const Vec3& pos) = 0;  // 0x1061090(cam, 0, &pos, 1), 0x105f0e0(cam, -1, 0)
 
   virtual bool SprintHeld() = 0;            // kSprint 0x83646ce7 on [cache+0xa0]+0x50 (0x29e1050, 0x29df9b0)
   virtual bool Indoor() = 0;                // 0x14543b0(actor)
@@ -321,6 +334,9 @@ void ScaledLedgeDriverUpdateB(ScaledLedgeDriver& d, float dt, ScaledLedgeDriverW
 void ScaledLedgeLandRead(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w);     // 0x1220ba0
 void ScaledLedgeLandProbe(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w);    // 0x1220840
 void ScaledLedgeCameraBlend(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w);  // vf20 0x1220520
+// vf19 0x121ff90: with request +0x65 (f188) a curve from the camera start over the ledge to the target, else the
+// straight line; the camera follows it by the clip's phase.
+void ScaledLedgeCameraMotion(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w);
 void ScaledLedgeDriverOnExit(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w); // 0x121f740
 // overLedgeType = u32 global 0xb24762c.
 bool ScaledLedgeCheckTransitions(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w);  // 0x121f7b0

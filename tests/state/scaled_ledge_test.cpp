@@ -545,14 +545,21 @@ struct DrvCalls final : ScaledLedgeDriverWorld {
     const st::Node* k = kid("camexit");
     if (k) s.chk.eq_u32(uint8_t(k->pre_regs().rdx), 1, "camera exit flag", s.on.frame);
   }
-  void StopSound(uint32_t h) override {
+  void ReleaseCameraCurve(uint32_t h) override {
     const st::Node* k = kid("soundfind");
     if (!k) return;
-    s.chk.eq_u32(st::load<uint32_t>(k->pre_dump("h")), h, "sound handle", s.on.frame);
-    s.chk.eq_u32(uint32_t(k->pre_regs().rdx), h & 0xffffff, "sound id", s.on.frame);
-    // OnExit tail-jumps to 0x2cf4590 with the found sound; the hook DLL takes OnExit's caller as its caller,
+    s.chk.eq_u32(st::load<uint32_t>(k->pre_dump("h")), h, "camera curve handle", s.on.frame);
+    s.chk.eq_u32(uint32_t(k->pre_regs().rdx), h & 0xffffff, "camera curve id", s.on.frame);
+    // OnExit tail-jumps to 0x2cf4590 with the found curve; the hook DLL takes OnExit's caller as its caller,
     // so the caller filter never records it.
   }
+  // The camera motion vf19 is checked by the exe oracle only.
+  bool CameraCurveLive(uint32_t) override { std::abort(); }
+  uint32_t CameraCurveNew(const Vec3*, uint32_t) override { std::abort(); }
+  const ledge::CurveXform* CameraCurve(uint32_t) override { std::abort(); }
+  bool ClipPhase(uint32_t, float*) override { std::abort(); }
+  float MoverRadius() override { std::abort(); }
+  void CameraMove(const Vec3&) override { std::abort(); }
   bool SprintHeld() override {
     const st::Node* b = s.maybe("sal_drv_binding");
     if (!b) return false;
