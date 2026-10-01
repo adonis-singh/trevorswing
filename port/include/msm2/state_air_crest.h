@@ -12,13 +12,14 @@
 
 namespace msm2::state {
 
-// LedgeRef_Build 0xfa5300 output, the fields 0x1129d30 reads.
+// LedgeRef_Build 0xfa5300 output; also the ledge reference the LedgePath states own ([state+0x100] / [driver+0x140]).
 struct LedgeRef {
   uint32_t f00;
   Vec3 point;          // +0x04
   Vec3 normal;         // +0x10 out of the wall
-  uint8_t pad1c[0x18];
-  uint8_t handle[8];   // +0x34
+  uint8_t pad1c[0xc];
+  Vec3 offset;         // +0x28 LedgePath request +0x2b
+  uint8_t handle[8];   // +0x34 ledge path entity handle
   float t;             // +0x3c
   uint8_t flag;        // +0x40
 };
@@ -67,6 +68,11 @@ struct OverLedgeData {
   float height;          // +0xac -> driver +0x488
 };
 static_assert(sizeof(OverLedgeData) == 0xb0);
+
+// 0x12f3430 on 0x12dec80 on 0x3674cd0 (typeId = u32 global 0xb24762c).
+OverLedgeData NewOverLedgeData(uint32_t typeId);
+// 0x12ded50 JumpData_SetDirection with up (0, 1, 0).
+Vec3 PlaneDirUp(const Vec3& d);
 
 // A row of the top crest speed table: 24 bytes, 0x1fd18d0(table, i).
 struct TopCrestRow {

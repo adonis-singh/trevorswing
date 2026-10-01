@@ -1075,8 +1075,8 @@ the camera hint +0x14c..+0x158 is cleared (when the camera exists) and +0x492 = 
 ## ScaledAnimToLedge
 
 HeroStateScaledAnimToLedge (processor 0xb238de0, 0x2d8, vtable 0x5446570, parent HeroStateLedgePathBase),
-HeroStateScaledAnimToLedgeLocal (driver 0xb2390e0, 0x190, vtable 0x54467a8) and the Jump driver 0xb238ee0
-(vf11 0x121ee30, vf12 0x121ee60). Requested by TransitionLedgeGrab 0x1110150 (HTM +0x2b0) and the point launch.
+HeroStateScaledAnimToLedgeLocal (driver 0xb2390e0, 0x190, vtable 0x54467a8) and the Jump variant (processor
+0xb238ee0, driver 0xb238fe0, 0x198, vtable 0x5446860, vf11 0x121ee30, vf12 0x121ee60). Requested by TransitionLedgeGrab 0x1110150 (HTM +0x2b0) and the point launch.
 The state plays the request's clip and warps it onto a target basis at a ledge path point so the clip's bone
 0xbc899af4 lands there. Port: port/state/scaled_ledge.cpp (msm2/state_scaled_ledge.h); field list in the header.
 Hook spec: harness/hook/specs/testset/scaled_ledge.spec.
@@ -1157,6 +1157,40 @@ every phase but late ends with hspeed +0x2d0 = `LenXZ_MaxZX(step) / dt`.
 
 Oracle: `state_scaled_ledge_frame_oracle` (the eight functions; 100k cases, 2.4M checks; exact-boundary
 generators for distance 0, distance 0.5 and squared distance 1e-15).
+
+### Drivers: Local 0xb2390e0 and JumpLocal 0xb238fe0
+
+Driver fields (header has the full list): +0x140 ledge ref (`[cache+0x278]+0x48`), +0x148 entity id, +0x14c t,
++0x150 / +0x154 land sweeps, +0x158 vault point, +0x164 exit anim, +0x168 anim, +0x16c land distance, +0x170 exit
+time (-1 until read, 1e30 without the event), +0x174 sound, +0x178 camera start, flags +0x184..+0x18d, Jump +0x190.
+
+- OnEnter 0x121f490 (Jump 0x121ee30 adds +0x190 = data +0x6c): base 0x1218fe0, request fields, path flag 9 into
+  +0x185, camera +0xd0 |= 0xa0, camera mode 3 (+0x18a, start = camera +0x1f0, 0x1061090) or 1, land sweeps 0xffff,
+  camera blend done when beam and path component +0x78 bit 7; +0x18a registers the camera motion callback 0x1220820.
+- Batch A 0x1220630 / 0x121f100 (flags +0x25 as the processor): 0x1219370 with `dt * [d+0x18]`; first frame reads
+  event 0x3bff28c9 into +0x170 (1e30 when negative). Beam: vf20 0x1220520 camera blend once layer time reaches
+  `max(min(exit, duration) - 0.5, 0.05)`, rate `clamp(0.5 / left, 0.2, 1)` (1 below 0.001 left). Else land read
+  0x1220ba0 (vault = target basis r3 or the forward-probe hit projected onto the ledge plane; distance = xz length
+  to the second hit, 10 without) and land probe 0x1220840 (two sweeps radius 0.65, or 0.1 with proc +0x2a1, at the
+  clip's root at proc +0x2ac in the target basis: down 0.5 / -4 and forward 10 at +1). Batch B 0x1220750 /
+  0x121f170: 0x12193c0.
+- OnExit 0x121f740: 0x1219040, camera exit, stop the sound when its high byte is set.
+- CheckTransitions 0x121f7b0 once the layer is done or layer time >= exit time. Beam: BeamIdle 0xb237840 (timed
+  when exit != 1e30, NaN counts as timed; untimed anim = exit anim or 0xfbb8c77e), Fall without the path
+  component. Path flag 9: WallRun or Fall. Else with `dyA = ledge y - actor y`, `dyS = ledge y - vault y`: the
+  over path when (path component and not +0x186: +0x187 or flag 5 and (not flag 4 or not indoor)) or (no
+  component and not +0x186), or when `dyS > 1.5` and `dyA < 0.2`; ScaledAnimToLedge 0xaa2ce4b5 facing the actor
+  when `dyS > 1.5` and `dyA > 0.2`; else LedgeVault 0xb2388e0 at the vault point. Over path: SprintMount (low,
+  sprint), JumpDown (`dyS > 1.5`, low), else JumpOverLedge 0xb2475b0 with the ledge jump 0xf3ba60(7, max(h, 0)),
+  hspeed 8 when sprint and `!(8 >= land distance)` (NaN boosts), direction -normal; then tracker release / jump
+  blends `T * (0.75, 1.1)`, `T * (0.66, 0.66)`, +0x3d0 `T * 0.3`, +0x3d8 `T * 0.75`, TM +0xa88 = 2, with
+  `T = |vy / gravity|`.
+- Jump CheckTransitions 0x121ee60: after 0.01 s in state, 0x121f240: JumpArcSolve(0.33, 1.5, target y - actor
+  y), JumpOverLedge with hspeed 5, jump gravity 22, +0x78 0.25, height 0.2, flag from the processor's ledge.
+- Not ported: vf19 0x121ff90 camera motion (camera curve 0x2ce58f0 via the callback).
+
+Oracle: `state_scaled_ledge_driver_oracle` (13 originals; 100k cases, 7.8M checks; the port world builds request
+data with the game's constructors; exact 0.2 / 1.5 height boundaries).
 
 ## HeroStateFall processor
 

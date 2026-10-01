@@ -7,11 +7,14 @@
 // Requested by TransitionLedgeGrab 0x1110150 (HTM +0x2b0) and the point launch.
 // RE notes: docs/re/swing-state-machine.md (ScaledAnimToLedge).
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
 #include "msm2/launch.h"
 #include "msm2/math.h"
+#include "msm2/state.h"
+#include "msm2/state_air_crest.h"
 
 namespace msm2::state {
 
@@ -42,21 +45,6 @@ struct ScaledLedgeData {
 };
 static_assert(sizeof(ScaledLedgeData) == 0x6c && offsetof(ScaledLedgeData, t) == 0x37 &&
               offsetof(ScaledLedgeData, localDir) == 0x3c && offsetof(ScaledLedgeData, ledgeBasis) == 0x60);
-#pragma pack(pop)
-
-#pragma pack(push, 4)
-// The ledge reference the LedgePath states own ([state+0x100]), set at entry by 0xfaa0a0 from the request.
-struct LedgeRef {
-  uint32_t f0;
-  Vec3 point;            // +0x04
-  Vec3 dir;              // +0x10
-  uint8_t pad1c[0xc];
-  Vec3 offset;           // +0x28 request +0x2b
-  uint64_t path;         // +0x34 ledge path entity handle
-  float t;               // +0x3c
-  uint8_t flag;          // +0x40
-};
-static_assert(offsetof(LedgeRef, dir) == 0x10 && offsetof(LedgeRef, path) == 0x34 && offsetof(LedgeRef, flag) == 0x40);
 #pragma pack(pop)
 
 struct ScaledLedgeProc {
@@ -146,7 +134,7 @@ struct ScaledLedgeWorld {
 
 // The mover is [cache+0xf8], the graph [cache+0x50], the effects system [cache+0x2e8].
 struct ScaledLedgeFrameWorld : ScaledLedgeWorld {
-  virtual void Advance(float dt) = 0;     // 0x29ba030(p, 0xb238de0, dt, 0)
+  virtual void Advance(float dt) = 0;     // 0x29ba030(p, 0xb238de0, 0, dt)
   virtual float TimeInPhase() = 0;        // State_TimeInPhase(p, 0)
   virtual void LedgeTick(const Vec3& point) = 0;  // when [cache+0x240]: 0x10a4a60([cache+0x240], &point)
   // Grab sweeps. Ready: 0x2beead0(&p+0x118). Hit: Coll_GetResult(&handle) != null; HitPosition(result, 0).
@@ -196,5 +184,131 @@ void ScaledLedgeMid(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);    
 void ScaledLedgeLate(ScaledLedgeProc& p, float dt, ScaledLedgeFrameWorld& w);    // 0x121def0
 void ScaledLedgeTail(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w);              // 0x121e9b0
 void ScaledLedgeOnExit(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w);            // 0x121c130
+
+#pragma pack(push, 1)
+// HeroStateScaledAnimToLedgeJump transition data (0x70).
+struct ScaledLedgeJumpData {
+  ScaledLedgeData d;
+  uint32_t jumpAnim;     // +0x6c
+};
+static_assert(sizeof(ScaledLedgeJumpData) == 0x70);
+#pragma pack(pop)
+
+// HeroStateScaledAnimToLedgeLocal (driver 0xb2390e0, vtable 0x54467a8, 0x190) and HeroStateScaledAnimToLedgeJumpLocal
+// (0xb238fe0, vtable 0x5446860, 0x198). Both batch A update 0x1220630 / 0x121f100 (land probes or the camera blend)
+// and batch B 0x1220750 / 0x121f170; they differ in OnEnter and CheckTransitions. vf19 0x121ff90 (camera motion,
+// run from the callback 0x1220820) is not ported.
+struct ScaledLedgeDriver {
+  uint8_t base[0x140];   // HeroStateBaseLocal
+  const LedgeRef* ledge; // +0x140 [cache+0x278]+0x48 (LedgePath base vf10 0x1218fb0)
+  uint32_t entity;       // +0x148 *0x34d2e50(&request handle)
+  float t;               // +0x14c request t
+  uint32_t landSweep[2]; // +0x150 land probe sweeps (0xffff at entry)
+  Vec3 vault;            // +0x158 landing point for LedgeVault (0x1220ba0)
+  uint32_t exitAnim;     // +0x164 request +0x58
+  uint32_t anim;         // +0x168 request +0x54
+  float landDist;        // +0x16c xz distance to the forward probe's hit (10 without)
+  float exitTime;        // +0x170 time of anim event 0x3bff28c9 (-1 until read, 1e30 without)
+  uint32_t sound;        // +0x174 handle, live while the high byte is nonzero
+  Vec3 camStart;         // +0x178 camera +0x1f0 at entry (with camMotion)
+  uint8_t beam;          // +0x184 request +0x60 != 0: exit to BeamIdle
+  uint8_t pathFlag9;     // +0x185 0xf9b220(path component, 9): exit to WallRun
+  uint8_t f186;          // +0x186 request +0x61 != 0
+  uint8_t f187;          // +0x187 request +0x62 != 0
+  uint8_t f188;          // +0x188 request +0x65 != 0
+  uint8_t camBlendDone;  // +0x189
+  uint8_t camMotion;     // +0x18a request +0x66 != 0
+  uint8_t pad18b;
+  uint8_t f18c;          // +0x18c request +0x68 != 0
+  uint8_t f18d;          // +0x18d
+  uint8_t pad18e[2];
+  uint32_t jumpAnim;     // +0x190 Jump driver: request +0x6c
+  uint32_t pad194;
+};
+static_assert(sizeof(ScaledLedgeDriver) == 0x198 && offsetof(ScaledLedgeDriver, landSweep) == 0x150 &&
+              offsetof(ScaledLedgeDriver, sound) == 0x174 && offsetof(ScaledLedgeDriver, beam) == 0x184 &&
+              offsetof(ScaledLedgeDriver, f18c) == 0x18c && offsetof(ScaledLedgeDriver, jumpAnim) == 0x190);
+
+// cache = [driver+0x128]: graph +0x50, mover +0xf8, camera +0x108 (HeroCameraManager), input +0xa0, tracker +0x250;
+// TM = [driver+0x110].
+struct ScaledLedgeDriverWorld {
+  // The actor's processor component (class 0xb238de0; the Jump driver's 0xb238ee0) and its world.
+  virtual ScaledLedgeProc& Processor() = 0;
+  virtual ScaledLedgeWorld& ProcessorWorld() = 0;
+  virtual Mat4 ActorMatrix() = 0;           // [actor], identity 0xa019980 when null
+  virtual Vec3 ActorPosition() = 0;         // 0x29ba760
+  // Resolve ledge +0x34 (0x34d2d20) and find its LedgePath component 0xb1f8b70; false without.
+  virtual bool PathComponent() = 0;
+  virtual bool PathFlag(uint32_t bit) = 0;  // 0xf9b220(component, bit), after PathComponent()
+  virtual bool PathFlag78() = 0;            // component +0x78 bit 7, after PathComponent()
+
+  virtual void BaseOnEnter(const ScaledLedgeData& d) = 0;  // 0x1218fe0: StateDriverBase vf11, 0xfaa0a0 ledge ref
+  virtual uint32_t EntityId(const uint8_t* handle) = 0;    // *0x34d2e50(&handle)
+  // cam +0xd0 |= 0xa0; with motion *start = cam +0x1f0, cam +0x80 = 3, +0x84 = 2, 0x1061090(cam, 0, start, 0x19);
+  // else cam +0x80 = 1, +0x84 = 2.
+  virtual void CameraEnter(bool motion, Vec3* start) = 0;
+  virtual void CameraMotionCallback() = 0;  // 0x29b9ef0(driver, {0x1220820 -> vf19(dt)})
+
+  virtual void BaseUpdateA(float dt) = 0;   // 0x1219370: 0x29ba030(d, 0xb2386e0, 0, dt), 0xfaa060(ledge), 0xfa3f90
+  virtual void BaseUpdateB(float dt) = 0;   // 0x12193c0: 0x29ba030(d, 0xb2386e0, 3, dt), 0x119fae0(d)
+  virtual float ExitEventTime() = 0;        // 0x3256ed0(actor, 0x3bff28c9, 0)
+  virtual bool LandSweepReady() = 0;        // 0x2beead0(&driver+0x150)
+  // Coll_GetResult(&landSweep[i]); with a result *pos = CollResult_HitPosition(result, 0).
+  virtual bool LandHit(int i, Vec3* pos) = 0;
+  // 0x28ce180(graph, &h, anim, 0), 0x28b6720(0xba9da60, h); with the instance 0x28d79e0(inst, &out, t, inst+0x400,
+  // 0) and *root = out +0x14; then 0x28cc150(graph, h). False without the instance.
+  virtual bool ClipRoot(uint32_t anim, float t, Vec3* root) = 0;
+  // Query 0x2bcdee0(8) on the actor, Coll_IssueSweep([0x9f57530], &radius, &query, &from, &to, 0.1, 2,
+  // "IssueLandProbe"); returns the handle.
+  virtual uint32_t LandSweep(float radius, const Vec3& from, const Vec3& to) = 0;
+  virtual float LayerDuration() = 0;        // 0x28cc330(graph, 0)
+  virtual float LayerTime() = 0;            // 0x28cc750(graph, 0)
+  virtual bool LayerDone() = 0;             // !(graph +0xa0 & 1) || (graph +0xa8 & 1)
+  virtual void CameraBlend(float rate) = 0; // 0xf7df50(cam+0x3a8, 6, 1), 0xf7df10(cam+0x3a8, rate)
+
+  virtual void BaseOnExit() = 0;            // 0x1219040: HeroStateBaseLocal_OnExit, mover +0x154 &= ~1
+  virtual void CameraExit() = 0;            // when cam: +0xd0 &= 0x5f, 0xf7bfc0(cam+0x3a8, 1)
+  virtual void StopSound(uint32_t h) = 0;   // 0x2cf5d60(&h, h & 0xffffff); when found 0x2cf4590
+
+  virtual bool SprintHeld() = 0;            // kSprint 0x83646ce7 on [cache+0xa0]+0x50 (0x29e1050, 0x29df9b0)
+  virtual bool Indoor() = 0;                // 0x14543b0(actor)
+  // Data 0x1209010 + 0x12189b0(ledge), +0x48 = 1, +0x4a timed, +0x3c anim; RequestTransition 0xb237840.
+  virtual bool RequestBeamIdle(uint32_t anim, bool timed) = 0;
+  virtual bool WallRun() = 0;               // TM +0x5c8(3, 0, 0, 0.0)
+  virtual bool SprintMount() = 0;           // TM +0x348(1, 0, 0, 0, 0, 0)
+  virtual bool JumpDown(const Vec3& facing) = 0;  // TM +0x320(&{0, facing, 0, 0.0, 0, 0})
+  virtual SwingJumpData LedgeJump(float height) = 0;  // 0xf3b840, 0xf3ba60(actor, 7, &data, height)
+  virtual std::array<uint8_t, 8> PathEntityHandle() = 0;  // EntityHandle_FromEntity(resolve(ledge +0x34))
+  virtual bool RequestOverLedge(const OverLedgeData& d) = 0;  // RequestTransition 0xb2475b0
+  virtual void ReleaseBlend(float a, float b) = 0;  // HTT_SetReleaseBlend 0xf33110(tracker, a, b)
+  virtual void JumpBlend(float a, float b) = 0;     // HTT_SetJumpBlend 0xf33280(tracker, a, b)
+  virtual void SetF3d0(float x) = 0;                // 0xf332d0(tracker, x)
+  virtual void SetF3d8(float x) = 0;                // 0xf32890(tracker, x)
+  virtual void TmA88() = 0;                         // TM +0xa88 = 2
+  // Data 0x121c460 + 0x12189b0(ledge), +0x54 anim, +0x60 = 0, +0x64 = 0, +0x66 = 1, local direction 0x121d180(facing),
+  // local point 0x121d260(0), +0x67 = +0x68 = 1; RequestTransition 0xb238de0.
+  virtual bool RequestScaledLedge(uint32_t anim, const Vec3& facing) = 0;
+  // Data 0x1219c50 + 0x12189b0(ledge), +0x3c vault; RequestTransition 0xb2388e0.
+  virtual bool RequestLedgeVault(const Vec3& vault) = 0;
+  virtual bool Fall() = 0;                          // TM +0xb0(&(0, 0, 0), 1, null)
+
+  virtual bool InStateFor(float t) = 0;                 // 0x3673e50(driver, t, 0)
+  virtual std::array<uint8_t, 8> EntityPathHandle() = 0;  // 0x34d2b10(&h, 0x28a8970(&driver+0x148))
+  virtual std::array<uint8_t, 8> EntityHandle() = 0;      // EntityHandle_FromEntity(0x28a8970(&driver+0x148))
+};
+
+void ScaledLedgeDriverOnEnter(ScaledLedgeDriver& d, const ScaledLedgeData& r, ScaledLedgeDriverWorld& w);  // 0x121f490
+void ScaledLedgeJumpOnEnter(ScaledLedgeDriver& d, const ScaledLedgeJumpData& r, ScaledLedgeDriverWorld& w);  // 0x121ee30
+// Batch A for one driver (dt the batch's): base update, exit time, then the camera blend (beam) or the land probes.
+void ScaledLedgeDriverUpdateA(ScaledLedgeDriver& d, float dt, ScaledLedgeDriverWorld& w);
+void ScaledLedgeDriverUpdateB(ScaledLedgeDriver& d, float dt, ScaledLedgeDriverWorld& w);
+void ScaledLedgeLandRead(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w);     // 0x1220ba0
+void ScaledLedgeLandProbe(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w);    // 0x1220840
+void ScaledLedgeCameraBlend(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w);  // vf20 0x1220520
+void ScaledLedgeDriverOnExit(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w); // 0x121f740
+// overLedgeType = u32 global 0xb24762c.
+bool ScaledLedgeCheckTransitions(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w);  // 0x121f7b0
+bool ScaledLedgeJumpOverLedge(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w);  // 0x121f240
+bool ScaledLedgeJumpCheckTransitions(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w);  // 0x121ee60
 
 }  // namespace msm2::state

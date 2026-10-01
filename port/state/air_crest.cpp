@@ -20,7 +20,8 @@ sf Ramp(sf x, sf lo, sf hi) {
 
 sf Lerp(sf lo, sf hi, sf k) { return (hi - lo) * k + lo; }
 
-// 0x12ded50 JumpData_SetDirection with up (0, 1, 0).
+}  // namespace
+
 Vec3 PlaneDirUp(const Vec3& d) {
   const sf ux = 0.0f, uy = 1.0f, uz = 0.0f;
   const sf dot = (sf(d.x) * ux + sf(d.y) * uy) + sf(d.z) * uz;
@@ -29,7 +30,6 @@ Vec3 PlaneDirUp(const Vec3& d) {
   return fabs_bits(p.x) > e || fabs_bits(p.y) > e || fabs_bits(p.z) > e ? Norm(p) : p;
 }
 
-// 0x12f3430 on 0x12dec80 on 0x3674cd0.
 OverLedgeData NewOverLedgeData(uint32_t typeId) {
   OverLedgeData d;
   std::memset(&d, 0, sizeof d);
@@ -46,6 +46,8 @@ OverLedgeData NewOverLedgeData(uint32_t typeId) {
   d.launch = 1;
   return d;
 }
+
+namespace {
 
 // 0x12f4610: f424, inward, ledge and normal in platform space (row vector times platInv; points relative to the
 // platform translation). The term order differs per component.

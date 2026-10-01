@@ -432,9 +432,9 @@ int main(int argc, char** argv) {
     // Ledge, actor and lookups (target basis).
     std::memset(&ledge, 0, sizeof ledge);
     ledge.point = {r.uni(-100, 100), r.uni(-10, 60), r.uni(-100, 100)};
-    ledge.dir = rand_dir(r);
+    ledge.normal = rand_dir(r);
     c.path = r.next();
-    ledge.path = c.path;
+    std::memcpy(ledge.handle, &c.path, 8);
     c.actorMat = rand_pose(r, 1);
     c.actorMat.r[3] = {ledge.point.x + r.uni(-3, 3), ledge.point.y - r.uni(-1, 3), ledge.point.z + r.uni(-3, 3), 1};
     c.actor[0] = r.chance(10) ? nullptr : &c.actorMat;
@@ -523,7 +523,7 @@ int main(int argc, char** argv) {
     if (bnd == 2) {
       ledge.point = {0, 0, 0};
       const float a = r.uni(-3.2f, 3.2f);
-      ledge.dir = {std::cos(a), 0.0f, std::sin(a)};
+      ledge.normal = {std::cos(a), 0.0f, std::sin(a)};
       s0.localTarget = 1, s0.pathAdjust = 0, s0.localPos = {0, 0, 0};
       s0.boneOff = {0, 0, 0}, s0.grab = {0, 0, 0};
       s0.boneInv.r[3] = {0, 0, 0, 1};

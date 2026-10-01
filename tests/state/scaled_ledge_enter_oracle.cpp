@@ -342,9 +342,9 @@ int main(int argc, char** argv) {
     std::memset(&ledge, 0, sizeof ledge);
     ledge.point = {r.uni(-100, 100), r.uni(-10, 60), r.uni(-100, 100)};
     if (r.chance(2)) ledge.point.x = ext(r);
-    ledge.dir = rand_dir(r);
+    ledge.normal = rand_dir(r);
     c.path = r.next();
-    ledge.path = c.path;
+    std::memcpy(ledge.handle, &c.path, 8);
     c.actorMat = rand_pose(r, 1);
     const float dist = r.chance(10) ? r.uni(0, 0.06f) : r.uni(0, 6);
     const float da = r.uni(-3.2f, 3.2f);
@@ -419,7 +419,7 @@ int main(int argc, char** argv) {
     if (bnd == 1) {
       ledge.point = {0, 0, 0};
       const float a = r.uni(-3.2f, 3.2f);
-      ledge.dir = {std::cos(a), 0.0f, std::sin(a)};
+      ledge.normal = {std::cos(a), 0.0f, std::sin(a)};
       s0.localTarget = 1, s0.pathAdjust = 0, s0.localPos = {0, 0, 0}, s0.sampleStart = 0, s0.scaleRate = 1;
       s0.boneOff = {0, 0, 0}, s0.grab = {0, 0, 0};
       c.sample[0].r[3] = c.sample[1].r[3] = {0, 0, 0, 1};

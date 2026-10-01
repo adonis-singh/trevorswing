@@ -5,6 +5,8 @@
 
 #include <cstring>
 
+#include "msm2/zip_ledge_crest.h"
+
 namespace msm2::state {
 namespace {
 
@@ -31,7 +33,7 @@ float HSpeed(const Vec3& step, float dt) { return float(LenXZ_MaxZX(step.x, step
 
 Mat4 ScaledLedgeTargetBasis(ScaledLedgeProc& p, ScaledLedgeWorld& w) {
   const Vec3 up{0.0f, 1.0f, 0.0f};
-  Vec3 point = p.ledge->point, dir = p.ledge->dir;
+  Vec3 point = p.ledge->point, dir = p.ledge->normal;
   const Mat4 m = BasisFromDirPos(point, dir, up);
   if (p.pathAdjust && w.PathAdjust(point, dir)) return BasisFromDirPos(point, dir, up);
   if (p.localTarget) {
@@ -373,6 +375,232 @@ void ScaledLedgeOnExit(ScaledLedgeProc& p, ScaledLedgeFrameWorld& w) {
   }
   if (p.activate) w.Deactivate();
   w.ExitEvents();
+}
+
+void ScaledLedgeDriverOnEnter(ScaledLedgeDriver& d, const ScaledLedgeData& r, ScaledLedgeDriverWorld& w) {
+  w.BaseOnEnter(r);
+  d.entity = w.EntityId(r.handle);
+  d.t = r.t;
+  d.beam = r.ledgeBasis != 0;
+  d.f186 = r.f61 != 0;
+  d.f187 = r.f62 != 0;
+  d.f188 = r.f65 != 0;
+  d.exitAnim = r.hash2;
+  d.anim = r.anim;
+  d.camMotion = r.f66 != 0;
+  d.f18d = 0;
+  d.exitTime = -1.0f;
+  d.f18c = r.f68 != 0;
+  d.pathFlag9 = w.PathComponent() && w.PathFlag(9);
+  d.sound = 0;
+  w.CameraEnter(d.camMotion, &d.camStart);
+  d.landSweep[0] = d.landSweep[1] = 0xffff;
+  d.vault = {0.0f, 0.0f, 0.0f};
+  d.camBlendDone = 0;
+  d.landDist = 0.0f;
+  if (d.beam && w.PathComponent() && w.PathFlag78()) d.camBlendDone = 1;
+  if (d.camMotion) w.CameraMotionCallback();
+}
+
+void ScaledLedgeJumpOnEnter(ScaledLedgeDriver& d, const ScaledLedgeJumpData& r, ScaledLedgeDriverWorld& w) {
+  ScaledLedgeDriverOnEnter(d, r.d, w);
+  d.jumpAnim = r.jumpAnim;
+}
+
+void ScaledLedgeLandRead(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
+  if (!w.LandSweepReady()) return;
+  const Mat4 b = ScaledLedgeTargetBasis(w.Processor(), w.ProcessorWorld());
+  d.vault = Xyz(b.r[3]);
+  d.landDist = 10.0f;
+  const Vec3& P = d.ledge->point;
+  Vec3 h;
+  if (w.LandHit(0, &h)) {
+    const Vec3& N = d.ledge->normal;
+    const sf dz = sf(h.z) - P.z, dx = sf(h.x) - P.x, nx = -sf(N.x);
+    const sf s = nx * dz + dx * N.z;
+    d.vault = {float((dx - s * N.z) + P.x), float((sf(h.y) - P.y) + P.y), float((dz - s * nx) + P.z)};
+  }
+  if (w.LandHit(1, &h)) {
+    const sf ex = sf(h.x) - P.x, ez = sf(h.z) - P.z;
+    const sf m = fmax_sse(fabs_bits(ez), fabs_bits(ex));
+    const sf k = sf(1.0f) / m;
+    const sf a = k * ez, c = k * ex;
+    const sf len = sqrt_ss(a * a + c * c) * m;
+    d.landDist = float(sf(0.0f).v < m.v ? len : sf(0.0f));
+  }
+}
+
+void ScaledLedgeLandProbe(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
+  ScaledLedgeProc& p = w.Processor();
+  const Mat4 b = ScaledLedgeTargetBasis(p, w.ProcessorWorld());
+  const Vec3& P = d.ledge->point;
+  const sf radius = p.f2a1 == 0 ? F(0x3f266666) : F(0x3dcccccd);
+  Vec3 root;
+  sf px = P.x, py = P.y, pz = P.z;
+  if (w.ClipRoot(d.anim, p.tEnd, &root)) {
+    const sf x = root.x, y = root.y, z = root.z;
+    pz = ((x * b.r[0].z + y * b.r[1].z) + z * b.r[2].z) + P.z;
+    py = ((x * b.r[0].y + y * b.r[1].y) + z * b.r[2].y) + P.y;
+    px = ((x * b.r[0].x + y * b.r[1].x) + z * b.r[2].x) + P.x;
+  }
+  const Vec4& f = b.r[2];
+  const sf ez = pz + radius * f.z, ey = py + radius * f.y, ex = radius * f.x + px;
+  d.landSweep[0] = w.LandSweep(float(radius), {float(ex), float(ey + 0.5f), float(ez)},
+                               {float(ex), float(ey - 4.0f), float(ez)});
+  const sf y1 = py + 1.0f;
+  d.landSweep[1] = w.LandSweep(float(radius), {float(px), float(y1), float(pz)},
+                               {float(sf(10.0f) * f.x + px), float(sf(10.0f) * f.y + y1), float(sf(10.0f) * f.z + pz)});
+}
+
+void ScaledLedgeCameraBlend(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
+  if (d.camBlendDone) return;
+  const sf duration = w.LayerDuration();
+  const sf now = w.LayerTime();
+  const sf end = fmin_sse(sf(d.exitTime), duration);
+  if (!(now.v >= fmax_sse(end - 0.5f, sf(F(0x3d4ccccd))).v)) return;
+  const sf left = fmax_sse(end - now, sf(0.0f));
+  d.camBlendDone = 1;
+  const sf rate = left.v >= F(0x3a83126f) ? sf(0.5f) / left : sf(1.0f);
+  w.CameraBlend(float(fmin_sse(fmax_sse(rate, sf(F(0x3e4ccccd))), sf(1.0f))));
+}
+
+void ScaledLedgeDriverUpdateA(ScaledLedgeDriver& d, float dt, ScaledLedgeDriverWorld& w) {
+  const uint8_t flags = d.base[0x25];
+  if ((flags & 2) || !(flags & 1)) return;
+  float scale;
+  std::memcpy(&scale, d.base + 0x18, 4);
+  w.BaseUpdateA(float(sf(dt) * scale));
+  if (0.0f > d.exitTime) {
+    const float t = w.ExitEventTime();
+    d.exitTime = t < 0.0f ? F(0x7149f2ca) : t;
+  }
+  if (d.beam) {
+    ScaledLedgeCameraBlend(d, w);
+  } else {
+    ScaledLedgeLandRead(d, w);
+    ScaledLedgeLandProbe(d, w);
+  }
+}
+
+void ScaledLedgeDriverUpdateB(ScaledLedgeDriver& d, float dt, ScaledLedgeDriverWorld& w) {
+  const uint8_t flags = d.base[0x25];
+  if ((flags & 2) || !(flags & 1)) return;
+  float scale;
+  std::memcpy(&scale, d.base + 0x18, 4);
+  w.BaseUpdateB(float(sf(dt) * scale));
+}
+
+void ScaledLedgeDriverOnExit(ScaledLedgeDriver& d, ScaledLedgeDriverWorld& w) {
+  w.BaseOnExit();
+  w.CameraExit();
+  if (d.sound >> 24) w.StopSound(d.sound);
+}
+
+bool ScaledLedgeCheckTransitions(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w) {
+  const float now = w.LayerTime();
+  if (!w.LayerDone() && !(now >= d.exitTime)) return false;
+  if (d.beam) {
+    if (!w.PathComponent()) return w.Fall();
+    const float e = d.exitTime;
+    const bool timed = !(e == F(0x7149f2ca)) && e == e;
+    return w.RequestBeamIdle(timed ? 0 : d.exitAnim ? d.exitAnim : 0xfbb8c77e, timed);
+  }
+  if (d.pathFlag9) return w.WallRun() || w.Fall();
+
+  const bool sprint = w.SprintHeld();
+  const float ay = w.ActorPosition().y;
+  bool always;
+  if (w.PathComponent() && !d.f186) {
+    const bool f5 = w.PathFlag(5), f4 = w.PathFlag(4), indoor = w.Indoor();
+    always = d.f187 || (f5 && (!f4 || !indoor));
+  } else {
+    always = !d.f186;
+  }
+  const sf ly = d.ledge->point.y;
+  const sf dyA = ly - ay, dyS = ly - d.vault.y;
+  const float lo = F(0x3e4ccccd);
+  const bool low = !(dyA.v >= lo);
+  bool over, toLedge = false;
+  if (always) {
+    over = true;
+  } else if (!(dyS.v > 1.5f)) {
+    over = false;
+  } else if (!(dyA.v > lo)) {
+    over = low;
+  } else {
+    over = false;
+    toLedge = true;
+  }
+
+  if (over) {
+    if (low && sprint && w.SprintMount()) return true;
+    if (dyS.v > 1.5f && !(dyA.v >= lo) && w.JumpDown(Xyz(w.ActorMatrix().r[2]))) return true;
+    const LedgeRef& L = *d.ledge;
+    const sf height = sf(L.point.y) - w.ActorPosition().y;
+    SwingJumpData sj = w.LedgeJump(float(fmax_sse(height, sf(0.0f))));
+    if (d.exitAnim) sj.anim = d.exitAnim;
+    const float boost = sprint && !(8.0f >= d.landDist) ? 8.0f : 0.0f;
+    OverLedgeData j = NewOverLedgeData(overLedgeType);
+    j.dir = PlaneDirUp({-L.normal.x, -L.normal.y, -L.normal.z});
+    j.hspeed = boost;
+    j.type = 7;
+    j.vy = sj.f14;
+    j.jumpGravity = sj.jumpGravity;
+    j.gravity = sj.gravity;
+    j.anim = sj.anim;
+    j.flag = L.flag != 0;
+    std::memcpy(j.handle, L.handle, 8);
+    j.t = L.t;
+    const std::array<uint8_t, 8> h = w.PathEntityHandle();
+    std::memcpy(j.handle24, h.data(), 8);
+    j.flag96 = L.flag != 0;
+    j.t68 = L.t;
+    if (!w.RequestOverLedge(j)) return w.Fall();
+    const sf T = fabs_bits(sf(sj.f14) / sj.gravity);
+    const float rel = float(T * 0.75f);
+    w.ReleaseBlend(rel, float(T * F(0x3f8ccccd)));
+    const float jb = float(T * F(0x3f28f5c3));
+    w.JumpBlend(jb, jb);
+    w.SetF3d0(float(T * F(0x3e99999a)));
+    w.SetF3d8(rel);
+    w.TmA88();
+    return true;
+  }
+  if (toLedge) return w.RequestScaledLedge(0xaa2ce4b5, Xyz(w.ActorMatrix().r[2])) || w.Fall();
+  return w.RequestLedgeVault(d.vault);
+}
+
+bool ScaledLedgeJumpOverLedge(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w) {
+  ScaledLedgeProc& p = w.Processor();
+  const Mat4 b = ScaledLedgeTargetBasis(p, w.ProcessorWorld());
+  const Mat4 a = w.ActorMatrix();
+  const std::array<uint8_t, 8> h9c = w.EntityPathHandle();
+  float g, v;
+  zip::JumpArcSolve(F(0x3ea8f5c3), 1.5f, float(sf(b.r[3].y) - a.r[3].y), g, v);
+  OverLedgeData j = NewOverLedgeData(overLedgeType);
+  j.dir = PlaneDirUp(Xyz(b.r[2]));
+  j.hspeed = 5.0f;
+  j.type = 7;
+  j.vy = v;
+  j.anim = d.jumpAnim;
+  j.gravity = g;
+  std::memcpy(j.handle, h9c.data(), 8);
+  j.jumpGravity = 22.0f;
+  const uint8_t flag = p.ledge->flag != 0;
+  j.flag = flag;
+  j.t = d.t;
+  const std::array<uint8_t, 8> h24 = w.EntityHandle();
+  std::memcpy(j.handle24, h24.data(), 8);
+  j.f78 = 0.25f;
+  j.height = F(0x3e4ccccd);
+  j.t68 = d.t;
+  j.flag96 = flag;
+  j.launch = 1;
+  return w.RequestOverLedge(j);
+}
+
+bool ScaledLedgeJumpCheckTransitions(ScaledLedgeDriver& d, uint32_t overLedgeType, ScaledLedgeDriverWorld& w) {
+  return w.InStateFor(F(0x3c23d70a)) && ScaledLedgeJumpOverLedge(d, overLedgeType, w);
 }
 
 }  // namespace msm2::state
