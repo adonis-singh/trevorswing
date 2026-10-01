@@ -323,6 +323,7 @@ public:
         anim_.frameStart(dt);
         zip_.frameStart(dt);
 
+        cameraRemoveEffects();
         setActorPos(pos_);
         tmInput();
         moverFrame();
@@ -414,6 +415,8 @@ private:
         camera_.matrixState() = gta;
         fov_ = camera_.lensFov() * 57.2957795f;
         camSnap_ = true;
+        camFx_ = false;
+        camRendered_ = gta;
     }
 
     // HeroCameraManager after the hero update (MSM2 space): CameraEnter at a swing entry (MSM2 runs it inside the
@@ -452,8 +455,21 @@ private:
         camera_.targetUpdate(camWorld_);
         camera_.frameA(camWorld_);
         camera_.frameB(dt, true, camWorld_);
-        cam_ = camera_.matrix();
+        camera_.applyRoll(dt, true);
+        camera_.applyPitch(dt, true);
+        camFx_ = true;
+        cam_ = camRendered_ = camera_.matrix();
         fov_ = camera_.lensFov() * 57.2957795f;
+    }
+
+    // MSM2 removes the camera effects at the start of the frame (roll, then pitch), so the hero update reads the
+    // camera without them. Not after placeCamera(): the effects then hold the tuning snapshot's rotation.
+    void cameraRemoveEffects() {
+        if (!camFx_) return;
+        camera_.removeRoll();
+        camera_.removePitch();
+        camFx_ = false;
+        cam_ = camera_.matrix();
     }
 
     // GTA's control values back to XInput's ranges.
@@ -621,6 +637,7 @@ private:
     void airFrame(float dt) {
         const bool diving = air_.diving();
         AirDriver::Result r = air_.check(airFrame(), *this);
+        if (!diving && air_.diving()) zip_.stateChanged(ZipState::AirDive);
         if (diving && !air_.diving()) {
             move_ = Move::Fall;
             zip_.stateChanged(ZipState::Fall);
@@ -792,7 +809,7 @@ private:
         f.hero = xf_;
         f.moverVel = moverVel(true);
         f.camera = cam_;
-        f.cameraFinal = cam_;
+        f.cameraFinal = camRendered_;
         f.fovRad = std::fmin(fov_ * 0.0174532925f, 2.44346f);
         const msm2::stick::Args a{true, 0.02f, 0.16f, nullptr, msm2::stick::kMoveX, msm2::stick::kMoveY, false, true, 0};
         f.stick.dir = input_->stickWorld(a, &f.stick.mag, &f.stick.ang, *this);
@@ -1642,6 +1659,8 @@ private:
     GtaCameraWorld camWorld_;
     HostCamera camera_;
     bool camSnap_ = true;
+    bool camFx_ = false;  // the roll and pitch effects are applied to camera_'s matrix
+    Mat4 camRendered_{};  // the last rendered camera, with effects
     std::vector<uint8_t> ledgeFile_;
     std::unique_ptr<tslp::LedgeWorld> ledges_;
     HostPerch perch_;
