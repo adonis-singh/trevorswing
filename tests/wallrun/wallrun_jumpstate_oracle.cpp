@@ -6,6 +6,12 @@
 //   0x141b0d0 CheckTransitions (0x141bf00, the driver's vf22 0x1414610 and the request ctor 0x14204d0 real;
 //     components, position, 0x3673dc0, the mover velocity, 0x2c82a80, Fall and the request calls stubbed)
 //   0x1414610 directly, with no options or random ones
+//   0x141afb0 OnEnter (base 0x1414180, 0x3678b70, vf20 0x1414470 and vf19 0x141b5f0 real; input, stick, ability
+//     lock, 0x34d2e50, 0xf55f30, 0xf1ec40, the camera calls 0xf74590 / 0x105cee0 and 0x3505f00 stubbed; the
+//     camera manager's bytes compared)
+//   0x141b5a0 OnExit (base 0x1414280 real; 0x119f330, the ability unlock, 0xf20c50 and 0xf74590 stubbed)
+//   0x141b790 batch over several drivers (motion and memset 0x3133b60 real; 0x3093b20, 0x3505730, 0x3678bf0
+//     stubbed)
 // Needs the game files. Usage: wallrun_jumpstate_oracle <recordings dir> <test set file> [cases]
 #include <cmath>
 #include <cstdio>
@@ -91,7 +97,11 @@ Boundary find_boundary() {
   return b;
 }
 
-enum Call : uint32_t { kRemote, kConfig, kPosition, kEntity, kRemoteComp, kPhase, kFall, kMoverVel, kTimeScale, kRequest };
+enum Call : uint32_t {
+  kRemote, kConfig, kPosition, kEntity, kRemoteComp, kPhase, kFall, kMoverVel, kTimeScale, kRequest,
+  kTis, kStick, kLock, kUnlock, kResolve, kProbeSet, kC2d8Enter, kC2d8Exit, kCamF74, kCam105, kDesc, kBaseExit,
+  kParam, kSend
+};
 
 struct Ctx {
   std::vector<uint8_t> log[2];
@@ -116,6 +126,17 @@ struct Ctx {
     Vec3 point, normal, vel;
     uint32_t handle;
   } pend{};
+  // OnEnter, OnExit, batch. The original works on cam[1], the port's calls on cam[0].
+  alignas(16) uint8_t cam[2][0xd00] = {}, ability[0x10] = {}, a0[0x60] = {}, input[0x10] = {}, entry[0x10] = {},
+                      c2d8[0x10] = {}, desc[0x40] = {};
+  const void* ability_vt[0x20] = {};
+  Vec3 stick{}, camv{};
+  float tis = 0, stick_mag = 0;
+  uint32_t handle = 0;
+  uint64_t next = 0;
+  bool has_input = false, has_entry = false, held = false, has_probe = false, has_2d8 = false, has_ability = false;
+  bool msg_has[3] = {};
+  uint8_t msg_idx[3] = {};
 } c;
 
 void put_bytes(int who, const void* p, size_t n) {
@@ -147,6 +168,15 @@ void log_request(int who, const Vec3& point, const Vec3& normal, uint32_t handle
   call(who, kRequest), val(who, point), val(who, normal), val(who, handle), val(who, vel), val(who, speed);
   val(who, min_speed), val(who, anim), val(who, f1f8), val(who, timer);
   put_bytes(who, b6x, 0x9);
+}
+
+uint64_t desc_of(const char* name) {
+  uint64_t h = 0xcbf29ce484222325ull;
+  for (const char* p = name; *p; ++p) h = (h ^ uint8_t(*p)) * 0x100000001b3ull;
+  return h;
+}
+void log_param(int who, uint32_t idx, const void* p, uint32_t size) {
+  call(who, kParam), val(who, idx), val(who, size), put_bytes(who, p, size);
 }
 
 struct Port final : WallRunJumpLocalCalls {
@@ -192,6 +222,65 @@ struct Port final : WallRunJumpLocalCalls {
     log_request(0, q.point, q.normal, q.handle, q.vel_dir, q.speed, q.min_speed, q.anim_override, 1e30f, q.timer238,
                 b);
     return c.req_ok;
+  }
+  float TimeInState() override {
+    call(0, kTis);
+    return c.tis;
+  }
+  bool CacheActionHeld(uint32_t hash) override {
+    need(hash == 0x74465ea1);
+    return c.has_input && c.has_entry && c.held;
+  }
+  Vec3 StickWorld(float* mag, float* angle) override {
+    call(0, kStick), val(0, *mag), val(0, uint8_t(angle != nullptr));
+    *mag = c.stick_mag;
+    return c.stick;
+  }
+  void AbilityLock() override { call(0, kLock), val(0, 1u), val(0, 3u), val(0, 0.0f); }
+  void CameraEnterFlags() override {
+    c.cam[0][0xd0] |= 0x80;
+    const uint32_t one = 1, two = 2;
+    std::memcpy(c.cam[0] + 0x80, &one, 4);
+    std::memcpy(c.cam[0] + 0x84, &two, 4);
+  }
+  uint32_t ResolveHandle(uint64_t ref) override {
+    call(0, kResolve), val(0, ref);
+    return c.handle;
+  }
+  void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) override {
+    if (c.has_probe) call(0, kProbeSet), val(0, point), val(0, normal), val(0, disp), val(0, uint8_t(0));
+  }
+  void Cache2d8Enter() override {
+    if (c.has_2d8) call(0, kC2d8Enter);
+  }
+  void CameraJumpEnter() override {
+    call(0, kCamF74), val(0, uint8_t(0));
+    call(0, kCam105);
+    std::memcpy(c.cam[0] + 0x13c, &c.camv, 12);
+    const uint16_t one = 1;
+    std::memcpy(c.cam[0] + 0x148, &one, 2);
+  }
+  uint64_t MessageDesc(const char* name) override {
+    call(0, kDesc), put_bytes(0, name, std::strlen(name));
+    return desc_of(name);
+  }
+  void BaseExit() override { call(0, kBaseExit), val(0, c.next); }
+  void AbilityUnlock() override {
+    if (c.has_ability) call(0, kUnlock), val(0, 1u), val(0, 3u);
+  }
+  void Cache2d8Exit() override {
+    if (c.has_2d8) call(0, kC2d8Exit);
+  }
+  void CameraJumpExit() override {
+    call(0, kCamF74), val(0, uint8_t(1));
+    std::memset(c.cam[0] + 0x13c, 0, 12);
+  }
+  void SendJumpAction(const Vec3& disp, const Vec3& forward, float grav) override {
+    const uint32_t none = 0xffffffffu;
+    log_param(0, c.msg_has[0] ? c.msg_idx[0] : none, &disp, 12);
+    log_param(0, c.msg_has[1] ? c.msg_idx[1] : none, &forward, 12);
+    log_param(0, c.msg_has[2] ? c.msg_idx[2] : none, &grav, 4);
+    call(0, kSend);
   }
 };
 
@@ -250,6 +339,80 @@ MSABI bool s_request(const void* self, const uint8_t* cls, const uint8_t* q) {
   log_request(1, c.pend.point, c.pend.normal, c.pend.handle, c.pend.vel, get<float>(q + 0x54), get<float>(q + 0x58),
               get<uint32_t>(q + 0x5c), get<float>(q + 0x60), get<float>(q + 0x64), q + 0x68);
   return c.req_ok;
+}
+
+MSABI float s_tis(const void* self) {
+  need(self == c.self);
+  call(1, kTis);
+  return c.tis;
+}
+MSABI void* s_input_entry(void* obj, const uint8_t* key) {
+  need(obj == c.input && get<uint32_t>(key + 0x14) == 0x74465ea1);
+  return c.has_entry ? c.entry : nullptr;
+}
+MSABI bool s_analog_above(void* obj, void* entry, int z) {
+  need(obj == c.input && entry == c.entry && z == 0);
+  return c.held;
+}
+MSABI Vec3* s_stick(Vec3* out, void*, float* mag, float* angle) {
+  call(1, kStick), val(1, *mag), val(1, uint8_t(angle != nullptr));
+  *mag = c.stick_mag;
+  *out = c.stick;
+  return out;
+}
+MSABI void s_lock(void* o, uint32_t a, uint32_t b, float f) {
+  need(o == c.ability);
+  call(1, kLock), val(1, a), val(1, b), val(1, f);
+}
+MSABI void s_unlock(void* o, uint32_t a, uint32_t b) {
+  need(o == c.ability);
+  call(1, kUnlock), val(1, a), val(1, b);
+}
+MSABI uint32_t* s_resolve(const uint64_t* ref, uint32_t* out) {
+  call(1, kResolve), val(1, *ref);
+  *out = c.handle;
+  return out;
+}
+MSABI void s_probe_set(void* W, const Vec3* p, const Vec3* n, const Vec3* d, uint8_t z) {
+  need(W == &c.probe);
+  call(1, kProbeSet), val(1, *p), val(1, *n), val(1, *d), val(1, z);
+}
+MSABI void s_2d8_enter(void* p) {
+  need(p == c.c2d8);
+  call(1, kC2d8Enter);
+}
+MSABI void s_2d8_exit(void* p) {
+  need(p == c.c2d8);
+  call(1, kC2d8Exit);
+}
+MSABI void s_cam_f74(uint8_t* p, uint8_t flag) {
+  need(p == c.cam[1] + 0xc98);
+  call(1, kCamF74), val(1, flag);
+}
+MSABI Vec3* s_cam_105(uint8_t* cam, Vec3* out) {
+  need(cam == c.cam[1]);
+  call(1, kCam105);
+  *out = c.camv;
+  return out;
+}
+MSABI uint64_t s_desc(const char* name) {
+  call(1, kDesc), put_bytes(1, name, std::strlen(name));
+  return desc_of(name);
+}
+MSABI void s_base_exit(const void* self, uint64_t next) {
+  need(self == c.self);
+  call(1, kBaseExit), val(1, next);
+}
+MSABI const uint8_t* s_msg_idx(const uint8_t* p, uint32_t hash) {
+  need(p == c.desc + 0x10);
+  const int k = hash == 0xcb86ef8f ? 0 : hash == 0xb37847ee ? 1 : hash == 0x5bf7469f ? 2 : -1;
+  need(k >= 0);
+  return c.msg_has[k] ? &c.msg_idx[k] : nullptr;
+}
+MSABI void s_msg_set(void*, uint32_t idx, const void* p, uint32_t size) { log_param(1, idx, p, size); }
+MSABI void s_send(const void* self, void*) {
+  need(self == c.self);
+  call(1, kSend);
 }
 
 WallRunReentryOptions random_options(Rng& r) {
@@ -343,11 +506,34 @@ int main(int argc, char** argv) {
       {0x14140a0, (const void*)&s_setpn},
       {0x14206e0, (const void*)&s_setvel},
       {0x119fac0, (const void*)&s_request},
+      {0x3673d70, (const void*)&s_tis},
+      {0x29e1050, (const void*)&s_input_entry},
+      {0x29df9b0, (const void*)&s_analog_above},
+      {0x144e060, (const void*)&s_stick},
+      {0x34d2e50, (const void*)&s_resolve},
+      {0xf55f30, (const void*)&s_probe_set},
+      {0xf1ec40, (const void*)&s_2d8_enter},
+      {0xf20c50, (const void*)&s_2d8_exit},
+      {0xf74590, (const void*)&s_cam_f74},
+      {0x105cee0, (const void*)&s_cam_105},
+      {0x3505f00, (const void*)&s_desc},
+      {0x119f330, (const void*)&s_base_exit},
+      {0x3093b20, (const void*)&s_msg_idx},
+      {0x3505730, (const void*)&s_msg_set},
+      {0x3678bf0, (const void*)&s_send},
   };
   c.base = reinterpret_cast<const uint8_t*>(o.exe.base);
   c.tm_vt[0xb0 / 8] = (const void*)&s_fall;
   c.mover_vt[0x80 / 8] = (const void*)&s_mvel;
+  c.drv_vt[0x98 / 8] = c.base + 0x141b5f0;
+  c.drv_vt[0xa0 / 8] = c.base + 0x1414470;
   c.drv_vt[0xb0 / 8] = c.base + 0x1414610;
+  c.ability_vt[0x50 / 8] = (const void*)&s_lock;
+  c.ability_vt[0x58 / 8] = (const void*)&s_unlock;
+  const uint64_t ability_vt = uint64_t(c.ability_vt), a0_p = uint64_t(c.a0), cam_p = uint64_t(c.cam[1]);
+  std::memcpy(c.ability, &ability_vt, 8);
+  std::memcpy(c.cache + 0xa0, &a0_p, 8);
+  std::memcpy(c.cache + 0x108, &cam_p, 8);
   const uint64_t tm_vt = uint64_t(c.tm_vt), mover_vt = uint64_t(c.mover_vt), mover_p = uint64_t(c.mover),
                  probe_p = uint64_t(&c.probe);
   std::memcpy(c.tm, &tm_vt, 8);
@@ -363,11 +549,15 @@ int main(int argc, char** argv) {
   auto o_motion = o.fn<MSABI float* (*)(void*, float*, float)>(0x141ba30);
   auto o_frame = o.fn<MSABI void (*)(void*)>(0x141b5f0);
   auto o_ct = o.fn<MSABI bool (*)(void*)>(0x141b0d0);
+  auto o_enter = o.fn<MSABI void (*)(void*, const void*)>(0x141afb0);
+  auto o_exit = o.fn<MSABI void (*)(void*, uint64_t)>(0x141b5a0);
+  auto o_batch = o.fn<MSABI void (*)(void* const*, int, float)>(0x141b790);
   auto o_reenter =
       o.fn<MSABI bool (*)(void*, const Vec3*, const Vec3*, uint32_t, const Vec3*, const WallRunReentryOptions*)>(
           0x1414610);
 
   const Boundary bnd = find_boundary();
+  int n_sent = 0, n_held = 0;
   int n_landing = 0, n_clamped = 0, n_switch = 0, n_ct = 0, n_ct_req = 0, n_ct_fall = 0, n_re = 0, n_re_req = 0;
   auto has_call = [](Call k) {
     for (size_t j = 0; j + 4 <= c.log[1].size(); ++j)
@@ -491,7 +681,119 @@ int main(int argc, char** argv) {
       n_re += ra;
       n_re_req += has_call(kRequest);
     }
+
+    // OnEnter / OnExit: engine objects of the base and the camera manager.
+    auto random_engine = [&] {
+      c.has_input = r.chance(90), c.has_entry = r.chance(90), c.held = r.chance(50);
+      const uint64_t ip = c.has_input ? uint64_t(c.input) : 0;
+      std::memcpy(c.a0 + 0x50, &ip, 8);
+      c.tis = r.uni(0, 1);
+      c.stick = ext3(r, unit(r));
+      c.stick_mag = maybe(r, r.uni(0, 1));
+      c.handle = uint32_t(r.next());
+      c.has_probe = r.chance(80), c.has_2d8 = r.chance(60), c.has_ability = r.chance(80);
+      const uint64_t pp = c.has_probe ? uint64_t(&c.probe) : 0, cp = c.has_2d8 ? uint64_t(c.c2d8) : 0,
+                     ap = c.has_ability ? uint64_t(c.ability) : 0;
+      std::memcpy(c.cache + 0x290, &pp, 8);
+      std::memcpy(c.cache + 0x2d8, &cp, 8);
+      std::memcpy(c.cache + 0x60, &ap, 8);
+      c.camv = ext3(r, {r.uni(-50, 50), r.uni(-50, 50), r.uni(-50, 50)});
+      for (auto& b : c.cam[1]) b = uint8_t(r.next());
+      std::memcpy(c.cam[0], c.cam[1], sizeof c.cam[0]);
+      c.entity = r.chance(80);
+      c.has_xform = r.chance(90);
+      const Mat4 m = rot(r);
+      std::memcpy(c.xform, &m, sizeof m);
+      for (int j = 0; j < 3; ++j) c.xform[0x1c + j] = r.chance(5) ? ext(r) : r.uni(0.2f, 3.0f);
+      const uint64_t xp = c.has_xform ? uint64_t(c.xform) : 0;
+      std::memcpy(c.ent, &xp, 8);
+    };
+    auto restore_cache = [&] {
+      std::memcpy(c.cache + 0x290, &probe_p, 8);
+    };
+
+    // 0x141afb0.
+    {
+      random_engine();
+      c.has_ability = true;
+      const uint64_t ap = uint64_t(c.ability);
+      std::memcpy(c.cache + 0x60, &ap, 8);
+      alignas(8) WallRunJumpEnterRequest q;
+      for (auto& b : reinterpret_cast<uint8_t(&)[sizeof q]>(q)) b = uint8_t(r.next());
+      q.point = ext3(r, {r.uni(-20, 20), r.uni(-20, 20), r.uni(-20, 20)});
+      q.normal = ext3(r, unit(r));
+      q.vel = ext3(r, unit(r) * r.uni(0, 20));
+      q.grav = r.chance(50) ? 20.0f : maybe(r, r.uni(0, 60));
+      q.grav_down = r.chance(50) ? 20.0f : maybe(r, r.uni(0, 60));
+      WallRunJumpLocal a = d, b = d;
+      a.actor = b.actor = uint64_t(c.actor);
+      a.base_stick_mag = b.base_stick_mag = maybe(r, r.uni(0, 1));
+      for (int who = 0; who < 2; ++who) c.log[who].clear();
+      c.self = &a;
+      o_enter(&a, &q);
+      static Port port;
+      c.self = &b;
+      JumpOnEnter(b, q, port);
+      k.eq_bytes(bytes(b), bytes(a), "0x141afb0 driver", i);
+      k.eq_bytes(c.log[0], c.log[1], "0x141afb0 calls", i);
+      k.eq_bytes(c.cam[0], c.cam[1], "0x141afb0 camera", i);
+      n_held += a.base_held != 0;
+      restore_cache();
+    }
+
+    // 0x141b5a0.
+    {
+      random_engine();
+      c.next = r.next();
+      WallRunJumpLocal a = d;
+      for (int who = 0; who < 2; ++who) c.log[who].clear();
+      c.self = &a;
+      o_exit(&a, c.next);
+      static Port port;
+      JumpOnExit(port);
+      k.eq_bytes(bytes(a), bytes(d), "0x141b5a0 driver", i);
+      k.eq_bytes(c.log[0], c.log[1], "0x141b5a0 calls", i);
+      k.eq_bytes(c.cam[0], c.cam[1], "0x141b5a0 camera", i);
+      restore_cache();
+    }
+
+    // 0x141b790 over three copies of the driver with their own flags and time scales.
+    {
+      for (int j = 0; j < 3; ++j) c.msg_has[j] = !r.chance(5), c.msg_idx[j] = uint8_t(r.next());
+      WallRunJumpLocal a[3], b[3];
+      void* ap[3];
+      const float dt = r.chance(5) ? nan(r) : r.chance(3) ? ext(r) : r.uni(0, 0.1f);
+      static const uint8_t kFlags[] = {0, 1, 2, 3, 0x81, 0xfd};
+      for (int j = 0; j < 3; ++j) {
+        a[j] = d;
+        a[j].batch_flags = r.chance(80) ? 1 : kFlags[r.next() % 6];
+        a[j].time_scale = r.chance(10) ? nan(r) : r.chance(50) ? 1.0f : maybe(r, r.uni(0, 2));
+        a[j].fall_time = r.chance(10) ? nan(r) : r.chance(10) ? maybe(r, 0.0f) : r.uni(0, 0.3f);
+        a[j].msgdesc = uint64_t(c.desc);
+        a[j].actor = uint64_t(c.actor);
+        b[j] = a[j];
+        ap[j] = &a[j];
+      }
+      c.phase = r.chance(60);
+      c.has_actor_m = r.chance(90);
+      c.actor_m = rot(r);
+      const uint64_t mp = c.has_actor_m ? uint64_t(&c.actor_m) : 0;
+      std::memcpy(c.actor, &mp, 8);
+      // The stubs check the driver they are called for, so the original runs one driver per call.
+      for (int who = 0; who < 2; ++who) c.log[who].clear();
+      for (int j = 0; j < 3; ++j) {
+        c.self = &a[j];
+        o_batch(&ap[j], 1, dt);
+        static Port port;
+        c.self = &b[j];
+        JumpUpdate(b[j], dt, port);
+      }
+      for (int j = 0; j < 3; ++j) k.eq_bytes(bytes(b[j]), bytes(a[j]), "0x141b790 driver", i);
+      k.eq_bytes(c.log[0], c.log[1], "0x141b790 calls", i);
+      n_sent += has_call(kSend);
+    }
   }
+  std::fprintf(stderr, "0x141afb0: %d held; 0x141b790: %d iterations with a send\n", n_held, n_sent);
   std::fprintf(stderr, "0x141ba30: %d gravity switches, %d landing checks, %d clamped\n", n_switch, n_landing,
                n_clamped);
   std::fprintf(stderr, "0x141b0d0: %d true, %d wall run requests, %d falls; 0x1414610: %d true, %d requests\n", n_ct,

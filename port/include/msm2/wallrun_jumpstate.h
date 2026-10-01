@@ -19,9 +19,14 @@ struct WallRunJumpLocal {  // 0x218 bytes
   float time_scale;  // +0x18 batch 0x141b790: the motion gets dt * time_scale
   uint8_t pad_1c[0x9];
   uint8_t batch_flags;  // +0x25 batch 0x141b790 updates the driver when bit 0 is set and bit 1 clear
-  uint8_t pad_26[0xd2];
-  uint64_t msgdesc;  // +0xf8 message descriptor (OnEnter: 0x3505f00(0x14546c7b0))
-  uint8_t pad_100[0x10];
+  uint8_t pad_26[0xc2];
+  uint8_t state_flags;  // +0xe8 State::OnEnter 0x3673ab0 sets bit 2
+  uint8_t state_e9;  // +0xe9 State::OnEnter: request +0x21
+  uint8_t pad_ea[0x6];
+  uint64_t update_desc;  // +0xf0 OnEnter: 0x3505f00("HeroStateWallRunJumpUpdate")
+  uint64_t msgdesc;  // +0xf8 OnEnter: 0x3505f00("HeroStateWallRunJumpAction"), sent by the batch 0x141b790
+  uint8_t driver_f100;  // +0x100 StateDriverBase::OnEnter 0x3678b70: request +0x21
+  uint8_t pad_101[0xf];
   uint64_t tm;  // +0x110 HeroTransitionManager
   uint8_t pad_118[0x10];
   uint64_t cache;  // +0x128 HeroPointerCache
@@ -29,7 +34,10 @@ struct WallRunJumpLocal {  // 0x218 bytes
   uint32_t wall_handle;  // +0x140 base OnEnter 0x1414180: the request's wall entity
   Mat4 to_world;  // +0x144 wall frame -> world (0x14142d0)
   Mat4 to_local;  // +0x184 world -> wall frame rotation rows (+0x184/+0x194/+0x1a4)
-  uint8_t pad_1c4[0x14];
+  Vec3 base_stick_dir;  // +0x1c4 0x1414470: StickWorldDirection without the angle
+  float base_stick_mag;  // +0x1d0 0x1414470
+  uint8_t base_held;  // +0x1d4 0x1414470: kWallRun 0x74465ea1 held (input object [[cache+0xa0]+0x50])
+  uint8_t pad_1d5[0x3];
   uint32_t f1d8;  // +0x1d8 request +0x48
   Vec3 vel;  // +0x1dc world velocity
   Vec3 l_vel;  // +0x1e8 velocity in the wall frame (request +0x4c)
@@ -50,6 +58,22 @@ struct WallRunJumpRemote {  // 0x480 bytes
   uint8_t pad_42d[0x53];
 };
 
+#pragma pack(push, 1)
+struct WallRunJumpEnterRequest {  // 0x60 bytes, ctor 0x141a320 (TransitionWallRunJump 0x1129240)
+  uint8_t pad_0[0x21];
+  uint8_t f21;  // +0x21
+  uint8_t pad_22[0x2];
+  uint64_t wall_ref;  // +0x24 wall entity reference
+  Vec3 point;  // +0x2c wall entity frame (0x35361d0)
+  Vec3 normal;  // +0x38 wall entity frame (0x3535ac0)
+  uint32_t anim;  // +0x44
+  uint32_t f48;  // +0x48 -> f1d8
+  Vec3 vel;  // +0x4c wall entity frame (0x141a690)
+  float grav;  // +0x58 20 by default
+  float grav_down;  // +0x5c 20 by default
+};
+#pragma pack(pop)
+
 struct WallRunJumpLocalCalls : WallRunReentryCalls {
   virtual const WallRunJumpRemote& Remote() = 0;  // 0x119f3f0(this) = 0x3674340([this+0x48])
   // Component 0xb25e260 of actor a = [this+0x10]: u16 a+0x88 ? Actor_FindComponent(a+0x80) : 0x29bea20(a+0x58).
@@ -62,6 +86,25 @@ struct WallRunJumpLocalCalls : WallRunReentryCalls {
   virtual float TimeScale() = 0;  // 0x2c82a80(0x14c0b28b0)
   virtual bool InPhase() = 0;  // 0x3673dc0(this, 0)
   virtual bool Fall() = 0;  // [this+0x110] vf+0xb0 (TransitionFall 0x1103dc0)(tm, &zero3, 1, 0)
+  // Base OnEnter 0x1414180 and input 0x1414470, as in WallRunWorld.
+  virtual float TimeInState() = 0;  // 0x3673d70(this)
+  virtual bool CacheActionHeld(uint32_t hash) = 0;
+  virtual Vec3 StickWorld(float* mag, float* angle) = 0;
+  virtual void AbilityLock() = 0;
+  virtual void CameraEnterFlags() = 0;
+  virtual uint32_t ResolveHandle(uint64_t ref) = 0;
+  virtual void ProbeSetWall(const Vec3& point, const Vec3& normal, const Vec3& disp) = 0;
+  virtual void Cache2d8Enter() = 0;
+  // HeroCameraManager [cache+0x108]: 0xf74590(cam+0xc98, 0), then +0x13c = 0x105cee0(cam), u16 +0x148 = 1.
+  virtual void CameraJumpEnter() = 0;
+  virtual uint64_t MessageDesc(const char* name) = 0;  // 0x3505f00(name)
+  // Base OnExit 0x1414280, as in WallRunExitCalls.
+  virtual void BaseExit() = 0;
+  virtual void AbilityUnlock() = 0;
+  virtual void Cache2d8Exit() = 0;
+  virtual void CameraJumpExit() = 0;  // HeroCameraManager: 0xf74590(cam+0xc98, 1), +0x13c..+0x147 = 0
+  // StateDriver_SendMessageA 0x3678bf0 on [this+0xf8] with 0xcb86ef8f disp, 0xb37847ee forward, 0x5bf7469f grav.
+  virtual void SendJumpAction(const Vec3& disp, const Vec3& forward, float grav) = 0;
 };
 
 // 0x141ba30(this, &out, dt): one step of the arc; returns the displacement. Past the apex (velocity along
@@ -75,16 +118,30 @@ bool JumpCheckTransitions(WallRunJumpLocal& d, const WallRunProbe& W, const Wall
                           WallRunJumpLocalCalls& c);
 // 0x141b5f0 (vf19): the wall frame 0x14142d0, then vel and grav_dir from the wall frame values.
 void JumpFrame(WallRunJumpLocal& d, WallRunJumpLocalCalls& c);
+// 0x141afb0 (vf11): the base OnEnter, the arc from the request, vf19 again, the camera and the descriptors.
+void JumpOnEnter(WallRunJumpLocal& d, const WallRunJumpEnterRequest& q, WallRunJumpLocalCalls& c);
+// 0x141b5a0 (vf13): the base OnExit and the camera.
+void JumpOnExit(WallRunJumpLocalCalls& c);
+// One driver of the batch 0x141b790 (skipped unless batch_flags bit 0 is set and bit 1 clear): the motion step
+// with dt * time_scale, the action message, and fall_time.
+void JumpUpdate(WallRunJumpLocal& d, float dt, WallRunJumpLocalCalls& c);
 
 static_assert(offsetof(WallRunJumpLocal, actor) == 0x10);
 static_assert(offsetof(WallRunJumpLocal, time_scale) == 0x18);
 static_assert(offsetof(WallRunJumpLocal, batch_flags) == 0x25);
+static_assert(offsetof(WallRunJumpLocal, state_flags) == 0xe8);
+static_assert(offsetof(WallRunJumpLocal, state_e9) == 0xe9);
+static_assert(offsetof(WallRunJumpLocal, update_desc) == 0xf0);
 static_assert(offsetof(WallRunJumpLocal, msgdesc) == 0xf8);
+static_assert(offsetof(WallRunJumpLocal, driver_f100) == 0x100);
 static_assert(offsetof(WallRunJumpLocal, tm) == 0x110);
 static_assert(offsetof(WallRunJumpLocal, cache) == 0x128);
 static_assert(offsetof(WallRunJumpLocal, wall_handle) == 0x140);
 static_assert(offsetof(WallRunJumpLocal, to_world) == 0x144);
 static_assert(offsetof(WallRunJumpLocal, to_local) == 0x184);
+static_assert(offsetof(WallRunJumpLocal, base_stick_dir) == 0x1c4);
+static_assert(offsetof(WallRunJumpLocal, base_stick_mag) == 0x1d0);
+static_assert(offsetof(WallRunJumpLocal, base_held) == 0x1d4);
 static_assert(offsetof(WallRunJumpLocal, f1d8) == 0x1d8);
 static_assert(offsetof(WallRunJumpLocal, vel) == 0x1dc);
 static_assert(offsetof(WallRunJumpLocal, l_vel) == 0x1e8);
@@ -94,6 +151,9 @@ static_assert(offsetof(WallRunJumpLocal, grav) == 0x20c);
 static_assert(offsetof(WallRunJumpLocal, grav_down) == 0x210);
 static_assert(offsetof(WallRunJumpLocal, fall_time) == 0x214);
 static_assert(sizeof(WallRunJumpLocal) == 0x218);
+static_assert(offsetof(WallRunJumpEnterRequest, wall_ref) == 0x24);
+static_assert(offsetof(WallRunJumpEnterRequest, vel) == 0x4c);
+static_assert(sizeof(WallRunJumpEnterRequest) == 0x60);
 static_assert(offsetof(WallRunJumpRemote, land_point) == 0x3d4);
 static_assert(offsetof(WallRunJumpRemote, land_time) == 0x424);
 static_assert(offsetof(WallRunJumpRemote, landed) == 0x42c);

@@ -1,6 +1,7 @@
 // Wall run OnEnter 0x14211e0 with the base OnEnter 0x1414180, the wall frame 0x14142d0 and the head-on check
 // 0x14245e0.
 #include "msm2/wallrun.h"
+#include "msm2/wallrun_base.h"
 
 namespace msm2::wallrun {
 
@@ -9,16 +10,6 @@ namespace {
 float F(uint32_t bits) { return __builtin_bit_cast(float, bits); }
 
 bool Finite(float v) { return (__builtin_bit_cast(uint32_t, v) & 0x7f800000u) != 0x7f800000u; }
-
-// 0x1414470 (base vf20).
-void BaseInput(WallRunMove& d, WallRunWorld& w) {
-  (void)w.TimeInState();
-  d.base_held = w.CacheActionHeld(0x74465ea1);
-  float mag = d.base_stick_mag;
-  Vec3 v = w.StickWorld(&mag, nullptr);
-  d.base_stick_mag = mag;
-  d.base_stick_dir = v;
-}
 
 }  // namespace
 
@@ -71,18 +62,10 @@ bool HeadOn(const WallRunMove& d) {
 }
 
 void OnEnter(WallRunMove& d, const WallRunEnterRequest& q, WallRunWorld& w) {
-  // Base 0x1414180; 0x3678b70 StateDriverBase::OnEnter -> 0x3673ab0 State::OnEnter.
-  d.state_flags |= 4;
-  d.state_e9 = q.f21;
-  d.driver_f100 = q.f21;
-  BaseInput(d, w);
-  w.AbilityLock();
-  w.CameraEnterFlags();
-  d.wall_handle = w.ResolveHandle(q.wall_ref);
-  WallFrame(d, w);
-  ToWorld(d);
-  w.ProbeSetWall(q.point, q.normal, {0.0f, 0.0f, 0.0f});
-  w.Cache2d8Enter();
+  BaseOnEnter(d, q.f21, q.wall_ref, q.point, q.normal, w, [&] {
+    WallFrame(d, w);
+    ToWorld(d);
+  });
 
   const Vec4* R = d.to_local.r;
   Vec3 mv;

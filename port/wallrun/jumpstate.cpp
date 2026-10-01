@@ -1,6 +1,8 @@
-// HeroStateWallRunJumpLocal: motion 0x141ba30, CheckTransitions 0x141b0d0 with 0x141bf00, vf19 0x141b5f0.
+// HeroStateWallRunJumpLocal: OnEnter 0x141afb0, OnExit 0x141b5a0, batch 0x141b790, motion 0x141ba30,
+// CheckTransitions 0x141b0d0 with 0x141bf00, vf19 0x141b5f0.
 // Every product and sum is in the original's instruction order (operand order decides which NaN survives).
 #include "msm2/wallrun.h"
+#include "msm2/wallrun_base.h"
 #include "msm2/wallrun_jumpstate.h"
 
 namespace msm2::wallrun {
@@ -138,6 +140,36 @@ void JumpFrame(WallRunJumpLocal& d, WallRunJumpLocalCalls& c) {
   WallFrameOf(ok ? &x : nullptr, s, &d.to_world, &d.to_local);
   d.grav_dir = FrameDir(d.to_world, d.l_grav_dir);
   d.vel = FrameDir(d.to_world, d.l_vel);
+}
+
+void JumpOnEnter(WallRunJumpLocal& d, const WallRunJumpEnterRequest& q, WallRunJumpLocalCalls& c) {
+  BaseOnEnter(d, q.f21, q.wall_ref, q.point, q.normal, c, [&] { JumpFrame(d, c); });
+  d.l_vel = q.vel;
+  d.l_grav_dir = {-q.normal.x, -q.normal.y, -q.normal.z};
+  d.grav = q.grav;
+  d.grav_down = q.grav_down;
+  d.f1d8 = q.f48;
+  d.fall_time = 0.0f;
+  JumpFrame(d, c);
+  c.CameraJumpEnter();
+  d.msgdesc = c.MessageDesc("HeroStateWallRunJumpAction");
+  d.update_desc = c.MessageDesc("HeroStateWallRunJumpUpdate");
+}
+
+void JumpOnExit(WallRunJumpLocalCalls& c) {
+  c.BaseExit();
+  c.AbilityUnlock();
+  c.Cache2d8Exit();
+  c.CameraJumpExit();
+}
+
+void JumpUpdate(WallRunJumpLocal& d, float dt, WallRunJumpLocalCalls& c) {
+  if ((d.batch_flags & 2) || !(d.batch_flags & 1)) return;
+  const sf t = sf(dt) * sf(d.time_scale);
+  const Vec3 disp = JumpMotion(d, float(t), c);
+  const Mat4* m = c.ActorMatrix();
+  c.SendJumpAction(disp, m ? Vec3{m->r[2].x, m->r[2].y, m->r[2].z} : Vec3{0.0f, 0.0f, 1.0f}, d.grav);
+  d.fall_time = c.InPhase() ? float(t + sf(d.fall_time)) : 0.0f;
 }
 
 }  // namespace msm2::wallrun
