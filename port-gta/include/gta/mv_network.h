@@ -13,7 +13,7 @@ namespace gta::mv {
 
 enum class NodeType : uint8_t {
   State, StateMachine, InlinedStateMachine, Tail, Invalid, Clip, Blend, AddSubtract, Merge, BlendN, Filter,
-  Expression, SubNetwork, Frame, Pose
+  Expression, SubNetwork, Frame, Pose, Identity, Capture, Extrapolate
 };
 
 // A float/bool node input: a literal, a network parameter, or absent.

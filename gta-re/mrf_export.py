@@ -27,7 +27,8 @@ Values: a float literal, `$<hash>` for a parameter, `-` for none. Assets (clip, 
   event <state gid> <node gid> <event id> <param>
   op <state gid> <node gid> <param id> <extra> <program>   program tokens: push <hash> | lit <v> | add | mul |
                                        remap <min> <max> <n> (<percent> <min> <length>)*n ; Finish is dropped
-Frame (a pose parameter) and Pose (the ped's current pose) have their node record only.
+Frame (a pose parameter), Pose (the ped's current pose) and Identity (the bind pose) have their node record only;
+Capture (writes its child's pose to a frame parameter) and Extrapolate (ragdoll pose damping) their child record.
 """
 import sys
 import xml.etree.ElementTree as ET
@@ -222,7 +223,7 @@ class Export:
         elif t == "SubNetwork":
             o.append(f"subnet {g} {name(e, 'SubNetworkParameterName')}")
         else:
-            assert t in STATES + ("Tail", "Invalid", "Frame", "Pose"), t
+            assert t in STATES + ("Tail", "Invalid", "Frame", "Pose", "Identity", "Capture", "Extrapolate"), t
 
     @staticmethod
     def tagflags(e):

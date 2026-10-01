@@ -68,7 +68,8 @@ static NodeType nodeType(const std::string& s) {
       {"Invalid", NodeType::Invalid}, {"Clip", NodeType::Clip}, {"Blend", NodeType::Blend},
       {"AddSubtract", NodeType::AddSubtract}, {"Merge", NodeType::Merge}, {"BlendN", NodeType::BlendN},
       {"Filter", NodeType::Filter}, {"Expression", NodeType::Expression}, {"SubNetwork", NodeType::SubNetwork},
-      {"Frame", NodeType::Frame}, {"Pose", NodeType::Pose}};
+      {"Frame", NodeType::Frame}, {"Pose", NodeType::Pose}, {"Identity", NodeType::Identity},
+      {"Capture", NodeType::Capture}, {"Extrapolate", NodeType::Extrapolate}};
   for (auto& [n, t] : k)
     if (s == n) return t;
   fail("node type " + s);
@@ -403,6 +404,10 @@ struct Eval {
         in->kids.push_back(make(n.child, state, inlined));
         in->filter = n.filter;
         break;
+      case NodeType::Capture:
+      case NodeType::Extrapolate:
+        in->kids.push_back(make(n.child, state, inlined));
+        break;
       case NodeType::Expression:
         in->kids.push_back(make(n.child, state, inlined));
         in->weight = lit(n.weight, 1);
@@ -419,6 +424,7 @@ struct Eval {
       case NodeType::SubNetwork:
       case NodeType::Frame:
       case NodeType::Pose:
+      case NodeType::Identity:
         break;
     }
     return in;
@@ -1395,7 +1401,12 @@ struct Eval {
         return;
       case NodeType::Frame:
       case NodeType::Pose:
-        fail("pose of a Frame or Pose node");
+      case NodeType::Identity:
+      case NodeType::Extrapolate:
+        fail("pose of a Frame, Pose, Identity or Extrapolate node");
+      case NodeType::Capture:
+        pose(*in.kids[0], out);
+        return;
       case NodeType::Clip: {
         PoseOp p = op(PoseOp::Clip);
         p.asset = in.clip;
