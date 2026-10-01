@@ -5,20 +5,20 @@ Owner: GTA collision / attach-volume workstream. Code in `volumes/` (see `volume
 
 ## Handoff
 
-Updated 2026-10-01 02:45 (swarm agent `volumes`). No locks held except the queued dev/ledge-3 recording
-(`.agent/volumes/rec3.sh`, takes and releases the msm2 lock itself).
+Updated 2026-10-01 03:15 (swarm agent `volumes`). No locks held.
 
 Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`, 2026-10-01 entry below).
 - Works: `port/ledge/` (`msm2/ledge.h`): loader curve init, curve queries, LedgePathHunter constructor config,
-  Update (list 3 range, spheres), filler (bounds, accept, side, entry), `HunterFrame`. Host objects
-  `volumes/runtime/ledgeworld.h` (`tslp::LedgeWorld`). Test-set spec `harness/hook/specs/testset/ledge.spec`,
-  committed for the 02:52 re-record; tests `tests/ledge/` (README) read it from the sessions in a test set file.
-- Open: (1) run `ctest -R ^ledge_` on the test set once the 02:52 re-record is promoted, then set the PENDING row;
-  (2) validate the final spec on dev/ledge-3 (`tests/ledge/dev.txt`); (3) who writes the list 3 range override
-  +0x4c8b4 (50 in recordings; no direct field reference besides the constructor and Update).
-- Earlier open items (LS generation): roof edges 0.49 m above support at p75 (MSM2 0.01); point perches 13 vs 78
-  per tile; no railings, parkour ledges or CustomPointLaunch records; raised planters east of FIB get roof-edge
-  loops.
+  Update (list 3 range, spheres), filler (bounds, accept, side, entry), `HunterFrame`, LedgeRef refresh
+  `RefreshEntry` 0xfa9d80. Host objects `volumes/runtime/ledgeworld.h` (`tslp::LedgeWorld`). Test-set spec
+  `harness/hook/specs/testset/ledge.spec` (lp_ref/lp_refoff added after the 02:52 re-record); tests `tests/ledge/`
+  (README) read it from the sessions in a test set file; all pass on dev/ledge-5 (`tests/ledge/dev.txt`).
+- Open: (1) run the ledge difftests on the test set once the 02:52 re-record is promoted (ledge_ref needs the
+  next re-record), then set the PENDING row; (2) who writes the list 3 range override +0x4c8b4 (50 in recordings;
+  no direct field reference besides the constructor and Update).
+- LS generation: roof-edge support p75 0.01 m (MSM2 0.01); point perches 36 vs 78 per tile (pole_perch +
+  roof_perch). Not generated: railings, parkour ledges, CustomPointLaunch records; raised planters east of FIB
+  get roof-edge loops.
 
 ## 2026-09-30
 
@@ -196,3 +196,10 @@ Session 3: LedgePaths at runtime, ported with difftests (`docs/re/ledgepaths.md`
   Entry hook sampling cannot prove a reject (a thread was delayed between decision and entry write while other
   threads used the frame's slots), so `lp_acc` records every entry write (~90 bytes).
 - Host: `tslp::LedgeWorld` builds the 8,732 LS paths with `InitFromBaked`; `ledge_world` 150,770 checks.
+- LedgeRef refresh 0xfa9d80 (226ec24): `RefreshEntry`, `PointWorld` 0x394bc0; joint offset from a mid-function hook
+  at fa9e07 (every call: a capped hook misses the sampled lp_ref calls; pairs by thread and qpc, not seq).
+  dev/ledge-5: 6,845 refreshes, 6,405 change the entry, 0 mismatches.
+- LS generator: path height from the surface under the path (the surface 0.3 m inside is the roof behind thin
+  parapets) and 2 m fine-snap samples: roof-edge support p75 0.49 -> 0.01 m. roof_perch: free-standing rooftop
+  objects on a 0.5 m ray height grid (grey opening 7 m, 1-6 m raised, <= 36 m^2, nothing higher within 2 m, drop
+  on both sides along x or y): point perches 13 -> 36 per urban tile, open sky 0.87 (MSM2 0.86). 13,513 paths.
