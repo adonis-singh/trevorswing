@@ -26,6 +26,8 @@
   mid-function hook) back to the original call site (11457fb; camera.spec sv_clk_* vs wrx_eclock).
   `watch <expr> <len>` under a hook: hardware write watchpoint (DR0) armed at the hook's first call, sites in
   session.json "watch", value changes in hook.log (dev/harness-watch1: TM +0xa7c, 109 writes, 1 site).
+  `watch <expr> <len>` under a hook: hardware write watchpoint (DR0) armed at the hook's first call, sites in
+  session.json "watch", value changes in hook.log (dev/harness-watch1: TM +0xa7c, 109 writes, 1 site).
   tests/state/tree.h needs volumes' patch .agent/volumes/tree_shared_rva.patch (state-port's file).
 - Works: recorder starts at a frame boundary; `msm2.py record [--video]`; lock ownership + queue;
   `record_testset.py`; video capture + map; `sidebyside.py`; `evidence.py`.
