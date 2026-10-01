@@ -89,9 +89,10 @@ void Host::enter(const float* velGta) {
     Seed s = seed(velGta);
     fallHold_ = false;
     setRagdoll(p, false);
-    // GTA's skydive task, and its fall task once it has taken the high-fall branch (drops of 8-15 m, 0.2 s in),
-    // keep driving the ped and ignore SET_ENTITY_VELOCITY (voice3 legion_short). The clips blend over the pose.
-    if (airTime_ > 0) TASK::CLEAR_PED_TASKS(p);
+    // GTA's tasks keep driving the ped and override SET_ENTITY_VELOCITY: the skydive task, the fall task once it
+    // has taken the high-fall branch (drops of 8-15 m, 0.2 s in; voice3 legion_short), and on the ground the on-foot
+    // task's horizontal velocity (demo13 street: the jump rose, x/y stayed). The clips blend over the pose.
+    TASK::CLEAR_PED_TASKS(p);
     voice_.entered(p);
     world_.beginFrame(s.pos, 150.0f, p);
     {
