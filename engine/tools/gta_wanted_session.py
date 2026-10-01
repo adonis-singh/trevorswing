@@ -19,6 +19,7 @@ Exit code 3 if another agent holds the lock.
   python3 engine/tools/gta_wanted_session.py [name ...]
 """
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -38,6 +39,14 @@ AMBIENT_REPLAY = BUILD / "engine/tse_ambient_replay"
 WIND_REPLAY = BUILD / "engine/tse_wind_replay"
 RUN = REPO / "gta-re/pads/wanted/run_curves.pad"
 SHOOT = REPO / "gta-re/pads/wanted/shoot.pad"
+LOGS = REPO / "data/scratch/engine-ambient"
+
+
+def load(spec):
+    """Loads a spec and checks the game still answers 60 frames later, so a hook that crashes it is named."""
+    print(spec, ctl.send("load", str(REPO / f"gta-re/hook/specs/{spec}.spec")), flush=True)
+    ctl.send("wait_frames", "60", timeout=30)
+    print(f"  after {spec}:", ctl.send("frame"), flush=True)
 
 
 def run_pad():
@@ -126,7 +135,7 @@ def main():
         subprocess.run(["cmake", "--build", str(BUILD), "--target", "tse_ambient_replay", "tse_wind_replay"], check=True)
         session.start(False)
         for s in SPECS:
-            print(s, ctl.send("load", str(REPO / f"gta-re/hook/specs/{s}.spec")), flush=True)
+            load(s)
         subprocess.run([sys.executable, str(REPO / "engine/tools/audio_peek.py")], check=True)
         print("god 1 ->", gtactl.send("god 1"), flush=True)
         print("maxwanted 5 ->", gtactl.send("maxwanted 5"), flush=True)
@@ -137,7 +146,7 @@ def main():
             ctl.send("live", "0", "0", "0", "0", "0", "0", "0")
             ctl.send("wait_frames", "30")
             if spec:
-                print(spec, ctl.send("load", str(REPO / f"gta-re/hook/specs/{spec}.spec")), flush=True)
+                load(spec)
             ctl.send("rec_start", n)
             if level:
                 print(f"  wanted {level} ->", gtactl.send(f"wanted {level}"), flush=True)
@@ -147,6 +156,8 @@ def main():
                 after(n)
         print("wanted 0 ->", gtactl.send("wanted 0"), flush=True)
     finally:
+        shutil.copy(REPO / "data/gta-re/hook.log", LOGS / "session_hook.log")
+        shutil.copy(REPO / "data/gta/run/console.log", LOGS / "session_console.log")
         session.stop()
 
 
