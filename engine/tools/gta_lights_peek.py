@@ -7,7 +7,7 @@ clock, the oracle camera (the cut re-takes the light direction under PAUSE_CLOCK
 
 Per shot (output JSON): timecycle region weights (.data 0x144819f80: GLOBAL, URBAN) and region box count (+0x870),
 the CLightSource list of the frame (count .data 0x143d39ecc, array [0x142888638], 0x1c0 bytes each; decoded fields
-and raw hex), the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the lights
+and raw hex), the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the corona records and LOD scale (see coronas), the lights
 state at [0x143d39ec0]+0x1000 (+0x1008, +0x100c scale LOD light distances) and the timecycle frame's
 light_falloff_mult / lodlight_range_mult ([0x14481c8c0]+0x68c). Once: lights.cutoff defaults 0x143d3ef70, the fade multipliers at
 [0x143d39ec0]+0x1410, globals 0x142888668..0x142888688, 0x14481c36c, 0x14481c3a0, 0x1447125b4.
@@ -91,6 +91,18 @@ def lod_lights():
     return {"render_buffer": render_buf, "counts": counts, "lists": lists, "buckets": buckets,
             "lights_state_1000": floats(peek("[img+0x3d39ec0]+0x1000", 32)),
             "tc_falloff_lodrange": frame(0x68c, 8)}
+
+
+def coronas():
+    """CCoronas (.data 0x1441b4210): the game-side records (count +0xcc00, 0x30 bytes each, fn_b3a850), the render-side
+    copy fn_b3b9b0 reads through [0x1442d5c20], the rotation angles 0x1442d5c30/34, the settings block +0xcc18..+0xccc0;
+    and the LOD scale object 0x1442e2b60 (fn_c580a0; +0x34 = GET_LODSCALE) with the LOD light scale 0x143d38698."""
+    n = struct.unpack("<I", peek("img+0x41c0e10", 4))[0]
+    recs = peek("img+0x41b4210", 0x30 * min(n, 0x440)) if n else b""
+    rp = struct.unpack("<Q", peek("img+0x42d5c20", 8))[0]
+    return {"count": n, "records": recs.hex(), "render_ptr": hex(rp), "render_records": peek(at(rp), 0x30 * 64).hex() if rp else "",
+            "angles": floats(peek("img+0x42d5c30", 8)), "settings": floats(peek("img+0x41c0e28", 0xa8)),
+            "lodscale": floats(peek("img+0x42e2b60", 0x90)), "lodlight_scale_3d38698": floats(peek("img+0x3d38698", 4))[0]}
 
 
 def frame_6c0():
@@ -222,10 +234,11 @@ def session(shots, out):
         shot = {"camera": name, "time": hhmm, "weather": w, "clock": clock, "oracle_cam": r,
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
-                "lod_lights": lod_lights(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
+                "lod_lights": lod_lights(), "coronas": coronas(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
                 "sky_before_shot": sky_before, "sky_after_shot": sky_after,
                 "hats_before_shot": hats_before, "hats_after_shot": hats_after}
-        print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, region {shot['region_weights']}, "
+        print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, coronas {shot['coronas']['count']}, "
+              f"lod scale {shot['coronas']['lodscale'][0xd]}, region {shot['region_weights']}, "
               f"boxes {shot['region_boxes']}", flush=True)
         record["shots"].append(shot)
         out.write_text(json.dumps(record, indent=1))
