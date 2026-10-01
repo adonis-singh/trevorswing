@@ -17,7 +17,7 @@ struct Env final : TmInputEnv {
   const st::Node& c;
   uint64_t img;
   ab::Kids k;
-  int releases = 0;
+  int locks = 0;
   Env(const st::Node& c, uint64_t img, ts::Checker& chk) : c(c), img(img), k(c, kCallees, chk) {}
 
   const st::Node* take(const char* name) {
@@ -117,7 +117,12 @@ struct Env final : TmInputEnv {
     k.u32(n, 0x25, (uint32_t)n->pre_regs().r9, "b");
     return n->post_regs().rax & 0xff;
   }
-  void ReleaseLock() override { releases++; }
+  void AddLock(uint32_t index, uint32_t set, float time) override {
+    k.chk.eq_u32(index, 0x3e, "lock index", k.frame);
+    k.chk.eq_u32(set, 2, "lock set", k.frame);
+    k.chk.eq_f32(time, 0.4f, "lock time", k.frame);
+    locks++;
+  }
   int32_t MoverMode() override { return (int32_t)take("ti_mode")->post_regs().rax; }
   void F27cc0() override { take("ti_f27cc0"); }
   bool CacheF1c0() override { return st::load<uint64_t>(c.pre_dump("cache"), 0x1c0) != 0; }
@@ -146,7 +151,7 @@ int main(int argc, char** argv) {
     keep.push_back("ti_update");
     st::Tree tree(rec, {keep.begin(), keep.end()});
     ts::Checker chk{"abilities_tm_input " + st::session_name(dir)};
-    int calls = 0, prints = 0, desync = 0, releases = 0;
+    int calls = 0, prints = 0, desync = 0, locks = 0;
     std::map<std::string, int> covered;
     for (auto* c : tree.calls("ti_update")) {
       auto g1 = c->pre_dump("g99c1");
@@ -169,7 +174,7 @@ int main(int argc, char** argv) {
       }
       env.k.done();
       calls++;
-      releases += env.releases;
+      locks += env.locks;
       for (auto* n : env.k.list) covered[n->name()]++;
       const auto* got = reinterpret_cast<const uint8_t*>(&tm);
       if (!chk.eq_bytes({got, sizeof tm}, want.subspan(0, sizeof tm), "tm", c->frame) && prints++ < 8)
@@ -178,8 +183,8 @@ int main(int argc, char** argv) {
             std::printf("  frame %llu +0x%zx got %02x want %02x (pre %02x)\n", (unsigned long long)c->frame, o,
                         got[o], want[o], pre[o]);
     }
-    std::printf("%s: %d calls (%d desynced), %d lock releases; callees:", st::session_name(dir).c_str(), calls,
-                desync, releases);
+    std::printf("%s: %d calls (%d desynced), %d timed locks added; callees:", st::session_name(dir).c_str(), calls,
+                desync, locks);
     for (auto& [n, v] : covered) std::printf(" %s %d", n.c_str(), v);
     std::printf("\n");
     all.add(chk, st::session_name(dir));

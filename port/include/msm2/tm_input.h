@@ -34,7 +34,8 @@ class TmInputEnv {
   virtual bool Gate() = 0;                  // 0x1139300(tm, 0)
   virtual bool WingsuitInputTest() = 0;     // 0x1138ee0(tm, 0)
   virtual bool AbilityBusy(uint32_t k) = 0;  // 0x1048c50([cache+0x128], k, 0x1e, 0x25)
-  virtual void ReleaseLock() = 0;           // [cache+0x60] vf 0x50(0x3e, 2, 0.4)
+  // HeroAbilityLock [cache+0x60] vf10 0x33cf040(index, set, time): a timed ability lock.
+  virtual void AddLock(uint32_t index, uint32_t set, float time) = 0;
   virtual int32_t MoverMode() = 0;          // 0x10bac40([cache+0xf0])
   virtual void F27cc0() = 0;                // 0xf27cc0([cache+0x1a8])
   virtual bool CacheF1c0() = 0;             // [cache+0x1c0] != 0

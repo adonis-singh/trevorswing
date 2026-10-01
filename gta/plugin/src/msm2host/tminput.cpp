@@ -125,7 +125,7 @@ struct TmEnv final : st::TmInputEnv {
     bool Gate() override { return host.gate(); }
     bool WingsuitInputTest() override { return host.wingsuitInputTest(); }
     bool AbilityBusy(uint32_t k) override { return host.abilityBusy(k); }
-    void ReleaseLock() override { host.releaseLock(); }
+    void AddLock(uint32_t index, uint32_t set, float time) override { host.addLock(index, set, time); }
     int32_t MoverMode() override { return host.moverMode(); }
     void F27cc0() override {}
     bool CacheF1c0() override { return host.cacheF1c0(); }

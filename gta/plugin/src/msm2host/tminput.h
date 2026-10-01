@@ -42,7 +42,7 @@ public:
     virtual uint32_t macroFlags() = 0;            // HeroMacroState [cache+0xa8] +0x4c
     virtual bool macroF82() = 0;                  // HeroMacroState +0x82 != 0
     virtual void lockMask(uint32_t out[4]) = 0;   // 0x33cf900([cache+0x60], out, 4)
-    virtual void releaseLock() = 0;               // [cache+0x60] vf 0x50(0x3e, 2, 0.4)
+    virtual void addLock(uint32_t index, uint32_t set, float time) = 0;  // HeroAbilityLock vf10 0x33cf040
     virtual bool localF134Clear() = 0;            // HeroLocal [cache+0xa0] present and +0x134 == 0
     virtual bool cacheF1c0() = 0;                 // [cache+0x1c0] != 0
     virtual bool gate() = 0;                      // 0x1139300(tm, 0)

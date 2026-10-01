@@ -191,7 +191,7 @@ void TmUpdateInput(TransitionManager& tm, const FrameClock& clk, double time, Tm
     const float left = fmax_sse(t.f(0xaec) - dt, 0.0f);
     t.set(0xaec, left);
     if ((wings && left == 0.0f) || !b28 || assist != 1 || local || b30) {
-      env.ReleaseLock();
+      env.AddLock(0x3e, 2, 0.4f);
       t.set<uint8_t>(0xae6, 0);
       t.set(0xaec, 0.0f);
     }

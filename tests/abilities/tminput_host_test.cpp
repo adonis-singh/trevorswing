@@ -36,7 +36,7 @@ struct Host final : TmInputHost {
   ab::Kids k;
   std::vector<const st::Node*> cams;
   size_t cam = 0;
-  int releases = 0;
+  int locks = 0;
   Host(const st::Node& c, uint64_t img, ts::Checker& chk) : c(c), img(img), k(c, kKids, chk) {
     for (auto* n : c.kids)
       if (n->name() == "ti_swd" || n->name() == "stick_world_dir")
@@ -55,7 +55,7 @@ struct Host final : TmInputHost {
   uint32_t macroFlags() override { return st::load<uint32_t>(c.pre_dump("macro"), 0x4c); }
   bool macroF82() override { return st::load<uint8_t>(c.pre_dump("macro"), 0x82) != 0; }
   void lockMask(uint32_t out[4]) override { std::memcpy(out, take("ti_lock")->post_dump("flags").data(), 16); }
-  void releaseLock() override { releases++; }
+  void addLock(uint32_t, uint32_t, float) override { locks++; }
   bool localF134Clear() override {
     if (st::load<uint64_t>(c.pre_dump("cache"), 0xa0) == 0) return false;
     return st::load<uint8_t>(c.pre_dump("local"), 4) == 0;
@@ -158,7 +158,7 @@ int main(int argc, char** argv) {
         host.k.done();
         chk.eq_u32(uint32_t(host.cam), uint32_t(host.cams.size()), "stick camera reads", c->frame);
         n["updates"]++;
-        n["lock releases"] += host.releases;
+        n["timed locks added"] += host.locks;
         const auto* got = reinterpret_cast<const uint8_t*>(&tm);
         if (!chk.eq_bytes({got, sizeof tm}, want.subspan(0, sizeof tm), "tm", c->frame) && prints++ < 12)
           for (size_t o = 0; o < sizeof tm; o++)
