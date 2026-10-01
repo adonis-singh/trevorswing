@@ -12,7 +12,8 @@ Sessions are the outer loop, so each recording is read from disk once while ever
 Tests run through tools/heavy.sh (one memory-heavy process on the machine at a time; a signal then shows as
 exit code 128 + signal) until every run of the test so far peaked below LIGHT_MB anonymous memory (RssAnon of
 the process tree, sampled; the mmapped recording is page cache and does not count); after that it runs without
-the lock, LIGHT_JOBS at a time. Sessions run largest rec.bin first, so the first measurement bounds the rest.
+the lock, LIGHT_JOBS at a time; on a larger session the peak is scaled by rec.bin size first. Sessions run
+smallest first; the run-once tests (oracles, the GTA set) run last, one at a time through the lock.
 Peak per run is in results.json (anon_mb). --resume keeps the runs already in
 results.json, including tests outside -R, so a priority subset can run first and the rest after.
 Per run: FAIL if the process died on a signal or any checker line reports mismatches; EMPTY if it exited non-zero
@@ -131,17 +132,17 @@ def main():
         res[n] = {"(build)": {"rc": None, "status": "FAIL", "checks": 0, "mismatches": 0, "sec": 0,
                               "first": ["not built"]}}
 
-    def light(n):
-        anon = [v["anon_mb"] for v in res[n].values() if "anon_mb" in v]
-        return bool(anon) and max(anon) < LIGHT_MB
+    size_mb = {s.split("/")[-1]: (rec_dir / s / "rec.bin").stat().st_size / 2**20 for s in sessions} if per else {}
+
+    def light(n, name):
+        # The record index grows with the session, so the peak per MB of rec.bin, from runs that got as far as
+        # checking, predicts the peak on this session. Fixed costs make it an overestimate on larger sessions.
+        seen = [v["anon_mb"] / size_mb[k] for k, v in res[n].items() if "anon_mb" in v and v["checks"]]
+        return bool(seen) and max(seen) * size_mb[name] < LIGHT_MB
 
     t0 = time.time()
     with ThreadPoolExecutor(a.j) as pool, ThreadPoolExecutor(LIGHT_JOBS) as light_pool:
-        (out / "runs/once").mkdir(parents=True, exist_ok=True)
-        futs = {pool.submit(run, cmd, out / "runs/once" / f"{n}.log", cwd, True): (n, "(once)")
-                for n, cmd, cwd in once if "(once)" not in res[n]}
-        by_size = sorted(sessions, key=lambda s: -(rec_dir / s / "rec.bin").stat().st_size) if per else []
-        for s in by_size:
+        for s in sorted(sessions, key=lambda s: size_mb[s.split("/")[-1]]) if per else []:
             name = s.split("/")[-1]
             base = out / "roots" / name
             base.mkdir(parents=True, exist_ok=True)
@@ -155,19 +156,19 @@ def main():
                 link.symlink_to(rec_dir / s)
             (base / "testset.txt").write_text(s + "\n")
             (out / "runs" / name).mkdir(parents=True, exist_ok=True)
-            batch = {(light_pool if light(n) else pool).submit(
+            batch = {(light_pool if light(n, name) else pool).submit(
                          run, [cmd[0], str(root), str(base / "testset.txt"), *cmd[3:]],
-                         out / "runs" / name / f"{n}.log", cwd, not light(n)): (n, name)
+                         out / "runs" / name / f"{n}.log", cwd, not light(n, name)): (n, name)
                      for n, cmd, cwd in per if name not in res[n]}
             for f, (n, sn) in batch.items():
                 res[n][sn] = f.result()
-            for f, (n, sn) in futs.items():
-                if f.done():
-                    res[n][sn] = f.result()
             save()
             print(f"{time.strftime('%H:%M:%S')} {name} done ({time.time() - t0:.0f} s)", flush=True)
-        for f, (n, sn) in futs.items():
-            res[n][sn] = f.result()
+        (out / "runs/once").mkdir(parents=True, exist_ok=True)
+        for n, cmd, cwd in once:
+            if "(once)" not in res[n]:
+                res[n]["(once)"] = run(cmd, out / "runs/once" / f"{n}.log", cwd, True)
+                save()
     save()
     names = [s.split("/")[-1] for s in sessions]
     tally = {}
