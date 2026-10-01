@@ -36,6 +36,23 @@ inline MSABI void* stub_tlsget(uint32_t) { return g_thread_data; }
 inline MSABI void* vc_memcpy(void* d, const void* s, size_t n) { return std::memcpy(d, s, n); }
 inline MSABI void* vc_memmove(void* d, const void* s, size_t n) { return std::memmove(d, s, n); }
 inline MSABI void* vc_memset(void* d, int c, size_t n) { return std::memset(d, c, n); }
+// INIT_ONCE on one thread: the low 2 bits are the state (0 not started, 1 the caller runs the initialiser, 2 done
+// with the context above them); flag 1 (INIT_ONCE_CHECK_ONLY) only asks whether it is done.
+inline MSABI int init_once_begin(uint64_t* once, uint32_t flags, int* pending, uint64_t* context) {
+  if ((*once & 3) == 2) {
+    *pending = 0;
+    if (context) *context = *once & ~3ull;
+    return 1;
+  }
+  if (flags & 1) return 0;
+  *once = 1;
+  *pending = 1;
+  return 1;
+}
+inline MSABI int init_once_complete(uint64_t* once, uint32_t, uint64_t context) {
+  *once = context | 2;
+  return 1;
+}
 
 inline void load_images(const std::string& exe) {
   std::string home = getenv("HOME");
@@ -62,6 +79,8 @@ inline void load_images(const std::string& exe) {
         n == "ReleaseSRWLockExclusive" || n == "AcquireSRWLockShared" || n == "ReleaseSRWLockShared")
       return (uint64_t)&stub_void;
     if (n == "TryEnterCriticalSection") return (uint64_t)&stub_one;
+    if (n == "InitOnceBeginInitialize") return (uint64_t)&init_once_begin;
+    if (n == "InitOnceComplete") return (uint64_t)&init_once_complete;
     if (dll.rfind("api-ms-win-crt-", 0) == 0 || dll == "ucrtbase.dll") {
       auto it = g_ucrt.exports.find(n);
       return it == g_ucrt.exports.end() ? 0 : it->second;
