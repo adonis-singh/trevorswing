@@ -9,6 +9,10 @@ namespace tse {
 
 namespace {
 
+constexpr uint32_t kLodHd = 0, kLodOrphanHd = 5, kEntNoEmbeddedCollision = 4;
+// phMaterial flags (CodeWalker EBoundMaterialFlags).
+constexpr uint32_t kPolySeeThrough = 4, kPolyShootThrough = 8;
+
 struct V {
     float x, y, z;
 };
@@ -106,9 +110,10 @@ bool hitPrim(const CollisionWorld::Prim& p, V o, V dir, float tMax, float& t, V&
     V a = v(p.a), b = v(p.b), c = v(p.c), d = v(p.d);
     switch (p.type) {
         case CollisionWorld::Tri: {
+            // One-sided: a segment reaching the back face does not hit.
             V e1 = b - a, e2 = c - a, q = cross(dir, e2);
             float det = dot(e1, q);
-            if (det == 0) return false;
+            if (det <= 0) return false;
             float inv = 1.0f / det;
             V s = o - a;
             float u = dot(s, q) * inv;
@@ -173,10 +178,15 @@ bool hitPrim(const CollisionWorld::Prim& p, V o, V dir, float tMax, float& t, V&
             float t0 = 0, t1 = tMax;
             int axis = -1;
             float sign = 0;
+            // Parallelepiped spanned by the edges (decoded box edges are not exactly orthogonal): slabs along the face
+            // normals, coordinates in the edge basis.
             const V e[3] = {b, c, d};
+            V f[3] = {cross(c, d), cross(d, b), cross(b, c)};
+            for (V& fk : f)
+                if (dot(fk, b) + dot(fk, c) + dot(fk, d) < 0) fk = fk * -1.0f;
             for (int k = 0; k < 3; k++) {
-                float ee = dot(e[k], e[k]);
-                float s0 = dot(o - a, e[k]) / ee, ds = dot(dir, e[k]) / ee;
+                float ee = dot(e[k], f[k]);
+                float s0 = dot(o - a, f[k]) / ee, ds = dot(dir, f[k]) / ee;
                 if (ds == 0) {
                     if (s0 < 0 || s0 > 1) return false;
                     continue;
@@ -190,7 +200,7 @@ bool hitPrim(const CollisionWorld::Prim& p, V o, V dir, float tMax, float& t, V&
             }
             if (axis < 0) return false;  // starts inside
             t = t0;
-            n = e[axis] * sign;
+            n = f[axis] * sign;
             return true;
         }
     }
@@ -210,7 +220,7 @@ Probe losProbe(int f, int options) {
     if (f == -1) {
         m = ~0u;
     } else {
-        if (f & 1) m |= Unknown | MapWeapon | MapDynamic | MapAnimal | MapCover | MapVehicle | MapStairs | MapDeepSurface;
+        if (f & 1) m |= Unknown | MapWeapon | MapDynamic | MapAnimal | MapCover | MapVehicle | MapDeepSurface;
         if (f & 16) m |= Object;
         if (f & 64) m |= Glass;
         if (f & 128) m |= MapRiver;
@@ -220,11 +230,6 @@ Probe losProbe(int f, int options) {
 }
 
 CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::unordered_set<std::string>& groups) : c_(c) {
-    for (const fmt::CollisionMaterial& m : c.collision.get<fmt::CollisionMaterial>("collisionmaterials")) {
-        std::string fx = c.collision.str(m.fxGroup);
-        bool glass = fx.rfind("GLASS", 0) == 0 || fx.rfind("CAR_GLASS", 0) == 0;
-        matClass_.push_back(static_cast<uint8_t>((glass ? probeopt::IgnoreGlass : 0) | (m.flags & fmt::MatSeeThru ? probeopt::IgnoreSeeThru : 0)));
-    }
     auto bounds = c.collision.get<fmt::Bound>("bounds");
     trees_.resize(bounds.size());
     auto add = [&](uint32_t b, int32_t entity, const Mat34& m) {
@@ -249,7 +254,9 @@ CollisionWorld::CollisionWorld(const Cache& c, const WorldView& w, const std::un
     for (uint32_t i = 0; i < w.entities.size(); i++) {
         const fmt::Entity& e = w.entities[i];
         const fmt::Archetype& a = w.archetypes[e.archetype];
+        // Only HD and orphan-HD entities carry collision; CEntityDef flag 4 disables the embedded bound.
         if (!(e.flags2 & fmt::EntInRegion) || !w.loaded(e) || a.collision == fmt::kNone) continue;
+        if ((e.lodLevel != kLodHd && e.lodLevel != kLodOrphanHd) || (e.flags & kEntNoEmbeddedCollision)) continue;
         add(a.collision, static_cast<int32_t>(i), entityMatrix(e, false));
     }
     std::vector<float> boxes(inst_.size() * 6);
@@ -272,12 +279,15 @@ void CollisionWorld::buildBound(uint32_t bi) {
         const fmt::BoundPart& part = parts[pi];
         const float* x = part.xform;
         bool typed = part.typeFlags || part.includeFlags;
-        uint32_t tf = typed ? part.typeFlags : typeflag::Untyped, inc = typed ? part.includeFlags : typeflag::UntypedInclude;
+        if (!typed && bd.kind == fmt::BoundStatic && !(bd.flags & fmt::BoundMa)) fatal("collision: untyped static bound outside ma@");
+        uint32_t untyped = bd.kind == fmt::BoundStatic ? typeflag::UntypedMa : typeflag::UntypedProp;
+        uint32_t tf = typed ? part.typeFlags : untyped, inc = typed ? part.includeFlags : typeflag::UntypedInclude;
         auto emit = [&](uint32_t type, V a, V b, V cc, V d, float r, uint32_t poly, uint32_t mat) {
-            if (mat >= matClass_.size()) fatal("collision: material type " + std::to_string(mat));
             Prim p{};
             put(p.a, a), put(p.b, b), put(p.c, cc), put(p.d, d);
             p.r = r, p.type = type, p.typeFlags = tf, p.includeFlags = inc, p.part = pi, p.poly = poly, p.material = mat;
+            uint32_t mf = poly != fmt::kNone ? polys[poly].matFlags : part.matFlags;
+            p.ignore = (mf & kPolySeeThrough ? probeopt::IgnoreSeeThru : 0) | (mf & kPolyShootThrough ? probeopt::IgnoreGlass : 0);
             prims_.push_back(p);
         };
         const float* q = part.p;
@@ -398,7 +408,7 @@ bool CollisionWorld::segmentBound(const Instance& in, Vec3 wa, Vec3 wb, const Pr
         }
         for (uint32_t i = n.start; i < n.start + n.count; i++) {
             const Prim& p = prims_[i];
-            if (!(p.typeFlags & probe.typeMask) || !(p.includeFlags & probe.probeType) || (matClass_[p.material] & probe.options)) continue;
+            if (!(p.typeFlags & probe.typeMask) || !(p.includeFlags & probe.probeType) || (p.ignore & probe.options)) continue;
             float t;
             V nn;
             if (!hitPrim(p, o, dir, tBest, t, nn)) continue;

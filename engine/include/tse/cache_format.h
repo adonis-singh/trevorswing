@@ -132,7 +132,10 @@ static_assert(sizeof(Texture) == 64);
 // ---------------- collision.tsc ----------------
 
 enum BoundKind : uint32_t { BoundStatic = 0 /* ybn, world space */, BoundArchetype = 1 /* prop, local space */ };
-enum BoundFlags : uint32_t { BoundInterior = 1, BoundMapGroup = 2, BoundHiDetail = 4 /* hi@ */, BoundMa = 8 /* ma@ */ };
+enum BoundFlags : uint32_t {
+    BoundInterior = 1, BoundMapGroup = 2, BoundHiDetail = 4 /* hi@ */, BoundMa = 8 /* ma@ */,
+    BoundSuperseded = 16 /* base-game ybn in an RPF a dlc_patch RPF replaced; CodeWalker drops these */
+};
 
 struct Bound {
     uint32_t hash, name, source, kind, layer, flags, group, partStart, partCount;
@@ -148,10 +151,11 @@ enum PartType : uint32_t { PartGeometry = 0, PartBox = 1, PartSphere = 2, PartCa
 struct BoundPart {
     float xform[12];
     uint32_t type, typeFlags, includeFlags, material;
+    uint32_t matFlags;  // phMaterial flags of an analytic part (bound header bytes 3 and 0x5c); geometry polys carry their own
     uint32_t vertStart, vertCount, polyStart, polyCount;
     float p[8];
 };
-static_assert(sizeof(BoundPart) == 112);
+static_assert(sizeof(BoundPart) == 116);
 
 enum PolyType : uint32_t { PolyTri = 0, PolyBox = 1, PolySphere = 2, PolyCapsule = 3, PolyCylinder = 4 };
 

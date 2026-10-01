@@ -2,6 +2,7 @@
 """GTA LOS probes as the oracle for engine collision queries (tse_ray).
 
   gta_rays.py gen [out.json]              ray set around downtown spots (ground z from the engine) -> data/engine/rays/
+  gta_rays.py gen2 [out.json]             second set: 14 spots, the traversal's probe on short segments, option bits alone
   gta_rays.py run <rayset.json>           session script (gta/harness/session.py): tp to each spot, fire every ray through
                                           the plugin's `ray` command, write $TS_SESSION_DIR/rays_gta.tsv
   gta_rays.py compare <rayset.json> <rays_gta.tsv>   runs tse_ray on the same rays and reports the differences
@@ -20,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / "build" / "engine-world" / "engine" / "tse_ray"
-CACHE = ROOT / "data" / "engine" / "cache"
+CACHE = Path(os.environ.get("TSE_CACHE", ROOT / "data" / "engine" / "cache"))
 IPL = ROOT / "data" / "engine" / "ipl_active.txt"
 
 SPOTS = [
@@ -69,6 +70,44 @@ def gen(out):
             a = (x + rng.uniform(-60, 60), y + rng.uniform(-60, 60), z + rng.uniform(-2, 60))
             b = (x + rng.uniform(-60, 60), y + rng.uniform(-60, 60), z + rng.uniform(-2, 60))
             rays.append((a, b, 1 | 16, 7))
+        rays = [(tuple(round(v, 3) for v in a), tuple(round(v, 3) for v in b), f, o) for a, b, f, o in rays]
+        spots.append({"name": name, "tp": [x, y, round(z + 1.0, 3)], "rays": rays})
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"spots": spots}))
+    print(f"{out}: {sum(len(s['rays']) for s in spots)} rays at {len(spots)} spots")
+
+
+SPOTS2 = SPOTS + [
+    ("canals", -1050.0, -1000.0), ("rockford", -800.0, -200.0), ("textile", 420.0, -750.0), ("mission", 250.0, -1450.0),
+    ("hawick", 300.0, -50.0), ("seoul", -700.0, -900.0),
+]
+
+
+def gen2(out):
+    """The traversal's probe (GtaWorld: flags 1|2|16, options 7) on short segments like the hunter and collider cast, plus
+    down probes with each option bit alone."""
+    rng = random.Random(20261002)
+    ground = tse_ray([((x, y, 400.0), (x, y, -50.0), 1, 7) for _, x, y in SPOTS2])
+    spots = []
+    for (name, x, y), g in zip(SPOTS2, ground):
+        z = vec(g["pos"])[2]
+        chest = (x, y, z + 1.5)
+        rays = []
+        for _ in range(240):
+            a = (x + rng.uniform(-50, 50), y + rng.uniform(-50, 50), z + rng.uniform(-1, 70))
+            d = [rng.gauss(0, 1) for _ in range(3)]
+            n, length = math.sqrt(sum(v * v for v in d)), rng.uniform(2, 40)
+            rays.append((a, tuple(a[i] + d[i] / n * length for i in range(3)), 1 | 2 | 16, 7))
+        for pitch in (0.0, 45.0):
+            for k in range(24):
+                h, p = math.radians(k * 15.0 + 7.5), math.radians(pitch)
+                d = (-math.sin(h) * math.cos(p), math.cos(h) * math.cos(p), math.sin(p))
+                rays.append((chest, tuple(chest[i] + d[i] * 60.0 for i in range(3)), 1 | 2 | 16, 7))
+        for opts in (1, 2, 4):
+            for i in range(5):
+                for j in range(5):
+                    px, py = x + (i - 2) * 20.0 + 3.0, y + (j - 2) * 20.0 + 3.0
+                    rays.append(((px, py, z + 250.0), (px, py, z - 30.0), 1 | 256, opts))
         rays = [(tuple(round(v, 3) for v in a), tuple(round(v, 3) for v in b), f, o) for a, b, f, o in rays]
         spots.append({"name": name, "tp": [x, y, round(z + 1.0, 3)], "rays": rays})
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -134,9 +173,11 @@ def compare(path, tsv):
         for lim in (0.001, 0.01, 0.05, 0.25):
             print(f"  within {lim} m: {sum(1 for d in errs if d <= lim)} / {len(errs)}")
     worst.sort(key=lambda w: -w[0])
-    for d, name, i, r, g, e in worst[:25]:
+    finite = [w for w in worst if w[0] < 1e9]
+    for d, name, i, r, g, e in [w for w in worst if w[0] >= 1e9] + finite[:20]:
         gd = f"gta pos={g.get('pos')} ent={g.get('kind')}:{g.get('name', g.get('entity'))}" if g.get("hit") == "1" else "gta miss"
-        ed = f"eng pos={e.get('pos')} {e.get('material')} {e.get('bound')} {e.get('entity')}" if e.get("hit") == "1" else "eng miss"
+        ed = (f"eng pos={e.get('pos')} {e.get('material')} {e.get('bound')} {e.get('entity')} type={e.get('type')} "
+              f"inc={e.get('include')} {e.get('prim')} back={e.get('back')}") if e.get("hit") == "1" else "eng miss"
         print(f"  {name}#{i} flags={r[2]} opts={r[3]} d={d if d < 1e9 else 'inf'}: {gd} | {ed}")
 
 
@@ -144,6 +185,8 @@ if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "gen":
         gen(Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "data" / "engine" / "rays" / "rayset1.json")
+    elif cmd == "gen2":
+        gen2(Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "data" / "engine" / "rays" / "rayset2.json")
     elif cmd == "run":
         run(sys.argv[2])
     elif cmd == "compare":

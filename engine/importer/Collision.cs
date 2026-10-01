@@ -13,15 +13,20 @@ sealed class CollisionImport
     public CollisionImport(string path)
     {
         f = new CacheFile(path);
-        bnd = f.Add("bounds", 60); part = f.Add("parts", 112); poly = f.Add("polys", 32); vert = f.Add("verts", 12);
+        bnd = f.Add("bounds", 60); part = f.Add("parts", 116); poly = f.Add("polys", 32); vert = f.Add("verts", 12);
         matn = f.Add("materialnames", 4);
         mats = f.Add("collisionmaterials", 16);
     }
     readonly Section mats;
 
-    void Part(Matrix x, uint type, uint tf, uint inf, uint mat, float[] p, uint vs = 0, uint vc = 0, uint ps = 0, uint pc = 0)
+    // Analytic parts: material type MaterialIndex, phMaterial flags low byte UnkFlags, high byte PolyFlags (the bound
+    // header's material word, as BoundMaterial_s.Flags packs them).
+    void Part(Matrix x, uint type, uint tf, uint inf, Bounds b, float[] p) =>
+        Part(x, type, tf, inf, b.MaterialIndex, (uint)(b.UnkFlags | (b.PolyFlags << 8)), p);
+
+    void Part(Matrix x, uint type, uint tf, uint inf, uint mat, uint matFlags, float[] p, uint vs = 0, uint vc = 0, uint ps = 0, uint pc = 0)
     {
-        part.M34(x); part.U(type); part.U(tf); part.U(inf); part.U(mat);
+        part.M34(x); part.U(type); part.U(tf); part.U(inf); part.U(mat); part.U(matFlags);
         part.U(vs); part.U(vc); part.U(ps); part.U(pc);
         for (int i = 0; i < 8; i++) part.F(i < p.Length ? p[i] : 0);
         part.End();
@@ -71,26 +76,26 @@ sealed class CollisionImport
                     poly.End();
                     Program.Rep.Count("collision_polys", t switch { 0 => "tri", 1 => "box", 2 => "sphere", 3 => "capsule", _ => "cylinder" });
                 }
-                Part(x, 0, tf, inf, 0, Array.Empty<float>(), vs, (uint)vert.Count - vs, ps, (uint)poly.Count - ps);
+                Part(x, 0, tf, inf, 0, 0, Array.Empty<float>(), vs, (uint)vert.Count - vs, ps, (uint)poly.Count - ps);
                 return;
             }
             case BoundBox bx:
-                Part(x, 1, tf, inf, bx.MaterialIndex, new[] { bx.BoxMin.X, bx.BoxMin.Y, bx.BoxMin.Z, bx.BoxMax.X, bx.BoxMax.Y, bx.BoxMax.Z });
+                Part(x, 1, tf, inf, bx, new[] { bx.BoxMin.X, bx.BoxMin.Y, bx.BoxMin.Z, bx.BoxMax.X, bx.BoxMax.Y, bx.BoxMax.Z });
                 return;
             case BoundSphere s:
-                Part(x, 2, tf, inf, s.MaterialIndex, new[] { s.SphereCenter.X, s.SphereCenter.Y, s.SphereCenter.Z, s.SphereRadius });
+                Part(x, 2, tf, inf, s, new[] { s.SphereCenter.X, s.SphereCenter.Y, s.SphereCenter.Z, s.SphereRadius });
                 return;
             case BoundCapsule cp:
-                Part(x, 3, tf, inf, cp.MaterialIndex, new[] { cp.SphereCenter.X, cp.SphereCenter.Y, cp.SphereCenter.Z, cp.SphereRadius - cp.Margin, cp.Margin });
+                Part(x, 3, tf, inf, cp, new[] { cp.SphereCenter.X, cp.SphereCenter.Y, cp.SphereCenter.Z, cp.SphereRadius - cp.Margin, cp.Margin });
                 return;
             case BoundCylinder cy2:
             {
                 var e = cy2.BoxMax - cy2.BoxMin;
-                Part(x, 4, tf, inf, cy2.MaterialIndex, new[] { cy2.SphereCenter.X, cy2.SphereCenter.Y, cy2.SphereCenter.Z, e.Y * 0.5f, e.X * 0.5f });
+                Part(x, 4, tf, inf, cy2, new[] { cy2.SphereCenter.X, cy2.SphereCenter.Y, cy2.SphereCenter.Z, e.Y * 0.5f, e.X * 0.5f });
                 return;
             }
             case BoundDisc dc:
-                Part(x, 5, tf, inf, dc.MaterialIndex, new[] { dc.SphereCenter.X, dc.SphereCenter.Y, dc.SphereCenter.Z, dc.Margin, dc.SphereRadius });
+                Part(x, 5, tf, inf, dc, new[] { dc.SphereCenter.X, dc.SphereCenter.Y, dc.SphereCenter.Z, dc.Margin, dc.SphereRadius });
                 return;
             default:
                 Program.Rep.Fail("collision_bound_unhandled", what + " " + b.Type);
@@ -120,14 +125,25 @@ sealed class CollisionImport
     public void RunStatic(WorldImport world, Region region)
     {
         var rep = Program.Rep;
+        // Base-game ybns inside RPFs that a dlc_patch RPF of the same name replaced (CodeWalker drops them; GTA keeps them).
+        var superseded = new Dictionary<uint, RpfFileEntry>();
+        foreach (var r in Program.Rpf.AllRpfs)
+            foreach (var e in r.AllEntries)
+                if (e is RpfFileEntry fe && e.NameLower.EndsWith(".ybn") && !Program.Gfc.YbnDict.ContainsKey(fe.ShortNameHash))
+                    superseded[fe.ShortNameHash] = fe;
         foreach (var it in world.BoundsItems.Values.OrderBy(i => (uint)i.Name))
         {
             if (!region.Overlaps(it.Min, it.Max)) continue;
             if (world.InteriorBounds.Contains(it.Name)) { rep.Count("collision", "interior_ybn_skipped"); continue; }
-            if (!Program.Gfc.YbnDict.TryGetValue(it.Name, out var entry)) { rep.Count("collision", "cache_item_without_active_ybn"); continue; }
+            uint flags = 0;
+            if (!Program.Gfc.YbnDict.TryGetValue(it.Name, out var entry))
+            {
+                if (!superseded.TryGetValue(it.Name, out entry)) { rep.Fail("collision_cache_item_without_ybn", Program.Name(it.Name)); continue; }
+                flags |= 16;
+                rep.Count("collision", "superseded_ybn");
+            }
             var ybn = Program.Rpf.GetFile<YbnFile>(entry);
             if (ybn?.Bounds == null) { rep.Fail("collision_ybn_load", entry.Path); continue; }
-            uint flags = 0;
             if (world.GroupOfBound.TryGetValue(it.Name, out var g)) flags |= 2;
             if (entry.NameLower.StartsWith("hi@")) flags |= 4;
             if (entry.NameLower.StartsWith("ma@")) flags |= 8;

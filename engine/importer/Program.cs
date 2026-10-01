@@ -108,6 +108,52 @@ static class Program
                     }
             return 0;
         }
+        if (args[0] == "--bounds-near")
+        {
+            // Diagnostic: static bounds store items and MLO instances within r of (x, y), with interior / map-group membership.
+            Init(args[1]);
+            float x = float.Parse(args[2]), y = float.Parse(args[3]), r = float.Parse(args[4]);
+            var interiors = new Dictionary<uint, string>();
+            foreach (var man in Gfc.AllManifests)
+                if (man.Interiors != null)
+                    foreach (var it in man.Interiors)
+                        if (it.Bounds != null) foreach (var b in it.Bounds) interiors[b] = Name(it.Interior.Name);
+            foreach (var cf in Gfc.AllCacheFiles)
+                foreach (var it in cf.AllBoundsStoreItems)
+                    if (it.Min.X <= x + r && it.Max.X >= x - r && it.Min.Y <= y + r && it.Max.Y >= y - r)
+                        Console.WriteLine($"bound\t{Name(it.Name)}\t{it.Min}\t{it.Max}\tlayer={it.Layer}\tinterior={(interiors.TryGetValue(it.Name, out var n) ? n : "-")}\tactive_ybn={(Gfc.YbnDict.TryGetValue(it.Name, out var e) ? e.Path : "-")}");
+            foreach (var kv in Gfc.YmapDict)
+            {
+                var ym = Rpf.GetFile<YmapFile>(kv.Value);
+                if (ym?.AllEntities == null) continue;
+                foreach (var e in ym.AllEntities)
+                    if (e.IsMlo && Math.Abs(e.Position.X - x) < r && Math.Abs(e.Position.Y - y) < r)
+                        Console.WriteLine($"mlo\t{e.Name}\t{e.Position}\tymap={kv.Value.Path}\tscripted={ym.IsScripted}");
+            }
+            return 0;
+        }
+        if (args[0] == "--ybn-plane")
+        {
+            // Diagnostic: per geometry child of every ybn whose path contains the substring, the vertices with |y - Y| < tol.
+            Init(args[1]);
+            var sub = args[2].ToLowerInvariant();
+            float py = float.Parse(args[3]), tol = float.Parse(args[4]);
+            foreach (var r in Rpf.AllRpfs)
+                foreach (var e in r.AllEntries)
+                    if (e is RpfFileEntry fe && e.Path.ToLowerInvariant().Contains(sub) && e.NameLower.EndsWith(".ybn"))
+                    {
+                        var ybn = Rpf.GetFile<YbnFile>(fe);
+                        var ch = (ybn.Bounds as BoundComposite)?.Children?.data_items ?? new[] { ybn.Bounds };
+                        for (int i = 0; i < ch.Length; i++)
+                            if (ch[i] is BoundGeometry g)
+                            {
+                                var vs = g.Vertices.Select(v => v + g.CenterGeom).Where(v => Math.Abs(v.Y - py) < tol).ToArray();
+                                Console.WriteLine($"{e.Path}\tchild {i}\t{g.Vertices.Length} verts\t{vs.Length} on plane" +
+                                                  (vs.Length > 0 ? $"\tz {vs.Min(v => v.Z)}..{vs.Max(v => v.Z)}\tx {vs.Min(v => v.X)}..{vs.Max(v => v.X)}" : ""));
+                            }
+                    }
+            return 0;
+        }
         if (args[0] == "--timecycle")
         {
             Init(args[1]);

@@ -34,7 +34,7 @@ DTYPES = {
                  ("width", u4), ("height", u4), ("mips", u4), ("usage", u4), ("pad", u4), ("offset", u8), ("size", u8)],
     "bounds": [("hash", u4), ("name", u4), ("source", u4), ("kind", u4), ("layer", u4), ("flags", u4), ("group", u4),
                ("partStart", u4), ("partCount", u4), ("bbMin", f4, 3), ("bbMax", f4, 3)],
-    "parts": [("xform", f4, 12), ("type", u4), ("typeFlags", u4), ("includeFlags", u4), ("material", u4), ("vertStart", u4),
+    "parts": [("xform", f4, 12), ("type", u4), ("typeFlags", u4), ("includeFlags", u4), ("material", u4), ("matFlags", u4), ("vertStart", u4),
               ("vertCount", u4), ("polyStart", u4), ("polyCount", u4), ("p", f4, 8)],
     "polys": [("type", u4), ("material", u4), ("matFlags", u4), ("v", u4, 4), ("radius", f4)],
     "verts": [("p", f4, 3)],

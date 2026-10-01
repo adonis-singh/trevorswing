@@ -16,8 +16,10 @@ constexpr uint32_t Unknown = 1u << 0, MapWeapon = 1u << 1, MapDynamic = 1u << 2,
                    MapVehicle = 1u << 5, Object = 1u << 13, Foliage = 1u << 19, Glass = 1u << 26, MapRiver = 1u << 27,
                    MapStairs = 1u << 30, MapDeepSurface = 1u << 31;
 constexpr uint32_t TestScript = 1u << 24;
-// Type and include flags given to parts whose bound carries none (non-composite bounds, ma@ ybns).
-constexpr uint32_t Untyped = Unknown | MapWeapon | MapDynamic | MapAnimal | MapVehicle, UntypedInclude = ~0u;
+// Type and include flags given to parts whose bound carries none. Static ones are all ma@ ybns (bounds store layer 2):
+// GTA's LOS probes pass through them (they hit the road 5 mm below), so no type. Archetype bounds collide as objects
+// (GTA instantiates those props as objects: map probes miss them, object probes hit them).
+constexpr uint32_t UntypedMa = 0, UntypedProp = Object, UntypedInclude = ~0u;
 }  // namespace typeflag
 
 // A query collides with a primitive when (prim type & typeMask) and (prim include & probeType), minus the materials
@@ -65,6 +67,7 @@ public:
     struct Prim {
         float a[3], b[3], c[3], d[3], r;
         uint32_t type, typeFlags, includeFlags, part, poly, material;
+        uint32_t ignore;  // probeopt bits that skip this prim (material class and polygon material flags)
     };
 
 private:
@@ -81,7 +84,6 @@ private:
     bool segmentBound(const Instance& in, Vec3 a, Vec3 b, const Probe& probe, float& tBest, CollisionHit& hit) const;
 
     const Cache& c_;
-    std::vector<uint8_t> matClass_;  // per material type: probeopt::IgnoreGlass if glass, IgnoreSeeThru if see-through
     std::vector<Prim> prims_;
     std::vector<Node> nodes_;       // per-bound trees
     std::vector<BoundTree> trees_;  // per bound in collision.tsc

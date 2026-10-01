@@ -8,7 +8,7 @@ namespace tse {
 
 namespace {
 
-// GtaWorld's shape test: include map, vehicles and objects; ignore glass, see-through and no-collision surfaces.
+// GtaWorld's shape test: include flags map | vehicles | objects, options 7.
 const Probe kProbe = losProbe(1 | 2 | 16, 7);
 
 Vec3 gta(msm2host::Vec3 m) {
@@ -39,7 +39,8 @@ bool EngineWorld::ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit)
     hit.pos = msm2(h.pos);
     hit.normal = msm2(h.normal);
     hit.dist = h.t * msm2host::length(b - a);
-    hit.entity = 0;
+    // GtaWorld reports the entity for object hits (GTA instantiates props as objects) and 0 for map buildings.
+    hit.entity = h.entity >= 0 ? h.entity + 1 : 0;
     hit.vehicleBox = false;
     return true;
 }
