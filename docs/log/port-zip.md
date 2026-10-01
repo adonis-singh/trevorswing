@@ -72,6 +72,19 @@
   the range the non-zero stores belong to other classes (SandmanFocusTrackingManager vf0 0x7d3890's
   `mov word [rbx+0xa7c], 1`; the config copy 0x46d2c0).
 
+## 2026-10-01 15:05 — vf19 +0x310 (13:06 test set)
+
+- zip_driver failed at air_tricks 4162 and falls_landings 6380: driver +0x310 was 1 after vf19 0x1394c10. vf19 runs
+  inside OnEnter; on its re-aim path (no +0x309, 0x105e270 true, no +0x30d) it stores +0x310 = (wrapped yaw from
+  the camera forward, vf16 row 2, to the zip direction > 135 deg) at 0x139508d, then decides on 0x105fce0. The
+  09:54 set had no zip started with the camera turned that far.
+- EffectsWorld split into EntityModifier / CameraActive / CameraReaim {f310, called, handle} (camera_world.h
+  ZipCamera::Reaim has the same fields). zip_driver answers CameraActive from the one cam_matrix call inside vf19
+  and computes +0x310 with camera::WebZip_CameraReaim. In the set all 94 vf19 calls take the re-aim path (none
+  with +0x309 or +0x30d), so the host throws on +0x309.
+- Re-aim offsets for a hook: vf19's rbp = rsp + 0x100; the vf16 matrix is at [rbp-0x50] = callee rsp + 0xb8
+  at 0x107d9e0's entry.
+
 ## 2026-10-01 14:30 — Offline crests at HEAD 943674d
 
 - bae8837 (swing-host) took both ported.cpp lines: TargetAlt returns `zip_.perchTarget()`, zipFrameIn copies
