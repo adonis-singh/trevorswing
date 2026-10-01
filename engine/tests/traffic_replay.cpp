@@ -379,7 +379,7 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  auto rec = ts::Recording::load(argv[1]);
+  auto rec = ts::Recording::load(argv[1], {entry->hook});
   FILE* touched_file = touched_out ? std::fopen(touched_out, "w") : nullptr;
   load_images(argv[2]);
   if (lifted && !entry->lifted) {
