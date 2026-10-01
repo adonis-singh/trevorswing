@@ -8,7 +8,8 @@ clock, the oracle camera (the cut re-takes the light direction under PAUSE_CLOCK
 Per shot (output JSON): timecycle region weights (.data 0x144819f80: GLOBAL, URBAN) and region box count (+0x870),
 the CLightSource list of the frame (count .data 0x143d39ecc, array [0x142888638], 0x1c0 bytes each; decoded fields
 and raw hex), a two-frame recording of the visible and light entity lists (gta-re/hook/specs/visscan.spec, under
-data/recordings/gta/<visscan_recording>), the sky dome height 0x1441526a4, the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the corona records and LOD scale (see coronas), the lights
+data/recordings/gta/<visscan_recording>), the sky dome height 0x1441526a4, the game timer 0x142a7dd30, the LOD light visible list with its lights (see lod_lights), the corona records and LOD scale (see coronas), the
+occlusion buffers, viewports and occluder lists (see occlusion), the lights
 state at [0x143d39ec0]+0x1000 (+0x1008, +0x100c scale LOD light distances) and the timecycle frame's
 light_falloff_mult / lodlight_range_mult ([0x14481c8c0]+0x68c). Once: lights.cutoff defaults 0x143d3ef70, the fade multipliers at
 [0x143d39ec0]+0x1410, globals 0x142888668..0x142888688, 0x14481c36c, 0x14481c3a0, 0x1447125b4.
@@ -104,6 +105,38 @@ def coronas():
     return {"count": n, "records": recs.hex(), "render_ptr": hex(rp), "render_records": peek(at(rp), 0x30 * 64).hex() if rp else "",
             "angles": floats(peek("img+0x42d5c30", 8)), "settings": floats(peek("img+0x41c0e28", 0xa8)),
             "lodscale": floats(peek("img+0x42e2b60", 0x90)), "lodlight_scale_3d38698": floats(peek("img+0x3d38698", 4))[0]}
+
+
+def occlusion():
+    """The occlusion system [0x142e9ffc8] (fn_2aae50 per frame): its raw block +0x1980..+0x1a00, the raster viewport
+    [+0x19c8] (0x70 bytes: position / w, the 128 x 72 composite matrix, fn_1ef9680), the test viewport 0x142ea0100
+    (64 x 36, fn_2c0c20 reads its matrix from 0x142e9ffe0 and the bias 0x142ea00a0), the depth pyramid [+0x19a8]
+    (0x300 bytes, then 64 x 36 cells of 4 floats, fn_1efabe0) and [+0x19b0] (full resolution, 3 x 0xc000 from +0x9000);
+    the box occluder list (count 0x142e9efa0, 0x20-byte entries 0x142e9efb0: array, data, count, map slot) and the
+    occlude model list (count 0x142e9f7b8, entries 0x142e9f7c0) with each entry's data (16 / 0x40 bytes per item);
+    the flags 0x142e9ef98..99 and 0x14289c098; the box test context 0x143ed9b00 (fn_941c70: 64 x 36 matrix +0, screen
+    rect +0xc0, depth +0xf0, depth scale +0x2aa0; fn_1ef9c20 tests LOD lights and scan entities against the pyramid)."""
+    occ = struct.unpack("<Q", peek("img+0x2e9ffc8", 8))[0]
+    blk = peek(at(occ + 0x1980), 0x80)
+    vp, hiz, full = (struct.unpack_from("<Q", blk, o)[0] for o in (0x48, 0x28, 0x30))
+    r = {"object": hex(occ), "block_1980": blk.hex(), "raster_viewport": peek(at(vp), 0x70).hex(),
+         "test_viewport": peek("img+0x2ea0100", 0x70).hex(), "test_matrix": peek("img+0x2e9ffe0", 0x40).hex(),
+         "box_context": peek("img+0x3ed9b00", 0x100).hex(), "box_context_2aa0": peek("img+0x3edc5a0", 0x10).hex(),
+         "test_bias": floats(peek("img+0x2ea00a0", 4))[0], "hiz": peek(at(hiz), 0x9300).hex(),
+         "flags_2e9ef98": list(peek("img+0x2e9ef98", 2)), "flag_289c098": peek("img+0x289c098", 1)[0]}
+    try:
+        r["full"] = peek(at(full + 0x9000), 0x24000).hex()
+    except RuntimeError as e:
+        r["full_error"] = str(e)
+    for name, count, entries, item in (("boxes", 0x2e9efa0, 0x2e9efb0, 16), ("models", 0x2e9f7b8, 0x2e9f7c0, 0x40)):
+        n = struct.unpack("<i", peek(f"img+{hex(count)}", 4))[0]
+        lst = []
+        for i in range(n):
+            e = peek(f"img+{hex(entries + i * 0x20)}", 0x20)
+            _, data, cnt, slot = struct.unpack_from("<QQIi", e)
+            lst.append({"entry": e.hex(), "slot": slot, "data": peek(at(data), cnt * item).hex() if cnt else ""})
+        r[name] = lst
+    return r
 
 
 def frame_6c0():
@@ -240,12 +273,13 @@ def session(shots, out):
                 "region_weights": floats(peek("img+0x4819f80", 8)), "region_boxes": struct.unpack("<i", peek("img+0x4819f80+0x870", 4))[0],
                 "timer_ms": struct.unpack("<I", peek("img+0x2a7dd30", 4))[0], "light_count": n, "lights": lights,
                 "horizon_level_41526a4": floats(peek("img+0x41526a4", 4))[0],
-                "lod_lights": lod_lights(), "coronas": coronas(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
+                "lod_lights": lod_lights(), "coronas": coronas(), "occlusion": occlusion(), "sun": sun_csm(), "sun_track_0.1_1_4s": track,
                 "sky_before_shot": sky_before, "sky_after_shot": sky_after,
                 "hats_before_shot": hats_before, "hats_after_shot": hats_after}
         print(f"{s}: {n} lights, lod lights {shot['lod_lights']['counts']}, coronas {shot['coronas']['count']}, "
               f"lod scale {shot['coronas']['lodscale'][0xd]}, region {shot['region_weights']}, "
-              f"boxes {shot['region_boxes']}", flush=True)
+              f"boxes {shot['region_boxes']}, occluder maps {len(shot['occlusion']['boxes'])} box / "
+              f"{len(shot['occlusion']['models'])} model", flush=True)
         record["shots"].append(shot)
         out.write_text(json.dumps(record, indent=1))
     send("oracle_cam off")

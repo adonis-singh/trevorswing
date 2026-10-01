@@ -30,6 +30,7 @@ sealed class WorldImport
     readonly Dictionary<uint, int> archIndex = new Dictionary<uint, int>();
     readonly List<(ImpYmap y, CTimeCycleModifier m)> tcmods = new List<(ImpYmap, CTimeCycleModifier)>();
     readonly List<(ImpYmap y, YmapLODLights l, YmapDistantLODLights d)> lodLights = new List<(ImpYmap, YmapLODLights, YmapDistantLODLights)>();
+    readonly List<ImpYmap> occluderYmaps = new List<ImpYmap>();
     public readonly Dictionary<uint, string> GroupOfYmap = new Dictionary<uint, string>();
     public readonly Dictionary<uint, string> GroupOfBound = new Dictionary<uint, string>();
     public readonly HashSet<uint> InteriorBounds = new HashSet<uint>();
@@ -146,6 +147,15 @@ sealed class WorldImport
             foreach (var m in y.CTimeCycleModifiers)
                 if (region.Overlaps(m.minExtents, m.maxExtents)) tcmods.Add((GetYmap(yh), m));
         }
+
+        // Occluders of the ymaps that stream in over the region: a loaded ymap's boxOccluders and occludeModels join the
+        // occlusion lists (fn_c59ab0 -> fn_2aa9f0 / fn_2aaad0).
+        foreach (var (yh, y) in files)
+        {
+            if ((y.CBoxOccluders?.Length ?? 0) == 0 && (y.COccludeModels?.Length ?? 0) == 0) continue;
+            if (region.Overlaps(y._CMapData.streamingExtentsMin, y._CMapData.streamingExtentsMax)) occluderYmaps.Add(GetYmap(yh));
+        }
+        rep.Count("world", "occluder_ymaps", occluderYmaps.Count);
 
         // LOD lights of the whole map (GTA draws them up to 2500 m): positions and colours live in the parent ymap.
         foreach (var (yh, y) in files)
@@ -284,6 +294,40 @@ sealed class WorldImport
                         el.End();
                         Program.Rep.Count("lights", "entity_light_effects");
                     }
+        var om = f.Add("occludermaps", 48);
+        var bo = f.Add("boxoccluders", 16);
+        var mo = f.Add("occludemodels", 48);
+        var od = f.Add("occludedata", 1);
+        uint nbox = 0, nmodel = 0, ndata = 0;
+        foreach (var y in occluderYmaps.OrderBy(y => y.Index))
+        {
+            var md = y.File._CMapData;
+            var boxes = y.File.CBoxOccluders ?? Array.Empty<BoxOccluder>();
+            var models = y.File.OccludeModels ?? Array.Empty<YmapOccludeModel>();
+            om.U((uint)y.Index); om.F3(md.streamingExtentsMin); om.F3(md.streamingExtentsMax);
+            om.U(nbox); om.U((uint)boxes.Length); om.U(nmodel); om.U((uint)models.Length); om.U(md.flags);
+            om.End();
+            foreach (var b in boxes)
+            {
+                bo.W.Write(b.iCenterX); bo.W.Write(b.iCenterY); bo.W.Write(b.iCenterZ); bo.W.Write(b.iCosZ);
+                bo.W.Write(b.iLength); bo.W.Write(b.iWidth); bo.W.Write(b.iHeight); bo.W.Write(b.iSinZ);
+                bo.End();
+            }
+            foreach (var m in models)
+            {
+                var c = m._OccludeModel;
+                if (m.Data.Length != c.dataSize) throw new Exception($"occlude model {Program.Name(y.Hash)}[{m.Index}] data {m.Data.Length} != {c.dataSize}");
+                mo.F3(c.bmin); mo.F3(c.bmax); mo.U(c.dataSize); mo.U(ndata);
+                mo.W.Write(c.numVertsInBytes); mo.W.Write(c.numTris); mo.U(c.flags); mo.U(0); mo.U(0);
+                mo.End();
+                od.W.Write(m.Data);
+                ndata += c.dataSize;
+            }
+            nbox += (uint)boxes.Length; nmodel += (uint)models.Length;
+        }
+        od.Count = ndata;
+        Program.Rep.Count("world", "box_occluders", nbox);
+        Program.Rep.Count("world", "occlude_models", nmodel);
         var tc = f.Add("tcmods", 52);
         foreach (var (y, m) in tcmods)
         {

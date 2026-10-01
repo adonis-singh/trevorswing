@@ -1,12 +1,14 @@
 #include "tse/renderer.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <unordered_set>
 #include <vector>
 
 #include "lights.h"
+#include "occlusion.h"
 #include "streamer.h"
 #include "tse/cloudhats.h"
 #include "vk.h"
@@ -252,6 +254,7 @@ struct Renderer::Impl {
     std::span<const Vec4f> values;  // float4s
     std::vector<MatInfo> mats;
     SceneLights sceneLights;
+    Occlusion occlusion;
     uint32_t lightFalloffVar, lodlightRangeVar;
     uint32_t cloudDensityVar, cloudSoftnessVar, cloudOpacityVar, fogShadowAmountVar, fogShadowFalloffVar, fogShadowBaseVar;
     uint32_t spriteBrightnessVar, spriteTwinkleVar;
@@ -291,6 +294,7 @@ struct Renderer::Impl {
           params(c.drawables.get<fmt::Param>("params")),
           values(c.drawables.get<Vec4f>("values")),
           sceneLights(c),
+          occlusion(c),
           lightFalloffVar(timecycle.var("light_falloff_mult")),
           lodlightRangeVar(timecycle.var("lodlight_range_mult")),
           cloudDensityVar(timecycle.var("cloud_shadow_density")),
@@ -1064,8 +1068,9 @@ struct Renderer::Impl {
             const auto& a = world.archetypes[world.entities[v.entity].archetype];
             return a.kind == 1 && !((a.timeFlags >> c.hour) & 1u);
         });
+        occlusion.build(cam);
         LightList lightList = sceneLights.build(world, visible, lodScale, cam.eye, c, {tf.kf[lightFalloffVar], tf.kf[lodlightRangeVar]},
-                                                frustumPlanes(g), coronaSettings);
+                                                frustumPlanes(g), occlusion, coronaSettings);
         const std::vector<DeferredLight>& lights = lightList.lights;
         std::vector<CoronaQuad> coronas =
             coronaQuads(lightList.coronas, coronaSettings, cam.eye, {g.camForward[0], g.camForward[1], g.camForward[2]},
@@ -1085,6 +1090,15 @@ struct Renderer::Impl {
             Vec3 c = em.apply({a.bsCentre[0], a.bsCentre[1], a.bsCentre[2]});
             float rad = a.bsRadius * std::max(e.scaleXY, e.scaleZ);
             bool inView = inFrustum(g, c, rad);
+            if (inView) {
+                Vec3 mn{FLT_MAX, FLT_MAX, FLT_MAX}, mx{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+                for (int i = 0; i < 8; i++) {
+                    Vec3 p = em.apply({i & 1 ? a.bbMax[0] : a.bbMin[0], i & 2 ? a.bbMax[1] : a.bbMin[1], i & 4 ? a.bbMax[2] : a.bbMin[2]});
+                    mn = {std::min(mn.x, p.x), std::min(mn.y, p.y), std::min(mn.z, p.z)};
+                    mx = {std::max(mx.x, p.x), std::max(mx.y, p.y), std::max(mx.z, p.z)};
+                }
+                inView = occlusion.aabb(mn, mx, Occlusion::kEntityBias);
+            }
             bool inCascade[kCascades];
             bool anyCascade = false;
             for (int i = 0; i < kCascades; i++) anyCascade |= inCascade[i] = cs.touches(i, c, rad);

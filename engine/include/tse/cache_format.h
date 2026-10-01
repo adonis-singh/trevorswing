@@ -78,6 +78,27 @@ struct LodLight {
 };
 static_assert(sizeof(LodLight) == 56);
 
+// Occluders: section "occludermaps" (ymaps with occluders whose streaming extents overlap the region, by ymap index),
+// "boxoccluders" (CMapData boxOccluders as stored), "occludemodels" (CMapData occludeModels) and "occludedata"
+// (each model's dataSize bytes from dataStart: numVertsInBytes of float xyz vertices, then u8 index triples).
+struct OccluderMap {
+    uint32_t ymap;
+    float streamMin[3], streamMax[3];
+    uint32_t boxStart, boxCount, modelStart, modelCount, mapFlags;
+};
+static_assert(sizeof(OccluderMap) == 48);
+struct BoxOccluder {  // centre x 4; cos / sin of the heading x 16384; length, width, height x 4
+    int16_t centre[3], cosZ, length, width, height, sinZ;
+};
+static_assert(sizeof(BoxOccluder) == 16);
+struct OccludeModel {
+    float bmin[3], bmax[3];
+    uint32_t dataSize, dataStart;
+    uint16_t numVertsInBytes, numTris;  // numTris bit 15: float xyz vertices
+    uint32_t flags, pad[2];
+};
+static_assert(sizeof(OccludeModel) == 48);
+
 // ---------------- heightmap.tsc ----------------
 
 // Section "grid" (one element) of heightmap.dat; section "minheights": width x height bytes, row-major from bbMin,

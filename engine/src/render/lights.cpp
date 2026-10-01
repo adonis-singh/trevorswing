@@ -10,7 +10,7 @@ namespace {
 constexpr uint8_t kPoint = 1, kSpot = 2, kCapsule = 4;
 
 namespace LF {  // CLightSource flags (light +0x64)
-constexpr uint32_t Exterior = 2, NoLocationFlags = 0x2004018, KeepDim = 0x40001000, CullPlane = 0x40000;
+constexpr uint32_t Exterior = 2, NoLocationFlags = 0x2004018, KeepDim = 0x40001000, CullPlane = 0x40000, NoOcclusion = 0x80000000;
 }
 
 // The scan lists an entity up to 5 m past its range, at alpha 0 (visscan persp_mazebank_close 2300: every alpha-0
@@ -203,7 +203,8 @@ const fmt::Light& SceneLights::entityLight(uint32_t entity, const fmt::Light& ar
 }
 
 LightList SceneLights::build(const WorldView& world, std::span<const VisibleEntity> entities, const std::array<float, 7>& lodScale,
-                             Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum, const CoronaSettings& cs) const {
+                             Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum, const Occlusion& occlusion,
+                             const CoronaSettings& cs) const {
     std::vector<std::pair<float, DeferredLight>> list;
     LightList out;
     float lodSmall = kLodDistScale * kLodSmallRange * lodRangeScale(eye);
@@ -310,6 +311,7 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
                 lightBox(type, pos, dir, radius, outerDeg, extent, mn, mx);
                 if (!frustum.box(mn, mx)) continue;
             }
+            if (!(flags & LF::NoOcclusion) && !occlusion.light(type, pos, dir, radius, cosOuter, extent)) continue;
 
             // fn_3820e0 + fn_3dca50: deferredLightParams
             DeferredLight dl{};
@@ -346,7 +348,7 @@ LightList SceneLights::build(const WorldView& world, std::span<const VisibleEnti
     out.lights.reserve(list.size());
     for (auto& [d, l] : list) out.lights.push_back(l);
     out.entity = static_cast<uint32_t>(out.lights.size());
-    lodLights(world, eye, cond, tc, frustum, out);
+    lodLights(world, eye, cond, tc, frustum, occlusion, out);
     out.entityCoronas = static_cast<uint32_t>(out.coronas.size());
     lodCoronas(world, eye, cond, frustum, cs, out);
     return out;
@@ -419,7 +421,7 @@ float SceneLights::lodRangeScale(Vec3 eye) const {
 }
 
 void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum,
-                            LightList& out) const {
+                            const Occlusion& occlusion, LightList& out) const {
     // per category (CDistantLODLight.category: small, medium, large): distance 0x1428886d8, fade length 0x1428886e4
     constexpr float kDist[3] = {250.0f, 750.0f, 2500.0f}, kFadeLen[3] = {50.0f, 100.0f, 50.0f};
     float rangeScale = lodRangeScale(eye);
@@ -438,8 +440,10 @@ void SceneLights::lodLights(const WorldView& world, Vec3 eye, const Conditions& 
             float t = std::clamp((dist - (kDist[1] - kFadeLen[1])) / kFadeLen[1], 0.0f, 1.0f);
             df *= t * t;
         }
-        // the visible list (built by a job launched from fn_314200, not traced) is taken as: in the frustum, faded in
+        // the job's visible list: in the frustum, faded in, the cube of the falloff (CLODLight +0x18) not occluded
         if (!(df > 0.0f) || !frustum.sphere(pos, radius)) continue;
+        Vec3 half{l.falloff, l.falloff, l.falloff};
+        if (!occlusion.aabb(sub(pos, half), {pos.x + l.falloff, pos.y + l.falloff, pos.z + l.falloff}, 0.0f)) continue;
         int slot = type == kPoint ? 0 : type == kSpot ? 1 : type == kCapsule ? 2 : -1;
         if (slot < 0) fatal("LOD light type " + std::to_string(type));
         if (out.lod[slot] == kMaxLodLights[slot]) continue;

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "coronas.h"
+#include "occlusion.h"
 #include "tse/cache.h"
 #include "tse/lighting.h"
 #include "tse/world.h"
@@ -59,11 +60,12 @@ public:
     // Entity lights: at most kMaxLights, the nearest by distance beyond their bounding radius (fn_3fa7b0). Each light
     // is a light entity of the visibility scan (lod type orphan HD, its owner's lodDist): it exists while the distance
     // to its centre is within lodDist x lodScale[5] + 20 + kLightEntityListMargin. fn_3ef140 does not frustum-test
-    // entity lights (the scan's frustum and occlusion tests are not ported); they are tested here with fn_3ef990's
-    // bounds as fn_3ef140 tests other lights (a sphere for points). LOD lights of the loaded lodlights ymaps:
+    // entity lights (the scan's frustum test is not ported); they are tested here with fn_3ef990's bounds as fn_3ef140
+    // tests other lights (a sphere for points), then against the occlusion buffer (fn_2c0c20). LOD lights of the loaded lodlights ymaps:
     // fn_404210's instances (diffuse only), at most kMaxLodLights per type. Coronas of both (lodCoronas).
     LightList build(const WorldView& world, std::span<const VisibleEntity> entities, const std::array<float, 7>& lodScale, Vec3 eye,
-                    const Conditions& cond, const LightTc& tc, const Frustum& frustum, const CoronaSettings& cs) const;
+                    const Conditions& cond, const LightTc& tc, const Frustum& frustum, const Occlusion& occlusion,
+                    const CoronaSettings& cs) const;
     static constexpr size_t kMaxLights = 1024;
     static constexpr uint32_t kMaxLodLights[3] = {0x200, 0x1800, 0x180};
 
@@ -73,7 +75,7 @@ public:
 
 private:
     void lodLights(const WorldView& world, Vec3 eye, const Conditions& cond, const LightTc& tc, const Frustum& frustum,
-                   LightList& out) const;
+                   const Occlusion& occlusion, LightList& out) const;
     // fn_2c15c0 (the LOD light job fn_2c1360): coronas of the loaded LOD lights in the frustum within their category's
     // corona range. Not ported: the three hash lists the job skips (LOD lights whose entity light is streamed in).
     void lodCoronas(const WorldView& world, Vec3 eye, const Conditions& cond, const Frustum& frustum, const CoronaSettings& cs,

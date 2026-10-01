@@ -25,7 +25,7 @@ foreach(s gbuffer.vert gbuffer.frag fullscreen.vert lighting.frag sky.frag fog.f
 endforeach()
 add_custom_target(tse_shaders DEPENDS ${TSE_SHADER_INCS})
 
-add_library(tse_render STATIC src/render/renderer.cpp src/render/vk.cpp src/render/streamer.cpp src/render/lights.cpp src/render/coronas.cpp)
+add_library(tse_render STATIC src/render/renderer.cpp src/render/vk.cpp src/render/streamer.cpp src/render/lights.cpp src/render/coronas.cpp src/render/occlusion.cpp)
 add_dependencies(tse_render tse_shaders)
 target_include_directories(tse_render PRIVATE ${TSE_SHADER_DIR})
 # Vulkan create-info structs are initialised with only their sType.
@@ -47,6 +47,9 @@ add_executable(tse_untyped_props tools/untyped_props.cpp)
 target_link_libraries(tse_untyped_props tse_physics)
 add_executable(tse_render_views tools/render_views.cpp)
 target_link_libraries(tse_render_views tse_render)
+add_executable(tse_occlusion_dump tools/occlusion_dump.cpp)
+target_link_libraries(tse_occlusion_dump tse_render)
+target_include_directories(tse_occlusion_dump PRIVATE src/render)
 add_executable(tse_ped_view tools/ped_view.cpp)
 target_link_libraries(tse_ped_view tse_render)
 add_executable(tse_vehicle_view tools/vehicle_view.cpp)
