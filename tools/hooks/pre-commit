@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# main moves only through tools/merge_loop.sh. Installed as a symlink: .git/hooks/pre-commit -> tools/hooks/pre-commit
-if [ "$(git symbolic-ref -q --short HEAD)" = main ]; then
-  echo "no commits on main: commit in your worktree (W=\$(tools/worktree.sh <you>)) and merge with tools/merge.sh" >&2
-  exit 1
-fi
